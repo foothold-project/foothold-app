@@ -1,0 +1,302 @@
+"""근무조 · 대기조 교대와 대신 맡기 (팀장 12/03 03:46 「근무조, 대기조 번갈아가면서」).
+
+교대
+- 조직 설정 shift_change_times = [주간 시작, 야간 시작] (현장 벽시계, 기본 06:30 · 18:30). 빈 목록이면 교대 없음.
+- robots.shift_crew 가 DAY · NIGHT 인 시뮬 로봇만 든다. 주간에는 DAY 가 근무조 (ON_DUTY), NIGHT 가 대기조 (STANDBY),
+  야간은 반대. 실기 (simulation false) 는 조가 있어도 건드리지 않는다 (실기 예약 차단 그대로).
+- 교대 시각 하나에 사건 SHIFT_CHANGED 하나. 그 시각의 사건이 이미 있으면 다시 바꾸지 않는다: 그 사이 총괄이 PATCH 로
+  바꾼 조는 다음 교대 시각까지 그대로다. 서버가 꺼져 시각을 지나쳤으면 켜진 뒤 첫 틱에 지금 시간대로 한 번 맞춘다.
+- 도는 일정 칸은 교대에 끊지 않는다. 칸의 로봇은 일정을 만들 때 (register_v3 --night-robot-map) 정한다.
+
+대신 맡기
+- shift_crew 가 null 인 로봇 (예: 지형 코스 전용, 12/03 04:04) 은 주지도 받지도 않는다.
+- 근무조 시뮬 로봇의 예약 실행 (STARTED 칸) 이 배터리 낮음 (battery_low_pct 이하) · 과열 (최고 관절 온도
+  joint_temp_warning_c 이상) 이면, 또는 실행이 FAILED · ABORTED 로 끝나면 대기조 시뮬 로봇 한 대가 남은 지점을
+  이어받는다. 받는 로봇: 대기조 · 연결 · 예약 실행이 시작할 수 있음 (Scheduler.unready) · 배터리가 run_min_battery_pct 와
+  HANDOVER_MIN_BATTERY 초과 · 같은 층 · 지도 판 · 남은 칸 시간에 다른 일정 없음 · 담당자의 도는 예약 실행이 OWNER_CAP 대 미만.
+  고르는 순서: 원래 로봇과 같은 담당, 배터리 높은 순, 이름 순. 담당은 바꾸지 않는다.
+- 받는 로봇에 새 일정 칸 (CONFIRMED, 지금부터 원래 칸 끝까지, memo 「대신 맡기 · ...」) 을 만들고 그 자리에서 예약 실행
+  시작 기계 (start_from = 원래 실행의 끝낸 지점 수) 를 돌린다. 칸 id 는 원래 칸에서 정해져 한 칸에 한 번만 생긴다.
+  사건: 원래 로봇에 SHIFT_SUBSTITUTED, 받은 로봇이 시작하지 못하면 SHIFT_SUBSTITUTE_FAILED, 받을 로봇이 없으면
+  SHIFT_SUBSTITUTE_NONE (칸마다 한 번, 원래 로봇은 그대로 임무를 이어 간다).
+- 받은 로봇의 시작이 확인된 (STARTED) 뒤에만, 배터리 · 과열 때 원래 로봇에 run.control return (충전 자리로) 을 보낸다.
+  실패로 끝난 실행은 보낼 실행이 없어 원래 로봇은 그 자리에 둔다 (잠김 · 넘어짐은 사람이 푼다).
+"""
+from datetime import datetime, timedelta
+from uuid import UUID, uuid5
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import func, select
+
+from apps.contracts import models as C
+from .event_messages import render
+from .models import Assignment, Event, Robot, Scenario, ScenarioVersion, ScheduleSlot, User
+
+SITE_TZ = ZoneInfo('Asia/Seoul')  # 일정 · 혼잡 시간과 같은 현장 벽시계
+NAMESPACE = UUID('8a5d0c3e-1f47-4b6a-9e2d-5c7b3a1f0e64')
+CREW_LABEL = {'DAY': '주간 조', 'NIGHT': '야간 조'}
+OWNER_CAP = 4  # 담당자당 동시에 도는 예약 실행 (팀장 12/03 03:57 「담당자당 4 대 상한」)
+RETRY = timedelta(seconds=10)  # 받을 로봇이 없을 때 다시 찾는 간격
+FAILED_RUNS = {'FAILED', 'ABORTED'}  # 대신 맡는 실패. CANCELED (사람 · 복귀) 는 넣지 않는다.
+
+
+def substitute_slot_id(slot_id):
+    return uuid5(NAMESPACE, 'substitute:' + str(slot_id))
+
+
+def period(at, times, tz=SITE_TZ):
+    """(crew on duty, the change instant that began it) for `at`; None when rotation is off."""
+    if not times:
+        return None
+    local = at.astimezone(tz)
+    day, night = ((int(t[:2]), int(t[3:])) for t in times)
+    day_start = datetime(local.year, local.month, local.day, *day, tzinfo=tz)
+    night_start = datetime(local.year, local.month, local.day, *night, tzinfo=tz)
+    if local >= night_start:
+        return 'NIGHT', night_start
+    if local >= day_start:
+        return 'DAY', day_start
+    before = local - timedelta(days=1)
+    return 'NIGHT', datetime(before.year, before.month, before.day, *night, tzinfo=tz)
+
+
+def rotate(factory, org_id, at, times):
+    """Apply the shift of `at` once per change instant. Returns the SHIFT_CHANGED data, or None."""
+    now_period = period(at, times)
+    if now_period is None:
+        return None
+    crew, boundary = now_period
+    stamp = boundary.isoformat()
+    with factory() as db, db.begin():
+        robots = list(db.scalars(select(Robot).where(Robot.org_id == org_id, Robot.archived_at.is_(None),
+            Robot.simulation.is_(True), Robot.shift_crew.is_not(None)).order_by(Robot.name).with_for_update()))
+        if not robots:
+            return None
+        done = db.scalar(select(Event.id).where(Event.org_id == org_id, Event.code == 'SHIFT_CHANGED',
+                                                Event.data['boundary'].astext == stamp).limit(1))
+        if done is not None:
+            return None
+        changed = 0
+        for robot in robots:
+            want = 'ON_DUTY' if robot.shift_crew == crew else 'STANDBY'
+            if robot.shift_group != want:
+                robot.shift_group, changed = want, changed + 1
+        data = dict(boundary=stamp, crew=crew, action=CREW_LABEL[crew], changed=changed,
+                    count=sum(r.shift_group == 'ON_DUTY' for r in robots),
+                    on_duty=[r.name for r in robots if r.shift_group == 'ON_DUTY'],
+                    standby=[r.name for r in robots if r.shift_group == 'STANDBY'])
+        db.add(render(db, Event(org_id=org_id, category='ACCOUNT', code='SHIFT_CHANGED', at=at, data=data)))
+        return data
+
+
+def trouble(state, settings):
+    """Why a working robot should hand over now: BATTERY_LOW · OVERHEAT, or None."""
+    soc = (state.get('battery') or {}).get('soc')
+    if soc is not None and 0 < soc <= settings.battery_low_pct:
+        return 'BATTERY_LOW'
+    joints = (((state.get('robot_info') or {}).get('temperature') or {}).get('joints')) or []
+    hot = [t for t in joints if type(t) is int]
+    if hot and max(hot) >= settings.joint_temp_warning_c:
+        return 'OVERHEAT'
+    return None
+
+
+def working(factory, org_id, slot_ids):
+    """Of these STARTED slots, the ones on an on-duty simulation robot that no substitute has taken yet."""
+    if not slot_ids:
+        return set()
+    with factory() as db:
+        rows = db.execute(select(ScheduleSlot.id).join(Robot, (Robot.org_id == ScheduleSlot.org_id)
+            & (Robot.id == ScheduleSlot.robot_id)).where(ScheduleSlot.org_id == org_id, ScheduleSlot.id.in_(slot_ids),
+            ScheduleSlot.kind == 'CONFIRMED', ScheduleSlot.sim_history.is_(False), Robot.simulation.is_(True),
+            Robot.shift_group == 'ON_DUTY', Robot.shift_crew.is_not(None))).scalars().all()
+        taken = set(db.scalars(select(ScheduleSlot.id).where(ScheduleSlot.org_id == org_id,
+            ScheduleSlot.id.in_([substitute_slot_id(r) for r in rows]))))
+        return {r for r in rows if substitute_slot_id(r) not in taken}
+
+
+class _Unusable(Exception):
+    pass
+
+
+def _refuse(*_args, **_kwargs):
+    raise _Unusable()
+
+
+def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery):
+    """Make the substitute slot (STARTING) and return the start item for Scheduler.begin, or None.
+
+    ready: {robot_id str: (soc, floor_id str, map_version_id str)} of standby simulation robots the scheduler
+    could start now (unready is None). Writes SHIFT_SUBSTITUTED, or SHIFT_SUBSTITUTE_NONE once per slot."""
+    from .scheduler import run_id_for  # scheduler imports this module
+    new_id = substitute_slot_id(slot_id)
+    with factory() as db, db.begin():
+        slot = db.scalar(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id, ScheduleSlot.id == slot_id)
+                         .with_for_update())
+        if (slot is None or db.get(ScheduleSlot, new_id) is not None or slot.assignment_id is None
+                or slot.end_at <= at + timedelta(minutes=1)):
+            return None
+        source = db.get(Robot, slot.robot_id)
+        assignment = db.get(Assignment, slot.assignment_id)
+        version = assignment and db.get(ScenarioVersion, assignment.scenario_version_id)
+        if (source is None or not source.simulation or version is None or len(version.floor_ids) != 1
+                or len(version.map_version_ids) != 1):
+            return None
+        where = (str(version.floor_ids[0]), str(version.map_version_ids[0]))
+        candidates = []
+        for robot in db.scalars(select(Robot).where(Robot.org_id == org_id, Robot.archived_at.is_(None),
+                Robot.simulation.is_(True), Robot.shift_group == 'STANDBY', Robot.shift_crew.is_not(None),
+                Robot.id != source.id,
+                Robot.id.in_([UUID(r) for r in ready]))):
+            soc, floor_id, map_version_id = ready[str(robot.id)]
+            if (floor_id, map_version_id) != where or soc is None or soc <= min_battery:
+                continue
+            busy = db.scalar(select(ScheduleSlot.id).where(ScheduleSlot.org_id == org_id,
+                ScheduleSlot.robot_id == robot.id, ScheduleSlot.start_at < slot.end_at, ScheduleSlot.end_at > at,
+                ScheduleSlot.kind.in_(('CONFIRMED', 'BATTERY_SWAP', 'MAINTENANCE'))).limit(1))
+            owner = robot.owner_user_id and db.get(User, robot.owner_user_id)
+            if busy is not None or not owner or owner.locked or owner.archived_at is not None:
+                continue
+            if owner.role not in ('ORG_ADMIN', 'OPERATOR'):
+                continue
+            running = db.scalar(select(func.count()).select_from(ScheduleSlot).join(Robot,
+                (Robot.org_id == ScheduleSlot.org_id) & (Robot.id == ScheduleSlot.robot_id)).where(
+                ScheduleSlot.org_id == org_id, Robot.owner_user_id == owner.id, ScheduleSlot.id != slot.id,
+                ScheduleSlot.run_state.in_(('STARTING', 'STARTED'))))
+            if running >= OWNER_CAP:
+                continue
+            candidates.append((robot.owner_user_id != source.owner_user_id, -soc, robot.name, robot, owner))
+        candidates.sort(key=lambda c: c[:3])
+        scenario = db.get(Scenario, version.scenario_id)
+        for *_, robot, owner in candidates:
+            target = db.scalar(select(Assignment).where(Assignment.org_id == org_id, Assignment.robot_id == robot.id,
+                Assignment.scenario_version_id == version.id, Assignment.status == 'ACTIVE'))
+            if target is None:
+                try:
+                    with db.begin_nested():
+                        from .assignments import add
+                        target = add(db, owner, scenario, version, robot, _refuse, '대신 맡기')
+                except _Unusable:
+                    continue
+            row = ScheduleSlot(id=new_id, org_id=org_id, robot_id=robot.id, scenario_id=slot.scenario_id,
+                scenario_version=slot.scenario_version, gait=slot.gait, start_at=at, end_at=slot.end_at,
+                kind='CONFIRMED', assignment_id=target.id, memo=('대신 맡기 · ' + (slot.memo or ''))[:200],
+                created_by=slot.created_by, confirmed_by=owner.id, run_state='STARTING', run_at=at,
+                run_id=run_id_for(new_id))
+            db.add(row)
+            db.add(render(db, Event(org_id=org_id, category='RUN', code='SHIFT_SUBSTITUTED', severity='WARN',
+                robot_id=source.id, user_id=slot.confirmed_by, at=at, data={
+                    'slot_id': str(slot.id), 'run_id': str(slot.run_id) if slot.run_id else None,
+                    'to_slot_id': str(new_id), 'to_robot_id': str(robot.id), 'to_run_id': str(row.run_id),
+                    'action': robot.name, 'reason': reason, 'start_from': start_from})))
+            return dict(slot_id=new_id, robot_id=str(robot.id), run_id=row.run_id, user_id=owner.id,
+                        assignment_id=target.id, scenario_id=slot.scenario_id, scenario_version=slot.scenario_version,
+                        floor_id=version.floor_ids[0], map_version_id=version.map_version_ids[0], gait=slot.gait or 'start',
+                        start_from=start_from, handover=True, sim_only=True, from_user_id=slot.confirmed_by)
+        if db.scalar(select(Event.id).where(Event.org_id == org_id, Event.code == 'SHIFT_SUBSTITUTE_NONE',
+                Event.robot_id == source.id, Event.data['slot_id'].astext == str(slot.id)).limit(1)) is None:
+            db.add(render(db, Event(org_id=org_id, category='RUN', code='SHIFT_SUBSTITUTE_NONE', severity='WARN',
+                robot_id=source.id, user_id=slot.confirmed_by, at=at,
+                data={'slot_id': str(slot.id), 'reason': reason, 'ready': len(ready)})))
+        return None
+
+
+def failed(factory, org_id, item, code):
+    with factory() as db, db.begin():
+        db.add(render(db, Event(org_id=org_id, category='RUN', code='SHIFT_SUBSTITUTE_FAILED', severity='WARN',
+            robot_id=UUID(item['robot_id']), user_id=item['user_id'],
+            data={'slot_id': str(item['slot_id']), 'from_slot_id': str(item['from_slot_id']), 'reason': code})))
+
+
+def send_home(sched, source):
+    """run.control return to the robot that handed over, under the scheduler's own RUN lease. False if not sent."""
+    from .scheduler import screen_id_for
+    from .sim_low_battery import return_request_id
+    rt, rid = sched.rt, source['robot_id']
+    peer = rt.agents.get(rid)
+    holder = rt.arbiter.robot(rid).holder
+    slot = rt.scheduled_runs.get(rid) or {}
+    if (peer is None or peer.closing or holder is None or holder.holder_type != 'RUN' or holder.actor is not None
+            or slot.get('run_id') != source['run_id']):
+        return False
+    # 서버 RUN lease 아래 return 은 저전력 복귀와 같은 요청 id 하나만 관문을 지난다 (realtime.blocked_agent_control).
+    body = C.AgentRunControl(request_id=return_request_id(source['run_id']), user_id=source['user_id'],
+        lease_id=holder.lease_id, run_id=source['run_id'], screen_id=screen_id_for(source['slot_id']),
+        op='return').model_dump(mode='json')
+    if rt.blocked_agent_control(peer, body):
+        return False
+    return bool(rt.put(peer, body))
+
+
+async def tick(sched, at, started_items, failed_slots):
+    """Scheduler tick part: rotate, then hand troubled or failed on-duty runs to a standby robot.
+
+    started_items: Scheduler started() rows of this tick. failed_slots: {slot_id: (run_id, done)} whose run
+    ended FAILED · ABORTED this tick. Returns slot outcomes for the scheduler's write()."""
+    import asyncio
+    rt, settings = sched.rt, sched.settings
+    data = await asyncio.to_thread(rotate, sched.factory, sched.org_id, at, settings.shift_change_times)
+    if data is not None:
+        sched.shift_log.append(data)
+    want = {}
+    for item in started_items:
+        if item['lost'] or item['slot_id'] in sched.pending or str(item['robot_id']) in map(str, sched.paired_simulators):
+            continue
+        peer = rt.agents.get(item['robot_id'])
+        reported = (peer.state.get('reported_run') if peer is not None else None) or {}
+        if peer is None or not peer.simulation or str(reported.get('run_id')) != item['run_id']:
+            continue
+        why = trouble(peer.state, settings)
+        if why is not None:
+            want[item['slot_id']] = (why, (reported.get('progress') or {}).get('done') or 0, item)
+    for slot_id, (run_id, done) in failed_slots.items():
+        want[slot_id] = ('RUN_FAILED', done, None)
+    want = {k: v for k, v in want.items() if sched.substitute_tried.get(k, at - RETRY) <= at - RETRY}
+    if not want:
+        return []
+    live = await asyncio.to_thread(working, sched.factory, sched.org_id, set(want))
+    want = {k: v for k, v in want.items() if k in live}
+    if not want:
+        return []
+    ready = {}
+    for rid, peer in list(rt.agents.items()):
+        if peer.simulation and sched.unready(rid) is None:
+            loc = peer.state.get('location') or {}
+            ready[rid] = ((peer.state.get('battery') or {}).get('soc'), str(loc.get('floor_id')),
+                          str(loc.get('map_version_id')))
+    floor = max(C.HANDOVER_MIN_BATTERY, settings.run_min_battery_pct)
+    outcomes = []
+    for slot_id, (why, done, item) in want.items():
+        sched.substitute_tried[slot_id] = at
+        claimed = await asyncio.to_thread(claim, sched.factory, sched.org_id, slot_id, why, done, ready, at, floor)
+        if claimed is None:
+            continue
+        ready.pop(claimed['robot_id'], None)
+        claimed['from_slot_id'] = slot_id
+        if item is not None:
+            sched.substitutes[claimed['slot_id']] = dict(robot_id=item['robot_id'], run_id=item['run_id'],
+                                                         slot_id=slot_id, user_id=claimed['from_user_id'])
+        [(new_id, state, code)] = sched.begin(claimed, at)
+        if state != 'STARTING':
+            sched.substitutes.pop(new_id, None)
+            await asyncio.to_thread(failed, sched.factory, sched.org_id, claimed, code)
+        else:
+            sched.substitute_items[new_id] = claimed
+        outcomes.append((new_id, state, code))
+    return outcomes
+
+
+async def settled(sched, outcomes):
+    """After the start machine: send the source home once its substitute STARTED; note a failed substitute."""
+    import asyncio
+    for slot_id, state, code in outcomes:
+        item = sched.substitute_items.get(slot_id)
+        if item is None or state == 'STARTING':
+            continue
+        sched.substitute_items.pop(slot_id, None)
+        source = sched.substitutes.pop(slot_id, None)
+        if state == 'STARTED':
+            if source is not None:
+                send_home(sched, source)
+        else:
+            await asyncio.to_thread(failed, sched.factory, sched.org_id, item, code)

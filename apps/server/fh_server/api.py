@@ -1117,6 +1117,11 @@ def create_app(settings: Settings | None = None):
             fail(403, 'FORBIDDEN', '장비 등급은 총괄 관리자만 바꿀 수 있습니다.')
         if 'shift_group' in body.model_fields_set and user.role != 'ORG_ADMIN':
             fail(403, 'FORBIDDEN', '근무조 · 대기조는 총괄 관리자만 바꿀 수 있습니다.')
+        if 'shift_crew' in body.model_fields_set and user.role != 'ORG_ADMIN':
+            fail(403, 'FORBIDDEN', '주간 · 야간 조는 총괄 관리자만 바꿀 수 있습니다.')
+        if body.shift_crew is not None and not row.simulation:
+            # 실기는 교대 · 대신 맡기에서 뺀다 (팀장 12/03 03:57, 실기 예약 차단 그대로).
+            fail(409, 'SHIFT_CREW_REQUIRES_SIMULATION', '주간 · 야간 조 교대는 시뮬 로봇만 듭니다.')
         if not row.simulation and 'demo' in body.model_fields_set:
             fail(409, C.DEMO_REQUIRES_SIMULATION, '데모 로봇은 시뮬 로봇만 될 수 있습니다.')
         if 'demo' in body.model_fields_set and body.demo != row.demo and user.role != 'ORG_ADMIN':

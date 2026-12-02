@@ -36,6 +36,10 @@ DEFAULT_ROBOTS = {f'F{i}': f'K-{i + 1:02d}' for i in range(1, 8)}   # F1 -> K-02
 # --robot-map F8=<로봇> 을 주면 예전처럼 한 로봇에 묶는다.
 SPREAD = ('F8',)
 SPREAD_GAP_MIN = 10   # 나눠 담을 때 그 로봇의 앞뒤 일정과 띄우는 분
+# 두 조 (팀장 12/03 03:46 「근무조, 대기조 번갈아가면서」): 주간 시각에 시작하는 회차는 주간 조 (DEFAULT_ROBOTS),
+# 야간 시각은 야간 조. 야간 조는 대기조 K-09~K-16 이 F1~F8 을 하나씩 맡는다. 서버가 shift_change_times 에 조를 바꾼다.
+NIGHT_ROBOTS = {f'F{i}': f'K-{i + 8:02d}' for i in range(1, 9)}   # F1 -> K-09 ... F8 -> K-16
+SHIFT_TIMES = '06:30,18:30'   # 서버 OrgSettings.shift_change_times 기본과 같게
 
 
 class ApiError(Exception):
@@ -153,7 +157,19 @@ def _day_min(hhmm):   # 설계 하루 (06:00 시작) 안의 분
     return ((hh - 6) % 24) * 60 + mm
 
 
-def spread_runs(runs, robot_map):
+def crew_of(hhmm, times):
+    """'DAY' if the run starts within [주간 시작, 야간 시작) on the wall clock, else 'NIGHT'."""
+    day, night = times
+    return 'DAY' if day <= hhmm < night else 'NIGHT'
+
+
+def crew_maps(day_map, night_map, exclude):
+    """robot maps of the two crews with excluded robot names dropped (their runs are spread instead)."""
+    return ({k: v for k, v in day_map.items() if v not in exclude},
+            {k: v for k, v in night_map.items() if v not in exclude})
+
+
+def spread_runs(runs, robot_map, spread=SPREAD):
     """robot_map 에 없는 설계 로봇 (SPREAD) 의 회차를 지도에 있는 로봇들에 나눈다.
 
     회차마다 앞뒤 SPREAD_GAP_MIN 분 안에 겹치는 일정이 없는 로봇 가운데, 그때까지 맡은 분이 가장 적은 로봇 순으로
@@ -166,7 +182,7 @@ def spread_runs(runs, robot_map):
             s = _day_min(r['start']); busy[r['robot']].append((s, s + r['dur_min']))
     load = {h: sum(e - s for s, e in busy[h]) for h in hosts}
     out = {}
-    for r in sorted((r for r in runs if r['robot'] not in robot_map and r['robot'] in SPREAD),
+    for r in sorted((r for r in runs if r['robot'] not in robot_map and r['robot'] in spread),
                     key=lambda r: (_day_min(r['start']), r['mission'])):
         s = _day_min(r['start']); e = s + r['dur_min']
         free = [h for h in hosts if all(e + SPREAD_GAP_MIN <= a or s >= b + SPREAD_GAP_MIN for a, b in busy[h])]
@@ -216,13 +232,40 @@ def apply_alerts(plan, alerts):
                                 st['params']['alert_rate'] = float(rate)
 
 
+def charge(api, ledger, r, dock, docks, used, floor_id, version_id):
+    """충전 자리: 로봇마다 그 충전소의 자리 하나씩 (설계 robots · docks.poses)."""
+    k = used.get(dock, 0); used[dock] = k + 1
+    x, y = docks[dock]['poses'][k % len(docks[dock]['poses'])]
+    pose = dict(floor_id=floor_id, map_version_id=version_id, x=float(x), y=float(y), yaw=0.)
+    current = api.call('GET', f'/api/v1/robots/{r["id"]}').get('charge_pose')
+    if current and all(abs(current.get(f, 0) - pose[f]) < 1e-6 for f in ('x', 'y')) and current.get('map_version_id') == version_id:
+        return
+    api.call('PATCH', f'/api/v1/robots/{r["id"]}', dict(charge_pose=pose), write=True)
+    ledger['charge'].append(dict(robot_id=r['id'], robot=r['name'], previous=current, new=pose))
+
+
+def set_crews(api, robots, maps, exclude, ledger):
+    """로봇 shift_crew 를 조에 맞춘다 (DAY · NIGHT, 뺀 로봇은 null). 앞 값은 ledger crews 에 남겨 되돌린다."""
+    want = {name: crew for crew, cmap in maps.items() for name in cmap.values()}
+    want.update({name: None for name in exclude})
+    for name, crew in sorted(want.items()):
+        r = robots.get(name)
+        if r is None or (crew is not None and not r.get('simulation')):
+            ledger['skipped'].append(dict(robot=name, why='조를 정할 시뮬 로봇이 아님'))
+            continue
+        if r.get('shift_crew') == crew:
+            continue
+        api.call('PATCH', f'/api/v1/robots/{r["id"]}', dict(shift_crew=crew), write=True)
+        ledger.setdefault('crews', []).append(dict(robot_id=r['id'], robot=name, previous=r.get('shift_crew'), new=crew))
+
+
 def register(args):
     plan = json.load(open(args.plan, encoding='utf-8'))
     apply_alerts(plan, args.alert)
     api = Api(args.api, args.dry_run)
     api.login(*credentials(args))
     ledger = dict(tag=TAG, api=args.api, at=datetime.now().isoformat(timespec='seconds'), dry_run=args.dry_run,
-                  created=[], updated=[], charge=[], assignments=[], slots=[], skipped=[], conflicts=[])
+                  created=[], updated=[], charge=[], crews=[], assignments=[], slots=[], skipped=[], conflicts=[])
     try:
         _register(api, args, plan, ledger)
     finally:   # 중간에 멈춰도 그때까지 쓴 것은 ledger 에 남아 되돌릴 수 있다
@@ -231,7 +274,8 @@ def register(args):
                 json.dump(ledger, f, ensure_ascii=False, indent=1)
     print(json.dumps(dict(created=len(ledger['created']), updated=len(ledger['updated']), charge=len(ledger['charge']),
                           assignments=len(ledger['assignments']), slots=len(ledger['slots']), conflicts=len(ledger['conflicts']),
-                          spread=len(ledger.get('spread', [])),
+                          spread=len(ledger.get('spread', [])), crews=len(ledger['crews']),
+                          by_robot=ledger.get('by_robot'),
                           skipped=ledger['skipped'], maps=ledger.get('summary'), dry_run=args.dry_run), ensure_ascii=False))
 
 
@@ -239,8 +283,16 @@ def _register(api, args, plan, ledger):
     fl = floors(api)
     missions = {m['name']: m for m in api.all('/api/v1/missions')}
     scenarios = {s['name']: s for s in api.all('/api/v1/scenarios')}
-    robots = {r['name']: r for r in api.all('/api/v1/robots', params=dict(scope='all'))} if args.day else {}
-    robot_map = dict(DEFAULT_ROBOTS, **dict(x.split('=') for x in (args.robot_map or [])))
+    robots = ({r['name']: r for r in api.all('/api/v1/robots', params=dict(scope='all'))}
+              if args.day or args.set_crews else {})
+    times = args.shift_times.split(',')
+    day_map = dict(DEFAULT_ROBOTS, **dict(x.split('=') for x in (args.robot_map or [])))
+    night_map = day_map if args.single_crew else dict(NIGHT_ROBOTS, **dict(x.split('=') for x in (args.night_robot_map or [])))
+    exclude = set(args.exclude or [])
+    maps = dict(zip(('DAY', 'NIGHT'), crew_maps(day_map, night_map, exclude)))
+    crew_for = (lambda hhmm: 'DAY') if args.single_crew else (lambda hhmm: crew_of(hhmm, times))
+    if args.set_crews and robots:
+        set_crews(api, robots, maps, exclude, ledger)
     keys = set(args.maps.split(',')) if args.maps else None
     pass_id, pass_v = upsert(api, 'missions', missions, PASS_NAME, dict(name=PASS_NAME, steps=[]), ledger)
     tz = ZoneInfo(args.tz)
@@ -279,21 +331,17 @@ def _register(api, args, plan, ledger):
         # 충전 자리: 로봇마다 그 충전소의 자리 하나씩 (설계 robots · docks.poses)
         used = {}
         docks = {d['id']: d for d in m['docks']}
-        for design, dock in sorted(m['robots'].items()):
-            if design in SPREAD and design not in robot_map:
-                continue   # 나눠 담는 설계 로봇: 충전 자리는 맡은 로봇 것을 쓴다
-            r = robots.get(robot_map.get(design, ''))
-            if r is None:
-                ledger['skipped'].append(dict(map=m['key'], why=f'로봇 {robot_map.get(design)} ({design}) 없음'))
-                continue
-            k = used.get(dock, 0); used[dock] = k + 1
-            x, y = docks[dock]['poses'][k % len(docks[dock]['poses'])]
-            pose = dict(floor_id=floor_id, map_version_id=version_id, x=float(x), y=float(y), yaw=0.)
-            current = api.call('GET', f'/api/v1/robots/{r["id"]}').get('charge_pose')
-            if current and all(abs(current.get(f, 0) - pose[f]) < 1e-6 for f in ('x', 'y')) and current.get('map_version_id') == version_id:
-                continue
-            api.call('PATCH', f'/api/v1/robots/{r["id"]}', dict(charge_pose=pose), write=True)
-            ledger['charge'].append(dict(robot_id=r['id'], robot=r['name'], previous=current, new=pose))
+        placed = set()   # 두 조가 같은 충전소를 쓰면 자리를 이어서 나눈다 (한 로봇에 한 번)
+        for cmap in maps.values():
+            for design, dock in sorted(m['robots'].items()):
+                if design not in cmap or cmap[design] in placed:
+                    continue   # 나눠 담는 설계 로봇 · 뺀 로봇: 충전 자리는 맡은 로봇 것을 쓴다
+                placed.add(cmap[design])
+                r = robots.get(cmap[design])
+                if r is None:
+                    ledger['skipped'].append(dict(map=m['key'], why=f'로봇 {cmap[design]} ({design}) 없음'))
+                    continue
+                charge(api, ledger, r, dock, docks, used, floor_id, version_id)
         # 배정 · 일정
         assigned = {(a['robot_id'], a['scenario_id'], a['scenario_version']): a for a in
                     api.all('/api/v1/assignments', params=dict(status='ACTIVE'))}
@@ -303,11 +351,15 @@ def _register(api, args, plan, ledger):
             for s in api.call('GET', '/api/v1/schedule', params=dict(day=d.isoformat(), tz=args.tz))['slots']:
                 if s.get('memo', '').startswith(TAG):
                     existing.add(s['memo'])
-        spread = spread_runs(m['runs'], robot_map)
+        crews = {c: [r for r in m['runs'] if crew_for(r['start']) == c] for c in maps}
+        spread = {}
+        for c, cmap in maps.items():
+            spread.update(spread_runs(crews[c], cmap, spread={r['robot'] for r in crews[c]} - set(cmap)))
         for run in m['runs']:
             memo = f"{TAG} {run['mission']} {run['start']}"
             if memo in existing:          # 이미 넣은 칸 (어느 로봇이든): 배정도 만들지 않는다
                 continue
+            robot_map = maps[crew_for(run['start'])]
             designs = spread.get(id(run), [run['robot']])
             cands = [robots[robot_map[x]] for x in designs if robot_map.get(x) in robots]
             if not cands:
@@ -338,6 +390,8 @@ def _register(api, args, plan, ledger):
                     ledger['conflicts'].append(dict(memo=memo, robot=r['name'], start=start.isoformat(), detail=str(e)[-160:]))
                     break   # 남의 일정은 건드리지 않는다: 겹친 칸은 적어 두고 사람이 정한다
                 ledger['slots'].append(out['id'] if out else 'dry')
+                by = ledger.setdefault('by_robot', {})
+                by[r['name']] = by.get(r['name'], 0) + 1
                 if id(run) in spread:
                     ledger.setdefault('spread', []).append(dict(memo=memo, design=run['robot'], robot=r['name']))
                 existing.add(memo)
@@ -351,7 +405,7 @@ def rollback(args):
         raise SystemExit('dry-run ledger 는 되돌릴 것이 없습니다')
     api = Api(args.api or ledger['api'], args.dry_run)
     api.login(*credentials(args))
-    done = dict(slots=0, assignments=0, archived=0, restored=0, charge=0, gone=0)
+    done = dict(slots=0, assignments=0, archived=0, restored=0, charge=0, crews=0, gone=0)
     blocked = []
 
     def gone(fn, what=None):   # 이미 지워진 것 (되돌리기 두 번) 은 넘어간다
@@ -370,6 +424,8 @@ def rollback(args):
         done['slots'] += gone(lambda: api.call('DELETE', f'/api/v1/schedule/slots/{sid}', write=True))
     for aid in ledger['assignments']:
         done['assignments'] += gone(lambda: api.call('DELETE', f'/api/v1/assignments/{aid}', write=True))
+    for c in reversed(ledger.get('crews', [])):
+        api.call('PATCH', f'/api/v1/robots/{c["robot_id"]}', dict(shift_crew=c['previous']), write=True); done['crews'] += 1
     for c in reversed(ledger['charge']):
         api.call('PATCH', f'/api/v1/robots/{c["robot_id"]}', dict(charge_pose=c['previous']), write=True); done['charge'] += 1
     for u in reversed(ledger['updated']):
@@ -393,7 +449,12 @@ def main(argv=None):
     p.add_argument('--day', help='일정을 넣을 날 (YYYY-MM-DD, 06:00 부터 다음날 06:00). 없으면 임무 · 시나리오만')
     p.add_argument('--schedule-maps', default='f1', help='충전 자리 · 배정 · 일정을 넣을 지도 (운영에 시뮬 로봇이 있는 곳)')
     p.add_argument('--tz', default='Asia/Seoul')
-    p.add_argument('--robot-map', nargs='*', help='설계 이름=운영 로봇 이름 (기본 F1=K-02 ... F7=K-08, F8 은 그 일곱에 나눠 담음)')
+    p.add_argument('--robot-map', nargs='*', help='주간 조: 설계 이름=운영 로봇 이름 (기본 F1=K-02 ... F7=K-08, F8 은 그 일곱에 나눠 담음)')
+    p.add_argument('--night-robot-map', nargs='*', help='야간 조: 설계 이름=운영 로봇 이름 (기본 F1=K-09 ... F8=K-16)')
+    p.add_argument('--shift-times', default=SHIFT_TIMES, help='주간 시작,야간 시작 (HH:MM, 서버 shift_change_times 와 같게)')
+    p.add_argument('--single-crew', action='store_true', help='예전처럼 하루 전부를 주간 조 (--robot-map) 에 담는다')
+    p.add_argument('--exclude', nargs='*', help='교대 · 일정에서 뺄 로봇 이름 (예: 지형 코스 전용). 그 설계 로봇의 회차는 같은 조에 나눠 담음')
+    p.add_argument('--set-crews', action='store_true', help='로봇 shift_crew 를 조에 맞춰 PATCH (뺀 로봇은 null). ledger 로 되돌림')
     p.add_argument('--alert', nargs='*', help="격리 시연만: '임무:가스노드순번:확률'")
     p.add_argument('--account-file')
     p.add_argument('--ledger')

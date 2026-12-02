@@ -294,7 +294,7 @@ def robot_objects(db, robots, user, realtime, session=None):
                 if reported_run['status'] not in TERMINAL_RUNS else None)
         result.append(C.RobotSummary(id=robot.id, name=robot.name, model=robot.model, simulation=robot.simulation,
             demo=robot.demo, equipment_tier=robot.equipment_tier,
-            shift_group=robot.shift_group, default_gait=robot.default_gait,
+            shift_group=robot.shift_group, shift_crew=robot.shift_crew, default_gait=robot.default_gait,
             max_speed_mps=robot.max_speed_mps,
             # A pose saved before map_version_id (frame unknown) reads as none (Codex daee1e88 P1).
             charge_pose=robot.charge_pose if (robot.charge_pose or {}).get('map_version_id') else None,
