@@ -110,7 +110,7 @@ def body_binding(cfg):
     if cfg is None:
         return None
     for b in cfg['bindings']:
-        if b.get('ros_floor_id') == cfg['spawn_floor']:
+        if b.get('ros_floor_id') == cfg.get('spawn_floor', 'l1'):  # run_config's default
             return MapBinding(b['world_id'], b['ros_floor_id'], b.get('ros_map_version') or b['ros_floor_id'],
                               b['floor_id'], b['map_version_id'], b['sha256'], 0, 'mujoco-local')
     return None
@@ -144,7 +144,7 @@ def build_hub(cfg, sink, settings, pose, now, *, bridge=None):
     from foothold_agent.executor.run_outbox import RunOutbox
     from foothold_agent.executor.scenario import ScenarioSource
     from foothold_agent.executor.confirmations import ConfirmationClient
-    from foothold_agent.executor.photos import PhotoClient
+    from foothold_agent.executor.photos import PhotoClient, SensorLogClient
     from foothold_agent.executor.steps import ExecutionSupport
     from foothold_agent.phone.hub import Hub
     from foothold_agent.phone.observer import Observer
@@ -193,12 +193,25 @@ def build_hub(cfg, sink, settings, pose, now, *, bridge=None):
     hub = Hub(verifier, sink, nav=nav, run_context=context, arrival_evidence=arrival,
               policy_name=cfg.get('policy', 'start-m15500'), policy_version='mujoco-local', simulation=True,
               scenario_source=source, run_journal=journal, simulation_binding=binding)
+    hub.runs.sim_scans = None
     if bridge is not None:
         hub.runs.confirmation_client = ConfirmationClient(source.origin, settings.token)
+        # SENSOR_LOG lidar records the same L1 ring the drive-media relay shows (run() shares this source).
+        scans = hub.runs.sim_scans = sim_media.scan_source(os.environ, pose)
+        if scans is not None:  # LIDAR device OK while the ring is fresh, like ros_bridge's L1 topic receipt
+            scans.on_scan = lambda received: bridge.inputs.mailbox.put(lidar=received)
+        # PHOTO rgb / SENSOR_LOG rgb: the map model operators see, rendered at the body pose (render_camera.py).
+        body = body_binding(cfg)
+        if body is not None:
+            from .render_camera import RenderCamera, view_model_fetcher
+            bridge.camera = RenderCamera(pose, view_model_fetcher(source.origin, settings.token, body.map_version_id))
+            bridge.camera.warm()
         hub.runs.support = ExecutionSupport(now=now, sim_camera=bridge.camera,
             operator_poll=hub.runs.confirmation_client.poll,
             uploader=PhotoClient(source.origin, settings.token),
-            battery_sample=lambda: (bridge.inputs.telemetry.snapshot().get('battery') or {}).get('soc'))
+            battery_sample=lambda: (bridge.inputs.telemetry.snapshot().get('battery') or {}).get('soc'),
+            lidar_sample=None if scans is None else (lambda: scans.sample('lidar')),
+            log_uploader=SensorLogClient(source.origin, settings.token))
     source.support = hub.runs.support
     session = Observer(hub)
     hub.record = session.retain
@@ -333,7 +346,8 @@ async def run(settings, command, cfg=None):
         # Drive-media lidar beside the link (media.py); off/unavailable = None. Not in `tasks`:
         # its end never ends the agent.
         try:
-            media = sim_media.start(os.environ, settings, pose)
+            media = sim_media.start(os.environ, settings, pose,
+                                    source=getattr(hub.runs, 'sim_scans', None) if hub is not None else None)
         except Exception:
             log.info('SIM_MEDIA start failed; agent continues without media', exc_info=True)
         # A24 로봇 이름 부르기 (FOOTHOLD_VOICE_NAME 이 있을 때만, Hub 길에서만): 시뮬은 녹음 폴더 (FOOTHOLD_VOICE_IO=spool) 나 PC 마이크 (alsa).
@@ -357,6 +371,8 @@ async def run(settings, command, cfg=None):
             task.cancel()
         await asyncio.gather(*tasks, *([media] if media else []), return_exceptions=True)
         try:
+            if bridge.camera is not None:
+                bridge.camera.close()
             bridge.close()
         finally:
             for closer in (local and local.close, journal and journal.close, verifier and verifier.close):

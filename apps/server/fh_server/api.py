@@ -1405,6 +1405,8 @@ def create_app(settings: Settings | None = None):
     from . import map_alignment
     map_alignment.install(app, DB, Identity, fail, authorize, find_robot, robot_event)
     photos.install(app, DB, Identity, fail, authorize)
+    from . import sensor_logs
+    sensor_logs.install(app, DB, Identity, fail, authorize)
     external_camera.install(app, UploadIdentity, upload_write, fail, authorize)
     from . import robot_installer_api
     robot_installer_api.install(app, Identity, fail, authorize, settings)

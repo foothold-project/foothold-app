@@ -3745,9 +3745,14 @@ class RunStepResult(Contract):
             raise ValueError('SENSOR_LOG requires device source')
         if self.confirmation_id is not None and (self.action, self.status) != ('OPERATOR_CONFIRM', 'SUCCEEDED'):
             raise ValueError('confirmation receipt requires a successful operator step')
-        if self.sensor_log is not None or self.sensor_log_id is not None:
-            if (self.action, self.source, self.status) != ('SENSOR_LOG', 'battery', 'SUCCEEDED'):
-                raise ValueError('battery samples require a successful battery log')
+        if self.sensor_log is not None and (self.action, self.source, self.status) != ('SENSOR_LOG', 'battery', 'SUCCEEDED'):
+            raise ValueError('battery samples require a successful battery log')
+        if self.sensor_log_id is not None and (self.action, self.status) != ('SENSOR_LOG', 'SUCCEEDED'):
+            raise ValueError('sensor log receipt requires a successful sensor log')
+        if (self.action, self.source, self.status) in (('SENSOR_LOG', 'lidar', 'SUCCEEDED'), ('SENSOR_LOG', 'rgb', 'SUCCEEDED')):
+            # lidar/rgb logs are files: the server-committed receipt (SensorLogUploadReceipt.log_id) is the only success proof.
+            if self.sensor_log_id is None:
+                raise ValueError('successful lidar/rgb log requires a stored sensor log receipt')
         return self
 
 
@@ -3782,6 +3787,8 @@ class RunExecutedResults(Contract):
                 if result.sensor_log_id is None and (
                         not result.sensor_log or result.sensor_log[-1].elapsed_s > step.params['seconds']):
                     raise ValueError('successful battery log requires samples within the fixed duration')
+            elif source in ('lidar', 'rgb') and step.action == 'SENSOR_LOG':
+                continue  # file log: receipt checked in the model and against the stored log by the server
             elif result.sensor_log is not None or result.sensor_log_id is not None:
                 raise ValueError('battery sample reports require a simulation run')
 
@@ -4698,6 +4705,105 @@ class PhotoUploadReceipt(PhotoUploadMetadata):
         return self
 
 
+SENSOR_LOG_MAX_BYTES = 4 * 1024 * 1024
+SENSOR_LOG_MAX_FRAMES = 60
+
+
+class SensorLogUploadMetadata(Contract):
+    """Agent-authenticated REST metadata of one SENSOR_LOG lidar/rgb file (same rules as PhotoUploadMetadata)."""
+    org_id: UUID
+    robot_id: UUID
+    run_id: UUID
+    waypoint_idx: int = Field(ge=0, le=199, strict=True)
+    step_idx: int = Field(ge=0, le=99, strict=True)
+    device: Literal['lidar', 'rgb']
+    started_at: UTCDateTime
+    mime: Literal['application/json']
+    frame_count: int = Field(ge=1, le=SENSOR_LOG_MAX_FRAMES, strict=True)
+    byte_length: int = Field(ge=2, le=SENSOR_LOG_MAX_BYTES, strict=True)
+    sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
+    idempotency_key: IdempotencyKey
+
+    def validate_payload(self, payload: bytes) -> 'SensorLogDocument':
+        import hashlib
+        if not isinstance(payload, bytes) or len(payload) != self.byte_length:
+            raise ValueError('sensor log length differs from metadata')
+        if hashlib.sha256(payload).hexdigest() != self.sha256:
+            raise ValueError('sensor log SHA-256 differs from metadata')
+        document = SensorLogDocument.model_validate_json(payload)
+        if document.device != self.device or len(document.frames) != self.frame_count:
+            raise ValueError('sensor log body differs from metadata')
+        if any(frame.captured_at < self.started_at for frame in document.frames):
+            raise ValueError('sensor log frame precedes its start')
+        return document
+
+
+class SensorLogUploadReceipt(SensorLogUploadMetadata):
+    """Emitted only after atomic bytes + event commit; ACK precedes step success."""
+    log_id: UUID
+    stored_at: UTCDateTime
+
+    @model_validator(mode='after')
+    def stored_after_start(self):
+        if self.stored_at < self.started_at:
+            raise ValueError('storage receipt cannot precede recording')
+        return self
+
+
+class SensorLogLidarFrame(Contract):
+    """One L1 ring: same layout as MediaPointCloudHeader lidar_link (xyz float32 LE, body frame, no map pose)."""
+    elapsed_s: float = Field(ge=0, le=3600, strict=True)
+    captured_at: UTCDateTime
+    frame: Literal['lidar_link']
+    encoding: Literal['xyz_f32le']
+    count: int = Field(ge=0, le=20000, strict=True)
+    points: str = Field(max_length=320000, pattern=r'^[A-Za-z0-9+/]*={0,2}$')
+
+    @model_validator(mode='after')
+    def point_layout(self):
+        try:
+            data = base64.b64decode(self.points, validate=True)
+        except (ValueError, binascii.Error) as error:
+            raise ValueError('invalid point base64') from error
+        validate_xyz_payload(data, self.count * 12)
+        return self
+
+
+class SensorLogRgbFrame(Contract):
+    """One RGB still, under the photo JPEG limits."""
+    elapsed_s: float = Field(ge=0, le=3600, strict=True)
+    captured_at: UTCDateTime
+    mime: Literal['image/jpeg']
+    jpeg: str = Field(min_length=4, max_length=87384, pattern=r'^[A-Za-z0-9+/]+={0,2}$')
+
+    @model_validator(mode='after')
+    def bounded_jpeg(self):
+        try:
+            data = base64.b64decode(self.jpeg, validate=True)
+        except (ValueError, binascii.Error) as error:
+            raise ValueError('invalid JPEG base64') from error
+        if len(data) > MEDIA_JPEG_MAX_BYTES or not data.startswith(b'\xff\xd8') or not data.endswith(b'\xff\xd9'):
+            raise ValueError('expected JPEG markers and at most 65536 decoded bytes')
+        return self
+
+
+class SensorLogDocument(Contract):
+    """The stored SENSOR_LOG lidar/rgb file body (application/json)."""
+    format: Literal['foothold-sensor-log/1']
+    device: Literal['lidar', 'rgb']
+    frames: list[SensorLogLidarFrame | SensorLogRgbFrame] = Field(min_length=1, max_length=SENSOR_LOG_MAX_FRAMES)
+
+    @model_validator(mode='after')
+    def one_device(self):
+        kind = SensorLogLidarFrame if self.device == 'lidar' else SensorLogRgbFrame
+        if not all(isinstance(frame, kind) for frame in self.frames):
+            raise ValueError('every frame must belong to the log device')
+        times = [frame.elapsed_s for frame in self.frames]
+        if times != sorted(set(times)):
+            raise ValueError('sensor log frames must occur in time order')
+        return self
+
+
 class SimFailureDetail(Contract):
     """Allowlisted diagnostics; only exact resource pre-creation proof releases a slot."""
     model_config = ConfigDict(json_schema_serialization_defaults_required=False)
@@ -5275,7 +5381,7 @@ TOP.update(VoiceCommand=VoiceCommand, VoiceErrorCode=VoiceErrorCode, VoiceBodyCo
            VoiceAction=VoiceAction)
 TOP.update(SlamMessage=SlamMessage, MediaMessage=MediaMessage, MediaChannel=MediaChannel, MediaSource=MediaSource,
            ExecutionCapabilityKey=ExecutionCapabilityKey)
-REQUEST_MODELS.update({MediaHello, ExternalCameraViewRequest, PhotoUploadMetadata, PhoneRunStartV2})
+REQUEST_MODELS.update({MediaHello, ExternalCameraViewRequest, PhotoUploadMetadata, SensorLogUploadMetadata, SensorLogDocument, PhoneRunStartV2})
 
 TOP.update(StopRequest=StopRequest, StopRequestStatus=StopRequestStatus)
 TOP.update(GaitName=GaitName, GaitRejectCode=GaitRejectCode)

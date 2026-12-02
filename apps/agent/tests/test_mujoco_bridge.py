@@ -85,6 +85,10 @@ def test_normal_child_feeds_session_shapes_and_receives_stop_first(tmp_path):
             devices = bridge.inputs.device_snapshot()
             assert devices == [{'key': 'sim-battery', 'kind': 'BATTERY', 'label': '시뮬 배터리', 'state': 'OK'},
                                {'key': 'sim-joint-temp', 'kind': 'OTHER', 'label': '시뮬 관절 온도', 'state': 'OK'}]
+            # SENSOR_LOG lidar: a fresh ScanSource ring (media.py on_scan) is the LIDAR device receipt.
+            bridge.inputs.mailbox.put(lidar=bridge.inputs.now())
+            await asyncio.sleep(.05)
+            assert {'key': 'sim-lidar', 'kind': 'LIDAR', 'label': '시뮬 L1 라이다', 'state': 'OK'} in bridge.inputs.device_snapshot()
             sink.apply(MotionCommand(velocity=(0.6, 0.0, 0.0)))  # latched sink: still zero
             await asyncio.sleep(.2)
         finally:

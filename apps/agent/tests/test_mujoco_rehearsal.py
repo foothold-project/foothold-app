@@ -27,6 +27,13 @@ WORLD = 'sim-empty'
 def test_real_mujoco_rehearsal_moves_aligns_waits_and_stores_camera_photo(tmp_path, monkeypatch):
     monkeypatch.delenv('FH_SIM_SPAWN', raising=False)
     monkeypatch.setenv('FH_SIM_MAP', WORLD)
+    # The photo is the view model rendered at the body pose (render_camera.py); a local cube stands in for the server.
+    from test_mujoco_camera import box_glb
+    from foothold_agent.mujoco_bridge import render_camera
+    if not render_camera.RENDERER.is_file():
+        pytest.skip('needs the web build (apps/web/dist/simcam-renderer)')
+    glb = box_glb()
+    monkeypatch.setattr(render_camera, 'view_model_fetcher', lambda *_: lambda: (sha256(glb).hexdigest(), glb, None))
     assets = ROOT / 'apps/simmgr/worlds/sim_empty/maps'
     image = (assets / 'f1.png').read_bytes()
     digest = sha256(image).hexdigest()
@@ -77,7 +84,7 @@ def test_real_mujoco_rehearsal_moves_aligns_waits_and_stores_camera_photo(tmp_pa
         try:
             sink = await bridge.start(state)
             cfg = dict(robot=robot, org=org, bindings=[{**proof, 'sha256': digest}],
-                       origin='https://example.invalid', outbox=str(tmp_path / 'run-outbox.sqlite'))
+                       origin='https://example.invalid', outbox=str(tmp_path / 'run-outbox.sqlite'), spawn_floor='f1')
             hub, observer, local, journal, verifier = build_hub(
                 cfg, sink, SimpleNamespace(token='test-only'), pose, time.monotonic, bridge=bridge)
             hub.runs.support.uploader.close()
@@ -149,7 +156,7 @@ def test_real_mujoco_rehearsal_moves_aligns_waits_and_stores_camera_photo(tmp_pa
             assert [r['status'] for r in evidence[0]['steps']] == ['SUCCEEDED', 'SUCCEEDED']
             assert len(uploads.calls) == 1
             meta, payload = uploads.calls[0]
-            assert jpeg_size(payload) == (64, 48)
+            assert jpeg_size(payload) == (640, 360)
             from io import BytesIO
             from PIL import Image
             with Image.open(BytesIO(payload)) as camera:

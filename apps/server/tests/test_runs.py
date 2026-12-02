@@ -3,6 +3,7 @@ import base64
 import json
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
@@ -572,6 +573,52 @@ def test_image_access_requires_agent_org_robot_and_fixed_plan_version(scenario):
         db.get(Robot, s['seeded']['robots']['mine']).agent_token_hash = digest('rotated-test-token')
     assert client.get(path, headers=token()).status_code == 403
 
+
+def test_view_model_is_the_map_operators_see_for_a_planned_sim_map(scenario, monkeypatch):
+    """Sim camera scene (agent view-model): planned map only, sim robots only, the field yard for the factory grid."""
+    import hashlib
+    from apps.server.fh_server import runs as runs_module
+    s = scenario; client = s['client']
+    planned = s['started']['map_version_id']
+    path = P + '/agent/map-versions/' + planned + '/view-model'
+    token = lambda robot='mine': {'authorization': 'Bearer fake-test-' + str(s['seeded']['robots'][robot])}
+    assert client.get(path, headers=token()).status_code == 403  # no fixed plan yet
+    assert client.get(P + '/agent/scenarios/' + s['started']['scenario_id'] + '?version=1', headers=token()).status_code == 200
+    missing = client.get(path, headers=token())
+    assert missing.status_code == 404 and missing.json()['error']['code'] == 'MODEL_NOT_FOUND'
+    root = Path(client.app.state.realtime.settings.files_root)
+    glb = b'glTF-test-model'
+    (root / 'maps/models').mkdir(parents=True, exist_ok=True)
+    (root / 'maps/models/t.glb').write_bytes(glb)
+    engine = create_engine(s['seeded']['urls']['migrate'])
+    try:
+        with Session(engine) as db, db.begin():
+            version = db.get(MapVersion, UUID(planned))
+            version.model_sha256, version.model_path = hashlib.sha256(glb).digest(), 'maps/models/t.glb'
+            db.get(Floor, version.floor_id).floor_z = 1.25
+    finally:
+        engine.dispose()
+    shown = client.get(path, headers=token())
+    assert shown.status_code == 200 and shown.content == glb and shown.headers['content-type'] == 'model/gltf-binary'
+    assert shown.headers['etag'] == '"' + hashlib.sha256(glb).hexdigest() + '"'
+    assert (shown.headers['x-map-version-id'], shown.headers['x-model-floor-z']) == (planned, '1.25')
+    # The big-factory collision grid shows the approved field yard (robots.presented_location), not itself.
+    with s['factory']() as db:
+        grid = db.get(MapVersion, UUID(planned))
+        field = SimpleNamespace(id=uuid4(), org_id=grid.org_id, floor_id=grid.floor_id, model_sha256=None, model_path=None)
+    monkeypatch.setattr(runs_module, 'registered_yards', lambda db, org: (field, grid))
+    engine = create_engine(s['seeded']['urls']['migrate'])
+    try:
+        with Session(engine) as db, db.begin():
+            db.get(Robot, s['seeded']['robots']['mine']).sim_world_id = runs_module.FACTORY_WORLD
+    finally:
+        engine.dispose()
+    assert client.get(path, headers=token()).json()['error']['code'] == 'MODEL_NOT_FOUND'  # field yard has no model
+    field.model_sha256, field.model_path = grid.model_sha256, grid.model_path
+    assert client.get(path, headers=token()).headers['x-map-version-id'] == str(field.id)
+    with s['factory'].begin() as db:
+        db.get(Robot, s['seeded']['robots']['mine']).simulation = False
+    assert client.get(path, headers=token()).status_code == 403  # hardware never gets a rendered scene
 
 def test_legacy_start_and_cause_cannot_write_persistent_run(scenario):
     s = scenario
