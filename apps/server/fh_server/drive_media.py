@@ -53,6 +53,7 @@ MAX_POINT_UPLOAD = MAX_POINT_BASE64 + 4*((MAX_POINTS+2)//3) + 8192
 UPLINK_CHANNELS = ('rgb', 'lidar', 'depth')
 UPLINK_PERIOD = {'rgb': .03, 'lidar': .05, 'depth': .05}  # 팀장 11/30 13:01: 카메라 15 · 라이다 10 · 깊이 10 이상 (HTTP 길도 같은 값) · rgb .03 = 에이전트 0.05 s 흔들림 받기 · 라이다 · 깊이 .05 = 에이전트 0.085~0.1 s 흔들림 받기 (11/30 16:2x 429 약 12 %)
 UPLINK_CHUNK = 4096
+UPLINK_RECHECK = 1.   # seconds between identity reads of an open uplink (off the ack path)
 SIM_PIECE_WAIT = .5   # one simulated front render on a depth_v2 viewer socket arrives within this
 UPLINK_HEADER = 32768
 UPLINK_FRAME = UPLINK_HEADER + MAX_POINTS * 12
@@ -370,8 +371,15 @@ class Relay:
             if peer is not None and not peer.closing and peer.simulation is False:
                 incidents.video(rid, msg)
 
+    async def uplink_identity(self, ws, rid):
+        while True:
+            await asyncio.sleep(UPLINK_RECHECK)
+            if await self.read(self.agent_auth, ws.headers, 'rgb') != rid:
+                raise PermissionError('media uplink identity changed')
+
     async def uplink(self, ws: WebSocket):
         rid = None
+        checker = None
         admitted = False
         attached = False
         try:
@@ -390,16 +398,16 @@ class Relay:
             admitted = False
             self.sockets.add(ws)
             await ws.accept()
-            checked = time.monotonic()
+            # The identity is read again every second beside the frames, not between a frame and its ack: under load
+            # that DB read took 150~800 ms (FH_READS 12/03), past the agent's 0.45 s ack wait, so the Go2 X sender
+            # (one frame in flight) reconnected about 7 times in 30 s and delivered 0.4~2 frames/s per channel.
+            # A changed or rejected identity still closes 4403 within a second plus the bounded read (2 s).
+            checker = asyncio.create_task(self.uplink_identity(ws, rid))
             while True:
-                remaining = 1 - (time.monotonic()-checked)
-                if remaining <= 0:
-                    if await self.read(self.agent_auth, ws.headers, 'rgb') != rid:
-                        raise PermissionError('media uplink identity changed')
-                    checked = time.monotonic()
-                    continue
+                if checker.done():
+                    checker.result()   # raises: PermissionError/ValueError → 4403, a failed read → 1013
                 try:
-                    first = await asyncio.wait_for(ws.receive(), remaining)
+                    first = await asyncio.wait_for(ws.receive(), .25)
                 except TimeoutError:
                     continue
                 if first['type'] == 'websocket.disconnect':
@@ -427,10 +435,8 @@ class Relay:
                     channel = header.get('channel') if isinstance(header, dict) else None
                     if channel not in UPLINK_CHANNELS:
                         raise MediaReject('channel')
-                    if time.monotonic()-checked >= 1:
-                        if await self.read(self.agent_auth, ws.headers, 'rgb') != rid:
-                            raise PermissionError('media uplink identity changed')
-                        checked = time.monotonic()
+                    if checker.done():
+                        checker.result()
                     self.accept_frame(rid, channel, header, bytes(frame[head:]), binary=True)
                 except MediaReject as error:
                     self.count_media('ws', error.reason)
@@ -446,6 +452,10 @@ class Relay:
             with suppress(Exception):
                 await ws.close(code=1013)
         finally:
+            if checker is not None:
+                checker.cancel()
+                if checker.done() and not checker.cancelled():
+                    checker.exception()   # retrieved: no "never retrieved" warning
             if admitted:
                 self.uplink_admitting -= 1
             if attached:
