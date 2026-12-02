@@ -21,6 +21,13 @@
   STOP 이 오면 (stop_ref 가 바뀜) run.start 없이 SKIPPED STOP_LATCHED, 넘겨받은 뒤 로봇이 잠겨 있으면 (넘어짐 ·
   고장 · 옛 에이전트) 역시 SKIPPED STOP_LATCHED. 예약 «미리 풀기» (FH_SCHEDULE_PRE_UNLOCK) 는 이 규칙으로
   필요 없어져 지웠다.
+- 시뮬 · 데모 로봇 칸은 조종권 · 자동 잠금에 막히지 않는다 (팀장 12/03 04:20 「조종권은 테스트로 잡은 것이지 실제 업무가
+  아니다」). 시작 WARN_BEFORE (60 초) 전 쥔 화면에 lease 프레임 cause scheduled_run_soon, 시각이 되면 Arbiter.preempt 로
+  사람 조종권 · 요청 · 넘김을 거두고 (cause scheduled_run, 잠그지 않음) RUN 으로 시작한다. 잠금은 까닭으로 가른다
+  (latch_kind): 조종권 놓음 · 끊김 · 켜짐 (LatchReason LEASE_END · LINK_LOST · BOOT) 은 RUN lease 로 unlock 을 보내 풀고
+  시작하고, 사람이 누른 STOP (에이전트 까닭 USER_STOP · 서버가 받은 user_stop) 은 SKIPPED USER_STOP 으로
+  건너뛴다. 넘어짐 · 고장 · 까닭을 모름 (옛 에이전트) 은 예전처럼 SKIPPED STOP_LATCHED. 실기 칸 · 임무 넘기기 ·
+  저전력 복귀는 이 규칙을 쓰지 않는다 (preempt 표시가 없음).
 """
 import asyncio
 import logging
@@ -34,6 +41,7 @@ from .event_messages import render
 from . import sim_low_battery
 import math
 
+from .leases import Effect
 from .models import Assignment, Event, Organization, Robot, ScenarioVersion, ScheduleSlot, User, now
 from .robots import battery_blocks_run
 from .runs import recent_inspection
@@ -45,6 +53,9 @@ START_TIMEOUT_S = 20
 STALE_STARTING = timedelta(seconds=START_TIMEOUT_S + 10)
 REPORT_GRACE = timedelta(seconds=60)  # no report for this long (after end_at) means lost
 LATE_WINDOW = timedelta(days=1)  # how long a RUN_REPORT_LOST slot still notes a late report
+WARN_BEFORE = timedelta(seconds=60)  # 쥔 사람에게 「1 분 뒤 예약 임무가 이어 받습니다」
+AUTO_LATCH = frozenset({'LEASE_END', 'LINK_LOST', 'BOOT'})  # 사람 STOP 이 아닌 자동 잠금 (robots.LATCH_REASONS)
+UNLOCK_EVERY = timedelta(seconds=2)  # 풀기가 거절되면 (시뮬 STOP 확인 전 등) 다시 보내는 간격, 시작 시한 안에서
 TERMINAL = {'COMPLETED': 'DONE', 'FAILED': 'FAILED', 'CANCELED': 'FAILED', 'ABORTED': 'FAILED'}
 
 
@@ -131,8 +142,18 @@ def claim_due(factory, org_id, at, *, real_enabled=False):
             claimed.append(dict(slot_id=row.id, robot_id=str(row.robot_id), run_id=row.run_id,
                 user_id=row.confirmed_by, assignment_id=row.assignment_id, scenario_id=row.scenario_id,
                 scenario_version=row.scenario_version, floor_id=version.floor_ids[0],
-                map_version_id=version.map_version_ids[0], gait=row.gait or DEFAULT_GAIT))
+                map_version_id=version.map_version_ids[0], gait=row.gait or DEFAULT_GAIT, preempt=True))
     return claimed
+
+
+def upcoming(factory, org_id, at):
+    """[(slot_id, robot_id)] for CONFIRMED simulation slots that start within WARN_BEFORE and are not yet claimed."""
+    with factory() as db:
+        return [(sid, str(rid)) for sid, rid in db.execute(select(ScheduleSlot.id, ScheduleSlot.robot_id)
+            .join(Robot, and_(Robot.org_id == ScheduleSlot.org_id, Robot.id == ScheduleSlot.robot_id))
+            .where(ScheduleSlot.org_id == org_id, ScheduleSlot.kind == 'CONFIRMED', ScheduleSlot.run_state.is_(None),
+                   ScheduleSlot.start_at > at, ScheduleSlot.start_at <= at + WARN_BEFORE,
+                   Robot.simulation.is_(True), Robot.archived_at.is_(None)))]
 
 
 def write(factory, org_id, outcomes):
@@ -246,10 +267,12 @@ class Scheduler:
         self.low_battery_sent = {}  # robot ID -> source run ID, a return already queued on this process
         self.settings = None   # org settings read each tick (run_min_battery_pct)
         self.handovers = {}  # 임무 넘기기 id -> callback(state, code): a start machine that is not a slot (handover.py)
+        self.warned = set()  # (slot_id, connection) already told scheduled_run_soon
 
     async def tick(self):
         at = self.clock()
         self.settings = await asyncio.to_thread(org_settings, self.factory, self.org_id)  # run_min_battery_pct (mai 11/30)
+        self.warn(await asyncio.to_thread(upcoming, self.factory, self.org_id, at))
         claimed = await asyncio.to_thread(claim_due, self.factory, self.org_id, at, real_enabled=self.real_enabled)
         outcomes = []
         for item in claimed:
@@ -298,11 +321,49 @@ class Scheduler:
         until = datetime.fromisoformat(frame['until'])
         return until if self.clock() < until else None
 
+    # -- 시뮬 · 데모 칸: 쥔 사람에게 미리 알림 (팀장 12/03 04:20) --
+
+    def person(self, rid):
+        """The person holding or getting this robot's lease (the screen to warn), or None."""
+        r = self.rt.arbiter.robots.get(rid)
+        if r is None:
+            return None
+        if r.holder and r.holder.holder_type == 'USER' and r.holder.actor:
+            return r.holder.actor
+        return r.transfer.actor if r.transfer else None
+
+    def warn(self, soon):
+        """Once per slot and screen: lease frame cause scheduled_run_soon to whoever holds a simulation robot whose
+        slot starts within WARN_BEFORE. The lease itself stays until the slot time (preempt)."""
+        live = set()
+        for slot_id, rid in soon:
+            peer = self.rt.agents.get(rid)
+            actor = self.person(rid)
+            if peer is None or not peer.simulation or actor is None:
+                continue
+            key = (slot_id, actor.connection)
+            live.add(key)
+            if key not in self.warned:
+                body = {**self.rt.arbiter.announce(rid).body, 'cause': 'scheduled_run_soon'}
+                self.rt.apply([Effect(actor.connection, rid, body)])
+        self.warned = live
+
+    def latch_kind(self, rid, peer):
+        """'AUTO' (a lease end · lost link · boot latch the slot clears), 'USER' (a person's STOP: never cleared) or
+        None (a fall · fault · unknown cause: never cleared either). Only for a latched simulation robot."""
+        if peer.state.get('latch_reason') == 'USER_STOP' or self.rt.arbiter.robot(rid).user_stop:
+            return 'USER'
+        if peer.simulation and peer.state.get('latch_reason') in AUTO_LATCH and peer.state.get('safety_reason') is None:
+            return 'AUTO'
+        return None
+
     # -- start state machine (GRANT -> START -> RESULT) --
 
-    def unready(self, rid):
+    def unready(self, rid, preempt=False):
         """Why the server cannot start a run on this robot now ((state, code)), or None. Also the 임무 넘기기
-        receiving-robot gate (handover.py), so a handover target waits for nothing a slot would not."""
+        receiving-robot gate (handover.py), so a handover target waits for nothing a slot would not.
+        preempt (a schedule slot): on a simulation robot a person's lease · request · handover is taken at the slot
+        time and an automatic latch is cleared (latch_kind AUTO); a person's STOP is SKIPPED USER_STOP."""
         rt = self.rt
         peer = rt.agents.get(rid)
         if peer is None or peer.closing or rt.clock() - peer.auth_checked > .5:
@@ -312,13 +373,22 @@ class Scheduler:
         if rt.owner_uncertain or getattr(rt, 'failed', False):
             return 'MISSED', 'SERVER_BUSY'
         r = rt.arbiter.robot(rid)
+        preempt = bool(preempt and peer.simulation)
         if (r.holder and r.holder.holder_type == 'USER') or r.request or r.transfer:
-            return 'SKIPPED', 'LEASE_HELD'  # a person holds or is getting control: never wait
+            if not preempt or (r.transfer and r.transfer.actor is None):
+                return 'SKIPPED', 'LEASE_HELD'  # a person holds or is getting control: never wait
         reported = peer.state.get('reported_run')
-        if r.holder or (reported and reported.get('status') not in TERMINAL) or rid in rt.scheduled_runs:
+        if ((r.holder and r.holder.holder_type != 'USER') or (reported and reported.get('status') not in TERMINAL)
+                or rid in rt.scheduled_runs):
             return 'SKIPPED', 'RUN_ACTIVE'
         fresh = 0 <= rt.clock() - peer.state_received_at <= .5
-        if not fresh or peer.state.get('latched') is not False:
+        if fresh and peer.state.get('latched') is True and preempt:
+            kind = self.latch_kind(rid, peer)
+            if kind == 'USER':
+                return 'SKIPPED', 'USER_STOP'  # a person's STOP stands (SF-02)
+            if kind is None:
+                return 'SKIPPED', 'STOP_LATCHED'
+        elif not fresh or peer.state.get('latched') is not False:
             return 'SKIPPED', 'STOP_LATCHED'  # only a person unlocks (SF-02); never auto-resume
         if peer.state.get('safety_reason') is not None:
             return 'SKIPPED', 'SAFETY_STOP'
@@ -326,16 +396,21 @@ class Scheduler:
 
     def begin(self, item, at):
         rt, rid, slot_id = self.rt, item['robot_id'], item['slot_id']
-        blocked = self.unready(rid)
+        blocked = self.unready(rid, preempt=item.get('preempt'))
         if blocked is not None:
             return [(slot_id, *blocked)]
         if item.get('sim_only') and not rt.agents[rid].simulation:
             return [(slot_id, 'SKIPPED', 'REAL_ROBOT_SCHEDULE_DISABLED')]
         r = rt.arbiter.robot(rid)
-        rt.apply(rt.arbiter.begin(rid, None, op=None, cause='scheduled_run'))  # lease null first, then STOP
+        if item.get('preempt') and (r.holder or r.request or r.transfer):
+            rt.apply(rt.arbiter.preempt(rid))  # simulation only (unready): the person's lease ends, then STOP
+        else:
+            rt.apply(rt.arbiter.begin(rid, None, op=None, cause='scheduled_run'))  # lease null first, then STOP
         rt.scheduled_runs[rid] = {'run_id': str(item['run_id']), 'slot_id': str(slot_id)}
         if item.get('sim_only'):
             rt.scheduled_runs[rid]['sim_only'] = True
+        if item.get('preempt') and rt.agents[rid].simulation:
+            rt.scheduled_runs[rid]['preempt'] = True  # realtime.blocked_agent_control: its unlock under the RUN lease
         self.pending[slot_id] = dict(item, phase='GRANT', lease=None, ref=r.stop_ref,  # our own STOP's ref
                                      deadline=at + timedelta(seconds=START_TIMEOUT_S))
         return [(slot_id, 'STARTING', None)]
@@ -405,8 +480,17 @@ class Scheduler:
                 if soc is None or soc <= C.HANDOVER_MIN_BATTERY:
                     return self._end(slot_id, p, 'SKIPPED', 'BATTERY_LOW')
             if fresh and peer.state.get('latched') is True:
-                # A latch after the grant is a fall · fault · old agent: only a person clears it.
-                return self._end(slot_id, p, 'SKIPPED', 'STOP_LATCHED')
+                kind = self.latch_kind(rid, peer) if p.get('preempt') else None
+                if kind == 'AUTO':
+                    # 시뮬 · 데모 칸: 조종권 놓음 · 끊김 잠금은 RUN lease 로 푼다 (팀장 12/03 04:20).
+                    if p.get('unlock_at') is None or at - p['unlock_at'] >= UNLOCK_EVERY:
+                        p['unlock_at'] = at
+                        rt.apply([rt.arbiter.effect('agent', rid, t='unlock', lease_id=p['lease'], stop_gen=r.stop_gen,
+                                                    user_id=str(p['user_id']))])  # the run's name (run.start user_id)
+                    return []
+                # A latch after the grant is a person's STOP (USER_STOP) or a fall · fault · old agent: only a person
+                # clears it.
+                return self._end(slot_id, p, 'SKIPPED', 'USER_STOP' if kind == 'USER' else 'STOP_LATCHED')
             if fresh and self.settings is not None and battery_blocks_run(peer.state, self.settings):
                 return self._end(slot_id, p, 'SKIPPED', 'BATTERY_LOW')  # 30 % 아래: 충전 먼저 (mai 11/30)
             if fresh and peer.state.get('latched') is False and peer.state.get('applied') == [0, 0, 0]:

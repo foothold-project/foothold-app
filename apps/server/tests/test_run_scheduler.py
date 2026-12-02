@@ -241,24 +241,135 @@ def test_agent_rejection_marks_failed_and_releases_run_lease(demo, seeded):
     assert 'SCHEDULE_BATTERY_SWAP_NEXT' not in codes(seeded)
 
 
-def test_human_lease_skips_without_waiting(demo, seeded):
+def lease_frames(ws, robot):
+    return [f for f in frames(ws) if f.get('t') == 'lease' and f.get('robot') == str(robot)]
+
+
+def test_human_lease_on_a_simulation_robot_is_warned_then_taken_by_the_slot(demo, seeded):
+    """팀장 12/03 04:20: a person's lease on a simulation · demo robot is a test, not work. 60 s before the slot the
+    holder's screen gets cause scheduled_run_soon (the lease stays); at the slot time the server takes it (cause
+    scheduled_run, a HOLD STOP: no latch) and the slot runs under its RUN lease."""
     client, sched, clock = demo
+    rid = str(seeded['robots']['mine'])
     slot_id = add_slot(seeded, synthetic_assignment(seeded))
+    rt = client.app.state.realtime
     with agent_ws(client, seeded) as ws:
         ws.send_json(hello())
         agent = FakeAgent(ws)
         agent.pump()
         with screen(client, app_token(client)) as sc:
-            assert reply(sc, send(sc, 'lease.take', seeded['robots']['mine']))['ok']
+            assert reply(sc, send(sc, 'lease.take', rid))['ok']
             for _ in range(10):
                 agent.pump()
-                if client.app.state.realtime.arbiter.robot(str(seeded['robots']['mine'])).holder:
+                if rt.arbiter.robot(rid).holder:
                     break
-            clock[0] = T0 + timedelta(minutes=3)
-            run_ticks(client, sched, agent, 5)
-            assert slot_row(seeded, slot_id) == dict(state='SKIPPED', run_id=S.run_id_for(slot_id), code='LEASE_HELD')
-            assert 'run.start' not in agent.kinds()
-    assert 'SCHEDULE_RUN_SKIPPED' in codes(seeded)
+            lease = rt.arbiter.robot(rid).holder.lease_id
+            lease_frames(sc, rid)
+            clock[0] = T0 + timedelta(seconds=50)  # 70 s before: nothing yet
+            run_ticks(client, sched, agent, 2)
+            assert [f for f in lease_frames(sc, rid) if f.get('cause')] == []
+            clock[0] = T0 + timedelta(seconds=61)  # 59 s before: one warning, the lease stays
+            run_ticks(client, sched, agent, 3)
+            warned = [f for f in lease_frames(sc, rid) if f.get('cause')]
+            assert [(f['cause'], f.get('lease_id')) for f in warned] == [('scheduled_run_soon', lease)]
+            assert rt.arbiter.robot(rid).holder.lease_id == lease and slot_row(seeded, slot_id)['state'] is None
+            clock[0] = T0 + timedelta(minutes=2, seconds=1)
+            assert run_ticks(client, sched, agent, 40, until=lambda: slot_row(seeded, slot_id)['state'] == 'STARTED')
+            taken = [f for f in lease_frames(sc, rid) if f.get('cause')]
+            assert taken and taken[0]['cause'] == 'scheduled_run' and taken[0].get('lease_id') is None
+            stops = [f for f in sent(agent, 'stop') if f.get('cause') == 'scheduled_run']
+            assert stops and not agent.latched and sent(agent, 'unlock') == []
+            assert rt.arbiter.robot(rid).holder.holder_type == 'RUN'
+    assert 'SCHEDULE_RUN_SKIPPED' not in codes(seeded)
+
+
+def test_human_lease_on_a_real_robot_still_skips(demo, seeded):
+    """실기는 지금 규칙 그대로: with the real-robot switch on, a person's lease on a real robot is LEASE_HELD for a slot
+    too, with no warning and no takeover. (A real robot's take needs the field approval this fixture does not set up,
+    so the person takes the simulation robot and the gate is asked right after its agent turns real.)"""
+    client, sched, clock = demo
+    sched.real_enabled = True
+    rid = str(seeded['robots']['mine'])
+    slot_id = add_slot(seeded, synthetic_assignment(seeded))
+    rt = client.app.state.realtime
+    with agent_ws(client, seeded) as ws:
+        ws.send_json(hello())
+        agent = FakeAgent(ws)
+        agent.pump()
+        with screen(client, app_token(client)) as sc:
+            assert reply(sc, send(sc, 'lease.take', rid))['ok']
+            for _ in range(10):
+                agent.pump()
+                if rt.arbiter.robot(rid).holder:
+                    break
+            agent.pump()
+            assert rt.arbiter.robot(rid).holder.holder_type == 'USER'
+            lease_frames(sc, rid)
+            # Synchronous (no loop turn in between): the periodic provenance read would see the change and revoke.
+            rt.agents[rid].simulation = False
+            sched.warn([(slot_id, rid)])
+            real = sched.unready(rid, preempt=True)
+            rt.agents[rid].simulation = True
+            assert real == ('SKIPPED', 'LEASE_HELD')
+            assert sched.unready(rid) == ('SKIPPED', 'LEASE_HELD')  # 임무 넘기기 · 저전력 복귀: no preempt
+            assert sched.unready(rid, preempt=True) is None  # the same lease on the simulation robot does not block a slot
+            assert [f for f in lease_frames(sc, rid) if f.get('cause')] == []  # no warning on a real robot
+            assert rt.arbiter.robot(rid).holder.holder_type == 'USER' and slot_row(seeded, slot_id)['state'] is None
+
+
+@pytest.mark.parametrize('cause', ['lease_expired', 'link_lost', 'transport_closed', 'startup'])
+def test_automatic_latch_on_a_simulation_robot_is_cleared_by_the_slot(demo, seeded, cause):
+    """조종권 놓음 · 끊김 · 켜짐 잠금 (사람 STOP 아님): the slot unlocks under its own RUN lease and starts."""
+    client, sched, clock = demo
+    slot_id = add_slot(seeded, synthetic_assignment(seeded))
+    with agent_ws(client, seeded) as ws:
+        ws.send_json(hello())
+        agent = FakeAgent(ws, latched=True, extra={'latch_cause': cause})
+        agent.pump()
+        clock[0] = T0 + timedelta(minutes=2, seconds=1)
+        assert run_ticks(client, sched, agent, 40, until=lambda: slot_row(seeded, slot_id)['state'] == 'STARTED')
+        rt = client.app.state.realtime
+        unlocks = sent(agent, 'unlock')
+        assert len(unlocks) == 1 and unlocks[0]['lease_id'] == rt.arbiter.robot(str(seeded['robots']['mine'])).holder.lease_id
+        assert agent.seen.index(unlocks[0]) < agent.seen.index(sent(agent, 'run.start')[0])
+
+
+@pytest.mark.parametrize('case', ['agent_cause', 'server_stop_on_a_latched_robot'])
+def test_user_stop_on_a_simulation_robot_is_skipped_with_its_reason(demo, seeded, case):
+    """사람이 누른 STOP 은 그대로: SKIPPED USER_STOP (사건 SCHEDULE_RUN_SKIPPED reason USER_STOP), unlock · run.start 없음.
+    A STOP pressed on a robot already latched by a lost link keeps the agent's first cause (link_lost): the server's
+    own record of that STOP still counts."""
+    client, sched, clock = demo
+    rid = str(seeded['robots']['mine'])
+    slot_id = add_slot(seeded, synthetic_assignment(seeded))
+    cause = 'user_stop' if case == 'agent_cause' else 'link_lost'
+    with agent_ws(client, seeded) as ws:
+        ws.send_json(hello())
+        agent = FakeAgent(ws, latched=True, extra={'latch_cause': cause})
+        agent.pump()
+        if case == 'server_stop_on_a_latched_robot':
+            with screen(client, app_token(client)) as sc:
+                assert reply(sc, send(sc, 'stop', rid))['ok']
+                agent.pump()
+        before = len(sent(agent, 'unlock'))
+        clock[0] = T0 + timedelta(minutes=3)
+        run_ticks(client, sched, agent, 6)
+        assert (slot_row(seeded, slot_id)['state'], slot_row(seeded, slot_id)['code']) == ('SKIPPED', 'USER_STOP')
+        assert len(sent(agent, 'unlock')) == before and sent(agent, 'run.start') == [] and agent.latched
+    assert [d['reason'] for _, d in events(seeded, 'SCHEDULE_RUN_SKIPPED')] == ['USER_STOP']
+
+
+def test_a_fault_latch_on_a_simulation_robot_still_skips(demo, seeded):
+    client, sched, clock = demo
+    slot_id = add_slot(seeded, synthetic_assignment(seeded))
+    with agent_ws(client, seeded) as ws:
+        ws.send_json(hello())
+        agent = FakeAgent(ws, latched=True, extra={'latch_cause': 'output_stalled'})
+        agent.pump()
+        clock[0] = T0 + timedelta(minutes=3)
+        run_ticks(client, sched, agent, 5)
+        assert (slot_row(seeded, slot_id)['state'], slot_row(seeded, slot_id)['code']) == ('SKIPPED', 'STOP_LATCHED')
+        assert sent(agent, 'unlock') == [] and sent(agent, 'run.start') == []
 
 
 def test_offline_robot_is_missed(demo, seeded):
@@ -765,7 +876,8 @@ def test_a_real_latch_still_skips_and_is_never_cleared(demo, seeded, case):
         before = len(sent(agent, 'unlock'))
         clock[0] = T0 + timedelta(minutes=3)
         run_ticks(client, sched, agent, 5)
-        assert (slot_row(seeded, slot_id)['state'], slot_row(seeded, slot_id)['code']) == ('SKIPPED', 'STOP_LATCHED')
+        code = 'USER_STOP' if case == 'person_stop' else 'STOP_LATCHED'  # 12/03: the server saw a person's STOP
+        assert (slot_row(seeded, slot_id)['state'], slot_row(seeded, slot_id)['code']) == ('SKIPPED', code)
         assert len(sent(agent, 'unlock')) == before and sent(agent, 'run.start') == [] and agent.latched
 
 
@@ -1008,3 +1120,42 @@ def test_run_lease_carries_only_its_own_slot_gait(demo, seeded):
         assert rt.blocked_agent_control(peer, own) is False
         assert rt.blocked_agent_control(peer, {**own, 'request_id': 'person'}) is True
         assert rt.blocked_agent_control(peer, {**own, 'request_id': S.gait_request_id_for(uuid4())}) is True
+
+
+def test_a_day_of_simulation_slots_skips_none_without_a_holding_service(demo, seeded):
+    """팀장 12/03 04:20 「건너뛰지 말고 다 해놔」: a day of slots on one simulation robot, no hold_fleet. Before each slot
+    the robot is left as people and links leave it: a person still holding it (test lease), latched by a lost link,
+    latched after a lease ran out, or simply free. Every slot runs and ends DONE; nothing is SKIPPED or MISSED."""
+    client, sched, clock = demo
+    rid = str(seeded['robots']['mine'])
+    good = synthetic_assignment(seeded)
+    rt = client.app.state.realtime
+    starts = [T0 + timedelta(hours=2 * i, minutes=2) for i in range(8)]
+    slots = [add_slot(seeded, good, start=at, minutes=30) for at in starts]
+    cases = ['held', 'link_lost', 'lease_expired', 'free'] * 2
+    with agent_ws(client, seeded) as ws:
+        ws.send_json(hello())
+        agent = FakeAgent(ws)
+        agent.pump()
+        for slot_id, at, case in zip(slots, starts, cases):
+            clock[0] = at - timedelta(minutes=5)
+            run_ticks(client, sched, agent, 2)
+            with screen(client, app_token(client)) as sc:
+                if case == 'held':
+                    assert reply(sc, send(sc, 'lease.take', rid))['ok']
+                    for _ in range(10):
+                        agent.pump()
+                        if rt.arbiter.robot(rid).holder:
+                            break
+                    assert rt.arbiter.robot(rid).holder.holder_type == 'USER'
+                elif case in ('link_lost', 'lease_expired'):
+                    agent.latched, agent.gen, agent.extra = True, agent.gen + 1, {'latch_cause': case}
+                    agent.pump()
+                clock[0] = at + timedelta(seconds=1)
+                assert run_ticks(client, sched, agent, 40, until=lambda: slot_row(seeded, slot_id)['state'] == 'STARTED'), case
+            agent.extra = {}
+            agent.run = {**agent.run, 'status': 'COMPLETED'}
+            clock[0] = at + timedelta(minutes=10)
+            assert run_ticks(client, sched, agent, 10, until=lambda: slot_row(seeded, slot_id)['state'] == 'DONE'), case
+    assert [slot_row(seeded, s)['state'] for s in slots] == ['DONE'] * 8
+    assert not [c for c in codes(seeded) if c in ('SCHEDULE_RUN_SKIPPED', 'SCHEDULE_RUN_MISSED', 'SCHEDULE_RUN_FAILED')]
