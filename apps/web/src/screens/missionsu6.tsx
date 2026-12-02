@@ -286,12 +286,12 @@ export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, st
         <circle cx={a} cy={b} r={r} style={{ fill: '#fff', stroke: bad ? '#ff4d4f' : line, strokeWidth: 3 }} vectorEffect="non-scaling-stroke" />
         <text x={a} y={b + r * 0.38} fontSize={r * 1.05} fontWeight={800} textAnchor="middle" style={{ fill: '#1f2421', pointerEvents: 'none' }}>{i + 1}</text></g>; })}
   </>;
-  /** 접근 금지 구역(지도 판 features.zones). 2D = 판 그림 px 그대로, 3D = 변을 잘게 나눠 칸 화면 px 로 투영 · 카메라 뒤 점(-9999)은 뺌(B4.4) */
+  /** 접근 금지 구역(지도 판 features.zones). 2D = 판 그림 px 그대로, 3D = 변을 잘게 나눠 칸 화면 px 로 투영 · 카메라 뒤 점(-9999)은 뺌 · 칠은 3D 장면의 빗금 면이 하므로 테두리만(B4.4) */
   const zones = (to: (w: { x: number; y: number }) => [number, number], d3?: boolean) => !hide?.zone && v.features.zones.filter((z) => z.type === 'NO_GO').map((z, i) => {
     const pg = d3 ? z.polygon.flatMap(([a, b], k) => { const [c, d] = z.polygon[(k + 1) % z.polygon.length]; return Array.from({ length: 12 }, (_, t) => [a + ((c - a) * t) / 12, b + ((d - b) * t) / 12]); }) : z.polygon;
     const pts = pg.map(([a, b]) => to({ x: a, y: b })).filter(([a]) => a > -9999);
     return pts.length >= 3 && <polygon key={i} data-nogo points={pts.map((q) => q.join(',')).join(' ')}
-      style={{ fill: '#e04a2f', fillOpacity: 0.16, stroke: '#e04a2f', strokeWidth: 1.5, strokeDasharray: '4 3' }} vectorEffect="non-scaling-stroke"><title>{`접근 금지 구역 ${z.name}`}</title></polygon>; });
+      style={{ fill: '#e04a2f', fillOpacity: d3 ? 0 : 0.16, stroke: '#e04a2f', strokeWidth: 1.5, strokeDasharray: '4 3' }} vectorEffect="non-scaling-stroke"><title>{`접근 금지 구역 ${z.name}`}</title></polygon>; });
   const label = `${x.name || '임무'} 경로 · ${place ? floorName(place.floor.name) : '지도'}`;
   const controls = viewControls && <>
     {pick && (!use3 || p3) && <div className="g dk u6-map-guide">
@@ -302,7 +302,7 @@ export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, st
   if (use3) {
     const rv = p3 && route3(route, p3);
     return <><div style={{ position: 'absolute', inset: 0 }} className={`u6-stage${rehearse ? ' u6-reh' : ''}`}>
-      <MissionMap3D v={v} factory={factoryFrame(v) || factoryDemo(place)} label={label} menu={!!pick} tags={tags} cam3={cam3} ready={setP3} off={() => { setOff3(v); setP3(null); }}>
+      <MissionMap3D v={v} nogo={!hide?.zone} factory={factoryFrame(v) || factoryDemo(place)} label={label} menu={!!pick} tags={tags} cam3={cam3} ready={setP3} off={() => { setOff3(v); setP3(null); }}>
       {rv && p3 && <svg ref={svg} viewBox={`0 0 ${p3.w} ${p3.h}`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} role={pick ? 'application' : 'img'} aria-label={label}
         data-map data-mission-map data-map3d onClick={pick ? (e) => hit(e, false) : undefined} onContextMenu={(e) => { e.preventDefault(); if (pick) hit(e, true); }}>
         {zones(rv.px, true)}{marks(rv)}<RouteView.Provider value={rv}>{children}</RouteView.Provider></svg>}</MissionMap3D>

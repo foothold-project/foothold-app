@@ -34,7 +34,9 @@ vi.mock('three', async (orig) => {
 vi.mock('../screens/map3d', async (orig) => {
   const m = await orig<typeof import('../screens/map3d')>();
   const T = await import('three');
-  const scene = () => { const g = new T.Group(), b = new T.Mesh(new T.BoxGeometry(5, 1.4, 4), new T.MeshBasicMaterial()); b.position.set(1.5, 0.7, 0); g.add(b); return g; };
+  // 모형에 구워진 접근 금지 면(fk_nogo_floor · 투명 = 누름이 지나감 · 상자 안쪽이라 판 크기는 그대로) 하나
+  const scene = () => { const g = new T.Group(), b = new T.Mesh(new T.BoxGeometry(5, 1.4, 4), new T.MeshBasicMaterial()); b.position.set(1.5, 0.7, 0); g.add(b);
+    const n = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ name: 'fk_nogo_floor', transparent: true, opacity: 0.1 })); n.position.set(1.5, 0.01, 0); g.add(n); return g; };
   return { ...m, decodeMapModel: (buf: ArrayBuffer) => (fake3.on ? Promise.resolve(scene()) : m.decodeMapModel(buf)) };
 });
 vi.mock('three/examples/jsm/loaders/GLTFLoader.js', async (orig) => {
@@ -877,10 +879,13 @@ describe('임무 탭(W2)', () => {
         const at = (n: number) => Number($(`[data-pt="${n}"] circle:last-of-type`)!.getAttribute('cx'));
         expect(Math.min(...xs)).toBeGreaterThan(at(1)); expect(Math.max(...xs)).toBeLessThan(at(2));
         expect($('[data-overlap]')).toBeTruthy();
+        // 3D 장면 안 금지 면(모형의 fk_nogo_floor 하나 + 판 구역 빗금 면 · 테두리)도 칩과 함께
+        const faces = () => Number($('[data-nogo-faces]')!.getAttribute('data-nogo-faces')), n = faces();
+        expect(n).toBeGreaterThanOrEqual(3);
         await click($('[data-chip="zone"]'));
-        expect(zones().length).toBe(0);
+        expect(zones().length).toBe(0); expect(faces()).toBe(0);
         await click($('[data-chip="zone"]'));
-        expect(zones().length).toBe(1);
+        expect(zones().length).toBe(1); expect(faces()).toBe(n);
       } finally { undo(); }
     });
   });

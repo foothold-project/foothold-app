@@ -153,7 +153,8 @@ export function tiltShot(pts: { x: number; y: number }[], z: number, aspect: num
   return { tgt: new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, z), el, az: Math.PI, d };
 }
 
-export function MissionMap3D({ v, ready, off, children, label, factory = false, menu = false, tags = false, cam3 }: { factory?: boolean; v: MapVersion; ready: (p: Proj | null) => void; off: (why: string) => void; children?: ReactNode; label?: string;
+export function MissionMap3D({ v, ready, off, children, label, factory = false, menu = false, tags = false, cam3, nogo = true }: { factory?: boolean;
+  /** 모형에 구워진 접근 금지 면(이름 nogo*) 보이기 · 임무 지도 구역 칩(B4.4). 기본 = 보임 */ nogo?: boolean; v: MapVersion; ready: (p: Proj | null) => void; off: (why: string) => void; children?: ReactNode; label?: string;
   /** 우클릭 = 할 일 창(만들기): 오른쪽 끌기 옮기기를 끔 */ menu?: boolean;
   /** 칸 오른쪽 위에 층 칩(.u6-tags)이 있음: 「전체 보기」 를 그 밑으로 */ tags?: boolean; cam3?: Cam3 }) {
   const home = useRef<(() => void) | null>(null), [can, setCan] = useState(false), menuNow = useRef(menu);
@@ -163,6 +164,9 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
   const host = useRef<HTMLDivElement>(null), look = useRef<((light: boolean) => void) | null>(null), [, light] = useTheme(), lightNow = useRef(light);
   lightNow.current = light;
   useEffect(() => { look.current?.(light); }, [light]);   // 판이 바뀌면 빛만 다시 입히고 다시 그림
+  const nogoNow = useRef(nogo); nogoNow.current = nogo;
+  const fence = useRef<((on: boolean) => void) | null>(null);
+  useEffect(() => { fence.current?.(nogo); }, [nogo]);
   useEffect(() => {
     setCan(false);
     let live = true, gl: THREE.WebGLRenderer | null = null, ro: ResizeObserver | null = null, unbind = () => {};
@@ -183,6 +187,9 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
         const root = painted ?? approved;
         const z = floorZ(approved, v), model = worldGroup();
         model.add(root); scene.add(model);
+        // 접근 금지 면(재질 · 면 이름 nogo* · fk_nogo*, 재질을 갈기 전에 셈) + 아래 mapLook 이 판 features.zones 로 까는 빗금 면 · 테두리: 구역 칩으로 함께 숨김(B4.4)
+        const fences: THREE.Object3D[] = [];
+        root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && [(m.material as THREE.Material | undefined)?.name, m.name].some((n) => n?.replace(/^fk_/, '').startsWith('nogo'))) fences.push(m); });
         // 질감판은 표시용이다. 지점 높이와 누른 표면은 등록 판에서 잰다.
         if (painted) { pickModel = worldGroup(); pickModel.add(approved); clayCoat(approved); }
         const surface = pickModel ?? model;
@@ -190,7 +197,9 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
         const el = host.current!;
         gl.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); gl.outputColorSpace = THREE.SRGBColorSpace;
         el.prepend(gl.domElement);
+        const before = new Set(scene.children);
         const appearance = mapLook(gl, scene, root, model, z, v);
+        for (const o of scene.children) if (!before.has(o) && ((o as THREE.Mesh).isMesh || (o as THREE.LineLoop).isLine)) fences.push(o);
         const { c, size } = clayFocus(approved, clayBox(surface));
         const span = claySpan(size), cam = clayCamera(c, span, z, 1);
         cam.far = Math.max(cam.far, span * 8 + 200); cam.near = 0.05;
@@ -290,13 +299,16 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
           el.removeEventListener('click', ck, true);
         };
         look.current = (l) => { appearance.apply(l); draw(); };
+        fence.current = (on) => { for (const f of fences) f.visible = on; el.dataset.nogoFaces = String(on ? fences.length : 0); draw(); };
+        el.dataset.nogoFaces = String(fences.length);
+        if (!nogoNow.current) fence.current(false);
         appearance.apply(lightNow.current);
         ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(draw); ro?.observe(el);
         draw();
       } catch { if (live) off('3D 모형을 읽지 못했습니다.'); }
     })();
     return () => {
-      live = false; stop.abort(); ro?.disconnect(); look.current = null; unbind();
+      live = false; stop.abort(); ro?.disconnect(); look.current = null; fence.current = null; unbind();
       disposeMapScene(scene); if (pickModel) disposeMapScene(pickModel);
       if (gl) { gl.dispose(); gl.forceContextLoss(); gl.domElement.remove(); }
     };
