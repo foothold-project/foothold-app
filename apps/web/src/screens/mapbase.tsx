@@ -2,7 +2,7 @@
 // 지도 탭 화면(maps.tsx)과 그 편집 · 임무 화면을 관제 묶음에 끌어오지 않게 여기로 옮겼다. 값과 동작은 maps.tsx 때 그대로이고 maps.tsx 가 다시 내보낸다
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { MapBuilding, MapFeatures, MapFloor, MapSite, MapUpload, MapVersion, MapZone, SiteTree } from '../../../contracts/ts';
-import { ApiFail, api } from '../api';
+import { ApiFail, api, authMark, onAuthEnd } from '../api';
 import { around, useWalls, type Box } from '../mapframe';
 import { rt } from '../rt';
 
@@ -92,14 +92,37 @@ export function useFit(v?: MapVersion) {
   return { full, fit: useMemo(() => (v ? around(walls, featPx(v, v.features), full, v.resolution) : full), [walls, v]), res: v?.resolution ?? 1 };
 }
 
+/** 받아 둔 장소 나무 · 판(같은 로그인 세션 하나 · 팀장 12/03 06:44 「지도 탭 무거움」): 지도 탭을 다시 열거나 층을 다시 누르면 받아 둔 것을 바로 그린다.
+ *  나무 · 판 모두 열 때마다 뒤에서 한 번 다시 받아 내용이 바뀐 때만 바꾼다(서버 /sites · /map-versions/{id} 에 ETag 가 없고, 판 응답에도 업로드에서 오는 칸(voxel_map · terrain_spec)이 있어 id 만으로 고정이라 볼 수 없음).
+ *  세션이 바뀌면(로그아웃 · 만료 · 다른 계정) 다 버림 */
+const memo: { mark: string; tree: SiteTree | null; raw: string; vers: Map<string, MapVersion> } = { mark: '', tree: null, raw: '', vers: new Map() };
+const memoNow = () => { const m = authMark() ?? ''; if (memo.mark !== m) { memo.mark = m; memo.tree = null; memo.raw = ''; memo.vers.clear(); } return memo; };
+export const resetMapMemo = () => { memo.mark = ''; memo.tree = null; memo.raw = ''; memo.vers.clear(); };
+onAuthEnd(resetMapMemo);
+(globalThis as { __fhMapMemoReset?: () => void }).__fhMapMemoReset = resetMapMemo;   // 시험 setup 이 시험마다 비움(앞 시험의 나무 · 판이 넘어오지 않게 · 앱은 부르지 않음)
+/** 받아 둔 판(없으면 undefined) · 받은 판 넣기(이름을 고친 판도 같은 id 로 덮음) */
+export const keptVersion = (id: string) => memoNow().vers.get(id);
+export const keepVersion = (v: MapVersion) => { memoNow().vers.set(v.id, v); return v; };
+/** 판 한 장 다시 받기: 받아 둔 판과 내용이 같으면 그 객체 그대로(그림 · 목록이 다시 그려지지 않게) */
+export const versionFresh = (id: string, cancel?: AbortSignal): Promise<MapVersion> => api.version(id, cancel).then(shape(isVersion)).then((v) => {
+  const old = keptVersion(id);
+  return old && JSON.stringify(old) === JSON.stringify(v) ? old : keepVersion(v);
+});
+
 const linkAt = () => rt.link().at;
 /** 장소 나무(GET /sites). again = 다시 받기.
  *  받지 못한 채(err) 서버가 돌아오면(실시간이 끊김 뒤 다시 열림 · REST 200 이면 W142 nudge 로 앞당김) 한 번 다시 받는다(W151 · 「다시 시도」 안 눌러도 풀림). 열림 한 번에 한 번 */
-export function useTree(cancel?: AbortSignal) {
-  const [tree, setTree] = useState<SiteTree | null>(null), [err, setErr] = useState(''), [n, setN] = useState(0);
+/*  kept = 받아 둔 나무를 첫 그림부터 씀(지도 탭만 · 팀장 12/03 06:44). 서버가 끊긴 동안(lost · denied)은 쓰지 않음(W156: 끊김 중엔 목록 칸 · 복귀 뒤 받기) */
+export function useTree(cancel?: AbortSignal, kept = false) {
+  const [tree, setTree] = useState<SiteTree | null>(() => { const at = rt.link().at; return kept && at !== 'lost' && at !== 'denied' ? memoNow().tree : null; }), [err, setErr] = useState(''), [n, setN] = useState(0);
   useEffect(() => {
     let live = true;   // 다시 받기가 겹치면 지난 요청의 늦은 답은 버린다
-    api.sites(cancel).then(shape(isTree)).then((t) => { if (live) { setTree(named(t)); setErr(''); } }, (e: ApiFail) => { if (live && e.code !== 'CANCELED') setErr(e.message); });
+    api.sites(cancel).then(shape(isTree)).then((t) => {
+      // 받아 둔 나무와 내용이 같으면 그 객체 그대로(층 · 판 목록을 다시 셈하거나 다시 받지 않게)
+      const m = memoNow(), raw = JSON.stringify(t), x = m.tree && m.raw === raw ? m.tree : named(t);
+      m.tree = x; m.raw = raw;
+      if (live) { setTree(x); setErr(''); }
+    }, (e: ApiFail) => { if (live && e.code !== 'CANCELED') setErr(e.message); });
     return () => { live = false; };
   }, [n]);
   const at = useSyncExternalStore(rt.subscribe, linkAt), was = useRef(at);

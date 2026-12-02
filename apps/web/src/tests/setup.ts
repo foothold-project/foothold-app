@@ -6,6 +6,8 @@ import { FakeWS } from './fakeWs';
 beforeEach(() => { FakeWS.all = []; vi.stubGlobal('WebSocket', FakeWS); });
 // 시험마다 새 탭(탭 저장소 · 앉기 기억 REST_KEY 가 앞 시험에서 넘어오지 않게)
 beforeEach(() => { try { sessionStorage.clear(); } catch { /* */ } });
+// 지도 탭 캐시(mapbase memo · 받아 둔 장소 나무 · 판)도 시험마다 비움. 모듈을 가져오지 않고 전역 훅만(vi.mock 차례를 바꾸지 않게)
+beforeEach(() => { (globalThis as { __fhMapMemoReset?: () => void }).__fhMapMemoReset?.(); });
 
 // 폰 로봇 연결 목록의 시뮬 시작 카드(drive.tsx phoneSimForTest): 앱에서는 뺐고(mai 11/30 17:58 · 폰 범위 = 내 로봇) 그 카드를 거쳐 시뮬로 가는 옛 시험만 연다.
 // 앱 빌드는 MODE 가 'test' 가 아니라 이 전역을 보지 않는다. 카드가 없는 실제 꼴은 phonesim.test.tsx 가 끄고 본다
