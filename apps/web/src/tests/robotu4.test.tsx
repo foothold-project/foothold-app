@@ -1069,7 +1069,7 @@ describe('데모 = 실기 꼴 · 서버 값(11-28)', () => {
     } finally { act(() => { setLang('ko'); }); s.forEach((x) => x.mockRestore()); }
   });
 
-  it('W43 영어: 실서버 꼴 층 이름 「1층 · 마당과 배관」 = 「Floor 1 · 마당과 배관」 (「1층」 이 한글로 남지 않음 · live-0953)', async () => {
+  it('W43 영어: 실서버 꼴 층 이름 「1층 · 마당과 배관」 = 「Floor 1 · Yard and Piping」 (한글로 남지 않음 · live-0953 · M17)', async () => {
     const V = { id: 'v1', floor_id: 'f1', number: 1, upload_id: 'u', base_version_id: null, copied_from_id: null, status: 'APPROVED', image_sha256: 'x',
       width: 1800, height: 1120, resolution: 0.5, origin: [0, -560, 0], features: { zones: [], waypoints: [], connectors: [], edits: [] },
       reason: '', source: 'IMPORT', created_by: 'u', created_at: '2026-11-28T09:00:00Z' };
@@ -1083,7 +1083,7 @@ describe('데모 = 실기 꼴 · 서버 값(11-28)', () => {
     expect(text($('[data-u4-mapname]'))).toContain('큰 공장 1층 · 마당과 배관');
     act(() => { setLang('en'); });
     try {
-      expect(text($('[data-u4-mapname]'))).toContain('Large Factory Floor 1 · 마당과 배관');
+      expect(text($('[data-u4-mapname]'))).toContain('Large Factory Floor 1 · Yard and Piping');
       expect(text($('[data-u4-mapname]'))).not.toContain('1층');
     } finally { act(() => { setLang('ko'); }); s.forEach((x) => x.mockRestore()); }
   });

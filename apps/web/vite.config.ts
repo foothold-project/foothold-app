@@ -3,7 +3,7 @@ import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { PHONE_PORT_RANGE, phonePorts } from './src/phoneTransport';
 import { phoneProxy, tunnelGuard, tunnelOrigin } from './tunnel';
-import { assetDir, localAssets, localSim, simDir } from './localsim';
+import { assetDir, localAssets, localSim, mapRenders, mapRendersDir, simDir } from './localsim';
 import { thumbnailBuild } from './thumbnail-build';
 import { execSync } from 'node:child_process';
 
@@ -19,7 +19,7 @@ export default defineConfig(({ mode, command, isPreview }) => {
   if (devTunnel) console.warn('FH_TUNNEL requested on Vite dev: tunnel access disabled; run build then preview');
   const proxy = { '/api': { target: env.FH_API || 'http://127.0.0.1:8810', ws: true }, ...phoneProxy(env) };
   return {
-    plugins: [react(), tunnelGuard(origin, ports), localSim(simDir(env)), localAssets(assetDir(env)), thumbnailBuild()],   // /sim/ = 준비된 시뮬 폴더(FH_SIM_DIR) 또는 만드는 법 안내
+    plugins: [react(), tunnelGuard(origin, ports), localSim(simDir(env)), localAssets(assetDir(env)), mapRenders(mapRendersDir(env)), thumbnailBuild()],   // /sim/ = 준비된 시뮬 폴더(FH_SIM_DIR) 또는 만드는 법 안내
     base: './',
     cacheDir: env.FH_TUNNEL === '1' ? '../../tmp/phone-tunnel/vite' : undefined,
     define: { 'import.meta.env.FH_PHONE_PORT_RANGE': JSON.stringify(env.FH_PHONE_PORT_RANGE ?? PHONE_PORT_RANGE),

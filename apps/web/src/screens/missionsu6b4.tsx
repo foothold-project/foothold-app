@@ -7,6 +7,8 @@ import { inPolygon } from './zoneroute';
 import type { Mission } from '../../../contracts/ts';
 import type { Robot, User } from '../fake';
 import { floorName, type Place } from './maps';
+import { useLang } from '../lang';
+import { mapName } from './u7/map-names';
 import { factoryDemo } from './mapbase';
 import { factoryFrame } from './u4/simcam';
 import { Map3D, modelOf } from './map3d';
@@ -71,9 +73,10 @@ export function roughMin(x: Scenario, jobs: Record<string, Mission>, gait: Gait 
 
 /** s1 왼쪽 위 지도 카드: 컬러 썸네일 · 층 이름 · 현장 · 임무 수 · 로봇 수. 누르면 지도 칸이 지도 고르기로(s2) */
 export function MapCard({ place, v, missions, robots, open, onClick }: { place?: Place; v?: MapVersion | null; missions: number; robots: number; open: boolean; onClick: () => void }) {
+  const lang = useLang();
   return <button type="button" className={`u6-mapsel${open ? ' on' : ''}`} aria-expanded={open} onClick={onClick} data-map-card={place?.floor.id ?? ''}>
     <span className="u6-mapsel-img"><Shot place={place} v={v} small /></span>
-    <span className="u6-mapsel-t"><b translate="no" data-floor-tag>{place ? floorName(place.floor.name) : '지도 고르기'}</b>
+    <span className="u6-mapsel-t"><b translate="no" data-floor-tag>{place ? mapName(floorName(place.floor.name), lang) : '지도 고르기'}</b>
       <small className="num">{place ? `${place.site.name} · 임무 ${missions} · 로봇 ${robots}` : '지도 탭에서 지도를 올리고 승인'}</small></span>
     <span className="u6-mapsel-k" aria-hidden="true"><Ic d={open ? <path d="m9 18 6-6-6-6" /> : <path d="m6 9 6 6 6-6" />} s={18} /></span>
   </button>;
@@ -92,6 +95,7 @@ export type MapCount = { missions: number; today: number; robots: number };
 export function MapPick({ maps, cur, vers, count, pick, close }: { maps: Place[]; cur: string; vers: Record<string, MapVersion | null>; count: (floor: string) => MapCount; pick: (floor: string) => void; close: () => void }) {
   // 지금 지도가 맨 앞(시안 s2 「지금」) · 일곱 칸 밖으로 밀려 안 보이는 일이 없게
   const shown = [...maps.filter((p) => p.floor.id === cur), ...maps.filter((p) => p.floor.id !== cur)].slice(0, 7);
+  const lang = useLang();
   return <div className="u6-pick" aria-label="지도 고르기" data-map-pick>
     <div className="row" style={{ gap: '12px', marginBottom: '14px' }}><span className="ttl">지도 고르기</span>
       <span className="lab">고르면 이 칸이 그 지도 3D 로 바뀌고, 왼쪽 목록이 그 지도 임무로 바뀝니다</span>
@@ -100,7 +104,7 @@ export function MapPick({ maps, cur, vers, count, pick, close }: { maps: Place[]
       {shown.map((p) => { const on = p.floor.id === cur, n = count(p.floor.id), v = vers[p.floor.approved_version_id!];
         return <button key={p.floor.id} type="button" className={`u6-pick-card${on ? ' on' : ''}`} aria-pressed={on} onClick={() => pick(p.floor.id)} data-pick-map={p.floor.id}>
           <span className="u6-pick-img"><Shot place={p} v={v} />{on && <span className="g u6-now"><Ic d={IC.check} s={14} />지금</span>}</span>
-          <span className="u6-pick-t"><small translate="no">{p.site.name}</small><b translate="no">{floorName(p.floor.name)}</b>
+          <span className="u6-pick-t"><small translate="no">{mapName(p.site.name, lang)}</small><b translate="no">{mapName(floorName(p.floor.name), lang)}</b>
             <small className="num">임무 {n.missions} · 오늘 {n.today} 번 · 로봇 {n.robots}</small></span></button>; })}
       <a className="u6-pick-card u6-pick-add" href="#/maps" data-pick-add><Ic d={IC.map} s={20} /><span>지도 탭에서 새 현장 등록</span></a>
     </div>

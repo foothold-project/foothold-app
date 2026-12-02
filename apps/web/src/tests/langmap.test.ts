@@ -1,0 +1,26 @@
+// 영어 설정에서 지도 이름이 한글로 남지 않게(팀장 11/30 02:43 · 장부 M17): 지도 탭 mapName 과 화면 글 사전이 같은 지도 이름 사전(EN_MAP)을 씀
+import { describe, expect, it } from 'vitest';
+import { en } from '../lang';
+import { EN_MAP } from '../lang.en';
+import { mapName } from '../screens/u7/map-names';
+
+describe('지도 이름 영어', () => {
+  it('관제 · 로봇 탭의 「현장 · 층」 글은 조각마다 지도 사전으로', () => {
+    expect(en('큰 공장 · 1층 · 마당과 배관')).toBe('Large Factory · Floor 1 · Yard and Piping');
+    expect(en('큰 공장 · 1층 · 마당과 배관 (마지막 위치)')).toBe('Large Factory · Floor 1 · Yard and Piping (last known)');
+    expect(en('지형 코스 · 코스 전체 · 다시 연결 중')).toBe('Terrain Course · Entire Course · Reconnecting');
+    expect(en('큰 공장 · 임무 31 · 로봇 14')).toBe('Large Factory · Missions 31 · Robots 14');
+    // 관제 타일은 「건물 층」 을 빈칸으로 이음(proto/u5 places)
+    expect(en('큰 공장 1층 · 마당과 배관 (마지막 위치)')).toBe('Large Factory Floor 1 · Yard and Piping (last known)');
+    expect(en('지형 코스 코스 전체 · 다시 연결 중')).toBe('Terrain Course Entire Course · Reconnecting');
+    expect(en('큰 공장 1층 · 마당과 배관')).toBe('Large Factory Floor 1 · Yard and Piping');
+  });
+  it('모르는 자리 이름(사용자가 지은 이름)은 그대로', () => {
+    expect(en('출하장 옆 (마지막 위치)')).toBe('출하장 옆 (last known)');
+    expect(en('큰 공장 새 구역')).toBeNull();
+  });
+  it('지도 탭 mapName 은 같은 사전', () => {
+    for (const [k, v] of Object.entries(EN_MAP)) expect(mapName(k, 'en')).toBe(v);
+    expect(mapName('큰 공장', 'ko')).toBe('큰 공장');
+  });
+});

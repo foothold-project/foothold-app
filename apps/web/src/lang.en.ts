@@ -3,7 +3,45 @@
 /** 단추 글(동작) 사전: 같은 한국어가 상태 낱말이기도 한 것(「일시정지」 = 상태 Paused · 단추 Pause · GATE 5d890ced 7). 화면이 translate="no" 로 이 값을 직접 씀 */
 export const EN_ACTION: Record<string, string> = { 일시정지: 'Pause' };
 export const EN_PAIR_STATUS: Record<string, string> = { '연결 중': 'Connecting', '끝': 'Complete' };
+/** 지도 이름 사전(현장 · 건물 · 층, 서버 값). 지도 탭 mapName 과 화면 글 사전 EN 이 같이 씀(영어 설정에서 지도 이름이 한글로 남지 않게 · 팀장 11/30 02:43 M17) */
+export const EN_MAP: Record<string, string> = {
+  '큰 공장': 'Large Factory',
+  '지하 공동구': 'Utility Tunnel',
+  '해외 플랜트': 'Overseas Plant',
+  '장애물 경기장': 'Obstacle Arena',
+  '조선대 IT융합대학': 'Chosun University College of IT Convergence',
+  '인공지능사관학교': 'AI Academy',
+  '1층 · 마당과 배관': 'Floor 1 · Yard and Piping',
+  '2층 · 공정동 안': 'Floor 2 · Process Building Interior',
+  '지붕 배관층': 'Roof Piping Level',
+  '지붕': 'Roof',
+  '구간 A': 'Section A',
+  '구간 B': 'Section B',
+  '1층 공정 구역': 'Floor 1 · Process Area',
+  '배관 층': 'Piping Level',
+  '경기장 전체': 'Entire Arena',
+  '경기장': 'Arena',
+  '작은 창고': 'Small Warehouse',
+  '큰 공장 · 초안': 'Large Factory · Draft',
+  '큰 공장 심화 · 초안': 'Large Factory Advanced · Draft',
+  '2층 공장 · 초안': 'Two-Story Factory · Draft',
+  '요소 코스 · 초안': 'Obstacle Course · Draft',
+  '붕괴 주택 · 초안': 'Collapsed House · Draft',
+  '공정동 A': 'Process Building A',
+  '공정동 A · 초안': 'Process Building A · Draft',
+  '연결 건물': 'Connected Building',
+  '1층 · 펌프 · 압축기': 'Floor 1 · Pumps · Compressors',
+  '2층 · 관제 · 전기': 'Floor 2 · Control · Electrical',
+  '3층 · 옥상 밸브': 'Floor 3 · Roof Valves',
+  // 층 이름 조각 · 시뮬 월드(관제 · 로봇 · 임무 탭이 「현장 · 층」 을 · 로 이은 글로 그릴 때 조각마다 찾음 · 팀장 11/30 02:43 M17)
+  '마당과 배관': 'Yard and Piping',
+  '공정동 안': 'Process Building Interior',
+  '지형 코스': 'Terrain Course',
+  '코스 전체': 'Entire Course',
+  '시뮬 월드': 'Sim World',
+};
 export const EN: Record<string, string> = {
+  ...EN_MAP,
   // 빈 칸 문구 정리 12/02(팀장 11/30 21:32 규칙 · 「없음」 대신 할 일 · 출처 · 0 숫자)
   "서버 위치 받기 전": "Server location not yet received",
   "서버의 깊이 그림이 꺼져 있습니다": "Depth picture is off on the server",
@@ -1785,7 +1823,15 @@ const heatVals = (v: string) => v.replace(/^가장 높음 /, 'highest ');
 /** 「 · 」 로 이은 글(맨 끝 규칙) */
 const JOIN = /^[^·]+(?: · [^·]+)+$/;
 /** 규칙 조각: 사전 → 규칙(이은 글 규칙 빼고) · 없으면 그대로 */
-const part = (t: string): string => { const k = t.trim(); if (EN[k] != null) return EN[k]; for (const [re, f] of EN_RULES) { if (re === JOIN) continue; const g = re.exec(k); if (g) return f(g) ?? t; } return t; };
+const part = (t: string): string => { const k = t.trim(); if (EN[k] != null) return EN[k]; for (const [re, f] of EN_RULES) { if (re === JOIN || re === MAP_PAIR) continue; const g = re.exec(k); if (g) return f(g) ?? t; } return t; };
+/** 지도 이름(EN_MAP 열쇠)으로 시작하고 빈칸 뒤에 층이 오는 글(관제 타일 「큰 공장 1층 · 마당과 배관」 · 「지형 코스 코스 전체」) */
+const MAP_PAIR = new RegExp(`^(${Object.keys(EN_MAP).sort((a, b) => b.length - a.length).map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')}) (.+)$`);
+/** 한 조각 → 조각마다(이은 글 규칙) · 못 찾으면 그대로 */
+const placeOne = (k: string): string => { const p = part(k); return p !== k || !JOIN.test(k) ? p : join(k) ?? k; };
+/** 자리 이름(「현장 · 층」 · 「건물 층」 처럼 이은 것도). 다 못 옮기면 그대로(사용자가 지은 이름) */
+const placeEn = (t: string): string => { const k = t.trim(), one = placeOne(k); if (one !== k) return one;
+  const g = MAP_PAIR.exec(k), rest = g ? placeOne(g[2]) : '';
+  return g && !/[가-힣]/.test(rest) ? `${EN_MAP[g[1]]} ${rest}` : t; };
 /** 알고 있는 로봇 이름(App 이 목록을 받을 때 넣음). 정지 띠 사유에서 앞 낱말을 이름으로 볼지 가른다 */
 const NAMES = new Set<string>();
 export function setRobotNames(ns: string[]) { NAMES.clear(); for (const n of ns) if (n) NAMES.add(n); }
@@ -2059,8 +2105,9 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^오늘 (\d+) \/ (\d+)$/, (m) => `Today ${m[1]} / ${m[2]}`], [/^예상 끝 (\d\d:\d\d)$/, (m) => `Expected end ${m[1]}`], [/^예상 끝 계산 전$/, () => 'Expected end not calculated yet'],
   [/^시뮬 로봇 (\d+)$/, (m) => `Sim robot ${m[1]}`],
   [/^시뮬 · (.+)$/, (m) => `Sim · ${part(m[1])}`],
-  [/^(.+) \(마지막 위치\)$/, (m) => `${part(m[1])} (last known)`],   // 지도 보기 오른쪽 칸 · 관제 끊긴 타일(현장 이름은 사전에 있으면 영어 · GATE C14)
-  [/^(.+) · 다시 연결 중$/, (m) => `${m[1]} · Reconnecting`],   // 관제 알림 카드(앞은 현장 · 충전소 이름)
+  [/^(.+) \(마지막 위치\)$/, (m) => `${placeEn(m[1])} (last known)`],   // 지도 보기 오른쪽 칸 · 관제 끊긴 타일(현장 이름은 사전에 있으면 영어 · GATE C14)
+  [/^(.+) · 다시 연결 중$/, (m) => `${placeEn(m[1])} · Reconnecting`],
+  [/^(.+) · 임무 (\d+) · 로봇 (\d+)$/, (m) => `${placeEn(m[1])} · Missions ${m[2]} · Robots ${m[3]}`],   // 임무 탭 지도 칸 머리(missionsu6b4 · 현장 이름은 지도 사전 · M17)   // 관제 알림 카드(앞은 현장 · 충전소 이름)
   [/^(.+) 연결을 끊을까요\? 연결 키가 폐기되고 진행 중인 조종은 정지·잠금됩니다\. 다시 쓰려면 (?:새 로봇 추가로|로봇 추가에서) 다시 연결합니다\.$/, (m) => `Disconnect ${m[1]}? The connection key is revoked and any driving in progress is stopped and latched. To use it again, reconnect via Add new robot.`],
   [/^(.+) 로봇을 지울까요\? 연결 키가 폐기되고 되돌릴 수 없습니다\. 기록은 남습니다\.$/, (m) => `Delete robot ${m[1]}? The connection key is revoked and this cannot be undone. History is kept.`],
   [/^([^()]+)\((총괄|운영 관리자|운영자)\)$/, (m) => `${m[1]} (${({ 총괄: 'Admin', '운영 관리자': 'Operator', 운영자: 'Operator' } as Record<string, string>)[m[2]]})`],   // 이름(역할)
@@ -2549,6 +2596,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   // 지도 비교 · 편집 글의 구역 · 지점 이름(mapdiff nameOf · mapedit) · 이름을 묶던 괄호를 뺐으므로 다른 규칙이 모두 지난 뒤에만(W143)
   [/^(?:(접근 금지|감속) )?구역 ((?:(?! · ).)+?)(:?)$/, (m) => `${m[1] ? part(m[1]) + ' zone' : 'Zone'} ${m[2]}${m[3]}`],
   [/^지점 ((?:(?! · ).)+?)(:?)$/, (m) => `Point ${m[1]}${m[2]}`],
+  [MAP_PAIR, (m) => { const p = placeEn(m[0]); return p === m[0] ? (null as unknown as string) : p; }],   // 「건물 층」 지도 이름(M17)
   [JOIN, (m) => join(m[0])],
 ];
 

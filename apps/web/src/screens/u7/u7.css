@@ -306,7 +306,7 @@
 .u7 .u7-flow-head{display:flex;align-items:center;gap:10px}
 .u7 .u7-flow-head h2{margin:0;font-size:24px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .u7 .u7-flow-head button,.u7 .u7-pv-add{height:38px;padding:0 14px;font-size:13px}
-.u7 .u7-pv-add{position:absolute;right:20px;top:20px;z-index:3}
+.u7 .u7-pv-add{position:absolute;right:20px;top:20px;z-index:3;border-radius:12px}
 .u7 .u7-drop{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;border:1.5px dashed var(--line2,rgba(255,255,255,.18));border-radius:18px;padding:20px;text-align:center}
 .u7 .u7-drop.on{border-color:var(--pr);background:rgba(0,195,137,.06)}
 .u7 .u7-drop img.art{width:360px;height:240px;max-width:70%;max-height:44%}
