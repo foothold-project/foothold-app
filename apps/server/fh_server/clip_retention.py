@@ -9,8 +9,9 @@ events and media like before, but the .mp4 stays on disk while DELETE_FILES is F
 - Only the .mp4 is removed. The event row, its joint log replay (.json) and the run stay: events are
   append-only, so the expiry is one appended CLIP_EXPIRED event per robot and sweep (data.clip_ids),
   written by the server (user_id NULL, message_code CLIP_EXPIRED; an agent event never carries that code).
-- Nothing is deleted while the org has not saved clip_retention_days (the GET default 30 is not a choice).
-  A changed value applies at the next sweep. A clip of a run that is not finished is kept.
+- An org that never saved clip_retention_days uses the OrgSettings default (30 days, 12/03 운영 점검 M04b:
+  운영 조직은 값을 저장하지 않아 만료가 한 번도 돌지 않았다). A changed value applies at the next sweep.
+  A clip of a run that is not finished is kept.
 - Files are deleted only strictly inside <files_root>/sim-history/<robot_id>; a symlink or any path that
   resolves elsewhere is refused and logged, a missing file is fine, errors never stop the sweep.
 - A clip that is refused (link, outside path) or fails (I/O error, no joint_log.path) is recorded once
@@ -100,16 +101,18 @@ def remove(root, event):
         return 'ERROR'
 
 
+def retention_days(db, org_id):
+    """The org's clip_retention_days, or the OrgSettings default (30) when it was never saved."""
+    return C.OrgSettings.from_stored(db.get(Organization, org_id).settings or {}).clip_retention_days
+
+
 def sweep(factory, root, org_id, *, at=None, limit=BATCH):
     """Expire at most `limit` due clips of one org. Returns how many were expired in this call."""
     global last_sweep_at
     root = Path(root).resolve()
     last_sweep_at = at or now()
     with factory() as db:
-        stored = db.get(Organization, org_id).settings or {}
-        if 'clip_retention_days' not in stored:
-            return 0
-        days = C.OrgSettings.from_stored(stored).clip_retention_days
+        days = retention_days(db, org_id)
         rows = due(db, org_id, (at or now()) - timedelta(days=days), limit)
         done = {}
         for row in rows:

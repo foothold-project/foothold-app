@@ -22,7 +22,7 @@ from sqlalchemy import func, select
 
 from apps.contracts import models as C
 from . import clip_retention as R
-from .models import Event, Organization, Robot, Run, now
+from .models import Event, Robot, Run, now
 from .robot_installer import SOURCE_ROOT, commit_at
 from .runs import TERMINAL
 from .sim_history import HISTORY_DEVICE, HISTORY_DIR
@@ -56,12 +56,8 @@ def clip_storage(db, root, org_id, at=None):
         free = shutil.disk_usage(root).free
     except OSError:
         free = None
-    stored = db.get(Organization, org_id).settings or {}
-    days = C.OrgSettings.from_stored(stored).clip_retention_days if 'clip_retention_days' in stored else None
-    due = 0
-    if days is not None:
-        cutoff = (at or now()) - timedelta(days=days)
-        due = db.scalar(select(func.count(Event.id)).where(*where, Event.at < cutoff)) or 0
+    days = R.retention_days(db, org_id)
+    due = db.scalar(select(func.count(Event.id)).where(*where, Event.at < (at or now()) - timedelta(days=days))) or 0
     last = R.last_sweep_at
     return C.ClipStorage(clips=count or 0, bytes=size, oldest_at=oldest, free_bytes=free, retention_days=days,
                          due=due, next_sweep_at=last + timedelta(seconds=R.SWEEP_INTERVAL_S) if last else None)
