@@ -62,7 +62,7 @@ def camera(tmp_path, pose, scene, **kw):
 
 def test_unavailable_without_renderer_chrome_or_pose(tmp_path):
     glb = box_glb()
-    scene = lambda: (hashlib.sha256(glb).hexdigest(), glb, None)
+    scene = lambda: (hashlib.sha256(glb).hexdigest(), glb, None, 'map-model')
     assert not RenderCamera(lambda: (0, 1., 2., 0., 0.), scene, chrome='/bin/true', renderer=tmp_path / 'none.js').available
     assert not RenderCamera(lambda: (0, 1., 2., 0., 0.), scene, chrome='', renderer=tmp_path).available
     pose = {'p': None}
@@ -79,7 +79,7 @@ def test_scene_loads_once_shots_use_the_latest_pose_and_bad_hash_restarts(tmp_pa
     glb, fetched = box_glb(), []
     def scene():
         fetched.append(1)
-        return hashlib.sha256(glb).hexdigest(), glb, 1.5
+        return hashlib.sha256(glb).hexdigest(), glb, 1.5, 'map-model'
     pose = {'p': (0, 1., 2., .5, 0.)}
     FakeBrowser.made.clear()
     cam = camera(tmp_path, lambda: pose['p'], scene)
@@ -92,7 +92,7 @@ def test_scene_loads_once_shots_use_the_latest_pose_and_bad_hash_restarts(tmp_pa
     assert sum(c.startswith('SimCamera.load') for c in browser.calls) == 1
     assert browser.calls[-1].startswith('SimCamera.shot(9.0, 8.0, -1.0, 640')
     cam.close()
-    bad = camera(tmp_path, lambda: pose['p'], lambda: ('0' * 64, glb, None))
+    bad = camera(tmp_path, lambda: pose['p'], lambda: ('0' * 64, glb, None, 'map-model'))
     with pytest.raises(ValueError, match='hash'):
         bad.request().result(timeout=5)
     assert FakeBrowser.made[-1].closed  # a failed scene never stays half-loaded
@@ -110,7 +110,7 @@ def test_real_chrome_renders_the_model_at_the_robot_pose():
     from PIL import Image
     glb = box_glb()
     pose = {'p': (0, 0., 0., 0., 0.)}  # facing +x: the red cube fills the middle of the frame
-    cam = RenderCamera(lambda: pose['p'], lambda: (hashlib.sha256(glb).hexdigest(), glb, None))
+    cam = RenderCamera(lambda: pose['p'], lambda: (hashlib.sha256(glb).hexdigest(), glb, None, 'map-model'))
     try:
         jpeg, _ = cam.request().result(timeout=30)
         assert len(jpeg) <= render_camera.MAX_JPEG
@@ -123,5 +123,28 @@ def test_real_chrome_renders_the_model_at_the_robot_pose():
         with Image.open(BytesIO(jpeg)) as image:
             r, g, b = image.convert('RGB').getpixel((SIZE[0] // 2, SIZE[1] // 4))
             assert not r > 2 * g, (r, g, b)
+    finally:
+        cam.close()
+
+
+SITE = __import__('os').environ.get('FH_ASSET_DIR', '') + '/assets/maps_v2/factory_kr/factory_kr.glb'
+
+
+@pytest.mark.skipif(not (RENDERER.is_file() and shutil.which('google-chrome') and __import__('os').path.isfile(SITE)),
+                    reason='needs the web build, Chrome and the factory texture board (FH_ASSET_DIR)')
+def test_factory_site_photo_is_coloured():
+    """K-08 waypoint 10 (maintenance block east, facing north): the dressed texture board in daylight gives
+    colour (the yellow and blue pipe rack, the green tank), not a grey or dark frame."""
+    from PIL import Image
+    glb = open(SITE, 'rb').read()
+    cam = RenderCamera(lambda: (0, 598.601, -211.55, 1.7195, 0.),
+                       lambda: (hashlib.sha256(glb).hexdigest(), glb, None, 'factory-site'))
+    try:
+        jpeg, _ = cam.request().result(timeout=60)
+        with Image.open(BytesIO(jpeg)) as image:
+            pixels = list(image.convert('RGB').resize((64, 36)).getdata())
+            coloured = sum(max(p) - min(p) >= 40 for p in pixels) / len(pixels)
+            brightness = sum(map(sum, pixels)) / len(pixels) / 3
+            assert image.size == SIZE and coloured >= .015 and brightness >= 90, (coloured, brightness)
     finally:
         cam.close()
