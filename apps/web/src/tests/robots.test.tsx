@@ -553,6 +553,32 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect(s.querySelector('[data-u4-gait]')!.textContent).toBe('서버에 값 없음');
   });
 
+  it('운용 조(12/02 shift_group): 총괄은 근무조 · 대기조를 골라 PATCH · 담당 운영자는 보기만 · 옛 서버(칸 없음)는 「서버에 값 없음」', async () => {
+    const on = { ...RA, shift_group: 'ON_DUTY' } as RobotSummary;
+    serve(signedIn(KIM, [on], { 'PATCH /robots/r-a': { status: 200, body: { ...on, shift_group: 'STANDBY' } } }));
+    await open('#/fleet');
+    let s = await settings();
+    const sel = s.querySelector('[data-u4-shift][data-pick-value]')!;
+    expect(picked(sel)).toBe('ON_DUTY');
+    await click(sel.querySelector('[data-pick-open]'));
+    expect([...sel.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual(['근무조', '대기조']);
+    await click(sel.querySelector('[data-pick="STANDBY"]')); await flush();
+    expect(sent('PATCH', '/robots/r-a').map((c) => c.body)).toEqual([{ shift_group: 'STANDBY' }]);
+    expect(s.textContent).toContain('대기조로 옮겼습니다.');
+    act(() => root?.unmount()); root = null; box.remove();
+    serve(signedIn(LEE, [{ ...RA, shift_group: 'STANDBY' } as RobotSummary]));
+    await open('#/fleet');
+    s = await settings();
+    expect(s.querySelector('[data-u4-shift] [data-pick-open]')).toBeNull();
+    expect(s.querySelector('[data-u4-shift]')!.textContent).toBe('대기조');
+    act(() => root?.unmount()); root = null; box.remove();
+    serve(signedIn(KIM, [RA]));
+    await open('#/fleet');
+    s = await settings();
+    expect(s.querySelector('[data-u4-shift]')!.textContent).toBe('서버에 값 없음');
+    expect(sent('PATCH', '/robots/r-a')).toHaveLength(0);
+  });
+
   it('D22 속도 한도: 서버 계약에 칸이 없으면 이름 붙인 빈 칸 「서버에 아직 없음」 · 쓰기 없음 · 지금 링크 · 네트워크 설정 줄은 시안 u4_5 에 없어 없음(W98)', async () => {
     serve(signedIn(LEE, [RA]));
     await open('#/fleet');

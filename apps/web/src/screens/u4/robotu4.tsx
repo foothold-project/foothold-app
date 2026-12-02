@@ -176,7 +176,8 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
   const shown = want === 'all' ? RAIL_GROUPS.filter((k) => by[k].length) : [want], sh = shiftBuckets(rows, (x) => railGroup(tileBadge(facts(x, c.user.id, NOPLACE, av?.get(x.id)))), (x) => x.shiftGroup, (x) => robotKind(x, demo.has(x.id)) === 'real');
   // W181: 대기 묶음 머리는 연결된 대기와 끊긴 로봇을 따로 셈(옛 「대기 · 연결 끊김 8」 이 연결 1 ms 로봇까지 셌음) · 끊김 = 관제 배지 lost · relink
   //  배지를 아직 모르면(상태 받기 전) 줄 글(railLine 「연결 끊김」)과 같은 규칙
-  const cutN = by.idle.filter((x) => { const b = tileBadge(facts(x, c.user.id, NOPLACE, av?.get(x.id))); return b ? b.key === 'lost' || b.key === 'relink' : x.unknown !== 'link' && x.unknown !== 'summary' && !x.online && (!x.sim || demo.has(x.id)); }).length;
+  const isCut = (x: Robot) => { const b = tileBadge(facts(x, c.user.id, NOPLACE, av?.get(x.id))); return b ? b.key === 'lost' || b.key === 'relink' : x.unknown !== 'link' && x.unknown !== 'summary' && !x.online && (!x.sim || demo.has(x.id)); };
+  const cutN = by.idle.filter(isCut).length;
   // 서버 실시간 끊김(W157): 묶음 머리(「대기 · 연결 끊김」)를 빼 끊김 글은 섬 한 곳 · 로봇 자체 끊김(서버 정상)은 그대로
   const down = rt.link().at === 'lost' || rt.link().at === 'denied';
   return <div className="pane rail"><div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 12px' }}><span className="ttl" data-rail-title><span>로봇</span> <b className="rn" data-rail-count>{rows.length}</b></span>
@@ -189,7 +190,9 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
       {want === 'all' ? SHIFTS.filter((k) => sh[k].length).map((k) => {
         // 임무 중은 늘 펼침. 근무조 · 대기조는 머리 줄을 눌러 펼침(하나만) · 접혀도 경고 · 주의 · 끊김 · 고른 로봇은 밖
         const can = k !== 'run', open = !can || fold === k, f = foldShift(sh[k], open, (x) => x.id === sel || railUrgent(x) != null);
-        const head = <><span>{SHIFT_HEAD[k]}</span>{' '}<b>{sh[k].length - (k === 'rest' ? cutN : 0)}</b>{k === 'rest' && cutN > 0 && <>{' · '}<span>{RAIL_CUT}</span>{' '}<b data-rail-cut>{cutN}</b></>}</>;
+        // 근무조 · 대기조 머리도 W181 처럼 연결된 로봇과 끊긴 로봇을 따로 셈(임무 중 칸에는 끊긴 로봇이 없음: 끊기면 배지가 끊김)
+        const cut = k === 'run' ? 0 : sh[k].filter(isCut).length;
+        const head = <><span>{SHIFT_HEAD[k]}</span>{' '}<b>{sh[k].length - cut}</b>{cut > 0 && <>{' · '}<span>{RAIL_CUT}</span>{' '}<b data-rail-cut>{cut}</b></>}</>;
         return <div key={k} className="rgrp" data-rail-shift={k} data-open={open || undefined}>
           {!down && (can ? <div className="rhead rfold" role="button" tabIndex={0} aria-expanded={open} onClick={() => setFold(k)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(k); } }}>
             {head}<span className="rchev">{ic(14, IC.down)}</span></div> : <div className="rhead">{head}</div>)}
@@ -947,6 +950,9 @@ const delFail = (e: unknown) => {
 };
 /** 속도 한도(S19 RobotSummary · RobotPatch max_speed_mps): 0.2 ~ 1.5 m/s · null = 기본. 시뮬만 적용(실기 409) · 시뮬도 총괄만(담당 운영자 403) */
 export const SPEED_MIN = 0.2, SPEED_MAX = 1.5;
+/** 운용 조 값 · 이름(관제 머리 「근무조」 · 「대기조」 와 같은 글) */
+type ShiftGroup = 'ON_DUTY' | 'STANDBY';
+export const SHIFT_PICK: [ShiftGroup, string][] = [['ON_DUTY', '근무조'], ['STANDBY', '대기조']];
 export const SPEED_REAL = '실기는 아직 상한 적용 안 됨';
 export const SPEED_ADMIN = '담당자와 총괄만 바꿀 수 있습니다';   // A9: 시뮬 · 데모 담당 운영자도 바꿈(서버 087e97bc)
 export const SPEED_RANGE = '속도 한도는 0.2 ~ 1.5 m/s 사이로 넣으세요. 비우면 기본입니다.';
@@ -970,6 +976,8 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
   const why = (t: string) => setMsg({ text: t });
   /** 기본 걷기 모드(W4 ②): PATCH default_gait · null = 정하지 않음(일정 · 임무가 모드를 안 고르면 서버 기본) */
   const setGait = (g: GaitName | null) => { if (g !== r.defaultGait) run(() => api.saveRobot(r.id, { default_gait: g }, c.cancel), '기본 걷기 모드를 바꿨습니다.'); };
+  /** 운용 조(12/02 · PATCH shift_group): 총괄만(서버 담당 운영자 403). 관제 조 넘기기가 이 값으로 근무조 · 대기조 장을 나눈다 */
+  const setShift = (g: ShiftGroup) => { if (g !== r.shiftGroup) run(() => api.saveRobot(r.id, { shift_group: g }, c.cancel), g === 'STANDBY' ? '대기조로 옮겼습니다.' : '근무조로 옮겼습니다.'); };
   const look = useSimLook()(r);
   // 속도 한도(S19): 시뮬 · 총괄만 씀. 실기는 처음부터 잠금(서버 409 SPEED_CAP_REQUIRES_SIMULATION) · 담당 운영자도 잠금(403).
   //   서버가 잠금 까닭으로 거절하면 그 자리에서 잠금. 옛 서버(칸 없음 = undefined)는 「서버에 아직 없음」
@@ -1022,6 +1030,10 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
         : <div className="fld" data-u4-owner>{own ? '나' : ownerName(r)}</div>}
       {/* 담당 넘기기 목록은 「담당」 줄 바로 아래 값 칸(reviewer b89d7c74 낮음 · 삭제 단추 밑에 따로 두지 않음). 펼침은 그 줄이 함 */}
       {admin && (r.sim || !!r.owner) && <><span aria-hidden="true" /><div style={{ minWidth: 0 }} data-u4-transfer-row><TransferOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div></>}
+      <span className="mu" style={{ fontWeight: 600 }}>운용 조</span>
+      {admin && r.shiftGroup !== undefined ? <Pick label="운용 조" disabled={busy} value={r.shiftGroup} onChange={(v) => setShift(v as ShiftGroup)} attrs={{ 'data-u4-shift': '' }}
+        items={SHIFT_PICK.map(([value, label]) => ({ value, label }))} />
+        : <div className="fld" style={{ fontWeight: 800 }} data-u4-shift>{r.shiftGroup === undefined ? '서버에 값 없음' : SHIFT_PICK.find(([g]) => g === r.shiftGroup)?.[1]}</div>}
       <span className="mu" style={{ fontWeight: 600 }}>기본 걷기 모드</span>
       {may && r.defaultGait !== undefined ? <Pick label="기본 걷기 모드" disabled={busy} value={r.defaultGait ?? ''} onChange={(v) => setGait((v || null) as GaitName | null)} attrs={{ 'data-u4-gait': '' }}
         items={[{ value: '', label: '정하지 않음' }, ...GAITS.map((x) => ({ value: x.g, label: x.name }))]} />

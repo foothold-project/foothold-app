@@ -1023,7 +1023,14 @@ describe('관제 탭', () => {
     act(() => { seg('보기', 1).click(); });
     expect($('[aria-label="로봇 타일"]')).toBeNull();
     expect($('.u5 .big canvas#site')).not.toBeNull();
-    expect($$('.u5 .side .rrow')).toHaveLength(20);
+    // 오른쪽 목록 = 임무 중 · 근무조 · 대기조(팀장 12/02 15:20). 칸 머리 수 합 = 20 대 전부 · 처음은 근무조 펼침 · 대기조 접힘(이름 셋 외 n)
+    const heads = () => $$('.u5 .side .mhead b').map((b) => Number(b.textContent));
+    expect(heads().reduce((a, b) => a + b, 0)).toBe(20);
+    const shown = $$('.u5 .side .rrow').length, peek = $('[data-map-peek="rest"]');
+    expect(shown).toBeLessThan(20); expect(peek).not.toBeNull();
+    act(() => { (peek as HTMLElement).click(); });   // 대기조를 펼치면 근무조가 접힘
+    expect($('[data-map-shift="rest"]')!.querySelectorAll('.rrow')).toHaveLength(Number($('[data-map-shift="rest"] .mhead b')!.textContent));
+    expect($('[data-map-shift="duty"] [aria-expanded]')!.getAttribute('aria-expanded')).toBe('false');
     expect($$('.u5 .mks .mk3')).toHaveLength(20);
     expect($$('.u5 .mks .mk3').every((e) => e.style.display === 'none')).toBe(true);   // 위치가 오기 전에는 표지를 그리지 않음
     act(() => { seg('보기', 0).click(); });

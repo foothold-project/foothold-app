@@ -19,3 +19,20 @@ describe('로봇 목록 상태 묶음(D1)', () => {
     expect(RAIL_GROUPS.reduce((n, k) => n + out[k].length, 0)).toBe(rows.length);
   });
 });
+
+describe('목록 세 칸 shiftBuckets (팀장 12/02 15:20 · 15:42 확인)', () => {
+  const g = (x: string): 'run' | 'idle' => (x.startsWith('m') ? 'run' : 'idle');
+  it('조 값이 있으면 그 값 · 임무 중은 조와 상관없이 맨 위 · 실기가 조 안 맨 앞', async () => {
+    const { shiftBuckets } = await import('../screens/u4/railgroup');
+    const grp: Record<string, 'ON_DUTY' | 'STANDBY'> = { a: 'ON_DUTY', b: 'STANDBY', m1: 'STANDBY', real: 'ON_DUTY' };
+    expect(shiftBuckets(['a', 'b', 'm1', 'real'], g, (x) => grp[x], (x) => x === 'real')).toEqual({ run: ['m1'], duty: ['real', 'a'], rest: ['b'] });
+  });
+  it('조 값이 아무에게도 없으면 관제 크게 장 나눔처럼 앞 8 대 = 근무조(실기를 먼저 셈)', async () => {
+    const { shiftBuckets, SHIFT_PAGE } = await import('../screens/u4/railgroup');
+    const rows = Array.from({ length: 10 }, (_, i) => `s${i}`).concat('real');
+    const out = shiftBuckets(rows, g, () => undefined, (x) => x === 'real');
+    expect(SHIFT_PAGE).toBe(8);
+    expect(out.duty).toEqual(['real', 's0', 's1', 's2', 's3', 's4', 's5', 's6']);
+    expect(out.rest).toEqual(['s7', 's8', 's9']);
+  });
+});

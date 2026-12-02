@@ -114,8 +114,13 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     mount('u-kim'); serve('r7', 'r3');   // 총괄 = 모든 로봇 상태를 받음(남의 로봇 요약만인 운영자는 상태 모름 = 대기 묶음)
     await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
     const grp = () => $$('.rail .rgrp').map((g) => [g.getAttribute('data-rail-group'), text(g.querySelector('.rhead')), [...g.querySelectorAll('.rcard')].map((r) => r.getAttribute('data-r'))]);
+    // 전체 = 임무 중 · 근무조 · 대기조(팀장 12/02 15:20). 조 값이 없고 8 대 아래면 모두 근무조 · 끊긴 Go2-1 은 따로 셈
+    const shifts = () => $$('.rail .rgrp').map((g) => [g.getAttribute('data-rail-shift'), text(g.querySelector('.rhead')), [...g.querySelectorAll('.rcard')].map((r) => r.getAttribute('data-r'))]);
+    expect(shifts()).toEqual([['duty', '근무조 2 · 연결 끊김 1', ['Go2-3', 'Go2-7', 'Go2-1']]]);
+    click($('[data-rail-chip="idle"]')!);
     // 끊긴 Go2-1(정지 잠금)은 관제처럼 «연결 끊김» = 넷째 묶음에 남음
-    expect(grp()).toEqual([['charge', '충전 중 1', ['Go2-3']], ['maint', '점검 중 1', ['Go2-7']], ['idle', '대기 0 · 연결 끊김 1', ['Go2-1']]]);   // W181: 대기 묶음 머리는 연결된 대기 · 끊긴 로봇을 따로 셈
+    expect(grp()).toEqual([['idle', '대기 0 · 연결 끊김 1', ['Go2-1']]]);
+    click($('[data-rail-chip="charge"]')!); expect(grp()).toEqual([['charge', '충전 중 1', ['Go2-3']]]);   // W181: 대기 묶음 머리는 연결된 대기 · 끊긴 로봇을 따로 셈
     expect($$('.rchips [role="tab"]').map(text)).toEqual(['전체 3', '임무 0', '충전 1', '점검 1', '대기 1']);
     click($('[data-rail-chip="maint"]')!);
     expect(grp()).toEqual([['maint', '점검 중 1', ['Go2-7']]]);
@@ -1844,6 +1849,6 @@ describe('W157 서버 끊김 중 로봇 탭 같은 뜻 한 곳(run10 「같은 �
     act(() => { push('r7', { connection: 'OFFLINE' } as Partial<ScreenState>); });
     expect(rt.link().at).toBe('open');
     expect(rows().find(([id]) => id === 'r7')![1]).toBe('실제 · 다시 연결 중');
-    expect(heads().some((h) => /^대기 \d+ · 연결 끊김 1$/.test(h))).toBe(true);   // W181: 묶음 머리는 연결된 대기 · 끊긴 로봇을 따로 셈
+    expect(heads().some((h) => /^(근무조|대기조) \d+ · 연결 끊김 1$/.test(h))).toBe(true);   // 12/02 세 칸 머리도 같은 셈   // W181: 묶음 머리는 연결된 대기 · 끊긴 로봇을 따로 셈
   });
 });

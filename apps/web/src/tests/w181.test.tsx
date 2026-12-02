@@ -178,6 +178,7 @@ describe('W181 5 · 틀린 말', () => {
   it('대기 묶음 머리: 연결된 대기와 끊긴 로봇을 따로 셈(연결된 로봇을 「연결 끊김」 으로 세지 않음)', () => {
     const R9: Robot = { id: 'r9', name: 'Go2-9', owner: 'u-park', ownerName: '박OO', battery: 50, online: false, seenAt: '13:00:00', status: 'IDLE' };
     mount(false, '#/fleet', [...ON, R9]); serve('r7');
+    act(() => { ($('[data-rail-chip="idle"]') as HTMLElement).click(); });   // 전체는 임무 중 · 근무조 · 대기조(12/02) · 대기 묶음은 칩으로 고름
     const g = $('[data-rail-group="idle"]')!, n = g.querySelectorAll('.rcard').length;
     expect(RAIL_HEAD.idle).toBe('대기');
     expect(text(g.querySelector('.rhead'))).toBe(`대기 ${n - 1} · 연결 끊김 1`);   // 끊긴 것은 Go2-9 하나(옛 「대기 · 연결 끊김 ${n}」 = 연결된 Go2-7 까지 셈)
