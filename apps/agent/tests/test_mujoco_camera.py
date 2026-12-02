@@ -97,6 +97,11 @@ def test_scene_loads_once_shots_use_the_latest_pose_and_bad_hash_restarts(tmp_pa
         bad.request().result(timeout=5)
     assert FakeBrowser.made[-1].closed  # a failed scene never stays half-loaded
     bad.close()
+    refused = camera(tmp_path, lambda: pose['p'], lambda: (_ for _ in ()).throw(OSError('HTTP 403')))
+    refused.warm()
+    refused.pool.submit(lambda: None).result(timeout=5)
+    assert FakeBrowser.made[-1].closed and refused.browser is None  # warm-up failure leaves no idle Chrome
+    refused.close()
 
 
 @pytest.mark.skipif(not (RENDERER.is_file() and (shutil.which('google-chrome') or shutil.which('chromium'))),

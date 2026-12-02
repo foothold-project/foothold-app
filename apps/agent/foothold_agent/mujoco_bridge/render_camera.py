@@ -149,7 +149,13 @@ class RenderCamera:
     def warm(self):
         """Start Chrome and load the scene ahead of the first photo step (background; errors retry on request)."""
         if self.ready:
-            self.pool.submit(self._prepare)
+            self.pool.submit(self._warm)
+
+    def _warm(self):
+        try:
+            self._prepare()
+        except (OSError, TimeoutError, ValueError, KeyError):
+            self.close_browser()  # no idle Chrome without a scene (e.g. no planned map yet: view-model 403)
 
     def _prepare(self):
         with self.lock:
