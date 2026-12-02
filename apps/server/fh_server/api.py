@@ -42,6 +42,11 @@ from .tunnel import tunnel_origin
 # Session activity is advisory (idle display/expiry); write it at most once a minute.
 SESSION_TOUCH_EVERY = timedelta(seconds=60)
 READ_METHODS = frozenset(('GET', 'HEAD', 'OPTIONS'))
+# 12/03 8830: with the event loop lagging (~0.3 s a turn) a DB request held its slot 1-2 s, and
+# GETs waited 10-40 s for one of the six. uvicorn does not cancel a handler whose client has gone,
+# so every poll the browser had already given up on still kept its place and did its work.
+# Bound the wait (503 SERVER_BUSY) and drop a read whose client left while it waited.
+DB_SLOT_WAIT = 8.0
 pending_write_cancellation = ContextVar('pending_write_cancellation', default=None)
 
 
@@ -582,8 +587,24 @@ def create_app(settings: Settings | None = None):
             slots = loop_db_slots[loop] = asyncio.Semaphore(6)
         return slots
 
+    @asynccontextmanager
+    async def db_slot(request):
+        slots = request_db_slots()
+        try:
+            async with asyncio.timeout(DB_SLOT_WAIT):
+                await slots.acquire()
+        except TimeoutError:
+            fail(503, 'SERVER_BUSY', '서버가 바쁩니다. 잠시 뒤 다시 시도하세요.')
+        try:
+            # Reads only: a GET has no body for this probe to consume.
+            if request.method in READ_METHODS and await request.is_disconnected():
+                fail(499, 'CLIENT_CLOSED', '요청이 끊겼습니다.')
+            yield
+        finally:
+            slots.release()
+
     async def admit_database(request: Request):
-        async with request_db_slots():
+        async with db_slot(request):
             settled = request.state.foothold_db_settled = asyncio.Event()
             try:
                 yield
@@ -654,7 +675,7 @@ def create_app(settings: Settings | None = None):
             with factory.begin() as db:
                 check(db, authenticate(request, db)[0])
 
-        async with request_db_slots():
+        async with db_slot(request):
             await finish_in_thread(verify)
 
     def upload_identity(request: Request):

@@ -121,7 +121,9 @@ def main():
             del os.environ[key]
     os.execvp(sys.executable, [sys.executable, '-m', 'uvicorn',
         'apps.server.fh_server.main:app', '--host', os.environ.get('FH_API_HOST', '127.0.0.1'),
-        '--port', port, '--ws-max-size', '4096', '--workers', '1', *proxy_args(os.environ)])
+        '--port', port, '--ws-max-size', '4096', '--workers', '1',
+        # FH_API_ACCESS_LOG=0: no per-request line (12/03 8830: ~25 lines/s, mostly sim lidar posts).
+        *(['--no-access-log'] if os.environ.get('FH_API_ACCESS_LOG') == '0' else []), *proxy_args(os.environ)])
 
 
 if __name__ == '__main__':
