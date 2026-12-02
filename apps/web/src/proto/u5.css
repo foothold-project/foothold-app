@@ -9,8 +9,10 @@
 /* 시점 단추 글이 「전면 보기」 ↔ 「뒤 보기」 로 바뀌어도 폭 그대로(팀장 12/02 14:30 A1 · 옆 칸이 밀리지 않게): 긴 글 폭에 고정 · 글은 가운데 */
 .u5 .tb .tbr .flipb{justify-content:center;min-width:98px}
 /* 지도 보기 「로봇 탭에서 열기」 = 타일 보기 오른쪽 칸 같은 단추 규격(u5.tsx openb: 46 · 14 · 14 · 12/02 A1 검증). 좌우 여백만 8 (옛 시점 단추 폭과 같게 · 오른쪽 묶음 380 칸을 더 밀지 않게) */
-.u5 .tb .tbr .openb{box-sizing:border-box;height:46px;padding:0 8px;border-radius:14px;font-size:14px}
-.u5 .tb .tbr .seg2 span{padding:0 12px}
+.u5 .tb .tbr .openb{box-sizing:border-box;height:46px;padding:0 6px;border-radius:14px;font-size:14px}
+/* 점검표 A1.3(12/03): 지도 보기 세 칸(열기 136 · 데모 표시 116 · 범위 126 + 틈 16 = 394)이 380 을 넘어 범위 칸 오른쪽 끝이 오른쪽 칸보다 14 px 밖으로 나갔음.
+   열기 좌우 여백 8 → 6 · 범위 칸 글 좌우 여백 12 → 9 로 378 · 두 보기 모두 오른쪽 끝 = 오른쪽 칸 오른쪽 선 */
+.u5 .tb .tbr .seg2 span{padding:0 9px}
 .u5 .wall-tools{display:flex;align-items:center;gap:8px;margin-left:auto;flex:none}
 .u5 .wall-tools+.tbr{margin-left:0}
 .u5 .page-controls,.u5 .size-toggle{box-sizing:border-box;height:44px;display:flex;align-items:center;border:1px solid var(--line);border-radius:13px;background:rgba(255,255,255,.05);color:var(--u5-on);font:inherit;font-size:13.5px;font-weight:700}
