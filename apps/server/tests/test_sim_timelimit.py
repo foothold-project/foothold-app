@@ -234,3 +234,47 @@ def test_failed_deadline_cleanup_retains_active_slot_and_no_completion(simulatio
     assert body['items'][0]['state'] == 'ERROR' and body['expired'] == []
     assert sim.app.state.manager.failed
     launcher.stop_agent = original
+
+
+def test_keep_world_robot_is_started_again_after_time_limit(simulation_context):
+    """지형 코스 상시 로봇 (팀장 12/03 04:03): 시간 만료로만 내려간 상시 세계 몸은 서버가 같은 담당 · 세계로 다시 띄운다."""
+    client, sim, _, rid, _ = simulation_context
+    client.app.state.sim_keep_worlds = ('test',)
+    started, _ = start_slot(simulation_context)
+    assert started.status_code == 201
+    owner = snapshot(client, rid)[1]
+    sim.portal.call(expire_now, sim.app.state.manager)
+    end = time.monotonic() + 8
+    while snapshot(client, rid)[:3] != ('ACTIVE', owner, 2) and time.monotonic() < end:
+        time.sleep(.05)
+    assert snapshot(client, rid)[:3] == ('ACTIVE', owner, 2)
+    items = client.get('/api/v1/simulation/robots').json()['items']
+    assert [(i['robot_id'], i['world_id'], i['generation']) for i in items] == [(rid, 'test', 2)]
+    with Session(client.app.state.engine) as db:
+        reasons = [e.data['reason'] for e in db.scalars(select(Event).where(Event.code == 'SIM_ROBOT_REMOVED'))]
+        assert reasons == ['time_limit']
+
+
+def test_keep_world_robot_stays_down_after_person_removes_it(simulation_context, seeded, monkeypatch):
+    client, sim, _, rid, _ = simulation_context
+    monkeypatch.setattr(client.app.state, 'simulation_reconcile', lambda: None)
+    client.app.state.sim_keep_worlds = ('test',)
+    started, headers = start_slot(simulation_context)
+    assert started.status_code == 201
+    assert client.delete(f'/api/v1/simulation/robots/{rid}', headers=headers).status_code == 204
+    with Session(client.app.state.engine) as db:
+        client.app.state.simulation_revive_kept(db, seeded['org'])
+    assert snapshot(client, rid)[:3] == ('IDLE', None, 1)
+
+
+def test_time_limit_outside_keep_worlds_stays_idle(simulation_context, monkeypatch):
+    client, sim, _, rid, _ = simulation_context
+    client.app.state.sim_keep_worlds = ('terrain_course',)
+    started, _ = start_slot(simulation_context)
+    assert started.status_code == 201
+    sim.portal.call(expire_now, sim.app.state.manager)
+    end = time.monotonic() + 5
+    while snapshot(client, rid)[0] != 'IDLE' and time.monotonic() < end:
+        time.sleep(.05)
+    time.sleep(2.5)  # one more background sweep
+    assert snapshot(client, rid)[:3] == ('IDLE', None, 1)

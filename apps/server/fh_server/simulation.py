@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
@@ -771,6 +772,56 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
                 except Exception:
                     db.rollback()
                     logging.getLogger(__name__).warning('simulation expiration check unavailable')
+            try:
+                revive_kept(db, settings.org_id)
+            except Exception:
+                db.rollback()
+                logging.getLogger(__name__).warning('simulation keep-world revive unavailable')
+
+    revive_tried = {}  # robot_id -> monotonic time of the last attempt (one try per minute)
+
+    def revive_kept(db, org_id, *, clock=time.monotonic):
+        """상시 세계 (settings.sim_keep_worlds, 기본 지형 코스) 의 시뮬이 시간 만료로만 내려가 IDLE 이면 같은 담당 ·
+        같은 세계로 다시 띄운다. 증거는 이 세대의 SIM_ROBOT_REMOVED reason time_limit 과 같은 세대의 SIM_ROBOT_REQUESTED.
+        사람이 내린 몸 (reason requested) · 보관 · 연결 끊기 표시 · 잠긴 담당자는 그대로 둔다."""
+        keep = tuple(getattr(app.state, 'sim_keep_worlds', settings.sim_keep_worlds) or ())
+        if not keep:
+            return
+        rows = list(db.execute(select(Robot.id, Robot.sim_generation).where(Robot.org_id == org_id,
+            Robot.simulation.is_(True), Robot.sim_state == 'IDLE', Robot.archived_at.is_(None),
+            Robot.disconnected_at.is_(None), Robot.owner_user_id.is_(None), Robot.sim_world_id.in_(keep))))
+        db.commit()
+        for robot_id, generation in rows:
+            last = revive_tried.get(robot_id)
+            if last is not None and clock() - last < 60:
+                continue
+            removed = db.scalar(select(Event).where(Event.org_id == org_id, Event.code == 'SIM_ROBOT_REMOVED',
+                Event.data['robot_id'].astext == str(robot_id)).order_by(Event.id.desc()).limit(1))
+            if (removed is None or removed.data.get('reason') != 'time_limit'
+                    or removed.data.get('generation') != generation or removed.user_id is None):
+                continue
+            requested = db.scalar(select(Event.data).where(Event.org_id == org_id, Event.code == 'SIM_ROBOT_REQUESTED',
+                Event.data['robot_id'].astext == str(robot_id),
+                Event.data['generation'].astext == str(generation)).order_by(Event.id.desc()).limit(1))
+            owner = db.get(User, removed.user_id)
+            db.commit()
+            world_id = (requested or {}).get('world_id')
+            if (not world_id or world_id.split('/')[0] not in keep or owner is None or owner.locked
+                    or owner.archived_at is not None):
+                continue
+            revive_tried[robot_id] = clock()
+            try:
+                body = C.SimStartRequest(robot_id=robot_id, world_id=world_id,
+                    spawn_floor_id=(requested or {}).get('spawn_floor_id'), demo=bool((requested or {}).get('demo')))
+                start(body, owner, db, Response())
+                db.commit()
+                revive_tried.pop(robot_id, None)
+            except Exception as error:
+                db.rollback()
+                logging.getLogger(__name__).warning('simulation keep-world revive failed robot=%s code=%s',
+                                                     robot_id, getattr(error, 'code', type(error).__name__))
+
+    app.state.simulation_revive_kept = revive_kept
 
     def restore_active():
         from sqlalchemy.orm import Session
