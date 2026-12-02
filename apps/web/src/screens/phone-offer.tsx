@@ -2,7 +2,7 @@
  *  마크업은 시안 body 를 옮긴 것(태그 · class · 순서 · 인라인 style 그대로), 단추 div 는 button. 앱 머리줄은 이 화면에서 숨긴다(u2.app.css).
  *  Wi-Fi 설정은 입력 기기에서 직접 QR 로 조립한다. Wi-Fi 없이 연결할 때는 기존 QR 과 6 자리 흐름을 쓴다.
  *  30 초 안내(u14_1) = 오른쪽 칸 자리를 바꾼다. 서버 무응답 10 초 = u2_4 꼴(폰은 연결 표시 · 서버 응답 없음), 폰 오프라인 = u2_5 꼴 */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { PairingClaimed, PairingOffered, RobotSummary } from '../../../contracts/ts';
 import { api, ApiFail } from '../api';
 import { useTheme } from '../theme';
@@ -50,12 +50,13 @@ function Digits({ claim }: { claim: (code: string) => Promise<string> }) {
   </div>;
 }
 
-/** 2 번 그림 = 승인 시안 proposal-1130/img/s12_connect.html svg.s (팀장 11/30 22:53 「ok」 · W175). 값 · 순서 그대로, id 만 화면 안에서 겹치지 않게 앞에 u2c-.
+/** 2 번 그림 = 승인 시안 proposal-1130/img/s12_connect.html svg.s (팀장 11/30 22:53 「ok」 · W175). 값 · 순서 그대로, SVG id 는 화면마다 고유하게 둔다.
  *  로봇 = 앱 로봇 탭 조명으로 그린 glb 그림(s12_go2_app.png → public/art/pair/go2_app.webp). 눈 점 129.1,22.7 = URDF 앞 카메라를 그 그림에 투영한 자리.
  *  폰이 12 다가간 뒤 빛줄이 QR 위(30)에서 아래(54)로 · 3 초 반복. 움직임 줄이기면 멈춘 한 장(1.9 초 = 빛줄이 QR 가운데) */
 const PAIR_ROBOT = `${import.meta.env.BASE_URL}art/pair/go2_app.webp`;
 const T3 = { dur: '3s', repeatCount: 'indefinite' } as const;
-function ConnectArt({ still = false }: { still?: boolean }) {
+export function ConnectArt({ still = false }: { still?: boolean }) {
+  const id = useId();
   const ref = useRef<SVGSVGElement>(null);
   useEffect(() => {
     const m = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null, s = ref.current;
@@ -64,13 +65,13 @@ function ConnectArt({ still = false }: { still?: boolean }) {
     return () => m?.removeEventListener?.('change', set);
   }, [still]);
   return <svg ref={ref} className="s" viewBox="0 0 236 98" aria-hidden="true" data-pair-art><defs>
-    <radialGradient id="u2c-bgv" cx=".62" cy=".5" r=".7"><stop className="u2c-bg0" offset="0" stopColor="#1d2630" /><stop className="u2c-bg1" offset="1" stopColor="#161b21" /></radialGradient>
-    <linearGradient id="u2c-fan" gradientUnits="userSpaceOnUse" x1="134" y1="0" x2="30" y2="0"><stop className="u2c-f" offset="0" stopColor="#5fe0b6" stopOpacity=".5" /><stop className="u2c-f" offset=".6" stopColor="#5fe0b6" stopOpacity=".16" /><stop className="u2c-f" offset="1" stopColor="#5fe0b6" stopOpacity=".04" /></linearGradient>
-    <linearGradient id="u2c-beam" gradientUnits="userSpaceOnUse" x1="134" y1="0" x2="30" y2="0"><stop className="u2c-b0" offset="0" stopColor="#c8fff0" stopOpacity=".9" /><stop className="u2c-b1" offset=".75" stopColor="#7ff0c8" stopOpacity=".45" /><stop className="u2c-b1" offset="1" stopColor="#7ff0c8" stopOpacity=".1" /></linearGradient>
-    <filter id="u2c-soft" x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="2.4" /></filter>
-    <filter id="u2c-soft2" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="1.1" /></filter>
-    <filter id="u2c-gl" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.6" /></filter></defs>
-    <rect width="236" height="98" fill="url(#u2c-bgv)" />
+    <radialGradient id={`u2c-${id}-bgv`} cx=".62" cy=".5" r=".7"><stop className="u2c-bg0" offset="0" stopColor="#1d2630" /><stop className="u2c-bg1" offset="1" stopColor="#161b21" /></radialGradient>
+    <linearGradient id={`u2c-${id}-fan`} gradientUnits="userSpaceOnUse" x1="134" y1="0" x2="30" y2="0"><stop className="u2c-f" offset="0" stopColor="#5fe0b6" stopOpacity=".5" /><stop className="u2c-f" offset=".6" stopColor="#5fe0b6" stopOpacity=".16" /><stop className="u2c-f" offset="1" stopColor="#5fe0b6" stopOpacity=".04" /></linearGradient>
+    <linearGradient id={`u2c-${id}-beam`} gradientUnits="userSpaceOnUse" x1="134" y1="0" x2="30" y2="0"><stop className="u2c-b0" offset="0" stopColor="#c8fff0" stopOpacity=".9" /><stop className="u2c-b1" offset=".75" stopColor="#7ff0c8" stopOpacity=".45" /><stop className="u2c-b1" offset="1" stopColor="#7ff0c8" stopOpacity=".1" /></linearGradient>
+    <filter id={`u2c-${id}-soft`} x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="2.4" /></filter>
+    <filter id={`u2c-${id}-soft2`} x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="1.1" /></filter>
+    <filter id={`u2c-${id}-gl`} x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.6" /></filter></defs>
+    <rect width="236" height="98" fill={`url(#u2c-${id}-bgv)`} />
     <image href={PAIR_ROBOT} x="126" y="12.25" width="101" height="73.5" />
     <g data-art-phone><animateTransform attributeName="transform" type="translate" values="0 0;12 0;12 0;0 0" keyTimes="0;.3;.92;1" {...T3} />
       <rect x="8" y="25" width="48" height="34" rx="6" fill="#0b0d10" stroke="#5a6472" strokeWidth="1.5" />
@@ -78,12 +79,12 @@ function ConnectArt({ still = false }: { still?: boolean }) {
       <path fill="#111" d="M21 31h7v7h-7zM36 31h7v7h-7zM21 46h7v7h-7zM31 40h3v3h-3zM37 44h3v3h-3zM33 48h3v3h-3zM40 50h3v3h-3z" />
       <path fill="#fff" d="M23 33h3v3h-3zM38 33h3v3h-3zM23 48h3v3h-3z" /></g>
     <g opacity="0"><animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;.3;.36;.92;1" {...T3} />
-      <polygon data-art-fan points="129.1,22.7 30,24 30,60" fill="url(#u2c-fan)" filter="url(#u2c-soft)" />
-      <polygon points="129.1,22.7 30,27 30,33" fill="url(#u2c-beam)" filter="url(#u2c-soft2)"><animate attributeName="points" values="129.1,22.7 30,27 30,33;129.1,22.7 30,27 30,33;129.1,22.7 30,51 30,57;129.1,22.7 30,51 30,57" keyTimes="0;.36;.92;1" {...T3} /></polygon>
-      <rect className="u2c-glow" x="31" y="28.5" width="26" height="3" fill="#5fe0b6" opacity=".55" filter="url(#u2c-gl)"><animate attributeName="y" values="28.5;28.5;52.5;52.5" keyTimes="0;.36;.92;1" {...T3} /></rect>
+      <polygon data-art-fan points="129.1,22.7 30,24 30,60" fill={`url(#u2c-${id}-fan)`} filter={`url(#u2c-${id}-soft)`} />
+      <polygon points="129.1,22.7 30,27 30,33" fill={`url(#u2c-${id}-beam)`} filter={`url(#u2c-${id}-soft2)`}><animate attributeName="points" values="129.1,22.7 30,27 30,33;129.1,22.7 30,27 30,33;129.1,22.7 30,51 30,57;129.1,22.7 30,51 30,57" keyTimes="0;.36;.92;1" {...T3} /></polygon>
+      <rect className="u2c-glow" x="31" y="28.5" width="26" height="3" fill="#5fe0b6" opacity=".55" filter={`url(#u2c-${id}-gl)`}><animate attributeName="y" values="28.5;28.5;52.5;52.5" keyTimes="0;.36;.92;1" {...T3} /></rect>
       <line data-art-scan x1="32" x2="56" y1="30" y2="30" stroke="#c8fff0" strokeWidth="1" opacity=".9"><animate attributeName="y1" values="30;30;54;54" keyTimes="0;.36;.92;1" {...T3} /><animate attributeName="y2" values="30;30;54;54" keyTimes="0;.36;.92;1" {...T3} /></line>
     </g>
-    <circle className="u2c-glow" cx="129.1" cy="22.7" r="4.5" fill="#5fe0b6" opacity=".3" filter="url(#u2c-gl)" /><circle data-art-eye cx="129.1" cy="22.7" r="1.4" fill="#d6fff2" />
+    <circle className="u2c-glow" cx="129.1" cy="22.7" r="4.5" fill="#5fe0b6" opacity=".3" filter={`url(#u2c-${id}-gl)`} /><circle data-art-eye cx="129.1" cy="22.7" r="1.4" fill="#d6fff2" />
   </svg>;
 }
 

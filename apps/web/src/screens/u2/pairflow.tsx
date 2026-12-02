@@ -12,7 +12,7 @@ import { useLang } from '../../lang';
 import { EN_PAIR_STATUS } from '../../lang.en';
 import { ADD_FAIL, CODE_NOT_FOUND, codeFail } from '../../pairing';
 export { CODE_NOT_FOUND };   // 한 줄(GUARD 5df321b4 nit · 까닭 셋 나열 뺌) · 폰 QR 화면과 같은 글
-import { CODE_LAB, qr } from '../phone-offer';
+import { CODE_LAB, ConnectArt, qr } from '../phone-offer';
 import { Pick } from '../u4/pick';
 import { WifiStep } from './wifi-step';
 import './robot-add.css';
@@ -128,20 +128,6 @@ function Code({ busy, clear, send }: { busy: boolean; clear: number; send: (code
   </div>;
 }
 
-function ScanGuide() {
-  return <div className="addf-scan" data-u2-scan>
-    <svg className="addf-scan-phone" viewBox="0 0 84 46" aria-hidden="true">
-      <rect x="1.5" y="1.5" width="81" height="43" rx="8" fill="#e9edf1" stroke="#fff" strokeWidth="1.5" />
-      <rect x="8" y="7" width="32" height="32" rx="3" fill="#fff" />
-      <path fill="#1b2027" d="M10 9h9v9h-9z M29 9h9v9h-9z M10 28h9v9h-9z M22 21h3v3h-3z M29 28h3v3h-3z M34 33h3v3h-3z M22 30h4v4h-4z" />
-      <rect x="46" y="9" width="30" height="5" rx="2.5" fill="#c3cad1" />
-      <rect x="46" y="19" width="22" height="5" rx="2.5" fill="#c3cad1" />
-    </svg>
-    <div className="addf-scan-beam"><span>약 30 cm</span></div>
-    <div className="addf-scan-bot"><img src={ROBOT_ART} alt="" /><span className="addf-scan-camera" aria-hidden="true" /></div>
-  </div>;
-}
-
 type QrPhase = 'read' | 'linking' | 'done';
 
 function Connect({ offer, left, ended, expired, phase, busy, sent, sending, showPhoneSend, phoneWhy, send, renew, code, why, bad }: {
@@ -170,11 +156,11 @@ function Connect({ offer, left, ended, expired, phase, busy, sent, sending, show
           <button type="button" className="addf-pri" disabled={busy} data-u2-new onClick={renew}>새 QR 만들기</button>
         </div>}
       </div>
-      {live && <p className="addf-small">한 번만 씀</p>}
+      {live && <p className="addf-small" role="timer" data-u2-left>{`${counter} 남음 · 한 번만 씀`}</p>}
     </section>
     <section className="addf-card addf-connect-side">
       <h3 className="addf-stp">폰으로 보내서 로봇 얼굴에 비추기</h3>
-      <ScanGuide />
+      <div className="addf-scan" data-u2-scan><ConnectArt /></div>
       {showPhoneSend && <>
         <button type="button" className={`addf-pri${sent && !sent.fresh ? ' addf-secondary' : ''}`} data-u2-phone
           disabled={busy || !live || !!phoneWhy} aria-disabled={sent?.fresh || undefined}
@@ -187,7 +173,6 @@ function Connect({ offer, left, ended, expired, phase, busy, sent, sending, show
         {status && <div className="addf-state" data-u2-qr-state data-u2-wait={waiting || undefined}>
           {(waiting || phase === 'linking') && <span className="addf-spin" aria-hidden="true" />}
           <span role="status">{lang === 'en' ? EN_PAIR_STATUS[status] ?? status : status}</span>
-          {waiting && <>{' '}<span role="timer" className="mono" data-u2-left>{`(남은 시간 ${counter})`}</span></>}
         </div>}
         {(why || phoneWhy) && <div className="addf-state" data-bad={bad ? '' : undefined}>
           {why ?? <span data-u2-phone-why>{phoneWhy}</span>}
