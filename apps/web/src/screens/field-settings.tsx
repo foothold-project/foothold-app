@@ -354,7 +354,9 @@ const DL_IC = ic(<><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d
 const PHONE_IC = ic(<><rect width="14" height="20" x="5" y="2" rx="2" /><path d="M12 18h.01" /></>);
 const MON = (s: number) => ic(<><rect width="20" height="14" x="2" y="3" rx="2" /><path d="M8 21h8" /><path d="M12 17v4" /></>, s);
 const mb = (n: number) => `${(n / 1048576).toFixed(n >= 104857600 ? 0 : 1)} MB`;
-const appLine = (a?: AppDownload) => (a?.available ? [a.version, a.built_at && md(a.built_at), a.size != null && mb(a.size)].filter(Boolean).join(' · ') : '');
+/** 시스템 쪽 날짜 = 시안 꼴 MM/DD(12/02) */
+const mmdd = (iso: string) => { const d = new Date(iso); return `${two(d.getMonth() + 1)}/${two(d.getDate())}`; };
+const appLine = (a?: AppDownload) => (a?.available ? [a.version, a.built_at && mmdd(a.built_at), a.size != null && mb(a.size)].filter(Boolean).join(' · ') : '');
 const NO_FILE = '서버에 설치 파일이 아직 없습니다';
 export function System({ cancel }: { cancel?: AbortSignal }) {
   const info = useLoad(() => api.systemInfo(cancel), []);
@@ -388,9 +390,9 @@ export function System({ cancel }: { cancel?: AbortSignal }) {
   </div>
   <div className="pane" style={{left:"1392px",top:"160px",width:"504px",height:"440px"}} aria-label="이 앱" data-u9-versions>
     <div className="ph"><span className="ttl">이 앱</span></div>
-    <div className="rw"><div>관제 앱 (웹) · 이 화면</div><span className="r" style={{marginLeft:"auto",fontSize:"14px"}} data-v="web" translate="no">{web ? [web, built && md(built)].filter(Boolean).join(' · ') : none}</span></div>
+    <div className="rw"><div>관제 앱 (웹) · 이 화면</div><span className="r" style={{marginLeft:"auto",fontSize:"14px"}} data-v="web" translate="no">{web ? [web, built && mmdd(built)].filter(Boolean).join(' · ') : none}</span></div>
     <div className="rw"><div>서버</div><span className="r" style={{marginLeft:"auto",fontSize:"14px"}} data-v="server" translate="no">{info.v?.server_version ? info.v.server_version.slice(0, 8) : info.v ? none : ''}</span></div>
-    <div className="rw"><div>모바일 앱 최신 판</div><span className="r" style={{marginLeft:"auto",fontSize:"14px"}} data-v="mobile" translate="no">{mobile?.available ? [mobile.version, mobile.built_at && md(mobile.built_at)].filter(Boolean).join(' · ') : info.v ? none : ''}</span></div>
+    <div className="rw"><div>모바일 앱 최신 판</div><span className="r" style={{marginLeft:"auto",fontSize:"14px"}} data-v="mobile" translate="no">{mobile?.available ? [mobile.version, mobile.built_at && mmdd(mobile.built_at)].filter(Boolean).join(' · ') : info.v ? none : ''}</span></div>
     <div className="rw"><div>로봇 쪽 FOOTHOLD 최신 판</div><span className="r" style={{marginLeft:"auto",fontSize:"14px"}} data-v="agent" translate="no">{agent ?? (info.v ? none : '')}</span></div>
   </div>
   <div className="pane" style={{left:"368px",top:"624px",width:"1528px",height:grow(432)}} aria-label="실기 로봇 펌웨어" data-u9-fw>

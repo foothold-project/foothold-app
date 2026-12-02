@@ -355,13 +355,13 @@ describe('시안 그림이 없는 묶음', () => {
     const sys = $('[data-u9-system]');
     expect(box.textContent).not.toContain('노트북 연결 프로그램');   // 팀장 16:38: 노트북 연결 프로그램 · 서버 주소 보기 뺌
     expect(box.querySelector('[data-u9-to-network]')).toBeNull();
-    expect(sys.querySelector('[data-app="mobile"]')!.textContent).toContain('1.4.2 · 12/1 · 38.0 MB');
+    expect(sys.querySelector('[data-app="mobile"]')!.textContent).toContain('1.4.2 · 12/01 · 38.0 MB');
     expect(sys.querySelector<HTMLAnchorElement>('[data-u9-dl="mobile"]')!.getAttribute('href')).toBe('/api/v1/system/apps/mobile');
     expect(sys.querySelector('[data-u9-qr]')).not.toBeNull();   // 폰 QR = 10 분짜리 링크
     expect(sys.querySelector('[data-app="pc"] [data-why]')!.textContent).toBe('서버에 설치 파일이 아직 없습니다');
     expect(sys.querySelector<HTMLButtonElement>('[data-app="pc"] button')!.disabled).toBe(true);
     expect($('[data-v="server"]').textContent).toBe('4290977e');
-    expect($('[data-v="mobile"]').textContent).toBe('1.4.2 · 12/1');
+    expect($('[data-v="mobile"]').textContent).toBe('1.4.2 · 12/01');
     expect($('[data-v="agent"]').textContent).toBe('0.9.3');
     expect(texts('[data-fw="r1"] td')).toEqual(['K-01', 'Go2 EDU', '1.1.7', '0.9.3', expect.stringMatching(/12\/2 \d\d:\d\d|\d\d:\d\d/)]);
     expect(texts('[data-fw="r2"] td').slice(1)).toEqual(['없음', '없음', '없음', '없음']);
