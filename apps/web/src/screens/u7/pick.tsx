@@ -236,7 +236,7 @@ function AddPlace({ cloud: cloud0, cancel, done, close, again, onBusy }: { cloud
         <span className="u7-site-copy"><span translate={site.trim() ? 'no' : undefined}>{shown}</span><small>{placeCount(1, '층', lang)}</small></span><span className="mu2">0</span></div>
       <div className="frow on" data-add-preview-floor><ThArt /><div style={{ flex: 1, minWidth: 0 }}><div className="row" style={{ gap: '10px' }}><b translate={name.trim() ? 'no' : undefined}>{floorShown}</b></div></div></div>
       {/* 「다음: 지도 스캔 또는 파일 올리기」 · 「로봇으로 스캔하거나 파일을 올릴 수 있습니다」 는 왼쪽 머리 글과 같은 말이라 뺌(R-01 · TABS 11/30) */}
-      <MapEmpty kind="site-registration" className="empty u7-site-preview-art" style={{}} title="이 층에는 아직 지도가 없습니다" why="등록하면 바로 스캔을 시작할 수 있습니다">
+      <MapEmpty kind="site-registration" className="empty u7-site-preview-art" style={{}} title="첫 지도 만들기" why="로봇으로 스캔하거나 왼쪽에 지도 파일을 놓습니다">
         <div className="row u7-empty-actions"><button type="button" className="btnp" disabled={busy || uncertain} data-add-scan onClick={() => void save(null, true)}>등록하고 스캔하기</button>
           <button type="button" className="btns" disabled={busy || uncertain} data-add-later onClick={() => void save(null, false)}>나중에</button></div></MapEmpty>
     </section>}
@@ -328,10 +328,12 @@ function TrashPane({ t, cancel, onRestore }: { t: ReturnType<typeof useTree>; ca
   };
   return <div className="pane" style={{ left: '1132px', top: '720px', right: '24px', bottom: '24px', padding: '20px 22px', overflowY: 'auto' }} data-manage-trash>
     <div className="row" style={{ gap: '10px' }}><span style={{ color: 'var(--mu2)', display: 'flex' }}>{ic(18, TRASH)}</span><span className="ttl" style={{ fontSize: '18px' }}>휴지통</span>
+      {l && <span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }} data-trash-count>{l.length} 개</span>}
       <a className="mu2" style={{ fontSize: '12.5px', marginLeft: 'auto', color: 'var(--mu2)' }} href="#/trash" data-trash-link>모두 보기</a></div>
     {err && <p className="mu2" role="alert" style={{ fontSize: '13px', marginTop: '12px' }}>휴지통을 받지 못했습니다. {err}</p>}
     {!l && !err && <p className="mu2" role="status" style={{ fontSize: '13px', marginTop: '12px' }}>불러오는 중</p>}
-    {l?.length === 0 && <p className="mu2" style={{ fontSize: '13px', marginTop: '12px' }}>지운 장소 · 건물 · 층이 없습니다.</p>}
+    {/* 빈 휴지통 = 「없음」 글 대신 개수(머리 「0 개」) · 지운 것이 어디로 오는지 한 줄(R39 · 팀장 빈 칸 규칙) */}
+    {l?.length === 0 && <p className="mu2" style={{ fontSize: '13px', marginTop: '12px' }} data-trash-empty>지운 현장 · 층은 여기서 복원합니다.</p>}
     {l?.map((i) => {
       const parent = i.parent_name;
       const showParent = parent && i.name !== parent && !i.name.startsWith(`${parent} · `);
