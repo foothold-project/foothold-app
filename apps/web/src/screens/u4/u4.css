@@ -142,6 +142,7 @@
 .u4 .bub:empty{display:none}
 /* 시뮬 시점 표지(시안 rehearse 파란 점선 규칙): 실제 카메라 영상이 아님을 늘 칸 안에 적는다 */
 .u4 .simtag{z-index:1;padding:3px 9px;font-size:11px;pointer-events:none}
+.u4 .views>.weaksig{z-index:2;left:50%;bottom:48px;transform:translateX(-50%);padding:3px 9px;font-size:11px;color:#f2b705;pointer-events:none}
 .u4 .views .small .simtag{right:8px;bottom:7px}
 .u4 .mapv[data-u4-big] .simtag{left:50%;bottom:16px;transform:translateX(-50%)}
 /* 점검 창 「순서 점검 · 상세」 고르기 · 상세 줄(옛 관제 상세 서랍 값을 시안 점검 줄 모양으로) */

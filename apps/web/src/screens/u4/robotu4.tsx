@@ -73,6 +73,7 @@ import { ISLAND_CAUTION_MS, ISLAND_DONE_MS, ISLAND_WARN_MS, ISLE_IC, TOAST_MS, h
 import { stageRect, sx, sy } from '../../stage';
 import { useSiteTop } from '../../proto/site-top';
 import { attach, factoryFrame, site, siteKey } from './simcam';
+import { PoseTrack, WEAK_MS } from './posetrack';
 import { useSimDepth, useSimLidar } from './simsense';
 import { useLidarAccum } from '../../lidaracc';
 import { beforeRun, nextIdx, remaining, ro, runOf, useRoute, type Route, type Run } from './route';
@@ -216,6 +217,11 @@ const BOARD_RETRY_MS = 3000;
 /** 위치가 지도에서 잠깐 빠져도(시뮬 · 데모 에이전트가 CPU 에 밀려 한 state 가 묵음 · 실기 한 박자 끊김) 앞 위치 · 판을 이만큼 그대로 둠.
  *  예전엔 한 번 빠지면 판을 비우고 다시 받아 카메라 칸 회색 · 큰 보기 공장 장면이 점 바닥으로 바뀌었다 돌아옴(팀장 12/03 03:46 그림 141 · 142) */
 export const BOARD_HOLD_MS = 1500;
+/** 로봇마다 위치 외삽(posetrack · 팀장 12/03 04:20): useBoard 가 새 표본을 넣고 뒤 3D · 시뮬 시점이 틀마다 읽음 */
+const TRACKS = new Map<string, PoseTrack>();
+/** 서버가 묵은 위치를 마지막 값 + 나이로 줄 때의 나이(ms · 서버 fix/sim-state-fresh-1203 Location.stale_ms) · 없으면 0 */
+export const staleMs = (l: object | null | undefined) => (l as { stale_ms?: number | null } | null)?.stale_ms ?? 0;
+export const trackOf = (id: string) => { let t = TRACKS.get(id); if (!t) { t = new PoseTrack(); TRACKS.set(id, t); } return t; };
 /** 받은 지도판(판 id → 판): 같은 판으로 돌아오면 다시 받지 않고 바로 그림(판 내용은 id 마다 바뀌지 않음) */
 const boardCache = new Map<string, MapVersion>();
 /** 시험 사이 판 캐시 비움(같은 판 id 를 다른 모양으로 쓰는 시험) */
@@ -227,6 +233,10 @@ function useBoard(c: Ctx, r: Robot) {
   if (live) held.current = { loc: live, at: nowMs };
   else if (held.current && nowMs - held.current.at > BOARD_HOLD_MS) held.current = null;
   const loc = live ?? held.current?.loc ?? null, vid = loc?.map_version_id ?? null, holding = !live && !!held.current;
+  if (live && live.x != null && live.y != null && live.yaw != null && !staleMs(live)) trackOf(r.id).push({ x: live.x, y: live.y, yaw: live.yaw }, `${live.map_version_id}:${live.updated_at}`, nowMs);
+  else if (!loc) trackOf(r.id).push(null, null);
+  // 새 표본이 WEAK_MS 안에 안 오면 「신호 약함」 을 그리게 한 번 더 그림(상태 틀이 끊기면 다시 그릴 까닭이 없음)
+  useEffect(() => { if (!live) return; const t = window.setTimeout(() => setTick((n) => n + 1), WEAK_MS + 30); return () => clearTimeout(t); }, [live?.updated_at]);
   // 붙든 동안 새 state 가 안 오면(끊김) 시한 끝에 한 번 다시 그림
   useEffect(() => { if (!holding) return; const t = window.setTimeout(() => setTick((n) => n + 1), BOARD_HOLD_MS + 50); return () => clearTimeout(t); }, [holding]);
   const [v, setV] = useState<MapVersion | null>(() => (vid ? boardCache.get(vid) ?? null : null));
@@ -478,7 +488,7 @@ const Lidar = ({ feed, compact = false, sim = false, go2 = null }: { feed: Drive
 export function SimCam({ v, pose, sim, robot = '' }: { v: MapVersion; pose: { x: number; y: number; yaw: number }; sim: boolean; /** 센서 흐름 앞 카메라 「받는 값」(그린 주기 · noteRx) */ robot?: string }) {
   const cv = useRef<HTMLCanvasElement>(null), h = useRef<ReturnType<typeof attach>>(null);
   const [s, setS] = useState<Awaited<ReturnType<typeof site>>>(null), [why, setWhy] = useState(''), key = siteKey(v);
-  useEffect(() => { let n = 0; const a = cv.current ? attach(cv.current, robot ? () => noteRx(robot, 'rgb', `sim:${++n}`) : undefined) : null; h.current = a; if (!a) setWhy('이 브라우저는 3D 를 그리지 못합니다'); return () => a?.drop(); }, []);
+  useEffect(() => { let n = 0; const a = cv.current ? attach(cv.current, robot ? () => noteRx(robot, 'rgb', `sim:${++n}`) : undefined) : null; h.current = a; if (!a) setWhy('이 브라우저는 3D 를 그리지 못합니다'); if (a && robot) a.setPredict(() => trackOf(robot).at()); return () => a?.drop(); }, []);   // 외삽 자리(12/03)
   useEffect(() => {
     let alive = true; setS(null);
     if (!h.current) return;   // WebGL 없음: 받지도 않음
@@ -500,7 +510,7 @@ function useSimCamRate(v: MapVersion | null | undefined, pose: { x: number; y: n
   useEffect(() => {
     if (!on || !key || !vv.current) return;
     let n = 0, alive = true;
-    const a = attach(document.createElement('canvas'), () => noteRx(robot, 'rgb', `sim:${++n}`), SIM_CAM_HIDDEN); h.current = a;
+    const a = attach(document.createElement('canvas'), () => noteRx(robot, 'rgb', `sim:${++n}`), SIM_CAM_HIDDEN); h.current = a; a?.setPredict(() => trackOf(robot).at());
     site(vv.current)?.then((x) => { if (alive) a?.set(x, p.current); }, () => {});
     return () => { alive = false; h.current = null; a?.drop(); };
   }, [on, key, robot]);
@@ -517,8 +527,10 @@ function RearCam({ r, b, site, cyber, down, walk, pick }: { r: Robot; b: Board; 
   const pose = b.v && (site || factoryFrame(b.v)) ? sitePose(b.loc) : null;
   // 앞 · 뒤 한 단추(팀장 11/30 18:59 · W100): 조종 큰 보기는 기본 뒤(Back · 뒤 2 m · 팀장 00:53 R-31 · mai 20:04) · 누르면 앞(Front)으로 날아감. 끌어 돌린 시점은 손을 떼도 그대로(mai 18:18)
   const [front, setFront] = useState(false);
-  const look = useRef<TileLook>({ pose, front, frontDist: BIG_FRONT_DIST, cyber, walk, down, hot: {}, fly: at.current, sideAt: sideAt.current, goal: goalLook, driveLight: true });
-  look.current = { pose, front, frontDist: BIG_FRONT_DIST, cyber, walk, down, hot: {}, fly: at.current, sideAt: sideAt.current, goal: goalLook, driveLight: true };
+  // 12/03 팀장 04:20: 서버 위치 사이(약 0.1 s · 부하에서 1 s)를 외삽으로 이어 그림(posetrack) · 따라가기 보간(follow)은 그대로
+  const predict = useCallback(() => { const p = trackOf(r.id).at(); return p ? sitePose(p as unknown as Parameters<typeof sitePose>[0]) : null; }, [r.id]);
+  const look = useRef<TileLook>({ pose, predict, front, frontDist: BIG_FRONT_DIST, cyber, walk, down, hot: {}, fly: at.current, sideAt: sideAt.current, goal: goalLook, driveLight: true });
+  look.current = { pose, predict, front, frontDist: BIG_FRONT_DIST, cyber, walk, down, hot: {}, fly: at.current, sideAt: sideAt.current, goal: goalLook, driveLight: true };
   const id = r.id;
   // 마우스로 시점 돌리기(팀장 11/30 17:24 10 · GUARD 208d5a68 4 · W95): 끌면 로봇 둘레로 돎(orbit3 · 가운데 3D 와 같은 손).
   //  mai 18:18 (3) · W98: 손을 떼도 그 시점에 머묾(옛: 떼면 저절로 뒤 2 m) · 돌린 뒤에는 로봇이 돌아도 시점 각도를 덮어쓰지 않고 자리만 따라감(hold).
@@ -1919,6 +1931,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         {canStream && cameraLive && <span className="g dk tag simtag" data-u4-simtag data-u4-camtag>앞 카메라</span>}
         {insetCamera && <span className="cl">앞 카메라</span>}
       </div>}
+      {/* 신호 약함(12/03 팀장 04:20): 새 위치가 WEAK_MS 넘게 안 오거나 서버가 묵은 위치(stale_ms)를 줄 때. 장면 · 지도는 그대로, 로봇은 마지막 자리 */}
+      {b.loc && (staleMs(b.loc) > 0 || (trackOf(r.id).age() ?? 0) > WEAK_MS) && <span className="g dk tag weaksig" data-u4-weak role="status">신호 약함</span>}
       {splat && b.v && !aligning && <MapSplat key={splat} version={b.v.id} />}
       {!aligning && (() => { const sel = <div className="g dk vsel">{VIEWS.map(([k, t]) => { const lock = noMap && k === 'map'; return <span key={k} className={vw === k ? 'on' : undefined} data-view={k} role="button" tabIndex={lock ? -1 : 0} aria-pressed={vw === k} aria-disabled={lock || undefined} onClick={lock ? undefined : () => setView(k)}><One t={t} />{k !== 'map' && (k === vw || k === subV) && (can || see) && !r.sim && (k === 'rgb' && vw === 'rgb' && canStream && cameraLive ? <i className="fd-dot" data-feed-dot="live" aria-label="받는 중" /> : <FeedDot f={fs[k]} ch={k} quiet />)}</span>; })}</div>;   // 단추 넷 늘 같은 자리 · 임무 전 4 지도 = 회색 잠금 · 글 · 배지 없음(W114 · 팀장 23:05 · 21:32)
         // 지도 이름표(「지도 없음」)는 큰 보기 · 일반 보기 모두 보기 단추 줄 바로 오른쪽(팀장 12:50 47.png · 조정 14:55)

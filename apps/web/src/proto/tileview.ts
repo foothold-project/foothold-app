@@ -10,6 +10,7 @@ import { TEX_LOOK, applyDown, applyRest, applyWalk, lightNow, loadGo2, loadSite,
 
 export type TileLook = {
   /** 현장 좌표(site.ts sitePose) · 없으면 현장 없이 */ pose: { x: number; z: number; rot: number } | null;
+  /** 틀마다 읽는 외삽 자리(현장 좌표 · 로봇 탭 posetrack · 12/03). 있으면 pose 대신 따라감(pose 가 null 이면 쓰지 않음) */ predict?: () => { x: number; z: number; rot: number } | null;
   /** 정면(뒤집기 · 시뮬) */ front: boolean; /** 정면 거리(m) · 없으면 FRONT_DIST(관제 타일). 로봇 탭 조종 큰 보기는 REAR_DIST(W100 · 로봇 전체가 동작 단추 줄 위) */ frontDist?: number; /** 시뮬 = 파란 테두리 빛 */ cyber: boolean; walk: boolean; down: boolean;
   /** 부위 색(시안 hot: {FL_calf: 'hot'}) */ hot: Record<string, string>;
   /** 조종 전체 뷰에서만 밝은 주변 빛을 몸에 반사한다. */ driveLight?: boolean;
@@ -495,7 +496,8 @@ class Tiles {
       this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
       this.cam.position.set(Math.sin(yaw) * dist, 0.55, Math.cos(yaw) * dist); this.cam.lookAt(0, ty, 0);
       // 현장 = 그 로봇 지도 안 실제 자리 · 방향(서버 위치 · yaw 를 보간). 로봇은 늘 가운데 · 시점은 뒤쪽 위 그대로라 걷고 돌면 현장이 지나가고 돈다
-      v.at = look.pose ? follow(v.at, look.pose, dt) : null;
+      const to = look.pose ? look.predict?.() ?? look.pose : null;
+      v.at = to ? follow(v.at, to, dt) : null;
       const p = v.at;
       if (p && !this.siteRequested) {
         this.siteRequested = true;

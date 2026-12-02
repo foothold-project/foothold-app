@@ -113,7 +113,8 @@ const Q = new Quality();
 /** 렌더러 하나 + 칸 목록. 칸 = 2D 캔버스 · 현장 · 지금 자리. 자리가 바뀐 칸만 다시 그린다(초당 최대 15번) */
 /** frame = 그 칸 그림이 지금 자리를 보이는 틱마다(센서 흐름 「받는 값」 · mai 15:09) */
 /** size = 화면에 붙지 않은 칸의 고정 크기(센서 흐름 주기만 재는 숨은 칸 · 12/03 시뮬 앞 카메라 「실기에서만」 대신 실제 주기) */
-type View = { cv: HTMLCanvasElement; s: Site | null; pose: { x: number; y: number; yaw: number } | null; drawn: string; frame?: () => void; size?: { w: number; h: number } };
+type View = { cv: HTMLCanvasElement; s: Site | null; pose: { x: number; y: number; yaw: number } | null; drawn: string; frame?: () => void; size?: { w: number; h: number };
+  /** 틀마다 읽는 외삽 자리(로봇 탭 posetrack · 12/03) · 없거나 null 이면 pose */ predict?: () => { x: number; y: number; yaw: number } | null };
 const VIEWS = new Set<View>();
 let gl: THREE.WebGLRenderer | null | undefined, cam: THREE.PerspectiveCamera | null = null, raf = 0, last = 0;
 function renderer() {
@@ -131,13 +132,14 @@ function tick(t: number) {
   if (!r || !cam) return;
   for (const v of VIEWS) {
     if (!v.s || !v.pose) continue;
+    const pose = v.predict?.() ?? v.pose;
     const light = lightNow();
-    const w = v.size?.w ?? v.cv.clientWidth, h = v.size?.h ?? v.cv.clientHeight, key = `${w}x${h}:${v.pose.x.toFixed(3)},${v.pose.y.toFixed(3)},${v.pose.yaw.toFixed(3)}:${light}`;
+    const w = v.size?.w ?? v.cv.clientWidth, h = v.size?.h ?? v.cv.clientHeight, key = `${w}x${h}:${pose.x.toFixed(3)},${pose.y.toFixed(3)},${pose.yaw.toFixed(3)}:${light}`;
     if (w && h) v.frame?.();
     if (!w || !h || key === v.drawn) continue;
     const dpr = Math.min(2, devicePixelRatio || 1) * Q.scale, t0 = performance.now();
     r.setPixelRatio(dpr); r.setSize(w, h, false);
-    const p = camPose(v.pose, v.s.z);
+    const p = camPose(pose, v.s.z);
     cam.aspect = w / h; cam.updateProjectionMatrix();
     cam.position.set(...p.at); cam.lookAt(...p.look);
     r.toneMapping = v.s.look ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
@@ -191,6 +193,7 @@ export function attach(cv: HTMLCanvasElement, frame?: () => void, size?: View['s
   return {
     set: (s: Site | null, pose: View['pose']) => { if (s !== v.s) v.drawn = ''; v.s = s; v.pose = pose; },
     setPose: (pose: View['pose']) => { v.pose = pose; },
+    setPredict: (fn: View['predict']) => { v.predict = fn; },
     drop: () => { VIEWS.delete(v); if (!VIEWS.size && raf) { cancelAnimationFrame(raf); raf = 0; } },
   };
 }
