@@ -13,7 +13,8 @@ import { ROBOTS, USERS, type Robot } from './fixtures';
 import { FakeWS, lease, state } from './fakeWs';
 import { PHONE_HOME } from '../menu';
 import { simTune } from '../phone';
-import { routeBlocked, tiltDeg, tiltText } from '../screens/u1mission';
+import { routeBlocked, routeWhere, tiltDeg, tiltText } from '../screens/u1mission';
+import { setLang } from '../lang';
 import u1AppCss from '../screens/u1.app.css?raw';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -98,12 +99,23 @@ describe('W177 u3_1 길 막힘', () => {
     expect(routeBlocked({ ...failed, status: 'PAUSED' })).toBe(false);
     expect(routeBlocked(null)).toBe(false);
   });
+  it('띠 아래 줄: 지점 이름이 있으면 이름 · 시각 · 영어판은 한국어 없이(R41)', () => {
+    const m = { n: 1, of: 2, slot: null, name: '순찰', mv: null, wps: [{ name: 'A' }, { name: '게이지' }] } as never;
+    expect(routeWhere(failed, m, '14:12')).toBe('게이지 가는 길 막힘 · 14:12');
+    expect(routeWhere(failed)).toBe('2 번 지점 가는 길 막힘');
+    try {
+      setLang('en');
+      expect(routeWhere(failed, m, '14:12')).toBe('Path to 게이지 blocked · 14:12');
+      expect(routeWhere(failed)).toBe('Path to point 2 blocked');
+      expect(tiltText(24)).toBe('On a slope · tilt 24° · will not lie down');
+    } finally { setLang('ko'); }
+  });
   it('서버 run 이 길 막힘이면 칩 「길 막힘」 · 위 줄 띠(제목 · 지점) · 닫기 = 그 실행 동안 숨김', () => {
     mount(); serve();
     act(() => push('r7', { latched: false, run: failed }));
     expect(chipText()).toBe('길 막힘');
     expect($('[data-u1-route] b').textContent).toBe('길을 못 찾았습니다');
-    expect($('[data-u1-route] p').textContent).toBe('2 번 지점 가는 길에서 멈춤');
+    expect($('[data-u1-route] p').textContent).toMatch(/^2 번 지점 가는 길 막힘 · \d\d:\d\d$/);   // 시안 「게이지 앞 통로 막힘 · 14:12」: 지점 이름이 없으면 번호 · 처음 받은 시각
     expect($('[data-u1-route]').closest('[data-u1-top]')).not.toBeNull();
     expect([...box.querySelectorAll('[data-u1-route] button')].map((b) => b.textContent)).toEqual(['닫기']);
     click(btn('닫기'));

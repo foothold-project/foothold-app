@@ -14,7 +14,7 @@ import { goalBusy, sendGoal } from '../goal';
 import type { Tone } from '../fake';
 import { MapImage } from '../mapframe';
 import { rt, useLive } from '../rt';
-import { useLang } from '../lang';
+import { langPref, useLang } from '../lang';
 import { EN } from '../lang.en';
 import { kindLabel, kindOf, type Kind } from './missionkinds';
 
@@ -33,8 +33,19 @@ export const missionChip = (r: RunSnapshot): { tone: Tone; text: string } =>
 export const ROUTE_FAIL = 'NAV_GOAL_REJECTED';
 export const routeBlocked = (r: RunSnapshot | null | undefined): r is RunSnapshot => !!r && r.status === 'FAILED' && r.fail_code === ROUTE_FAIL;
 export const ROUTE_TITLE = '길을 못 찾았습니다';
-/** 띠 아래 줄: 가던 지점 번호(step 은 0 부터) */
-export const routeWhere = (r: RunSnapshot) => `${r.step + 1} 번 지점 가는 길에서 멈춤`;
+/** 띠 아래 줄(시안 u3_1 「게이지 앞 통로 막힘 · 14:12」): 가던 지점 이름(없으면 번호 · step 은 0 부터) · 막힘을 처음 받은 시각(서버 실행 값에 시각이 없어 이 화면이 받은 때).
+ *  지점 이름은 서버 값이라 사전에 없어 영어는 여기서 만든다(R41) */
+export const routeWhere = (r: RunSnapshot, m?: Mission | null, at?: string) => {
+  const nm = m?.wps[r.step]?.name, en = langPref() === 'en';
+  const where = en ? (nm ? `Path to ${nm} blocked` : `Path to point ${r.step + 1} blocked`) : `${nm || `${r.step + 1} 번 지점`} 가는 길 막힘`;
+  return at ? `${where} · ${at}` : where;
+};
+/** 막힌 실행을 처음 받은 시각(HH:MM) · 실행이 바뀌면 다시 잼 */
+export function useRouteAt(r: RunSnapshot | null | undefined) {
+  const id = routeBlocked(r) ? r.run_id : '', [at, setAt] = useState<{ id: string; t: string }>({ id: '', t: '' });
+  useEffect(() => { if (id && at.id !== id) setAt({ id, t: hhmm(new Date().toISOString()) }); }, [id]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return id && at.id === id ? at.t : '';
+}
 /** 시안 u1_4(계단에서 멈춤 · W177): 정지 잠금 중 몸이 이만큼 기울면(롤 · 피치 큰 쪽, 도) 엎드려 힘 빼기를 막는다. 값 = 서버 상태 robot_info.attitude(라디안) */
 export const TILT_NO_DAMP_DEG = 15;
 export const tiltDeg = (att: { roll: number | null; pitch: number | null } | null | undefined) => {
@@ -42,7 +53,7 @@ export const tiltDeg = (att: { roll: number | null; pitch: number | null } | nul
   return v.length ? Math.round(Math.max(...v.map(Math.abs)) * 180 / Math.PI) : null;
 };
 /** 기울어 힘 빼기를 막을 때 위 줄 빨간 띠 글(시안 「계단 위 · 기울기 24° · 엎드리지 않습니다」: 계단인지는 서버 값이 없어 「경사 위」) */
-export const tiltText = (deg: number) => `경사 위 · 기울기 ${deg}° · 엎드리지 않습니다`;
+export const tiltText = (deg: number) => (langPref() === 'en' ? `On a slope · tilt ${deg}° · will not lie down` : `경사 위 · 기울기 ${deg}° · 엎드리지 않습니다`);   // 숫자가 든 글이라 사전 대신 여기서(R41)
 
 const two = (n: number) => String(n).padStart(2, '0');
 const day = () => { const d = new Date(); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
@@ -92,15 +103,18 @@ type Choose = (mine: ScheduleSlot[]) => number;
 
 /** 오늘 이 로봇의 확정 임무 칸(시작 순) 중 pick 이 고른 칸 + 그 시나리오 판. key 가 바뀔 때만 다시 받는다.
  *  orphan = 고른 칸이 없을 때 쓸 값(일정 밖 실행 · mai 23:47 K-02 가스 점검: 바탕 지도가 비어 「카메라 신호 없음」 만 보였음) */
-function useSlot(robot: string, key: string, pick: Choose, orphan?: (signal: AbortSignal) => Promise<Mission | null>) {
-  const [s, setS] = useState<Mission | null>(null);
+function useSlot(robot: string, key: string, pick: Choose, orphan?: (signal: AbortSignal) => Promise<Mission | null>) { return useSlotGot(robot, key, pick, orphan)[0]; }
+/** useSlot + 일정을 받았는지(got · 받기 전에는 「없음」 으로 그리지 않게) */
+function useSlotGot(robot: string, key: string, pick: Choose, orphan?: (signal: AbortSignal) => Promise<Mission | null>): [Mission | null, boolean] {
+  const [s, setS] = useState<Mission | null>(null), [got, setGot] = useState(false);
   useEffect(() => {
-    setS(null);
+    setS(null); setGot(false);
     if (!key) return;   // 임무 없음 = 받지 않음
     const ac = new AbortController();
     api.schedule(day(), Intl.DateTimeFormat().resolvedOptions().timeZone, ac.signal).then((d) => {
       const mine = d.slots.filter((x) => x.robot_id === robot && x.kind === 'CONFIRMED').sort((a, b) => a.start.localeCompare(b.start));
       const i = pick(mine), x = mine[i];
+      if (!ac.signal.aborted) setGot(true);
       if (!x && orphan) return orphan(ac.signal).then(async (m) => { if (!m || ac.signal.aborted) return; setS(m); const jobs = await jobsOf(m.wps, ac.signal); if (!ac.signal.aborted && Object.keys(jobs).length) setS({ ...m, jobs }); });
       if (!x?.scenario_id) return;
       return api.plan('scenarios', x.scenario_id, x.scenario_version, ac.signal).then((p) => {
@@ -112,7 +126,7 @@ function useSlot(robot: string, key: string, pick: Choose, orphan?: (signal: Abo
     }).catch(() => {});
     return () => ac.abort();
   }, [robot, key]);   // eslint-disable-line react-hooks/exhaustive-deps
-  return s;
+  return [s, got];
 }
 /** 지금 실행(run_id)의 일정 칸 · 시나리오. 카드와 지도가 같이 쓴다 */
 export const useMission = (robot: string, runId: string) => useSlot(robot, runId, (mine) => mine.findIndex((x) => x.run_id === runId),
@@ -257,10 +271,11 @@ export function useHomeMap(robot: string, loc: Location | null | undefined, on: 
 }
 
 /** 지금 뒤 첫 칸(실행 전) · 그 시나리오. on 이 거짓이면 받지 않는다 */
-export function useNext(robot: string, on = true) {
+export function useNext(robot: string, on = true) { return useNextGot(robot, on)[0]; }
+const useNextGot = (robot: string, on = true) => {
   const [key] = useState(() => String(Date.now()));
-  return useSlot(robot, on ? key : '', (mine) => mine.findIndex((x) => !x.run_id && Date.parse(x.start) > Date.now()));
-}
+  return useSlotGot(robot, on ? key : '', (mine) => mine.findIndex((x) => !x.run_id && Date.parse(x.start) > Date.now()));
+};
 
 /** 다음 일 카드(시안 u1_15 「밸브 4 곳 · 약 25 분」): 지점들의 할 일 종류가 모두 같으면 그 말(「사진 4 곳」), 섞이거나 모르면 「지점 n 곳」 */
 export function NextCard({ m, dots }: { m: Mission | null; dots?: ReactNode }) {
@@ -270,6 +285,23 @@ export function NextCard({ m, dots }: { m: Mission | null; dots?: ReactNode }) {
   return <Card head={`다음 ${m.n} / ${m.of}`} title={m.name} right={`${hhmm(m.slot.start)} 시작`} total={n} done={0}
     line={<>{`${k ? kindLabel(k) : '지점'} ${n} 곳`}<span className="mu">{` · 약 ${mins} 분`}</span></>} dots={dots} />;
 }
+
+/** 임무 없는 첫 화면 왼쪽 아래(V15 · 조정 04:20): 오늘 다음 일 = 다음 일 카드(머리 「다음 n / m」 · 시작 시각), 아래 줄은 PC 관제 타일과 같은 말 「할 일 0 / 지점 수」 · 약 n 분.
+ *  오늘 남은 일이 없으면 같은 자리에 「임무 추가」 단추 하나(PC 로봇 탭 idle 칸과 같은 말 · 팀장 「없는 칸은 할 일 단추」). 일정을 받기 전에는 그리지 않음 */
+export function HomeCard({ robot, add }: { robot: string; add: () => void }) {
+  const [m, got] = useNextGot(robot), en = useLang() === 'en';
+  if (!got) return null;
+  if (!m?.slot) return <div className="g dk u1-mission u1-idle" data-u1-home-card="none"><button type="button" className="btns" onClick={add} data-u1-add-mission>{ADD_MISSION}</button></div>;
+  const mins = Math.round((Date.parse(m.slot.end) - Date.parse(m.slot.start)) / 60000), n = m.wps.length, at = hhmm(m.slot.start);
+  // 숫자가 든 글은 사전 규칙이 없어 영어를 여기서(R41 · 「오늘 n / m」 · 「약 n 분」 은 사전 규칙이 있으나 한 줄로 맞춤)
+  return <div data-u1-home-card="next" style={{ display: 'contents' }}><Card head={en ? `Next ${m.n} / ${m.of}` : `다음 ${m.n} / ${m.of}`} title={m.name} right={en ? `Starts ${at}` : `${at} 시작`} total={n} done={0}
+    line={<>{en ? `Tasks 0 / ${n}` : `할 일 0 / ${n}`}<span className="mu">{en ? ` · about ${mins} min` : ` · 약 ${mins} 분`}</span></>} /></div>;
+}
+/** PC 로봇 탭 IDLE_MISSION 과 같은 말(그 파일은 PC 로봇 탭 전체를 끌어와 여기서 부르지 않음) */
+export const ADD_MISSION = '임무 추가';
+/** 폰에는 임무 탭이 없어(폰 범위 11/30) 누르면 PC 에서 하라는 한 줄 */
+export const ADD_MISSION_PC = '임무는 PC 임무 탭에서 추가합니다';
+export const ADD_MISSION_PC_EN = 'Add missions in the PC Missions tab';
 
 /** 지난 일 칸의 끝 말(일정 run_state) */
 const ENDED: Partial<Record<NonNullable<ScheduleSlot['run_state']>, string>> = { DONE: '끝남', FAILED: '실패', SKIPPED: '건너뜀', MISSED: '못 함' };
