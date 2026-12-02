@@ -611,7 +611,9 @@ function Setup({ robots, maps, cancel, p, initialRobot, close, make }: { robots:
   const f = floor || (maps.find(factoryOf) ?? maps[0])?.floor.id || '', avail = p.avail ?? [];
   const [no3, setNo3] = useState<string[]>([]);
   const isFree = (a: RobotAvailability) => a.state === 'FREE' || a.state === 'CHARGING';
-  const r = avail.find((a) => a.robot_id === robot && isFree(a));
+  // 로봇 탭에서 고른 로봇(initialRobot)은 지금 시간에 비어 있지 않아도 고른 채로 둔다 · 바쁘면 usePlan 이 비는 시간으로 옮긴다(12/02 A2 검증)
+  const kept = (a: RobotAvailability) => !!initialRobot && a.robot_id === initialRobot;
+  const r = avail.find((a) => a.robot_id === robot && (isFree(a) || kept(a)));
   const per = 6, selectedIndex = avail.findIndex((a) => a.robot_id === robot);
   const robotPage = Math.min(rp, Math.max(0, Math.ceil(avail.length / per) - 1));
   useEffect(() => { if (selectedIndex >= 0) setRp(Math.floor(selectedIndex / per)); }, [selectedIndex]);
@@ -641,7 +643,7 @@ function Setup({ robots, maps, cancel, p, initialRobot, close, make }: { robots:
   const t0 = Math.floor(hm2h(p.start)) - 2;   // 시안: 고른 시각 앞뒤 2 시간(150px = 4 시간)
   return <>
     <div className="hdr"><span className="ttl" style={{ fontSize: '26px' }}>새 임무</span><span className="lab" style={{ marginLeft: '8px', fontSize: '14px' }}>{english ? 'Choose a map, robot and walking mode to create a mission.' : '지도 · 로봇 · 걷기 모드를 고르면 임무를 만들 수 있습니다'}</span>
-      <span className="g dk chip" style={{ marginLeft: 'auto' }}><Ic d={IC.clock} s={17} />{p.start} ~ {p.end}<small>이 시간에 맞춰 고릅니다</small></span></div>
+      <span className="g dk chip" style={{ marginLeft: 'auto' }}><Ic d={IC.clock} s={17} />{p.start} ~ {p.end}<small data-setup-moved={p.moved || undefined}>{p.moved ? (english ? `Nearest free time for ${p.moved}` : <><span translate="no">{p.moved}</span> · 비는 가장 가까운 시간</>) : '이 시간에 맞춰 고릅니다'}</small></span></div>
     <div className="pane" style={{ left: '24px', top: '156px', width: '620px', bottom: '120px', padding: '22px' }} aria-label="지도">
       <div className="row" style={{ gap: '10px', marginBottom: '16px' }}><span style={{ color: '#00c389' }}><Ic d={IC.map} s={20} /></span><span className="ttl">지도</span>
         <span style={{ marginLeft: 'auto' }}><Pager n={Math.max(0, maps.length - 1)} per={2} at={mp} go={setMp} label="지도" /></span></div>
@@ -656,7 +658,7 @@ function Setup({ robots, maps, cancel, p, initialRobot, close, make }: { robots:
       <div className="row lab num" style={{ margin: '-6px 0 6px' }}><span style={{ width: '304px' }} /><span style={{ width: '150px', display: 'flex', justifyContent: 'space-between' }}>{[0, 2, 4].map((k) => <span key={k}>{two((t0 + k + 24) % 24)}</span>)}</span></div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
         {avail.slice(robotPage * per, robotPage * per + per).map((a) => { const free = isFree(a), on = r?.robot_id === a.robot_id;
-          return <button key={a.robot_id} type="button" className={`rob ${on ? 'on' : free ? '' : 'off'}`} style={{ height: '76px' }} disabled={!free} aria-pressed={on} data-setup-robot={a.robot_id} onClick={() => setRobot(on ? '' : a.robot_id)}>
+          return <button key={a.robot_id} type="button" className={`rob ${on ? 'on' : free ? '' : 'off'}`} style={{ height: '76px' }} disabled={!free && !on} aria-pressed={on} data-setup-robot={a.robot_id} onClick={() => setRobot(on ? '' : a.robot_id)}>
             <Ic d={IC.robot} s={20} /><div style={{ width: '250px', textAlign: 'left' }}><span translate="no">{a.robot_name}</span><small style={{ display: 'block', marginTop: '2px' }}>{robotKind(a) === 'sim' ? '실제 로봇 없이 화면 속에서만' : `${stateText(a, robots)}${a.battery_pct == null ? '' : ` · ${Math.round(a.battery_pct)} %`}`}</small></div>
             <Mini t0={t0} a={hm2h(p.start)} b={hm2h(p.end)} slots={(p.slots ?? []).filter((x) => x.robot_id === a.robot_id)} />
             <span className="r"><span className="u6-kind" data-kind={robotKind(a)}>{KIND_NAME[robotKind(a)]}</span></span></button>; })}

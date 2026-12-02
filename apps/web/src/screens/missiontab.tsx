@@ -4,7 +4,7 @@
 // 걷기 모드는 예상 · 일정 본문에만 들어가고 로봇에 보내지 않는다(#525 전). 모의 실행(예행)은 다음 단계라 회색.
 // 지금 실행(오른쪽 칸 위): 이 임무가 배정된 로봇마다 실행 · 일시정지 · 이어 가기 · 취소(missionrun.tsx · 05 §6.5 서버 길).
 // 짜기(새 임무 · 편집)는 시뮬 탭과 같은 ScenarioEdit(목록 ↔ 노드)를 이 탭 안에서 연다. STOP 은 App 머리줄 그대로 · 이 화면은 키·조종을 잡지 않는다.
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Assignment, Estimate, MapVersion, Mission, RobotAvailability, Scenario, ScenarioPreview, ScenarioWaypoint, ScenarioWrite, ScheduleSlot } from '../../../contracts/ts';
 import { api, type ApiFail } from '../api';
 import { robotStatus, type Robot } from '../fake';
@@ -286,6 +286,17 @@ export const busyOverlaps = (e: Estimate): BusyOverlap[] => {
   const l = (e as { busy_overlaps?: unknown }).busy_overlaps;
   return Array.isArray(l) ? l.filter((b): b is BusyOverlap => !!b && typeof b.label === 'string' && typeof b.start === 'string' && typeof b.end === 'string') : [];
 };
+const toM = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const fromM = (m: number) => `${two(Math.floor(m / 60))}:${two(m % 60)}`;
+/** 고른 시간(start · end)과 같은 길이로, 바쁜 칸(분 [시작, 끝]) 어느 것과도 겹치지 않는 가장 가까운 시작(오늘 · 지금 뒤 · 10 분 칸).
+ *  후보 = 고른 시작 · 지금 · 바쁜 칸 끝 바로 뒤 · 바쁜 칸 시작 직전. 같은 거리면 뒤 쪽. 없으면 null (12/02 A2 검증: 로봇 탭 → 임무 추가) */
+export function nearestFree(start: string, end: string, nowM: string, busy: [number, number][]): [string, string] | null {
+  const s = toM(start), d = Math.max(10, toM(end) - s), up = (m: number) => Math.ceil(m / 10) * 10, down = (m: number) => Math.floor(m / 10) * 10;
+  const lo = up(toM(nowM)), cands = [s, lo, ...busy.map(([, e]) => up(e)), ...busy.map(([b]) => down(b - d))];
+  const ok = (c: number) => c >= lo && c >= toM(nowM) && c + d <= 23 * 60 + 59 && busy.every(([b, e]) => c >= e || c + d <= b);
+  const best = cands.filter(ok).sort((a, b) => Math.abs(a - s) - Math.abs(b - s) || b - a)[0];
+  return best == null ? null : [fromM(best), fromM(best + d)];
+}
 export function usePlan(x: Scenario | undefined, cancel?: AbortSignal) {
   // 지금 시각은 분마다 다시 잰다(폼을 열어 둔 채 시각이 지나도 «지난 시각»이 걸리게)
   const [now, setNow] = useState(() => new Date());
@@ -303,6 +314,10 @@ export function usePlan(x: Scenario | undefined, cancel?: AbortSignal) {
     }
   }, []);   // 다른 탭으로 감 = 비움 · 임무 탭 안 다시 그리기 = 남김
   const [avail, setAvail] = useState<RobotAvailability[] | null>(null), [availErr, setAvailErr] = useState('');
+  // 로봇 탭 «임무 추가» 로 고른 로봇은 그대로 둔다. 그 로봇이 고른 시간에 바쁘면 비는 가장 가까운 시간으로 옮긴다(안 됨을 보이지 않음 · 12/02 A2 검증).
+  //  처음 들어올 때 한 번만(사용자가 시각을 바꾼 뒤에는 옛 규칙: 바쁜 로봇이면 고름을 푼다). 서버가 또 바쁘다고 하면 그 칸을 배워 다시 찾는다(6 번까지)
+  const seek = useRef({ on: !!keptMission.robot, n: 0, learned: [] as [number, number][] }), [moved, setMoved] = useState('');
+  const slotsRef = useRef<ScheduleSlot[] | null>(null);
   const [estAt, setEstAt] = useState<{ key: string; e: Estimate | null; err: string } | null>(null);
   const [slots, setSlots] = useState<ScheduleSlot[] | null>(null), [dayErr, setDayErr] = useState(''), [dn, setDn] = useState(0);
   const [clash, setClash] = useState<string[]>([]), [msg, setMsg] = useState<Msg>(null), [busy, setBusy] = useState(false);
@@ -312,14 +327,27 @@ export function usePlan(x: Scenario | undefined, cancel?: AbortSignal) {
     let live = true;
     setAvailErr('');
     api.availability(isoAt(start), isoAt(end), cancel).then((r) => { if (!live) return; setAvail(r.items);
-      const me = r.items.find((a) => a.robot_id === rid); if (rid && (!me || !(me.state === 'FREE' || me.state === 'CHARGING'))) setRid(''); },
+      const me = r.items.find((a) => a.robot_id === rid), sk = seek.current;
+      if (sk.on && rid) {
+        if (me?.state === 'BUSY' && sk.n < 6) {
+          sk.n += 1;
+          const until = me.busy_until ? new Date(me.busy_until) : null, sameDay = !!until && until.toDateString() === new Date(isoAt(start)).toDateString();
+          if (until) sk.learned.push([toM(start), sameDay ? toM(hm(me.busy_until!)) : 24 * 60]);
+          const mine = (slotsRef.current ?? []).filter((y) => y.robot_id === rid).map((y) => [Math.round(hourOf(y.start) * 60), Math.round(hourOf(y.end) * 60)] as [number, number]);
+          const next = nearestFree(start, end, nowM, [...mine, ...sk.learned]);
+          if (next && next[0] !== start) { setTimes(next); setMoved(me.robot_name); return; }
+        }
+        sk.on = false;   // 비었거나 · 시간으로 풀 수 없음(연결 전 · 점검) · 더 찾을 수 없음 = 고름은 그대로 둔다
+        return;
+      }
+      if (rid && (!me || !(me.state === 'FREE' || me.state === 'CHARGING'))) setRid(''); },
       (e: ApiFail) => { if (live && e.code !== 'CANCELED') setAvailErr(e.message); });
     return () => { live = false; };
   }, [start, end, dn]);
   useEffect(() => {
     let live = true;
     setDayErr('');
-    api.schedule(today(), zone(), cancel).then((r) => { if (live) setSlots(r.slots); }, (e: ApiFail) => { if (live && e.code !== 'CANCELED') setDayErr(e.message); });
+    api.schedule(today(), zone(), cancel).then((r) => { if (live) { slotsRef.current = r.slots; setSlots(r.slots); } }, (e: ApiFail) => { if (live && e.code !== 'CANCELED') setDayErr(e.message); });
     return () => { live = false; };
   }, [dn, now]);
   const base = x && rid && gait && ok ? `${x.id}:${x.number}:${rid}:${gait}:${start}:${end}` : '';
@@ -345,7 +373,8 @@ export function usePlan(x: Scenario | undefined, cancel?: AbortSignal) {
             setClash(ids); setMsg({ text: '같은 로봇의 다른 일정과 겹칩니다. 오늘 일정에 표시한 막대를 피해 시각이나 로봇을 바꾸세요.' }); setDn((k) => k + 1); }
           else setMsg({ text: `일정에 넣지 못했습니다. ${e.message}` }); });
   };
-  return { start, end, ok, past, nowM, late, setStart: (v: string) => setTimes([v, end]), setEnd: (v: string) => setTimes([start, v]), rid, setRid, gait, setGait,
+  const byHand = (t: [string, string]) => { seek.current.on = false; setMoved(''); setTimes(t); };
+  return { start, end, ok, past, nowM, late, setStart: (v: string) => byHand([v, end]), setEnd: (v: string) => byHand([start, v]), rid, setRid, gait, setGait, moved,
     avail, availErr, est, estErr, slots, dayErr, clash, msg, busy, add, again: () => setDn((k) => k + 1), made: made?.id ?? null };
 }
 export type Plan = ReturnType<typeof usePlan>;

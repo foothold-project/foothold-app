@@ -91,15 +91,15 @@ it('R5 · R6: the large-view island stays mounted as keyboard and action prompts
 it('R8 · R12 · R27: successful recall opens Back and keeps the front camera available', async () => {
   open(true);
   await wait(0);
-  expect($('[data-u4-stageview="front"]')?.textContent).toBe('Front');
+  expect($('[data-u4-stageview="front"]')?.textContent).toBe('앞 보기');
   click('[data-u4-lease="recall"]');
   expect(ws.of('lease.recall')).toHaveLength(1);
-  expect($('[data-u4-zoom] [data-u4-rear-back]')?.textContent).toBe('Back');
+  expect($('[data-u4-zoom] [data-u4-rear-back]')?.textContent).toBe('뒤 보기');
   expect($('[data-u4-zname] b')?.textContent).toBe('Go2-7');
   expect($('[data-u4-sub-view="rgb"]')).toBeTruthy();
   expect($('[data-u4-play]')).toBeNull();
   click('[data-u4-rear-back]');
-  expect($('[data-u4-rear-back]')?.textContent).toBe('Front');
+  expect($('[data-u4-rear-back]')?.textContent).toBe('앞 보기');
   click('[data-view="rgb"]');
   expect($('[data-u4-big="rgb"]')).toBeTruthy();
   expect($('[data-u4-sub-view="lidar"]')).toBeTruthy();
@@ -145,6 +145,35 @@ it('R3 · R17 · R31: the live front camera and its label move to the inset with
   }
 });
 
+// 12/02 A2 검증(Codex 부분 통과): 고른 시간에 바쁜 로봇도 고른 채로 두고, 그 로봇이 비는 가장 가까운 시간으로 옮긴다(안 됨을 보이지 않음)
+it('R19: a busy robot stays selected and the window moves to its nearest free time', async () => {
+  vi.setSystemTime(new Date(2026, 11, 1, 12, 5));   // 처음 칸 12:30 ~ 13:00 · r7 은 12:00 ~ 13:30 일정
+  const t = (h: number, m: number) => new Date(2026, 11, 1, h, m).toISOString();
+  vi.spyOn(api, 'schedule').mockResolvedValue({ slots: [{ id: 'busy', robot_id: 'r7', start: t(12, 0), end: t(13, 30) }] } as never);
+  const asked: string[] = [];
+  vi.spyOn(api, 'availability').mockImplementation(async (start: string) => {
+    asked.push(start);
+    const busy = Date.parse(start) < Date.parse(t(13, 30));
+    return { items: [{ robot_id: 'r7', robot_name: 'Go2-7', state: busy ? 'BUSY' : 'FREE', busy_until: busy ? t(13, 30) : null }] } as never;
+  });
+  open();
+  click('[data-u4-go-mission]');
+  await wait(100);
+  expect($('[data-setup-robot="r7"]')?.getAttribute('aria-pressed')).toBe('true');
+  expect(asked[asked.length - 1]).toBe(t(13, 30));
+  expect($('[data-u6="setup"] .hdr .chip')?.textContent).toContain('13:30 ~ 14:00');
+  expect($('[data-setup-moved]')?.textContent).toContain('비는 가장 가까운 시간');
+  expect($('[data-u6="setup"]')!.textContent).not.toContain('로봇 고르지 않음');
+});
+it('R19: an offline robot from the robot tab stays selected (no time can free it)', async () => {
+  vi.setSystemTime(new Date(2026, 11, 1, 12, 5));
+  vi.spyOn(api, 'availability').mockResolvedValue({ items: [{ robot_id: 'r7', robot_name: 'Go2-7', state: 'OFFLINE' }] } as never);
+  open();
+  click('[data-u4-go-mission]');
+  await wait(100);
+  expect($('[data-setup-robot="r7"]')?.getAttribute('aria-pressed')).toBe('true');
+  expect($('[data-setup-moved]')).toBeNull();
+});
 it('R19: the idle robot opens the mission registration screen', async () => {
   // 23:30 뒤에는 오늘 남은 칸이 없어 일정을 묻지 않는다(missiontab firstTimes) · 낮 시각에 고정해 언제 돌려도 같게
   vi.setSystemTime(new Date(2026, 11, 1, 12, 5));

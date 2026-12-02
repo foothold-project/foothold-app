@@ -63,6 +63,16 @@ it('opens the bilingual voice reference from the 조작 voice card (no left-pane
   expect(guide.textContent).toContain('네, 알겠습니다.');
   expect(guide.textContent).toContain('Yes, Sir');
   expect(guide.querySelectorAll('button')).toHaveLength(0);
+  // 12/02 A4 검증: 화면 자리를 바꾸지 않고 조작 위에 앱의 다른 창과 같은 꼴(가림막 + .g.modal 대화상자 · 아래 닫기)
+  const dlg = $('[data-u9-voice-modal]');
+  expect(dlg.matches('.g.modal[role=dialog][aria-modal=true]')).toBe(true);
+  expect(dlg.contains(guide)).toBe(true);
+  expect($('.scrim')).not.toBeNull();
+  expect(pane('키보드')).not.toBeNull();   // 뒤에 조작 화면이 그대로
+  expect(guide.querySelector('[data-voice-also]')?.textContent).toBe('스톱 · 그만');   // 서버가 알아듣는 다른 말
+  await click($('[data-close-voice-guide]'));
+  expect(box.querySelector('[data-u9-voice-modal]')).toBeNull();
+  expect($('.proto.u9').getAttribute('data-u9')).toBe('controls');
 });
 
 it('saves a personal alert choice without changing other preferences and reopens with the server value', async () => {
@@ -167,7 +177,7 @@ describe('계정(u9_1)', () => {
       serve({ ...base(), 'GET /events': evs }); await open();
       expect(pane('최근 활동').style.height).toBe('715px'); expect(pane('로그인 기기').style.height).toBe('1149px');
       expect(texts('[data-u9-act]')).toHaveLength(10); expect($('[data-u9-pager]').textContent).toContain('1 / 2');
-      expect((u9src + fieldSrc).match(/height: ?grow\(\d+\)/g)).toHaveLength(12);   // 아래 끝(top + height = 1056)에 붙은 칸 모두(W26: 알림 「이렇게 알립니다」 칸이 더해짐)(설정 판 · 현장 설정 field-settings 로 나뉨)
+      expect((u9src + fieldSrc).match(/height: ?grow\(\d+\)/g)).toHaveLength(11);   // 아래 끝(top + height = 1056)에 붙은 칸 모두(W26: 알림 「이렇게 알립니다」 칸이 더해짐)(설정 판 · 현장 설정 field-settings 로 나뉨)(12/02 A4: 음성 명령 칸은 창이 되어 빠짐)
     } finally { setStage(null); }
   });
 });
