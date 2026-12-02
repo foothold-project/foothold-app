@@ -143,3 +143,5 @@
 @media (prefers-reduced-motion:no-preference){
   .u6 .u6-plan-pane,.u6-plan-pane .u6-stage,.u6-plan-pane .u6-map-guide{animation:u6-plan-enter .2s ease-out both}
 }
+/* 3D 지도 안내 칩 · 「전체 보기」 칩(proto/u5map SiteHint · SiteHome): 관제 지도 보기 .u5 .ov 와 같은 값(팀장 12/02 15:20 「마우스 조작 단추도 동일하게」) */
+.u6 .ov{position:absolute;z-index:2;display:flex;align-items:center;gap:6px;height:24px;padding:0 9px;border-radius:8px;font-size:11.5px;font-weight:700}

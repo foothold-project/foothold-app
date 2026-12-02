@@ -1,6 +1,6 @@
 // 관제 지도 보기(시안 u5_3): 시안 shared/site3d.js mountSite 를 옮김. 현장 · 빛 · 땅 · 격자 · 카메라 · 표지 배치 값 그대로.
 // 로봇은 서버 위치가 온 것만 그 자리 · 방향에 둔다. 동선 = 지금 임무 중인 로봇의 배정 시나리오 지점(로봇 탭 경로와 같은 routeOf) · 겹치는 곳은 그 동선끼리 잼.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import * as THREE from 'three';
 import type { Location } from '../../../contracts/ts';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -219,6 +219,19 @@ export function robotAt(marks: HTMLElement | null, x: number, y: number): string
 const HIT_W = 36, HIT_H = 80;
 const calm = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+/** 3D 지도 카메라 조작 한 곳(관제 지도 보기 · 임무 탭 지도): 왼쪽 끌기 = 돌리기 · 휠 = 확대 · 오른쪽 끌기 = 옮기기 · 감쇠 0.08 · 바닥 아래로 내려가지 않음(1.38).
+ *  거리 한계(min · max)만 지도 단위에 맞춰 받는다. 카메라 up 은 만들기 전에 정해 둔다(임무 지도는 z 위) */
+export function siteOrbit(cam: THREE.PerspectiveCamera, el: HTMLElement, min: number, max: number) {
+  const ctl = new OrbitControls(cam, el);
+  ctl.enableDamping = true; ctl.dampingFactor = 0.08; ctl.screenSpacePanning = false;
+  ctl.minDistance = min; ctl.maxDistance = max; ctl.maxPolarAngle = 1.38;
+  return ctl;
+}
+/** 3D 지도 안내 칩(관제 지도 보기 · 임무 탭 지도 같은 꼴 · 같은 글). at = 자리(기본 왼쪽 아래 · 임무 지도는 그 칸의 다른 칩을 비켜 옮김) */
+export const SiteHint = ({ at = { left: '14px', bottom: '14px' } }: { at?: CSSProperties }) => <span className="g dk ov" style={at} data-site-hint>{ic(14, IC.box)}실시간 3D · 끌어서 돌리기 · 휠 확대</span>;
+/** 3D 지도 「전체 보기」 칩(누르면 지금 자리에서 첫 시점으로 날아감). at = 자리(기본 오른쪽 위) */
+export const SiteHome = ({ go, at = { right: '14px', top: '14px' } }: { go: () => void; at?: CSSProperties }) => <span className="g dk ov" style={{ ...at, cursor: 'pointer' }} role="button" tabIndex={0} data-home onClick={go}
+  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }}>{ic(14, IC.undo)}전체 보기</span>;
 /** from = 작은 지도 칸 자리(화면 px). 있으면 그 자리에서 큰 지도 자리로 자람(320 ms). focus = 작은 지도 더블클릭 때 고른 로봇: 첫 시점에서 그 로봇으로 다가감. 움직임 줄이기면 바로 */
 export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, lines = [], show = true }: { all: TileFacts[]; sel: string; open: (id: string) => void; from?: DOMRect | null; focus?: string; home?: () => void; homeTick?: number;
   /** 기존 동선(지금 임무 중인 로봇의 경로) · show = 「동선 겹쳐 보기」 스위치 */ lines?: RouteLine[]; show?: boolean }) {
@@ -333,9 +346,8 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, line
       over.add(g);
       return { id: f.x.id, g, body: { root, joints, top: proto.top }, ring, col, sim, top: proto.top, t: Math.random() * 2 };
     };
-    const ctl = new OrbitControls(cam, canvas);
-    ctl.target.copy(fly < 1 ? a0.tgt : end.tgt); ctl.enableDamping = true; ctl.dampingFactor = 0.08; ctl.screenSpacePanning = false;
-    ctl.minDistance = 60; ctl.maxDistance = 1500; ctl.maxPolarAngle = 1.38; ctl.enabled = fly >= 1; if (fly >= 1) ctl.update();
+    const ctl = siteOrbit(cam, canvas, 60, 1500);
+    ctl.target.copy(fly < 1 ? a0.tgt : end.tgt); ctl.enabled = fly >= 1; if (fly >= 1) ctl.update();
     ctl.addEventListener('start', () => { touched = true; });
     let trip: ReturnType<typeof flight> | null = null;
     // 날아가는 중 사용자가 끌거나 휠을 굴리면 그 자리에서 멈추고 손을 넘김
@@ -419,7 +431,7 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, line
       onClick={(e) => { if (e.detail >= 2) return; const id = hit(e); first.current = id; if (id) controlPick.set(id); }} onDoubleClick={(e) => { const id = first.current ?? hit(e); first.current = null; if (id) open(id); }}></canvas>
     <div className="mks" ref={marks}>{all.map((f) => { const k = tone(f); return <div key={f.x.id} className={`mk3 ${k === 'bad' ? 'r' : k === 'link' ? 'o' : k === 'rest' ? 'sim' : ''}${f.x.id === sel ? ' sel' : ''}`} data-n={f.x.name} data-r3={f.x.id} style={{ display: 'none' }}
       role="button" tabIndex={0} aria-pressed={f.x.id === sel} title="로봇 탭에서 열기" onClick={() => open(f.x.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(f.x.id); } }}><span className="lb">{icon(f)}<span translate="no">{f.x.name}</span><small>{sub(f)}</small></span><i></i></div>; })}</div>
-    <span className="g dk ov" style={{ left: '14px', bottom: '14px' }}>{ic(14, IC.box)}실시간 3D · 끌어서 돌리기 · 휠 확대</span>
-    {home && <span className="g dk ov" style={{ right: '14px', top: '14px', cursor: 'pointer' }} role="button" tabIndex={0} data-home onClick={home} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); home(); } }}>{ic(14, IC.undo)}전체 보기</span>}
+    <SiteHint />
+    {home && <SiteHome go={home} />}
   </div>;
 }
