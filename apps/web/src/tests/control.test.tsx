@@ -1105,7 +1105,9 @@ describe('관제 탭', () => {
       { id: 'demo', name: '공장 터', purpose: 'SIM', demo: true, buildings: [{ id: 'b', site_id: 'demo', name: '공장', floors: [floor('f1', 'fac')] }] }] } as never);
     try {
       const at = (x: number) => ({ location: { floor_id: 'f1', map_version_id: 'fac', x, y: -50, yaw: 0, confidence: 1, updated_at: '' } } as never);
-      mount('u-kim', EIGHT); feed(EIGHT, { k3: at(100), k4: { ...(at(101) as object), ...RUN() } });
+      // 12/03 07:25 팀장 「교대하면 작은 지도도 같이」: 점 = 지도 보기 mapDots(대기조 대기) · k3 만 대기조
+      const SH = EIGHT.map((r) => ({ ...r, shiftGroup: r.id === 'k3' ? 'STANDBY' : 'ON_DUTY' }) as Robot);
+      mount('u-kim', SH); feed(SH, { k3: at(100), k4: { ...(at(101) as object), ...RUN() } });
       await act(async () => {});
       const name = (id: string) => EIGHT.find((r) => r.id === id)!.name;
       const lab = (id: string) => $(`.u5 .mini [data-dot-label="${id}"]`);
@@ -1120,7 +1122,7 @@ describe('관제 탭', () => {
       expect($('.u5 .side')!.textContent).toContain(name('k4'));
       expect(lab('k3')).toBeNull(); hover('k3', true);
       act(() => { lab('k3')!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
-      expect(controlPick.get()).toBe('k3'); expect(tile('k3').dataset.sel).toBe('true'); expect(lab('k3')!.getAttribute('aria-pressed')).toBe('true');
+      expect(controlPick.get()).toBe('k3'); expect($('.u5 .side')!.textContent).toContain(name('k3'))   /* 대기조 k3 는 벽 타일 밖(접힌 대기조) · 오른쪽 칸이 같은 로봇 */; expect(lab('k3')!.getAttribute('aria-pressed')).toBe('true');
       hover('k3', false); expect(lab('k3')!.textContent).toBe(name('k3'));   // 고르면 마우스를 떼도 대기 로봇 이름표
       act(() => { lab('k3')!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
       act(() => { vi.advanceTimersByTime(UNPICK_MS + 10); });
@@ -1131,7 +1133,7 @@ describe('관제 탭', () => {
       expect(controlPick.get()).toBe('k4'); expect(tile('k4').dataset.sel).toBe('true'); expect(lab('k4')!.getAttribute('aria-pressed')).toBe('true');
       expect($('.u5 .big')).toBeNull();
       hover('k3', true); key(lab('k3')!, ' ');
-      expect(controlPick.get()).toBe('k3'); expect(tile('k3').dataset.sel).toBe('true');
+      expect(controlPick.get()).toBe('k3'); expect($('.u5 .side')!.textContent).toContain(name('k3'))   /* 대기조 k3 는 벽 타일 밖(접힌 대기조) · 오른쪽 칸이 같은 로봇 */;
       expect($('.u5 .big')).toBeNull();
       key($('.u5 .mini[data-to-map]')!, 'Enter');   // 대조: 작은 지도 칸 자체의 Enter 는 지도 보기
       expect($('.u5 .big')).not.toBeNull();

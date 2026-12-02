@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScreenState } from '../../../contracts/ts';
 import { App } from '../App';
-import { NOTHING_HELD, RUN_ABORT, RUN_RESUME, heldGap, lockHow, returnText } from '../screens/u4/robotu4';
+import { LATCH_STEADY_MS, NOTHING_HELD, RUN_ABORT, RUN_RESUME, heldGap, lockHow, returnText } from '../screens/u4/robotu4';
 import { en, setLang, syncLang } from '../lang';
 import { rt as rt0 } from '../rt';
 import { DRIVE_BLOCKED } from '../screens/fleet';
@@ -76,9 +76,11 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     mount('u-park'); serve('r7');
     click(begin()); tick(100);
     act(() => { push('r7', { speed: 0.4 }); });
+    tick(LATCH_STEADY_MS);   // 같은 잠금 안 확인 끊김은 LATCH_STEADY_MS 뒤에 보임(팀장 12/03 07:25 그림 180~183)
     expect($('[data-u4-drive-unlock]')).toBeNull(); expect(resume()).toBeNull();
     expect($('.views .vstop')).not.toBeNull();
     act(() => { push('r7', { speed: 0, applied: [0.2, 0, 0], ...PAUSED }); });
+    tick(LATCH_STEADY_MS);   // 같은 잠금 안 확인 끊김은 LATCH_STEADY_MS 뒤에 보임(팀장 12/03 07:25 그림 180~183)
     expect($('[data-u4-drive-unlock]')).toBeNull(); expect(resume()).toBeNull();
   });
   it('잠금을 푼 뒤에도 멈춘 임무가 있으면 「임무 재개」 는 남음(풀기 → 재개 차례)', () => {
@@ -140,6 +142,7 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     mount('u-park'); serve('r7');
     click(begin()); tick(100);
     act(() => { push('r7', { speed: null, ...PAUSED }); });
+    tick(LATCH_STEADY_MS);   // 같은 잠금 안 확인 끊김은 LATCH_STEADY_MS 뒤에 보임(팀장 12/03 07:25 그림 180~183)
     expect($('[data-u4-drive-unlock]')).toBeNull(); expect(resume()).toBeNull();
     expect(gap()).toBe('정지 잠금 · 속도 확인 못 함 · 현장 폰에서 정지 · 잠금 풀기');
   });
@@ -155,9 +158,11 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     mount('u-park'); serve('r7');
     click(begin()); tick(100);
     act(() => { push('r7', { applied: null, ...PAUSED }); });
+    tick(LATCH_STEADY_MS);   // 같은 잠금 안 확인 끊김은 LATCH_STEADY_MS 뒤에 보임(팀장 12/03 07:25 그림 180~183)
     expect($('[data-u4-drive-unlock]')).toBeNull(); expect(resume()).toBeNull(); expect($('.views .vstop')).not.toBeNull();
     expect(gap()).toBe('정지 잠금 · 출력 확인 못 함');
     act(() => { push('r7', { applied: [0, 0, 0] }); });
+    tick(LATCH_STEADY_MS);   // 같은 잠금 안 확인 끊김은 LATCH_STEADY_MS 뒤에 보임(팀장 12/03 07:25 그림 180~183)
     expect(gap()).toBeNull(); expect($('[data-u4-drive-unlock]')).not.toBeNull();
   });
   it('실기: stop_applied false · null → 현장 폰 길 한 줄 · 관문 닫힘 → 관문 글 · 셋 다 단추 없음(app-lx 15:15)', () => {
@@ -166,19 +171,39 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     for (const [p, t] of [[{ stop_applied: false }, '정지 잠금 · 정지 적용 확인 못 함 · 현장 폰에서 정지 · 잠금 풀기'], [{ stop_applied: null }, '정지 잠금 · 정지 적용 확인 못 함 · 현장 폰에서 정지 · 잠금 풀기'],
       [{ stop_applied: true, field_gate: 'CLOSED' }, '정지 잠김현장 승인이 꺼져 있어 앱 정지가 로봇에 닿지 않습니다.멈출 때는 리모컨을 쓰세요.']] as const) {   // 관문 닫힘 = 정지 잠김 카드(제목 · 문장 줄 · W59 팀장 12:01)
       act(() => { push('r7', p as Partial<ScreenState>); });
+      tick(LATCH_STEADY_MS);   // 같은 잠금 안 확인 끊김은 LATCH_STEADY_MS 뒤에 보임(팀장 12/03 07:25 그림 180~183)
       expect($('[data-u4-drive-unlock]')).toBeNull(); expect(gap()).toBe(t);
     }
   });
   // app-lx 15:11: 실기 go2_direct 는 stop_ref 를 돌려주지 않아 서버 STOP 잠김에도 stop_applied false. 단추 없이 현장 폰 길 한 줄 · true 가 되면(서버 S18 뒤) 단추. 시뮬 · 데모는 그대로
+  // 팀장 12/03 07:25 그림 180~183: 8830 Go2 X 에서 정지 확인 근거가 틀마다 켜졌다 꺼져 섬이 빨강 ↔ 노랑 · 단추가 나타났다 사라짐
+  it('같은 잠금 안에서 확인이 3 초 안에 잠깐 끊겼다 돌아오면 줄 · 단추 그대로 · 3 초 넘게 끊기면 빈칸 줄(빨강 한 색)', () => {
+    mount('u-park'); serve('r7');
+    click(begin()); tick(100);
+    expect($('[data-u4-drive-unlock]')).not.toBeNull();
+    for (let i = 0; i < 5; i++) {
+      act(() => { push('r7', { stop_applied: null }); }); tick(400);
+      expect(gap()).toBeNull(); expect($('[data-u4-drive-unlock]')).not.toBeNull();
+      act(() => { push('r7', { stop_applied: true }); }); tick(400);
+    }
+    act(() => { push('r7', { stop_applied: null }); }); tick(LATCH_STEADY_MS);
+    expect($('[data-u4-drive-unlock]')).toBeNull();
+    expect((document.querySelector('[data-u4-held-gap]') as HTMLElement).style.color).toBe('rgb(255, 77, 79)');
+    act(() => { push('r7', { stop_applied: true, latched: false }); }); act(() => { push('r7', { latched: true, stop_gen: st.r7.stop_gen! + 1, stop_applied: null }); });
+    expect(gap()).not.toBeNull();   // 새 잠금(세대가 바뀜)은 기다리지 않음
+  });
   it('실기 + stop_applied false → 단추 없이 「정지 적용 확인 못 함 · 현장 폰에서 정지 · 잠금 풀기」 · true 가 되면 「다시 시작」', () => {
     mount('u-park'); serve('r7');
     click(begin()); tick(100);
     act(() => { push('r7', { stop_applied: false }); });
+    tick(LATCH_STEADY_MS);   // 같은 잠금 안 확인 끊김은 LATCH_STEADY_MS 뒤에 보임(팀장 12/03 07:25 그림 180~183)
     expect($('[data-u4-drive-unlock]')).toBeNull();
     expect(gap()).toBe('정지 잠금 · 정지 적용 확인 못 함 · 현장 폰에서 정지 · 잠금 풀기');
     act(() => { push('r7', { stop_applied: true }); });
+    tick(LATCH_STEADY_MS);   // 같은 잠금 안 확인 끊김은 LATCH_STEADY_MS 뒤에 보임(팀장 12/03 07:25 그림 180~183)
     expect(gap()).toBeNull(); expect($('[data-u4-drive-unlock]')).not.toBeNull();
     act(() => { push('r7', { stop_applied: null }); });
+    tick(LATCH_STEADY_MS);   // 같은 잠금 안 확인 끊김은 LATCH_STEADY_MS 뒤에 보임(팀장 12/03 07:25 그림 180~183)
     expect($('[data-u4-drive-unlock]')).toBeNull(); expect(gap()).toBe('정지 잠금 · 정지 적용 확인 못 함 · 현장 폰에서 정지 · 잠금 풀기');
   });
   it('시뮬 · 데모(실기 아님)의 stop_applied false 는 그대로 「정지 적용 확인 못 함」', () => {
@@ -193,16 +218,20 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     mount('u-park'); serve('r7');
     click(begin()); tick(100);
     act(() => { push('r7', { speed: 0.4 }); });
+    tick(LATCH_STEADY_MS);   // 같은 잠금 안 확인 끊김은 LATCH_STEADY_MS 뒤에 보임(팀장 12/03 07:25 그림 180~183)
     expect($('[data-u4-drive-unlock]')).toBeNull();
     expect($('.ctl')!.classList.contains('dim')).toBe(true); expect($('[data-u4-deck]')!.classList.contains('dim')).toBe(true);
     act(() => { push('r7', { latched: false, speed: 0 }); });
+    tick(LATCH_STEADY_MS);   // 같은 잠금 안 확인 끊김은 LATCH_STEADY_MS 뒤에 보임(팀장 12/03 07:25 그림 180~183)
     expect($('.ctl')!.classList.contains('dim')).toBe(false);
   });
   it('조종권 없음: 근거가 모자라면 풀 길 대신 그 한 줄 · 풀 길 한 줄 아래로 실시간 칸을 내림(Codex P3)', () => {
     mount('u-park'); serve('r7');
     act(() => { push('r7', { applied: null, metrics: { imu_hz: 500 } } as Partial<ScreenState>); });   // W95 GUARD 7: 값 있는 줄이 있어야 실시간 표가 보임
+    tick(LATCH_STEADY_MS);   // 같은 잠금 안 확인 끊김은 LATCH_STEADY_MS 뒤에 보임(팀장 12/03 07:25 그림 180~183)
     expect(gap()).toBe('정지 잠금 · 출력 확인 못 함'); expect(how()).toBeNull();
     act(() => { push('r7', { applied: [0, 0, 0] }); });
+    tick(LATCH_STEADY_MS);   // 같은 잠금 안 확인 끊김은 LATCH_STEADY_MS 뒤에 보임(팀장 12/03 07:25 그림 180~183)
     expect(gap()).toBeNull(); expect(how()).not.toBeNull(); expect(how()).not.toContain('「재개」');   // 11/30 01:13: 받기 + 재개 합친 단추 없음 · 풀 길은 조종 시작 쪽 한 줄
     // W111 (팀장 21:52): 풀 길은 알림 섬(3D 칸 위 가운데 · 머리 줄 칩 없앰) · 왼쪽 위 줄 칸에는 실시간 칸만
     expect($('[data-u4-lock-how]')!.closest('[data-u4-alert]')).not.toBeNull(); expect($('[data-u4-lock-how]')!.closest('[data-robot-head]')).toBeNull(); expect($('[data-u4-metrics]')!.closest('[data-u4-alert]')).toBeNull();
@@ -268,6 +297,7 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     const off = syncLang(box);
     try {
       await act(async () => { setLang('en'); push('r7', { field_gate: 'CLOSED' }); await Promise.resolve(); });
+      tick(LATCH_STEADY_MS);   // 같은 잠금 안 확인 끊김은 LATCH_STEADY_MS 뒤에 보임(팀장 12/03 07:25 그림 180~183)
       await act(async () => { await Promise.resolve(); });
       // W59 · 팀장 12:01: 관문 닫힘은 정지 잠김 카드(제목 · 마디마다 따로 번역)
       expect($('[data-u4-held-gap] [data-stop-card-title]')?.textContent).toBe(en('정지 잠김'));
@@ -544,6 +574,7 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
   it('조종권 없음 · 정지 확인 전 → 한 줄도 없음', () => {
     mount('u-park'); serve('r7');
     act(() => { push('r7', { speed: 0.4 }); });
+    tick(LATCH_STEADY_MS);   // 같은 잠금 안 확인 끊김은 LATCH_STEADY_MS 뒤에 보임(팀장 12/03 07:25 그림 180~183)
     expect(how()).toBeNull();
   });
   it('풀 길 한 줄 · 재개 단추 글은 영어판에서 한글 0', () => {

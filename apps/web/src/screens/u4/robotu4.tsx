@@ -864,6 +864,16 @@ function Robot1({ c, r }: { c: Ctx; r: Robot }) {
 }
 /** 사람 STOP 의 정지 잠금이 로봇 보고로 확인됨(연결 · 잠금 · 출력 0 · 수평 속도 0 = rt stopLine 「로봇 정지 확인」 과 같은 조건). 이 전에는 풀기 · 재개 단추 없음(팀장 14:33) */
 export const stopHeld = stopConfirmed;
+/** 정지 잠금 판정 흔들림 막기(팀장 12/03 07:25 그림 180~183): 같은 잠금(같은 stop_gen) 안에서 「정지 확인」 이 꺼져도 이만큼은 확인으로 둠.
+ *  처음 확인 · 잠금 풀림 · 새 잠금은 바로 보임 · 확인이 이만큼 넘게 끊겨야 빈칸 줄로 바뀜 */
+export const LATCH_STEADY_MS = 3000;
+export function useStickyHeld(on: boolean, key: string, ms = LATCH_STEADY_MS): boolean {
+  const last = useRef<{ key: string; at: number } | null>(null), [, bump] = useState(0), now = Date.now();
+  if (on) last.current = { key, at: now };
+  const left = !on && last.current?.key === key ? ms - (now - last.current.at) : 0, keep = left > 0;
+  useEffect(() => { if (!keep) return undefined; const t = window.setTimeout(() => bump((n) => n + 1), left + 5); return () => clearTimeout(t); }, [keep, left]);
+  return on || keep;
+}
 /** 시뮬 · 데모에서 정지 확인 전에 「재개」 를 누름 = 할 것 없음 한 줄(reviewer 17:46 낮음 1) */
 export const NOTHING_HELD = '멈춰 있지 않아 재개할 것이 없습니다';
 /** 「정지 풀기」 를 보일 때 하나(lead 11/30 13:40): 로봇이 정지 잠김을 알렸을 때만(state.latched). 그 밖(K-08 처럼 임무 없이 서 있는 시뮬)은 없음 */
@@ -1338,7 +1348,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const ready = d.ready;
   // 시안 u4_9 정지됨 · u4_10 다시 시작 확인: 내 조종 중 로봇이 정지 잠김이면 정지 칸 자리에 「다시 시작」(잠금 해제) · Damping, 조종 줄 · 손잡이는 흐리게
   // 막기(.ctl · .deck dim)는 잠금 보고 그대로(locked), 「다시 시작」 · Damping 을 보이는 것은 정지 확인(latched · Codex P1-3)
-  const locked = mine && online && s?.latched === true, latched = mine && stopHeld(s) && releaseShown(s), lying = s?.posture?.state === 'LYING';
+  // 정지 잠금 한 원인 한 줄(팀장 12/03 07:25 그림 180~183): 실기 보고(출력 · 속도 · stop_applied)가 흔들리면 「정지 확인」 이 켜졌다 꺼져 섬이 빨강 「조종 시작으로 풀기」 ↔ 노랑 「정지 적용 확인 못 함」,
+  //  단추가 나타났다 사라지고 상자 크기가 바뀌었음(8830 Go2 X 30 초 60 표본: 빨강 52 · 노랑 8). 같은 잠금 안에서 확인이 LATCH_STEADY_MS 넘게 끊길 때만 빈칸 줄 · 잠금이 풀리거나 새 잠금이면 바로
+  const held = useStickyHeld(stopHeld(s), s?.connection === 'ONLINE' && s.latched === true ? `${r.id}|${s.stop_gen ?? ''}` : ''), gapNow = held ? '' : heldGap(s, r.sim === true);
+  const locked = mine && online && s?.latched === true, latched = mine && held && releaseShown(s), lying = s?.posture?.state === 'LYING';
   // 연 창은 그때의 STOP 에만: 잠금이 다른 곳에서 풀리거나 세대(stop_gen)가 바뀌면 창 자체를 닫는다(숨기기만 하면 새 STOP 때 저절로 다시 뜸 · 검토 H1)
   // 「다시 시작」 · 걷기 모드 창은 연 때의 stop_gen · 조종권(lease)에 묶는다(robotact useRestartAsk · 폰 조종과 같은 규칙). 바뀌거나 조종권을 잃으면 창을 닫고,
   // 보내는 단추는 누르는 순간 저장소 값으로 다시 봐서 같을 때만 보낸다. 걷기 모드 창은 잠김과 무관(잠김이면 stop_gen 이 바뀌어 닫힘)
@@ -1416,12 +1429,12 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 한 번 허용된 로봇이 끊김(keepDrive): 화면은 그대로 두고 조종 시작만 꺼 둔다(누른 것 버림 · 0 · 조종권 반납은 useServerDrive)
   // 옛 내 STOP 의 실패 · 접수 확인 못함 뒤(이 소켓에서 새 세대 잠금 = stop.latched) 관문 닫힘이면 지금 잠금 줄(「리모컨으로」)이 이김(Codex P2).
   // 그 밖의 빈칸(출력 · 속도 확인 못 함)은 실패 줄의 「현장 확인」 을 정지 확인까지 남기고 빈칸은 꼬리로(Codex 31e82e66 P2)
-  const gap = heldGap(s, r.sim === true), oldGate = gap === GATE_STOP_TEXT && !!l.stop?.latched && l.stop.g0 >= 0 && (l.stop.phase === 'failed' || l.stop.phase === 'unsure');   // g0 ≥ 0 = 누를 때 세대를 앎(첫 상태 전 STOP 의 실패는 첫 잠김 상태가 덮지 않음 · Codex 00a68908 P2)
+  const gap = gapNow, oldGate = gap === GATE_STOP_TEXT && !!l.stop?.latched && l.stop.g0 >= 0 && (l.stop.phase === 'failed' || l.stop.phase === 'unsure');   // g0 ≥ 0 = 누를 때 세대를 앎(첫 상태 전 STOP 의 실패는 첫 잠김 상태가 덮지 않음 · Codex 00a68908 P2)
   const gapTag = gap && (!d.stopLine || oldGate) ? `정지 잠금 · ${gap}` : null;
   // 정지 줄이 이미 말하는 것(관문 · 적용 미확인)은 겹쳐 붙이지 않음 · 출력 · 속도 · 실기 현장 폰 길만 꼬리로(Codex b77e858c P3)
   const gapTail = gap && gap !== GATE_STOP_TEXT && gap !== '정지 적용 확인 못 함' ? gap : '';
   // 내 STOP 이 닿지 않았다는 경고(관문 · 실패 · 미전달)는 옛 잠금의 풀 길 줄보다 이김(Codex 99003c5a P1)
-  const lockTag = !mine && stopHeld(s) && d.stopLine?.tone !== 'bad' ? lockHow(c, r, holderOf(r), can) : null;
+  const lockTag = !mine && held && d.stopLine?.tone !== 'bad' ? lockHow(c, r, holderOf(r), can) : null;
   const latchIn = !!latchText && (stopTag ? (stopTag === LATCH_LINE || stopTag === LATCH_HEAD) : lockTag === LATCH_LINE), feedRest = latchIn ? feedRest0.filter((e) => e !== latchFeed) : feedRest0;   // 정지 잠금 알림이 잠금 줄 자리로(W184)
   const offTag = can && d.off ? ROBOT_OFF_LINE : null;
   // STOP 상태 줄(로봇 정지 확인 · 모름 · 대기)이 먼저 · 그 아래 잠금 안내(lead 09:14 Q2). 끊김(offTag)은 둘을 대신한다
@@ -1434,13 +1447,13 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     : resumeWhy && !stopNewer && s?.latched === false ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-resume-why><IsleText t={resumeWhy} /></div>
     // 관문 닫힘은 알림 카드(제목 · 설명 · 뜻 마디에서만 줄바꿈 · W59 팀장 12:01). 그 밖의 빈칸은 옛 줄(앞말 · 글을 따로 번역 · Codex 00a68908 P2)
     : gapTag ? gap === GATE_STOP_TEXT ? <StopCard className="g dk" title={GATE_STOP_TITLE} parts={GATE_STOP_PARTS} data-u4-held-gap data-a23="stop-line" />
-      : <div className="g dk tag" style={{ ...COL_TAG, color: '#f2b705' }} role="status" data-u4-held-gap data-a23="stop-line"><IsleText t={`정지 잠금 · ${gap}`} /></div>
+      : <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-held-gap data-a23="stop-line"><IsleText t={`정지 잠금 · ${gap}`} /></div>   // 정지 잠금 = 한 색(빨강 · 팀장 12/03 07:25 그림 181 노랑 ↔ 180 빨강)
     : resumeWhy && !d.stopLine ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-resume-why><IsleText t={resumeWhy} /></div> : null;
   // STOP 직후 섬 한 줄(W128 · mai 02:43): 보내는 중 · 접수 뒤 확인 대기 = 「정지 확인 중」 → 확인되면 같은 자리에 아래 잠금 줄(정지 확인 줄은 뺌 · 두 줄 동시 없음).
   //  실패 · 접수 모름 · 관문 · 닿지 않음 · 미확인(서버 보고 없음)은 그 줄 그대로. 접수 뒤 1 초 넘게 로봇이 잠금을 알리지 않으면 짧은 한 줄(STOP_NOT_LATCHED)
   const stopRow = stopIsle(stopRaw, l, !!(stopTag || lockTag), rt.now());
   // 섬 단계(W111): 정지 잠금 · 잠금 풀 길 · 정지 빈칸 = 정지, 엎드린 뒤 잠금 · 그 밖의 빈칸 = 주의, 재개 거절 = 경고
-  const belowTone: IslandTone = stopTag ? (lying && !d.unlockState ? 'caution' : 'stop') : lockTag ? 'stop' : gapTag ? (gap === GATE_STOP_TEXT ? 'stop' : 'caution') : 'warn';
+  const belowTone: IslandTone = stopTag ? (lying && !d.unlockState ? 'caution' : 'stop') : lockTag ? 'stop' : gapTag ? 'stop' : 'warn';   // 정지 잠금 빈칸도 정지 단계(한 색 · 그림 181)
   const qrInfo = online && qrWaitLeft(s) != null ? <span className="g dk tag" style={{ position: 'static', color: '#00c389' }} role="status" data-u4-qr-wait>{qrWaitText(qrWaitLeft(s)!)}</span> : null;   // 정보 = 로봇 뷰 아래 한 줄(W111)
   // 관절 온도 단계(proto/u5 heatStage 한 곳 · 팀장 11/30 12:54): 칩 · 3D 꼬리표 · 말풍선 · 전체 조종 카드가 이 값 하나
   // 넘은 관절 모두(팀장 12:58 48.png): 3D 이름표는 관절마다 하나 · 칩 · 말풍선 · 전체 조종 카드는 묶음 한 줄(heatGroup). 단계 색은 가장 높은 값
@@ -1629,7 +1642,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 「조종 시작」 = 정지 잠금 풀기 + 조종(팀장 11/30 17:24 2 · GUARD 208d5a68 2 · W95 · 옛 「정지 풀기」 단추 없앰). 로봇이 정지 잠김이면 실기는 확인 창 하나(옛 「다시 시작」 창 restart) · 시뮬 · 데모는 바로(noAsk · 옛 규칙).
   //  풀기 길 · 차례는 옛 「정지 풀기」 그대로: 내 조종권 + 로봇 정지 확인(stopHeld) 뒤 unlockAsk. 조종권이 없으면 받기(take · 넘김 STOP) → 내 조종권 · 정지 확인이 오면 풀기(AUTO_RESUME_MS 안 · fleetunlock 과 같은 차례)
   // 내 조종권인데 정지 확인 전(속도 · 출력 남음 · 확인 못 함)이면 옛 꼴 그대로 「조종 끝내기」(풀 수 없음 · 정지 줄이 까닭) · 확인되면 「조종 시작」 = 풀기
-  const relatch = online && s?.latched === true && (!mine || (stopHeld(s) && releaseShown(s))), goAt = useRef<number | null>(null), unlockGo = goAt.current;
+  const relatch = online && s?.latched === true && (!mine || (held && releaseShown(s))), goAt = useRef<number | null>(null), unlockGo = goAt.current;
   // 내 조종권이면 옛 「정지 풀기」 와 같은 openRestart(실기 = 확인 창 하나 · 시뮬 · 데모 = 바로) · 풀기만(none). 아니면 받기 → 정지 확인 뒤 같은 길
   const startGo = () => {
     if (lentWhy) return say(lentWhy);
