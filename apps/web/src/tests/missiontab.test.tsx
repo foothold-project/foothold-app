@@ -365,6 +365,19 @@ describe('임무 탭(W2)', () => {
     const c = $('.chips [data-busy]')!;
     expect(c.textContent).toBe('혼잡 시간'); expect(c.className).toContain('dk'); expect(c.getAttribute('href')).toBe('#/settings/crowd');
   });
+  it('B4.4 지도 칩 혼잡 시간(오늘 값 있음) = 누르면 아래 오늘 일정의 혼잡 시간 빗금 · 범례를 켜고 끔(켬 .g · 끔 .g.dk)', async () => {
+    const today = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date().getDay()];
+    srv.org = { battery_low_pct: 20, busy_hours: [{ day: today, start: '00:00', end: '23:59', label: '종일' }] };
+    await mount('#/missions');
+    const c = () => $('.chips [data-busy]')!, bands = () => $$('[data-busy-band]').length;
+    expect(c().getAttribute('role')).toBe('button'); expect(c().getAttribute('aria-pressed')).toBe('true'); expect(c().className).toBe('g');
+    expect(bands()).toBe(1);
+    await click(c());
+    expect(c().getAttribute('aria-pressed')).toBe('false'); expect(c().className).toBe('g dk'); expect(c().textContent).toBe('혼잡 시간 · 오늘 1 번');
+    expect(bands()).toBe(0); expect($('.u6-busyleg')).toBeNull();
+    await click(c());
+    expect(bands()).toBe(1); expect($('.u6-busyleg')).toBeTruthy();
+  });
   it('모의 실행: 혼잡 줄 = 일정 시간과 오늘 혼잡 시간이 겹치는지 · 기준 칸 중복 = dup_inspect_min · 혼잡 = 오늘 혼잡 시간', async () => {
     const today = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date().getDay()];
     srv.org = { battery_low_pct: 20, dup_inspect_min: 240, busy_hours: [{ day: today, start: '08:00', end: '08:45', label: '점심' }] };
@@ -849,6 +862,25 @@ describe('임무 탭(W2)', () => {
         await click($('[data-look="list"]'));
         // 가짜 모형(상자 윗면 z 1.4)을 맞힌 표면 자리: 지도 판 안 · 지점이 하나 늘어남
         expect($('[data-row="task"][data-row-i="2"]')!.textContent).toMatch(/\(-?\d+\.\d, -?\d+\.\d\) m/);
+      } finally { undo(); }
+    });
+    it('B4.4 모형 있음: 접근 금지 구역도 3D 겹에 그림 · 구역 칩으로 켜고 끔 · 겹침 경고가 있으면 그린 구역이 그 지점을 품음', async () => {
+      model3 = 'ok'; fake3.on = true;
+      const undo = size(976, 900);
+      try {
+        await mount('#/missions'); await settle();
+        const zones = () => $$('svg[data-map3d] [data-nogo]');
+        expect(zones().length).toBe(1);
+        expect(zones()[0].querySelector('title')!.textContent).toBe('접근 금지 구역 탱크');
+        // 그린 꼴의 화면 자리: 지점 2(x 3.5, 구역 x 2~3 밖)와 1(x 0) 사이 · 화면 안
+        const xs = zones()[0].getAttribute('points')!.split(' ').map((q) => Number(q.split(',')[0]));
+        const at = (n: number) => Number($(`[data-pt="${n}"] circle:last-of-type`)!.getAttribute('cx'));
+        expect(Math.min(...xs)).toBeGreaterThan(at(1)); expect(Math.max(...xs)).toBeLessThan(at(2));
+        expect($('[data-overlap]')).toBeTruthy();
+        await click($('[data-chip="zone"]'));
+        expect(zones().length).toBe(0);
+        await click($('[data-chip="zone"]'));
+        expect(zones().length).toBe(1);
       } finally { undo(); }
     });
   });

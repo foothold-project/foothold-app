@@ -286,6 +286,12 @@ export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, st
         <circle cx={a} cy={b} r={r} style={{ fill: '#fff', stroke: bad ? '#ff4d4f' : line, strokeWidth: 3 }} vectorEffect="non-scaling-stroke" />
         <text x={a} y={b + r * 0.38} fontSize={r * 1.05} fontWeight={800} textAnchor="middle" style={{ fill: '#1f2421', pointerEvents: 'none' }}>{i + 1}</text></g>; })}
   </>;
+  /** 접근 금지 구역(지도 판 features.zones). 2D = 판 그림 px 그대로, 3D = 변을 잘게 나눠 칸 화면 px 로 투영 · 카메라 뒤 점(-9999)은 뺌(B4.4) */
+  const zones = (to: (w: { x: number; y: number }) => [number, number], d3?: boolean) => !hide?.zone && v.features.zones.filter((z) => z.type === 'NO_GO').map((z, i) => {
+    const pg = d3 ? z.polygon.flatMap(([a, b], k) => { const [c, d] = z.polygon[(k + 1) % z.polygon.length]; return Array.from({ length: 12 }, (_, t) => [a + ((c - a) * t) / 12, b + ((d - b) * t) / 12]); }) : z.polygon;
+    const pts = pg.map(([a, b]) => to({ x: a, y: b })).filter(([a]) => a > -9999);
+    return pts.length >= 3 && <polygon key={i} data-nogo points={pts.map((q) => q.join(',')).join(' ')}
+      style={{ fill: '#e04a2f', fillOpacity: 0.16, stroke: '#e04a2f', strokeWidth: 1.5, strokeDasharray: '4 3' }} vectorEffect="non-scaling-stroke"><title>{`접근 금지 구역 ${z.name}`}</title></polygon>; });
   const label = `${x.name || '임무'} 경로 · ${place ? floorName(place.floor.name) : '지도'}`;
   const controls = viewControls && <>
     {pick && (!use3 || p3) && <div className="g dk u6-map-guide">
@@ -299,14 +305,13 @@ export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, st
       <MissionMap3D v={v} factory={factoryFrame(v) || factoryDemo(place)} label={label} menu={!!pick} tags={tags} cam3={cam3} ready={setP3} off={() => { setOff3(v); setP3(null); }}>
       {rv && p3 && <svg ref={svg} viewBox={`0 0 ${p3.w} ${p3.h}`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} role={pick ? 'application' : 'img'} aria-label={label}
         data-map data-mission-map data-map3d onClick={pick ? (e) => hit(e, false) : undefined} onContextMenu={(e) => { e.preventDefault(); if (pick) hit(e, true); }}>
-        {marks(rv)}<RouteView.Provider value={rv}>{children}</RouteView.Provider></svg>}</MissionMap3D>
+        {zones(rv.px, true)}{marks(rv)}<RouteView.Provider value={rv}>{children}</RouteView.Provider></svg>}</MissionMap3D>
     </div>{controls}</>;
   }
   return <><MapFrame ref={svg} {...look} still={still} photo={v} at={{ right: 10, bottom: 10 }} role={pick ? 'application' : 'img'} aria-label={label} data-map data-mission-map data-top={top || undefined} className={`u6-stage${rehearse ? ' u6-reh' : ''}`}
     onClick={pick ? (e) => hit(e, false) : undefined} onContextMenu={pick ? (e) => hit(e, true) : undefined}>
     <MapImage id={v.id} width={v.width} height={v.height} tint="#8d9590" />
-    {!hide?.zone && v.features.zones.filter((z) => z.type === 'NO_GO').map((z, i) => <polygon key={i} data-nogo points={z.polygon.map(([a, b]) => route.px({ x: a, y: b }).join(',')).join(' ')}
-      style={{ fill: '#e04a2f', fillOpacity: 0.16, stroke: '#e04a2f', strokeWidth: 1.5, strokeDasharray: '4 3' }} vectorEffect="non-scaling-stroke"><title>{`접근 금지 구역 ${z.name}`}</title></polygon>)}
+    {zones(route.px)}
     {marks(route)}
     <RouteView.Provider value={route}>{children}</RouteView.Provider>
   </MapFrame>{controls}</>;
@@ -321,7 +326,7 @@ export type MapInfo = { floor: string; place?: Place; maps: Place[]; vers: Recor
 /** u6_1 · u6_8 · u6_9 · B4 s1 ~ s5: 왼쪽 임무 목록(화면 높이 전체) · 가운데 지도(또는 지도 고르기) · 오른쪽 일정에 추가 · 새로 넣기 · 시작 전 점검 · 고장 재배정 · 아래 오늘 일정 */
 function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix, mi }: { c: Pick<Ctx, 'user' | 'robots' | 'cancel'>; m: List; plan: Plan; route: Route; go: (v: View) => void;
   fix: Fix; fixOff: boolean; setFixOff: (v: boolean) => void; rehearseFix: (scenario: string) => void; mi: MapInfo }) {
-  const x = m.cur, [pick, setPick] = useState<string | null>(null), [hide, setHide] = useState<{ route?: boolean; zone?: boolean }>({});
+  const x = m.cur, [pick, setPick] = useState<string | null>(null), [hide, setHide] = useState<Hide>({});
   const [dismissed, setDismissed] = useState<string | null>(null), [picking, setPicking] = useState(false), [ins, setIns] = useState<Ins | null>(null);
   const [cam, setCam] = useState<CamState>({ view: 'top', follow: null, stopped: false });
   const org = useOrgBusy(c.cancel);
@@ -390,7 +395,7 @@ function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix, m
       : slot && sr && sx ? <PreSide key={slot.id} robot={sr} scen={sx} slot={slot} name={m.nm(sx)} all={(m.all ?? []).filter((y) => y.floor_ids[0] === sx.floor_ids[0]).map(m.nm)} user={c.user} cancel={c.cancel} close={unpick} place={route.place && sx.floor_ids[0] === route.place.floor.id ? route.place : undefined} />
       : <Side x={slot ? sx : x} robots={c.robots} p={p} slot={slot} ins={ins} insRobot={insRobot} m={m} pickScen={(id) => { m.setSel(id); setCam({ view: 'tilt', follow: null, stopped: false }); }}
         cancelIns={() => setIns(null)} rehearse={() => go({ at: 'day' })} preWhy={preWhy} unpick={unpick} />}
-    <Day robots={c.robots} p={p} names={(id) => { const y = m.all?.find((z) => z.id === id); return y && m.nm(y); }} fix={showFix ? fix : null} made={made} ins={ins} busy={org.busy} floor={mi.floor} scens={m.all ?? []}
+    <Day robots={c.robots} p={p} names={(id) => { const y = m.all?.find((z) => z.id === id); return y && m.nm(y); }} fix={showFix ? fix : null} made={made} ins={ins} busy={hide.busy ? undefined : org.busy} floor={mi.floor} scens={m.all ?? []}
       insert={insert} pick={(id) => {
         const scenario = p.slots?.find((entry) => entry.id === id)?.scenario_id;
         if (scenario) m.setSel(scenario);
@@ -407,16 +412,18 @@ function FleetPill({ robots, floor }: { robots: Robot[]; floor: string }) {
   return <span className="g pill" data-fleet-pill><i style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#00c389' }} />{[...by].map(([t, k]) => `${t} ${k}`).join(' · ')}</span>;
 }
 
-/** 지도 위 칩(시안 경로 · 구역 · 혼잡 시간). 경로 · 구역은 눌러 켜고 끔(켬 = .g · 끔 = .g.dk, 시안 u6_1 과 같은 꼴).
- *  혼잡 시간 = 조직 설정 busy_hours 의 오늘 요일 것(보이기만 · 시각은 title). 서버가 값을 주지 않으면(옛 서버) 잠근다 */
-function Chips({ hide, flip, busy }: { hide: { route?: boolean; zone?: boolean }; flip: (k: 'route' | 'zone') => void; busy?: BusyHour[] }) {
+/** 지도 칩으로 끈 층: 경로 · 구역(지도) · 혼잡 시간(아래 오늘 일정의 빗금 · 범례) */
+type Hide = { route?: boolean; zone?: boolean; busy?: boolean };
+/** 지도 위 칩(시안 경로 · 구역 · 혼잡 시간). 눌러 켜고 끔(켬 = .g · 끔 = .g.dk, 시안 u6_1 과 같은 꼴).
+ *  혼잡 시간 = 조직 설정 busy_hours 의 오늘 요일 것(시각은 title · 누르면 오늘 일정 빗금을 켜고 끔 B4.4). 서버가 값을 주지 않으면(옛 서버) 잠근다 */
+function Chips({ hide, flip, busy }: { hide: Hide; flip: (k: keyof Hide) => void; busy?: BusyHour[] }) {
   const today = busy?.filter((b) => b.day === DAY_KEYS[new Date().getDay()]);
-  const chip = (k: 'route' | 'zone', t: string) => <span className={`g${hide[k] ? ' dk' : ''}`} role="button" tabIndex={0} aria-pressed={!hide[k]} data-chip={k}
+  const chip = (k: keyof Hide, t: string, extra?: Record<string, string | boolean>) => <span className={`g${hide[k] ? ' dk' : ''}`} role="button" tabIndex={0} aria-pressed={!hide[k]} data-chip={k} {...extra}
     onClick={() => flip(k)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(k); } }}>{t}</span>;
   return <div className="chips" aria-label="지도 보기">
     {chip('route', '경로')}{chip('zone', '구역')}
     {/* 오늘 혼잡 시간이 0 이면 「없음」 대신 회색 칩 · 누르면 설정 › 현장 혼잡 시간(추가 단추) 으로(검증 3857a1f8 · 팀장 빈 칸 규칙) */}
-    {today?.length ? <span className="g" title={today.map(busyText).join(' · ')} data-busy>혼잡 시간 · 오늘 {today.length} 번</span>
+    {today?.length ? chip('busy', `혼잡 시간 · 오늘 ${today.length} 번`, { title: today.map(busyText).join(' · '), 'data-busy': true })
       : today ? <a className="g dk" href="#/settings/crowd" title="설정 › 현장 혼잡 시간에서 추가" data-busy="0">혼잡 시간</a>
       : <span className="g dk" aria-disabled="true" title="혼잡 시간은 서버에 값이 없습니다" data-locked>혼잡 시간</span>}</div>;
 }
