@@ -134,10 +134,10 @@ describe('W182 3 · 5 · 폰 조종 화면(u1)', () => {
     click($('[data-logout-go]')!);
     expect(out).toHaveBeenCalledTimes(1);
   });
-  it('칩 판을 펼치면 「조종하는 사람 없음」 은 판 「조종」 줄 한 곳', () => {
+  it('칩 판을 펼치면 「조종하는 사람 없음」 은 판 「조종」 줄 한 곳 · 닫힌 칩이면 섬에 없음', () => {
     mount();
     const count = () => [...box.querySelectorAll('*')].filter((x) => !x.closest('[hidden]') && [...x.childNodes].some((n) => n.nodeType === 3 && n.textContent!.includes('조종하는 사람 없음'))).length;   // 보이는 곳(숨긴 칩 판 제외)
-    expect(count()).toBe(1);   // 닫힌 칩: 위 띠 한 곳
+    expect(count()).toBe(0);   // 닫힌 칩: 섬에 「없음」 글 없음(mai 04:48)
     click($('.u1-chip')!);
     expect($('[data-pane-holder]')!.textContent).toContain('조종하는 사람 없음');
     expect(count()).toBe(1);

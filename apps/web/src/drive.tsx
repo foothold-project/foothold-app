@@ -29,7 +29,7 @@ import { beforeRun } from './screens/u4/route';
 import { goalLine, useGoal } from './goal';
 import { useGoalClock } from './screens/u4/goalview';
 import { LINK } from './screens/u4/metrics';
-import { MissionCards, MissionMap, ROUTE_TITLE, TILT_NO_DAMP_DEG, missionChip, missionOn, routeBlocked, routeWhere, tiltDeg, tiltText, useHomeMap, useMission, type MapSight } from './screens/u1mission';
+import { ADD_MISSION_PC, ADD_MISSION_PC_EN, HomeCard, MissionCards, MissionMap, ROUTE_TITLE, TILT_NO_DAMP_DEG, missionChip, missionOn, routeBlocked, routeWhere, tiltDeg, tiltText, useHomeMap, useMission, useRouteAt, type MapSight } from './screens/u1mission';
 import { useScanLive, useScanRunning } from './screens/phonescan';
 import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, BUSY_TEXT, RESTART_ASK, requestLine, RESTART_TEXT_PHONE, stickTok, usePoseActs, useRestartAsk } from './robotact';
 import { useActionSay } from './screens/actiontrial';
@@ -69,8 +69,10 @@ export const CAP_BLOCK = '조직 속도 상한을 넘는 명령입니다.';
 /** 조종권 요청 창 단추는 마우스·터치로만(F-TO-04 규칙 4): 키보드로 생긴 click 은 detail 0 */
 const pointerOnly = (f: () => void) => (e: MouseEvent) => { if (e.detail > 0) f(); };
 
+/** 아무도 조종권을 쥐지 않음(칩 판 「조종」 줄 · 섬에는 띄우지 않음) */
+const NO_HOLDER = '조종하는 사람 없음';
 function who(h: Holder | null, me: string) {
-  if (!h) return '조종하는 사람 없음';
+  if (!h) return NO_HOLDER;
   if (h.type === 'RUN') return '시나리오 실행 중';
   return h.id === me ? '다른 창에서 조종 중(나)' : `${h.name}님 조종 중`;
 }
@@ -629,6 +631,7 @@ function Screen(c: Ctx) {
   useEffect(() => { if (!modeNo) return; const t = window.setTimeout(() => setModeNo(''), 4000); return () => clearTimeout(t); }, [modeNo]);
   const unknown = ready && !(real && ok);
   useEffect(() => { setLong(false); if (!unknown) return; const id = window.setTimeout(() => setLong(true), 10000); return () => clearTimeout(id); }, [unknown]);
+  const whoLine = holderText(l, me, r);
   const ban = (cls: string, x: ReactNode, p: Record<string, string | boolean> = {}) => <p className={`ban ${cls}`} role="status" {...p}>{x}</p>;
   // 정지 잠금 중(시안 u1_3): 조이스틱 · 동작 줄은 숨긴다(visibility · u1.app.css). 지우지 않는 까닭: 누른 손가락 · 세대(RV-425)는 부품이 붙어 있어야 그대로 판정
   // 임무 화면(시안 u1_1 · u1_15 · 보이기만): 끝나지 않은 실행이 있고 내 조종이 아닐 때 바탕 층 지도 · 왼쪽 아래 카드 · 칩 글. 칩 글만 바꾸고 lock(조종 판정)은 그대로
@@ -636,6 +639,7 @@ function Screen(c: Ctx) {
   const blockedRun = routeBlocked(run) ? run : null;
   const mapRun = mrun ?? (!drv ? blockedRun : null);   // u3_1: 막힌 경로와 임무 카드를 볼 수 있게 두고 임무 조작은 끝낸다.
   const mis = useMission(r.id, mapRun?.run_id ?? '');
+  const routeAt = useRouteAt(blockedRun);   // 시안 u3_1 띠 아래 줄 시각
   const lockFirst = mrun && lock.text !== '보는 중' ? lock : null, chipBase = mrun && !lockFirst ? missionChip(mrun) : lock;   // 안전 표시: 정지 잠금 · 확인 중 · 상태 모름이면 임무 글보다 그 글이 먼저(칩 · 카드 줄)
   // 칩 글만(조종 판정 lock · ready 는 그대로): 정지 뒤 잠금 보고 전 「안 멈춤」(u1_7) → 정지 잠금 · 확인 중 · 모름 → 리모컨 우선 「리모컨 조종」(u1_9) → 관절 위험 「과열」(u3_2) → 임무 · 조종 글
   const net = l.state?.metrics?.link, linkKind = net ? LINK[net.toLowerCase()] ?? net : '';   // 칩 판 연결 줄(W182)
@@ -746,16 +750,16 @@ function Screen(c: Ctx) {
                 PC 의 「핫스팟으로 바꾸기」 는 넣지 않음: 칩과 종 사이 띠 폭에 글 + 두 단추가 넘치고, 누르면 펼치는 네 줄 안내가 가로 폰 430 px 높이에서 조종 판을 덮음(앱 폰 띠 data-link-band 도 같은 까닭으로 「다시 연결」 하나) */}
             <Ic s={17}><path d="M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057" /><path d="M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78" /><path d="m2 2 20 20" /></Ic>{l.stop?.phase === 'sending' || l.stop?.phase === 'unsure' ? STOP_TRIED_DOWN : link === 'denied' ? SERVER_DENIED_STOP : SERVER_OFF_STOP}<button type="button" className="banbt" data-reconnect onClick={() => rt.reconnect()}>다시 연결</button></p>
           : <>
-          {noDamp != null && <p className="ban red" role="status" data-u1-tilt><Ic s={16}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></Ic>{tiltText(noDamp)}</p>}{/* 시안 u1_4 .ban.red */}
+          {noDamp != null && <p className="ban red" role="status" data-u1-tilt><Ic s={16}><path d="M3 20h5v-5h5v-5h5V5h3" /></Ic>{tiltText(noDamp)}</p>}{/* 시안 u1_4 .ban.red · 계단 아이콘 */}
           {armed && dampOn && noDamp == null && <p className="ban red" role="status" data-damp-hint><Ic s={16}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></Ic>{DAMP_HINT}</p>}{/* 아이콘 = 시안 u1_3 .ban.red 팔각 */}
           {/* 다시 시작 창(u1_6)이 뜨면 힘 뺀 띠는 숨김(시안 · GATE 9645a37e R-11) */}
           {damped && mine && !restart.live && <p className="ban amb" role="status" data-damped><Ic s={17}><path d="M4 17h16" /><path d="M7 17c0-3 2-5 5-5s5 2 5 5" /><path d="M12 4v5M9.5 6.5L12 9l2.5-2.5" /></Ic>{DAMPED_TEXT}</p>}
           {modeNo && <p className="ban amb" role="status" data-u1-mode-no><Ic s={17}><circle cx="12" cy="12" r="9" /><path d="M5.6 5.6l12.8 12.8" /></Ic>{modeNo}</p>}{/* 조종권 없이 고른 모드 · 조종권 못 받음(mai 17:22 결정 3) */}
           {remote && <p className="ban amb" role="status" data-u1-remote><Ic s={17}>{PAD}</Ic>{REMOTE_BACK}</p>}
-          {blockedRun && routeShut !== blockedRun.run_id && <div className="g al" role="status" data-u1-route><span className="ico" style={{ background: 'rgba(217,162,31,.16)', color: '#d9a21f' }}><Ic s={17}><circle cx="6" cy="19" r="3" /><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15" /><circle cx="18" cy="5" r="3" /></Ic></span>
-            <div style={{ flex: 1, minWidth: 0 }}><b>{ROUTE_TITLE}</b><p>{routeWhere(blockedRun)}</p></div>
+          {blockedRun && routeShut !== blockedRun.run_id && <div className="g dk al" role="status" data-u1-route><span className="ico" style={{ background: 'rgba(217,162,31,.16)', color: '#d9a21f' }}><Ic s={17}><circle cx="6" cy="19" r="3" /><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15" /><circle cx="18" cy="5" r="3" /></Ic></span>
+            <div style={{ flex: 1, minWidth: 0 }}><b>{ROUTE_TITLE}</b><p>{routeWhere(blockedRun, mis, routeAt)}</p></div>
             <button type="button" className="bt sbtn" onClick={() => setRouteShut(blockedRun.run_id)}>닫기</button></div>}{/* 시안 u3_1 · 「다시 시도 · 건너뛰기」 는 끝난 실행을 잇는 서버 길이 없어 뺌(W177) */}
-          {hotBand && hot && <div className="g al" role="status" data-temp-band={hotBand}><span className="ico" style={heatRed(hotBand) ? { background: 'rgba(224,74,47,.12)', color: '#b8361f' } : { background: 'rgba(217,162,31,.14)', color: '#a86a00' }}><Ic s={17}>{THERMO}</Ic></span>
+          {hotBand && hot && <div className="g dk al" role="status" data-temp-band={hotBand}><span className="ico" style={heatRed(hotBand) ? { background: 'rgba(224,74,47,.12)', color: '#b8361f' } : { background: 'rgba(217,162,31,.14)', color: '#a86a00' }}><Ic s={17}>{THERMO}</Ic></span>
             {/* 시안 u3_2 배치: 굵은 줄 = 「관절 온도 71 °C · 위험」, 아래 줄 = 관절 이름 · 할 일. 할 일 글은 팀장 12:54 HEAT_SAY 그대로(시안의 「걷기 계속」 안내는 실기 과열 보호와 맞지 않음 · GATE 208d5a68) */}
             <div style={{ flex: 1, minWidth: 0 }}><b>{'관절 온도 '}{hotG?.vals ?? `${Math.round(hot.t)} °C`}{' · '}{HEAT_WORD[hotBand]}</b><p>{hotG ? <>{hotG.name}{' · '}</> : null}{HEAT_SAY[hotBand]}</p></div>
             <button type="button" className="bt sbtn" onClick={() => setTempShut(hotBand)}>닫기</button></div>}   {/* 시안 u3_2 · 단계 · 글은 proto/u5 heatStage 한 곳(팀장 11/30 12:54 · 실기는 과열 보호로 주저앉음) */}
@@ -766,7 +770,7 @@ function Screen(c: Ctx) {
         {see && (['rgb', 'lidar'] as const).filter((ch) => feedRefused(fs[ch])).slice(0, 1).map((ch) => ban('amb', driveFeedText(fs[ch], ch), { 'data-u1-feed-refused': ch }))}   {/* 영상 거절 글은 띠로(W133 · mai 04:24: 조종 중에도 칸은 「… 신호 없음」 한 줄) */}
         {see && (fs.rgb.why === BODY_FAULT || fs.lidar.why === BODY_FAULT) && ban('amb', MEDIA_FAULT, { 'data-u1-media-fault': true })}   {/* W133(mai 04:24): 칸은 「… 신호 없음」 한 줄 · 사람이 할 일(랜선)만 띠 한 줄 */}
         {/* 스캔 겹 · 고르기 칸이 떠 있는 동안(scanOn)은 조종 상태 두 줄(조종하는 사람 · 막는 까닭)을 쉼: 겹 · 고르기가 그 자리 한 줄(알림 한 자리 C1 · W150 run7). 겹이 없으면 그대로 */}
-        {!mine && !mapRun && !scanOn && !chip && ban('u1-who', holderText(l, me, r))}   {/* 임무 화면은 칩 · 카드가 같은 정보(시안 u1_1) · 칩 판을 펼치면 판 「조종」 줄 한 곳(W182) */}
+        {!mine && !mapRun && !scanOn && !chip && !actMsg && whoLine !== NO_HOLDER && ban('u1-who', whoLine)}   {/* mai 04:48: 아무도 안 쥠 = 섬 글 없음(「없음」 글 금지 · 할 일 「조종」 은 오른쪽 단추) · 동작 결과 한 줄이 뜨면 그 하나만(섬 하나 · 하나씩) */}   {/* 임무 화면은 칩 · 카드가 같은 정보(시안 u1_1) · 칩 판을 펼치면 판 「조종」 줄 한 곳(W182) */}
         {why && !scanOn && <p className={`ban ${driveBlock(c.user, r) ? 'amb' : 'u1-info'}`} role="status"><span id={whyId} className="fh-why" data-why>{why}</span>
           {l.outgoing && <button type="button" className="banbt" disabled={l.outgoing.canceling} onClick={() => rt.cancel(r.id)}>요청 취소</button>}</p>}
         {stalled && ban('red', STALLED, { 'data-stalled': true })}
@@ -796,6 +800,8 @@ function Screen(c: Ctx) {
     {/* 설정 확인 알약: 시안 밖 · 새로 그림. 설정을 몰라 입력이 0 이 되는 순간만 동작 줄 위 가운데(10 초 넘으면 위 띠로) */}
     {unknown && zero && !long && <p className="u1-pill" role="status" data-real-wait-pill data-off-proto="settings-pill">{REAL_WAIT_PILL}</p>}
     {mapRun && (mrun || mis) && <MissionCards key={mapRun.run_id} robot={r.id} m={mis} run={mapRun} hold={lockFirst?.text} />}
+    {/* 임무 없는 첫 화면(V15 · 조정 04:20): 다음 일 카드 · 오늘 남은 일이 없으면 「임무 추가」(폰에는 임무 탭이 없어 PC 에서 하라는 한 줄) */}
+    {!mapRun && !mine && mapBig && !scanOn && <HomeCard robot={r.id} add={() => say(en ? ADD_MISSION_PC_EN : ADD_MISSION_PC)} />}
     {/* 아래 동작 줄(시안 u1_2 .act 일곱): 지금 못 누르는 것(순정 확인 전 · 저수준 중 · START 중 일어서기)은 흐리게(.na), 눌러도 보내지 않고 까닭 */}
     <div className="act" aria-label="동작">{actBtns()}</div>
     {/* 낮은 세로 폰(u1.app.css 높이 문턱)에서만 보임: 줄 대신 이 단추 → 「동작」 시트(같은 일곱 · 같은 막음 · 같은 길) */}

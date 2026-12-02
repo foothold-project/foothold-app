@@ -136,10 +136,10 @@
 /* 임무 카드(시안 u1_1 · u1_11 왼쪽 아래 값 그대로 · screens/u1mission.tsx). 남은 거리 칸은 서버 값이 없어 없음 */
 .u1d .u1-mission{position:absolute;left:12px;bottom:12px;width:300px;padding:10px 14px 9px;border-radius:18px;color:#fff;z-index:2}
 .u1d .u1-mission .row{display:flex;align-items:center}
-.u1d .u1-mission .mh{justify-content:space-between}.u1d .u1-mission .mh>.row{gap:7px;min-width:0}
+.u1d .u1-mission .mh{justify-content:space-between;gap:12px}.u1d .u1-mission .mh>.row{gap:7px;min-width:0}
 .u1d .u1-mission .mn{font-size:11px;font-weight:700;opacity:.75;white-space:nowrap}
 .u1d .u1-mission b{font-size:15px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.u1d .u1-mission .me{font-size:11px;font-weight:600;opacity:.75;white-space:nowrap}
+.u1d .u1-mission .me{font-size:11px;font-weight:600;opacity:.75;white-space:nowrap;flex:none}
 .u1d .u1-mission .mb{gap:4px;margin-top:9px}
 .u1d .u1-mission .mb i{flex:1;height:5px;border-radius:3px;background:rgba(255,255,255,.28)}
 .u1d .u1-mission .mb i.on{background:var(--pr)}
@@ -205,6 +205,8 @@
 .u1d .u1-topban .al[data-temp-band] p{white-space:normal;line-height:1.25}
 .u1d .u1-topban .al .bt{height:30px;padding:0 10px;border-radius:10px;display:flex;align-items:center;font-size:11.5px;font-weight:800;white-space:nowrap;flex:none}
 .u1d .u1-topban .al .sbtn{background:rgba(255,255,255,.7);border:1px solid rgba(0,0,0,.06);color:var(--ink)}
+/* 어두운 판: 띠는 .g.dk 어두운 유리(시안 u3_1 · u3_2 는 밝은 판만 · 어두운 판에 밝은 유리가 떠 글이 흐리던 것) · 닫기 단추도 어두운 결 */
+.u1d:not(.light) .u1-topban .al .sbtn{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.14);color:#fff}
 /* 일시정지된 임무 「이어 가기」(시안 u1_11 · 초록 단추) */
 .u1d .u1-col .btn.u1-resume{background:linear-gradient(180deg,#18a07e,#0e7f63);color:#fff;border-color:rgba(255,255,255,.5)}
 /* 시안 u1_2 알림 종(오른쪽 118 · 위 12 · 44 × 36) · 상태 줄 Wi-Fi(로봇 연결) 칸 */
@@ -420,6 +422,8 @@
 /* 펼침 꺾쇠가 들어와도 짧은 이름과 상태가 들어갈 자리를 확보한다. */
 .u1d .u1-chip[aria-expanded="true"]{gap:4px!important;padding-inline-end:8px!important}
 .u1d .u1-chip .u1-st{flex:none}
+/* 임무 화면 닫힌 칩(꺾쇠 · 시안 u1_1): 가로 915 에서 칩 최대 260px 에 이름 · 시뮬 · 배터리 · 상태 · 꺾쇠가 9px 틈으로 266px 라 4 자 이름이 「K...」 로 줄던 것. 펼친 칩과 같은 틈 4 · 끝 8 */
+.u1d .u1-chip:has(>[data-u1-chip-fold]){gap:4px!important;padding-inline-end:8px!important}
 .u1d .u1-notices{display:block;position:absolute;inset:12px 0 auto;pointer-events:none}
 .u1d .u1-topban{position:relative;inset:auto;margin-left:var(--u1-notice-left);margin-right:var(--u1-notice-right);min-height:46px}
 .u1d .u1-says{position:relative;inset:auto;margin:6px 116px 0 164px}
@@ -441,3 +445,11 @@
 .u1d .bat[data-tone="warn"]{color:#a86a00}.u1d .bat[data-tone="bad"]{color:#d0302f}
 /* W187: 가로 폰 · 떠 있는 정지 결과 띠(App .fh-band · top 12) 높이만큼 위 줄 칸이 자리를 차지 → 아래 띠 줄(.u1-says)은 띠 밑에 쌓임(겹침 없음 · toasts PhoneBand --fh-band-h) */
 @media (orientation:landscape){.u1d .u1-topban{min-height:max(46px,var(--fh-band-h,0px))}}
+/* 임무 없는 첫 화면 「임무 추가」(V15 · PC 로봇 탭 .job.idle 과 같은 꼴: 카드 자리 한 단추) */
+.u1d .u1-mission.u1-idle{padding:10px}
+.u1d .u1-mission.u1-idle .btns{width:100%;height:40px;font-family:inherit;font-size:13.5px;font-weight:700;cursor:pointer}
+/* 오른쪽 줄 못 누르는 단추(임무 일시정지 등 · mai 05:27): 바탕 · 테두리는 같은 줄 단추(조종 · START) 그대로 꽉 차게, 글 · 아이콘만 흐리게(opacity 를 단추 전체에 걸면 유리가 비쳐 지도 선이 글 위로 지나감) */
+.u1d .u1-col .g.btn:disabled{opacity:1;color:var(--mu)}
+/* 임무 칩(꺾쇠)은 틈 4 로 줄였으나 아이콘 ↔ 이름은 닫힌 칩과 같은 9(mai 05:27) */
+.u1d .u1-chip:has(>[data-u1-chip-fold])>.u1-ico{margin-right:5px}
+
