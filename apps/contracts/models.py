@@ -641,10 +641,10 @@ class RobotSummary(Contract):
     robot_info: Go2RobotInfo | None = None
     agent_version: str | None = Field(default=None, max_length=128, description=(
         '실기 로봇 연결 프로그램 (foothold-robot 에이전트) 이 이 서버가 켜진 뒤 마지막 hello 에 알린 판 (B2.3 로봇 설정 「연결」). '
-        'GET /system/info robots[].agent_version 과 같은 값. 서버가 다시 켜진 뒤 아직 hello 가 없거나, 시뮬 · 전체 보기가 아니면 null. 표시 전용.'))
+        'GET /system/info robots[].agent_version 과 같은 값 (시뮬 · 데모는 시뮬 서버 쪽 에이전트 판). 서버가 다시 켜진 뒤 아직 hello 가 없거나, 전체 보기가 아니면 null. 표시 전용.'))
     agent_seen_at: UTCDateTime | None = Field(default=None, description=(
         '실기 로봇 연결 프로그램이 마지막으로 연결 (hello) 한 UTC (B2.3 「마지막 연결」). 이 서버가 켜진 뒤 hello 시각, '
-        '없으면 저장된 robots.last_seen_at (장치 목록을 마지막으로 저장한 때). 한 번도 연결하지 않았거나 시뮬 · 전체 보기가 아니면 null. 표시 전용.'))
+        '없으면 저장된 robots.last_seen_at (장치 목록을 마지막으로 저장한 때). 시뮬 · 데모도 같음. 한 번도 연결하지 않았거나 전체 보기가 아니면 null. 표시 전용.'))
     last_ssid: str | None = Field(default=None, max_length=32, description=(
         '실기 로봇이 마지막으로 붙은 Wi-Fi 이름 (B2.3 「현장 Wi-Fi」). 에이전트 hello · 상태 metrics 의 ssid 중 마지막으로 받은 값 '
         '(서버 메모리 · 서버가 다시 켜진 뒤 아직 받지 못했거나, 유선 · 읽지 못함 · 시뮬 · 전체 보기가 아니면 null). 표시 전용.'))

@@ -111,5 +111,5 @@ def test_robot_link_fields_real_only_from_hello_then_stored_seen(maps, seeded):
     http.app.state.realtime.agent_versions[rid]['ssid'] = 'FACTORY-5G'
     want = {**want, 'last_ssid': 'FACTORY-5G'}
     assert pick() == want and listed() == want
-    set_sim(seeded, rid)  # 시뮬 · 데모는 이 칸을 쓰지 않음
-    assert pick() == {'agent_version': None, 'agent_seen_at': None, 'last_ssid': None}
+    set_sim(seeded, rid)  # 시뮬 · 데모: 판 · 마지막 연결은 같은 꼴 (mai 12/03) · 망 이름은 없음
+    assert pick() == {'agent_version': '1.4', 'agent_seen_at': '2026-12-02T06:20:00Z', 'last_ssid': None}
