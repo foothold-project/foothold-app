@@ -23,4 +23,11 @@ describe('[47] 승인 층 목록 · 이름 겹침', () => {
     const l = approvedMapPlaces(places([site('real', '조선대', 'REAL', false, [['f-new', 'mv3'], ['f-none', null]]), site('old', '옛 시뮬 월드', 'SIM', false, [['f-old', 'mv0']])]));
     expect(l.map((p) => p.floor.id)).toEqual(['f-new']);
   });
+  it('큰 공장 시뮬 세계의 충돌 격자가 승인돼 있어도 작업에는 현장 지도만 쓴다', () => {
+    const field = site('field', '실제 현장', 'REAL', false, [['f-real', 'mv-real']]);
+    const demo = site('demo', '시뮬 월드', 'SIM', true, [['f-demo', 'mv-demo']]);
+    const factory = { ...demo.buildings[0], demo: true, sim_world_id: 'factory_site' };
+    const catalog = places([{ ...demo, buildings: [factory] }, field]);
+    expect(approvedMapPlaces(catalog).map(({ floor }) => floor.id)).toEqual(['f-real']);
+  });
 });
