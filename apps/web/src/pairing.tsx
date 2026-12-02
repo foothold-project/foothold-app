@@ -160,6 +160,7 @@ export function AddRobot({ user, mine, names = [], close, refresh, cancel }: { u
   useEffect(() => (phoneNow ? rt.onPairingQr(setSent) : undefined), [phoneNow]);
   // PC 실기 로봇 추가의 앱 열기 QR 로 합류(wifilink-1202 · 시안 4차). 등록은 PC(또는 6 자리)가 마치고, 폰은 그 로봇의 이름을 확인 화면(u2_2)에서 바꾼다
   const [invite, setInvite] = useState(() => (phoneNow ? linkInvite() : null)), [linked, setLinked] = useState<RobotSummary | null>(null);
+  const [moved, setMoved] = useState<string | null>(null);   // 등록된 로봇의 Wi-Fi 바꾸기(초대에 로봇 id · B2)가 끝난 로봇 이름
   useEffect(() => (phoneNow ? onLinkInvite(setInvite) : undefined), [phoneNow]);
   const claim = async (c: string) => {
     setScan(false);
@@ -203,9 +204,12 @@ export function AddRobot({ user, mine, names = [], close, refresh, cancel }: { u
   const phone = inApp() || !!globalThis.matchMedia?.(PHONE_Q).matches;   // 폰 틀(App PHONE_Q)·앱 — 짧게 열리는 카드라 폭 변화는 따라가지 않음
   // 폰(앱 · 폰 브라우저 둘 다)의 첫 단계 = 시안 u2_1: 폰이 QR(POST /pairing/offer)을 띄우고 로봇 앞 카메라가 읽는다. 설치 파일 · 옛 코드 단계는 legacy
   // 폰 QR 화면의 6 자리 칸(로봇이 말해 주는 코드)을 다 채우면 그 화면에서 바로 확인한다(phoneClaim)
+  if (phone && moved !== null) return <section className="lv-card" style={{ flexBasis: '100%' }} aria-label="Wi-Fi 바꾸기" data-pair-wifi-moved>
+    <p className="pair-one" role="status"><span translate="no">{moved}</span> · 새 Wi-Fi 에 붙어 서버에 다시 연결됐습니다.</p>
+    <button type="button" className="btn pri" onClick={close}>닫기</button></section>;
   if (phone && step.at === 'code' && !legacy && invite) return <PhoneLinkStage invite={invite} names={names} cancel={cancel}
     close={() => { clearLinkInvite(); close(); }}
-    paired={(r) => { clearLinkInvite(); setLinked(r); setName(r.name); setStep({ at: 'name', p: { pairing_id: '', robot_serial: r.robot_serial ?? '', expires_at: '' } }); }} />;
+    paired={(r) => { const wifi = !!invite.robot; clearLinkInvite(); if (wifi) { setMoved(r.name); return; } setLinked(r); setName(r.name); setStep({ at: 'name', p: { pairing_id: '', robot_serial: r.robot_serial ?? '', expires_at: '' } }); }} />;
   if (phone && step.at === 'code' && !legacy && sent) return <PhoneSentQr offer={sent} close={close} cancel={cancel}
     paired={(r) => { rt.clearPairingQr(sent.offer_id); setStep({ at: 'done', name: r.name, again: mine.includes(r.id), robot: toRobot(r) }); }} />;
   if (phone && step.at === 'code' && !legacy) return <PhonePairOffer close={close} cancel={cancel} claim={phoneClaim} ready={(p) => {

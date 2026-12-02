@@ -49,6 +49,7 @@ import { approvedMapPlaces, floorName, floorsOf, isVersion, shape, toPixel, useT
 import type { Ctx } from '../../screens';
 import { AssignOwner, TransferOwner } from '../../pairing';
 import { PairFlow } from '../u2/pairflow';
+import { WifiChange } from './wifichange';
 import { SimAdd } from '../u2/sim-add';
 import { ChargePoseField } from './chargepose';
 import { HAND_GO, HAND_OFF, HandoverPick, handoverOff, handoverRows, useHandover, type HandRow } from './handover';
@@ -946,12 +947,11 @@ export const SHIFT_PICK: [ShiftGroup, string][] = [['ON_DUTY', '근무조'], ['S
 export const SPEED_REAL = '실기는 아직 상한 적용 안 됨';
 export const SPEED_ADMIN = '담당자와 총괄만 바꿀 수 있습니다';   // A9: 시뮬 · 데모 담당 운영자도 바꿈(서버 087e97bc)
 /** 「Wi-Fi 바꾸기」 자리 단추를 눌렀을 때 한 줄(기능은 다음 판 · 팀장 12/02 16:38) */
-export const WIFI_CHANGE_SOON = 'Wi-Fi 바꾸기는 준비 중입니다. 로봇 추가의 Wi-Fi QR 흐름과 같은 길로 이어집니다.';
 const LINK_WORD: Record<string, string> = { wifi: 'Wi-Fi 연결', lte: 'LTE 연결', wired: '유선 연결', ethernet: '유선 연결' };
 export const SPEED_RANGE = '속도 한도는 0.2 ~ 1.5 m/s 사이로 넣으세요. 비우면 기본입니다.';
 function Settings({ c, r }: { c: Ctx; r: Robot }) {
   const own = r.owner === c.user.id, admin = c.user.role === 'ORG_ADMIN', may = own || admin;   // 비담당 운영자: 남의 로봇은 보기만(담당 전용 단추 없음 · lead 09:14)
-  const [name, setName] = useState(r.name), [ask, setAsk] = useState<'cut' | 'delete' | null>(null);
+  const [name, setName] = useState(r.name), [ask, setAsk] = useState<'cut' | 'delete' | null>(null), [wifi, setWifi] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok?: boolean } | null>(null), [busy, setBusy] = useState(false), box = useRef<HTMLDivElement>(null);
   const run = async (f: () => Promise<unknown>, ok: string, fail: (e: unknown) => string = robotFail) => {
     if (busy) return;
@@ -1060,11 +1060,16 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
     <div className="mrow">
       {simLook ? <>{lab('시뮬 세계')}<b className="sval" data-u4-world>{world || (loc ? '지도 모름' : '위치 없음')}<small>시뮬 서버</small></b></>
         : <>{lab('현장 Wi-Fi')}<div className="sline"><b className="sval" data-u4-wifi>{linkName ?? '망 이름 서버 값 없음'}<small>{live ? '지금 연결됨' : '지금 연결 안 됨'}</small></b>
-          {/* 「Wi-Fi 바꾸기」(팀장 16:38): 자리만. 실기 로봇 추가 Wi-Fi 흐름 v4 와 같은 QR 흐름으로 이어질 예정 · 이번 판은 기능 없음(회색 잠금 아님) */}
-          <button type="button" className="btns" style={{ height: '40px', padding: '0 16px', fontSize: '13.5px', whiteSpace: 'nowrap' }} onClick={() => setMsg({ text: WIFI_CHANGE_SOON })} data-u4-wifi-change>Wi-Fi 바꾸기</button></div></>}
+          {/* 「Wi-Fi 바꾸기」(팀장 16:38 · 조정 17:10): 실기 로봇 추가 Wi-Fi 시안 4차와 같은 QR 흐름(wifichange.tsx). 담당 · 총괄만 */}
+          <button type="button" className="btns" style={{ height: '40px', padding: '0 16px', fontSize: '13.5px', whiteSpace: 'nowrap' }} aria-disabled={!may || undefined} title={may ? undefined : not}
+            onClick={() => (may ? (setMsg(null), setWifi(true)) : why(not))} data-u4-wifi-change>Wi-Fi 바꾸기</button></div></>}
       {lab('foothold-robot')}
       <b className="sval" data-u4-agent>{agentNow}<small>판 서버 값 없음{!live && r.status ? ` · 마지막 확인 ${r.seenAt}` : ''}</small></b>
     </div>
+{wifi && <WifiChange robot={r.id} name={r.name} cancel={c.cancel} close={(moved) => {
+      setWifi(false);
+      if (moved !== null) { setMsg({ text: moved ? `현장 Wi-Fi 를 ${moved} 로 바꿨습니다.` : '현장 Wi-Fi 를 바꿨습니다.', ok: true }); c.refresh(); }
+    }} />}
 {may && <>    <div className="sgrp" data-u4-group="manage">관리</div>
     <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
       <div className="fld" style={{ flex: '1', justifyContent: 'center', height: '50px' }} role="button" tabIndex={0} aria-disabled={!link || busy || undefined} onClick={() => press('cut')} data-u4-cut>연결 끊기</div>
