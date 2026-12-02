@@ -144,7 +144,7 @@ describe('W33 시뮬 로봇 만들기', () => {
       { robot_id: 's1', owner_id: ADMIN.id }, { robot_id: 's2', owner_id: 'other' },
     ] as SimRobotList['items']);
     expect(find(make)).toBeNull();
-    expect(find('[data-sim-make-why]')?.textContent).toBe('모든 시뮬 자리가 사용 중입니다.');
+    expect(find('[data-sim-make-why]')?.textContent).toBe('시뮬 자리 2개가 모두 쓰이고 있어 새로 만들 수 없습니다. 안 쓰는 시뮬 로봇을 지우면 만들 수 있습니다.');
     expect([...document.querySelectorAll('.addf-big')].map((button) => button.textContent)).toEqual(['내 시뮬 로봇 보기']);
     await click('.addf-big');
     expect(done).toHaveBeenCalledWith('s1');
