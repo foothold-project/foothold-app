@@ -73,6 +73,18 @@ def test_sim_action_catalog_requires_robot_scope(scenario):
     assert client.get(P + '/actions', headers=auth(client, 'one'), params=params).status_code == 200
 
 
+def test_rehearsal_preview_requires_owned_sim_robot_for_operator(scenario):
+    s = scenario
+    client = s['client']
+    path = P + '/scenarios/preview'
+    params = {'simulation_robot_id': s['seeded']['robots']['mine']}
+    for name in ('one', 'admin'):
+        allowed = client.post(path, headers=auth(client, name), params=params, json=s['body'])
+        assert allowed.status_code == 200 and allowed.json()['rehearsal_blockers'] == []
+    denied = client.post(path, headers=auth(client, 'two'), params=params, json=s['body'])
+    assert denied.status_code == 404 and denied.json()['error']['code'] == 'NOT_FOUND'
+
+
 def test_preview_and_agent_plan_reject_mapped_floor_transition_or_missing_twin(maps, seeded):
     client, headers, _ = maps
     body, (first, second), _, _ = setup_scenario(client, headers)
@@ -151,6 +163,19 @@ def test_action_catalog_uses_robot_executor_and_map_proof(scenario):
         assert next(a for a in response.json() if a['key'] == 'OPERATOR_CONFIRM')['available']
         assert client.get(P + '/actions', headers=headers, params={
             'robot_id': rid, 'map_version_id': uuid4()}).status_code == 404
+
+        # The robot still advertises support, but the chosen map belongs to another world.
+        with s['factory'].begin() as db:
+            db.get(Robot, UUID(rid)).sim_world_id = 'another-world'
+        blocked = client.get(P + '/actions', headers=headers, params=params)
+        assert blocked.status_code == 200, blocked.text
+        reason = '선택한 시뮬 로봇과 연결된 승인 지도가 없습니다'
+        blocked_actions = blocked.json()
+        assert {action['key'] for action in blocked_actions} == items.keys()
+        for action in blocked_actions:
+            assert action['available'] is False and reason in action['why_unavailable']
+            for option in action['options']:
+                assert option['available'] is False and option['why_unavailable'] == reason
     finally:
         rt.agents.pop(rid)
 

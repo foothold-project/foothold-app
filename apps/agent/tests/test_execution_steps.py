@@ -3,6 +3,7 @@ from concurrent.futures import Future
 from copy import deepcopy
 from datetime import datetime, timezone
 import json
+from types import SimpleNamespace
 from urllib.error import HTTPError
 from uuid import uuid4
 
@@ -96,6 +97,41 @@ def test_photo_requires_new_frame_and_receipt(step_env):
     uploads.jobs[-1].set_result(receipt)
     runner.tick()
     assert runner.results[0]['photo'] == {k: receipt[k] for k in ('photo_id', 'source', 'captured_at', 'sha256')}
+
+
+def test_sim_photo_waits_for_requested_capture_when_stream_has_fresh_frame(step_env):
+    clock, camera, uploads, support, make = step_env
+    pending = Future()
+    support.sim_camera = SimpleNamespace(available=True, request=lambda: pending)
+    runner = photo(make)
+    runner.tick()
+
+    clock.t += .2
+    assert camera.submit(jpeg())
+    camera.sample()
+    assert support.frame_after(0) is not None
+    runner.tick()
+    assert runner.state == 'CAPTURING' and not uploads.calls
+
+    captured_at = '2026-12-02T01:00:00Z'
+    pending.set_result((jpeg(), captured_at))
+    runner.tick()
+    [(metadata, payload)] = uploads.calls
+    assert payload == jpeg() and metadata['captured_at'] == captured_at
+
+
+@pytest.mark.parametrize('error', [OSError, ValueError])
+def test_sim_photo_capture_start_failure_is_reported_on_first_tick(step_env, error):
+    _, _, uploads, support, make = step_env
+
+    def request():
+        raise error('capture unavailable')
+
+    support.sim_camera = SimpleNamespace(available=True, request=request)
+    runner = photo(make)
+    runner.tick()
+    assert runner.done and runner.results[0]['failure_code'] == 'DEVICE_UNAVAILABLE'
+    assert not uploads.calls
 
 
 def test_photo_capture_timeout(step_env):
@@ -401,6 +437,27 @@ def test_sensor_log_without_measured_values_fails(step_env):
     runner.tick()
     assert runner.done and runner.results[0]['failure_code'] == 'DEVICE_UNAVAILABLE'
     assert runner.results[0].get('sensor_log') is None
+
+
+@pytest.mark.parametrize(('seconds', 'period'), [(2, 1), (180, 3)])
+def test_battery_sampling_respects_period_despite_frequent_ticks(step_env, seconds, period):
+    clock, _, _, support, make = step_env
+    sample_times = []
+
+    def battery_sample():
+        sample_times.append(clock())
+        return 72.
+
+    support.battery_sample = battery_sample
+    runner = make([dict(action='SENSOR_LOG', params=dict(device='battery', seconds=seconds))])
+    for tick in range(seconds * 4 + 1):
+        clock.t = tick / 4
+        runner.tick()
+
+    expected = list(range(0, seconds, period))
+    assert sample_times == expected
+    assert runner.done and runner.results[0]['status'] == 'SUCCEEDED'
+    assert [sample['elapsed_s'] for sample in runner.results[0]['sensor_log']] == expected
 
 
 @pytest.mark.parametrize('invalid', [-.001, 100.001, float('nan'), float('inf'), float('-inf')])

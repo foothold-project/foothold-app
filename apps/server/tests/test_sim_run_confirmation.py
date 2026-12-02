@@ -45,6 +45,15 @@ def confirmation_result(request_id):
              failure_reason=None, photo=None, confirmation_id=request_id)])
 
 
+def test_successful_sim_confirmation_requires_receipt_id(confirmation):
+    s, _, _, _ = confirmation
+    performing(s)
+    result = confirmation_result(None)
+    result['steps'][0].pop('confirmation_id')
+    receipt = save(s, waypoint(s, 'RUN_WAYPOINT_RECORDED', 4, results=result))
+    assert receipt.get('code') == 'RUN_REPORT_PLAN', receipt
+
+
 def test_confirmation_is_bound_to_fixed_step_robot_and_operator(confirmation):
     s, client, headers, request = confirmation
     performing(s)

@@ -52,3 +52,27 @@ def test_unanswered_request_fails_at_deadline():
     clock.t += .1
     runner.tick()
     assert runner.done and runner.results[0]['failure_reason'] == 'Operator confirmation timed out'
+
+
+def test_confirmation_without_durable_request_id_fails_before_polling():
+    clock = Clock()
+    support = ExecutionSupport(now=clock, operator_poll=lambda *_: pytest.fail('polled without a request ID'))
+    runner = StepRunner(support, org=str(uuid4()), robot=str(uuid4()), run=str(uuid4()), waypoint=0, now=clock,
+        steps=[dict(action='OPERATOR_CONFIRM', params={'prompt': '확인?'})],
+        operator_request=lambda *_: None)
+    runner.tick()
+    assert runner.done
+    assert runner.results[0]['failure_code'] == 'STORAGE_UNAVAILABLE'
+
+
+def test_confirmation_is_unavailable_after_poller_is_removed():
+    support = ExecutionSupport(now=Clock(), operator_poll=lambda *_: Future())
+    advertised = support.hello()
+    support.require(['operator_confirm'], advertised['revision'])
+
+    support.operator_poll = None
+    withdrawn = support.hello()
+    assert withdrawn['revision'] > advertised['revision']
+    assert all(a['key'] != 'operator_confirm' or a['state'] != 'SUPPORTED' for a in withdrawn['actions'])
+    with pytest.raises(ValueError, match='EXECUTION_UNAVAILABLE'):
+        support.require(['operator_confirm'], withdrawn['revision'])
