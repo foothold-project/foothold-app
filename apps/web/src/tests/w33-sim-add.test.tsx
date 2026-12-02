@@ -61,6 +61,8 @@ describe('W33 시뮬 로봇 만들기', () => {
     event(`${board} svg image`, 'load');
     const controls = find(`${board} [data-map-ctl]`)!;
     expect(controls.style.position).toBe('absolute');
+    expect(controls.parentElement?.className).toBe('addf-board-canvas');
+    expect([controls.style.top, controls.style.right]).toEqual(['8px', '20px']);
     expect(controls.querySelector('[role="group"][aria-label="지도 확대"]')?.textContent).toBe('−+맞춤');
     const box = () => find(`${board} svg`)?.getAttribute('viewBox');
     const fitted = box();
@@ -125,6 +127,7 @@ describe('W33 시뮬 로봇 만들기', () => {
       { id: 'other-building', name: '지하 공동구', floors: [{ id: 'other', name: '구간 A', approved_version_id: 'mv-other' }] },
     ] }] } as SiteTree);
     expect([...document.querySelectorAll('[data-sim-map]')].map((card) => card.textContent)).toEqual(['큰 공장 · 1층 · 마당과 배관']);
+    expect(find('[data-sim-map]')?.getAttribute('title')).toBe('큰 공장 · 1층 · 마당과 배관');
   });
 
   it('내 로봇이 있어도 빈 슬롯으로 시작하고 서버가 계정 한도를 반환하면 내 로봇을 연다', async () => {

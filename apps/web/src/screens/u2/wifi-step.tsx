@@ -224,13 +224,16 @@ export function WifiStep({ cancel, robotId, phone, skip, finish, linked }: Props
         {!phone && !robotId && !wired && <p>폰 화면을 쓰려면 폰 앱에서 로봇 연결을 여세요.</p>}
       </> : view.phase === 'issuing' ? <p className="wifi-notice" role="status">QR 을 만드는 중</p>
         : view.phase === 'unsupported' ? <>
-          <p className="wifi-notice" role="alert">{skip
-            ? '이 서버는 아직 Wi-Fi QR 을 받지 않습니다. 유선 · 이미 연결로 만드세요'
-            : '이 서버는 아직 Wi-Fi QR 을 받지 않습니다.'}</p>
-          <button className="addf-pri wifi-primary" type="button" onClick={() => {
-            setWired(!!skip);
-            reset();
-          }}>{skip ? '유선 · 이미 연결 선택' : '새 QR'}</button>
+          <div className="wifi-fallback">
+            {!phone && !robotId && <h3>현장 Wi-Fi</h3>}
+            <p className="wifi-notice" role="alert">{skip
+              ? '이 서버는 아직 Wi-Fi QR 을 받지 않습니다. 유선 · 이미 연결로 만드세요'
+              : '이 서버는 아직 Wi-Fi QR 을 받지 않습니다.'}</p>
+            <button className="addf-pri wifi-primary" type="button" onClick={() => {
+              setWired(!!skip);
+              reset();
+            }}>{skip ? '유선 · 이미 연결 선택' : '새 QR'}</button>
+          </div>
         </>
         : view.phase === 'failed' ? <>
           <p className="wifi-notice" role="alert">{view.message}</p>
