@@ -271,7 +271,7 @@ class StepRunner:
                 if self.unattended:
                     # 근무조 칸 (팀장 원칙: 끝까지 돈다): 아무도 답하지 않은 확인은 승인이 아니다. 「확인 없음」 으로
                     # 남기고 다음 할 일로 간다. 서버가 칸 실행 · 120 초 · 무응답을 다시 확인한다 (runs.py).
-                    self._result('CONFIRM_UNANSWERED', 'Operator confirmation not answered within 120 s', go_on=True)
+                    self._result('CONFIRM_UNANSWERED', '운영자 확인 없음 (2분 안에 응답 없음)', go_on=True)
                 else:
                     self.fail('ACTION_FAILED', 'Operator confirmation timed out')
                 return

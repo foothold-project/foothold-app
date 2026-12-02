@@ -155,7 +155,7 @@ def test_confirmation_receipt_cannot_attest_success(confirmation, invalid):
 def unanswered_result():
     return dict(mode='EXECUTED', run_contract='scenario/2', execution_capability_revision=7, steps=[
         dict(step_idx=0, action='OPERATOR_CONFIRM', source=None, status='FAILED', failure_code='CONFIRM_UNANSWERED',
-             failure_reason='Operator confirmation not answered within 120 s', photo=None)])
+             failure_reason='운영자 확인 없음 (2분 안에 응답 없음)', photo=None)])
 
 
 @pytest.mark.parametrize('case', ['duty', 'not_duty', 'early', 'answered'])
