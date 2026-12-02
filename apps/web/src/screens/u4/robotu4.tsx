@@ -452,7 +452,7 @@ function SimCam({ v, pose, sim }: { v: MapVersion; pose: { x: number; y: number;
 /** 조종 큰 보기의 뒤 2.0 m(팀장 11/30 00:53): 관제 타일과 같은 그리개 · 같은 시점 값(REAR_DIST · 높이 0.55 · 가림 당김). 현장은 그 판이 시안 공장 터 좌표일 때만(관제 타일과 같은 현장 glb),
  *  아니면 점 바닥 위 로봇. 열릴 때 앞 카메라 자리에서 뒤 2.0 m 로 날아온다(FLY_MS · 컷 없음) */
 function RearCam({ r, b, site, cyber, down, walk, pick }: { r: Robot; b: Board; site: boolean; cyber: boolean; down: boolean; walk: boolean; /** 우클릭 · 길게 누름 목표점(W119) */ pick?: (s: GoalSrc) => void }) {
-  const ref = useRef<HTMLCanvasElement>(null), at = useRef(performance.now());
+  const ref = useRef<HTMLCanvasElement>(null), at = useRef(performance.now()), sideAt = useRef(at.current);
   const goal = shownGoal(useGoal(r.id)), pickR = useRef(pick); pickR.current = pick;
   useGoalClock(goal);
   const goalLook = goal && goal.frame === 'map' && goal.map_version_id === b.v?.id ? { marks: drawMarks(goal), path: goal.path } : null;
@@ -460,8 +460,8 @@ function RearCam({ r, b, site, cyber, down, walk, pick }: { r: Robot; b: Board; 
   const pose = b.v && (site || factoryFrame(b.v)) ? sitePose(b.loc) : null;
   // 앞 · 뒤 한 단추(팀장 11/30 18:59 · W100): 조종 큰 보기는 기본 뒤(Back · 뒤 2 m · 팀장 00:53 R-31 · mai 20:04) · 누르면 앞(Front)으로 날아감. 끌어 돌린 시점은 손을 떼도 그대로(mai 18:18)
   const [front, setFront] = useState(false);
-  const look = useRef<TileLook>({ pose, front, frontDist: BIG_FRONT_DIST, cyber, walk, down, hot: {}, fly: at.current, goal: goalLook, driveLight: true });
-  look.current = { pose, front, frontDist: BIG_FRONT_DIST, cyber, walk, down, hot: {}, fly: at.current, goal: goalLook, driveLight: true };
+  const look = useRef<TileLook>({ pose, front, frontDist: BIG_FRONT_DIST, cyber, walk, down, hot: {}, fly: at.current, sideAt: sideAt.current, goal: goalLook, driveLight: true });
+  look.current = { pose, front, frontDist: BIG_FRONT_DIST, cyber, walk, down, hot: {}, fly: at.current, sideAt: sideAt.current, goal: goalLook, driveLight: true };
   const id = r.id;
   // 마우스로 시점 돌리기(팀장 11/30 17:24 10 · GUARD 208d5a68 4 · W95): 끌면 로봇 둘레로 돎(orbit3 · 가운데 3D 와 같은 손).
   //  mai 18:18 (3) · W98: 손을 떼도 그 시점에 머묾(옛: 떼면 저절로 뒤 2 m) · 돌린 뒤에는 로봇이 돌아도 시점 각도를 덮어쓰지 않고 자리만 따라감(hold).
@@ -473,7 +473,7 @@ function RearCam({ r, b, site, cyber, down, walk, pick }: { r: Robot; b: Board; 
     const bake = (d: number) => { user.current = { ...user.current, az: user.current.az + d }; };
     const off = tileGl().add(el, () => {
       const now = performance.now(), dt = Math.min(0.1, (now - last.current) / 1000); last.current = now;
-      if (back.current) { user.current = orbitBack(user.current, dt); if (user.current === ORBIT0) back.current = false; }
+      if (back.current) { user.current = reducedMotion() ? ORBIT0 : orbitBack(user.current, dt); if (user.current === ORBIT0) back.current = false; }
       return { ...look.current, q: lerp(jointsNow(id), rt.now()), tilt: tiltNow(id), orbit: user.current, hold: held.current, bake };
     });
     const hand = dragOrbit(el, () => user.current, (u) => { back.current = false; held.current = true; user.current = { ...user.current, ...u }; setMoved(true); });
@@ -483,7 +483,7 @@ function RearCam({ r, b, site, cyber, down, walk, pick }: { r: Robot; b: Board; 
   }, []);
   return <><canvas ref={ref} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', cursor: 'grab' }} data-u4-rear={pose ? 'site' : 'dots'} data-u4-rear-moved={moved || undefined} aria-label={sideLabel(front)} />
     <button type="button" className="g dk tag simtag vbtn" style={{ pointerEvents: 'auto', cursor: 'pointer', fontFamily: 'inherit' }} data-u4-simtag data-u4-rear-back data-u4-side={front ? 'front' : 'back'} aria-pressed={front} aria-label={sideAria(front)}
-      onClick={(e) => { setFront((x) => !x); home.current(); e.currentTarget.blur(); }}>{SWAP_IC}{sideLabel(front)}</button></>;
+      onClick={(e) => { sideAt.current = performance.now(); setFront((x) => !x); home.current(); e.currentTarget.blur(); }}>{SWAP_IC}{sideLabel(front)}</button></>;
 }
 /** 카메라 칸: 받은 영상(지금 · 마지막 그림)이 먼저. 영상이 없으면 서버 위치 · 지도판 3D 로 시뮬 시점, 그것도 없으면 신호 없음 + 까닭 */
 /** demo = 데모 로봇(실기 꼴): 3D 대체 그림 표지를 「앞 카메라」 로. 실기 · 사용자 시뮬은 「시뮬 시점」 */

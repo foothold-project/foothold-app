@@ -2,10 +2,10 @@
 // 칸 하나 = 그 로봇 한 대: 서버 위치가 있으면 시안 3D 현장을 그 로봇 자리 · 방향에 두고 뒤 2.0 m(또는 정면) 시점, 없으면 시안 타일 그대로 바닥 점 위의 로봇만.
 // 빛 · 바닥 점 · 핀 조명 · 그림자 · 시점 값은 시안 go2view.js 그대로. 걷기는 임무 · 조종 중일 때 시안 걷기 기록(go2_walk.json)을 튼다.
 import * as THREE from 'three';
-import { STAND, ground, toStage } from '../screens/u4/go2view';
+import { STAGE_ANG, STAND, camAngStep, ground, toStage } from '../screens/u4/go2view';
 import { tiltOf } from '../go2model';
 import { ORBIT0, orbitCam, type Orbit3 } from '../orbit3';
-import { PAD_LINE_PX, padFlow, padGroup, padRes } from './padanim';
+import { PAD_LINE_PX, calmMotion, padFlow, padGroup, padRes } from './padanim';
 import { TEX_LOOK, applyDown, applyRest, applyWalk, lightNow, loadGo2, loadSite, loadWalk, toneSite, type Body, type Walk } from './site';
 
 export type TileLook = {
@@ -22,6 +22,7 @@ export type TileLook = {
   /** 사람이 끌어 옮긴 몫(orbit3 · 로봇 탭 조종 큰 보기 · 팀장 11/30 17:24 10 · W95): 기본 시점(뒤 2 m 따라가기) 위에 얹어 로봇 둘레로 돎 · 따라가면서도 그대로 */ orbit?: Orbit3;
   /** 사람이 돌린 시점을 땅에 붙잡음(mai 18:18 (3) · W98): 참이면 로봇이 돌아도 시점 각도는 그대로(로봇 자리만 따라감) · 거짓이 되는 판에 그동안 쌓인 몫을 bake 로 돌려줌(컷 없이 「뒤 2 m」 로 날아옴) */ hold?: boolean; bake?: (dAz: number) => void;
   /** 날아오기 시작 시각(performance.now): 로봇 앞 카메라 자리에서 이 칸 시점(뒤 2.0 m)까지 FLY_MS 동안 날아온다(컷 금지 · 로봇 탭 조종 큰 보기 · 팀장 11/30 00:53) */ fly?: number;
+  /** 조종 전체 화면 Front / Back 전환 시각. 관제 타일은 지정하지 않는다. */ sideAt?: number;
   /** 찍은 목표점 · 받은 경로(지도 좌표 m · W119 목표점 이동). 동작은 옛 앱 · 꼴은 지금 앱 색(초록 #00c389 고리 · 파란 테) */ goal?: TileGoal | null;
 };
 /** 목표점 그림(지도 좌표: x 오른쪽 · y 위 · z 높이) */
@@ -65,7 +66,8 @@ export function flyCam(k: number, to: THREE.Vector3, look: THREE.Vector3) {
 export type TilePad = 'charge' | 'check' | null;
 type Pose = { x: number; z: number; rot: number };
 export type Held = Pose & { travel: number };
-type View = { c: HTMLCanvasElement; look: () => TileLook; at: Held | null; ray?: { x: number; z: number; rot: number; front: boolean; k: number }; /** 붙잡기 시작 때 로봇 방향 */ rot0?: number | null;
+type View = { c: HTMLCanvasElement; look: () => TileLook; at: Held | null; ray?: { x: number; z: number; rot: number; yaw: number; k: number }; /** 붙잡기 시작 때 로봇 방향 */ rot0?: number | null;
+  sideAngle?: number; sideFrame?: number;
   /** 발밑 현장 바닥 높이(groundAt: 현장이 바뀌거나 0.2 m 넘게 움직였을 때만 다시 잼) */ ground?: GroundAt;
   /** 마지막으로 그린 시점(찍기 광선용): 카메라 · 투영 역 · 현장 행렬 · 현장을 그렸나 */ snap?: { cam: THREE.Matrix4; projInv: THREE.Matrix4; world: THREE.Matrix4; site: boolean };
   /** 경로 · 점 높이를 다시 잰 열쇠(경로 · 점 · 현장이 바뀔 때만 바닥 광선) */ pathKey?: unknown; goalPts?: { x: number; y: number; z: number }[]; goalYs?: number[] };
@@ -476,9 +478,21 @@ class Tiles {
       }
       r.setPixelRatio(dpr); r.setSize(w, h, false);
       // 시점: 시안 go2view (뒤 = yaw π · REAR_DIST 2.0 m(0db6092c) · 높이 0.55, 정면 = yaw 0 · 1.25 m). 현장은 로봇 자리 · 방향의 반대로 옮겨 로봇이 늘 가운데
-      const yaw = look.front ? 0 : Math.PI, dist = look.front ? look.frontDist ?? FRONT_DIST : REAR_DIST;
+      const dist = look.front ? look.frontDist ?? FRONT_DIST : REAR_DIST;
+      let yaw = look.front ? 0 : Math.PI, ty = aimY(look), turning = false;
+      const calm = look.sideAt != null && calmMotion();
+      if (look.sideAt != null) {
+        const want = STAGE_ANG[look.front ? 'front' : 'follow'];
+        const since = Math.max(v.sideFrame ?? now, look.sideAt);
+        const angle = camAngStep(v.sideAngle ?? want, want, Math.max(0, now - since) / 1000);
+        turning = Math.abs(angle - want) > 1e-3;
+        v.sideAngle = turning ? angle : want;
+        if (calm && look.sideAt >= (v.sideFrame ?? now)) v.rot0 = null;
+        v.sideFrame = now;
+        yaw = v.sideAngle - Math.PI;   // 로봇 보기와 같은 방향으로 돈다(+z = Front).
+        if (look.pose) ty = THREE.MathUtils.lerp(SITE_AIM, BODY_AIM, v.sideAngle / Math.PI);
+      }
       this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
-      const ty = aimY(look);
       this.cam.position.set(Math.sin(yaw) * dist, 0.55, Math.cos(yaw) * dist); this.cam.lookAt(0, ty, 0);
       // 현장 = 그 로봇 지도 안 실제 자리 · 방향(서버 위치 · yaw 를 보간). 로봇은 늘 가운데 · 시점은 뒤쪽 위 그대로라 걷고 돌면 현장이 지나가고 돈다
       v.at = look.pose ? follow(v.at, look.pose, dt) : null;
@@ -492,10 +506,10 @@ class Tiles {
       if (this.pads && look.pad) { padFlow(this.pads[+light][look.pad], this.t); padRes(this.pads[+light][look.pad], w, h); }   // 흐름(팀장 11/30 03:25 · 박 계단 대신 이어서 오름) · 굵은 줄: 칸 크기(css px)
       if (p) { this.world.rotation.set(0, -p.rot, 0); this.world.position.set(0, 0, 0); this.world.updateMatrix();
         const off = new THREE.Vector3(-p.x, 0, -p.z).applyAxisAngle(new THREE.Vector3(0, 1, 0), -p.rot); this.world.position.copy(off);
-        // 가림 광선은 로봇이 0.2 m(또는 0.2 rad) 넘게 움직였거나 시점이 바뀌었을 때만 다시 쏜다(매 판 쏘지 않음)
+        // 가림 광선은 자리나 시점이 충분히 움직였을 때와 전환이 끝났을 때 다시 쏜다.
         const q = v.ray;
-        if (this.site && (!q || q.front !== look.front || Math.hypot(p.x - q.x, p.z - q.z) > 0.2 || Math.abs(Math.atan2(Math.sin(p.rot - q.rot), Math.cos(p.rot - q.rot))) > 0.2))
-          v.ray = { x: p.x, z: p.z, rot: p.rot, front: look.front, k: camPull(this.world, this.cam.position) };
+        if (this.site && (!q || Math.abs(yaw - q.yaw) > (turning ? 0.2 : 0) || Math.hypot(p.x - q.x, p.z - q.z) > 0.2 || Math.abs(Math.atan2(Math.sin(p.rot - q.rot), Math.cos(p.rot - q.rot))) > 0.2))
+          v.ray = { x: p.x, z: p.z, rot: p.rot, yaw, k: camPull(this.world, this.cam.position) };
         const k = v.ray?.k ?? 1;
         if (k < 1) { this.cam.position.sub(HEAD).multiplyScalar(k).add(HEAD); this.cam.lookAt(0, ty, 0); }
       } else v.ray = undefined;
@@ -503,7 +517,7 @@ class Tiles {
       if (look.hold && p) { if (v.rot0 == null) v.rot0 = p.rot; orb = { ...(orb ?? ORBIT0), az: (orb ?? ORBIT0).az + heldAz(p.rot, v.rot0) }; }
       else if (v.rot0 != null) { const d = p ? heldAz(p.rot, v.rot0) : 0; v.rot0 = null; if (d) { look.bake?.(d); orb = { ...(orb ?? ORBIT0), az: (orb ?? ORBIT0).az + d }; } }
       if (orb && orb !== ORBIT0) { const o = orbitCam({ cam: this.cam.position.clone(), look: new THREE.Vector3(0, ty, 0) }, orb); this.cam.position.copy(o.cam); this.cam.lookAt(o.look); }
-      if (look.fly != null && now - look.fly < FLY_MS) { const f = flyCam((now - look.fly) / FLY_MS, this.cam.position.clone(), new THREE.Vector3(0, ty, 0)); this.cam.position.copy(f.at); this.cam.lookAt(f.look); }
+      if (!calm && look.fly != null && now - look.fly < FLY_MS) { const f = flyCam((now - look.fly) / FLY_MS, this.cam.position.clone(), new THREE.Vector3(0, ty, 0)); this.cam.position.copy(f.at); this.cam.lookAt(f.look); }
       this.gm.uniforms.col.value.setHex(look.cyber ? SIM : 0x00c389).lerp(new THREE.Color(0xffffff), 0.4);
       this.gm.uniforms.off.value = p ? -p.travel : look.walk ? -this.t * 0.45 : 0;   // 자리가 있으면 실제로 간 거리만큼, 없으면 시안 걷기 흐름
       if (b) {
