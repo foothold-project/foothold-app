@@ -5,6 +5,7 @@
         앉음   + 서서 하는 동작 · 엎드리기 -> RiseSit -> 동작 · 엎드리기,  앉음 + 일어서기 -> RiseSit
   START 감쇠 (엎드림) + 실행기 동작 -> START+UP -> 동작,  개 앉기 + 동작 · 엎드리기 -> R1+B (RiseSit) -> 동작 · 엎드리기
         감쇠 + 엎드리기 -> 키를 보내지 않음 (실행기 L2+A 는 감쇠에서 일어선다) · SUCCEEDED ALREADY_LYING
+        앱 일어서기 (action StandUp): 감쇠 -> START+UP, 개 앉기 -> R1+B, 서 있음 -> 키 없음 · SUCCEEDED ALREADY_STANDING
 각 단계는 기존 길 (자세 일감 · Actions.request · Actions.runner) 과 그 관문을 그대로 지난다. 다음 단계는 상태
 (순정 자세 표본 · 실행기 phase) 로 앞 단계 끝을 본 뒤에만 낸다 (RPC 접수만으로 넘어가지 않음). 마지막 단계는 사용자의
 요청 번호로 내므로 결과 · 실행기 응답 처리는 한 번에 한 길과 같다.
@@ -57,6 +58,14 @@ class Chain:
         status = s.runner.status() if s.runner is not None else None
         phase = status['phase'] if status is not None else None
         key = ('StandUp' if name == 'stand_up' else 'StandDown') if kind == 'posture' else name
+        if kind == 'action' and key == 'StandUp':
+            # 앱 「일어서기」 단추 (팀장 12/01 00:09 · 모드로 거절하지 않음): 감쇠 · 순정 단계면 START+UP, 개 앉기면 R1+B,
+            # 이미 서 있거나 걷는 중 (policy · standing_up · moving 등) 이면 키 없이 끝 (L2+A 는 서 있는 몸을 엎드리게 한다).
+            if phase in KEY_FROM['StandUp']:
+                return [('key', 'StandUp')]
+            if phase == 'dog_sitting':
+                return [('key', 'RiseSit')]
+            return 'noop'
         if key not in ('StandUp', 'StandDown') and not (key in SHOW and key in LOWLEVEL):
             return None
         if phase == 'damping':

@@ -432,7 +432,7 @@ class Go2Sink:
             self._hold()
             self._posture_stop_only = True
             return True
-        status, code = ('REJECTED', reason) if reason else ('SUCCEEDED', 'ALREADY_LYING')
+        status, code = ('REJECTED', reason) if reason else ('SUCCEEDED', 'ALREADY_STANDING' if name == 'StandUp' else 'ALREADY_LYING')
         if kind == 'posture':
             self.posture_result = dict(request_id=request_id, action=name, status=status, code=code, sdk_code=None)
         else:

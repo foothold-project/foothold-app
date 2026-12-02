@@ -384,3 +384,40 @@ def test_start_latched_runner_action_key_sends_nothing(tmp_path, monkeypatch, ru
     assert (sink.actions.result['status'], sink.actions.result['code']) == ('REJECTED', 'LATCHED')
     sink.drain(); runner.serve(wait=False)
     assert not runner.keys
+
+
+# ---- 앱 「일어서기」 는 action StandUp 으로 온다 (웹 robotact.tsx ACTS). 저수준에서 거절하지 않는다 (팀장 12/01 00:09) ----
+@pytest.mark.parametrize('policy', ['start', 'ame2'])
+def test_start_action_stand_up_from_lying_sends_start_up(tmp_path, monkeypatch, runner, policy):
+    _, (_, sink, normal, _, _, _, _, frame) = unlocked_start_rig(tmp_path, monkeypatch, runner)
+    runner.keys.clear()
+    sink.drain(); runner.serve(phase='damping', extra=dict(policy=policy)); sink.drain()
+    send(frame, 'StandUp')
+    sink.drain(); runner.serve(phase='damping', extra=dict(policy=policy)); sink.drain()
+    runner.serve(phase='standing_up', extra=dict(policy=policy))
+    assert [(k['key'], k['request_id']) for k in runner.keys] == [('START+UP', 'request')]
+    assert sink.actions.result['code'] != 'LOWLEVEL_UNSUPPORTED'
+    assert sink.actions.result['status'] in ('RUNNING', 'SUCCEEDED')
+    assert not names(normal)
+
+
+def test_start_action_stand_up_from_dog_sitting_rises(tmp_path, monkeypatch, runner):
+    _, (_, sink, _, _, _, _, _, frame) = unlocked_start_rig(tmp_path, monkeypatch, runner)
+    runner.keys.clear()
+    start_phase(sink, runner, 'dog_sitting')
+    send(frame, 'StandUp')
+    sink.drain(); runner.serve(phase='dog_sitting'); sink.drain()
+    runner.serve(phase='moving')
+    assert [(k['key'], k['request_id']) for k in runner.keys] == [('R1+B', 'request')]
+
+
+@pytest.mark.parametrize('phase', ['policy', 'standing_up'])
+def test_start_action_stand_up_while_standing_sends_nothing(tmp_path, monkeypatch, runner, phase):
+    # 실행기 L2+A 는 서 있는 몸을 엎드리게 한다: 서 있으면 키 없이 성공으로 끝.
+    _, (_, sink, _, _, _, _, _, frame) = unlocked_start_rig(tmp_path, monkeypatch, runner)
+    runner.keys.clear()
+    start_phase(sink, runner, phase)
+    send(frame, 'StandUp')
+    sink.drain(); runner.serve(wait=False)
+    assert not runner.keys
+    assert (sink.actions.result['status'], sink.actions.result['code']) == ('SUCCEEDED', 'ALREADY_STANDING')

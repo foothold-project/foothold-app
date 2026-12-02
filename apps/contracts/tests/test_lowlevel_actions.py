@@ -9,15 +9,17 @@ from apps.contracts import models as C
 LOWLEVEL = set(get_args(C.LowlevelAction))
 # 동작표 action-table-1126 1 절에서 「저수준」 열이 「켬」 인 줄의 SDK 이름 + Greet (SDK 번호 없음 · 팀장 11/26 10:17)
 TABLE_ON = {'Sit', 'RiseSit', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Damp', 'Greet'}
+# 팀장 12/01 00:09 · 00:35: 앱 일곱 동작은 모든 모드에서 된다. 동작표 (11/26) 에서 회색이던 일어서기를 더한다.
+SEVEN_ON = {'StandUp'}
 TABLE = Path('/home/jay/data/overnight-1122/briefs/action-table-1126.md')
 
 
 def test_list_matches_table_and_is_closed_action_subset():
-    assert LOWLEVEL == TABLE_ON
+    assert LOWLEVEL == TABLE_ON | SEVEN_ON
     assert LOWLEVEL <= set(get_args(C.Go2ActionName))
     # 회색 줄: 넘어진 뒤 서기 (자동) · 발 긁기 · 뒤집기 · 두 발 걷기 · 물구나무 · 교차 걸음
     assert not LOWLEVEL & {'RecoveryStand', 'Scrape', 'FrontFlip', 'BackFlip', 'LeftFlip',
-                           'WalkUpright', 'HandStand', 'CrossStep', 'StandUp'}
+                           'WalkUpright', 'HandStand', 'CrossStep'}
 
 
 def test_generated_schema_is_the_same_list():
@@ -44,7 +46,7 @@ def test_list_matches_table_file():
         (on.update(hit) if hit else unnamed.append(cells[0]))
     # SDK 번호가 없는 켬 줄은 인사 하나 = Greet (순정에서 안 됨)
     assert unnamed == ['Greet (인사)']
-    assert on | {'Greet'} == LOWLEVEL and set(get_args(C.FactoryUnsupportedAction)) == {'Greet'}
+    assert on | {'Greet'} | SEVEN_ON == LOWLEVEL and set(get_args(C.FactoryUnsupportedAction)) == {'Greet'}
 
 
 def test_state_carries_optional_control():
@@ -55,6 +57,7 @@ def test_state_carries_optional_control():
 
 def test_agent_mirror_matches_contract():
     from apps.agent.foothold_agent.go2_direct import actions
-    assert set(actions.LOWLEVEL) == LOWLEVEL and LOWLEVEL <= actions.ACTIONS
-    assert actions.NO_FACTORY == set(get_args(C.FactoryUnsupportedAction)) and actions.LOWLEVEL['Greet'] == 'L1+A'
+    # 일어서기는 실행기 자세 단계 (chain.plan_start), 순정 인사는 Scrape (팀장 12/01 00:09 · 04219fd2).
+    assert set(actions.LOWLEVEL) | SEVEN_ON == LOWLEVEL and LOWLEVEL <= actions.ACTIONS
+    assert actions.NO_FACTORY == frozenset() and actions.FACTORY_SDK == {'Greet': 'Scrape'} and actions.LOWLEVEL['Greet'] == 'L1+A'
     assert actions.LOWLEVEL_QUERY == set(get_args(C.LowlevelQuery))

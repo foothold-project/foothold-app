@@ -4,6 +4,7 @@
   "enum": [
     "Sit",
     "RiseSit",
+    "StandUp",
     "StandDown",
     "Stretch",
     "Hello",

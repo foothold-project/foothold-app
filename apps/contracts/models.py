@@ -1123,9 +1123,9 @@ Go2ActionName = Literal['Damp', 'BalanceStand', 'StopMove', 'StandUp', 'StandDow
 
 # 저수준 (START · AME-2) 제어 중에도 누를 수 있는 동작 (팀장 11/26 08:01 · 동작표 action-table-1126 「저수준」 열 「켬」).
 # 화면 · 서버 · 에이전트 · 음성이 이 목록 하나를 본다. 순정 (FACTORY) 에서는 Go2ActionName 전부.
-# Greet (인사 · 리모컨 L1+A · 팀장 11/26 10:17) 는 순정 SDK 번호가 없어 START 실행기에서만 된다 (순정에서는 FACTORY_UNSUPPORTED).
-LowlevelAction = Literal['Sit', 'RiseSit', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Damp', 'Greet']
-# 순정 (FACTORY) 에서 안 되는 동작: SDK 번호를 모름 → FACTORY_UNSUPPORTED (화면은 회색)
+# 팀장 12/01 00:09 · 00:35: 앱 일곱 동작은 어떤 모드에서도 된다. 일어서기 StandUp 은 실행기 자세 단계 (서 있으면 키 없음).
+LowlevelAction = Literal['Sit', 'RiseSit', 'StandUp', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Damp', 'Greet']
+# 옛 이름 (서버는 더 쓰지 않음). 순정 인사는 에이전트가 Scrape (1029) 로 보낸다 (04219fd2).
 FactoryUnsupportedAction = Literal['Greet']
 # 저수준 중에도 켜는 읽기 전용 순정 SDK 조회 (팀장 11/26 10:19 · #498 그대로). 실행기 키가 아니다
 LowlevelQuery = Literal['CheckMode', 'AutoRecoveryGet']
