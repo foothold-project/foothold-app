@@ -88,3 +88,11 @@ def test_extra_ports_rejects_protected_and_invalid_values(value):
 def test_extra_ports_preserves_url_constraints(url):
     with pytest.raises(ValueError):
         replace(settings(), extra_ports=(8870,), agent_ws_url=url)
+
+
+def test_keep_worlds_from_env(catalogue_env):
+    """시간 만료 없는 세계 목록: 기본 terrain_course · 쉼표 목록 · 빈 값이면 모두 만료 (되돌리기)."""
+    _, _, env = catalogue_env
+    assert Settings.from_env(env).keep_worlds == ('terrain_course',)
+    assert Settings.from_env({**env, 'FH_SIM_KEEP_WORLDS': ' terrain_course , warehouse '}).keep_worlds == ('terrain_course', 'warehouse')
+    assert Settings.from_env({**env, 'FH_SIM_KEEP_WORLDS': ''}).keep_worlds == ()
