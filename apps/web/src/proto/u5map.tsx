@@ -28,7 +28,8 @@ const poseOf = (f: TileFacts) => sitePose(onFloor((f.x.unknown === 'summary' ? n
 /** 지도 보기 이름표 자리(화면 px): 고른 로봇 먼저 · 그다음 아래(가까운) 것부터 놓고, 앞서 놓은 칸과 닿으면 위로 민다(LIFT_MAX 까지).
  *  그래도 닿으면 그 높이에서 옆으로 비킨다(dx · 화면 안) — 이름표끼리 가리지 않음(SCREEN-SPEC R06 · 실서버 live-0953 K-02 를 K-06 이 가림) */
 export function placeTags<T extends { x: number; y: number; hw: number; bh: number; sel?: boolean }>(vis: T[], w: number, gap = 4): (T & { lift: number; dx: number })[] {
-  const order = [...vis].sort((a, b) => Number(!!b.sel) - Number(!!a.sel) || b.y - a.y);
+  // 놓는 차례 = 고른 로봇 먼저, 그다음 들어온 차례(관제 배열 우선순위). 화면 높이(y) 차례는 걷는 로봇끼리 앞뒤가 바뀔 때마다 누가 밀릴지가 뒤집혀 이름표가 틀마다 자리를 바꿨음(팀장 12/02 15:20 «에러처럼 날뜀»)
+  const order = vis.map((L, i) => ({ L, i })).sort((a, b) => Number(!!b.L.sel) - Number(!!a.L.sel) || a.i - b.i).map((o) => o.L);
   const placed: { l: number; r: number; t: number; b: number }[] = [], out: (T & { lift: number; dx: number })[] = [];
   const hitAt = (L: T, lift: number, dx: number) => { const top = L.y - STEM - lift - L.bh, bot = L.y - STEM - lift, cx = L.x + dx;
     return placed.find((p) => cx - L.hw < p.r + gap && cx + L.hw > p.l - gap && top < p.b + gap && bot > p.t - gap); };
@@ -51,6 +52,25 @@ export function placeTags<T extends { x: number; y: number; hw: number; bh: numb
     out.push({ ...L, lift, dx });
   }
   return out;
+}
+
+/** 묶음 이름표가 풀리는 여유(px): 지난 틀에 같은 묶음이던 둘은 이만큼 더 떨어져야 따로 섬(문턱에서 묶였다 풀렸다 깜빡이지 않게) */
+export const GROUP_HOLD = 24;
+export type TagGroup<T> = { head: T; ids: string[] };
+/** 겹치는 이름표 묶기(팀장 12/02 15:20 · K-08~K-17 이 한곳에 모여 이름표가 틀마다 자리를 바꿈): 줄기 위 제자리(lift 0) 이름표 칸이 서로 닿는 로봇끼리 한 묶음.
+ *  묶음 이름표 = 들어온 차례(관제 배열 우선순위 · 경고가 앞)가 가장 앞인 로봇 하나로 「K-08 외 9」. 고른 로봇은 묶지 않고 따로 섬.
+ *  was = 지난 틀의 로봇 → 묶음 머리. 같은 묶음이던 둘은 GROUP_HOLD 만큼 더 떨어져야 풀림. 돌려주는 차례 = 머리의 들어온 차례 */
+export function groupTags<T extends { id: string; x: number; y: number; hw: number; bh: number; sel?: boolean }>(vis: T[], was: ReadonlyMap<string, string> = new Map(), gap = 4): TagGroup<T>[] {
+  const up = vis.map((_, i) => i), find = (i: number): number => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  for (let i = 0; i < vis.length; i++) for (let j = i + 1; j < vis.length; j++) {
+    const a = vis[i], b = vis[j]; if (a.sel || b.sel) continue;
+    const hold = was.has(a.id) && was.get(a.id) === was.get(b.id) ? GROUP_HOLD : 0, m = gap + hold;
+    if (Math.abs(a.x - b.x) >= a.hw + b.hw + m || Math.abs(a.y - b.y) >= (a.bh + b.bh) / 2 + m) continue;
+    const ri = find(i), rj = find(j); if (ri !== rj) up[Math.max(ri, rj)] = Math.min(ri, rj);   // 뿌리 = 차례가 앞인 쪽(머리)
+  }
+  const out = new Map<number, TagGroup<T>>();
+  vis.forEach((L, i) => { const r = find(i); const g = out.get(r); if (g) g.ids.push(L.id); else out.set(r, { head: vis[r], ids: [L.id] }); });
+  return [...out.values()];
 }
 
 /** 겹치는 곳 문턱(m): 두 동선이 이 거리 안으로 다가오면 겹침. 앱 · 서버에 동선끼리 거리 문턱이 따로 없어(SIM_ROUTE_CONFLICT 는 거리 값만 실어 옴),
@@ -232,7 +252,7 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, line
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const cv = useRef<HTMLCanvasElement>(null), marks = useRef<HTMLDivElement>(null), now = useRef(all);
   // 고른 로봇(controlPick): 3D 고리 강조 · 고르면 지금 카메라에서 그 로봇으로 날아감(컷 없음 · 팀장 13:58)
-  const picked = useRef(sel), flyTo = useRef<((id: string) => void) | null>(null);
+  const picked = useRef(sel), flyTo = useRef<((id: string) => void) | null>(null), zoomTo = useRef<((id: string) => void) | null>(null);
   picked.current = sel;
   useEffect(() => { if (sel) flyTo.current?.(sel); }, [sel]);
   const goHome = useRef<(() => void) | null>(null);
@@ -285,7 +305,7 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, line
       if (routes) { scene.remove(routes); routes.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose(); }); }
       routes = routeGroup(ls, ms); routes.visible = showNow.current; scene.add(routes);
     };
-    const robots = new Map<string, R>(); let proto: Body | null = null, walk: Walk | null = null, live = true;
+    const robots = new Map<string, R>(), tagHead = new Map<string, string>(); let proto: Body | null = null, walk: Walk | null = null, live = true;
     let light: boolean | null = null;
     loadSite().then((s) => {
       if (!live || !s) return; site = s; scene.add(s); light = null;
@@ -342,6 +362,9 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, line
     const grab = () => { if (!trip || trip.done) return; trip.stop(); trip = null; touched = true; ctl.enabled = true; ctl.update(); };
     canvas.addEventListener('pointerdown', grab, true); canvas.addEventListener('wheel', grab, { capture: true, passive: true });
     flyTo.current = (id) => { const p = pts().find((q) => q.id === id); if (!p) return; fly = 1; look = 0; touched = true; trip = flight(shotOf(cam.position, ctl.target), nearShot(p)); ctl.enabled = false; };
+    // 묶음 이름표 누름 = 그 묶음으로 반쯤 다가감(가까이 가면 이름표가 갈라짐). 다가갈 수 있는 끝(minDistance)이면 그대로
+    zoomTo.current = (id) => { const p = pts().find((q) => q.id === id); if (!p) return; const d = Math.max(ctl.minDistance, cam.position.distanceTo(ctl.target) * 0.5);
+      fly = 1; look = 0; touched = true; trip = flight(shotOf(cam.position, ctl.target), { ...nearShot(p), d }); ctl.enabled = false; };
     goHome.current = () => { fly = 1; look = 0; touched = true; trip = flight(shotOf(cam.position, ctl.target), entryShot(w / h, site)); ctl.enabled = false; };
     const v = new THREE.Vector3(), clock = new THREE.Clock(); let raf = 0;
     r.autoClear = false;
@@ -351,7 +374,7 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, line
       if (routes) routes.visible = showNow.current;
       const cw = canvas.clientWidth, ch = canvas.clientHeight;
       if (cw && ch && (cw !== w || ch !== h)) { w = cw; h = ch; r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
-      const seen = new Set<string>(), vis: { el: HTMLElement; x: number; y: number; hw: number; bh: number; sel: boolean }[] = [];
+      const seen = new Set<string>(), vis: { id: string; el: HTMLElement; x: number; y: number; hw: number; bh: number; sel: boolean }[] = [];
       for (const f of now.current) {
         const p = poseOf(f), el = marks.current?.querySelector<HTMLElement>(`[data-r3="${CSS.escape(f.x.id)}"]`);
         if (!p) { if (el) el.style.display = 'none'; continue; }   // 위치가 없으면 그리지 않음
@@ -368,11 +391,23 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, line
         const on = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1;
         el.style.display = on ? '' : 'none'; if (!on) continue;
         // bh = 이름표 칸(.lb) 높이만. 예전 el 높이 − STEM 은 지난 틀에 늘린 줄기(STEM + lift)까지 넣어 칸을 키워 LIFT_MAX 에 걸리고 겹친 채 남음(실서버 live-0953 K-02 를 K-06 이 가림)
-        const hw = (el.offsetWidth || 120) / 2, bh = el.querySelector<HTMLElement>('.lb')?.offsetHeight || 26;
-        vis.push({ el, x: Math.min(w - hw - 10, Math.max(hw + 10, ((v.x + 1) / 2) * w)), y: ((1 - v.y) / 2) * h, hw, bh, sel: f.x.id === picked.current });
+        // 묶음 머리는 글이 짧아지므로(「외 n」) 묶기 재는 폭은 혼자일 때 잰 폭(data-fw). 짧아진 폭으로 재면 묶음이 풀렸다 다시 묶이며 깜빡임
+        if (!el.dataset.grp || !el.dataset.fw) el.dataset.fw = String(el.offsetWidth || 120);
+        const hw = Number(el.dataset.fw) / 2, bh = el.querySelector<HTMLElement>('.lb')?.offsetHeight || 26;
+        vis.push({ id: f.x.id, el, x: Math.min(w - hw - 10, Math.max(hw + 10, ((v.x + 1) / 2) * w)), y: ((1 - v.y) / 2) * h, hw, bh, sel: f.x.id === picked.current });
       }
       for (const [id, R] of robots) if (!seen.has(id)) { over.remove(R.g); robots.delete(id); }
-      for (const L of placeTags(vis, w)) {
+      const groups = groupTags(vis, tagHead); tagHead.clear();
+      const heads = groups.map((g) => {
+        for (const id of g.ids) tagHead.set(id, g.head.id);
+        const more = g.ids.length - 1, el = g.head.el, tail = el.querySelector<HTMLElement>('[data-more]');
+        if (more) { if (el.dataset.grp !== String(more)) { el.dataset.grp = String(more); if (tail) tail.textContent = `외 ${more}`; } }
+        else if (el.dataset.grp) { delete el.dataset.grp; if (tail) tail.textContent = ''; }
+        for (const L of vis) if (L !== g.head && g.ids.includes(L.id)) L.el.style.display = 'none';   // 묶인 나머지는 머리 이름표 하나로
+        // 묶음 머리 칸 폭 = 지금 보이는 짧은 글 폭(겹침 피하기는 실제 그려진 칸으로)
+        return more ? { ...g.head, hw: (el.offsetWidth || 2 * g.head.hw) / 2 } : g.head;
+      });
+      for (const L of placeTags(heads, w)) {
         const st = L.el.querySelector('i'), lb = L.el.querySelector<HTMLElement>('.lb');
         if (st) (st as HTMLElement).style.height = `${STEM + L.lift}px`;
         if (lb) lb.style.transform = L.dx ? `translateX(${L.dx.toFixed(1)}px)` : '';   // 옆으로 비킨 이름표 · 줄기는 로봇 위 그대로
@@ -395,7 +430,7 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, line
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
-    return () => { live = false; putLines.current = null; goHome.current = null; flyTo.current = null; canvas.removeEventListener('pointerdown', grab, true); canvas.removeEventListener('wheel', grab, true); cancelAnimationFrame(raf); ctl.dispose(); r.dispose(); };
+    return () => { live = false; putLines.current = null; goHome.current = null; flyTo.current = null; zoomTo.current = null; canvas.removeEventListener('pointerdown', grab, true); canvas.removeEventListener('wheel', grab, true); cancelAnimationFrame(raf); ctl.dispose(); r.dispose(); };
   }, []);
   useEffect(() => { putLines.current?.(lineNow.current, marksNow.current); }, [lineKey]);   // eslint-disable-line react-hooks/exhaustive-deps
   const icon = (f: TileFacts): ReactNode => (GROUP['경고'](f) ? ic(13, IC.warn, '#ff4d4f') : f.sim ? ic(13, IC.box, '#4c9bff') : f.lostNow ? ic(13, IC.wifi, '#f2b705') : f.charging ? ic(13, IC.bolt, 'var(--u5-ok)') : null);   // 시안 K-04 충전 = 번개
@@ -413,12 +448,14 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, line
     const b = m.getBoundingClientRect(), k = m.offsetWidth ? b.width / m.offsetWidth : 1;   // 무대 배율(좁은 화면은 무대를 줄여 그림 · 이름표 transform 은 무대 px)
     return robotAt(m, (e.clientX - b.left) / (k || 1), (e.clientY - b.top) / (k || 1));
   };
+  // 이름표 누름: 혼자인 이름표 = 로봇 탭 · 묶음 이름표(data-grp) = 그 묶음으로 다가감
+  const tagPress = (el: HTMLElement, id: string) => { if (el.dataset.grp) zoomTo.current?.(id); else open(id); };
   return <div className="big st3" ref={box} data-from-mini={from ? '' : undefined} data-focus={focus || undefined}
     data-routes={new Set(lines.map((l) => l.id)).size} data-overlaps={marksAt.length} data-lines={show ? 'on' : 'off'}>
     <canvas id="site" ref={cv} aria-label="현장 3D" onPointerDown={(e) => { down.current = { x: e.clientX, y: e.clientY }; }}
       onClick={(e) => { if (e.detail >= 2) return; const id = hit(e); first.current = id; if (id) controlPick.set(id); }} onDoubleClick={(e) => { const id = first.current ?? hit(e); first.current = null; if (id) open(id); }}></canvas>
     <div className="mks" ref={marks}>{all.map((f) => { const k = tone(f); return <div key={f.x.id} className={`mk3 ${k === 'bad' ? 'r' : k === 'link' ? 'o' : k === 'rest' ? 'sim' : ''}${f.x.id === sel ? ' sel' : ''}`} data-n={f.x.name} data-r3={f.x.id} style={{ display: 'none' }}
-      role="button" tabIndex={0} aria-pressed={f.x.id === sel} title="로봇 탭에서 열기" onClick={() => open(f.x.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(f.x.id); } }}><span className="lb">{icon(f)}<span translate="no">{f.x.name}</span><small>{sub(f)}</small></span><i></i></div>; })}</div>
+      role="button" tabIndex={0} aria-pressed={f.x.id === sel} title="로봇 탭에서 열기" onClick={(e) => tagPress(e.currentTarget, f.x.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tagPress(e.currentTarget, f.x.id); } }}><span className="lb">{icon(f)}<span translate="no">{f.x.name}</span><small>{sub(f)}</small><b data-more></b></span><i></i></div>; })}</div>
     <span className="g dk ov" style={{ left: '14px', bottom: '14px' }}>{ic(14, IC.box)}실시간 3D · 끌어서 돌리기 · 휠 확대</span>
     {home && <span className="g dk ov" style={{ right: '14px', top: '14px', cursor: 'pointer' }} role="button" tabIndex={0} data-home onClick={home} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); home(); } }}>{ic(14, IC.undo)}전체 보기</span>}
   </div>;

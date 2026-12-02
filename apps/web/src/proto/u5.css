@@ -225,6 +225,10 @@
 .u5 .mk3 .lb{display:flex;align-items:center;gap:6px;height:26px;padding:0 9px;border-radius:8px;font-size:12.5px;font-weight:800;white-space:nowrap;color:#fff;
  background:rgba(8,10,12,.74);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(4px)}
 .u5 .mk3 .lb small{font-size:11.5px;font-weight:600;color:var(--mu2)}
+/* 묶음 이름표(팀장 12/02 15:20): 겹친 로봇은 머리 하나로 「K-08 외 9」 · 상태 덧말은 빼고 「외 n」 만 덧말 결로 */
+.u5 .mk3 .lb [data-more]{display:none;font-size:11.5px;font-weight:600;color:var(--mu2)}
+.u5 .mk3[data-grp] .lb small{display:none}
+.u5 .mk3[data-grp] .lb [data-more]{display:inline}
 .u5 .mk3 i{display:block;width:1px;height:16px;background:linear-gradient(rgba(255,255,255,.55),rgba(255,255,255,0))}
 .u5 .mk3.r .lb{border-color:rgba(255,77,79,.7)}
 .u5 .mk3.o .lb{border-color:rgba(242,183,5,.6)}
@@ -293,7 +297,7 @@
 .proto.light .u5 .cv{background:radial-gradient(120% 95% at 50% 78%,#FFFFFF 0%,#F6F7F6 55%,#DCE0DE 100%);box-shadow:inset 0 0 0 1px #DCE0DE}
 .proto.light .u5 .cv.st{background:radial-gradient(260px 180px at 50% 45%,#FFFFFF,#F6F7F6 75%)}
 .proto.light .u5 .mk3 .lb{color:#1F2421;background:rgba(255,255,255,.92);border-color:#DCE0DE}
-.proto.light .u5 .mk3 .lb small{color:#5E6662}
+.proto.light .u5 .mk3 .lb small,.proto.light .u5 .mk3 .lb [data-more]{color:#5E6662}
 .proto.light .u5 .mk3 i{background:linear-gradient(rgba(31,36,33,.45),rgba(31,36,33,0))}
 .proto.light .u5 .mk3.r .lb{border-color:#E04A2F}
 .proto.light .u5 .mk3.o .lb{border-color:#D9A21F}
