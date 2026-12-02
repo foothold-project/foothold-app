@@ -999,7 +999,7 @@ describe('관제 탭', () => {
   });
   it('구독하지 않는 로봇(summary)도 관절값이 오면 관절을 먼저 쓴다(갈래로 막지 않음)', () => {
     expect(u5Src).not.toMatch(/summary \? null : jointsNow/);
-    expect(u5Src).toMatch(/q: lerp\(jointsNow\(id\), rt\.now\(\)\)/);
+    expect(u5Src).toMatch(/\.\.\.poseNow\(id\)/);   // 큰 보기와 같은 poseNow(12/03)
   });
   // 팀장 20:55: Go2 X 가 일어섰는데 앉아 있게 그려졌다(잠금 상태 = 엎드림이 관절 · 자세 보고보다 앞섬) → 관절 > 자세 보고 > 상태 > 선 자세
   it('자세 순서: 서버 관절이 오면 관절 · 없으면 자세 보고(STANDING 이면 잠금이어도 서 있음) · 보고도 없을 때만 상태(잠금 = 엎드림)', () => {

@@ -62,7 +62,7 @@ import { robotFail } from '../settings';
 import { DRIVE_BLOCKED } from '../fleet';
 import { Empty as EmptyCard } from '../../empty';
 import { attOf, legMode, mapPose, mount, type Go2Api, type MapPose, type Odom, type PadKind, type StageView } from './go2view';
-import { WALK_MIN_SPEED, jointLerp, jointsNow, tiltNow } from '../../proto/u5';
+import { WALK_MIN_SPEED, poseNow } from '../../proto/u5';
 import { REAR_DIST, tiles as tileGl, type TileLook, type TileRay } from '../../proto/tileview';
 import { RearBack } from '../../rearback';
 import { ORBIT0, dragOrbit, orbitBack, type Orbit3 } from '../../orbit3';
@@ -538,12 +538,11 @@ function RearCam({ r, b, site, cyber, down, walk, pick }: { r: Robot; b: Board; 
   const user = useRef<Orbit3>(ORBIT0), back = useRef(false), held = useRef(false), last = useRef(performance.now()), [moved, setMoved] = useState(false), home = useRef(() => {});
   useEffect(() => {
     const el = ref.current; if (!el) return undefined;
-    const lerp = jointLerp();
     const bake = (d: number) => { user.current = { ...user.current, az: user.current.az + d }; };
     const off = tileGl().add(el, () => {
       const now = performance.now(), dt = Math.min(0.1, (now - last.current) / 1000); last.current = now;
       if (back.current) { user.current = reducedMotion() ? ORBIT0 : orbitBack(user.current, dt); if (user.current === ORBIT0) back.current = false; }
-      return { ...look.current, q: lerp(jointsNow(id), rt.now()), tilt: tiltNow(id), orbit: user.current, hold: held.current, bake };
+      return { ...look.current, ...poseNow(id), orbit: user.current, hold: held.current, bake };
     });
     const hand = dragOrbit(el, () => user.current, (u) => { back.current = false; held.current = true; user.current = { ...user.current, ...u }; setMoved(true); });
     home.current = () => { held.current = false; back.current = true; hand.clear(); setMoved(false); };

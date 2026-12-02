@@ -18,6 +18,7 @@ import { ownerName, robotStatus, runOn, type Robot, batPct } from '../fake';
 import { GAITS } from '../gait';
 import { pickInfo } from '../go2status';
 import { JOINTS, REPORT_STALE_MS, go2Pose, jointName as legName } from '../go2model';
+import { tweenQuat } from '../screens/u4/go2view';
 import { stageOn, vh } from '../stage';
 import { fleetKind, fleetOrder, robotKind, stageOf, type Urgent } from '../fleetorder';
 import { rt, useRt } from '../rt';
@@ -182,6 +183,26 @@ export function jointLerp() {
     return blend(t);
   };
 }
+/** 관절 · 기울기가 빠졌을 때 마지막 값을 붙드는 시간(ms · 12/03 팀장 04:35 「다리를 갑자기 오므리거나 순간 튐」). 서버 state 가 1 초 넘게 묵으면(부하 54/64)
+ *  jointsNow 가 null 이 되어 걷기 기록 · 선 자세로 바로 바뀌었다가 값이 오면 다시 튀었다. 이 안에서는 마지막 자세 그대로, 넘으면 놓음(poseBody 가 갈래 전환을 보간) */
+export const JOINT_HOLD_MS = 5000;
+const LEVEL = [1, 0, 0, 0];
+/** 관절 12 · 몸 기울기(wxyz)를 같은 시계로 잇고, 빠지면 JOINT_HOLD_MS 동안 마지막 값 유지(기본 자세로 되돌리지 않음). 실기 · 데모 · 시뮬 같은 규칙 */
+export function poseTrack() {
+  let lerp = jointLerp(), tw = tweenQuat(300), last: { q: number[]; tilt: number[]; at: number } | null = null;
+  const reset = () => { lerp = jointLerp(); tw = tweenQuat(300); last = null; };
+  return (q: number[] | null, tilt: number[] | null, t: number): { q: number[] | null; tilt: number[] | null } => {
+    if (last && t - last.at > JOINT_HOLD_MS) reset();
+    if (q) last = { q, tilt: tilt ?? LEVEL, at: t };
+    if (!last) return { q: null, tilt: null };
+    return { q: lerp(last.q, t), tilt: tw(last.tilt, t) };
+  };
+}
+const TRACKS = new Map<string, ReturnType<typeof poseTrack>>();
+/** 로봇마다 하나(관제 타일 · 로봇 탭 큰 보기가 같은 값을 그림) */
+export const poseNow = (id: string) => { let f = TRACKS.get(id); if (!f) { f = poseTrack(); TRACKS.set(id, f); } return f(jointsNow(id), tiltNow(id), rt.now()); };
+/** 시험 사이 비움 */
+export const resetPoseTracks = () => TRACKS.clear();
 /** 관절이 없을 때 엎드림으로 그릴지: 자세 보고(posture) 가 먼저 · 보고가 없을 때만 상태(잠금 · 오류) · 충전 중은 엎드림.
  *  순서 = 관절 > 자세 보고 > 상태 > 선 자세(팀장 20:55 «Go2 X 가 일어섰는데 앉아 있게 그려진다») */
 export const lying = (f: Pick<TileFacts, 'x' | 'act' | 'charging'>) => {
@@ -365,7 +386,7 @@ function Cv({ f, front, hotMap, boards, lockInFlag, compact = false }: { f: Tile
   const id = f.x.id;
   // 서버 관절은 그릴 때마다 새로 읽어 보간한다(같은 화면 값이면 다시 그리지 않아도 관절은 바뀜 · 1 초 넘게 묵으면 버림).
   // 구독하지 않는 로봇(unknown 'summary')은 state 가 오지 않아 jointsNow 가 null = 걷기 기록. 관절값이 오면 그 갈래와 상관없이 관절이 먼저
-  useEffect(() => { if (!ref.current) return undefined; const lerp = jointLerp(); return tileGl().add(ref.current, () => ({ ...look.current, q: lerp(jointsNow(id), rt.now()), tilt: tiltNow(id) })); }, []);
+  useEffect(() => { if (!ref.current) return undefined; return tileGl().add(ref.current, () => ({ ...look.current, ...poseNow(id) })); }, []);   // 큰 보기와 같은 poseNow(12/03)
   const go2 = JSON.stringify({ walk: f.walk, glow: !f.sim, pin: !f.sim, hot: hotMap, cyber: f.sim, scene: v.pose ? 'site' : 'dots', yaw: v.front ? 0 : 'back', dist: v.front ? FRONT_DIST : REAR_DIST, ...(pad && !v.pose ? { pad } : {}), ...(down ? { pose: 'down' } : {}), floor: 0.5 });
   const showFront = v.front;
   return <div style={compact ? undefined : { height: '222px' }} className={showFront ? 'cv st' : 'cv'} data-face={showFront ? 'front' : 'live'}>
