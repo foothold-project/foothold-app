@@ -16,7 +16,7 @@ import { demoReset } from '../screens/demoscan';
 import { PhoneScan } from '../screens/phonescan';
 import type { Place } from '../screens/maps';
 import { FakeWS, state } from './fakeWs';
-import { COV, CovGrid, MOCK_WHY, covFromMap, plyText } from '../screens/u7/mockscan';
+import { COV, CovGrid, MOCK_WHY, covFromMap, fitOf, plyText } from '../screens/u7/mockscan';
 const scanAddr = async (f = 'f1') => { const was = location.href; history.replaceState(null, '', `#/map/scan/${f}`); act(() => { dispatchEvent(new HashChangeEvent('hashchange', { oldURL: was, newURL: location.href })); }); await flush(); };
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -159,6 +159,11 @@ describe('모의 스캔 · 계산', () => {
     expect(area).toBeGreaterThan(1.6 * 1.6 * 0.8);
     expect(area).toBeLessThan(2.1 * 2.1);
     expect(covFromMap({ width: W, height: W, resolution: 0.1, origin: [0, 0, 0] }, null).coverage).toBeNull();
+    // 3 차: 위에서 본 점구름 칸 맞춤 = 층(벽) 범위 x 1.0 ~ 3.1 · y 0.9 ~ 3.0 m · 둘레 여백 MARGIN 없이(격자 칸 반올림 COV 안)
+    const f = fitOf(g);
+    expect(f.x0).toBeCloseTo(1.0, 5); expect(f.y0).toBeCloseTo(0.9, 5);
+    expect(f.x1).toBeGreaterThanOrEqual(3.1 - 1e-9); expect(f.x1).toBeLessThan(3.1 + COV);
+    expect(f.y1).toBeGreaterThanOrEqual(3.0 - 1e-9); expect(f.y1).toBeLessThan(3.0 + COV);
   });
 });
 

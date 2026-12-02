@@ -119,6 +119,11 @@ export function covFromMap(v: Pick<MapVersion, 'width' | 'height' | 'resolution'
   return new CovGrid(x0, y0, w, h, floor);
 }
 
+/** 위에서 본 점구름 칸을 맞출 층 범위: 격자(벽 범위 + 둘레 MARGIN)에서 MARGIN 을 덜어 벽 범위만(여백 3 m 씩이 칸을 작게 만들었음 · 모의 스캔 3 차) */
+export function fitOf(c: Pick<CovGrid, 'x0' | 'y0' | 'w' | 'h'>): Fit {
+  return { x0: c.x0 + MARGIN, y0: c.y0 + MARGIN, x1: c.x0 + c.w * COV - MARGIN, y1: c.y0 + c.h * COV - MARGIN };   // covFromMap 격자는 늘 벽 범위 + 둘레 MARGIN
+}
+
 /** 점구름 → ASCII PLY(x y z · 지도 좌표 m). 지도 후보 받기 */
 export function plyText(xyz: ArrayLike<number>, n: number) {
   const rows: string[] = [];
@@ -230,8 +235,8 @@ export function useMockScan(robot: string, floor: string, list: MapVersion[] | n
   const pic = useMemo<SlamPic>(() => ({ xyz: x.acc.xyz, n: x.acc.n, ver: x.acc.ver, patches: x.patches, tver: tick, pose: x.last, gap: false, frame: 'map' }), [tick]);   // eslint-disable-line react-hooks/exhaustive-deps
   // 오른쪽 점구름 칸 = 로봇 탭 라이다 보기와 같은 그리개(LidarMap · 점 · 높이 색)에 넣을 판(지도 좌표 · 자리 z = 바닥 + 0.3 = simsense 와 같은 짝)
   const cloud = useMemo<DriveFeed>(() => ({ state: 'live', why: '', at: Infinity /* 쌓은 점 = 받는 판이 아니라 묵어도 흐리지 않음(LidarMap feedTone) */, seq: x.acc.ver, img: '', xyz: x.acc.xyz, n: x.acc.n, frame: 'map', truncated: false, ver: x.acc.ver, range: null, pose: x.last }), [tick]);   // eslint-disable-line react-hooks/exhaustive-deps
-  /** 위에서 본 점구름을 맞출 범위 = 덮인 칸 격자(지도판 벽 범위 + MARGIN) */
-  const c = x.cov, fit = useMemo<Fit | undefined>(() => (c ? { x0: c.x0, y0: c.y0, x1: c.x0 + c.w * COV, y1: c.y0 + c.h * COV } : undefined), [c]);
+  /** 위에서 본 점구름을 맞출 범위 = 층 범위(지도판 벽 범위 · 덮인 칸 격자에서 MARGIN 을 뺀 것). 쌓인 점이 아니라 층이라 걷는 동안 흔들리지 않음 */
+  const c = x.cov, fit = useMemo<Fit | undefined>(() => (c ? fitOf(c) : undefined), [c]);
   const stat: MockStat = { t: x.t, dist: x.dist, pts: x.acc.n, cov: x.cov?.coverage ?? null, kept: x.kept };
   return { phase, why, stat, pic, cloud, fit, v, trail: x.trail, start: () => { if (!why) setPhase('run'); }, pause: () => setPhase('paused'), resume: () => setPhase('run'), finish, reset, download };
 }
