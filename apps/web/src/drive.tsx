@@ -901,7 +901,7 @@ function CamView({ fs, c, r, small, bright }: { fs: Fs | null; c: Ctx; r: Robot;
   const [C, setC] = useState<PhoneCamT | null>(() => phoneCam), want = PHONE_V4.on && !!fs && !!r.sim && !hasPicture(fs.rgb);
   useEffect(() => { if (want && !C) import('./screens/u4/robotu4').then((m) => { phoneCam = m.PhoneCam; setC(() => m.PhoneCam); }, () => {}); }, [want]);   // eslint-disable-line react-hooks/exhaustive-deps
   const v = <Video fs={fs} small={small} bright={bright} />;
-  return want && C ? <div className="dv-video p4-simcam" style={{ position: 'absolute', inset: 0 }} data-u1-camera-sim><C c={c} r={r} none={v} /></div> : v;
+  return want && C ? <div className="dv-video p4-simview" style={{ position: 'absolute', inset: 0 }} data-u1-camera-sim><C c={c} r={r} none={v} /></div> : v;
 }
 function MapView({ fs, big, site }: { fs: Fs | null; big?: boolean; site?: { c: Ctx; r: Robot } }) {
   const Mini = useSiteMini(!!fs && !big && !!site);

@@ -7,6 +7,7 @@
 // 위치 인식은 점 색만(글은 app-lx 기준값 대기 · mai 11/30 17:58). 이 파일은 주행 명령을 만들지 않는다.
 // 시안 밖(같은 결로 새로 그림): 시작 전 칸(층 고르기 · 스캔 시작, 시안 .dlg), 오른쪽 «취소» · «닫기»(시안 .col 단추), 상태 · 오류 한 줄(u142.app.css)
 // 취소 = PC 스캔 화면과 같은 확인(한 번 더 누름 「버리고 취소」 · CANCEL_LABEL · CANCEL_YES) · 같은 slam/cancel · 끝나면 같은 글 「취소함」(W148)
+import { PHONE_V4 } from '../menu';
 import { useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
 import { batPct, lost } from '../fake';
 import type { MappingProgress } from '../../../contracts/ts';
@@ -41,6 +42,8 @@ const STATE_TEXT: Partial<Record<MappingProgress['status'], string>> = {
 // CANCELLED 는 상태 줄이 아니라 취소한 그 화면에 섬 「취소함」 을 TOAST_MS 동안(PC u7/scan 과 같음 · W150)
 /** 고르기 칸이 떠 있는 동안 조회 간격(다른 기기가 그 로봇 스캔을 시작하면 고르기 대신 그 세션 · mai 04:44 · W150) */
 const PICK_POLL_MS = 2000;
+/** 4 판 저장 섬(시안 sc3): 「<층> 지도를 저장했습니다. PC 지도 탭에서 다듬을 수 있습니다.」 */
+const savedLine = (floor: string) => `${floor} 지도를 저장했습니다. PC 지도 탭에서 다듬을 수 있습니다.`;
 export const SCAN_HINT = '시작한 뒤 조종 화면으로 로봇을 천천히 움직이고, 다 돌면 스캔 끝내기를 누릅니다.';
 
 const Ic = ({ s, children }: { s: number; children: ReactNode }) => <svg className="ic" viewBox="0 0 24 24" style={{ width: `${s}px`, height: `${s}px` }} aria-hidden="true">{children}</svg>;
@@ -170,7 +173,7 @@ export function PhoneScan({ user, robot, places, cancel, close, choose, over }: 
   if (!mine) return <ScanFrame robot={robot} side={side} over={over}><ScanNextDlg robot={robot} close={over ? close : undefined} /></ScanFrame>;
   const walk = p && !nost ? WALK.filter(([k]) => ok(p[k])) : [];
   const lioRe = lioSeen && (p!.status === 'RUNNING' || p!.status === 'UNKNOWN' || p!.status === 'STARTING');   // Point-LIO 재시작: 그 스캔이 끝날 때까지 이 한 줄(W123)
-  const said = lioRe ? LIO_RESTART : nost ? notStartedLine(prog!) : prog ? (prog.status === 'FAILED' ? failText(prog) : prog.status === 'UNKNOWN' ? plainReason(prog.reason ?? '') || '로봇 상태를 확인하지 못했습니다. 끝내거나 취소하세요.' : STATE_TEXT[prog.status]) : null;
+  const said = lioRe ? LIO_RESTART : nost ? notStartedLine(prog!) : prog ? (prog.status === 'FAILED' ? failText(prog) : prog.status === 'UNKNOWN' ? plainReason(prog.reason ?? '') || '로봇 상태를 확인하지 못했습니다. 끝내거나 취소하세요.' : prog.status === 'SAVED' && PHONE_V4.on ? savedLine(placeName(places.find((x) => x.floor.id === prog.floor_id), lang)) : STATE_TEXT[prog.status]) : null;
   const end = p && !nost && (p.status === 'RUNNING' || p.status === 'UNKNOWN' || p.status === 'FAILED');
   const bad = nost || (!lioRe && !!prog && (prog.status === 'FAILED' || prog.status === 'UNKNOWN'));
   const shown = msg || (down ? '' : poll);   // 서버 끊김 중 조회 실패 글은 앱 한 줄이 말함

@@ -20,6 +20,7 @@ import { VoiceGuide } from './voice-guide';
 import { NotificationPreferences } from './notification-preferences';
 import { Crowd, Network, ONLY_ADMIN, Pager, Why, grow, md, orAbsent, useLoad, when as whenAt } from './field-settings';
 import { GAITS } from '../gait';
+import { P4Head, P4I, P4Icon } from './phonev4';
 
 /** 서버가 값을 주지 않은 칸: 회색 「기본값」 하나(서버가 따로 정하지 않아 기본값이 적용됨 · 까닭 글 없음 · W125 P1 · 팀장 빈 칸 규칙 11/30 21:32) */
 const NO_VALUE = '기본값';
@@ -44,6 +45,20 @@ const GROUPS = [
   ['기기', [['sys', '시스템']]],
 ] as const satisfies readonly (readonly [string, readonly (readonly [string, string, boolean?, boolean?])[]])[];
 type Tab = (typeof GROUPS)[number][1][number][0];
+/** 폰 흐름 4 판 설정 왼쪽 줄(시안 set1 · set2 setNav 그대로): 나(계정 · 알림 · 밝기) · 현장(사용자와 권한 · 현장 연결) · 로봇과 안전(로봇). 밝기 = 「표시」 칸 */
+const GROUPS_V4 = [
+  ['나', [['acct', '계정'], ['alert', '알림'], ['view', '밝기']]],
+  ['현장', [['users', '사용자와 권한', true, true], ['net', '현장 연결']]],
+  ['로봇과 안전', [['robot', '로봇']]],
+] as const satisfies readonly (readonly [string, readonly (readonly [Tab, string, boolean?, boolean?])[]])[];
+const V4_IC: Partial<Record<Tab, JSX.Element>> = {
+  acct: <><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>,
+  alert: <><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></>,
+  view: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>,
+  users: <><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></>,
+  net: <path d="M12 20h.01M2 8.82a15 15 0 0 1 20 0M5 12.86a10 10 0 0 1 14 0M8.5 16.43a5 5 0 0 1 7 0" />,
+  robot: P4I.dog,
+};
 /** 서버 값이 없는 항목: 이름 + 까닭 한 줄. 켜고 끄는 척하는 칸은 두지 않는다 */
 const Later = ({ items, label }: { label: string; items: [string, string][] }) => <section className="lv-card" aria-label={label}>
   {(items.length > 1 || items[0][0] !== label) && <h2>{label}</h2>}
@@ -57,20 +72,21 @@ export const SIM_MODELS = [['nvidia-demo', '기본 걷기'], ['ame2-demo', 'AME-
 
 /** 로봇이 0대여도 열리는 탭이라 Ctx 전체가 아니라 필요한 것만 받는다. 고른 탭은 화면 상태(주소 #해시 아님).
  *  묶음은 늘 그려 두고 hidden 으로만 숨긴다. 탭을 바꿔도 쓰던 칸·한 번만 보이는 임시 비밀번호가 사라지지 않게 */
-export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> & { only?: string[] }) {
+export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> & { only?: string[]; /** 폰 4 판 한 페이지(‹ = 홈) */ v4?: { home: () => void; light: boolean } }) {
+  const GROUPS_ = (c.v4 ? GROUPS_V4 : GROUPS) as unknown as typeof GROUPS;
   const admin = c.user.role === 'ORG_ADMIN', [tab, setTab] = useState<Tab>('acct'), org = useOrg(c.cancel), light = useTheme()[1];
   const [voiceGuide, setVoiceGuide] = useState(false);
   const guideEntry = useRef<HTMLButtonElement>(null);
   const go = (id: Tab) => { setVoiceGuide(false); setTab(id); };
   // 폰 판(!only): 서버 값이 없어 보일 것이 없는 「시스템」 묶음은 뺌(빈 묶음 · 「서버 값이 아직 없습니다」 개발자 말 없음 · W187)
   const shown = (id: string) => !!c.only || id !== 'sys';
-  const TABS = GROUPS.flatMap(([, ts]) => ts.filter((t) => (admin || !t[2]) && shown(t[0])).map(([id, name]) => [id, name] as [Tab, string]));
+  const TABS = GROUPS_.flatMap(([, ts]) => ts.filter((t) => (admin || !t[2]) && shown(t[0])).map(([id, name]) => [id, name] as [Tab, string]));
   // 탭 목록 키(WAI-ARIA tabs): ←/→ 앞뒤(끝에서 돌아감), Home/End 처음·끝 — 고르면서 초점도 옮긴다
   // 고른 항목을 보이는 곳으로(좁은 화면 가로 한 줄에서 밖에 있던 항목). 처음 열 때는 밀지 않는다
   const first = useRef(true);
   useEffect(() => { if (first.current) { first.current = false; return; } document.getElementById(`st-t-${tab}`)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }, [tab]);
   // 운영자의 화살표 · Home · End 는 «총괄만» 항목을 건너뛴다 (누르면 열리기는 함)
-  const KEYS = GROUPS.flatMap(([, ts]) => ts.filter((t) => (admin || !t[3]) && shown(t[0])).map(([id]) => id as Tab));
+  const KEYS = GROUPS_.flatMap(([, ts]) => ts.filter((t) => (admin || !t[3]) && shown(t[0])).map(([id]) => id as Tab));
   const key = (e: KeyboardEvent) => {
     // 눌러서 연 «총괄만» 항목에서도 화면 순서대로 앞뒤를 찾는다
     const at = (id: Tab) => TABS.findIndex(([t]) => t === id), p = at(tab);
@@ -97,10 +113,10 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
     {card({ id: 'siminput', model: m, label: '조종 입력 · 시뮬 임무', fields: SIM_INPUT })}
     {card({ id: 'simview', model: m, label: '표시', fields: SIM_VIEW })}
   </div>;
-  return <div className="st">
+  const page = <div className="st">
     {!c.only && <div className="st-tabs st-side" role="tablist" aria-label="설정 묶음" onKeyDown={key}>
-      {GROUPS.filter(([, ts]) => ts.some((t) => shown(t[0]))).map(([g, ts]) => <Fragment key={g}><span className="st-group" aria-hidden="true" data-st-group>{g}</span>
-        {ts.filter((t) => (admin || !t[2]) && shown(t[0])).map(([id, name, , only]) => <button key={id} type="button" role="tab" id={`st-t-${id}`} aria-controls={`st-p-${id}`} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => go(id)}>{name}{only && <span className="st-only" aria-hidden="true">총괄만</span>}</button>)}
+      {GROUPS_.filter(([, ts]) => ts.some((t) => shown(t[0]))).map(([g, ts]) => <Fragment key={g}><span className="st-group" aria-hidden="true" data-st-group>{g}</span>
+        {ts.filter((t) => (admin || !t[2]) && shown(t[0])).map(([id, name, , only]) => <button key={id} type="button" role="tab" id={`st-t-${id}`} aria-controls={`st-p-${id}`} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => go(id)}>{c.v4 && V4_IC[id] && <P4Icon s={16}>{V4_IC[id]!}</P4Icon>}{name}{only && <span className="st-only" aria-hidden="true">총괄만</span>}</button>)}
       </Fragment>)}
     </div>}
     <div className="st-body">
@@ -145,7 +161,7 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
         <VoiceGuide />
       </section>}
     </>)}
-    {panel('view', <>
+    {panel('view', c.v4 ? <ThemeCardV4 /> : <>
       <ThemeCard />
       <LanguageCard />
     </>)}
@@ -153,6 +169,11 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
     {c.only && panel('sys', <Later label="시스템" items={[['서버 · 앱 정보', '서버 주소 · 버전 · 점검 결과는 아직 받을 수 없습니다.']]} />)}
     </div>
   </div>;
+  if (!c.v4) return page;
+  return <section className={`p4 p4-set${c.v4.light ? ' L' : ' D'}`} aria-label="설정" data-p4="settings">
+    <P4Head back={c.v4.home} label="홈으로" title={<h1>설정</h1>} right={<span className="p4-me"><i>{c.user.name.slice(0, 1)}</i>{c.user.name}</span>} />
+    <div className="p4-body">{page}</div>
+  </section>;
 }
 
 type VoiceOutputMode = 'body' | 'app';
@@ -202,6 +223,22 @@ function ThemeCard() {
     </div>
     <p className="st-note">이 기기에만 기억 · 메뉴의 밝기와 같은 값</p>
   </section>;
+}
+
+/** 4 판 밝기(시안 set2): 밝음 · 어둠 · 기기 따라 세 칸 · 고른 칸 = 초록 테 · 값은 theme setThemePref(메뉴 밝기와 같은 값) */
+const V4_THEMES = [['light', '밝음', V4_IC.view!], ['dark', '어둠', <path key="m" d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />], ['system', '기기 따라', <><rect key="r" x="7" y="2" width="10" height="20" rx="2" /><path key="l" d="M11 18h2" /></>]] as const;
+function ThemeCardV4() {
+  const [p] = useTheme();
+  return <div className="p4-theme">
+    <b className="p4-sh">화면 밝기</b>
+    <span className="p4-mu p4-small b">로그인부터 조종까지 모든 화면이 같은 밝기로 바뀝니다. 이 폰에만 기억합니다.</span>
+    <div className="p4-thg" role="radiogroup" aria-label="화면 밝기 고르기">
+      {V4_THEMES.map(([v, name, ic]) => <button key={v} type="button" role="radio" aria-checked={p === v} className={`p4-thc${p === v ? ' on' : ''}`} data-theme-pick={v} onClick={() => setThemePref(v)}>
+        <span className={`p4-thp t-${v}`}><i /><i /></span>
+        <span className="p4-row p4-thn"><P4Icon s={15}>{ic}</P4Icon>{name}<span className="p4-sp" />{p === v && <span className="p4-thk"><P4Icon s={15}>{P4I.check}</P4Icon></span>}</span>
+      </button>)}
+    </div>
+  </div>;
 }
 
 function LanguageCard() {

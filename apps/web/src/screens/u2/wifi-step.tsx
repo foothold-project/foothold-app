@@ -58,10 +58,15 @@ type Props = {
   skip?: () => void;
   finish?: () => void;
   linked?: (status: PairingOfferStatus, signal: AbortSignal) => void | Promise<void>;
+  /** 폰 4 판 등록 화면 「순서」 줄이 지금 단계를 알도록(form · issuing · waiting …) */
+  onPhase?: (phase: View['phase']) => void;
 };
 
-export function WifiStep({ cancel, robotId, phone, skip, finish, linked }: Props) {
+export function WifiStep({ cancel, robotId, phone, skip, finish, linked, onPhase }: Props) {
   const [view, setView] = useState<View>({ phase: 'form' });
+  const phaseOut = useRef(onPhase);
+  phaseOut.current = onPhase;
+  useEffect(() => { phaseOut.current?.(view.phase); }, [view.phase]);
   const [wired, setWired] = useState(false), [show, setShow] = useState(false);
   const [invalid, setInvalid] = useState<'ssid' | 'psk' | null>(null), [clock, setClock] = useState(Date.now);
   const fieldId = useId();

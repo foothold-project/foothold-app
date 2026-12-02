@@ -1,6 +1,7 @@
 import { beforeAll, beforeEach, vi } from 'vitest';
 import { preloadLater } from '../later';
 import { FakeWS } from './fakeWs';
+import { PHONE_V4 } from '../menu';
 
 // 시험마다 새 가짜 WebSocket(unstubAllGlobals 뒤에도 다시 끼운다)
 beforeEach(() => { FakeWS.all = []; vi.stubGlobal('WebSocket', FakeWS); });
@@ -12,6 +13,10 @@ beforeEach(() => { (globalThis as { __fhMapMemoReset?: () => void }).__fhMapMemo
 // 폰 로봇 연결 목록의 시뮬 시작 카드(drive.tsx phoneSimForTest): 앱에서는 뺐고(mai 11/30 17:58 · 폰 범위 = 내 로봇) 그 카드를 거쳐 시뮬로 가는 옛 시험만 연다.
 // 앱 빌드는 MODE 가 'test' 가 아니라 이 전역을 보지 않는다. 카드가 없는 실제 꼴은 phonesim.test.tsx 가 끄고 본다
 (globalThis as { __fhPhoneSim?: boolean }).__fhPhoneSim = true;
+
+// 폰 흐름 4 판(menu PHONE_V4 · 앱은 켬): 옛 폰 흐름(첫 화면 = 조종 · 떠 있는 카드 등록 · 기록 · 설정)을 지키는 시험은 끈 채로 돈다.
+// 4 판 화면은 phonev4*.test.tsx 가 그 안에서 켜고 본다(시험마다 다시 끔)
+beforeEach(() => { PHONE_V4.on = false; });
 
 // SCEN-NODE-PREVIEW: React Flow(시나리오 노드 보기)가 쓰는 브라우저 기능 — jsdom 에 없을 때만 최소 대역
 const g = globalThis as Record<string, unknown>;

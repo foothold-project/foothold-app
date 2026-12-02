@@ -710,7 +710,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
         : phone && scan && tab === 'drive' && !open ? <ScanPanel key={user.id} user={user} robots={robotsFor(user, robots)} close={() => setScan(false)} cancel={cancel} />   // ⋯ 지도 스캔(u14_2) · 스캔은 담당 무관 실기 전부(서버 2348eab9)
         : borrow && !open ? <BorrowRequest robot={borrow} back={() => go('drive')} />
         : phone && tab === 'drive' && !open ? <Connect user={user} robots={pool} borrowable={borrowable} go={go} refresh={refresh} cancel={cancel} phone={phone} logout={logout} />
-        : tab === 'settings' ? phone ? <Settings key={user.id} user={user} setMe={setMe} refresh={refresh} cancel={cancel} />
+        : tab === 'settings' ? phone ? <Settings key={user.id} user={user} setMe={setMe} refresh={refresh} cancel={cancel} v4={v4 ? { home: () => go('home'), light } : undefined} />
           : <SettingsU9 key={user.id} user={user} setMe={setMe} refresh={refresh} cancel={cancel} logout={logout} initial={sub === 'crowd' ? 'crowd' : undefined} online={pool.filter((r) => r.online).length} total={pool.length} />   // PC = 시안 u9   // 로봇 목록이 바뀌어도 다시 그리지 않음(한 번만 보이는 토큰 칸 유지)
         : tab === 'terrain' ? <Terrain />   // 로봇과 무관 — 로봇 0대여도, 로봇을 바꿔도 다시 그리지 않음
         : tab === 'fleet' && !phone && !pcBoard.on ? <RobotTab key={user.id} c={ctx} user={user} refresh={refresh} cancel={cancel} />   // 목록이 비거나 채워져도 로봇 추가 창을 유지
