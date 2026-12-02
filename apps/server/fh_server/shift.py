@@ -1,7 +1,12 @@
 """근무조 · 대기조 교대와 대신 맡기 (팀장 12/03 03:46 「근무조, 대기조 번갈아가면서」).
 
 교대
-- 조직 설정 shift_change_times = [주간 시작, 야간 시작] (현장 벽시계, 기본 06:30 · 18:30). 빈 목록이면 교대 없음.
+- 조직 설정 shift_change_times = [주간 시작, 야간 시작] (현장 벽시계, 기본 07:00 · 19:00). 빈 목록이면 교대 없음.
+  정본 /home/jay/data/foothold/SCENARIO-MISSIONS-1202.md 「주간조 07:00–19:00, 야간조 19:00–다음 날 07:00」.
+- 교대 전 shift_handover_min 분 (기본 30, 정본 06:30–07:00 · 18:30–19:00 「새 순찰 시작 보류 · 인계」) 동안
+  교대에 드는 로봇의 새 예약 칸은 시작하지 않고 SKIPPED SHIFT_HANDOVER_HOLD (scheduler.claim_due). 그 구간 첫 틱에
+  인계 사건 SHIFT_HANDOVER 하나: 나가는 조 로봇마다 배터리 · 도는 임무 · 끝낸 지점 수 · 남은 지점 수.
+  도는 임무는 끊지 않는다. 대신 맡기 (아래) 는 새 순찰이 아니라 이어 걷기라 보류하지 않는다.
 - robots.shift_crew 가 DAY · NIGHT 인 시뮬 로봇만 든다. 주간에는 DAY 가 근무조 (ON_DUTY), NIGHT 가 대기조 (STANDBY),
   야간은 반대. 실기 (simulation false) 는 조가 있어도 건드리지 않는다 (실기 예약 차단 그대로).
 - 교대 시각 하나에 사건 SHIFT_CHANGED 하나. 그 시각의 사건이 이미 있으면 다시 바꾸지 않는다: 그 사이 총괄이 PATCH 로
@@ -58,6 +63,46 @@ def period(at, times, tz=SITE_TZ):
         return 'DAY', day_start
     before = local - timedelta(days=1)
     return 'NIGHT', datetime(before.year, before.month, before.day, *night, tzinfo=tz)
+
+
+def holding(at, times, minutes, tz=SITE_TZ):
+    """(next change instant, incoming crew) while `at` is in the hold before a change, else None."""
+    if not times or not minutes:
+        return None
+    local = at.astimezone(tz)
+    starts = []
+    for k in (0, 1):
+        d = local + timedelta(days=k)
+        for crew, t in zip(('DAY', 'NIGHT'), times):
+            starts.append((datetime(d.year, d.month, d.day, int(t[:2]), int(t[3:]), tzinfo=tz), crew))
+    nxt, crew = min((b, c) for b, c in starts if b > local)
+    return (nxt, crew) if nxt - timedelta(minutes=minutes) <= local else None
+
+
+def handover(factory, org_id, at, nxt, incoming, minutes, states):
+    """SHIFT_HANDOVER once per coming change. states: {robot_id str: peer state} of connected robots."""
+    stamp = nxt.isoformat()
+    with factory() as db, db.begin():
+        robots = list(db.scalars(select(Robot).where(Robot.org_id == org_id, Robot.archived_at.is_(None),
+            Robot.simulation.is_(True), Robot.shift_crew.is_not(None), Robot.shift_crew != incoming)
+            .order_by(Robot.name)))
+        if not robots or db.scalar(select(Event.id).where(Event.org_id == org_id, Event.code == 'SHIFT_HANDOVER',
+                Event.data['boundary'].astext == stamp).limit(1)) is not None:
+            return None
+        rows = []
+        for robot in robots:
+            state = states.get(str(robot.id)) or {}
+            run = state.get('reported_run') or {}
+            progress = run.get('progress') or {}
+            done, total = progress.get('done'), progress.get('total')
+            rows.append(dict(robot_id=str(robot.id), name=robot.name, connected=str(robot.id) in states,
+                             soc=(state.get('battery') or {}).get('soc'), run_id=run.get('run_id'),
+                             run_status=run.get('status'), done=done,
+                             remaining=total - done if type(done) is int and type(total) is int else None))
+        data = dict(boundary=stamp, crew=incoming, action=CREW_LABEL[incoming], minutes=minutes,
+                    count=len(rows), robots=rows)
+        db.add(render(db, Event(org_id=org_id, category='ACCOUNT', code='SHIFT_HANDOVER', at=at, data=data)))
+        return data
 
 
 def rotate(factory, org_id, at, times):
@@ -238,6 +283,13 @@ async def tick(sched, at, started_items, failed_slots):
     data = await asyncio.to_thread(rotate, sched.factory, sched.org_id, at, settings.shift_change_times)
     if data is not None:
         sched.shift_log.append(data)
+    hold = holding(at, settings.shift_change_times, settings.shift_handover_min)
+    if hold is not None:
+        states = {rid: peer.state.copy() for rid, peer in list(rt.agents.items()) if not peer.closing}
+        data = await asyncio.to_thread(handover, sched.factory, sched.org_id, at, *hold,
+                                       settings.shift_handover_min, states)
+        if data is not None:
+            sched.shift_log.append(data)
     want = {}
     for item in started_items:
         if item['lost'] or item['slot_id'] in sched.pending or str(item['robot_id']) in map(str, sched.paired_simulators):

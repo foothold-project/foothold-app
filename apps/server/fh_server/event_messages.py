@@ -95,6 +95,7 @@ TEMPLATES = {
     'SCHEDULE_RUN_LATE_REPORT': '{person}님의 일정 임무 보고가 늦게 왔습니다 ({reason}). 일정 상태는 그대로 둡니다.',
     # 근무조 · 대기조 교대 (팀장 12/03 03:46, shift.py)
     'SHIFT_CHANGED': '조 교대 · {action}가 근무조가 됐습니다 (로봇 {count}대).',
+    'SHIFT_HANDOVER': '교대 {minutes}분 전 · 새 순찰 시작을 보류하고 {action}에 인계합니다 (로봇 {count}대).',
     'SHIFT_SUBSTITUTED': '{robot} 일정 임무를 대기조 로봇이 대신 맡았습니다 · 받은 로봇 {action} · 까닭 {reason}.',
     'SHIFT_SUBSTITUTE_FAILED': '대기조 {robot}{subject} 대신 맡은 일정 임무를 시작하지 못했습니다 ({reason}).',
     'SHIFT_SUBSTITUTE_NONE': '{robot} 일정 임무를 대신 맡을 대기조 로봇이 없습니다 ({reason}).',

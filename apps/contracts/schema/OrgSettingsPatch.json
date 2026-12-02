@@ -300,6 +300,12 @@
       "title": "Shift Change Times",
       "type": "array"
     },
+    "shift_handover_min": {
+      "maximum": 120,
+      "minimum": 0,
+      "title": "Shift Handover Min",
+      "type": "integer"
+    },
     "show_demo_label": {
       "title": "Show Demo Label",
       "type": "boolean"

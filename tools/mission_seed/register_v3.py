@@ -39,7 +39,8 @@ SPREAD_GAP_MIN = 10   # 나눠 담을 때 그 로봇의 앞뒤 일정과 띄우�
 # 두 조 (팀장 12/03 03:46 「근무조, 대기조 번갈아가면서」): 주간 시각에 시작하는 회차는 주간 조 (DEFAULT_ROBOTS),
 # 야간 시각은 야간 조. 야간 조는 대기조 K-09~K-16 이 F1~F8 을 하나씩 맡는다. 서버가 shift_change_times 에 조를 바꾼다.
 NIGHT_ROBOTS = {f'F{i}': f'K-{i + 8:02d}' for i in range(1, 9)}   # F1 -> K-09 ... F8 -> K-16
-SHIFT_TIMES = '06:30,18:30'   # 서버 OrgSettings.shift_change_times 기본과 같게
+SHIFT_TIMES = '07:00,19:00'   # 서버 OrgSettings.shift_change_times 기본 · 정본 SCENARIO-MISSIONS-1202 주간 07:00–19:00
+HOLD_MIN = 30   # 교대 전 새 순찰 시작 보류 (정본 06:30–07:00 · 18:30–19:00, 서버 shift_handover_min)
 
 
 class ApiError(Exception):
@@ -163,6 +164,12 @@ def crew_of(hhmm, times):
     return 'DAY' if day <= hhmm < night else 'NIGHT'
 
 
+def held(hhmm, times, minutes=HOLD_MIN):
+    """True if the run starts in the hold before a change (정본 「새 순찰 시작 보류」): no slot is made."""
+    m = int(hhmm[:2]) * 60 + int(hhmm[3:])
+    return any(0 < (int(t[:2]) * 60 + int(t[3:]) - m) % 1440 <= minutes for t in times)
+
+
 def crew_maps(day_map, night_map, exclude):
     """robot maps of the two crews with excluded robot names dropped (their runs are spread instead)."""
     return ({k: v for k, v in day_map.items() if v not in exclude},
@@ -274,7 +281,7 @@ def register(args):
                 json.dump(ledger, f, ensure_ascii=False, indent=1)
     print(json.dumps(dict(created=len(ledger['created']), updated=len(ledger['updated']), charge=len(ledger['charge']),
                           assignments=len(ledger['assignments']), slots=len(ledger['slots']), conflicts=len(ledger['conflicts']),
-                          spread=len(ledger.get('spread', [])), crews=len(ledger['crews']),
+                          spread=len(ledger.get('spread', [])), crews=len(ledger['crews']), held=len(ledger.get('held', [])),
                           by_robot=ledger.get('by_robot'),
                           skipped=ledger['skipped'], maps=ledger.get('summary'), dry_run=args.dry_run), ensure_ascii=False))
 
@@ -359,6 +366,9 @@ def _register(api, args, plan, ledger):
             memo = f"{TAG} {run['mission']} {run['start']}"
             if memo in existing:          # 이미 넣은 칸 (어느 로봇이든): 배정도 만들지 않는다
                 continue
+            if not args.single_crew and held(run['start'], times, args.hold_min):
+                ledger.setdefault('held', []).append(memo)   # 교대 전 보류: 칸을 만들지 않는다
+                continue
             robot_map = maps[crew_for(run['start'])]
             designs = spread.get(id(run), [run['robot']])
             cands = [robots[robot_map[x]] for x in designs if robot_map.get(x) in robots]
@@ -368,7 +378,8 @@ def _register(api, args, plan, ledger):
                 continue
             sid, sv = scen[run['mission']]
             hh, mm = map(int, run['start'].split(':'))
-            d = day0 + timedelta(days=1 if hh < 6 else 0)          # 설계 하루 = 06:00 부터 다음날 06:00
+            # 운영일 = 주간 시작 (07:00) 부터 다음 날 주간 시작 전 (정본). 예전 한 조는 06:00 기준 그대로.
+            d = day0 + timedelta(days=1 if (hh < 6 if args.single_crew else run['start'] < times[0]) else 0)
             start = datetime(d.year, d.month, d.day, hh, mm, tzinfo=tz)
             end = start + timedelta(minutes=math.ceil(run['dur_min']))
             for i, r in enumerate(cands):
@@ -452,6 +463,7 @@ def main(argv=None):
     p.add_argument('--robot-map', nargs='*', help='주간 조: 설계 이름=운영 로봇 이름 (기본 F1=K-02 ... F7=K-08, F8 은 그 일곱에 나눠 담음)')
     p.add_argument('--night-robot-map', nargs='*', help='야간 조: 설계 이름=운영 로봇 이름 (기본 F1=K-09 ... F8=K-16)')
     p.add_argument('--shift-times', default=SHIFT_TIMES, help='주간 시작,야간 시작 (HH:MM, 서버 shift_change_times 와 같게)')
+    p.add_argument('--hold-min', type=int, default=HOLD_MIN, help='교대 전 새 순찰 시작 보류 분 (서버 shift_handover_min 과 같게)')
     p.add_argument('--single-crew', action='store_true', help='예전처럼 하루 전부를 주간 조 (--robot-map) 에 담는다')
     p.add_argument('--exclude', nargs='*', help='교대 · 일정에서 뺄 로봇 이름 (예: 지형 코스 전용). 그 설계 로봇의 회차는 같은 조에 나눠 담음')
     p.add_argument('--set-crews', action='store_true', help='로봇 shift_crew 를 조에 맞춰 PATCH (뺀 로봇은 null). ledger 로 되돌림')

@@ -77,7 +77,7 @@ def settle(db, org_id, row, state, code=None):
                            'MISSED': 'SCHEDULE_RUN_MISSED'}[state], reason=code)
 
 
-def claim_due(factory, org_id, at, *, real_enabled=False):
+def claim_due(factory, org_id, at, *, real_enabled=False, hold=False):
     """Claim due CONFIRMED slots exactly once. Returns start requests for slots left STARTING."""
     claimed = []
     with factory() as db, db.begin():
@@ -100,6 +100,9 @@ def claim_due(factory, org_id, at, *, real_enabled=False):
                 continue
             if robot.simulation is not True and not real_enabled:
                 settle(db, org_id, row, 'SKIPPED', 'REAL_ROBOT_SCHEDULE_DISABLED')
+                continue
+            if hold and robot.simulation is True and robot.shift_crew is not None:
+                settle(db, org_id, row, 'SKIPPED', 'SHIFT_HANDOVER_HOLD')  # 교대 전 새 순찰 시작 보류 (shift.py)
                 continue
             confirmer = row.confirmed_by and db.scalar(select(User).where(
                 User.org_id == org_id, User.id == row.confirmed_by))
@@ -256,7 +259,9 @@ class Scheduler:
     async def tick(self):
         at = self.clock()
         self.settings = await asyncio.to_thread(org_settings, self.factory, self.org_id)  # run_min_battery_pct (mai 11/30)
-        claimed = await asyncio.to_thread(claim_due, self.factory, self.org_id, at, real_enabled=self.real_enabled)
+        hold = shift.holding(at, self.settings.shift_change_times, self.settings.shift_handover_min) is not None
+        claimed = await asyncio.to_thread(claim_due, self.factory, self.org_id, at, real_enabled=self.real_enabled,
+                                          hold=hold)
         outcomes = []
         for item in claimed:
             outcomes += self.begin(item, at)

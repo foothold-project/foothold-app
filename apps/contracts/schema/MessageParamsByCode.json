@@ -6897,6 +6897,87 @@
       "title": "MessageParamsShiftChanged",
       "type": "object"
     },
+    "MessageParamsShiftHandover": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Action"
+        },
+        "count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Count"
+        },
+        "count_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Count Text"
+        },
+        "minutes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Minutes"
+        },
+        "minutes_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Minutes Text"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "action",
+        "count",
+        "count_text",
+        "minutes",
+        "minutes_text"
+      ],
+      "title": "MessageParamsShiftHandover",
+      "type": "object"
+    },
     "MessageParamsShiftSubstituteFailed": {
       "additionalProperties": false,
       "properties": {
@@ -8980,6 +9061,9 @@
     "SHIFT_CHANGED": {
       "$ref": "#/$defs/MessageParamsShiftChanged"
     },
+    "SHIFT_HANDOVER": {
+      "$ref": "#/$defs/MessageParamsShiftHandover"
+    },
     "SHIFT_SUBSTITUTED": {
       "$ref": "#/$defs/MessageParamsShiftSubstituted"
     },
@@ -9202,6 +9286,7 @@
     "SCHEDULE_PRE_UNLOCK",
     "SCHEDULE_RUN_LATE_REPORT",
     "SHIFT_CHANGED",
+    "SHIFT_HANDOVER",
     "SHIFT_SUBSTITUTED",
     "SHIFT_SUBSTITUTE_FAILED",
     "SHIFT_SUBSTITUTE_NONE",

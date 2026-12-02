@@ -30,8 +30,13 @@ class CrewTest(unittest.TestCase):
     """두 조 (12/03): 주간 시각에 시작하는 회차는 주간 조, 나머지는 야간 조. 뺀 로봇의 회차는 같은 조에 나눠 담는다."""
     def test_crew_of_follows_the_change_times(self):
         times = rv.SHIFT_TIMES.split(',')
-        self.assertEqual([rv.crew_of(t, times) for t in ('06:10', '06:30', '12:00', '18:29', '18:30', '23:00', '02:00')],
+        self.assertEqual([rv.crew_of(t, times) for t in ('06:50', '07:00', '12:00', '18:59', '19:00', '23:00', '02:00')],
                          ['NIGHT', 'DAY', 'DAY', 'DAY', 'NIGHT', 'NIGHT', 'NIGHT'])
+
+    def test_hold_is_the_thirty_minutes_before_each_change(self):
+        times = rv.SHIFT_TIMES.split(',')
+        self.assertEqual([rv.held(t, times) for t in ('06:29', '06:30', '06:50', '07:00', '18:30', '18:59', '19:00')],
+                         [False, True, True, False, True, True, False])
 
     def test_default_crews_are_disjoint_and_night_takes_all_eight(self):
         self.assertFalse(set(rv.DEFAULT_ROBOTS.values()) & set(rv.NIGHT_ROBOTS.values()))

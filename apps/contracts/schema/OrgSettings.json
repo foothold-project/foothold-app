@@ -334,7 +334,7 @@
       "type": "integer"
     },
     "shift_change_times": {
-      "description": "조 교대 시각 (현장 벽시계 HH:MM, 매일). 첫 시각부터 둘째 시각 전까지가 주간 (DAY 가 근무조), 나머지가 야간. 빈 목록이면 교대하지 않는다. 기본 06:30 · 18:30 (팀장 12/03).",
+      "description": "조 교대 시각 (현장 벽시계 HH:MM, 매일). 첫 시각부터 둘째 시각 전까지가 주간 (DAY 가 근무조), 나머지가 야간. 빈 목록이면 교대하지 않는다. 기본 07:00 · 19:00 (승인 시나리오 SCENARIO-MISSIONS-1202).",
       "items": {
         "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
         "type": "string"
@@ -342,6 +342,14 @@
       "maxItems": 2,
       "title": "Shift Change Times",
       "type": "array"
+    },
+    "shift_handover_min": {
+      "default": 30,
+      "description": "교대 시각 전 이 분 동안 교대에 드는 로봇의 새 예약 순찰 시작을 보류하고 (칸 SKIPPED SHIFT_HANDOVER_HOLD), 그 시작에 인계 사건 SHIFT_HANDOVER (나가는 근무조의 배터리 · 도는 임무 남은 지점) 를 남긴다. 0 = 보류 없음. 기본 30.",
+      "maximum": 120,
+      "minimum": 0,
+      "title": "Shift Handover Min",
+      "type": "integer"
     },
     "show_demo_label": {
       "default": true,
