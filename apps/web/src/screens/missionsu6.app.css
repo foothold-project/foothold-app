@@ -149,3 +149,6 @@
 .u6 .u6-kind[data-kind="sim"]{border:1.5px dashed #4c9bff;color:#4c9bff}
 .u6 .u6-kind[data-kind="demo"]{color:rgba(232,235,240,.78);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.10)}
 .proto.light.u6 .u6-kind[data-kind="demo"]{color:#5E6662;background:#F6F7F6;border-color:#DCE0DE}
+/* 새 임무 지도 카드 3D: 불러오는 중 글은 칸 가운데 한 줄(기본 .vx-over 는 큰 칸 왼쪽 아래 · 작은 칸에서 한 단어씩 꺾였음 · mai 12/02 15:11) */
+.u6 [data-setup-3d] .vx-over{inset:0;max-width:none;align-items:center;justify-content:center}
+.u6 [data-setup-3d] .vx-over>*{white-space:nowrap}

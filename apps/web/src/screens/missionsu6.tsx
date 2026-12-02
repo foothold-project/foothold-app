@@ -628,7 +628,7 @@ function Setup({ robots, maps, cancel, p, initialRobot, close, make }: { robots:
       style={{ position: 'relative', borderRadius: '18px', overflow: 'hidden', ...(on ? { border: '1.5px solid rgba(0,195,137,.7)', boxShadow: '0 0 0 4px rgba(0,195,137,.12)' } : { border: '1px solid var(--line)' }), background: 'rgba(255,255,255,.03)' }}>
       <div style={{ height: big ? '370px' : '150px', position: 'relative', overflow: 'hidden' }}>
         {/* 지도 카드 = 위에서 내려다본 3D(Map3D still top · 공장은 관제 질감판 factory_kr, 팀장 12/02 「3D Top 뷰 컬러」). 모형이 없거나 못 그리면 썸네일 */}
-        {modelOf(v) && !no3.includes(v!.id) ? <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' }} data-setup-3d><Map3D key={v!.id} v={v!} still top robots={[]} factory={factoryOf(x)} missing={() => setNo3((o) => [...o, v!.id])} /></div>
+        {modelOf(v) && !no3.includes(v!.id) ? <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' }} data-setup-3d><Map3D key={v!.id} v={v!} still top bright robots={[]} factory={factoryOf(x)} missing={() => setNo3((o) => [...o, v!.id])} /></div>
           : <Thumb id={x.floor.approved_version_id} v={v ?? undefined} className="u6-mapimg" overview={big} />}
       </div>
       {on && <span style={{ position: 'absolute', right: '14px', top: '14px', color: '#00c389', width: '34px', height: '34px', borderRadius: '50%', background: 'rgba(12,15,20,.6)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IC.check} s={22} /></span>}

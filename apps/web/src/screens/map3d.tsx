@@ -104,7 +104,8 @@ type Rig = { draw: () => void; marks: THREE.Group; z: number; view: (top: boolea
 
 /** missing(까닭) = 404: 모형 없음 · 판 없음. 부르는 쪽이 2D 로 돌아가 그 까닭을 한 줄로.
  *  still = 미리 보기(시안 u7_1): 시점 단추 · 범례 없음(기본 = 있음) */
-export function Map3D({ v, robots, missing, still, factory = false, top = false }: { v: MapVersion; robots: Robot[]; missing: (why: string) => void; still?: boolean; factory?: boolean; /** 처음 시점 = 위에서 내려다봄(새 임무 지도 카드 · 팀장 12/02 「3D Top 뷰」) */ top?: boolean }) {
+export function Map3D({ v, robots, missing, still, factory = false, top = false, bright = false }: { v: MapVersion; robots: Robot[]; missing: (why: string) => void; still?: boolean; factory?: boolean; /** 처음 시점 = 위에서 내려다봄(새 임무 지도 카드 · 팀장 12/02 「3D Top 뷰」) */ top?: boolean;
+  /** 테마와 상관없이 밝은 판 빛(새 임무 지도 카드 · 팀장 「컬러풀하던 탑뷰」 · 승인 u6_5 밝은 톤) */ bright?: boolean }) {
   const host = useRef<HTMLDivElement>(null), rig = useRef<Rig | null>(null);
   const [at, setAt] = useState<'wait' | 'ok' | 'bad' | 'nogl'>('wait'), [n, setN] = useState(0), [why, setWhy] = useState('');
   const [, light] = useTheme();
@@ -182,7 +183,7 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false 
           drop();
         } };
         rig.current = rig0;
-        look?.apply(lightNow()); view(top); fit(); setAt('ok');
+        look?.apply(bright || lightNow()); view(top); fit(); setAt('ok');
       } catch {
         if (rig0) rig0.dispose(); else drop();
         rig.current = null;
@@ -197,7 +198,7 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false 
   const key = here.map(({ x, l }) => `${x.id}:${l.x.toFixed(2)},${l.y.toFixed(2)},${l.yaw?.toFixed(2)}:${x.online ? robotStatus(x).tone : 'off'}`).join('|');
   useEffect(() => {
     const r = rig.current; if (!r || at !== 'ok') return;
-    r.look?.(lightNow());   // 미리 보기 판 빛(밝음 · 어둠)
+    r.look?.(bright || lightNow());   // 미리 보기 판 빛(밝음 · 어둠)
     r.marks.children.slice().forEach((o) => { r.marks.remove(o); const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material)?.dispose(); });
     const wp = color('--warn', '#E0A23A');
     for (const w of still ? [] : v.features.waypoints) {   // 미리 보기(시안 u7_1)는 점검 지점 기둥 없음
