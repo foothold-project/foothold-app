@@ -62,7 +62,7 @@ describe('1) 알림은 위에서 내려와 덮고 · 위로 사라짐', () => {
   it('PC 작은 섬 CSS: 들어올 때 = 자기 높이 넘게 위(화면 밖)에서 내려옴 · 나갈 때 = 섬째 위로 올라감 · 움직임 줄이기면 둘 다 없음', () => {
     expect(rule(css, '.proto>.fh.ap-top>.fh-band>.isle')).toContain('animation:ap-isle-in');
     expect(css).toMatch(/@keyframes ap-isle-in\{from\{[^}]*transform:translateY\(calc\(-100% - \d+px\)\)/);
-    expect(rule(css, '.proto>.fh.ap-top>.fh-band>.isle[data-leave]')).toContain('animation:ap-isle-up');
+    expect(rule(css, '.proto>.fh.ap-top>.fh-band>.isle[data-leave="up"]')).toContain('animation:ap-isle-up');   // 닫기 = 위로 · 때 지남 = 종으로(toasts.test)
     expect(css).toMatch(/@keyframes ap-isle-up\{to\{[^}]*transform:translateY\(calc\(-100% - \d+px\)\)/);
     expect(css).toMatch(/@media \(prefers-reduced-motion:reduce\)\{\n {2}\.proto>\.fh\.ap-top>\.fh-band>\.isle\[data-leave\]\{\n {4}animation:none;/);
   });

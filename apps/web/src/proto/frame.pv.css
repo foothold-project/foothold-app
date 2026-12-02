@@ -53,7 +53,9 @@
 .proto>.fh.ap-top>.fh-band .iheld{display:flex;flex-direction:column;gap:6px}
 .proto>.fh.ap-top>.fh-band .iheld:not([data-open])>.irow:not(:first-child){display:none}
 .proto>.fh.ap-top>.fh-band .irow{gap:10px}
-.proto>.fh.ap-top>.fh-band .irow[data-leave]{animation:ap-isle-away .28s ease-in both}
+.proto>.fh.ap-top>.fh-band .irow[data-leave="up"]{animation:ap-isle-away .4s ease-in both}
+.proto>.fh.ap-top>.fh-band .irow[data-leave="bell"]{animation:ap-isle-bell .4s cubic-bezier(.5,0,.75,0) both}
+.proto>.fh.ap-top>.fh-band .irow[data-drop]{animation:ap-isle-in .32s cubic-bezier(.32,.72,0,1) both}
 .proto>.fh.ap-top>.fh-band .iic{width:32px;height:32px}
 .proto>.fh.ap-top>.fh-band .iic .ic{width:16px;height:16px}
 .proto>.fh.ap-top>.fh-band .ibtn{height:34px;padding:0 14px;border-radius:11px;font-size:13.5px}
@@ -84,10 +86,13 @@
 .proto>.fh.ap-top>.fh-band .irow:has([data-isle-stops])>.ibtn{align-self:flex-start}
 /* 폰 알림처럼(팀장 11/29 02:41 · 14:33 · R35 · W180): 머리줄 위 밖에서 내려와 덮고, 사라질 때 섬째 위로. 남는 경고가 있으면 지나가는 줄만 옅어지며 살짝 위로.
    움직임은 세로만이라 옆의 메뉴 · 상태 칸(로봇 칩 · 정지)과 겹치지 않음(가로 자리는 barGap 그대로) */
-.proto>.fh.ap-top>.fh-band>.isle[data-leave]{animation:ap-isle-up .28s ease-in both}
+/* 4 초 뒤(TOAST_MS) 종으로(DESIGN-RULES 2 절 11/27 18:37 「좋다」): 머리줄 종 가운데(--ap-bell-x · y = toasts.tsx bellOffset)로 줄며 옅어짐. 닫기는 위로 */
+.proto>.fh.ap-top>.fh-band>.isle[data-leave="up"]{animation:ap-isle-up .4s ease-in both}
+.proto>.fh.ap-top>.fh-band>.isle[data-leave="bell"]{animation:ap-isle-bell .4s cubic-bezier(.5,0,.75,0) both}
 @keyframes ap-isle-in{from{opacity:0;transform:translateY(calc(-100% - 16px))}to{opacity:1;transform:none}}
 @keyframes ap-isle-up{to{opacity:0;transform:translateY(calc(-100% - 16px))}}
 @keyframes ap-isle-away{from{opacity:1}to{opacity:0;transform:translateY(-8px)}}
+@keyframes ap-isle-bell{to{opacity:0;transform:translate(var(--ap-bell-x,0px),var(--ap-bell-y,-60px)) scale(.12)}}
 @media (prefers-reduced-motion:reduce){
   .proto>.fh.ap-top>.fh-band>.isle,
   .proto>.fh.ap-top>.fh-band .irow[data-leave]{
@@ -95,6 +100,7 @@
     transition:none;
   }
 }
+@media (prefers-reduced-motion:reduce){.proto>.fh.ap-top>.fh-band .irow[data-drop]{animation:none}}
 @media (prefers-reduced-motion:reduce){
   .proto>.fh.ap-top>.fh-band>.isle[data-leave]{
     animation:none;

@@ -1,11 +1,11 @@
-// 알림 한 자리(proto/toasts · 팀장 11-29 14:33): 머리줄 가운데에서 위에서 아래로 내려오고 몇 초 뒤 올라가 사라짐 · 여러 장이면 차례로 한 장씩
+// 알림 한 자리(proto/toasts · 팀장 11-29 14:33): 머리줄 가운데에서 위에서 아래로 내려와 덮고 4 초 뒤 종으로(DESIGN-RULES 2 절 11/27 18:37) · 겹치면 등급 높은 한 장만(R-11)
 // · 정지 결과 같은 표 없는 카드도 같은 자리 · 같은 움직임(상태는 로봇 상태 칸 · 배지) · 움직임 줄이기면 나타나기 · 사라지기만 · 화면 안 알림(useToast)도 같은 자리
 import { act, useState, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import css from '../proto/frame.pv.css?raw';
 import u4css from '../screens/u4/u4.css?raw';
-import { TOAST_LEAVE_MS, TOAST_MS, Toasts, savedToastOvers, savedToastTimers, useToast } from '../proto/toasts';
+import { TOAST_LEAVE_MS, TOAST_MS, Toasts, clearLocalBell, savedToastOvers, savedToastTimers, useLocalBell, useToast } from '../proto/toasts';
 import { en } from '../lang';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -24,9 +24,13 @@ const stop = (t: string, hold = false) => <span key="stop-k3" data-stop-band dat
 const tick = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 /** 머무는 시간 → 올라가는 움직임 → 빠짐(두 걸음: 움직임 타이머는 머무는 시간이 끝난 뒤 그려질 때 걸림) */
 const away = () => { tick(TOAST_MS); tick(TOAST_LEAVE_MS); };
+/** 종 목록(섬 알림이 남긴 것) 글 */
+let bell: string[] = [];
+function BellRead() { bell = useLocalBell().map((x) => `${x.title}${x.sub ? ` ${x.sub}` : ''}`); return null; }
+const drawB = (items: ReactNode[]) => draw(items, true, <BellRead />);
 
 beforeEach(() => {
-  reduce = false;
+  reduce = false; bell = []; clearLocalBell();
   window.matchMedia = ((q: string) => ({ matches: reduce && q.includes('reduce'), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
   vi.useFakeTimers(); host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host);
 });
@@ -39,7 +43,11 @@ describe('알림 한 자리', () => {
     expect(b).toContain('top:10px'); expect(b).toContain('align-items:center');   // W128: 머리줄(64) 안 가운데 빈 자리 · left · width 는 PcToasts 가 잼(barGap)
     expect(b).not.toContain('right:');
     expect(rule('.proto>.fh.ap-top>.fh-band>.isle')).toContain('translate:none');
-    expect(rule('.proto>.fh.ap-top>.fh-band .irow[data-leave]')).toContain('animation:ap-isle-away');
+    expect(rule('.proto>.fh.ap-top>.fh-band .irow[data-leave="up"]')).toContain('animation:ap-isle-away');   // 닫기 = 위로
+    expect(rule('.proto>.fh.ap-top>.fh-band .irow[data-leave="bell"]')).toContain('animation:ap-isle-bell');   // 때 지남 = 종으로
+    expect(rule('.proto>.fh.ap-top>.fh-band>.isle[data-leave="bell"]')).toContain('animation:ap-isle-bell');
+    expect(css).toMatch(/@keyframes ap-isle-bell\{to\{opacity:0;transform:translate\(var\(--ap-bell-x[^)]*\),var\(--ap-bell-y[^)]*\)\) scale\(\.\d+\)\}\}/);
+    expect(rule('.proto>.fh.ap-top>.fh-band .irow[data-drop]')).toContain('animation:ap-isle-in');   // 덮으며 들어온 줄도 위에서 내려옴
     expect(css).toMatch(/@media \(prefers-reduced-motion:reduce\)\{\n {2}\.proto>\.fh\.ap-top>\.fh-band>\.isle,\n {2}\.proto>\.fh\.ap-top>\.fh-band \.irow\[data-leave\]\{\n {4}animation:none;/);
     expect(css).not.toMatch(/ap-toast|ap-held|data-stop-result/);   // 옛 상자 표지 없음
     draw([note(1)]);
@@ -51,22 +59,32 @@ describe('알림 한 자리', () => {
     expect(host.querySelector('.ap-toast, [data-toast], .ap-held, [data-stop-result]')).toBeNull();
   });
 
-  it(`${TOAST_MS / 1000} 초 뒤 올라가는 움직임(data-leave) → 사라짐`, () => {
-    draw([note(1)]);
-    expect(shown()).toEqual(['안내 1']);
-    tick(TOAST_MS - 1); expect(cards()[0].hasAttribute('data-leave')).toBe(false);
-    tick(1); expect(cards()[0].hasAttribute('data-leave')).toBe(true);
+  it('4 초 뒤 종으로 들어가는 움직임(섬째 data-leave=bell) → 사라지고 종 목록에 남음', () => {
+    expect(TOAST_MS).toBe(4000);
+    drawB([note(1)]);
+    expect(shown()).toEqual(['안내 1']); expect(bell).toEqual([]);
+    tick(TOAST_MS - 1); expect(host.querySelector('[data-band] > .isle')!.hasAttribute('data-leave')).toBe(false);
+    tick(1); expect(host.querySelector<HTMLElement>('[data-band] > .isle')!.dataset.leave).toBe('up');   // jsdom 은 머리줄 종 크기를 못 잼 → 위로(종으로 날아가는 것은 동영상 판정 · motion-1203)
+    expect(bell).toEqual(['안내 1']);
     tick(TOAST_LEAVE_MS); expect(cards()).toHaveLength(0);
+    expect(bell).toEqual(['안내 1']);   // 한 번만
   });
 
-  it('여러 장이면 쌓지 않고 먼저 온 것부터 한 장씩 차례로', () => {
-    draw([note(1)]); tick(1000);
-    draw([note(1), note(2), note(3)]);
-    expect(cards()).toHaveLength(1); expect(shown()).toEqual(['안내 1']);
-    expect(band().dataset.wait).toBe('2');
-    tick(TOAST_MS - 1000); tick(TOAST_LEAVE_MS); expect(shown()).toEqual(['안내 2']);
-    away(); expect(shown()).toEqual(['안내 3']);
+  it('겹치면 섬에는 한 장(R-11): 같은 등급 새것이 위에서 내려와 덮고 덮인 것은 종으로 · 낮은 등급 새것은 바로 종으로 · 높은 등급은 덮음', () => {
+    drawB([note(1)]); tick(1000);
+    drawB([note(1), note(2)]);
+    expect(shown()).toEqual(['안내 2']); expect(cards()[0].hasAttribute('data-drop')).toBe(true);
+    expect(bell).toEqual(['안내 1']);
+    const warn = <span key="w1" data-tone="warn">▲ K-03 배터리 20 % 아래</span>;
+    drawB([note(1), note(2), warn]);
+    expect(shown()).toEqual(['▲ K-03 배터리 20 % 아래']);
+    expect(bell).toEqual(['안내 2', '안내 1']);
+    drawB([note(1), note(2), warn, note(3)]);   // 낮은 등급이 늦게 옴 = 경고는 그대로 · 안내는 바로 종으로
+    expect(shown()).toEqual(['▲ K-03 배터리 20 % 아래']);
+    expect(bell).toEqual(['안내 3', '안내 2', '안내 1']);
+    expect(cards()).toHaveLength(1);
     away(); expect(cards()).toHaveLength(0);
+    expect(bell[0]).toBe('K-03 배터리 20 % 아래');   // 아이콘 자리 ▲ 는 빼고 글만
   });
 
   it('정지 결과: ■ 성공 줄은 몇 초 뒤 사라짐(덮고 남지 않음 · 5195 K-03) · 같은 글이면 다시 나오지 않음', () => {
@@ -131,8 +149,8 @@ describe('알림 한 자리', () => {
     act(() => root.unmount()); root = createRoot(host);
     draw([note(9)]); tick(1000);
     draw([note(9), <span key="stop-k5" data-stop-band>K-05 정지 요청을 보내는 중입니다</span>]);
-    expect(shown()).toEqual(['K-05 정지 요청을 보내는 중입니다']);
-    away(); expect(shown()).toEqual(['안내 9']);
+    expect(shown()).toEqual(['K-05 정지 요청을 보내는 중입니다']);   // 정지 결과가 덮음 · 안내는 종으로
+    away(); expect(cards()).toHaveLength(0);
   });
 
   it('마우스를 올려 둔 동안은 멈추고, 떼면 남은 시간만큼 더 있다가 사라짐', () => {
@@ -164,7 +182,7 @@ describe('알림 한 자리', () => {
   });
 
   it('마우스를 올린 카드가 mouseleave 없이 빠져도 멈춤이 풀려 다음 카드는 제 시간에 사라짐(Codex P2)', () => {
-    draw([note(1), note(2)]);
+    draw([note(1)]);
     act(() => { cards()[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
     tick(TOAST_MS * 2); expect(shown()).toEqual(['안내 1']);   // 올린 동안은 멈춤
     draw([note(2)]);   // 넣는 쪽이 뺌 · mouseleave 없음
@@ -175,7 +193,7 @@ describe('알림 한 자리', () => {
   it('넣는 쪽이 뺐다가 같은 글로 다시 넣으면 남은 시간을 물려받지 않고 TOAST_MS 를 다 머묾(Codex P3)', () => {
     draw([note(1)]); tick(TOAST_MS - 500);
     draw([]); draw([note(1)]);
-    for (let i = 0; i < 5; i++) { tick(1000); expect(shown()).toEqual(['안내 1']); expect(cards()[0].hasAttribute('data-leave')).toBe(false); }   // 한 걸음씩(한 번에 넘기면 올라가는 타이머가 뒤에 걸려 못 봄)
+    for (let i = 0; i < TOAST_MS / 1000 - 1; i++) { tick(1000); expect(shown()).toEqual(['안내 1']); expect(cards()[0].hasAttribute('data-leave')).toBe(false); }   // 한 걸음씩(한 번에 넘기면 올라가는 타이머가 뒤에 걸려 못 봄)
     away(); expect(cards()).toHaveLength(0);
   });
 
@@ -186,12 +204,31 @@ describe('알림 한 자리', () => {
     expect(host.querySelector('[data-held-toggle]')!.childNodes).toHaveLength(1);
   });
 
-  it('닫기: 누르면 올라가 사라지고 다음 차례 · 카드가 제 「닫기」 를 가졌으면 하나만', () => {
-    draw([note(1), note(2)]);
+  it('같은 알림이 띠에서 빠졌다 다시 들어와도 종에는 한 번(BELL_SAME_MS 안) · 섬에는 다시 나옴', () => {
+    drawB([note(1)]); away(); expect(bell).toEqual(['안내 1']);
+    drawB([]); drawB([note(1)]); expect(shown()).toEqual(['안내 1']);
+    away(); expect(bell).toEqual(['안내 1']);
+  });
+
+  it('정지 잠금 알림(data-latch-note)이 뜨고 져도 다른 줄은 새 알림이 되지 않음(열쇠 그대로 · 섬 · 종에 다시 안 나옴)', () => {
+    let set: (v: boolean) => void = () => {};
+    function Latch() { const [on, setOn] = useState(false); set = setOn; useToast('latch-1', on ? <span data-latch-note="K-08">K-08 정지 잠금 · 총괄 정지</span> : null); return null; }
+    const warn = <span key="demo-1" data-tone="warn">22:40 K-03 관절 온도 주의 · 50 °C.</span>;
+    draw([warn], true, <><BellRead /><Latch /></>); away();
+    expect(cards()).toHaveLength(0); expect(bell).toEqual(['22:40 K-03 관절 온도 주의 50 °C.']);
+    act(() => set(true)); expect(shown()).toEqual(['K-08 정지 잠금 · 총괄 정지']);
+    away(); act(() => set(false));
+    expect(cards()).toHaveLength(0); expect(bell).toEqual(['22:40 K-03 관절 온도 주의 50 °C.']);
+  });
+
+  it('닫기: 누르면 위로 사라지고(data-leave=up) 종에 남기지 않음 · 카드가 제 「닫기」 를 가졌으면 하나만', () => {
+    drawB([note(1)]);
     const x = host.querySelector<HTMLButtonElement>('[data-isle-x]')!;
     expect(x.getAttribute('aria-label')).toBe('알림 닫기');
-    act(() => x.click()); tick(TOAST_LEAVE_MS);
-    expect(shown()).toEqual(['안내 2']);
+    act(() => x.click());
+    expect(host.querySelector<HTMLElement>('[data-band] > .isle')!.dataset.leave).toBe('up');
+    tick(TOAST_LEAVE_MS);
+    expect(cards()).toHaveLength(0); expect(bell).toEqual([]);
     act(() => root.unmount()); root = createRoot(host);
     draw([<span key="revoked" data-revoked>▲ 조종권이 회수되었습니다 <button type="button" className="btn">닫기</button></span>]);
     expect(host.querySelectorAll('.irow button')).toHaveLength(1);
@@ -210,12 +247,10 @@ describe('알림 한 자리', () => {
     expect(cards()).toHaveLength(0);
   });
 
-  it('화면 안 알림(useToast)도 같은 자리 · 같은 차례 · 화면이 빼면 빠짐', () => {
+  it('화면 안 알림(useToast)도 같은 자리 · 같은 규칙(늦게 온 같은 등급이 덮음) · 화면이 빼면 빠짐', () => {
     let set: (v: boolean) => void = () => {};
     function Screen() { const [on, setOn] = useState(true); set = setOn; useToast('screen-msg', on ? <span data-screen-msg data-tone="info">일정에 넣었습니다</span> : null); return null; }
     draw([note(1)], true, <Screen />);
-    expect(shown()).toEqual(['안내 1']);
-    away();
     expect(host.querySelector('[data-band] .irow [data-screen-msg]')!.textContent).toBe('일정에 넣었습니다');
     expect(cards()[0].dataset.isleRow).toBe('info');
     act(() => set(false));
