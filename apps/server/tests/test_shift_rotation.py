@@ -362,3 +362,27 @@ def test_hold_skips_new_patrols_and_writes_one_handover(demo, seeded):
     assert robot is None and data['crew'] == 'NIGHT' and data['boundary'].startswith('2026-12-03T19:00')
     assert [(r['name'], r['soc']) for r in data['robots']] == [('mine', 64.0)]
     assert message.endswith('교대 30분 전 · 새 순찰 시작을 보류하고 야간 조에 인계합니다 (로봇 1대).')
+
+
+def test_hold_slots_are_not_warned_before_start(demo, seeded):
+    """교대 전 보류 칸 (shift_crew 시뮬) 은 60 초 전 「예약 임무가 이어 받습니다」 알림 대상에서 빠진다 (integration/server-0603:
+    sched-preempt 의 upcoming 과 shift 보류를 함께 둠). 표지 없는 로봇 칸은 그대로 알린다."""
+    set_robots(seeded, mine=dict(simulation=True, shift_crew='DAY', shift_group='ON_DUTY'),
+               theirs=dict(simulation=True, shift_crew=None, owner_user_id=seeded['users']['one']))
+    good = synthetic_assignment(seeded)
+    other = synthetic_assignment(seeded, robot='theirs')
+    engine = create_engine(seeded['urls']['migrate'])
+    rows = {}
+    with DBSession(engine) as db:
+        for key, g in (('mine', good), ('theirs', other)):
+            slot = ScheduleSlot(org_id=seeded['org'], robot_id=seeded['robots'][key], kind='CONFIRMED',
+                scenario_id=UUID(g['scenario_id']), scenario_version=1, assignment_id=UUID(g['assignment_id']),
+                start_at=kst(3, 18, 40), end_at=kst(3, 18, 55), memo='', created_by=seeded['users']['one'],
+                confirmed_by=seeded['users']['one'])
+            db.add(slot); db.flush(); rows[key] = slot.id
+        db.commit()
+    factory = sessionmaker(engine)
+    at = kst(3, 18, 39, 30)
+    assert {sid for sid, _ in S.upcoming(factory, seeded['org'], at)} == {rows['mine'], rows['theirs']}
+    assert [sid for sid, _ in S.upcoming(factory, seeded['org'], at, hold=True)] == [rows['theirs']]
+    engine.dispose()
