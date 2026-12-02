@@ -3,7 +3,7 @@
 // 로봇 자리(실시간 위치, 2D 와 같은 값 · 같은 색 규칙)와 점검 지점(지도 요소 waypoints)을 같은 좌표로 얹는다. 3D 파일엔 조명이 없어 환경광 + 위 방향광.
 import { clayBox, withDraco } from '../clay3d';
 import { mapLook, framePreview } from '../maplook';
-import { SITE_TEX_GLB } from '../proto/site';
+import { lightNow, SITE_TEX_GLB } from '../proto/site';
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -140,39 +140,38 @@ export function Map3D({ v, robots, missing, still, factory = false }: { v: MapVe
         gl.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
         gl.outputColorSpace = THREE.SRGBColorSpace;
         el.prepend(canvas);
-        const scene = new THREE.Scene(), cam = still ? new THREE.OrthographicCamera() : new THREE.PerspectiveCamera(40, 1, 0.1, 500);
+        const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(40, 1, 0.1, 500);
         cam.up.set(0, 0, 1);
         const z = floorZ(root, v);   // 무리에 넣기 전(glTF 좌표의 y = world z)
         const model = worldGroup(); model.add(root); scene.add(model);
-        const look = still ? mapLook(gl, scene, root, model, z, v) : undefined;
+        const look = still ? mapLook(gl, scene, root, model, z, v, true) : undefined;
         const box = still ? clayBox(model) : new THREE.Box3().setFromObject(model), c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
         if (!still) {
           const hemi = new THREE.HemisphereLight(0xffffff, 0x8a8580, 1.6), sun = new THREE.DirectionalLight(0xffffff, 1.4);
           sun.position.set(c.x - size.x * 0.3, c.y - size.y * 0.6, z + 30); sun.target.position.copy(c); scene.add(hemi, sun, sun.target);
         }
+        const preview = still ? framePreview(box, z) : null;
         const marks = new THREE.Group(); scene.add(marks);
         const orbit = new OrbitControls(cam, canvas);
-        orbit.maxPolarAngle = Math.PI / 2 - 0.05; orbit.minDistance = 2; orbit.maxDistance = Math.max(size.x, size.y) * 3;   // 바닥 아래로 못 감
+        orbit.maxPolarAngle = Math.PI / 2 - 0.05; orbit.minDistance = 2; orbit.maxDistance = Math.max(size.x, size.y, size.z) * 3;   // 바닥 아래로 못 감
         orbit.listenToKeyEvents(el);   // 칸에 초점이 있으면 화살표로 옮기기
         const draw = () => { if (!look?.textured) scene.background = color('--bg', '#0B0E11'); gl.render(scene, cam); };
         const view = (top: boolean) => {
-          if (cam instanceof THREE.OrthographicCamera) return;
           const d = Math.max(size.x, size.y, 6);
           if (top) cam.position.set(c.x, c.y - 0.01, z + d * 1.1);
+          else if (preview) cam.position.copy(preview.position);
           else cam.position.set(c.x - d * 0.2, c.y - d * 0.8, z + d * 0.7);
-          orbit.target.set(c.x, c.y, z);
+          if (preview && !top) orbit.target.copy(preview.target);
+          else orbit.target.set(c.x, c.y, z);
           // 먼 평면: 큰 판(52 만 m² · 160 만 m²)은 카메라가 500 m 보다 멀어 모형 먼 쪽이 가로로 잘렸음 → 카메라 거리 + 모형 대각선까지
           const far = farFor(cam.position.distanceTo(orbit.target), Math.hypot(size.x, size.y)); cam.far = far; cam.near = Math.max(0.1, far / 20000); cam.updateProjectionMatrix();
           orbit.update(); draw();
         };
-        orbit.addEventListener('change', () => { if (cam instanceof THREE.OrthographicCamera) { draw(); return; } const f = farFor(cam.position.distanceTo(orbit.target), Math.hypot(size.x, size.y)); if (Math.abs(f - cam.far) > 1) { cam.far = f; cam.near = Math.max(0.1, f / 20000); cam.updateProjectionMatrix(); } draw(); });
-        const frame = cam instanceof THREE.OrthographicCamera ? framePreview(cam, box) : null;
-        if (frame) { orbit.target.copy(c); orbit.update(); }
+        orbit.addEventListener('change', () => { const f = farFor(cam.position.distanceTo(orbit.target), Math.hypot(size.x, size.y)); if (Math.abs(f - cam.far) > 1) { cam.far = f; cam.near = Math.max(0.1, f / 20000); cam.updateProjectionMatrix(); } draw(); });
         const fit = () => {
           const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return;
           gl.setSize(w, h);
-          if (frame) frame(w / h);
-          else if (cam instanceof THREE.PerspectiveCamera) { cam.aspect = w / h; cam.updateProjectionMatrix(); }
+          cam.aspect = w / h; cam.updateProjectionMatrix();
           draw();
         };
         const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
@@ -183,7 +182,7 @@ export function Map3D({ v, robots, missing, still, factory = false }: { v: MapVe
           drop();
         } };
         rig.current = rig0;
-        view(false); fit(); setAt('ok');
+        look?.apply(lightNow()); view(false); fit(); setAt('ok');
       } catch {
         if (rig0) rig0.dispose(); else drop();
         rig.current = null;
@@ -198,7 +197,7 @@ export function Map3D({ v, robots, missing, still, factory = false }: { v: MapVe
   const key = here.map(({ x, l }) => `${x.id}:${l.x.toFixed(2)},${l.y.toFixed(2)},${l.yaw?.toFixed(2)}:${x.online ? robotStatus(x).tone : 'off'}`).join('|');
   useEffect(() => {
     const r = rig.current; if (!r || at !== 'ok') return;
-    r.look?.(light);   // 미리 보기 판 빛(밝음 · 어둠)
+    r.look?.(lightNow());   // 미리 보기 판 빛(밝음 · 어둠)
     r.marks.children.slice().forEach((o) => { r.marks.remove(o); const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material)?.dispose(); });
     const wp = color('--warn', '#E0A23A');
     for (const w of still ? [] : v.features.waypoints) {   // 미리 보기(시안 u7_1)는 점검 지점 기둥 없음
