@@ -123,3 +123,10 @@
 /* 동작 일곱 글 밑 반투명 판(mai 08:12 · 밝음 흰 판 · 어둠 검은 판) */
 .u1d .act button em{font-style:normal;padding:1px 6px;border-radius:6px;background:rgba(8,11,14,.66);color:#fff;white-space:nowrap;text-shadow:none}
 .proto.light.u1d .act button em{background:rgba(255,255,255,.9);color:#1F2421;box-shadow:0 1px 3px rgba(20,30,50,.12);text-shadow:none}
+.p4-grid.dense .p4-bname,.p4-grid.dense .p4-bline{white-space:nowrap}
+.p4-grid.dense .p4-binfo>.p4-row{flex-wrap:nowrap;min-width:0}
+.p4-grid.dense .p4-bname{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.p4-grid.dense .p4-bline .p4-bat{display:none}
+.p4-grid.dense .p4-tag{height:18px;padding:0 5px;font-size:10.5px}
+.p4-grid.dense .p4-bb{width:84px}
+.p4-grid.dense .p4-bact .p4-ic{display:none}

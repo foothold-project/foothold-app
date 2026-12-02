@@ -718,7 +718,7 @@ function Screen(c: Ctx) {
         {subv === 'depth' ? <Video fs={fs} depth small /> : subv === 'lidar' ? <MapView fs={fs} /> : <MapView fs={fs} site={{ c, r }} />}
         <span className="sl" aria-hidden="true">{P4_SUBS[subv]} · 누르면 크게</span></button>}
       {!l.releasing && real && view !== 'rgb' && <button type="button" className="g dk mm dv-mini p4-sub" aria-label="카메라 크게" data-u1-mini-cam onClick={() => setView('rgb')}>
-        <Video fs={fs} small bright={down} /><span className="sl" aria-hidden="true">카메라 · 누르면 크게</span></button>}
+        <CamView fs={fs} c={c} r={r} small bright={down} /><span className="sl" aria-hidden="true">카메라 · 누르면 크게</span></button>}
       {!l.releasing && real && <SubPick cur={subv} light={light} has={(['lidar', 'depth', 'map'] as P4Sub[]).filter((v) => v !== 'map' || !noMap)}
         pick={(v) => { setSubPick(v); if (view !== 'rgb') setView('rgb'); }} />}</>
     : <>    {!l.releasing && !mapBig && view !== 'lidar' && noMap && real && hasPicture(fs.lidar) && <button type="button" className="g dk mm dv-mini" style={{ left: '12px', top: '64px', width: '140px', height: '96px', borderRadius: '16px', overflow: 'hidden', padding: 0 }}
@@ -858,7 +858,7 @@ function Screen(c: Ctx) {
   return <section className="dv ph" style={{ flexBasis: '100%' }} aria-label="조종" onContextMenu={(e) => e.preventDefault()}>
     <div className="dv-body">
       <div className={`dv-stage ${view}`}>
-        {view === 'map' ? null : view === 'lidar' ? <MapView fs={real ? fs : null} big /> : <Video fs={real ? fs : null} depth={view === 'depth'} bright={down} />}{/* 지도 큰 보기는 u1 바탕 층(u1-bigmap · W80) */}
+        {view === 'map' ? null : view === 'lidar' ? <MapView fs={real ? fs : null} big /> : view === 'rgb' ? <CamView fs={real ? fs : null} c={c} r={r} bright={down} /> : <Video fs={real ? fs : null} depth bright={down} />}{/* 지도 큰 보기는 u1 바탕 층(u1-bigmap · W80) */}
         {u1}
         {c.scan}{/* 지도 스캔 겹(시안 u14_2): 단추 겹(.u1d)과 같은 z 1 이라 그 뒤에 두어 위에 보이고 누름도 받음(W148 · 큰 바탕 지도 u1-bigmap 이 덮던 것) · 조종권 요청 창보다 아래 */}
         {check && <div className="u1-check" data-u1-check style={{ position: 'absolute', inset: 0, zIndex: 70 }}><PhoneCheck r={r} server={!down} again={() => rt.reconnect()} back={() => setCheck(false)} /></div>}{/* 정지(머리 겹 z 80)는 그 위 그대로 */}
@@ -893,6 +893,15 @@ function useSiteMini(on: boolean) {
   const [C, setC] = useState<SiteMiniT | null>(() => siteMini);
   useEffect(() => { if (on && !C) import('./screens/u4/robotu4').then((m) => { siteMini = m.SiteMini; setC(() => m.SiteMini); }, () => {}); }, [on]);   // eslint-disable-line react-hooks/exhaustive-deps
   return C;
+}
+/** 폰 4 판 카메라 칸: 받은 영상이 있으면 그것, 없는 시뮬 · 데모는 PC 로봇 탭 카메라 칸과 같은 시뮬 시점(robotu4 PhoneCam · 나중에 받음) */
+type PhoneCamT = typeof import('./screens/u4/robotu4').PhoneCam;
+let phoneCam: PhoneCamT | null = null;
+function CamView({ fs, c, r, small, bright }: { fs: Fs | null; c: Ctx; r: Robot; small?: boolean; bright?: boolean }) {
+  const [C, setC] = useState<PhoneCamT | null>(() => phoneCam), want = PHONE_V4.on && !!fs && !!r.sim && !hasPicture(fs.rgb);
+  useEffect(() => { if (want && !C) import('./screens/u4/robotu4').then((m) => { phoneCam = m.PhoneCam; setC(() => m.PhoneCam); }, () => {}); }, [want]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const v = <Video fs={fs} small={small} bright={bright} />;
+  return want && C ? <div className="dv-video p4-simcam" style={{ position: 'absolute', inset: 0 }} data-u1-camera-sim><C c={c} r={r} none={v} /></div> : v;
 }
 function MapView({ fs, big, site }: { fs: Fs | null; big?: boolean; site?: { c: Ctx; r: Robot } }) {
   const Mini = useSiteMini(!!fs && !big && !!site);

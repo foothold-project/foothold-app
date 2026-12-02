@@ -432,6 +432,12 @@ function MapView({ c, r, b, run, route, avs, mid = false, inset = false, pick, w
  *  위에 lidar(축척 px/m, 돌림) 를 겹친다. 로봇 위치에 판이 없거나 아직 못 받았으면 none(오늘 라이다만 그림) */
 const MINI = 0.5;
 type MiniP = { c: Ctx; r: Robot; lidar: (ppm: number, rot: number) => ReactNode; none: ReactNode };
+/** 폰 조종 화면 큰 카메라 칸(폰 4 판 · 시안 「앱에서 고칠 것」 폰 조종 메인을 PC 와 같은 카메라로): 받은 영상이 없는 시뮬 · 데모는 PC 카메라 칸(Cam)과 같은 시뮬 시점.
+ *  서버 위치 · 방향 · 3D 현장이 있는 지도판이 없으면 none(받은 영상 칸 그대로) */
+export function PhoneCam({ c, r, none }: { c: Ctx; r: Robot; none: ReactNode }) {
+  const b = useBoard(c, r), l = b.loc;
+  return b.v && l && l.x != null && l.y != null && l.yaw != null && siteKey(b.v) ? <SimCam v={b.v} pose={{ x: l.x, y: l.y, yaw: l.yaw }} sim={r.demo !== true} robot={r.id} /> : <>{none}</>;
+}
 export function SiteMini(p: MiniP) {
   const b = useBoard(p.c, p.r);   // 판이 없는 로봇은 현장 목록(/sites)도 받지 않음
   return b.v && b.loc && b.loc.x != null && b.loc.y != null ? <SiteMiniOn {...p} b={b} /> : <>{p.none}</>;
