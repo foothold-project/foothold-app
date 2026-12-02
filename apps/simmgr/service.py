@@ -1,4 +1,10 @@
-"""Serialized lifecycle transitions, one owner/robot and one active world."""
+"""Serialized lifecycle transitions with world-scoped runs.
+
+A run is one started world (world id + spawn floor): its map bindings, its deadline and its expiry task.
+Native Gazebo and the fake launcher keep exactly one run (another world is SIM_WORLD_BUSY). A launcher
+with multi_world = True (local MuJoCo: one child process per robot) keeps one run per world at once
+(팀장 12/02 15:20: 큰 공장 8 대가 떠 있는 동안 빈 공간 · 장애물 · 등록 지도). Robot/owner caps and the
+failure latch stay manager-wide."""
 import asyncio
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
@@ -32,6 +38,17 @@ class Robot:
     state: str
     generation: int
     spawn_floor_id: str | None = None
+    run: str | None = None  # world key (world id + spawn floor) of the run this robot belongs to
+
+
+@dataclass
+class Run:
+    world_id: str
+    spawn_floor_id: str | None
+    bindings: tuple
+    expires_at: datetime
+    deadline: float
+    expiry_task: object = None
 
 
 class Manager:
@@ -51,20 +68,63 @@ class Manager:
             raise ValueError('launcher mode mismatch')
         self.deployment_lease = DeploymentLease(os.environ.get('FH_SIM_DEPLOY_GUARD_DIR'))
         self.lock = asyncio.Lock()
-        self.world = None
-        self.spawn_floor_id = None
-        self.world_bindings = ()
+        self.runs = {}  # world key -> Run
         self.robots = {}
         # Process-local cancellation receipts; the server DB owns lifetime generations.
         self.removed_generation = {}
         self.closing = self.failed = False
         self.retained_shutdown = False
-        self.expires_at = None
-        self.deadline = None
         self.starting = None  # read-only listing target while world creation awaits
-        self.expiry_task = None
         self.expiring = False
         self.expired = {}  # one completed generation per provisioned slot
+
+    @property
+    def multi_world(self):
+        return not self.launcher.real and getattr(self.launcher, 'multi_world', False) is True
+
+    def _sole(self):
+        # Single-run view (native, fake, tests): the one run, or the first when several are up.
+        return next(iter(self.runs.values()), None)
+
+    @property
+    def world(self):
+        run = self._sole()
+        return None if run is None else run.world_id
+
+    @property
+    def spawn_floor_id(self):
+        run = self._sole()
+        return None if run is None else run.spawn_floor_id
+
+    @property
+    def world_bindings(self):
+        run = self._sole()
+        return () if run is None else run.bindings
+
+    @property
+    def expiry_task(self):
+        run = self._sole()
+        return None if run is None else run.expiry_task
+
+    @property
+    def expires_at(self):
+        run = self._sole()
+        return None if run is None else run.expires_at
+
+    @expires_at.setter
+    def expires_at(self, value):
+        for run in self.runs.values():
+            run.expires_at = value
+
+    @property
+    def deadline(self):
+        run = self._sole()
+        return None if run is None else run.deadline
+
+    @deadline.setter
+    def deadline(self, value):
+        for run in self.runs.values():
+            run.deadline = value
 
     async def healthy(self):
         if self.retained_shutdown:
@@ -81,14 +141,16 @@ class Manager:
             robot.state = 'ERROR'
         if self.live and robot.state == 'RUNNING' and not self.launcher.alive(slot):
             robot.state = 'ERROR'  # the agent process exited; never report a dead child as live
+        run = self.runs.get(robot.run)
+        expires_at, deadline = (None, None) if run is None else (run.expires_at, run.deadline)
         return dict(generation=robot.generation, robot_id=slot.robot_id, owner_id=robot.owner, world_id=robot.world,
             simulation=True, state=robot.state, spawn_floor_id=robot.spawn_floor_id, agent_address=f'ws://{self.settings.agent_host}:{slot.port}/phone/ws',
             namespace='' if native else slot.namespace,
             tf_prefix='' if native else slot.namespace.lstrip('/') + '/',
             command_topic='/v2_live/cmd_vel' if native else slot.namespace + '/v2_live/cmd_vel',
-            launcher='native-single' if native else getattr(self.launcher, 'label', 'fake'), expires_at=self.expires_at,
-            remaining_s=None if self.deadline is None or self.expires_at is None else
-                max(0, math.ceil(self.deadline - asyncio.get_running_loop().time())))
+            launcher='native-single' if native else getattr(self.launcher, 'label', 'fake'), expires_at=expires_at,
+            remaining_s=None if deadline is None or expires_at is None else
+                max(0, math.ceil(deadline - asyncio.get_running_loop().time())))
 
     @property
     def live(self):
@@ -114,10 +176,10 @@ class Manager:
         world_id, spawn_floor_id, key = self.selection(world_id, spawn_floor_id)
         if key not in self.settings.worlds:
             raise SimError('SIM_WORLD_NOT_FOUND', 404)
-        if self.world is not None:
-            if self.world != world_id or self.spawn_floor_id != spawn_floor_id:
-                raise SimError('SIM_WORLD_BUSY')
-            return
+        if key in self.runs:
+            return key
+        if self.runs and not self.multi_world:
+            raise SimError('SIM_WORLD_BUSY')
         world = self.settings.worlds[key]
         if world_id == 'v5_building':
             if self.launcher.real and (len(map_bindings) != 2
@@ -162,24 +224,46 @@ class Manager:
         except BaseException:
             self.failed = True
             raise
-        self.world = world_id
-        self.spawn_floor_id, self.world_bindings = spawn_floor_id, world.map_bindings
-        self.expires_at = expires_at
-        self.deadline = deadline
-        self.expiry_task = asyncio.create_task(self._expire_at(deadline))
+        run = self.runs[key] = Run(world_id, spawn_floor_id, world.map_bindings, expires_at, deadline)
+        run.expiry_task = asyncio.create_task(self._expire_at(deadline, key))
+        return key
 
-    async def _expire_at(self, deadline):
+    async def _close_run(self, key):
+        # Only after every robot of this run is gone. The deployment lease is one per manager:
+        # released when the last run closes.
+        run = self.runs.get(key)
+        if run is None:
+            return
+        if self.multi_world:
+            await self.launcher.close_world(key)
+        else:
+            await self.launcher.close_world()
+        del self.runs[key]
+        if run.expiry_task and run.expiry_task is not asyncio.current_task():
+            run.expiry_task.cancel()
+        if not self.runs:
+            self._release_deployment_lease()
+
+    async def _expire_at(self, deadline, key=None):
         await asyncio.sleep(max(0, deadline - asyncio.get_running_loop().time()))
         async with self.lock:
+            if key is None:
+                key = next(iter(self.runs), None)  # tests drive a single run directly
             self.expiring = True
             try:
                 for rid, row in list(self.robots.items()):
+                    if row.run != key:
+                        continue  # another world's run keeps its own deadline
                     await self._remove(rid, row.generation)
                     self.expired[rid] = dict(robot_id=rid, generation=row.generation,
                                              owner_id=row.owner, org_id=row.slot.org_id)
-                await self.launcher.close_world()
-                self.world = self.expires_at = None
-                self._release_deployment_lease()
+                if self.multi_world:
+                    await self._close_run(key)
+                else:
+                    # Native/fake: the single world closes even when native cleanup already dropped the run.
+                    await self.launcher.close_world()
+                    self.runs.pop(key, None)
+                    self._release_deployment_lease()
             except Exception:
                 # A deadline is not cleanup evidence. Keep ownership and the
                 # failure latch exactly as for a failed explicit DELETE.
@@ -253,7 +337,7 @@ class Manager:
                 slot = Slot(robot_id, org_id, '/nonexistent/key', '/nonexistent/replay', self.available_port())
             elif self.settings.dynamic_org == org_id:
                 slot = replace(slot, port=self.available_port(slot.port))
-            row = Robot(slot, owner_id, world_id, 'STARTING', generation, spawn_floor_id)
+            row = Robot(slot, owner_id, world_id, 'STARTING', generation, spawn_floor_id, key)
             self.starting = row
             try:
                 await self._world(world_id, spawn_floor_id, map_bindings)
@@ -263,8 +347,8 @@ class Manager:
             self.robots[robot_id] = row
             try:
                 await self.launcher.add(slot, {'agent_token': agent_token, 'generation': generation,
-                    'spawn_floor_id': spawn_floor_id, 'map_bindings': self.world_bindings, 'vitals': vitals,
-                    'spawn_xyyaw': spawn})
+                    'spawn_floor_id': spawn_floor_id, 'map_bindings': self.runs[key].bindings, 'vitals': vitals,
+                    'spawn_xyyaw': spawn, 'world_key': key})
             except BaseException:
                 row.state = 'ERROR'
                 # Retain ownership and capacity until confirmed cleanup; never reuse.
@@ -307,7 +391,13 @@ class Manager:
 
     async def remove(self, robot_id, generation):
         async with self.lock:
-            return await self._remove(robot_id, generation)
+            row = self.robots.get(robot_id)
+            absent = await self._remove(robot_id, generation)
+            if (not absent and self.multi_world and row is not None and not self.failed
+                    and not any(r.run == row.run for r in self.robots.values())):
+                # The last robot of a world left: close that run so its deadline never fires on a later robot.
+                await self._close_run(row.run)
+            return absent
 
     async def _remove(self, robot_id, generation):
         if self.retained_shutdown:
@@ -332,10 +422,10 @@ class Manager:
             # a deadline, failed ACK or absent manager row is not that proof.
             if not getattr(self.launcher, 'failure', False):
                 self.failed = False
-            self.world = self.expires_at = None
+            run = self.runs.pop(row.run, None)
             self._release_deployment_lease()
-            if self.expiry_task and self.expiry_task is not asyncio.current_task():
-                self.expiry_task.cancel()
+            if run and run.expiry_task and run.expiry_task is not asyncio.current_task():
+                run.expiry_task.cancel()
         elif self.live and not getattr(self.launcher, 'failure', False):
             # The launcher reaped the agent and proved its process group empty.
             self.failed = False
@@ -362,23 +452,26 @@ class Manager:
                 self.closing = self.retained_shutdown = True
                 self.failed = True
                 self.launcher._watching = False
-                if self.expiry_task:
-                    self.expiry_task.cancel()
+                for run in self.runs.values():
+                    if run.expiry_task:
+                        run.expiry_task.cancel()
                 return dict(prepared=True, slots='error-or-empty', absence=proof)
 
     async def close(self):
+        tasks = [run.expiry_task for run in self.runs.values() if run.expiry_task]
         if self.retained_shutdown:
-            if self.expiry_task:
-                await asyncio.gather(self.expiry_task, return_exceptions=True)
+            if tasks:
+                await asyncio.gather(*tasks, return_exceptions=True)
             # Root independently rechecks absence before stopping the normal pair.
             # Keep all episode objects/evidence; never claim clean release.
             self.deployment_lease.release(False)
             return
         self.closing = True
-        if self.expiry_task:
+        if tasks:
             if not self.expiring:
-                self.expiry_task.cancel()
-            await asyncio.gather(self.expiry_task, return_exceptions=True)
+                for task in tasks:
+                    task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
         errors = []
         for rid in list(self.robots):
             try:
@@ -388,8 +481,8 @@ class Manager:
         if errors:
             raise RuntimeError('STOP/zero unconfirmed; world retained') from errors[0]
         async with self.lock:
-            await self.launcher.close_world()
-            self.world = None
+            await self.launcher.close_world()  # every remaining run (MuJoCo: all worlds) at once
+            self.runs.clear()
             self._release_deployment_lease()
 
     async def listing(self, org_id):

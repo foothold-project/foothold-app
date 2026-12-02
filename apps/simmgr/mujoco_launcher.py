@@ -109,6 +109,9 @@ class MujocoLauncher:
     real = False   # not the native Gazebo episode; Manager keeps its non-native rules
     live = True    # but rows are live processes, so RUNNING/ERROR instead of PREPARED
     label = 'mujoco-local'
+    # Each robot is its own child with its own FH_SIM_MAP, so several worlds run side by side
+    # (Manager keeps one run per world key; 팀장 12/02 15:20).
+    multi_world = True
 
     def __init__(self, settings, *, command=None, env=None, ready_timeout=90.0, stop_timeout=5.0):
         source = os.environ if env is None else env
@@ -125,7 +128,9 @@ class MujocoLauncher:
         self.battery_start = robot_numbers(source.get('FH_SIM_BATTERY_STARTS'), 'FH_SIM_BATTERY_STARTS', 0, 100)
         self.ready_timeout, self.stop_timeout = ready_timeout, stop_timeout
         self.children = {}
-        self.world = None
+        self.worlds = {}       # world key -> World of every started run
+        self.robot_world = {}  # robot id -> world key of its child
+        self.world = None      # last started world (single-world callers)
         self.failure = False
 
     async def check_health(self):
@@ -143,7 +148,7 @@ class MujocoLauncher:
         # The world id is the MuJoCo map id (mobile/sim/maps.json); the child checks the list itself.
         if not MAP_ID.fullmatch(mujoco_map(world.id)) or mujoco_map(world.id) not in mujoco_maps():
             raise WorldValidationError('MuJoCo map id required', 'SIM_WORLD_INVALID')
-        self.world = world
+        self.worlds[world.id] = self.world = world
 
     def _folder(self, slot):
         base = Path(self.settings.run_dir) if self.settings.run_dir else Path(tempfile.gettempdir()) / f'fh-mujoco-{os.getuid()}'
@@ -153,11 +158,14 @@ class MujocoLauncher:
         return folder
 
     async def add(self, slot, credentials):
-        if slot.robot_id in self.children or self.world is None:
+        # The Manager names the run (world key); a caller without one means the single started world.
+        key = credentials.get('world_key')
+        world = self.worlds.get(key) if key is not None else (self.world if len(self.worlds) == 1 else None)
+        if slot.robot_id in self.children or world is None:
             raise RuntimeError('MuJoCo slot busy or no world')
         # The server-chosen start point (POST /v1/robots start) wins over the slot's catalogue spawn.
-        xyyaw = credentials.get('spawn_xyyaw') or (slot.spawns or {}).get(self.world.id)  # another world's slot value is never used here
-        spawn = None if xyyaw is None else spawn_arg(self.world, xyyaw)
+        xyyaw = credentials.get('spawn_xyyaw') or (slot.spawns or {}).get(world.id)  # another world's slot value is never used here
+        spawn = None if xyyaw is None else spawn_arg(world, xyyaw)
         folder = self._folder(slot)
         ready = folder / 'ready'
         ready.unlink(missing_ok=True)
@@ -166,7 +174,7 @@ class MujocoLauncher:
                'PYTHONDONTWRITEBYTECODE': '1',
                'FOOTHOLD_AGENT_WS_URL': self.settings.agent_ws_url,
                'FOOTHOLD_AGENT_TOKEN': credentials['agent_token'],
-               'FH_SIM_MAP': mujoco_map(self.world.id), 'FH_SIM_READY_FILE': str(ready)}
+               'FH_SIM_MAP': mujoco_map(world.id), 'FH_SIM_READY_FILE': str(ready)}
         if spawn is not None:
             env['FH_SIM_SPAWN'] = spawn
         # Per-robot thermal spread key (child.mjs --robot-id), for every slot: without it all slots share seed:0.
@@ -211,6 +219,7 @@ class MujocoLauncher:
             child = subprocess.Popen(self.command, cwd=str(ROOT), env=env, stdin=subprocess.DEVNULL,
                                      stdout=log, stderr=log, start_new_session=True)
         self.children[slot.robot_id] = child
+        self.robot_world[slot.robot_id] = world.id
         loop = asyncio.get_running_loop()
         deadline = loop.time() + self.ready_timeout
         try:
@@ -261,12 +270,22 @@ class MujocoLauncher:
     async def remove(self, slot):
         await self._terminate(slot)
         self.children.pop(slot.robot_id, None)
+        self.robot_world.pop(slot.robot_id, None)
         (self._folder(slot) / 'ready').unlink(missing_ok=True)
 
-    async def close_world(self):
-        if self.children:
-            raise RuntimeError('MuJoCo agents still present')
-        self.world = None
+    async def close_world(self, key=None):
+        # key: one world's run; None: every world (manager close or the single-world path).
+        if key is None:
+            if self.children:
+                raise RuntimeError('MuJoCo agents still present')
+            self.worlds.clear()
+            self.world = None
+            return
+        if any(self.robot_world.get(rid) == key for rid in self.children):
+            raise RuntimeError('MuJoCo agents of this world still present')
+        self.worlds.pop(key, None)
+        if self.world is not None and self.world.id == key:
+            self.world = next(iter(self.worlds.values()), None)
 
 
 def _group_alive(group):
