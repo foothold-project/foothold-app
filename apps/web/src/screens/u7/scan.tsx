@@ -114,7 +114,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const m = useMakeMap(a), { p, robot, busy, act } = m;
   // 로봇 고르기(필요할 때만 · 팀장 11/30 13:15): 실기 전부 · 연결되고 임무 없는 로봇 위. 실기가 하나거나 내 담당이 하나면 고르기 없이 그 로봇.
   // 스캔은 총괄 · 운영자 누구나 어느 실기로든(서버 2348eab9) · 조종이 안 되면 조종 칸 「조종권 요청」. 실기가 없으면 다음 일 단추(로봇 연결)
-  const phone = usePhone(), pool = useMemo(() => scanRobots(a.user, a.robots, a.demo), [a.user, a.robots, a.demo]);
+  const phone = usePhone(), pool = useMemo(() => scanRobots(a.user, a.robots, a.demo, !phone), [a.user, a.robots, a.demo, phone]);   // PC 고르기 = 시뮬 로봇도(파랑 배지 · B1 확정)
   const [picking, setPicking] = useState(true);   // 실기가 0 · 1 대여도 고르기가 첫 단계 · 누른 뒤에야 스캔 시작(mai 04:08)
   const [pickWhy, setPickWhy] = useState('');
   const leaseSeen = useRef(false);
@@ -304,11 +304,12 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
         : st === 'RUNNING' && !m.asked && <div className="g dk tl u7-scan-guide" data-scan-return>
           <span className="u7-scan-guide-icon"><Ic d={I.flag} s={18} /></span>출발점으로 돌아와 끝내면 더 정확합니다</div>}
       {pickShown && <div className="g dk u7-scanpick" role="group" aria-label="로봇 고르기" data-scan-pick>
-        <span className="ttl" style={{ fontSize: '18px' }}>로봇 고르기</span>
+        <span className="ttl" style={{ fontSize: '18px' }}>어떤 로봇으로 스캔할까요</span>
+        {title && <span className="mu2" style={{ fontSize: '13px', fontWeight: 600 }} data-scan-pick-where translate="no">{title}</span>}
         {pool.map((r) => { const [own, link] = scanRobotTags(a.user, r), gone = scanOff(r);   // 연결 안 됨 = 회색 줄 · 줄에 따로 글 없음(까닭은 누르면 섬)
           return <div key={r.id} className="frow" role="button" tabIndex={0} aria-pressed={!picking && cur?.id === r.id} aria-disabled={gone || undefined} data-scan-robot={r.id} data-scan-link={link}
             onClick={() => choose(r)} onKeyDown={(e) => { if (e.key === 'Enter') choose(r); }}>
-            <Ic d={I.robot} s={18} /><b>{r.name}</b>{link && !gone && <span className={`tag${link === '비어 있음' ? ' m' : link === '임무 중' ? ' w' : ''}`}>{link}</span>}<span className="tag">{own}</span></div>; })}
+            <Ic d={I.robot} s={18} /><b>{r.name}</b>{!a.demo && <span className={`tag ${r.sim ? 'rehearse' : 'm'}`} data-scan-kind={r.sim ? 'sim' : 'real'}>{r.sim ? '시뮬' : '실제'}</span>}{link && !gone && <span className={`tag${link === '비어 있음' ? ' m' : link === '임무 중' ? ' w' : ''}`}>{link}</span>}<span className="tag">{own}</span></div>; })}
         {noLive && scanNext(null).acts.map((x) => <a key={x.k} className="btnp" href={x.href} data-scan-act={x.k}>{x.label}</a>)}
       </div>}
       {nextFor && <div className="g dk u7-scanpick" role="group" aria-label="다음 할 일" data-scan-next>

@@ -1,7 +1,7 @@
 // 스캔 로봇 고르기 (mai 04:08 결정): PC 스캔(u7/scan) 은 실기가 하나여도 「로봇 고르기」 가 늘 첫 단계 · 누른 뒤에야 스캔 시작이 살아남.
-// 목록은 실기만(시뮬 · 데모 없음). 연결 안 된 실기 = 회색 줄 · 눌러도 고르지 않음 · 섬에 「로봇 연결 안 됨」 한 줄 · 줄에 따로 글 없음.
-// (4) 실기 0 대(시뮬만 · 격리 스택) → 고르기 칸은 빈 목록(빈 글 없음) · 스캔 시작 회색 · 섬 「스캔할 로봇 없음」
-// 시험 셋: (1) 실기 하나 → 고르기 보임 · 스캔 시작 회색 → 누르면 시작 살아남 (2) 실기 둘 + 시뮬 하나 → 실기 둘만 (3) 연결 안 된 실기 → 회색 · 누르면 섬 한 줄 · 선택 안 됨
+// 목록은 실기와 시뮬(B1 12/03 · 파랑 배지 · 데모 없음). 연결 안 된 실기 = 회색 줄 · 눌러도 고르지 않음 · 섬에 「로봇 연결 안 됨」 한 줄 · 줄에 따로 글 없음.
+// (4) 로봇 0 대(격리 스택) → 고르기 칸은 빈 목록(빈 글 없음) · 스캔 시작 회색 · 섬 「스캔할 로봇 없음」
+// 시험 셋: (1) 실기 하나 → 고르기 보임 · 스캔 시작 회색 → 누르면 시작 살아남 (2) 실기 둘 + 시뮬 하나 → 셋 다 · 시뮬 파랑 배지 (3) 연결 안 된 실기 → 회색 · 누르면 섬 한 줄 · 선택 안 됨
 
 import { act, useState } from 'react';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
@@ -17,6 +17,9 @@ import { demoReset } from '../screens/demoscan';
 import { PhoneScan } from '../screens/phonescan';
 import type { Place } from '../screens/maps';
 import { FakeWS, state } from './fakeWs';
+/** 층 화면에서 스캔 화면 열기 = 스캔 주소(B1 12/03: 층 화면 「더 보기 › 지도 스캔」 뺌 · 스캔 입구는 지도 없는 층과 스캔 주소) */
+const scanAddr = async (f = 'f1') => { const was = location.href; history.replaceState(null, '', `#/map/scan/${f}`); act(() => { dispatchEvent(new HashChangeEvent('hashchange', { oldURL: was, newURL: location.href })); }); await flush(); };
+
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -84,7 +87,7 @@ async function toScan() {
   if (b) { act(() => b.click()); await flush(); }
   { const o = box.querySelector<HTMLButtonElement>('[data-open-map]'); if (o) { act(() => o.click()); await flush(); } }
   live(); await flush();
-  await click($('[data-make-open]'));
+  await scanAddr();
   expect($('[data-u7="u7_6_scan"],[data-u7="u7_7_lost"],[data-u7="u7_8_process"]')).toBeTruthy();
 }
 const media = () => { window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia; };
@@ -144,9 +147,13 @@ describe('스캔 로봇 고르기 (mai 04:08)', () => {
     expect(starts()).toEqual(['/robots/r-a/slam/start']);
   });
 
-  it('(2) 실기 둘 + 시뮬 하나 → 목록에 실기 둘만', async () => {
+  it('(2) 실기 둘 + 시뮬 하나 → PC 고르기에 셋 다 · 실제 = 초록 · 시뮬 = 파랑 배지(B1 12/03 확정 · 시안 m5a)', async () => {
     await openRoot([R('r-a', 'Go2-A'), R('r-b', 'Go2-B'), R('r-s', 'Sim-1', { simulation: true })]);
-    expect(rows().map((x) => x.dataset.scanRobot).sort()).toEqual(['r-a', 'r-b']);
+    expect(rows().map((x) => x.dataset.scanRobot).sort()).toEqual(['r-a', 'r-b', 'r-s']);
+    const kind = (id: string) => rows().find((x) => x.dataset.scanRobot === id)!.querySelector('[data-scan-kind]')!;
+    expect([kind('r-a').textContent, kind('r-a').className]).toEqual(['실제', 'tag m']);
+    expect([kind('r-s').textContent, kind('r-s').className]).toEqual(['시뮬', 'tag rehearse']);
+    expect($('[data-scan-pick] .ttl')!.textContent).toBe('어떤 로봇으로 스캔할까요');
   });
 
   it('(3) 연결 안 된 실기 → 회색 줄(글 없음) · 누르면 섬 「로봇 연결 안 됨」 · 고르지 않음', async () => {
@@ -170,12 +177,12 @@ describe('스캔 로봇 고르기 (mai 04:08)', () => {
     expect($('[data-scan-isle]')!.closest('[data-hold]')).toBeTruthy();
   });
 
-  it('(4) 실기 0 대(시뮬만) → 고르기 칸 빈 목록 · 빈 글 없음 · 스캔 시작 회색 · 섬 「스캔할 로봇 없음」', async () => {
-    await openRoot([R('r-s', 'Sim-1', { simulation: true })]);
+  it('(4) 로봇 0 대 → 고르기 칸 빈 목록 · 빈 글 없음 · 스캔 시작 회색 · 섬 「스캔할 로봇 없음」', async () => {
+    await openRoot([]);
     const pick = $('[data-scan-pick]')!;
     expect(pick).toBeTruthy();
     expect(rows()).toEqual([]);
-    expect(pick.textContent).toBe('로봇 고르기로봇 연결');   // 빈 글 없음 · 할 일 단추 「로봇 연결」 하나(mai 04:44 (나))
+    expect(pick.textContent).toBe('어떤 로봇으로 스캔할까요본동 1층로봇 연결');   // 빈 글 없음 · 할 일 단추 「로봇 연결」 하나(mai 04:44 (나))
     expect(off(start())).toBe(true);
     expect(isle()).toBe('스캔할 로봇 0 대');
     act(() => start().click()); await flush();

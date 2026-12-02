@@ -566,7 +566,8 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
         {v && !cmp && !on3d && !show3 && !left && <Hint text={now && !sim && real ? '보기만. 편집을 누르면 도구가 나옵니다' : '보기만'} more={`휠·두 손가락으로 확대, 끌어서 옮깁니다.${sim ? (real ? ' 구역·벽은 지도 탭에서 고칩니다.' : '') : real ? ' 구역·벽은 편집에서 고칩니다.' : ''}`} />}
       </div>
       {/* 오른쪽 창: 지도 탭 = 지도 요소 N, 시뮬 탭 = 시나리오 N(RB-SIM-NO-MAPEL 11-18 — 지도 요소는 지도 탭) */}
-      {!cmp && (v || !left || sim) && <Pane open={pane} setOpen={setPane} bar={sim ? `시나리오 ${scenN}` : `요소 ${keys.length}`} label={sim ? '시나리오 창' : '요소 창'} pick={sim ? head : <SideTitle n={keys.length} />} name={name}>
+      {/* 지도 탭 보기(left)에는 「지도 요소」 칸 없음(B1 확정 · 편집 때만 = Editor 안 칸) · 시뮬 탭 시나리오 칸은 그대로 */}
+      {!cmp && !left && (v || sim) && <Pane open={pane} setOpen={setPane} bar={sim ? `시나리오 ${scenN}` : `요소 ${keys.length}`} label={sim ? '시나리오 창' : '요소 창'} pick={sim ? head : <SideTitle n={keys.length} />} name={name}>
         {sim ? scenList : <>
           {!v ? <p className="lv-note mx-in">{list ? '이 층에는 아직 지도가 없습니다.' : '지도를 불러오는 중'}</p> : <>
             <div className="mx-in" aria-label="지도 요약" data-summary>{/* 창 머리 「지도 요소 N」 바로 아래라 「지도 요약」 제목 줄은 뺌(R-01 · TABS 11/30) */}
@@ -603,9 +604,9 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
   const flz = byLevel(p.building.floors), lays = v && (!show3 || demo3) && !on3d && !cmp;
   // D14 글 잘림: 본문(층 · 보이기 · 이 지도)만 굴러가고 아래 한 줄 · 버전 기록 단추는 칸 아래에 그대로(옛 absolute 겹침 없음)
   const panel = left && <div className="pane side" aria-label="지도 정보" data-map-side><div data-side-body>
-    {/* D14: 층 단추 = 위층부터 아래로 계단식(지붕 → 2층 → 1층 · 아래로 갈수록 한 칸 안쪽). 「전체 층 겹쳐 보기」 는 뺌(팀장 11/29) */}
-    {flz.length >= 2 && pickFloor && <div className="u7-stairs" role="group" aria-label="층" aria-orientation="vertical" data-floors>{[...flz].reverse().map((f, k) =>
-      <button key={f.id} type="button" className={f.id === p.floor.id ? 'on' : ''} aria-pressed={f.id === p.floor.id} data-floor={f.id} data-step={k} style={{ marginLeft: `${k * 12}px` }} title={mapName(f.name, lang)} onClick={() => pickFloor(f.id)}>{mapName(f.name, lang)}</button>)}</div>}
+    {/* 층 단추 = 위 탭 같은 크기(B1 확정 · proto u7_3 seg2 「1층 · 2층 · 지붕」). 「전체 층 겹쳐 보기」 는 뺌(팀장 11/29) */}
+    {flz.length >= 2 && pickFloor && <div className="seg2 u7-floor-tabs" role="group" aria-label="층" data-floors>{flz.map((f) =>
+      <button key={f.id} type="button" className={f.id === p.floor.id ? 'on' : ''} aria-pressed={f.id === p.floor.id} data-floor={f.id} title={mapName(f.name, lang)} onClick={() => pickFloor(f.id)}>{mapName(f.name, lang).split(' · ')[0]}</button>)}</div>}
     {lays && <div role="group" aria-label="보이기" data-map-layers><div className="h3">보이기</div>
       {LAY.filter(([k]) => !show3 || k === 'zones').map(([k, t, c]) => <label key={k} className="lay" data-map-layer={k}><i className="sw2" style={{ background: c }} aria-hidden="true" />{show3 ? '금지 구역' : t}
         <input type="checkbox" role="switch" className="u7-hide" checked={lay[k]} onChange={() => setLay({ ...lay, [k]: !lay[k] })} /><span className={`sw${lay[k] ? ' on' : ''}`} aria-hidden="true" /></label>)}
@@ -613,7 +614,11 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
       <label className="lay" data-map-layer="trail" aria-disabled="true" style={{ opacity: 0.55 }} title={TRAIL_WHY}><i className="sw2" style={{ background: 'var(--pr)' }} aria-hidden="true" />지나온 경로
         <input type="checkbox" role="switch" className="u7-hide" checked={false} disabled aria-describedby="mp-trail-why" /><span className="sw" aria-hidden="true" /></label>
       <p className="mu2" id="mp-trail-why" style={{ fontSize: '11.5px', margin: '2px 8px 0' }} data-trail-why>{TRAIL_WHY}</p></div>}
-    {v && <div aria-label="이 지도"><div className="h3" style={{ marginTop: '22px' }}>이 지도</div><div className="kv">{kv.map(([k, x]) => <Fragment key={k}><span>{k}</span><b className={x === NA ? 'mu2' : undefined}>{x}</b></Fragment>)}</div></div>}
+    {v && <div aria-label="이 지도"><div className="h3 row" style={{ marginTop: '22px', justifyContent: 'space-between' }}>이 지도
+      <button type="button" className="u7-link" data-meta-edit onClick={() => setMeta(v)}>이름 · 메모</button></div><div className="kv">{kv.map(([k, x]) => <Fragment key={k}><span>{k}</span><b className={x === NA ? 'mu2' : undefined}>{x}</b></Fragment>)}</div></div>}
+    {/* 3D 지도 파일 판: 지도 요소 칸(편집 때만 · B1)에 있던 「시뮬 지형 수정하기」 길을 이 칸으로 */}
+    {v && vox && <div data-voxel-summary style={{ marginTop: '16px', fontSize: '12.5px', lineHeight: '1.55' }}><p className="mu2" style={{ margin: 0 }}>3D 지도 파일에서 만든 지도입니다. 연결된 시뮬 지형이 함께 만들어졌습니다.</p>
+      <TerrainLink id={vox.terrain_id} /></div>}
     </div><div data-side-foot>
     {v && <div style={{ fontSize: '12.5px', lineHeight: '1.55', color: 'var(--mu2)' }}>{md(v.created_at)} · {howMade(v)} 지도입니다. {real ? (toScen ? '모의 실행도 이 지도 위에서 합니다.' : '') : <span data-demo-ro>{SIM_SAVE}</span>}</div>}
     {!!list?.length && now && <button type="button" className="btns" style={{ width: '100%', height: '46px', fontSize: '13.5px', marginTop: '12px' }} data-open-u79 onClick={() => { setCmp(false); setH9(true); }}>{ic(17, HIST)}버전 기록 · 비교 · 되돌리기</button>}
@@ -631,13 +636,8 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
     {/* 시안 밖 · 새로 그림: 3D 지도 파일 · 로봇 저장 묶음 보기(기능 있음) */}
     {(vox || sb) && <button type="button" className="btns" style={{ height: '46px', padding: '0 18px', fontSize: '14px' }} aria-pressed={on3d} data-voxel-toggle data-off-proto onClick={() => { setD3(!on3d); setCmp(false); setM3(false); }}>{ic(16, CUBE)}{on3d ? '지도 보기' : '3D 로 보기'}</button>}
     {now && real && <div role="group" aria-label="보기·편집" style={{ display: 'contents' }}><button type="button" className="btns" style={{ height: '46px', padding: '0 18px', fontSize: '14px' }} onClick={start}>{ic(16, PEN)}편집</button></div>}
-    {/* 시안 밖 · 새로 그림: 더 보기(새 지도 올리기 · 지도 만들기 · 이름 바꾸기 · 휴지통) */}
-    <Menu label="더 보기" title="더 보기" end className="more u7-more">
-      {real && toFlow && <button type="button" className="btn" data-flow-up onClick={(e) => { shut(e); toFlow(); }}>새 지도 올리기</button>}
-      {canMake && <button type="button" className="btn" data-make-open onClick={mkBtn}>지도 스캔</button>}
-      {v && <button type="button" className="btn" data-meta-edit onClick={(e) => { shut(e); setMeta(v); }}>이름 · 메모 고치기</button>}{/* 실측 · 데모 현장 모두(서버가 데모 판에 여는 단 하나의 저장) */}
-      <TrashLink />
-    </Menu></div>;
+    {/* 「더 보기」 뺌(팀장 12/03 01:24 B1 확정): 올리기는 「현장 추가」 · 지도 없는 층 두 곳, 스캔은 지도 없는 층, 휴지통은 관리, 이름 · 메모는 왼쪽 「이 지도」 */}
+    </div>;
   const lnote = left && (drop ? <div className="g dk u7-note" role="group" aria-label="확인" data-drop>다른 층에 저장하지 않은 지도 편집이 남아 있습니다. 이 지도를 편집하면 그 편집을 잃습니다(그 층을 열면 이어 씁니다).
       <button type="button" className="u7-link" onClick={() => { kept.d = null; setDrop(false); begin(); }}>버리고 편집</button><button type="button" className="u7-link" onClick={() => setDrop(false)}>취소</button></div>
     : null);
@@ -648,7 +648,7 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
     {/* 지도 만들기 = 시안 u7_6 · u7_7 · u7_8 (옛 창 없음) */}
     {left && own && mk ? <ScanScreen place={p} back={() => setMk(false)} toList={() => { setMk(false); toPick?.(); }}
       a={{ floor: p.floor.id, approved, list, user, robots, places, cancel, demo: demoOf(p.site), made: (id, text) => { setMk(false); setSel(id); setCmp(false); setD3(false); setDone({ text, ok: true }); setN(n + 1); again(); } }} />
-      : left && h9 && hlist && hnow ? <History p={p} list={hlist} now={hnow} names={names} real={real} cancel={cancel} back={() => { setH9(false); setUndo(null); }} gone={reload} form={rollForm}
+      : left && h9 && hlist && hnow ? <History p={p} list={hlist} now={hnow} names={names} real={real} cancel={cancel} back={() => { setH9(false); setUndo(null); toPick?.(); }} gone={reload} form={rollForm}
         restore={(x) => { const go = () => { setUndo({ v: x, now: hnow! }); setDone(null); setH9(true); }; if (leaving.ask) leaving.ask(go); else go(); }} />
       : editing ? main   /* 편집 = 시안 u7_5 화면(머리줄 · 저장은 Editor 안) */
       : left ? <div className={`proto${light() ? ' light' : ''} u7`} data-u7={show3 || on3d ? 'u7_4_open3d' : 'u7_3_open2d'}>{sideOn && panel}{uhead}{lnote}<div className="view" style={sideOn ? undefined : { left: '24px' }}>{main}{vlabel}</div><span ref={setSlot} style={{ display: 'contents' }} />

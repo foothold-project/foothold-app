@@ -18,6 +18,9 @@ import { NO_SIGNAL } from '../drivemedia';
 import { kept } from '../screens/mapedit';
 import { clearPlans } from '../screens/missions';
 import { demoReset } from '../screens/demoscan';
+/** 층 화면에서 스캔 화면 열기 = 스캔 주소(B1 12/03: 층 화면 「더 보기 › 지도 스캔」 뺌 · 스캔 입구는 지도 없는 층과 스캔 주소) */
+const scanAddr = async (f = 'f1') => { const was = location.href; history.replaceState(null, '', `#/map/scan/${f}`); act(() => { dispatchEvent(new HashChangeEvent('hashchange', { oldURL: was, newURL: location.href })); }); await flush(); await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); await flush(); };
+
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -170,7 +173,7 @@ describe('W172 2 PC 스캔 창 카메라 칸: 카메라 · 라이다 글 없음'
     { const o = box.querySelector<HTMLButtonElement>('[data-open-map]'); if (o) { act(() => o.click()); await tick(); } }
     const ws = FakeWS.last; act(() => ws.open());
     act(() => ws.recv(state('r-a', { connection: 'ONLINE', latched: false, stop_applied: true } as never))); await tick();
-    act(() => $('[data-make-open]')!.click()); await tick();
+    await scanAddr();
     { const r = $('[data-scan-pick] [data-scan-robot]:not([aria-disabled])'); if (r) { act(() => r.click()); await tick(); } }
     const cam = $('[data-scan-cam]')!;
     expect(cam.dataset.scanCam).toBe('rgb');

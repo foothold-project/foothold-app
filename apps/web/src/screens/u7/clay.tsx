@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import type { MapVersion } from '../../../../contracts/ts';
 import { api } from '../../api';
+import { framePreview } from '../../maplook';
+import { farFor } from '../map3d';
 
 /** 한 변 칸 수 상한(묶음 칸). 802 × 882 px 판이면 3 px 씩 묶어 ~300 칸 */
 export const CELL_MAX = 300;
@@ -76,8 +78,11 @@ export function ClayMap({ v, light }: { v: MapVersion; light: boolean }) {
       sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 4; sun.shadow.bias = -0.0005;
       Object.assign(sun.shadow.camera, { left: -span / 2, right: span / 2, top: span / 2, bottom: -span / 2, near: 0.1, far: span * 2 });
       scene.add(hemi, sun, sun.target);
-      const cam = new THREE.PerspectiveCamera(CLAY_CAM.fov, 1, 0.1, span * 6); cam.up.set(0, 0, 1);
-      const p = clayCam(c, span); cam.position.set(p.x, p.y, p.z); cam.lookAt(c.x, c.y, 0);
+      // 구도 = 3D 모형 미리 보기와 같은 규칙(maplook framePreview · 팀장 12/03 01:24 「모든 층이 같은 각도 · 겹쳐 보면 라인이 같게」):
+      // 같은 방향 · 판 가운데가 화면 가운데 · 판 가로 폭을 큰 공장 1층과 같은 폭으로. 옛 clayCam 은 거리 · 높이가 달라 지붕 층이 아래로 내려가 보였음
+      const fr = framePreview(new THREE.Box3(new THREE.Vector3(v.origin[0], v.origin[1], 0), new THREE.Vector3(v.origin[0] + W, v.origin[1] + H, CLAY.wall)), 0);
+      const cam = new THREE.PerspectiveCamera(CLAY_CAM.fov, 1, 0.1, farFor(fr.position.distanceTo(fr.target), span)); cam.up.set(0, 0, 1);
+      cam.near = Math.max(0.1, cam.far / 20000); cam.position.copy(fr.position); cam.lookAt(fr.target);
       const draw = () => { const w = el.clientWidth, h = el.clientHeight; if (!gl || !w || !h) return; scene.background = bgOf(el); gl.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); gl.render(scene, cam); };
       ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(draw); ro?.observe(el);
       draw(); setAt('ok');
