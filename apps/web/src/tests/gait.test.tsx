@@ -168,7 +168,7 @@ describe('걷기 모드 칸 (PC 서버 경유 조종)', () => {
     expect(msg()).toContain('GAIT_SOMETHING_NEW');
   });
 
-  it('결과가 35 초 안에 안 오면 결과를 받지 못함 (모든 로봇 · 모드 · 에이전트 30 초 GAIT_TIMEOUT 보다 길게 · app-lx 19:15)', () => {
+  it('결과가 35 초 안에 안 오면 결과를 받지 못함 (모든 로봇 · 모드 · 에이전트 GAIT_TIMEOUT(실기 20 초 · 시뮬 30 초)보다 길게 · app-lx 19:15)', () => {
     gaitMode = 'ok'; readyPc();
     expect(GAIT_WAIT_MS).toBe(35000);
     shift(3); expect(msg()).toContain('바꾸는 중');
@@ -209,7 +209,7 @@ describe('걷기 모드 칸 (PC 서버 경유 조종)', () => {
   ])('거절 %s = 쉬운 한 줄', (code, part) => {
     gaitMode = 'ok'; readyPc();
     shift(3); result(String(sent()[0].id), 'start', code === 'GAIT_TIMEOUT' ? 'FAILED' : 'REJECTED', code);
-    expect(msg()).toBe(gaitWhy(code)); expect(msg()).toContain(part);
+    expect(msg()).toBe(gaitWhy(code, true)); expect(msg()).toContain(part);   // readyPc = 실기(GAIT_TIMEOUT 은 실기 20 초 글 · 조정 15:51)
   });
 
   it.each([['시뮬', { sim: true }], ['데모', { sim: true, demo: true }]])('%s: 바꾼 뒤 「막대를 한 번 뗀 뒤 움직입니다」 한 줄', (_n, patch) => {
@@ -432,5 +432,7 @@ describe('시뮬 AME-2 바꾸는 중 단계 글 (app-lx 19:15 · c4ce1c1f)', () 
     const { en } = await import('../lang');
     for (const k of ['정책 불러오는 중', '자세 잡기를 기다리는 중', '30 초 안에 바뀌지 않아 이전 모드로 걷습니다.']) expect(en(k), k).toBeTruthy();
     expect(gaitWhy('GAIT_TIMEOUT')).toBe('30 초 안에 바뀌지 않아 이전 모드로 걷습니다.');
+    expect(gaitWhy('GAIT_TIMEOUT', true)).toBe('20 초 안에 바뀌지 않아 이전 모드로 걷습니다.');   // 실기 마감 20 초(조정 15:51)
+    for (const k of ['20 초 안에 바뀌지 않아 이전 모드로 걷습니다.', '실행기에 AME-2 를 보냄', '실행기에 보냄']) expect(en(k), k).toBeTruthy();
   });
 });

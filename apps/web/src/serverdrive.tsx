@@ -386,7 +386,10 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   const l = useLive(r.id), link = rt.link().at, mine = !!l.lease, s = l.state;
   const mineAt = useRef(mine); mineAt.current = mine;   // 창 이벤트 때의 조종권(rt 가 가려짐에서 먼저 반납해도 그 직전 값)
   const [on, setOn] = useState(''), [why, setWhy] = useState('');
-  const sim = !!r.sim && r.demo !== true;   // 사용자 시뮬 = 공용 식(teleop) · 실기 · 데모 로봇 = 고정 명령표 · 실기 천장(W57 · 팀장 11:21 · mai 11:24 「데모 손 조종 = 실기와 같은 축 식 · 같은 조종권 흐름」 · 폰 drive.tsx simIn 과 같음)
+  // 시뮬 · 데모 = 공용 식(teleop · 시뮬 천장 · 조합 막지 않음) · 실기 = 고정 명령표. 데모 몸도 MuJoCo 시뮬이고 서버는 데모 cmd 를 시뮬 상한으로 본다(realtime screen_cmd_axes_ok):
+  // 예전(W57)처럼 데모에 실기 표를 쓰면 위+왼쪽(대각선)은 표에 없어 0, 옆 1 m/s · 돌기 2.5 rad/s 는 서버가 400 으로 거절했다(팀장 12/02 15:20 「대각선이 안 된다」). 폰 drive.tsx simIn 과 같음
+  const sim = !!r.sim;
+  const measSim = sim && r.demo !== true;   // 고정 속도 측정 관문은 그대로: 데모는 실기와 같은 관문(W57 · 측정 값은 실기 몸 확인용)
   const [asked, setAsked] = useState<number | null>(null);   // asked = 잠금 해제 요청을 보낸 때(rt.now)
   // 누른 것(입력 세대 — rt inputGen): 물리 키(e.code)·화면 단추 포인터(pointerId)마다 누른 순간의 세대. 지금 세대가 아닌 것이 남아 있으면 명령 0
   const [g] = useState(inputGen), keys = useRef(new Map<string, number>()), pads = useRef(new Map<number, { n: number; t: Tok[]; el: HTMLElement; an?: TeleStick }>());
@@ -473,10 +476,10 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   /** 고정 속도 측정 시작(총괄 화면만 단추를 그림) */
   const measure = (vy: number) => {
     const t = pressed();
-    const gate = measWhy(vy, settingsRef.current, sim, measureFeature.get(), measRobotOk(r));
+    const gate = measWhy(vy, settingsRef.current, measSim, measureFeature.get(), measRobotOk(r));
     if (gate) { setWhy(gate); return; }   // 실기 · 상한 넘음 = 보내지 않음
     if (meas.current || !readyRef.current || !gotRef.current || !isSettings(settingsRef.current) || !rt.get(r.id).lease || !t || t.size || keys.current.size || pads.current.size) { setWhy(MEAS_WAIT); return; }
-    const w = Date.now(), rec: MeasRec = { vy, inCap: allowedAxes([0, vy, 0], settingsRef.current, sim), start: hms(w), end: null, startMs: w, endMs: null, n: 0, how: null };
+    const w = Date.now(), rec: MeasRec = { vy, inCap: allowedAxes([0, vy, 0], settingsRef.current, measSim), start: hms(w), end: null, startMs: w, endMs: null, n: 0, how: null };
     measRecs.push(rec); if (measRecs.length > MEAS_KEEP) measRecs.splice(0, measRecs.length - MEAS_KEEP);
     meas.current = { vy, at: rt.now(), rec }; setWhy(''); setMeasNow({ ...rec });
     send();
@@ -646,7 +649,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
     <button type="button" className="btn" onClick={() => rt.release(r.id)}>다시 시도</button></div>;
   /** 말하기(A6): 답을 받는 순간 이 화면이 말 이동을 쓸 수 있는가 · 그때 입력 세대 */
   const voiceGate = useRef(() => ({ ready: !!(readyRef.current && gotRef.current && isSettings(settingsRef.current)), gen: g.current })).current;
-  return { measure: { start: measure, now: measNow, why: (vy: number) => (needNeutral(s) ? NEED_NEUTRAL : measWhy(vy, settings, sim, measOn, measRobotOk(r))) }, voiceGate, gaitAsk, sim, l, s, mine, off, link, posture, shifting, stalled, refused, age, lock, zero, stop, stopNote, unlock, pad, status, latency, notes, hint, end, begin, poseRow, gaitRow: gait.row, trial, releasing,
+  return { measure: { start: measure, now: measNow, why: (vy: number) => (needNeutral(s) ? NEED_NEUTRAL : measWhy(vy, settings, measSim, measOn, measRobotOk(r))) }, voiceGate, gaitAsk, sim, l, s, mine, off, link, posture, shifting, stalled, refused, age, lock, zero, stop, stopNote, unlock, pad, status, latency, notes, hint, end, begin, poseRow, gaitRow: gait.row, trial, releasing,
     take, takeWhy: (lent ? null : driveBlock(c.user, r)) ?? (wait || ''), stick, stopPress, why, on, ready, askPose, poseNow, poseMsg: poseMsg || lost, gait,
     unlockAsk: () => { setAsked(rt.now()); rt.unlock(r.id); }, unlockState: asked == null ? null : late ? 'unconfirmed' as const : 'wait' as const, stopLine: sl };
 }

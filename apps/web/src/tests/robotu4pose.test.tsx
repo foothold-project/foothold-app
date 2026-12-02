@@ -78,7 +78,7 @@ describe('자세 단추: 엎드리기 토글 · 앉은 뒤 일어서기 (팀장 
     expect(sentActs()).toEqual(['Sit', 'RiseSit']);
     act(() => push('r7', { posture: { state: 'STANDING' } as never }));
     expect(btn('StandUp').getAttribute('aria-disabled')).toBeNull();
-    expect(btn('StandUp').querySelector('em')!.textContent).toBe('');   // W181: 일어서기 키는 키 표 정본에 없어 글 없음(옛 L2+A = 엎드리기와 같은 키)
+    expect(btn('StandUp').querySelector('em')!.textContent).toBe('L2+A');   // 일어서기 = L2+A(팀장 12/02 15:20)
   });
   it('서버가 SITTING 을 보고하면 일어서기 = RiseSit', () => {
     take({ posture: { state: 'SITTING' } as never });

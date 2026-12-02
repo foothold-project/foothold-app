@@ -137,10 +137,10 @@ describe('W186 4 · 5 · 자세 단추 공용 규칙 · 키 표', () => {
     expect(down.querySelector('svg')!.innerHTML).toBe(ic('StandDown'));
     expect(down.getAttribute('aria-disabled')).toBe('true');
   });
-  it('키 표: 일어서기 · 엎드리기가 같은 키(L2+A)가 아님 · 일어서기 키는 표에 없어 빈 글', () => {
+  it('키 표: 일어서기 · 엎드리기 둘 다 L2+A(팀장 12/02 15:20 「일어서기 단추는 L2+A 인데 안 적혀 있다」)', () => {
     const key = (n: string) => ACTS.find(([a]) => a === n)![2];
     expect(key('StandDown')).toBe('L2+A');
-    expect(key('StandUp')).toBe('');
+    expect(key('StandUp')).toBe('L2+A');
   });
 });
 

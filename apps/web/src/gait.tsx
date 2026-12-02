@@ -53,7 +53,9 @@ export const GAIT_RELEASE_NOTE = '막대를 한 번 뗀 뒤 움직입니다';
 /** 시뮬 · 데모 모드 칸 설명(A7 · 시뮬에는 Unitree 순정 걸음이 없음) */
 export const SIM_GAIT_NOTE = '시뮬은 두 모드 모두 같은 정본 ONNX 로 걷는다';
 /** 바꾸는 중(RUNNING) 단계 글: 실기 순정 → START */
-const STEP: Record<string, string> = { RUNNER_SENT: '실행기에 START 를 보냄', RUNNER_STARTED: '실행기 시작 · 정책 확인 중',   // A7 3 판: SENT → STARTED → SUCCEEDED (3~5 초)
+// RUNNER_SENT 는 고른 모드 이름으로(조정 15:51 · Jetson AME-2 대조: AME-2 로 갈 때도 「START 를 보냄」 이 나왔음). 이름 없는 모드는 「실행기에 보냄」
+const RUNNER_SENT: Record<string, string> = { start: '실행기에 START 를 보냄', ame2: '실행기에 AME-2 를 보냄' };
+const STEP: Record<string, string> = { RUNNER_SENT: '실행기에 보냄', RUNNER_STARTED: '실행기 시작 · 정책 확인 중',   // A7 3 판: SENT → STARTED → SUCCEEDED (3~5 초)
   GAIT_LOADING: '정책 불러오는 중', GAIT_WAITING_POSTURE: '자세 잡기를 기다리는 중' };   // 시뮬 AME-2 (app-lx 19:15 · c4ce1c1f)
 /** 로봇이 보낸 쓸 수 있는 모드가 빈 목록(시뮬 등) = 바꾸기 단추 꺼짐 · 까닭 */
 /** 다리를 쥔 쪽(로봇 보고 state.control · 계약 ControlMode). 보고가 없으면 짐작하지 않고 「모드 확인 못 함」(A7 · lead 16:55) */
@@ -70,7 +72,7 @@ const WHY: Record<string, string> = {
   GAIT_UNSUPPORTED: '걷기 모드 바꾸기는 아직 준비 중이라 서버가 받지 않았습니다. 모드는 그대로입니다.',
   GAIT_CANCELLED: '정지 요청으로 모드 바꾸기를 멈췄습니다. 현장에서 로봇을 확인하세요.',   // 안전 글(langsafe) 그대로 · 에이전트는 STOP · 에피소드 바뀜 · 넘어짐을 모두 이 코드로
   GAIT_LEASE_LOST: '바꾸는 중에 조종권이 바뀌었습니다. 조종 시작부터 다시 하세요.',
-  GAIT_TIMEOUT: '30 초 안에 바뀌지 않아 이전 모드로 걷습니다.',   // 서버: 실패면 이전 모드 그대로 (app-lx 19:15)
+  GAIT_TIMEOUT: '30 초 안에 바뀌지 않아 이전 모드로 걷습니다.',   // 서버: 실패면 이전 모드 그대로 (app-lx 19:15) · 시뮬 마감 30 초(mujoco_bridge/gait.py CHILD_WAIT_S)
   GAIT_SDK_ERROR: '로봇이 모드 바꾸기를 받지 않았습니다. 잠시 뒤 다시 고르세요.',
   GAIT_SCANNING: '스캔 중이라 걸음을 바꾸지 않았습니다.',   // 서버: 스캔 중 걸음 요청은 무시하고 이 코드로 답함(app-lx 03:48) · 화면은 스캔 중 보내지 않으므로 다른 길에서 온 것만 한 줄
 };
@@ -81,7 +83,9 @@ export const notReady = (message?: string | null) => {
   if (!m) return WHY.GAIT_NOT_READY;
   return langPref() === 'en' && /[가-힣]/.test(m) && en(m) == null ? WHY.GAIT_NOT_READY : m;
 };
-export const gaitWhy = (code?: string | null) => WHY[code ?? ''] ?? `로봇이 모드를 바꾸지 못했습니다 (${code || '까닭 모름'}). 현장에서 로봇을 확인하세요.`;
+/** 실기 마감 20 초(go2_direct/gait.py DEADLINE_S · 조정 15:51 Jetson AME-2 대조) */
+export const REAL_GAIT_TIMEOUT = '20 초 안에 바뀌지 않아 이전 모드로 걷습니다.';
+export const gaitWhy = (code?: string | null, real = false) => (real && code === 'GAIT_TIMEOUT' ? REAL_GAIT_TIMEOUT : WHY[code ?? '']) ?? `로봇이 모드를 바꾸지 못했습니다 (${code || '까닭 모름'}). 현장에서 로봇을 확인하세요.`;
 const LOST = '로봇에서 결과를 받지 못했습니다. 모드가 바뀌었는지 현장에서 확인하세요.';
 
 /** moving = 지금 입력이 0 이 아님(누른 키 · 단추 · 스틱, 로봇이 적용 중인 명령). 돌려주는 press 는 단추 · 단축키가 같이 쓴다.
@@ -115,14 +119,14 @@ export function useGait(id: string, moving: () => boolean, real: boolean, confir
   };
   useEffect(() => {
     if (!ask || !res || res.request_id !== ask.rid || res.status === 'RUNNING') return;
-    setAsk(null); setMsg(res.status === 'SUCCEEDED' ? `${NAME[res.gait]} 모드로 바꿨습니다.${real ? '' : ` ${GAIT_RELEASE_NOTE}`}` : res.code === 'GAIT_NOT_READY' ? notReady((res as { message?: string | null }).message) : gaitWhy(res.code));
+    setAsk(null); setMsg(res.status === 'SUCCEEDED' ? `${NAME[res.gait]} 모드로 바꿨습니다.${real ? '' : ` ${GAIT_RELEASE_NOTE}`}` : res.code === 'GAIT_NOT_READY' ? notReady((res as { message?: string | null }).message) : gaitWhy(res.code, real));
   }, [ask, res?.request_id, res?.status]);
   useEffect(() => { if (!ask) return; const t = setTimeout(() => { setAsk(null); setMsg(LOST); }, GAIT_WAIT_MS); return () => clearTimeout(t); }, [ask]);
   useEffect(() => { if (!mine) { setAsk(null); setMsg(''); } }, [mine]);
   // STOP(머리줄 · Space · 패널 단추)은 이 칸을 기다리지 않는다. 바꾸는 중이었으면 대기를 끝내고 결과는 로봇 보고로
   useEffect(() => { if (l.stop && ask) { setAsk(null); setMsg('정지 요청을 먼저 보냈습니다. 모드가 바뀌었는지는 로봇 보고로 확인하세요.'); } }, [l.stop?.n]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const step = ask && res && res.request_id === ask.rid && res.status === 'RUNNING' ? STEP[res.code ?? ''] : undefined;
+  const step = ask && res && res.request_id === ask.rid && res.status === 'RUNNING' ? (res.code === 'RUNNER_SENT' ? RUNNER_SENT[ask.g] ?? STEP.RUNNER_SENT : STEP[res.code ?? '']) : undefined;
   const busy = ask ? `${NAME[ask.g]} 모드로 바꾸는 중…${step ? ` ${step}` : ''}` : '';
   const offs = avail ? GAITS.filter((x) => off(x.g)).map((x) => x.name) : [];
   const row = mine && <div className="fh-row gait-row" role="group" aria-label="걷기 모드" data-gait-row>

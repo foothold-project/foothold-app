@@ -332,8 +332,8 @@ function Screen(c: Ctx) {
   // 시뮬 입력(teleopCaps 시뮬 천장 · 공용 식) · 조작 설정 받기 · 영상 구독. 이 뜻에서 demo = 「서버 경유 시뮬 입력」 (Codex c5c42222 P1)
   const r = c.robot, me = c.user.id, l = useLive(r.id), mine = !!l.lease, link = rt.link().at;
   const demo = !!r.sim && (r.demo === true || r.owner === me || mine), real = (!!r.serverDrive && !r.sim) || demo;
-  // simIn = 시뮬 축 식(teleop · 시뮬 천장)을 쓰는 사용자 시뮬만. 데모 로봇은 실기와 같은 식(command · permitted · 조합 막음 글 · 실기 천장 · W52)
-  const simIn = demo && r.demo !== true;
+  // simIn = 시뮬 축 식(teleop · 시뮬 천장 · 조합 막지 않음): 사용자 시뮬 · 데모 둘 다(데모 몸도 시뮬 · 서버가 시뮬 상한으로 봄 · 팀장 12/02 15:20 대각선, PC serverdrive 와 같음)
+  const simIn = demo;
   const simGate = r.sim === true && r.demo !== true;   // 시뮬 조종 관문(simDriveOk · 결정 81)은 사용자 시뮬만 · 데모는 실기처럼 조종권 흐름(W52)
   const settings = useTuneSettings(), settingsRef = useRef(settings); settingsRef.current = settings;
   // got = 이 화면이 조직 설정을 받음. 받기 전(앞 화면이 남긴 값 포함)·못 받으면 실기 입력은 0 — 서버가 상한 밖이라 거절·STOP 하지 않게

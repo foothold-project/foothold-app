@@ -574,9 +574,9 @@ export const jointTip = (j: string, c: number | null | undefined) => `${jointNam
 
 /** 손잡이 뜻(실패 49 · 마우스를 올리면): 왼쪽 = 앞뒤 · 옆걸음(키 W S ↑↓ · ← →) · 오른쪽 = 돌기(키 A D) */
 export const STICK_TITLE: Record<'L' | 'R', string> = { L: '왼쪽 손잡이 · 위아래 = 앞뒤(W S ↑ ↓) · 좌우 = 옆걸음(← →)', R: '오른쪽 손잡이 · 좌우 = 돌기(A D)' };
-/** 손잡이 하나(시안 .stick): 왼쪽 = 앞(세로만 · 뒤로는 막음) · 오른쪽 = 돌기(가로만). 처음 잡은 손가락 하나만 */
+/** 손잡이 하나(시안 .stick): 왼쪽 = 앞뒤 · 옆(시뮬 · 데모는 두 축 함께 · 실기는 큰 축 하나) · 오른쪽 = 돌기(가로만). 처음 잡은 손가락 하나만 */
 /** 시뮬 손잡이 기울기 [전후, 옆, 돌기] → 방향 토큰(문턱 없음 · 0 이 아니면 그 방향). 속도 · 데드존은 serverdrive axesOf(teleop) 가 기울기로 정함 */
-export const simTok = ([f, y, t]: [number, number, number]): Tok[] => (f > 0 ? ['up'] : f < 0 ? ['down'] : y > 0 ? ['left'] : y < 0 ? ['right'] : t > 0 ? ['rotl'] : t < 0 ? ['rotr'] : []);
+export const simTok = ([f, y, t]: [number, number, number]): Tok[] => [...(f > 0 ? ['up'] : f < 0 ? ['down'] : []), ...(y > 0 ? ['left'] : y < 0 ? ['right'] : []), ...(t > 0 ? ['rotl'] : t < 0 ? ['rotr'] : [])] as Tok[];   // 대각선(앞 + 옆)은 둘 다(팀장 12/02 15:20)
 export function Stick({ side, put, show, sim }: { side: 'L' | 'R'; put: (p: number, el: HTMLElement, t: Tok[], an?: [number, number, number]) => void;
   /** 시뮬 · 데모: 방향 토큰 문턱(0.3) 없이 기울기 그대로 → 문턱은 teleop 데드존 하나(serverdrive axesOf). 실기는 표라 stickTok 문턱 */ sim?: boolean;
   /** 키로 누른 막대 자리(-1..1 · 화면 x 오른쪽 + · y 아래 +) · 손가락으로 끄는 동안은 끈 자리가 이김 (팀장 23:08 키보드를 누르면 화면 손잡이도 움직임) */ show?: [number, number] }) {
@@ -586,11 +586,14 @@ export function Stick({ side, put, show, sim }: { side: 'L' | 'R'; put: (p: numb
     // 화면 맞춤(PC 틀이 1920x1080 무대를 창에 맞춰 scale)에서도 맞게: 포인터 · 판 상자 모두 무대 px(stage.ts) = 손잡이 css px
     const el = e.currentTarget, b = stageRect(el), m = b.width * 0.3 || 1;
     let x = (sx(e) - b.left - b.width / 2) / m, y = (sy(e) - b.top - b.height / 2) / m; const n = Math.hypot(x, y); if (n > 1) { x /= n; y /= n; }
-    // 손잡이 그림도 보내는 축 하나 위에(왼쪽은 큰 축, 오른쪽은 가로)
-    if (side === 'L') { if (Math.abs(y) >= Math.abs(x)) setXy([0, y * m]); else setXy([x * m, 0]); }
+    // 시뮬 · 데모 왼쪽 손잡이는 앞뒤 · 옆 두 축을 함께(대각선 · 팀장 12/02 15:20 「학습한 대각선이 되어야」 · 키 ↑+← 와 같은 뜻). 실기는 고정 표라 큰 축 하나
+    const both = !!sim && side === 'L';
+    // 손잡이 그림도 보내는 축 위에(왼쪽은 시뮬 두 축 · 실기 큰 축, 오른쪽은 가로)
+    if (both) setXy([x * m, y * m]);
+    else if (side === 'L') { if (Math.abs(y) >= Math.abs(x)) setXy([0, y * m]); else setXy([x * m, 0]); }
     else setXy([x * m, 0]);
-    // 기울기(시뮬은 teleop 비례 · 실기는 표라 안 씀): 그림과 같은 한 축만 [전후, 옆, 돌기]
-    const big = side === 'L' && Math.abs(y) >= Math.abs(x), an: [number, number, number] = side === 'R' ? [0, 0, -x] : big ? [-y, 0, 0] : [0, -x, 0];
+    // 기울기(시뮬은 teleop 비례 · 실기는 표라 안 씀) [전후, 옆, 돌기]
+    const big = side === 'L' && Math.abs(y) >= Math.abs(x), an: [number, number, number] = side === 'R' ? [0, 0, -x] : both ? [-y, -x, 0] : big ? [-y, 0, 0] : [0, -x, 0];
     put(e.pointerId, el, sim ? simTok(an) : stickTok(side, x, y), an);
   };
   const end = (e: PEv<HTMLDivElement>) => { if (e.pointerId !== own.current) return; own.current = null; setXy([0, 0]); put(e.pointerId, e.currentTarget, []); };
@@ -604,7 +607,7 @@ type Tab = 'drive' | 'check' | 'settings';
 type View = 'map' | 'rgb' | 'lidar' | 'depth';
 /** 보기 고르개 차례 = 숫자 키(W114 팀장 23:03 「1 카메라 · 2 라이다 · 3 깊이 · 4 지도」 · 옛 D10 「2 지도」 를 대신함) */
 /** D11 조종권 단추 글(서버 lease_actions → 글). none 은 단추 없음 */
-const LEASE_LABEL: Partial<Record<LeaseAction, string>> = { request: '조종권 요청', cancel: '요청 취소', recall: '조종권 회수', return: '돌려주기' };
+const LEASE_LABEL: Partial<Record<LeaseAction, string>> = { request: '조종권 요청', cancel: '요청 취소', recall: '조종권 회수' };   // 돌려주기 = 조종 끝내기(letGo)
 /** 지도는 맨 끝(팀장 23:03 「지도를 맨 끝으로 해. 그럼 어디서나 1,2,3 으로 할 수 있잖아」 · W114). 이 결정이 옛 차례(카메라 · 지도 · 라이다 · 깊이 · DESIGN-RULES 기준선 그림 포함)보다 이김 */
 export const VIEWS: [View, string][] = [['rgb', '카메라'], ['lidar', '라이다'], ['depth', '깊이'], ['map', '지도']];
 /** 숫자 줄 물리 키(e.code) → 메인 칸 · 번호 고정(임무 전에는 4 지도 단추가 회색 잠금이라 4 = 아무것도 안 함) */
@@ -1587,12 +1590,15 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const [endAsk, setEndAsk] = useState(false), endRun = !!(pausedRun || live1);
   const endProg = endAsk ? endProgress(pausedRun ?? live1, run?.name ?? '', route) : null;   // 창 제목 아래 진행 줄 · 막대(W180)
   useEffect(() => { if (endAsk && (!mine || !endRun)) setEndAsk(false); }, [endAsk, mine, endRun]);
-  const endDrive = () => { d.zero(); rt.release(r.id); if (zoom) flip(false); };
+  // 조종권 놓기 한 길(팀장 12/02 15:20 「돌려주기는 뭐냐, 조종 끝내기와 뭐가 다르냐」): 단추는 「조종 끝내기」 하나. 회수로 쥐었으면(서버 lease_actions return)
+  //  놓을 때 회수해 온 사람에게 돌려준다(lease.return · 그 사람이 없으면 서버가 그냥 놓음 · leases.return_). 아니면 그냥 놓음(lease.release)
+  const letGo = () => { if (leaseNow(r) === 'return') rt.giveBack(r.id); else rt.release(r.id); };
+  const endDrive = () => { d.zero(); letGo(); if (zoom) flip(false); };
   // 고른 run.control(이어 하기 resume · 충전 자리로 return)의 서버 답 ok 를 받은 뒤 바로 lease.release(서버가 같은 lease 를 임무에 돌려줌 · BUTTONS-SERVER-1130).
   //  거절이면 놓지 않음(조종권 그대로 · 거절 줄)
   const endWith = (op: Op) => {
     setEndAsk(false);
-    const let1 = { ok: () => { rt.release(r.id); if (zoom) flip(false); } };
+    const let1 = { ok: () => { letGo(); if (zoom) flip(false); } };
     if (op === 'resume') { if (paused) runGo('resume', let1); else if (live1) endDrive(); else say(UNLOCK_WAIT); }
     else if (paused) runGo('return', let1); else if (live1) returnLive(let1); else say(UNLOCK_WAIT);
   };
@@ -1614,7 +1620,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const handBusy = handFlow.busy;
   useEffect(() => { if (!endAsk && !handBusy) setHand(false); }, [endAsk, handBusy]);
   const handGo = (to: HandRow) => { setHandWhy(''); handFlow.go(to, rt.get(r.id).lease); };
-  const driveClick = () => { if (next) say(next); else if (!can) say(noDrive(c, r, demo)); else if (mine && !relatch) { if (endRun) setEndAsk(true); else endDrive(); } else if (!mine && d.off) say(ROBOT_OFF); else if (!mine && d.takeWhy) say(d.takeWhy); else if (relatch) { if (unlockGo == null && !unlockBusy) startGo(); } else d.take(); };
+  // 회수로 쥔 조종권(서버 lease_actions return)은 조종이 막혀도(서버 조종 허용 꺼짐 · 빌린 실기) 「조종 끝내기」 로 돌려줄 수 있다(옛 돌려주기 단추와 같게)
+  const backable = mine && leaseNow(r) === 'return';
+  const driveClick = () => { if (next) say(next); else if (!can && !backable) say(noDrive(c, r, demo)); else if (mine && !relatch) { if (endRun) setEndAsk(true); else endDrive(); } else if (!mine && d.off) say(ROBOT_OFF); else if (!mine && d.takeWhy) say(d.takeWhy); else if (relatch) { if (unlockGo == null && !unlockBusy) startGo(); } else d.take(); };
   // 정지 잠금 칩(머리 줄 · GUARD cc2e06e9 · mai 20:04 6 · 20:29): 「정지 잠금」 + 짧은 까닭 한 줄. Space 처리 · 안전 값은 그대로
   // 시안 u11_4 리모컨 우선: 「걷는 중 · 멈춘 뒤 바꾸기」 = 정보 한 줄 · 「리모컨 조종 중」 = 섬 조종권 알약(W111 · 옛 떠 있는 덧말 둘)
   const remoteWalk = line?.at === 'remote' && moving ? <span className="g dk tag" style={{ position: 'static' }} data-u4-whyb="mode">{INFO}걷는 중 · 멈춘 뒤 바꾸기</span> : null;
@@ -1742,14 +1750,14 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const hasInfo = !!(qrInfo || remoteWalk);
   const ctlBtns = <>
         {/* 조종 단추 한 자리(W133 · mai 03:14): 조종권 없음 = 「조종 시작」(잠금이면 풀고 조종) · 내 조종 = 「조종 끝내기」(잠금이어도 같은 자리 · 옛 아래 작은 letgo 없앰 · 잠김 중 놓기는 letgo 와 같은 길 endDrive · 임무 고르기 창 없음). 잠금 풀기는 섬 「조종 시작」(isleGo · LATCH_LINE) */}
-        <div className={`g dk btn${mine ? ' drv' : ''}`} role="button" tabIndex={0} data-u4-drive={mine ? 'mine' : 'take'} data-u4-drive-unlock={(!mine && relatch) || undefined} data-a23={!mine && relatch ? 'resume' : undefined} aria-disabled={mine ? (!can && !relatch) || undefined : !can || d.off || !!d.takeWhy || !!next || (relatch && !!lentWhy) || undefined} aria-busy={(!mine && (unlockGo != null || unlockBusy)) || undefined} title={(!mine && relatch && lentWhy) || driveWhy || undefined}
+        <div className={`g dk btn${mine ? ' drv' : ''}`} role="button" tabIndex={0} data-u4-drive={mine ? 'mine' : 'take'} data-u4-drive-unlock={(!mine && relatch) || undefined} data-a23={!mine && relatch ? 'resume' : undefined} aria-disabled={mine ? (!can && !relatch && !backable) || undefined : !can || d.off || !!d.takeWhy || !!next || (relatch && !!lentWhy) || undefined} aria-busy={(!mine && (unlockGo != null || unlockBusy)) || undefined} title={(!mine && relatch && lentWhy) || driveWhy || undefined}
           onClick={mine && relatch ? endDrive : driveClick}>
           <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><line x1="6" x2="10" y1="11" y2="11" /><line x1="8" x2="8" y1="9" y2="13" /><line x1="15" x2="15.01" y1="12" y2="12" /><line x1="18" x2="18.01" y1="10" y2="10" /><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z" /></svg>{driveLabel({ mine })}</div>
         {(() => {   // D11 조종권 단추: 서버 lease_actions 그대로(none · 모름 = 없음). 회수 · 돌려주기 전에는 내 입력을 0 으로
           const x = rt.get(r.id), now0 = leaseNow(r), a = now0 === 'request' && x.outgoing && !x.lease ? 'cancel' as const : now0, recalling = a === 'recall' && x.busy === 'take', t = a && (recalling ? '회수 중…' : LEASE_LABEL[a]);   // 보낸 요청의 답 전 · 서버 프레임 전에는 「요청 취소」(서버가 다른 값을 주면 그 값)
           const held = recalling || (a === 'cancel' && !!x.outgoing?.canceling) || (a === 'request' && x.cooldown > rt.now());   // 취소 중 · 재요청 제한(폰 조종 단추와 같게)
-          if (!a || !t) return null;
-          const go = () => { if (a === 'request') rt.askDuration(r.id); else if (a === 'cancel') rt.cancel(r.id); else { d.zero(); if (a === 'recall') o.recall(); else rt.giveBack(r.id); } };
+          if (!a || !t || a === 'return') return null;   // 돌려주기는 「조종 끝내기」 가 한다(letGo · 같은 역할 단추 둘 없음 · 팀장 12/02 15:20)
+          const go = () => { if (a === 'request') rt.askDuration(r.id); else if (a === 'cancel') rt.cancel(r.id); else { d.zero(); o.recall(); } };
           return <div className="g dk btn lease" role="button" tabIndex={0} data-u4-lease={a} data-a23={a === 'recall' ? 'recall' : undefined} aria-disabled={held || undefined} onClick={held ? undefined : go} onKeyDown={(e) => { if (e.key === 'Enter' && !held) go(); }}>{t}</div>;
         })()}
         {voiceOn && <div data-go="u4_3_voice" className="g dk btn talk" role="button" tabIndex={0} aria-pressed={talk.phase === 'listen'} data-voice={talk.phase} data-a23="talk" aria-disabled={voiceSrv ? undefined : true}
@@ -1845,9 +1853,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         <Stick side="L" put={stickPut} show={[-keyPos[1], -keyPos[0]]} sim={!!d.sim} /><Stick side="R" put={stickPut} show={[-keyPos[2], 0]} sim={!!d.sim} />
         <div className="act">{ACTS.map(([name, t, em, ic]) => {
           // W181 단추 표: 엎드린 동안 「엎드리기」 는 숨기지 않고 회색 · 누르면 섬 한 줄 까닭(ACT_ALREADY_LYING). 「일어서기」 는 제 자리 그대로.
-          //  리모컨 조합은 키 표 정본(agent go2_direct/actions.py LOWLEVEL)에 있는 것만: 일어서기(StandUp)는 표에 없어 글 없음 · 앉은 뒤 일어서기 = RiseSit R1+B
+          //  단추마다 리모컨 조합 글(팀장 12/02 15:20 빠짐 금지): 일어서기 L2+A(엎드리기와 같은 키 · 리모컨이 오감) · 앉은 뒤 일어서기 = RiseSit R1+B
           const lyingDown = name === 'StandDown' && acts.lying, why = actCommon || (lyingDown ? ACT_ALREADY_LYING : '');
-          const key = name === 'StandUp' ? (up === 'RiseSit' ? 'R1+B' : '') : em;
+          const key = name === 'StandUp' && up === 'RiseSit' ? 'R1+B' : em;
           return <div key={name} className={why ? 'no' : undefined} role="button" tabIndex={0} data-u4-act={name}
             aria-disabled={why ? true : undefined} title={why || undefined} onClick={() => (!mine ? peekNeed.current() : why ? say(why) : act(name))}>
             <span><svg className="ic" viewBox="0 0 24 24" style={IC24}>{ic}</svg></span>{t}<em>{key}</em></div>;
