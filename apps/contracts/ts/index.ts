@@ -3406,6 +3406,10 @@ export interface PairingConfirm {
   owner_user_id?: string | null;
 }
 
+export interface PairingNetwork {
+  ssid: string;
+}
+
 export interface PairingOfferClaim {
   code: string;
   robot_serial: string;
@@ -3415,6 +3419,11 @@ export interface PairingOfferClaimed {
   pairing_id: string;
   expires_at: string;
   poll_secret: string;
+}
+
+export interface PairingOfferRequest {
+  network?: PairingNetwork | null;
+  robot_id?: string | null;
 }
 
 export interface PairingOfferSend {
@@ -3432,12 +3441,22 @@ export interface PairingOfferStatus {
   robot_serial: string | null;
   pairing_id: string | null;
   robot_id: string | null;
+  wifi_stage: "SWITCHING" | "JOINED" | "RETURNED" | null;
+  wifi_reason: "NETWORK_NOT_FOUND" | "AUTH_FAILED" | "TIMEOUT" | "SERVER_UNREACHABLE" | "QR_EXPIRED" | "QR_REUSED" | "QR_INVALID" | "WIFI_TOOL_FAILED" | null;
+  wifi_only: boolean;
+}
+
+export interface PairingOfferWifi {
+  code: string;
+  stage: "SWITCHING" | "JOINED" | "RETURNED";
+  reason?: "NETWORK_NOT_FOUND" | "AUTH_FAILED" | "TIMEOUT" | "SERVER_UNREACHABLE" | "QR_EXPIRED" | "QR_REUSED" | "QR_INVALID" | "WIFI_TOOL_FAILED" | null;
 }
 
 export interface PairingOffered {
   offer_id: string;
   code: string;
   expires_at: string;
+  setup: PairingSetupQr | null;
 }
 
 export interface PairingPaired {
@@ -3454,6 +3473,14 @@ export interface PairingPoll {
 export interface PairingQrWait {
   state: "WAITING";
   left_s: number;
+}
+
+export interface PairingSetupQr {
+  v: 1;
+  scheme: "foothold-setup:";
+  code: string;
+  ssid: string;
+  wifi_only: true | null;
 }
 
 export interface PairingStart {
@@ -5417,6 +5444,8 @@ export type ControlMode = "FACTORY" | "LOWLEVEL";
 export type FactoryUnsupportedAction = "Greet";
 export type LowlevelQuery = "CheckMode" | "AutoRecoveryGet";
 export type PairingPollResult = PairingWaiting | PairingPaired;
+export type PairingWifiStage = "SWITCHING" | "JOINED" | "RETURNED";
+export type PairingWifiReason = "NETWORK_NOT_FOUND" | "AUTH_FAILED" | "TIMEOUT" | "SERVER_UNREACHABLE" | "QR_EXPIRED" | "QR_REUSED" | "QR_INVALID" | "WIFI_TOOL_FAILED";
 export type PairingOfferState = "WAITING" | "READ" | "PAIRED" | "EXPIRED" | "FAILED";
 export type ClipStatus = "PENDING" | "READY" | "FAILED" | "NOT_BUILT";
 export type RecordsNotBuiltCode = "CLIP_PIPELINE_NOT_BUILT" | "JOINT_LOG_NOT_BUILT";

@@ -807,3 +807,82 @@ def test_state_closing_gate_reports_one_consistent_snapshot():
     assert (value['latched'], value['stop_gen'], value['applied'], value['stop_ref']) == (
         after['latched'], after['stop_gen'], after['applied'], after['stop_ref'])
     assert value['stop_gen'] > before['stop_gen']
+
+
+# wifiqr-1202 unit 2 (review N3): `--setup-qr` runs the one-QR path inside connect(). Fake nmcli and server only.
+def setup_qr_args(path):
+    return NS(config=path, server=None, nic=None, wheel_dir='fake-wheels', repair=False, setup_qr=True)
+
+
+def setup_qr_post(calls, *, paired=True):
+    def post(endpoint, body, token=None):
+        calls.append((endpoint, body))
+        if endpoint.endswith('/offer/claim'):
+            return dict(pairing_id=PID, poll_secret='p'*43, expires_at=time.time()+300)
+        if endpoint.endswith('/poll'):
+            return dict(state='paired', robot_id=RID, agent_token=TOKEN,
+                        agent_ws_url='wss://app.example.invalid/api/v1/agent/ws')
+        return {}
+    return post
+
+
+def test_first_run_setup_qr_joins_wifi_then_claims_and_pairs(tmp_path):
+    import cv2
+
+    from foothold_agent.setup.__main__ import connect
+    from test_setup_wifi_qr import CODE, Fake, qr, qr_png
+
+    image = cv2.imread(str(qr_png(tmp_path/'setup.png', qr())))
+    written, jpeg = cv2.imencode('.jpg', image)
+    assert written
+    camera_calls = []
+
+    class FakeCamera:
+        def SetTimeout(self, timeout):
+            assert 0 < timeout <= .1
+
+        def GetImageSample(self):
+            camera_calls.append('read')
+            return 0, jpeg.tobytes()
+
+    class CameraSubscriptions(RepairSubscriptions):
+        video_client = FakeCamera()
+        video_lock = threading.Lock()
+
+    async def scenario():
+        path = tmp_path/'private'/'agent.json'
+        calls, used, fake = [], [], Fake()
+        async def runtime(value, *args, **kwargs):
+            used.append(value.agent_token)
+        dependencies = {**setup_dependencies(), 'subscriptions_factory': CameraSubscriptions}
+        await connect(setup_qr_args(path), Status(), asyncio.Event(), **dependencies,
+                      pairing_factory=lambda server: Pairing(server, post=setup_qr_post(calls)), runtime=runtime,
+                      wifi_runner=fake.run, online_for=lambda server: fake.online)
+        assert camera_calls == ['read']
+        assert [c[0] for c in calls] == ['/api/v1/pairing/offer/wifi', '/api/v1/pairing/offer/wifi',
+                                         '/api/v1/pairing/offer/claim', f'/api/v1/pairing/{PID}/poll']
+        assert calls[2][1] == dict(code=CODE, robot_serial=SERIAL)
+        assert used == [TOKEN] and load(path).agent_token == TOKEN
+        assert any('connect' in c[0] for c in fake.calls)
+    asyncio.run(scenario())
+
+
+def test_registered_robot_setup_qr_moves_wifi_only_and_keeps_token(tmp_path):
+    from foothold_agent.setup.__main__ import connect
+    from test_setup_wifi_qr import Fake, qr
+
+    async def scenario():
+        path = tmp_path/'private'/'agent.json'
+        old = credentials('wss://app.example.invalid/api/v1/agent/ws')
+        save(old, path)
+        calls, used, fake = [], [], Fake()
+        async def runtime(value, *args, **kwargs):
+            used.append(value.agent_token)
+        await connect(setup_qr_args(path), Status(), asyncio.Event(), **setup_dependencies(),
+                      pairing_factory=lambda server: Pairing(server, post=setup_qr_post(calls)), runtime=runtime,
+                      setup_qr_reader=lambda: qr(wifi_only=True), wifi_runner=fake.run,
+                      online_for=lambda server: fake.online)
+        assert [(c[0], c[1]['stage']) for c in calls] == [('/api/v1/pairing/offer/wifi', 'SWITCHING'),
+                                                          ('/api/v1/pairing/offer/wifi', 'JOINED')]
+        assert used == [TOKEN] and load(path) == old
+    asyncio.run(scenario())

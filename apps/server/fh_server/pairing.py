@@ -175,13 +175,22 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
         if row.state in OPEN_OFFER and row.expires_at <= now():
             row.state = 'EXPIRED'
         return C.PairingOfferStatus(offer_id=row.id, state=row.state, expires_at=row.expires_at,
-            robot_serial=row.robot_serial, pairing_id=row.pairing_id, robot_id=row.robot_id)
+            robot_serial=row.robot_serial, pairing_id=row.pairing_id, robot_id=row.robot_id,
+            wifi_stage=row.wifi_stage, wifi_reason=row.wifi_reason, wifi_only=row.wifi_only)
 
-    @app.post(prefix + '/pairing/offer', response_model=C.PairingOffered)
-    def offer(request: Request, response: Response, auth: Identity, db: DB):
+    @app.post(prefix + '/pairing/offer', response_model=C.PairingOffered, response_model_exclude_none=True)
+    def offer(request: Request, response: Response, auth: Identity, db: DB,
+              body: C.PairingOfferRequest | None = None):
         """Phone side: a short single-use code for the QR. No secret, no key."""
         user = operator(auth)
         rate(db, request, 'offer', user)
+        robot_id = None if body is None else body.robot_id
+        if robot_id is not None:
+            # Wi-Fi only for a registered robot: same org, and an OPERATOR only for the robot in their charge.
+            robot = db.scalar(select(Robot).where(Robot.id == robot_id, Robot.org_id == user.org_id,
+                Robot.archived_at.is_(None)))
+            if robot is None or user.role == 'OPERATOR' and robot.owner_user_id != user.id:
+                fail(404, 'NOT_FOUND', '로봇을 찾을 수 없습니다.')
         mine = (PairingOffer.org_id == user.org_id, PairingOffer.created_by == user.id,
                 PairingOffer.state.in_(OPEN_OFFER))
         # A new QR closes every earlier open code of this operator immediately.
@@ -194,10 +203,14 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
             PairingOffer.expires_at < now() - timedelta(days=1)))
         code = secrets.token_urlsafe(18)
         row = PairingOffer(id=uuid4(), org_id=user.org_id, created_by=user.id, code_hash=digest(code),
-            expires_at=now() + OFFER_TTL, state='WAITING')
+            expires_at=now() + OFFER_TTL, state='WAITING', robot_id=robot_id, wifi_only=robot_id is not None)
         db.add(row)
         response.headers['Cache-Control'] = 'no-store'
-        return C.PairingOffered(offer_id=row.id, code=code, expires_at=row.expires_at)
+        # wifiqr-1202: the SSID is only echoed, never stored. The phone adds its own origin and the
+        # typed password to build the QR, so the Wi-Fi password never reaches this server.
+        setup = None if body is None or body.network is None else C.PairingSetupQr(
+            code=code, ssid=body.network.ssid, wifi_only=True if robot_id is not None else None)
+        return C.PairingOffered(offer_id=row.id, code=code, expires_at=row.expires_at, setup=setup)
 
     @app.post(prefix + '/pairing/offer/claim', response_model=C.PairingOfferClaimed)
     def offer_claim(body: C.PairingOfferClaim, request: Request, response: Response, db: DB):
@@ -206,9 +219,16 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
         row = db.scalar(select(PairingOffer).where(PairingOffer.org_id == settings.org_id,
             PairingOffer.code_hash == digest(body.code)).with_for_update())
         if row is not None and row.state == 'WAITING' and row.expires_at <= now():
-            row.state = 'EXPIRED'
+            row.state, row.wifi_reason = 'EXPIRED', 'QR_EXPIRED'
             db.commit()
             missing()
+        if row is not None and row.wifi_only:
+            # Wi-Fi only: never a new pairing nor a token change; the robot keeps its saved credentials.
+            missing()
+        if row is not None and row.state in ('READ', 'PAIRED'):
+            # The robot gets the same 404; only the offer's maker sees why (wifiqr-1202).
+            row.wifi_reason = 'QR_REUSED'
+            db.commit()
         if row is None or row.state != 'WAITING':
             missing()
         if db.scalar(select(func.count()).select_from(Pairing).where(
@@ -227,6 +247,36 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
         row.state, row.robot_serial, row.pairing_id = 'READ', body.robot_serial, identifier
         response.headers['Cache-Control'] = 'no-store'
         return C.PairingOfferClaimed(pairing_id=identifier, expires_at=row.expires_at, poll_secret=poll_secret)
+
+    @app.post(prefix + '/pairing/offer/wifi', status_code=204)
+    def offer_wifi(body: C.PairingOfferWifi, request: Request, db: DB):
+        """Robot side (wifiqr-1202): field Wi-Fi progress for the app. Does not consume the code.
+        Its own rate lane, so progress reports never eat the claim budget behind a shared NAT."""
+        rate(db, request, 'offer-wifi')
+        row = db.scalar(select(PairingOffer).where(PairingOffer.org_id == settings.org_id,
+            PairingOffer.code_hash == digest(body.code)).with_for_update())
+        if row is None or row.state not in OPEN_OFFER:
+            missing()
+        if row.expires_at <= now():
+            row.state, row.wifi_reason = 'EXPIRED', 'QR_EXPIRED'
+            db.commit()
+            missing()
+        if row.wifi_only:
+            # Review W4: only the named robot, by its own agent token, may report a Wi-Fi-only move.
+            # The token names the reporting robot; it must be the offer's robot.
+            raw = request.headers.get('authorization', '')
+            reporters = db.scalars(select(Robot.id).where(Robot.org_id == settings.org_id,
+                Robot.archived_at.is_(None), Robot.agent_token_hash == digest(raw[7:])).limit(2)).all() \
+                if raw.startswith('Bearer ') and raw[7:] else []
+            if len(reporters) != 1 or reporters[0] != row.robot_id:
+                fail(403, 'FORBIDDEN', '이 로봇의 Wi-Fi 옮기기 코드가 아닙니다.')
+        keep = row.wifi_reason if row.wifi_reason in ('QR_EXPIRED', 'QR_REUSED') and body.stage == 'RETURNED' else None
+        # Review W5: a RETURNED after a refused claim never hides the reason the server already wrote.
+        row.wifi_stage, row.wifi_reason = body.stage, keep or body.reason
+        if row.wifi_only and body.stage == 'JOINED':
+            row.state = 'PAIRED'  # the move is the whole job; the code closes
+        db.commit()
+        return Response(status_code=204)
 
     @app.get(prefix + '/pairing/offer/{offer_id}', response_model=C.PairingOfferStatus)
     def offer_get(offer_id: UUID, response: Response, auth: Identity, db: DB):
