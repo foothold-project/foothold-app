@@ -235,11 +235,16 @@ def planted(s, like, days_ago, joint_log):
         return row.id
 
 
-def test_old_clip_without_a_stored_setting_is_kept(scenario, tmp_path):
+def test_without_a_stored_setting_the_default_30_days_applies(scenario, tmp_path):
+    """12/03 운영 점검 M04b: an org that never saved clip_retention_days still expires after 30 days."""
     s = scenario
-    _, mp4 = clip(s, tmp_path, 40, 'old')  # older than the default 30 days shown by GET
+    old, _ = clip(s, tmp_path, 40, 'old')
+    _, young_mp4 = clip(s, tmp_path, 20, 'young')
     retain(s, None)
-    assert sweep(s) == 0 and mp4.exists()
+    assert sweep(s) == 1 and young_mp4.exists()
+    with s['factory']() as db:
+        (mark,) = db.scalars(select(Event).where(Event.code == 'CLIP_EXPIRED')).all()
+        assert mark.data['clip_ids'] == [old.data['joint_log']['video']['id']] and mark.data['retention_days'] == 30
 
 
 def test_paths_inside_files_root_but_outside_this_robot_folder_are_refused(scenario, tmp_path):
@@ -308,9 +313,14 @@ def test_hide_expiry_hides_the_clip_but_keeps_the_file(scenario, tmp_path):
     assert after['next_sweep_at'] is not None and after['free_bytes'] > 0
 
 
-def test_hide_clip_storage_without_a_saved_period_hides_nothing(scenario, tmp_path):
+def test_hide_clip_storage_without_a_saved_period_uses_the_default(scenario, tmp_path):
     s = scenario
-    clip(s, tmp_path, 400, 'old')
+    _, old_mp4 = clip(s, tmp_path, 400, 'old')
+    clip(s, tmp_path, 1, 'young')
     retain(s, None)
-    got = s['client'].get('/api/v1/org/clip-storage', headers=auth(s['client'], 'one')).json()
-    assert got['retention_days'] is None and got['due'] == 0 and got['clips'] == 1
+    headers = auth(s['client'], 'one')
+    got = s['client'].get('/api/v1/org/clip-storage', headers=headers).json()
+    assert got['retention_days'] == 30 and got['due'] == 1 and got['clips'] == 2
+    assert sweep(s) == 1 and old_mp4.exists()  # hidden only, the file stays
+    after = s['client'].get('/api/v1/org/clip-storage', headers=headers).json()
+    assert after['due'] == 0 and after['clips'] == 1

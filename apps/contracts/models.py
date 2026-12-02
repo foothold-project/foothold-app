@@ -1136,7 +1136,7 @@ class OrgSettings(Contract):
                                   description="현장 혼잡 시간. PATCH 는 목록 전체를 바꾼다. 저장한 적 없으면 교대 · 출하 기본값.")
     networks: SiteNetworks = Field(default_factory=list, description="현장 네트워크 (Wi-Fi · LTE · 유선). PATCH 는 목록 전체를 바꾼다. 비밀번호 없음.")
     dup_inspect_min: int = Field(default=240, ge=30, le=1440, strict=True, description="같은 지점을 이 분 안에 다시 점검하면 겹침으로 알린다.")
-    clip_retention_days: int = Field(default=30, ge=1, le=365, strict=True, description="클립을 보이는 날 수 1~365. 저장한 조직만 10 분마다 사건 시각이 이보다 오래된 영상을 기록에서 지운 것으로 표시한다 (사건 기록은 남음). 서버 파일은 지우지 않는다 (clip_retention.DELETE_FILES 꺼 둠, 12/02). 값을 저장하지 않았으면 표시하지 않는다.")
+    clip_retention_days: int = Field(default=30, ge=1, le=365, strict=True, description="클립을 보이는 날 수 1~365. 10 분마다 사건 시각이 이보다 오래된 영상을 기록에서 지운 것으로 표시한다 (사건 기록은 남음). 서버 파일은 지우지 않는다 (clip_retention.DELETE_FILES 꺼 둠, 12/02). 값을 저장하지 않은 조직도 기본 30 일로 표시한다 (12/03).")
     sim_default_gait: GaitName = Field(default='start', description="시뮬 기본 보행 정책 (기본 start, 팀장 12/02 기본 운행 모드 START). 시뮬 로봇에 기본 걷기가 없고 임무가 걷기를 비우면 이 값으로 걷는다. 실기 로봇에는 쓰지 않고 START 로 걷는다.")
     voice_reply_output: VoiceReplyOutput = 'body'
     # Alert policy (u9_5). Defaults are the former fixed tiers (agent demo 50 / 60, web 50 / 60 / 70).
@@ -5623,13 +5623,13 @@ class RobotInstallerInfo(Contract):
 
 
 # 설정 > 기록과 클립 · 서버 저장 공간 (B5 12/02). clips · bytes = 지금 기록에 보이는 클립 (보관 기간이 지나 숨긴 것은 빼고).
-# due = 다음 정리 때 숨길 클립 수 (보관 기간을 저장한 조직만, 아니면 0). free_bytes = 서버 파일 자리의 남은 공간.
+# due = 다음 정리 때 숨길 클립 수 (저장하지 않은 조직은 기본 30 일로 셈). free_bytes = 서버 파일 자리의 남은 공간.
 class ClipStorage(Contract):
     clips: int
     bytes: int
     oldest_at: UTCDateTime | None
     free_bytes: int | None
-    retention_days: int | None = Field(description='저장한 보관 기간. 저장하지 않았으면 null (숨기지 않음).')
+    retention_days: int | None = Field(description='보관 기간. 저장하지 않은 조직은 기본 30 일 (12/03). 옛 서버만 null.')
     due: int
     next_sweep_at: UTCDateTime | None
 

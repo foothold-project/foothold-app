@@ -144,7 +144,7 @@
     },
     "clip_retention_days": {
       "default": 30,
-      "description": "클립을 보이는 날 수 1~365. 저장한 조직만 10 분마다 사건 시각이 이보다 오래된 영상을 기록에서 지운 것으로 표시한다 (사건 기록은 남음). 서버 파일은 지우지 않는다 (clip_retention.DELETE_FILES 꺼 둠, 12/02). 값을 저장하지 않았으면 표시하지 않는다.",
+      "description": "클립을 보이는 날 수 1~365. 10 분마다 사건 시각이 이보다 오래된 영상을 기록에서 지운 것으로 표시한다 (사건 기록은 남음). 서버 파일은 지우지 않는다 (clip_retention.DELETE_FILES 꺼 둠, 12/02). 값을 저장하지 않은 조직도 기본 30 일로 표시한다 (12/03).",
       "maximum": 365,
       "minimum": 1,
       "title": "Clip Retention Days",
