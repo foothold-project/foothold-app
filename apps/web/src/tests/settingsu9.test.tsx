@@ -358,6 +358,18 @@ describe('시안 그림이 없는 묶음', () => {
     serve({ 'GET /org/settings': { status: 200, body: { battery_low_pct: 25, networks: [] } }, 'GET /events': list([]) }); await open(OP, 'network');
     expect($('[data-u9-net-zero]').textContent).toBe('저장된 현장 네트워크 0 개');   // 운영자: 할 일 없이 개수만(아래 「총괄만 바꿀 수 있습니다」)
   });
+  it('시스템: 서버 답을 받기 전에는 서버 몫 칸을 그리지 않음(빈 값 칸이 떴다 접히던 것 · 점검 M04c · S06)', async () => {
+    let answer: (() => void) | null = null;
+    serve({}); const base = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: string, init?: RequestInit) => String(input).includes('/system/info') ? new Promise<Response>((ok) => { answer = () => ok(new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: 'x', detail: {} } }), { status: 404 })); }) : base(input, init));
+    await open(ADMIN, 'system');
+    expect(box.querySelector('[data-u9-system]')).toBeNull();
+    expect(box.querySelector('[data-u9-fw]')).toBeNull();
+    expect(box.querySelector('[data-v="server"]')).toBeNull();
+    expect($('[data-v="web"]')).not.toBeNull();
+    await act(async () => { answer?.(); }); await flush();
+    expect(box.querySelector('[data-u9-system]')).toBeNull();   // 이 몫이 없는 서버: 그대로(틀이 튀지 않음)
+  });
   it('로봇: 조직 기준값 · 조종권 · 시뮬 값이 각자 u9 칸에 · 시스템은 앱 내려받기 · 판 · 실기 펌웨어(B5)', async () => {
     serve({ 'GET /org/settings': { status: 200, body: ORG }, 'GET /robots': list([]), 'GET /events': list([]) });
     await open(ADMIN, 'robot');

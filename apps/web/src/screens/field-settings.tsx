@@ -369,7 +369,8 @@ const sysShape = (v: SystemInfo | undefined): SystemInfo | undefined => (v && Ar
 export function System({ cancel }: { cancel?: AbortSignal }) {
   const info = useLoad(() => orAbsent(api.systemInfo(cancel)).then(sysShape), []);
   // 서버에 이 몫이 없음(길 없음 · 다른 꼴): 앱 내려받기 · 펌웨어 칸은 숨기고 이 앱 칸은 웹 판 한 줄만(「안 됨」 글 없음 · 조정 12/02 17:55)
-  const gone = 'v' in info && !info.v;
+  // 읽는 중에는 서버 몫 칸(앱 내려받기 · 서버 판 · 펌웨어)을 그리지 않는다: 값 없는 빈 칸이 떴다가 서버가 이 몫이 없으면 칸째 접혀 틀이 튀었음(점검 M04c · S06)
+  const gone = ('v' in info && !info.v) || (!('v' in info) && !info.err);
   const mobile = info.v?.apps.find((a) => a.kind === 'mobile'), pc = info.v?.apps.find((a) => a.kind === 'pc');
   const link = useLoad(() => (mobile?.available ? orAbsent(api.appLink('mobile', cancel)) : Promise.resolve(null)), [mobile?.available, mobile?.version]);
   const qr = typeof link.v?.url === 'string' && link.v.url ? qrGraphic(new URL(link.v.url, location.href).href) : null;
