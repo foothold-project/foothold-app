@@ -120,7 +120,7 @@
       "type": "integer"
     },
     "busy_hours": {
-      "description": "현장 혼잡 시간. PATCH 는 목록 전체를 바꾼다.",
+      "description": "현장 혼잡 시간. PATCH 는 목록 전체를 바꾼다. 저장한 적 없으면 교대 · 출하 기본값.",
       "items": {
         "$ref": "#/$defs/BusyHour"
       },

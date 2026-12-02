@@ -88,7 +88,8 @@ export const resetFail = (f: ApiFail) => (f.status === 404 || f.status === 405) 
   : f.status === 404 ? '이 사용자를 찾을 수 없습니다. 목록을 새로 받은 뒤 다시 하세요.'
   : f.status === 400 ? '임시 비밀번호는 1 ~ 1024 자로 넣으세요.' : f.message;
 /** 왼쪽 항목 순서(키 옮기기). 음성 명령은 항목이 없다(조작 › 음성 카드에서 들어감 · W54) */
-const PAGES: Page[] = ['account', 'users', 'network', 'crowd', 'robot', 'safety', 'alerts', 'clip', 'controls', 'display', 'demo', 'system'], ADMIN_ONLY: Page[] = ['users', 'demo'];
+// 데모 로봇 표시는 「표시」 화면 아래 칸에 있어 왼쪽 항목에서 뺐다(12/02 A4). page 'demo' 로 열면 표시 화면
+const PAGES: Page[] = ['account', 'users', 'network', 'crowd', 'robot', 'safety', 'alerts', 'clip', 'controls', 'display', 'system'], ADMIN_ONLY: Page[] = ['users'];
 export const Nav = ({ ni, onKey }: { ni: (id: string) => object; onKey?: (e: KeyboardEvent) => void }) => <div className="pane nav" onKeyDown={onKey}><h5>나</h5>
   <div {...ni('account')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></svg>계정</div><h5>현장</h5>
   <div {...ni('users')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><path d="M16 3.128a4 4 0 0 1 0 7.744" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><circle cx="9" cy="7" r="4" /></svg>사용자와 권한<span className="only">총괄만</span></div>
@@ -102,7 +103,7 @@ export const Nav = ({ ni, onKey }: { ni: (id: string) => object; onKey?: (e: Key
   <div {...ni('clip')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M7 3v18" /><path d="M3 7.5h4" /><path d="M3 12h18" /><path d="M3 16.5h4" /><path d="M17 3v18" /><path d="M17 7.5h4" /><path d="M17 16.5h4" /></svg>기록과 클립</div><h5>화면과 조작</h5>
   <div {...ni('controls')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><path d="M10 5H3" /><path d="M12 19H3" /><path d="M14 3v4" /><path d="M16 17v4" /><path d="M21 12h-9" /><path d="M21 19h-5" /><path d="M21 5h-7" /><path d="M8 10v4" /><path d="M8 12H3" /></svg>조작</div>
   <div {...ni('display')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><rect width="20" height="14" x="2" y="3" rx="2" /><line x1="8" x2="16" y1="21" y2="21" /><line x1="12" x2="12" y1="17" y2="21" /></svg>표시</div>
-  <div {...ni('demo')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" /><circle cx="12" cy="12" r="3" /></svg>데모 로봇 표시<span className="only">총괄만</span></div><h5>기기</h5>
+  <h5>기기</h5>
   <div {...ni('system')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /><circle cx="12" cy="12" r="3" /></svg>시스템</div></div>;
 
 function Account({ user, admin, cancel, logout, openPw, setMe }: { user: User; admin: boolean; cancel?: AbortSignal; logout?: () => void; openPw: () => void; setMe: (u: ApiUser) => void }) {
@@ -168,11 +169,12 @@ export const UNLOCK_DONE = (name: string) => `${name} 계정의 잠금을 풀었
 export const UNLOCK_FAIL = '잠금을 풀지 못했습니다. 잠시 뒤 다시 하세요.';
 function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
   const [n, setN] = useState(0), [at, setAt] = useState(0), [logAt, setLogAt] = useState(0), [adding, setAdding] = useState(false), [why, setWhy] = useState(''), [sel, setSel] = useState(''), [made, setMade] = useState(''), [reset, setReset] = useState<ApiUser | null>(null);   // made = 방금 만든 계정, 창을 닫으면 바로 고친다(지금 판처럼 만든 계정을 고름)
+  // 표는 사용자 · 로봇 두 목록만 기다린다(12/02 A4: 사람마다 세션 목록을 다 받은 뒤에야 표가 떠 5 초). 마지막 접속은 서버 목록의 last_seen_at
   const data = useLoad(async () => {
     const [users, robots] = await Promise.all([api.users(cancel), api.robots('all', cancel)]);
-    const seen = await Promise.all(users.map(async (u) => (await api.sessions(u.id, cancel)).reduce((m, x) => (x.last_seen_at > m ? x.last_seen_at : m), '')));
-    return { users, names: Object.fromEntries(robots.map((r) => [r.id, r.name])), seen };
+    return { users, names: Object.fromEntries(robots.map((r) => [r.id, r.name])) };
   }, [n]);
+  const seen = useOldSeen(data.v?.users, cancel);
   const log = useLoad(() => api.events(new URLSearchParams({ category: 'ACCOUNT', limit: '100' }), cancel), [n]);
   // 표에는 잠기지 않은 계정만(W54 · 팀장 11:32): 판정은 서버 User.locked 하나(이름 목록 없음). 숨긴 계정은 서버에 그대로 · 고치기 창 · 바꾼 기록 이름은 전체에서 찾는다
   // 잠긴 계정(W57): 표 아래 접힌 줄 「잠긴 계정 N」(총괄만 · 처음엔 접힘 = 다섯만). 펼치면 표가 잠긴 계정으로 바뀌고 줄마다 잠금 풀기(PATCH locked false) · 임시 비밀번호 다시 발급
@@ -194,7 +196,7 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
     {data.err && <Why alert>{data.err}</Why>}
     <table className="tbl"><tbody>
       <tr><th>이름</th><th>역할</th><th>아이디</th><th>담당 로봇</th><th>마지막 접속</th><th /></tr>
-      {users.slice(at * 6, at * 6 + 6).map((u) => { const i = all.indexOf(u), last = data.v!.seen[i]; return <tr key={u.id} data-u9-user aria-current={u.id === me.id || undefined}>
+      {users.slice(at * 6, at * 6 + 6).map((u) => { const last = u.last_seen_at ?? seen[u.id]; return <tr key={u.id} data-u9-user aria-current={u.id === me.id || undefined}>
         <td><button type="button" className="row" style={{gap:"12px"}} aria-label={`${u.display_name} 고치기`} onClick={() => { setSel(u.id); setWhy(''); }}><span className="av2" translate="no">{initial(u.display_name)}</span><span translate="no">{u.display_name}</span></button></td><td><span className={u.role === 'ORG_ADMIN' ? 'rp lead' : 'rp'}>{ROLE[u.role]}</span></td><td className="m">{u.username}</td>
         <td className="m">{u.robot_ids.length ? <span translate="no">{u.robot_ids.map((r) => data.v!.names[r] ?? r).join(' · ')}</span> : '없음'}</td><td className="m">{last ? ago(last) : ''}</td>
         <td style={{textAlign:"right"}}>{showLocked && <button type="button" className="btns sb" style={{display:"inline-flex",marginRight:"8px"}} disabled={!!unlocking} onClick={() => void unlock(u)} data-u9-unlock={u.id}><svg className="ic" viewBox="0 0 24 24" style={{width:"15px",height:"15px"}} aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 9.9-1" /></svg>잠금 풀기</button>}{u.id !== me.id && <button type="button" className="btns sb" style={{display:"inline-flex"}} onClick={() => { setWhy(''); setReset(u); }} data-u9-reset={u.id}><svg className="ic" viewBox="0 0 24 24" style={{width:"15px",height:"15px"}}><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></svg>임시 비밀번호 다시 발급</button>}</td></tr>; })}</tbody></table>
@@ -226,6 +228,20 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
   {sel && all.some((u) => u.id === sel) && <EditUser u={all.find((u) => u.id === sel)!} self={sel === me.id} cancel={cancel} close={() => setSel('')}
     put={() => setN(n + 1)} gone={(t) => { setSel(''); setWhy(t); setN(n + 1); }} />}
   </>;
+}
+
+/** 옛 서버(목록에 last_seen_at 칸이 없음)만: 사람마다 세션을 따로 받아 마지막 접속을 나중에 채운다. 표는 기다리지 않는다 */
+function useOldSeen(users: (ApiUser & { last_seen_at?: string | null })[] | undefined, cancel?: AbortSignal) {
+  const [seen, setSeen] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const old = (users ?? []).filter((u) => !('last_seen_at' in u));
+    let live = true;
+    for (const u of old) api.sessions(u.id, cancel).then((list) => {
+      if (live) setSeen((m) => ({ ...m, [u.id]: list.reduce((top, x) => (x.last_seen_at > top ? x.last_seen_at : top), '') }));
+    }, () => {});
+    return () => { live = false; };
+  }, [users]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return seen;
 }
 
 /** 임시 비밀번호 다시 발급 창(u9_2 창 꼴): 총괄이 남의 임시 비밀번호를 직접 넣는다. 칸은 password 꼴 · 보낸 뒤 · 닫으면 비움 · 어디에도 적지 않음.
@@ -522,9 +538,10 @@ function Display({ admin, cancel }: { admin: boolean; cancel?: AbortSignal }) {
         <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"8px",lineHeight:1.6}}>발표할 때는 끄세요. 끄면 표시만 사라지고 데모 로봇은 실제 로봇과 같은 모양으로 보입니다.</div>
         {!admin ? <div className="why" style={{marginTop:"10px",color:"#f2b705"}}>{ONLY_ADMIN}</div> : org.err ? <div className="why" style={{marginTop:"10px"}} role="alert" data-why>{org.err}</div>
           : demo == null && org.v && <div className="why" style={{marginTop:"10px"}} data-why>켜고 끄는 값을 저장하는 서버 기능이 아직 없습니다.</div>}</div>
+      {/* 켬 · 끔 그림: 시안 pc_route.jpg 는 공개 판 관문(gateway.mjs)이 내주지 않아 운영에서 빈 칸이었다 → 관문 목록 안의 관제 공장 지도 그림(12/02 A4) */}
       <div className="row" style={{gap:"14px",flex:1}}>
-        <div style={{flex:1}}><div className="lab">켬</div><div style={{flex:1,height:"170px",borderRadius:"14px",position:"relative",overflow:"hidden",background:"url(/proto-assets/assets/real/pc_route.jpg?v=1128042956) 86% 66%/260%",boxShadow:"0 8px 20px rgba(0,0,0,.3)"}}><div className="g dk" style={{left:"10px",bottom:"10px",height:"36px",padding:"0 10px",borderRadius:"11px",display:"flex",alignItems:"center",gap:"8px",fontSize:"13px",fontWeight:800}}>K-07<span style={{height:"20px",padding:"0 7px",borderRadius:"6px",fontSize:"11px",fontWeight:800,background:"rgba(242,183,5,.9)",color:"#1d1406",display:"flex",alignItems:"center"}}>데모</span><span style={{fontSize:"11.5px",fontWeight:600,opacity:".75"}}>순찰 중</span></div></div></div>
-        <div style={{flex:1}}><div className="lab">끔</div><div style={{flex:1,height:"170px",borderRadius:"14px",position:"relative",overflow:"hidden",background:"url(/proto-assets/assets/real/pc_route.jpg?v=1128042956) 86% 66%/260%",boxShadow:"0 8px 20px rgba(0,0,0,.3)"}}><div className="g dk" style={{left:"10px",bottom:"10px",height:"36px",padding:"0 10px",borderRadius:"11px",display:"flex",alignItems:"center",gap:"8px",fontSize:"13px",fontWeight:800}}>K-07<span style={{fontSize:"11.5px",fontWeight:600,opacity:".75"}}>순찰 중</span></div></div></div></div><span className={`sw${demo !== false ? ' on' : ''}${!admin || demo == null ? ' lock' : ''}`} role="switch" tabIndex={admin && demo != null ? 0 : -1} aria-checked={demo !== false} aria-disabled={!admin || demo == null || undefined} aria-label="데모 로봇에 「데모」 표시"
+        <div style={{flex:1}}><div className="lab">켬</div><div style={{flex:1,height:"170px",borderRadius:"14px",position:"relative",overflow:"hidden",background:"#d9d3d0 url(/proto-assets/shared/map_large_factory_k01.jpg) 40% 50%/cover",boxShadow:"0 8px 20px rgba(0,0,0,.3)"}}><div className="g dk" style={{left:"10px",bottom:"10px",height:"36px",padding:"0 10px",borderRadius:"11px",display:"flex",alignItems:"center",gap:"8px",fontSize:"13px",fontWeight:800}}>K-07<span style={{height:"20px",padding:"0 7px",borderRadius:"6px",fontSize:"11px",fontWeight:800,background:"rgba(242,183,5,.9)",color:"#1d1406",display:"flex",alignItems:"center"}}>데모</span><span style={{fontSize:"11.5px",fontWeight:600,opacity:".75"}}>순찰 중</span></div></div></div>
+        <div style={{flex:1}}><div className="lab">끔</div><div style={{flex:1,height:"170px",borderRadius:"14px",position:"relative",overflow:"hidden",background:"#d9d3d0 url(/proto-assets/shared/map_large_factory_k01.jpg) 40% 50%/cover",boxShadow:"0 8px 20px rgba(0,0,0,.3)"}}><div className="g dk" style={{left:"10px",bottom:"10px",height:"36px",padding:"0 10px",borderRadius:"11px",display:"flex",alignItems:"center",gap:"8px",fontSize:"13px",fontWeight:800}}>K-07<span style={{fontSize:"11.5px",fontWeight:600,opacity:".75"}}>순찰 중</span></div></div></div></div><span className={`sw${demo !== false ? ' on' : ''}${!admin || demo == null ? ' lock' : ''}`} role="switch" tabIndex={admin && demo != null ? 0 : -1} aria-checked={demo !== false} aria-disabled={!admin || demo == null || undefined} aria-label="데모 로봇에 「데모」 표시"
         onClick={flip} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } }} data-u9-demo /></div></div>
   </>;
 }
@@ -616,19 +633,22 @@ function VoicePane({ openVoiceGuide }: { openVoiceGuide: () => void }) {
   // 카드 꼴은 옆 조이스틱 · 폰 터치 칸과 같게(W54 · 팀장 11:32): 머리 줄 오른쪽 = 「음성 명령」 쪽으로 가는 단추 + 스위치, 몸 = 왼쪽 글 · 오른쪽 220 px 그림(파형)
   return <>
     <div className="ph"><span className="ttl">음성</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}>
-      <button type="button" className="btns sb" data-open-voice-guide onClick={openVoiceGuide}>음성 명령<svg className="ic" viewBox="0 0 24 24" style={{width:"15px",height:"15px"}} aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg></button>
+      <button type="button" className="btns sb" data-open-voice-guide onClick={openVoiceGuide}>음성 명령 보기</button>
       <span className={`sw${on ? ' on' : ''}`} role="switch" tabIndex={0} aria-checked={on} aria-label="이 기기에서 음성 쓰기" data-u9-voice-sw
         onClick={flip} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); flip(); } }} /></span></div>
+    {/* 몸 = 옆 조이스틱 · 폰 터치 칸과 같은 꼴: 왼쪽 아이콘 · 글, 오른쪽 220 px 그림 자리 = 파형 + 「누르는 동안 듣기」(12/02 A4 · 팀장 「오른쪽」) */}
     <div className="row" style={{gap:"20px",alignItems:"center"}}>
       <div style={{flex:1,minWidth:0}}>
+        <div className="row" style={{gap:"14px",fontSize:"15px",fontWeight:700}}><span className="av2" style={{width:"48px",height:"48px"}}><svg className="ic" viewBox="0 0 24 24" style={{width:"24px",height:"24px"}}><path d="M12 19v3m7-12v2a7 7 0 0 1-14 0v-2" /><rect x="9" y="2" width="6" height="13" rx="3" /></svg></span>로봇을 부른 뒤 말로 명령</div>
+        <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"12px",lineHeight:1.6}}>{VOICE_DIRECT}</div>
+        <div className="why" role={mic.why ? 'alert' : undefined} style={{marginTop:"6px",fontSize:"12.5px",color:mic.why ? '#ff4d4f' : undefined}} data-u9-voice-why>{mic.why || (!on ? '꺼 두면 로봇 탭 · 폰 조종에 말하기 단추가 보이지 않습니다.' : !server ? VOICE_NO_SERVER : '여기서는 마이크 소리만 확인합니다. 로봇에 보내지 않습니다.')}</div></div>
+      <div className="u9-voice-side">
+        <div className="row u9-wave" aria-hidden="true" data-u9-wave>
+          {mic.bars.map((v, i) => <i key={i} style={{width:"7px",height:`${Math.round(8 + v * 44)}px`,borderRadius:"4px",background:"#00c389",opacity:mic.on ? 0.5 + v * 0.45 : 0.3}} />)}</div>
         <button type="button" className="btns u9-ptt" disabled={!on} aria-pressed={mic.on} data-u9-ptt={mic.on ? 'listen' : 'idle'}
           onPointerDown={(e) => { e.preventDefault(); void mic.down(); }} onPointerUp={mic.up} onPointerLeave={mic.up} onPointerCancel={mic.up}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) void mic.down(); }} onKeyUp={(e) => { if (e.key === 'Enter') mic.up(); }} onBlur={mic.up}>
-          <svg className="ic" viewBox="0 0 24 24" style={{width:"22px",height:"22px"}}><path d="M12 19v3m7-12v2a7 7 0 0 1-14 0v-2" /><rect x="9" y="2" width="6" height="13" rx="3" /></svg>{mic.on ? '듣는 중 · 떼면 멈춤' : '누르는 동안 듣기'}</button>
-        <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"12px",lineHeight:1.6}}>{VOICE_DIRECT}</div>
-        <div className="why" role={mic.why ? 'alert' : undefined} style={{marginTop:"6px",fontSize:"12.5px",color:mic.why ? '#ff4d4f' : undefined}} data-u9-voice-why>{mic.why || (!on ? '꺼 두면 로봇 탭 · 폰 조종에 말하기 단추가 보이지 않습니다.' : !server ? VOICE_NO_SERVER : '여기서는 마이크 소리만 확인합니다. 로봇에 보내지 않습니다.')}</div></div>
-      <div className="row u9-wave" aria-hidden="true" data-u9-wave>
-        {mic.bars.map((v, i) => <i key={i} style={{width:"7px",height:`${Math.round(8 + v * 72)}px`,borderRadius:"4px",background:"#00c389",opacity:mic.on ? 0.5 + v * 0.45 : 0.3}} />)}</div></div>
+          <svg className="ic" viewBox="0 0 24 24" style={{width:"22px",height:"22px"}}><path d="M12 19v3m7-12v2a7 7 0 0 1-14 0v-2" /><rect x="9" y="2" width="6" height="13" rx="3" /></svg>{mic.on ? '듣는 중 · 떼면 멈춤' : '누르는 동안 듣기'}</button></div></div>
   </>;
 }
 

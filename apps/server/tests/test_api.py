@@ -322,6 +322,17 @@ def test_central_policy_never_allows_cross_org_robot():
     assert failure.value.status == 404
 
 
+def test_user_list_carries_last_seen_from_sessions_in_one_query(client):
+    # 설정 사용자 표 「마지막 접속」: 사람마다 /sessions 를 다 받지 않게 목록에 싣는다 (12/02 A4)
+    csrf(client, 'one')
+    csrf(client, 'admin')
+    items = {u['username']: u for u in client.get(P + '/users').json()['items']}
+    sessions = client.get(P + f"/users/{items['one']['id']}/sessions").json()['items']
+    assert items['one']['last_seen_at'] == max(s['last_seen_at'] for s in sessions)
+    assert items['two']['last_seen_at'] is None
+    assert 'last_seen_at' not in client.get(P + '/me').json()
+
+
 def test_me_returns_own_notify_prefs_but_user_list_does_not(client):
     headers = csrf(client, 'one')
     assert client.get(P + '/me').json()['notify_prefs'] == {}

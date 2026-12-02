@@ -1,6 +1,6 @@
 {
   "$defs": {
-    "User": {
+    "UserListItem": {
       "additionalProperties": false,
       "properties": {
         "created_at": {
@@ -16,6 +16,19 @@
           "format": "uuid",
           "title": "Id",
           "type": "string"
+        },
+        "last_seen_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "그 사람 세션 가운데 가장 늦은 last_seen_at (끝난 세션 포함, 없으면 null).",
+          "title": "Last Seen At"
         },
         "locked": {
           "title": "Locked",
@@ -49,9 +62,10 @@
         "role",
         "locked",
         "robot_ids",
-        "created_at"
+        "created_at",
+        "last_seen_at"
       ],
-      "title": "User",
+      "title": "UserListItem",
       "type": "object"
     }
   },
@@ -61,7 +75,7 @@
   "properties": {
     "items": {
       "items": {
-        "$ref": "#/$defs/User"
+        "$ref": "#/$defs/UserListItem"
       },
       "title": "Items",
       "type": "array"

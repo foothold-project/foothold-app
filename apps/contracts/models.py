@@ -119,6 +119,11 @@ class User(Contract):
     created_at: UTCDateTime
 
 
+class UserListItem(User):
+    # GET /users 목록 한 줄. 설정 사용자 표 「마지막 접속」 이 사람마다 세션 목록을 다 받지 않게 한다 (PC 앱 12/02 A4).
+    last_seen_at: UTCDateTime | None = Field(description='그 사람 세션 가운데 가장 늦은 last_seen_at (끝난 세션 포함, 없으면 null).')
+
+
 class Me(User):
     # GET/PATCH /me only. Other users' lists never carry personal alert choices.
     notify_prefs: dict[str, bool] = Field(default_factory=dict)
@@ -902,6 +907,13 @@ class BusyHour(Contract):
 
 
 BusyHours = Annotated[list[BusyHour], Field(max_length=64)]
+# 조직이 혼잡 시간을 한 번도 저장하지 않았을 때의 값 (현장 벽시계 · 매일). 근거: 7 지도 임무 설계 시안 12/02 13:05 (map-missions-1202)
+# 의 출발 피하는 때 = 교대 통행 세 번 + 큰 공장 1층 출하장 지게차 반출. 총괄이 고쳐 저장하면 그 목록이 이긴다.
+DEFAULT_BUSY_HOURS = tuple(
+    {'day': day, 'start': start, 'end': end, 'label': label}
+    for day in ('mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun')
+    for start, end, label in (('06:00', '06:45', '교대 통행'), ('08:00', '10:00', '출하장 지게차 반출'),
+                              ('13:45', '14:45', '교대 통행'), ('21:45', '22:30', '교대 통행')))
 
 
 class SiteNetwork(Contract):
@@ -967,7 +979,8 @@ class OrgSettings(Contract):
     real_no_fast_server_drive: bool = Field(default=False, strict=True)
     model_overrides: dict[str, dict[str, SettingValue]] = Field(default_factory=dict)
     show_demo_label: bool = Field(default=True, strict=True, description="데모 로봇에 「데모」 표시. 끄면 표시만 숨긴다.")
-    busy_hours: BusyHours = Field(default_factory=list, description="현장 혼잡 시간. PATCH 는 목록 전체를 바꾼다.")
+    busy_hours: BusyHours = Field(default_factory=lambda: [BusyHour(**row) for row in DEFAULT_BUSY_HOURS],
+                                  description="현장 혼잡 시간. PATCH 는 목록 전체를 바꾼다. 저장한 적 없으면 교대 · 출하 기본값.")
     networks: SiteNetworks = Field(default_factory=list, description="현장 네트워크 (Wi-Fi · LTE · 유선). PATCH 는 목록 전체를 바꾼다. 비밀번호 없음.")
     dup_inspect_min: int = Field(default=240, ge=30, le=1440, strict=True, description="같은 지점을 이 분 안에 다시 점검하면 겹침으로 알린다.")
     clip_retention_days: int = Field(default=30, ge=1, le=365, strict=True, description="클립을 서버에 두는 날 수 1~365. 지금은 값만 두고 지우기는 하지 않는다.")
@@ -1050,7 +1063,7 @@ class RobotList(Contract):
 
 
 class UserList(Contract):
-    items: list[User]
+    items: list[UserListItem]
     next_cursor: str | None
 
 
