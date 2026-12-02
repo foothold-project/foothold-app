@@ -7,6 +7,7 @@
          배정은 (로봇, 시나리오, 판) 이 이미 있으면 그대로, 일정 칸은 메모 표지 「mission-v3 <임무> <시각>」 이 있으면 건너뜀.
   되돌리기  실행마다 ledger (JSON) 를 남긴다. --rollback <ledger> 는 만든 일정 칸 · 배정을 지우고, 만든 임무 · 시나리오를
          보관 (DELETE), 고친 것은 앞 판 내용으로 다시 PUT, 충전 자리는 앞 값으로 되돌린다.
+         도는 회차가 쓰는 시나리오 · 임무 (409 RESOURCE_IN_USE) 는 남기고 이름을 알린 뒤 종료 코드 3. 회차가 끝난 뒤 같은 ledger 로 다시.
   계정   FH_SEED_USER · FH_SEED_PASSWORD (환경 변수) 또는 --account-file (KEY=VALUE 줄). 값은 어디에도 찍지 않는다.
   사건   서버에 「계획된 사건」 을 넣는 길이 없다. 가스 경보만 GAS_MEASURE.alert_rate 로 실행기가 만든다.
          --alert 'F-H:1:1.0' 은 격리 사본 시연용 (그 임무 n 번째 가스 노드의 경보 사례 확률을 바꿈). 운영에는 쓰지 않는다.
@@ -305,12 +306,16 @@ def rollback(args):
     api = Api(args.api or ledger['api'], args.dry_run)
     api.login(*credentials(args))
     done = dict(slots=0, assignments=0, archived=0, restored=0, charge=0, gone=0)
+    blocked = []
 
-    def gone(fn):   # 이미 지워진 것 (되돌리기 두 번) 은 넘어간다
+    def gone(fn, what=None):   # 이미 지워진 것 (되돌리기 두 번) 은 넘어간다
         try:
             fn()
             return True
         except ApiError as e:
+            if e.status == 409 and e.code == 'RESOURCE_IN_USE' and what:   # 도는 회차가 쓰는 중: 남기고 나머지는 계속
+                blocked.append(what)
+                return False
             if e.status != 404:
                 raise
             done['gone'] += 1
@@ -326,8 +331,12 @@ def rollback(args):
         api.call('PUT', f'/api/v1/{u["kind"]}/{u["id"]}', u['previous'], write=True, headers={'If-Match': f'"{row["version"]}"'})
         done['restored'] += 1
     for c in sorted(ledger['created'], key=lambda c: c['kind'] != 'scenarios'):   # 시나리오 먼저, 임무 나중
-        done['archived'] += gone(lambda: api.call('DELETE', f'/api/v1/{c["kind"]}/{c["id"]}', write=True))
-    print(json.dumps(dict(done, dry_run=args.dry_run), ensure_ascii=False))
+        done['archived'] += gone(lambda: api.call('DELETE', f'/api/v1/{c["kind"]}/{c["id"]}', write=True), c)
+    print(json.dumps(dict(done, blocked=len(blocked), dry_run=args.dry_run), ensure_ascii=False))
+    if blocked:   # 회차가 끝난 뒤 같은 ledger 로 다시 돌리면 남은 것만 지운다
+        for c in blocked:
+            print(f'쓰는 중이라 남김: {c["kind"]} {c["id"]} {c.get("name", "")}', file=sys.stderr)
+        raise SystemExit(3)
 
 
 def main(argv=None):
