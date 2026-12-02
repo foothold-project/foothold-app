@@ -71,16 +71,19 @@ async function open({ phone = false, reduce = false, theme, systemLight = false 
   return { request, chunk, art, decode, completeChunk };
 }
 
-it('첫 HTML · 앱 스크립트 실행 전부터 사선 로고 채움 하나 · 진행 줄 없음', () => {
+it('첫 HTML · 원래 로고를 0.5초 보인 뒤 CSS로 사선 채움 · 진행 줄 없음', () => {
   const page = new DOMParser().parseFromString(html, 'text/html');
   expect(page.querySelectorAll('#fh-splash .boot-fill:not([hidden])')).toHaveLength(1);
   expect(page.querySelector('#fh-splash .boot-progress')).toBeNull();
+  const logo = page.querySelector('.boot-logo[crossorigin]');
+  expect(page.querySelector('link[rel="preload"][as="image"][crossorigin]')?.getAttribute('href')).toBe(logo?.getAttribute('src'));
+  expect(logo).not.toBeNull();
   expect(html).toMatch(/\.boot-fill\{[^}]*mask:[^}]*foothold-lockup-primary-dark\.svg/);
-  expect(html).toMatch(/\.boot-fill::before\{[^}]*linear-gradient\(160deg[^}]*animation:fh-boot-fill/);
+  expect(html).toMatch(/\.boot-fill::before\{[^}]*linear-gradient\(160deg[^}]*opacity:0;animation:fh-boot-fill 1\.4s cubic-bezier\(\.24,\.58,\.42,1\) \.5s infinite/);
   expect(html).toMatch(/#fh-splash\[data-exit\]\{animation:fh-splash-out \.24s/);
 });
 
-it('즉시 401 · PC 카드가 커밋되고 바탕이 디코딩되면 로고를 한 번만 흐린다', async () => {
+it('즉시 401 · PC 카드와 바탕이 준비되면 0.5초 전에 페이드를 시작한다', async () => {
   const { request, chunk, art, decode } = await open();
   noWaitCard();
   expect(splash().querySelector('img')?.getAttribute('src')).toBe('./brand/assets/logo/v1/foothold-lockup-primary-dark.svg');
@@ -101,11 +104,11 @@ it('즉시 401 · PC 카드가 커밋되고 바탕이 디코딩되면 로고를 
   expect(splash()).toBeNull();
 });
 
-it('지연 401 · 요청 중 계속 채우고 첫 화면이 준비되면 걷는다', async () => {
+it('지연 401 · 채움이 시작된 뒤에도 첫 화면이 준비될 때까지 로고를 유지한다', async () => {
   const { request, chunk, art } = await open({ theme: 'light' });
   expect(splash().querySelector('img')?.getAttribute('src')).toBe('./brand/assets/logo/v1/foothold-lockup-primary-light.svg');
   expect(fills()).toHaveLength(1);
-  await tick(400);
+  await tick(600);
   noWaitCard();
   booting();
   expect(fills()).toHaveLength(1);
@@ -158,7 +161,7 @@ it('앱 오류 화면 · 바탕 파일 실패에도 오류 화면으로 전환',
   expect(splash().hasAttribute('data-exit')).toBe(true);
 });
 
-it('움직임 줄이기 · 지연 중 정지한 사선 채움, 준비 시 즉시 전환', async () => {
+it('움직임 줄이기 · 원래 로고만 표시하고 준비 시 즉시 전환', async () => {
   const { request, chunk, art } = await open({ reduce: true, theme: 'system', systemLight: true });
   expect(splash().dataset.t).toBe('light');
   expect(fills()).toHaveLength(1);
