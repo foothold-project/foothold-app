@@ -80,6 +80,7 @@
 .u5 .flag{position:absolute;left:14px;top:-12px;z-index:3;height:24px;padding:0 10px;border-radius:8px;display:flex;align-items:center;gap:5px;font-size:12px;font-weight:800;color:#fff;box-shadow:0 4px 12px rgba(0,0,0,.35)}
 .u5 .cv{position:relative;margin:6px 6px 0;border-radius:13px;overflow:hidden;flex:none;background:radial-gradient(120% 95% at 50% 78%,#14191d 0%,#0a0d10 55%,#050607 100%);box-shadow:inset 0 0 0 1px rgba(255,255,255,.05)}
 .u5 .cv canvas{position:absolute;left:0;width:100%}
+.u5 .cv canvas[data-view-turning] ~ .cam,.u5 .cv canvas[data-view-turning] ~ .cam + .ov{visibility:hidden}
 .u5 .cv .rear{top:0;height:100%}
 .u5 .cv .front{top:0;height:100%}
 .u5 .cv.st{background:radial-gradient(260px 180px at 50% 45%,#121618,#050607 75%)}
