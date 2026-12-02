@@ -124,7 +124,8 @@ class RenderCamera:
     """SimCamera's interface (available · request() -> Future[(jpeg, captured_at)]) for ExecutionSupport.
 
     pose() -> (episode, x, y, yaw, received) in the plan map's metres (= the shown map's metres) or None.
-    scene() -> (model sha256 hex, glb bytes, floor z or None) of the view model; called again only on failure.
+    scene() -> (model sha256 hex, glb bytes, floor z or None, kind) of the view model; called again only on failure.
+    kind 'factory-site' = the coloured factory texture board (dressed like the app), else the map version's model.
     """
 
     def __init__(self, pose, scene, *, chrome=None, renderer=RENDERER, browser=Browser):
@@ -163,11 +164,11 @@ class RenderCamera:
                 self.browser = self.browser_type(self.chrome)
                 self.browser.evaluate(Path(self.renderer).read_text())
             if self.loaded is None:
-                sha, glb, floor_z = self.scene()
+                sha, glb, floor_z, kind = self.scene()
                 if len(glb) > MAX_MODEL or hashlib.sha256(glb).hexdigest() != sha:
                     raise ValueError('view model does not match its declared hash')
                 encoded = base64.b64encode(glb).decode('ascii')
-                self.browser.evaluate(f'SimCamera.load("{encoded}", {json.dumps(floor_z)})')
+                self.browser.evaluate(f'SimCamera.load("{encoded}", {json.dumps(floor_z)}, {json.dumps(kind)})')
                 self.loaded = sha
 
     def _capture(self):
@@ -213,5 +214,6 @@ def view_model_fetcher(origin, token, map_version_id):
             glb = reply.read(MAX_MODEL + 1)
             sha = (reply.headers.get('ETag') or '').strip('"')
             floor = reply.headers.get('X-Model-Floor-Z')
-        return sha, glb, None if floor is None else float(floor)
+            kind = 'factory-site' if reply.headers.get('X-Scene') == 'factory-site' else 'map-model'
+        return sha, glb, None if floor is None else float(floor), kind
     return scene

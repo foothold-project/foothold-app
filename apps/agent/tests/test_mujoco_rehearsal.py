@@ -33,7 +33,7 @@ def test_real_mujoco_rehearsal_moves_aligns_waits_and_stores_camera_photo(tmp_pa
     if not render_camera.RENDERER.is_file():
         pytest.skip('needs the web build (apps/web/dist/simcam-renderer)')
     glb = box_glb()
-    monkeypatch.setattr(render_camera, 'view_model_fetcher', lambda *_: lambda: (sha256(glb).hexdigest(), glb, None))
+    monkeypatch.setattr(render_camera, 'view_model_fetcher', lambda *_: lambda: (sha256(glb).hexdigest(), glb, None, 'map-model'))
     assets = ROOT / 'apps/simmgr/worlds/sim_empty/maps'
     image = (assets / 'f1.png').read_bytes()
     digest = sha256(image).hexdigest()
