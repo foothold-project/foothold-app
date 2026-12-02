@@ -1,0 +1,23 @@
+{
+  "$id": "fh-app/1/RehearsalSourceMap",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "floor_id": {
+      "format": "uuid",
+      "title": "Floor Id",
+      "type": "string"
+    },
+    "map_version_id": {
+      "format": "uuid",
+      "title": "Map Version Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "floor_id",
+    "map_version_id"
+  ],
+  "title": "RehearsalSourceMap",
+  "type": "object"
+}

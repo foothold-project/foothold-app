@@ -21,6 +21,20 @@ def plan_from_data(data, request, support=None):
         mode = finish['mode']
         if mode not in ('STAY', 'RETURN_TO_START', 'GO_TO') or (mode == 'GO_TO') != (finish.get('target') is not None):
             raise ValueError('PLAN_UNAVAILABLE')
+        proofs = data.get('map_proofs')
+        if not isinstance(proofs, list) or len(proofs) != 1 or not isinstance(proofs[0], dict):
+            raise ValueError('MAP_VERSION_MISMATCH')
+        if 'rehearsal_source' in data:
+            keys = ('floor_id', 'map_version_id')
+            twin = {k: proofs[0][k] for k in keys}
+            expected = twin if request.get('start_reason') == 'ROUTE_RECOVERY' else data['rehearsal_source']
+            if (data.get('run_contract') != 'scenario/2'
+                    or expected != {k: request[k] for k in keys}
+                    or any(uuid(value) != value for value in twin.values())):
+                raise ValueError('MAP_VERSION_MISMATCH')
+            # Motion and reports use the twin. A recovery already names the
+            # twin pinned by the failed run.
+            request = {**request, **twin}
         all_points = points + ([finish['target']] if mode == 'GO_TO' else [])
         for p in all_points:
             if p['floor_id'] != request['floor_id']:
@@ -29,9 +43,6 @@ def plan_from_data(data, request, support=None):
                 raise ValueError('MAP_VERSION_MISMATCH')
             if not all(type(p.get(k, 0. if k == 'yaw' else None)) in (float, int) and math.isfinite(p.get(k, 0. if k == 'yaw' else None)) for k in ('x', 'y', 'yaw')):
                 raise ValueError('PLAN_UNAVAILABLE')
-        proofs = data.get('map_proofs')
-        if not isinstance(proofs, list) or len(proofs) != 1:
-            raise ValueError('MAP_VERSION_MISMATCH')
         from .map_proof import validate_proof, VerifiedPlan
         validate_proof(proofs[0], request)
         executable = data.get('run_contract') == 'scenario/2'
@@ -52,7 +63,8 @@ def plan_from_data(data, request, support=None):
                           ('waypoint_ref', 'x', 'y', 'yaw', 'mission_id', 'mission_version', 'mission_name')})
             goals[-1]['idx'] = idx
             if executable:
-                steps, required = validate_steps(p)
+                steps, required = validate_steps(p, battery_log=support.battery_sample is not None,
+                                                 operator_confirm=support.operator_poll is not None)
                 support.require(required, revision)
                 goals[-1].update(mission_steps=steps, required_capabilities=required)
         end = deepcopy(points[0] if mode == 'RETURN_TO_START' else finish.get('target'))
@@ -74,7 +86,7 @@ def plan_from_data(data, request, support=None):
         raise ValueError('PLAN_UNAVAILABLE') from None
 
 
-def validate_steps(point):
+def validate_steps(point, *, battery_log=False, operator_confirm=False):
     steps, required = deepcopy(point['mission_steps']), point['required_capabilities']
     if not isinstance(steps, list) or len(steps) > 100 or not isinstance(required, list):
         raise ValueError('EXECUTION_UNAVAILABLE')
@@ -95,6 +107,18 @@ def validate_steps(point):
                 raise ValueError('EXECUTION_UNAVAILABLE')
             step['params'] = dict(camera=camera)
             wanted.add('photo.rgb')
+        elif battery_log and step['action'] == 'SENSOR_LOG':
+            device, seconds = params.get('device', 'lidar'), params.get('seconds', 10)
+            if set(params) - {'device', 'seconds'} or device != 'battery' or type(seconds) is not int or not 1 <= seconds <= 3600:
+                raise ValueError('EXECUTION_UNAVAILABLE')
+            step['params'] = dict(device=device, seconds=seconds)
+            wanted.add('sensor_log.battery')
+        elif operator_confirm and step['action'] == 'OPERATOR_CONFIRM':
+            prompt = params.get('prompt', '계기판 이상 없음?')
+            if set(params) - {'prompt'} or not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 500:
+                raise ValueError('EXECUTION_UNAVAILABLE')
+            step['params'] = dict(prompt=prompt)
+            wanted.add('operator_confirm')
         else:
             raise ValueError('EXECUTION_UNAVAILABLE')
     if sorted(wanted) != sorted(required) or len(set(required)) != len(required):
@@ -131,6 +155,8 @@ class ScenarioSource:
             url = self.origin + '/api/v1/agent/scenarios/' + uuid(request['scenario_id']) + '?version=' + str(request['scenario_version'])
             if caps is not None:
                 url += '&run_contract=scenario/2&execution_capability_revision=' + str(caps['revision'])
+            if request.get('start_reason') == 'ROUTE_RECOVERY':
+                url += '&simulation_map_version_id=' + uuid(request['map_version_id'])
             try:
                 with build_opener(NoRedirect).open(Request(url, headers={'Authorization': 'Bearer ' + self.token}), timeout=3) as reply:
                     raw = reply.read(1048577)

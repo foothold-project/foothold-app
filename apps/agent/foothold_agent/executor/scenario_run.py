@@ -261,6 +261,8 @@ class ScenarioRun:
         if kind == 'run.confirm':
             return 'UNSUPPORTED_OPERATION', None
         if kind == 'run.start':
+            if 'start_reason' in f and not isinstance(peer, ServerRelay):
+                return 'FORBIDDEN', None
             request = {k: v for k, v in f.items() if k not in ('id', 'proto')}
             old = self.starts.get(f['run_id'], False)
             if old is not False:
@@ -602,6 +604,11 @@ class ScenarioRun:
                 try:
                     if c['plan'] is None:
                         c['plan'], c['end'] = plan_from_data(self.preparing.result(), c['request'], self.support)
+                        segment = c['plan']['segments'][0]
+                        location = {k: segment[k] for k in ('floor_id', 'map_version_id')}
+                        c['request'].update(location)
+                        if 'start_data' in c:
+                            c['start_data'].update(location)
                     if not self.nav.actions.ready():
                         # No fresh pose/action health is not a map identity mismatch (#640).
                         raise ValueError('NAV_UNAVAILABLE')
@@ -625,8 +632,7 @@ class ScenarioRun:
                     return  # initial metadata commits before goal submission
                 self.preparing = None
                 if c['request'].get('start_from'):
-                    # 임무 넘기기 (팀장 21:32): the points before were done by the robot that handed over.
-                    self._skip_to(c['request']['start_from'], reason='HANDOVER')
+                    self._skip_to(c['request']['start_from'], reason=c['request'].get('start_reason', 'HANDOVER'))
                 else:
                     self._goal()
             return
@@ -683,7 +689,8 @@ class ScenarioRun:
         if self.nav.result not in (None, 'SUCCEEDED'):
             c['failure_detail'] = dict(kind='ACTION_RESULT', result=self.nav.result)
             logging.getLogger(__name__).warning('NAV_FAILURE run_id=%s kind=ACTION_RESULT result=%s', c['run_id'], self.nav.result)
-            self._halt('FAILED', 'NAV_GOAL_REJECTED')
+            reason = 'NAV_ROUTE_FAILED' if self.nav.result in ('NO_PATH', 'REJECTED') else 'NAV_GOAL_REJECTED'
+            self._halt('FAILED', reason)
             return
         if self.nav.result == 'SUCCEEDED':
             goal = c['end'] if c['ending'] else c['plan']['segments'][0]['goals'][c['step']]
@@ -714,7 +721,8 @@ class ScenarioRun:
             self._status('PERFORMING')
             if c['plan'].get('run_contract') == 'scenario/2':
                 self.performer = StepRunner(self.support, org=h.verifier.org, robot=h.robot,
-                    run=c['run_id'], waypoint=c['step'], steps=goal['mission_steps'], now=h.now)
+                    run=c['run_id'], waypoint=c['step'], steps=goal['mission_steps'], now=h.now,
+                    operator_request=self._operator_request if h.simulation is True else None)
                 self.execution = dict(data=data, arrived=self._record_key(arrived),
                                       cancel_started=h.now(), phase='GATING')
                 self._execution_tick()
@@ -734,6 +742,13 @@ class ScenarioRun:
         if self.active and self.execution is not None and self.current['status'] != 'PAUSED':
             self._halt('PAUSED', 'LINK_LOST')
 
+    def _operator_request(self, step_idx, prompt):
+        c = self.current
+        request_id = str(uuid4())
+        report = self._event('RUN_CONFIRMATION_REQUESTED', dict(run_id=c['run_id'], request_id=request_id,
+            waypoint_idx=c['step'], step_idx=step_idx, prompt=prompt))
+        return request_id if report is not None else None
+
     def _execution_results(self):
         return dict(mode='EXECUTED', run_contract='scenario/2',
             execution_capability_revision=self.current['plan']['execution_capability_revision'],
@@ -741,7 +756,17 @@ class ScenarioRun:
 
     def _record_execution(self):
         e = self.execution
-        recorded = self._event('RUN_WAYPOINT_RECORDED', {**e['data'], 'results': self._execution_results()})
+        results = self._execution_results()
+        for result in results['steps']:
+            samples = result.pop('sensor_log', None)
+            if samples is None:
+                continue
+            log_id = str(uuid4())
+            if self._event('RUN_SENSOR_LOG_RECORDED', dict(run_id=self.current['run_id'],
+                    waypoint_idx=e['data']['idx'], step_idx=result['step_idx'], log_id=log_id, samples=samples)) is None:
+                return
+            result['sensor_log_id'] = log_id
+        recorded = self._event('RUN_WAYPOINT_RECORDED', {**e['data'], 'results': results})
         e.update(phase='RECORDED', recorded=self._record_key(recorded))
 
     def _execution_tick(self):

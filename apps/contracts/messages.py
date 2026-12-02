@@ -228,6 +228,9 @@ EVENT_MESSAGE_PARAMS = {
     'LINK_BUFFER_DROPPED': ('time', 'count', 'count_text', 'robot'),
     'SERVER_CLOSED': ('time', 'robot'),
     'SERVER_RETRY': ('time', 'robot'),
+    'RUN_SENSOR_LOG_RECORDED': ('time', 'robot'),
+    'RUN_CONFIRMATION_REQUESTED': ('time', 'robot'),
+    'RUN_CONFIRMATION_ANSWERED': ('time', 'person', 'robot'),
     'RUN_SERVER_CMD_IGNORED': ('time', 'robot'),
     'VOICE_COMMAND': ('time', 'robot', 'reason'),  # A24 로봇 마이크 음성: reason = 무엇 · 까닭 한 줄 (음성으로 전진함 · 들은 말 X / 음성 못 알아들음 · 들은 말 X / 음성 명령 거절 · 까닭), 틀 '{robot} {reason}'
     'VOICE_SOURCE': ('time', 'robot', 'reason'),  # A25 소리 길: 본체 마이크 · 스피커 / 못 쓰면 까닭 · 앱 소리로

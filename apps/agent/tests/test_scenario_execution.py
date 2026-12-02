@@ -427,3 +427,29 @@ def test_person_stop_while_performing_a_step_stays_stopped_by_user(r):
     r.hub.session.core.stop('server STOP')
     r.hub.tick()
     assert r.runs.snapshot()['wait_reason'] == 'STOPPED_BY_USER'
+
+
+def test_rehearsal_runs_on_proven_twin_and_keeps_original_request_scope(r):
+    from test_scenario_run import uid
+
+    configure(r, [wait()])
+    original = {k: r.start[k] for k in ('floor_id', 'map_version_id')}
+    local = {'floor_id': uid(), 'map_version_id': uid()}
+    r.data['rehearsal_source'] = {**original, 'floor_id': uid()}
+    r.data['waypoints'][0].update(local)
+    r.data['map_proofs'][0].update(local)
+    with pytest.raises(ValueError, match='MAP_VERSION_MISMATCH'):
+        plan_from_data(r.data, r.start, r.runs.support)
+
+    r.data['rehearsal_source'] = original
+    recovery = {**r.start, **local, 'start_reason': 'ROUTE_RECOVERY'}
+    plan, _ = plan_from_data(r.data, recovery, r.runs.support)
+    assert {key: plan.map_proof[key] for key in local} == local
+    with pytest.raises(ValueError, match='MAP_VERSION_MISMATCH'):
+        plan_from_data(r.data, {**recovery, 'map_version_id': uid()}, r.runs.support)
+    start(r)
+    reports = [m['data'] for m in r.runs.journal.entries.values() if m.get('code') == 'RUN_STARTED']
+    assert len(reports) == 1
+    assert {k: reports[0][k] for k in local} == local
+    assert {k: r.runs.starts[r.start['run_id']][k] for k in original} == original
+    assert r.runs.binding.floor == local['floor_id']

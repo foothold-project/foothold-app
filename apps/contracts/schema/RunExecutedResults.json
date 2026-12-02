@@ -1,5 +1,28 @@
 {
   "$defs": {
+    "RunBatterySample": {
+      "additionalProperties": false,
+      "properties": {
+        "elapsed_s": {
+          "maximum": 3600,
+          "minimum": 0,
+          "title": "Elapsed S",
+          "type": "number"
+        },
+        "soc": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Soc",
+          "type": "number"
+        }
+      },
+      "required": [
+        "elapsed_s",
+        "soc"
+      ],
+      "title": "RunBatterySample",
+      "type": "object"
+    },
     "RunPhotoReference": {
       "additionalProperties": false,
       "description": "Only server-committed JPEG references; never image bytes or arbitrary URLs.",
@@ -47,6 +70,11 @@
           "title": "Action",
           "type": "string"
         },
+        "confirmation_id": {
+          "format": "uuid",
+          "title": "Confirmation Id",
+          "type": "string"
+        },
         "failure_code": {
           "anyOf": [
             {
@@ -90,6 +118,20 @@
               "type": "null"
             }
           ]
+        },
+        "sensor_log": {
+          "items": {
+            "$ref": "#/$defs/RunBatterySample"
+          },
+          "maxItems": 60,
+          "minItems": 1,
+          "title": "Sensor Log",
+          "type": "array"
+        },
+        "sensor_log_id": {
+          "format": "uuid",
+          "title": "Sensor Log Id",
+          "type": "string"
         },
         "source": {
           "anyOf": [

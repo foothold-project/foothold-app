@@ -5136,6 +5136,72 @@
       "title": "MessageParamsRunCompleted",
       "type": "object"
     },
+    "MessageParamsRunConfirmationAnswered": {
+      "additionalProperties": false,
+      "properties": {
+        "person": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Person"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "person",
+        "robot"
+      ],
+      "title": "MessageParamsRunConfirmationAnswered",
+      "type": "object"
+    },
+    "MessageParamsRunConfirmationRequested": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsRunConfirmationRequested",
+      "type": "object"
+    },
     "MessageParamsRunFailed": {
       "additionalProperties": false,
       "properties": {
@@ -5632,6 +5698,33 @@
         "robot"
       ],
       "title": "MessageParamsRunPauseTakeover",
+      "type": "object"
+    },
+    "MessageParamsRunSensorLogRecorded": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsRunSensorLogRecorded",
       "type": "object"
     },
     "MessageParamsRunServerCmdIgnored": {
@@ -8494,6 +8587,12 @@
     "RUN_COMPLETED": {
       "$ref": "#/$defs/MessageParamsRunCompleted"
     },
+    "RUN_CONFIRMATION_ANSWERED": {
+      "$ref": "#/$defs/MessageParamsRunConfirmationAnswered"
+    },
+    "RUN_CONFIRMATION_REQUESTED": {
+      "$ref": "#/$defs/MessageParamsRunConfirmationRequested"
+    },
     "RUN_FAILED": {
       "$ref": "#/$defs/MessageParamsRunFailed"
     },
@@ -8526,6 +8625,9 @@
     },
     "RUN_PAUSE_TAKEOVER": {
       "$ref": "#/$defs/MessageParamsRunPauseTakeover"
+    },
+    "RUN_SENSOR_LOG_RECORDED": {
+      "$ref": "#/$defs/MessageParamsRunSensorLogRecorded"
     },
     "RUN_SERVER_CMD_IGNORED": {
       "$ref": "#/$defs/MessageParamsRunServerCmdIgnored"
@@ -8935,6 +9037,9 @@
     "LINK_BUFFER_DROPPED",
     "SERVER_CLOSED",
     "SERVER_RETRY",
+    "RUN_SENSOR_LOG_RECORDED",
+    "RUN_CONFIRMATION_REQUESTED",
+    "RUN_CONFIRMATION_ANSWERED",
     "RUN_SERVER_CMD_IGNORED",
     "VOICE_COMMAND",
     "VOICE_SOURCE",

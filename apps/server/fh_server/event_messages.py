@@ -210,6 +210,9 @@ TEMPLATES = {
     'LINK_BUFFER_DROPPED': '{robot} 연결 대기 사건 {count}개를 묶거나 생략했습니다.',
     'SERVER_CLOSED': '{robot} 서버 연결이 닫혔습니다.',
     'SERVER_RETRY': '{robot} 서버에 다시 연결합니다.',
+    'RUN_SENSOR_LOG_RECORDED': '{robot} 예행 배터리 표본을 저장했습니다.',
+    'RUN_CONFIRMATION_REQUESTED': '{robot} 예행 단계에서 운영자 확인을 요청했습니다.',
+    'RUN_CONFIRMATION_ANSWERED': '{person}님이 {robot} 예행 확인 요청에 응답했습니다.',
     'RUN_SERVER_CMD_IGNORED': '{robot} 실행 요청을 적용하지 않았습니다.',
     'RUN_COMPLETED': "{robot}{subject} '{scenario}'를 마쳤습니다. 지점 {points}곳, {minutes}분.",
     'RUN_FAILED': "{robot}의 '{scenario}'가 지점 {step}에서 실패했습니다. 이유: {reason}.",
@@ -251,7 +254,7 @@ AGENT_CODES = frozenset({
     'SERVER_LINK_LOST', 'LINK_LOSS_TIMEOUT', 'EXECUTOR_STALLED', 'PROTOCOL_MISMATCH',
     'TRANSPORT_BACKPRESSURE', 'STOP_GEN_EXHAUSTED', 'LEASE_INVALID', 'BRIDGE_STATE_INVALID',
     'HISTORY_STORAGE_BLOCKED', 'LINK_BUFFER_DROPPED', 'SERVER_CLOSED', 'SERVER_RETRY',
-    'RUN_SERVER_CMD_IGNORED', 'RUN_COMPLETED', 'RUN_FAILED', 'ROUTE_DEVIATION', 'LINK_LOST', 'BATTERY_LOW',
+    'RUN_SENSOR_LOG_RECORDED', 'RUN_CONFIRMATION_REQUESTED', 'RUN_SERVER_CMD_IGNORED', 'RUN_COMPLETED', 'RUN_FAILED', 'ROUTE_DEVIATION', 'LINK_LOST', 'BATTERY_LOW',
     'VOICE_COMMAND', 'VOICE_SOURCE',
 })
 HISTORY_ONLY_CODES = frozenset({'SIM_JOINT_HOT', 'SIM_ROUTE_CONFLICT'})

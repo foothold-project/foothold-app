@@ -1391,10 +1391,14 @@ def create_app(settings: Settings | None = None):
                                               low_battery_pairs=settings.sim_low_battery_pairs)
     from . import handover
     handover.install(app, DB, Identity, fail)
+    from . import route_recovery
+    route_recovery.install(app, DB, Identity, fail, authorize)
     from . import mapping
     mapping.install(app, DB, Identity, factory, settings, fail, event, lock_organization, check_read_access)
     trash.install(app, DB, Identity, fail, authorize, event)
     runs.install(app, DB, fail)
+    from . import run_confirmations
+    run_confirmations.install(app, DB, Identity, fail)
     precheck.install(app, DB, Identity, fail)
     from . import map_alignment
     map_alignment.install(app, DB, Identity, fail, authorize, find_robot, robot_event)

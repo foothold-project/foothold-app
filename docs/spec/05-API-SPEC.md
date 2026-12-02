@@ -402,6 +402,27 @@ purge 이후 NULL 기록이 생겼거나 파일 대기열이 남으면
   { "key": "LOCALIZATION", "ok": false, "message": "현재 층을 알 수 없습니다. 층을 입력하세요.", "action": "SET_FLOOR" } ] }
 ```
 
+### 6.6 경로 실패 지점에서 새 실행 시작
+
+`POST /api/v1/runs/{run_id}/route-recovery`는 현재 로봇의 마지막 실행이 `FAILED`이고
+`fail_code`가 `NAV_ROUTE_FAILED`인 경우에 쓴다. 에이전트가 길이 없다고 판정했거나 이동 목표가
+거절된 경우에 이 코드를 보고한다. 이동 명령의 안전 정책 거절이나 원인을 알 수 없는 이전
+`NAV_GOAL_REJECTED` 기록에는 복구를 제공하지 않는다.
+
+- 요청 `RouteRecoveryRequest`의 `action`은 `retry` 또는 `skip`이다. 화면이 본 실패 지점 순번
+  `expected_step`은 0부터 센다. `lease_id`는 그 인증 세션의 현재 USER 조종권이고 `screen_id`는 요청 화면이다.
+- `retry`는 그 지점, `skip`은 다음 지점부터 같은 시나리오 판과 지도로 새 실행을 시작한다.
+  원래 실행 기록을 보존한다. 새 실행의 시작 지점 앞은 `RUN_WAYPOINT_SKIPPED`에 사유 `ROUTE_RECOVERY`로 남긴다.
+- 202 `RouteRecoveryResponse`의 `status`는 `DELIVERED`이며 에이전트 소켓에 시작 명령을 전달했다는 뜻이다.
+  `request_id`에 대응하는 `run_result`에서 에이전트의 수락·거절을, 새 `run_id`에서 실행 진행을 확인한다.
+  `source_run_id`, `action`, `start_step`도 반환한다.
+- 지점이 바뀌었거나 같은 실패에서 이미 시작 요청을 보냈으면 409 `RUN_STATE_CONFLICT`다.
+  같은 로봇에서 뒤이어 실행이 시작되면 오래된 실패 화면도 이 오류를 받는다. 에이전트가 시작을 명시적으로
+  거절해 실패 지점이 그대로라면 다시 누를 수 있다. 이어갈 지점이 없으면 409 `NO_NEXT_WAYPOINT`다.
+- 로봇 담당자 또는 총괄이 현재 조종권을 쥐고 로봇이 멈춰 있어야 한다. 실기는 운영자 요청을 받아
+  기존 시작 경로를 타며, 실기 실행 스위치, STOP 확인·잠김, 현장 승인, SF-12 증명과 조종권을 검사한다.
+  오류는 `ApiError` 형식과 `RouteRecoveryErrorCode`를 쓴다.
+
 ---
 
 ## 7. 결재

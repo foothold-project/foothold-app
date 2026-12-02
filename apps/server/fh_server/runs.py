@@ -67,14 +67,14 @@ class RealStartProof:
             max_vx=self.motion_caps[0], max_wz=self.motion_caps[1])
 
 
-def assigned_version(db, org_id, robot_id, msg):
+def assigned_version(db, org_id, robot_id, msg, *, match_map=True):
     row = db.scalar(select(Assignment).where(Assignment.org_id == org_id, Assignment.id == msg.assignment_id))
     if row is None or row.status != 'ACTIVE' or str(row.robot_id) != str(robot_id) or row.scenario_version_id is None:
         return None
     version = db.scalar(select(ScenarioVersion).where(ScenarioVersion.org_id == org_id,
                                                       ScenarioVersion.id == row.scenario_version_id))
     if (version is not None and version.scenario_id == msg.scenario_id and version.number == msg.scenario_version
-            and msg.floor_id in version.floor_ids and msg.map_version_id in version.map_version_ids):
+            and (not match_map or (msg.floor_id in version.floor_ids and msg.map_version_id in version.map_version_ids))):
         return version
     return None
 
@@ -164,6 +164,42 @@ def require_execution(capabilities, required, revision, fail):
         fail(422, 'EXECUTION_UNAVAILABLE', '아직 실행할 수 없습니다: ' + str(exc))
 
 
+def scenario_map_keys(snapshot):
+    points = [*snapshot.waypoints]
+    if snapshot.finish.get('target') is not None:
+        points.append(snapshot.finish['target'])
+    return dict.fromkeys((UUID(str(p['floor_id'])), UUID(str(p['map_version_id']))) for p in points)
+
+
+def rehearsal_maps(db, robot, points, on_blocker, *, target_id=None):
+    """Resolve and prove each source map, shared by run preparation and preview."""
+    from .voxel_maps import simulation_twin
+
+    source_floors = list(dict.fromkeys(floor for floor, _ in points))
+    for floor in source_floors[1:]:
+        on_blocker('FLOOR_TRANSITION_UNSUPPORTED', floor, '시뮬 예행은 한 층에서만 실행할 수 있습니다.')
+
+    class MissingMap(Exception):
+        pass
+
+    def fail(_status, _code, message, _detail=None):
+        raise MissingMap(message)
+
+    proofs = {}
+    for floor, version in points:
+        try:
+            resolved_floor, resolved_version = simulation_twin(db, robot, floor, version, fail, target_id)
+            proof = map_proof(db, robot, resolved_floor, resolved_version, fail)
+            if ((target_id is not None and resolved_version != target_id)
+                    or (robot.sim_world_id and robot.sim_world_id != proof.world_id)):
+                fail(422, 'MAP_PROOF_UNAVAILABLE', '선택한 시뮬 로봇과 같은 세계의 승인 지도가 필요합니다.')
+        except MissingMap as exc:
+            on_blocker('MAP_PROOF_UNAVAILABLE', floor, str(exc))
+        else:
+            proofs[floor, version] = proof
+    return proofs
+
+
 def fixed_scenario(db, robot, identifier, version, fail, *, capabilities=None, revision=None,
                    simulation_map_version_id=None, offline_static=False, real_start=None):
     row = db.scalar(select(ScenarioVersion).where(ScenarioVersion.org_id == robot.org_id,
@@ -184,12 +220,21 @@ def fixed_scenario(db, robot, identifier, version, fail, *, capabilities=None, r
     from .scenario_maps import require_current_start
     require_current_start(db, row, fail)
     from .voxel_maps import simulation_twin
+    proof_by_source = None
+    if robot.simulation is True and revision is not None and not offline_static:
+        proof_by_source = rehearsal_maps(db, robot, scenario_map_keys(row),
+            lambda code, _floor, message: fail(422, code, message), target_id=simulation_map_version_id)
+
     def translated(point):
         point = dict(point)
         if robot.simulation is not True:
             return point
-        floor, version_id = simulation_twin(db, robot, UUID(str(point['floor_id'])),
-            UUID(str(point['map_version_id'])), fail, simulation_map_version_id)
+        key = UUID(str(point['floor_id'])), UUID(str(point['map_version_id']))
+        if proof_by_source is None:
+            floor, version_id = simulation_twin(db, robot, *key, fail, simulation_map_version_id)
+        else:
+            proof = proof_by_source[key]
+            floor, version_id = proof.floor_id, proof.map_version_id
         point.update(floor_id=str(floor), map_version_id=str(version_id))
         return point
     points = []
@@ -229,14 +274,21 @@ def fixed_scenario(db, robot, identifier, version, fail, *, capabilities=None, r
             for p in all_points):
         fail(422, 'MAP_PROOF_UNAVAILABLE', '실기 임무는 승인 지도 한 판의 경유점만 지원합니다.')
     charge = charge_target(robot, row.waypoints[0], points[0], translated)
-    proofs = [map_proof(db, robot, floor, version_id, fail, offline_static=offline_static) for floor, version_id in
-              dict.fromkeys((p.floor_id, p.map_version_id) for p in all_points)]
+    if proof_by_source is None:
+        proofs = [map_proof(db, robot, floor, version_id, fail, offline_static=offline_static)
+                  for floor, version_id in dict.fromkeys((p.floor_id, p.map_version_id) for p in all_points)]
+    else:
+        proofs = list({(p.floor_id, p.map_version_id): p for p in proof_by_source.values()}.values())
     if revision is not None:
         require_execution(capabilities, [], revision, fail)
-        authorization = {'real_authorization': real_start.authorization()} if real_start is not None else {}
+        extra = {'real_authorization': real_start.authorization()} if real_start is not None else {}
+        if proof_by_source and len(proof_by_source) == 1:
+            (source_floor, source_version), proof = next(iter(proof_by_source.items()))
+            if (source_floor, source_version) != (proof.floor_id, proof.map_version_id):
+                extra['rehearsal_source'] = C.RehearsalSourceMap(floor_id=source_floor, map_version_id=source_version)
         return row, C.ExecutableAgentScenario(id=identifier, number=version, waypoints=points,
             finish=finish, map_proofs=proofs, run_contract='scenario/2', execution_capability_revision=revision,
-            **authorization, **charge)
+            **extra, **charge)
     return row, C.ProvenAgentScenario(id=identifier, number=version, waypoints=points,
                                       finish=finish, map_proofs=proofs, **charge)
 
@@ -333,6 +385,7 @@ def recent_inspection(db, org_id, robot_id, scenario_id, at):
 def reject(status, code, message, detail=None):
     raise ReportRejected({'NOT_FOUND': 'RUN_REPORT_NOT_FOUND',
                           'MAP_PROOF_UNAVAILABLE': 'RUN_REPORT_MAP',
+                          'FLOOR_TRANSITION_UNSUPPORTED': 'RUN_REPORT_MAP',
                           'MAP_UPDATE_REQUIRED': 'RUN_REPORT_MAP',
                           'PLAN_UNAVAILABLE': 'RUN_REPORT_PLAN',
                           'PRECHECK_FAILED': 'RUN_REPORT_PROVENANCE',
@@ -577,6 +630,11 @@ def temperature_tier(db, org_id, celsius):
     return None
 
 
+def battery_log_event(db, run, log_id):
+    return db.scalar(select(Event).where(Event.org_id == run.org_id, Event.run_id == run.id,
+        Event.code == 'RUN_SENSOR_LOG_RECORDED', Event.data['log_id'].astext == str(log_id)).limit(1))
+
+
 def apply_report(db, robot, msg, received, capabilities=None, *, history=False, real_start=None):
     offline_event = msg.t == 'event' and msg.code in HISTORY_ONLY_CODES
     if offline_event and not history:
@@ -616,6 +674,24 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False, 
             run.ended_at = received
             run.wait_reason = None
     elif msg.t == 'event':
+        from . import run_confirmations
+        if msg.code == 'RUN_SENSOR_LOG_RECORDED':
+            log = C.RunBatteryLog.model_validate(msg.data)
+            if (history or run is None or not run.simulation or run.plan.get('run_contract') != 'scenario/2'
+                    or not run_confirmations.active_slot(db, run, log.waypoint_idx)
+                    or battery_log_event(db, run, log.log_id) is not None):
+                raise ReportRejected('RUN_REPORT_PLAN')
+            try:
+                step = run.plan['segments'][0]['goals'][log.waypoint_idx]['mission_steps'][log.step_idx]
+            except IndexError:
+                raise ReportRejected('RUN_REPORT_PLAN') from None
+            if ((step['action'], step['params'].get('device')) != ('SENSOR_LOG', 'battery')
+                    or log.samples[-1].elapsed_s > step['params']['seconds']):
+                raise ReportRejected('RUN_REPORT_PLAN')
+        if msg.code == run_confirmations.REQUEST:
+            payload = C.RunConfirmationRequest.model_validate(msg.data)
+            if history or not run_confirmations.request_matches(db, run, payload):
+                raise ReportRejected('RUN_REPORT_PLAN')
         if msg.code == 'SIM_LOW_BATTERY_RETURN_READY':
             idx = msg.data.get('start_idx')
             step = db.get(RunStep, (run.id, idx)) if run is not None and type(idx) is int and 0 <= idx < 200 else None
@@ -677,10 +753,22 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False, 
                 if executable:
                     try:
                         body.results.validate_plan(C.ExecutableRunGoal.model_validate(goal),
-                            run.plan['execution_capability_revision'])
+                            run.plan['execution_capability_revision'], simulation=run.simulation)
                     except ValueError:
                         raise ReportRejected('RUN_REPORT_PLAN') from None
                     for result in body.results.steps:
+                        if result.sensor_log_id is not None:
+                            event = battery_log_event(db, run, result.sensor_log_id)
+                            if (event is None or step.arrived_at is None or event.at < step.arrived_at
+                                    or (event.data['waypoint_idx'], event.data['step_idx']) != (body.idx, result.step_idx)):
+                                raise ReportRejected('RUN_REPORT_PLAN')
+                            result.sensor_log = C.RunBatteryLog.model_validate({
+                                k: event.data[k] for k in C.RunBatteryLog.model_fields}).samples
+                        if ((run.simulation or result.confirmation_id is not None)
+                                and (result.action, result.status) == ('OPERATOR_CONFIRM', 'SUCCEEDED')
+                                and not run_confirmations.result_matches(
+                                    db, run, body.idx, result.step_idx, result.confirmation_id)):
+                            raise ReportRejected('RUN_REPORT_PLAN')
                         if result.photo is None:
                             continue
                         photo = db.scalar(select(Photo).where(Photo.org_id == org_id,
@@ -701,6 +789,7 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False, 
         data = {k: v for k, v in msg.data.items() if history or k not in HISTORY_KEYS}
         ev = render(db, Event(org_id=org_id, robot_id=robot.id,
             run_id=run.id if run else None, at=received, robot_at=msg.robot_at,
+            user_id=run.started_by if msg.code in (run_confirmations.REQUEST, 'RUN_SENSOR_LOG_RECORDED') else None,
             code=msg.code, severity=msg.severity.upper(),
             category='SAFETY' if msg.code in DEMO_INCIDENT_CODES else 'RUN' if run else CATEGORIES.get(msg.code, 'LINK'),
             data=public_data({**data, **{k: clean[k] for k in

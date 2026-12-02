@@ -52,7 +52,7 @@ RunStatus = Literal['QUEUED', 'PREPARING', 'MOVING', 'AT_WAYPOINT', 'PERFORMING'
 # Read compatibility only: new direct reports must use RunStatus.
 RunRecordStatus = RunStatus | Literal['ABORTED']
 RunWaitReason = Literal['LINK_LOST', 'STOPPED_BY_USER', 'RECORDING_UNAVAILABLE', 'SIM_SELF_STOP']
-RunFailCode = Literal['NAV_GOAL_REJECTED', 'NAV_TIMEOUT', 'LOCALIZATION_LOST',
+RunFailCode = Literal['NAV_GOAL_REJECTED', 'NAV_ROUTE_FAILED', 'NAV_TIMEOUT', 'LOCALIZATION_LOST',
                       'BATTERY_LOW', 'DEVICE_MISSING', 'OPERATOR_ABORT', 'PAUSE_TIMEOUT',
                       'FLOOR_TRANSITION_FAILED', 'NAV_UNAVAILABLE', 'MAP_VERSION_MISMATCH',
                       'FLOOR_TRANSITION_UNSUPPORTED', 'PLAN_UNAVAILABLE', 'RECORDING_REJECTED',
@@ -1783,6 +1783,16 @@ class AgentEvent(AgentInput):
                 raise ValueError('run events require durable report identity')
         if self.code == 'RUN_STARTED':
             RunStarted.model_validate(self.data)
+        if self.code == 'RUN_SENSOR_LOG_RECORDED':
+            if len(identity) != 3:
+                raise ValueError('sensor logs require durable report identity')
+            RunBatteryLog.model_validate(self.data)
+        if self.code == 'RUN_CONFIRMATION_REQUESTED':
+            if len(identity) != 3:
+                raise ValueError('confirmation requests require durable report identity')
+            RunConfirmationRequest.model_validate(self.data)
+        if self.code == 'RUN_CONFIRMATION_ANSWERED':
+            raise ValueError('confirmation answers are issued by the server')
         if self.code in ('RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED', 'RUN_WAYPOINT_SKIPPED', 'RUN_WAYPOINT_REVISITED'):
             payload = {'RUN_WAYPOINT_ARRIVED': RunWaypointArrived, 'RUN_WAYPOINT_RECORDED': RunWaypointRecorded,
                        'RUN_WAYPOINT_SKIPPED': RunWaypointSkipped,
@@ -2410,7 +2420,7 @@ class AgentGait(Contract):
 
 class AgentRunStart(Contract):
     """ScreenRunStart 를 서버가 확인한 뒤 넘긴 꼴. user_id 는 서버가 인증한 요청자."""
-    model_config = ConfigDict(json_schema_extra=optional_response_fields("start_from"))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields("start_from", "start_reason"))
     t: Literal['run.start'] = 'run.start'
     request_id: str = Field(min_length=1, max_length=128)
     user_id: UUID
@@ -2422,9 +2432,9 @@ class AgentRunStart(Contract):
     floor_id: UUID
     map_version_id: UUID
     assignment_id: UUID
-    # 임무 넘기기 (팀장 21:32): 서버가 넘겨받는 로봇에 보낼 때만. 이 지점 (0 부터) 부터 시작하고, 그 앞 지점은
-    # RUN_WAYPOINT_SKIPPED reason HANDOVER 로 남긴다. 지점 수 이상이면 에이전트가 PLAN_UNAVAILABLE 로 끝낸다.
+    # 임무 넘기기와 경로 복구는 이 지점 (0 부터) 부터 시작한다. 앞 지점은 RUN_WAYPOINT_SKIPPED 로 남긴다.
     start_from: int | None = Field(default=None, ge=0, le=200, strict=True, exclude_if=lambda v: v is None)
+    start_reason: Literal['ROUTE_RECOVERY'] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class AgentRunControl(Contract):
@@ -3477,12 +3487,18 @@ class RealRunAuthorization(Contract):
     max_vx: float = Field(gt=0, le=1.5, strict=True)
     max_wz: float = Field(ge=0, le=.5, strict=True)
 
+class RehearsalSourceMap(Contract):
+    floor_id: UUID
+    map_version_id: UUID
+
+
 class ExecutableAgentScenario(ProvenAgentScenario):
     """Explicit scenario/2 response; scenario/1 remains DISPLAY_ONLY."""
     run_contract: Literal['scenario/2']
     execution_capability_revision: CapabilityRevision
     waypoints: list[ExecutableAgentScenarioWaypoint] = Field(min_length=1, max_length=200)
     real_authorization: RealRunAuthorization = omitted(exclude_if=lambda value: value is None)
+    rehearsal_source: RehearsalSourceMap = omitted(exclude_if=lambda value: value is None)
 
 
 class RunStarted(Contract):
@@ -3618,7 +3634,7 @@ class RunWaypointSkipped(Contract):
     (같은 층 · 지도, 0.5 m 안, 신선한 위치) 이 맞았다. OPERATOR_SELECTED: 화면 · 폰이 resume_from 으로 골랐다.
     pose 는 도착 조건을 본 위치 (MANUAL_CONTROL) 이고 고른 건너뜀에는 없다. 그 지점의 임무 단계는 하지 않았다.
     OPERATOR_RETURN: 충전 자리로 (return) 가 남은 지점을 건너뜀. HANDOVER: 임무 넘기기로 받은 실행이 start_from 앞
-    지점을 건너뜀 (그 지점은 넘긴 로봇이 이미 함)."""
+    지점을 건너뜀 (그 지점은 넘긴 로봇이 이미 함). ROUTE_RECOVERY: 경로 복구로 새 실행의 시작 지점 앞을 건너뜀."""
     run_id: UUID
     idx: int = Field(ge=0, le=199, strict=True)
     waypoint_ref: str | None = Field(min_length=1, max_length=128)
@@ -3627,7 +3643,7 @@ class RunWaypointSkipped(Contract):
     mission_name: str
     floor_id: UUID
     map_version_id: UUID
-    reason: Literal['MANUAL_CONTROL', 'OPERATOR_SELECTED', 'OPERATOR_RETURN', 'HANDOVER']
+    reason: Literal['MANUAL_CONTROL', 'OPERATOR_SELECTED', 'OPERATOR_RETURN', 'HANDOVER', 'ROUTE_RECOVERY']
     pose: AgentPose | None
     agent_instance_id: UUID
     report_seq: Sequence
@@ -3647,6 +3663,49 @@ class RunPhotoReference(Contract):
     sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
 
 
+RUN_CONFIRMATION_TIMEOUT_S = 120
+
+
+class RunConfirmationRequest(Contract):
+    run_id: UUID
+    request_id: UUID
+    waypoint_idx: int = Field(ge=0, le=199, strict=True)
+    step_idx: int = Field(ge=0, le=99, strict=True)
+    prompt: MapNameText = Field(min_length=1, max_length=500, pattern=r'\S')
+
+
+class RunConfirmationAnswer(Contract):
+    approved: StrictBool
+
+
+class RunConfirmationState(Contract):
+    approved: StrictBool | None
+
+
+class RunBatterySample(Contract):
+    elapsed_s: float = Field(ge=0, le=3600, strict=True)
+    soc: float = Field(ge=0, le=100, strict=True)
+
+
+def ordered_battery_samples(samples):
+    times = [sample.elapsed_s for sample in samples]
+    if times != sorted(set(times)):
+        raise ValueError('battery samples must occur in time order')
+    return samples
+
+
+BatterySamples = Annotated[list[RunBatterySample], Field(min_length=1, max_length=60),
+                           AfterValidator(ordered_battery_samples)]
+
+
+class RunBatteryLog(Contract):
+    log_id: UUID
+    run_id: UUID
+    waypoint_idx: int = Field(ge=0, le=199, strict=True)
+    step_idx: int = Field(ge=0, le=99, strict=True)
+    samples: BatterySamples
+
+
 class RunStepResult(Contract):
     step_idx: int = Field(ge=0, le=99, strict=True)
     action: ActionKey
@@ -3657,6 +3716,9 @@ class RunStepResult(Contract):
                           'STORAGE_UNAVAILABLE', 'INTERRUPTED', 'ACTION_FAILED'] | None
     failure_reason: str | None = Field(max_length=512)
     photo: RunPhotoReference | None
+    confirmation_id: UUID = omitted(exclude_if=lambda value: value is None)
+    sensor_log: BatterySamples = omitted(exclude_if=lambda value: value is None)
+    sensor_log_id: UUID = omitted(exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def result_consistency(self):
@@ -3679,6 +3741,11 @@ class RunStepResult(Contract):
             raise ValueError('WAIT/OPERATOR_CONFIRM have no media source')
         if self.action == 'SENSOR_LOG' and self.source is None:
             raise ValueError('SENSOR_LOG requires device source')
+        if self.confirmation_id is not None and (self.action, self.status) != ('OPERATOR_CONFIRM', 'SUCCEEDED'):
+            raise ValueError('confirmation receipt requires a successful operator step')
+        if self.sensor_log is not None or self.sensor_log_id is not None:
+            if (self.action, self.source, self.status) != ('SENSOR_LOG', 'battery', 'SUCCEEDED'):
+                raise ValueError('battery samples require a successful battery log')
         return self
 
 
@@ -3697,7 +3764,7 @@ class RunExecutedResults(Contract):
             raise ValueError('no step may follow a failed step')
         return self
 
-    def validate_plan(self, goal: ExecutableRunGoal, revision: int) -> None:
+    def validate_plan(self, goal: ExecutableRunGoal, revision: int, *, simulation: bool = False) -> None:
         """Server/executor must bind results to their authenticated fixed run snapshot."""
         if self.execution_capability_revision != revision:
             raise ValueError('result capability revision differs from run snapshot')
@@ -3709,6 +3776,12 @@ class RunExecutedResults(Contract):
             source = step.params.get('camera') if step.action == 'PHOTO' else step.params.get('device')
             if result.action != step.action or result.source != source:
                 raise ValueError('step result differs from fixed action/source')
+            if simulation and (step.action, source, result.status) == ('SENSOR_LOG', 'battery', 'SUCCEEDED'):
+                if result.sensor_log_id is None and (
+                        not result.sensor_log or result.sensor_log[-1].elapsed_s > step.params['seconds']):
+                    raise ValueError('successful battery log requires samples within the fixed duration')
+            elif result.sensor_log is not None or result.sensor_log_id is not None:
+                raise ValueError('battery sample reports require a simulation run')
 
 
 class RunWaypointRecorded(RunWaypointArrived):
@@ -3731,6 +3804,11 @@ class PreviewSegment(Contract):
     via: list[ScenarioPoint]
 
 
+class RehearsalBlocker(Contract):
+    code: Literal['FLOOR_TRANSITION_UNSUPPORTED', 'MAP_PROOF_UNAVAILABLE']
+    floor_id: UUID = omitted(exclude_if=lambda value: value is None)
+
+
 class ScenarioPreview(Contract):
     reachable: bool
     points: list[PreviewPoint]
@@ -3740,6 +3818,7 @@ class ScenarioPreview(Contract):
     required_devices: list[str]
     est_distance_m: float
     distance_note: str = '직선과 직접 연결점 경유 거리이며 Nav2 경로가 아닙니다.'
+    rehearsal_blockers: list[RehearsalBlocker] = omitted(exclude_if=lambda value: value is None)
 
 
 AssignmentStatus = Literal['PENDING', 'ACTIVE', 'REJECTED', 'REMOVED']
@@ -4950,6 +5029,34 @@ HandoverRejectCode = Literal['HANDOVER_SELF', 'HANDOVER_FORBIDDEN', 'HANDOVER_NO
                              'HANDOVER_TARGET_MAP']
 
 
+RouteRecoveryAction = Literal['retry', 'skip']
+RouteRecoveryErrorCode = Literal[
+    'AUTH_REQUIRED', 'FORBIDDEN', 'NOT_ROBOT_OWNER', 'LEASE_MISMATCH', 'RUN_NOT_ALLOWED',
+    'FIELD_APPROVAL_REQUIRED', 'PHONE_DIRECT_REQUIRED', 'NOT_FOUND', 'RUN_NOT_FOUND',
+    'RUN_STATE_CONFLICT', 'NO_NEXT_WAYPOINT', 'REAL_ROBOT_SCHEDULE_DISABLED',
+    'RUN_STOPPED', 'RUN_MOVING', 'RUN_BATTERY_LOW', 'RUN_ASSIGNMENT_INVALID',
+    'RUN_UNSUPPORTED', 'RUN_PRECHECK_FAILED', 'RUN_SPEED_POLICY',
+    'FLOOR_TRANSITION_UNSUPPORTED', 'MAP_PROOF_UNAVAILABLE', 'VALIDATION',
+    'ROBOT_OFFLINE', 'RUN_NOT_DELIVERED', 'SERVER_BUSY', 'POLICY_STALE',
+]
+
+
+class RouteRecoveryRequest(Contract):
+    action: RouteRecoveryAction
+    expected_step: int = Field(ge=0, le=200, strict=True)
+    lease_id: UUID
+    screen_id: UUID
+
+
+class RouteRecoveryResponse(Contract):
+    request_id: UUID
+    source_run_id: UUID
+    run_id: UUID
+    action: RouteRecoveryAction
+    start_step: int = Field(ge=0, le=199)
+    status: Literal['DELIVERED'] = 'DELIVERED'
+
+
 class MissionHandoverRequest(Contract):
     """POST /robots/{robot_id}/mission/handover. lease_id: 그 로봇의 지금 USER 조종권 (쥔 화면에만 오는 값).
     거절 (HTTP · code): 422 HANDOVER_SELF · 404 NOT_FOUND · 403 HANDOVER_FORBIDDEN (두 로봇의 담당 또는 총괄이 아님) ·
@@ -5114,6 +5221,8 @@ TOP.update(ClipStatus=ClipStatus, RecordsNotBuiltCode=RecordsNotBuiltCode)
 REQUEST_MODELS.add(RecordMarkRequest)
 
 REQUEST_MODELS.update({RunPrecheckRequest, MapAlignmentSet})
+REQUEST_MODELS.add(RouteRecoveryRequest)
+TOP['RouteRecoveryErrorCode'] = RouteRecoveryErrorCode
 TOP.update(RunPrecheckKey=RunPrecheckKey)
 
 TOP.update(EventExportFormat=EventExportFormat, EventExportJSON=EventExportJSON)
