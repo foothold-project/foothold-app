@@ -21,7 +21,7 @@ import { demoSlamApi } from '../demoscan';
 import { api } from '../../api';
 import { GLIM_STAGE, MapBox, POST_STAGE, SPLAT_NONE, postFail, postUnpublished, postLine, postPct, splatNone, Sources, LIO_RESTART, LIO_WHY, RECEIVED_TEXT, SLOW_TEXT, STALE_TEXT, clock, failText, meters, points, useLioRestart, useMakeMap } from '../mapmake';
 import type { Place } from '../maps';
-import { SlamView, useSlamLive } from '../slammap';
+import { SlamGrid, SlamView, useSlamLive } from '../slammap';
 import { MOCK_WHY, useMockScan } from './mockscan';
 import '../../proto/ui.pv.css';
 import '../../proto/pc.pv.css';
@@ -281,8 +281,8 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       <div style={{ marginTop: '10px' }}>
         {mock ? <>
           {step('start', mp !== 'idle' ? 'done' : '', '스캔 시작', '시뮬 로봇 · 모의 스캔')}
-          {step('scan', mp === 'run' || mp === 'paused' ? 'now' : mp === 'done' ? 'done' : '', '지도 스캔', '시뮬 라이다 Mid-360')}
-          {step('cover', mp === 'done' ? 'done' : '', '빈 곳 확인', covPct == null ? '덮인 면적' : `덮인 면적 ${covPct} %`)}
+          {step('scan', mp === 'run' || mp === 'paused' ? 'now' : mp === 'done' ? 'done' : '', '지도 스캔', '실시간 점구름')}
+          {step('cover', mp === 'done' ? 'done' : '', '빈 곳 확인', '빗금이 남은 곳을 다시 걷기')}
           {step('keep', mp === 'done' ? (mk.stat.kept === 'ok' ? 'done' : mk.stat.kept === 'fail' ? 'fail' : 'now') : '', '지도 후보로 남기기', '실제 지도는 그대로')}
         </> : <>
         {step('start', nost ? 'fail' : st === 'RUNNING' || saving ? 'done' : st === 'STARTING' ? 'now' : '', '스캔 시작', nost ? '' : st === 'STARTING' ? '로봇이 지도 만들 준비를 하는 중' : st ? (gait === 'classic' ? 'Classic Mode 로 바뀜' : '로봇이 지도 만들기를 시작함') : '')}
@@ -320,11 +320,11 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
         onClick={canPick ? () => setPicking(true) : undefined}><Ic d={I.robot} />{cur?.name ?? '로봇 고르기'}
         <small>{cur && scanOff(cur) && !linkSaid ? '연결 안 됨' : canPick ? '바꾸기' : '스캔 로봇'}</small></span>
       {gait && chip('mode', I.mode, `${mode} Mode`, gait === 'classic' ? '지도 만들기 걸음' : 'Classic 아님', gait !== 'classic')}
-      {mock ? chip('cov', I.box, covPct == null ? '모의 스캔' : `덮인 면적 ${covPct} %`, '시뮬 라이다')
+      {mock ? chip('lidar', I.box, '시뮬 라이다', 'Mid-360 모의')
         : chip('lio', I.pin, lio === 'ok' ? '위치 잡힘' : lio === 'bad' ? '위치 잃음' : '위치 대기', '실시간 지도', lio === 'bad')}
       {cur?.battery != null && chip('bat', I.bat, `${batPct(cur.battery)} %`, '배터리')}</div>
     <div className="view nr u7-live-map" data-scan-view>
-      {mock ? <SlamView pic={mk.pic} empty="" /> : p && !nost ? <MapBox robot={m.rid} p={p} link={m.link} given={pic} fill cells3d={false} quiet /> : <SlamView pic={pic} empty="" />}
+      {mock ? <SlamGrid pic={mk.pic} /> : p && !nost ? <MapBox robot={m.rid} p={p} link={m.link} given={pic} fill cells3d={false} quiet /> : <SlamView pic={pic} empty="" />}
       {!nost && !(tlText === LINK_CHIP && linkIsle) && <div className="g dk tl" style={{ left: '20px', top: '20px', height: '38px', padding: '0 14px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '700' }}>
         <i className={`dot ${dotTone}`} data-scan-dot={dotTone} />{tlText}</div>}
       {lost ? <div className="g dk tl u7-scan-guide" data-lost>
@@ -354,7 +354,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     </div>
     <div className="pane" style={{ right: '168px', top: '160px', width: '400px', height: '380px', overflow: 'hidden', padding: '0' }} aria-label="실시간 3D">
       {(mock ? mk.pic : pic).n > 0 && <div className="row" style={{ position: 'absolute', left: '18px', top: '16px', gap: '8px', fontSize: '13px', fontWeight: '700', zIndex: 2 }}><Ic d={I.box} s={16} />{mock ? '쌓은 점' : '받은 3D 칸'} {(mock ? mk.pic : pic).n.toLocaleString('ko-KR')}</div>}
-      <div style={{ position: 'absolute', left: '0', right: '0', top: '44px', bottom: '0' }}><SlamView pic={mock ? mk.pic : pic} empty="" first3d /></div></div>
+      <div style={{ position: 'absolute', left: '0', right: '0', top: '44px', bottom: '0' }}><SlamView pic={mock ? mk.pic3d : pic} empty="" first3d /></div></div>
     {/* 시안 카메라 칸 = 로봇 영상(카메라 · 라이다, 로봇 탭과 같은 DriveView) + 조종할 수 있으면 조이스틱 둘(로봇 탭 Stick · 같은 useServerDrive) */}
     <div className="pane u7-scancam" style={{ right: '168px', top: '556px', width: '400px', bottom: '24px', overflow: 'hidden', padding: '0' }} data-scan-cam={ch}
       data-mine={d.mine || undefined} {...(d.can ? { 'data-make-drive': '' } : {})}>

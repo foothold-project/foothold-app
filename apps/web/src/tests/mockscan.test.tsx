@@ -138,9 +138,10 @@ describe('모의 스캔 · 계산', () => {
     expect([...g.code.slice(0, 6)]).toEqual([1, 1, 1, 1, 2, 0]);
     expect(g.coverage).toBeCloseTo(5 / 100);
     const ps = g.patches();
-    expect(ps.length).toBe(1);
-    expect(ps[0].cells[0]).toBe(1);
-    expect(g.patches().length).toBe(1);   // 바뀐 것 없으면 같은 조각
+    expect(ps.length).toBe(4);   // 10 × 10 칸 = 조각 2 × 2 · 처음부터 층 전체(모름 = 빗금)
+    expect(ps.find((q) => q.x0 === 0 && q.y0 === 0)!.cells[0]).toBe(1);
+    const seq = ps.map((q) => q.seq);
+    expect(g.patches().map((q) => q.seq)).toEqual(seq);   // 바뀐 것 없으면 같은 조각 · 다시 칠하지 않음
     expect(new CovGrid(0, 0, 4, 4, null).coverage).toBeNull();   // 지도판을 못 읽음 = 모름
     const t = plyText(Float32Array.from([1, 2, 3, 4, 5, 6]), 2);
     expect(t.startsWith('ply\nformat ascii 1.0\n')).toBe(true);

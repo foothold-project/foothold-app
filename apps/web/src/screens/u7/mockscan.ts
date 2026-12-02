@@ -20,6 +20,10 @@ export const COV = RES * 8;
 const PER = TILE / (COV / RES);   // 조각 한 변의 덮인 칸 수
 /** 빔 한 줄을 덮인 칸으로 칠할 때 쓰는 점 간격(한 판 점 수천 개 중 몇 개마다 하나) · 벽 칸으로 칠할 높이(바닥 위 m) */
 export const RAY_EVERY = 3, WALL_LO = 0.25, WALL_HI = 2.2;
+/** 쌓는 점 칸 상한: 로봇 탭 고리(ACC_CAP 15 만)는 넘치면 오래된 칸을 지우므로, 모의 스캔은 한 층을 끝까지 담게 크게. 그릴 때는 lidar3d 가 CAP_BIG 으로 솎음 */
+export const MOCK_CAP = 800_000;
+/** 처음부터 층 전체 조각(모름 = 빗금)을 놓는 조각 수 상한(넘으면 닿은 조각만 · 큰 부지 판) */
+export const WHOLE_TILES = 2000;
 /** 칸 값: 0 모름 · 1 본 바닥 · 2 벽 · 물건(slammap Patch 와 같은 뜻) */
 const SEEN = 1, WALL = 2;
 
@@ -34,6 +38,8 @@ export class CovGrid {
   constructor(readonly x0: number, readonly y0: number, readonly w: number, readonly h: number, readonly floor: Uint8Array | null) {
     this.code = new Uint8Array(w * h);
     if (floor) for (let i = 0; i < floor.length; i++) this.floorN += floor[i];
+    const tw = Math.ceil(w / PER), th = Math.ceil(h / PER);   // 층 전체를 처음부터 그려 화면 맞춤이 걷는 동안 튀지 않게
+    if (tw * th <= WHOLE_TILES) for (let j = 0; j < th; j++) for (let i = 0; i < tw; i++) this.dirty.add(i + j * 1e5);
   }
   /** 바닥 칸 수(0 = 지도판을 못 읽음 → 덮인 면적 모름) */
   get floorCells() { return this.floorN; }
@@ -153,7 +159,7 @@ export function useMockScan(robot: string, floor: string, list: MapVersion[] | n
   const vid = on && loc?.floor_id === floor ? loc.map_version_id ?? null : null;
   const [v, setV] = useState<MapVersion | null>(null), [s, setS] = useState<Site | null | undefined>();
   const [phase, setPhase] = useState<MockPhase>('idle'), [tick, setTick] = useState(0);
-  const st = useRef({ acc: new Accum(), cov: null as CovGrid | null, px: null as Uint8Array | null, trail: [] as readonly Pose[], last: null as Pose | null, t: 0, dist: 0, kept: '' as MockStat['kept'], patches: [] as Patch[] });
+  const st = useRef({ acc: new Accum(MOCK_CAP), cov: null as CovGrid | null, px: null as Uint8Array | null, trail: [] as readonly Pose[], last: null as Pose | null, t: 0, dist: 0, kept: '' as MockStat['kept'], patches: [] as Patch[] });
   const cam = useRef<THREE.PerspectiveCamera | null>(null);
   useEffect(() => {   // 위치 판 → 판 · 현장 3D · 벽 그림
     setV(null); setS(undefined);
@@ -168,8 +174,8 @@ export function useMockScan(robot: string, floor: string, list: MapVersion[] | n
       if (!p) { setS(null); return; }
       const [got, px] = await Promise.all([p.catch(() => null), mapPixels(api.imageUrl(x.id), x.width, x.height)]);
       if (!live) return;
-      st.current.px = px; st.current.cov = covFromMap(x, px);
-      setS(got);
+      st.current.px = px; st.current.cov = covFromMap(x, px); st.current.patches = st.current.cov.patches();
+      setS(got); setTick((k) => k + 1);   // 층 전체 조각(빗금)을 시작 전에도 그림
     })();
     return () => { live = false; ac.abort(); };
   }, [vid]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -205,7 +211,7 @@ export function useMockScan(robot: string, floor: string, list: MapVersion[] | n
   }, [phase, s, robot, floor]);
   const reset = useCallback(() => {
     const x = st.current; x.acc.clear(); x.trail = []; x.last = null; x.t = 0; x.dist = 0; x.kept = ''; x.patches = [];
-    if (v) x.cov = covFromMap(v, x.px);
+    if (v) { x.cov = covFromMap(v, x.px); x.patches = x.cov.patches(); }
     setPhase('idle'); setTick((k) => k + 1);
   }, [v]);
   useEffect(() => { if (!on) reset(); }, [robot, on]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -221,6 +227,8 @@ export function useMockScan(robot: string, floor: string, list: MapVersion[] | n
   }, [floor]);
   const x = st.current;
   const pic = useMemo<SlamPic>(() => ({ xyz: x.acc.xyz, n: x.acc.n, ver: x.acc.ver, patches: x.patches, tver: tick, pose: x.last, gap: false, frame: 'map' }), [tick]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // 오른쪽 3D 칸: 점이 쌓이기 전에는 빈 칸(층 조각만 있으면 SlamView 가 「3D 칸을 아직 받지 못했습니다」 를 띄움 · 빈 상태 글 금지)
+  const pic3d = useMemo<SlamPic>(() => (pic.n > 0 ? pic : { ...pic, patches: [] }), [pic]);
   const stat: MockStat = { t: x.t, dist: x.dist, pts: x.acc.n, cov: x.cov?.coverage ?? null, kept: x.kept };
-  return { phase, why, stat, pic, trail: x.trail, start: () => { if (!why) setPhase('run'); }, pause: () => setPhase('paused'), resume: () => setPhase('run'), finish, reset, download };
+  return { phase, why, stat, pic, pic3d, trail: x.trail, start: () => { if (!why) setPhase('run'); }, pause: () => setPhase('paused'), resume: () => setPhase('run'), finish, reset, download };
 }
