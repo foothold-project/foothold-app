@@ -396,3 +396,73 @@ def test_real_source_shapes_pass_relay_framing_and_contract(tmp_path):
     assert not [key for key in uplink.stats if key[1] != '202']
     for _, (_, header, payload) in items:
         assert max(len(chunk) for chunk in frame_chunks(header, payload)) <= UPLINK_CHUNK
+
+
+class SlowRelay(Relay):
+    """A relay whose ack is slow: it answers only once frames of all three channels are in (or after hold s)."""
+
+    def __init__(self, robot, hold):
+        super().__init__(robot)
+        self.hold = hold
+
+    def accept(self, header, body):
+        self.frames.append(header['channel'])
+        return '202'
+
+    async def recv(self):
+        started = time.monotonic()
+        while not self.acks or (len(set(self.frames)) < 3 and time.monotonic()-started < self.hold):
+            await asyncio.sleep(0)
+        return self.acks.pop(0)
+
+
+def test_channels_do_not_wait_for_each_others_ack():
+    # 12/03 Go2 X: one in-flight frame per socket made rgb · lidar · depth take turns behind one ~36 ms ack.
+    # Now each channel has its own frame in flight: all three reach the relay before the first ack returns.
+    cfg = config()
+    peer = SlowRelay(cfg.robot, hold=.3)
+
+    def item(channel):
+        received, header, payload = fresh('lidar', cfg.robot)
+        return received, {**header, 'channel': channel}, payload
+
+    async def scenario():
+        uplink = Uplink(cfg)
+        for channel in ('rgb', 'lidar', 'depth'):
+            uplink.attach((channel,), NS(sample=item))
+        task = asyncio.create_task(uplink.stream(peer))
+        try:
+            started = time.monotonic()
+            await until(lambda: sum(uplink.stats.values()) >= 3, 1)
+            waited = time.monotonic() - started
+            assert not task.done()
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        return uplink, waited
+    uplink, waited = asyncio.run(scenario())
+    assert waited < .25   # the old sender waited the full .3 s hold for its one frame, then timed out at .45
+    assert peer.frames[:3] == ['rgb', 'lidar', 'depth']
+    assert {key for key in uplink.stats} >= {('rgb', '202'), ('lidar', '202'), ('depth', '202')}
+
+
+def test_oldest_unacknowledged_frame_past_wait_reconnects():
+    cfg = config()
+
+    class Silent(Relay):
+        async def recv(self):
+            await asyncio.sleep(10)
+
+    peer = Silent(cfg.robot)
+    peer.accept = lambda header, body: peer.frames.append(header['channel']) or '202'
+
+    async def scenario():
+        uplink = Uplink(cfg)
+        uplink.attach(('lidar',), NS(sample=lambda channel: fresh(channel, cfg.robot)))
+        started = time.monotonic()
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(uplink.stream(peer), 2)
+        return uplink, time.monotonic() - started
+    uplink, waited = asyncio.run(scenario())
+    assert uplink.stats['lidar', 'timeout'] == 1 and uplink_module.ACK_WAIT <= waited < 1
+    assert peer.frames == ['lidar']   # one in flight per channel: nothing more was sent while waiting

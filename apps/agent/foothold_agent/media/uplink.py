@@ -1,7 +1,7 @@
-"""One opt-in hardware observation sender, with one in-flight frame per socket."""
+"""One opt-in hardware observation sender, with one in-flight frame per channel on one socket."""
 import asyncio
 import base64
-from collections import Counter
+from collections import Counter, deque
 import json
 import logging
 import struct
@@ -12,6 +12,8 @@ CHUNK_SIZE = 4096  # deployment's existing WS message limit, including framing
 HEADER_MAX = 32768
 FRAME_MAX = HEADER_MAX + 240000
 LOG = logging.getLogger(__name__)
+ACK_WAIT = .45   # oldest unacknowledged frame older than this: reconnect
+ACKS = ('202', '400', '403', '409', '410', '413', '422', '425', '429')
 
 
 def frame_chunks(header, payload):
@@ -77,37 +79,71 @@ class Uplink:
             self.drop(channel, error)
             return None
 
-    async def exchange(self, ws, chunks):
-        for chunk in chunks:
-            await ws.send(chunk)
-        return await ws.recv()
+    async def acks(self, ws, pending, wake):
+        """Acknowledgements arrive in send order (the relay handles one socket's frames one after another)."""
+        while True:
+            result = await ws.recv()
+            if not pending:
+                raise ConnectionError('unexpected media acknowledgement')
+            channel, _ = pending.popleft()
+            if result not in ACKS:
+                raise ConnectionError('unexpected media acknowledgement')
+            self.stats[channel, result] += 1
+            if result == '403':
+                raise PermissionError('media uplink access rejected')
+            wake.set()
 
     async def stream(self, ws):
+        # One frame in flight per channel, not per socket (12/03 Go2 X: one shared in-flight frame waited about
+        # 36 ms per ack in turn, so rgb · lidar · depth stopped near 12 · 8 · 8 per second on a 1 ms wired link).
+        # Frames never interleave on the socket: each is sent whole before the next. A channel sends its next
+        # frame only after its own ack, so the relay's per-channel spacing (429) sees no bursts.
+        pending, wake = deque(), asyncio.Event()
+        reader = asyncio.ensure_future(self.acks(ws, pending, wake))
         next_report = time.monotonic()+30
-        while True:
-            activity = False
-            for channel, source in tuple(self.sources.items()):
-                if self.sources.get(channel) is not source:
-                    continue
-                chunks = self.item(channel, source)
-                if chunks is None:
-                    continue
-                activity = True
-                try:
-                    # asyncio.timeout is 3.11+; the Jetson runs CPython 3.10.
-                    result = await asyncio.wait_for(self.exchange(ws, chunks), .45)
-                except asyncio.TimeoutError:
-                    self.stats[channel, 'timeout'] += 1
-                    raise
-                if result not in ('202', '400', '403', '409', '410', '413', '422', '425', '429'):
-                    raise ConnectionError('unexpected media acknowledgement')
-                self.stats[channel, result] += 1
-                if result == '403':
-                    raise PermissionError('media uplink access rejected')
-            if time.monotonic() >= next_report:
-                self.report()
-                next_report = time.monotonic()+30
-            await asyncio.sleep(0 if activity else .008)
+        try:
+            while True:
+                if reader.done():
+                    reader.result()   # raises the ack failure; a clean end is a closed socket
+                    raise ConnectionError('media acknowledgements ended')
+                if pending and time.monotonic()-pending[0][1] > ACK_WAIT:
+                    self.stats[pending[0][0], 'timeout'] += 1
+                    raise asyncio.TimeoutError()
+                busy = {channel for channel, _ in pending}
+                activity = False
+                for channel, source in tuple(self.sources.items()):
+                    if self.sources.get(channel) is not source or channel in busy:
+                        continue
+                    chunks = self.item(channel, source)
+                    if chunks is None:
+                        continue
+                    activity = True
+                    pending.append((channel, time.monotonic()))
+                    busy.add(channel)
+                    try:
+                        # asyncio.timeout is 3.11+; the Jetson runs CPython 3.10.
+                        await asyncio.wait_for(self.send(ws, chunks), ACK_WAIT)
+                    except asyncio.TimeoutError:
+                        self.stats[channel, 'timeout'] += 1
+                        raise
+                if time.monotonic() >= next_report:
+                    self.report()
+                    next_report = time.monotonic()+30
+                if activity:
+                    await asyncio.sleep(0)
+                else:
+                    wake.clear()
+                    try:
+                        await asyncio.wait_for(wake.wait(), .008)
+                    except asyncio.TimeoutError:
+                        pass
+        finally:
+            reader.cancel()
+            await asyncio.gather(reader, return_exceptions=True)
+
+    async def send(self, ws, chunks):
+        for chunk in chunks:
+            await ws.send(chunk)
 
     def report(self):
         # Field runs keep only WARNING lines; results must reach that log.
