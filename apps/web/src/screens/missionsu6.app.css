@@ -261,3 +261,16 @@
    섬 자리 = PcToasts 가 무대에 단 --ap-isle-left(폰 띠 --fh-band-h 와 같은 규칙 · 12/02 b96284f3 m08). 섬이 머리줄 안이면 값이 없어 그대로 가운데 */
 .u6 .band{padding-right:max(0px,calc(100% + 16px - var(--ap-isle-left,calc(100% + 16px))));box-sizing:border-box}
 .u6 .u6-mtxt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* 시점 알약(임무 지도 v3j · 로봇 탭 「앞 보기」 단추 .g.dk.tag.simtag.vbtn 과 같은 값): 지도 칸 가운데 위 */
+.u6 .u6-cam{position:absolute;left:50%;top:16px;transform:translateX(-50%);z-index:3;display:flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;font-family:inherit;font-size:11px;font-weight:700;white-space:nowrap;cursor:pointer;color:inherit}
+.u6 .u6-cam i{font-style:normal;opacity:.5}
+.u6 .u6-cam:focus-visible{outline:2px solid #00c389;outline-offset:3px}
+/* 로봇 시야 키 안내 띠(v3j · 로봇 탭 KeyLine · kbd 값). 자리 = 지도 돌리기 안내 칩(SiteHint)과 같은 오른쪽 아래(왼쪽 아래 요약 칸을 덮지 않음 · 로봇 시야에서는 그 칩이 빠짐) */
+.u6 .u6-khint{position:absolute;right:16px;bottom:16px;z-index:3;height:44px;padding:0 14px;border-radius:14px;display:flex;align-items:center;font-size:13.5px;font-weight:700;white-space:nowrap;pointer-events:none}
+.u6 .u6-khint .khint{display:flex;align-items:center;gap:4px}
+.u6 .u6-khint .khint>span{display:inline-flex;align-items:center;gap:3px}
+.u6 .u6-khint .khint>span+span::before{content:"·";margin:0 4px 0 1px;opacity:.5}
+.u6 .u6-khint .khint>span[data-line-start]::before{content:none}
+.u6 .u6-khint kbd{display:inline-flex;min-width:22px;height:22px;padding:0 5px;border-radius:7px;align-items:center;justify-content:center;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.25);font:700 11px Inter Tight,Noto Sans KR,Noto Sans CJK KR;margin-right:2px}
+.proto.light .u6 .u6-khint kbd,.proto.light.u6 .u6-khint kbd{background:#FFFFFF;border-color:#DCE0DE;color:#1F2421}

@@ -37,6 +37,7 @@ import { useToast } from '../proto/toasts';
 import { DAY_KEYS, busyTags, busyText, useOrgBusy } from '../orgbusy';
 import { KIND_NAME, robotKind } from '../fleetorder';
 import { Pick as FieldPick } from './u4/pick';
+import { Hint, KeyLine } from './u4/robotu4';
 import './mission-history-pick.css';
 
 function usesMap(scenario: Scenario, { floor, version }: AtMap) {
@@ -324,8 +325,22 @@ export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, st
   </MapFrame>{controls}</>;
 }
 
-/** 지도 칸 카메라 상태(B4): 처음 = 위에서 본 컬러 지도(2D 단추) · 임무를 누르면 기울어 경로로(3D) · 잠시 뒤 지점을 차례로 따라감 · 끌면 멈춤 */
-type CamState = { view: 'top' | 'tilt'; follow: number | null; stopped: boolean };
+/** 지도 칸 카메라 상태(B4): 처음 = 위에서 본 컬러 지도(2D 단추) · 임무를 누르면 기울어 경로로(3D) · 잠시 뒤 지점을 차례로 따라감 · 끌면 멈춤.
+ *  rear · eye = 임무 지도 v3j(팀장 12/02 04:39 승인) 로봇 뒤 2m · 로봇 시야(mai 12/03 04:07: 임무를 고르지 않은 3D 는 뒤 2m 시작 · 고른 임무는 B4 경로 그대로 · 알약으로 뒤 2m → 로봇 시야) */
+type CamState = { view: 'top' | 'tilt' | 'rear' | 'eye'; follow: number | null; stopped: boolean };
+/** 시점 알약 글 = 지금 보는 쪽(로봇 탭 「앞 보기 · 뒤 보기」 단추와 같은 규칙) */
+export const CAM_LABEL: Record<Exclude<CamState['view'], 'top'>, string> = { tilt: '경로', rear: '뒤 2m', eye: '로봇 시야' };
+/** 알약을 누르면 갈 시점: 경로 · 로봇 시야 → 뒤 2m · 뒤 2m → 로봇 시야 */
+export const camNext = (v: Exclude<CamState['view'], 'top'>) => (v === 'rear' ? 'eye' : 'rear');
+/** 로봇 시야 키 안내(v3j 띠 · 로봇 탭 KEY_HINT 꼴) */
+export const EYE_HINT: [string, string][] = [['방향키 W S', '이동'], ['A D', '돌기']];
+/** 뒤 2m · 로봇 시야로 따라 볼 로봇: 고른 임무를 맡은 로봇(이 층에 있으면) → 이 층 첫 로봇. 이 층 자리가 없으면 null(알약 없음 · 3D 는 경로 시점) */
+export function camBot(robots: Robot[], mine: Robot | undefined, floor: string) {
+  const here = (r?: Robot): r is Robot => !!r && r.location?.floor_id === floor && r.location.x != null && r.location.y != null && Number.isFinite(r.location.x) && Number.isFinite(r.location.y);
+  const r = here(mine) ? mine : robots.find(here);
+  return r ? { id: r.id, name: r.name, floor, x: r.location!.x!, y: r.location!.y!, yaw: r.location!.yaw ?? 0 } : null;
+}
+const SWAP_IC = <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px' }} aria-hidden="true"><path d="m16 3 4 4-4 4" /><path d="M20 7H4" /><path d="m8 21-4-4 4-4" /><path d="M4 17h16" /></svg>;
 /** 오른쪽 칸 새로 넣기(s4): 일정 빈 곳을 누르거나 임무를 끌어 놓은 로봇 · 빈 시간(분) */
 type Ins = { robot: string; from: number; to: number; at: number };
 export type MapInfo = { floor: string; place?: Place; maps: Place[]; vers: Record<string, MapVersion | null>; count: (floor: string) => MapCount; pick: (floor: string) => void };
@@ -355,7 +370,10 @@ function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix, m
     return () => clearTimeout(t);
   }, [cam, n, x?.id]);
   const select = (id: string) => { if (id !== x?.id) unpick(); setIns(null); m.setSel(id); setPicking(false); setCam({ view: 'tilt', follow: null, stopped: false }); };
-  const cam3: Cam3 = { view: cam.view, pts, follow: cam.view === 'tilt' ? cam.follow : null, stop: () => setCam((k) => ({ ...k, stopped: true })) };
+  const bot = has3D(route.v) ? camBot(c.robots, rob, route.floor) : null, near = !!bot && (cam.view === 'rear' || cam.view === 'eye');
+  const cam3: Cam3 = { view: cam.view, pts, follow: cam.view === 'tilt' ? cam.follow : null, stop: () => setCam((k) => ({ ...k, stopped: true })), bot: near ? bot : null };
+  // 로봇 시점에서 그 로봇이 이 층을 떠나면 경로 시점으로(빈 3D 를 남기지 않음)
+  useEffect(() => { if (!bot && (cam.view === 'rear' || cam.view === 'eye')) setCam({ view: 'tilt', follow: null, stopped: true }); }, [!!bot, cam.view]);   // eslint-disable-line react-hooks/exhaustive-deps
   // 새로 넣기(s4): 빈 곳 누름 = 그 로봇 · 그 빈 시간. 끌어 놓은 임무가 있으면 그 임무를 바로 고름
   const insert = (robot: string, atMin: number, scen?: string) => {
     // 빈 시간은 지금(10 분 올림)부터: 지난 빈 곳을 누르면 아무 일도 없음(지난 시각에 넣지 않음)
@@ -383,15 +401,23 @@ function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix, m
       edit={(id) => go({ at: 'plan', id, floor: route.floor, robot: p.rid, gait: p.gait })} add={() => go({ at: 'setup' })} />
     <div className="map" style={{ left: '388px', top: '80px', width: '1112px', height: '608px' }} aria-label="임무 지도">
       {picking ? <MapPick maps={mi.maps} cur={mi.floor} vers={mi.vers} count={mi.count} pick={(f) => { mi.pick(f); setPicking(false); setCam({ view: 'top', follow: null, stopped: false }); }} close={() => setPicking(false)} /> : <>
-      <div className="stage" style={{ inset: 0 }}><RouteStage x={x} route={route} hide={hide} cam3={cam3} tags={!!(x && route.v)} jobs={m.jobs}>
-        <RobotTags robots={c.robots} route={route} />
-        {rob && <RobotPill robot={rob} route={route} label={rob.name} />}
+      <div className="stage" style={{ inset: 0 }}><RouteStage x={x} route={route} hide={hide} cam3={cam3} tags={!!(route.v && (x || has3D(route.v)))} jobs={m.jobs}>
+        <RobotTags robots={near ? c.robots.filter((r) => r.id !== bot!.id) : c.robots} route={route} />
+        {rob && !(near && rob.id === bot!.id) && <RobotPill robot={rob} route={route} label={rob.name} />}
         {showFix && c.robots.filter((r) => r.status === 'ERROR' && r.id !== rob?.id).map((r) => <RobotPill key={r.id} robot={r} route={route} bad label={`${r.name} 정지 · 오류`} />)}</RouteStage></div>
       <Chips hide={hide} flip={(k) => setHide((h) => ({ ...h, [k]: !h[k] }))} busy={org.busy} />
-      {x && route.v && <div className="u6-tags">
-        {has3D(route.v) && <span className="g seg2 u6-dim" role="group" aria-label="2D · 3D">{(['top', 'tilt'] as const).map((k) => <button key={k} type="button" className={cam.view === k ? 'on' : ''} aria-pressed={cam.view === k} data-view={k === 'top' ? '2d' : '3d'}
-          onClick={() => setCam({ view: k, follow: null, stopped: k === 'top' })}>{k === 'top' ? '2D' : '3D'}</button>)}</span>}
-        <FleetPill robots={c.robots} floor={route.floor} /></div>}
+      {route.v && (x || has3D(route.v)) && <div className="u6-tags">
+        {/* 3D: 고른 임무가 있으면 B4 경로(따라가기) · 없으면 로봇 뒤 2m(이 층 로봇이 없으면 경로 시점) */}
+        {has3D(route.v) && <span className="g seg2 u6-dim" role="group" aria-label="2D · 3D">{(['top', 'tilt'] as const).map((k) => { const on = k === 'top' ? cam.view === 'top' : cam.view !== 'top';
+          return <button key={k} type="button" className={on ? 'on' : ''} aria-pressed={on} data-view={k === 'top' ? '2d' : '3d'}
+            onClick={() => setCam({ view: k === 'top' ? 'top' : x || !bot ? 'tilt' : 'rear', follow: null, stopped: k === 'top' })}>{k === 'top' ? '2D' : '3D'}</button>; })}</span>}
+        {x && <FleetPill robots={c.robots} floor={route.floor} />}</div>}
+      {/* 시점 알약(v3j · 로봇 탭 「앞 보기」 단추 꼴): 지금 보는 쪽 글 · 누르면 그 로봇 뒤 2m → 로봇 시야 → 뒤 2m */}
+      {bot && cam.view !== 'top' && <button type="button" className="g dk u6-cam" data-cam-view={cam.view} aria-pressed={cam.view !== 'tilt'}
+        aria-label={`${bot.name} · 지금 ${CAM_LABEL[cam.view]} · 누르면 ${CAM_LABEL[camNext(cam.view)]}`}
+        onClick={(e) => { setCam({ view: camNext(cam.view as Exclude<CamState['view'], 'top'>), follow: null, stopped: true }); e.currentTarget.blur(); }}>
+        {SWAP_IC}{near ? <><span translate="no">{bot.name}</span><i aria-hidden="true">·</i></> : null}{CAM_LABEL[cam.view]}</button>}
+      {near && cam.view === 'eye' && <div className="g u6-khint" data-eye-hint><KeyLine><Hint h={EYE_HINT} /><span>끌어서 돌려 보기</span></KeyLine></div>}
       {fix.running && <div className="g dk rrun u6-rrun" data-live-run><Ic d={IC.robot} s={16} />실제 로봇 실행 중 <span className="lab">{fix.running}</span></div>}
       {x && <Stat x={x} route={route} est={p.est} jobs={m.jobs} gait={p.gait} />}
       {x && cam.view === 'tilt' && cam.follow != null && <FollowChip ws={pts} jobs={m.jobs} i={cam.follow} stopped={cam.stopped} go={(i) => setCam({ view: 'tilt', follow: i, stopped: true })} />}
