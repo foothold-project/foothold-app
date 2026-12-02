@@ -284,19 +284,9 @@
 .u7 .u7-row-more .u7-row-meta{height:36px;padding:0 12px;font-size:12.5px;border-radius:10px;white-space:nowrap}
 .u7 .u7-ver-label{color:var(--tx,#e8ecef);font-weight:700;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .proto.light .u7 .u7-ver-label{color:#1F2421}
-.u7 .u7-meta-scrim{position:absolute;inset:0;z-index:20;background:rgba(0,0,0,.45)}
-.proto.light .u7 .u7-meta-scrim{background:rgba(31,36,33,.22)}
-.u7 .u7-meta{left:50%;top:220px;width:520px;transform:translateX(-50%);padding:24px;display:flex;flex-direction:column;gap:14px}
-.u7 .u7-meta h2{margin:0;font-size:21px}
-.u7 .u7-meta header p{margin-top:7px;font-size:13px}
-.u7 .u7-meta textarea.inp{height:auto;min-height:96px;padding:10px 12px;resize:vertical;line-height:1.5;font:inherit;font-size:14px}
-.u7 .u7-meta textarea.inp:disabled{opacity:.55}
-.u7 .u7-meta-note{font-size:12.5px;line-height:1.5;margin:-4px 0 0}
-.u7 .u7-meta footer{gap:10px}
-.u7 .u7-meta footer button{height:46px;padding:0 22px;font-size:14px}
 /* W129 (팀장 02:5x): 뜬 창은 유리 .pane(어둠 rgba(255,255,255,.06)) 그대로면 뒤 목록 글이 비침 → 불투명 판. 어둠 = frame.css .fh --panel #12171C · 밝음 = light.pv.css .pane #FFFFFF. 이름 · 메모 창과 지도 편집 저장 확인 칸 */
-.proto .pane.u7-meta,.proto .pane.u7-meta-solid{background-color:#12171C}
-.proto.light .pane.u7-meta,.proto.light .pane.u7-meta-solid{background-color:#FFFFFF}
+.proto .pane.u7-meta-solid{background-color:#12171C}
+.proto.light .pane.u7-meta-solid{background-color:#FFFFFF}
 
 /* W60 관리 줄 안 고치기 · 휴지통 확인 · 거절 까닭 · 빈 상태 그림(map_dark · map_light webp) */
 .u7 .u7-inline{flex:1;min-width:0;gap:8px;padding:6px 0}

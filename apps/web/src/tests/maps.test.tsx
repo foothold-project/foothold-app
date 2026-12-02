@@ -2595,59 +2595,20 @@ describe('지도 탭 D13(팀장 11/29 05:24): 머리 「새 지도 만들기」 
   });
 });
 
-// W60 판 이름 · 메모 고치기(mai 12:16): 층 줄 「⋯」 · 층 화면 「⋯」 → 같은 칸 · PATCH /map-versions/{id}/meta { label } · 데모 현장도 같음
-describe('지도 탭 — 판 이름 · 메모 고치기(W60)', () => {
-  const toPick = async () => { await open('#/map'); if ($('[data-to-chooser]')) await click($('[data-to-chooser]')); };
-  // B1 12/03: 층 줄 「이름 · 메모」 뺌 → 층 화면 왼쪽 「이 지도」 머리
-  const openSheet = async (floor: string) => { await click($(`[data-floor-row="${floor}"]`)); await click($('[data-open-map]')); await click($('[data-map-side] [data-meta-edit]')); return $('[data-meta-sheet]')!; };
-  const nameIn = () => $<HTMLInputElement>('[data-meta-sheet] input')!;
-  it('층 줄 ⋯ → 칸 · 저장 = PATCH { label } (앞뒤 빈칸 뺌) · 목록에 새 이름이 바로', async () => {
-    serve(signedIn(KIM, { 'PATCH /map-versions/v2/meta': (_q, body) => ({ status: 200, body: { ...V2, ...(body as object) } }) }));
-    await toPick();
-    const sheet = await openSheet('f1');
-    expect(sheet.querySelector('h2')!.textContent).toBe('이름 · 메모 고치기');
-    expect($('[data-meta-memo-wait]')).not.toBeNull();                                   // 메모 칸 이름 미확인 → 잠금 · 까닭
-    await setVal(nameIn(), '  본동 정밀 스캔 ');
-    await click($('[data-meta-save]'));
-    expect(sent('PATCH', '/map-versions/v2/meta').map((c) => c.body)).toEqual([{ label: '본동 정밀 스캔' }]);
+// 「이름 · 메모」 뺌(팀장 OWNER-PCAPP-1430 B1 「이름 메모 필요 없음」 · 12/03): 층 화면 왼쪽 「이 지도」 머리에 단추 · 고치기 창 없음. 판 이름(label)은 보기만
+describe('지도 탭 — 「이름 · 메모」 없음(B1)', () => {
+  it('지도 열기 왼쪽 「이 지도」 = 머리 글만 · 이름 줄은 보임 · 고치기 창 · PATCH 없음', async () => {
+    serve(signedIn(KIM, { 'GET /map-versions/v2': { status: 200, body: { ...V2, label: '본동 정밀 스캔' } }, 'GET /floors/f1/map-versions': { status: 200, body: { items: [{ ...V2, label: '본동 정밀 스캔' }, V1], next_cursor: null } } }));
+    await open('#/map'); if ($('[data-to-chooser]')) await click($('[data-to-chooser]'));
+    await click($('[data-floor-row="f1"]')); await click($('[data-open-map]'));
+    const side = $('[data-map-side] [aria-label="이 지도"]')!;
+    expect(side).not.toBeNull();
+    expect(side.querySelector('.h3')!.textContent).toBe('이 지도');
+    expect($('[data-meta-edit]')).toBeNull();
+    expect(box.textContent).not.toContain('이름 · 메모');
     expect($('[data-meta-sheet]')).toBeNull();
-    expect($('[data-ver-label]')!.textContent).toBe('본동 정밀 스캔');                     // 층 화면 「이 지도」 이름 줄
-    expect(sent('GET', '/sites').length).toBe(1);                                          // 다시 받지 않음
-  });
-  it('빈 이름은 요청 0 · 칸 옆 오류, 서버 422 는 이름 칸 옆, 403 은 서버 문구, Esc = 닫기', async () => {
-    serve(signedIn(LEE, { 'PATCH /map-versions/v2/meta': err(422, 'VALIDATION_ERROR', 'bad') }));
-    await toPick();
-    await openSheet('f1');
-    await setVal(nameIn(), '   ');
-    await click($('[data-meta-save]'));
+    expect($('[data-ver-label]')!.textContent).toBe('본동 정밀 스캔');
     expect(sent('PATCH', '/map-versions/v2/meta')).toHaveLength(0);
-    expect($('[data-meta-name-err]')!.textContent).toBe('이름을 입력하세요.');
-    await setVal(nameIn(), '새 이름');
-    await click($('[data-meta-save]'));
-    expect($('[data-meta-name-err]')!.textContent).toContain('서버가 이 이름을 받지 않았습니다');
-    serve(signedIn(LEE, { 'PATCH /map-versions/v2/meta': err(403, 'FORBIDDEN', '권한이 없습니다.') }));
-    await click($('[data-meta-save]'));
-    expect($('[data-meta-err]')!.textContent).toBe('권한이 없습니다.');
-    act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); }); await flush();
-    expect($('[data-meta-sheet]')).toBeNull();
-  });
-  it('데모 층 화면 ⋯ 에서 판 메모를 저장하고 영어 글을 유지한다', async () => {
-    const t = { items: [...TREE.items, { id: 's9', name: '데모 창고', purpose: 'SIM', demo: true, buildings: [{ id: 'b9', site_id: 's9', name: '데모 창고', demo: true, floors: [floor('f9', '1층', 1, 'v9', 'b9')] }] }], next_cursor: null };
-    let V9: MapVersion = { ...V2, id: 'v9', floor_id: 'f9' };
-    serve(signedIn(KIM, { 'GET /sites': { status: 200, body: t }, 'GET /map-versions/v9': () => ({ status: 200, body: V9 }), 'GET /floors/f9/map-versions': () => ({ status: 200, body: { items: [V9], next_cursor: null } }),
-      'PATCH /map-versions/v9/meta': (_q, body) => { V9 = { ...V9, ...(body as object) }; return { status: 200, body: V9 }; } }));
-    keptPlan.floor = 'f9';
-    await open('#/map');
-    const item = $('[data-map-side] [data-meta-edit]')!;
-    await click(item);
-    await setVal(nameIn(), '데모 판');
-    await click($('[data-meta-save]'));
-    expect(sent('PATCH', '/map-versions/v9/meta').map((c) => c.body)).toEqual([{ label: '데모 판' }]);
-    await click(item);
-    expect($<HTMLInputElement>('[data-meta-sheet] input')!.value).toBe('데모 판');
-    // 영어: 화면 글은 사전(lang.en.ts)으로 바뀜. 새 글이 모두 사전에 있는지
-    for (const k of [item.textContent!, $('[data-meta-sheet] h2')!.textContent!, ...$$('[data-meta-sheet] .u7-meta-note').map((x) => x.textContent!)]) expect(en(k), k).not.toBeNull();
-    expect(en('이름 · 메모 고치기')).toBe('Edit name and memo');
   });
 });
 
