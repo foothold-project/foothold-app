@@ -1185,7 +1185,7 @@ describe('서버 경유 뎁스', () => {
 
   it('로봇 관측 칸에 뎁스 보기 — 조종 허용 없는 내 실기도 받는 연결을 연다(s20) · 그림 전 뎁스 카메라 신호 없음', () => {
     mount('u-park'); serve('r7'); click(row('Go2-7'));
-    click($('.u4 .views .vsel [data-view="depth"]')!);   // PC 로봇 탭(시안 u4) 보기 고르기
+    { click($('.u4 .views .vsel [data-view="depth"]')!); const sv = $('.views .small[data-u4-sub-view="depth"]'); if (sv) click(sv); }   /* 단추 = 작은 칸 · 작은 칸 누름 = 큰 칸(팀장 12/03 06:44) */;   // PC 로봇 탭(시안 u4) 보기 고르기
     expect($('[data-u4-big="depth"]')!.textContent).not.toContain(NO_SIGNAL.depth); expect($('[data-u4-big="depth"] [data-feed-none="depth"]')!.getAttribute('aria-label')).toBe(NO_SIGNAL.depth);   // W172: 글 없이 흐린 카메라 꼴(읽기 도구에만)
     expect(has()).toBe(true);
   });
@@ -1495,7 +1495,7 @@ describe('로봇 탭 실기 보기 · 조종권과 따로', () => {
   it('총괄 · 남 담당 실기: 깊이를 고른 뒤 담당자가 조종권을 쥐어(take → recall) 조종 칸이 보기로 바뀌어도 깊이 · 그 소켓 그대로', () => {
     mount('u-kim', ON.map((r) => (r.id === 'r7' ? { ...r, leaseActions: 'take' } : r)), false); serve('r3', 'r7', 'r1'); click(row('Go2-7'));
     expect($('[data-u4-can]')).not.toBeNull();
-    click($('.u4 .views .vsel [data-view="depth"]')!);
+    { click($('.u4 .views .vsel [data-view="depth"]')!); const sv = $('.views .small[data-u4-sub-view="depth"]'); if (sv) click(sv); }   /* 단추 = 작은 칸 · 작은 칸 누름 = 큰 칸(팀장 12/03 06:44) */;
     const depth = () => FakeWS.all.filter((x) => x.url.endsWith('/robots/r7/drive-media/depth_v2')), d0 = depth().length;
     expect(d0).toBe(1);
     act(() => { w.recv({ ...lease('r7', { id: 'u-park', name: '박OO' }, null), lease_actions: 'recall' }); });

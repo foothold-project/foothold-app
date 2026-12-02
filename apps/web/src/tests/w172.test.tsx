@@ -30,6 +30,8 @@ let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string,
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
 const $$ = (s: string) => [...box.querySelectorAll<HTMLElement>(s)];
 const click = (el: Element) => act(() => { (el as HTMLElement).click(); });
+/** 팀장 12/03 06:44: 보기 단추 · 1~4 키 = 작은 칸만 고름 · 작은 칸을 누르면 큰 칸과 맞바꿈. 옛 시험의 「단추 = 큰 칸」 은 고른 뒤 작은 칸 누름으로 */
+const toMain = (v: string) => { click($(`.views .vsel [data-view="${v}"]`) ?? $(`[data-view="${v}"]`)!); const s = v === 'rgb' ? null : $(`.views .small[data-u4-sub-view="${v}"]`); if (s) click(s); };
 const flush = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
 const noWords = (el: HTMLElement | null) => { expect(el).not.toBeNull(); for (const t of SIGNAL_WORDS) expect(el!.textContent ?? '', t).not.toContain(t); };
 const ORG = { battery_low_pct: 20, run_min_battery_pct: 30, deviation_m: 1.5, lease_request_timeout_s: 10, link_loss_wait_s: 30 };
@@ -88,7 +90,7 @@ describe('W172 2 PC 로봇 탭 깊이 칸: 글 없이 흐린 카메라 그림', 
     mount('#/fleet', ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true } : r)), false);
     push('r7'); push('r3');
     click($$('.rail .rcard').find((x) => x.getAttribute('data-r') === 'Go2-3')!);
-    click($('[data-view="depth"]')!);
+    toMain('depth');
     const d = $('[data-u4-big="depth"] [data-sd-depth]')!;
     expect(d.textContent).toBe('');
     expect(d.getAttribute('aria-label')).toBe(NO_SIGNAL.depth);
@@ -100,7 +102,7 @@ describe('W172 2 PC 로봇 탭 깊이 칸: 글 없이 흐린 카메라 그림', 
     mount('#/fleet', ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true } : r)), false);
     push('r7');
     click($$('.rail .rcard').find((x) => x.getAttribute('data-r') === 'Go2-7')!);
-    click($('[data-view="depth"]')!);
+    toMain('depth');
     const big = $('[data-u4-big="depth"]')!;
     noWords(big);
     expect(big.textContent).not.toContain('깊이 카메라 영상이 아직 오지 않습니다');

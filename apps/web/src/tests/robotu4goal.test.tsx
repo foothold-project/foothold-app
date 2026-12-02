@@ -67,7 +67,7 @@ async function openMap(drive: boolean) {
     click($('[data-u4-drive="take"]')!); act(() => { push('r7', { latched: false }); }); tick(100);
     if ($('.right')?.hasAttribute('data-u4-zoom')) { act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })); }); tick(50); }
   }
-  click($('[data-view="map"]')!); await flush();
+  { click($('[data-view="map"]')!); const sv = $('.views .small[data-u4-sub-view="map"]'); if (sv) click(sv); }   /* 단추 = 작은 칸 · 작은 칸 누름 = 큰 칸(팀장 12/03 06:44) */; await flush();
   return $('[data-u4-goal-pick]')!;
 }
 

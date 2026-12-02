@@ -81,7 +81,8 @@ const unlock = () => { const b = $('[data-u4-isle-go][data-u4-drive-unlock]'); i
 const stop = () => $('.views .vstop');
 const can = () => $('[data-u4-can]');
 const offline = () => $('[data-u4-offline]');
-const view = (v: 'map' | 'rgb' | 'lidar' | 'depth') => click($(`.views .vsel [data-view="${v}"]`)!);
+/** 보기 단추 = 작은 칸 고르기 · 작은 칸 누름 = 큰 칸과 맞바꿈(팀장 12/03 06:44). 옛 시험의 「단추 = 큰 칸」 은 고른 뒤 작은 칸 누름으로 */
+const view = (v: 'map' | 'rgb' | 'lidar' | 'depth') => { click($(`.views .vsel [data-view="${v}"]`)!); const s = v === 'rgb' ? null : $(`.views .small[data-u4-sub-view="${v}"]`); if (s) click(s); };
 const disabled = (el: Element) => el.getAttribute('aria-disabled') === 'true';
 
 describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮김', () => {
@@ -454,7 +455,8 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     const open = () => FakeWS.all.filter((x) => x.url.endsWith('/drive-media/lidar') && x.readyState !== 3).length;
     expect(open()).toBe(0);   // 처음 = 큰 카메라 + 작은 지도
     view('lidar'); expect(open()).toBe(1);
-    view('rgb'); expect(open()).toBe(0);
+    view('rgb'); expect(open()).toBe(1);   // 카메라가 큰 칸으로 · 라이다는 작은 칸에 남음(맞바꿈 · 팀장 12/03 06:44)
+    click($('.views .vsel [data-view="depth"]')!); expect(open()).toBe(0);   // 작은 칸 = 깊이 · 라이다 안 보임
     view('lidar'); expect(open()).toBe(1);
   });
   it('[팀장 23:07] 실기 · 임무 없음: 작은 칸이 라이다라 처음부터 라이다 소켓 하나 · 큰 칸을 바꿔도 하나', () => {

@@ -66,7 +66,7 @@ describe('W171 1 PC 로봇 탭: 카메라 · 라이다 칸 빈 상태 글 없음
     expect(cam.getAttribute('aria-label')).toBe(NO_SIGNAL.rgb);
     expect(cam.querySelector('svg[data-feed-none-ic]')).not.toBeNull();
     noWords($('[data-u4-big="rgb"]'));
-    click($('[data-view="lidar"]')!);
+    { click($('[data-view="lidar"]')!); const sv = $('.views .small[data-u4-sub-view="lidar"]'); if (sv) click(sv); }   /* 단추 = 작은 칸 · 작은 칸 누름 = 큰 칸(팀장 12/03 06:44) */;
     noWords($('[data-u4-big="lidar"]'));
     expect($('[data-u4-big="lidar"] [data-lidar-map]')).not.toBeNull();   // 점 없는 판(바닥 · 로봇 모형) 그대로
   });

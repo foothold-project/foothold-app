@@ -430,7 +430,7 @@ export const EN: Record<string, string> = {
   '실행 중에는 수동 조종이 막혀 있습니다. 수동으로 바꾸려면 일시정지 → 로봇이 멈춘 뒤 조종 → 다시 시작.': 'Manual driving is blocked while a run is going. To switch to manual, Pause → once the robot stops, Drive → Resume.',
   '아직 이어갈 수 없습니다. 로봇의 목표 취소 확인을 기다렸다가 조종 → 다시 시작 → 손을 뗀 뒤 다시 누르세요.': 'Cannot resume yet. Wait for the robot to confirm the goal was canceled, then Drive → Resume → let go and press again.',
   '조종 → 다시 시작 뒤 키보드로 움직입니다': 'Press Drive → Resume, then move with the keyboard',
-  '조종 시작': 'Start driving', '조종 받기': 'Take control', '말하기': 'Talk', '옆걸음': 'Strafe', '화면': 'View', '모드': 'Mode', '앉기': 'Sit', '일어서기': 'Stand up', '엎드리기': 'Lie down', '자세 멈춤 · 일어서기나 엎드리기로 다시': 'Posture stopped · stand up or lie down again', '자세 멈춤': 'Posture stopped', '기지개': 'Stretch', '악수': 'Shake', '하트': 'Heart', '인사': 'Hello',
+  '조종 시작': 'Start driving', '조종 받기': 'Take control', '말하기': 'Talk', '옆걸음': 'Strafe', '화면': 'View', '작은 칸': 'Small view', '모드': 'Mode', '앉기': 'Sit', '일어서기': 'Stand up', '엎드리기': 'Lie down', '자세 멈춤 · 일어서기나 엎드리기로 다시': 'Posture stopped · stand up or lie down again', '자세 멈춤': 'Posture stopped', '기지개': 'Stretch', '악수': 'Shake', '하트': 'Heart', '인사': 'Hello',
   '흐린 단추는 아직 준비 중인 기능입니다(권한 때문인 비활성은 단추 옆에 이유가 따로 나옵니다).': 'Dimmed buttons are not ready yet (buttons disabled by permission show the reason next to them).',
   '나(총괄)': 'Me (Admin)', '이 로봇은 걷기 모드를 바꿀 수 없습니다 (로봇이 보낸 쓸 수 있는 모드 없음).': 'This robot cannot change walking mode (it reported no available modes).', '로봇 보기': 'Robot view',
   '더블클릭하면 크게 봅니다': 'Double-click to enlarge', '비상 정지 · 이 로봇': 'Emergency stop · this robot', '개': 'items', '층': 'Floor',
@@ -511,7 +511,7 @@ export const EN: Record<string, string> = {
   '임무를 어떻게 할까요?': 'What should the mission do?', '임무 이어 하기': 'Continue mission', '충전 자리로': 'To the charger',
   '임무 추가': 'Add mission', '시뮬 돌리기': 'Run in sim',
   '위': 'Up', '아래': 'Down', '왼쪽': 'Left', '오른쪽': 'Right', '이동': 'Move', '제자리 돌기': 'Turn in place',
-  '보기 칸 바꾸기': 'Switch view', 'Shift + 1 ~ 4 걷기 모드': 'Shift + 1 ~ 4 walking mode', '앞': 'Fwd', '뒤': 'Back', '옆': 'Side',
+  'Shift + 1 ~ 4 걷기 모드': 'Shift + 1 ~ 4 walking mode', '앞': 'Fwd', '뒤': 'Back', '옆': 'Side',
   '돌며 앞': 'Turn + fwd', '걷기 모드 바꾸기': 'Change walking mode', '이 로봇에서 지금 쓸 수 없는 모드입니다.': 'This mode is not available on this robot now.', '로봇 연결 방법': 'How to connect a robot', '로봇 없음': 'No robots',
   '등록된 로봇이 없습니다': 'No robots registered', '시뮬 탭 열기': 'Open Sim tab', '담당 로봇이 없습니다': 'You own no robots', '+ 새 로봇 추가': '+ Add new robot', '로봇 종류': 'Robot type', '다음': 'Next',
   '시뮬 · 현장 모름': 'Sim · site unknown', '모름': 'Unknown', '풀림': 'Released',
@@ -1620,7 +1620,7 @@ export const EN: Record<string, string> = {
   '왕복': 'Round trip', '실시간 정보': 'Live info', '시뮬 없음': 'Not in sim', '정책 쉼': 'Policy idle', '실기 값 없음': 'Not reported by robot', '로봇 왕복 지연': 'Robot round trip', '앞 카메라 지연': 'Front camera delay',
   '센서 흐름': 'Sensor feeds', '받는 값 / 로봇 값': 'Received / Robot', '안 받음': 'Not receiving', '재지 않음': 'Not measured', 'D435i 깊이': 'D435i depth', '본체 온도': 'Body temp', '링크': 'Link', '유선': 'Wired', '위험 70 °C': 'Danger 70 °C',
   // 조종 칸 D8(W2 feature/web-pc-drive-d8-1129 키 · 그 가지가 합쳐진 뒤 langcomp 시험을 켠다)
-  '↑ 앞 · ↓ 뒤 · ← → 옆걸음 · 앞과 A 또는 D 를 같이 누르면 앞으로 가며 돕니다': '↑ forward · ↓ back · ← → strafe · hold forward with A or D to turn while moving forward', '왼쪽 손잡이 · 위아래 = 앞뒤(W S ↑ ↓) · 좌우 = 옆걸음(← →)': 'Left stick · up/down = forward/back (W S ↑ ↓) · left/right = strafe (← →)', '오른쪽 손잡이 · 좌우 = 돌기(A D)': 'Right stick · left/right = turn (A D)', '보기 칸 바꾸기 · 1 카메라 · 2 라이다 · 3 깊이 · 4 지도': 'Switch view · 1 Camera · 2 LiDAR · 3 Depth · 4 Map', '방향키 이동 · A D 돌기 · Space 정지 · 1~4 화면 · Shift 1~4 모드': 'Arrow keys move · A D turn · Space stop · 1~4 view · Shift 1~4 mode', '2 지도': '2 Map',
+  '↑ 앞 · ↓ 뒤 · ← → 옆걸음 · 앞과 A 또는 D 를 같이 누르면 앞으로 가며 돕니다': '↑ forward · ↓ back · ← → strafe · hold forward with A or D to turn while moving forward', '왼쪽 손잡이 · 위아래 = 앞뒤(W S ↑ ↓) · 좌우 = 옆걸음(← →)': 'Left stick · up/down = forward/back (W S ↑ ↓) · left/right = strafe (← →)', '오른쪽 손잡이 · 좌우 = 돌기(A D)': 'Right stick · left/right = turn (A D)', '작은 칸 바꾸기 · 1 카메라 · 2 라이다 · 3 깊이 · 4 지도 · 작은 칸을 누르면 큰 칸과 맞바꿈': 'Switch the small view · 1 Camera · 2 LiDAR · 3 Depth · 4 Map · click the small view to swap it with the main view', '방향키 이동 · A D 돌기 · Space 정지 · 1~4 작은 칸 · Shift 1~4 모드': 'Arrow keys move · A D turn · Space stop · 1~4 small view · Shift 1~4 mode', '2 지도': '2 Map',
   // W48 임무 전 = 지도 보기 없음(팀장 11:02): 2 키 빼고 번호 그대로
   '정지 요청 받음 · 로봇 정지 미확인 (서버 보고 없음)': 'Stop request received · robot stop unverified (no server report)', '정지 요청 받음(대체 경로) · 로봇 정지 미확인 (서버 보고 없음)': 'Stop request received (fallback path) · robot stop unverified (no server report)',
   '화면을 불러오지 못했습니다': 'Could not load the screen', '망 연결을 확인한 뒤 다시 시도하세요.': 'Check the network connection, then try again.', '조종 중 · 리모컨이나 현장에서 로봇을 멈추세요 · 조종이 끝나면 다시 엽니다': 'Driving · stop the robot with the remote or on site · the page reopens when driving ends',
