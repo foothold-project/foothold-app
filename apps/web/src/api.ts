@@ -16,6 +16,7 @@ import type { SiteNetwork } from '../../contracts/ts';
 import type { VoiceResult } from '../../contracts/ts';
 import type { AppDownload, AppLink, ClipStorage, SystemInfo } from '../../contracts/ts';
 export type AppKind = AppDownload['kind'];
+export type RunPrecheck = { ok: boolean; simulation: boolean; items: { key: string; name: string; ok: boolean; message: string }[] };
 export type { SiteNetwork };
 export type OrgNet = OrgSettings;
 import type { Estimate, EstimateRequest, RobotAvailabilityList, ScheduleDay, ScheduleSlot, ScheduleSlotCreate } from '../../contracts/ts';
@@ -397,6 +398,8 @@ export const api = {
   assignments: (robot: string | null, cancel?: AbortSignal, archived = false) => pages<Assignment>(`/assignments?${robot ? `robot_id=${encodeURIComponent(robot)}&` : ''}${archived ? 'archived=true' : ''}`.replace(/[?&]$/, ''), cancel),
   /** key = 이 시도의 Idempotency-Key — 답을 못 받아 다시 보낼 때 같은 키면 서버가 첫 결과를 돌려준다(두 번 배정 안 됨) */
   assign: (p: AssignmentCreate, key: string, cancel?: AbortSignal) => call<Assignment>('POST', '/assignments', p, { cancel, key }),
+  /** 실행 전 점검(POST /runs/precheck · 읽기 전용). 이 줄은 경로 구역(ROUTE_ZONES) 항목만 쓴다. 시뮬 로봇 · 이전 서버는 그 항목이 없다 */
+  precheck: (assignment_id: string, cancel?: AbortSignal) => call<RunPrecheck>('POST', '/runs/precheck', { assignment_id }, { cancel }),
   /** 204(이미 해제여도 204). PENDING 이면 서버가 결재도 취소한다 */
   unassign: (id: string, cancel?: AbortSignal) => call<void>('DELETE', `/assignments/${encodeURIComponent(id)}`, undefined, { cancel }),
   /** STOP 대체 경로(§3, 실시간 연결이 끊겼을 때). 202 = 서버 접수일 뿐 로봇 정지 확인이 아니다 */

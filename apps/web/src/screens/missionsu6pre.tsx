@@ -37,6 +37,17 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
   void n;
   useEffect(() => { setErr(''); setKey(''); setMine(''); }, [id, scen?.id]);
   const [errAt, setErrAt] = useState(0);   // 배정 실패를 담은 차례(rt failStamp · 조종권 실패 · 실행 거절과 같은 셈)
+  // 경로 구역(12/03): 서버 실행 전 점검의 ROUTE_ZONES 한 항목. 서버 점검은 실기만이라 시뮬은 묻지 않는다(시뮬은 run.start 관문이 같은 규칙으로 거절).
+  // 서버가 그 항목을 주지 않으면(이전 서버 · 실패) 줄을 두지 않는다
+  const aid = assign?.status === 'ACTIVE' && robot && !robot.sim ? assign.id : '';
+  const [zone, setZone] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    setZone(null);
+    if (!aid) return;
+    let live = true;
+    api.precheck(aid, cancel).then((r) => { const z = r?.items?.find((i) => i.key === 'ROUTE_ZONES'); if (live && z) setZone({ ok: z.ok, text: z.message }); }, () => {});
+    return () => { live = false; };
+  }, [aid]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const rows: Row[] = [];
   const net = link.at === 'open', lat = s?.latency_ms;
@@ -91,7 +102,7 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
     dup = q?.phase === 'rejected' ? q.dup : undefined,   // 중복 점검(u9_8): 거절 줄 대신 확인 창(DupAsk)
     runFail = q?.phase === 'rejected' && robot && !dup ? runSay(q.code ?? '', robot.name) : '';
   const say = ([[errAt, err], [l.fail?.seq ?? 0, leaseFail], [q?.at ?? 0, runFail]] as const).filter((x) => x[1]).reduce<readonly [number, string] | null>((b, x) => (!b || x[0] > b[0] ? x : b), null)?.[1] ?? '';
-  return { rows, why, act, go, mapMismatch, mapReady: !!ref, can: !why && !sending, sending, run, on, control, say, assigned: !!assign && assign.status === 'ACTIVE', lease: !!l.lease, mine, own, ownOn: !!own && !DONE.includes(own.status),
+  return { rows, zone, why, act, go, mapMismatch, mapReady: !!ref, can: !why && !sending, sending, run, on, control, say, assigned: !!assign && assign.status === 'ACTIVE', lease: !!l.lease, mine, own, ownOn: !!own && !DONE.includes(own.status),
     dup, dupGo: () => { if (robot) rt.runDupGo(robot.id); }, dupCancel: () => { if (robot) rt.runDupCancel(robot.id); } };
 }
 export type Gate = ReturnType<typeof useRunGate>;
