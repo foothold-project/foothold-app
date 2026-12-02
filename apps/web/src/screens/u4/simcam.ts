@@ -1,7 +1,7 @@
 // 시뮬 시점(로봇 탭 앞 카메라 칸 · 「카메라」 보기): 실제 카메라 영상이 아니다. 서버 지도판의 3D 현장 안, 서버가 준 그 로봇 위치(x · y · yaw)에
 // Go2 앞 카메라 높이로 놓은 카메라에서 본 그림. 칸 아래에 늘 「시뮬 시점」 표지를 붙인다(robotu4.tsx).
-// 현장: 판의 3D 모형(MapVersion.model_sha256 · GET …/model, map3d.tsx 와 같은 좌표 변환)이 먼저. 모형이 없으면 그 판이 시안 공장 터와
-// 같은 좌표계(factoryFrame)일 때만 공장 질감판(proto/site.ts loadSite · 관제 · 지도 탭과 같은 로더 · 색 곱). 둘 다 아니면 그리지 않는다(부르는 쪽이 「카메라 신호 없음」 + 까닭).
+// 큰 공장 좌표는 관제 · 지도 탭과 같은 공장 질감판(proto/site.ts loadSite)으로 그린다.
+// 다른 현장은 서버에 첨부된 3D 모형을 지도 좌표로 그린다.
 // WebGL 맥락은 렌더러 하나(브라우저 한도 약 16): 화면 밖 캔버스 하나에 칸마다 차례로 그려 각 칸의 2D 캔버스로 옮긴다.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -26,6 +26,12 @@ export function factoryFrame(v: Pick<MapVersion, 'width' | 'height' | 'resolutio
     && Math.abs(ox + OX / K) < 0.05 && Math.abs(oy - (OY - FH) / K) < 0.05 && Math.abs(yaw) < 1e-3;
 }
 
+const FACTORY_COLLISION_PNG = '7b1fba00a0feca74888da6235553b331bef6f95024d5e6cdde2ff93b3a90f79f';
+// 기존 시뮬 위치가 가리키는 충돌 격자도 같은 미터 좌표를 쓴다.
+const factoryTexture = (v: MapVersion) => factoryFrame(v)
+  || (v.image_sha256 === FACTORY_COLLISION_PNG && v.width === 1800 && v.height === 1120
+      && v.resolution === 0.5 && v.origin[0] === 0 && v.origin[1] === -560 && v.origin[2] === 0);
+
 /** 지도 world(m, x 동 · y 북 · z 위)의 카메라 자리와 바라보는 점 */
 export function camPose(l: { x: number; y: number; yaw: number }, floor: number) {
   const z = floor + CAM_H, c = Math.cos(l.yaw), s = Math.sin(l.yaw);
@@ -35,7 +41,7 @@ export function camPose(l: { x: number; y: number; yaw: number }, floor: number)
 type Site = { scene: THREE.Scene; z: number };
 /** 받은 현장(판 · 모형 sha 마다 하나, 최근 2개) */
 const SITES = new Map<string, Promise<Site>>();
-export const siteKey = (v: MapVersion) => (modelOf(v) ? `m:${v.id}:${modelOf(v)}` : factoryFrame(v) ? 'factory' : null);
+export const siteKey = (v: MapVersion) => factoryTexture(v) ? 'factory' : modelOf(v) ? `m:${v.id}:${modelOf(v)}` : null;
 
 function wrap(root: THREE.Object3D, z: number): Site {
   const scene = new THREE.Scene(), g = worldGroup();
@@ -49,9 +55,9 @@ function wrap(root: THREE.Object3D, z: number): Site {
   return { scene, z };
 }
 async function load(v: MapVersion, cancel?: AbortSignal): Promise<Site> {
-  const gl = new GLTFLoader(), sha = modelOf(v);
-  if (sha) {
-    const buf = await modelBytes(v.id, sha, cancel), g = await gl.parseAsync(buf, '');
+  const sha = modelOf(v);
+  if (sha && !factoryTexture(v)) {
+    const buf = await modelBytes(v.id, sha, cancel), g = await new GLTFLoader().parseAsync(buf, '');
     const s = wrap(g.scene, 0); s.z = floorZ(g.scene, v); return s;
   }
   const g = await loadSite();   // 부를 때마다 새 복제 · 어두운 시점 칸이라 어둠 판 색 곱

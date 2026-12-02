@@ -1,6 +1,7 @@
 // 로봇 탭 시뮬 시점 · 경로 계산(simcam.ts · route.ts): 좌표계 판정 · 카메라 자리 · 남은 직선 거리 · 다음 지점
 import { describe, expect, it } from 'vitest';
-import { CAM_H, camPose, factoryFrame } from '../screens/u4/simcam';
+import { CAM_H, camPose, factoryFrame, siteKey } from '../screens/u4/simcam';
+import type { MapVersion } from '../../../contracts/ts';
 import { nextIdx, remaining, ro, runOf } from '../screens/u4/route';
 import type { Robot } from '../fake';
 
@@ -20,6 +21,14 @@ describe('simcam · route', () => {
     expect(p.at).toEqual([3, 4, 1.5 + CAM_H]);
     expect(p.look[0]).toBeCloseTo(3); expect(p.look[1]).toBeCloseTo(14); expect(p.look[2]).toBeLessThan(p.at[2]);
     expect(CAM_H).toBeGreaterThan(0.25); expect(CAM_H).toBeLessThan(0.45);
+  });
+  it('현장 판과 등록된 시뮬 격자의 조종 시점이 공장 질감 모형을 공유한다', () => {
+    const field = { ...F, id: 'field', model_sha256: 'a'.repeat(64) } as MapVersion;
+    const grid = { ...field, id: 'grid', width: 1800, height: 1120, resolution: 0.5, origin: [0, -560, 0],
+      image_sha256: '7b1fba00a0feca74888da6235553b331bef6f95024d5e6cdde2ff93b3a90f79f' } as MapVersion;
+    expect(siteKey(field)).toBe('factory');
+    expect(siteKey(grid)).toBe('factory');
+    expect(siteKey({ ...grid, image_sha256: 'b'.repeat(64) })).toBe(`m:grid:${grid.model_sha256}`);
   });
   it('남은 직선 거리: 지금 자리 → 다음 지점 → 끝(이 판만) · 다른 판 지점은 more', () => {
     expect(remaining({ x: 0, y: 0 }, [wp(-5, 0), wp(3, 4), wp(3, 10)], 1, 'v1')).toEqual({ m: 11, more: false });
