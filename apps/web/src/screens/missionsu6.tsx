@@ -30,7 +30,7 @@ import type { Rehearse as AtMap } from './keep';
 import { MissionPlan } from './missionsu6plan';
 import { Rehearse, Result } from './missionsu6run';
 import { Code, DayRehearse, FollowChip, MapCard, MapPick, PreSide, RobotTags, TimeGrid, codeOf, gapAt, groupSame, nameIn, minOf, minText, roughMin, spotOf, tailOf, textPx, fitText, unstack, withSpot, type MapCount } from './missionsu6b4';
-import { has3D, MissionMap3D, nextAim, route3, RouteView, useRouteView, viewPx, type Cam3, type Proj } from './missionsu6map3d';
+import { has3D, MissionMap3D, route3, RouteView, useRouteView, viewPx, type Cam3, type Proj } from './missionsu6map3d';
 import { useTheme } from '../theme';
 import { en as toEnglish, useLang } from '../lang';
 import { useToast } from '../proto/toasts';
@@ -370,7 +370,7 @@ function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix, m
     return () => clearTimeout(t);
   }, [cam, n, x?.id]);
   const select = (id: string) => { if (id !== x?.id) unpick(); setIns(null); m.setSel(id); setPicking(false); setCam({ view: 'tilt', follow: null, stopped: false }); };
-  const bot0 = has3D(route.v) ? camBot(c.robots, rob, route.floor) : null, bot = bot0 && { ...bot0, aim: nextAim(route.on.map((o) => o.w), bot0) }, near = !!bot && (cam.view === 'rear' || cam.view === 'eye');
+  const bot = has3D(route.v) ? camBot(c.robots, rob, route.floor) : null, near = !!bot && (cam.view === 'rear' || cam.view === 'eye');
   const cam3: Cam3 = { view: cam.view, pts, follow: cam.view === 'tilt' ? cam.follow : null, stop: () => setCam((k) => ({ ...k, stopped: true })), bot: near ? bot : null };
   // 로봇 시점에서 그 로봇이 이 층을 떠나면 경로 시점으로(빈 3D 를 남기지 않음)
   useEffect(() => { if (!bot && (cam.view === 'rear' || cam.view === 'eye')) setCam({ view: 'tilt', follow: null, stopped: true }); }, [!!bot, cam.view]);   // eslint-disable-line react-hooks/exhaustive-deps

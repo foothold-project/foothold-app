@@ -6,9 +6,8 @@
 //  4 따라 볼 로봇: 임무를 맡은 로봇이 이 층에 있으면 그 로봇 · 없으면 이 층 첫 로봇 · 이 층에 아무도 없으면 null
 //  5 알약: 경로 → 뒤 2m → 로봇 시야 → 뒤 2m · 글 = 지금 보는 쪽
 //  6 실시간 자리: 같은 층이면 실시간 · 다른 층 · 자리 없음이면 목록 자리 · speed > 0.05 = 걷기
-//  7 첫 뒤 2m 카메라 방향(mai 04:50): 서 있으면 경로 다음 지점 쪽 · 걷는 중이면 로봇 방향 · 다음 지점 = 가장 가까운 점부터 1.5 m 넘는 첫 점
 import { describe, expect, it } from 'vitest';
-import { BOT_CAM, camHead, nextAim, eyeKey, eyeStep, liveBot, posOfZ, rearShot } from '../screens/missionsu6map3d';
+import { BOT_CAM, eyeKey, eyeStep, liveBot, posOfZ, rearShot } from '../screens/missionsu6map3d';
 import { CAM_LABEL, camBot, camNext } from '../screens/missionsu6';
 import type { Robot } from '../fake';
 
@@ -51,15 +50,5 @@ describe('임무 지도 로봇 시점', () => {
     expect(liveBot(base, st('F1', null, 0), true)).toMatchObject({ x: 1, y: 2 });
     expect(liveBot(base, st('F1', 7, 0.3), false).walk).toBe(false);
     expect(liveBot(base, null, false)).toMatchObject({ x: 1, y: 2, q: null });
-  });
-  it('7 첫 뒤 2m 카메라 방향', () => {
-    const path = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }];
-    expect(nextAim(path, { x: 10.5, y: 0.5 })).toEqual({ x: 10, y: 10 });
-    expect(nextAim(path, { x: -3, y: 0 })).toEqual({ x: 0, y: 0 });
-    expect(nextAim(path, { x: 0, y: 10.2 })).toEqual({ x: 0, y: 10 });
-    expect(nextAim([], { x: 0, y: 0 })).toBeNull();
-    near(camHead({ x: 0, y: 0, yaw: 0 }, { x: 0, y: 5 }), Math.PI / 2);
-    near(camHead({ x: 0, y: 0, yaw: 0.3, walk: true }, { x: 0, y: 5 }), 0.3);
-    near(camHead({ x: 0, y: 0, yaw: 0.3 }, null), 0.3);
   });
 });
