@@ -520,7 +520,7 @@ class Tiles {
       else if (v.rot0 != null) { const d = p ? heldAz(p.rot, v.rot0) : 0; v.rot0 = null; if (d) { look.bake?.(d); orb = { ...(orb ?? ORBIT0), az: (orb ?? ORBIT0).az + d }; } }
       if (orb && orb !== ORBIT0) { const o = orbitCam({ cam: this.cam.position.clone(), look: new THREE.Vector3(0, ty, 0) }, orb); this.cam.position.copy(o.cam); this.cam.lookAt(o.look); }
       if (!calm && look.fly != null && now - look.fly < FLY_MS) { const f = flyCam((now - look.fly) / FLY_MS, this.cam.position.clone(), new THREE.Vector3(0, ty, 0)); this.cam.position.copy(f.at); this.cam.lookAt(f.look); }
-      this.gm.uniforms.col.value.setHex(look.cyber ? SIM : 0x00c389).lerp(new THREE.Color(0xffffff), 0.4);
+      this.gm.uniforms.col.value.setHex(look.cyber && !look.driveLight ? SIM : 0x00c389).lerp(new THREE.Color(0xffffff), 0.4);   /* 로봇 탭(driveLight)은 바닥 한 꼴(팀장 12/03 04:55 · 관제 타일 시뮬 칸은 그대로) */
       this.gm.uniforms.off.value = p ? -p.travel : look.walk ? -this.t * 0.45 : 0;   // 자리가 있으면 실제로 간 거리만큼, 없으면 시안 걷기 흐름
       if (b) {
         this.paint(b, look, driveEnvironment(light, look.driveLight));
