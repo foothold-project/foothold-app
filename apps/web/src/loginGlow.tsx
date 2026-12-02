@@ -121,7 +121,8 @@ function routeToCard(route: SVGSVGElement, card: HTMLElement, phone: boolean, li
       svg(dot, 'circle', { cx: x, cy, r: phone ? 2.1 : 2.25, class: 'route-core' });
     }
     if (contact) return { dot, contact, peak: arrival + 35, rise: 35, fade: light ? 90 : 120 };
-    return { dot, contact, peak: 140 + hop * i, rise: light ? 28 : 55, fade: light ? Math.min(hop * 1.3, 165) : 155 };
+    // 밝음: 발자국이 하나씩 찍히고 한동안 남아 카드 쪽으로 다가오는 자국이 보이게(12/03 장부 D1 · 전에는 0.07 초만 켜져 안 보였음).
+    return { dot, contact, peak: 140 + hop * i, rise: light ? 28 : 55, fade: light ? 900 : 155 };
   });
 }
 
