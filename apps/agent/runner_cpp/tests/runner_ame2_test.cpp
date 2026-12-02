@@ -383,6 +383,15 @@ void app_key_ame2() {
     send("\"vx\":0.4,\"vy\":0,\"wz\":0");
     for (int i = 0; i < 5; ++i) step();
     check(!r.ame2.jobs.empty() && r.ame2.jobs.back().cmds[0] > 0, "fresh app velocity resumes without release");
+    // 12/02 jbundle-ame2-1202: the agent maps this refusal to GAIT_MOVING and keeps the AME-2 chip.
+    send("\"key\":\"START+UP\",\"action\":\"StartPolicy\",\"request_id\":\"moving-start\"");
+    acks = step();
+    check(acks.size() == 1 && std::string(acks[0].result) == "IGNORED" &&
+              ack_json(acks[0]).find("\"reason\":\"not_stopped\"") != std::string::npos &&
+              ack_json(acks[0]).find("\"policy\":\"ame2\"") != std::string::npos &&
+              r.runner.policy_kind() == PolicyKind::ame2,
+          "app START key while AME-2 moves: IGNORED not_stopped, policy ame2: " +
+              (acks.empty() ? std::string() : ack_json(acks[0])));
     send("\"key\":\"START+UP\",\"action\":\"StandUp\",\"request_id\":\"already-standing\"");
     acks = step();
     check(acks.size() == 1 && std::string(acks[0].result) == "IGNORED" && r.runner.policy_kind() == PolicyKind::ame2,

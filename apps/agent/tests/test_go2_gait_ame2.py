@@ -109,3 +109,63 @@ def test_factory_ame2_holds_drive_and_needs_a_fresh_neutral(tmp_path, monkeypatc
     sink.gait.cancel()   # 넘김이 끝남
     assert sink.movement_reason(neutral=False) == '조종 막대에서 손을 한 번 뗀 뒤 다시 조종해 주세요'
     assert sink.movement_reason(neutral=True) is None
+
+
+# ---- 12/02 묶음 jbundle-ame2-1202: 실행기 안 START <-> AME-2 바로 바꾸기 (순정 Classic 을 거치지 않음) ----
+
+def low_level(tmp_path, monkeypatch, runner, policy):
+    r = start_rig(tmp_path, monkeypatch, runner.port, runner)[1]
+    sink = r[1]
+    sink.drain(); runner.serve(policy=policy); sink.drain()
+    return r
+
+
+def test_start_ame2_start_round_trip_sends_one_key_each_way(tmp_path, monkeypatch, runner):
+    _, sink, _, _, session, _, _, frame = low_level(tmp_path, monkeypatch, runner, 'start')
+    assert session._state()['gait'] == dict(gait='start', available=['classic', 'sport', 'start', 'ame2'])
+    seen = []
+    for target, before, rid in (('ame2', 'start', 'r1'), ('start', 'ame2', 'r2')):
+        gait(frame, target, request_id=rid)
+        seen.append(result(sink))
+        runner.serve(policy=before); sink.drain()
+        seen.append(result(sink))
+        assert session._state()['gait']['gait'] == before   # 실행기가 새 정책을 말하기 전에는 칩을 바꾸지 않는다
+        runner.serve(policy=target); sink.drain(); session._state()
+        seen.append(result(sink))
+        assert session._state()['gait']['gait'] == target
+    assert [(k['key'], k['action'], k['request_id']) for k in runner.keys] == [
+        ('START+DOWN', 'Ame2Policy', 'r1'), ('START+UP', 'StartPolicy', 'r2')]
+    assert seen == [('RUNNING', 'RUNNER_SENT'), ('RUNNING', 'RUNNER_STARTED'), ('SUCCEEDED', 'OK')] * 2
+
+
+@pytest.mark.parametrize('current,target,reason,code', [
+    ('start', 'ame2', 'not_stopped', 'GAIT_MOVING'), ('ame2', 'start', 'not_stopped', 'GAIT_MOVING'),
+    ('start', 'ame2', 'map_stale', 'GAIT_NOT_READY'), ('start', 'ame2', 'pose_stale', 'GAIT_NOT_READY'),
+    ('ame2', 'start', 'depth_stale', 'GAIT_NOT_READY'), ('start', 'ame2', 'remote', 'GAIT_BUSY'),
+])
+def test_low_level_switch_refused_by_runner_keeps_policy(tmp_path, monkeypatch, runner, current, target, reason, code):
+    _, sink, _, _, session, _, _, frame = low_level(tmp_path, monkeypatch, runner, current)
+    gait(frame, target, request_id='x')
+    runner.serve(policy=current, key_result='IGNORED', reason=reason); sink.drain()
+    assert result(sink) == ('REJECTED', code) and sink.gait.pending is None and len(runner.keys) == 1
+    assert session._state()['gait']['gait'] == current
+
+
+def test_low_level_switch_without_new_policy_times_out(tmp_path, monkeypatch, runner):
+    from foothold_agent.go2_direct.gait import DEADLINE_S
+    clock, sink, _, _, session, _, _, frame = low_level(tmp_path, monkeypatch, runner, 'start')
+    gait(frame, 'ame2', request_id='t')
+    runner.serve(policy='start'); sink.drain()
+    assert result(sink) == ('RUNNING', 'RUNNER_STARTED')
+    clock.value += DEADLINE_S + .1
+    runner.serve(policy='start', wait=False); sink.drain(); session._state()
+    assert result(sink) == ('FAILED', 'GAIT_TIMEOUT') and session._state()['gait']['gait'] == 'start'
+
+
+def test_low_level_ame2_off_without_flag_sends_no_key(tmp_path, monkeypatch, runner):
+    monkeypatch.delenv('FH_AME2_ENABLED')
+    _, sink, _, _, session, _, _, frame = low_level(tmp_path, monkeypatch, runner, 'start')
+    assert 'ame2' not in session._state()['gait']['available']
+    gait(frame, 'ame2', request_id='off')
+    runner.serve(policy='start', wait=False)
+    assert result(sink) == ('REJECTED', 'GAIT_NOT_READY') and not runner.keys
