@@ -64,11 +64,15 @@ posture = createPosture(world.mj, sim, { onPhys: addVitals });
 const POSTURE_ACTIONS = ['stand_down', 'stand_up', 'halt'];
 let resetPending = false, episode = 0, stopRequested = true, resetting = false, cmd = Z, cmdAt = -Infinity, simBase = 0, lastApplied = Z;
 let lastStateT = -Infinity;
+// 찍은 목표 (AME-2, 부모 mujoco_bridge/goal.py): 부모가 정책 걸음마다 보낸다. 살아 있는 0 아닌 cmd (Core · 잠금 · TTL 을 지난 운반 값)
+// 가 같이 있을 때만 정책 입력을 ame2WorldGoal 로 바꾼다. STOP · 리셋 · 지움 · CMD_TTL_S 넘게 안 옴이면 쓰지 않는다.
+let goal = null, goalAt = -Infinity;
+const validGoal = (m) => [m.x, m.y, m.yaw].every((v) => typeof v === 'number' && Number.isFinite(v)) && Math.abs(m.x) <= 1e4 && Math.abs(m.y) <= 1e4 && Math.abs(m.yaw) <= 2 * Math.PI;
 
 const now = () => performance.now() / 1000;
 const policyRate = createRate(); // D6: 실제로 끝난 정책 걸음 (벽시계) 만 센다
 const warn = (code, detail) => process.stderr.write(JSON.stringify({ error: code, ...(detail ? { detail } : {}) }) + '\n');
-const stop = () => { stopRequested = true; cmd = Z; sim.cmd = world.command(Z); posture.cancelAction('STOPPED'); };
+const stop = () => { stopRequested = true; cmd = Z; goal = null; sim.cmd = world.command(Z); posture.cancelAction('STOPPED'); };
 // 빈 배터리 · 충전 중 (S16, vitals.mjs CHARGER): 움직이지 않는다. 이동 명령 0 · 서 있으면 엎드리기 · 일어서기 받지 않음.
 // 실기 Go2 X 도 켠 채 충전되지 않고 (배터리를 빼서 충전), 다 쓰면 꺼진다. 실행 거절 (BATTERY_EMPTY · BATTERY_CHARGING) 은 부모.
 const powerless = () => vitals.charging() || vitals.empty();
@@ -92,6 +96,8 @@ function onLine(line) {
   else if (kind === 'charge' && m.on === true && Number.isFinite(m.for_s) && m.for_s > 0) {
     chargeUntil = now() + m.for_s; vitals.setCharging(true); if (Number.isInteger(m.seq)) chargeAck = m.seq;
   }
+  else if (kind === 'goal' && m.clear === true) goal = null;
+  else if (kind === 'goal' && validGoal(m)) { if (!stopRequested && !resetting) { goal = { x: m.x, y: m.y, yaw: m.yaw }; goalAt = now(); } }
   else if (kind === 'resume') { if (!resetting) { stopRequested = false; cmd = Z; cmdAt = -Infinity; } }
   else if (kind === 'action' && isStockAction(m.action) && typeof m.request_id === 'string'
            && m.request_id.length > 0 && m.request_id.length <= 128) {
@@ -225,6 +231,7 @@ const loop = setInterval(async () => {
       const use = posture.command(applied, world.upright(), live);
       if (!posture.policy) { sim.cmd = world.command(Z); lastApplied = Z; posture.tick(); continue; } // 반듯이 서기 · 옮기는 중 · 엎드림
       sim.cmd = world.command(use); lastApplied = use; // AME-2 는 몸통 속도를 가까운 목표로 (world.mjs makeAme2Command)
+      if (goal && world.goalCommand && live && use.some((v) => v !== 0) && now() - goalAt <= CMD_TTL_S) sim.cmd = world.goalCommand(goal);
       const t0 = performance.now();
       if (await sim.step() !== false) policyRate.add(now()); // 취소된 걸음 (엎드리기 · 리셋) 은 세지 않는다
       if (stats) stats.add(performance.now() - t0);

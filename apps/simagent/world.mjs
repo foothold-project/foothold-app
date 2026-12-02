@@ -10,7 +10,7 @@ import { createSim, ISAAC_LIKE } from '../../mobile/sim/sim.js';
 import { decodeMap } from '../../mobile/sim/lidar.js';
 import { POLICY_MODES } from '../../mobile/sim/policy-modes.js';
 import { loadOnnxPolicy, withPolicyState } from '../../mobile/sim/policy-onnx.js';
-import { ame2Joystick } from '../../mobile/sim/ame2-adapter.js';
+import { ame2Joystick, ame2WorldGoal } from '../../mobile/sim/ame2-adapter.js';
 import { MapSwitch, MAP_SWITCH_LIMITS_S } from './map-switch.mjs';
 
 // 결과 서버 시뮬은 START 정책만 쓴다. policy_v2 (nvidia-demo) 는 쓰지 않는다.
@@ -175,10 +175,12 @@ export async function loadWorld({ simSrc, mapId, seed = 0, policyDir = process.e
   const toAme2 = ame2 ? makeAme2Command() : null;
   /** 정책에 넣을 명령: START 는 몸통 속도 그대로, AME-2 는 가까운 목표 (지금 몸 yaw 기준이라 정책 걸음마다 다시) */
   const command = (v) => (toAme2 ? toAme2(v, sim.d.qpos) : v.slice());
+  /** 찍은 목표 (부모 mujoco_bridge/goal.py 의 'goal' 줄): AME-2 만, 세계 경유점 · 방향을 정책 걸음마다 지금 몸 기준으로 (예전 앱 runner 와 같은 ame2WorldGoal) */
+  const goalCommand = ame2 ? (g) => ame2WorldGoal(sim.d.qpos, g, g.yaw) : null;
 
   return {
     mj, sim, map, spawn, mapEvents,
-    command, kind,
+    command, goalCommand, kind,
     policy: { model: pick.model, file: pick.file, sha256: sha, startMap,
       ...(auto ? { files: { off: picks.off.file, reconstruction: picks.reconstruction.file }, sha256s: shas } : {}),
       get map() { return auto ? ms.mode : startMap; } },
