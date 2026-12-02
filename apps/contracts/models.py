@@ -4996,6 +4996,16 @@ class PairingPaired(Contract):
     agent_ws_url: str
 
 
+class NearbyWifiNetwork(Contract):
+    ssid: str
+    signal: int = Field(ge=0, le=100)
+    locked: bool
+
+
+class NearbyWifiNetworks(Contract):
+    items: list[NearbyWifiNetwork]
+
+
 # u08 phone-shown QR pairing. QR text is `foothold-offer:<code>`; the phone never
 # receives a poll secret or robot key. The robot claims with the code it read and
 # its serial, then uses the existing poll path; the phone confirms the read serial.

@@ -19,6 +19,7 @@ from .event_messages import render
 from .robots import robot_object
 from .scenario_targets import site_purposes
 from .security import digest, token
+from .wifi_scan import nearby_wifi
 
 TTL = timedelta(minutes=10)
 OFFER_TTL = timedelta(minutes=5)
@@ -122,6 +123,11 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
         if user.role not in ('OPERATOR', 'ORG_ADMIN'):
             fail(403, 'FORBIDDEN', '담당 운영자나 총괄만 로봇을 연결할 수 있습니다.')
         return user
+
+    @app.get(prefix + '/pairing/wifi-networks', response_model=C.NearbyWifiNetworks)
+    def wifi_networks(auth: Identity):
+        operator(auth)
+        return C.NearbyWifiNetworks(items=nearby_wifi())
 
     def rate(db, request, lane, user=None):
         at = now()

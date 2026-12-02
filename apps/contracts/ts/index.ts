@@ -3250,6 +3250,16 @@ export interface MissionWrite {
   steps: MissionStep[];
 }
 
+export interface NearbyWifiNetwork {
+  ssid: string;
+  signal: number;
+  locked: boolean;
+}
+
+export interface NearbyWifiNetworks {
+  items: NearbyWifiNetwork[];
+}
+
 export interface Notification {
   id: string;
   event_id: string | null;
