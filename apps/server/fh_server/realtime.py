@@ -1700,7 +1700,7 @@ class Realtime:
         peer = self.agents.get(rid)
         if peer is not None and peer.simulation:
             peer.robot_speed_cap = value
-            self.put_limits(rid, peer)
+            Realtime.put_limits(self, rid, peer)  # class call: test stand-ins carry only speed_cap fields
 
     # 감속 구역 (12/03): a simulation run whose route touches a SLOW zone runs under that zone's speed.
     # The agent caps planar output with t='limits' (safety.core speed_cap), so the run's cap is the lower
