@@ -41,8 +41,14 @@ const JOB_IC = {
   WAIT: <><path d="M5 22h14" /><path d="M5 2h14" /><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22" /><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2" /></>,
   SENSOR_LOG: <><path d="m12 14 4-4" /><path d="M3.34 19a10 10 0 1 1 17.32 0" /></>,
   OPERATOR_CONFIRM: <><path d="M10.268 21a2 2 0 0 0 3.464 0" /><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" /></>,
+  /** 걷기 모드 바꾸기(임무 설계 3 차): 발자국 둘 */
+  GAIT_SWITCH: <><path d="M4 16v-2.38C4 11.5 2.97 10.5 3 8c.03-2.72 1.49-6 4.5-6C9.37 2 10 3.8 10 5.5c0 3.11-2 5.66-2 8.68V16a2 2 0 1 1-4 0Z" /><path d="M20 20v-2.38c0-2.12 1.03-3.12 1-5.62-.03-2.72-1.49-6-4.5-6C14.63 6 14 7.8 14 9.5c0 3.11 2 5.66 2 8.68V20a2 2 0 1 0 4 0Z" /></>,
+  /** 가스 측정(상위 · 가상 값): 시안 「가스 점검」 자리 그림 그대로 */
+  GAS_MEASURE: <><path d="M12.8 19.6A2 2 0 1 0 14 16H2" /><path d="M17.5 8a2.5 2.5 0 1 1 2 4H2" /><path d="M9.8 4.4A2 2 0 1 1 11 8H2" /></>,
 } as const;
-const jobIc = (m?: Mission) => (m?.steps[0] ? JOB_IC[m.steps[0].action] ?? IC.check : IC.arrow);
+/** 할 일 그림: 앞의 걷기 모드 바꾸기는 준비 단계라 건너뛰고 첫 일로 고른다(바꾸기만 있으면 발자국) */
+const firstJob = (m?: Mission) => m?.steps.find((s) => s.action !== 'GAIT_SWITCH') ?? m?.steps[0];
+const jobIc = (m?: Mission) => { const s = firstJob(m); return s ? JOB_IC[s.action] ?? IC.check : IC.arrow; };
 /** 시안 끝 줄 이름: 돌아오기 = 「돌아옴」 */
 const endName = (m?: string | null) => (m === 'RETURN_TO_START' ? '돌아옴' : FINISH[(m ?? 'STAY') as keyof typeof FINISH]);
 const leave = (m?: Mission) => (m ? (m.steps.length ? m.steps.map((s) => ACT[s.action] ?? s.action).join(' · ') : '머무르기만') : '임무 정보를 받지 못함');
@@ -53,30 +59,33 @@ const drag = (e: Edit, i: number) => ({ draggable: !e.ro, onDragStart: (ev: Drag
   onDragOver: (ev: DragEvent) => ev.preventDefault(), onDrop: (ev: DragEvent) => { ev.preventDefault(); const f = Number(ev.dataTransfer.getData('text/plain')); if (Number.isInteger(f)) move(e, f, i); } });
 
 /** 할 일 종류 대응표 (한 곳): 지점 → mission_id → Mission.steps[0].action, 지점 wait_s.
- *  이동 = 단계 없음 · 대기 = WAIT 또는 지점 wait_s · 기록 = SENSOR_LOG(params.device). 온도 · 게이지 · 가스는 서버 ActionKey 에 아직 없어 자리만(꺼짐 · 「서버 준비 중」) */
+ *  이동 = 단계 없음 · 대기 = WAIT 또는 지점 wait_s · 기록 = SENSOR_LOG(params.device). 온도 · 게이지는 서버 ActionKey 에 아직 없어 자리만(꺼짐 · 「서버 준비 중」).
+ *  가스 = GAS_MEASURE (상위 · 가상 값, 12/02). 걷기 모드 바꾸기(GAIT_SWITCH)는 둥근 차림 여덟 칸 밖(menu: false) · 그 단계만 있는 임무의 종류 이름 · 그림 */
 export const KINDS = [
   { k: 'MOVE', label: '여기로 가기', action: null },
   { k: 'GAUGE_READ', label: '게이지 읽기', soon: true },
   { k: 'TEMP_READ', label: '온도 측정', soon: true },
-  { k: 'GAS_READ', label: '가스 점검', soon: true },
+  { k: 'GAS_READ', label: '가스 측정', action: 'GAS_MEASURE' },
   { k: 'PHOTO', label: '사진', action: 'PHOTO' },
   { k: 'WAIT', label: '기다리기', action: 'WAIT' },
   { k: 'OPERATOR_CONFIRM', label: '사람 확인', action: 'OPERATOR_CONFIRM' },
   { k: 'SENSOR_LOG', label: '기록', action: 'SENSOR_LOG' },
+  { k: 'GAIT', label: '걷기 모드 바꾸기', action: 'GAIT_SWITCH', menu: false },
 ] as const;
+const MENU = KINDS.filter((x) => !('menu' in x));
 export type Kind = (typeof KINDS)[number]['k'] | 'UNKNOWN';
 export const SOON = '서버 준비 중', UNKNOWN_KIND = '알 수 없는 일';
 /** 종류 그림 (IC 는 missionsu6 과 서로 부르는 모듈이라 쓸 때 읽는다) */
 const kindIc = (k: Kind): ReactNode => ({
-  MOVE: IC.arrow, PHOTO: JOB_IC.PHOTO, WAIT: JOB_IC.WAIT, OPERATOR_CONFIRM: JOB_IC.OPERATOR_CONFIRM, SENSOR_LOG: IC.doc, GAUGE_READ: JOB_IC.SENSOR_LOG,
+  MOVE: IC.arrow, PHOTO: JOB_IC.PHOTO, WAIT: JOB_IC.WAIT, OPERATOR_CONFIRM: JOB_IC.OPERATOR_CONFIRM, SENSOR_LOG: IC.doc, GAUGE_READ: JOB_IC.SENSOR_LOG, GAIT: JOB_IC.GAIT_SWITCH,
   TEMP_READ: <path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z" />,
-  GAS_READ: <><path d="M12.8 19.6A2 2 0 1 0 14 16H2" /><path d="M17.5 8a2.5 2.5 0 1 1 2 4H2" /><path d="M9.8 4.4A2 2 0 1 1 11 8H2" /></>,
+  GAS_READ: JOB_IC.GAS_MEASURE,
   UNKNOWN: IC.warn,
 } as Record<Kind, ReactNode>)[k];
 /** 임무 하나의 종류(첫 단계). 모르는 action = 알 수 없는 일 */
 export const missionKind = (m?: Mission | null): Kind => {
   if (!m) return 'UNKNOWN';
-  const a = m.steps[0]?.action as string | undefined;
+  const a = firstJob(m)?.action as string | undefined;
   if (!a) return 'MOVE';
   return (KINDS.find((x) => 'action' in x && x.action === a)?.k as Kind | undefined) ?? 'UNKNOWN';
 };
@@ -97,8 +106,8 @@ export function Radial({ at, jobs, cur, pick, close }: { at: [number, number]; j
     <div style={{ position: 'absolute', inset: 0, borderRadius: '50%', background: 'radial-gradient(circle,rgba(12,15,20,.55),rgba(12,15,20,.25) 60%,rgba(12,15,20,0) 72%)' }} onClick={close} />
     <div style={{ position: 'absolute', left: `${C - 9}px`, top: `${C - 9}px`, width: '18px', height: '18px', borderRadius: '50%', background: '#fff', border: '3px solid #00c389', boxShadow: '0 0 0 6px rgba(0,195,137,.3)' }} />
     {cur === 'UNKNOWN' && <span className="g dk pill" style={{ left: `${C - 60}px`, top: `${C + 18}px`, height: '26px', fontSize: '12px' }} data-radial-cur>{UNKNOWN_KIND}</span>}
-    {KINDS.map((x, n) => {
-      const t = (n / KINDS.length) * 2 * Math.PI, m = 'soon' in x ? undefined : of(x.k), on = cur === x.k;
+    {MENU.map((x, n) => {
+      const t = (n / MENU.length) * 2 * Math.PI, m = 'soon' in x ? undefined : of(x.k), on = cur === x.k;
       const why = 'soon' in x ? SOON : !m ? '이 종류의 임무가 아직 없습니다' : undefined;
       return <button key={x.k} type="button" role="menuitem" className={`g${on ? ' wsel' : ''}`} data-radial-kind={x.k} data-soon={'soon' in x || undefined} aria-disabled={why ? 'true' : undefined} aria-pressed={cur ? on : undefined} title={why ?? m!.name}
         onClick={() => { if (m) pick(m); }}

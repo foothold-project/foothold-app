@@ -21,7 +21,7 @@ export function check(t: Tree) {
   return treePoints(t).length ? '' : '순찰 지점이 하나도 없습니다 · 시뮬은 지점 없는 임무를 받지 않습니다.';
 }
 
-const NO_SIM: Record<string, string> = { OPERATOR_CONFIRM: '운영자 확인', SENSOR_LOG: '센서 값 기록' };
+const NO_SIM: Record<string, string> = { OPERATOR_CONFIRM: '운영자 확인', SENSOR_LOG: '센서 값 기록', GAIT_SWITCH: '걷기 모드 바꾸기', GAS_MEASURE: '가스 측정' };
 /** 서버 시나리오 → 나무. 지점마다 goto(좌표 그대로 — 층 지도 좌표 = 시뮬 좌표일 때만 부른다) + 그 지점 임무(사진 → photo, 대기 → wait), 끝 = return_home·goto.
  *  시뮬이 못 하는 일(운영자 확인·센서 기록·120초 넘는 대기)·내용을 모르는 임무(옛 판·목록에 없음)면 이유 문자열. yaw 는 버린다(bt.js goto 는 x·y 만) */
 export function scenarioTree(s: ScenarioWrite, missions: Mission[]): Tree | string {
