@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 from typing import get_args
 import pytest
+from pydantic import TypeAdapter, ValidationError
 from apps.contracts import models as C
 
 LOWLEVEL = set(get_args(C.LowlevelAction))
@@ -29,6 +30,23 @@ def test_generated_schema_is_the_same_list():
     assert query['enum'] == ['CheckMode', 'AutoRecoveryGet'] and not set(query['enum']) & LOWLEVEL
     control = json.loads((Path(C.__file__).parent / 'schema' / 'ControlMode.json').read_text())
     assert control['enum'] == ['FACTORY', 'LOWLEVEL']
+
+
+@pytest.mark.parametrize('action', ['Stretch', 'Hello', 'Heart', 'Greet'])
+def test_voice_action_uses_the_button_name(action):
+    assert action in LOWLEVEL
+    for command in (C.VoiceCommand, C.VoiceBodyCommand):
+        assert TypeAdapter(command).validate_python(action) == action
+    assert C.VoiceResult(transcript=action, command=action, action=action).action == action
+
+
+@pytest.mark.parametrize('action', ['Dance1', 'Dance2', 'FrontJump', 'FreeJump', 'Scrape', 'Damp'])
+def test_other_actions_are_rejected_in_voice_contract(action):
+    for command in (C.VoiceCommand, C.VoiceBodyCommand):
+        with pytest.raises(ValidationError):
+            TypeAdapter(command).validate_python(action)
+    with pytest.raises(ValidationError):
+        C.VoiceResult(transcript=action, command=None, action=action)
 
 
 @pytest.mark.skipif(not TABLE.is_file(), reason='동작표 원본은 이 기기에만 있음')

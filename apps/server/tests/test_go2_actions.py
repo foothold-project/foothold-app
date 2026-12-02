@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from apps.contracts import models as C
 from apps.server.fh_server.models import Event
 from apps.server.fh_server.leases import LeaseError
+from apps.server.fh_server.voice import result
 from .test_server_drive import trial
 from .test_server_drive_flag_stop import relay
 from .test_posture import prepare
@@ -81,6 +82,35 @@ def prepared(relay):
     realtime.queue_audit = lambda effect: records.append(effect) or True
     msg = C.ScreenAction(t='action', id='request', robot=rid, lease_id=posture.lease_id, action='Hello')
     return realtime, rid, peer, actor, msg, records
+
+
+@pytest.mark.parametrize('action', ['Stretch', 'Hello', 'Heart', 'Greet'])
+@pytest.mark.parametrize(('control', 'posture', 'applied', 'blocked'), [
+    ('LOWLEVEL', 'STANDING', [0, 0, 0], None),
+    ('LOWLEVEL', 'SITTING', [0, 0, 0], 'WRONG_POSTURE'),
+    ('LOWLEVEL', 'STANDING', [.1, 0, 0], 'ACTION_MOVING'),
+    ('FACTORY', 'STANDING', [0, 0, 0], None),
+])
+def test_voice_action_uses_button_gate(relay, action, control, posture, applied, blocked):
+    realtime, rid, peer, actor, button, records = prepared(relay)
+    peer.state.update(control=control, posture={'state': posture}, applied=applied)
+    voice = result(action, action)
+    assert voice.action == action
+    assert voice.drive is voice.posture is voice.run_op is None
+    if action == 'Greet' and control == 'FACTORY':
+        blocked = 'FACTORY_UNSUPPORTED'
+
+    for request_id, name in (('button', action), ('voice', voice.action)):
+        req = C.ScreenAction(t='action', id=request_id, robot=rid, lease_id=button.lease_id, action=name)
+        if blocked:
+            with pytest.raises(LeaseError) as exc:
+                realtime.send_action(rid, actor, req)
+            assert exc.value.code == blocked
+            assert peer.queue.empty() and not records
+        else:
+            realtime.send_action(rid, actor, req)
+            sent = peer.queue.get_nowait()
+            assert (sent['request_id'], sent['action']) == (request_id, action)
 
 
 SHARED_GATES = ('connection', 'lease', 'changed', 'auth', 'owner', 'stale', 'applied', 'input', 'audit')

@@ -55,6 +55,10 @@ WORDS = {
     # 이 말이 정확히 그 자세다. 앉아 는 지금처럼 stand_down (Go2 Sit 동작은 아직 잇지 않음) · 몸에 닿는 길은 둘이 같다.
     'lie_down': ('엎드려', '엎드리세요', '엎드리'),
     'stand': ('일어나', '일어나세요', '일어서', '일어서세요'),
+    'Stretch': ('기지개', '기지개켜', '기지개펴'),
+    'Hello': ('악수',),
+    'Heart': ('하트',),
+    'Greet': ('인사',),
     'status': ('상태', '상태알려', '상태보고', '상태말해'),  # 몸 명령 없음: 말로 상태만
     # 18:59 OWNER-1859 「Hey Foothold, QR 등록」: 몸 명령 없음. 로봇 마이크면 에이전트가 QR 읽기 대기를 켠다.
     'pair_qr': ('QR등록', 'qr등록', 'Qr등록', '큐알등록', '큐아르등록'),
@@ -62,7 +66,7 @@ WORDS = {
 ENDINGS = ('', '해', '해요', '해줘', '해주세요', '하세요', '하라', '요', '줘', '주세요')
 PHRASES = {phrase + ending: name for name, phrases in WORDS.items() if name != 'stop'
            for phrase in phrases for ending in ENDINGS}
-PROMPT = '전진, 후진, 왼쪽, 오른쪽, 돌아, 멈춰, 정지, 재개, 복귀, 앉아, 엎드려, 일어나, 상태 알려줘, QR 등록.'
+PROMPT = '전진, 후진, 왼쪽, 오른쪽, 돌아, 멈춰, 정지, 재개, 복귀, 앉아, 엎드려, 일어나, 기지개 켜, 악수, 하트, 인사해, 상태 알려줘, QR 등록.'
 
 
 def parse(text):
@@ -80,7 +84,8 @@ def result(transcript, command, stop_delivered=None):
         stop_delivered=stop_delivered if command == 'stop' else None,
         drive=C.VoiceDrive(axes=drive[0], duration_s=drive[1]) if drive else None,
         run_op=command if command in ('resume', 'return') else None,
-        posture={'sit': 'stand_down', 'lie_down': 'stand_down', 'stand': 'stand_up'}.get(command))
+        posture={'sit': 'stand_down', 'lie_down': 'stand_down', 'stand': 'stand_up'}.get(command),
+        action=command if command in C.VOICE_ACTIONS else None)
 
 
 class Unavailable(Exception):

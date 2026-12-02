@@ -18,7 +18,8 @@ from .wake import STOP_WORDS, Flow, Segmenter, stop_said
 log = logging.getLogger('foothold.voice')
 REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupported': 'refused',
          'held': 'refused', 'run_active': 'refused', 'latched': 'refused', 'interrupted': 'stopped',
-         'refused': 'refused', 'stale': 'refused', 'qr_wait': 'refused'}  # qr_wait: 대기만 켬, QR 은 앱 로봇 추가 화면에서 읽기 (reviewer U4 · 6e0fd39c)
+         'refused': 'refused', 'stale': 'refused', 'qr_wait': 'refused', 'no_lease': 'refused',
+         'server_error': 'error'}  # qr_wait: 대기만 켬, QR 은 앱 로봇 추가 화면에서 읽기 (reviewer U4 · 6e0fd39c)
 
 
 class Local:
@@ -99,7 +100,8 @@ class Runner:
         outcome = self._on_loop(self.actor.execute(result, mark=mark, server_ms=round((self.now() - t0) * 1000)))
         self.log.append(('command', outcome))
         # 대답 소리: <한 일>-<명령>.wav → <한 일>.wav → 묶음 소리 (sound.Replies)
-        self.say(f'{outcome}-{result.get("command")}', outcome, REPLY.get(outcome, 'error'))
+        if outcome != 'sent':  # 화면의 접수 응답만 왔다. 동작 완료 소리는 화면의 실행 결과에 맡긴다.
+            self.say(f'{outcome}-{result.get("command")}', outcome, REPLY.get(outcome, 'error'))
         return outcome
 
     def feed(self, chunk):
@@ -180,13 +182,14 @@ def attach(hub, env, *, token, ws_url, loop=None, app_reply=None):
     origin = env.get('FOOTHOLD_VOICE_ORIGIN') or origin_from_ws(ws_url)
     local = Local(env.get('FOOTHOLD_VOICE_WAKE_MODEL', '/home/jay/data/models/faster-whisper-small'), names,
                   threads=int(env.get('FOOTHOLD_VOICE_THREADS', '2')))
-    actor = Actor(hub)
+    relay = Relay(origin, token)
+    actor = Actor(hub, forward=relay.command)
 
     def report(source, code):  # 소리 스레드 → Hub 루프 (본체 소리를 못 쓰면 앱에 까닭)
         loop.call_soon_threadsafe(actor.source, source, code)
     runner = Runner(make_io(env, report), Flow(local, names, now=time.monotonic,
                                                threshold=float(env.get('FOOTHOLD_VOICE_THRESHOLD', '0.75'))),
-                    Relay(origin, token), actor, loop, replies=sound.Replies(env.get('FOOTHOLD_VOICE_REPLIES')),
+                    relay, actor, loop, replies=sound.Replies(env.get('FOOTHOLD_VOICE_REPLIES')),
                     app_reply=app_reply)
     threading.Thread(target=runner.run, name='fh-voice', daemon=True).start()
     log.info('voice listening for %d name(s) via %s', len(names), env.get('FOOTHOLD_VOICE_IO', 'go2'))
