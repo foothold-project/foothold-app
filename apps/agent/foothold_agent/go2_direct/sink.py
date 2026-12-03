@@ -636,7 +636,7 @@ class Go2Sink:
         self.posture_result = dict(request_id=job['request_id'], action=job['action'],
             status=status, code=code, sdk_code=sdk_code)
         if status == 'FAILED':
-            if job.get('moved'):
+            if job.get('accepted'):
                 self._posture_stop_owed = True
             self._urgent = True
             self._stop_requested.set()
@@ -725,9 +725,13 @@ class Go2Sink:
                                 self._posture_finish('FAILED', 'POSTURE_CHANGED', None)
                                 raise PostureCancelled(method)
                         self._motion_inflight = True
-                        job['moved'] = True   # SDK 에 실제로 들어간 자세만 취소 뒤 StopMove 를 빚진다 (엎드린 몸에 헛 StopMove 금지)
+                        job['moved'] = True
                     try:
-                        return sdk()
+                        result = sdk()
+                        # SDK 가 받아들인 (0) 자세만 취소 뒤 StopMove 를 빚진다. 예외 · 거절은 몸에 닿았는지 모르므로 쉬는 자세
+                        # 생략 관문 (새 표본) 에 맡긴다: 래퍼가 Unitree 호출 전에 예외를 내도 엎드린 몸에 헛 StopMove 없음.
+                        job['accepted'] = type(result) is int and result == 0
+                        return result
                     finally:
                         self._motion_returned()
             started = time.monotonic()
@@ -743,8 +747,8 @@ class Go2Sink:
             code = None
         with self._lock:
             if self._posture is not job:
-                if job.get('moved'):
-                    # 호출이 돌아온 뒤 (자물쇠를 놓은 틈) 또는 입력 끊김 (_cancel_posture_now) 으로 취소됨: 자세가 나갔으니 정지
+                if job.get('accepted'):
+                    # 호출이 돌아온 뒤 (자물쇠를 놓은 틈) · 사람 STOP · 입력 끊김으로 취소됨: 자세가 나갔으니 정지
                     self._posture_stop_owed = True
                     self._urgent = True
                     self._stop_requested.set()

@@ -409,3 +409,19 @@ def test_handset_activity_cancels_posture_before_any_sdk_call():
         sink.drain(); sink.check_watchdog()
     assert sink.posture_result['code'] == 'REMOTE_ACTIVE'
     assert not normal.calls and not emergency.calls
+
+
+def test_posture_sdk_exception_on_lying_body_sends_no_stopmove():
+    # 래퍼가 Unitree 호출 전에 예외 (승인 기한 등): 몸에 닿았는지 모르는 자세는 StopMove 를 빚지지 않는다. 엎드린 채면
+    # 쉬는 자세 생략 관문이 정지를 생략한다 (12/03 엎드린 몸 StopMove 뒤 일어섬).
+    _, sink, normal, emergency, _, _, measured, frame = rig(0)
+    measured(0, body_height=.07)
+    def stand_up():
+        normal.calls.append(('StandUp', ()))
+        raise RuntimeError('approval expired')
+    normal.StandUp = stand_up
+    request(frame)
+    for _ in range(3):
+        sink.drain(); measured(0, body_height=.07); sink.check_watchdog()
+    assert sink.posture_result['code'] == 'SDK_REJECTED' and not sink._posture_stop_owed
+    assert ('StopMove', ()) not in normal.calls and ('StopMove', ()) not in emergency.calls
