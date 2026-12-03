@@ -140,8 +140,9 @@ def test_sim_and_demo_wire_stale_screen_keeps_holder(trial, seeded, monkeypatch,
 
 
 
+@pytest.mark.parametrize('probe', [True, False], ids=['rtt-agent', 'legacy-41073'])
 @pytest.mark.parametrize('kind,expected', [('screen', 'POLICY_STALE'), ('agent', 'ROBOT_AUTH_PENDING')])
-def test_goal_keeps_ping_during_auth_grace_then_gets_revocation(trial, seeded, monkeypatch, kind, expected):
+def test_goal_keeps_ping_during_auth_grace_then_gets_revocation(trial, seeded, monkeypatch, kind, expected, probe):
     from .test_realtime import state
 
     rid = str(seeded['robots']['mine'])
@@ -158,6 +159,9 @@ def test_goal_keeps_ping_during_auth_grace_then_gets_revocation(trial, seeded, m
                     while relay.agents[rid].state.get('latched') is not False:
                         await asyncio.sleep(.01)
             run(trial, ready)
+            if probe:   # 왕복을 재는 에이전트 (goal.auth 집행): ping 답에 순번을 싣는다. 옛 휠 41073e3a1 은 싣지 않는다
+                ag.send_json({'t': 'ping', 'ping_id': receive_open(ag, 'ping')['ping_id'], 'probe': 1})
+                assert receive_open(ag, 'rtt.echo')['probe'] == 1
             goal_id = str(uuid4())
             reply_goal = reply(ws, send(ws, 'goal', rid, lease_id=lease, goal_id=goal_id,
                                          frame='odom', map_version_id=None, floor_id=None, x=5, y=0, yaw=None))
@@ -190,13 +194,21 @@ def test_goal_keeps_ping_during_auth_grace_then_gets_revocation(trial, seeded, m
             # 0.5 초를 넘으면 맥박을 멈추고, 서버가 진행 목표를 바로 세운다 (goal.cancel STOP · 모든 에이전트, Codex 12/04 3 차).
             # 조종권은 3 초까지 그대로
             assert not relay.goal_motion_fresh(rid, relay.agents[rid])
-            # 팀장 12/04 02:42: 늦은 쪽 원인의 잠그지 않는 STOP 한 번 (사람 STOP 아님), goal.cancel 없음 · 목표 · 조종권 그대로
-            late = 'screen_policy_stale' if kind == 'screen' else 'agent_policy_stale'
             stop = receive_open(ag, None, predicate=lambda m: m['t'] in ('goal.cancel', 'lease', 'stop'))
-            assert stop['t'] == 'stop' and stop['cause'] == late, stop
+            if probe:
+                # 팀장 12/04 02:42: 늦은 쪽 원인의 잠그지 않는 STOP 한 번 (사람 STOP 아님), goal.cancel 없음 · 목표 · 조종권 그대로
+                late = 'screen_policy_stale' if kind == 'screen' else 'agent_policy_stale'
+                assert stop['t'] == 'stop' and stop['cause'] == late, stop
+                assert relay.goals[rid] == goal_id
+            else:
+                # Codex 9 차 반려 3: 옛 휠은 잠그지 않는 원인에 감속 (0.3 · 0.2 · 0.1 m/s) 을 거친다. 서버만 먼저 올려도
+                # 9dcbb13e6 과 같이 잠그는 원인 없는 STOP (옛 휠은 바로 0) 이 먼저, 바로 뒤 goal.cancel STOP, 목표 지움
+                assert stop['t'] == 'stop' and stop['cause'] == 'unknown', stop
+                cancel = receive_open(ag, None, predicate=lambda m: m['t'] in ('goal.cancel', 'lease', 'stop'))
+                assert cancel == {'t': 'goal.cancel', 'goal_id': goal_id, 'reason': 'STOP'}, cancel
+                assert rid not in relay.goals
             assert relay.clock() - started < 3
             assert relay.arbiter.robot(rid).holder.lease_id == lease
-            assert relay.goals[rid] == goal_id
             ag.send_json({'t': 'ping', 'ping_id': receive_open(ag, 'ping')['ping_id']})
             # 조종권은 남았지만 인증이 늦으니 새 목표 · 입력은 거절된다
             refused = reply(ws, send(ws, 'goal', rid, lease_id=lease, goal_id=str(uuid4()),

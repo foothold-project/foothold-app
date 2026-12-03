@@ -2006,10 +2006,20 @@ class Realtime:
         원인 (agent_policy_stale · screen_policy_stale, 잠금 아님) 으로 안전 전환 길 (밀린 움직임 · 맥박을 버리고 큐 앞) 을
         지나고, 목표 · 조종권은 그대로 둔다. 인증이 돌아오면 goal.auth 맥박이 다시 가고 에이전트는 그 목표를 이어 간다.
         늦은 동안 한 번만 보낸다 (goal_stale_stopped, 맥박이 다시 갈 때 지운다). 조종권은 REAL_AUTH_STALE_S 까지 둔다."""
+        record = self.arbiter.robots.get(rid)
+        if not peer.__dict__.get('goal_auth_agent'):
+            # 옛 에이전트 (Jetson 41073e3a1 · ping 답에 왕복 순번 probe 가 없다): 잠그지 않는 원인이면 감속을 거쳐
+            # 0.3 · 0.2 · 0.1 m/s 가 남고 목표도 버린다 (Codex 9 차 반려 3). 서버만 먼저 올려도 안전하게 9dcbb13e6 과 같이
+            # 원인 없는 STOP ('unknown', 옛 에이전트는 바로 0 · 잠금) 과 goal.cancel 을 보내고 목표를 지운다.
+            # 큐가 가득이면 goal.cancel 은 건너뛴다 (put 의 1013 닫기가 STOP 을 끊지 않게, Codex 7 차).
+            goal_id = self.goals.pop(rid)
+            self.apply(self.arbiter.stop(rid, record.holder.actor, cause='unknown'))
+            if not peer.queue.full():
+                self.put(peer, C.AgentGoalCancel(goal_id=goal_id, reason='STOP').model_dump(mode='json'))
+            return
         if peer.__dict__.get('goal_stale_stopped'):
             return
         peer.goal_stale_stopped = True
-        record = self.arbiter.robots.get(rid)
         cause = 'agent_policy_stale' if self.clock() - peer.auth_checked > .5 else 'screen_policy_stale'
         self.apply(self.arbiter.stop(rid, record.holder.actor, cause=cause))
 
@@ -3799,6 +3809,9 @@ class Realtime:
                     sent = peer.ping_challenges.get(msg.ping_id)
                     self.accept_ping(peer, msg.ping_id)
                     if msg.probe is not None:   # 에이전트 왕복 측정 (Codex 6차): 받자마자 되돌린다
+                        # 왕복을 재는 에이전트 (262dfe921 뒤) 는 goal.auth 맥박 TTL 을 스스로 집행한다: 인증 늦은 목표는
+                        # 잠그지 않는 STOP 으로 세우고 목표를 남긴다 (stop_stale_goal). 순번이 없으면 옛 에이전트로 본다.
+                        peer.goal_auth_agent = True
                         # echo 나이는 이 답을 부른 서버 ping 을 만든 시각부터 (Codex 8 차: 서버에 닿기 전 520 ms 지연은
                         # 큐 나이에 안 보인다). 짝 없는 답이면 지금부터 (더 젊게 보이지만 그런 probe 는 goal_gate 에 안 쓴다).
                         peer.echo_origin = {msg.probe: sent} if sent is not None else {}
@@ -4181,7 +4194,7 @@ class Realtime:
                     peer.goal_stale_stopped = False   # 인증이 돌아왔다: 다음 늦음에 다시 한 번 세운다
                     self.put(peer, {'t': 'goal.auth', 'goal_id': self.goals[rid]})
                 # 인증이 0.5 초 넘게 늦으면 진행 목표는 서버가 바로 0 으로 세운다 (잠그지 않는 STOP · 목표 유지, 팀장 12/04 02:42):
-                # 에이전트가 goal.auth 를 집행하는지 서버는 알 수 없다 (41073e3a1 은 모른다). 조종권은 REAL_AUTH_STALE_S 까지 둔다.
+                # goal.auth 를 집행하는 에이전트는 ping 답의 probe 로 가린다 (41073e3a1 은 원인 없는 STOP + goal.cancel). 조종권은 REAL_AUTH_STALE_S 까지 둔다.
                 if (not peer.simulation and not peer.closing and self.__dict__.get('goals', {}).get(rid)
                         and self.goal_auth_late(rid, peer)):
                     self.stop_stale_goal(rid, peer)
