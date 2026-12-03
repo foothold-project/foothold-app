@@ -826,7 +826,13 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False, 
                             run.plan['execution_capability_revision'], simulation=run.simulation)
                     except ValueError:
                         raise ReportRejected('RUN_REPORT_PLAN') from None
+                    unanswered = []
                     for result in body.results.steps:
+                        if result.failure_code == 'CONFIRM_UNANSWERED':
+                            request = run_confirmations.unanswered_matches(db, run, body.idx, result.step_idx, received)
+                            if request is None:
+                                raise ReportRejected('RUN_REPORT_PLAN')
+                            unanswered.append(request)
                         if result.sensor_log_id is not None and result.source in ('lidar', 'rgb'):
                             from .sensor_logs import stored_event
                             event = stored_event(db, org_id, run.id, result.sensor_log_id)
@@ -856,11 +862,19 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False, 
                                 result.photo.source, result.photo.captured_at, result.photo.sha256):
                             raise ReportRejected('RUN_REPORT_PLAN')
                     value = body.results.model_dump(mode='json')
-                    failed = any(r.status == 'FAILED' for r in body.results.steps)
+                    # 근무조 무응답 확인은 할 일 실패가 아니다: 지점은 DONE, 기록에는 CONFIRM_UNANSWERED 가 남는다.
+                    failed = any(r.status == 'FAILED' and r.failure_code != 'CONFIRM_UNANSWERED'
+                                 for r in body.results.steps)
                 else:
-                    value, failed = {'mode': 'DISPLAY_ONLY', **goal}, False
+                    value, failed, unanswered = {'mode': 'DISPLAY_ONLY', **goal}, False, []
                 if step.status == 'DONE' and step.results != value:
                     raise ReportRejected('RUN_REPORT_CONFLICT')
+                if step.status != 'DONE':
+                    for request in unanswered:  # 관제 사건: 「운영자 확인 없음」 (승인 아님, user_id 없음)
+                        db.add(render(db, Event(org_id=org_id, robot_id=robot.id, run_id=run.id, at=received,
+                            category='RUN', severity='WARN', code=run_confirmations.UNANSWERED,
+                            data={k: request.data[k] for k in ('run_id', 'request_id', 'waypoint_idx', 'step_idx', 'prompt')
+                                  if k in request.data})))
                 step.status, step.done_at = 'FAILED' if failed else 'DONE', step.done_at or received
                 step.results = value
         data = {k: v for k, v in msg.data.items() if history or k not in HISTORY_KEYS}

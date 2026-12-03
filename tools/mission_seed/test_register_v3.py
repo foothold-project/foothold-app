@@ -157,7 +157,7 @@ class RegisterDayTest(unittest.TestCase):
                                   windows=None, exclude=None, set_crews=False, dry_run=False)
         ledger = dict(created=[], updated=[], charge=[], crews=[], assignments=[], slots=[], skipped=[], conflicts=[])
         rv._register(Fake('http://fake'), args, plan, ledger)
-        slots = [b for m, p, b in posts if p == '/api/v1/schedule/slots']
+        slots = [b for m, p, b in posts if p == '/api/v1/schedule/duty-slots']  # 근무조 순찰 칸 = 관리자 근무조 길 (12/03 재검토 1)
         self.assertEqual(sorted((b['start'][11:16], b['memo']) for b in slots), [
             ('09:00', 'mission-v3 F-A 09:00 K-02'), ('09:00', 'mission-v3 F-A 09:00 K-03'),   # 조의 빈 로봇부터
             ('19:00', 'mission-v3 F-A 19:00 K-09'), ('19:00', 'mission-v3 F-A 19:00 K-10')])
@@ -170,3 +170,50 @@ class RegisterDayTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class MarkTargetTest(unittest.TestCase):
+    """12/03 5 차 반려 3 · 4: 표지는 계획 값이 모두 같은 칸에만, 응답을 잃은 표지도 되돌린다."""
+
+    def test_same_slot_needs_robot_scenario_and_times(self):
+        from datetime import datetime, timedelta, timezone
+        start = datetime(2026, 12, 3, 9, 0, tzinfo=timezone(timedelta(hours=9)))
+        end = start + timedelta(minutes=20)
+        s = dict(robot_id='r1', scenario_id='s1', scenario_version=2, start=start.astimezone(timezone.utc).isoformat(),
+                 end=end.astimezone(timezone.utc).isoformat())
+        self.assertTrue(rv.same_slot(s, {'r1'}, 's1', 2, start, end))
+        moved = {**s, 'start': (start - timedelta(hours=2, minutes=39)).isoformat()}   # 메모만 같은 06:21 일반 칸
+        self.assertFalse(rv.same_slot(moved, {'r1'}, 's1', 2, start, end))
+        self.assertFalse(rv.same_slot(s, {'r2'}, 's1', 2, start, end))
+        self.assertFalse(rv.same_slot(s, {'r1'}, 's1', 3, start, end))
+
+    def test_rollback_unmarks_pending_marks(self):
+        import json, os, tempfile
+        calls = []
+
+        class FakeApi:
+            def __init__(self, base, dry):
+                pass
+
+            def login(self, *a):
+                pass
+
+            def call(self, method, path, body=None, **kw):
+                calls.append((method, path, body))
+                return {}
+
+        ledger = dict(tag='t', api='http://fake', dry_run=False, created=[], updated=[], charge=[], crews=[],
+                      assignments=[], slots=[], marked=['a'], mark_pending=['b'])
+        with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as f:
+            json.dump(ledger, f)
+        old_api, old_env = rv.Api, dict(os.environ)
+        rv.Api = FakeApi
+        os.environ.update(FH_SEED_USER='u', FH_SEED_PASSWORD='p')
+        try:
+            rv.main(['--api', 'http://fake', '--rollback', f.name])
+        finally:
+            rv.Api = old_api
+            os.environ.clear(); os.environ.update(old_env)
+            os.unlink(f.name)
+        unmarked = [p for m, p, b in calls if p.endswith('/duty') and b == dict(duty=False)]
+        self.assertEqual(unmarked, ['/api/v1/schedule/duty-slots/a/duty', '/api/v1/schedule/duty-slots/b/duty'])

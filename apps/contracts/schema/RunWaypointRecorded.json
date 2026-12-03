@@ -569,7 +569,8 @@
                 "UPLOAD_FAILED",
                 "STORAGE_UNAVAILABLE",
                 "INTERRUPTED",
-                "ACTION_FAILED"
+                "ACTION_FAILED",
+                "CONFIRM_UNANSWERED"
               ],
               "type": "string"
             },

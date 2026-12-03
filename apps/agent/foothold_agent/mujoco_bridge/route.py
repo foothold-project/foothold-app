@@ -350,6 +350,9 @@ class GridSource:
         from concurrent.futures import ThreadPoolExecutor
         self.origin, self.token = source.origin, source.token
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='mujoco-map')  # the inner fetch has its own
+        # Called after each fetched plan: the server now allows this robot its plan map (AgentPlanMap), so the
+        # sim camera can load the view model before the first PHOTO (a cold Chrome misses the 3 s capture deadline).
+        self.on_plan = None
 
     @property
     def support(self):
@@ -378,6 +381,8 @@ class GridSource:
                 raise ValueError('MAP_VERSION_MISMATCH')
             self.grids[proof['image_sha256']] = Grid.from_image(gray_png_rows(png), proof['resolution'],
                                                                 proof['origin'], inflate_m=self.inflate_m)
+        if self.on_plan is not None:
+            self.on_plan()
         return data
 
 

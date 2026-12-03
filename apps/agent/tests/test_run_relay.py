@@ -444,3 +444,33 @@ def test_schedule_run_lease_switches_gait_only_before_its_run(cloud):
     r.runs.current['status'] = 'PAUSED'  # an existing, not driving run under the same RUN lease
     r.observer.receive({'t': 'gait', 'request_id': 'schedule-gait:3', 'lease_id': r.lease, 'gait': 'start'})
     assert (gait.result['request_id'], gait.result['code']) == ('schedule-gait:3', 'GAIT_LEASE_LOST')
+
+
+def test_unattended_reaches_the_run_only_from_the_schedule_run_lease(cloud):
+    """12/03 재검토 2: 근무조 표지 (unattended) 와 예약 id 는 서버 RUN 조종권으로 시작한 그 실행에서만 ScenarioRun 에 닿는다."""
+    r = cloud
+    free_phone(r)
+    r.run_id = uid()
+    sid = 'schedule:' + uid()
+    r.observer.receive({'t': 'lease', 'lease_id': r.lease, 'holder_type': 'RUN:' + r.run_id})
+    r.observer.receive({**r.start, 't': 'run.start', 'request_id': sid, 'user_id': r.user, 'run_id': r.run_id,
+                        'lease_id': r.lease, 'assignment_id': uid(), 'unattended': True})
+    assert result(r.observer)['code'] == 'OK'
+    assert r.runs.current['request'].get('unattended') is True and r.runs.current['request']['request_id'] == sid
+
+
+def test_person_lease_start_never_carries_unattended(cloud):
+    """사람의 USER 조종권 시작: 예약처럼 보이는 id 와 unattended 가 와도 근무조 실행이 아니다."""
+    r = cloud
+    free_phone(r)
+    server_control(r)
+    r.run_id = uid()
+    got = send_run(r, 'run.start', unattended=True)
+    assert got['code'] == 'OK'
+    request = r.runs.current['request']
+    assert 'unattended' not in request and not str(request.get('request_id', '')).startswith('schedule:')
+
+
+def test_phone_peer_cannot_send_unattended(r):
+    """폰이 Hub 에 바로 보낸 run.start 의 unattended 는 거절 (서버 relay 만)."""
+    assert r.runs.handle(r.peer, {**r.start, 't': 'run.start', 'id': 'x', 'run_id': uid(), 'unattended': True})[0] == 'FORBIDDEN'
