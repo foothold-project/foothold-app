@@ -190,20 +190,21 @@ def test_goal_keeps_ping_during_auth_grace_then_gets_revocation(trial, seeded, m
             # 0.5 초를 넘으면 맥박을 멈추고, 서버가 진행 목표를 바로 세운다 (goal.cancel STOP · 모든 에이전트, Codex 12/04 3 차).
             # 조종권은 3 초까지 그대로
             assert not relay.goal_motion_fresh(rid, relay.agents[rid])
-            # 4 차: 잠그는 서버 STOP (cause unknown · 옛 에이전트도 즉시 0) 이 먼저, 바로 뒤 goal.cancel STOP. 조종권은 그대로
+            # 팀장 12/04 02:42: 늦은 쪽 원인의 잠그지 않는 STOP 한 번 (사람 STOP 아님), goal.cancel 없음 · 목표 · 조종권 그대로
+            late = 'screen_policy_stale' if kind == 'screen' else 'agent_policy_stale'
             stop = receive_open(ag, None, predicate=lambda m: m['t'] in ('goal.cancel', 'lease', 'stop'))
-            assert stop['t'] == 'stop' and stop['cause'] == 'unknown', stop
-            cancel = receive_open(ag, None, predicate=lambda m: m['t'] in ('goal.cancel', 'lease', 'stop'))
-            assert cancel == {'t': 'goal.cancel', 'goal_id': goal_id, 'reason': 'STOP'}, cancel
+            assert stop['t'] == 'stop' and stop['cause'] == late, stop
             assert relay.clock() - started < 3
             assert relay.arbiter.robot(rid).holder.lease_id == lease
-            assert rid not in relay.goals
+            assert relay.goals[rid] == goal_id
             ag.send_json({'t': 'ping', 'ping_id': receive_open(ag, 'ping')['ping_id']})
             # 조종권은 남았지만 인증이 늦으니 새 목표 · 입력은 거절된다
             refused = reply(ws, send(ws, 'goal', rid, lease_id=lease, goal_id=str(uuid4()),
                                      frame='odom', map_version_id=None, floor_id=None, x=5, y=0, yaw=None))
             assert not refused['ok'] and refused['error']['code'] == expected, refused
-            dropped = receive_open(ag, 'lease', timeout=4)
+            # 늦은 동안 STOP 을 다시 보내지 않고 goal.cancel 도 없다: 다음 안전 프레임은 3 초 회수의 lease null
+            dropped = receive_open(ag, None, timeout=4, predicate=lambda m: m['t'] in ('goal.cancel', 'lease', 'stop'))
+            assert dropped['t'] == 'lease', dropped
             assert dropped['lease_id'] is None and dropped['cause'] in (
                 {'screen_policy_stale'} if kind == 'screen' else {'agent_policy_stale', 'access_revoked'}), dropped
             assert receive_open(ag, 'stop')['cause'] == dropped['cause']

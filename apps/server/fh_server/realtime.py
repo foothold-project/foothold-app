@@ -55,9 +55,10 @@ DB_RETRY_GRACE = 5.0
 # 그동안 cmd 는 지금처럼 0.5 초 문턱에서 POLICY_STALE · ROBOT_AUTH_PENDING 으로 막히고 STOP 은 지나간다.
 REAL_AUTH_STALE_S = 3.0
 HELLO_TIMEOUT = 3.0
-# 안전 전환 (STOP · lease) 이 큐를 정리할 때 rtt.echo 는 이만큼 안에 든 것만 STOP 뒤로 다시 넣는다 (Codex 12/04 7 차):
-# 더 묵은 echo 는 에이전트에 큰 왕복 표본 (549 ms) 으로 남아 다음 출발을 9.6 초 묶는다. 권한 맥박 TTL 500 ms 보다 한참 작게.
-ECHO_KEEP_S = .05
+# 안전 전환 (STOP · lease) 이 큐를 정리할 때 rtt.echo 는 이만큼 안에 든 것만 STOP 뒤로 다시 넣는다 (Codex 12/04 7 · 8 차):
+# 더 묵은 echo 는 에이전트에 큰 왕복 표본 (549 · 577 ms) 으로 남아 다음 출발을 9.6 초 묶는다. 나이는 그 echo 를 부른 서버
+# ping 을 만든 시각부터 잰다 (서버에 닿기 전 지연 포함). 남은 전달 시간 몫을 두고 권한 맥박 TTL 500 ms 보다 한참 작게.
+ECHO_KEEP_S = .15
 # 다시 넣는 echo 가 채우지 못하는 칸: STOP 뒤에 따라올 goal.cancel 등 안전 프레임 자리 (Codex 12/04 7 차 큐 포화)
 SAFETY_SLOTS = 2
 CLEAN_CLOSE_CODES = frozenset({1000, 1001, 1012})  # normal · going away · server restart
@@ -1720,12 +1721,13 @@ class Realtime:
         if '_delivery' in body:
             body = {**body, '_epoch': peer.delivery_epochs.get(str(body['_delivery']['robot']), 0)}
         if body.get('t') == 'rtt.echo':
-            # 큐에 든 시각 (안전 전환 때 오래 묵은 echo 를 가린다 · fresh_echo)
+            # 이 echo 를 부른 서버 ping 의 시각 (없으면 큐에 든 시각). 안전 전환 때 오래 묵은 echo 를 가린다 · fresh_echo
             at = self.clock()
             stamps = peer.__dict__.setdefault('echo_at', {})
             for key in [key for key, stamp in stamps.items() if at - stamp > 3]:
                 stamps.pop(key)
-            stamps[body.get('probe')] = at
+            origin = peer.__dict__.pop('echo_origin', {}).get(body.get('probe'))
+            stamps[body.get('probe')] = at if origin is None else min(at, origin)
         try:
             if peer.actor and body.get('t') == 'ping':
                 peer.urgent.put_nowait(body)
@@ -1991,7 +1993,7 @@ class Realtime:
                 and (self.clock() - peer.auth_checked > .5 or not self.holder_screen_fresh(rid)))
 
     def fresh_echo(self, peer, item):
-        """STOP 뒤로 다시 넣을 만큼 갓 든 rtt.echo 인가: 큐에 든 나이 + 지금 송신 중인 프레임이 걸린 시간 < ECHO_KEEP_S."""
+        """STOP 뒤로 다시 넣을 만큼 갓 든 rtt.echo 인가: 서버 ping 부터의 나이 + 지금 송신 중인 프레임이 걸린 시간 < ECHO_KEEP_S."""
         stamp = peer.__dict__.get('echo_at', {}).get(item.get('probe'))
         if stamp is None:
             return False
@@ -2000,18 +2002,16 @@ class Realtime:
         return self.clock() - stamp + stall < ECHO_KEEP_S
 
     def stop_stale_goal(self, rid, peer):
-        """인증이 0.5 초 늦은 진행 목표를 세운다: STOP (기준판 회수 STOP 과 같은 안전 전환 길 · 밀린 움직임 · ping 을 버리고 큐 앞)
-        바로 뒤에 goal.cancel STOP. 옛 에이전트 (41073e3a1) 는 goal.cancel 만으로는 감속을 거친다 (Codex 4 차).
-        조종권은 REAL_AUTH_STALE_S 까지 그대로 둔다."""
-        goal_id = self.goals.pop(rid)
+        """인증이 0.5 초 늦은 진행 목표를 잠그지 않고 세운다 (팀장 12/04 02:42 「사람 STOP 만 잠근다」): STOP 은 늦은 쪽
+        원인 (agent_policy_stale · screen_policy_stale, 잠금 아님) 으로 안전 전환 길 (밀린 움직임 · 맥박을 버리고 큐 앞) 을
+        지나고, 목표 · 조종권은 그대로 둔다. 인증이 돌아오면 goal.auth 맥박이 다시 가고 에이전트는 그 목표를 이어 간다.
+        늦은 동안 한 번만 보낸다 (goal_stale_stopped, 맥박이 다시 갈 때 지운다). 조종권은 REAL_AUTH_STALE_S 까지 둔다."""
+        if peer.__dict__.get('goal_stale_stopped'):
+            return
+        peer.goal_stale_stopped = True
         record = self.arbiter.robots.get(rid)
-        # cause 'unknown' = 기준판의 원인 없는 서버 STOP: 옛 에이전트도 즉시 0 · 잠금 (STALE_CAUSES 는 잠그지 않고 감속만
-        # 해서 0.3 · 0.2 · 0.1 m/s 가 남는다, 12/04 02:08 재현). 조종권은 그대로라 인증이 돌아오면 쥔 사람이 잠금만 푼다.
-        self.apply(self.arbiter.stop(rid, record.holder.actor, cause='unknown'))
-        # 큐가 가득이면 goal.cancel 은 건너뛴다: put 의 가득 참 닫기 (1013) 가 이미 넣은 STOP 을 끊지 않게 (Codex 7 차).
-        # 에이전트는 STOP 으로 목표를 끝낸다.
-        if not peer.queue.full():
-            self.put(peer, C.AgentGoalCancel(goal_id=goal_id, reason='STOP').model_dump(mode='json'))
+        cause = 'agent_policy_stale' if self.clock() - peer.auth_checked > .5 else 'screen_policy_stale'
+        self.apply(self.arbiter.stop(rid, record.holder.actor, cause=cause))
 
     def goal_auth_ttl_ms(self, rid, peer):
         """목표 주행 권한의 남은 유효 시간 (ms): 0.5 초 - 가장 늦은 인증 나이 (에이전트 · 쥔 화면)."""
@@ -3796,8 +3796,12 @@ class Realtime:
                         self.inventory.submit(rid, [d.model_dump(mode='json') for d in msg.devices_changed],
                             None, digest(ws.headers.get('authorization', '')[7:]))
                 elif msg.t == 'ping':
+                    sent = peer.ping_challenges.get(msg.ping_id)
                     self.accept_ping(peer, msg.ping_id)
                     if msg.probe is not None:   # 에이전트 왕복 측정 (Codex 6차): 받자마자 되돌린다
+                        # echo 나이는 이 답을 부른 서버 ping 을 만든 시각부터 (Codex 8 차: 서버에 닿기 전 520 ms 지연은
+                        # 큐 나이에 안 보인다). 짝 없는 답이면 지금부터 (더 젊게 보이지만 그런 probe 는 goal_gate 에 안 쓴다).
+                        peer.echo_origin = {msg.probe: sent} if sent is not None else {}
                         self.put(peer, C.AgentRttEcho(probe=msg.probe).model_dump(mode='json'))
                 elif msg.t == 'voice.reply':
                     self.deliver_voice_reply(rid, peer, msg.cue)
@@ -4174,8 +4178,9 @@ class Realtime:
                         and at - peer.__dict__.get('goal_auth_at', float('-inf')) >= .2
                         and self.goal_motion_fresh(rid, peer)):
                     peer.goal_auth_at = at
+                    peer.goal_stale_stopped = False   # 인증이 돌아왔다: 다음 늦음에 다시 한 번 세운다
                     self.put(peer, {'t': 'goal.auth', 'goal_id': self.goals[rid]})
-                # 인증이 0.5 초 넘게 늦으면 진행 목표는 서버가 바로 세운다 (goal.cancel STOP · 속도 0, Codex 12/04 3 차):
+                # 인증이 0.5 초 넘게 늦으면 진행 목표는 서버가 바로 0 으로 세운다 (잠그지 않는 STOP · 목표 유지, 팀장 12/04 02:42):
                 # 에이전트가 goal.auth 를 집행하는지 서버는 알 수 없다 (41073e3a1 은 모른다). 조종권은 REAL_AUTH_STALE_S 까지 둔다.
                 if (not peer.simulation and not peer.closing and self.__dict__.get('goals', {}).get(rid)
                         and self.goal_auth_late(rid, peer)):
