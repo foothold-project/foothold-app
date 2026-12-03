@@ -92,6 +92,8 @@ TEMPLATES = {
     'SCHEDULE_RUN_SKIPPED': '{person}님의 일정 임무를 {robot}에서 건너뛰었습니다 ({reason}).',
     'SCHEDULE_RUN_MISSED': '{person}님의 일정 임무를 {robot}에서 놓쳤습니다 ({reason}).',
     'SCHEDULE_RUN_DUPLICATE': '{person}님의 일정 임무를 {robot}에서 시작합니다. 중복 점검 기준 시간 안에 같은 곳을 다시 점검합니다.',
+    'PRECHECK_SKIPPED': '{person}님이 {robot} 출발 전 점검의 막힌 단계({reason})를 「나중에」로 건너뛰고 조종 화면으로 갔습니다.',
+    'SCHEDULE_RUN_DUPLICATE_BUSY': '{person}님의 일정 임무를 {robot}에서 시작합니다. 혼잡 시간({reason})에 중복 점검 기준 시간 안의 같은 곳을 다시 점검합니다.',
     'SCHEDULE_BATTERY_SWAP_NEXT': '{robot} 다음 일정은 배터리 교체입니다.',
     'SCHEDULE_PRE_UNLOCK': '{person}님이 확정한 일정대로 {robot} 잠금을 풀고 임무를 시작합니다.',
     'SCHEDULE_RUN_LATE_REPORT': '{person}님의 일정 임무 보고가 늦게 왔습니다 ({reason}). 일정 상태는 그대로 둡니다.',

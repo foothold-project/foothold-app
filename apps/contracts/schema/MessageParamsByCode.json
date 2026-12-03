@@ -4392,6 +4392,57 @@
       "title": "MessageParamsPostureNotAllowed",
       "type": "object"
     },
+    "MessageParamsPrecheckSkipped": {
+      "additionalProperties": false,
+      "properties": {
+        "person": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Person"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "person",
+        "reason",
+        "robot"
+      ],
+      "title": "MessageParamsPrecheckSkipped",
+      "type": "object"
+    },
     "MessageParamsProtocolMismatch": {
       "additionalProperties": false,
       "properties": {
@@ -6409,6 +6460,57 @@
         "robot"
       ],
       "title": "MessageParamsScheduleRunDuplicate",
+      "type": "object"
+    },
+    "MessageParamsScheduleRunDuplicateBusy": {
+      "additionalProperties": false,
+      "properties": {
+        "person": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Person"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "person",
+        "reason",
+        "robot"
+      ],
+      "title": "MessageParamsScheduleRunDuplicateBusy",
       "type": "object"
     },
     "MessageParamsScheduleRunFailed": {
@@ -9220,6 +9322,9 @@
     "POSTURE_NOT_ALLOWED": {
       "$ref": "#/$defs/MessageParamsPostureNotAllowed"
     },
+    "PRECHECK_SKIPPED": {
+      "$ref": "#/$defs/MessageParamsPrecheckSkipped"
+    },
     "PROTOCOL_MISMATCH": {
       "$ref": "#/$defs/MessageParamsProtocolMismatch"
     },
@@ -9375,6 +9480,9 @@
     },
     "SCHEDULE_RUN_DUPLICATE": {
       "$ref": "#/$defs/MessageParamsScheduleRunDuplicate"
+    },
+    "SCHEDULE_RUN_DUPLICATE_BUSY": {
+      "$ref": "#/$defs/MessageParamsScheduleRunDuplicateBusy"
     },
     "SCHEDULE_RUN_FAILED": {
       "$ref": "#/$defs/MessageParamsScheduleRunFailed"
@@ -9662,6 +9770,8 @@
     "SCHEDULE_RUN_SKIPPED",
     "SCHEDULE_RUN_MISSED",
     "SCHEDULE_RUN_DUPLICATE",
+    "SCHEDULE_RUN_DUPLICATE_BUSY",
+    "PRECHECK_SKIPPED",
     "SCHEDULE_BATTERY_SWAP_NEXT",
     "SCHEDULE_PRE_UNLOCK",
     "SCHEDULE_RUN_LATE_REPORT",
