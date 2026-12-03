@@ -481,12 +481,8 @@
 .p5-mi b{font-size:15.5px;font-weight:800;width:44px;flex:none}
 .p5-mia{flex:1;min-width:0;font-size:12px;font-weight:600;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .p5-mi>.p4-ic:last-child{color:var(--mu2)}
-/* 배경(팀장 12/03 13:30 2번 · 생성 그림 없음): 등록 화면 = 로봇 옆에 서서 보는 때 → PC 로봇 추가 빈 공간 그림과 같은 무대(옅은 빛 + 원근 점 바닥 · hermit addf-empty 값).
-   출발 전 점검 = 곧 걸을 층의 실제 3D 렌더(.p5-site) 흐림. 홈 = 바탕 없음(.p5-plain) */
-.p4-reg::before,.p4-pre::before{inset:0;filter:none;background:radial-gradient(ellipse at 50% 72%,#1a2027 0%,#0b0e11 70%)}
-.p4.L.p4-reg::before,.p4.L.p4-pre::before{background:radial-gradient(ellipse at 50% 72%,#eef1ef 0%,#f6f7f6 70%)}
-.p4-reg::after,.p4-pre::after{left:-20%;right:-20%;top:46%;bottom:-30%;inset-inline:-20%;background:radial-gradient(rgba(0,195,137,.40) 1.4px,transparent 1.6px) 0 0/26px 26px;transform:perspective(420px) rotateX(58deg);transform-origin:50% 0}
-.p4.L.p4-reg::after,.p4.L.p4-pre::after{background:radial-gradient(rgba(31,36,33,.22) 1.4px,transparent 1.6px) 0 0/26px 26px}
+/* 배경(팀장 12/03 13:30 2번 · mai 14:08 「배경이 안 보임」): 등록 화면 · 출발 전 점검(층 렌더 없을 때) · 로봇 없는 홈 = 승인 생성 바탕(.p4::before · 로봇 없는 점토 공장 · 지형) 흐림.
+   출발 전 점검은 곧 걸을 층의 실제 3D 렌더(.p5-site)가 있으면 그것. 로봇 있는 홈 = 바탕 없음(.p5-plain) */
 .p4-pre.p5-site::before{inset:-30px;background:center/cover no-repeat var(--p5-site);filter:blur(6px) brightness(.5) saturate(.9)}
 .p4.L.p4-pre.p5-site::before{filter:blur(6px) brightness(1.05) saturate(.8)}
 .p4-pre.p5-site::after{inset:0;transform:none;background:rgba(10,12,16,.25)}
@@ -496,3 +492,10 @@
 .p5-two .wifi-phone-guide{align-items:stretch;width:100%}
 .p5-two .wifi-phone-guide .p5-cam{grid-template-columns:236px;justify-content:start;width:100%}
 .p5-two .p4-rwifi .wifi-notice[role=status]{margin-top:8px}
+/* 로봇 없는 홈(mai 14:08 2번): 바탕 그림 위에 빈 충전대 칸 · 메뉴를 유리 판으로 */
+.p5-norobot .p5-hero,.p5-norobot .p5-menu{background:linear-gradient(180deg,rgba(30,35,44,.70),rgba(18,21,27,.62));border:1px solid rgba(255,255,255,.13);backdrop-filter:blur(22px) saturate(1.6)}
+.p4.L.p5-norobot .p5-hero,.p4.L.p5-norobot .p5-menu{background:linear-gradient(180deg,rgba(255,255,255,.80),rgba(255,255,255,.66));border-color:rgba(255,255,255,.9)}
+/* 등록 끝 오른쪽 칸 · 아직 안 온 값(mai 14:08 3번) */
+.p5-recv{display:inline-flex;align-items:center;gap:7px;color:var(--mu);font-weight:700}
+.p5-recv .p4-spin{width:13px;height:13px}
+.p4 .p5-none-b{padding:0 20px!important}

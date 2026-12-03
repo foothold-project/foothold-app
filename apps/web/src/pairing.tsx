@@ -153,6 +153,7 @@ export function AddRobot({ user, mine, names = [], close, refresh, cancel }: { u
   const [scan, setScan] = useState(false), [code, setCode] = useState(''), [name, setName] = useState('');
   // 지금 확인 중인 코드 — 입력이 바뀌거나 화면이 닫히면 비워서, 늦게 온 옛 코드 답으로 이름 단계(바로 등록)에 가지 않게 한다
   const want = useRef('');
+  const ssid = useRef<string | null>(null);   // 폰이 Wi-Fi QR 에 담은 현장 망 이름(등록 끝 「현장」 칸 · mai 14:08 3번)
   useEffect(() => () => { want.current = ''; }, []);
   // 서버는 새 QR 을 발급하면 같은 계정의 기존 QR 을 만료시킨다. 먼저 도착한 PC QR 은 첫 화면부터 표시한다.
   const phoneNow = inApp() || !!globalThis.matchMedia?.(PHONE_Q).matches;
@@ -212,7 +213,8 @@ export function AddRobot({ user, mine, names = [], close, refresh, cancel }: { u
     paired={(r) => { const wifi = !!invite.robot; clearLinkInvite(); if (wifi) { setMoved(r.name); return; } setLinked(r); setName(r.name); setStep({ at: 'name', p: { pairing_id: '', robot_serial: r.robot_serial ?? '', expires_at: '' } }); }} />;
   if (phone && step.at === 'code' && !legacy && sent) return <PhoneSentQr offer={sent} close={close} cancel={cancel}
     paired={(r) => { rt.clearPairingQr(sent.offer_id); setStep({ at: 'done', name: r.name, again: mine.includes(r.id), robot: toRobot(r) }); }} />;
-  if (phone && step.at === 'code' && !legacy) return <PhonePairOffer close={close} cancel={cancel} claim={phoneClaim} ready={(p) => {
+  if (phone && step.at === 'code' && !legacy) return <PhonePairOffer close={close} cancel={cancel} claim={phoneClaim} ready={(p, net) => {
+    ssid.current = net ?? null;
     setByCode(false);
     setName(`Go2-${p.robot_serial.replace(/\D/g, '').slice(-4)}`);
     setStep({ at: 'name', p });
@@ -232,7 +234,7 @@ export function AddRobot({ user, mine, names = [], close, refresh, cancel }: { u
   // 폰 확인 · 완료 = 시안 u2_2 · u2_3 꼴(screens/phonepair.tsx). 흐름 · 요청 · 값은 아래 옛 카드와 같다(PC 와 코드 단계는 옛 카드 그대로)
   if (phone && step.at === 'name') return <PairName fromOffer={!legacy && !byCode} serial={step.p.robot_serial} expires={step.p.expires_at} name={name} setName={setName} busy={busy} msg={msg}
     submit={(e) => confirm(e, step.p)} close={close} />;
-  if (phone && step.at === 'done') return <PairDone fromOffer={!legacy && !byCode} name={step.name} again={step.again} robot={step.robot} user={user}
+  if (phone && step.at === 'done') return <PairDone fromOffer={!legacy && !byCode} ssid={ssid.current} name={step.name} again={step.again} robot={step.robot} user={user}
     scan={() => setStep({ at: 'scan', robot: step.robot })} toMine={() => { refresh(); close(); }} close={close} />;
   return <section className={phone ? 'lv-card' : 'lv-card pair-pc'} style={{ flexBasis: '100%' }} aria-label="새 로봇 추가" data-pair={step.at}>
     <div className="fh-row"><h2>새 로봇 추가</h2><Steps n={STEP_N[step.at]} /><span className="fh-grow" /><button type="button" className="btn" onClick={close}>닫기</button></div>

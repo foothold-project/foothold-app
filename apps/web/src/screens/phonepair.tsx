@@ -3,12 +3,13 @@
  *  pairing.tsx AddRobot이 확인·등록을 맡는다. 폰 발급 QR과 노트북용 코드는 기체번호를 대조하는 위치와 완료 안내를 각각 고른다.
  *  받은 값만: 확인 칸은 claim 답(기체번호 · 만료 시각), 완료 오른쪽 칸은 confirm 답(서버 연결 · 상태 · 기본 모드 · 배터리 · 담당). 답에 없는 값(기종 · 현장)은 «미확인».
  *  시안 밖(같은 결): 오류 한 줄(u2.app.css .u2-msg) */
-import type { FormEvent, ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { api } from '../api';
 import '../proto/ui.pv.css';
 import '../proto/light.pv.css';
 import './u2.css';
 import './u2.app.css';
-import { STATUS_NAME, ownerName, type Robot, type User, batPct } from '../fake';
+import { STATUS_NAME, ownerName, toRobot, type Robot, type User, batPct } from '../fake';
 import { GAITS, GAIT_NOTE } from '../gait';
 import { eulReul } from '../josa';
 import { useTheme } from '../theme';
@@ -17,6 +18,7 @@ import { ScanStart } from './scanentry';
 import { PHONE_V4 } from '../menu';
 import { RegBlocked, RegFrame } from './phonev4reg';
 import { P4I, P4Icon, P4_ROBOT } from './phonev4';
+import { NO_WIFI } from './phone-offer';
 
 export const NO_VALUE = '미확인';
 /** 시안 로봇 그림. 사진은 저장소에 넣지 않고 /proto-assets 로 받는다(proto/README). 못 받으면 깨진 그림 대신 빈 칸 */
@@ -102,10 +104,32 @@ const IC = {
 };
 const Row = ({ ic, k, v, em = '', id }: { ic: JSX.Element; k: string; v: string; em?: string; id: string }) =>
   <div data-done-row={id}><svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px' }} aria-hidden="true">{ic}</svg><span>{k}</span>{v}<em>{em}</em></div>;
+/** 5 판 등록 끝 한 줄: 값이 아직 없으면 「받는 중」 + 도는 표시(mai 14:08 3번 · 지어내지 않음) */
+const LiveRow = ({ ic, k, v, em = '', id }: { ic: JSX.Element; k: string; v: string | null; em?: string; id: string }) =>
+  <div data-done-row={id} data-wait={v == null || undefined}><svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px' }} aria-hidden="true">{ic}</svg><span>{k}</span>
+    {v ?? <span className="p5-recv" role="status"><i className="p4-spin" aria-hidden="true" />받는 중</span>}<em>{em}</em></div>;
+const LIVE_MS = 2000, LIVE_FOR = 120000;
+/** 등록 끝 오른쪽 칸 = 서버 로봇 값을 2 초마다 다시 받는다(연결 · 상태 · 모드 · 배터리가 다 오거나 2 분까지). 못 받으면 앞 값 그대로 */
+function useLiveRobot(first: Robot) {
+  const [r, setR] = useState(first);
+  useEffect(() => {
+    const op = new AbortController(), t0 = Date.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = async () => {
+      try { const x = toRobot(await api.robot(first.id, op.signal)); if (op.signal.aborted) return; setR(x); if (x.online && x.status && x.battery != null) return; }
+      catch { if (op.signal.aborted) return; }
+      if (Date.now() - t0 < LIVE_FOR) timer = setTimeout(() => void tick(), LIVE_MS);
+    };
+    void tick();
+    return () => { op.abort(); clearTimeout(timer); };
+  }, [first.id]);
+  return r;
+}
 const gaitName = (g?: string | null) => GAITS.find((x) => x.g === g)?.name;
 
 /** 완료(u2_3): 등록 안내(data-pair-done) · 지도 스캔(ScanStart 그대로) · 내 로봇 보기 · 오른쪽 여섯 줄 = confirm 답(없는 값은 «미확인») */
-export function PairDone({ name, again, robot, user, scan, toMine, close, fromOffer }: { fromOffer?: boolean; name: string; again: boolean; robot: Robot; user?: User; scan: () => void; toMine: () => void; close: () => void }) {
+export function PairDone({ name, again, robot: first, user, scan, toMine, close, fromOffer, ssid }: { fromOffer?: boolean; ssid?: string | null; name: string; again: boolean; robot: Robot; user?: User; scan: () => void; toMine: () => void; close: () => void }) {
+  const live = useLiveRobot(first), robot = PHONE_V4.on ? live : first;
   const light = useTheme()[1], gait = gaitName(robot.defaultGait);
   // 5 판 = 승인 모바일 판 done(팀장 12/03 13:30 7번 「스캔 단추 글 넘침」): 왼 판 = 체크 · 제목 · 설명, 아래 「이 현장 지도 스캔하기」 · 「내 로봇 보기」 를 판 너비로 세로 · 오른 판 = 여섯 줄
   if (PHONE_V4.on) return <RegFrame at={4} back={close} label="새 로봇 추가" pair="done" two>
@@ -121,11 +145,11 @@ export function PairDone({ name, again, robot, user, scan, toMine, close, fromOf
       </div>
     </div>
     <div className="p5-pane p5-rkv kv2" data-pair-card="robot" aria-label="연결한 로봇">
-      <Row id="site" ic={IC.site} k="현장" v={NO_VALUE} />
-      <Row id="server" ic={IC.server} k="서버" v={robot.online ? '연결됨' : '아직 연결 전'} em={robot.online || fromOffer ? '' : '로봇 연결 뒤'} />
-      <Row id="robot" ic={IC.robot} k="로봇" v={robot.status ? STATUS_NAME[robot.status] : NO_VALUE} />
-      <Row id="mode" ic={IC.mode} k="모드" v={gait ? `${gait} Mode` : NO_VALUE} />
-      <Row id="battery" ic={IC.battery} k="배터리" v={robot.battery != null ? `${batPct(robot.battery)} %` : NO_VALUE} />
+      <LiveRow id="site" ic={IC.site} k="현장" v={ssid ?? robot.lastSsid ?? (fromOffer ? NO_WIFI : NO_VALUE)} em={ssid || robot.lastSsid ? 'Wi-Fi' : ''} />
+      <LiveRow id="server" ic={IC.server} k="서버" v={robot.online ? '연결됨' : null} em={robot.online ? '' : '로봇이 서버에 붙는 중'} />
+      <LiveRow id="robot" ic={IC.robot} k="로봇" v={robot.status ? STATUS_NAME[robot.status] : null} />
+      <LiveRow id="mode" ic={IC.mode} k="모드" v={gait ? `${gait} Mode` : robot.online ? NO_VALUE : null} em={gait ? '기본' : ''} />
+      <LiveRow id="battery" ic={IC.battery} k="배터리" v={robot.battery != null ? `${batPct(robot.battery)} %` : null} />
       <Row id="owner" ic={IC.owner} k="담당" v={ownerName(robot)} em={user && robot.owner === user.id ? '연결한 사람' : ''} />
     </div>
   </RegFrame>;

@@ -171,7 +171,7 @@ function NetBlocked({ again, back }: { again: () => void; back: () => void }) {
 }
 
 export function PhonePairOffer({ close, claim, ready, cancel }: {
-  close: () => void; claim: (code: string) => Promise<string>; ready: (claim: PairingClaimed) => void; cancel?: AbortSignal;
+  close: () => void; claim: (code: string) => Promise<string>; ready: (claim: PairingClaimed, ssid?: string) => void; cancel?: AbortSignal;
 }) {
   const light = useTheme()[1];
   const [generation, setGeneration] = useState(0);
@@ -254,9 +254,9 @@ export function PhonePairOffer({ close, claim, ready, cancel }: {
     return () => { abort(); clearTimeout(timer); clearInterval(tick); cancel?.removeEventListener('abort', abort); };
   }, [generation, cancel, wired]);
 
-  const wifi = <WifiStep phone cancel={cancel} skip={() => setWired(true)} onPhase={setWifiPhase} linked={(status) => {
+  const wifi = <WifiStep phone claim={PHONE_V4.on ? claim : undefined} cancel={cancel} skip={() => setWired(true)} onPhase={setWifiPhase} linked={(status, _signal, ssid) => {
     if (!status.pairing_id || !status.robot_serial) throw new Error();
-    notify.current({ pairing_id: status.pairing_id, robot_serial: status.robot_serial, expires_at: status.expires_at });
+    notify.current({ pairing_id: status.pairing_id, robot_serial: status.robot_serial, expires_at: status.expires_at }, ssid);
   }} />;
   if (!wired && PHONE_V4.on) return <RegFrame at={['waiting', 'switching', 'joined'].includes(wifiPhase) ? 1 : 0} back={close} label="로봇 연결" pair="wifi" two>
     <div className="p4-rwifi">{wifi}</div></RegFrame>;
