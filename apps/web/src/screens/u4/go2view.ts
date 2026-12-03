@@ -201,7 +201,9 @@ function cyberMat() {
         gl_FragColor=vec4(col*(0.18+1.25*f)*sl, 0.14+0.7*f); }` });
 }
 
-export type Go2Opt = { pin?: boolean; orbit?: boolean; glow?: boolean; cyber?: boolean; hot?: Record<string, string>; pose?: 'down'; floor?: number; src?: string };
+export type Go2Opt = { pin?: boolean; orbit?: boolean; glow?: boolean; cyber?: boolean; hot?: Record<string, string>; pose?: 'down'; floor?: number; src?: string;
+  /** 처음 시점을 기본(앞) 위에 이만큼 돌려 둠(기록 상세 관절 재현 = 머리 왼쪽 아래 · 조정 12/03 18:00) */ orbit0?: Orbit3;
+  /** 핀 조명이 몸을 바닥에 실제로 드리움(승인 u8_2_fall 관절 재현 바닥 · 그려 넣은 둥근 원은 팀장 01:37 금지라 쓰지 않음) · pin 과 함께 */ cast?: boolean };
 export type Go2Api = { q: number[] | null; /** 서버 posture LYING (q 없을 때만 씀) */ down: boolean; /** 관절값 없이 서버 speed ≥ WALK_MIN_SPEED (q · down 이 이김) */ walk: boolean;
   /** 멈춘 로봇 바닥 표시(충전 · 점검 · 없음) */ pad: PadKind | null; drive: { v: number; turn: number; side: number } | null; setHot: (m: Record<string, string>) => void;
   /** 지도 자세(D5) · 있으면 로봇을 세계에서 옮기고 카메라가 로봇을 따라감(view: 기본 앞 · 고르면 뒤 · 끌어 돌리기는 쉼), 없으면 바닥 흐름(drive) */ pose: MapPose | null;
@@ -276,7 +278,12 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   const body = new THREE.Group(); scene.add(body);   // 로봇 · 발밑 표시가 함께 움직이는 틀(D5 매치무브)
   const { hemi, key, rims } = robotLights(scene, body);
   const att = new THREE.Group(); att.name = 'go2-att'; body.add(att);   // 모형만 기울이는 틀(W61 · 바닥 · 발밑 표시는 body 에 그대로)
-  const floor = lightFloor(); body.add(floor);   // 밝은 판 점 아래 회색 바닥(관제 타일과 같은 값)
+  const floor = lightFloor(); body.add(floor);
+  if (opt.cast) {   // 받는 바닥: 그림자 진 곳만 어둡게(나머지는 투명 · 바닥 점 그대로)
+    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+    const catcher = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), new THREE.ShadowMaterial({ opacity: 0.6 }));
+    catcher.rotation.x = -Math.PI / 2; catcher.position.y = 0.0002; catcher.receiveShadow = true; catcher.name = 'go2-cast-floor'; body.add(catcher);
+  }   // 밝은 판 점 아래 회색 바닥(관제 타일과 같은 값)
 
   const pools: THREE.Object3D[] = [];   // 어두운 판 바닥 빛 웅덩이(밝은 판에서는 회색 원으로 보여 끔)
   const N = GRID_N, step = GRID_STEP, pts = new Float32Array(N * N * 3);
@@ -296,7 +303,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
     grid.add(new THREE.Points(gg, hm));
   }
   if (opt.pin) {
-    const pin = new THREE.SpotLight(0xf4f7ff, 6.0, 0, 0.24, 0.65, 0); pin.position.set(0.25, 2.3, 1.0);
+    const pin = new THREE.SpotLight(0xf4f7ff, 6.0, 0, 0.24, 0.65, 0); pin.position.set(0.25, 2.3, 1.0); pin.castShadow = !!opt.cast;
     pin.target.position.set(0, 0.2, 0); body.add(pin, pin.target);
     const pool = new THREE.Mesh(new THREE.CircleGeometry(0.6, 64), new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
       vertexShader: `varying vec2 u; void main(){ u=position.xy/0.6; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);} `,
@@ -334,6 +341,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
     if (!live) return;
     sharedGeometry = shared;
     root = model; mountModel(att, root);
+    if (opt.cast) root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
     root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.geometry && !m.geometry.attributes.normal) m.geometry.computeVertexNormals(); });
     root.traverse((o) => {
       if (/^(FL|FR|RL|RR)_(hip|thigh|calf)$/.test(o.name)) joints[o.name] = { o, r0: o.rotation.clone() };
@@ -393,7 +401,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   }
 
   // 끌어 돌리기 · 확대(W71): 손 하나 = 돌림 · 둘 = 벌려 확대 · 휠 = 확대. 손대면 moved, 「뒤 2 m」(REAR_LABEL)(api.home) 면 ORBIT0 로 날아감. 키는 받지 않음(Space = 정지 그대로)
-  let user: Orbit3 = ORBIT0, back = false;
+  let user: Orbit3 = opt.orbit0 ?? ORBIT0, back = false;
   const moved = (m: boolean) => { if (api.moved !== m) { api.moved = m; api.onMoved?.(m); } };
   const turn = (u: Partial<Orbit3>) => { back = false; user = { ...user, ...u }; moved(true); };
   const hand = opt.orbit ? dragOrbit(canvas, () => user, turn) : null;

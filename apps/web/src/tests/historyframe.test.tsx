@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Event as Ev, RobotSummary, User } from '../../../contracts/ts';
 import { Root } from '../session';
 import { setLang, syncLang } from '../lang';
-import { CLIPS_EMPTY, CLIPS_EMPTY_LOADED, pageStarts, sceneOf } from '../screens/historyu8';
+import { CLIPS_EMPTY, CLIPS_EMPTY_LOADED, perPage, sceneOf } from '../screens/historyu8';
 import { Clip } from '../screens/records';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 
@@ -32,6 +32,24 @@ let NOCLIP = false, ACCT = false, VIDEO = false;
 // VIDEO: bundle5g 시뮬 이력 꼴. 재생 가능 = data.joint_log.video.id 가 있음(서버 has_clip 과 같은 표지). v1 은 data.clip 없이 영상만, v2 는 clip 참인데 영상 없음(요청만)
 const VIDEO_EV = [ev('v1', { data: { sim_history: { source: 'sim_history' }, joint_log: { video: { id: 'c-v1', start_at: AT, end_at: new Date(Date.parse(AT) + 12_000).toISOString() } } } }), ev('v2', { data: { clip: true } }), ev('v3', { data: { clip: false } })];
 let asked: URLSearchParams[] = [], more = false, ITEMS_OFF = false, MANY = false, S8 = false;
+// PAGED: 서버 offset 쪽 받기 + total(조정 12/03 19:15). 같은 날 20 건 · 4 건마다 주의(WARN) · 등급 거르기는 서버가 함
+const PAGED_EV = Array.from({ length: 20 }, (_, i) => ev(`p${i}`, { at: new Date(2026, 10, 28, 14, 59 - i).toISOString(), category: 'ROUTE', code: 'ROUTE_LOST', severity: i % 4 ? 'INFO' : 'WARN' }));
+let PAGED = false, MODEDAY = false, MODE42 = false;
+// MODEDAY: 같은 로봇 그날 모드 전환 3 건 사이에 다른 사건 20 건(Codex 19:37 재현). 그날 사건(robot_id · limit 20)에는 첫 전환만 들고, 모드 전환(code)으로 물으면 3 건
+const mv = (id: string, h: number, from: string, to: string) => ev(id, { at: new Date(2026, 10, 27, h).toISOString(), category: 'RUN', code: 'MODE_CHANGED', severity: 'INFO', data: { source: 'robot', from, to } });
+const MOVES = [mv('m1', 11, 'START', 'CLASSIC'), mv('m2', 10, 'CLASSIC', 'START'), mv('m3', 9, 'START', 'CLASSIC')];
+// MODE42: 그날 전환 42 건(Codex 19:45) · 최신이 m41 · 서버 순서(최신 먼저)
+const MOVES42 = Array.from({ length: 42 }, (_, i) => ev(`m${41 - i}`, { at: new Date(2026, 10, 27, 20, 41 - i).toISOString(), category: 'RUN', code: 'MODE_CHANGED', severity: 'INFO', data: { source: 'robot', from: i % 2 ? 'CLASSIC' : 'START', to: i % 2 ? 'START' : 'CLASSIC' } }));
+function modeDay(q: URLSearchParams) {
+  if (MODE42) return q.getAll('code').includes('MODE_CHANGED') ? { items: MOVES42, next_cursor: null, total: 42 } : { items: [MOVES42[0]], next_cursor: null, total: 1 };
+  if (q.getAll('code').includes('MODE_CHANGED')) return { items: MOVES, next_cursor: null, total: 3 };
+  if (q.get('robot_id')) return { items: [MOVES[0], ...Array.from({ length: 19 }, (_, i) => ev(`n${i}`, { at: new Date(2026, 10, 27, 10, 59 - i).toISOString() }))], next_cursor: 'c2', total: 23 };
+  return { items: [MOVES[0]], next_cursor: null, total: 1 };
+}
+function paged(q: URLSearchParams) {
+  const all = PAGED_EV.filter((e) => !q.get('severity') || e.severity === q.get('severity')), lim = Number(q.get('limit')), off = Number(q.get('offset') ?? 0);
+  return { items: all.slice(off, off + lim), next_cursor: off + lim < all.length ? 'c2' : null, total: all.length };
+}
 // S8: 서버 한국어 문장 + message_code/params · 0046 이전 행(코드 없음)
 const S8EV = [ev('s1', { category: 'RUN', code: 'RUN_PAUSE_REQUESTED', severity: 'INFO', message: '14:20 이운영님이 Go2-A 임무를 일시정지했습니다.',
   message_code: 'RUN_PAUSE_REQUESTED', message_params: { time: '14:20', person: '이운영', robot: 'Go2-A' } }),
@@ -49,7 +67,7 @@ function serve(next = false) {
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const [path, qs = ''] = url.replace(/^\/api\/v1/, '').split('?'), key = `${init.method ?? 'GET'} ${path}`;
     if (path === '/events') asked.push(new URLSearchParams(qs));
-    const body = path === '/events' ? { items: new URLSearchParams(qs).get('run_id') || ITEMS_OFF ? [] : S8 ? S8EV : VIDEO ? VIDEO_EV : ACCT ? [ev('a1', { category: 'ACCOUNT', code: 'LOGIN', severity: 'INFO', robot_id: null, user_id: 'o1' })] : NOCLIP ? ITEMS.map((x) => ({ ...x, data: {} })) : MANY ? [...ITEMS, ...ITEMS.map((x) => ({ ...x, id: `${x.id}b` }))] : ITEMS, next_cursor: more ? 'c2' : null } : routes[key];
+    const body = path === '/events' && MODEDAY ? modeDay(new URLSearchParams(qs)) : path === '/events' && PAGED ? paged(new URLSearchParams(qs)) : path === '/events' ? { items: new URLSearchParams(qs).get('run_id') || ITEMS_OFF ? [] : S8 ? S8EV : VIDEO ? VIDEO_EV : ACCT ? [ev('a1', { category: 'ACCOUNT', code: 'LOGIN', severity: 'INFO', robot_id: null, user_id: 'o1' })] : NOCLIP ? ITEMS.map((x) => ({ ...x, data: {} })) : MANY ? [...ITEMS, ...ITEMS.map((x) => ({ ...x, id: `${x.id}b` }))] : ITEMS, next_cursor: more ? 'c2' : null } : routes[key];
     return new Response(JSON.stringify(body ?? { error: { code: 'NOT_FOUND', message: '없음', detail: {} } }), { status: body ? 200 : 404, headers: { 'Content-Type': 'application/json' } });
   });
 }
@@ -67,7 +85,7 @@ const win = (w: number, h: number) => { Object.defineProperty(window, 'innerWidt
 const WIN0 = [innerWidth, innerHeight] as const;
 beforeEach(() => win(1920, 1080));
 afterEach(() => win(...WIN0));
-afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); ITEMS_OFF = false; MANY = false; S8 = false; NOCLIP = false; ACCT = false; VIDEO = false; });
+afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); ITEMS_OFF = false; MANY = false; PAGED = false; MODEDAY = false; MODE42 = false; S8 = false; NOCLIP = false; ACCT = false; VIDEO = false; });
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
 const tiles = () => [...box.querySelectorAll<HTMLElement>('[aria-label="사건"] [data-tile]')];
 const btn = (t: string, from: ParentNode = box) => [...from.querySelectorAll('button')].find((b) => b.textContent === t) as HTMLButtonElement | undefined;
@@ -220,7 +238,7 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
     expect(five.querySelector('[data-clip-cell]')!.textContent).toBe('기록만');   // 정보 등급 = 등급 칸 「정보」 와 같은 말 안 씀(W182)
     expect(one.querySelector('.tm')!.textContent).toBe('14:20:00');
     expect(one.querySelector('.rt2')!.textContent).toBe('실제');
-    expect(five.querySelector('.rb')!.textContent).toBe('없음');
+    expect(five.querySelector('.rb')!.textContent).toBe('서버');
   });
   it('표 위 한 줄: 필터 없음 · 받은 사건 n 건 → 고르면 고른 필터 칩 (요청은 서버 매개변수 그대로)', async () => {
     serve(); await open(false);
@@ -280,7 +298,7 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
   it('서버에서 관절 기록을 받으면 3D 재현이 아래 재생 막대 하나(시안 u8_2)를 따른다', async () => {
     serve(); await open(false);
     act(() => { $('[data-ev="1"]')!.click(); }); await flush();
-    await vi.waitFor(() => expect($('[data-joint-replay] [data-go2-model]')).not.toBeNull());
+    await vi.waitFor(() => expect($('[data-joint-replay] [data-joint-stage]')).not.toBeNull());
     expect($('[aria-label="관절 재현 시각"]')).toBeNull();   // 따로 도는 재생 막대 없음
     expect($('[data-joint-pane]')!.textContent).toContain('10 Hz');
     expect($('[data-joint-tilt]')!.textContent).toContain('0°');
@@ -307,35 +325,60 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
     act(() => { $('[data-ev="k1"]')!.click(); }); await flush();
     await vi.waitFor(() => expect($('[data-clip-pane] video')).not.toBeNull());
     expect(clipsAsked).toEqual(['event_id=k1']);
-    expect($('[data-clip-pane]')!.textContent).toContain('관절 기록 영상');
+    expect($('[data-clip-pane]')!.textContent).toContain('로봇 시점 재현');
     expect(document.body.textContent).toContain('카메라 없음 · 관절 기록으로 그림');
   });
 });
 
 describe('표 쪽 넘김(1920x1080 스크롤 0 · 시안 밖 · 새로 그림)', () => {
-  it('한 쪽 7 줄(날짜 줄이 더 끼면 덜) · ‹ › 로 넘김 · 「더 보기」 없이 쪽 넘김 하나 · 판 맨 아래(줄 칸 밖)에 고정 · 마지막 쪽 › 는 서버 다음 묶음', async () => {
-    MANY = true; serve(true); await open(false);
-    const rows = () => box.querySelectorAll('[data-rows] .ev').length;
-    const pager = () => $('[data-pager]')!;
-    // 28 일 4 건 · 27 일 1 건 · 28 일 4 건 · 27 일 1 건: 날짜 줄 셋이 끼는 첫 쪽은 6 줄
-    expect(rows()).toBe(6); expect($('[data-page]')!.textContent).toBe('1 / 2');
+  it('한 쪽 = 줄마다 날짜가 바뀌어도 줄 칸에 드는 사건 수(16:9 5 건) · 쪽수 = 서버 total ÷ 5 · › 는 서버 offset 으로 그 쪽 · 판 맨 아래 고정 (조정 12/03 19:15 · Codex 19:37)', async () => {
+    PAGED = true; serve(); await open(false);
+    const rows = () => box.querySelectorAll('[data-rows] .ev').length, page = () => $('[data-page]')!.textContent, pager = () => $('[data-pager]')!;
+    expect(rows()).toBe(5); expect(page()).toBe('1 / 4');
+    expect(asked[asked.length - 1].get('limit')).toBe('5'); expect(asked[asked.length - 1].get('offset')).toBeNull();
+    expect($('[data-hs-sum]')!.textContent).toContain('사건 20 건'); expect($('[data-hs-sum]')!.textContent).not.toContain('이상');
     expect(pager().parentElement).toBe($('[data-hs-main]'));            // 줄 칸(data-rows) 안이 아님 = 줄 수에 따라 움직이지 않음
     expect(pager().previousElementSibling).toBe($('[data-rows]'));
+    expect(box.textContent).not.toContain('받은 사건');
     await act(async () => { ($('[aria-label="다음 쪽"]') as HTMLButtonElement).click(); }); await flush();
-    expect(rows()).toBe(4); expect($('[data-page]')!.textContent).toBe('2 / 2');
-    expect(btn('더 보기')).toBeUndefined();
-    expect(pager().previousElementSibling).toBe($('[data-rows]'));
-    expect(($('[aria-label="다음 쪽"]') as HTMLButtonElement).disabled).toBe(false);   // 서버에 더 있음(next_cursor)
+    expect(asked[asked.length - 1].get('offset')).toBe('5'); expect(page()).toBe('2 / 4'); expect(rows()).toBe(5);
+    expect(box.querySelector('[data-rows] .ev')!.textContent).toContain('14:54');
+    for (let i = 0; i < 2; i++) { await act(async () => { ($('[aria-label="다음 쪽"]') as HTMLButtonElement).click(); }); await flush(); }
+    expect(asked[asked.length - 1].get('offset')).toBe('15'); expect(page()).toBe('4 / 4'); expect(rows()).toBe(5);
+    expect(($('[aria-label="다음 쪽"]') as HTMLButtonElement).disabled).toBe(true);
+    expect($('[data-hs-sum]')!.textContent).toContain('사건 20 건');
   });
-  it('쪽 나누기 = 줄 높이 + 날짜 줄 높이: 한 날짜면 7 줄씩, 날짜가 바뀌어 날짜 줄이 더 끼면 그 쪽은 덜 담음(마지막 줄이 쪽 넘김 뒤로 잘리지 않게)', () => {
-    const at = (day: number, i: number) => ev(`${day}-${i}`, { at: new Date(2026, 11, day, 12, 59 - i).toISOString() });
-    const one = Array.from({ length: 15 }, (_, i) => at(3, i));
-    expect(pageStarts(one, 7)).toEqual([0, 7, 14]);
-    // 3 일 2 건 · 2 일 2 건 · 1 일 5 건: 날짜 줄 셋(120 px) = 날짜 줄 하나(40) + 80 px 더 → 한 줄(96)을 덜 담아 첫 쪽 6 줄
-    const mixed = [at(3, 0), at(3, 1), at(2, 0), at(2, 1), ...Array.from({ length: 5 }, (_, i) => at(1, i))];
-    const s = pageStarts(mixed, 7);
-    expect(s[1]).toBe(6);
-    expect(pageStarts([], 7)).toEqual([0]);
+  it('한 쪽 사건 수 = 줄마다 날짜 줄이 끼어도 줄 칸 안(마지막 줄이 쪽 넘김에 가리지 않음 · Codex 19:37 날짜 6 개 80 px 가림)', () => {
+    expect(perPage(7)).toBe(5);
+    for (let r = 2; r <= 14; r++) { const per = perPage(r); expect(per * (96 + 40)).toBeLessThanOrEqual(r * 96 + 40); expect(per).toBeGreaterThanOrEqual(1); }
+  });
+  it('모드 전환 자세히 「그날 모드 바뀜」 = 모드 전환만 따로 받음: 그날 다른 사건 20 건 사이에 있어도 셋 다 (Codex 19:37)', async () => {
+    MODEDAY = true; serve(); await open(false);
+    await act(async () => { (box.querySelector('[data-rows] .ev') as HTMLElement).click(); }); await flush();
+    expect(asked.some((q) => q.getAll('code').includes('MODE_CHANGED') && q.get('robot_id') === 'r-a')).toBe(true);
+    expect([...box.querySelectorAll('[data-mode-day-item]')].map((x) => x.getAttribute('data-mode-day-item'))).toEqual(['m3', 'm2', 'm1']);
+    expect($('[data-mode-day-item="m1"]')!.getAttribute('aria-current')).toBe('true');
+  });
+  it('그날 전환 42 건 = 한 줄에 4 개만 · 고른 최신 전환이 보임 · ‹ › 로 넘김(가로 스크롤 · 줄바꿈 없음 · Codex 19:45)', async () => {
+    MODEDAY = true; MODE42 = true; serve(); await open(false);
+    await act(async () => { (box.querySelector('[data-rows] .ev') as HTMLElement).click(); }); await flush();
+    const ids = () => [...box.querySelectorAll('[data-mode-day-item]')].map((x) => x.getAttribute('data-mode-day-item'));
+    expect(ids()).toEqual(['m38', 'm39', 'm40', 'm41']);
+    expect($('[data-mode-day-item="m41"]')!.getAttribute('aria-current')).toBe('true');
+    expect($('[data-mode-day-num]')!.textContent).toBe('39–42 / 42');
+    const prev = $('[aria-label="그날 모드 바뀜 앞"]') as HTMLButtonElement, next = $('[aria-label="그날 모드 바뀜 뒤"]') as HTMLButtonElement;
+    expect(next.disabled).toBe(true); expect(prev.disabled).toBe(false);
+    await act(async () => { prev.click(); }); await flush();
+    expect(ids()).toEqual(['m34', 'm35', 'm36', 'm37']); expect($('[data-mode-day-num]')!.textContent).toBe('35–38 / 42');
+    for (let i = 0; i < 12; i++) await act(async () => { prev.click(); });
+    expect(ids()).toEqual(['m0', 'm1', 'm2', 'm3']); expect(prev.disabled).toBe(true);
+  });
+  it('필터를 걸면 수와 쪽수가 같이 바뀌고 첫 쪽부터 (주의 5 건 = 1 / 1 · 쪽 넘김 없음)', async () => {
+    PAGED = true; serve(); await open(false);
+    await act(async () => { ($('[aria-label="다음 쪽"]') as HTMLButtonElement).click(); }); await flush();
+    act(() => { btn('주의', $('[data-hs-side] [aria-label="등급"]')!)!.click(); }); await flush();
+    expect(asked[asked.length - 1].get('severity')).toBe('WARN'); expect(asked[asked.length - 1].get('offset')).toBeNull();
+    expect($('[data-hs-sum]')!.textContent).toContain('사건 5 건'); expect(box.querySelectorAll('[data-rows] .ev').length).toBe(5); expect($('[data-pager]')).toBeNull();
   });
   it('[A20 · S8] 영어 기록 줄 = message_code + params 로 지은 영어 글 · 한국어는 서버 문장 · 코드 없는 옛 행은 서버 문장 그대로', async () => {
     S8 = true; serve(); await open(false);
@@ -366,12 +409,12 @@ describe('사건 그때 값(단위 5 3 차 · data.scene)', () => {
   const ev = (data: Record<string, unknown>) => ({ id: '1', at: '2026-12-03T05:00:00Z', category: 'SAFETY', code: 'X', severity: 'WARN', message: '', data }) as never;
   it('서버 data.scene 의 모드 · 좌표 · 층 · 속도 · 알린 사람 수를 그대로', () => {
     expect(sceneOf(ev({ scene: { gait: 'start', position_m: [1, 2], floor_name: '1 층', prior_speed_mps: .4, notified_users: 2 } })))
-      .toEqual({ gait: 'start', pos: [1, 2], floor: '1 층', speed: .4, notified: 2 });
+      .toEqual({ gait: 'start', pos: [1, 2], floor: '1 층', speed: .4, notified: 2, assigned: false, floorId: null });
   });
   it('넘어짐은 data.fall 로 채우고, 값이 없거나 틀리면 null', () => {
     expect(sceneOf(ev({ fall: { position_m: [3, 4], floor_name: null, prior_speed_mps: .2, notification_recipients: ['a'] } })))
-      .toEqual({ gait: null, pos: [3, 4], floor: null, speed: .2, notified: 1 });
+      .toEqual({ gait: null, pos: [3, 4], floor: null, speed: .2, notified: 1, assigned: false, floorId: null });
     expect(sceneOf(ev({ scene: { measured: false, position_m: ['x', 1], notified_users: 0 } })))
-      .toEqual({ gait: null, pos: null, floor: null, speed: null, notified: 0 });
+      .toEqual({ gait: null, pos: null, floor: null, speed: null, notified: 0, assigned: false, floorId: null });
   });
 });

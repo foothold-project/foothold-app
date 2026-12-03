@@ -701,6 +701,8 @@ export interface EventClipList {
 export interface EventList {
   items: Event[];
   next_cursor: string | null;
+  /** 첫 쪽(cursor 없음)에만: 이 필터에 맞는 사건 전체 수. 다음 쪽은 없음 */
+  total?: number | null;
 }
 
 export interface ExecutableAgentScenario {
@@ -947,6 +949,8 @@ export interface JointLogFrame {
   base: JointLogBase;
   /** 걷기 모드 이름 (classic · sport · start · ame2 등, 열린 문자열). 모르면 null */
   gait: string | null;
+  /** 그때 관절 온도 °C, joint_names 순서 (재지 못한 관절은 null). 온도를 받지 못한 기록은 없음 */
+  temps?: (number | null)[] | null;
 }
 
 export interface JointLogReplay {

@@ -12,3 +12,4 @@
 .sim-joint-tilt { position: absolute; right: 18px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; pointer-events: none; }
 .sim-joint-tilt small { font-size: 12.5px; font-weight: 600; color: rgba(255, 255, 255, .62); }   /* 3D 칸은 두 테마 모두 어두운 바탕 */
 .sim-joint-tilt b { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; color: #fff; }
+.sim-joint-model .sim-joint-stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }

@@ -1,6 +1,6 @@
 // W3 기록·알림 화면(01 LG-01·02·04·05, 02 F-LG·F-COM-03, 03 §5.5, 05 §8 — S2 /events·/notifications).
 // fetch 는 가짜 서버, WebSocket 은 FakeWS. 화면은 서버가 준 목록·문장만 그리고 필터는 요청 매개변수로만 넘긴다.
-// 401·403·404·400 EXPORT_LIMIT·네트워크 실패, cursor 더 보기, 늦은 답 버림, 알림 읽음·모두 읽음, 어긋난 응답·실패에도 STOP 이 그대로인지 본다.
+// 401·403·404·400 EXPORT_LIMIT·네트워크 실패, offset 쪽 넘김, 늦은 답 버림, 알림 읽음·모두 읽음, 어긋난 응답·실패에도 STOP 이 그대로인지 본다.
 import { enMessage } from '../evmsg';
 import { act } from 'react';
 import { phoneList } from './fixtures';
@@ -131,11 +131,11 @@ const WEEK = (() => { const d = new Date(), a = new Date(); a.setDate(d.getDate(
 const WEEK_Q = () => ({ from: new Date(`${WEEK.from}T00:00:00`).toISOString(), to: new Date(`${WEEK.to}T23:59:59.999`).toISOString() });
 
 describe('기록 탭 — 서버 목록 그대로', () => {
-  it('최신순 목록·서버 문장 그대로·분류 이름과 심각도 모양, 처음 요청은 필터 없이 limit=50', async () => {
+  it('최신순 목록·서버 문장 그대로·분류 이름과 심각도 모양, 처음 요청은 필터 없이 한 쪽 수(limit)만 · offset 없음', async () => {
     serve(signedIn(KIM, { 'GET /events': list([ev('9', { category: 'LINK', severity: 'ERROR', message: 'Go2-A과 연결이 끊겼습니다. 마지막 확인 상태: 정지 잠금. 이후 상태는 확인되지 않았습니다.' }),
       ev('8', { category: 'ACCOUNT', severity: 'INFO', message: '김총괄님이 계정을 만들었습니다.', robot_id: null })]) }));
     await open('#/history');
-    expect(Object.fromEntries(sent('GET', '/events')[0].q)).toEqual({ limit: '50' });
+    expect(Object.fromEntries(sent('GET', '/events')[0].q)).toEqual({ limit: expect.stringMatching(/^\d+$/) });
     expect(rows()).toHaveLength(2);
     expect(rows()[0]).toContain('Go2-A과 연결이 끊겼습니다. 마지막 확인 상태: 정지 잠금. 이후 상태는 확인되지 않았습니다.');
     expect(rows()[0]).toContain('연결 · 시스템');
@@ -152,13 +152,13 @@ describe('기록 탭 — 서버 목록 그대로', () => {
     expect([...$('[data-hs-main] .thd')!.children].map((t) => t.textContent)).toEqual(['등급', '클립', '사건', '묶음', '로봇', '시각', '클립 길이']);
     const [a, b] = evs().map((r) => [...r.children].map((td) => td.textContent));
     expect([a[0], a[2], a[3], a[4]]).toEqual(['주의', '사건 2 문장김총괄', '안전', 'Go2-A실제']);
-    expect([b[0], b[2], b[3], b[4]]).toEqual(['정보', '사건 1 문장', '사용자 작업', '없음']);   // INFO = 옅은 정보 칸(.lv.i)
+    expect([b[0], b[2], b[3], b[4]]).toEqual(['정보', '사건 1 문장', '사용자 작업', '서버']);   // INFO = 옅은 정보 칸(.lv.i)
     expect(evs().map((r) => r.querySelector('[data-lv]')!.getAttribute('data-lv'))).toEqual(['w', 'i']);
   });
-  it('로봇·사람 칸: id 가 있는데 이름을 모르면 「이름 모름」, 둘 다 없으면 「없음」 (t19)', async () => {
+  it('로봇·사람 칸: id 가 있는데 이름을 모르면 「이름 모름」, 로봇 없는 사건은 「서버」 (t19 · 「없음」 금지 · 조정 12/03 18:48 ③)', async () => {
     serve(signedIn(KIM, { 'GET /events': list([ev('3', { robot_id: 'r-gone' }), ev('2', { robot_id: null, user_id: 'u-gone' }), ev('1', { robot_id: null, user_id: null })]) }));
     await open('#/history');
-    expect(evs().map((r) => r.children[4].textContent)).toEqual(['이름 모름', '없음', '없음']);   // 로봇 칸
+    expect(evs().map((r) => r.children[4].textContent)).toEqual(['이름 모름', '서버', '서버']);   // 로봇 칸
     expect(evs().map((r) => r.querySelector('[data-who]')?.textContent ?? null)).toEqual([null, '이름 모름', null]);   // 사람 = 사건 칸 아래 줄
   });
   it('INFO 는 정상이라 단정하지 않음 · 서버가 INFO 로 저장한 실패 코드(정지 확인 실패 등)는 주의', async () => {
@@ -168,15 +168,20 @@ describe('기록 탭 — 서버 목록 그대로', () => {
     expect(evs().map((r) => r.children[0].textContent)).toEqual(['주의', '주의']);
     expect(card('사건').textContent).not.toContain('정상');
   });
-  it('cursor 로 다음 묶음 — 마지막 쪽 › 가 이어 붙이고 끝이면 쪽 넘김이 없어짐(「더 보기」 단추 없음 · 팀장 12/03 12:07)', async () => {
-    serve(signedIn(KIM, { 'GET /events': (q) => (q.get('cursor') === 'c1' ? list([ev('1')]) : list([ev('3'), ev('2')], 'c1')) }));
+  it('쪽 넘김 = 서버 offset 으로 그 쪽만 · 쪽수 = total ÷ 한 쪽 · 마지막 쪽이면 › 꺼짐(「더 보기」 단추 없음 · 조정 12/03 19:15)', async () => {
+    const all = (n: number) => Array.from({ length: n }, (_, i) => ev(String(100 - i)));
+    let per = 0;
+    serve(signedIn(KIM, { 'GET /events': (q) => { per = Number(q.get('limit')); const off = Number(q.get('offset') ?? 0), xs = all(per + 1);
+      return { status: 200, body: { items: xs.slice(off, off + per), next_cursor: off + per < xs.length ? 'c' : null, total: xs.length } }; } }));
     await open('#/history');
-    expect(rows()).toHaveLength(2);
+    expect(rows()).toHaveLength(per);
     expect(btn('더 보기')).toBeUndefined();
+    expect($('[data-page]')!.textContent).toBe('1 / 2');
     await click(btn('›'));
-    expect(lastQuery()).toEqual({ cursor: 'c1' });
-    expect(rows().map((r) => r!.match(/사건 (\d)/)![1])).toEqual(['3', '2', '1']);
-    expect(btn('›')).toBeUndefined();
+    expect(lastQuery()).toEqual({ offset: String(per) });
+    expect(rows().map((r) => r!.match(/사건 (\d+)/)![1])).toEqual([String(100 - per)]);
+    expect($('[data-page]')!.textContent).toBe('2 / 2');
+    expect(btn('›')!.disabled).toBe(true);
   });
   it('묶음(서버 분류)·로봇·기간 → 요청 매개변수(화면이 따로 거르지 않음)', async () => {
     // 서버가 무엇을 돌려주든 그대로 그린다 — 필터와 다른 분류·로봇의 행도 화면이 지우지 않는다
@@ -365,18 +370,20 @@ describe('기록 탭 — 오류', () => {
     expect(rows()).toHaveLength(1);
     expect(alertText()).toBe('');
   });
-  it('다음 묶음 실패 → 받은 목록 그대로, 다시 시도하면 같은 cursor', async () => {
-    let down = false;
-    serve(signedIn(KIM, { 'GET /events': (q) => { if (q.get('cursor') && down) throw new TypeError('x'); return q.get('cursor') ? list([ev('1')]) : list([ev('2')], 'c1'); } }));
+  it('다음 쪽 실패 → 오류 한 줄 · 쪽 번호 그대로, 다시 시도하면 같은 offset', async () => {
+    let down = false, per = 0;
+    serve(signedIn(KIM, { 'GET /events': (q) => { per = Number(q.get('limit')); const off = Number(q.get('offset') ?? 0);
+      if (off && down) throw new TypeError('x');
+      return { status: 200, body: { items: Array.from({ length: off ? 1 : per }, (_, i) => ev(String(off + i + 1))), next_cursor: off ? null : 'c', total: per + 1 } }; } }));
     await open('#/history');
     down = true;
     await click(btn('›'));
-    expect(rows()).toHaveLength(1);
     expect(alertText()).toContain('서버에 연결하지 못했습니다');
+    expect($('[data-page]')!.textContent).toBe('2 / 2');
     down = false;
     await click(btn('다시 시도'));
-    expect(lastQuery()).toEqual({ cursor: 'c1' });
-    expect(rows()).toHaveLength(2);
+    expect(lastQuery()).toEqual({ offset: String(per) });
+    expect(rows()).toHaveLength(1);
   });
   it('어긋난 응답(목록 아님·문장 아님)도 화면을 깨지 않음 — 오류 한 줄 + STOP 그대로', async () => {
     for (const body of [{ csrf_token: 'x' }, { items: [{ id: '1', at: NOW, message: { x: 1 } }], next_cursor: null }]) {
@@ -421,7 +428,7 @@ describe('로봇 0대 — 기록은 열림(검토 P2)', () => {
       'GET /events/1': { status: 200, body: ev('1', { category: 'ACCOUNT', robot_id: null, message: '알림이 가리킨 계정 사건' }) },
     }));
     await open('#/history?event_id=1');
-    expect(Object.fromEntries(sent('GET', '/events')[0].q)).toEqual({ limit: '50' });
+    expect(Object.fromEntries(sent('GET', '/events')[0].q)).toEqual({ limit: expect.stringMatching(/^\d+$/) });
     expect(card('알림에서 연 기록').textContent).toContain('알림이 가리킨 계정 사건');
     await click($('#n-back'));
     expect(rows()).toEqual([expect.stringContaining('김총괄님이 로그인했습니다.')]);
@@ -924,7 +931,8 @@ describe('센서 기록 파일 사건(SENSOR_LOG_STORED)', () => {
     expect($('[data-info-pane] [data-missing="steps"]')).toBeNull();
     expect($('[data-info-pane] [data-fact="robot-at"]')!.textContent).not.toBe('서버에 값 없음');
     await click($('[data-sev="s2"]'));
-    expect($('[data-info-pane] [data-missing="steps"]')).not.toBeNull();   // 지점 · 단계 값이 없으면 지어내지 않음
+    expect($('[data-info-pane] [data-step]')).toBeNull();   // 지점 · 단계 값이 없으면 지어내지 않고 칸도 뺌
+    expect($('[data-info-pane]')!.textContent).not.toContain('진행 순서');
     expect($('[data-info-pane] a[data-sensor-log]')).toBeNull();
     expect($('[data-info-pane] [data-sensor-log="bad"]')!.textContent).toBe('RGB 기록 · 파일 주소 없음');
     stopOk();
@@ -946,9 +954,10 @@ describe('사건 자세히(u8_4)', () => {
     await click(evs()[0].children[3]);   // 줄 어디를 눌러도
     expect($('[data-u8]')!.getAttribute('data-u8')).toBe('event');
     expect([fact('who'), fact('robot-at'), fact('at')]).toEqual(['김총괄', full(RAT), full(AT)]);
-    expect([...card('사건').querySelectorAll('.st')].map((s) => s.textContent)).toEqual(['Go2-A실제', `${new Date(RAT).toTimeString().slice(0, 8)}11월 26일`, '모드서버에 값 없음', '조종권묶음']);
+    expect([...card('사건').querySelectorAll('.st')].map((s) => s.textContent)).toEqual(['Go2-A실제', `${new Date(RAT).toTimeString().slice(0, 8)}11월 26일`, '조종권묶음']);   // 당시 모드 값이 없으면 칩을 뺌(빈 값 글 없음)
     expect(card('사건').querySelector('.lv')!.textContent).toBe('정보');
-    expect($('[data-missing="steps"]')!.textContent).toContain('진행 순서는 서버에 값 없음');
+    expect(box.textContent).not.toContain('진행 순서');
+    expect(box.textContent).not.toContain('값 없음');
     expect(box.textContent).not.toContain('MODE_CHANGED');
     expect($('[data-mode-card]')).toBeNull();   // 이전 · 새 모드 값이 없으면 문장 카드 하나
     expect($('[data-sev="2"]')!.getAttribute('aria-current')).toBe('true');
@@ -964,11 +973,29 @@ describe('사건 자세히(u8_4)', () => {
     expect($('[data-info-pane] .ttl')!.textContent).toBe('무엇이 바뀌었나');
     expect($('[data-mode]')!.textContent).toBe('Classic바뀐 모드');
     expect(box.textContent).not.toContain('GAIT_CHANGED');
+    expect($('[data-scene-facts] [data-scene-place]')).toBeNull();   // 그때 값이 없는 옛 사건: 일어난 곳 · 속도 칸을 뺌
+    expect($('[data-scene-facts] [data-scene-speed]')).toBeNull();
+    expect($('[data-scene-facts]')!.textContent).not.toContain('값 없음');
+  });
+  it('모드 전환 그때 값(data.scene · poster_url): 「바뀐 때」 칸에 일어난 곳 · 사건 전 속도 · 알림 · 장면 그림 · 현장 배정 표시 (조정 12/03 16:10)', async () => {
+    const poster = '/api/v1/robots/r1/records/events/7/still';
+    serve(signedIn(KIM, { 'GET /events': list([ev('7', { category: 'RUN', code: 'MODE_CHANGED', severity: 'INFO', data: { from: 'start', to: 'classic', clip: false, poster_url: poster,
+      scene: { gait: 'classic', position_m: [301.5, -62.8], floor_name: '큰 공장 2층 공정동 안', prior_speed_mps: 0.42, notified_users: 0, assigned: true } } })]) }));
+    await open('#/history');
+    await click(evs()[0]);
+    const f = $('[data-scene-facts]')!;
+    expect(f.querySelector('[data-scene-place]')!.textContent).toBe('큰 공장 2층 공정동 안');
+    expect(f.querySelector('[data-scene-speed]')!.textContent).toBe('0.4 m/s');
+    expect(f.querySelector('[data-scene-alert]')!.getAttribute('data-scene-alert')).toBe('none');
+    expect(f.querySelector('[data-scene-shot]')!.getAttribute('data-scene-shot')).toBe('poster');
+    expect(f.querySelector('img')!.getAttribute('src')).toBe(poster);
+    expect(f.querySelector('[data-scene-assigned]')!.textContent).toBe('현장 배정');
   });
   it('로봇 시각 없음 · 로봇 없음 · 이름 모르는 사람 · 로봇 보기 없음', async () => {
     two(); await open('#/history');
     await click(evs()[1]);
-    expect([fact('robot-at'), fact('who')]).toEqual(['서버에 값 없음', '이름 모름']);
+    expect($('[data-info-pane] [data-fact="robot-at"]')).toBeNull();   // 로봇 시각이 없으면 칸을 뺌
+    expect(fact('who')).toBe('이름 모름');
     expect($('#n-robot')).toBeNull();
     expect([...card('사건').querySelectorAll('.st')].map((s) => s.textContent)).not.toContain('Go2-A실제');
   });

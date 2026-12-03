@@ -58,14 +58,10 @@
 .u8 .sev{width:100%;text-align:left}
 .u8 .sev>div{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .u8 .sev>div small{overflow:hidden;text-overflow:ellipsis}
-/* 머리 두 줄(단위 5 3 차 · mai 14:10 제목 잘림): 윗줄 = 제목 · 단추, 아랫줄 = 등급 · 로봇 · 시각 · 모드 · 묶음 칩. 아래 칸은 40 px 내림 */
-.u8 .eh{height:96px;flex-wrap:wrap;align-content:space-between;row-gap:0}
-.u8 .eh .ttl{order:0;flex:1 1 0;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.u8 .eh>.btns,.u8 .eh>.row{order:1;flex:none}
-.u8 .eh::after{content:"";order:2;flex-basis:100%;height:0}
-.u8 .eh>.lv,.u8 .eh>.st{order:3;flex:none}
-.u8 .vid{top:200px;height:540px}
-.u8 .u8-ehmsg{position:absolute;left:388px;right:24px;top:186px;padding:0;font-size:12.5px}
+/* 머리 한 줄(승인 u8_2_fall · 조정 12/03 18:48 ①): 짧은 사건 이름 · 등급 · 칩 · 단추. 이름은 짧게(shortTitle) 두고 넘치면 말줄임 · 아래 칸은 시안 자리(top 160) */
+.u8 .eh .ttl{flex:0 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.u8 .eh>.lv,.u8 .eh>.st,.u8 .eh>.btns,.u8 .eh>.row{flex:none}
+.u8 .u8-ehmsg{position:absolute;left:388px;right:24px;top:144px;padding:0;font-size:12.5px}
 .u8 .vid.c{background:radial-gradient(520px 360px at 50% 62%,#1d2833,#0d1116 75%);border:1px solid var(--line)}
 .u8 .vid video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}   /* 시안 u8_2 · u8_5: 영상이 칸을 꽉 채움 */
 .u8 .u8-clip-download{right:18px;bottom:18px;text-decoration:none}
@@ -77,7 +73,7 @@
 .u8 .trp[aria-disabled="true"] .tl,.u8 .trp[aria-disabled="true"] .now,.u8 .trp[aria-disabled="true"] .spd{opacity:.5}
 .u8 .inf .mm .im{background:rgba(255,255,255,.04)}
 .u8 .inf .mm .im{overflow:hidden}
-.u8 .inf .mm .im video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.u8 .inf .mm .im video,.u8 .inf .mm .im img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
 .u8 .inf b.u8-none{font-size:15px;color:var(--mu2)}
 .u8 .u8-said{flex:1;padding:24px 32px;text-align:center}
 .u8 .u8-said [data-said]{line-height:1.4}
@@ -153,3 +149,16 @@
 .proto.light .u8 .tbl th{border-bottom-color:rgba(31,36,33,.12)}
 .proto.light .u8 .tbl td{border-bottom-color:rgba(31,36,33,.07)}
 .u8 .tool .u8-got-where{font-size:12px;font-weight:600;white-space:nowrap}
+/* 그날 모드 바뀜(모드 전환 상세 · 조정 12/03 18:48 ②): 같은 로봇 그날 모드 전환을 시각 순 칩으로 · 이 사건은 초록 테두리 */
+.u8 .u8-modeday{display:flex;flex-wrap:nowrap;align-items:center;gap:10px;overflow:hidden}
+.u8 .u8-modeday button{display:flex;flex-direction:column;align-items:flex-start;gap:4px;flex:0 1 190px;min-width:0;padding:12px 16px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.03);color:inherit;font:inherit;cursor:pointer;text-align:left}
+.u8 .u8-modeday button span{font-size:12.5px;font-weight:600}
+.u8 .u8-modeday button b{font-size:16px;font-weight:800;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* ‹ › = 목록 쪽 넘김 단추(pageturn.css .turn>button.btns)와 같은 크기 · 모양 */
+.u8 .u8-modeday button.u8-modeday-turn{flex:none;width:40px;height:40px;min-width:40px;padding:0;display:inline-flex;flex-direction:row;justify-content:center;align-items:center;font-size:16px;border-radius:10px;background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.12)}
+.u8 .u8-modeday button.u8-modeday-turn:disabled{opacity:.4;cursor:default}
+.proto.light.u8 .u8-modeday button.u8-modeday-turn{background:#FFFFFF;border-color:#DCE0DE}
+.u8 .u8-modeday-num{flex:none;font-size:14px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--mu2,inherit);white-space:nowrap}
+.u8 .u8-modeday button.on{border-color:rgba(0,195,137,.6);background:rgba(0,195,137,.1)}
+.proto.light.u8 .u8-modeday button{background:#F6F7F6;border-color:#DCE0DE}
+.proto.light.u8 .u8-modeday button.on{border-color:#18a07e;background:rgba(24,160,126,.08)}
