@@ -21,6 +21,7 @@
 import argparse
 import hashlib
 import json
+import uuid
 import math
 import os
 import sys
@@ -516,8 +517,11 @@ def _register(api, args, plan, ledger):
                     # 보내기 전에 ledger 에 적는다: 서버가 바꾸고 응답만 잃어도 되돌릴 수 있게 (12/03 5 차 반려 4)
                     pending = ledger.setdefault('mark_pending', [])
                     pending.append(s0['id'])
+                    # 요청 id 를 같이 적는다: 롤백은 이 요청이 바꾼 표지만 되돌린다 (그 사이 다른 관리자의 변경은 두기, 7 차 반려 2)
+                    req = ledger.setdefault('mark_requests', {})[s0['id']] = str(uuid.uuid4())
                     try:
-                        out = api.call('POST', f'/api/v1/schedule/duty-slots/{s0["id"]}/duty', dict(duty=True), write=True)
+                        out = api.call('POST', f'/api/v1/schedule/duty-slots/{s0["id"]}/duty',
+                                       dict(duty=True, request_id=req), write=True)
                     except ApiError as e:
                         if e.status not in (409, 422):
                             raise
@@ -590,7 +594,8 @@ def rollback(args):
         done['slots'] += gone(lambda: api.call('DELETE', f'/api/v1/schedule/slots/{sid}', write=True))
     done['unmarked'] = 0
     for sid in ledger.get('marked', []) + ledger.get('mark_pending', []):   # 제자리에서 근무조로 고친 칸은 표지만 되돌린다 (응답 잃은 것 포함)
-        done['unmarked'] += gone(lambda: api.call('POST', f'/api/v1/schedule/duty-slots/{sid}/duty', dict(duty=False), write=True))
+        body = dict(duty=False, **({'undo': ledger['mark_requests'][sid]} if sid in ledger.get('mark_requests', {}) else {}))
+        done['unmarked'] += gone(lambda: api.call('POST', f'/api/v1/schedule/duty-slots/{sid}/duty', body, write=True))
     for aid in ledger['assignments']:
         done['assignments'] += gone(lambda: api.call('DELETE', f'/api/v1/assignments/{aid}', write=True))
     for c in reversed(ledger.get('crews', [])):
