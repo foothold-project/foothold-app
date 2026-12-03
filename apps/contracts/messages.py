@@ -122,6 +122,7 @@ EVENT_MESSAGE_PARAMS = {
     'SHIFT_SUBSTITUTED': ('time', 'action', 'reason', 'robot'),
     'SHIFT_SUBSTITUTE_FAILED': ('time', 'reason', 'robot'),
     'SHIFT_SUBSTITUTE_NONE': ('time', 'reason', 'robot'),
+    'SHIFT_SEAT_TAKEN': ('time', 'action', 'reason', 'robot'),  # 서버가 남김: 대신 맡은 로봇이 근무조 자리 (남은 자리 칸) 를 이어 받음 (shift.take_seat)
     'SHIFT_SENT_HOME': ('time', 'reason', 'robot'),  # 서버가 남김: 근무조 실행이 배터리 낮음 · 과열이라 충전 자리로 돌려보냄
     'SHIFT_CHARGE_STARTED': ('time', 'reason', 'robot'),  # 서버가 남김: 쉬는 조 로봇이 배터리 낮아 충전 칸을 시작함
     'SHIFT_RESTING': ('time', 'minutes', 'minutes_text', 'reason', 'robot'),  # 서버가 남김: 과열 · 넘어짐 뒤 쉬는 칸 (정비)

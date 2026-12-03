@@ -99,12 +99,15 @@ def settle(db, org_id, row, state, code=None):
                            'MISSED': 'SCHEDULE_RUN_MISSED'}[state], reason=code)
 
 
-def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=None, user_holds=None, not_yet=None):
+def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=None, user_holds=None, not_yet=None,
+              swap=None):
     """Claim due CONFIRMED slots exactly once. Returns start requests for slots left STARTING.
     skipped: a list that gets (slot_id, run_id[, why]) of crew patrols skipped because the robot is charging (CHARGING)
     or resting in a MAINTENANCE slot (why RESTING), so shift.tick hands them to a standby robot.
     not_yet: rid -> bool, 시작 직후 아직 붙지 않은 시뮬 (STARTUP_GRACE). 참이면 그 순찰은 잡지 않고 다음 틱에 다시 본다.
-    user_holds: rid -> bool, 사람 조종권. 참이면 그 로봇의 충전 칸을 이 트랜잭션 안에서 끝내고 순찰을 건너뛰지 않는다."""
+    user_holds: rid -> bool, 사람 조종권. 참이면 그 로봇의 충전 칸을 이 트랜잭션 안에서 끝내고 순찰을 건너뛰지 않는다.
+    swap: (soc_of, settings). 근무조 순찰 칸 (duty) 을 시작할 때 배터리 (soc_of(rid)) 가 shift.swap_need 아래면 SKIPPED
+    BATTERY_SWAP_DUE 로 두고 skipped 에 넣어 대기조가 자리를 받는다 (shift.py 「자리 넘기기」, 12/04)."""
     claimed = []
     with factory() as db, db.begin():
         # A STARTING slot older than any live start (START_TIMEOUT_S) lost its process: never re-sent.
@@ -176,6 +179,17 @@ def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=No
                 if skipped is not None:
                     skipped.append((row.id, str(row.run_id), 'RESTING'))
                 continue
+            if swap is not None and row.duty is True and shift.seat_robot(robot) and robot.shift_group == 'ON_DUTY':
+                soc = swap[0](str(robot.id))
+                following = db.scalar(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id,
+                    ScheduleSlot.robot_id == robot.id, ScheduleSlot.id != row.id,
+                    ScheduleSlot.start_at >= row.end_at - timedelta(minutes=1),
+                    ScheduleSlot.start_at <= row.end_at + timedelta(minutes=1)).order_by(ScheduleSlot.start_at).limit(1))
+                if soc is not None and soc < shift.swap_need(swap[1], row, following):
+                    settle(db, org_id, row, 'SKIPPED', 'BATTERY_SWAP_DUE')
+                    if skipped is not None:
+                        skipped.append((row.id, str(row.run_id), 'BATTERY_LOW'))
+                    continue
             confirmer = row.confirmed_by and db.scalar(select(User).where(
                 User.org_id == org_id, User.id == row.confirmed_by))
             if (not confirmer or confirmer.locked or confirmer.archived_at is not None
@@ -381,7 +395,7 @@ class Scheduler:
         charging_skips = []
         claimed = await asyncio.to_thread(claim_due, self.factory, self.org_id, at, real_enabled=self.real_enabled,
                                           hold=hold, skipped=charging_skips, user_holds=self.charge_off,
-                                          not_yet=self.not_yet_connected(at))
+                                          not_yet=self.not_yet_connected(at), swap=(self.agent_soc, self.settings))
         for slot_id, run_id, *why in charging_skips:  # 대기조가 이 순찰을 맡는다 (shift.tick)
             self.failed_runs[slot_id] = (run_id, 0, why[0] if why else 'BATTERY_LOW')
         outcomes = []
@@ -433,6 +447,13 @@ class Scheduler:
             return
         left = await asyncio.to_thread(shift.end_charge, self.factory, self.org_id, rids, at)
         self.charge_end_wanted.difference_update(set(rids) - set(left or ()))
+
+    def agent_soc(self, rid):
+        """지금 연결된 시뮬 로봇의 배터리 (%), 모르면 None (자리 바꿈 판단, claim_due swap)."""
+        peer = self.rt.agents.get(rid)
+        if peer is None or peer.closing or not peer.simulation:
+            return None
+        return (peer.state.get('battery') or {}).get('soc')
 
     def not_yet_connected(self, at):
         """시작 직후 (첫 틱부터 STARTUP_GRACE) 지금 연결이 준비되지 않은 로봇이면 참인 함수. 그 뒤에는 None.

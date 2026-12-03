@@ -1,0 +1,145 @@
+"""자리 넘기기 (shift.py 머리말 「자리 넘기기」, 팀장 12/04 01:59 · 조정 04:07).
+
+근무조 순찰 칸을 시작할 때 배터리가 모자라면 대기조가 그 칸을 받고 (BATTERY_SWAP_DUE), 받은 로봇이 근무조 (ON_DUTY) 로
+올라가며 내준 로봇의 남은 자리 칸 (충전 · 순찰) 이 받은 로봇에게 간다. 예비 (조 없음 데모 시뮬) 도 받는다."""
+from datetime import timedelta
+from uuid import UUID
+
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session as DBSession
+
+from apps.server.fh_server import shift
+from apps.server.fh_server.models import Assignment, ScheduleSlot
+from .test_mission_handover import tick
+from .test_realtime import hello
+from .test_run_relay import synthetic_assignment
+from .test_run_scheduler import agent_ws, slot_row
+from .test_run_scheduler import demo  # noqa: F401  (fixture)
+from .test_shift_rotation import Worker, events, groups, kst, set_robots, started
+
+
+def seat_slots(seeded, good, robot, rows):
+    """robot 의 자리 칸들 [(kind, hh, mm, minutes)] (근무조 순찰은 duty 참). 받는 로봇 theirs 에도 같은 판 배정."""
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        version = db.get(Assignment, UUID(good['assignment_id'])).scenario_version_id
+        db.add(Assignment(org_id=seeded['org'], scenario_version_id=version, robot_id=seeded['robots']['theirs'],
+                          status='ACTIVE', memo='', created_by=seeded['users']['admin']))
+        made = []
+        for kind, hh, mm, minutes in rows:
+            start = kst(3, hh, mm)
+            extra = dict(scenario_id=UUID(good['scenario_id']), scenario_version=1,
+                         assignment_id=UUID(good['assignment_id']), duty=True) if kind == 'CONFIRMED' else {}
+            row = ScheduleSlot(org_id=seeded['org'], robot_id=seeded['robots'][robot], kind=kind, start_at=start,
+                               end_at=start + timedelta(minutes=minutes), memo=f'duty30 {kind} {hh}:{mm:02}',
+                               created_by=seeded['users']['admin'], confirmed_by=seeded['users']['admin'], **extra)
+            db.add(row)
+            made.append(row)
+        db.commit()
+        ids = [r.id for r in made]
+    engine.dispose()
+    return ids
+
+
+def owners(seeded, ids):
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        out = [db.get(ScheduleSlot, i).robot_id for i in ids]
+    engine.dispose()
+    return out
+
+
+def test_low_battery_at_a_duty_patrol_hands_the_whole_seat(demo, seeded):
+    client, sched, clock = demo
+    set_robots(seeded, mine=dict(simulation=True, demo=True, shift_crew='DAY', shift_group='ON_DUTY'),
+               theirs=dict(simulation=True, demo=True, shift_crew='NIGHT', shift_group='STANDBY'))
+    good = synthetic_assignment(seeded)
+    patrol, charge, later = seat_slots(seeded, good, 'mine', [('CONFIRMED', 10, 0, 48), ('BATTERY_SWAP', 10, 48, 48),
+                                                              ('CONFIRMED', 11, 36, 48)])
+    where = (good['floor_id'], good['map_version_id'])
+    clock[0] = kst(3, 10, 0, 1)
+    with agent_ws(client, seeded, 'mine') as wa, agent_ws(client, seeded, 'theirs') as wb:
+        wa.send_json(hello()); wb.send_json(hello())
+        # 48 분 순찰 + 도크까지 10 분 = 41 %/h × 0.97 h ≈ 39.6 %p, 끝이 25 % (낮음 20 + 여유 5) 위려면 64.6 % 이상
+        a, b = Worker(wa, soc=60.0, floor=where), Worker(wb, soc=95.0, floor=where)
+        sub = shift.substitute_slot_id(patrol)
+        for _ in range(40):
+            tick(client, sched, a, b)
+            if started(seeded, sub):
+                break
+        tick(client, sched, a, b, n=2)
+        assert slot_row(seeded, patrol)['code'] == 'BATTERY_SWAP_DUE'
+        assert slot_row(seeded, sub)['state'] == 'STARTED'
+        assert not any(f.get('t') == 'run.start' for f in a.seen)
+    assert groups(seeded)['mine'] == 'STANDBY' and groups(seeded)['theirs'] == 'ON_DUTY'
+    assert owners(seeded, [charge, later]) == [seeded['robots']['theirs']] * 2  # 자리의 충전 · 다음 순찰도 따라감
+    [(_, robot, data, message)] = events(seeded, 'SHIFT_SEAT_TAKEN')
+    assert robot == seeded['robots']['theirs'] and data['moved'] == [str(charge), str(later)] and data['kept'] == []
+    assert '근무조 자리를 이어 받았습니다' in message
+    [(_, robot, data, _)] = events(seeded, 'SHIFT_CHARGE_STARTED')
+    assert robot == seeded['robots']['mine'] and data['reason'] == 'SEAT_HANDED'
+
+
+def test_enough_battery_keeps_the_seat(demo, seeded):
+    client, sched, clock = demo
+    set_robots(seeded, mine=dict(simulation=True, demo=True, shift_crew='DAY', shift_group='ON_DUTY'),
+               theirs=dict(simulation=True, demo=True, shift_crew='NIGHT', shift_group='STANDBY'))
+    good = synthetic_assignment(seeded)
+    [patrol] = seat_slots(seeded, good, 'mine', [('CONFIRMED', 10, 0, 48)])
+    where = (good['floor_id'], good['map_version_id'])
+    clock[0] = kst(3, 10, 0, 1)
+    with agent_ws(client, seeded, 'mine') as wa, agent_ws(client, seeded, 'theirs') as wb:
+        wa.send_json(hello()); wb.send_json(hello())
+        a, b = Worker(wa, soc=70.0, floor=where), Worker(wb, soc=95.0, floor=where)
+        for _ in range(40):
+            tick(client, sched, a, b)
+            if started(seeded, patrol):
+                break
+        assert slot_row(seeded, patrol)['state'] == 'STARTED'
+    assert groups(seeded)['mine'] == 'ON_DUTY' and events(seeded, 'SHIFT_SEAT_TAKEN') == []
+
+
+def test_a_spare_takes_a_failed_patrol_and_the_seat(demo, seeded):
+    """예비 (조 없음 · 데모 시뮬) 는 이전에는 받는 로봇이 아니었다 (12/04 04:00 K-08 · K-16 은 PATCH 로만 투입)."""
+    client, sched, clock = demo
+    set_robots(seeded, mine=dict(simulation=True, demo=True, shift_crew='DAY', shift_group='ON_DUTY'),
+               theirs=dict(simulation=True, demo=True, shift_crew=None, shift_group='STANDBY'))
+    good = synthetic_assignment(seeded)
+    patrol, rest = seat_slots(seeded, good, 'mine', [('CONFIRMED', 10, 0, 48), ('MAINTENANCE', 10, 48, 48)])
+    where = (good['floor_id'], good['map_version_id'])
+    clock[0] = kst(3, 10, 0, 1)
+    with agent_ws(client, seeded, 'mine') as wa, agent_ws(client, seeded, 'theirs') as wb:
+        wa.send_json(hello()); wb.send_json(hello())
+        a, b = Worker(wa, soc=95.0, floor=where), Worker(wb, soc=95.0, floor=where)
+        for _ in range(40):
+            tick(client, sched, a, b)
+            if started(seeded, patrol):
+                break
+        a.run = {**a.run, 'status': 'FAILED', 'fail_code': 'NAV_TIMEOUT', 'progress': {'done': 1, 'total': 3}}
+        sub = shift.substitute_slot_id(patrol)
+        for _ in range(40):
+            tick(client, sched, a, b)
+            if started(seeded, sub):
+                break
+        tick(client, sched, a, b, n=2)
+        assert slot_row(seeded, sub)['state'] == 'STARTED'
+    [(_, _, data, _)] = events(seeded, 'SHIFT_SUBSTITUTED')
+    assert data['reason'] == 'RUN_FAILED' and data['action'] == 'theirs'
+    assert groups(seeded)['mine'] == 'STANDBY' and groups(seeded)['theirs'] == 'ON_DUTY'
+    assert owners(seeded, [rest]) == [seeded['robots']['theirs']]
+
+
+def test_next_change_and_swap_need():
+    assert shift.next_change(kst(3, 10, 0), ['07:00', '19:00']) == kst(3, 19, 0)
+    assert shift.next_change(kst(3, 20, 0), ['07:00', '19:00']) == kst(4, 7, 0)
+    assert shift.next_change(kst(4, 2, 0), ['07:00', '19:00']) == kst(4, 7, 0)
+    assert shift.next_change(kst(3, 10, 0), []) is None
+
+    class Row:
+        def __init__(self, kind, minutes):
+            self.kind, self.start_at, self.end_at = kind, kst(3, 10, 0), kst(3, 10, 0) + timedelta(minutes=minutes)
+
+    class Settings:
+        battery_low_pct = 20
+    assert round(shift.swap_need(Settings, Row('CONFIRMED', 48), None), 1) == 64.6
+    assert round(shift.swap_need(Settings, Row('CONFIRMED', 48), Row('MAINTENANCE', 48)), 1) == 77.7

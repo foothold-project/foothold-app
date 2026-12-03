@@ -103,6 +103,7 @@ TEMPLATES = {
     'SHIFT_SUBSTITUTED': '{robot} 일정 임무를 대기조 로봇이 대신 맡았습니다 · 받은 로봇 {action} · 까닭 {reason}.',
     'SHIFT_SUBSTITUTE_FAILED': '대기조 {robot}{subject} 대신 맡은 일정 임무를 시작하지 못했습니다 ({reason}).',
     'SHIFT_SUBSTITUTE_NONE': '{robot} 일정 임무를 대신 맡을 대기조 로봇이 없습니다 ({reason}).',
+    'SHIFT_SEAT_TAKEN': '{robot} 근무조 자리를 이어 받았습니다 · 내준 로봇 {action}.',
     'SHIFT_SENT_HOME': '{robot} 임무를 멈추고 충전 자리로 돌아갑니다 ({reason}).',
     'SHIFT_CHARGE_STARTED': '{robot} 배터리가 낮아 충전을 시작했습니다 ({reason}).',
     'SHIFT_RESTING': '{robot} {reason} 뒤 {minutes}분 쉽니다. 그동안 순찰은 다른 로봇이 맡습니다.',

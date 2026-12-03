@@ -529,14 +529,17 @@ def test_failed_call_out_restores_the_cut_swap_slots(seeded):
 def test_duty_slot_is_only_a_crew_patrol(seeded):
     """12/03 검토 5 · 재검토 1: 운영자 확인 무응답 넘기기는 서버 표지 duty 가 있는 근무조 순찰 칸만. memo 는 보지 않는다."""
     from types import SimpleNamespace as N
-    crew = N(simulation=True, shift_crew='DAY', shift_group='ON_DUTY')
+    crew = N(simulation=True, shift_crew='DAY', shift_group='ON_DUTY', demo=True)
     slot = lambda memo, duty=True, **kw: N(kind='CONFIRMED', sim_history=False, memo=memo, duty=duty, **kw)
     assert shift.duty_slot(crew, slot('아무 메모')) and shift.duty_slot(crew, slot(''))
     assert not shift.duty_slot(crew, slot('mission-v3 F-A 10:00', duty=False))
     assert not shift.duty_slot(crew, slot('duty-fill 12-03 07:00 K-02 F-A', duty=False))
-    assert not shift.duty_slot(N(simulation=True, shift_crew=None, shift_group=None), slot('mission-v3 F-A'))
-    assert not shift.duty_slot(N(simulation=False, shift_crew='DAY', shift_group='ON_DUTY'), slot('mission-v3 F-A'))
-    standby = N(simulation=True, shift_crew='NIGHT', shift_group='STANDBY')
+    assert not shift.duty_slot(N(simulation=True, shift_crew=None, shift_group=None, demo=False), slot('mission-v3 F-A'))
+    assert not shift.duty_slot(N(simulation=False, shift_crew='DAY', shift_group='ON_DUTY', demo=True), slot('mission-v3 F-A'))
+    # 예비 (조 없는 데모 시뮬, 12/04) 가 근무조 자리를 받으면 그 칸도 근무조 순찰. 지형 코스 K-10 (데모 아님) 은 아니다.
+    assert shift.duty_slot(N(simulation=True, shift_crew=None, shift_group='ON_DUTY', demo=True), slot('F-A'))
+    assert not shift.duty_slot(N(simulation=True, shift_crew=None, shift_group='ON_DUTY', demo=False), slot('F-A'))
+    standby = N(simulation=True, shift_crew='NIGHT', shift_group='STANDBY', demo=True)
     assert not shift.duty_slot(standby, slot('mission-v3 F-A'))
     assert shift.duty_slot(standby, slot('mission-v3 F-A'), started=True)  # 시작 뒤 교대가 지나도
 
