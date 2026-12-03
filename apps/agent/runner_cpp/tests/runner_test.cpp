@@ -142,8 +142,10 @@ struct Events final : Observer {
     std::vector<Tick> samples;
     Wanted last_want{};
     Vec3 last_command{};
+    std::optional<MapMode> last_map;
     void sample(const Sample& sample) override {
         samples.push_back(sample.time);
+        last_map = sample.map;
         last_want = sample.want;
         last_command = sample.command;
     }
@@ -266,6 +268,8 @@ int main() {
         require(!dry.policy.fed.back().map_off && dry.runner.map_status(dry.time).map == MapMode::reconstruction,
                 "switch to map_on after 3 s fill");
         require(dry.events.ordered({Event::policy_start, Event::map_switch}), "map switch recorded");
+        require(dry.events.last_map == MapMode::reconstruction,
+                "each policy sample records the map session it fed (map_on after the switch)");
         for (std::size_t i = 1; i < dry.policy.fed.size(); ++i) {
             require(!dry.policy.fed[i].first, "first_after_reset stays false across the switch");
             require(dry.policy.fed[i].h_prop == dry.policy.fed[i - 1].h_prop + 1,
@@ -281,6 +285,7 @@ int main() {
         dry.depth = &frame;
         for (int i = 0; i < 1000; ++i) { report(true, DepthLink::usb2); dry.tick(); }
         require(dry.policy.fed.back().map_off, "usb2 keeps map_off");
+        require(dry.events.last_map == MapMode::off, "the sample records map_off while usb2 holds it off");
         for (int i = 0; i < 1000; ++i) { report(true, DepthLink::usb3, true); dry.tick(); }
         require(dry.policy.fed.back().map_off, "narrow hold keeps the current map");
         const auto status = dry.runner.map_status(dry.time);

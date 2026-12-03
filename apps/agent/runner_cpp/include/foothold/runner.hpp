@@ -178,6 +178,8 @@ struct Sample {
     const Joints& target;
     Phase phase = Phase::policy;
     std::optional<Estimate> estimate = std::nullopt;
+    // 이 판에서 추론에 넣은 지도 세션 (map_on = reconstruction · map_off). 기록으로 「복원 지도로 걸었다」 를 증명 (12/04 02:2x)
+    std::optional<MapMode> map = std::nullopt;
 };
 
 struct EventInfo {
@@ -376,6 +378,7 @@ private:
         Shaped shaped;
     };
     std::optional<PendingSample> pending_sample_;
+    MapMode submitted_map_ = MapMode::off;  // 마지막으로 policy_ 에 넣은 판의 지도 세션
     bool inference_pending_ = false;
     Outputs outputs_{};
     std::uint64_t commands_ = 0, policy_steps_ = 0;

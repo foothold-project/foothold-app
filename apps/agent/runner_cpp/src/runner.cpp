@@ -843,7 +843,7 @@ void Runner::collect(Tick now) {
     target_ = joint_targets(last_action_);
     observer_.sample({sample.time, sample.state, sample.gravity, sample.want,
                       sample.shaped.command, command_, sample.shaped.mark, target_,
-                      Phase::policy, outputs_.estimate});
+                      Phase::policy, outputs_.estimate, submitted_map_});
 }
 
 void Runner::infer(Tick now, Tick scheduled, const LowState& state, const Vec3& grav,
@@ -865,6 +865,7 @@ void Runner::infer(Tick now, Tick scheduled, const LowState& state, const Vec3& 
     try {
         if (!finite(obs) || (frame && !finite(*frame)))
             throw std::runtime_error("nonfinite policy input");
+        submitted_map_ = memory_.mode();
         policy_.submit(memory_.prepare(obs, memory_.depth_needed() ? frame : nullptr));
     } catch (const std::exception&) {
         observer_.event(now, Event::inference_failed);
