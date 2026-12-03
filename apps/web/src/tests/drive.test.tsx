@@ -302,7 +302,7 @@ describe('폰 「말하기」 (시안 u1_2 · 정지 위 · PC 로봇 탭 말하
     serve(PARK, 'r7');
     ready();
     const talk = $<HTMLButtonElement>('[data-u1-talk]');
-    act(() => talk.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true })));
+    act(() => talk.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })));   // 한 번 누름 = 듣기 켬(팀장 12/03 14:34 8)
     expect($('[data-act-msg]').textContent).toContain('녹음을 지원하지 않습니다');
   });
   it('조종 중 정지 위에 말하기 · 누르기만 해서는 보냄 0 (누르는 동안 듣기 · voice.test 가 녹음 · 보냄)', () => {

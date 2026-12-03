@@ -166,7 +166,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     act(() => { push('r7', { gait: null } as unknown as Partial<ScreenState>); });
     act(() => { push('r7', { control: null } as Partial<ScreenState>); });
     expect(text($('[data-cell="mode"] small'))).toBe('');
-    expect(text($('[data-cell="mode"]'))).toBe('모름');   // 칩 = 「모름」 한 낱말
+    expect(text($('[data-cell="mode"]'))).toBe('AME-2');   // 팀장 12/03 14:53: 연결 중 보고가 비면(앉음 등) 마지막으로 알린 모드 그대로 · 처음부터 모를 때만 「모름」(위 첫 줄)
     expect($('[data-cell="mode"]')!.getAttribute('title')).toBe('Shift + 1 ~ 4');
     expect($$('[data-a23="mode"]')).toEqual([$('[data-cell="mode"]')]);   // A23 시험표 이름(모드 칩 하나)
     act(() => { push('r7', { gait: { gait: 'sport', available: ['classic', 'sport', 'start', 'ame2'] } } as Partial<ScreenState>); });

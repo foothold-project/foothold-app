@@ -233,7 +233,8 @@ export function useVoice(id: string, say: (m: string) => void, real: boolean, ga
     };
     const cur: { r: MediaRecorder; stream: MediaStream; t: number; at: number; end?: number } = { r, stream, at: performance.now(), t: window.setTimeout(() => up(), VOICE_MAX_MS - 300) };
     rec.current = cur;
-    try { r.start(); } catch { rec.current = null; clearTimeout(cur.t); r.onstop = null; stream.getTracks().forEach((k) => k.stop()); held.current = false; setPhase('idle'); say(VOICE_WHY.NO_RECORDER); }   // 시작이 던지면 트랙 · 타이머 정리 (Codex A6 P2)
+    try { r.start(); } catch { rec.current = null; clearTimeout(cur.t); r.onstop = null; stream.getTracks().forEach((k) => k.stop()); held.current = false; setPhase('idle'); say(VOICE_WHY.NO_RECORDER); return; }   // 시작이 던지면 트랙 · 타이머 정리 (Codex A6 P2)
+    hearEnd(stream, () => rec.current === cur, () => up());
   };
   const up = () => {
     held.current = false;
@@ -242,7 +243,26 @@ export function useVoice(id: string, say: (m: string) => void, real: boolean, ga
     rec.current = null; x.end = performance.now();   // 길이는 뗀 순간으로 잰다(onstop 이 늦게 와도 · Codex A6 2차 P2)
     if (x.r.state !== 'inactive') { fin.current = true; x.r.stop(); }
   };
-  return { phase, down, up };
+  /** 한 번 누르면 듣기 켬 · 다시 누르면 끔(팀장 12/03 14:34 8 · 옛 누르고 있기). 말이 끝나면(hearEnd) 저절로 끔 */
+  const toggle = () => { if (phaseRef.current === 'idle' && !rec.current) void down(); else if (phaseRef.current === 'listen') up(); };
+  return { phase, down, up, toggle };
+}
+/** 말 끝 알기(팀장 14:34 8): 한 번 말소리(VOICE_SPEAK 넘음)가 난 뒤 VOICE_QUIET_MS 동안 조용하면 end. live() 가 거짓이 되면(뗌 · 끝) 멈춤. AudioContext 없으면 VOICE_MAX_MS 끝까지 */
+export const VOICE_SPEAK = 0.12, VOICE_HUSH = 0.06, VOICE_QUIET_MS = 1200;
+export function hearEnd(stream: MediaStream, live: () => boolean, end: () => void) {
+  if (typeof AudioContext === 'undefined') return;
+  let ctx: AudioContext;
+  try { ctx = new AudioContext(); } catch { return; }
+  const an = ctx.createAnalyser(); an.fftSize = 512;
+  try { ctx.createMediaStreamSource(stream).connect(an); } catch { void ctx.close().catch(() => {}); return; }
+  const buf = new Uint8Array(an.fftSize);
+  let spoke = false, quiet = 0;   // quiet = 말소리 뒤 조용한 시간(ms · 틱 100 ms 씩)
+  const t = window.setInterval(() => {
+    if (!live()) { clearInterval(t); void ctx.close().catch(() => {}); return; }
+    an.getByteTimeDomainData(buf);
+    const v = micLevel(buf);
+    if (v > VOICE_SPEAK) { spoke = true; quiet = 0; } else if (spoke && v < VOICE_HUSH && (quiet += 100) >= VOICE_QUIET_MS) { clearInterval(t); void ctx.close().catch(() => {}); end(); }
+  }, 100);
 }
 
 /** 로봇 마이크 몸 명령(실기 설치 길 · 서버 → 조종권 쥔 화면 연결 하나 · contracts ScreenVoiceCommand · apps/server VOICE-ONB-WEB-NOTE).

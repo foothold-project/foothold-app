@@ -725,3 +725,19 @@
 .u4 .ctl .keys>[data-isle-ghost]{font-size:14.5px;white-space:normal}
 .u4 .ctl .keys>[data-isle-ghost] span+span::before{content:none}
 .u4 .ctl .keys>[data-isle-ghost] .isep{display:none}
+/* 말하기 듣는 중(팀장 12/03 14:34 8 · 한 번 누름 = 켬): 단추 둘레 조용한 파동(앱 초록 · 움직임 줄이기 설정이면 고정 테) */
+@keyframes u4talkwave{0%{box-shadow:0 0 0 0 rgba(0,195,137,.38)}70%{box-shadow:0 0 0 12px rgba(0,195,137,0)}100%{box-shadow:0 0 0 0 rgba(0,195,137,0)}}
+.u4 .btn.talk[data-voice="listen"]{border-color:#00c389;color:#00c389;animation:u4talkwave 1.8s ease-out infinite}
+.proto.light .u4 .btn.talk[data-voice="listen"]{border-color:#0e7f63;color:#0e7f63}
+@media (prefers-reduced-motion:reduce){.u4 .btn.talk[data-voice="listen"]{animation:none;box-shadow:0 0 0 3px rgba(0,195,137,.3)}}
+/* 조종 뷰 걷기 모드 칩(팀장 12/03 14:34 11 · 폰 gait.row 넷과 같은 이름 · 차례) */
+.u4 .zcard .zc-gait{display:flex;gap:6px;margin:2px 0 4px;padding-left:2px}
+.u4 .zcard .zc-chip{flex:1;display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 0;border:1px solid rgba(255,255,255,.14);border-radius:10px;background:transparent;color:inherit;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.u4 .zcard .zc-chip small{font-size:10px;font-weight:500;opacity:.6}
+.u4 .zcard .zc-chip[aria-pressed="true"]{border-color:#00c389;color:#00c389;background:rgba(0,195,137,.1)}
+.u4 .zcard .zc-chip[aria-disabled="true"]{opacity:.4;cursor:default}
+.proto.light .u4 .zcard .zc-chip{border-color:#DCE0DE}
+.proto.light .u4 .zcard .zc-chip[aria-pressed="true"]{border-color:#0e7f63;color:#0e7f63;background:rgba(24,160,126,.08)}
+/* 작은 칸 보기 이름 = 큰 칸 위 가운데 섬과 같은 꼴 「● 라이다」 · 「● 깊이」(팀장 12/03 14:34 7 · 카메라 simtag 점과 같은 자리 · 크기) */
+.u4 .views .small .cl[data-u4-srctag]{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700}
+.u4 .views .small .cl[data-u4-srctag]::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}

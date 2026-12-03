@@ -162,7 +162,7 @@ function SimDrive({ user, r }: { user: User; r: Robot }) {
   const d = useServerDrive({ user }, r), z = useRef(d.zero); z.current = d.zero;
   useEffect(() => () => { z.current(); if (rt.get(r.id).lease) rt.release(r.id); }, [r.id]);
   const btn = !d.mine ? <button type="button" className="btnp" style={{ height: '40px', padding: '0 16px' }} disabled={!!d.takeWhy} title={d.takeWhy || undefined} onClick={d.take} data-sim-take>조종 시작</button>
-    : d.s?.latched ? <button type="button" className="btnp" style={{ height: '40px', padding: '0 16px' }} onClick={d.unlockAsk} data-sim-unlock>잠금 해제</button>
+    : d.s?.latched ? <button type="button" className="btnp" style={{ height: '40px', padding: '0 16px' }} onClick={() => d.unlockAsk()} data-sim-unlock>잠금 해제</button>
     : <button type="button" className="btns" style={{ height: '40px', padding: '0 16px' }} onClick={() => { d.zero(); rt.release(r.id); }} data-sim-end>조종 끝내기</button>;
   const why = d.why || (!d.mine ? d.takeWhy : '');
   return <div className="g dk" style={{ left: '50%', bottom: '84px', transform: 'translateX(-50%)', zIndex: 4, display: 'flex', alignItems: 'center', gap: '12px', padding: '10px 12px 10px 18px', borderRadius: '16px', maxWidth: '720px' }}

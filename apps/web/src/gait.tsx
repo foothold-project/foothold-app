@@ -41,9 +41,18 @@ export const gaitKey = (e: KeyboardEvent): GaitName | undefined => (e.shiftKey &
 export const GAIT_NOTE: Record<string, string> = { classic: '평지 기본', sport: '빠른 걷기', start: '험지 기본', ame2: '준비 중' };
 /** 지금 모드를 모름: 로봇 보고가 없음(에이전트 연결 끊김 포함). 화면이 기본값(Sports)을 지어내지 않는다(W115 · app-lx 23:57 · 에이전트가 늘 보고 · 재부팅 기본 Sports 는 에이전트 몫) */
 export const GAIT_UNKNOWN = '모름';
-/** 화면에 보일 지금 모드 = 연결 중(ONLINE) 로봇이 보고한 값만. 보고 없음 · 연결 끊김 = null(「모름」) */
-export const gaitShown = (s: { connection?: string | null; gait?: { gait?: GaitName | null } | null } | null | undefined): GaitName | null =>
-  s?.connection === 'ONLINE' ? s.gait?.gait ?? null : null;
+/** 화면에 보일 지금 모드 = 연결 중(ONLINE) 로봇이 보고한 값. 연결 끊김 = null(「모름」).
+ *  팀장 12/03 14:53: 앉아 있는 동안처럼 연결 중인데 보고가 비면 이 로봇이 마지막으로 알린 모드를 그대로(실제 모드가 오면 바로 그 값). 처음부터 모르면 「모름」(11/30 규칙) */
+const lastGait = new Map<string, GaitName>();
+export const gaitShown = (s: { connection?: string | null; gait?: { gait?: GaitName | null } | null } | null | undefined, id?: string): GaitName | null => {
+  if (s?.connection !== 'ONLINE') return null;
+  const g = s.gait?.gait ?? null;
+  if (id == null) return g;
+  if (g) { lastGait.set(id, g); return g; }
+  return lastGait.get(id) ?? null;
+};
+/** 시험용: 기억한 마지막 모드를 지움 */
+export const forgetGaits = () => lastGait.clear();
 export const GAIT_KEYS = 'Shift+1~4 걷기 모드 (Classic · Sports · START · AME-2)';
 /** 보낸 뒤 이 시간 안에 로봇 결과가 없으면 «결과를 받지 못함». 모든 로봇 · 모드 같음: 에이전트가 30 초 뒤 FAILED GAIT_TIMEOUT 을 보내므로
  *  그 경계에서 결과를 놓치지 않게 35 초 (A7 3 판 fff42c96 25 초 → app-lx 11/30 19:15 ame2sim c4ce1c1f 30 초) */
@@ -131,7 +140,7 @@ export function useGait(id: string, moving: () => boolean, real: boolean, confir
   const busy = ask ? `${NAME[ask.g]} 모드로 바꾸는 중…${step ? ` ${step}` : ''}` : '';
   const offs = avail ? GAITS.filter((x) => off(x.g)).map((x) => x.name) : [];
   const row = mine && <div className="fh-row gait-row" role="group" aria-label="걷기 모드" data-gait-row>
-    <span className="lbl">걷기 모드 · 지금 {(() => { const g = gaitShown(s); return g ? NAME[g] : GAIT_UNKNOWN; })()}</span>
+    <span className="lbl">걷기 모드 · 지금 {(() => { const g = gaitShown(s, id); return g ? NAME[g] : GAIT_UNKNOWN; })()}</span>
     {GAITS.map((x) => <button key={x.g} type="button" className="btn" data-gait={x.g} aria-pressed={cur === x.g} aria-disabled={off(x.g) || !!ask || scan}
       onClick={() => (scan ? undefined : confirm ? confirm(x.g) : press(x.g))}>{x.name}<small className="mono">Shift+{x.n}</small></button>)}
     {offs.length > 0 && <span className="lbl" data-gait-off style={{ flexBasis: '100%' }}>{offs.join(' · ')}: 이 로봇에서 지금 쓸 수 없음</span>}

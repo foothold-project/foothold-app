@@ -2,11 +2,13 @@ import { beforeAll, beforeEach, vi } from 'vitest';
 import { preloadLater } from '../later';
 import { FakeWS } from './fakeWs';
 import { PHONE_V4 } from '../menu';
+import { forgetGaits } from '../gait';
 
 // 시험마다 새 가짜 WebSocket(unstubAllGlobals 뒤에도 다시 끼운다)
 beforeEach(() => { FakeWS.all = []; vi.stubGlobal('WebSocket', FakeWS); });
 // 시험마다 새 탭(탭 저장소 · 앉기 기억 REST_KEY 가 앞 시험에서 넘어오지 않게)
 beforeEach(() => { try { sessionStorage.clear(); } catch { /* */ } });
+beforeEach(() => { forgetGaits(); });   // 마지막 모드 기억(gaitShown · 팀장 12/03 14:53)은 시험마다 비움
 // 지도 탭 캐시(mapbase memo · 받아 둔 장소 나무 · 판)도 시험마다 비움. 모듈을 가져오지 않고 전역 훅만(vi.mock 차례를 바꾸지 않게)
 beforeEach(() => { (globalThis as { __fhMapMemoReset?: () => void }).__fhMapMemoReset?.(); });
 
