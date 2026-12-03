@@ -44,6 +44,7 @@ from .models import Event, Floor, Notification, Robot, now
 from .record_files import FALL_CODES, retain_joints, retain_video, retained_dir
 
 log = logging.getLogger(__name__)
+STILL_CODES = frozenset({'MODE_CHANGED'})   # INFO: no clip, but the facts at the change and one scene picture
 RECOVERY_CODES = frozenset({'FALL_RECOVERED', 'ROBOT_FALL_RECOVERED', 'FACTORY_FALL_RECOVERED', 'SIM_FALL_RECOVERED'})
 PRE = timedelta(seconds=C.CLIP_PRE_S)
 POST = timedelta(seconds=C.CLIP_POST_S)
@@ -253,6 +254,24 @@ def keep_scene(factory, ev, places, directory):
     pending.replace(directory / 'scene.json')
 
 
+def write_still(factory, root, ffmpeg, render, ev, joints, places):
+    """A mode change (STILL_CODES · INFO, never a clip): scene.json + one scene picture drawn from the joints at the
+    change, in the event's incident-records directory without manifest or clip."""
+    with factory() as db:
+        robot = db.get(Robot, ev.robot_id)
+        if robot is None or robot.org_id != ev.org_id:
+            return None
+        world = world_of(robot)
+    directory = retained_dir(root, ev)
+    directory.mkdir(parents=True, exist_ok=True)
+    keep_scene(factory, ev, places, directory)
+    frames = uniform(joints, ev.at - timedelta(seconds=.2), ev.at + timedelta(seconds=.2))
+    if render is not None and len(frames) >= 2:
+        with TemporaryDirectory(prefix='.still-', dir=root) as tmp:
+            poster(ffmpeg, render_joints(render, ffmpeg, world, frames, tmp), directory)
+    return directory
+
+
 class IncidentRecorder:
     def __init__(self, root, org, ffmpeg, factory, render=None):
         self.root, self.org, self.ffmpeg, self.factory, self.render = root, org, ffmpeg, factory, render
@@ -339,6 +358,9 @@ class IncidentRecorder:
             rid = str(row['robot_id'])
             if row['code'] in RECOVERY_CODES and row['code'] != 'ROBOT_FALL_RECOVERED':
                 self.standing(rid, row['at'])
+            if row['code'] in STILL_CODES:
+                self.still(rid, row)
+                continue
             self.begin(rid, row)
 
     def begin(self, rid, row):
@@ -354,6 +376,27 @@ class IncidentRecorder:
         item = Pending(ev, at + (MAX_DURATION if fall else POST))
         self.pending[ev.id] = item
         self.schedule(item, item.end)
+
+    def still(self, rid, row):
+        at = row['at']
+        if abs((now() - at).total_seconds()) > LIVE_S or rid not in self.places:
+            return
+        ev = SimpleNamespace(id=int(row['id']), robot_id=UUID(rid), org_id=row['org_id'], at=at, code=row['code'])
+
+        def due():
+            if len(self.tasks) >= MAX_ENCODES:
+                return
+            joints, places = list(self.joints.get(rid, ())), list(self.places.get(rid, ()))
+            task = asyncio.create_task(self.save_still(ev, joints, places))
+            self.tasks.add(task)
+            task.add_done_callback(self.tasks.discard)
+        asyncio.get_running_loop().call_later(max(0., (at + timedelta(seconds=1) - now()).total_seconds()), due)
+
+    async def save_still(self, ev, joints, places):
+        try:
+            await asyncio.to_thread(write_still, self.factory, self.root, self.ffmpeg, self.render, ev, joints, places)
+        except Exception:
+            log.exception('Mode change still failed')
 
     def schedule(self, item, when):
         if item.handle is not None:

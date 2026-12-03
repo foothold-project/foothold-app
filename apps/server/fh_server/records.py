@@ -19,7 +19,7 @@ from .events_api import event_object, visible_events
 from .mark_scene import prepare_scene, publish_scene
 from .models import Event, Floor, Robot, Run, now
 from .record_files import (history_poster, retained_assets, retained_clip, retained_ids, retained_joints,
-                           retained_poster, video_sources)
+                           retained_poster, retained_still, video_sources)
 from .sim_history import HISTORY_DEVICE, HISTORY_DIR
 
 CLIP_NOT_BUILT = '사건 영상 만들기는 아직 서버에 없습니다.'
@@ -290,6 +290,22 @@ def install(app, DB, Identity, fail, authorize):
             path = None
         if path is None:
             fail(404, 'NOT_FOUND', '사건 영상 미리보기 그림이 없습니다.')
+        return FileResponse(path, media_type='image/jpeg', headers={
+            'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff',
+        })
+
+    @app.get('/api/v1/robots/{robot_id}/records/events/{event_id}/still')
+    def event_still(robot_id: UUID, event_id: Annotated[str, Path(pattern=r'^[1-9][0-9]{0,18}$')], auth: Identity, db: DB):
+        """Scene picture of an event kept without a clip (MODE_CHANGED). Same access as the robot's records."""
+        readable(db, auth[0], robot_id)
+        row = db.scalar(visible_events(auth[0]).where(Event.id == int(event_id), Event.robot_id == robot_id)) \
+            if int(event_id) <= 2**63 - 1 else None
+        try:
+            path = retained_still(app.state.realtime.settings.files_root, row) if row is not None else None
+        except (OSError, ValueError):
+            path = None
+        if path is None:
+            fail(404, 'NOT_FOUND', '사건 장면 그림이 없습니다.')
         return FileResponse(path, media_type='image/jpeg', headers={
             'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff',
         })

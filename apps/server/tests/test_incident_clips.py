@@ -212,3 +212,69 @@ def test_mark_now_on_a_connected_robot_waits_for_its_live_clip(maps, seeded, mon
     assert response.status_code == 201, response.text
     clip = response.json()['clip']
     assert (clip['status'], clip['reason'], clip['url']) == ('PENDING', None, None)
+
+
+def test_robot_mode_change_keeps_facts_and_one_picture_without_clip(maps, seeded, monkeypatch):
+    """MODE_CHANGED (INFO, never a clip): scene.json + a still picture, served as data.scene · poster_url /still."""
+    import asyncio
+    from sqlalchemy.orm import sessionmaker
+    from apps.server.fh_server import incident_capture as I
+    from apps.server.fh_server.record_files import retained_dir
+
+    http, _, root = maps
+    rid = seeded['robots']['mine']
+    engine = create_engine(seeded['urls']['migrate'])
+    factory = sessionmaker(engine, expire_on_commit=False)
+
+    def state(at, gait):
+        info = SimpleNamespace(joints=SimpleNamespace(names=I.JOINT_NAMES, positions=[.1] * 12),
+                               quaternion=SimpleNamespace(wxyz=[1, 0, 0, 0]), position=None, fallen=False)
+        return SimpleNamespace(robot_info=info, pose=SimpleNamespace(x=3., y=4.), gait=SimpleNamespace(gait=gait),
+                               speed=.2, posture=None), at
+
+    async def scenario():
+        recorder = I.IncidentRecorder(str(root), seeded['org'], '/nonexistent/ffmpeg', factory, None)
+        try:
+            recorder.attach()
+            at = I.now()
+            for k in range(-30, 3):
+                recorder.state(str(rid), *state(at + timedelta(seconds=k / 10), 'start' if k < 0 else 'classic'))
+            with factory() as db:
+                row = Event(org_id=db.get(Robot, rid).org_id, robot_id=rid, at=at, category='RUN', code='MODE_CHANGED',
+                            severity='INFO', message='시험', data={'from': 'start', 'to': 'classic', 'clip': False})
+                db.add(row)
+                db.commit()
+                ident = row.id
+            for _ in range(30):
+                await asyncio.sleep(.1)
+                if (retained_dir(str(root), SimpleNamespace(org_id=row.org_id, robot_id=rid, id=ident)) / 'scene.json').exists():
+                    break
+            return ident, row.org_id
+        finally:
+            recorder.close()
+    ident, org = asyncio.run(scenario())
+    engine.dispose()
+    headers = auth(http, 'one')
+    detail = http.get(f'{P}/events/{ident}', headers=headers).json()['data']
+    assert detail['scene']['gait'] == 'classic' and detail['scene']['position_m'] == [3., 4.]
+    assert detail['scene']['prior_speed_mps'] == .2 and 'retained_video' not in detail and 'poster_url' not in detail
+    still = f'{P}/robots/{rid}/records/events/{ident}/still'
+    assert http.get(still, headers=headers).status_code == 404
+    (retained_dir(str(root), SimpleNamespace(org_id=org, robot_id=rid, id=ident)) / 'poster.jpg').write_bytes(b'\xff\xd8\xff')
+    assert http.get(f'{P}/events/{ident}', headers=headers).json()['data']['poster_url'].endswith(f'/events/{ident}/still')
+    got = http.get(still, headers=headers)
+    assert got.status_code == 200 and got.headers['content-type'] == 'image/jpeg'
+
+
+def test_robot_side_gait_change_is_recorded_once_and_user_change_is_not():
+    from apps.server.fh_server.realtime import Realtime
+    sent = []
+    host = SimpleNamespace(audit=None, queue_audit=sent.append)
+    peer = SimpleNamespace(state={}, pending_gait_records={})
+    msg = lambda g: SimpleNamespace(gait=SimpleNamespace(gait=g))
+    for g in ('start', 'start', 'classic', 'classic'):
+        Realtime.record_robot_gait(host, 'r', peer, msg(g))
+    assert [e.body['data'] for e in sent] == [{'action': 'classic', 'from': 'start', 'to': 'classic', 'source': 'robot', 'clip': False}]
+    peer.pending_gait_records = {'q': {'target': 'sport'}}
+    Realtime.record_robot_gait(host, 'r', peer, msg('sport'))
+    assert len(sent) == 1

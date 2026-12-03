@@ -17,7 +17,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from apps.contracts import models as C
 from .models import Event, Robot, Run, User
 from .record_files import (history_assets, history_poster, retained_assets, retained_clip, retained_ids,
-                           retained_poster, retained_scene)
+                           retained_poster, retained_scene, retained_still)
 
 EXPORT_LIMIT = 10_000
 EXPORT_BATCH = 100
@@ -203,6 +203,12 @@ def event_for_read(row, root, allowed):
                 scene = retained_scene(root, row)  # mode · place · speed · alerts at the event (단위 5 3 차)
                 if scene is not None:
                     data['scene'] = scene
+            else:
+                scene = retained_scene(root, row)  # a mode change keeps its facts and one picture without a clip
+                if scene is not None:
+                    data['scene'] = scene
+                if retained_still(root, row) is not None:
+                    data['poster_url'] = f'/api/v1/robots/{row.robot_id}/records/events/{row.id}/still'
         except (OSError, ValueError):
             pass  # A broken media directory cannot hide the incident itself.
     return event.model_copy(update={'data': data})
