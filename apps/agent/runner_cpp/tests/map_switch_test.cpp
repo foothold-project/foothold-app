@@ -4,6 +4,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <string_view>
 
 using namespace foothold;
 using namespace std::chrono_literals;
@@ -46,12 +47,30 @@ int main() {
         c.run(200ms, false);
         require(c.sw.mode() == MapMode::off && c.switches == 2, "off after 1 s without depth");
         require(c.sw.gap_s(c.now).value() > 1., "gap reported");
-        c.run(5s, true, DepthLink::usb2);
-        require(c.sw.mode() == MapMode::off, "usb2 keeps off even with clean depth");
+        c.run(5s, true, DepthLink::none);
+        require(c.sw.mode() == MapMode::off, "no depth link keeps off even with frames");
         c.run(5s, true, DepthLink::usb3, false);
         require(c.sw.mode() == MapMode::off, "no switch back while fast");
         c.run(100ms, true, DepthLink::usb3, true);
         require(c.sw.mode() == MapMode::reconstruction, "back on once slow (fill already 3 s)");
+    }
+    {
+        // USB2 (팀장 12/04 02:42): on after the fill, off when depth stops, on again when it returns.
+        Clock c;
+        c.sw.restart(c.now);
+        c.run(2900ms, true, DepthLink::usb2);
+        require(c.sw.mode() == MapMode::off, "usb2: on not before 3 s of fill");
+        c.run(200ms, true, DepthLink::usb2);
+        require(c.sw.mode() == MapMode::reconstruction && c.sw.reason() == std::string_view("depth_filled_usb2"),
+                "usb2: on after 3 s clean slow fill, reason names usb2");
+        c.run(1100ms, false, DepthLink::usb2);
+        require(c.sw.mode() == MapMode::off && c.sw.reason() == std::string_view("depth_lost"),
+                "usb2: off after 1 s without depth");
+        c.run(3100ms, true, DepthLink::usb2);
+        require(c.sw.mode() == MapMode::reconstruction && c.switches == 3, "usb2: on again when depth returns");
+        c.run(1100ms, false, DepthLink::usb3);
+        c.run(3100ms, true, DepthLink::usb3);
+        require(c.sw.reason() == std::string_view("depth_filled"), "usb3 on keeps the plain reason");
     }
     {
         Clock c;
