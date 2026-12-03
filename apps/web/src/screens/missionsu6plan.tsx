@@ -123,7 +123,9 @@ function MapLook({ ed, route, x, r, robots, user, p, name, sel, setSel, pending,
   const can3 = has3D(route.v), own = can3 && r && simBotOf(robots, user, route.floor, r)?.id === r.id ? r : null;
   const nextW0 = ed.body.waypoints[0], at = (r?.location?.floor_id === route.floor && r.location.x != null && r.location.y != null ? { x: r.location.x, y: r.location.y } : undefined) ?? (nextW0 ? { x: nextW0.x, y: nextW0.y } : undefined);
   const reh = useRehearsal(sim && can3 && !own, route.floor, at);
-  const sr = own ?? reh.bot, bot = sr ? camBot([sr], sr, route.floor) : null;
+  // 날 id(「예행 f69f9859」)는 사용자에게 보이지 않음: 고른 로봇 이름 + 예행 (팀장 12/03 18:28)
+  const rb = useMemo(() => reh.bot && { ...reh.bot, name: r ? `${r.name} 예행` : '예행 로봇' }, [reh.bot, r?.name]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const sr = own ?? rb, bot = sr ? camBot([sr], sr, route.floor) : null;
   const cam: Cam3 | undefined = big === 'sim' && bot ? { view, bot, drive: true } : undefined;
   const len = route.pr?.r?.est_distance_m ?? null, [ln, lu] = len != null ? dist(len) : ['계산 전', ''];
   const nextW = ed.body.waypoints[0];
@@ -156,7 +158,7 @@ function MapLook({ ed, route, x, r, robots, user, p, name, sel, setSel, pending,
     {cam && bot && <button type="button" className="g dk u6-cam" style={{ top: '84px' }} data-cam-view={view} aria-pressed aria-label={`${bot.name} · 지금 ${CAM_LABEL[view]} · 누르면 ${CAM_LABEL[camNext(view)]}`}
       onClick={(ev) => { setView(camNext(view) as 'rear' | 'eye'); ev.currentTarget.blur(); }}>{SWAP_IC}<span translate="no">{bot.name}</span><i aria-hidden="true">·</i>{CAM_LABEL[view]}</button>}
     {sim && (sr && bot ? <SimDrive key={sr.id} user={user} r={sr} /> : <div className="g dk" role="status" style={{ left: '50%', top: '84px', transform: 'translateX(-50%)', padding: '12px 16px', borderRadius: '14px', zIndex: 4, fontSize: '14px', fontWeight: '700', maxWidth: '620px' }} data-sim-none>{!can3 ? SIM_NO_3D : reh.msg || REH_STARTING}</div>)}
-    {sim && reh.bot && sr === reh.bot && <span className="g dk pill" style={{ left: '24px', bottom: '96px', height: '30px', fontSize: '12.5px', zIndex: 4 }} data-rehearsal-bot={reh.bot.id}>{REH_NOTE}</span>}
+    {sim && rb && sr === rb && <span className="g dk pill" style={{ left: '24px', bottom: '96px', height: '30px', fontSize: '12.5px', zIndex: 4 }} data-rehearsal-bot={rb.id}>{REH_NOTE}</span>}
     {/* 키 안내 = 로봇 탭 조종 뷰 아래 키 안내 줄과 같은 꼴(KeyLine · Hint) · 같은 자리 하나만(mai 16:0x) */}
     {sim && sr && bot && <div className="g u6-khint" style={{ left: '50%', right: 'auto', transform: 'translateX(-50%)', bottom: '24px', zIndex: 4 }} data-sim-keys><KeyLine><Hint h={SIM_HINT} /></KeyLine></div>}
     {/* 오른쪽 위 작은 지도: 누르면 큰 지도와 자리 바꿈(W27 · v3k 07a/07b) */}
