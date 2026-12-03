@@ -186,8 +186,10 @@ class Follower:
 
 
 AME2_CARRIER = (.4, 0., 0.)  # AME-2 목표가 정책에 들어가는 동안 Core · 자식 관문을 지나는 0 아닌 값 (정책은 쓰지 않음)
-# AME-2 는 제자리 목표 방향을 이보다 곱게 맞추지 못한다: 격리 12/04 04:37 지점 5 에서 오차 0.19 rad 로 서서 15 초 (START 허용 0.15)
-AME2_YAW_TOLERANCE_RAD = .35
+# AME-2 는 제자리 목표 (몸 기준 거리 ~0) 에서 방향 오차 약 0.4 rad 안쪽은 돌지 않고 선다 (격리 12/04: 04:37 0.19 rad ·
+# 04:57 run ae8bccb6 0.38~0.40 rad 에서 섬). 그래서 goal 줄 방향을 목표 너머로 이만큼 밀어 보내고, 몸이 목표 방향
+# 허용 (0.15) 안에 들면 그 판에 끝낸다 (허용은 넓히지 않음).
+AME2_HEADING_PUSH_RAD = .4
 
 
 class LocalNav:
@@ -306,12 +308,15 @@ class LocalNav:
             if velocity is None:
                 self.yaw_aligning = True
                 ame2 = self.ame2_goal is not None and self.ame2_goal[0]()
-                tolerance = max(self.yaw_tolerance_rad, AME2_YAW_TOLERANCE_RAD) if ame2 else self.yaw_tolerance_rad
-                velocity = self.follower.align(pose[3], self.target_yaw, tolerance)
+                velocity = self.follower.align(pose[3], self.target_yaw, self.yaw_tolerance_rad)
                 if velocity is not None and self.yaw_deadline is None:
                     self.yaw_deadline = self.now() + self.yaw_timeout_s
                 if velocity is not None and ame2:
-                    self._goal_point = (gx, gy, self.target_yaw)
+                    # 도는 쪽은 align 이 고른 쪽 (±π 경계에서 흔들려도 같은 쪽 · arrival_spin). 몸 기준 60° 안 (ame2Joystick 과 같은 폭):
+                    # 거꾸로 선 몸 (오차 ~π) 에 목표 방향을 그대로 주면 쪽이 판마다 뒤집혀 섬 (격리 05:05 run 4319368a 돌아가기)
+                    turn = math.copysign(1., velocity[2])
+                    step = min(abs(wrap(self.target_yaw - pose[3])) + AME2_HEADING_PUSH_RAD, math.pi / 3)
+                    self._goal_point = (gx, gy, wrap(pose[3] + turn * step))
                     velocity = AME2_CARRIER
         if self.velocity_filter is not None:
             velocity = self.velocity_filter(self.active, velocity)

@@ -256,7 +256,7 @@ def test_arrival_rechecks_position_after_turn_drifts_beyond_reach(r):
 def test_ame2_arrival_heading_goes_to_child_goal_and_clears(r):
     """AME-2: 마지막 방향 맞추기는 속도가 아니라 자식 goal 줄 (제자리 + 목표 방향) + 운반 값. 끝나면 goal 을 지운다
     (격리 12/04 03:48: 속도 → 조이스틱 변환은 목표를 지나쳐 흔들리다 YAW_TIMEOUT)."""
-    from foothold_agent.mujoco_bridge.route import AME2_CARRIER, AME2_YAW_TOLERANCE_RAD
+    from foothold_agent.mujoco_bridge.route import AME2_CARRIER, AME2_HEADING_PUSH_RAD
     sim, local = rig(r, [(1., 1.)])
     yaw = math.pi / 2
     r.data['waypoints'][0]['yaw'] = yaw
@@ -276,10 +276,11 @@ def test_ame2_arrival_heading_goes_to_child_goal_and_clears(r):
     start(r)
     assert advance(r, sim, local, 8, until=lambda: r.runs.snapshot()['status'] == 'COMPLETED')
     goals = [g for g in sent if g is not None]
-    assert goals and all(g == (1., 1., yaw) for g in goals)
+    assert goals and all(g[:2] == (1., 1.) for g in goals)
+    assert abs(math.remainder(goals[0][2] - min(yaw + AME2_HEADING_PUSH_RAD, math.pi / 3), math.tau)) < 1e-9  # 처음: 몸 0 에서 +60° 까지
     assert sent[-1] is None
     assert any(v == AME2_CARRIER for *_, v in sim.trace)
-    assert abs(math.remainder(sim.yaw - yaw, math.tau)) <= AME2_YAW_TOLERANCE_RAD
+    assert abs(math.remainder(sim.yaw - yaw, math.tau)) <= .15
 
 
 def test_start_arrival_heading_keeps_velocity_and_no_child_goal(r):
@@ -292,12 +293,46 @@ def test_start_arrival_heading_keeps_velocity_and_no_child_goal(r):
     assert sent == []
 
 
-def test_ame2_arrival_heading_accepts_policy_residual(r):
-    """AME-2 는 제자리 방향을 0.15 rad 안으로 못 맞추고 선다 (격리 04:37: 0.19 rad 에서 멈춤) → AME-2 허용 0.35 rad."""
-    sim, local = rig(r, [(1., 1.)], start_pose=(1., 1., -.19))
+def test_ame2_arrival_heading_pushes_past_policy_deadband(r):
+    """AME-2 는 제자리 목표 방향 오차 0.4 rad 안쪽은 돌지 않는다 (격리 04:57 run ae8bccb6: 0.38~0.40 에서 서서 YAW_TIMEOUT).
+    goal 줄 방향을 목표 너머로 밀어 몸이 돌게 하고, 허용 0.15 는 그대로."""
+    sim, local = rig(r, [(1., 1.)], start_pose=(1., 1., -.38))
     r.data['waypoints'][0]['yaw'] = 0.
     sent = []
     local.ame2_goal = (lambda: True, sent.append)
-    sim.step = lambda: None  # 몸이 더 돌지 않음
+
+    def step():  # 정책 흉내: 받은 방향과의 오차가 0.4 rad 넘을 때만 돈다
+        if sent and sent[-1] is not None and r.hub.session.core.out != Z:
+            error = math.remainder(sent[-1][2] - sim.yaw, math.tau)
+            if abs(error) > .4:
+                sim.yaw += math.copysign(.5, error) * DT
+
+    sim.step = step
     start(r)
-    assert advance(r, sim, local, 3, until=lambda: r.runs.snapshot()['status'] == 'COMPLETED')
+    assert advance(r, sim, local, 5, until=lambda: r.runs.snapshot()['status'] == 'COMPLETED')
+    assert abs(sim.yaw) <= .15
+    assert sent[-1] is None
+
+
+@pytest.mark.parametrize('side', [1, -1])
+def test_ame2_arrival_heading_turns_one_way_from_behind(r, side):
+    """목표와 거의 반대로 선 몸 (±π 경계에서 흔들림): 도는 쪽이 판마다 뒤집히지 않고 끝까지 돈다 (격리 05:05 run 4319368a)."""
+    sim, local = rig(r, [(1., 1.)], start_pose=(1., 1., side * (math.pi - .01)))
+    r.data['waypoints'][0]['yaw'] = 0.
+    sent = []
+    local.ame2_goal = (lambda: True, sent.append)
+    k = 0
+
+    def step():  # 정책 흉내: 0.4 rad 넘게 다른 방향을 받으면 그쪽으로 돈다 · 몸은 판마다 조금 흔들림
+        nonlocal k
+        k += 1
+        sim.yaw = math.remainder(sim.yaw + (.03 if k % 2 else -.03), math.tau)
+        if sent and sent[-1] is not None and r.hub.session.core.out != Z:
+            error = math.remainder(sent[-1][2] - sim.yaw, math.tau)
+            if abs(error) > .4:
+                sim.yaw = math.remainder(sim.yaw + math.copysign(1., error) * DT, math.tau)
+
+    sim.step = step
+    start(r)
+    assert advance(r, sim, local, 10, until=lambda: r.runs.snapshot()['status'] == 'COMPLETED')
+    assert abs(math.remainder(sim.yaw, math.tau)) <= .2
