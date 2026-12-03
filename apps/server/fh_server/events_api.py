@@ -12,12 +12,12 @@ from zipfile import ZipFile
 
 from fastapi import Depends, Query, Request, Response
 from fastapi.responses import StreamingResponse
-from sqlalchemy import BigInteger, any_, bindparam, or_, select, tuple_
+from sqlalchemy import BigInteger, any_, bindparam, func, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import ARRAY
 from apps.contracts import models as C
 from .models import Event, Robot, Run, User
 from .record_files import (history_assets, history_poster, retained_assets, retained_clip, retained_ids,
-                           retained_poster, retained_scene)
+                           retained_poster, retained_scene, retained_still)
 
 EXPORT_LIMIT = 10_000
 EXPORT_BATCH = 100
@@ -203,6 +203,12 @@ def event_for_read(row, root, allowed):
                 scene = retained_scene(root, row)  # mode · place · speed · alerts at the event (단위 5 3 차)
                 if scene is not None:
                     data['scene'] = scene
+            else:
+                scene = retained_scene(root, row)  # a mode change keeps its facts and one picture without a clip
+                if scene is not None:
+                    data['scene'] = scene
+                if retained_still(root, row) is not None:
+                    data['poster_url'] = f'/api/v1/robots/{row.robot_id}/records/events/{row.id}/still'
         except (OSError, ValueError):
             pass  # A broken media directory cannot hide the incident itself.
     return event.model_copy(update={'data': data})
@@ -319,19 +325,23 @@ def install(app, DB, Identity, fail):
 
     @app.get('/api/v1/events', response_model=C.EventList)
     def events(auth: Identity, db: DB, response: Response, values: Annotated[dict, Depends(filters)],
-               limit: Annotated[int, Query(ge=1, le=100)] = 50, cursor: str | None = None):
+               limit: Annotated[int, Query(ge=1, le=100)] = 50, cursor: str | None = None,
+               offset: Annotated[int, Query(ge=0, le=10_000_000)] = 0):
         query = filtered(db, auth[0], values)
         after = cursor_decode(cursor, fail)
         if after:
             query = query.where(tuple_(Event.at, Event.id) < after)
-        rows = list(db.scalars(query.limit(limit + 1)))
+        # 기록 탭 쪽 넘김 (조정 12/03 19:15): 쪽 n = offset (n-1)·한 쪽 · 쪽수는 total 로. cursor 와 함께 쓰면 cursor 뒤에서 센다
+        rows = list(db.scalars(query.offset(offset).limit(limit + 1)))
         more = len(rows) > limit
         rows = rows[:limit]
         response.headers['Cache-Control'] = 'no-store'
         allowed = set(db.scalars(media_robots(auth[0]).where(Robot.id.in_({row.robot_id for row in rows if row.robot_id}))))
         root = app.state.realtime.settings.files_root
+        # 목록 위 「사건 n 건」 (조정 12/03 18:48 ④): cursor 없이 받으면 (offset 쪽 포함) 같은 필터로 센다. 첫 쪽에 다 들면 세지 않음
+        total = None if after else len(rows) if not more and not offset else db.scalar(select(func.count()).select_from(query.order_by(None).subquery()))
         return C.EventList(items=[event_for_read(row, root, allowed) for row in rows],
-            next_cursor=cursor_encode(rows[-1].at, rows[-1].id) if more else None)
+            next_cursor=cursor_encode(rows[-1].at, rows[-1].id) if more else None, total=total)
 
     def download(request, auth, db, values, suffix, format='csv'):
         resource = CSVResource((auth[0].org_id, auth[0].id))

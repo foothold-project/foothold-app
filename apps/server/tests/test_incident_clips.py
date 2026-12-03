@@ -77,7 +77,8 @@ def test_live_event_commit_keeps_video_joints_and_poster(maps, seeded, monkeypat
 
     def state(q, at):
         info = SimpleNamespace(joints=SimpleNamespace(names=list(reversed(I.JOINT_NAMES)), positions=[q] * 12),
-                               quaternion=SimpleNamespace(wxyz=[1, 0, 0, 0]), position=None, fallen=False)
+                               quaternion=SimpleNamespace(wxyz=[1, 0, 0, 0]), position=None, fallen=False,
+                               temperature=SimpleNamespace(joints=[40 + j for j in range(11)] + [None]))
         return SimpleNamespace(robot_info=info, pose=SimpleNamespace(x=1., y=2.), gait=SimpleNamespace(gait='start'),
                                speed=.4, posture=None), at
 
@@ -117,6 +118,7 @@ def test_live_event_commit_keeps_video_joints_and_poster(maps, seeded, monkeypat
     joints = http.get(f'{base}/events/{ids["warn"]}/joint-log', headers=headers).json()
     assert joints['rate_hz'] == 10 and joints['joint_names'] == I.JOINT_NAMES
     assert joints['frames'][0]['t'] == 0 and abs(joints['frames'][1]['t'] - .1) < 1e-6
+    assert joints['frames'][0]['temps'] == [40 + j for j in range(11)] + [None]   # 그때 관절 온도 (조정 12/03 17:22)
     detail = http.get(f'{P}/events/{ids["warn"]}', headers=headers).json()
     assert detail['data']['retained_video']['source'] == source
     assert detail['data']['scene'] == dict(gait='start', position_m=[1., 2.], floor_id=None, floor_name=None,
@@ -212,3 +214,104 @@ def test_mark_now_on_a_connected_robot_waits_for_its_live_clip(maps, seeded, mon
     assert response.status_code == 201, response.text
     clip = response.json()['clip']
     assert (clip['status'], clip['reason'], clip['url']) == ('PENDING', None, None)
+
+
+def test_robot_mode_change_keeps_facts_and_one_picture_without_clip(maps, seeded, monkeypatch):
+    """MODE_CHANGED (INFO, never a clip): scene.json + a still picture, served as data.scene · poster_url /still."""
+    import asyncio
+    from sqlalchemy.orm import sessionmaker
+    from apps.server.fh_server import incident_capture as I
+    from apps.server.fh_server.record_files import retained_dir
+
+    http, _, root = maps
+    rid = seeded['robots']['mine']
+    engine = create_engine(seeded['urls']['migrate'])
+    factory = sessionmaker(engine, expire_on_commit=False)
+
+    def state(at, gait):
+        info = SimpleNamespace(joints=SimpleNamespace(names=I.JOINT_NAMES, positions=[.1] * 12),
+                               quaternion=SimpleNamespace(wxyz=[1, 0, 0, 0]), position=None, fallen=False)
+        return SimpleNamespace(robot_info=info, pose=SimpleNamespace(x=3., y=4.), gait=SimpleNamespace(gait=gait),
+                               speed=.2, posture=None), at
+
+    async def scenario():
+        recorder = I.IncidentRecorder(str(root), seeded['org'], '/nonexistent/ffmpeg', factory, None)
+        try:
+            recorder.attach()
+            at = I.now()
+            for k in range(-30, 3):
+                recorder.state(str(rid), *state(at + timedelta(seconds=k / 10), 'start' if k < 0 else 'classic'))
+            with factory() as db:
+                row = Event(org_id=db.get(Robot, rid).org_id, robot_id=rid, at=at, category='RUN', code='MODE_CHANGED',
+                            severity='INFO', message='시험', data={'from': 'start', 'to': 'classic', 'clip': False})
+                db.add(row)
+                db.commit()
+                ident = row.id
+            for _ in range(30):
+                await asyncio.sleep(.1)
+                if (retained_dir(str(root), SimpleNamespace(org_id=row.org_id, robot_id=rid, id=ident)) / 'scene.json').exists():
+                    break
+            return ident, row.org_id
+        finally:
+            recorder.close()
+    ident, org = asyncio.run(scenario())
+    engine.dispose()
+    headers = auth(http, 'one')
+    detail = http.get(f'{P}/events/{ident}', headers=headers).json()['data']
+    assert detail['scene']['gait'] == 'classic' and detail['scene']['position_m'] == [3., 4.]
+    assert detail['scene']['prior_speed_mps'] == .2 and 'retained_video' not in detail and 'poster_url' not in detail
+    still = f'{P}/robots/{rid}/records/events/{ident}/still'
+    assert http.get(still, headers=headers).status_code == 404
+    (retained_dir(str(root), SimpleNamespace(org_id=org, robot_id=rid, id=ident)) / 'poster.jpg').write_bytes(b'\xff\xd8\xff')
+    assert http.get(f'{P}/events/{ident}', headers=headers).json()['data']['poster_url'].endswith(f'/events/{ident}/still')
+    got = http.get(still, headers=headers)
+    assert got.status_code == 200 and got.headers['content-type'] == 'image/jpeg'
+
+
+def test_robot_side_gait_change_is_recorded_once_and_user_change_is_not():
+    from apps.server.fh_server.realtime import Realtime
+    sent = []
+    host = SimpleNamespace(audit=None, queue_audit=sent.append)
+    peer = SimpleNamespace(state={}, pending_gait_records={})
+    msg = lambda g: SimpleNamespace(gait=SimpleNamespace(gait=g))
+    for g in ('start', 'start', 'classic', 'classic'):
+        Realtime.record_robot_gait(host, 'r', peer, msg(g))
+    assert [e.body['data'] for e in sent] == [{'action': 'classic', 'from': 'start', 'to': 'classic', 'source': 'robot', 'clip': False}]
+    peer.pending_gait_records = {'q': {'target': 'sport'}}
+    Realtime.record_robot_gait(host, 'r', peer, msg('sport'))
+    assert len(sent) == 1
+
+
+def test_sim_world_id_with_underscore_maps_to_its_world_folder():
+    from apps.server.fh_server import incident_capture as I
+    robot = lambda w, sim=True: SimpleNamespace(sim_world_id=w, simulation=sim)
+    assert I.world_of(robot('factory_site')) == 'factory-site'
+    assert I.world_of(robot('terrain_course/f1')) == 'terrain-course'
+    assert I.world_of(robot('factory_site', sim=False)) is None and I.world_of(robot('../x')) is None
+
+
+def test_incident_clip_is_drawn_from_the_robot_front_camera():
+    """승인 화면 u8_2_fall (조정 12/03 17:12): 기록 상세 왼쪽은 로봇 시점. 카메라 없는 사건 클립은 Go2 머리에 붙은 앞 카메라로 그린다."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('incident_video', Path(__file__).resolve().parents[1] / 'tools' / 'incident_video.py')
+    video = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(video)
+    found = video.with_front_camera({'go2.xml': b'<mujoco><worldbody><body name="base" pos="0 0 .445" childclass="go2"><geom/></body></worldbody></mujoco>',
+                                     'world.xml': video.PLAIN_WORLD})
+    assert found['go2.xml'] == (b'<mujoco><worldbody><body name="base" pos="0 0 .445" childclass="go2">' + video.FRONT + video.LAMP
+                                + b'<geom/></body></worldbody></mujoco>')
+
+
+def test_robot_view_dresses_bare_site_worlds_and_keeps_textured_ones():
+    """조정 12/03 18:00 ⑦: 재질 없는 현장 세계(ui1-patrol-* 상자)는 바닥 · 벽 재질을 입히고, 제 재질이 있는 세계는 그대로."""
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+    import incident_video as V
+    bare = (b'<mujoco><compiler angle="radian"/><worldbody><geom type="plane" group="1" size="0 0 .1" rgba=".45 .49 .51 1"/>'
+            b'<geom type="box" group="1" pos="1 2 .5" size="1 1 .5" rgba=".45 .5 .55 1"/></worldbody></mujoco>')
+    dressed = V.dress_world(bare)
+    assert b'material="fh_floor_m"' in dressed and b'material="fh_wall_m"' in dressed and b'rgba=' not in dressed
+    assert dressed.index(b'<asset>') < dressed.index(b'<worldbody>')
+    assert V.dress_world(V.PLAIN_WORLD) == V.PLAIN_WORLD
+    found = V.with_front_camera({'go2.xml': b'<mujoco><worldbody><body name="base" pos="0 0 .4"></body></worldbody></mujoco>', 'world.xml': bare})
+    assert b'name="fh_front"' in found['go2.xml'] and b'name="fh_lamp"' in found['go2.xml'] and found['world.xml'] == dressed

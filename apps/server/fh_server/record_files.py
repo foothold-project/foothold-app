@@ -135,12 +135,13 @@ def retained_poster(root, event):
 
 
 SCENE_KEYS = {'gait': str, 'position_m': list, 'floor_id': str, 'floor_name': str, 'prior_speed_mps': (int, float),
-              'measured': bool, 'notified_users': int}
+              'measured': bool, 'notified_users': int, 'assigned': bool, 'note': str}
 
 
 def retained_scene(root, event):
-    """data.scene of a kept live clip (incident_capture.keep_scene), only known keys of the right type, or None."""
-    if 'clip.mp4' not in retained_assets(root, event):
+    """data.scene of a kept event (incident_capture.keep_scene · a clip or a mode change still), only known keys of
+    the right type, or None."""
+    if event.robot_id is None:
         return None
     path = retained_dir(root, event) / 'scene.json'
     if not path.is_file() or path.is_symlink() or path.stat().st_size > 4096:
@@ -149,6 +150,14 @@ def retained_scene(root, event):
     if not isinstance(body, dict):
         return None
     return {k: v for k, v in body.items() if k in SCENE_KEYS and (v is None or isinstance(v, SCENE_KEYS[k]))}
+
+
+def retained_still(root, event):
+    """The one scene picture of an event kept without a clip (a mode change · MODE_CHANGED), or None."""
+    if event.robot_id is None or 'clip.mp4' in retained_assets(root, event):
+        return None
+    path = retained_dir(root, event) / 'poster.jpg'
+    return path if path.is_file() and not path.is_symlink() else None
 
 
 def retained_clip(root, event):

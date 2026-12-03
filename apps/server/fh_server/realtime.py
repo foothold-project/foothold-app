@@ -2917,6 +2917,7 @@ class Realtime:
                         C.RecordModeStage(step='SELECTED', at=selected)])
 
     def record_gait_state(self, rid, peer, msg):
+        Realtime.record_robot_gait(self, rid, peer, msg)
         pending = getattr(peer, 'pending_gait_records', None)
         if not pending:
             return
@@ -2950,6 +2951,25 @@ class Realtime:
         self.queue_audit(Effect('audit', rid, dict(op='GAIT_CHANGED', at=stamp, user_id=change['user'],
             data={'request_id': result.request_id, 'action': result.gait, 'from': change['source'], 'to': result.gait,
                   'mode_change': detail.model_dump(mode='json'), 'clip': False})))
+
+    def record_robot_gait(self, rid, peer, msg):
+        """단위 5 · 팀장 12/03 15:54: 로봇이 스스로 (임무의 GAIT_SWITCH 단계 · 실행기) 걷기 모드를 바꾸면 MODE_CHANGED (INFO · 클립 없음).
+        사람이 화면에서 요청한 전환 (pending_gait_records 의 대상) 은 GAIT_CHANGED 가 따로 남기므로 뺀다."""
+        current = msg.gait.gait if msg.gait is not None else None
+        previous = getattr(peer, 'robot_gait', None)
+        if current is not None:
+            peer.robot_gait = current
+        if previous is None or current is None or previous == current:
+            return
+        pending = getattr(peer, 'pending_gait_records', None) or {}
+        if any(record.get('target') == current for record in pending.values()):
+            return
+        if isinstance(self.audit, FairAuditQueue) and not self.audit.admission_open(rid):
+            return
+        run = (peer.state.get('run') or {}) if isinstance(getattr(peer, 'state', None), dict) else {}
+        self.queue_audit(Effect('audit', rid, dict(op='MODE_CHANGED', at=now(), data={
+            'action': current, 'from': previous, 'to': current, 'source': 'robot', 'clip': False,
+            **({'run_id': str(run['id'])} if isinstance(run, dict) and run.get('id') else {})})))
 
     async def screen_watch(self, peer):
         try:

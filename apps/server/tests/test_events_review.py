@@ -215,3 +215,31 @@ def test_notification_db_can_update_only_read_at(seeded):
             with engine.begin() as connection:
                 connection.execute(text(f'UPDATE notifications SET {column}={column} WHERE id=:id'), {'id': identifier})
     engine.dispose()
+
+
+def test_first_page_carries_the_exact_total_and_later_pages_do_not(client, seeded):
+    """조정 12/03 18:48 ④: 목록 위 「사건 n 건 이상」 대신 정확한 수. 첫 쪽만 같은 필터로 센다."""
+    login(client, 'admin')
+    for _ in range(3):
+        record(client, seeded, 'AGENT_EVENT', code='LINK_LOST')
+    whole = client.get('/api/v1/events?limit=100').json()
+    first = client.get('/api/v1/events?limit=2').json()
+    assert first['next_cursor'] and first['total'] == len(whole['items']) >= 3
+    later = client.get(f"/api/v1/events?limit=2&cursor={first['next_cursor']}").json()
+    assert 'total' not in later
+    if not whole['next_cursor']:
+        assert whole['total'] == len(whole['items'])
+
+
+def test_offset_page_is_that_slice_and_carries_the_total(client, seeded):
+    """조정 12/03 19:15: 기록 탭 쪽 넘김은 서버 offset 으로 그 쪽만 받고 쪽수는 total 로."""
+    login(client, 'admin')
+    for _ in range(5):
+        record(client, seeded, 'AGENT_EVENT', code='LINK_LOST')
+    whole = client.get('/api/v1/events?limit=100').json()['items']
+    page = client.get('/api/v1/events?limit=2&offset=2').json()
+    assert [e['id'] for e in page['items']] == [e['id'] for e in whole[2:4]]
+    assert page['total'] == len(whole)
+    tail = client.get(f'/api/v1/events?limit=2&offset={len(whole) - 1}').json()
+    assert len(tail['items']) == 1 and tail['next_cursor'] is None and tail['total'] == len(whole)
+    assert client.get('/api/v1/events?offset=-1').status_code == 400

@@ -44,6 +44,7 @@ from .models import Event, Floor, Notification, Robot, now
 from .record_files import FALL_CODES, retain_joints, retain_video, retained_dir
 
 log = logging.getLogger(__name__)
+STILL_CODES = frozenset({'MODE_CHANGED'})   # INFO: no clip, but the facts at the change and one scene picture
 RECOVERY_CODES = frozenset({'FALL_RECOVERED', 'ROBOT_FALL_RECOVERED', 'FACTORY_FALL_RECOVERED', 'SIM_FALL_RECOVERED'})
 PRE = timedelta(seconds=C.CLIP_PRE_S)
 POST = timedelta(seconds=C.CLIP_POST_S)
@@ -108,6 +109,13 @@ def joint_sample(msg):
     return [info.joints.positions[names.index(n)] for n in JOINT_NAMES], list(info.quaternion.wxyz)
 
 
+def joint_temps(msg):
+    """12 joint temperatures (°C or None, SDK motor order = JOINT_NAMES) of a state, or None when not reported."""
+    temperature = getattr(msg.robot_info, 'temperature', None)
+    joints = getattr(temperature, 'joints', None)
+    return list(joints) if joints is not None and len(joints) == 12 else None
+
+
 def uniform(samples, start, end, rate=JOINT_RATE_HZ):
     """Joint samples at a fixed rate from start to end: each tick takes the latest sample at or before it
     (the renderer and the replay share one clock). Ticks before the first sample are dropped."""
@@ -145,7 +153,7 @@ def render_joints(render, ffmpeg, world, frames, directory):
     python, sim_src = render
     video = Path(directory) / 'render.mp4'
     job = dict(world=world, joint_names=JOINT_NAMES, rate_hz=JOINT_RATE_HZ,
-               frames=[[0, q, xyz, wxyz] for _, q, xyz, wxyz, _ in frames])
+               frames=[[0, q, xyz, wxyz] for _, q, xyz, wxyz, *_ in frames])
     env = {**os.environ, 'FH_SIM_SRC': sim_src, 'FH_FFMPEG': ffmpeg, 'MUJOCO_GL': os.environ.get('MUJOCO_GL', 'egl')}
     subprocess.run([python, str(RENDERER), str(video)], input=json.dumps(job), text=True, env=env,
                    capture_output=True, check=True, timeout=240)
@@ -155,6 +163,7 @@ def render_joints(render, ffmpeg, world, frames, directory):
 def world_of(robot):
     """The robot's sim world folder name when it is a plain catalogue name (renderer checks its assets)."""
     name = (robot.sim_world_id or '').split('/')[0] if robot.simulation else ''
+    name = name.replace('_', '-')   # DB 의 factory_site = 세계 폴더 factory-site (밑줄이면 체크 바닥으로 빠졌음 · 12/03 16:20)
     return name if re.fullmatch(r'[a-z0-9-]+', name) else None
 
 
@@ -206,7 +215,7 @@ def write_clip(factory, root, ffmpeg, render, item, camera, joints):
             retain_joints(root, ev, C.JointLogReplay(
                 event_id=str(ev.id), robot_id=ev.robot_id, start_at=base, joint_names=JOINT_NAMES,
                 rate_hz=JOINT_RATE_HZ, frames=[C.JointLogFrame(t=round((at - base).total_seconds(), 3), q=q,
-                    base=C.JointLogBase(xyz=xyz, wxyz=wxyz), gait=gait) for at, q, xyz, wxyz, gait in frames]))
+                    base=C.JointLogBase(xyz=xyz, wxyz=wxyz), gait=gait, temps=temps) for at, q, xyz, wxyz, gait, temps in frames]))
         directory_out = retained_dir(root, ev)
         poster(ffmpeg, directory_out / 'clip.mp4', directory_out)
         try:
@@ -251,6 +260,24 @@ def keep_scene(factory, ev, places, directory):
     pending = directory / '.scene.partial.json'
     pending.write_bytes(body)
     pending.replace(directory / 'scene.json')
+
+
+def write_still(factory, root, ffmpeg, render, ev, joints, places):
+    """A mode change (STILL_CODES · INFO, never a clip): scene.json + one scene picture drawn from the joints at the
+    change, in the event's incident-records directory without manifest or clip."""
+    with factory() as db:
+        robot = db.get(Robot, ev.robot_id)
+        if robot is None or robot.org_id != ev.org_id:
+            return None
+        world = world_of(robot)
+    directory = retained_dir(root, ev)
+    directory.mkdir(parents=True, exist_ok=True)
+    keep_scene(factory, ev, places, directory)
+    frames = uniform(joints, ev.at - timedelta(seconds=.2), ev.at + timedelta(seconds=.2))
+    if render is not None and len(frames) >= 2:
+        with TemporaryDirectory(prefix='.still-', dir=root) as tmp:
+            poster(ffmpeg, render_joints(render, ffmpeg, world, frames, tmp), directory)
+    return directory
 
 
 class IncidentRecorder:
@@ -300,7 +327,7 @@ class IncidentRecorder:
         else:
             xyz = [0., 0., SIM_BASE_Z]
         gait = msg.gait.gait if msg.gait is not None else None
-        buffer.append((at, sample[0], xyz, sample[1], gait))
+        buffer.append((at, sample[0], xyz, sample[1], gait, joint_temps(msg)))
         if info.fallen is False and msg.posture is not None and msg.posture.state == 'STANDING':
             self.standing(rid, at)
 
@@ -339,6 +366,9 @@ class IncidentRecorder:
             rid = str(row['robot_id'])
             if row['code'] in RECOVERY_CODES and row['code'] != 'ROBOT_FALL_RECOVERED':
                 self.standing(rid, row['at'])
+            if row['code'] in STILL_CODES:
+                self.still(rid, row)
+                continue
             self.begin(rid, row)
 
     def begin(self, rid, row):
@@ -354,6 +384,27 @@ class IncidentRecorder:
         item = Pending(ev, at + (MAX_DURATION if fall else POST))
         self.pending[ev.id] = item
         self.schedule(item, item.end)
+
+    def still(self, rid, row):
+        at = row['at']
+        if abs((now() - at).total_seconds()) > LIVE_S or rid not in self.places:
+            return
+        ev = SimpleNamespace(id=int(row['id']), robot_id=UUID(rid), org_id=row['org_id'], at=at, code=row['code'])
+
+        def due():
+            if len(self.tasks) >= MAX_ENCODES:
+                return
+            joints, places = list(self.joints.get(rid, ())), list(self.places.get(rid, ()))
+            task = asyncio.create_task(self.save_still(ev, joints, places))
+            self.tasks.add(task)
+            task.add_done_callback(self.tasks.discard)
+        asyncio.get_running_loop().call_later(max(0., (at + timedelta(seconds=1) - now()).total_seconds()), due)
+
+    async def save_still(self, ev, joints, places):
+        try:
+            await asyncio.to_thread(write_still, self.factory, self.root, self.ffmpeg, self.render, ev, joints, places)
+        except Exception:
+            log.exception('Mode change still failed')
 
     def schedule(self, item, when):
         if item.handle is not None:
