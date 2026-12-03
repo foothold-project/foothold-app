@@ -407,8 +407,9 @@ function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix, m
     const t = setTimeout(() => setCam((k) => (k.follow == null ? { ...k, follow: 0 } : k.follow + 1 < n ? { ...k, follow: k.follow + 1 } : { ...k, stopped: true })), cam.follow == null ? 0 : FOLLOW_MS);
     return () => clearTimeout(t);
   }, [cam, n, x?.id]);
-  // 임무를 고르면 2D 에서 전체 경로(팀장 12/03 22:30). 3D 는 「3D」 를 눌렀을 때 지점마다 그 자리를 봄
-  const select = (id: string) => { if (id !== x?.id) unpick(); setIns(null); m.setSel(id); setPicking(false); setCam({ view: 'top', follow: null, stopped: true }); };
+  // 임무를 고르면 자동으로 3D 로 넘어가 지점마다 그 자리를 봄(팀장 12/03 22:30 「자동으로 3D 로 넘어가서 … 좋거든」 · MS16 · FIX-LIST 10). 전체 경로는 「2D」
+  const pick3 = { view: 'tilt', follow: null, stopped: false } as const;
+  const select = (id: string) => { if (id !== x?.id) unpick(); setIns(null); m.setSel(id); setPicking(false); setCam(pick3); };
   const bot = has3D(route.v) ? camBot(c.robots, rob, route.floor) : null, near = !!bot && (cam.view === 'rear' || cam.view === 'eye');
   const heads = stopHeads(route.on.map((o) => o.w), pts);
   const cam3: Cam3 = { view: cam.view, pts, heads, follow: cam.view === 'tilt' ? cam.follow : null, stop: () => setCam((k) => ({ ...k, stopped: true })), bot: near ? bot : null };
@@ -440,7 +441,7 @@ function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix, m
     <List x={x} m={m} p={p} mi={mi} picking={picking} togglePick={() => setPicking((k) => !k)} select={select}
       edit={(id) => go({ at: 'plan', id, floor: route.floor, robot: p.rid, gait: p.gait })} add={() => go({ at: 'setup' })} />
     <div className="map" style={{ left: '388px', top: '80px', width: '1112px', height: '608px' }} aria-label="임무 지도">
-      {picking ? <MapPick maps={mi.maps} cur={mi.floor} vers={mi.vers} count={mi.count} pick={(f) => { mi.pick(f); setPicking(false); setCam({ view: 'top', follow: null, stopped: false }); }} close={() => setPicking(false)} /> : <>
+      {picking ? <MapPick maps={mi.maps} cur={mi.floor} vers={mi.vers} count={mi.count} pick={(f) => { mi.pick(f); setPicking(false); setCam(pick3); }} close={() => setPicking(false)} /> : <>
       <div className="stage" style={{ inset: 0 }}><RouteStage x={x} route={route} hide={hide} cam3={cam3} tags={!!(route.v && (x || has3D(route.v)))} jobs={m.jobs}>
         <RobotTags robots={near ? c.robots.filter((r) => r.id !== bot!.id) : c.robots} route={route} />
         {rob && !(near && rob.id === bot!.id) && <RobotPill robot={rob} route={route} label={rob.name} />}
@@ -466,7 +467,7 @@ function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix, m
     {showFix ? <Fix f={fix} close={() => setFixOff(true)} names={(id) => m.all?.find((y) => y.id === id)?.name} rehearse={rehearseFix} />
       : slot && sr && sx ? <PreSide key={slot.id} robot={sr} scen={sx} slot={slot} name={m.nm(sx)} all={(m.all ?? []).filter((y) => y.floor_ids[0] === sx.floor_ids[0]).map(m.nm)} user={c.user} cancel={c.cancel} close={unpick} place={route.place && sx.floor_ids[0] === route.place.floor.id ? route.place : undefined}
         showMap={() => { setHide((h) => ({ ...h, route: false, zone: false })); setCam({ view: 'top', follow: null, stopped: true }); }} />
-      : <Side x={slot ? sx : x} robots={c.robots} p={p} slot={slot} ins={ins} insRobot={insRobot} m={m} pickScen={(id) => { m.setSel(id); setCam({ view: 'top', follow: null, stopped: true }); }}
+      : <Side x={slot ? sx : x} robots={c.robots} p={p} slot={slot} ins={ins} insRobot={insRobot} m={m} pickScen={(id) => { m.setSel(id); setCam(pick3); }}
         cancelIns={() => setIns(null)} rehearse={() => go({ at: 'day' })} preWhy={preWhy} unpick={unpick} />}
     <Day robots={c.robots} p={p} names={(id) => { const y = m.all?.find((z) => z.id === id); return y && m.nm(y); }} fix={showFix ? fix : null} made={made} ins={ins} busy={hide.busy ? undefined : org.busy} floor={mi.floor} scens={m.all ?? []}
       insert={insert} pick={(id) => {
