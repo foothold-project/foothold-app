@@ -223,8 +223,28 @@ def install(app, DB, Identity, fail):
 
     @app.post('/api/v1/schedule/slots', response_model=C.ScheduleSlot, status_code=201)
     def create(body: C.ScheduleSlotCreate, auth: Identity, db: DB, idempotency_key: idempotency.KeyHeader = None):
+        return add_slot(body, auth[0], db, idempotency_key, duty=False)
+
+    @app.post('/api/v1/schedule/duty-slots', response_model=C.ScheduleSlot, status_code=201)
+    def create_duty(body: C.ScheduleSlotCreate, auth: Identity, db: DB, idempotency_key: idempotency.KeyHeader = None):
+        # 근무조 순찰 칸 (12/03 재검토 1 · 조정 승인): 관리자가 근무조 편성 도구 (register_v3 · duty_fill) 로 일부러 부르는 길.
+        # 이 길로 만든 칸만 schedule_slots.duty 가 참이고, 그 실행만 운영자 확인 무응답을 「확인 없음」 으로 넘긴다.
+        # 메모 · 화면 ID 로는 정해지지 않는다. 실기는 받지 않는다 (무응답 넘기기는 시뮬 순찰 전용).
         user = auth[0]
-        receipt, replay = idempotency.begin(db, user, idempotency_key, 'POST /schedule/slots', body, fail)
+        if user.role != 'ORG_ADMIN':
+            fail(403, 'FORBIDDEN', '근무조 순찰 칸은 관리자만 만들 수 있습니다.')
+        if body.kind != 'CONFIRMED' or body.scenario_id is None or body.assignment_id is None:
+            fail(422, 'VALIDATION', '근무조 순찰 칸은 시나리오와 배정이 있는 확정 칸만 됩니다.')
+        robot = db.scalar(select(Robot).where(Robot.org_id == user.org_id, Robot.id == body.robot_id))
+        if robot is not None and robot.simulation is not True:
+            fail(422, 'DUTY_SIM_ONLY', '근무조 순찰 칸은 시뮬 로봇에만 만들 수 있습니다.')
+        if robot is not None and robot.shift_crew is None:
+            fail(422, 'DUTY_NO_CREW', '근무조가 없는 로봇입니다.')
+        return add_slot(body, user, db, idempotency_key, duty=True)
+
+    def add_slot(body, user, db, idempotency_key, *, duty):
+        receipt, replay = idempotency.begin(db, user, idempotency_key,
+                                            'POST /schedule/duty-slots' if duty else 'POST /schedule/slots', body, fail)
         if replay is not None:
             return replay
         if body.scenario_id is not None:
@@ -235,6 +255,8 @@ def install(app, DB, Identity, fail):
                 Assignment.org_id == user.org_id, Assignment.id == body.assignment_id)) is None:
             fail(404, 'NOT_FOUND', '배정을 찾을 수 없습니다.')
         robot = lock_robots(db, user, [body.robot_id], fail, creating=True)[body.robot_id]
+        if duty and (robot.simulation is not True or robot.shift_crew is None):  # 잠근 뒤 다시 (그 사이 바뀐 로봇)
+            fail(422, 'DUTY_SIM_ONLY', '근무조 순찰 칸은 근무조가 있는 시뮬 로봇에만 만들 수 있습니다.')
         # gait 생략이면 로봇 기본 걷기 (로봇 설정, 11/29 D22), 그것도 없으면 START (팀장 12/02 14:52 「기본 운행 모드는 START」).
         # 시나리오 없는 칸 (교체 · 정비) 은 걷지 않으니 비운다.
         # 시뮬은 조직 sim_default_gait 가 그 사이에 든다 (robot_gait).
@@ -244,10 +266,10 @@ def install(app, DB, Identity, fail):
         row = ScheduleSlot(org_id=user.org_id, robot_id=body.robot_id, scenario_id=body.scenario_id,
             scenario_version=body.scenario_version, gait=gait, start_at=body.start, end_at=body.end,
             kind=body.kind, assignment_id=body.assignment_id, memo=body.memo, busy_label=body.busy_label, created_by=user.id,
-            confirmed_by=user.id if body.kind == 'CONFIRMED' else None)
+            confirmed_by=user.id if body.kind == 'CONFIRMED' else None, duty=duty)
         db.add(row)
         db.flush()
-        record(db, user, row, 'SCHEDULE_SLOT_CREATED')
+        record(db, user, row, 'SCHEDULE_DUTY_SLOT_CREATED' if duty else 'SCHEDULE_SLOT_CREATED')
         db.flush()
         return idempotency.finish(receipt, slot_object(row))
 
@@ -284,6 +306,8 @@ def install(app, DB, Identity, fail):
         require_free(db, user.org_id, target, start, end, fail, exclude=row.id)
         if kind != row.kind:  # who confirmed is who pre-pressed unlock (simulation scheduled run)
             row.confirmed_by = user.id if kind == 'CONFIRMED' else None
+        if target != row.robot_id or kind != 'CONFIRMED':
+            row.duty = False  # 다른 로봇 · 다른 종류로 바꾼 칸은 더는 근무조 순찰 칸이 아니다
         row.robot_id, row.start_at, row.end_at, row.kind = target, start, end, kind
         if 'gait' in values:
             row.gait = values['gait']

@@ -172,14 +172,16 @@ def test_duty_run_records_unanswered_confirmation_and_goes_on(confirmation, monk
     run = next(r for r in stored(s, Run) if str(r.id) == request['run_id'])
     if case != 'not_duty':
         with s['factory']() as db:
-            # 근무조 순찰 칸 (shift.duty_slot): 조가 있는 근무조 시뮬 로봇 + 근무조 일정 도구 memo. safety_check = 사람이
-            # 잡은 안전 확인용 시뮬 예약 (다른 memo), not_crew = 조 없는 시뮬 로봇 (12/03 검토 5).
+            # 근무조 순찰 칸 (shift.duty_slot): 조가 있는 근무조 시뮬 로봇 + 서버 표지 duty. safety_check = 사람이
+            # 잡은 안전 확인용 시뮬 예약 (도구 memo 접두를 흉내 내도 duty 는 없다), not_crew = 조 없는 시뮬 로봇
+            # (12/03 검토 5 · 재검토 1).
             robot = db.get(Robot, run.robot_id)
             if case != 'not_crew':
                 robot.shift_crew, robot.shift_group = 'DAY', 'ON_DUTY'
             db.add(ScheduleSlot(org_id=run.org_id, robot_id=run.robot_id, scenario_id=run.scenario_version_id,
                 scenario_version=1, start_at=run.started_at, end_at=run.started_at + timedelta(minutes=30),
-                kind='CONFIRMED', memo='안전 확인 예행' if case == 'safety_check' else 'mission-v3 F-A 10:00',
+                kind='CONFIRMED', memo='mission-v3 안전 확인 예행' if case == 'safety_check' else 'mission-v3 F-A 10:00',
+                duty=case != 'safety_check',
                 created_by=run.started_by, run_id=run.id, run_state='STARTED', run_at=now()))
             db.commit()
     if case == 'answered':

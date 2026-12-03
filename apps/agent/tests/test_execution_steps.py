@@ -304,7 +304,8 @@ def test_scenario_fetch_outlasts_a_busy_server(step_env, monkeypatch):
     class Reply:
         def __enter__(self): return self
         def __exit__(self, *a): pass
-        def read(self, limit): return b'{"id": "x"}'
+        def __init__(self): self.body = [b'{"id": "x"}']
+        def read(self, limit): return self.body.pop() if self.body else b''
     class Opener:
         def __init__(self, fails): self.fails = fails
         def open(self, request, timeout):

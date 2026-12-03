@@ -52,7 +52,8 @@ def test_plan_url_has_api_v1_and_origin_has_no_path(monkeypatch):
     class Reply:
         def __enter__(self): return self
         def __exit__(self,*a): pass
-        def read(self,n): return b'{}'
+        def __init__(self): self.body = [b'{}']
+        def read(self,n): return self.body.pop() if self.body else b''
     class Opener:
         def open(self,request,timeout):
             seen.append(request.full_url)

@@ -82,6 +82,7 @@ TEMPLATES = {
     'ASSIGNMENT_CREATED': '{person}님이 {robot}에 시나리오 {scenario} {number}판을 배정했습니다.',
     'ASSIGNMENT_REMOVED': '{person}님이 {robot}의 시나리오 {scenario} {number}판 배정을 해제했습니다.',
     'SCHEDULE_SLOT_CREATED': '{person}님이 {robot} 일정을 추가했습니다.',
+    'SCHEDULE_DUTY_SLOT_CREATED': '{person}님이 {robot} 근무조 순찰 칸을 추가했습니다.',
     'SCHEDULE_SLOT_UPDATED': '{person}님이 {robot} 일정을 바꿨습니다.',
     'SCHEDULE_SLOT_DELETED': '{person}님이 {robot} 일정을 지웠습니다.',
     'SCHEDULE_RUN_STARTED': '{person}님의 일정대로 {robot}{subject} 임무를 시작했습니다.',

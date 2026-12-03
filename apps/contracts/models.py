@@ -2618,7 +2618,7 @@ class AgentGait(Contract):
 
 class AgentRunStart(Contract):
     """ScreenRunStart 를 서버가 확인한 뒤 넘긴 꼴. user_id 는 서버가 인증한 요청자."""
-    model_config = ConfigDict(json_schema_extra=optional_response_fields("start_from", "start_reason"))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields("start_from", "start_reason", "unattended"))
     t: Literal['run.start'] = 'run.start'
     request_id: str = Field(min_length=1, max_length=128)
     user_id: UUID
@@ -2633,6 +2633,9 @@ class AgentRunStart(Contract):
     # 임무 넘기기와 경로 복구는 이 지점 (0 부터) 부터 시작한다. 앞 지점은 RUN_WAYPOINT_SKIPPED 로 남긴다.
     start_from: int | None = Field(default=None, ge=0, le=200, strict=True, exclude_if=lambda v: v is None)
     start_reason: Literal['ROUTE_RECOVERY'] | None = Field(default=None, exclude_if=lambda v: v is None)
+    # 서버 예약기가 근무조 칸 (schedule_slots.duty) 을 RUN 조종권으로 시작할 때만 true: 운영자 확인 무응답을
+    # 「확인 없음」 으로 넘긴다. 화면 run.start 에는 이 필드가 없다 (12/03 재검토 1 · 2).
+    unattended: Literal[True] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class AgentRunControl(Contract):

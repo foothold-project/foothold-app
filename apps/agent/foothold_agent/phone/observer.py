@@ -550,8 +550,13 @@ class Observer:
             body['lease_id'] = h.session.lease_id or f['lease_id']  # Hub-local lease
             if scheduled_return and self.server_run is not None:
                 body['id'] = request_id
-            if op == 'start' and request_id.startswith('schedule:'):
-                body['id'] = request_id  # 예약 표지 (schedule:duty:<칸> = 근무조 순찰): ScenarioRun 이 relay 에서만 받는다
+            # 서버 예약 시작 (그 실행의 RUN 조종권) 일 때만 예약 id 와 서버의 unattended (근무조 칸) 를 넘긴다.
+            # 사람의 USER 조종권으로 온 시작은 id 가 schedule: 로 시작해도 예약이 아니다 (12/03 재검토 2).
+            scheduled_start = op == 'start' and self.server_run is not None and f.get('run_id') == self.server_run
+            if scheduled_start and request_id.startswith('schedule:'):
+                body['id'] = request_id
+            else:
+                body.pop('unattended', None)
             reply = self._hub(f['t'], **body)
         except PhoneError as error:
             return done(error.code)

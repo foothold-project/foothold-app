@@ -201,7 +201,15 @@ class ScenarioSource:
                     try:
                         with build_opener(NoRedirect).open(Request(url, headers={'Authorization': 'Bearer ' + self.token}),
                                                            timeout=min(FETCH_TIMEOUT_S, left)) as reply:
-                            raw = reply.read(1048577)
+                            # 본문도 같은 한도 안에서: 조각마다 소켓 대기는 짧아도 천천히 흘러오는 답을 30 초 넘게 읽지 않는다.
+                            raw = b''
+                            while len(raw) <= 1048576:
+                                chunk = reply.read(65536)
+                                if time.monotonic() > give_up:
+                                    raise URLError(TimeoutError('plan fetch budget spent'))
+                                if not chunk:
+                                    break
+                                raw += chunk
                         break
                     except HTTPError:
                         raise  # the server answered: its refusal is final

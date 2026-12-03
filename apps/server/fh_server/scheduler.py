@@ -67,10 +67,8 @@ def screen_id_for(slot_id):
     return uuid5(NAMESPACE, 'screen:' + str(slot_id))
 
 
-def request_id_for(slot_id, duty=False):
-    """run.start request id. schedule:duty:<slot> = 근무조 순찰 칸 (shift.duty_slot): 에이전트가 운영자 확인
-    무응답을 「확인 없음」 으로 넘기는 표지. 서버도 기록 때 같은 조건을 다시 본다 (run_confirmations)."""
-    return ('schedule:duty:' if duty else 'schedule:') + str(slot_id)
+def request_id_for(slot_id):
+    return 'schedule:' + str(slot_id)
 
 
 def gait_request_id_for(slot_id):
@@ -99,6 +97,8 @@ def claim_due(factory, org_id, at, *, real_enabled=False, hold=False):
                 ScheduleSlot.run_state == 'STARTING', ScheduleSlot.run_at < at - STALE_STARTING)
                 .with_for_update(skip_locked=True)):
             settle(db, org_id, row, 'MISSED', 'SCHEDULER_RESTARTED')
+            # 시작 중 재시작된 대신 맡기 칸: 잘랐던 배터리 교체 칸을 DB 의 SHIFT_SUBSTITUTED 기록으로 되살린다 (12/03 재검토 5).
+            shift.restore_substitute(db, org_id, row.id)
         rows = db.scalars(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id,
             ScheduleSlot.kind == 'CONFIRMED', ScheduleSlot.run_state.is_(None), ScheduleSlot.start_at <= at)
             .order_by(ScheduleSlot.start_at, ScheduleSlot.id).with_for_update(skip_locked=True)).all()
@@ -270,6 +270,7 @@ class Scheduler:
         self.pending = {}   # slot_id -> start state machine (memory only; restart = MISSED)
         self.reported = {}  # slot_id -> last time a report (or, after a restart, the first look) was seen
         self.charge_sent = {}  # robot_id -> (peer, frame) last sim.charge put on that connection
+        self.charge_held = set()  # 시작 때문에 끈 도크 충전: 시작이 물리면 같은 충전을 이어 간다 (90 % 새 문턱 아님)
         self.low_battery_pairs = low_battery_pairs
         self.paired_simulators = frozenset(rid for pair in low_battery_pairs for rid in pair)
         self.low_battery_sent = {}  # robot ID -> source run ID, a return already queued on this process
@@ -333,9 +334,13 @@ class Scheduler:
             # 에이전트가 run.start 를 거절한다 (BATTERY_CHARGING). 12/03 검토 4.
             starting = rid in getattr(self.rt, 'scheduled_runs', {}) or any(
                 str(p.get('robot_id')) == rid for p in self.pending.values())
+            on_now = last is not None and last[0] is peer and last[1].get('on') is True
+            if starting and on_now:
+                self.charge_held.add(rid)
             if until is None and poses and at is not None and not starting:  # 일정 칸이 없으면 충전 자리에 닿았는지 (mai 11/30)
-                on_now = last is not None and last[0] is peer and last[1].get('on') is True
-                until = pose_charge(peer.state, poses.get(rid), at, charging_now=on_now)
+                until = pose_charge(peer.state, poses.get(rid), at, charging_now=on_now or rid in self.charge_held)
+            if not starting and (until is None or on_now):
+                self.charge_held.discard(rid)  # 도크를 떠났거나 다시 켰다
             frame = C.AgentSimCharge(on=until is not None, until=until).model_dump(mode='json')
             if last is not None and last[0] is peer and last[1] == frame:
                 continue
@@ -530,11 +535,13 @@ class Scheduler:
                 switching = self.gait_first(slot_id, p, peer)
                 if switching is not None:
                     return switching
-                body = C.AgentRunStart(request_id=request_id_for(slot_id, p.get('duty', False)), user_id=p['user_id'],
+                body = C.AgentRunStart(request_id=request_id_for(slot_id), user_id=p['user_id'],
                     lease_id=p['lease'], run_id=p['run_id'], screen_id=screen_id_for(slot_id),
                     scenario_id=p['scenario_id'], scenario_version=p['scenario_version'], floor_id=p['floor_id'],
                     map_version_id=p['map_version_id'], assignment_id=p['assignment_id'],
-                    start_from=p.get('start_from')).model_dump(mode='json')
+                    start_from=p.get('start_from'),
+                    # 근무조 칸 (schedule_slots.duty) 만: 운영자 확인 무응답을 「확인 없음」 으로 넘기라는 서버 값
+                    unattended=True if p.get('duty') else None).model_dump(mode='json')
                 if rt.blocked_agent_control(peer, body):
                     return self._end(slot_id, p, 'SKIPPED', 'RUN_NOT_ALLOWED')
                 rt.put(peer, body)
@@ -543,7 +550,7 @@ class Scheduler:
         if p['phase'] == 'GAIT':
             return self.gait_wait(slot_id, p, peer)
         result = peer.state.get('run_result') or {}
-        if result.get('request_id') != request_id_for(slot_id, p.get('duty', False)):
+        if result.get('request_id') != request_id_for(slot_id):
             return []
         if result.get('status') == 'SUCCEEDED':
             return self._end(slot_id, p, 'STARTED', None)

@@ -50,6 +50,7 @@ RETRY = timedelta(seconds=10)  # 받을 로봇이 없을 때 다시 찾는 간�
 FAILED_RUNS = {'FAILED', 'ABORTED'}  # 대신 맡는 실패. CANCELED (사람 · 복귀) 는 넣지 않는다.
 CALL_OUT_PCT = 60  # 배터리 교체 (충전) 칸 중인 대기조도 이 위면 불려 나간다 (12/03 조정: 실제 교대처럼)
 BLOCKING = ('CONFIRMED', 'MAINTENANCE')  # 대신 맡을 로봇을 막는 칸 (BATTERY_SWAP 은 CALL_OUT_PCT 아래에서만)
+LIVE = ScheduleSlot.run_state.is_(None) | ScheduleSlot.run_state.in_(('STARTING', 'STARTED'))  # 끝난 칸 (실패 포함) 은 막지 않는다
 
 
 def docked(robot, location):
@@ -68,17 +69,13 @@ def docked(robot, location):
             + (float(location['y']) - float(pose['y'])) ** 2) ** .5 <= CHARGE_REACH_M
 
 
-DUTY_SOURCES = ('mission-v3', 'duty-fill', '대신 맡기')  # 근무조 순찰 칸을 만드는 곳 (register_v3 · duty_fill · claim)
-
-
 def duty_slot(robot, slot, *, started=False):
-    """근무조 순찰 칸인가: 조가 있는 시뮬 로봇의 확정 칸이고, 근무조 일정 도구가 만든 칸 (memo 출처) 이며, 그 로봇이
-    근무조이거나 대신 맡은 칸이다. 이 칸의 실행만 운영자 확인 무응답을 「확인 없음」 으로 넘긴다 (12/03 검토 5).
-    사람이 잡은 안전 확인용 시뮬 예약 (다른 memo) 은 들지 않는다."""
-    memo = slot.memo or ''
+    """근무조 순찰 칸인가: 서버의 근무조 편성 길로 만든 칸 (schedule_slots.duty, 사용자 요청으로는 못 씀) 이고, 조가 있는
+    시뮬 로봇의 확정 칸이며, 그 로봇이 근무조이거나 이미 시작한 칸이다. 이 칸의 실행만 운영자 확인 무응답을
+    「확인 없음」 으로 넘긴다 (12/03 검토 5 · 재검토 1). 메모 · 화면 ID 로는 정해지지 않는다."""
     return bool(robot is not None and robot.simulation is True and robot.shift_crew is not None
-                and slot.kind == 'CONFIRMED' and not slot.sim_history and memo.startswith(DUTY_SOURCES)
-                and (started or robot.shift_group == 'ON_DUTY' or memo.startswith('대신 맡기')))  # started: 교대가 지나도 시작 때 판정
+                and slot.kind == 'CONFIRMED' and not slot.sim_history and slot.duty is True
+                and (started or robot.shift_group == 'ON_DUTY'))  # started: 교대가 지나도 시작 때 판정
 
 
 def substitute_slot_id(slot_id):
@@ -275,7 +272,7 @@ def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery):
                 continue
             busy = db.scalar(select(ScheduleSlot.id).where(ScheduleSlot.org_id == org_id,
                 ScheduleSlot.robot_id == robot.id, ScheduleSlot.start_at < slot.end_at, ScheduleSlot.end_at > at,
-                ScheduleSlot.kind.in_(BLOCKING if soc > CALL_OUT_PCT else BLOCKING + ('BATTERY_SWAP',))).limit(1))
+                ScheduleSlot.kind.in_(BLOCKING if soc > CALL_OUT_PCT else BLOCKING + ('BATTERY_SWAP',)), LIVE).limit(1))
             owner = robot.owner_user_id and db.get(User, robot.owner_user_id)
             if busy is not None or not owner or owner.locked or owner.archived_at is not None:
                 continue
@@ -309,19 +306,21 @@ def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery):
                         scenario_version=slot.scenario_version, gait=slot.gait, start_at=at, end_at=slot.end_at,
                         kind='CONFIRMED', assignment_id=target.id, memo=('대신 맡기 · ' + (slot.memo or ''))[:200],
                         created_by=slot.created_by, confirmed_by=owner.id, run_state='STARTING', run_at=at,
-                        run_id=run_id_for(new_id))
+                        run_id=run_id_for(new_id), duty=duty_slot(source, slot, started=True))
                     db.add(row)
+                    db.flush([row])  # 새 칸만: 자른 교체 칸은 로봇 잠금 뒤에 내보낸다
+                    # 일정 API (schedule.lock_robots → 칸 FOR UPDATE) 와 같은 차례로 로봇 행부터 잠근 뒤 겹침을 다시 본다:
+                    # 다른 원본 칸의 대신 맡기나 사람이 그 사이 커밋한 칸이 있으면 이 로봇은 물린다 (12/03 검토 7 · 재검토 6).
+                    # NO KEY UPDATE: 칸 INSERT 의 외래 키 KEY SHARE 와 겹치지 않아 교착이 없다.
+                    with db.no_autoflush:
+                        db.scalar(select(Robot.id).where(Robot.org_id == org_id, Robot.id == robot.id)
+                                  .with_for_update(key_share=True))
+                        clash = db.scalar(select(ScheduleSlot.id).where(ScheduleSlot.org_id == org_id,
+                            ScheduleSlot.robot_id == robot.id, ScheduleSlot.id != new_id, ScheduleSlot.start_at < slot.end_at,
+                            ScheduleSlot.end_at > at, ScheduleSlot.kind.in_(BLOCKING), LIVE))
+                        if clash is not None or not verify_cut(db, org_id, robot.id, at, slot.end_at, cut):
+                            raise _Unusable()
                     db.flush()
-                    # 일정 API (schedule.lock_robots) 와 같은 로봇 행 잠금 뒤 겹침을 다시 본다: 다른 원본 칸의 대신 맡기나
-                    # 사람이 그 사이 커밋한 칸이 있으면 이 로봇은 물린다 (12/03 검토 7). NO KEY UPDATE: 칸 INSERT 의
-                    # 외래 키 KEY SHARE 와 겹치지 않아 교착이 없다.
-                    db.scalar(select(Robot.id).where(Robot.org_id == org_id, Robot.id == robot.id)
-                              .with_for_update(key_share=True))
-                    clash = db.scalar(select(ScheduleSlot.id).where(ScheduleSlot.org_id == org_id,
-                        ScheduleSlot.robot_id == robot.id, ScheduleSlot.id != new_id, ScheduleSlot.start_at < slot.end_at,
-                        ScheduleSlot.end_at > at, ScheduleSlot.kind.in_(BLOCKING)).limit(1))
-                    if clash is not None:
-                        raise _Unusable()
             except _Unusable:
                 continue
             db.add(render(db, Event(org_id=org_id, category='RUN', code='SHIFT_SUBSTITUTED', severity='WARN',
@@ -335,7 +334,7 @@ def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery):
                         floor_id=version.floor_ids[0], map_version_id=version.map_version_ids[0], gait=slot.gait or 'start',
                         start_from=start_from, handover=True, sim_only=True, from_user_id=slot.confirmed_by,
                         call_out=charging, swap_cut=cut,
-                        duty=duty_slot(source, slot, started=True))  # 근무조 순찰을 이어받으면 받은 칸도 근무조 순찰
+                        duty=row.duty)  # 근무조 순찰을 이어받으면 받은 칸도 근무조 순찰
         if db.scalar(select(Event.id).where(Event.org_id == org_id, Event.code == 'SHIFT_SUBSTITUTE_NONE',
                 Event.robot_id == source.id, Event.data['slot_id'].astext == str(slot.id)).limit(1)) is None:
             db.add(render(db, Event(org_id=org_id, category='RUN', code='SHIFT_SUBSTITUTE_NONE', severity='WARN',
@@ -347,11 +346,13 @@ def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery):
 def call_out(db, org_id, robot_id, at, until):
     """Free a called-out robot's BATTERY_SWAP slots in [at, until): the one charging now ends at `at` (charging
     stops, availability is no longer CHARGING); a later one starts at `until`, or goes if it lay wholly inside.
-    Returns [{slot_id, start_at, end_at, action}] of what changed (for the SHIFT_SUBSTITUTED record)."""
+    Returns [{slot_id, start_at, end_at, action}] of what changed (for the SHIFT_SUBSTITUTED record).
+
+    잠그지 않고 세션 안에서만 바꾼다 (12/03 재검토 6): 쓰기 순서는 claim 이 일정 PATCH 와 같게 로봇 행 → 칸 행으로
+    잡고, 잠근 뒤 칸이 그대로인지 (verify_cut) 본 다음에 내보낸다."""
     cut = []
     for swap in db.scalars(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == robot_id,
-            ScheduleSlot.kind == 'BATTERY_SWAP', ScheduleSlot.start_at < until, ScheduleSlot.end_at > at)
-            .with_for_update()):
+            ScheduleSlot.kind == 'BATTERY_SWAP', ScheduleSlot.start_at < until, ScheduleSlot.end_at > at)):
         note = dict(slot_id=str(swap.id), start_at=swap.start_at.isoformat(), end_at=swap.end_at.isoformat(),
                     robot_id=str(swap.robot_id), memo=swap.memo, created_by=str(swap.created_by))
         if swap.start_at < at:
@@ -363,6 +364,25 @@ def call_out(db, org_id, robot_id, at, until):
             note['action'] = 'REMOVED'
         cut.append(note)
     return cut
+
+
+def verify_cut(db, org_id, robot_id, at, until, cut):
+    """로봇 행을 잠근 뒤: call_out 이 본 교체 칸이 DB 에서 그대로인지 칸 행을 잠그며 본다 (그 사이 사람이 고쳤으면 False)."""
+    from datetime import datetime as dt
+    seen = {UUID(n['slot_id']): (dt.fromisoformat(n['start_at']), dt.fromisoformat(n['end_at'])) for n in cut}
+    now = {i: (start, end) for i, start, end in db.execute(select(ScheduleSlot.id, ScheduleSlot.start_at,
+        ScheduleSlot.end_at).where(ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == robot_id,
+        ScheduleSlot.kind == 'BATTERY_SWAP', ScheduleSlot.start_at < until, ScheduleSlot.end_at > at)
+        .with_for_update())}
+    return now == seen
+
+
+def restore_substitute(db, org_id, slot_id):
+    """끝내 시작하지 못한 대신 맡기 칸 (재시작 등): SHIFT_SUBSTITUTED 기록의 swap_cut 으로 교체 칸을 되살린다."""
+    data = db.scalar(select(Event.data).where(Event.org_id == org_id, Event.code == 'SHIFT_SUBSTITUTED',
+        Event.data['to_slot_id'].astext == str(slot_id)).limit(1))
+    if data and data.get('swap_cut'):
+        restore(db, org_id, data['swap_cut'])
 
 
 def restore(db, org_id, cut):

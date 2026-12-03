@@ -102,6 +102,7 @@ EVENT_MESSAGE_PARAMS = {
     'ASSIGNMENT_CREATED': ('time', 'number', 'number_text', 'person', 'robot', 'scenario'),
     'ASSIGNMENT_REMOVED': ('time', 'number', 'number_text', 'person', 'robot', 'scenario'),
     'SCHEDULE_SLOT_CREATED': ('time', 'person', 'robot'),
+    'SCHEDULE_DUTY_SLOT_CREATED': ('time', 'person', 'robot'),
     'SCHEDULE_SLOT_UPDATED': ('time', 'person', 'robot'),
     'SCHEDULE_SLOT_DELETED': ('time', 'person', 'robot'),
     'SCHEDULE_RUN_STARTED': ('time', 'person', 'robot'),
