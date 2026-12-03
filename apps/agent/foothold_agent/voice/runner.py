@@ -338,6 +338,7 @@ class Runner:
         self.stand_start = False  # 낼 일어섬 말 (리모컨 L2+A · 앱 일어서기 단추)
         self.stand_app = False  # 그 말이 앱 일어서기 결과에서 옴 (_stand_cue app)
         self.stand_req = None  # 일어섬 말을 낸 마지막 앱 요청 번호
+        self.stand_open_req = None  # 진행 중인 (RUNNING 을 본) 앱 일어서기 요청 번호
         self.stand_armed = False  # 다음 일어섬 말을 낼 수 있음 ('아래' 가 STAND_REARM_S 머묾)
         self.stand_down_at = None  # 지금 '아래' 가 시작된 때 (아니면 None)
         self.stand_cued_at = None  # 마지막 일어섬 말 때
@@ -566,6 +567,8 @@ class Runner:
                 # 이름 (기록 · 3 초 묶음) 은 동작마다, 소리는 못 함 말 하나 (act-no) + 까닭
                 self.act_next = (f'act-{act}-no', f'{ACT_NO} {WHY[why]}', ('act-no', f'why-{why}'))
             elif act == 'stand':  # 앱 일어서기: 리모컨 일어섬과 같은 말 하나 (겹치면 _stand_cue 가 묶음)
+                if status == 'RUNNING':
+                    self.stand_open_req = request_id  # 진행 중 요청: 그동안 자세 변화로 낸 말은 이 요청의 말 (_stand_cue)
                 # SDK 성공 응답 (SDK_ACCEPTED) 이나 성공 (SUCCEEDED) 뒤에만 (Codex 19:12: STARTED 에 말한 뒤 SDK_REJECTED). 한 요청에 한 번.
                 # 저수준 실행기 (RUNNER_*) 는 쥐기 시도일 뿐: 실제로 서기 시작하면 (standing_up) _stand_track 이 말한다
                 if ((code == 'SDK_ACCEPTED' or status == 'SUCCEEDED') and not str(code).startswith('RUNNER')
@@ -584,6 +587,7 @@ class Runner:
         if side == 'handover':
             self.stand_quiet_until = t + STAND_HANDOVER_S
             self.stand_down_at = None  # 넘김 앞뒤의 아래 표본을 잇지 않는다 (Codex 19:12)
+            self.stand_armed = False  # 넘김 전에 열린 아래 판정도 닫고 새로 (Codex 19:17)
             return
         if side not in ('down', 'up'):
             self.stand_down_at = None  # 앞 쪽 (stand_side) 은 그대로 두되 '아래' 머묾은 끊김
@@ -616,6 +620,10 @@ class Runner:
         elif not self.stand_armed:
             return
         self.stand_armed, self.stand_cued_at, self.stand_up_seen = False, t, False
+        # 「일어선 사건」 하나에 한 번 (조정 19:17): 진행 중 앱 요청이 있으면 이 말은 그 요청의 말. 같은 요청의 성공 확정은 다시 말하지 않음
+        if not app and self.stand_open_req is not None:
+            self.stand_req = self.stand_open_req
+        self.stand_open_req = None
         if not self.ready_said:
             if self.ready_inflight:
                 return  # 줄에 선 켜짐 인사가 같은 말을 한다
