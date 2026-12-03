@@ -681,12 +681,13 @@ def test_last_factory_mode_survives_an_agent_restart(tmp_path, monkeypatch):
     monkeypatch.setenv('FH_GAIT_MEMORY_FILE', str(path))
     _, _, _, _, session, _, measured, _ = rig(0)
     measured(0, error_code=2010)
-    assert chip(session) == 'classic' and path.read_text().strip() == 'classic'
+    assert chip(session) == 'classic' and path.read_text().split()[1] == 'classic'
     measured(0, error_code=1001)
     assert chip(session) == 'classic'
-    assert path.read_text().strip() == 'classic'   # 엎드림 (1001) 동안 파일 그대로
+    assert path.read_text().split()[1] == 'classic'   # 엎드림 (1001) 동안 파일 그대로
     _, _, _, _, again, _, measured2, _ = rig(0)   # 새 프로세스: 시험대 준비 표본 (err 0) 이 지운 파일을 앞 실행이 남긴 값으로 되돌려 둔다
-    path.write_text('classic\n')
+    import time
+    path.write_text(f'v1 classic {time.time():.0f}\n')
     from foothold_agent.go2_direct.gait import Gait
     again.posture_sink.gait = Gait(again.posture_sink)   # 켜질 때 파일에서 읽음
     measured2(0, error_code=1001)
@@ -695,9 +696,46 @@ def test_last_factory_mode_survives_an_agent_restart(tmp_path, monkeypatch):
     assert chip(again) == 'classic'
     assert again.posture_sink.gait.mode() is None, '스캔 Classic 확인은 파일 값으로 통과하지 않는다'
     measured2(0, error_code=100)   # 전원 켬 스스로 일어섬 등: 실제 100 이 오면 바로 그 값 · 파일도
-    assert chip(again) == 'sport' and path.read_text().strip() == 'sport'
+    assert chip(again) == 'sport' and path.read_text().split()[1] == 'sport'
     measured2(0, error_code=1009)   # 표에 없는 값: 파일도 지운다
     assert chip(again) is None and not path.exists()
+
+
+def test_memory_file_older_than_the_limit_or_from_the_future_is_unknown(tmp_path):
+    from foothold_agent.go2_direct.gait import MEMORY_MAX_AGE_S, read_memory
+    path = tmp_path / 'f'
+    path.write_text('v1 classic 1000000\n')
+    assert read_memory(str(path), now=1000000 + 5) == 'classic'
+    assert read_memory(str(path), now=1000000 + MEMORY_MAX_AGE_S + 1) is None
+    assert read_memory(str(path), now=1000000 - 120) is None
+
+
+def test_failed_write_is_retried_after_permissions_come_back(tmp_path, monkeypatch):
+    # Codex 12/03: 교체 · 삭제가 한 번 실패하면 권한 복구 뒤에도 옛 Classic 이 남아 재시작 때 살아남았다
+    import os as _os
+    from foothold_agent.go2_direct import gait as G
+    path = tmp_path / 'last-factory-gait'
+    monkeypatch.setenv('FH_GAIT_MEMORY_FILE', str(path))
+    clock, _, _, _, session, _, measured, _ = rig(0)
+    measured(0, error_code=2010)
+    assert chip(session) == 'classic' and path.read_text().split()[1] == 'classic'
+    real_remove = _os.remove
+    broken = [True]
+    def remove(p):
+        if broken[0]:
+            raise PermissionError(p)
+        return real_remove(p)
+    monkeypatch.setattr(_os, 'remove', remove)
+    real_open = open
+    monkeypatch.setattr('builtins.open', lambda f, m='r', **k: (_ for _ in ()).throw(PermissionError(f)) if broken[0] and 'w' in m else real_open(f, m, **k))
+    measured(0, error_code=1009)   # 표에 없는 값: 지워야 하는데 막힘
+    assert chip(session) is None and path.read_text().split()[1] == 'classic'
+    g = session.posture_sink.gait
+    assert g._disk_ok is False
+    broken[0] = False   # 권한 복구
+    g._disk_try -= G.MEMORY_RETRY_S   # 다시 쓰기 간격이 지남
+    measured(0, error_code=1009)
+    assert chip(session) is None and not path.exists(), '복구 뒤 다음 상태 보고에서 지운다'
 
 
 def test_lowlevel_clears_the_memory_file(tmp_path, monkeypatch, runner):
@@ -713,7 +751,7 @@ def test_lowlevel_clears_the_memory_file(tmp_path, monkeypatch, runner):
     assert chip(session) == 'start' and not path.exists()
 
 
-@pytest.mark.parametrize('content', ['', 'start\n', 'garbage', 'classic-ish'])
+@pytest.mark.parametrize('content', ['', 'start\n', 'garbage', 'classic-ish', 'classic\n', 'v1 start 0', 'none\n'])
 def test_memory_file_with_anything_else_is_unknown(tmp_path, monkeypatch, content):
     from foothold_agent.go2_direct.gait import read_memory
     path = tmp_path / 'f'

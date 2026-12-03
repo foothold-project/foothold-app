@@ -17,7 +17,7 @@ from foothold_agent.safety.core import BOOT_LOCK_CAUSES
 from . import sound
 from .actor import Actor
 from .relay import Relay, RelayError, origin_from_ws
-from .wake import STOP_WORDS, Flow, Segmenter, flat, stop_said
+from .wake import STOP_WORDS, Flow, Segmenter, flat, match, stop_said
 
 log = logging.getLogger('foothold.voice')
 REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupported': 'refused',
@@ -153,7 +153,7 @@ WAKE_FRAMES = 2000
 WAKE_MAX_TOKENS = 64   # 6 초 말에 넉넉함. 창이 짧아 같은 말을 되풀이할 때 끝없이 이어 쓰지 않게 (온도 재시도는 그대로)
 
 
-WINDOW = [WAKE_FRAMES]   # 지금 창. Local 이 되읽기 때 한 번 3000 으로 (run_lock 안)
+WINDOW = [3000]   # 지금 창. 판정 받아쓰기는 늘 30 초 (옛 판 그대로). Local.quick 만 run_lock 안에서 잠깐 WAKE_FRAMES
 
 
 def short_window():
@@ -169,14 +169,6 @@ def short_window():
         return pad_or_trim(array, min(length, WINDOW[0]), axis=axis)
     fwt.pad_or_trim = pad
     return True
-
-
-def echoed(text, prompt):
-    """앞 문구 (initial_prompt) 를 되읽은 글. 짧은 창에서 말이 아닌 소리에 「헤이 풋홀드, 멈춰, 정지, 전진, 앞으로 가.」 를 그대로 적은 일이
-    있었다 (녹음 other_name, 12/03). 낱말 셋 이상이 문구 차례 그대로 이어지면 되읽기로 본다 (실제 말로는 「정지 전진」 이 이어지지 않음)."""
-    words = [w for w in re.split(r'[\s,.!?]+', prompt) if w][2:]   # 「헤이 <이름>」 뒤 명령 낱말
-    flat = re.sub(r'[\s,.!?]+', '', text)
-    return any(''.join(words[i:i+3]) in flat for i in range(len(words) - 2))
 
 
 class Local:
@@ -203,20 +195,21 @@ class Local:
                 self.short = short_window()
                 self.model = WhisperModel(self.model_dir, device='cpu', compute_type='int8', cpu_threads=self.threads)
         samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
-        with self.run_lock:
-            text = self._transcribe(samples)
-            # 이 말만 30 초 창으로 다시 (드묾 · 예전 시간): 앞 문구 되읽기, 또는 정지 낱말이 들렸는데 정지로 판정되지 않음
-            # (짧은 창이 「헤이 풋홀드 멈춰」 를 「게이, 퍽폴드, 멈춰.」 로 적어 정지를 놓침 · Codex 12/03 wake_short_stop-1). 정지 말은 놓치지 않는다
-            if self.short and (echoed(text, self.prompt) or self._stop_unsure(text)):
-                WINDOW[0] = 3000
-                try:
-                    text = self._transcribe(samples)
-                finally:
-                    WINDOW[0] = WAKE_FRAMES
-        return text
+        with self.run_lock:   # 깨움 · 정지 · 명령 판정은 늘 30 초 창 (mai 12/03 18:20 「정지는 속도보다 우선」 · Codex DDS 반례)
+            return self._transcribe(samples)
 
-    def _stop_unsure(self, text):
-        return any(w in flat(text) for w in STOP_WORDS) and not stop_said(text, self.names)
+    def quick(self, pcm):
+        """「네」 를 먼저 내기 위한 짧은 창 받아쓰기 (판정에는 쓰지 않음). 모델이 아직 없거나 짧은 창을 못 쓰면 None."""
+        import numpy as np
+        if self.model is None or not getattr(self, 'short', False):
+            return None
+        samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
+        with self.run_lock:
+            WINDOW[0] = WAKE_FRAMES
+            try:
+                return self._transcribe(samples)
+            finally:
+                WINDOW[0] = 3000
 
     def _transcribe(self, samples):
         # 시각 토큰 없이 (깨움 · 명령 판정은 글만 본다), 짧은 창에서 되풀이가 길어지지 않게 토큰 상한
@@ -764,12 +757,18 @@ class Runner:
                 continue
             t0 = self.now()
             # 이 말을 듣는 동안의 세대 (받아쓰기 전). execute 에서 다르면 정지 말고는 버린다.
+            # 「네」 먼저 (팀장 15:29 깨움 13.4 s): 짧은 창이 「헤이 <이름>」 만 들었으면 대답을 먼저 줄에 넣는다. 판정 (깨움 · 정지 · 명령) 은
+            # 아래 30 초 창 결과로만 하므로 정지가 바뀌지 않는다. 짧은 창이 틀려 헛 「네」 가 나는 것은 정지 누락보다 덜 위험하다.
+            early = self.flow.until is None and self._unlocked(self._pure_wake, utterance)
+            if early:
+                self.say('wake')
             kind, audio = self._unlocked(self.flow.step, utterance)
             self.wake_ms = round((self.now() - t0) * 1000)  # 로봇 안 받아쓰기 시간 (기록용)
             if kind == 'wake':
                 log.warning('voice wake heard (%d ms)', self.wake_ms)  # 실기 확인용 한 줄 (말 글은 남기지 않음 · mai 22:36)
                 self.log.append(('wake', self.flow.last))
-                self.say('wake')
+                if not early:
+                    self.say('wake')
                 return  # 대답 동안 들어온 나머지는 버림
             if kind == 'command':  # 서버 · 움직임은 다른 스레드에서: 그동안에도 마이크는 정지 말을 듣는다
                 heard = (self.flow.last or {}).get('heard')
@@ -779,6 +778,15 @@ class Runner:
             if kind == 'stop':  # 정지 말: 서버에 묻지 않고 바로
                 self._stop_now((self.flow.last or {}).get('heard', ''))
                 return
+
+    def _pure_wake(self, utterance):
+        """짧은 창이 들은 글이 「헤이 <이름>」 뿐 (뒤 낱말 · 정지 낱말 없음) 이면 참. 짧은 창이 없으면 거짓."""
+        quick = getattr(self.flow.local, 'quick', None)
+        text = quick(utterance) if quick is not None else None
+        if not text or any(w in flat(text) for w in STOP_WORDS):
+            return False
+        hit = match(text, self.flow.names, self.flow.threshold, greeting=True)
+        return hit is not None and not flat(hit[1])
 
     def _stop_now(self, heard):
         outcome = self._on_loop(self.actor.execute({'transcript': heard, 'command': 'stop'}))  # 정지가 먼저, 소리는 그 뒤

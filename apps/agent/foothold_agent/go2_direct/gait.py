@@ -75,31 +75,54 @@ def memory_path():
     return os.environ.get('FH_GAIT_MEMORY_FILE') or MEMORY_FILE
 
 
-def read_memory(path):
-    """'classic' · 'sport' 만 믿는다. 없음 · 읽기 실패 · 다른 글은 None (모름)."""
+MEMORY_MAX_AGE_S = 12 * 3600   # 이보다 오래된 값은 믿지 않는다 (쓰기 · 지우기가 끝내 실패해 남은 옛 값 거르기)
+MEMORY_REFRESH_S = 600         # 같은 모드가 이어지면 이만큼마다 시각을 새로 적는다
+MEMORY_RETRY_S = 1.            # 디스크가 메모리와 다르면 이 간격으로 다시 쓴다 (권한 복구 뒤 따라잡기)
+MEMORY_TRIES = 3
+
+
+def read_memory(path, now=None):
+    """'v1 <classic|sport> <unix 초>' 만 믿는다. 없음 · 읽기 실패 · 다른 꼴 · MEMORY_MAX_AGE_S 넘음 · 앞날 시각은 None (모름)."""
+    import time
     try:
         with open(path, encoding='ascii') as f:
-            value = f.read(16).strip()
+            parts = f.read(64).split()
+        stamp = float(parts[2]) if len(parts) == 3 else None
     except (OSError, ValueError):
         return None
-    return value if value in ('classic', 'sport') else None
+    now = time.time() if now is None else now
+    if stamp is None or parts[0] != 'v1' or parts[1] not in ('classic', 'sport') or not -60 <= now - stamp <= MEMORY_MAX_AGE_S:
+        return None
+    return parts[1]
 
 
-def write_memory(path, gait):
-    """바뀐 때만 부른다. 반쯤 쓴 파일이 남지 않게 옆 파일에 쓰고 바꿔 단다. 실패해도 칩은 메모리 값으로 돈다."""
-    try:
-        if gait is None:
-            if os.path.exists(path):
-                os.remove(path)
-            return
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        tmp = path + '.tmp'
-        with open(tmp, 'w', encoding='ascii') as f:
-            f.write(gait + '\n')
-        os.replace(tmp, path)
-    except OSError as error:
-        import logging
-        logging.getLogger(__name__).warning('GO2_GAIT_MEMORY write failed: %s', type(error).__name__)
+def write_memory(path, gait, now=None):
+    """디스크를 gait 로 맞춘다 (None 이면 지움). MEMORY_TRIES 번까지 하고, 지우기가 막히면 빈 값을 덮어써 본다.
+    반쯤 쓴 파일이 남지 않게 옆 파일에 쓰고 바꿔 단다. 맞췄으면 참. 끝내 실패하면 거짓 (부르는 쪽이 나중에 다시)."""
+    import logging, time
+    now = time.time() if now is None else now
+    error = None
+    for _ in range(MEMORY_TRIES):
+        try:
+            if gait is None:
+                try:
+                    os.remove(path)
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    with open(path, 'w', encoding='ascii') as f:   # 폴더가 막혀 지우지 못하면 믿을 수 없는 값으로 덮는다
+                        f.write('none\n')
+                return True
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            tmp = path + '.tmp'
+            with open(tmp, 'w', encoding='ascii') as f:
+                f.write(f'v1 {gait} {now:.0f}\n')
+            os.replace(tmp, path)
+            return True
+        except OSError as e:
+            error = e
+    logging.getLogger(__name__).warning('GO2_GAIT_MEMORY write failed: %s', type(error).__name__)
+    return False
 
 
 def valid(request_id, gait):
@@ -116,6 +139,7 @@ class Gait:
         # 마지막으로 본 순정 모드 (2010 · 100). 자세 · 동작 코드 동안 칩이 지킨다. 재시작 · 재부팅에도 이어 쓰게 파일에 (팀장 12/03 18:06)
         self._memory_path = memory_path()
         self._last_factory = read_memory(self._memory_path)
+        self._disk_ok, self._disk_at, self._disk_try = True, 0., float('-inf')   # 디스크가 메모리와 같음 · 마지막으로 맞춘 · 시도한 벽시계
 
     def _report(self, request_id, gait, status, code, sdk_code=None):
         self.result = dict(request_id=request_id, gait=gait, status=status, code=code, sdk_code=sdk_code)
@@ -313,9 +337,19 @@ class Gait:
         return self._last_factory
 
     def _remember(self, gait):
-        if gait != self._last_factory:
-            self._last_factory = gait
-            write_memory(self._memory_path, gait)
+        """메모리 값을 바꾸고 디스크를 따라 맞춘다. 디스크가 다르면 (앞 쓰기 실패) MEMORY_RETRY_S 마다 다시,
+        같은 모드가 이어지면 MEMORY_REFRESH_S 마다 시각을 새로 (낡은 값 거르기와 짝)."""
+        import time
+        wall = time.time()
+        changed = gait != self._last_factory
+        self._last_factory = gait
+        due = (changed or not self._disk_ok) and wall - self._disk_try >= (0 if changed else MEMORY_RETRY_S)
+        refresh = gait is not None and self._disk_ok and wall - self._disk_at >= MEMORY_REFRESH_S
+        if due or refresh:
+            self._disk_try = wall
+            self._disk_ok = write_memory(self._memory_path, gait, wall)
+            if self._disk_ok:
+                self._disk_at = wall
 
     def state(self):
         """지금 모드 · 고를 수 있는 모드. 칩 규칙은 이 파일 머리 「걸음 칩」."""

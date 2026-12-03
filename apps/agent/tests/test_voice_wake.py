@@ -707,7 +707,12 @@ def test_short_window_encodes_ten_seconds_not_thirty():
     fwt.pad_or_trim = pad_or_trim   # 같은 프로세스의 Local (모듈 fixture) 이 이미 감쌌을 수 있다
     try:
         assert R.short_window() is True
-        assert fwt.pad_or_trim(np.zeros((80, 270)), 3000).shape == (80, R.WAKE_FRAMES)
+        assert fwt.pad_or_trim(np.zeros((80, 270)), 3000).shape == (80, 3000), '판정 받아쓰기는 30 초 창 그대로'
+        R.WINDOW[0] = R.WAKE_FRAMES   # Local.quick 안에서만
+        try:
+            assert fwt.pad_or_trim(np.zeros((80, 270)), 3000).shape == (80, R.WAKE_FRAMES)
+        finally:
+            R.WINDOW[0] = 3000
         assert R.short_window() is False, '두 번 감싸지 않는다'
     finally:
         fwt.pad_or_trim = before
@@ -718,29 +723,28 @@ def test_short_window_encodes_ten_seconds_not_thirty():
     assert (seg.max_frames + seg.pre + 2) * FRAME / RATE <= R.WAKE_FRAMES / 100, '창보다 긴 말은 잘린다'
 
 
-def test_prompt_echo_is_seen_but_real_commands_are_not():
-    from foothold_agent.voice.runner import echoed
-    prompt = '헤이 풋홀드, 멈춰, 정지, 전진, 앞으로 가, 뒤로 가.'
-    assert echoed('헤이 풋홀드, 멈춰, 정지, 전진, 앞으로 가.', prompt)
-    assert echoed('쌀이 풋홀드, 멈춰, 정지, 전진, 앞으로 가.', prompt)
-    for real in ('헤이 풋홀드, 멈춰,', '헤이 풋홀드 정지', '헤이 풋홀드, 전진,', '헤이 풋홀드 앞으로', '멈춰 정지', '앞으로 가'):
-        assert not echoed(real, prompt), real
-
-
-def test_unrecognized_stop_word_is_transcribed_again_with_the_full_window():
-    # Codex 12/03 wake_short_stop-1: 짧은 창이 「헤이 풋홀드 멈춰」 를 「게이, 퍽폴드, 멈춰.」 로 적어 정지를 놓쳤다 -> 30 초 창으로 다시
+def test_decisions_use_the_full_window_and_quick_only_answers_first():
+    # mai 12/03 18:20: 정지 · 깨움 · 명령 판정은 늘 30 초 창 (Codex DDS 반례 셋). 짧은 창은 「네」 를 먼저 내는 데만
     import numpy as np
     from foothold_agent.voice import runner as R
     local = object.__new__(R.Local)
-    local.names, local.short, local.prompt = NAMES, True, '헤이 ' + NAMES[0] + ', 멈춰, 정지, 전진, 앞으로 가, 뒤로 가.'
+    local.names, local.short = NAMES, True
     local.lock, local.run_lock, local.model = threading.Lock(), threading.Lock(), object()
     windows = []
-    replies = {R.WAKE_FRAMES: '게이, 퍽폴드, 멈춰.', 3000: '게이, 풋홀드, 멈춰.'}
+    replies = {R.WAKE_FRAMES: '헤이 풋홀드먼', 3000: '헤이 풋홀드 멈춰.'}
     local._transcribe = lambda samples: (windows.append(R.WINDOW[0]), replies[R.WINDOW[0]])[1]
     pcm = np.zeros(16000, dtype=np.int16).tobytes()
-    assert local(pcm) == '게이, 풋홀드, 멈춰.' and windows == [R.WAKE_FRAMES, 3000] and R.WINDOW[0] == R.WAKE_FRAMES
-    windows.clear(); replies[R.WAKE_FRAMES] = '헤이 풋홀드, 멈춰.'   # 이미 정지로 판정되면 다시 하지 않음
-    assert stop_said(local(pcm), NAMES) and windows == [R.WAKE_FRAMES]
-    windows.clear(); replies[R.WAKE_FRAMES] = '헤이 풋홀드 앞으로'   # 정지 낱말 없음
-    local(pcm)
-    assert windows == [R.WAKE_FRAMES]
+    assert local(pcm) == '헤이 풋홀드 멈춰.' and windows == [3000]
+    assert local.quick(pcm) == '헤이 풋홀드먼' and windows == [3000, R.WAKE_FRAMES] and R.WINDOW[0] == 3000
+    local.short = False
+    assert local.quick(pcm) is None
+
+
+@pytest.mark.parametrize('quick, early', [('헤이 풋홀드.', True), ('헤이 풋홀드먼', False), ('헤이 풋홀드 멈춰', False),
+                                          ('헤이 풋홀드 앞으로', False), ('안녕하세요', False), (None, False)])
+def test_pure_wake_from_the_quick_window(quick, early):
+    from foothold_agent.voice import runner as R
+    flow = Flow(type('L', (), {'quick': staticmethod(lambda u: quick)})(), NAMES, now=Clock())
+    r = object.__new__(R.Runner)
+    r.flow = flow
+    assert r._pure_wake(b'') is early
