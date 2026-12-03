@@ -36,3 +36,26 @@ def test_stops_on_already_aligned_or_gait_left_in_middle():
     bad[3] = pt(458., 'ame2')
     with pytest.raises(P.Stop):
         P.aligned(bad, steps, ('move', 1))
+
+
+def test_l_a_keeps_only_the_approved_stretch():
+    """mai 15:43: 592.25 동쪽 (ln-35 · rk-02 · rk-03, 덱 끝 1129.5) 은 승인 표 밖. 591.5 왕복의 같은 자리 두 지점은 하나로."""
+    pts = [pt(301.5, 'start'), pt(312.6, 'ame2'), pt(323.75, 'start'), pt(458., 'confirm'), pt(591.5, 'move'),
+           pt(610.5, 'confirm'), pt(1129.5, 'confirm'), pt(610.5, 'move'), pt(591.5, 'move'), pt(323.75, 'ame2'),
+           pt(312.6, 'start'), pt(301.5, 'battery')]
+    out = P.aligned(pts, steps, ('move', 1))
+    assert [(p['x'], p['mission_id']) for p in out] == [(323.75, 'move'), (458., 'confirm'), (591.5, 'move'),
+                                                        (323.75, 'battery')]
+
+
+def test_world_floor_only_that_field(tmp_path):
+    folder = tmp_path / P.WORLD
+    folder.mkdir()
+    (folder / 'map.json').write_text('{"origin": [1, 2, 0.0], "floor_z": 0.0, "px": "AA=="}')
+    assert P.world_z(tmp_path) == 7.0
+    assert P.world_z(tmp_path) is None
+    assert (folder / 'map.json').read_text() == '{"origin": [1, 2, 0.0], "floor_z": 7.0, "px": "AA=="}'
+    assert P.world_z(tmp_path, back=True) == 0.0
+    (folder / 'map.json').write_text('{"floor_z": 3.0}')
+    with pytest.raises(P.Stop):
+        P.world_z(tmp_path)

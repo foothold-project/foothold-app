@@ -6,22 +6,29 @@
 걷기 전환이 없다. DB 의 L-A · L-C (mission-v3) 는 그 앞에 계단 아래 두 지점 (301.5 충전 · 312.6 계단 발) 과 GAIT_SWITCH
 (start · ame2) 를 더한 판이다. 이 도구는 두 시나리오에 새 판을 하나씩 더한다:
 
-- 계단 아래 두 지점 (301.5 · 312.6) 을 뺀다. 시작 쉼판은 이동 전용 임무 (steps=[]) 로, 돌아온 쉼판은 원래 끝 (301.5) 의
+- 계단 아래 두 지점 (301.5 · 312.6) 과 승인 표 끝 (st-01b 위 쉼판 592.25) 동쪽 지점 (L-A 의 ln-35 · rk-02 · rk-03, 덱 끝
+  1129.5 포함) 을 뺀다 (mai 15:43). 빼서 같은 자리가 잇달아 남으면 하나로 합친다. 시작 쉼판은 이동 전용 임무 (steps=[]) 로, 돌아온 쉼판은 원래 끝 (301.5) 의
   배터리 기록 임무로 바꾼다. 그 밖의 지점 · 임무 · finish 는 그대로다. 남은 GAIT_SWITCH 가 있으면 멈춘다.
 - 저장은 서버 저장 경로와 같다 (missions.preview 로 지점 · 임무 판 확인, 판 번호 +1, SCENARIO_VERSION_CREATED).
 - back: 이 도구가 더한 판 (notes 표식) 이 최신이고 어떤 배정 · 일정 · 실행도 그 판을 쓰지 않을 때만 지우고 앞 판으로 돌린다.
 - AME-2 목표 거리 공통 값 (world.command) 은 건드리지 않는다.
 
-(2) floor: 해외 플랜트 1층 공정 구역 층 (a7266fb5, HUMAN · sim_floor_id 없음) 의 floor_z 를 0.0 으로. 비어 있으면 시뮬 카메라
+(2) floor: 해외 플랜트 1층 공정 구역 층 (a7266fb5) floor_z 0.0 · 배관 층 (655fbabb) 7.0 (덱 윗면, plant_pipe_layer.json
+  links az · 물리 월드 판 높이 7 m). 둘 다 HUMAN · sim_floor_id 없음. 비어 있으면 시뮬 카메라
   (simcam-scene.ts floorZ) 가 모형 맨 아래를 바닥으로 잡는데, 이 모형은 강재 말뚝 (fk_steel) 이 땅 (fk_ground y=0) 아래 0.5 m
   까지 내려가 카메라가 땅 밑 (-0.14 m) 에 선다 (사진 8 장 빈 장면). 물리 월드 바닥도 0.0 (map.json floor_z). floor_z 는 이
-  층에서 보기 모형 바닥 (maps.model_floor_z · X-Model-Floor-Z) 으로만 쓰인다. back 은 값이 0.0 일 때만 비운다.
+  층에서 보기 모형 바닥 (maps.model_floor_z · X-Model-Floor-Z) 으로만 쓰인다. 배관 층은 같은 까닭으로 카메라가 땅 높이에서
+  배관대를 올려다봤다. back 은 값이 이 도구의 값일 때만 비운다.
 
-  FH_DATABASE_URL=<소유자> python -m apps.server.tools.overseas_1203 --org <id> scenarios|floor [apply|back|show]
+(3) world: 30 일 예행 물리 월드 자산 $FH_SIM_MAPS_DIR/ui1-patrol-overseas-pipes/map.json 의 floor_z 0.0 → 7.0. 맞춘 L-A · L-C 는
+  쉼판 (7 m) 에서 시작하므로 로봇이 덱 위에 생겨야 한다 (0.0 이면 쉼판 밑 땅 높이에 생겨 시작 24 초에 넘어짐). floor_z 칸만 바꾼다.
+
+  FH_DATABASE_URL=<소유자> python -m apps.server.tools.overseas_1203 --org <id> scenarios|floor|world [apply|back|show]
 """
 import argparse
 import json
 import os
+from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy import create_engine, delete, func, select
@@ -38,7 +45,8 @@ PREFIXES = ('L-A ', 'L-C ')
 STAIR = {(301.5, -62.82), (312.6, -62.82)}   # st-01a 아래 충전 · 계단 st-01a 발
 LANDING = (323.75, -62.82)                   # st-01a 위 쉼판 (승인 표의 시작점)
 MOVE_ONLY = 'v3 지나가기 (할 일 없음)'
-MARK = '승인 표 맞춤 12/03 (323.75 쉼판부터 · 계단 · AME-2 전환 없음)'
+EAST = 592.25                                # st-01b 위 쉼판 (승인 표의 동쪽 끝)
+MARK = '승인 표 맞춤 12/03 (323.75 쉼판부터 · 592.25 까지 · 계단 · AME-2 전환 없음)'
 
 
 class Stop(SystemExit):
@@ -62,7 +70,15 @@ def aligned(points, steps, move_only):
     last = points[-1]
     if [s['action'] for s in steps(last)] != ['SENSOR_LOG']:
         raise Stop('끝 지점이 배터리 기록이 아닙니다; 멈춤')
-    kept = [dict(p) for p in points if not any(at(p, s) for s in STAIR)]
+    kept = []
+    for p in points:
+        if any(at(p, s) for s in STAIR) or p['x'] > EAST + 1e-6:
+            continue
+        if kept and at(kept[-1], (p['x'], p['y'])):
+            if steps(p) or steps(kept[-1]):
+                raise Stop('합칠 같은 자리 두 지점에 할 일이 있습니다; 멈춤')
+            continue
+        kept.append(dict(p))
     if len(kept) < 2 or not at(kept[0], LANDING) or not at(kept[-1], LANDING):
         raise Stop('계단을 뺀 판이 쉼판에서 시작 · 끝나지 않습니다; 멈춤')
     kept[0].update(mission_id=str(move_only[0]), mission_version=move_only[1], name='쉼판 st-01a')
@@ -161,33 +177,65 @@ def show(factory, org_id):
                 for row in scenarios(db, org_id)]
 
 
-FLOOR = UUID('a7266fb5-df7c-4c58-9a83-30fab3ce2b3a')   # 해외 플랜트 · 1층 공정 구역
-FLOOR_Z = 0.0
+FLOORS = {UUID('a7266fb5-df7c-4c58-9a83-30fab3ce2b3a'): 0.0,   # 해외 플랜트 · 1층 공정 구역
+          UUID('655fbabb-df18-4673-8b95-19bf77405b49'): 7.0}   # 해외 플랜트 · 배관 층 (덱 윗면)
 
 
-def floor_z(factory, org_id, admin_id, *, back=False, floor_id=FLOOR):
+def floor_z(factory, org_id, admin_id, *, back=False, floors=FLOORS):
+    """층마다 결과: 바꾼 값 · 'cleared' · None (이미 그 값). 하나라도 예상 밖이면 아무것도 바꾸지 않고 멈춘다."""
+    out = {}
     with factory.begin() as db:
-        floor = db.get(Floor, floor_id, with_for_update=True)
-        if floor is None or floor.org_id != org_id or floor.archived_at is not None:
-            raise Stop('층이 없습니다; 멈춤')
-        if floor.sim_floor_id is not None or floor.provenance == 'SIMULATION':
-            raise Stop('시뮬 연결 층입니다 (floor_z 는 시뮬 목록 값); 멈춤')
-        want, have = (None, FLOOR_Z) if back else (FLOOR_Z, None)
-        if floor.floor_z == want:
-            return None
-        if floor.floor_z != have:
-            raise Stop(f'floor_z 가 예상 ({have}) 과 다릅니다 ({floor.floor_z}); 멈춤')
-        floor.floor_z = want
-        event(db, org_id, 'FLOOR_UPDATED', admin_id, {'id': str(floor.id), 'name': floor.name, 'fields': ['floor_z'], 'floor_z': want})
-        return want if want is not None else 'cleared'
+        for floor_id, value in floors.items():
+            floor = db.get(Floor, floor_id, with_for_update=True)
+            if floor is None or floor.org_id != org_id or floor.archived_at is not None:
+                raise Stop(f'층 {floor_id} 이 없습니다; 멈춤')
+            if floor.sim_floor_id is not None or floor.provenance == 'SIMULATION':
+                raise Stop(f'{floor.name}: 시뮬 연결 층입니다 (floor_z 는 시뮬 목록 값); 멈춤')
+            want, have = (None, value) if back else (value, None)
+            if floor.floor_z == want:
+                out[floor.name] = None
+                continue
+            if floor.floor_z != have:
+                raise Stop(f'{floor.name}: floor_z 가 예상 ({have}) 과 다릅니다 ({floor.floor_z}); 멈춤')
+            floor.floor_z = want
+            event(db, org_id, 'FLOOR_UPDATED', admin_id,
+                  {'id': str(floor.id), 'name': floor.name, 'fields': ['floor_z'], 'floor_z': want})
+            out[floor.name] = want if want is not None else 'cleared'
+    return out
+
+
+WORLD = 'ui1-patrol-overseas-pipes'
+WORLD_Z = (0.0, 7.0)
+
+
+def world_z(maps_dir, *, back=False):
+    """물리 월드 map.json 의 floor_z 칸만 바꾼다 (다른 칸 · 그림 그대로). 이미 그 값이면 None."""
+    path = Path(maps_dir) / WORLD / 'map.json'
+    data = json.loads(path.read_text())
+    have, want = WORLD_Z[::-1] if back else WORLD_Z
+    if data.get('floor_z') == want:
+        return None
+    if data.get('floor_z') != have:
+        raise Stop(f'{path}: floor_z 가 예상 ({have}) 과 다릅니다 ({data.get("floor_z")}); 멈춤')
+    data['floor_z'] = want
+    tmp = path.with_suffix('.json.tmp')
+    tmp.write_text(json.dumps(data))
+    os.replace(tmp, path)
+    return want
 
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--org', type=UUID, required=True)
-    p.add_argument('what', choices=('scenarios', 'floor'))
+    p.add_argument('what', choices=('scenarios', 'floor', 'world'))
     p.add_argument('mode', nargs='?', choices=('apply', 'back', 'show'), default='show')
     a = p.parse_args(argv)
+    if a.what == 'world':
+        maps_dir = os.environ['FH_SIM_MAPS_DIR']
+        result = (json.loads((Path(maps_dir) / WORLD / 'map.json').read_text()).get('floor_z') if a.mode == 'show'
+                  else world_z(maps_dir, back=a.mode == 'back'))
+        print(json.dumps({a.what: result}, ensure_ascii=False))
+        return
     engine = create_engine(os.environ['FH_DATABASE_URL'])
     factory = sessionmaker(engine, expire_on_commit=False)
     try:
@@ -197,7 +245,7 @@ def main(argv=None):
         if a.what == 'floor':
             if a.mode == 'show':
                 with factory() as db:
-                    result = db.get(Floor, FLOOR).floor_z
+                    result = {db.get(Floor, f).name: db.get(Floor, f).floor_z for f in FLOORS}
             else:
                 result = floor_z(factory, a.org, admin_id, back=a.mode == 'back')
         else:
