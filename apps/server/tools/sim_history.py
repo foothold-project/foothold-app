@@ -166,6 +166,11 @@ class Lockstep:
         self.p.stdin.write(json.dumps({'t': 'step', 'v': v, 'n': n}) + '\n')
         return self._read()
 
+    def fault(self, kind, value):
+        """Rehearsal fault from this instant (vitals.fault): 'cooling' warn|caution or 'cell' pct."""
+        self.p.stdin.write(json.dumps({'t': 'fault', 'kind': kind, 'value': value}) + '\n')
+        return self._read()
+
     def close(self):
         try:
             self.p.stdin.write('{"t":"end"}\n')

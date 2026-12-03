@@ -361,3 +361,19 @@ test('timeScale 30: 같은 물리 걸음에 배터리가 30 배 닳고 30 배 �
   assert.throws(() => createVitals({ timeScale: 0 }));
   assert.throws(() => createVitals({ timeScale: 121 }));
 });
+
+test('예행 고장 (lockstep fault): 셀 이상은 그 % 로 떨어지고, 식힘 이상은 그 뒤 RL 엉덩이만 더 오른다', () => {
+  const tau = Array(12).fill(6), w = Array(12).fill(1);
+  const base = createVitals({ socStart: 80, ambientC: 25 }), hurt = createVitals({ socStart: 80, ambientC: 25 });
+  hurt.fault('cell', 12);
+  assert.ok(Math.abs(hurt.soc() - 12) < 1e-9);
+  hurt.fault('cell', 50);  // 이미 아래면 그대로
+  assert.ok(Math.abs(hurt.soc() - 12) < 1e-9);
+  hurt.fault('cooling', 'warn');
+  for (let i = 0; i < 6000; i++) { base.add(tau, w, 0.05); hurt.add(tau, w, 0.05); }
+  const b = base.jointTempsC(), h = hurt.jointTempsC();
+  assert.ok(Math.max(...h) - Math.max(...b) > 10, `${Math.max(...h)} vs ${Math.max(...b)}`);
+  assert.equal(h.filter((c, i) => Math.abs(c - b[i]) > 1e-9).length, 1);  // 한 관절만
+  assert.throws(() => hurt.fault('cooling', 'hot'));
+  assert.throws(() => hurt.fault('cell', 120));
+});

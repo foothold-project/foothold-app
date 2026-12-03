@@ -128,10 +128,14 @@ class _Rejected(Exception):
 
 
 def write_run(factory, org_id, robot_id, plan, episode, start_at, *, batch, files_root, user_id=None,
-              video_cache=None, prepare=None):
+              video_cache=None, prepare=None, after=None):
     """One measured episode as one past run, committed as one transaction. Returns {status, run_id[, code]}.
     WRITTEN · EXISTS (same batch/start already written) · BUSY (a live run is active) · REJECTED (nothing kept).
-    An interruption or error mid-run also keeps nothing, so no open history run can block the live robot."""
+    An interruption or error mid-run also keeps nothing, so no open history run can block the live robot.
+    after(db, run_id): rows the server itself writes about this run (handover events), same transaction.
+    episode may carry start_from (a handover continuation: earlier waypoints SKIPPED · HANDOVER), waits
+    ([{idx, t, until}]: recorded when the wait ends) and a CANCELED end (an operator or low-battery return:
+    cut_t, first_unfinished; the rest SKIPPED · OPERATOR_RETURN, as executor _return reports)."""
     if episode.get('source') != SOURCE:
         raise HistoryRefused('episode is not from the MuJoCo lockstep path')
     end_t = float(episode['end']['t'])
@@ -189,7 +193,7 @@ def write_run(factory, org_id, robot_id, plan, episode, start_at, *, batch, file
     with TemporaryDirectory(prefix='.sim-history-', dir=files_root) as stage:
         try:
             return _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, instance, user,
-                          provenance, reports, total, end_t, log, publish, prepare)
+                          provenance, reports, total, end_t, log, publish, prepare, after)
         except BaseException:
             for path in published:
                 path.unlink(missing_ok=True)
@@ -197,7 +201,7 @@ def write_run(factory, org_id, robot_id, plan, episode, start_at, *, batch, file
 
 
 def _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, instance, user, provenance,
-           reports, total, end_t, log, publish, prepare):
+           reports, total, end_t, log, publish, prepare, after=None):
     from .records import history_fall
 
     def put(t, msg):
@@ -219,7 +223,17 @@ def _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, inst
         scenario_version=plan['version'], floor_id=plan['floor_id'], map_version_id=plan['map_version_id'],
         user_id=str(user), device_id=str(HISTORY_DEVICE), surface='pc', screen_id=str(uuid5(NS, 'screen:' + key)),
         simulation=True, map_proof=plan['map_proof'])))
-    put(0, update('MOVING', 0, 0))
+    def skipped(t, idx, reason):
+        goal = plan['waypoints'][idx]
+        data = {k: goal[k] for k in ('idx', 'waypoint_ref', 'mission_id', 'mission_version', 'mission_name')}
+        put(t, ev('RUN_WAYPOINT_SKIPPED', 'INFO', dict(data, run_id=str(run_id), floor_id=plan['floor_id'],
+                                                       map_version_id=plan['map_version_id'], reason=reason, pose=None)))
+
+    start_from = episode.get('start_from', 0)
+    for idx in range(start_from):
+        skipped(0, idx, 'HANDOVER')
+    put(0, update('MOVING', start_from, start_from))
+    waits = {w['idx']: w['until'] for w in episode.get('waits', [])}
     for arrival in episode['waypoints']:
         goal = plan['waypoints'][arrival['idx']]
         x, y, yaw = arrival['pose']
@@ -227,9 +241,12 @@ def _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, inst
         data.update(run_id=str(run_id), floor_id=plan['floor_id'], map_version_id=plan['map_version_id'],
                     pose=dict(floor_id=plan['floor_id'], x=x, y=y, yaw=yaw, confidence=1.))
         put(arrival['t'], ev('RUN_WAYPOINT_ARRIVED', 'INFO', data))
-        put(arrival['t'], ev('RUN_WAYPOINT_RECORDED', 'INFO', {**data, 'results': {'mode': 'DISPLAY_ONLY'}}))
         done = arrival['idx'] + 1
-        put(arrival['t'], update('MOVING' if done < total else 'AT_WAYPOINT', min(done, total - 1) if done < total else total - 1, done))
+        if arrival['idx'] in waits:  # standing still at the waypoint (congestion wait), recorded when it ends
+            put(arrival['t'], update('AT_WAYPOINT', arrival['idx'], arrival['idx']))
+        recorded = waits.get(arrival['idx'], arrival['t'])
+        put(recorded, ev('RUN_WAYPOINT_RECORDED', 'INFO', {**data, 'results': {'mode': 'DISPLAY_ONLY'}}))
+        put(recorded, update('MOVING' if done < total else 'AT_WAYPOINT', min(done, total - 1) if done < total else total - 1, done))
     for i, alert in enumerate(episode['alerts']):
         # Thresholds are the org's (thresholds()), applied by the tool to the measured trace.
         if alert['code'] == 'ROUTE_DEVIATION':
@@ -249,7 +266,13 @@ def _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, inst
             sim_history=provenance)))
     end = episode['end']
     minutes = round(end_t / 60, 1)
-    if end['status'] == 'COMPLETED':
+    if end['status'] == 'CANCELED':
+        # executor _return: the rest is skipped when the return starts, the run ends on arrival.
+        for idx in range(end['first_unfinished'], total):
+            skipped(end['cut_t'], idx, 'OPERATOR_RETURN')
+        put(end['cut_t'], update('MOVING', end['first_unfinished'], total))
+        put(end_t, update('CANCELED', end['first_unfinished'], total, fail_code='OPERATOR_RETURN'))
+    elif end['status'] == 'COMPLETED':
         put(end_t, ev('RUN_COMPLETED', 'INFO', dict(run_id=str(run_id), scenario_name=plan['name'],
             points=total, minutes=minutes, battery_used=round(episode['battery_start'] - episode['battery_end'], 2),
             clip=False, sim_history=provenance)))
@@ -280,7 +303,7 @@ def _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, inst
                 prepare(db, run_id)
             for seq, (t, msg) in enumerate(reports, start=1):
                 stamp = {'agent_instance_id': str(instance), 'report_seq': seq, 'monotonic_s': t}
-                if msg.get('code') in ('RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED'):
+                if msg.get('code') in ('RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED', 'RUN_WAYPOINT_SKIPPED'):
                     msg = {**msg, 'data': {**msg['data'], **stamp}}  # these contracts carry the stamp in data too
                 msg = {**msg, **stamp}
                 at = start_at + timedelta(seconds=t)
@@ -292,6 +315,8 @@ def _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, inst
                 if result is None or result.get('t') != 'run.recorded':
                     raise _Rejected(dict(status='REJECTED', run_id=str(run_id), code=(result or {}).get('code'),
                                          report=msg.get('code') or msg['status']))
+            if after is not None:
+                after(db, run_id)
             publish()
     except _Rejected as exc:
         return exc.args[0]

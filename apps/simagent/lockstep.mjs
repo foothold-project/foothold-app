@@ -2,6 +2,7 @@
 // 부모 (apps/server/fh_server/sim_history.py) 가 한 줄 JSON 으로 «이 명령으로 n 걸음» 을 보내면, 그만큼 물리를 돌리고
 // 상태 한 줄을 돌려준다. 안전 계약 (조종권 · 잠금) 은 없다: 서버 DB 에 지난 기록을 쌓는 오프라인 도구 전용이며 로봇 · 서버와 말하지 않는다.
 //   stdin  {"t":"step","v":[vx,vy,wz],"n":1..500}   n 정책 걸음 (POLICY_DT 0.02 s) 동안 같은 명령
+//          {"t":"fault","kind":"cooling"|"cell","value":...}  예행 고장 (vitals.fault), 걸음 없이 상태 한 줄
 //          {"t":"end"}                               끝
 //   stdout {"sim_t","x","y","z","yaw","wxyz","upright","fallen","battery_soc","joint_q","joint_temp_max_c"}
 // 잘못된 줄은 오류 한 줄 (stderr) 뒤 종료 코드 2. 명령 범위는 child.mjs 와 같다.
@@ -54,6 +55,11 @@ for await (const line of lines) {
   let m;
   try { m = JSON.parse(line); } catch { bad('json'); }
   if (m?.t === 'end') break;
+  if (m?.t === 'fault') {  // 예행 고장 (vitals.fault): 상태 한 줄로 답한다
+    try { vitals.fault(m.kind, m.value); } catch (e) { bad(String(e.message)); }
+    process.stdout.write(JSON.stringify(state()) + '\n');
+    continue;
+  }
   const ok = m?.t === 'step' && Array.isArray(m.v) && m.v.length === 3
     && m.v.every((x, i) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= LIMIT[i])
     && Number.isInteger(m.n) && m.n >= 1 && m.n <= MAX_STEPS;

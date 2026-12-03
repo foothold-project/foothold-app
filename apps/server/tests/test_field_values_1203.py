@@ -22,6 +22,8 @@ def test_retention_only_when_unset_and_zone_names_only(scenario):
     with factory.begin() as db:
         row = db.get(MapVersion, vid)
         row.features = {**row.features, 'zones': [dict(id='nogo-1', type='NO_GO', name='금지 구역 1', polygon=square),
+                                                 dict(id='nogo-2', type='NO_GO', name='고압 변전 설비', polygon=square),
+                                                 dict(id='nogo-3', type='NO_GO', name='하역 중 구역', polygon=square),
                                                  dict(id='other', type='NO_GO', name='그대로', polygon=square)]}
     try:
         assert V.clip_retention(factory, org, None) == 30
@@ -31,13 +33,46 @@ def test_retention_only_when_unset_and_zone_names_only(scenario):
         assert V.zone_names(factory, org, None, version_id=vid) == ['nogo-1']
         with factory() as db:
             zones = db.get(MapVersion, vid).features['zones']
-        assert [(z['name'], z['polygon']) for z in zones] == [('탱크 마당 둘레', square), ('그대로', square)]
+        assert [(z['name'], z['polygon']) for z in zones] == [('탱크 마당 둘레', square), ('고압 변전 설비', square),
+                                                              ('하역 중 구역', square), ('그대로', square)]
         assert V.zone_names(factory, org, None, version_id=vid) == []  # idempotent
-        assert V.zone_names(factory, org, None, version_id=vid, back=True) == ['nogo-1']
+        assert V.zone_names(factory, org, None, version_id=vid, back=True) == ['nogo-1', 'nogo-2', 'nogo-3']
         with factory.begin() as db:
             row = db.get(MapVersion, vid)
             row.features = {**row.features, 'zones': [dict(id='nogo-1', type='NO_GO', name='누가 바꾼 이름', polygon=square)]}
         with pytest.raises(SystemExit):
             V.zone_names(factory, org, None, version_id=vid)
+    finally:
+        engine.dispose()
+
+
+def test_retention_back_and_zone_guards(scenario):
+    """12/03 반려: retention back removes only our 30; zones stop on a version that is not the approved one
+    or when the three NO_GO ids are not all there."""
+    s = scenario
+    org = s['seeded']['org']
+    engine = create_engine(s['seeded']['urls']['migrate'])
+    factory = sessionmaker(engine, expire_on_commit=False)
+    vid = UUID(s['started']['map_version_id'])
+    square = [[0, 0], [1, 0], [1, 1]]
+    try:
+        assert V.clip_retention(factory, org, None, back=True) is None  # unset: nothing to remove
+        assert V.clip_retention(factory, org, None) == 30
+        assert V.clip_retention(factory, org, None, back=True) == 'removed'
+        with factory() as db:
+            assert 'clip_retention_days' not in db.get(Organization, org).settings
+        with factory.begin() as db:
+            row = db.get(MapVersion, vid)
+            row.features = {**row.features, 'zones': [dict(id='nogo-1', type='NO_GO', name='금지 구역 1', polygon=square)]}
+        with pytest.raises(SystemExit):
+            V.zone_names(factory, org, None, version_id=vid)  # nogo-2 · 3 missing
+        from apps.server.fh_server.models import Floor
+        with factory.begin() as db:
+            row = db.get(MapVersion, vid)
+            row.features = {**row.features, 'zones': [dict(id=f'nogo-{i}', type='NO_GO', name=f'금지 구역 {i}',
+                                                           polygon=square) for i in (1, 2, 3)]}
+            db.get(Floor, row.floor_id).approved_version_id = None
+        with pytest.raises(SystemExit):
+            V.zone_names(factory, org, None, version_id=vid)  # not the current approved version
     finally:
         engine.dispose()

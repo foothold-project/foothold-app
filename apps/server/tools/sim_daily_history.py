@@ -432,11 +432,18 @@ def persist(db, org_id, batch, spec, episode, run_id):
         memo='모의 예행 · ' + batch, **common))
     db.flush()
     done = episode['end']['status'] == 'COMPLETED'
-    db.add(ScheduleSlot(id=ids('slot'), robot_id=rid, scenario_id=sid, scenario_version=plan['version'],
-        assignment_id=assignment_id, gait='start', start_at=start, end_at=start + timedelta(minutes=SLOT_MINUTES),
-        kind='CONFIRMED', memo='모의 예행 · ' + batch, confirmed_by=actor, busy_label=spec['busy_label'],
-        run_state='DONE' if done else 'FAILED', run_id=run_id, run_at=start, sim_history=True,
-        run_code=episode['end']['fail_code'], **common))
+    # spec 'end': the day frame's slot end (s30); spec 'slot' False: a handover continuation has no slot of its own.
+    end = datetime.fromisoformat(spec['end']) if spec.get('end') else start + timedelta(minutes=SLOT_MINUTES)
+    if spec.get('slot', True):
+        db.add(ScheduleSlot(id=ids('slot'), robot_id=rid, scenario_id=sid, scenario_version=plan['version'],
+            assignment_id=assignment_id, gait='start', start_at=start, end_at=end,
+            kind='CONFIRMED', memo='모의 예행 · ' + batch, confirmed_by=actor, busy_label=spec['busy_label'],
+            run_state='DONE' if done else 'FAILED', run_id=run_id, run_at=start, sim_history=True,
+            run_code=episode['end']['fail_code'], **common))
+    if after := spec.get('after'):  # BATTERY_SWAP · MAINTENANCE after a return (no scenario, as the schedule API)
+        db.add(ScheduleSlot(id=ids('after-slot'), robot_id=rid, kind=after['kind'], memo='모의 예행 · ' + batch,
+            start_at=datetime.fromisoformat(after['start']), end_at=datetime.fromisoformat(after['end']),
+            confirmed_by=actor, sim_history=True, **common))
 
 
 def write_all(factory, org_id, files_root, batch, specs, episodes, videos):

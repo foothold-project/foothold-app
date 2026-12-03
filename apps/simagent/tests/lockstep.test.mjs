@@ -44,3 +44,16 @@ test('범위 밖 명령 · 걸음 수는 종료 코드 2', { skip, timeout: 6000
     assert.equal(await c.exited, 2);
   }
 });
+
+test('예행 고장 줄 (fault): 걸음 없이 상태 한 줄, 셀 이상은 SoC 를 그 % 로, 모르는 고장은 종료 코드 2', { skip, timeout: 120000 }, async () => {
+  const c = start(['--map', 'factory-site', '--seed', '3', '--spawn', '350,-260,0', '--battery-start', '80']);
+  const first = await c.next();
+  c.send({ t: 'fault', kind: 'cell', value: 12 });
+  const s = await c.next();
+  assert.equal(s.sim_t, first.sim_t);
+  assert.ok(Math.abs(s.battery_soc - 12) < 1e-3, `${s.battery_soc}`);
+  c.send({ t: 'fault', kind: 'cooling', value: 'warn' });
+  assert.equal((await c.next()).sim_t, first.sim_t);
+  c.send({ t: 'fault', kind: 'cooling', value: 'hot' });
+  assert.equal(await c.exited, 2);
+});

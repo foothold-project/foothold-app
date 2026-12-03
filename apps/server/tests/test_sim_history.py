@@ -497,3 +497,35 @@ def test_calendar_repeats_slot_times_on_past_days_only():
     assert entries[0][0] == datetime(2026, 10, 30, 9, 0, tzinfo=ZoneInfo('Asia/Seoul'))
     assert entries[-1][0] == datetime(2026, 11, 28, 15, 30, tzinfo=ZoneInfo('Asia/Seoul'))
     assert {e[1:] for e in entries} == {(sid, 2)}
+
+
+def test_return_and_handover_runs_are_written_as_the_executor_reports(scenario):
+    """s30 (12/03): a congestion wait is recorded when it ends, an operator return skips the rest and ends
+    CANCELED · OPERATOR_RETURN, the continuation skips what the first robot did (HANDOVER), and the server's
+    own handover row is written in the same transaction (after)."""
+    s = scenario
+    start = now() - timedelta(days=3)
+    cut = episode(waypoints=[dict(idx=0, t=20., pose=[.1, .1, 0.])], waits=[dict(idx=0, t=20., until=50.)],
+                  end=dict(status='CANCELED', t=70., step=1, fail_code='OPERATOR_RETURN', cut='heat', cut_t=55.,
+                           first_unfinished=1, done=2))
+    seen = []
+
+    def after(db, run_id):
+        seen.append(run_id)
+        db.add(Event(org_id=s['seeded']['org'], robot_id=s['seeded']['robots']['mine'], run_id=run_id,
+                     category='RUN', code='RUN_HANDOVER', message='넘김', data={}))
+    first = write(s, cut, start, after=after)
+    assert first['status'] == 'WRITTEN', first
+    rest = episode(waypoints=[dict(idx=1, t=30., pose=[.5, .1, 0.])], start_from=1,
+                   end=dict(status='COMPLETED', t=40., step=2, fail_code=None))
+    second = write(s, rest, start + timedelta(minutes=5))
+    assert second['status'] == 'WRITTEN', second
+    with s['factory']() as db:
+        a, b = db.get(Run, UUID(first['run_id'])), db.get(Run, UUID(second['run_id']))
+        steps = {run.id: {st.idx: (st.status, (st.results or {}).get('reason'), st.done_at)
+                          for st in db.scalars(select(RunStep).where(RunStep.run_id == run.id))} for run in (a, b)}
+    assert (a.status, a.fail_code, b.status) == ('CANCELED', 'OPERATOR_RETURN', 'COMPLETED')
+    assert steps[a.id][0][:2] == ('DONE', None) and steps[a.id][0][2] == start + timedelta(seconds=50)
+    assert steps[a.id][1][:2] == ('SKIPPED', 'OPERATOR_RETURN')
+    assert steps[b.id][0][:2] == ('SKIPPED', 'HANDOVER') and steps[b.id][1][:2] == ('DONE', None)
+    assert seen == [a.id] and [e.code for e in events_of(s, a.id)].count('RUN_HANDOVER') == 1

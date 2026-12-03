@@ -1,9 +1,10 @@
 """Simulation history on the approved HUMAN field map itself (history_fields, no simulation copy map)."""
 from datetime import timedelta
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from apps.server.fh_server import history_fields, sim_history as H
@@ -31,9 +32,10 @@ def field(scenario, monkeypatch):
         upload.provenance = 'HUMAN'
         upload.metadata_json = {k: v for k, v in upload.metadata_json.items() if k != 'connected_gt'}
         sha = version.image_sha256
+        geometry = (version.origin_x, version.origin_y, version.resolution, version.width, version.height)
         db.commit()
     engine.dispose()
-    monkeypatch.setitem(history_fields.FIELD_WORLDS, sha, ('ui1_patrol_tunnel_a', 'f1'))
+    monkeypatch.setitem(history_fields.FIELD_WORLDS, sha, ('ui1_patrol_tunnel_a', 'f1', geometry))
     return s, sha
 
 
@@ -50,6 +52,10 @@ def test_map_proof_gives_history_a_human_proof_only_for_listed_field_maps(field,
     assert str(got.map_version_id) == s['started']['map_version_id'] and got.source_pgm_sha256 == got.image_sha256
     with pytest.raises(ReportRejected):
         proof(s)  # live path unchanged: a simulator cannot run on a HUMAN map
+    world, key, (ox, oy, res, width, height) = history_fields.FIELD_WORLDS[sha]
+    monkeypatch.setitem(history_fields.FIELD_WORLDS, sha, (world, key, (ox + 1., oy, res, width, height)))
+    with pytest.raises(ReportRejected):
+        proof(s, offline_static=True)  # the same picture with other metres (origin) is not this world
     monkeypatch.delitem(history_fields.FIELD_WORLDS, sha)
     with pytest.raises(ReportRejected):
         proof(s, offline_static=True)  # an unlisted HUMAN map stays refused
@@ -85,29 +91,52 @@ def test_human_field_proof_needs_the_history_device(field):
     assert record(s['factory'], s['seeded']['org'], rid, event(s), history_at=at)['t'] == 'run.recorded'
 
 
-def test_field_tool_drives_the_frame_loop_on_the_field_map_and_stores_it(field, monkeypatch):
-    from apps.server.tools import s30_field_history as T, sim_daily_history as D, sim_ui1_history as U
-    s, sha = field
+def test_field_tool_runs_the_db_scenario_and_undoes_the_whole_batch(field, monkeypatch, tmp_path):
+    """s30 (12/03 반려): the frame run executes the map's approved DB scenario itself (no new scenario or
+    mission), keeps the frame slot end, adds a battery swap slot after a return, takes a new checked dump
+    before writing and rolls the whole batch back from its manifest."""
+    import pgserver
+    from apps.server.fh_server.models import Assignment, Event, Scenario, ScheduleSlot
+    from apps.server.tools import s30_field_history as T
+    s, _ = field
     org, rid = s['seeded']['org'], s['seeded']['robots']['mine']
-    monkeypatch.setattr(U, 'MAPS', (('arena', '시험 현장', sha.hex(), (0., 0.), (1., 0.), 1., (), 1),))
-    start = (now() - timedelta(days=2)).replace(microsecond=0)
-    points = [dict(x=.1, y=.1, name='출발'), dict(x=.5, y=.1, name='표지'), dict(x=.5, y=.4, name='끝')]
-    frame = dict(seed=1, busy=[], runs=[dict(id=f'{start.date()}:arena:DAY:patrol', day=str(start.date()),
-        world='s30_arena/f1', robot='K-T', kind='patrol', drill='routine', start=start.isoformat(),
-        scenario='시험 순찰', busy_label=None, waypoints=points)])
     with s['factory']() as db:
-        fields = T.field_maps(db, org)
-        assert str(fields['s30_arena/f1'][0].id) == s['started']['map_version_id']
-        [spec] = T.specs_for(db, org, frame, 's30_arena/f1', *fields['s30_arena/f1'], {'K-T': rid}, 'field-test', (20, 2.))
-    plan = spec['plan']
-    assert plan['map_version_id'] == s['started']['map_version_id'] and spec['spawn'][:2] == (.1, .1)
-    # The patrol closes its loop at the start point.
-    assert [(w['x'], w['y']) for w in plan['waypoints']] == [(.5, .1), (.5, .4), (.1, .1)]
-    ep = episode(waypoints=[dict(idx=i, t=10. * (i + 1), pose=[w['x'], w['y'], 0.]) for i, w in enumerate(plan['waypoints'])],
-                 end=dict(status='COMPLETED', t=40., step=3, fail_code=None), frames=dict(rate_hz=10, items=[]))
-    [result] = D.write_all(s['factory'], org, s['client'].app.state.realtime.settings.files_root, 'field-test',
-                           [spec], [ep], None)
+        name = db.get(Scenario, UUID(s['started']['scenario_id'])).name
+        scenarios = db.query(Scenario).count()
+    monkeypatch.setattr(T, 'SCENARIOS', {'tunnel-a': (name, name)})
+    start = (now() - timedelta(days=2)).replace(microsecond=0)
+    frame = dict(seed=1, busy=[], handovers=[], roster={'DAY': {'tunnel-a': 'K-T'}}, runs=[dict(
+        id=f'{start.date()}:tunnel-a:DAY:patrol', day=str(start.date()), map='tunnel-a', crew='DAY', robot='K-T',
+        kind='patrol', drill='battery', start=start.isoformat(), end=(start + timedelta(minutes=29)).isoformat(),
+        scenario='순찰', busy_label=None, waypoints=[])])
+    with s['factory']() as db:
+        [spec] = T.specs_for(s['factory'], db, org, frame, {'K-T': rid}, 'field-test', (20, 2.), keys={'tunnel-a'})
+    assert spec['plan']['scenario_id'] == s['started']['scenario_id'] and spec['mission'] is None
+    assert spec['faults'] and spec['return_to'] is not None
+    T._OWNERS['K-T'] = UUID(spec['owner'])
+    ep = episode(waypoints=[dict(idx=0, t=10., pose=[.1, .1, 0.])],
+                 end=dict(status='CANCELED', t=40., step=1, fail_code='OPERATOR_RETURN', cut='battery', cut_t=20.,
+                          first_unfinished=1, done=2))
+    spec['after'] = T.after_slot(spec, ep)
+    monkeypatch.setenv('FH_PG_BIN', str(Path(pgserver.__file__).parent / 'pginstall' / 'bin'))
+    owner = create_engine(s['seeded']['urls']['migrate'])
+    record = T.backup(owner, tmp_path)
+    assert record['tables'] > 10 and Path(record['path']).name.startswith('backup-')
+    assert T.backup(owner, tmp_path)['path'] != record['path']  # never an older file
+    files = s['client'].app.state.realtime.settings.files_root
+    manifest = tmp_path / 'manifest.jsonl'
+    [result] = T.write(s['factory'], org, files, 'field-test', [spec], [ep], None, manifest)
     assert result['status'] == 'WRITTEN', result
     with s['factory']() as db:
-        run = db.get(Run, UUID(result['run_id']))
-    assert str(run.map_version_id) == s['started']['map_version_id'] and run.started_at == start
+        slots = {slot.kind: slot for slot in db.scalars(select(ScheduleSlot).where(ScheduleSlot.memo == '모의 예행 · field-test'))}
+        assert db.query(Scenario).count() == scenarios  # nothing new: the DB scenario ran as stored
+    assert slots['CONFIRMED'].end_at == start + timedelta(minutes=29)
+    assert slots['BATTERY_SWAP'].start_at == start + timedelta(seconds=40)
+    from sqlalchemy.orm import sessionmaker
+    assert T.rollback(sessionmaker(owner), org, files, manifest)['runs'] == 1  # the owner role undoes (as pg_dump)
+    owner.dispose()
+    with s['factory']() as db:
+        assert db.get(Run, UUID(result['run_id'])) is None
+        assert not db.scalars(select(Event).where(Event.run_id == UUID(result['run_id']))).all()
+        assert not db.scalars(select(ScheduleSlot).where(ScheduleSlot.memo == '모의 예행 · field-test')).all()
+        assert not db.scalars(select(Assignment).where(Assignment.memo == '모의 예행 · field-test')).all()

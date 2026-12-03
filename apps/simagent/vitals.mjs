@@ -131,6 +131,14 @@ export function createVitals({ socStart = 100, ambientC = AMBIENT_C, heatScale =
       energyWh = charging ? Math.min(BATTERY.capacityWh, energyWh + BATTERY.capacityWh * CHARGER.currentA / CHARGER.capacityAh * et / 3600)
         : Math.max(0, energyWh - powerW * et / 3600);
     },
+    /** 기록 시뮬 (lockstep.mjs) 의 예행 고장 입력. 이 걸음부터 모형이 바뀌고 값은 그 뒤 물리로 이어진다.
+     *  'cooling' warn|caution: 약한 관절 (WEAK) 처럼 RL 엉덩이의 식힘이 나빠짐 (지금 온도에서 시작).
+     *  'cell' pct: 셀 이상으로 남은 에너지가 그 % 까지 떨어짐 (이미 아래면 그대로). */
+    fault(kind, value) {
+      if (kind === 'cooling' && (value === 'warn' || value === 'caution')) P[WEAK_MJ] = WEAK[value];
+      else if (kind === 'cell' && Number.isFinite(value) && value >= 0 && value <= 100) energyWh = Math.min(energyWh, BATTERY.capacityWh * value / 100);
+      else throw new Error("fault: cooling warn|caution · cell 0~100");
+    },
     /** 충전기에 꽂음 · 뺌 (child.mjs 충전 줄). 충전 중에는 몸 전력을 빼지 않고 충전기 전류만큼 채운다 */
     setCharging(on) { if (typeof on !== 'boolean') throw new Error('setCharging(bool)'); charging = on; },
     charging() { return charging; },
