@@ -21,7 +21,10 @@ import { useRouteView } from './missionsu6map3d';
 import { result, stops, took } from './runreport';
 import { evText } from './history';
 import { NAME_AS } from './u4/barchip';
+import { useRehearsal } from './missionsu6plan';
 /** 끝난 모의 실행 id → 화면 이름(예행 로봇 기준). 보고서가 「모의 실행 · K-08」 대신 이 이름을 씀 */
+/** 예행 로봇이 돈 실행: 기록 탭에 안 남고 이 보고서에만 */
+export const REH_RUNS = new Set<string>();
 export const RUN_AS = new Map<string, string>();
 /** 지점 이름: 시나리오 지점 이름 → 「n 번째 지점 · x, y」 (할 일 이름은 아래 줄) */
 export const stopName = (x: Scenario, idx: number) => { const w = x.waypoints[idx] as { name?: string | null; x?: number; y?: number } | undefined;
@@ -84,12 +87,16 @@ function Dot({ robot, route }: { robot: Robot; route: Route }) {
 
 /** u6_6 모의 실행 중 */
 export function Rehearse({ x, route, robots, chosenMap, savedMapMismatch, user, cancel, p, close, result: toResult }: { x: Scenario; route: Route; robots: Robot[]; chosenMap: AtMap | null; savedMapMismatch: boolean; user: Ctx['user']; cancel?: AbortSignal; p: Plan; close: () => void; result: (run: string, robot: string) => void }) {
-  const sims = useSimRobot(robots), sim = sims.find((r) => r.id === p.rid) ?? sims[0], g = useRunGate(sim, x, user, cancel, chosenMap);   // 고른 로봇이 시뮬이면 그 로봇(로봇 탭 「시뮬 돌리기」 · mai 20:19)
+  // 고른 로봇이 이 조직의 시뮬이면 그 로봇(로봇 탭 「시뮬 돌리기」 · mai 20:19). 실기 · 데모를 고르면 그 로봇의 지금 자리에 예행 로봇을 띄워 거기서 바로 돈다
+  // (조정 12/03 19:41: 멀리 있는 시뮬이 걸어오던 330 초를 없앰). 예행 로봇 기록은 이 보고서에만(서버 rehearsal · 목록 · 관제 · 기록 탭 숨김)
+  const sims = useSimRobot(robots), chosen = robots.find((r) => r.id === p.rid), pick = chosen ? sims.find((r) => r.id === chosen.id) : sims[0];
+  const w0 = x.waypoints[0], cl = chosen?.location, at = cl?.floor_id === route.floor && cl.x != null && cl.y != null ? { x: cl.x, y: cl.y } : w0 ? { x: w0.x, y: w0.y } : undefined;
+  const reh = useRehearsal(!!chosen && !pick, route.floor, at), sim = pick ?? reh.bot ?? undefined, g = useRunGate(sim, x, user, cancel, chosenMap);
   const mapMismatch = g.mapReady ? g.mapMismatch : savedMapMismatch;
   // 시작하면 조종권이 실행(RUN)으로 넘어가 내 lease 가 없음 → 멈춤이 꺼졌음(팀장 15:54 e2e). 임무 탭 실행 칸(missionrun runHeld)과 같이 조종권 없이 멈춤(pauseRun) · 이어 가기는 조종권을 다시 잡은 뒤
-  const chosen = robots.find((r) => r.id === p.rid) ?? sim, shownName = chosen && sim && chosen.id !== sim.id ? `${chosen.name} 예행` : sim?.name ?? '', finished = !!g.own && DONE.includes(g.own.status), checks = useChecks(finished ? g.own : null, cancel);
-  useEffect(() => { if (!sim || !chosen || chosen.id === sim.id) return; NAME_AS.set(sim.name, shownName); return () => { NAME_AS.delete(sim.name); }; }, [sim?.name, shownName]);   // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (g.own?.run_id && shownName) RUN_AS.set(g.own.run_id, shownName); }, [g.own?.run_id, shownName]);
+  const rehearsing = !!chosen && !pick, shownName = rehearsing ? `${chosen.name} 예행` : sim?.name ?? '', finished = !!g.own && DONE.includes(g.own.status), checks = useChecks(finished ? g.own : null, cancel);
+  useEffect(() => { if (!rehearsing || !sim) return; NAME_AS.set(sim.name, shownName); return () => { NAME_AS.delete(sim.name); }; }, [sim?.name, shownName]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (g.own?.run_id && shownName) { RUN_AS.set(g.own.run_id, shownName); if (rehearsing) REH_RUNS.add(g.own.run_id); } }, [g.own?.run_id, shownName]);   // eslint-disable-line react-hooks/exhaustive-deps
   const lv = useLive(sim?.id ?? ''), held = !!sim && !g.lease && lv.holder?.type === 'RUN' && !!g.own && g.ownOn && g.own.status !== 'PAUSED';
   // 모의 실행은 시뮬 로봇의 실행일 뿐이라 화면을 떠날 때 그 로봇을 세우지 않는다(mai 18:00 결정 1 · u6_7). 실행이 끝났거나 아직 안 돌면 조종권만 조용히 반납, 도는 실행은 서버가 RUN 으로 이어 간다
   const bye = <A extends unknown[]>(f: (...a: A) => void) => (...a: A) => { if (sim) { const l = rt.get(sim.id), run = l.state?.run; if (l.lease && !(run && !DONE.includes(run.status) && run.status !== 'PAUSED')) rt.release(sim.id); } f(...a); };
@@ -122,7 +129,7 @@ export function Rehearse({ x, route, robots, chosenMap, savedMapMismatch, user, 
           <span className="lab">중복</span><span className="mu2">{org.dup != null ? `같은 곳을 ${durText(org.dup)} 안에 다시 점검하면 겹침` : NO}</span>
           <span className="lab">혼잡</span><span className="mu2">{todayBusy ? (todayBusy.length ? `오늘 ${todayBusy.length} 번 · ${todayBusy.map(busyText).join(' · ')}` : '오늘 0 번') : NO}</span></div></div>
       {mapMismatch && <Why alert data-rehearse-map-mismatch>{REHEARSE_MAP_MISMATCH}</Why>}
-      {!sim && <Why alert>이 조직에 시뮬 로봇이 없어 모의 실행을 돌릴 수 없습니다.</Why>}
+      {!sim && <Why alert={!rehearsing || !!reh.msg}>{rehearsing ? reh.msg || `${chosen.name} 자리에 예행 로봇을 띄우는 중` : '이 조직에 시뮬 로봇이 없어 모의 실행을 돌릴 수 없습니다.'}</Why>}
       {/* 이 화면이 띄운 실행이 아니면(다른 실행 중 포함) 까닭을 보임: 전엔 !g.on 이라 시뮬이 다른 실행 중일 때 「시작」 만 꺼지고 까닭이 없었음(팀장 15:54 e2e · Go2 X) */}
       {sim && !mapMismatch && !finished && (!g.ownOn || (!g.lease && !held)) && (g.why || g.say) && <div className="u6-whyslot" style={{ bottom: '92px' }}>
         <p className={`lab u6-why${g.say ? ' bad' : ''}`} role={g.say ? 'alert' : 'status'} data-rehearse-gate>{g.say || g.why}</p>
@@ -255,7 +262,7 @@ export function Result({ x, route, run, robot, cancel, close, again, edit, fix, 
         {evs && 'ok' in evs && !list.length && <Why>이 실행의 지점 기록 0 건</Why>}
         {evs && 'why' in evs && <p className="lab u6-why" role="alert">지점 기록을 받지 못했습니다. {evs.why}</p>}
         <Pager n={list.length} per={3} at={page} go={setPage} label="지점" />
-        <div className="lab row" style={{ gap: '6px', position: 'absolute', left: '24px', bottom: '24px' }}><Ic d={IC.doc} />보고서는 기록 탭에 남습니다 · {hm(r.started_at)} 모의 실행{(RUN_AS.get(run) ?? robot?.name) ? ` · ${RUN_AS.get(run) ?? robot?.name}` : ''}</div>
+        <div className="lab row" style={{ gap: '6px', position: 'absolute', left: '24px', bottom: '24px' }}><Ic d={IC.doc} />{REH_RUNS.has(run) ? <>예행 기록은 이 보고서에만 남습니다 ·</> : <>보고서는 기록 탭에 남습니다 ·</>} {hm(r.started_at)} 모의 실행{(RUN_AS.get(run) ?? robot?.name) ? ` · ${RUN_AS.get(run) ?? robot?.name}` : ''}</div>
       </>}
     </div>
     <div className="pane" style={{ left: '1452px', top: '128px', right: '24px', padding: '24px' }} aria-label="추천" data-rec>

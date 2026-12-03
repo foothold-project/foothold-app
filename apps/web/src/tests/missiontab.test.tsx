@@ -686,6 +686,7 @@ describe('임무 탭(W2)', () => {
 
   it('u6_7 (mai 11/30 18:00 결정 1): 모의 실행을 끝내고 나가도 시뮬 로봇을 세우지 않음 · 「그 자리에 세웠습니다」 띠 없음 · 조종권만 반납(hidden 안 보냄)', async () => {
     keptMission.rehearse = { floor: 'f1', version: 'v1' };
+    keptMission.robot = 'r2';   // 시뮬 로봇을 고른 경우(실기 · 데모를 고르면 그 자리에 예행 로봇 · 조정 12/03 19:41)
     await mount('#/missions'); await flush();
     const w = FakeWS.last;
     act(() => { w.open(); w.recv(lease('r2', { id: 'u-kim', name: '김OO' }, 'L9')); w.recv(state('r2', { latched: false, run: { run_id: 'run-x', status: 'COMPLETED', progress: { done: 2, total: 2 } } as never })); });
@@ -695,6 +696,7 @@ describe('임무 탭(W2)', () => {
     expect(w.of('lease.release').map((m) => m.robot)).toEqual(['r2']);
     expect(rt.left()).toEqual([]);
     expect(document.querySelector('[data-hidden-stop]')).toBeNull();
+    keptMission.robot = '';
   });
   /** 로봇 탭 go('missions') 뒤 오는 hashchange = App 이 임무 탭을 한 번 더 그림(mapN · GATE 3d2468c3 에서 넘긴 로봇이 빠진 까닭) */
   const hashAgain = (h: string) => act(() => { location.hash = h; window.dispatchEvent(new HashChangeEvent('hashchange')); });

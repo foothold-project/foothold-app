@@ -180,7 +180,7 @@ export const REH_NOTE = '예행 로봇 · 목록에 안 남고 나가면 지웁�
 export const REH_BEAT_MS = 60_000;
 /** 임시 예행 로봇(팀장 12/03 17:27): 시뮬 보기에 들어가면 이 층이 든 시뮬 세계에 띄우고 60 초마다 알림, 나가면 지움.
  *  목록 · 관제 · 근무조 · 일정 · 기록에는 안 보임(서버 rehearsal · fake REHEARSAL). 동시 실행 수가 차면 서버 까닭 그대로 보임 */
-function useRehearsal(on: boolean, floor: string, at?: { x: number; y: number }) {
+export function useRehearsal(on: boolean, floor: string, at?: { x: number; y: number }) {
   const [id, setId] = useState(''), [msg, setMsg] = useState(''), [bot, setBot] = useState<Robot | null>(null);
   useEffect(() => {
     if (!on) return;

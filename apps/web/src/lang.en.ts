@@ -940,7 +940,7 @@ export const EN: Record<string, string> = {
   '서버에 닿지 못했습니다. 잠시 뒤 다시 시도하세요.': 'Could not reach the server. Try again shortly.', '결과를 보고 다음 단계를 고르세요': 'Review the results and choose the next step', '도착': 'Arrived', '모의 실행 보고서': 'Simulation report', '통과': 'Pass',
   '실행 기록을 받는 중…': 'Loading the run record…', '실행 기록을 받지 못했습니다.': 'Could not load the run record.', '끝나지 않음': 'Not finished', '걸린 시간': 'Duration', '도착 지점': 'Points reached', '실패 지점': 'Failed points',
   "까닭 받기 전": "Reason not yet received", '통과 못 함': 'Not passed', '물리 점검': 'Physics check', '도착 기록 없음': 'No arrival record', '이 실행에는 지점 기록이 없습니다.': 'This run has no point records.',
-  '지점 기록을 받지 못했습니다.': 'Could not load point records.', '보고서는 기록 탭에 남습니다 ·': 'The report stays in the History tab ·', '추천': 'Suggested', 
+  '지점 기록을 받지 못했습니다.': 'Could not load point records.', '보고서는 기록 탭에 남습니다 ·': 'The report stays in the History tab ·', '예행 기록은 이 보고서에만 남습니다 ·': 'Rehearsal records stay only in this report ·', '추천': 'Suggested', 
   '모의 실행이 통과해야 재배정을 일정에 넣습니다.': 'The reassignment is scheduled only after the simulation passes.', '바꾸는 중…': 'Changing…', '이 배정으로 일정 바꾸기': 'Reschedule with this assignment', '다시 모의 실행': 'Simulate again',
   '다른 일정': 'Other schedule', '이 임무에는 지점이 없습니다. 편집에서 지도에 지점을 찍으세요.': 'This mission has no points. Place points on the map in Edit.', '추정': 'Est.', '실기에서 잰 값이 아닌 예상': 'Estimate not measured on the real robot',
   '같은 로봇의 다른 일정과 겹칩니다. 오늘 일정에 표시한 막대를 피해 시각이나 로봇을 바꾸세요.': 'It overlaps another schedule for the same robot. Change the time or robot to avoid the bars marked in today’s schedule.', '실기': 'Real robot',
