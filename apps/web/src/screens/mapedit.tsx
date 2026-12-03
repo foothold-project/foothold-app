@@ -472,11 +472,14 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
       <span className="g dk" style={{ position: 'relative', width: '44px', height: '44px', borderRadius: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} role="button" tabIndex={0} aria-label="보기로" data-u7-back onClick={() => lock || out()}>{ic('<path d="m15 18-6-6 6-6"/>', 20)}</span>
       <span className="ttl" style={{ fontSize: '26px' }}>{mapName(p.building.name, lang)} · {mapName(p.floor.name, lang)}</span>
       <span className="tag w" style={{ height: '30px', fontSize: '13px' }} data-editing>{unsaved ? '편집 중 · 저장 안 됨' : '편집 중'}</span>
-      <div className="seg2" style={{ marginLeft: 'auto' }}><span className="on">2D 보기</span><span aria-disabled="true" title="3D 편집은 서버에 아직 없습니다" style={{ opacity: 0.5 }}>3D 보기</span></div>
-      <div className="btns" style={{ height: '46px', width: '110px', fontSize: '14px' }} role="button" tabIndex={0} aria-disabled={lock || undefined} data-edit-cancel onClick={() => lock || out()}>취소</div>
-      <form className="row" style={{ gap: '8px' }} onSubmit={save} noValidate aria-label="지도 저장">
-        <label className="row" style={{ gap: '6px', fontSize: '13px', fontWeight: '600' }}><span className="mu2">바꾼 이유</span>
-          <input className="g dk" style={{ position: 'relative', height: '46px', width: '220px', padding: '0 12px', borderRadius: '12px', color: 'inherit', font: 'inherit' }} maxLength={2000} value={reason} disabled={lock || !!over} onChange={(e) => lock || setReason(e.target.value)} /></label>
+      {/* 머리줄 오른쪽 = 보기 화면과 같은 순서 · 같은 꼴(팀장 12/03 22:30 256): 2D · 3D 보기 → 바꾼 이유 입력 → 취소 → 새 버전으로 저장(맨 오른쪽) */}
+      <div className="seg2" role="group" aria-label="2D·3D" style={{ marginLeft: 'auto' }}><button type="button" className="on" aria-pressed="true" data-model-toggle="2D">2D 보기</button>
+        <button type="button" disabled aria-pressed="false" data-model-toggle="3D" title="3D 편집은 서버에 아직 없습니다" style={{ opacity: 0.5, cursor: 'default' }}>3D 보기</button></div>
+      <form className="row" style={{ gap: '12px' }} onSubmit={save} noValidate aria-label="지도 저장">
+        <label className="row" style={{ gap: '8px', fontSize: '13px', fontWeight: '600' }}><span className="mu2">바꾼 이유</span>
+          <input className="g dk" style={{ position: 'relative', height: '46px', width: '240px', padding: '0 14px', borderRadius: '12px', color: 'inherit', font: 'inherit' }} maxLength={2000} value={reason} placeholder="무엇을 왜 바꿨는지" disabled={lock || !!over} onChange={(e) => lock || setReason(e.target.value)} data-edit-reason /></label>
+        <div className="btns" style={{ height: '46px', width: '110px', fontSize: '14px' }} role="button" tabIndex={0} aria-disabled={lock || undefined} data-edit-cancel onClick={() => lock || out()}
+          onKeyDown={(e) => { if (!lock && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); out(); } }}>취소</div>
         <button type="submit" className="btnp" style={{ height: '46px', padding: '0 20px', fontSize: '14.5px', border: 0 }} disabled={lock || !v.upload_id} hidden={!!over}
           title={v.upload_id ? undefined : '이 지도는 아직 편집 저장을 지원하지 않습니다'}>새 버전으로 저장</button>
       </form>

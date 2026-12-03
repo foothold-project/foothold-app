@@ -1,5 +1,8 @@
 /* 시안 u7 (지도 탭) 화면 <style> 값 그대로 · 선택자 앞에 .u7 한 겹(:root 는 .u7 자체). u7_1 ~ u7_9 가 같은 style 을 쓴다 */
 .u7{--warn:#f2b705;--red:#ff4d4f;--u7-same:#9aa19d}
+/* 지도 안쪽 그림 = 앱 톤(팀장 12/03 22:30 255 · 256 「어두운 검정 · 회색 + 초록 강조」): 벽 회색 · 빈 곳 검정 · 미확인은 칸 바탕(mapframe MapImage 의 --fh-map-*) */
+.u7{--fh-map-wall:color-mix(in srgb,var(--mu2) 52%,#07090a);--fh-map-free:#07090a;--fh-map-unk:transparent}
+.proto.light.u7{--fh-map-free:#FFFFFF}
 .u7 .side{left:24px;top:88px;width:300px;bottom:24px;padding:20px 14px;overflow:hidden}
 .u7 .head{position:absolute;left:348px;top:88px;right:24px;height:56px;display:flex;align-items:center;gap:12px}
 .u7 .st{height:44px;padding:0 14px;border-radius:13px;display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700;white-space:nowrap}
@@ -437,3 +440,8 @@
 .u7 .u7-scanpick-acts{gap:10px;flex-wrap:wrap}
 .proto.light .u7 .view.u7-live-map{background:#F6F7F6}
 .proto.light .u7 .u7-scan-backdrop{filter:invert(1) hue-rotate(180deg);opacity:.22}
+/* 3D 보기 「전체 보기」 칩(proto/u5map SiteHome · 관제 지도 보기와 같은 칩): 지도 탭에서는 같은 줄 왼쪽 「3D 보기 · 현장 모형」 표와 같은 높이 · 둥글기 · 글 크기 */
+.u7 .vx .ov{position:absolute;z-index:3;display:flex;align-items:center;gap:8px;height:38px;padding:0 14px;border-radius:12px;font-size:13px;font-weight:700}
+/* 지도 보기 알림(저장됨 · 지난 기록 보는 중 등): 왼쪽 위 「위에서 본 지도」 표와 겹치던 것 → 칸 위 가운데(팀장 12/03 22:30 「안내 글은 위 가운데 · 아래 가운데」) */
+.u7 .view .mx-over{top:20px;left:50%;right:auto;transform:translateX(-50%);align-items:center;max-width:calc(100% - 520px);z-index:4}
+.u7 .view .mx-over>*{border-radius:12px;padding:9px 14px;font-size:13px}
