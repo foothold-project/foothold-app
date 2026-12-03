@@ -8,7 +8,7 @@ import './simhistory.css';
 
 /** 기록 상세 관절 재현 모형(승인 u8_2_fall · 조정 12/03 18:00): 로봇 탭과 같은 조명 Go2(go2view mount · 검은 몸 · 초록 테두리 빛 · 어두운 바닥 점 · 핀 조명).
  *  처음 시점은 머리가 화면 왼쪽 아래를 보게(앞 시점에서 둘레로 돌리고 조금 올려 봄) · 끌어 돌려 보기. 뜨거운 관절은 로봇 탭과 같은 색(주의 노랑 · 위험 빨강) */
-export const REPLAY_VIEW = { az: 0.72, el: 0.42, zoom: 1.05 };
+export const REPLAY_VIEW = { az: -0.72, el: 0.42, zoom: 1.05 };
 export const hotOf = (temps: (number | null)[] | null) => Object.fromEntries((temps ?? []).flatMap((c, i) => {
   const lv = tempLevel(c ?? null);
   return lv ? [[JOINTS[i].replace(/_joint$/, ''), lv === 'crit' ? 'hot' : 'warn']] : [];
