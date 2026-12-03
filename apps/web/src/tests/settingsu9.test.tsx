@@ -803,7 +803,7 @@ describe('W125 설정 로봇 · 안전 · 기록과 클립 · 조작', () => {
     for (const [cur, want] of [['ame2', '기본 보행 정책 AME-2 → START'], ['start', null]] as const) {
       serve({ 'GET /org/settings': { status: 200, body: { sim_default_gait: cur } }, 'GET /users': list([]), 'GET /robots': list([]), 'GET /events': list([]) });
       await open(ADMIN, 'robot');
-      act(() => $<HTMLButtonElement>('[data-u9-reset]')!.click());
+      act(() => ($('[data-u9-reset]') as HTMLButtonElement).click());
       const txt = $('[data-u9-reset-list]')!.textContent!;
       if (want) expect(txt).toContain(want); else expect(txt).not.toContain('기본 보행 정책');
       expect(txt).not.toMatch(/start|ame2/);
