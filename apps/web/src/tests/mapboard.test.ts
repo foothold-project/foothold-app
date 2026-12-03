@@ -19,3 +19,14 @@ describe('지도 보기 로봇 자리 (mapPose)', () => {
     for (const l of [at('fac', 3, -4), at('utility-a', 3, -4), at(null, 3, -4)]) expect(mapPose(tf('r', l), boards)).toEqual(tilePose(l as never, boards));
   });
 });
+
+// 동선도 같은 판 규칙(12/04 06:48 조정): 공장 판 지점만 줄로 · 다른 현장(공동구) 임무 동선은 공장 판에 안 나옴
+import { routeLines } from '../proto/u5map';
+const wp = (v: string, x: number, y: number) => ({ floor_id: 'f1', map_version_id: v, x, y }) as never;
+describe('지도 보기 동선 (routeLines)', () => {
+  it('공동구 판 동선은 없음 · 공장 판 동선은 그대로 · 판이 바뀌는 곳에서 끊음', () => {
+    expect(routeLines('U-01', { wps: [wp('utility-a', 1, 1), wp('utility-a', 5, 1), wp('utility-a', 5, 9)] }, boards)).toEqual([]);
+    expect(routeLines('K-01', { wps: [wp('fac', 1, 1), wp('fac', 5, 1)] }, boards)).toEqual([{ id: 'K-01', floor: 'f1', pts: [{ x: 1, z: -1 }, { x: 5, z: -1 }] }]);
+    expect(routeLines('K-02', { wps: [wp('fac', 1, 1), wp('fac', 2, 1), wp('utility-a', 3, 1), wp('fac', 4, 1), wp('fac', 6, 1)] }, boards).map((l) => l.pts.length)).toEqual([2, 2]);
+  });
+});

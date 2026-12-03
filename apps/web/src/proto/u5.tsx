@@ -866,7 +866,7 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   const shown = all.filter((f) => inGroups(f, pick)), none = pick.length > 0 && !shown.length;   // 필터: 타일 · 작은 지도 · 지도 보기에만(수 · 경고 목록은 전체)
   // 지도 보기 동선(u5_3 재검): 보이는 로봇 가운데 지금 임무 중인 로봇의 배정 시나리오 경로 · 타일 보기 작은 지도도 같은 자료(팀장 11:32 · W52). 지도 보기 스위치 = 「동선 겹쳐 보기」
   const [lineOn, setLineOn] = useState(true), runRoutes = useRunRoutes(shown, c.cancel);   // 지도 보기 · 작은 지도 경로선(팀장 11:32) 같은 자료
-  const lines = [...runRoutes].flatMap(([id, r]) => routeLines(id, r));
+  const lines = [...runRoutes].flatMap(([id, r]) => routeLines(id, r, boards));   // 지도 보기 현장 판 위 지점만(로봇 점 mapPose 와 같은 판 규칙)
   const wall = wallOrder(shown), pageSize = small ? SMALL_WALL_MAX : WALL_MAX;
   // 장 = 조 묶음(wallBlocks). 크게 = 한 장에 한 묶음, 작게 = 한 장에 두 묶음
   const blocks = splitBlocks(wallBlocks(wall), pick.length > 0 && wall.length <= 2 && !small), per = small ? 2 : 1;

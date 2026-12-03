@@ -90,13 +90,15 @@ export const ROUTE_NEAR_M = 1.6;
 const MARK_R = 9, MARK_R2 = 12;
 /** 동선 한 줄(현장 좌표 x · z). 같은 로봇이라도 층이 바뀌면 줄을 나눔 */
 export type RouteLine = { id: string; floor?: string; pts: { x: number; z: number }[] };   // floor = 층 id(다른 층끼리는 겹침을 재지 않음 · GATE 9c337195)
-/** 배정 시나리오 경로 → 현장 좌표 줄들. 끝내기 RETURN_TO_START = 첫 지점으로 · GO_TO = 목표 지점으로 한 칸 더. 지점이 둘 못 되는 줄은 뺌 */
-export function routeLines(id: string, r: Route | undefined): RouteLine[] {
+/** 배정 시나리오 경로 → 현장 좌표 줄들. 끝내기 RETURN_TO_START = 첫 지점으로 · GO_TO = 목표 지점으로 한 칸 더. 지점이 둘 못 되는 줄은 뺌.
+ *  boards = 지도 보기 현장 판 묶음(mapPose 와 같은 것). 그 밖 판 지점(다른 현장 임무)은 그리지 않고 거기서 줄을 끊음(작은 지도 routePx 와 같은 규칙 · 조정 12/04 06:48) */
+export function routeLines(id: string, r: Route | undefined, boards: Set<string>): RouteLine[] {
   if (!r || !('wps' in r)) return [];
-  const wps: { floor_id: string; x: number; y: number }[] = [...r.wps];
+  const wps: { floor_id: string; map_version_id: string; x: number; y: number }[] = [...r.wps];
   if (r.finish?.mode === 'RETURN_TO_START' && wps.length) wps.push(wps[0]); else if (r.finish?.mode === 'GO_TO' && r.finish.target) wps.push(r.finish.target);
   const out: RouteLine[] = []; let cur: RouteLine | null = null, fl = '';
   for (const w of wps) {
+    if (!boards.has(w.map_version_id)) { cur = null; continue; }
     if (!Number.isFinite(w.x) || !Number.isFinite(w.y)) continue;
     if (!cur || w.floor_id !== fl) { cur = { id, floor: w.floor_id, pts: [] }; out.push(cur); fl = w.floor_id; }
     cur.pts.push({ x: w.x, z: -w.y });   // sitePose 와 같은 축(z = -y)
