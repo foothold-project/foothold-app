@@ -42,7 +42,7 @@ def test_lowlevel_scans_are_posed_in_odom_body_free_and_accumulated():
     source.poses.odom(odom(x=1., z=.3, yaw=math.pi/2))
     source.poses.low(low(math.pi/6))
     source.publish_clouds()
-    assert source.anchor[0] == (1., 0., .3) and source.anchor[1] == pytest.approx(math.pi/3)
+    assert source.anchor[1] == (1., 0., .3) and source.anchor[2] == pytest.approx(math.pi/3)
     # 저수준: odom · deskewed 가 끊기고 몸 IMU 와 원시 판만 온다
     sent = []
     for n in range(6):
@@ -191,3 +191,102 @@ def test_point_lio_pose_is_aligned_to_factory_odom_and_beats_the_body_imu():
     assert (header['pose']['x'], header['pose']['y']) == (pytest.approx(1.), pytest.approx(1.))
     assert header['pose']['yaw'] == pytest.approx(math.pi/2)
     assert np.allclose(np.frombuffer(payload, '<f4'), [1., 3., .3], atol=1e-4)   # 앞 2 m 점
+
+
+def published(source):
+    item = source.sample('lidar')
+    return item[1], np.frombuffer(item[2], '<f4').reshape(-1, 3)
+
+
+def test_starting_low_then_factory_restarts_the_web_accumulation_instead_of_mixing_frames():
+    """Codex 17:28 P1: 순정 odom 을 못 본 채 Point-LIO 틀로 보내다 순정 deskew 로 돌아오면 같은 점이 5 m 튄다."""
+    clock = NS(t=0.)
+    source = source_at(clock)
+    clock.t = .5                                                  # 시작 뒤 순정 판 없이 0.25 초 넘음
+    source.poses.point_lio(lio_message(5., 0., .3, 0., stamp=1), 'pointlio_odom')
+    source.cloud(sensor_message([FAR], stamp=1))
+    source.publish_clouds()
+    first, xyz = published(source)
+    assert xyz[0][0] == pytest.approx(7., abs=1e-4)              # Point-LIO 틀: 몸 5 m + 앞 2 m
+    clock.t = 1.
+    source.poses.odom(odom(x=0., z=.3, yaw=0., stamp=5))
+    source.poses.point_lio(lio_message(5., 0., .3, 0., stamp=2), 'pointlio_odom')
+    source.deskewed(scan([[2., 0., .3]], stamp=5))
+    source.publish_clouds()
+    second, xyz = published(source)
+    assert xyz[0][0] == pytest.approx(2., abs=1e-4)              # 순정 odom 틀
+    # 같은 점이 다른 자리에 오면 웹 누적 (robot/epoch/frame) 이 새로 시작해야 한다
+    assert second['epoch'] != first['epoch']
+
+
+def test_factory_start_then_low_keeps_one_accumulation():
+    clock = NS(t=0.)
+    source = source_at(clock)
+    source.poses.odom(odom(x=0., z=.3, yaw=0.))
+    source.poses.point_lio(lio_message(5., 0., .3, 0., stamp=1), 'pointlio_odom')
+    source.deskewed(scan([[2., 0., .3]], stamp=1))
+    source.publish_clouds()
+    first, _ = published(source)
+    clock.t = 1.
+    source.poses.point_lio(lio_message(5., 0., .3, 0., stamp=2), 'pointlio_odom')
+    source.cloud(sensor_message([FAR], stamp=2))
+    source.publish_clouds()
+    second, xyz = published(source)
+    assert xyz[0][0] == pytest.approx(2., abs=1e-4) and second['epoch'] == first['epoch']
+
+
+def test_point_lio_gap_continues_from_the_last_lio_position_and_late_scans_are_reposed():
+    """Codex 17:28 P2: Point-LIO 로 1 m 걸은 뒤 0.2 초 빠지면 IMU 대체가 걷기 전 자리로 돌아가 벽이 둘로 갈린다."""
+    clock = NS(t=0.)
+    source = source_at(clock)
+    source.poses.odom(odom(x=0., z=.3, yaw=0.))
+    source.poses.point_lio(lio_message(0., 0., .3, 0., stamp=1), 'pointlio_odom')
+    source.poses.low(low(0.))
+    source.publish_clouds()
+    clock.t = 1.
+    source.poses.point_lio(lio_message(1., 0., .3, 0., stamp=2), 'pointlio_odom')
+    source.poses.low(low(0.))
+    source.cloud(sensor_message([FAR], stamp=10))
+    source.publish_clouds()
+    clock.t = 1.2                                                 # Point-LIO 0.2 초 빠짐 · IMU 만
+    source.poses.low(low(0.))
+    source.cloud(sensor_message([FAR], stamp=11))
+    source.publish_clouds()
+    _, xyz = published(source)
+    assert np.allclose(xyz[:, 0], 3., atol=1e-4)                  # 둘 다 1 + 2 m (이동 전 0 + 2 m 아님)
+    clock.t = 1.28                                                # Point-LIO 다시: 1.2 초 판은 늦게 온 자세 (0.1 초 안) 로 다시 옮긴다
+    source.poses.point_lio(lio_message(1.5, 0., .3, 0., stamp=3), 'pointlio_odom')
+    source.poses.low(low(0.))
+    clock.t = 1.3
+    source.cloud(sensor_message([FAR], stamp=12))
+    source.publish_clouds()
+    _, xyz = published(source)
+    assert sorted(np.round(xyz[:, 0], 3)) == [3., 3.5, 3.5]
+
+
+def test_same_scans_are_not_republished_as_a_new_frame():
+    """Codex 17:28 P3."""
+    clock = NS(t=0.)
+    source = source_at(clock)
+    clock.t = .5
+    source.poses.low(low(0.))
+    source.cloud(sensor_message([FAR], stamp=1))
+    source.publish_clouds()
+    assert source.sample('lidar')[1]['seq'] == 1
+    clock.t = .65
+    source.poses.low(low(0.))
+    source.publish_clouds()
+    assert source.sample('lidar')[1]['seq'] == 1
+
+
+def test_point_lio_child_frame_must_match_the_configured_one():
+    """Codex 17:28 P4."""
+    clock = NS(t=0.)
+    source = source_at(clock)
+    message = lio_message(5., 0., .3, 0., stamp=1)
+    message.child_frame_id = 'other_body'
+    source.poses.point_lio(message, 'pointlio_odom', 'pointlio_body')
+    assert not source.poses.lio
+    message.child_frame_id = 'pointlio_body'
+    source.poses.point_lio(message, 'pointlio_odom', 'pointlio_body')
+    assert len(source.poses.lio) == 1

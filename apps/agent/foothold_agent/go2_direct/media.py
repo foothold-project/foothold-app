@@ -235,7 +235,9 @@ class Source:
         self.deskew_cloud = None
         self.raw_scans = deque(maxlen=POSED_SCANS)  # (received, stamp, raw): 저수준 때 자세 붙여 쌓을 원시 판
         self.posed = {}       # stamp -> (odom xyz, (position, quaternion)) 또는 None (자세 없음 · 잘못된 판)
-        self.anchor = None    # (odom 자리, odom yaw - IMU yaw): 순정 odom 이 끊긴 뒤에도 같은 odom 틀로 잇는다
+        self.anchor = None    # (받은 시각, 자리, 틀 yaw - IMU yaw, 틀): 마지막 유효 자세. IMU 대체는 여기서 잇는다
+        self.lineage = None   # 마지막으로 보낸 odom 판의 틀 ('odom' 순정 틀 · 'lio' Point-LIO 틀 · 'imu' 원점 틀)
+        self.last_posed = None  # 마지막으로 보낸 자세 붙은 판의 가장 새 원시 판 stamp (같은 묶음을 다시 보내지 않게)
         self.lio_align = None  # (yaw, 이동): Point-LIO 틀 -> 순정 odom 틀. 순정 odom 을 본 적 없으면 Point-LIO 틀 그대로
         self.poses = Poses(now)
         self.last_odom_points = self.now()
@@ -244,6 +246,7 @@ class Source:
         self.last_cloud_stamp = -1
         self.seq = dict.fromkeys(('rgb', 'lidar', *uslam.TOPICS), 0)
         self.epoch = secrets.randbits(52)
+        self.lidar_epoch = self.epoch  # 라이다 판 틀이 이을 수 없게 바뀌면 새로 뽑아 웹 누적 (robot/epoch/frame) 을 새로 시작
         self.threads = []
         from foothold_agent.depth.source import Source as DepthSource
         self.depth_source = DepthSource(config, env, recorder=self.recorder,
@@ -289,7 +292,7 @@ class Source:
         with self.lock:
             self.seq[channel] += 1
             header.update(t=header['t'], version='media/1', robot=self.config.robot,
-                epoch=self.epoch, episode_id=None, channel=channel, seq=self.seq[channel],
+                epoch=self.lidar_epoch if channel == 'lidar' else self.epoch, episode_id=None, channel=channel, seq=self.seq[channel],
                 captured_at=(datetime.now(timezone.utc)-timedelta(seconds=age)).isoformat())
             self.latest[channel] = received, header, payload
 
@@ -448,6 +451,7 @@ class Source:
                 if pose is not None and 0 <= self.now()-received <= 1:
                     header, payload = points(data, max_points=self.max_points, frames=('odom',), edge_enabled=edges_enabled(self.env))
                     header.update(frame='odom', pose=media_pose(pose))
+                    self.enter('odom')
                     self.publish('lidar', received, (header, payload))
                     self.last_odom_points = self.now()
                     self.next_lidar_publish = self.next_lidar_deadline(started)
@@ -457,8 +461,11 @@ class Source:
         try:
             if self.now()-self.last_odom_points >= POSED_FALLBACK_S:
                 posed = self.posed_cloud()
+                if posed is not None and posed[3] == self.last_posed:
+                    return  # 새 원시 판이 없으면 같은 묶음을 새 판으로 세지 않는다
                 if posed is not None:
-                    xyz, received, pose = posed
+                    xyz, received, pose, self.last_posed, lineage = posed
+                    self.enter(lineage)
                     stride = max(1, math.ceil(len(xyz)/self.max_points))
                     self.publish('lidar', received, packed(xyz[::stride], truncated=stride > 1,
                         edge_enabled=edges_enabled(self.env), frame='odom', pose=media_pose((None, None, *pose))))
@@ -473,12 +480,22 @@ class Source:
         except (ValueError, TypeError, OverflowError):
             pass
 
+    def enter(self, lineage):
+        """이번 odom 판의 틀. 앞 판과 이을 수 없는 틀이면 라이다 epoch 를 새로 뽑는다 (웹이 옛 칸을 비우고 다시 쌓음)."""
+        if self.lineage is not None and lineage != self.lineage:
+            self.lidar_epoch = secrets.randbits(52)
+        self.lineage = lineage
+
+    def remember(self, received, position, quaternion, lineage):
+        """유효 자세 (순정 · Point-LIO) 를 IMU 대체의 출발점으로. 더 새 것만."""
+        attitude = self.poses.attitude(received)
+        if attitude is not None and (self.anchor is None or received >= self.anchor[0]):
+            self.anchor = received, position, yaw_of(quaternion) - yaw_of(attitude), lineage
+
     def remember_anchor(self):
         pose = self.poses.latest()
         if pose is not None:
-            attitude = self.poses.attitude(pose[0])
-            if attitude is not None:
-                self.anchor = pose[2], yaw_of(pose[3]) - yaw_of(attitude)
+            self.remember(pose[0], pose[2], pose[3], 'odom')
             lio = self.poses.lio_near(pose[0])
             if lio is not None:
                 yaw = yaw_of(pose[3]) - yaw_of(lio[3])
@@ -497,22 +514,26 @@ class Source:
         return (c*x-s*y+tx, s*x+c*y+ty, z+tz), multiply(yaw_quaternion(yaw), lio[3])
 
     def scan_pose(self, received, stamp):
-        """원시 판 하나의 odom 자세 (자리, w x y z). 순서: 순정 odom · sport, Point-LIO (원시 cloud + L2 IMU,
-        저수준에서도 섬), 몸 IMU 자세 + 마지막 odom 자리 (자리가 고정이라 걸으면 번진다). 모두 없으면 None."""
+        """원시 판 하나의 (자리, w x y z, 순위, 틀). 순위 0 순정 odom · sport, 1 Point-LIO (원시 cloud + L2 IMU,
+        저수준에서도 섬), 2 몸 IMU 자세 + 마지막 유효 자리 (자리가 고정이라 걸으면 번진다). 모두 없으면 None."""
         pose = self.poses.nearest(received, stamp)
         if pose is not None:
-            return pose[2], pose[3]
+            self.remember(received, pose[2], pose[3], 'odom')
+            return pose[2], pose[3], 0, 'odom'
         lio = self.lio_pose(received)
         if lio is not None:
-            return lio
+            lineage = 'odom' if self.lio_align is not None else 'lio'
+            self.remember(received, *lio, lineage)
+            return (*lio, 1, lineage)
         attitude = self.poses.attitude(received)
         if attitude is None:
             return None
-        position, offset = self.anchor if self.anchor is not None else ((0., 0., 0.), 0.)
-        return position, multiply(yaw_quaternion(offset), attitude)
+        _, position, offset, lineage = self.anchor if self.anchor is not None else (0., (0., 0., 0.), 0., 'imu')
+        return position, multiply(yaw_quaternion(offset), attitude), 2, lineage
 
     def posed_cloud(self):
-        """최근 POSED_WINDOW_S 안 원시 판들을 odom 에 옮겨 합친 (xyz, 가장 새 판 받은 시각, 그 자세) 또는 None."""
+        """최근 POSED_WINDOW_S 안 원시 판들을 odom 에 옮겨 합친 (xyz, 가장 새 판 받은 시각, 그 자세, 그 stamp, 틀)
+        또는 None. IMU 대체로 옮긴 판은 늦게 온 순정 · Point-LIO 자세가 있으면 다시 옮기고, 가장 새 판과 틀이 다른 판은 뺀다."""
         import numpy as np
         with self.lock:
             scans = list(self.raw_scans)
@@ -520,21 +541,29 @@ class Source:
         for received, stamp, raw in scans:
             if not 0 <= now-received <= POSED_WINDOW_S:
                 continue
-            if stamp not in self.posed:
+            old = self.posed.get(stamp, False)
+            if old is False or old is None or old[2] == 2:
                 pose = self.scan_pose(received, stamp)
-                try:
-                    self.posed[stamp] = None if pose is None else (odom_xyz(sensor_xyz(raw)[0], *pose), pose)
-                except (ValueError, TypeError, OverflowError):
+                if old not in (False, None) and (pose is None or pose[2] == 2):
+                    pose = None  # 더 나은 자세가 없으면 처음 옮긴 그대로
+                elif pose is None:
                     self.posed[stamp] = None
+                if pose is not None:
+                    try:
+                        self.posed[stamp] = (odom_xyz(sensor_xyz(raw)[0], pose[0], pose[1]),
+                                             (pose[0], pose[1]), pose[2], pose[3])
+                    except (ValueError, TypeError, OverflowError):
+                        self.posed[stamp] = None
             item = self.posed[stamp]
             if item is not None:
-                parts.append(item[0])
-                newest = received, item[1]
+                parts.append((item[0], item[3]))
+                newest = received, item[1], stamp, item[3]
         kept = {stamp for _, stamp, _ in scans}
         self.posed = {k: v for k, v in self.posed.items() if k in kept}
         if newest is None:
             return None
-        return np.concatenate(parts), newest[0], newest[1]
+        return (np.concatenate([xyz for xyz, lineage in parts if lineage == newest[3]]),
+                newest[0], newest[1], newest[2], newest[3])
 
     def lidar(self):
         subscribers = []
@@ -565,7 +594,8 @@ class Source:
                     lio = SlamSource(self.env)
                     if lio.configured and lio.pose_type == 'Odometry':
                         subscribers.append(self.channel.cloud_bus.subscribe(
-                            lio.odom_topic, partial(self.poses.point_lio, frame=lio.frame), pose_type='Odometry'))
+                            lio.odom_topic, partial(self.poses.point_lio, frame=lio.frame, child=lio.child_frame),
+                            pose_type='Odometry'))
                 except Exception:
                     pass  # Point-LIO 가 없으면 몸 IMU 자세로
             while not self.closing.wait(.02) and self.enabled():

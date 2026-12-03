@@ -73,10 +73,11 @@ class Poses:
         except (AttributeError, TypeError, ValueError, OverflowError):
             pass
 
-    def point_lio(self, message, frame):
-        """Point-LIO Odometry (L2 IMU 몸 틀) -> 로봇 몸 (base) 자세로 담는다. frame 은 설치 설정의 world frame."""
+    def point_lio(self, message, frame, child=''):
+        """Point-LIO Odometry (L2 IMU 몸 틀) -> 로봇 몸 (base) 자세로 담는다. frame · child 는 설치 설정
+        (slam_source 와 같은 대조: child 를 설정했으면 child_frame_id 도 같아야 한다)."""
         try:
-            if not frame or message.header.frame_id != frame:
+            if not frame or message.header.frame_id != frame or (child and message.child_frame_id != child):
                 return
             p, q = message.pose.pose.position, message.pose.pose.orientation
             q = (q.w, q.x, q.y, q.z)
