@@ -548,7 +548,7 @@ export const EN: Record<string, string> = {
   '임무 추가': 'Add mission', '시뮬 돌리기': 'Run in sim',
   '위': 'Up', '아래': 'Down', '왼쪽': 'Left', '오른쪽': 'Right', '이동': 'Move', '제자리 돌기': 'Turn in place',
   'Shift + 1 ~ 4 걷기 모드': 'Shift + 1 ~ 4 walking mode', '앞': 'Fwd', '뒤': 'Back', '옆': 'Side',
-  '돌며 앞': 'Turn + fwd', '걷기 모드 바꾸기': 'Change walking mode', '이 로봇에서 지금 쓸 수 없는 모드입니다.': 'This mode is not available on this robot now.', '로봇 연결 방법': 'How to connect a robot', '로봇 없음': 'No robots',
+  '돌며 앞': 'Turn + fwd', '걷기 모드 바꾸기': 'Change walking mode', '가스 측정': 'Gas measurement', '상위': 'Upper tier', '이 로봇에서 지금 쓸 수 없는 모드입니다.': 'This mode is not available on this robot now.', '로봇 연결 방법': 'How to connect a robot', '로봇 없음': 'No robots',
   '등록된 로봇이 없습니다': 'No robots registered', '시뮬 탭 열기': 'Open Sim tab', '담당 로봇이 없습니다': 'You own no robots', '+ 새 로봇 추가': '+ Add new robot', '로봇 종류': 'Robot type', '다음': 'Next',
   '시뮬 · 현장 모름': 'Sim · site unknown', '모름': 'Unknown', '풀림': 'Released',
   '상태 번호 모름': 'Status code unknown', '상태 번호 0(정상 범위)': 'Status code 0 (normal)', '상태 번호': 'Status code', '로봇 상세': 'Robot details', '잠금': 'Latch', '장치 문제:': 'Device issues:', '자세': 'Pose', '폰 경유': 'Via phone',

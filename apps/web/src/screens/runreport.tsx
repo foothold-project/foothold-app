@@ -38,9 +38,18 @@ export function stops(evs: Ev[]): Stop[] {
 export const result = (r?: Stop['results']) => {
   if (!r) return '결과 기록 없음';
   if (r.mode !== 'EXECUTED') return '표시만 · 실행 단계 없음';
-  const all = r.steps ?? [], bad = all.filter((x) => x.status === 'FAILED');
-  return bad.length ? `단계 ${all.length} 개 중 ${bad.length} 개 실패 · ${bad[0].failure_reason || bad[0].failure_code || '까닭 없음'}` : `단계 ${all.length} 개 마침`;
+  const all = r.steps ?? [], bad = all.filter((x) => x.status === 'FAILED'), g = gasText(all);
+  return (bad.length ? `단계 ${all.length} 개 중 ${bad.length} 개 실패 · ${bad[0].failure_reason || bad[0].failure_code || '까닭 없음'}` : `단계 ${all.length} 개 마침`) + (g ? ` · ${g}` : '');
 };
+/** 가스 측정 결과(GAS_MEASURE · 상위 · 가상 값, 서버 GasReading): 「가스 상위 · 가상 값 정상 · O2 20.9 % · CO 3 ppm …」. 판정 창 평균, 없으면 빈 글 */
+type GasReading = { virtual?: boolean; level?: 'NORMAL' | 'WARN' | 'DANGER'; channels?: { gas: string; unit: string; avg: number }[] };
+const GAS_LEVEL = { NORMAL: '정상', WARN: '주의', DANGER: '위험' } as const;
+export function gasText(steps: readonly RunStepResult[]): string {
+  const g = steps.map((x) => (x as { gas?: GasReading | null }).gas).find((x) => x && x.level);
+  if (!g?.level) return '';
+  const v = (g.channels ?? []).map((c) => `${c.gas} ${Number.isInteger(c.avg) ? c.avg : c.avg.toFixed(c.avg < 1 ? 2 : 1)} ${c.unit}`).join(' · ');
+  return `가스 상위 · 가상 값 ${GAS_LEVEL[g.level]}${v ? ` · ${v}` : ''}`;
+}
 
 /** 한 실행의 머리(GET /runs/{id}/history) · 사건(GET /events?run_id) 받기 · 다시 받기 */
 export function useRun(id: string, cancel?: AbortSignal) {
