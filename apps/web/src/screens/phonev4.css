@@ -313,7 +313,8 @@
 .proto.light .p4-isle{background:rgba(255,255,255,.96);color:#1F2421;box-shadow:0 10px 26px rgba(31,36,33,.16)}
 .proto.light .p4-isle .ib{background:#1F2421;color:#fff}
 
-.p4-grid.more{overflow-y:auto;grid-auto-rows:calc((100dvh - 52px) / 2)}
+.p4-grid.more{padding-bottom:56px}   /* 쪽 넘김 한 줄 자리(칸 아래 가운데) · 안쪽 스크롤 없음(다듬기 46) */
+.p4 .turn{bottom:8px}.p4 .turn>button.btns{border:1px solid var(--line);background:var(--sf);color:var(--ink);font-weight:800}.p4 .turn>button.btns:disabled{opacity:.4}
 /* 설정 계정(시안 set1): 이름 칸 + 「이름 저장」 한 줄 · 비밀번호 칸 셋 한 줄 */
 .p4-set section[aria-label="내 정보"]>form:first-of-type{display:grid;grid-template-columns:1fr auto;align-items:end;gap:12px}
 .p4-set section[aria-label="내 정보"]>form:first-of-type .fh-row{margin:0}

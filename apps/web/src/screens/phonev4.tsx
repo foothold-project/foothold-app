@@ -16,6 +16,7 @@ import { seqLines, type SeqLine } from './readycheck';
 import { floorsOf, useTree } from './mapbase';
 import { useRender } from './u7/renders';
 import type { TabId } from '../menu';
+import { Turn } from './pageturn';
 import './phonev4.css';
 
 const Ic = ({ s = 18, children }: { s?: number; children: ReactNode }) => <svg className="p4-ic" viewBox="0 0 24 24" style={{ width: s, height: s }} aria-hidden="true">{children}</svg>;
@@ -131,17 +132,22 @@ export function PhoneHome({ user, roleName, robots, robot, go, logout, cancel, l
 }
 
 /** 로봇 대시보드(시안 robots): 내 로봇이 한 화면에 · 칸을 누르면 고름 · 「조종」 = 출발 전 점검 → 조종 · 「+ 로봇 등록」 = 등록 연결 페이지 */
+/** 폰 내 로봇 한 쪽 = 시안 3 × 2 */
+export const ROBOT_PER = 6;
 export function PhoneRobots({ user, robots, picked, pick, go, refresh, scan, light, canAdd }: { user: User; robots: Robot[]; picked?: string; pick: (id: string) => void;
   go: (t: TabId, id?: string) => void; refresh: () => void; scan: (r: Robot) => void; light: boolean; canAdd: boolean }) {
   useRt();
   // 시안은 여섯 대(3 × 2). 그보다 많아도 칸 크기는 시안 그대로(한 줄 3 대 · 한 화면 두 줄) 두고 아래로 넘김(mai 09:05 2 항: 이름 · 상태 · 배터리 · 설명이 다 보이게)
-  const more = robots.length > 6, on = robots.filter((r) => r.online).length, cols = robots.length <= 4 ? 2 : 3, rows = Math.max(1, Math.ceil(robots.length / cols));
+  // 6 대 넘으면 안쪽 스크롤 대신 한 쪽 3 × 2 + 칸 아래 가운데 쪽 넘김(스크롤바 금지 · 쪽 넘김 아래 가운데 12/03 22:30 · FIX-LIST 다듬기 46 · MB61)
+  const more = robots.length > ROBOT_PER, on = robots.filter((r) => r.online).length, cols = robots.length <= 4 ? 2 : 3;
+  const pages = Math.ceil(robots.length / ROBOT_PER), [pg, setPg] = useState(0), at = Math.min(pg, Math.max(0, pages - 1));
+  const shown = more ? robots.slice(at * ROBOT_PER, at * ROBOT_PER + ROBOT_PER) : robots, rows = more ? 2 : Math.max(1, Math.ceil(robots.length / cols));
   return <section className={`p4 p4-robots${light ? ' L' : ' D'}`} aria-label="내 로봇" data-p4="robots">
     <P4Head back={() => go('home')} title={<><h1>내 로봇</h1><span className="p4-mu p4-cnt">{robots.length}</span></>}
       right={<><span className="p4-row p4-mu p4-legend"><span className="p4-row"><span className="p4-dot" />연결 {on}</span>{robots.length > on && <span className="p4-row"><span className="p4-dot off" />연결 전 {robots.length - on}</span>}</span>
         {canAdd && <button type="button" className="p4-btnp p4-hbp" onClick={() => go('fleet', 'add')} data-pair-start data-robot-connect><Ic s={16}>{P4I.plus}</Ic>로봇 등록</button>}</>} />
-    <div className={`p4-body p4-grid${more ? ' more' : ''}`} style={{ gridTemplateColumns: `repeat(${cols},1fr)`, gridTemplateRows: more ? undefined : `repeat(${rows},minmax(120px,1fr))` }}>
-      {robots.map((r, i) => {
+    <div className={`p4-body p4-grid${more ? ' more' : ''}`} style={{ gridTemplateColumns: `repeat(${cols},1fr)`, gridTemplateRows: `repeat(${rows},minmax(120px,1fr))` }} data-p4-page={more ? at : undefined}>
+      {shown.map((r, i) => {
         const st = botState(r, user.id), off = !r.online, sel = r.id === picked, real = robotKind(r) === 'real';
         return <div key={r.id} className={`p4-bot${sel ? ' sel' : ''}${i % cols < cols - 1 ? ' br' : ''}${i < (rows - 1) * cols ? ' bb' : ''}`} data-p4-bot={r.id}>
           <button type="button" className="p4-botpick" aria-pressed={sel} aria-label={`${r.name} 고르기`} onClick={() => pick(r.id)}><img src={P4_ROBOT} alt="" className={off ? 'off' : undefined} /></button>
@@ -160,6 +166,7 @@ export function PhoneRobots({ user, robots, picked, pick, go, refresh, scan, lig
           </div>
         </div>;
       })}
+      {more && <Turn at={at} pages={pages} go={setPg} label="내 로봇" />}
     </div>
   </section>;
 }
