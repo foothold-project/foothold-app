@@ -31,3 +31,14 @@ describe('stopLabel (팀장 22:30 그림 264)', () => {
     expect(stopLabel(null, 5)).toBe('지점 5');
   });
 });
+
+describe('foldPage 날짜 줄 (12/03 시안 unit5)', () => {
+  const d = (id: string, day: string): Ev => ({ id, at: `2026-11-${day}T03:00:00Z`, code: 'X', message: id, severity: 'INFO', category: 'RUN' } as unknown as Ev);
+  it('날짜가 줄마다 바뀌면 칸(728 px)에 드는 5 줄만 · 다음 쪽은 여섯째부터', () => {
+    const r = foldPage(['10', '11', '12', '13', '14', '15', '16'].map((x) => d(`e${x}`, x)), 6, 728);
+    expect(r.list).toHaveLength(5); expect(r.used).toBe(5);   // 5 × 96 + 5 × 40 = 680 ≤ 728 · 6 줄이면 816
+  });
+  it('같은 날이면 6 줄 그대로', () => {
+    expect(foldPage(['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((x) => d(x, '10')), 6, 728).list).toHaveLength(6);
+  });
+});

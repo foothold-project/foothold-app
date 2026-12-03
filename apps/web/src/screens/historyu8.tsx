@@ -116,16 +116,19 @@ export function foldNoise(list: Ev[]) {
 }
 /** 한 쪽 묶기: 받은 사건(최신순)을 foldNoise 처럼 묶되 앞 rows 줄만 쓴다. used = 그 줄들에 쓴 원래 사건 수(다음 쪽이 여기서 시작),
  *  묶음 「외 N 건」 은 used 안의 것만 센다(다음 쪽 사건을 미리 세지 않음) */
-export function foldPage(list: Ev[], rows: number) {
+/** room = 줄 칸 높이(px): 날짜 줄(40 px)이 몇 개 끼든 줄(96 px)과 합이 칸 안에 들 만큼만 담는다(12/03 시안 unit5 「날짜 줄 셋이면 6 줄」 · 마지막 줄이 잘리지 않게) */
+export function foldPage(list: Ev[], rows: number, room = Infinity) {
   const out: Ev[] = [], more = new Map<string, number>(), head = new Map<string, string>();
-  let used = 0;
+  let used = 0, days = 0, last = '';
   for (const e of list) {
     const kind = NOISE[e.code ?? ''], who = kind === 'link' ? e.robot_id : e.user_id ?? e.robot_id;
     const key = kind && who ? `${kind}:${who}:${dayOf(stamp(e)).key}` : '', first = key ? head.get(key) : undefined;
     if (first) { more.set(first, (more.get(first) ?? 0) + 1); used++; continue; }
     if (out.length >= rows) break;
+    const d = dayOf(stamp(e)).key, nd = days + (d !== last ? 1 : 0);
+    if (out.length && (out.length + 1) * 96 + nd * 40 > room) break;
     if (key) head.set(key, e.id);
-    out.push(e); used++;
+    out.push(e); used++; days = nd; last = d;
   }
   return { list: out, more, used };
 }
@@ -267,12 +270,12 @@ export function HistoryU8(c: HistoryCtx) {
   const [search, setSearch] = useState('');
   // 한 쪽 = 줄 칸 높이를 재어 드는 줄 수(줄 96 px · 날짜 줄 40 px 둘까지 · 팀장 22:30 그림 242 「한 쪽에 한 줄」). 잦은 연결 · 로그인 묶기(외 N 건)를 지키면서 줄을 채우려고
   // 한 쪽에 ROWS × 4 건을 서버 offset 으로 받아 묶은 뒤 앞 ROWS 줄만 쓰고, 다음 쪽은 이 쪽에서 실제로 쓴 원래 사건 뒤부터 받는다(쪽 시작 offset 을 기억).
-  const rowsEl = useRef<HTMLDivElement>(null), [ROWS, setRows] = useState(() => Math.max(1, pageRows() - 1));
+  const rowsEl = useRef<HTMLDivElement>(null), [ROWS, setRows] = useState(() => Math.max(1, pageRows() - 1)), [room, setRoom] = useState(Infinity);
   const settled = useRef(false);   // 받는 중에는 재지 않음(받는 중 글 · 수 글이 칸 높이를 바꿔 줄 수가 6 ↔ 7 로 오가며 다시 받기를 되풀이했음 · 22:47 격리 스택)
   useEffect(() => {
     const el = rowsEl.current;
     if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    const fit = () => { const h = el.clientHeight; if (h > 0 && settled.current) setRows(Math.max(1, Math.floor((h - 8 - 80) / 96))); };
+    const fit = () => { const h = el.clientHeight; if (h > 0 && settled.current) { setRows(Math.max(1, Math.floor((h - 8 - 80) / 96))); setRoom(h - 8); } };
     const o = new ResizeObserver(fit); o.observe(el); fit();
     return () => o.disconnect();
   });
@@ -282,7 +285,7 @@ export function HistoryU8(c: HistoryCtx) {
   const ev = useEvents(f, c.cancel, LIMIT, false, pg, start);
   // 「재생 가능한 클립만」(#26): 서버가 has_clip 을 모르면(8830 · 전부 돌려줌) 영상이 있는 사건만 화면이 거른다(서버 has_clip 과 같은 표지)
   settled.current = !ev.busy;
-  const folded = foldPage(f.clips ? ev.items.filter(playable) : ev.items, ROWS), items = folded.list;
+  const folded = foldPage(f.clips ? ev.items.filter(playable) : ev.items, ROWS, room), items = folded.list;
   const used = f.clips ? ev.items.length : folded.used, after = start + used;
   // 「클립 요청됨 · 영상 미생성」 줄: 서버가 클립을 다 쓰면 줄이 바뀌게 3 초마다 다시 읽음 (방금 사건만 · 2 분)
   const coming = !ev.busy && ev.items.some((x) => clipComing(x));
