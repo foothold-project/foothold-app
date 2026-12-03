@@ -16,9 +16,12 @@ import { KindIcon } from '../u4/kindicon';
 import { mapName, placeLabel } from '../u7/map-names';
 import { renderList, useRender } from '../u7/renders';
 import { LidarMap } from '../../lidarmap';
+import { Turn } from '../pageturn';
 import type { DriveFeed } from '../../drivemedia';
 
 type Catalogue = { catalog: SimCatalog; robots: SimRobotList };
+/** 지도 카드 한 쪽 = 3 열 한 줄(칸 높이에 온전히 들어가는 수 · 1920×1080 실측 172 px 칸에 카드 한 줄 + 쪽 넘김) */
+const MAP_PER = 3;
 type Spawn = NonNullable<SimStartRequest['spawn_floor_id']>;
 /** 출발점(서버 단위 1 · 3a320b07): 기본(start 를 보내지 않음) · 띄울 층 승인 지도의 지점 · 지도에서 찍은 x · y(그 층 지도 좌표 m) */
 export type StartChoice = { kind: 'default' } | { kind: 'waypoint'; id: string } | { kind: 'xy'; x: string; y: string };
@@ -141,6 +144,7 @@ export function SimAdd({ close, done, cancel, names = [], tidy }: {
   const [limited, setLimited] = useState('');
   const [startPick, setStartPick] = useState(''), [xs, setXs] = useState(''), [ys, setYs] = useState('');
   const [env, setEnv] = useState<SimEnv | ''>('');
+  const [mapPage, setMapPage] = useState(0);   // 지도 카드 쪽(한 쪽 = 칸에 온전히 들어가는 한 줄 MAP_PER 장)
   const envWhy = useId(), makeWhy = useId(), mapLockedWhy = useId();
   const [board, setBoard] = useState<{ id: string; v?: MapVersion; why?: string } | null>(null);
   const [image, setImage] = useState<{ id: string; loaded: boolean } | null>(null);
@@ -359,16 +363,21 @@ export function SimAdd({ close, done, cancel, names = [], tidy }: {
             {env === 'empty' ? <span className="addf-map-lidar" aria-hidden="true" data-sim-empty-lidar><LidarMap feed={NO_POINTS} empty="" small /></span> : <SimMapThumb id={floor?.map_version_id} load={loadVersion} world={world.id} />}
             <span>{env === 'empty' ? ENVS[0].label : titleOf(world, floor)}</span></button></div></div>}
         {!env && (sites.length > 0 || lockedMaps.length > 0) && <div className="addf-field" data-sim-maps><span className="addf-lab">지도</span>
-          <div className="addf-maps" role="group" aria-label="지도">{sites.map((w) => {
+          {(() => { const cards = [...sites.map((w) => {
             const thumb = previewFloor(w)?.map_version_id;
             const label = titleOf(w, site?.id === w.id ? floor : undefined);
             return <button key={w.id} type="button" className="addf-map" title={label} aria-pressed={site?.id === w.id} disabled={locked} data-sim-map={w.id} onClick={() => pickSite(w.id)}>
               <SimMapThumb id={thumb} load={loadVersion} />
               <span>{label}</span></button>;
-          })}{lockedMaps.map((p) => { const label = shown(p.building.name);
+          }), ...lockedMaps.map((p) => { const label = shown(p.building.name);
             return <button key={p.building.id} type="button" className="addf-map" title={label} aria-pressed={false} disabled aria-describedby={mapLockedWhy} data-sim-map-locked={p.building.sim_world_id ?? ''}>
               <SimMapThumb id={p.floor.approved_version_id ?? undefined} load={loadVersion} />
-              <span>{label}</span></button>; })}</div>
+              <span>{label}</span></button>; })];
+            // 스크롤바 금지(22:30 공통 지시): 한 쪽에 한 줄(MAP_PER 장)만, 넘김은 목록 아래 가운데 · 앱 공통 쪽 넘김(Turn)
+            const pages = Math.max(1, Math.ceil(cards.length / MAP_PER)), at = Math.min(mapPage, pages - 1);
+            return <div className={pages > 1 ? 'addf-maps-pg turn-box' : 'addf-maps-pg'} data-sim-map-pages={pages}>
+              <div className="addf-maps" role="group" aria-label="지도">{cards.slice(at * MAP_PER, at * MAP_PER + MAP_PER)}</div>
+              {pages > 1 && <Turn at={at} pages={pages} go={setMapPage} label="지도 목록" box />}</div>; })()}
           {lockedMaps.length > 0 && <small id={mapLockedWhy} data-sim-map-locked-why>{MAP_LOCKED}</small>}</div>}
         <label className="addf-field" data-sim-name><span className="addf-lab">이름</span>
           <input className="addf-inp addf-name" name="name" maxLength={NAME_MAX} value={name} placeholder={nextK(names)} autoComplete="off" disabled={locked} onChange={(e) => { setName(e.target.value); setMessage(''); }} />

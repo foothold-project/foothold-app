@@ -445,6 +445,7 @@ function Filters({ c, f, set, scope, date }: { c: HistoryCtx; f: Filter; set: (p
 }
 
 /** 예행 보고서 쪽(팀장 22:30 그림 244 · 승인 u15_3 보고서 흐름): 목록과 따로. 왼쪽 위 「목록으로」 는 사건 자세히(#n-back)와 같은 자리 · 같은 단추.
+ *  .pane.flt 는 .pane.side 보다 안쪽 여백이 2 px 커서 단추만 2 px 당겨 사건 자세히와 같은 화면 좌표(45, 107)에 둔다(Codex 실측 · mai 01:30).
  *  보고서 몸통은 예전 임무 묶음 아래 칸(missionreport ReportPanel)을 쪽 높이 그대로 쓴다: 가장 최근 임무 실행이 있으면 예행 | 실제 맞대기, 없으면 오늘 예행 보고서 */
 function ReportPage({ kind, c, n, runEv, busy, want, go, exp }: { kind: 'report' | 'run'; c: HistoryCtx; n: Names; runEv: Ev | null; busy: boolean; want: string | null;
   go: (at: 'list' | 'report' | 'run') => void; exp: { go: () => void; busy: boolean; note?: string } }) {
@@ -453,7 +454,7 @@ function ReportPage({ kind, c, n, runEv, busy, want, go, exp }: { kind: 'report'
   const nav: ['list' | 'report' | 'run', string, ReactNode][] = [['list', '사건 목록', IC.grid], ['report', '예행 보고서', IC.fileCheck], ['run', '임무 보고서', IC.task]];
   return <div className="u8-report" data-report-page={kind}>
     <aside className="pane flt" aria-label="기록 쪽"><div className="row" style={{ gap: '10px', padding: '0 8px 12px' }}>
-      <button type="button" className="btns" id="n-back" aria-label="목록으로" style={{ height: '38px', width: '38px', borderRadius: '12px' }} onClick={back}><Ic d={IC.back} s={18} /></button><span className="ttl">기록</span></div>
+      <button type="button" className="btns" id="n-back" aria-label="목록으로" style={{ height: '38px', width: '38px', borderRadius: '12px', position: 'relative', left: '-2px', top: '-2px' }} onClick={back}><Ic d={IC.back} s={18} /></button><span className="ttl">기록</span></div>
       <div role="group" aria-label="기록 쪽">{nav.map(([k, t, ic]) =>
         <button key={k} type="button" className={`cat${k === kind ? ' on' : ''}`} aria-pressed={k === kind} onClick={() => go(k)}><Ic d={ic} s={19} />{t}<b /></button>)}</div>
     </aside>

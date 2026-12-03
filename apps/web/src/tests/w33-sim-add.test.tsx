@@ -128,6 +128,17 @@ describe('W33 시뮬 로봇 만들기', () => {
     expect(document.querySelectorAll('[data-sim-map]').length).toBe(1);
   });
 
+  it('지도 카드는 스크롤 없이 한 쪽 한 줄(3 장) · 넘김은 목록 아래 가운데 앱 공통 쪽 넘김(22:30 공통 지시 · mai 01:30 반려)', async () => {
+    await open(['w1', 'w2', 'w3', 'w4', 'w5'].map((id) => world(id, `mv-${id}`)));
+    const ids = () => [...document.querySelectorAll('[data-sim-map]')].map((card) => card.getAttribute('data-sim-map'));
+    expect(ids()).toEqual(['w1', 'w2', 'w3']);
+    const pg = find('[data-sim-map-pages]')!;
+    expect(pg.querySelector('.turn.box [data-page]')?.textContent).toBe('1 / 2');
+    await click('[aria-label="지도 목록 다음 쪽"]');
+    expect(ids()).toEqual(['w4', 'w5']);
+    expect(find('[data-sim-map-pages] .turn.box [data-page]')?.textContent).toBe('2 / 2');
+  });
+
   it('등록된 이름을 카드에 표시하고 승인 지도만으로 시작 가능한 세계를 늘리지 않는다', async () => {
     const mapped = { ...SITE, map_id: 'building', name: 'factory (MuJoCo)' };
     await open([mapped], [], ['s1'], { items: [{ id: 'site', name: '시뮬 월드', buildings: [
