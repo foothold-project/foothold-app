@@ -51,6 +51,22 @@ export const gaitShown = (s: { connection?: string | null; gait?: { gait?: GaitN
   if (g) { lastGait.set(id, g); return g; }
   return lastGait.get(id) ?? null;
 };
+/** 팀장 15:29 「START 칩 늦음」: 저수준(control LOWLEVEL)으로 넘어가 일어서는 동안(로봇 자세 TRANSITIONING · 모드 보고 없음)은
+ *  실행기가 정책을 확정(POLICY_START, 일어서기 약 3.5 초)하기 전이라 모드 보고가 비어 있다. 그동안 「모름」 · 앞 순정 모드 대신
+ *  「START 준비 중」(gaitEntering = 'start'). 이미 START · AME-2 를 보이던 로봇(저수준 안 자세 바뀜 · 순정으로 돌려주는 중)은 그 값 그대로 */
+export const gaitEntering = (s: { connection?: string | null; control?: string | null; gait?: { gait?: GaitName | null } | null; posture?: { state?: string | null } | null } | null | undefined, id?: string): GaitName | null => {
+  if (s?.connection !== 'ONLINE' || s.control !== 'LOWLEVEL' || s.gait?.gait || s.posture?.state !== 'TRANSITIONING') return null;
+  const last = id == null ? undefined : lastGait.get(id);
+  return last === 'start' || last === 'ame2' ? null : 'start';
+};
+export const GAIT_ENTERING = (g: GaitName) => `${NAME[g]} 준비 중`;
+/** 칩 글: 준비 중이면 「START 준비 중」, 아니면 gaitShown 의 모드 이름 · 「모름」 */
+export const gaitText = (s: Parameters<typeof gaitEntering>[0], id?: string) => {
+  const e = gaitEntering(s, id);
+  if (e) return GAIT_ENTERING(e);
+  const g = gaitShown(s, id);
+  return g ? NAME[g] : GAIT_UNKNOWN;
+};
 /** 시험용: 기억한 마지막 모드를 지움 */
 export const forgetGaits = () => lastGait.clear();
 export const GAIT_KEYS = 'Shift+1~4 걷기 모드 (Classic · Sports · START · AME-2)';
@@ -140,7 +156,7 @@ export function useGait(id: string, moving: () => boolean, real: boolean, confir
   const busy = ask ? `${NAME[ask.g]} 모드로 바꾸는 중…${step ? ` ${step}` : ''}` : '';
   const offs = avail ? GAITS.filter((x) => off(x.g)).map((x) => x.name) : [];
   const row = mine && <div className="fh-row gait-row" role="group" aria-label="걷기 모드" data-gait-row>
-    <span className="lbl">걷기 모드 · 지금 {(() => { const g = gaitShown(s, id); return g ? NAME[g] : GAIT_UNKNOWN; })()}</span>
+    <span className="lbl">걷기 모드 · 지금 {gaitText(s, id)}</span>
     {GAITS.map((x) => <button key={x.g} type="button" className="btn" data-gait={x.g} aria-pressed={cur === x.g} aria-disabled={off(x.g) || !!ask || scan}
       onClick={() => (scan ? undefined : confirm ? confirm(x.g) : press(x.g))}>{x.name}<small className="mono">Shift+{x.n}</small></button>)}
     {offs.length > 0 && <span className="lbl" data-gait-off style={{ flexBasis: '100%' }}>{offs.join(' · ')}: 이 로봇에서 지금 쓸 수 없음</span>}

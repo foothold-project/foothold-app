@@ -31,7 +31,7 @@ import { WebRtcCamera } from '../../cameraWebrtc';
 import { ZERO_HOLD_MS } from '../../fleetunlock';
 import { DriveView, FeedNone, KEY as DRIVE_KEY, MEAS_VY, POSE_WAIT_MS, POSTURE_HALTED, SD_NOTE, canDrive, keepDrive, measLine, measLog, postureHalted, refusedText, stopConfirmed, stopLine, tokStick, useServerDrive, type Tok } from '../../serverdrive';
 import { useTuneSettings } from '../../phone';
-import { GAITS, GAIT_UNKNOWN, NO_GAIT, gaitShown, controlText, gaitKey } from '../../gait';
+import { GAITS, GAIT_UNKNOWN, NO_GAIT, gaitShown, gaitEntering, GAIT_ENTERING, controlText, gaitKey } from '../../gait';
 import { keyCode } from '../../padkeys';
 import { field } from '../../simdrive';
 import { FeedDot, LidarMap } from '../../lidarmap';
@@ -1357,7 +1357,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 모형 자세(12/03 팀장 04:58): 관제 타일 · 큰 보기와 같은 추적기의 마지막 받은 자세. 묵어도(fresh 아님) 선 자세로 되돌리지 않음 · 끊김은 섬 「신호 약함」 으로만
   const shown = poseLast(r.id);
   const pose = go2Pose(s, fresh), att = attOf(s, fresh), temps = go2Temps(s, fresh, s ? (now - l.stateAt) / 1000 : 0);
-  const gaitNow = live ? gaitShown(s, r.id) : null, modeName = gaitNow ? GAITS.find((x) => x.g === gaitNow)?.name : null, mode = modeName ?? GAIT_UNKNOWN;
+  const entering = live ? gaitEntering(s, r.id) : null;   // 저수준으로 일어서는 3.5 초: 「START 준비 중」(팀장 15:29 · gait.tsx gaitEntering)
+  const gaitNow = live ? gaitShown(s, r.id) : null, modeName = entering ? GAIT_ENTERING(entering) : gaitNow ? GAITS.find((x) => x.g === gaitNow)?.name : null, mode = modeName ?? GAIT_UNKNOWN;
   // 칩 덧글: 다리 쥔 쪽(control)을 알면 그 값(순정 · 저수준), 모르면 비움(「Classic · 모드 확인 못 함」 · 「모름 · 모드 확인 못 함」 처럼 같은 말 두 번이 되지 않게 · GUARD eb38dd29 nit · GUARD bf53a6ee W120)
   const ctl = live ? s?.control : null, ctlNote = ctl === 'FACTORY' || ctl === 'LOWLEVEL' ? controlText(ctl, gaitNow) : '';   // 걷기 모드(gaitShown: 연결 중 로봇이 보고한 값만 · 보고 없음 · 끊김 = 「모름」 · 지어내지 않음 · W115 · app-lx 23:57) · Shift+1~4 는 useServerDrive
   const tune = useTuneSettings(), keyPos = tokStick(d.on ? (d.on.split('+') as Tok[]) : [], tune, !!d.sim);   // 누른 키 → 화면 손잡이 자리(보내는 식과 같은 teleop keyStick)
@@ -1664,7 +1665,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const bodyAge = live && !sim ? bodyLostAge(s) : null, bodyLost = bodyAge != null;
   const linkMain = cut ? '' : sim && online ? '시뮬' : bodyLost ? BODY_LOST : online ? '연결' : r.online ? '연결 중' : '끊김', linkSub = cut ? '' : sim && online ? '서버 계산' : bodyLost ? bodyLostLine(bodyAge) : ms;
   // W124(mai 01:39): 값이 없으면 값 자리 회색 「없음」(모드 = 「모름」) 하나 · 둘째 줄(덧말)은 비움. 「없음 배터리」 · 「없음 최고 관절 온도」 처럼 두 말이 되지 않게
-  const modeNone = !modeName, modeSub = modeNone ? '' : noGait ? '바꿀 수 있는 모드 없음' : ctlNote.includes(mode) ? '' : ctlNote;   // W181: 「START · 저수준 (START)」 = 모드 이름 두 번 → 한 번
+  const modeNone = !modeName, modeSub = modeNone || entering ? '' : noGait ? '바꿀 수 있는 모드 없음' : ctlNote.includes(mode) ? '' : ctlNote;   // W181: 「START · 저수준 (START)」 = 모드 이름 두 번 → 한 번
   // W186: 배터리 주의 · 경고 = 서버 attention(BATTERY_LOW · BATTERY_CRITICAL · 조직 문턱 규칙). 옛 화면은 이 칸에서 attention 을 읽지 않았고 상태 글(robotStatus)은 정지 잠금이 먼저라 0 % 도 말이 없었음
   const batTone = r.attention?.includes('BATTERY_CRITICAL') ? 'bad' as const : r.attention?.includes('BATTERY_LOW') ? 'warn' as const : undefined;
   const batOn = r.unknown !== 'summary' && soc != null, batMain = batOn ? `${batPct(soc!)} %` : r.unknown === 'summary' ? '확인 안 됨' : EMPTY, batSub = !batOn ? '' : batTone ? BAT_WORD[batTone] : sim ? '시뮬' : av?.charging ? '충전 중' : left != null ? `약 ${left} 분` : '';
