@@ -527,3 +527,29 @@ def test_lease_release_never_sends_stopmove_to_a_settled_lying_robot():
         now.value += STOP_RETRY_S / 2
     assert ('StopMove', ()) not in normal.calls + emergency.calls
     assert ('Move', ZERO) not in normal.calls + emergency.calls
+
+
+def test_settled_lying_1001_is_not_reported_as_handset_use():
+    """Go2 X 12/03 22:52~23:05: 엎드려 1001 이 이어지는 동안 리모컨을 안 만졌는데 (wireless_remote 0) 장치 줄이
+    「리모컨 동작 중이라 …」 로 나가 웹이 「리모컨으로 조종 중입니다」 를 띄웠다. 쉬는 자세의 상태값만으로는 리모컨이라
+    말하지 않는다 (움직임은 그대로 막힘). 막대를 쥐면 다시 리모컨 줄이다."""
+    now, sink, normal, emergency, session, client, _, frame = rig()
+    normal.calls.clear()
+    for seq in range(100, 125):
+        now.value += .05
+        sample(session.feedback, client, seq, error_code=1001, mode=0, body_height=.07)
+        frame('cmd', seq=seq, lease_id='fake-lease', axes=[1.5, 0., 0.])
+        sink.drain()
+        sink.check_watchdog()
+    assert sink._posture_sample()['state'] == 'LYING'
+    assert not [v for name, v in normal.calls if name == 'Move' and v != ZERO]
+    labels = [d['label'] for d in session._state()['devices_changed'] if d['key'] == 'go2-drive-input']
+    assert labels and not any(label.startswith('리모컨') for label in labels), labels
+    message = low(125)
+    message.wireless_remote = bytes(4) + __import__('struct').pack('<f', .8) + bytes(32)
+    now.value += .05
+    session.feedback.lowstate(message)
+    session.feedback.sportmodestate(sport(125, error_code=1001, mode=0, body_height=.07))
+    session.feedback.consume(client)
+    labels = [d['label'] for d in session._state()['devices_changed'] if d['key'] == 'go2-drive-input']
+    assert any(label.startswith('리모컨') for label in labels), labels
