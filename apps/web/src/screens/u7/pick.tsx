@@ -535,7 +535,8 @@ function Manage({ t, lang, vers, ed, cancel, onRestore, sel, pick }: { t: Return
   const inline = (k: PK) => edit && <form className="row u7-inline" onSubmit={save} noValidate aria-label="이름 바꾸기" data-inline-edit={edit.id}
     onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setEdit(null); setWhy(null); } }}>
     <input className="inp" aria-label="이름" maxLength={128} value={edit.name} autoFocus disabled={busy} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
-    {k === 'floors' && <input className="inp u7-inline-level" aria-label="층 번호" inputMode="numeric" maxLength={6} value={edit.level} disabled={busy} onChange={(e) => setEdit({ ...edit, level: e.target.value })} />}
+    {/* 숫자만 두지 않고 단위(팀장 12/03 22:30 그림 250 「1 → 1 층」) */}
+    {k === 'floors' && <label className="u7-inline-level" data-inline-level><input className="inp" aria-label="층 번호" inputMode="numeric" maxLength={6} value={edit.level} disabled={busy} onChange={(e) => setEdit({ ...edit, level: e.target.value })} /><span>{lang === 'en' ? 'F' : '층'}</span></label>}
     <button type="submit" className="btnp" disabled={busy} data-inline-save>{busy ? '저장 중' : '저장'}</button>
     <button type="button" className="btns" disabled={busy} onClick={() => { setEdit(null); setWhy(null); }}>취소</button></form>;
   /** 그 줄의 휴지통 확인 · 안쪽까지 함께 지움을 알림 */

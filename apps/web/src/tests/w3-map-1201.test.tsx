@@ -131,9 +131,10 @@ it('M2 · M8 날짜와 판이 한 열이고, 행 안 편집 뒤 삭제·오른�
   await open();
   await click('[data-seg="관리"]');
   expect([...box.querySelectorAll('.u7-manage-date')].map((el) => el.textContent).filter(Boolean)).toEqual(['11/20 · v1', '11/20 · v2', '11/20 · v3']);
-  expect(css).toMatch(/\[data-manage-trash\][^{]*\{\s*scrollbar-width:thin/);
+  expect(css).toMatch(/\[data-manage-trash\][^{]*\{\s*scrollbar-width:none/);   // 바 숨김(팀장 12/03 22:30 공통)
   await click('[data-rename="f0"]');
   const row = '[data-manage-floor="f0"]';
+  expect($(`${row} [data-inline-level]`)!.textContent).toBe('층');   // 숫자 칸 옆 단위(팀장 12/03 22:30 그림 250)
   input($<HTMLInputElement>(`${row} [data-inline-edit] input`)!, '새 이름');
   await click(`${row} [data-inline-save]`);
   expect(save).toHaveBeenCalledWith('floors', 'f0', { name: '새 이름', level: 1 }, undefined);

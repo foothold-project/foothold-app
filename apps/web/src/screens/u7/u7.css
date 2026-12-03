@@ -144,10 +144,11 @@
 /* u7_3 오른쪽 「구역·벽이 없습니다」 점선 상자: 시안 틀(.proto *{padding:0})이 .mx-empty 여백을 지워 글 · 단추가 점선에 붙던 것 */
 .u7 .view .mx-pane .mx-empty{padding:16px 14px;gap:10px}
 
+/* 스크롤은 되고 바는 보이지 않게(팀장 12/03 22:30 공통 「스크롤바 금지 · 관제 16 대처럼」 · 그림 250 초록 바) */
 .u7 :is(.u7-rail-scroll, [data-manage-edit], [data-side-body], [data-u7-scroll], .u7-register, [data-manage-trash]) {
-  scrollbar-width:thin;
-  scrollbar-color:color-mix(in srgb,var(--accent) 50%,var(--line2)) transparent;
+  scrollbar-width:none;
 }
+.u7 :is(.u7-rail-scroll, [data-manage-edit], [data-side-body], [data-u7-scroll], .u7-register, [data-manage-trash])::-webkit-scrollbar{display:none}
 .u7[data-u7="u7_1_pick"] .side,.u7[data-u7="u7_2_manage"] .side{display:flex;flex-direction:column}
 .u7-rail-scroll{flex:1;min-height:0;overflow:auto}
 .u7 .side .u7-rail-foot{flex:none;padding:12px 6px 0;font-size:12.5px;line-height:1.55;border-top:1px solid var(--line)}
@@ -291,7 +292,8 @@
 /* W60 관리 줄 안 고치기 · 휴지통 확인 · 거절 까닭 · 빈 상태 그림(map_dark · map_light webp) */
 .u7 .u7-inline{flex:1;min-width:0;gap:8px;padding:6px 0}
 .u7 .u7-inline .inp{height:36px;padding:0 10px;font-size:14px;flex:1;min-width:0}
-.u7 .u7-inline .u7-inline-level{flex:0 0 76px}
+.u7 .u7-inline .u7-inline-level{flex:0 0 96px;display:flex;align-items:center;gap:6px;font-size:13.5px;font-weight:600;color:var(--mu2)}
+.u7 .u7-inline .u7-inline-level .inp{min-width:0;flex:1}
 .u7 .u7-inline button{height:36px;padding:0 14px;font-size:13px;flex:none}
 .u7 .u7-inline-q{flex:1;min-width:0;font-size:13.5px;font-weight:700}
 .u7 .u7-manage-floor.u7-editing{grid-template-columns:54px minmax(0,1fr)}
