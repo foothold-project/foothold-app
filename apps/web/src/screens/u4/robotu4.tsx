@@ -28,7 +28,7 @@ import type { ApiFail } from '../../api';
 import { BODY_FAULT, MEDIA_FAULT, SIM_DEPTH_NONE, type DriveFeed, depthIsle, driveFeedHeld, driveFeedText, driveMediaGate, hasPicture, noteRx, simMedia, useDepthFeed, useDriveFeed } from '../../drivemedia';
 import { WebRtcCamera } from '../../cameraWebrtc';
 import { ZERO_HOLD_MS } from '../../fleetunlock';
-import { DriveView, FeedNone, KEY as DRIVE_KEY, MEAS_VY, POSE_WAIT_MS, POSTURE_HALTED, SD_NOTE, canDrive, keepDrive, measLine, measLog, postureHalted, stopConfirmed, stopLine, tokStick, useServerDrive, type Tok } from '../../serverdrive';
+import { DriveView, FeedNone, KEY as DRIVE_KEY, MEAS_VY, POSE_WAIT_MS, POSTURE_HALTED, SD_NOTE, canDrive, keepDrive, measLine, measLog, postureHalted, refusedText, stopConfirmed, stopLine, tokStick, useServerDrive, type Tok } from '../../serverdrive';
 import { useTuneSettings } from '../../phone';
 import { GAITS, GAIT_UNKNOWN, NO_GAIT, gaitShown, controlText, gaitKey } from '../../gait';
 import { keyCode } from '../../padkeys';
@@ -1442,6 +1442,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     setAutoRes(null); runGo(autoRes.op);
   });
   // 창은 잠금 보고(locked) 동안 열려 있음(팀장 14:34 12: 실기 정지 확인이 흔들리면 옛 latched(확인 포함) 조건으로 창이 떴다 사라졌음). 보내기는 아래 go 에서 확인(held) 뒤
+  // 풀기를 보낸 뒤 로봇이 거절(state.unlock_refused · 예: 앉음 · 엎드림 POLICY_NOT_RUNNING)하면 까닭 한 줄(Jetson 원인 표 15:05 · 14:27 · 14:32 거절이 화면에 안 보였음)
+  const refusedNow = autoRes ? refusedText(s?.unlock_refused) : '';
+  useEffect(() => { if (refusedNow) say(`${UNLOCK_FAIL} ${refusedNow}`); }, [refusedNow]);   // eslint-disable-line react-hooks/exhaustive-deps
   const askNow = restart.live && locked, modeNow = !!modeAsk && modeBind.live, [askWhy, setAskWhy] = useState('');
   useEffect(() => { if (!askNow) setAskWhy(''); }, [askNow]);
   useEffect(() => { if (modeAsk && !modeBind.live) setModeAsk(null); }, [modeAsk, modeBind.live]);
