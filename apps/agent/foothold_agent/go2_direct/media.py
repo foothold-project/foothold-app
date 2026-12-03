@@ -177,6 +177,7 @@ BODY_BOX = ((-.5, .5), (-.22, .22), (-.25, .2))
 # 원시 4,143 점 - 몸 상자 약 36 % = 2,650 점 x 4 판 = 약 10,600 점 (센서 15.4 Hz 로 0.26 초).
 POSED_SCANS = 4
 POSED_WINDOW_S = .35   # 이보다 옛 판은 쌓지 않는다 (판이 끊긴 뒤 옛 점이 남지 않게)
+LIO_STALE_S = .5  # Point-LIO 가 이만큼 끊기면 멎은 것으로 보고 IMU 추정 판을 따로 (새 epoch) 보낸다
 POSED_FALLBACK_S = .25  # cloud_deskewed (15.4 Hz) 가 이만큼 없으면 자세 붙은 원시 판으로 (자세가 없으면 지금처럼 3 초 뒤 원시 한 판)
 
 
@@ -509,6 +510,11 @@ class Source:
                 x, y, z = lio[2]
                 self.lio_align = yaw, (pose[2][0]-(c*x-s*y), pose[2][1]-(s*x+c*y), pose[2][2]-z)
 
+    def lio_recent(self, now):
+        """Point-LIO 를 LIO_STALE_S 안에 받았나 (짧은 공백 동안은 IMU 추정 판을 보내지 않는다)."""
+        lio = self.poses.lio
+        return bool(lio) and 0 <= now - lio[-1][0] <= LIO_STALE_S
+
     def lio_pose(self, received):
         """Point-LIO 몸 자세를 순정 odom 틀로 옮긴 (자리, w x y z), 없으면 None."""
         lio = self.poses.lio_near(received)
@@ -537,6 +543,8 @@ class Source:
         if self.anchor is None:
             return (0., 0., 0.), attitude, 2, 'imu'
         _, position, offset, lineage, quaternion = self.anchor
+        if self.poses.lio:
+            lineage = 'imu'  # Point-LIO 가 멎은 동안의 추정은 따로 쌓고 (새 epoch), 돌아오면 다시 새 epoch 로 지운다
         # 틀 차이를 모르면 마지막 유효 자세 방향을 그대로 쓴다
         return position, quaternion if offset is None else multiply(yaw_quaternion(offset), attitude), 2, lineage
 
@@ -564,8 +572,8 @@ class Source:
                     except (ValueError, TypeError, OverflowError):
                         self.posed[stamp] = None
             item = self.posed[stamp]
-            if item is not None and item[2] == 2 and self.poses.lio and now-received <= LIO_PAIR_S:
-                continue  # Point-LIO 가 쓰이는 중의 IMU 임시 판: 늦은 자세가 더 올 수 없을 때까지 보내지 않는다 (웹 칸이 남으므로)
+            if item is not None and item[2] == 2 and self.lio_recent(now):
+                continue  # Point-LIO 가 쓰이는 중의 IMU 추정 판은 보내지 않는다 (웹은 같은 epoch 의 옛 칸을 지우지 않으므로)
             if item is not None:
                 parts.append((item[0], item[3]))
                 newest = received, item[1], stamp, item[3]

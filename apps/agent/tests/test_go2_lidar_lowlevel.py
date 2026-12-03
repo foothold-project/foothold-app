@@ -359,11 +359,44 @@ def test_provisional_imu_scan_is_held_until_a_late_lio_pose_can_no_longer_change
     source.publish_clouds()
     # 1.2 초 판을 임시 자리 (마지막 Point-LIO 1 m + 2 = 3.0) 로 보내지 않고 기다렸다가 3.5 로 보낸다
     assert xs == [3., 3., 3.5, 3.5]
-    clock.t = 1.6                                                 # Point-LIO 가 오래 끊기면 0.1 초 뒤 IMU 판은 확정해 보낸다
+    before = published(source)[0]['epoch']
+    clock.t = 1.9                                                 # Point-LIO 가 0.5 초 넘게 멎으면 IMU 추정 판을 새 epoch 로 보낸다
     source.poses.low(low(0.))
     source.cloud(sensor_message([FAR], stamp=13))
     source.publish_clouds()
-    clock.t = 1.75
+    header, xyz = published(source)
+    assert xyz[:, 0].round(3).tolist() == [3.5] and header['epoch'] != before
+
+
+def test_point_lio_returning_later_than_the_pairing_window_leaves_no_estimated_cell():
+    """Codex 3 차: Point-LIO 가 원시 판보다 120 ms 늦게 돌아오면 x=2.5 추정 칸이 같은 epoch 로 남았다."""
+    clock = NS(t=0.)
+    source = source_at(clock)
+    xs = recording(source)
+    source.poses.odom(odom(x=0., z=.3, yaw=0.))
+    source.poses.point_lio(lio_message(0., 0., .3, 0., stamp=1), 'pointlio_odom')
     source.poses.low(low(0.))
     source.publish_clouds()
-    assert 3.5 in published(source)[1][:, 0].round(3).tolist()
+    clock.t = 1.
+    source.poses.point_lio(lio_message(.5, 0., .3, 0., stamp=2), 'pointlio_odom')
+    source.poses.low(low(0.))
+    source.cloud(sensor_message([[2.5, 0., 0.]], stamp=10))       # 벽 x=3
+    source.publish_clouds()
+    first = published(source)[0]['epoch']
+    clock.t = 1.2                                                 # 실제로는 1.0 m 까지 걸음 · Point-LIO 끊김
+    source.poses.low(low(0.))
+    source.cloud(sensor_message([[2., 0., 0.]], stamp=11))       # 벽 x=3 (추정 자리 0.5 면 2.5 로 놓임)
+    for t in (1.22, 1.26, 1.299, 1.301):
+        clock.t = t
+        source.poses.low(low(0.))
+        source.publish_clouds()
+    clock.t = 1.32                                                # 0.12 초 늦게 돌아온 Point-LIO (짝 폭 0.1 초 밖)
+    source.poses.point_lio(lio_message(1., 0., .3, 0., stamp=3), 'pointlio_odom')
+    source.poses.low(low(0.))
+    for t in (1.4, 1.5, 1.62):
+        clock.t = t
+        source.poses.low(low(0.))
+        source.cloud(sensor_message([[2., 0., 0.]], stamp=int(t*100)))
+        source.publish_clouds()
+    assert set(xs) == {3.}                                        # 2.5 칸은 보내지 않았다
+    assert published(source)[0]['epoch'] == first
