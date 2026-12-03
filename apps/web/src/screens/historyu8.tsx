@@ -537,8 +537,9 @@ function ClipView({ e, n, c }: { e: Ev; n: Names; c: HistoryCtx }) {
   const off = !video && !jointOnly;
   const kept = !history && !!got?.source;
   const what = history ? (english ? 'Simulation replay video' : '시뮬 재현 영상')
-    : got?.source === 'joint_replay' ? (english ? 'Joint record video' : '관절 기록 영상')
-      : got?.source === 'simulation_camera' ? (english ? 'Simulation replay video' : '시뮬 재현 영상') : sim ? '시뮬 화면 녹화' : '앞 카메라';
+    // 왼쪽 칸 = 로봇 시점(승인 u8_2_fall · 조정 12/03 17:12): 카메라 없는 사건은 서버가 관절 기록을 머리 앞 카메라 자리에서 그린 영상
+    : got?.source === 'joint_replay' ? (english ? 'Robot view replay' : '로봇 시점 재현')
+      : got?.source === 'simulation_camera' ? (english ? 'Sim front camera' : '시뮬 앞 카메라') : sim ? '시뮬 화면 녹화' : '앞 카메라';
   const peak = log ? Math.max(...log.frames.map((f) => tiltDeg(f.base.wxyz))) : null;
   return <>
     <div className={`vid c${sim ? ' sim' : ''}`} data-clip-pane>

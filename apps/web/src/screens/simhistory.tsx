@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { JointLogReplay } from '../../../contracts/ts';
-import { Go2Figure, JOINTS } from '../go2model';
+import { FACE_LOWER_LEFT, Go2Figure, JOINTS } from '../go2model';
 import { langPref } from '../lang';
 import './simhistory.css';
 
@@ -46,7 +46,7 @@ export function JointReplay({ log, at, t }: { log: JointLogReplay; at: string; t
   const label = en ? 'Joint replay time' : '관절 재현 시각';
   const play = () => { if (time >= end) setTime(0); setPlaying(!playing); };
   const model = <div className="sim-joint-model">
-    <Go2Figure pose={pose} showJoints={false} showTemps={false}
+    <Go2Figure pose={pose} showJoints={false} showTemps={false} home={FACE_LOWER_LEFT}
       poseLabel={en ? 'Go2 pose from recorded joints' : '기록된 관절로 재현한 Go2 자세'} />
   </div>;
   if (t !== undefined) return <div className="sim-joint-replay" data-joint-replay data-joint-t={time.toFixed(2)}>

@@ -23,6 +23,8 @@ const VIEW = new THREE.Vector3(0.8, 0.9, 1).normalize(), AIM = new THREE.Vector3
 /** 시점(RB-GO2-ORBIT 11-20): az = 위에서 본 방향(rad, 제한 없음), el = 올려 본 각(rad, EL 안 — 바닥 밑 안 감), zoom = 기본 거리 배수(ZOOM 안). HOME = 처음 보기 */
 export type View = { az: number; el: number; zoom: number };
 export const HOME: View = { az: Math.atan2(VIEW.x, VIEW.z), el: Math.asin(VIEW.y), zoom: 1 };
+/** 로봇 머리(+x)가 화면 왼쪽 아래를 보는 시점(승인 화면 u8_2_fall 관절 재현 · 팀장 12/03): 카메라를 로봇 오른쪽 앞(x+, z−)에 둠 */
+export const FACE_LOWER_LEFT: View = { az: Math.atan2(0.7, -0.7), el: HOME.el, zoom: 1 };
 const EL = [0.05, 1.45] as const, ZOOM = [0.5, 2.5] as const, DRAG = 0.01;   // DRAG = 끈 px 당 rad
 const clamp = (x: number, [a, b]: readonly [number, number]) => Math.min(Math.max(x, a), b);
 /** «처음 보기» 단추 자리(그림 칸 왼쪽 위 px) — 관절 값 글자가 이 자리를 피한다 */
@@ -286,13 +288,15 @@ function place(r: Rig, pose: Pose, mo: Motion, w: number, h: number, view: View 
 
 /** 그림 칸 — 3D(메시 또는 상자, WebGL 이 없으면 선 그림) + 관절 값·화살표 글자. 그림 안에 자리가 없는 관절 값은 그림 아래 줄. showJoints=false 면 관절 값 숨김.
  *  temps = 관절 온도 12개(JOINTS 순서, °C, 모르면 null) — 관절 자리 점을 온도 색으로(없으면 회색) + 범례. 점에 마우스·키보드 초점·누름 = «이름 온도 · 각도» 설명 */
-export function Go2Figure({ pose, motion = NONE, showJoints = true, showTemps = true, poseLabel, temps = null }: {
+export function Go2Figure({ pose, motion = NONE, showJoints = true, showTemps = true, poseLabel, temps = null, home = HOME }: {
   pose: Pose; motion?: Motion; showJoints?: boolean; showTemps?: boolean; poseLabel?: string; temps?: (number | null)[] | null;
+  /** 처음 보기(기본 HOME). 기록 상세 관절 재현은 FACE_LOWER_LEFT */
+  home?: View;
 }) {
   const box = useRef<HTMLDivElement>(null), gl = useRef<THREE.WebGLRenderer | null>(null);
   const [rig] = useState(() => { const r = makeRig(typeof document === 'undefined' ? null : getComputedStyle(document.documentElement)); dress(r, null); return r; });
   const [tip, setTip] = useState(-1), [fail, setFail] = useState(false), [size, setSize] = useState({ w: 300, h: 260 }), [kind, setKind] = useState(rig.kind);
-  const [view, setView] = useState(HOME), drag = useRef<{ x: number; y: number } | null>(null), moved = view !== HOME;
+  const [view, setView] = useState(home), drag = useRef<{ x: number; y: number } | null>(null), moved = view !== home;
   // 탭 숨김·칸이 화면 밖이면 그리지 않는다(RV-437 2). 장면은 매 갱신 place 로 최신이라 다시 보일 때 한 번 그리면 최신
   const out = useRef(false), draw = () => { if (!out.current && !document.hidden) gl.current?.render(rig.scene, rig.cam); };
   useEffect(() => {   // 휠 = 확대/축소 — React 휠은 passive 라 페이지 스크롤을 못 막아 직접 단다
@@ -358,7 +362,7 @@ export function Go2Figure({ pose, motion = NONE, showJoints = true, showTemps = 
     {/* 끌기 = 돌려 보기 · 휠 = 확대 · 두 번 누름 = 처음 보기. 눌러도 초점을 옮기지 않는다(mousedown 기본 막음 — 조종 키 입력 그대로, serverdrive 11-11 과 같은 이유). 그림만 — 명령 0 */}
     <div ref={box} className="pd-go2-view" role="img" aria-label={poseLabel ?? (pose ? 'Go2 · 로봇이 보낸 관절·자세 (끌어서 돌려 보기)' : 'Go2 · 기본 자세(로봇 보고 없음)')}
       data-go2-orbit={moved ? 'moved' : 'home'} style={{ touchAction: 'none', cursor: 'grab' }}
-      onMouseDown={(e) => e.preventDefault()} onDoubleClick={() => setView(HOME)}
+      onMouseDown={(e) => e.preventDefault()} onDoubleClick={() => setView(home)}
       onPointerDown={(e) => { if (e.button) return; drag.current = { x: sx(e), y: sy(e) }; e.currentTarget.setPointerCapture?.(e.pointerId); }}
       onPointerMove={(e) => {
         const d = drag.current; if (!d) return;
@@ -377,7 +381,7 @@ export function Go2Figure({ pose, motion = NONE, showJoints = true, showTemps = 
         ? <span key={t.name} className="pd-tag pd-tag-move" {...{ [ARROW_TAG[t.name][0]]: ARROW_TAG[t.name][1] }} style={{ left: t.b.x, top: t.b.y, width: t.b.w }}>{t.text}</span>
         : <Fragment key={t.name}>{val(t, t.b)}</Fragment>)}
     </div>
-    {moved && <button type="button" className="btn" data-go2-home onMouseDown={(e) => e.preventDefault()} onClick={() => setView(HOME)}
+    {moved && <button type="button" className="btn" data-go2-home onMouseDown={(e) => e.preventDefault()} onClick={() => setView(home)}
       style={{ position: 'absolute', zIndex: 3, left: RESET.x, top: RESET.y, width: RESET.w, height: RESET.h, minHeight: 0, padding: 0, fontSize: 12 }}>처음 보기</button>}
     {showTemps && (q || temps) && <div className="pd-go2-dots" role="group" aria-label="관절 온도" style={{ width: size.w, height: size.h, zIndex: 2 }}>
       {at.joints.map((j, i) => <button key={JOINTS[i]} type="button" className="pd-dot" data-go2-temp={JOINTS[i]} aria-label={tipText(i)} aria-describedby={tip === i ? 'pd-go2-tip' : undefined}

@@ -307,7 +307,7 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
     act(() => { $('[data-ev="k1"]')!.click(); }); await flush();
     await vi.waitFor(() => expect($('[data-clip-pane] video')).not.toBeNull());
     expect(clipsAsked).toEqual(['event_id=k1']);
-    expect($('[data-clip-pane]')!.textContent).toContain('관절 기록 영상');
+    expect($('[data-clip-pane]')!.textContent).toContain('로봇 시점 재현');
     expect(document.body.textContent).toContain('카메라 없음 · 관절 기록으로 그림');
   });
 });
