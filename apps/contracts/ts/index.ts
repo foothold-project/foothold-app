@@ -3019,6 +3019,48 @@ export interface Mission {
   archived_at: string | null;
 }
 
+export interface MissionHandover {
+  handover_id: string;
+  from_robot_id: string;
+  to_robot_id: string;
+  from_run_id: string;
+  to_run_id: string;
+  scenario_id: string;
+  scenario_version: number;
+  scenario_name: string;
+  start_idx: number;
+  points: number;
+  /** 받는 로봇이 실기면 true (MS51 · 팀장 12/02 04:43): 서버는 받는 로봇을 움직이지 않고 사람이 POST .../mission/handover/{handover_id}/start 를 누를 때까지 기다린다 (상태 WAITING_START, 넘긴 로봇은 PAUSED 인 채 사람이 쥠). 시뮬 · 데모 로봇이 받으면 지금처럼 바로 시작하고 이 칸은 오지 않는다. */
+  wait_start?: boolean;
+}
+
+export interface MissionHandoverRequest {
+  to_robot_id: string;
+  lease_id: string;
+}
+
+export interface MissionHandoverStart {
+  lease_id: string;
+}
+
+export interface MissionHandoverStatus {
+  handover_id: string;
+  from_robot_id: string;
+  to_robot_id: string;
+  from_run_id: string;
+  to_run_id: string;
+  scenario_id: string;
+  scenario_version: number;
+  scenario_name: string;
+  start_idx: number;
+  points: number;
+  /** 받는 로봇이 실기면 true (MS51 · 팀장 12/02 04:43): 서버는 받는 로봇을 움직이지 않고 사람이 POST .../mission/handover/{handover_id}/start 를 누를 때까지 기다린다 (상태 WAITING_START, 넘긴 로봇은 PAUSED 인 채 사람이 쥠). 시뮬 · 데모 로봇이 받으면 지금처럼 바로 시작하고 이 칸은 오지 않는다. */
+  wait_start?: boolean;
+  state: "WAITING_START" | "PENDING" | "DONE" | "FAILED";
+  return_code: string | null;
+  reason: string | null;
+}
+
 export interface MissionList {
   items: Mission[];
   next_cursor: string | null;

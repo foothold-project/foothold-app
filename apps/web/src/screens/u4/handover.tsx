@@ -4,7 +4,7 @@
 // 받을 로봇 = 대기(IDLE) · 연결 · 도는 임무 없음 · 배터리가 조직 설정 run_min_battery_pct 초과(fake handoverMinBat · 옛 서버 30).
 // 거리 = 같은 지도 판 위에 두 로봇 위치가 다 있을 때만(직선) · 위치 없으면 「거리 모름」 · 다른 지도면 「다른 지도」 로 보이고 못 고름(서버도 거절).
 import { useEffect, useRef, useState } from 'react';
-import type { Location, ScreenState } from '../../../../contracts/ts';
+import type { Location, MissionHandoverStatus, ScreenState } from '../../../../contracts/ts';
 import { api, type ApiFail } from '../../api';
 import { batPct, eulReul, eunNeun, handoverMinBat, iGa, idleSim, runOn, type Robot } from '../../fake';
 import { onMap } from '../../proto/u5';
@@ -36,8 +36,8 @@ export const handHomeDone = (a: string) => `${a} ${eunNeun(a)} 충전 자리로`
 
 /** 202 본문 · 사건 data · 상태 묻기 답(MissionHandover · app-lx 21:59) */
 export type MissionHandover = { handover_id?: string; from_robot_id: string; to_robot_id: string; from_run_id?: string; to_run_id?: string; scenario_id?: string; scenario_version?: number;
-  scenario_name?: string | null; start_idx?: number; points?: unknown; return_code?: string | null; reason?: string | null; state?: 'WAITING_START' | 'PENDING' | 'DONE' | 'FAILED';
-  /** 받는 로봇이 실기면 true: 사람이 「시작」 을 눌러야 움직임(서버 0293ef60d · MS51) */ wait_start?: boolean };
+  scenario_name?: string | null; start_idx?: number; points?: unknown; return_code?: string | null; reason?: string | null; state?: MissionHandoverStatus['state'];
+  /** 받는 로봇이 실기면 true: 사람이 「시작」 을 눌러야 움직임(계약 MissionHandover.wait_start · 서버 0293ef60d · MS51) */ wait_start?: MissionHandoverStatus['wait_start'] };
 export const isHandover = (x: unknown): x is MissionHandover => !!x && typeof (x as MissionHandover).from_robot_id === 'string' && typeof (x as MissionHandover).to_robot_id === 'string';
 
 /** 서버 넘기기 길이 없다고 답한 적이 있으면 그 까닭(이 탭이 열린 동안 · 새로고침하면 다시 시도) */
