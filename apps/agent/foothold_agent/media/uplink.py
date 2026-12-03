@@ -14,10 +14,14 @@ FRAME_MAX = HEADER_MAX + 240000
 LOG = logging.getLogger(__name__)
 ACK_WAIT = .45   # the oldest unacknowledged frame, 450 ms after its send began: reconnect (also mid-send · mid-wait)
 # The relay's per-channel spacing (apps/server/fh_server/drive_media.py UPLINK_PERIOD, rgb .03 · lidar · depth .05,
-# other channels .2) counts from when it accepted the channel's previous frame. We estimate that moment as
-# ack arrival minus the fastest round trip seen on this socket (send end to ack): a frame that sat in the relay
-# behind a slow ack moves the estimate later (Codex 12/03: 429 after an 80 ms ack stall), an ordinary ack does
-# not, so a camera slower than the gap never waits for it (Codex 12/03: rgb alone at 100 ms acks 49 -> 38).
+# other channels .2) counts from when it accepted the channel's previous frame. That moment lies between our send
+# and its ack; where depends on the one-way delays, which a round trip cannot split (Codex 12/03: 31 ms forward
+# and 7 ms back looked like the usual 36 ms trip, and a next frame timed from "ack minus 36 ms" got a 429).
+# So the next frame of a channel waits MIN_GAP after the ack, which is always late enough. Only on a steady link,
+# the last STEADY_SAMPLES round trips (send end to ack) all within STEADY of each other, do we place acceptance
+# the fastest of them less STEADY before the ack, so a fixed slow ack does not cap the camera (rgb alone at
+# 100 ms acks 50 -> 38). STEADY is taken off because MIN_GAP equals the relay's period: no slack for a split.
+STEADY, STEADY_SAMPLES = .002, 8
 MIN_GAP = {'rgb': .03, 'lidar': .05, 'depth': .05}
 OTHER_GAP = .2
 ACKS = ('202', '400', '403', '409', '410', '413', '422', '425', '429')
@@ -88,26 +92,30 @@ class Uplink:
 
     async def acks(self, ws, pending, ready, wake):
         """Acknowledgements arrive in send order (the relay handles one socket's frames one after another)."""
-        fastest = None
-        while True:
-            result = await ws.recv()
-            if not pending:
-                raise ConnectionError('unexpected media acknowledgement')
-            channel, started, ended = pending.popleft()
-            received = time.monotonic()
-            if received-started > ACK_WAIT:   # each frame keeps its own limit, also while other frames were sent
-                self.stats[channel, 'timeout'] += 1
-                raise asyncio.TimeoutError()
-            if result not in ACKS:
-                raise ConnectionError('unexpected media acknowledgement')
-            self.stats[channel, result] += 1
-            if result == '403':
-                raise PermissionError('media uplink access rejected')
-            trip = max(0., received-(ended if ended is not None else started))
-            fastest = trip if fastest is None else min(fastest, trip)
-            accepted = received-fastest   # estimated relay acceptance of this frame
-            ready[channel] = max(ready.get(channel, 0.), accepted+MIN_GAP.get(channel, OTHER_GAP))
-            wake.set()
+        trips = deque(maxlen=STEADY_SAMPLES)
+        try:
+            while True:
+                result = await ws.recv()
+                if not pending:
+                    raise ConnectionError('unexpected media acknowledgement')
+                channel, started, ended = pending.popleft()
+                received = time.monotonic()
+                if received-started > ACK_WAIT:   # each frame keeps its own limit, also while other frames were sent
+                    self.stats[channel, 'timeout'] += 1
+                    raise asyncio.TimeoutError()
+                if result not in ACKS:
+                    raise ConnectionError('unexpected media acknowledgement')
+                self.stats[channel, result] += 1
+                if result == '403':
+                    raise PermissionError('media uplink access rejected')
+                # an ack before our send returned has no send end: its trip counts from the start
+                trips.append(max(0., received-(ended if ended is not None else started)))
+                steady = len(trips) == STEADY_SAMPLES and max(trips)-min(trips) <= STEADY
+                accepted = received-(min(trips)-STEADY) if steady else received
+                ready[channel] = max(ready.get(channel, 0.), accepted+MIN_GAP.get(channel, OTHER_GAP))
+                wake.set()
+        finally:
+            wake.set()   # a closed socket ends the writer's idle wait now, not at the oldest frame's deadline
 
     async def stream(self, ws):
         # One frame in flight per channel, not per socket (12/03 Go2 X: one shared in-flight frame waited about
@@ -150,11 +158,7 @@ class Uplink:
                     pending.append(entry)
                     busy.add(channel)
                     ready[channel] = started+MIN_GAP.get(channel, OTHER_GAP)
-                    try:
-                        # asyncio.timeout is 3.11+; the Jetson runs CPython 3.10.
-                        await asyncio.wait_for(self.send(ws, chunks), max(0., left()))
-                    except asyncio.TimeoutError:
-                        expire()
+                    await self.send_within(ws, chunks, pending, entry)
                     entry[2] = time.monotonic()
                 if time.monotonic() >= next_report:
                     self.report()
@@ -179,6 +183,31 @@ class Uplink:
         finally:
             reader.cancel()
             await asyncio.gather(reader, return_exceptions=True)
+
+    async def send_within(self, ws, chunks, pending, entry):
+        """Send one whole frame by the deadline of whichever frame is oldest unacknowledged while it runs.
+
+        The head moves when its ack arrives (Codex 12/03: lidar cut at the rgb deadline though rgb was acked);
+        once every frame, this one included, is acked, this frame's own deadline bounds a stuck send.
+        """
+        send = asyncio.ensure_future(self.send(ws, chunks))
+        try:
+            while True:
+                head = pending[0] if pending else entry
+                try:
+                    # asyncio.timeout is 3.11+; the Jetson runs CPython 3.10. shield: a moved deadline keeps the send.
+                    await asyncio.wait_for(asyncio.shield(send), max(0., head[1]+ACK_WAIT-time.monotonic()))
+                    return
+                except asyncio.TimeoutError:
+                    if send.done():
+                        return send.result()
+                    if (pending[0] if pending else entry) is head:
+                        self.stats[head[0], 'timeout'] += 1
+                        raise
+        finally:
+            if not send.done():
+                send.cancel()
+                await asyncio.gather(send, return_exceptions=True)
 
     async def send(self, ws, chunks):
         for chunk in chunks:
