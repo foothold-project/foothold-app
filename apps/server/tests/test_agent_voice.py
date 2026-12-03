@@ -242,6 +242,8 @@ def _pump(ag, frame, kind, predicate=lambda x: True, total=6.0):
                         packet = await ag._send_rx.receive()
                         ag._raise_on_close(packet)
                         body = json.loads(packet['text'])
+                        if body.get('t') == 'stop' and 'stop_seen' in frame:
+                            frame['stop_seen'] = body['stop_ref']   # 설치 go2 처럼: 받은 넘김 STOP 을 출력 0 으로 받음
                         if body.get('t') == kind and predicate(body):
                             return body
             return ag.portal.call(wait)
@@ -349,8 +351,9 @@ def test_system_latch_forward_voice_drives_then_gives_back(client, seeded, rt):
         assert cmd['lease_id'] == lease and cmd['axes'] == [1.5, 0.0, 0.0] and cmd['seq'] > first['seq']
         thread.join(10)
         assert box['r'].json() == {'delivered': True, 'reason': 'voice'}
-        _pump(ag, moving, 'cmd', lambda x: x['axes'] == [0, 0, 0], total=5)
-        assert _pump(ag, moving, 'lease')['lease_id'] is None and rt.arbiter.robot(rid).holder is None
+        # 끝나면 비움 (끝의 0 은 7 종 연달아 시험 · Codex 재현이 본다. 부하가 크면 0 틀보다 조종권 만료가 먼저 올 수 있다)
+        back = _pump(ag, moving, 'lease', total=8)
+        assert back['lease_id'] is None and rt.arbiter.robot(rid).holder is None
 
 
 def test_voice_stop_while_driving_sends_no_more_motion(client, seeded, rt):
@@ -418,7 +421,7 @@ def test_voice_drives_in_a_row_on_an_unlatched_go2(client, seeded, rt, times):
     # 팀장 12/04 02:37: 「앞으로 가」 다음 「돌아」 처럼 연달아 말해도 refused 없음. 잠기지 않은 go2 는 넘김 STOP 의
     # stop_ref 를 돌려주지 않는다 (stop_ref 0 · 출력 0 만 보고): 음성 넘김은 출력 0 보고로 받는다.
     rid = str(seeded['robots']['mine'])
-    idle = _state(4, 0, False)
+    idle = _state(4, 0, False, stop_seen=0)
     words = [FORWARD, {'command': 'turn_left', 'transcript': '왼쪽으로 돌아'}, {'command': 'back', 'transcript': '뒤로 가'}]
     with agent(client, seeded) as ag:
         ag.send_json(idle)
@@ -450,7 +453,7 @@ def test_screen_take_after_voice_drive_on_an_unlatched_go2(client, seeded, rt):
     # 잠기지 않은 go2 는 넘김 STOP 의 stop_ref 를 돌려주지 않는다 (stop_ref 0 · 출력 0 만): 그래도 화면이 받는다.
     from .test_realtime import receive, reply, screen, send
     rid = str(seeded['robots']['mine'])
-    idle = _state(4, 0, False)
+    idle = _state(4, 0, False, stop_seen=0)
     with agent(client, seeded) as ag, screen(client, app_token(client)) as ws:
         ag.send_json(idle)
         thread, box = _post_in_thread(client, seeded, FORWARD)
@@ -467,7 +470,7 @@ def test_voice_gives_the_lease_back_to_the_screen_on_an_unlatched_go2(client, se
     # 화면이 쥔 잠기지 않은 go2 에 음성 「앞으로 가」: 음성이 가져가 움직이고 끝나면 같은 화면에 돌려준다
     from .test_realtime import receive, reply, screen, send
     rid = str(seeded['robots']['mine'])
-    idle = _state(4, 0, False)
+    idle = _state(4, 0, False, stop_seen=0)
     with agent(client, seeded) as ag, screen(client, app_token(client)) as ws:
         ag.send_json(idle)
         assert reply(ws, send(ws, 'lease.take', rid))['ok']
@@ -481,3 +484,84 @@ def test_voice_gives_the_lease_back_to_the_screen_on_an_unlatched_go2(client, se
         back = _pump(ag, idle, 'lease', lambda x: x.get('lease_id') not in (None, first, voice_lease), total=10)['lease_id']
         assert receive(ws, 'lease', predicate=lambda x: x.get('lease_id') == back, timeout=3)['lease_id'] == back
         assert rt.arbiter.robot(rid).holder.actor == person
+
+
+
+def test_pre_stop_zero_report_does_not_grant_a_screen_takeover(client, seeded, rt):
+    # Codex 12/04 3 차 반려 1: 새 화면의 조종 시작 뒤 에이전트가 넘김 STOP 을 받기 전에 보낸 0 보고 (stop_seen 옛 값) 로는
+    # 넘기지 않는다. STOP 을 출력 0 으로 받은 stop_seen 이 오면 넘긴다.
+    from .test_realtime import receive, reply, screen, send
+    rid = str(seeded['robots']['mine'])
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as old, screen(client, app_token(client, 'admin')) as new:
+        idle = _state(4, 0, False, stop_seen=0)
+        ag.send_json(idle)
+        assert reply(old, send(old, 'lease.take', rid))['ok']
+        _pump(ag, idle, 'lease', lambda x: x.get('lease_id') is not None, total=3)
+        seen = idle['stop_seen']
+        r = rt.arbiter.robot(rid)
+        assert reply(new, send(new, 'lease.take', rid))['ok']
+        assert r.holder is None and r.transfer is not None and r.transfer.stop_ref != seen
+        stale = dict(idle, stop_seen=seen)   # STOP 을 받기 전 보고 (잠기지 않음 · 출력 0 · stop_ref 0)
+        import time
+        for _ in range(5):
+            ag.send_json(stale)
+            time.sleep(0.05)
+        assert r.holder is None and r.transfer is not None
+        lease = _pump(ag, dict(idle), 'lease', lambda x: x.get('lease_id') is not None, total=3)['lease_id']
+        assert receive(new, 'lease', predicate=lambda x: x.get('lease_id') == lease)['lease_id'] == lease
+
+
+def test_new_voice_drive_takes_over_a_running_one(client, seeded, rt):
+    # Codex 12/04 3 차 반려 2 · 팀장 「새 음성 명령은 늘 따른다」: 뒤로 돌기 중 「앞으로 가」 는 같은 고리가 이어받아
+    # 전진을 끝까지 (1.5 s, 약 30 틀) 보내고 그 뒤 한 번만 돌려준다.
+    from apps.server.fh_server import agent_voice as A
+    rid = str(seeded['robots']['mine'])
+    idle = _state(4, 0, False, stop_seen=0)
+    with agent(client, seeded) as ag:
+        ag.send_json(idle)
+        thread, box = _post_in_thread(client, seeded, {'command': 'turn_around', 'transcript': '뒤로 돌아'})
+        first = _pump(ag, idle, 'cmd', lambda x: any(x['axes']))
+        thread.join(10)
+        thread, box2 = _post_in_thread(client, seeded, FORWARD)
+        thread.join(10)
+        assert box2['r'].json() == {'delivered': True, 'reason': 'voice'}
+        import time
+        end = time.monotonic() + 4
+        seen = []
+        while time.monotonic() < end:
+            try:
+                frame = _pump(ag, idle, 'cmd', total=0.3)
+                seen.append(frame)
+            except AssertionError:
+                if rt.arbiter.robot(rid).holder is None:
+                    break
+        forward = [f for f in seen if f['axes'] == A.DRIVES['forward'][0]]
+        assert len(forward) >= int(A.DRIVES['forward'][1] / A.DRIVE_TICK_S) - 3, len(forward)
+        assert all(f['lease_id'] == first['lease_id'] for f in seen)
+        assert [f['seq'] for f in seen] == sorted({f['seq'] for f in seen})
+        assert rt.arbiter.robot(rid).holder is None and not rt.__dict__.get('voice_jobs', {}).get(rid)
+
+
+def test_remote_stick_ends_voice_drive_and_gives_the_lease_up(client, seeded, rt):
+    # Codex 12/04 3 차 반려 3 · 팀장 위계 리모컨 > 사람 STOP > 음성: 설치 go2 가 막대 움직임 (remote_stick) 을 알리면
+    # 서버 음성 이동은 다음 틀부터 0 아닌 틀을 보내지 않고 조종권을 내놓는다. 막대를 쥔 동안 새 음성 이동은 remote_active.
+    import time
+    rid = str(seeded['robots']['mine'])
+    idle = _state(4, 0, False, stop_seen=0)
+    with agent(client, seeded) as ag:
+        ag.send_json(idle)
+        thread, box = _post_in_thread(client, seeded, {'command': 'turn_around', 'transcript': '뒤로 돌아'})
+        _pump(ag, idle, 'cmd', lambda x: any(x['axes']))
+        thread.join(10)
+        held = dict(idle, remote_stick=True)
+        ag.send_json(held)
+        time.sleep(0.15)
+        seen, end = [], time.monotonic() + 0.8
+        while time.monotonic() < end:
+            try:
+                seen.append(_pump(ag, held, 'cmd', total=0.2))
+            except AssertionError:
+                pass
+        assert not any(any(c['axes']) for c in seen), seen
+        assert rt.arbiter.robot(rid).holder is None
+        assert command(client, bearer(seeded), FORWARD).json() == {'delivered': False, 'reason': 'remote_active'}

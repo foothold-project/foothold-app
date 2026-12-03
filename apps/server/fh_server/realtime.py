@@ -4019,6 +4019,7 @@ class Realtime:
         self.last_state_received[rid] = received
         if msg.remote_held is not None:
             self.set_remote_control(rid, peer, msg.remote_held)
+        peer.state['remote_stick'] = msg.remote_stick  # 설치 go2 막대: 음성 이동만 끝냄 (agent_voice.remote_active)
         lease_record = self.arbiter.robot(rid)
         pending = lease_record.transfer
         # 서버 음성 주인 (agent_voice.voice_actor, 화면 없음 · 팀장 12/04 01:20) 은 화면 권한 확인이 없다
@@ -4038,7 +4039,7 @@ class Realtime:
         if (not peer.simulation and msg.stop_ref > 0 and data['applied'] == [0, 0, 0]
                 and msg.stop_ref == getattr(lease_record, 'stop_ref', None)):
             peer.observed_stop_ref = msg.stop_ref
-        self.apply(self.arbiter.state(rid, msg.latched, msg.applied, msg.stop_gen, msg.stop_ref))
+        self.apply(self.arbiter.state(rid, msg.latched, msg.applied, msg.stop_gen, msg.stop_ref, msg.stop_seen))
         return True
 
     def watch_joint_temps(self, rid, peer, info):

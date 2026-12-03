@@ -376,6 +376,8 @@ export interface AgentSimEvent {
 export interface AgentState {
   qr_wait?: PairingQrWait | null;
   remote_held?: boolean;
+  remote_stick?: boolean | null;
+  stop_seen?: number | null;
   response_health?: RobotResponseHealth | null;
   policy_map?: StartMapState | null;
   posture?: PostureState | null;
@@ -4172,6 +4174,8 @@ export interface PhoneRunUpdate {
 export interface PhoneState {
   qr_wait?: PairingQrWait | null;
   remote_held?: boolean;
+  remote_stick?: boolean | null;
+  stop_seen?: number | null;
   response_health?: RobotResponseHealth | null;
   policy_map?: StartMapState | null;
   posture: PhonePosture;

@@ -1995,6 +1995,18 @@
       "title": "Remote Held",
       "type": "boolean"
     },
+    "remote_stick": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Remote Stick"
+    },
     "reported_run": {
       "anyOf": [
         {
@@ -2158,6 +2170,20 @@
         }
       ],
       "title": "Stop Requested"
+    },
+    "stop_seen": {
+      "anyOf": [
+        {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Stop Seen"
     },
     "t": {
       "const": "state",

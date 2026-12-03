@@ -1895,6 +1895,12 @@ class PairingQrWait(Contract):
 class AgentState(AgentInput):
     qr_wait: PairingQrWait | None = Field(default=None, exclude_if=lambda value: value is None)
     remote_held: StrictBool = omitted(exclude_if=lambda value: value is None)
+    # 설치 go2 (12/04 Codex 3 차 반려 3): 손 리모컨 막대를 움직이는 중 (놓은 뒤 잠깐까지, 리모컨 안내와 같은 기준).
+    # 서버 음성 주인은 이것을 보면 음성 이동을 끝내고 조종권을 내놓는다. 화면 조종권은 건드리지 않는다. 옛 에이전트는 없음.
+    remote_stick: StrictBool | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 넘김 STOP 을 출력 0 으로 받은 그 stop_ref (Codex 3 차 반려 1): 잠기지 않은 go2 는 정지 확인 전이라 stop_ref 를 0 으로
+    # 보고하므로 서버는 이 값이 넘김의 stop_ref 와 같을 때만 넘긴다 (STOP 전의 0 보고로는 안 넘김). 옛 에이전트는 없음.
+    stop_seen: Sequence | None = Field(default=None, exclude_if=lambda value: value is None)
     response_health: RobotResponseHealth | None = None
     policy_map: StartMapState | None = Field(default=None, exclude_if=lambda value: value is None)
     posture: PostureState | None = None
