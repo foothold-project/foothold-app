@@ -506,6 +506,25 @@ async def tick(sched, at, started_items, failed_slots):
         if item['lost'] or item['slot_id'] in sched.pending or str(item['robot_id']) in map(str, sched.paired_simulators):
             continue
         peer = rt.agents.get(item['robot_id'])
+        refused = rt.__dict__.get('relink_refused', set())
+        if (item['run_id'] in refused and item['run_id'] not in rt.__dict__.get('fallen_runs', set())
+                and item['run_id'] not in rt.__dict__.get('handed_over_runs', set())):
+            # Codex 1203p 6 차: 이어 가기를 포기한 실행 (60 초 · 계획된 끊김) 은 원본의 연결 · 보고 상태와 상관없이 인계한다.
+            # 이전에는 연결된 원본이 PAUSED LINK_LOST 를 보고할 때만 열려, 움직였다가 회수된 원본 (PAUSED · 사유 없음) 과
+            # 연결이 없는 원본은 인계가 일어나지 않았다. 출발은 원본이 서 있을 때만 (source_gate).
+            if sched.user_holds(item['robot_id']):
+                continue
+            stop = source_gate(rt, item)
+            gate = rt.__dict__.get('source_gates', {}).get(item['run_id']) or {}
+            if gate.get('resent') and not gate.get('noted'):
+                gate['noted'] = True  # 한 실행에 한 번: 원본이 회수 뒤에도 서지 않아 STOP 을 다시 보내며 인계를 미룸
+                await asyncio.to_thread(log, sched.factory, sched.org_id, 'SHIFT_SOURCE_STILL_MOVING', item['robot_id'],
+                                        None, at, slot_id=str(item['slot_id']), run_id=item['run_id'], reason='STOP 미확인')
+            if stop is None:
+                continue
+            stops[item['slot_id']] = stop
+            want[item['slot_id']] = ('LINK_LOST', gate.get('done') or 0, item)
+            continue
         reported = (peer.state.get('reported_run') if peer is not None else None) or {}
         if peer is None or not peer.simulation or str(reported.get('run_id')) != item['run_id']:
             continue
@@ -523,11 +542,6 @@ async def tick(sched, at, started_items, failed_slots):
                 # Codex 1203p 2 차 반려 1: 원본이 같은 실행을 이어 가는 중 (scheduler.relink): 대기조를 함께 띄우지 않는다.
                 # 원본이 이어 가지 못하고 기한이 지나면 표시가 지워지고 그때 대기조가 맡는다.
                 continue
-            stop = stop_gate(rt, item)
-            if stop is None:
-                continue  # Codex 1203p 5 차: 원본이 아직 서지 않았다 (회수 stop 확인 전): 대기조를 띄우지 않는다
-            if stop != 'NOT_HELD':
-                stops[item['slot_id']] = stop
         if why is not None and sched.user_holds(item['robot_id']):
             continue  # 사람이 원래 로봇을 조종 중: 대신 맡기를 열지 않는다 (같은 순찰 둘이 돌지 않게, 12/03 4 차 반려 b)
         if why is not None:
@@ -610,33 +624,59 @@ async def tick(sched, at, started_items, failed_slots):
 
 
 STOP_CONFIRM_WAIT = 10.0
-# 60 초 인계 때 원본 회수 stop 의 확인을 기다리는 시한 (초). Codex 1203p 5 차에서 회수 프레임이 7.2 초 늦게 닿았다:
-# 그보다 넉넉히 길고, 인계 (60 초) 에 견주어 짧다. 넘으면 SHIFT_SUBSTITUTED 의 source_stop 에 UNCONFIRMED 로 남기고 출발한다.
+# 60 초 인계 때 원본 회수 stop 의 확인을 기다리다 STOP 을 다시 보내기 시작하는 시각 (초). Codex 1203p 5 차에서 회수
+# 프레임이 7.2 초 늦게 닿았다. 6 차: 시한이 지나도 원본이 움직이면 출발하지 않는다 (두 로봇이 함께 움직이는 순간 0).
+SOURCE_QUIET = 3.0
+# 원본이 움직이지 않는다고 볼 시간 (초): 연결된 원본의 0 출력 보고 · 보고 없음 · 연결 없음이 이만큼 이어져야 출발한다.
+# 시뮬 에이전트는 서버 연결을 잃으면 실행을 PAUSED LINK_LOST 로 세운다 (executor/scenario_run.execution_disconnected).
+RESTOP_EVERY = 2.0  # 원본이 아직 움직이면 STOP 을 다시 보내는 간격 (초)
 
 
-def stop_gate(rt, item):
-    """원본 회수 뒤 대기조를 출발시켜도 되는가 (Codex 1203p 5 차). None 이면 아직 기다린다.
+def source_gate(rt, item):
+    """이어 가기를 포기한 원본 실행을 대기조가 넘겨받아도 되는가 (Codex 1203p 5 · 6 차). None 이면 아직 기다린다.
 
-    CONFIRMED: 원본이 회수 stop_ref 이상에서 0 출력을 보고했다. NO_LINK: 원본 연결이 없다 (기다리지 않음).
-    UNCONFIRMED: 연결은 있는데 STOP_CONFIRM_WAIT 안에 확인이 없었다. 회수 기록이 없으면 (계획된 끊김 등, 원본에
-    조종권을 내준 적이 없음) 기다릴 것이 없다."""
-    pending = rt.__dict__.get('relink_stopping', {})
-    rid = item['robot_id']
+    CONFIRMED: 원본이 회수 stop_ref 이상에서 0 출력을 회수 뒤에 보고했다 (상태 · 정지 사유는 보지 않는다: 이미 움직였다가
+    회수된 원본은 PAUSED · 사유 없음으로 선다). STILL: 연결된 원본이 0 출력 (또는 보고 없음) 으로 SOURCE_QUIET 를 넘겼다.
+    NO_LINK: 원본 연결이 SOURCE_QUIET 넘게 없다. 원본이 움직인다고 보고하는 동안은 출발하지 않고, 회수 뒤
+    STOP_CONFIRM_WAIT 가 지나면 RESTOP_EVERY 마다 STOP 을 다시 보내며 기다린다 (경고 · 사건 SHIFT_SOURCE_STILL_MOVING)."""
+    rid, run = item['robot_id'], str(item['run_id'])
+    now = rt.clock()
+    pending = rt.__dict__.setdefault('relink_stopping', {})
     rec = pending.get(rid)
-    if rec is None or rec[0] != str(item['run_id']):
-        return 'NOT_HELD'
+    if rec is not None and rec[0] != run:
+        rec = None
+    gate = rt.__dict__.setdefault('source_gates', {}).setdefault(
+        run, {'since': rec[2] if rec else now, 'quiet': None, 'stop_at': float('-inf'), 'resent': 0, 'done': 0})
     peer = rt.agents.get(rid)
-    state = peer.state if peer is not None else {}
-    if peer is None or peer.closing:
-        verdict = 'NO_LINK'
-    elif ((state.get('stop_ref') or 0) >= rec[1] and state.get('applied') == [0, 0, 0]
-          and peer.state_received_at >= rec[2]):
+    live = peer is not None and not peer.closing
+    state = peer.state if live else {}
+    fresh = live and 0 <= now - getattr(peer, 'state_received_at', float('-inf')) <= 1.0
+    if fresh and str((state.get('reported_run') or {}).get('run_id')) == run:
+        gate['done'] = ((state.get('reported_run') or {}).get('progress') or {}).get('done') or gate['done']
+    applied = state.get('applied') if fresh else None
+    moving = fresh and applied is not None and any(applied)
+    if (rec is not None and fresh and not moving and (state.get('stop_ref') or 0) >= rec[1]
+            and peer.state_received_at >= rec[2]):
         verdict = 'CONFIRMED'
-    elif rt.clock() - rec[2] > STOP_CONFIRM_WAIT:
-        verdict = 'UNCONFIRMED'
-        log_.warning('Standby starts without the source stop confirmation: robot=%s run=%s', rid, rec[0])
-    else:
+    elif live and (moving or not fresh or rec is not None):
+        # 연결된 원본: 움직인다고 보고하거나, 보고가 끊겼거나, 회수 stop 을 아직 확인하지 않았다 (회수 프레임보다 먼저
+        # 보낸 resume 이 늦게 닿을 수 있다, 4 · 5 차) 면 기다린다. 회수 뒤 STOP_CONFIRM_WAIT 가 지나면 STOP 을 다시 보낸다.
+        gate['quiet'] = None
+        if rec is not None and now - gate['since'] > STOP_CONFIRM_WAIT and now - gate['stop_at'] >= RESTOP_EVERY:
+            rt.apply(rt.arbiter.revoke(rid, op=None, cause='run_paused'))  # 잠그지 않고 0 으로 (run_paused)
+            pending[rid] = (run, rt.arbiter.robot(rid).stop_ref, rec[2])
+            gate['stop_at'] = now
+            gate['resent'] += 1
+            log_.warning('Source not confirmed stopped after its revoke (moving=%s); STOP resent, the standby waits: '
+                         'robot=%s run=%s', moving, rid, run)
         return None
+    else:
+        # 연결 없음, 또는 회수할 것이 없던 (계획된 끊김) 원본의 0 출력 보고: SOURCE_QUIET 동안 이어져야 출발한다
+        if gate['quiet'] is None:
+            gate['quiet'] = now
+        if now - gate['quiet'] < SOURCE_QUIET:
+            return None
+        verdict = 'STILL' if live else 'NO_LINK'
     pending.pop(rid, None)
     return verdict
 

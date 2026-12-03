@@ -3,6 +3,7 @@
 1: 원본이 재접속해 같은 실행 resume 을 받는 동안 (scheduler.relink) 대기조가 같은 칸을 run.start 로 받지 않는다.
 2: 넘어짐을 보고한 직후 끊겼다 다시 붙어 지금 상태에 넘어짐이 없어도, 그 실행에는 자동 resume 이 나가지 않는다.
 """
+from contextlib import ExitStack
 from datetime import timedelta
 from uuid import UUID
 
@@ -102,6 +103,15 @@ def test_one_mission_one_body_after_a_link_drop(demo, seeded, case):
                     rt.arbiter.robot(str(seeded['robots']['mine'])).holder.holder_type != 'RUN'
 
 
+def age(rt, run_id, seconds):
+    """source_gate 의 기다림을 seconds 만큼 지난 것으로 (rt.clock 은 실제 단조 시계)."""
+    gate = rt.__dict__.get('source_gates', {}).get(run_id)
+    if gate is not None:
+        gate['since'] -= seconds
+        if gate['quiet'] is not None:
+            gate['quiet'] -= seconds
+
+
 class Deaf(Body):
     """resume 을 받아도 실행이 PAUSED LINK_LOST 그대로인 원본 (Codex 1203p 3 차: 루프백 장치가 resume 을 버림)."""
     def pump(self):
@@ -135,7 +145,7 @@ class Moving(Deaf):
                                applied=[0.3, 0, 0.5], mode='FREE', reported_run=self.run))
 
 
-@pytest.mark.parametrize('case', ['resume_lost', 'planned_drop', 'stop_late', 'stop_never'])
+@pytest.mark.parametrize('case', ['resume_lost', 'planned_drop', 'moved_then_paused', 'no_link', 'still_moving'])
 def test_standby_takes_over_when_the_original_does_not_resume_in_a_minute(demo, seeded, case):
     """팀장 12/04 00:48: 임무 도중 문제가 생기면 다른 로봇에게 넘겨 완수한다. 재접속 뒤 60 초 안에 원본이 다시 가지 않으면
     (또는 계획된 LINK_DROP 이면) 대기조가 남은 지점부터 넘겨받고, 원본은 그 뒤 다시 붙어도 그 실행을 잡지 않는다."""
@@ -180,9 +190,12 @@ def test_standby_takes_over_when_the_original_does_not_resume_in_a_minute(demo, 
             rt.__dict__.setdefault('relink_refused', set()).add(run['run_id'])  # sim_events 가 LINK_DROP 을 보낼 때 적는 것
         paused = dict(run, status='PAUSED', wait_reason='LINK_LOST')
         clock[0] = kst(3, 10, 0, 5)
-        with agent_ws(client, seeded, 'mine') as wa:
+        with ExitStack() as stack:
+            wa = stack.enter_context(agent_ws(client, seeded, 'mine'))
             wa.send_json(dict(hello(), latched=False, run=paused))
-            a = (Moving if case.startswith('stop_') else Deaf)(wa, soc=90.0, floor=where)
+            moving = case in ('moved_then_paused', 'no_link', 'still_moving')
+            a = (Moving if moving else Deaf)(wa, soc=90.0, floor=where)
+            bodies = (a, b)
             a.run = paused
             lost = case != 'planned_drop'
             for i in range(8):
@@ -192,30 +205,53 @@ def test_standby_takes_over_when_the_original_does_not_resume_in_a_minute(demo, 
                 assert not [f for f in b.seen if f.get('t') == 'run.start']  # 60 초 안: 아직 원본 차례
                 mark = rt.relinked_runs[mine]
                 rt.relinked_runs[mine] = (mark[0], mark[1] - 61, *mark[2:])  # 재접속 뒤 61 초가 지남
-            if case.startswith('stop_'):
-                # Codex 1203p 5 차: 원본이 움직이는 중에 회수 stop 이 늦게 닿는다. 확인 전에는 대기조가 출발하지 않는다.
+            if moving:
+                # Codex 1203p 5 · 6 차: 60 초 경계에서 원본이 이미 움직이고 회수 stop 이 늦게 닿는다. 서기 전에는 출발 0.
                 a.holding = True
                 for i in range(6):
                     clock[0] = kst(3, 10, 1, i)
-                    tick(client, sched, a, b)
+                    tick(client, sched, *bodies)
                 assert not [f for f in b.seen if f.get('t') == 'run.start']
                 assert rt.relink_stopping[mine][0] == run['run_id']
-                if case == 'stop_late':
-                    a.release()  # 늦게 닿은 stop 을 적용하고 0 출력 보고: 그 뒤에야 대기조 출발
+                if case == 'moved_then_paused':
+                    # 6 차 1: 늦게 닿은 stop 을 적용하고 PAUSED · 사유 없음 · 0 출력 (LINK_LOST 아님) 으로 선다
+                    a.release()
+                    a.run = dict(paused, wait_reason=None)
+                    a.state()
+                elif case == 'no_link':
+                    stack.close()  # 6 차 2: 정지 확인 전에 원본 소켓이 닫히고 다시 붙지 않는다
+                    bodies = (b,)
+                    for i in range(3):
+                        clock[0] = kst(3, 10, 1, 6 + i)
+                        tick(client, sched, *bodies)
+                    assert not [f for f in b.seen if f.get('t') == 'run.start']  # SOURCE_QUIET 전
                 else:
-                    rec = rt.relink_stopping[mine]
-                    rt.relink_stopping[mine] = (rec[0], rec[1], rec[2] - 11)  # 확인 없이 10 초가 지남
+                    # 6 차 3: 회수 뒤 10 초가 지나도 원본이 움직인다: 출발하지 않고 STOP 을 다시 보낸다
+                    before = sum(f.get('t') == 'stop' for f in a.seen)
+                    age(rt, run['run_id'], 11)
+                    for i in range(4):
+                        clock[0] = kst(3, 10, 1, 6 + i)
+                        tick(client, sched, *bodies)
+                    assert not [f for f in b.seen if f.get('t') == 'run.start']
+                    assert sum(f.get('t') == 'stop' for f in a.seen) > before
+                    assert len(events(seeded, 'SHIFT_SOURCE_STILL_MOVING')) == 1
+                    a.release()  # 다시 보낸 stop 을 적용하고 0 출력: 그 뒤에야 출발
             for i in range(20):
                 clock[0] = kst(3, 10, 1, 10 + i)
-                tick(client, sched, a, b)
+                if case in ('planned_drop', 'no_link'):
+                    age(rt, run['run_id'], 4)  # 원본이 서 있는 (보고 0 출력 · 연결 없음) 채 SOURCE_QUIET 가 지남
+                tick(client, sched, *bodies)
                 if any(f.get('t') == 'run.start' for f in b.seen):
                     break
+            if moving:
+                assert a.holding is False or case == 'no_link'
             starts = [f for f in b.seen if f.get('t') == 'run.start']
             assert len(starts) == 1 and starts[0]['start_from'] == 1, starts
             [(_, robot, data, _)] = events(seeded, 'SHIFT_SUBSTITUTED')
             assert data['reason'] == 'LINK_LOST' and robot == seeded['robots']['mine']
-            assert data.get('source_stop') == {'resume_lost': 'CONFIRMED', 'stop_late': 'CONFIRMED',
-                                               'stop_never': 'UNCONFIRMED'}.get(case), data
+            assert data.get('source_stop') == {'resume_lost': 'CONFIRMED', 'planned_drop': 'STILL',
+                                               'moved_then_paused': 'CONFIRMED', 'no_link': 'NO_LINK',
+                                               'still_moving': 'CONFIRMED'}[case], data
             resumes = [f for f in a.seen if f.get('t') == 'run.control' and f.get('op') == 'resume']
             assert len(resumes) == (1 if lost else 0)
             # Codex 1203p 4 차: 대기조 출발과 같은 틱에 원본 RUN 조종권을 거뒀다 (lease null 다음 stop). 인계 전에 보낸
