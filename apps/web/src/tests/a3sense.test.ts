@@ -88,6 +88,21 @@ describe('로봇 단위 누적(팀장 12/03 17:55 「라이다 전체 뷰도 서
     h.rerender({ f: scan(4, [[0, 3, 0.3]]) });
     expect(h.result.current.n).toBe(3);   // odom 누적은 그대로 이어짐(2 + 새 1)
   });
+  it('[Codex 18:27] 새 epoch 의 원시 판은 옛 누적 · 옛 자세를 끌고 오지 않음 · 저장한 기준(map)을 그대로 냄', () => {
+    dropAccums();
+    const raw = (ver: number, p: number[][], stream = 'r7/1'): DriveFeed => ({ ...scan(ver, p, stream), frame: 'lidar_link', pose: null, body: false });
+    const h = renderHook(({ f }) => useLidarAccum(f, 'r7'), { initialProps: { f: scan(1, [[0, 2, 0.3], [1, 1, 0.3]]) } });
+    h.rerender({ f: raw(2, [[5, 0, 0]], 'r7/2') });
+    expect(h.result.current.n).toBe(1); expect(h.result.current.frame).toBe('lidar_link');   // 옛 2 점 없이 받은 그대로
+    h.rerender({ f: raw(3, [[6, 0, 0]], 'r7/2') });
+    expect(h.result.current.n).toBe(1);   // 새 흐름의 odom 이 오기 전에는 겹칠 자세가 없음
+    h.rerender({ f: scan(4, [[0, 3, 0.3]], 'r7/2') });
+    expect(h.result.current.n).toBe(1);   // 새 흐름 누적은 새로 시작
+    dropAccums();
+    const m = renderHook(({ f }) => useLidarAccum(f, 'r8'), { initialProps: { f: { ...scan(1, [[0, 2, 0.3]]), frame: 'map' } as DriveFeed } });
+    m.rerender({ f: raw(2, [[5, 0, 0]]) });
+    expect(m.result.current.frame).toBe('map'); expect(m.result.current.n).toBe(2);
+  });
   it(`최근 로봇 ${ACC_ROBOTS} 대까지만 둠`, () => {
     dropAccums();
     const first = robotAccum('a');

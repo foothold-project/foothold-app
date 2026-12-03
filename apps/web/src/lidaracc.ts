@@ -55,7 +55,8 @@ export const stackable = (f: Pick<DriveFeed, 'frame' | 'pose' | 'body'>) => !f.b
  *  같은 로봇의 같은 흐름이면 쌓은 점을 그대로 쓴다. 비우는 때는 흐름(lidarStream · epoch)이나 기준(frame)이 바뀔 때뿐.
  *  최근에 본 로봇 ACC_ROBOTS 대까지 둔다(한 대 약 3 MB · 다른 로봇을 골랐다 돌아와도 이어짐) */
 export const ACC_ROBOTS = 4;
-const STORE = new Map<string, { acc: Accum; key: string; ver: number; pose?: DriveFeed['pose'] }>();
+type Store = { acc: Accum; key: string; ver: number; pose?: DriveFeed['pose']; stream?: string; frame?: DriveFeed['frame'] };
+const STORE = new Map<string, Store>();
 export function robotAccum(robot: string) {
   let s = STORE.get(robot);
   if (s) STORE.delete(robot);
@@ -75,7 +76,7 @@ export function useLidarAccum(f: DriveFeed, robot: string): DriveFeed {
     if (!stackable(f) || f.n <= 0) return f;
     const key = `${robot}\n${f.lidarStream ?? ''}\n${f.frame}`;
     const s = robotAccum(robot);
-    if (s.key !== key) { s.acc.clear(); s.key = key; s.ver = -1; }
+    if (s.key !== key) { s.acc.clear(); s.key = key; s.ver = -1; s.stream = f.lidarStream ?? ''; s.frame = f.frame; }
     if (f.ver !== s.ver) { s.acc.add(f.xyz, Math.min(f.n, Math.floor(f.xyz.length / 3))); s.ver = f.ver; }
     s.pose = f.pose;
     return { ...f, xyz: s.acc.xyz, n: s.acc.n, ver: s.acc.ver, edge: undefined, lidarStream: undefined };
@@ -84,7 +85,9 @@ export function useLidarAccum(f: DriveFeed, robot: string): DriveFeed {
 
 /** 원시 lidar_link 판(조정 12/03 18:22 · LIDAR-REGRESS 9 절: 순정에서 일어서면 에이전트가 odom 판 사이에 원시 판으로 떨어질 수 있음):
  *  쌓은 odom 누적은 지우지 않고, 그 판은 마지막 odom 자세로 옮겨 지금 판으로만 겹쳐 그린다(누적에 넣지 않음). 누적이 없으면 받은 그대로 */
-function overlay(f: DriveFeed, s: { acc: Accum; pose?: DriveFeed['pose'] } | undefined): DriveFeed {
+function overlay(f: DriveFeed, s: Store | undefined): DriveFeed {
+  // 흐름(epoch)이 다르면 옛 누적 · 옛 자세는 다른 프로세스의 것: 비우고 받은 그대로(Codex 18:27 · 원시 판이 먼저 오는 새 흐름)
+  if (s && f.lidarStream != null && s.stream !== f.lidarStream) { s.acc.clear(); s.key = ''; s.ver = -1; s.pose = undefined; s.stream = f.lidarStream; }
   const p = s?.pose;
   if (!s || !p || s.acc.n <= 0) return f;
   const b = inBase(f), m = Math.min(b.n, Math.floor(b.xyz.length / 3)), n0 = s.acc.n;
@@ -94,5 +97,5 @@ function overlay(f: DriveFeed, s: { acc: Accum; pose?: DriveFeed['pose'] } | und
     const x = b.xyz[i * 3], y = b.xyz[i * 3 + 1];
     xyz[(n0 + i) * 3] = p.x + c * x - sn * y; xyz[(n0 + i) * 3 + 1] = p.y + sn * x + c * y; xyz[(n0 + i) * 3 + 2] = p.z + b.xyz[i * 3 + 2];
   }
-  return { ...f, frame: 'odom', pose: p, xyz, n: n0 + m, ver: ++VER, edge: undefined, lidarStream: undefined };
+  return { ...f, frame: s.frame ?? 'odom', pose: p, xyz, n: n0 + m, ver: ++VER, edge: undefined, lidarStream: undefined };
 }

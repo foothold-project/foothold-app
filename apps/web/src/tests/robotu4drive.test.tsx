@@ -281,6 +281,19 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     expect($(`${at} [data-sd-stop-phase]`)!.textContent).toContain('정지 요청 실패 · 현장 확인');
   });
 
+  it('[Codex 18:27] 사람 STOP 이 실패한 뒤에는 자체 잠금 문구(「조종 시작을 누르면 바로 움직일 수 있습니다」) 대신 옛 미확인 경고', () => {
+    mount('u-park'); serve('r7');
+    const auto = w.auto!; w.auto = (m) => (m.t === 'stop' ? w.recv({ t: 'reply', id: m.id, ok: false, error: { code: 'STOP_CONFIRM_FAILED', message: '거절', detail: {} } }) : auto(m));
+    click(begin()); unlock(); tick(100);
+    click(stop()!); tick(100);
+    act(() => push('r7', { latched: true, stop_gen: st.r7.stop_gen! + 1, stop_applied: null, latch_reason: 'BOOT', field_gate: 'OPEN' } as Partial<ScreenState>));
+    tick(3000);
+    const t = $('[data-u4-alert]')!.textContent!;
+    expect(t).toContain('정지 요청 실패 · 현장 확인');
+    expect(t).not.toContain('조종 시작을 누르면 바로 움직일 수 있습니다');
+    expect(t).toContain('정지 적용 확인 못 함');
+  });
+
   it('로봇 보고(관절)가 없거나 오래되면 3D 칸 data-stale · 걷기 알약 「서 있음」은 보고 기준, 새 보고가 오면 또렷이', () => {
     mount('u-park'); serve('r7');
     const stale = () => $('.stage3d')!.hasAttribute('data-stale');

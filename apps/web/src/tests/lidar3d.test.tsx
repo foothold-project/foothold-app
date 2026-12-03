@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DriveFeed } from '../drivemedia';
-import { BLOCK, BLOCK_UP, CAP_BIG, CAP_PHONE, CAP_SMALL, EDGE_LUT, EDGE_PX, EDGE_SCALE, LUT, Lidar3D, capFor, fillBoxes, fillEdges, fillRange, rgbOf } from '../lidar3d';
+import { BLOCK, BLOCK_UP, CAP_BIG, CAP_PHONE, CAP_SMALL, EDGE_LUT, EDGE_PX, EDGE_SCALE, LUT, Lidar3D, capFor, fillBoxes, fillEdges, fillRange, likeView, rgbOf } from '../lidar3d';
 import { BANDS, HEX, LEGEND_BG, TOP_M, levelOf } from '../heightcolor';
 import { JOINTS, type Pose } from '../go2model';
 import { CEIL_M } from '../drivemedia';
@@ -621,5 +621,19 @@ describe('W73 라이다 3D 시점 = 로봇 탭 가운데 3D 와 같은 규칙(or
     const c0 = nums('l3At');
     for (let i = 2; i < 40; i++) { const j = i % 2 ? 0.005 : -0.005; put({ ...at(1 + j, i), pose: { x: 1 + j, y: 2 - j, z: 0, yaw: j } } as DriveFeed, true); act(() => { vi.advanceTimersByTime(100); }); }
     expect(nums('l3At')).toEqual(c0);
+  });
+});
+
+describe('큰 칸 = 작은 칸 그림(likeView · mai 18:27 반려)', () => {
+  const hHalf = (fov: number, w: number, h: number) => Math.atan(Math.tan((fov / 2) * Math.PI / 180) * (w / h));
+  it('작은 칸 크기면 그대로(화각 55 · 점 배율 1)', () => {
+    const v = likeView([248, 150], 248, 150);
+    expect(v.fov).toBeCloseTo(55, 6); expect(v.k).toBe(1);
+  });
+  it('큰 칸(816 × 928)은 가로 화각이 작은 칸과 같고 점은 너비 비율만큼 큼 → 점 덩어리 · 모형이 칸에서 차지하는 몫이 같음', () => {
+    const v = likeView([248, 150], 816, 928);
+    expect(hHalf(v.fov, 816, 928)).toBeCloseTo(hHalf(55, 248, 150), 9);
+    expect(v.k).toBeCloseTo(816 / 248, 9);
+    expect(v.fov).toBeGreaterThan(55);
   });
 });
