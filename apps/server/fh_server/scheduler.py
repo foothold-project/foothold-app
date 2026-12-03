@@ -473,7 +473,10 @@ class Scheduler:
         await shift.settled(self, outcomes)
         # 미룬 칸 다시 열기는 충전 칸을 읽기 전에 (Codex SLOT 3 차 K-15 꼴: 다시 열기가 뒤에 있어 같은 틱에 옛 자동 충전 칸으로
         # ON 이 나가고, 다음 틱에야 점검이 막아 약 1 초 충전됐다). 기록 (note_deferred) 은 쓰기가 실패해도 충전 판단을 막지
-        # 않게 충전 뒤에 둔다.
+        # 않게 충전 뒤에 둔다. 다만 지난 틱에 쓰지 못한 기록은 다시 열기 전에 먼저 다시 쓴다 (Codex SLOT 4 차: 점검 사건 첫
+        # 쓰기 실패 뒤 순찰 종료가 재시도 틱과 겹치면 사건이 없어 점검을 다시 열지 못하고 뒤 충전 칸으로 ON · CHARGING).
+        # 그래도 못 쓴 로봇은 이 틱 충전을 켜지 않는다.
+        owed = await self.retry_deferred(at)
         await self.resume_deferred(at)
         charge_slots = await asyncio.to_thread(charging, self.factory, self.org_id, at)
         docks = await asyncio.to_thread(demo_charge_poses, self.factory, self.org_id, self.paired_simulators)
@@ -487,7 +490,7 @@ class Scheduler:
         fixing = await asyncio.to_thread(in_maintenance, self.factory, self.org_id, at)
         # held: 이번 틱에 끝낸 충전 칸의 로봇도 이 틱에는 켜지 않는다. charge_slots 는 끝내기 전에 읽은 값이라
         # 끝내기가 성공해 charge_end_wanted 에서 빠지면 옛 칸으로 ON 이 한 틱 나갔다 (12/03 11 차 반려 1).
-        self.charge(charge_slots, docks, at, blocked=set(fixing) | self.charge_end_wanted | held)
+        self.charge(charge_slots, docks, at, blocked=set(fixing) | self.charge_end_wanted | held | owed)
         await self.note_deferred(at)
         if self.low_battery_pairs:
             await sim_low_battery.tick(self, at)
@@ -558,11 +561,25 @@ class Scheduler:
             for slot_id, rid, kind, user_id in await asyncio.to_thread(  # 이미 남긴 칸은 DB 에서 뺀다
                     service_slots, self.factory, self.org_id, at, busy):
                 due.setdefault(slot_id, (rid, kind, user_id))
+        await self.write_deferred(at)
+
+    async def write_deferred(self, at):
+        due = self.__dict__.setdefault('deferred_due', {})
         for slot_id, (rid, kind, user_id) in list(due.items()):
             await asyncio.to_thread(shift.log, self.factory, self.org_id, 'SLOT_DEFERRED_BY_RUN', rid, user_id, at,
                                     slot_id=str(slot_id), reason='점검' if kind == 'MAINTENANCE' else '충전',
                                     kind=kind)
             del due[slot_id]
+
+    async def retry_deferred(self, at):
+        """지난 틱에 쓰지 못한 미룬 칸 기록을 다시 쓴다. 또 실패하면 기록하고 넘어가며, 아직 못 쓴 로봇 id 들을 낸다."""
+        if not self.__dict__.get('deferred_due'):
+            return set()
+        try:
+            await self.write_deferred(at)
+        except Exception:
+            log.exception('SLOT_DEFERRED_BY_RUN retry failed')
+        return {rid for rid, _, _ in self.deferred_due.values()}
 
     async def resume_deferred(self, at):
         """미룬 충전 · 점검 칸을 실행이 끝난 뒤 지금부터 다시 연다 (Codex SLOT 검증: 실행 중 칸 끝이 지나면 다시 열리지 않았다).

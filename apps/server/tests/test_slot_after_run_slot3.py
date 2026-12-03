@@ -165,3 +165,44 @@ def test_event_write_retried_after_the_slot_window(demo, seeded, monkeypatch):
         assert slot_row(seeded, patrol)['state'] == 'DONE'
         assert row(sched, charge)[0] > kst(3, 10, 4)
         assert len(ons(a)) == 1
+
+
+def test_failed_maintenance_write_retried_on_the_finishing_tick_blocks_the_next_charge(demo, seeded, monkeypatch):
+    """Codex SLOT 4 차: 점검 사건 첫 쓰기가 칸 끝 1 초 전 실패하고 순찰 종료가 재시도 틱과 겹쳐도, 그 틱에 점검이 먼저
+    다시 열리고 뒤 충전 칸의 ON 은 나가지 않는다 (전에는 그 틱 CHARGING · ON 1 건, 다음 틱에야 MAINTENANCE)."""
+    client, sched, clock = demo
+    patrol, where = patrol_running(client, sched, clock, seeded)
+    rid = str(seeded['robots']['mine'])
+    maint = add_slot(seeded, None, kind='MAINTENANCE', start=kst(3, 10, 5), minutes=1)
+    charge = add_slot(seeded, None, kind='BATTERY_SWAP', start=kst(3, 10, 6), minutes=30)
+    with agent_ws(client, seeded, 'mine') as ws:
+        ws.send_json(hello())
+        a = Worker(ws, soc=70, floor=where)
+        run = start(client, sched, clock, a, seeded, patrol)
+        clock[0] = kst(3, 10, 5, 59)
+        log = shift.log
+
+        def fail_once(*args, **kwargs):
+            if args[2] == 'SLOT_DEFERRED_BY_RUN':
+                raise RuntimeError('event write failed once')
+            return log(*args, **kwargs)
+        with monkeypatch.context() as fault:
+            fault.setattr(shift, 'log', fail_once)
+            with pytest.raises(RuntimeError):
+                tick(client, sched, a)
+        assert events(seeded, 'SLOT_DEFERRED_BY_RUN') == [] and not ons(a)
+        mark = len(a.seen)
+        clock[0] = kst(3, 10, 6, 1)
+        a.run = dict(run, status='COMPLETED', progress={'done': 3, 'total': 3})
+        a.state()
+        a.pump()
+        tick(client, sched, a)
+        assert slot_row(seeded, patrol)['state'] == 'DONE'
+        assert len(events(seeded, 'SLOT_DEFERRED_BY_RUN')) == 1
+        assert row(sched, maint) == (clock[0], clock[0] + timedelta(minutes=1))
+        assert row(sched, charge)[0] >= row(sched, maint)[1]
+        assert state_of(client, rid, clock[0]) == 'MAINTENANCE'
+        assert not ons(a, mark)
+        clock[0] += timedelta(seconds=1)
+        tick(client, sched, a)
+        assert state_of(client, rid, clock[0]) == 'MAINTENANCE' and not ons(a, mark)
