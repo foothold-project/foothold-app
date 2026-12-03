@@ -1,7 +1,7 @@
 // 조종 화면 라이다 칸 3D(11-19 RB-LIDAR-3D · 11-20 RB-UNITREE-LOOK-WEB = Unitree 앱 조종 화면처럼): drivemedia 가 준 xyz 를 그대로(frame map·odom = 그 기준 자리) three 로 그린다. lidar_link(raw 센서 좌표)만 lidarmount.ts 로 몸(base_link) 좌표로 한 번 바꿔 그린다(11-26 RB-LIDAR-RAW-MOUNT).
 // look = 'points'(라이다 — 작은 점 그대로, 11-20 RB-UNITREE-LOOK-FIX 로 되돌림) · 'boxes'(«상자» 보기 — 점 하나 = 5 cm 상자(CELL_M), InstancedMesh, 면 무늬로 가장자리 선).
 // 색 = 둘 다 바닥부터 높이(heightcolor.ts 한 표 — 바닥 회남색, 0.1~1.2 m 촘촘히, 11-25 RB-LIDAR-COLOR). look 이 바뀌어도 WebGL 은 그대로(묶음만 바꿈).
-// 반투명 회색 Go2(go2model.tsx 메시, 못 받으면 상자 그림)를 로봇 자리에 — go2 = 받은 관절각·기울기(go2Pose, 2 Hz 판마다 따라 움직임), 없으면 선 자세 + «자세 정보 없음». 기본 시점 = 로봇 뒤 2 m 위에서 따라가기(로봇이 돌면 같이 돎). 끌기 · 한 손가락 = 둘레 돌림, 휠 · 두 손가락 = 확대(orbit3.ts · 로봇 탭 가운데 3D 와 같은 셈 · W73). 손댄 몫은 기본 시점 위의 차라 자세가 바뀌어도 그대로 따라감 · 「뒤 2 m」(RearBack) 로 컷 없이 되돌림.
+// 반투명 회색 Go2(go2model.tsx 메시, 못 받으면 상자 그림)를 로봇 자리에 — go2 = 받은 관절각·기울기(go2Pose, 2 Hz 판마다 따라 움직임), 없으면 선 자세(말 없음 · 팀장 12/03 18:52 「자세가 없으면 모형을 그냥 서 있게 두고 말은 하지 않음」). 기본 시점 = 로봇 뒤 2 m 위에서 따라가기(로봇이 돌면 같이 돎). 끌기 · 한 손가락 = 둘레 돌림, 휠 · 두 손가락 = 확대(orbit3.ts · 로봇 탭 가운데 3D 와 같은 셈 · W73). 손댄 몫은 기본 시점 위의 차라 자세가 바뀌어도 그대로 따라감 · 「뒤 2 m」(RearBack) 로 컷 없이 되돌림.
 // 실기(real)면 몸 자리 · 방향 · 기울기 · 관절을 steady.ts 로 한 번 거른다(W71 떨림 거르기 · 몸과 점 기울기 · 카메라가 같은 값).
 // 궤적 선은 그리지 않는다(Unitree 앱과 같음 — 위에서 본 그림에만). 받은 판이 바뀔 때만 버퍼를 다시 채우고, 그리기는 바뀐 때만(끌기·판·크기). 탭이 숨었거나 칸이 화면 밖·크기 0 이면 멈추고, 돌아오면 최신 판으로 한 번. 그림만 — 명령 0.
 // 닫을 때 WebGL 문맥을 바로 놓는다(forceContextLoss) — 3D↔위에서를 여러 번 바꿔도 문맥이 쌓여 다른 3D 그림이 꺼지지 않게.
@@ -101,6 +101,13 @@ export function heightSpan(xyz: Float32Array, n: number, floor: number) {
   h.sort((a, b) => a - b);
   return TOP_M / Math.max(TOP_M, h[Math.floor(h.length * 0.95)]);
 }
+/** like(작은 칸과 같은 그림 · 팀장 12/03 17:55 「큰 칸이 작은 칸과 똑같이」 · mai 18:27 반려): 작은 칸 크기 [w, h] 를 주면 큰 칸은
+ *  가로 화각을 작은 칸과 같게(세로 화각을 칸 비율만큼 넓힘) · 점 크기를 칸 너비 비율만큼 키운다 → 점 덩어리 · 로봇 모형이 칸에서 차지하는 몫과 점의 빽빽함이 작은 칸 그대로 */
+export const FOV = 55, DOT = 1.5;
+export function likeView(like: readonly [number, number], w: number, h: number) {
+  const half = Math.atan(Math.tan((FOV / 2) * Math.PI / 180) * (like[0] / like[1]));   // 작은 칸의 가로 반화각
+  return { fov: (2 * Math.atan(Math.tan(half) / (w / h)) * 180) / Math.PI, k: w / like[0] };
+}
 /** «위» 높이 · «3D» 비스듬히 보는 거리(m) */
 const TOP_H = 12, ISO = 5;
 
@@ -138,7 +145,7 @@ type Blk = { o: THREE.Object3D; pos: Float32Array; col: Float32Array; k: number;
 /** ratio = 그리는 픽셀 비율 상한(기본 2 — 그대로). 실기 직결 조종은 1: 큰 화면 교환 때 다시 그리는 비용이 조종 명령 주기를 막지 않게(RV-455 1).
  *  legend = 칸 안 색 범례(작은 칸이 아니면 기본으로). views = 시점 단추 셋(따라 · 위 · 3D, U1-08). 「보기」 줄이 따로 있는 LidarMap · 저장 지도는 끄고 옛 «로봇 뒤에서 보기» 하나 */
 /** compact = 로봇 탭 작은 칸: 점을 가리는 «센서 잔상» 단추 · «자세 정보 없음» · 높이 범례를 빼고 점만(조정 23:39). 끌기 · 상한 등 나머지는 small 과 따로 */
-export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, legend = !small && !compact, look = 'points', go2 = null, views = true, real = false, rear = true, wide = false }: { feed: DriveFeed; small: boolean; onFail: () => void; ratio?: number; compact?: boolean; legend?: boolean; look?: Look; go2?: Go2Pose; views?: boolean; /** 실기 = 자세 떨림 거르기(steady · W71) */ real?: boolean; /** 「뒤 2 m」(RearBack) 되돌림 단추. 로봇 탭은 false(시점 = 앞 / 뒤 한 단추 · APPROVED-SIAN 15 · W180) */ rear?: boolean; /** 넓게 보기(WIDE_* · A3) */ wide?: boolean }) {
+export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like, legend = !small && !compact, look = 'points', go2 = null, views = true, real = false, rear = true, wide = false }: { feed: DriveFeed; small: boolean; onFail: () => void; ratio?: number; compact?: boolean; legend?: boolean; look?: Look; go2?: Go2Pose; views?: boolean; /** 실기 = 자세 떨림 거르기(steady · W71) */ real?: boolean; /** 「뒤 2 m」(RearBack) 되돌림 단추. 로봇 탭은 false(시점 = 앞 / 뒤 한 단추 · APPROVED-SIAN 15 · W180) */ rear?: boolean; /** 넓게 보기(WIDE_* · A3) */ wide?: boolean; /** 작은 칸 크기 — 이 칸을 그 칸과 같은 그림으로(likeView) */ like?: readonly [number, number] }) {
   const host = useRef<HTMLDivElement>(null), cur = useRef(feed), joints = useRef(go2), [mode, setMode] = useState<Mode>('chase'), again = useRef(() => {}), aim = useRef((_: 'top' | 'free') => {}), [narrow, setNarrow] = useState(false), first = useRef(look), relook = useRef((_: Look) => {}), stance = useRef(() => {}), home = useRef(() => {}), [moved, setMoved] = useState(false), realR = useRef(real);
   realR.current = real;
   const [sensorTrail, setSensorTrail] = useState<string | null>(null);
@@ -170,7 +177,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, legen
     let kind = first.current;
     label(kind);
     el.prepend(canvas);
-    const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(55, 1, 0.05, 400);
+    const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(FOV, 1, 0.05, 400);
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     const trail = new THREE.Group();
     const layers: { o: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>; at: number }[] = [];
@@ -238,7 +245,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, legen
     const sun = new THREE.DirectionalLight(0xffffff, 0.9); sun.position.set(-2, -3, 8); scene.add(sun);
     // BLOCK 개씩 묶음. 상자 행렬은 InstancedMesh 가 단위 행렬로 깔아 두고, 판마다 이동 자리만 채운다
     const mat = new THREE.MeshLambertMaterial({ map: edgeTexture('rgba(0,0,0,0.35)') }), cube = new THREE.BoxGeometry(CELL_M, CELL_M, CELL_M);
-    const dot = new THREE.PointsMaterial({ size: wide ? WIDE_DOT : 1.5, sizeAttenuation: false, vertexColors: true });   // 저장 지도 점(voxel3d DOT_PX)과 같은 작은 점
+    const dot = new THREE.PointsMaterial({ size: wide ? WIDE_DOT : DOT, sizeAttenuation: false, vertexColors: true });   // 저장 지도 점(voxel3d DOT_PX)과 같은 작은 점
     // 모서리 층(RB-LIDAR-EDGEWEB): 같은 재질 종류로 큰 점·큰 상자 한 묶음 — 큰 점(테두리 색)을 먼저 그려 가운데는 보통 점(높이 색)이 덮는다 = 테두리 두른 점
     const bigDot = new THREE.PointsMaterial({ size: EDGE_PX, sizeAttenuation: false, vertexColors: true }), bigCube = new THREE.BoxGeometry(CELL_M * EDGE_SCALE, CELL_M * EDGE_SCALE, CELL_M * EDGE_SCALE);
     const boxes = new THREE.Group(), blocks: Blk[] = [];
@@ -332,7 +339,9 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, legen
     const refill = () => { if (p.b >= 0) p.again = true; else p.b = 0; if (!p.raf) pump(); };
     const fit = () => {
       v.w = el.clientWidth; v.h = el.clientHeight; if (!v.w || !v.h) return;
-      g.setSize(v.w, v.h, false); cam.aspect = v.w / v.h; cam.updateProjectionMatrix();
+      g.setSize(v.w, v.h, false); cam.aspect = v.w / v.h;
+      if (like) { const lv = likeView(like, v.w, v.h); cam.fov = lv.fov; dot.size = DOT * lv.k; bigDot.size = EDGE_PX * lv.k; el.dataset.l3Fov = lv.fov.toFixed(1); el.dataset.l3Dot = dot.size.toFixed(2); }
+      cam.updateProjectionMatrix();
       setNarrow(v.w < 260);   // 폰 작은 창(최대 220 px)에는 시점 단추를 두지 않는다
       const cap = capFor(small, v.w, v.h);   // 칸이 작은 칸↔폰↔PC 크기로 바뀌면 그 크기의 상한으로 다시
       if (cap !== p.cap) { p.cap = cap; if (v.ver >= 0) refill(); }
@@ -439,7 +448,6 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, legen
       {sensorTrail === rawStream && <div>움직이면 점이 겹칠 수 있습니다</div>}
     </div>}
     {legend && <HeightLegend look={look} edge={!!feed.edge} />}
-    {!small && !compact && !go2 && robotOf(feed) && <div className="qd-legend" role="status" data-l3-nopose style={{ bottom: 46 }}>자세 정보 없음 · 서 있는 모양으로 보입니다</div>}
     {views && !small && !narrow && <div className="fh-row" role="group" aria-label="시점" data-l3-views style={{ position: 'absolute', left: 8, bottom: 8 }}>
       {VIEWS.map(([name, on]) => <button key={name} type="button" className="btn" aria-pressed={on.includes(mode)}
         onClick={() => (name === '따라' ? again.current() : aim.current(name === '위' ? 'top' : 'free'))}>{name}</button>)}</div>}

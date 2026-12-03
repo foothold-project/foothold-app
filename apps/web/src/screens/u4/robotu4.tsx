@@ -45,7 +45,7 @@ import { REPORT_STALE_MS, go2Pose, go2Temps, JOINTS, type Pose as Go2Pose } from
 import { FACE_LABEL, jointName } from '../../proto/u5';
 import { ACT_ALREADY_LYING, useActionSay } from '../actiontrial';
 import { ACT_WAIT, actionTimeoutText } from '../../actioncopy';
-import { LATCH_HEAD, LATCH_LINE, REMOTE_LINE, latchGapLine, latchLine, latchWith, sentence } from '../../stopcopy';
+import { LATCH_HEAD, LATCH_LINE, REMOTE_LINE, SELF_LOCK_LINE, latchGapLine, latchLine, latchWith, sentence } from '../../stopcopy';
 import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, requestLine, stickTok, usePoseActs, useRestartAsk, RESTART_ASK } from '../../robotact';
 import { approvedMapPlaces, floorName, floorsOf, isVersion, shape, toPixel, useTree } from '../mapbase';
 import type { Ctx } from '../../screens';
@@ -79,7 +79,7 @@ import { attach, factoryFrame, site, siteKey } from './simcam';
 import { PoseTrack, WEAK_MS } from './posetrack';
 import { useSimDepth, useSimLidar } from './simsense';
 import { useLidarAccum } from '../../lidaracc';
-import { beforeRun, nextIdx, remaining, ro, runOf, useRoute, type Route, type Run } from './route';
+import { nextIdx, remaining, ro, runOf, useRoute, type Route, type Run } from './route';
 import { STATUS as RUN_STATUS } from '../missionrun';
 import '../../proto/ui.pv.css';
 import '../../proto/pc.pv.css';
@@ -462,14 +462,12 @@ export function jobLine(run: Run | null, route: Route | null, b: Board) {
   return { name: run.name, line: [`할 일 ${Math.min(done + 1, total)} / ${total}`, go, left].filter(Boolean).join(' · '), pct: total ? Math.round((done / total) * 100) : 0 };
 }
 
-/** 카메라 · 깊이 · 라이다 받기. 세 채널 다 이 로봇 화면에 붙여 두고 보이는 칸만 켠다(on). 숨겼다 다시 열어도 epoch 기록이 이어진다(RV-450 ② · RV-452).
+/** 카메라 · 깊이 · 라이다 받기. 세 채널 다 이 로봇 화면에 붙여 두고 늘 켠다. 숨겼다 다시 열어도 epoch 기록이 이어진다(RV-450 ② · RV-452).
  *  can = 서버가 이 화면의 조종을 허용한 로봇만 받는다(허용 안 된 로봇은 보기만 · 카메라 · 라이다 연결도 없음 · 옛 세 칸 화면과 같음) */
-/*  sensor = 작은 칸이 센서(실기 · 임무 없음 · 팀장 23:07): 깊이 · 라이다를 함께 받는다. 깊이(go2_depth) 그림이 오면 깊이, 안 오면 라이다(조정 23:26 · VID 23:25 c9d89d8a 미리보기) */
-function useFeeds(id: string, view: string, can: boolean, sim: boolean, sensor = false, demo = false, pick: string | null = null) {
-  // 작은 칸 규칙(팀장 11/30 11:55): 큰 칸이 카메라가 아니면 작은 칸 = 앞 카메라 → 카메라는 늘 받음. 임무 전 큰 칸 카메라면 작은 칸 = 라이다
-  // pick = 큰 칸이 카메라일 때 작은 칸에 고른 보기(1~4 키 · 팀장 12/03 06:44). 고르지 않았으면(null) 위 규칙 그대로
-  const small = view === 'rgb' ? pick ?? (sensor ? 'lidar' : '') : '';
-  const lidar = useDriveFeed(id, 'lidar', can && (view === 'lidar' || small === 'lidar' || (sensor && view === 'map')), sim, demo), depth = useDepthFeed(id, can && (view === 'depth' || small === 'depth'), sim, demo);
+//  팀장 12/03 17:50: 라이다 · 깊이는 고른 칸(큰 칸 · 작은 칸 보기)과 상관없이 로봇 탭이 열린 동안 늘 둘 다 받는다. 센서 흐름 칸 · 로봇 뷰 라이다 누적 ·
+//  작은 칸이 서로를 끊지 않게(옛 07:27 f09e58b89 규칙: 고른 칸 하나만 열어 깊이 칸이면 라이다 「안 받음」, 라이다 칸이면 깊이 「-」)
+function useFeeds(id: string, can: boolean, sim: boolean, demo = false) {
+  const lidar = useDriveFeed(id, 'lidar', can, sim, demo), depth = useDepthFeed(id, can, sim, demo);
   const rgb = useDriveFeed(id, 'rgb', can, sim, demo);
   return { rgb: useQuiet(rgb), depth, lidar: useQuiet(lidar), fault: rgb.why === BODY_FAULT || lidar.why === BODY_FAULT };   // fault = 칸 글에서 지운 까닭 중 사람이 할 일(W133 결정 가 · 섬 한 줄)
 }
@@ -507,7 +505,11 @@ const Feed = ({ fs, ch, big, can, sim, see, simF = null }: { fs: Feeds; ch: 'dep
 export const SrcTag = ({ v }: { v: 'lidar' | 'depth' | 'rgb' }) => <span className="g dk tag simtag" data-u4-simtag data-u4-srctag={v}>{v === 'lidar' ? '라이다' : v === 'depth' ? '깊이' : '앞 카메라'}</span>;
 /** compact = 작은 칸(점만 · 이름은 칸 아래 「라이다」 · 조정 23:39) */
 /** feed = 그릴 판(A3): 실기는 받은 odom 판을 쌓은 것(lidaracc), 시뮬 · 데모는 현장 3D 에서 잰 점을 쌓은 것(simsense) · 둘 다 없으면 받은 판 그대로 */
-const Lidar = ({ feed, compact = false, sim = false, go2 = null }: { feed: DriveFeed; compact?: boolean; sim?: boolean; /** 받은 관절 · 기울기(W61 · 라이다 속 모형도 실제 자세) */ go2?: Go2Pose }) => <LidarMap feed={feed} go2={go2} real={!sim} empty="" bare compact={compact} rear={false} wide={!compact} />;   // 「뒤 2 m」 따로 없음(시점 = 앞 / 뒤 한 단추 · APPROVED-SIAN 15 · W180)   // 점이 없으면 점 없는 판(바닥 · 모형) 그대로 · 글 없음(W171)
+/** same = 큰 칸도 작은 칸과 같은 그림(팀장 12/03 17:55 「라이다 전체 뷰도 서브 뷰처럼 똑같이」): 넓게 보기(wide · 큰 점 · 바닥 띠 어둡게 · 높이 색 눈금 펼침)를 끄고 작은 칸 값 그대로.
+ *  누적은 robotu4 useLidarAccum(로봇 단위 · lidaracc) 하나를 두 칸이 같이 쓴다 */
+/** 작은 칸 크기(u4.css .views .small 248 × 150) — 큰 칸이 이 칸과 같은 그림이 되게(lidar3d likeView) */
+export const SMALL_PANE = [248, 150] as const;
+const Lidar = ({ feed, compact = false, sim = false, go2 = null, same = false }: { feed: DriveFeed; compact?: boolean; sim?: boolean; /** 받은 관절 · 기울기(W61 · 라이다 속 모형도 실제 자세) */ go2?: Go2Pose; same?: boolean }) => <LidarMap feed={feed} go2={go2} real={!sim} empty="" bare compact={compact} rear={false} wide={!compact && !same} like={same ? SMALL_PANE : undefined} />;   // 「뒤 2 m」 따로 없음(시점 = 앞 / 뒤 한 단추 · APPROVED-SIAN 15 · W180)   // 점이 없으면 점 없는 판(바닥 · 모형) 그대로 · 글 없음(W171)
 
 /** 시뮬 시점 칸: 렌더러 하나(simcam)에 붙여 서버 위치에서 본 현장을 그린다. 못 그리면 「카메라 신호 없음 · 까닭」 */
 export function SimCam({ v, pose, sim, robot = '' }: { v: MapVersion; pose: { x: number; y: number; yaw: number }; sim: boolean; /** 센서 흐름 앞 카메라 「받는 값」(그린 주기 · noteRx) */ robot?: string }) {
@@ -860,7 +862,6 @@ function Robot1({ c, r }: { c: Ctx; r: Robot }) {
   //  조종권 반납(rt leave)은 이 정리 뒤 같은 커밋 안에서 돌아 띠 목록에 넣으므로, 그다음 마이크로태스크에서 그 로봇 줄만 뺌(그리기 전)
   useEffect(() => { const id = r.id; return () => { if (rt.get(id).state?.latched === true) queueMicrotask(() => { if (rt.get(id).state?.latched === true) rt.dismissLeft(id); }); }; }, [r.id]);
   const own = keepDrive(c, r), lent = !own && others && (leaseParty(r.id) || c.user.role !== 'ORG_ADMIN' && leaseNow(r) === 'take'),   /* 빌린 운영자의 다른 기기: 서버 lease_actions take(넘겨받기 · app-lx 20:42) */ see = r.sim === true || r.owner === c.user.id || c.user.role === 'ORG_ADMIN';   // 실기 보기는 조종 관문 없이(s20)
-  const sensor = beforeRun(r, rt.get(r.id).state?.run);   // 임무 전 = 작은 칸 센서(실기 팀장 23:07 · 지도 칸 없음은 모든 로봇 팀장 11:02 W48)
   const [go, setGo] = useState<DriveOpen>(null);
   // 조종 큰 보기: 이 화면에서 받기(조종 시작 take · 조종권 회수 recall = busy take)를 보낸 뒤 내 조종권이 오면 한 번
   const lz = rt.get(r.id), asked = useRef<DriveOpen>(null), had = useRef(!!lz.lease), open = useRef<DriveOpen>(null);
@@ -875,7 +876,7 @@ function Robot1({ c, r }: { c: Ctx; r: Robot }) {
   had.current = !!lz.lease;
   useEffect(() => { if (open.current) { setGo(open.current); open.current = null; } });
   const [view, setView] = useState<View>('rgb'), [pick, setPick] = useState<View | null>(null), [zoom, setZoom] = useState(false);
-  const o: Look = { view, setView, pick, setPick, zoom, setZoom, go, setGo, recall, fs: useFeeds(r.id, view, own || lent || see, !!r.sim, sensor, r.demo === true, pick) };
+  const o: Look = { view, setView, pick, setPick, zoom, setZoom, go, setGo, recall, fs: useFeeds(r.id, own || lent || see, !!r.sim, r.demo === true) };
   // 실패 57: take 를 보낸 뒤 서버는 내 holder 프레임 전에 take 없는 lease 프레임(holder null · none)을 먼저 보낸다. 그 사이 canDrive 가 잠깐 거짓이 되어
   // Driven → Viewed → Driven 으로 Body 가 다시 마운트되면 받은 뒤 일 · 열린 창 · 확인 줄 · 입력이 모두 사라졌음. 받는 중(busy take)에는 앞 조각을 그대로 둔다
   const was = useRef<'own' | 'lent' | null>(null), taking = rt.get(r.id).busy === 'take';
@@ -905,8 +906,13 @@ export const continueShown = (s: { run?: { status?: string | null } | null } | n
 /** sim = 시뮬 · 데모(stop_applied 를 채워 보냄 · app-lx 실측). 실기는 stop_applied null · false 면 서버 STOP · unlock 이 몸에 닿는 연결이 아님(폰 LTE 중계 · app-lx 15:15) → 현장 폰 길 한 줄. true(go2_direct --server)면 단추 */
 const FIELD_PHONE = '현장 폰에서 정지 · 잠금 풀기';
 export const REAL_UNAPPLIED = `정지 적용 확인 못 함 · ${FIELD_PHONE}`;   // false · null = 최근 STOP 미확인일 뿐 · 연결 꼴을 단정하지 않음(조정 15:46 · Codex 44df44ae P2)
+/** 에이전트가 스스로 건 잠금의 까닭(서버 latch_reason · robots.py LATCH_REASONS: startup → BOOT · connection_changed 등 → LINK_LOST ·
+ *  output_stalled 등 → DEVICE_FAULT · approval_replaced 등 → POLICY). stop_applied null(서버가 보낸 STOP 없음)과 함께면 SELF_LOCK_LINE(팀장 12/03 18:06).
+ *  USER_STOP · FALL · LEASE_END · OTHER · stop_applied false(보낸 STOP 이 안 맞음)는 REAL_UNAPPLIED 그대로 */
+const SELF_LATCH = new Set(['BOOT', 'LINK_LOST', 'DEVICE_FAULT', 'POLICY']);
+const unappliedText = (s: NonNullable<Live['state']>) => stopReach(s) === 'unknown' && SELF_LATCH.has((s as { latch_reason?: string | null }).latch_reason ?? '') ? SELF_LOCK_LINE : REAL_UNAPPLIED;
 export const heldGap = (s: Live['state'], sim: boolean) => s?.connection !== 'ONLINE' || s.latched !== true || stopConfirmed(s) ? ''
-  : stopReach(s) === 'gate' ? gateStopText(s.field_gate_reason) : s.applied == null ? '출력 확인 못 함' : s.speed == null ? (sim ? '속도 확인 못 함' : `속도 확인 못 함 · ${FIELD_PHONE}`) : !sim && (stopReach(s) === 'other' || stopReach(s) === 'unknown') ? REAL_UNAPPLIED : stopReach(s) !== 'applied' ? '정지 적용 확인 못 함' : '';
+  : stopReach(s) === 'gate' ? gateStopText(s.field_gate_reason) : s.applied == null ? '출력 확인 못 함' : s.speed == null ? (sim ? '속도 확인 못 함' : `속도 확인 못 함 · ${FIELD_PHONE}`) : !sim && (stopReach(s) === 'other' || stopReach(s) === 'unknown') ? unappliedText(s) : stopReach(s) !== 'applied' ? '정지 적용 확인 못 함' : '';
 /** 조종권 없이 정지 잠금을 본 사람에게: 무엇을 하면 풀 수 있는지(서버 lease_actions 단추와 같은 판정 → 쥔 사람 → 조종 허용) */
 /** 멈춘 임무 단추 이름(팀장 11/30 01:13 「이거 뭐야?」 → 한눈에). 이름은 팀장 말 「충전 자리로 복귀」 하나(팀장 11/30 02:48 · 충전 자리가 없으면 서버가 임무 출발점으로 보냄 · 로봇 설정 「충전 자리」 글) */
 /** 목록에 아직 없는 실시간 임무(이름은 목록이 따라오면 채움) */
@@ -1486,7 +1492,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 한 번 허용된 로봇이 끊김(keepDrive): 화면은 그대로 두고 조종 시작만 꺼 둔다(누른 것 버림 · 0 · 조종권 반납은 useServerDrive)
   // 옛 내 STOP 의 실패 · 접수 확인 못함 뒤(이 소켓에서 새 세대 잠금 = stop.latched) 관문 닫힘이면 지금 잠금 줄(「리모컨으로」)이 이김(Codex P2).
   // 그 밖의 빈칸(출력 · 속도 확인 못 함)은 실패 줄의 「현장 확인」 을 정지 확인까지 남기고 빈칸은 꼬리로(Codex 31e82e66 P2)
-  const gap = gapNow, oldGate = isGateStopText(gap) && !!l.stop?.latched && l.stop.g0 >= 0 && (l.stop.phase === 'failed' || l.stop.phase === 'unsure');   // g0 ≥ 0 = 누를 때 세대를 앎(첫 상태 전 STOP 의 실패는 첫 잠김 상태가 덮지 않음 · Codex 00a68908 P2)
+  // 사람 STOP 시도의 실패 · 대기 · 미확인 줄이 있으면 「안전을 위해 잠가 두었습니다 … 바로 움직일 수 있습니다」 를 붙이지 않는다(서버 null 은 STOP echo 가 없을 때도 옴 · Codex 18:27)
+  const gap = gapNow === SELF_LOCK_LINE && d.stopLine && d.stopLine.tone !== 'ok' ? REAL_UNAPPLIED : gapNow, oldGate = isGateStopText(gap) && !!l.stop?.latched && l.stop.g0 >= 0 && (l.stop.phase === 'failed' || l.stop.phase === 'unsure');   // g0 ≥ 0 = 누를 때 세대를 앎(첫 상태 전 STOP 의 실패는 첫 잠김 상태가 덮지 않음 · Codex 00a68908 P2)
   const gapTag = gap && (!d.stopLine || oldGate) ? latchGapLine(gap) : null;
   // 정지 줄이 이미 말하는 것(관문 · 적용 미확인)은 겹쳐 붙이지 않음 · 출력 · 속도 · 실기 현장 폰 길만 꼬리로(Codex b77e858c P3)
   const gapTail = gap && !isGateStopText(gap) && gap !== '정지 적용 확인 못 함' ? gap : '';
@@ -1622,11 +1629,13 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const simBody = r.sim === true && simMedia.on && (can || see), l0 = b.loc;
   const at = l0 && l0.x != null && l0.y != null && l0.yaw != null ? { x: l0.x, y: l0.y, yaw: l0.yaw } : null;
   // 깊이는 칸이 닫혀도 재어 센서 흐름 「깊이」 에 실제 주기(12/03 조정 04:14 · 옛: 깊이 칸일 때만 → 「실기에서만」)
-  const simLidar = useSimLidar(simBody ? b.v : null, at, simBody && (vw === 'lidar' || subV === 'lidar'), r.id), simDepth = useSimDepth(simBody ? b.v : null, at, simBody, r.id);
+  const simLidar = useSimLidar(simBody ? b.v : null, at, simBody, r.id), simDepth = useSimDepth(simBody ? b.v : null, at, simBody, r.id);
   const stacked = useLidarAccum(fs.lidar, r.id), lidarFeed = simLidar ?? stacked;
   const small = subV === 'lidar' ? <Lidar feed={lidarFeed} compact sim={!!r.sim} go2={shown} /> : subV === 'depth' ? <Feed fs={fs} ch="depth" big={false} can={can} sim={!!r.sim} see={see} simF={simDepth} /> : map;
   const mainCamera = !aligning && vw === 'rgb' && !rear;
   const insetCamera = subV === 'rgb';
+  // 켜진 탭 = 카메라 아닌 쪽 보기(큰 칸이 라이다 · 깊이 · 지도면 그것, 큰 칸이 카메라면 작은 칸) · 맞바꾼 뒤 「카메라」 가 켜져 있던 것(팀장 12/03 18:52)
+  const tabOn: View = vw !== 'rgb' ? vw : subV;
   useSimCamRate(simBody ? b.v : null, at, simBody && !mainCamera && !insetCamera, r.id);
   const camera = <Cam fs={fs} big={mainCamera} can={can} see={see} b={b} demo={demo} sim={!!r.sim} robot={r.id} />;
   const canStream = (can || see) && !r.sim && !demo && driveMediaGate(r.id, s) === 'ok';
@@ -1966,7 +1975,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       {/* 큰 보기 왼쪽 위: 돌아가기 · 보기 고르기 줄 아래에 어떤 로봇인지(이름 · 종류 · 팀장 11/30 00:53) */}
       {zoom && <div className="g dk zback" role="button" tabIndex={0} data-u4-zback onClick={() => flip(false)} onKeyDown={(e) => { if (e.key === 'Enter') flip(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg>돌아가기<small>Esc</small></div>}
       {aligning ? <AlignPane robot={r.id} loc={online ? s?.location : null} may={mayAlign} moving={moving} cancel={c.cancel} close={() => setAligning(false)} done={(m) => { setAligning(false); say(m); }} />
-        : vw === 'map' ? map : !mainCamera && <div className="mapv" data-u4-big={vw}>{vw === 'lidar' ? <Lidar feed={lidarFeed} sim={!!r.sim} go2={shown} /> : vw === 'rgb' ? <RearCam r={r} b={b} site={demoSite} cyber={sim} down={down} walk={moving} pick={goalPick} /> : <Feed fs={fs} ch={vw} big can={can} sim={!!r.sim} see={see} simF={simDepth} />}
+        : vw === 'map' ? map : !mainCamera && <div className="mapv" data-u4-big={vw}>{vw === 'lidar' ? <Lidar feed={lidarFeed} sim={!!r.sim} go2={shown} same /> : vw === 'rgb' ? <RearCam r={r} b={b} site={demoSite} cyber={sim} down={down} walk={moving} pick={goalPick} /> : <Feed fs={fs} ch={vw} big can={can} sim={!!r.sim} see={see} simF={simDepth} />}
           {vw !== 'rgb' && <SrcTag v={vw} />}</div>}
       {(mainCamera || insetCamera) && <div className={insetCamera ? 'small' : 'mapv'} data-u4-big={mainCamera ? 'rgb' : undefined}
         data-swap={insetCamera ? '1' : undefined} data-cam-inset={insetCamera || undefined} data-u4-sub-view={insetCamera ? 'rgb' : undefined}
@@ -1979,7 +1988,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       {/* 신호 약함(12/03 팀장 04:20): 새 위치가 WEAK_MS 넘게 안 오거나 서버가 묵은 위치(stale_ms)를 줄 때. 장면 · 지도는 그대로, 로봇은 마지막 자리 */}
       {b.loc && (staleMs(b.loc) > 0 || (trackOf(r.id).age() ?? 0) > WEAK_MS) && <span className="g dk tag weaksig" data-u4-weak role="status">신호 약함</span>}
       {splat && b.v && !aligning && <MapSplat key={splat} version={b.v.id} />}
-      {!aligning && (() => { const sel = <div className="g dk vsel">{VIEWS.map(([k, t]) => { const lock = noMap && k === 'map'; return <span key={k} className={subV === k ? 'on' : undefined} data-view={k} role="button" tabIndex={lock ? -1 : 0} aria-pressed={subV === k} aria-disabled={lock || undefined} onClick={lock ? undefined : () => pickRef.current(k)}><One t={t} />{k !== 'map' && (k === vw || k === subV) && (can || see) && !r.sim && (k === 'rgb' && vw === 'rgb' && canStream && cameraLive ? <i className="fd-dot" data-feed-dot="live" aria-label="받는 중" /> : <FeedDot f={fs[k]} ch={k} quiet />)}</span>; })}</div>;   // 단추 넷 늘 같은 자리 · 임무 전 4 지도 = 회색 잠금 · 글 · 배지 없음(W114 · 팀장 23:05 · 21:32)
+      {!aligning && (() => { const sel = <div className="g dk vsel">{VIEWS.map(([k, t]) => { const lock = noMap && k === 'map'; return <span key={k} className={tabOn === k ? 'on' : undefined} data-view={k} role="button" tabIndex={lock ? -1 : 0} aria-pressed={tabOn === k} aria-disabled={lock || undefined} onClick={lock ? undefined : () => pickRef.current(k)}><One t={t} />{k !== 'map' && (k === vw || k === subV) && (can || see) && !r.sim && (k === 'rgb' && vw === 'rgb' && canStream && cameraLive ? <i className="fd-dot" data-feed-dot="live" aria-label="받는 중" /> : <FeedDot f={fs[k]} ch={k} quiet />)}</span>; })}</div>;   // 단추 넷 늘 같은 자리 · 임무 전 4 지도 = 회색 잠금 · 글 · 배지 없음(W114 · 팀장 23:05 · 21:32)
         // 지도 이름표(「지도 없음」)는 큰 보기 · 일반 보기 모두 보기 단추 줄 바로 오른쪽(팀장 12:50 47.png · 조정 14:55)
         return <div className="zbar" data-u4-zbar>{sel}<MapName place={place} b={b} /></div>; })()}
       {!insetCamera && <div className="small" data-swap="1" data-cam-inset data-u4-sub-view={subV} role="button" tabIndex={0} onClick={swapSub}

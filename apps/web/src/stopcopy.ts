@@ -69,5 +69,8 @@ export function gapSentence(gap: string) {
   for (const [k, v] of Object.entries(GAP_SENT)) s = s.split(k).join(`\u0000${v}\u0000`);
   return s.split(/\u0000| · /).map((x) => x.trim()).filter(Boolean).map(sentence).join(' ');
 }
+/** 에이전트가 스스로 건 잠금(켜짐 · 연결 · 출력 멈춤 · 승인 바뀜, 서버 STOP 없음)의 한 줄(팀장 12/03 18:06 승인 · VOICE-MODE-1745 3 절).
+ *  사람 · 서버 STOP 이 안 먹힌 것처럼 읽히던 「정지 적용을 확인하지 못했습니다 · 현장 폰」 대신 */
+export const SELF_LOCK_LINE = '안전을 위해 잠가 두었습니다. 조종 시작을 누르면 바로 움직일 수 있습니다.';
 /** 정지 잠금 빈칸 한 줄(로봇 탭 섬) */
-export const latchGapLine = (gap: string) => `${LATCH_HEAD} ${gapSentence(gap)}`;
+export const latchGapLine = (gap: string) => (gap === SELF_LOCK_LINE ? gap : `${LATCH_HEAD} ${gapSentence(gap)}`);

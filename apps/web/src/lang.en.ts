@@ -1546,7 +1546,7 @@ export const EN: Record<string, string> = {
   '서버 연결이 끊겨 바꿀 수 없습니다.': 'Cannot switch: the server is disconnected.', '로봇 연결이 끊겨 바꿀 수 없습니다.': 'Cannot switch: the robot is disconnected.', ': 이 로봇에서 지금 쓸 수 없음': ': not available on this robot right now',
   'Go2 · 로봇이 보낸 관절·자세 (끌어서 돌려 보기)': 'Go2 · joints and pose from the robot (drag to rotate)', 'Go2 · 기본 자세(로봇 보고 없음)': 'Go2 · default pose (no robot report)', '처음 보기': 'Reset view',
   '간단한 그림(3D 를 못 그리는 브라우저)': 'Simple drawing (this browser cannot render 3D)', '그림에 다 못 넣은 관절 값': 'Joint values not shown in the drawing', '높이 색 범례': 'Height color legend', '바닥': 'Floor',
-  '모서리 · 테두리·크게': 'Edges · outlined, larger', '따라': 'Follow', '자세 정보 없음 · 서 있는 모양으로 보입니다': 'No pose data · shown standing', '시점': 'View', '로봇 뒤에서 보기': 'View from behind the robot',
+  '모서리 · 테두리·크게': 'Edges · outlined, larger', '따라': 'Follow', '시점': 'View', '로봇 뒤에서 보기': 'View from behind the robot',
   '이 브라우저는 3D 를 그릴 수 없어 위에서 본 그림으로 보입니다': 'This browser cannot draw 3D, so a top view is shown', '로봇 위치로': 'Back to robot', '지도 범례': 'Map legend', '빈 바닥': 'Free floor', '벽·물건': 'Walls · objects',
   '아직 못 본 곳': 'Not yet seen', '이 앱은 폰 Wi-Fi 를 바꾸지 못합니다 · 아래 순서대로 폰 설정에서 직접 바꾸세요.': 'This app cannot change the phone Wi-Fi · change it yourself in phone settings as below.',
   '로봇 전원을 켜고 핫스팟이 보일 때까지 기다립니다.': 'Turn on the robot and wait until its hotspot appears.',

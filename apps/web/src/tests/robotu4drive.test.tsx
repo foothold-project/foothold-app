@@ -281,6 +281,19 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     expect($(`${at} [data-sd-stop-phase]`)!.textContent).toContain('정지 요청 실패 · 현장 확인');
   });
 
+  it('[Codex 18:27] 사람 STOP 이 실패한 뒤에는 자체 잠금 문구(「조종 시작을 누르면 바로 움직일 수 있습니다」) 대신 옛 미확인 경고', () => {
+    mount('u-park'); serve('r7');
+    const auto = w.auto!; w.auto = (m) => (m.t === 'stop' ? w.recv({ t: 'reply', id: m.id, ok: false, error: { code: 'STOP_CONFIRM_FAILED', message: '거절', detail: {} } }) : auto(m));
+    click(begin()); unlock(); tick(100);
+    click(stop()!); tick(100);
+    act(() => push('r7', { latched: true, stop_gen: st.r7.stop_gen! + 1, stop_applied: null, latch_reason: 'BOOT', field_gate: 'OPEN' } as Partial<ScreenState>));
+    tick(3000);
+    const t = $('[data-u4-alert]')!.textContent!;
+    expect(t).toContain('정지 요청 실패 · 현장 확인');
+    expect(t).not.toContain('조종 시작을 누르면 바로 움직일 수 있습니다');
+    expect(t).toContain('정지 적용 확인 못 함');
+  });
+
   it('로봇 보고(관절)가 없거나 오래되면 3D 칸 data-stale · 걷기 알약 「서 있음」은 보고 기준, 새 보고가 오면 또렷이', () => {
     mount('u-park'); serve('r7');
     const stale = () => $('.stage3d')!.hasAttribute('data-stale');
@@ -451,14 +464,34 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     }
   });
 
-  it('라이다 칸이 안 보이면 라이다 소켓을 닫고, 다시 보이면 연다(임무 중 · 작은 칸 지도)', () => {
+  it('[팀장 12/03 17:50] 라이다 · 깊이 소켓은 고른 칸과 상관없이 늘 하나씩 열려 있다(임무 중 · 작은 칸 지도 · 깊이 칸 · 라이다 칸)', () => {
+    // 옛 기대(07:27 f09e58b89): 라이다 칸이 안 보이면 라이다 소켓을 닫고 다시 보이면 연다 · 깊이 칸일 때만 깊이 소켓. 팀장 17:50 로 바뀜:
+    //  작은 칸에서 깊이를 고르면 라이다 「안 받음」, 라이다를 고르면 깊이 「-」 이 되던 것을 없앰
     mount('u-park', RUNNING); serve('r7');
-    const open = () => FakeWS.all.filter((x) => x.url.endsWith('/drive-media/lidar') && x.readyState !== 3).length;
-    expect(open()).toBe(0);   // 처음 = 큰 카메라 + 작은 지도
-    view('lidar'); expect(open()).toBe(1);
-    view('rgb'); expect(open()).toBe(1);   // 카메라가 큰 칸으로 · 라이다는 작은 칸에 남음(맞바꿈 · 팀장 12/03 06:44)
-    click($('.views .vsel [data-view="depth"]')!); expect(open()).toBe(0);   // 작은 칸 = 깊이 · 라이다 안 보임
-    view('lidar'); expect(open()).toBe(1);
+    const open = (ch: string) => FakeWS.all.filter((x) => x.url.endsWith(`/drive-media/${ch}`) && x.readyState !== 3).length;
+    const both = () => [open('lidar'), open('depth_v2')];
+    expect(both()).toEqual([1, 1]);   // 처음 = 큰 카메라 + 작은 지도
+    view('lidar'); expect(both()).toEqual([1, 1]);
+    view('rgb'); expect(both()).toEqual([1, 1]);   // 카메라가 큰 칸으로 · 라이다는 작은 칸에 남음(맞바꿈 · 팀장 12/03 06:44)
+    click($('.views .vsel [data-view="depth"]')!); expect(both()).toEqual([1, 1]);   // 작은 칸 = 깊이 · 라이다도 그대로
+    view('lidar'); expect(both()).toEqual([1, 1]);
+    view('depth'); expect(both()).toEqual([1, 1]);
+  });
+  it('[팀장 12/03 17:55] 작은 칸 라이다를 큰 칸으로 맞바꿔도 쌓은 점이 그대로 · 작은 칸에서 깊이를 보는 동안에도 계속 쌓임', () => {
+    mount('u-park'); serve('r7');
+    const lid = lidSock();
+    act(() => { lid.open(); });
+    occScan(lid, 1, [0.025, 2.025, 0.3, 2.025, 0.025, 0.3]);
+    occScan(lid, 2, P2);
+    const smallN = () => $('.views .small [data-lidar-map]')?.getAttribute('data-lidar-map');
+    expect(smallN()).toBe('4');
+    click($('.views .small[data-u4-sub-view="lidar"]')!);   // 작은 칸 누름 = 큰 칸과 맞바꿈
+    expect(lidarN()).toBe('4');   // 맞바꾼 직후 같은 점(옛: 다시 마운트된 칸에서 판 하나부터 · 팀장 17:55 「로봇 옆 작은 덩어리」)
+    click($('.views .vsel [data-view="depth"]')!);   // 작은 칸 = 깊이 · 큰 칸 = 카메라
+    expect(lidSock()).toBe(lid);   // 라이다 소켓은 그대로(17:50)
+    occScan(lid, 3, [3.025, 3.025, 0.3]);
+    view('lidar');
+    expect(lidarN()).toBe('5');
   });
   it('[팀장 23:07] 실기 · 임무 없음: 작은 칸이 라이다라 처음부터 라이다 소켓 하나 · 큰 칸을 바꿔도 하나', () => {
     mount('u-park'); serve('r7');
@@ -530,7 +563,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     tick(10_000);
     expect(media().length).toBe(0); expect($('[data-u4-big="rgb"]')!.textContent).toBe(''); expect($('[data-u4-big="rgb"] [data-sd-cam]')!.getAttribute('aria-label')).toBe(NO_SIGNAL.rgb);   // W171: 칸은 흐린 카메라 꼴 · 글 없음(읽기 도구에만 「카메라 신호 없음」)   // W133(mai 03:28): 로봇 탭 · 큰 보기 카메라 · 라이다 칸은 까닭과 상관없이 「… 신호 없음」 한 줄
     act(() => push('r7', OK));
-    expect(chans()).toEqual(new Set(['rgb']));   // 지도 보기 = 작은 카메라 칸 하나
+    expect(chans()).toEqual(new Set(['rgb', 'lidar', 'depth_v2']));   // 팀장 12/03 17:50: 고른 칸과 상관없이 셋 다(옛: 지도 보기 = 작은 카메라 칸 하나)
   });
 
   it('다른 로봇을 보는 동안 받은 영구 오류 — 상태 소켓이 다시 붙은 뒤 표를 받기 전엔 열지 않고 옛 그림도 없다(RV-442 ②)', () => {
@@ -551,7 +584,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     tick(10_000);
     expect(media().length).toBe(n); expect($('[data-u4-big="rgb"]')!.textContent).toBe(''); expect($('[data-u4-big="rgb"] [data-sd-cam]')!.getAttribute('aria-label')).toBe(NO_SIGNAL.rgb);   // W171: 칸은 흐린 카메라 꼴 · 글 없음(읽기 도구에만 「카메라 신호 없음」)   // W133(mai 03:28): 로봇 탭 · 큰 보기 카메라 · 라이다 칸은 까닭과 상관없이 「… 신호 없음」 한 줄
     act(() => push('r7', OK));
-    expect(chans()).toEqual(new Set(['rgb']));
+    expect(chans()).toEqual(new Set(['rgb', 'lidar', 'depth_v2']));   // 팀장 12/03 17:50: 셋 다(옛: rgb 하나)
   });
 
   // 온도(RB-TEMP-WEB): 머리 칩 = 관절 최고 온도. 60 °C 넘으면 시안 u4_2(칩 bad · 그 관절 이름 · 3D 칸 경고 표지)

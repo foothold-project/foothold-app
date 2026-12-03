@@ -752,7 +752,7 @@ describe('서버 경유 카메라·라이다', () => {
       act(() => push('r7', { devices: [{ key: 'go2-preflight', kind: 'OTHER', label: '연결 프로그램 자동 점검', state: 'OK' }, { key: 'go2-identity', kind: 'OTHER', label: '로봇 확인', state: 'MISSING' }] }));
       tick(5000); expect(media()).toBe(0);
       act(() => push('r7', identOk));
-      expect(media()).toBe(3 - 1 + 1);   // rgb·lidar (뎁스는 고른 동안만)   // +1 = 로봇 탭의 실기 보기(카메라 · 조종 관문 없이 · s20)
+      expect(media()).toBe(3 - 1 + 1 + 2);   // rgb·lidar (뎁스는 고른 동안만) · +2 = 로봇 탭이 늘 받는 라이다 · 깊이(팀장 12/03 17:50)   // +1 = 로봇 탭의 실기 보기(카메라 · 조종 관문 없이 · s20)
       const rgb = mediaSock('rgb');
       act(() => { rgb.open(); rgb.recv(video()); });
       act(() => push('r7', { devices: [{ key: 'go2-identity', kind: 'OTHER', label: IDENTITY_FAULT_LABEL, state: 'MISSING' }] }));   // 오래돼 MISSING 이지만 영구 오류 문구
@@ -772,7 +772,7 @@ describe('서버 경유 카메라·라이다', () => {
       listed(p);
       try {
         mount('u-park', RUNNING); serve('r7'); click(row('Go2-7'));
-        expect(media()).toBe(3);   // +1 = 로봇 탭의 실기 보기(카메라 · 조종 관문 없이 · s20)
+        expect(media()).toBe(5);   // +2 = 로봇 탭이 늘 받는 라이다 · 깊이(팀장 12/03 17:50) · +1 = 로봇 탭의 실기 보기(카메라 · 조종 관문 없이 · s20)
         unmount(); FakeWS.all.length = 0;
       } finally { LIST.length = 0; }
     }
@@ -786,8 +786,8 @@ describe('서버 경유 카메라·라이다', () => {
       mount('u-park', RUNNING); serve('r7'); click(row('Go2-7'));
       expect(media()).toBe(0);
       act(() => push('r7', { devices: [{ key: 'go2-preflight', kind: 'OTHER', label: '연결 프로그램 자동 점검', state: 'OK' }] }));
-      expect(media()).toBe(3);   // +1 = 로봇 탭의 실기 보기(카메라 · 조종 관문 없이 · s20)
-      view(); ch('depth'); expect(media()).toBe(4);   // depth_v2 하나(팀장 12/03 04:42 · 옛 깊이 소켓 없음)
+      expect(media()).toBe(5);   // +2 = 로봇 탭이 늘 받는 라이다 · 깊이(팀장 12/03 17:50) · +1 = 로봇 탭의 실기 보기(카메라 · 조종 관문 없이 · s20)
+      view(); ch('depth'); expect(media()).toBe(6);   // depth_v2 하나 더(로봇 탭 몫 2 위)(팀장 12/03 04:42 · 옛 깊이 소켓 없음)
     } finally { LIST.length = 0; }
   });
 
@@ -1134,11 +1134,13 @@ describe('UIUX-1101 정지·해제 안내와 전체화면', () => {
 describe('서버 경유 뎁스', () => {
   const depth = (p: object = {}) => ({ t: 'media.video', version: 'media/1', channel: 'depth_v2', robot: 'r7', epoch: 1, episode_id: null, seq: 1, mime: 'image/jpeg', jpeg: 'BBBB', depth_points: [{ u: 0.5, v: 0.5, m: 1.2 }], ...p });
   const pic = () => $('[data-sd-full] [data-sd-depth]')!;
-  const has = () => FakeWS.all.some((x) => x.url.endsWith('/drive-media/depth_v2') && x.readyState !== 3);
+  // 로봇 탭(뒤 화면)은 팀장 12/03 17:50 부터 깊이를 늘 하나 받는다: 이 화면 몫은 그 하나 위에 더해지는 소켓
+  const opened = () => FakeWS.all.filter((x) => x.url.endsWith('/drive-media/depth_v2') && x.readyState !== 3).length;
+  const has = () => opened() > 1;
 
   it('뎁스를 고를 때만 연결하고, 다른 보기로 가면 닫는다 — 신호 없으면 안내', () => {
     mount('u-park', RUNNING); serve('r7'); click(row('Go2-7')); view();
-    expect(has()).toBe(false);
+    expect(opened()).toBe(1); expect(has()).toBe(false);
     ch('depth');
     const d = mediaSock('depth_v2');
     expect(d.url).toBe(`ws://${location.host}/api/v1/robots/r7/drive-media/depth_v2`);
@@ -1187,7 +1189,7 @@ describe('서버 경유 뎁스', () => {
     mount('u-park'); serve('r7'); click(row('Go2-7'));
     { click($('.u4 .views .vsel [data-view="depth"]')!); const sv = $('.views .small[data-u4-sub-view="depth"]'); if (sv) click(sv); }   /* 단추 = 작은 칸 · 작은 칸 누름 = 큰 칸(팀장 12/03 06:44) */;   // PC 로봇 탭(시안 u4) 보기 고르기
     expect($('[data-u4-big="depth"]')!.textContent).not.toContain(NO_SIGNAL.depth); expect($('[data-u4-big="depth"] [data-feed-none="depth"]')!.getAttribute('aria-label')).toBe(NO_SIGNAL.depth);   // W172: 글 없이 흐린 카메라 꼴(읽기 도구에만)
-    expect(has()).toBe(true);
+    expect(opened()).toBe(1);   // 로봇 탭의 깊이 소켓 하나(늘 받음 · 팀장 12/03 17:50)
   });
 });
 
