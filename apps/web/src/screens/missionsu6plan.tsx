@@ -112,7 +112,7 @@ function Body({ id, floor, user, robots, cancel, places, p: p0, jobs, at, scens,
 export type Big = '3d' | '2d' | 'sim';
 /** 시뮬 보기에서 조종할 로봇: 이 층에 있는 시뮬 로봇 가운데 내가 조종할 수 있는 것(canDrive = 담당 · 서버 take). 고른 임무 로봇이 그런 시뮬이면 그것, 아니면 내 담당 먼저 */
 export function simBotOf(robots: Robot[], user: User, floor: string, mine?: Robot) {
-  const ok = robots.filter((y) => y.sim === true && y.location?.floor_id === floor && canDrive({ user, phone: false }, y));
+  const ok = robots.filter((y) => robotKind(y) === 'sim' && y.location?.floor_id === floor && canDrive({ user, phone: false }, y));   // 데모(sim 표지)는 빼야 함: 데모 K-02 를 시뮬로 골라 「이 지도에 시뮬 띄우기」 가 떴음(조정 17:10 e2e) · 실기 · 데모는 움직이지 않음
   return (mine && ok.includes(mine) ? mine : ok.find((y) => y.owner === user.id) ?? ok[0]) ?? null;
 }
 function MapLook({ ed, route, x, r, robots, user, p, name, sel, setSel, pending, setPending, map, top, side }: { ed: Parameters<typeof MapSteps>[0]['e']; route: Parameters<typeof RouteStage>[0]['route']; x?: Scenario; r?: Robot; robots: Robot[]; user: User; p: Plan; name: string;

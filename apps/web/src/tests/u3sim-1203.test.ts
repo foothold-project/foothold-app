@@ -33,6 +33,11 @@ describe('시뮬 보기 로봇 = 이 지도의 시뮬 로봇 · 담당 상한 �
     expect(simBotOf(all, me, 'f1', other)?.id).toBe('a');   // 남의 시뮬(조종권 없음)은 고르지 않음
     expect(simBotOf([other, far, real], me, 'f1')).toBeNull();
   });
+  it('데모(sim 표지)는 시뮬 보기 로봇이 아님 · 고른 로봇이 데모여도 내 시뮬', () => {
+    const demo = bot('k2', { demo: true } as Partial<Robot>), a = bot('a', {});
+    expect(simBotOf([demo, a], me, 'f1', demo)?.id).toBe('a');
+    expect(simBotOf([demo], me, 'f1', demo)).toBeNull();
+  });
   it('꺼진 시뮬은 조종할 수 없어 빠짐', () => {
     expect(simBotOf([bot('a', { online: false })], me, 'f1')).toBeNull();
   });
