@@ -52,6 +52,8 @@ function canUpdateToMap(scenario: Scenario, { floor, version }: AtMap) {
   return !!version && scenario.floor_ids.length === 1 && scenario.floor_ids[0] === floor
     && scenario.map_update?.status === 'AUTO_APPLICABLE' && scenario.map_update.map_version_ids.includes(version);
 }
+/** 칸에 사람이 걷기를 골랐나(계약 gait_chosen). 옛 서버는 칸 없이 늘 칸에 값을 박았으니 고른 것으로 본다 */
+export const chosenGait = (s: Pick<ScheduleSlot, 'gait'> & { gait_chosen?: boolean }) => !!s.gait && s.gait_chosen !== false;
 const newest = (a: Scenario, b: Scenario) => Date.parse(b.created_at) - Date.parse(a.created_at);
 
 /** 화면(시안 장): 목록 · 일정(u6_1 · u6_8 · u6_9) / 새 임무 고르기(u6_2) / 만들기(u6_3 · 4 · 5) / 모의 실행(u6_6) / 보고서(u6_7) */
@@ -157,7 +159,7 @@ export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initia
   useToast('mission-no-scen', noneYet && (view.at === 'main' || making) ? <span data-no-scen data-tone="info">{making ? `${noScenFloor} 첫 임무 · 할 일을 넣고 저장하면 모의 실행할 수 있습니다` : `${noScenFloor} 첫 임무를 만든 뒤 모의 실행하세요`}</span> : null);
   return <div className={`proto u6${light ? ' light' : ''}`} data-u6={view.at}>
     {view.at === 'day' && <DayRehearse slots={plan.slots ?? []} scens={m.all ?? []} robots={c.robots} route={route} floor={floor0} mapName={mi.place ? floorName(mi.place.floor.name) : '지도'} close={main}
-      draft={m.cur && plan.rid && plan.ok && plan.gait ? { id: 'draft', robot_id: plan.rid, scenario_id: m.cur.id, scenario_version: m.cur.number, gait: plan.gait, start: isoAt(plan.start), end: isoAt(plan.end), kind: 'DRAFT', assignment_id: null, memo: '', created_by: c.user.id, created_at: new Date().toISOString(), run_state: null, run_id: null, run_code: null, confirmed_by: null } : null} />}
+      draft={m.cur && plan.rid && plan.ok && plan.gait ? { id: 'draft', robot_id: plan.rid, scenario_id: m.cur.id, scenario_version: m.cur.number, gait: plan.gait, gait_chosen: true, start: isoAt(plan.start), end: isoAt(plan.end), kind: 'DRAFT', assignment_id: null, memo: '', created_by: c.user.id, created_at: new Date().toISOString(), run_state: null, run_id: null, run_code: null, confirmed_by: null } : null} />}
     {view.at === 'main' && <Main c={c} m={m} mi={mi} plan={plan} route={route} go={setView} fix={fix} fixOff={fixOff} setFixOff={setFixOff}
       rehearseFix={(sid) => { m.setSel(sid); setPend(true); setView({ at: 'rehearse' }); }} />}
     {view.at === 'setup' && <Setup robots={c.robots} maps={missionMaps} cancel={c.cancel} p={plan} initialRobot={view.robot ?? plan.rid} close={main}
@@ -855,7 +857,8 @@ function useReassign(robots: Robot[], p: Plan, cancel?: AbortSignal) {
     let live = true;
     items.forEach((i, k) => {
       if (!i.to || !i.slot.gait || !i.slot.scenario_id || i.slot.scenario_version == null) return;
-      api.estimate({ scenario_id: i.slot.scenario_id, scenario_version: i.slot.scenario_version, robot_id: i.to, gait: i.slot.gait, start: i.slot.start }, cancel)
+      // 칸에 고르지 않은 걷기(gait_chosen 거짓)는 옮길 로봇의 기본 걷기로 예상 · 옮긴 칸도 그 로봇 설정을 따른다(팀장 12/04 04:23). 옛 서버(칸 없음)는 고른 것으로
+      api.estimate({ scenario_id: i.slot.scenario_id, scenario_version: i.slot.scenario_version, robot_id: i.to, ...(chosenGait(i.slot) ? { gait: i.slot.gait } : {}), start: i.slot.start }, cancel)
         .then((e) => live && setItems((l) => l.map((y, j) => (j === k && y.to === i.to ? { ...y, battery: e.end_battery_pct } : y))), () => {});
     });
     return () => { live = false; };
@@ -867,7 +870,7 @@ function useReassign(robots: Robot[], p: Plan, cancel?: AbortSignal) {
     for (const i of items.filter((y) => y.to)) {
       const s = i.slot;
       try {
-        await api.addSlot({ robot_id: i.to, scenario_id: s.scenario_id, scenario_version: s.scenario_version, gait: s.gait, start: s.start, end: s.end, kind: s.kind }, crypto.randomUUID(), cancel);
+        await api.addSlot({ robot_id: i.to, scenario_id: s.scenario_id, scenario_version: s.scenario_version, ...(chosenGait(s) ? { gait: s.gait } : {}), start: s.start, end: s.end, kind: s.kind }, crypto.randomUUID(), cancel);
         await api.dropSlot(s.id, cancel); done += 1;
       } catch (e) { setMsg({ ok: false, text: `${done ? `${done} 건은 바꿨고, ` : ''}${hm(s.start)} 칸을 바꾸지 못했습니다. ${(e as ApiFail).message}` }); setBusy(false); p.again(); return false; }
     }

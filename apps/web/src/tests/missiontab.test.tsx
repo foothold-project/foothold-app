@@ -1,5 +1,5 @@
 // 임무 탭(W2 · U6-01 · U6-03 · U6-05): 탭 열림 · 옛 주소 → 임무 탭에서 그 임무 고름 · 계약 없는 칸은 «준비 중»(숫자 없음) · 금지 구역 겹침 · 미리 확인 · 편집(목록 ↔ 노드) · 편집 중 떠날 때 확인
-import { PRE_NO_ROBOT, PRE_NO_SCEN, cardMeta } from '../screens/missionsu6';
+import { PRE_NO_ROBOT, PRE_NO_SCEN, cardMeta, chosenGait } from '../screens/missionsu6';
 import { act } from 'react';
 import u6css from '../screens/missionsu6.css?raw';
 import { createRoot, type Root } from 'react-dom/client';
@@ -93,7 +93,7 @@ let assignReply: (b: Record<string, unknown>) => Promise<Response> = async (b) =
 /** 오늘 로컬 h:m 의 ISO */
 const at = (h: number, m = 0) => { const d = new Date(); d.setHours(h, m, 0, 0); return d.toISOString(); };
 const slot = (id: string, robot_id: string, kind: ScheduleSlot['kind'], h0: number, m0: number, h1: number, m1: number, scenario_id: string | null = 's2'): ScheduleSlot =>
-  ({ id, robot_id, scenario_id, scenario_version: scenario_id ? 1 : null, gait: null, start: at(h0, m0), end: at(h1, m1), kind, assignment_id: null, memo: '', created_by: 'u-kim', created_at: at(0), run_state: null, run_id: null, run_code: null, confirmed_by: null });
+  ({ id, robot_id, scenario_id, scenario_version: scenario_id ? 1 : null, gait: null, gait_chosen: false, start: at(h0, m0), end: at(h1, m1), kind, assignment_id: null, memo: '', created_by: 'u-kim', created_at: at(0), run_state: null, run_id: null, run_code: null, confirmed_by: null });
 const AV = (robot_id: string, robot_name: string, state: RobotAvailability['state'], battery_pct: number | null, x: Partial<RobotAvailability> = {}): RobotAvailability =>
   ({ robot_id, robot_name, state, busy_until: null, busy_slot_id: null, busy_label: null, battery_pct, demo: false, sim: false, location_label: null, ...x });
 const EST: Estimate = { length_m: 1280, walk_s: 1260, task_s: 360, eta: at(14, 27), margin_s: 180, end_battery_pct: 54.4, estimate_source: 'SIM_MEASURED' };   // W65 · 서버 계약 b62e6e17: SIM_MEASURED | REAL_MEASURED
@@ -1460,5 +1460,15 @@ describe('임무 탭(W2)', () => {
     act(() => { location.hash = '#/missions'; window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL: 'http://x/#/map', newURL: 'http://x/#/missions' })); });
     await flush(); await flush();
     expect($('h1')!.textContent).toBe('임무');
+  });
+});
+
+// 팀장 12/04 04:23: 칸에 고르지 않은 걷기(gait_chosen 거짓 · 서버가 로봇 기본을 채운 값)는 다른 로봇으로 옮길 때 보내지 않는다(받는 로봇 설정을 따름)
+describe('chosenGait (일정 칸 걷기를 사람이 골랐나)', () => {
+  it('gait_chosen 거짓 = 로봇 기본 · 참 · 옛 서버(칸 없음) = 고른 것 · gait 없으면 아님', () => {
+    expect(chosenGait({ gait: 'ame2', gait_chosen: false })).toBe(false);
+    expect(chosenGait({ gait: 'classic', gait_chosen: true })).toBe(true);
+    expect(chosenGait({ gait: 'sport' })).toBe(true);
+    expect(chosenGait({ gait: null, gait_chosen: false })).toBe(false);
   });
 });

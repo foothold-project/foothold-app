@@ -13,7 +13,7 @@ import u1AppCss from '../screens/u1.app.css?raw';
 const run = (status: RunSnapshot['status'], step = 1, done = 1, total = 4, wait_reason: RunSnapshot['wait_reason'] = null): RunSnapshot =>
   ({ run_id: 'run-2', status, step, progress: { done, total } as RunSnapshot['progress'], wait_reason, fail_code: null });
 const slot = (id: string, start: string, end: string, run_id: string | null, scenario_id = 'sc-a', robot_id = 'r1'): ScheduleSlot =>
-  ({ id, robot_id, scenario_id, scenario_version: 3, gait: null, start, end, kind: 'CONFIRMED', assignment_id: null, memo: '', created_by: 'u', created_at: start, run_state: null, run_id, run_code: null, confirmed_by: null });
+  ({ id, robot_id, scenario_id, scenario_version: 3, gait: null, gait_chosen: false, start, end, kind: 'CONFIRMED', assignment_id: null, memo: '', created_by: 'u', created_at: start, run_state: null, run_id, run_code: null, confirmed_by: null });
 const at = (h: number, m: number) => { const d = new Date(); d.setHours(h, m, 0, 0); return d.toISOString(); };
 const DAY = { slots: [
   slot('s3', at(14, 40), at(15, 5), null, 'sc-b'),
