@@ -1639,7 +1639,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const at = l0 && l0.x != null && l0.y != null && l0.yaw != null ? { x: l0.x, y: l0.y, yaw: l0.yaw } : null;
   // 깊이는 칸이 닫혀도 재어 센서 흐름 「깊이」 에 실제 주기(12/03 조정 04:14 · 옛: 깊이 칸일 때만 → 「실기에서만」)
   const simLidar = useSimLidar(simBody ? b.v : null, at, simBody, r.id), simDepth = useSimDepth(simBody ? b.v : null, at, simBody, r.id);
-  const stacked = useLidarAccum(fs.lidar, r.id), lidarFeed = simLidar ?? stacked;
+  const stacked = useLidarAccum(fs.lidar, r.id, shown?.wxyz), lidarFeed = simLidar ?? stacked;
   const small = subV === 'lidar' ? <Lidar feed={lidarFeed} compact sim={!!r.sim} go2={shown} goal={(p) => goalPick({ at: lidarGoalAt(b.loc, p) })} /> : subV === 'depth' ? <Feed fs={fs} ch="depth" big={false} can={can} sim={!!r.sim} see={see} simF={simDepth} /> : map;
   const mainCamera = !aligning && vw === 'rgb' && !rear;
   const insetCamera = subV === 'rgb';

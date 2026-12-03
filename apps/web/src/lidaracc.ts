@@ -70,9 +70,11 @@ export const dropAccums = () => STORE.clear();
 
 /** 받은 판 → 쌓은 판(같은 로봇 · 같은 흐름 · 같은 기준인 동안). 새 판(ver)마다 한 번만 넣는다.
  *  흐름(lidarStream · epoch)이나 기준이 바뀌면 비우고 다시. 쌓을 수 없는 판은 받은 그대로 */
-export function useLidarAccum(f: DriveFeed, robot: string): DriveFeed {
+/** wxyz = 로봇이 보고한 몸 자세(robot_info.quaternion · go2Pose). 원시 판을 겹칠 때 몸 기울기(앞뒤 · 옆)를 세우는 데만 쓴다 */
+export function useLidarAccum(f: DriveFeed, robot: string, wxyz?: readonly number[] | null): DriveFeed {
+  const w0 = wxyz?.[0], w1 = wxyz?.[1], w2 = wxyz?.[2], w3 = wxyz?.[3];
   return useMemo(() => {
-    if (f.frame === 'lidar_link' && !f.body && f.n > 0) return overlay(f, STORE.get(robot));
+    if (f.frame === 'lidar_link' && !f.body && f.n > 0) return overlay(f, STORE.get(robot), w0 == null ? null : [w0, w1!, w2!, w3!]);
     if (!stackable(f) || f.n <= 0) return f;
     const key = `${robot}\n${f.lidarStream ?? ''}\n${f.frame}`;
     const s = robotAccum(robot);
@@ -80,22 +82,34 @@ export function useLidarAccum(f: DriveFeed, robot: string): DriveFeed {
     if (f.ver !== s.ver) { s.acc.add(f.xyz, Math.min(f.n, Math.floor(f.xyz.length / 3))); s.ver = f.ver; }
     s.pose = f.pose;
     return { ...f, xyz: s.acc.xyz, n: s.acc.n, ver: s.acc.ver, edge: undefined, lidarStream: undefined };
-  }, [f, robot]);
+  }, [f, robot, w0, w1, w2, w3]);
+}
+
+/** 몸 기울기 행렬(앞뒤 · 옆만): 자세 회전에서 방향(yaw)을 뺀 Rz(−yaw)·R(q) · go2model tiltOf 와 같은 셈(three 없이). 자세가 없거나 틀리면 단위 행렬 */
+export function tiltMatrix(q: readonly number[] | null | undefined): number[] {
+  const nn = q && q.length === 4 && q.every(Number.isFinite) ? Math.hypot(...q) : 0;
+  if (!(nn > 0.9 && nn < 1.1)) return [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  const [w, x, y, z] = q!.map((v) => v / nn);
+  const m = [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y), 2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x), 2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)];
+  const yaw = Math.atan2(m[3], m[0]), c = Math.cos(yaw), s = Math.sin(yaw);
+  return [c * m[0] + s * m[3], c * m[1] + s * m[4], c * m[2] + s * m[5], -s * m[0] + c * m[3], -s * m[1] + c * m[4], -s * m[2] + c * m[5], m[6], m[7], m[8]];
 }
 
 /** 원시 lidar_link 판(조정 12/03 18:22 · LIDAR-REGRESS 9 절: 순정에서 일어서면 에이전트가 odom 판 사이에 원시 판으로 떨어질 수 있음):
  *  쌓은 odom 누적은 지우지 않고, 그 판은 마지막 odom 자세로 옮겨 지금 판으로만 겹쳐 그린다(누적에 넣지 않음). 누적이 없으면 받은 그대로 */
-function overlay(f: DriveFeed, s: Store | undefined): DriveFeed {
+function overlay(f: DriveFeed, s: Store | undefined, wxyz: readonly number[] | null): DriveFeed {
   // 흐름(epoch)이 다르면 옛 누적 · 옛 자세는 다른 프로세스의 것: 비우고 받은 그대로(Codex 18:27 · 원시 판이 먼저 오는 새 흐름)
   if (s && f.lidarStream != null && s.stream !== f.lidarStream) { s.acc.clear(); s.key = ''; s.ver = -1; s.pose = undefined; s.stream = f.lidarStream; }
   const p = s?.pose;
   if (!s || !p || s.acc.n <= 0) return f;
   const b = inBase(f), m = Math.min(b.n, Math.floor(b.xyz.length / 3)), n0 = s.acc.n;
-  const xyz = new Float32Array((n0 + m) * 3), c = Math.cos(p.yaw), sn = Math.sin(p.yaw);
+  // 몸 좌표 점은 몸과 함께 기울어 있다(엎드림 · 경사): 받은 몸 기울기로 세운 뒤 odom 방향 · 자리로(팀장 12/03 23:10 「바닥 아래로 산란」 · lidar-floor-2311)
+  const xyz = new Float32Array((n0 + m) * 3), c = Math.cos(p.yaw), sn = Math.sin(p.yaw), t = tiltMatrix(wxyz);
   xyz.set(s.acc.xyz.subarray(0, n0 * 3));
   for (let i = 0; i < m; i++) {
-    const x = b.xyz[i * 3], y = b.xyz[i * 3 + 1];
-    xyz[(n0 + i) * 3] = p.x + c * x - sn * y; xyz[(n0 + i) * 3 + 1] = p.y + sn * x + c * y; xyz[(n0 + i) * 3 + 2] = p.z + b.xyz[i * 3 + 2];
+    const bx = b.xyz[i * 3], by = b.xyz[i * 3 + 1], bz = b.xyz[i * 3 + 2];
+    const x = t[0] * bx + t[1] * by + t[2] * bz, y = t[3] * bx + t[4] * by + t[5] * bz, z = t[6] * bx + t[7] * by + t[8] * bz;
+    xyz[(n0 + i) * 3] = p.x + c * x - sn * y; xyz[(n0 + i) * 3 + 1] = p.y + sn * x + c * y; xyz[(n0 + i) * 3 + 2] = p.z + z;
   }
   return { ...f, frame: s.frame ?? 'odom', pose: p, xyz, n: n0 + m, ver: ++VER, edge: undefined, lidarStream: undefined };
 }
