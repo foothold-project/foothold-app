@@ -337,3 +337,54 @@ def test_existing_fill_patrols_made_before_the_duty_route_get_marked_and_rollbac
     assert [(p, b) for m, p, b in calls if m == 'POST'] == [
         ('/api/v1/schedule/duty-slots/f1/duty', {'duty': False, 'undo': led['mark_requests']['f1']})]
     assert duty['f1'] is False and duty['f2'] is True
+
+
+def test_test_robot_without_crew_patrols_all_day_on_the_plain_route(monkeypatch, tmp_path):
+    """팀장 12/04 00:48 「시뮬 1대 (시험용, 지형 코스)」: 조 없는 K-10 은 근무조 길이 받지 않으므로 (DUTY_NO_CREW)
+    --test-robot 으로 자기 배정 칸 (지형 코스 판 점검) 을 메뉴로 하루 내내 순찰 · 충전 칸을 일반 길로 만든다. 조 로봇은 그대로."""
+    import json
+    import sys
+    import duty_fill
+
+    calls = []
+
+    class FakeApi:
+        def __init__(self, base, dry=False):
+            pass
+
+        def login(self, *_):
+            pass
+
+        def call(self, method, path, body=None, params=None, write=False, headers=None):
+            calls.append((method, path, body))
+            if path == '/api/v1/org/settings':
+                return dict(shift_change_times=['07:00', '19:00'], shift_handover_min=30, busy_hours=[])
+            if path == '/api/v1/robots':
+                return [dict(id='a', name='K-02', simulation=True, shift_crew='DAY'),
+                        dict(id='t', name='K-10', simulation=True, shift_crew=None)]
+            if path == '/api/v1/schedule':
+                return dict(slots=[dict(robot_id='t', kind='CONFIRMED', scenario_id='terrain', scenario_version=1,
+                                        assignment_id='as-t', memo='지형 코스 판 점검 · 시뮬 K-10 (팀장 12/03 03:50) · 배정 붙임',
+                                        run_state='DONE', start=at(4, 27).isoformat(), end=at(4, 47).isoformat())]
+                            if params['day'] == '2026-12-03' else [])
+            if path.startswith('/api/v1/scenarios/'):
+                return dict(waypoints=[dict(x=0, y=0)])
+            if method == 'POST':
+                return dict(id=f'slot-{len(calls)}')
+            return None
+
+    monkeypatch.setattr(duty_fill, 'Api', FakeApi)
+    monkeypatch.setattr(duty_fill, 'account', lambda _: ('u', 'p'))
+    ledger = tmp_path / 'ledger.json'
+    monkeypatch.setattr(sys, 'argv', ['duty_fill', '--api', 'http://fake', '--from', '2026-12-03T07:00',
+                                      '--until', '2026-12-03T19:30', '--test-robot', 'K-10', '--ledger', str(ledger)])
+    duty_fill.main()
+    posts = [(path, body) for method, path, body in calls if method == 'POST']
+    tests = [(path, body) for path, body in posts if body['robot_id'] == 't']
+    patrols = [body for path, body in tests if body['kind'] == 'CONFIRMED']
+    assert len(patrols) >= 10 and all(b['assignment_id'] == 'as-t' and b['scenario_id'] == 'terrain' for b in patrols)
+    assert all(path == '/api/v1/schedule/slots' for path, _ in tests)          # 근무조 길 아님
+    assert any(b['kind'] == 'BATTERY_SWAP' for _, b in tests)                 # 하루 내내 순찰만 하지 않고 충전도
+    assert all(b['robot_id'] != 'a' for _, b in posts)                        # K-02 는 메뉴 (v3 칸) 가 없어 그대로
+    plan = json.loads(ledger.read_text(encoding='utf-8'))['plan']
+    assert {p['what'] for p in plan if p['robot'] == 'K-10'} == {'지형 코스 판 점검', '충전'}

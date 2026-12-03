@@ -26,6 +26,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from register_v3 import TAG, Api, ApiError  # noqa: E402
 
 FILL = 'duty-fill'
+CREWS = ('DAY', 'NIGHT')
+TEST = 'TEST'        # --test-robot: 조 없이 하루 내내 자기 시험 순찰 (팀장 12/04 00:48 「시뮬 1대 (시험용, 지형 코스)」)
 DUTY_PATH = '/api/v1/schedule/duty-slots'
 GAP_MIN = 3          # 순찰과 순찰 사이 (출발점으로 가는 몫)
 PATROL_MIN = 80      # 순찰 묶음 길이 (분)
@@ -72,8 +74,9 @@ def write(api, todo, taken, ours, ledger, tz):
                         assignment_id=item['assignment_id'], gait='start')
         ledger['plan'].append(dict(robot=r['name'], kind=kind, start=s.astimezone(tz).strftime('%m-%d %H:%M'),
                                    end=e.astimezone(tz).strftime('%H:%M'), what=item['name'] if item else '충전'))
-        # 순찰 칸은 관리자 전용 근무조 길 (서버가 duty 표지를 둔다 · 12/03 재검토 1), 충전 칸은 일반 길
-        path = DUTY_PATH if kind == 'CONFIRMED' else '/api/v1/schedule/slots'
+        # 순찰 칸은 관리자 전용 근무조 길 (서버가 duty 표지를 둔다 · 12/03 재검토 1), 충전 칸은 일반 길.
+        # 조가 없는 시험 로봇 (--test-robot) 의 순찰은 서버가 근무조 길을 받지 않아 (DUTY_NO_CREW) 일반 길로
+        path = DUTY_PATH if kind == 'CONFIRMED' and r.get('shift_crew') in CREWS else '/api/v1/schedule/slots'
         pending = dict(key=idem_key(nat, ledger['run']), path=path, body=body)
         if not getattr(api, 'dry', False):
             ledger['pending'].append(pending)
@@ -304,6 +307,8 @@ def main():
     p.add_argument('--until', help='YYYY-MM-DDTHH:MM (현장 시각)')
     p.add_argument('--tz', default='Asia/Seoul')
     p.add_argument('--robots', help='쉼표 이름. 기본 shift_crew 가 있는 시뮬 전부')
+    p.add_argument('--test-robot', help='조 없는 시뮬 하나 (예 K-10 지형 코스). 그 로봇의 배정 붙은 확정 칸을 메뉴로 '
+                   '--from ~ --until 내내 순찰 · 충전을 잇는다 (교대 없음)')
     p.add_argument('--hold-busy', action='store_true', help='busy_hours 안에는 새 순찰을 두지 않음 (서버 BUSY_HOUR_HOLD 와 같게)')
     p.add_argument('--ledger')
     p.add_argument('--rollback')
@@ -327,6 +332,11 @@ def main():
     rb = rb['items'] if isinstance(rb, dict) else rb
     want = set(args.robots.split(',')) if args.robots else None
     robots = [r for r in rb if r.get('simulation') and r.get('shift_crew') and (want is None or r['name'] in want)]
+    tester = next((r for r in rb if r.get('simulation') and not r.get('shift_crew') and r['name'] == args.test_robot), None)
+    if args.test_robot and tester is None:
+        raise SystemExit(f'조 없는 시뮬 로봇 {args.test_robot} 이 없습니다')
+    if tester:
+        robots.append({**tester, 'shift_crew': TEST})
     # 메뉴: 로봇마다 그 로봇의 v3 CONFIRMED 칸 (시나리오 · 판 · 배정 · 길이), 시나리오마다 하나
     menus, seen, taken, others, ours, mine, fills = {}, set(), {}, [], set(), {}, []
     iso = lambda v: datetime.fromisoformat(v.replace('Z', '+00:00'))
@@ -344,7 +354,8 @@ def main():
                 taken.setdefault(s['robot_id'], []).append((iso(s['start']), iso(s['end'])))
                 if s['kind'] == 'CONFIRMED' and s.get('scenario_id'):
                     others.append((iso(s['start']), iso(s['end']), s['scenario_id']))
-            if s['kind'] != 'CONFIRMED' or not (s.get('memo') or '').startswith(TAG) or not s.get('assignment_id'):
+            tagged = (s.get('memo') or '').startswith(TAG) or (tester is not None and s['robot_id'] == tester['id'])
+            if s['kind'] != 'CONFIRMED' or not tagged or not s.get('assignment_id'):
                 continue
             key = (s['robot_id'], s['scenario_id'], s['scenario_version'])
             if key in seen:
@@ -352,7 +363,8 @@ def main():
             seen.add(key)
             dur = (datetime.fromisoformat(s['end'].replace('Z', '+00:00')) - datetime.fromisoformat(s['start'].replace('Z', '+00:00'))).total_seconds() / 60
             menus.setdefault(s['robot_id'], []).append(dict(scenario_id=s['scenario_id'], scenario_version=s['scenario_version'],
-                assignment_id=s['assignment_id'], dur=int(dur), name=(s.get('memo') or '').split(' ')[1]))
+                assignment_id=s['assignment_id'], dur=int(dur),
+                name=(s.get('memo') or '').split(' ')[1] if (s.get('memo') or '').startswith(TAG) else (s.get('memo') or '').split(' · ')[0]))
     for m in menus.values():
         m.sort(key=lambda x: x['name'])
     # 순찰마다 첫 지점 · 마친 자리 (시작점까지 걷는 시간을 칸 길이에 넣으려고)
@@ -364,7 +376,7 @@ def main():
                 points[key] = ends(api.call('GET', f"/api/v1/scenarios/{item['scenario_id']}",
                                             params=dict(version=item['scenario_version'])))
             item['first'], item['last'] = points[key]
-    spans = duty_spans(start, until, times, hold_min, tz)
+    spans = duty_spans(start, until, times, hold_min, tz) + ([(TEST, start, until)] if tester else [])
     todo = plan(robots, menus, spans, hours, args.hold_busy, tz, taken, others)
     # 교대 뒤 대기조 충전: 각 근무 구간 끝 (보류 시작) 부터 교대 시각 + AFTER_SHIFT_MIN
     for crew, s, e in spans:
