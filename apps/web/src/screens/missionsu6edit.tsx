@@ -12,6 +12,7 @@ import { floorName, type Place } from './maps';
 import type { Rehearse as AtMap } from './keep';
 import type { Cam3 } from './missionsu6map3d';
 import { TOAST_MS, useToast } from '../proto/toasts';
+import { ensureRoads, roadVia } from './roadgrid';
 import { KINDS, UNKNOWN_KIND, jobTitle, kindForAction, kindLabel, kindOf, missionKind, plainName, type Kind } from './missionkinds';
 
 export { KINDS, UNKNOWN_KIND, kindLabel, kindOf, missionKind, type Kind } from './missionkinds';
@@ -177,7 +178,11 @@ const point = (route: Route, [x, y]: [number, number], m: Mission): ScenarioWayp
 /** 두 지점 사이 직각 꺾는 「이동」 지점(동선은 꺾은선 · 사선 금지 · 팀장 12/03 12:07 · v3b 직각 경로). 이미 가로 · 세로로 놓였으면 없음.
  *  두 모서리 중 접근 금지 구역 밖인 쪽 · 둘 다 밖이면 먼저 가로로 */
 export function elbow(route: Route, a: ScenarioWaypoint | undefined, b: ScenarioWaypoint | undefined, mv: Mission | undefined): ScenarioWaypoint[] {
-  if (!a || !b || !mv || Math.abs(a.x - b.x) < 0.5 || Math.abs(a.y - b.y) < 0.5) return [];
+  if (!a || !b || !mv) return [];
+  // 도로 칸이 있는 판: 도로 · 통로를 따라 꺾는 점들(팀장 12/03 22:30 그림 248 · 건물 위 동선 금지)
+  const via = route.v ? roadVia(route.v, a, b) : null;
+  if (via) return via.map((q) => point(route, q, mv)).filter((q): q is ScenarioWaypoint => !!q);
+  if (Math.abs(a.x - b.x) < 0.5 || Math.abs(a.y - b.y) < 0.5) return [];
   const c = ([[b.x, a.y], [a.x, b.y]] as [number, number][]).map((q) => point(route, q, mv)).filter((q): q is ScenarioWaypoint => !!q);
   const ok = c.find((q) => !route.inNoGo(q)) ?? c[0];
   return ok ? [ok] : [];
@@ -195,6 +200,7 @@ export function EditMap({ e, x, route, sel, setSel, pending, setPending, robot, 
   pending: Mission | null; setPending: (m: Mission | null) => void; robot?: Robot; children?: ReactNode;
   /** 새 지점을 끼울 자리(목록 «이 뒤에 넣기») · 없으면 끝 */ at?: number | null; /** 위에서 본 2D 로만(목록 보기) */ top?: boolean }) {
   const [menu, setMenu] = useState<{ m: [number, number]; at: [number, number]; i?: number } | null>(null);
+  useEffect(() => { if (route.v) ensureRoads(route.v); }, [route.v?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   const add = (m: Mission, at: [number, number]) => { const w = point(route, at, m); if (!w || e.ro) return; setSel(insertSquare(e, route, ins ?? e.body.waypoints.length, w)); setPending(null); setMenu(null); };
   // 지점의 종류 바꾸기 = 그 종류 임무로 바꿈(자리 · 머무는 시간은 그대로)
   const swap = (i: number, m: Mission) => { if (e.ro) return; e.put({ ...e.body, waypoints: e.body.waypoints.map((y, k) => (k === i ? { ...y, mission_id: m.id, mission_version: m.version } : y)) }); setMenu(null); };
