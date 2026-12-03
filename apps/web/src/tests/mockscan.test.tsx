@@ -179,7 +179,8 @@ describe('모의 스캔 · 화면', () => {
     await pickSim(null);
     expect($('[data-mock]')?.getAttribute('data-mock')).toBe('idle');
     expect($('[data-chip="robot"]')!.textContent).toContain('Sim-1');
-    expect(note()).toContain(MOCK_WHY.noloc);
+    expect($('[data-scan-block]')?.getAttribute('data-scan-block')).toBe('noloc');   // 12/07 까닭은 가운데 막힘 카드(행동 단추)로
+    expect($('[data-scan-block-act="repick"]')).toBeTruthy(); void MOCK_WHY;
     expect(off(start())).toBe(true);
     act(() => start().click()); await flush();
     expect(starts()).toEqual([]);
@@ -188,11 +189,12 @@ describe('모의 스캔 · 화면', () => {
 
   it('(3) 다른 층 위치 = 그 까닭 · 현장 3D 없는 판 = 그 까닭 · 둘 다 시작 회색', async () => {
     await pickSim({ floor_id: 'f9', map_version_id: 'v9', x: 1, y: 1, yaw: 0, confidence: 1, updated_at: '2026-12-03T00:00:00Z' });
-    expect(note()).toContain(MOCK_WHY.elsewhere);
+    expect($('[data-scan-block]')?.getAttribute('data-scan-block')).toBe('elsewhere');
     expect(off(start())).toBe(true);
     act(() => root?.unmount()); root = null; box.remove();
     await pickSim({ floor_id: 'f1', map_version_id: 'v2', x: 1, y: 1, yaw: 0, confidence: 1, updated_at: '2026-12-03T00:00:00Z' });
-    expect(note()).toContain(MOCK_WHY.nosite);
+    expect($('[data-scan-block]')?.getAttribute('data-scan-block')).toBe('nosite');
+    expect($('[data-scan-block-act="go"]')?.textContent).toBe('지도 올리기');
     expect(off(start())).toBe(true);
     expect(starts()).toEqual([]);
   });

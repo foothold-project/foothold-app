@@ -646,7 +646,7 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
   return <section className="mx" aria-label="지도 보기">
     <h2 className="mx-sr">{title}{editing ? ' · 편집 중' : ''}</h2>
     {/* 지도 만들기 = 시안 u7_6 · u7_7 · u7_8 (옛 창 없음). 뒤로 = 지도 탭 처음(그 층을 고른 채 · 팀장 12/07 img19 · B1 3 절과 같은 규칙) */}
-    {left && own && mk ? <ScanScreen place={p} back={() => { setMk(false); (toFlow ?? toPick)?.(); }} toList={() => { setMk(false); toPick?.(); }}
+    {left && own && mk ? <ScanScreen place={p} back={(session) => { setMk(false); if (!session && !v) (toFlow ?? toPick)?.(); }} toList={() => { setMk(false); toPick?.(); }}
       a={{ floor: p.floor.id, approved, list, user, robots, places, cancel, demo: demoOf(p.site), made: (id, text) => { setMk(false); setSel(id); setCmp(false); setD3(false); setDone({ text, ok: true }); setN(n + 1); again(); } }} />
       : left && h9 && hlist && hnow ? <History p={p} list={hlist} now={hnow} names={names} real={real} cancel={cancel} back={() => { setH9(false); setUndo(null); toPick?.(); }} gone={reload} form={rollForm}
         restore={(x) => { const go = () => { setUndo({ v: x, now: hnow! }); setDone(null); setH9(true); }; if (leaving.ask) leaving.ask(go); else go(); }} />

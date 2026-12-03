@@ -173,9 +173,7 @@ it.each(['OPERATOR', 'ORG_ADMIN'] as const)('M6 · M7 %s의 지도 스캔과 다
   expect($(`${screen} [data-scan-pick]`)).toBeTruthy();
   await click(`${screen} [data-u7-back]`);
   expect(location.hash).toBe('#/map');
-  expect($('[data-u7="u7_3_open2d"]')).toBeTruthy();
-  await click('[data-to-chooser]');
-  expect($('[data-u7="u7_1_pick"]')).toBeTruthy();
+  expect($('[data-u7="u7_1_pick"]')).toBeTruthy();   // 팀장 12/07 img19: 스캔 뒤로 = 원래 지도 탭 고르기 (u7_3 열기 아님)
 });
 
 it('M9 · M13 실제 현장 판을 열고 2D · 3D 를 보며 · 지도 있는 층에는 올리기 입구가 없다(B1)', async () => {

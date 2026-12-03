@@ -148,7 +148,7 @@ function clearNewTool() {
 const TRASH_D = <><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /></>;
 const UPLOAD_D = <><path d="M12 13v8" /><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" /><path d="m8 17 4-4 4 4" /></>;
 export function Terrain() {
-  const simOk = useSimThere();   // 시뮬(/sim/)이 없는 판(공개)에서는 「이 지형으로 모의 실행」 을 두지 않는다(R-06 · 팀장 12/07)
+  const simOk = useSimThere();   // /sim/ 브라우저 시뮬이 있는 판(개발)이면 그 창 · 없으면(공개) 서버 시뮬 로봇으로 (fix-1207/unit4-sim-terrain)
   const [add] = useState(newTool);
   const [spec, setSpec] = useState<Spec>(() => (add ? blank() : loadLast() ?? blank()));
   const [sel, setSel] = useState<number | 'spawn' | null>(null), [tool, setTool] = useState<Tool>(add ?? 'select');
@@ -324,7 +324,7 @@ export function Terrain() {
           acceptRows(rows); setAdmin(me.role === 'ORG_ADMIN');
         })}><IconTool d={<><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" /><path d="M16 16h5v5" /></>} /></button></div>
       <div className="tr-side-list">
-        {busy && <p className="mu2 tr-side-none" role="status" id="tr-busy" data-terrain-busy>서버와 주고받는 중</p>}
+        {busy && <p className="mu2 tr-side-none" role="status" id="tr-busy" data-terrain-busy>서버와 주고받는 중… 끝나면 단추가 다시 켜집니다.</p>}
         {remote.length > 0 && <><div className="h3">서버 지형</div>
         <ul className="tr-saved" aria-label="서버 지형">{remote.map((t) => <li key={t.spec.id} data-terrain-server={t.spec.id}>
           {wipe === `server:${t.spec.id}` ? <div className="site tr-ask" role="group" aria-label="휴지통 확인"><span className="fh-grow">{t.spec.name} 을 휴지통으로 옮길까요?</span>
@@ -374,12 +374,16 @@ export function Terrain() {
       {saveWhy && !onlyAdmin && <span className="mu2 tr-why" id="tr-save-why" data-terrain-save-why>{saveWhy}</span>}
       {!synced && (conflict || (!!server && !bases.current[spec.id])) && <button type="button" className="btns" disabled={!admin || busy || !!errors.length} onClick={() => { const copy = { ...spec, id: newId() }; open(copy); save(copy); void storeServer(copy); }}>새 지형으로 저장</button>}
       <button type="button" className="btns" data-terrain-save disabled={!admin || !ready || busy || !!errors.length || !!server?.archived_at} title={admin ? '지형과 위에서 본 지도를 서버에 저장합니다' : '총괄 계정만 서버에 저장할 수 있습니다'} aria-describedby={onlyAdmin ? 'tr-admin-note' : saveWhy ? 'tr-save-why' : undefined} onClick={() => storeServer(spec)}>{busy ? '저장 중…' : '저장'}</button>
-      {!simOk ? null : errors.length
+      {errors.length
         ? <button type="button" className="btnp" disabled title="오류를 고쳐야 열 수 있습니다" data-terrain-open>이 지형으로 모의 실행</button>
         : <a className="btnp" href={terrainUrl(spec.id)} data-terrain-open onClick={(e) => {
             if (!save(spec, bases.current[spec.id])) { e.preventDefault(); setFailed(true); return; }
             clearNewTool();
             // PC 웹은 앱 안 시뮬 창에서 열고, 새 탭 열기와 폰 틀은 링크를 쓴다.
+            // /sim/ 브라우저 시뮬이 없는 판(공개) = 시뮬 서버 로봇을 이 지형으로 띄우고 그 로봇 조종으로(죽은 창 0 · 팀장 12/07 3)
+            if (simOk === false) { e.preventDefault(); const id = spec.id; void serverTask(async () => {
+              try { const r = await api.simTerrain(id, cancel.current?.signal); location.hash = `#/drive/${encodeURIComponent(r.robot_id)}`; }
+              catch (x) { throw new Error((x as ApiFail).code === 'NOT_FOUND' ? '서버에 저장한 지형만 모의 실행할 수 있습니다. 「서버에 저장」 을 먼저 누르세요.' : `모의 실행을 시작하지 못했습니다. ${(x as Error).message}`); } }); return; }
             if (simWin.hosted() && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); simWin.go(terrainUrl(spec.id)); } }}>이 지형으로 모의 실행</a>}
     </div>
     {pendingOpen && <div className="g dk u7-note tr-replace" role="group" aria-label="지형 덮어쓰기 확인" data-terrain-replace>

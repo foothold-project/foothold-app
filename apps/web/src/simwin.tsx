@@ -33,7 +33,7 @@ export const simThere = {
 };
 /** 시뮬이 있으면 true · 묻는 중 · 없으면 false(단추를 숨긴다 · R-06) */
 export function useSimThere() {
-  const [ok, setOk] = useState(false);
+  const [ok, setOk] = useState<boolean | null>(null);   // null = 아직 모름(처음 한 번)
   useEffect(() => { let live = true; void simThere.ask().then((x) => { if (live) setOk(x); }); return () => { live = false; }; }, []);
   return ok;
 }

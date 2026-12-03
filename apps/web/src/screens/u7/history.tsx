@@ -80,7 +80,8 @@ export function History({ p, list, now, names, real, cancel, back, restore, gone
       <span className="ttl" style={{ fontSize: '26px' }}>{mapName(p.building.name, lang)} · {mapName(p.floor.name, lang)}</span>
       <span className="mu2" style={{ fontSize: '14px', fontWeight: '600' }} data-u7-pair>{a ? `${vn(a)} 와 ${vn(b)} 비교` : `빈 지도와 ${vn(b)} 비교`}</span>
       <div className="row" style={{ marginLeft: 'auto', gap: '16px', fontSize: '13px', fontWeight: '600' }}>
-        {([['added', '추가됨'], ['removed', '지워짐'], ['changed', '바뀜']] as const).map(([k, t]) => <span key={k} className="row" style={{ gap: '6px' }}><i className="sw2" style={{ background: CH[k].color }} />{t}</span>)}
+        {/* 시안 u7_9 범례 = 이 비교에 있는 것만 (늘 넷이던 것 · 12/07). 비교 전 · 차이 0 이면 같음만 */}
+        {([['added', '추가됨'], ['removed', '지워짐'], ['changed', '바뀜']] as const).filter(([k]) => d?.changes.some((c) => c.change === k)).map(([k, t]) => <span key={k} className="row" style={{ gap: '6px' }}><i className="sw2" style={{ background: CH[k].color }} />{t}</span>)}
         <span className="row" style={{ gap: '6px' }}><i className="sw2" style={{ background: SAME }} />같음</span></div></div>
     {/* 지도 칸은 아래 「바뀐 것」 칸 위까지(시안 1920x1080 에서 높이 740 그대로) · 화면이 더 길면 지도가 늘고 「바뀐 것」 은 시안 높이 132 그대로(1440x900 에서 아래 칸이 커지던 것) */}
     <div className="pane" style={{ left: '348px', top: '160px', right: '24px', bottom: '180px', overflow: 'hidden', padding: '0' }} aria-label="기록 비교">
