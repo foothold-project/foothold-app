@@ -100,3 +100,93 @@ def test_one_mission_one_body_after_a_link_drop(demo, seeded, case):
                 assert slot_row(seeded, slot_id)['code'] == 'ROBOT_FALLEN'
                 assert rt.arbiter.robot(str(seeded['robots']['mine'])).holder is None or \
                     rt.arbiter.robot(str(seeded['robots']['mine'])).holder.holder_type != 'RUN'
+
+
+class Deaf(Body):
+    """resume 을 받아도 실행이 PAUSED LINK_LOST 그대로인 원본 (Codex 1203p 3 차: 루프백 장치가 resume 을 버림)."""
+    def pump(self):
+        held = self.run
+        super().pump()
+        self.run = held
+
+
+@pytest.mark.parametrize('case', ['resume_lost', 'planned_drop'])
+def test_standby_takes_over_when_the_original_does_not_resume_in_a_minute(demo, seeded, case):
+    """팀장 12/04 00:48: 임무 도중 문제가 생기면 다른 로봇에게 넘겨 완수한다. 재접속 뒤 60 초 안에 원본이 다시 가지 않으면
+    (또는 계획된 LINK_DROP 이면) 대기조가 남은 지점부터 넘겨받고, 원본은 그 뒤 다시 붙어도 그 실행을 잡지 않는다."""
+    client, sched, clock = demo
+    rt = client.app.state.realtime
+    mine = str(seeded['robots']['mine'])
+    set_robots(seeded, mine=dict(simulation=True, shift_crew='DAY'),
+               theirs=dict(simulation=True, shift_crew='NIGHT', owner_user_id=seeded['users']['one']))
+    good = synthetic_assignment(seeded)
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        version = db.get(Assignment, UUID(good['assignment_id'])).scenario_version_id
+        db.add(Assignment(org_id=seeded['org'], scenario_version_id=version, robot_id=seeded['robots']['theirs'],
+                          status='ACTIVE', memo='', created_by=seeded['users']['admin']))
+        start = kst(3, 10, 0)
+        slot = ScheduleSlot(org_id=seeded['org'], robot_id=seeded['robots']['mine'], kind='CONFIRMED',
+            scenario_id=UUID(good['scenario_id']), scenario_version=1, assignment_id=UUID(good['assignment_id']),
+            start_at=start, end_at=start + timedelta(minutes=30), memo='mission-v3 F-A 10:00',
+            created_by=seeded['users']['one'], confirmed_by=seeded['users']['one'])
+        db.add(slot); db.commit()
+        slot_id = slot.id
+    engine.dispose()
+    where = (good['floor_id'], good['map_version_id'])
+    clock[0] = kst(3, 7, 0, 1)
+    with agent_ws(client, seeded, 'theirs') as wb:
+        wb.send_json(hello())
+        b = Body(wb, soc=95.0, floor=where)
+        with agent_ws(client, seeded, 'mine') as wa:
+            wa.send_json(hello())
+            a = Body(wa, soc=90.0, floor=where)
+            tick(client, sched, a, b, n=2)
+            clock[0] = kst(3, 10, 0, 1)
+            for _ in range(40):
+                tick(client, sched, a, b)
+                if slot_row(seeded, slot_id)['state'] == 'STARTED':
+                    break
+            assert slot_row(seeded, slot_id)['state'] == 'STARTED'
+            a.run = {**a.run, 'step': 1, 'progress': {'done': 1, 'total': 3}}
+            a.state(); a.pump()
+            run = dict(a.run)
+        if case == 'planned_drop':
+            rt.__dict__.setdefault('relink_refused', set()).add(run['run_id'])  # sim_events 가 LINK_DROP 을 보낼 때 적는 것
+        paused = dict(run, status='PAUSED', wait_reason='LINK_LOST')
+        clock[0] = kst(3, 10, 0, 5)
+        with agent_ws(client, seeded, 'mine') as wa:
+            wa.send_json(dict(hello(), latched=False, run=paused))
+            a = Deaf(wa, soc=90.0, floor=where)
+            a.run = paused
+            for i in range(8):
+                clock[0] = kst(3, 10, 0, 6 + i)
+                tick(client, sched, a, b)
+            if case == 'resume_lost':
+                assert not [f for f in b.seen if f.get('t') == 'run.start']  # 60 초 안: 아직 원본 차례
+                mark = rt.relinked_runs[mine]
+                rt.relinked_runs[mine] = (mark[0], mark[1] - 61, *mark[2:])  # 재접속 뒤 61 초가 지남
+            for i in range(20):
+                clock[0] = kst(3, 10, 1, i)
+                tick(client, sched, a, b)
+                if any(f.get('t') == 'run.start' for f in b.seen):
+                    break
+            starts = [f for f in b.seen if f.get('t') == 'run.start']
+            assert len(starts) == 1 and starts[0]['start_from'] == 1, starts
+            [(_, robot, data, _)] = events(seeded, 'SHIFT_SUBSTITUTED')
+            assert data['reason'] == 'LINK_LOST' and robot == seeded['robots']['mine']
+            resumes = [f for f in a.seen if f.get('t') == 'run.control' and f.get('op') == 'resume']
+            assert len(resumes) == (1 if case == 'resume_lost' else 0)
+        # 원본이 그 뒤에 다시 붙어도 넘어간 실행을 잡지 않는다 (RUN 조종권 · resume 0)
+        with agent_ws(client, seeded, 'mine') as wa:
+            wa.send_json(dict(hello(), latched=False, run=paused))
+            a = Deaf(wa, soc=90.0, floor=where)
+            a.run = paused
+            for i in range(10):
+                clock[0] = kst(3, 10, 2, i)
+                tick(client, sched, a, b)
+            assert not [f for f in a.seen if f.get('t') == 'run.control' and f.get('op') in ('resume', 'unlock')]
+            holder = rt.arbiter.robot(mine).holder
+            assert holder is None or holder.holder_type != 'RUN'
+            assert mine not in rt.relinked_runs
+            assert sum(f.get('t') == 'run.start' for f in b.seen) == 1

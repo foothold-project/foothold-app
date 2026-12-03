@@ -3600,7 +3600,9 @@ class Realtime:
                 peer.state['execution_capabilities'] = hello.execution_capabilities.model_dump(mode='json')
             run = hello.run.model_dump(mode='json') if hello.run else None
             # Codex 1203p 2 차 반려 2: 넘어진 실행은 재접속해도 RUN 조종권을 다시 잡지 않는다 (자동으로 다시 걷지 않음)
-            fell = run is not None and str(run['run_id']) in self.__dict__.get('fallen_runs', set())
+            # 3 차: 대기조에 넘긴 실행 · 이어 가기를 포기한 실행 (60 초 · 계획된 끊김) 도 다시 잡지 않는다 (두 로봇 동시 금지)
+            fell = run is not None and any(str(run['run_id']) in self.__dict__.get(name, set())
+                                           for name in ('fallen_runs', 'handed_over_runs', 'relink_refused'))
             from .runs import snapshot
             persisted = await self.read(snapshot, self.factory, self.settings.org_id, rid, run['run_id'] if run else None)
             if persisted is not None:

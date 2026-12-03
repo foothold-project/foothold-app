@@ -74,6 +74,7 @@ def relink_request_id(run_id):
     return f'sim-relink-resume:{run_id}'
 
 
+RESUME_GRACE = timedelta(seconds=60)  # 팀장 12/04 00:48: 재접속 뒤 이 안에 원본이 다시 가지 않으면 대기조가 넘겨받는다
 RELINK_WINDOW = timedelta(minutes=10)  # 에이전트 PAUSE_TIMEOUT 과 같은 기한: 그 뒤에는 이어 가지 않는다
 
 
@@ -810,6 +811,14 @@ class Scheduler:
         if peer is None or peer.closing or not peer.simulation or rt.clock() - mark[1] > RELINK_WINDOW.total_seconds():
             marks.pop(rid, None)
             rt.__dict__.get('relink_resumed', set()).discard(str(item['run_id']))  # 원본이 못 이어 감: 대기조가 맡을 수 있다
+            return
+        if (str(item['run_id']) in rt.__dict__.get('relink_refused', set())
+                or (rt.clock() - mark[1] > RESUME_GRACE.total_seconds() and (not run or run.get('status') == 'PAUSED'))):
+            # Codex 1203p 3 차 · 팀장 12/04 00:48: 60 초 안에 resume 이 확인되지 않았거나 (아직 PAUSED) 계획된 끊김이면
+            # 원본은 이어 가지 않는다. 표시를 지우고 다시 잡지 않게 적어 두면 shift.tick 이 LINK_LOST 인계를 연다.
+            marks.pop(rid, None)
+            rt.__dict__.get('relink_resumed', set()).discard(str(item['run_id']))
+            rt.__dict__.setdefault('relink_refused', set()).add(str(item['run_id']))
             return
         r = rt.arbiter.robot(rid)
         holder = r.holder
