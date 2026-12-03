@@ -76,3 +76,53 @@ def test_existing_patrol_of_another_robot_counts_as_crowd():
     menu = [dict(name=n, scenario_id=n, dur=30, first=(0., 0.), last=(0., 0.)) for n in ('F-A', 'F-B')]
     out = plan(robots, {'a': menu}, [('DAY', at(7), at(8))], [], False, TZ, others=[(at(7), at(8), 'F-A')])
     assert out[0][4]['scenario_id'] == 'F-B'
+
+
+def test_patrols_go_through_the_admin_duty_route_and_rollback_deletes_them(monkeypatch, tmp_path):
+    """12/03 재검토 1: 순찰 칸은 서버가 duty 표지를 두는 POST /schedule/duty-slots 로, 충전 칸은 일반 길로 만든다.
+    --rollback 은 장부의 칸 id 를 일반 DELETE 로 지운다 (근무조 칸도 같은 길)."""
+    import json
+    import sys
+    import duty_fill
+
+    calls = []
+
+    class FakeApi:
+        def __init__(self, base, dry=False):
+            pass
+
+        def login(self, *_):
+            pass
+
+        def call(self, method, path, body=None, params=None, write=False, headers=None):
+            calls.append((method, path, body))
+            if path == '/api/v1/org/settings':
+                return dict(shift_change_times=['07:00', '19:00'], shift_handover_min=30, busy_hours=[])
+            if path == '/api/v1/robots':
+                return [dict(id='a', name='K-02', simulation=True, shift_crew='DAY')]
+            if path == '/api/v1/schedule':
+                return dict(slots=[dict(robot_id='a', kind='CONFIRMED', scenario_id='s1', scenario_version=1,
+                                        assignment_id='as1', memo='mission-v3 F-A 06:00', run_state='DONE',
+                                        start=at(6, 0).isoformat(), end=at(6, 30).isoformat())]
+                            if params['day'] == '2026-12-03' else [])
+            if path.startswith('/api/v1/scenarios/'):
+                return dict(waypoints=[dict(x=0, y=0)])
+            if method == 'POST':
+                return dict(id=f'slot-{len(calls)}')
+            return None
+
+    monkeypatch.setattr(duty_fill, 'Api', FakeApi)
+    monkeypatch.setattr(duty_fill, 'account', lambda _: ('u', 'p'))
+    ledger = tmp_path / 'ledger.json'
+    monkeypatch.setattr(sys, 'argv', ['duty_fill', '--api', 'http://fake', '--from', '2026-12-03T07:00',
+                                      '--until', '2026-12-03T19:30', '--ledger', str(ledger)])
+    duty_fill.main()
+    posts = [(path, body['kind']) for method, path, body in calls if method == 'POST']
+    assert posts and all(path == duty_fill.DUTY_PATH for path, kind in posts if kind == 'CONFIRMED')
+    assert all(path == '/api/v1/schedule/slots' for path, kind in posts if kind != 'CONFIRMED')
+    assert any(kind == 'CONFIRMED' for _, kind in posts)
+    made = json.loads(ledger.read_text(encoding='utf-8'))['slots']
+    calls.clear()
+    monkeypatch.setattr(sys, 'argv', ['duty_fill', '--account-file', '', '--rollback', str(ledger)])
+    duty_fill.main()
+    assert [path for method, path, _ in calls if method == 'DELETE'] == [f'/api/v1/schedule/slots/{i}' for i in made]

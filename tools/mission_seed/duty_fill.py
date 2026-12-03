@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from register_v3 import TAG, Api, ApiError  # noqa: E402
 
 FILL = 'duty-fill'
+DUTY_PATH = '/api/v1/schedule/duty-slots'
 GAP_MIN = 3          # 순찰과 순찰 사이 (출발점으로 가는 몫)
 PATROL_MIN = 80      # 순찰 묶음 길이 (분)
 SWAP_MIN = 60        # 배터리 교체 · 충전 (분). 시뮬 충전 43.75 %/h (apps/simagent/vitals.mjs CHARGER)
@@ -268,7 +269,8 @@ def main():
         ledger['plan'].append(dict(robot=r['name'], kind=kind, start=s.astimezone(tz).strftime('%m-%d %H:%M'),
                                    end=e.astimezone(tz).strftime('%H:%M'), what=item['name'] if item else '충전'))
         try:
-            out = api.call('POST', '/api/v1/schedule/slots', body, write=True)
+            # 순찰 칸은 관리자 전용 근무조 길 (서버가 duty 표지를 둔다 · 12/03 재검토 1), 충전 칸은 일반 길
+            out = api.call('POST', DUTY_PATH if kind == 'CONFIRMED' else '/api/v1/schedule/slots', body, write=True)
         except ApiError as ex:
             if ex.code != 'SCHEDULE_CONFLICT':
                 raise
