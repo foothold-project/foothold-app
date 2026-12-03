@@ -1,5 +1,5 @@
 // 지형 편집: 브라우저 임시본 + 조직 서버 저장본. 서버 저장마다 위에서 본 지도를 새로 만듭니다.
-import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import { CLEARANCE, validateTerrain, type TerrainItem, type TerrainSpec } from '../../../../mobile/sim/terrain/index.js';
 import type { Terrain as ServerTerrain } from '../../../contracts/ts';
 import { api, ApiFail } from '../api';
@@ -333,8 +333,9 @@ export function Terrain() {
         })}><IconTool d={<><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" /><path d="M16 16h5v5" /></>} /></button></div>
       <div className="tr-side-list">
         {busy && <p className="mu2 tr-side-none" role="status" id="tr-busy" data-terrain-busy>서버와 주고받는 중… 끝나면 단추가 다시 켜집니다.</p>}
-        {remote.length > 0 && <><div className="h3">저장한 지형</div>
-        <ul className="tr-saved" aria-label="서버 지형">{remote.map((t) => <li key={t.spec.id} data-terrain-server={t.spec.id}>
+        {/* 쓰는 지형 먼저, 휴지통 것은 아래 「휴지통」 묶음(섞여 있으면 무엇을 쓰는지 헷갈림 · 팀장 12/03 22:30) */}
+        {[{ h: '저장한 지형', rows: remote.filter((t) => !t.archived_at) }, { h: '휴지통', rows: remote.filter((t) => t.archived_at) }].filter((g) => g.rows.length).map((g) => <Fragment key={g.h}><div className="h3">{g.h}</div>
+        <ul className="tr-saved" aria-label={g.h === '휴지통' ? '휴지통 지형' : '서버 지형'}>{g.rows.map((t) => <li key={t.spec.id} data-terrain-server={t.spec.id}>
           {wipe === `server:${t.spec.id}` ? <div className="site tr-ask" role="group" aria-label="휴지통 확인"><span className="fh-grow">{t.spec.name} 을 휴지통으로 옮길까요?</span>
             <button type="button" className="btns u7-bad" disabled={busy} onClick={() => serverTask(async () => {
               await api.deleteTerrain(t.spec.id, cancel.current?.signal);
@@ -349,7 +350,7 @@ export function Terrain() {
                 })}><IconTool d={<><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></>} /></button>
               : <button type="button" className="tr-ic" disabled={busy} aria-label={`${t.spec.name} 휴지통으로`} title="휴지통으로" onClick={() => setWipe(`server:${t.spec.id}`)}><IconTool d={TRASH_D} /></button>}</span>}
           </div>}
-        </li>)}</ul></>}
+        </li>)}</ul></Fragment>)}
         {saved.length > 0 && <><div className="h3">저장 전</div>
         <ul className="tr-saved" aria-label="저장된 지형">{saved.map((t) => <li key={t.id} data-terrain-saved={t.id}>
           {wipe === t.id ? <div className="site tr-ask" role="group" aria-label="지우기 확인"><span className="fh-grow">{t.spec?.name ?? t.id} 을 지울까요?</span>

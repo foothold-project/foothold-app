@@ -492,8 +492,11 @@ describe('조직 지형 저장', () => {
     await act(async () => { const b = [...box.querySelectorAll<HTMLButtonElement>('[data-terrain-server] button')].find((x) => x.textContent === '옮기기')!; b.click(); });
     expect(remove).toHaveBeenCalledWith(t.spec.id, expect.any(AbortSignal));
     expect($('[data-terrain-server] [aria-label$="되돌리기"]')).toBeTruthy();
+    expect($('[aria-label="휴지통 지형"] [data-terrain-server]')).toBeTruthy();   // 휴지통 것은 아래 「휴지통」 묶음
+    expect($('[aria-label="서버 지형"]')).toBeNull();
     await act(async () => { $('[data-terrain-server] [aria-label$="되돌리기"]').click(); });
     expect(restore).toHaveBeenCalled();
     expect($('[data-terrain-server]').textContent).toContain('물체 0개');
+    expect($('[aria-label="서버 지형"] [data-terrain-server]')).toBeTruthy();
   });
 });
