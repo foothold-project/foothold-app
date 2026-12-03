@@ -21,7 +21,6 @@ ZERO = (0., 0., 0.)
 DEADLINE_S = .30
 FEEDBACK_MAX_AGE_S = .20
 STOP_RETRY_S = .20
-POSTURE_FENCE_S = 2.0    # 자세 취소가 진행 중 자세 SDK 호출을 기다리는 최대 시간 (넘기면 호출 뒤 StopMove 로 거둠)
 STOP_BACKOFF_AFTER = 5
 
 
@@ -214,10 +213,6 @@ class Go2Sink:
         # 자세 SDK 호출 (StandUp 등) 을 낸 뒤 취소된 자세 (회수 · 인수 · 권한 잃음): StopMove 가 한 번 성공하기 전에는
         # 쉬는 자세라도 정지 명령을 생략하지 않는다. 이미 받은 StandUp 이 회수 뒤 이어지지 않게 (Codex 합친 판 4 차 반려)
         self._posture_stop_owed = False
-        # 자세 SDK 호출 (재확인 + rpc) 과 자세 취소 (회수 · 인수 · STOP) 를 한 줄로 (Codex 합친 판 5 차 반려): 취소가 먼저면
-        # 옛 조종권의 StandUp 은 재확인에서 버리고, 호출이 먼저면 취소는 그 호출이 끝난 뒤에 거둔다 (뒤 StopMove).
-        # 순서는 늘 이 자물쇠 → self._lock.
-        self._posture_rpc_lock = threading.Lock()
         self._stop_diagnostics = {}
         self._rpc_samples = deque(maxlen=20)
         self._stop_timeouts = deque(maxlen=256)
@@ -562,16 +557,13 @@ class Go2Sink:
                 'GO2_POSTURE_RESULT request_id=%s action=%s status=%s code=%s', *line)
 
     def cancel_posture(self, reason='STOPPED'):
-        fenced = self._posture_rpc_lock.acquire(timeout=POSTURE_FENCE_S)   # 진행 중 자세 rpc 가 끝나기를 기다림
-        try:
-            with self._lock:
-                self.actions.cancel(reason)
-                self._cancel_runner_gait()
-                if self._posture is not None:
-                    self._posture_finish('FAILED', reason, None)
-        finally:
-            if fenced:
-                self._posture_rpc_lock.release()
+        # 진행 중 자세 SDK 호출을 기다리지 않는다 (STOP · 수신을 늦추지 않음). 아직 SDK 에 들어가지 않은 자세 명령은
+        # _posture_step 의 마지막 대조 (rpc 안, self._lock) 가 버리고, 이미 들어간 것은 호출 뒤 StopMove 로 거둔다.
+        with self._lock:
+            self.actions.cancel(reason)
+            self._cancel_runner_gait()
+            if self._posture is not None:
+                self._posture_finish('FAILED', reason, None)
 
     def _cancel_runner_gait(self):
         # 실행기에 넘긴 보행 전환은 STOP · 조종권 회수에 끊는다 (Codex pr550 H1 · 계약 GAIT_CANCELLED):
@@ -667,7 +659,6 @@ class Go2Sink:
                     if self._posture is job:
                         self._posture_finish('FAILED', 'SDK_REJECTED', getattr(error, 'sdk_code', None))
                 raise  # standing stop rejection remains a fatal output fault
-        self._posture_rpc_lock.acquire()
         try:
             sdk = getattr(self.client, method)
 
@@ -699,12 +690,11 @@ class Go2Sink:
                 self._rpc_diagnostic(method, time.monotonic()-started, code)
         except Exception:
             code = None
-        finally:
-            self._posture_rpc_lock.release()
         with self._lock:
             if self._posture is not job:
                 if job.get('moved'):
-                    # 기다림이 넘쳐 (POSTURE_FENCE_S) 취소가 SDK 호출 도중에 끝났으면: 이 호출 뒤 StopMove 를 한 번 더
+                    # 취소가 SDK 호출 도중 (또는 마지막 대조 바로 뒤) 에 끝났으면: 앞선 StopMove 가 이 호출보다 먼저였을 수
+                    # 있으니 이 호출 뒤 StopMove 를 한 번 더
                     self._posture_stop_owed = True
                     self._urgent = True
                     self._stop_requested.set()
