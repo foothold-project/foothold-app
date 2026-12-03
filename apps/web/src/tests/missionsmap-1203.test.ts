@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
 import { clipRuns, panClamp, topFit, topShot } from '../screens/missionsu6map3d';
-import { corner } from '../screens/missiontab';
 
 const src = readFileSync(`${process.cwd()}/src/screens/missionsu6map3d.tsx`, 'utf8');
 
@@ -52,13 +51,15 @@ describe('231 · 카메라 뒤 점을 잇지 않음', () => {
   });
 });
 
-describe('231 · 조금 기운 통로는 곧은 선(지그재그 없음)', () => {
-  it('작은 쪽이 큰 쪽의 1/4 아래면 모서리 없음', () => {
-    expect(corner({ x: 0, y: 0 }, { x: 40, y: 3 })).toBeUndefined();
-    expect(corner({ x: 0, y: 0 }, { x: -2, y: -30 })).toBeUndefined();
+describe('231 · 동선은 지점 사이 곧은 선분 하나(기울어도 됨 · 직각 모서리 없음)', () => {
+  const tab = readFileSync(`${process.cwd()}/src/screens/missiontab.tsx`, 'utf8');
+  it('2D 경로에 모서리 점을 만들지 않음', () => {
+    expect(tab).not.toMatch(/function corner\(/);
+    expect(tab).toMatch(/return \[\{ a: pa, b: pb, c: undefined/);
   });
-  it('크게 꺾이는 곳은 그대로 직각 모서리', () => {
-    expect(corner({ x: 0, y: 0 }, { x: 40, y: 20 })).toEqual({ x: 40, y: 0 });
+  it('3D 겹도 두 점만 투영(모서리 cm 없음)', () => {
+    expect(src).toMatch(/clipRuns\(p\.to, \[a\.w, b\.w\]\)/);
+    expect(src).not.toMatch(/s\?\.cm\b/);
   });
 });
 
