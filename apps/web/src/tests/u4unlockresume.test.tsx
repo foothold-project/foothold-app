@@ -507,6 +507,46 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     expect(box.textContent).toContain(STAND_NEXT(p));
     expect(begin().getAttribute('data-u4-drive')).toBe('mine');
   });
+  // 조정 21:58(에이전트 20389cd33): 0.3 s 정지 유지 확인 전 풀기 = STOP_UNCONFIRMED 거절 → 웹이 글 없이 0.4 s 뒤 다시(최대 3 초) · 다른 거절은 까닭
+  const refuseThen = (plan: (n: number) => string | null) => {
+    let n = 0; const a0 = w.auto!;
+    w.auto = (m) => {
+      if (m.t !== 'unlock') return a0(m);
+      w.recv({ t: 'reply', id: m.id, ok: true }); n += 1;
+      const why = plan(n);
+      act(() => { push('r7', why ? { latched: true, unlock_refused: { reason: why, at: `2026-12-03T21:58:0${n}Z`, axes: [] } } as never : { latched: false }); });
+    };
+  };
+  it('STOP_UNCONFIRMED 거절 → 글 없이 0.4 s 뒤 다시 풀기 · 두 번째에 풀림 · 창은 한 번', () => {
+    mount('u-park'); serve('r7'); refuseThen((n) => (n === 1 ? 'STOP_UNCONFIRMED' : null));
+    click(begin()); tick(100);
+    click($('[data-u4-drive-unlock]')!); click($('[data-u4-restart-go]')!); tick(150);
+    expect(w.of('unlock').length).toBe(1);
+    expect(box.textContent).not.toContain('로봇이 아직 움직임');
+    tick(500);
+    expect(w.of('unlock').length).toBe(2);
+    expect(rt0.get('r7').state?.latched).toBe(false);
+    expect(box.textContent).not.toContain('로봇이 아직 움직임');
+    expect($('[data-u4-restart-ask]')).toBeNull();
+  });
+  it('STOP_UNCONFIRMED 가 3 초 넘게 이어지면 다시 보내기를 그치고 까닭 한 줄', () => {
+    mount('u-park'); serve('r7'); refuseThen(() => 'STOP_UNCONFIRMED');
+    click(begin()); tick(100);
+    click($('[data-u4-drive-unlock]')!); click($('[data-u4-restart-go]')!);
+    for (let i = 0; i < 40; i++) tick(100);
+    const sent = w.of('unlock').length;
+    expect(sent).toBeGreaterThanOrEqual(5); expect(sent).toBeLessThanOrEqual(9);
+    tick(3000);
+    expect(w.of('unlock').length).toBe(sent);
+    expect(box.textContent).toContain('로봇이 아직 움직임');
+  });
+  it('다른 거절(POLICY_NOT_RUNNING)은 다시 보내지 않고 까닭 한 줄', () => {
+    mount('u-park'); serve('r7'); refuseThen(() => 'POLICY_NOT_RUNNING');
+    click(begin()); tick(100);
+    click($('[data-u4-drive-unlock]')!); click($('[data-u4-restart-go]')!); tick(2000);
+    expect(w.of('unlock').length).toBe(1);
+    expect(box.textContent).toContain('앉거나 엎드려 있어 풀 수 없음');
+  });
   // Codex b77e858c P2: 재개 결과가 오지 않아도 새 lease(다시 연결 · 넘김)면 「보내는 중」 을 풂
   it('재개 답이 안 오다 새 lease 가 오면 눌림이 풀림', () => {
     mount('u-park'); serve('r7');
