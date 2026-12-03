@@ -373,8 +373,19 @@ def install(app, DB, fail):
     def view_model(identifier: UUID, request: Request, db: DB):
         """3D model of the map operators see this sim robot on (robots.presented_location): the sim camera
         photographs the same scene as the app's robot-tab view. The big-factory collision grid shows the field yard."""
-        rid, row = planned_map(identifier, request, db)
-        robot = db.scalar(select(Robot).where(Robot.org_id == row.org_id, Robot.id == rid, Robot.archived_at.is_(None)))
+        # 새로 뜬 시뮬 몸(임시 예행 로봇 포함)은 첫 계획 전이라 AgentPlanMap 이 없어 카메라 미리 준비(render_camera.warm)가 403 이었고,
+        # 첫 사진 단계에서야 모형을 받고 Chrome 을 띄우느라 3 초 제한을 넘겼다 (조정 12/03 19:41 e2e · Go2 X 예행). 자기 세계 건물의 지도 판이면 계획 전에도 준다
+        rid = UUID(app.state.realtime.agent_identity(request.headers))
+        org_id = app.state.realtime.settings.org_id
+        robot = db.scalar(select(Robot).where(Robot.org_id == org_id, Robot.id == rid, Robot.archived_at.is_(None)))
+        own_world = robot is not None and robot.simulation and robot.sim_world_id is not None and db.scalar(
+            select(Building.sim_world_id).join(Floor, (Floor.org_id == Building.org_id) & (Floor.building_id == Building.id))
+            .join(MapVersion, (MapVersion.org_id == Floor.org_id) & (MapVersion.floor_id == Floor.id))
+            .where(MapVersion.org_id == org_id, MapVersion.id == identifier)) == robot.sim_world_id
+        if own_world:
+            row = db.scalar(select(MapVersion).where(MapVersion.org_id == org_id, MapVersion.id == identifier))
+        else:
+            rid, row = planned_map(identifier, request, db)
         if robot is None or not robot.simulation:
             fail(403, 'FORBIDDEN', '시뮬 로봇만 시점 모형을 받습니다.')
         pair = registered_yards(db, row.org_id) if robot.sim_world_id == FACTORY_WORLD else None
