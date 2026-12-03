@@ -52,6 +52,11 @@ def goal(g, x, y, **over):
     g.frame('goal', **{**body, **over})
 
 
+def rtt(g, seconds=0.):
+    """새 서버 짝 (rtt.echo): seconds 전에 보낸 ping 답 순번이 지금 되돌아왔다 (Codex 12/04 6차)."""
+    g.frame('rtt.echo', probe=g.session.rtt.probe(g.now.value - seconds))
+
+
 def step(g, n, until=None):
     outs = []
     for k in range(n):

@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from foothold_agent.go2_direct import server as drive_server
-from test_go2_goal import GID, g, goal
+from test_go2_goal import GID, g, goal, rtt
 
 SERVER_WALL_ORIGIN = datetime(2026, 12, 3, 15, 42, tzinfo=timezone.utc)
 
@@ -19,6 +19,7 @@ def test_nonzero_sdk_does_not_outlive_one_policy_snapshot(g, monkeypatch, agent_
             return instant.astimezone(tz) if tz is not None else instant.replace(tzinfo=None)
 
     monkeypatch.setattr(drive_server, 'datetime', AgentWall)
+    rtt(g)
     goal(g, 5., 0., goal_auth=True, ttl_ms=500, t_server=SERVER_WALL_ORIGIN.isoformat())
     samples = {}
     for index in range(1, 35):
@@ -50,6 +51,7 @@ def test_nonzero_sdk_does_not_outlive_one_policy_snapshot(g, monkeypatch, agent_
 
 
 def test_marked_initial_goal_requires_timestamp(g):
+    rtt(g)
     goal(g, 5., 0., goal_auth=True, ttl_ms=350)
     for _ in range(10):
         g.now.value += .02
@@ -95,6 +97,7 @@ def test_delayed_initial_goal_after_server_pings_stays_zero(g, monkeypatch, agen
     _skew(monkeypatch, agent_offset_s)
     base = SERVER_WALL_ORIGIN - timedelta(seconds=g.now.value)
     _run(g, 60, ping_base=base)
+    rtt(g)
     goal(g, 5., 0., goal_auth=True, ttl_ms=115, t_server=_server_at(g, base, .02 + wire_delay))
     out = _run(g, 26, ping_base=base)
     print(f'offset={agent_offset_s:+d} wire_delay={wire_delay} sdk={max(out):.3f}')
@@ -106,6 +109,7 @@ def test_fresh_pulses_drive_and_delayed_pulse_holds_at_every_offset(g, monkeypat
     _skew(monkeypatch, agent_offset_s)
     base = SERVER_WALL_ORIGIN - timedelta(seconds=g.now.value)
     _run(g, 60, ping_base=base)
+    rtt(g)
     goal(g, 5., 0., goal_auth=True, ttl_ms=480, t_server=_server_at(g, base, .02))
     moving = []
     for seq in range(1, 6):

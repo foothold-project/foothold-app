@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from test_go2_goal import GID, g, goal
+from test_go2_goal import GID, g, goal, rtt
 from test_review_goal_auth_r3 import tick
 
 
@@ -16,6 +16,7 @@ def valid_pulse(g, seq, ttl_ms, goal_id=GID):
 
 
 def test_low_ttl_and_ordered_pulse(g):
+    rtt(g)
     goal(g, 5., 0., goal_auth=True)
     g.frame('goal.auth', **valid_pulse(g, 3, 120))
     tick(g, 5, ping=True)
@@ -36,6 +37,7 @@ def test_low_ttl_and_ordered_pulse(g):
 
 @pytest.mark.parametrize('omitted', ['seq', 'ttl_ms', 't_server'])
 def test_marked_goal_rejects_heartbeat_missing_contract_field(g, omitted):
+    rtt(g)
     goal(g, 5., 0., goal_auth=True)
     g.frame('goal.auth', **valid_pulse(g, 6, 120))
     tick(g, 32, ping=True)

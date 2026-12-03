@@ -1,7 +1,7 @@
 """Codex 12/04 00:23 3차 검토 시험 (r3-check test_r3_independent_agent.py). 첫 시험만 새 서버 goal 형식 (goal_auth True) 으로."""
 import pytest
 
-from test_go2_goal import GID, g, goal
+from test_go2_goal import GID, g, goal, rtt
 
 
 def tick(g, count, *, ping=False):
@@ -15,6 +15,7 @@ def tick(g, count, *, ping=False):
 
 
 def test_first_goal_without_any_auth_is_stopped_at_half_second(g):
+    rtt(g)
     goal(g, 5., 0., goal_auth=True)   # 새 서버가 보내는 목표 (옛 서버 형식은 test_review_goal_auth_2327 ping 시험)
     tick(g, 145, ping=True)
     out = g.session.core.out[0]
