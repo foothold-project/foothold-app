@@ -9,7 +9,7 @@ it('plays an approved robot reply only in the focused app', async () => {
   const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
   handleVoiceReply({ robot: 'robot-1', cue: 'wake' });
-  await vi.waitFor(() => expect(speak).toHaveBeenCalledWith('네', expect.any(Function)));
+  await vi.waitFor(() => expect(speak).toHaveBeenCalledWith('네, 말씀하세요', expect.any(Function)));
   handleVoiceReply({ robot: 'robot-1', cue: 'constructor' });
   focus.mockReturnValue(false);
   handleVoiceReply({ robot: 'robot-1', cue: 'done' });

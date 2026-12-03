@@ -1,5 +1,5 @@
 const REPLIES = {
-  wake: '네',
+  wake: '네, 말씀하세요',
   done: '알겠습니다',
   stopped: '정지합니다',
   unknown: '잘 못 들었어요',
