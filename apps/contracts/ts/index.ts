@@ -4109,6 +4109,22 @@ export interface RunSegment {
   goals: RunGoal[];
 }
 
+export interface RouteRecoveryRequest {
+  action: "retry" | "skip";
+  expected_step: number;
+  lease_id: string;
+  screen_id: string;
+}
+
+export interface RouteRecoveryResponse {
+  request_id: string;
+  source_run_id: string;
+  run_id: string;
+  action: "retry" | "skip";
+  start_step: number;
+  status: "DELIVERED";
+}
+
 export interface RunSnapshot {
   run_id: string;
   status: "QUEUED" | "PREPARING" | "MOVING" | "AT_WAYPOINT" | "PERFORMING" | "WAIT_CONFIRM" | "PAUSED" | "COMPLETED" | "FAILED" | "CANCELED";

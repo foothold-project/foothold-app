@@ -17,6 +17,7 @@ import { hm, MODES, type Plan, type Route } from './missiontab';
 import { IC, Ic, Pager, RouteStage, Why, type Fix } from './missionsu6';
 import { DupAsk, REHEARSE_MAP_MISMATCH, useRunGate } from './missionsu6pre';
 import type { Rehearse as AtMap } from './keep';
+import { RecordedRouteRecovery, RouteRecovery } from './missionrun';
 import { useRouteView } from './missionsu6map3d';
 import { result, stops, took } from './runreport';
 import { evText } from './history';
@@ -131,13 +132,15 @@ export function Rehearse({ x, route, robots, chosenMap, savedMapMismatch, user, 
       {mapMismatch && <Why alert data-rehearse-map-mismatch>{REHEARSE_MAP_MISMATCH}</Why>}
       {!sim && <Why alert={!rehearsing || !!reh.msg}>{rehearsing ? reh.msg || `${chosen.name} 자리에 예행 로봇을 띄우는 중` : '이 조직에 시뮬 로봇이 없어 모의 실행을 돌릴 수 없습니다.'}</Why>}
       {/* 이 화면이 띄운 실행이 아니면(다른 실행 중 포함) 까닭을 보임: 전엔 !g.on 이라 시뮬이 다른 실행 중일 때 「시작」 만 꺼지고 까닭이 없었음(팀장 15:54 e2e · Go2 X) */}
-      {sim && !mapMismatch && !finished && (!g.ownOn || (!g.lease && !held)) && (g.why || g.say) && <div className="u6-whyslot" style={{ bottom: '92px' }}>
+      {sim && !mapMismatch && !finished && (!g.ownOn || (!g.lease && !held)) && (g.why || g.say || g.failedRoute) && <div className="u6-whyslot" style={{ bottom: '92px' }}>
         <p className={`lab u6-why${g.say ? ' bad' : ''}`} role={g.say ? 'alert' : 'status'} data-rehearse-gate>{g.say || g.why}</p>
+        {g.failedRoute && <RouteRecovery key={`${g.failedRoute.run_id}:${g.failedRoute.step}`} robotId={sim.id} robot={sim}
+          runId={g.failedRoute.run_id} step={g.failedRoute.step} plain="btns" primary="btnp" onDelivered={g.trackRecovery} />}
         {g.act && <button type="button" className="btns" style={{ height: '40px', padding: '0 14px', borderColor: 'rgba(242,183,5,.5)', color: '#f2b705' }} disabled={g.act.busy} onClick={g.act.run} data-rehearse-act><Ic d={IC.warn} />{g.act.label}</button>}</div>}
       <div className="row" style={{ position: 'absolute', left: '22px', right: '22px', bottom: '22px', gap: '8px' }}>
         {g.ownOn ? <button type="button" className="btns" style={{ width: '110px', height: '54px', fontSize: '14.5px' }} disabled={g.sending || !(g.lease || held)} title={g.lease || held ? undefined : '이어 가기는 조종권이 있어야 보냅니다'} data-rehearse-pause
             onClick={() => held ? rt.pauseRun(sim!.id, g.own!.run_id) : g.control(g.own!.status === 'PAUSED' ? 'resume' : 'pause')}>{g.own!.status === 'PAUSED' ? '이어 가기' : '멈춤'}</button>
-          : <button type="button" className="btns" style={{ width: '110px', height: '54px', fontSize: '14.5px' }} disabled={mapMismatch || !g.can} data-rehearse-start onClick={g.go}><Ic d={IC.play} />{g.sending ? '보내는 중…' : '시작'}</button>}
+          : !g.failedRoute && <button type="button" className="btns" style={{ width: '110px', height: '54px', fontSize: '14.5px' }} disabled={mapMismatch || !g.can} data-rehearse-start onClick={g.go}><Ic d={IC.play} />{g.sending ? '보내는 중…' : '시작'}</button>}
         <Done robot={sim} run={g.own} go={toReport} /></div>
     </div>
     <button type="button" className="u6-close lab u6-link" onClick={leave} data-rehearse-close>‹ 임무 목록</button>
@@ -191,7 +194,7 @@ type Got<T> = { ok: T } | { why: string } | null;
 const fail = (e: unknown) => (e instanceof ApiFail ? e.message : '서버에 닿지 못했습니다. 잠시 뒤 다시 시도하세요.');
 
 /** u6_7 모의 실행 보고서: 끝난 실행 기록 · 지점 도착 · 단계 결과 · 실패 까닭. 추천은 서버에 없음 */
-export function Result({ x, route, run, robot, cancel, close, again, edit, fix, applyFix }: { x: Scenario; route: Route; run: string; robot?: Robot; cancel?: AbortSignal; close: () => void; again: () => void; edit: () => void;
+export function Result({ x, route, run, robot, user, cancel, close, again, edit, fix, applyFix }: { x: Scenario; route: Route; run: string; robot?: Robot; user?: Ctx['user']; cancel?: AbortSignal; close: () => void; again: () => void; edit: () => void;
   fix?: Fix | null; applyFix?: () => void }) {
   const lang = useLang();
   const [h, setH] = useState<Got<RunHistory>>(null), [evs, setEvs] = useState<Got<Ev[]>>(null), [n, setN] = useState(0), [page, setPage] = useState(0);
@@ -267,6 +270,8 @@ export function Result({ x, route, run, robot, cancel, close, again, edit, fix, 
     </div>
     <div className="pane" style={{ left: '1452px', top: '128px', right: '24px', padding: '24px' }} aria-label="추천" data-rec>
       <div className="ttl" style={{ fontSize: '18px' }}>{pass ? '다음 할 일' : '추천'}</div>
+      {r && <RecordedRouteRecovery run={r} events={evs && 'ok' in evs ? evs.ok : []} robotId={robot?.id} robots={robot && [robot]}
+        user={user} plain="btns" primary="btnp" />}
       {r && (pass ? <p className="lab" style={{ margin: '8px 0 18px', fontSize: '14px' }} data-rec-pass>통과 · 이대로 일정에 넣을 수 있습니다. 임무 목록에서 「일정에 추가」 를 누르세요.</p>
         : <ul className="lab" style={{ margin: '10px 0 18px', paddingLeft: '18px', display: 'grid', gap: '8px', fontSize: '13.5px' }} data-rec-items>{recs.map((t, k) => <li key={k}>{t}</li>)}</ul>)}
       {fix && <Why data-fix-note>{pass ? `고장 로봇의 남은 일 ${fix.items.length} 건을 이 배정으로 바꿀 수 있습니다.` : '모의 실행이 통과해야 재배정을 일정에 넣습니다.'}</Why>}

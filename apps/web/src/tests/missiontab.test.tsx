@@ -220,7 +220,7 @@ describe('임무 탭(W2)', () => {
   });
   it('B4 s6: 하루 모의 실행 「결과 바로 보기」 뒤 위 띠는 「모의 실행 끝」(진행 중 글이 남지 않음 · 검증 3857a1f8)', async () => {
     await mount('#/missions');
-    await click([...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '모의 실행')!);
+    await click([...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '하루 모의 실행')!);
     expect($('[data-band]')!.getAttribute('data-band')).toBe('run'); expect($('[data-band]')!.textContent).toContain('모의 실행 중');
     await click($('[data-day-result]'));
     expect($('[data-band]')!.getAttribute('data-band')).toBe('done');
@@ -307,6 +307,19 @@ describe('임무 탭(W2)', () => {
     expect($<HTMLInputElement>('[data-start]')!.value).toBe('11:00');   // 시작 · 마감을 한 번에 바꿔도 시작이 지난 값으로 돌아가지 않음
     await act(async () => { g.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: xOf(7, 30), clientY: y })); }); await flush();
     expect($('[data-ins-gap]')!.textContent).toContain('08:10 ~ 09:00');   // 지난 자리를 눌러도 빈 시간은 지금부터
+  });
+  it('MS46 · FIX-LIST 다듬기 22: 일정 막대를 눌러 점검이 뜬 뒤 막대 아래 빈 곳(로봇 줄 밖)을 누르면 오른쪽이 「일정에 추가」 로 돌아감', async () => {
+    fresh();
+    await mount('#/missions'); await dayView();
+    await click($('[data-slot="sl1"]'));
+    expect($('[data-preflight-box]')).toBeTruthy();
+    const g = $<HTMLElement>('[data-day-grid]')!, W = 1136, H = 4000;
+    vi.spyOn(g, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: W, height: H, right: W, bottom: H, x: 0, y: 0, toJSON: () => ({}) } as DOMRect);
+    Object.defineProperty(g, 'clientWidth', { configurable: true, value: W }); Object.defineProperty(g, 'clientHeight', { configurable: true, value: H });
+    await act(async () => { g.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 600, clientY: H - 10 })); }); await flush();
+    expect($('[data-preflight-box]')).toBeNull();
+    expect($('[aria-label="일정에 추가"]')).toBeTruthy();
+    expect($('[data-ins-gap]')).toBeNull();
   });
   it('지금 실행(u15_2): 점검 줄 넷(연결 · 조종권 · 로봇 상태 · 시작 자리) · 조종권 없으면 조종권 잡기로 이음 · 취소 = 창 닫힘(u6_8)', async () => {
     fresh(); srv.slots = [...srv.slots, slot('sl9', 'r2', 'CONFIRMED', 11, 0, 11, 30, 's1')];   // r2 · s1 ACTIVE(as1)
@@ -807,7 +820,8 @@ describe('임무 탭(W2)', () => {
     try {
       await mount('#/missions');
       await click($('[data-edit-mission]')); await flush(); await click($('[data-look="node"]'));
-      expect($$('[data-kinds] [data-kind]').map((b) => b.textContent)).toEqual(['여기로 가기', '기다리기', '게이지 사진', '사진', '운영자 확인', '가스 측정상위']);   // + 가스 측정 「상위」 표지(팀장 12/02 14:52)
+      // MS9(FIX-LIST 다듬기 18): 이 지도에 임무가 있는 종류만(못 하는 종류는 꺼 두지 않고 뺌) · 시험 임무는 사진뿐
+      expect($$('[data-kinds] [data-kind]').map((b) => b.textContent)).toEqual(['사진']);
       expect($('[data-kinds]')!.textContent).not.toContain('창고 입구에서');
     } finally { moreJobs = []; ALL.pop(); }
   });
@@ -826,7 +840,8 @@ describe('임무 탭(W2)', () => {
     expect(b.title).toMatch(/^야간 순찰 · \d{2}:\d{2}~\d{2}:\d{2} · 진행 중$/);
     expect(Number(b.dataset.w)).toBeGreaterThan(0);   // 30 분 전 시작 · 절반 → 약 1 시간 막대
     expect($$('[data-run]').length).toBe(1);
-    expect($('[data-day-count]')!.textContent).toBe(`임무 ${$$('[data-slot]').length + $$('[data-run]').length} 건`);
+    // 임무 건수 = 이 지도 임무 칸 + 실행(배터리 교체 · 점검 칸은 임무가 아니라 세지 않음 · 지도 카드 「오늘 N 번」 과 같은 셈, MS45)
+    expect($('[data-day-count]')!.textContent).toBe(`임무 ${$$('[data-slot]:not([data-kind="BATTERY_SWAP"])').length + $$('[data-run]').length} 건`);
     expect(en(b.title)).toMatch(/ · Running$/);
   });
   describe('3D 지도 칸 (판에 모형)', () => {
@@ -933,11 +948,11 @@ describe('임무 탭(W2)', () => {
     await click($('[data-look="map"]'));
     await act(async () => { $('[data-pt="1"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 10, clientY: 10 })); });   // svg 지점
     expect($('[data-radial]')!.getAttribute('aria-label')).toBe('이 지점의 할 일');
-    expect($$('[data-radial-kind]').map((b) => b.dataset.radialKind)).toEqual(KINDS.map((k) => k.k));
+    // MS9(FIX-LIST 다듬기 18): 임무가 있는 종류만 둘레에(KINDS 순서) · 없는 종류(기다리기 · 게이지 사진 …)는 아예 없음
+    expect($$('[data-radial-kind]').map((b) => b.dataset.radialKind)).toEqual(KINDS.map((k) => k.k).filter((k) => k === 'MOVE' || k === 'PHOTO'));
     expect($('[data-radial-kind="PHOTO"]')!.getAttribute('aria-pressed')).toBe('true');   // m1 = PHOTO
-    expect($('[data-radial-kind="WAIT"]')!.getAttribute('aria-disabled')).toBe('true');   // WAIT 임무 없음
-    await click($('[data-radial-kind="GAUGE_READ"]'));
-    expect(box.textContent).toContain('이 종류의 임무가 아직 없습니다');
+    expect($('[data-radial-kind="WAIT"]')).toBeNull();
+    expect($('[data-radial-kind="GAUGE_READ"]')).toBeNull();
     expect($('[data-radial]')).toBeTruthy();
     await click($('[data-radial-kind="MOVE"]'));
     expect($('[data-radial]')).toBeNull();
@@ -945,6 +960,25 @@ describe('임무 탭(W2)', () => {
     expect($('[data-step-kind][aria-pressed="true"]')!.getAttribute('data-step-kind')).toBe('MOVE');
     expect($('[data-row="task"][data-row-i="0"]')!.textContent).toContain('지나가기');
     expect($('[data-row="task"][data-row-i="1"]')!.textContent).toContain('게이지 읽기');
+  });
+  it('MS64 · FIX-LIST 다듬기 26: 편집 머리줄 시간 칩 = 투입 시간 바꾸기(10 분 칸) · 고르면 칩 시각이 바뀌고 닫힘 · Esc 로도 닫힘', async () => {
+    await mount('#/missions');
+    await click($('[data-edit-mission]')); await flush();
+    const chip = $<HTMLButtonElement>('[data-time-chip]')!;
+    expect(chip.getAttribute('aria-expanded')).toBe('false');
+    await click(chip);
+    expect($('[data-time-pane] [data-time-grid]')).toBeTruthy();
+    const free = ($$('[data-time-pane] [data-tc]') as HTMLButtonElement[]).filter((b) => !b.disabled);
+    const a = free[2], b = free[5];
+    await click(a); await click(b);
+    expect($('[data-time-pane]')).toBeNull();
+    const end = b.dataset.tc!.split(':').map(Number), e10 = end[0] * 60 + end[1] + 10;
+    expect(chip.textContent).toContain(`${a.dataset.tc} ~ ${String(Math.floor(e10 / 60) % 24).padStart(2, '0')}:${String(e10 % 60).padStart(2, '0')}`);
+    await click(chip);
+    expect($('[data-time-pane]')).toBeTruthy();
+    await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); }); await flush();
+    expect($('[data-time-pane]')).toBeNull();
+    expect($('[data-plan]')).toBeTruthy();   // Esc 가 시간 칸만 닫고 편집은 그대로
   });
   it('모의 실행 시간 눈금: 셋으로 나눈 네 눈금 · 자정 넘김 · 모양이 틀리면 비움', () => {
     expect(ticks('15:00', '15:30')).toEqual(['15:00', '15:10', '15:20', '15:30']);
@@ -1056,11 +1090,24 @@ describe('임무 탭(W2)', () => {
     expect(bar('sl1').querySelector('[data-bk-out]')!.textContent).toBe('가스 점검');
   });
 
+  it('MS45 · FIX-LIST 다듬기 21: 오늘 일정 「로봇 N 대 · 임무 N 건」 = 이 지도 임무 칸만(다른 지도 임무 · 임무 없는 칸은 세지 않음)', async () => {
+    fresh();
+    ALL.push({ ...ALL[0], id: 'sX', name: '다른 층 순찰', floor_ids: ['f-other'] });
+    try {
+      srv.slots = [...srv.slots, slot('other', 'r3', 'CONFIRMED', 11, 0, 11, 30, 'sX'), slot('swap3', 'r3', 'BATTERY_SWAP', 12, 0, 12, 20, null)];
+      await mount('#/missions'); await click($('[data-span="day"]'));
+      expect($('[data-slot="other"]')).toBeNull();   // 다른 지도 임무 칸은 이 지도 일정에 없음
+      expect($('[data-slot="swap3"]')).toBeNull();   // 이 지도 일정이 없는 로봇의 배터리 교체도 없음
+      const n = $$('[data-slot]:not([data-kind="BATTERY_SWAP"])').length;
+      expect($('[data-day-count]')!.textContent).toBe(`임무 ${n} 건`);
+      expect($('[data-day-robots]')!.textContent).toBe(`로봇 ${new Set($$('[data-slot]:not([data-kind="BATTERY_SWAP"])').map((b) => b.closest('[data-day-robot]')!.getAttribute('data-day-robot'))).size} 대`);
+    } finally { ALL.pop(); }
+  });
   it('오늘 일정 칸 밖: 08~20 밖 일정이 있으면 눈금을 그 일정까지 넓혀 일정 N건 과 그린 막대 수가 같다', async () => {
     fresh();
     srv.slots = [...srv.slots, slot('late', 'r1', 'CONFIRMED', 21, 0, 21, 40), slot('early', 'r2', 'DRAFT', 6, 30, 7, 0)];
     await mount('#/missions'); await click($('[data-span="day"]'));
-    expect($('[data-day-count]')!.textContent).toBe('임무 5 건');
+    expect($('[data-day-count]')!.textContent).toBe('임무 4 건');   // 배터리 교체(sl3)는 그리되 임무로 세지 않음(MS45)
     expect($$('[data-slot]').length).toBe(5);
     for (const b of $$('[data-slot]')) { const l = Number(b.dataset.x) * 100, w = Number(b.dataset.w) * 100; expect(l).toBeGreaterThanOrEqual(0); expect(l + w).toBeLessThanOrEqual(100.001); }
     const ticks = $$('.u6-hour').map((x) => x.textContent);
@@ -1286,9 +1333,10 @@ describe('임무 탭(W2)', () => {
     await click($('[data-row="task"][data-row-i="0"]'));
     expect($('[data-step-detail="0"]')!.textContent).toContain('사진 찍기');   // 남길 것 = 임무 단계
     // 할 일 칸 = 긴 임무 목록 대신 종류 단추 다섯(팀장 12/03 12:07 · 부채와 같은 다섯) · 지금 종류(m1 = 사진)만 눌림 · 없는 종류는 못 누름
-    expect($$('[data-step-kind]').map((b) => b.dataset.stepKind)).toEqual(['MOVE', 'WAIT', 'GAUGE_READ', 'PHOTO', 'OPERATOR_CONFIRM', 'GAS_MEASURE']);
+    // MS9(FIX-LIST 다듬기 18): 임무가 있는 종류만 · 없는 종류(기다리기 …)는 아예 없음
+    expect($$('[data-step-kind]').map((b) => b.dataset.stepKind)).toEqual(['PHOTO']);
     expect($$('[data-step-kind][aria-pressed="true"]').map((b) => b.dataset.stepKind)).toEqual(['PHOTO']);
-    expect($<HTMLButtonElement>('[data-step-kind="WAIT"]')!.disabled).toBe(true);
+    expect($('[data-step-kind="WAIT"]')).toBeNull();
     await act(async () => { const i = $<HTMLInputElement>('[data-step-wait]')!; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(i, '45'); i.dispatchEvent(new Event('input', { bubbles: true })); });
     await act(async () => { await new Promise((r) => setTimeout(r, 450)); }); await flush();
     // 펌프(0,0) -> 게이지(3.5,0) 는 x 2~3 m 접근 금지 칸을 지난다 -> 저장 막음 · 까닭 한 줄

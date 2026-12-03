@@ -5,9 +5,9 @@ import { useEffect, useState } from 'react';
 import type { Assignment, RunSnapshot, Scenario } from '../../../contracts/ts';
 import { ApiFail, api } from '../api';
 import type { Robot, User } from '../fake';
-import { failStamp, rt, runSay, useLive, type DupInspect, type RunReq } from '../rt';
+import { failStamp, routeFailed, rt, runSay, useLive, type DupInspect, type RunReq } from '../rt';
 import { dupText } from '../robotact';
-import { gateGo, leaseGate, useAssign, useRef0 } from './missionrun';
+import { gateGo, leaseGate, RouteRecovery, useAssign, useRef0 } from './missionrun';
 import { IC, Ic } from './missionsu6';
 import type { Rehearse as AtMap } from './keep';
 
@@ -34,8 +34,9 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
   const assign = made ?? a0, ref = useRef0(scen ?? null, assign);
   const mapMismatch = !!chosenMap && !!ref && (ref.floor_id !== chosenMap.floor || (!!chosenMap.version && ref.map_version_id !== chosenMap.version));
   const [busy, setBusy] = useState(false), [err, setErr] = useState(''), [key, setKey] = useState(''), [mine, setMine] = useState('');
+  const [recoverySource, setRecoverySource] = useState('');
   void n;
-  useEffect(() => { setErr(''); setKey(''); setMine(''); }, [id, scen?.id]);
+  useEffect(() => { setErr(''); setKey(''); setMine(''); setRecoverySource(''); }, [id, scen?.id]);
   const [errAt, setErrAt] = useState(0);   // 배정 실패를 담은 차례(rt failStamp · 조종권 실패 · 실행 거절과 같은 셈)
   // 경로 구역(12/03): 서버 실행 전 점검의 ROUTE_ZONES 한 항목. 서버 점검은 실기만이라 시뮬은 묻지 않는다(시뮬은 run.start 관문이 같은 규칙으로 거절).
   // 서버가 그 항목을 주지 않으면(이전 서버 · 실패) 줄을 두지 않는다
@@ -95,6 +96,13 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
   // 이 화면이 보낸 실행만 «내 실행»(멈춤 · 결과 보기). 로봇이 다른 임무를 돌리는 중이면 그 실행은 건드리지 않는다
   const go = () => { if (!why && ref && robot) { const rid = crypto.randomUUID(); setMine(rid); rt.run(robot.id, 'start', { run_id: rid, ...ref }); } };
   const own = run && mine && run.run_id === mine ? run : null;
+  // 길 못 찾음(NAV_ROUTE_FAILED)으로 멈춘 이 실행: 다시 가기 · 건너뛰기(경로 복구 · MB39 팀장 12/03 13:30 · 11/26 14:50 「건너뛰기, 다시 가기」)
+  const failedRoute = routeFailed(run) && (run === own || run.run_id === recoverySource) ? run : null;
+  const trackRecovery = (runId: string) => {
+    if (!failedRoute) return;
+    setRecoverySource(failedRoute.run_id);
+    setMine(runId);
+  };
   const control = (op: RunReq['op']) => { if (robot && own) rt.run(robot.id, op, { run_id: own.run_id }); };
   // 가장 새 실패가 앞(03 U8 · Codex 98d1936b · 51141c0c · 8318bde6): 배정 실패 · 조종권 실패(회수 정지 확인 실패 등 · 새 조종권을 받으면 지워짐) · 실행 거절 중
   // 담을 때 매긴 차례(rt failStamp)가 가장 늦은 것. 화면을 닫았다 열어도 차례는 그대로
@@ -103,7 +111,7 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
     runFail = q?.phase === 'rejected' && robot && !dup ? runSay(q.code ?? '', robot.name) : '';
   const say = ([[errAt, err], [l.fail?.seq ?? 0, leaseFail], [q?.at ?? 0, runFail]] as const).filter((x) => x[1]).reduce<readonly [number, string] | null>((b, x) => (!b || x[0] > b[0] ? x : b), null)?.[1] ?? '';
   return { rows, zone, why, act, go, mapMismatch, mapReady: !!ref, can: !why && !sending, sending, run, on, control, say, assigned: !!assign && assign.status === 'ACTIVE', lease: !!l.lease, mine, own, ownOn: !!own && !DONE.includes(own.status),
-    dup, dupGo: () => { if (robot) rt.runDupGo(robot.id); }, dupCancel: () => { if (robot) rt.runDupCancel(robot.id); } };
+    failedRoute, trackRecovery, dup, dupGo: () => { if (robot) rt.runDupGo(robot.id); }, dupCancel: () => { if (robot) rt.runDupCancel(robot.id); } };
 }
 export type Gate = ReturnType<typeof useRunGate>;
 
@@ -135,10 +143,12 @@ export function Preflight({ robot, scen, sub, user, cancel, close }: { robot: Ro
         {g.rows.map((r, i) => <div key={r.key} className="ck" data-ck={r.key} data-ok={r.ok} style={i === g.rows.length - 1 ? { border: '0' } : undefined}>
           <span className={`o${r.ok ? '' : ' w'}`}><Ic d={r.ok ? IC.check : IC.warn} /></span>{r.label}<em className={r.ok ? undefined : 'up'} style={r.ok ? undefined : { color: '#f2b705' }}>{r.text}</em></div>)}
       </div>
+      {g.failedRoute && <RouteRecovery key={`${g.failedRoute.run_id}:${g.failedRoute.step}`} robotId={robot.id} robot={robot}
+        runId={g.failedRoute.run_id} step={g.failedRoute.step} plain="btns" primary="btnp" onDelivered={g.trackRecovery} />}
       <div style={{ display: 'flex', gap: '10px', marginTop: '20px', alignItems: 'center' }}>
         <button type="button" className="btns" style={{ height: '52px', padding: '0 22px', fontSize: '15px' }} onClick={close} data-preflight-cancel>취소</button>
         {g.act && <button type="button" className="btns" style={{ height: '52px', padding: '0 22px', fontSize: '15px', borderColor: 'rgba(242,183,5,.5)', color: '#f2b705' }} disabled={g.act.busy} onClick={g.act.run} data-preflight-act><Ic d={IC.warn} />{g.act.label}</button>}
-        <button type="button" className="btnp" style={{ height: '52px', flex: '1', fontSize: '15.5px' }} disabled={!g.can || !!started} onClick={g.go} data-preflight-go>{started ? '시작함' : g.sending ? '보내는 중…' : '실행'}</button></div>
+        {!g.failedRoute && <button type="button" className="btnp" style={{ height: '52px', flex: '1', fontSize: '15.5px' }} disabled={!g.can || !!started} onClick={g.go} data-preflight-go>{started ? '시작함' : g.sending ? '보내는 중…' : '실행'}</button>}</div>
       <div style={{ fontSize: '12.5px', fontWeight: '600', color: g.say ? '#ff4d4f' : 'var(--mu2)', marginTop: '10px', textAlign: 'right' }} role={g.say ? 'alert' : 'status'} data-preflight-why>
         {g.say || (started ? `${robot.name} 임무를 시작했습니다. 오늘 일정에서 진행을 봅니다.` : g.why)}</div>
     </div>

@@ -4,7 +4,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Event as Ev, RunHistory, ScheduleSlot } from '../../../contracts/ts';
 import { api } from '../api';
-import { batPct } from '../fake';
+import { batPct, type Robot, type User } from '../fake';
+import { RecordedRouteRecovery } from './missionrun';
 import { PAGES, PER, clock, result, span, stops, useRun } from './runreport';
 import { RUN_STATUS } from '../run';
 import { codeOf, nameIn } from './missionname';
@@ -282,7 +283,8 @@ function RunPanel({ id, robotId, robot, mode, setMode, cancel, exp, toMissions }
 /* ── r2 기록 탭 「실행 기록 보기」 창 ── */
 /** 시안 u15_3 임무 보고서 = 승인 시안 r2 「실제 임무 보고서」(PC 기록 탭 · 사건 자세히의 「실행 기록 보기」). 틀 · 클래스는 u15_3 그대로(.dim · .md · .kp · .tbl),
  *  예행 칸 = 같은 날 저장된 예행 보고서(missionreport useCompare) · 실제 칸 = 실행 기록 · 지점 사건. 내보내기 = 이 실행의 사건 CSV(GET /events/export.csv?run_id) */
-export function RunReportU15({ id, cancel, close, robot, robotId, sim, exp }: { id: string; cancel?: AbortSignal; close: () => void; robot?: string; robotId?: string | null; sim?: boolean;
+export function RunReportU15({ id, cancel, close, robot, robotId, sim, robots, user, exp }: { id: string; cancel?: AbortSignal; close: () => void; robot?: string; robotId?: string | null; sim?: boolean;
+  /** 길 못 찾음 실패면 다시 가기 · 건너뛰기(경로 복구 · MB39 팀장 12/03 13:30) */ robots?: Robot[]; user?: User | null;
   /** 이 실행의 사건 CSV 받기(부른 쪽이 내려받기 · 결과 줄을 맡음). 없으면 단추 잠금 */ exp?: { go: () => void; busy: boolean; note?: string } }) {
   const c = useCompare(id, robotId ?? null, cancel), r = c.r, v = c.v;
   const title = useRef<HTMLHeadingElement>(null);
@@ -301,6 +303,7 @@ export function RunReportU15({ id, cancel, close, robot, robotId, sim, exp }: { 
       {r && <>
         {!c.evs && <p className="u8-msg mu2" role="status">지점 기록을 받는 중…</p>}
         {c.evs && 'why' in c.evs && <p className="u8-msg" role="alert" data-run-why>지점 기록을 받지 못했습니다. {c.evs.why} <button type="button" className="btns" onClick={() => c.setAgain((n) => n + 1)}>다시 시도</button></p>}
+        <RecordedRouteRecovery run={r} events={c.evs && 'ok' in c.evs ? c.evs.ok.items : []} robotId={robotId ?? undefined} robots={robots} user={user} plain="btns" primary="btnp" />
         {c.evs && 'ok' in c.evs && c.evs.ok.cut && <p className="u8-msg mu2" data-run-cut>사건이 많아 앞 {(PAGES * PER).toLocaleString('en-US')} 건만 보았습니다. 뒤 지점은 빠졌을 수 있습니다.</p>}
         {v && <CompareBody c={v} running={!r.ended_at} name={r.scenario_name} robot={robot ?? ''} tag={sim === undefined ? '' : sim ? '모의 실행' : '실제'} />}
       </>}

@@ -46,6 +46,129 @@ const said = () => $('[data-run-say]')?.textContent ?? '';
 const last = <T,>(l: T[]) => l[l.length - 1];
 const runMsgs = (w: FakeWS) => w.sent.filter((m) => m.t === 'run.start' || m.t === 'run.control');
 
+describe('경로 복구', () => {
+  it.each([
+    ['다시 시도', 'retry', 409, 'RUN_STATE_CONFLICT', '현재 로봇의 경로 실패 지점이 바뀌었거나 이미 이어서 시작했습니다.'],
+    ['건너뛰기', 'skip', 403, 'LEASE_MISMATCH', '조종권이 바뀌었습니다. 조종 시작부터 다시 하세요.'],
+  ] as const)('%s 요청에 실패 지점과 조종권을 보내고 거절 까닭을 표시한다', async (label, action, status, code, message) => {
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify({
+      error: { code, message: 'fake server fallback', detail: {} },
+    }), { status }));
+    vi.stubGlobal('fetch', fetch);
+    const w = mount({ own: true });
+    click('실행');
+    const start = w.of('run.start')[0];
+    expect(btn('건너뛰기')).toBeUndefined();
+    act(() => w.recv(state('r1', { latched: false, run: { ...run('FAILED', start.run_id as string), fail_code: 'NAV_ROUTE_FAILED' },
+      run_result: { request_id: start.id, op: 'start', run_id: start.run_id as string, status: 'SUCCEEDED', code: 'OK' } })));
+    expect(btn('다시 시도')).toBeTruthy();
+    expect(btn('건너뛰기')).toBeTruthy();
+    await act(async () => click(label));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, request] = fetch.mock.calls[0];
+    expect(url).toBe(`/api/v1/runs/${start.run_id}/route-recovery`);
+    expect(request.method).toBe('POST');
+    expect(JSON.parse(String(request.body))).toEqual({
+      action, expected_step: 1, lease_id: LEASE, screen_id: start.screen_id,
+    });
+    expect(box.querySelector('[role="alert"]')?.textContent).toBe(message);
+  });
+});
+
+// reviewer WG1: 경로 복구 단추가 잠금 · 안전 · 조종권 · 실패 코드 · 마지막 지점 · 로봇 거절 · 202 응답을 보는지(R5 · R6 · R7 · R9 · R10 · R12)
+describe('경로 복구 · 막는 조건', () => {
+  const RF = 'run-f';
+  const failed = (p: Partial<RunSnapshot> = {}): RunSnapshot => ({ ...run('FAILED', RF), fail_code: 'NAV_ROUTE_FAILED', ...p });
+  const spyFetch = (body: unknown = null, status = 202) => {
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify(body), { status }));
+    vi.stubGlobal('fetch', fetch);
+    return fetch;
+  };
+  const alert = () => box.querySelector('[role="alert"]')?.textContent ?? '';
+  const status = () => box.querySelector('[data-route-recovery] [role="status"]')?.textContent ?? '';
+
+  it.each([
+    ['실행 ID', { run_id: 'run-new' }],
+    ['실패 지점', { step: 2 }],
+  ] as const)('R4 화면에 표시한 뒤 %s 변경이 있으면 이전 경로 복구 요청을 보내지 않는다', async (_name, changed) => {
+    const fetch = spyFetch();
+    const renderedRun = failed();
+    const w = mount({ own: true, r: renderedRun });
+    expect(btn('다시 시도')).toHaveProperty('disabled', false);
+
+    act(() => w.recv(state('r1', { latched: false, run: { ...renderedRun, ...changed } })));
+    // 갱신 전 화면이 잡아 둔 실행 ID와 지점으로 클릭 시점의 호출을 재현한다.
+    await expect(rt.recoverRoute('r1', renderedRun.run_id, renderedRun.step, 'retry'))
+      .rejects.toMatchObject({ status: 409, code: 'RUN_STATE_CONFLICT' });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('R5 경로 실패(NAV_ROUTE_FAILED)가 아닌 실패에는 복구 단추가 없다', () => {
+    mount({ own: true, r: failed({ fail_code: 'SAFETY_STOP' }) });
+    expect(btn('다시 시도')).toBeUndefined();
+    expect(btn('건너뛰기')).toBeUndefined();
+    expect($('[data-route-recovery]')).toBeNull();
+  });
+
+  it.each([
+    ['R6 정지 잠금 중', { latched: true }],
+    ['R6 안전 상태(중립 필요)', { safety_reason: 'NEED_NEUTRAL' as const }],
+  ])('%s 에는 다시 시도 · 건너뛰기를 막고 요청을 보내지 않는다', (_name, extra) => {
+    const fetch = spyFetch();
+    const w = mount({ own: true, r: failed() });
+    expect(btn('다시 시도')!.disabled).toBe(false);
+    act(() => w.recv(state('r1', { latched: false, run: failed(), ...extra })));
+    expect(btn('다시 시도')!.disabled).toBe(true);
+    expect(btn('건너뛰기')!.disabled).toBe(true);
+    click('다시 시도');
+    expect(fetch).not.toHaveBeenCalled();
+    expect(status()).toBe('정지 잠금과 안전 상태를 확인하세요.');
+  });
+
+  it('R7 조종권이 없으면 막고 조종권부터 안내한다', () => {
+    const fetch = spyFetch();
+    mount({ r: failed() });
+    expect(btn('다시 시도')!.disabled).toBe(true);
+    expect(btn('건너뛰기')!.disabled).toBe(true);
+    click('다시 시도');
+    expect(fetch).not.toHaveBeenCalled();
+    expect(status()).toBe('조종권을 잡은 뒤 복구할 수 있습니다.');
+  });
+
+  it('R9 마지막 지점에서 실패하면 건너뛰기만 막는다', () => {
+    mount({ own: true, r: failed({ step: 2, progress: { done: 2, total: 3 } as RunSnapshot['progress'] }) });
+    expect(btn('다시 시도')!.disabled).toBe(false);
+    expect(btn('건너뛰기')!.disabled).toBe(true);
+    expect(btn('건너뛰기')!.title).toBe('이어서 시작할 임무 지점이 없습니다.');
+  });
+
+  it('R12 · R10 서버가 넘겼다(202)고 해도 로봇이 거절하면 거절 문구를 보이고 다시 누를 수 있다', async () => {
+    spyFetch({ request_id: 'rq-1', source_run_id: RF, run_id: 'run-g', action: 'retry', start_step: 1, status: 'DELIVERED' });
+    const w = mount({ own: true, r: failed() });
+    await act(async () => click('다시 시도'));
+    expect(alert()).toBe('');
+    expect(status()).toBe('로봇에 경로 복구 요청을 보냈습니다.');
+    expect(btn('다시 시도')!.disabled).toBe(true);
+    act(() => w.recv(state('r1', { latched: false, run: failed(),
+      run_result: { request_id: 'rq-1', op: 'start', run_id: 'run-g', status: 'REJECTED', code: 'RUN_STATE_CONFLICT' } })));
+    expect(alert()).toBe('현재 로봇의 경로 실패 지점이 바뀌었거나 이미 이어서 시작했습니다.');
+    expect(btn('다시 시도')!.disabled).toBe(false);
+  });
+
+  it.each([
+    ['다른 실행의 답', { source_run_id: 'run-other' }],
+    ['다른 동작의 답', { action: 'skip' }],
+    ['DELIVERED 아님', { status: 'QUEUED' }],
+    ['새 실행 번호 없음', { run_id: '' }],
+  ])('R12 202 응답이 %s 이면 보냈다고 하지 않는다', async (_name, wrong) => {
+    spyFetch({ request_id: 'rq-1', source_run_id: RF, run_id: 'run-g', action: 'retry', start_step: 1, status: 'DELIVERED', ...wrong });
+    mount({ own: true, r: failed() });
+    await act(async () => click('다시 시도'));
+    expect(alert()).toBe('경로 복구 요청의 답을 확인하지 못했습니다. 현재 실행을 확인하세요.');
+    expect(status()).toBe('');
+  });
+});
+
 describe('임무 실행 단추', () => {
   it('조종권이 없으면 실행 단추를 회색으로 두지 않고 조종권 잡기로 잇는다 · 실행 명령은 보내지 않는다', () => {
     const w = mount();

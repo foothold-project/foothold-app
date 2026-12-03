@@ -386,6 +386,8 @@ export const api = {
   purge: (kind: TrashItem['kind'], id: string, cancel?: AbortSignal) => call<void>('DELETE', `/trash/${kind}/${encodeURIComponent(id)}`, undefined, { cancel }),
   /** 끝난 실행 한 건(지워진 시나리오·층은 id null + «삭제된 …: 이름»). 웹에 실행 상세 화면이 생기면 쓴다 */
   runHistory: (id: string, cancel?: AbortSignal) => call<RunHistory>('GET', `/runs/${encodeURIComponent(id)}/history`, undefined, { cancel }),
+  recoverRoute: (id: string, body: import('../../contracts/ts').RouteRecoveryRequest, cancel?: AbortSignal) =>
+    call<import('../../contracts/ts').RouteRecoveryResponse>('POST', `/runs/${encodeURIComponent(id)}/route-recovery`, body, { cancel, ms: 10_000 }),
   /** 저장 없이 경로 미리보기(지점별 갈 수 있음·이유, 층 연결점, 직선 거리) */
   preview: (p: ScenarioWrite, cancel?: AbortSignal) => call<ScenarioPreview>('POST', '/scenarios/preview', p, { cancel }),
   // 임무 탭 일정(#531): 하루 일정 · 일정 칸 만들기/지우기 · 기간 가용 · 예상. 같은 로봇 일정과 겹치면 409 SCHEDULE_CONFLICT(detail.slot_ids)

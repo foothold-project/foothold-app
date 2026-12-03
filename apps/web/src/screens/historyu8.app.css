@@ -49,6 +49,19 @@
 .u8 .u8-focus{display:flex;align-items:center;gap:12px}
 .u8 .u8-focus .btns{height:36px;padding:0 14px;font-size:13.5px}
 .u8 .u8-msg .btns{height:36px;padding:0 14px;font-size:13.5px;margin-left:8px}
+/* 경로 복구 줄 (실행 보고서 · 경로 실패): 보고서 단추와 같은 칸 (u8-msg 다시 시도와 같은 높이) */
+.u8 [data-route-recovery]{margin-top:14px;font-size:14px;font-weight:600}
+.u8 [data-route-recovery] :is(.btns,.btnp){height:36px;padding:0 14px;font-size:13.5px;border:1px solid transparent}
+.u8 [data-route-recovery] .btns{border-color:rgba(255,255,255,.12)}
+.u8 [data-route-recovery] :is(.btns,.btnp):disabled{background:rgba(255,255,255,.03);border-color:rgba(255,255,255,.08);color:var(--mu2);box-shadow:none;cursor:not-allowed}
+.u8 [data-route-recovery] .lv-note,.u8 [data-route-recovery] .fh-msg{font-size:13px;margin:6px 0 0}
+/* 다시 시작 확인 (RestartAskBox inline): 보고서 칸 (.kp) 과 같은 판 · 단추는 같은 btns · btnp (mai 12/04 05:48) */
+.u8 [data-route-recovery] .dv-ask{display:flex;flex-direction:column;gap:8px;margin-top:10px;max-width:560px;border-radius:16px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);padding:14px 16px}
+.u8 [data-route-recovery] .dv-ask>b{font-size:15px;font-weight:800}
+.u8 [data-route-recovery] .dv-ask p{margin:0;font-size:13.5px;font-weight:600;line-height:1.5;color:var(--mu2);word-break:keep-all}
+.u8 [data-route-recovery] .dv-ask .fh-row{gap:8px;margin-top:4px}
+/* 실행 보고서 (.md.mrep 한 칸) 제목: 열 때 초점만 옮기고 흰 테두리는 그리지 않음 (예행 보고서 .mrep .md h2 와 같음) */
+.md.mrep h2{outline:none}
 /* 쪽 넘김(pageturn.tsx Turn): 줄 칸(flex:1) 아래 64 px 자리 · 판 맨 아래 12 px 에 고정 · 줄 수와 무관하게 같은 자리 */
 .u8 .lst>.u8-more{flex:none;position:relative;height:64px}
 

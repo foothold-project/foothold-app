@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { Event as Ev, RunHistory, RunStepResult } from '../../../contracts/ts';
 import { ApiFail, api } from '../api';
 import { RUN_STATUS } from '../run';
+import type { Robot, User } from '../fake';
+import { RecordedRouteRecovery } from './missionrun';
 import './records.css';
 
 type Got<T> = { ok: T } | { why: string } | null;
@@ -80,7 +82,7 @@ export function useRun(id: string, cancel?: AbortSignal) {
   return { run, evs, setAgain, setHead };
 }
 
-export function RunReport({ id, cancel, close }: { id: string; cancel?: AbortSignal; close: () => void }) {
+export function RunReport({ id, cancel, close, robotId, robots, user }: { id: string; cancel?: AbortSignal; close: () => void; robotId?: string; robots?: Robot[]; user?: User }) {
   const { run, evs, setAgain, setHead } = useRun(id, cancel);
   const title = useRef<HTMLElement>(null);
   useEffect(() => { title.current?.focus(); }, []);   // 열면 초점을 제목으로(표 아래에서 눌러도 보고서가 보이게). 닫을 때는 부른 쪽이 누른 단추로 돌려줌
@@ -97,6 +99,7 @@ export function RunReport({ id, cancel, close }: { id: string; cancel?: AbortSig
         <div><dt>시작 ~ 끝</dt><dd className="mono" data-run-span>{r.ended_at ? span(r.started_at, r.ended_at) : `${day(r.started_at)} ~ 끝나지 않음`}</dd></div>
         {r.ended_at && <div><dt>걸린 시간</dt><dd data-run-took>{took(Date.parse(r.ended_at) - Date.parse(r.started_at))}</dd></div>}
       </dl>
+      <RecordedRouteRecovery run={r} events={evs && 'ok' in evs ? evs.ok.items : []} robotId={robotId} robots={robots} user={user} />
       <p className="lv-note" data-run-expect>예상 값은 서버에 아직 없음</p>
       {!evs && <p className="lv-note" role="status">지점 기록을 받는 중…</p>}
       {evs && 'why' in evs && <p className="fh-msg" role="alert" data-run-why>지점 기록을 받지 못했습니다. {evs.why} <button type="button" className="btn" onClick={() => setAgain((n) => n + 1)}>다시 시도</button></p>}
