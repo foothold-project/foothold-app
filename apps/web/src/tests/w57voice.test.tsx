@@ -58,3 +58,9 @@ describe('로봇이 하는 말', () => {
     expect(box.querySelector('.voice-reply-panel')!.textContent).toContain('Walking mode changed');
   });
 });
+// 12/04 00:49: 부르는 말 대답 = 에이전트 소리 wake.wav 「네, 말씀하세요.」 · 듣는 창 = 대답이 끝난 뒤 wake.py Flow listen_s 6 초 (앱 WAKE_LISTEN_MS 도 6 초)
+it('부르는 말 대답 「네, 말씀하세요.」 · 6초 동안 듣기', () => {
+  show();
+  expect(box.querySelector('.voice-wake')!.textContent).toContain('로봇이 「네, 말씀하세요.」라고 답하고 6초 동안 명령을 듣습니다.');
+  expect(box.querySelector('.voice-reply-panel')!.textContent).toContain('네, 말씀하세요.');
+});
