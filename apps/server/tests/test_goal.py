@@ -36,7 +36,7 @@ def test_goal_is_forwarded_as_agent_goal(relay):
     body = peer.queue.get_nowait()
     assert body == dict(t='goal', request_id='request', lease_id=str(msg.lease_id), goal_id=str(msg.goal_id),
                         frame='map', map_version_id=str(msg.map_version_id), floor_id=str(msg.floor_id),
-                        x=3.2, y=-1.05, yaw=None, append=False)
+                        x=3.2, y=-1.05, yaw=None, append=False, goal_auth=False)  # 최종 송신에서 True (12/04)
     assert realtime.goals[rid] == str(msg.goal_id)
 
 
