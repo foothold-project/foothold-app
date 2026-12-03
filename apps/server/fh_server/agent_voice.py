@@ -119,6 +119,7 @@ def forward(realtime, robot_id, msg):
 # 돌려준다 (없었으면 비움). 걷기 · 돌기는 지금 길 (조종권 쥔 화면) 그대로, 시스템 잠금이면 그 화면 lease 로 먼저 풀기만.
 # 사람 STOP 잠금 · 리모컨 사용 중에는 아무것도 바꾸지 않고 까닭만 돌려준다 (에이전트가 말함). 정지는 이 길이 아님 (늘 먹음).
 # 전체 VOICE 주인 (계약 holder_type VOICE · 걷기도 서버가) 은 납품 뒤 일.
+VOICE_USER_ID = 'b3346b00-d070-5bcc-9973-d1e3700825b0'  # uuid5(NAMESPACE_URL, 'fh-robot-voice')
 VOICE_POSTURE = {'stand': 'stand_up', 'sit': 'stand_down', 'lie_down': 'stand_down'}
 GRANT_WAIT_S = 3.0     # 넘김 (0 확인) · tick 의 잠긴 로봇 넘김 (2 s) 을 기다리는 한도
 UNLOCK_WAIT_S = 2.0    # 풀기 뒤 에이전트가 latched False 를 알리기까지
@@ -128,9 +129,9 @@ POLL_S = 0.05
 
 def voice_actor(rid):
     from .leases import Actor
-    from uuid import NAMESPACE_URL, uuid5
-    # 사람 id 칸 (stop by_user_id · 감사) 이 UUID 라 로봇마다 고정 UUID (에이전트 음성 기기 id 와 같은 꼴)
-    return Actor(user=str(uuid5(NAMESPACE_URL, 'fh-robot-voice:' + rid)), session=f'voice:{rid}', connection=f'voice:{rid}', display_name='음성', role='OPERATOR')
+    # 사람 id 칸 (stop by_user_id · 감사) 이 UUID. 에이전트가 이 id 의 unlock 은 사람 STOP 위에서 거절한다
+    # (link/session.py VOICE_USER_ID 와 같은 값 · Codex 02:00 반려 1)
+    return Actor(user=VOICE_USER_ID, session=f'voice:{rid}', connection=f'voice:{rid}', display_name='음성', role='OPERATOR')
 
 
 def human_stop(realtime, rid):
@@ -161,10 +162,12 @@ async def obey(realtime, robot_id, msg):
         return C.AgentVoiceCommandResult(delivered=False, reason='latched')
     r = realtime.arbiter.robot(rid)
     holder = r.holder if r.holder and r.holder.actor and r.holder.holder_type == 'USER' else None
+    # 돌려줄 사람과 그 사람이 받은 권한 (승인 granted · 기간 A4) 그대로 (Codex 02:00 반려 2)
+    previous = (holder.actor, holder.granted, (holder.duration, holder.until) if holder.duration else None) if holder else None
     if msg.command in VOICE_POSTURE and (latched or holder is None):
-        return await posture(realtime, rid, peer, msg, holder.actor if holder else None)
+        return await posture(realtime, rid, peer, msg, previous)
     if msg.command in DRIVES:  # 이동 (팀장 12/04 01:59 「앞으로 가 · 돌아 도 반드시」): 그 명령 동안만 음성 주인
-        return await drive(realtime, rid, peer, msg, holder.actor if holder else None)
+        return await drive(realtime, rid, peer, msg, previous)
     if latched and holder is not None and not r.transfer:
         # 걷기 · 돌기: 조종권 쥔 화면이 움직이므로 시스템 잠금만 그 lease 로 먼저 푼다 (다음 명령이 막히지 않게)
         try:
@@ -183,6 +186,7 @@ async def take_voice(realtime, rid, peer, previous):
         return C.AgentVoiceCommandResult(delivered=False, reason='refused')  # 넘김 중 · 임무 몫은 이번 범위 밖
     if not (r.holder and r.holder.actor == voice):
         realtime.apply(arbiter.begin(rid, voice, cause='lease_transfer', notice='voice_takeover' if previous else None))
+        realtime.__dict__.setdefault('voice_returns', {}).pop(rid, None)
     if not await wait_for(lambda: r.holder is not None and r.holder.actor == voice, GRANT_WAIT_S):
         return C.AgentVoiceCommandResult(delivered=False, reason='refused')
     lease_id = r.holder.lease_id
@@ -273,8 +277,13 @@ def give_back(realtime, rid, voice, previous):
     r = arbiter.robot(rid)
     if not (r.holder and r.holder.actor == voice) or r.transfer:
         return
-    back = previous if previous is not None and previous.connection in realtime.screens else None
+    back = previous if previous is not None and realtime.can_receive(previous[0], rid, previous[1]) else None
     if back is not None:
-        realtime.apply(arbiter.begin(rid, back, cause='lease_transfer'))
+        actor, granted, period = back
+        realtime.apply(arbiter.begin(rid, actor, cause='lease_transfer', granted=granted))
+        if r.transfer is not None and r.transfer.actor == actor:
+            r.transfer.period = period
+            # 넘김 확인 (accept_state) 의 O_OWN 검사 대신 can_receive (빌린 조종권도 돌려받음)
+            realtime.__dict__.setdefault('voice_returns', {})[rid] = (actor, granted)
     else:
         realtime.apply(arbiter.revoke(rid, voice, cause='lease_release'))
