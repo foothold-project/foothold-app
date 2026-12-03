@@ -92,3 +92,15 @@ def test_weak_joints_setting_reaches_simmgr_environment():
     env = local_up.simmgr_env(local_up.REPOSITORY, values, {**sim, 'FH_SIM_WEAK_JOINTS': f'{A}:warn'})
     assert env['FH_SIM_WEAK_JOINTS'] == f'{A}:warn'
     assert 'FH_SIM_WEAK_JOINTS' not in local_up.simmgr_env(local_up.REPOSITORY, values, sim)
+
+
+def test_terrain_dir_is_the_same_for_server_and_simmgr():
+    """16:00 반려 1: 저장 지형 폴더가 simmgr 에 빠져 POST /terrains/{id}/simulate 404. 서버와 simmgr 가 한 값을 받는다."""
+    assert 'FH_SIM_TERRAIN_DIR' in local_up.POLICY_KEYS
+    values = {'FH_SIM_PORT': '9441', 'FH_API_PORT': '8830', 'FH_DB_PORT': '1', 'FH_DB_NAME': 'x', 'FH_SIM_TERRAIN_DIR': '/old'}
+    sim = {'FH_SIM_CATALOG': '/c', 'FH_SIM_AUTH_FILE': '/a', 'FH_SIM_SRC': '/s', 'SIM_RUN_DIR': '/r',
+           'FH_PHONE_PASS_KEYS': '/p', 'FH_SIM_TERRAIN_DIR': '/data/terrains'}
+    assert local_up.simmgr_env(local_up.REPOSITORY, values, sim)['FH_SIM_TERRAIN_DIR'] == '/data/terrains'
+    assert local_up.server_env(values, {}, '/d', sim)['FH_SIM_TERRAIN_DIR'] == '/data/terrains'
+    no_dir = {k: v for k, v in sim.items() if k != 'FH_SIM_TERRAIN_DIR'}
+    assert 'FH_SIM_TERRAIN_DIR' not in local_up.server_env(values, {}, '/d', no_dir)
