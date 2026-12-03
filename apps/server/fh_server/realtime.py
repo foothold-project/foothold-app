@@ -3599,6 +3599,8 @@ class Realtime:
             if hello.execution_capabilities is not None:
                 peer.state['execution_capabilities'] = hello.execution_capabilities.model_dump(mode='json')
             run = hello.run.model_dump(mode='json') if hello.run else None
+            # Codex 1203p 2 차 반려 2: 넘어진 실행은 재접속해도 RUN 조종권을 다시 잡지 않는다 (자동으로 다시 걷지 않음)
+            fell = run is not None and str(run['run_id']) in self.__dict__.get('fallen_runs', set())
             from .runs import snapshot
             persisted = await self.read(snapshot, self.factory, self.settings.org_id, rid, run['run_id'] if run else None)
             if persisted is not None:
@@ -3606,7 +3608,7 @@ class Realtime:
                 # Server reconnection alone must not fabricate a PAUSED transition.
                 self.runs[rid] = persisted
                 # Codex 1203p 반려 2: 사람이 쥔 조종권 (keep) 을 RUN 으로 덮지 않는다 · 조종권이 비어 있을 때만 다시 잡는다
-                if (fresh_reference and peer.simulation and not keep and r.holder is None and r.transfer is None
+                if (fresh_reference and peer.simulation and not keep and not fell and r.holder is None and r.transfer is None
                         and run and run['run_id'] == persisted['run_id']
                         and run['status'] not in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED')
                         and persisted['status'] not in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED')):
@@ -3620,7 +3622,8 @@ class Realtime:
                 run['wait_reason'] = 'RECONNECTED'
                 self.runs[rid] = run
                 # RUN remains reserved after the same stop verification barrier.
-                if fresh_reference and peer.simulation:
+                # Codex 1203p 2 차 반려 3: DB 행이 아직 없는 실행도 사람이 쥔 조종권 (keep) 을 RUN 으로 덮지 않는다
+                if fresh_reference and peer.simulation and not keep and not fell and r.holder is None and r.transfer is None:
                     # A simulation agent stands on this reconnect revoke without a latch (owner 11/28 20:45):
                     # the zero-output confirm grants it, as for a handover. A person's latch stays latched.
                     r.transfer = Transfer(None, self.clock() + 2, r.stop_ref, hold=True)
@@ -3926,6 +3929,10 @@ class Realtime:
         if msg.robot_info is not None:
             Realtime.watch_fall(self, rid, peer, msg)
         run = data.get('reported_run') if 'reported_run' in msg.model_fields_set else self.runs.get(rid)
+        if msg.robot_info is not None and msg.robot_info.fallen is True and run and run.get('run_id'):
+            # Codex 1203p 2 차 반려 2: 넘어진 실행은 연결이 바뀌어도 (새 peer.state) 기억한다. 자동 이어 가기 (scheduler.relink)
+            # 는 하지 않고, 원래 칸은 넘어짐으로 닫는다 (shift.tick). 사람이 다시 시키는 것은 막지 않는다.
+            self.__dict__.setdefault('fallen_runs', set()).add(str(run['run_id']))
         mission = getattr(peer, 'real_mission', None)
         result = data.get('run_result') or {}
         if mission is not None and (

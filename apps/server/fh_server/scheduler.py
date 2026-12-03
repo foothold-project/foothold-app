@@ -809,6 +809,7 @@ class Scheduler:
         peer = rt.agents.get(rid)
         if peer is None or peer.closing or not peer.simulation or rt.clock() - mark[1] > RELINK_WINDOW.total_seconds():
             marks.pop(rid, None)
+            rt.__dict__.get('relink_resumed', set()).discard(str(item['run_id']))  # 원본이 못 이어 감: 대기조가 맡을 수 있다
             return
         r = rt.arbiter.robot(rid)
         holder = r.holder
@@ -824,7 +825,8 @@ class Scheduler:
             return
         # Codex 1203p 반려 3 · 4: 넘어진 몸 (잠금 없이도) 과 대기조에 넘긴 원본 실행은 자동으로 다시 걷지 않는다
         if ((peer.state.get('robot_info') or {}).get('fallen') is True or peer.state.get('fallen') is True
-                or str(item['run_id']) in rt.__dict__.get('handed_over_runs', set())):
+                or str(item['run_id']) in rt.__dict__.get('handed_over_runs', set())
+                or str(item['run_id']) in rt.__dict__.get('fallen_runs', set())):  # 2 차 반려 2: 옛 연결의 넘어짐
             marks.pop(rid, None)
             return
         rt.scheduled_runs[rid] = {'run_id': item['run_id'], 'slot_id': str(item['slot_id']), 'preempt': True}
@@ -845,6 +847,8 @@ class Scheduler:
             if rt.blocked_agent_control(peer, body):
                 return
             rt.put(peer, body)
+            # 2 차 반려 1: 원본에 resume 을 보낸 실행은 대기조에 넘기지 않는다 (shift.tick 의 LINK_LOST 인계와 한쪽만)
+            rt.__dict__.setdefault('relink_resumed', set()).add(str(item['run_id']))
         else:
             return
         marks[rid] = (mark[0], mark[1], at)

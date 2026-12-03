@@ -506,11 +506,19 @@ async def tick(sched, at, started_items, failed_slots):
         if peer is None or not peer.simulation or str(reported.get('run_id')) != item['run_id']:
             continue
         why = trouble(peer.state, settings)
+        if why is None and item['run_id'] in rt.__dict__.get('fallen_runs', set()):
+            why = 'FALLEN'  # Codex 1203p 2 차 반려 2: 넘어진 뒤 연결이 바뀌어 지금 상태에는 넘어짐이 없다
         if why is None and reported.get('status') == 'PAUSED' and reported.get('wait_reason') == 'LINK_LOST':
             # 끊김 뒤 재접속 (현실 사건 모의 LINK_DROP 포함): 시뮬 에이전트는 서버 연결을 잃으면 실행을 PAUSED LINK_LOST 로
             # 세우고 (executor/scenario_run.execution_disconnected), 서버는 다시 붙을 때 RUN 조종권을 거둔다 (agent_connected).
             # 그대로면 10 분 뒤 PAUSE_TIMEOUT 으로 취소돼 남은 지점이 미확보로 남는다: 다시 붙은 지금 대기조가 이어 간다.
             why = 'LINK_LOST'
+            marks = rt.__dict__.get('relinked_runs', {})
+            if (str((marks.get(item['robot_id']) or (None,))[0]) == item['run_id']
+                    or item['run_id'] in rt.__dict__.get('relink_resumed', set())):
+                # Codex 1203p 2 차 반려 1: 원본이 같은 실행을 이어 가는 중 (scheduler.relink): 대기조를 함께 띄우지 않는다.
+                # 원본이 이어 가지 못하고 기한이 지나면 표시가 지워지고 그때 대기조가 맡는다.
+                continue
         if why is not None and sched.user_holds(item['robot_id']):
             continue  # 사람이 원래 로봇을 조종 중: 대신 맡기를 열지 않는다 (같은 순찰 둘이 돌지 않게, 12/03 4 차 반려 b)
         if why is not None:
