@@ -599,11 +599,11 @@ def test_factory_chip_is_classic_on_2010_sport_on_100_else_unknown(caplog):
     assert chip(session) == 'sport'
     measured(0, error_code=0)
     assert chip(session) is None and chip(session) is None
-    measured(0, error_code=1001)
+    measured(0, error_code=1009)   # 앞 부팅에 본 값이지만 장면 미확인: 모름
     assert chip(session) is None
-    measured(0, error_code=1001)
+    measured(0, error_code=1009)
     assert chip(session) is None
-    assert unknown() == ['GO2_GAIT_UNKNOWN error_code=0', 'GO2_GAIT_UNKNOWN error_code=1001']
+    assert unknown() == ['GO2_GAIT_UNKNOWN error_code=0', 'GO2_GAIT_UNKNOWN error_code=1009']
     measured(0, error_code=100)
     assert chip(session) == 'sport'
     measured(0, error_code=0)
@@ -614,6 +614,58 @@ def test_factory_chip_is_classic_on_2010_sport_on_100_else_unknown(caplog):
     clock.value += 1.   # 신선한 SportModeState 가 없으면 (끊김) 모름: 짓지 않는다
     assert chip(session) is None
     assert len(unknown()) == 3   # 끊김은 코드 기록이 아니다
+
+
+@pytest.mark.parametrize('walk, code, scene', [
+    ('sport', (100, 1006, 1007, 1006, 1013, 100), '앉기 (팀장 15:00 실기 1006 -> 1007 -> 1006 -> 1013)'),
+    ('sport', (100, 1006, 1013, 100), 'Sport 동작 하나'),
+    ('sport', (100, 1008, 1013, 100), '1008 동작'),
+    ('sport', (100, 1002, 1004, 1001, 1002, 100), '리모컨 엎드리기 · 다시 일어서기'),
+    ('classic', (2010, 1002, 2006, 1001, 1002, 2010), 'Classic 쪽 엎드리기'),
+    ('classic', (2010, 2004), '앱 정지 뒤 엎드림'),
+])
+def test_factory_chip_keeps_the_last_walk_mode_through_sit_lie_and_action_codes(caplog, walk, code, scene):
+    # 12/03 15:00 「앉기 코드 정확히」: 자세 · 동작 코드 동안 칩은 마지막 순정 모드 그대로 (모름 아님), 모르는 코드 기록도 없음
+    _, _, _, _, session, _, measured, _ = rig(0)
+    caplog.set_level('INFO')
+    caplog.clear()
+    for c in code:
+        measured(0, error_code=c)
+        assert chip(session) == walk, f'{scene}: error_code {c}'
+        assert session.posture_sink.gait.mode() == walk, '본체 알림 말도 같은 값'
+    assert not [r for r in caplog.records if 'GO2_GAIT_UNKNOWN' in r.getMessage()]
+
+
+def test_factory_chip_pose_codes_without_a_seen_walk_mode_stay_unknown():
+    # 켜진 뒤 2010 · 100 을 한 번도 못 봤으면 앉음 · 엎드림 코드에서도 짓지 않는다 (12/01 00:30 규칙)
+    clock, _, _, _, session, _, measured, _ = rig(0)
+    for c in (1001, 1002, 1007):
+        measured(0, error_code=c)
+        assert chip(session) is None
+    measured(0, error_code=100)
+    assert chip(session) == 'sport'   # 기억은 칩을 읽을 때 (상태 보고 · 알림 실 0.2 s 마다)
+    measured(0, error_code=1007)
+    assert chip(session) == 'sport'
+    measured(0, error_code=0)   # 표에 없는 값은 기억이 있어도 모름
+    assert chip(session) is None
+    clock.value += 1.   # 끊김 (신선한 표본 없음) 도 모름
+    assert chip(session) is None
+
+
+def test_start_clears_the_remembered_factory_mode(tmp_path, monkeypatch, runner):
+    # 저수준에서 돌려받을 때는 고른 모드로 새로 선다: 앞 순정 모드 (Sports) 를 앉음 코드 동안 다시 쓰지 않는다
+    flag, (_, sink, _, _, session, _, measured, _) = start_rig(tmp_path, monkeypatch, runner.port, runner)
+    flag.unlink()
+    measured(0, error_code=100)
+    assert chip(session) == 'sport'
+    flag.touch()
+    sink.drain(); runner.serve(phase='policy'); sink.drain()
+    assert chip(session) == 'start'
+    flag.unlink()
+    measured(0, error_code=1002)
+    assert chip(session) is None
+    measured(0, error_code=2010)
+    assert chip(session) == 'classic'
 
 
 def test_factory_app_classic_shows_classic_only_when_2010_arrives():
