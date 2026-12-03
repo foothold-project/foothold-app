@@ -55,18 +55,22 @@ OLD_UUID = '11111111-1111-1111-1111-111111111111'  # saved profile that already 
 NEW_UUID = '22222222-2222-2222-2222-222222222222'
 HOT_UUID = '55555555-5555-5555-5555-555555555555'  # the Go2 hotspot profile active before the switch
 OTHER_UUID = '66666666-6666-6666-6666-666666666666'  # a profile something else makes during the switch
+SAME_UUID = '77777777-7777-7777-7777-777777777777'  # same-SSID-name profile something else makes meanwhile
 BACK = ['up', 'uuid', HOT_UUID, 'ifname', 'wlan0']
 
 
 class Fake:
     """nmcli stand-in with a fake clock; each call costs min(cost, its own timeout)."""
     def __init__(self, connect_rc=0, online=True, connect_cost=12.0, online_cost=1.0, overrun=False, uuid_fail=(),
-                 up_rc=0, other=False):
+                 up_rc=0, other=False, same=False, up_device='wlan0'):
         self.t, self.calls, self.connect_rc, self.up, self.connect_cost = 0.0, [], connect_rc, online, connect_cost
         self.online_cost, self.online_timeouts, self.connected = online_cost, [], False
         # up_rc: exit code of bringing the hotspot back (Codex 15:28: rc 4 was reported as returned).
         # other: an unrelated profile appears during the switch (Codex 15:28: it was deleted too).
         self.up_rc, self.other, self.active, self.ssid = up_rc, other, HOT_UUID, None
+        # same: another tool adds a profile named after the same SSID during the switch (Codex 15:45: deleted too).
+        # up_device: where the hotspot comes back up (Codex 15:45: up on another device was taken as returned).
+        self.same, self.up_device, self.active_device, self.tag = same, up_device, 'wlan0', None
         # overrun: an `online` that ignores its time limit and still says yes (review N7).
         # uuid_fail: which UUID listings fail, 'before' and/or 'after' the connect (review N8).
         self.overrun, self.uuid_fail = overrun, uuid_fail
@@ -78,7 +82,7 @@ class Fake:
         self.calls.append((list(argv), input, timeout, self.t))
         if argv[1:5] == ['-t', '-f', 'UUID,TYPE,DEVICE', 'connection']:
             self.t += min(1.0, timeout)
-            return 0, 'lo-uuid:loopback:lo\n' + (f'{self.active}:802-11-wireless:wlan0\n' if self.active else '')
+            return 0, 'lo-uuid:loopback:lo\n' + (f'{self.active}:802-11-wireless:{self.active_device}\n' if self.active else '')
         if argv[1:5] == ['-t', '-f', 'UUID,NAME', 'connection']:
             self.t += min(1.0, timeout)
             if ('after' if self.connected else 'before') in self.uuid_fail:
@@ -86,19 +90,22 @@ class Fake:
             name = self.ssid or '현장 Wi-Fi'
             out = f'{HOT_UUID}:go2-hotspot\n{OLD_UUID}:{name}\n'
             if self.connected:
-                out += f'{NEW_UUID}:{name}\n' + (f'{OTHER_UUID}:{name} office\n' if self.other else '')
+                out += f'{NEW_UUID}:{self.tag or name}\n' + (f'{OTHER_UUID}:{name} office\n' if self.other else '')
+                out += f'{SAME_UUID}:{name}\n' if self.same else ''
             return 0, out
         if 'up' in argv:
             self.t += min(1.0, timeout)
             if self.up_rc == 0:
-                self.active = argv[argv.index('uuid') + 1]
+                self.active, self.active_device = argv[argv.index('uuid') + 1], self.up_device
             return self.up_rc, ''
         if 'delete' in argv and argv[-1] == NEW_UUID:
             self.active = None
         if 'connect' in argv:
             self.t += min(self.connect_cost, timeout)
             self.connected = True  # nmcli may leave a profile behind even when activation fails
-            self.ssid, self.active = argv[-1], NEW_UUID
+            at = argv.index('connect')
+            self.ssid, self.active, self.active_device = argv[at + 1], NEW_UUID, 'wlan0'
+            self.tag = argv[argv.index('name') + 1] if 'name' in argv else None
             if self.connect_cost > timeout:
                 raise TimeoutError('nmcli connect timed out')
             return self.connect_rc, ''
@@ -118,7 +125,9 @@ def test_join_success_keeps_password_out_of_argv():
     fake = Fake()
     join_wifi('현장 Wi-Fi', PSK, runner=fake.run, online=fake.online, clock=fake.clock)
     connect = [c for c in fake.calls if 'connect' in c[0]]
-    assert len(connect) == 1 and connect[0][0][-1] == '현장 Wi-Fi' and connect[0][1] == PSK + '\n'
+    argv = connect[0][0]
+    assert len(connect) == 1 and argv[argv.index('connect') + 1] == '현장 Wi-Fi' and connect[0][1] == PSK + '\n'
+    assert argv[argv.index('name') + 1].startswith('foothold-setup-')
     assert all(PSK not in ' '.join(c[0]) for c in fake.calls)
     assert not any('up' in c[0] for c in fake.calls)
 
@@ -470,6 +479,46 @@ def test_return_is_checked_against_the_active_profile():
 
 def test_unrelated_profile_made_during_switch_stays():
     fake = Fake(online=False, other=True)
+    with pytest.raises(WifiSwitchFailed):
+        join_wifi('현장 Wi-Fi', PSK, runner=fake.run, online=fake.online, clock=fake.clock)
+    assert [c[0] for c in fake.calls if 'delete' in c[0]] == [['nmcli', 'connection', 'delete', 'uuid', NEW_UUID]]
+
+
+# Codex 15:45 재반려: RETURNED only after a confirmed return, on the same device; only this attempt's profile goes.
+@pytest.mark.parametrize('claim', ['gone', 'busy', 'down'])
+def test_claim_refused_and_return_failed_is_not_reported_as_returned(claim):
+    fake, server = Fake(up_rc=4), FakeServer(claim)
+    with pytest.raises(WifiSwitchFailed) as error:
+        run_setup(fake, server)
+    assert error.value.returned is False
+    assert [s for s, _ in server.stages()] == ['SWITCHING', 'JOINED']
+
+
+def test_claim_refused_reports_returned_only_after_the_return():
+    fake, server = Fake(), FakeServer('gone')
+    with pytest.raises(WifiSwitchFailed):
+        run_setup(fake, server)
+    up_at = next(c[3] for c in fake.calls if 'up' in c[0])
+    assert server.stages()[-1] == ('RETURNED', 'QR_EXPIRED') and fake.active == HOT_UUID and up_at > 0
+
+
+@pytest.mark.parametrize('claim', [None, 'gone'])
+def test_previous_profile_up_on_another_device_is_not_returned(claim):
+    fake = Fake(online=claim is not None, up_device='wlan1')
+    if claim is None:
+        fake.up = False
+        with pytest.raises(WifiSwitchFailed) as error:
+            join_wifi('현장 Wi-Fi', PSK, runner=fake.run, online=fake.online, clock=fake.clock)
+        assert error.value.returned is False
+        return
+    server = FakeServer(claim)
+    with pytest.raises(WifiSwitchFailed) as error:
+        run_setup(fake, server)
+    assert error.value.returned is False and 'RETURNED' not in [s for s, _ in server.stages()]
+
+
+def test_same_ssid_profile_made_during_switch_stays():
+    fake = Fake(online=False, same=True)
     with pytest.raises(WifiSwitchFailed):
         join_wifi('현장 Wi-Fi', PSK, runner=fake.run, online=fake.online, clock=fake.clock)
     assert [c[0] for c in fake.calls if 'delete' in c[0]] == [['nmcli', 'connection', 'delete', 'uuid', NEW_UUID]]

@@ -9,6 +9,7 @@ import logging
 import json
 import math
 import re
+import secrets
 import socket
 import subprocess
 import threading
@@ -168,23 +169,29 @@ def _profiles(runner):
     return found
 
 
-def _active_wifi(runner, timeout=5):
-    """The active Wi-Fi profile as (uuid, device), or None."""
+def _active_wifis(runner, timeout=5):
+    """Every active Wi-Fi profile as [(uuid, device), ...]; [] when none or nmcli fails."""
     try:
         rc, out = runner(ACTIVE_LIST, timeout=timeout)
     except Exception:
-        return None
+        return []
+    found = []
     for line in out.splitlines() if rc == 0 else ():
         uuid, kind, device = (line.strip().split(':') + ['', ''])[:3]
         if uuid and kind == '802-11-wireless':
-            return uuid, device
-    return None
+            found.append((uuid, device))
+    return found
+
+
+def _active_wifi(runner, timeout=5):
+    """The active Wi-Fi profile as (uuid, device), or None."""
+    return next(iter(_active_wifis(runner, timeout)), None)
 
 
 def join_wifi(ssid, psk, *, runner, online, clock=time.monotonic):
     """Move to the field Wi-Fi with nmcli; on any failure delete only the profile this call made
-    (by UUID: new since the switch and named after this SSID, so a saved profile with the same name and a
-    profile something else made meanwhile both stay) and bring the previous Wi-Fi (the Go2 hotspot, kept by
+    (by UUID: new since the switch and carrying this call's own `foothold-setup-<hex>` name, so a saved
+    profile with the SSID's name and any profile something else made meanwhile, same SSID or not, all stay) and bring the previous Wi-Fi (the Go2 hotspot, kept by
     UUID and device) back up, then check it is active again. `runner(argv, *, input, timeout) -> (rc, stdout)`;
     `online(*, timeout) -> bool`. After the failure: list 3 + delete 3 + up 10 + check 3 = 19 s at most.
     The password goes on stdin (`--ask`), never in argv, so it is not visible in the process list.
@@ -199,10 +206,13 @@ def join_wifi(ssid, psk, *, runner, online, clock=time.monotonic):
     if before is None:
         raise WifiSwitchFailed('cannot list saved Wi-Fi profiles; not switching', 'WIFI_TOOL_FAILED')
 
+    # Codex 15:45: the profile this attempt makes carries a name nothing else uses, so a same-SSID profile
+    # another tool adds during the switch (new UUID, name "<ssid>" or "<ssid> 1") is never taken for ours.
+    tag = 'foothold-setup-' + secrets.token_hex(4)
+
     def undo():
         after = _profiles(runner)
-        made = sorted(u for u, name in (after or {}).items()
-                      if u not in before and re.fullmatch(re.escape(ssid) + r'( \d+)?', name))
+        made = sorted(u for u, name in (after or {}).items() if u not in before and name == tag)
         for u in made:
             try:
                 runner(['nmcli', 'connection', 'delete', 'uuid', u], timeout=3)
@@ -215,13 +225,15 @@ def join_wifi(ssid, psk, *, runner, online, clock=time.monotonic):
             rc, _ = runner(up, timeout=ROLLBACK_TIMEOUT_S)
         except Exception:
             rc = 3
-        back = rc == 0 and (_active_wifi(runner, timeout=3) or (None,))[0] == previous[0]
+        # Codex 15:45: back means the previous profile is active on the device it was on, not just anywhere.
+        back = rc == 0 and any(u == previous[0] and (not previous[1] or d == previous[1])
+                               for u, d in _active_wifis(runner, timeout=3))
         if not back:
             log.warning('previous Wi-Fi did not come back (nmcli up rc=%s)', rc)
         return back
     started = clock()
     try:
-        rc, _ = runner(['nmcli', '--wait', '10', '--ask', 'device', 'wifi', 'connect', ssid],
+        rc, _ = runner(['nmcli', '--wait', '10', '--ask', 'device', 'wifi', 'connect', ssid, 'name', tag],
                        input=psk + '\n', timeout=CONNECT_TIMEOUT_S)
     except Exception:
         rc = 3
@@ -311,18 +323,19 @@ def setup_with_qr(read_qr, *, serial, runner, online_for, pairing_factory=None, 
         # is SERVER_UNREACHABLE: the server did not take the robot, and the app's retry is the same.
         reason = 'QR_EXPIRED' if error.code == 404 else 'SERVER_UNREACHABLE'
         say('pair-failed')
-        pairing.report_wifi(qr.code, 'RETURNED', reason)
-        raise _undone(undo, 'claim refused', reason) from None
+        raise _undone(undo, pairing, qr.code, 'claim refused', reason) from None
     except (OSError, ValueError, KeyError):
         say('pair-failed')
-        pairing.report_wifi(qr.code, 'RETURNED', 'SERVER_UNREACHABLE')
-        raise _undone(undo, 'claim failed', 'SERVER_UNREACHABLE') from None
+        raise _undone(undo, pairing, qr.code, 'claim failed', 'SERVER_UNREACHABLE') from None
     pairing.wifi_undo = undo
     return pairing
 
 
-def _undone(undo, what, reason):
+def _undone(undo, pairing, code, what, reason):
+    """Return to the previous Wi-Fi, then report RETURNED only when that return was confirmed (Codex 15:45:
+    it used to be reported before the return, so a failed return was still reported as returned)."""
     if undo():
+        pairing.report_wifi(code, 'RETURNED', reason)
         return WifiSwitchFailed(what + '; returned to the previous Wi-Fi', reason)
     return WifiSwitchFailed(what + '; the previous Wi-Fi did not come back', reason, returned=False)
 
