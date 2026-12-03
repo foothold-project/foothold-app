@@ -517,7 +517,11 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect(s.textContent).toContain('이운영 · 담당자 바꾸기');
     expect(s.textContent).toContain('B42D 4000 0P61');   // W98 시안 u4_5 네 자씩
     // 점검표 B2.3 · S05: 한 줄 = 이름 | 값(.srow · 시안 m5 .kv 꼴 · 줄마다 아래 선) · 이름은 흐린 글(.slab)
-    expect([...s.querySelectorAll('.srow')].map((x) => x.getAttribute('data-u4-row'))).toEqual(['이름', '기체번호', '담당', '운용 조', '기본 걷기 모드', '속도 한도', '충전 자리', '현장 Wi-Fi', '로봇 프로그램']);
+    expect([...s.querySelectorAll('.srow')].map((x) => x.getAttribute('data-u4-row'))).toEqual(['이름', '기체번호', '운용 조', '기본 걷기 모드', '속도 한도', '충전 자리', '현장 Wi-Fi', '로봇 프로그램', '담당']);
+    // 다듬기 16 (R132): 총괄의 담당 바꾸기는 관리 묶음 첫 줄(연결 끊기 · 삭제 위)
+    const mg = s.querySelector('[data-u4-group="manage"]')!, ow = s.querySelector('[data-u4-row="담당"]')!;
+    expect(mg.compareDocumentPosition(ow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(ow.compareDocumentPosition(s.querySelector('[data-u4-manage]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect([...s.querySelectorAll('.srow')].every((x) => x.firstElementChild?.className === 'slab')).toBe(true);
   });
 

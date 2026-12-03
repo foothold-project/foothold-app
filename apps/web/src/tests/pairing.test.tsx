@@ -300,7 +300,7 @@ describe('PC 웹 운영 관리자', () => {
 describe('PC 자동 관문은 서버 목록의 연결·설정 판정을 따른다', () => {
   const reasons: NonNullable<RobotSummary['server_drive_blocked']> = ['SWITCH_OFF', 'NO_OWNER', 'NO_SERIAL', 'AGENT_OFFLINE'];
   const messages = ['서버에서 실기 조종이 꺼져 있습니다(관리자만 켤 수 있음)', '담당자가 없습니다',
-    '로봇 기체번호가 등록되지 않았습니다', '로봇 쪽 노트북 프로그램이 연결되지 않았습니다'];
+    '로봇 기체번호가 등록되지 않았습니다', '로봇 연결 프로그램이 연결되지 않았습니다'];
   // B2(팀장 12/02 16:38): 점검 칸의 옛 「조종 준비」 세 단계는 뺌 → 서버 막힘 까닭은 조종 탭 조종 단추 까닭(섬 한 줄 · noDrive)으로
   const why = () => [u4Drive().getAttribute('title') ?? '', box.textContent ?? ''].join(' ');
   it.each(reasons.map((reason, i) => [reason, messages[i]] as const))('%s 이유를 쉬운 말로 표시하고 조종 패널은 열지 않음', async (reason, message) => {

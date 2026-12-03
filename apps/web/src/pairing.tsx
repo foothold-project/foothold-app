@@ -78,7 +78,7 @@ export function Scan({ found, close, at }: { found: (code: string) => void; clos
 }
 
 type Os = RobotInstallerInfo['items'][number]['platform'];
-export const OS_NAME: Record<Os, string> = { linux: 'Ubuntu 노트북', windows: '윈도우 노트북' };
+export const OS_NAME: Record<Os, string> = { linux: 'Ubuntu (Jetson)', windows: '윈도우 PC' };
 /** 서버가 아직 만드는 중(첫 info 요청이 빌드를 시작 — not_built 는 곧 building) → 10초마다 다시 묻는다 */
 export const MAKING = new Set(['building', 'not_built']);
 export const WHY: Record<string, string> = {
@@ -121,13 +121,13 @@ function Installer({ cancel, phone }: Cancel & { phone: boolean }) {
   const { items, fail } = useInstallers(cancel), mine = myOs();
   const rows = [...(items ?? [])].sort((a, b) => Number(b.platform === mine) - Number(a.platform === mine));
   return <div className="fh-form" role="group" aria-label="설치 파일 받기" data-installer style={phone ? { padding: 8, borderRadius: 8, border: '1px solid var(--line)' } : undefined}>
-    <b>노트북에 연결 프로그램이 없나요?</b>
-    {phone && <p className="lv-note" data-installer-phone>노트북 브라우저에서 이 사이트에 로그인해 + 로봇 연결하기 → 새 로봇 추가에서 받으세요.</p>}
+    <b>로봇 컴퓨터에 연결 프로그램이 없나요?</b>
+    {phone && <p className="lv-note" data-installer-phone>PC 브라우저에서 이 사이트에 로그인해 + 로봇 연결하기 → 새 로봇 추가에서 받으세요.</p>}
     {fail ? <p className="lbl" role="status" data-installer-fail>{fail}</p>
       : !items ? <p className="lbl" role="status">설치 파일을 확인하는 중…</p>
       : rows.map((i) => <div key={i.platform} className="fh-row" data-os={i.platform} data-mine={i.platform === mine || undefined}
         style={i.platform === mine ? { padding: 6, borderRadius: 6, border: '1px solid var(--accent)', background: 'var(--acc-bg)' } : undefined}>
-        <span className="fh-grow" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{i.platform === mine ? <b>{OS_NAME[i.platform]} (이 노트북)</b> : OS_NAME[i.platform]}
+        <span className="fh-grow" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{i.platform === mine ? <b>{OS_NAME[i.platform]} (이 컴퓨터)</b> : OS_NAME[i.platform]}
           {i.platform === 'windows' && i.available && <span className="lbl" style={{ display: 'block' }}>처음 실행 때 ‘Windows의 PC 보호’ 가 뜨면 ‘추가 정보 → 실행’</span>}</span>
         {i.available
           ? <a className={phone ? 'lbl' : 'btn pri'} href={`/api/v1/robot-installer/${i.platform}`} download={i.filename}>받기 ({(i.size / 1048576).toFixed(1)} MB)</a>
@@ -242,8 +242,8 @@ export function AddRobot({ user, mine, names = [], close, refresh, cancel }: { u
       : <div className="pair-cols">
         <Installer cancel={cancel} phone={false} />
         <div className="fh-form" role="group" aria-label="코드 넣기"><b>로봇이 말해 주는 코드 넣기</b>
-          {/* 노트북에 설치된 연결 프로그램 창 띄우기(11-12 현민님 승인) — 설치 안 됐으면 아무 일도 없어 안내를 붙인다. 폰·앱 틀에는 없음 */}
-          <div className="fh-form" style={{ gap: 6 }} data-agent-open><div className="fh-row"><a className="btn" href="foothold-robot://open">노트북 연결 프로그램 열기</a></div>
+          {/* 로봇 컴퓨터에 설치된 연결 프로그램 창 띄우기(11-12 현민님 승인) — 설치 안 됐으면 아무 일도 없어 안내를 붙인다. 폰·앱 틀에는 없음 */}
+          <div className="fh-form" style={{ gap: 6 }} data-agent-open><div className="fh-row"><a className="btn" href="foothold-robot://open">연결 프로그램 열기</a></div>
             <span className="lbl">안 열리면 아직 설치하지 않은 것입니다 · 설치 파일을 먼저 받으세요. 처음 한 번은 브라우저가 열지 물으니 열기를 누르세요.</span></div>
           {note}{form}
           {scan ? qr : <div className="fh-row">{qr}<span className="lbl">이 컴퓨터 카메라로 QR 을 읽을 때</span></div>}{again}</div>

@@ -43,7 +43,7 @@ describe('u2_1 폰 QR(시안 값 · 받은 값만)', () => {
     expect(s.querySelector('.howto svg[data-pair-art]')).not.toBeNull();   // W175 · 30 cm 띠 그림은 승인 시안 s12 로 바뀜(자세한 값은 w175.test.tsx)
     expect(s.querySelectorAll('.digits b')).toHaveLength(6);
     expect(s.querySelector('#u2-digits-lab')!.textContent).toBe('로봇이 못 읽으면: 로봇이 말해 주는 6 자리를 여기에');   // W113 · 옛 노트북 글 뺌
-    expect(s.textContent).not.toContain('노트북');
+    expect(s.textContent).not.toContain('로봇 컴퓨터');
     expect(s.querySelector('[data-qr-keep]')!.textContent).toBe('한 번만 쓰는 연결 코드가 담겨 있으니 사진으로 남기지 마세요');
     expect(s.textContent).not.toContain('Wi-Fi 비밀번호');   // 서버 offer QR 에는 비밀번호가 없음(pairing.py · 1회용 코드)
     expect(s.querySelector('.g.u2-qr svg[role="img"][aria-label="로봇 연결 QR"]')).not.toBeNull();
@@ -176,11 +176,11 @@ describe('u2_2 · u2_3 · u2_4 (phonepair)', () => {
 });
 
 describe('u13_4 · 머리줄 숨김 규칙', () => {
-  it('u13_4: 단추 하나(로봇 연결) · 시뮬 단추 · 노트북 글 없음', async () => {
+  it('u13_4: 단추 하나(로봇 연결) · 시뮬 단추 · 로봇 컴퓨터 글 없음', async () => {
     await draw(<NoRobot role="OPERATOR" light={false} add={() => {}} sim={() => {}} />);
     const s = box.querySelector<HTMLElement>('[data-u13="no-robot"]')!;
     expect([...s.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['로봇 연결']);
-    expect(s.textContent).not.toMatch(/시뮬|노트북/);
+    expect(s.textContent).not.toMatch(/시뮬|로봇 컴퓨터/);
   });
   it('시안에 머리줄이 없는 폰 화면(u2 · u13_4 · u3_3)은 앱 머리줄을 숨기고, 조종권 요청 창(u13_5)은 위 오른쪽 아이콘을 흐리게 · App.tsx 는 그대로', async () => {
     const css = async (f: string) => (await import(`../screens/${f}.css?raw`)).default as string;

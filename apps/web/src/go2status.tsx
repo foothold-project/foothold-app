@@ -26,10 +26,10 @@ const TONE: Record<Conn, Tone> = { ONLINE: 'ok', STALE: 'warn', OFFLINE: 'off' }
 export type Cut = 'phone' | 'robot' | null;
 const CHIP: Record<Conn, Record<'phone' | 'robot', string>> = {
   ONLINE: { phone: '온라인 · 상태 전용', robot: '온라인 · 상태 전용' },
-  STALE: { phone: '늦음 · 폰↔노트북 2초 넘게 응답 없음', robot: '늦음 · 노트북↔로봇 자료 끊김' },
-  OFFLINE: { phone: '오프라인 · 폰↔노트북 응답 없음', robot: '오프라인 · 노트북↔로봇 자료 끊김' } };
-const CUT_NOTE = { phone: { STALE: '마지막 값 · 폰 Wi-Fi·노트북 전원을 확인하세요', OFFLINE: '10초 넘게 응답 없음 · 값 지움. 폰 Wi-Fi·노트북 전원을 확인하세요' },
-  robot: { STALE: '노트북은 답하지만 로봇 자료 일부가 낡았습니다(낡은 값은 없음으로 표시) · 노트북↔Go2 유선·DDS 를 확인하세요', OFFLINE: '노트북은 답하지만 로봇 자료가 끊겼습니다 · 노트북↔Go2 유선·DDS 를 확인하세요' } } as const;
+  STALE: { phone: '늦음 · 폰↔로봇 컴퓨터 2초 넘게 응답 없음', robot: '늦음 · 로봇 컴퓨터↔로봇 자료 끊김' },
+  OFFLINE: { phone: '오프라인 · 폰↔로봇 컴퓨터 응답 없음', robot: '오프라인 · 로봇 컴퓨터↔로봇 자료 끊김' } };
+const CUT_NOTE = { phone: { STALE: '마지막 값 · 폰 Wi-Fi·로봇 전원을 확인하세요', OFFLINE: '10초 넘게 응답 없음 · 값 지움. 폰 Wi-Fi·로봇 전원을 확인하세요' },
+  robot: { STALE: '로봇 컴퓨터는 답하지만 로봇 자료 일부가 낡았습니다(낡은 값은 없음으로 표시) · 로봇 컴퓨터↔Go2 유선·DDS 를 확인하세요', OFFLINE: '로봇 컴퓨터는 답하지만 로봇 자료가 끊겼습니다 · 로봇 컴퓨터↔Go2 유선·DDS 를 확인하세요' } } as const;
 
 const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const obj = (v: unknown) => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
@@ -136,9 +136,9 @@ export function Go2View({ name, url, close }: { name: string; url: string; close
       {!heard && old ? <p className="fh-why" data-go2-old>이 앱 판은 상태 전용을 지원하지 않습니다 · FOOTHOLD 앱을 1.2.3-dev 이상으로 업데이트하세요.</p> : !last && !why && <p className="lv-note" role="status">읽는 중…</p>}
       <Line k="배터리"><span className="mono">{dash(g?.soc ?? null, (x) => `${batPct(x)}%`)} · {dash(g?.voltage ?? null, (x) => `${x.toFixed(1)} V`)}</span></Line>
       <RobotInfo v={g ? { roll: g.roll, pitch: g.pitch, code: g.error, fallen: g.fallen } : null} why={last ? '모름(끊김)' : '모름'} />
-      {last && <Line k="로봇 자료"><span data-go2-src>{where === 'phone' ? '모름(폰↔노트북 끊김)' : (Object.keys(TOPICS) as (keyof Src)[]).map((k) => { const t = last.go2.sources[k];
+      {last && <Line k="로봇 자료"><span data-go2-src>{where === 'phone' ? '모름(폰↔로봇 컴퓨터 끊김)' : (Object.keys(TOPICS) as (keyof Src)[]).map((k) => { const t = last.go2.sources[k];
         return `${TOPICS[k]} ${t.fresh ? '받는 중' : t.fresh === false ? `끊김${t.age == null ? '(받은 적 없음)' : `(${t.age.toFixed(1)}초 전)`}` : '모름'}`; }).join(' · ')}</span>
-        <span className="lbl">노트북↔Go2 토픽(lowstate · sportmodestate)</span></Line>}
+        <span className="lbl">로봇 컴퓨터↔Go2 토픽(lowstate · sportmodestate)</span></Line>}
       <Line k="모드"><span className="mono">{dash(g?.mode ?? null, String)}</span></Line>
       <button type="button" className="btn" onClick={() => { setCode(null); setLast(null); setWhy(null); }}>멈추고 코드 다시 넣기</button>
     </>}
