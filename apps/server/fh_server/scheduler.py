@@ -386,7 +386,9 @@ class Scheduler:
         held = {rid for rid, until in charge_slots.items() if until is not None and self.charge_off(rid)}
         await self.end_charges(held, at)
         fixing = await asyncio.to_thread(in_maintenance, self.factory, self.org_id, at)
-        self.charge(charge_slots, docks, at, blocked=set(fixing) | self.charge_end_wanted)
+        # held: 이번 틱에 끝낸 충전 칸의 로봇도 이 틱에는 켜지 않는다. charge_slots 는 끝내기 전에 읽은 값이라
+        # 끝내기가 성공해 charge_end_wanted 에서 빠지면 옛 칸으로 ON 이 한 틱 나갔다 (12/03 11 차 반려 1).
+        self.charge(charge_slots, docks, at, blocked=set(fixing) | self.charge_end_wanted | held)
         if self.low_battery_pairs:
             await sim_low_battery.tick(self, at)
 
@@ -406,17 +408,22 @@ class Scheduler:
         self.charge_end_wanted.difference_update(set(rids) - set(left or ()))
 
     def not_yet_connected(self, at):
-        """시작 직후 (첫 틱부터 STARTUP_GRACE) 아직 한 번도 붙지 않은 로봇이면 참인 함수. 그 뒤에는 None."""
+        """시작 직후 (첫 틱부터 STARTUP_GRACE) 지금 연결이 준비되지 않은 로봇이면 참인 함수. 그 뒤에는 None.
+
+        준비 = 지금 연결 (닫히는 중 아님) 에서 신선한 state (0.5 초 안) 를 받음. hello 만 · 새로 다시 붙은 연결의
+        첫 state 전 · 묵은 state 는 준비가 아니다 (12/03 10 차 반려 2 · 11 차 반려 2: 로봇 id 로 한 번 본 것을
+        기억하면 두 번째 연결의 첫 state 전에 STOP_LATCHED 로 닫혔다)."""
         rt = self.rt
         if self.__dict__.get('first_tick_at') is None:
             self.first_tick_at = at
-        seen = self.__dict__.setdefault('seen_agents', set())
-        # 붙음 = 첫 state 를 받음 (hello 만으로는 아님, 12/03 10 차 반려 2: 첫 state 전 unready 가 STOP_LATCHED 로 닫았다)
-        seen.update(rid for rid, peer in list(rt.agents.items())
-                    if not peer.closing and getattr(peer, 'state_received_at', float('-inf')) != float('-inf'))
         if at - self.first_tick_at >= STARTUP_GRACE:
             return None
-        return lambda rid: rid not in seen
+
+        def not_ready(rid):
+            peer = rt.agents.get(rid)
+            return (peer is None or peer.closing
+                    or not 0 <= rt.clock() - getattr(peer, 'state_received_at', float('-inf')) <= .5)
+        return not_ready
 
     def user_holds(self, rid):
         """사람 (USER) 이 조종권을 쥐었거나 받는 중인가."""
