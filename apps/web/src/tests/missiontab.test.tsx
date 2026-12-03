@@ -81,6 +81,8 @@ let effective: Scenario | null = null;
 let sitesLate = 0;
 /** 판 3D 모형(시험이 바꿈): null = 없음(model_sha256 null) · 'ok' = 받음 · '404' = 판엔 sha 가 있는데 모형 없음 */
 let model3: null | 'ok' | '404' = null;
+/** 금지 구역 위쪽 1 m(줄 0~19)를 비움 → 지점 사이 돌아가는 길이 있음(FIX-LIST 18). 기본 = 지도 높이 전체를 막음(돌아갈 길 없음) */
+let gap = false;
 
 /** 미리 확인 길이 m(시험이 바꿈) · 실행 시작 시각(GET /runs/{id}/history · 시험이 넣음) */
 let previewLen = 3;
@@ -136,7 +138,7 @@ function serve() {
       : new Response(JSON.stringify({ error: { code: 'MODEL_NOT_FOUND', message: '이 층은 3D 모형이 없습니다.', detail: {} } }), { status: 404 });
     if (path === '/map-versions/v1/zone-grid') {
       const cells = [];
-      for (let r = 0; r < 80; r++) for (let c = 0; c < 100; c++) { const x = -1 + (c + 0.5) * 0.05; if (x >= 2 && x <= 3) cells.push({ index: r * 100 + c, no_go: true, slow: false, max_speed_mps: null }); }
+      for (let r = 0; r < 80; r++) for (let c = 0; c < 100; c++) { const x = -1 + (c + 0.5) * 0.05; if (x >= 2 && x <= 3 && !(gap && r < 20)) cells.push({ index: r * 100 + c, no_go: true, slow: false, max_speed_mps: null }); }
       return ok({ format_version: 1, map_version_id: 'v1', origin: V1.origin, resolution: 0.05, width: 100, height: 80, row_order: 'TOP_TO_BOTTOM', cursor: 0, cells, next_cursor: null });
     }
     if (path === '/scenarios' && arenaScen) return ok({ items: [S7, ...ALL], next_cursor: null });
@@ -168,6 +170,8 @@ const ROBOTS: Robot[] = [
 ];
 let root: Root | null = null, box: HTMLDivElement;
 const flush = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
+/** 돌아가는 길 계산(zoneroute.routeSoon · 쉬어 가며)이 끝날 때까지 */
+const routed = async () => { for (let k = 0; k < 40; k++) await flush(); };
 async function mount(hash: string, who = 'u-kim', robots = ROBOTS) {
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
   if (!srv) fresh();
@@ -191,7 +195,7 @@ const click = async (e: Element | null) => { expect(e).toBeTruthy(); act(() => (
 describe('임무 탭(W2)', () => {
   // 시계: 오늘 08:05(지난 시각 · 처음 값 판정이 돌리는 때에 따라 바뀌지 않게). 타이머는 진짜 그대로
   beforeEach(() => { const d = new Date(); d.setHours(8, 5, 0, 0); vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: d }); });
-  afterEach(() => { vi.useRealTimers(); moreJobs = []; model3 = null; fake3.on = false; });
+  afterEach(() => { vi.useRealTimers(); moreJobs = []; model3 = null; fake3.on = false; gap = false; });
   it('주소 · 메뉴: #/missions 와 옛 #/mission 은 임무 탭, oldScenario 는 고를 id', () => {
     expect(tabFromHash('#/missions', false)).toBe('missions');
     expect(tabFromHash('#/mission', false)).toBe('missions');
@@ -338,7 +342,8 @@ describe('임무 탭(W2)', () => {
   });
 
   it('u6_1 지도 칩: 경로 · 구역을 누르면 켜고 끔(끔 = .g.dk) · 경로를 꺼도 지점 번호는 남음 · 혼잡 시간은 잠김', async () => {
-    await mount('#/missions');
+    gap = true;
+    await mount('#/missions'); await routed();
     const chip = (k: string) => $(`[data-chip="${k}"]`)!;
     expect(chip('route').className).toBe('g'); expect(chip('route').getAttribute('aria-pressed')).toBe('true');
     const segs = $$('[data-seg]').length, nogo = $$('[data-nogo]').length, pts = $$('[data-pt]').length;
@@ -851,7 +856,8 @@ describe('임무 탭(W2)', () => {
       model3 = 'ok'; fake3.on = true;
       const undo = size(976, 900);
       try {
-        await mount('#/missions'); await settle();
+        gap = true;
+        await mount('#/missions'); await settle(); await routed();
         expect($('[data-map3d-mission]')).toBeTruthy();
         const svg = $('svg[data-map3d]')!;
         expect(svg.getAttribute('viewBox')).toBe('0 0 976 900');
@@ -1064,7 +1070,9 @@ describe('임무 탭(W2)', () => {
   it('지도: 경로 · 지점 번호 · 금지 구역 겹침(같은 구역 칸 판정) · 길이 · 미리 확인 한 줄, 지도 위 글자 둘까지', async () => {
     await mount('#/missions');
     expect($$('[data-pt]').map((g) => g.dataset.pt)).toEqual(['1', '2']);
-    expect($('[data-seg="0"]')!.dataset.hit).toBe('true');
+    await routed();
+    // 돌아갈 길이 없으면(구역이 지도 높이 전체) 금지 구역을 가로지르는 선을 그리지 않는다 · 겹침은 미리 확인 칸이 알림(FIX-LIST 18)
+    expect($('[data-seg="0"]')).toBeNull();
     expect($('[data-pt="2"]')!.dataset.hit).toBeUndefined();   // 3.5 m 지점 자체는 구역 밖, 가는 길만 겹침
     // 판정 한 곳(3cf 임무 화면 판정 12/03): 서버 미리 확인이 「갈 수 있음」 이어도 금지 구역과 겹치면 미리 확인 칸이 그 사실을 같은 말로 · 지도 위 따로 된 경고 알약 없음
     expect($$('[data-overlap]').length).toBe(1);
@@ -1077,8 +1085,25 @@ describe('임무 탭(W2)', () => {
     expect($('[data-check]')!.textContent).toBe(' 모두 갈 수 있음');   // 시안: 초록 ✓ 그림 + 글
     expect($('[data-check] svg')).toBeTruthy();
     expect($('[data-overlap]')).toBeNull();
-    expect($$('[data-seg][data-hit]')).toEqual([]);
+    expect($$('[data-seg]').length).toBeGreaterThan(0);
     expect($('[data-length]')!.textContent).toBe('30 m');
+  });
+
+  it('동선이 금지 구역을 지나면 돌아가는 꺾은선(구역 칸을 지나지 않음) · 빨간 사선 없음(FIX-LIST 18 · MS24)', async () => {
+    gap = true;
+    await mount('#/missions'); await routed();
+    const seg = $('[data-seg="0"]')!;
+    expect(seg.dataset.detour).toBe('');
+    const pts = seg.getAttribute('points')!.split(' ').map((q) => q.split(',').map(Number));
+    expect(pts.length).toBeGreaterThan(2);
+    // 꺾은선 모든 토막이 금지 칸(x 2~3 m = 칸 60~80, 줄 20 아래)을 지나지 않음
+    const no = (c: number, r: number) => c >= 60 && c < 80 && r >= 20;
+    for (let k = 1; k < pts.length; k++) for (let t = 0; t <= 200; t++) {
+      const x = pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * t / 200, y = pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * t / 200;
+      expect(no(Math.floor(x), Math.floor(y))).toBe(false);
+    }
+    expect(seg.getAttribute('style')).not.toContain('dasharray');
+    expect($('[data-check]')!.textContent).not.toContain('겹침');
   });
 
   it('지점 줄: 할 일 이름이 자리 이름으로 끝나면(「K-07 출하장 옆」 · 「출하장 옆」) 자리 이름을 다시 쓰지 않음 · 다른 이름은 그대로(12/03)', async () => {

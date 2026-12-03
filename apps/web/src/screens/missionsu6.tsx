@@ -286,24 +286,32 @@ export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, st
   /** 경로 · 지점(2D = 판 그림 px, 3D = 칸 화면 px) */
   // 이름표 칩 상자(점 위 가운데) · 겹치면 아래 → 한 칸 더 위 → 더 아래로 비킴(12/03 「주차장 앞」 · 「출하장 옆 (마지막 위치)」 겹침)
   const chipW = (t: string, r: number) => t.length * r * 0.92 + r * 2.6;
-  const chipDy = (rv: Route) => { const r = rv.r, named = rv.on.filter(({ w }) => isStop(w, jobs ?? {}));
-    const dys = unstack(named.map(({ w }) => { const [a, b] = rv.px(w), cw = chipW(plainName(w.name) || '지점 00', r); return { x: a - cw / 2, y: b - r * 3.1, w: cw, h: r * 1.9 }; }), [0, r * 4.3, -r * 2.2, r * 6.5, -r * 4.4]);
-    return new Map(named.map(({ i }, k) => [i, dys[k]])); };
+  // 좁은 구간(FIX-LIST 19 · MS17): 같은 자리를 다시 들르는 지점은 이름표 하나에 번호를 모음(「1·4」), 비킬 자리가 다 차면 그 이름표는 그리지 않음(점 · 번호 고리는 남음) — 이름표끼리 겹치지 않는다
+  const chipDy = (rv: Route) => { const r = rv.r, named = rv.on.filter(({ w }) => isStop(w, jobs ?? {})), at = named.map(({ w }) => rv.px(w));
+    const host = named.map((_, k) => { const j = at.findIndex((q, m) => m < k && Math.hypot(q[0] - at[k][0], q[1] - at[k][1]) < r * 0.8); return j; });
+    const heads = named.map((_, k) => k).filter((k) => host[k] < 0), nos = new Map(heads.map((k) => [k, named.map((_, m) => m).filter((m) => m === k || host[m] === k).map((m) => m + 1)]));
+    const dys = unstack(heads.map((k) => { const [a, b] = at[k], cw = chipW(plainName(named[k].w.name) || '지점 00', r) + (nos.get(k)!.length - 1) * r * 1.1; return { x: a - cw / 2, y: b - r * 3.1, w: cw, h: r * 1.9 }; }),
+      [0, r * 4.3, -r * 2.2, r * 6.5, -r * 4.4, r * 8.7, -r * 6.6], true);
+    const out = new Map<number, { dy: number; nos: number[] } | null>(named.map(({ i }) => [i, null]));
+    heads.forEach((k, h) => { if (!Number.isNaN(dys[h])) out.set(named[k].i, { dy: dys[h], nos: nos.get(k)! }); });
+    return out; };
   // 이름표는 모든 점 · 선 위 한 겹(뒤 지점의 점이 앞 이름표 글을 덮지 않게)
   const marks = (rv: Route) => { const dyOf = cam3 && !(cam3.view === 'tilt' && cam3.follow != null && rv !== route) ? chipDy(rv) : null, chips: ReactNode[] = []; return bare ? null : <>
-    {!hide?.route && rv.segs.map((s, i) => <g key={i}><polyline points={segPts(s)} style={{ fill: 'none', stroke: 'rgba(255,255,255,.85)', strokeWidth: 7, strokeLinecap: 'round', strokeLinejoin: 'round' }} vectorEffect="non-scaling-stroke" />
-      <polyline data-seg={i} data-hit={s.hit || undefined} points={segPts(s)}
-        style={{ fill: 'none', strokeLinejoin: 'round', stroke: s.hit ? '#ff4d4f' : line, strokeWidth: 4, strokeLinecap: 'round', strokeDasharray: s.hit || rehearse ? '6 5' : undefined }} vectorEffect="non-scaling-stroke" /></g>)}
+    {/* 금지 구역을 가로지르는 선은 그리지 않는다(돌아가는 길이 있으면 그 꺾은선 · 없으면 선 없이 「겹침」 안내만 · FIX-LIST 18) */}
+    {!hide?.route && rv.segs.map((s, i) => !s.hit && <g key={i}><polyline points={segPts(s)} style={{ fill: 'none', stroke: 'rgba(255,255,255,.85)', strokeWidth: 7, strokeLinecap: 'round', strokeLinejoin: 'round' }} vectorEffect="non-scaling-stroke" />
+      <polyline data-seg={i} data-detour={s.path ? '' : undefined} points={segPts(s)}
+        style={{ fill: 'none', strokeLinejoin: 'round', stroke: line, strokeWidth: 4, strokeLinecap: 'round', strokeDasharray: rehearse ? '6 5' : undefined }} vectorEffect="non-scaling-stroke" /></g>)}
     {rv.on.map(({ w, i }) => { const [a, b] = rv.px(w), bad = inNoGo(w), r = rv.r;
       // 임무 탭 첫 화면(시안 s1 · s3): 할 일이 붙은(이름 있는) 지점만 번호 · 이름 칩, 꺾는 자리는 작은 점, 따라가는 지점은 점선 고리
-      if (cam3) { const stop = (o: typeof w) => isStop(o, jobs ?? {}), named = stop(w), no = named ? rv.on.filter((o) => o.i <= i && stop(o.w)).length : 0, chip = named ? plainName(w.name) || `지점 ${no}` : '', cw = chipW(chip, r), dy = dyOf?.get(i) ?? 0;
+      if (cam3) { const stop = (o: typeof w) => isStop(o, jobs ?? {}), named = stop(w), no = named ? rv.on.filter((o) => o.i <= i && stop(o.w)).length : 0, chip = named ? plainName(w.name) || `지점 ${no}` : '';
+        const put = dyOf?.get(i), nos = put?.nos ?? [no], dy = put?.dy ?? 0, nw = r * 1.9 + (nos.length - 1) * r * 1.1, cw = chipW(chip, r) + nw - r * 1.9, gone = !!dyOf && !put;
         // 3D 따라가기(땅 높이 시점): 지금 지점 이름표만 · 먼 지점 이름표가 지평선에 겹쳐 쌓이지 않게(팀장 12/03 22:30 「좁은 곳에 여러 번호가 겹침」)
         const lone = cam3.view === 'tilt' && cam3.follow != null && rv !== route, mine = cam3.follow != null && cam3.pts?.[cam3.follow] === w;
-        if (named && (!lone || mine)) chips.push(<g key={i} className="u6-ptchip" transform={`translate(${a - cw / 2} ${b - r * 3.1 + dy})`} data-chip-pt={i + 1} data-chip-dy={dy ? Math.round(dy) : undefined}>
+        if (named && (lone ? mine : !gone)) chips.push(<g key={i} className="u6-ptchip" transform={`translate(${a - cw / 2} ${b - r * 3.1 + dy})`} data-chip-pt={i + 1} data-chip-dy={dy ? Math.round(dy) : undefined} data-chip-nos={nos.length > 1 ? nos.join('·') : undefined}>
             <rect width={cw} height={r * 1.9} rx={r * 0.95} style={{ fill: 'rgba(15,18,17,.86)', stroke: 'rgba(255,255,255,.18)', strokeWidth: 1 }} vectorEffect="non-scaling-stroke" />
-            <circle cx={r * 0.95} cy={r * 0.95} r={r * 0.62} style={{ fill: '#00c389' }} />
-            <text x={r * 0.95} y={r * 1.27} fontSize={r * 0.85} fontWeight={800} textAnchor="middle" style={{ fill: '#0f1211', pointerEvents: 'none' }}>{no}</text>
-            <text x={r * 1.85} y={r * 1.3} fontSize={r * 0.95} fontWeight={700} style={{ fill: '#fff', pointerEvents: 'none' }}>{chip}</text></g>);
+            <rect x={r * 0.33} y={r * 0.33} width={nw - r * 0.66} height={r * 1.24} rx={r * 0.62} style={{ fill: '#00c389' }} />
+            <text x={nw / 2} y={r * 1.27} fontSize={r * 0.85} fontWeight={800} textAnchor="middle" style={{ fill: '#0f1211', pointerEvents: 'none' }}>{lone ? no : nos.join('·')}</text>
+            <text x={nw - r * 0.05} y={r * 1.3} fontSize={r * 0.95} fontWeight={700} style={{ fill: '#fff', pointerEvents: 'none' }}>{chip}</text></g>);
         return <g key={i} data-pt={i + 1} data-hit={bad || undefined} data-named={named || undefined}>
           {cam3.follow != null && cam3.pts?.[cam3.follow] === w && <circle cx={a} cy={b} r={r * 2} style={{ fill: 'none', stroke: '#fff', strokeWidth: 2, strokeDasharray: '4 4' }} vectorEffect="non-scaling-stroke" data-follow-ring />}
           <circle cx={a} cy={b} r={named ? r * 0.85 : r * 0.42} style={{ fill: '#fff', stroke: bad ? '#ff4d4f' : line, strokeWidth: named ? 3 : 2 }} vectorEffect="non-scaling-stroke" />
