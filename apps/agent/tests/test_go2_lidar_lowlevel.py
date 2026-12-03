@@ -157,3 +157,37 @@ def test_body_attitude_is_thinned_to_100_hz_and_rejects_bad_quaternions():
     assert len(source.poses.imus) == 1
     assert source.poses.attitude(.02) == (1., 0., 0., 0.)
     assert source.poses.attitude(.2) is None                # 0.05 초 안 자세만
+
+
+def lio_message(x, y, z, yaw, stamp, frame='pointlio_odom'):
+    """Point-LIO 몸 (L2 IMU) 자세: 로봇 몸이 (x, y, z) yaw 에 있을 때."""
+    from foothold_agent.mapping.poses import BASE_IN_LIO_BODY
+    c, s = math.cos(yaw), math.sin(yaw)
+    bx, by, bz = BASE_IN_LIO_BODY
+    body = (x - (c*bx - s*by), y - (s*bx + c*by), z - bz)
+    return NS(header=NS(frame_id=frame, stamp=NS(sec=1, nanosec=stamp)),
+              pose=NS(pose=NS(position=NS(x=body[0], y=body[1], z=body[2]),
+                              orientation=NS(w=math.cos(yaw/2), x=0., y=0., z=math.sin(yaw/2)))))
+
+
+def test_point_lio_pose_is_aligned_to_factory_odom_and_beats_the_body_imu():
+    clock = NS(t=0.)
+    source = source_at(clock)
+    # 순정 때: 순정 odom 몸 (1, 0, 0.3) yaw 90°, 같은 순간 Point-LIO 틀에서는 (5, 5, 0.3) yaw 0
+    source.poses.odom(odom(x=1., z=.3, yaw=math.pi/2))
+    source.poses.point_lio(lio_message(5., 5., .3, 0., stamp=1), 'pointlio_odom')
+    source.poses.point_lio(lio_message(9., 9., .3, 0., stamp=2), 'other_frame')   # 설정 틀이 아니면 버림
+    source.poses.low(low(0.))
+    source.publish_clouds()
+    assert source.lio_align[0] == pytest.approx(math.pi/2)
+    # 저수준: Point-LIO 에서 앞 (x) 으로 1 m 걸었다 -> 순정 odom 틀에서는 +y 로 1 m
+    clock.t = 1.
+    source.poses.point_lio(lio_message(6., 5., .3, 0., stamp=3), 'pointlio_odom')
+    source.poses.low(low(.5))                                # IMU 는 다른 값이어도 Point-LIO 가 앞선다
+    source.cloud(sensor_message([FAR], stamp=10))
+    source.publish_clouds()
+    header, payload = source.sample('lidar')[1:]
+    assert header['frame'] == 'odom'
+    assert (header['pose']['x'], header['pose']['y']) == (pytest.approx(1.), pytest.approx(1.))
+    assert header['pose']['yaw'] == pytest.approx(math.pi/2)
+    assert np.allclose(np.frombuffer(payload, '<f4'), [1., 3., .3], atol=1e-4)   # 앞 2 m 점

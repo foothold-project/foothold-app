@@ -13,6 +13,7 @@ import logging
 import math
 import os
 import secrets
+from functools import partial
 import struct
 import threading
 import time
@@ -235,6 +236,7 @@ class Source:
         self.raw_scans = deque(maxlen=POSED_SCANS)  # (received, stamp, raw): 저수준 때 자세 붙여 쌓을 원시 판
         self.posed = {}       # stamp -> (odom xyz, (position, quaternion)) 또는 None (자세 없음 · 잘못된 판)
         self.anchor = None    # (odom 자리, odom yaw - IMU yaw): 순정 odom 이 끊긴 뒤에도 같은 odom 틀로 잇는다
+        self.lio_align = None  # (yaw, 이동): Point-LIO 틀 -> 순정 odom 틀. 순정 odom 을 본 적 없으면 Point-LIO 틀 그대로
         self.poses = Poses(now)
         self.last_odom_points = self.now()
         self.last_deskew_stamp = -1
@@ -477,13 +479,32 @@ class Source:
             attitude = self.poses.attitude(pose[0])
             if attitude is not None:
                 self.anchor = pose[2], yaw_of(pose[3]) - yaw_of(attitude)
+            lio = self.poses.lio_near(pose[0])
+            if lio is not None:
+                yaw = yaw_of(pose[3]) - yaw_of(lio[3])
+                c, s = math.cos(yaw), math.sin(yaw)
+                x, y, z = lio[2]
+                self.lio_align = yaw, (pose[2][0]-(c*x-s*y), pose[2][1]-(s*x+c*y), pose[2][2]-z)
+
+    def lio_pose(self, received):
+        """Point-LIO 몸 자세를 순정 odom 틀로 옮긴 (자리, w x y z), 없으면 None."""
+        lio = self.poses.lio_near(received)
+        if lio is None:
+            return None
+        yaw, (tx, ty, tz) = self.lio_align if self.lio_align is not None else (0., (0., 0., 0.))
+        c, s = math.cos(yaw), math.sin(yaw)
+        x, y, z = lio[2]
+        return (c*x-s*y+tx, s*x+c*y+ty, z+tz), multiply(yaw_quaternion(yaw), lio[3])
 
     def scan_pose(self, received, stamp):
-        """원시 판 하나의 odom 자세 (자리, w x y z). 순정 odom · sport 가 있으면 그것, 없으면 몸 IMU 자세 +
-        마지막 odom 자리 (저수준 때 실행기가 자리를 내지 않아 걷는 동안 0.26 초 쌓임만큼 번질 수 있다). 둘 다 없으면 None."""
+        """원시 판 하나의 odom 자세 (자리, w x y z). 순서: 순정 odom · sport, Point-LIO (원시 cloud + L2 IMU,
+        저수준에서도 섬), 몸 IMU 자세 + 마지막 odom 자리 (자리가 고정이라 걸으면 번진다). 모두 없으면 None."""
         pose = self.poses.nearest(received, stamp)
         if pose is not None:
             return pose[2], pose[3]
+        lio = self.lio_pose(received)
+        if lio is not None:
+            return lio
         attitude = self.poses.attitude(received)
         if attitude is None:
             return None
@@ -538,6 +559,15 @@ class Source:
                     subscribers.append(self.channel.odometry(self.poses.odom))
                 except Exception:
                     pass  # sport state is the pose fallback
+            if hasattr(self.channel, 'cloud_bus'):
+                try:
+                    from foothold_agent.slam_source import Source as SlamSource
+                    lio = SlamSource(self.env)
+                    if lio.configured and lio.pose_type == 'Odometry':
+                        subscribers.append(self.channel.cloud_bus.subscribe(
+                            lio.odom_topic, partial(self.poses.point_lio, frame=lio.frame), pose_type='Odometry'))
+                except Exception:
+                    pass  # Point-LIO 가 없으면 몸 IMU 자세로
             while not self.closing.wait(.02) and self.enabled():
                 self.publish_clouds()
         except Exception as error:

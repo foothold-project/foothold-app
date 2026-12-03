@@ -5,6 +5,8 @@ import threading
 import time
 
 IMU_GAP_S = .01
+# Point-LIO 몸 틀 (L2 IMU) 에서 본 로봇 몸 자리 (m). runner_cpp/ame2_bridge.py urdf_base_in_body() 와 같은 URDF 값, 회전 0 (실측 아님).
+BASE_IN_LIO_BODY = (-0.2838, -0.0147, 0.0553)
 
 
 def timestamp(value):
@@ -23,6 +25,8 @@ class Poses:
         self.sports = deque(maxlen=64)
         # 저수준 (START · AME-2) 때는 순정 odom · sport 가 서지 않는다. 그때 쓰는 몸 IMU 자세 (rt/lowstate, 받은 시각).
         self.imus = deque(maxlen=64)
+        # Point-LIO 몸 자세 (pointlio_odom 틀, 받은 시각). 원시 cloud + L2 IMU 만 쓰므로 저수준에서도 선다.
+        self.lio = deque(maxlen=64)
 
     def append(self, history, stamp, position, quaternion):
         p, q = tuple(position), tuple(quaternion)
@@ -68,6 +72,33 @@ class Poses:
                 self.imus.append((now, tuple(v/norm for v in q)))
         except (AttributeError, TypeError, ValueError, OverflowError):
             pass
+
+    def point_lio(self, message, frame):
+        """Point-LIO Odometry (L2 IMU 몸 틀) -> 로봇 몸 (base) 자세로 담는다. frame 은 설치 설정의 world frame."""
+        try:
+            if not frame or message.header.frame_id != frame:
+                return
+            p, q = message.pose.pose.position, message.pose.pose.orientation
+            q = (q.w, q.x, q.y, q.z)
+            body = (p.x, p.y, p.z)
+            norm = math.sqrt(sum(v*v for v in q))
+            if not all(type(v) in (int, float) and math.isfinite(v) for v in (*body, *q)) or not .9 <= norm <= 1.1:
+                return
+            q = tuple(v/norm for v in q)
+            w, x, y, z = q
+            r = ((1-2*(y*y+z*z), 2*(x*y-w*z), 2*(x*z+w*y)),
+                 (2*(x*y+w*z), 1-2*(x*x+z*z), 2*(y*z-w*x)),
+                 (2*(x*z-w*y), 2*(y*z+w*x), 1-2*(x*x+y*y)))
+            base = tuple(body[i] + sum(r[i][k]*BASE_IN_LIO_BODY[k] for k in range(3)) for i in range(3))
+            self.append(self.lio, timestamp(message.header.stamp), base, q)
+        except (AttributeError, ValueError, TypeError, OverflowError):
+            pass
+
+    def lio_near(self, received):
+        """받은 시각 0.1 초 안의 Point-LIO 몸 자세, 없으면 None (로봇 시계와 Jetson 시계가 달라 받은 시각으로 짝짓는다)."""
+        with self.lock:
+            matches = [p for p in self.lio if 0 <= self.now()-p[0] <= .5 and abs(p[0]-received) <= .1]
+        return min(matches, key=lambda p: abs(p[0]-received)) if matches else None
 
     def attitude(self, received):
         """받은 시각 0.05 초 안의 몸 IMU 자세 (w x y z), 없으면 None."""

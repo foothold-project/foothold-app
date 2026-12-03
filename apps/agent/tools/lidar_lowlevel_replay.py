@@ -122,7 +122,28 @@ def useful(xyz, frame):
     return int(keep.sum())
 
 
-def run(path, seconds, switch):
+LIO_YAW, LIO_SHIFT = .7, (3., -2., .1)   # 흉내 Point-LIO 틀이 순정 odom 틀과 다른 만큼 (맞춤 시험)
+
+
+def fake_lio(message):
+    """robot_odom (base) 을 다른 틀의 Point-LIO 몸 (L2 IMU) 자세로 바꾼 Odometry 흉내."""
+    import math
+    from foothold_agent.mapping.poses import BASE_IN_LIO_BODY
+    p, q = message.pose.pose.position, message.pose.pose.orientation
+    w, x, y, z = q.w, q.x, q.y, q.z
+    r = ((1-2*(y*y+z*z), 2*(x*y-w*z), 2*(x*z+w*y)), (2*(x*y+w*z), 1-2*(x*x+z*z), 2*(y*z-w*x)),
+         (2*(x*z-w*y), 2*(y*z+w*x), 1-2*(x*x+y*y)))
+    body = [(p.x, p.y, p.z)[i] - sum(r[i][k]*BASE_IN_LIO_BODY[k] for k in range(3)) for i in range(3)]
+    c, s = math.cos(LIO_YAW), math.sin(LIO_YAW)
+    moved = (c*body[0]-s*body[1]+LIO_SHIFT[0], s*body[0]+c*body[1]+LIO_SHIFT[1], body[2]+LIO_SHIFT[2])
+    h = (math.cos(LIO_YAW/2), 0., 0., math.sin(LIO_YAW/2))
+    q2 = (h[0]*w-h[3]*z, h[0]*x-h[3]*y, h[0]*y+h[3]*x, h[0]*z+h[3]*w)
+    return NS(header=NS(frame_id='pointlio_odom', stamp=message.header.stamp),
+              pose=NS(pose=NS(position=NS(x=moved[0], y=moved[1], z=moved[2]),
+                              orientation=NS(w=q2[0], x=q2[1], y=q2[2], z=q2[3]))))
+
+
+def run(path, seconds, switch, lio=False, cut=True):
     import numpy as np
     from foothold_agent.go2_direct import media
     clock = NS(t=0.)
@@ -145,7 +166,7 @@ def run(path, seconds, switch):
             source.publish_clouds()
             next_poll += .02
         clock.t = at
-        low = switch is not None and at >= switch
+        low = cut and switch is not None and at >= switch
         if topic == '/utlidar/cloud':
             source.cloud(cloud(data))
         elif topic == '/utlidar/cloud_deskewed':
@@ -162,6 +183,8 @@ def run(path, seconds, switch):
                 source.poses.low(NS(imu_state=NS(quaternion=[q.w, q.x, q.y, q.z])))
             if not low:
                 source.poses.odom(message)
+            if lio:
+                source.poses.point_lio(fake_lio(message), 'pointlio_odom')
     return sent, truth
 
 
@@ -194,19 +217,42 @@ def overlap(sent, truth, switch):
     return round(statistics.median(shares), 3) if shares else None
 
 
+def cells(sent, start):
+    """웹 lidaracc.ts 처럼 odom 판 점을 10 cm 칸으로 쌓은 칸 모음 ((0,0,0) 채움 점은 뺌)."""
+    import numpy as np
+    keys = set()
+    for at, frame, _, _, xyz in sent:
+        if xyz is None or at < start or frame != 'odom':
+            continue
+        xyz = xyz[np.abs(xyz).sum(1) > 0]
+        keys.update(map(tuple, np.floor(xyz / .1).astype(int).tolist()))
+    return keys
+
+
+def agreement(low, factory):
+    """쌓은 저수준 칸 가운데 순정이 같은 때 쌓은 칸 (이웃 1 칸 포함) 에 드는 몫."""
+    if not low:
+        return None
+    near = {(x+a, y+b, z+c) for x, y, z in factory for a in (-1, 0, 1) for b in (-1, 0, 1) for c in (-1, 0, 1)}
+    return round(sum(k in near for k in low) / len(low), 3)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('bag')
     parser.add_argument('--seconds', type=float, default=120)
     parser.add_argument('--switch', type=float, default=20)
+    parser.add_argument('--lio', action='store_true', help='Point-LIO 자세 흉내 (robot_odom 을 다른 틀로 옮김) 도 넣는다')
     args = parser.parse_args()
-    factory, _ = run(args.bag, args.seconds, None)
-    low, truth = run(args.bag, args.seconds, args.switch)
+    factory, _ = run(args.bag, args.seconds, args.switch, cut=False)
+    low, truth = run(args.bag, args.seconds, args.switch, lio=args.lio)
     print('factory', summary(factory, 1, args.seconds))
     print('low before switch', summary(low, 1, args.switch))
     print('low after switch', summary(low, args.switch+1, args.seconds))
     print('switch window (-1 .. +5 s)', summary(low, args.switch-1, args.switch+5))
     print('low overlap with factory deskewed (5 cm)', overlap(low, truth, args.switch))
+    a, b = cells(low, args.switch+1), cells(factory, args.switch+1)
+    print('accumulated 10 cm cells: low', len(a), 'factory', len(b), 'low cells inside factory cells (±1)', agreement(a, b))
     late = [s for s in low if s[0] > args.switch]
     print('first frame after switch', late[0][:4] if late else None)
 
