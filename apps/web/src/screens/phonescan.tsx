@@ -7,6 +7,7 @@
 // 위치 인식은 점 색만(글은 app-lx 기준값 대기 · mai 11/30 17:58). 이 파일은 주행 명령을 만들지 않는다.
 // 시안 밖(같은 결로 새로 그림): 시작 전 칸(층 고르기 · 스캔 시작, 시안 .dlg), 오른쪽 «취소» · «닫기»(시안 .col 단추), 상태 · 오류 한 줄(u142.app.css)
 // 취소 = PC 스캔 화면과 같은 확인(한 번 더 누름 「버리고 취소」 · CANCEL_LABEL · CANCEL_YES) · 같은 slam/cancel · 끝나면 같은 글 「취소함」(W148)
+import { PHONE_V4 } from '../menu';
 import { useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
 import { batPct, lost } from '../fake';
 import type { MappingProgress } from '../../../contracts/ts';
@@ -41,6 +42,8 @@ const STATE_TEXT: Partial<Record<MappingProgress['status'], string>> = {
 // CANCELLED 는 상태 줄이 아니라 취소한 그 화면에 섬 「취소함」 을 TOAST_MS 동안(PC u7/scan 과 같음 · W150)
 /** 고르기 칸이 떠 있는 동안 조회 간격(다른 기기가 그 로봇 스캔을 시작하면 고르기 대신 그 세션 · mai 04:44 · W150) */
 const PICK_POLL_MS = 2000;
+/** 4 판 저장 섬(시안 sc3): 「<층> 지도를 저장했습니다. PC 지도 탭에서 다듬을 수 있습니다.」 */
+const savedLine = (floor: string) => `${floor} 지도를 저장했습니다. PC 지도 탭에서 다듬을 수 있습니다.`;
 export const SCAN_HINT = '시작한 뒤 조종 화면으로 로봇을 천천히 움직이고, 다 돌면 스캔 끝내기를 누릅니다.';
 
 const Ic = ({ s, children }: { s: number; children: ReactNode }) => <svg className="ic" viewBox="0 0 24 24" style={{ width: `${s}px`, height: `${s}px` }} aria-hidden="true">{children}</svg>;
@@ -170,14 +173,15 @@ export function PhoneScan({ user, robot, places, cancel, close, choose, over }: 
   if (!mine) return <ScanFrame robot={robot} side={side} over={over}><ScanNextDlg robot={robot} close={over ? close : undefined} /></ScanFrame>;
   const walk = p && !nost ? WALK.filter(([k]) => ok(p[k])) : [];
   const lioRe = lioSeen && (p!.status === 'RUNNING' || p!.status === 'UNKNOWN' || p!.status === 'STARTING');   // Point-LIO 재시작: 그 스캔이 끝날 때까지 이 한 줄(W123)
-  const said = lioRe ? LIO_RESTART : nost ? notStartedLine(prog!) : prog ? (prog.status === 'FAILED' ? failText(prog) : prog.status === 'UNKNOWN' ? plainReason(prog.reason ?? '') || '로봇 상태를 확인하지 못했습니다. 끝내거나 취소하세요.' : STATE_TEXT[prog.status]) : null;
+  const said = lioRe ? LIO_RESTART : nost ? notStartedLine(prog!) : prog ? (prog.status === 'FAILED' ? failText(prog) : prog.status === 'UNKNOWN' ? plainReason(prog.reason ?? '') || '로봇 상태를 확인하지 못했습니다. 끝내거나 취소하세요.' : prog.status === 'SAVED' && PHONE_V4.on ? savedLine(placeName(places.find((x) => x.floor.id === prog.floor_id), lang)) : STATE_TEXT[prog.status]) : null;
   const end = p && !nost && (p.status === 'RUNNING' || p.status === 'UNKNOWN' || p.status === 'FAILED');
   const bad = nost || (!lioRe && !!prog && (prog.status === 'FAILED' || prog.status === 'UNKNOWN'));
   const shown = msg || (down ? '' : poll);   // 서버 끊김 중 조회 실패 글은 앱 한 줄이 말함
   // 알림 한 자리 · 한 줄(W150 · C1 · 차례 = 서버 끊김 > 로봇 연결 끊김 > 나머지): 서버 끊김 = 앱 띠 한 줄 · 상태를 받은 뒤 끊긴 로봇 = 앱 「K-01 연결이 끊겼습니다 …」 한 줄 →
   // 이 화면 글은 쉼. 그 밖에는 동작 답 · 조회 실패 > 상태 글 > 확인 중 가운데 하나만
   const quiet = down || lost(robot);
-  const line: [string, boolean, Record<string, string>] | null = quiet ? null : shown ? [shown, true, {}]
+  const savedIsle = PHONE_V4.on && !!over && !p && seen && prog?.status === 'SAVED' && !msg;   // 폰 4 판 sc3: 저장 문장 = 위쪽 섬(시작 칸은 숨김) · 폰에는 지도 탭이 없어 단추 = 닫기
+  const line: [string, boolean, Record<string, string>] | null = quiet || savedIsle ? null : shown ? [shown, true, {}]
     : said && (lioRe || !(over && prog!.status === 'RUNNING')) ? [said, bad, { 'data-scan-state': '', ...(lioRe ? { 'data-lio-restart': '' } : {}), ...(nost ? { 'data-scan-notstarted': '' } : {}) }]
     : prog === undefined ? ['진행 상황을 확인하는 중…', false, {}] : null;
   return <ScanFrame robot={robot} live={!!p && !nost && p.status === 'RUNNING'} side={side} over={over}>
@@ -197,12 +201,16 @@ export function PhoneScan({ user, robot, places, cancel, close, choose, over }: 
         {nost && <button type="button" className="p2" disabled={busy || scanOff(robot)} aria-disabled={down || undefined} onClick={() => act('start', p.floor_id)} data-scan-restart><Ic s={15}><path d="M8 5v14l11-7z" /></Ic>다시 시작</button>}</div>
     </div>}
     {prog !== undefined && !p && picking && choose?.(!!done && !down)}
-    {prog !== undefined && !p && !picking && <div className="g dk dlg" aria-label="스캔 시작">{/* 유리 = 고르기 칸과 같은 .g.dk(W155) */}
+    {savedIsle && <div className="p4-isle ok" role="status" data-scan-saved><span className="iic"><Ic s={15}><path d="M20 6 9 17l-5-5" /></Ic></span><span className="tx">{said}</span>
+      {close && <button type="button" className="ib" onClick={close} data-scan-close>닫기</button>}</div>}
+    {prog !== undefined && !p && !picking && !savedIsle && <div className="g dk dlg" aria-label="스캔 시작">{/* 유리 = 고르기 칸과 같은 .g.dk(W155) */}
       <div className="h">지도 스캔 · {robot.name}</div>
-      {!over && <div className="s">{SCAN_HINT}</div>}
-      <label className="u142-field"><span>층</span>
+      {(!over || PHONE_V4.on) && <div className="s">{SCAN_HINT}</div>}
+      {PHONE_V4.on && over ? <div className="p4-floors" role="radiogroup" aria-label="층">{/* 폰 4 판 sc1: 층 칩(시안) · 새 층 만들기는 PC 지도 탭(폰 범위 밖) */}
+        {places.map((x) => <button key={x.floor.id} type="button" role="radio" aria-checked={floor === x.floor.id} className={floor === x.floor.id ? 'on' : undefined} disabled={busy} onClick={() => setFloor(x.floor.id)} data-scan-floor-chip={x.floor.id}>{placeName(x, lang)}</button>)}</div>
+      : <label className="u142-field"><span>층</span>
         <select data-scan-floor value={floor} disabled={busy} onChange={(e) => setFloor(e.target.value)}>
-          {places.map((x) => <option key={x.floor.id} value={x.floor.id}>{placeName(x, lang)}</option>)}</select></label>
+          {places.map((x) => <option key={x.floor.id} value={x.floor.id}>{placeName(x, lang)}</option>)}</select></label>}
       {scanOff(robot) && <p className="u142-line" role="alert">로봇이 연결되어 있지 않습니다.</p>}
       <div className="bts">{over && close && <button type="button" className="dsec" onClick={close} data-scan-close>닫기</button>}
         <button type="button" className="dpri" disabled={busy || scanOff(robot) || !floor} aria-disabled={down || undefined} onClick={() => act('start')}>스캔 시작</button></div>

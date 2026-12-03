@@ -88,10 +88,10 @@ describe('임무 바탕 지도: 현장 판이면 3D 겹', () => {
     expect($('svg.u1-mmap')).not.toBeNull();
   });
 
-  it('3D 시점: 「두 손가락으로 돌리기」 알약(시안 u1_12)', async () => {
+  it('3D 시점: 「한 손가락으로 돌리기」 알약(시안 u1_12)', async () => {
     await show(FAC, vi.fn(), '3d');
     expect($('.u1-m3')!.getAttribute('data-site3d-phone')).toBe('3d');
-    expect($('.u1-m3 [data-two-finger]')!.textContent).toBe('두 손가락으로 돌리기');
+    expect($('.u1-m3 [data-two-finger]')!.textContent).toBe('한 손가락으로 돌리기');
   });
 
   it('WebGL 을 못 열면 3D 겹 없음 · on3d(false) · 2D 지도 그대로', async () => {

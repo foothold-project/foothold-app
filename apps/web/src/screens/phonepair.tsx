@@ -14,6 +14,9 @@ import { eulReul } from '../josa';
 import { useTheme } from '../theme';
 import { checks } from './readycheck';
 import { ScanStart } from './scanentry';
+import { PHONE_V4 } from '../menu';
+import { RegBlocked, RegFrame } from './phonev4reg';
+import { P4I, P4Icon, P4_ROBOT } from './phonev4';
 
 export const NO_VALUE = '미확인';
 /** 시안 로봇 그림. 사진은 저장소에 넣지 않고 /proto-assets 로 받는다(proto/README). 못 받으면 깨진 그림 대신 빈 칸 */
@@ -43,6 +46,25 @@ export function PairName({ serial, expires, name, setName, busy, msg, submit, cl
     ? [{ key: 'pair', name: '폰 · 로봇 연결 확인', state: 'ok', note: '로봇이 QR 을 읽음' }, { key: 'wifi', name: 'Wi-Fi 추가 로그인 필요 없음', state: 'ok', note: '로봇이 서버에 닿음' },
       { key: 'server', name: '서버 연결됨', state: 'ok', note: until ? `${until} 까지 등록` : '' }]
     : [{ key: 'pair', name: '서버가 코드를 확인함', state: 'ok', note: until ? `${until} 까지 등록` : '' }];
+  // 5 판 = 승인 모바일 판 check(sian-1202/wifi-phone index-v4 · 팀장 12/03 13:30 7번 「로봇 위치 · 왼쪽 쏠림 바로잡기」): 왼 판 = 그림 104 칸 · 제목 · kv, 아래 점검 셋 · 오른 판 = 이름 · 연결하기
+  if (PHONE_V4.on) return <RegFrame at={2} back={close} label="새 로봇 추가" pair="name" two>
+    <div className="p5-pane p5-rcheck" data-pair-card="check">
+      <div className="p4-rok" data-pair-pill><P4Icon s={15}>{P4I.check}</P4Icon>{fromOffer ? '로봇이 QR 을 읽었습니다' : '코드를 확인했습니다'}</div>
+      <div className="p5-rtop">
+        <span className="p5-rpic"><img src={P4_ROBOT} alt="" onError={hideBroken} /></span>
+        <div className="p5-rinfo"><b className="p4-rh">이 로봇이 맞나요?</b><div className="p4-mu p4-small">로봇 몸통 아래 기체번호와 같은지 보세요.</div>
+          <dl className="p4-kv" data-pair-check><div><dt>기종</dt><dd data-pair-model>{NO_VALUE}</dd></div><div><dt>기체번호</dt><dd data-pair-serial>{serial}</dd></div><div><dt>담당</dt><dd>나 (등록하는 사람)</dd></div></dl></div>
+      </div>
+      <Chk rows={rows} style={{ marginTop: 'auto' }} />
+    </div>
+    <form className="p5-pane p5-rnamep u2-form" noValidate onSubmit={submit} data-pair-card="name">
+      <b className="p4-rh">이름</b>
+      <div className="p4-mu p4-small p4-rnote">관제 화면과 알림에 이 이름으로 보입니다. 연결한 사람이 담당자가 됩니다.</div>
+      <input className="p4-field" name="name" aria-label="로봇 이름" value={name} maxLength={128} autoComplete="off" onChange={(e) => setName(e.target.value)} />
+      {msg && <p className="u2-msg" role="alert">{msg}</p>}
+      <button type="submit" className="p4-btnp p5-rgo" disabled={busy}>{busy ? '연결하는 중…' : '연결하기'}</button>
+    </form>
+  </RegFrame>;
   return <section className={`proto pv u2 u22${light ? ' light' : ''}`} aria-label="새 로봇 추가" data-pair="name">
     <div className="bgcam" />
     <div className="g dk top"><button type="button" className="bk" aria-label="닫기" onClick={close}>{BACK}</button><b>로봇 연결</b><Steps n={2} /></div>
@@ -85,6 +107,28 @@ const gaitName = (g?: string | null) => GAITS.find((x) => x.g === g)?.name;
 /** 완료(u2_3): 등록 안내(data-pair-done) · 지도 스캔(ScanStart 그대로) · 내 로봇 보기 · 오른쪽 여섯 줄 = confirm 답(없는 값은 «미확인») */
 export function PairDone({ name, again, robot, user, scan, toMine, close, fromOffer }: { fromOffer?: boolean; name: string; again: boolean; robot: Robot; user?: User; scan: () => void; toMine: () => void; close: () => void }) {
   const light = useTheme()[1], gait = gaitName(robot.defaultGait);
+  // 5 판 = 승인 모바일 판 done(팀장 12/03 13:30 7번 「스캔 단추 글 넘침」): 왼 판 = 체크 · 제목 · 설명, 아래 「이 현장 지도 스캔하기」 · 「내 로봇 보기」 를 판 너비로 세로 · 오른 판 = 여섯 줄
+  if (PHONE_V4.on) return <RegFrame at={4} back={close} label="새 로봇 추가" pair="done" two>
+    <div className="p5-pane p5-rdone" data-pair-card="done">
+      <span className="p4-rdok"><P4Icon s={24}>{P4I.check}</P4Icon></span>
+      <div role="status" data-pair-done>
+        <b className="p4-rdh">{again ? `${name} · 기존 로봇에 다시 연결했습니다.` : `${name}${eulReul(name)} 연결했습니다`}</b>
+        <div className="p4-mu p4-small b">{again ? '옛 연결 키는 폐기됐고, 진행 중이던 조종은 정지·잠금됐습니다. ' : ''}{fromOffer ? '관제 화면 로봇 목록에도 추가되었습니다.' : '로봇이 연결되면 내 로봇에서 조종권을 잡으세요.'}</div>
+      </div>
+      <div className="p5-rdb">
+        {user && <ScanStart user={user} robots={[robot]} label="이 현장 지도 스캔하기" start={scan} look={{ cls: 'p4-btnl p5-rscan', noCls: 'p4-mu p4-small u2-no', icon: <P4Icon s={16}>{P4I.scan}</P4Icon> }} />}
+        <button type="button" className="p4-btnp p5-rgo" onClick={toMine}>내 로봇 보기</button>
+      </div>
+    </div>
+    <div className="p5-pane p5-rkv kv2" data-pair-card="robot" aria-label="연결한 로봇">
+      <Row id="site" ic={IC.site} k="현장" v={NO_VALUE} />
+      <Row id="server" ic={IC.server} k="서버" v={robot.online ? '연결됨' : '아직 연결 전'} em={robot.online || fromOffer ? '' : '로봇 연결 뒤'} />
+      <Row id="robot" ic={IC.robot} k="로봇" v={robot.status ? STATUS_NAME[robot.status] : NO_VALUE} />
+      <Row id="mode" ic={IC.mode} k="모드" v={gait ? `${gait} Mode` : NO_VALUE} />
+      <Row id="battery" ic={IC.battery} k="배터리" v={robot.battery != null ? `${batPct(robot.battery)} %` : NO_VALUE} />
+      <Row id="owner" ic={IC.owner} k="담당" v={ownerName(robot)} em={user && robot.owner === user.id ? '연결한 사람' : ''} />
+    </div>
+  </RegFrame>;
   return <section className={`proto pv u2 u23${light ? ' light' : ''}`} aria-label="새 로봇 추가" data-pair="done">
     <div className="bgmap" />
     <div className="g top"><button type="button" className="bk" aria-label="닫기" onClick={close}>{BACK}</button><b>로봇 연결</b><Steps n={3} /></div>
@@ -114,6 +158,9 @@ export function PairDone({ name, again, robot, user, scan, toMine, close, fromOf
 /** 순서 점검(u2_4) 틀: 위 줄(‹ 제목) · 왼쪽 막힘 칸(빨간 ! · 제목 · 설명 · 다시 점검) · 오른쪽 단계 줄(시안 .chk). 로봇 연결 중 서버 무응답(phone-offer)과 로봇 순서 점검(PhoneCheck)이 같이 쓴다 */
 export function CheckScreen({ title, head, sub, rows, again, back, steps, children }: { title: string; head: string; sub: string; rows: ChkRow[]; again: () => void; back: () => void; steps?: number; children?: ReactNode }) {
   const light = useTheme()[1];
+  if (PHONE_V4.on && steps != null) return <RegFrame at={steps === 1 ? 1 : steps} back={back} label={title} pair="check">
+    <RegBlocked head={head} sub={sub} rows={rows} action={<button type="button" className="p4-btnp" onClick={again}>다시 점검</button>}>{children}</RegBlocked>
+  </RegFrame>;
   return <section className={`proto pv u2 u24${light ? ' light' : ''}`} aria-label={title} data-pair="check">
     <div className="bgmap" />
     <div className="g top"><button type="button" className="bk" aria-label="닫기" onClick={back}>{BACK}</button><b>{title}</b>{steps != null && <Steps n={steps} />}</div>

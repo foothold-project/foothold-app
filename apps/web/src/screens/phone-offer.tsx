@@ -2,13 +2,15 @@
  *  마크업은 시안 body 를 옮긴 것(태그 · class · 순서 · 인라인 style 그대로), 단추 div 는 button. 앱 머리줄은 이 화면에서 숨긴다(u2.app.css).
  *  Wi-Fi 설정은 입력 기기에서 직접 QR 로 조립한다. Wi-Fi 없이 연결할 때는 기존 QR 과 6 자리 흐름을 쓴다.
  *  30 초 안내(u14_1) = 오른쪽 칸 자리를 바꾼다. 서버 무응답 10 초 = u2_4 꼴(폰은 연결 표시 · 서버 응답 없음), 폰 오프라인 = u2_5 꼴 */
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { PairingClaimed, PairingOffered, RobotSummary } from '../../../contracts/ts';
 import { api, ApiFail } from '../api';
 import { useTheme } from '../theme';
 import { BACK, CheckScreen, Chk, Steps, type ChkRow } from './phonepair';
 import { qrGraphic, WifiStep } from './u2/wifi-step';
 import './phone-offer.css';
+import { PHONE_V4 } from '../menu';
+import { RegBlocked, RegFrame } from './phonev4reg';
 
 const RETRY_MS = 1000;
 /** 음성 안내 한 줄(W101 · 팀장 11/30 18:59): 로봇이 이 말을 들으면 QR 읽기 대기로 간다 */
@@ -108,6 +110,30 @@ function Howto({ waiting, claim }: { waiting: boolean; claim: (code: string) => 
   </div>;
 }
 
+/** 5 판 등록 2 단계 = 승인 모바일 판 show(sian-1202/wifi-phone index-v4 · 팀장 12/02 14:52 확인 · 12/03 13:30 5 · 8번 「QR 크게 · 승인 시안 그대로」).
+ *  왼쪽 = 흰 유리 판 가운데 큰 QR · 남은 시간, 오른쪽 = ① 현장 Wi-Fi · ② 비추기 그림(ConnectArt) + 기다림 글 · 6 자리. PC 실기 로봇 추가(link-flow)와 같은 칸 · 같은 글 */
+export function QrPane({ art, label, left, children }: { art: { size: number; path: string } | null; label: string; left?: string; children?: ReactNode }) {
+  return <div className="p5-pane p5-qrpane u2-qr" data-p5-qr>
+    {art && <><div className="p5-qr"><svg className="u2-qr-code" role="img" aria-label={label} viewBox={`0 0 ${art.size} ${art.size}`} shapeRendering="crispEdges">
+      <rect width={art.size} height={art.size} fill="white" /><path d={art.path} fill="#1f2421" /></svg></div>
+      {left && <p className="p5-qrt" data-u2-left>{left}</p>}</>}
+    {children}
+  </div>;
+}
+export const NO_WIFI = 'Wi-Fi 없이 (유선 · 이미 연결)';
+export function ShowPane({ ssid, status, detail, live, claim, head }: { ssid?: string | null; status: string; detail?: string; live: boolean; claim?: (code: string) => Promise<string>; head?: string }) {
+  return <div className="p5-pane p5-showpane" data-pair-steps-card>
+    {head && <div className="p5-panehead">{head}</div>}
+    {ssid !== undefined && <><div className="p5-stp"><i>1</i>현장 Wi-Fi</div>
+      <div className="p5-field"><Ic s={17}>{WIFI}</Ic><span translate="no">{ssid ?? NO_WIFI}</span></div></>}
+    <div className={`p5-stp${ssid !== undefined ? ' p5-stp2' : ''}`}><i>{ssid !== undefined ? 2 : 1}</i>폰 화면을 로봇 얼굴 카메라에 비추기</div>
+    <div className={`p5-cam${live ? '' : ' idle'}`} data-p5-code-art><ConnectArt still={!live} />
+      <div className="p5-camt" role="status">{live && <i className="p4-spin" aria-hidden="true" />}<span><b>{status}</b>{detail && <small>{detail}</small>}</span></div></div>
+    {claim && <div className="p5-code"><Digits claim={claim} /></div>}
+  </div>;
+}
+const mmss = (n: number) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')} 남음 · 한 번만 씀`;
+
 /** 시안 u14_1 .qf: 30 초 동안 못 읽음 · 오른쪽 칸 자리 */
 function QrFail({ again, wait }: { again: () => void; wait: () => void }) {
   return <section className="qf" role="dialog" aria-label="연결 QR 읽기 안내" data-qr-fail>
@@ -126,6 +152,10 @@ function QrFail({ again, wait }: { again: () => void; wait: () => void }) {
 function NetBlocked({ again, back }: { again: () => void; back: () => void }) {
   const light = useTheme()[1], [hot, setHot] = useState(false);
   const rows: ChkRow[] = [{ key: 'phone', name: '폰 네트워크', state: 'bad', note: '연결 없음' }, { key: 'login', name: 'Wi-Fi 로그인', state: 'wait', note: '확인 못 함' }, { key: 'server', name: '서버', state: 'wait', note: '확인 못 함' }];
+  if (PHONE_V4.on) return <RegFrame at={0} back={back} label="로봇 연결" pair="network">
+    <RegBlocked head="폰의 네트워크 연결을 확인하세요" sub={hot ? '폰 설정에서 개인용 핫스팟을 켠 뒤 다시 점검을 누르세요.' : '폰이 네트워크에 연결되어 있지 않아 서버에 닿지 않습니다.'} rows={rows}
+      action={<button type="button" className="p4-btnp" onClick={hot ? again : () => setHot(true)} data-hotspot={hot ? 'again' : 'show'}>{hot ? '다시 점검' : '핫스팟으로 바꾸기'}</button>} />
+  </RegFrame>;
   return <section className={`proto pv u2 u2-offer u25${light ? ' light' : ''}`} aria-label="로봇 연결" data-pair="network">
     <div className="bgcam" />
     <div className="g dk top"><button type="button" className="bk" aria-label="닫기" onClick={back}>{BACK}</button><b>로봇 연결</b><Steps n={1} /></div>
@@ -151,6 +181,7 @@ export function PhonePairOffer({ close, claim, ready, cancel }: {
   const [message, setMessage] = useState('');
   const [clock, setClock] = useState(Date.now);
   const [wired, setWired] = useState(false);
+  const [wifiPhase, setWifiPhase] = useState('form');
   const notify = useRef(ready);
   notify.current = ready;
   const code = offer?.code;
@@ -223,15 +254,16 @@ export function PhonePairOffer({ close, claim, ready, cancel }: {
     return () => { abort(); clearTimeout(timer); clearInterval(tick); cancel?.removeEventListener('abort', abort); };
   }, [generation, cancel, wired]);
 
+  const wifi = <WifiStep phone cancel={cancel} skip={() => setWired(true)} onPhase={setWifiPhase} linked={(status) => {
+    if (!status.pairing_id || !status.robot_serial) throw new Error();
+    notify.current({ pairing_id: status.pairing_id, robot_serial: status.robot_serial, expires_at: status.expires_at });
+  }} />;
+  if (!wired && PHONE_V4.on) return <RegFrame at={['waiting', 'switching', 'joined'].includes(wifiPhase) ? 1 : 0} back={close} label="로봇 연결" pair="wifi" two>
+    <div className="p4-rwifi">{wifi}</div></RegFrame>;
   if (!wired) return <section className={`proto pv u2 u2-offer${light ? ' light' : ''}`} aria-label="로봇 연결" data-pair="wifi">
     <div className="bgcam" />
     <div className="g dk top"><button className="bk" type="button" aria-label="닫기" onClick={close}>{BACK}</button><b>로봇 연결</b><Steps n={1} /></div>
-    <div className="wifi-phone">
-      <WifiStep phone cancel={cancel} skip={() => setWired(true)} linked={(status) => {
-        if (!status.pairing_id || !status.robot_serial) throw new Error();
-        notify.current({ pairing_id: status.pairing_id, robot_serial: status.robot_serial, expires_at: status.expires_at });
-      }} />
-    </div>
+    <div className="wifi-phone">{wifi}</div>
   </section>;
 
   if (stage === 'network') return <NetBlocked again={retry} back={close} />;
@@ -241,6 +273,16 @@ export function PhonePairOffer({ close, claim, ready, cancel }: {
     rows={[{ key: 'phone', name: '폰 네트워크', state: 'ok', note: '연결 표시' }, { key: 'server', name: '서버', state: 'bad', note: '응답 없음' },
       ...['에이전트', '걷기 정책', '몸통', '센서', '배터리 · 관절'].map((name): ChkRow => ({ key: name, name, state: 'wait' }))]} />;
   const waiting = stage === 'waiting' && graphic;
+  const left = (end: boolean) => <>
+    {stage === 'start' && <p className="u2-say" role="status">연결 QR을 받는 중…</p>}
+    {stage === 'expired' && <p className="u2-say" role="status">연결 QR이 만료됐습니다.</p>}
+    {stage === 'failed' && <p className="u2-say" role="alert">{message || '이 QR의 연결이 끝났습니다.'}</p>}
+    {end && <button type="button" className="u2-again" onClick={retry}>새 QR 받기</button>}</>;
+  if (PHONE_V4.on) return <RegFrame at={1} back={close} label="로봇 연결" pair={stage} two>
+    <QrPane art={waiting || null} label="로봇 연결 QR" left={waiting ? mmss(remaining) : undefined}>{left(stage === 'expired' || stage === 'failed')}</QrPane>
+    {waiting && elapsed ? <div className="p5-pane"><QrFail again={retry} wait={() => setElapsed(false)} /></div>
+      : <ShowPane ssid={null} live={!!waiting} status={waiting ? '인식 기다리는 중' : stage === 'start' ? '연결 QR 을 받는 중' : '새 QR 을 받은 뒤 비춥니다'} detail={waiting ? '읽히면 다음으로' : undefined} claim={waiting ? claim : undefined} />}
+  </RegFrame>;
   return <section className={`proto pv u2 u2-offer${light ? ' light' : ''}`} aria-label="로봇 연결" data-pair={stage}>
     <div className="bgcam" />
     <div className="g dk top"><button className="bk" type="button" aria-label="닫기" onClick={close}>{BACK}</button><b>로봇 연결</b><Steps n={1} /></div>
@@ -289,6 +331,12 @@ export function PhoneSentQr({ offer, close, paired, cancel }: { offer: PairingOf
     return () => { abort(); clearTimeout(timer); clearInterval(tick); cancel?.removeEventListener('abort', abort); };
   }, [offer.offer_id, cancel]);
   const ended = state === 'ENDED' || remaining === 0;
+  if (PHONE_V4.on) return <RegFrame at={1} back={close} label="로봇 연결" pair="sent" attrs={{ 'data-sent-state': ended ? 'ended' : state.toLowerCase() }} two>
+    <QrPane art={art && !ended ? art : null} label="로봇 등록 QR" left={art && !ended ? mmss(remaining) : undefined}>
+      {(!art || ended) && <p className="u2-say" role="status">QR 시간이 지났습니다. PC 에서 새 QR 을 보내 주세요.</p>}</QrPane>
+    <ShowPane head="PC 에서 보낸 등록 QR" live={!ended && state !== 'READ'} status={ended ? 'QR 시간이 지났습니다' : state === 'READ' ? '로봇이 읽었습니다' : '로봇이 읽기를 기다리는 중'}
+      detail={state === 'READ' && !ended ? 'PC 에서 등록을 마치는 중' : undefined} />
+  </RegFrame>;
   return <section className={`proto pv u2 u2-offer${light ? ' light' : ''}`} aria-label="로봇 연결" data-pair="sent" data-sent-state={ended ? 'ended' : state.toLowerCase()}>
     <div className="bgcam" />
     <div className="g dk top"><button className="bk" type="button" aria-label="닫기" onClick={close}>{BACK}</button><b>로봇 연결</b><Steps n={1} /></div>

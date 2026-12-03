@@ -59,3 +59,4 @@ import './screens/pushSettings.css';
 import './screens/rotatehint.css';   // W45 폰 세로 덮개(폰 로그인 session.tsx 도 rotatehint.tsx 로 같은 css)
 import './stopcard.css';   // W59 정지 알림 카드(로봇 탭 · 머리 띠 · 폰 조종 안내 칸)
 import './screens/pageturn.css';
+import './screens/phonev4.css';   // 폰 흐름 4 판(홈 · 대시보드 · 점검 · 등록 · 기록 · 설정 · 조종 덧칠)

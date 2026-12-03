@@ -37,7 +37,7 @@
    자리는 조종 화면 것을 피한다: 작은 지도 = 왼쪽 조이스틱 위, 진행 줄 = 시안 좌우 값 그대로 · 아래 단추 줄(.dv-sheets 44 + 12) 위, 상태 한 줄 = 진행 줄 위,
    시작 · 취소 확인 칸 = 진행 줄 자리에 낮게(위 상태 줄 · 보기 단추를 덮지 않게) */
 .proto.pv.u142.u142-over{position:absolute;inset:0;width:auto;height:auto;flex:none;background:transparent;pointer-events:none;z-index:1}
-.u142-over :is(.sm,.sp,.dlg){pointer-events:auto}
+.u142-over :is(.sm,.sp,.dlg,.p4-isle){pointer-events:auto}   /* .p4-isle = 폰 4 판 스캔 저장 섬(닫기 · Codex 12/03 P2) */
 .u142-over .scrim{pointer-events:none}
 .u142-over .sm{top:auto;bottom:104px;width:140px;height:96px}
 .u142-over .sp{bottom:64px}

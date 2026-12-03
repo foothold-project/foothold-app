@@ -48,6 +48,10 @@ const dupOf = (d: unknown): DupInspect | undefined => {
   return x && typeof x.last_ended_at === 'string' && typeof x.allowed_at === 'string' && typeof x.dup_inspect_min === 'number' ? x as DupInspect : undefined;
 };
 export type Revoked = { robot: string; reason: ScreenSubscriptionRevoked['reason']; n: number };
+/** STOP 을 보낸 뒤 이 STOP 의 새 세대 보고(stop_gen > g0) 전(RV-426 ②) · 거절된 STOP · 그 뒤 새 조종권은 제외. 이 동안 이동 0 · 동작 없음 */
+/** 전달 실패(delivered=false) STOP 은 로봇에 닿지 않아 새 세대 보고가 오지 않는다 · 기다리지 않음(로봇 보고 latched 를 따름 · Codex 12/03 r2 P2: 같은 세대 unlock 뒤 동작이 막히던 것) */
+export const stopPending = (l: Pick<Live, 'stop' | 'rev' | 'state'>) => { const s = l.stop; return !!s && s.phase !== 'failed' && s.delivered !== false && s.rev === l.rev && (l.state?.stop_gen ?? -1) <= s.g0; };
+export const STOP_PENDING_ACT = '정지 확인을 기다리는 중입니다. 확인된 뒤 조종 시작으로 이어 가세요.';
 export type Live = {
   state: ScreenState | null;
   stateAt: number;
@@ -654,6 +658,7 @@ function onState(s: ScreenState) {
   const q = l.runReq, rr = s.run_result;
   const runReq = q?.held && q.phase === 'sent' && s.run?.run_id === q.run_id && s.run.status === 'PAUSED' ? { ...q, phase: 'done' as const }
     : q && rr && rr.request_id === q.id && q.phase !== 'rejected' ? { ...q, phase: rr.status === 'SUCCEEDED' ? 'done' as const : 'rejected' as const, code: rr.status === 'SUCCEEDED' ? undefined : rr.code, at: rr.status === 'SUCCEEDED' ? undefined : failStamp() } : q;
+  if (s.latched === true && p?.latched !== true) { mainPump.end(s.robot); sock?.end?.(s.robot); }   // 다른 곳의 STOP 으로 잠김 보고 = 한도로 미뤄 둔 움직임 · 펌프의 지금 값을 버림(잠금이면 명령 없음 · Codex 12/03 P1)
   set(s.robot, { ...(s.remote_held === false ? { remote: false } : {}), state: s, stateAt: now(), neutral: s.latched === false && l.neutral && s.stop_gen === p?.stop_gen, stop, runReq });   // 잠기면·잠김 보고 없이 세대만 올라도 해제 뒤 새 중립부터
 }
 
@@ -979,6 +984,7 @@ export const rt = {
   action(id: string, action: ScreenAction['action'], params: ScreenAction['params'], confirmed: boolean, done: (why: string | null, id?: string) => void) {
     const l = get(id);
     if (!l.lease || link.at !== 'open') return done('조종권과 서버 연결을 확인하세요.');
+    if (stopPending(l)) return done(STOP_PENDING_ACT);   // STOP 을 누른 뒤 이 STOP 의 보고 전 = 동작 보내지 않음(Codex 12/03 재검증 P1 · 이동 0 과 같은 표지)
     // Results can outlive a page reload; action IDs must not restart at 1.
     send({ t: 'action', robot: id, lease_id: l.lease, action, params, confirmed }, (r) => done(r.ok ? null : sitSay(id, r.error) ?? ((r.error && ACT_TEXT[r.error.code]) || say(r.error)), r.id), crypto.randomUUID());
   },
@@ -1033,7 +1039,7 @@ export const rt = {
     if (hiddenPage()) return leave(id);
     let axes = [fx, fy, fw];
     // STOP 을 보낸 뒤 이 STOP 의 새 세대 보고(stop_gen > g0 — 잠김이든 해제든)가 오기 전에는 0(RV-426 ②). 거절된 STOP·그 뒤 새로 받은 조종권은 기다리지 않음
-    const stopping = !!s && s.phase !== 'failed' && s.rev === l.rev && (l.state?.stop_gen ?? -1) <= s.g0;
+    const stopping = stopPending(l);
     if (l.busy === 'give' || l.state?.latched !== false || stopping) axes = [0, 0, 0];
     // 앞 세대 입력이 없으면 중립으로 본다 — 해제 직후 첫 틱 전에 새로 누른 입력도 바로 인정(RV-426 ⑧)
     else if (!l.neutral) { if (stale) axes = [0, 0, 0]; else set(id, { neutral: true }); }

@@ -21,6 +21,8 @@ import { CLIP_EXPIRED, clipEvent, fail, mediaExpired, playable, reason } from '.
 import { RunReport } from './runreport';
 import { JointReplay } from './simhistory';
 import { GAITS } from '../gait';
+import { PHONE_V4 } from '../menu';
+import { P4Head } from './phonev4';
 /** #19: 「사람 · 계정」 을 한 글로 이으면 영어 사전이 통째로 못 찾아 한국어로 남음 → 칸마다 따로(각각 번역) */
 const dots = (xs: (string | null | undefined)[]) => xs.filter((x): x is string => !!x).flatMap((x, i) => (i ? [' · ', <span key={i}>{x}</span>] : [<span key={i}>{x}</span>]));
 
@@ -105,6 +107,30 @@ export function PhoneHistory(c: HistoryCtx) {
   const [runOf, setRunOf] = useState<{ id: string; from: HTMLElement } | null>(null);
   const g2 = light ? 'g' : 'g dk';   // 어둠 테마 = 어둠 유리(ui.pv.css .g.dk) · 시안 u3_3 은 밝은 판뿐이라 시안 밖
   const count = (k: Grade) => `${k ? all.items.filter((e) => e.severity === k).length : all.items.length}${all.next ? '+' : ''}`;
+  // 4 판(시안 hist): 한 페이지 · 머리줄 오른쪽 등급 칸 · 왼쪽 목록 372 px · 오른쪽 고른 기록. 값 · 요청은 위와 같다
+  if (PHONE_V4.on) return <section className={`p4 p4-hist${light ? ' L' : ' D'}`} aria-label="기록" data-u33>
+    <P4Head back={() => c.go('home')} label="홈으로" title={<h1>기록</h1>} right={<div className="p4-seg" role="group" aria-label="등급">{SEG.map(([k, name, dot]) =>
+      <button key={name} type="button" className={g === k ? 'on' : undefined} aria-pressed={g === k} onClick={() => setG(k)}>{dot && g === k && <i style={{ background: dot }} />}{name}<small>{all.busy ? '' : count(k)}</small></button>)}</div>} />
+    <div className="p4-body p4-split">
+      <div className="p4-hl" aria-label="사건">
+        {ev.items.map((e) => { const t = toneOf(e), on = e.id === shown?.id, who = n.robot(e), fresh = unread.has(e.id);
+          return <button key={e.id} type="button" className={`p4-hr${on ? ' on' : ''}`} aria-pressed={on} data-tile data-tone={t} onClick={() => setPick(e.id)}>
+            <span className={`p4-tag p4-sev ${t}`}>{sevOf(e)[2]}</span>
+            <div className="p4-hrt"><b data-tile-title>{titleOf(e, who)}</b><small data-tile-sub>{dots([who, n.who(e), modeOf(e)]).length ? dots([who, n.who(e), modeOf(e)]) : KIND_NAME[e.category] ?? '기타'}</small></div>
+            {fresh && <i className="p4-new" role="img" aria-label="안 읽음" data-tile-new />}
+            <span className="p4-mu p4-small b" data-tile-time>{clock(e)}</span></button>; })}
+        {ev.busy && !down && <p className="u33-say" role="status">기록을 불러오는 중…</p>}
+        {ev.err && !down && <p className="u33-say" role="alert">기록을 받지 못했습니다. {why(ev.err)}</p>}
+        {!ev.busy && (ev.next || (ev.err && !down)) && <button type="button" className="p4-btns u33-more" disabled={down} onClick={ev.more}>{ev.err && !down ? '다시 시도' : '더 보기'}</button>}
+      </div>
+      <div className="p4-vl" />
+      <div className="p4-hd2 det" aria-label={shown && shown.id === focused?.id ? '알림에서 연 기록' : '고른 알림'}>
+        {shown ? <Picked key={shown.id} e={shown} who={n.robot(shown)} by={n.user(shown)} to={sentTo(shown, c)} cancel={c.cancel} run={(id, from) => setRunOf({ id, from })} map={(id) => c.go('drive', id)} />
+          : focusErr && !down ? <div className="ln" role="alert">{focusErr}</div> : null}
+      </div>
+    </div>
+    {runOf && <RunReport key={runOf.id} id={runOf.id} cancel={c.cancel} close={() => { runOf.from.focus(); setRunOf(null); }} />}
+  </section>;
   return <div className={`proto pv u33${light ? ' light' : ''}`} aria-label="기록" data-u33>
     <div className="bg" />
     <div className={`${g2} top`}><button type="button" className="bk" aria-label="조종 화면으로" onClick={() => c.go('drive')}><Ic s={18}><path d="M15 6l-6 6 6 6" /></Ic></button><b style={{ fontSize: '15px', fontWeight: 800 }}>알림</b></div>

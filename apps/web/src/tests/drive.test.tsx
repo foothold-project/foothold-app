@@ -9,7 +9,7 @@ import type { ScreenState } from '../../../contracts/ts';
 import { App, BELL_GONE, BELL_HELD, PHONE_Q, PHONE_STOP_NOW, phoneBellRoute } from '../App';
 import { ROBOTS, USERS, phoneList, type Robot } from './fixtures';
 import { fleetNames, fleetRow } from './fleetRow';
-import { PHONE_HOME, tabFromHash } from '../menu';
+import { PHONE_HOME, PHONE_V4, tabFromHash } from '../menu';
 import { api, onAuthLost as setAuthLost } from '../api';
 import { CHIEF_NO_TAKE, COOLDOWN_S, FAIL_TEXT, GRANT_TEXT, FREE_TEXT, REQUEST_S, SITTING_TEXT, STOP_HTTP_MS, STOP_WS_MS, rt } from '../rt';
 import { BODY_FAULT, IDENTITY_FAULT_LABEL, MEDIA_FAULT, simMedia } from '../drivemedia';
@@ -22,7 +22,7 @@ import { applyLang, setLang } from '../lang';
 import { COMBO_BLOCK, MAX_TURN_RATE, SIDE_BLOCK, axesOf, stopLine } from '../serverdrive';
 import { simTune } from '../phone';
 import { applyVoice, heard, voiceAt, voiceAxes, VOICE_STALE } from '../voice';
-import { CAP_BLOCK, DEMO_RULE, REAL_STICK, REAL_WAIT, REAL_WAIT_PILL } from '../drive';
+import { CAP_BLOCK, DEMO_RULE, REAL_STICK, REAL_WAIT, REAL_WAIT_PILL, v4Back } from '../drive';
 import { scanAfterOpen } from '../screens/scanentry';
 import { BELL_MS } from '../screens/history';
 import { NEED_NEUTRAL } from '../serverdrive';
@@ -2880,6 +2880,18 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     expect($('.u1-chip .u1-st')!.textContent).toBe('일시정지됨');   // 잠금이 풀리면 임무 글로
   });
 
+  it('폰 5 판(팀장 12/03 12:07 1번): 4 판 흐름에서도 임무 중 · 조종 전이면 임무 지도(시안 u1_1) · 왼쪽 시점 열 · 임무 카드 · 작은 카메라 칸 없음', async () => {
+    PHONE_V4.on = true; onTestFinished(() => { PHONE_V4.on = false; });
+    apis();
+    mount(true, 'u-park', '#/drive/r7', ROBOTS.map((r) => (r.id === 'r7' ? { ...r, mission: '공정 순찰 A' } : r))); serve(PARK, 'r7');
+    recv(lease('r7', { id: null, name: '', type: 'RUN' })); act(() => push('r7', { run: RUN, latched: false } as never));
+    await act(async () => {}); await act(async () => {});
+    expect($('.u1d')!.hasAttribute('data-map-big')).toBe(true);
+    expect($('.u1d [data-u1-bigmap]')).not.toBeNull();
+    expect($('.u1d .u1-vcol')).not.toBeNull();
+    expect($('.u1d .u1-mission b')!.textContent).toBe('공정 순찰 A');
+    expect($('.u1d .p4-sub')).toBeNull();
+  });
   it('위 띠: 임무 화면이면 「시나리오 실행 중」 u1-who 띠는 숨김(칩 · 카드가 대신) · dv-run 「멈추려면 STOP」 은 그대로 · 잠기면 칩에 잠금 글', async () => {
     apis();
     mount(true, 'u-park', '#/drive/r7', ROBOTS.map((r) => (r.id === 'r7' ? { ...r, mission: '공정 순찰 A' } : r))); serve(PARK, 'r7');
@@ -3124,6 +3136,16 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     expect(w.of('run.control')).toMatchObject([{ op: 'resume', run_id: 'run-2', robot: 'r7' }]);
     act(() => push('r7', { run: RUN } as never));
     expect($('[data-u1-runctl] button')!.textContent).toBe('일시정지');
+  });
+  it('팀장 12/03 13:30 4번: 멈춘 임무 띠 「다음 지점」 = PC gotoGo 와 같은 run.control resume + resume_from(step + 1)', async () => {
+    apis();
+    mount(true, 'u-park', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: true } : r))); serve(PARK, 'r7');
+    click(btn('조종'));
+    act(() => push('r7', { run: { ...RUN, status: 'PAUSED' } } as never));
+    expect($('[data-u1-goto=next]')).toBeNull();   // 정지 확인 전 = 까닭 글만
+    unlock(); tick(100);
+    click($('[data-u1-goto=next]')!);
+    expect(w.of('run.control')).toMatchObject([{ op: 'resume', run_id: 'run-2', robot: 'r7', resume_from: RUN.step + 1 }]);
   });
   it('실기는 내 조종권이어도 띠에 단추 없이 까닭(RunCtl 과 같음)', async () => {
     apis();
@@ -5253,4 +5275,139 @@ it('W94 u3_2 띠 조각 영어(관절 온도 · 관절 이름 · 할 일)', asyn
   expect(en('관절 온도')).toBe('Joint temperature');
   expect(en('앞 왼 종아리')).toBe('Front-left calf');
   expect(en('곧 보호 동작으로 주저앉습니다 · 앉혀서 식히세요')).toBeTruthy();
+});
+
+describe('Codex 12/03 반려(폰 4 판 검증): 잠금 길 STOP · 잠금 중 명령 0 · 뒤로 반납', () => {
+  it('P3 플래그 끔: 동작 일곱 글은 옛 그대로(em 감싸기 없음)', () => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    expect(box.querySelectorAll('.act button').length).toBeGreaterThan(0);
+    expect(box.querySelector('.act button em')).toBeNull();
+  });
+  it('P1 폰 4 판 뒤로: 반납이 거절되면 홈으로 가지 않고 조종 화면 · STOP · 다시 시도가 남음 · 반납되면 홈', () => {
+    PHONE_V4.on = true; onTestFinished(() => { PHONE_V4.on = false; });
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    ready();
+    const auto = w.auto!;
+    w.auto = (m) => { if (m.t === 'lease.release') { w.recv({ t: 'reply', id: m.id, ok: false, error: { code: 'SERVER_BUSY', message: '바쁨' } }); return; } auto(m); };
+    click($('[data-u1-back]')!);
+    expect(w.of('lease.release')).toHaveLength(1);
+    expect(location.hash).toBe('#/drive/r7');
+    expect($('[data-stop]')).not.toBeNull();
+    expect($('[data-end-fail]')).not.toBeNull();
+    w.auto = auto;
+    click([...$('[data-end-fail]')!.querySelectorAll('button')].find((b) => b.textContent === '다시 시도')!);
+    expect(location.hash).toBe('#/home');
+  });
+  it('r2 P2 폰 뒤로: 앞 반납 거절로 남은 값이 있어도 내 조종권 · 반납 대기가 없으면 홈', () => {
+    PHONE_V4.on = true; onTestFinished(() => { PHONE_V4.on = false; v4Back.id = ''; });
+    v4Back.id = 'r7';   // 앞 페이지 수명에서 거절된 반납이 남긴 값(다른 운영자로 다시 연 경우)
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    expect(rt.get('r7').lease).toBeNull();
+    expect(rt.get('r7').releasing).toBeFalsy();
+    click($('[data-u1-back]')!);
+    expect(location.hash).toBe('#/home');
+    expect(v4Back.id).toBe('');
+  });
+  it('재검증 P1 폰 4 판 뒤로 연타: 반납 답을 기다리는 중 · 거절 뒤 다시 눌러도 홈으로 가지 않음 · STOP 남음 · 반납되면 홈', () => {
+    PHONE_V4.on = true; onTestFinished(() => { PHONE_V4.on = false; });
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    ready();
+    const auto = w.auto!;
+    let hold: { id: unknown } | null = null;
+    w.auto = (m) => { if (m.t === 'lease.release') { hold = { id: m.id }; return; } auto(m); };   // 서버가 답을 보류
+    click($('[data-u1-back]')!); click($('[data-u1-back]')!); click($('[data-u1-back]')!);
+    expect(w.of('lease.release')).toHaveLength(1);
+    expect(location.hash).toBe('#/drive/r7');
+    expect($('[data-stop]')).not.toBeNull();
+    recv({ t: 'reply', id: hold!.id, ok: false, error: { code: 'SERVER_BUSY', message: '바쁨' } });   // 늦은 거절
+    click($('[data-u1-back]')!);
+    expect(location.hash).toBe('#/drive/r7');
+    expect($('[data-stop]')).not.toBeNull();
+    w.auto = auto;
+    click([...$('[data-end-fail]')!.querySelectorAll('button')].find((b) => b.textContent === '다시 시도')!);
+    expect(location.hash).toBe('#/home');
+  });
+  it('재검증 P1 STOP 을 누른 뒤 잠금 보고 전: 동작 action 0 · 이동 0', () => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    ready();
+    const auto = w.auto!;
+    w.auto = (m) => { if (m.t === 'stop') return; auto(m); };   // STOP 답 · 잠금 보고를 보류(마지막 상태는 latched:false)
+    key('keydown', 'Space'); key('keyup', 'Space');
+    expect(w.of('stop')).toHaveLength(1);
+    const n = w.of('action').length;
+    click(box.querySelector('.act button[data-act]')!);
+    expect(w.of('action').length).toBe(n);
+    const c = cmds().length;
+    key('keydown', 'KeyW'); tick(300); key('keyup', 'KeyW');
+    expect(cmds().slice(c).filter((m) => (m.axes as number[]).some((v) => v !== 0))).toEqual([]);
+  });
+  it('r2 P2 전달 실패(delivered:false) STOP 뒤 같은 세대 잠금 풀림: 동작 · 이동이 다시 나감', () => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    ready();
+    const auto = w.auto!;
+    w.auto = (m) => { if (m.t === 'stop') { recv({ t: 'reply', id: m.id, ok: true, delivered: false }); return; } auto(m); };   // 서버는 받았으나 에이전트에 못 넣음 · 새 세대 보고 없음
+    key('keydown', 'Space'); key('keyup', 'Space');
+    expect(w.of('stop')).toHaveLength(1);
+    w.auto = auto;
+    act(() => push('r7', { latched: false }));   // 같은 세대 · 풀림 보고
+    const n = w.of('action').length;
+    click(box.querySelector('.act button[data-act]')!);
+    expect(w.of('action').length).toBe(n + 1);
+    const c = cmds().length;
+    key('keydown', 'KeyW'); tick(300); key('keyup', 'KeyW');
+    expect(cmds().slice(c).some((m) => (m.axes as number[]).some((v) => v !== 0))).toBe(true);
+  });
+  it.each(['ame2', 'classic', 'sport', 'start'])('재검증 P2 폰 4 판 모드 목록: %s 고르기 → 확인 → 기존 gait 전송', (g) => {
+    PHONE_V4.on = true; onTestFinished(() => { PHONE_V4.on = false; });
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    ready();
+    const now = g === 'start' ? 'classic' : 'start';
+    act(() => push('r7', { gait: { gait: now, available: ['start', 'ame2', 'classic', 'sport'] } } as never));
+    click($('.u1-mode')!);
+    click($(`[data-u1-gait-pick="${g}"]`)!);
+    const ok = box.querySelector<HTMLElement>('[data-restart-ask] button.dpri, .dlg button.dpri');
+    if (ok) click(ok);
+    expect(w.of('gait').map((m) => m.gait)).toEqual([g]);
+  });
+  it('P1 누워 잠김: STOP 은 숨지 않고 「조종 시작」 은 STOP 위', () => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    ready();
+    act(() => push('r7', { latched: true, stop_gen: (st.r7.stop_gen ?? 0) + 1, posture: { state: 'LYING' } } as never));
+    expect($('[data-u1-rise]')).not.toBeNull();
+    expect($('[data-stop]')!.hasAttribute('data-swap')).toBe(false);
+    expect($('[data-u1-rise]')!.style.bottom).toBe('88px');
+  });
+  it('P1 동작 시트를 연 채 다른 곳 STOP 으로 잠김: 시트가 닫히고 동작을 눌러도 action 0', () => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    ready();
+    click($('[data-u1-acts]')!);
+    expect(box.querySelector('.fh-row[aria-label="동작"]')).not.toBeNull();
+    act(() => push('r7', { latched: true, stop_gen: (st.r7.stop_gen ?? 0) + 1 }));
+    expect(box.querySelector('.fh-row[aria-label="동작"]')).toBeNull();
+    const n = w.of('action').length;
+    click(box.querySelector('.act button[data-act]')!);
+    expect(w.of('action').length).toBe(n);
+  });
+  it.each([0, 7, 14, 21, 28, 35, 42, 49, 56])('P1 이동 중 다른 곳 STOP 으로 잠김 보고(틈 %i ms): 그 뒤 움직임 cmd 0', (off) => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    ready();
+    key('keydown', 'KeyW'); tick(100);
+    expect(lastAxes()).toEqual([1.5, 0, 0]);
+    tick(1500 + off);   // 1 초 16 개 · 60 ms 한도에 걸려 다음 움직임이 미뤄진(예약된) 때를 여러 틈으로
+    const n = cmds().length;
+    act(() => push('r7', { latched: true, stop_gen: (st.r7.stop_gen ?? 0) + 1 }));
+    tick(400);
+    expect(cmds().slice(n).filter((m) => (m.axes as number[]).some((v) => v !== 0))).toEqual([]);
+    key('keyup', 'KeyW');
+  });
 });

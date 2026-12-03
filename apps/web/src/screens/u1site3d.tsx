@@ -1,6 +1,6 @@
 // 폰 임무 바탕 3D(시안 u1_1 로봇 · u1_12 3D · W22 1130): 관제 지도 보기 · 로봇 탭 · 지도 탭과 같은 공장 질감판(proto/site.ts loadSite · 금지 구역 빨강 그물 포함)
 // 위에 로봇 표지(시안 .robot) · 경로(시안 svg .rt) · 다음 지점 이름표(시안 .lbl.nx). 시점 셋(로봇 · 평면 · 3D)은 지금 시점에서 날아감(u5map flight · 컷 없음).
-// 손: 한 손가락 = 옮기기 · 두 손가락 = 돌리기 + 벌려 확대(시안 u1_12 「두 손가락으로 돌리기」) · 마우스 = 끌어 돌리기 · 휠 확대.
+// 손(팀장 12/03 13:30 3번 「가우시안 뷰어 앱처럼」): 3D = 한 손가락 끌기로 돌리기 · 두 손가락 = 벌려 확대 + 옮기기. 평면 = 한 손가락 옮기기(위에서 본 판이 기울지 않게). 마우스 = 끌어 돌리기 · 휠 확대.
 // 현장 판 판정 = 관제 지도 보기(isSiteBoard · 데모 승인 판) · 로봇 탭(factoryFrame)과 같은 규칙. WebGL · 모형이 없으면 fail() → 부르는 쪽이 2D 지도로.
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
@@ -71,7 +71,7 @@ export function MissionSite3D({ v, wps, step, blocked, pose, sight, fail, goalRo
         scene.background = new THREE.Color(k.bg); (scene.fog as THREE.Fog).color.setHex(k.bg); (ground.material as THREE.MeshStandardMaterial).color.setHex(k.bg);
         hemi.color.setHex(k.hemi[0]); hemi.groundColor.setHex(k.hemi[1]); hemi.intensity = k.hemi[2]; sun.intensity = k.sun; gl.toneMappingExposure = k.exp; };
       const ctl = new OrbitControls(cam, canvas);
-      ctl.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE }; ctl.screenSpacePanning = false;
+      ctl.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }; ctl.screenSpacePanning = false;
       ctl.minDistance = 20; ctl.maxDistance = 1500; ctl.maxPolarAngle = 1.45; ctl.enableDamping = true; ctl.dampingFactor = 0.1;
       const aim = (s: SiteShot) => { const t = s.tgt; cam.position.set(t.x + Math.sin(s.az) * Math.cos(s.el) * s.d, Math.sin(s.el) * s.d, t.z + Math.cos(s.az) * Math.cos(s.el) * s.d); ctl.target.copy(t); cam.lookAt(t); };
       let at: Held | null = null, trip: ReturnType<typeof flight> | null = null;
@@ -103,6 +103,7 @@ export function MissionSite3D({ v, wps, step, blocked, pose, sight, fail, goalRo
         const cw = el.clientWidth, ch = el.clientHeight;
         if (cw && ch && (cw !== w || ch !== h)) { w = cw; h = ch; gl.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); }
         tone();
+        ctl.touches.ONE = now.current.sight === 'top' ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;   // 시점이 바뀌면 한 손가락 몫도 바뀜
         const p = me();
         if (p) { const was = at; at = follow(at, p, dt); if (was && !trip) { const dx = at.x - was.x, dz = at.z - was.z; cam.position.x += dx; cam.position.z += dz; ctl.target.x += dx; ctl.target.z += dz; } }
         if (trip) { const s = trip.step(dt); if (s) aim(s); if (trip.done) { trip = null; ctl.enabled = true; } } else ctl.update();
@@ -137,7 +138,7 @@ export function MissionSite3D({ v, wps, step, blocked, pose, sight, fail, goalRo
     return () => { live = false; stop(); };
   }, [v.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   const nx = wps[step];
-  return <div ref={host} className="u1-m3" data-site3d-phone={sight} role="application" aria-label="현장 3D · 한 손가락 옮기기 · 두 손가락 돌리기 · 벌려 확대">
+  return <div ref={host} className="u1-m3" data-site3d-phone={sight} role="application" aria-label={sight === 'top' ? '현장 평면 · 한 손가락 옮기기 · 벌려 확대' : '현장 3D · 한 손가락 돌리기 · 두 손가락 옮기기 · 벌려 확대'}>
     <svg className="rt" aria-hidden="true"><polyline ref={rtDone} className="done" /><polyline ref={rt} />
       {wps.map((x, i) => x.map_version_id === v.id && <circle key={i} ref={(c) => { dots.current[i] = c; }} className={i < step ? 'done' : undefined} r={i < step ? 5 : 5.5} style={{ display: 'none' }} />)}
 </svg>
@@ -149,6 +150,6 @@ export function MissionSite3D({ v, wps, step, blocked, pose, sight, fail, goalRo
     </svg>
     {nx && nx.map_version_id === v.id && <span ref={lbl} className="g lbl nx" data-wp-now data-wp-blocked={blocked ? '' : undefined} style={{ display: 'none' }}><b>{step + 1}</b>{nx.name ?? ''}{!blocked && <em className="up">다음</em>}</span>}
     <div ref={bot} className="robot" style={{ display: 'none' }}><div className="halo" /><div ref={cone} className="cone" /><div className="core" /></div>
-    {sight === '3d' && <div className="g toast" data-two-finger><svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /></svg>두 손가락으로 돌리기</div>}
+    {sight === '3d' && <div className="g toast" data-two-finger><svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /></svg>한 손가락으로 돌리기</div>}
   </div>;
 }

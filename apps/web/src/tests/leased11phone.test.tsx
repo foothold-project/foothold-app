@@ -101,7 +101,7 @@ describe('폰 동작 일곱도 화면이 먼저 막음(lead 06:57 · PC 로봇 �
   });
   it('내 조종 · 엎드림이어도 모두 열림(팀장 12/01 00:09) · 엎드리기 칸 = 일어서기', () => {
     mount(); serve();
-    act(() => { w.recv(leaseA(PARK, 'L1')); push('r7', { posture: { state: 'LYING' } as never }); });
+    act(() => { w.recv(leaseA(PARK, 'L1')); push('r7', { latched: false, posture: { state: 'LYING' } as never }); });   // 잠금 풀린 엎드림(잠금 중 동작은 보내지 않음 · Codex 12/03 P1)
     const by = (n: string) => acts().find((a) => a.dataset.act === n)!;
     expect(by('Sit').getAttribute('aria-disabled')).toBeNull(); expect(by('Sit').title).toBe('');
     expect(by('StandDown').textContent).toContain('일어서기');   // W44: 엎드림의 일어서기 = L2+A 칸 하나(같은 명령 StandUp 칸은 숨김)

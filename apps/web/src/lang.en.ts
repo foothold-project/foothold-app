@@ -570,7 +570,7 @@ export const EN: Record<string, string> = {
   '작게 보기(Esc)': 'Shrink (Esc)', '카메라(마지막 그림)': 'Camera (last frame)', '조종 화면 열기 · 카메라·라이다·조작부': 'Open drive screen · camera · LiDAR · controls', '서버 경유 시험 조종': 'Server-routed test drive',
   '앞+왼쪽 회전 최대': 'Fwd + left turn max', '앞 1.5': 'Fwd 1.5', '앞+오른쪽 회전 최대': 'Fwd + right turn max', '옆 왼쪽 1': 'Side left 1', '뒤 1.5': 'Back 1.5', '옆 오른쪽 1': 'Side right 1', '제자리 왼쪽 최대': 'Turn left max',
   '제자리 오른쪽 최대': 'Turn right max', '실기 · 서버 경유 시험 · 미검증': 'Real · server-routed test · unverified', '시나리오 실행 중': 'Scenario running', '리모컨만': 'Remote only', '안 멈춤': 'Not stopped', '리모컨 조종': 'Remote control',
-  '과열': 'Overheat', '지도 시점': 'Map view', '평면': 'Top', '출입 금지': 'No entry', '두 손가락으로 돌리기': 'Two fingers to rotate', '온도 받지 못함': 'No temperature', '카메라로': 'To camera', '힘 뺌': 'Limp', '엎드린 뒤 다리 힘을 뺐습니다': 'Lay down and relaxed the legs', '리모컨을 놓으면 앱으로 돌아옵니다': 'Release the remote to return to the app', '지도 스캔용': 'For map scan', '일어섭니다': 'Stands up', '임무가 조종권을 쥐고 있을 때 일시정지할 수 있습니다.': 'You can pause while the mission holds control.', '현장 3D · 한 손가락 옮기기 · 두 손가락 돌리기 · 벌려 확대': 'Site 3D · one finger to move · two fingers to rotate · pinch to zoom', '로봇 상태': 'Robot status', "연결 때 받음": "Received on pairing", '속도': 'Speed', '지연': 'Latency', '걷기': 'Walk', '관절': 'Joints', '최고': 'Max',
+  '과열': 'Overheat', '지도 시점': 'Map view', '평면': 'Top', '출입 금지': 'No entry', '한 손가락으로 돌리기': 'Drag with one finger to rotate', '온도 받지 못함': 'No temperature', '카메라로': 'To camera', '힘 뺌': 'Limp', '엎드린 뒤 다리 힘을 뺐습니다': 'Lay down and relaxed the legs', '리모컨을 놓으면 앱으로 돌아옵니다': 'Release the remote to return to the app', '지도 스캔용': 'For map scan', '일어섭니다': 'Stands up', '임무가 조종권을 쥐고 있을 때 일시정지할 수 있습니다.': 'You can pause while the mission holds control.', '현장 3D · 한 손가락 돌리기 · 두 손가락 옮기기 · 벌려 확대': 'Site 3D · one finger to rotate · two fingers to move · pinch to zoom', '현장 평면 · 한 손가락 옮기기 · 벌려 확대': 'Site top view · one finger to move · pinch to zoom', '로봇 상태': 'Robot status', "연결 때 받음": "Received on pairing", '속도': 'Speed', '지연': 'Latency', '걷기': 'Walk', '관절': 'Joints', '최고': 'Max',
   '영상 크게': 'Enlarge video', '지도 크게': 'Enlarge map', '회전': 'Turn', '동작': 'Actions',
   '지금 모드는 모릅니다.': 'Current mode unknown.', '바꾸는 동안 약 1 초 조종할 수 없습니다. 로봇이 멈춘 상태에서만 바뀝니다.': 'Driving pauses about 1 s while switching. Only switches when the robot is stopped.',
   '조종권을 받은 뒤 바꿉니다.': 'Take control first, then change it.', '실기는 아직 화면에서 임무를 이어 갈 수 없습니다 · 멈추려면 STOP.': 'A real robot cannot resume the mission from the screen yet · press STOP to stop.', '「다시 시작」 뒤 이어 갈 수 있습니다.': 'You can resume after Restart.',
@@ -1803,6 +1803,40 @@ export const EN: Record<string, string> = {
   '조종 시작으로 풀기': 'Start driving to release', '목표 값 이상': 'Bad goal output', '실시간 보기 멈춤': 'Live view paused', '원본 녹화는 계속': 'Raw recording continues',
   '길 없음': 'No path', '위치 모름': 'Position unknown', '조종권 바뀜': 'Control changed', '목표 값 이상 · 멈춤': 'Bad goal output · stopped', '연결 끊김 · 목표 멈춤': 'Link lost · goal stopped', '목표 멈춤': 'Goal stopped',
   '로봇 연결 끊김 · 다시 연결 중': 'Robot disconnected · reconnecting', '실시간 보기 멈춤 · 원본 녹화는 계속': 'Live view paused · raw recording continues',
+  // 폰 4 판(phone-flow-v4 · 12/03 mai 반려 「영어판 문구는 이번에 같이」)
+  '정지 확인을 기다리는 중입니다. 확인된 뒤 조종 시작으로 이어 가세요.': 'Waiting for the stop to be confirmed. Then press Start driving to continue.',
+  '앞에 장애물이 있어 경로가 막혔습니다. 조종해서 돌아가 주세요.': 'An obstacle ahead is blocking the route. Drive around it.',
+  '이 로봇은 서버를 거친 조종이 꺼져 있습니다. 리모컨으로 조종하세요.': 'Driving through the server is off for this robot. Use the remote.',
+  '로봇 등록': 'Register robot',
+  '출발 전 점검 뒤': 'After the pre-start check',
+  '지금 고른 로봇': 'Selected robot',
+  '연결 확인': 'Check connection',
+  '순서': 'Steps',
+  '현장 Wi-Fi 넣기': 'Enter site Wi-Fi',
+  'QR 에 실을 망': 'Network to put in the QR',
+  'QR 을 로봇에 보여 주기': 'Show the QR to the robot',
+  '로봇 얼굴 카메라': 'Robot face camera',
+  '로봇 확인 · 이름': 'Confirm robot · Name',
+  '기체번호 맞추기': 'Match the serial number',
+  '내 로봇에 추가': 'Add to my robots',
+  '사진으로 남기지 마세요': 'Do not take a photo of it',
+  '이 층에서 조종': 'Drive on this floor', '지도 스캔 (실기)': 'Map scan (real robot)',
+  '관제 화면과 알림에 이 이름으로 보입니다.': 'This name appears on the fleet screen and in alerts.',
+  '출발 전 점검': 'Pre-start check',
+  '시뮬 로봇은 재지 않음': 'Not measured for sim robots',
+  '시뮬 로봇은 망을 거치지 않고 시뮬 서버에서 붙습니다.': 'Sim robots connect from the sim server, not over a network.',
+  '로봇이 알린 지금 걷기 모드': 'Walking mode reported by the robot',
+  '로봇이 알린 자세': 'Posture reported by the robot',
+  '홈으로': 'Go home',
+  '작은 칸 보기': 'Small view',
+  '지금 모드': 'Current mode',
+  '다른 모드': 'Other modes',
+  '홈': 'Home',
+  '내 메뉴': 'My menu',
+  '밝기': 'Appearance',
+  '어둠': 'Dark',
+  '기기 따라': 'Match device',
+  '로그인부터 조종까지 모든 화면이 같은 밝기로 바뀝니다. 이 폰에만 기억합니다.': 'Every screen from login to driving switches together. Saved on this phone only.',
 };
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
 const en0 = (t: string) => EN[t.trim()] ?? t;
@@ -1846,7 +1880,25 @@ const join = (s: string): string => { const ps = s.split(' · '), out = ps.map(p
 const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) return EN[k]; for (const [re, f] of EN_RULES) { const g = re.exec(k); if (g) return f(g); } return t; };
 /** 폰 직결 끊김 글의 「마지막으로 받은 보고(새 연결)」 조각 (없으면 빈 글) */
 const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)$/.exec(x); return m ? ` · last report (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}` : x; };
+const P4_VIEW: Record<string, string> = { 카메라: 'Camera', 라이다: 'Lidar', 깊이: 'Depth', 지도: 'Map', '3D': '3D' };
+const P4_STREAM: Record<string, string> = { '앞 카메라': 'Front camera', 라이다: 'Lidar', 깊이: 'Depth', IMU: 'IMU' };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  // 폰 4 판 값 섞인 글(12/03 mai 반려 · 영어판 문구)
+  [/^내 로봇 (\d+) 대$/, (m) => `My robots: ${m[1]}`],
+  [/^오늘 사건 (\d+)$/, (m) => `Today's events: ${m[1]}`],
+  [/^위험 (\d+) · 주의 (\d+) · 정보 (\d+)$/, (m) => `Danger ${m[1]} · Caution ${m[2]} · Info ${m[3]}`],
+  [/^연결 (\d+) ms$/, (m) => `Connected · ${m[1]} ms`],
+  [/^응답 (\d+) ms$/, (m) => `response ${m[1]} ms`],
+  [/^(\d+:\d{2}) 남음$/, (m) => `${m[1]} left`],
+  [/^(.+) 까지 등록$/, (m) => `Register by ${m[1]}`],
+  [/^([A-Za-z0-9][\w -]*) 고르기$/, (m) => `Select ${m[1]}`],
+  [/^([A-Za-z0-9][\w -]*) 출발 전 점검$/, (m) => `${m[1]} pre-start check`],
+  [/^(카메라|라이다|깊이|지도|3D) · 누르면 크게$/, (m) => `${P4_VIEW[m[1]]} · tap to enlarge`],
+  [/^(카메라|라이다|깊이|지도|3D) 크게$/, (m) => `Enlarge ${P4_VIEW[m[1]].toLowerCase()}`],
+  [/^(.+) · 내 메뉴$/, (m) => `${m[1]} · My menu`],
+  [/^(\S+) 실행 중(?: · (\d+) Hz)?$/, (m) => `${m[1]} running${m[2] ? ` · ${m[2]} Hz` : ''}`],
+  [/^(시뮬 )?(앞 카메라|라이다|깊이|IMU) (없음|오류)$/, (m) => `${m[1] ? 'Sim ' : ''}${P4_STREAM[m[2]]} ${m[3] === '없음' ? 'missing' : 'error'}`],
+  [/^(시뮬 )?(앞 카메라|라이다|깊이|IMU) 연결을 확인한 뒤 점검 하기를 누르세요\.$/, (m) => `Check the ${m[1] ? 'sim ' : ''}${P4_STREAM[m[2]].toLowerCase()} connection, then press Check again.`],
   // 설정 > 사용자와 권한 바꾼 기록(settingsu9 changeText · mai 12/03 08:36)
   [/^(?:(.+) )?계정(?: (\d+) 개)?(?:을|를|에|의) (보관했습니다|만들었습니다|임시 비밀번호를 다시 냈습니다|정보 · 권한을 바꿨습니다)\.$/, (m) => {
     const who = m[2] ? `${m[2]} accounts` : m[1] ? `the ${m[1]} account` : 'an account';
