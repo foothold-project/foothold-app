@@ -753,13 +753,15 @@ int main() {
         require(live.robot.factory, "handover must reach factory mode");
     }
     {
-        // Codex pr550 H1: an app STOP during a START+RIGHT handover cancels the gait. The robot sits and
-        // returns to factory but must not stand up again (no RecoveryStand, no gait select).
+        // Codex pr550 H1: an app STOP during an app-pressed START+RIGHT handover cancels the gait. The robot sits
+        // and returns to factory but must not stand up again (no RecoveryStand, no gait select).
         for (const bool stop : {false, true}) {
             Rig live(true);
             live.enter();
             live.wait(1500ms);
+            live.state.app_key = true;   // the app sent the key (AppInput ORs it into remote.keys)
             live.tick(classic);
+            live.state.app_key = false;
             require(live.runner.phase() == Phase::sitting, "handover must start");
             live.tick();
             live.state.app_stop = stop;
@@ -770,8 +772,8 @@ int main() {
                              live.events.ordered({Event::gait_cancelled}), "app stop during handover must not stand up");
         }
         // 팀장 15:29 실기: the agent's stop lock was already held while the person on the remote walked START
-        // and pressed Classic. That standing STOP must not withdraw the gait (it came back as Sport); a fresh
-        // STOP accepted during the handover still cancels it.
+        // and pressed Classic. That standing STOP must not withdraw the gait (it came back as Sport). 12/03 18:56:
+        // a fresh STOP accepted during a remote handover does not cancel it either (the held remote wins every lock).
         for (const bool fresh : {false, true}) {
             Rig held(true);
             held.enter();
@@ -788,10 +790,8 @@ int main() {
             }
             held.wait(6s);
             require(held.robot.factory && held.runner.phase() == Phase::high, "held-stop handover must reach factory");
-            if (!fresh) require(held.robot.recovery == 1 && held.robot.gaits == 1,
-                                "a stop held before the press must not cancel the remote gait");
-            else require(held.robot.gaits == 0 && held.events.ordered({Event::gait_cancelled}),
-                         "a fresh stop during the handover still cancels");
+            require(held.robot.recovery == 1 && held.robot.gaits == 1 && !held.events.ordered({Event::gait_cancelled}),
+                    fresh ? "a fresh app stop must not cancel the remote gait" : "a stop held before the press must not cancel the remote gait");
         }
         // The STOP arrives while RecoveryStand is already in flight: that call cannot be withdrawn,
         // but the gait select after it is cancelled.
@@ -799,7 +799,9 @@ int main() {
         live.modes.delayed_call = ModeCall::recovery_stand;
         live.enter();
         live.wait(1500ms);
+        live.state.app_key = true;   // app-pressed handover (a remote one is never cancelled, 12/03 18:56)
         live.tick(classic);
+        live.state.app_key = false;
         live.tick();
         live.wait(5s);
         require(live.runner.phase() == Phase::recovering, "recovery stand held in flight");
@@ -813,12 +815,27 @@ int main() {
         Rig gap(true);
         gap.enter();
         gap.wait(1500ms);
+        gap.state.app_key = true;
         gap.tick(classic);
+        gap.state.app_key = false;
         for (int i = 0; i < 2000 && gap.robot.recovery == 0; ++i) gap.tick();
         require(gap.robot.recovery == 1 && gap.robot.gaits == 0 && gap.runner.phase() == Phase::recovering, "in the gap");
         gap.state.app_stop = true;
         gap.wait(5s);
         require(gap.robot.gaits == 0 && gap.runner.phase() == Phase::high, "app stop before the gait select cancels it");
+        // 12/03 18:56: the same STOP in the same gap does not cancel a remote-pressed handover.
+        Rig remote(true);
+        remote.enter();
+        remote.wait(1500ms);
+        remote.tick(classic);
+        for (int i = 0; i < 2000 && remote.robot.recovery == 0; ++i) remote.tick();
+        remote.state.app_stop = true;
+        remote.state.app_stop_pressed = true;
+        remote.tick();
+        remote.state.app_stop_pressed = false;
+        remote.wait(5s);
+        require(remote.robot.gaits == 1 && !remote.events.ordered({Event::gait_cancelled}),
+                "an app stop must not cancel a remote-pressed gait select");
     }
     {
         // App START+RIGHT (ClassicWalk): same stillness gate, ack IGNORED not_stopped, then STARTED.

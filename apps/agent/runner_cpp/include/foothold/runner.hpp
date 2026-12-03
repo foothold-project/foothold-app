@@ -342,6 +342,9 @@ private:
     // The app STOP was already held when this handover began (팀장 15:29 실기): only a STOP that arrives
     // after the press, or a fresh STOP accepted this tick, cancels it.
     bool gait_under_stop_ = false;
+    // The physical remote pressed this gait change: no app STOP (held or fresh) cancels it. The held remote wins
+    // over every lock (팀장 11/30 23:15 · 12/03 18:56); app STOP only withdraws app-started changes.
+    bool gait_by_remote_ = false;
     bool restand_ = false, fall_recovery_ = false, return_after_sit_ = false, blind_sit_ = false;
     // START begun by the app key: app STOP cancels its acquisition and stand-up (A7 Codex r3 P1).
     bool app_started_ = false;
