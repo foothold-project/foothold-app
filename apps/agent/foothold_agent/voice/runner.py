@@ -316,6 +316,7 @@ class Runner:
         self.seg_busy = False  # 지금 말이 명령 스레드가 도는 동안 시작됨 (정지만 받음)
         self.stop_tail = False  # 세대가 말 도중에 바뀜: 다음에 끝나는 말 (그 꼬리) 은 정지만
         self.stop_only_backlog = 0  # 아직 안 나온 경계 표시 수. 0 이 될 때까지 (마지막 경계까지) 쌓인 소리는 정지만 (Codex 7 · 8 차 P1)
+        self.echo_before, self.echo_seq = 0.0, 0
         self.echo_until = 0.0  # 마이크 스레드 대답 직후: 그 메아리는 정지만 보고 깨운 창은 쓰지 않음 (Codex 8 차 P2)
         self.log = []  # (할 일, 결과) 시험 · 기록용. 글은 깨운 뒤 것만.
         self.cue_prev = None  # 알림 말: 앞 조각에서 본 로봇 상태 (Actor.cues)
@@ -390,6 +391,7 @@ class Runner:
             return
         # 내 소리를 내가 듣지 않게: 대답 뒤 0.6 s 안에 끝나는 말 (메아리) 은 깨움 · 명령으로 쓰지 않는다.
         # 버리지는 않는다: 대답 동안 한 「멈춰」 는 그대로 정지 (Codex 8 차 P2).
+        self.echo_before, self.echo_seq = self.echo_until, self.echo_seq + 1  # 헛 「네」 가 자기 구간만 되돌리게 (Codex 7 차)
         self.echo_until = self.now() + 0.6
 
     def _cue(self, name, parts=None, text=None, done=None, urgent=False):
@@ -762,7 +764,7 @@ class Runner:
             early = self.flow.until is None and self._unlocked(self._pure_wake, utterance)
             ack = {'done': False, 'void': False}
             if early:
-                self._play(self.replies.pcm('wake', chime=True), done=lambda ok, a=ack: self._quick_done(a))
+                self._play(self.replies.pcm('wake', chime=True), done=lambda ok, a=ack: self._quick_done(a, ok))
             kind, audio = self._unlocked(self.flow.step, utterance)
             self.wake_ms = round((self.now() - t0) * 1000)  # 로봇 안 받아쓰기 시간 (기록용)
             if early and kind == 'ignore':
@@ -770,7 +772,7 @@ class Runner:
                 # 그 「네」 가 연 메아리 구간도 지워 다음 말을 빠른 응답이 없었던 것과 같게 받는다 (Codex 6 차 · 0.3 초 명령 누락).
                 ack['void'] = True
                 if ack['done']:
-                    self.echo_until = 0.0
+                    self._void_echo(ack)
                 return
             if kind == 'wake':
                 log.warning('voice wake heard (%d ms)', self.wake_ms)  # 실기 확인용 한 줄 (말 글은 남기지 않음 · mai 22:36)
@@ -787,11 +789,18 @@ class Runner:
                 self._stop_now((self.flow.last or {}).get('heard', ''))
                 return
 
-    def _quick_done(self, ack):
+    def _quick_done(self, ack, ok=True):
         """빠른 「네」 가 끝남 (_played 뒤 · 스피커 실일 수 있음). 이미 헛 「네」 로 판정됐으면 그 메아리 구간을 지운다."""
+        if ok:  # 못 냈으면 (줄 비움 · 실패) 되돌릴 자기 구간을 모른다: 보호를 남기는 쪽
+            ack['seq'], ack['before'] = self.echo_seq, self.echo_before  # 방금 _played 가 연 이 「네」 의 구간
         ack['done'] = True
         if ack['void']:
-            self.echo_until = 0.0
+            self._void_echo(ack)
+
+    def _void_echo(self, ack):
+        """헛 「네」 자기 메아리 구간만 되돌린다. 그 뒤 끝난 다른 소리 (알림 · 대답) 의 구간은 그대로 (Codex 7 차)."""
+        if ack.get('seq') == self.echo_seq:
+            self.echo_until = ack['before']
 
     def _pure_wake(self, utterance):
         """짧은 창이 들은 글이 「헤이 <이름>」 뿐 (뒤 낱말 · 정지 낱말 없음) 이면 참. 짧은 창이 없으면 거짓."""
