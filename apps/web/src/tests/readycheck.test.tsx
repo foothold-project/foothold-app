@@ -171,7 +171,7 @@ describe('운영 관리자 로봇 탭 자리', () => {
     expect(pane.querySelector('[data-check-fix="server"]')!.textContent).toContain('점검 하기를 누르세요');
     expect(pane.querySelector('[aria-label="조종 준비"]')).toBeNull();
     expect(pane.textContent).not.toContain('실기 보기');
-    expect(pane.textContent).not.toContain('노트북 연결 프로그램');
+    expect(pane.textContent).not.toContain('로봇 연결 프로그램');
     expect(pane.querySelector('[data-u4-check-head]')!.textContent).toMatch(/^\d\d:\d\d · 1 번째에서 멈춤$/);
     const other = [...box.querySelectorAll<HTMLElement>('.u4 .rail .rcard')].find((x) => ROBOTS.some((r) => r.name === x.dataset.r && r.owner !== 'u-park' && !r.sim))!;
     act(() => other.click());

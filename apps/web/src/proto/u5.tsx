@@ -260,7 +260,9 @@ export function facts(x: Robot, me: string, places: Map<string, string>, av?: Av
   const fl = loc?.floor_id ? places.get(loc.floor_id) : undefined;
   // mai 12:46: floor_id 없는 위치(Point-LIO 켠 자리 원점)는 좌표 대신 「지도 위치 맞추기 전」 (옛: `위치 x, y m`)
   const at = av?.label ?? (loc ? fl ?? (loc.x != null && loc.y != null ? (loc.floor_id ? `위치 ${loc.x.toFixed(1)}, ${loc.y.toFixed(1)} m` : NOT_ALIGNED) : null) : null);
-  const place = at ? `${at}${gone ? ' (마지막 위치)' : ''}` : '', charging = !!av?.charging;
+  // 충전 = 가용 CHARGING 이면서 지금 붙어 있는 로봇만. 연결 전 · 끊김 로봇에 「연결 전」 배지와 「충전 중」 글 · 엎드린 모형이 함께 뜨던 것(FIX-LIST 다듬기 8 · C27 · C35 · C44 · 배지와 한 규칙)
+  const unlinked = gone || x.unknown === 'link' || (!x.unknown && !x.online) || listOffline(x);
+  const place = at ? `${at}${gone ? ' (마지막 위치)' : ''}` : '', charging = !!av?.charging && !unlinked;
   const lat = s?.latency_ms, act = actOf(x, false);
   // 임무 중 = state.run, state 를 받지 않는 로봇(요약만)은 목록 current_run
   const rs = s ? run : x.run ?? null, onRun = runOn(x, s);
@@ -375,7 +377,7 @@ export const tileView = (f: TileFacts, face: Face, l: Location | null | undefine
 };
 /** 단추 글 = 누르면 될 시점. 기본에서 보이는 타일이 이미 모두 정면이면(임무 중 0 대) 「뒤 보기」 를 내어 누를 때마다 실제로 바뀜(옛: 「전면 보기」 를 눌러도 그대로라 「기능이 안 된다」) */
 export const faceNext = (face: Face, anyRun: boolean): 'front' | 'rear' => (face === 'front' || (face === null && !anyRun) ? 'rear' : 'front');
-export const FACE_LABEL = { front: '앞 보기', rear: '뒤 보기' } as const;   // 두 글 길이가 같아 단추 폭 · 옆 칸 자리가 그대로(팀장 12/02 14:30 · 로봇 탭 시점 단추도 이 낱말)
+export const FACE_LABEL = { front: '전면 보기', rear: '뒤 보기' } as const;   // 팀장 12/02 14:30 「전면 보기」 · 누르면 「뒤 보기」(FIX-LIST 다듬기 1 · C49). 단추 폭은 u5.css .flipb 고정 폭이 긴 쪽에 맞춰 자리가 그대로 · 로봇 탭 시점 단추도 이 낱말
 /** 바닥 표시(시안 pad): 충전 = 가용 state CHARGING(f.charging) · 점검 = 가용 state MAINTENANCE(f.job.kind maint). 시뮬은 없음 */
 export const tilePad = (f: Pick<TileFacts, 'charging' | 'job' | 'sim'>): TilePad => (f.sim ? null : f.charging ? 'charge' : f.job?.kind === 'maint' ? 'check' : null);
 /** 숨: 임무 전 시뮬 로봇이 서 있을 때만(걷기 · 엎드림 아님). 실기 · 데모는 실제 자세만 */
@@ -431,8 +433,8 @@ function RealCam({ id }: { id: string }) {
  *  «조종 중»은 서버가 조종권 안에 실제 입력 여부를 줄 때까지 내지 않는다(값 없으면 7). 상태를 아직 모르면(요약 · 받는 중) null */
 export type Badge = { key: 'relink' | 'lost' | 'pre' | 'latched' | 'fallen' | 'maint' | 'swap' | 'charging' | 'paused' | 'run' | 'scan' | 'driving' | 'idle'; text: string; icon: keyof typeof IC; col: string; pulse: boolean; dim?: boolean; why?: string };
 const GREY = 'var(--u5-grey)';   // 어둠 #a9b8c6 · 밝음 on-surface-muted #5E6662(u5.css · 팀장 03:14 밝은 판 전용)
-/** «연결 전» 점(팀장 02:14 두 안): 'still' = B 하얀 점 멈춤 · 흐리게(기본), 'pulse' = A 하얀 점 펄스. 주소 ?preDot=pulse(또는 #… ?preDot=pulse)로 A 를 볼 수 있음 */
-export const PRE_DOT: 'still' | 'pulse' = 'still';
+/** «연결 전» 점(팀장 11/29 02:14 「연결 전은? 하얀 색 점 펄스?」): 'pulse' = 하얀 점 펄스(기본 · FIX-LIST 다듬기 9 · C40), 'still' = 하얀 점 멈춤 · 흐리게. 주소 ?preDot=still 로 옛 안을 볼 수 있음 */
+export const PRE_DOT: 'still' | 'pulse' = 'pulse';
 /** 주소 값 하나(?k=v 또는 해시 주소 #…?k=v). 못 읽으면 null */
 export const urlParam = (k: string): string | null => { try { return new URLSearchParams(location.search || location.hash.split('?')[1] || '').get(k); } catch { return null; } };
 export const preDot = (): 'still' | 'pulse' => { const v = urlParam('preDot'); return v === 'pulse' || v === 'still' ? v : PRE_DOT; };
@@ -505,13 +507,15 @@ export const wallOrder = (l: TileFacts[]) => order(l);
 /** 차례 자리(시험 · 비교용): wallOrder 안의 자리, 가짜는 99 */
 export const wallRank = (f: TileFacts, l: TileFacts[] = [f]) => isFake(f.x.id) ? 99 : wallOrder(l).indexOf(f);
 const keyIn = (f: TileFacts, ...k: Badge['key'][]) => { const b = tileBadge(f); return !!b && k.includes(b.key); };
+/** 경고 · 주의 테두리인 로봇은 그 칩에만 셈(FIX-LIST 다듬기 3 · C53 「필터 숫자 합 = 보이는 타일 수」): 대기 + 경고처럼 한 로봇을 두 칩에서 두 번 세던 것 */
+const warned = (f: TileFacts) => f.level === 'bad' || f.level === 'crit' || f.level === 'warn';
 export const GROUP: Record<Group, (f: TileFacts) => boolean> = {
-  '임무 중': (f) => keyIn(f, 'run', 'paused'),
-  '충전': (f) => keyIn(f, 'charging'),
-  '점검': (f) => keyIn(f, 'maint'),
-  '연결 중': (f) => !f.sim && keyIn(f, 'relink', 'lost'),
-  '대기': (f) => !f.sim && !keyIn(f, 'run', 'paused', 'charging', 'maint', 'relink', 'lost'),
-  '시뮬': (f) => f.sim && !keyIn(f, 'run', 'paused', 'charging', 'maint'),   // 임무 · 충전 · 점검 중인 시뮬은 그 칩 하나에(합 = 전체)
+  '임무 중': (f) => !warned(f) && keyIn(f, 'run', 'paused'),
+  '충전': (f) => !warned(f) && keyIn(f, 'charging'),
+  '점검': (f) => !warned(f) && keyIn(f, 'maint'),
+  '연결 중': (f) => !warned(f) && !f.sim && keyIn(f, 'relink', 'lost'),
+  '대기': (f) => !warned(f) && !f.sim && !keyIn(f, 'run', 'paused', 'charging', 'maint', 'relink', 'lost'),
+  '시뮬': (f) => !warned(f) && f.sim && !keyIn(f, 'run', 'paused', 'charging', 'maint'),   // 임무 · 충전 · 점검 중인 시뮬은 그 칩 하나에(합 = 전체)
   '경고': (f) => f.level === 'bad' || f.level === 'crit',   // 경고 테두리 축: 경고 · 위험 = 「경고」, 주의 = 「주의」(조정 02:30)
   '주의': (f) => f.level === 'warn',
 };
@@ -722,15 +726,14 @@ function Mini({ all, sel, boards, toMap, routes }: { all: TileFacts[]; sel: stri
         role="button" tabIndex={0} aria-pressed={me} data-dot-label={f.x.id} {...choose} {...over}
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); controlPick.set(me ? '' : f.x.id); } }}>{f.x.name}</span>];
   });
-  return <div className={armed ? 'pane minisel' : 'pane'} ref={pane} data-mini-sel={armed || undefined} style={{ padding: '10px' }}><div className="row" style={{ justifyContent: 'space-between', padding: '4px 6px 10px' }}><span className="ttl" style={{ fontSize: '17px' }}>작은 지도</span><span className="mu2" style={{ fontSize: '12.5px' }}>{sel ? '선택한 로봇 강조' : '점 = 로봇 · 점선 = 시뮬'}</span></div><div className="mini" ref={box} style={miniStyle} data-mini-board={(top ? vid : v?.id) ?? ''} data-mini-top={top || undefined} role={toMap ? 'button' : undefined} tabIndex={toMap ? 0 : undefined} aria-label={toMap ? '작은 지도 · 두 번 누르면 지도 보기' : undefined} data-to-map={toMap ? '' : undefined}
+  return <div className={armed ? 'pane minisel' : 'pane'} ref={pane} data-mini-sel={armed || undefined} style={{ padding: '10px' }}><div className="row" style={{ justifyContent: 'space-between', padding: '4px 6px 10px' }}><span className="ttl" style={{ fontSize: '17px' }}>작은 지도</span><span className="mu2" style={{ fontSize: '12.5px' }} data-mini-guide>{toMap ? '두 번 누르면 지도 보기' : sel ? '선택한 로봇 강조' : '점 = 로봇 · 점선 = 시뮬'}</span></div><div className="mini" ref={box} style={miniStyle} data-mini-board={(top ? vid : v?.id) ?? ''} data-mini-top={top || undefined} role={toMap ? 'button' : undefined} tabIndex={toMap ? 0 : undefined} aria-label={toMap ? '작은 지도 · 두 번 누르면 지도 보기' : undefined} data-to-map={toMap ? '' : undefined}
     onClick={toMap && ((e) => { if (e.detail >= 2) return; if (!armed) { setArmed(true); return; } toMap(e.currentTarget.getBoundingClientRect(), sel); })}
     onDoubleClick={toMap && ((e) => toMap(e.currentTarget.getBoundingClientRect(), sel))} onKeyDown={toMap && ((e) => { if (e.key === 'Enter') toMap(e.currentTarget.getBoundingClientRect(), sel); })}>{v && miss !== v.id && <>{dark && <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden><filter id="u5-mini-d" colorInterpolationFilters="sRGB">{PLAN_DARK}</filter></svg>}
       <img src={api.imageUrl(v.id)} alt="" data-mini-img={v.id} onError={() => setMiss(v.id)} style={{ position: 'absolute', left: `${((W - iw) / 2).toFixed(1)}px`, top: `${((BH - ih) / 2).toFixed(1)}px`, width: `${iw.toFixed(1)}px`, height: `${ih.toFixed(1)}px`, filter: dark ? 'url(#u5-mini-d)' : undefined, pointerEvents: 'none' }} /></>}
     {(top || v) && <svg width={W} height={BH} viewBox={`0 0 ${W} ${BH}`} style={{ position: 'absolute', left: 0, top: 0, pointerEvents: 'none' }} aria-hidden data-mini-routes>
       {sorted.flatMap((f) => (v ? miniRoute(routes?.get(f.x.id), v, W, BH) : routePx(routes?.get(f.x.id), (id) => id === vid, (x, y) => miniTopPx(x, y, k))).map((l, i) => <polyline key={`${f.x.id}-${i}`} points={l.map((p) => `${(W / 2 + p.dx).toFixed(1)},${(BH / 2 + p.dy).toFixed(1)}`).join(' ')}
         fill="none" stroke="#00c389" strokeOpacity={sel && f.x.id !== sel ? 0.35 : 0.85} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" data-mini-route={f.x.id} />))}</svg>}
-    {dots}
-    {toMap && armed && <span className="chip minihint" data-mini-hint>한 번 더 누르면 지도 보기</span>}</div></div>;
+    {dots}</div></div>;
 }
 
 /** 최근 경고 = 주의가 필요한 로봇(기존 관제 needs · 관절 온도 · 끊김)에서 경보 칸에 나온 로봇을 뺀 것. 시각 = 받은 시각(발생 시각 필드 없음) · 모르면 칸을 접음 */
@@ -797,7 +800,7 @@ function Picked({ f, open, me, cancel, refresh, cells = false }: { f: TileFacts;
       : <p className="mu2" style={{ fontSize: '12.5px', marginTop: '14px', lineHeight: '1.5' }}>두 번 누르면 로봇 탭</p>}
     {cells && <div style={{ marginTop: '14px' }} data-picked-cells><Sts f={f} /></div>}
     {isFake(f.x.id) ? <div className="btns openb" style={{ height: '46px', marginTop: '12px', fontSize: '14px', opacity: 0.45, cursor: 'not-allowed' }} role="button" aria-disabled="true" tabIndex={-1} data-fake-block>{I(17, IC.dog)}가짜 로봇은 열 수 없습니다</div>
-      : <div className="btns openb" style={{ height: '46px', marginTop: '12px', fontSize: '14px' }} role="button" tabIndex={0} onClick={open} onKeyDown={(e) => { if (e.key === 'Enter') open(); }}>{I(17, IC.dog)}로봇 탭에서 열기</div>}</div>;
+      : <div className="btns openb" style={{ height: '46px', marginTop: '12px', fontSize: '14px' }} role="button" tabIndex={0} onClick={open} onKeyDown={(e) => { if (e.key === 'Enter') open(); }}>{I(17, IC.dog)}로봇 열기</div>}</div>;
 }
 function Alarm({ f, stop, open }: { f: TileFacts; stop?: (id: string) => void; open: () => void }) {
   const press = stop ? { 'data-stop-press': '', onPointerDown: (e: { button: number }) => { if (e.button === 0) stop(f.x.id); }, onClick: (e: { detail: number }) => { if (!e.detail) stop(f.x.id); } } : {};
@@ -862,8 +865,7 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   useEffect(() => { if (sel && !all.some((f) => f.x.id === sel)) controlPick.set(''); });
   const see = (s: 'all' | 'mine') => { if (s !== scope) { controlPick.set(''); resetTurn(); setScope(s); } };
   const open = (id: string) => { if (isFake(id)) return; c.pick(id); c.go('fleet'); };   // 가짜 로봇은 로봇 탭(쓰기 단추)으로 보내지 않음
-  const n = (f: (x: TileFacts) => boolean) => all.filter(f).length;
-  const shown = all.filter((f) => inGroups(f, pick)), none = pick.length > 0 && !shown.length;   // 필터: 타일 · 작은 지도 · 지도 보기에만(수 · 경고 목록은 전체)
+  const shown = all.filter((f) => inGroups(f, pick)), none = pick.length > 0 && !shown.length;   // 필터: 타일 · 작은 지도 · 지도 보기에만(경고 목록은 전체)
   // 지도 보기 동선(u5_3 재검): 보이는 로봇 가운데 지금 임무 중인 로봇의 배정 시나리오 경로 · 타일 보기 작은 지도도 같은 자료(팀장 11:32 · W52). 지도 보기 스위치 = 「동선 겹쳐 보기」
   const [lineOn, setLineOn] = useState(true), runRoutes = useRunRoutes(shown, c.cancel);   // 지도 보기 · 작은 지도 경로선(팀장 11:32) 같은 자료
   const lines = [...runRoutes].flatMap(([id, r]) => routeLines(id, r));
@@ -877,6 +879,12 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   const leaving = turn.from !== null && turn.from < pageTotal && turn.from !== page ? turn.from : null;
   const moving = leaving !== null;
   const direction = leaving !== null && leaving > page ? 'up' : 'down';
+  // 필터 수 = 지금 쪽(조) 로봇(FIX-LIST 다듬기 3 · C53): 타일 보기는 지금 장의 타일 수와 합이 같게. 필터를 고른 동안은 지금 장의 조 전체(고르지 않은 칩도 수가 남게) · 지도 보기는 모두
+  const onPage = blocks.slice(page * per, page * per + per).flatMap((b) => b.robots);
+  const whole = wallBlocks(wallOrder(all)), wholePages = Array.from({ length: Math.ceil(whole.length / per) }, (_, i) => whole.slice(i * per, i * per + per).flatMap((b) => b.robots));
+  const base = view !== 'tiles' || !wall.length ? all : !pick.length ? onPage
+    : wholePages.filter((g) => g.some((f) => onPage.includes(f))).flat();   // 고른 동안: 지금 보이는 타일이 든 (거르기 전) 장의 로봇
+  const n = (f: (x: TileFacts) => boolean) => base.filter(f).length;
   useEffect(() => {
     if (turn.start !== start || (turn.from !== null && !moving)) setTurn({ start, from: null });
   }, [turn, start, moving]);
@@ -965,14 +973,16 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
       </div>}
       {/* 오른쪽 묶음(.tbr) = 오른쪽 칸과 같은 열(--u5-side · W25): 첫 칸 「전면 보기」 왼쪽 끝이 작은 지도 왼쪽 선 */}
       <div className="tbr">
-        {view === 'tiles' && <span className="btns flipb" style={{ ...(front === 'front' ? { background: 'var(--u5-ok-bg)', borderColor: 'var(--u5-ok-line)', color: 'var(--u5-ok)' } : {}) }} role="button" tabIndex={0} aria-pressed={front === 'front'} data-face={front ?? 'auto'}
+        {/* 작게 보기 = 시점 단추 없음(팀장 12/02 L6523 「정면 보기, 뒤 2m 는 빼도 된다」 · FIX-LIST 다듬기 2 · C58). 자리만 두어 옆 칸이 밀리지 않게 */}
+        {view === 'tiles' && small && <span className="btns flipb" style={{ visibility: 'hidden' }} aria-hidden="true" data-face-slot>{I(16, IC.flip)}{FACE_LABEL.front}</span>}
+        {view === 'tiles' && !small && <span className="btns flipb" style={{ ...(front === 'front' ? { background: 'var(--u5-ok-bg)', borderColor: 'var(--u5-ok-line)', color: 'var(--u5-ok)' } : {}) }} role="button" tabIndex={0} aria-pressed={front === 'front'} data-face={front ?? 'auto'}
           onClick={() => setFront(faceTo)} onKeyDown={(e) => { if (e.key === 'Enter') setFront(faceTo); }}>{I(16, IC.flip)}{FACE_LABEL[faceTo]}</span>}
         {/* 지도 보기에서 고른 로봇이 있을 때만: 그 로봇의 로봇 탭(정보 · 조종 · 조종권은 로봇 탭 규칙 · 팀장 13:58). 가짜 로봇은 열지 않음 */}
         {/* 팀장 12/02 14:30 A1: 같은 자리(.tbr 첫 칸 = 오른쪽 칸 왼쪽 선). 고른 로봇이 없으면 자리만 두고 숨김(옆 칸이 밀리지 않게).
             꼴 = 타일 보기 오른쪽 칸의 같은 단추(.btns.openb · 46 px · 모서리 14 · 글 14 · 아이콘 17, 12/02 A1 검증 · u5.css .tbr .openb) */}
         {view === 'map' && (picked ? <span className="btns openb" style={isFake(picked.x.id) ? { opacity: 0.45, cursor: 'not-allowed' } : undefined} role="button" tabIndex={0} data-map-open={picked.x.id}
-          aria-disabled={isFake(picked.x.id) || undefined} onClick={() => open(picked.x.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(picked.x.id); } }}>{I(17, IC.dog)}로봇 탭에서 열기</span>
-          : <span className="btns openb" style={{ visibility: 'hidden' }} aria-hidden="true" data-map-open-slot>{I(17, IC.dog)}로봇 탭에서 열기</span>)}
+          aria-disabled={isFake(picked.x.id) || undefined} onClick={() => open(picked.x.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(picked.x.id); } }}>{I(17, IC.dog)}로봇 열기</span>
+          : <span className="btns openb" style={{ visibility: 'hidden' }} aria-hidden="true" data-map-open-slot>{I(17, IC.dog)}로봇 열기</span>)}
         <span className={demo ? 'tgl on' : 'tgl'} role="switch" aria-checked={demo} tabIndex={0} data-demo-show onClick={() => setDemo(!demo)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDemo(!demo); } }}>데모 표시<i></i></span>
         <div className="seg2 flt" role="group" aria-label="범위"><span className={scope === 'all' ? 'on' : ''} data-f="모두" role="button" tabIndex={0} aria-pressed={scope === 'all'} onClick={() => see('all')}>모두</span><span className={scope === 'mine' ? 'on' : ''} data-f="내 로봇" role="button" tabIndex={0} aria-pressed={scope === 'mine'} onClick={() => see('mine')}>내 로봇</span></div></div></div>
     {none ? <div className="wall mu2" data-filter-empty style={{ placeItems: 'center', fontSize: '14px' }}>고른 상태의 로봇이 없습니다 · 머리 줄 칸을 다시 누르면 풀립니다</div>

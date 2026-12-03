@@ -848,6 +848,7 @@ describe('고정 속도 측정 단추', () => {
     const log = measLog();
     expect(log.length).toBeLessThanOrEqual(20);
     expect(log[log.length - 1]).toMatchObject({ vy: 0.15, inCap: true, how: 'done' });
+    expect(Array.isArray(log[log.length - 1].samples)).toBe(true);   // 납품 27: 몸 값(관절 · IMU · 오도메트리) 자리 · 값은 measSample 시험
   });
   it('시뮬 상한(sim_max_vy 0.12) 을 넘는 단추는 꺼지고 까닭 한 줄 · 눌러도 보내지 않음 · 안인 단추는 그대로', () => {
     settingsMock.mockRestore();

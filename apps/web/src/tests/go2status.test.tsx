@@ -29,7 +29,7 @@ describe('본문·신선도·표시', () => {
     expect(conn('STALE', 100)).toBe('STALE');
     expect(conn(undefined, null)).toBe('OFFLINE');
   });
-  it('끊긴 곳: 서버만 나쁘면 노트북↔로봇, 폰 쪽이 같거나 나쁘면 폰↔노트북', () => {
+  it('끊긴 곳: 서버만 나쁘면 로봇 컴퓨터↔로봇, 폰 쪽이 같거나 나쁘면 폰↔로봇 컴퓨터', () => {
     expect(cut('ONLINE', 500)).toEqual(['ONLINE', null]);
     expect(cut('STALE', 500)).toEqual(['STALE', 'robot']);
     expect(cut('OFFLINE', 2500)).toEqual(['OFFLINE', 'robot']);
@@ -83,11 +83,11 @@ describe('상태 보기 화면', () => {
     send({ seq: '1', status: 200, body: { ...ok, connection: 'STALE', mode: null, sources: { lowstate: { fresh: true, age_s: 0.1 }, sportmodestate: { fresh: false, age_s: 4.25 } } } });
     expect($('[data-go2-view]')?.dataset.go2View).toBe('STALE');
     expect($('[data-go2-cut]')?.dataset.go2Cut).toBe('robot');
-    expect(box.textContent).toContain('늦음 · 노트북↔로봇 자료 끊김');
-    expect(box.textContent).not.toContain('폰↔노트북');
+    expect(box.textContent).toContain('늦음 · 로봇 컴퓨터↔로봇 자료 끊김');
+    expect(box.textContent).not.toContain('폰↔로봇 컴퓨터');
     expect($('[data-go2-src]')?.textContent).toBe('배터리·자세 받는 중 · 모드·오류 끊김(4.3초 전)');
     send({ seq: '1', status: 200, body: { ...ok, connection: 'OFFLINE', sources: { lowstate: { fresh: false, age_s: 12 }, sportmodestate: { fresh: false, age_s: null } } } });
-    expect(box.textContent).toContain('오프라인 · 노트북↔로봇 자료 끊김');
+    expect(box.textContent).toContain('오프라인 · 로봇 컴퓨터↔로봇 자료 끊김');
     expect($('[data-go2-src]')?.textContent).toContain('모드·오류 끊김(받은 적 없음)');
     send({ seq: '1', status: 200, body: ok });
     expect(box.textContent).toContain('87% · 28.4 V');
@@ -95,14 +95,14 @@ describe('상태 보기 화면', () => {
     act(() => { vi.advanceTimersByTime(2500); });
     expect($('[data-go2-view]')?.dataset.go2View).toBe('STALE');
     expect($('[data-go2-cut]')?.dataset.go2Cut).toBe('phone');
-    expect(box.textContent).toContain('늦음 · 폰↔노트북 2초 넘게 응답 없음');
+    expect(box.textContent).toContain('늦음 · 폰↔로봇 컴퓨터 2초 넘게 응답 없음');
     expect(box.textContent).toContain('87%');
-    expect($('[data-go2-src]')?.textContent).toBe('모름(폰↔노트북 끊김)');   // 폰 쪽 끊김에 마지막 sources 의 «받는 중»을 남기지 않음
+    expect($('[data-go2-src]')?.textContent).toBe('모름(폰↔로봇 컴퓨터 끊김)');   // 폰 쪽 끊김에 마지막 sources 의 «받는 중»을 남기지 않음
     act(() => { vi.advanceTimersByTime(8000); });
     expect($('[data-go2-view]')?.dataset.go2View).toBe('OFFLINE');
     expect(box.textContent).not.toContain('87%');
-    expect(box.textContent).toContain('오프라인 · 폰↔노트북 응답 없음');
-    expect($('[data-go2-src]')?.textContent).toBe('모름(폰↔노트북 끊김)');
+    expect(box.textContent).toContain('오프라인 · 폰↔로봇 컴퓨터 응답 없음');
+    expect($('[data-go2-src]')?.textContent).toBe('모름(폰↔로봇 컴퓨터 끊김)');
     expect(box.textContent).not.toContain('받는 중');
     send({ seq: '1', status: 0, why: 'other-subnet' });
     expect($('[data-go2-why]')?.textContent).toContain('같은 Wi-Fi 에 있어야');

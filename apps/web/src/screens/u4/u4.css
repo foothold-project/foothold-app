@@ -296,6 +296,10 @@
 .u4 .lmx-tab .none{font-weight:700;opacity:.8}
 .u4 .lmx-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:8px;vertical-align:1px;background:rgba(255,255,255,.35)}
 .u4 .lmx-tab tr[data-dot="ok"] .lmx-dot{background:#00c389}.u4 .lmx-tab tr[data-dot="slow"] .lmx-dot{background:#f2b705}
+.u4 .lmx-tab tfoot td{padding:7px 0 0;text-align:left;font-size:11px;font-weight:600;opacity:.62;white-space:nowrap;border-top:1px solid rgba(255,255,255,.08)}.proto.light .u4 .lmx-tab tfoot td{border-top-color:#DCE0DE}
+.u4 .lmx-tab tfoot span{display:inline-flex;align-items:center;margin-right:9px}.u4 .lmx-tab tfoot span:last-child{margin-right:0}
+.u4 .lmx-tab tfoot .lmx-dot{margin-right:4px;vertical-align:0}
+.u4 .lmx-tab tfoot [data-dot="ok"] .lmx-dot{background:#00c389}.u4 .lmx-tab tfoot [data-dot="slow"] .lmx-dot{background:#f2b705}
 .proto.light .u4 .lmx-dot{background:#5E6662;opacity:.45}
 .proto.light .u4 .lmx-tab tr[data-dot="ok"] .lmx-dot,.proto.light .u4 .lmx-tab tr[data-dot="slow"] .lmx-dot{opacity:1}
 .proto.light .u4 .lmx-tab tr[data-dot="ok"] .lmx-dot{background:#18A07E}.proto.light .u4 .lmx-tab tr[data-dot="slow"] .lmx-dot{background:#D9A21F}
@@ -570,6 +574,9 @@
   background:rgba(10,12,16,.92);border:1px solid color-mix(in srgb,var(--isle-c) 55%,transparent);box-shadow:0 14px 34px rgba(0,0,0,.45);color:#fff;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
 .u4 .right[data-u4-zoom] .ctl>.isle{position:relative;left:auto;translate:none;max-width:1100px}
 .u4 .isle[data-u4-alert="none"]{padding:0;border:0;width:0;height:0;box-shadow:none;visibility:hidden}
+/* 펼친 섬은 실기 · 데모 · 시뮬 모두 같은 폭(FIX-LIST 다듬기 12 · R76 · 팀장 12/03 04:35 「같은 높이 · 폭, 글씨 개행으로 튀지 않게」): 글 길이로 폭이 바뀌지 않음. 알약(조종권)은 그대로 · 큰 보기는 키 안내 섬 흐름 그대로 */
+.u4 .isle:not([data-u4-alert="none"]):not([data-u4-alert="pill"]){width:min(560px,calc(100% - 40px))}
+.u4 .right[data-u4-zoom] .ctl>.isle:not([data-u4-alert="none"]):not([data-u4-alert="pill"]){width:max-content}
 /* W118 round 2: 큰 보기 = 키 안내 알약(「조종 시작 전」 · data-u4-keys) 자리 · 같은 몸이 알림 섬(.isle)으로 펼쳐짐. 알림 동안 .keys 꼴(높이 · 글 크기)은 빠짐 */
 .u4 .isle .ifeed+.ifeed{margin-top:4px}
 .u4 .isle:not([data-u4-alert="none"]){display:flex;flex-wrap:wrap;align-items:center}
@@ -696,6 +703,7 @@
 .u4 .set .sgrp{font-size:13px;font-weight:700;color:var(--mu2);margin:12px 0 0}
 .u4 .set .sgrp:first-child,.u4 .set .u4-check-tools+.sgrp{margin-top:4px}   /* 충전 자리 그림이 있는 로봇(데모 · 시뮬)도 1920x1080 스크롤 0(12/03 23:2x 넘침 48 px) */
 .u4 .set .mrow{display:block;margin-top:6px}
+.u4 .set .mrow+.smanage{margin-top:2px}   /* 다듬기 16: 관리 묶음에 담당 줄이 들면 그 줄 아래 선 바로 밑에 단추(충전 자리 그림 있는 시뮬도 1920x1080 스크롤 0 · 6 px 넘침 막음) */
 /* 점검표 B2.3 · S05(12/03): 한 줄 = 이름 150 | 값 · 줄 높이 56 · 아래 선(시안 B2 m5 · m6 .kv 그대로 · 상세 칸 .kv 와 같은 선). 선은 칸 글 밖 18 px 까지 */
 .u4 .set .srow{display:grid;grid-template-columns:150px minmax(0,1fr);column-gap:14px;align-items:center;min-height:56px;padding:6px 18px;margin:0 -18px;box-sizing:border-box;border-bottom:1px solid var(--line)}
 .u4 .set .slab{color:var(--mu);font-weight:600}
@@ -740,18 +748,24 @@
 /* 작은 칸 보기 이름 = 큰 칸 위 가운데 섬과 같은 꼴 「● 라이다」 · 「● 깊이」(팀장 12/03 14:34 7 · 카메라 simtag 점과 같은 자리 · 크기) */
 .u4 .views .small .cl[data-u4-srctag]{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700}
 .u4 .views .small .cl[data-u4-srctag]::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+/* 큰 칸 위 가운데 이름 섬(.tag 점 꼴 · RB56). 큰 라이다는 이름 섬(왼쪽) · 앞 / 뒤 단추(오른쪽)를 가운데 선 양쪽에 나란히 */
+.u4 .mapv[data-u4-big="lidar"]>[data-u4-srctag="lidar"]{transform:translateX(calc(-100% - 4px))}
+.u4 .mapv[data-u4-big="lidar"]:has(>[data-u4-srctag="lidar"]) .vbtn[data-u4-rear-back]{transform:translateX(4px)}
 /* 넘기기 끝 섬 (시안 s6_hand_done · 팀장 12/04 00:24): 「K-31 이 <임무 이름>을 이어 받았습니다」 는 말줄임 없이. 칸 폭 - 40 까지 넓히고 그래도 넘치면 두 줄 */
 .u4 .isle:not([data-app-isle])[data-u4-alert="full"][data-u4-alert-tone="done"]{max-width:calc(100% - 40px)}
 .u4 .isle:not([data-app-isle])[data-u4-alert="full"][data-u4-alert-tone="done"] .ihead{white-space:normal;text-overflow:clip;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:keep-all;overflow-wrap:anywhere}
 
-/* 「음성 명령 보기」 위아래 자리 = 말하기와 같은 규칙(정지 위 · 임무 단추 · 잠금 칸에 따라 위로) */
-.u4 .right:not([data-u4-zoom]) .ctl .talkhelp{position:absolute;right:17px;top:-190px;width:132px;height:56px;flex-direction:column;gap:2px;padding:0;border-radius:18px;font-size:12.5px;z-index:4}
-.u4 .right:not([data-u4-zoom]):has(.vgo.resume) .ctl .talkhelp{top:-238px}
-.u4 .right:not([data-u4-zoom]):has(.vgos[data-u4-vgos-n="2"]) .ctl .talkhelp{top:-284px}
-.u4 .right:not([data-u4-zoom]):has(.vgos[data-u4-vgos-n="3"]) .ctl .talkhelp{top:-330px}
-.u4 .right:not([data-u4-zoom]):has(.vslot [data-u4-return]) .ctl.dim .talkhelp{top:-250px}
-/* 「음성 명령 보기」(FIX-LIST 9 · R101 「말하기 단추 오른쪽」): 정지 위 오른쪽 끝 = 보기 104 · 그 왼쪽 8 띄워 말하기. 위아래 자리는 말하기와 같은 규칙(위 줄들) */
-.u4 .right:not([data-u4-zoom]) .ctl .talkhelp{width:104px;font-size:12px;white-space:nowrap}
-.u4 .right:not([data-u4-zoom]) .ctl:has(.talkhelp) .talk{right:129px}
+/* 「음성 명령 보기」 = 큰 보기(zdock)와 같은 세로 한 줄 · 같은 폭(팀장 12/04 05:10 「로봇탭 우측 뷰에도 큰 화면처럼」): 위에서 말하기 → 음성 명령 보기 → 정지.
+   보기 단추(44 · 큰 보기와 같은 높이)가 옛 말하기 자리(정지 위 · 8 띄움)에 들어가고 말하기(56)는 그 위 8 띄움. 임무 단추 · 잠금 칸이 있으면 말하기와 같은 만큼 위로 */
+.u4 .right:not([data-u4-zoom]) .ctl .talkhelp{position:absolute;right:17px;top:-179px;width:132px;height:44px;flex-direction:row;gap:6px;padding:0;border-radius:14px;font-size:12.5px;white-space:nowrap;z-index:4}
+.u4 .right:not([data-u4-zoom]):has(.vgo.resume) .ctl .talkhelp{top:-227px}
+.u4 .right:not([data-u4-zoom]):has(.vgos[data-u4-vgos-n="2"]) .ctl .talkhelp{top:-273px}
+.u4 .right:not([data-u4-zoom]):has(.vgos[data-u4-vgos-n="3"]) .ctl .talkhelp{top:-319px}
+.u4 .right:not([data-u4-zoom]):has(.vslot [data-u4-return]) .ctl.dim .talkhelp{top:-239px}
+.u4 .right:not([data-u4-zoom]) .ctl:has(.talkhelp) .talk{top:-243px}
+.u4 .right:not([data-u4-zoom]):has(.vgo.resume) .ctl:has(.talkhelp) .talk{top:-291px}
+.u4 .right:not([data-u4-zoom]):has(.vgos[data-u4-vgos-n="2"]) .ctl:has(.talkhelp) .talk{top:-337px}
+.u4 .right:not([data-u4-zoom]):has(.vgos[data-u4-vgos-n="3"]) .ctl:has(.talkhelp) .talk{top:-383px}
+.u4 .right:not([data-u4-zoom]):has(.vslot [data-u4-return]) .ctl.dim:has(.talkhelp) .talk{top:-303px}
 .u4 .ctl.dim .btn.talkhelp,.u4 .right[data-u4-zoom] .zdock.dim>.btn.talkhelp{opacity:1;pointer-events:auto;filter:none}   /* 보기만 하는 단추라 조종권 · 잠금과 상관없이 */
 .u4 .right[data-u4-zoom] .zdock>.talkhelp{font-size:13px}

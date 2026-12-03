@@ -121,7 +121,7 @@ describe('안전 글 사전(정지 · 조종권 · 임무 제어)', () => {
     expect(en('작은 칸 바꾸기 · 1 카메라 · 2 라이다 · 3 깊이 · 4 지도 · 작은 칸을 누르면 큰 칸과 맞바꿈')).toBe('Switch the small view · 1 Camera · 2 LiDAR · 3 Depth · 4 Map · click the small view to swap it with the main view');   // W114 지도 맨 끝
     expect(en('Shift + 1 ~ 4 걷기 모드')).toBe('Shift + 1 ~ 4 walking mode');
     expect(en('↑ 앞 · ↓ 뒤 · ← → 옆걸음 · 앞과 A 또는 D 를 같이 누르면 앞으로 가며 돕니다')).toBe('↑ forward · ↓ back · ← → strafe · hold forward with A or D to turn while moving forward');
-    expect(en('방향키 이동 · A D 돌기 · Space 정지 · 1~4 작은 칸 · Shift 1~4 모드')).toBe('Arrow keys move · A D turn · Space stop · 1~4 small view · Shift 1~4 mode');   // W95 GUARD 5: 두 곳 같은 글
+    expect(en('위 아래 좌 우 이동 · A D 돌기 · Space 정지 · 1~4 작은 칸 · Shift 1~4 모드')).toBe('Up Down Left Right move · A D turn · Space stop · 1~4 small view · Shift 1~4 mode');   // W95 GUARD 5: 두 곳 같은 글
     expect(en('그 자리에서 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.')).toBe('Driving and actions turn back on where it stands. Check that no one is nearby.');
     expect(en('Go2-7 정지 잠금을 풀고 조종을 시작할까요?')).toBe('Release the stop lock on Go2-7 and start driving?');
     expect(en('풀고 조종 시작')).toBe('Release and drive');

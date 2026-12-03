@@ -151,7 +151,7 @@ export const DRIVE_BLOCKED: Record<NonNullable<Robot['serverDriveBlocked']>[numb
   SWITCH_OFF: '서버에서 실기 조종이 꺼져 있습니다(관리자만 켤 수 있음)',
   NO_OWNER: '담당자가 없습니다',
   NO_SERIAL: '로봇 기체번호가 등록되지 않았습니다',
-  AGENT_OFFLINE: '로봇 쪽 노트북 프로그램이 연결되지 않았습니다',
+  AGENT_OFFLINE: '로봇 연결 프로그램이 연결되지 않았습니다',
   FIELD_GATE_CLOSED: gateStopText(null),   // 까닭 모름 = 중립 글. 보일 때는 driveBlockedText 가 실시간 field_gate_reason 으로 고름(정지 잠김 카드와 같은 글 · 팀장 12/03 15:54)
 };
 /** 조종 불가 까닭 한 줄: 관문 닫힘은 이 로봇 실시간 상태의 닫힌 까닭(field_gate_reason)으로 정지 잠김 카드와 같은 글 */
@@ -167,7 +167,7 @@ export function prepSteps(c: Ctx, r: Robot) {
   const blocked = shownDriveBlocked(r.serverDrive, r.serverDriveBlocked)?.filter((reason) => DRIVE_BLOCKED[reason]);
   const steps: { n: number; done: boolean; cur: boolean; title: string; text: ReactNode; guide?: boolean; id?: string }[] = [
     { n: 1, done: net, cur: !net, title: '서버 연결', text: net ? '관제 서버와 연결되어 있습니다.' : '서버 연결이 끊겼습니다. 네트워크를 확인하세요.' },
-    { n: 2, done: on, cur: net && !on, title: '로봇 연결', guide: !on, text: on ? '로봇 상태를 받고 있습니다.' : k === 'wait' ? '로봇 상태를 확인하는 중입니다.' : k === 'lost' ? '네트워크와 노트북 연결 프로그램을 확인하세요.' : '노트북 연결 프로그램을 확인하세요.' },
+    { n: 2, done: on, cur: net && !on, title: '로봇 연결', guide: !on, text: on ? '로봇 상태를 받고 있습니다.' : k === 'wait' ? '로봇 상태를 확인하는 중입니다.' : k === 'lost' ? '네트워크와 로봇 연결 프로그램을 확인하세요.' : '로봇 연결 프로그램을 확인하세요.' },
     { n: 3, done: ready, cur: on && !ok, title: '조종 가능', id: 'fl-step-drive', text: blocked?.length ? blocked.map((reason, i) => <span key={reason} data-drive-block={reason}>{i > 0 && <br />}{driveBlockedText(reason, r)}</span>) : ready ? '서버가 담당·기체번호·서버 전체 스위치·로봇 연결을 확인했습니다.'
       : on ? '서버가 아직 조종을 허용하지 않았습니다 · 담당·기체번호·서버 전체 스위치 중 맞지 않는 것이 있습니다.' : '로봇이 연결되면 서버가 담당·기체번호·서버 전체 스위치를 자동으로 확인합니다.' },
   ];
@@ -204,10 +204,10 @@ function Sheet({ title, open, close, children }: { title: string; open: boolean;
   </div>;
 }
 export const Guide = ({ r }: { r: Robot }) => <ol className="fl-guide">
-  <li><b>로봇과 노트북 연결</b><span className="lv-note">현장에서 쓰는 연결 방식(유선·현장 네트워크)으로 Go2 와 노트북을 잇습니다.</span></li>
-  <li><b>노트북 연결 프로그램 켜기</b><span className="lv-note">Go2 기체번호 찾음에 보이는 번호가 이 로봇{r.serial ? <> (<span className="mono">{r.serial}</span>)</> : ''}과 같은지 확인합니다.</span></li>
+  <li><b>로봇 컴퓨터 연결</b><span className="lv-note">현장에서 쓰는 연결 방식(유선·현장 네트워크)으로 Go2 와 로봇 컴퓨터를 잇습니다.</span></li>
+  <li><b>연결 프로그램 켜기</b><span className="lv-note">Go2 기체번호 찾음에 보이는 번호가 이 로봇{r.serial ? <> (<span className="mono">{r.serial}</span>)</> : ''}과 같은지 확인합니다.</span></li>
   <li><b>로봇 상태 받기 확인</b><span className="lv-note">연결 프로그램에 연결됨이 뜨고, 이 화면의 로봇 칸이 연결로 바뀌고 마지막 보고 시각이 초 단위로 바뀌면 됩니다.</span></li>
-  <li><b>노트북을 다시 설치했으면</b><span className="lv-note">+ 새 로봇 추가에서 QR·6자리 코드로 다시 연결합니다 · 같은 로봇으로 이어지고 옛 연결 키는 폐기됩니다.</span></li>
+  <li><b>로봇 컴퓨터를 다시 설치했으면</b><span className="lv-note">+ 새 로봇 추가에서 QR·6자리 코드로 다시 연결합니다 · 같은 로봇으로 이어지고 옛 연결 키는 폐기됩니다.</span></li>
 </ol>;
 
 /** 관제 지도(기존 지도 칸과 같은 GET /sites · /map-versions/{id}) + 로봇 위치 점. 판이 같은 위치만 그린다(지어내지 않음), 끊긴 로봇은 회색 점.

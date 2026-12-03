@@ -700,7 +700,8 @@ export const VIEWS: [View, string][] = [['rgb', '카메라'], ['lidar', '라이�
 export const VIEW_KEY: Record<string, View> = { Digit1: 'rgb', Digit2: 'lidar', Digit3: 'depth', Digit4: 'map' };
 /** 단축키 글(팀장 05:24 D10): [키, 뜻]. 키 글자는 빈칸으로 나눠 한 칸씩 kbd, 「1~4」 는 1 ~ 4, 화살표 넷은 한 글자씩. 확대 조종도 같은 틀 */
 /** 로봇 탭 · 조종 전체 화면 같은 글(팀장 글 「방향키 이동 · A D 돌기 · Space 정지 · 1~4 화면 · Shift 1~4 모드」 · GUARD 208d5a68 5 · W95). 방향키는 낱말 한 칸이라 한 줄에 듦 */
-export const KEY_HINT: [string, string][] = [['방향키', '이동'], ['A D', '돌기'], ['Space', '정지'], ['1~4', '작은 칸'], ['Shift 1~4', '모드']];
+export const KEY_HINT: [string, string][] = [['위 아래 좌 우', '이동'],   // 팀장 11/29 05:24 L2374 「위,아래,좌,우 이동 AD 돌기 …」 그대로(FIX-LIST 다듬기 11 · R41 · 「방향키」 로 줄였던 것)
+  ['A D', '돌기'], ['Space', '정지'], ['1~4', '작은 칸'], ['Shift 1~4', '모드']];
 export const KEY_HINT_ZOOM: [string, string][] = KEY_HINT;
 /** 임무 전(지도 보기 없음 · W48): 단추 넷은 늘 그 자리 · 4 지도는 회색 잠금이라 키 줄도 같은 「1~4」(W114 · 팀장 23:05 「그냥 단추도 다 똑같이 해 놔. gray 로 잠그면 되잖아」) */
 export const KEY_HINT_NOMAP: [string, string][] = KEY_HINT;
@@ -1171,12 +1172,8 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
         : <div className="fld" style={{ fontWeight: 800 }} translate="no">{r.name}</div>)}
       {/* 기체번호: 값이 있으면 네 자씩 · 없으면 회색 할 일 「연결 때 받음」(빈 칸 없음 · mai 12/03 B2.3) */}
       {row('기체번호', <b className={simLook || r.serial ? 'sval' : 'sval mu2'} translate="no" data-u4-serial>{simLook ? <>시뮬 로봇<small>시뮬 서버</small></> : r.serial ? serialGroups(r.serial) : '연결 때 받음'}</b>)}
-      {row('담당', admin ? <div className="fld" role="button" tabIndex={0} onClick={owner} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); owner(); } }} aria-expanded={assignable ? assign : undefined} data-u4-owner>{!r.owner ? '담당 지정' : <>{own ? '나' : ownerName(r)}{' · 담당자 바꾸기'}</>}{CHEV}</div>
-        /* 담당이 비었으면 「없음」 글 대신 할 일(mai 12/03 「없음」 글 금지): 총괄 = 「담당 지정」 단추 · 운영자 = 회색 「총괄이 지정합니다」 */
-        : <div className={r.owner ? 'fld' : 'fld mu2'} data-u4-owner>{own ? '나' : r.owner ? ownerName(r) : '총괄이 지정합니다'}</div>,
-      /* 담당 넘기기 목록은 「담당」 줄 바로 아래 값 칸(reviewer b89d7c74 낮음 · 삭제 단추 밑에 따로 두지 않음). 펼침은 그 줄이 함 */
-      admin && (r.sim || !!r.owner) ? <div className="smore" data-u4-transfer-row><TransferOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div>
-        : assignable && assign && <div className="smore" data-u4-assign-row><AssignOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div>)}
+      {/* 다듬기 16 (R132 · 팀장 11/29 18:31 「로봇 관리 누르면 담당 바꾸기」): 총괄의 담당 바꾸기 · 지정은 관리 묶음으로. 총괄이 아니면 정보 묶음에 읽기 줄 */}
+      {!admin && row('담당', <div className={r.owner ? 'fld' : 'fld mu2'} data-u4-owner>{own ? '나' : r.owner ? ownerName(r) : '총괄이 지정합니다'}</div>)}
     </div>
     <div className="sgrp" data-u4-group="ops">운용</div>
     <div className="mrow">
@@ -1217,6 +1214,12 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
     }} />}
 {may && <>    <div className="sgrp" data-u4-group="manage">관리</div>
     {/* 관리 단추 둘 · 각 단추 바로 아래 그 단추 설명(mai 12/03 B2.3: 단추 묶음 아래 떠 있던 「지우면 …」 이 어느 단추 글인지 모호) */}
+    {/* 담당 = 관리 묶음 첫 줄(다듬기 16 · R132). 넘기기 · 지정 목록은 그 줄 값 칸 아래(한 자리 · mai 12/03 「담당」 두 번 금지) */}
+    {admin && <div className="mrow">
+      {row('담당', <div className="fld" role="button" tabIndex={0} onClick={owner} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); owner(); } }} aria-expanded={assignable ? assign : undefined} data-u4-owner>{!r.owner ? '담당 지정' : <>{own ? '나' : ownerName(r)}{' · 담당자 바꾸기'}</>}{CHEV}</div>,
+      r.sim || !!r.owner ? <div className="smore" data-u4-transfer-row><TransferOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div>
+        : assignable && assign && <div className="smore" data-u4-assign-row><AssignOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div>)}
+    </div>}
     <div className="smanage" data-u4-manage>
       <div className="smcol"><div className="fld" role="button" tabIndex={0} aria-disabled={!link || busy || undefined} onClick={() => press('cut')} data-u4-cut>연결 끊기</div>
         <p className="mu" data-u4-cut-note>{CUT_NOTE}</p></div>
@@ -1304,7 +1307,7 @@ function Measure({ m }: { m: NonNullable<D['measure']> }) {
       {MEAS_VY.map((v) => { const why = m.why(v); return <button key={v} type="button" className="btn" disabled={!!why || (!!m.now && m.now.end == null)} title={why || undefined} onClick={() => m.start(v)} data-u4-meas={v}>vy {v > 0 ? '+' : '−'}{Math.abs(v).toFixed(2)}</button>; })}
     </span></div>
     <div className="kv"><span>마지막 측정</span><span className="v">{m.now ? <span className="mono" role="status" data-u4-meas-line>{measLine(m.now)}</span> : <span className="mu2">아직 없음</span>}</span></div>
-    <div className="kv"><span>기록</span><span className="v"><button type="button" className="btn" onClick={save} data-u4-meas-json>JSON 받기</button><small>이 창에서 잰 마지막 20 개</small></span></div>
+    <div className="kv"><span>기록</span><span className="v"><button type="button" className="btn" onClick={save} data-u4-meas-json>JSON 받기</button><small>이 창에서 잰 마지막 20 개 · 관절 · IMU · 오도메트리 자동 기록</small></span></div>
     <p className="chkwhy" data-u4-meas-how>{whys.length ? <span data-u4-meas-why>{whys.join(' · ')}</span> : MEAS_HOW}</p>
   </section>;
 }
@@ -2088,14 +2091,14 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       {zoom && <div className="g dk zback" role="button" tabIndex={0} data-u4-zback onClick={() => flip(false)} onKeyDown={(e) => { if (e.key === 'Enter') flip(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg>돌아가기<small>Esc</small></div>}
       {aligning ? <AlignPane robot={r.id} loc={online ? s?.location : null} may={mayAlign} moving={moving} cancel={c.cancel} close={() => setAligning(false)} done={(m) => { setAligning(false); say(m); }} />
         : vw === 'map' ? map : !mainCamera && <div className="mapv" data-u4-big={vw}>{vw === 'lidar' ? <Lidar feed={lidarFeed} sim={!!r.sim} go2={shown} same goal={lidarPick} /> : vw === 'rgb' ? <RearCam r={r} b={b} site={demoSite} cyber={sim} down={down} walk={moving} pick={goalPick} /> : <Feed fs={fs} ch={vw} big can={can} sim={!!r.sim} see={see} simF={simDepth} />}
-          {vw !== 'rgb' && vw !== 'lidar' && <SrcTag v={vw} />}</div>}   {/* 라이다 큰 칸 위 가운데는 앞 / 뒤 단추(카메라 3D 와 같은 자리 · 보기 이름은 켜진 탭이 보임) */}
+          {vw !== 'rgb' && <SrcTag v={vw} />}</div>}   {/* 큰 칸 위 가운데 이름 섬 「● 라이다」 · 「● 깊이」(팀장 12/03 14:34 「앞 카메라 섬 정보가 '점 라이다' 로」 · FIX-LIST 다듬기 13 · RB56). 라이다는 앞 / 뒤 단추와 나란히 */}
       {(mainCamera || insetCamera) && <div className={insetCamera ? 'small' : 'mapv'} data-u4-big={mainCamera ? 'rgb' : undefined}
         data-swap={insetCamera ? '1' : undefined} data-cam-inset={insetCamera || undefined} data-u4-sub-view={insetCamera ? 'rgb' : undefined}
         role={insetCamera ? 'button' : undefined} tabIndex={insetCamera ? 0 : undefined}
         onClick={insetCamera ? swapSub : undefined} onKeyDown={insetCamera ? (e) => { if (e.key === 'Enter') swapSub(); } : undefined}>
         {front}
         {canStream && cameraLive && <span className="g dk tag simtag" data-u4-simtag data-u4-camtag>앞 카메라</span>}
-        {insetCamera && <span className="cl">앞 카메라</span>}
+        {insetCamera && <span className="cl" data-u4-srctag="rgb">앞 카메라</span>}{/* 작은 칸 이름표도 「● 앞 카메라」(라이다 · 깊이 작은 칸과 같은 꼴 · RB56) */}
       </div>}
       {/* 신호 약함(12/03 팀장 04:20): 새 위치가 WEAK_MS 넘게 안 오거나 서버가 묵은 위치(stale_ms)를 줄 때. 장면 · 지도는 그대로, 로봇은 마지막 자리 */}
       {b.loc && (staleMs(b.loc) > 0 || (trackOf(r.id).age() ?? 0) > WEAK_MS) && <span className="g dk tag weaksig" data-u4-weak role="status">신호 약함</span>}

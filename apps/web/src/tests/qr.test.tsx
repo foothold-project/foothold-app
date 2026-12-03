@@ -316,7 +316,7 @@ describe('PC 로봇 추가 흐름 (W101)', () => {
     for (const [i, v] of ['9', '9', '9', '9', '9', '9'].entries()) { typeIn(boxes()[i], v); await flush(); }
     expect(claims()).toEqual([{ code: '999999' }]);
     expect(scr()).toBe('u2_connect');
-    expect($('[data-u2-code-why]')!.textContent).toBe(CODE_NOT_FOUND); expect(CODE_NOT_FOUND).not.toContain('노트북');
+    expect($('[data-u2-code-why]')!.textContent).toBe(CODE_NOT_FOUND); expect(CODE_NOT_FOUND).not.toContain('로봇 컴퓨터');
     expect(boxes().map((b) => b.value)).toEqual(['', '', '', '', '', '']);
     expect(document.activeElement).toBe(boxes()[0]);
     expect($('[data-u2] [aria-label="로봇 등록 QR"]')).toBeTruthy();

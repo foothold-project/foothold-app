@@ -157,8 +157,8 @@ const siteMock = () => {
 };
 const at = (x: number) => ({ location: { floor_id: 'f1', map_version_id: 'fac', x, y: -50, yaw: 0, confidence: 1, updated_at: '' } } as never);
 
-describe('4. 작은 지도: 한 번 = 초록 테두리 + 태그 · 잡힌 채 한 번 더(또는 더블 클릭) = 지도 보기', () => {
-  it('한 번 누름 = 잡힘(지도 보기로 가지 않음) · 지도 안 오른쪽 아래 태그(툴팁 아님) · 한 번 더 = 지도 보기', async () => {
+describe('4. 작은 지도: 한 번 = 초록 테두리(태그 없음) · 잡힌 채 한 번 더(또는 더블 클릭) = 지도 보기 · 안내 글은 「두 번 누르면 지도 보기」 하나(FIX-LIST 다듬기 4 · C84 · C62)', () => {
+  it('한 번 누름 = 잡힘(지도 보기로 가지 않음) · 초록 테두리만 · 칩 · 툴팁 없음 · 한 번 더 = 지도 보기', async () => {
     mount('u-kim', EIGHT); feed(EIGHT);
     await act(async () => {});
     const mini = () => $('.u5 .mini[data-to-map]');
@@ -166,22 +166,21 @@ describe('4. 작은 지도: 한 번 = 초록 테두리 + 태그 · 잡힌 채 �
     click(mini());
     expect($('[aria-label="로봇 타일"]')).not.toBeNull();
     expect($('.u5 .side .pane.minisel')).not.toBeNull();
-    const hint = $('.u5 .mini [data-mini-hint]');
-    expect(hint.textContent).toBe('한 번 더 누르면 지도 보기'); expect(hint.classList.contains('chip')).toBe(true);
-    expect(mini().getAttribute('title')).toBeNull(); expect(hint.getAttribute('title')).toBeNull();
+    expect($('[data-mini-hint]')).toBeNull();   // 「한 번 더 누르면 지도 보기」 칩 뺌(팀장 11/30 20:50 「안내 글: '두번 누르면 지도보기' 이거만」)
+    expect($('[data-mini-guide]').textContent).toBe('두 번 누르면 지도 보기');
+    expect(mini().getAttribute('title')).toBeNull();
     click(mini());
     expect($('[aria-label="로봇 타일"]')).toBeNull(); expect($('.u5 .big canvas#site')).not.toBeNull();
     expect($('.u5 .big')!.hasAttribute('data-focus')).toBe(false);
     expect(u5Css).toContain('.u5 .side .pane.minisel{border:1.5px solid #00c389;box-shadow:0 0 0 4px rgba(0,195,137,.18)}');   // 타일 .sel 과 같은 초록
-    expect(u5Css).toContain('.u5 .mini .minihint{position:absolute;right:10px;bottom:10px;');
   });
   it('잡히지 않은 채 더블 클릭 = 지도 보기(두 번째 click 은 넘기고 dblclick 하나로) · 칸 밖을 누르면 풂', async () => {
     mount('u-kim', EIGHT); feed(EIGHT);
     await act(async () => {});
     click($('.u5 .mini[data-to-map]'));
-    expect($('[data-mini-hint]')).not.toBeNull();
+    expect($('.u5 .side .pane.minisel')).not.toBeNull();
     act(() => { tile('k1').dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })); });
-    expect($('[data-mini-hint]')).toBeNull(); expect($('.u5 .side .pane.minisel')).toBeNull();
+    expect($('.u5 .side .pane.minisel')).toBeNull();
     dbl($('.u5 .mini[data-to-map]'));
     expect($('.u5 .big canvas#site')).not.toBeNull();
   });
@@ -219,7 +218,7 @@ describe('4. 작은 지도: 한 번 = 초록 테두리 + 태그 · 잡힌 채 �
     } finally { sites.mockRestore(); }
   });
   it('W61 영어 사전: 「지도 위치 맞추기 전」', () => { expect(en('지도 위치 맞추기 전')).toBe('Not aligned to the map yet'); });
-  it('영어 사전: 태그 글', () => { expect(en('한 번 더 누르면 지도 보기')).toBe('Click again for map view'); });
+  it('영어 사전: 안내 글', () => { expect(en('두 번 누르면 지도 보기')).toBe('Double-click for map view'); });
 });
 
 describe('5. 바꾸지 않음: 로봇을 고른 채 작은 지도 더블 클릭 = 지도 보기에서 그 로봇으로', () => {

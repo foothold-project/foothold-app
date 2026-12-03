@@ -393,7 +393,7 @@ describe('시안 그림이 없는 묶음', () => {
       'POST /system/apps/mobile/link': { status: 200, body: { url: '/api/v1/system/apps/mobile/t/1/abc', expires_at: '2026-12-02T07:00:00Z' } } });
     await open(ADMIN, 'system');
     const sys = $('[data-u9-system]');
-    expect(box.textContent).not.toContain('노트북 연결 프로그램');   // 팀장 16:38: 노트북 연결 프로그램 · 서버 주소 보기 뺌
+    expect(box.textContent).not.toContain('노트북');   // 팀장 16:38: 노트북 연결 프로그램 · 서버 주소 보기 뺌
     expect(box.querySelector('[data-u9-to-network]')).toBeNull();
     expect(sys.querySelector('[data-app="mobile"]')!.textContent).toContain('1.4.2 · 12/01 · 38.0 MB');
     expect(sys.querySelector<HTMLAnchorElement>('[data-u9-dl="mobile"]')!.getAttribute('href')).toBe('/api/v1/system/apps/mobile');

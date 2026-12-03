@@ -8,7 +8,7 @@ import { STATUS_NAME } from '../fake';
 import { rt } from '../rt';
 import { TEX_LOOK, K, OX, OY, SITE_PX_H, SITE_PX_W, applyRest, applyWalk, lightNow, loadGo2, loadSite, loadWalk, ringLine, sitePose, toWorld, toneSite, type Body, type Walk } from './site';
 import { follow, robotLight, type Held } from './tileview';
-import { GROUP, IC, ic, isFake, stateWord, tileBadge, tileUrgent, type TileFacts } from './u5';
+import { GROUP, IC, ic, isFake, stateWord, tileBadge, type TileFacts } from './u5';
 import { railGroup, shiftBuckets } from '../screens/u4/railgroup';
 import { controlPick } from '../screens/control';
 import { routeOf, runOf, type Route, type Run } from '../screens/u4/route';
@@ -74,11 +74,12 @@ export function groupTags<T extends { id: string; x: number; y: number; hw: numb
   return [...out.values()];
 }
 
-/** 대기조 점(팀장 12/02 17:28): 대기조 로봇은 지도에서 이름 없는 작은 점. 고른 로봇 · 마우스를 올린 로봇 · 경고 · 주의 · 끊김(놓치면 안 됨)은 이름표.
+/** 대기조 점(팀장 12/02 17:14 「대기조까지 다 떠있을 필요 있을까?」): 대기조 로봇은 지도에서 이름 없는 작은 점. 고른 로봇 · 마우스를 올린 로봇 · 경고 · 주의는 이름표.
+ *  대기조의 연결 끊김 · 연결 전은 점(FIX-LIST 다듬기 7 · C63: 끊긴 대기조 K-02~07 이름이 떠 근무 로봇이 묻히던 것 · 근무가 메인).
  *  대기조 = 오른쪽 목록과 같은 나눔(shiftBuckets · 임무 중이면 조와 상관없이 임무 중). 점은 묶음 「K-06 외 N」 셈에 들지 않음 */
 export function mapDots(all: readonly TileFacts[], sel: string, hov: string | null): Set<string> {
   const rest = shiftBuckets(all, (f) => railGroup(tileBadge(f)), (f) => f.x.shiftGroup, (f) => !f.sim && !f.demo).rest;
-  return new Set(rest.filter((f) => f.x.id !== sel && f.x.id !== hov && tileUrgent(f) == null).map((f) => f.x.id));
+  return new Set(rest.filter((f) => f.x.id !== sel && f.x.id !== hov && !f.level).map((f) => f.x.id));
 }
 
 /** 겹치는 곳 문턱(m): 두 동선이 이 거리 안으로 다가오면 겹침. 앱 · 서버에 동선끼리 거리 문턱이 따로 없어(SIM_ROUTE_CONFLICT 는 거리 값만 실어 옴),

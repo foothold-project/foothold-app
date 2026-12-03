@@ -91,7 +91,7 @@ it('R5 · R6: the large-view island stays mounted as keyboard and action prompts
 it('R8 · R12 · R27: successful recall opens Back and keeps the front camera available', async () => {
   open(true);
   await wait(0);
-  expect($('[data-u4-stageview="front"]')?.textContent).toBe('앞 보기');
+  expect($('[data-u4-stageview="front"]')?.textContent).toBe('전면 보기');
   click('[data-u4-lease="recall"]');
   expect(ws.of('lease.recall')).toHaveLength(1);
   expect($('[data-u4-zoom] [data-u4-rear-back]')?.textContent).toBe('뒤 보기');
@@ -99,7 +99,7 @@ it('R8 · R12 · R27: successful recall opens Back and keeps the front camera av
   expect($('[data-u4-sub-view="rgb"]')).toBeTruthy();
   expect($('[data-u4-play]')).toBeNull();
   click('[data-u4-rear-back]');
-  expect($('[data-u4-rear-back]')?.textContent).toBe('앞 보기');
+  expect($('[data-u4-rear-back]')?.textContent).toBe('전면 보기');
   click('[data-view="rgb"]');
   expect($('[data-u4-big="rgb"]')).toBeTruthy();
   expect($('[data-u4-sub-view="lidar"]')).toBeTruthy();

@@ -77,12 +77,12 @@ describe('폰 홈 내 로봇 카드', () => {
     expect(btn('+ 로봇 연결하기')?.className).toBe('btn');
   });
 
-  it('W29 앱 안 로봇 연결하기 메뉴 글 = 빈 카드와 같은 방향(폰에 뜬 QR → 로봇 앞 카메라 · 노트북 6자리는 보조) · 영어 한글 0', async () => {
+  it('W29 앱 안 로봇 연결하기 메뉴 글 = 빈 카드와 같은 방향(폰에 뜬 QR → 로봇 앞 카메라 · 로봇 컴퓨터 6자리는 보조) · 영어 한글 0', async () => {
     await render([robot('r1', false)], true);
     act(() => btn('+ 로봇 연결하기')!.click());
     const t = $('[aria-label="로봇 연결하기"] .lbl')!.textContent!;
     expect(t).toMatch(/^폰에 뜬 QR 을 로봇 앞 카메라에 보여 주면 등록됩니다\. 로봇이 말해 주는 6자리 코드로도 됩니다\./);
-    expect(t).not.toContain('노트북 화면의 QR');
+    expect(t).not.toContain('로봇 컴퓨터 화면의 QR');
     expect(en(t)).toMatch(/^Show the QR on your phone to the robot's front camera/);
   });
   // 11/28: 총괄도 로봇을 붙인다(서버 #544) · 앱 밖이면 운영 관리자와 같이 단추 → 고를 것이 하나라 메뉴 없이 바로 새 로봇 추가(RB-EASY-PAIR)
