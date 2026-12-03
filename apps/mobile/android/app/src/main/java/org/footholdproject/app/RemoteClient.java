@@ -90,6 +90,11 @@ public class RemoteClient extends BridgeWebViewClient {
         return allowed(url, local);
     }
 
+    /** 지금 연 서버 origin(시작 화면이면 null) */
+    String server() {
+        return chosen;
+    }
+
     boolean allowsCapture(String url) {
         return allowed(url, chosen) && allowed(bridge.getWebView().getUrl(), chosen);
     }

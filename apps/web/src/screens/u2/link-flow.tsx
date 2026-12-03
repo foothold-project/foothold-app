@@ -292,7 +292,9 @@ export function PhoneLink({ s, close }: { s: LinkState; close: () => void }) {
     const go = () => setScan(Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8));
     go();
     const id = setInterval(go, SCAN_EVERY_MS);
-    return () => clearInterval(id);
+    // 찾기 기능이 없는 앱 판(운영자 앱 1.3.x · 결과 이벤트 없음)이 「찾는 중」 에 멈추지 않게: 12 초 안에 결과가 없으면 직접 입력 안내(FIX-LIST 0131 7 · 12)
+    const quiet = setTimeout(() => setScanned(true), 12_000);
+    return () => { clearInterval(id); clearTimeout(quiet); };
   }, [native, !!link, qrStep]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const got = (e: Event) => {

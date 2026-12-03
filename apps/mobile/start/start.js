@@ -13,12 +13,17 @@ const NOTE = {
 const recent = () => { try { const a = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(a) ? a.filter((o) => { try { return gateOrigin(o) === o; } catch { return false; } }) : []; } catch { return []; } };
 const save = (o) => { try { localStorage.setItem(KEY, JSON.stringify([o, ...recent().filter((x) => x !== o)].slice(0, MAX))); } catch { /* 저장 못 해도 연다 */ } };
 
+// 앱 열기 QR(foothold://link#…)로 열린 경우 MainActivity 가 ?link=<조각> 으로 넘긴다. 서버를 열 때 #/link/<조각> 으로 붙인다(FIX-LIST 0131 7)
+const LINK = /^[A-Za-z0-9_-]{24}\.[A-Za-z0-9_-]{43}(?:\.[A-Za-z0-9_-]{1,64})?$/;
+const link = (() => { const v = new URLSearchParams(location.search).get('link'); return v && LINK.test(v) ? v : null; })();
+if (link) history.replaceState(null, '', location.pathname);   // 조각을 주소 기록에 남기지 않음
+
 function open(raw) {
   let o;
   try { o = gateOrigin(raw.trim()); } catch (e) { $('err').textContent = e.message; $('addr').focus(); return; }
   $('err').textContent = '';
   save(o);
-  location.href = `${o}/#/drive`;
+  location.href = link ? `${o}/#/link/${link}` : `${o}/#/drive`;
 }
 
 function draw() {

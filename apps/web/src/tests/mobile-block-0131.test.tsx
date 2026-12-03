@@ -6,6 +6,9 @@ import '../App';   // 순환 import 순서(w177.test 와 같게)
 import { api } from '../api';
 import { PhonePre } from '../screens/phonev4';
 import { PSK_OK, pskReady } from '../screens/u2/link-flow';
+import { appLink, handOff } from '../screens/u2/open-in-app';
+import { clearLinkInvite, takeLinkInvite } from '../linkinvite';
+import { Root as SessionRoot } from '../session';
 import type { Robot } from '../fake';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -49,5 +52,28 @@ describe('12 · 열린 Wi-Fi', () => {
     expect(pskReady('', '직접입력망', nets)).toBe(false);       // 목록에 없는 망(핫스팟 · 직접 입력)은 잠김으로 본다
     expect(pskReady('short', 'AndroidWifi', nets)).toBe(false); // 열린 망에 짧은 글은 받지 않음
     expect(pskReady('password1', 'Office', nets)).toBe(true);
+  });
+});
+
+describe('7 · 앱 열기 QR 이 Android 브라우저로 열렸을 때', () => {
+  const code = 'C'.repeat(24), key = 'K'.repeat(43);
+  it('로그인 전에 「앱으로 열기」(foothold://link#코드.키) · 「이 브라우저에서 계속」 이면 예전 흐름', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile');
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    location.hash = `#/link/${code}.${key}`; takeLinkInvite();
+    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    await draw(<SessionRoot />);
+    expect(box.querySelector('[data-link-app]')!.getAttribute('href')).toBe(`foothold://link#${code}.${key}`);
+    expect(location.hash).toBe('#/drive');   // 조각은 주소에서 지움
+    act(() => box.querySelector<HTMLButtonElement>('[data-link-browser]')!.click()); await flush();
+    expect(box.querySelector('[data-link-app]')).toBeNull();
+    clearLinkInvite();
+  });
+  it('앱 안(FootholdApp) 은 넘기기 칸 없음 · 로봇 id 도 조각에', () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14) FootholdApp/1.3.5');
+    location.hash = `#/link/${code}.${key}`; takeLinkInvite();
+    expect(handOff(false)).toBeNull();
+    clearLinkInvite();
+    expect(appLink({ code, key, robot: 'r1' })).toBe(`foothold://link#${code}.${key}.r1`);
   });
 });

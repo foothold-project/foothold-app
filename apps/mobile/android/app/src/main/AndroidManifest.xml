@@ -23,6 +23,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- 앱 열기 QR(FIX-LIST 0131 7 · MB49): foothold://link#<코드>.<키>[.<로봇 id>]. 조각은 서버 화면 location.hash 로만 넘긴다 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="foothold" android:host="link" />
+            </intent-filter>
 
         </activity>
 
