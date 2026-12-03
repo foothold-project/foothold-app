@@ -1716,13 +1716,15 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     d.zero(); runGo('resume', { resume_from: i, ...(i < total && { ok: () => say(gotoSent(i + 1)) }) });   // 마지막 다음(= total)은 끝 자리 · 지점 번호 없음
   };
   const playWhy = !paused ? (pausedRun ? UNLOCK_WAIT : PLAY_NONE) : lentWhy || resumeWait;
-  const flow = mine && run ? <div className="jflow" data-u4-flow>
+  // 임무 중 · 조종권 없음(승인 시안 s1_A_before · 팀장 12/03 23:50 「조종 뷰에 임무 다음 단계 UI 가 없다」): 이전 · 다음 두 단추는 보이고 재생은 없음.
+  //  누르면 조종권이 먼저라는 까닭(gotoGo · ACT_NEED_LEASE). 옛 꼴은 조종권을 쥔 뒤에만 줄을 그려 임무 중 로봇을 열면 다음 지점 길이 안 보였음
+  const flow = run ? <div className="jflow" data-u4-flow data-u4-flow-mine={mine || undefined}>
     {cardAbort}
-    <button type="button" className="jfb" aria-label={GOTO_PREV} title={GOTO_PREV} aria-disabled={resumeBusy || at0 <= 0 || undefined} onClick={() => (at0 <= 0 ? undefined : gotoGo(at0 - 1))} data-u4-goto="prev">
+    <button type="button" className="jfb" aria-label={GOTO_PREV} title={mine ? GOTO_PREV : ACT_NEED_LEASE} aria-disabled={resumeBusy || at0 <= 0 || undefined} onClick={() => (at0 <= 0 ? undefined : gotoGo(at0 - 1))} data-u4-goto="prev">
       <svg className="ic" viewBox="0 0 24 24"><path d="M17 18 9 12l8-6z" /><path d="M6 6v12" /></svg></button>
-    <button type="button" className="jfb play" aria-label={RUN_RESUME} title={playWhy || RUN_RESUME} aria-disabled={!!playWhy || resumeBusy || undefined} aria-busy={resumeBusy || undefined} onClick={() => (playWhy ? say(playWhy) : resumeGo())} data-u4-play data-u4-resume={paused && !driving ? "" : undefined} data-a23={paused && !driving ? "resume" : undefined}>
-      <svg className="ic" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg></button>
-    <button type="button" className="jfb" aria-label={GOTO_NEXT} title={GOTO_NEXT} aria-disabled={resumeBusy || at0 >= total || undefined} onClick={() => (at0 >= total ? undefined : gotoGo(at0 + 1))} data-u4-goto="next">
+    {mine && <button type="button" className="jfb play" aria-label={RUN_RESUME} title={playWhy || RUN_RESUME} aria-disabled={!!playWhy || resumeBusy || undefined} aria-busy={resumeBusy || undefined} onClick={() => (playWhy ? say(playWhy) : resumeGo())} data-u4-play data-u4-resume={paused && !driving ? "" : undefined} data-a23={paused && !driving ? "resume" : undefined}>
+      <svg className="ic" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg></button>}
+    <button type="button" className="jfb" aria-label={GOTO_NEXT} title={mine ? GOTO_NEXT : ACT_NEED_LEASE} aria-disabled={resumeBusy || at0 >= total || undefined} onClick={() => (at0 >= total ? undefined : gotoGo(at0 + 1))} data-u4-goto="next">
       <svg className="ic" viewBox="0 0 24 24"><path d="m7 6 8 6-8 6z" /><path d="M18 6v12" /></svg></button></div> : null;
   const goMission = () => { keptMission.robot = r.id; keptMission.setupRobot = { user: c.user.id, id: r.id }; c.go('missions'); };
   // 임무 칸(팀장 21:32 · W109): 임무가 없으면 그 자리에 「임무 추가」 단추 하나만(「시뮬 돌리기」 · 「임무 없음」 글 없음). 칸 자리 · 아래 끝은 임무 카드와 같음
