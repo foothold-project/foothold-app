@@ -49,8 +49,9 @@ def test_idle_low_posture_can_use_existing_authorized_stand_up(motion_state):
 
 @pytest.mark.parametrize('kind', ['joint', 'gyro', 'vx', 'vy', 'vz', 'yaw', 'generation'])
 def test_idle_low_posture_keeps_all_physical_stop_gates(kind):
-    _, sink, _, _, session, client, _, frame = rig(0)
+    clock, sink, _, _, session, client, _, frame = rig(0)
     frame('stop', stop_ref=42)
+    clock.value += .05  # 앞 표본이 정지 평균 창 (STILL_WINDOW_S) 밖으로: 창 평균이 문턱을 살짝 넘는 경계
     message = low(100, dq=.100001 if kind == 'joint' else 0.,
                   gyro=(.050001, 0., 0.) if kind == 'gyro' else (0., 0., 0.))
     session.feedback.lowstate(message)

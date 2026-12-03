@@ -64,7 +64,8 @@ def test_stationary_standing_holds_both_outputs_and_logs_once(caplog, mode):
 @pytest.mark.parametrize('values', [
     dict(velocity=(.020001, 0., 0.)), dict(velocity=(0., .020001, 0.)),
     dict(velocity=(0., 0., .060001)), dict(yaw_speed=.030001),
-    dict(low_values=dict(gyro=(.050001, 0., 0.))), dict(low_values=dict(dq=.100001)),
+    # lowstate 한 표본은 STILL_*_HARD 를 넘을 때 즉시 (평균 문턱 .05 · .10 은 STILL_WINDOW_S 창 평균, 12/03 21:14 흔들림)
+    dict(low_values=dict(gyro=(.250001, 0., 0.))), dict(low_values=dict(dq=.500001)),
 ])
 def test_motion_wakes_independent_lane_on_next_tick_and_retries(caplog, mode, values):
     clock, sink, _, normal, emergency, measured = rig(mode)

@@ -576,7 +576,10 @@ class Runner:
         for name, changed in (*self._mission_edges(now, prev, real),
                               *self._scan_edges(now, prev, real),
                               ('unlatched', real and prev['latch'] and not now['latch'] and prev['ready']),
-                              ('control-start', now.get('lease') is True and prev.get('lease') is False),
+                              # 조종 시작 (팀장 12/03 21:19): 조종권을 쥔 채 잠금이 풀린 때만. 잠긴 채 조종권만 받은 때
+                              # (「조종 시작」 → 「풀고 조종 시작」 팝업 전) 는 말하지 않는다
+                              ('control-start', now.get('lease') is True and not now['latch']
+                               and not (prev.get('lease') is True and not prev['latch'])),
                               # 손 리모컨 조종 시작 (팀장 12/03 18:19): 켜짐 가장자리만 · 놓아 거둔 뒤 다시 잡으면 CUE_GAP_S 뒤
                               ('remote', now.get('remote') is True and prev.get('remote') is not True),
                               ('control-end', now.get('lease') is False and prev.get('lease') is True),
