@@ -84,7 +84,7 @@ it('compact: hides the sensor trail button, the no-pose notice and the height le
   const scan = { ...feed(4000, 1, 'lidar_link'), lidarStream: 'r1/42', at: performance.now() };
   const parts = () => ['[data-l3-sensor-trail]', '[data-l3-nopose]', '[data-height-legend]'].map((q) => !!$(q));
   show(scan);
-  expect(parts()).toEqual([true, true, true]);
+  expect(parts()).toEqual([true, false, true]);   // 「자세 정보 없음」 글은 어디에도 없음(팀장 12/03 18:52)
   act(() => root!.unmount()); root = createRoot(box);
   show(scan, { compact: true });
   expect($('[data-lidar3d]')).toBeTruthy();
@@ -320,18 +320,18 @@ describe('라이다 칸 3D', () => {
     BANDS.forEach(([, c]) => { expect(L(c)).toBeGreaterThan(35); expect(L(c)).toBeLessThan(85); });   // 검은·흰 배경 둘 다에서 보이게
   });
 
-  it('RB-UNITREE-LOOK-FIX E: 받은 관절각이 바뀌면 3D 속 Go2 다리가 그 판에 바로 움직이고, 없으면 선 자세 + 자세 정보 없음', () => {
+  it('RB-UNITREE-LOOK-FIX E: 받은 관절각이 바뀌면 3D 속 Go2 다리가 그 판에 바로 움직이고, 없으면 선 자세 · 「자세 정보 없음」 글은 없음(팀장 12/03 18:52)', () => {
     const f = feed(3, 1), at = (go2: Pose) => act(() => root!.render(<Lidar3D feed={f} small={false} onFail={() => {}} go2={go2} />));
     at(null); act(() => { vi.advanceTimersByTime(600); });
     const stand = gl.snap;
-    expect($('[data-l3-nopose]')!.textContent).toBe('자세 정보 없음 · 서 있는 모양으로 보입니다');
+    expect($('[data-l3-nopose]')).toBeNull(); expect(document.body.textContent).not.toContain('자세 정보 없음');
     const pose = (v: number): Pose => ({ q: JOINTS.map(() => v), wxyz: [1, 0, 0, 0] });
     let r0 = gl.renders; at(pose(0.3));
     expect(gl.renders).toBe(r0 + 1); expect(gl.snap).not.toBe(stand); expect($('[data-l3-nopose]')).toBeNull();   // 2 Hz 판 기다리지 않음
     const a = gl.snap; r0 = gl.renders; at(pose(0.3));
     expect(gl.renders).toBe(r0);   // 값이 같은 새 객체 = 다시 그리지 않음
     at(pose(0.6)); expect(gl.snap).not.toBe(a);
-    at(null); expect(gl.snap).toBe(stand); expect($('[data-l3-nopose]')).toBeTruthy();   // 끊기면 선 자세로(꾸미지 않음)
+    at(null); expect(gl.snap).toBe(stand); expect($('[data-l3-nopose]')).toBeNull();   // 끊기면 선 자세로(꾸미지 않음)
   });
 
   it('칸이 화면 밖이면 새 판이 와도 버퍼·그리기 멈춤, 돌아오면 최신 판으로 한 번', () => {

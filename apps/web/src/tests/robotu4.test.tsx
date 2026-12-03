@@ -723,7 +723,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     toMain('rgb');
     expect(text(inset().querySelector('.cl'))).toBe('라이다');
   });
-  it('[23:39] 작은 칸 라이다는 점만(센서 잔상 · 자세 정보 없음 · 높이 범례 · 3D 안내 없음) · 이름 「라이다」 · 큰 칸 라이다는 범례 그대로', () => {
+  it('[23:39] 작은 칸 라이다는 점만(센서 잔상 · 자세 정보 없음 · 높이 범례 · 3D 안내 없음) · 이름 「라이다」 · 큰 칸 라이다는 범례 그대로 · 「자세 정보 없음」 은 없음(팀장 12/03 18:52)', () => {
     mount('u-park'); serve('r7');
     const l = sockOf('lidar')!;
     act(() => { l.open(); });
@@ -732,11 +732,11 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect(extras(inset())).toEqual([]);
     expect(text(inset().querySelector('.cl'))).toBe('라이다');
     toMain('lidar');
-    expect(extras($('[data-u4-big="lidar"]')).length).toBeGreaterThan(0);
+    expect($('[data-u4-big="lidar"] [data-height-legend]')).not.toBeNull(); expect($('[data-u4-big="lidar"] [data-l3-nopose]')).toBeNull();
   });
-  it('[실패 45] 큰 칸 라이다 「자세 정보 없음」 은 오른쪽 아래 정지 · 말하기 단추와 겹치지 않게 작은 칸 바로 아래(인라인 bottom 46 을 이김)', () => {
+  it('[팀장 12/03 18:52] 큰 칸 라이다에 「자세 정보 없음」 글 없음 · 그 자리 맞춤 규칙도 없음(옛 실패 45)', () => {
     const css = u4css.replace(/\/\*[\s\S]*?\*\//g, '');
-    expect(css).toContain('.u4 .mapv[data-u4-big] [data-l3-nopose]{right:16px;left:auto;top:176px;bottom:auto!important;max-width:248px;z-index:3}');
+    expect(css).not.toContain('[data-l3-nopose]');
   });
   it('[23:10 ②] 실기 · 임무 중 · 지도 없음: 작은 칸 = 라이다 · 4 잠금 · 「지도 없음」 한 줄 없음(GATE 2e4e702c · 팀장 23:05)', () => {
     mount('u-park', withRun()); serve('r7');
@@ -1192,7 +1192,7 @@ describe('1 · 2 · 3 · 4 키 = 작은 칸 카메라 · 라이다 · 깊이 · 
     expect(sub()).toBe('map'); input.remove();
     // 작은 칸 누름 = 큰 칸과 맞바꿈(모든 작은 칸 보기) · 1 = 카메라를 큰 칸으로(작은 칸은 고른 보기 그대로)
     key('keydown', 'Digit3'); key('keyup', 'Digit3'); click($('.views .small')!);
-    expect(big()).toBe('depth'); expect($('[data-cam-inset]')!.getAttribute('data-u4-sub-view')).toBe('rgb'); expect(sel()).toBe('rgb');
+    expect(big()).toBe('depth'); expect($('[data-cam-inset]')!.getAttribute('data-u4-sub-view')).toBe('rgb'); expect(sel()).toBe('depth');   // 켜진 탭 = 큰 칸에 보이는 것(팀장 12/03 18:52 · 옛: 카메라)
     click($('[data-cam-inset][data-u4-sub-view="rgb"]')!); expect([big(), sub()]).toEqual(['rgb', 'depth']);
     click($('.views .small')!); expect(big()).toBe('depth');
     key('keydown', 'Digit1'); key('keyup', 'Digit1'); expect([big(), sub()]).toEqual(['rgb', 'depth']);
