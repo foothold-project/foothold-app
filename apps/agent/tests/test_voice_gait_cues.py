@@ -346,6 +346,8 @@ def test_app_stand_button_says_ready_not_the_old_line(tmp_path):
     r, played, run = rig(tmp_path)
     run(7, None, stand='down')
     run(0.5, None, stand='down', posture=('p1', 'stand_up', 'RUNNING', 'STARTED'))
+    assert stands(r) == 0                                    # SDK 응답 전 (Codex 19:12)
+    run(0.5, None, stand='down', posture=('p1', 'stand_up', 'RUNNING', 'SDK_ACCEPTED'))
     assert stands(r) == 1 and 'act-stand' not in r.cue_log
     assert [n for _, n in played] == ['ready', 'ready']
 
@@ -630,5 +632,41 @@ def test_missing_samples_do_not_join_two_short_downs(tmp_path):
     run(0.1, None, stand='down')
     run(2, None, stand=None)
     run(0.1, None, stand='down')
+    run(1, None, stand='up')
+    assert stands(r) == 1
+
+
+
+# ---- Codex 19:12 재현 (e16a5d018 실패 · 새 판 통과) ----
+
+def test_app_stand_refused_by_sdk_says_nothing(tmp_path):
+    # 서서 잠긴 기체: STARTED 뒤 SDK 거절 (SDK_REJECTED). ready 는 SDK 성공 응답 뒤에만
+    r, played, run = rig(tmp_path)
+    run(7, None, stand='up')
+    run(0.3, None, stand='up', posture=('p1', 'stand_up', 'RUNNING', 'STARTED'))
+    run(0.5, None, stand='up', posture=('p1', 'stand_up', 'FAILED', 'SDK_REJECTED'))
+    assert stands(r) == 0
+
+
+def test_two_app_stand_successes_far_apart_on_an_unknown_code_are_two(tmp_path):
+    # 1005 서서 잠금 (자세 쪽 None) 에서 5 초 넘게 떨어진 두 성공 (SUCCEEDED/CONFIRMED): 각각 말함
+    r, played, run = rig(tmp_path)
+    run(7, None, stand=None)
+    run(0.5, None, stand=None, posture=('p1', 'stand_up', 'SUCCEEDED', 'CONFIRMED'))
+    run(5.5, None, stand=None, posture=('p1', 'stand_up', 'SUCCEEDED', 'CONFIRMED'))
+    run(0.5, None, stand=None, posture=('p2', 'stand_up', 'SUCCEEDED', 'CONFIRMED'))
+    assert stands(r) == 2
+
+
+def test_handover_breaks_the_down_run(tmp_path):
+    # 아래 0.1 s → handover 0.8 s → 아래 0.1 s 를 이어 세지 않음 (억제 20 s 가 지난 뒤 위가 와도 말 없음)
+    r, played, run = rig(tmp_path)
+    run(7, None, stand='down')
+    run(1, None, stand='up')
+    assert stands(r) == 1
+    run(0.1, None, stand='down')
+    run(0.8, None, stand='handover')
+    run(0.1, None, stand='down')
+    run(20.2, None, stand=None)
     run(1, None, stand='up')
     assert stands(r) == 1

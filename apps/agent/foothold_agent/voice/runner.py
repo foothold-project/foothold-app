@@ -386,6 +386,7 @@ class Runner:
         self.stand_quiet_until = float('-inf')  # 실행기 순정 넘김 뒤 이때까지는 다시 섬을 일어섬 말로 치지 않음
         self.stand_start = False  # 낼 일어섬 말 (리모컨 L2+A · 앱 일어서기 단추)
         self.stand_app = False  # 그 말이 앱 일어서기 결과에서 옴 (_stand_cue app)
+        self.stand_req = None  # 일어섬 말을 낸 마지막 앱 요청 번호
         self.stand_armed = False  # 다음 일어섬 말을 낼 수 있음 ('아래' 가 STAND_REARM_S 머묾)
         self.stand_down_at = None  # 지금 '아래' 가 시작된 때 (아니면 None)
         self.stand_cued_at = None  # 마지막 일어섬 말 때
@@ -614,14 +615,16 @@ class Runner:
                 why = WHY_OF.get(code, 'robot')
                 # 이름 (기록 · 3 초 묶음) 은 동작마다, 소리는 못 함 말 하나 (act-no) + 까닭
                 self.act_next = (f'act-{act}-no', f'{ACT_NO} {WHY[why]}', ('act-no', f'why-{why}'))
+            elif act == 'stand':  # 앱 일어서기: 리모컨 일어섬과 같은 말 하나 (겹치면 _stand_cue 가 묶음)
+                # SDK 성공 응답 (SDK_ACCEPTED) 이나 성공 (SUCCEEDED) 뒤에만 (Codex 19:12: STARTED 에 말한 뒤 SDK_REJECTED). 한 요청에 한 번.
+                # 저수준 실행기 (RUNNER_*) 는 쥐기 시도일 뿐: 실제로 서기 시작하면 (standing_up) _stand_track 이 말한다
+                if ((code == 'SDK_ACCEPTED' or status == 'SUCCEEDED') and not str(code).startswith('RUNNER')
+                        and request_id != self.stand_req):
+                    self.stand_req = request_id
+                    self.stand_start = self.stand_app = True
             elif code in ACT_STARTED[slot] and status in ('RUNNING', 'SUCCEEDED') and not (
                     same and seen[3] in ACT_STARTED[slot]):  # 한 요청에 한 번 (STARTED → SDK_ACCEPTED 를 두 번 말하지 않음)
-                if act == 'stand':  # 앱 일어서기: 리모컨 일어섬과 같은 말 하나 (겹치면 _stand_cue 가 묶음)
-                    # 저수준 실행기 접수 (RUNNER_STARTED) 는 쥐기 시도일 뿐: 실제로 서기 시작하면 (standing_up) _stand_track 이 말한다
-                    if code != 'RUNNER_STARTED':
-                        self.stand_start = self.stand_app = True
-                else:
-                    self.act_start = (f'act-{act}', ACT[act], ACT_PARTS.get(act, (f'act-{act}',)))
+                self.act_start = (f'act-{act}', ACT[act], ACT_PARTS.get(act, (f'act-{act}',)))
 
     def _stand_track(self, now):
         """리모컨 일어섬: 자세 쪽이 'down' (엎드림 · 앉음 · 저수준 감쇠) 에서 'up' 으로 바뀐 조각. 처음 본 값은 기준만.
@@ -630,6 +633,7 @@ class Runner:
         side, t = now.get('stand'), self.now()
         if side == 'handover':
             self.stand_quiet_until = t + STAND_HANDOVER_S
+            self.stand_down_at = None  # 넘김 앞뒤의 아래 표본을 잇지 않는다 (Codex 19:12)
             return
         if side not in ('down', 'up'):
             self.stand_down_at = None  # 앞 쪽 (stand_side) 은 그대로 두되 '아래' 머묾은 끊김
@@ -653,10 +657,11 @@ class Runner:
     def _stand_cue(self, app=False):
         """일어섬 말 하나 (일어섬 한 번에 한 번, _stand_track). 켜짐 인사 전이면 이 말이 켜짐 인사를 대신한다 (같은 소리).
         app (앱 일어서기 단추 접수 · 성공): 아래 표본이 없어도 말한다 (팀장 17:50 · Codex 19:06 P2: 이미 서서 잠긴 기체의 성공한 일어서기).
-        다만 앞 일어섬 말 뒤 아직 서지 않았거나 (같은 일어서기) STAND_GAP_S 안이면 (단추 두 번) 내지 않는다."""
+        같은 요청은 _act_track 이 한 번만 넘기고, 앞 일어섬 말 뒤 STAND_GAP_S 안이면 (단추 두 번) 내지 않는다.
+        STAND_GAP_S 밖의 다른 성공은 자세 코드와 상관없이 각각 말한다 (Codex 19:12: 1005 서서 잠금 두 성공이 한 번으로 묶임)."""
         t = self.now()
         if app or self.stand_side is None:  # 앱 결과 · 자세를 못 읽는 길
-            if t - self.cue_at.get('stand', float('-inf')) < STAND_GAP_S or not self.stand_up_seen:
+            if t - self.cue_at.get('stand', float('-inf')) < STAND_GAP_S:
                 return
         elif not self.stand_armed:
             return
