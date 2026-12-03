@@ -511,12 +511,12 @@ export const SrcTag = ({ v }: { v: 'lidar' | 'depth' | 'rgb' }) => <span classNa
  *  누적은 robotu4 useLidarAccum(로봇 단위 · lidaracc) 하나를 두 칸이 같이 쓴다 */
 /** 작은 칸 크기(u4.css .views .small 248 × 150) — 큰 칸이 이 칸과 같은 그림이 되게(lidar3d likeView) */
 export const SMALL_PANE = [248, 150] as const;
-/** goal = 우클릭 · 길게 누름 목표점 · 앞 / 뒤 한 단추 = 가운데 3D(RearCam)와 같은 단추 · 같은 규칙(팀장 12/03 18:56 · 19:13 「앱 안 3D 공간 조작은 모두 같게」 · 큰 칸 · 작은 칸 둘 다).
+/** goal = 우클릭 · 길게 누름 목표점 · 앞 / 뒤 한 단추 = 가운데 3D(RearCam)와 같은 단추 · 같은 자리(위 가운데 · 조정 19:23) · 같은 규칙(팀장 12/03 18:56 · 19:13 「앱 안 3D 공간 조작은 모두 같게」 · 큰 칸 · 작은 칸 둘 다).
  *  단추를 누르면 그 쪽 기본 시점(뒤 2 m · 앞 2 m)으로 날아가며 끌기 · 휠 몫을 풂(lidar3d front). 작은 칸에서 눌러도 칸 맞바꿈은 하지 않음 */
 function Lidar({ feed, compact = false, sim = false, go2 = null, same = false, goal }: { feed: DriveFeed; compact?: boolean; sim?: boolean; /** 받은 관절 · 기울기(W61 · 라이다 속 모형도 실제 자세) */ go2?: Go2Pose; same?: boolean; goal?: (p: { fwd: number; left: number } | null) => void }) {
   const [front, setFront] = useState(false);
   return <><LidarMap feed={feed} go2={go2} real={!sim} empty="" bare compact={compact} rear={false} wide={!compact && !same} like={same ? SMALL_PANE : undefined} goal={goal} front={front} />
-    <button type="button" className="g dk tag simtag vbtn" style={{ pointerEvents: 'auto', cursor: 'pointer', fontFamily: 'inherit', ...(compact ? { left: 'auto', top: 'auto', right: 8, bottom: 7 } : { top: 'auto', bottom: 16 }) }} data-u4-lidar-side={front ? 'front' : 'back'} aria-pressed={front} aria-label={sideAria(front)}
+    <button type="button" className="g dk tag simtag vbtn" style={{ pointerEvents: 'auto', cursor: 'pointer', fontFamily: 'inherit', ...(compact ? { left: '50%', top: 7, right: 'auto', bottom: 'auto', transform: 'translateX(-50%)' } : {}) }} data-u4-lidar-side={front ? 'front' : 'back'} aria-pressed={front} aria-label={sideAria(front)}
       onClick={(e) => { e.stopPropagation(); setFront((x) => !x); e.currentTarget.blur(); }}>{SWAP_IC}{sideLabel(front)}</button></>;   // 「뒤 2 m」 칩 대신 앞 / 뒤 한 단추(APPROVED-SIAN 15 · W180) · 점이 없으면 점 없는 판(바닥 · 모형) 그대로 · 글 없음(W171)
 }
 
@@ -1985,7 +1985,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       {zoom && <div className="g dk zback" role="button" tabIndex={0} data-u4-zback onClick={() => flip(false)} onKeyDown={(e) => { if (e.key === 'Enter') flip(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg>돌아가기<small>Esc</small></div>}
       {aligning ? <AlignPane robot={r.id} loc={online ? s?.location : null} may={mayAlign} moving={moving} cancel={c.cancel} close={() => setAligning(false)} done={(m) => { setAligning(false); say(m); }} />
         : vw === 'map' ? map : !mainCamera && <div className="mapv" data-u4-big={vw}>{vw === 'lidar' ? <Lidar feed={lidarFeed} sim={!!r.sim} go2={shown} same goal={(p) => goalPick({ at: lidarGoalAt(b.loc, p) })} /> : vw === 'rgb' ? <RearCam r={r} b={b} site={demoSite} cyber={sim} down={down} walk={moving} pick={goalPick} /> : <Feed fs={fs} ch={vw} big can={can} sim={!!r.sim} see={see} simF={simDepth} />}
-          {vw !== 'rgb' && <SrcTag v={vw} />}</div>}
+          {vw !== 'rgb' && vw !== 'lidar' && <SrcTag v={vw} />}</div>}   {/* 라이다 큰 칸 위 가운데는 앞 / 뒤 단추(카메라 3D 와 같은 자리 · 보기 이름은 켜진 탭이 보임) */}
       {(mainCamera || insetCamera) && <div className={insetCamera ? 'small' : 'mapv'} data-u4-big={mainCamera ? 'rgb' : undefined}
         data-swap={insetCamera ? '1' : undefined} data-cam-inset={insetCamera || undefined} data-u4-sub-view={insetCamera ? 'rgb' : undefined}
         role={insetCamera ? 'button' : undefined} tabIndex={insetCamera ? 0 : undefined}
