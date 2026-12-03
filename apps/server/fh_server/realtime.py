@@ -2088,6 +2088,24 @@ class Realtime:
                 body = C.AgentFieldApproval(expires_at=(self.field_clock() + timedelta(minutes=30)
                     if self.field_approved(rid) else None)).model_dump(mode='json')
                 peer.field_refresh_at = self.clock()
+            if body.get('t') == 'goal.auth':
+                # 목표 주행 맥박은 큐에서 묵을 수 있다 (Codex 12/04 00:23 2): 보내는 이 순간 다시 확인하고,
+                # 남은 유효 시간 (0.5 초 - 가장 늦은 인증 나이) · 순번 · 서버 시각을 적어 보낸다.
+                rid = next((key for key, value in self.agents.items() if value is peer), None)
+                if (rid is None or self.__dict__.get('goals', {}).get(rid) != body.get('goal_id')
+                        or not self.goal_motion_fresh(rid, peer)):
+                    return False
+                record = self.arbiter.robots.get(rid)
+                screen = self.screens.get(record.holder.actor.connection) if record and record.holder and record.holder.actor else None
+                ages = [self.clock() - peer.auth_checked]
+                if screen is not None and screen.policy is not None:
+                    ages.append(self.clock() - screen.policy.checked)
+                peer.goal_auth_seq = peer.__dict__.get('goal_auth_seq', -1) + 1
+                body = C.AgentGoalAuth(goal_id=body['goal_id'], seq=peer.goal_auth_seq,
+                                       ttl_ms=max(0, min(500, int((.5 - max(ages)) * 1000))),
+                                       t_server=now()).model_dump(mode='json')
+            elif body.get('t') == 'goal':
+                body = {**body, 'goal_auth': True}   # 이 서버는 맥박을 보낸다: 첫 맥박이 빠져도 에이전트가 0.5 초 안에 선다
             if delivery is not None:
                 rid, epoch = delivery
                 if rid in peer.revoked_robots or epoch != peer.delivery_epochs.get(rid, 0):

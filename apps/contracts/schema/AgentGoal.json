@@ -30,6 +30,11 @@
       "title": "Frame",
       "type": "string"
     },
+    "goal_auth": {
+      "default": false,
+      "title": "Goal Auth",
+      "type": "boolean"
+    },
     "goal_id": {
       "format": "uuid",
       "title": "Goal Id",

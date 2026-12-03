@@ -2759,9 +2759,23 @@ class AgentMapAlignment(Contract):
 
 class AgentGoal(GoalPoint):
     """서버 -> 에이전트: 확인한 ScreenGoal (request_id = 화면 id)."""
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('goal_auth'))
     t: Literal['goal'] = 'goal'
     request_id: str = Field(min_length=1, max_length=128)
     lease_id: UUID
+    # 참이면 이 서버가 목표 주행 맥박 (AgentGoalAuth) 을 보낸다: 에이전트는 받은 때부터 0.5 초 안에 맥박이 없으면
+    # 목표를 0 으로 붙잡는다 (12/04). 옛 에이전트는 모르는 칸을 읽지 않는다.
+    goal_auth: bool = False
+
+
+class AgentGoalAuth(Contract):
+    """서버 -> 에이전트: 목표 주행 맥박 (12/04 · Codex 3차). 에이전트 인증 · 쥔 화면 권한 · 현장 승인이 신선할 때만
+    최종 송신 직전에 확인해 보낸다. ttl_ms = 그 순간 남은 유효 시간 (최대 500), seq = 연결마다 늘어나는 순번 (묵은 것 버림)."""
+    t: Literal['goal.auth'] = 'goal.auth'
+    goal_id: UUID
+    seq: int = Field(ge=0)
+    ttl_ms: int = Field(ge=0, le=500)
+    t_server: UTCDateTime
 
 
 class AgentGoalCancel(Contract):
@@ -2789,7 +2803,7 @@ class ScreenGoalState(Contract):
 ServerAgentMessage = Annotated[
     AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams
     | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait
-    | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentVoiceRouting | AgentMapAlignment | AgentGoal | AgentGoalCancel, Field(discriminator='t')]
+    | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentVoiceRouting | AgentMapAlignment | AgentGoal | AgentGoalCancel | AgentGoalAuth, Field(discriminator='t')]
 
 
 class ScreenServerPing(Contract):
