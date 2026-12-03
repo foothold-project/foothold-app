@@ -23,16 +23,18 @@ const NINE: TileFacts[] = [
 const count = (fs: TileFacts[]) => Object.fromEntries(STATE_GROUPS.map((g) => [g, fs.filter(GROUP[g]).length]));
 
 describe('관제 상태 칩 합 = 전체', () => {
-  it('9 대 섞임: 상태 칩 합 9 · 한 로봇은 상태 칩 하나에만', () => {
+  // C53 (FIX-LIST 다듬기 3 · 조정 12/04 04:51): 경고 · 주의 로봇은 그 칩에만 든다. 상태 칩 합 + 경고 + 주의 = 전체 · 한 로봇은 칩 하나에만
+  const WARN = ['경고', '주의'] as const;
+  it('9 대 섞임: 상태 칩 합 6 + 경고 · 주의 3 = 9 · 한 로봇은 칩 하나에만', () => {
     const c = count(NINE);
-    expect(Object.values(c).reduce((a, b) => a + b, 0)).toBe(9);
-    for (const f of NINE) expect(STATE_GROUPS.filter((g) => GROUP[g](f)), f.x.id).toHaveLength(1);
-    expect(c).toEqual({ '임무 중': 1, '충전': 1, '점검': 1, '연결 중': 1, '대기': 4, '시뮬': 1 });
+    expect(Object.values(c).reduce((a, b) => a + b, 0) + NINE.filter(GROUP['경고']).length + NINE.filter(GROUP['주의']).length).toBe(9);
+    for (const f of NINE) expect([...STATE_GROUPS, ...WARN].filter((g) => GROUP[g](f)), f.x.id).toHaveLength(1);
+    expect(c).toEqual({ '임무 중': 1, '충전': 1, '점검': 1, '연결 중': 0, '대기': 2, '시뮬': 1 });
   });
-  it('K-03 · K-04(데모 · 임무 없음 · 실패)는 대기 칩 · 배지 「대기 · 임무 전」 · 경고는 겹쳐 셈', () => {
+  it('K-03(데모 · 임무 없음)은 대기 칩 · 배지 「대기 · 임무 전」 · K-04(실패 뒤 경고)는 경고 칩에만', () => {
     expect(tileBadge(NINE[2])?.text).toBe('대기 · 임무 전');
-    expect(GROUP['대기'](NINE[2])).toBe(true); expect(GROUP['대기'](NINE[3])).toBe(true);
-    expect(GROUP['경고'](NINE[3])).toBe(true);   // 상태 칩 하나 + 경고 칩(겹침)
+    expect(GROUP['대기'](NINE[2])).toBe(true); expect(GROUP['대기'](NINE[3])).toBe(false);
+    expect(GROUP['경고'](NINE[3])).toBe(true);
     expect(NINE.filter(GROUP['경고']).length + NINE.filter(GROUP['주의']).length).toBe(3);
   });
   it('모든 배지 갈래 · 배지 없음(상태 모름)도 상태 칩 하나에 · 충전 · 점검 중인 시뮬은 충전 · 점검 하나', () => {

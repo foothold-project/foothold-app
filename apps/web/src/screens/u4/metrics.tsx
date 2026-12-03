@@ -123,6 +123,6 @@ export function LiveMetrics({ s, top, robot, sim = false }: { s: St; top?: numbe
     <table className="lmx-tab"><thead><tr><th>센서 흐름</th><td>받는 값 / 로봇 값</td></tr></thead>
       <tbody>{rows.map((r) => <tr key={r.k} data-metric-row={r.k} data-dot={r.dot} className={r.tone ?? undefined}><th><i className="lmx-dot" aria-hidden="true" />{r.name}</th><td><Val r={r} /></td></tr>)}</tbody>
       {/* 점 색 · 줄표 뜻(팀장 12/03 21:19 RB23 「노란색 · '-' 뜻」 · FIX-LIST 다듬기 14): 표 아래 한 줄 */}
-      <tfoot data-u4-metrics-legend><tr><td colSpan={2}><span data-dot="ok"><i className="lmx-dot" aria-hidden="true" />정상</span><span data-dot="slow"><i className="lmx-dot" aria-hidden="true" />느림</span><span data-dot="none"><i className="lmx-dot" aria-hidden="true" />안 옴</span><span>– 값 없음</span></td></tr></tfoot></table>
+      <tfoot data-u4-metrics-legend><tr><td colSpan={2}><span data-dot="ok"><i className="lmx-dot" aria-hidden="true" />정상</span><span data-dot="slow"><i className="lmx-dot" aria-hidden="true" />느림</span><span data-dot="none"><i className="lmx-dot" aria-hidden="true" />안 옴</span><span>– 받기 전</span></td></tr></tfoot></table>
   </div>;
 }
