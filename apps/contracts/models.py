@@ -1476,7 +1476,8 @@ class ScreenPosture(ScreenRobot):
 GAIT_ORDER = ('classic', 'sport', 'start', 'ame2')
 GaitRejectCode = Literal['GAIT_MOVING', 'GAIT_NOT_STANDING', 'GAIT_NOT_READY', 'GAIT_LATCHED', 'GAIT_BUSY',
                          'GAIT_UNSUPPORTED', 'GAIT_CANCELLED', 'GAIT_LEASE_LOST', 'GAIT_TIMEOUT', 'GAIT_SDK_ERROR',
-                         'GAIT_NOT_ALLOWED']
+                         'GAIT_NOT_ALLOWED', 'GAIT_SCANNING']
+# GAIT_SCANNING: 스캔 중이라 서버가 에이전트에 보내지 않았다 (화면 답은 ok, 상태 gait_result 한 줄로만 알림).
 
 
 class ScreenGait(ScreenRobot):
@@ -2493,6 +2494,9 @@ class AgentMappingCommand(Contract):
     command_id: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
     requested_at: UTCDateTime | None = Field(default=None, exclude_if=lambda v: v is None)
     revision: int | None = Field(default=None, ge=1, exclude_if=lambda v: v is None)
+    # start 에만 (point_lio). 에이전트가 이 걸음으로 바꾼 뒤 지도 길을 켠다 (mai 12/01 03:06, 조종권 무관).
+    # 옛 에이전트는 모르는 칸을 버리고 바꾸지 않은 채 스캔한다. legacy 프레임에는 넣지 않는다 (네 칸 그대로).
+    gait: Literal['classic'] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 class AgentVoiceReply(AgentInput):
     t: Literal['voice.reply']
