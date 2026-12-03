@@ -14,6 +14,8 @@ clip.mp4 + joints.json + poster.jpg (record_files.retain_video · retain_joints)
 - Events are seen when their row commits (any writer: agent report, run report, server rule, mark-now), so
   one hook covers sim · demo · real. Events older than LIVE_S at commit (history placed in the past, the 30 day
   rehearsal) are skipped: they carry their own measured clip (sim_history.write_run).
+- Scene facts: the same window's states give the event row data.scene (gait, map position and floor, speed
+  before the event) and the notifications bound to the event, so the record detail never guesses them.
 - Bounded: at most MAX_PENDING open windows per robot and MAX_ENCODES encodes at once; anything beyond is
   dropped and logged without the event text. Media expires with the org clip_retention_days (clip_retention).
 """
@@ -24,6 +26,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import json
 import logging
+import math
 import os
 from pathlib import Path
 import re
@@ -33,11 +36,11 @@ from types import SimpleNamespace
 from uuid import UUID
 import weakref
 
-from sqlalchemy import event as orm_event
+from sqlalchemy import event as orm_event, func, select
 from sqlalchemy.orm import Session
 
 from apps.contracts import models as C
-from .models import Event, Robot, now
+from .models import Event, Floor, Notification, Robot, now
 from .record_files import FALL_CODES, retain_joints, retain_video, retained_dir
 
 log = logging.getLogger(__name__)
@@ -81,6 +84,7 @@ class Pending:
     event: SimpleNamespace
     end: datetime
     recovered_at: datetime | None = None
+    places: object = field(default=(), repr=False)
     handle: object = field(default=None, repr=False)
 
 
@@ -178,6 +182,10 @@ def write_clip(factory, root, ffmpeg, render, item, camera, joints):
         robot = SimpleNamespace(id=robot.id, org_id=robot.org_id, simulation=robot.simulation, world=world_of(robot))
     start = ev.at - PRE
     end = item.recovered_at + FRAME_INTERVAL if item.recovered_at else item.end
+    try:
+        keep_scene(factory, ev, item.places)
+    except Exception:   # the clip still matters when the facts cannot be written
+        log.exception('Incident scene facts failed')
     frames = uniform(joints, start, end)
     if frames and not frames[0][0] <= ev.at <= frames[-1][0]:
         frames = []
@@ -208,11 +216,49 @@ def write_clip(factory, root, ffmpeg, render, item, camera, joints):
         return source
 
 
+def scene_facts(places, at):
+    """data.scene of one event from the robot's recent (at, x, y, floor_id, gait, speed) states: the last state at or
+    before the event (the first after it when none came before, within 2 s), and the mean speed over the 3 s before it.
+    None when no state is near the event; each fact is None when that state did not carry it."""
+    before = [p for p in places if p[0] <= at]
+    near = before[-1] if before and at - before[-1][0] <= timedelta(seconds=2) else next(
+        (p for p in places if at < p[0] <= at + timedelta(seconds=2)), None)
+    if near is None:
+        return None
+    window = [p for p in before if at - p[0] <= timedelta(seconds=3)]
+    speeds = [p[5] for p in window if p[5] is not None and p[5] >= 0]
+    if speeds:
+        speed = sum(speeds) / len(speeds)
+    else:
+        moved = [p for p in window if p[1] is not None and p[2] is not None]
+        seconds = (moved[-1][0] - moved[0][0]).total_seconds() if len(moved) >= 2 else 0
+        speed = math.dist(moved[0][1:3], moved[-1][1:3]) / seconds if seconds > 0 else None
+    return dict(gait=near[4], position_m=[round(near[1], 2), round(near[2], 2)] if near[1] is not None and near[2] is not None else None,
+                floor_id=near[3], prior_speed_mps=round(speed, 2) if speed is not None else None)
+
+
+def keep_scene(factory, ev, places):
+    """Write data.scene on the event row (with the floor name and the users notified of this event). Best effort."""
+    facts = scene_facts(places, ev.at)
+    with factory() as db:
+        row = db.get(Event, ev.id)
+        if row is None or row.org_id != ev.org_id:
+            return
+        if facts is not None:
+            facts['floor_name'] = db.scalar(select(Floor.name).where(Floor.org_id == ev.org_id, Floor.id == UUID(
+                facts['floor_id']))) if facts['floor_id'] else None
+        notified = db.scalar(select(func.count(func.distinct(Notification.user_id))).where(
+            Notification.org_id == ev.org_id, Notification.event_id == ev.id))
+        row.data = {**(row.data or {}), 'scene': {**(facts or {}), 'measured': facts is not None, 'notified_users': notified or 0}}
+        db.commit()
+
+
 class IncidentRecorder:
     def __init__(self, root, org, ffmpeg, factory, render=None):
         self.root, self.org, self.ffmpeg, self.factory, self.render = root, org, ffmpeg, factory, render
         self.cameras = {}
         self.joints = {}
+        self.places = {}
         self.pending = {}
         self.tasks = set()
         self.loop = None
@@ -234,10 +280,11 @@ class IncidentRecorder:
 
     def state(self, rid, msg, at=None):
         self.attach()
+        at = at or now()
+        self.place(rid, msg, at)
         sample = joint_sample(msg)
         if sample is None:
             return
-        at = at or now()
         buffer = self.joints.get(rid)
         if buffer is None:
             if len(self.joints) >= 64:
@@ -256,6 +303,20 @@ class IncidentRecorder:
         buffer.append((at, sample[0], xyz, sample[1], gait))
         if info.fallen is False and msg.posture is not None and msg.posture.state == 'STANDING':
             self.standing(rid, at)
+
+    def place(self, rid, msg, at):
+        """Map pose (x, y, floor) · gait · speed of every accepted state, for data.scene."""
+        places = self.places.get(rid)
+        if places is None:
+            if len(self.places) >= 64:
+                return
+            places = self.places[rid] = deque(maxlen=BUFFER_S * JOINT_RATE_HZ)
+        if places and at - places[-1][0] < timedelta(seconds=.09):
+            return
+        pose, gait = msg.pose, getattr(msg, 'gait', None)
+        floor = getattr(pose, 'floor_id', None)
+        places.append((at, getattr(pose, 'x', None), getattr(pose, 'y', None), str(floor) if floor is not None else None,
+                       gait.gait if gait is not None else None, getattr(msg, 'speed', None)))
 
     def live(self, rid):
         """The robot's joints are arriving now, so a clip of a new event will be kept."""
@@ -321,6 +382,7 @@ class IncidentRecorder:
         self.pending.pop(event_id, None)
         rid = str(item.event.robot_id)
         joints = list(self.joints.get(rid, ()))
+        item.places = list(self.places.get(rid, ()))
         task = asyncio.create_task(self.save(item, self.cameras.get(rid), joints))
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)

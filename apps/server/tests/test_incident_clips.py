@@ -32,6 +32,18 @@ def test_joint_window_is_resampled_on_one_clock():
     assert [t[1][0] for t in ticks] == [0, 0, .13, .13, .31, .31]
 
 
+def test_scene_facts_take_the_state_at_the_event():
+    from apps.server.fh_server import incident_capture as I
+    at = datetime(2026, 12, 3, tzinfo=timezone.utc)
+    # no speed reported: mean speed from the map pose over the 3 s before (0.5 m/s)
+    places = [(at + timedelta(seconds=k / 10), 1 + k / 20, 2., 'f', 'sport', None) for k in range(-40, 5)]
+    facts = I.scene_facts(places, at)
+    assert facts['gait'] == 'sport' and facts['position_m'] == [1., 2.] and facts['floor_id'] == 'f'
+    assert facts['prior_speed_mps'] == .5
+    assert I.scene_facts(places, at + timedelta(seconds=30)) is None
+    assert I.scene_facts([], at) is None
+
+
 def test_clip_rule_matches_the_contract():
     from apps.server.fh_server.incident_capture import wanted
     assert wanted({'severity': 'ERROR', 'data': {}}) and wanted({'severity': 'ERROR', 'data': {'clip': False}})
@@ -66,7 +78,8 @@ def test_live_event_commit_keeps_video_joints_and_poster(maps, seeded, monkeypat
     def state(q, at):
         info = SimpleNamespace(joints=SimpleNamespace(names=list(reversed(I.JOINT_NAMES)), positions=[q] * 12),
                                quaternion=SimpleNamespace(wxyz=[1, 0, 0, 0]), position=None, fallen=False)
-        return SimpleNamespace(robot_info=info, pose=SimpleNamespace(x=1., y=2.), gait=None, posture=None), at
+        return SimpleNamespace(robot_info=info, pose=SimpleNamespace(x=1., y=2.), gait=SimpleNamespace(gait='start'),
+                               speed=.4, posture=None), at
 
     async def scenario():
         recorder = I.IncidentRecorder(str(root), seeded['org'], '/nonexistent/ffmpeg', factory, ('python', 'sim'))
@@ -106,6 +119,8 @@ def test_live_event_commit_keeps_video_joints_and_poster(maps, seeded, monkeypat
     assert joints['frames'][0]['t'] == 0 and abs(joints['frames'][1]['t'] - .1) < 1e-6
     detail = http.get(f'{P}/events/{ids["warn"]}', headers=headers).json()
     assert detail['data']['retained_video']['source'] == source
+    assert detail['data']['scene'] == dict(gait='start', position_m=[1., 2.], floor_id=None, floor_name=None,
+                                           prior_speed_mps=.4, measured=True, notified_users=0)
     for name in ('info', 'old'):
         assert http.get(f'{P}/events/{ids[name]}', headers=headers).json()['data'].get('retained_clip') is None
 
