@@ -120,6 +120,17 @@ it('관리 휴지통은 이미 이름에 붙은 부모만 생략하고 영어 �
   }
 });
 
+it('관리 휴지통: 시험 지형 짝 층은 「합성 지형 · 1층」 대신 지형 이름 + 「시험 지형」 꼬리표 (팀장 12/03 22:30 그림 250)', async () => {
+  trash = [{ id: 'tf1', kind: 'floor', name: '1층', parent_name: '합성 지형', archived_at: '2026-12-03', deleted_by: null } as TrashItem,
+    { id: 'f9', kind: 'floor', name: '2층', parent_name: '큰 공장', archived_at: '2026-12-03', deleted_by: null } as TrashItem];
+  vi.spyOn(api, 'terrains').mockResolvedValue([{ spec: { name: '계단 시험' }, floor_id: 'tf1' } as never]);
+  await open();
+  await click('[data-seg="관리"]');
+  expect($('[data-trash-row="tf1"]')?.textContent).toContain('계단 시험');
+  expect($('[data-trash-row="tf1"] [data-trash-terrain]')?.textContent).toBe('시험 지형');
+  expect($('[data-trash-row="f9"] [data-trash-terrain]')).toBeNull();
+});
+
 it('M2 · M8 날짜와 판이 한 열이고, 행 안 편집 뒤 삭제·오른쪽 휴지통 복원이 이어진다', async () => {
   const target = tree.items[0].buildings[0].floors[0];
   const save = vi.spyOn(api, 'savePlace').mockResolvedValue(target);

@@ -68,7 +68,7 @@ describe('U11-02 회색 단추 까닭 한 줄', () => {
     expect(save.disabled).toBe(true);
     expect(box.querySelector('[data-terrain-save-why]')).toBeNull();
     const note = document.getElementById(save.getAttribute('aria-describedby') ?? '');
-    expect(note?.textContent).toContain('서버 저장과 휴지통은 총괄 계정만 사용할 수 있습니다');
+    expect(note?.textContent).toContain('저장과 휴지통은 총괄 계정만 사용할 수 있습니다');
     expect(box.textContent!.split('총괄 계정만').length - 1).toBe(1);
   });
   it('지형: 운영자도 서버 목록을 받기 전에는 서버 목록을 받는 중이 단추 옆에', async () => {
@@ -76,7 +76,7 @@ describe('U11-02 회색 단추 까닭 한 줄', () => {
     vi.spyOn(api, 'me').mockResolvedValue(me('OPERATOR') as never);
     await render(<Terrain />); await flush();
     const why = box.querySelector('[data-terrain-save-why]');
-    expect(why?.textContent).toBe('서버 목록을 받는 중입니다');
+    expect(why?.textContent).toBe('저장한 지형 목록을 받는 중입니다');
     expect(box.querySelector('[data-terrain-save]')!.getAttribute('aria-describedby')).toBe(why?.id);
   });
   it('지형: 총괄이 오류 있는 지형을 고르면 오류를 고친 뒤 까닭은 단추 옆에 그대로', async () => {
@@ -96,7 +96,7 @@ describe('U11-02 회색 단추 까닭 한 줄', () => {
     vi.spyOn(api, 'terrains').mockReturnValue(new Promise((r) => { give = r; }));
     vi.spyOn(api, 'me').mockResolvedValue(me('ORG_ADMIN') as never);
     await render(<Terrain />); await flush();
-    expect(box.querySelector('[data-terrain-save-why]')?.textContent).toBe('서버 목록을 받는 중입니다');
+    expect(box.querySelector('[data-terrain-save-why]')?.textContent).toBe('저장한 지형 목록을 받는 중입니다');
     await act(async () => { give([]); }); await flush();
     expect(box.querySelector<HTMLButtonElement>('[data-terrain-save]')!.disabled).toBe(false);
     expect(box.querySelector('[data-terrain-save-why]')).toBeNull();
