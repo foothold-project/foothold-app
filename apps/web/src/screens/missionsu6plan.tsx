@@ -2,7 +2,7 @@
  *  편집 상태 · 저장 · 저장 확인 · 충돌 · 휴지통 · 저장 기록은 지도 탭 편집 칸과 같은 훅(missions.tsx usePlanEdit) */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Estimate, Mission, Scenario, ScenarioWrite } from '../../../contracts/ts';
-import type { Robot, User } from '../fake';
+import { REHEARSAL, toRobot, type Robot, type User } from '../fake';
 import { GAIT_NOTE } from '../gait';
 import { floorName, Note, type Msg, type Place } from './maps';
 import { usePlanEdit } from './missions';
@@ -119,7 +119,11 @@ function MapLook({ ed, route, x, r, robots, user, p, name, sel, setSel, pending,
   sel: number | null; setSel: (i: number) => void; pending: Mission | null; setPending: (m: Mission | null) => void; map: (top: boolean, cam?: Cam3, guide?: boolean) => React.ReactNode; top: React.ReactNode; side: React.ReactNode }) {
   const [big, setBig] = useState<Big>('3d'), [view, setView] = useState<'rear' | 'eye'>('rear'), [steps, setSteps] = useState(false);
   const sim = big === 'sim';
-  const can3 = has3D(route.v), sr = can3 ? simBotOf(robots, user, route.floor, r) : null, bot = sr ? camBot(robots, sr, route.floor) : null;
+  // 팀장 12/03 17:27: 고른 로봇이 이 지도의 내 시뮬이면 그 로봇, 아니면(실기 · 데모 · 다른 지도) 임시 예행 로봇을 띄워 씀 · 실기 · 데모는 움직이지 않음
+  const can3 = has3D(route.v), own = can3 && r && simBotOf(robots, user, route.floor, r)?.id === r.id ? r : null;
+  const nextW0 = ed.body.waypoints[0], at = (r?.location?.floor_id === route.floor && r.location.x != null && r.location.y != null ? { x: r.location.x, y: r.location.y } : undefined) ?? (nextW0 ? { x: nextW0.x, y: nextW0.y } : undefined);
+  const reh = useRehearsal(sim && can3 && !own, route.floor, at);
+  const sr = own ?? reh.bot, bot = sr ? camBot([sr], sr, route.floor) : null;
   const cam: Cam3 | undefined = big === 'sim' && bot ? { view, bot, drive: true } : undefined;
   const len = route.pr?.r?.est_distance_m ?? null, [ln, lu] = len != null ? dist(len) : ['계산 전', ''];
   const nextW = ed.body.waypoints[0];
@@ -151,7 +155,8 @@ function MapLook({ ed, route, x, r, robots, user, p, name, sel, setSel, pending,
     {/* 시뮬: 시점 알약(v3j · 임무 탭 첫 화면과 같은 단추) 뒤 2m ↔ 로봇 시야 · 조종 칸 */}
     {cam && bot && <button type="button" className="g dk u6-cam" style={{ top: '84px' }} data-cam-view={view} aria-pressed aria-label={`${bot.name} · 지금 ${CAM_LABEL[view]} · 누르면 ${CAM_LABEL[camNext(view)]}`}
       onClick={(ev) => { setView(camNext(view) as 'rear' | 'eye'); ev.currentTarget.blur(); }}>{SWAP_IC}<span translate="no">{bot.name}</span><i aria-hidden="true">·</i>{CAM_LABEL[view]}</button>}
-    {sim && (sr && bot ? <SimDrive key={sr.id} user={user} r={sr} /> : <SimSpawn floor={route.floor} at={(r?.location?.floor_id === route.floor && r.location.x != null && r.location.y != null ? { x: r.location.x, y: r.location.y } : undefined) ?? nextW} />)}
+    {sim && (sr && bot ? <SimDrive key={sr.id} user={user} r={sr} /> : <div className="g dk" role="status" style={{ left: '50%', top: '84px', transform: 'translateX(-50%)', padding: '12px 16px', borderRadius: '14px', zIndex: 4, fontSize: '14px', fontWeight: '700', maxWidth: '620px' }} data-sim-none>{!can3 ? SIM_NO_3D : reh.msg || REH_STARTING}</div>)}
+    {sim && reh.bot && sr === reh.bot && <span className="g dk pill" style={{ left: '24px', bottom: '96px', height: '30px', fontSize: '12.5px', zIndex: 4 }} data-rehearsal-bot={reh.bot.id}>{REH_NOTE}</span>}
     {/* 키 안내 = 로봇 탭 조종 뷰 아래 키 안내 줄과 같은 꼴(KeyLine · Hint) · 같은 자리 하나만(mai 16:0x) */}
     {sim && sr && bot && <div className="g u6-khint" style={{ left: '50%', right: 'auto', transform: 'translateX(-50%)', bottom: '24px', zIndex: 4 }} data-sim-keys><KeyLine><Hint h={SIM_HINT} /></KeyLine></div>}
     {/* 오른쪽 위 작은 지도: 누르면 큰 지도와 자리 바꿈(W27 · v3k 07a/07b) */}
@@ -165,25 +170,44 @@ function MapLook({ ed, route, x, r, robots, user, p, name, sel, setSel, pending,
 
 /** 시뮬 보기 키 안내(로봇 탭 조종 뷰 KEY_HINT 와 같은 말 · 같은 꼴) */
 export const SIM_HINT: [string, string][] = [['방향키 W S', '이동'], ['A D', '돌기'], ['Space', '정지'], ['끌기', '시점'], ['우클릭', '이 자리에 할 일']];
-export const SIM_NONE = '이 지도에 내가 조종할 수 있는 시뮬 로봇이 없습니다.';
-export const SIM_NO_WORLD = '이 지도는 서버 시뮬 목록에 없어 띄울 수 없습니다.';
-/** 이 지도에 시뮬 띄우기(mai 16:0x): 서버 시뮬 목록에서 이 층이 든 세계 · 고른 로봇 자리(없으면 첫 지점)에서 시작. 담당 상한 · 슬롯은 서버 규칙 그대로, 막히면 서버 까닭 그대로 */
-function SimSpawn({ floor, at }: { floor: string; at?: { x: number; y: number } }) {
-  const [busy, setBusy] = useState(false), [msg, setMsg] = useState('');
-  const go = async () => {
-    setBusy(true); setMsg('');
-    try {
-      const w = (await api.simWorlds()).worlds.find((x) => x.floors?.some((f) => f.floor_id === floor));
-      if (!w) { setMsg(SIM_NO_WORLD); return; }
-      const ros = w.floors?.find((f) => f.floor_id === floor)?.ros_floor_id, spawn = ros && w.spawn_floor_ids?.includes(ros as never) ? { spawn_floor_id: ros as never } : {};
-      await api.simStart({ world_id: w.id, auto_name: true, ...spawn, ...(at ? { start: { x: at.x, y: at.y } } : {}) });
-      setMsg('시뮬 로봇을 띄웠습니다. 연결되면 여기서 조종합니다.');
-    } catch (e) { setMsg((e as ApiFail).message || '시뮬 로봇을 띄우지 못했습니다.'); } finally { setBusy(false); }
-  };
-  return <div className="g dk" role="status" style={{ left: '50%', top: '84px', transform: 'translateX(-50%)', padding: '12px 16px', borderRadius: '14px', zIndex: 4, fontSize: '14px', fontWeight: '700', maxWidth: '620px', display: 'flex', alignItems: 'center', gap: '12px' }} data-sim-none>
-    <span>{msg || SIM_NONE}</span>
-    <button type="button" className="btnp" style={{ height: '40px', padding: '0 16px', whiteSpace: 'nowrap' }} disabled={busy} onClick={go} data-sim-spawn>{busy ? '띄우는 중…' : '이 지도에 시뮬 띄우기'}</button>
-  </div>;
+export const SIM_NO_WORLD = '이 지도는 서버 시뮬 목록에 없어 예행 로봇을 띄울 수 없습니다.';
+export const SIM_NO_3D = '이 지도는 3D 판이 없어 시뮬 보기를 쓸 수 없습니다.';
+export const REH_STARTING = '예행 로봇을 띄우는 중…';
+export const REH_NOTE = '예행 로봇 · 목록에 안 남고 나가면 지웁니다';
+/** 예행 로봇 알림 간격: 서버 REHEARSAL_TTL(300 초) 안에 여러 번 */
+export const REH_BEAT_MS = 60_000;
+/** 임시 예행 로봇(팀장 12/03 17:27): 시뮬 보기에 들어가면 이 층이 든 시뮬 세계에 띄우고 60 초마다 알림, 나가면 지움.
+ *  목록 · 관제 · 근무조 · 일정 · 기록에는 안 보임(서버 rehearsal · fake REHEARSAL). 동시 실행 수가 차면 서버 까닭 그대로 보임 */
+function useRehearsal(on: boolean, floor: string, at?: { x: number; y: number }) {
+  const [id, setId] = useState(''), [msg, setMsg] = useState(''), [bot, setBot] = useState<Robot | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    let live = true, rid = '', body: Record<string, unknown> | null = null;
+    const gone = new AbortController();
+    const pull = async () => { if (!rid) return; const got = REHEARSAL.find((x) => x.id === rid) ?? await api.robot(rid, gone.signal).then((x) => toRobot(x), () => null); if (live && got) setBot(got); };
+    (async () => {
+      setMsg(''); setBot(null);
+      try {
+        const w = (await api.simWorlds(gone.signal)).worlds.find((x) => x.floors?.some((f) => f.floor_id === floor));
+        if (!w) { if (live) setMsg(SIM_NO_WORLD); return; }
+        const ros = w.floors?.find((f) => f.floor_id === floor)?.ros_floor_id, spawn = ros && w.spawn_floor_ids?.includes(ros as never) ? { spawn_floor_id: ros as never } : {};
+        body = { world_id: w.id, ...spawn, rehearsal: true };
+        const first = { ...body!, ...(at ? { start: { x: at.x, y: at.y } } : {}) } as never;
+        const made = await api.simStart(first, gone.signal).catch(async (e: ApiFail) => {
+          const old = (e.detail as { robot_id?: string } | undefined)?.robot_id;   // 앞 화면이 못 지운 내 예행 몸: 지우고 새로
+          if (e.code !== 'SIM_REHEARSAL_BUSY' || !old) throw e;
+          await api.simEnd(old, gone.signal).catch(() => {});
+          return api.simStart(first, gone.signal);
+        });
+        rid = made.robot_id; if (!live) { void api.simEnd(rid).catch(() => {}); return; }
+        setId(rid); await pull();
+      } catch (e) { if (live) setMsg((e as ApiFail).message || '예행 로봇을 띄우지 못했습니다.'); }
+    })();
+    const beat = setInterval(() => { if (rid && body) { void api.simStart({ ...body, robot_id: rid } as never, gone.signal).catch(() => {}); void pull(); } }, REH_BEAT_MS);
+    const look = setInterval(() => { void pull(); }, 3000);   // 연결되면 자리 · 상태(목록 갱신 10 초보다 먼저)
+    return () => { live = false; clearInterval(beat); clearInterval(look); gone.abort(); if (rid) void api.simEnd(rid).catch(() => {}); setId(''); setBot(null); };
+  }, [on, floor]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return { id, msg, bot: bot && bot.id === id ? bot : null };
 }
 
 /** 시뮬 보기 조종 칸: 로봇 탭과 같은 조종 길(useServerDrive · 조종권 받기 · 정지 잠금 해제 · 키 = 창 전체 W S A D · ← →). 보기를 떠나면 입력 0 · 조종권 반납 */

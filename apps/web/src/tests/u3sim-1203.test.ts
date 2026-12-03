@@ -58,3 +58,16 @@ describe('모의 실행 로봇 · 일정에 고를 수 있는 로봇', () => {
     expect(['BUSY', 'MAINTENANCE'].map((s) => pickable(a(s)))).toEqual([false, false]);
   });
 });
+
+// 팀장 12/03 17:27 임시 예행 로봇: 서버 목록의 rehearsal 은 목록 · 관제 · 근무조(ROBOTS)에 안 넣고 시뮬 보기 배열(REHEARSAL)로만
+import { REHEARSAL, toRobots } from '../fake';
+describe('예행 로봇은 목록에서 떼어 시뮬 보기만 씀', () => {
+  it('rehearsal true 는 REHEARSAL 로 · 나머지는 그대로', () => {
+    const s = (id: string, o: object = {}) => ({ id, name: id, model: 'unitree_go2', simulation: true, connection: 'ONLINE', ...o }) as never;
+    const got = toRobots([s('k8'), s('reh', { rehearsal: true, name: '예행 abcd' }), s('go2x', { simulation: false })]);
+    expect(got.map((r) => r.id)).toEqual(['k8', 'go2x']);
+    expect(REHEARSAL.map((r) => [r.id, r.rehearsal])).toEqual([['reh', true]]);
+    toRobots([s('k8')]);
+    expect(REHEARSAL).toEqual([]);   // 다음 목록에 없으면 비움(지운 몸이 남지 않게)
+  });
+});
