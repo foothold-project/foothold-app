@@ -33,7 +33,7 @@ def record_revokes(rt, monkeypatch):
     return causes
 
 
-def agent_watch(client, rt, monkeypatch, rid, *, simulation, ages, denial=False):
+def agent_watch(client, rt, monkeypatch, rid, *, simulation, ages, denial=False, peers=None):
     """가짜 시계로 에이전트 인증 나이를 ages 로 옮기며, 각 나이에서 조종권이 남았는지 본다."""
     clock = [1000.0]
     monkeypatch.setattr(rt, 'clock', lambda: clock[0])
@@ -43,6 +43,8 @@ def agent_watch(client, rt, monkeypatch, rid, *, simulation, ages, denial=False)
     async def check():
         peer = Peer(Sink(), auth_checked=clock[0], last_rx=clock[0], last_ping=clock[0], simulation=simulation)
         rt.agents[rid] = peer
+        if peers is not None:
+            peers.append(peer)
         hold(rt, rid, Actor(str(uuid4()), str(uuid4()), 'grace'))
         async def failing():
             await asyncio.sleep(0)
@@ -76,12 +78,27 @@ def test_a_sim_agent_snapshot_0_6s_old_keeps_lease(client, seeded, rt, monkeypat
     assert 'agent_policy_stale' not in causes
 
 
-def test_b_sim_agent_snapshot_past_grace_expires_as_before(client, seeded, rt, monkeypatch):
+def test_b_sim_agent_snapshot_past_grace_expires_lease_but_keeps_link(client, seeded, rt, monkeypatch, caplog):
+    """8830 12/04 04:53: a slow auth read under PC load closed ten simulation links 1013. The lease still
+    expires at DB_RETRY_GRACE, but the simulation link stays open and waits for the next refresh."""
     rid = str(seeded['robots']['mine'])
-    seen, causes = agent_watch(client, rt, monkeypatch, rid, simulation=True, ages=[.6, DB_RETRY_GRACE + .1])
+    peers = []
+    seen, causes = agent_watch(client, rt, monkeypatch, rid, simulation=True,
+                               ages=[.6, DB_RETRY_GRACE + .1, DB_RETRY_GRACE + 20], peers=peers)
     assert seen[0] == (True, [])
-    assert seen[1] == (False, [1013]), seen
-    assert 'agent_policy_stale' in causes
+    assert seen[1:] == [(False, [])] * 2, seen
+    assert causes.count('agent_policy_stale') == 1
+    assert peers[0].close_reason is None and peers[0].auth_wait_since is not None
+    assert sum('simulation link kept, waiting' in r.getMessage() for r in caplog.records) == 1
+
+
+def test_b2_real_agent_past_grace_closes_1013_with_reason(client, seeded, rt, monkeypatch, caplog):
+    rid = str(seeded['robots']['mine'])
+    peers = []
+    seen, causes = agent_watch(client, rt, monkeypatch, rid, simulation=False, ages=[DB_RETRY_GRACE + .1], peers=peers)
+    assert seen == [(False, [1013])], seen
+    assert peers[0].close_reason == 'auth_refresh_stale'
+    assert any('closed 1013 (auth_refresh_stale)' in r.getMessage() for r in caplog.records)
 
 
 def test_c_real_agent_snapshot_keeps_lease_until_3s_then_expires(client, seeded, rt, monkeypatch):

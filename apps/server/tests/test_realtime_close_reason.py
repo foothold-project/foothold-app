@@ -1,0 +1,84 @@
+"""서버가 스스로 1013 으로 닫는 길은 까닭 (close_reason) 과 로그 한 줄을 남긴다 (8830 12/04 04:53 조사).
+
+그 밤 끊김 10 건은 close_reason 이 비어 어느 길인지 가를 수 없었다. event loop 지연도 잰다.
+"""
+import asyncio
+import logging
+
+import pytest
+from starlette.websockets import WebSocketDisconnect
+
+from apps.server.fh_server.realtime import Peer
+from .test_realtime import agent, receive, rt, state  # noqa: F401  (rt: fixture)
+from .test_realtime_review import Sink, run
+from .test_restart_quiet_disconnect import wait_disconnect
+
+
+def test_full_send_queue_closes_1013_with_reason(client, rt, caplog):
+    async def check():
+        peer = Peer(Sink(), queue=asyncio.Queue(1))
+        assert rt.put(peer, {'t': 'state'}) is True
+        assert rt.put(peer, {'t': 'state'}) is False
+        await asyncio.sleep(.05)
+        return peer
+    peer = run(client, check)
+    assert peer.socket.closed == [1013]
+    assert peer.close_reason == 'send_queue_full'
+    assert any('closed 1013 (send_queue_full)' in r.getMessage() for r in caplog.records)
+
+
+class StuckSink(Sink):
+    async def send_json(self, body):
+        raise asyncio.TimeoutError()
+
+
+def test_reply_send_timeout_closes_1013_with_reason(client, rt, caplog):
+    async def check():
+        peer = Peer(StuckSink())
+        peer.urgent.put_nowait({'t': 'reply', 'id': 'x', 'ok': True})
+        await asyncio.wait_for(rt.replies(peer), 2)
+        return peer
+    peer = run(client, check)
+    assert peer.socket.closed == [1013]
+    assert peer.close_reason in ('reply_send_timeout', 'reply_send_failed')
+    assert any('closed 1013 (reply_send_' in r.getMessage() for r in caplog.records)
+
+
+def test_loop_lag_watch_logs_a_blocked_loop(client, rt, caplog):
+    caplog.set_level(logging.WARNING)
+    async def check():
+        task = asyncio.create_task(rt.loop_lag_watch(tick=.02, warn=.05, every=.1))
+        await asyncio.sleep(.03)
+        import time
+        time.sleep(.2)  # block the loop the way a busy PC did
+        await asyncio.sleep(.2)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    run(client, check)
+    lines = [r.getMessage() for r in caplog.records if 'Event loop lag' in r.getMessage()]
+    assert lines and 'late ticks' in lines[0]
+
+
+def test_queue_full_reason_reaches_the_disconnect_event(client, seeded, rt, monkeypatch, caplog):
+    """큐 포화 1013 은 연결 정리가 close_retry 보다 먼저 돌아도 DB 사건에 까닭이 남는다 (Codex 검증 12/04 06:43)."""
+    rid = str(seeded['robots']['mine'])
+    original_receive = rt.receive
+
+    async def receive_with_ready_frame(ws, *, agent=False):
+        frame = await original_receive(ws, agent=agent)
+        if agent and frame.get('t') == 'state':
+            peer = rt.agents[rid]
+            peer.queue = asyncio.Queue(maxsize=1)
+            assert rt.put(peer, {'t': 'state'})
+            assert not rt.put(peer, {'t': 'state'})
+        return frame
+
+    monkeypatch.setattr(rt, 'receive', receive_with_ready_frame)
+    with agent(client, seeded) as socket:
+        socket.send_json(state())
+        with pytest.raises(WebSocketDisconnect) as closed:
+            receive(socket, 'never')
+        assert closed.value.code == 1013
+    events, _ = wait_disconnect(seeded)
+    assert events[-1]['close_reason'] == 'send_queue_full', events[-1]
+    assert any(f'closed 1013 (send_queue_full): agent {rid}' in r.getMessage() for r in caplog.records)

@@ -55,6 +55,11 @@ DB_RETRY_GRACE = 5.0
 # 그동안 cmd 는 지금처럼 0.5 초 문턱에서 POLICY_STALE · ROBOT_AUTH_PENDING 으로 막히고 STOP 은 지나간다.
 REAL_AUTH_STALE_S = 3.0
 HELLO_TIMEOUT = 3.0
+# 12/04 04:53 on 8830: with the PC at load 60-120 the event loop fell behind and the server closed
+# ten simulation links 1013 without saying why. Lag past this is logged (worst lag per LOOP_LAG_LOG_S).
+LOOP_LAG_TICK_S = 0.5
+LOOP_LAG_WARN_S = 0.25
+LOOP_LAG_LOG_S = 10.0
 # 안전 전환 (STOP · lease) 이 큐를 정리할 때 rtt.echo 는 이만큼 안에 든 것만 STOP 뒤로 다시 넣는다 (Codex 12/04 7 · 8 차):
 # 더 묵은 echo 는 에이전트에 큰 왕복 표본 (549 · 577 ms) 으로 남아 다음 출발을 9.6 초 묶는다. 나이는 그 echo 를 부른 서버
 # ping 을 만든 시각부터 잰다 (서버에 닿기 전 지연 포함). 남은 전달 시간 몫을 두고 권한 맥박 TTL 500 ms 보다 한참 작게.
@@ -356,6 +361,7 @@ class Peer:
     auth_checked: float = 0
     field_refresh_at: float = float('-inf')
     stale_revoked: bool = False
+    auth_wait_since: float | None = None  # a simulation link kept open past DB_RETRY_GRACE (logged once)
     auth_task: object = None
     audit_waiting: bool = False
     urgent: asyncio.Queue = field(default_factory=lambda: asyncio.Queue(128))
@@ -499,6 +505,7 @@ class Realtime:
         self.auth_executor = ThreadPoolExecutor(max_workers=8, thread_name_prefix='fh-view')
         self.control_executor = ThreadPoolExecutor(max_workers=32, thread_name_prefix='fh-control')
         self.agent_executor = ThreadPoolExecutor(max_workers=24, thread_name_prefix='fh-agent-auth')
+        self.loop_lag_last = 0.0  # seconds the event loop woke late on its last tick (loop_lag_watch)
         self.map_authority_cache = None  # (fingerprint, yard projection, approved bindings)
         def reserved_engine(slots):
             return create_engine(settings.database_url, pool_size=slots, max_overflow=0, pool_timeout=2,
@@ -609,7 +616,45 @@ class Realtime:
             self.failed = True
         self.watch_stop_invalidations()
         self.tasks = [asyncio.create_task(self.ticker()), asyncio.create_task(self.auditor()),
-                      asyncio.create_task(self.ownership_watch()), asyncio.create_task(self.read_summary())]
+                      asyncio.create_task(self.ownership_watch()), asyncio.create_task(self.read_summary()),
+                      asyncio.create_task(self.loop_lag_watch())]
+
+    async def loop_lag_watch(self, *, tick=LOOP_LAG_TICK_S, warn=LOOP_LAG_WARN_S, every=LOOP_LAG_LOG_S):
+        """How late the event loop wakes a sleep. One line per `every` seconds while any tick was late."""
+        worst, late, since = 0.0, 0, time.monotonic()
+        while True:
+            asked = time.monotonic()
+            await asyncio.sleep(tick)
+            woke = time.monotonic()
+            lag = woke - asked - tick
+            self.loop_lag_last = lag
+            if lag > warn:
+                worst, late = max(worst, lag), late + 1
+            if woke - since >= every:
+                if late:
+                    log.warning('Event loop lag: worst %.2f s, %d late ticks (> %.2f s) in %.0f s · agents=%d screens=%d',
+                                worst, late, warn, woke - since, len(self.agents), len(self.screens))
+                worst, late, since = 0.0, 0, woke
+
+    def peer_label(self, peer):
+        rid = next((rid for rid, agent in self.agents.items() if agent is peer), None)
+        if rid is not None:
+            return f"agent {rid}{' sim' if peer.simulation else ''}"
+        return 'screen' if peer.actor is not None else 'link'
+
+    def mark_retry(self, peer, reason):
+        """Record why the server closes 1013 before anything can await: the agent cleanup that writes
+        AGENT_DISCONNECTED may run as soon as `closing` is seen, and it drops the peer from `agents`."""
+        peer.closing = True
+        if peer.close_reason is None:
+            peer.close_reason = reason
+            log.warning('Realtime link closed 1013 (%s): %s', reason, self.peer_label(peer))
+
+    async def close_retry(self, peer, reason):
+        """The server's own 1013 close (retry later): record why and leave one log line."""
+        self.mark_retry(peer, reason)
+        with suppress(Exception):
+            await peer.socket.close(code=1013)
 
     def read_summary_line(self):
         """One line of DB read load per source since the last line (11/29 POLICY_STALE 조사)."""
@@ -1757,8 +1802,8 @@ class Realtime:
             else:
                 (peer.urgent if body.get('t') == 'reply' else peer.queue).put_nowait(body)
         except asyncio.QueueFull:
-            peer.closing = True
-            asyncio.create_task(peer.socket.close(code=1013))
+            self.mark_retry(peer, 'send_queue_full')  # now, not in the task: cleanup may run first
+            asyncio.create_task(self.close_retry(peer, 'send_queue_full'))
             return False
         return True
 
@@ -2242,10 +2287,12 @@ class Realtime:
         try:
             while True:
                 await self.send_body(peer, await peer.urgent.get())
-        except (WebSocketDisconnect, RuntimeError, asyncio.TimeoutError):
+        except WebSocketDisconnect:
             peer.closing = True
             with suppress(Exception):
                 await peer.socket.close(code=1013)
+        except (RuntimeError, asyncio.TimeoutError) as exc:
+            await self.close_retry(peer, 'reply_send_timeout' if isinstance(exc, asyncio.TimeoutError) else 'reply_send_failed')
 
     async def writer(self, peer, screen=False):
         try:
@@ -2309,10 +2356,12 @@ class Realtime:
                         return
                     self.revoke_robot_peer(peer, rid,
                         'ROBOT_DELETED' if rid in self.deleted_robots else 'ACCESS_REVOKED')
-        except (WebSocketDisconnect, RuntimeError, asyncio.TimeoutError):
+        except WebSocketDisconnect:
             peer.closing = True
             with suppress(Exception):
                 await peer.socket.close(code=1013)
+        except (RuntimeError, asyncio.TimeoutError) as exc:
+            await self.close_retry(peer, 'send_timeout' if isinstance(exc, asyncio.TimeoutError) else 'send_failed')
 
     async def receive(self, ws, *, agent=False):
         await self.audit._queue.writable()
@@ -3413,6 +3462,10 @@ class Realtime:
                 if self.clock() - peer.auth_checked > .5:
                     raise asyncio.TimeoutError()
                 peer.stale_revoked = False
+                if peer.auth_wait_since is not None:
+                    log.warning('Agent authorization refreshed after %.1f s; simulation link kept: %s',
+                                self.clock() - peer.auth_wait_since, self.peer_label(peer))
+                    peer.auth_wait_since = None
             except TRANSIENT_DB:
                 if self.agents.get(rid) is not peer:
                     return
@@ -3422,7 +3475,17 @@ class Realtime:
                     peer.stale_revoked = True
                 if age < DB_RETRY_GRACE:
                     continue
-                await peer.socket.close(code=1013)
+                if peer.simulation:
+                    # A late read is load, not a changed right: the lease is already gone (agent_policy_stale)
+                    # and cmd stays refused past 0.5 s, so keep the link and wait for the next refresh.
+                    # A real denial still arrives as api_error below and closes 4403 as before.
+                    if peer.auth_wait_since is None:
+                        peer.auth_wait_since = peer.auth_checked
+                        log.warning('Agent authorization %.1f s old; simulation link kept, waiting: %s',
+                                    age, self.peer_label(peer))
+                    await asyncio.sleep(.2)
+                    continue
+                await self.close_retry(peer, 'auth_refresh_stale')
                 return
             except self.api_error as error:
                 if self.agents.get(rid) is peer:
