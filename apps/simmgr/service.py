@@ -40,6 +40,7 @@ class Robot:
     spawn_floor_id: str | None = None
     run: str | None = None  # world key (world id + spawn floor) of the run this robot belongs to
     demo: bool = False  # 관제 · 시나리오 데모 몸: 담당자당 상한 (max_per_owner) 에 세지 않음 (mai 12/03 12:56)
+    rehearsal: bool = False  # 시뮬 보기 임시 예행 몸: 담당자당 상한에 세지 않음 · 동시 실행 수 (max_robots) 에는 셈 (팀장 12/03 17:27)
 
 
 @dataclass
@@ -311,7 +312,7 @@ class Manager:
         raise SimError('SIM_ROBOT_LIMIT')
 
     async def add(self, world_id, robot_id, owner_id, org_id, agent_token, generation, spawn_floor_id=None, map_bindings=(),
-                  vitals=None, spawn=None, demo=False):
+                  vitals=None, spawn=None, demo=False, rehearsal=False):
         async with self.lock:
             await self.healthy()
             world_id, spawn_floor_id, key = self.selection(world_id, spawn_floor_id)
@@ -329,7 +330,7 @@ class Manager:
                 if existing.generation == generation and existing.owner == owner_id and existing.world == world_id and existing.spawn_floor_id == spawn_floor_id and existing.state not in ('ERROR', 'STOPPING'):
                     return self.describe(existing)
                 raise SimError('SIM_SLOT_BUSY')
-            if not demo and self.owned(owner_id) >= self.settings.max_per_owner:
+            if not demo and not rehearsal and self.owned(owner_id) >= self.settings.max_per_owner:
                 raise SimError('SIM_OWNER_LIMIT')
             if self.launcher.real and self.robots:
                 raise SimError('SIM_NATIVE_SINGLE_ONLY')
@@ -354,7 +355,7 @@ class Manager:
                 slot = Slot(robot_id, org_id, '/nonexistent/key', '/nonexistent/replay', self.available_port())
             elif self.settings.dynamic_org == org_id:
                 slot = replace(slot, port=self.available_port(slot.port))
-            row = Robot(slot, owner_id, world_id, 'STARTING', generation, spawn_floor_id, key, demo=bool(demo))
+            row = Robot(slot, owner_id, world_id, 'STARTING', generation, spawn_floor_id, key, demo=bool(demo), rehearsal=bool(rehearsal))
             self.starting = row
             try:
                 await self._world(world_id, spawn_floor_id, map_bindings)
@@ -387,8 +388,8 @@ class Manager:
             return self.describe(row)
 
     def owned(self, owner):
-        """담당자가 「시뮬 로봇 만들기」 로 띄운 몸 수. 데모 몸은 세지 않는다."""
-        return sum(r.owner == owner and not r.demo for r in self.robots.values())
+        """담당자가 「시뮬 로봇 만들기」 로 띄운 몸 수. 데모 몸 · 임시 예행 몸은 세지 않는다."""
+        return sum(r.owner == owner and not r.demo and not r.rehearsal for r in self.robots.values())
 
     async def reassign(self, robot_id, generation, previous_owner, owner, *, restore=False):
         """띄운 몸의 담당만 바꾼다 (11/29). 몸 · 세대 · 연결 키 · 월드는 그대로, 서버 DB 가 원본이다.

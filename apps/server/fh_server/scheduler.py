@@ -38,7 +38,7 @@ from sqlalchemy import and_, or_, select
 
 from apps.contracts import models as C
 from .event_messages import render
-from . import shift, sim_low_battery
+from . import shift, sim_events, sim_low_battery
 import math
 
 from .leases import Effect
@@ -70,6 +70,14 @@ def screen_id_for(slot_id):
     return uuid5(NAMESPACE, 'screen:' + str(slot_id))
 
 
+def relink_request_id(run_id):
+    return f'sim-relink-resume:{run_id}'
+
+
+RESUME_GRACE = timedelta(seconds=60)  # 팀장 12/04 00:48: 재접속 뒤 이 안에 원본이 다시 가지 않으면 대기조가 넘겨받는다
+RELINK_WINDOW = timedelta(minutes=10)  # 에이전트 PAUSE_TIMEOUT 과 같은 기한: 그 뒤에는 이어 가지 않는다
+
+
 def request_id_for(slot_id):
     return 'schedule:' + str(slot_id)
 
@@ -93,8 +101,8 @@ def settle(db, org_id, row, state, code=None):
 
 def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=None, user_holds=None, not_yet=None):
     """Claim due CONFIRMED slots exactly once. Returns start requests for slots left STARTING.
-    skipped: a list that gets (slot_id, run_id) of crew patrols skipped because the robot is charging (CHARGING),
-    so shift.tick hands them to a standby robot.
+    skipped: a list that gets (slot_id, run_id[, why]) of crew patrols skipped because the robot is charging (CHARGING)
+    or resting in a MAINTENANCE slot (why RESTING), so shift.tick hands them to a standby robot.
     not_yet: rid -> bool, 시작 직후 아직 붙지 않은 시뮬 (STARTUP_GRACE). 참이면 그 순찰은 잡지 않고 다음 틱에 다시 본다.
     user_holds: rid -> bool, 사람 조종권. 참이면 그 로봇의 충전 칸을 이 트랜잭션 안에서 끝내고 순찰을 건너뛰지 않는다."""
     claimed = []
@@ -160,6 +168,14 @@ def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=No
                 if skipped is not None:
                     skipped.append((row.id, str(row.run_id)))
                 continue
+            if robot.simulation is True and robot.shift_crew is not None and db.scalar(select(ScheduleSlot.id).where(
+                    ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == robot.id, ScheduleSlot.kind == 'MAINTENANCE',
+                    ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at).limit(1)) is not None:
+                # 쉬는 칸 · 정비 칸 안의 조 로봇은 순찰을 시작하지 않고 대기조가 맡는다 (과열 · 넘어짐 뒤 쉬기, shift.rest)
+                settle(db, org_id, row, 'SKIPPED', 'MAINTENANCE')
+                if skipped is not None:
+                    skipped.append((row.id, str(row.run_id), 'RESTING'))
+                continue
             confirmer = row.confirmed_by and db.scalar(select(User).where(
                 User.org_id == org_id, User.id == row.confirmed_by))
             if (not confirmer or confirmer.locked or confirmer.archived_at is not None
@@ -184,8 +200,13 @@ def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=No
             repeat = recent_inspection(db, org_id, row.robot_id, row.scenario_id, at)
             if repeat is not None:
                 # 중복 점검 기준 (u9_8 「알려 줍니다」): 확정된 칸은 건너뛰지 않고 시작하며 WARN 사건만 남긴다.
-                note(db, org_id, row, 'SCHEDULE_RUN_DUPLICATE', severity='WARN',
-                     **{k: repeat[k] for k in ('last_run_id', 'last_ended_at', 'dup_inspect_min')})
+                # 혼잡 시간 (설정 「현장 혼잡 시간」) 안이면 그 이름을 알림에 함께 적는다 (C6 연계 · 감사 23:14 51 줄).
+                busy = shift.busy(at, C.OrgSettings.from_stored(db.get(Organization, org_id).settings or {}).busy_hours)
+                extra = {k: repeat[k] for k in ('last_run_id', 'last_ended_at', 'dup_inspect_min')}
+                if busy:
+                    note(db, org_id, row, 'SCHEDULE_RUN_DUPLICATE_BUSY', severity='WARN', reason=busy, busy_hour=busy, **extra)
+                else:
+                    note(db, org_id, row, 'SCHEDULE_RUN_DUPLICATE', severity='WARN', **extra)
             row.run_state = 'STARTING'
             claimed.append(dict(slot_id=row.id, robot_id=str(row.robot_id), run_id=row.run_id,
                 user_id=row.confirmed_by, assignment_id=row.assignment_id, scenario_id=row.scenario_id,
@@ -236,7 +257,8 @@ def write(factory, org_id, outcomes):
 def started(factory, org_id, at):
     """STARTED slots, plus RUN_REPORT_LOST slots of the last day whose late report may still arrive."""
     with factory() as db:
-        return [dict(slot_id=r.id, robot_id=str(r.robot_id), run_id=str(r.run_id), end_at=r.end_at,
+        return [dict(slot_id=r.id, robot_id=str(r.robot_id), run_id=str(r.run_id), end_at=r.end_at, user_id=r.confirmed_by,
+                     run_at=r.run_at,
                      lost=r.run_state == 'FAILED') for r in db.scalars(
             select(ScheduleSlot).where(ScheduleSlot.org_id == org_id, (ScheduleSlot.run_state == 'STARTED') | (
                 (ScheduleSlot.run_state == 'FAILED') & (ScheduleSlot.run_code == 'RUN_REPORT_LOST')
@@ -360,17 +382,22 @@ class Scheduler:
         claimed = await asyncio.to_thread(claim_due, self.factory, self.org_id, at, real_enabled=self.real_enabled,
                                           hold=hold, skipped=charging_skips, user_holds=self.charge_off,
                                           not_yet=self.not_yet_connected(at))
-        for slot_id, run_id in charging_skips:  # 대기조가 이 순찰을 맡는다 (shift.tick)
-            self.failed_runs[slot_id] = (run_id, 0, 'BATTERY_LOW')
+        for slot_id, run_id, *why in charging_skips:  # 대기조가 이 순찰을 맡는다 (shift.tick)
+            self.failed_runs[slot_id] = (run_id, 0, why[0] if why else 'BATTERY_LOW')
         outcomes = []
         for item in claimed:
-            outcomes += self.begin(item, at)
+            begun = self.begin(item, at)
+            if item.get('duty') and begun and begun[0][1:] == ('SKIPPED', 'RUN_ACTIVE'):
+                # 근무조 순찰인데 로봇이 아직 다른 실행 중 (끊김 뒤 멈춘 실행 등): 대기조가 맡는다 (shift.tick)
+                self.failed_runs[item['slot_id']] = (str(item['run_id']), 0, 'RUN_ACTIVE')
+            outcomes += begun
         for slot_id, p in list(self.pending.items()):
             outcomes += self.step(slot_id, p, at)
         outcomes = [o for o in outcomes if not self.handed(o)]
         items = await asyncio.to_thread(started, self.factory, self.org_id, at)
         for item in items:
             outcomes += self.watch(item, at)
+        await sim_events.tick(self, at, items)  # 현실 사건 모의 (끄면 아무것도 하지 않는다)
         failed, self.failed_runs = self.failed_runs, {}
         outcomes += await shift.tick(self, at, items, failed)
         if outcomes:
@@ -448,6 +475,12 @@ class Scheduler:
                 self.charge_held.discard(rid)
             elif starting and on_now:
                 self.charge_held.add(rid)
+            # 순찰 중 (끝나지 않은 실행) · 시작 중인 몸에는 일정 칸 (BATTERY_SWAP) 충전도 켜지 않는다: 켜면 시뮬 몸이
+            # 엎드려 정책이 멈추고 순찰이 NAV_TIMEOUT 으로 끝난다 (8830 12/03 K-12 22:01 충전 칸 · 22:08 실패).
+            # 실행이 끝나면 (watch 가 scheduled_runs 를 비움 · 보고가 끝 상태) 다음 틱에 남은 칸으로 켠다.
+            run = (peer.state.get('reported_run') or {}).get('status')
+            if starting or (run is not None and run not in ACTIVE_RUN_DONE):
+                until = None
             if until is None and poses and at is not None and not starting:  # 일정 칸이 없으면 충전 자리에 닿았는지 (mai 11/30)
                 state = {**peer.state, 'location': shift.site_location(self.rt, rid, peer.state.get('location'))}
                 until = pose_charge(state, poses.get(rid), at, charging_now=on_now or rid in self.charge_held)
@@ -747,7 +780,9 @@ class Scheduler:
             self._release(rid, None, item['run_id'])
             return [(item['slot_id'], 'FAILED', 'RUN_REPORT_LOST')]
         if not run or run.get('status') not in TERMINAL:
+            self.relink(item, run)
             return []
+        rt.__dict__.get('relinked_runs', {}).pop(rid, None)
         state = TERMINAL[run['status']]
         code = None if state == 'DONE' else str(run.get('fail_code') or run['status'])[:64]
         if run['status'] in shift.FAILED_RUNS:  # 대신 맡기 (shift.py): the remaining points go to a standby robot
@@ -760,6 +795,83 @@ class Scheduler:
         rt.scheduled_runs.pop(rid, None)
         self.reported.pop(item['slot_id'], None)
         return [(item['slot_id'], state, code)]
+
+    def relink(self, item, run):
+        """시뮬 · 데모 예약 순찰이 끊겼다 다시 붙음 (12/03 K-14 EXPIRE → 재접속 → PAUSE_TIMEOUT).
+
+        realtime 이 재접속 때 같은 run 의 RUN 조종권을 0 확인 뒤 다시 잡아 두면 (relinked_runs), 이 칸이 그 lease 를 다시
+        제 것으로 적고, 자동 잠금 (조종권 놓음 · 끊김) 만 풀고, 멈춘 run 에 resume 을 보낸다. 사람 조종권 · 사람 STOP ·
+        넘어짐 · 실기는 하지 않는다. 기한 (RELINK_WINDOW) 이 지나거나 run 이 다시 가면 표시를 지운다."""
+        rt, rid = self.rt, item['robot_id']
+        marks = rt.__dict__.get('relinked_runs', {})
+        mark = marks.get(rid)
+        if mark is None or mark[0] != item['run_id']:
+            return
+        peer = rt.agents.get(rid)
+        if peer is None or peer.closing or not peer.simulation or rt.clock() - mark[1] > RELINK_WINDOW.total_seconds():
+            marks.pop(rid, None)
+            rt.__dict__.get('relink_resumed', set()).discard(str(item['run_id']))  # 원본이 못 이어 감: 대기조가 맡을 수 있다
+            return
+        if (str(item['run_id']) in rt.__dict__.get('relink_refused', set())
+                or (rt.clock() - mark[1] > RESUME_GRACE.total_seconds() and (not run or run.get('status') == 'PAUSED'))):
+            # Codex 1203p 3 차 · 팀장 12/04 00:48: 60 초 안에 resume 이 확인되지 않았거나 (아직 PAUSED) 계획된 끊김이면
+            # 원본은 이어 가지 않는다. 표시를 지우고 다시 잡지 않게 적어 두면 shift.tick 이 LINK_LOST 인계를 연다.
+            marks.pop(rid, None)
+            rt.__dict__.get('relink_resumed', set()).discard(str(item['run_id']))
+            rt.__dict__.setdefault('relink_refused', set()).add(str(item['run_id']))
+            # Codex 1203p 4 차: 대기조가 출발하기 전 (같은 틱의 shift.tick 앞) 원본에 내준 RUN 조종권 · 0 확인 예약을 거둔다.
+            # 에이전트에는 lease null 다음 stop 이 가서, 이미 보낸 resume 이 늦게 닿아도 옛 lease_id 라 NOT_CONTROLLER 다.
+            # 사람이 쥔 조종권 · 사람의 예약은 건드리지 않는다.
+            r = rt.arbiter.robot(rid)
+            if ((r.holder is not None and r.holder.holder_type == 'RUN' and r.holder.actor is None)
+                    or (r.holder is None and r.transfer is not None and r.transfer.actor is None)):
+                rt.apply(rt.arbiter.revoke(rid, op=None, cause='run_paused'))  # 잠그지 않고 0 으로 세움
+                # Codex 1203p 5 차: 대기조는 원본이 이 stop_ref 에서 0 출력을 보고한 뒤 출발한다 (shift.source_gate)
+                rt.__dict__.setdefault('relink_stopping', {})[rid] = (str(item['run_id']), r.stop_ref, rt.clock())
+            if (rt.scheduled_runs.get(rid) or {}).get('run_id') == item['run_id']:
+                rt.scheduled_runs.pop(rid, None)
+            return
+        r = rt.arbiter.robot(rid)
+        holder = r.holder
+        if holder is None:
+            if r.transfer is None:
+                marks.pop(rid, None)  # the reserve did not hold (a person's STOP · take): nothing to resume
+            return  # still waiting for the zero confirmation
+        if holder.holder_type != 'RUN' or holder.actor is not None or not run or item['user_id'] is None:
+            marks.pop(rid, None)
+            return
+        if run.get('status') != 'PAUSED':
+            marks.pop(rid, None)  # going again (or already ended): done
+            return
+        # Codex 1203p 반려 3 · 4: 넘어진 몸 (잠금 없이도) 과 대기조에 넘긴 원본 실행은 자동으로 다시 걷지 않는다
+        if ((peer.state.get('robot_info') or {}).get('fallen') is True or peer.state.get('fallen') is True
+                or str(item['run_id']) in rt.__dict__.get('handed_over_runs', set())
+                or str(item['run_id']) in rt.__dict__.get('fallen_runs', set())):  # 2 차 반려 2: 옛 연결의 넘어짐
+            marks.pop(rid, None)
+            return
+        rt.scheduled_runs[rid] = {'run_id': item['run_id'], 'slot_id': str(item['slot_id']), 'preempt': True}
+        at = rt.clock()
+        fresh = 0 <= at - peer.state_received_at <= .5
+        if not fresh or (len(mark) > 2 and at - mark[2] < UNLOCK_EVERY.total_seconds()):
+            return  # one unlock · resume per UNLOCK_EVERY while it stays paused
+        if peer.state.get('latched') is True:
+            if self.latch_kind(rid, peer) != 'AUTO':
+                marks.pop(rid, None)  # a person's STOP · a fall stays: only a person clears it
+                return
+            rt.apply([rt.arbiter.effect('agent', rid, t='unlock', lease_id=holder.lease_id, stop_gen=r.stop_gen,
+                                        user_id=str(item['user_id']))])
+        elif peer.state.get('latched') is False and peer.state.get('applied') == [0, 0, 0]:
+            body = C.AgentRunControl(request_id=relink_request_id(item['run_id']), user_id=item['user_id'],
+                lease_id=holder.lease_id, run_id=item['run_id'], screen_id=screen_id_for(item['slot_id']),
+                op='resume').model_dump(mode='json')
+            if rt.blocked_agent_control(peer, body):
+                return
+            rt.put(peer, body)
+            # 2 차 반려 1: 원본에 resume 을 보낸 실행은 대기조에 넘기지 않는다 (shift.tick 의 LINK_LOST 인계와 한쪽만)
+            rt.__dict__.setdefault('relink_resumed', set()).add(str(item['run_id']))
+        else:
+            return
+        marks[rid] = (mark[0], mark[1], at)
 
 
 async def watch(app):

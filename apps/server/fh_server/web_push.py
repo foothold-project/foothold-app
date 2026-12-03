@@ -87,7 +87,18 @@ def active_sessions(at):
         Session.revoked_at.is_(None), expiry > at).exists()
 
 
+# 잠금 화면 푸시는 네 갈래만 (P7 · 06:18 승인): 경로 막힘 · 온도 · 정지 · 연결 끊김.
+# 실행 완료 · 배터리 · 결재 같은 나머지는 앱 안 종 (Notification 줄) 에만 남는다.
+LOCK_SCREEN_KINDS = frozenset({
+    'ROUTE_DEVIATION',
+    'DEMO_TEMP_CAUTION', 'DEMO_TEMP_WARNING', 'JOINT_TEMP_SPIKE', 'JOINT_TEMP_OUTLIER',
+    'STOP_REQUESTED', 'STOP_REQUEST_CONFIRMED', 'STOP_LATCHED', 'DEMO_PERSON_STOP',
+    'LINK_LOST',
+})
+
+
 def enqueue(db, notes):
+    notes = [note for note in notes if note.kind in LOCK_SCREEN_KINDS]
     if not notes:
         return
     at = now()
@@ -122,6 +133,7 @@ def deliver_one(factory, org_id, sender):
         queued, sub, note, user, session_active = row
         critical = note.kind.startswith('STOP_REQUEST')
         if (at >= queued.expires_at or not session_active or user.locked or user.archived_at
+                or note.kind not in LOCK_SCREEN_KINDS
                 or (not critical and user.notify_prefs.get(note.kind, True) is False)):
             db.delete(queued)
         else:

@@ -133,7 +133,7 @@ def create_app(settings, launcher=None):
         return await manager.add(body.world_id, str(body.robot_id), str(body.owner_id), str(body.org_id), body.agent_token, body.generation, body.spawn_floor_id,
                                  [b.model_dump(mode='json') for b in body.map_bindings],
                                  vitals=body.vitals.model_dump(mode='json') if body.vitals is not None else None,
-                                 spawn=None if body.start is None else _spawn(body.start), demo=body.demo)
+                                 spawn=None if body.start is None else _spawn(body.start), demo=body.demo, rehearsal=body.rehearsal)
 
     @app.patch('/v1/robots/{robot_id}/owner', dependencies=[Depends(authenticate)], response_model=C.SimRobot)
     async def reassign(robot_id: UUID, body: C.SimOwnerChange):

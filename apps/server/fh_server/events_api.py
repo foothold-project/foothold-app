@@ -12,7 +12,7 @@ from zipfile import ZipFile
 
 from fastapi import Depends, Query, Request, Response
 from fastapi.responses import StreamingResponse
-from sqlalchemy import BigInteger, any_, bindparam, func, or_, select, tuple_
+from sqlalchemy import BigInteger, Text, any_, bindparam, cast, func, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import ARRAY
 from apps.contracts import models as C
 from .models import Event, Robot, Run, User
@@ -170,6 +170,11 @@ def event_object(row):
 
 def visible_events(user):
     query = select(Event).where(Event.org_id == user.org_id)
+    # 임시 예행 로봇(팀장 12/03 17:27)의 사건은 기록에 안 보임: 사건의 로봇 칸 또는 시뮬 사건 data.robot_id 가 예행 몸이면 뺌
+    rehearsal = select(Robot.id).where(Robot.org_id == user.org_id, Robot.sim_rehearsal_at.is_not(None))
+    query = query.where(or_(Event.robot_id.is_(None), Event.robot_id.not_in(rehearsal)),
+        or_(Event.data['robot_id'].astext.is_(None), Event.data['robot_id'].astext.not_in(select(cast(Robot.id, Text)).where(
+            Robot.org_id == user.org_id, Robot.sim_rehearsal_at.is_not(None)))))
     if user.role != 'ORG_ADMIN':
         owned = select(Robot.id).where(Robot.org_id == user.org_id,
             Robot.owner_user_id == user.id, or_(Robot.archived_at.is_(None), Robot.history_only.is_(True)))
@@ -271,9 +276,17 @@ def install(app, DB, Identity, fail):
         if values['user_id'] and not db.scalar(select(User.id).where(
                 User.org_id == user.org_id, User.id == values['user_id'])):
             missing()
-        # Only an already-visible event proves the run ID.
-        if values['run_id'] and not db.scalar(query.where(Event.run_id == values['run_id']).with_only_columns(Event.id).limit(1)):
-            missing()
+        if values['run_id']:
+            # 예행 로봇의 실행 기록은 목록 · 관제 · 기록 탭에는 숨기고 그 예행 보고서(run_id 로 묻기)에만 보인다 (조정 12/03 19:41).
+            # 보고서 접근 규칙은 /runs/{id}/history 와 같다: 총괄 · 지금 담당 · 실행을 시작한 사람. 예행 몸은 지우면 보관되고 담당이 비므로 시작한 사람이 근거
+            run = db.scalar(select(Run).join(Robot, (Robot.org_id == Run.org_id) & (Robot.id == Run.robot_id)).where(
+                Run.org_id == user.org_id, Run.id == values['run_id'], Robot.sim_rehearsal_at.is_not(None)))
+            if run is not None and (user.role == 'ORG_ADMIN' or run.started_by == user.id
+                                    or db.scalar(select(Robot.owner_user_id).where(Robot.id == run.robot_id)) == user.id):
+                query = select(Event).where(Event.org_id == user.org_id, Event.run_id == run.id)
+            # Only an already-visible event proves the run ID.
+            elif not db.scalar(query.where(Event.run_id == values['run_id']).with_only_columns(Event.id).limit(1)):
+                missing()
         for key in ('category', 'severity', 'robot_id', 'user_id', 'run_id'):
             if values[key] is not None:
                 query = query.where(getattr(Event, key) == values[key])

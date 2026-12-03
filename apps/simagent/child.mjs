@@ -92,6 +92,21 @@ const makePeers = (w) => createPeers({ mj: w.mj, sim: w.sim, dir: process.env.FH
 let peers = makePeers(world);
 const validCmd = (v) => Array.isArray(v) && v.length === 3 && v.every((x, i) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= LIMIT[i]);
 
+// 현실 사건 모의 (서버 sim.event → 부모 mujoco_bridge node.event, fh_server/sim_events.py). 잘못된 값은 버린다 (STOP 아님).
+//   BATTERY_DRAIN: 배터리를 value % 로 · OVERHEAT: 가장 뜨거운 관절을 value °C 로 · FALL: 몸통을 옆으로 FALL_ROLL_RAD 굴린 자세로
+//   놓고 속도를 0 으로 (옆으로 밀려 쓰러진 순간). 속도만 더하면 (25 rad/s) 정책이 버텨 넘어지지 않았다 (12/03 잰 값 up 0.98).
+//   넘어짐 판정 · 일어서기는 평소 길 (world.upright · posture) 그대로.
+const FALL_ROLL_RAD = 1.75;
+function simEvent(m) {
+  if (m.kind === 'BATTERY_DRAIN' && Number.isFinite(m.value) && m.value >= 0 && m.value <= 100) vitals.drainTo(m.value);
+  else if (m.kind === 'OVERHEAT' && Number.isFinite(m.value) && m.value >= 1 && m.value <= 150) vitals.heatTo(m.value);
+  else if (m.kind === 'FALL') {
+    const q = sim.d.qpos, [w, x, y, z] = [q[3], q[4], q[5], q[6]], c = Math.cos(FALL_ROLL_RAD / 2), s = Math.sin(FALL_ROLL_RAD / 2);
+    q[3] = w * c - x * s; q[4] = x * c + w * s; q[5] = y * c + z * s; q[6] = z * c - y * s; // q ⊗ (몸통 x 축 굴림)
+    sim.d.qvel.subarray(0, 6).fill(0);
+  } else warn('SIM_EVENT_IGNORED', JSON.stringify(m).slice(0, 120));
+}
+
 function onLine(line) {
   let m;
   try { m = JSON.parse(line); } catch { m = null; }
@@ -103,6 +118,7 @@ function onLine(line) {
   else if (kind === 'charge' && m.on === true && Number.isFinite(m.for_s) && m.for_s > 0) {
     chargeUntil = now() + m.for_s; vitals.setCharging(true); if (Number.isInteger(m.seq)) chargeAck = m.seq;
   }
+  else if (kind === 'event') simEvent(m);
   else if (kind === 'goal' && m.clear === true) goal = null;
   else if (kind === 'goal' && validGoal(m)) { if (!stopRequested && !resetting) { goal = { x: m.x, y: m.y, yaw: m.yaw }; goalAt = now(); } }
   else if (kind === 'resume') { if (!resetting) { stopRequested = false; cmd = Z; cmdAt = -Infinity; } }

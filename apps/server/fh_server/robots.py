@@ -5,7 +5,8 @@ from uuid import UUID
 from sqlalchemy import select
 
 from apps.contracts import models as C
-from .models import Organization, Robot, RobotDevice, Run, ScenarioVersion, User, now
+from .models import Organization, Robot, RobotDevice, Run, RunStep, ScenarioVersion, User, now
+from .shift import finished_step, returned_step
 from .org_roster_0052 import manages_lease
 
 
@@ -232,16 +233,22 @@ def robot_objects(db, robots, user, realtime, session=None):
                 status_code=(device.info or {}).get('status_code'))
     settings = C.OrgSettings.from_stored(db.get(Organization, user.org_id).settings)
     current_runs = {}
+    returned = {}  # run id → 끝낸 지점 수 (복귀로 넘긴 지점이 있는 실행만, 조정 12/04 04:30)
     if full_ids:
         for run, version in db.execute(select(Run, ScenarioVersion).join(ScenarioVersion,
                 ScenarioVersion.id == Run.scenario_version_id).where(Run.org_id == user.org_id,
                 ScenarioVersion.org_id == user.org_id, Run.robot_id.in_(full_ids),
                 Run.status.not_in(TERMINAL_RUNS))):
+            progress = run.progress or {'done': min(run.step, len(version.waypoints)), 'total': len(version.waypoints)}
+            steps = db.execute(select(RunStep.status, RunStep.results).where(RunStep.run_id == run.id)).all()
+            if any(returned_step(*step) for step in steps):
+                returned[run.id] = sum(finished_step(*step) for step in steps)
+                progress = {'done': returned[run.id], 'total': progress['total']}
             current_runs[run.robot_id] = C.CurrentRun(id=run.id, status=run.status,
                 scenario_name=version.name, assignment_id=run.assignment_id,
                 scenario_version_id=run.scenario_version_id, scenario_id=version.scenario_id,
-                scenario_version=version.number, progress=run.progress or
-                {'done': min(run.step, len(version.waypoints)), 'total': len(version.waypoints)})
+                scenario_version=version.number, progress=progress,
+                returning=True if run.id in returned else None)
     agent_versions = getattr(realtime, 'agent_versions', {})
     result = []
     for robot in robots:
@@ -311,10 +318,12 @@ def robot_objects(db, robots, user, realtime, session=None):
                 scenario_version_id=current_run.scenario_version_id if same else None,
                 scenario_id=current_run.scenario_id if same else None,
                 scenario_version=current_run.scenario_version if same else None,
-                progress=reported_run['progress'])
+                # 복귀 중인 실행: 에이전트 progress 는 넘긴 지점까지 세므로 서버가 기록한 끝낸 지점을 쓴다
+                progress=current_run.progress if same and current_run.returning else reported_run['progress'],
+                returning=current_run.returning if same else None)
                 if reported_run['status'] not in TERMINAL_RUNS else None)
         result.append(C.RobotSummary(id=robot.id, name=robot.name, model=robot.model, simulation=robot.simulation,
-            demo=robot.demo, equipment_tier=robot.equipment_tier,
+            demo=robot.demo, rehearsal=getattr(robot, 'sim_rehearsal_at', None) is not None, equipment_tier=robot.equipment_tier,
             shift_group=robot.shift_group, shift_crew=robot.shift_crew, default_gait=robot.default_gait,
             max_speed_mps=robot.max_speed_mps,
             # A pose saved before map_version_id (frame unknown) reads as none (Codex daee1e88 P1).

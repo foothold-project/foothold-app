@@ -720,3 +720,26 @@ def test_low_battery_continuation_proof_requires_the_durable_return_skip(scenari
         assert result['t'] == 'run.recorded' and proof.code in codes
     else:
         assert result['code'] == 'RUN_REPORT_STATE' and proof.code not in codes
+
+
+def test_view_model_before_first_plan_for_a_sim_body_of_that_world(scenario):
+    """새로 뜬 시뮬 몸(예행 로봇)은 첫 계획 전에도 자기 세계 건물의 지도 판 모형을 받는다 · 카메라 미리 준비 (조정 12/03 19:41)."""
+    s = scenario; client = s['client']
+    planned = s['started']['map_version_id']
+    path = P + '/agent/map-versions/' + planned + '/view-model'
+    token = {'authorization': 'Bearer fake-test-' + str(s['seeded']['robots']['mine'])}
+    assert client.get(path, headers=token).status_code == 403  # no plan, no world
+    with s['factory'].begin() as db:
+        version = db.get(MapVersion, UUID(planned))
+        building = db.get(Building, db.get(Floor, version.floor_id).building_id)
+        building.sim_world_id = 'w-test'
+        robot = db.get(Robot, s['seeded']['robots']['mine'])
+        robot.simulation, robot.sim_world_id = True, 'w-other'
+    assert client.get(path, headers=token).status_code == 403  # another world
+    with s['factory'].begin() as db:
+        db.get(Robot, s['seeded']['robots']['mine']).sim_world_id = 'w-test'
+    got = client.get(path, headers=token)
+    assert got.status_code == 404 and got.json()['error']['code'] == 'MODEL_NOT_FOUND'  # allowed · this version has no model
+    with s['factory'].begin() as db:
+        db.get(Robot, s['seeded']['robots']['mine']).simulation = False
+    assert client.get(path, headers=token).status_code == 403

@@ -100,6 +100,21 @@ def test_no_automatic_charge_during_maintenance_and_it_ends_before_one(demo, see
         assert (row.start_at, row.end_at) == (kst(3, 10, 40), later)
 
 
+def test_automatic_charge_ends_before_the_next_patrol_it_can_reach(demo, seeded):
+    """8830 12/03 K-11: 자동 충전 칸이 다 찰 때까지 열려 편성 순찰 칸 (23:42) 을 덮고 CHARGING 으로 건너뛰게 했다.
+    순찰 시작 기준까지 찰 수 있는 첫 순찰 칸 앞에서 끝낸다. 그 전에 찰 수 없는 이른 칸은 막지 않는다."""
+    client, sched, clock = demo
+    good = synthetic_assignment(seeded)
+    set_robots(seeded, mine=dict(simulation=True, demo=True, shift_crew='DAY'))
+    early, patrol = kst(3, 11, 0), kst(3, 12, 0)
+    add_slot(seeded, good, start=early, minutes=20)      # 11:00 에는 25 % → 39 % 라 덜 참: 그 칸은 막지 않음
+    add_slot(seeded, good, start=patrol, minutes=30)
+    made = shift.open_charge(sched.factory, seeded['org'], seeded['robots']['mine'], 25.0, kst(3, 10, 40), 'BATTERY_LOW', 60)
+    with sched.factory() as db:
+        row = db.get(ScheduleSlot, made)
+        assert (row.start_at, row.end_at) == (kst(3, 10, 40), patrol)   # 80 % 는 76 분 뒤 → 12:00 칸 앞에서 끝 (다 찰 때까지 열면 12:15)
+
+
 @pytest.mark.parametrize('blocked', ['lease', 'maintenance'])
 def test_standby_under_a_lease_or_in_maintenance_does_not_take_over(demo, seeded, blocked):
     """대기조가 사람 조종권 아래 · 정비 중이면 대신 맡지 않는다: 받을 로봇 없음 경고 하나, 낮은 로봇은 충전 자리로."""

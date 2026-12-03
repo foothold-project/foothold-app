@@ -53,6 +53,8 @@ MAX_POINT_UPLOAD = MAX_POINT_BASE64 + 4*((MAX_POINTS+2)//3) + 8192
 UPLINK_CHANNELS = ('rgb', 'lidar', 'depth')
 UPLINK_PERIOD = {'rgb': .03, 'lidar': .05, 'depth': .05}  # 팀장 11/30 13:01: 카메라 15 · 라이다 10 · 깊이 10 이상 (HTTP 길도 같은 값) · rgb .03 = 에이전트 0.05 s 흔들림 받기 · 라이다 · 깊이 .05 = 에이전트 0.085~0.1 s 흔들림 받기 (11/30 16:2x 429 약 12 %)
 UPLINK_CHUNK = 4096
+SPACING_HEADER, SPACING_VALUE = 'x-fh-media-spacing', 'captured-at'
+UPLINK_SPACING = ('lidar',)   # spaced on captured_at when the media-ws agent asks (accept_frame by_capture)
 UPLINK_RECHECK = 1.   # seconds between identity reads of an open uplink (off the ack path)
 SIM_PIECE_WAIT = .5   # one simulated front render on a depth_v2 viewer socket arrives within this
 UPLINK_HEADER = 32768
@@ -305,7 +307,7 @@ class Relay:
             self.media_window.clear()
             self.next_media_report = stamp+30
 
-    def accept_frame(self, rid, channel, header, body, *, binary=False):
+    def accept_frame(self, rid, channel, header, body, *, binary=False, by_capture=()):
         if binary and isinstance(header, dict) and header.get('t') == 'media.video':
             if not 4 <= len(body) <= 65536 or 'jpeg' in header or not body.startswith(b'\xff\xd8') or not body.endswith(b'\xff\xd9'):
                 raise MediaReject('jpeg', 422)
@@ -323,8 +325,21 @@ class Relay:
         stamp = time.monotonic()
         # Targets 20/10/10 Hz (rgb/lidar/depth); the periods leave headroom for scheduling/network jitter.
         period = UPLINK_PERIOD.get(channel, .2)  # slam · slam_pose keep the old 0.2 s HTTP spacing
-        if previous is not None and stamp-previous[2] < period:
-            raise MediaReject('rate', 429)
+        if previous is not None:
+            gap = stamp-previous[2]
+            captured = getattr(msg, 'captured_at', None)   # media.status carries none
+            if channel in by_capture and captured is not None and previous[3] is not None:
+                # An uplink that asked (UPLINK_SPACING) is spaced on the frames' own capture times for these
+                # channels: a frame queued behind a late one arrives right after it, yet was captured a sensor
+                # period later (12/03 Go2 X: one lidar frame per ack halved 15.4 Hz to 7.7 Hz past a 65 ms trip).
+                # The rate stays bounded: captured_at must advance by the period and stays within now ± 1 s
+                # (stale 410 · future 425 below), so a burst is at most 2 s of frames. A capture clock that
+                # stepped back falls back to the arrival spacing.
+                captured = (captured-previous[3]).total_seconds()
+                if captured >= 0:
+                    gap = captured
+            if gap < period:
+                raise MediaReject('rate', 429)
         seq = previous[1] if previous and previous[0] == msg.epoch else -1
         payload = None
         if msg.t != 'media.status':
@@ -363,7 +378,7 @@ class Relay:
                 raise MediaReject('payload', 422)
         elif (body != b'' if binary else body is not None):
             raise MediaReject('payload', 422)
-        self.publishers[key] = msg.epoch, seq, stamp
+        self.publishers[key] = msg.epoch, seq, stamp, getattr(msg, 'captured_at', None)
         self.publish(key, msg.model_dump(mode='json'), payload)
         incidents = self.rt.incidents
         if channel == 'rgb' and incidents is not None:
@@ -402,7 +417,10 @@ class Relay:
             # not from its ack, whatever the split of the round trip or our work after accepting. An agent that does
             # not ask gets the bare code it expects, so neither side has to be replaced first.
             stamped = ws.headers.get('x-fh-media-ack') == 'accepted-at'
-            await ws.accept()
+            # An agent that asks for capture spacing keeps two lidar frames in flight; the accept answer tells it
+            # this relay spaces lidar on captured_at (an older relay answers nothing, and the agent keeps one).
+            by_capture = UPLINK_SPACING if ws.headers.get(SPACING_HEADER) == SPACING_VALUE else ()
+            await ws.accept(headers=[(SPACING_HEADER.encode(), SPACING_VALUE.encode())] if by_capture else None)
             # The identity is read again every second beside the frames, not between a frame and its ack: under load
             # that DB read took 150~800 ms (FH_READS 12/03), past the agent's 0.45 s ack wait, so the Go2 X sender
             # (one frame in flight) reconnected about 7 times in 30 s and delivered 0.4~2 frames/s per channel.
@@ -442,7 +460,7 @@ class Relay:
                         raise MediaReject('channel')
                     if checker.done():
                         checker.result()
-                    self.accept_frame(rid, channel, header, bytes(frame[head:]), binary=True)
+                    self.accept_frame(rid, channel, header, bytes(frame[head:]), binary=True, by_capture=by_capture)
                 except MediaReject as error:
                     self.count_media('ws', error.reason)
                     code = str(error.code)

@@ -468,6 +468,7 @@ class Realtime:
         self.deleted_at = {}
         self.runs: dict[str, dict] = {}  # executor persistence is a later task
         self.scheduled_runs: dict[str, dict] = {}  # robot -> {'run_id', 'slot_id'} while a schedule slot holds RUN
+        self.relinked_runs: dict[str, tuple] = {}  # sim robot -> (run_id, at): RUN re-reserved on a reconnect
         self.audit = FairAuditQueue(self)
         self.audit_engine = create_engine(settings.database_url, pool_size=1, max_overflow=0,
                                          connect_args={'options': '-c lock_timeout=1000 -c statement_timeout=2000'})
@@ -571,6 +572,16 @@ class Realtime:
         self.starts += 1
         if self.starts > 1:
             return
+        # Codex 1203p 8 차: 복귀 중인 실행 표시 (note_return) 는 메모리라 다시 켜면 DB 의 건너뜀 단계에서 되살린다
+        from .runs import returning_marks
+        try:
+            marks = returning_marks(self.factory, self.settings.org_id)
+        except Exception:
+            log.warning('Returning runs unavailable at start')  # 목록 current_run 은 DB 로 따로 맞다
+        else:
+            held = self.__dict__.setdefault('returning_runs', {})
+            for run, first in marks.items():
+                held[run] = min(first, held.get(run, first))
         # Memory leases require exactly one live authority per organization.
         # This session lock is only a startup guard, never an input-path lock.
         self.owner_connection = self.read_engine.connect()
@@ -2078,6 +2089,13 @@ class Realtime:
                     return True
                 lease = managed_lease(self, rid, peer, run_id)
                 return lease is None or body.get('lease_id') != lease
+            if body.get('t') == 'run.control' and body.get('op') == 'resume' and holder and holder.holder_type == 'RUN':
+                # 시뮬 · 데모 재접속 이어 가기 (scheduler.relink): 그 칸의 run, 그 요청 id, 지금 RUN lease 만.
+                from .scheduler import relink_request_id
+                return not (peer.simulation and same_run and holder.actor is None
+                            and body.get('request_id') == relink_request_id(run_id)
+                            and holder.lease_id == body.get('lease_id') and rid not in self.robot_changes
+                            and not self.owner_uncertain and self.clock() - peer.auth_checked <= .5)
             return not (peer.actor is None and rid not in self.robot_changes
                 and not self.owner_uncertain and self.clock()-peer.auth_checked <= .5
                 and (peer.simulation or (peer.server_drive and self.field_approved(rid)))
@@ -2628,7 +2646,7 @@ class Realtime:
             robot_info=state.get('robot_info'), policy_map=state.get('policy_map'),
             qr_wait=state.get('qr_wait') if online else None,
             posture=state.get('posture'), posture_result=state.get('posture_result'),
-            run=Realtime.run_with_remaining(state.get('reported_run'), state.get('location'), peer),
+            run=Realtime.returning_view(self, Realtime.run_with_remaining(state.get('reported_run'), state.get('location'), peer)),
             run_result=state.get('run_result'),
             real_run_ready=(bool(peer.server_drive and state.get('field_gate') == 'OPEN'
                                 and Realtime.real_run_capable(peer))
@@ -2648,6 +2666,27 @@ class Realtime:
                         if online and state.get('body_age_s') is not None else None),
             stop_applied=stop_applied, unlock_refused=state.get('unlock_refused'), stop_gen=state.get('stop_gen'),
             applied=state.get('applied')).model_dump(mode='json')
+
+    @staticmethod
+    def note_return(rt, payload):
+        """기록된 RUN_WAYPOINT_SKIPPED (OPERATOR_RETURN) 로 그 실행이 복귀 중임을 적는다 (조정 12/04 04:30): run_id → 넘긴 첫 지점.
+        화면 state.run 이 목록 갱신을 기다리지 않고 「복귀 중」 이 되게 (returning_view). 서버 목록은 DB 단계로 따로 판정한다."""
+        if payload.t != 'event' or payload.code != 'RUN_WAYPOINT_SKIPPED' or payload.data.get('reason') != 'OPERATOR_RETURN':
+            return
+        run, idx = payload.data.get('run_id'), payload.data.get('idx')
+        if run is None or type(idx) is not int:
+            return
+        marks = rt.__dict__.setdefault('returning_runs', {})
+        marks[str(run)] = min(marks.get(str(run), idx), idx)
+
+    @staticmethod
+    def returning_view(rt, run):
+        """복귀 중인 실행의 화면 run: returning = true, progress.done = 넘긴 첫 지점 (그 앞 지점만 끝낸 것)."""
+        first = rt.__dict__.get('returning_runs', {}).get(str((run or {}).get('run_id')))
+        if first is None or run.get('status') in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'):
+            return run
+        progress = run.get('progress') or {}
+        return {**run, 'returning': True, 'progress': {**progress, 'done': min(first, progress.get('done', first))}}
 
     @staticmethod
     def run_with_remaining(run, location, peer):
@@ -3550,6 +3589,7 @@ class Realtime:
                         continue
                     if isinstance(payload, dict):
                         payload = AGENT.validate_python(payload)
+                    Realtime.note_return(self, payload)
                     identifier = payload.run_id if payload.t == 'run.update' else payload.data.get('run_id')
                     try:
                         current = await self.read(snapshot, self.factory, self.settings.org_id, rid, identifier)
@@ -3721,21 +3761,37 @@ class Realtime:
             if hello.execution_capabilities is not None:
                 peer.state['execution_capabilities'] = hello.execution_capabilities.model_dump(mode='json')
             run = hello.run.model_dump(mode='json') if hello.run else None
+            # Codex 1203p 2 차 반려 2: 넘어진 실행은 재접속해도 RUN 조종권을 다시 잡지 않는다 (자동으로 다시 걷지 않음)
+            # 3 차: 대기조에 넘긴 실행 · 이어 가기를 포기한 실행 (60 초 · 계획된 끊김) 도 다시 잡지 않는다 (두 로봇 동시 금지)
+            fell = run is not None and any(str(run['run_id']) in self.__dict__.get(name, set())
+                                           for name in ('fallen_runs', 'handed_over_runs', 'relink_refused'))
             from .runs import snapshot
             persisted = await self.read(snapshot, self.factory, self.settings.org_id, rid, run['run_id'] if run else None)
             if persisted is not None:
                 # Direct-agent runs are observations, never server-owned RUN leases.
                 # Server reconnection alone must not fabricate a PAUSED transition.
                 self.runs[rid] = persisted
+                # Codex 1203p 반려 2: 사람이 쥔 조종권 (keep) 을 RUN 으로 덮지 않는다 · 조종권이 비어 있을 때만 다시 잡는다
+                if (fresh_reference and peer.simulation and not keep and not fell and r.holder is None and r.transfer is None
+                        and run and run['run_id'] == persisted['run_id']
+                        and run['status'] not in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED')
+                        and persisted['status'] not in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED')):
+                    # 시뮬 · 데모 순찰이 끊겼다 다시 붙음 (12/03 K-14 PAUSE_TIMEOUT): 같은 run 의 RUN 조종권을 같은 0 확인
+                    # 뒤 다시 잡아 둔다. 이어 가기 (run.control resume) 는 그 run 의 예약 칸이 한다 (scheduler.relink).
+                    # 실기 (peer.simulation 아님) · 사람 조종권 · 사람 STOP 잠금은 지금 그대로다.
+                    r.transfer = Transfer(None, self.clock() + 2, r.stop_ref, hold=True)
+                    self.relinked_runs[rid] = (persisted['run_id'], self.clock())
             elif run and run['status'] not in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'):
                 run['status'] = 'PAUSED'
                 run['wait_reason'] = 'RECONNECTED'
                 self.runs[rid] = run
                 # RUN remains reserved after the same stop verification barrier.
-                if fresh_reference and peer.simulation:
+                # Codex 1203p 2 차 반려 3: DB 행이 아직 없는 실행도 사람이 쥔 조종권 (keep) 을 RUN 으로 덮지 않는다
+                if fresh_reference and peer.simulation and not keep and not fell and r.holder is None and r.transfer is None:
                     # A simulation agent stands on this reconnect revoke without a latch (owner 11/28 20:45):
                     # the zero-output confirm grants it, as for a handover. A person's latch stays latched.
                     r.transfer = Transfer(None, self.clock() + 2, r.stop_ref, hold=True)
+                    self.relinked_runs[rid] = (run['run_id'], self.clock())
             else:
                 self.runs.pop(rid, None)
             self.apply([Effect('audit', rid, {'op': 'AGENT_CONNECTED'})])
@@ -4047,6 +4103,10 @@ class Realtime:
         if msg.robot_info is not None:
             Realtime.watch_fall(self, rid, peer, msg)
         run = data.get('reported_run') if 'reported_run' in msg.model_fields_set else self.runs.get(rid)
+        if msg.robot_info is not None and msg.robot_info.fallen is True and run and run.get('run_id'):
+            # Codex 1203p 2 차 반려 2: 넘어진 실행은 연결이 바뀌어도 (새 peer.state) 기억한다. 자동 이어 가기 (scheduler.relink)
+            # 는 하지 않고, 원래 칸은 넘어짐으로 닫는다 (shift.tick). 사람이 다시 시키는 것은 막지 않는다.
+            self.__dict__.setdefault('fallen_runs', set()).add(str(run['run_id']))
         mission = getattr(peer, 'real_mission', None)
         result = data.get('run_result') or {}
         if mission is not None and (

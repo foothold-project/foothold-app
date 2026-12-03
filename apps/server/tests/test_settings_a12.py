@@ -158,9 +158,9 @@ def test_push_queue_survives_restart_and_delivers_only_to_registered_recipient(s
             serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)),
     }}
 
-    def record(engine, *, commit):
+    def record(engine, *, commit, code='LINK_LOST'):
         with Session(engine) as db:
-            row = Event(org_id=seeded['org'], robot_id=seeded['robots']['mine'], code='BATTERY_LOW',
+            row = Event(org_id=seeded['org'], robot_id=seeded['robots']['mine'], code=code,
                         category='SAFETY', severity='WARN', message='합성 현장 알림')
             db.add(row)
             assert append_for_event(db, row) == 2
@@ -179,6 +179,9 @@ def test_push_queue_survives_restart_and_delivers_only_to_registered_recipient(s
                              json={'endpoint': endpoint}).status_code == 204
         record(first.app.state.engine, commit=False)
         record(first.app.state.engine, commit=True)
+        # 잠금 화면 네 갈래 밖 (P7 06:18): 앱 안 종에는 남고 푸시 줄은 생기지 않는다.
+        record(first.app.state.engine, commit=True, code='BATTERY_LOW')
+        record(first.app.state.engine, commit=True, code='RUN_COMPLETED')
 
     with TestClient(create_app(settings), base_url='https://testserver') as restarted:
         factory = sessionmaker(restarted.app.state.engine)

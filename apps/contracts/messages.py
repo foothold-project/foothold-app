@@ -112,6 +112,8 @@ EVENT_MESSAGE_PARAMS = {
     'SCHEDULE_RUN_SKIPPED': ('time', 'person', 'reason', 'robot'),
     'SCHEDULE_RUN_MISSED': ('time', 'person', 'reason', 'robot'),
     'SCHEDULE_RUN_DUPLICATE': ('time', 'person', 'robot'),
+    'SCHEDULE_RUN_DUPLICATE_BUSY': ('time', 'person', 'reason', 'robot'),
+    'PRECHECK_SKIPPED': ('time', 'person', 'reason', 'robot'),
     'SCHEDULE_BATTERY_SWAP_NEXT': ('time', 'robot'),
     'SCHEDULE_PRE_UNLOCK': ('time', 'person', 'robot'),
     'SCHEDULE_RUN_LATE_REPORT': ('time', 'person', 'reason'),
@@ -120,8 +122,12 @@ EVENT_MESSAGE_PARAMS = {
     'SHIFT_SUBSTITUTED': ('time', 'action', 'reason', 'robot'),
     'SHIFT_SUBSTITUTE_FAILED': ('time', 'reason', 'robot'),
     'SHIFT_SUBSTITUTE_NONE': ('time', 'reason', 'robot'),
-    'SHIFT_SENT_HOME': ('time', 'reason', 'robot'),  # 서버가 남김: 근무조 실행이 배터리 낮음이라 충전 자리로 돌려보냄
+    'SHIFT_SENT_HOME': ('time', 'reason', 'robot'),  # 서버가 남김: 근무조 실행이 배터리 낮음 · 과열이라 충전 자리로 돌려보냄
     'SHIFT_CHARGE_STARTED': ('time', 'reason', 'robot'),  # 서버가 남김: 쉬는 조 로봇이 배터리 낮아 충전 칸을 시작함
+    'SHIFT_RESTING': ('time', 'minutes', 'minutes_text', 'reason', 'robot'),  # 서버가 남김: 과열 · 넘어짐 뒤 쉬는 칸 (정비)
+    'SHIFT_SOURCE_STILL_MOVING': ('time', 'reason', 'robot'),  # 서버가 남김: 인계할 원본이 회수 뒤에도 서지 않아 STOP 을 다시 보내며 대기조 출발을 미룸 (Codex 1203p 6 차)
+    'SIM_EVENT_INJECTED': ('time', 'action', 'reason', 'robot'),  # 서버가 남김: 현실 사건 모의를 시뮬 순찰에 넣음 (sim_events.py)
+    'SIM_EVENT_LINK_RESTORED': ('time', 'robot', 'seconds', 'seconds_text'),  # 서버가 남김: 모의 통신 끊김 뒤 다시 붙음
     'SIM_ROBOT_START_STALE': ('time', 'compensation', 'person'),
     'SIM_ROBOT_START_REJECTED': ('time', 'person'),
     'SIM_ROBOT_REMOVE_STALE': ('time', 'person'),

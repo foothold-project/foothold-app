@@ -12,7 +12,7 @@ from anyio import from_thread
 from fastapi import Query, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 
@@ -373,8 +373,19 @@ def install(app, DB, fail):
     def view_model(identifier: UUID, request: Request, db: DB):
         """3D model of the map operators see this sim robot on (robots.presented_location): the sim camera
         photographs the same scene as the app's robot-tab view. The big-factory collision grid shows the field yard."""
-        rid, row = planned_map(identifier, request, db)
-        robot = db.scalar(select(Robot).where(Robot.org_id == row.org_id, Robot.id == rid, Robot.archived_at.is_(None)))
+        # 새로 뜬 시뮬 몸(임시 예행 로봇 포함)은 첫 계획 전이라 AgentPlanMap 이 없어 카메라 미리 준비(render_camera.warm)가 403 이었고,
+        # 첫 사진 단계에서야 모형을 받고 Chrome 을 띄우느라 3 초 제한을 넘겼다 (조정 12/03 19:41 e2e · Go2 X 예행). 자기 세계 건물의 지도 판이면 계획 전에도 준다
+        rid = UUID(app.state.realtime.agent_identity(request.headers))
+        org_id = app.state.realtime.settings.org_id
+        robot = db.scalar(select(Robot).where(Robot.org_id == org_id, Robot.id == rid, Robot.archived_at.is_(None)))
+        own_world = robot is not None and robot.simulation and robot.sim_world_id is not None and db.scalar(
+            select(Building.sim_world_id).join(Floor, (Floor.org_id == Building.org_id) & (Floor.building_id == Building.id))
+            .join(MapVersion, (MapVersion.org_id == Floor.org_id) & (MapVersion.floor_id == Floor.id))
+            .where(MapVersion.org_id == org_id, MapVersion.id == identifier)) == robot.sim_world_id
+        if own_world:
+            row = db.scalar(select(MapVersion).where(MapVersion.org_id == org_id, MapVersion.id == identifier))
+        else:
+            rid, row = planned_map(identifier, request, db)
         if robot is None or not robot.simulation:
             fail(403, 'FORBIDDEN', '시뮬 로봇만 시점 모형을 받습니다.')
         pair = registered_yards(db, row.org_id) if robot.sim_world_id == FACTORY_WORLD else None
@@ -901,6 +912,17 @@ def sample_path(factory, org_id, rid, pose, at):
         previous = run.path_actual[-1] if run.path_actual else None
         if previous is None or at.timestamp() - previous['received_s'] >= 1:
             run.path_actual = [*run.path_actual, dict(pose, at=at.isoformat(), received_s=at.timestamp())]
+
+
+def returning_marks(factory, org_id):
+    """끝나지 않은 실행 중 복귀 (OPERATOR_RETURN) 로 넘긴 단계가 있는 것: {run_id: 넘긴 첫 지점}. 서버가 켜질 때
+    Realtime.returning_runs 를 DB 에서 되살린다 (Codex 1203p 8 차: 재시작 뒤 화면 state.run 이 12/12 로 돌아옴)."""
+    with factory() as db:
+        rows = db.execute(select(RunStep.run_id, func.min(RunStep.idx)).join(Run, Run.id == RunStep.run_id)
+            .where(Run.org_id == org_id, Run.status.not_in(TERMINAL), RunStep.status == 'SKIPPED',
+                   RunStep.results['reason'].astext == 'OPERATOR_RETURN')
+            .group_by(RunStep.run_id)).all()
+    return {str(run_id): idx for run_id, idx in rows}
 
 
 def snapshot(factory, org_id, rid, identifier):

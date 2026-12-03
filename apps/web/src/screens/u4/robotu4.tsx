@@ -90,7 +90,7 @@ export function railLine(x: Robot, me: string, demo = false) {
   const kind = demo ? '데모' : x.sim ? '시뮬' : '실제';
   if (!x.online && (!x.sim || demo) && x.unknown !== 'summary') return `${kind} · 연결 끊김`;   // summary = 구독 안 하는 남의 로봇(목록 요약 값으로 적음)
   const who = h?.type === 'USER' ? (h.id === me ? '나' : h.name || '') : '';
-  const doing = h?.type === 'USER' ? '조종 중' : x.status === 'RUNNING' ? (x.mission ? `${x.mission} 중` : '임무 중')
+  const doing = h?.type === 'USER' ? '조종 중' : x.run?.returning && x.status === 'RUNNING' ? '복귀 중' : x.status === 'RUNNING' ? (x.mission ? `${x.mission} 중` : '임무 중')
     : x.status === 'STOP_LATCHED' ? '정지 잠금' : x.status === 'ERROR' ? '오류' : '대기';
   return [kind, doing, who].filter(Boolean).join(' · ');
 }
