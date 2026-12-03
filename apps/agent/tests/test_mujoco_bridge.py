@@ -142,7 +142,8 @@ def test_hello_identity_matches_contract_shape():
     session = Session(identity=identity(time.monotonic))
     session.update_devices([{'key': 'sim-battery', 'kind': 'BATTERY', 'label': '시뮬 배터리', 'state': 'OK'}])
     hello = session.connect().messages[0]
-    assert hello['t'] == 'hello' and hello['proto'] == 'fh-agent/2' and hello['latched'] is True
+    # 켜질 때 잠금은 안에서만 (팀장 12/04 02:42: 사람 STOP 만 잠금으로 알림)
+    assert hello['t'] == 'hello' and hello['proto'] == 'fh-agent/2' and hello['latched'] is False and session.core.latch
     assert hello['robot_model'] == 'unitree_go2'
     caps = hello['execution_capabilities']
     assert caps['contract'] == 'scenario/2'
@@ -150,7 +151,7 @@ def test_hello_identity_matches_contract_shape():
     assert caps['actions'] and not any(a['state'] == 'SUPPORTED' for a in caps['actions'])
     assert all(a['reason'] for a in caps['actions'])
     state = session._state()
-    assert state['mode'] == 'FREE' and state['latched'] is True
+    assert state['mode'] == 'FREE' and state['latched'] is False and session.core.latch
     try:
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
         import contracts.models as C

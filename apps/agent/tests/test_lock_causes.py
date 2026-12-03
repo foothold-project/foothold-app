@@ -38,6 +38,15 @@ def test_server_stop_code_is_preserved_and_behavior_matches_legacy(cause, caplog
         assert [m.get('latch_cause') for m in new.messages] == ['user_stop'] * len(new.messages)
         new = type(new)(**{**new.__dict__, 'messages': tuple(
             {**m, 'latch_cause': o.get('latch_cause')} for m, o in zip(new.messages, old.messages))})
+    elif cause == 'unknown':
+        pass   # 원인 모름은 옛 이름 없는 STOP 처럼 사람 STOP 으로 잠그고 알린다 (스스로 풀지 않음)
+    else:
+        # 팀장 12/04 02:42: 이름 붙은 사람 아닌 원인은 안에서만 잠그고 알리지 않는다 (옛 원인 없는 STOP 은 사람 STOP 으로 알림).
+        # 출력 · 세대 · 그 밖의 보고는 같다.
+        assert all(m.get('latched') is False and m.get('latch_cause') is None for m in new.messages if m.get('t') == 'state')
+        new = type(new)(**{**new.__dict__, 'messages': tuple(
+            {**m, 'latched': o.get('latched'), 'latch_cause': o.get('latch_cause')} if m.get('t') == 'state' else m
+            for m, o in zip(new.messages, old.messages))})
     assert new == old
     assert sessions[1].core.stop_gen == sessions[0].core.stop_gen
     assert sessions[1].core.latch and sessions[1].lease_confirmed

@@ -116,6 +116,7 @@ class Session:
         self._connections = 0
         self._reconnect_resume = None   # 끊기기 직전 같은 조종권자 · 잠금 없음이었을 때만 (lease_id, lost_at, 연결 번호)
         self._reconnect_tried = float('-inf')
+        self._local_resume = None   # 내부 풀기가 만든 풀기 확인 (core.resume_pending 과 같은 객체일 때만)
         self.run = None
         self.link_loss_wait_s = 30.0
         self.executor_t = None
@@ -525,7 +526,7 @@ class Session:
         출력 0 으로 서 있고, 같은 lease 가 오면 내부 풀기 (_unlock 관문 그대로) 뒤 손 뗌 한 번에 움직인다. 다른
         조종권 · 사람 STOP · 다른 잠금이 끼면 후보가 지워져 지금처럼 잠금으로 알린다."""
         # 팀장 12/04 02:42: 사람 STOP 잠금만 잠금으로 알린다. 그 밖의 안쪽 잠금은 스스로 풀린다 (_auto_unlock_frame).
-        return self.core.latch and self.core.human_latch
+        return self.core.latch and (self.core.human_latch or self.operator_stop)
 
     def _forget_reconnect(self):
         self._reconnect_resume = None
@@ -727,9 +728,17 @@ class Session:
                   'LEASE_MISMATCH' if frame.get('lease_id') != self.lease_id else
                   'INVALID_GENERATION' if type(gen) is not int or not 0 <= gen <= MAX_SEQ else
                   'OUTPUT_HELD' if self._output_stall_locked and self._output_feedback_held else None)
+        if (reason is None and not local and self.core.resume_pending is not None
+                and self.core.resume_pending is self._local_resume and gen == self.core.stop_gen
+                and not self.core.human_latch and not self.operator_stop):
+            # 안쪽 잠금이 이미 스스로 (내부 풀기로) 풀리는 중 (팀장 12/04 02:42): 같은 세대의 사람 「조종 시작」 은
+            # 거절로 보이지 않게 둔다. 서버 unlock 이 만든 풀기 확인 중이면 지금처럼 RESUME_PENDING 으로 알린다.
+            self.unlock_refused = None
+            return ()
         if reason is None and self.core.resume(self.lease_id, gen):
             self.operator_stop = False
             if local:
+                self._local_resume = self.core.resume_pending
                 # 후보는 잠금이 실제로 풀린 뒤 (_reconnect_unlock_frame) 지운다: 풀기 확인 동안에도 잠금으로 알리지 않게
                 self.core._safety_log.emit('resume', 'reconnect_same_holder', _log_source(), stop_gen=self.core.stop_gen)
             else:

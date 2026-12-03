@@ -75,10 +75,30 @@ def test_reconnect_after_five_seconds_resumes():
     assert call[0] == 'Move' and call[1][0] > 0
 
 
-def test_reconnect_with_other_lease_stays_latched():
+def _reconnect_and_check_released(now, sink, session, client, measured, frame, *, gap=1., lease='fake-lease',
+                                   moves=True):
+    # 팀장 12/04 02:42: 사람 STOP · 리모컨이 아닌 멈춤은 원인이 풀리면 사람 손 없이 풀리고 잠금으로 알리지 않는다.
+    # 같은 조종권이면 손 뗌 한 번 뒤 움직이고, 조종권자가 바뀌었으면 풀린 뒤에도 0 에 머문다.
+    now.value += gap
+    client._emit(session.connect())
+    frame('lease', lease_id=lease, holder_type='USER')
+    seen = []
+    for _ in range(40):
+        settle(now, sink, measured, steps=1)
+        seen.append(session._state()['latched'])
+    assert seen == [False] * len(seen), seen
+    assert not sink.latched and not session.core.latch and not session.operator_stop
+    call = moves_after_neutral(frame, now, sink, 10)
+    if moves:
+        assert call[0] == 'Move' and call[1][0] > 0, call
+    else:
+        assert call[1] in ((), ZERO), call
+
+
+def test_reconnect_with_other_lease_releases_but_stays_at_zero():
     now, sink, normal, emergency, session, client, measured, frame = server_moving()
     client._emit(session.disconnect())
-    _reconnect_and_check_still_latched(now, sink, session, client, measured, frame, lease='other-lease')
+    _reconnect_and_check_released(now, sink, session, client, measured, frame, lease='other-lease', moves=False)
 
 
 def test_app_stop_before_drop_stays_latched_after_reconnect():
@@ -159,28 +179,45 @@ def test_waiting_reconnect_lease_null_not_taken_stands_and_next_lease_drives(cau
 
 @pytest.mark.parametrize('lease', ['fake-lease', 'lease-b'])
 @pytest.mark.parametrize('cause', ['agent_disconnected', 'agent_silent', 'agent_connected'])
-def test_waiting_reconnect_link_cause_lease_null_ends_resume_and_latches(cause, lease):
-    # LINK-CHAIN 서버 단위 (mai 12/01 19:11): 서버는 같은 사람이 쥔 채면 lease null 을 보내지 않는다. 연결 쪽 원인의
-    # lease null 은 조종권이 비었다는 뜻이라 이어 가지 않고 잠금 (옛 reviewer C1 「null 뒤 누구든 이어 감」 없앰).
+def test_waiting_reconnect_link_cause_lease_null_ends_resume_and_stands(cause, lease):
+    # LINK-CHAIN 서버 단위 (mai 12/01 19:11): 연결 쪽 원인의 lease null 은 조종권이 비었다는 뜻이라 같은 조종권 이어 가기는
+    # 끝난다. 팀장 12/04 02:42 뒤로는 잠금으로 알리지 않고 0 으로 서 있다가, 새 lease 가 오면 사람 손 없이 풀리고
+    # 그 조종권의 손 뗌 한 번 뒤에만 움직인다 (옛 lease 의 막대는 먹지 않는다).
     now, sink, normal, emergency, session, client, measured, frame = _drop_reconnect_then_null(cause)
-    assert reported(session) is True and session._reconnect_resume is None
+    assert reported(session) is False and session._reconnect_resume is None
     frame('lease', lease_id=lease, holder_type='USER')
-    settle(now, sink, measured, steps=40)
-    assert reported(session) is True and session.core.latch
-    assert moves_after_neutral(frame, now, sink, 10)[1] in ((), ZERO)
+    seen = []
+    for _ in range(40):
+        settle(now, sink, measured, steps=1)
+        seen.append(reported(session))
+    assert seen == [False] * len(seen), seen
+    assert not session.core.latch and not session.operator_stop
+    frame('cmd', seq=10, lease_id=lease, axes=[1.5, 0., 0.])   # 손 뗌 없이 온 막대는 먹지 않는다
+    now.value += .05
+    sink.drain()
+    assert sink.client.calls[-1][1] in ((), ZERO)
+    frame('cmd', seq=11, lease_id=lease, axes=[0., 0., 0.])
+    frame('cmd', seq=12, lease_id=lease, axes=[1.5, 0., 0.])
+    now.value += .05
+    sink.drain()
+    call = sink.client.calls[-1]
+    assert call[0] == 'Move' and call[1][0] > 0, call
 
 
 @pytest.mark.parametrize('cause', ['robot_changed', 'access_revoked'])
-def test_waiting_reconnect_lease_taken_away_reports_latch(cause):
+def test_waiting_reconnect_lease_taken_away_stands_unreported(cause):
+    # 팀장 12/04 02:42: 빼앗김 (로봇 바뀜 · 권한 회수) 도 사람 STOP 이 아니라 잠금으로 알리지 않는다. 조종권이 없는 동안은
+    # 0 이고, 서버가 다시 조종권을 주면 손 뗌 한 번 뒤 움직인다 (권한 회수 자체는 서버가 lease 를 주지 않아 막는다).
     now, sink, normal, emergency, session, client, measured, frame = _drop_reconnect_then_null(cause)
-    assert reported(session) is True
-    frame('lease', lease_id='fake-lease', holder_type='USER')
-    settle(now, sink, measured, steps=40)
-    assert reported(session) is True and sink.latched and session.core.latch
-    assert moves_after_neutral(frame, now, sink, 10)[1] in ((), ZERO)
+    assert reported(session) is False
+    frame('cmd', seq=5, lease_id='fake-lease', axes=[1.5, 0., 0.])
+    now.value += .05
+    sink.drain()
+    assert sink.client.calls[-1][1] in ((), ZERO)
+    _reconnect_and_check_released(now, sink, session, client, measured, frame, gap=0.)
 
 
-def test_reconnect_same_lease_other_holder_reports_latch():
+def test_reconnect_same_lease_other_holder_stands_unreported():
     # reviewer J5: 이어 가기는 「같은 lease 이고 같은 holder」 다. lease 가 같아도 holder 가 다르면 (USER → RUN)
     # 잠금으로 알린다. link.session 공통 길 (Go2 직접 조종은 RUN holder 를 받지 않고 닫는다).
     from test_link_session import Harness
@@ -191,7 +228,10 @@ def test_reconnect_same_lease_other_holder_reports_latch():
     h.lease('lease-a', 'RUN')
     h.t += 1.
     h.s.tick()
-    assert h.s.core.latch and h.s._state()['latched'] is True
+    # 팀장 12/04 02:42: holder 가 바뀌면 같은 조종권 이어 가기는 아니다. 잠금으로 알리지 않고, 새 holder 의 손 뗌
+    # 전까지 0 이다.
+    assert h.s._state()['latched'] is False
+    assert h.s.core.latch or h.s.core.resume_pending or h.s.core.need_neutral
 
 
 
@@ -206,7 +246,7 @@ def test_reconnect_gate_compares_holder_when_no_handover_lock_came_first():
     h.s.core.controller = None   # 꾸밈: 잠금 없이 조종권만 빈 상태
     h.lease('lease-a', 'RUN')
     assert h.s._reconnect_unlock_frame() is None and h.s._reconnect_resume is None
-    assert h.s._state()['latched'] is True
+    assert h.s._state()['latched'] is False   # 팀장 12/04 02:42: 사람 STOP 이 아닌 멈춤은 알리지 않는다
 
 def test_reconnect_same_lease_same_holder_resumes_unreported():
     # J5 의 짝: 같은 lease · 같은 holder 면 잠금으로 알리지 않고 이어 간다 (위 시험이 holder 비교만 가르게).
@@ -370,8 +410,9 @@ def test_gated_app_stop_before_drop_stays_latched(monkeypatch):
     assert rig.gate.active.sink.latched and rig.session.core.latch and rig.session.operator_stop
 
 
-def test_gated_sdk_stall_on_same_output_still_latches(monkeypatch):
-    # 같은 sink 의 순번이 오른 것 (SDK 멈춤) 은 지금처럼 잠그고, 재연결 이어 가기 후보도 지운다
+def test_gated_sdk_stall_on_same_output_releases_after_reconnect(monkeypatch):
+    # 같은 sink 의 순번이 오른 것 (SDK 멈춤) 은 그 자리에서 잠근다. 팀장 12/04 02:42 뒤로는 다시 붙어 원인이 풀리면
+    # 사람 손 없이 풀리고 손 뗌 한 번 뒤 이어 간다.
     rig = GatedRig(monkeypatch)
     sink = rig.gate.active.sink
     rig.clock.value += .31
@@ -383,7 +424,7 @@ def test_gated_sdk_stall_on_same_output_still_latches(monkeypatch):
     rig.run(round(.5/.05))   # 끊긴 동안도 피드백 · 출력은 돈다
     rig.up()
     rig.run(20)
-    assert rig.gate.active.sink.latched and rig.session.core.latch
+    assert rig.resumed()
 
 
 def test_reconnect_unlock_goes_through_identity_gate_like_server_unlock():
@@ -416,37 +457,42 @@ def test_server_frame_cannot_claim_local_reconnect_marker():
     assert sink.latched and session.core.latch and session.operator_stop
 
 
-# 끊긴 뒤 5 초 안에 앱 STOP 이 아닌 잠금 (넘어짐 · 기울기 · 상태 끊김 = feedback_lost, SDK 멈춤) 이 끼면
-# 같은 조종권자 · 같은 lease 로 다시 붙어도 잠긴 채다 (검토 C2). Core.reconnect_watch 를 지우는 줄이 없으면 실패한다.
-def test_feedback_lost_inside_window_stays_latched():
+# 끊긴 뒤 5 초 안에 앱 STOP 이 아닌 잠금 (넘어짐 · 기울기 · 상태 끊김 = feedback_lost, SDK 멈춤) 이 끼면 옛 규칙 (검토 C2)
+# 은 잠긴 채였다. 팀장 12/04 02:42 뒤로는 실측이 다시 신선해지면 사람 손 없이 풀리고 알리지 않는다 (몸 보호는 순정 펌웨어 몫).
+def test_feedback_lost_inside_window_releases_when_feedback_returns():
     now, sink, normal, emergency, session, client, measured, frame = server_moving()
     client._emit(session.disconnect())
     settle(now, sink, measured, steps=round(.5/.05))   # 끊긴 동안도 출력 작업자는 돈다
     client._emit(session.connect())
     client._emit(session.feedback_lost())   # 넘어짐 · 기울기 · 상태 끊김 (feedback.healthy() 거짓) 과 같은 길
     frame('lease', lease_id='fake-lease', holder_type='USER')
-    settle(now, sink, measured, steps=40)   # 새 실측은 다시 신선하게 들어온다
-    assert sink.latched and session.core.latch
-    assert moves_after_neutral(frame, now, sink, 10)[1] in ((), ZERO)
+    seen = []
+    for _ in range(40):   # 새 실측은 다시 신선하게 들어온다
+        settle(now, sink, measured, steps=1)
+        seen.append(reported(session))
+    assert seen == [False] * len(seen), seen
+    assert not sink.latched and not session.core.latch
+    call = moves_after_neutral(frame, now, sink, 10)
+    assert call[0] == 'Move' and call[1][0] > 0, call
 
 
-def test_feedback_lost_before_reconnect_stays_latched():
+def test_feedback_lost_before_reconnect_releases():
     now, sink, normal, emergency, session, client, measured, frame = server_moving()
     client._emit(session.disconnect())
     client._emit(session.feedback_lost())   # 끊긴 사이 상태 이상
-    _reconnect_and_check_still_latched(now, sink, session, client, measured, frame, gap=.5)
+    _reconnect_and_check_released(now, sink, session, client, measured, frame, gap=.5)
 
 
-def test_gated_feedback_lost_inside_window_stays_latched(monkeypatch):
+def test_gated_feedback_lost_inside_window_releases(monkeypatch):
     rig = GatedRig(monkeypatch)
     rig.link_lost()
     rig.run(round(.5/.05))   # 끊긴 동안도 피드백 · 출력은 돈다
     rig.up(before_lease=lambda: rig.client._emit(rig.session.feedback_lost()))
     rig.run(20)
-    assert rig.gate.active.sink.latched and rig.session.core.latch
+    assert rig.resumed()
 
 
-def test_gated_sdk_stall_on_new_output_inside_window_stays_latched(monkeypatch):
+def test_gated_sdk_stall_on_new_output_inside_window_releases(monkeypatch):
     rig = GatedRig(monkeypatch)
     rig.client._emit(rig.session.disconnect())
     rig.clock.value += .5
@@ -461,4 +507,4 @@ def test_gated_sdk_stall_on_new_output_inside_window_stays_latched(monkeypatch):
         assert rig.session._output_stall_locked
     rig.up(before_lease=stall)
     rig.run(20)
-    assert rig.gate.active.sink.latched and rig.session.core.latch
+    assert rig.resumed()   # 팀장 12/04 02:42: 다음 출력이 멀쩡하면 사람 손 없이 이어 간다

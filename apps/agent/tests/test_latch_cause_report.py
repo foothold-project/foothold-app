@@ -38,7 +38,7 @@ def test_server_causes_reach_state(frame, expected):
     if expected == 'user_stop':
         assert cause(h.s) == 'user_stop'
     elif expected == 'unknown':
-        assert cause(h.s) == 'user_stop'   # 원인 없는 옛 서버 STOP 은 사람 STOP 으로 본다
+        assert cause(h.s) == 'unknown'   # 원인 없는 옛 서버 STOP 은 사람 STOP 으로 잠금 (이름은 첫 원인 그대로, e967a6749)
     else:
         assert h.s.core.latch_cause == expected and cause(h.s) is None and not h.s._state()['latched']
 
@@ -162,10 +162,11 @@ def test_server_stop_through_observer_keeps_the_server_name():
 
 
 @pytest.mark.parametrize('stop, expected', [(lambda h: h.hub.stop(), None),
-                                            (lambda h: h.hub.stop(cause='unknown'), 'user_stop'),
-                                            (lambda h: h.hub.stop(cause='Not A Name'), 'user_stop')])
+                                            (lambda h: h.hub.stop(cause='unknown'), 'other_stop'),
+                                            (lambda h: h.hub.stop(cause='Not A Name'), 'other_stop')])
 def test_local_and_unnamed_hub_stops_stay_other_stop(stop, expected):
-    # 원인 없는 Hub 정지는 안쪽 잠금 (other_stop, 알리지 않음). 'unknown' · 표 밖 이름은 옛 서버 STOP 처럼 사람 STOP 으로 본다
+    # 원인 없는 Hub 정지는 안쪽 잠금 (알리지 않음). 'unknown' · 표 밖 이름은 옛 서버 STOP 처럼 사람 STOP 으로 잠그고
+    # 이름은 other_stop 으로 알린다
     h = PhoneHarness(simulation=False)
     observer = Observer(h.hub)
     try:

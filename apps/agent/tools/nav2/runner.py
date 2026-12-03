@@ -114,6 +114,9 @@ async def _execute(args, config, policy):
     actions = ActionMailbox()
     executor = NavExecutor(PolicyAdapter(policy), actions, dead_s=policy['intent_dead_s'])
     session = Session()
+    # 이 오프라인 시도 도구는 실제 STOP 실측 뒤 명시적 풀기 한 번 (explicit_unlock) 을 잰다: 켜질 때 잠금의
+    # 자동 풀기 (팀장 12/04 02:42) 를 끈다.
+    session.auto_unlock_blocked = lambda: True
     owner = None
     bridge = RosNode(SimpleNamespace(robot_id=run_id), extension_factory=lambda node:
         RosAdapter(node, executor, policy, config, actions, map_manifest=manifest))

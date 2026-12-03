@@ -69,7 +69,7 @@ def test_fake_server_header_handoff_ack_stop_before_hello_reconnect():
                 hello = await until_message(ws, "hello")
                 assert sink.commands[-1][1].velocity == Z
                 assert any(c.kind == "stop" for _, c in sink.commands)
-                assert hello["latched"] and hello["proto"] == "fh-agent/2"
+                assert hello["latched"] is (len(connections) > 1) and hello["proto"] == "fh-agent/2"  # 켜질 때 안쪽 잠금은 알리지 않고, 둘째 연결은 아래 원인 없는 (사람) STOP 뒤 (팀장 12/04 02:42)
                 if len(connections) == 1:
                     await until_message(ws, "state")  # consume startup snapshot
                     await ws.send(json.dumps({"t": "lease", "lease_id": "lease-a", "holder_type": "USER"}))
@@ -299,7 +299,7 @@ def test_protocol_mismatch_response_or_close_latches_before_reconnect(via_close,
                         await ws.wait_closed()
                 else:
                     assert hello["stop_gen"] >= first_gen + 2  # mismatch STOP, then reconnect STOP
-                    assert hello["latched"] and session.core.need_neutral
+                    assert not hello["latched"] and session.core.latch and session.core.need_neutral  # 안쪽 잠금은 알리지 않는다 (팀장 12/04 02:42)
                     assert sink.commands[-1][1].velocity == Z
                     completed.set_result(True)
                     await ws.wait_closed()
@@ -412,7 +412,7 @@ def test_queue_overflow_reconnects_instead_of_terminating_client():
             try:
                 attempts += 1
                 hello = await until_message(ws, "hello")
-                assert hello["latched"]
+                assert not hello["latched"]  # 안쪽 잠금은 알리지 않는다 (팀장 12/04 02:42)
                 if attempts == 1:
                     await until_message(ws, "state")
                     # Enter real Session motion through its normal local/remote
@@ -766,7 +766,7 @@ def test_second_hello_1012_reconnects_and_records_close_and_backoff():
                     clock[0] = 3.01
                     await ws.send(json.dumps({"t": "ping"}))
                     hello = await until_message(ws, "hello")
-                    assert hello["latched"]
+                    assert not hello["latched"]  # 안쪽 잠금은 알리지 않는다 (팀장 12/04 02:42)
                     await ws.close(1012, "second hello requires a fresh socket")
                 else:
                     events = []
