@@ -323,9 +323,18 @@ class SessionActor(Actor):
         # 리모컨 > 사람 STOP > 음성 (팀장 12/04 01:20): 손 리모컨을 쓰는 중이면 음성 움직임은 하지 않고 까닭만 (정지는 늘 먹음)
         if self.session.remote_held or getattr(self.session, 'remote_control', False):
             return 'remote_active'
-        if self.session.core.latch:
+        # 사람이 누른 STOP 잠금만 여기서 막는다. 시스템 잠금 (BOOT · 끊김 · 서버 회수) 은 서버로 올려 서버 음성 주인이
+        # 풀고 실행한다 (팀장 12/04 01:20 · 서버 agent_voice.obey). 상태 알려줘는 잠김 그대로 알린다.
+        if self.session.core.latch and (self.human_stop() or not self.forward):
             return 'latched'
         return None
+
+    def human_stop(self):
+        return bool(self.session.operator_stop or self.session.core.latch_cause == 'user_stop')
+
+    def status(self):
+        # 설치 길: 승인 닫힘이 먼저 (승인이 열려 있으면 측정 · 몸 확인이 이미 새로움 · Gate.valid). 잠김은 종류와 상관없이 알림
+        return 'status_' + (self.busy_reason() or ('latched' if self.session.core.latch else 'ready'))
 
     def mark(self):
         core, session = self.session.core, self.session
@@ -386,11 +395,10 @@ class SessionActor(Actor):
             reply = await asyncio.to_thread(self.forward, command, transcript)  # 이 루프 (제어 · 감시) 를 막지 않게
         except RelayError:
             return 'server_error'
-        return 'sent' if reply.get('delivered') else 'no_lease'
-
-    def status(self):
-        # 설치 길: 승인 닫힘이 먼저 (승인이 열려 있으면 측정 · 몸 확인이 이미 새로움 · Gate.valid)
-        return 'status_' + (self.busy_reason() or 'ready')
+        if reply.get('delivered'):
+            return 'sent'
+        # 서버 음성 우선 (12/04): latched (사람 STOP) · remote_active (리모컨) · refused. 옛 서버는 no_lease 뿐
+        return {'latched': 'latched', 'remote_active': 'remote_active', 'refused': 'refused'}.get(reply.get('reason'), 'no_lease')
 
     def status_extra(self):
         soc = self.battery()

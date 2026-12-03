@@ -228,7 +228,7 @@ def test_relay_command_posts_json_with_agent_token():
     relay = Relay('https://server.test', 'fake-agent-token', opener=Opener(b'{"delivered": true, "reason": null}'))
     assert relay.command('forward', '앞으로 가') == {'delivered': True, 'reason': None}
     url, method, headers, data, timeout = seen[-1]
-    assert url == 'https://server.test/api/v1/agent/voice/command' and method == 'POST' and timeout <= 5
+    assert url == 'https://server.test/api/v1/agent/voice/command' and method == 'POST' and timeout <= 8   # 시스템 잠금 자세 명령은 서버가 넘김 · 풀기를 기다림 (12/04)
     assert headers['Authorization'] == 'Bearer fake-agent-token' and headers['Content-type'] == 'application/json'
     assert json.loads(data) == {'command': 'forward', 'transcript': '앞으로 가'}
     bad = Relay('https://server.test', 'fake-agent-token', opener=Opener(b'[]'))
@@ -457,3 +457,29 @@ def test_hub_actor_lie_down_uses_posture_path_and_status_never_moves(h):
 def actor_for(h):
     from test_voice_wake import actor
     return actor(h)
+
+
+def test_session_actor_system_latch_goes_to_server_human_stop_does_not():
+    # 팀장 12/04 01:20 음성 우선: 시스템 잠금 (BOOT · 끊김 · 서버 회수) 이면 서버로 올려 서버 음성 주인이 풀고 실행한다.
+    # 사람이 누른 STOP 잠금은 막고 까닭 (latched). 서버 거절 까닭도 그대로 말한다
+    import asyncio
+    from types import SimpleNamespace as NS
+    from foothold_agent.voice.actor import SessionActor
+    core = NS(latch=True, latch_cause='startup', stop_gen=1, control_gen=1)
+    session = NS(core=core, holder_type=None, operator_stop=False, remote_held=False, remote_control=False, lease_id=None)
+    replies = []
+    a = SessionActor(session, NS(_emit=lambda _: None), NS(allowed=lambda: True, epoch=0),
+                     forward=lambda command, transcript: replies.pop(0))
+    a.audit = lambda *args, **kwargs: None
+    assert a.busy_reason() is None and a.status() == 'status_latched'
+    for reply, outcome in (({'delivered': True, 'reason': 'voice'}, 'sent'), ({'delivered': False, 'reason': 'latched'}, 'latched'),
+                           ({'delivered': False, 'reason': 'remote_active'}, 'remote_active'),
+                           ({'delivered': False, 'reason': 'refused'}, 'refused'), ({'delivered': False, 'reason': 'no_lease'}, 'no_lease')):
+        replies.append(reply)
+        assert asyncio.run(a.execute({'command': 'stand', 'transcript': '일어나'})) == outcome
+    core.latch_cause = 'user_stop'
+    assert a.busy_reason() == 'latched'
+    core.latch_cause, session.operator_stop = 'startup', True
+    assert a.busy_reason() == 'latched'
+    session.operator_stop, session.remote_held = False, True
+    assert a.busy_reason() == 'remote_active'

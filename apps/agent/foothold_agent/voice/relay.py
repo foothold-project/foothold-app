@@ -44,7 +44,8 @@ class Relay:
         request = Request(self.origin + '/api/v1/agent/voice/command', method='POST',
                           data=json.dumps({'command': command, 'transcript': str(transcript)[:200]}).encode(),
                           headers={'Authorization': 'Bearer ' + self.token, 'Content-Type': 'application/json'})
-        body = self._send(request, min(self.timeout, 5.0))
+        # 시스템 잠금 자세 명령은 서버가 조종권 넘김 (3 s) · 풀기 확인 (2 s) 을 기다린 뒤 답한다 (12/04 음성 우선)
+        body = self._send(request, min(self.timeout, 8.0))
         if not isinstance(body, dict) or not isinstance(body.get('delivered'), bool):
             raise RelayError('BAD_REPLY')
         return body
