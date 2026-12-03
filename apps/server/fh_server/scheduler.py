@@ -553,6 +553,13 @@ class Scheduler:
 
     async def note_deferred(self, at):
         """실행 중이라 미룬 충전 · 점검 칸을 칸마다 한 번 사건 (SLOT_DEFERRED_BY_RUN) 으로 남긴다."""
+        self.bump_view()
+        try:
+            await self._note_deferred(at)
+        finally:
+            self.bump_view()
+
+    async def _note_deferred(self, at):
         # 쓸 차례인 칸: 쓰기가 성공할 때까지 남긴다. 칸 끝이 지나 service_slots 가 더는 내지 않아도, 로봇이 실행을 마쳤어도
         # 다시 쓴다 (Codex SLOT 3 차: 칸 끝 1 초 전 쓰기가 실패하면 사건 · 재개 모두 빠졌다).
         due = self.__dict__.setdefault('deferred_due', {})
@@ -571,6 +578,22 @@ class Scheduler:
                                     kind=kind)
             del due[slot_id]
 
+    @property
+    def view_epoch(self):
+        """미룸 기록 (note_deferred · retry_deferred) 을 시작할 때와 끝날 때 하나씩 오른다. 홀수면 쓰는 중."""
+        return self.__dict__.get('_view_epoch', 0)
+
+    def bump_view(self):
+        self.__dict__['_view_epoch'] = self.view_epoch + 1
+
+    def availability_view(self):
+        """(epoch, 실행 중 로봇 id, 못 쓴 점검) 가용성이 한 번의 답에 쓰는 메모리 (schedule.availability). epoch 홀수면 쓰는 중."""
+        epoch = self.view_epoch
+        rt = self.rt
+        rids = (set(rt.agents) | set(self.started_now()) | {str(r) for r in getattr(rt, 'scheduled_runs', {})}
+                | {str(p.get('robot_id')) for p in list(self.pending.values())})
+        return epoch, frozenset(rid for rid in rids if self.running(rid)), self.owed_maintenance()
+
     def owed_maintenance(self):
         """{robot_id: slot_id} 쓰지 못해 들고 있는 점검 미룸 기록 (가용성이 점검 재개 대기로 본다)."""
         return {rid: sid for sid, (rid, kind, _) in list(self.__dict__.get('deferred_due', {}).items())
@@ -580,10 +603,13 @@ class Scheduler:
         """지난 틱에 쓰지 못한 미룬 칸 기록을 다시 쓴다. 또 실패하면 기록하고 넘어가며, 아직 못 쓴 로봇 id 들을 낸다."""
         if not self.__dict__.get('deferred_due'):
             return set()
+        self.bump_view()
         try:
             await self.write_deferred(at)
         except Exception:
             log.exception('SLOT_DEFERRED_BY_RUN retry failed')
+        finally:
+            self.bump_view()
         return {rid for rid, _, _ in self.deferred_due.values()}
 
     async def resume_deferred(self, at):
@@ -594,7 +620,7 @@ class Scheduler:
         최소 10 분). 사건 · 칸 행이 기록이라 서버가 다시 떠도 이어진다."""
         idle = {rid: (peer.state.get('battery') or {}).get('soc') for rid, peer in list(self.rt.agents.items())
                 if not peer.closing and not self.running(rid)}
-        if idle:
+        if idle:  # 재개 커밋은 가용성의 한 스냅숏이 맞춘다 (6 차): 쓰는 중 표지 (view_epoch) 는 미룸 기록에만
             await asyncio.to_thread(reopen_deferred, self.factory, self.org_id, at, idle)
 
     def user_holds(self, rid):

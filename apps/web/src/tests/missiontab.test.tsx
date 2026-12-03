@@ -369,6 +369,18 @@ describe('임무 탭(W2)', () => {
     expect(new Date(last(calls.filter((c) => c.path === '/robots/availability'))!.q.get('start')!).getTime()).toBe(new Date(at(9, 30)).getTime());
   });
 
+  it('가용 점검: 실행 뒤로 미뤄 다시 열기 전 (「점검 재개 대기」) 과 이미 열린 점검 (「점검」) 을 다른 글로 · 둘 다 못 고름 (Codex SLOT 7 차)', async () => {
+    fresh();
+    srv.avail = [AV('r1', 'K-01', 'MAINTENANCE', 86, { busy_label: '정비', busy_until: at(14, 30) }),
+      AV('r2', '시뮬 Go2', 'MAINTENANCE', 74, { sim: true, busy_label: '점검 재개 대기', busy_until: at(14, 30) })];
+    await mount('#/missions');
+    act(() => { FakeWS.last.open(); FakeWS.last.recv(state('r1')); FakeWS.last.recv(state('r2')); });
+    await flush();
+    const row = (id: string) => $<HTMLButtonElement>(`[data-robot="${id}"]`)!;
+    expect(row('r1').disabled).toBe(true); expect(row('r1').textContent).toContain('점검'); expect(row('r1').textContent).not.toContain('재개');
+    expect(row('r2').disabled).toBe(true); expect(row('r2').textContent).toContain('점검 재개 대기');
+  });
+
   it('예상(POST /estimates): 로봇 · 걷기 모드를 고르기 전엔 숫자 없음 · 고르면 예상 끝 · 여유 · 끝 배터리 · 걷기 + 할 일, 표 값이면 «추정», 여유 null = «다음 일정 없음»', async () => {
     await mount('#/missions');
     for (const e of $$('[data-est]')) expect(e.textContent).toBe('없음');

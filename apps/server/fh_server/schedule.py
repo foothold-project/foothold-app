@@ -3,6 +3,7 @@
 권한은 배정과 같다: 조직 사용자는 모두 읽고, 바꾸기는 총괄 또는 그 로봇 담당만 한다.
 겹침 검사는 로봇 행을 배타 잠금한 뒤에 하므로 같은 로봇에 동시에 넣어도 하나만 들어간다.
 """
+import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated
 from uuid import UUID
@@ -41,6 +42,7 @@ GAIT_TABLE_UNMEASURED = {
 TASK_TABLE_UNMEASURED = {'PHOTO': 5.0, 'OPERATOR_CONFIRM': 30.0, 'GAIT_SWITCH': 18.0}   # 걷기 모드: 서서 0.3 분 (설계 가정)
 
 LABELS = {'BATTERY_SWAP': '배터리 교체', 'MAINTENANCE': '정비'}
+VIEW_TRIES, VIEW_WAIT_S = 50, 0.005  # 가용성: 메모리가 읽는 사이 바뀌면 다시 읽는 횟수 · 쓰는 중 기다리는 간격
 
 
 def slot_object(row):
@@ -435,88 +437,101 @@ def install(app, DB, Identity, fail):
         user = auth[0]
         if end <= start:
             fail(400, 'VALIDATION', '끝 시각은 시작 시각보다 뒤여야 합니다.')
-        # 칸 표 · 미룬 점검 사건을 한 시점에서 읽는다 (Codex SLOT 6 차: READ COMMITTED 로 문장마다 새 시점이라, 점검 재개
-        # 커밋을 가로지르면 옮기기 전 충전 칸 · 옮긴 뒤 점검 칸을 섞어 CHARGING 을 냈다). 스케줄러가 들고 있는 못 쓴 점검은
-        # 스냅숏 전에 읽는다: 거기서 빠졌다면 사건은 이미 커밋돼 스냅숏에 있다. 읽기만 하는 요청이라 인증 트랜잭션을 닫고
-        # REPEATABLE READ 로 새로 연다.
-        owed = getattr(app.state.scheduler, 'owed_maintenance', lambda: {})()
-        db.rollback()
-        db.connection(execution_options={'isolation_level': 'REPEATABLE READ'})
-        robots = list(db.scalars(select(Robot).where(Robot.org_id == user.org_id,
-            Robot.archived_at.is_(None), Robot.sim_rehearsal_at.is_(None)).order_by(Robot.name, Robot.id)))   # 임시 예행 로봇은 일정에 안 보임
-        # 연결 · 배터리 · 위치는 로봇 요약과 같은 가림 규칙을 따른다 (담당 아닌 운영자는 모름).
-        summaries = {s.id: s for s in robot_objects(db, robots, user, app.state.realtime)}
-        busy = {}
-        if robots:
-            rows = list(db.scalars(select(ScheduleSlot).where(ScheduleSlot.org_id == user.org_id,
-                ScheduleSlot.robot_id.in_([r.id for r in robots]), ScheduleSlot.start_at < end,
-                ScheduleSlot.end_at > start).order_by(ScheduleSlot.end_at, ScheduleSlot.id)))
-            names = labels(db, user.org_id, rows)
-            # 팀장 12/04 03:14: 실행 (순찰 · 임무 · 복귀) 이 도는 로봇의 충전 · 점검 칸은 실행이 끝난 뒤에 선다
-            # (8830 K-15 순찰 13/13 이동 중 「점검 중」). 실행이 끝나면 다음 읽기에서 바로 그 칸이 보인다.
-            is_running = getattr(app.state.scheduler, 'running', None)
-            finished = lambda r: r.kind == 'CONFIRMED' and r.run_state in ('DONE', 'FAILED', 'SKIPPED', 'MISSED')
-            covers = lambda r: r.start_at <= start < r.end_at
-            running = {r.id for r in robots if is_running is not None and is_running(str(r.id))}
-            for row in rows:  # 끝이 가장 늦은 칸이 남는다
-                if row.robot_id in running and row.kind in ('BATTERY_SWAP', 'MAINTENANCE'):
-                    continue
-                current = busy.get(row.robot_id)
-                if current is not None and finished(row) and not finished(current[0]):
-                    continue  # 끝난 순찰 칸은 다른 칸 (실행 뒤로 미뤄 지금 연 충전 · 점검 칸 등) 을 덮지 않는다
-                if (current is not None and current[0].kind == 'MAINTENANCE' and row.kind == 'BATTERY_SWAP'
-                        and covers(current[0]) and not covers(row)):
-                    continue  # 지금 걸린 점검이 이어지는 충전보다 먼저 (다시 연 점검 뒤 충전, Codex SLOT 2 차 · 점검 우선)
-                busy[row.robot_id] = (row, names[row.id])
-            waiting = waiting_maintenance(db, user.org_id, robots, running, start, end, owed)
-            for row, until in waiting.values():
-                busy[row.robot_id] = (row, '점검 재개 대기')
-        else:
-            waiting = {}
-        places = floor_labels(db, user.org_id, {s.location.floor_id for s in summaries.values()
-                                                if s.location and s.location.floor_id})
-        # Named zone the robot stands in (smallest area, then id; any type), else building · floor.
-        # The pose's map version, or its floor's approved version when the robot did not say.
-        approved = dict(db.execute(select(Floor.id, Floor.approved_version_id).where(Floor.org_id == user.org_id,
-            Floor.id.in_(places))).all()) if places else {}
-        version_of = lambda location: location.map_version_id or approved.get(location.floor_id)
-        versions = {version_of(s.location) for s in summaries.values() if s.location} - {None}
-        zones = {v.id: v.features.get('zones', []) for v in db.scalars(select(MapVersion).where(
-            MapVersion.org_id == user.org_id, MapVersion.id.in_(versions)))} if versions else {}
-        def place(location):
-            if location is None:
-                return None
-            if location.x is not None and location.y is not None and version_of(location) in zones:
-                zone = location_zone(zones[version_of(location)], location.x, location.y)
-                if zone is not None:
-                    return zone['name']
-            return places.get(location.floor_id)
-        items = []
-        sched = app.state.scheduler
-        charge_now = sched.clock()
-        for robot in robots:
-            summary = summaries[robot.id]
-            slot, label = busy.get(robot.id, (None, None))
-            # 겹치는 일정이 먼저다. 정비 칸은 MAINTENANCE, 그 밖의 칸 (배터리 교체 포함) 은 BUSY.
-            # CHARGING 은 데모 로봇 (시뮬 · Robot.demo) 의 배터리 교체 칸에만 낸다 (팀장 11/29 00:33 「데모 1 대 충전 중」):
-            # 데모 하루 일과의 충전 구간을 일정 칸으로 정한 것이다. 같은 규칙으로 scheduler.py 가 그 로봇 에이전트에 sim.charge 를
-            # 보내 시뮬 배터리가 충전기 속도로 오른다 (S16). 실기 · 사용자 시뮬은 그대로 BUSY (실기 충전 신호는 서버에 없다, 11/28 15:03).
-            charging = slot is not None and slot.kind == 'BATTERY_SWAP' and robot.simulation is True and robot.demo is True
-            state = (('MAINTENANCE' if slot.kind == 'MAINTENANCE' else 'CHARGING' if charging else 'BUSY') if slot
-                     else 'OFFLINE' if summary.connection == 'OFFLINE' else 'FREE')
-            live_until = None
-            if robot.simulation and state not in ('MAINTENANCE', 'OFFLINE') and robot.id not in running and (
-                    start - timedelta(seconds=5) <= charge_now < end):
-                live_until = sched.live_charge_until(robot.id)
-            if live_until and not charging:
-                state, slot, label = 'CHARGING', None, '충전 중'
-            if robot.id in waiting:
-                live_until = waiting[robot.id][1]  # 점검 재개 대기: 칸 끝 대신 지금부터 원래 길이
-            items.append(C.RobotAvailability(robot_id=robot.id, robot_name=robot.name, state=state,
-                busy_until=live_until if robot.id in waiting else slot.end_at if slot else live_until, busy_slot_id=slot.id if slot else None,
-                busy_label=label, battery_pct=summary.battery.soc if summary.battery else None,
-                demo=summary.demo is True, sim=robot.simulation is True,
-                location_label=place(summary.location)))
+        # 한 번의 답은 한 시점의 DB 와 한 시점의 실행 메모리에서만 낸다 (Codex SLOT 6 · 7 차).
+        # - DB: 칸 표 · 미룬 점검 사건을 한 스냅숏 (REPEATABLE READ) 에서. READ COMMITTED 는 문장마다 새 시점이라 점검 재개
+        #   커밋을 가로지르면 옮기기 전 충전 칸 · 옮긴 뒤 점검 칸을 섞었다.
+        # - 메모리: 실행 중 로봇 · 못 쓴 점검 (Scheduler.availability_view) 을 스냅숏 전에 읽고, 다 계산한 뒤 다시 읽어 같을
+        #   때만 답한다. 그 사이 순찰이 끝나거나 못 쓴 점검을 썼으면 (7 차: 사건 쓰기 전 스냅숏 · 종료 뒤 메모리로 CHARGING)
+        #   새 스냅숏으로 처음부터 다시 읽는다. 스케줄러가 미룸 기록 · 재개를 쓰는 중 (epoch 홀수) 에 시작한 읽기도 다시 읽는다:
+        #   실행 중 판단을 바꾼 뒤 사건을 커밋하기 전이면 메모리 · DB 둘 다 그대로여도 짝이 맞지 않는다.
+        # 읽기만 하는 요청이라 인증 트랜잭션을 닫고 새로 연다.
+        view_of = getattr(app.state.scheduler, 'availability_view', None) or (lambda: (0, frozenset(), {}))
+
+        def read(view):
+            db.rollback()
+            db.connection(execution_options={'isolation_level': 'REPEATABLE READ'})
+            robots = list(db.scalars(select(Robot).where(Robot.org_id == user.org_id,
+                Robot.archived_at.is_(None), Robot.sim_rehearsal_at.is_(None)).order_by(Robot.name, Robot.id)))   # 임시 예행 로봇은 일정에 안 보임
+            # 연결 · 배터리 · 위치는 로봇 요약과 같은 가림 규칙을 따른다 (담당 아닌 운영자는 모름).
+            summaries = {s.id: s for s in robot_objects(db, robots, user, app.state.realtime)}
+            busy = {}
+            if robots:
+                rows = list(db.scalars(select(ScheduleSlot).where(ScheduleSlot.org_id == user.org_id,
+                    ScheduleSlot.robot_id.in_([r.id for r in robots]), ScheduleSlot.start_at < end,
+                    ScheduleSlot.end_at > start).order_by(ScheduleSlot.end_at, ScheduleSlot.id)))
+                names = labels(db, user.org_id, rows)
+                # 팀장 12/04 03:14: 실행 (순찰 · 임무 · 복귀) 이 도는 로봇의 충전 · 점검 칸은 실행이 끝난 뒤에 선다
+                # (8830 K-15 순찰 13/13 이동 중 「점검 중」). 실행이 끝나면 다음 읽기에서 바로 그 칸이 보인다.
+                finished = lambda r: r.kind == 'CONFIRMED' and r.run_state in ('DONE', 'FAILED', 'SKIPPED', 'MISSED')
+                covers = lambda r: r.start_at <= start < r.end_at
+                running = {r.id for r in robots if str(r.id) in view[1]}
+                for row in rows:  # 끝이 가장 늦은 칸이 남는다
+                    if row.robot_id in running and row.kind in ('BATTERY_SWAP', 'MAINTENANCE'):
+                        continue
+                    current = busy.get(row.robot_id)
+                    if current is not None and finished(row) and not finished(current[0]):
+                        continue  # 끝난 순찰 칸은 다른 칸 (실행 뒤로 미뤄 지금 연 충전 · 점검 칸 등) 을 덮지 않는다
+                    if (current is not None and current[0].kind == 'MAINTENANCE' and row.kind == 'BATTERY_SWAP'
+                            and covers(current[0]) and not covers(row)):
+                        continue  # 지금 걸린 점검이 이어지는 충전보다 먼저 (다시 연 점검 뒤 충전, Codex SLOT 2 차 · 점검 우선)
+                    busy[row.robot_id] = (row, names[row.id])
+                waiting = waiting_maintenance(db, user.org_id, robots, running, start, end, view[2])
+                for row, until in waiting.values():
+                    busy[row.robot_id] = (row, '점검 재개 대기')
+            else:
+                waiting = {}
+            places = floor_labels(db, user.org_id, {s.location.floor_id for s in summaries.values()
+                                                    if s.location and s.location.floor_id})
+            # Named zone the robot stands in (smallest area, then id; any type), else building · floor.
+            # The pose's map version, or its floor's approved version when the robot did not say.
+            approved = dict(db.execute(select(Floor.id, Floor.approved_version_id).where(Floor.org_id == user.org_id,
+                Floor.id.in_(places))).all()) if places else {}
+            version_of = lambda location: location.map_version_id or approved.get(location.floor_id)
+            versions = {version_of(s.location) for s in summaries.values() if s.location} - {None}
+            zones = {v.id: v.features.get('zones', []) for v in db.scalars(select(MapVersion).where(
+                MapVersion.org_id == user.org_id, MapVersion.id.in_(versions)))} if versions else {}
+            def place(location):
+                if location is None:
+                    return None
+                if location.x is not None and location.y is not None and version_of(location) in zones:
+                    zone = location_zone(zones[version_of(location)], location.x, location.y)
+                    if zone is not None:
+                        return zone['name']
+                return places.get(location.floor_id)
+            items = []
+            sched = app.state.scheduler
+            charge_now = sched.clock()
+            for robot in robots:
+                summary = summaries[robot.id]
+                slot, label = busy.get(robot.id, (None, None))
+                # 겹치는 일정이 먼저다. 정비 칸은 MAINTENANCE, 그 밖의 칸 (배터리 교체 포함) 은 BUSY.
+                # CHARGING 은 데모 로봇 (시뮬 · Robot.demo) 의 배터리 교체 칸에만 낸다 (팀장 11/29 00:33 「데모 1 대 충전 중」):
+                # 데모 하루 일과의 충전 구간을 일정 칸으로 정한 것이다. 같은 규칙으로 scheduler.py 가 그 로봇 에이전트에 sim.charge 를
+                # 보내 시뮬 배터리가 충전기 속도로 오른다 (S16). 실기 · 사용자 시뮬은 그대로 BUSY (실기 충전 신호는 서버에 없다, 11/28 15:03).
+                charging = slot is not None and slot.kind == 'BATTERY_SWAP' and robot.simulation is True and robot.demo is True
+                state = (('MAINTENANCE' if slot.kind == 'MAINTENANCE' else 'CHARGING' if charging else 'BUSY') if slot
+                         else 'OFFLINE' if summary.connection == 'OFFLINE' else 'FREE')
+                live_until = None
+                if robot.simulation and state not in ('MAINTENANCE', 'OFFLINE') and robot.id not in running and (
+                        start - timedelta(seconds=5) <= charge_now < end):
+                    live_until = sched.live_charge_until(robot.id)
+                if live_until and not charging:
+                    state, slot, label = 'CHARGING', None, '충전 중'
+                if robot.id in waiting:
+                    live_until = waiting[robot.id][1]  # 점검 재개 대기: 칸 끝 대신 지금부터 원래 길이
+                items.append(C.RobotAvailability(robot_id=robot.id, robot_name=robot.name, state=state,
+                    busy_until=live_until if robot.id in waiting else slot.end_at if slot else live_until, busy_slot_id=slot.id if slot else None,
+                    busy_label=label, battery_pct=summary.battery.soc if summary.battery else None,
+                    demo=summary.demo is True, sim=robot.simulation is True,
+                    location_label=place(summary.location)))
+            return items
+
+        for _ in range(VIEW_TRIES):
+            view = view_of()
+            items = read(view)
+            if view[0] % 2 == 0 and view_of()[1:] == view[1:]:
+                break  # 쓰는 중이 아니었고 실행 중 · 못 쓴 점검이 그대로: 이 스냅숏과 짝이 맞다
+            time.sleep(VIEW_WAIT_S)  # 쓰는 중이었거나 읽는 사이 바뀜: 새 스냅숏으로 다시
         return C.RobotAvailabilityList(items=items)
 
     @app.post('/api/v1/estimates', response_model=C.Estimate)

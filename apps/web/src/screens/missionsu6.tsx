@@ -270,6 +270,8 @@ function List({ x, m, p, edit, add }: { x?: Scenario; m: List; p: Plan; edit: (i
 /** 가용 한 줄 글: 바쁨 = 까닭 · 언제까지, 연결 전 · 끊김 = 관제 칩과 같은 판정(robotStatus) */
 export function stateText(a: RobotAvailability, robots: Robot[]) {
   if (a.state === 'BUSY') return `${a.busy_label ?? STATE.BUSY}${a.busy_until ? ` · ${hm(a.busy_until)}까지` : ''}`;
+  // 실행 뒤로 미룬 점검을 다시 열기 전 (서버 busy_label 「점검 재개 대기」) 은 이미 열린 점검 「점검」 과 나눠 보인다 (Codex SLOT 7 차)
+  if (a.state === 'MAINTENANCE' && a.busy_label === '점검 재개 대기') return a.busy_label;
   if (a.state !== 'OFFLINE') return STATE[a.state] ?? a.state;   // MAINTENANCE 「점검」 · 모르는 state 는 값 그대로
   const r = robots.find((y) => y.id === a.robot_id);
   return r && !r.online ? robotStatus(r).text : STATE.OFFLINE;
