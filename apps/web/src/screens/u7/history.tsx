@@ -8,7 +8,7 @@ import { api, type ApiFail } from '../../api';
 import { CH, DiffDetail, diffFail, isDiff, says, twoOf, type Img } from '../mapdiff';
 import { shape, stateOf, type Place } from '../maps';
 import { pointsText } from './pick';
-import { useRender } from './renders';
+import { renderList, renderUrl, type Render } from './renders';
 import '../../proto/ui.pv.css';
 import '../../proto/pc.pv.css';
 import '../../proto/light.pv.css';
@@ -43,7 +43,12 @@ export function History({ p, list, now, names, real, cancel, back, restore, gone
     setPair([two[1].id, two[0].id]);
   };
   // 컬러 탑뷰(지도 탭 층 줄과 같은 렌더 목록) · 두 판 각각
-  const topA = useRender(a?.id, 'top'), topB = useRender(b.id, 'top'), tops = { ...(a && topA ? { [a.id]: topA } : {}), ...(topB ? { [b.id]: topB } : {}) };
+  // 되돌린 판(ROLLBACK)은 새 id 라 렌더 목록에 없다 → 같은 그림(image_sha256)인 판의 렌더를 이어 씀(그림이 같으면 탑뷰도 같음)
+  const [renders, setRenders] = useState<Record<string, Render>>({});
+  useEffect(() => { let live = true; void renderList().then((m) => { if (live) setRenders(m); }); return () => { live = false; }; }, []);
+  const topOf = (x: MapVersion | null) => x && [x, ...list.filter((y) => y.id !== x.id && y.image_sha256 === x.image_sha256)].map((y) => renders[y.id]?.top).find(Boolean);
+  const tops: Record<string, string | undefined> = {};
+  for (const x of [a, b]) { const t = topOf(x); if (x && t) tops[x.id] = renderUrl(t); }
   const [d, setD] = useState<MapDiff | null>(null), [err, setErr] = useState(''), [n, setN] = useState(0);
   // 차이 목록(시안 밖): 단추는 아래 「바뀐 것」 줄 끝, 펼치면 지도 칸 오른쪽 세로 칸 · 처음과 비교를 바꿀 때는 접힘
   const [diffList, setDiffList] = useState(false), [img, setImg] = useState<Img>('both');
