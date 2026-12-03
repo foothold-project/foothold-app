@@ -112,9 +112,9 @@ beforeEach(() => { now = STUCK(); vi.spyOn(HTMLCanvasElement.prototype, 'getCont
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); kept.d = null; clearPlans(); localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); demoReset(); });
 
 const R = (id: string, name: string, p: Partial<RobotSummary> = {}) => ({ ...robot(), id, name, ...p } as RobotSummary);
-async function openRoot(list: RobotSummary[]) {
+async function openRoot(list: RobotSummary[], extra: Record<string, unknown> = {}) {
   now = null;
-  serve({ 'GET /robots': { status: 200, body: { items: list, next_cursor: null } }, ...Object.fromEntries(list.map((r) => [`GET /robots/${r.id}/slam`, { status: 200, body: null }])),
+  serve({ ...extra as never, 'GET /robots': { status: 200, body: { items: list, next_cursor: null } }, ...Object.fromEntries(list.map((r) => [`GET /robots/${r.id}/slam`, { status: 200, body: null }])),
     ...Object.fromEntries(list.map((r) => [`POST /robots/${r.id}/slam/start`, { status: 202, body: { session_id: SID, floor_id: 'f1', status: 'STARTING', source: 'point_lio' } }])) });
   media(); location.hash = '#/map';
   box = document.createElement('div'); document.body.append(box);
@@ -194,8 +194,8 @@ describe('모의 스캔 · 2 차 (mai 14:16)', () => {
 });
 
 describe('모의 스캔 · 화면', () => {
-  const pickSim = async (loc: object | null) => {
-    await openRoot([R('r-a', 'Go2-A'), R('r-s', 'Sim-1', { simulation: true })]);
+  const pickSim = async (loc: object | null, extra: Record<string, unknown> = {}) => {
+    await openRoot([R('r-a', 'Go2-A'), R('r-s', 'Sim-1', { simulation: true })], extra);
     const w = FakeWS.last; act(() => w.recv(state('r-s', { connection: 'ONLINE', latched: false, location: loc } as never))); await flush();
     await click(rows().find((x) => x.dataset.scanRobot === 'r-s'));
   };
@@ -211,6 +211,18 @@ describe('모의 스캔 · 화면', () => {
     act(() => start().click()); await flush();
     expect(starts()).toEqual([]);
     expect($('[data-scan-next]')).toBeNull();   // 「스캔할 실기 로봇이 없습니다」 겹 없음
+  });
+
+  it('(2b) 다른 지형에 떠 있는 시뮬(위치 없음) = 「이 층에 없음 · 이 층으로 옮기기」 · 같은 월드면 위치 기다림 그대로(FIX-LIST 22)', async () => {
+    const worlds = { status: 200, body: { worlds: [{ id: 'factory_site', name: '큰 공장', description: '', floors: [{ floor_id: 'f1', name: '1층', floor_z: 0, map_version_id: 'v2' }] }, { id: 'terrain-points', name: '점 지형', description: '' }], slots: [], max_robots: 4 } };
+    const body = (world: string) => ({ status: 200, body: { items: [{ robot_id: 'r-s', world_id: world, generation: 1, owner_id: 'u', simulation: true, state: 'RUNNING', agent_address: '', namespace: '', tf_prefix: '', command_topic: '', launcher: 'mujoco-local', expires_at: null, remaining_s: null }], expired: [], cleanup: [], manager_error: null } });
+    await pickSim(null, { 'GET /simulation/worlds': worlds, 'GET /simulation/robots': body('terrain-points') }); await flush();
+    expect($('[data-scan-block]')?.getAttribute('data-scan-block')).toBe('away');
+    expect($('[data-scan-block-why]')!.textContent).toContain('다른 지형 「점 지형」');
+    expect($('[data-scan-block-act="go"]')!.textContent).toBe('이 층으로 옮기기');
+    act(() => root?.unmount()); root = null; box.remove();
+    await pickSim(null, { 'GET /simulation/worlds': worlds, 'GET /simulation/robots': body('factory_site') }); await flush();
+    expect($('[data-scan-block]')?.getAttribute('data-scan-block')).toBe('noloc');
   });
 
   it('(3) 다른 층 위치 = 그 까닭 · 현장 3D 없는 판 = 그 까닭 · 둘 다 시작 회색', async () => {

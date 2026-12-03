@@ -169,6 +169,20 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   // 시뮬 로봇이 다른 층 · 꺼짐 = 이 층 시뮬 월드로 다시 띄움(팀장 22:30 3 「막지 말고 이 층으로 옮겨 모의 스캔」). 서버 길 = 내리기(DELETE /simulation/robots/{id}) + 이 층 월드로 띄우기(POST · 같은 robot_id).
   // 이 층이 어느 시뮬 월드의 층인지는 GET /simulation/worlds 의 floors[].floor_id. 월드가 없는 층 · 남의 슬롯 · 실패는 서버 글 그대로 한 줄
   const [moving, setMoving] = useState(false), [moveWhy, setMoveWhy] = useState('');
+  // 고른 시뮬이 위치 없음(noloc)일 때만 몸의 월드와 이 층의 월드를 견줌. other = 다른 지형 이름(같은 월드면 '' · 「위치를 기다리는 중」 그대로)
+  const [simWorld, setSimWorld] = useState<{ rid: string; floor: string; other: string } | null>(null);
+  const simNoLoc = !!simR && mk.why === 'noloc' && !moving;
+  useEffect(() => {
+    if (!simNoLoc || !simR) return undefined;
+    let live = true;
+    Promise.all([api.simRobots(), api.simWorlds()]).then(([l, c]) => {
+      const body = l.items.find((x) => x.robot_id === simR.id), here = c.worlds.find((w) => w.floors?.some((f) => f.floor_id === a.floor));
+      if (!live || !body) return;
+      const there = c.worlds.find((w) => w.id === body.world_id);
+      setSimWorld({ rid: simR.id, floor: a.floor, other: here && body.world_id === here.id ? '' : there?.name || body.world_id });
+    }, () => undefined);
+    return () => { live = false; };
+  }, [simR?.id, simNoLoc, a.floor]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setMoveWhy(''); }, [m.rid]);
   const moveHere = async (r: Robot) => {
     if (moving) return;
@@ -328,11 +342,14 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const linkIsle = serverDown || failIsle || appCut || (!!robot && robotLost(robot));
   // 시뮬 로봇을 골랐는데 이 층에서 모의 스캔을 못 함 = 무엇이 막혔는지 + 할 일(팀장 12/07 img18 「되는지 안 되는지 알 수 없다」)
   const simAt = simR ? rt.get(simR.id).state?.location ?? null : null, simPlace = simAt?.floor_id ? a.places.find((x) => x.floor.id === simAt.floor_id) : undefined;
-  const away = mk.why === 'elsewhere' || (mk.why === 'noloc' && !!simR && scanOff(simR));   // 이 층에 없음(다른 층 · 꺼짐)
+  // 다른 지형(시험 지형 · 다른 시뮬 월드)에 떠 있는 시뮬은 이 층 위치를 영영 받지 못한다(서버가 승인 지도와 안 맞는 위치의 floor_id · x · y 를 비움) →
+  // 「위치를 기다리는 중」 대신 「이 층에 없음 · 이 층으로 옮기기」(FIX-LIST 22 · P48). 몸의 월드 = GET /simulation/robots world_id, 이 층의 월드 = GET /simulation/worlds floors[].floor_id
+  const otherWorld = !!simR && simWorld?.rid === simR.id && simWorld.floor === a.floor && !!simWorld.other && mk.why === 'noloc';
+  const away = mk.why === 'elsewhere' || (mk.why === 'noloc' && !!simR && scanOff(simR)) || otherWorld;   // 이 층에 없음(다른 층 · 꺼짐 · 다른 지형)
   const block = mock && !pickShown && simR && (away || moving || !!moveWhy || mk.why === 'nosite' || mk.why === 'noloc') ? (
     moving ? { title: `${simR.name} 을 이 층으로 옮기는 중`, why: '시뮬 로봇을 이 층 시뮬 월드에 다시 띄웁니다. 자리를 받으면 바로 시작할 수 있습니다.', act: null, wait: true }
     : moveWhy ? { title: `${simR.name} 을 이 층으로 옮기지 못했습니다`, why: moveWhy, act: { label: '다시 옮기기', go: () => void moveHere(simR) } }
-    : away ? { title: `${simR.name} 은 이 층에 없습니다`, why: `${simPlace ? `지금 ${placeLabel(simPlace, lang)} 에 있습니다. ` : ''}이 층 시뮬 월드로 옮겨 모의 스캔합니다.`, act: { label: '이 층으로 옮기기', go: () => void moveHere(simR) } }
+    : away ? { title: `${simR.name} 은 이 층에 없습니다`, why: `${simPlace ? `지금 ${placeLabel(simPlace, lang)} 에 있습니다. ` : otherWorld && simWorld?.other ? `지금 다른 지형 「${simWorld.other}」 에 있습니다. ` : ''}이 층 시뮬 월드로 옮겨 모의 스캔합니다.`, act: { label: '이 층으로 옮기기', go: () => void moveHere(simR) } }
     : mk.why === 'nosite' ? { title: '이 층에는 현장 3D 가 없습니다', why: '시뮬 라이다는 현장 3D 가 있는 층에서만 잽니다. 지도 파일을 올리거나 실기 로봇으로 스캔합니다.', act: { label: '지도 올리기', go: back } }
     : { title: `${simR.name} 위치를 기다리는 중`, why: '시뮬 로봇 위치를 받으면 바로 시작할 수 있습니다.', act: null, wait: true }) : null;
   const backdrop = pickShown || !!block || (mock ? mp === 'idle' && mk.pic.n === 0 : !p || nost);
