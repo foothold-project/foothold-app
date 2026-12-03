@@ -250,6 +250,7 @@ export function useEvents(f: Filter, cancel: AbortSignal | undefined, limit: num
     if (off || !q) return;
     api.events(q, cancel).then(shape(isEvents)).then((r) => {
       if (n !== seq.current) return;
+      setErr(null);   // 조용한 다시 읽기가 성공하면 앞서 실패한 안내도 걷음(납품 25: 성공 뒤에도 「받지 못했습니다」 가 남았음)
       if (page !== undefined) { setItems(r.items); setNext(r.next_cursor); if (typeof r.total === 'number') setTotal(r.total); return; }
       const got = new Map(r.items.map((x) => [x.id, x]));
       setItems((old) => { const have = new Set(old.map((x) => x.id)); return [...r.items.filter((x) => !have.has(x.id)), ...old.map((x) => got.get(x.id) ?? x)]; });
