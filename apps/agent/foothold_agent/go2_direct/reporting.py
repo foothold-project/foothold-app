@@ -73,7 +73,15 @@ def project(snapshot, now):
         result['speed'] = speed['speed']
     if (mapped := start_map()) is not None:
         result['policy_map'] = mapped
+    # 본체 상태 (lowstate) 를 마지막으로 받은 뒤 지난 초 (보고만). 한 번도 못 받았으면 넣지 않는다.
+    # 서버 연결은 살아 있는데 배터리 · 온도 칸이 빌 때 화면이 「본체 상태 없음 N 초」 를 보이는 근거.
+    age = snapshot.get('sources', {}).get('lowstate', {}).get('age_s')
+    if number(age) and age >= 0:
+        result['body_age_s'] = round(min(age, BODY_AGE_MAX_S), 1)
     return result
+
+
+BODY_AGE_MAX_S = 86400.
 
 
 def devices(snapshot, now):

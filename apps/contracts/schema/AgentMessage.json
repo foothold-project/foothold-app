@@ -1139,6 +1139,21 @@
         "battery": {
           "$ref": "#/$defs/AgentBattery"
         },
+        "body_age_s": {
+          "anyOf": [
+            {
+              "maximum": 86400,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Go2 본체 상태 (lowstate) 를 마지막으로 받은 뒤 지난 초 (보고만). 한 번도 못 받았거나 옛 에이전트면 없음.",
+          "title": "Body Age S"
+        },
         "control": {
           "anyOf": [
             {
@@ -1229,6 +1244,21 @@
           ],
           "default": null,
           "title": "Field Gate"
+        },
+        "field_gate_cause": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "현장 관문이 닫힌 지금 까닭 이름 (보고만). 열렸거나 옛 에이전트면 없음.",
+          "title": "Field Gate Cause"
         },
         "gait": {
           "anyOf": [
