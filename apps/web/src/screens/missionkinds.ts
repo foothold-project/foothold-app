@@ -29,3 +29,26 @@ export const kindOf = (w: Pick<ScenarioWaypoint, 'mission_id' | 'wait_s'>, jobs:
 };
 
 export const kindLabel = (k: Kind) => KNOWN_KINDS.find((x) => x.k === k)?.label ?? UNKNOWN_KIND;
+
+/** 사용자에게 보이지 않는 기계 이름 조각(팀장 12/03 12:07 「v3 사진 · bf5c37 · factory_site-patrol-a-v0 를 보이지 말 것」):
+ *  영문 slug(factory_site-patrol-a-v0 · sim_obstacles-loop-p5) · 6 자리 넘는 16 진 꼬리(bf5c37) · 앞 「v3 」 · 한글 앞 slug 머리(factory_zone-f2-순찰-2 → 순찰-2) */
+const SLUG = /^[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)+$/, HEX = /^[0-9a-f]{6,}$/i, WORD = /^[A-Za-z0-9_]+$/;
+export function plainName(s?: string | null): string {
+  if (!s) return '';
+  return s.split(' · ').map((p) => p.trim().replace(/^v\d+\s+/i, '').replace(/^[a-z][a-z0-9_]*(?:-[a-z0-9_]+)*-(?=[가-힣])/i, ''))
+    .filter((p) => p && !((SLUG.test(p) || WORD.test(p)) && /[a-z]/.test(p)) && !HEX.test(p)).join(' · ');
+}
+const DEV: Record<string, string> = { rgb: '카메라', depth: '깊이 카메라', lidar: '라이다', battery: '배터리', gas: '가스', temperature: '온도' };
+/** 할 일 이름(사용자 말). 이름이 사람 말이면 그대로(「K-05 밸브 3 사진」), 기계 이름이면 종류(「사진」 · 「배터리 기록」). 단계 없는 지나가기 = 「이동」(시안 u6_3) */
+export function jobTitle(m?: Mission | null): string {
+  if (!m) return '할 일';
+  const k = missionKind(m);
+  if (k === 'MOVE') return '지나가기';
+  const q = m.steps[0]?.params ?? {}, d = String(q.device ?? q.camera ?? q.sensor ?? ''), dev = DEV[d] ? `${DEV[d]} 기록` : null;
+  if (k === 'SENSOR_LOG' && dev) return dev;
+  const p = plainName(m.name), bare = p.replace(/\b[A-Za-z]{3,}\b/g, '').replace(/\s+/g, ' ').trim();
+  const ok = (t: string) => !!t && t !== '경유' && !t.endsWith(' 경유');
+  if (ok(p) && p === bare) return p;
+  if (k !== 'UNKNOWN') return kindLabel(k);
+  return ok(bare) ? bare : '할 일';
+}

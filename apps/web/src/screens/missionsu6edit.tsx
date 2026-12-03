@@ -10,14 +10,14 @@ import { hm, useRoute, type Plan, type Route } from './missiontab';
 import { IC, Ic, Pager, RobotPill, RouteStage, Why } from './missionsu6';
 import { floorName, type Place } from './maps';
 import type { Rehearse as AtMap } from './keep';
-import { Pick as FieldPick } from './u4/pick';
+import type { Cam3 } from './missionsu6map3d';
 import { TOAST_MS, useToast } from '../proto/toasts';
-import { KINDS, UNKNOWN_KIND, kindForAction, kindLabel, kindOf, missionKind, type Kind } from './missionkinds';
+import { KINDS, UNKNOWN_KIND, jobTitle, kindForAction, kindLabel, kindOf, missionKind, plainName, type Kind } from './missionkinds';
 
 export { KINDS, UNKNOWN_KIND, kindLabel, kindOf, missionKind, type Kind } from './missionkinds';
 
 export type Look = 'list' | 'node' | 'map';
-type Edit = { body: ScenarioWrite; put: (b: ScenarioWrite) => void; ro: boolean; jobs: Record<string, Mission> };
+type Edit = { body: ScenarioWrite; put: (b: ScenarioWrite) => void; ro: boolean; jobs: Record<string, Mission>; /** 저장된 판(「새로」 표시) */ base?: { waypoints: ScenarioWaypoint[] } | null };
 
 /** 초안을 경로 지도(useRoute)에 넣을 모양으로. 층 = 첫 지점의 층, 지점이 없으면 새 임무에서 고른 층 */
 export function useDraftRoute(body: ScenarioWrite | null, id: string, floor: string, places: Place[], cancel?: AbortSignal, at?: AtMap | null) {
@@ -43,8 +43,13 @@ export function blockOf(body: ScenarioWrite | null, route: Route, checking: bool
   return null;
 }
 
-const place = (w: ScenarioWaypoint, route: Route) => w.name || (w.waypoint_ref && route.v?.features.waypoints.find((p) => p.id === w.waypoint_ref)?.name) || `(${w.x.toFixed(1)}, ${w.y.toFixed(1)}) m`;
-const jobName = (e: Edit, w: ScenarioWaypoint) => e.jobs[w.mission_id]?.name ?? '할 일';
+/** 자리 이름(사용자 말): 지점 이름 → 지도 지점 이름 → 「지점 n」(좌표 · 기계 이름은 보이지 않음 · 팀장 12/03 12:07) */
+const place = (w: ScenarioWaypoint, route: Route, i?: number) => plainName(w.name) || plainName(w.waypoint_ref ? route.v?.features.waypoints.find((p) => p.id === w.waypoint_ref)?.name : null) || (i != null ? `지점 ${i + 1}` : '이 지도 지점');
+const jobName = (e: Edit, w: ScenarioWaypoint) => jobTitle(e.jobs[w.mission_id]);
+/** 그 종류의 고를 수 있는 임무(이름 순 첫째) · 부채 · 종류 단추 · 노드 고르기가 같은 것 */
+export const ofKind = (jobs: Mission[], k: Kind) => jobs.filter((m) => canPickMission(m) && missionKind(m) === k).sort((a, b) => a.name.localeCompare(b.name, 'ko'))[0];
+/** 저장된 판에 없던 지점(v3k 「새로」 줄) */
+export const isFresh = (w: ScenarioWaypoint, base?: { waypoints: ScenarioWaypoint[] } | null) => !base || !base.waypoints.some((b) => b.mission_id === w.mission_id && Math.abs(b.x - w.x) < 0.01 && Math.abs(b.y - w.y) < 0.01);
 const canPickMission = (m: Mission) => !m.archived_at && m.steps.every((s) => kindForAction(s.action) !== 'UNKNOWN');
 /** 할 일 그림(시안 노드 고르기 그림): 임무 첫 단계로 고른다. 단계 없음 = 이동 */
 const JOB_IC = {
@@ -67,12 +72,12 @@ const move = (e: Edit, from: number, to: number) => { if (e.ro || from === to ||
 export const insert = (e: Edit, k: number, w: ScenarioWaypoint) => { if (e.ro) return; const l = [...e.body.waypoints]; l.splice(Math.max(0, Math.min(k, l.length)), 0, w); e.put({ ...e.body, waypoints: l }); };
 const drop1 = (e: Edit, i: number) => { if (!e.ro) e.put({ ...e.body, waypoints: e.body.waypoints.filter((_, k) => k !== i) }); };
 /** 끄는 것(지점 i 또는 후보). jsdom · 일부 브라우저는 dataTransfer 를 못 읽어 화면이 기억한다 */
-let dragging: { i: number } | { c: Cand } | null = null;
+let dragging: { i: number } | { c: Cand } | { k: Kind; m: Mission } | null = null;
 const drag = (e: Edit, i: number) => ({ draggable: !e.ro, onDragStart: (ev: DragEvent) => { dragging = { i }; ev.dataTransfer?.setData('text/plain', String(i)); }, onDragEnd: () => { dragging = null; },
   onDragOver: (ev: DragEvent) => ev.preventDefault(), onDrop: (ev: DragEvent) => { ev.preventDefault(); const d = dragging; dragging = null; if (d && 'i' in d) move(e, d.i, i); } });
 /** 사이 자리(k = 끼울 자리): 후보를 놓으면 끼우고, 지점을 놓으면 그 자리로 옮긴다 */
-const gapDrop = (e: Edit, k: number, put: (c: Cand, k: number) => void) => ({ onDragOver: (ev: DragEvent) => ev.preventDefault(),
-  onDrop: (ev: DragEvent) => { ev.preventDefault(); const d = dragging; dragging = null; if (!d) return; if ('c' in d) put(d.c, k); else move(e, d.i, k > d.i ? k - 1 : k); } });
+const gapDrop = (e: Edit, k: number, put: (m: Mission, k: number) => void) => ({ onDragOver: (ev: DragEvent) => ev.preventDefault(),
+  onDrop: (ev: DragEvent) => { ev.preventDefault(); const d = dragging; dragging = null; if (!d) return; if ('m' in d) put(d.m, k); else if ('c' in d) put(d.c.m, k); else move(e, d.i, k > d.i ? k - 1 : k); } });
 
 /** 할 일 후보(W131): 이 지도(층)에 저장된 임무들의 지점 = 그 지도의 점검 자리 + 할 일. 할 일(GET /missions)은 조직 전체라 지도와 이어 주는 값이 서버에 없어(app-lx 요청)
  *  같은 층 임무 지점에서 모은다. 같은 할 일 · 같은 자리는 하나 */
@@ -95,13 +100,13 @@ export const candPoint = (route: Route, c: Cand): ScenarioWaypoint | null =>
   route.v ? { floor_id: route.floor, map_version_id: route.v.id, x: c.x, y: c.y, mission_id: c.m.id, mission_version: c.m.version, name: c.name } : null;
 /** 후보 단추(노드 고르기 · 목록 새 할 일 같은 모양): 누름 = 고름(on) · 끌기 = 사이 자리에 놓기 */
 function CandButton({ c, on, ro, pick }: { c: Cand; on: boolean; ro: boolean; pick: (c: Cand) => void }) {
-  return <button type="button" className="row" disabled={ro} data-cand={c.key} data-node-job={c.m.id} aria-pressed={on} draggable={!ro} title={`${c.m.name} · ${c.at}`}
+  return <button type="button" className="row" disabled={ro} data-cand={c.key} data-node-job={c.m.id} aria-pressed={on} draggable={!ro} title={`${jobTitle(c.m)} · ${c.at}`}
     onDragStart={(ev) => { dragging = { c }; ev.dataTransfer?.setData('text/plain', c.key); }} onDragEnd={() => { dragging = null; }} onClick={() => pick(c)}
     style={{ width: '100%', minHeight: '46px', gap: '10px', padding: '6px 12px', borderRadius: '12px', marginBottom: '6px', fontSize: '14px', fontWeight: '700', cursor: ro ? undefined : 'grab',
       ...(on ? { border: '1px solid rgba(0,195,137,.7)', background: 'rgba(0,195,137,.12)' } : { border: '1px solid var(--line)', background: 'rgba(255,255,255,.03)' }) }}>
     {/* 긴 이름은 두 줄까지 감고(그 뒤는 …) 온 이름은 title */}
     <span className="mu2" style={{ flex: 'none' }}><Ic d={jobIc(c.m)} /></span>
-    <span style={{ minWidth: 0, textAlign: 'left', lineHeight: '1.3' }}><span style={{ display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden', overflowWrap: 'anywhere' }} title={c.m.name} data-node-job-name data-cand-name>{c.m.name}</span>
+    <span style={{ minWidth: 0, textAlign: 'left', lineHeight: '1.3' }}><span style={{ display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden', overflowWrap: 'anywhere' }} title={jobTitle(c.m)} data-node-job-name data-cand-name>{jobTitle(c.m)}</span>
       <span className="u6-at" style={{ display: 'block', fontSize: '12px', fontWeight: '600', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.at}</span></span></button>;
 }
 export function CandList({ cands, on, ro, pick, per }: { cands: Cand[]; on: string | null; ro: boolean; pick: (c: Cand) => void; per: number }) {
@@ -109,6 +114,17 @@ export function CandList({ cands, on, ro, pick, per }: { cands: Cand[]; on: stri
   if (!cands.length) return <Why data-cand-none>지도를 눌러 점검 자리를 찍으세요.</Why>;
   return <div data-cands>{cands.slice(at * per, at * per + per).map((c) => <CandButton key={c.key} c={c} on={on === c.key} ro={ro} pick={pick} />)}
     <Pager n={cands.length} per={per} at={at} go={setPage} label="후보" /></div>;
+}
+
+/** 할 일 종류 단추(시안 u6_4 「노드 고르기」 · 우클릭 부채와 같은 다섯 · 같은 그림). 그 종류 임무가 없으면 잠그고 까닭은 title */
+export function KindPick({ jobs, on, ro, pick }: { jobs: Record<string, Mission>; on: Kind | null; ro: boolean; pick: (k: Kind, m: Mission) => void }) {
+  const all = Object.values(jobs);
+  return <div data-kinds>{KINDS.map((x) => { const m = ofKind(all, x.k), sel = on === x.k;
+    return <button key={x.k} type="button" className="row" disabled={ro || !m} data-kind={x.k} aria-pressed={sel} title={m ? undefined : '이 종류의 임무가 아직 없습니다'}
+      draggable={!ro && !!m} onDragStart={(ev) => { if (m) { dragging = { k: x.k, m }; ev.dataTransfer?.setData('text/plain', x.k); } }} onDragEnd={() => { dragging = null; }} onClick={() => m && pick(x.k, m)}
+      style={{ width: '100%', height: '46px', gap: '10px', padding: '0 14px', borderRadius: '12px', marginBottom: '8px', fontSize: '14.5px', fontWeight: '700', cursor: ro || !m ? undefined : 'grab',
+        ...(sel ? { border: '1px solid rgba(0,195,137,.7)', background: 'rgba(0,195,137,.12)' } : { border: '1px solid var(--line)', background: 'rgba(255,255,255,.03)' }) }}>
+      <span className="mu2" style={{ flex: 'none' }}><Ic d={kindIc(x.k)} /></span><span>{x.label}</span></button>; })}</div>;
 }
 
 /** 종류 그림 (IC 는 missionsu6 과 서로 부르는 모듈이라 쓸 때 읽는다) */
@@ -126,7 +142,7 @@ export function Radial({ at, jobs, cur, pick, close }: { at: [number, number]; j
   useToast('mission-action-unavailable', note ? <span data-tone="info">{note.text}</span> : null);
   // ESC 는 초점이 어디든 닫음(W130 · 3D 칸에 초점이 있어도)
   useEffect(() => { const k = (ev: KeyboardEvent) => { if (ev.key === 'Escape') close(); }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [close]);
-  const of = (k: Kind) => jobs.filter((m) => canPickMission(m) && missionKind(m) === k).sort((a, b) => a.name.localeCompare(b.name, 'ko'))[0];
+  const of = (k: Kind) => ofKind(jobs, k);
   return <div style={{ position: 'absolute', left: `${at[0] - C}px`, top: `${at[1] - C}px`, width: `${C * 2}px`, height: `${C * 2}px`, zIndex: 5 }} data-radial role="menu" aria-label={cur ? '이 지점의 할 일' : '이 자리에 할 일'}>
     <div style={{ position: 'absolute', inset: 0, borderRadius: '50%', background: 'radial-gradient(circle,rgba(12,15,20,.55),rgba(12,15,20,.25) 60%,rgba(12,15,20,0) 72%)' }} onClick={close} />
     <div style={{ position: 'absolute', left: `${C - 9}px`, top: `${C - 9}px`, width: '18px', height: '18px', borderRadius: '50%', background: '#fff', border: '3px solid #00c389', boxShadow: '0 0 0 6px rgba(0,195,137,.3)' }} />
@@ -146,22 +162,37 @@ export function Radial({ at, jobs, cur, pick, close }: { at: [number, number]; j
 /** 새 지점(그 층 승인 판 · 고른 임무 최신 판) */
 const point = (route: Route, [x, y]: [number, number], m: Mission): ScenarioWaypoint | null =>
   route.v ? { floor_id: route.floor, map_version_id: route.v.id, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, mission_id: m.id, mission_version: m.version, name: null } : null;
+/** 두 지점 사이 직각 꺾는 「이동」 지점(동선은 꺾은선 · 사선 금지 · 팀장 12/03 12:07 · v3b 직각 경로). 이미 가로 · 세로로 놓였으면 없음.
+ *  두 모서리 중 접근 금지 구역 밖인 쪽 · 둘 다 밖이면 먼저 가로로 */
+export function elbow(route: Route, a: ScenarioWaypoint | undefined, b: ScenarioWaypoint | undefined, mv: Mission | undefined): ScenarioWaypoint[] {
+  if (!a || !b || !mv || Math.abs(a.x - b.x) < 0.5 || Math.abs(a.y - b.y) < 0.5) return [];
+  const c = ([[b.x, a.y], [a.x, b.y]] as [number, number][]).map((q) => point(route, q, mv)).filter((q): q is ScenarioWaypoint => !!q);
+  const ok = c.find((q) => !route.inNoGo(q)) ?? c[0];
+  return ok ? [ok] : [];
+}
+/** k 자리에 새 지점 w 를 끼우며 앞 · 뒤 지점과 직각으로 잇는다. 새 지점의 차례를 돌려줌 */
+export function insertSquare(e: Edit, route: Route, k: number, w: ScenarioWaypoint) {
+  const l = e.body.waypoints, mv = ofKind(Object.values(e.jobs), 'MOVE');
+  const before = elbow(route, l[k - 1], w, mv), pts = [...before, w, ...elbow(route, w, l[k], mv)];
+  const nl = [...l]; nl.splice(Math.max(0, Math.min(k, l.length)), 0, ...pts); e.put({ ...e.body, waypoints: nl });
+  return k + before.length;
+}
 
 /** 지도 칸 공통: 누름 · 우클릭 → 둥근 차림(고르는 임무가 정해져 있으면 바로 그 자리) · 지점 누름 → 고름 */
-export function EditMap({ e, x, route, sel, setSel, pending, setPending, robot, children, at: ins, top }: { e: Edit; x?: Scenario; route: Route; sel: number | null; setSel: (i: number | null) => void;
+export function EditMap({ e, x, route, sel, setSel, pending, setPending, robot, children, at: ins, top, cam, guide }: { /** 카메라만(v3k 뒤 2m) */ cam?: Cam3; /** 2D 에도 아래 안내(v3k 큰 2D) */ guide?: boolean; e: Edit; x?: Scenario; route: Route; sel: number | null; setSel: (i: number | null) => void;
   pending: Mission | null; setPending: (m: Mission | null) => void; robot?: Robot; children?: ReactNode;
   /** 새 지점을 끼울 자리(목록 «이 뒤에 넣기») · 없으면 끝 */ at?: number | null; /** 위에서 본 2D 로만(목록 보기) */ top?: boolean }) {
   const [menu, setMenu] = useState<{ m: [number, number]; at: [number, number]; i?: number } | null>(null);
-  const add = (m: Mission, at: [number, number]) => { const w = point(route, at, m); if (!w || e.ro) return; const k = ins ?? e.body.waypoints.length; insert(e, k, w); setSel(k); setPending(null); setMenu(null); };
+  const add = (m: Mission, at: [number, number]) => { const w = point(route, at, m); if (!w || e.ro) return; setSel(insertSquare(e, route, ins ?? e.body.waypoints.length, w)); setPending(null); setMenu(null); };
   // 지점의 종류 바꾸기 = 그 종류 임무로 바꿈(자리 · 머무는 시간은 그대로)
   const swap = (i: number, m: Mission) => { if (e.ro) return; e.put({ ...e.body, waypoints: e.body.waypoints.map((y, k) => (k === i ? { ...y, mission_id: m.id, mission_version: m.version } : y)) }); setMenu(null); };
   return <>
     <div className="stage" style={{ inset: 0 }}>
-      <RouteStage x={x} route={route} sel={sel} top={top} viewControls={top === false} pickAt={(i, at) => { setSel(i); setMenu(e.ro ? null : { m: [0, 0], at, i }); }}
-        pick={e.ro ? undefined : (m, at, ctx, s) => {
-          // 3D(W130): 우클릭만 차림을 띄움 · 좌클릭 = 닫기(고르는 임무가 정해져 있으면 그 자리에 바로). 2D 는 누름 · 우클릭 그대로
+      <RouteStage x={x} route={route} sel={sel} top={top} cam={cam} viewControls={top === false || !!guide} pickAt={(i, at) => { setSel(i); setMenu(e.ro ? null : { m: [0, 0], at, i }); }}
+        pick={e.ro ? undefined : (m, at, ctx) => {
+          // 2D · 3D 모두 우클릭만 차림 · 고른 할 일 넣기. 왼쪽 누름 · 끌기 = 지도 옮기기(팀장 12/03 12:07 지적 5)
           const ok = Number.isFinite(m[0]) && Number.isFinite(m[1]);
-          if (pending) { if (ok) add(pending, m); } else if (ok && (ctx || !s?.d3)) setMenu({ m, at }); else setMenu(null);
+          if (ok && ctx) { if (pending) add(pending, m); else setMenu({ m, at }); } else setMenu(null);
         }}>{robot && <RobotPill robot={robot} route={route} label={`${robot.name} ${KIND_NAME[robotKind(robot)]} · 지금 자리`} />}</RouteStage></div>
     {menu && <Radial at={menu.at} jobs={Object.values(e.jobs)} cur={menu.i != null && e.body.waypoints[menu.i] ? kindOf(e.body.waypoints[menu.i], e.jobs) : undefined}
       pick={(m) => (menu.i != null ? swap(menu.i, m) : add(m, menu.m))} close={() => setMenu(null)} />}
@@ -169,46 +200,55 @@ export function EditMap({ e, x, route, sel, setSel, pending, setPending, robot, 
   </>;
 }
 
-/** u6_3 왼쪽 «할 일 순서»: 지점마다 이동 · 할 일 두 줄 + 끝 동작 · 끌어서 순서 · 고른 줄 자세히 */
-export function ListPane({ e, route, sel, setSel, adding, setAdding, at: ins, cands, putCand }: { e: Edit; route: Route; sel: number | 'end' | null; setSel: (i: number | 'end' | null) => void; adding: boolean;
+/** u6_3 왼쪽 «할 일 순서»: 지점마다 이동 · 할 일 두 줄 + 끝 동작 · 끌어서 순서 · 고른 줄 자세히.
+ *  할 일 추가 = 종류 단추 다섯(u6_4 · v3k) → 지도 우클릭한 자리에 넣음, 또는 이 지도 점검 자리(찾기) */
+export function ListPane({ e, route, sel, setSel, adding, setAdding, at: ins, cands, putCand, pending = null, setPending = () => {} }: { e: Edit; route: Route; sel: number | 'end' | null; setSel: (i: number | 'end' | null) => void; adding: boolean;
   /** 새 할 일 고르기 켜고 끄기(k = 끼울 자리 · 없으면 끝) */ setAdding: (b: boolean, k?: number) => void; at: number | null;
-  /** 이 지도 할 일 후보(W131) · 고르면 끼울 자리(at 또는 끝)에 */ cands: Cand[]; putCand: (c: Cand, k: number) => void }) {
+  /** 이 지도 할 일 후보(W131) · 고르면 끼울 자리(at 또는 끝)에 */ cands: Cand[]; putCand: (c: Cand, k: number) => void;
+  /** 고른 종류의 임무(지도 우클릭으로 놓을 것) */ pending?: Mission | null; setPending?: (m: Mission | null) => void }) {
   const needsPoint = !e.ro && !e.body.waypoints.length;
   const rows: ({ k: 'move' | 'task'; i: number } | { k: 'end' })[] = [...e.body.waypoints.flatMap((_, i) => [{ k: 'move' as const, i }, { k: 'task' as const, i }]), { k: 'end' as const }];
   // 지점의 이동과 할 일은 같은 쪽에 두고 마지막 쪽은 끝 동작까지 보인다.
-  const PER = 6, routeRows = rows.length - 1, [page, setPage] = useState(0);
+  const PER = 6, routeRows = rows.length - 1, [page, setPage] = useState(0), [q, setQ] = useState('');
   const pages = Math.max(1, Math.ceil(routeRows / PER)), at = Math.min(page, pages - 1);
   const shown = rows.slice(at * PER, at === pages - 1 ? undefined : (at + 1) * PER);
   const fin = e.body.finish ?? { mode: 'STAY' as const, target: null };
+  const all = Object.values(e.jobs);
   const row = (r: (typeof rows)[number], n: number) => {
     const on = r.k === 'end' ? sel === 'end' : r.k === 'task' && sel === r.i, w = r.k === 'end' ? null : e.body.waypoints[r.i];
     const ic = r.k === 'move' ? IC.arrow : r.k === 'end' ? IC.flag : jobIc(e.jobs[e.body.waypoints[r.i].mission_id]), color = r.k === 'task' ? '#00c389' : '#9aa19d';
+    const fresh = r.k === 'task' && !!e.base && isFresh(w!, e.base);
     return <div key={n} role="button" tabIndex={0} className="row" data-row={r.k} data-row-i={r.k === 'end' ? undefined : r.i} aria-pressed={on} {...(r.k === 'task' ? drag(e, r.i) : {})}
       onClick={() => setSel(r.k === 'end' ? 'end' : r.i)} onKeyDown={(ev) => { if (ev.key === 'Enter') setSel(r.k === 'end' ? 'end' : r.i);
         // 키보드 순서: Alt + 위 · 아래 (고른 줄도 따라감)
         if (r.k !== 'end' && ev.altKey && (ev.key === 'ArrowUp' || ev.key === 'ArrowDown')) { ev.preventDefault(); const to = r.i + (ev.key === 'ArrowUp' ? -1 : 1); if (to >= 0 && to < e.body.waypoints.length) { move(e, r.i, to); setSel(to); } } }}
       style={{ height: '62px', gap: '12px', padding: '0 14px', borderRadius: '14px', cursor: 'pointer', ...(on ? { background: 'rgba(0,195,137,.08)', border: '1px solid rgba(0,195,137,.5)' } : { border: '1px solid var(--line)', background: 'rgba(255,255,255,.03)' }) }}>
       <span className="mu2"><Ic d={IC.grip} /></span><span style={{ color }}><Ic d={ic} /></span>
-      <div style={{ flex: '1', minWidth: 0 }}><div style={{ fontSize: '15px', fontWeight: '700' }} className="row">{r.k === 'move' ? '이동' : r.k === 'end' ? endName(fin.mode) : <span data-row-name>{jobName(e, w!)}</span>}&nbsp;{r.k === 'task' && badge(r.i + 1)}</div>
-        <div className="lab" style={{ marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.k === 'end' ? (fin.mode === 'RETURN_TO_START' && e.body.waypoints[0] ? place(e.body.waypoints[0], route) : '') : place(w!, route)}</div></div>
-      {/* 단계별 분: 서버 Estimate.legs(요청 중) */}<span className="num" style={{ fontSize: '14px', fontWeight: '700' }} data-leg-min />
+      <div style={{ flex: '1', minWidth: 0 }}><div style={{ fontSize: '15px', fontWeight: '700' }} className="row">{r.k === 'move' ? '이동' : r.k === 'end' ? endName(fin.mode) : <span data-row-name className="u6-ellip">{jobName(e, w!)}</span>}&nbsp;{r.k === 'task' && badge(r.i + 1, fresh)}</div>
+        <div className="lab" style={{ marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.k === 'end' ? (fin.mode === 'RETURN_TO_START' && e.body.waypoints[0] ? place(e.body.waypoints[0], route, 0) : '') : place(w!, route, r.i)}</div></div>
+      {fresh ? <span className="lab" data-row-fresh>새로</span> : /* 단계별 분: 서버 Estimate.legs(요청 중) */<span className="num" style={{ fontSize: '14px', fontWeight: '700' }} data-leg-min />}
     </div>;
   };
-  const w = typeof sel === 'number' ? e.body.waypoints[sel] : undefined, job = w ? e.jobs[w.mission_id] : undefined;
+  const w = typeof sel === 'number' ? e.body.waypoints[sel] : undefined, job = w ? e.jobs[w.mission_id] : undefined, curK = w ? kindOf(w, e.jobs) : null;
   const set = (p: Partial<ScenarioWaypoint>) => typeof sel === 'number' && e.put({ ...e.body, waypoints: e.body.waypoints.map((y, k) => (k === sel ? { ...y, ...p } : y)) });
+  const ql = q.trim().toLowerCase(), found = !ql ? cands : cands.filter((c) => `${jobTitle(c.m)} ${c.at} ${kindLabel(missionKind(c.m))}`.toLowerCase().includes(ql));
   return <div className="pane u6-plan-pane" style={{ left: '24px', top: '156px', width: '500px', bottom: '24px', padding: '22px' }} aria-label="할 일 순서">
     <div className="row" style={{ justifyContent: 'space-between', marginBottom: '14px' }}><span className="ttl">할 일 순서</span>
       <span className="row" style={{ gap: '10px' }}><span className="lab" title="줄을 끌거나 Alt + 위 · 아래">끌어서 순서 바꾸기</span><Pager n={routeRows} per={PER} at={at} go={setPage} label="할 일" /></span></div>
     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>{shown.map((r, k) => row(r, at * PER + k))}</div>
-    <button type="button" className="btns" style={{ marginTop: '12px', height: '52px', fontSize: '14.5px', borderStyle: 'dashed', width: '100%', borderColor: needsPoint ? 'var(--bad)' : undefined }} disabled={e.ro} aria-pressed={adding}
-      aria-describedby={needsPoint ? 'plan-waypoints-required' : undefined} onClick={() => setAdding(!adding)} data-add-step>
-      <Ic d={IC.plus} />{adding ? (ins != null ? `${ins}번 뒤에 넣을 할 일 고르기 · 다시 누르면 그만` : '할 일 고르기 · 다시 누르면 그만') : '할 일 추가'}</button>
-    {needsPoint && <p className="lab u6-why bad" id="plan-waypoints-required" role="alert" data-waypoints-required>{WAYPOINTS_REQUIRED}</p>}
-    {adding && <div style={{ marginTop: '14px', maxHeight: '240px', overflow: 'auto' }} data-add-cands>
-      <div className="lab" style={{ marginBottom: '8px' }}>이 지도 점검 자리 · 또는 오른쪽 지도를 누르세요</div>
-      <CandList cands={cands} on={null} ro={e.ro} per={4} pick={(c) => putCand(c, ins ?? e.body.waypoints.length)} /></div>}
+    <button type="button" className="btns" style={{ marginTop: '12px', height: '52px', fontSize: '14.5px', borderStyle: 'dashed', width: '100%' }} disabled={e.ro} aria-pressed={adding}
+      aria-describedby={needsPoint ? 'plan-waypoints-required' : undefined} onClick={() => { setAdding(!adding); setPending(null); }} data-add-step>
+      <Ic d={IC.plus} />{adding ? '할 일 고르기 그만' : '할 일 추가'}</button>
+    {(adding || needsPoint) && <div style={{ marginTop: '14px', overflow: 'auto', maxHeight: 'calc(100% - 330px)' }} data-add-cands>
+      {/* 빈 칸에 경고 글 대신 할 일 단추(팀장 12/02 · 12/03 12:07) */}
+      <div className="lab" style={{ marginBottom: '8px' }} id="plan-waypoints-required" data-waypoints-required={needsPoint || undefined}>{ins != null ? `${ins}번 뒤에 넣을 할 일을 고르고 지도에서 우클릭하세요` : '할 일을 고르고 지도에서 우클릭한 자리에 넣습니다'}</div>
+      <KindPick jobs={e.jobs} on={pending ? missionKind(pending) : null} ro={e.ro} pick={(_, m) => { setPending(m); if (!adding) setAdding(true); }} />
+      {cands.length > 0 && <>
+        <div className="row" style={{ justifyContent: 'space-between', margin: '14px 0 8px' }}><span className="lab">이 지도 점검 자리 {cands.length}</span></div>
+        <label className="u6-find" style={{ marginBottom: '8px' }}><Ic d={<><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></>} /><input type="search" value={q} onChange={(ev) => setQ(ev.target.value)} placeholder="자리 · 할 일 찾기" aria-label="점검 자리 찾기" data-cand-find /></label>
+        <CandList cands={found} on={null} ro={e.ro} per={4} pick={(c) => putCand(c, ins ?? e.body.waypoints.length)} /></>}</div>}
     {!adding && w && <div style={{ marginTop: '22px', padding: '18px', borderRadius: '16px', background: 'rgba(255,255,255,.04)', border: '1px solid var(--line)' }} data-step-detail={sel}>
-      <div className="row" style={{ gap: '10px' }}><span style={{ color: '#00c389' }}><Ic d={jobIc(job)} /></span><b style={{ fontSize: '15.5px' }}>{jobName(e, w)} · {place(w, route)}</b>
+      <div className="row" style={{ gap: '10px' }}><span style={{ color: '#00c389' }}><Ic d={jobIc(job)} /></span><b style={{ fontSize: '15.5px' }} className="u6-ellip">{jobName(e, w)} · {place(w, route, sel as number)}</b>
         <span className="row" style={{ marginLeft: 'auto', gap: '6px' }}>
           <button type="button" className="btns" style={{ width: '30px', height: '30px', padding: 0 }} aria-label="앞으로" data-step-up disabled={e.ro || sel === 0} onClick={() => { move(e, sel as number, (sel as number) - 1); setSel((sel as number) - 1); }}>↑</button>
           <button type="button" className="btns" style={{ width: '30px', height: '30px', padding: 0 }} aria-label="뒤로" data-step-down disabled={e.ro || sel === e.body.waypoints.length - 1} onClick={() => { move(e, sel as number, (sel as number) + 1); setSel((sel as number) + 1); }}>↓</button>
@@ -218,10 +258,11 @@ export function ListPane({ e, route, sel, setSel, adding, setAdding, at: ins, ca
             onClick={() => { drop1(e, sel as number); setSel(null); }}><Ic d={IC.x} /></button></span></div>
       <div style={{ display: 'grid', gridTemplateColumns: '96px minmax(0, 1fr)', rowGap: '12px', marginTop: '14px', fontSize: '14px', fontWeight: '600', alignItems: 'center' }}>
         <span className="lab" style={{ fontSize: '13.5px' }}>할 일</span>
-        <FieldPick label="할 일" value={w.mission_id} disabled={e.ro} style={{ width: '100%', minWidth: 0 }}
-          attrs={{ 'data-step-job': '' }} onChange={(value) => { const m = e.jobs[value]; if (m) set({ mission_id: m.id, mission_version: m.version }); }}
-          items={[...(!job ? [{ value: w.mission_id, label: '받지 못한 임무' }] : []),
-            ...Object.values(e.jobs).filter((j) => j.id === w.mission_id || canPickMission(j)).map((j) => ({ value: j.id, label: <span translate="no">{j.name}</span> }))]} />
+        {/* 임무 수백 개 드롭다운 대신 종류 다섯(우클릭 부채와 같음 · 팀장 12/03 12:07 지적 3) */}
+        <span className="row" style={{ gap: '6px', flexWrap: 'wrap' }} role="group" aria-label="할 일 종류" data-step-job>{KINDS.map((x) => { const m = ofKind(all, x.k), on = curK === x.k;
+          return <button key={x.k} type="button" className="btns" aria-pressed={on} disabled={e.ro || !m} title={m ? undefined : '이 종류의 임무가 아직 없습니다'} data-step-kind={x.k}
+            onClick={() => { if (m && !on) set({ mission_id: m.id, mission_version: m.version }); }}
+            style={{ height: '34px', padding: '0 10px', fontSize: '13px', gap: '5px', ...(on ? { borderColor: 'rgba(0,195,137,.8)', background: 'rgba(0,195,137,.14)', color: '#00c389' } : {}) }}><Ic d={kindIc(x.k)} s={14} />{x.label}</button>; })}</span>
         <span className="lab" style={{ fontSize: '13.5px' }}>머무는 시간</span>
         <span className="row" style={{ gap: '6px' }}><input className="u6-select num" style={{ width: '90px' }} type="number" min={0} max={3600} aria-label="머무는 시간(초)" value={w.wait_s ?? ''} disabled={e.ro} data-step-wait
           onChange={(ev) => set({ wait_s: ev.target.value === '' ? null : Math.max(0, Math.min(3600, Math.round(Number(ev.target.value)))) })} /><span className="lab">초</span></span>
@@ -232,19 +273,18 @@ export function ListPane({ e, route, sel, setSel, adding, setAdding, at: ins, ca
       <div className="mseg" role="group" aria-label="끝나면" style={{ marginTop: '12px' }}>{(['STAY', 'RETURN_TO_START'] as const).map((k) =>
         <button key={k} type="button" className={fin.mode === k ? 'on' : ''} aria-pressed={fin.mode === k} disabled={e.ro} data-finish={k} onClick={() => e.put({ ...e.body, finish: { mode: k, target: null } })}>{FINISH[k]}</button>)}</div>
       {fin.mode === 'GO_TO' && <Why>지정 지점으로 이동은 지도 탭 편집 칸에서 고칩니다.</Why>}</div>}
-    {!adding && <div className="row lab" style={{ position: 'absolute', left: '22px', right: '22px', bottom: '22px', gap: '8px', fontSize: '13px', lineHeight: '1.5' }}><Ic d={IC.node} />목록 · 노드 · 지도는 같은 임무를 다르게 보여 줍니다. 한 곳에서 고치면 모두 바뀝니다.</div>}
+    {!adding && !needsPoint && <div className="row lab" style={{ position: 'absolute', left: '22px', right: '22px', bottom: '22px', gap: '8px', fontSize: '13px', lineHeight: '1.5' }}><Ic d={IC.node} />목록 · 노드 · 지도는 같은 임무를 다르게 보여 줍니다. 한 곳에서 고치면 모두 바뀝니다.</div>}
   </div>;
 }
 
 /** u6_4 노드: 왼쪽 «노드 고르기»(이 지도 할 일 후보) · 가운데 흐름(출발 → 지점 → 끝, 선으로 이음). 후보를 선 위 + 자리에 끌어 놓거나 눌러 고른 뒤 + 를 누르면 그 사이에 낀다(W131).
  *  노드를 + 자리 · 다른 노드에 끌어 놓으면 순서, 고른 노드 ‹ › × = 앞 · 뒤 · 빼기(키보드: Alt + ← → · Delete). 목록 보기와 같은 초안(waypoints) */
-export function NodePane({ e, x, route, p, sel, setSel, cands, putCand, mini }: { e: Edit; x?: Scenario; route: Route; p: Plan; sel: number | null; setSel: (i: number | null) => void;
-  cands: Cand[]; putCand: (c: Cand, k: number) => void; mini: ReactNode }) {
-  const PER = 7, [page, setPage] = useState(0), [armed, setArmed] = useState<Cand | null>(null), n = e.body.waypoints.length;
+export function NodePane({ e, x, route, p, sel, setSel, mini }: { e: Edit; x?: Scenario; route: Route; p: Plan; sel: number | null; setSel: (i: number | null) => void; mini: ReactNode }) {
+  const PER = 7, [page, setPage] = useState(0), [armed, setArmed] = useState<Mission | null>(null), [why, setWhy] = useState<string | null>(null), n = e.body.waypoints.length;
   const items: { k: 'start' | 'pt' | 'end'; i: number; t: string; s: string }[] = [
-    { k: 'start', i: -1, t: '출발', s: `${e.body.waypoints[0] ? place(e.body.waypoints[0], route) : '첫 지점'} · ${p.start}` },
-    ...e.body.waypoints.map((w, i) => ({ k: 'pt' as const, i, t: jobName(e, w), s: place(w, route) })),
-    { k: 'end', i: -2, t: endName(e.body.finish?.mode), s: [e.body.finish?.mode === 'RETURN_TO_START' && e.body.waypoints[0] ? place(e.body.waypoints[0], route) : '', p.est ? hm(p.est.eta) : ''].filter(Boolean).join(' · ') }];
+    { k: 'start', i: -1, t: '출발', s: `${e.body.waypoints[0] ? place(e.body.waypoints[0], route, 0) : '첫 지점'} · ${p.start}` },
+    ...e.body.waypoints.map((w, i) => ({ k: 'pt' as const, i, t: jobName(e, w), s: place(w, route, i) })),
+    { k: 'end', i: -2, t: endName(e.body.finish?.mode), s: [e.body.finish?.mode === 'RETURN_TO_START' && e.body.waypoints[0] ? place(e.body.waypoints[0], route, 0) : '', p.est ? hm(p.est.eta) : ''].filter(Boolean).join(' · ') }];
   const pages = Math.max(1, Math.ceil(items.length / PER)), at = Math.min(page, pages - 1), shown = items.slice(at * PER, at * PER + PER);
   // 시안 자리: 윗줄 왼→오 셋, 다음 줄 오→왼 셋 … (뱀 모양)
   const pos = (k: number): [number, number] => { const row = Math.floor(k / 3), c = k % 3, col = row % 2 ? 2 - c : c; return [60 + col * 280, [180, 420, 610][row]]; };
@@ -254,7 +294,10 @@ export function NodePane({ e, x, route, p, sel, setSel, cands, putCand, mini }: 
     const mid: [number, number] = flat ? [ax < bx ? (ax + 210 + bx) / 2 : (ax + bx + 210) / 2, ay + 38] : [ax + 105, (ay + 76 + by) / 2];
     return { d, mid, to: b.k === 'pt' ? b.i : n };
   });
-  const put = (c: Cand, k: number) => { putCand(c, k); setArmed(null); };
+  // 노드는 자리가 없다: 끼운 자리 앞 지점(맨 앞이면 다음 지점) 자리에서 그 일을 한다 · 자리 옮기기는 지도 보기 우클릭(시안 u6_4)
+  const put = (m: Mission, k: number) => { const near = e.body.waypoints[k - 1] ?? e.body.waypoints[k];
+    if (!near || !route.v) { setWhy('지점이 아직 없습니다. 지도 보기에서 우클릭해 첫 자리를 찍으세요.'); return; }
+    insert(e, k, { floor_id: near.floor_id, map_version_id: near.map_version_id, x: near.x, y: near.y, mission_id: m.id, mission_version: m.version, name: near.name ?? null }); setSel(k); setArmed(null); setWhy(null); };
   const shift = (i: number, d: number) => { const to = i + d; if (to < 0 || to >= n) return; move(e, i, to); setSel(to); };
   const drop = (i: number) => { drop1(e, i); setSel(null); };
   return <div className="pane u6-plan-pane u6-node-pane" style={{ left: '24px', top: '156px', width: '1500px', bottom: '24px', overflow: 'hidden' }} aria-label="노드">
@@ -285,27 +328,31 @@ export function NodePane({ e, x, route, p, sel, setSel, cands, putCand, mini }: 
         </div>; })}
       {/* 선 위 + 자리: 고른 후보를 누름으로, 후보 · 노드를 끌어 놓기로 그 사이에 */}
       {!e.ro && links.map((l) => <button key={`gap${l.to}`} type="button" className="g dk" data-gap={l.to} aria-label={`${l.to}번 뒤에 넣기`} aria-disabled={armed ? undefined : 'true'}
-        title={armed ? `「${armed.m.name}」 을 여기 넣기` : '왼쪽에서 노드를 고르거나 끌어 오세요'} {...gapDrop(e, l.to, put)} onClick={() => { if (armed) put(armed, l.to); }}
+        title={armed ? `「${jobTitle(armed)}」 을 여기 넣기` : '왼쪽에서 노드를 고르거나 끌어 오세요'} {...gapDrop(e, l.to, put)} onClick={() => { if (armed) put(armed, l.to); }}
         style={{ left: `${l.mid[0] - 14}px`, top: `${l.mid[1] - 14}px`, width: '28px', height: '28px', padding: 0, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2,
           ...(armed ? { background: '#00c389', color: '#06231a', borderColor: 'rgba(0,195,137,.9)' } : { opacity: 0.85 }) }}><Ic d={IC.plus} s={14} /></button>)}
       {pages > 1 && <div style={{ position: 'absolute', left: '60px', top: '20px' }}><Pager n={items.length} per={PER} at={at} go={setPage} label="노드" /></div>}
     </div>
     <div style={{ position: 'absolute', left: '22px', top: '22px', width: '230px' }}><div className="ttl" style={{ fontSize: '17px', marginBottom: '4px' }}>노드 고르기</div>
-      <div className="lab" style={{ marginBottom: '10px', fontSize: '12.5px' }}>{route.place ? `${floorName(route.place.floor.name)} 점검 자리` : '이 지도 점검 자리'}</div>
-      <CandList cands={cands} on={armed?.key ?? null} ro={e.ro} per={12} pick={(c) => setArmed(armed?.key === c.key ? null : c)} /></div>
+      <KindPick jobs={e.jobs} on={armed ? missionKind(armed) : null} ro={e.ro} pick={(_, m) => setArmed(armed?.id === m.id ? null : m)} /></div>
     <div className="g dk" style={{ position: 'absolute', left: '300px', bottom: '22px', height: '46px', padding: '0 16px', borderRadius: '13px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13.5px', fontWeight: '600', whiteSpace: 'nowrap' }} data-node-hint>
-      <Ic d={IC.node} />{armed ? `「${armed.m.name}」 고름 · 선 위 + 를 누르면 그 사이에 들어갑니다` : '노드를 선 위 + 에 끌어 놓거나, 골라서 + 를 누르세요 · 목록과 같은 순서'}</div>
+      <Ic d={IC.node} />{why ?? (armed ? `「${jobTitle(armed)}」 고름 · 선 위 + 를 누르면 그 사이에 들어갑니다` : '노드를 선 위 + 에 끌어 놓거나, 골라서 + 를 누르세요 · 목록과 같은 순서')}</div>
     <div className="g dk" style={{ position: 'absolute', right: '22px', bottom: '22px', width: '380px', height: '220px', borderRadius: '16px', overflow: 'hidden', padding: '0' }} aria-label="작은 지도">{x ? mini : null}</div>
   </div>;
 }
 
-/** u6_5 지도 위 «할 일 순서» 상자(고르는 중인 할 일은 점선 번호) */
-export function MapSteps({ e, route, pending }: { e: Edit; route: Route; pending: Mission | null }) {
+/** u6_5 · v3k 지도 위 «할 일 순서» 상자: 「n 곳」 · 줄 = 번호 · 할 일 · 자리 · 저장 전 새 지점은 점선 번호 · 「새로」 · 고르는 중인 할 일도 점선 */
+export function MapSteps({ e, route, pending, sel, setSel, style }: { e: Edit; route: Route; pending: Mission | null; sel?: number | null; setSel?: (i: number) => void; style?: React.CSSProperties }) {
   const PER = 8, [page, setPage] = useState(0), n = e.body.waypoints.length, at = Math.min(page, Math.max(0, Math.ceil(n / PER) - 1));
-  return <div className="g dk" style={{ left: '20px', top: '20px', width: '320px', padding: '18px', borderRadius: '18px', zIndex: 3 }} data-map-steps>
-    <div className="row" style={{ justifyContent: 'space-between', marginBottom: '10px' }}><span style={{ fontSize: '15px', fontWeight: '800' }}>할 일 순서</span><Pager n={n} per={PER} at={at} go={setPage} label="할 일" /></div>
-    {e.body.waypoints.slice(at * PER, at * PER + PER).map((w, k) => <div key={at * PER + k} className="row" style={{ height: '38px', gap: '10px', fontSize: '14px', fontWeight: '700' }}>{badge(at * PER + k + 1)}<span style={{ minWidth: 0, flex: '1', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={jobName(e, w)}>{jobName(e, w)}</span>
-      <span className="u6-at" style={{ flex: 'none', fontSize: '12.5px', maxWidth: '96px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{place(w, route)}</span></div>)}
-    {pending && <div className="row u6-pend" style={{ height: '42px', gap: '10px', fontSize: '14px', fontWeight: '800', marginTop: '6px' }} data-pending>{badge(n + 1, true)}{pending.name} 고르는 중</div>}
+  return <div className="g dk" style={{ left: '20px', top: '20px', width: '320px', padding: '18px', borderRadius: '18px', zIndex: 3, ...style }} data-map-steps>
+    <div className="row" style={{ justifyContent: 'space-between', marginBottom: '10px' }}><span className="lab" style={{ fontSize: '13.5px', fontWeight: '700' }}>할 일 순서</span>
+      {n > PER ? <Pager n={n} per={PER} at={at} go={setPage} label="할 일" /> : <span className="lab num" data-steps-n>{n} 곳</span>}</div>
+    {e.body.waypoints.slice(at * PER, at * PER + PER).map((w, k) => { const i = at * PER + k, fresh = !!e.base && isFresh(w, e.base), on = sel === i;
+      return <div key={i} role={setSel ? 'button' : undefined} tabIndex={setSel ? 0 : undefined} className="row" data-map-step={i + 1} data-fresh={fresh || undefined} aria-pressed={setSel ? on : undefined} onClick={setSel ? () => setSel(i) : undefined}
+        style={{ height: '40px', gap: '10px', fontSize: '14px', fontWeight: '700', padding: '0 8px', margin: '0 -8px', borderRadius: '10px', cursor: setSel ? 'pointer' : undefined, ...(on ? { background: 'rgba(0,195,137,.12)' } : {}) }}>
+        {badge(i + 1, fresh)}{fresh && <span style={{ color: '#f2b705', flex: 'none' }}><Ic d={jobIc(e.jobs[w.mission_id])} s={16} /></span>}
+        <span style={{ minWidth: 0, flex: '1', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={`${place(w, route, i)} · ${jobName(e, w)}`}>{place(w, route, i)} · {jobName(e, w)}</span>
+        {fresh && <span className="lab" style={{ flex: 'none', fontSize: '12px' }}>새로</span>}</div>; })}
+    {pending && <div className="row u6-pend" style={{ height: '42px', gap: '10px', fontSize: '14px', fontWeight: '800', marginTop: '6px' }} data-pending>{badge(n + 1, true)}{jobTitle(pending)} · 지도에서 우클릭</div>}
   </div>;
 }
