@@ -144,6 +144,39 @@ def local_minute():
     return t.tm_hour * 60 + t.tm_min
 
 
+# 받아쓰기 창 (Mel 프레임 · 10 ms). faster-whisper 는 한 마디를 늘 30 초 (3000) 로 채워 인코더에 넣어, 1 초 말도 30 초 몫을 계산한다
+# (r6 실기 「헤이 풋홀드」 한 번에 13.4 s · 코어 하나). 한 마디는 Segmenter max_s 6 s + 앞 0.2 s 를 넘지 않으므로 10 초 창이면 늘 덮는다.
+# ai-lx01 한 코어 · small int8 녹음 21 개: 인코더 2.6 s -> 0.36 s, 한 마디 약 2.8 s -> 0.65 s, 한국어 깨움 · 정지 판정은 30 초 창과 같음 (12/03).
+WAKE_FRAMES = 1000
+WAKE_MAX_TOKENS = 64   # 6 초 말에 넉넉함. 창이 짧아 같은 말을 되풀이할 때 끝없이 이어 쓰지 않게 (온도 재시도는 그대로)
+
+
+WINDOW = [WAKE_FRAMES]   # 지금 창. Local 이 되읽기 때 한 번 3000 으로 (run_lock 안)
+
+
+def short_window():
+    """faster-whisper 의 인코더 채우기 (pad_or_trim, 3000 고정) 를 WINDOW 까지로. 이 프로세스의 받아쓰기는 Local 하나뿐이다.
+    모르는 판 (함수가 없음) · 이미 감쌈이면 그대로 둔다."""
+    import faster_whisper.transcribe as fwt
+    from faster_whisper.audio import pad_or_trim
+    if getattr(fwt, 'pad_or_trim', None) is not pad_or_trim:
+        log.warning('voice short window off: unknown faster-whisper')
+        return False
+
+    def pad(array, length=3000, *, axis=-1):
+        return pad_or_trim(array, min(length, WINDOW[0]), axis=axis)
+    fwt.pad_or_trim = pad
+    return True
+
+
+def echoed(text, prompt):
+    """앞 문구 (initial_prompt) 를 되읽은 글. 짧은 창에서 말이 아닌 소리에 「헤이 풋홀드, 멈춰, 정지, 전진, 앞으로 가.」 를 그대로 적은 일이
+    있었다 (녹음 other_name, 12/03). 낱말 셋 이상이 문구 차례 그대로 이어지면 되읽기로 본다 (실제 말로는 「정지 전진」 이 이어지지 않음)."""
+    words = [w for w in re.split(r'[\s,.!?]+', prompt) if w][2:]   # 「헤이 <이름>」 뒤 명령 낱말
+    flat = re.sub(r'[\s,.!?]+', '', text)
+    return any(''.join(words[i:i+3]) in flat for i in range(len(words) - 2))
+
+
 class Local:
     """로봇 안 받아쓰기 (깨우기 판정용, faster-whisper CPU int8). 모델은 내려받지 않는다."""
 
@@ -156,6 +189,7 @@ class Local:
         # 모델은 처음 받아쓸 때 (음성 스레드 안) 올린다: 코어 · nice 를 묶은 스레드에서 ctranslate2 일꾼이 생기게 (pin).
         self.model_dir, self.threads, self.model = model_dir, threads, None
         self.lock = threading.Lock()
+        self.run_lock = threading.Lock()   # 창 (WINDOW) 을 바꿔 다시 받아쓰는 동안 다른 받아쓰기가 끼지 않게
         # 정지 · 이동 낱말을 미리 알려 준다: 없으면 small 모델이 「멈춰」 를 「멍쳐」, 「정지」 를 「정신」 으로 적었음 (A24 녹음, Codex P1)
         self.prompt = '헤이 ' + names[0] + ', 멈춰, 정지, 전진, 앞으로 가, 뒤로 가.'
 
@@ -164,10 +198,24 @@ class Local:
         with self.lock:
             if self.model is None:
                 from faster_whisper import WhisperModel
+                self.short = short_window()
                 self.model = WhisperModel(self.model_dir, device='cpu', compute_type='int8', cpu_threads=self.threads)
         samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
+        with self.run_lock:
+            text = self._transcribe(samples)
+            if self.short and echoed(text, self.prompt):   # 되읽기: 이 말만 30 초 창으로 다시 (드묾 · 예전 시간)
+                WINDOW[0] = 3000
+                try:
+                    text = self._transcribe(samples)
+                finally:
+                    WINDOW[0] = WAKE_FRAMES
+        return text
+
+    def _transcribe(self, samples):
+        # 시각 토큰 없이 (깨움 · 명령 판정은 글만 본다), 짧은 창에서 되풀이가 길어지지 않게 토큰 상한
         segments, _ = self.model.transcribe(samples, language='ko', beam_size=1, initial_prompt=self.prompt,
-                                            condition_on_previous_text=False, vad_filter=False)
+                                            condition_on_previous_text=False, vad_filter=False,
+                                            without_timestamps=True, max_new_tokens=WAKE_MAX_TOKENS)
         return ''.join(s.text for s in segments if s.no_speech_prob < 0.6).strip()
 
 

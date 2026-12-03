@@ -694,3 +694,34 @@ def test_attach_without_model_turns_voice_off_unless_server_is_explicit(h, monke
         r = R.attach(h.hub, {**env, 'FOOTHOLD_VOICE_STT': 'server'}, token='t', ws_url='ws://127.0.0.1:8871/api/v1/agent/ws', loop=loop)
         assert isinstance(r.flow.local, R.ServerSTT)
         r.close()
+
+
+def test_short_window_encodes_ten_seconds_not_thirty():
+    # r6 실기 「헤이 풋홀드」 13.4 s: faster-whisper 가 한 마디를 30 초 (3000 프레임) 로 채워 인코딩했다. Local 은 10 초 창
+    pytest.importorskip('faster_whisper')
+    import numpy as np
+    import faster_whisper.transcribe as fwt
+    from faster_whisper.audio import pad_or_trim
+    from foothold_agent.voice import runner as R
+    before = fwt.pad_or_trim
+    fwt.pad_or_trim = pad_or_trim   # 같은 프로세스의 Local (모듈 fixture) 이 이미 감쌌을 수 있다
+    try:
+        assert R.short_window() is True
+        assert fwt.pad_or_trim(np.zeros((80, 270)), 3000).shape == (80, R.WAKE_FRAMES)
+        assert R.short_window() is False, '두 번 감싸지 않는다'
+    finally:
+        fwt.pad_or_trim = before
+    assert pad_or_trim(np.zeros((80, 270))).shape == (80, 3000)
+    # 한 마디 상한 (자르개 max_s + 앞 여유) 이 창 안에 든다
+    from foothold_agent.voice.wake import FRAME, RATE
+    seg = Segmenter()
+    assert (seg.max_frames + seg.pre + 2) * FRAME / RATE <= R.WAKE_FRAMES / 100, '창보다 긴 말은 잘린다'
+
+
+def test_prompt_echo_is_seen_but_real_commands_are_not():
+    from foothold_agent.voice.runner import echoed
+    prompt = '헤이 풋홀드, 멈춰, 정지, 전진, 앞으로 가, 뒤로 가.'
+    assert echoed('헤이 풋홀드, 멈춰, 정지, 전진, 앞으로 가.', prompt)
+    assert echoed('쌀이 풋홀드, 멈춰, 정지, 전진, 앞으로 가.', prompt)
+    for real in ('헤이 풋홀드, 멈춰,', '헤이 풋홀드 정지', '헤이 풋홀드, 전진,', '헤이 풋홀드 앞으로', '멈춰 정지', '앞으로 가'):
+        assert not echoed(real, prompt), real
