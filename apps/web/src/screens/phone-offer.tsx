@@ -281,7 +281,7 @@ export function PhonePairOffer({ close, claim, ready, cancel }: {
   if (PHONE_V4.on) return <RegFrame at={1} back={close} label="로봇 연결" pair={stage} two>
     <QrPane art={waiting || null} label="로봇 연결 QR" left={waiting ? mmss(remaining) : undefined}>{left(stage === 'expired' || stage === 'failed')}</QrPane>
     {waiting && elapsed ? <div className="p5-pane"><QrFail again={retry} wait={() => setElapsed(false)} /></div>
-      : <ShowPane ssid={null} live={!!waiting} status={waiting ? '인식 기다리는 중' : '연결 QR 을 받는 중'} detail={waiting ? '읽히면 다음으로' : undefined} claim={claim} />}
+      : <ShowPane ssid={null} live={!!waiting} status={waiting ? '인식 기다리는 중' : stage === 'start' ? '연결 QR 을 받는 중' : '새 QR 을 받은 뒤 비춥니다'} detail={waiting ? '읽히면 다음으로' : undefined} claim={waiting ? claim : undefined} />}
   </RegFrame>;
   return <section className={`proto pv u2 u2-offer${light ? ' light' : ''}`} aria-label="로봇 연결" data-pair={stage}>
     <div className="bgcam" />

@@ -843,8 +843,8 @@ function Screen(c: Ctx) {
         {myRun && <p className="ban u1-info dv-run" role="status" data-u1-runctl><span>임무 {RUN_STATUS[myRun.status]} · {myRun.progress.done}/{myRun.progress.total}</span>
           {runGate ? <span>{runGate}</span> : <button type="button" className="banbt" disabled={runBusy} onClick={() => (quick ? resumeOnce() : rt.run(r.id, runMain[0], { run_id: myRun.run_id }))}>{runMain[1]}</button>}
           {/* PC 임무 중 「이전 지점 · 다음 지점」(robotu4 jflow · gotoGo)과 같은 길 · 같은 판정(팀장 12/03 13:30 4번) */}
-          <button type="button" className="banbt" aria-disabled={runBusy || myRun.step <= 0 || undefined} onClick={() => (myRun.step <= 0 ? undefined : gotoGo(myRun.step - 1))} data-u1-goto="prev">{GOTO_PREV}</button>
-          <button type="button" className="banbt" aria-disabled={runBusy || myRun.step >= myRun.progress.total || undefined} onClick={() => (myRun.step >= myRun.progress.total ? undefined : gotoGo(myRun.step + 1))} data-u1-goto="next">{GOTO_NEXT}</button></p>}
+          {!runGate && <><button type="button" className="banbt" aria-disabled={runBusy || myRun.step <= 0 || undefined} onClick={() => (myRun.step <= 0 ? undefined : gotoGo(myRun.step - 1))} data-u1-goto="prev">{GOTO_PREV}</button>
+          <button type="button" className="banbt" aria-disabled={runBusy || myRun.step >= myRun.progress.total || undefined} onClick={() => (myRun.step >= myRun.progress.total ? undefined : gotoGo(myRun.step + 1))} data-u1-goto="next">{GOTO_NEXT}</button></>}</p>}
         {myRun && rq?.phase === 'rejected' && ban('amb', runSay(rq.code ?? '', r.name), { 'data-u1-run-why': true })}
         {r.mission && !myRun && <p className="ban u1-info dv-run"><span>시나리오: {r.mission}</span><span data-run-stop>멈추려면 STOP</span></p>}
       </>}

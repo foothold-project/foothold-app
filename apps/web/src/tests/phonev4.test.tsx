@@ -27,21 +27,24 @@ describe('폰 4 판 첫 화면', () => {
 });
 
 describe('폰 4 판 로봇 등록 한 페이지', () => {
-  it('확인 · 이름(reg3) = 머리 「로봇 등록」 2 / 3 · 순서 셋째가 지금 · 떠 있는 카드 없음', async () => {
+  it('확인 · 이름(reg3) = 머리 「로봇 등록」 2 / 3 · 두 판(승인 모바일 판) · 떠 있는 카드 없음', async () => {
     await draw(<PairName fromOffer serial="B42D-1" expires={new Date(Date.now() + 9 * 60_000).toISOString()} name="Go2-0001" setName={() => {}} busy={false} msg="" submit={(e) => e.preventDefault()} close={() => {}} />);
     const s = box.querySelector('section')!;
     expect(s.classList.contains('p4')).toBe(true);
     expect(s.querySelector('h1')!.textContent).toBe('로봇 등록');
     expect(s.querySelector('[data-pair-steps]')!.getAttribute('aria-label')).toBe('3 단계 중 2 단계');
-    expect(s.querySelector('[aria-current=step]')!.textContent).toContain('로봇 확인 · 이름');
+    // 팀장 12/03 13:30 7번 · 승인 모바일 판 check: 순서 줄 없이 왼 판(확인) · 오른 판(이름) 둘
+    expect(s.querySelector('.p4-rail')).toBeNull();
+    expect([...s.querySelectorAll('[data-p5-two]>.p5-pane')].map((p) => p.getAttribute('data-pair-card'))).toEqual(['check', 'name']);
     expect(s.querySelector('[data-pair-serial]')!.textContent).toBe('B42D-1');
     expect(s.querySelector('.g')).toBeNull();
   });
-  it('끝(reg4) = 3 / 3 · 순서 넷 모두 지나감 · 내 로봇 보기', async () => {
+  it('끝(reg4) = 3 / 3 · 두 판 · 내 로봇 보기', async () => {
     const toMine = vi.fn();
     await draw(<PairDone fromOffer name="K-01" again={false} robot={R()} user={{ id: 'o1', role: 'ORG_ADMIN' } as unknown as User} scan={() => {}} toMine={toMine} close={() => {}} />);
     expect(box.querySelector('[data-pair-steps]')!.getAttribute('aria-label')).toBe('3 단계 중 3 단계');
-    expect(box.querySelectorAll('.p4-rail li.d').length).toBe(4);
+    expect([...box.querySelectorAll('[data-p5-two]>.p5-pane')].map((p) => p.getAttribute('data-pair-card'))).toEqual(['done', 'robot']);   // 승인 모바일 판 done
+    expect(box.querySelector('.p5-rdb')!.children.length).toBe(2);   // 스캔 · 내 로봇 보기 = 판 너비로 세로(글 넘침 없음 · 13:30 7번)
     expect(box.querySelector('[data-pair-done]')!.textContent).toContain('K-01을 연결했습니다');
     act(() => [...box.querySelectorAll('button')].find((b) => b.textContent === '내 로봇 보기')!.click());
     expect(toMine).toHaveBeenCalledOnce();

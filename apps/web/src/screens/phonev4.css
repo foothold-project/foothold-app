@@ -461,3 +461,38 @@
 .wifi-phone-guide .p5-field,.wifi-phone-guide .p5-cam{display:none}
 .p5-two .wifi-phone-guide .p5-field,.p5-two .wifi-phone-guide .p5-cam{display:flex}
 .p5-two .wifi-phone-guide .p5-cam{display:grid}
+/* 홈 5 판 둘째(팀장 12/03 13:30 1번): 바탕 그림 없음 · 왼쪽 Go2 그림 · 오른쪽 메뉴 다섯 줄. 한 면 · 선으로 나눔 */
+.p5-plain::before,.p5-plain::after{display:none}
+.p5-plain .p5-logo{background:none!important;border:0!important;box-shadow:none!important;padding-left:8px}
+.p5-hero{position:absolute;left:12px;top:64px;bottom:12px;width:calc(50% - 18px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;border-radius:22px;
+  background:radial-gradient(ellipse 70% 55% at 50% 62%,rgba(0,195,137,.10),transparent 70%),radial-gradient(ellipse 60% 14% at 50% 78%,rgba(0,0,0,.35),transparent 70%)}
+.p4.L .p5-hero{background:radial-gradient(ellipse 70% 55% at 50% 62%,rgba(24,160,126,.10),transparent 70%),radial-gradient(ellipse 60% 14% at 50% 78%,rgba(20,30,50,.12),transparent 70%)}
+.p5-go2{width:min(340px,92%);max-height:68%;object-fit:contain;filter:drop-shadow(0 18px 22px rgba(0,0,0,.35))}
+.p5-go2.p5-empty{width:min(260px,80%);filter:none}
+.p4 .p5-who{display:flex!important;align-items:center;gap:8px;height:36px;padding:0 14px!important;border-radius:18px;font-size:13px;font-weight:700;border:1px solid var(--line)!important;background:var(--sf)!important}
+.p5-who b{font-size:15px;font-weight:800}
+.p5-none-h{font-size:16px;font-weight:800}
+.p5-none-b{height:42px;padding:0 18px;display:flex;align-items:center;gap:6px}
+.p5-menu{position:absolute;right:12px;top:64px;bottom:12px;width:calc(50% - 18px);display:flex;flex-direction:column;border-radius:22px;overflow:hidden;background:var(--sf);border:1px solid var(--line)}
+.p4 .p5-mi{flex:1;display:flex!important;align-items:center;gap:12px;padding:0 16px!important;min-height:0;text-align:left;color:var(--ink)}
+.p4 .p5-mi+.p5-mi{border-top:1px solid var(--line)!important}
+.p5-mi .p4-cic{width:34px;height:34px;border-radius:11px;background:var(--prs);color:var(--prt);display:grid;place-items:center;flex:none}
+.p5-mi.pri .p4-cic{background:linear-gradient(180deg,#18a07e,#0e7f63);color:#fff}
+.p5-mi b{font-size:15.5px;font-weight:800;width:44px;flex:none}
+.p5-mia{flex:1;min-width:0;font-size:12px;font-weight:600;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.p5-mi>.p4-ic:last-child{color:var(--mu2)}
+/* 배경(팀장 12/03 13:30 2번 · 생성 그림 없음): 등록 화면 = 로봇 옆에 서서 보는 때 → PC 로봇 추가 빈 공간 그림과 같은 무대(옅은 빛 + 원근 점 바닥 · hermit addf-empty 값).
+   출발 전 점검 = 곧 걸을 층의 실제 3D 렌더(.p5-site) 흐림. 홈 = 바탕 없음(.p5-plain) */
+.p4-reg::before,.p4-pre::before{inset:0;filter:none;background:radial-gradient(ellipse at 50% 72%,#1a2027 0%,#0b0e11 70%)}
+.p4.L.p4-reg::before,.p4.L.p4-pre::before{background:radial-gradient(ellipse at 50% 72%,#eef1ef 0%,#f6f7f6 70%)}
+.p4-reg::after,.p4-pre::after{left:-20%;right:-20%;top:46%;bottom:-30%;inset-inline:-20%;background:radial-gradient(rgba(0,195,137,.40) 1.4px,transparent 1.6px) 0 0/26px 26px;transform:perspective(420px) rotateX(58deg);transform-origin:50% 0}
+.p4.L.p4-reg::after,.p4.L.p4-pre::after{background:radial-gradient(rgba(31,36,33,.22) 1.4px,transparent 1.6px) 0 0/26px 26px}
+.p4-pre.p5-site::before{inset:-30px;background:center/cover no-repeat var(--p5-site);filter:blur(6px) brightness(.5) saturate(.9)}
+.p4.L.p4-pre.p5-site::before{filter:blur(6px) brightness(1.05) saturate(.8)}
+.p4-pre.p5-site::after{inset:0;transform:none;background:rgba(10,12,16,.25)}
+.p4.L.p4-pre.p5-site::after{background:rgba(246,247,246,.35)}
+.p5-two .p4-rwifi .wifi-form{justify-content:flex-start;align-items:stretch;text-align:left}
+.p5-two .p4-rwifi .wifi-form>h3{font-size:13.5px;font-weight:800}
+.p5-two .wifi-phone-guide{align-items:stretch;width:100%}
+.p5-two .wifi-phone-guide .p5-cam{grid-template-columns:236px;justify-content:start;width:100%}
+.p5-two .p4-rwifi .wifi-notice[role=status]{margin-top:8px}

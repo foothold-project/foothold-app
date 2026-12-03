@@ -3137,6 +3137,16 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     act(() => push('r7', { run: RUN } as never));
     expect($('[data-u1-runctl] button')!.textContent).toBe('일시정지');
   });
+  it('팀장 12/03 13:30 4번: 멈춘 임무 띠 「다음 지점」 = PC gotoGo 와 같은 run.control resume + resume_from(step + 1)', async () => {
+    apis();
+    mount(true, 'u-park', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: true } : r))); serve(PARK, 'r7');
+    click(btn('조종'));
+    act(() => push('r7', { run: { ...RUN, status: 'PAUSED' } } as never));
+    expect($('[data-u1-goto=next]')).toBeNull();   // 정지 확인 전 = 까닭 글만
+    unlock(); tick(100);
+    click($('[data-u1-goto=next]')!);
+    expect(w.of('run.control')).toMatchObject([{ op: 'resume', run_id: 'run-2', robot: 'r7', resume_from: RUN.step + 1 }]);
+  });
   it('실기는 내 조종권이어도 띠에 단추 없이 까닭(RunCtl 과 같음)', async () => {
     apis();
     mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7');

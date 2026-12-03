@@ -12,7 +12,6 @@ import { BellFace } from '../proto/bar';
 import { GAITS, GAIT_NOTE, gaitShown } from '../gait';
 import { KIND_NAME, robotKind } from '../fleetorder';
 import { seqLines, type SeqLine } from './readycheck';
-import { ADD_MISSION_PC, HomeCard } from './u1mission';
 import { floorsOf, useTree } from './mapbase';
 import { useRender } from './u7/renders';
 import type { TabId } from '../menu';
@@ -84,18 +83,16 @@ function MeMenu({ user, roleName, logout }: { user: User; roleName: string; logo
 
 const TODAY = () => new Date().toDateString();
 /** 홈(5 판 · 팀장 12/03 12:07 4 · 5번): 윗줄 = proto u1_1 결 유리 알약(로봇 칩 · 로고 · 종 · 나), 바탕 = 고른 로봇이 선 층의 컬러 3D 렌더(없으면 승인 로그인 그림),
- *  왼쪽 아래 = proto 임무 카드(HomeCard · 다음 임무 · 없으면 「임무 추가」), 오른쪽 아래 = 메뉴 다섯 칸(로봇 · 조종 · 지도 · 기록 · 설정) */
+ *  13:30 1번으로 바뀜: 바탕 그림 · 임무 카드 없이 왼쪽 Go2 그림 · 오른쪽 메뉴 다섯 줄(로봇 · 조종 · 지도 · 기록 · 설정) */
 export function PhoneHome({ user, roleName, robots, robot, go, logout, cancel, light }: { user: User; roleName: string; robots: Robot[]; robot?: Robot; go: (t: TabId, id?: string) => void;
   logout?: () => void; cancel?: AbortSignal; light: boolean }) {
   useRt();
-  const [say, setSay] = useState('');
   const ev = useEvents(NONE, cancel, 50), today = ev.items.filter((e) => new Date(e.at).toDateString() === TODAY());
   const n = (s: string) => today.filter((e) => e.severity === s).length;
   const l = robot ? rt.get(robot.id) : null, g = l ? gaitShown(l.state) : null, gName = g ? GAITS.find((x) => x.g === g)?.name : '';
   const st = robot ? botState(robot, user.id) : null;
   const { tree } = useTree(cancel, true), places = mapPlaces(tree);
   const fid = robot ? floorOf(robot) : null, place = places.find((p) => p.floor.id === fid);
-  const bg = useRender(place?.floor.approved_version_id ?? undefined, 'persp');
   const sites = new Set(places.map((p) => p.site.id)).size;
   const cells: { id: TabId; t: string; ic: ReactNode; a: string; b: string; pri?: boolean; to: () => void }[] = [
     { id: 'fleet', t: '로봇', ic: P4I.dog, a: `내 로봇 ${robots.length} 대`, b: '등록 · 연결 확인', to: () => go('fleet') },
@@ -104,24 +101,31 @@ export function PhoneHome({ user, roleName, robots, robot, go, logout, cancel, l
     { id: 'history', t: '기록', ic: P4I.log, a: ev.busy && !ev.items.length ? '' : `오늘 사건 ${today.length}`, b: today.length ? `위험 ${n('ERROR')} · 주의 ${n('WARN')}` : '', to: () => go('history') },
     { id: 'settings', t: '설정', ic: P4I.gear, a: '계정 · 알림', b: '밝기', to: () => go('settings') },
   ];
-  return <section className={`p4 p4-home p5-home${light ? ' L' : ' D'}${bg ? ' p5-hasmap' : ''}`} aria-label="홈" data-p4="home">
-    {bg && <img className="p5-homemap" src={bg} alt="" data-p5-home-map />}
+  // 팀장 12/03 13:30 1번 「홈은 깔끔하게 · 왼쪽 우리 Go2 그림 하나 + 메뉴 단추 다섯만」: 바탕 그림 · 임무 카드 뺌. Go2 = 앱 로봇 탭 조명으로 렌더한 glb 그림(P4_ROBOT · 생성형 아님)
+  //  로봇이 없으면 같은 자리에 빈 충전대 그림(승인 빈 상태 그림 art/empty/robot) · 「로봇 등록」 하나(팀장 2번 · 처음 앱을 연 때)
+  const empty = `${import.meta.env.BASE_URL}art/empty/robot_${light ? 'light' : 'dark'}.webp`;
+  return <section className={`p4 p4-home p5-home p5-plain${light ? ' L' : ' D'}`} aria-label="홈" data-p4="home">
     <div className="p5-top" data-p4-head>
-      {robot && st ? <button type="button" className="p5-gl p5-chip" onClick={() => go('fleet')} aria-label={`${robot.name} · 로봇 바꾸기`} data-p4-switch>
-        <span className="p5-ico"><Ic s={17}>{P4I.dog}</Ic></span><b translate="no">{robot.name}</b>{robot.battery != null && <P4Bat v={robot.battery} />}
-        <span className={`p5-st ${st.dot}`}>{st.text}</span><Ic s={14}><path d="M6 9l6 6 6-6" /></Ic></button> : null}
-      <span className="p5-gl p5-logo"><BrandLogo kind="primary" h={18} lit tone={light ? 'light' : 'dark'} /></span>
+      <span className="p5-logo"><BrandLogo kind="primary" h={18} lit tone={light ? 'light' : 'dark'} /></span>
       <span className="p4-sp" />
       <span className="p5-gl p5-bell p4-bell"><Bell cancel={cancel} face={(k) => <BellFace unread={k} round />} pop={`fh${light ? ' light' : ''}`} /></span>
       <span className="p5-gl p5-mebox"><MeMenu user={user} roleName={roleName} logout={logout} /></span>
     </div>
-    {robot && <div className={`proto pv u1d p5-hcard${light ? ' light' : ''}`}><HomeCard robot={robot.id} add={() => setSay(ADD_MISSION_PC)} /></div>}
-    {say && <span className="p5-gl p5-say" role="status" data-p4-say>{say}</span>}
-    <div className="p5-cells">
-      {cells.map((c) => <button key={c.id} type="button" className={`p5-gl p4-cell p5-cell${c.pri ? ' pri' : ''}`} onClick={c.to} data-p4-cell={c.id}>
-        <span className="p4-cic"><Ic s={19}>{c.ic}</Ic></span><span className="p4-grow" />
-        <b>{c.t}</b><span className="p4-ca">{c.a}</span><span className="p4-cb">{c.b}</span></button>)}
+    <div className="p5-hero" data-p5-hero>
+      {robot && st ? <>
+        <img className="p5-go2" src={P4_ROBOT} alt="" data-p5-go2 />
+        <button type="button" className="p5-who" onClick={() => go('fleet')} aria-label={`${robot.name} · 로봇 바꾸기`} data-p4-switch>
+          <b translate="no">{robot.name}</b><span className={`p4-dot ${st.dot}`} /><span className="p4-mu">{st.text}</span>{robot.battery != null && <P4Bat v={robot.battery} />}</button></>
+        : <>
+        <img className="p5-go2 p5-empty" src={empty} alt="" data-p5-empty />
+        <b className="p5-none-h">{robots.length ? '고른 로봇이 없습니다' : '등록한 로봇이 없습니다'}</b>
+        <button type="button" className="p4-btnp p5-none-b" onClick={() => go('fleet', robots.length ? undefined : 'add')} data-robot-connect><Ic s={16}>{P4I.plus}</Ic>{robots.length ? '로봇 고르기' : '로봇 등록'}</button></>}
     </div>
+    <nav className="p5-menu" aria-label="홈 메뉴">
+      {cells.map((c) => <button key={c.id} type="button" className={`p5-mi${c.pri ? ' pri' : ''}`} onClick={c.to} data-p4-cell={c.id}>
+        <span className="p4-cic"><Ic s={19}>{c.ic}</Ic></span><b>{c.t}</b><span className="p5-mia">{[c.a, c.b].filter(Boolean).join(' · ')}</span>
+        <Ic s={16}><path d="m9 6 6 6-6 6" /></Ic></button>)}
+    </nav>
   </section>;
 }
 
@@ -168,7 +172,10 @@ export function PhonePre({ robot, server, go, again, light }: { robot: Robot; se
   const l = rt.get(robot.id), lines: SeqLine[] = seqLines(robot, server, l.state ?? null, robotKind(robot) === 'sim');
   const first = lines.find((x) => x.state === 'blocked');
   const toDrive = () => go('drive', robot.id);
-  return <section className={`p4 p4-pre${light ? ' L' : ' D'}`} aria-label={`${robot.name} 출발 전 점검`} data-p4="pre">
+  // 배경(팀장 12/03 13:30 2번 「언제 이 화면을 보나」): 출발 직전 = 로봇이 선 층의 실제 3D 렌더(곧 걸을 곳) · 없으면 등록 화면과 같은 무대 바탕
+  const { tree } = useTree(undefined, true), fid = floorOf(robot), here = mapPlaces(tree).find((p) => p.floor.id === fid);
+  const bgUrl = useRender(here?.floor.approved_version_id ?? undefined, 'persp');
+  return <section className={`p4 p4-pre${light ? ' L' : ' D'}${bgUrl ? ' p5-site' : ''}`} aria-label={`${robot.name} 출발 전 점검`} data-p4="pre" style={bgUrl ? { ['--p5-site' as string]: `url(${bgUrl})` } : undefined}>
     <P4Head back={() => go('home')} title={<h1><span translate="no">{robot.name}</span> 출발 전 점검</h1>} right={<span className="p4-mu p4-small b">{hm(at)} 점검</span>} />
     <div className="p4-body p4-split">
       <div className="p4-pl">
