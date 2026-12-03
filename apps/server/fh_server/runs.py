@@ -935,6 +935,14 @@ def snapshot(factory, org_id, rid, identifier):
                         progress=run.progress, wait_reason=run.wait_reason, fail_code=run.fail_code)
 
 
+def scheduled_run(factory, org_id, identifier):
+    """True when a schedule slot started this run under a server RUN lease (scheduler.relink resumes only those)."""
+    from .models import ScheduleSlot
+    with factory() as db:
+        return db.scalar(select(ScheduleSlot.id).where(ScheduleSlot.org_id == org_id,
+                                                       ScheduleSlot.run_id == UUID(str(identifier)))) is not None
+
+
 def run_route(factory, org_id, rid, identifier):
     """The stored plan's waypoint points for one run (the agent plans no path points to share).
     None when the run or its plan is not stored."""

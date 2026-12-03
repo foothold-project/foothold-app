@@ -3873,8 +3873,12 @@ class Realtime:
                 # Direct-agent runs are observations, never server-owned RUN leases.
                 # Server reconnection alone must not fabricate a PAUSED transition.
                 self.runs[rid] = persisted
+                from .runs import scheduled_run
+                scheduled = bool(peer.simulation and run and run['run_id'] == persisted['run_id']
+                                 and await self.read(scheduled_run, self.factory, self.settings.org_id, persisted['run_id']))
                 # Codex 1203p 반려 2: 사람이 쥔 조종권 (keep) 을 RUN 으로 덮지 않는다 · 조종권이 비어 있을 때만 다시 잡는다
-                if (fresh_reference and peer.simulation and not keep and not fell and r.holder is None and r.transfer is None
+                # 예약 칸의 run 만 (scheduler.relink 가 이어 감). 에이전트가 스스로 시작한 run 은 관찰일 뿐 서버 RUN 조종권을 짓지 않는다.
+                if (fresh_reference and peer.simulation and scheduled and not keep and not fell and r.holder is None and r.transfer is None
                         and run and run['run_id'] == persisted['run_id']
                         and run['status'] not in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED')
                         and persisted['status'] not in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED')):
