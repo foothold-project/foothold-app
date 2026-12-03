@@ -9,6 +9,7 @@ import { rt, useRt } from '../rt';
 import { linkCuts } from '../linklog';
 import { qrGraphic } from './u2/wifi-step';
 import { Pager, perWith } from './pageturn';
+import { pcInstall, usePcInstall, type PcInstall } from '../pcinstall';
 
 /** 무대가 세로로 늘면(stage.ts stageGrow · 16:10 · 4:3) 아래 끝(1056)에 붙은 칸은 그만큼 길게, 그 안 목록은 늘어난 높이에 드는 줄만큼 한 쪽 줄 수를 늘림. 16:9 는 시안 값 그대로 */
 export const grow = (px: number) => `${px + stageGrow()}px`;
@@ -385,6 +386,13 @@ const mb = (n: number) => `${(n / 1048576).toFixed(n >= 104857600 ? 0 : 1)} MB`;
 const mmdd = (iso: string) => { const d = new Date(iso); return `${two(d.getMonth() + 1)}/${two(d.getDate())}`; };
 const appLine = (a?: AppDownload) => (a?.available ? [a.version, a.built_at && mmdd(a.built_at), a.size != null && mb(a.size)].filter(Boolean).join(' · ') : '');
 const NO_FILE = '서버에 설치 파일이 아직 없습니다';
+/** 「이 PC 에 설치」 줄 아래 까닭 한 줄(지금 브라우저 상태) */
+export const PC_INSTALL: Record<PcInstall, string> = {
+  ready: '설치 파일 없이 이 브라우저가 지금 웹을 앱 창으로 설치합니다',
+  app: '지금 이 창이 설치된 앱입니다',
+  done: '설치했습니다. 바탕화면 · 시작 메뉴의 FOOTHOLD 로 여세요',
+  none: '이 브라우저가 설치를 주지 않습니다. 이미 설치했거나 Chrome · Edge 가 아닌 경우입니다',
+};
 /** 서버 답이 계약 꼴(apps 목록)이 아니면 받지 않은 것으로(옛 · 다른 서버) */
 const sysShape = (v: SystemInfo | undefined): SystemInfo | undefined => (v && Array.isArray(v.apps) ? { ...v, robots: Array.isArray(v.robots) ? v.robots : [] } : undefined);
 export function System({ cancel }: { cancel?: AbortSignal }) {
@@ -398,7 +406,8 @@ export function System({ cancel }: { cancel?: AbortSignal }) {
   const robots = info.v?.robots ?? [], [pg, setPg] = useState(0), at = Math.min(pg, Math.max(0, Math.ceil(robots.length / FW_PER) - 1));
   const web = import.meta.env.FH_WEB_COMMIT as string | undefined, built = import.meta.env.FH_WEB_BUILT as string | undefined;
   const agent = robots.map((r) => r.agent_version).filter((v): v is string => !!v).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))[0];
-  const none = <span className="mu2" data-none>받기 전</span>;   // 아직 알려 오지 않은 값 = 회색 「받기 전」(팀장 빈 칸 규칙 11/30 21:32 · 「없음」 금지)
+  const pwa = usePcInstall();
+  const none = <span className="mu2" data-none>받기 전</span>;   // 아직 알려 오지 않은 값 = 회색 「받기 전」(팀장 빈 칸 규칙 11/30 21:32 · 「없음」 금지). 값만 translate="no" 로 감싸 「받기 전」 은 영어 판에서 바뀜(FIX-LIST 다듬기 38)
   return <>
   <div className="hd"><span className="ttl">시스템</span><p>이 앱과 로봇의 판, 앱 설치 파일</p></div>
   {!gone && <div className="pane" style={{left:"368px",top:"160px",width:"1000px",height:"440px"}} aria-label="앱 내려받기" data-u9-system>
@@ -414,25 +423,26 @@ export function System({ cancel }: { cancel?: AbortSignal }) {
         : <button type="button" className="btns sb" disabled>{DL_IC}APK 받기</button>}</span></div>
     <div className="b5-app" data-app="pc">
       <span className="av2" style={{width:"132px",height:"132px",borderRadius:"14px"}}>{MON(46)}</span>
-      <div className="t"><b>{MON(22)}PC 앱 · 설치 파일</b>
+      <div className="t"><b>{MON(22)}{pc?.available ? 'PC 앱 · 설치 파일' : 'PC 앱 · 이 PC 에 설치'}</b>
         <small>관제 PC 에 설치하면 브라우저 창 없이 앱 창 하나로 열립니다. 바탕화면 아이콘이 생기고 이 서버로 바로 들어옵니다</small>
-        <small data-why={!pc?.available || undefined}>{pc ? (pc.available ? `${pc.filename} · ${appLine(pc)}` : NO_FILE) : ''}</small></div>
+        <small data-why={!pc?.available || undefined} data-pc-install={pc?.available ? undefined : pwa}>{pc?.available ? `${pc.filename} · ${appLine(pc)}` : PC_INSTALL[pwa]}</small></div>
+      {/* 설치 파일(Windows · Ubuntu)은 앱 완성 뒤(팀장 12/03 12:22). 그 전에는 (가) 「이 PC 에 설치」 = 지금 웹을 앱 창으로(12/02 16:38 · FIX-LIST 다듬기 39) */}
       <span className="act">{pc?.available ? <a className="btnp sb" href="/api/v1/system/apps/pc" download={pc.filename ?? undefined} data-u9-dl="pc">{DL_IC}설치 파일 받기</a>
-        : <button type="button" className="btnp sb" disabled>{DL_IC}설치 파일 받기</button>}</span></div>
+        : <button type="button" className="btnp sb" disabled={pwa !== 'ready'} onClick={() => void pcInstall()} data-u9-install="pc">{MON(16)}이 PC 에 설치</button>}</span></div>
   </div>}
   <div className="pane" style={{left:gone ? "368px" : "1392px",top:"160px",width:"504px",height:gone ? "auto" : "440px"}} aria-label="이 앱" data-u9-versions>
     <div className="ph"><span className="ttl">이 앱</span></div>
-    <div className="rw"><div>관제 앱 (웹) · 이 화면</div><span className="r" style={{marginLeft:"auto",fontSize:"14px"}} data-v="web" translate="no">{web ? [web, built && mmdd(built)].filter(Boolean).join(' · ') : none}</span></div>
-    {!gone && <><div className="rw"><div>서버</div><span className="r" style={{marginLeft:"auto",fontSize:"14px"}} data-v="server" translate="no">{info.v?.server_version ? info.v.server_version.slice(0, 8) : info.v ? none : ''}</span></div>
-    <div className="rw"><div>모바일 앱 최신 판</div><span className="r" style={{marginLeft:"auto",fontSize:"14px"}} data-v="mobile" translate="no">{mobile?.available ? [mobile.version, mobile.built_at && mmdd(mobile.built_at)].filter(Boolean).join(' · ') : info.v ? none : ''}</span></div>
-    <div className="rw"><div>로봇 쪽 FOOTHOLD 최신 판</div><span className="r" style={{marginLeft:"auto",fontSize:"14px"}} data-v="agent" translate="no">{agent ?? (info.v ? none : '')}</span></div></>}
+    <div className="rw"><div>관제 앱 (웹) · 이 화면</div><span className="r" style={{marginLeft:"auto",fontSize:"14px"}} data-v="web">{web ? <span translate="no">{[web, built && mmdd(built)].filter(Boolean).join(' · ')}</span> : none}</span></div>
+    {!gone && <><div className="rw"><div>서버</div><span className="r" style={{marginLeft:"auto",fontSize:"14px"}} data-v="server">{info.v?.server_version ? <span translate="no">{info.v.server_version.slice(0, 8)}</span> : info.v ? none : ''}</span></div>
+    <div className="rw"><div>모바일 앱 최신 판</div><span className="r" style={{marginLeft:"auto",fontSize:"14px"}} data-v="mobile">{mobile?.available ? <span translate="no">{[mobile.version, mobile.built_at && mmdd(mobile.built_at)].filter(Boolean).join(' · ')}</span> : info.v ? none : ''}</span></div>
+    <div className="rw"><div>로봇 쪽 FOOTHOLD 최신 판</div><span className="r" style={{marginLeft:"auto",fontSize:"14px"}} data-v="agent">{agent ? <span translate="no">{agent}</span> : info.v ? none : ''}</span></div></>}
   </div>
   {!gone && <div className="pane" style={{left:"368px",top:"624px",width:"1528px",height:grow(432)}} aria-label="실기 로봇 펌웨어" data-u9-fw>
     <div className="ph"><span className="ttl">실기 로봇 펌웨어</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><Pager n={robots.length} per={FW_PER} at={at} go={setPg} /></span></div>
     {robots.length > 0 && <table className="b5-tbl b5-fw"><thead><tr><th>로봇</th><th>기종</th><th>펌웨어</th><th>로봇 쪽 FOOTHOLD 판</th><th>마지막 확인</th></tr></thead>
       <tbody>{robots.slice(at * FW_PER, at * FW_PER + FW_PER).map((r) => <tr key={r.robot_id} data-fw={r.robot_id}>
-        <td><b translate="no">{r.name}</b></td><td className="v mu" translate="no">{r.robot_model ?? none}</td><td className="v" translate="no">{r.firmware ?? none}</td>
-        <td className="v" translate="no">{r.agent_version ?? none}</td><td className="v mu">{r.seen_at ? when(r.seen_at, true) : none}</td></tr>)}</tbody></table>}
+        <td><b translate="no">{r.name}</b></td><td className="v mu">{r.robot_model ? <span translate="no">{r.robot_model}</span> : none}</td><td className="v">{r.firmware ? <span translate="no">{r.firmware}</span> : none}</td>
+        <td className="v">{r.agent_version ? <span translate="no">{r.agent_version}</span> : none}</td><td className="v mu">{r.seen_at ? when(r.seen_at, true) : none}</td></tr>)}</tbody></table>}
     {info.v && robots.length > 0 && <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"14px"}}>로봇 연결 프로그램이 서버에 붙을 때 알려 주는 값입니다. 서버를 다시 켠 뒤 아직 붙지 않은 로봇은 「받기 전」 으로 보입니다.</p>}
   </div>}</>;
 }

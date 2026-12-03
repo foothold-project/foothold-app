@@ -6,6 +6,7 @@ export const EN_PAIR_STATUS: Record<string, string> = { '연결 중': 'Connectin
 /** 지도 이름 사전(현장 · 건물 · 층, 서버 값). 지도 탭 mapName 과 화면 글 사전 EN 이 같이 씀(영어 설정에서 지도 이름이 한글로 남지 않게 · 팀장 11/30 02:43 M17) */
 export const EN_MAP: Record<string, string> = {
   '큰 공장': 'Large Factory',
+  '테스트': 'Test',   // 사용자가 만든 시험 지도 이름(영어 판에서 한글로 남음 · FIX-LIST 다듬기 38 · S56)
   '지하 공동구': 'Utility Tunnel',
   '해외 플랜트': 'Overseas Plant',
   '장애물 경기장': 'Obstacle Arena',
@@ -42,6 +43,8 @@ export const EN_MAP: Record<string, string> = {
 };
 export const EN: Record<string, string> = {
   ...EN_MAP,
+  // 혼잡 시간 기본 이름(서버 shift.py 정본 busy_hours): 영어 판에서 한글로 남음(FIX-LIST 다듬기 38 · S56)
+  '아침 교대': 'Morning shift change', '출근 집중': 'Morning rush', '점심 집중': 'Lunch rush', '저녁 교대': 'Evening shift change',
   // 빈 칸 문구 정리 12/02(팀장 11/30 21:32 규칙 · 「없음」 대신 할 일 · 출처 · 0 숫자)
   "서버 위치 받기 전": "Server location not yet received",
   "서버의 깊이 그림이 꺼져 있습니다": "Depth picture is off on the server",
@@ -136,6 +139,12 @@ export const EN: Record<string, string> = {
   "서버에 설치 파일이 아직 없습니다": "No installer on the server yet",
   "APK 받기": "Get APK",
   "PC 앱 · 설치 파일": "PC app · installer",
+  // 「이 PC 에 설치」(FIX-LIST 다듬기 39 · S69)
+  "PC 앱 · 이 PC 에 설치": "PC app · install on this PC", "이 PC 에 설치": "Install on this PC",
+  "설치 파일 없이 이 브라우저가 지금 웹을 앱 창으로 설치합니다": "This browser installs the web app as its own window, no installer needed",
+  "지금 이 창이 설치된 앱입니다": "This window is the installed app",
+  "설치했습니다. 바탕화면 · 시작 메뉴의 FOOTHOLD 로 여세요": "Installed. Open FOOTHOLD from the desktop or Start menu",
+  "이 브라우저가 설치를 주지 않습니다. 이미 설치했거나 Chrome · Edge 가 아닌 경우입니다": "This browser does not offer install. It is already installed, or this is not Chrome or Edge",
   "관제 PC 에 설치하면 브라우저 창 없이 앱 창 하나로 열립니다. 바탕화면 아이콘이 생기고 이 서버로 바로 들어옵니다": "Installed on the control PC it opens in its own app window, with a desktop icon that goes straight to this server",
   "이 앱": "This app",
   "관제 앱 (웹) · 이 화면": "Control app (web) · this screen",
