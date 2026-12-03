@@ -258,7 +258,8 @@ def test_close_stop_yields_to_held_remote():
     assert emergency.calls == []
 
 
-def test_output_fault_stop_still_overrides_held_remote():
+def test_output_fault_stop_yields_to_held_remote():
+    # 12/03 18:56: 출력 고장 정지도 손에 쥔 리모컨을 덮지 않는다 (막대가 호출 도중에 잡힘)
     now, sink, normal, emergency, session, client, _, frame = drive_rig()
     frame('cmd', seq=1, lease_id='fake-lease', axes=[1.5, 0., 0.])
     def broken(*args):
@@ -271,12 +272,10 @@ def test_output_fault_stop_still_overrides_held_remote():
     with pytest.raises(Exception):
         sink.drain()
     assert sink.error is not None
-    assert emergency.calls == [('Move', ZERO), ('StopMove', ())]
     for seq in range(101, 104):
         _remote_moving(now, session, seq)
         sink.check_watchdog()
-    assert emergency.calls.count(('StopMove', ())) == 4
-    assert all(args == ZERO for method, args in emergency.calls if method == 'Move')
+    assert emergency.calls == []
 
 
 def test_absent_remote_field_preserves_drive_and_wrong_robot_cannot_claim_remote():

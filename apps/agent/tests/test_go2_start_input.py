@@ -380,8 +380,13 @@ def test_app_stop_under_start_sends_runner_stop_over_handset_until_unlock(tmp_pa
         now.value += .05
         sink.drain()
     runner.serve()
-    assert runner.stops and set(runner.stops) == {1}, '앱 STOP 은 실행기 정지 묶음으로 계속 나간다'
-    # 리모컨 막대를 놓아도 풀리지 않는다 (해제는 앱 잠금 풀기만)
+    if handset:
+        # 팀장 12/03 18:56: 리모컨이 쓰이는 동안 에이전트 정지 묶음은 몸에 닿지 않는다. 잠금은 남는다.
+        assert 1 not in runner.stops, '리모컨을 쥔 동안 정지 묶음 없음'
+        assert sink.latched
+    else:
+        assert runner.stops and set(runner.stops) == {1}, '앱 STOP 은 실행기 정지 묶음으로 계속 나간다'
+    # 리모컨 막대를 놓으면 정지 묶음이 다시 나가고, 풀리지 않는다 (해제는 앱 잠금 풀기만)
     sink.remote = None
     runner.stops.clear()
     for _ in range(3):

@@ -329,8 +329,9 @@ class Go2Sink:
         # Caller owns the memory lock. 손 리모컨이 몸을 쥐고 있으면 어느 정지 길 (일반 · 비상 · 풀어 주기 · 닫힘) 도
         # StopMove · Move(0) 를 내지 않는다 (팀장 11/30 23:15 · 12/01 00:09 · Go2 X 12/03 18:13 링크 끊김 뒤 되풀이).
         # ① 막대 · 키 활동 중 ② 리모컨 활동 (막대 · 순정 동작 상태) 이 앱의 마지막 움직임보다 뒤이고 그 뒤 REMOTE_BODY_S
-        # 안에 몸이 움직이는 중 (리모컨이 남긴 움직임). 출력 고장 (_fail) 정지만 지금처럼 리모컨도 덮는다.
-        if self.remote is None or self.error is not None:
+        # 안에 몸이 움직이는 중 (리모컨이 남긴 움직임). 켜짐 · 승인 회수 · 신원 · 입력 끊김 · 출력 고장 · 닫힘 · 사람 STOP
+        # 어느 잠금이든 같다 (팀장 12/03 18:56 「어느 모드 · 어느 잠금에서도 리모컨이 이긴다」). 리모컨이 안 쓰이면 지금 규칙.
+        if self.remote is None:
             return False
         if self.remote.snapshot(include_state=False)[0] is True:
             return True
@@ -1157,7 +1158,9 @@ class Go2Sink:
             self._runner_release_until = None
             # 결정과 보냄을 한 잠금 안에서 (Codex r5 P2 · H2 와 같음): 잠시 멈춘 비상 작업자가 그 사이의 잠금 풀기
             # 뒤에 옛 정지를 보내 실행기를 다시 잠그지 않게. UDP 한 묶음이라 막히지 않는다.
-            self.runner.stop(True, self._runner_stop_id)
+            # 리모컨이 쓰이는 동안은 보내지 않는다 (팀장 12/03 18:56): 실행기 잠금은 끈적하고, 손을 떼면 다음 길이 보낸다.
+            if not self._hand_yield():
+                self.runner.stop(True, self._runner_stop_id)
 
     def _runner_sync(self):
         """순정 중 (START 표시 파일 없음) 실행기 정지 잠금 맞추기 (Codex r3 P1 #1 · #2): 속도는 보내지 않고 정지 묶음 ·
@@ -1194,7 +1197,8 @@ class Go2Sink:
                     self._runner_stopping = True
                     self._runner_stop_id = max(self._runner_stop_id + 1, time.monotonic_ns())
                 self._runner_release_until = None
-                self.runner.stop(True, self._runner_stop_id)
+                if not self._hand_yield():   # 리모컨이 쓰이는 동안 drain 마다 정지 묶음을 내지 않는다 (12/03 18:56)
+                    self.runner.stop(True, self._runner_stop_id)
             elif self._runner_stopping:   # 잠금 풀기 직후
                 self._runner_stopping = False
                 self._runner_release_until = now + RUNNER_RELEASE_S

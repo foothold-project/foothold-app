@@ -944,7 +944,8 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
     // drives START) does not withdraw a remote gait change (팀장 15:29: Classic came back as Sport). A STOP
     // accepted during the handover still does.
     if (!state.app_stop) gait_under_stop_ = false;
-    if ((state.app_stop_pressed || (state.app_stop && !gait_under_stop_)) && gait_ != Gait::none && !fall_recovery_) {
+    if ((state.app_stop_pressed || (state.app_stop && !gait_under_stop_)) && gait_ != Gait::none && !fall_recovery_ &&
+        !gait_by_remote_) {
         gait_ = Gait::none;
         observer_.event(now, Event::gait_cancelled);
     }
@@ -1212,6 +1213,7 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
         } else if (handover_key) {
             gait_ = pressed(keys, left_button) ? Gait::free_walk : Gait::classic;
             gait_under_stop_ = state.app_stop && !state.app_stop_pressed;
+            gait_by_remote_ = !state.app_key;
             // Every factory gait change START begins is reported with its target and who pressed it (app-lx
             // 11/30 23:56): the result follows as FACTORY_GAIT, FACTORY_GAIT_FAILED or GAIT_CANCELLED.
             const bool classic = gait_ == Gait::classic;

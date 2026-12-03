@@ -191,7 +191,7 @@ def test_runner_lock_during_remote_walk_sends_no_stop():
     assert sink._runner_relatched and sink._operator_stop and sink.latched
     assert stops(normal, emergency) == 0
     assert not any(m == 'Move' for m, _ in normal.calls + emergency.calls)
-    assert sink.runner.stops and all(sink.runner.stops)   # 실행기 쪽 정지 묶음 (앱 쪽 출력) 은 그대로
+    assert True not in sink.runner.stops   # 리모컨이 쓰이는 동안 실행기 정지 묶음도 drain 마다 내지 않음 (12/03 18:56)
 
 
 def test_runner_lock_without_app_motion_sends_nothing_to_body():
@@ -226,3 +226,130 @@ def test_app_stop_without_remote_still_stops_both_lanes():
     now, sink, normal, emergency, session, client, measured, frame = rig()
     drive_then_stop(now, sink, normal, emergency, frame)   # 안에서 두 길 StopMove 를 본다
     assert ('Move', ZERO) in normal.calls and ('Move', ZERO) in emergency.calls
+
+
+# ---------------------------------------------------------------- 모든 정지 길 (팀장 12/03 18:56)
+
+def test_input_gap_and_watchdog_stop_yield_to_remote():
+    """입력 끊김 (서버 침묵) · 감시 정지도 리모컨이 쓰이는 동안 몸에 닿지 않는다."""
+    now, sink, normal, emergency, session, client, measured, frame = rig()
+    frame('cmd', seq=1, lease_id='fake-lease', axes=[1.5, 0., 0.])
+    now.value += .05
+    sink.drain()
+    normal.calls.clear(); emergency.calls.clear()
+    for seq in range(100, 130):   # 서버 입력 없음 (0.3 s 넘음) · 리모컨이 걷게 함
+        remote_tick(now, session, client, seq, stick=True)
+        sink.drain(); sink.check_watchdog()
+    assert stops(normal, emergency) == 0
+    assert not any(m == 'Move' and a == ZERO for m, a in normal.calls + emergency.calls)
+
+
+def test_output_fault_stop_yields_to_remote():
+    now, sink, normal, emergency, session, client, measured, frame = rig()
+    remote_tick(now, session, client, 100, stick=True)
+    normal.calls.clear(); emergency.calls.clear()
+    sink._fail(RuntimeError('fake'))
+    for seq in range(101, 110):
+        remote_tick(now, session, client, seq, stick=True, consume=False)   # 고장 뒤 세션 apply 는 막힘
+        sink.check_watchdog()
+    assert stops(normal, emergency) == 0 and sink.error is not None
+
+
+def test_startup_lock_yields_to_remote():
+    """켜짐 잠금: 출력이 처음 뜰 때 리모컨이 쓰이는 중이면 기동 정지도 몸에 보내지 않는다."""
+    from foothold_agent.go2_direct.feedback import Feedback
+    from foothold_agent.go2_direct.sink import Go2Sink
+    from test_go2_direct import Clock, FakeSport
+    now, normal, emergency = Clock(), FakeSport(), FakeSport()
+    sink = Go2Sink(normal, emergency, now=now, offline_test_mode=True, phone_watchdog=True)
+    feedback = Feedback('1234-5678', now=now)
+    feedback.sink = sink
+    sink.posture_feedback = feedback.posture_snapshot
+    sink.select_source('server')
+    for seq in range(1, 20):
+        now.value += .1
+        msg = low(seq); msg.wireless_remote = packet(keys=1 << 5)   # L2+A 같은 키 조합
+        feedback.lowstate(msg)
+        feedback.sportmodestate(sport(seq, velocity=(0., 0., 0.), error_code=1002))
+        sink.drain(); sink.check_watchdog()
+    assert sink.latched and stops(normal, emergency) == 0
+    assert normal.calls == emergency.calls == []
+
+
+def _setup_rig_with_remote():
+    from test_setup_pairing import rig as setup_rig
+    gate, session, client, inputs, wall, clock, nic_ok, made, activate = setup_rig()
+    session.receive({'t': 'field_approval', 'expires_at': 1100})
+    activate()
+    return gate, session, client, inputs, wall, clock, nic_ok, made
+
+
+def _hold_remote(inputs, seq):
+    msg = low(seq); msg.wireless_remote = packet(ly=.8)
+    inputs.lowstate(msg); inputs.sportmodestate(sport(seq, velocity=(.4, 0., 0.)))
+
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize('reason', ['expiry', 'revoke', 'nic', 'serial', 'link-lost'])
+def test_approval_and_identity_revocation_yield_to_remote(reason):
+    """승인 만료 · 회수 · 네트워크 카드 · 신원 바뀜 · 링크 끊김으로 관문이 닫혀도 리모컨이 쓰이는 동안 정지 RPC 0."""
+    from foothold_agent.link.session import MotionCommand
+    gate, session, client, inputs, wall, clock, nic_ok, made = _setup_rig_with_remote()
+    _hold_remote(inputs, 2)
+    before = [len(x.calls) for x in made[0]]
+    if reason == 'expiry': wall.value = 1100
+    elif reason == 'revoke': session.receive({'t': 'field_approval', 'expires_at': None})
+    elif reason == 'nic': nic_ok[0] = False
+    elif reason == 'serial': inputs.lowstate(low(3, sn=(9876, 5432)))
+    else: session.link_lost = True
+    gate.apply(MotionCommand(velocity=(1.5, 0, 0)))
+    assert gate.active is None and session.core.latch
+    new = [x.calls[n:] for x, n in zip(made[0], before)]
+    assert all(('StopMove', ()) not in c and ('Move', (0, 0, 0)) not in c for c in new), new
+
+
+@pytest.mark.parametrize('reason', ['expiry', 'serial'])
+def test_revocation_without_remote_keeps_current_stop(reason):
+    """리모컨이 안 쓰이면 지금 규칙 그대로 (승인 만료 · 신원 바뀜은 Move(0) + StopMove)."""
+    from foothold_agent.link.session import MotionCommand
+    gate, session, client, inputs, wall, clock, nic_ok, made = _setup_rig_with_remote()
+    if reason == 'expiry': wall.value = 1100
+    else: inputs.lowstate(low(3, sn=(9876, 5432)))
+    gate.apply(MotionCommand(velocity=(1.5, 0, 0)))
+    assert made[0][1].calls[-2:] == [('Move', (0, 0, 0)), ('StopMove', ())]
+
+
+def test_runner_lock_then_factory_l2a_presses_reach_body_without_agent_stop():
+    """18:11 재현: 저수준에서 리모컨 start+좌 로 순정에 넘긴 뒤 (실행기 잠김 · GO2_RUNNER_LOCKED) 리모컨 L2+A 를 누르는
+    동안 에이전트가 StopMove · Move(0) 와 실행기 정지 묶음을 끼워 넣지 않는다 (옛 판: L2+A 세 번 튕김)."""
+    now, sink, normal, emergency, session, client, _, frame = rig()
+    sink.runner = LockedRunner()
+    sink.drain()
+    assert sink._runner_relatched
+    normal.calls.clear(); emergency.calls.clear(); sink.runner.stops.clear()
+    seq = 100
+    for press in range(4):   # L2+A 네 번 (누름 0.3 s · 놓음 0.3 s), 몸은 서서 멈춤 (1002) · 엎드리는 중
+        for i in range(6):
+            now.value += .1
+            msg = low(seq); msg.wireless_remote = packet(keys=(1 << 5) | (1 << 8)) if i < 3 else packet()
+            session.feedback.lowstate(msg)
+            session.feedback.sportmodestate(sport(seq, velocity=(0., 0., 0.), error_code=1002))
+            session.feedback.consume(client); seq += 1
+            sink.drain(); sink.check_watchdog()
+    assert stops(normal, emergency) == 0
+    assert not any(m == 'Move' for m, _ in normal.calls + emergency.calls)
+
+
+def test_runner_stop_packets_resume_after_remote_release():
+    """손을 떼면 (활동 · 몸 움직임 끝) 실행기 정지 묶음은 다시 나간다 (잠금은 그대로)."""
+    now, sink, normal, emergency, session, client, _, frame = rig()
+    sink.runner = LockedRunner()
+    sink.drain()
+    for seq in range(100, 105):
+        remote_tick(now, session, client, seq, stick=True); sink.drain()
+    sink.runner.stops.clear()
+    for seq in range(105, 140):   # 놓고 3.5 s 서 있음
+        remote_tick(now, session, client, seq, stick=False, moving=False); sink.drain()
+    assert True in sink.runner.stops
