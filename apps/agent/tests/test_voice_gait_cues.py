@@ -75,6 +75,17 @@ def test_switch_is_spoken_when_the_chip_settles_not_when_asked(tmp_path):
     assert said(played) == ['gait-start']             # 한 번만
 
 
+def test_gait_cue_settles_in_half_a_second(tmp_path):
+    # 팀장 12/03 15:54: 걸음 모드 말 판정 시간 1.5 → 0.5 초. 칩이 0.5 초 머물면 곧 말한다.
+    assert GAIT_SETTLE_S == 0.5
+    r, played, run = rig(tmp_path)
+    run(3, 'classic')
+    run(0.4, 'sport', ('g1', 'SUCCEEDED', 'OK'))
+    assert said(played) == []
+    run(0.2, 'sport', ('g1', 'SUCCEEDED', 'OK'))      # 바뀐 지 0.6 초
+    assert said(played) == ['gait-sport']
+
+
 @pytest.mark.parametrize('status,code', [('REJECTED', 'GAIT_MOVING'), ('REJECTED', 'GAIT_NOT_READY'),
                                          ('FAILED', 'GAIT_TIMEOUT'), ('FAILED', 'GAIT_SDK_ERROR')])
 def test_refused_or_failed_switch_says_mode_kept(tmp_path, status, code):
@@ -88,9 +99,9 @@ def test_refused_or_failed_switch_says_mode_kept(tmp_path, status, code):
 def test_rapid_switches_say_only_the_mode_that_stays(tmp_path):
     r, played, run = rig(tmp_path)
     run(3, 'classic')
-    run(0.5, 'sport', ('g1', 'SUCCEEDED', 'OK'))      # 곧바로 다시 바꿈
+    run(0.3, 'sport', ('g1', 'SUCCEEDED', 'OK'))      # 곧바로 다시 바꿈 (GAIT_SETTLE_S 0.5 안)
     run(0.5, None, ('g2', 'RUNNING', 'RUNNER_SENT'))
-    run(0.5, 'start', ('g2', 'SUCCEEDED', 'OK'))
+    run(0.3, 'start', ('g2', 'SUCCEEDED', 'OK'))
     run(0.5, None, ('g3', 'RUNNING', 'RUNNER_SENT'))
     run(4, 'ame2', ('g3', 'SUCCEEDED', 'OK'))
     assert said(played) == ['gait-ame2']
