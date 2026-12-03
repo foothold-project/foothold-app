@@ -32,7 +32,7 @@ import { GAIT_MEASURED, GAIT_TABLE, Guess, SimMeasured, busyOverlaps, roughEst, 
 import type { Rehearse as AtMap } from './keep';
 import { MissionPlan } from './missionsu6plan';
 import { Rehearse, Result, rehearsalSims } from './missionsu6run';
-import { Code, DayRehearse, FollowChip, MapCard, MapPick, PreSide, RobotTags, TimeGrid, codeOf, gapAt, groupSame, nameIn, minOf, minText, roughMin, spotOf, tailOf, textPx, fitText, unstack, withSpot, type MapCount } from './missionsu6b4';
+import { ChipBoxes, Code, DayRehearse, dotBoxes, FollowChip, MapCard, MapPick, PreSide, RobotTags, TimeGrid, codeOf, gapAt, groupSame, nameIn, minOf, minText, roughMin, spotOf, tailOf, textPx, fitText, unstack, withSpot, type MapCount } from './missionsu6b4';
 import { has3D, MissionMap3D, route3, RouteView, useRouteView, viewPx, type Cam3, type Proj } from './missionsu6map3d';
 import { useTheme } from '../theme';
 import { en as toEnglish, useLang } from '../lang';
@@ -237,7 +237,7 @@ export { Pager };
 export const dist = (m: number) => (m >= 1000 ? [(m / 1000).toFixed(2), 'km'] : [String(Math.round(m)), 'm']);
 
 /** 경로 지도(시안 .map 의 .stage 자리): 서버 승인 판 위에 경로 · 지점 번호 · 접근 금지 구역 · 겹침. 사진 그림 자리에 실제 지도를 그린다 */
-export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, still, hide, top, viewControls, tags, cam3, cam, bare, jobs }: { /** 카메라만(편집 지도 보기 v3k 뒤 2m · 로봇 시야): 지점 그림은 편집 그대로 */ cam?: Cam3; /** 할 일 이름 · 단계(지도 번호 칩: 할 일 지점만) */ jobs?: Record<string, Mission>; x?: Scenario; route: Route; rehearse?: boolean; children?: ReactNode;
+export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, still, hide, top, viewControls, tags, cam3, cam, bare, jobs, keep }: { /** 지점 이름표가 피할 자리(로봇 점 · 같은 화면 px) */ keep?: (rv: Route) => { x: number; y: number; w: number; h: number }[]; /** 카메라만(편집 지도 보기 v3k 뒤 2m · 로봇 시야): 지점 그림은 편집 그대로 */ cam?: Cam3; /** 할 일 이름 · 단계(지도 번호 칩: 할 일 지점만) */ jobs?: Record<string, Mission>; x?: Scenario; route: Route; rehearse?: boolean; children?: ReactNode;
   /** B4 임무 탭 첫 화면 카메라(위에서 본 · 기운 · 따라가기) */ cam3?: Cam3; /** 고른 임무 경로 · 번호를 그리지 않음(하루 모의 실행: 겹이 오늘 임무 길을 모두 그림) */ bare?: boolean;
   /** 칸 오른쪽 위에 층 칩이 있음(임무 탭 첫 화면): 3D 「전체 보기」 칩을 그 밑으로 */ tags?: boolean;
   /** 만들기 지도 보기의 조작 안내(시안 u6_5 아래 안내 줄 · W191: 시안에 없는 2D/3D 전환 · 처음 시점 단추는 뺌) */ viewControls?: boolean;
@@ -292,13 +292,16 @@ export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, st
   const chipDy = (rv: Route) => { const r = rv.r, named = rv.on.filter(({ w }) => isStop(w, jobs ?? {})), at = named.map(({ w }) => rv.px(w));
     const host = named.map((_, k) => { const j = at.findIndex((q, m) => m < k && Math.hypot(q[0] - at[k][0], q[1] - at[k][1]) < r * 0.8); return j; });
     const heads = named.map((_, k) => k).filter((k) => host[k] < 0), nos = new Map(heads.map((k) => [k, named.map((_, m) => m).filter((m) => m === k || host[m] === k).map((m) => m + 1)]));
-    const dys = unstack(heads.map((k) => { const [a, b] = at[k], cw = chipW(plainName(named[k].w.name) || '지점 00', r) + (nos.get(k)!.length - 1) * r * 1.1; return { x: a - cw / 2, y: b - r * 3.1, w: cw, h: r * 1.9 }; }),
-      [0, r * 4.3, -r * 2.2, r * 6.5, -r * 4.4, r * 8.7, -r * 6.6], true);
+    const base = heads.map((k) => { const [a, b] = at[k], cw = chipW(plainName(named[k].w.name) || '지점 00', r) + (nos.get(k)!.length - 1) * r * 1.1; return { x: a - cw / 2, y: b - r * 3.1, w: cw, h: r * 1.9 }; });
+    const dys = unstack(base, [0, r * 4.3, -r * 2.2, r * 6.5, -r * 4.4, r * 8.7, -r * 6.6], true, keep?.(rv) ?? []);
     const out = new Map<number, { dy: number; nos: number[] } | null>(named.map(({ i }) => [i, null]));
-    heads.forEach((k, h) => { if (!Number.isNaN(dys[h])) out.set(named[k].i, { dy: dys[h], nos: nos.get(k)! }); });
-    return out; };
+    const boxes: typeof base = [];   // 그린 지점 이름표 자리: 로봇 이름표(RobotTags)가 비켜 놓음
+    heads.forEach((k, h) => { if (!Number.isNaN(dys[h])) { out.set(named[k].i, { dy: dys[h], nos: nos.get(k)! }); boxes.push({ ...base[h], y: base[h].y + dys[h] }); } });
+    return Object.assign(out, { boxes }); };
+  const chipOn = (rv: Route) => !!cam3 && !(cam3.view === 'tilt' && cam3.follow != null && rv !== route);
+  const boxesOf = (rv: Route) => (!bare && chipOn(rv) ? chipDy(rv).boxes : []);
   // 이름표는 모든 점 · 선 위 한 겹(뒤 지점의 점이 앞 이름표 글을 덮지 않게)
-  const marks = (rv: Route) => { const dyOf = cam3 && !(cam3.view === 'tilt' && cam3.follow != null && rv !== route) ? chipDy(rv) : null, chips: ReactNode[] = []; return bare ? null : <>
+  const marks = (rv: Route) => { const dyOf = chipOn(rv) ? chipDy(rv) : null, chips: ReactNode[] = []; return bare ? null : <>
     {/* 금지 구역을 가로지르는 선은 그리지 않는다(돌아가는 길이 있으면 그 꺾은선 · 없으면 선 없이 「겹침」 안내만 · FIX-LIST 18) */}
     {!hide?.route && rv.segs.map((s, i) => !s.hit && <g key={i}><polyline points={segPts(s)} style={{ fill: 'none', stroke: 'rgba(255,255,255,.85)', strokeWidth: 7, strokeLinecap: 'round', strokeLinejoin: 'round' }} vectorEffect="non-scaling-stroke" />
       <polyline data-seg={i} data-detour={s.path ? '' : undefined} points={segPts(s)}
@@ -346,7 +349,7 @@ export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, st
       : <MapImage id={v.id} width={v.width} height={v.height} tint="#8d9590" />}
     {zones(route.px)}
     {marks(route)}
-    <RouteView.Provider value={route}>{children}</RouteView.Provider>
+    <RouteView.Provider value={route}><ChipBoxes.Provider value={boxesOf(route)}>{children}</ChipBoxes.Provider></RouteView.Provider>
   </MapFrame>;
   if (use3) {
     const rv = p3 && route3(route, p3);
@@ -356,7 +359,7 @@ export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, st
       <MissionMap3D v={v} nogo={!hide?.zone} factory={factoryFrame(v) || factoryDemo(place)} label={label} menu={!!pick} tags={tags} cam3={cam3 ?? cam} ready={setP3} off={() => { setOff3(v); setP3(null); }}>
       {rv && p3 && <svg ref={show2d ? undefined : svg} viewBox={`0 0 ${p3.w} ${p3.h}`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} role={pick ? 'application' : 'img'} aria-label={label}
         data-map data-mission-map data-map3d onClick={pick ? (e) => hit(e, false) : undefined} onContextMenu={(e) => { e.preventDefault(); if (pick) hit(e, true); }}>
-        {zones(rv.px, true)}{marks(rv)}{!show2d && <RouteView.Provider value={rv}>{children}</RouteView.Provider>}</svg>}</MissionMap3D>
+        {zones(rv.px, true)}{marks(rv)}{!show2d && <RouteView.Provider value={rv}><ChipBoxes.Provider value={boxesOf(rv)}>{children}</ChipBoxes.Provider></RouteView.Provider>}</svg>}</MissionMap3D>
     </div>{show2d && <div style={{ position: 'absolute', inset: 0 }} data-top-over>{frame2d()}</div>}{controls}</>;
   }
   return <>{frame2d()}{controls}</>;
@@ -452,7 +455,7 @@ function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix, m
       edit={(id) => go({ at: 'plan', id, floor: route.floor, robot: p.rid, gait: p.gait })} add={() => go({ at: 'setup' })} />
     <div className="map" style={{ left: '388px', top: '80px', width: '1112px', height: '608px' }} aria-label="임무 지도">
       {picking ? <MapPick maps={mi.maps} cur={mi.floor} vers={mi.vers} count={mi.count} pick={(f) => { mi.pick(f); setPicking(false); setCam(pick3); }} close={() => setPicking(false)} /> : <>
-      <div className="stage" style={{ inset: 0 }}><RouteStage x={x} route={route} hide={hide} cam3={cam3} tags={!!(route.v && (x || has3D(route.v)))} jobs={m.jobs}>
+      <div className="stage" style={{ inset: 0 }}><RouteStage x={x} route={route} hide={hide} cam3={cam3} tags={!!(route.v && (x || has3D(route.v)))} jobs={m.jobs} keep={(rv) => dotBoxes(near ? c.robots.filter((r) => r.id !== bot!.id) : c.robots, rv)}>
         <RobotTags robots={near ? c.robots.filter((r) => r.id !== bot!.id) : c.robots} route={route} />
         {rob && !(near && rob.id === bot!.id) && <RobotPill robot={rob} route={route} label={rob.name} />}
         {showFix && c.robots.filter((r) => r.status === 'ERROR' && r.id !== rob?.id).map((r) => <RobotPill key={r.id} robot={r} route={route} bad label={`${r.name} 정지 · 오류`} />)}</RouteStage></div>
@@ -768,12 +771,15 @@ function Day({ robots, p, names, fix, made, pick, ins, insert, blank, busy, floo
     // 막대 글 = 목록과 같은 제목(자리 붙임 · 첫 낱말로 줄이지 않음 · 12/02 b96284f3 「가스」 「게...」). 표지가 있으면 앞에
     const nm = x.scenario_id ? names(x.scenario_id) : undefined, ni = nm ? nameIn(nm, mapNames) : null;
     const label = slotLabel(x, () => (ni ? `${ni.code ? `${ni.code} ` : ''}${ni.title}` : undefined));
-    // 글이 막대에 다 안 들어가면(지금 뒤 짧은 예정 칸) 막대 밖 같은 줄 빈 곳에 다 보임: 오른쪽 › 왼쪽 › 표지만 › 없음(말줄임 금지 · 온 이름은 title)
+    // 글이 막대에 다 안 들어가면(지금 뒤 짧은 예정 칸) 막대 밖 같은 줄 빈 곳에 다 보임: 오른쪽 › 왼쪽 › 줄임표 › 표지만 › 없음(온 이름은 title)
+    // 같은 줄 다음 막대가 이 막대 안에서 시작하면(겹친 칸 · 대신 맡기) 글 자리는 그 시작까지: 글끼리 겹쳐 그리지 않음(통합 1204b 임무 탭 반려 K-09 줄)
     const need = textPx(label) + 22, w = px(b - a), sp = spans(x.robot_id, x.id), gap = 8;
+    const room = px(Math.min(b, ...sp.filter(([s]) => s > a && s < b).map(([s]) => s)) - a);
     const right = Math.min(1, ...sp.filter(([s]) => s >= b).map(([s]) => s)), left = Math.max(0, ...sp.filter(([, e]) => e <= a).map(([, e]) => e));
     const quiet = x.kind === 'BATTERY_SWAP' || (x.kind as string) === 'MAINTENANCE';
-    const out: 'in' | 'r' | 'l' | 'code' | '' = quiet || w < 6 ? '' : need <= w ? 'in' : px(right - b) >= need - 20 + gap ? 'r' : px(a - left) >= need - 20 + gap ? 'l' : ni?.code && textPx(ni.code) + 22 <= w ? 'code' : '';
-    const text = out === 'in' ? label : out === 'code' ? ni!.code! : out ? <span className="u6-bkout" data-bk-out={out} style={out === 'r' ? { left: `calc(100% + ${gap}px)` } : { right: `calc(100% + ${gap}px)` }}>{label}</span> : '';
+    const out: 'in' | 'r' | 'l' | 'cut' | 'code' | '' = quiet || w < 6 ? '' : need <= room ? 'in' : room < w ? (room >= 48 ? 'cut' : '')
+      : px(right - b) >= need - 20 + gap ? 'r' : px(a - left) >= need - 20 + gap ? 'l' : room >= 48 ? 'cut' : ni?.code && textPx(ni.code) + 22 <= w ? 'code' : '';
+    const text = out === 'in' ? label : out === 'cut' ? <span className="u6-bkcut" data-bk-cut style={{ maxWidth: `${Math.max(0, room - 12)}px` }}>{label}</span> : out === 'code' ? ni!.code! : out ? <span className="u6-bkout" data-bk-out={out} style={out === 'r' ? { left: `calc(100% + ${gap}px)` } : { right: `calc(100% + ${gap}px)` }}>{label}</span> : '';
     return <div key={x.id} className={`bk ${clash ? 'kx' : look(x, now.getTime())}${made === x.id ? ' u6-made' : ''}${out === 'r' || out === 'l' ? ' u6-bk-out' : ''}`} data-slot={x.id} data-kind={x.kind} data-conflict={clash || undefined} data-x={a} data-w={b - a}
       style={{ left: X(a), width: W(b - a), top: `${top}px`, height: `${bh}px`, lineHeight: `${bh - 2}px`, ...(x.scenario_id ? { cursor: 'pointer' } : {}) }} title={`${slotLabel(x, names)} · ${hm(x.start)}~${hm(x.end)} · ${KIND[x.kind]}`}
       {...(x.scenario_id ? { role: 'button', tabIndex: 0, onClick: (e: React.MouseEvent) => { e.stopPropagation(); pick(x.id); }, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(x.id); } } } : {})} aria-label={label}>{text}</div>; };

@@ -2,7 +2,7 @@
  *  s1 왼쪽 지도 카드 · 임무 줄 표지 / s2 지도 고르기(컬러 위에서 본 3D) / s3 렌트식 10 분 칸 / s5 시작 전 점검(오른쪽 칸 · 창 없음) / s6 하루 모의 실행.
  *  꼴은 기존 임무 탭(.u6) 칸 · 단추 · 칩을 그대로 쓴다(.pane · .fld · .rob · .mseg · .btns · .btnp · .g · .ck · .chk · .bk). */
 import { jobTitle, plainName } from './missionkinds';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { MapVersion, Scenario, ScenarioWaypoint, ScheduleSlot } from '../../../contracts/ts';
 import { inPolygon } from './zoneroute';
 import type { Mission } from '../../../contracts/ts';
@@ -41,8 +41,9 @@ export const textPx = (t: string) => [...t].reduce((n, ch) => n + (/[\s·]/.test
 export const fitText = (cands: string[], room: number, size = 13) => cands.find((t) => (textPx(t) * size) / 13 <= room) ?? '';
 /** 이름표 비키기: 차례대로 놓으며 앞에 놓은 것과 겹치면 다음 dy 후보로. 다 겹치면 마지막 후보. 돌려줌 = 이름표마다 고른 dy */
 /** drop = 어느 자리도 비지 않으면 NaN(그 이름표는 그리지 않음 · 겹쳐 그리지 않음 · FIX-LIST 19). 기본은 마지막 자리 */
-export function unstack(boxes: { x: number; y: number; w: number; h: number }[], dys: number[], drop = false) {
-  const put: { x: number; y: number; w: number; h: number }[] = [];
+/** fixed = 처음부터 차 있는 자리(로봇 점 등 · 이름표가 그 위에 놓이지 않음) */
+export function unstack(boxes: { x: number; y: number; w: number; h: number }[], dys: number[], drop = false, fixed: { x: number; y: number; w: number; h: number }[] = []) {
+  const put: { x: number; y: number; w: number; h: number }[] = [...fixed];
   return boxes.map((b) => {
     const dy = dys.find((d) => !put.some((o) => b.x < o.x + o.w && o.x < b.x + b.w && b.y + d < o.y + o.h && o.y < b.y + d + b.h)) ?? (drop ? NaN : dys[dys.length - 1]);
     if (!Number.isNaN(dy)) put.push({ ...b, y: b.y + dy });
@@ -312,20 +313,39 @@ function DayLayer({ res, t, name, last, clock, route }: { res: DayResult; t: num
   </g>;
 }
 
-/** 시안 s1 지도 위 로봇 이름표 묶음: 같은 층 로봇의 지금 자리(실시간 state.location) · 가까운 로봇은 한 이름표로(「K-06 · K-07 · K-08」) */
+type Box = { x: number; y: number; w: number; h: number };
+/** 지금 그린 지점 이름표 상자(RouteStage 가 넣음 · 같은 화면 px). 로봇 이름표는 이 자리를 비켜 놓음 */
+export const ChipBoxes = createContext<Box[]>([]);
+const meet = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+/** 로봇 이름표 묶음 글: 하나면 이름 · 여럿이면 관제 지도 보기와 같은 「K-16 외 1」(임무 중이 앞, 그다음 이름 차례) */
+export const tagText = (g: { names: string[]; on: string[] }) => { const l = [...g.on.sort(), ...g.names.filter((n) => !g.on.includes(n)).sort()];
+  return l.length > 1 ? `${l[0]} 외 ${l.length - 1}` : l[0] ?? ''; };
+
+/** 로봇 점 자리(RobotTags 와 같은 r · 같은 층 · 지금 위치): 지점 이름표가 이 위에 놓이지 않게(RouteStage keep) */
+export const dotBoxes = (robots: Robot[], rv: Route): Box[] => robots.flatMap((x) => { const l = x.location;
+  if (!l || l.floor_id !== rv.floor || l.x == null || l.y == null) return []; const [a, b] = rv.px({ x: l.x, y: l.y }), d = rv.r * 1.1;
+  return [{ x: a - d, y: b - d, w: d * 2, h: d * 2 }]; });
+
+/** 시안 s1 지도 위 로봇 이름표: 같은 층 로봇의 지금 자리(실시간 state.location) · 가까운 로봇은 한 이름표 「K-16 외 1」.
+ *  지점 이름표 · 앞에 놓은 로봇 이름표와 겹치면 위 → 점 아래 → 오른쪽 → 왼쪽 → 더 위 · 더 아래로 비킴(통합 1204b 임무 탭 반려) */
 export function RobotTags({ robots, route }: { robots: Robot[]; route: Route }) {
-  const rv = useRouteView(route);
+  const rv = useRouteView(route), chips = useContext(ChipBoxes);
   const at = robots.map((r) => ({ r, l: r.location })).filter((x): x is { r: Robot; l: NonNullable<Robot['location']> } => !!x.l && x.l.floor_id === rv.floor && x.l.x != null && x.l.y != null);
   if (!rv.v || !at.length) return null;
-  const groups: { xy: [number, number]; names: string[]; on: boolean }[] = [];
+  const groups: { xy: [number, number]; names: string[]; on: string[] }[] = [];
   for (const { r, l } of at) { const p = rv.px({ x: l.x!, y: l.y! }), g = groups.find((y) => Math.hypot(y.xy[0] - p[0], y.xy[1] - p[1]) < rv.r * 3);
-    if (g) { g.names.push(r.name); g.on ||= r.status === 'RUNNING'; } else groups.push({ xy: p, names: [r.name], on: r.status === 'RUNNING' }); }
-  const r = rv.r;
-  return <g data-robot-tags style={{ pointerEvents: 'none' }}>{groups.map((g) => { const t = g.names.sort().join(' · '), fs = r * 0.95, w = t.length * fs * 0.62 + r * 2.4, h = r * 2;
-    return <g key={t} data-robot-tag={t}><circle cx={g.xy[0]} cy={g.xy[1]} r={r * 0.9} style={{ fill: '#fff', stroke: '#1f2421', strokeWidth: 2.5 }} vectorEffect="non-scaling-stroke" />
-      <rect x={g.xy[0] - w / 2} y={g.xy[1] - r * 3.6} width={w} height={h} rx={h * 0.3} style={{ fill: 'rgba(14,18,24,.82)', stroke: 'rgba(255,255,255,.35)' }} />
-      <circle cx={g.xy[0] - w / 2 + r * 0.9} cy={g.xy[1] - r * 3.6 + h / 2} r={r * 0.28} style={{ fill: g.on ? '#00c389' : '#9aa19d' }} />
-      <text x={g.xy[0] - w / 2 + r * 1.5} y={g.xy[1] - r * 3.6 + h / 2 + fs * 0.36} fontSize={fs} fontWeight={700} style={{ fill: '#fff' }}>{t}</text></g>; })}</g>;
+    const run = r.status === 'RUNNING';
+    if (g) { g.names.push(r.name); if (run) g.on.push(r.name); } else groups.push({ xy: p, names: [r.name], on: run ? [r.name] : [] }); }
+  const r = rv.r, fs = r * 0.95, h = r * 2, put: Box[] = [...chips];
+  return <g data-robot-tags style={{ pointerEvents: 'none' }}>{groups.map((g) => { const t = tagText(g), w = textPx(t) * fs / 13 + r * 2.4, [gx, gy] = g.xy;
+    const spots: [number, number][] = [[gx - w / 2, gy - r * 3.6], [gx - w / 2, gy + r * 1.6], [gx + r * 1.4, gy - h / 2], [gx - r * 1.4 - w, gy - h / 2], [gx - w / 2, gy - r * 5.8], [gx - w / 2, gy + r * 3.8]];
+    const [x, y] = spots.find(([x, y]) => !put.some((o) => meet({ x, y, w, h }, o))) ?? spots[0];
+    put.push({ x, y, w, h });
+    return <g key={g.names.join()} data-robot-tag={t} data-robot-tag-all={g.names.slice().sort().join(' · ')} data-robot-tag-moved={x !== spots[0][0] || y !== spots[0][1] || undefined}>
+      <circle cx={gx} cy={gy} r={r * 0.9} style={{ fill: '#fff', stroke: '#1f2421', strokeWidth: 2.5 }} vectorEffect="non-scaling-stroke" />
+      <rect x={x} y={y} width={w} height={h} rx={h * 0.3} style={{ fill: 'rgba(14,18,24,.82)', stroke: 'rgba(255,255,255,.35)' }} />
+      <circle cx={x + r * 0.9} cy={y + h / 2} r={r * 0.28} style={{ fill: g.on.length ? '#00c389' : '#9aa19d' }} />
+      <text x={x + r * 1.5} y={y + h / 2 + fs * 0.36} fontSize={fs} fontWeight={700} style={{ fill: '#fff' }}>{t}</text></g>; })}</g>;
 }
 
 /** 시안 s3 지도 아래 따라가기 칩: 「3/6 공정 F 서쪽 · 가스 측정 1 분 ●●▬●●● 끌면 멈춤」 · 누르면 그 지점으로 */
