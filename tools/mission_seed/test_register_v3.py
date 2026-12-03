@@ -157,7 +157,7 @@ class RegisterDayTest(unittest.TestCase):
                                   windows=None, exclude=None, set_crews=False, dry_run=False)
         ledger = dict(created=[], updated=[], charge=[], crews=[], assignments=[], slots=[], skipped=[], conflicts=[])
         rv._register(Fake('http://fake'), args, plan, ledger)
-        slots = [b for m, p, b in posts if p == '/api/v1/schedule/slots']
+        slots = [b for m, p, b in posts if p == '/api/v1/schedule/duty-slots']  # 근무조 순찰 칸 = 관리자 근무조 길 (12/03 재검토 1)
         self.assertEqual(sorted((b['start'][11:16], b['memo']) for b in slots), [
             ('09:00', 'mission-v3 F-A 09:00 K-02'), ('09:00', 'mission-v3 F-A 09:00 K-03'),   # 조의 빈 로봇부터
             ('19:00', 'mission-v3 F-A 19:00 K-09'), ('19:00', 'mission-v3 F-A 19:00 K-10')])

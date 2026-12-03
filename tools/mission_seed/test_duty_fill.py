@@ -1,0 +1,128 @@
+"""duty_fill 계획: 근무 구간 · 기존 칸 피함 · 충전 칸 · 보류 시각 (python3 -m pytest tools/mission_seed/test_duty_fill.py)."""
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from duty_fill import duty_spans, plan
+
+TZ = ZoneInfo('Asia/Seoul')
+
+
+def at(h, m=0, d=3):
+    return datetime(2026, 12, d, h, m, tzinfo=TZ)
+
+
+def test_spans_drop_handover_hold():
+    spans = duty_spans(at(7), at(7, d=4), ['07:00', '19:00'], 30, TZ)
+    assert spans == [('DAY', at(7), at(18, 30)), ('NIGHT', at(19), at(6, 30, d=4))]
+
+
+def test_plan_fills_duty_without_overlap_and_charges():
+    robots = [dict(id='a', name='K-02', shift_crew='DAY'), dict(id='b', name='K-09', shift_crew='NIGHT')]
+    menus = {'a': [dict(name='F-A', dur=30)], 'b': [dict(name='F-B', dur=30)]}
+    taken = {'a': [(at(9), at(10))]}
+    out = plan(robots, menus, [('DAY', at(7), at(18, 30))], [], False, TZ, taken)
+    mine = [(k, s, e) for r, k, s, e, _ in out if r['id'] == 'a']
+    assert mine[0][1] == at(7) and all(r['id'] == 'a' for r, *_ in out)   # 야간 로봇은 주간 구간에 없음
+    assert all(not (s < at(10) and at(9) < e) for _, s, e in mine)          # 기존 칸과 안 겹침
+    assert any(k == 'BATTERY_SWAP' for k, _, _ in mine)
+    assert all(e <= at(18, 30) for _, _, e in mine)
+    assert all(a[2] <= b[1] for a, b in zip(mine, mine[1:]))                # 차례로, 겹침 없음
+
+
+def test_hold_busy_keeps_patrols_out():
+    robots = [dict(id='a', name='K-02', shift_crew='DAY')]
+    hours = [dict(day='thu', start='07:00', end='08:30', label='출근 집중')]
+    out = plan(robots, {'a': [dict(name='F-A', dur=30)]}, [('DAY', at(7), at(10))], hours, True, TZ)
+    assert all(s >= at(8, 30) for _, k, s, _, _ in out if k == 'CONFIRMED')
+
+
+def test_shift_start_patrols_first_for_every_robot():
+    """교대 시작에 충전부터 하는 로봇이 없다 (07:07 K-07 · K-08 충전 출발 고침)."""
+    robots = [dict(id=f'r{i}', name=f'K-0{i + 2}', shift_crew='DAY') for i in range(7)]
+    menus = {r['id']: [dict(name='F-A', dur=30)] for r in robots}
+    out = plan(robots, menus, [('DAY', at(7), at(18, 30))], [], False, TZ)
+    first = {}
+    for r, k, s, _, _ in sorted(out, key=lambda x: x[2]):
+        first.setdefault(r['id'], (k, s))
+    assert all(v == ('CONFIRMED', at(7)) for v in first.values())
+    swaps = sorted(s for r, k, s, _, _ in out if k == 'BATTERY_SWAP' and s < at(10))
+    assert len(set(swaps)) > 1   # 충전 시각은 로봇마다 갈림
+
+
+def test_one_robot_per_patrol_at_a_time():
+    """8830 12/03 07:00: K-02 · K-03 · K-04 · K-06 이 모두 F-A 를 같은 시각에 돌았다. 메뉴가 같아도 갈라 돈다."""
+    robots = [dict(id=f'r{i}', name=f'K-0{i + 2}', shift_crew='DAY') for i in range(4)]
+    menu = [dict(name=n, scenario_id=n, dur=30, first=(0., 0.), last=(0., 0.)) for n in ('F-A', 'F-B', 'F-C', 'F-H')]
+    out = plan(robots, {r['id']: list(menu) for r in robots}, [('DAY', at(7), at(12))], [], False, TZ)
+    patrols = [(s, e, item['scenario_id']) for _, k, s, e, item in out if k == 'CONFIRMED']
+    assert {sc for s, _, sc in patrols if s == at(7)} == {'F-A', 'F-B', 'F-C', 'F-H'}
+    for i, (s, e, sc) in enumerate(patrols):
+        assert not any(sc == o and s < oe and os_ < e for j, (os_, oe, o) in enumerate(patrols) if j != i)
+
+
+def test_slot_length_includes_walking_to_the_first_point():
+    """07:36 칸: 시작점까지 10 분 넘게 걸어 칸 안에 할 일 0/13. 칸 = 걷기 + 순찰."""
+    robot = dict(id='a', name='K-04', shift_crew='DAY', location=dict(x=0., y=0.), charge_pose=dict(x=0., y=0.))
+    far = dict(name='F-C', scenario_id='F-C', dur=30, first=(300., 0.), last=(300., 200.))
+    out = plan([robot], {'a': [far]}, [('DAY', at(7), at(9))], [], False, TZ)
+    (_, kind, s, e, _), (_, _, s2, e2, _) = out[:2]
+    assert kind == 'CONFIRMED' and e - s == timedelta(minutes=30 + 15)   # 300 m x 1.5 / 0.5 m/s = 15 분
+    assert e2 - s2 == timedelta(minutes=30 + 10)                           # 끝 (300, 200) -> 첫 (300, 0): 200 m = 10 분
+
+
+def test_existing_patrol_of_another_robot_counts_as_crowd():
+    """12/03 검토 9: 다른 로봇의 기존 v3 순찰과 같은 시각의 같은 순찰은 피한다."""
+    robots = [dict(id='a', name='K-02', shift_crew='DAY')]
+    menu = [dict(name=n, scenario_id=n, dur=30, first=(0., 0.), last=(0., 0.)) for n in ('F-A', 'F-B')]
+    out = plan(robots, {'a': menu}, [('DAY', at(7), at(8))], [], False, TZ, others=[(at(7), at(8), 'F-A')])
+    assert out[0][4]['scenario_id'] == 'F-B'
+
+
+def test_patrols_go_through_the_admin_duty_route_and_rollback_deletes_them(monkeypatch, tmp_path):
+    """12/03 재검토 1: 순찰 칸은 서버가 duty 표지를 두는 POST /schedule/duty-slots 로, 충전 칸은 일반 길로 만든다.
+    --rollback 은 장부의 칸 id 를 일반 DELETE 로 지운다 (근무조 칸도 같은 길)."""
+    import json
+    import sys
+    import duty_fill
+
+    calls = []
+
+    class FakeApi:
+        def __init__(self, base, dry=False):
+            pass
+
+        def login(self, *_):
+            pass
+
+        def call(self, method, path, body=None, params=None, write=False, headers=None):
+            calls.append((method, path, body))
+            if path == '/api/v1/org/settings':
+                return dict(shift_change_times=['07:00', '19:00'], shift_handover_min=30, busy_hours=[])
+            if path == '/api/v1/robots':
+                return [dict(id='a', name='K-02', simulation=True, shift_crew='DAY')]
+            if path == '/api/v1/schedule':
+                return dict(slots=[dict(robot_id='a', kind='CONFIRMED', scenario_id='s1', scenario_version=1,
+                                        assignment_id='as1', memo='mission-v3 F-A 06:00', run_state='DONE',
+                                        start=at(6, 0).isoformat(), end=at(6, 30).isoformat())]
+                            if params['day'] == '2026-12-03' else [])
+            if path.startswith('/api/v1/scenarios/'):
+                return dict(waypoints=[dict(x=0, y=0)])
+            if method == 'POST':
+                return dict(id=f'slot-{len(calls)}')
+            return None
+
+    monkeypatch.setattr(duty_fill, 'Api', FakeApi)
+    monkeypatch.setattr(duty_fill, 'account', lambda _: ('u', 'p'))
+    ledger = tmp_path / 'ledger.json'
+    monkeypatch.setattr(sys, 'argv', ['duty_fill', '--api', 'http://fake', '--from', '2026-12-03T07:00',
+                                      '--until', '2026-12-03T19:30', '--ledger', str(ledger)])
+    duty_fill.main()
+    posts = [(path, body['kind']) for method, path, body in calls if method == 'POST']
+    assert posts and all(path == duty_fill.DUTY_PATH for path, kind in posts if kind == 'CONFIRMED')
+    assert all(path == '/api/v1/schedule/slots' for path, kind in posts if kind != 'CONFIRMED')
+    assert any(kind == 'CONFIRMED' for _, kind in posts)
+    made = json.loads(ledger.read_text(encoding='utf-8'))['slots']
+    calls.clear()
+    monkeypatch.setattr(sys, 'argv', ['duty_fill', '--account-file', '', '--rollback', str(ledger)])
+    duty_fill.main()
+    assert [path for method, path, _ in calls if method == 'DELETE'] == [f'/api/v1/schedule/slots/{i}' for i in made]

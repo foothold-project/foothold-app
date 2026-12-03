@@ -509,7 +509,8 @@ def _register(api, args, plan, ledger):
                     assigned[akey] = out or dict(id=f'dry-assign-{len(assigned)}')
                     ledger['assignments'].append(out['id'] if out else 'dry')
                 try:
-                    out = api.call('POST', '/api/v1/schedule/slots', dict(robot_id=r['id'], scenario_id=sid, scenario_version=sv,
+                    # 근무조 순찰 칸: 관리자 전용 근무조 길 (서버가 duty 표지를 둔다 · 12/03 재검토 1)
+                    out = api.call('POST', '/api/v1/schedule/duty-slots', dict(robot_id=r['id'], scenario_id=sid, scenario_version=sv,
                                    gait='start', start=start.isoformat(), end=end.isoformat(), kind='CONFIRMED',
                                    assignment_id=assigned[akey]['id'], memo=memo), write=True)
                 except ApiError as e:
