@@ -126,6 +126,10 @@ class RealGoal:
     def active(self):
         return self.goal is not None
 
+    def goal_id(self):
+        """지금 목표 id (goal.auth 맥박 짝 맞춤용) 또는 None."""
+        return None if self.goal is None else self.goal['id']
+
     # ---- 위치 ----
     def map_pose(self, map_version_id):
         """(x, y, yaw) 지도 판 좌표, 또는 None (맞춤 없음 · 다른 판 · 낮은 confidence · 끊김)."""

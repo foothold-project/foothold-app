@@ -884,8 +884,14 @@ class Session:
         if kind == 'ping':
             self.server_metrics = advertised(frame)
         if kind == 'ping' and isinstance(ping_id, str) and 0 < len(ping_id) <= 64:
-            return Effects(effects.motion, effects.messages + ({'t': 'ping', 'ping_id': ping_id},))
+            probe = self.ping_probe()
+            reply = {'t': 'ping', 'ping_id': ping_id} if probe is None else {'t': 'ping', 'ping_id': ping_id, 'probe': probe}
+            return Effects(effects.motion, effects.messages + (reply,))
         return effects
+
+    def ping_probe(self):
+        """ping 답에 실을 왕복 측정 순번 (기본 없음). go2_direct.DriveSession 이 쓴다 (Codex 12/04 6차)."""
+        return None
 
     def limits(self, frame):
         """로봇별 속도 상한 (서버 t='limits'). 칸이 없거나 형식 · 범위 밖이면 지금 상한을 그대로 둔다."""

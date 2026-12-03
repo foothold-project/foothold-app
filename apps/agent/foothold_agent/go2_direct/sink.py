@@ -309,6 +309,12 @@ class Go2Sink:
             self._gait_hold = bool(hold and not self._operator_stop and not self._special_busy())
             self._link_closing = bool(hold)
 
+    def cut_ramp(self):
+        """목표 주행 맥박이 끊겼다: 감속 경사 없이 다음 출력부터 0 (잠그지 않음 · 손 뗌 요구 없음 · 이어 가기 그대로)."""
+        with self._lock:
+            self.pending = self._ramp_velocity = ZERO
+            self._ramp_at = (self.now(),) * 3
+
     def _zero_only(self):
         # Caller owns the memory lock.
         if self._special_busy():

@@ -42,6 +42,81 @@ def project_velocity(vx, vy, wz):
 
 # 손 리모컨 조종 중 표시: 막대 · 키를 놓은 뒤 이만큼 지나면 거둔다 (팀장 12/03 18:19)
 from .remote import REMOTE_SHOW_S  # noqa: E402 (옛 가져오기 자리 유지)
+def server_seconds(t_server):
+    """서버가 적은 t_server (ISO, 시간대 필수) 를 초로. 형식이 틀리면 None. 에이전트 벽시계와는 견주지 않는다."""
+    try:
+        sent = datetime.fromisoformat(str(t_server).replace('Z', '+00:00'))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return sent.timestamp() if sent.tzinfo is not None else None
+
+
+def auth_left(ttl_ms, late=0.):
+    """서버 맥박의 받은 순간부터 남은 유효 시간 (초): min(ttl - late, GOAL_AUTH_S). 형식이 틀리면 None.
+
+    late = max(최근 왕복 RTT 최대값, 이 틀이 평소보다 늦게 온 만큼). 편도는 시계 없이 잴 수 없으므로 왕복 전체를 빼서
+    서버 권한 검사부터 0.5 초를 넘기지 않는다 (편도 <= 최근 최대 왕복일 때). 에이전트 벽시계는 쓰지 않는다 (Codex 12/04 r5 · r6)."""
+    if not isinstance(ttl_ms, (int, float)) or isinstance(ttl_ms, bool) or not ttl_ms == ttl_ms:
+        return None
+    return min(GOAL_AUTH_S, max(0., ttl_ms / 1000) - max(0., late))
+
+
+class RoundTrip:
+    """에이전트가 ping 답에 순번 (probe) 을 싣고 새 서버가 rtt.echo 로 바로 되돌린다. 자기 monotonic 으로 잰 왕복의
+    최근 WINDOW_S 최대값. 아직 돌아오지 않은 순번은 지금까지 걸린 시간을 왕복으로 친다 (늦을수록 커짐). 없으면 None."""
+    WINDOW_S = 10.
+    LOST_S = 3.
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.next, self.sent, self.seen = 0, {}, []
+
+    def probe(self, now):
+        self.next = (self.next + 1) % 2**31
+        self.sent = {k: at for k, at in self.sent.items() if 0 <= now - at < self.LOST_S}
+        self.sent[self.next] = now
+        return self.next
+
+    def echo(self, now, probe):
+        at = self.sent.pop(probe, None) if isinstance(probe, int) and not isinstance(probe, bool) else None
+        if at is not None and 0 <= now - at < self.LOST_S:
+            self.seen.append((now, now - at))
+
+    def worst(self, now):
+        self.seen = [(at, r) for at, r in self.seen if 0 <= now - at <= self.WINDOW_S]
+        if not self.seen:
+            return None
+        return max([r for _, r in self.seen] + [now - at for at in self.sent.values() if 0 <= now - at < self.LOST_S])
+
+
+class WireClock:
+    """서버 틀의 전송 지연을 벽시계 차이 없이 어림한다 (Codex 12/04 r5 · 에이전트 시계 ±9 분).
+
+    서버 틀 (1 초마다 ping · goal · goal.auth) 마다 off = 받은 monotonic - t_server. 두 시계의 차이는 off 에 고정값으로
+    들어가므로 최근 WINDOW_S 안의 가장 작은 off (가장 빨리 온 틀) 를 기준으로 하면 off - 기준 = 그 틀이 더 늦게 온 시간이다.
+    이 값을 ttl 에서 빼므로 서버 검사부터의 이동 상한은 0.5 초 + 최소 편도 지연이다. 서버 시계가 뒤로 뛰면 틀이 늦은 것으로
+    보여 서기만 한다 (멈추는 쪽). 창은 monotonic 과 서버 시계의 느린 어긋남이 쌓이지 않게 둔다."""
+    WINDOW_S = 30.
+
+    def __init__(self):
+        self.seen = []   # (받은 monotonic, off)
+
+    def reset(self):
+        self.seen = []
+
+    def late(self, received, t_server):
+        """이 틀을 기록하고 늦게 온 시간 (초, 0 이상) 을 돌려준다. t_server 형식이 틀리면 None."""
+        sent = server_seconds(t_server)
+        if sent is None:
+            return None
+        off = received - sent
+        self.seen = [(at, o) for at, o in self.seen if 0 <= received - at <= self.WINDOW_S] + [(received, off)]
+        return max(0., off - min(o for _, o in self.seen))
+
+
+GOAL_AUTH_S = .5   # 목표 주행 맥박 (goal.auth) 이 이만큼 끊기면 목표를 0 으로 붙잡는다 (서버 움직임 문턱과 같음)
 REMOTE_CONTROL_KEY = 'go2-remote-control'
 REMOTE_CONTROL_LABEL = '리모컨으로 조종 중'
 
@@ -55,6 +130,11 @@ class DriveSession(Session):
         self.run_result = None
         self._stop_confirm_logged = None
         self.goal = None  # 찍은 목표점 (go2_direct.goal.RealGoal), run() 이 꽂는다
+        # 목표 주행 맥박 (goal.auth) 기한: dict(id=목표, until=이때까지 움직여도 됨, seq=마지막 순번) 또는 None.
+        # 새 서버의 goal (goal_auth True) 이나 그 목표의 첫 맥박에서 켜진다. None = 옛 서버 (지금 규칙)
+        self.goal_auth = None
+        self.wire = WireClock()   # 서버 틀 전송 지연 어림 (벽시계 차이와 무관)
+        self.rtt = RoundTrip()    # ping 답 순번 · rtt.echo 로 잰 왕복 (새 서버)
         self.goal_intent = False  # Core 의 지금 입력이 목표점 칸 것이면 참 (투영 · sink 검사가 상자 한도)
         # 기다리는 스캔 start: dict(frame, request_id, deadline, queued). Classic 이 신선한 표본으로 확인되면 지도 길로
         self.scan_start = None
@@ -67,6 +147,31 @@ class DriveSession(Session):
             return goal_velocity((vx, vy, wz)), ''
         return project_velocity(vx, vy, wz)
 
+    def _goal_pulse(self, frame):
+        gid = self.goal.goal_id() if self.goal is not None and self.goal.active else None
+        if gid is None or not isinstance(frame.get('goal_id'), str) or frame['goal_id'].lower() != str(gid).lower():
+            return   # 다른 목표 · 목표 없음 · goal_id 빠짐: 버린다
+        ga = self.goal_auth if self.goal_auth is not None and self.goal_auth['id'] == gid else None
+        strict = ga is not None and ga.get('strict')
+        if strict and any(frame.get(k) is None for k in ('seq', 'ttl_ms', 't_server')):
+            return   # 새 서버 목표: 계약 칸 (seq · ttl_ms · t_server) 이 빠진 맥박은 버린다 (Codex 00:56 3)
+        seq, ttl = frame.get('seq'), frame.get('ttl_ms', GOAL_AUTH_S * 1000)
+        if seq is not None and (not isinstance(seq, int) or isinstance(seq, bool)
+                                or (ga is not None and ga['seq'] is not None and seq <= ga['seq'])):
+            return   # 묵은 · 뒤바뀐 맥박
+        late = self.wire.late(self.now(), frame['t_server']) if frame.get('t_server') is not None else 0.
+        rtt = self.rtt.worst(self.now())
+        if strict and rtt is None:
+            return   # 새 서버 목표: 왕복을 아직 못 쟀으면 움직이지 않는다 (Codex 12/04 6차)
+        valid = auth_left(ttl, max(late, rtt or 0.)) if late is not None else None
+        if valid is None or valid <= 0:
+            return   # 전송 중 만료 (서버 시각 + ttl 이 지남) · 형식 오류
+        self.goal_auth = dict(id=gid, until=self.now() + valid, strict=bool(strict),
+                              seq=seq if seq is not None else (ga or {}).get('seq'))
+
+    def ping_probe(self):
+        return self.rtt.probe(self.now())
+
     def _goal_input(self, axes):
         """목표점 칸 입력 (상자 안인 값만, goal_tick 이 먼저 거른다)."""
         self._command_input(goal_velocity(axes), goal=True)
@@ -78,6 +183,9 @@ class DriveSession(Session):
 
     def disconnect(self):
         # Socket close is an immediate local STOP, independent of link grace.
+        self.goal_auth = None
+        self.wire.reset()
+        self.rtt.reset()
         if self.goal is not None:
             self.goal.fail('LINK_LOST')  # mai 01:59: 그 목표를 끝냄 (상태는 다시 이어진 뒤 화면으로)
         self.note_link_loss()
@@ -226,6 +334,17 @@ class DriveSession(Session):
             self.goal.fail('LINK_LOST')
             self._goal_release()
             return self._finish()
+        ga = self.goal_auth
+        if (self.goal is not None and self.goal.active and ga is not None
+                and ga['id'] == self.goal.goal_id() and self.now() > ga['until']):
+            # 서버 인증이 늦다 (Codex 12/03 23:59 · 12/04 00:23). 목표 · 조종권은 두고 바로 0 으로 선다 (감속 경사 없이).
+            # 0 을 목표 칸 입력으로 넣어 Core deadman 이 목표를 LINK_LOST 로 끝내지 않게 하고, 맞는 맥박이 다시 오면 이어 간다.
+            if not ga.get('held') and self.posture_sink is not None:
+                self.posture_sink.cut_ramp()
+            ga['held'] = True
+            if self.lease_confirmed and self.holder_type == 'USER':
+                self._goal_input((0., 0., 0.))
+            return self._finish()
         axes = self.goal.spin() if self.goal is not None else None
         limits = self.goal.limits() if self.goal is not None and self.goal.limits is not None else None
         if axes is not None:
@@ -279,6 +398,11 @@ class DriveSession(Session):
             return self.tick()
         if isinstance(frame, dict) and frame.get('t') == 'slam' and getattr(self, 'mapping', None) is not None:
             return self._scan_frame(frame)
+        if isinstance(frame, dict) and frame.get('t') == 'rtt.echo':
+            self.rtt.echo(self.now(), frame.get('probe'))
+            return self.tick()
+        if isinstance(frame, dict) and frame.get('t') == 'ping' and frame.get('t_server') is not None:
+            self.wire.late(self.now(), frame['t_server'])   # 1 초마다 오는 서버 ping 이 지연 기준을 채운다
         if isinstance(frame, dict):
             if frame.get('t') == 'action' and self.posture_sink is not None:
                 super().receive({'t': 'ping'})
@@ -333,9 +457,25 @@ class DriveSession(Session):
             if frame.get('t') == 'unlock' and self.identity_gate is not None:
                 self.identity_gate.request(frame, self)
                 return self.tick()
+            if frame.get('t') == 'goal.auth':
+                # 서버가 인증이 신선할 때만 보내는 목표 주행 맥박. 지금 목표의 것 · 앞 순번보다 큰 것만, 서버가 적은
+                # 남은 유효 시간 (ttl_ms, 최대 GOAL_AUTH_S) 만큼. 링크 생존은 다른 틀처럼 super 가 센다
+                self._goal_pulse(frame)
+                return super().receive(frame)
             if frame.get('t') == 'goal' and self.goal is not None:
                 super().receive({'t': 'ping'})
                 self.goal.request(frame)
+                gid = self.goal.goal_id() if self.goal.active else None
+                if (frame.get('goal_auth') is True and gid is not None and isinstance(frame.get('goal_id'), str)
+                        and frame['goal_id'].lower() == str(gid).lower()):
+                    # 새 서버의 목표: 첫 맥박이 빠져도 서버가 적은 남은 유효 시간 (ttl_ms · t_server) 안에 선다.
+                    # 그 칸이 없거나 이미 지났으면 처음부터 맥박을 기다린다 (Codex 00:23 1 · 00:56 1)
+                    late = self.wire.late(self.now(), frame.get('t_server')) if frame.get('t_server') is not None else None
+                    rtt = self.rtt.worst(self.now())   # 왕복을 못 쟀으면 (첫 틀) 움직이지 않는다 (Codex 12/04 6차)
+                    left = auth_left(frame.get('ttl_ms'), max(late, rtt)) if late is not None and rtt is not None else None
+                    self.goal_auth = dict(id=gid, until=self.now() + max(0., left or 0.), seq=None, strict=True)
+                elif self.goal_auth is not None and self.goal_auth['id'] != gid:
+                    self.goal_auth = None
                 return self._finish(state=True)
             if frame.get('t') == 'goal.cancel' and self.goal is not None:
                 if frame.get('reason') in ('HAND', 'STOP', 'REMOTE', 'LEASE_LOST', 'REPLACED', 'CANCELLED'):
