@@ -201,10 +201,19 @@ class ScenarioSource:
                     try:
                         with build_opener(NoRedirect).open(Request(url, headers={'Authorization': 'Bearer ' + self.token}),
                                                            timeout=min(FETCH_TIMEOUT_S, left)) as reply:
-                            # 본문도 같은 한도 안에서: 조각마다 소켓 대기는 짧아도 천천히 흘러오는 답을 30 초 넘게 읽지 않는다.
+                            # 본문도 같은 한도 안에서 (12/03 재검토 2 차 3): 읽기마다 소켓 대기를 남은 시간으로 줄이고
+                            # read1 (recv 한 번) 으로 읽는다. read(n) 은 n 바이트를 채울 때까지 recv 를 되풀이해서,
+                            # 소켓 timeout 보다 짧은 간격으로 흘러오는 답이면 전체 한도를 넘겨도 멈추지 않았다.
+                            sock = getattr(getattr(getattr(reply, 'fp', None), 'raw', None), '_sock', None)
+                            read = getattr(reply, 'read1', None) or reply.read
                             raw = b''
                             while len(raw) <= 1048576:
-                                chunk = reply.read(65536)
+                                left = give_up - time.monotonic()
+                                if left <= 0:
+                                    raise URLError(TimeoutError('plan fetch budget spent'))
+                                if sock is not None:
+                                    sock.settimeout(min(FETCH_TIMEOUT_S, left))
+                                chunk = read(65536)
                                 if time.monotonic() > give_up:
                                     raise URLError(TimeoutError('plan fetch budget spent'))
                                 if not chunk:

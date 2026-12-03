@@ -119,6 +119,8 @@ EVENT_MESSAGE_PARAMS = {
     'SHIFT_SUBSTITUTED': ('time', 'action', 'reason', 'robot'),
     'SHIFT_SUBSTITUTE_FAILED': ('time', 'reason', 'robot'),
     'SHIFT_SUBSTITUTE_NONE': ('time', 'reason', 'robot'),
+    'SHIFT_SENT_HOME': ('time', 'reason', 'robot'),  # 서버가 남김: 근무조 실행이 배터리 낮음이라 충전 자리로 돌려보냄
+    'SHIFT_CHARGE_STARTED': ('time', 'reason', 'robot'),  # 서버가 남김: 쉬는 조 로봇이 배터리 낮아 충전 칸을 시작함
     'SIM_ROBOT_START_STALE': ('time', 'compensation', 'person'),
     'SIM_ROBOT_START_REJECTED': ('time', 'person'),
     'SIM_ROBOT_REMOVE_STALE': ('time', 'person'),

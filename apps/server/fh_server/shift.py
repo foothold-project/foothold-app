@@ -69,6 +69,18 @@ def docked(robot, location):
             + (float(location['y']) - float(pose['y'])) ** 2) ** .5 <= CHARGE_REACH_M
 
 
+def site_location(rt, rid, location):
+    """에이전트 위치를 일정 · 충전 자리의 지도 판으로 (화면 robots.presented_location 과 같은 투영, 신선도는 보지 않는다).
+
+    큰 공장 시뮬은 충돌 격자 판으로 위치를 보내고 순찰 판 · charge_pose 는 승인 마당 판이다. 8830 12/03 07:05~12:11:
+    투영 없이 비교해 대신 맡기 13 번이 모두 SHIFT_SUBSTITUTE_NONE 이었고 도크 충전도 한 번도 켜지지 않았다."""
+    pipeline = getattr(rt, 'agent_pipeline', None)
+    pair = (getattr(getattr(pipeline, 'latest', None), 'yard_projection', None) or {}).get(rid)
+    if not location or pair is None or (str(location.get('floor_id')), str(location.get('map_version_id'))) != pair[0]:
+        return location
+    return {**location, 'floor_id': pair[1][0], 'map_version_id': pair[1][1], 'floor_context': None}
+
+
 def duty_slot(robot, slot, *, started=False):
     """근무조 순찰 칸인가: 서버의 근무조 편성 길로 만든 칸 (schedule_slots.duty, 사용자 요청으로는 못 씀) 이고, 조가 있는
     시뮬 로봇의 확정 칸이며, 그 로봇이 근무조이거나 이미 시작한 칸이다. 이 칸의 실행만 운영자 확인 무응답을
@@ -362,6 +374,8 @@ def call_out(db, org_id, robot_id, at, until):
         else:
             db.delete(swap)
             note['action'] = 'REMOVED'
+        if note['action'] != 'REMOVED':  # 되살릴 때 이 값 그대로일 때만 (그 사이 사람 고침을 덮지 않는다)
+            note.update(cut_start_at=swap.start_at.isoformat(), cut_end_at=swap.end_at.isoformat())
         cut.append(note)
     return cut
 
@@ -378,24 +392,46 @@ def verify_cut(db, org_id, robot_id, at, until, cut):
 
 
 def restore_substitute(db, org_id, slot_id):
-    """끝내 시작하지 못한 대신 맡기 칸 (재시작 등): SHIFT_SUBSTITUTED 기록의 swap_cut 으로 교체 칸을 되살린다."""
-    data = db.scalar(select(Event.data).where(Event.org_id == org_id, Event.code == 'SHIFT_SUBSTITUTED',
-        Event.data['to_slot_id'].astext == str(slot_id)).limit(1))
-    if data and data.get('swap_cut'):
-        restore(db, org_id, data['swap_cut'])
+    """끝내 시작하지 못한 대신 맡기 칸 (재시작 등): SHIFT_SUBSTITUTED 기록의 swap_cut 으로 교체 칸을 되살린다.
+
+    서버가 쓴 기록만 믿는다 (12/03 재검토 2 차 1): 에이전트 사건은 같은 code 를 보내도 message_code 가 AGENT_EVENT 이고
+    category 가 RUN 이 아니다. 기록이 가리키는 받은 로봇 · 대신 맡기 칸 id · 잘린 칸의 로봇이 이 칸과 모두 맞아야 한다."""
+    row = db.get(ScheduleSlot, slot_id)
+    if row is None or row.org_id != org_id:
+        return
+    for data in db.scalars(select(Event.data).where(Event.org_id == org_id, Event.code == 'SHIFT_SUBSTITUTED',
+            Event.message_code == 'SHIFT_SUBSTITUTED', Event.category == 'RUN', Event.user_id.is_not(None),
+            Event.data['to_slot_id'].astext == str(slot_id))):
+        cut = data.get('swap_cut') or []
+        if (data.get('to_robot_id') != str(row.robot_id) or not data.get('slot_id')
+                or substitute_slot_id(data['slot_id']) != row.id
+                or any(n.get('robot_id') != str(row.robot_id) for n in cut)):
+            continue
+        restore(db, org_id, cut)
+        return
 
 
 def restore(db, org_id, cut):
-    """시작하지 못한 대신 맡기: call_out 이 자르거나 밀거나 지운 배터리 교체 칸을 원래 시각으로 되살린다 (12/03 검토 4)."""
+    """시작하지 못한 대신 맡기: call_out 이 자르거나 밀거나 지운 배터리 교체 칸을 원래 시각으로 되살린다 (12/03 검토 4).
+
+    잘린 뒤 그대로인 칸만 되돌린다 (12/03 재검토 2 차 2): 그 사이 운영자가 PATCH 로 고친 칸 (시각이 call_out 이 남긴 값과
+    다름) 은 사람 값을 둔다. 지운 칸은 같은 id 가 없을 때만 다시 만든다. 잠금 차례는 일정 PATCH 와 같게 로봇 행 → 칸 행."""
     from datetime import datetime as dt
-    for note in cut or ():
+    notes = [n for n in cut or () if n.get('slot_id')]
+    for rid in sorted({n['robot_id'] for n in notes}):
+        db.scalar(select(Robot.id).where(Robot.org_id == org_id, Robot.id == UUID(rid)).with_for_update(key_share=True))
+    for note in notes:
         start, end = dt.fromisoformat(note['start_at']), dt.fromisoformat(note['end_at'])
-        row = db.get(ScheduleSlot, UUID(note['slot_id']))
+        row = db.scalar(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id,
+                        ScheduleSlot.id == UUID(note['slot_id'])).with_for_update())
         if row is None:
-            db.add(ScheduleSlot(id=UUID(note['slot_id']), org_id=org_id, robot_id=UUID(note['robot_id']),
-                kind='BATTERY_SWAP', start_at=start, end_at=end, memo=note.get('memo') or '',
-                created_by=UUID(note['created_by'])))
-        elif row.kind == 'BATTERY_SWAP':
+            if note.get('action') == 'REMOVED':
+                db.add(ScheduleSlot(id=UUID(note['slot_id']), org_id=org_id, robot_id=UUID(note['robot_id']),
+                    kind='BATTERY_SWAP', start_at=start, end_at=end, memo=note.get('memo') or '',
+                    created_by=UUID(note['created_by'])))
+        elif (row.kind == 'BATTERY_SWAP' and str(row.robot_id) == note['robot_id'] and note.get('cut_start_at')
+                and (row.start_at, row.end_at) == (dt.fromisoformat(note['cut_start_at']),
+                                                   dt.fromisoformat(note['cut_end_at']))):
             row.start_at, row.end_at = start, end
 
 
@@ -455,8 +491,9 @@ async def tick(sched, at, started_items, failed_slots):
         why = trouble(peer.state, settings)
         if why is not None:
             want[item['slot_id']] = (why, (reported.get('progress') or {}).get('done') or 0, item)
-    for slot_id, (run_id, done) in failed_slots.items():
-        want[slot_id] = ('RUN_FAILED', done, None)
+    for slot_id, (run_id, done, *why) in failed_slots.items():
+        want[slot_id] = (why[0] if why else 'RUN_FAILED', done, None)  # why: 근무조 칸을 배터리 낮음으로 건너뜀
+    await recharge(sched, at)
     want = {k: v for k, v in want.items() if sched.substitute_tried.get(k, at - RETRY) <= at - RETRY}
     if not want:
         return []
@@ -467,7 +504,7 @@ async def tick(sched, at, started_items, failed_slots):
     ready = {}
     for rid, peer in list(rt.agents.items()):
         if peer.simulation and sched.unready(rid) is None:
-            loc = peer.state.get('location') or {}
+            loc = site_location(rt, rid, peer.state.get('location') or {}) or {}
             ready[rid] = ((peer.state.get('battery') or {}).get('soc'), str(loc.get('floor_id')),
                           str(loc.get('map_version_id')), loc)  # loc: 도크 충전 판단 (docked)
     floor = max(C.HANDOVER_MIN_BATTERY, settings.run_min_battery_pct)
@@ -476,6 +513,15 @@ async def tick(sched, at, started_items, failed_slots):
         sched.substitute_tried[slot_id] = at
         claimed = await asyncio.to_thread(claim, sched.factory, sched.org_id, slot_id, why, done, ready, at, floor)
         if claimed is None:
+            if why == 'BATTERY_LOW' and item is not None and slot_id not in sched.sent_home:
+                # 받을 로봇이 없어도 배터리 낮은 근무조는 걷기를 멈추고 충전 자리로 (8830 12/03 12:07 「배터리 0 으로 서 있다」:
+                # 이전에는 원래 로봇이 계속 걸어 0 % 까지 갔다). 남은 지점은 다음 시도에서 받을 로봇이 생기면 넘어간다.
+                user = await asyncio.to_thread(slot_user, sched.factory, sched.org_id, slot_id)
+                source = dict(robot_id=item['robot_id'], run_id=item['run_id'], slot_id=slot_id, user_id=user)
+                if user is not None and send_home(sched, source):
+                    sched.sent_home.add(slot_id)
+                    await asyncio.to_thread(log, sched.factory, sched.org_id, 'SHIFT_SENT_HOME', item['robot_id'], user,
+                                            at, slot_id=str(slot_id), run_id=item['run_id'], reason=why)
             continue
         ready.pop(claimed['robot_id'], None)
         claimed['from_slot_id'] = slot_id
@@ -490,6 +536,80 @@ async def tick(sched, at, started_items, failed_slots):
             sched.substitute_items[new_id] = claimed
         outcomes.append((new_id, state, code))
     return outcomes
+
+
+def slot_user(factory, org_id, slot_id):
+    with factory() as db:
+        return db.scalar(select(ScheduleSlot.confirmed_by).where(ScheduleSlot.org_id == org_id, ScheduleSlot.id == slot_id))
+
+
+def log(factory, org_id, code, robot_id, user_id, at, **data):
+    with factory() as db, db.begin():
+        db.add(render(db, Event(org_id=org_id, category='RUN', code=code, severity='WARN', robot_id=UUID(str(robot_id)),
+                                user_id=user_id, at=at, data=dict(data, action=data.get('reason')))))
+
+
+CHARGE_PCT_PER_H = 43.75  # 시뮬 충전 속도: apps/simagent/vitals.mjs CHARGER 3.5 A / 8 Ah
+CHARGE_STEP = timedelta(minutes=5)
+
+
+def charge_minutes(soc):
+    """soc 에서 scheduler.CHARGE_FULL 까지 시뮬 충전기로 걸리는 시간, 5 분 단위로 올림 (최소 10 분)."""
+    from .scheduler import CHARGE_FULL
+    need = timedelta(hours=max(0.0, CHARGE_FULL - soc) / CHARGE_PCT_PER_H)
+    return max(timedelta(minutes=10), CHARGE_STEP * -(-need // CHARGE_STEP))
+
+
+def open_charge(factory, org_id, robot_id, soc, at, reason):
+    """쉬는 조 로봇의 충전 칸 (BATTERY_SWAP, 지금부터 다 찰 때까지) 하나를 만든다. 이미 충전 칸 안이면 None.
+
+    시뮬의 배터리 교체 칸은 자리와 상관없이 충전한다 (scheduler.charging). 칸 안의 그 로봇 순찰은 claim_due 가
+    CHARGING 으로 건너뛰고, 근무조 칸이면 대기조가 대신 맡는다."""
+    with factory() as db, db.begin():
+        robot = db.scalar(select(Robot).where(Robot.org_id == org_id, Robot.id == UUID(str(robot_id)))
+                          .with_for_update(key_share=True))
+        if (robot is None or robot.archived_at is not None or robot.simulation is not True or robot.shift_crew is None
+                or robot.demo is not True or robot.owner_user_id is None):  # 충전 칸으로 충전하는 몸은 데모 시뮬뿐 (charging)
+            return None
+        if db.scalar(select(ScheduleSlot.id).where(ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == robot.id,
+                ScheduleSlot.kind == 'BATTERY_SWAP', ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at).limit(1)):
+            return None
+        end = at + charge_minutes(soc)
+        row = ScheduleSlot(org_id=org_id, robot_id=robot.id, kind='BATTERY_SWAP', start_at=at, end_at=end,
+                           memo=f'자동 충전 · 배터리 {round(soc)} %', created_by=robot.owner_user_id)
+        db.add(row)
+        db.flush()
+        db.add(render(db, Event(org_id=org_id, category='RUN', code='SHIFT_CHARGE_STARTED', severity='INFO',
+            robot_id=robot.id, user_id=robot.owner_user_id, at=at, data=dict(
+                slot_id=str(row.id), reason=reason, action=reason, soc=soc, until=end.isoformat()))))
+        return row.id
+
+
+async def recharge(sched, at):
+    """조 (shift_crew) 시뮬 로봇이 임무 없이 run_min_battery_pct 아래로 서 있고 충전 중이 아니면 충전 칸을 연다.
+
+    8830 12/03: 근무조 칸이 09:00 부터 BATTERY_LOW 로 건너뛰어졌지만 아무도 충전을 시작하지 않아 0 % 로 섰다
+    (정해진 충전 칸은 11 시 무렵). 도크 충전 (pose_charge) 이 켜진 로봇은 그대로 둔다."""
+    import asyncio
+    rt, settings = sched.rt, sched.settings
+    if settings is None or not settings.shift_change_times:
+        return
+    for rid, peer in list(rt.agents.items()):
+        if peer.closing or not peer.simulation or at - sched.recharged.get(rid, at - RETRY * 6) < RETRY * 6:
+            continue
+        soc = (peer.state.get('battery') or {}).get('soc')
+        run = (peer.state.get('reported_run') or {}).get('status')
+        sent = sched.charge_sent.get(rid)
+        if (soc is None or soc >= settings.run_min_battery_pct or (run is not None and run not in ACTIVE_DONE)
+                or rid in getattr(rt, 'scheduled_runs', {}) or any(str(p.get('robot_id')) == rid
+                                                                   for p in sched.pending.values())
+                or (sent is not None and sent[0] is peer and sent[1].get('on') is True)):
+            continue
+        sched.recharged[rid] = at  # 1 분에 한 번만 본다 (칸이 있으면 open_charge 가 아무것도 하지 않는다)
+        await asyncio.to_thread(open_charge, sched.factory, sched.org_id, rid, soc, at, 'BATTERY_LOW')
+
+
+ACTIVE_DONE = {'COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'}
 
 
 async def settled(sched, outcomes):

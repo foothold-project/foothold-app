@@ -225,7 +225,8 @@ def test_a_day_two_changes_and_one_substitute(demo, seeded, why):
     assert {'SHIFT_CHANGED', 'SHIFT_SUBSTITUTED'} <= {e['code'] for e in listing}
 
 
-def test_no_standby_robot_leaves_one_warning_and_the_run_going(demo, seeded):
+def test_no_standby_robot_leaves_one_warning_and_sends_the_low_robot_home(demo, seeded):
+    """8830 12/03 12:07: 받을 로봇이 없을 때 배터리 낮은 근무조가 계속 걸어 0 % 로 섰다. 이제 경고 하나와 함께 충전 자리로."""
     client, sched, clock = demo
     set_robots(seeded, mine=dict(simulation=True, shift_crew='DAY'))  # theirs: 표지 없음 -> 받지 않는다
     good = synthetic_assignment(seeded)
@@ -254,9 +255,11 @@ def test_no_standby_robot_leaves_one_warning_and_the_run_going(demo, seeded):
         for k in range(30):
             clock[0] = kst(3, 10, 1, k)
             tick(client, sched, a, b)
-        assert slot_row(seeded, slot_id)['state'] == 'STARTED'
-        assert not any(f.get('t') == 'run.control' for f in a.seen) and 'run.start' not in b.kinds()
+        assert 'run.start' not in b.kinds()
+        returns = [f for f in a.seen if f.get('t') == 'run.control']
+        assert [f['op'] for f in returns] == ['return']
     assert len(events(seeded, 'SHIFT_SUBSTITUTE_NONE')) == 1
+    assert len(events(seeded, 'SHIFT_SENT_HOME')) == 1
 
 
 def test_failed_run_goes_to_a_standby_robot_without_a_return(demo, seeded):
@@ -536,3 +539,127 @@ def test_duty_slot_is_only_a_crew_patrol(seeded):
     standby = N(simulation=True, shift_crew='NIGHT', shift_group='STANDBY')
     assert not shift.duty_slot(standby, slot('mission-v3 F-A'))
     assert shift.duty_slot(standby, slot('mission-v3 F-A'), started=True)  # 시작 뒤 교대가 지나도
+
+
+def test_site_location_reads_the_yard_projection_without_freshness():
+    """큰 공장 시뮬은 충돌 격자 판으로 위치를 보낸다: 일정 · 충전 자리 비교는 승인 마당 판으로 (8830 12/03)."""
+    from types import SimpleNamespace as NS
+    grid, field = ('g-floor', 'g-map'), ('f-floor', 'f-map')
+    rt = NS(agent_pipeline=NS(stamp=0.0, latest=NS(yard_projection={'r1': (grid, field)})))
+    moved = shift.site_location(rt, 'r1', {'floor_id': 'g-floor', 'map_version_id': 'g-map', 'x': 3.0, 'y': 4.0})
+    assert (moved['floor_id'], moved['map_version_id'], moved['x'], moved['y']) == ('f-floor', 'f-map', 3.0, 4.0)
+    other = {'floor_id': 'x', 'map_version_id': 'y'}
+    assert shift.site_location(rt, 'r1', other) is other  # 다른 판은 그대로
+    assert shift.site_location(rt, 'r2', moved) is moved  # 투영 없는 로봇
+    assert shift.site_location(NS(), 'r1', other) is other  # 파이프라인 없음
+
+
+def test_charge_minutes_follow_the_sim_charger():
+    assert shift.charge_minutes(25) == timedelta(minutes=100)  # 70 % / 43.75 %/h = 96 분 -> 100 분
+    assert shift.charge_minutes(94) == timedelta(minutes=10)
+
+
+def started(seeded, slot_id):
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        row = db.get(ScheduleSlot, slot_id)
+        out = row is not None and row.run_state == 'STARTED'
+    engine.dispose()
+    return out
+
+
+def test_low_battery_skip_goes_to_standby_and_the_robot_charges(demo, seeded):
+    """8830 12/03 09:00~: 근무조 칸이 BATTERY_LOW 로 건너뛰어지고 아무도 맡지도, 충전을 시작하지도 않았다.
+
+    이제 건너뛴 근무조 칸은 대기조가 첫 지점부터 맡고, 낮은 로봇에는 충전 칸 (BATTERY_SWAP) 이 열리며, 충전 칸 안의 다음
+    순찰은 CHARGING 으로 건너뛰어 또 대기조로 간다."""
+    client, sched, clock = demo
+    set_robots(seeded, mine=dict(simulation=True, shift_crew='DAY', shift_group='ON_DUTY', demo=True),
+               theirs=dict(simulation=True, shift_crew='NIGHT', shift_group='STANDBY', demo=True,
+                           owner_user_id=seeded['users']['one']))
+    good = synthetic_assignment(seeded)
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        made = []
+        for hh, mm in ((10, 0), (10, 40)):
+            start = kst(3, hh, mm)
+            row = ScheduleSlot(org_id=seeded['org'], robot_id=seeded['robots']['mine'], kind='CONFIRMED',
+                scenario_id=UUID(good['scenario_id']), scenario_version=1, assignment_id=UUID(good['assignment_id']),
+                start_at=start, end_at=start + timedelta(minutes=30), memo=f'mission-v3 F-A {hh}:{mm:02}',
+                created_by=seeded['users']['one'], confirmed_by=seeded['users']['one'])
+            db.add(row); made.append(row)
+        db.commit()
+        first, second = (r.id for r in made)
+    engine.dispose()
+    where = (good['floor_id'], good['map_version_id'])
+    clock[0] = kst(3, 10, 0, 1)
+    with agent_ws(client, seeded, 'mine') as wa, agent_ws(client, seeded, 'theirs') as wb:
+        wa.send_json(hello()); wb.send_json(hello())
+        a, b = Worker(wa, soc=25.0, floor=where), Worker(wb, soc=95.0, floor=where)
+        sub = shift.substitute_slot_id(first)
+        for _ in range(40):
+            tick(client, sched, a, b)
+            if started(seeded, sub):
+                break
+        assert slot_row(seeded, first)['code'] == 'BATTERY_LOW'
+        assert slot_row(seeded, sub)['state'] == 'STARTED'
+        assert next(f for f in b.seen if f.get('t') == 'run.start')['start_from'] == 0
+        charges = [s for s in slots(seeded) if s[1].startswith('자동 충전')]
+        assert len(charges) == 1 and charges[0][0] == seeded['robots']['mine']
+        assert charges[0][5] - charges[0][4] == timedelta(minutes=100)
+        assert any(f.get('t') == 'sim.charge' and f.get('on') is True for f in a.seen)  # 충전기가 켜졌다
+        # 다음 순찰 (10:40) 은 충전 칸 안: 30 % 를 넘었어도 나가지 않고 대기조로 간다
+        b.run = {**b.run, 'status': 'COMPLETED', 'progress': {'done': 3, 'total': 3}}
+        a.soc = 40.0
+        clock[0] = kst(3, 10, 40, 1)
+        sub2 = shift.substitute_slot_id(second)
+        for _ in range(40):
+            tick(client, sched, a, b)
+            if started(seeded, sub2):
+                break
+        assert slot_row(seeded, second)['code'] == 'CHARGING'
+        assert slot_row(seeded, sub2)['state'] == 'STARTED'
+        assert not any(f.get('t') == 'run.start' for f in a.seen)
+    reasons = [d['reason'] for _, _, d, _ in events(seeded, 'SHIFT_SUBSTITUTED')]
+    assert reasons == ['BATTERY_LOW', 'BATTERY_LOW']
+    [(_, robot, data, message)] = events(seeded, 'SHIFT_CHARGE_STARTED')
+    assert robot == seeded['robots']['mine'] and data['soc'] == 25.0 and '충전을 시작했습니다' in message
+
+
+def test_restart_restore_reads_only_the_servers_own_record(seeded):
+    """12/03 재검토 2 차 1: 에이전트가 같은 code (SHIFT_SUBSTITUTED) 로 보낸 사건으로는 교체 칸을 되살리지 않는다."""
+    from apps.server.fh_server.event_messages import render
+    set_robots(seeded, mine=dict(simulation=True, shift_crew='DAY'), theirs=dict(simulation=True, shift_crew='NIGHT'))
+    engine = create_engine(seeded['urls']['app'])
+    factory = sessionmaker(engine, expire_on_commit=False)
+    org, theirs, owner = seeded['org'], seeded['robots']['theirs'], seeded['users']['one']
+    at = kst(3, 10, 0)
+    source_id = uuid4()
+    sub = shift.substitute_slot_id(source_id)
+    swap = uuid4()
+    original = dict(start_at=at - timedelta(minutes=10), end_at=at + timedelta(minutes=50))
+    with factory() as db, db.begin():
+        db.add(ScheduleSlot(id=sub, org_id=org, robot_id=theirs, kind='MAINTENANCE', start_at=at,  # 칸 종류는 보지 않는다
+                            end_at=at + timedelta(minutes=30), memo='대신 맡기 · ', created_by=owner))
+        db.add(ScheduleSlot(id=swap, org_id=org, robot_id=theirs, kind='BATTERY_SWAP', start_at=original['start_at'],
+                            end_at=at, memo='충전', created_by=owner))
+    cut = [dict(slot_id=str(swap), robot_id=str(theirs), created_by=str(owner), memo='충전', action='ENDED',
+                start_at=original['start_at'].isoformat(), end_at=original['end_at'].isoformat(),
+                cut_start_at=original['start_at'].isoformat(), cut_end_at=at.isoformat())]
+    data = dict(slot_id=str(source_id), to_slot_id=str(sub), to_robot_id=str(theirs), swap_cut=cut, action='theirs',
+                reason='BATTERY_LOW')
+    with factory() as db, db.begin():  # 에이전트 입력 길과 같은 모양: render(agent=True) -> message_code AGENT_EVENT
+        db.add(render(db, Event(org_id=org, robot_id=theirs, category='LINK', code='SHIFT_SUBSTITUTED', severity='WARN',
+                                at=at, data=data), agent=True))
+    with factory() as db, db.begin():
+        shift.restore_substitute(db, org, sub)
+    with factory() as db:
+        assert db.get(ScheduleSlot, swap).end_at == at  # 에이전트 사건: 그대로
+    with factory() as db, db.begin():
+        db.add(render(db, Event(org_id=org, robot_id=seeded['robots']['mine'], user_id=owner, category='RUN',
+                                code='SHIFT_SUBSTITUTED', severity='WARN', at=at, data=data)))
+    with factory() as db, db.begin():
+        shift.restore_substitute(db, org, sub)
+    with factory() as db:
+        assert db.get(ScheduleSlot, swap).end_at == original['end_at']  # 서버 기록: 되살림
+    engine.dispose()

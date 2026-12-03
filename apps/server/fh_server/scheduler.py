@@ -88,8 +88,10 @@ def settle(db, org_id, row, state, code=None):
                            'MISSED': 'SCHEDULE_RUN_MISSED'}[state], reason=code)
 
 
-def claim_due(factory, org_id, at, *, real_enabled=False, hold=False):
-    """Claim due CONFIRMED slots exactly once. Returns start requests for slots left STARTING."""
+def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=None):
+    """Claim due CONFIRMED slots exactly once. Returns start requests for slots left STARTING.
+    skipped: a list that gets (slot_id, run_id) of crew patrols skipped because the robot is charging (CHARGING),
+    so shift.tick hands them to a standby robot."""
     claimed = []
     with factory() as db, db.begin():
         # A STARTING slot older than any live start (START_TIMEOUT_S) lost its process: never re-sent.
@@ -117,6 +119,14 @@ def claim_due(factory, org_id, at, *, real_enabled=False, hold=False):
             if hold and robot.simulation is True and robot.shift_crew is not None:
                 # 교대 전 새 순찰 시작 보류 (SHIFT_HANDOVER_HOLD) · 혼잡 시간 정규 순찰 보류 (BUSY_HOUR_HOLD), shift.py
                 settle(db, org_id, row, 'SKIPPED', hold if isinstance(hold, str) else 'SHIFT_HANDOVER_HOLD')
+                continue
+            if robot.simulation is True and robot.shift_crew is not None and db.scalar(select(ScheduleSlot.id).where(
+                    ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == robot.id, ScheduleSlot.kind == 'BATTERY_SWAP',
+                    ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at).limit(1)) is not None:
+                # 충전 칸 안의 조 로봇은 순찰을 시작하지 않는다 (30 % 넘자마자 나가 다시 바닥나는 되풀이 막기, 8830 12/03).
+                settle(db, org_id, row, 'SKIPPED', 'CHARGING')
+                if skipped is not None:
+                    skipped.append((row.id, str(row.run_id)))
                 continue
             confirmer = row.confirmed_by and db.scalar(select(User).where(
                 User.org_id == org_id, User.id == row.confirmed_by))
@@ -282,6 +292,8 @@ class Scheduler:
         self.substitutes = {}        # substitute slot_id -> the source run to send home once it STARTED
         self.substitute_items = {}   # substitute slot_id -> its start item (until STARTED or ended)
         self.substitute_tried = {}   # source slot_id -> last time a substitute was looked for
+        self.sent_home = set()       # source slot_id whose low-battery run was sent to the dock without a substitute
+        self.recharged = {}          # robot_id -> last time shift.recharge looked (idle crew robot below run_min)
         self.warned = set()  # (slot_id, connection) already told scheduled_run_soon
 
     async def tick(self):
@@ -297,8 +309,11 @@ class Scheduler:
                                                 self.settings.shift_handover_min) is not None or bool(
             self.settings.shift_change_times and shift.busy(soon, self.settings.busy_hours))
         self.warn(await asyncio.to_thread(upcoming, self.factory, self.org_id, at, hold=hold_soon))
+        charging_skips = []
         claimed = await asyncio.to_thread(claim_due, self.factory, self.org_id, at, real_enabled=self.real_enabled,
-                                          hold=hold)
+                                          hold=hold, skipped=charging_skips)
+        for slot_id, run_id in charging_skips:  # 대기조가 이 순찰을 맡는다 (shift.tick)
+            self.failed_runs[slot_id] = (run_id, 0, 'BATTERY_LOW')
         outcomes = []
         for item in claimed:
             outcomes += self.begin(item, at)
@@ -338,7 +353,8 @@ class Scheduler:
             if starting and on_now:
                 self.charge_held.add(rid)
             if until is None and poses and at is not None and not starting:  # 일정 칸이 없으면 충전 자리에 닿았는지 (mai 11/30)
-                until = pose_charge(peer.state, poses.get(rid), at, charging_now=on_now or rid in self.charge_held)
+                state = {**peer.state, 'location': shift.site_location(self.rt, rid, peer.state.get('location'))}
+                until = pose_charge(state, poses.get(rid), at, charging_now=on_now or rid in self.charge_held)
             if not starting and (until is None or on_now):
                 self.charge_held.discard(rid)  # 도크를 떠났거나 다시 켰다
             frame = C.AgentSimCharge(on=until is not None, until=until).model_dump(mode='json')
@@ -509,7 +525,7 @@ class Scheduler:
         if p['phase'] == 'START':
             fresh = 0 <= rt.clock() - peer.state_received_at <= .5
             if fresh and p.get('handover'):
-                loc = peer.state.get('location') or {}
+                loc = shift.site_location(rt, rid, peer.state.get('location') or {}) or {}
                 if ((str(loc.get('floor_id')), str(loc.get('map_version_id')))
                         != (str(p['floor_id']), str(p['map_version_id']))):
                     return self._end(slot_id, p, 'SKIPPED', 'HANDOVER_TARGET_MAP')
@@ -530,6 +546,8 @@ class Scheduler:
                 # clears it.
                 return self._end(slot_id, p, 'SKIPPED', 'USER_STOP' if kind == 'USER' else 'STOP_LATCHED')
             if fresh and self.settings is not None and battery_blocks_run(peer.state, self.settings):
+                if not p.get('handover'):  # 근무조 칸이면 대기조가 맡고 (shift.tick) 이 로봇은 충전 (shift.recharge)
+                    self.failed_runs[slot_id] = (str(p['run_id']), 0, 'BATTERY_LOW')
                 return self._end(slot_id, p, 'SKIPPED', 'BATTERY_LOW')  # 30 % 아래: 충전 먼저 (mai 11/30)
             if fresh and peer.state.get('latched') is False and peer.state.get('applied') == [0, 0, 0]:
                 switching = self.gait_first(slot_id, p, peer)
