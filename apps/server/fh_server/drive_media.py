@@ -397,6 +397,11 @@ class Relay:
             self.uplink_admitting -= 1
             admitted = False
             self.sockets.add(ws)
+            # An agent that asks gets '202 <accepted> <sent>' on this monotonic clock: the stamp UPLINK_PERIOD counts
+            # the channel's next frame from, and when the ack left. The agent then times that frame from our clock,
+            # not from its ack, whatever the split of the round trip or our work after accepting. An agent that does
+            # not ask gets the bare code it expects, so neither side has to be replaced first.
+            stamped = ws.headers.get('x-fh-media-ack') == 'accepted-at'
             await ws.accept()
             # The identity is read again every second beside the frames, not between a frame and its ack: under load
             # that DB read took 150~800 ms (FH_READS 12/03), past the agent's 0.45 s ack wait, so the Go2 X sender
@@ -440,11 +445,12 @@ class Relay:
                     self.accept_frame(rid, channel, header, bytes(frame[head:]), binary=True)
                 except MediaReject as error:
                     self.count_media('ws', error.reason)
-                    code = error.code
+                    code = str(error.code)
                 else:
                     self.count_media('ws', 'ok')
-                    code = 202
-                await asyncio.wait_for(ws.send_text(str(code)), .2)
+                    # accept_frame's stamp (no await since), then the moment the ack goes out
+                    code = f'202 {self.publishers[rid, channel][2]:.6f} {time.monotonic():.6f}' if stamped else '202'
+                await asyncio.wait_for(ws.send_text(code), .2)
         except (ValueError, PermissionError):
             with suppress(Exception):
                 await ws.close(code=4403)
