@@ -43,3 +43,17 @@ def test_installer_and_executor_pins_match_the_table():
     for module in ('factory_record.py', 'depth_health.py'):
         assert 'pin_cpus(range(0, 4))' in (AGENT / 'foothold_agent/policy' / module).read_text()
     assert camera_process.CAMERA_CPUS == cores.CAMERA
+
+
+def test_speech_to_text_runs_below_the_agent_stop_path_priority():
+    """REVIEW-CODEX-2: 0-1 에서 받아쓰기가 앱 STOP (nice 0 링크 · 출력 실) 과 같은 가중치로 다투지 않게 기본 nice +5."""
+    import os
+    import threading
+    from foothold_agent.voice import runner as R
+    source = (AGENT / 'foothold_agent/voice/runner.py').read_text()
+    assert "env.get('FOOTHOLD_VOICE_STT_NICE', STT_NICE)" in source
+    assert int(R.STT_NICE) == 5
+    base = os.getpriority(os.PRIO_PROCESS, threading.get_native_id())
+    stt = R.SttThread(None, R.STT_NICE)
+    assert stt.call(lambda: os.getpriority(os.PRIO_PROCESS, threading.get_native_id())) == min(19, base + 5)
+    assert os.getpriority(os.PRIO_PROCESS, threading.get_native_id()) == base   # 부른 실 (정지 길) 은 그대로

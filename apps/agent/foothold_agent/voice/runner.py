@@ -219,6 +219,9 @@ def short_window():
     return True
 
 
+STT_NICE = '5'   # 받아쓰기 실 기본 nice (FOOTHOLD_VOICE_STT_NICE): 에이전트의 nice 0 정지 길보다 낮게
+
+
 class SttThread:
     """받아쓰기 전용 실 (팀장 19:3x · REPORT.md 3-1: 바쁜 코어 1 · nice +10 에서 돌 수 있을 때 61 % 만 CPU 를 받았다).
     attach 가 (nice 0 인) Hub 루프 실에서 만든다: 마이크 실 (nice +10) 에서 생긴 실은 nice 를 낮출 수 없다 (RLIMIT_NICE).
@@ -1215,11 +1218,12 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None):
             local = Local(env.get('FOOTHOLD_VOICE_WAKE_MODEL', '/home/jay/data/models/faster-whisper-small'), names,
                           threads=int(env.get('FOOTHOLD_VOICE_THREADS', '2')),
                           decide_frames=env.get('FOOTHOLD_VOICE_DECIDE_FRAMES', DECIDE_FRAMES))
-            # 받아쓰기는 따로 실 · nice 0 · 코어는 foothold_agent/cores.py 표의 STT (에이전트 I/O 0-1). 4-7 은 실시간
+            # 받아쓰기는 따로 실 · nice +5 (앱 STOP · 링크 · DDS 를 도는 nice 0 실이 같은 0-1 에서 CPU 를 먼저 받게, Codex 12/03
+            # 22:14 반려 2) · 코어는 foothold_agent/cores.py 표의 STT (에이전트 I/O 0-1). 4-7 은 실시간
             # 제어 · 감지 (C++ 감지 5-7 · 깊이 다리 6 · D435i 5), 2-3 은 Point-LIO 자리라 피한다 (Codex 12/03 22:07 반려).
             # 빈 값이면 묶지 않음. 마이크 실 (FOOTHOLD_VOICE_CPUS) 은 그대로.
             local.thread = SttThread(env.get('FOOTHOLD_VOICE_STT_CPUS', cores.cpu_list(cores.STT)),
-                                     env.get('FOOTHOLD_VOICE_STT_NICE', '0'))
+                                     env.get('FOOTHOLD_VOICE_STT_NICE', STT_NICE))
         except (ImportError, FileNotFoundError):
             if mode == 'local':
                 raise

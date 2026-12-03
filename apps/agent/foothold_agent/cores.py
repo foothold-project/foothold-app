@@ -9,7 +9,7 @@ cpu1 67 % · cpu4 6 % · cpu5 4 % · cpu6 11 % · cpu7 5 %), go2x-sense-1203 REP
 |---|---|---|
 | agent (DDS reading · server link · stop path) | 0-1 | Jetson unit CPUAffinity (drop-in, outside this repo) |
 | microphone thread (speech cutting, nice 10) | 1 | FOOTHOLD_VOICE_CPUS (Jetson env) |
-| speech-to-text thread (nice 0) | 0-1 | voice/runner.py FOOTHOLD_VOICE_STT_CPUS default |
+| speech-to-text thread (nice +5) | 0-1 | voice/runner.py FOOTHOLD_VOICE_STT_CPUS · FOOTHOLD_VOICE_STT_NICE defaults |
 | front camera conversion | 2-3 | media/camera_process.py |
 | Point-LIO · level_out | 2-3 | Go2 X deployment record (repo drop-in sets no mask; unmeasured) |
 | background (link-health · factory record · depth health · raw recording) | 0-3 | their pin_cpus / taskset |
@@ -20,10 +20,11 @@ cpu1 67 % · cpu4 6 % · cpu5 4 % · cpu6 11 % · cpu7 5 %), go2x-sense-1203 REP
 | D435i ROS node (realsense2_camera) | 5 | installer/policy-runner/depth.sh `taskset -c 5` |
 | START depth bridge | 6 | Go2 X deployment record (unit only on the Jetson) |
 
-Speech-to-text holds a core for seconds per utterance at nice 0. Every core in 4-7 belongs to real-time control or
+Speech-to-text holds a core for seconds per utterance. Every core in 4-7 belongs to real-time control or
 sensing (control 4, sensing 5-7 in the service default, depth bridge 6, realsense 5), and 2-3 hold Point-LIO and
 level_out. So it stays with the agent's own I/O cores 0-1: busy (73 % · 67 % at 19:3x) but not real-time, and it
-may use either of the two. It had already shared core 1 with the microphone thread before 12/03 20:16.
+may use either of the two at nice +5, below the agent's nice 0 threads (app STOP · link · DDS) so they get the CPU
+first on 0-1 (REVIEW-CODEX-2). It had already shared core 1 with the microphone thread before 12/03 20:16.
 """
 
 AGENT = frozenset({0, 1})
