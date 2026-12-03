@@ -702,3 +702,13 @@ def test_obstacle_arena_fleet_spawns_pass_the_repository_map_and_walls_are_refus
         with pytest.raises(Exception) as caught:
             spawn_arg(world, blocked)
         assert '빈 칸이 아님' in str(caught.value)
+
+
+def test_terrain_course_body_starts_full_not_from_saved_vitals(tmp_path, monkeypatch):
+    """FIX-LIST 13: 지형 코스 시뮬 (충전 일정 없음) 은 저장된 배터리 0 대신 가득 찬 배터리로 뜬다. 다른 월드는 vitals 그대로."""
+    import apps.simmgr.mujoco_launcher as L
+    monkeypatch.setattr(L, 'FULL_START_WORLDS', frozenset({'collapsed-house-v2'}))  # 시험 월드를 지형 코스 자리에
+    seen = vitals_env(tmp_path, monkeypatch, {'battery_soc': 0.0, 'joint_temp_c': None, 'rest_s': 301.87})
+    assert seen['FH_SIM_BATTERY_START'] == '100.0'
+    monkeypatch.undo()
+    assert L.FULL_START_WORLDS == frozenset({'terrain_course'})
