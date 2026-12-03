@@ -366,8 +366,12 @@
 .u7 .side .u7-rail-add{width:100%;height:44px;margin-top:14px;font-size:13.5px;border-radius:12px;gap:6px}
 /* 컬러 렌더 그림(renders.ts): 미리 보기 칸 · 층 썸네일을 꽉 채움 */
 .u7 img.u7-render{display:block;width:100%;height:100%;object-fit:cover}
-.u7 .u7-floor-tabs{display:flex;margin:0 2px 4px}
-.u7 .u7-floor-tabs button{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 지도 열기 왼쪽 층 단추 = 건물 층처럼 위층이 위 · 모든 칸 같은 폭 · 높이(팀장 12/03 19:55 · M8) */
+.u7 .u7-floor-stack{display:flex;flex-direction:column;gap:6px;margin:0 2px 4px}
+.u7 .u7-floor-stack button{width:100%;height:38px;padding:0 14px;border-radius:10px;display:flex;align-items:center;font:inherit;font-size:14px;font-weight:700;color:var(--mu2);background:rgba(255,255,255,.04);border:1px solid var(--line);cursor:pointer;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.u7 .u7-floor-stack button.on{background:#ffffff;color:#000000;border-color:transparent}
+.proto.light .u7 .u7-floor-stack button{background:#F6F7F6}
+.proto.light .u7 .u7-floor-stack button.on{background:#1F2421;color:#FFFFFF}
 .u7 .h3.row .u7-link{margin:0;font-size:12px}
 /* B1 4 절 · 시안 m4a / m4b: 등록 칸 안 「지도 파일 (있으면)」 */
 .u7 .u7-drop{min-height:150px;border-radius:16px;border:1.5px dashed rgba(255,255,255,.22);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;cursor:pointer;color:var(--tx,#e8ebee);text-align:center;padding:0 18px}

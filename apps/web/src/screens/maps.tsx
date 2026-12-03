@@ -605,8 +605,9 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
   const flz = byLevel(p.building.floors), lays = v && (!show3 || demo3) && !on3d && !cmp;
   // D14 글 잘림: 본문(층 · 보이기 · 이 지도)만 굴러가고 아래 한 줄 · 버전 기록 단추는 칸 아래에 그대로(옛 absolute 겹침 없음)
   const panel = left && <div className="pane side" aria-label="지도 정보" data-map-side><div data-side-body>
-    {/* 층 단추 = 위 탭 같은 크기(B1 확정 · proto u7_3 seg2 「1층 · 2층 · 지붕」). 「전체 층 겹쳐 보기」 는 뺌(팀장 11/29) */}
-    {flz.length >= 2 && pickFloor && <div className="seg2 u7-floor-tabs" role="group" aria-label="층" data-floors>{flz.map((f) =>
+    {/* 층 단추 = 건물 층처럼 위층이 위로 쌓임(지붕 → 2층 → 1층 · D14 11/29 · 팀장 12/03 19:55 「가로 탭으로 되돌리지 않음」).
+        칸은 모두 같은 크기(M8 「층 박스 삐딱함 → 크기 통일」 · 옛 한 칸씩 안쪽 들여쓰기 뺌). 「전체 층 겹쳐 보기」 는 뺌(팀장 11/29) */}
+    {flz.length >= 2 && pickFloor && <div className="u7-floor-stack" role="group" aria-label="층" aria-orientation="vertical" data-floors>{[...flz].reverse().map((f) =>
       <button key={f.id} type="button" className={f.id === p.floor.id ? 'on' : ''} aria-pressed={f.id === p.floor.id} data-floor={f.id} title={mapName(f.name, lang)} onClick={() => pickFloor(f.id)}>{mapName(f.name, lang).split(' · ')[0]}</button>)}</div>}
     {lays && <div role="group" aria-label="보이기" data-map-layers><div className="h3">보이기</div>
       {LAY.filter(([k]) => !show3 || k === 'zones').map(([k, t, c]) => <label key={k} className="lay" data-map-layer={k}><i className="sw2" style={{ background: c }} aria-hidden="true" />{show3 ? '금지 구역' : t}

@@ -197,7 +197,7 @@ describe('지도 탭 — 장소 나무', () => {
     serve(signedIn(KIM));
     await open('#/map');
     expect(floorBtn('1층').getAttribute('aria-pressed')).toBe('true');
-    expect($$('[data-floor]').map((b) => b.textContent)).toEqual(['1층', '2층']);   // B1 12/03: 위 탭 같은 크기 · 1층부터(proto u7_3 seg2)
+    expect($$('[data-floor]').map((b) => b.textContent)).toEqual(['2층', '1층']);   // 건물 층처럼 위층이 위(팀장 12/03 19:55)
     expect(card('지도 보기').querySelector('h2')!.textContent).toBe('본관 본동 1층');
     expect(img()!.getAttribute('href')).toBe('/api/v1/map-versions/v2/image');
     expect($('[data-stop]')).not.toBeNull();   // 총괄도 실기 STOP(11/28 · 서버 #544)
@@ -1898,19 +1898,28 @@ describe('지도 탭 — 층 레이어(10-30 전체·1층·2층)', () => {
     // F2 픽셀 (10,40) = 그림 +x 1 m = 지도 +y 1 m(90° 회전)
     at(10, 40).forEach((n, i) => expect(n).toBeCloseTo(toPixel(V2, 0, 1)[i]));
   });
-  it('B1 층 탭: 1층 · 2층 · 지붕 같은 크기 탭 · 「전체 층 겹쳐 보기」 없음 · 고르면 그 층(편집 가능)', async () => {
+  it('건물 층 쌓기(팀장 12/03 19:55 · D14 · M8): 지붕 → 2층 → 1층 위에서 아래로 같은 크기 칸 · 가로 탭 아님 · 「전체 층 겹쳐 보기」 없음 · 고르면 그 층(편집 가능)', async () => {
     serve(two({ 'GET /sites': { status: 200, body: { ...TREE, items: [{ ...TREE.items[0], buildings: [{ ...TREE.items[0].buildings[0],
       floors: [floor('f1', '1층', 1, 'v2'), floor('f3', '지붕', 3, null), floor('f2', '2층', 2, 'w1')] }] }] } },
       'GET /floors/f3/map-versions': { status: 200, body: { items: [], next_cursor: null } } }));
     await open('#/map');
     const g = layers().querySelector('[data-floors]')!;
     const rows = [...g.querySelectorAll<HTMLButtonElement>('[data-floor]')];
-    expect(rows.map((b) => b.textContent)).toEqual(['1층', '2층', '지붕']);                   // B1 12/03: 위 탭 같은 크기(proto u7_3 seg2)
-    expect(g.classList.contains('seg2')).toBe(true); expect(rows.every((b) => !b.style.marginLeft)).toBe(true);
+    expect(rows.map((b) => b.textContent)).toEqual(['지붕', '2층', '1층']);                   // 위층이 위(건물 층처럼)
+    expect(g.classList.contains('u7-floor-stack')).toBe(true); expect(g.getAttribute('aria-orientation')).toBe('vertical');
+    expect(g.classList.contains('seg2')).toBe(false); expect(g.classList.contains('u7-floor-tabs')).toBe(false);   // 가로 탭으로 되돌아가지 않음
+    expect(rows.every((b) => !b.style.marginLeft)).toBe(true);                               // M8: 계단 들여쓰기 없이 같은 크기
+    expect(u7Css).toContain('.u7 .u7-floor-stack{display:flex;flex-direction:column;');
+    expect(u7Css).toMatch(/\.u7 \.u7-floor-stack button\{width:100%;height:38px;/);
+    expect(u7Css).not.toContain('.u7-floor-tabs');
     expect(btn('전체 층 겹쳐 보기')).toBeUndefined(); expect($('[data-layers]')).toBeNull();
     expect(floorBtn('1층').getAttribute('aria-pressed')).toBe('true');
     await click(floorBtn('2층'));
     expect(card('지도 보기').querySelector('h2')!.textContent).toBe('본관 본동 2층');
+    expect(floorBtn('2층').getAttribute('aria-pressed')).toBe('true'); expect(floorBtn('1층').getAttribute('aria-pressed')).toBe('false');
+    await click(floorBtn('지붕'));
+    expect(card('지도 보기').querySelector('h2')!.textContent).toBe('본관 본동 지붕');
+    expect([...layers().querySelectorAll<HTMLButtonElement>('[data-floor]')].map((b) => b.textContent)).toEqual(['지붕', '2층', '1층']);   // 고른 뒤에도 순서 그대로
     expect(writes()).toEqual([]);
   });
   it('D14 글 잘림: 왼쪽 정보는 본문만 굴러가고 아래 글 · 단추와 겹치지 않음 · 값은 줄바꿈 · 버전 기록 이유는 두 줄 뒤 말줄임(전체는 title) · 목록 굴림', async () => {
