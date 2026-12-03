@@ -37,6 +37,7 @@
 - 과열 · 넘어짐이면 받을 로봇이 있든 없든 원래 로봇에 쉬는 칸 (MAINTENANCE, REST) 을 연다: 그 사이 그 로봇의 순찰은
   claim_due 가 SKIPPED MAINTENANCE 로 건너뛰고 대기조가 맡는다. 받을 로봇이 없을 때 충전 자리로 보내는 것은 배터리 낮음 · 과열.
 """
+import logging
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid5
 from zoneinfo import ZoneInfo
@@ -46,6 +47,8 @@ from sqlalchemy import func, select
 from apps.contracts import models as C
 from .event_messages import render
 from .models import Assignment, Event, Robot, Run, RunStep, Scenario, ScenarioVersion, ScheduleSlot, User
+
+log_ = logging.getLogger(__name__)
 
 SITE_TZ = ZoneInfo('Asia/Seoul')  # 일정 · 혼잡 시간과 같은 현장 벽시계
 NAMESPACE = UUID('8a5d0c3e-1f47-4b6a-9e2d-5c7b3a1f0e64')
@@ -254,7 +257,7 @@ def _refuse(*_args, **_kwargs):
     raise _Unusable()
 
 
-def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery):
+def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery, source_stop=None):
     """Make the substitute slot (STARTING) and return the start item for Scheduler.begin, or None.
 
     ready: {robot_id str: (soc, floor_id str, map_version_id str)} of standby simulation robots the scheduler
@@ -348,7 +351,8 @@ def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery):
                     'slot_id': str(slot.id), 'run_id': str(slot.run_id) if slot.run_id else None,
                     'to_slot_id': str(new_id), 'to_robot_id': str(robot.id), 'to_run_id': str(row.run_id),
                     'action': robot.name, 'reason': reason, 'start_from': start_from,
-                    'from_crew': robot.shift_group, 'swap_cut': cut})))
+                    'from_crew': robot.shift_group, 'swap_cut': cut,
+                    **({'source_stop': source_stop} if source_stop else {})})))
             return dict(slot_id=new_id, robot_id=str(robot.id), run_id=row.run_id, user_id=owner.id,
                         assignment_id=target.id, scenario_id=slot.scenario_id, scenario_version=slot.scenario_version,
                         floor_id=version.floor_ids[0], map_version_id=version.map_version_ids[0], gait=slot.gait or 'start',
@@ -497,7 +501,7 @@ async def tick(sched, at, started_items, failed_slots):
                                        settings.shift_handover_min, states)
         if data is not None:
             sched.shift_log.append(data)
-    want = {}
+    want, stops = {}, {}
     for item in started_items:
         if item['lost'] or item['slot_id'] in sched.pending or str(item['robot_id']) in map(str, sched.paired_simulators):
             continue
@@ -519,6 +523,11 @@ async def tick(sched, at, started_items, failed_slots):
                 # Codex 1203p 2 차 반려 1: 원본이 같은 실행을 이어 가는 중 (scheduler.relink): 대기조를 함께 띄우지 않는다.
                 # 원본이 이어 가지 못하고 기한이 지나면 표시가 지워지고 그때 대기조가 맡는다.
                 continue
+            stop = stop_gate(rt, item)
+            if stop is None:
+                continue  # Codex 1203p 5 차: 원본이 아직 서지 않았다 (회수 stop 확인 전): 대기조를 띄우지 않는다
+            if stop != 'NOT_HELD':
+                stops[item['slot_id']] = stop
         if why is not None and sched.user_holds(item['robot_id']):
             continue  # 사람이 원래 로봇을 조종 중: 대신 맡기를 열지 않는다 (같은 순찰 둘이 돌지 않게, 12/03 4 차 반려 b)
         if why is not None:
@@ -563,7 +572,8 @@ async def tick(sched, at, started_items, failed_slots):
             fallen[slot_id] = (done, item['end_at'])
             outcomes.append((slot_id, 'FAILED', 'ROBOT_FALLEN'))
             sched._release(item['robot_id'], None, item['run_id'])
-        claimed = await asyncio.to_thread(claim, sched.factory, sched.org_id, slot_id, why, done, ready, at, floor)
+        claimed = await asyncio.to_thread(claim, sched.factory, sched.org_id, slot_id, why, done, ready, at, floor,
+                                          stops.get(slot_id))
         if claimed is None:
             if why in ('BATTERY_LOW', 'OVERHEAT') and item is not None and slot_id not in sched.sent_home:
                 # 받을 로봇이 없어도 배터리 낮은 근무조는 걷기를 멈추고 충전 자리로 (8830 12/03 12:07 「배터리 0 으로 서 있다」:
@@ -597,6 +607,38 @@ async def tick(sched, at, started_items, failed_slots):
                 rt.__dict__.setdefault('handed_over_runs', set()).add(str(item['run_id']))
         outcomes.append((new_id, state, code))
     return outcomes
+
+
+STOP_CONFIRM_WAIT = 10.0
+# 60 초 인계 때 원본 회수 stop 의 확인을 기다리는 시한 (초). Codex 1203p 5 차에서 회수 프레임이 7.2 초 늦게 닿았다:
+# 그보다 넉넉히 길고, 인계 (60 초) 에 견주어 짧다. 넘으면 SHIFT_SUBSTITUTED 의 source_stop 에 UNCONFIRMED 로 남기고 출발한다.
+
+
+def stop_gate(rt, item):
+    """원본 회수 뒤 대기조를 출발시켜도 되는가 (Codex 1203p 5 차). None 이면 아직 기다린다.
+
+    CONFIRMED: 원본이 회수 stop_ref 이상에서 0 출력을 보고했다. NO_LINK: 원본 연결이 없다 (기다리지 않음).
+    UNCONFIRMED: 연결은 있는데 STOP_CONFIRM_WAIT 안에 확인이 없었다. 회수 기록이 없으면 (계획된 끊김 등, 원본에
+    조종권을 내준 적이 없음) 기다릴 것이 없다."""
+    pending = rt.__dict__.get('relink_stopping', {})
+    rid = item['robot_id']
+    rec = pending.get(rid)
+    if rec is None or rec[0] != str(item['run_id']):
+        return 'NOT_HELD'
+    peer = rt.agents.get(rid)
+    state = peer.state if peer is not None else {}
+    if peer is None or peer.closing:
+        verdict = 'NO_LINK'
+    elif ((state.get('stop_ref') or 0) >= rec[1] and state.get('applied') == [0, 0, 0]
+          and peer.state_received_at >= rec[2]):
+        verdict = 'CONFIRMED'
+    elif rt.clock() - rec[2] > STOP_CONFIRM_WAIT:
+        verdict = 'UNCONFIRMED'
+        log_.warning('Standby starts without the source stop confirmation: robot=%s run=%s', rid, rec[0])
+    else:
+        return None
+    pending.pop(rid, None)
+    return verdict
 
 
 REST = {'OVERHEAT': (timedelta(minutes=30), '과열 쉬기'), 'FALLEN': (timedelta(minutes=30), '넘어짐 회수')}
