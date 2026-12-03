@@ -705,7 +705,14 @@ class Go2Sink:
                         self._posture_finish('FAILED', 'SDK_REJECTED', getattr(error, 'sdk_code', None))
                 raise  # standing stop rejection remains a fatal output fault
         try:
-            sdk = getattr(self.client, method)
+            call = getattr(self.client, method)
+
+            def sdk():
+                # SDK 가 받아들인 (0) 자세만 취소 뒤 StopMove 를 빚진다. 예외 · 거절은 몸에 닿았는지 모르므로 쉬는 자세
+                # 생략 관문 (새 표본) 에 맡긴다: 래퍼가 Unitree 호출 전에 예외를 내도 엎드린 몸에 헛 StopMove 없음.
+                result = call()
+                job['accepted'] = type(result) is int and result == 0
+                return result
 
             def rpc():
                 # 마지막 대조와 SDK 호출을 _posture_gate 안에서 한 덩어리로: 그새 회수 · 인수 · STOP · 손 리모컨으로 취소된
@@ -727,11 +734,7 @@ class Go2Sink:
                         self._motion_inflight = True
                         job['moved'] = True
                     try:
-                        result = sdk()
-                        # SDK 가 받아들인 (0) 자세만 취소 뒤 StopMove 를 빚진다. 예외 · 거절은 몸에 닿았는지 모르므로 쉬는 자세
-                        # 생략 관문 (새 표본) 에 맡긴다: 래퍼가 Unitree 호출 전에 예외를 내도 엎드린 몸에 헛 StopMove 없음.
-                        job['accepted'] = type(result) is int and result == 0
-                        return result
+                        return sdk()
                     finally:
                         self._motion_returned()
             started = time.monotonic()
