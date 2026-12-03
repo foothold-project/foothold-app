@@ -10,7 +10,7 @@ import type { MapVersion } from '../../../../contracts/ts';
 import { withDraco } from '../../clay3d';
 import { camPose, camera } from './simcam-scene';
 import { floorZ, modelBytes, modelOf, worldGroup } from '../map3d';
-import { K, OX, OY, SITE_PX_H, SITE_PX_W, TEX_LOOK, lightNow, loadSite, toneSite } from '../../proto/site';
+import { K, OX, OY, SITE_PX_H, SITE_PX_W, TEX_LOOK, dressModel, lightNow, loadSite, toneSite } from '../../proto/site';
 import type { TileModel } from '../../proto/tileview';
 
 export { CAM_FOV, CAM_H, CAM_PITCH, camPose } from './simcam-scene';   // 카메라 규칙 한 곳(시뮬 사진 렌더 simcam-renderer.ts 와 같이 씀)
@@ -85,7 +85,7 @@ export function tileModel(v: MapVersion): TileModel | null {
   if (!sha || factoryTexture(v)) return null;
   return { key: `m:${v.id}:${sha}`, get: async () => {
     const g = await withDraco(new GLTFLoader()).parseAsync(await modelBytes(v.id, sha), '');
-    const root = new THREE.Group(); root.add(g.scene);
+    const root = new THREE.Group(); root.add(dressModel(g.scene));
     root.position.y = -floorZ(g.scene, v); root.userData.fhFloor = true;   // 발밑 재기 · 목표점 찍기는 모든 면(tileview floorOf)
     return root;
   } };

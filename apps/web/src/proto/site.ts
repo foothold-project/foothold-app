@@ -129,6 +129,22 @@ export function loadSite(): Promise<THREE.Group | null> {
   })));
 }
 
+/** 판 모형(지형 코스 등 · 공장 질감판이 아닌 판) 재질을 공장 현장과 같은 판 색으로(팀장 22:27 「지도 안쪽 우리 톤」 · 12/04 흰 회색 바닥 지적).
+ *  바닥 · 길 · 턱은 공장 길 · 포장 · 벽 색, 나머지(계단 · 경사 · 상자 · 들보 …)는 설비 색 + 가는 테두리 선(계단 단이 읽히게). 판에 맞춤은 toneSite */
+const MODEL_KIND: Record<string, string> = { tc_floor: 'road', tc_lane: 'pave', tc_spawn: 'dikefloor', tc_curb: 'wall' };
+export function dressModel<T extends THREE.Object3D>(root: T): T {
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || o.userData.edge) return;
+    const kind = MODEL_KIND[(m.material as THREE.Material)?.name] ?? 'equip';
+    m.material = new THREE.MeshStandardMaterial({ color: MAT[kind][0], roughness: MAT[kind][1], metalness: 0.15, side: (m.material as THREE.Material).side });
+    m.userData.kind = kind;
+    if (kind === 'equip') { const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 32), new THREE.LineBasicMaterial({ color: EDGE_D, transparent: true, opacity: 0.35 })); e.userData.edge = true; e.raycast = () => {}; m.add(e); }
+  });
+  root.userData.light = false;
+  return root;
+}
+
 export type Body = { root: THREE.Object3D; joints: Record<string, { o: THREE.Object3D; r0: THREE.Euler }>; top: number };
 /** Go2 모형 하나(시안 go2view: 길이 0.62 m 로 맞춰 바닥에 세움 · 정면 +z). scale = 현장 표시 배율(site3d S) */
 export function loadGo2(scale = 1): Promise<Body | null> {

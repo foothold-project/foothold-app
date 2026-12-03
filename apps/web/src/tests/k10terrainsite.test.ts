@@ -69,3 +69,20 @@ describe('뒤 2 m · 관제 타일 로봇 조각 빠짐(mai 12/04 03:44 반려)'
     expect(src).toMatch(/r\.getContext\(\)\.flush\(\);\s*\n\s*ctx\.clearRect\(0, 0, v\.c\.width, v\.c\.height\); ctx\.drawImage\(r\.domElement/);
   });
 });
+
+// 지형 코스 판 모형 색(12/04 05:21 「바닥이 흰 회색」): 공장 현장과 같은 판 색 · 어둠 = 공장 길 색 바닥, 밝음 = 밝음 1 바닥
+describe('판 모형 재질(dressModel · toneSite)', () => {
+  it('tc_floor 는 공장 길 색, 계단은 설비 색 + 가는 테두리(가림 광선에 안 걸림) · 밝은 판으로 바뀜', async () => {
+    const THREE = await import('three');
+    const { dressModel, toneSite } = await import('../proto/site');
+    const mk = (name: string, color: number) => new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), Object.assign(new THREE.MeshStandardMaterial({ color }), { name }));
+    const g = new THREE.Group(), fl = mk('tc_floor', 0xd8dad3), st = mk('tc_stairs', 0x6f8aa8); g.add(fl, st);
+    dressModel(g);
+    const col = (m: THREE.Mesh) => (m.material as THREE.MeshStandardMaterial).color.getHex();
+    expect(col(fl)).toBe(0x161b21); expect(col(st)).toBe(0x222a33);
+    const edge = st.children[0] as THREE.LineSegments;
+    expect(edge.userData.edge).toBe(true);
+    const hits: unknown[] = []; edge.raycast(new THREE.Raycaster(), hits as never); expect(hits).toHaveLength(0);
+    toneSite(g, true); expect(col(fl)).toBe(0xe3e7e4);
+  });
+});
