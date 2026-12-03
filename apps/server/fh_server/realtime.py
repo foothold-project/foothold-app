@@ -3751,9 +3751,12 @@ class Realtime:
                         self.inventory.submit(rid, [d.model_dump(mode='json') for d in msg.devices_changed],
                             None, digest(ws.headers.get('authorization', '')[7:]))
                 elif msg.t == 'ping':
-                    self.accept_ping(peer, msg.ping_id)
+                    matched = self.accept_ping(peer, msg.ping_id)
                     if msg.probe is not None:   # 에이전트 왕복 측정 (Codex 6차): 받자마자 되돌린다
-                        peer.goal_gate = True   # probe 를 싣는 에이전트는 goal.auth 로 목표를 세운다 (real_auth_grace)
+                        if matched:
+                            # 서버가 보낸 ping 에 짝 맞춘 답의 probe 만: 그 에이전트는 goal.auth 로 목표를 세운다 (real_auth_grace).
+                            # 짝 없는 probe 는 0.5 초 회수 그대로 (Codex 12/04 재검증 반려)
+                            peer.goal_gate = True
                         self.put(peer, C.AgentRttEcho(probe=msg.probe).model_dump(mode='json'))
                 elif msg.t == 'voice.reply':
                     self.deliver_voice_reply(rid, peer, msg.cue)
@@ -3897,6 +3900,8 @@ class Realtime:
         if sent is not None and 0 <= self.clock()-sent < 3:
             peer.link_rtt_ms = round((self.clock()-sent)*1000, 1)
             peer.link_rtt_at = self.clock()
+            return True
+        return False
 
     def check_remote_control(self, rid):
         peer = self.agents.get(rid)

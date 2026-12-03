@@ -140,6 +140,53 @@ def test_sim_and_demo_wire_stale_screen_keeps_holder(trial, seeded, monkeypatch,
 
 
 
+def probe_reply(ag, matched=True):
+    """262dfe921 처럼 서버가 보낸 ping 에 같은 ping_id 로 답하며 probe 를 싣는다. matched=False 면 짝 없는 ping_id."""
+    server_ping = receive_open(ag, 'ping', timeout=3)
+    ag.send_json({'t': 'ping', 'ping_id': server_ping['ping_id'] if matched else str(uuid4()), 'probe': 1})
+    assert receive_open(ag, 'rtt.echo')['probe'] == 1
+
+
+def test_unmatched_probe_does_not_buy_3s_for_a_goal(trial, seeded, monkeypatch):
+    """Codex 12/04 재검증 반려: 서버 ping 과 짝이 없는 probe 는 goal_gate 를 켜지 않는다. 진행 목표는 기준처럼 0.5 초 회수."""
+    from .test_realtime import state
+
+    rid = str(seeded['robots']['mine'])
+    relay = trial.app.state.realtime
+    with agent(trial, seeded) as ag:
+        receive_open(ag, 'field_approval', predicate=lambda m: m['expires_at'] is not None)
+        with screen(trial, app_token(trial)) as ws:
+            lease = take(ws, ag, rid)
+            report = state(3)
+            report['latched'] = False
+            ag.send_json(report)
+            probe_reply(ag, matched=False)
+            async def ready():
+                async with asyncio.timeout(1):
+                    while relay.agents[rid].state.get('latched') is not False:
+                        await asyncio.sleep(.01)
+            run(trial, ready)
+            assert not relay.agents[rid].__dict__.get('goal_gate')
+            goal_id = str(uuid4())
+            assert reply(ws, send(ws, 'goal', rid, lease_id=lease, goal_id=goal_id, frame='odom',
+                                  map_version_id=None, floor_id=None, x=5, y=0, yaw=None))['ok']
+            assert receive_open(ag, 'goal')['goal_id'] == goal_id
+            original = relay.load_policy_batch
+            def policy_only(lane):
+                batch = original(lane)
+                batch.agents = None
+                return batch
+            def no_batch():
+                raise temporary_db_error()
+            started = relay.clock()
+            monkeypatch.setattr(relay, 'load_policy_batch', policy_only)
+            monkeypatch.setattr(relay, 'load_agent_batch', no_batch)
+            dropped = receive_open(ag, 'lease', predicate=lambda m: m['lease_id'] is None, timeout=2)
+            assert dropped['cause'] in ('agent_policy_stale', 'access_revoked'), dropped
+            assert relay.clock() - started < 1.0
+            assert relay.arbiter.robot(rid).holder is None
+
+
 @pytest.mark.parametrize('kind,expected', [('screen', 'POLICY_STALE'), ('agent', 'ROBOT_AUTH_PENDING')])
 def test_goal_keeps_ping_during_auth_grace_then_gets_revocation(trial, seeded, monkeypatch, kind, expected):
     from .test_realtime import state
@@ -153,8 +200,8 @@ def test_goal_keeps_ping_during_auth_grace_then_gets_revocation(trial, seeded, m
             report = state(3)
             report['latched'] = False
             ag.send_json(report)
-            # goal.auth 로 목표를 세우는 에이전트 (262dfe921): ping 답에 probe. 옛 에이전트 목표는 0.5 초 회수 (real_auth_grace)
-            ag.send_json({'t': 'ping', 'ping_id': 'probe-1', 'probe': 1})
+            # goal.auth 로 목표를 세우는 에이전트 (262dfe921): 서버 ping 에 짝 맞춘 답에 probe. 옛 에이전트 목표는 0.5 초 회수
+            probe_reply(ag)
             async def ready():
                 async with asyncio.timeout(1):
                     while (relay.agents[rid].state.get('latched') is not False

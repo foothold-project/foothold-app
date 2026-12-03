@@ -11,6 +11,7 @@ from pydantic import TypeAdapter, ValidationError
 from apps.contracts import models as C
 from .test_realtime import agent, app_token, receive_open, reply, screen, send, state, take
 from .test_realtime_review import run
+from .test_review_lease_stale_2327 import probe_reply
 from .test_server_drive import trial
 
 
@@ -117,9 +118,9 @@ def test_queued_goal_auth_is_sent_after_policy_limit(trial, seeded, monkeypatch)
         with screen(trial, app_token(trial)) as ws:
             relay, rid, lease, goal_id = prepare_goal(trial, seeded, ag, ws)
             assert receive_open(ag, 'goal.auth')['goal_id'] == goal_id
-            # goal.auth 로 목표를 세우는 에이전트 (262dfe921): ping 답에 probe (real_auth_grace)
-            ag.send_json({'t': 'ping', 'ping_id': 'probe-1', 'probe': 1})
-            assert receive_open(ag, 'rtt.echo')['probe'] == 1
+            # goal.auth 로 목표를 세우는 에이전트 (262dfe921): 서버 ping 에 짝 맞춘 답에 probe (real_auth_grace)
+            probe_reply(ag)
+            assert relay.agents[rid].__dict__.get('goal_gate')
 
             async def hold():
                 agent_peer = relay.agents[rid]
