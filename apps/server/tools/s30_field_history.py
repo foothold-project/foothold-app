@@ -58,6 +58,11 @@ from apps.server.tools import sim_history_batch as B
 SCENARIOS = {'factory-yard': ('F-A ', 'F-D '), 'factory-inside': ('H-A ', 'H-D '), 'factory-roof': ('R-A ', 'R-C '),
              'tunnel-a': ('A-1 ', 'A-3 '), 'tunnel-b': ('B-1 ', 'B-2 '), 'overseas-ground': ('P-A ', 'P-C '),
              'overseas-pipes': ('L-A ', 'L-C ')}
+# Congestion detours of the approved table (SCENARIO-MISSIONS-1202.md 혼잡 시간의 순찰 사건 · mai 12/03 16:20): the
+# incident run walks the detour scenario stored for it (tools/detour_scenarios_1203.py), never an off-DB path. hold_at:
+# a held run walks the detour up to this point, records the arrival and hands the rest (the blocked crossing) over.
+DETOURS = {('factory-roof', '경로 막힘 → 우회'): dict(prefix='R-A/우회 ', hold_at=(145.3, -4.7)),
+           ('factory-inside', '경로 막힘 → 우회'): dict(prefix='H-A/우회 ', hold_at=None)}
 LEFT_OUT = {'arena': '팀장 12/02 12:42: 장애물 경기장은 임무 배정 공간이 아니다'}
 RESPONSE_S = 30.           # operator's handover after SIM_JOINT_HOT (s)
 # Operator confirmation in the rehearsal (조정 12/03 14:17 · SCENARIO-MISSIONS-1202.md 혼잡 사건 표): at the incident
@@ -98,8 +103,9 @@ def start_floor(spec, world_floor):
     return world_floor
 
 
-def scenario_for(db, org_id, key, crew):
-    prefix = SCENARIOS[key][crew != 'DAY']
+def scenario_for(db, org_id, key, crew, run=None):
+    detour = DETOURS.get((key, (run or {}).get('event', {}).get('kind'))) if (run or {}).get('kind') == 'congestion' else None
+    prefix = detour['prefix'] if detour else SCENARIOS[key][crew != 'DAY']
     rows = db.scalars(select(Scenario).where(Scenario.org_id == org_id, Scenario.archived_at.is_(None),
         Scenario.sim_history.is_(False), Scenario.name.startswith(prefix))).all()
     if len(rows) != 1:
@@ -154,15 +160,15 @@ def specs_for(factory, db, org_id, frame, ids, batch, thresholds, *, keys, days=
         owner = db.get(User, robot.owner_user_id)
         if owner is None or owner.archived_at or owner.locked:
             raise B.BatchError(f"{run['robot']}: the owner is not active")
-        scenario = scenario_for(db, org_id, run['map'], run['crew'])
-        if (run['map'], run['crew']) not in plans:
+        scenario = scenario_for(db, org_id, run['map'], run['crew'], run)
+        if scenario.id not in plans:
             plan = H.scenario_plan(factory, org_id, robot.id, scenario.id, scenario.latest_version)
             expected = 'factory_site' if run['map'] == 'factory-yard' else 'ui1_patrol_' + run['map'].replace('-', '_')
             if plan['map_proof']['world_id'] != expected:
                 raise B.BatchError(f"{run['map']}: scenario {scenario.name} is on {plan['map_version_id']} "
                                    f"({plan['map_proof']['world_id']}), not this frame map")
-            plans[run['map'], run['crew']] = plan
-        plan = plans[run['map'], run['crew']]
+            plans[scenario.id] = plan
+        plan = plans[scenario.id]
         points = [(w['x'], w['y']) for w in plan['waypoints']]
         start = stamp(run['start'])
         rng = random.Random(f"{frame['seed']}:{run['id']}")
@@ -184,7 +190,13 @@ def specs_for(factory, db, org_id, frame, ids, batch, thresholds, *, keys, days=
             spec['congestion'] = dict(kind=event['kind'], label=run['busy_label'], wait_at=list(wait_at), idx=idx,
                                       gap_m=round(math.dist(points[idx], wait_at), 1), otherwise=event['otherwise'])
             change, incoming = change_after(frame, start)
+            detour = DETOURS.get((run['map'], event['kind']))
+            if detour:
+                spec['congestion']['detour'] = scenario.name
             if run.get('held') and change is not None:
+                if detour and detour['hold_at']:
+                    idx = next(i for i in range(idx, len(points)) if math.dist(points[i], detour['hold_at']) < .05)
+                    spec['waits'].setdefault(idx, 0.)
                 spec['hold'] = dict(idx=idx, change_at=change.isoformat(), incoming=incoming)
         elif run['drill'] == 'battery':
             k = rng.randrange(1, max(2, len(points) - 1))
