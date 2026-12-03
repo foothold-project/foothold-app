@@ -42,6 +42,8 @@ struct Row {
     MapStatus map;
     std::optional<ClipCount> clips;
     std::optional<MapMode> used_map;
+    const char* why = nullptr;     // static string (Sample::why)
+    const char* model = nullptr;   // Trace::Impl::model_on/off, alive as long as the trace
 };
 
 template<class Range>
@@ -213,6 +215,8 @@ std::string line(const Row& row) {
         out << ",\"cmd\":";
         array(out, row.command);
         if (row.used_map) out << ",\"map\":\"" << (*row.used_map == MapMode::reconstruction ? "on" : "off") << '"';
+        if (row.model) out << ",\"model\":\"" << row.model << '"';
+        if (row.why) out << ",\"why\":\"" << row.why << '"';
     } else {
         out << ",\"want\":null,\"shape\":null,\"goal\":null,\"cmd\":null";
     }
@@ -291,6 +295,7 @@ struct Trace::Impl {
     const std::filesystem::path folder, status_log;
     const bool live;
     std::filesystem::path stem;
+    std::string model_on, model_off;   // "file@sha12", set once before the runner starts
     std::uint64_t total = 0, size = 0, index = 0, rows = 0;
     bool full = false;
     std::ofstream file;
@@ -499,6 +504,11 @@ void Trace::sample(const Sample& sample) {
     row.phase = sample.phase;
     row.estimate = sample.estimate;
     row.used_map = sample.map;
+    row.why = sample.why;
+    if (sample.map) {
+        const auto& model = *sample.map == MapMode::reconstruction ? impl_->model_on : impl_->model_off;
+        if (!model.empty()) row.model = model.c_str();
+    }
     impl_->push(row);
 }
 
@@ -537,6 +547,11 @@ void Trace::map(Tick now, const MapStatus& map) {
     row.wall = Wall::now();
     row.map = map;
     impl_->push(row);
+}
+
+void Trace::models(std::string map_on, std::string map_off) {
+    impl_->model_on = std::move(map_on);
+    impl_->model_off = std::move(map_off);
 }
 
 pthread_t Trace::thread() const { return impl_->writer.native_handle(); }
