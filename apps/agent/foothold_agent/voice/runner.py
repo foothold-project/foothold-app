@@ -66,6 +66,7 @@ BATTERY_LOW, BATTERY_CRITICAL, BATTERY_REARM = 20.0, 10.0, 5.0  # %, 다시 알�
 CUE_GAP_S = 10.0  # 같은 알림 말은 이만큼 안에 다시 내지 않는다 (정책 깜빡임)
 # 걸음 모드 말 묶기: 칩이 이만큼 그대로여야 말한다. 잇따라 바꾸면 마지막에 머문 모드 하나만, 실패 뒤 곧 성공하면 성공 말만.
 GAIT_SETTLE_S = 1.5
+TICK_S = 0.2  # 알림 실이 로봇 상태를 보는 간격 (마이크 조각이 없을 때의 CUE_TICK 과 같음)
 _UNSEEN = object()
 # 앱 동작 단추 일곱 (팀장 12/03 04:28): 로봇이 받아 시작한 때 한 마디, 못 하면 못 함 말 하나 (act-no) + 까닭 한 마디.
 # 글귀는 팀장 12/03 07:25 (동작 끝은 펌웨어가 알려 주지 않아 받아 시작한 같은 자리). 못 함 말은 동작마다 따로 하지 않고 하나.
@@ -295,6 +296,11 @@ class Runner:
         self.battery_said = set()
         # 실기 (attach): 소리는 따로 실. 시험의 기본은 같은 실 (소리 차례를 바로 본다).
         self.speaker = Speaker(io.play, self._played, getattr(io, 'interrupt', None)) if speaker_thread else None
+        # 알림 말은 받아쓰기를 기다리지 않는다 (Go2 X 12/03 14:45: 로봇 안 받아쓰기 13.4 s 동안 마이크 실이 막혀 Sport 말이
+        # 나오지 않다가 다음 Classic 때 밀려 나옴). feed 와 tick 은 이 잠금으로 번갈아 돌고, 받아쓰기 동안만 잠금을 푼다.
+        self.lock = threading.Lock()
+        if speaker_thread:
+            threading.Thread(target=self._tick_loop, name='fh-voice-cue', daemon=True).start()
         self.act_start = None  # 낼 동작 시작 말 (이름, 글, 소리 이름들). 동작과 같은 순간에 줄 앞으로 (urgent)
 
     def registered(self):
@@ -613,7 +619,33 @@ class Runner:
         except Exception:
             return ('unavailable',)
 
+    def tick(self):
+        """알림 말만 한 번 본다 (알림 실 · 0.2 s 마다). 마이크 실이 받아쓰기 중이어도 돈다."""
+        with self.lock:
+            if not self.closed:
+                self._watch()
+
+    def _tick_loop(self):
+        while not self.closed:
+            time.sleep(TICK_S)
+            try:
+                self.tick()
+            except Exception:
+                log.exception('voice cue tick failed')
+
+    def _unlocked(self, stt, utterance):
+        """받아쓰기 (로봇 안 모델 · 몇 초) 동안 잠금을 풀어 알림 실이 돌게 한다. feed 가 잠금을 쥔 채 부른다."""
+        self.lock.release()
+        try:
+            return stt(utterance)
+        finally:
+            self.lock.acquire()
+
     def feed(self, chunk):
+        with self.lock:
+            return self._feed(chunk)
+
+    def _feed(self, chunk):
         if chunk is sound.CUE_TICK:  # 마이크 조각이 없어도 본체 스피커 알림은 확인한다
             self._watch()
             return
@@ -659,14 +691,14 @@ class Runner:
             self.seg_busy = busy
             if stop_only:
                 # 앞 명령이 서버를 기다리거나 움직이는 중: 마이크는 정지 말만 듣는다 (SF-02 · Codex P1). 다른 말은 버림.
-                heard = self.flow.local(utterance)
+                heard = self._unlocked(self.flow.local, utterance)
                 if stop_said(heard, self.flow.names, self.flow.threshold):
                     self._stop_now(heard)
                     return
                 continue
             t0 = self.now()
             # 이 말을 듣는 동안의 세대 (받아쓰기 전). execute 에서 다르면 정지 말고는 버린다.
-            kind, audio = self.flow.step(utterance)
+            kind, audio = self._unlocked(self.flow.step, utterance)
             self.wake_ms = round((self.now() - t0) * 1000)  # 로봇 안 받아쓰기 시간 (기록용)
             if kind == 'wake':
                 log.warning('voice wake heard (%d ms)', self.wake_ms)  # 실기 확인용 한 줄 (말 글은 남기지 않음 · mai 22:36)

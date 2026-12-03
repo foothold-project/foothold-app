@@ -259,3 +259,31 @@ def test_real_go2_action_reaches_the_speaker(tmp_path):
     send(frame_, 'Sit', request_id='s1')
     run()
     assert sink.actions.result['code'] == 'MOVING' and said(played) == ['act-shake', 'act-no']
+
+
+def test_slow_local_stt_does_not_hold_back_gait_cues(tmp_path):
+    """Go2 X 12/03 14:45: 로봇 안 받아쓰기가 한 말에 13.4 s (14:06 「voice wake heard (13396 ms)」 · 코어 하나) 걸리는 동안
+    마이크 실이 막혀 알림 말 (_watch) 도 멈췄다. Sport 로 바꾼 말이 나오지 않다가 다음 Classic 때 밀려 나왔다.
+    받아쓰기 중에도 알림 실 (tick) 은 칩이 머문 모드를 말한다."""
+    import threading
+    r, played, run = rig(tmp_path)
+    run(3, 'classic')
+    entered, release = threading.Event(), threading.Event()
+
+    def slow_local(pcm):
+        entered.set()
+        release.wait(5)
+        return '음'
+    r.flow.local = slow_local
+    feeder = threading.Thread(target=lambda: [r.feed(c) for c in (tone(0.6), quiet(1.0))], daemon=True)
+    feeder.start()
+    assert entered.wait(5)                            # 마이크 실이 받아쓰기 안에서 막힘
+    clock = r.now
+    r.actor.now_frame = frame(gait='sport', gait_result=('g1', 'SUCCEEDED', 'OK'))
+    for _ in range(round((GAIT_SETTLE_S + 0.5) / 0.1)):
+        clock.t = round(clock.t + 0.1, 6)
+        r.tick()
+    assert said(played) == ['gait-sport']             # 받아쓰기가 끝나기 전에
+    release.set()
+    feeder.join(5)
+    assert not feeder.is_alive()
