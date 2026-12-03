@@ -170,8 +170,14 @@ const STALE = '다른 사람이 먼저 이 층의 지도를 바꿨습니다. 편
 /** 편집. v = 편집 시작 때 승인 판(저장 기준·그림), p = 그 층. saved = 새 판, quit = 보기로, recheck = 판 목록·나무 다시 받기
  *  toScen = 겹침 물음에 «예» → 저장한 뒤 시뮬 탭의 그 시나리오 편집으로
  *  moved = 남겨 둔 편집을 이어 쓰는데 그 사이 승인 판이 바뀜 → STALE 과 같은 안내 */
-export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot, pick: picker, name, foot }: { v: MapVersion; p: Place; cancel?: AbortSignal; saved: (v: MapVersion) => void; toScen?: (scenario: string) => void; quit: () => void; recheck: () => void; moved?: boolean; slot?: HTMLElement | null;
-  pick?: (n: number) => ReactNode; name?: string; foot?: ReactNode }) {
+/** 보기 머리줄 «편집» 과 편집 머리줄 «새 버전으로 저장» 의 같은 폭 — 두 화면의 2D·3D 보기가 같은 x 에 선다 */
+export const SAVE_W = '150px';
+
+export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot, pick: picker, name, foot, view3, extra }: { v: MapVersion; p: Place; cancel?: AbortSignal; saved: (v: MapVersion) => void; toScen?: (scenario: string) => void; quit: () => void; recheck: () => void; moved?: boolean; slot?: HTMLElement | null;
+  pick?: (n: number) => ReactNode; name?: string; foot?: ReactNode;
+  /** 보기 화면과 같은 3D 모형(있으면 편집 머리줄 «3D 보기» 가 켜진다 · 편집은 2D 에서) · extra = 보기 머리줄에 «3D 로 보기» 단추가 있는 층(같은 자리를 비워 2D·3D 가 안 움직이게) */
+  view3?: ReactNode; extra?: ReactNode }) {
+  const [see3, setSee3] = useState(false);
   const lang = useLang();
   const [k] = useState(() => (kept.d?.floor === p.floor.id && kept.d.base.id === v.id ? kept.d : null));
   const [f, setF] = useState<MapFeatures>(() => k?.f ?? JSON.parse(JSON.stringify({ ...v.features, edits: v.features.edits ?? [] })));
@@ -278,6 +284,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
   };
   // 같은 도구는 그대로, 같은 갈래(구역↔구역)는 그리던 점을 이어 쓰고, 그 밖은 점을 지울지 묻는다
   const pick = (t: Tool) => {
+    setSee3(false);   // 도구를 고르면 2D 편집으로(3D 는 보기만)
     if (lock) return;
     const same = t === tool || (zone && (t === 'NO_GO' || t === 'SLOW')), go =() => { setTool(t); if (!same) setPts([]); setMsg(null); rect.current = null; setBox(null); };
     if (pts.length && !same) setAsk({ text: `그리던 점 ${pts.length}개를 지우고 도구를 바꿀까요?`, yes: '바꾸기', go }); else go();
@@ -472,16 +479,19 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
       <span className="g dk" style={{ position: 'relative', width: '44px', height: '44px', borderRadius: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} role="button" tabIndex={0} aria-label="보기로" data-u7-back onClick={() => lock || out()}>{ic('<path d="m15 18-6-6 6-6"/>', 20)}</span>
       <span className="ttl" style={{ fontSize: '26px' }}>{mapName(p.building.name, lang)} · {mapName(p.floor.name, lang)}</span>
       <span className="tag w" style={{ height: '30px', fontSize: '13px' }} data-editing>{unsaved ? '편집 중 · 저장 안 됨' : '편집 중'}</span>
-      {/* 머리줄 오른쪽 = 보기 화면과 같은 순서 · 같은 꼴(팀장 12/03 22:30 256): 2D · 3D 보기 → 바꾼 이유 입력 → 취소 → 새 버전으로 저장(맨 오른쪽) */}
-      <div className="seg2" role="group" aria-label="2D·3D" style={{ marginLeft: 'auto' }}><button type="button" className="on" aria-pressed="true" data-model-toggle="2D">2D 보기</button>
-        <button type="button" disabled aria-pressed="false" data-model-toggle="3D" title="3D 편집은 서버에 아직 없습니다" style={{ opacity: 0.5, cursor: 'default' }}>3D 보기</button></div>
-      <form className="row" style={{ gap: '12px' }} onSubmit={save} noValidate aria-label="지도 저장">
+      {/* 머리줄 오른쪽(팀장 12/03 22:27 그림 15 · 22:30 256): 2D · 3D 보기는 보기 화면과 같은 자리 · 보기의 «편집» 자리 = «새 버전으로 저장»(같은 폭).
+          그 왼쪽에 바꾼 이유 입력 → 취소 */}
+      <form className="row" style={{ gap: '12px', marginLeft: 'auto' }} onSubmit={save} noValidate aria-label="지도 저장">
         <label className="row" style={{ gap: '8px', fontSize: '13px', fontWeight: '600' }}><span className="mu2">바꾼 이유</span>
           <input className="g dk" style={{ position: 'relative', height: '46px', width: '240px', padding: '0 14px', borderRadius: '12px', color: 'inherit', font: 'inherit' }} maxLength={2000} value={reason} placeholder="무엇을 왜 바꿨는지" disabled={lock || !!over} onChange={(e) => lock || setReason(e.target.value)} data-edit-reason /></label>
         <div className="btns" style={{ height: '46px', width: '110px', fontSize: '14px' }} role="button" tabIndex={0} aria-disabled={lock || undefined} data-edit-cancel onClick={() => lock || out()}
           onKeyDown={(e) => { if (!lock && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); out(); } }}>취소</div>
-        <button type="submit" className="btnp" style={{ height: '46px', padding: '0 20px', fontSize: '14.5px', border: 0 }} disabled={lock || !v.upload_id} hidden={!!over}
-          title={v.upload_id ? undefined : '이 지도는 아직 편집 저장을 지원하지 않습니다'}>새 버전으로 저장</button>
+      <div className="seg2" role="group" aria-label="2D·3D"><button type="button" className={see3 ? '' : 'on'} aria-pressed={!see3} data-model-toggle="2D" onClick={() => setSee3(false)}>2D 보기</button>
+        <button type="button" className={see3 ? 'on' : ''} aria-pressed={see3} data-model-toggle="3D" disabled={!view3} title={view3 ? '3D 는 보기만 · 편집 도구를 고르면 2D 로 돌아갑니다' : '이 층은 3D 모형이 없습니다'}
+          style={view3 ? undefined : { opacity: 0.5, cursor: 'default' }} onClick={() => view3 && setSee3(true)}>3D 보기</button></div>
+      {extra && <span aria-hidden="true" data-edit-extra style={{ visibility: 'hidden', display: 'contents' }}>{extra}</span>}
+      <button type="submit" className="btnp" style={{ height: '46px', width: SAVE_W, padding: 0, fontSize: '14.5px', border: 0, flex: 'none' }} disabled={lock || !v.upload_id} hidden={!!over}
+        title={v.upload_id ? undefined : '이 지도는 아직 편집 저장을 지원하지 않습니다'}>새 버전으로 저장</button>
       </form>
     </div>
     {(over || checking || busy || (saving && msg) || stale) && <div className="pane u7-meta-solid" style={{ right: '24px', top: '160px', width: '420px', padding: '16px 18px', zIndex: 8, display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '13px' }} aria-label="저장 확인" data-save-pane>
@@ -518,6 +528,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
         <button type="button" className="btn" title={`격자 맞춤 (${step} m)`} aria-pressed={grid} data-snap onClick={() => setGrid(!grid)}>{ICON2.grid}<span className="mx-sr">격자 맞춤</span></button>
       </div>
       <div className="mx-map">
+        {see3 && view3 && <div data-edit-3d style={{ position: 'absolute', inset: 0, zIndex: 3, display: 'flex', flexDirection: 'column', background: 'var(--panel, #0E1013)' }}>{view3}</div>}
         <MapFrame ref={svg} {...fit} photo={v} edit at={{ right: 8, bottom: 8, alignItems: 'flex-end' }} role="img" aria-label="편집 중인 지도" data-map data-edit onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
           style={{ display: 'block', width: '100%', height: '100%', userSelect: 'none', WebkitUserSelect: 'none', cursor: tool === 'pick' ? 'default' : 'crosshair' }}>
           {lay.terrain && <><MapImage id={v.id} width={v.width} height={v.height} onError={() => setMsg({ text: '지도 그림을 불러오지 못했습니다. 보기로 돌아가 다시 불러오세요.' })} /></>}

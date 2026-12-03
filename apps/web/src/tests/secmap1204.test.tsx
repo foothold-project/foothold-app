@@ -1,0 +1,115 @@
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { MapVersion, SiteTree, TrashItem } from '../../../contracts/ts';
+import { ApiFail, api } from '../api';
+import type { User } from '../fake';
+import { setLang, syncLang } from '../lang';
+import { Maps } from '../screens/maps';
+import { keptPlan } from '../screens/missions';
+import { m2 } from '../screens/terrain';
+
+const USER: User = { id: 'admin', name: 'Admin', role: 'ORG_ADMIN' };
+const keys = [
+  ['큰 공장', 'Large Factory', '1층 · 마당과 배관', 'Floor 1 · Yard and Piping'],
+  ['지하 공동구', 'Utility Tunnel', '구간 A', 'Section A'],
+  ['해외 플랜트', 'Overseas Plant', '1층 공정 구역', 'Floor 1 · Process Area'],
+  ['장애물 경기장', 'Obstacle Arena', '경기장 전체', 'Entire Arena'],
+];
+const floor = (i: number, name: string, version: string | null) =>
+  ({ id: `f${i}`, building_id: `b${i}`, name, level: 1, approved_version_id: version, pending_count: 0 });
+const version = (i: number, id = `v${i}`): MapVersion => ({
+  id, floor_id: `f${i}`, number: i + 1, source: 'IMPORT', status: 'APPROVED', width: 160, height: 80,
+  resolution: .05, origin: [0, 0, 0], created_at: '2026-11-20T01:00:00Z',
+  upload_id: `u${i}`, base_version_id: null, copied_from_id: null, image_sha256: `image${i}`, reason: '', created_by: USER.id,
+  features: { zones: [], waypoints: [], connectors: [], edits: [] }, model_sha256: `model${i}`,
+});
+const fixtures = (): SiteTree => ({
+  items: [...keys, ['지도', '', '창고 안쪽', '']].map(([site, , name], i) => ({
+    id: `s${i}`, name: site, purpose: i === 3 ? 'SIM' : 'REAL', demo: i === 3,
+    buildings: [{ id: `b${i}`, site_id: `s${i}`, name: site, demo: i === 3, floors: [floor(i, name, i < 4 ? `v${i}` : null)] }],
+  })),
+  next_cursor: null,
+});
+let box: HTMLDivElement, root: Root, tree: SiteTree, trash: TrashItem[];
+let stopLang: () => void;
+const $ = <T extends HTMLElement = HTMLElement>(selector: string) => box.querySelector<T>(selector);
+const flush = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+async function click(selector: string) {
+  const el = $(selector);
+  expect(el, selector).not.toBeNull();
+  act(() => el!.click());
+  await flush();
+}
+const input = (el: HTMLInputElement, value: string) => act(() => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, value);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+});
+async function file(selector: string, file: File) {
+  const el = $<HTMLInputElement>(selector);
+  expect(el, selector).not.toBeNull();
+  act(() => {
+    Object.defineProperty(el!, 'files', { configurable: true, value: [file] });
+    el!.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await flush();
+}
+async function open(user = USER) {
+  act(() => root.render(<Maps user={user} />));
+  await flush();
+}
+class CloudWorker {
+  onmessage?: (event: { data: unknown }) => void;
+  postMessage() {
+    queueMicrotask(() => this.onmessage?.({ data: { points: new Float32Array([0, 0, 0, 1, 1, 1]), count: 2 } }));
+  }
+  terminate() {}
+}
+beforeEach(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  tree = fixtures(); trash = []; keptPlan.floor = ''; history.replaceState(null, '', '#/map');
+  box = document.createElement('div'); document.body.append(box); root = createRoot(box);
+  setLang('ko'); stopLang = syncLang(box);
+  vi.spyOn(api, 'sites').mockImplementation(async () => tree);
+  vi.spyOn(api, 'version').mockImplementation(async (id) => version(Number(id.slice(1)), id));
+  vi.spyOn(api, 'trash').mockImplementation(async () => ({ items: trash, next_cursor: null }));
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.stubGlobal('Worker', CloudWorker);
+});
+afterEach(() => {
+  act(() => root.unmount()); stopLang(); box.remove(); setLang('ko');
+  vi.restoreAllMocks(); vi.unstubAllGlobals();
+});
+
+// 지도 섹션 다듬기 27 (P5 · P33): 편집 머리줄 2D · 3D 는 보기와 같은 자리 · 편집 3D 켜짐(보기만) · 도구를 고르면 2D 로
+it('다듬기 27 편집 화면 3D 보기는 켜지고 모형을 보이며, 도구를 고르면 2D 편집으로 돌아간다', async () => {
+  vi.spyOn(api, 'versions').mockImplementation(async (id) => [version(Number(id.slice(1)))]);
+  vi.spyOn(api, 'model').mockImplementation(() => new Promise(() => {}));
+  await open();
+  await click('[data-building="b0"]');
+  await click('[data-open-map]');
+  const edit = [...box.querySelectorAll<HTMLButtonElement>('.head button')].find((b) => b.textContent === '편집');
+  expect(edit).toBeTruthy();
+  act(() => edit!.click()); await flush();
+  expect($('[data-u7="u7_5_edit"]')).toBeTruthy();
+  const head = [...box.querySelectorAll('[data-u7="u7_5_edit"] .head form > *')].map((e) => e.getAttribute('data-model-toggle') ?? (e as HTMLElement).dataset.edit3d ?? e.tagName + (e.textContent ?? '').slice(0, 9));
+  // 오른쪽 끝 = 새 버전으로 저장(보기의 «편집» 자리) · 그 바로 왼쪽 = 2D · 3D
+  expect(head.at(-1)).toBe('BUTTON새 버전으로 저장');
+  expect(head.at(-2)).toBe('DIV2D 보기3D 보');
+  const b3 = $<HTMLButtonElement>('[data-model-toggle="3D"]')!;
+  expect(b3.disabled).toBe(false);
+  await click('[data-model-toggle="3D"]');
+  expect($('[data-edit-3d] [data-map3d]')).toBeTruthy();
+  expect($('[data-model-toggle="3D"]')?.getAttribute('aria-pressed')).toBe('true');
+  act(() => box.querySelectorAll<HTMLButtonElement>('.mx-tools button')[1].click()); await flush();
+  expect($('[data-edit-3d]')).toBeNull();
+  expect($('[data-model-toggle="2D"]')?.getAttribute('aria-pressed')).toBe('true');
+});
+
+it('다듬기 30 지형 치수 글자는 소수 둘째 자리까지(16.400000000000002 → 16.4)', () => {
+  expect(m2(16.400000000000002)).toBe('16.4');
+  expect(m2(0.30000000000000004)).toBe('0.3');
+  expect(m2(30)).toBe('30');
+  expect(m2(0.125)).toBe('0.13');
+});
