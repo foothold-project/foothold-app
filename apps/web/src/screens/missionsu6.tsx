@@ -27,7 +27,7 @@ import { Thumb } from './mapthumb';
 import { Map3D, modelOf } from './map3d';
 import { regionKey } from './u7/pick';
 import { FINISH } from './missions';
-import { GAIT_MEASURED, GAIT_TABLE, Guess, SimMeasured, busyOverlaps, roughEst, taskSeconds, KIND, MODES, STATE, slotLabel, hm, hourOf, isoAt, keptMission, mins, two, useMissionList, usePlan, useRoute, routeCheck, type Gait, type Plan, type Route } from './missiontab';
+import { GAIT_MEASURED, GAIT_TABLE, Guess, SimMeasured, busyOverlaps, roughEst, taskSeconds, KIND, MODES, STATE, slotLabel, hm, hourOf, isoAt, keptMission, mins, two, useMissionList, usePlan, useRoute, routeCheck, segPts, type Gait, type Plan, type Route } from './missiontab';
 import type { Rehearse as AtMap } from './keep';
 import { MissionPlan } from './missionsu6plan';
 import { Rehearse, Result } from './missionsu6run';
@@ -277,9 +277,9 @@ export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, st
     return new Map(named.map(({ i }, k) => [i, dys[k]])); };
   // 이름표는 모든 점 · 선 위 한 겹(뒤 지점의 점이 앞 이름표 글을 덮지 않게)
   const marks = (rv: Route) => { const dyOf = cam3 ? chipDy(rv) : null, chips: ReactNode[] = []; return bare ? null : <>
-    {!hide?.route && rv.segs.map((s, i) => <g key={i}><line x1={s.a[0]} y1={s.a[1]} x2={s.b[0]} y2={s.b[1]} style={{ stroke: 'rgba(255,255,255,.85)', strokeWidth: 7, strokeLinecap: 'round' }} vectorEffect="non-scaling-stroke" />
-      <line data-seg={i} data-hit={s.hit || undefined} x1={s.a[0]} y1={s.a[1]} x2={s.b[0]} y2={s.b[1]}
-        style={{ stroke: s.hit ? '#ff4d4f' : line, strokeWidth: 4, strokeLinecap: 'round', strokeDasharray: s.hit || rehearse ? '6 5' : undefined }} vectorEffect="non-scaling-stroke" /></g>)}
+    {!hide?.route && rv.segs.map((s, i) => <g key={i}><polyline points={segPts(s)} style={{ fill: 'none', stroke: 'rgba(255,255,255,.85)', strokeWidth: 7, strokeLinecap: 'round', strokeLinejoin: 'round' }} vectorEffect="non-scaling-stroke" />
+      <polyline data-seg={i} data-hit={s.hit || undefined} points={segPts(s)}
+        style={{ fill: 'none', strokeLinejoin: 'round', stroke: s.hit ? '#ff4d4f' : line, strokeWidth: 4, strokeLinecap: 'round', strokeDasharray: s.hit || rehearse ? '6 5' : undefined }} vectorEffect="non-scaling-stroke" /></g>)}
     {rv.on.map(({ w, i }) => { const [a, b] = rv.px(w), bad = inNoGo(w), r = rv.r;
       // 임무 탭 첫 화면(시안 s1 · s3): 할 일이 붙은(이름 있는) 지점만 번호 · 이름 칩, 꺾는 자리는 작은 점, 따라가는 지점은 점선 고리
       if (cam3) { const stop = (o: typeof w) => isStop(o, jobs ?? {}), named = stop(w), no = named ? rv.on.filter((o) => o.i <= i && stop(o.w)).length : 0, chip = named ? plainName(w.name) || `지점 ${no}` : '', cw = chipW(chip, r), dy = dyOf?.get(i) ?? 0;
@@ -309,7 +309,9 @@ export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, st
   const controls = viewControls && <>
     {pick && (!use3 || p3) && <div className="g dk u6-map-guide">
       {/* 키 안내 = 실제 키(walkKey · eyeKey 같은 표): W S 앞뒤 · A D 돌기 · ← → 옆(팀장 12/02 04:11 「A, D 는 좌회전 우회전, 우리 키보드 조작과 동일」). 뒤 2m 는 로봇을 따라만 가서 키 안내 없음 */}
-      {use3 && !(camNow?.bot && camNow.view === 'rear') && <span data-walk-hint><kbd className="u6-kbd">W S</kbd> 이동 <kbd className="u6-kbd">A D</kbd> 돌기 <kbd className="u6-kbd">← →</kbd> 옆{camNow?.bot && camNow.view === 'eye' && <> · <span>끌어서 둘러보기</span></>}</span>}
+      {/* 시뮬 보기(drive): 키 = 시뮬 로봇 조종(로봇 탭과 같은 표) · Space 정지 */}
+      {use3 && camNow?.drive && <span data-walk-hint data-drive-hint><kbd className="u6-kbd">W S</kbd> 앞뒤 <kbd className="u6-kbd">A D</kbd> 돌기 <kbd className="u6-kbd">← →</kbd> 옆 <kbd className="u6-kbd">Space</kbd> 정지{camNow.view === 'eye' && <> · <span>끌어서 둘러보기</span></>}</span>}
+      {use3 && !camNow?.drive && !(camNow?.bot && camNow.view === 'rear') && <span data-walk-hint><kbd className="u6-kbd">W S</kbd> 이동 <kbd className="u6-kbd">A D</kbd> 돌기 <kbd className="u6-kbd">← →</kbd> 옆{camNow?.bot && camNow.view === 'eye' && <> · <span>끌어서 둘러보기</span></>}</span>}
       <span><kbd className="u6-kbd">우클릭</kbd> 이 자리에 할 일</span>
     </div>}
   </>;

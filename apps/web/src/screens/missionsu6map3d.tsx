@@ -127,7 +127,9 @@ export const posOfZ = (s: SiteShot) => new THREE.Vector3(s.tgt.x + Math.sin(s.az
 export function route3(route: Route, p: Proj): Route {
   const px = (w: { x: number; y: number }) => p.to(w);
   let n = -1;   // 2D 구간과 같은 차례(이어진 지점 쌍만) · 금지 구역 겹침(hit)은 2D 판정 그대로
-  const segs = route.on.slice(1).flatMap((b, k) => { const a = route.on[k]; return b.i === a.i + 1 ? [{ a: px(a.w), b: px(b.w), hit: !!route.segs[++n]?.hit }] : []; });
+  // 2D 와 같은 직각 모서리(cm)를 3D 화면에도 투영(빗선 금지 · 팀장 12/03 13:43)
+  const segs = route.on.slice(1).flatMap((b, k) => { const a = route.on[k]; if (b.i !== a.i + 1) return []; const s = route.segs[++n], cm = s?.cm;
+    return [{ a: px(a.w), b: px(b.w), c: cm ? px(cm) : undefined, cm, hit: !!s?.hit }]; });
   return { ...route, px, segs, r: 11 };
 }
 
@@ -144,6 +146,7 @@ export const has3D = (v?: MapVersion | null) => !!modelOf(v);
 /** 임무 탭 첫 화면 카메라(B4 · 팀장 12/02 16:38): top = 위에서 본 컬러 지도(폭 맞춤 · 끌면 위아래로 옮김) · tilt = 고른 임무 경로로 기울어 다가감.
  *  follow = 경로 지점 차례(그 지점으로 날아감 · 끌면 멈추고 손을 넘김). 값이 없으면 옛 시안 시점(만들기 지도) */
 export type Cam3 = { view: 'top' | 'tilt' | 'rear' | 'eye'; pts?: { x: number; y: number }[]; follow?: number | null; stop?: () => void;
+  /** 시뮬 보기(팀장 12/03 13:43): 키는 시뮬 로봇 조종(serverdrive)이 받고 카메라는 키를 받지 않음 · 로봇 시야도 로봇 실시간 자리를 따라감(끌기 = 둘러보기만) */ drive?: boolean;
   /** 따라 볼 로봇(id · 목록의 지도 좌표 · yaw = x 축에서 왼쪽으로 rad). 있으면 Go2 모형이 실시간 자리(없으면 목록 자리)에 섬 */ bot?: (Bot & { id: string; floor: string }) | null };
 export type Bot = { x: number; y: number; yaw: number; q?: number[] | null; tilt?: number[] | null; walk?: boolean };
 /** 실시간 state 로 고친 로봇 자세(같은 층 자리만 · 관절은 새 값일 때만 · 걷기 = 서버 speed). 실시간이 없으면 목록 자리 그대로 */
@@ -265,7 +268,8 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
         // 로봇 탭 3D(robotu4 mount pin: true)의 위 핀 조명 값 그대로 · 몸에 붙음
         const pin = new THREE.SpotLight(0xf4f7ff, 6.0, 0, 0.24, 0.65, 0); pin.position.set(0.25, 2.3, 1.0); pin.target.position.set(0, 0.2, 0); botIn.add(pin, pin.target);
         let body: Body | null = null, walkRec: Walk | null = null, want: Bot | null = camNow.current?.bot ?? null, shown: Bot | null = null, botT = 0;
-        const eye = { x: 0, y: 0, yaw: 0, pitch: BOT_CAM.pitch, h: BOT_CAM.eyeMin };
+        const eye = { x: 0, y: 0, yaw: 0, pitch: BOT_CAM.pitch, h: BOT_CAM.eyeMin }, peek = { yaw: 0 };   // peek = 시뮬 보기 로봇 시야에서 끌어 돌린 만큼(몸 방향 기준)
+        const driving = () => !!camNow.current?.drive;
         // 벽 당김(관제 타일 camPull 과 같은 규칙): 로봇 머리 → 뒤 2m 자리 사이에 보이는 면이 있으면 그 면 15 cm 앞(로봇에서 0.6 m 아래로는 안 당김). 같은 자리면 지난 값
         const pullRay = new THREE.Raycaster(); let pullKey = '', pullShot: SiteShot | null = null;
         const rearAt = (b: Bot, yaw: number): SiteShot => {
@@ -334,6 +338,10 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
             moving = true;
           } else if (mode === 'rear' && shown) {
             const sh = rearAt(shown, shown.yaw); cam.position.copy(posOfZ(sh)); ctl.target.copy(sh.tgt); cam.lookAt(sh.tgt);
+          } else if (mode === 'eye' && driving() && shown) {
+            // 시뮬 보기: 눈 = 로봇 몸 앞(실시간 자리 · 방향) + 끌어 돌린 만큼
+            eye.x = shown.x + Math.cos(shown.yaw) * BOT_CAM.eyeFwd; eye.y = shown.y + Math.sin(shown.yaw) * BOT_CAM.eyeFwd; eye.yaw = shown.yaw + peek.yaw;
+            const p = eyeAt(); cam.position.copy(p); ctl.target.copy(p.clone().add(eyeDir())); cam.lookAt(ctl.target);
           } else if (mode === 'eye') {
             if (held.size) { eyeStep(eye, held, dt, BOT_CAM.walk * (fast ? WALK.run : 1)); moving = true; }
             const p = eyeAt(); cam.position.copy(p); ctl.target.copy(p.clone().add(eyeDir())); cam.lookAt(ctl.target);
@@ -349,7 +357,7 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
         };
         const kick = () => { if (!raf && live) raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(frame) : (setTimeout(() => frame(performance.now()), 16) as unknown as number); };
         ctl.addEventListener('change', kick); ctl.addEventListener('start', kick);
-        const keyOf = (code: string) => (mode === 'rear' ? null : mode === 'eye' ? eyeKey(code) : walkKey(code));   // 뒤 2m 은 로봇을 따라만 감(키 없음)
+        const keyOf = (code: string) => (mode === 'rear' || driving() ? null : mode === 'eye' ? eyeKey(code) : walkKey(code));   // 뒤 2m 은 로봇을 따라만 감(키 없음)
         const kd = (e: KeyboardEvent) => {
           const m = keyOf(e.code);
           if (!m || typed(e.target) || e.ctrlKey || e.altKey || e.metaKey) return;   // Space · 글 입력칸 · 단축키는 그대로 지나감
@@ -371,7 +379,8 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
           if (!drag || drag.id !== e.pointerId) return;
           if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4) drag.moved = true;
           // 로봇 시야: 끌어서 돌려 보기(v3j · 옆 = 돌기 · 위아래 = 숙이기 · ±1.35 rad)
-          if (mode === 'eye' && !trip) { eye.yaw -= (e.clientX - drag.lx) * BOT_CAM.drag; eye.pitch = Math.min(BOT_CAM.pitchMax, Math.max(-BOT_CAM.pitchMax, eye.pitch - (e.clientY - drag.ly) * BOT_CAM.drag)); kick(); }
+          if (mode === 'eye' && !trip && driving()) { peek.yaw -= (e.clientX - drag.lx) * BOT_CAM.drag; eye.pitch = Math.min(BOT_CAM.pitchMax, Math.max(-BOT_CAM.pitchMax, eye.pitch - (e.clientY - drag.ly) * BOT_CAM.drag)); kick(); }
+          else if (mode === 'eye' && !trip) { eye.yaw -= (e.clientX - drag.lx) * BOT_CAM.drag; eye.pitch = Math.min(BOT_CAM.pitchMax, Math.max(-BOT_CAM.pitchMax, eye.pitch - (e.clientY - drag.ly) * BOT_CAM.drag)); kick(); }
           drag.lx = e.clientX; drag.ly = e.clientY;
         };
         const pu = (e: PointerEvent) => { if (drag?.id === e.pointerId) { eat = drag.moved; drag = null; } };
@@ -394,7 +403,7 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
           const b = c3.bot ? want ?? c3.bot : null;
           if (b && c3.view === 'rear') return rearAt(b, b.yaw);   // v3j: 늘 몸 뒤 2 m 에서 로봇 앞을 봄(경로 전체는 「경로」 시점 · mai 05:13)
           if (b && c3.view === 'eye') {
-            eye.x = b.x + Math.cos(b.yaw) * BOT_CAM.eyeFwd; eye.y = b.y + Math.sin(b.yaw) * BOT_CAM.eyeFwd; eye.yaw = b.yaw; eye.pitch = BOT_CAM.pitch;
+            eye.x = b.x + Math.cos(b.yaw) * BOT_CAM.eyeFwd; eye.y = b.y + Math.sin(b.yaw) * BOT_CAM.eyeFwd; eye.yaw = b.yaw; eye.pitch = BOT_CAM.pitch; peek.yaw = 0;
             eye.h = Math.max(BOT_CAM.eyeMin, (body?.top ?? 0.4) * BOT_CAM.eyeK);
             const p = eyeAt(); return shotOfZ(p, p.clone().add(eyeDir()));
           }
@@ -437,7 +446,7 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
       if (gl) { gl.dispose(); gl.forceContextLoss(); gl.domElement.remove(); }
     };
   }, [v.id, modelOf(v), factory]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const camKey = cam3 ? `${cam3.view}|${cam3.follow ?? ''}|${cam3.bot ? 'bot' : ''}|${(cam3.pts ?? []).map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(';')}` : '';
+  const camKey = cam3 ? `${cam3.drive ? 'drive|' : ''}${cam3.view}|${cam3.follow ?? ''}|${cam3.bot ? 'bot' : ''}|${(cam3.pts ?? []).map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(';')}` : '';
   useEffect(() => { if (can && cam3) steer.current?.(cam3, false); }, [camKey, can]);   // eslint-disable-line react-hooks/exhaustive-deps
   const b = cam3?.bot;
   useEffect(() => { if (can && !b) botTo.current?.(null); }, [b?.id, can]);   // eslint-disable-line react-hooks/exhaustive-deps

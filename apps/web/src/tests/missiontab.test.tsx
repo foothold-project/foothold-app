@@ -856,7 +856,8 @@ describe('임무 탭(W2)', () => {
         for (const p of [a, b]) { expect(p[0]).toBeGreaterThan(0); expect(p[0]).toBeLessThan(976); expect(p[1]).toBeGreaterThan(0); expect(p[1]).toBeLessThan(900); }
         expect(b[0]).toBeGreaterThan(a[0]);   // 지점 2(x 3.5) 는 지점 1(x 0) 의 동쪽 = 화면 오른쪽
         const seg = $('[data-seg="0"]')!;
-        expect([Number(seg.getAttribute('x1')), Number(seg.getAttribute('y1')), Number(seg.getAttribute('x2')), Number(seg.getAttribute('y2'))]).toEqual([...a, ...b]);
+        const sp = seg.getAttribute('points')!.split(' ').map((q) => q.split(',').map(Number));   // 직각 꺾은선(팀장 12/03 13:43): 처음 = 지점 1 · 끝 = 지점 2
+        expect([...sp[0], ...sp[sp.length - 1]]).toEqual([...a, ...b]);
         // 편집 지도(W130): 3D 는 좌클릭으로 둥근 메뉴를 띄우지 않음 · 우클릭만 그 자리에 · ESC · 빈 곳 좌클릭으로 닫힘 → 사진 → 새 지점
         await click($('[data-edit-mission]')); await flush(); await click($('[data-look="map"]')); await settle();
         const s2 = $('svg[data-map3d]')!, p1 = [Number($('[data-pt="1"] circle:last-of-type')!.getAttribute('cx')), Number($('[data-pt="1"] circle:last-of-type')!.getAttribute('cy'))];
