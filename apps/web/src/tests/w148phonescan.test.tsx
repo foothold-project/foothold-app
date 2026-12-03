@@ -12,7 +12,7 @@ import { App } from '../App';
 import { ROBOTS, USERS } from './fixtures';
 import { FakeWS, lease, state } from './fakeWs';
 import { api } from '../api';
-import { PHONE_HOME } from '../menu';
+import { PHONE_HOME, PHONE_V4 } from '../menu';
 import { simTune } from '../phone';
 import { PhoneScan } from '../screens/phonescan';
 import { PICK_OFF, ScanOver } from '../screens/scanentry';
@@ -245,5 +245,36 @@ describe('W148 (5) 폰 끊김 글 = PC 와 같은 상수', () => {
     expect(ban).not.toBeNull();
     expect(ban.textContent).toContain(SERVER_OFF_STOP);
     expect(ban.textContent).not.toContain('서버 연결 안 됨');
+  });
+});
+
+describe('Codex 12/03 재검증 P2: 폰 4 판(플래그 켬) 조종 위 스캔 · 층 칩 → 시작 → 저장 → 저장 섬 닫기', () => {
+  it('층 칩을 고르면 시작 요청에 그 층 · 저장은 같은 세션 · 저장 섬 「닫기」 가 close 를 부름', async () => {
+    PHONE_V4.on = true;
+    try {
+      let cur: MappingProgress | null = null, shut = 0;
+      slam = () => cur;
+      reply = {
+        'POST /robots/r-a/slam/start': () => { cur = prog('RUNNING', { floor_id: (calls[calls.length - 1].body as { floor_id: string }).floor_id }); return { status: 200, body: cur }; },
+        'POST /robots/r-a/slam/save': () => { cur = { ...cur!, status: 'SAVED' } as MappingProgress; return { status: 200, body: cur }; },
+      };
+      await draw(<ScanOver user={LEE} robot={K01()} robots={[K01()]} picked close={() => { shut++; }} />);
+      const chips = [...box.querySelectorAll<HTMLElement>('[data-scan-floor-chip]')];
+      expect(chips.length).toBeGreaterThan(0);   // 이 시험 나무의 실기 층 수만큼
+      const pickChip = chips[chips.length - 1];
+      expect($('select[data-scan-floor]')).toBeNull();
+      await click(pickChip);
+      expect(pickChip.getAttribute('aria-checked')).toBe('true');
+      await click(btn('스캔 시작'));
+      const start = posts().find((c) => c.path.endsWith('/slam/start'))!;
+      expect((start.body as { floor_id: string }).floor_id).toBe(pickChip.dataset.scanFloorChip);
+      await click(btn('스캔 끝내기'));
+      const save = posts().find((c) => c.path.endsWith('/slam/save'))!;
+      expect(save.body).toMatchObject({ session_id: SID });
+      const isle = $('[data-scan-saved]')!;
+      expect(isle).not.toBeNull();
+      await click(isle.querySelector('button')!);
+      expect(shut).toBe(1);
+    } finally { PHONE_V4.on = false; slam = () => null; reply = {}; }
   });
 });

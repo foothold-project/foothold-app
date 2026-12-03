@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CS
 import { linkInvite, onLinkInvite } from './linkinvite';
 import { driveBlock, ownerName, robotStatus, type Holder, type Robot, type Tone, batPct } from './fake';
 import { useVoice, useVoiceOn, dropVoiceDrive, voiceAxes } from './voice';
-import { PEEK_START, PEEK_TAKE, holderOf, CHIEF_NO_TAKE, CMD_MS, GRANT_TEXT, USE_RECALL, approvalRoute, chiefAsk, durTail, holdWhy, inputGen, simDriveOk, leaseNow, metaCut, rt, runSay, undelivered, useLive, useRt, type LeaseAction, type Live } from './rt';
+import { PEEK_START, PEEK_TAKE, STOP_PENDING_ACT, stopPending, holderOf, CHIEF_NO_TAKE, CMD_MS, GRANT_TEXT, USE_RECALL, approvalRoute, chiefAsk, durTail, holdWhy, inputGen, simDriveOk, leaseNow, metaCut, rt, runSay, undelivered, useLive, useRt, type LeaseAction, type Live } from './rt';
 import { STATUS as RUN_STATUS } from './screens/missionrun';
 import { PHONE_HOME, PHONE_SHEETS, PHONE_V4, type SheetId } from './menu';
 import { ModeList, P4_SUBS, SubPick, type P4Sub } from './screens/phonev4drive';
@@ -563,7 +563,7 @@ function Screen(c: Ctx) {
   const actBtns = (cls = '') => ACTS.filter(([name]) => !pose.hidden(name)).map(([name, t, , ic]) => {
     const running = l.state?.action_result?.status === 'RUNNING' ? l.state.action_result.action : null;   // 지금 하는 동작 = 로봇 보고(시안 .act .run 초록 테)
     // 화면이 먼저 막음(lead 06:57 · PC 로봇 탭과 같은 차례): 조종권 · 연결만
-    const why = !mine ? ACT_NEED_LEASE : !online ? ACT_OFFLINE : l.state?.latched === true ? LATCH_LINE : '';   // 잠금 중 동작 = 보내지 않음(Codex 12/03 P1 · 「조종 시작」 으로 풂)
+    const why = !mine ? ACT_NEED_LEASE : !online ? ACT_OFFLINE : l.state?.latched === true ? LATCH_LINE : stopPending(l) ? STOP_PENDING_ACT : '';   // 잠금 중 동작 = 보내지 않음(Codex 12/03 P1 · 「조종 시작」 으로 풂)
     return <button key={name} type="button" className={[cls, why ? 'na' : running === name ? 'run' : ''].filter(Boolean).join(' ') || undefined} data-act={name} aria-disabled={why ? true : undefined} title={why || undefined} onClick={() => (why ? say(why) : doAct(name))}>
       <span><Ic s={17}>{ic}</Ic></span>{PHONE_V4.on ? <em>{pose.label(name, t)}</em> : pose.label(name, t)}</button>;   {/* 시안 u1_2: 못 누르는 것은 흐림(.na)만 · 까닭은 title 과 누르면 한 줄(작은 글 「순정 확인 전」 은 시안에 없어 뺌 · W88) */}
   });
@@ -695,7 +695,7 @@ function Screen(c: Ctx) {
     {!light && <div className="vig" />}
     <div className="tl">
       {/* 폰 4 판 왼쪽 위 「뒤로」(시안 d1 .gback): 홈으로. 조종권을 쥐었으면 기존 끝내기(입력 0 → 반납) · 반납 확인 뒤에만 홈 */}
-      {PHONE_V4.on && <button type="button" className="g dk u1-back" aria-label="홈으로" data-u1-back onClick={() => { if (l.lease) { v4Back.id = r.id; endDrive(r.id, c.go); } else c.go('home'); }}>
+      {PHONE_V4.on && <button type="button" className="g dk u1-back" aria-label="홈으로" data-u1-back onClick={() => { if (l.lease) { v4Back.id = r.id; endDrive(r.id, c.go); } else if (!l.releasing && v4Back.id !== r.id) c.go('home'); }}>
         <Ic s={20}><path d="m15 18-6-6 6-6" /></Ic></button>}
       <button type="button" className="g dk row u1-chip" aria-expanded={chip} aria-controls="u1-pane" onClick={() => setChip(!chip)} style={{ left: PHONE_V4.on ? '56px' : '12px', top: '12px', height: '44px', padding: '0 12px 0 7px', gap: '9px' }}>
         <span className="u1-ico"><Ic s={17}><path d="M4 13h11l3-3h2v4l-2 1H5z" /><path d="M6 15l-1 4M10 15v4M14 15v4M17 15l1 4" /></Ic>

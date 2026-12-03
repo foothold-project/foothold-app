@@ -5278,6 +5278,54 @@ describe('Codex 12/03 반려(폰 4 판 검증): 잠금 길 STOP · 잠금 중 �
     click([...$('[data-end-fail]')!.querySelectorAll('button')].find((b) => b.textContent === '다시 시도')!);
     expect(location.hash).toBe('#/home');
   });
+  it('재검증 P1 폰 4 판 뒤로 연타: 반납 답을 기다리는 중 · 거절 뒤 다시 눌러도 홈으로 가지 않음 · STOP 남음 · 반납되면 홈', () => {
+    PHONE_V4.on = true; onTestFinished(() => { PHONE_V4.on = false; });
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    ready();
+    const auto = w.auto!;
+    let hold: { id: unknown } | null = null;
+    w.auto = (m) => { if (m.t === 'lease.release') { hold = { id: m.id }; return; } auto(m); };   // 서버가 답을 보류
+    click($('[data-u1-back]')!); click($('[data-u1-back]')!); click($('[data-u1-back]')!);
+    expect(w.of('lease.release')).toHaveLength(1);
+    expect(location.hash).toBe('#/drive/r7');
+    expect($('[data-stop]')).not.toBeNull();
+    recv({ t: 'reply', id: hold!.id, ok: false, error: { code: 'SERVER_BUSY', message: '바쁨' } });   // 늦은 거절
+    click($('[data-u1-back]')!);
+    expect(location.hash).toBe('#/drive/r7');
+    expect($('[data-stop]')).not.toBeNull();
+    w.auto = auto;
+    click([...$('[data-end-fail]')!.querySelectorAll('button')].find((b) => b.textContent === '다시 시도')!);
+    expect(location.hash).toBe('#/home');
+  });
+  it('재검증 P1 STOP 을 누른 뒤 잠금 보고 전: 동작 action 0 · 이동 0', () => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    ready();
+    const auto = w.auto!;
+    w.auto = (m) => { if (m.t === 'stop') return; auto(m); };   // STOP 답 · 잠금 보고를 보류(마지막 상태는 latched:false)
+    key('keydown', 'Space'); key('keyup', 'Space');
+    expect(w.of('stop')).toHaveLength(1);
+    const n = w.of('action').length;
+    click(box.querySelector('.act button[data-act]')!);
+    expect(w.of('action').length).toBe(n);
+    const c = cmds().length;
+    key('keydown', 'KeyW'); tick(300); key('keyup', 'KeyW');
+    expect(cmds().slice(c).filter((m) => (m.axes as number[]).some((v) => v !== 0))).toEqual([]);
+  });
+  it.each(['ame2', 'classic', 'sport', 'start'])('재검증 P2 폰 4 판 모드 목록: %s 고르기 → 확인 → 기존 gait 전송', (g) => {
+    PHONE_V4.on = true; onTestFinished(() => { PHONE_V4.on = false; });
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    ready();
+    const now = g === 'start' ? 'classic' : 'start';
+    act(() => push('r7', { gait: { gait: now, available: ['start', 'ame2', 'classic', 'sport'] } } as never));
+    click($('.u1-mode')!);
+    click($(`[data-u1-gait-pick="${g}"]`)!);
+    const ok = box.querySelector<HTMLElement>('[data-restart-ask] button.dpri, .dlg button.dpri');
+    if (ok) click(ok);
+    expect(w.of('gait').map((m) => m.gait)).toEqual([g]);
+  });
   it('P1 누워 잠김: STOP 은 숨지 않고 「조종 시작」 은 STOP 위', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
