@@ -2,13 +2,15 @@
 // 1. 기록 관절 재현(옛 Go2Figure)은 관절 · 기울기로 몸의 가장 낮은 점을 바닥 격자에 · 엎드려도 뜨지 않음
 // 2. 현장 3D(지도 · 임무 · 관제 지도 · OrbitControls)는 로봇 둘레 3D(dragOrbit)와 같은 끄는 빠르기 · 같은 휠 배율
 // 3. 라이다 3D 우클릭이 지도 좌표가 못 되면 말 없이 사라지지 않고 까닭을 말함(조종권 · 정지 잠금 검사는 그 앞 그대로)
-// 4. 기록 관절 재현 새 그림(Go2Stage)의 처음 시점 = 머리가 왼쪽 아래(238 · 옛 그림 FACE_LOWER_LEFT 와 같은 쪽)
+// 4. 기록 관절 재현 새 그림(Go2Stage)의 처음 시점 = 머리가 왼쪽 아래(238 · az +0.72 · Codex 22:08 반려로 되돌림)
+// 5. 현장 3D 감쇠 없음 · 줄 단위 휠(deltaMode 1)도 다섯 화면 같은 배율(wheelPx · Codex 22:08 반려)
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { FIGURE_FLOOR, groundBody } from '../go2model';
-import { ORBIT0, ORBIT_DRAG, SCENE_ZOOM_SPEED, WHEEL_K, dragOrbit, sceneOrbit, sceneRotateSpeed } from '../orbit3';
+import { ORBIT0, ORBIT_DRAG, SCENE_ZOOM_SPEED, WHEEL_K, dragOrbit, sceneOrbit, sceneRotateSpeed, wheelPx } from '../orbit3';
 import { PICK_NOTE, judgePick, lidarGoalAt, lidarGoalWhy, type Grid, type PickIn } from '../goalpick';
 import { REPLAY_VIEW } from '../screens/simhistory';
+import { CHASE, STAGE_ANG, orbitCam, stageCam } from '../screens/u4/go2view';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -66,6 +68,44 @@ describe('앱 3D 조작 한 곳(orbit3)', () => {
     expect(u.zoom).toBeCloseTo(Math.exp(100 * WHEEL_K), 9);
     h.dispose();
   });
+  // Codex 22:08 반려 둘: 임무 · 관제가 감쇠로 같은 이동 직후 0.064 rad 만 돎 · 줄 단위 휠이 dragOrbit 1.003 대 OrbitControls 1.049
+  const sceneRig = () => {
+    const el = document.createElement('div'); Object.defineProperty(el, 'clientHeight', { value: 500 }); Object.defineProperty(el, 'clientWidth', { value: 700 });
+    el.setPointerCapture = () => {}; el.releasePointerCapture = () => {}; document.body.appendChild(el);
+    const cam = new THREE.PerspectiveCamera(); cam.position.set(0, 3, 10); const ctl = sceneOrbit(cam, el, 0.1, 1000); ctl.update();
+    return { el, cam, ctl };
+  };
+  const ptr = (type: string, x: number) => {   // jsdom 에 PointerEvent 가 없어 MouseEvent 에 pointerId · pointerType 을 얹음
+    const e = new MouseEvent(type, { button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: 200, bubbles: true });
+    return Object.assign(e, { pointerId: 1, pointerType: 'mouse' });
+  };
+  it('현장 3D 는 감쇠 없음: 가로 100 px 끈 이동을 한 번 처리하면 바로 0.8 rad(로봇 둘레 3D 와 같은 반응)', () => {
+    const { el, ctl } = sceneRig();
+    expect(ctl.enableDamping).toBe(false);
+    const az0 = ctl.getAzimuthalAngle();
+    el.dispatchEvent(ptr('pointerdown', 100)); el.dispatchEvent(ptr('pointermove', 200));
+    ctl.update();
+    expect(Math.abs(ctl.getAzimuthalAngle() - az0)).toBeCloseTo(100 * ORBIT_DRAG, 3);
+    el.dispatchEvent(ptr('pointerup', 200)); ctl.dispose(); el.remove();
+  });
+  it('wheelPx = OrbitControls 와 같은 셈(줄 ×16 · 쪽 ×100 · 벌리기 ×10)', () => {
+    expect(wheelPx({ deltaY: 100, deltaMode: 0, ctrlKey: false })).toBe(100);
+    expect(wheelPx({ deltaY: 3, deltaMode: 1, ctrlKey: false })).toBe(48);
+    expect(wheelPx({ deltaY: 1, deltaMode: 2, ctrlKey: false })).toBe(100);
+    expect(wheelPx({ deltaY: 2, deltaMode: 0, ctrlKey: true })).toBe(20);
+  });
+  it('픽셀 휠 · 줄 단위 휠 모두 현장 3D(OrbitControls) 거리 배율 = 로봇 둘레 3D(dragOrbit) 확대 배율', () => {
+    for (const [deltaY, deltaMode] of [[100, 0], [3, 1], [-3, 1]] as const) {
+      const { el, cam, ctl } = sceneRig(); const d0 = cam.position.distanceTo(ctl.target);
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY, deltaMode, cancelable: true })); ctl.update();
+      const scene = cam.position.distanceTo(ctl.target) / d0; ctl.dispose(); el.remove();
+      const el2 = document.createElement('div'); let u = ORBIT0;
+      const h = dragOrbit(el2, () => u, (x) => { u = { ...u, ...x }; });
+      el2.dispatchEvent(new WheelEvent('wheel', { deltaY, deltaMode, cancelable: true })); h.dispose();
+      expect(scene).toBeCloseTo(u.zoom, 6);
+    }
+    expect(Math.exp(48 * WHEEL_K)).toBeCloseTo(1.049171, 5);   // Codex 표의 지도 · 임무 · 관제 줄 단위 값에 조종 · 라이다가 맞춰짐
+  });
   it('지도 탭 3D(map3d · u7 site3d) · 임무 · 관제 지도(u5map siteOrbit) · 기록 옛 그림(go2model)이 OrbitControls · 자체 끌기를 따로 만들지 않음', () => {
     const src = (p: string) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8');
     for (const p of ['../screens/map3d.tsx', '../screens/u7/site3d.tsx', '../proto/u5map.tsx']) {
@@ -100,7 +140,13 @@ describe('라이다 3D 우클릭 까닭(241)', () => {
 });
 
 describe('기록 관절 재현 처음 시점(238)', () => {
-  it('새 그림(Go2Stage)은 앞 시점에서 왼쪽으로 돌려(az < 0) 조금 올려 봄 · 머리가 왼쪽 아래', () => {
-    expect(REPLAY_VIEW.az).toBeLessThan(0); expect(REPLAY_VIEW.el).toBeGreaterThan(0.3);
+  // Codex 12/03 22:08 반려: -0.72 는 머리가 오른쪽 아래(엉덩이 앞 384 · 뒤 297 px). 기준 +0.72 가 238 처럼 왼쪽 아래(276 · 363 px)
+  it('새 그림(Go2Stage) 처음 시점을 실제 카메라 셈으로 투영하면 머리(앞 엉덩이)가 꼬리보다 화면 왼쪽 · 아래', () => {
+    expect(REPLAY_VIEW.az).toBeCloseTo(0.72); expect(REPLAY_VIEW.el).toBeGreaterThan(0.3);
+    const v = orbitCam(stageCam({ x: 0, y: 0, yaw: -Math.PI / 2 }, STAGE_ANG.front), REPLAY_VIEW);
+    const cam = new THREE.PerspectiveCamera(CHASE.fov, 660 / 478, 0.05, 50); cam.position.copy(v.cam); cam.lookAt(v.look); cam.updateMatrixWorld();
+    const at = (z: number) => new THREE.Vector3(0, 0.3, z).project(cam);   // 로봇 원점 · yaw -π/2 = 앞 +z(go2view 처음 무대)
+    const head = at(0.19), tail = at(-0.19);
+    expect(head.x).toBeLessThan(tail.x); expect(head.y).toBeLessThan(tail.y);
   });
 });

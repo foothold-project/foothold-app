@@ -2,7 +2,7 @@
  *  경로 · 지점 번호 · 로봇 · 둥근 메뉴는 그 위 SVG 겹(칸 px)에 얹는다. 좌표 = 지도 world(m, x 동 · y 북 · z 위).
  *  지점 · 로봇은 카메라로 투영한 화면 좌표(toScreen), 누름은 바닥면(z = 바닥 높이)과의 광선 교차로 지도 좌표(fromScreen).
  *  모형이 없거나(404) 3D 를 못 그리면 부르는 쪽이 2D 로 돌아간다(까닭 줄 없음 · 2D 가 그대로 보이므로).
- *  마우스 조작 = 관제 지도 보기와 같은 것(proto/u5map siteOrbit · 팀장 12/02 15:20): 왼쪽 끌기 돌리기 · 휠 확대 · 오른쪽 끌기 옮기기 · 감쇠 · 「전체 보기」 칩 · 안내 칩.
+ *  마우스 조작 = 관제 지도 보기와 같은 것(proto/u5map siteOrbit · 팀장 12/02 15:20): 왼쪽 끌기 돌리기 · 휠 확대 · 오른쪽 끌기 옮기기 · 감쇠 없음(orbit3 sceneOrbit) · 「전체 보기」 칩 · 안내 칩.
  *  W130(팀장 02:5x) 키는 그대로: 칸에 초점이 있을 때 WASD 앞뒤 · 옆, ← → 돌기(바라볼 점과 카메라가 함께 움직여 돌리기 중심이 따라감).
  *  우클릭 자리 = 그 픽셀 아래 표면(goalpick surfaceGoal · 로봇 탭 목표점과 같은 규칙: 계단 윗면 높이 · 지붕 거절 · 위에서 본 실내 허용) */
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';

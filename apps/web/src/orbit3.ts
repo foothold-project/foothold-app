@@ -34,7 +34,7 @@ export function dragOrbit(el: HTMLElement, get: () => Orbit3, turn: (u: Partial<
     if (d0 > 0 && d1 > 0 && d0 !== d1) turn({ zoom: clamp(u.zoom * (d0 / d1), ORBIT_ZOOM) });
   };
   const pUp = (e: PointerEvent) => { fingers.delete(e.pointerId); };
-  const wheel = (e: WheelEvent) => { e.preventDefault(); turn({ zoom: clamp(get().zoom * Math.exp(e.deltaY * WHEEL_K), ORBIT_ZOOM) }); };
+  const wheel = (e: WheelEvent) => { e.preventDefault(); turn({ zoom: clamp(get().zoom * Math.exp(wheelPx(e) * WHEEL_K), ORBIT_ZOOM) }); };
   const ups = ['pointerup', 'pointercancel', 'lostpointercapture'] as const;
   el.style.touchAction = 'none';
   el.addEventListener('pointerdown', pDown); el.addEventListener('pointermove', pMove);
@@ -54,6 +54,11 @@ export function dragOrbit(el: HTMLElement, get: () => Orbit3, turn: (u: Partial<
  *  현장 3D(sceneOrbit · 지도 · 임무 · 관제 지도)가 같은 손 = 왼쪽 끌기 돌리기(끈 px 당 ORBIT_DRAG rad) · 휠 확대(한 칸 deltaY 100 = exp(0.1) 배).
  *  오른쪽 클릭 목표 이동은 조종 화면(goalview bindGoalPress)에서만. 현장 3D 의 오른쪽 끌기 = 옮기기(로봇 둘레 3D 에는 옮길 것이 없음) */
 export const WHEEL_K = 0.001;
+/** 휠 한 번을 px 로(OrbitControls _customWheelEvent 와 같은 셈): 줄 단위(deltaMode 1) ×16 · 쪽 단위(2) ×100 · 터치패드 벌리기(ctrlKey) ×10.
+ *  dragOrbit 과 sceneOrbit(OrbitControls)이 마우스 · 줄 단위 휠 어느 쪽이든 같은 배율이 되게(Codex 12/03 22:08 반려: 줄 단위 1.003 대 1.049) */
+export function wheelPx(e: Pick<WheelEvent, 'deltaY' | 'deltaMode' | 'ctrlKey'>) {
+  return e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1) * (e.ctrlKey ? 10 : 1);
+}
 /** OrbitControls 휠: 한 번에 0.95^(zoomSpeed · |deltaY| · 0.01) → dragOrbit 의 exp(deltaY · WHEEL_K) 와 같게 */
 export const SCENE_ZOOM_SPEED = (WHEEL_K / 0.01) / -Math.log(0.95);
 /** OrbitControls 끌기: 2π · dx · rotateSpeed / 칸 높이 → 끈 px 당 ORBIT_DRAG rad 가 되게(칸 높이마다) */
@@ -61,7 +66,7 @@ export const sceneRotateSpeed = (h: number) => (ORBIT_DRAG * Math.max(1, h)) / (
 /** 현장 3D 조작(OrbitControls). min · max = 거리 한계(지도 단위) · 바닥 아래로 내려가지 않음(1.38). 칸마다 다른 것(극각 · 옮기기 끔)은 받은 뒤 바꾼다 */
 export function sceneOrbit(cam: THREE.PerspectiveCamera, el: HTMLElement, min: number, max: number) {
   const ctl = new OrbitControls(cam, el);
-  ctl.enableDamping = true; ctl.dampingFactor = 0.08; ctl.screenSpacePanning = false;
+  ctl.enableDamping = false; ctl.screenSpacePanning = false;   // 감쇠 없음: 끈 만큼 그 자리에서 돎(로봇 둘레 3D 와 같은 반응 · Codex 12/03 22:08 반려 임무 · 관제 0.064 rad)
   ctl.minDistance = min; ctl.maxDistance = max; ctl.maxPolarAngle = 1.38;
   ctl.zoomSpeed = SCENE_ZOOM_SPEED; ctl.rotateSpeed = sceneRotateSpeed(el.clientHeight);
   const fit = () => { ctl.rotateSpeed = sceneRotateSpeed(el.clientHeight); };
