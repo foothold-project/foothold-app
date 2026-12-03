@@ -64,3 +64,41 @@ describe('장소 목록 오류 칸은 서버 복귀 때 한 번 다시 받음(W1
     expect(sites).toBe(2);   // 저절로 되풀이하지 않음(「다시 시도」 또는 다음 복귀)
   });
 });
+
+describe('장소 목록이 서버 바쁨(503)이면 저절로 다시 받아 오류 칸이 풀림(납품 25 · P10 · P66)', () => {
+  it('실시간은 열린 채 /sites 503 → 2 s 뒤 다시 받기 → 성공하면 오류 칸 없음', async () => {
+    let busy = true;
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (String(url).endsWith('/sites')) sites++;
+      return busy ? new Response(JSON.stringify({ code: 'SERVER_BUSY', message: '잠시 뒤 다시 시도하세요.' }), { status: 503, headers: { 'Content-Type': 'application/json' } })
+        : new Response(JSON.stringify({ items: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    rt.connect([]); FakeWS.last.open(); await flush();
+    act(() => { root = createRoot(box); root.render(<Probe />); });
+    await flush();
+    expect(sites).toBe(1);
+    expect(p().dataset.err).toBe('y');
+    vi.advanceTimersByTime(2000); await flush();
+    expect(sites).toBe(2);   // 아직 바쁨 · 오류 칸 그대로
+    expect(p().dataset.err).toBe('y');
+    busy = false;
+    vi.advanceTimersByTime(4000); await flush();
+    expect(sites).toBe(3);
+    expect(p().dataset.err).toBe('n');
+    expect(p().dataset.tree).toBe('y');
+    vi.advanceTimersByTime(60_000); await flush();
+    expect(sites).toBe(3);   // 받은 뒤엔 더 받지 않음
+  });
+
+  it('503 이 계속되면 다섯 번까지만 다시 받음(그 뒤 「다시 시도」)', async () => {
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (String(url).endsWith('/sites')) sites++;
+      return new Response(JSON.stringify({ code: 'SERVER_BUSY', message: 'x' }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+    });
+    rt.connect([]); FakeWS.last.open(); await flush();
+    act(() => { root = createRoot(box); root.render(<Probe />); });
+    for (let i = 0; i < 12; i++) { vi.advanceTimersByTime(30_000); await flush(); }
+    expect(sites).toBe(6);
+    expect(p().dataset.err).toBe('y');
+  });
+});
