@@ -1,9 +1,10 @@
-"""One opt-in hardware observation sender, with one in-flight frame per socket."""
+"""One opt-in hardware observation sender, with one in-flight frame per channel on one socket."""
 import asyncio
 import base64
-from collections import Counter
+from collections import Counter, deque
 import json
 import logging
+import math
 import struct
 import time
 from urllib.parse import urlsplit, urlunsplit
@@ -12,6 +13,29 @@ CHUNK_SIZE = 4096  # deployment's existing WS message limit, including framing
 HEADER_MAX = 32768
 FRAME_MAX = HEADER_MAX + 240000
 LOG = logging.getLogger(__name__)
+ACK_WAIT = .45   # the oldest unacknowledged frame, 450 ms after its send began: reconnect (also mid-send · mid-wait)
+# The relay's per-channel spacing (apps/server/fh_server/drive_media.py UPLINK_PERIOD, rgb .03 · lidar · depth .05,
+# other channels .2) counts from its own clock at the moment it accepted the channel's previous frame. That moment
+# lies between our send and its ack, and no round trip tells where: Codex 12/03 r3 (31 ms there, 7 ms back) and r4
+# (eight steady 36 ms trips, then 31/5 ms) both got a 429 from an "ack minus a trip" guess.
+# A: a bare '202' ack. The relay accepted no later than we read the ack, so the next frame waits MIN_GAP after it.
+# B: a relay asked by STAMP_HEADER answers '202 <accepted> <sent>' on its monotonic clock. The ack left before we
+# read it, so sent_k - read_k <= (relay clock - our clock) for every ack k, whatever the one-way split: their
+# maximum is a lower bound on the offset, and accepted minus that bound is never earlier than the acceptance on our
+# clock. The relay's own work between accepting and acking (the 36 ms acks of 12/03 on a 1 ms wired link) then no
+# longer delays the next frame; only the fastest recent trip back is still counted.
+# The two clocks also run at different rates (NTP · chrony slew CLOCK_MONOTONIC), so a bound goes stale: Codex 12/03
+# r5, ours +4000 ppm and the relay's -4000 ppm, a 0.95 s old bound sat 7.6 ms above the true offset and rgb came
+# 23.5~24.3 ms after its previous acceptance (429, 5 of 5). Each bound therefore loses DRIFT per second since its
+# frame's send began (the earliest its ack can have been stamped, and the acceptance being judged is no earlier),
+# and the relay's spacing is waited DRIFT longer on our clock. Up to DRIFT of relative rate, the next frame never
+# comes before the relay's spacing; past it, still no earlier than a bare ack would send it (accepted <= read).
+# SLACK covers the stamps' 1 us rounding. Only acks from the last OFFSET_WINDOW count.
+STAMP_HEADER = 'X-FH-Media-Ack', 'accepted-at'
+OFFSET_WINDOW, DRIFT, SLACK = 1., .02, .0005
+MIN_GAP = {'rgb': .03, 'lidar': .05, 'depth': .05}
+OTHER_GAP = .2
+ACKS = ('202', '400', '403', '409', '410', '413', '422', '425', '429')
 
 
 def frame_chunks(header, payload):
@@ -77,37 +101,131 @@ class Uplink:
             self.drop(channel, error)
             return None
 
-    async def exchange(self, ws, chunks):
-        for chunk in chunks:
-            await ws.send(chunk)
-        return await ws.recv()
+    async def acks(self, ws, pending, ready, wake):
+        """Acknowledgements arrive in send order (the relay handles one socket's frames one after another)."""
+        offsets = deque()   # (read time, send start, stamp - read time) of stamped acks within OFFSET_WINDOW
+        try:
+            while True:
+                result = await ws.recv()
+                if not pending:
+                    raise ConnectionError('unexpected media acknowledgement')
+                channel, started = pending.popleft()
+                received = time.monotonic()
+                if received-started > ACK_WAIT:   # each frame keeps its own limit, also while other frames were sent
+                    self.stats[channel, 'timeout'] += 1
+                    raise asyncio.TimeoutError()
+                code, stamps = ack(result)
+                self.stats[channel, code] += 1
+                if code == '403':
+                    raise PermissionError('media uplink access rejected')
+                gap = MIN_GAP.get(channel, OTHER_GAP)
+                accepted = received
+                if stamps is not None:
+                    offsets.append((received, started, stamps[1]-received))
+                    while offsets[0][0] < received-OFFSET_WINDOW:
+                        offsets.popleft()
+                    bound = max(offset-DRIFT*(received-begun) for _, begun, offset in offsets)
+                    accepted = min(received, stamps[0]-bound+SLACK)
+                    gap *= 1+DRIFT
+                ready[channel] = max(ready.get(channel, 0.), accepted+gap)
+                wake.set()
+        finally:
+            wake.set()   # a closed socket ends the writer's idle wait now, not at the oldest frame's deadline
 
     async def stream(self, ws):
+        # One frame in flight per channel, not per socket (12/03 Go2 X: one shared in-flight frame waited about
+        # 36 ms per ack in turn, so rgb · lidar · depth stopped near 12 · 8 · 8 per second on a 1 ms wired link).
+        # Frames never interleave on the socket: each is sent whole before the next. A channel sends its next
+        # frame only after its own ack and MIN_GAP after its previous send and the relay's acceptance (A or B above).
+        # Every wait (a send, the idle wait) ends by the oldest unacknowledged frame's deadline.
+        pending, ready, wake = deque(), {}, asyncio.Event()
+        reader = asyncio.ensure_future(self.acks(ws, pending, ready, wake))
         next_report = time.monotonic()+30
-        while True:
-            activity = False
-            for channel, source in tuple(self.sources.items()):
-                if self.sources.get(channel) is not source:
-                    continue
-                chunks = self.item(channel, source)
-                if chunks is None:
-                    continue
-                activity = True
+
+        def left():
+            return pending[0][1]+ACK_WAIT-time.monotonic() if pending else None
+
+        def expire():
+            self.stats[pending[0][0], 'timeout'] += 1
+            raise asyncio.TimeoutError()
+
+        try:
+            while True:
+                if reader.done():
+                    reader.result()   # raises the ack failure; a clean end is a closed socket
+                    raise ConnectionError('media acknowledgements ended')
+                if pending and left() <= 0:
+                    expire()
+                busy = {entry[0] for entry in pending}
+                activity = False
+                for channel, source in tuple(self.sources.items()):
+                    if (self.sources.get(channel) is not source or channel in busy
+                            or time.monotonic() < ready.get(channel, 0.)):
+                        continue
+                    if pending and left() <= 0:
+                        expire()
+                    chunks = self.item(channel, source)
+                    if chunks is None:
+                        continue
+                    activity = True
+                    started = time.monotonic()
+                    entry = channel, started
+                    pending.append(entry)
+                    busy.add(channel)
+                    ready[channel] = started+MIN_GAP.get(channel, OTHER_GAP)
+                    await self.send_within(ws, chunks, pending, entry)
+                if time.monotonic() >= next_report:
+                    self.report()
+                    next_report = time.monotonic()+30
+                if activity:
+                    await asyncio.sleep(0)
+                else:
+                    wake.clear()
+                    now = time.monotonic()
+                    # poll every 8 ms only for a channel that may send now (its source has no new frame yet);
+                    # otherwise sleep until a gap ends, an ack arrives or the oldest frame's deadline
+                    free = [channel for channel in self.sources if channel not in busy]
+                    waits = [ready[channel]-now if ready.get(channel, 0.) > now else .008 for channel in free] or ([] if pending else [.008])
+                    if pending:
+                        waits.append(max(0., left()))
+                    # call_later, not wait_for: no task per idle wait (one ack to next send cost ~0.4 ms more)
+                    timer = asyncio.get_running_loop().call_later(min(waits), wake.set)
+                    try:
+                        await wake.wait()
+                    finally:
+                        timer.cancel()
+        finally:
+            reader.cancel()
+            await asyncio.gather(reader, return_exceptions=True)
+
+    async def send_within(self, ws, chunks, pending, entry):
+        """Send one whole frame by the deadline of whichever frame is oldest unacknowledged while it runs.
+
+        The head moves when its ack arrives (Codex 12/03: lidar cut at the rgb deadline though rgb was acked);
+        once every frame, this one included, is acked, this frame's own deadline bounds a stuck send.
+        """
+        send = asyncio.ensure_future(self.send(ws, chunks))
+        try:
+            while True:
+                head = pending[0] if pending else entry
                 try:
-                    # asyncio.timeout is 3.11+; the Jetson runs CPython 3.10.
-                    result = await asyncio.wait_for(self.exchange(ws, chunks), .45)
+                    # asyncio.timeout is 3.11+; the Jetson runs CPython 3.10. shield: a moved deadline keeps the send.
+                    await asyncio.wait_for(asyncio.shield(send), max(0., head[1]+ACK_WAIT-time.monotonic()))
+                    return
                 except asyncio.TimeoutError:
-                    self.stats[channel, 'timeout'] += 1
-                    raise
-                if result not in ('202', '400', '403', '409', '410', '413', '422', '425', '429'):
-                    raise ConnectionError('unexpected media acknowledgement')
-                self.stats[channel, result] += 1
-                if result == '403':
-                    raise PermissionError('media uplink access rejected')
-            if time.monotonic() >= next_report:
-                self.report()
-                next_report = time.monotonic()+30
-            await asyncio.sleep(0 if activity else .008)
+                    if send.done():
+                        return send.result()
+                    if (pending[0] if pending else entry) is head:
+                        self.stats[head[0], 'timeout'] += 1
+                        raise
+        finally:
+            if not send.done():
+                send.cancel()
+                await asyncio.gather(send, return_exceptions=True)
+
+    async def send(self, ws, chunks):
+        for chunk in chunks:
+            await ws.send(chunk)
 
     def report(self):
         # Field runs keep only WARNING lines; results must reach that log.
@@ -122,7 +240,7 @@ class Uplink:
             opened = time.monotonic()
             try:
                 async with connect(self.url(), additional_headers={
-                    'Authorization': 'Bearer '+self.config.link.token,
+                    'Authorization': 'Bearer '+self.config.link.token, STAMP_HEADER[0]: STAMP_HEADER[1],
                 }, proxy=None, compression=None, max_size=128, max_queue=1,
                     open_timeout=2, close_timeout=.3, ping_interval=15, ping_timeout=5) as ws:
                     await self.stream(ws)
@@ -136,6 +254,22 @@ class Uplink:
                     self.report()
                 await asyncio.sleep(5 if rejected else retry)
                 retry = min(2, retry*2)
+
+
+def ack(result):
+    """('202', (accepted, sent)) for a stamped acceptance, (code, None) for a bare code; anything else ends the socket."""
+    parts = result.split(' ') if isinstance(result, str) else ['']
+    if parts[0] not in ACKS or len(parts) not in (1, 3) or (len(parts) == 3 and parts[0] != '202'):
+        raise ConnectionError('unexpected media acknowledgement')
+    if len(parts) == 1:
+        return parts[0], None
+    try:
+        accepted, sent = float(parts[1]), float(parts[2])
+    except ValueError:
+        accepted = sent = math.nan
+    if not (math.isfinite(accepted) and math.isfinite(sent) and accepted <= sent):
+        raise ConnectionError('unexpected media acknowledgement')
+    return '202', (accepted, sent)
 
 
 def reason(error):

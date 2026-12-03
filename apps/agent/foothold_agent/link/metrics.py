@@ -4,7 +4,8 @@
   cam   go2_direct/media.py Source._read_camera  앱이 받아 온 앞 카메라 그림 (GetImageSample 성공 · 기존 약 5, 영상 WS 켜면 15/20 fps 상한)
   lidar go2_direct/media.py Source.cloud         원시 점군 콜백 (deskew 아님 · 줄이기 전)
   imu   go2_direct/feedback.py Feedback.lowstate 받아들인 LowState (IMU 가 함께 온다)
-D435i 깊이는 200 ms 미리보기 샘플러 (take(1)) 뒤에서만 보여 실제 주기를 잴 자리가 없다: depth_fps 는 null.
+  depth depth/source.py Source.run_preview       새 D435i 미리보기 판 (depth_bridge 가 쓴 파일의 stamp 가 바뀔 때 · 화면에 올리는 깊이 그대로).
+                                                  미리보기를 안 쓰는 DDS 길은 아직 재지 않아 depth_fps 는 null
 정책 주기는 이 과정에서 돌지 않는다: 시뮬 자식이 잰 값 (snapshot metrics) 만 쓴다. rtt 는 서버가 잰다.
 옛 서버는 모르는 칸이 든 상태 프레임 전체를 거절한다: 서버가 ping 으로 알린 연결에서만 싣는다 (attach).
 """
@@ -17,7 +18,7 @@ WINDOW_S = 2.0   # 이 안의 도착만 센다
 STALE_S = 1.0    # 마지막 도착이 이보다 오래면 모름
 KEYS = ('rtt_ms', 'cam_latency_ms', 'cam_fps', 'lidar_hz', 'depth_fps', 'imu_hz', 'policy_hz',
         'gait_mode', 'link', 'body_temp_c')
-RATE_KEYS = {'cam': 'cam_fps', 'lidar': 'lidar_hz', 'imu': 'imu_hz'}
+RATE_KEYS = {'cam': 'cam_fps', 'lidar': 'lidar_hz', 'depth': 'depth_fps', 'imu': 'imu_hz'}
 PRODUCER_KEYS = ('cam_latency_ms', 'cam_fps', 'lidar_hz', 'depth_fps', 'imu_hz', 'policy_hz')
 FEATURE = 'metrics'   # 서버 ping 의 features 에 이 이름이 있으면 그 연결에서만 metrics 를 싣는다
 

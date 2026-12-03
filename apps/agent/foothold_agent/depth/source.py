@@ -12,6 +12,7 @@ import threading
 import time
 
 from foothold_agent.go2_direct.media import Publisher as MediaPublisher
+from foothold_agent.link.metrics import RATES
 from .convert import colour, limits
 from .discovery import DEFAULT_TOPICS, Discovery, Images, choose, notice, shared_participant, UNAVAILABLE
 from .preview import HEIGHT, HIGH, LOW, WIDTH, read_preview
@@ -221,6 +222,7 @@ class Source:
             if packet is not None:
                 observed, jpeg = packet
                 last_stamp = observed
+                RATES.tick('depth')  # D6 보기 전용 · 새 미리보기 판 (화면 「깊이」 로봇 값)
                 received = observed / 1e9
                 captured_at = (datetime.now(timezone.utc) - timedelta(seconds=now-received)).isoformat()
                 with self.lock:

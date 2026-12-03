@@ -129,6 +129,9 @@ class Relay:
 
     def __init__(self, robot, ack=None, fail=None):
         self.robot, self.ack, self.fail = robot, ack, fail
+        from apps.contracts import models as C   # first import takes ~0.5 s: not inside a frame's 450 ms ack wait
+        from pydantic import TypeAdapter
+        TypeAdapter(C.MediaMessage)
         self.buffer, self.total, self.head = None, 0, 0
         self.acks, self.frames, self.closed = [], [], False
 
@@ -396,3 +399,547 @@ def test_real_source_shapes_pass_relay_framing_and_contract(tmp_path):
     assert not [key for key in uplink.stats if key[1] != '202']
     for _, (_, header, payload) in items:
         assert max(len(chunk) for chunk in frame_chunks(header, payload)) <= UPLINK_CHUNK
+
+
+class SlowRelay(Relay):
+    """A relay whose ack is slow: it answers only once frames of all three channels are in (or after hold s)."""
+
+    def __init__(self, robot, hold):
+        super().__init__(robot)
+        self.hold = hold
+
+    def accept(self, header, body):
+        self.frames.append(header['channel'])
+        return '202'
+
+    async def recv(self):
+        started = time.monotonic()
+        while not self.acks or (len(set(self.frames)) < 3 and time.monotonic()-started < self.hold):
+            await asyncio.sleep(0)
+        return self.acks.pop(0)
+
+
+def test_channels_do_not_wait_for_each_others_ack():
+    # 12/03 Go2 X: one in-flight frame per socket made rgb · lidar · depth take turns behind one ~36 ms ack.
+    # Now each channel has its own frame in flight: all three reach the relay before the first ack returns.
+    cfg = config()
+    peer = SlowRelay(cfg.robot, hold=.3)
+
+    def item(channel):
+        received, header, payload = fresh('lidar', cfg.robot)
+        return received, {**header, 'channel': channel}, payload
+
+    async def scenario():
+        uplink = Uplink(cfg)
+        for channel in ('rgb', 'lidar', 'depth'):
+            uplink.attach((channel,), NS(sample=item))
+        task = asyncio.create_task(uplink.stream(peer))
+        try:
+            started = time.monotonic()
+            await until(lambda: sum(uplink.stats.values()) >= 3, 1)
+            waited = time.monotonic() - started
+            assert not task.done()
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        return uplink, waited
+    uplink, waited = asyncio.run(scenario())
+    assert waited < .25   # the old sender waited the full .3 s hold for its one frame, then timed out at .45
+    assert peer.frames[:3] == ['rgb', 'lidar', 'depth']
+    assert {key for key in uplink.stats} >= {('rgb', '202'), ('lidar', '202'), ('depth', '202')}
+
+
+def test_oldest_unacknowledged_frame_past_wait_reconnects():
+    cfg = config()
+
+    class Silent(Relay):
+        async def recv(self):
+            await asyncio.sleep(10)
+
+    peer = Silent(cfg.robot)
+    peer.accept = lambda header, body: peer.frames.append(header['channel']) or '202'
+
+    async def scenario():
+        uplink = Uplink(cfg)
+        uplink.attach(('lidar',), NS(sample=lambda channel: fresh(channel, cfg.robot)))
+        started = time.monotonic()
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(uplink.stream(peer), 2)
+        return uplink, time.monotonic() - started
+    uplink, waited = asyncio.run(scenario())
+    assert uplink.stats['lidar', 'timeout'] == 1 and uplink_module.ACK_WAIT <= waited < 1
+    assert peer.frames == ['lidar']   # one in flight per channel: nothing more was sent while waiting
+
+
+class SequentialRelay:
+    """Like the relay (drive_media.py uplink): one frame at a time, per-channel spacing from the last accepted
+    frame (UPLINK_PERIOD), the ack written after the work, 4096-byte chunks. hold[n] stalls the n-th ack write
+    (the relay then reads nothing else, as a slow ack or a slow check would); codes[channel] answers that channel.
+    stamped: a 202 carries its acceptance and ack-out stamps on a relay clock `skew` s ahead of ours.
+    work: the relay's own time between accepting a frame and writing its ack."""
+    PERIOD = {'rgb': .03, 'lidar': .05, 'depth': .05}
+
+    def __init__(self, hold=None, codes=None, latency=.01, stamped=False, skew=0., work=0.):
+        self.inbound, self.acks = asyncio.Queue(), asyncio.Queue()
+        self.hold, self.codes, self.latency = hold or {}, codes or {}, latency
+        self.stamped, self.skew, self.work_time = stamped, skew, work
+        self.buffer, self.accepted, self.log = None, {}, []
+        self.task = None
+
+    async def send(self, chunk):
+        assert isinstance(chunk, bytes) and 0 < len(chunk) <= UPLINK_CHUNK
+        if self.buffer is None:
+            self.total, self.head = struct.unpack_from('!II', chunk)
+            self.buffer = bytearray(chunk[8:])
+        else:
+            self.buffer.extend(chunk)
+        if len(self.buffer) == self.total:
+            frame, self.buffer = self.buffer, None
+            await self.inbound.put(json.loads(frame[:self.head]))
+        if self.task is None:
+            self.task = asyncio.ensure_future(self.work())
+
+    async def work(self):
+        while True:
+            header = await self.inbound.get()
+            channel, stamp = header['channel'], time.monotonic()
+            code = self.codes.get(channel, '202')
+            if code == '202' and stamp - self.accepted.get(channel, -1e9) < self.PERIOD[channel]:
+                code = '429'
+            if code == '202':
+                self.accepted[channel] = stamp
+            self.log.append((channel, code))
+            await asyncio.sleep(self.hold.get(len(self.log), 0) + self.work_time)
+            await self.acks.put((time.monotonic() + self.latency, self.ack(code, stamp)))
+
+    def ack(self, code, stamp):
+        if self.stamped and code == '202':
+            return f'{code} {stamp + self.skew:.6f} {time.monotonic() + self.skew:.6f}'
+        return code
+
+    async def recv(self):
+        due, code = await self.acks.get()
+        await asyncio.sleep(max(0, due - time.monotonic()))
+        return code
+
+    def close(self):
+        if self.task is not None:
+            self.task.cancel()
+
+
+def producer(robot, start, period, channel):
+    """The newest frame of a camera-like source: a new seq every period."""
+    def sample(_):
+        seq = int((time.monotonic() - start) // period) + 1
+        received, header, payload = fresh('lidar', robot)
+        header.update(channel=channel, seq=seq, epoch=7)
+        return received, header, payload
+    return sample
+
+
+async def drive(peer, cfg, seconds, channels=(('rgb', .05), ('lidar', .1), ('depth', .1))):
+    uplink = Uplink(cfg)
+    start = time.monotonic()
+    for channel, period in channels:
+        uplink.attach((channel,), NS(sample=producer(cfg.robot, start, period, channel)))
+    task = asyncio.create_task(uplink.stream(peer))
+    try:
+        done, _ = await asyncio.wait({task}, timeout=seconds)
+        error = task.exception() if done else None
+    finally:
+        task.cancel()
+        peer.close()
+        await asyncio.gather(task, return_exceptions=True)
+    return uplink, error
+
+
+@pytest.mark.parametrize('stalled', [2, 3, 4])
+@pytest.mark.parametrize('hold', [.08, .12, .16])
+def test_no_429_after_a_stalled_ack_on_a_sequential_relay(stalled, hold):
+    # Codex 12/03 review 1: a frame queued behind a slow ack was accepted late; sending the channel's next frame
+    # the moment its ack came landed 13~14 ms after that acceptance (rgb needs 30 ms) and drew a 429.
+    cfg = config()
+    peer = SequentialRelay(hold={stalled: hold}, latency=.012)
+    uplink, error = asyncio.run(drive(peer, cfg, .7))
+    assert error is None
+    assert not [entry for entry in peer.log if entry[1] == '429'], peer.log
+    assert {channel for channel, code in peer.log if code == '202'} == {'rgb', 'lidar', 'depth'}
+
+
+def test_each_ack_is_counted_on_its_own_channel():
+    cfg = config()
+    peer = SequentialRelay(codes={'depth': '422'}, latency=.01)
+    uplink, error = asyncio.run(drive(peer, cfg, .5))
+    assert error is None
+    codes = {key for key, count in uplink.stats.items() if count}
+    assert codes == {('rgb', '202'), ('lidar', '202'), ('depth', '422')}
+    assert uplink.stats['depth', '422'] == sum(1 for channel, code in peer.log if channel == 'depth')
+
+
+def test_late_ack_times_out_even_while_other_channels_are_sending():
+    # Codex 12/03 review 2: rgb send 200 ms, then lidar send 340 ms, rgb ack 480 ms after its send began.
+    # Each frame keeps its own 450 ms: the old one-frame sender timed out here, and so must this one.
+    cfg = config()
+
+    class Slow:
+        def __init__(self):
+            self.started, self.sent = time.monotonic(), []
+            self.costs = {'rgb': .2, 'lidar': .34}
+            self.buffer, self.acked = None, False
+
+        async def send(self, chunk):
+            if self.buffer is None:
+                total, head = struct.unpack_from('!II', chunk)
+                self.buffer = (total, bytearray(chunk[8:]), head)
+            else:
+                self.buffer[1].extend(chunk)
+            total, data, head = self.buffer
+            if len(data) == total:
+                self.buffer = None
+                channel = json.loads(data[:head])['channel']
+                self.sent.append(channel)
+                await asyncio.sleep(self.costs.get(channel, 0))
+
+        async def recv(self):
+            # the rgb ack comes 480 ms after the rgb send began; nothing after it
+            await asyncio.sleep(max(0, self.started + .48 - time.monotonic()))
+            if self.acked:
+                await asyncio.sleep(10)
+            self.acked = True
+            return '202'
+
+    peer = Slow()
+
+    async def scenario():
+        uplink = Uplink(cfg)
+        def item(channel):
+            received, header, payload = fresh('lidar', cfg.robot)
+            return received, {**header, 'channel': channel}, payload
+        uplink.attach(('rgb',), NS(sample=item))
+        uplink.attach(('lidar',), NS(sample=item))
+        started = time.monotonic()
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(uplink.stream(peer), 2)
+        return uplink, time.monotonic() - started
+    uplink, waited = asyncio.run(scenario())
+    assert waited < 1   # the stream's own limit, not this test's 2 s
+    assert peer.sent[:2] == ['rgb', 'lidar']
+    assert uplink.stats['rgb', 'timeout'] == 1 and not uplink.stats['rgb', '202']
+
+
+@pytest.mark.parametrize('stamped', [False, True])
+def test_slow_ack_camera_is_not_slowed_by_the_gap_with_a_stamping_relay(stamped):
+    # Codex 12/03 review r2 (3): rgb alone with 100 ms acks fell from 49 to 38 frames per 5 s when every frame
+    # waited ack + 30 ms. Acks come back in 100 ms, every fifth in 5 ms. A stamping relay shows that the slow acks
+    # were slow on the way back, so their next frame goes at the ack; a bare relay cannot tell and waits 30 ms more.
+    # (A fixed split can never be told apart: 0 ms in / 100 ms back stamps like 100 in / 0 back, so both wait.)
+    cfg = config()
+    peer = SplitRelay(forward={}, back={n: .005 for n in range(1, 100, 5)}, latency=.1, stamped=stamped, skew=-1234.5)
+    uplink, error = asyncio.run(drive(peer, cfg, 2., channels=(('rgb', .05),)))
+    assert error is None
+    accepted = sum(1 for channel, code in peer.log if code == '202')
+    # 4 x 100 + 35 ms per five frames: ~23 in 2 s; ack + 30 ms: 4 x 130 + 35 ms, ~18
+    assert (accepted >= 21) if stamped else (15 <= accepted <= 19), peer.log
+    assert not [entry for entry in peer.log if entry[1] == '429']
+    assert accepted-1 <= uplink.stats['rgb', '202'] <= accepted   # stamped acks count under their code
+
+
+def test_silent_relay_ends_the_stream_by_the_oldest_frames_deadline():
+    # Codex 12/03 review r2 (2): no ack ever, sends of 200 / 340 / 340 ms. The one-frame sender ended at ~451 ms;
+    # the per-channel sender gave each later send its own 450 ms and ended at ~883 ms. Now every wait ends by the
+    # oldest unacknowledged frame's deadline.
+    cfg = config()
+
+    class Silent:
+        def __init__(self):
+            self.buffer, self.sent = None, []
+
+        async def send(self, chunk):
+            if self.buffer is None:
+                total, head = struct.unpack_from('!II', chunk)
+                self.buffer = (total, bytearray(chunk[8:]), head)
+            else:
+                self.buffer[1].extend(chunk)
+            total, data, head = self.buffer
+            if len(data) == total:
+                self.buffer = None
+                channel = json.loads(data[:head])['channel']
+                self.sent.append(channel)
+                await asyncio.sleep(.2 if channel == 'rgb' else .34)
+
+        async def recv(self):
+            await asyncio.sleep(10)
+
+    peer = Silent()
+
+    async def scenario():
+        uplink = Uplink(cfg)
+        def item(channel):
+            received, header, payload = fresh('lidar', cfg.robot)
+            return received, {**header, 'channel': channel}, payload
+        for channel in ('rgb', 'lidar', 'depth'):
+            uplink.attach((channel,), NS(sample=item))
+        started = time.monotonic()
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(uplink.stream(peer), 2)
+        return uplink, time.monotonic() - started
+    uplink, waited = asyncio.run(scenario())
+    assert waited < uplink_module.ACK_WAIT + .05, waited
+    assert uplink.stats['rgb', 'timeout'] == 1 and 'depth' not in peer.sent
+
+
+class SplitRelay(SequentialRelay):
+    """SequentialRelay whose n-th frame (1-based) spends forward[n] s on the way in (bytes stay in order, as on
+    TCP) and its ack back[n] s on the way out; otherwise 0 in and latency out."""
+
+    def __init__(self, forward, back, latency, **stamp):
+        super().__init__(latency=latency, **stamp)
+        self.forward, self.back, self.frames, self.due = forward, back, 0, 0.
+
+    async def send(self, chunk):
+        if self.buffer is None:
+            self.total, self.head = struct.unpack_from('!II', chunk)
+            self.buffer = bytearray(chunk[8:])
+        else:
+            self.buffer.extend(chunk)
+        if len(self.buffer) == self.total:
+            frame, self.buffer = self.buffer, None
+            self.frames += 1
+            self.due = max(self.due, time.monotonic() + self.forward.get(self.frames, 0))
+            await self.inbound.put((self.due, self.back.get(self.frames, self.latency), json.loads(frame[:self.head])))
+        if self.task is None:
+            self.task = asyncio.ensure_future(self.work())
+
+    async def work(self):
+        while True:
+            due, back, header = await self.inbound.get()
+            await asyncio.sleep(max(0, due - time.monotonic()))
+            channel, stamp = header['channel'], time.monotonic()
+            code = '429' if stamp - self.accepted.get(channel, -1e9) < self.PERIOD[channel] else '202'
+            if code == '202':
+                self.accepted[channel] = stamp
+            self.log.append((channel, code))
+            await self.acks.put((time.monotonic() + back, self.ack(code, stamp)))
+
+
+@pytest.mark.parametrize('channels', [(('rgb', .05),), (('rgb', .05), ('lidar', .1), ('depth', .1))])
+def test_no_429_when_the_round_trip_moves_from_the_ack_to_the_frame(channels):
+    # Codex 12/03 review r3 (1): acks took 36 ms, then rgb frame 2 took 31 ms in and its ack 7 ms back. The trip
+    # looked as usual, so "ack minus the fastest trip" put its acceptance 29 ms too early and frame 3 drew a 429.
+    cfg = config()
+    rgb2 = 2 if len(channels) == 1 else 4   # rgb · lidar · depth: rgb's second frame is the fourth on the socket
+    peer = SplitRelay(forward={rgb2: .031}, back={rgb2: .007}, latency=.036)
+    uplink, error = asyncio.run(drive(peer, cfg, .8, channels))
+    assert error is None
+    assert not [entry for entry in peer.log if entry[1] == '429'], peer.log
+    assert sum(1 for channel, code in peer.log if channel == 'rgb') >= 8
+
+
+@pytest.mark.parametrize('stamped', [False, True])
+def test_relay_work_after_accepting_does_not_delay_the_next_frame_with_stamps(stamped):
+    # 12/03 Go2 X: acks took ~36 ms on a 1 ms wired link, so most of the trip is the relay's work. Here 35 ms of
+    # work after accepting and 1 ms each way: ack + 30 ms gives a frame every ~67 ms; with the relay's two stamps
+    # the next frame goes at the ack (~37 ms).
+    cfg = config()
+    peer = SequentialRelay(latency=.001, stamped=stamped, skew=55.5, work=.035)
+    uplink, error = asyncio.run(drive(peer, cfg, 2., channels=(('rgb', .02),)))
+    assert error is None
+    accepted = sum(1 for channel, code in peer.log if code == '202')
+    assert (accepted >= 45) if stamped else (25 <= accepted <= 33), peer.log
+    assert not [entry for entry in peer.log if entry[1] == '429']
+
+
+@pytest.mark.parametrize('stamped', [False, True])
+@pytest.mark.parametrize('shifted', [9, 10, 12])
+def test_no_429_when_a_steady_trip_splits_differently_after_eight_acks(stamped, shifted):
+    # Codex 12/03 review r4: eight rgb trips of 0 ms in and 36 ms back, then one of 31 ms in and 5 ms back (still
+    # 36 ms). r4 read the steady trips as room to send early; the next frame came 5.6~5.9 ms after that acceptance.
+    cfg = config()
+    peer = SplitRelay(forward={shifted: .031}, back={shifted: .005}, latency=.036, stamped=stamped, skew=777.)
+    uplink, error = asyncio.run(drive(peer, cfg, 1., (('rgb', .05),)))
+    assert error is None
+    assert not [entry for entry in peer.log if entry[1] == '429'], peer.log
+    assert len(peer.log) > shifted + 2, peer.log   # the frames after the split were sent and judged
+
+
+class DriftRelay(SplitRelay):
+    """SplitRelay on its own clock: `rate` faster than real time (negative: slower), 1000 s ahead. The relay's
+    spacing and both stamps use that clock, as drive_media.py uses its host's time.monotonic."""
+
+    def __init__(self, rate, **split):
+        super().__init__(**split)
+        self.origin, self.rate = time.monotonic(), rate
+
+    def clock(self):
+        return 1000 + self.origin + (time.monotonic() - self.origin) * (1 + self.rate)
+
+    async def work(self):
+        while True:
+            due, back, header = await self.inbound.get()
+            await asyncio.sleep(max(0, due - time.monotonic()))
+            channel, stamp = header['channel'], self.clock()
+            code = '429' if stamp - self.accepted.get(channel, -1e9) < self.PERIOD[channel] else '202'
+            if code == '202':
+                self.accepted[channel] = stamp
+            self.log.append((channel, code))
+            ack = f'202 {stamp:.6f} {self.clock():.6f}' if self.stamped and code == '202' else code
+            await self.acks.put((time.monotonic() + back, ack))
+
+
+@pytest.mark.parametrize('stamped', [False, True])
+@pytest.mark.parametrize('ppm', [0, 4000, 9000])
+def test_no_429_when_the_two_host_clocks_run_at_different_rates(monkeypatch, stamped, ppm):
+    # Codex 12/03 review r5: our clock +4000 ppm, the relay's -4000 ppm. A depth ack at the start left a low-trip
+    # offset sample; 0.92 s later rgb 1 spent 38 ms on the way in and rgb 2 followed 50 ms after it. By then the
+    # true offset had drifted ~7.4 ms below that sample, the bound read the acceptance as that much earlier, and
+    # rgb 2 reached the relay 23.5~24.3 ms after rgb 1: 429 in 5 of 5 runs. Bare acks passed.
+    origin = time.monotonic()
+    monkeypatch.setattr(uplink_module, 'time', NS(monotonic=lambda: origin + (time.monotonic() - origin) * (1 + ppm/1e6)))
+    cfg = config()
+    peer = DriftRelay(-ppm/1e6, forward={2: .038}, back={}, latency=0., stamped=stamped)
+    uplink = Uplink(cfg)
+    depth = fresh('depth', cfg.robot)
+    depth[1].update(channel='depth', seq=1, epoch=7)
+    frames = {}
+
+    def rgb(_):
+        elapsed = time.monotonic() - origin
+        if elapsed < .92:
+            return None
+        seq = 1 if elapsed < .97 else 2
+        if seq not in frames:
+            received, header, payload = fresh('rgb', cfg.robot)
+            header.update(channel='rgb', seq=seq, epoch=7)
+            frames[seq] = uplink_module.time.monotonic(), header, payload
+        return frames[seq]
+
+    uplink.attach(('depth',), NS(sample=lambda _: (uplink_module.time.monotonic(), *depth[1:])))
+    uplink.attach(('rgb',), NS(sample=rgb))
+
+    async def scenario():
+        task = asyncio.create_task(uplink.stream(peer))
+        try:
+            await until(lambda: len(peer.log) >= 3 or task.done(), 2)
+        finally:
+            task.cancel()
+            peer.close()
+            await asyncio.gather(task, return_exceptions=True)
+    asyncio.run(scenario())
+    assert peer.log == [('depth', '202'), ('rgb', '202'), ('rgb', '202')], peer.log
+
+
+@pytest.mark.parametrize('result', ['202 nan 1', '202 1 inf', '202 x 1', '429 1 2', '202 2 1', '202 1', '202 1 2 3',
+                                    '202 ', 'ok', '2020'])
+def test_a_malformed_stamped_ack_ends_the_socket(result):
+    with pytest.raises(ConnectionError):
+        uplink_module.ack(result)
+
+
+def test_the_uplink_asks_for_stamps_and_reads_both_ack_forms(monkeypatch):
+    import websockets.asyncio.client as client
+    cfg, options = config(), []
+    peer = Relay(cfg.robot)
+    connect = connector([peer], [])
+
+    def recording(url, **kwargs):
+        options.append(kwargs)
+        return connect(url, **kwargs)
+    monkeypatch.setattr(client, 'connect', recording)
+
+    async def scenario():
+        uplink = Uplink(cfg)
+        uplink.attach(('rgb',), NS(sample=lambda channel: fresh(channel, cfg.robot)))
+        task = asyncio.create_task(uplink.run())
+        try:
+            await until(lambda: peer.frames)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    asyncio.run(scenario())
+    assert options[0]['additional_headers']['X-FH-Media-Ack'] == 'accepted-at'
+    assert uplink_module.ack('202') == ('202', None) and uplink_module.ack('202 12.5 13') == ('202', (12.5, 13.))
+    assert uplink_module.ack('429') == ('429', None)
+
+
+class Ordered:
+    """rgb's send takes .1 s and its ack comes .1 s after; lidar's send takes .4 s and its ack comes .01 s after
+    (or, early_ack, .2 s after the relay has the whole frame, while our send is still draining)."""
+
+    def __init__(self, early_ack=False):
+        self.buffer, self.acks, self.early_ack, self.history = None, asyncio.Queue(), early_ack, []
+
+    async def send(self, chunk):
+        if self.buffer is None:
+            total, head = struct.unpack_from('!II', chunk)
+            self.buffer = (total, bytearray(chunk[8:]), head)
+        else:
+            self.buffer[1].extend(chunk)
+        total, data, head = self.buffer
+        if len(data) == total:
+            self.buffer = None
+            channel = json.loads(data[:head])['channel']
+            if channel == 'lidar' and self.early_ack:
+                self.acks.put_nowait(time.monotonic() + .2)
+            await asyncio.sleep(.1 if channel == 'rgb' else .4)
+            self.history.append(channel)
+            if channel == 'rgb' or not self.early_ack:
+                self.acks.put_nowait(time.monotonic() + (.1 if channel == 'rgb' else .01))
+
+    async def recv(self):
+        await asyncio.sleep(max(0, await self.acks.get() - time.monotonic()))
+        return '202'
+
+
+@pytest.mark.parametrize('early_ack', [False, True])
+def test_a_later_frame_keeps_its_own_deadline_once_the_older_one_is_acked(early_ack):
+    # Codex 12/03 review r3 (2): lidar's send began at 101 ms and its ack was due near 512 ms (in 450 ms), but the
+    # send was cut at rgb's deadline (450 ms) although rgb's ack came at 202 ms. With lidar's ack in before its
+    # send returned, the expiry read an empty queue (IndexError).
+    cfg = config()
+    peer = Ordered(early_ack)
+
+    async def scenario():
+        uplink = Uplink(cfg)
+        now = time.monotonic()
+        items = {channel: fresh('lidar', cfg.robot) for channel in ('rgb', 'lidar')}
+        for channel, (_, header, payload) in items.items():
+            items[channel] = now, {**header, 'channel': channel}, payload
+            uplink.attach((channel,), NS(sample=items.get))
+        task = asyncio.create_task(uplink.stream(peer))
+        done, _ = await asyncio.wait({task}, timeout=.7)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        return uplink, done
+    uplink, done = asyncio.run(scenario())
+    assert not done   # still streaming: no timeout, no IndexError
+    assert peer.history == ['rgb', 'lidar']
+    assert dict(uplink.stats) == {('rgb', '202'): 1, ('lidar', '202'): 1}
+
+
+def test_closed_socket_ends_the_idle_wait_at_once():
+    # Codex 12/03 review r3 (3): with one rgb frame waiting for its ack, a close was noticed only at that frame's
+    # deadline (~350 ms later), so every reconnect came ~160 ms late.
+    cfg = config()
+
+    class Closing:
+        async def send(self, chunk):
+            pass
+
+        async def recv(self):
+            await self.close.wait()
+            raise ConnectionError('closed')
+
+    async def scenario():
+        peer = Closing()
+        peer.close = asyncio.Event()
+        uplink = Uplink(cfg)
+        item = fresh('lidar', cfg.robot)
+        uplink.attach(('lidar',), NS(sample=lambda _: item))
+        task = asyncio.create_task(uplink.stream(peer))
+        await asyncio.sleep(.1)
+        peer.close.set()
+        started = time.monotonic()
+        result, = await asyncio.gather(task, return_exceptions=True)
+        return result, time.monotonic() - started
+    result, waited = asyncio.run(scenario())
+    assert isinstance(result, ConnectionError) and waited < .05, waited

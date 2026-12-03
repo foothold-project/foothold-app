@@ -3,6 +3,8 @@ import asyncio
 import sys
 import time
 
+import pytest
+
 from apps.contracts.models import AgentState
 from foothold_agent.link.metrics import FEATURE, KEYS, Rates, live_metrics
 from foothold_agent.link.session import Session
@@ -191,16 +193,40 @@ def test_go2_observer_body_temperature_after_projection_and_gated():
         h.verifier.close()
 
 
-def test_depth_fps_unknown_until_measured_before_preview_sampler():
-    """D435i 깊이는 200 ms 미리보기 샘플러 (take(1)) 뒤에서만 보여 최대 5 · 실제 주기가 아니다: 재지 않음 (null)."""
+def test_depth_fps_is_the_preview_frame_rate(tmp_path):
+    """12/03 S1 · S4: 실기 「깊이」 로봇 값이 늘 「재지 않음」 이었다 (depth_fps 를 세는 곳이 없었음). 이제는 depth_bridge 가
+    쓴 미리보기 판이 새로 읽힐 때마다 센다 (화면에 올리는 깊이와 같은 판 · 10 Hz 문 뒤라 센서 주기 30 이 아님)."""
     clock = Clock()
     rates = Rates(now=clock)
-    for _ in range(30):
-        clock.t += 1 / 30
+    for _ in range(11):
+        clock.t += .1
         rates.tick('depth')
+    assert live_metrics({}, rates)['depth_fps'] == 10.0
+    clock.t += 1.5   # 미리보기가 멈추면 모름
     assert live_metrics({}, rates)['depth_fps'] is None
-    # 깊이 소스 (cv2 가 필요해 여기서 띄우지 않음) 가 RATES 를 세지 않는지: 경로는 pathlib · UTF-8 로 읽는다
-    from pathlib import Path
-    import foothold_agent.link.metrics as metrics
-    source = Path(metrics.__file__).resolve().parents[1] / 'depth' / 'source.py'
-    assert 'RATES' not in source.read_text(encoding='utf-8')
+
+    np = pytest.importorskip('numpy')
+    pytest.importorskip('cv2')
+    from types import SimpleNamespace
+    from uuid import uuid4
+    import foothold_agent.depth.source as depth_source
+    from foothold_agent.depth.preview import write_preview
+    seen = Rates()
+    path = tmp_path / 'depth.preview'
+    source = depth_source.Source(SimpleNamespace(robot=str(uuid4())), {'FH_GO2_DEPTH_PREVIEW': str(path)})
+    raster = np.full((240, 320), 1500, np.uint16)
+    original = depth_source.RATES
+    depth_source.RATES = seen
+    source.start()
+    try:
+        for _ in range(4):
+            write_preview(path, time.monotonic_ns(), raster)
+            deadline = time.monotonic() + 1
+            seq = source.seq
+            while source.seq == seq and time.monotonic() < deadline:
+                time.sleep(.01)
+        assert source.seq == 4 and seen.hz('depth') is not None
+    finally:
+        source.close()
+        source.thread.join(timeout=.5)
+        depth_source.RATES = original
