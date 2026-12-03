@@ -45,7 +45,7 @@ export function handoverGone(e: Pick<ApiFail, 'status' | 'code' | 'message' | 's
   return false;
 }
 /** 시험용 */
-export const resetHandover = () => { off = ''; shown = ''; settled.clear(); };
+export const resetHandover = () => { off = ''; shown = ''; settled.clear(); handed.clear(); };
 
 /** 거절 사람 말 한 줄(app-lx 21:37 코드표). a = 넘기는 로봇 이름, b = 받을 로봇 이름 */
 export function handSay(code: string, detail: Record<string, unknown> | undefined, a: string, b: string, message?: string): string {
@@ -72,12 +72,22 @@ export function handSay(code: string, detail: Record<string, unknown> | undefine
   }
 }
 
+/** 넘긴 로봇(A)의 임무 카드(시안 s6_hand_done): 「충전 자리로 가는 중」 · 「넘김」 · 「가스 점검은 K-05 가 12 / 30 부터」 */
+export const HAND_HOME_GO = '충전 자리로 가는 중', HAND_TAG = '넘김';
+export const handLine = (mission: string, to: string, at: number, total: number) => `${mission}${eunNeun(mission)} ${to} ${iGa(to)} ${at} / ${total} 부터`;
+type Handed = { run?: string; to: string; mission: string; at?: number };
+/** 넘긴 로봇 id → 넘김 내용(A 가 그 run 으로 충전 자리로 가는 동안 카드에 씀 · 이 탭이 열린 동안) */
+const handed = new Map<string, Handed>();
+export const handedDone = (robot: string) => { handed.delete(robot); };
+export const handedOf = (robot: string, run: string | null | undefined): Handed | null => { const h = handed.get(robot); return h && (!h.run || !run || h.run === run) ? h : null; };
+
 /** 넘긴 끝 알림을 섬에 한 번(내 200 답과 실시간 RUN_HANDOVER 가 같은 넘김이면 한 번만). name = 로봇 id → 이름 */
 let shown = '';
 /** 끝을 낸 넘김(handover_id) · 사건과 상태 묻기 답이 겹쳐도 한 번만 */
 const settled = new Set<string>();
 export function showHandover(d: MissionHandover, name: (id: string) => string) {
   const key = d.handover_id ?? `${d.from_robot_id}:${d.to_robot_id}:${d.to_run_id ?? d.from_run_id ?? ''}`;
+  handed.set(d.from_robot_id, { run: d.from_run_id, to: name(d.to_robot_id), mission: d.scenario_name || '임무', at: d.start_idx });
   if (key === shown) return;
   shown = key;
   // 섬 알림 한 곳(W111 pushIsland): 넘기기 완료 = ISLAND_DONE_MS(4 초 · DESIGN-RULES 2 절) 펼친 뒤 접힘 + 종에 남김(W191: C3 의 6 초 예외 거둠)
@@ -175,17 +185,19 @@ const barW = (x: HandRow) => Math.min(100, Math.max(0, x.battery));
 /** 받을 로봇 고르기 창 안(시안 s6_hand_pick). 고른 줄 = 처음엔 고를 수 있는 맨 위(가장 가까움). 보내는 동안(최대 약 20 초) 단추 둘 다 잠금 · 두 번 누름 막음 */
 export function HandoverPick({ from, rows, busy, why, back, go }: { from: Robot; rows: HandRow[]; busy: boolean; why: string; back: () => void; go: (to: HandRow) => void }) {
   const [pick, setPick] = useState<string | null>(null);
-  const once = useRef(false);
-  if (!busy) once.current = false;
-  const ok = rows.filter((x) => !x.other), sel = ok.find((x) => x.id === pick) ?? ok[0] ?? null;
+  const once = useRef(false), sent = useRef<{ rows: HandRow[]; id: string } | null>(null);
+  if (!busy) { once.current = false; sent.current = null; }
+  // 넘기는 중에는 누른 때의 줄 · 고른 로봇 그대로(받은 로봇이 대기에서 빠져 목록이 다시 계산돼도 다른 줄이 켜져 보이지 않게 · 팀장 12/04 00:24)
+  const list = sent.current ? sent.current.rows : rows;
+  const ok = list.filter((x) => !x.other), sel = ok.find((x) => x.id === (sent.current?.id ?? pick)) ?? ok[0] ?? null;
   const choose = (x: HandRow) => { if (!x.other && !busy) setPick(x.id); };
   return <>
     <span className="ttl">{HAND_ASK}</span>
     <p className="mu hsub">{HAND_SUB}</p>
-    {rows.length ? <>
+    {list.length ? <>
       <div className="hhead" aria-hidden="true"><span>로봇</span><span>상태</span><span>배터리</span><span>거리</span></div>
       <div className="hrows" role="radiogroup" aria-label={HAND_ASK}>
-        {rows.map((x) => <div key={x.id} className={`hrow${sel?.id === x.id ? ' on' : ''}`} role="radio" aria-checked={sel?.id === x.id} aria-disabled={x.other || busy || undefined} tabIndex={x.other ? -1 : 0} data-hand-row={x.id} data-hand-other={x.other || undefined}
+        {list.map((x) => <div key={x.id} className={`hrow${sel?.id === x.id ? ' on' : ''}`} role="radio" aria-checked={sel?.id === x.id} aria-disabled={x.other || busy || undefined} tabIndex={x.other ? -1 : 0} data-hand-row={x.id} data-hand-other={x.other || undefined}
           onClick={() => choose(x)} onKeyDown={(e) => { if (e.key === 'Enter') choose(x); }}>
           <b translate="no">{x.name}</b><span>대기</span><span className="hbar"><i style={{ width: `${barW(x)}%` }} /></span>
           <b className="hpct">{batPct(x.battery)} %</b><b className="hdist">{x.other ? HAND_MAP : x.dist == null ? HAND_FAR : `${Math.round(x.dist)} m`}</b><span className="hdot" aria-hidden="true" /></div>)}
@@ -194,7 +206,7 @@ export function HandoverPick({ from, rows, busy, why, back, go }: { from: Robot;
     <div className="endopts hbtns">
       <button type="button" className="fld" onClick={back} disabled={busy} data-hand-back>뒤로</button>
       <button type="button" className="btnp" disabled={!sel || busy} aria-busy={busy || undefined} data-hand-go={sel?.id ?? ''}
-        onClick={() => { if (sel && !busy && !once.current) { once.current = true; go(sel); } }}>{busy ? HAND_BUSY : sel ? handTo(sel.name) : HAND_GO}</button>
+        onClick={() => { if (sel && !busy && !once.current) { once.current = true; sent.current = { rows: list, id: sel.id }; go(sel); } }}>{busy ? HAND_BUSY : sel ? handTo(sel.name) : HAND_GO}</button>
     </div>
     <p className="mu hfoot">{handHome(from.name)}</p>
   </>;

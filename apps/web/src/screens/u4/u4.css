@@ -740,3 +740,6 @@
 /* 작은 칸 보기 이름 = 큰 칸 위 가운데 섬과 같은 꼴 「● 라이다」 · 「● 깊이」(팀장 12/03 14:34 7 · 카메라 simtag 점과 같은 자리 · 크기) */
 .u4 .views .small .cl[data-u4-srctag]{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700}
 .u4 .views .small .cl[data-u4-srctag]::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+/* 넘기기 끝 섬 (시안 s6_hand_done · 팀장 12/04 00:24): 「K-31 이 <임무 이름>을 이어 받았습니다」 는 말줄임 없이. 칸 폭 - 40 까지 넓히고 그래도 넘치면 두 줄 */
+.u4 .isle:not([data-app-isle])[data-u4-alert="full"][data-u4-alert-tone="done"]{max-width:calc(100% - 40px)}
+.u4 .isle:not([data-app-isle])[data-u4-alert="full"][data-u4-alert-tone="done"] .ihead{white-space:normal;text-overflow:clip;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:keep-all;overflow-wrap:anywhere}
