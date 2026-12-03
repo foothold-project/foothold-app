@@ -45,7 +45,7 @@ import { REPORT_STALE_MS, go2Pose, go2Temps, JOINTS, type Pose as Go2Pose } from
 import { FACE_LABEL, jointName } from '../../proto/u5';
 import { ACT_ALREADY_LYING, useActionSay } from '../actiontrial';
 import { ACT_WAIT, actionTimeoutText } from '../../actioncopy';
-import { LATCH_HEAD, LATCH_LINE, REMOTE_LINE, latchGapLine, latchLine, latchWith, sentence } from '../../stopcopy';
+import { LATCH_HEAD, LATCH_LINE, REMOTE_LINE, SELF_LOCK_LINE, latchGapLine, latchLine, latchWith, sentence } from '../../stopcopy';
 import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, requestLine, stickTok, usePoseActs, useRestartAsk, RESTART_ASK } from '../../robotact';
 import { approvedMapPlaces, floorName, floorsOf, isVersion, shape, toPixel, useTree } from '../mapbase';
 import type { Ctx } from '../../screens';
@@ -904,8 +904,13 @@ export const continueShown = (s: { run?: { status?: string | null } | null } | n
 /** sim = 시뮬 · 데모(stop_applied 를 채워 보냄 · app-lx 실측). 실기는 stop_applied null · false 면 서버 STOP · unlock 이 몸에 닿는 연결이 아님(폰 LTE 중계 · app-lx 15:15) → 현장 폰 길 한 줄. true(go2_direct --server)면 단추 */
 const FIELD_PHONE = '현장 폰에서 정지 · 잠금 풀기';
 export const REAL_UNAPPLIED = `정지 적용 확인 못 함 · ${FIELD_PHONE}`;   // false · null = 최근 STOP 미확인일 뿐 · 연결 꼴을 단정하지 않음(조정 15:46 · Codex 44df44ae P2)
+/** 에이전트가 스스로 건 잠금의 까닭(서버 latch_reason · robots.py LATCH_REASONS: startup → BOOT · connection_changed 등 → LINK_LOST ·
+ *  output_stalled 등 → DEVICE_FAULT · approval_replaced 등 → POLICY). stop_applied null(서버가 보낸 STOP 없음)과 함께면 SELF_LOCK_LINE(팀장 12/03 18:06).
+ *  USER_STOP · FALL · LEASE_END · OTHER · stop_applied false(보낸 STOP 이 안 맞음)는 REAL_UNAPPLIED 그대로 */
+const SELF_LATCH = new Set(['BOOT', 'LINK_LOST', 'DEVICE_FAULT', 'POLICY']);
+const unappliedText = (s: NonNullable<Live['state']>) => stopReach(s) === 'unknown' && SELF_LATCH.has((s as { latch_reason?: string | null }).latch_reason ?? '') ? SELF_LOCK_LINE : REAL_UNAPPLIED;
 export const heldGap = (s: Live['state'], sim: boolean) => s?.connection !== 'ONLINE' || s.latched !== true || stopConfirmed(s) ? ''
-  : stopReach(s) === 'gate' ? gateStopText(s.field_gate_reason) : s.applied == null ? '출력 확인 못 함' : s.speed == null ? (sim ? '속도 확인 못 함' : `속도 확인 못 함 · ${FIELD_PHONE}`) : !sim && (stopReach(s) === 'other' || stopReach(s) === 'unknown') ? REAL_UNAPPLIED : stopReach(s) !== 'applied' ? '정지 적용 확인 못 함' : '';
+  : stopReach(s) === 'gate' ? gateStopText(s.field_gate_reason) : s.applied == null ? '출력 확인 못 함' : s.speed == null ? (sim ? '속도 확인 못 함' : `속도 확인 못 함 · ${FIELD_PHONE}`) : !sim && (stopReach(s) === 'other' || stopReach(s) === 'unknown') ? unappliedText(s) : stopReach(s) !== 'applied' ? '정지 적용 확인 못 함' : '';
 /** 조종권 없이 정지 잠금을 본 사람에게: 무엇을 하면 풀 수 있는지(서버 lease_actions 단추와 같은 판정 → 쥔 사람 → 조종 허용) */
 /** 멈춘 임무 단추 이름(팀장 11/30 01:13 「이거 뭐야?」 → 한눈에). 이름은 팀장 말 「충전 자리로 복귀」 하나(팀장 11/30 02:48 · 충전 자리가 없으면 서버가 임무 출발점으로 보냄 · 로봇 설정 「충전 자리」 글) */
 /** 목록에 아직 없는 실시간 임무(이름은 목록이 따라오면 채움) */

@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScreenState } from '../../../contracts/ts';
 import { App } from '../App';
+import { SELF_LOCK_LINE, latchGapLine } from '../stopcopy';
 import { LATCH_STEADY_MS, NOTHING_HELD, RUN_ABORT, RUN_RESUME, heldGap, lockHow, returnText } from '../screens/u4/robotu4';
 import { en, setLang, syncLang } from '../lang';
 import { rt as rt0 } from '../rt';
@@ -216,6 +217,17 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     const v0 = { ...s0, stop_applied: true, speed: null } as typeof s0;
     expect(heldGap(v0, true)).toBe('속도 확인 못 함'); expect(heldGap(v0, false)).toBe('속도 확인 못 함 · 현장 폰에서 정지 · 잠금 풀기');
     expect(heldGap(n0, true)).toBe('정지 적용 확인 못 함'); expect(heldGap(n0, false)).toBe('정지 적용 확인 못 함 · 현장 폰에서 정지 · 잠금 풀기');
+  });
+  it('[팀장 12/03 18:06] 에이전트가 스스로 건 잠금(서버 STOP 없음 · null) = 「안전을 위해 잠가 두었습니다」 · 사람 STOP · 보낸 STOP 이 안 맞음(false)은 옛 경고 그대로', () => {
+    const base = { ...state('x', { field_gate: 'OPEN' } as Partial<ScreenState>) };
+    const at = (p: object) => ({ ...base, ...p }) as typeof base;
+    for (const why of ['BOOT', 'LINK_LOST', 'DEVICE_FAULT', 'POLICY']) {
+      const g = heldGap(at({ stop_applied: null, latch_reason: why }), false);
+      expect(g).toBe(SELF_LOCK_LINE); expect(latchGapLine(g)).toBe('안전을 위해 잠가 두었습니다. 조종 시작을 누르면 바로 움직일 수 있습니다.');
+    }
+    for (const p of [{ stop_applied: null, latch_reason: 'USER_STOP' }, { stop_applied: null, latch_reason: null }, { stop_applied: false, latch_reason: 'BOOT' }, { stop_applied: null, latch_reason: 'OTHER' }])
+      expect(latchGapLine(heldGap(at(p), false))).toBe('정지 잠금 중입니다. 정지 적용을 확인하지 못했습니다. 현장 폰에서 정지하고 잠금을 풀어 주세요.');
+    expect(heldGap(at({ stop_applied: null, latch_reason: 'BOOT' }), true)).toBe('정지 적용 확인 못 함');   // 시뮬 · 데모는 그대로
   });
   it('잠금 보고는 왔으나 확인 전이면 조종 줄 · 동작 칸은 잠김 그대로(Codex P1-3)', () => {
     mount('u-park'); serve('r7');
