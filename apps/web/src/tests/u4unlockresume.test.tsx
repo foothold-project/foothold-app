@@ -569,6 +569,56 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     expect(w.of('unlock').length).toBe(sent);
     expect(box.textContent).toContain('로봇이 아직 움직임');
   });
+  // Codex 22:39 반려 2 (browser-moving-v4): 첫 풀기는 정지에서 나갔으나 곧 움직임 보고(0.4 · stop_applied false) + STOP_UNCONFIRMED.
+  //  다시 풀기는 화면이 받은 최신 상태가 정지일 때만 · 움직이는 동안은 기다림 한 줄만 · 3 초 상한 없이 멈출 때까지
+  const refuseMoving = () => {
+    let n = 0; const a0 = w.auto!;
+    w.auto = (m) => {
+      if (m.t !== 'unlock') return a0(m);
+      w.recv({ t: 'reply', id: m.id, ok: true }); n += 1;
+      act(() => { push('r7', n === 1 ? { latched: true, speed: 0.4, stop_applied: false, unlock_refused: { reason: 'STOP_UNCONFIRMED', at: '2026-12-03T22:39:01Z', axes: [] } } as never : { latched: false }); });
+    };
+  };
+  it('STOP_UNCONFIRMED 뒤 움직임 보고 중 unlock 0 · 기다림 한 줄 · 3 초 넘게 움직여도 기다림 · 멈추면 한 번 더 보내 풀림', () => {
+    mount('u-park'); serve('r7'); refuseMoving();
+    click(begin()); tick(100);
+    click($('[data-u4-drive-unlock]')!); click($('[data-u4-restart-go]')!); tick(150);
+    expect(w.of('unlock').length).toBe(1);
+    for (let i = 0; i < 60; i++) { tick(100); act(() => { push('r7', { speed: 0.4, stop_applied: false }); }); }   // 6 초 움직임
+    expect(w.of('unlock').length).toBe(1);
+    expect($('[data-u4-stopped]')!.textContent).toContain(LATCH_MOVING);
+    expect(box.textContent).not.toContain('현장 폰에서'); expect(box.textContent).not.toContain('잠금을 푸는 중'); expect(box.textContent).not.toContain('로봇이 아직 움직임');
+    act(() => { push('r7', { speed: 0, stop_applied: true }); }); tick(500);
+    expect(w.of('unlock').length).toBe(2);
+    expect(rt0.get('r7').state?.latched).toBe(false);
+    tick(3000); expect(w.of('unlock').length).toBe(2);
+  });
+  it('STOP_UNCONFIRMED 뒤 움직이는 동안 새 STOP 세대 → 기다림 취소 · 멈춰도 unlock 더 없음', () => {
+    mount('u-park'); serve('r7'); refuseMoving();
+    click(begin()); tick(100);
+    click($('[data-u4-drive-unlock]')!); click($('[data-u4-restart-go]')!); tick(150);
+    tick(1000);
+    act(() => { push('r7', { stop_gen: st.r7.stop_gen! + 1 }); }); tick(200);
+    act(() => { push('r7', { speed: 0, stop_applied: true }); }); tick(3000);
+    expect(w.of('unlock').length).toBe(1);
+    expect(rt0.get('r7').state?.latched).toBe(true);
+  });
+  it('움직임 보고(0.4) 중 stop_applied false = 현장 폰 줄이 아니라 기다림 한 줄(조종권 없음 · 있음 둘 다 · Codex 22:39 3)', () => {
+    mount('u-park'); serve('r7');
+    act(() => { push('r7', { speed: 0.4, stop_applied: false }); }); tick(LATCH_STEADY_MS);
+    expect(box.textContent).toContain(LATCH_MOVING); expect(box.textContent).not.toContain('현장 폰에서');
+    click(begin()); tick(100);
+    act(() => { push('r7', { speed: 0.4, stop_applied: false }); }); tick(LATCH_STEADY_MS);
+    expect($('[data-u4-stopped]')!.textContent).toContain(LATCH_MOVING); expect(box.textContent).not.toContain('현장 폰에서');
+    expect($('[data-u4-isle-go]')).not.toBeNull();
+    act(() => { push('r7', { speed: 0, stop_applied: false }); }); tick(LATCH_STEADY_MS);   // 멈췄는데 적용 미확인 = 옛 현장 폰 줄 그대로
+    expect(box.textContent).toContain('현장 폰에서');
+  });
+  it('섬 펼침 폭은 내용만큼 · 560 은 상한만(팀장 12/03 22:55 그림 259 · 짧은 줄 오른쪽 빈 칸 없음)', () => {
+    const full = u4css.split('\n').find((l) => l.startsWith('.u4 .isle:not([data-app-isle])[data-u4-alert="full"]'))!;
+    expect(full).toContain('width:max-content'); expect(full).toContain('max-width:min(560px,calc(100% - 40px))');
+    expect(full).not.toMatch(/[{;]width:min\(560px/);
+  });
   it('다른 거절(POLICY_NOT_RUNNING)은 다시 보내지 않고 까닭 한 줄', () => {
     mount('u-park'); serve('r7'); refuseThen(() => 'POLICY_NOT_RUNNING');
     click(begin()); tick(100);

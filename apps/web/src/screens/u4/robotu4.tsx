@@ -13,7 +13,7 @@ import { VOICE_NO_SERVER, useVoice, useVoicePref } from '../../voice';
 import { keptMission } from '../keep';
 import { GATE_STOP_TITLE, StopCard } from '../../stopcard';
 import { gatePartsOf, gateStopText, isGateStopText } from '../../stopcopy';
-import { PEEK_START, PEEK_TAKE, ANSWER_FAIL, ANSWER_LOST, ASK_APPROVAL, CHIEF_NO_TAKE, DRIVE_CUT, HIDDEN_BACK, HIDDEN_RUN_WHY, HIDDEN_STOP, HIDDEN_WHY, LEASE_NEXT, REMOTE_TEXT, USE_RECALL, holdWhy, holderOf, inUse, leaseNow, leaseParty, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
+import { PEEK_START, PEEK_TAKE, ANSWER_FAIL, ANSWER_LOST, ASK_APPROVAL, CHIEF_NO_TAKE, DRIVE_CUT, HIDDEN_BACK, HIDDEN_RUN_WHY, HIDDEN_STOP, HIDDEN_WHY, LEASE_NEXT, REMOTE_TEXT, USE_RECALL, holdWhy, holderOf, inUse, leaseNow, leaseParty, movingNow, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
 import { typing, useStopPress } from '../../App';
 import { RUN_END, idleSim, lost, ownerName, robotStatus, type Robot, batPct } from '../../fake';
 import { KIND_NAME, fleetOrder, robotKind, stageOf, type Stage, type Urgent } from '../../fleetorder';
@@ -921,7 +921,7 @@ export const REAL_UNAPPLIED = `정지 적용 확인 못 함 · ${FIELD_PHONE}`; 
 const SELF_LATCH = new Set(['BOOT', 'LINK_LOST', 'DEVICE_FAULT', 'POLICY']);
 const unappliedText = (s: NonNullable<Live['state']>) => stopReach(s) === 'unknown' && SELF_LATCH.has((s as { latch_reason?: string | null }).latch_reason ?? '') ? SELF_LOCK_LINE : REAL_UNAPPLIED;
 export const heldGap = (s: Live['state'], sim: boolean) => s?.connection !== 'ONLINE' || s.latched !== true || stopConfirmed(s) ? ''
-  : stopReach(s) === 'gate' ? gateStopText(s.field_gate_reason) : s.applied == null ? '출력 확인 못 함' : s.speed == null ? (sim ? '속도 확인 못 함' : `속도 확인 못 함 · ${FIELD_PHONE}`) : !sim && (stopReach(s) === 'other' || stopReach(s) === 'unknown') ? unappliedText(s) : stopReach(s) !== 'applied' ? '정지 적용 확인 못 함' : '';
+  : stopReach(s) === 'gate' ? gateStopText(s.field_gate_reason) : s.applied == null ? '출력 확인 못 함' : s.speed == null ? (sim ? '속도 확인 못 함' : `속도 확인 못 함 · ${FIELD_PHONE}`) : movingNow(s) ? LATCH_MOVING : !sim && (stopReach(s) === 'other' || stopReach(s) === 'unknown') ? unappliedText(s) : stopReach(s) !== 'applied' ? '정지 적용 확인 못 함' : '';
 /** 조종권 없이 정지 잠금을 본 사람에게: 무엇을 하면 풀 수 있는지(서버 lease_actions 단추와 같은 판정 → 쥔 사람 → 조종 허용) */
 /** 멈춘 임무 단추 이름(팀장 11/30 01:13 「이거 뭐야?」 → 한눈에). 이름은 팀장 말 「충전 자리로 복귀」 하나(팀장 11/30 02:48 · 충전 자리가 없으면 서버가 임무 출발점으로 보냄 · 로봇 설정 「충전 자리」 글) */
 /** 목록에 아직 없는 실시간 임무(이름은 목록이 따라오면 채움) */
@@ -1432,6 +1432,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const goPhase = useRef<'take' | 'unlock' | null>(null), goSent = useRef(false), goGen = useRef<number | null | undefined>(null), goFirst = useRef(0), goRef = useRef<string | null | undefined>(null), goAgain = useRef<number | null>(null);
   /** 조용히 다시 풀기 중(조정 21:58 · 에이전트 20389cd33): 로봇이 0.3 s 정지 유지 확인 전이면 STOP_UNCONFIRMED 로 거절 → 글 없이 GO_RETRY_MS 뒤 다시(GO_RETRY_FOR_MS 까지) */
   const goQuiet = goPhase.current === 'unlock' && goSent.current && s?.unlock_refused?.reason === 'STOP_UNCONFIRMED' && rt.now() - goFirst.current <= GO_RETRY_FOR_MS;
+  /** 「풀고 조종 시작」 뒤 로봇이 아직 멈추지 않음(Codex 22:39 반려): 풀기는 보내지 않고 기다림 한 줄만(옛 「잠금을 푸는 중」 · 거절 글 대신) */
+  const goWait = goPhase.current === 'unlock' && online && s?.latched === true && !stopHeld(s) && [LATCH_MOVING, ''].includes(heldGap(s, r.sim === true));
   const pausedOn = s?.run?.status === 'PAUSED';
   useEffect(() => { if (!mine || !pausedOn) return undefined; const t = window.setInterval(() => kick((k) => k + 1), 250); return () => clearInterval(t); }, [mine, pausedOn]);
   // 풀기 거절(서버 unlock 답 ok false)은 섬 한 줄로(팀장 14:34 6 · 10 · 12 d: 조용히 실패 금지 · 옛: rt notice 에만 남아 화면에 안 보임)
@@ -1506,8 +1508,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 잠금 섬 한 줄(W181): 관제 타일 · 폰 띠와 같은 함수(stopcopy latchLine) · 같은 서버 값(거절 까닭 unlock_refused · 자세). 옆에 「조종 시작」 단추(isleGo)가 있으면 「정지 잠금」 만(단추 말 되풀이 없음)
   //  옛 「미확인 · 로봇이 정지 확인을 못 해 …」 는 같은 때 관제 타일 「로봇 정지 확인」 과 반대 말이라 뺌(풀기를 보낸 뒤 시간 넘김 = 「풀리지 않음」)
   // 팀장 12/03 22:19 「무조건 가져가게」: 내 조종 · 잠김 보고인데 정지 확인 전이고 빈칸 글도 없음(= 아직 움직이는 중 · 속도 · 출력 0 아님)이어도 잠금 줄 + 「조종 시작」. 까닭 없으면 기다림 한 줄(거절 글 아님)
-  const settling = locked && !held && !gapNow;
-  const stopTag = !(latched || settling) ? null : latchLine({ why: goQuiet ? '' : d.refused || (settling && !d.unlockState ? LATCH_MOVING : ''), phase: d.unlockState === 'unconfirmed' ? 'kept' : d.unlockState === 'wait' ? 'wait' : null, lying, btn: online && s?.latched === true && can });
+  //  움직임이 보고되면(movingNow) 현장 폰 줄 대신 같은 기다림 한 줄(heldGap LATCH_MOVING · Codex 22:39 3)
+  const settling = locked && !held && (!gapNow || gapNow === LATCH_MOVING);
+  const stopTag = !(latched || settling || (locked && goWait)) ? null : latchLine({ why: goWait ? LATCH_MOVING : goQuiet ? '' : d.refused || (settling && !d.unlockState ? LATCH_MOVING : ''), phase: d.unlockState === 'unconfirmed' ? 'kept' : d.unlockState === 'wait' ? 'wait' : null, lying, btn: online && s?.latched === true && can });
   // 한 번 허용된 로봇이 끊김(keepDrive): 화면은 그대로 두고 조종 시작만 꺼 둔다(누른 것 버림 · 0 · 조종권 반납은 useServerDrive)
   // 옛 내 STOP 의 실패 · 접수 확인 못함 뒤(이 소켓에서 새 세대 잠금 = stop.latched) 관문 닫힘이면 지금 잠금 줄(「리모컨으로」)이 이김(Codex P2).
   // 그 밖의 빈칸(출력 · 속도 확인 못 함)은 실패 줄의 「현장 확인」 을 정지 확인까지 남기고 빈칸은 꼬리로(Codex 31e82e66 P2)
@@ -1758,12 +1761,16 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       const p = xs.posture?.state; if (goSent.current && (p === 'LYING' || p === 'SITTING')) say(STAND_NEXT(p));
       return undefined;
     }
+    // 「풀고 조종 시작」 뒤 로봇이 움직이는 동안은 시간을 세지 않는다(멈출 때까지 기다림 · Codex 22:39 반려 2). 다시 풀기 상한(GO_RETRY_FOR_MS)도 멈춘 때부터
+    if (goPhase.current === 'unlock' && xs?.latched === true && movingNow(xs)) { goAt.current = rt.now(); goFirst.current = rt.now(); }
     // 시간 안에 조종권 · 정지 확인이 안 오면 까닭 한 줄(옛: 조용히 끝 = 「눌렀는데 아무 일도 없음」)
-    if (rt.now() - at > AUTO_RESUME_MS) { end(); if (!goSent.current) say(!x.lease ? (d.takeWhy || TAKE_LATE) : heldGap(xs, r.sim === true) || UNLOCK_WAIT); return undefined; }
+    if (rt.now() - goAt.current! > AUTO_RESUME_MS) { end(); if (!goSent.current) say(!x.lease ? (d.takeWhy || TAKE_LATE) : heldGap(xs, r.sim === true) || UNLOCK_WAIT); return undefined; }
     // 받기가 끝났으면 창 한 번(실기) · 시뮬 · 데모는 곧장 풀기 차례
     if (goPhase.current === 'take' && x.lease) { if (noAsk) goNow(); else { end(); openGo(); } return undefined; }
     // 창에서 누른 뒤 새 STOP(세대 바뀜)이면 그 STOP 은 풀지 않음(검토 H1 · 다시 「조종 시작」)
-    if (goPhase.current === 'unlock' && !goSent.current && xs?.latched === true && xs.stop_gen !== goGen.current) { end(); say(UNLOCK_WAIT); return undefined; }
+    if (goPhase.current === 'unlock' && xs?.latched === true && xs.stop_gen !== goGen.current) { end(); say(UNLOCK_WAIT); return undefined; }
+    // 기다리는 중 조종권을 잃으면 끝(풀기 없음)
+    if (goPhase.current === 'unlock' && !x.lease) { end(); return undefined; }
     // 한 번만 보낸다: 조종권(lease) + 잠김 + 정지 확인(날값 · 에이전트도 같은 값으로 다시 봄) 이 처음 함께 선 순간
     if (goPhase.current === 'unlock' && !goSent.current && x.lease && xs?.latched === true && stopHeld(xs) && !lentWhy) { goSent.current = true; goFirst.current = rt.now(); goRef.current = xs.unlock_refused?.at; goAgain.current = null; resumeNow('none'); }
     // 보낸 뒤 새 거절이 STOP_UNCONFIRMED(정지 유지 확인 전)면 같은 조종권 · 같은 세대로 GO_RETRY_MS 뒤 조용히 다시(GO_RETRY_FOR_MS 까지). 다른 거절 · 시간 넘김은 까닭 줄(refusedNow)
@@ -1774,7 +1781,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         if (rf.reason === 'STOP_UNCONFIRMED' && rt.now() - goFirst.current < GO_RETRY_FOR_MS) goAgain.current = rt.now() + GO_RETRY_MS;
         else { end(); return undefined; }   // 다른 거절 · 3 초 넘김 = 아래 refusedNow 가 까닭 한 줄
       }
-      if (goAgain.current != null && rt.now() >= goAgain.current) {
+      // 다시 보내는 것도 첫 보냄과 같은 관문: 화면이 받은 최신 상태가 정지(속도 0 · stop_applied true)일 때만. 움직이는 동안은 기다림(Codex 22:39 반려 2)
+      if (goAgain.current != null && rt.now() >= goAgain.current && stopHeld(xs)) {
         goAgain.current = null;
         if (x.lease && xs.stop_gen === goGen.current && !lentWhy) resumeNow('none'); else { end(); return undefined; }
       }
