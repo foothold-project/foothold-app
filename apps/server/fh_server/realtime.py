@@ -2200,10 +2200,14 @@ class Realtime:
                 if rid in peer.revoked_robots or epoch != peer.delivery_epochs.get(rid, 0):
                     return False
                 self.cached_access(peer, [body['robot']], 'ROBOT_READ')
+            text = self.shared_state_text(body) if delivery is not None and body.get('t') == 'state' else None
             peer.sending_at = self.clock()
             try:
                 async with asyncio.timeout(0.25):
-                    await peer.socket.send_json(body)
+                    if text is None:
+                        await peer.socket.send_json(body)
+                    else:
+                        await peer.socket.send_text(text)
             finally:
                 peer.sending_at = None
             if start is not None:
@@ -2631,8 +2635,18 @@ class Realtime:
         if hit is not None and 0 <= stamp - hit[0] < SCREEN_STATE_SHARE_S:
             return hit[1]
         state = self.screen_state(rid)
-        cache[rid] = (stamp, state)
+        cache[rid] = (stamp, state, [])
         return state
+
+    def shared_state_text(self, body):
+        """FIX-LIST 25 2 단계: shared_screen_state 가 나눠 준 바로 그 dict 면 JSON 글자도 로봇마다 한 번만 만든다.
+        starlette send_json 과 같은 json.dumps 인자라 화면이 받는 글자는 같다. 다른 dict 면 None (보통 send_json)."""
+        hit = self.__dict__.get('screen_state_cache', {}).get(str(body.get('robot')))
+        if hit is None or hit[1] is not body:
+            return None
+        if not hit[2]:
+            hit[2].append(json.dumps(body, separators=(',', ':'), ensure_ascii=False))
+        return hit[2][0]
 
     def screen_state(self, rid):
         online, state = live_state(self, rid)
