@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import * as THREE from 'three';
 import type { Location } from '../../../contracts/ts';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { sceneOrbit } from '../orbit3';
 import { STATUS_NAME } from '../fake';
 import { rt } from '../rt';
 import { TEX_LOOK, K, OX, OY, SITE_PX_H, SITE_PX_W, applyRest, applyWalk, lightNow, loadGo2, loadSite, loadWalk, ringLine, sitePose, toWorld, toneSite, type Body, type Walk } from './site';
@@ -249,12 +249,7 @@ const calm = () => typeof matchMedia === 'function' && matchMedia('(prefers-redu
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 /** 3D 지도 카메라 조작 한 곳(관제 지도 보기 · 임무 탭 지도): 왼쪽 끌기 = 돌리기 · 휠 = 확대 · 오른쪽 끌기 = 옮기기 · 감쇠 0.08 · 바닥 아래로 내려가지 않음(1.38).
  *  거리 한계(min · max)만 지도 단위에 맞춰 받는다. 카메라 up 은 만들기 전에 정해 둔다(임무 지도는 z 위) */
-export function siteOrbit(cam: THREE.PerspectiveCamera, el: HTMLElement, min: number, max: number) {
-  const ctl = new OrbitControls(cam, el);
-  ctl.enableDamping = true; ctl.dampingFactor = 0.08; ctl.screenSpacePanning = false;
-  ctl.minDistance = min; ctl.maxDistance = max; ctl.maxPolarAngle = 1.38;
-  return ctl;
-}
+export function siteOrbit(cam: THREE.PerspectiveCamera, el: HTMLElement, min: number, max: number) { return sceneOrbit(cam, el, min, max); }   // 앱 3D 조작 한 곳(orbit3 sceneOrbit · 팀장 12/03 21:19)
 /** 3D 지도 안내 칩(관제 지도 보기 · 임무 탭 지도 같은 꼴 · 같은 글). at = 자리(기본 왼쪽 아래 · 임무 지도는 그 칸의 다른 칩을 비켜 옮김) */
 export const SiteHint = ({ at = { left: '14px', bottom: '14px' } }: { at?: CSSProperties }) => <span className="g dk ov" style={at} data-site-hint>{ic(14, IC.box)}실시간 3D · 끌어서 돌리기 · 휠 확대</span>;
 /** 3D 지도 「전체 보기」 칩(누르면 지금 자리에서 첫 시점으로 날아감). at = 자리(기본 오른쪽 위) */
