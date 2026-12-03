@@ -1,0 +1,175 @@
+"""12/03: SDK 카메라 · 라이다 읽기가 예외 없이 조용히 멎으면 (16:11 실행 약 56 분 · 17:44) 그 흐름만 다시 연다."""
+import threading
+import time
+from types import SimpleNamespace as NS
+from uuid import uuid4
+
+import pytest
+
+from foothold_agent.go2_direct import media
+from foothold_agent.go2_direct.media import Source
+from test_go2_lidar_lowlevel import FAR, sensor_message
+
+STALL_AT = .4
+
+
+@pytest.fixture(autouse=True)
+def short_idle(monkeypatch):
+    monkeypatch.setattr(media, 'MEDIA_IDLE_S', .3, raising=False)  # raising=False: 옛 판에서도 같은 시험을 돌려 보려고
+
+
+def source(factory, channel):
+    return Source(NS(robot=str(uuid4()), approval=NS(robot_serial='fake')), {}, channel, factory=factory,
+                  include_depth=False, recorder=NS(lidar=lambda raw: None, rgb=lambda data: None))
+
+
+def wait_for(condition, timeout=4.):
+    end = time.monotonic()+timeout
+    while time.monotonic() < end:
+        if condition():
+            return True
+        time.sleep(.02)
+    return False
+
+
+class Bus:
+    """CloudBus 대역: 멎은 읽기는 판을 주지 않고, reopen 하면 새 읽기가 다시 준다."""
+    def __init__(self):
+        self.alive, self.reopened = True, []
+
+    def reopen(self, topic):
+        self.reopened.append(topic)
+        self.alive = True
+        return True
+
+
+@pytest.mark.parametrize('with_bus', [True, False])
+def test_silent_lidar_stall_reopens_only_the_lidar_reader(with_bus, caplog):
+    bus = Bus()
+    opened, callbacks = [], []
+    def factory(env, channel, serial, callback=None):
+        opened.append(time.monotonic())
+        callbacks.append(callback)
+        bus.alive = True                                          # 새 구독은 다시 받는다
+        return NS(Close=lambda: None)
+    channel = NS(cloud_bus=bus) if with_bus else NS()
+    src = source(factory, channel)
+    started = time.monotonic()
+    def feed():
+        n = 0
+        while not src.closing.is_set():
+            n += 1
+            if time.monotonic()-started > STALL_AT and len(opened) == 1 and not bus.reopened:
+                bus.alive = False                                  # 예외 없이 판이 멎음 (첫 읽기만)
+            if bus.alive and callbacks:
+                callbacks[-1](sensor_message([FAR], stamp=n))
+            time.sleep(1/15.4)
+    worker = threading.Thread(target=src.observe, args=('lidar', src.lidar), daemon=True)
+    feeder = threading.Thread(target=feed, daemon=True)
+    worker.start(); feeder.start()
+    try:
+        assert wait_for(lambda: src.sample('lidar') is not None)
+        assert wait_for(lambda: time.monotonic()-started > STALL_AT+.5)
+        resumed = wait_for(lambda: (src.sample('lidar') or (0,))[0] > started+STALL_AT+.5)
+        assert resumed, 'lidar never came back after a silent stall'
+        assert src.reopens['lidar'] >= 1
+        if with_bus:
+            assert set(bus.reopened) == {media.RAW_TOPIC, media.DEFAULT_TOPIC} and len(opened) == 1
+        else:
+            assert len(opened) >= 2
+        assert 'GO2_MEDIA reopen channel=lidar' in caplog.text
+    finally:
+        src.close()
+
+
+def frames(src):
+    seen = []
+    src.convert_camera = lambda received, data, record: seen.append(received)
+    return seen
+
+
+def test_camera_failing_without_exceptions_opens_a_new_video_client(caplog):
+    clients = []
+    def factory(env, channel, serial):
+        index = len(clients)
+        def sample():
+            if index == 0 and time.monotonic()-started > STALL_AT:
+                return 3104, None                                   # 같은 VideoClient 가 계속 시간 초과
+            return 0, b'jpeg'
+        clients.append(NS(GetImageSample=sample))
+        return clients[-1]
+    src = source(factory, NS(video_lock=threading.Lock()))
+    seen = frames(src)
+    started = time.monotonic()
+    threading.Thread(target=src.observe, args=('rgb', src.camera), daemon=True).start()
+    try:
+        assert wait_for(lambda: any(t > started+STALL_AT+.5 for t in seen)), 'camera never came back'
+        assert len(clients) >= 2 and src.reopens['rgb'] >= 1
+        assert 'GO2_MEDIA reopen channel=rgb' in caplog.text and 'how=no_sample' in caplog.text
+    finally:
+        src.close()
+
+
+def test_camera_call_that_never_returns_is_abandoned_for_a_new_worker(caplog):
+    release = threading.Event()
+    clients = []
+    lock = threading.Lock()
+    def factory(env, channel, serial):
+        index = len(clients)
+        def sample():
+            if index == 0 and time.monotonic()-started > STALL_AT:
+                release.wait()                                      # SDK 시간 제한이 듣지 않고 영영 막힘
+            return 0, b'jpeg'
+        clients.append(NS(GetImageSample=sample))
+        return clients[-1]
+    src = source(factory, NS(video_lock=lock))
+    seen = frames(src)
+    started = time.monotonic()
+    current = getattr(src, 'camera_current', lambda generation: (lambda: True))   # 옛 판: 감시 없음
+    src.threads = [threading.Thread(target=src.observe, args=('rgb', src.camera, current(0)), daemon=True),
+                   threading.Thread(target=getattr(src, 'watch_camera', lambda: None), daemon=True)]
+    for thread in src.threads:
+        thread.start()
+    try:
+        assert wait_for(lambda: any(t > started+STALL_AT+.5 for t in seen)), 'camera never came back'
+        assert len(clients) >= 2 and src.reopens['rgb'] >= 1
+        assert 'how=blocked_call' in caplog.text
+        count = len(seen)
+        release.set()                                               # 버린 일꾼이 늦게 돌아와도 판을 내지 않고 끝남
+        time.sleep(.5)
+        assert lock.acquire(timeout=1.)                             # 버린 일꾼이 쥔 video_lock 은 풀렸다
+        lock.release()
+        assert len(seen) > count
+        time.sleep(1.5)                                             # 버린 일꾼의 observe 는 다시 열지 않는다
+        assert len(clients) == 2
+    finally:
+        release.set()
+        src.close()
+
+
+def test_cloud_bus_reopen_swaps_the_reader_keeps_callbacks_and_closes_the_old_one_off_thread(monkeypatch):
+    import sys
+    from foothold_agent.mapping.inputs import CloudBus
+    made, closed, block = [], [], threading.Event()
+    class Subscriber:
+        def __init__(self, topic, kind):
+            self.topic = topic
+            made.append(self)
+        def Init(self, callback, queue):
+            self.callback = callback
+        def Close(self):
+            block.wait(2.)                                          # 멎은 읽기는 닫기도 막힐 수 있다
+            closed.append(self)
+    monkeypatch.setitem(sys.modules, 'unitree_sdk2py.core.channel', NS(ChannelSubscriber=Subscriber))
+    monkeypatch.setitem(sys.modules, 'unitree_sdk2py.idl.sensor_msgs.msg.dds_', NS(PointCloud2_=object))
+    bus, got = CloudBus(), []
+    bus.subscribe(media.RAW_TOPIC, got.append)
+    started = time.monotonic()
+    assert bus.reopen(media.RAW_TOPIC) is True
+    assert time.monotonic()-started < .5                           # 옛 읽기 닫기를 기다리지 않음
+    assert len(made) == 2 and bus.topics[media.RAW_TOPIC][0] is made[1]
+    made[1].callback('scan')
+    assert got == ['scan']
+    block.set()
+    assert wait_for(lambda: closed == [made[0]])
+    assert bus.reopen('rt/not-subscribed') is False

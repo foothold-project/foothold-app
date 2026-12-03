@@ -34,6 +34,10 @@ MAX_INPUT_BYTES = 2_000_000
 MAX_INPUT_POINTS = 100_000
 LIDAR_PERIOD = .1  # 팀장 11/30 13:01: 화면 라이다 10 Hz (센서 15.4 Hz · 전에는 0.5 s = 2 Hz)
 LIDAR_MIN_GAP = .085  # 늦은 판 뒤 따라잡을 때도 이보다 붙여 보내지 않음
+# 카메라 · 라이다 무수신 감시: SDK 읽기가 예외 없이 조용히 멎으면 (12/03 16:11 실행 약 56 분 · 17:44) 그 흐름만 다시 연다.
+# 다시 열어도 새 판이 없으면 감시 간격을 두 배씩 (최대 60 초) 늘려 기록 줄이 쌓이지 않게 한다.
+MEDIA_IDLE_S = 5.
+MEDIA_IDLE_MAX_S = 60.
 MAX_POINTS = 4000
 MAX_DRIVE_POINTS = 20_000
 MAX_DRIVE_BODY = 4*((MAX_DRIVE_POINTS*12+2)//3) + 4*((MAX_DRIVE_POINTS+2)//3) + 8192
@@ -252,6 +256,13 @@ class Source:
         self.epoch = secrets.randbits(52)
         self.lidar_epoch = self.epoch  # 라이다 판 틀이 이을 수 없게 바뀌면 새로 뽑아 웹 누적 (robot/epoch/frame) 을 새로 시작
         self.threads = []
+        self.cloud_heard = self.now()     # 마지막 원시 · deskew 판을 받은 때 (무수신 감시)
+        self.camera_generation = 0        # 막힌 GetImageSample 을 버리고 새로 연 횟수 (옛 일꾼은 돌아오면 끝남)
+        self.camera_call = None           # 지금 걸려 있는 GetImageSample 의 (시작 시각, 세대)
+        self.camera_stuck = False         # 버린 일꾼이 video_lock 을 쥔 채 막혀 있음
+        self.reopens = Counter()
+        self.camera_ok = float('-inf')    # 마지막 GetImageSample 성공
+        self.camera_idle = self.lidar_idle = MEDIA_IDLE_S  # 다시 열어도 판이 없으면 두 배씩
         from foothold_agent.depth.source import Source as DepthSource
         self.depth_source = DepthSource(config, env, recorder=self.recorder,
                                         recording_allowed=enabled) if include_depth else None
@@ -262,12 +273,14 @@ class Source:
         self.recorder.start()
         if self.depth_source is not None:
             self.depth_source.start()
-        self.threads = [threading.Thread(target=self.observe, args=(name, fn),
-                                       daemon=True, name='go2-observe-'+name)
-            for name, fn in (('rgb', self.camera), ('lidar', self.lidar))]
+        self.threads = [threading.Thread(target=self.observe, args=('rgb', self.camera, self.camera_current(0)),
+                                         daemon=True, name='go2-observe-rgb'),
+                        threading.Thread(target=self.observe, args=('lidar', self.lidar),
+                                         daemon=True, name='go2-observe-lidar')]
         if self.fast_camera:
             self.threads.append(threading.Thread(target=self.observe, args=('rgb', self.encode_camera),
                                                  daemon=True, name='go2-observe-jpeg'))
+        self.threads.append(threading.Thread(target=self.watch_camera, daemon=True, name='go2-media-watch'))
         if self.slam_upload is not None:
             for channel in uslam.TOPICS:
                 reader = uslam.Reader(self, channel)
@@ -276,8 +289,8 @@ class Source:
         for thread in self.threads:
             thread.start()
 
-    def observe(self, channel, worker):
-        while not self.closing.is_set():
+    def observe(self, channel, worker, alive=lambda: True):
+        while not self.closing.is_set() and alive():
             try:
                 if self.enabled():
                     worker()
@@ -313,24 +326,63 @@ class Source:
         with self.lock:
             self.start_failures.pop(channel, None)
 
+    def reopened(self, channel, idle, how):
+        self.reopens[channel] += 1
+        logging.getLogger(__name__).warning('GO2_MEDIA reopen channel=%s idle_s=%.1f count=%d how=%s',
+                                            channel, idle, self.reopens[channel], how)
+
+    def watch_camera(self):
+        """GetImageSample 이 돌아오지 않으면 (SDK 시간 제한이 듣지 않는 막힘) 그 일꾼을 버리고 새 일꾼으로 새로 연다."""
+        idle, last = MEDIA_IDLE_S, float('-inf')
+        while not self.closing.wait(1.):
+            if self.camera_ok > last:
+                idle = MEDIA_IDLE_S  # 다시 연 뒤 판이 왔다
+            call = self.camera_call
+            if call is None or call[1] != self.camera_generation or self.now()-call[0] < idle:
+                continue
+            self.camera_generation += 1
+            self.camera_stuck = True
+            self.reopened('rgb', self.now()-call[0], 'blocked_call')
+            idle, last = min(idle*2, MEDIA_IDLE_MAX_S), self.now()
+            generation = self.camera_generation
+            thread = threading.Thread(target=self.observe, args=('rgb', self.camera, self.camera_current(generation)),
+                                      daemon=True, name=f'go2-observe-rgb-{generation}')
+            self.threads.append(thread)
+            thread.start()
+
+    def camera_current(self, generation):
+        """버린 카메라 일꾼의 observe 가 막힘에서 돌아와 두 번째 읽기를 열지 않게."""
+        return lambda: generation == self.camera_generation
+
     def camera(self):
         # A retired approval may still be waiting for its SDK sample. Let the
         # next worker retry without queueing behind it or opening a new reader.
+        # 단, 우리가 버린 막힌 일꾼이 쥐고 있는 것이면 기다리지 않고 새로 연다.
         lock = getattr(self.channel, 'video_lock', None)
-        if lock is not None and not lock.acquire(blocking=False):
+        acquired = lock is not None and lock.acquire(blocking=False)
+        if lock is not None and not acquired and not self.camera_stuck:
             return
         try:
             self._read_camera()
         finally:
-            if lock is not None:
+            if acquired:
                 lock.release()
 
     def _read_camera(self):
+        generation = self.camera_generation
         try:
             client = self.factory(self.env, self.channel, expected_serial(self.config.approval))
             self.start_ready('rgb')
-            while not self.closing.is_set() and self.enabled():
+            last_ok, idle = self.now(), self.camera_idle
+            while not self.closing.is_set() and self.enabled() and generation == self.camera_generation:
                 started = self.now()
+                if started-last_ok >= idle:
+                    # 같은 VideoClient 가 예외 없이 계속 실패 (코드 != 0) 하면 버리고 새로 연다.
+                    # 고정 SDK 에 닫기가 없어 읽기 · 쓰기 하나가 남지만, 멎은 채로 두는 것보다 낫다.
+                    self.camera_idle = min(idle*2, MEDIA_IDLE_MAX_S)
+                    self.reopened('rgb', started-last_ok, 'no_sample')
+                    return
+                self.camera_call = started, generation
                 try:
                     code, data = client.GetImageSample()
                 except Exception as error:
@@ -339,9 +391,16 @@ class Source:
                     # close API, and replacing it leaks its DDS reader/writer.
                     self.closing.wait(1.)
                     continue
+                finally:
+                    if self.camera_call == (started, generation):
+                        self.camera_call = None
+                if generation != self.camera_generation:
+                    return  # 막혔다가 늦게 돌아온 버린 일꾼
                 self.start_ready('rgb')
                 received = self.now()
                 if type(code) is int and code == 0:
+                    last_ok = self.camera_ok = received
+                    self.camera_idle = MEDIA_IDLE_S
                     if self.closing.is_set() or not self.enabled():
                         break
                     RATES.tick('cam')  # D6 보기 전용
@@ -393,6 +452,7 @@ class Source:
 
     def cloud(self, message, *, deskewed=False):
         received = self.now()
+        self.cloud_heard = received
         if not deskewed:
             RATES.tick('lidar')  # D6 보기 전용 · LIDAR_PERIOD 로 줄이기 전 센서 도착
         # No time gate here: keep the newest scan; publish_clouds owns the 10 Hz schedule.
@@ -622,8 +682,23 @@ class Source:
                             pose_type='Odometry'))
                 except Exception:
                     pass  # Point-LIO 가 없으면 몸 IMU 자세로
+            opened = self.now()
+            reopen = getattr(getattr(self.channel, 'cloud_bus', None), 'reopen', None)
             while not self.closing.wait(.02) and self.enabled():
                 self.publish_clouds()
+                now = self.now()
+                if self.cloud_heard > opened:
+                    self.lidar_idle = MEDIA_IDLE_S  # 연 뒤 판이 왔다
+                if now-max(self.cloud_heard, opened) >= self.lidar_idle:
+                    # 원시 · deskew 판이 모두 멎음: 그 DDS 읽기만 새로 연다 (lowstate · sport · 정지 길은 그대로)
+                    quiet, self.lidar_idle = now-self.cloud_heard, min(self.lidar_idle*2, MEDIA_IDLE_MAX_S)
+                    if reopen is None:
+                        self.reopened('lidar', quiet, 'resubscribe')
+                        return  # finally 가 구독을 닫고 observe 가 1 초 뒤 새로 연다
+                    for topic in (RAW_TOPIC, DEFAULT_TOPIC):
+                        reopen(topic)
+                    self.reopened('lidar', quiet, 'reopen_reader')
+                    opened = now
         except Exception as error:
             self.start_failed('lidar', error)
         finally:

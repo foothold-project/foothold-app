@@ -28,7 +28,6 @@ class CloudBus:
         self.types = {}
 
     def subscribe(self, topic, callback, *, odometry=False, pose_type=None):
-        from unitree_sdk2py.core.channel import ChannelSubscriber
         kind=pose_type or ('Odometry' if odometry else 'PointCloud2')
         if kind=='PoseStamped':
             from unitree_sdk2py.idl.geometry_msgs.msg.dds_ import PoseStamped_ as Message
@@ -42,27 +41,42 @@ class CloudBus:
             if topic in self.types and self.types[topic]!=kind:
                 raise ValueError('conflicting observation types')
             if topic not in self.topics:
-                sub = ChannelSubscriber(topic, Message)
                 callbacks = set()
+                sub = self.reader(topic, Message, callbacks)
                 self.topics[topic] = sub, callbacks
                 self.types[topic] = kind
-                def dispatch(message):
-                    with self.lock:
-                        listeners = tuple(callbacks)
-                    for listener in listeners:
-                        try:
-                            listener(message)
-                        except Exception:
-                            pass  # one observation cannot break another or safety
-                try:
-                    sub.Init(dispatch, 0)
-                except BaseException:
-                    self.topics.pop(topic, None)
-                    self.types.pop(topic, None)
-                    sub.Close()
-                    raise
             self.topics[topic][1].add(callback)
         return Handle(self, topic, callback)
+
+    def reader(self, topic, message_type, callbacks):
+        from unitree_sdk2py.core.channel import ChannelSubscriber
+        sub = ChannelSubscriber(topic, message_type)
+        sub.message_type = message_type
+        def dispatch(message):
+            with self.lock:
+                listeners = tuple(callbacks)
+            for listener in listeners:
+                try:
+                    listener(message)
+                except Exception:
+                    pass  # one observation cannot break another or safety
+        try:
+            sub.Init(dispatch, 0)
+        except BaseException:
+            sub.Close()
+            raise
+        return sub
+
+    def reopen(self, topic):
+        """조용히 멎은 DDS 읽기 하나를 새로 연다 (같은 콜백들). 옛 읽기는 막혀 있어도 기다리지 않게 다른 스레드에서 닫는다."""
+        with self.lock:
+            entry = self.topics.get(topic)
+            if not entry:
+                return False
+            old, callbacks = entry
+            self.topics[topic] = self.reader(topic, old.message_type, callbacks), callbacks
+        threading.Thread(target=old.Close, daemon=True, name='cloud-bus-close').start()
+        return True
 
     def remove(self, topic, callback):
         sub = None
