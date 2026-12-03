@@ -316,6 +316,11 @@
           "title": "Frame",
           "type": "string"
         },
+        "goal_auth": {
+          "default": false,
+          "title": "Goal Auth",
+          "type": "boolean"
+        },
         "goal_id": {
           "format": "uuid",
           "title": "Goal Id",
@@ -406,6 +411,48 @@
         "lease_id"
       ],
       "title": "AgentGoal",
+      "type": "object"
+    },
+    "AgentGoalAuth": {
+      "additionalProperties": false,
+      "description": "서버 -> 에이전트: 목표 주행 맥박 (12/04 · Codex 3차). 에이전트 인증 · 쥔 화면 권한 · 현장 승인이 신선할 때만\n최종 송신 직전에 확인해 보낸다. ttl_ms = 그 순간 남은 유효 시간 (최대 500), seq = 연결마다 늘어나는 순번 (묵은 것 버림).",
+      "properties": {
+        "goal_id": {
+          "format": "uuid",
+          "title": "Goal Id",
+          "type": "string"
+        },
+        "seq": {
+          "minimum": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "t": {
+          "const": "goal.auth",
+          "default": "goal.auth",
+          "title": "T",
+          "type": "string"
+        },
+        "t_server": {
+          "format": "date-time",
+          "title": "T Server",
+          "type": "string"
+        },
+        "ttl_ms": {
+          "maximum": 500,
+          "minimum": 0,
+          "title": "Ttl Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "t",
+        "goal_id",
+        "seq",
+        "ttl_ms",
+        "t_server"
+      ],
+      "title": "AgentGoalAuth",
       "type": "object"
     },
     "AgentGoalCancel": {
@@ -1674,6 +1721,7 @@
       "field_approval": "#/$defs/AgentFieldApproval",
       "gait": "#/$defs/AgentGait",
       "goal": "#/$defs/AgentGoal",
+      "goal.auth": "#/$defs/AgentGoalAuth",
       "goal.cancel": "#/$defs/AgentGoalCancel",
       "lease": "#/$defs/AgentLease",
       "limits": "#/$defs/AgentLimits",
@@ -1760,6 +1808,9 @@
     },
     {
       "$ref": "#/$defs/AgentGoalCancel"
+    },
+    {
+      "$ref": "#/$defs/AgentGoalAuth"
     }
   ]
 }
