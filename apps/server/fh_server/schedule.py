@@ -418,6 +418,7 @@ def install(app, DB, Identity, fail):
             # (8830 K-15 순찰 13/13 이동 중 「점검 중」). 실행이 끝나면 다음 읽기에서 바로 그 칸이 보인다.
             is_running = getattr(app.state.scheduler, 'running', None)
             finished = lambda r: r.kind == 'CONFIRMED' and r.run_state in ('DONE', 'FAILED', 'SKIPPED', 'MISSED')
+            covers = lambda r: r.start_at <= start < r.end_at
             running = {r.id for r in robots if is_running is not None and is_running(str(r.id))}
             for row in rows:  # 끝이 가장 늦은 칸이 남는다
                 if row.robot_id in running and row.kind in ('BATTERY_SWAP', 'MAINTENANCE'):
@@ -425,6 +426,9 @@ def install(app, DB, Identity, fail):
                 current = busy.get(row.robot_id)
                 if current is not None and finished(row) and not finished(current[0]):
                     continue  # 끝난 순찰 칸은 다른 칸 (실행 뒤로 미뤄 지금 연 충전 · 점검 칸 등) 을 덮지 않는다
+                if (current is not None and current[0].kind == 'MAINTENANCE' and row.kind == 'BATTERY_SWAP'
+                        and covers(current[0]) and not covers(row)):
+                    continue  # 지금 걸린 점검이 이어지는 충전보다 먼저 (다시 연 점검 뒤 충전, Codex SLOT 2 차 · 점검 우선)
                 busy[row.robot_id] = (row, names[row.id])
         places = floor_labels(db, user.org_id, {s.location.floor_id for s in summaries.values()
                                                 if s.location and s.location.floor_id})
