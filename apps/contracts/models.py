@@ -786,6 +786,9 @@ class Event(Contract):
 class EventList(Contract):
     items: list[Event]
     next_cursor: str | None
+    total: Annotated[int, Field(ge=0)] | None = Field(
+        default=None, exclude_if=lambda v: v is None,
+        description='첫 쪽(cursor 없음)에만: 이 필터에 맞는 사건 전체 수. 다음 쪽은 없음')
 
 
 DecimalID = Annotated[str, Field(pattern=r'^[1-9][0-9]{0,18}$')]

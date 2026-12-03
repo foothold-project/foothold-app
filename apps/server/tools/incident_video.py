@@ -22,8 +22,10 @@ PLAIN_WORLD = b'''<mujoco><asset><texture name="fh_grid" type="2d" builtin="chec
  width="512" height="512" mark="edge" markrgb=".42 .45 .46"/><material name="fh_floor" texture="fh_grid" texrepeat="40 40"/>
 </asset><worldbody><light pos="0 0 6" dir="0 0 -1" directional="true"/>
 <geom name="fh_floor" type="plane" size="60 60 .1" material="fh_floor"/></worldbody></mujoco>'''
-# Go2 front camera: on the head, looking forward and a little down (camera -z = body +x, 12 degrees down)
-FRONT = b'<camera name="fh_front" pos="0.34 0 0.045" xyaxes="0 -1 0 0.208 0 0.978" fovy="72"/>'
+# Go2 front camera: on the head, looking forward and a little down (camera -z = body +x). Same height, vertical field of
+# view and pitch as the robot tab front camera panel (web simcam-scene CAM_H 0.36 m standing · CAM_FOV 62 · CAM_PITCH 0.08 rad,
+# 조정 12/03 18:48 ⑤): base stands about 0.31 m, so the lens sits 0.05 m above it
+FRONT = b'<camera name="fh_front" pos="0.34 0 0.05" xyaxes="0 -1 0 0.0799 0 0.9968" fovy="62"/>'
 # open roofs and far ends read as a dim sky instead of black (a map that brings its own skybox keeps it)
 SKY = '<asset><texture name="fh_sky" type="skybox" builtin="gradient" rgb1=".46 .5 .54" rgb2=".16 .18 .2" width="256" height="256"/></asset>'
 # The ui1-patrol-* site worlds are boxes drawn from the occupancy grid with one flat grey and no textures (조정 12/03 18:00 ⑦:
