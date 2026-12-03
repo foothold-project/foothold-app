@@ -109,6 +109,13 @@ def joint_sample(msg):
     return [info.joints.positions[names.index(n)] for n in JOINT_NAMES], list(info.quaternion.wxyz)
 
 
+def joint_temps(msg):
+    """12 joint temperatures (°C or None, SDK motor order = JOINT_NAMES) of a state, or None when not reported."""
+    temperature = getattr(msg.robot_info, 'temperature', None)
+    joints = getattr(temperature, 'joints', None)
+    return list(joints) if joints is not None and len(joints) == 12 else None
+
+
 def uniform(samples, start, end, rate=JOINT_RATE_HZ):
     """Joint samples at a fixed rate from start to end: each tick takes the latest sample at or before it
     (the renderer and the replay share one clock). Ticks before the first sample are dropped."""
@@ -146,7 +153,7 @@ def render_joints(render, ffmpeg, world, frames, directory):
     python, sim_src = render
     video = Path(directory) / 'render.mp4'
     job = dict(world=world, joint_names=JOINT_NAMES, rate_hz=JOINT_RATE_HZ,
-               frames=[[0, q, xyz, wxyz] for _, q, xyz, wxyz, _ in frames])
+               frames=[[0, q, xyz, wxyz] for _, q, xyz, wxyz, *_ in frames])
     env = {**os.environ, 'FH_SIM_SRC': sim_src, 'FH_FFMPEG': ffmpeg, 'MUJOCO_GL': os.environ.get('MUJOCO_GL', 'egl')}
     subprocess.run([python, str(RENDERER), str(video)], input=json.dumps(job), text=True, env=env,
                    capture_output=True, check=True, timeout=240)
@@ -208,7 +215,7 @@ def write_clip(factory, root, ffmpeg, render, item, camera, joints):
             retain_joints(root, ev, C.JointLogReplay(
                 event_id=str(ev.id), robot_id=ev.robot_id, start_at=base, joint_names=JOINT_NAMES,
                 rate_hz=JOINT_RATE_HZ, frames=[C.JointLogFrame(t=round((at - base).total_seconds(), 3), q=q,
-                    base=C.JointLogBase(xyz=xyz, wxyz=wxyz), gait=gait) for at, q, xyz, wxyz, gait in frames]))
+                    base=C.JointLogBase(xyz=xyz, wxyz=wxyz), gait=gait, temps=temps) for at, q, xyz, wxyz, gait, temps in frames]))
         directory_out = retained_dir(root, ev)
         poster(ffmpeg, directory_out / 'clip.mp4', directory_out)
         try:
@@ -320,7 +327,7 @@ class IncidentRecorder:
         else:
             xyz = [0., 0., SIM_BASE_Z]
         gait = msg.gait.gait if msg.gait is not None else None
-        buffer.append((at, sample[0], xyz, sample[1], gait))
+        buffer.append((at, sample[0], xyz, sample[1], gait, joint_temps(msg)))
         if info.fallen is False and msg.posture is not None and msg.posture.state == 'STANDING':
             self.standing(rid, at)
 

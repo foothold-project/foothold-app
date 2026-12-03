@@ -77,7 +77,8 @@ def test_live_event_commit_keeps_video_joints_and_poster(maps, seeded, monkeypat
 
     def state(q, at):
         info = SimpleNamespace(joints=SimpleNamespace(names=list(reversed(I.JOINT_NAMES)), positions=[q] * 12),
-                               quaternion=SimpleNamespace(wxyz=[1, 0, 0, 0]), position=None, fallen=False)
+                               quaternion=SimpleNamespace(wxyz=[1, 0, 0, 0]), position=None, fallen=False,
+                               temperature=SimpleNamespace(joints=[40 + j for j in range(11)] + [None]))
         return SimpleNamespace(robot_info=info, pose=SimpleNamespace(x=1., y=2.), gait=SimpleNamespace(gait='start'),
                                speed=.4, posture=None), at
 
@@ -117,6 +118,7 @@ def test_live_event_commit_keeps_video_joints_and_poster(maps, seeded, monkeypat
     joints = http.get(f'{base}/events/{ids["warn"]}/joint-log', headers=headers).json()
     assert joints['rate_hz'] == 10 and joints['joint_names'] == I.JOINT_NAMES
     assert joints['frames'][0]['t'] == 0 and abs(joints['frames'][1]['t'] - .1) < 1e-6
+    assert joints['frames'][0]['temps'] == [40 + j for j in range(11)] + [None]   # 그때 관절 온도 (조정 12/03 17:22)
     detail = http.get(f'{P}/events/{ids["warn"]}', headers=headers).json()
     assert detail['data']['retained_video']['source'] == source
     assert detail['data']['scene'] == dict(gait='start', position_m=[1., 2.], floor_id=None, floor_name=None,

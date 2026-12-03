@@ -915,6 +915,9 @@ class JointLogFrame(Contract):
     base: JointLogBase
     gait: Annotated[str, Field(min_length=1, max_length=32)] | None = Field(
         description='걷기 모드 이름 (classic · sport · start · ame2 등, 열린 문자열). 모르면 null')
+    temps: list[Go2TemperatureReading] | None = Field(
+        default=None, min_length=12, max_length=12, exclude_if=lambda v: v is None,
+        description='그때 관절 온도 °C, joint_names 순서 (재지 못한 관절은 null). 온도를 받지 못한 기록은 없음')
 
 
 class JointLogReplay(Contract):

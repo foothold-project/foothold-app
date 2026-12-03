@@ -1,7 +1,7 @@
 """Go2 X 실기 넘어짐 · 뒤집힘 기록을 앱 기록 탭 사건으로 넣는다 (팀장 12/03 15:54 「실제 관절 기록으로 임무 중 사건」).
 
 입력 = 묶음 폴더 (Jetson 기록에서 만든 out/<key>/bundle.json · clip.mp4 · poster.jpg) 와 현장 배정 표 (assign.json).
-- 관절 · 몸 자세 · 시각은 Jetson 기록 그대로 (bundle 의 frames · at). 사건 시각 = 실기 기록의 사건 시각.
+- 관절 · 몸 자세 · 관절 온도 · 시각은 Jetson 기록 그대로 (bundle 의 frames · at). 사건 시각 = 실기 기록의 사건 시각.
 - 현장 (지도 층 · 시나리오 · 지점) 만 배정한 것. data.real_trace.site_assigned 와 data.scene.assigned 에 그렇게 적는다.
 - 사건 행: 넘어짐 = ROBOT_FALL_OBSERVED (ERROR, 실시간 넘어짐과 같은 코드) · 걷기 모드 전환 = MODE_CHANGED
   (INFO · 클립 없음 · 그때 값과 장면 그림 한 장, 실시간 로봇 쪽 전환과 같은 모양). 알림은 보내지 않는다 (지난 일).
@@ -60,7 +60,7 @@ def plan(bundle, site):
 
 
 def joint_log(bundle, event, start, site):
-    frames = [C.JointLogFrame(t=f['t'], q=f['q'], gait=bundle['gait'],
+    frames = [C.JointLogFrame(t=f['t'], q=f['q'], gait=bundle['gait'], temps=f.get('temps'),
                               base=C.JointLogBase(xyz=[site['x'] + f['base']['xyz'][0], site['y'] + f['base']['xyz'][1],
                                                        f['base']['xyz'][2]], wxyz=f['base']['wxyz']))
               for f in bundle['frames']]
