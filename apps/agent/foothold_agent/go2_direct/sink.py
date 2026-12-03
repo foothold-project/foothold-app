@@ -384,6 +384,11 @@ class Go2Sink:
                 return 'START 로 바꾸는 중이라 화면 조종은 멈춰 있습니다'
             if active:
                 if self.remote.state_active():
+                    # 엎드려 쉬는 1001 은 손 리모컨이 아니다 (Go2 X 12/03 22:52~23:05: 막대 0 인데 웹이 「리모컨으로 조종 중」).
+                    # 움직임은 그대로 막고, 막대 · 키를 쥐면 (snapshot include_state=False) 리모컨 줄로 돌아간다.
+                    if (self.remote.snapshot(include_state=False)[0] is not True
+                            and self._posture_sample().get('state') == 'LYING'):
+                        return '엎드린 자세라 화면 조종은 멈춰 있습니다 (일어서기로 시작)'
                     return '리모컨 동작 중이라 화면 조종은 멈춰 있습니다'
                 return '리모컨으로 조종 중이라 화면 조종은 멈춰 있습니다'
             if self._wait_operator_neutral:
