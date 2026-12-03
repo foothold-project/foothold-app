@@ -33,7 +33,7 @@ from sqlalchemy.exc import DBAPIError, DataError, IntegrityError, StatementError
 from apps.contracts import models as C
 from .leases import Actor, Arbiter, Effect, LeaseError, Transfer, period_seconds
 from .inventory import InventoryWriter
-from .robots import battery_blocks_run, latch_reason, live_state, phone_relay, presented_location, screen_metrics
+from .robots import battery_blocks_run, field_gate_reason, latch_reason, live_state, phone_relay, presented_location, screen_metrics
 from .ui1_factory import WORLD as FACTORY_WORLD, registered_yards
 from .event_messages import render, CATEGORIES, AGENT_CODES
 from .approvals import close_lease_request, open_lease_request, record_lease_decision
@@ -2471,7 +2471,10 @@ class Realtime:
             metrics=screen_metrics(state.get('metrics'), link_rtt_ms),
             latched=state.get('latched'), safety_reason=state.get('safety_reason'),
             latch_reason=state.get('latch_reason'),
-            field_gate=state.get('field_gate'), stop_applied=stop_applied, unlock_refused=state.get('unlock_refused'), stop_gen=state.get('stop_gen'),
+            field_gate=state.get('field_gate'), field_gate_reason=state.get('field_gate_reason'),
+            body_age_s=(round(state['body_age_s'] + max(0., self.clock() - peer.state_received_at), 1)
+                        if online and state.get('body_age_s') is not None else None),
+            stop_applied=stop_applied, unlock_refused=state.get('unlock_refused'), stop_gen=state.get('stop_gen'),
             applied=state.get('applied')).model_dump(mode='json')
 
     @staticmethod
@@ -3784,6 +3787,8 @@ class Realtime:
         peer.state['metrics'] = data.get('metrics')  # D6 보기 전용 · 관문은 읽지 않는다
         # Display only: the latch decision is the agent's latched bit, not this name.
         peer.state['latch_reason'] = latch_reason(msg.latch_cause) if msg.latched else None
+        peer.state['field_gate_reason'] = field_gate_reason(msg.field_gate, msg.field_gate_cause)
+        peer.state['body_age_s'] = msg.body_age_s
         peer.state['battery'] = C.Battery(soc=msg.battery.soc, updated_at=now(), minutes_left=msg.battery.minutes_left).model_dump(mode='json') if msg.battery.soc is not None else None
         pose = data['pose']
         context = pose.get('floor_context')

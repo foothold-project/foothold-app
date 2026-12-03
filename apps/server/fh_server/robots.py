@@ -53,6 +53,24 @@ def mac_placeholder_serial(serial):
             and '4294901760' <= serial[:10] <= '4294967295')
 
 
+# Agent gate cause name (agent setup/runtime.py Gate.closed_cause) -> FieldGateReason. Display only.
+FIELD_GATE_REASONS = {
+    **_names('BODY_LINK', 'identity_unavailable identity_check_failed identity_check_delayed activation_feedback_lost'),
+    **_names('IDENTITY', 'identity_changed identity_unconfirmed feedback_identity_conflict'),
+    **_names('APPROVAL_OFF', 'approval_missing approval_revoked'),
+    **_names('APPROVAL_EXPIRED', 'approval_expired'),
+    **_names('APPROVAL_PENDING', 'activation_pending approval_replaced'),
+    **_names('PREFLIGHT', 'preflight_unavailable'),
+    **_names('NIC', 'nic_mismatch nic_check_failed nic_check_delayed'),
+    **_names('SESSION', 'connection_changed link_lost transport_closed approval_connection shutdown runtime_exit'),
+}
+
+
+def field_gate_reason(gate, cause):
+    """Fold the agent's gate cause name while CLOSED; unknown names are OTHER, open or none is null."""
+    return None if gate != 'CLOSED' or cause is None else FIELD_GATE_REASONS.get(cause, 'OTHER')
+
+
 def latch_reason(cause):
     """Fold the agent's validated lock cause name; unknown names are OTHER, none is null."""
     return None if cause is None else LATCH_REASONS.get(cause, 'OTHER')
@@ -317,6 +335,7 @@ def robot_objects(db, robots, user, realtime, session=None):
             connection=('ONLINE' if online else 'OFFLINE') if full else 'UNKNOWN', status=state.get('status'),
             status_since=state.get('status_since') if full else None,
             latch_reason=state.get('latch_reason') if full else None,
+            field_gate_reason=state.get('field_gate_reason') if full else None,
             battery=state.get('battery'),
             location=presented_location(realtime, str(robot.id), state.get('location')), lease=lease,
             lease_actions=realtime.arbiter.lease_actions(str(robot.id), str(user.id),
