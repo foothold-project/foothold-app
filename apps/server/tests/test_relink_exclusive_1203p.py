@@ -177,6 +177,16 @@ def test_standby_takes_over_when_the_original_does_not_resume_in_a_minute(demo, 
             assert data['reason'] == 'LINK_LOST' and robot == seeded['robots']['mine']
             resumes = [f for f in a.seen if f.get('t') == 'run.control' and f.get('op') == 'resume']
             assert len(resumes) == (1 if case == 'resume_lost' else 0)
+            # Codex 1203p 4 차: 대기조 출발과 같은 틱에 원본 RUN 조종권을 거뒀다 (lease null 다음 stop). 인계 전에 보낸
+            # resume 이 늦게 닿아도 에이전트에는 그 lease 가 없다 (에이전트 시험 test_run_relay ... [revoked])
+            assert rt.arbiter.robot(mine).holder is None and rt.arbiter.robot(mine).transfer is None
+            if case == 'resume_lost':
+                after = a.seen[a.seen.index(resumes[0]) + 1:]
+                nulls = [i for i, f in enumerate(after) if f.get('t') == 'lease' and f.get('lease_id') is None]
+                stops = [i for i, f in enumerate(after) if f.get('t') == 'stop']
+                assert nulls and stops and nulls[0] < stops[-1], after
+                assert after[nulls[0]].get('cause') == 'run_paused'
+                assert mine not in rt.scheduled_runs
         # 원본이 그 뒤에 다시 붙어도 넘어간 실행을 잡지 않는다 (RUN 조종권 · resume 0)
         with agent_ws(client, seeded, 'mine') as wa:
             wa.send_json(dict(hello(), latched=False, run=paused))
