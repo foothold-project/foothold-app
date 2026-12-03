@@ -21,6 +21,7 @@
 import argparse
 import hashlib
 import json
+import uuid
 import math
 import os
 import sys
@@ -361,6 +362,13 @@ def set_crews(api, robots, maps, exclude, ledger):
         ledger.setdefault('crews', []).append(dict(robot_id=r['id'], robot=name, previous=r.get('shift_crew'), new=crew))
 
 
+def same_slot(s, robot_ids, sid, sv, start, end):
+    """GET /schedule 칸이 계획한 v3 칸과 로봇 · 시나리오 · 판 · 시작 · 끝까지 같은가."""
+    return (str(s.get('robot_id')) in robot_ids and str(s.get('scenario_id')) == str(sid)
+            and s.get('scenario_version') == sv and datetime.fromisoformat(s['start']) == start
+            and datetime.fromisoformat(s['end']) == end)
+
+
 def register(args):
     plan = json.load(open(args.plan, encoding='utf-8'))
     apply_alerts(plan, args.alert)
@@ -375,7 +383,8 @@ def register(args):
             with open(args.ledger, 'w', encoding='utf-8') as f:
                 json.dump(ledger, f, ensure_ascii=False, indent=1)
     print(json.dumps(dict(created=len(ledger['created']), updated=len(ledger['updated']), charge=len(ledger['charge']),
-                          assignments=len(ledger['assignments']), slots=len(ledger['slots']), conflicts=len(ledger['conflicts']),
+                          assignments=len(ledger['assignments']), slots=len(ledger['slots']),
+                          marked=len(ledger.get('marked', [])), conflicts=len(ledger['conflicts']),
                           spread=len(ledger.get('spread', [])), crews=len(ledger['crews']), held=len(ledger.get('held', [])),
                           dropped=len(ledger.get('dropped', [])), drills=len(ledger.get('drills', [])),
                           by_robot=ledger.get('by_robot'),
@@ -457,11 +466,11 @@ def _register(api, args, plan, ledger):
         day0 = date.fromisoformat(args.day)
         if not args.single_crew:   # 표지만: 칸 · 주행 없음 (30 일 예행이 같은 모양으로 돈다)
             ledger['drills'] = drills(day0, tz)
-        existing = set()
+        existing, made = {}, set()   # memo -> 그 메모의 칸들 · 이번에 만든 메모
         for d in (day0, day0 + timedelta(days=1)):
             for s in api.call('GET', '/api/v1/schedule', params=dict(day=d.isoformat(), tz=args.tz))['slots']:
-                if s.get('memo', '').startswith(TAG):
-                    existing.add(s['memo'])
+                if s.get('memo', '').startswith(TAG) and s['id'] not in {x['id'] for x in existing.get(s['memo'], [])}:
+                    existing.setdefault(s['memo'], []).append(s)
         crews = {c: [r for r in m['runs'] if crew_for(r['start']) == c] for c in maps}
         spread, todo = {}, []
         if args.single_crew:   # 예전 한 조: 설계 시각 그대로, F8 만 나눠 담음
@@ -477,10 +486,7 @@ def _register(api, args, plan, ledger):
                     for r in dropped)
         for run, name, at in todo:
             memo = f"{TAG} {run['mission']} {at}" + (f' {name}' if name else '')
-            if memo in existing:          # 이미 넣은 칸: 배정도 만들지 않는다
-                continue
-            if not args.single_crew and held(at, times, args.hold_min):
-                ledger.setdefault('held', []).append(memo)   # 교대 전 보류: 칸을 만들지 않는다 (창 밖이면 생기지 않음)
+            if memo in made:
                 continue
             if name is not None:
                 cands = [robots[name]] if name in robots else []
@@ -491,16 +497,49 @@ def _register(api, args, plan, ledger):
                 robot_map = maps[crew_for(run['start'])]
                 designs = spread.get(id(run), [run['robot']])
                 cands = [robots[robot_map[x]] for x in designs if robot_map.get(x) in robots]
-            if not cands:
-                if id(run) in spread:
-                    ledger['skipped'].append(dict(map=m['key'], why=f'{memo} ({run["robot"]}) 를 담을 빈 로봇 없음'))
-                continue
             sid, sv = scen[run['mission']]
             hh, mm = map(int, at.split(':'))
             # 운영일 = 주간 시작 (07:00) 부터 다음 날 주간 시작 전 (정본). 예전 한 조는 06:00 기준 그대로.
             d = day0 + timedelta(days=1 if (hh < 6 if args.single_crew else at < times[0]) else 0)
             start = datetime(d.year, d.month, d.day, hh, mm, tzinfo=tz)
             end = start + timedelta(minutes=math.ceil(run['dur_min']))
+            # 이미 넣은 칸은 메모만이 아니라 계획 값 (로봇 · 시나리오 · 판 · 시작 · 끝) 이 모두 같은 칸만 (12/03 5 차 반려 3):
+            # 메모가 같은 일반 일정은 v3 칸이 아니다. 그 칸에 표지를 붙이지도, 그 칸 때문에 계획 칸을 건너뛰지도 않는다.
+            mine = [s for s in existing.get(memo, []) if same_slot(s, {str(r['id']) for r in cands}, sid, sv, start, end)]
+            if mine:          # 이미 넣은 칸: 배정도 만들지 않는다
+                # 이주 전에 만든 칸 (duty false) 은 관리자 전용 표지 길로 제자리에서 근무조 순찰로 고친다 (12/03 4 차 반려 d).
+                # 서버가 조건 (조 있는 시뮬 · 시나리오 · 배정 · 시작 전) 을 다시 보고, 이미 true 면 바꾸지 않는다.
+                s0 = mine[0]
+                # 이미 true 인 칸은 보내지 않는다 (6 차 반려 2): 응답을 잃으면 mark_pending 롤백이 원래 true 를 false 로 바꾼다.
+                if (not args.single_crew and s0.get('kind') == 'CONFIRMED' and s0.get('run_state') is None
+                        and s0.get('assignment_id')
+                        and (api.call('GET', f'/api/v1/schedule/duty-slots/{s0["id"]}/duty') or {}).get('duty') is False):
+                    # 보내기 전에 ledger 에 적는다: 서버가 바꾸고 응답만 잃어도 되돌릴 수 있게 (12/03 5 차 반려 4)
+                    pending = ledger.setdefault('mark_pending', [])
+                    pending.append(s0['id'])
+                    # 요청 id 를 같이 적는다: 롤백은 이 요청이 바꾼 표지만 되돌린다 (그 사이 다른 관리자의 변경은 두기, 7 차 반려 2)
+                    req = ledger.setdefault('mark_requests', {})[s0['id']] = str(uuid.uuid4())
+                    try:
+                        out = api.call('POST', f'/api/v1/schedule/duty-slots/{s0["id"]}/duty',
+                                       dict(duty=True, request_id=req), write=True)
+                    except ApiError as e:
+                        if e.status not in (409, 422):
+                            raise
+                        pending.remove(s0['id'])
+                        ledger.setdefault('mark_refused', []).append(dict(memo=memo, code=e.code))
+                        continue
+                    if out is not None or args.dry_run:
+                        pending.remove(s0['id'])
+                    if out and out.get('changed'):
+                        ledger.setdefault('marked', []).append(out['id'])
+                continue
+            if not args.single_crew and held(at, times, args.hold_min):
+                ledger.setdefault('held', []).append(memo)   # 교대 전 보류: 칸을 만들지 않는다 (창 밖이면 생기지 않음)
+                continue
+            if not cands:
+                if id(run) in spread:
+                    ledger['skipped'].append(dict(map=m['key'], why=f'{memo} ({run["robot"]}) 를 담을 빈 로봇 없음'))
+                continue
             for i, r in enumerate(cands):
                 akey = (r['id'], sid, sv)
                 if akey not in assigned:
@@ -509,7 +548,8 @@ def _register(api, args, plan, ledger):
                     assigned[akey] = out or dict(id=f'dry-assign-{len(assigned)}')
                     ledger['assignments'].append(out['id'] if out else 'dry')
                 try:
-                    out = api.call('POST', '/api/v1/schedule/slots', dict(robot_id=r['id'], scenario_id=sid, scenario_version=sv,
+                    # 근무조 순찰 칸: 관리자 전용 근무조 길 (서버가 duty 표지를 둔다 · 12/03 재검토 1)
+                    out = api.call('POST', '/api/v1/schedule/duty-slots', dict(robot_id=r['id'], scenario_id=sid, scenario_version=sv,
                                    gait='start', start=start.isoformat(), end=end.isoformat(), kind='CONFIRMED',
                                    assignment_id=assigned[akey]['id'], memo=memo), write=True)
                 except ApiError as e:
@@ -524,7 +564,7 @@ def _register(api, args, plan, ledger):
                 by[r['name']] = by.get(r['name'], 0) + 1
                 if id(run) in spread:
                     ledger.setdefault('spread', []).append(dict(memo=memo, design=run['robot'], robot=r['name']))
-                existing.add(memo)
+                made.add(memo)
                 break
     ledger['summary'] = summary
 
@@ -552,6 +592,13 @@ def rollback(args):
             return False
     for sid in ledger['slots']:
         done['slots'] += gone(lambda: api.call('DELETE', f'/api/v1/schedule/slots/{sid}', write=True))
+    done['unmarked'] = 0
+    for sid in ledger.get('marked', []) + ledger.get('mark_pending', []):   # 제자리에서 근무조로 고친 칸은 표지만 되돌린다 (응답 잃은 것 포함)
+        body = dict(duty=False, **({'undo': ledger['mark_requests'][sid]} if sid in ledger.get('mark_requests', {}) else {}))
+        res = {}
+        ok = gone(lambda: res.update(out=api.call('POST', f'/api/v1/schedule/duty-slots/{sid}/duty', body, write=True)))
+        # 실제로 바꾼 것만 센다: 다른 관리자의 표지를 두면 서버가 changed false (8 차 지적)
+        done['unmarked'] += bool(ok and (res.get('out') or {}).get('changed', True))
     for aid in ledger['assignments']:
         done['assignments'] += gone(lambda: api.call('DELETE', f'/api/v1/assignments/{aid}', write=True))
     for c in reversed(ledger.get('crews', [])):

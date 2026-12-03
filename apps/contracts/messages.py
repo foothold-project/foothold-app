@@ -103,6 +103,7 @@ EVENT_MESSAGE_PARAMS = {
     'ASSIGNMENT_CREATED': ('time', 'number', 'number_text', 'person', 'robot', 'scenario'),
     'ASSIGNMENT_REMOVED': ('time', 'number', 'number_text', 'person', 'robot', 'scenario'),
     'SCHEDULE_SLOT_CREATED': ('time', 'person', 'robot'),
+    'SCHEDULE_DUTY_SLOT_CREATED': ('time', 'person', 'robot'),
     'SCHEDULE_SLOT_UPDATED': ('time', 'person', 'robot'),
     'SCHEDULE_SLOT_DELETED': ('time', 'person', 'robot'),
     'SCHEDULE_RUN_STARTED': ('time', 'person', 'robot'),
@@ -119,6 +120,8 @@ EVENT_MESSAGE_PARAMS = {
     'SHIFT_SUBSTITUTED': ('time', 'action', 'reason', 'robot'),
     'SHIFT_SUBSTITUTE_FAILED': ('time', 'reason', 'robot'),
     'SHIFT_SUBSTITUTE_NONE': ('time', 'reason', 'robot'),
+    'SHIFT_SENT_HOME': ('time', 'reason', 'robot'),  # 서버가 남김: 근무조 실행이 배터리 낮음이라 충전 자리로 돌려보냄
+    'SHIFT_CHARGE_STARTED': ('time', 'reason', 'robot'),  # 서버가 남김: 쉬는 조 로봇이 배터리 낮아 충전 칸을 시작함
     'SIM_ROBOT_START_STALE': ('time', 'compensation', 'person'),
     'SIM_ROBOT_START_REJECTED': ('time', 'person'),
     'SIM_ROBOT_REMOVE_STALE': ('time', 'person'),
@@ -239,6 +242,7 @@ EVENT_MESSAGE_PARAMS = {
     'RUN_CONFIRMATION_REQUESTED': ('time', 'robot'),
     'RUN_GAS_ALERT': ('time', 'robot', 'reason'),  # 가스 측정 (상위 · 가상 값) 주의 · 위험. reason = 「폐수 처리 황화수소 30 초 평균 5.7 ppm 주의」 꼴
     'RUN_CONFIRMATION_ANSWERED': ('time', 'person', 'robot'),
+    'RUN_CONFIRMATION_UNANSWERED': ('time', 'robot'),  # 서버가 남김: 근무조 실행의 운영자 확인 120 초 무응답 (승인 아님)
     'RUN_SERVER_CMD_IGNORED': ('time', 'robot'),
     'VOICE_COMMAND': ('time', 'robot', 'reason'),  # A24 로봇 마이크 음성: reason = 무엇 · 까닭 한 줄 (음성으로 전진함 · 들은 말 X / 음성 못 알아들음 · 들은 말 X / 음성 명령 거절 · 까닭), 틀 '{robot} {reason}'
     'VOICE_SOURCE': ('time', 'robot', 'reason'),  # A25 소리 길: 본체 마이크 · 스피커 / 못 쓰면 까닭 · 앱 소리로

@@ -38,8 +38,11 @@ export function stops(evs: Ev[]): Stop[] {
 export const result = (r?: Stop['results']) => {
   if (!r) return '결과 기록 없음';
   if (r.mode !== 'EXECUTED') return '표시만 · 실행 단계 없음';
-  const all = r.steps ?? [], bad = all.filter((x) => x.status === 'FAILED');
-  return bad.length ? `단계 ${all.length} 개 중 ${bad.length} 개 실패 · ${bad[0].failure_reason || bad[0].failure_code || '까닭 없음'}` : `단계 ${all.length} 개 마침`;
+  // 근무조 순찰의 「운영자 확인 없음」 (CONFIRM_UNANSWERED) 은 실패가 아니라 다음 할 일로 간 기록: 따로 센다 (12/03 재검토 4)
+  const all = r.steps ?? [], quiet = all.filter((x) => x.failure_code === 'CONFIRM_UNANSWERED'),
+    bad = all.filter((x) => x.status === 'FAILED' && x.failure_code !== 'CONFIRM_UNANSWERED');
+  const head = bad.length ? `단계 ${all.length} 개 중 ${bad.length} 개 실패 · ${bad[0].failure_reason || bad[0].failure_code || '까닭 없음'}` : `단계 ${all.length} 개 마침`;
+  return quiet.length ? `${head} · 운영자 확인 없음 ${quiet.length} 개` : head;
 };
 
 /** 한 실행의 머리(GET /runs/{id}/history) · 사건(GET /events?run_id) 받기 · 다시 받기 */

@@ -8,7 +8,7 @@ from typing import Annotated
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import Query
+from fastapi import Body, Query
 from sqlalchemy import select
 from apps.contracts import models as C
 from . import idempotency
@@ -56,9 +56,9 @@ def require_not_run(row, fail):
         fail(409, 'SCHEDULE_SLOT_RUN', '예약 실행이 이미 걸린 일정은 바꾸거나 지울 수 없습니다.')
 
 
-def record(db, user, row, code):
+def record(db, user, row, code, **extra):
     db.add(render(db, Event(org_id=user.org_id, category='RUN', code=code, user_id=user.id,
-        robot_id=row.robot_id, data={'slot_id': str(row.id), 'kind': row.kind,
+        robot_id=row.robot_id, data={**extra, 'slot_id': str(row.id), 'kind': row.kind,
             'start': row.start_at.astimezone(timezone.utc).isoformat(),
             'end': row.end_at.astimezone(timezone.utc).isoformat(),
             'scenario_id': str(row.scenario_id) if row.scenario_id else None,
@@ -223,8 +223,78 @@ def install(app, DB, Identity, fail):
 
     @app.post('/api/v1/schedule/slots', response_model=C.ScheduleSlot, status_code=201)
     def create(body: C.ScheduleSlotCreate, auth: Identity, db: DB, idempotency_key: idempotency.KeyHeader = None):
+        return add_slot(body, auth[0], db, idempotency_key, duty=False)
+
+    @app.post('/api/v1/schedule/duty-slots', response_model=C.ScheduleSlot, status_code=201)
+    def create_duty(body: C.ScheduleSlotCreate, auth: Identity, db: DB, idempotency_key: idempotency.KeyHeader = None):
+        # 근무조 순찰 칸 (12/03 재검토 1 · 조정 승인): 관리자가 근무조 편성 도구 (register_v3 · duty_fill) 로 일부러 부르는 길.
+        # 이 길로 만든 칸만 schedule_slots.duty 가 참이고, 그 실행만 운영자 확인 무응답을 「확인 없음」 으로 넘긴다.
+        # 메모 · 화면 ID 로는 정해지지 않는다. 실기는 받지 않는다 (무응답 넘기기는 시뮬 순찰 전용).
         user = auth[0]
-        receipt, replay = idempotency.begin(db, user, idempotency_key, 'POST /schedule/slots', body, fail)
+        if user.role != 'ORG_ADMIN':
+            fail(403, 'FORBIDDEN', '근무조 순찰 칸은 관리자만 만들 수 있습니다.')
+        if body.kind != 'CONFIRMED' or body.scenario_id is None or body.assignment_id is None:
+            fail(422, 'VALIDATION', '근무조 순찰 칸은 시나리오와 배정이 있는 확정 칸만 됩니다.')
+        robot = db.scalar(select(Robot).where(Robot.org_id == user.org_id, Robot.id == body.robot_id))
+        if robot is not None and robot.simulation is not True:
+            fail(422, 'DUTY_SIM_ONLY', '근무조 순찰 칸은 시뮬 로봇에만 만들 수 있습니다.')
+        if robot is not None and robot.shift_crew is None:
+            fail(422, 'DUTY_NO_CREW', '근무조가 없는 로봇입니다.')
+        return add_slot(body, user, db, idempotency_key, duty=True)
+
+    @app.get('/api/v1/schedule/duty-slots/{slot_id}/duty')
+    def read_duty(slot_id: UUID, auth: Identity, db: DB):
+        # 표지를 바꾸기 전에 지금 값을 읽는다 (12/03 6 차 반려 2): 편성 도구가 이미 true 인 칸에 표지 요청을 보내지 않게.
+        # 일반 일정 응답 (ScheduleSlot) 에는 duty 를 넣지 않는다 (재검토 1). 표지 길과 같은 관리자 전용.
+        user = auth[0]
+        if user.role != 'ORG_ADMIN':
+            fail(403, 'FORBIDDEN', '근무조 순찰 칸은 관리자만 볼 수 있습니다.')
+        row = find(db, user, slot_id)
+        return dict(id=str(row.id), duty=row.duty)
+
+    @app.post('/api/v1/schedule/duty-slots/{slot_id}/duty')
+    def mark_duty(slot_id: UUID, auth: Identity, db: DB, duty: Annotated[bool, Body(embed=True)] = True,
+                  request_id: Annotated[UUID | None, Body(embed=True)] = None,
+                  undo: Annotated[UUID | None, Body(embed=True)] = None):
+        # request_id: 이 표지 요청의 id (감사 data.request_id 로 남는다). undo: 되돌리기는 그 id 의 요청이 바꾼 표지가
+        # 지금도 마지막 표지 변경일 때만 (12/03 7 차 반려 2: 응답을 잃은 뒤 롤백이 다른 관리자가 켠 표지를 지웠다).
+        # 이미 있는 칸의 근무조 표지 (12/03 4 차 반려 d): 이주 전에 만든 v3 칸 (duty false) 을 편성 도구가 제자리에서
+        # 고친다. 만들기 길과 같은 관리자 전용 · 같은 조건 (조가 있는 시뮬 로봇의 시나리오 · 배정 있는 확정 칸) 이고,
+        # 시작하지 않은 칸만. 메모로 정하지 않는다: 관리자가 칸 id 를 골라 부르는 것이 출처다. duty false 는 되돌리기.
+        user = auth[0]
+        if user.role != 'ORG_ADMIN':
+            fail(403, 'FORBIDDEN', '근무조 순찰 칸은 관리자만 정할 수 있습니다.')
+        original = find(db, user, slot_id)
+        robot = lock_robots(db, user, [original.robot_id], fail, creating=False)[original.robot_id]
+        row = db.scalar(select(ScheduleSlot).where(ScheduleSlot.org_id == user.org_id,
+            ScheduleSlot.id == slot_id).with_for_update().execution_options(populate_existing=True))
+        if row is None or row.robot_id != original.robot_id:
+            fail(409, 'VERSION_CONFLICT', '일정이 바뀌었습니다. 다시 불러오세요.')
+        require_not_run(row, fail)
+        if duty and (row.kind != 'CONFIRMED' or row.scenario_id is None or row.assignment_id is None or row.sim_history):
+            fail(422, 'VALIDATION', '근무조 순찰 칸은 시나리오와 배정이 있는 확정 칸만 됩니다.')
+        if duty and (robot.simulation is not True or robot.shift_crew is None):
+            fail(422, 'DUTY_SIM_ONLY', '근무조 순찰 칸은 근무조가 있는 시뮬 로봇에만 만들 수 있습니다.')
+        if undo is not None:
+            if duty:
+                fail(422, 'VALIDATION', '되돌리기는 duty false 만 됩니다.')
+            last = db.scalar(select(Event).where(Event.org_id == user.org_id, Event.code == 'SCHEDULE_SLOT_UPDATED',
+                Event.data['slot_id'].astext == str(row.id), Event.data.has_key('duty'))
+                .order_by(Event.at.desc(), Event.id.desc()).limit(1))
+            mine = (last is not None and last.data.get('request_id') == str(undo) and last.data.get('duty') is True)
+            if not mine or row.duty is not True:
+                return dict(id=str(row.id), duty=row.duty, changed=False)  # 내가 바꾼 것이 아니거나 이미 다른 변경 뒤
+        changed = row.duty is not duty
+        if changed:
+            row.duty = duty
+            db.flush()
+            record(db, user, row, 'SCHEDULE_SLOT_UPDATED', duty=duty,
+                   **({'request_id': str(request_id)} if request_id is not None else {}))
+        return dict(id=str(row.id), duty=row.duty, changed=changed)
+
+    def add_slot(body, user, db, idempotency_key, *, duty):
+        receipt, replay = idempotency.begin(db, user, idempotency_key,
+                                            'POST /schedule/duty-slots' if duty else 'POST /schedule/slots', body, fail)
         if replay is not None:
             return replay
         if body.scenario_id is not None:
@@ -235,6 +305,8 @@ def install(app, DB, Identity, fail):
                 Assignment.org_id == user.org_id, Assignment.id == body.assignment_id)) is None:
             fail(404, 'NOT_FOUND', '배정을 찾을 수 없습니다.')
         robot = lock_robots(db, user, [body.robot_id], fail, creating=True)[body.robot_id]
+        if duty and (robot.simulation is not True or robot.shift_crew is None):  # 잠근 뒤 다시 (그 사이 바뀐 로봇)
+            fail(422, 'DUTY_SIM_ONLY', '근무조 순찰 칸은 근무조가 있는 시뮬 로봇에만 만들 수 있습니다.')
         # gait 생략이면 로봇 기본 걷기 (로봇 설정, 11/29 D22), 그것도 없으면 START (팀장 12/02 14:52 「기본 운행 모드는 START」).
         # 시나리오 없는 칸 (교체 · 정비) 은 걷지 않으니 비운다.
         # 시뮬은 조직 sim_default_gait 가 그 사이에 든다 (robot_gait).
@@ -244,10 +316,10 @@ def install(app, DB, Identity, fail):
         row = ScheduleSlot(org_id=user.org_id, robot_id=body.robot_id, scenario_id=body.scenario_id,
             scenario_version=body.scenario_version, gait=gait, start_at=body.start, end_at=body.end,
             kind=body.kind, assignment_id=body.assignment_id, memo=body.memo, busy_label=body.busy_label, created_by=user.id,
-            confirmed_by=user.id if body.kind == 'CONFIRMED' else None)
+            confirmed_by=user.id if body.kind == 'CONFIRMED' else None, duty=duty)
         db.add(row)
         db.flush()
-        record(db, user, row, 'SCHEDULE_SLOT_CREATED')
+        record(db, user, row, 'SCHEDULE_DUTY_SLOT_CREATED' if duty else 'SCHEDULE_SLOT_CREATED')
         db.flush()
         return idempotency.finish(receipt, slot_object(row))
 
@@ -284,6 +356,8 @@ def install(app, DB, Identity, fail):
         require_free(db, user.org_id, target, start, end, fail, exclude=row.id)
         if kind != row.kind:  # who confirmed is who pre-pressed unlock (simulation scheduled run)
             row.confirmed_by = user.id if kind == 'CONFIRMED' else None
+        if target != row.robot_id or kind != 'CONFIRMED':
+            row.duty = False  # 다른 로봇 · 다른 종류로 바꾼 칸은 더는 근무조 순찰 칸이 아니다
         row.robot_id, row.start_at, row.end_at, row.kind = target, start, end, kind
         if 'gait' in values:
             row.gait = values['gait']

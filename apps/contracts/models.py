@@ -2646,7 +2646,7 @@ class AgentGait(Contract):
 
 class AgentRunStart(Contract):
     """ScreenRunStart 를 서버가 확인한 뒤 넘긴 꼴. user_id 는 서버가 인증한 요청자."""
-    model_config = ConfigDict(json_schema_extra=optional_response_fields("start_from", "start_reason"))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields("start_from", "start_reason", "unattended"))
     t: Literal['run.start'] = 'run.start'
     request_id: str = Field(min_length=1, max_length=128)
     user_id: UUID
@@ -2661,6 +2661,9 @@ class AgentRunStart(Contract):
     # 임무 넘기기와 경로 복구는 이 지점 (0 부터) 부터 시작한다. 앞 지점은 RUN_WAYPOINT_SKIPPED 로 남긴다.
     start_from: int | None = Field(default=None, ge=0, le=200, strict=True, exclude_if=lambda v: v is None)
     start_reason: Literal['ROUTE_RECOVERY'] | None = Field(default=None, exclude_if=lambda v: v is None)
+    # 서버 예약기가 근무조 칸 (schedule_slots.duty) 을 RUN 조종권으로 시작할 때만 true: 운영자 확인 무응답을
+    # 「확인 없음」 으로 넘긴다. 화면 run.start 에는 이 필드가 없다 (12/03 재검토 1 · 2).
+    unattended: Literal[True] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class AgentRunControl(Contract):
@@ -4068,7 +4071,8 @@ class RunStepResult(Contract):
     status: Literal['SUCCEEDED', 'FAILED']
     failure_code: Literal['UNSUPPORTED', 'CAPABILITY_CHANGED', 'DEVICE_UNAVAILABLE',
                           'NO_FRESH_FRAME', 'CAPTURE_TIMEOUT', 'UPLOAD_FAILED',
-                          'STORAGE_UNAVAILABLE', 'INTERRUPTED', 'ACTION_FAILED'] | None
+                          'STORAGE_UNAVAILABLE', 'INTERRUPTED', 'ACTION_FAILED',
+                          'CONFIRM_UNANSWERED'] | None   # 근무조 (일정 칸) 실행에서 운영자 확인 120 초 무응답: 다음 할 일로 넘어감
     failure_reason: str | None = Field(max_length=512)
     photo: RunPhotoReference | None
     confirmation_id: UUID = omitted(exclude_if=lambda value: value is None)
@@ -4076,6 +4080,11 @@ class RunStepResult(Contract):
     sensor_log_id: UUID = omitted(exclude_if=lambda value: value is None)
     gas: GasReading = omitted(exclude_if=lambda value: value is None)
     gait: GaitName = omitted(exclude_if=lambda value: value is None)   # GAIT_SWITCH 가 바꾼 뒤 모드
+
+    @property
+    def goes_on(self) -> bool:
+        """근무조 무응답 확인: 기록상 FAILED (승인 아님) 이지만 지점의 다음 단계는 이어진다."""
+        return self.failure_code == 'CONFIRM_UNANSWERED'
 
     @model_validator(mode='after')
     def result_consistency(self):
@@ -4106,6 +4115,8 @@ class RunStepResult(Contract):
             raise ValueError('successful GAIT_SWITCH requires the new gait')
         if self.action == 'SENSOR_LOG' and self.source is None:
             raise ValueError('SENSOR_LOG requires device source')
+        if self.goes_on and (self.action, self.status) != ('OPERATOR_CONFIRM', 'FAILED'):
+            raise ValueError('only an operator step can go unanswered')
         if self.confirmation_id is not None and (self.action, self.status) != ('OPERATOR_CONFIRM', 'SUCCEEDED'):
             raise ValueError('confirmation receipt requires a successful operator step')
         if self.sensor_log is not None and (self.action, self.source, self.status) != ('SENSOR_LOG', 'battery', 'SUCCEEDED'):
@@ -4129,7 +4140,8 @@ class RunExecutedResults(Contract):
     def ordered_results(self):
         if [s.step_idx for s in self.steps] != list(range(len(self.steps))):
             raise ValueError('results must be ordered step_idx=0..N-1')
-        failures = [i for i, s in enumerate(self.steps) if s.status == 'FAILED']
+        # 근무조 무응답 확인 (CONFIRM_UNANSWERED) 은 실행을 멈추는 실패가 아니다: 뒤 단계가 이어진다.
+        failures = [i for i, s in enumerate(self.steps) if s.status == 'FAILED' and not s.goes_on]
         if failures and failures != [len(self.steps) - 1]:
             raise ValueError('no step may follow a failed step')
         return self
@@ -4140,7 +4152,8 @@ class RunExecutedResults(Contract):
             raise ValueError('result capability revision differs from run snapshot')
         if len(self.steps) > len(goal.mission_steps):
             raise ValueError('too many step results')
-        if (not self.steps or self.steps[-1].status == 'SUCCEEDED') and len(self.steps) != len(goal.mission_steps):
+        ended = bool(self.steps) and self.steps[-1].status == 'FAILED' and not self.steps[-1].goes_on
+        if not ended and len(self.steps) != len(goal.mission_steps):
             raise ValueError('successful waypoint requires all fixed steps')
         for result, step in zip(self.steps, goal.mission_steps):
             source = step.params.get('camera') if step.action == 'PHOTO' else step.params.get('device')

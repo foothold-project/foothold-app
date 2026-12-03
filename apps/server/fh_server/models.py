@@ -711,6 +711,8 @@ class ScheduleSlot(Tenant, Base):
     assignment_id: Mapped[UUID | None] = mapped_column(PGUUID)
     memo: Mapped[str] = mapped_column(Text)
     sim_history: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
+    # 근무조 순찰 칸: 서버의 근무조 편성 길 (POST /schedule/duty-slots · 대신 맡기) 만 참으로 둔다 (12/03 재검토 1)
+    duty: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
     created_by: Mapped[UUID] = mapped_column(PGUUID)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, server_default=func.now())
     # 예약 실행 (11/28): 시각 -> STARTING -> STARTED -> DONE | FAILED, 또는 SKIPPED | MISSED. 비어 있을 때만 잡는다.

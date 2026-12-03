@@ -13,6 +13,7 @@ from . import gas_virtual
 
 GAIT_SETTLING = ('GAIT_MOVING', 'GAIT_NOT_STANDING')   # 지점에 막 선 몸: 잠깐 뒤 다시 청하면 받는 거절
 GAIT_RETRY_S = .5
+CONFIRM_SETTLE_S = 1.   # 마감 때 진행 중인 (또는 마지막) 조회의 답을 기다리는 짧은 상한
 
 
 class PhotoFrameTooLarge(ValueError):
@@ -107,8 +108,9 @@ class ExecutionSupport:
 class StepRunner:
     def __init__(self, support, *, org, robot, run, waypoint, steps, now,
                  capture_timeout_s=3, upload_timeout_s=4, max_attempts=3, operator_request=None, gas_alert=None,
-                 gait_timeout_s=45):
+                 gait_timeout_s=45, unattended=False):
         self.operator_request = operator_request
+        self.unattended = unattended        # 일정 칸 (근무조) 실행: 무응답 확인은 「확인 없음」 으로 넘어간다
         self.gas_alert = gas_alert          # (step_idx, RunGasAlert data without run/waypoint) -> None
         self.gait_timeout = gait_timeout_s
         self.gait_retry_at = None
@@ -121,7 +123,7 @@ class StepRunner:
         self.generation = 0
         self.future = None
         self.capture = None
-        self.confirm_future = None
+        self.confirm_future = self.confirm_settle = None
         self.packet = None
         self.remaining = None
         self.attempts = 0
@@ -149,7 +151,7 @@ class StepRunner:
             self.state = 'READY'
 
     def _result(self, code=None, reason=None, receipt=None, *, sensor_log=None, confirmation_id=None, sensor_log_id=None,
-                gas=None, gait=None):
+                gas=None, gait=None, go_on=False):
         step = self.steps[len(self.results)]
         photo = None if receipt is None else {k: receipt[k] for k in ('photo_id', 'source', 'captured_at', 'sha256')}
         source = step['params'].get('camera', step['params'].get('device'))
@@ -167,7 +169,7 @@ class StepRunner:
         if gait is not None:
             result['gait'] = gait
         self.results.append(result)
-        self.state = 'FAILED' if code else 'DONE' if len(self.results) == len(self.steps) else 'READY'
+        self.state = 'FAILED' if code and not go_on else 'DONE' if len(self.results) == len(self.steps) else 'READY'
         self.remaining = None
         self.packet = None
         self.future = None
@@ -207,7 +209,7 @@ class StepRunner:
                 if self.confirm_id is None:
                     self.fail('STORAGE_UNAVAILABLE', 'Confirmation request could not be recorded')
                     return
-                self.confirm_future, self.confirm_next = None, now
+                self.confirm_future, self.confirm_next, self.confirm_settle = None, now, None
                 self.deadline = now + 120.
                 self.state = 'CONFIRMING'
             elif (step['action'] == 'SENSOR_LOG' and step['params']['device'] in ('lidar', 'rgb')
@@ -266,9 +268,7 @@ class StepRunner:
         elif self.state == 'GAS':
             self._gas_tick(step, now)
         elif self.state == 'CONFIRMING':
-            if now >= self.deadline:
-                self.fail('ACTION_FAILED', 'Operator confirmation timed out')
-                return
+            # 이미 끝난 조회 (승인 · 거절) 가 마감보다 먼저다: 마감 틱에 도착한 거절도 그대로 실패.
             if self.confirm_future is not None and self.confirm_future.done():
                 try:
                     approved = self.confirm_future.result()
@@ -281,6 +281,22 @@ class StepRunner:
                 if approved is False:
                     self.fail('ACTION_FAILED', 'Operator declined confirmation')
                     return
+            if now >= self.deadline:
+                # 마감 전에 서버에 들어온 답을 놓치지 않는다: 진행 중인 조회가 있으면 그 답을, 없으면 마지막 조회 한 번의 답을
+                # 짧은 상한 (CONFIRM_SETTLE_S) 안에서 기다린 뒤 판정한다. 그 답이 거절이면 위에서 실패로 끝난다.
+                if self.confirm_settle is None:
+                    self.confirm_settle = now + CONFIRM_SETTLE_S
+                    if self.confirm_future is None:
+                        self.confirm_future = self.support.operator_poll(self.run, self.confirm_id)
+                if self.confirm_future is not None and now < self.confirm_settle:
+                    return
+                if self.unattended:
+                    # 근무조 순찰 칸 (팀장 원칙: 끝까지 돈다): 아무도 답하지 않은 확인은 승인이 아니다. 「확인 없음」 으로
+                    # 남기고 다음 할 일로 간다. 서버가 근무조 칸 실행 · 120 초 · 무응답을 다시 확인한다 (runs.py).
+                    self._result('CONFIRM_UNANSWERED', '운영자 확인 없음 (2분 안에 응답 없음)', go_on=True)
+                else:
+                    self.fail('ACTION_FAILED', 'Operator confirmation timed out')
+                return
             if self.confirm_future is None and now >= self.confirm_next:
                 self.confirm_future = self.support.operator_poll(self.run, self.confirm_id)
                 self.confirm_next = now + .5

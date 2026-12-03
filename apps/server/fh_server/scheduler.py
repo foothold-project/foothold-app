@@ -53,6 +53,9 @@ START_TIMEOUT_S = 20
 STALE_STARTING = timedelta(seconds=START_TIMEOUT_S + 10)
 REPORT_GRACE = timedelta(seconds=60)  # no report for this long (after end_at) means lost
 LATE_WINDOW = timedelta(days=1)  # how long a RUN_REPORT_LOST slot still notes a late report
+# 서버 · simmgr 를 새로 띄운 직후 시뮬 에이전트가 다시 붙기 전에 온 순찰은 MISSED 로 닫지 않고 붙을 때까지 미룬다
+# (12/03 9 차 반려 2). 첫 틱부터 이 시간 안 · 아직 한 번도 안 붙은 조 (shift_crew) 시뮬만. 지나면 예전처럼 MISSED ROBOT_OFFLINE.
+STARTUP_GRACE = timedelta(seconds=180)
 WARN_BEFORE = timedelta(seconds=60)  # 쥔 사람에게 「1 분 뒤 예약 임무가 이어 받습니다」
 AUTO_LATCH = frozenset({'LEASE_END', 'LINK_LOST', 'BOOT'})  # 사람 STOP 이 아닌 자동 잠금 (robots.LATCH_REASONS)
 UNLOCK_EVERY = timedelta(seconds=2)  # 풀기가 거절되면 (시뮬 STOP 확인 전 등) 다시 보내는 간격, 시작 시한 안에서
@@ -88,15 +91,26 @@ def settle(db, org_id, row, state, code=None):
                            'MISSED': 'SCHEDULE_RUN_MISSED'}[state], reason=code)
 
 
-def claim_due(factory, org_id, at, *, real_enabled=False, hold=False):
-    """Claim due CONFIRMED slots exactly once. Returns start requests for slots left STARTING."""
+def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=None, user_holds=None, not_yet=None):
+    """Claim due CONFIRMED slots exactly once. Returns start requests for slots left STARTING.
+    skipped: a list that gets (slot_id, run_id) of crew patrols skipped because the robot is charging (CHARGING),
+    so shift.tick hands them to a standby robot.
+    not_yet: rid -> bool, 시작 직후 아직 붙지 않은 시뮬 (STARTUP_GRACE). 참이면 그 순찰은 잡지 않고 다음 틱에 다시 본다.
+    user_holds: rid -> bool, 사람 조종권. 참이면 그 로봇의 충전 칸을 이 트랜잭션 안에서 끝내고 순찰을 건너뛰지 않는다."""
     claimed = []
     with factory() as db, db.begin():
         # A STARTING slot older than any live start (START_TIMEOUT_S) lost its process: never re-sent.
         for row in db.scalars(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id,
                 ScheduleSlot.run_state == 'STARTING', ScheduleSlot.run_at < at - STALE_STARTING)
                 .with_for_update(skip_locked=True)):
+            # 되살리기 (restore) 는 로봇 행을 잠근다. 일정 PATCH 는 로봇 → 칸 차례라 칸을 쥔 채 로봇을 기다리면 교착한다
+            # (12/03 재검토 3 차 2 · 40P01): 로봇 행을 기다리지 않고 잡고, 누가 쥐고 있으면 이 칸은 다음 틱에 다시 본다.
+            if db.scalar(select(Robot.id).where(Robot.org_id == org_id, Robot.id == row.robot_id)
+                         .with_for_update(key_share=True, skip_locked=True)) is None:
+                continue
             settle(db, org_id, row, 'MISSED', 'SCHEDULER_RESTARTED')
+            # 시작 중 재시작된 대신 맡기 칸: 잘랐던 배터리 교체 칸을 DB 의 SHIFT_SUBSTITUTED 기록으로 되살린다 (12/03 재검토 5).
+            shift.restore_substitute(db, org_id, row.id)
         rows = db.scalars(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id,
             ScheduleSlot.kind == 'CONFIRMED', ScheduleSlot.run_state.is_(None), ScheduleSlot.start_at <= at)
             .order_by(ScheduleSlot.start_at, ScheduleSlot.id).with_for_update(skip_locked=True)).all()
@@ -112,9 +126,39 @@ def claim_due(factory, org_id, at, *, real_enabled=False, hold=False):
             if robot.simulation is not True and not real_enabled:
                 settle(db, org_id, row, 'SKIPPED', 'REAL_ROBOT_SCHEDULE_DISABLED')
                 continue
+            if (robot.simulation is True and robot.shift_crew is not None and not_yet is not None
+                    and not_yet(str(robot.id))):  # 조 (근무조 · 대기조) 시뮬만: 일반 일정은 예전대로
+                row.run_at = row.run_id = row.run_state = None  # 미룸: 에이전트가 붙으면 다음 틱에 시작
+                continue
             if hold and robot.simulation is True and robot.shift_crew is not None:
                 # 교대 전 새 순찰 시작 보류 (SHIFT_HANDOVER_HOLD) · 혼잡 시간 정규 순찰 보류 (BUSY_HOUR_HOLD), shift.py
                 settle(db, org_id, row, 'SKIPPED', hold if isinstance(hold, str) else 'SHIFT_HANDOVER_HOLD')
+                continue
+            if robot.simulation is True and robot.shift_crew is not None and user_holds is not None and user_holds(str(robot.id)):
+                # 사람 조종권 로봇의 충전은 이미 OFF 다 (realtime.manual_charge_off). 남은 충전 칸은 판정과 같은 트랜잭션에서
+                # 끝낸다 (12/03 7 차 반려 1: 틱 앞 정리와 claim 사이에 조종권을 받으면 순찰이 SKIPPED / CHARGING 이 됐다).
+                # 잠긴 충전 칸 (충전 끝내기 · 일정 PATCH 가 커밋 전) 은 기다리지 않는다. 그 칸이 있으면 이 순찰은 확정하지
+                # 않고 다음 틱에 다시 본다 (12/03 8 차 반려: 커밋 전 종료를 옛 값으로 읽어 SKIPPED / CHARGING 이 됐다).
+                live = (ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == robot.id,
+                        ScheduleSlot.kind == 'BATTERY_SWAP', ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at)
+                every = set(db.scalars(select(ScheduleSlot.id).where(*live)))
+                locked = db.scalars(select(ScheduleSlot).where(*live).with_for_update(skip_locked=True)).all()
+                for charge in locked:
+                    if charge.start_at >= at:
+                        db.delete(charge)
+                    else:
+                        charge.end_at = at
+                db.flush()
+                if every - {c.id for c in locked}:
+                    row.run_at = row.run_id = row.run_state = None  # 미룸: 아직 확정하지 않은 칸 그대로
+                    continue
+            if robot.simulation is True and robot.shift_crew is not None and db.scalar(select(ScheduleSlot.id).where(
+                    ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == robot.id, ScheduleSlot.kind == 'BATTERY_SWAP',
+                    ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at).limit(1)) is not None:
+                # 충전 칸 안의 조 로봇은 순찰을 시작하지 않는다 (30 % 넘자마자 나가 다시 바닥나는 되풀이 막기, 8830 12/03).
+                settle(db, org_id, row, 'SKIPPED', 'CHARGING')
+                if skipped is not None:
+                    skipped.append((row.id, str(row.run_id)))
                 continue
             confirmer = row.confirmed_by and db.scalar(select(User).where(
                 User.org_id == org_id, User.id == row.confirmed_by))
@@ -146,7 +190,8 @@ def claim_due(factory, org_id, at, *, real_enabled=False, hold=False):
             claimed.append(dict(slot_id=row.id, robot_id=str(row.robot_id), run_id=row.run_id,
                 user_id=row.confirmed_by, assignment_id=row.assignment_id, scenario_id=row.scenario_id,
                 scenario_version=row.scenario_version, floor_id=version.floor_ids[0],
-                map_version_id=version.map_version_ids[0], gait=row.gait or DEFAULT_GAIT, preempt=True))
+                map_version_id=version.map_version_ids[0], gait=row.gait or DEFAULT_GAIT, preempt=True,
+                duty=shift.duty_slot(robot, row)))
     return claimed
 
 
@@ -216,6 +261,13 @@ def charging(factory, org_id, at):
         return {str(rid): ends.get(rid) for rid in robots}
 
 
+def in_maintenance(factory, org_id, at):
+    """{robot_id str} whose MAINTENANCE slot covers `at` (정비 중: 도크 · 교체 칸 충전을 끈다)."""
+    with factory() as db:
+        return {str(rid) for rid in db.scalars(select(ScheduleSlot.robot_id).where(ScheduleSlot.org_id == org_id,
+            ScheduleSlot.kind == 'MAINTENANCE', ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at))}
+
+
 CHARGE_REACH_M = 0.8      # 충전 자리에 닿았다고 보는 거리 (데모 시뮬, mai 11/30)
 CHARGE_START_BELOW = 90   # 이 아래에서만 새로 꽂는다 (서기 · 엎드리기 깜빡임 막기)
 CHARGE_FULL = 95          # 여기까지 차면 뺀다
@@ -267,7 +319,9 @@ class Scheduler:
         self.pending = {}   # slot_id -> start state machine (memory only; restart = MISSED)
         self.reported = {}  # slot_id -> last time a report (or, after a restart, the first look) was seen
         self.charge_sent = {}  # robot_id -> (peer, frame) last sim.charge put on that connection
+        self.charge_held = set()  # 시작 때문에 끈 도크 충전: 시작이 물리면 같은 충전을 이어 간다 (90 % 새 문턱 아님)
         self.low_battery_pairs = low_battery_pairs
+        realtime.__dict__['before_manual_cmd'] = self.charge_off_now  # realtime.manual_charge_off
         self.paired_simulators = frozenset(rid for pair in low_battery_pairs for rid in pair)
         self.low_battery_sent = {}  # robot ID -> source run ID, a return already queued on this process
         self.settings = None   # org settings read each tick (run_min_battery_pct)
@@ -278,6 +332,8 @@ class Scheduler:
         self.substitutes = {}        # substitute slot_id -> the source run to send home once it STARTED
         self.substitute_items = {}   # substitute slot_id -> its start item (until STARTED or ended)
         self.substitute_tried = {}   # source slot_id -> last time a substitute was looked for
+        self.sent_home = set()       # source slot_id whose low-battery run was sent to the dock without a substitute
+        self.recharged = {}          # robot_id -> last time shift.recharge looked (idle crew robot below run_min)
         self.warned = set()  # (slot_id, connection) already told scheduled_run_soon
 
     async def tick(self):
@@ -293,8 +349,19 @@ class Scheduler:
                                                 self.settings.shift_handover_min) is not None or bool(
             self.settings.shift_change_times and shift.busy(soon, self.settings.busy_hours))
         self.warn(await asyncio.to_thread(upcoming, self.factory, self.org_id, at, hold=hold_soon))
+        # 사람 조종권을 쥔 로봇의 충전 칸은 실행을 잡기 전에 끝낸다 (12/03 6 차 반려 1): OFF 를 보냈어도 칸 행이 남으면
+        # 이번 틱 claim_due 가 그 로봇의 예정 순찰을 SKIPPED / CHARGING 으로 닫는다.
+        # 사람 명령으로 끈 충전 (charge_end_wanted) 은 칸을 끝낼 때까지 남긴다: 잠금 중 조종권을 돌려줘도 다음 틱에
+        # 충전이 다시 켜지지 않게 (12/03 10 차 반려 1).
+        held = {rid for rid, until in (await asyncio.to_thread(charging, self.factory, self.org_id, at)).items()
+                if until is not None and self.charge_off(rid)} | set(self.charge_end_wanted)
+        await self.end_charges(held, at)
+        charging_skips = []
         claimed = await asyncio.to_thread(claim_due, self.factory, self.org_id, at, real_enabled=self.real_enabled,
-                                          hold=hold)
+                                          hold=hold, skipped=charging_skips, user_holds=self.charge_off,
+                                          not_yet=self.not_yet_connected(at))
+        for slot_id, run_id in charging_skips:  # 대기조가 이 순찰을 맡는다 (shift.tick)
+            self.failed_runs[slot_id] = (run_id, 0, 'BATTERY_LOW')
         outcomes = []
         for item in claimed:
             outcomes += self.begin(item, at)
@@ -314,11 +381,56 @@ class Scheduler:
         for rid in self.paired_simulators:
             if str(rid) in docks:
                 charge_slots.setdefault(str(rid), None)
-        self.charge(charge_slots, docks, at)
+        # 사람 조종권 · 정비 중에는 충전하지 않는다 (12/03 4 차 반려 a · 정비): 충전 중이면 몸이 움직이지 않는다.
+        # 사람이 조종권을 쥔 로봇의 지금 충전 칸 (자동 · 예약) 은 지금 끝낸다 (가용성도 CHARGING 이 아니게).
+        held = {rid for rid, until in charge_slots.items() if until is not None and self.charge_off(rid)}
+        await self.end_charges(held, at)
+        fixing = await asyncio.to_thread(in_maintenance, self.factory, self.org_id, at)
+        # held: 이번 틱에 끝낸 충전 칸의 로봇도 이 틱에는 켜지 않는다. charge_slots 는 끝내기 전에 읽은 값이라
+        # 끝내기가 성공해 charge_end_wanted 에서 빠지면 옛 칸으로 ON 이 한 틱 나갔다 (12/03 11 차 반려 1).
+        self.charge(charge_slots, docks, at, blocked=set(fixing) | self.charge_end_wanted | held)
         if self.low_battery_pairs:
             await sim_low_battery.tick(self, at)
 
-    def charge(self, states, poses=None, at=None):
+    @property
+    def charge_end_wanted(self):
+        """사람 명령으로 충전을 끈 뒤 아직 칸 (BATTERY_SWAP) 을 끝내지 못한 로봇 id 들."""
+        return self.__dict__.setdefault('_charge_end_wanted', set())
+
+    def charge_off(self, rid):
+        """충전을 끄고 칸을 끝내야 하는 로봇인가: 사람 조종권이거나, 사람 명령으로 끈 뒤 칸이 아직 남았다."""
+        return self.user_holds(rid) or rid in self.charge_end_wanted
+
+    async def end_charges(self, rids, at):
+        if not rids:
+            return
+        left = await asyncio.to_thread(shift.end_charge, self.factory, self.org_id, rids, at)
+        self.charge_end_wanted.difference_update(set(rids) - set(left or ()))
+
+    def not_yet_connected(self, at):
+        """시작 직후 (첫 틱부터 STARTUP_GRACE) 지금 연결이 준비되지 않은 로봇이면 참인 함수. 그 뒤에는 None.
+
+        준비 = 지금 연결 (닫히는 중 아님) 에서 신선한 state (0.5 초 안) 를 받음. hello 만 · 새로 다시 붙은 연결의
+        첫 state 전 · 묵은 state 는 준비가 아니다 (12/03 10 차 반려 2 · 11 차 반려 2: 로봇 id 로 한 번 본 것을
+        기억하면 두 번째 연결의 첫 state 전에 STOP_LATCHED 로 닫혔다)."""
+        rt = self.rt
+        if self.__dict__.get('first_tick_at') is None:
+            self.first_tick_at = at
+        if at - self.first_tick_at >= STARTUP_GRACE:
+            return None
+
+        def not_ready(rid):
+            peer = rt.agents.get(rid)
+            return (peer is None or peer.closing
+                    or not 0 <= rt.clock() - getattr(peer, 'state_received_at', float('-inf')) <= .5)
+        return not_ready
+
+    def user_holds(self, rid):
+        """사람 (USER) 이 조종권을 쥐었거나 받는 중인가."""
+        lease = self.rt.arbiter.robot(rid)
+        return bool((lease.holder and lease.holder.holder_type == 'USER') or lease.request or lease.transfer)
+
+    def charge(self, states, poses=None, at=None, blocked=()):
         """sim.charge to each connected demo simulation agent: once per connection and on every change (on/off or
         a new slot end). on carries the slot end, so a missed off frame (link down past the end) never extends it."""
         for rid, until in states.items():
@@ -326,14 +438,47 @@ class Scheduler:
             if peer is None or peer.closing or not peer.simulation:
                 continue
             last = self.charge_sent.get(rid)
-            if until is None and poses and at is not None:  # 일정 칸이 없으면 충전 자리에 닿았는지 (mai 11/30)
-                on_now = last is not None and last[0] is peer and last[1].get('on') is True
-                until = pose_charge(peer.state, poses.get(rid), at, charging_now=on_now)
+            # 예약 실행이 잡혔거나 시작 중인 로봇 (대신 맡기로 불려 나감 포함) 은 도크 충전을 끈다: 충전 중이면
+            # 에이전트가 run.start 를 거절한다 (BATTERY_CHARGING). 12/03 검토 4.
+            starting = rid in getattr(self.rt, 'scheduled_runs', {}) or any(
+                str(p.get('robot_id')) == rid for p in self.pending.values())
+            on_now = last is not None and last[0] is peer and last[1].get('on') is True
+            if rid in blocked or self.user_holds(rid):  # 정비 중 · 사람 조종 중: 일정 칸 · 도크 모두 끈다
+                until, starting = None, True
+                self.charge_held.discard(rid)
+            elif starting and on_now:
+                self.charge_held.add(rid)
+            if until is None and poses and at is not None and not starting:  # 일정 칸이 없으면 충전 자리에 닿았는지 (mai 11/30)
+                state = {**peer.state, 'location': shift.site_location(self.rt, rid, peer.state.get('location'))}
+                until = pose_charge(state, poses.get(rid), at, charging_now=on_now or rid in self.charge_held)
+            if not starting and (until is None or on_now):
+                self.charge_held.discard(rid)  # 도크를 떠났거나 다시 켰다
             frame = C.AgentSimCharge(on=until is not None, until=until).model_dump(mode='json')
             if last is not None and last[0] is peer and last[1] == frame:
                 continue
             if self.rt.put(peer, frame):
                 self.charge_sent[rid] = (peer, frame)
+
+    def charge_off_now(self, rid):
+        """사람 명령 직전: 이 연결에 충전 ON 을 보냈으면 지금 OFF 를 먼저 보낸다 (realtime.manual_charge_off)."""
+        peer = self.rt.agents.get(rid)
+        last = self.charge_sent.get(rid)
+        if peer is None or last is None or last[0] is not peer or last[1].get('on') is not True:
+            return
+        frame = C.AgentSimCharge(on=False, until=None).model_dump(mode='json')
+        self.charge_held.discard(rid)
+        if self.rt.put(peer, frame):
+            self.charge_sent[rid] = (peer, frame)
+        # 칸 행도 지금 끝낸다 (가용성이 다음 틱까지 CHARGING 으로 남지 않게, 6 차 반려 1). 틱 첫머리에서도 다시 끝낸다.
+        self.charge_end_wanted.add(rid)  # 끝낼 때까지 남긴다 (틱이 다시 부른다, 10 차 반려 1)
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        at = self.clock()
+        task = loop.create_task(self.end_charges({rid}, at))
+        self.__dict__.setdefault('charge_end_tasks', set()).add(task)
+        task.add_done_callback(self.charge_end_tasks.discard)
 
     def live_charge_until(self, robot_id):
         """Availability for the configured fleet's existing pose-based charging."""
@@ -497,12 +642,13 @@ class Scheduler:
         if p['phase'] == 'START':
             fresh = 0 <= rt.clock() - peer.state_received_at <= .5
             if fresh and p.get('handover'):
-                loc = peer.state.get('location') or {}
+                loc = shift.site_location(rt, rid, peer.state.get('location') or {}) or {}
                 if ((str(loc.get('floor_id')), str(loc.get('map_version_id')))
                         != (str(p['floor_id']), str(p['map_version_id']))):
                     return self._end(slot_id, p, 'SKIPPED', 'HANDOVER_TARGET_MAP')
                 soc = (peer.state.get('battery') or {}).get('soc')
-                if soc is None or soc <= C.HANDOVER_MIN_BATTERY:
+                floor = shift.CALL_OUT_PCT if p.get('call_out') else C.HANDOVER_MIN_BATTERY  # 충전 중 불려 나감: 60 %
+                if soc is None or soc <= floor:
                     return self._end(slot_id, p, 'SKIPPED', 'BATTERY_LOW')
             if fresh and peer.state.get('latched') is True:
                 kind = self.latch_kind(rid, peer) if p.get('preempt') else None
@@ -517,6 +663,8 @@ class Scheduler:
                 # clears it.
                 return self._end(slot_id, p, 'SKIPPED', 'USER_STOP' if kind == 'USER' else 'STOP_LATCHED')
             if fresh and self.settings is not None and battery_blocks_run(peer.state, self.settings):
+                if not p.get('handover'):  # 근무조 칸이면 대기조가 맡고 (shift.tick) 이 로봇은 충전 (shift.recharge)
+                    self.failed_runs[slot_id] = (str(p['run_id']), 0, 'BATTERY_LOW')
                 return self._end(slot_id, p, 'SKIPPED', 'BATTERY_LOW')  # 30 % 아래: 충전 먼저 (mai 11/30)
             if fresh and peer.state.get('latched') is False and peer.state.get('applied') == [0, 0, 0]:
                 switching = self.gait_first(slot_id, p, peer)
@@ -526,7 +674,9 @@ class Scheduler:
                     lease_id=p['lease'], run_id=p['run_id'], screen_id=screen_id_for(slot_id),
                     scenario_id=p['scenario_id'], scenario_version=p['scenario_version'], floor_id=p['floor_id'],
                     map_version_id=p['map_version_id'], assignment_id=p['assignment_id'],
-                    start_from=p.get('start_from')).model_dump(mode='json')
+                    start_from=p.get('start_from'),
+                    # 근무조 칸 (schedule_slots.duty) 만: 운영자 확인 무응답을 「확인 없음」 으로 넘기라는 서버 값
+                    unattended=True if p.get('duty') else None).model_dump(mode='json')
                 if rt.blocked_agent_control(peer, body):
                     return self._end(slot_id, p, 'SKIPPED', 'RUN_NOT_ALLOWED')
                 rt.put(peer, body)
