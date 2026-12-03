@@ -704,10 +704,15 @@ function Mini({ all, sel, boards, toMap, routes }: { all: TileFacts[]; sel: stri
   const W = bw || 400, k = Math.min(1, W / 400);
   // 판 = 등록 판 그림 · 판 좌표 · 축척 그대로(W52 · 데모 현장도 시안 공장 그림 · 시안 변환 없음). 그 판 위 로봇만 점
   // 등록 판 그림(현장 꼴 아닌 판)은 실기 로봇 위치일 때만(mai 20:45 · GATE 3d2468c3). 데모 · 시뮬은 현장 판(boards) 위치만 판 고르기에 넣음 = 그 밖 판이면 3D Top 바탕 · 그 점은 그리지 않음(Top 에 자리가 없음).
-  const real = (f: TileFacts) => !f.demo && !f.sim;
-  const vid = miniBoard(all.map((f) => { const b = onMap(locOf(f))?.map_version_id; return { id: f.x.id, v: b && (real(f) || boards.has(b)) ? b : null }; }), sel), v0 = useMiniVersion(vid), [miss, setMiss] = useState('');
+  // 단, 고른 시뮬 로봇이 3D 모형 세계 판(지형 코스처럼 점유 그림이 거의 빈 판)에 있으면 그 판의 위에서 본 그림(thumbnail · 판 px 그대로 · 로봇 탭 지도 칸과 같은 그림) 위에 점(12/03 K-10 「작은 지도에 없음」 · 조정 04:39)
+  const real = (f: TileFacts) => !f.demo && !f.sim, simSel = all.find((f) => f.sim && f.x.id === sel);
+  const vid0 = miniBoard(all.map((f) => { const b = onMap(locOf(f))?.map_version_id; return { id: f.x.id, v: b && (real(f) || boards.has(b) || f === simSel) ? b : null }; }), sel), v0 = useMiniVersion(vid0), [miss, setMiss] = useState('');
+  const model = !!v0 && !!v0.model_sha256 && v0.source !== 'SLAM' && !factoryFrame(v0) && !isSiteBoard(v0);
+  const simOnly = !!vid0 && !!simSel && !all.some((f) => real(f) && onMap(locOf(f))?.map_version_id === vid0);   // 고른 시뮬 때문에만 고른 판
+  const vid = simOnly && !!v0 && !model && !boards.has(vid0!) && !isSiteBoard(v0) ? null : vid0;   // 모형 없는 판의 시뮬은 예전처럼 판 없음(3D Top · 점 · 경로 없음)
   // 작은 지도 판이 현장 판(boards · 공장 꼴)이거나 판이 없으면 원래 3D Top 그림(u5.css .mini 바탕 · 점 · 경로 = 시안 변환 · W103 팀장 20:18). 다른 등록 판만 W52 판 그림. 점 · 경로는 두 쪽 다 그 판 위 것만
-  const onTop = (id: string | null | undefined) => !!id && (boards.has(id) || (!!v0 && id === v0.id && isSiteBoard(v0)));   // 3D Top 그림 위에 그릴 판
+  // 3D Top 그림 위에 그릴 판. 데모 현장(시뮬 월드)의 층이어도 3D 모형 세계 판(지형 코스 · 판 꼴이 공장과 다름)은 Top 그림에 자리가 없어 제 그림으로(12/04 실측: K-10 판이 demoBoards 에 들어 점이 칸 밖으로 빠짐)
+  const onTop = (id: string | null | undefined) => !!id && !(model && id === v0?.id) && (boards.has(id) || (!!v0 && id === v0.id && isSiteBoard(v0)));
   const top = !vid || onTop(vid), v = top ? null : v0;
   const [, light] = useTheme();
   const photo = useSiteTop(light, top, true);
@@ -715,7 +720,7 @@ function Mini({ all, sel, boards, toMap, routes }: { all: TileFacts[]; sel: stri
     backgroundImage: !photo ? 'none' : photo.endsWith('.webp') ? `url("${photo}")` : undefined,
     ...(top && k < 1 ? { backgroundSize: `${Math.round(400 * k)}px ${Math.round(250 * k)}px` } : {}),
   };
-  const BH = 250, fit = v ? Math.min(W / v.width, BH / v.height) : 0, iw = v ? v.width * fit : 0, ih = v ? v.height * fit : 0, dark = !!v && !(typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light');
+  const BH = 250, fit = v ? Math.min(W / v.width, BH / v.height) : 0, iw = v ? v.width * fit : 0, ih = v ? v.height * fit : 0, dark = !!v && !model && !(typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light');
   const at = (f: TileFacts) => { if (top) { const l = onMap(locOf(f)), p = l && l.map_version_id === vid ? sitePose(l) : null; return p ? miniTopPx(p.x, -p.z, k) : null; } const l = onMap(locOf(f)); if (!v || !l || l.map_version_id !== v.id || l.x == null || l.y == null) return null; const q = miniPx(v, W, BH, l.x, l.y); return { dx: q.dx, dy: q.dy }; };   // 칸 가운데 기준 px
   // 고를 때도 확대 · 이동 없이 그림 한 장 전체 · 고른 점만 강조(팀장 02:03 · 00:33 의 2 배 확대를 뺌)
   const pos = (q: { dx: number; dy: number }) => ({ x: Math.round(q.dx), y: Math.round(125 + q.dy) });
@@ -742,7 +747,7 @@ function Mini({ all, sel, boards, toMap, routes }: { all: TileFacts[]; sel: stri
   return <div className={armed ? 'pane minisel' : 'pane'} ref={pane} data-mini-sel={armed || undefined} style={{ padding: '10px' }}><div className="row" style={{ justifyContent: 'space-between', padding: '4px 6px 10px' }}><span className="ttl" style={{ fontSize: '17px' }}>작은 지도</span><span className="mu2" style={{ fontSize: '12.5px' }} data-mini-guide>{toMap ? '두 번 누르면 지도 보기' : sel ? '선택한 로봇 강조' : '점 = 로봇 · 점선 = 시뮬'}</span></div><div className="mini" ref={box} style={miniStyle} data-mini-board={(top ? vid : v?.id) ?? ''} data-mini-top={top || undefined} role={toMap ? 'button' : undefined} tabIndex={toMap ? 0 : undefined} aria-label={toMap ? '작은 지도 · 두 번 누르면 지도 보기' : undefined} data-to-map={toMap ? '' : undefined}
     onClick={toMap && ((e) => { if (e.detail >= 2) return; if (!armed) { setArmed(true); return; } toMap(e.currentTarget.getBoundingClientRect(), sel); })}
     onDoubleClick={toMap && ((e) => toMap(e.currentTarget.getBoundingClientRect(), sel))} onKeyDown={toMap && ((e) => { if (e.key === 'Enter') toMap(e.currentTarget.getBoundingClientRect(), sel); })}>{v && miss !== v.id && <>{dark && <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden><filter id="u5-mini-d" colorInterpolationFilters="sRGB">{PLAN_DARK}</filter></svg>}
-      <img src={api.imageUrl(v.id)} alt="" data-mini-img={v.id} onError={() => setMiss(v.id)} style={{ position: 'absolute', left: `${((W - iw) / 2).toFixed(1)}px`, top: `${((BH - ih) / 2).toFixed(1)}px`, width: `${iw.toFixed(1)}px`, height: `${ih.toFixed(1)}px`, filter: dark ? 'url(#u5-mini-d)' : undefined, pointerEvents: 'none' }} /></>}
+      <img src={model && v0?.model_sha256 ? api.mapThumbUrl(v.id, v0.model_sha256) : api.imageUrl(v.id)} alt="" data-mini-img={v.id} data-mini-model={model || undefined} onError={() => setMiss(v.id)} style={{ position: 'absolute', left: `${((W - iw) / 2).toFixed(1)}px`, top: `${((BH - ih) / 2).toFixed(1)}px`, width: `${iw.toFixed(1)}px`, height: `${ih.toFixed(1)}px`, filter: dark ? 'url(#u5-mini-d)' : undefined, pointerEvents: 'none' }} /></>}
     {(top || v) && <svg width={W} height={BH} viewBox={`0 0 ${W} ${BH}`} style={{ position: 'absolute', left: 0, top: 0, pointerEvents: 'none' }} aria-hidden data-mini-routes>
       {sorted.flatMap((f) => (v ? miniRoute(routes?.get(f.x.id), v, W, BH) : routePx(routes?.get(f.x.id), (id) => id === vid, (x, y) => miniTopPx(x, y, k))).map((l, i) => <polyline key={`${f.x.id}-${i}`} points={l.map((p) => `${(W / 2 + p.dx).toFixed(1)},${(BH / 2 + p.dy).toFixed(1)}`).join(' ')}
         fill="none" stroke="#00c389" strokeOpacity={sel && f.x.id !== sel ? 0.35 : 0.85} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" data-mini-route={f.x.id} />))}</svg>}

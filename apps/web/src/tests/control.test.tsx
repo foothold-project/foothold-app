@@ -1389,6 +1389,34 @@ describe('관제 탭', () => {
       expect($$('.u5 .mini .dotm')).toHaveLength(0); expect($$('.u5 .mini [data-mini-route]')).toHaveLength(0);   // Top 에 자리가 없는 판 = 점 · 경로를 그리지 않음
     }
   });
+  it('작은 지도: 고른 시뮬이 3D 모형 세계 판(지형 코스)에 있으면 그 판 위에서 본 그림 위에 점 · 고르지 않으면 예전대로(12/03 K-10)', async () => {
+    vi.spyOn(api, 'version').mockImplementation(async (id: string) => ({ ...BOARD(id), ...(id === 'course' ? { width: 1600, height: 1000, resolution: 0.05, origin: [-40, -25, 0], model_sha256: 'abc', source: 'IMPORT' } : {}) } as never));
+    const at = (v: string) => ({ location: { floor_id: 'f1', map_version_id: v, x: 1, y: -2, yaw: 0, confidence: 1, updated_at: '' } } as never);
+    const R = EIGHT.map((r) => (r.id === 'k1' ? { ...r, sim: true } : r));
+    mount('u-kim', R); feed(R, { k1: at('course'), k2: at('fac') });
+    await act(async () => {}); await act(async () => {});
+    expect($('.u5 .mini')!.getAttribute('data-mini-board')).toBe('fac'); expect($$('.u5 .mini .dotm').map((e) => e.dataset.dot)).toEqual(['k2']);
+    act(() => { tile('k1').click(); }); await act(async () => {}); await act(async () => {});
+    const mini = $('.u5 .mini');
+    expect(mini.getAttribute('data-mini-board')).toBe('course'); expect(mini.dataset.miniTop).toBeUndefined();
+    expect($('.u5 .mini [data-mini-img]').getAttribute('src')).toBe(api.mapThumbUrl('course', 'abc')); expect($('.u5 .mini [data-mini-img]').style.filter).toBe('');
+    expect($$('.u5 .mini .dotm').map((e) => e.dataset.dot)).toEqual(['k1']);
+  });
+  it('작은 지도: 데모 현장(시뮬 월드) 층인 3D 모형 세계 판도 Top 그림이 아닌 제 그림 위에 점(12/04 운영 실측 K-10)', async () => {
+    vi.spyOn(api, 'version').mockImplementation(async (id: string) => ({ ...BOARD(id), ...(id === 'course' ? { width: 672, height: 572, resolution: 0.1, origin: [-0.1, -0.1, 0], model_sha256: 'abc', source: 'IMPORT' } : {}) } as never));
+    vi.spyOn(api, 'sites').mockResolvedValue({ next_cursor: null, items: [
+      { id: 'simw', name: '시뮬 월드', purpose: 'SIM', demo: true, buildings: [{ id: 'b', site_id: 'simw', name: '지형 코스', sim_world_id: 'terrain_course', floors: [{ id: 'f1', building_id: 'b', name: '1층', level: 1, approved_version_id: 'course' }] }] },
+    ] } as never);
+    const at = (v: string) => ({ location: { floor_id: 'f1', map_version_id: v, x: 30, y: 25, yaw: 0, confidence: 1, updated_at: '' } } as never);
+    const R = EIGHT.map((r) => (r.id === 'k1' ? { ...r, sim: true } : r));
+    mount('u-kim', R); feed(R, { k1: at('course') });
+    await act(async () => {}); await act(async () => {});
+    act(() => { tile('k1').click(); }); await act(async () => {}); await act(async () => {});
+    const mini = $('.u5 .mini');
+    expect(mini.getAttribute('data-mini-board')).toBe('course'); expect(mini.dataset.miniTop).toBeUndefined();
+    expect($('.u5 .mini [data-mini-img]').getAttribute('src')).toBe(api.mapThumbUrl('course', 'abc'));
+    expect($$('.u5 .mini .dotm').map((e) => e.dataset.dot)).toEqual(['k1']);
+  });
   it('작은 지도 점(W52 · W103): 데모 현장 승인 판 · 실기 현장 판이 같은 꼴이면 같은 자리(3D Top 그림 위 · 시안 변환 25 + u·3.5 × 0.125)', async () => {
     const floor = (id: string, v: string | null) => ({ id, building_id: 'b', name: '1층', level: 1, approved_version_id: v });
     const sites = vi.spyOn(api, 'sites').mockResolvedValue({ next_cursor: null, items: [
