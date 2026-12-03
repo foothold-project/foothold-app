@@ -474,6 +474,26 @@ def test_ready_waits_for_the_body_speaker_then_says_it_once(h, tmp_path, caplog)
     assert caplog.messages.count('voice ready cue waits for the body speaker') == 1
 
 
+def test_ready_waits_after_first_robot_state_for_boot_to_finish(h, tmp_path):
+    """찬 부팅: 첫 로봇 상태 뒤 ready_delay_s 동안은 인사하지 않는다 (12/03 12:12 일어섬 · 부팅 소리 사이에 낸 인사가 안 들림)."""
+    folder, sizes = cue_folder(tmp_path)
+    io, clock, box = runner_io(h, quiet(8))
+    times = []
+    real_play = io.play
+    io.play = lambda p: (times.append(clock.t), real_play(p))
+    flow = Flow(scripted_local([]), NAMES, now=clock)
+    with LoopThread() as loop:
+        r = box['r'] = Runner(io, flow, fake_relay([]), actor(h), loop, now=clock, replies=sound.Replies(folder),
+                              ready_delay_s=5.0)
+        r.run()
+    assert said_cues(io, sizes) == ['ready'] and len(times) == 1 and times[0] >= 5.0
+
+
+def test_attach_uses_the_boot_delay():
+    from foothold_agent.voice.runner import READY_BOOT_DELAY_S
+    assert READY_BOOT_DELAY_S >= 30.0
+
+
 def test_ready_cue_leaves_one_log_line(h, tmp_path, caplog):
     """12/03 12:12 켜짐: 인사가 안 들렸는데 기록에 아무 줄이 없어 냈는지 못 냈는지 가를 수 없었다. 낸 것도 한 줄."""
     import logging

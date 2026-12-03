@@ -27,6 +27,10 @@ REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupporte
          **{'status_' + k: 'status' for k in ('ready', 'latched', 'gate_closed', 'run_active', 'held', 'waiting')}}
 # 알림 말 (팀장 11/30 00:26): 이름 → (글, 소리 파일 이름 차례). 파일은 FOOTHOLD_VOICE_REPLIES 폴더의 <이름>.wav (16 kHz mono).
 # 앞에서부터 처음 있는 파일을 낸다. 하나도 없으면 소리 없이 기록만 (삑 소리로 대신하지 않음).
+# 켜짐 인사는 로봇 상태가 처음 신선해진 뒤 이만큼 기다린다. 본체 부팅 끝을 알리는 읽을 수 있는 신호가 없다
+# (12/03 12:12 찬 부팅: 마이크 12:12:44 흐름 · 일어섬 (motion_state 1002 → 100) 은 그 뒤 십여 초, 그 사이 본체 부팅 · 일어섬 소리).
+# 그때 낸 인사는 실패 줄 없이 안 들렸다. 일어섬 끝 + 여유로 30 s. 에이전트만 다시 켤 때도 30 s 늦게 인사한다.
+READY_BOOT_DELAY_S = 30.0
 READY_RETRY_S = 3.0  # 「준비됐습니다」 를 스피커가 거절했을 때 다시 해 보는 간격
 
 CUES = {
@@ -162,7 +166,7 @@ def pin(cpus=None, nice=None):
 
 class Runner:
     def __init__(self, io, flow, relay, actor, loop, *, replies=None, now=time.monotonic, timeout_s=20.0,
-                 local_minute=local_minute):
+                 local_minute=local_minute, ready_delay_s=0.0):
         self.io, self.flow, self.relay, self.actor, self.loop = io, flow, relay, actor, loop
         self.replies = replies or sound.Replies()
         self.now, self.timeout_s = now, timeout_s
@@ -194,6 +198,8 @@ class Runner:
         self.gait_res = _UNSEEN  # 마지막으로 본 걷기 요청 결과 (처음 본 것은 기준, 앞 프로세스 · 앞 연결 결과를 다시 말하지 않음)
         self.gait_fail_at = None  # 아직 말하지 않은 거절 · 실패를 본 시각
         self.act_seen = {'action_result': _UNSEEN, 'posture_result': _UNSEEN}  # 마지막으로 본 동작 · 자세 결과
+        self.ready_seen_at = None  # 로봇 상태가 처음 신선해진 때
+        self.ready_delay_s = ready_delay_s
         self.ready_waiting = False  # 켜짐 인사가 본체 스피커를 기다림 (기록 한 줄만)
         self.act_next = None  # 낼 동작 말 (이름, 글, 소리 이름들). 여럿이 잇따르면 마지막 하나만
 
@@ -260,6 +266,10 @@ class Runner:
                     self.registered_pending = False
             return
         if not self.ready_said:
+            if now['ready'] and self.ready_seen_at is None:
+                self.ready_seen_at = self.now()
+            if now['ready'] and self.now() - self.ready_seen_at < self.ready_delay_s:
+                return  # 본체 부팅 · 일어섬이 끝날 때까지 (위 READY_BOOT_DELAY_S)
             # 본체 스피커가 다 떴을 때만 (io 가 알려 줄 수 있으면). 찬 부팅 직후 보내 조용히 버려지지 않게 기다렸다 한 번.
             speaker = getattr(self.io, 'speaker_ready', None)
             if now['ready'] and speaker is not None and not speaker():
@@ -641,7 +651,7 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None):
         log.warning('voice replies folder missing: chimes only (FOOTHOLD_VOICE_REPLIES)')
     runner = Runner(make_io(env, report), Flow(local, names, now=time.monotonic,
                                                threshold=float(env.get('FOOTHOLD_VOICE_THRESHOLD', '0.75'))),
-                    relay, actor, loop, replies=sound.Replies(folder))
+                    relay, actor, loop, replies=sound.Replies(folder), ready_delay_s=READY_BOOT_DELAY_S)
     cpus, nice = env.get('FOOTHOLD_VOICE_CPUS'), env.get('FOOTHOLD_VOICE_NICE')
 
     def run():
