@@ -260,7 +260,7 @@ const FILE = () => (langPref() === 'en' ? { log: 'history', ev: 'event', run: 'r
 const fileName = (from: string, to: string) => { const w = FILE(); return `foothold-${w.log}-${from || to ? `${from ? mmdd(from) : w.from}-${to ? mmdd(to) : w.to}` : new Date().toLocaleDateString('sv')}.csv`; };
 type Got = { name: string; size: number };
 
-type View = { at: 'list' } | { at: 'report' } | { at: 'event'; e: Ev };
+type View = { at: 'list' } | { at: 'report' } | { at: 'run' } | { at: 'event'; e: Ev };
 export function HistoryU8(c: HistoryCtx) {
   const light = useTheme()[1], n = namesOf(c), en = useLang() === 'en';
   const [f, setF] = useState<Filter>(NONE), [quick, setQuick] = useState(-1);
@@ -300,7 +300,7 @@ export function HistoryU8(c: HistoryCtx) {
   // 예행 보고서는 따로 쪽(팀장 22:30 그림 244 · 승인 u15 흐름): 목록 오른쪽 위 「예행 보고서」 → 보고서 쪽 · 「목록으로」 로 돌아옴. 임무 탭 「기록 탭에서 보기」 로 오면 바로 그 쪽
   const [want] = useState(takeOpen);
   useEffect(() => { if (want) setView({ at: 'report' }); }, [want]);
-  const runs = useEvents({ ...NONE, category: 'RUN' }, c.cancel, 100, view.at !== 'report');   // 지점 도착 · 일정 사건 사이에서 run_id 있는 가장 최근 실행을 찾음(20 건이면 못 찾아 빈 보고서였음 · 22:53 격리 스택)
+  const runs = useEvents({ ...NONE, category: 'RUN' }, c.cancel, 100, view.at !== 'run');   // 지점 도착 · 일정 사건 사이에서 run_id 있는 가장 최근 실행을 찾음(20 건이면 못 찾아 빈 보고서였음 · 22:53 격리 스택)
   const runEv = runs.items.find((x) => x.run_id) ?? null;
   const [repBusy, setRepBusy] = useState(false), [repNote, setRepNote] = useState('');
   const repCsv = async () => {
@@ -338,7 +338,7 @@ export function HistoryU8(c: HistoryCtx) {
   const leave = () => { setView({ at: 'list' }); if (c.focus) c.go('history'); };
   return <div className={`proto pv u8${light ? ' light' : ''}`} aria-label="기록" data-hs-frame data-u8={empty ? 'empty' : view.at}>
     {empty && view.at === 'list' ? <EmptyLog />
-      : view.at === 'report' ? <ReportPage c={c} n={n} runEv={runEv} busy={runs.busy} want={want} back={() => setView({ at: 'list' })} exp={{ go: repCsv, busy: repBusy, note: repNote }} />
+      : view.at === 'report' || view.at === 'run' ? <ReportPage key={view.at} kind={view.at} c={c} n={n} runEv={view.at === 'run' ? runEv : null} busy={view.at === 'run' && runs.busy} want={want} go={(at) => setView({ at })} exp={{ go: repCsv, busy: repBusy, note: repNote }} />
       : view.at === 'event' ? <EventView key={view.e.id} e={view.e} list={items} n={n} c={c} f={f} quick={quick} back={leave} pick={(e) => setView({ at: 'event', e })} fromBell={view.e.id === c.focus} />
         : <>
           <Filters c={c} f={f} set={set} scope={scope} date={(key, value) => { setQuick(-1); set({ [key]: value }); }} />
@@ -353,6 +353,7 @@ export function HistoryU8(c: HistoryCtx) {
               <div className="seg2" role="group" aria-label="기간">{QUICK.map(([name], i) => (f.source ? name === '오늘' : name === '14 일')
                 ? null : <button key={name} type="button" className={quick === i ? 'on' : undefined} aria-pressed={quick === i} onClick={() => period(i)}>{name}</button>)}</div>
               <button type="button" className="btns" id="n-report" style={{ marginLeft: 'auto' }} onClick={() => setView({ at: 'report' })} data-open-report><Ic d={IC.fileCheck} s={17} />예행 보고서</button>
+              <button type="button" className="btns" id="n-runreport" onClick={() => setView({ at: 'run' })} data-open-run-report><Ic d={IC.task} s={17} />임무 보고서</button>
               <MarkButton c={c} open={() => setModal('mark')} />
               {got ? <>
                 <span className="row" style={{ gap: '8px', fontSize: '12.5px', fontWeight: '700', color: 'var(--mu2)', whiteSpace: 'nowrap' }} role="status" data-got><span style={{ color: 'var(--pr3)', display: 'flex' }}><Ic d={IC.check} s={18} /></span>내려받음 · {got.name} · {bytes(got.size)}</span>
@@ -435,18 +436,22 @@ function Filters({ c, f, set, scope, date }: { c: HistoryCtx; f: Filter; set: (p
 
 /** 예행 보고서 쪽(팀장 22:30 그림 244 · 승인 u15_3 보고서 흐름): 목록과 따로. 왼쪽 위 「목록으로」 는 사건 자세히(#n-back)와 같은 자리 · 같은 단추.
  *  보고서 몸통은 예전 임무 묶음 아래 칸(missionreport ReportPanel)을 쪽 높이 그대로 쓴다: 가장 최근 임무 실행이 있으면 예행 | 실제 맞대기, 없으면 오늘 예행 보고서 */
-function ReportPage({ c, n, runEv, busy, want, back, exp }: { c: HistoryCtx; n: Names; runEv: Ev | null; busy: boolean; want: string | null; back: () => void; exp: { go: () => void; busy: boolean; note?: string } }) {
-  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') back(); }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [back]);
-  return <div className="u8-report" data-report-page>
+function ReportPage({ kind, c, n, runEv, busy, want, go, exp }: { kind: 'report' | 'run'; c: HistoryCtx; n: Names; runEv: Ev | null; busy: boolean; want: string | null;
+  go: (at: 'list' | 'report' | 'run') => void; exp: { go: () => void; busy: boolean; note?: string } }) {
+  const back = () => go('list');
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') go('list'); }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [go]);
+  const nav: ['list' | 'report' | 'run', string, ReactNode][] = [['list', '사건 목록', IC.grid], ['report', '예행 보고서', IC.fileCheck], ['run', '임무 보고서', IC.task]];
+  return <div className="u8-report" data-report-page={kind}>
     <aside className="pane flt" aria-label="기록 쪽"><div className="row" style={{ gap: '10px', padding: '0 8px 12px' }}>
       <button type="button" className="btns" id="n-back" aria-label="목록으로" style={{ height: '38px', width: '38px', borderRadius: '12px' }} onClick={back}><Ic d={IC.back} s={18} /></button><span className="ttl">기록</span></div>
-      <div role="group" aria-label="기록 쪽">
-        <button type="button" className="cat" onClick={back}><Ic d={IC.grid} s={19} />사건 목록<b /></button>
-        <button type="button" className="cat on" aria-pressed><Ic d={IC.fileCheck} s={19} />예행 보고서<b /></button></div>
+      <div role="group" aria-label="기록 쪽">{nav.map(([k, t, ic]) =>
+        <button key={k} type="button" className={`cat${k === kind ? ' on' : ''}`} aria-pressed={k === kind} onClick={() => go(k)}><Ic d={ic} s={19} />{t}<b /></button>)}</div>
     </aside>
-    {busy ? <div className="pane mrep mrep-panel u8-report-body"><p className="u8-msg mu2" role="status">보고서를 찾는 중…</p></div>
+    {busy ? <div className="pane mrep mrep-panel"><p className="u8-msg mu2" role="status">보고서를 찾는 중…</p></div>
+      : kind === 'run' && !runEv ? <div className="pane mrep mrep-panel" data-report-panel="no-run"><div className="mrep-head"><div className="mrep-ttl">임무 보고서</div></div>
+        <div className="mrep-empty"><p>아직 실제 임무 실행 기록이 없습니다. 임무가 돌면 가장 최근 실행을 예행과 같은 지점끼리 맞대어 여기 보입니다.</p></div></div>
       : <ReportPanel runEv={runEv} robot={runEv ? n.robot(runEv) : ''} robotOf={(id) => c.robots.find((r) => r.id === id)?.name ?? '로봇'} cancel={c.cancel}
-        exp={exp} toMissions={() => c.go('missions')} want={want} />}
+        exp={exp} toMissions={() => c.go('missions')} want={kind === 'report' ? want : null} />}
   </div>;
 }
 

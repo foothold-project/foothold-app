@@ -19,3 +19,15 @@ describe('foldPage', () => {
     expect(r.list).toHaveLength(6); expect(r.used).toBe(6);
   });
 });
+
+import { stopLabel } from '../screens/missionreport';
+describe('stopLabel (팀장 22:30 그림 264)', () => {
+  it('시드 내부 이름 → 지점 번호 · 할 일', () => {
+    expect(stopLabel('v3 모드 start · 88f8e2', 1)).toBe('지점 1 · 걷기 모드 START 로 바꿈');
+    expect(stopLabel('v3 지나가기 (할 일 없음)', 2)).toBe('지점 2 · 지나가기');
+    expect(stopLabel('v3 모드 ame2 · 대기 · 사진 · 모드 start · 2e670d', 4)).toBe('지점 4 · 걷기 모드 AME-2 로 바꿈 · 대기 · 사진 · 걷기 모드 START 로 바꿈');
+    expect(stopLabel('v3 사진 · bf5c37', 6)).toBe('지점 6 · 사진');
+    expect(stopLabel('K-01 정비동 동쪽', 3)).toBe('지점 3 · K-01 정비동 동쪽');
+    expect(stopLabel(null, 5)).toBe('지점 5');
+  });
+});
