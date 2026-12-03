@@ -71,11 +71,11 @@ CUE_GAP_S = 10.0  # 같은 알림 말은 이만큼 안에 다시 내지 않는�
 GAIT_SETTLE_S = 0.5  # 팀장 12/03 15:54: 1.5 → 0.5 초
 # 일어섬 한 번 = 말 한 번 (Codex 18:27 반려: 5 초 틈은 늦게 선 같은 일어섬을 두 번, 빠른 두 일어섬을 한 번 냈다).
 # 말을 내면 잠그고, 그 뒤 '위' 를 본 다음 '아래' 가 STAND_REARM_S 머물러야 다시 연다. 서지 못하고 (취소 · 거절) STAND_WAIT_UP_S
-# 가 지나면 '아래' 머묾만으로 연다. 자세를 못 읽는 길 (시뮬 · 데모, stand 칸 None) 은 옛 STAND_GAP_S 틈만.
+# 가 지나면 '아래' 머묾만으로 연다. 그리고 어느 길이든 마지막 ready 소리 (켜짐 인사 · 일어섬) 뒤 STAND_GAP_S 안에는 다시 말하지 않는다 (조정 19:21).
 # 잇단 '아래' 표본만 센다: 표본 없음 · 사이 단계 (None) 가 끼면 처음부터 (Codex 19:06: 표본 없는 2 초가 두 0.1 s 아래 사이에 들어가 열림).
 STAND_REARM_S = 0.4  # 1001 <-> 1002 흔들림 (0.1 s) 의 네 배 · 실측 0.6 s 아래 뒤 일어섬도 셈 (Codex 19:06: 1.0 s 면 빠짐)
 STAND_WAIT_UP_S = 20.0
-STAND_GAP_S = 5.0
+STAND_GAP_S = 8.0
 STAND_HANDOVER_S = 20.0  # 실행기가 순정으로 넘긴 뒤 (go2_direct.gait.DEADLINE_S 와 같음) 순정이 다시 세우는 것은 일어섬 말이 아님
 TICK_S = 0.2  # 알림 실이 로봇 상태를 보는 간격 (마이크 조각이 없을 때의 CUE_TICK 과 같음)
 _UNSEEN = object()
@@ -387,7 +387,6 @@ class Runner:
         self.stand_start = False  # 낼 일어섬 말 (리모컨 L2+A · 앱 일어서기 단추)
         self.stand_app = False  # 그 말이 앱 일어서기 결과에서 옴 (_stand_cue app)
         self.stand_req = None  # 일어섬 말을 낸 마지막 앱 요청 번호
-        self.stand_open_req = None  # 진행 중인 (RUNNING 을 본) 앱 일어서기 요청 번호
         self.stand_armed = False  # 다음 일어섬 말을 낼 수 있음 ('아래' 가 STAND_REARM_S 머묾)
         self.stand_down_at = None  # 지금 '아래' 가 시작된 때 (아니면 None)
         self.stand_cued_at = None  # 마지막 일어섬 말 때
@@ -617,8 +616,6 @@ class Runner:
                 # 이름 (기록 · 3 초 묶음) 은 동작마다, 소리는 못 함 말 하나 (act-no) + 까닭
                 self.act_next = (f'act-{act}-no', f'{ACT_NO} {WHY[why]}', ('act-no', f'why-{why}'))
             elif act == 'stand':  # 앱 일어서기: 리모컨 일어섬과 같은 말 하나 (겹치면 _stand_cue 가 묶음)
-                if status == 'RUNNING':
-                    self.stand_open_req = request_id  # 진행 중 요청: 그동안 자세 변화로 낸 말은 이 요청의 말 (_stand_cue)
                 # SDK 성공 응답 (SDK_ACCEPTED) 이나 성공 (SUCCEEDED) 뒤에만 (Codex 19:12: STARTED 에 말한 뒤 SDK_REJECTED). 한 요청에 한 번.
                 # 저수준 실행기 (RUNNER_*) 는 쥐기 시도일 뿐: 실제로 서기 시작하면 (standing_up) _stand_track 이 말한다
                 if ((code == 'SDK_ACCEPTED' or status == 'SUCCEEDED') and not str(code).startswith('RUNNER')
@@ -659,21 +656,16 @@ class Runner:
             self.stand_armed = True
 
     def _stand_cue(self, app=False):
-        """일어섬 말 하나 (일어섬 한 번에 한 번, _stand_track). 켜짐 인사 전이면 이 말이 켜짐 인사를 대신한다 (같은 소리).
-        app (앱 일어서기 단추 접수 · 성공): 아래 표본이 없어도 말한다 (팀장 17:50 · Codex 19:06 P2: 이미 서서 잠긴 기체의 성공한 일어서기).
-        같은 요청은 _act_track 이 한 번만 넘기고, 앞 일어섬 말 뒤 STAND_GAP_S 안이면 (단추 두 번) 내지 않는다.
-        STAND_GAP_S 밖의 다른 성공은 자세 코드와 상관없이 각각 말한다 (Codex 19:12: 1005 서서 잠금 두 성공이 한 번으로 묶임)."""
+        """일어섬 말 하나. 켜짐 인사 전이면 이 말이 켜짐 인사를 대신한다 (같은 소리).
+        규칙 (조정 19:21): 어느 길 (리모컨 자세 변화 · 앱 요청 성공) 이든 마지막 ready 소리 뒤 STAND_GAP_S 안에는 말하지 않는다.
+        app (앱 일어서기 성공 · 한 요청에 한 번, _act_track): 아래 표본이 없어도 말한다. 자세 변화 길은 아래 판정이 열려 있을 때만."""
         t = self.now()
-        if app or self.stand_side is None:  # 앱 결과 · 자세를 못 읽는 길
-            if t - self.cue_at.get('stand', float('-inf')) < STAND_GAP_S:
-                return
-        elif not self.stand_armed:
+        quiet = any(t - self.cue_at.get(n, float('-inf')) < STAND_GAP_S for n in ('ready', 'stand'))
+        if not (app or self.stand_side is None) and not self.stand_armed:
             return
         self.stand_armed, self.stand_cued_at, self.stand_up_seen = False, t, False
-        # 「일어선 사건」 하나에 한 번 (조정 19:17): 진행 중 앱 요청이 있으면 이 말은 그 요청의 말. 같은 요청의 성공 확정은 다시 말하지 않음
-        if not app and self.stand_open_req is not None:
-            self.stand_req = self.stand_open_req
-        self.stand_open_req = None
+        if quiet:
+            return  # 같은 일어섬 (앱 확정 · 자세 변화가 겹침) 은 판정만 닫는다
         if not self.ready_said:
             if self.ready_inflight:
                 return  # 줄에 선 켜짐 인사가 같은 말을 한다

@@ -323,7 +323,7 @@ def test_stand_wording_is_the_ready_sound():
 def test_remote_stand_up_says_ready_once(tmp_path):
     # 리모컨 L2+A: 엎드림 쪽 → 서 있음 쪽에서 한 번. 일어선 채 머물러도 다시 내지 않는다
     r, played, run = rig(tmp_path)
-    run(7, None, stand='down')
+    run(9, None, stand='down')
     assert stands(r) == 0 and [n for _, n in played] == ['ready']   # 켜짐 인사만 (그 뒤 5 초 넘김)
     run(0.3, None, stand=None)                                       # 사이 단계 (1006 등)
     run(5, None, stand='up')
@@ -344,7 +344,7 @@ def test_lying_down_is_not_a_stand(tmp_path):
 def test_app_stand_button_says_ready_not_the_old_line(tmp_path):
     # 앱 일어서기 단추: 「다시 한번 시작하겠습니다」 (act-stand) 자리를 「풋홀드 준비됐습니다」 로
     r, played, run = rig(tmp_path)
-    run(7, None, stand='down')
+    run(9, None, stand='down')
     run(0.5, None, stand='down', posture=('p1', 'stand_up', 'RUNNING', 'STARTED'))
     assert stands(r) == 0                                    # SDK 응답 전 (Codex 19:12)
     run(0.5, None, stand='down', posture=('p1', 'stand_up', 'RUNNING', 'SDK_ACCEPTED'))
@@ -355,7 +355,7 @@ def test_app_stand_button_says_ready_not_the_old_line(tmp_path):
 def test_app_button_and_posture_change_together_say_once(tmp_path):
     # 앱 단추 시작 뒤 자세가 바뀌어도 (또는 그 반대), 값이 흔들려도 한 번 일어설 때 한 번
     r, played, run = rig(tmp_path)
-    run(7, None, stand='down')
+    run(9, None, stand='down')
     run(0.5, None, stand='down', posture=('p1', 'StandUp', 'RUNNING', 'STARTED'))
     run(0.3, None, stand='up', posture=('p1', 'StandUp', 'SUCCEEDED', 'SDK_ACCEPTED'))
     for _ in range(3):                                      # 1001 ↔ 1002 흔들림
@@ -367,13 +367,13 @@ def test_app_button_and_posture_change_together_say_once(tmp_path):
 
 
 def test_stand_again_after_lying_down_is_said_again(tmp_path):
+    # 마지막 ready 뒤 8 초가 지난 다시 일어섬은 다시 말함 (조정 19:21)
     r, played, run = rig(tmp_path)
-    run(7, None, stand='down')
+    run(9, None, stand='down')
     run(1, None, stand='up')
-    run(4, None, stand='down')                               # 엎드림
-    run(2, None, stand='up')                                 # 다시 일어섬 (앞 말 뒤 5 초 넘음)
+    run(8, None, stand='down')                               # 엎드림
+    run(2, None, stand='up')
     assert stands(r) == 2
-
 
 def test_stand_before_boot_greeting_is_the_greeting(tmp_path):
     # 켜짐 인사 (30 s 뒤) 전에 일어서면 일어섬 말이 켜짐 인사를 대신한다: 같은 소리 한 번, 뒤에 인사를 또 내지 않는다
@@ -387,19 +387,17 @@ def test_stand_before_boot_greeting_is_the_greeting(tmp_path):
     assert [n for _, n in played] == ['ready'] and stands(r) == 1
 
 
-def test_stand_right_after_greeting_is_its_own(tmp_path):
-    # 켜짐 인사 바로 뒤 (5 s 안) 의 다른 일어섬도 한 번 말한다 (옛 판은 5 초 틈에 묻힘)
+def test_stand_right_after_greeting_is_quiet(tmp_path):
+    # 켜짐 인사 (ready) 뒤 8 초 안의 일어섬은 말하지 않음 (조정 19:21 한 규칙)
     r, played, run = rig(tmp_path)
-    run(1.5, None, stand='down')                             # 켜짐 인사는 0.1 s 에
-    assert [n for _, n in played] == ['ready']
-    run(1, None, stand='up')                                 # 인사 1.4 s 뒤 일어섬
-    assert stands(r) == 1 and [n for _, n in played] == ['ready', 'ready']
-
+    run(1.5, None, stand='down')
+    run(1, None, stand='up')
+    assert stands(r) == 0 and [n for _, n in played] == ['ready']
 
 def test_runner_handover_restand_is_not_a_stand(tmp_path):
     # 실행기가 순정으로 넘김 (returning) → 순정이 엎드렸다 다시 세움: 넘김의 일부라 일어섬 말 없음 (걸음 모드 말이 함)
     r, played, run = rig(tmp_path)
-    run(7, 'start', stand='up')
+    run(9, 'start', stand='up')
     run(2, None, stand='handover')
     run(1, None, stand='down')
     run(3, None, stand='up')
@@ -411,7 +409,7 @@ def test_runner_handover_restand_is_not_a_stand(tmp_path):
 
 def test_stop_drops_a_pending_stand(tmp_path):
     r, played, run = rig(tmp_path)
-    run(7, None, stand='down')
+    run(9, None, stand='down')
     r.stand_start = True
     r.actor.now_frame = frame(stand='down', latch=True, cause='user_stop')
     r.cue_prev = frame(stand='down')
@@ -517,27 +515,26 @@ def test_policy_cue_only_when_our_lowlevel_policy_starts(tmp_path):
 def test_slow_stand_after_app_accept_is_one_stand(tmp_path):
     # 앱 접수 뒤 같은 일어서기의 1002 가 5.2 s 늦게 옴: 옛 판 2 번
     r, played, run = rig(tmp_path)
-    run(7, None, stand='down')
+    run(9, None, stand='down')
     run(0.2, None, stand='down', posture=('p1', 'StandUp', 'RUNNING', 'SDK_ACCEPTED'))
     run(5.2, None, stand='down', posture=('p1', 'StandUp', 'RUNNING', 'SDK_ACCEPTED'))
     run(2, None, stand='up', posture=('p1', 'StandUp', 'SUCCEEDED', 'SDK_ACCEPTED'))
     assert stands(r) == 1
 
 
-def test_two_quick_stands_inside_five_seconds_are_two(tmp_path):
-    # 서로 다른 아래→위 두 번을 5 s 안에: 옛 판 1 번
+def test_two_quick_stands_inside_eight_seconds_are_one(tmp_path):
+    # 서로 다른 아래→위 두 번이라도 8 초 안이면 한 번 (조정 19:21)
     r, played, run = rig(tmp_path)
-    run(7, None, stand='down')
+    run(9, None, stand='down')
     run(1, None, stand='up')
     run(1.5, None, stand='down')
     run(1, None, stand='up')
-    assert stands(r) == 2
-
+    assert stands(r) == 1
 
 def test_stand_jitter_after_first_stand_is_one(tmp_path):
     # 1001 → (1002 ↔ 100 / 1001 0.1 s 흔들림): 한 번
     r, played, run = rig(tmp_path)
-    run(7, None, stand='down')
+    run(9, None, stand='down')
     for _ in range(5):
         run(0.1, None, stand='up')
         run(0.1, None, stand='down')
@@ -559,7 +556,7 @@ def test_lowlevel_acquire_refused_is_silent(tmp_path, monkeypatch):
 def test_app_restand_runner_accept_then_refused_is_silent(tmp_path):
     # 앱 다시 서기 → 실행기 접수 (RUNNER_STARTED) → 쥐기 실패로 감쇠에 머묾: 옛 판은 접수에 바로 말함
     r, played, run = rig(tmp_path)
-    run(7, None, stand='down')
+    run(9, None, stand='down')
     run(0.5, None, stand='down', posture=('p1', 'stand_up', 'RUNNING', 'RUNNER_STARTED'))
     run(2, None, stand='down', posture=('p1', 'stand_up', 'FAILED', 'RUNNER_STARTED'))
     assert stands(r) == 0
@@ -573,7 +570,7 @@ def test_factory_1002_while_lying_or_tilted_is_not_up(tmp_path, monkeypatch, sta
     assert gait_cues(session)['stand'] is None
     r, played, _ = rig(tmp_path)
     box['state'] = None
-    _drive(r, session, box, [1001], 'code', seconds=7)
+    _drive(r, session, box, [1001], 'code', seconds=9)
     box['state'] = state
     _drive(r, session, box, [1002], 'code', seconds=2)
     assert stands(r) == 0
@@ -584,7 +581,7 @@ def test_stop_line_is_kept_against_a_following_stand(tmp_path):
     r, played, run = rig(tmp_path)
     for name in ('cue-stop', 'stopped'):
         (tmp_path / f'{name}.wav').write_bytes(sound.to_wav(tone(0.2)))
-    run(7, None, stand='down')
+    run(9, None, stand='down')
     puts = []
 
     class Box:
@@ -609,7 +606,7 @@ def test_stop_line_is_kept_against_a_following_stand(tmp_path):
 def test_app_stand_on_an_already_standing_locked_robot_says_ready(tmp_path):
     # 서서 잠긴 기체 (아래 표본 없음) 에서 앱 일어서기가 성공: 9715a7f3e 1 번, 7113fa4ea 0 번 (팀장 17:50 「앱 단추도 준비됐습니다」)
     r, played, run = rig(tmp_path)
-    run(7, None, stand='up')
+    run(9, None, stand='up')
     run(0.5, None, stand='up', posture=('p1', 'stand_up', 'SUCCEEDED', 'SDK_ACCEPTED'))
     assert stands(r) == 1
 
@@ -617,7 +614,7 @@ def test_app_stand_on_an_already_standing_locked_robot_says_ready(tmp_path):
 def test_short_measured_down_before_a_stand_still_counts(tmp_path):
     # 실측 아래 0.6 s 뒤 일어섬: 1.0 s 창이면 빠짐
     r, played, run = rig(tmp_path)
-    run(7, None, stand='up')
+    run(9, None, stand='up')
     run(0.6, None, stand='down')
     run(1, None, stand='up')
     assert stands(r) == 1
@@ -626,7 +623,7 @@ def test_short_measured_down_before_a_stand_still_counts(tmp_path):
 def test_missing_samples_do_not_join_two_short_downs(tmp_path):
     # 말한 뒤 아래 0.1 s → 표본 없음 2 s → 아래 0.1 s → 위: 한 일어섬의 흔들림 (옛 판 다시 말함)
     r, played, run = rig(tmp_path)
-    run(7, None, stand='down')
+    run(9, None, stand='down')
     run(1, None, stand='up')
     assert stands(r) == 1
     run(0.1, None, stand='down')
@@ -642,26 +639,28 @@ def test_missing_samples_do_not_join_two_short_downs(tmp_path):
 def test_app_stand_refused_by_sdk_says_nothing(tmp_path):
     # 서서 잠긴 기체: STARTED 뒤 SDK 거절 (SDK_REJECTED). ready 는 SDK 성공 응답 뒤에만
     r, played, run = rig(tmp_path)
-    run(7, None, stand='up')
+    run(9, None, stand='up')
     run(0.3, None, stand='up', posture=('p1', 'stand_up', 'RUNNING', 'STARTED'))
     run(0.5, None, stand='up', posture=('p1', 'stand_up', 'FAILED', 'SDK_REJECTED'))
     assert stands(r) == 0
 
 
-def test_two_app_stand_successes_far_apart_on_an_unknown_code_are_two(tmp_path):
-    # 1005 서서 잠금 (자세 쪽 None) 에서 5 초 넘게 떨어진 두 성공 (SUCCEEDED/CONFIRMED): 각각 말함
+def test_app_stand_successes_on_an_unknown_code_follow_the_8s_rule(tmp_path):
+    # 1005 서서 잠금 (자세 쪽 None): 5.5 s 떨어진 두 성공 = 1 번, 8 s 넘게 떨어지면 각각
     r, played, run = rig(tmp_path)
-    run(7, None, stand=None)
+    run(9, None, stand=None)
     run(0.5, None, stand=None, posture=('p1', 'stand_up', 'SUCCEEDED', 'CONFIRMED'))
     run(5.5, None, stand=None, posture=('p1', 'stand_up', 'SUCCEEDED', 'CONFIRMED'))
     run(0.5, None, stand=None, posture=('p2', 'stand_up', 'SUCCEEDED', 'CONFIRMED'))
+    assert stands(r) == 1
+    run(8.5, None, stand=None, posture=('p2', 'stand_up', 'SUCCEEDED', 'CONFIRMED'))
+    run(0.5, None, stand=None, posture=('p3', 'stand_up', 'SUCCEEDED', 'CONFIRMED'))
     assert stands(r) == 2
-
 
 def test_handover_breaks_the_down_run(tmp_path):
     # 아래 0.1 s → handover 0.8 s → 아래 0.1 s 를 이어 세지 않음 (억제 20 s 가 지난 뒤 위가 와도 말 없음)
     r, played, run = rig(tmp_path)
-    run(7, None, stand='down')
+    run(9, None, stand='down')
     run(1, None, stand='up')
     assert stands(r) == 1
     run(0.1, None, stand='down')
@@ -677,7 +676,7 @@ def test_handover_breaks_the_down_run(tmp_path):
 def test_one_app_request_posture_change_then_late_success_is_one(tmp_path):
     # 한 앱 요청: 진행 중 1002 자세 변화로 말함 → 5.5 s 뒤 같은 요청 성공 확정은 말하지 않음 (옛 판 2 번)
     r, played, run = rig(tmp_path)
-    run(7, None, stand='down')
+    run(9, None, stand='down')
     run(0.3, None, stand='down', posture=('p1', 'stand_up', 'RUNNING', 'STARTED'))
     run(5.5, None, stand='up', posture=('p1', 'stand_up', 'RUNNING', 'STARTED'))
     run(0.5, None, stand='up', posture=('p1', 'stand_up', 'SUCCEEDED', 'CONFIRMED'))
@@ -687,8 +686,31 @@ def test_one_app_request_posture_change_then_late_success_is_one(tmp_path):
 def test_handover_closes_a_down_judgment_opened_before_it(tmp_path):
     # 아래 1 s 로 열린 뒤 handover → (억제 20 s 지나) 위: 넘김 전에 열린 판정은 닫힘 (옛 판 1 번)
     r, played, run = rig(tmp_path)
-    run(7, None, stand='down')
+    run(9, None, stand='down')
     run(0.5, None, stand='handover')
     run(20.5, None, stand=None)
     run(1, None, stand='up')
     assert stands(r) == 0
+
+
+
+# ---- Codex 19:21 재현 (23fa4772f 실패 · 새 판 통과) · 마지막 ready 뒤 8 초 한 규칙 ----
+
+def test_first_observation_running_then_posture_then_late_confirm_is_one(tmp_path):
+    # 첫 관측이 이미 RUNNING (기준으로만 삼음) → 1002 자세 변화 → 5.5 s 뒤 같은 요청 CONFIRMED: 1 번
+    r, played, run = rig(tmp_path)
+    run(9, None, stand='down', posture=('p1', 'stand_up', 'RUNNING', 'STARTED'))
+    run(5.5, None, stand='up', posture=('p1', 'stand_up', 'RUNNING', 'STARTED'))
+    run(0.5, None, stand='up', posture=('p1', 'stand_up', 'SUCCEEDED', 'CONFIRMED'))
+    assert stands(r) == 1
+
+
+def test_busy_second_request_over_running_first_then_confirm_is_one(tmp_path):
+    # 첫 요청 RUNNING 을 두 번째 요청 BUSY 가 덮음 → 1002 → 5.5 s 뒤 첫 요청 CONFIRMED: 1 번
+    r, played, run = rig(tmp_path)
+    run(9, None, stand='down')
+    run(0.3, None, stand='down', posture=('p1', 'stand_up', 'RUNNING', 'STARTED'))
+    run(0.3, None, stand='down', posture=('p2', 'stand_up', 'REJECTED', 'BUSY'))
+    run(5.5, None, stand='up', posture=('p2', 'stand_up', 'REJECTED', 'BUSY'))
+    run(0.5, None, stand='up', posture=('p1', 'stand_up', 'SUCCEEDED', 'CONFIRMED'))
+    assert stands(r) == 1
