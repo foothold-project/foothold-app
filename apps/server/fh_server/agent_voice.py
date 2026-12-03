@@ -266,6 +266,8 @@ async def drive(realtime, rid, peer, msg, previous):
 
 DRIVE_TICK_S = 0.05
 DRIVE_SETTLE_S = 0.3
+DRIVE_REARM_S = 0.5     # 비영을 보냈는데 이만큼 applied 0 이면 중립을 다시 (자동 잠금이 풀린 뒤 에이전트 need_neutral)
+DRIVE_REARM_MAX_S = 2.0  # 그 동안 못 간 시간을 한 명령에 이만큼까지 돌려준다
 
 
 async def drive_loop(realtime, rid, peer, job):
@@ -295,19 +297,38 @@ async def drive_loop(realtime, rid, peer, job):
                 w.cancel()
     loop = asyncio.get_running_loop()
     seq = r.holder.seq + 1 if r.holder else 0
+    neutral_at = loop.time()
+    returned = 0.0
+
+    def unapplied():
+        # 자동 잠금 가지 (Codex 4 차 합치기): 내부 정지 동안 latched=false 로 보고하고, 풀린 뒤에는 새 중립 전까지
+        # 비영을 버린다. 보낸 비영이 DRIVE_REARM_S 넘게 applied 0 이면 중립을 한 번 더 보낸다 (0 은 늘 안전)
+        applied = peer.state.get('applied')
+        return applied is not None and not any(applied) and loop.time() - neutral_at >= DRIVE_REARM_S
     try:
         if mine():
             realtime.apply(arbiter.cmd(rid, voice, lease_id, seq, [0, 0, 0]))  # 첫 0 (에이전트 need_neutral)
             seq += 1
+            neutral_at = loop.time()
             await tick()
         while mine():
             if loop.time() < job['end']:
+                if any(job['axes']) and unapplied():
+                    lost = min(loop.time() - neutral_at, DRIVE_REARM_MAX_S - returned)
+                    job['end'] += max(lost, 0.0)
+                    returned += max(lost, 0.0)
+                    realtime.apply(arbiter.cmd(rid, voice, lease_id, seq, [0, 0, 0]))
+                    seq += 1
+                    neutral_at = loop.time()
+                    await tick()
+                    continue
                 realtime.apply(arbiter.cmd(rid, voice, lease_id, seq, list(job['axes'])))
                 seq += 1
                 await tick()
                 continue
             realtime.apply(arbiter.cmd(rid, voice, lease_id, seq, [0, 0, 0]))
             seq += 1
+            neutral_at = loop.time()
             await tick(DRIVE_SETTLE_S)
             if loop.time() >= job['end']:
                 break   # 쉬는 동안 새 명령이 이어받지 않았다

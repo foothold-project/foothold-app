@@ -598,6 +598,36 @@ def test_next_voice_drive_during_the_end_settle_runs_its_whole_time(client, seed
         assert len(turns) >= int(A.DRIVES['turn_left'][1] / A.DRIVE_TICK_S) - 4, len(turns)
 
 
+@pytest.mark.parametrize('applies', [False, True])
+def test_voice_drive_resends_a_neutral_when_the_agent_keeps_output_zero(client, seeded, rt, applies):
+    # Codex 12/04 4 차 합치기: 자동 잠금 가지는 내부 정지 동안 latched=false 로 보고하고 풀린 뒤 새 중립 전까지 비영을
+    # 버린다. 보낸 비영이 DRIVE_REARM_S 넘게 applied 0 이면 중립을 다시 보낸다. 따르는 에이전트에는 중간 0 이 없다
+    from apps.server.fh_server import agent_voice as A
+    idle = _state(4, 0, False, stop_seen=0, applied=[0, 0, 0])
+    with agent(client, seeded) as ag:
+        ag.send_json(idle)
+        thread, box = _post_in_thread(client, seeded, FORWARD)
+        _pump(ag, idle, 'cmd', lambda x: any(x['axes']))
+        if applies:
+            idle['applied'] = list(A.DRIVES['forward'][0])
+        thread.join(10)
+        assert box['r'].json() == {'delivered': True, 'reason': 'voice'}
+        frames = []
+        while True:
+            try:
+                frame = _pump(ag, idle, 'cmd', total=0.5)
+            except AssertionError:
+                break
+            frames.append(frame['axes'])
+        moving = [i for i, axes in enumerate(frames) if any(axes)]
+        inner = [i for i, axes in enumerate(frames) if not any(axes) and moving and i < moving[-1]]
+        if applies:
+            assert not inner, frames
+        else:
+            assert inner, frames   # 비영 사이에 중립을 다시 보냄
+            assert len(moving) > int(A.DRIVES['forward'][1] / A.DRIVE_TICK_S), len(moving)  # 못 간 시간을 돌려줌
+
+
 def test_remote_stick_drops_a_queued_voice_frame_at_the_last_send_gate(client, seeded, rt):
     # Codex 12/04 4 차 반려 2: 큐에 든 음성 이동 틀은 remote_stick 처리 뒤 송신 직전 관문에서 버린다 (화면 틀은 그대로)
     rid = str(seeded['robots']['mine'])
