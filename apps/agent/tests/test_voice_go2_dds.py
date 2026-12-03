@@ -609,8 +609,12 @@ def test_session_actor_reply_sends_the_voice_reply_frame():
     sent = []
     actor = object.__new__(SessionActor)
     actor.client = SimpleNamespace(_emit=lambda effects: sent.extend(effects.messages))
+    events = []
+    actor._event = lambda code, **data: events.append((code, data['outcome'], data['reason']))
     actor.reply('wake')
     assert sent == [{'t': 'voice.reply', 'cue': 'wake'}]
+    # 운영 · 옛 서버 (본체 모드에서 voice.reply 를 버림) 에서도 화면 사건 글로 (Codex 02:00 반려 4)
+    assert events == [('VOICE_COMMAND', 'app_reply', '네, 말씀하세요. (본체 스피커가 받지 않아 앱으로)')]
 
 
 def wake_rig(client, loud=0):

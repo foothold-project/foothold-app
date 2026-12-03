@@ -409,6 +409,10 @@ class SessionActor(Actor):
         연결이 없으면 버린다 (늦은 대답은 쓸모없음)."""
         from foothold_agent.link.session import Effects
         self.client._emit(Effects((), ({'t': 'voice.reply', 'cue': cue},)))
+        # 옛 · 운영 서버 (본체 모드에서 voice.reply 를 버림 · Codex 02:00 반려 4): 화면 사건 글로도 (서버 전환 전 선설치)
+        if cue == 'wake':
+            self._event('VOICE_COMMAND', transcript='', command='wake', outcome='app_reply', source='robot_mic',
+                        reason='네, 말씀하세요. (본체 스피커가 받지 않아 앱으로)')
 
     def _event(self, code, **data):
         self.session.retain([{'t': 'event', 'code': code, 'severity': 'info', 'robot_at': None, 'data': data}])

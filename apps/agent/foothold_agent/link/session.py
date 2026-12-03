@@ -50,6 +50,10 @@ def _axes(value, *, local=False):
     return valid_axes(dict(zip(("fx", "fy", "fw"), value)))
 
 
+# 서버 음성 주인 (fh_server/agent_voice.VOICE_USER_ID 와 같은 값): 이 사람의 unlock 은 사람 STOP 을 풀지 못한다
+VOICE_USER_ID = 'b3346b00-d070-5bcc-9973-d1e3700825b0'
+
+
 @dataclass(frozen=True)
 class MotionCommand:
     """A bridge action, not a hardware acknowledgement. apply is 20 Hz velocity."""
@@ -333,7 +337,7 @@ class Session:
         Reads Core.latch_cause; no gate reads this value. Only fixed lock_log names leave the robot."""
         if not self.core.latch:
             return None
-        cause = self.core.latch_cause
+        cause = 'user_stop' if self.operator_stop else self.core.latch_cause  # 사람 STOP 은 첫 원인이 무엇이든 알린다 (서버 음성 우선)
         return cause if isinstance(cause, str) and cause in AGENT_CAUSES | SERVER_CAUSES else "unknown"
 
     def _output_replaced(self):
@@ -694,7 +698,11 @@ class Session:
         내부 풀기 (mai 11/30 23:57): 성공하면 후보를 지우고, 거절은 화면 거절 사유로 올리지 않고 다시 시도한다."""
         gen = frame.get("stop_gen")
         self.core._safety_log.emit('resume', 'session_unlock_received', _log_source(), stop_gen=self.core.stop_gen)
-        reason = ('LEASE_UNCONFIRMED' if not self.lease_confirmed else
+        # 사람이 누른 STOP (앱 · 서버 · 로봇 안 음성 「정지」) 은 서버 음성 주인이 풀 수 없다 (팀장 12/04 · Codex 02:00 반려 1).
+        # 옛 서버도 읽는 이유 이름으로 거절 (GENERATION_MISMATCH: 그 STOP 뒤의 풀기가 아님).
+        voice = self.operator_stop and str(frame.get('user_id')) == VOICE_USER_ID
+        reason = ('GENERATION_MISMATCH' if voice else
+                  'LEASE_UNCONFIRMED' if not self.lease_confirmed else
                   'LEASE_MISMATCH' if frame.get('lease_id') != self.lease_id else
                   'INVALID_GENERATION' if type(gen) is not int or not 0 <= gen <= MAX_SEQ else
                   'OUTPUT_HELD' if self._output_stall_locked and self._output_feedback_held else None)

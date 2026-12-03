@@ -483,3 +483,20 @@ def test_session_actor_system_latch_goes_to_server_human_stop_does_not():
     assert a.busy_reason() == 'latched'
     session.operator_stop, session.remote_held = False, True
     assert a.busy_reason() == 'remote_active'
+
+
+def test_voice_owner_unlock_never_releases_a_human_stop():
+    # Codex 12/04 02:00 반려 1 재현: 음성 조종권 넘김 중 로봇 안 「정지」 (operator_stop) 뒤 서버 음성 주인의 unlock 이
+    # 첫 원인 startup 잠금을 풀었다. 사람 STOP 위에서는 음성 주인 unlock 을 거절하고, 잠금 원인을 user_stop 으로 알린다
+    from foothold_agent.link.session import VOICE_USER_ID
+    from test_pointlio_live_pose import session as gated
+    s = gated()
+    s.connect()
+    assert s.core.latch
+    s.lease_confirmed, s.lease_id, s.operator_stop = True, 'L', True
+    if getattr(s, 'feedback', None) is not None and hasattr(s.feedback, 'stop_confirmed_now'):
+        s.feedback.stop_confirmed_now = lambda: True   # 정지 확인은 지난 뒤 (음성 주인 거절만 본다)
+    out = s._unlock({'t': 'unlock', 'lease_id': 'L', 'stop_gen': s.core.stop_gen, 'user_id': VOICE_USER_ID})
+    assert not any(getattr(c, 'kind', None) == 'unlock' for c in out or ())
+    assert s.core.latch and s.unlock_refused['reason'] == 'GENERATION_MISMATCH'
+    assert s._latch_cause() == 'user_stop'
