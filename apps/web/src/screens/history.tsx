@@ -233,7 +233,7 @@ export function useEvents(f: Filter, cancel: AbortSignal | undefined, limit: num
     if (!cursor) { setItems([]); setNext(null); if (counted.current !== fkey) setTotal(null); }   // 다른 필터의 목록 · 수를 이 필터 결과처럼 보이지 않게(같은 필터 다른 쪽이면 수는 그대로)
     if (off) { setErr(null); setBusy(false); return; }
     if (!q) { setErr(BAD_DAY); setBusy(false); return; }
-    if (cursor) q.set('cursor', cursor);
+    if (cursor) { q.set('cursor', cursor); q.delete('offset'); }   // cursor 뒤에서 이어 받음(쪽 offset 을 다시 빼면 그만큼 건너뜀)
     setBusy(true); setErr(null);
     api.events(q, cancel).then(shape(isEvents)).then((r) => {
       if (n !== seq.current) return;

@@ -294,6 +294,10 @@ export function HistoryU8(c: HistoryCtx) {
   settled.current = !ev.busy;
   const kept = f.clips ? ev.items.filter(playable) : ev.items, folded = foldPage(kept, ROWS, room), items = folded.list;
   const used = rawUsed(ev.items, kept, folded.used), after = start + used;
+  // 받은 100 건이 거의 다 묶여 줄이 모자라면(H2 · 다듬기 34: 사용자 작업 로그인 96 건이 한 줄로 묶여 첫 쪽 4 줄) 이 쪽 뒤를 더 받아 줄을 채움(800 건까지)
+  const short = !ev.busy && !ev.err && !!ev.next && items.length < ROWS && used >= ev.items.length && ev.items.length < 800;
+  const askedMore = useRef<string | null>(null);   // 같은 cursor 를 두 번 받지 않음(빈 응답이 오면 거기서 멈춤)
+  useEffect(() => { if (short && ev.next !== askedMore.current) { askedMore.current = ev.next; ev.more(); } }, [short, ev.next]);   // eslint-disable-line react-hooks/exhaustive-deps
   // 「클립 요청됨 · 영상 미생성」 줄: 서버가 클립을 다 쓰면 줄이 바뀌게 3 초마다 다시 읽음 (방금 사건만 · 2 분)
   const coming = !ev.busy && ev.items.some((x) => clipComing(x));
   useEffect(() => {
@@ -320,8 +324,9 @@ export function HistoryU8(c: HistoryCtx) {
     catch (x) { if (!(x instanceof ApiFail && x.code === 'CANCELED')) setRepNote(`내보내지 못했습니다. ${(x as Error).message}`); } finally { setRepBusy(false); }
   };
   // 쪽수 = 지금 쪽 + 남은 원래 사건 ÷ 한 쪽 줄 수(묶이면 실제 쪽은 이보다 적음 · 넘기며 줄어듦). total 을 모르는 옛 서버면 지금 쪽 + 다음 쪽이 있는지만
+  // 쪽수는 전체 원래 사건 ÷ 한 쪽 줄 수로 고정(H1 · 다듬기 33: 묶인 사건만큼 남은 수로 다시 세면 넘길 때마다 6,883 → 6,882 처럼 바뀌었음). 끝 쪽에 닿으면 지금 쪽
   const more = ev.total !== null ? after < ev.total : !!ev.next || ev.items.length > used;
-  const pages = ev.busy || ev.err ? Math.max(pg + 1, pgAt.k === fk ? lastPages.current : 1) : pg + 1 + (more ? (ev.total !== null ? Math.ceil((ev.total - after) / ROWS) : 1) : 0);
+  const pages = ev.busy || ev.err ? Math.max(pg + 1, pgAt.k === fk ? lastPages.current : 1) : more ? Math.max(pg + 2, ev.total !== null ? Math.ceil(ev.total / ROWS) : 0) : pg + 1;
   if (!ev.busy && !ev.err) lastPages.current = pages;
   const setPg = (i: number) => setPgAt(() => { const st = [...cur.starts]; if (i > pg) st[i] = after; return { k: fk, pg: Math.max(0, i), starts: st }; });
   const set = (p: Partial<Filter>) => { setF((o) => ({ ...o, ...p })); setGot(null); };

@@ -67,7 +67,7 @@ function serve(next = false) {
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const [path, qs = ''] = url.replace(/^\/api\/v1/, '').split('?'), key = `${init.method ?? 'GET'} ${path}`;
     if (path === '/events') asked.push(new URLSearchParams(qs));
-    const body = path === '/events' && MODEDAY ? modeDay(new URLSearchParams(qs)) : path === '/events' && PAGED ? paged(new URLSearchParams(qs)) : path === '/events' ? { items: new URLSearchParams(qs).get('run_id') || ITEMS_OFF ? [] : S8 ? S8EV : VIDEO ? VIDEO_EV : ACCT ? [ev('a1', { category: 'ACCOUNT', code: 'LOGIN', severity: 'INFO', robot_id: null, user_id: 'o1' })] : NOCLIP ? ITEMS.map((x) => ({ ...x, data: {} })) : MANY ? [...ITEMS, ...ITEMS.map((x) => ({ ...x, id: `${x.id}b` }))] : ITEMS, next_cursor: more ? 'c2' : null } : routes[key];
+    const body = path === '/events' && MODEDAY ? modeDay(new URLSearchParams(qs)) : path === '/events' && PAGED ? paged(new URLSearchParams(qs)) : path === '/events' ? { items: new URLSearchParams(qs).get('run_id') || new URLSearchParams(qs).get('cursor') || ITEMS_OFF ? [] : S8 ? S8EV : VIDEO ? VIDEO_EV : ACCT ? [ev('a1', { category: 'ACCOUNT', code: 'LOGIN', severity: 'INFO', robot_id: null, user_id: 'o1' })] : NOCLIP ? ITEMS.map((x) => ({ ...x, data: {} })) : MANY ? [...ITEMS, ...ITEMS.map((x) => ({ ...x, id: `${x.id}b` }))] : ITEMS, next_cursor: more ? 'c2' : null } : routes[key];
     return new Response(JSON.stringify(body ?? { error: { code: 'NOT_FOUND', message: '없음', detail: {} } }), { status: body ? 200 : 404, headers: { 'Content-Type': 'application/json' } });
   });
 }
@@ -254,6 +254,12 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
   it('서버가 더 있다고 하면(next_cursor) 받은 수 뒤에 이상 · 지어낸 전체 수 없음', async () => {
     serve(true); await open(false);
     expect($('[data-hs-sum]')!.textContent).toContain('사건 5 건 이상');
+  });
+  it('한 쪽 줄이 모자라고 서버가 더 있다고 하면 cursor 로 이어 받음 · 쪽 offset 은 다시 붙이지 않음 (H2 · 다듬기 34)', async () => {
+    serve(true); await open(false);
+    const more = asked.filter((q) => q.get('cursor'));
+    expect(more.length).toBe(1);
+    expect(more[0].get('offset')).toBeNull();
   });
   it('필터 없이 0 건이면 u11_8 빈 기록 하나만(거르기 판 · 표 없음)', async () => {
     serve(); ITEMS_OFF = true; await open(false);
