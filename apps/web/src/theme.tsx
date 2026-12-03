@@ -1,12 +1,13 @@
 import { useSyncExternalStore } from 'react';
 import { PHONE_Q } from './stage';
 
-// 화면 틀의 테마(.fh = 어두움, .fh.light = 밝음)를 <html data-theme> 로 옮긴다.
+// 화면 틀의 테마(.fh = 어두움, .fh.light = 밝음 · 폰 로그인 main[data-u13="login"] 도 같은 규칙)를 <html data-theme> 로 옮긴다.
 // 공식 토큰 CSS 가 :root[data-theme] 로 값을 고르기 때문. .fh 가 없는 화면(Report, 인쇄용)은 밝음.
 // MutationObserver 콜백은 마이크로태스크라 그리기 전에 반영된다.
 export function syncTheme() {
   const set = () => {
-    const fh = document.querySelector('.fh');
+    // 폰 로그인(main[data-u13="login"])은 .fh 밖이라 따로 본다: 어둠 판인데 루트가 light 로 남던 것(FIX-LIST 다듬기 42 · app-lx 88 · 89 · webgap 70475218)
+    const fh = document.querySelector('.fh, main[data-u13="login"]');
     const splash = document.getElementById('fh-splash');
     const t = fh ? (fh.classList.contains('light') ? 'light' : 'dark') : splash?.dataset.t ?? 'light';
     if (document.documentElement.dataset.theme !== t) document.documentElement.dataset.theme = t;
