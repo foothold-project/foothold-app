@@ -466,3 +466,14 @@ def test_idle_speaker_never_cuts_the_new_stop_itself():
     assert started.wait(2)
     sp2.put(b'stop', False, None, urgent=True, keep=True)
     assert cuts == [2]
+
+
+def test_backlog_counts_the_audio_in_the_queue_not_chunks():
+    # 12/03 Go2 X: 가득 찬 줄 (Opus 20 ms × 500) 을 「backlog_s=50.0」 으로 적었다. 실제 소리 길이는 10 s.
+    dds, _, _ = make()
+    for _ in range(499):
+        dds._put(b'\0' * 640)   # 320 표본 = 20 ms
+    dds._put(None)              # 경계 표시는 소리가 아님 (줄은 이제 가득: 500)
+    assert dds.q.full() and dds.backlog_s() == pytest.approx(9.98)
+    dds.flush()
+    assert dds.backlog_s() == 0
