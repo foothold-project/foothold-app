@@ -61,3 +61,10 @@ describe('231 · 조금 기운 통로는 곧은 선(지그재그 없음)', () =>
     expect(corner({ x: 0, y: 0 }, { x: 40, y: 20 })).toEqual({ x: 40, y: 0 });
   });
 });
+
+describe('230 · 지점 이름 · 진행은 지도 위 가운데', () => {
+  it('u6-follow 는 위(top) 가운데 · 아래(bottom) 아님', () => {
+    const css = readFileSync(`${process.cwd()}/src/screens/missionsu6.app.css`, 'utf8'), rule = css.match(/\.u6 \.u6-follow\{[^}]*\}/)?.[0] ?? '';
+    expect(rule).toMatch(/left:50%/); expect(rule).toMatch(/top:58px/); expect(rule).not.toMatch(/bottom:/);
+  });
+});

@@ -211,7 +211,8 @@
 .u6 .u6-dim{height:34px;padding:0 3px;border-radius:11px;display:flex;align-items:center;gap:2px}
 .u6 .u6-dim button{height:28px;padding:0 12px;border-radius:8px;font-size:13px}
 /* 따라가기 칩(s3 지도 아래 가운데) */
-.u6 .u6-follow{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:3;height:42px;padding:0 16px;border-radius:14px;display:flex;align-items:center;gap:10px;font-size:13.5px;font-weight:700;white-space:nowrap;max-width:62%}
+/* 지점 이름 · 진행 = 지도 위 가운데 빈 자리(팀장 12/03 20:32 사진 230 화살표 · 「전체 보기」 칩과 같은 줄). 아래 가운데는 왼쪽 아래 요약 칸을 덮었음 */
+.u6 .u6-follow{position:absolute;left:50%;top:58px;transform:translateX(-50%);z-index:3;height:42px;padding:0 16px;border-radius:14px;display:flex;align-items:center;gap:10px;font-size:13.5px;font-weight:700;white-space:nowrap;max-width:62%}
 .u6 .u6-follow>span[translate]{overflow:hidden;text-overflow:ellipsis}
 .u6 .u6-dots{display:flex;gap:5px;align-items:center}
 .u6 .u6-dots button{width:8px;height:8px;border-radius:4px;background:rgba(255,255,255,.35);padding:0}
