@@ -290,6 +290,45 @@ describe('W89 카드 아래 줄 · 넘기기 점(시안 순서)', () => {
   });
 });
 
+describe('MB38 · MB64 두 단계 · 좌우 쓸기(FIX-LIST 0131 8)', () => {
+  const later = (min: number) => new Date(Date.now() + min * 60000).toISOString();
+  const PHOTO = { id: 'm', name: '사진', steps: [{ action: 'PHOTO' }] } as unknown as Job;
+  function withJobs(day: ScheduleDay) {
+    vi.spyOn(api, 'schedule').mockResolvedValue(day as never);
+    vi.spyOn(api, 'plan').mockImplementation(((k: string, id: string) => (k === 'missions' ? Promise.resolve(PHOTO) : Promise.resolve(id === 'sc-b' ? SCB : SC))) as never);
+    vi.spyOn(api, 'version').mockResolvedValue(MV as never);
+  }
+  const slide = async (el: Element, dx: number) => {
+    await act(async () => {
+      el.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 200, clientY: 100 }));
+      el.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 200 + dx, clientY: 104 }));
+    });
+  };
+  it('지금 줄 아래 다음 단계 한 줄 · 좌로 쓸면 지난 일 · 우로 쓸면 다음 일 · 짧은 움직임은 그대로', async () => {
+    withJobs({ slots: [{ ...slot('a', later(-60), later(-30), 'run-1'), run_state: 'DONE' }, slot('b', later(-10), later(20), 'run-2'), slot('c', later(30), later(55), null, 'sc-b')] } as unknown as ScheduleDay);
+    function Cards() { const r = run('MOVING'); return <MissionCards robot="r1" m={useMission('r1', r.run_id)} run={r} />; }
+    await show(<Cards />);
+    expect($('[data-u1-next-step]')!.textContent).toContain('3 / 4');
+    expect($('[data-u1-next-step]')!.textContent).toContain('밸브');
+    await slide($('.u1-mission')!, -20);
+    expect($('.u1-mission b')!.textContent).toBe('공정 순찰 A');   // 40 px 아래는 넘기지 않음
+    await slide($('.u1-mission')!, -80);
+    expect($('.u1-mission .mn')!.textContent).toBe('오늘 1 / 3');   // 좌로 = 지난 일
+    await slide($('.u1-mission')!, 80);
+    expect($('.u1-mission b')!.textContent).toBe('공정 순찰 A');   // 우로 = 지금으로
+    await slide($('.u1-mission')!, 80);
+    expect($('.u1-mission .mn')!.textContent).toBe('다음 3 / 3');   // 우로 한 번 더 = 다음 일
+    await slide($('.u1-mission')!, 80);
+    expect($('.u1-mission .mn')!.textContent).toBe('다음 3 / 3');   // 끝에서 더는 안 감
+  });
+  it('마지막 단계면 다음 단계 줄 없음', async () => {
+    withJobs({ slots: [slot('b', later(-10), later(20), 'run-2')] } as unknown as ScheduleDay);
+    function Cards() { const r = run('MOVING', 3, 3, 4); return <MissionCards robot="r1" m={useMission('r1', r.run_id)} run={r} />; }
+    await show(<Cards />);
+    expect($('[data-u1-next-step]')).toBeNull();
+  });
+});
+
 describe('W89 CSS(시안 u1_1 · u1_12)', () => {
   it('처음 맞춤 시점은 「로봇」 칸이 고른 꼴 · 폰 3D 칸에 높이 범례 · 「자세 정보 없음」 없음 · 출입 금지 칸 글 규칙 없음', () => {
     expect(u1AppCss).toContain('.u1d .u1-vcol:not(:has([aria-pressed="true"])) .btn:first-child{background:#1f2421!important;color:#fff!important}');

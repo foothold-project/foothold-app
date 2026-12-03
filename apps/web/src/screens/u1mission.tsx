@@ -4,7 +4,7 @@
 // 할 일 말은 지점의 임무(GET /missions/{id}) 첫 단계 종류를 따른다. 이동이거나 종류를 모르면 표시하지 않는다.
 // 남은 거리(W89 · 시안 「48 m 남음」 · 「48 m 전에」) = 받은 로봇 위치 → 남은 지점을 이은 곧은 거리(같은 판일 때만 · 서버 경로 거리 값이 없어 직선 합 · 못 재면 그리지 않음).
 // 지도 판은 id 를 박지 않고 그 시나리오의 map_version_ids 에서 받는다(app-lx 가 새 판을 등록 중)
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import type { Location, MapVersion, Mission as Job, RunSnapshot, Scenario, ScenarioWaypoint, ScheduleSlot } from '../../../contracts/ts';
 import { api } from '../api';
 import { routeOf } from './u4/route';
@@ -136,7 +136,7 @@ export const useMission = (robot: string, runId: string) => useSlot(robot, runId
     return { n: 0, of: 0, slot: null, name, wps: 'wps' in rt ? rt.wps : [], mv: h.map_version_id };
   }));
 
-function Card({ head, title, right, total, done, line, pz, dots }: { head?: string; title: string; right?: string; total: number; done: number; line: ReactNode; pz?: boolean; dots?: ReactNode }) {
+function Card({ head, title, right, total, done, line, line2, pz, dots }: { head?: string; title: string; right?: string; total: number; done: number; line: ReactNode; line2?: ReactNode; pz?: boolean; dots?: ReactNode }) {
   return <div className="g dk u1-mission">
     <div className="row mh">
       <span className="row">{head && <span className="mn">{head}</span>}<b>{title}</b></span>
@@ -144,6 +144,7 @@ function Card({ head, title, right, total, done, line, pz, dots }: { head?: stri
     </div>
     {total > 0 && <div className="row mb">{Array.from({ length: total }, (_, i) => <i key={i} className={i < done ? 'on' : undefined} />)}</div>}
     <div className="row mf"><span className={`ml${pz ? ' pz' : ''}`}>{line}</span>{dots}</div>
+    {line2 && <div className="row mf mf2" data-u1-next-step><span className="ml2">{line2}</span></div>}
   </div>;
 }
 
@@ -164,7 +165,10 @@ export function MissionCard({ m, run, dots, hold, pose }: { m: Mission | null; r
     : paused ? <>{PAUSE_IC}{`\u00a0${wp || `${at} / ${total} 지점`} ${far ? `${meters(far.next)} 전에` : '가기 전에'} 서 있음`}</>
     // 번호 · 지점 이름(서버 값) · 할 일 · 거리. inline-flex에서 간격을 유지하려고 할 일 앞에 \u00a0을 쓴다.
     : <>{`${at} / ${total}`}{wp ? ` \u00a0${wp}` : ''}{k && <span translate="no">{`${wp ? '\u00a0' : ' \u00a0'}${en ? jobLabelEn(k) : kindLabel(k)}`}</span>}{left != null && <span className="mu">{` · ${meters(left)} 남음`}</span>}</>;
-  return <Card head={m?.slot ? `오늘 ${m.n} / ${m.of}` : undefined} title={m?.name || '임무'} right={blocked ? undefined : `예상 끝 ${m?.slot ? hhmm(m.slot.end) : '계산 전'}`} total={total} done={done} line={line} pz={paused || !!hold} dots={dots} />;
+  // MB38(팀장 15:38 「지금 단계 포함 두 단계」): 지금 줄 아래에 다음 단계 한 줄(지점 자료가 있을 때만 · 마지막 단계면 없음)
+  const w2 = !hold && total && at < total ? m?.wps[run.step + 1] : undefined, k2 = w2 ? jobKind(w2, m?.jobs) : null;
+  const line2: ReactNode = w2 ? <>{`${at + 1} / ${total}`}{w2.name ? ` \u00a0${w2.name}` : ''}{k2 && <span translate="no">{`\u00a0${en ? jobLabelEn(k2) : kindLabel(k2)}`}</span>}{en ? ' · next' : ' · 다음'}</> : undefined;
+  return <Card head={m?.slot ? `오늘 ${m.n} / ${m.of}` : undefined} title={m?.name || '임무'} right={blocked ? undefined : `예상 끝 ${m?.slot ? hhmm(m.slot.end) : '계산 전'}`} total={total} done={done} line={line} line2={line2} pz={paused || !!hold} dots={dots} />;
 }
 
 /** 바탕 2D 지도(시안 u1_1 평면): 시나리오 판 그림 + 경로(지난 길 따로) + 지점 점 + 지금 지점 번호표 + 로봇 점(같은 판일 때만) */
@@ -343,5 +347,21 @@ export function MissionCards({ robot, m, run, hold }: { robot: string; m: Missio
   const pages = ([prev?.slot && 'prev', 'now', next?.slot && 'next'] as const).filter((x): x is Page => !!x), at = pages.includes(page) ? page : 'now';
   const dots = pages.length > 1 ? <span className="row dots" role="group" aria-label="카드 넘기기">{pages.map((p) =>
     <button key={p} type="button" aria-label={PAGE_NAME[p]} aria-pressed={at === p} className={at === p ? 'on' : undefined} onClick={() => setPage(p)} />)}</span> : undefined;
-  return at === 'next' ? <NextCard m={next} dots={dots} /> : at === 'prev' ? <PrevCard m={prev} dots={dots} /> : <MissionCard m={m} run={run} dots={dots} hold={hold} pose={pose} />;
+  // MB38 · MB64: 카드를 좌로 쓸면 지난 일 · 우로 쓸면 다음 일(팀장 원문 840 · 845 그대로). 점 누르기도 그대로. 40 px 넘게 옆으로 · 옆이 세로보다 클 때만
+  const from = useRef<{ x: number; y: number } | null>(null);
+  const flip = (dx: number) => {
+    const to: Page = dx < 0 ? (at === 'next' ? 'now' : 'prev') : (at === 'prev' ? 'now' : 'next');
+    if (pages.includes(to)) setPage(to);
+  };
+  const swipe = {
+    onPointerDown: (e: RPointerEvent) => { from.current = { x: e.clientX, y: e.clientY }; },
+    onPointerUp: (e: RPointerEvent) => {
+      const f = from.current; from.current = null;
+      if (!f) return;
+      const dx = e.clientX - f.x, dy = e.clientY - f.y;
+      if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) flip(dx);
+    },
+    onPointerCancel: () => { from.current = null; },
+  };
+  return <div className="u1-swipe" data-u1-swipe={at} {...swipe}>{at === 'next' ? <NextCard m={next} dots={dots} /> : at === 'prev' ? <PrevCard m={prev} dots={dots} /> : <MissionCard m={m} run={run} dots={dots} hold={hold} pose={pose} />}</div>;
 }
