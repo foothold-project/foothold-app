@@ -684,7 +684,10 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       ...pool.filter((r) => rt.get(r.id).answerFail && !inIsle(r.id)).map((r) => { const a = rt.get(r.id).answerFail!;
         return <span key={`answer-${r.id}`} role="alert" data-tone="warn" data-persist data-answer-fail={r.id} data-answer-code={a.code}>▲ <span translate="no">{r.name}</span> <span>{(a.code === 'TIMEOUT' || a.code === 'NO_GRANT' ? ANSWER_LOST : ANSWER_FAIL)[a.accept ? 'accept' : 'reject']}</span>{' '}
           <button type="button" className="btn" onClick={() => rt.dismissAnswer(r.id)}>닫기</button></span>; }),
-      ...problems.map((r) => <span key={r.id} data-tone="warn" data-persist>▲ {lostText(r)} 현장에서 로봇 전원과 통신을 확인하세요.</span>),
+      // 실기 17 (P3 · P64): 폰 가로에서 다른 로봇 끊김 줄이 로봇마다 쌓여 스캔 준비 창 · 시작 단추를 가렸다. 폰 = 조종 중인 로봇만 긴 줄, 나머지는 한 줄로 묶음(이름만)
+      ...(phone ? problems.filter((r) => u1 && r.id === robot?.id) : problems).map((r) => <span key={r.id} data-tone="warn" data-persist data-lost-line={r.id}>▲ {lostText(r)} 현장에서 로봇 전원과 통신을 확인하세요.</span>),
+      phone && problems.some((r) => !(u1 && r.id === robot?.id)) && (() => { const rest = problems.filter((r) => !(u1 && r.id === robot?.id));
+        return <span key="lost-rest" data-tone="warn" data-persist data-lost-rest={rest.length}>▲ 로봇 {rest.length}대 연결 끊김 · <span translate="no">{rest.slice(0, 3).map((r) => r.name).join(' · ')}{rest.length > 3 ? ` 외 ${rest.length - 3}` : ''}</span></span>; })(),
       ...incidents.fresh.slice().reverse().map((event) =>
         <span key={`demo-${event.id}`} data-tone="warn" data-demo-toast={event.id}>
           <a style={{ color: 'inherit' }} href={incidentLink(event)}>{incidentText(event)}</a>{' '}
