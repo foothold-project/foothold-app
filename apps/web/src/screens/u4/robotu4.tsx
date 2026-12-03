@@ -1141,14 +1141,14 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
   // 한 줄 = 이름 | 값 · 줄마다 아래 선(시안 B2 m5 · m6 .kv 꼴 · 상세 칸과 같은 선 · 점검표 B2.3 · S05). more = 같은 줄 값 칸 아래(담당 넘기기 목록)
   const row = (t: string, v: ReactNode, more?: ReactNode) => <div className="srow" data-u4-row={t}><span className="slab">{t}</span>{v}{more}</div>;
   return <div ref={box} role="group" aria-label={own ? '내 로봇 관리' : '로봇 설정'} {...(own ? { 'data-manage': '' } : {})} data-u4-settings data-u4-kind={kind}>
-    {head && <div className="row u4-check-tools" style={{ padding: '0 0 16px' }}>{head}
+    {head && <div className="row u4-check-tools" style={{ padding: '0 0 8px' }}>{head}
       {may && <button type="button" className="btns sb u9-reset" style={{ marginLeft: 'auto', height: '40px', padding: '0 16px', fontSize: '13.5px' }} aria-expanded={!!resetAsk} onClick={() => press('reset')} data-u4-reset>기본값으로 되돌리기</button>}</div>}
     {/* 확인 창 = 설정 › 로봇 · 안전의 「기본값으로 되돌리기」 와 같은 결(바뀌는 값 한 줄 · 취소 | 되돌리기 1:1) · 로봇 탭 바탕에 띄움(칸 아래 끝에 두면 잘림) */}
     {resetAsk && <Top><div className="veil" onClick={() => !busy && setResetAsk(null)} />
       <div className="g modal" style={{ width: '560px' }} role="dialog" aria-modal="true" aria-label={`${r.name} 기본값으로 되돌리기`} onKeyDown={(e) => { if (e.key === 'Escape' && !busy) setResetAsk(null); }} data-u4-reset-ask={resetAsk}>
         <span className="ttl">{resetAsk === 'done' ? '기본값으로 되돌렸습니다' : `${r.name} 운용 값을 기본값으로 되돌릴까요?`}</span>
         <p className="mu" style={{ fontSize: '14px', marginTop: '10px', lineHeight: '1.55' }} data-u4-ask="reset">{resetShown ? `${resetAsk === 'done' ? '바뀐 값' : '바뀌는 값'}: ${resetShown}` : '지금 값이 모두 기본값입니다.'}</p>
-        {resetAsk === 'ask' && <p className="mu2" style={{ fontSize: '13px', marginTop: '6px' }}>이름 · 담당 · 운용 조 · 충전 자리 · 연결은 그대로 둡니다.</p>}
+        {resetAsk === 'ask' && resetShown && <p className="mu2" style={{ fontSize: '13px', marginTop: '6px' }}>이름 · 담당 · 운용 조 · 충전 자리 · 연결은 그대로 둡니다.</p>}
         {resetErr && <p className="hwhy" role="alert">{resetErr}</p>}
         <div style={{ display: 'flex', gap: '10px', marginTop: '22px' }}>
           {resetAsk === 'ask' && resetShown ? <>

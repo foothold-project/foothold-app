@@ -692,8 +692,8 @@
 .u4 .chk [data-u4-detail] .kv .v,.u4 .chk .measpane .kv .v{flex:1;min-width:0;display:flex;align-items:center;gap:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .u4 .chk [data-u4-detail] .kv .v small,.u4 .chk .measpane .kv .v small{font-size:13px;font-weight:600;color:var(--mu2);overflow:hidden;text-overflow:ellipsis}
 /* B2 로봇 설정: 정보 · 운용 · 연결 · 관리 네 묶음(한 화면 · 스크롤 0) */
-.u4 .set .sgrp{font-size:13px;font-weight:700;color:var(--mu2);margin:20px 0 0}
-.u4 .set .sgrp:first-child{margin-top:4px}
+.u4 .set .sgrp{font-size:13px;font-weight:700;color:var(--mu2);margin:12px 0 0}
+.u4 .set .sgrp:first-child,.u4 .set .u4-check-tools+.sgrp{margin-top:4px}   /* 충전 자리 그림이 있는 로봇(데모 · 시뮬)도 1920x1080 스크롤 0(12/03 23:2x 넘침 48 px) */
 .u4 .set .mrow{display:block;margin-top:6px}
 /* 점검표 B2.3 · S05(12/03): 한 줄 = 이름 150 | 값 · 줄 높이 56 · 아래 선(시안 B2 m5 · m6 .kv 그대로 · 상세 칸 .kv 와 같은 선). 선은 칸 글 밖 18 px 까지 */
 .u4 .set .srow{display:grid;grid-template-columns:150px minmax(0,1fr);column-gap:14px;align-items:center;min-height:56px;padding:6px 18px;margin:0 -18px;box-sizing:border-box;border-bottom:1px solid var(--line)}
