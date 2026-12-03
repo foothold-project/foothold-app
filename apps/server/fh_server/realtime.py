@@ -1966,6 +1966,17 @@ class Realtime:
         return (holder is not None and holder.holder_type == 'USER'
                 and (self.clock() - peer.auth_checked > .5 or not self.holder_screen_fresh(rid)))
 
+    def stop_stale_goal(self, rid, peer):
+        """인증이 0.5 초 늦은 진행 목표를 세운다: STOP (기준판 회수 STOP 과 같은 안전 전환 길 · 밀린 움직임 · ping 을 버리고 큐 앞)
+        바로 뒤에 goal.cancel STOP. 옛 에이전트 (41073e3a1) 는 goal.cancel 만으로는 감속을 거친다 (Codex 4 차).
+        조종권은 REAL_AUTH_STALE_S 까지 그대로 둔다."""
+        goal_id = self.goals.pop(rid)
+        record = self.arbiter.robots.get(rid)
+        # cause 'unknown' = 기준판의 원인 없는 서버 STOP: 옛 에이전트도 즉시 0 · 잠금 (STALE_CAUSES 는 잠그지 않고 감속만
+        # 해서 0.3 · 0.2 · 0.1 m/s 가 남는다, 12/04 02:08 재현). 조종권은 그대로라 인증이 돌아오면 쥔 사람이 잠금만 푼다.
+        self.apply(self.arbiter.stop(rid, record.holder.actor, cause='unknown'))
+        self.put(peer, C.AgentGoalCancel(goal_id=goal_id, reason='STOP').model_dump(mode='json'))
+
     def goal_auth_ttl_ms(self, rid, peer):
         """목표 주행 권한의 남은 유효 시간 (ms): 0.5 초 - 가장 늦은 인증 나이 (에이전트 · 쥔 화면)."""
         record = self.arbiter.robots.get(rid)
@@ -4128,7 +4139,7 @@ class Realtime:
                 # 에이전트가 goal.auth 를 집행하는지 서버는 알 수 없다 (41073e3a1 은 모른다). 조종권은 REAL_AUTH_STALE_S 까지 둔다.
                 if (not peer.simulation and not peer.closing and self.__dict__.get('goals', {}).get(rid)
                         and self.goal_auth_late(rid, peer)):
-                    self.cancel_goal(rid, 'STOP')
+                    self.stop_stale_goal(rid, peer)
 
     def record(self, effect):
         body, rid = effect.body, UUID(effect.robot)
