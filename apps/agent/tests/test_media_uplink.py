@@ -474,12 +474,15 @@ def test_oldest_unacknowledged_frame_past_wait_reconnects():
 class SequentialRelay:
     """Like the relay (drive_media.py uplink): one frame at a time, per-channel spacing from the last accepted
     frame (UPLINK_PERIOD), the ack written after the work, 4096-byte chunks. hold[n] stalls the n-th ack write
-    (the relay then reads nothing else, as a slow ack or a slow check would); codes[channel] answers that channel."""
+    (the relay then reads nothing else, as a slow ack or a slow check would); codes[channel] answers that channel.
+    stamped: a 202 carries its acceptance and ack-out stamps on a relay clock `skew` s ahead of ours.
+    work: the relay's own time between accepting a frame and writing its ack."""
     PERIOD = {'rgb': .03, 'lidar': .05, 'depth': .05}
 
-    def __init__(self, hold=None, codes=None, latency=.01):
+    def __init__(self, hold=None, codes=None, latency=.01, stamped=False, skew=0., work=0.):
         self.inbound, self.acks = asyncio.Queue(), asyncio.Queue()
         self.hold, self.codes, self.latency = hold or {}, codes or {}, latency
+        self.stamped, self.skew, self.work_time = stamped, skew, work
         self.buffer, self.accepted, self.log = None, {}, []
         self.task = None
 
@@ -506,8 +509,13 @@ class SequentialRelay:
             if code == '202':
                 self.accepted[channel] = stamp
             self.log.append((channel, code))
-            await asyncio.sleep(self.hold.get(len(self.log), 0))
-            await self.acks.put((time.monotonic() + self.latency, code))
+            await asyncio.sleep(self.hold.get(len(self.log), 0) + self.work_time)
+            await self.acks.put((time.monotonic() + self.latency, self.ack(code, stamp)))
+
+    def ack(self, code, stamp):
+        if self.stamped and code == '202':
+            return f'{code} {stamp + self.skew:.6f} {time.monotonic() + self.skew:.6f}'
+        return code
 
     async def recv(self):
         due, code = await self.acks.get()
@@ -619,16 +627,21 @@ def test_late_ack_times_out_even_while_other_channels_are_sending():
     assert uplink.stats['rgb', 'timeout'] == 1 and not uplink.stats['rgb', '202']
 
 
-def test_slow_ack_camera_is_not_slowed_by_the_gap():
+@pytest.mark.parametrize('stamped', [False, True])
+def test_slow_ack_camera_is_not_slowed_by_the_gap_with_a_stamping_relay(stamped):
     # Codex 12/03 review r2 (3): rgb alone with 100 ms acks fell from 49 to 38 frames per 5 s when every frame
-    # waited ack + 30 ms. Once the round trips hold steady (STEADY_SAMPLES of them), the next frame goes at the ack.
+    # waited ack + 30 ms. Acks come back in 100 ms, every fifth in 5 ms. A stamping relay shows that the slow acks
+    # were slow on the way back, so their next frame goes at the ack; a bare relay cannot tell and waits 30 ms more.
+    # (A fixed split can never be told apart: 0 ms in / 100 ms back stamps like 100 in / 0 back, so both wait.)
     cfg = config()
-    peer = SequentialRelay(latency=.1)
+    peer = SplitRelay(forward={}, back={n: .005 for n in range(1, 100, 5)}, latency=.1, stamped=stamped, skew=-1234.5)
     uplink, error = asyncio.run(drive(peer, cfg, 2., channels=(('rgb', .05),)))
     assert error is None
     accepted = sum(1 for channel, code in peer.log if code == '202')
-    assert accepted >= 18, peer.log   # one frame per ~100 ms ack, as the one-frame sender did (ack + 30 ms: ~15)
+    # 4 x 100 + 35 ms per five frames: ~23 in 2 s; ack + 30 ms: 4 x 130 + 35 ms, ~18
+    assert (accepted >= 21) if stamped else (15 <= accepted <= 19), peer.log
     assert not [entry for entry in peer.log if entry[1] == '429']
+    assert accepted-1 <= uplink.stats['rgb', '202'] <= accepted   # stamped acks count under their code
 
 
 def test_silent_relay_ends_the_stream_by_the_oldest_frames_deadline():
@@ -679,8 +692,8 @@ class SplitRelay(SequentialRelay):
     """SequentialRelay whose n-th frame (1-based) spends forward[n] s on the way in (bytes stay in order, as on
     TCP) and its ack back[n] s on the way out; otherwise 0 in and latency out."""
 
-    def __init__(self, forward, back, latency):
-        super().__init__(latency=latency)
+    def __init__(self, forward, back, latency, **stamp):
+        super().__init__(latency=latency, **stamp)
         self.forward, self.back, self.frames, self.due = forward, back, 0, 0.
 
     async def send(self, chunk):
@@ -706,7 +719,7 @@ class SplitRelay(SequentialRelay):
             if code == '202':
                 self.accepted[channel] = stamp
             self.log.append((channel, code))
-            await self.acks.put((time.monotonic() + back, code))
+            await self.acks.put((time.monotonic() + back, self.ack(code, stamp)))
 
 
 @pytest.mark.parametrize('channels', [(('rgb', .05),), (('rgb', .05), ('lidar', .1), ('depth', .1))])
@@ -720,6 +733,66 @@ def test_no_429_when_the_round_trip_moves_from_the_ack_to_the_frame(channels):
     assert error is None
     assert not [entry for entry in peer.log if entry[1] == '429'], peer.log
     assert sum(1 for channel, code in peer.log if channel == 'rgb') >= 8
+
+
+@pytest.mark.parametrize('stamped', [False, True])
+def test_relay_work_after_accepting_does_not_delay_the_next_frame_with_stamps(stamped):
+    # 12/03 Go2 X: acks took ~36 ms on a 1 ms wired link, so most of the trip is the relay's work. Here 35 ms of
+    # work after accepting and 1 ms each way: ack + 30 ms gives a frame every ~67 ms; with the relay's two stamps
+    # the next frame goes at the ack (~37 ms).
+    cfg = config()
+    peer = SequentialRelay(latency=.001, stamped=stamped, skew=55.5, work=.035)
+    uplink, error = asyncio.run(drive(peer, cfg, 2., channels=(('rgb', .02),)))
+    assert error is None
+    accepted = sum(1 for channel, code in peer.log if code == '202')
+    assert (accepted >= 45) if stamped else (25 <= accepted <= 33), peer.log
+    assert not [entry for entry in peer.log if entry[1] == '429']
+
+
+@pytest.mark.parametrize('stamped', [False, True])
+@pytest.mark.parametrize('shifted', [9, 10, 12])
+def test_no_429_when_a_steady_trip_splits_differently_after_eight_acks(stamped, shifted):
+    # Codex 12/03 review r4: eight rgb trips of 0 ms in and 36 ms back, then one of 31 ms in and 5 ms back (still
+    # 36 ms). r4 read the steady trips as room to send early; the next frame came 5.6~5.9 ms after that acceptance.
+    cfg = config()
+    peer = SplitRelay(forward={shifted: .031}, back={shifted: .005}, latency=.036, stamped=stamped, skew=777.)
+    uplink, error = asyncio.run(drive(peer, cfg, 1., (('rgb', .05),)))
+    assert error is None
+    assert not [entry for entry in peer.log if entry[1] == '429'], peer.log
+    assert len(peer.log) > shifted + 2, peer.log   # the frames after the split were sent and judged
+
+
+@pytest.mark.parametrize('result', ['202 nan 1', '202 1 inf', '202 x 1', '429 1 2', '202 2 1', '202 1', '202 1 2 3',
+                                    '202 ', 'ok', '2020'])
+def test_a_malformed_stamped_ack_ends_the_socket(result):
+    with pytest.raises(ConnectionError):
+        uplink_module.ack(result)
+
+
+def test_the_uplink_asks_for_stamps_and_reads_both_ack_forms(monkeypatch):
+    import websockets.asyncio.client as client
+    cfg, options = config(), []
+    peer = Relay(cfg.robot)
+    connect = connector([peer], [])
+
+    def recording(url, **kwargs):
+        options.append(kwargs)
+        return connect(url, **kwargs)
+    monkeypatch.setattr(client, 'connect', recording)
+
+    async def scenario():
+        uplink = Uplink(cfg)
+        uplink.attach(('rgb',), NS(sample=lambda channel: fresh(channel, cfg.robot)))
+        task = asyncio.create_task(uplink.run())
+        try:
+            await until(lambda: peer.frames)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    asyncio.run(scenario())
+    assert options[0]['additional_headers']['X-FH-Media-Ack'] == 'accepted-at'
+    assert uplink_module.ack('202') == ('202', None) and uplink_module.ack('202 12.5 13') == ('202', (12.5, 13.))
+    assert uplink_module.ack('429') == ('429', None)
 
 
 class Ordered:

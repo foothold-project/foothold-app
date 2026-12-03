@@ -4,6 +4,7 @@ import base64
 from collections import Counter, deque
 import json
 import logging
+import math
 import struct
 import time
 from urllib.parse import urlsplit, urlunsplit
@@ -14,14 +15,18 @@ FRAME_MAX = HEADER_MAX + 240000
 LOG = logging.getLogger(__name__)
 ACK_WAIT = .45   # the oldest unacknowledged frame, 450 ms after its send began: reconnect (also mid-send · mid-wait)
 # The relay's per-channel spacing (apps/server/fh_server/drive_media.py UPLINK_PERIOD, rgb .03 · lidar · depth .05,
-# other channels .2) counts from when it accepted the channel's previous frame. That moment lies between our send
-# and its ack; where depends on the one-way delays, which a round trip cannot split (Codex 12/03: 31 ms forward
-# and 7 ms back looked like the usual 36 ms trip, and a next frame timed from "ack minus 36 ms" got a 429).
-# So the next frame of a channel waits MIN_GAP after the ack, which is always late enough. Only on a steady link,
-# the last STEADY_SAMPLES round trips (send end to ack) all within STEADY of each other, do we place acceptance
-# the fastest of them less STEADY before the ack, so a fixed slow ack does not cap the camera (rgb alone at
-# 100 ms acks 50 -> 38). STEADY is taken off because MIN_GAP equals the relay's period: no slack for a split.
-STEADY, STEADY_SAMPLES = .002, 8
+# other channels .2) counts from its own clock at the moment it accepted the channel's previous frame. That moment
+# lies between our send and its ack, and no round trip tells where: Codex 12/03 r3 (31 ms there, 7 ms back) and r4
+# (eight steady 36 ms trips, then 31/5 ms) both got a 429 from an "ack minus a trip" guess.
+# A: a bare '202' ack. The relay accepted no later than we read the ack, so the next frame waits MIN_GAP after it.
+# B: a relay asked by STAMP_HEADER answers '202 <accepted> <sent>' on its monotonic clock. The ack left before we
+# read it, so sent_k - read_k <= (relay clock - our clock) for every ack k, whatever the one-way split: their
+# maximum is a lower bound on the offset, and accepted minus that bound is never earlier than the acceptance on our
+# clock. The relay's own work between accepting and acking (the 36 ms acks of 12/03 on a 1 ms wired link) then no
+# longer delays the next frame; only the fastest recent trip back is still counted. Only acks from the last
+# OFFSET_WINDOW count, so clock drift (ppm) cannot carry an old bound past the true offset; DRIFT covers the rest.
+STAMP_HEADER = 'X-FH-Media-Ack', 'accepted-at'
+OFFSET_WINDOW, DRIFT = 1., .0005
 MIN_GAP = {'rgb': .03, 'lidar': .05, 'depth': .05}
 OTHER_GAP = .2
 ACKS = ('202', '400', '403', '409', '410', '413', '422', '425', '429')
@@ -92,26 +97,27 @@ class Uplink:
 
     async def acks(self, ws, pending, ready, wake):
         """Acknowledgements arrive in send order (the relay handles one socket's frames one after another)."""
-        trips = deque(maxlen=STEADY_SAMPLES)
+        offsets = deque()   # (read time, stamp - read time) of stamped acks within OFFSET_WINDOW
         try:
             while True:
                 result = await ws.recv()
                 if not pending:
                     raise ConnectionError('unexpected media acknowledgement')
-                channel, started, ended = pending.popleft()
+                channel, started = pending.popleft()
                 received = time.monotonic()
                 if received-started > ACK_WAIT:   # each frame keeps its own limit, also while other frames were sent
                     self.stats[channel, 'timeout'] += 1
                     raise asyncio.TimeoutError()
-                if result not in ACKS:
-                    raise ConnectionError('unexpected media acknowledgement')
-                self.stats[channel, result] += 1
-                if result == '403':
+                code, stamps = ack(result)
+                self.stats[channel, code] += 1
+                if code == '403':
                     raise PermissionError('media uplink access rejected')
-                # an ack before our send returned has no send end: its trip counts from the start
-                trips.append(max(0., received-(ended if ended is not None else started)))
-                steady = len(trips) == STEADY_SAMPLES and max(trips)-min(trips) <= STEADY
-                accepted = received-(min(trips)-STEADY) if steady else received
+                accepted = received
+                if stamps is not None:
+                    offsets.append((received, stamps[1]-received))
+                    while offsets[0][0] < received-OFFSET_WINDOW:
+                        offsets.popleft()
+                    accepted = min(received, stamps[0]-max(offset for _, offset in offsets)+DRIFT)
                 ready[channel] = max(ready.get(channel, 0.), accepted+MIN_GAP.get(channel, OTHER_GAP))
                 wake.set()
         finally:
@@ -121,7 +127,7 @@ class Uplink:
         # One frame in flight per channel, not per socket (12/03 Go2 X: one shared in-flight frame waited about
         # 36 ms per ack in turn, so rgb · lidar · depth stopped near 12 · 8 · 8 per second on a 1 ms wired link).
         # Frames never interleave on the socket: each is sent whole before the next. A channel sends its next
-        # frame only after its own ack and MIN_GAP after its previous send and the relay's estimated acceptance.
+        # frame only after its own ack and MIN_GAP after its previous send and the relay's acceptance (A or B above).
         # Every wait (a send, the idle wait) ends by the oldest unacknowledged frame's deadline.
         pending, ready, wake = deque(), {}, asyncio.Event()
         reader = asyncio.ensure_future(self.acks(ws, pending, ready, wake))
@@ -154,12 +160,11 @@ class Uplink:
                         continue
                     activity = True
                     started = time.monotonic()
-                    entry = [channel, started, None]
+                    entry = channel, started
                     pending.append(entry)
                     busy.add(channel)
                     ready[channel] = started+MIN_GAP.get(channel, OTHER_GAP)
                     await self.send_within(ws, chunks, pending, entry)
-                    entry[2] = time.monotonic()
                 if time.monotonic() >= next_report:
                     self.report()
                     next_report = time.monotonic()+30
@@ -226,7 +231,7 @@ class Uplink:
             opened = time.monotonic()
             try:
                 async with connect(self.url(), additional_headers={
-                    'Authorization': 'Bearer '+self.config.link.token,
+                    'Authorization': 'Bearer '+self.config.link.token, STAMP_HEADER[0]: STAMP_HEADER[1],
                 }, proxy=None, compression=None, max_size=128, max_queue=1,
                     open_timeout=2, close_timeout=.3, ping_interval=15, ping_timeout=5) as ws:
                     await self.stream(ws)
@@ -240,6 +245,22 @@ class Uplink:
                     self.report()
                 await asyncio.sleep(5 if rejected else retry)
                 retry = min(2, retry*2)
+
+
+def ack(result):
+    """('202', (accepted, sent)) for a stamped acceptance, (code, None) for a bare code; anything else ends the socket."""
+    parts = result.split(' ') if isinstance(result, str) else ['']
+    if parts[0] not in ACKS or len(parts) not in (1, 3) or (len(parts) == 3 and parts[0] != '202'):
+        raise ConnectionError('unexpected media acknowledgement')
+    if len(parts) == 1:
+        return parts[0], None
+    try:
+        accepted, sent = float(parts[1]), float(parts[2])
+    except ValueError:
+        accepted = sent = math.nan
+    if not (math.isfinite(accepted) and math.isfinite(sent) and accepted <= sent):
+        raise ConnectionError('unexpected media acknowledgement')
+    return '202', (accepted, sent)
 
 
 def reason(error):
