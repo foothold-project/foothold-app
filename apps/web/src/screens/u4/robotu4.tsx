@@ -64,7 +64,7 @@ import { robotFail } from '../settings';
 import { DRIVE_BLOCKED, driveBlockedText } from '../fleet';
 import { Empty as EmptyCard } from '../../empty';
 import { attOf, legMode, mapPose, mount, type Go2Api, type MapPose, type Odom, type PadKind, type StageView } from './go2view';
-import { WALK_MIN_SPEED, poseLast, poseNow } from '../../proto/u5';
+import { WALK_MIN_SPEED, demoBoards, poseLast, poseNow } from '../../proto/u5';
 import { REAR_DIST, tiles as tileGl, type TileLook, type TileRay } from '../../proto/tileview';
 import { RearBack } from '../../rearback';
 import { ORBIT0, dragOrbit, orbitBack, type Orbit3 } from '../../orbit3';
@@ -427,13 +427,13 @@ function SiteMiniOn({ c, r, lidar, b }: MiniP & { b: Board }) {
     {loc.yaw != null && lidar(ppm, rot)}</div>;
 }
 /** 지도 이름(시안 「큰 공장 1 층 · 지도 2026-11-25」): 건물 층 · 지도 판 만든 날 */
-/** 그리고 이 판이 데모 현장(/sites 의 demo === true) 층의 승인 판인가. 2D 지도 칸은 이 값을 보지 않음(W52 · 실기와 같은 서버 판 그림) · 큰 보기 뒤 2.0 m 3D 현장(RearCam site)만 */
+/** 그리고 이 판이 데모 건물(/sites 의 building.demo === true) 층의 승인 판인가. 2D 지도 칸은 이 값을 보지 않음(W52 · 실기와 같은 서버 판 그림) · 큰 보기 뒤 2.0 m 3D 현장(RearCam site)만 */
 function usePlace(c: Ctx, b: Board) {
   const t = useTree(c.cancel), p = floorsOf(t.tree).find((x) => x.floor.id === b.loc?.floor_id);
   const lang = useLang();
   const lost = !!t.err && !t.tree;
   useEffect(() => { if (!lost) return; const x = window.setInterval(t.again, BOARD_RETRY_MS); return () => clearInterval(x); }, [lost]);   // 현장 목록 받기 실패면 다시(「현장 모름」 이 남지 않게 · 팀장 23:41)
-  const demo = !!b.v && (t.tree?.items ?? []).some((s) => (s as { demo?: boolean }).demo === true && s.buildings.some((d) => d.floors.some((f) => f.approved_version_id === b.v!.id)));
+  const demo = !!b.v && demoBoards(t.tree).has(b.v.id);   // 관제 타일과 같은 판정(데모 건물 층만 · 지형 코스 등 같은 시뮬 월드의 다른 세계 층은 빠짐)
   const maps = approvedMapPlaces(floorsOf(t.tree)).length > 0;   // 맞출 승인 지도가 하나라도 있나(지도 위치 맞추기 단추 · W100)
   if (!p) return ['', demo, null, maps] as const;
   const name = p.building.name;
