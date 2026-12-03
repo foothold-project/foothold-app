@@ -288,17 +288,12 @@ def test_sim_world_id_with_underscore_maps_to_its_world_folder():
     assert I.world_of(robot('factory_site', sim=False)) is None and I.world_of(robot('../x')) is None
 
 
-def test_incident_clip_camera_shows_the_robot_face_to_the_lower_left():
-    """승인 화면 u8_2_fall (팀장 12/03 16:34): 관절 그림 클립의 로봇은 화면 왼쪽 아래를 본다."""
+def test_incident_clip_is_drawn_from_the_robot_front_camera():
+    """승인 화면 u8_2_fall (조정 12/03 17:12): 기록 상세 왼쪽은 로봇 시점. 카메라 없는 사건 클립은 Go2 머리에 붙은 앞 카메라로 그린다."""
     import importlib.util
-    import math
     spec = importlib.util.spec_from_file_location('incident_video', Path(__file__).resolve().parents[1] / 'tools' / 'incident_video.py')
     video = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(video)
-    for heading in (0, 90, -150):
-        half = math.radians(heading) / 2
-        az = math.radians(video.camera_azimuth([math.cos(half), 0, 0, math.sin(half)]))
-        face = (math.cos(math.radians(heading)), math.sin(math.radians(heading)))
-        toward_camera = -(face[0] * math.cos(az) + face[1] * math.sin(az))   # > 0: faces the viewer (lower half)
-        to_screen_left = -(face[0] * math.sin(az) - face[1] * math.cos(az))   # > 0: faces screen left
-        assert toward_camera > .5 and to_screen_left > .5
+    found = video.with_front_camera({'go2.xml': b'<mujoco><worldbody><body name="base" pos="0 0 .445" childclass="go2"><geom/></body></worldbody></mujoco>'})
+    assert found['go2.xml'] == (b'<mujoco><worldbody><body name="base" pos="0 0 .445" childclass="go2">' + video.FRONT
+                                + b'<geom/></body></worldbody></mujoco>')
