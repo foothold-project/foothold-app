@@ -738,6 +738,27 @@ def test_failed_write_is_retried_after_permissions_come_back(tmp_path, monkeypat
     assert chip(session) is None and not path.exists(), '복구 뒤 다음 상태 보고에서 지운다'
 
 
+def test_failed_write_is_retried_during_pose_codes_too(tmp_path, monkeypatch):
+    # Codex 12/03: 권한 복구 뒤 1002 (자세 코드) 만 와도 디스크를 따라 맞춘다
+    import os as _os
+    from foothold_agent.go2_direct import gait as G
+    path = tmp_path / 'last-factory-gait'
+    monkeypatch.setenv('FH_GAIT_MEMORY_FILE', str(path))
+    _, _, _, _, session, _, measured, _ = rig(0)
+    measured(0, error_code=2010)
+    assert chip(session) == 'classic'
+    g = session.posture_sink.gait
+    broken = [True]
+    real_replace = _os.replace
+    monkeypatch.setattr(_os, 'replace', lambda a, b: (_ for _ in ()).throw(PermissionError(b)) if broken[0] else real_replace(a, b))
+    measured(0, error_code=100)   # Sports 로 바뀜, 쓰기 막힘 -> 디스크는 옛 Classic
+    assert chip(session) == 'sport' and path.read_text().split()[1] == 'classic' and g._disk_ok is False
+    broken[0] = False
+    g._disk_try -= G.MEMORY_RETRY_S
+    measured(0, error_code=1002)
+    assert chip(session) == 'sport' and path.read_text().split()[1] == 'sport'
+
+
 def test_lowlevel_clears_the_memory_file(tmp_path, monkeypatch, runner):
     flag, (_, sink, _, _, session, _, measured, _) = start_rig(tmp_path, monkeypatch, runner.port, runner)
     path = tmp_path / 'last-factory-gait'

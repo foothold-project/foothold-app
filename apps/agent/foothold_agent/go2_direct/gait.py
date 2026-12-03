@@ -334,6 +334,7 @@ class Gait:
         if state not in POSE_CODES:
             self._remember(None)
             return None
+        self._remember(self._last_factory)   # 자세 코드 동안에도 앞 쓰기 실패를 다시 · 시각 갱신 (Codex 12/03)
         return self._last_factory
 
     def _remember(self, gait):

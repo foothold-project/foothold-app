@@ -748,3 +748,14 @@ def test_pure_wake_from_the_quick_window(quick, early):
     r = object.__new__(R.Runner)
     r.flow = flow
     assert r._pure_wake(b'') is early
+
+
+def test_quick_failure_never_blocks_the_full_decision():
+    # Codex 12/03: 빠른 받아쓰기 예외가 30 초 판정 (정지) 을 막지 않는다 · 빠른 창은 10 초 (판정은 30 초)
+    from foothold_agent.voice import runner as R
+    def boom(u):
+        raise RuntimeError('quick broke')
+    r = object.__new__(R.Runner)
+    r.flow = Flow(type('L', (), {'quick': staticmethod(boom)})(), NAMES, now=Clock())
+    assert r._pure_wake(b'') is False
+    assert R.WAKE_FRAMES == 1000 and R.WINDOW[0] == 3000

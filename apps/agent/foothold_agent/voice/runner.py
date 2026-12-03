@@ -149,7 +149,7 @@ def local_minute():
 # 10 초 창은 본체 DDS 분절의 「헤이 풋홀드 멈춰」 셋에서 「멈춰」 를 적지 않아 정지를 놓쳤다 (Codex 12/03 18:08). 20 초 창은 ai-lx01 small int8
 # 80 조각 (Codex WAV 21 개 기본 · DDS 분절, DDS 반례 3 개) 에서 깨움 · 정지 판정이 30 초 창과 모두 같았고 조각 중앙값 1.72 s -> 0.71 s.
 # 15 초 창은 정지 1 개를 놓쳐 쓰지 않는다. 정지가 속도보다 먼저다.
-WAKE_FRAMES = 2000
+WAKE_FRAMES = 1000   # Local.quick (「네」 먼저) 전용. 판정은 늘 30 초 창
 WAKE_MAX_TOKENS = 64   # 6 초 말에 넉넉함. 창이 짧아 같은 말을 되풀이할 때 끝없이 이어 쓰지 않게 (온도 재시도는 그대로)
 
 
@@ -764,6 +764,11 @@ class Runner:
                 self.say('wake')
             kind, audio = self._unlocked(self.flow.step, utterance)
             self.wake_ms = round((self.now() - t0) * 1000)  # 로봇 안 받아쓰기 시간 (기록용)
+            if early and kind == 'ignore':
+                # 이미 「네」 를 했다: 사람은 다음 말을 명령으로 한다 (Codex 12/03 헛 「네」 뒤 명령 누락). 30 초 창이 깨움을 못 들었어도 깨운 창을 연다
+                self.flow.until = self.now() + self.flow.listen_s
+                self.log.append(('wake', None))
+                return
             if kind == 'wake':
                 log.warning('voice wake heard (%d ms)', self.wake_ms)  # 실기 확인용 한 줄 (말 글은 남기지 않음 · mai 22:36)
                 self.log.append(('wake', self.flow.last))
@@ -782,7 +787,11 @@ class Runner:
     def _pure_wake(self, utterance):
         """짧은 창이 들은 글이 「헤이 <이름>」 뿐 (뒤 낱말 · 정지 낱말 없음) 이면 참. 짧은 창이 없으면 거짓."""
         quick = getattr(self.flow.local, 'quick', None)
-        text = quick(utterance) if quick is not None else None
+        try:   # 빠른 길이 무엇으로 실패해도 30 초 판정 (정지) 은 막지 않는다 (Codex 12/03)
+            text = quick(utterance) if quick is not None else None
+        except Exception:
+            log.exception('voice quick wake failed')
+            return False
         if not text or any(w in flat(text) for w in STOP_WORDS):
             return False
         hit = match(text, self.flow.names, self.flow.threshold, greeting=True)
