@@ -97,6 +97,10 @@ describe('순서 점검 · 단계와 상태 셋', () => {
     expect(one({ devices: [{ ...OK_DEV![0], state: 'ERROR' }, OK_DEV![1]] })).toEqual(['blocked', '앞 카메라 오류']);
     expect(one({ devices: [...OK_DEV!, { key: 'b', kind: 'BATTERY', label: '배터리', state: 'ERROR' }] })[0]).toBe('ok');
     expect(one({ devices: [] })[0]).toBe('none');
+    // 시뮬 앞 카메라(sim-camera)는 화면이 그리는 센서: 에이전트가 MISSING 이라 해도 막힘 아님 · 시뮬 라이다 없음은 막힘(mai 15:23)
+    const SIMDEV = [{ key: 'sim-camera', kind: 'CAMERA_RGB', label: '시뮬 앞 카메라', state: 'MISSING' }, { key: 'sim-lidar', kind: 'LIDAR', label: '시뮬 L1 라이다', state: 'OK' }] as Robot['devices'];
+    expect(one({ devices: SIMDEV })).toEqual(['ok', '시뮬 L1 라이다']);
+    expect(one({ devices: [SIMDEV![0], { ...SIMDEV![1], state: 'MISSING' }] })).toEqual(['blocked', '시뮬 L1 라이다 없음']);
     expect(one({ unknown: 'summary' })[0]).toBe('none');   // 요약만 받은 로봇은 online 이어도 장치 값을 지금 값으로 쓰지 않음
   });
 

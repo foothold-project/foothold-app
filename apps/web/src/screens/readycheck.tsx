@@ -15,6 +15,8 @@ type State = 'ok' | 'blocked' | 'none';
 type Step = { key: string; name: string; state: State; why: string };
 const STATE: Record<State, [string, string]> = { ok: ['✓', '확인됨'], blocked: ['!', '막힘'], none: ['·', '받기 전'] };
 const SENSORS = new Set(['CAMERA_RGB', 'CAMERA_DEPTH', 'LIDAR']);
+/** 화면이 만드는 시뮬 센서(에이전트 장치 키 sim-* 의 카메라 · 깊이) */
+export const SCREEN_MADE = (d: { key?: string | null; kind: string }) => !!d.key?.startsWith('sim-') && d.kind !== 'LIDAR';
 const NOW_NONE = '로봇이 연결되어 있지 않아 지금 값이 없습니다.';
 
 /** 최고 관절 온도 한 마디(u4_4 가): 값 · 어느 관절만. 문턱이 정해지지 않아(#389 잠정) 단계 상태 · 색은 바꾸지 않는다.
@@ -32,7 +34,8 @@ export function checks(r: Robot, server: boolean): Step[] {
     : r.online ? ['ok', '로봇 상태를 받고 있습니다.'] : ['blocked', r.status ? '에이전트와 연결이 끊겼습니다.' : '에이전트가 아직 연결된 적이 없습니다.'];
   const v = live ? pickInfo(r)?.v ?? null : null;
   const body: [State, string] = !live ? ['none', NOW_NONE] : v?.fallen ? ['blocked', '넘어짐 의심 (기울기로 추정한 값)'] : v?.fallen === false ? ['ok', '넘어지지 않음 (기울기로 추정한 값)'] : ['none', '자세 값을 받지 못했습니다.'];
-  const dev = (r.devices ?? []).filter((d) => SENSORS.has(d.kind)), bad = dev.find((d) => d.state !== 'OK');
+  // 시뮬 앞 카메라 · 깊이(sim-camera …)는 PC · 폰 화면이 현장 3D 에서 직접 그리는 센서(metrics.tsx own · 12/03 04:14). 시뮬 에이전트가 알리는 MISSING 은 막힘이 아님(mai 15:23 · 폰 「시뮬 앞 카메라 없음」 vs PC 14 fps)
+  const dev = (r.devices ?? []).filter((d) => SENSORS.has(d.kind) && !SCREEN_MADE(d)), bad = dev.find((d) => d.state !== 'OK');
   const sensors: [State, string] = !live ? ['none', NOW_NONE] : !dev.length ? ['none', '카메라 · 라이다 목록을 받지 못했습니다.']
     : bad ? ['blocked', `${bad.label} ${bad.state === 'MISSING' ? '없음' : '오류'}`] : ['ok', dev.map((d) => d.label).join(' · ')];
   const bat = live && r.battery != null, joints = live && !!r.robotInfo?.joints;
