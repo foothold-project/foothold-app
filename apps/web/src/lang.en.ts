@@ -302,7 +302,7 @@ export const EN: Record<string, string> = {
   "시뮬 로봇이 만들어졌는지 확인하지 못했습니다. 로봇 목록을 확인하세요.": "Could not verify creation. Check the robot list.",
   "QR 을 로봇에게 보여 주면 연결됩니다.": "Show the QR to the robot to connect.",
   "지도와 출발점을 정해 시뮬 로봇을 만듭니다.": "Choose a map and start point for your sim robot.",
-  "기준 시간은 저장됩니다. 중복 점검 알림에는 아직 적용되지 않습니다.": "The time window is saved. Repeat inspection alerts are pending.",
+  "기준 시간 안에 같은 곳을 다시 점검하면 알림을 남깁니다. 혼잡 시간 안이면 알림에 그 이름을 함께 적습니다.": "A repeat inspection inside this window leaves an alert. Inside busy hours the alert names that busy hour.",
   "목록이 바뀌었습니다. 항목을 다시 선택하세요.": "The list changed. Select the item again.",
   "혼잡 시간 고치기": "Edit busy hours",
   "설정에서 변경할 수 없음": "Unavailable in settings",
