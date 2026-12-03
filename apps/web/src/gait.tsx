@@ -42,17 +42,34 @@ export const GAIT_NOTE: Record<string, string> = { classic: '평지 기본', spo
 /** 지금 모드를 모름: 로봇 보고가 없음(에이전트 연결 끊김 포함). 화면이 기본값(Sports)을 지어내지 않는다(W115 · app-lx 23:57 · 에이전트가 늘 보고 · 재부팅 기본 Sports 는 에이전트 몫) */
 export const GAIT_UNKNOWN = '모름';
 /** 화면에 보일 지금 모드 = 연결 중(ONLINE) 로봇이 보고한 값. 연결 끊김 = null(「모름」).
- *  팀장 12/03 14:53: 앉아 있는 동안처럼 연결 중인데 보고가 비면 이 로봇이 마지막으로 알린 모드를 그대로(실제 모드가 오면 바로 그 값). 처음부터 모르면 「모름」(11/30 규칙) */
-const lastGait = new Map<string, GaitName>();
-export const gaitShown = (s: { connection?: string | null; gait?: { gait?: GaitName | null } | null } | null | undefined, id?: string): GaitName | null => {
+ *  팀장 12/03 14:53: 앉아 있는 동안처럼 연결 중인데 보고가 비면 이 로봇이 마지막으로 알린 모드를 그대로(실제 모드가 오면 바로 그 값). 처음부터 모르면 「모름」(11/30 규칙)
+ *  다리 쥔 쪽(control 순정 ↔ 저수준, 모름은 빼고)이 바뀌면 기억을 지운다: 저수준 엎드림에 옛 Sports, 순정으로 돌아온 뒤 옛 AME-2 가 남지 않게(Codex 12/03) */
+const lastGait = new Map<string, GaitName>(), lastCtl = new Map<string, string>();
+export const gaitShown = (s: { connection?: string | null; control?: string | null; gait?: { gait?: GaitName | null } | null } | null | undefined, id?: string): GaitName | null => {
   if (s?.connection !== 'ONLINE') return null;
   const g = s.gait?.gait ?? null;
   if (id == null) return g;
+  const ctl = s.control ?? null;   // 모름(null)은 바뀜으로 보지 않음: 순정 ↔ 저수준 둘 사이만
+  if (ctl === 'FACTORY' || ctl === 'LOWLEVEL') { if (lastCtl.has(id) && lastCtl.get(id) !== ctl) lastGait.delete(id); lastCtl.set(id, ctl); }
   if (g) { lastGait.set(id, g); return g; }
   return lastGait.get(id) ?? null;
 };
+/** 팀장 15:29 「START 칩 늦음」: 실행기가 이 요청의 정책 키를 받았다고 회신했고(gait_result RUNNING · RUNNER_STARTED · gait start | ame2)
+ *  저수준으로 넘어가 일어서는 중(control LOWLEVEL · 자세 TRANSITIONING · 모드 보고 없음)이면 그 정책 이름으로 「START 준비 중」.
+ *  정책 이름이 없는 전환(리모컨 위+Start 등)은 짐작하지 않고 그대로 「모름」(팀장 12/01 00:30 · Codex 12/03 반려) */
+export const gaitEntering = (s: { connection?: string | null; control?: string | null; gait?: { gait?: GaitName | null } | null; posture?: { state?: string | null } | null; gait_result?: { gait?: GaitName | null; status?: string | null; code?: string | null } | null } | null | undefined): GaitName | null => {
+  if (s?.connection !== 'ONLINE' || s.control !== 'LOWLEVEL' || s.gait?.gait || s.posture?.state !== 'TRANSITIONING') return null;
+  const r = s.gait_result;
+  return r?.status === 'RUNNING' && r.code === 'RUNNER_STARTED' && (r.gait === 'start' || r.gait === 'ame2') ? r.gait : null;
+};
+export const GAIT_ENTERING = (g: GaitName) => `${NAME[g]} 준비 중`;
+/** 칩 글: 준비 중이면 「START 준비 중」, 아니면 gaitShown 의 모드 이름 · 「모름」 */
+export const gaitText = (s: Parameters<typeof gaitEntering>[0], id?: string) => {
+  const g = gaitShown(s, id), e = gaitEntering(s);
+  return e ? GAIT_ENTERING(e) : g ? NAME[g] : GAIT_UNKNOWN;
+};
 /** 시험용: 기억한 마지막 모드를 지움 */
-export const forgetGaits = () => lastGait.clear();
+export const forgetGaits = () => { lastGait.clear(); lastCtl.clear(); };
 export const GAIT_KEYS = 'Shift+1~4 걷기 모드 (Classic · Sports · START · AME-2)';
 /** 보낸 뒤 이 시간 안에 로봇 결과가 없으면 «결과를 받지 못함». 모든 로봇 · 모드 같음: 에이전트가 30 초 뒤 FAILED GAIT_TIMEOUT 을 보내므로
  *  그 경계에서 결과를 놓치지 않게 35 초 (A7 3 판 fff42c96 25 초 → app-lx 11/30 19:15 ame2sim c4ce1c1f 30 초) */
@@ -140,7 +157,7 @@ export function useGait(id: string, moving: () => boolean, real: boolean, confir
   const busy = ask ? `${NAME[ask.g]} 모드로 바꾸는 중…${step ? ` ${step}` : ''}` : '';
   const offs = avail ? GAITS.filter((x) => off(x.g)).map((x) => x.name) : [];
   const row = mine && <div className="fh-row gait-row" role="group" aria-label="걷기 모드" data-gait-row>
-    <span className="lbl">걷기 모드 · 지금 {(() => { const g = gaitShown(s, id); return g ? NAME[g] : GAIT_UNKNOWN; })()}</span>
+    <span className="lbl">걷기 모드 · 지금 {gaitText(s, id)}</span>
     {GAITS.map((x) => <button key={x.g} type="button" className="btn" data-gait={x.g} aria-pressed={cur === x.g} aria-disabled={off(x.g) || !!ask || scan}
       onClick={() => (scan ? undefined : confirm ? confirm(x.g) : press(x.g))}>{x.name}<small className="mono">Shift+{x.n}</small></button>)}
     {offs.length > 0 && <span className="lbl" data-gait-off style={{ flexBasis: '100%' }}>{offs.join(' · ')}: 이 로봇에서 지금 쓸 수 없음</span>}

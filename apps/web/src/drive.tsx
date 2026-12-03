@@ -38,7 +38,7 @@ import { ACT_WAIT, actionTimeoutText } from './actioncopy';
 import { api } from './api';
 import { STALLED, SimLaunch, field } from './simdrive';
 import { resumeAll, resumePlan } from './fleetunlock';
-import { GAITS, GAIT_KEYS, GAIT_UNKNOWN, gaitShown, GAIT_NOTE, controlText, gaitKey, useGait } from './gait';
+import { GAITS, GAIT_KEYS, GAIT_UNKNOWN, gaitShown, gaitEntering, GAIT_ENTERING, GAIT_NOTE, controlText, gaitKey, useGait } from './gait';
 import './drive.css';
 import './proto/ui.pv.css';
 import './proto/light.pv.css';
@@ -620,9 +620,10 @@ function Screen(c: Ctx) {
   });   // eslint-disable-line react-hooks/exhaustive-deps
   // 지금 걷기 모드(gaitShown): 연결 중 로봇이 보고한 값만 · 보고 없음 · 끊김 = 「모름」(지어내지 않음 · W115 · app-lx 23:57)
   const gaitCur = gaitShown(l.state, r.id);
-  const gaitNow = (gaitCur ? GAITS.find((x) => x.g === gaitCur)?.name : null) ?? GAIT_UNKNOWN;
+  const gaitIn = gaitEntering(l.state);   // 저수준으로 일어서는 3.5 초 = 「START 준비 중」(팀장 15:29)
+  const gaitNow = gaitIn ? GAIT_ENTERING(gaitIn) : (gaitCur ? GAITS.find((x) => x.g === gaitCur)?.name : null) ?? GAIT_UNKNOWN;
   /** 모드 단추 아래 글(시안 u1_2 「험지 기본」 · u14_2 「지도 스캔용」): 알면 그 모드 설명, 모르면 비움(「모름」 한 낱말 · 「모름 · 모드 확인 못 함」 같은 말 두 번 없음 · GUARD bf53a6ee W120) */
-  const gaitSub = scanLive ? '지도 스캔용' : gaitCur ? GAIT_NOTE[gaitCur] ?? '' : '';
+  const gaitSub = scanLive ? '지도 스캔용' : gaitIn ? '' : gaitCur ? GAIT_NOTE[gaitCur] ?? '' : '';
   /** 모드 단추(시안 u1_14): 조종 중이면 고르는 칸(정책 시트 · 고르면 확인 창), 조종권이 없으면 바로 시안 확인 창(Classic ↔ START) */
   // 조종권 없이 누르면 Shift+N 과 같은 길(gaitRef) = 확인 창. 「바꾸기」 = 조종권 요청(「조종」 과 같은 start 길 · 같은 막음) → 받으면 그때 press(gait.tsx 막음 그대로) · 못 받으면 위 줄 띠(mai 17:22 결정 3)
   const modeTap = () => { if (PHONE_V4.on) { pick(null); setModeOpen(!modeOpen); return; } if (mine) return pick(sheet === 'policy' ? null : 'policy'); gaitRef.current(l.state?.gait?.gait === 'classic' ? 'start' : 'classic'); };   // 폰 4 판: START 단추 왼쪽 세로 목록(고르면 Shift+N 과 같은 길 gaitRef = 확인 창)
@@ -871,7 +872,7 @@ function Screen(c: Ctx) {
     {modeAsk && modeBind.live && <><div className="scrim" />
       <div className="g dk dlg" role="dialog" aria-label="걷기 모드 바꾸기" data-u1-mode-ask>
         <div className="h">{GAITS.find((x) => x.g === modeAsk)!.name} Mode 로 바꿀까요?</div>
-        <div className="s">{gaitCur ? `지금 ${gaitNow} Mode · ${GAIT_NOTE[gaitCur] ?? ''}.` : '지금 모드는 모릅니다.'} 바꾸는 동안 약 1 초 조종할 수 없습니다. 로봇이 멈춘 상태에서만 바뀝니다.{!mine && <span data-u1-mode-lease> {MODE_LEASE_FIRST}</span>}</div>
+        <div className="s">{gaitIn ? `지금 ${gaitNow}.` : gaitCur ? `지금 ${gaitNow} Mode · ${GAIT_NOTE[gaitCur] ?? ''}.` : '지금 모드는 모릅니다.'} 바꾸는 동안 약 1 초 조종할 수 없습니다. 로봇이 멈춘 상태에서만 바뀝니다.{!mine && <span data-u1-mode-lease> {MODE_LEASE_FIRST}</span>}</div>
         {/* 모드 넷을 늘 보임(W115 · 팀장 23:15 · PC 로봇 탭 u4_7 창과 같게): 고르면 위 제목이 바뀜 · 로봇이 못 쓰는 모드는 흐리고 못 고름 */}
         <div className="bts" role="group" aria-label="걷기 모드" data-u1-gaits>{GAITS.map((x) => {
           const off = !!gait.avail && !gait.avail.includes(x.g), on = x.g === modeAsk;
