@@ -308,6 +308,19 @@ describe('임무 탭(W2)', () => {
     await act(async () => { g.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: xOf(7, 30), clientY: y })); }); await flush();
     expect($('[data-ins-gap]')!.textContent).toContain('08:10 ~ 09:00');   // 지난 자리를 눌러도 빈 시간은 지금부터
   });
+  it('MS46 · FIX-LIST 다듬기 22: 일정 막대를 눌러 점검이 뜬 뒤 막대 아래 빈 곳(로봇 줄 밖)을 누르면 오른쪽이 「일정에 추가」 로 돌아감', async () => {
+    fresh();
+    await mount('#/missions'); await dayView();
+    await click($('[data-slot="sl1"]'));
+    expect($('[data-preflight-box]')).toBeTruthy();
+    const g = $<HTMLElement>('[data-day-grid]')!, W = 1136, H = 4000;
+    vi.spyOn(g, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: W, height: H, right: W, bottom: H, x: 0, y: 0, toJSON: () => ({}) } as DOMRect);
+    Object.defineProperty(g, 'clientWidth', { configurable: true, value: W }); Object.defineProperty(g, 'clientHeight', { configurable: true, value: H });
+    await act(async () => { g.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 600, clientY: H - 10 })); }); await flush();
+    expect($('[data-preflight-box]')).toBeNull();
+    expect($('[aria-label="일정에 추가"]')).toBeTruthy();
+    expect($('[data-ins-gap]')).toBeNull();
+  });
   it('지금 실행(u15_2): 점검 줄 넷(연결 · 조종권 · 로봇 상태 · 시작 자리) · 조종권 없으면 조종권 잡기로 이음 · 취소 = 창 닫힘(u6_8)', async () => {
     fresh(); srv.slots = [...srv.slots, slot('sl9', 'r2', 'CONFIRMED', 11, 0, 11, 30, 's1')];   // r2 · s1 ACTIVE(as1)
     await mount('#/missions');

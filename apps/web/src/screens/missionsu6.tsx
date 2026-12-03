@@ -478,7 +478,7 @@ function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix, m
       : <Side x={slot ? sx : x} robots={c.robots} p={p} slot={slot} ins={ins} insRobot={insRobot} m={m} pickScen={(id) => { m.setSel(id); setCam(pick3); }}
         cancelIns={() => setIns(null)} rehearse={() => go({ at: 'day' })} preWhy={preWhy} unpick={unpick} />}
     <Day robots={c.robots} p={p} names={(id) => { const y = m.all?.find((z) => z.id === id); return y && m.nm(y); }} fix={showFix ? fix : null} made={made} ins={ins} busy={hide.busy ? undefined : org.busy} floor={mi.floor} scens={m.all ?? []}
-      insert={insert} pick={(id) => {
+      insert={insert} blank={() => { unpick(); setIns(null); }} pick={(id) => {
         const scenario = p.slots?.find((entry) => entry.id === id)?.scenario_id;
         if (scenario) m.setSel(scenario);
         setIns(null); setPick(id);
@@ -715,7 +715,8 @@ const LEGEND: [string, React.CSSProperties][] = [['끝남', { border: '1px solid
   ['예정', { border: '1px solid rgba(255,255,255,.3)' }], ['작성 중', { border: '1px dashed #12b886' }], ['배터리 교체', { border: '1px solid rgba(255,255,255,.12)', background: 'rgba(255,255,255,.06)' }], ['점검', {}]];   // 점검 표지는 css k5 와 같은 규칙(data-leg)
 
 /** 아래 오늘 일정(GET /schedule): B4 s1 · 이 지도 로봇 줄(일정이 없으면 모든 로봇) · 8 시간 / 하루 · 지금 선 · 혼잡 시간 빗금 · 막대 · 빈 곳 누름 = 새로 넣기 · 임무를 끌어 놓기 */
-function Day({ robots, p, names, fix, made, pick, ins, insert, busy, floor, scens }: { robots: Robot[]; p: Plan; names: (id: string) => string | undefined; fix: Fix | null; made: string | null; pick: (id: string) => void;
+function Day({ robots, p, names, fix, made, pick, ins, insert, blank, busy, floor, scens }: { robots: Robot[]; p: Plan; names: (id: string) => string | undefined; fix: Fix | null; made: string | null; pick: (id: string) => void;
+  /** 로봇 줄 밖 빈 곳(막대 아래) 누름 = 오른쪽을 「일정에 추가」 로(MS46 · FIX-LIST 다듬기 22) */ blank: () => void;
   ins: Ins | null; insert: (robot: string, atMin: number, scen?: string) => void; busy?: BusyHour[]; floor: string; scens: Scenario[] }) {
   const [now, setNow] = useState(() => new Date()), [page, setPage] = useState(0), [span8, setSpan8] = useState(true);
   const box = useRef<HTMLDivElement>(null), grid = useRef<HTMLDivElement>(null), [h, setH] = useState(464), [gw, setGw] = useState(1500);
@@ -792,7 +793,7 @@ function Day({ robots, p, names, fix, made, pick, ins, insert, busy, floor, scen
     </div>
     <div className="tlg" ref={grid} onClick={(e) => { if (!grid.current || (e.target as Element).closest('[data-slot],[data-run],[data-fix-plan]')) return;
         const yy = (e.clientY - grid.current.getBoundingClientRect().top) * ((grid.current.clientHeight || 1) / (grid.current.getBoundingClientRect().height || grid.current.clientHeight || 1));
-        const r = rows[Math.floor((yy - 26) / pitch)]; if (r) insert(r.id, minAt(e)); }}
+        const r = rows[Math.floor((yy - 26) / pitch)]; if (r) insert(r.id, minAt(e)); else blank(); }}
       onDragOver={(e) => { if (e.dataTransfer.types.includes('text/x-fh-scenario')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } }}
       onDrop={(e) => { const id = e.dataTransfer.getData('text/x-fh-scenario'); if (!id || !grid.current) return; e.preventDefault();
         const yy = (e.clientY - grid.current.getBoundingClientRect().top) * ((grid.current.clientHeight || 1) / (grid.current.getBoundingClientRect().height || grid.current.clientHeight || 1));
