@@ -670,3 +670,25 @@ def test_handover_breaks_the_down_run(tmp_path):
     run(20.2, None, stand=None)
     run(1, None, stand='up')
     assert stands(r) == 1
+
+
+# ---- Codex 19:17 재현 (e1251f599 실패 · 새 판 통과) · 「일어선 사건」 하나에 한 번 ----
+
+def test_one_app_request_posture_change_then_late_success_is_one(tmp_path):
+    # 한 앱 요청: 진행 중 1002 자세 변화로 말함 → 5.5 s 뒤 같은 요청 성공 확정은 말하지 않음 (옛 판 2 번)
+    r, played, run = rig(tmp_path)
+    run(7, None, stand='down')
+    run(0.3, None, stand='down', posture=('p1', 'stand_up', 'RUNNING', 'STARTED'))
+    run(5.5, None, stand='up', posture=('p1', 'stand_up', 'RUNNING', 'STARTED'))
+    run(0.5, None, stand='up', posture=('p1', 'stand_up', 'SUCCEEDED', 'CONFIRMED'))
+    assert stands(r) == 1
+
+
+def test_handover_closes_a_down_judgment_opened_before_it(tmp_path):
+    # 아래 1 s 로 열린 뒤 handover → (억제 20 s 지나) 위: 넘김 전에 열린 판정은 닫힘 (옛 판 1 번)
+    r, played, run = rig(tmp_path)
+    run(7, None, stand='down')
+    run(0.5, None, stand='handover')
+    run(20.5, None, stand=None)
+    run(1, None, stand='up')
+    assert stands(r) == 0
