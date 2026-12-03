@@ -51,6 +51,12 @@ def test_voice_reply_output_is_persisted_and_delivered_to_a_capable_agent(client
 
     with agent(client, seeded, direct=True, voice_reply_routing=True) as robot:
         assert rt.agents[rid].voice_reply_output == 'body'
+        # body 설정이어도 에이전트가 보낸 voice.reply (본체 재생 실패의 대신 대답) 는 앱으로 (팀장 12/04 01:20)
+        with screen(client, {'origin': 'https://testserver'}) as app:
+            assert reply(app, send(app, 'sub', robots=[rid], streams=['state']))['ok']
+            robot.send_json({'t': 'voice.reply', 'cue': 'wake'})
+            assert receive(app, 'voice.reply') == {'t': 'voice.reply', 'robot': rid, 'cue': 'wake'}
+        rt.agents[rid].voice_reply_at = float('-inf')
         assert client.patch(P, headers=admin, json={'voice_reply_output': 'app'}).json()['voice_reply_output'] == 'app'
         assert receive(robot, 'voice.routing')['output'] == 'app'
         with screen(client, {'origin': 'https://testserver'}) as app:
