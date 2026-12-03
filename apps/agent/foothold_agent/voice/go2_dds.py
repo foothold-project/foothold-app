@@ -69,9 +69,10 @@ class Hub:
     # 그보다 긴 소리의 끝이 나오기 (4002) 에 잘렸다 (팀장 06:44 「끝이 잘린 소리」). 최대 실측 + 여유로 0.8 s.
     MARGIN_S = 0.8
 
-    def __init__(self, client, *, sleep=time.sleep, margin_s=MARGIN_S):
+    def __init__(self, client, *, sleep=None, margin_s=MARGIN_S):
         self.client, self.sleep, self.margin_s = client, sleep, margin_s
         self.lock = threading.Lock()
+        self.cut = threading.Event()  # interrupt(): 지금 소리의 끝 기다림을 끊고 다음 소리를 곧바로 올린다
         self.calls = []  # (api, code) 기록 (시험 · 진단)
 
     def _call(self, api, param):
@@ -85,6 +86,7 @@ class Hub:
         b64 = base64.b64encode(wav).decode('ascii')
         blocks = [b64[i:i + B64_BLOCK] for i in range(0, len(b64), B64_BLOCK)]
         with self.lock:
+            self.cut.clear()
             code = self._call(ENTER, {})
             if code != 0:
                 raise ConnectionError(f'audiohub enter {code}')
@@ -94,9 +96,18 @@ class Hub:
                                                'current_block_index': i, 'total_block_number': len(blocks)})
                     if code != 0:
                         raise ConnectionError(f'audiohub upload {code}')
-                self.sleep(len(pcm) / (2 * RATE) + self.margin_s)
+                wait = len(pcm) / (2 * RATE) + self.margin_s
+                if self.sleep is None:
+                    self.cut.wait(wait)
+                else:
+                    self.sleep(wait)
             finally:
                 self._call(EXIT, {})
+
+    def interrupt(self):
+        """동작 말 (팀장 12/03 「늦어지면 안 됨」 · Codex 14:33 반려 1): 앞 소리가 끝나기를 기다리지 않는다. 지금 내는 소리의
+        기다림을 끊어 곧 EXIT 하고, 다음 play (동작 말) 가 바로 ENTER · 올리기를 한다. 본체가 앞 소리를 그 순간 끊는지는 실기 미확인."""
+        self.cut.set()
 
 
 def sdk_open(nic):
@@ -236,6 +247,10 @@ class Go2Dds:
         if not self.speaker_ok:
             self.speaker_ok = True
             self._set('go2', None)
+
+    def interrupt(self):
+        if self.hub is not None:
+            self.hub.interrupt()
 
     def backlog_s(self):
         return self.q.qsize() * CHUNK / RATE  # 조각 하나 ≈ 0.1 s 이하 (Opus 20 ms 를 풀면 320 표본)

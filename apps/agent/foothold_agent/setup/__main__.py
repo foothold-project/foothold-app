@@ -23,9 +23,12 @@ from foothold_agent.depth.source import Source as DepthSource, Publisher as Dept
 from types import SimpleNamespace
 
 
+PAIR_FAILED_WAIT_S = 8.0  # 등록 실패 말 (약 3 s) + 본체 스피커 늦음 여유
+
+
 async def connect(args, status, stop, *, discover=candidates, subscriptions_factory=Subscriptions,
                   preflight=inspect, pairing_factory=Pairing, runtime=run, depth_factory=DepthSource,
-                  announce_code=None):
+                  announce_code=None, announce_failed=None):
     # No inherited motion setting, token, legacy config file or DDS loader can
     # silently select a different entrypoint/channel in this process.
     if INHERITED_LOADER_OVERRIDE:
@@ -87,34 +90,47 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
                 announce_code(os.environ, pairing.code)
             except Exception:
                 pass
-            while not stop.is_set():
-                if inputs.mac_identity is not None:
-                    await inputs.mac_identity.refresh()
-                if inputs.identity() != serial:
-                    raise PermissionError('DDS identity changed during pairing')
-                try:
-                    credentials = await asyncio.to_thread(pairing.poll, serial)
-                except HTTPError:
-                    raise PermissionError('pairing request rejected') from None
-                except (ConnectionError, TimeoutError, URLError):
-                    if time.time() >= pairing.expires_at:
-                        raise PermissionError('pairing expired') from None
-                    await asyncio.sleep(2)
-                    continue
-                if credentials is not None:
+            try:
+                while not stop.is_set():
                     if inputs.mac_identity is not None:
                         await inputs.mac_identity.refresh()
-                        credentials = replace(credentials, identity_source='mac',
-                                              robot_mac=inputs.mac_identity.mac,
-                                              mounted_binding=inputs.mac_identity.binding)
-                    if saved_credentials is not None and saved_credentials.robot_id == credentials.robot_id:
-                        credentials = replace(credentials, last_field_approval_expires_at=
-                                              saved_credentials.last_field_approval_expires_at)
-                    save(credentials, args.config)
-                    break
-                await asyncio.sleep(2)
-            else:
-                return
+                    if inputs.identity() != serial:
+                        raise PermissionError('DDS identity changed during pairing')
+                    try:
+                        credentials = await asyncio.to_thread(pairing.poll, serial)
+                    except HTTPError:
+                        raise PermissionError('pairing request rejected') from None
+                    except (ConnectionError, TimeoutError, URLError):
+                        if time.time() >= pairing.expires_at:
+                            raise PermissionError('pairing expired') from None
+                        await asyncio.sleep(2)
+                        continue
+                    if credentials is not None:
+                        if inputs.mac_identity is not None:
+                            await inputs.mac_identity.refresh()
+                            credentials = replace(credentials, identity_source='mac',
+                                                  robot_mac=inputs.mac_identity.mac,
+                                                  mounted_binding=inputs.mac_identity.binding)
+                        if saved_credentials is not None and saved_credentials.robot_id == credentials.robot_id:
+                            credentials = replace(credentials, last_field_approval_expires_at=
+                                                  saved_credentials.last_field_approval_expires_at)
+                        save(credentials, args.config)
+                        break
+                    await asyncio.sleep(2)
+                else:
+                    return
+            except PermissionError:
+                # 등록 실패 (서버 거절 · 만료 · 이미 쓰임 · 몸 바뀜): 화면 없는 Jetson 은 본체 스피커로 한 번 알리고 끝낸다.
+                # 소리가 다 나오도록 잠깐 (최대 PAIR_FAILED_WAIT_S) 기다린다. 소리가 안 돼도 실패는 그대로 올린다.
+                if announce_failed is None:
+                    from foothold_agent.voice.runner import announce_pair_failed as announce_failed
+                try:
+                    thread = announce_failed(os.environ)
+                    if thread is not None:
+                        await asyncio.to_thread(thread.join, PAIR_FAILED_WAIT_S)
+                except Exception:
+                    pass
+                raise
         if (getattr(args, 'onboard', False) and inputs.mac_identity is not None
                 and credentials.mounted_binding != inputs.mac_identity.binding):
             credentials = replace(credentials, mounted_binding=inputs.mac_identity.binding)

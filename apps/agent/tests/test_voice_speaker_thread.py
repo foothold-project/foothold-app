@@ -229,3 +229,95 @@ def test_state_cues_are_silent_without_the_real_install_fields(tmp_path):
     wait_for(lambda: not r._speaking())
     assert io.played == []
     r.close()
+
+
+class HubClient:
+    """audiohub 손님 흉내: 올리기 (UPLOAD) 마지막 블록을 받은 시각을 소리마다 적는다 (Codex 14:33 재현과 같은 자리)."""
+
+    def __init__(self):
+        self.uploads = []
+
+    def _Call(self, api, param):
+        import json
+        p = json.loads(param)
+        if p.get('current_block_index') == p.get('total_block_number') and 'block_content' in p:
+            self.uploads.append((time.monotonic(), p['total_block_number']))
+        return 0, None
+
+
+def hub_rig(tmp_path, names, **kw):
+    from foothold_agent.voice.go2_dds import Hub
+    r, _, actor = rig(tmp_path, names, **kw)
+    client = HubClient()
+    hub = Hub(client, margin_s=0.0)
+    io = SimpleNamespace(play=hub.play, interrupt=hub.interrupt)
+    r.io = io
+    r.speaker = type(r.speaker)(io.play, r._played, io.interrupt)
+    return r, client, actor
+
+
+def test_action_cue_starts_with_the_action_not_after_the_previous_sound(tmp_path):
+    """Codex 14:33 반려 1: 앞 소리 (앱 STOP 「정지하였습니다」 2.2 s) 가 나는 중에 악수가 시작되면 동작 말이 약 2.2 s 뒤에
+    올라갔다 (2,241 ms + WAV 앞 247 ms = 2,488 ms). 이제 동작 말은 줄 앞으로 가고 앞 소리의 끝 기다림을 끊는다."""
+    r, client, actor = hub_rig(tmp_path, ['act-shake', 'cue-stop'])
+    (tmp_path / 'cue-stop.wav').write_bytes(sound.to_wav(tone(2.2)))
+    r.ready_said, r.periodic_at = True, r.now()
+    r.feed(sound.CUE_TICK)
+    r._cue('stop')                                       # 앞 소리 2.2 s 가 나는 중
+    wait_for(lambda: len(client.uploads) == 1)
+    time.sleep(0.1)
+    actor.state['action_result'] = ('req-1', 'Hello', 'RUNNING', 'SDK_ACCEPTED')
+    t_action = time.monotonic()                          # 동작이 시작된 것을 본 순간
+    r.feed(sound.CUE_TICK)
+    wait_for(lambda: len(client.uploads) == 2)
+    gap_ms = (client.uploads[1][0] - t_action) * 1000
+    print(f'action → act-shake upload {gap_ms:.1f} ms (before: 2,241 ms)')
+    assert gap_ms < 150
+    r.close()
+
+
+def test_action_cue_is_not_held_behind_a_voice_ack(tmp_path):
+    """음성 앉기: 「알아들었습니다」 를 올린 직후 동작이 시작되면 앉기 말이 ACK 뒤로 밀리지 않는다 (Codex 2,315 ms)."""
+    r, client, actor = hub_rig(tmp_path, ['act-sit', 'ack'])
+    (tmp_path / 'ack.wav').write_bytes(sound.to_wav(tone(1.5)))
+    r.ready_said, r.periodic_at = True, r.now()
+    r.feed(sound.CUE_TICK)
+    r.say('ack')
+    wait_for(lambda: len(client.uploads) == 1)
+    time.sleep(0.05)
+    actor.state['posture_result'] = ('req-2', 'Sit', 'RUNNING', 'STARTED')
+    t_action = time.monotonic()
+    r.feed(sound.CUE_TICK)
+    wait_for(lambda: len(client.uploads) == 2)
+    assert (client.uploads[1][0] - t_action) * 1000 < 150
+    r.close()
+
+
+def test_operator_stop_on_an_existing_boot_latch_is_spoken(tmp_path):
+    """Codex 14:33 반려 2: 부팅 잠금 (원인 startup) 이 이미 있는 채 앱 STOP 이 오면 원인이 startup 으로 남아 알림이 빠졌다.
+    같은 조각에 켜짐 인사가 나와도 · 명령 처리 중에도 · 등록 알림을 기다리는 중에도 알린다."""
+    for case in ('boot', 'same_chunk_as_ready', 'command_busy', 'registered_pending'):
+        t = [0.0]
+        names = ['ready', 'cue-stop', 'registered']
+        r, io, actor = rig(tmp_path, names, now=lambda: t[0], ready_delay_s=0.0 if case == 'same_chunk_as_ready' else 30.0)
+        io.gate.set()
+        actor.state.update(latch=True, cause='startup', operator_stop=False)
+        if case == 'registered_pending':
+            r.registered()
+            actor.state['ready'] = False
+        if case == 'same_chunk_as_ready':
+            actor.state['ready'] = False                    # 로봇 상태가 신선해지는 조각에 STOP 도 같이 보임
+            r.feed(sound.CUE_TICK)
+            actor.state['ready'] = True
+        else:
+            r.feed(sound.CUE_TICK)
+        if case == 'command_busy':
+            r.busy_until = t[0] + 100
+        t[0] = 25.0
+        actor.state['operator_stop'] = True                # 사람 STOP: 잠금은 그대로 (원인 startup), 정지 세대만 오름
+        r.feed(sound.CUE_TICK)
+        assert 'stop' in r.cue_log, case
+        if case == 'same_chunk_as_ready':
+            assert r.cue_log == ['stop', 'ready']
+        wait_for(lambda: not r._speaking())
+        r.close()

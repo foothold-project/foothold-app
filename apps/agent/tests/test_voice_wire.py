@@ -249,6 +249,19 @@ def test_announce_pair_code_speaker_error_is_one_line(caplog):
         assert len(lines) == 1 and '305918' not in caplog.text
 
 
+def test_announce_pair_failed_plays_the_file_once_and_is_off_without_voice_name(tmp_path, caplog):
+    speaker = Speaker()
+    voice_runner.announce_pair_failed(env(), speaker_factory=lambda e: speaker).join(5)
+    assert speaker.played == [sound.Replies(str(REPLIES)).pcm('pair-failed', chime=False)] and speaker.played[0]
+    made = []
+    assert voice_runner.announce_pair_failed({'FOOTHOLD_VOICE_REPLIES': str(REPLIES)},
+                                             speaker_factory=lambda e: made.append(e)) is None
+    caplog.set_level('INFO', logger='foothold.voice')
+    assert voice_runner.announce_pair_failed(env(FOOTHOLD_VOICE_REPLIES=str(tmp_path)),
+                                             speaker_factory=lambda e: made.append(e)) is None
+    assert made == [] and len([m for m in caplog.messages if 'pair-failed' in m]) == 1
+
+
 # ---------------------------------------------------------------- 폴더가 없을 때
 
 def test_attach_warns_once_when_replies_folder_missing(monkeypatch, tmp_path, caplog):

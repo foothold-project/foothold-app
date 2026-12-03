@@ -296,6 +296,7 @@ class SessionActor(Actor):
                 'held': self.session.holder_type == 'USER' or self.session.remote_held,
                 # The first latch cause can still be startup after an operator STOP.
                 'warn': self.session.operator_stop or warning(core), **gait_cues(self.session),
+                'operator_stop': bool(self.session.operator_stop),  # 이미 잠긴 채 들어온 사람 STOP (runner 알림 말)
                 # 상태 알림 말 (팀장 12/03 13:30 · runner.STATE_CUES): 앱 조종권 · 서버 연결 · 배터리
                 'lease': self.session.holder_type == 'USER', 'server': bool(getattr(self.session, 'connected', False)),
                 'battery': self.battery()}

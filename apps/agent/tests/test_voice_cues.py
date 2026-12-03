@@ -760,7 +760,11 @@ def test_session_actor_idle_cue_with_startup_latch_stops_after_operator_stop(tmp
     s.voice_stop()
     clock.t += 3600
     r.feed(sound.CUE_TICK)
-    assert r.cue_log == ['ready', 'idle']
+    # 부팅 잠금 (startup) 위에 들어온 사람 STOP 은 알린다 (Codex 14:33 반려 2), 주기 말은 멈춘다
+    assert r.cue_log == ['ready', 'idle', 'stop']
+    clock.t += 3600
+    r.feed(sound.CUE_TICK)
+    assert r.cue_log == ['ready', 'idle', 'stop']
 
 
 def test_hub_path_observer_keeps_voice_settings():

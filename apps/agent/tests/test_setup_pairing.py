@@ -746,6 +746,39 @@ def test_failed_explicit_repair_preserves_file_and_never_falls_back_to_old_token
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize('state', ['consumed', 'paired'])
+def test_pairing_failure_announces_once_on_robot_speaker_success_does_not(tmp_path, state):
+    """12/03 팀장 「QR · Wi-Fi 등록 멘트」: 로봇 쪽에서 알 수 있는 등록 실패 순간에 본체 스피커로 한 번 (성공은 Runner.registered)."""
+    from foothold_agent.setup import __main__ as setup
+
+    async def scenario():
+        path = tmp_path/'private'/'agent.json'
+        said = []
+        class Played:
+            def join(self, timeout): said.append(('joined', timeout))
+        def post(endpoint, body):
+            if endpoint.endswith('/start'):
+                return dict(pairing_id=PID, code='123456', poll_secret=SECRET, expires_at=time.time()+600)
+            if state == 'consumed': return dict(state='consumed')
+            return dict(state='paired', robot_id=RID, agent_token='new-token',
+                        agent_ws_url='wss://pairing.invalid/api/v1/agent/ws')
+        def announce_failed(env):
+            said.append('pair-failed'); return Played()
+        async def runtime(*args, **kwargs): said.append('runtime')
+        args = NS(config=path, server='https://pairing.invalid', nic=None, wheel_dir='fake-wheels')
+        call = setup.connect(args, Status(), asyncio.Event(), **setup_dependencies(),
+                             pairing_factory=lambda server:Pairing(server, post=post), runtime=runtime,
+                             announce_code=lambda env, code: None, announce_failed=announce_failed)
+        if state == 'consumed':
+            with pytest.raises(PermissionError):
+                await call
+            assert said == ['pair-failed', ('joined', setup.PAIR_FAILED_WAIT_S)]
+        else:
+            await call
+            assert said == ['runtime']
+    asyncio.run(scenario())
+
+
 def test_rejected_saved_connection_explains_web_code_repair_without_old_cli_copy(monkeypatch, capsys):
     from types import SimpleNamespace
     from foothold_agent.setup import __main__ as setup
