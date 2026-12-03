@@ -170,7 +170,7 @@ export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initia
       p={plan} jobs={m.jobs} scens={m.all} at={at} names={(id) => m.all?.find((y) => y.id === id)?.name} close={main} saved={(id) => { m.setSel(id); m.again(); }} rehearse={rehearse} />}
     {view.at === 'rehearse' && m.cur && <Rehearse x={m.cur} route={route} chosenMap={at} savedMapMismatch={!!at && !usesMap(m.cur, at) && !canUpdateToMap(m.cur, at)} robots={c.robots} user={c.user} cancel={c.cancel} p={plan} close={main}
       result={(run, robot) => setView({ at: 'result', run, robot })} />}
-    {view.at === 'result' && m.cur && <Result x={m.cur} route={route} run={view.run} robot={c.robots.find((r) => r.id === view.robot)} cancel={c.cancel} close={main}
+    {view.at === 'result' && m.cur && <Result x={m.cur} route={route} run={view.run} robot={c.robots.find((r) => r.id === view.robot)} user={c.user} cancel={c.cancel} close={main}
       again={() => setView({ at: 'rehearse' })} edit={() => setView({ at: 'plan', id: m.cur!.id, floor: route.floor, robot: '', gait: '' })}
       fix={pend && fix.items.length ? fix : null} applyFix={async () => { if (await fix.apply()) { setPend(false); main(); } }} />}
   </div>;

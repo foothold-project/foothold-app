@@ -3,8 +3,8 @@
 // 화면 쪽 안전 규칙(넘김 중·잠금 중 0, 새 조종권은 새 중립부터, 숨기거나 떠나면 반납)만 더한다. 시각 판정은 단조 시계.
 import { noteLink } from './linklog';
 import { useSyncExternalStore } from 'react';
-import type { ErrorBody, RobotSummary, ScreenRunStart, ScreenLeaseRequested, ScreenLeaseResult, ScreenLeaseUpdate, ScreenPosture, ScreenAction, ScreenGait, ScreenReply, ScreenState, ScreenSubscriptionRevoked, ScreenVoiceCommand, VoiceResult } from '../../contracts/ts';
-import { api, expireAuth, onRestOk, type ApiFail } from './api';
+import type { ErrorBody, RobotSummary, RouteRecoveryRequest, RunSnapshot, ScreenRunStart, ScreenLeaseRequested, ScreenLeaseResult, ScreenLeaseUpdate, ScreenPosture, ScreenAction, ScreenGait, ScreenReply, ScreenState, ScreenSubscriptionRevoked, ScreenVoiceCommand, VoiceResult } from '../../contracts/ts';
+import { api, ApiFail, expireAuth, onRestOk } from './api';
 import { type Holder, type Robot, type Status, type Tone } from './fake';
 import { iGa } from './josa';
 import { holdReload } from './chunkreload';
@@ -218,7 +218,15 @@ const RUN_TEXT: Record<string, string> = {
   // 에이전트 거절(BUTTONS-SERVER-1130): 사진 단계가 있는 지점으로 되돌아가기 · 복귀 중 · 끝 자리로 가는 중의 이전 지점 · 정지 잠김 · 길 찾기 준비 안 됨
   RESUME_REJECTED: '{robot} 그 지점부터 이어 갈 수 없어 거절했습니다. 사진을 찍는 지점으로는 되돌아갈 수 없고, 복귀 중 · 정지 잠금 중 · 길 찾기 준비 전에도 안 됩니다.',
 };
-export const runSay = (code: string, robot: string) => RUN_TEXT[code]?.replace('{robot}', robot) ?? TEXT[code] ?? `${robot} 실행 요청 거절 (${code}). 서버 기록에서 까닭을 확인하세요.`;
+export const runSay = (code: string, robot: string, fallback?: string) =>
+  RUN_TEXT[code]?.replace('{robot}', robot) ?? TEXT[code] ?? fallback ?? `${robot} 실행 요청 거절 (${code}). 서버 기록에서 까닭을 확인하세요.`;
+const ROUTE_CONFLICT = '현재 로봇의 경로 실패 지점이 바뀌었거나 이미 이어서 시작했습니다.';
+export const routeRecoverySay = (code: string, robot: string, fallback?: string) =>
+  code === 'RUN_STATE_CONFLICT' ? ROUTE_CONFLICT
+    : code === 'NO_NEXT_WAYPOINT' ? '이어서 시작할 임무 지점이 없습니다.'
+      : runSay(code, robot, fallback);
+export const routeFailed = (r: RunSnapshot | null | undefined): r is RunSnapshot & { status: 'FAILED'; fail_code: 'NAV_ROUTE_FAILED' } =>
+  r?.status === 'FAILED' && r.fail_code === 'NAV_ROUTE_FAILED';
 const say = (e?: ErrorBody | null) => (e && (TEXT[e.code] ?? e.message)) || '요청을 처리하지 못했습니다. 잠시 뒤 다시 누르세요.';
 const RESULT_ERR: Record<string, string> = {
   STOP_CONFIRM_FAILED: FAIL_TEXT,
@@ -1040,6 +1048,12 @@ export const rt = {
       if (!mine() || get(id).runReq!.phase !== 'sending') return;
       set(id, { runReq: r.ok ? { ...q, phase: 'sent' } : { ...q, phase: 'rejected', code: r.error?.code ?? 'NETWORK', at: failStamp() } });
     }, rid);
+  },
+  async recoverRoute(robot: string, runId: string, step: number, action: RouteRecoveryRequest['action']) {
+    const l = get(robot), run = l.state?.run;
+    if (link.at !== 'open' || !l.lease) throw new ApiFail(403, 'LEASE_MISMATCH', TEXT.LEASE_MISMATCH);
+    if (!routeFailed(run) || run.run_id !== runId || run.step !== step) throw new ApiFail(409, 'RUN_STATE_CONFLICT', ROUTE_CONFLICT);
+    return api.recoverRoute(runId, { action, expected_step: step, lease_id: l.lease, screen_id: screenId() }, era.signal);
   },
   /** 50 ms 마다(0 포함, 조종권 심장 박동 겸). 넘기는 중·잠금 중(또는 상태 모름)은 0, 새 lease·잠금 해제 뒤에는 중립을 본 다음부터 보낸다.
    *  [전후, 회전] + 옆걸음 fy(서버 경유 실기 시험만 — serverdrive.tsx, 그 밖 0) → 계약 axes [fx, fy, fw] */

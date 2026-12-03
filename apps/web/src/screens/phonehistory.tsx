@@ -104,7 +104,7 @@ export function PhoneHistory(c: HistoryCtx) {
   }, [c.focus, back]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [pick, setPick] = useState<string | null>(c.focus ?? null);
   const shown = ev.items.find((e) => e.id === pick) ?? (focused && focused.id === pick ? focused : undefined) ?? ev.items[0];
-  const [runOf, setRunOf] = useState<{ id: string; from: HTMLElement } | null>(null);
+  const [runOf, setRunOf] = useState<{ id: string; robotId?: string; from: HTMLElement } | null>(null);
   const g2 = light ? 'g' : 'g dk';   // 어둠 테마 = 어둠 유리(ui.pv.css .g.dk) · 시안 u3_3 은 밝은 판뿐이라 시안 밖
   const count = (k: Grade) => `${k ? all.items.filter((e) => e.severity === k).length : all.items.length}${all.next ? '+' : ''}`;
   // 4 판(시안 hist): 한 페이지 · 머리줄 오른쪽 등급 칸 · 왼쪽 목록 372 px · 오른쪽 고른 기록. 값 · 요청은 위와 같다
@@ -125,7 +125,7 @@ export function PhoneHistory(c: HistoryCtx) {
       </div>
       <div className="p4-vl" />
       <div className="p4-hd2 det" aria-label={shown && shown.id === focused?.id ? '알림에서 연 기록' : '고른 알림'}>
-        {shown ? <Picked key={shown.id} e={shown} who={n.robot(shown)} by={n.user(shown)} to={sentTo(shown, c)} cancel={c.cancel} run={(id, from) => setRunOf({ id, from })} map={(id) => c.go('drive', id)} />
+        {shown ? <Picked key={shown.id} e={shown} who={n.robot(shown)} by={n.user(shown)} to={sentTo(shown, c)} cancel={c.cancel} run={(id, from) => setRunOf({ id, robotId: shown.robot_id ?? undefined, from })} map={(id) => c.go('drive', id)} />
           : focusErr && !down ? <div className="ln" role="alert">{focusErr}</div> : null}
       </div>
     </div>
@@ -151,10 +151,11 @@ export function PhoneHistory(c: HistoryCtx) {
       {!ev.busy && (ev.next || (ev.err && !down)) && <button type="button" className="sbtn u33-more" disabled={down} style={down ? { opacity: .55 } : undefined} onClick={ev.more}>{ev.err && !down ? '다시 시도' : '더 보기'}</button>}
     </div>
     {(shown || (focusErr && !down)) && <div className={`${g2} det`} aria-label={shown && shown.id === focused?.id ? '알림에서 연 기록' : '고른 알림'}>
-      {shown ? <Picked key={shown.id} e={shown} who={n.robot(shown)} by={n.user(shown)} to={sentTo(shown, c)} cancel={c.cancel} run={(id, from) => setRunOf({ id, from })} map={(id) => c.go('drive', id)} />
+      {shown ? <Picked key={shown.id} e={shown} who={n.robot(shown)} by={n.user(shown)} to={sentTo(shown, c)} cancel={c.cancel} run={(id, from) => setRunOf({ id, robotId: shown.robot_id ?? undefined, from })} map={(id) => c.go('drive', id)} />
         : <div className="ln" role="alert">{focusErr}</div>}
     </div>}
-    {runOf && <RunReport key={runOf.id} id={runOf.id} cancel={c.cancel} close={() => { runOf.from.focus(); setRunOf(null); }} />}
+    {runOf && <RunReport key={runOf.id} id={runOf.id} cancel={c.cancel} close={() => { runOf.from.focus(); setRunOf(null); }}
+      robotId={runOf.robotId} robots={c.robots} user={c.user} />}
   </div>;
 }
 

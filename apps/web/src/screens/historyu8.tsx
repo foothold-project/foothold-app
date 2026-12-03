@@ -570,7 +570,7 @@ function EventView({ e, list, n, c, f, quick, back: leave, pick, fromBell }: { e
     {err && <p className="u8-msg u8-ehmsg" role="alert">{err}</p>}
     {clipEvent(e) ? <ClipView e={e} n={n} c={c} /> : <InfoView e={e} n={n} c={c} pick={pick} />}
     {run && e.run_id && <div className="dim" onClick={shut} />}
-    {run && e.run_id && <RunReportU15 id={e.run_id} cancel={c.cancel} close={shut} robot={n.robot(e) || undefined} robotId={e.robot_id ?? null} sim={n.sim(e)} exp={{ busy: runBusy, note: runNote, go: runCsv }} />}
+    {run && e.run_id && <RunReportU15 id={e.run_id} cancel={c.cancel} close={shut} robot={n.robot(e) || undefined} robotId={e.robot_id ?? null} sim={n.sim(e)} robots={c.robots} user={c.user} exp={{ busy: runBusy, note: runNote, go: runCsv }} />}
   </>;
 }
 /** 왼쪽 사건 줄(u8_2 .sev) */

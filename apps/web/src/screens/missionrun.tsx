@@ -1,11 +1,11 @@
 // 임무 실행 단추(팀장 05:09 «시작 · 일시정지 · 이어 가기 모든 기기» · 05 §6.5 서버 실시간 길 run.start · run.control).
 // 관문(담당 · 조종권 · 배정 · 멈춤 확인)은 서버가 본다. 여기는 지금 상태에 맞는 주 단추 하나, 조종권 · 잠금 해제로 잇기, 보내는 중 · 거절 문구,
 // 그리고 state.run 이 실제로 바뀐 뒤에만 성공 문구. STOP 은 머리줄 그대로(이 칸은 STOP 자리를 쓰지 않는다).
-import { useEffect, useState } from 'react';
-import type { Assignment, RunSnapshot, Scenario } from '../../../contracts/ts';
-import { api } from '../api';
+import { useEffect, useRef, useState } from 'react';
+import type { Assignment, Event, RouteRecoveryRequest, RouteRecoveryResponse, RunHistory, RunSnapshot, Scenario } from '../../../contracts/ts';
+import { api, ApiFail } from '../api';
 import type { Robot, User } from '../fake';
-import { leaseAction, rt, runSay, useLive, type Live, type RunReq } from '../rt';
+import { leaseAction, routeFailed, routeRecoverySay, rt, runSay, useLive, type Live, type RunReq } from '../rt';
 import { DupAskBox, RestartAskBox, useRestartAsk } from '../robotact';
 import './missiontab.css';   // .mr 틀(폰 시나리오 시트에서도)
 
@@ -67,6 +67,86 @@ export function leaseGate(l: Live, robot: Robot, user?: User | null): Gate | nul
 }
 export const gateGo = (id: string, g: Gate, me?: string) => (g.op === 'request' ? rt.request(id) : g.op === 'recall' ? rt.recall(id) : g.op === 'return' ? rt.giveBack(id) : rt.take(id, false, me));   // 잡기 · 되찾기는 요청으로 바꾸지 않음(담당 아닌 운영자는 request)
 
+type RecoveryTarget = { robotId: string; runId: string; step: number };
+
+function recordedRouteFailure(run: RunHistory, events: Event[]): RecoveryTarget | null {
+  if (run.status !== 'FAILED') return null;
+  const e = events.find((x) => x.code === 'RUN_FAILED' && x.run_id === run.id && x.data?.fail_code === 'NAV_ROUTE_FAILED');
+  const step = e?.data?.step;
+  return e?.robot_id && typeof step === 'number' && Number.isInteger(step) && step >= 0 && step <= 200
+    ? { robotId: e.robot_id, runId: run.id, step } : null;
+}
+
+export function RecordedRouteRecovery({ run, events, robotId: openingRobotId, robots = [], user, plain, primary }: {
+  run: RunHistory; events: Event[]; robotId?: string; robots?: Robot[]; user?: User | null; plain?: string; primary?: string;
+}) {
+  const recorded = recordedRouteFailure(run, events);
+  const robotId = recorded?.robotId ?? events.find((e) => e.run_id === run.id && e.robot_id)?.robot_id ?? openingRobotId ?? '';
+  const current = useLive(robotId).state?.run;
+  const target = run.status === 'FAILED' && routeFailed(current) && current.run_id === run.id
+    ? { robotId, runId: run.id, step: current.step } : recorded;
+  return target && <RouteRecovery key={`${target.runId}:${target.step}`} {...target} watch
+    robot={robots.find((r) => r.id === robotId)} user={user} plain={plain} primary={primary} />;
+}
+
+export function RouteRecovery({ robotId, runId, step, robot, user, watch = false, plain = 'btn', primary = 'btn pri', onDelivered }: RecoveryTarget & {
+  robot?: Robot; user?: User | null; watch?: boolean; plain?: string; primary?: string; onDelivered?: (runId: string) => void;
+}) {
+  useEffect(() => watch ? rt.watch(robotId) : undefined, [robotId, watch]);
+  const l = useLive(robotId), state = l.state, run = state?.run;
+  const exact = routeFailed(run) && run.run_id === runId && run.step === step;
+  const [sending, setSending] = useState(false), [error, setError] = useState(''), [sent, setSent] = useState<RouteRecoveryResponse | null>(null);
+  const pending = useRef(false);
+  const restart = useRestartAsk(() => { const x = rt.get(robotId); return { mine: !!x.lease, latched: x.state?.latched, gen: x.state?.stop_gen, lease: x.lease }; });
+  const mayTake = robot && user && (user.role === 'ORG_ADMIN' || (user.role === 'OPERATOR' && robot.owner === user.id));
+  const connected = rt.link().at === 'open' && state?.connection === 'ONLINE';
+  const gate = exact && connected && mayTake && leaseGate(l, robot, user);
+  const reply = state?.run_result;
+  const rejected = !!sent && !!reply && reply.request_id === sent.request_id && reply.status === 'REJECTED';
+  const can = exact && connected && !!l.lease && state.latched === false && !state.safety_reason;
+  const last = exact && step + 1 >= run.progress.total;
+  const disabled = !can || sending || (!!sent && !rejected);
+  const name = robot?.name ?? '로봇';
+  const why = !connected ? '로봇 연결을 확인하세요.'
+    : !exact ? '현재 실패 지점이 바뀌었습니다.'
+      : !l.lease ? '조종권을 잡은 뒤 복구할 수 있습니다.'
+        : state.latched !== false || state.safety_reason ? '정지 잠금과 안전 상태를 확인하세요.' : '';
+  const go = async (action: RouteRecoveryRequest['action']) => {
+    if (disabled || pending.current || (action === 'skip' && last)) return;
+    pending.current = true;
+    setSending(true); setError(''); setSent(null);
+    try {
+      const result = await rt.recoverRoute(robotId, runId, step, action);
+      if (result?.status !== 'DELIVERED' || result.source_run_id !== runId || result.action !== action || !result.request_id || !result.run_id) {
+        setError('경로 복구 요청의 답을 확인하지 못했습니다. 현재 실행을 확인하세요.');
+        return;
+      }
+      setSent(result);
+      onDelivered?.(result.run_id);
+    } catch (e) {
+      if (e instanceof ApiFail && e.code !== 'CANCELED') setError(routeRecoverySay(e.code, name, e.message));
+    } finally {
+      pending.current = false;
+      setSending(false);
+    }
+  };
+  const failed = error || (rejected && reply ? routeRecoverySay(reply.code, name) : '');
+  return <div data-route-recovery>
+    <div className="fh-row" role="group" aria-label={`경로 복구 · 지점 ${step + 1}`}>
+      <span>경로 실패 · 지점 {step + 1}</span>
+      <button type="button" className={primary} onClick={() => void go('retry')} disabled={disabled}>다시 시도</button>
+      <button type="button" className={plain} onClick={() => void go('skip')} disabled={disabled || last}
+        title={last ? '이어서 시작할 임무 지점이 없습니다.' : undefined}>건너뛰기</button>
+      {gate && <button type="button" className={plain} onClick={() => gateGo(robotId, gate)} disabled={gate.busy}>{gate.label}</button>}
+      {watch && exact && connected && l.lease && state.latched === true && <button type="button" className={plain} onClick={restart.open}>다시 시작</button>}
+    </div>
+    {restart.live && <RestartAskBox name={name} inline cancel={restart.close} go={() => restart.go(() => rt.unlock(robotId))} />}
+    {failed ? <p className="fh-msg" role="alert">{failed}</p>
+      : (sending || sent || why) && <p className="lv-note" role="status">{sending ? '경로 복구 요청을 보내는 중…'
+        : sent ? '로봇에 경로 복구 요청을 보냈습니다.' : why}</p>}
+  </div>;
+}
+
 /** robot 한 대의 실행 칸. watch = 이 칸이 그 로봇의 조종 화면 노릇(조종권을 쥐고 있게, 닫으면 돌려줌). 폰 조종 화면 안에서는 이미 조종 화면이라 false */
 export function RunCtl({ robot, scen, assign, watch = false, user }: { robot: Robot; scen?: Scenario | null; assign: Assignment | null | undefined; watch?: boolean; user?: User | null }) {
   useEffect(() => (watch ? rt.watch(robot.id) : undefined), [robot.id, watch]);
@@ -101,7 +181,7 @@ export function RunCtl({ robot, scen, assign, watch = false, user }: { robot: Ro
     <div className="mr-head"><b>{robot.name}</b>{r && <span className="lbl" data-run-status>{STATUS[r.status]}{on ? ` · ${r.progress.done}/${r.progress.total}` : ''}</span>}</div>
     {restart.live && <RestartAskBox name={robot.name} inline cancel={restart.close} go={() => restart.go(() => rt.unlock(robot.id))} />}
     {gate ? <p className="mr-gate" data-run-gate>{gate}</p>
-      : <div className="mr-row">
+      : !routeFailed(r) && <div className="mr-row">
         <button type="button" className="btn pri" data-run-main={main[0]} disabled={busy} onClick={() => send(main[0] as RunReq['op'])}>{main[1]}</button>
         {on && !ask && !runHeld && <button type="button" className="btn" disabled={busy} onClick={() => setAsk(true)}>취소</button>}
       </div>}
@@ -109,5 +189,6 @@ export function RunCtl({ robot, scen, assign, watch = false, user }: { robot: Ro
       <button type="button" className="btn" onClick={() => send('abort')}>취소 확정</button><button type="button" className="btn" onClick={() => setAsk(false)}>아니오</button></p>}
     {dup && <DupAskBox dup={dup} cancel={() => rt.runDupCancel(robot.id)} go={() => rt.runDupGo(robot.id)} />}
     {say && <p className={q?.phase === 'rejected' ? 'fh-msg' : 'lv-note'} role={q?.phase === 'rejected' ? 'alert' : 'status'} data-run-say>{say}</p>}
+    {routeFailed(r) && <RouteRecovery key={`${r.run_id}:${r.step}`} robotId={robot.id} robot={robot} runId={r.run_id} step={r.step} />}
   </div>;
 }
