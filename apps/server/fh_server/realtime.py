@@ -1863,14 +1863,17 @@ class Realtime:
                             peer.__dict__.pop('resumed', None)  # A3 (Codex r6 P2): STOP · lease change end the window
                         # Safety transitions discard any unsent movement inputs. They
                         # keep lease-null/stop order and bypass queued telemetry/ping.
-                        # 밀린 rtt.echo · goal.auth 도 버린다: STOP 이 그 뒤에 서지 않게 (Codex 12/04 5 차). echo 를 잃은 probe 는
-                        # 에이전트가 늦은 왕복으로 쳐서 더 보수적으로 움직이고, 맥박은 0.2 초마다 새로 간다.
+                        # 밀린 goal.auth (옛 목표 맥박) 는 버리고, rtt.echo 는 STOP · lease 바로 뒤로 미룬다 (Codex 12/04 5 · 6 차):
+                        # STOP 이 맨 앞에서 나가고, echo 를 잃은 262 에이전트가 왕복을 늦게 쳐 다음 출발이 2.5 초 밀리지 않게.
+                        deferred = []
                         if body['t'] in ('stop', 'lease', 'cmd'):
                             retained = []
                             while not peer.queue.empty():
                                 item = peer.queue.get_nowait()
-                                if item.get('t') not in (('cmd', 'ping', 'streams', 'posture', 'action', 'run.start', 'run.control', 'gait', 'goal',
-                                                          'rtt.echo', 'goal.auth')
+                                if item.get('t') == 'rtt.echo' and body['t'] in ('stop', 'lease'):
+                                    deferred.append(item)
+                                elif item.get('t') not in (('cmd', 'ping', 'streams', 'posture', 'action', 'run.start', 'run.control', 'gait', 'goal',
+                                                            'goal.auth')
                                         if body['t'] in ('stop', 'lease') else ('cmd', 'ping', 'streams')):
                                     retained.append(item)
                                 elif item.get('t') in ('run.start', 'run.control'):
@@ -1879,6 +1882,11 @@ class Realtime:
                                 peer.queue.put_nowait(item)
                         if self.put(peer, body) and body['t'] == 'stop':
                             stop_queued = True
+                        for item in deferred:
+                            try:
+                                peer.queue.put_nowait(item)
+                            except asyncio.QueueFull:
+                                break   # 큐가 가득이면 echo 만 잃는다 (STOP 은 이미 들어감)
                 elif target == 'audit':
                     self.note_audit(rid, body)
                 else:
