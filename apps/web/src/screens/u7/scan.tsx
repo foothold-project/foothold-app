@@ -17,7 +17,7 @@ import { leaseNow, rt, useLive } from '../../rt';
 import { SimCam, Stick } from '../u4/robotu4';
 import { useSimLidar } from '../u4/simsense';
 import { busyRun, scanNext, scanOff, scanRobotTags, scanRobots } from '../scanentry';
-import { scanBusy } from '../../scanbusy';
+import { SCAN_BUSY_BEAT, scanBusy } from '../../scanbusy';
 import { CANCEL_LABEL, CANCEL_YES, devPlain, makers, POST_DONE, NOT_STARTED, notStarted, notStartedLine, ROBOT_CUT, KEEPS_REC, LINK_LOST } from '../mapmake';
 import { demoSlamApi } from '../demoscan';
 import { api, ApiFail } from '../../api';
@@ -164,7 +164,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   };
   // 고른 로봇 = 관제 · 로봇 화면 배지 「지도 스캔 중」(팀장 22:30 2 · scanbusy.ts · 이 창 안). 고르기 칸이 떠 있는 동안 · 화면을 떠나면 뺌
   const chosen = !pickShown && cur ? cur.id : '';
-  useEffect(() => { if (!chosen) return undefined; scanBusy.set(chosen, true); return () => scanBusy.set(chosen, false); }, [chosen]);
+  useEffect(() => { if (!chosen) return undefined; scanBusy.set(chosen, true); const t = setInterval(() => scanBusy.set(chosen, true), SCAN_BUSY_BEAT); return () => { clearInterval(t); scanBusy.set(chosen, false); }; }, [chosen]);
   // 시뮬 로봇이 다른 층 · 꺼짐 = 이 층 시뮬 월드로 다시 띄움(팀장 22:30 3 「막지 말고 이 층으로 옮겨 모의 스캔」). 서버 길 = 내리기(DELETE /simulation/robots/{id}) + 이 층 월드로 띄우기(POST · 같은 robot_id).
   // 이 층이 어느 시뮬 월드의 층인지는 GET /simulation/worlds 의 floors[].floor_id. 월드가 없는 층 · 남의 슬롯 · 실패는 서버 글 그대로 한 줄
   const [moving, setMoving] = useState(false), [moveWhy, setMoveWhy] = useState('');
@@ -454,7 +454,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       {/* 순서 = 사용 흐름(팀장 22:30 그림 252 1 · 4): 로봇 고르기 → 조종 시작 → 스캔 시작. 고르기 전에는 둘 다 회색 잠금 */}
       {cur && d.can && !locked ? <div className={`g dk btn${d.mine ? ' drv' : ''}`} role="button" tabIndex={0} data-scan-drive={d.mine ? 'mine' : 'take'} aria-disabled={(!d.mine && !!d.takeWhy) || moving || undefined} title={d.mine ? undefined : d.takeWhy || undefined}
         onClick={() => { if (moving) return; if (d.mine) { d.zero(); rt.release(cur.id); } else if (d.takeWhy) setSay(d.takeWhy); else { setSay(''); d.take(); } }}><Ic d={I.joy} s={18} />{d.mine ? '조종 끝내기' : '조종 시작'}</div>
-        : locked && <div className="g dk btn" role="button" tabIndex={0} aria-disabled data-scan-drive="locked" title={locked ? '로봇을 먼저 고르세요' : undefined}><Ic d={I.joy} s={18} />조종 시작</div>}
+        : (locked || moving) && <div className="g dk btn" role="button" tabIndex={0} aria-disabled data-scan-drive="locked" title={locked ? '로봇을 먼저 고르세요' : undefined}><Ic d={I.joy} s={18} />조종 시작</div>}
       {/* 진행 상황을 한 번도 못 받음 = 취소는 살아 있음(누르면 한 번 더 읽고 열린 세션을 취소 · app-lx 04:41) */}
       {mock ? (mp === 'idle' ? rbtn('start', I.ok, '스캔 시작', mk.start, { pri: true, off: !!mk.why || locked || moving })
         : mp === 'done' ? <>{rbtn('mock-list', I.ok, '지도 목록으로', toList, { pri: true })}{rbtn('mock-ply', I.box, '점구름 받기', mk.download)}{rbtn('mock-again', I.play, '다시 스캔', mk.reset)}</>
