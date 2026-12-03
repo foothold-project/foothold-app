@@ -990,6 +990,30 @@
       "title": "AgentPosture",
       "type": "object"
     },
+    "AgentRttEcho": {
+      "additionalProperties": false,
+      "description": "서버 -> 에이전트: AgentPing.probe 를 받자마자 되돌린다 (12/04 Codex 6차). 에이전트가 자기 monotonic 으로\n왕복 시간을 재어 목표 맥박의 ttl_ms 에서 뺀다. 서버 시각은 싣지 않는다.",
+      "properties": {
+        "probe": {
+          "maximum": 2147483647,
+          "minimum": 0,
+          "title": "Probe",
+          "type": "integer"
+        },
+        "t": {
+          "const": "rtt.echo",
+          "default": "rtt.echo",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "probe"
+      ],
+      "title": "AgentRttEcho",
+      "type": "object"
+    },
     "AgentRunControl": {
       "additionalProperties": false,
       "properties": {
@@ -1832,6 +1856,7 @@
       "phone.revoke": "#/$defs/AgentPhoneRevoke",
       "ping": "#/$defs/AgentServerPing",
       "posture": "#/$defs/AgentPosture",
+      "rtt.echo": "#/$defs/AgentRttEcho",
       "run.control": "#/$defs/AgentRunControl",
       "run.recorded": "#/$defs/RunRecorded",
       "run.report_rejected": "#/$defs/RunReportRejected",
@@ -1918,6 +1943,9 @@
     },
     {
       "$ref": "#/$defs/AgentGoalAuth"
+    },
+    {
+      "$ref": "#/$defs/AgentRttEcho"
     }
   ]
 }

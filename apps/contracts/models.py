@@ -1961,6 +1961,8 @@ class AgentState(AgentInput):
 class AgentPing(AgentInput):
     t: Literal['ping']
     ping_id: str | None = Field(default=None, max_length=64)
+    # 12/04 Codex 6차: 에이전트 왕복 측정 순번. 새 서버는 바로 AgentRttEcho 로 되돌려 준다 (옛 서버는 무시)
+    probe: int | None = Field(default=None, ge=0, le=2**31 - 1)
 
 
 class AgentEvent(AgentInput):
@@ -2783,6 +2785,13 @@ class AgentGoalAuth(Contract):
     t_server: UTCDateTime
 
 
+class AgentRttEcho(Contract):
+    """서버 -> 에이전트: AgentPing.probe 를 받자마자 되돌린다 (12/04 Codex 6차). 에이전트가 자기 monotonic 으로
+    왕복 시간을 재어 목표 맥박의 ttl_ms 에서 뺀다. 서버 시각은 싣지 않는다."""
+    t: Literal['rtt.echo'] = 'rtt.echo'
+    probe: int = Field(ge=0, le=2**31 - 1)
+
+
 class AgentGoalCancel(Contract):
     """서버 -> 에이전트: 목표 취소. HAND 는 막대 입력 (잠그지 않음), CANCELLED 는 화면 goal.cancel."""
     t: Literal['goal.cancel'] = 'goal.cancel'
@@ -2834,7 +2843,7 @@ class AgentSimEvent(Contract):
 ServerAgentMessage = Annotated[
     AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams
     | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait
-    | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentSimEvent | AgentVoiceRouting | AgentMapAlignment | AgentGoal | AgentGoalCancel | AgentGoalAuth, Field(discriminator='t')]
+    | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentSimEvent | AgentVoiceRouting | AgentMapAlignment | AgentGoal | AgentGoalCancel | AgentGoalAuth | AgentRttEcho, Field(discriminator='t')]
 
 
 class ScreenServerPing(Contract):

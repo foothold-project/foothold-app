@@ -3760,6 +3760,8 @@ class Realtime:
                             None, digest(ws.headers.get('authorization', '')[7:]))
                 elif msg.t == 'ping':
                     self.accept_ping(peer, msg.ping_id)
+                    if msg.probe is not None:   # 에이전트 왕복 측정 (Codex 6차): 받자마자 되돌린다
+                        self.put(peer, C.AgentRttEcho(probe=msg.probe).model_dump(mode='json'))
                 elif msg.t == 'voice.reply':
                     self.deliver_voice_reply(rid, peer, msg.cue)
                 elif msg.t == 'goal.state':
