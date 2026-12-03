@@ -42,22 +42,47 @@ def project_velocity(vx, vy, wz):
 
 # 손 리모컨 조종 중 표시: 막대 · 키를 놓은 뒤 이만큼 지나면 거둔다 (팀장 12/03 18:19)
 from .remote import REMOTE_SHOW_S  # noqa: E402 (옛 가져오기 자리 유지)
-def auth_left(ttl_ms, t_server):
-    """서버 맥박의 남은 유효 시간 (초): min(ttl, 서버 시각 + ttl - 지금 벽시계, GOAL_AUTH_S). 형식이 틀리면 None.
+def server_seconds(t_server):
+    """서버가 적은 t_server (ISO, 시간대 필수) 를 초로. 형식이 틀리면 None. 에이전트 벽시계와는 견주지 않는다."""
+    try:
+        sent = datetime.fromisoformat(str(t_server).replace('Z', '+00:00'))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return sent.timestamp() if sent.tzinfo is not None else None
 
-    t_server 가 없으면 (옛 형식 · 시험 맥박) ttl 만 쓴다. 벽시계가 서버보다 앞서면 짧아질 뿐 (멈추는 쪽)."""
+
+def auth_left(ttl_ms, late=0.):
+    """서버 맥박의 받은 순간부터 남은 유효 시간 (초): min(ttl - 늦게 온 만큼, GOAL_AUTH_S). 형식이 틀리면 None.
+
+    late = 이 틀이 최근 가장 빨리 온 서버 틀보다 늦게 온 시간 (WireClock.late). 에이전트 벽시계는 쓰지 않는다 (Codex 12/04 r5)."""
     if not isinstance(ttl_ms, (int, float)) or isinstance(ttl_ms, bool) or not ttl_ms == ttl_ms:
         return None
-    left = min(GOAL_AUTH_S, max(0., ttl_ms / 1000))
-    if t_server is not None:
-        try:
-            sent = datetime.fromisoformat(str(t_server).replace('Z', '+00:00'))
-            if sent.tzinfo is None:
-                return None
-            left = min(left, ttl_ms / 1000 - (datetime.now(timezone.utc) - sent).total_seconds())
-        except (TypeError, ValueError, OverflowError):
+    return min(GOAL_AUTH_S, max(0., ttl_ms / 1000) - max(0., late))
+
+
+class WireClock:
+    """서버 틀의 전송 지연을 벽시계 차이 없이 어림한다 (Codex 12/04 r5 · 에이전트 시계 ±9 분).
+
+    서버 틀 (1 초마다 ping · goal · goal.auth) 마다 off = 받은 monotonic - t_server. 두 시계의 차이는 off 에 고정값으로
+    들어가므로 최근 WINDOW_S 안의 가장 작은 off (가장 빨리 온 틀) 를 기준으로 하면 off - 기준 = 그 틀이 더 늦게 온 시간이다.
+    이 값을 ttl 에서 빼므로 서버 검사부터의 이동 상한은 0.5 초 + 최소 편도 지연이다. 서버 시계가 뒤로 뛰면 틀이 늦은 것으로
+    보여 서기만 한다 (멈추는 쪽). 창은 monotonic 과 서버 시계의 느린 어긋남이 쌓이지 않게 둔다."""
+    WINDOW_S = 30.
+
+    def __init__(self):
+        self.seen = []   # (받은 monotonic, off)
+
+    def reset(self):
+        self.seen = []
+
+    def late(self, received, t_server):
+        """이 틀을 기록하고 늦게 온 시간 (초, 0 이상) 을 돌려준다. t_server 형식이 틀리면 None."""
+        sent = server_seconds(t_server)
+        if sent is None:
             return None
-    return left
+        off = received - sent
+        self.seen = [(at, o) for at, o in self.seen if 0 <= received - at <= self.WINDOW_S] + [(received, off)]
+        return max(0., off - min(o for _, o in self.seen))
 
 
 GOAL_AUTH_S = .5   # 목표 주행 맥박 (goal.auth) 이 이만큼 끊기면 목표를 0 으로 붙잡는다 (서버 움직임 문턱과 같음)
@@ -77,6 +102,7 @@ class DriveSession(Session):
         # 목표 주행 맥박 (goal.auth) 기한: dict(id=목표, until=이때까지 움직여도 됨, seq=마지막 순번) 또는 None.
         # 새 서버의 goal (goal_auth True) 이나 그 목표의 첫 맥박에서 켜진다. None = 옛 서버 (지금 규칙)
         self.goal_auth = None
+        self.wire = WireClock()   # 서버 틀 전송 지연 어림 (벽시계 차이와 무관)
         self.goal_intent = False  # Core 의 지금 입력이 목표점 칸 것이면 참 (투영 · sink 검사가 상자 한도)
         # 기다리는 스캔 start: dict(frame, request_id, deadline, queued). Classic 이 신선한 표본으로 확인되면 지도 길로
         self.scan_start = None
@@ -101,7 +127,8 @@ class DriveSession(Session):
         if seq is not None and (not isinstance(seq, int) or isinstance(seq, bool)
                                 or (ga is not None and ga['seq'] is not None and seq <= ga['seq'])):
             return   # 묵은 · 뒤바뀐 맥박
-        valid = auth_left(ttl, frame.get('t_server'))
+        late = self.wire.late(self.now(), frame['t_server']) if frame.get('t_server') is not None else 0.
+        valid = auth_left(ttl, late) if late is not None else None
         if valid is None or valid <= 0:
             return   # 전송 중 만료 (서버 시각 + ttl 이 지남) · 형식 오류
         self.goal_auth = dict(id=gid, until=self.now() + valid, strict=bool(strict),
@@ -119,6 +146,7 @@ class DriveSession(Session):
     def disconnect(self):
         # Socket close is an immediate local STOP, independent of link grace.
         self.goal_auth = None
+        self.wire.reset()
         if self.goal is not None:
             self.goal.fail('LINK_LOST')  # mai 01:59: 그 목표를 끝냄 (상태는 다시 이어진 뒤 화면으로)
         self.note_link_loss()
@@ -331,6 +359,8 @@ class DriveSession(Session):
             return self.tick()
         if isinstance(frame, dict) and frame.get('t') == 'slam' and getattr(self, 'mapping', None) is not None:
             return self._scan_frame(frame)
+        if isinstance(frame, dict) and frame.get('t') == 'ping' and frame.get('t_server') is not None:
+            self.wire.late(self.now(), frame['t_server'])   # 1 초마다 오는 서버 ping 이 지연 기준을 채운다
         if isinstance(frame, dict):
             if frame.get('t') == 'action' and self.posture_sink is not None:
                 super().receive({'t': 'ping'})
@@ -398,7 +428,8 @@ class DriveSession(Session):
                         and frame['goal_id'].lower() == str(gid).lower()):
                     # 새 서버의 목표: 첫 맥박이 빠져도 서버가 적은 남은 유효 시간 (ttl_ms · t_server) 안에 선다.
                     # 그 칸이 없거나 이미 지났으면 처음부터 맥박을 기다린다 (Codex 00:23 1 · 00:56 1)
-                    left = auth_left(frame.get('ttl_ms'), frame.get('t_server'))
+                    late = self.wire.late(self.now(), frame.get('t_server')) if frame.get('t_server') is not None else None
+                    left = auth_left(frame.get('ttl_ms'), late) if late is not None else None
                     self.goal_auth = dict(id=gid, until=self.now() + max(0., left or 0.), seq=None, strict=True)
                 elif self.goal_auth is not None and self.goal_auth['id'] != gid:
                     self.goal_auth = None
