@@ -498,3 +498,4 @@
 /* 등록 끝 오른쪽 칸 · 아직 안 온 값(mai 14:08 3번) */
 .p5-recv{display:inline-flex;align-items:center;gap:7px;color:var(--mu);font-weight:700}
 .p5-recv .p4-spin{width:13px;height:13px}
+.p4 .p5-none-b{padding:0 20px!important}
