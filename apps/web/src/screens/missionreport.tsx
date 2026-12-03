@@ -101,8 +101,12 @@ export function useCompare(id: string, robotId: string | null, cancel?: AbortSig
   useEffect(() => {
     if (!day) return;
     let live = true;
-    api.schedule(day, 'Asia/Seoul', cancel).then((d) => live && setSlots(d.slots), () => live && setSlots([]));
-    findReports(day, (q) => api.missionReports(q, cancel)).then((l) => live && setReports(l));
+    // 새벽 실행(06:00 전)은 하루 모의 실행 · 일정의 전날 하루(06:00 ~ 다음 날 06:00)에 든다: 전날 · 그날 둘 다 받아 맞댐(납품 14 · H31 · 04:11 K-14 가 12/03 예행과 못 맞대던 것)
+    const prev = localDay(Date.parse(`${day}T12:00:00`) - 24 * 3600_000), days = [prev, day];
+    Promise.all(days.map((d) => api.schedule(d, 'Asia/Seoul', cancel).then((x) => x.slots, () => [] as ScheduleSlot[])))
+      .then((l) => live && setSlots([...new Map(l.flat().map((x) => [x.id, x])).values()]));
+    Promise.all(days.map((d) => findReports(d, (q) => api.missionReports(q, cancel))))
+      .then((l) => live && setReports([...new Map(l.flat().map((x) => [x.id, x])).values()]));
     return () => { live = false; };
   }, [day]);   // eslint-disable-line react-hooks/exhaustive-deps
   const items = evs && 'ok' in evs ? evs.ok.items : null;
