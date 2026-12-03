@@ -38,7 +38,7 @@ from sqlalchemy import and_, or_, select
 
 from apps.contracts import models as C
 from .event_messages import render
-from . import shift, sim_low_battery
+from . import shift, sim_events, sim_low_battery
 import math
 
 from .leases import Effect
@@ -100,8 +100,8 @@ def settle(db, org_id, row, state, code=None):
 
 def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=None, user_holds=None, not_yet=None):
     """Claim due CONFIRMED slots exactly once. Returns start requests for slots left STARTING.
-    skipped: a list that gets (slot_id, run_id) of crew patrols skipped because the robot is charging (CHARGING),
-    so shift.tick hands them to a standby robot.
+    skipped: a list that gets (slot_id, run_id[, why]) of crew patrols skipped because the robot is charging (CHARGING)
+    or resting in a MAINTENANCE slot (why RESTING), so shift.tick hands them to a standby robot.
     not_yet: rid -> bool, 시작 직후 아직 붙지 않은 시뮬 (STARTUP_GRACE). 참이면 그 순찰은 잡지 않고 다음 틱에 다시 본다.
     user_holds: rid -> bool, 사람 조종권. 참이면 그 로봇의 충전 칸을 이 트랜잭션 안에서 끝내고 순찰을 건너뛰지 않는다."""
     claimed = []
@@ -166,6 +166,14 @@ def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=No
                 settle(db, org_id, row, 'SKIPPED', 'CHARGING')
                 if skipped is not None:
                     skipped.append((row.id, str(row.run_id)))
+                continue
+            if robot.simulation is True and robot.shift_crew is not None and db.scalar(select(ScheduleSlot.id).where(
+                    ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == robot.id, ScheduleSlot.kind == 'MAINTENANCE',
+                    ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at).limit(1)) is not None:
+                # 쉬는 칸 · 정비 칸 안의 조 로봇은 순찰을 시작하지 않고 대기조가 맡는다 (과열 · 넘어짐 뒤 쉬기, shift.rest)
+                settle(db, org_id, row, 'SKIPPED', 'MAINTENANCE')
+                if skipped is not None:
+                    skipped.append((row.id, str(row.run_id), 'RESTING'))
                 continue
             confirmer = row.confirmed_by and db.scalar(select(User).where(
                 User.org_id == org_id, User.id == row.confirmed_by))
@@ -244,6 +252,7 @@ def started(factory, org_id, at):
     """STARTED slots, plus RUN_REPORT_LOST slots of the last day whose late report may still arrive."""
     with factory() as db:
         return [dict(slot_id=r.id, robot_id=str(r.robot_id), run_id=str(r.run_id), end_at=r.end_at, user_id=r.confirmed_by,
+                     run_at=r.run_at,
                      lost=r.run_state == 'FAILED') for r in db.scalars(
             select(ScheduleSlot).where(ScheduleSlot.org_id == org_id, (ScheduleSlot.run_state == 'STARTED') | (
                 (ScheduleSlot.run_state == 'FAILED') & (ScheduleSlot.run_code == 'RUN_REPORT_LOST')
@@ -367,17 +376,22 @@ class Scheduler:
         claimed = await asyncio.to_thread(claim_due, self.factory, self.org_id, at, real_enabled=self.real_enabled,
                                           hold=hold, skipped=charging_skips, user_holds=self.charge_off,
                                           not_yet=self.not_yet_connected(at))
-        for slot_id, run_id in charging_skips:  # 대기조가 이 순찰을 맡는다 (shift.tick)
-            self.failed_runs[slot_id] = (run_id, 0, 'BATTERY_LOW')
+        for slot_id, run_id, *why in charging_skips:  # 대기조가 이 순찰을 맡는다 (shift.tick)
+            self.failed_runs[slot_id] = (run_id, 0, why[0] if why else 'BATTERY_LOW')
         outcomes = []
         for item in claimed:
-            outcomes += self.begin(item, at)
+            begun = self.begin(item, at)
+            if item.get('duty') and begun and begun[0][1:] == ('SKIPPED', 'RUN_ACTIVE'):
+                # 근무조 순찰인데 로봇이 아직 다른 실행 중 (끊김 뒤 멈춘 실행 등): 대기조가 맡는다 (shift.tick)
+                self.failed_runs[item['slot_id']] = (str(item['run_id']), 0, 'RUN_ACTIVE')
+            outcomes += begun
         for slot_id, p in list(self.pending.items()):
             outcomes += self.step(slot_id, p, at)
         outcomes = [o for o in outcomes if not self.handed(o)]
         items = await asyncio.to_thread(started, self.factory, self.org_id, at)
         for item in items:
             outcomes += self.watch(item, at)
+        await sim_events.tick(self, at, items)  # 현실 사건 모의 (끄면 아무것도 하지 않는다)
         failed, self.failed_runs = self.failed_runs, {}
         outcomes += await shift.tick(self, at, items, failed)
         if outcomes:
