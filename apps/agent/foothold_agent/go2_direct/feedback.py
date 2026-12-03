@@ -173,6 +173,11 @@ class Feedback:
             still, held, moving_axis = self._still(received, gyro, dq)
             self._low = dict(tick=tick, received=received, generation=generation, attitude=attitude(message),
                              gyro=gyro, dq=dq, q=q, still=still, still_held=held, moving_axis=moving_axis)
+            if not still and (self.stop_confirm or {}).get('confirmed'):
+                # 움직임 표본을 받은 그 순간 확인을 거둔다 (새 SportModeState 를 기다리지 않음 · Codex 21:38 반려).
+                # DriveSession._state 는 이 값으로 stop_ref 를 0 으로 돌린다. 다시 서는 것은 consume 의 새 표본 계산만.
+                self.stop_confirm = dict(self.stop_confirm, confirmed=False, reason='body_moving', still=False,
+                                         moving_axis=moving_axis)
             self.lock_evidence['low'] = self._low
             RATES.tick('imu')  # D6 보기 전용
             if not self._fault:

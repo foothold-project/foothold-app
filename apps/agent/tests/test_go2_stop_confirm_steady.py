@@ -6,6 +6,8 @@
 """
 import logging
 
+import pytest
+
 from foothold_agent.go2_direct.feedback import (STILL_DQ_HARD, STILL_DQ_MAX, STILL_GYRO_HARD, STILL_HOLD_S,
                                                 STILL_WINDOW_S)
 from test_go2_feedback import low, sport
@@ -116,3 +118,25 @@ def test_noisy_lying_robot_unlocks_and_stands_up():
     noisy(.05)
     assert ('StandUp', ()) in normal.calls
     assert (sink.posture_result or {}).get('code') != 'MOVING'
+
+
+@pytest.mark.parametrize('spike', ['joint', 'gyro'])
+def test_spike_withdraws_before_next_sport_sample(spike):
+    # Codex 21:38 반려: 큰 움직임 lowstate 한 표본만 오고 새 SportModeState 는 아직 없을 때도 그 순간 거둠 · stop_ref 0.
+    clock, _, _, _, session, client, _, frame = rig(0)
+    frame('stop', stop_ref=42)
+    for tick in range(100, 150):
+        clock.value += STEP
+        session.feedback.lowstate(low(tick))
+        session.feedback.sportmodestate(sport(tick, body_height=.08, error_code=1001))
+        session.feedback.consume(client)
+    assert session._state()['stop_ref'] == 42
+    clock.value += STEP
+    message = low(150, gyro=(STILL_GYRO_HARD + .01, 0., 0.) if spike == 'gyro' else (0., 0., 0.))
+    if spike == 'joint':
+        message.motor_state[3].dq = STILL_DQ_HARD + .01
+    session.feedback.lowstate(message)          # SportModeState 없음
+    session.feedback.consume(client)            # 같은 sport 순번: 캐시 길
+    state = session._state()
+    assert state['stop_ref'] == 0
+    assert state['stop_confirm']['confirmed'] is False and state['stop_confirm']['reason'] == 'body_moving'
