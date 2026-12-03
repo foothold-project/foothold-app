@@ -53,6 +53,9 @@ START_TIMEOUT_S = 20
 STALE_STARTING = timedelta(seconds=START_TIMEOUT_S + 10)
 REPORT_GRACE = timedelta(seconds=60)  # no report for this long (after end_at) means lost
 LATE_WINDOW = timedelta(days=1)  # how long a RUN_REPORT_LOST slot still notes a late report
+# 서버 · simmgr 를 새로 띄운 직후 시뮬 에이전트가 다시 붙기 전에 온 순찰은 MISSED 로 닫지 않고 붙을 때까지 미룬다
+# (12/03 9 차 반려 2). 첫 틱부터 이 시간 안 · 아직 한 번도 안 붙은 조 (shift_crew) 시뮬만. 지나면 예전처럼 MISSED ROBOT_OFFLINE.
+STARTUP_GRACE = timedelta(seconds=180)
 WARN_BEFORE = timedelta(seconds=60)  # 쥔 사람에게 「1 분 뒤 예약 임무가 이어 받습니다」
 AUTO_LATCH = frozenset({'LEASE_END', 'LINK_LOST', 'BOOT'})  # 사람 STOP 이 아닌 자동 잠금 (robots.LATCH_REASONS)
 UNLOCK_EVERY = timedelta(seconds=2)  # 풀기가 거절되면 (시뮬 STOP 확인 전 등) 다시 보내는 간격, 시작 시한 안에서
@@ -88,10 +91,11 @@ def settle(db, org_id, row, state, code=None):
                            'MISSED': 'SCHEDULE_RUN_MISSED'}[state], reason=code)
 
 
-def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=None, user_holds=None):
+def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=None, user_holds=None, not_yet=None):
     """Claim due CONFIRMED slots exactly once. Returns start requests for slots left STARTING.
     skipped: a list that gets (slot_id, run_id) of crew patrols skipped because the robot is charging (CHARGING),
     so shift.tick hands them to a standby robot.
+    not_yet: rid -> bool, 시작 직후 아직 붙지 않은 시뮬 (STARTUP_GRACE). 참이면 그 순찰은 잡지 않고 다음 틱에 다시 본다.
     user_holds: rid -> bool, 사람 조종권. 참이면 그 로봇의 충전 칸을 이 트랜잭션 안에서 끝내고 순찰을 건너뛰지 않는다."""
     claimed = []
     with factory() as db, db.begin():
@@ -121,6 +125,10 @@ def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=No
                 continue
             if robot.simulation is not True and not real_enabled:
                 settle(db, org_id, row, 'SKIPPED', 'REAL_ROBOT_SCHEDULE_DISABLED')
+                continue
+            if (robot.simulation is True and robot.shift_crew is not None and not_yet is not None
+                    and not_yet(str(robot.id))):  # 조 (근무조 · 대기조) 시뮬만: 일반 일정은 예전대로
+                row.run_at = row.run_id = row.run_state = None  # 미룸: 에이전트가 붙으면 다음 틱에 시작
                 continue
             if hold and robot.simulation is True and robot.shift_crew is not None:
                 # 교대 전 새 순찰 시작 보류 (SHIFT_HANDOVER_HOLD) · 혼잡 시간 정규 순찰 보류 (BUSY_HOUR_HOLD), shift.py
@@ -349,7 +357,8 @@ class Scheduler:
             await asyncio.to_thread(shift.end_charge, self.factory, self.org_id, held, at)
         charging_skips = []
         claimed = await asyncio.to_thread(claim_due, self.factory, self.org_id, at, real_enabled=self.real_enabled,
-                                          hold=hold, skipped=charging_skips, user_holds=self.user_holds)
+                                          hold=hold, skipped=charging_skips, user_holds=self.user_holds,
+                                          not_yet=self.not_yet_connected(at))
         for slot_id, run_id in charging_skips:  # 대기조가 이 순찰을 맡는다 (shift.tick)
             self.failed_runs[slot_id] = (run_id, 0, 'BATTERY_LOW')
         outcomes = []
@@ -380,6 +389,17 @@ class Scheduler:
         self.charge(charge_slots, docks, at, blocked=fixing)
         if self.low_battery_pairs:
             await sim_low_battery.tick(self, at)
+
+    def not_yet_connected(self, at):
+        """시작 직후 (첫 틱부터 STARTUP_GRACE) 아직 한 번도 붙지 않은 로봇이면 참인 함수. 그 뒤에는 None."""
+        rt = self.rt
+        if self.__dict__.get('first_tick_at') is None:
+            self.first_tick_at = at
+        seen = self.__dict__.setdefault('seen_agents', set())
+        seen.update(rid for rid, peer in list(rt.agents.items()) if not peer.closing)
+        if at - self.first_tick_at >= STARTUP_GRACE:
+            return None
+        return lambda rid: rid not in seen
 
     def user_holds(self, rid):
         """사람 (USER) 이 조종권을 쥐었거나 받는 중인가."""

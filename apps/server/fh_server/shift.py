@@ -617,12 +617,16 @@ def end_charge(factory, org_id, robot_ids, at):
 
     충전 칸이 남아 있으면 가용성이 CHARGING 이고 다음 틱에 다시 켜진다. 막 시작한 칸 (start == at) 은 지운다.
     잠금 차례는 일정 PATCH 와 같게 로봇 행 → 칸 행."""
+    # 잠긴 행 (다른 트랜잭션) 은 기다리지 않고 남긴다 (12/03 9 차 반려 1: 한 로봇의 잠긴 충전 칸이 틱 전체를 막아 다른
+    # 로봇의 순찰 · 자동 충전이 밀렸다). 남은 칸은 claim_due 가 그 로봇 순찰만 미루고 다음 틱에 다시 끝낸다.
     with factory() as db, db.begin():
         for rid in sorted(robot_ids):
-            db.scalar(select(Robot.id).where(Robot.org_id == org_id, Robot.id == UUID(rid)).with_for_update(key_share=True))
+            if db.scalar(select(Robot.id).where(Robot.org_id == org_id, Robot.id == UUID(rid))
+                         .with_for_update(key_share=True, skip_locked=True)) is None:
+                continue
             for row in db.scalars(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id,
                     ScheduleSlot.robot_id == UUID(rid), ScheduleSlot.kind == 'BATTERY_SWAP',
-                    ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at).with_for_update()):
+                    ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at).with_for_update(skip_locked=True)):
                 if row.start_at >= at:
                     db.delete(row)
                 else:
