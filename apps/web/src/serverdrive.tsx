@@ -288,10 +288,29 @@ export type MeasEnd = 'done' | 'input' | 'stop' | 'neutral';
 export const NEED_NEUTRAL = '손을 떼고 다시 누르세요';
 export const needNeutral = (s: unknown) => (s as { safety_reason?: string | null } | null | undefined)?.safety_reason === 'NEED_NEUTRAL';
 // 입력 끊김(0.3 s · deadman) 뒤 NEED_NEUTRAL 은 로봇이 그 자리에 서기만 하고 잠그지 않음 = 화면 글 없음(팀장 23:15 · W115 · 옛 조정 21:26 의 「손을 떼고 다시 누르세요」 줄 뺌). 측정 기록의 끝 까닭에만 남김
-export type MeasRec = { vy: number; inCap: boolean; start: string; end: string | null; startMs: number; endMs: number | null; n: number; how: MeasEnd | null };
+/** 측정 중 로봇이 보낸 몸 값 한 장(납품 27 · R133 · 팀장 11/29 18:54 「관절 데이터나 IMU 등을 이용하거나 로봇 odometry 정보로 너가 기록」).
+ *  서버 state.robot_info 에서 받은 그대로 · 새 보고(age_s ≤ 1 s)만 · 없으면 null(지어내지 않음). t = 측정 시작부터 ms */
+export type MeasSample = { t: number; joints: { names: string[]; positions: number[] } | null; imu: { wxyz: number[]; roll: number | null; pitch: number | null } | null;
+  odom: { xyz: number[]; origin: string } | null };
+export type MeasRec = { vy: number; inCap: boolean; start: string; end: string | null; startMs: number; endMs: number | null; n: number; how: MeasEnd | null; samples: MeasSample[] };
+type RobotInfoLike = { attitude?: { roll?: number | null; pitch?: number | null } | null; joints?: { age_s: number; received_at: string; names: string[]; positions: number[] } | null;
+  quaternion?: { age_s: number; received_at: string; wxyz: number[] } | null; position?: { age_s: number; received_at: string; xyz: number[]; origin: string } | null } | null | undefined;
+const fresh1 = (x: { age_s: number } | null | undefined) => !!x && Number.isFinite(x.age_s) && x.age_s <= 1;
+/** state 한 장 → 측정 기록 한 장. 직전 장과 받은 시각이 모두 같으면(새 보고 없음) null = 쌓지 않음 */
+export function measSample(state: unknown, t: number, prev?: MeasSample & { at?: string }): (MeasSample & { at: string }) | null {
+  const st = state as { connection?: string; robot_info?: RobotInfoLike } | null | undefined, ri = st?.robot_info;
+  if (st?.connection !== 'ONLINE' || !ri) return null;
+  const j = fresh1(ri.joints) && ri.joints!.positions.every(Number.isFinite) ? ri.joints! : null, q = fresh1(ri.quaternion) && ri.quaternion!.wxyz.length === 4 ? ri.quaternion! : null;
+  const p = fresh1(ri.position) && ri.position!.xyz.every(Number.isFinite) ? ri.position! : null;
+  if (!j && !q && !p) return null;
+  const at = [j?.received_at, q?.received_at, p?.received_at].join('|');
+  if (prev?.at === at) return null;
+  return { t, at, joints: j && { names: [...j.names], positions: [...j.positions] }, imu: q && { wxyz: [...q.wxyz], roll: ri.attitude?.roll ?? null, pitch: ri.attitude?.pitch ?? null },
+    odom: p && { xyz: [...p.xyz], origin: p.origin } };
+}
 const measRecs: MeasRec[] = [];
 /** 이 탭에서 남긴 측정 기록(마지막 MEAS_KEEP 개 · 메모리만 · fieldlog 는 측정 페이지 몫) */
-export const measLog = (): MeasRec[] => measRecs.map((x) => ({ ...x }));
+export const measLog = (): MeasRec[] => measRecs.map((x) => ({ ...x, samples: x.samples.map(({ t, joints, imu, odom }) => ({ t, joints, imu, odom })) }));
 export const MEAS_WAIT = '조종 중이고 잠금이 풀렸으며 누른 입력이 없을 때만 측정합니다.';
 // 사용자 말(팀장 12/03 22:30 261 「실기는 서버가 측정 값을 아직 받지 않습니다」 못 알아들음): 무엇이 안 되고 어디서 하면 되는지
 export const MEAS_SERVER = '이 서버에서는 측정을 쓸 수 없습니다', MEAS_ROBOT = '이 로봇은 측정을 쓸 수 없습니다', MEAS_REAL = '실제 로봇은 측정을 쓸 수 없습니다 · 시뮬 로봇에서 재세요';
@@ -373,9 +392,12 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   // 고정 속도 측정: 지금 도는 측정(at = rt.now 시작 · rec = 기록 한 줄) · 화면 다시 그림용 판
   const measOn = useSyncExternalStore(measureFeature.sub, measureFeature.get);
   const meas = useRef<{ vy: number; at: number; rec: MeasRec } | null>(null), [measNow, setMeasNow] = useState<MeasRec | null>(null);
+  /** 측정 기록에 몸 값 한 장(새 보고일 때만) */
+  const measTake = (rec: MeasRec, now: number) => { const x = measSample(rt.get(r.id).state, now - rec.startMs, rec.samples[rec.samples.length - 1]); if (x) rec.samples.push(x); };
   const endMeas = (how: MeasEnd) => {
     const m = meas.current; if (!m) return false;
     meas.current = null; const t = Date.now();
+    measTake(m.rec, t);
     Object.assign(m.rec, { end: hms(t), endMs: t, how });
     setMeasNow({ ...m.rec });
     return true;
@@ -389,7 +411,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
       else if (rt.now() - m.at >= MEAS_MS) endMeas('done');
       else if (!readyRef.current || !rt.get(r.id).lease) endMeas('stop');
       else if (needNeutral(rt.get(r.id).state)) { endMeas('neutral'); setWhy(NEED_NEUTRAL); }
-      else { g.tick(r.id); rt.cmd(r.id, [0, 0], m.vy, false, SCREEN_CMD_SOURCE); m.rec.n++; setMeasNow({ ...m.rec }); return; }   // 측정 단추 = 화면 입력(W57)
+      else { g.tick(r.id); rt.cmd(r.id, [0, 0], m.vy, false, SCREEN_CMD_SOURCE); m.rec.n++; measTake(m.rec, Date.now()); setMeasNow({ ...m.rec }); return; }   // 측정 단추 = 화면 입력(W57)
     }
     g.tick(r.id);
     const t = pressed(), cmd = t && readyRef.current && gotRef.current && isSettings(settingsRef.current) ? axesOf(t, settingsRef.current, sim, sim ? analog() : null) : TABLE[''];
@@ -414,7 +436,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
     const gate = measWhy(vy, settingsRef.current, measSim, measureFeature.get(), measRobotOk(r));
     if (gate) { setWhy(gate); return; }   // 실기 · 상한 넘음 = 보내지 않음
     if (meas.current || !readyRef.current || !gotRef.current || !isSettings(settingsRef.current) || !rt.get(r.id).lease || !t || t.size || keys.current.size || pads.current.size) { setWhy(MEAS_WAIT); return; }
-    const w = Date.now(), rec: MeasRec = { vy, inCap: allowedAxes([0, vy, 0], settingsRef.current, measSim), start: hms(w), end: null, startMs: w, endMs: null, n: 0, how: null };
+    const w = Date.now(), rec: MeasRec = { vy, inCap: allowedAxes([0, vy, 0], settingsRef.current, measSim), start: hms(w), end: null, startMs: w, endMs: null, n: 0, how: null, samples: [] };
     measRecs.push(rec); if (measRecs.length > MEAS_KEEP) measRecs.splice(0, measRecs.length - MEAS_KEEP);
     meas.current = { vy, at: rt.now(), rec }; setWhy(''); setMeasNow({ ...rec });
     send();

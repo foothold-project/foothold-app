@@ -1307,7 +1307,7 @@ function Measure({ m }: { m: NonNullable<D['measure']> }) {
       {MEAS_VY.map((v) => { const why = m.why(v); return <button key={v} type="button" className="btn" disabled={!!why || (!!m.now && m.now.end == null)} title={why || undefined} onClick={() => m.start(v)} data-u4-meas={v}>vy {v > 0 ? '+' : '−'}{Math.abs(v).toFixed(2)}</button>; })}
     </span></div>
     <div className="kv"><span>마지막 측정</span><span className="v">{m.now ? <span className="mono" role="status" data-u4-meas-line>{measLine(m.now)}</span> : <span className="mu2">아직 없음</span>}</span></div>
-    <div className="kv"><span>기록</span><span className="v"><button type="button" className="btn" onClick={save} data-u4-meas-json>JSON 받기</button><small>이 창에서 잰 마지막 20 개</small></span></div>
+    <div className="kv"><span>기록</span><span className="v"><button type="button" className="btn" onClick={save} data-u4-meas-json>JSON 받기</button><small>이 창에서 잰 마지막 20 개 · 관절 · IMU · 오도메트리 자동 기록</small></span></div>
     <p className="chkwhy" data-u4-meas-how>{whys.length ? <span data-u4-meas-why>{whys.join(' · ')}</span> : MEAS_HOW}</p>
   </section>;
 }

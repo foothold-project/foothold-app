@@ -1690,7 +1690,7 @@ export const EN: Record<string, string> = {
   // 다시 연결(W4 07:24)
   '다시 연결했습니다.': 'Reconnected.',
   // 고정 속도 측정(총괄 · 조정 18:36)
-  '측정': 'Measure', '손을 떼고 다시 누르세요': 'Release and press again', 'JSON 받기': 'Download JSON', '이 서버에서는 측정을 쓸 수 없습니다': 'Measurement is not available on this server', '이 로봇은 측정을 쓸 수 없습니다': 'Measurement is not available for this robot', '실제 로봇은 측정을 쓸 수 없습니다 · 시뮬 로봇에서 재세요': 'Measurement is not available for real robots · Use a sim robot', '정한 옆 속도로 10 초 동안 걷게 하고 보낸 명령 수를 남깁니다.': 'Walks sideways at a set speed for 10 s and logs the commands sent.', '옆 속도': 'Side speed', '마지막 측정': 'Last measurement', '이 창에서 잰 마지막 20 개': 'Last 20 in this window', '조종 중이고 잠금이 풀렸으며 누른 입력이 없을 때만 측정합니다.': 'Measure only while driving, unlocked, with no input held.',
+  '측정': 'Measure', '손을 떼고 다시 누르세요': 'Release and press again', 'JSON 받기': 'Download JSON', '이 서버에서는 측정을 쓸 수 없습니다': 'Measurement is not available on this server', '이 로봇은 측정을 쓸 수 없습니다': 'Measurement is not available for this robot', '실제 로봇은 측정을 쓸 수 없습니다 · 시뮬 로봇에서 재세요': 'Measurement is not available for real robots · Use a sim robot', '정한 옆 속도로 10 초 동안 걷게 하고 보낸 명령 수를 남깁니다.': 'Walks sideways at a set speed for 10 s and logs the commands sent.', '옆 속도': 'Side speed', '마지막 측정': 'Last measurement', '이 창에서 잰 마지막 20 개 · 관절 · IMU · 오도메트리 자동 기록': 'Last 20 in this window · joints, IMU and odometry recorded automatically', '조종 중이고 잠금이 풀렸으며 누른 입력이 없을 때만 측정합니다.': 'Measure only while driving, unlocked, with no input held.',
   // 데모 표시는 시뮬만(A9 · 서버 409 DEMO_REQUIRES_SIMULATION)
   '데모 표시는 시뮬 로봇에만 켤 수 있습니다. 실기는 데모로 바꿀 수 없습니다.': 'Demo mode is only for sim robots. A real robot cannot be made a demo.',
   '첫 임무 · 할 일을 넣고 저장하면 모의 실행할 수 있습니다': 'first mission · Add tasks and save, then you can simulate',
