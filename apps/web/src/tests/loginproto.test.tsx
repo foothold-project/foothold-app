@@ -5,6 +5,7 @@ import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ACCOUNT_ASK } from '../loginform';
 import { Root } from '../session';
+import { syncTheme } from '../theme';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -69,6 +70,17 @@ describe('시안 로그인 카드 (u10_1)', () => {
     await open(390, 844, true);
     expect(box.querySelector('main[data-u13="login"]')).not.toBeNull();
     expect([box.querySelector('.fh.lg'), box.querySelector('[data-fit]'), box.querySelector('form.lg-card')]).toEqual([null, null, null]);
+  });
+  // FIX-LIST 다듬기 42 · app-lx 88 · 89 (webgap 70475218 의 theme 부분): 폰 로그인 어둠 판이면 루트 data-theme 도 dark. 비밀번호 창도 그 토큰을 쓴다
+  it.each([['dark', false], ['light', true]] as const)('폰 로그인 %s 판이면 루트 data-theme 이 따라간다', async (theme, light) => {
+    localStorage.setItem('fh.theme', theme);
+    document.documentElement.dataset.theme = light ? 'dark' : 'light';   // 반대 값에서 시작
+    syncTheme();
+    await open(844, 390, true);
+    const login = box.querySelector<HTMLElement>('main[data-u13="login"]')!;
+    expect(login.classList.contains('light')).toBe(light);
+    await flush();
+    expect(document.documentElement.dataset.theme).toBe(theme);
   });
   // 2bed71bc N4 (reviewer 통과) 를 지금 판(W110 · W120)에 맞춰 옮김: 폰 로그인 로고는 tone 을 직접 받아 html data-theme 없이도 테마별 필터를 고른다
   it.each([
