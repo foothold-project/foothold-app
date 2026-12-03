@@ -30,6 +30,11 @@
       "title": "Frame",
       "type": "string"
     },
+    "goal_auth": {
+      "default": false,
+      "title": "Goal Auth",
+      "type": "boolean"
+    },
     "goal_id": {
       "format": "uuid",
       "title": "Goal Id",
@@ -64,6 +69,33 @@
       "default": "goal",
       "title": "T",
       "type": "string"
+    },
+    "t_server": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "T Server"
+    },
+    "ttl_ms": {
+      "anyOf": [
+        {
+          "maximum": 500,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Ttl Ms"
     },
     "x": {
       "maximum": 10000,
