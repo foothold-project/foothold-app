@@ -1316,8 +1316,14 @@ describe('임무 탭(W2)', () => {
     // 시안 u6_4 작은 지도: 그림만 (확대 · 보기 · 축척 단추가 작은 칸에 겹치지 않게)
     const mini = $('[aria-label="작은 지도"]')!;
     expect(mini.querySelector('[data-mission-map]')).toBeTruthy();
-    expect(mini.querySelectorAll('button').length).toBe(0);
+    // 단추는 «누르면 크게» 하나뿐(팀장 12/03 22:30 그림 247: 작은 지도를 누르면 노드 판 위로 큰 지도)
+    expect([...mini.querySelectorAll('button')].map((b) => b.hasAttribute('data-node-mini-open'))).toEqual([true]);
     expect(mini.querySelector('[data-scale]')).toBeNull();
+    await click($('[data-node-mini-open]'));
+    expect($('[data-node-big] [data-mission-map]')).toBeTruthy();
+    expect($('[data-node-big-hint]')!.textContent).toContain('우클릭');
+    await click($('[data-node-big-back]'));
+    expect($('[data-node-big]')).toBeNull();
     // 노드 카드 자리 글도 밝은 판에서 보이게 판별 칸(.u6-at)으로
     expect($('[data-node="1"] .u6-at')!.style.color).toBe('');
     // W131: 노드 고르기 = 고름(노드 보기에 남음) → 선 위 + 를 누르면 그 사이에 낀다(옛: 지도 보기로 넘어가 «고르는 중»)

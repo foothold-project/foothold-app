@@ -282,3 +282,6 @@
 .u6 [data-plan][data-full] [data-map-full] [data-home]{top:266px!important;right:24px!important}
 .u6 [data-plan][data-full] [data-map-full] [data-site-hint]{display:none}
 .u6 [data-plan][data-full] [data-mini] [data-home],.u6 [data-plan][data-full] [data-mini] [data-site-hint]{display:none}
+.u6 .u6-nobar{scrollbar-width:none}.u6 .u6-nobar::-webkit-scrollbar{display:none}
+/* 지도 보기(목록 · 노드와 같은 틀, 팀장 12/03 22:30): 2D 확대 · 축척은 오른쪽 이 임무 판 왼쪽으로 비킴 */
+.u6 [data-plan][data-full] [data-map-full]>.stage [data-map-ctl]{right:420px!important;left:auto!important}
