@@ -258,12 +258,13 @@ def hub_rig(tmp_path, names, **kw):
 
 def test_action_cue_starts_with_the_action_not_after_the_previous_sound(tmp_path):
     """Codex 14:33 반려 1: 앞 소리 (앱 STOP 「정지하였습니다」 2.2 s) 가 나는 중에 악수가 시작되면 동작 말이 약 2.2 s 뒤에
-    올라갔다 (2,241 ms + WAV 앞 247 ms = 2,488 ms). 이제 동작 말은 줄 앞으로 가고 앞 소리의 끝 기다림을 끊는다."""
-    r, client, actor = hub_rig(tmp_path, ['act-shake', 'cue-stop'])
-    (tmp_path / 'cue-stop.wav').write_bytes(sound.to_wav(tone(2.2)))
+    올라갔다 (2,241 ms + WAV 앞 247 ms = 2,488 ms). 이제 동작 말은 줄 앞으로 가고 앞 소리의 끝 기다림을 끊는다.
+    단 사람 STOP 말은 끊지 않는다 (Codex 18:27 STOP 우선순위 · test_voice_go2_dds 의 keep 시험): 앞 소리는 STOP 이 아닌 알림 말로."""
+    r, client, actor = hub_rig(tmp_path, ['act-shake', 'ready'])
+    (tmp_path / 'ready.wav').write_bytes(sound.to_wav(tone(2.2)))
     r.ready_said, r.periodic_at = True, r.now()
     r.feed(sound.CUE_TICK)
-    r._cue('stop')                                       # 앞 소리 2.2 s 가 나는 중
+    r._cue('ready')                                      # 앞 소리 2.2 s 가 나는 중
     wait_for(lambda: len(client.uploads) == 1)
     time.sleep(0.1)
     actor.state['action_result'] = ('req-1', 'Hello', 'RUNNING', 'SDK_ACCEPTED')

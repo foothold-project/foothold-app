@@ -23,8 +23,21 @@
 걸음 칩 (state().gait, 서버로는 metrics.gait_mode): Go2 X 1.1.15 SportModeState 의 mode · gait_type 은 늘 0 이고
 하위 모드를 가르는 값은 error_code 하나 (11/30 trace 조사). 2010 = 순정 Classic (리모컨 START+RIGHT · 실행기 넘김 직후
 100 -> 2010, LEFT · RIGHT 로 100 복귀), 100 = 순정 Sports (Agile).
-규칙 (팀장 12/01 00:30, 짐작 없음):
-  순정: 2010 'classic' · 100 'sport' · 그 밖의 값은 None (모름) 이고 값이 바뀔 때 한 번 GO2_GAIT_UNKNOWN error_code=<n>.
+규칙 (팀장 12/01 00:30, 짐작 없음 · 12/03 15:00 「앉기 코드 정확히」):
+  순정: 2010 'classic' · 100 'sport'. 칩 (state) 은 아래 자세 · 동작 코드 (POSE_CODES) 동안 마지막으로 본 2010 · 100 의 모드를 그대로
+  (앉거나 엎드려도 순정의 걸음 설정은 그대로, 다시 서면 그 값이 다시 나온다). 본 적이 없으면 None. 그 밖의 값은 None (모름) 이고
+  값이 바뀔 때 한 번 GO2_GAIT_UNKNOWN error_code=<n>. 순정 일어서기는 앞 모드를 그대로 잇는다 (팀장 12/03 18:06: Classic 엎드림 →
+  L2+A = Classic). 기억은 파일 (memory_path) 에도 남겨 에이전트 재시작 · 재부팅 뒤에도 쓴다. 끊김 동안은 칩만 모름이고 기억은 둔다.
+  표에 없는 값 · 저수준 (START 표시 파일) 에서는 기억 (파일 포함) 을 지운다: 실행기가
+  돌려줄 때는 고른 모드로 새로 서므로 그 앞 순정 모드를 다시 쓰지 않는다. mode() (스캔 Classic 확인 · 알림 말) 는 기억을 쓰지 않는다.
+  전원을 켜 스스로 일어서면 실제 100 이 와서 바로 고쳐진다 (그 전 엎드린 동안은 파일 값). 앉았다 R1+B = Sports 는 실측 대기.
+  자세 · 동작 코드 표 (Go2 X 1.1.15 · Jetson r6 기록 GO2_POSTURE, 12/03 14:05 ~ 15:22. Unitree 공식 정의는 못 찾음: 문서 사이트는
+  스크립트로만 그려져 내려받지 못했고 순정 앱 2.0.0 묶음에도 표가 없음. 이름은 기록 장면에서 붙인 것):
+    1001 엎드려 힘 뺌 (높이 0.07, 리모컨 엎드리기 끝 · 일어서기 시작)   1002 서서 잠금 (0.07 → 0.32, 일어서기 · 엎드리기 첫 단계)
+    1004 엎드리는 중 (0.31)   1006 동작 시작 · 끝 (0.33 · 0.23, 앉기 앞뒤 · Sport 동작)   1007 앉음 (0.23)
+    1008 동작 하나 (앞 동작, 0.22)   1013 동작 뒤 다시 서는 중 (0.22 ~ 0.31, 다음은 100)
+    2004 앱 정지 뒤 엎드림 (0.07)   2006 Classic 쪽 엎드리는 중 (0.34, 1002 와 1001 사이)
+  1009 · 1016 · 1091 · 2005 · 2013 은 앞 부팅 기록에 있었지만 장면을 확인 못 해 모르는 값으로 둔다.
   저수준: 실행기 상태 응답의 policy 칸 그대로 ('start' · 'ame2'). 칸이 없거나 모르는 이름이면 None (start 로 채우지 않음).
   끊김 · 신선한 상태 없음 (SportModeState · 실행기 상태 0.2 초): None.
 """
@@ -36,6 +49,18 @@ RUNNER_KEYS = {'classic': RUNNER_KEY, 'sport': ('START+LEFT', 'FreeWalk')}   # r
 CLASSIC_STATE = 2010   # 순정 Classic 중 SportModeState.error_code (Go2 X 1.1.15 실측, 11/30 trace 조사)
 SPORT_STATE = 100      # 순정 Sports (Agile) 중 error_code (GO2-SERVER-DRIVE.md Motion Services V2, 팀장 12/01 00:30)
 FACTORY_GAITS = {CLASSIC_STATE: 'classic', SPORT_STATE: 'sport'}
+# 일어섬 알림 말 (팀장 12/03 17:50 「L2+A · 앱 일어서기에 풋홀드 준비됐습니다」) 이 보는 자세 쪽. 순정 error_code 는 Go2 X 1.1.15
+# r6 기록 표 (owner-0124/LAG-1203.md 2 절 · VOICE-MODE-1745.md 1 절, 17:41:09 리모컨 L2+A 일어섬 1001 -> 1002 height 0.07 -> 0.33).
+# 엎드림 · 앉음 쪽 -> 서 있음 쪽 바뀜이 일어섬. 그 사이 단계 (1004 · 1006 · 1008 · 2006) 와 모르는 값은 None (앞 쪽을 그대로 둠).
+STAND_DOWN_CODES = frozenset((1001, 2004, 1007))       # 엎드려 힘 뺌 · 앱 정지 뒤 엎드림 · 앉음
+STAND_UP_CODES = frozenset((1002, 1013, 100, 2010))    # 서서 잠금 (L2+A 일어섬 첫 값) · 앉음에서 다시 섬 · Sports · Classic
+# 실행기 phase: damping = 저수준 엎드려 힘 뺌 -> acquiring -> standing_up = 다시 서기 (리모컨 L2+A · 앱 다시 서기,
+# runner.cpp tick 의 damping 분기). acquiring 은 쥐기 시도일 뿐 (거절되면 damping 으로 돌아감, Codex 18:27) 이라 사이 단계 (None).
+# returning · recovering = 실행기가 순정으로 넘기는 중 (넘긴 뒤 순정이 다시 세우는 것은 일어섬 말이 아님).
+STAND_PHASES = {'damping': 'down', 'standing_up': 'up', 'policy': 'up',
+                'returning': 'handover', 'recovering': 'handover'}
+# 앉음 · 엎드림 · 동작 코드: 그동안 칩은 마지막 순정 모드 그대로 (머리 「걸음 칩」 표, 12/03 r6 기록)
+POSE_CODES = frozenset({1001, 1002, 1004, 1006, 1007, 1008, 1013, 2004, 2006})
 DEADLINE_S = 20.   # 실행기 넘김 (앉기 2 초 · 모드 선택 · 다시 서기 · 걸음 선택) 상한
 # 동작 일감 코드 -> 계약 GaitRejectCode. 나머지 SDK 실패는 GAIT_SDK_ERROR.
 ACTION_CODES = {
@@ -52,6 +77,64 @@ RUNNER_REASONS = {'stopped': 'GAIT_LATCHED', 'not_stopped': 'GAIT_MOVING', 'remo
                   'map_stale': 'GAIT_NOT_READY', 'depth_stale': 'GAIT_NOT_READY'}
 
 
+MEMORY_FILE = os.path.join(os.path.expanduser('~'), '.local', 'state', 'foothold', 'last-factory-gait')
+
+
+def memory_path():
+    """마지막 순정 모드 파일 (재부팅에도 남는 자리, /tmp 아님). FH_GAIT_MEMORY_FILE 로 바꿀 수 있다 (시험)."""
+    return os.environ.get('FH_GAIT_MEMORY_FILE') or MEMORY_FILE
+
+
+MEMORY_MAX_AGE_S = 12 * 3600   # 이보다 오래된 값은 믿지 않는다 (쓰기 · 지우기가 끝내 실패해 남은 옛 값 거르기)
+MEMORY_REFRESH_S = 600         # 같은 모드가 이어지면 이만큼마다 시각을 새로 적는다
+MEMORY_RETRY_S = 1.            # 디스크가 메모리와 다르면 이 간격으로 다시 쓴다 (권한 복구 뒤 따라잡기)
+MEMORY_TRIES = 3
+
+
+def read_memory(path, now=None):
+    """'v1 <classic|sport> <unix 초>' 만 믿는다. 없음 · 읽기 실패 · 다른 꼴 · MEMORY_MAX_AGE_S 넘음 · 앞날 시각은 None (모름)."""
+    import time
+    try:
+        with open(path, encoding='ascii') as f:
+            parts = f.read(64).split()
+        stamp = float(parts[2]) if len(parts) == 3 else None
+    except (OSError, ValueError):
+        return None
+    now = time.time() if now is None else now
+    if stamp is None or parts[0] != 'v1' or parts[1] not in ('classic', 'sport') or not -60 <= now - stamp <= MEMORY_MAX_AGE_S:
+        return None
+    return parts[1]
+
+
+def write_memory(path, gait, now=None):
+    """디스크를 gait 로 맞춘다 (None 이면 지움). MEMORY_TRIES 번까지 하고, 지우기가 막히면 빈 값을 덮어써 본다.
+    반쯤 쓴 파일이 남지 않게 옆 파일에 쓰고 바꿔 단다. 맞췄으면 참. 끝내 실패하면 거짓 (부르는 쪽이 나중에 다시)."""
+    import logging, time
+    now = time.time() if now is None else now
+    error = None
+    for _ in range(MEMORY_TRIES):
+        try:
+            if gait is None:
+                try:
+                    os.remove(path)
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    with open(path, 'w', encoding='ascii') as f:   # 폴더가 막혀 지우지 못하면 믿을 수 없는 값으로 덮는다
+                        f.write('none\n')
+                return True
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            tmp = path + '.tmp'
+            with open(tmp, 'w', encoding='ascii') as f:
+                f.write(f'v1 {gait} {now:.0f}\n')
+            os.replace(tmp, path)
+            return True
+        except OSError as e:
+            error = e
+    logging.getLogger(__name__).warning('GO2_GAIT_MEMORY write failed: %s', type(error).__name__)
+    return False
+
+
 def valid(request_id, gait):
     return isinstance(request_id, str) and 1 <= len(request_id) <= 128 and gait in GAITS
 
@@ -63,6 +146,10 @@ class Gait:
         self.result = None
         self.pending = None   # dict(request_id, gait, route='factory' | 'runner', deadline)
         self._unknown_code = None   # 마지막으로 기록한 모르는 error_code (바뀔 때만 다시 기록)
+        # 마지막으로 본 순정 모드 (2010 · 100). 자세 · 동작 코드 동안 칩이 지킨다. 재시작 · 재부팅에도 이어 쓰게 파일에 (팀장 12/03 18:06)
+        self._memory_path = memory_path()
+        self._last_factory = read_memory(self._memory_path)
+        self._disk_ok, self._disk_at, self._disk_try = True, 0., float('-inf')   # 디스크가 메모리와 같음 · 마지막으로 맞춘 · 시도한 벽시계
 
     def _report(self, request_id, gait, status, code, sdk_code=None):
         self.result = dict(request_id=request_id, gait=gait, status=status, code=code, sdk_code=sdk_code)
@@ -232,13 +319,65 @@ class Gait:
         return ('START+UP', 'StandUp') if self.ame2_enabled else START_KEY
 
     def mode(self):
-        """지금 걸음 칩 값만 (state() 의 gait 와 같은 규칙, 기록 없음). 본체 스피커 알림 말 (voice.actor.gait_cues) 이
-        음성 스레드에서 읽는다: 실행기 상태 · SportModeState 표본은 각자 잠금 · 신선도 검사를 거친다."""
+        """지금 받은 걸음 모드만: 저수준은 실행기 정책 이름, 순정은 신선한 표본의 2010 · 100 (기억 없음). 그 밖은 None.
+        스캔 시작 전 Classic 확인 같은 판정과 본체 알림 말 (voice.actor.gait_cues) 이 읽는다. 자세 코드 동안 칩만 마지막 모드를
+        지키는 것 (state) 과 나눈다: 기억한 Classic 으로 「지금 Classic」 을 통과시키지 않게 (Codex 12/03 스캔 재현).
+        실행기 상태 · SportModeState 표본은 각자 잠금 · 신선도 검사를 거친다."""
         from .sink import start_active
         if start_active():
             return self.policy
         state = self.sink._posture_sample().get('motion_state')
         return FACTORY_GAITS.get(state) if type(state) is int else None
+
+    def stand_side(self):
+        """일어섬 알림 말 (voice.runner._stand_track) 이 보는 자세 쪽: 'down' · 'up' · 'handover' · None (사이 단계 · 모름).
+        mode() 와 같은 표본 (START 중 실행기 상태 0.2 초 · 순정 SportModeState error_code) 을 읽기만 한다.
+        순정 '위' 코드는 실측 자세가 선 것 (STANDING · 서서 잠금) 일 때만: 1002 는 높이 0.07 m 엎드림 · 넘어져 기운 표본에도 온다 (Codex 18:27)."""
+        from .sink import start_active
+        s = self.sink
+        if start_active():
+            status = s.runner.status() if s.runner is not None else None
+            return None if status is None else STAND_PHASES.get(status['phase'])
+        sample = s._posture_sample()
+        state = sample.get('motion_state')
+        if type(state) is not int:
+            return None
+        if state in STAND_DOWN_CODES:
+            return 'down'
+        return 'up' if state in STAND_UP_CODES and s._standing(sample) else None
+
+    def _factory(self, state):
+        """칩 (state) 전용 순정 error_code -> 칩. 2010 · 100 은 그대로 (기억), 자세 · 동작 코드는 기억한 모드.
+        표에 없는 값은 None 이고 기억도 지운다 (모르는 구간을 지나 옛 모드를 다시 쓰지 않음, Codex 12/03).
+        표본 없음 (끊김) 은 None 이지만 기억은 둔다: 순정의 걸음 설정은 끊긴 동안에도 그대로이고, 에이전트 재시작도 같은 구간이다
+        (팀장 12/03 18:06 「엎드린 채 에이전트가 켜져도 앞서 Classic 이었다면 L2+A 뒤 Classic」).
+        기억은 상태 보고마다 칩을 만들 때 한다: 그 사이만 잠깐 지난 100 · 2010 은 못 볼 수 있다."""
+        if type(state) is not int:
+            return None
+        gait = FACTORY_GAITS.get(state)
+        if gait is not None:
+            self._remember(gait)
+            return gait
+        if state not in POSE_CODES:
+            self._remember(None)
+            return None
+        self._remember(self._last_factory)   # 자세 코드 동안에도 앞 쓰기 실패를 다시 · 시각 갱신 (Codex 12/03)
+        return self._last_factory
+
+    def _remember(self, gait):
+        """메모리 값을 바꾸고 디스크를 따라 맞춘다. 디스크가 다르면 (앞 쓰기 실패) MEMORY_RETRY_S 마다 다시,
+        같은 모드가 이어지면 MEMORY_REFRESH_S 마다 시각을 새로 (낡은 값 거르기와 짝)."""
+        import time
+        wall = time.time()
+        changed = gait != self._last_factory
+        self._last_factory = gait
+        due = (changed or not self._disk_ok) and wall - self._disk_try >= (0 if changed else MEMORY_RETRY_S)
+        refresh = gait is not None and self._disk_ok and wall - self._disk_at >= MEMORY_REFRESH_S
+        if due or refresh:
+            self._disk_try = wall
+            self._disk_ok = write_memory(self._memory_path, gait, wall)
+            if self._disk_ok:
+                self._disk_at = wall
 
     def state(self):
         """지금 모드 · 고를 수 있는 모드. 칩 규칙은 이 파일 머리 「걸음 칩」."""
@@ -246,13 +385,14 @@ class Gait:
         s = self.sink
         if not start_active():
             state = s._posture_sample().get('motion_state')   # 신선한 SportModeState 의 error_code, 없으면 None
-            gait = FACTORY_GAITS.get(state) if type(state) is int else None
-            self._note_unknown(state if type(state) is int and gait is None else None)
+            gait = self._factory(state)
+            self._note_unknown(state if type(state) is int and state not in FACTORY_GAITS and state not in POSE_CODES else None)
             available = ['classic', 'sport']
             if s.runner is not None:
                 available += ['start', 'ame2'] if self.ame2_enabled else ['start']
             return dict(gait=gait, available=available)
         self._note_unknown(None)
+        self._remember(None)   # 저수준: 돌려받을 때는 고른 모드로 새로 선다
         running = self.policy
         available = []
         if s.runner is not None:

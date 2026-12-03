@@ -8,6 +8,7 @@
 sound.Alsa 와 같은 꼴 (chunks · play · close). 본체 소리를 못 쓰면 report('app', 까닭) 로 알린다 (앱 소리 길, A24).
 """
 import base64
+import logging
 import ctypes
 import ctypes.util
 import json
@@ -21,8 +22,14 @@ from .sound import CHUNK, CUE_TICK, RATE, to_wav
 HUB_SERVICE = 'audiohub'
 MIC_TOPIC = 'rt/audiosender'
 ENTER, EXIT, UPLOAD = 4001, 4002, 4003
+log = logging.getLogger('foothold.voice')
 ALLOWED = (ENTER, EXIT, UPLOAD)  # 소리만. 다른 api 는 부르지 않는다.
 B64_BLOCK = 16384  # 순정 앱과 같은 조각 크기 (unitree_webrtc_connect webrtc_audiohub.py)
+# 3104 = unitree_sdk2py RPC_ERR_CLIENT_API_TIMEOUT (손님 쪽 시간 초과, 본체 audiohub 가 바쁨 · 아직 안 뜸). 다시 해 볼 쉼: 0.5 · 1.0 s
+# (세 번까지 · 쉼 합 1.5 s). 한 번 시도가 SetTimeout 5 s 까지 걸릴 수 있어 최악 약 16.5 s 동안 스피커 줄이 막힌다 (urgent 가 끊음).
+BUSY_CODE = 3104
+CUT_CODE = -1  # interrupt() 로 끊김 (본체 코드 아님)
+RETRY_WAITS = (0.5, 1.0)
 SILENCE_S = 3.0  # 이만큼 마이크 조각이 없으면 끊긴 것으로
 # 켜짐 인사 전 기다림: 본체 소리 서비스 (마이크 조각이 오기 시작함) 가 이만큼 살아 있은 뒤에 낸다. 찬 부팅 직후 audiohub 는
 # upload 3104 로 실패하거나 (12/03 앞 부팅 기록) 받고도 소리를 내지 않을 수 있다 (12/03 12:12 켜짐: 실패 줄 없이 안 들림, 미확인).
@@ -82,27 +89,60 @@ class Hub:
         return code
 
     def play(self, pcm):
+        """소리 하나. audiohub 가 RPC 시간 초과 (3104) 로 거절하면 RETRY_WAITS 만큼 쉬었다 다시 (조정 12/03 18:28: 18:06 · 18:11
+        기록에 upload 3104 세 번 · 말이 사라짐). 그 사이 interrupt() (urgent 말 · 앱 STOP) 가 오면 다시 하지 않고 곧 실패로 돌려 다음 소리
+        차례를 깨지 않는다. 다른 코드는 다시 하지 않음. 결과는 한 줄씩 기록 (성공 · 실패 · 다시 한 수)."""
         wav = to_wav(pcm)
         b64 = base64.b64encode(wav).decode('ascii')
         blocks = [b64[i:i + B64_BLOCK] for i in range(0, len(b64), B64_BLOCK)]
         with self.lock:
             self.cut.clear()
-            code = self._call(ENTER, {})
-            if code != 0:
-                raise ConnectionError(f'audiohub enter {code}')
-            try:
-                for i, block in enumerate(blocks, 1):
-                    code = self._call(UPLOAD, {'current_block_size': len(block), 'block_content': block,
-                                               'current_block_index': i, 'total_block_number': len(blocks)})
-                    if code != 0:
-                        raise ConnectionError(f'audiohub upload {code}')
-                wait = len(pcm) / (2 * RATE) + self.margin_s
+            for tries, pause in enumerate((*RETRY_WAITS, None), 1):
+                code = self._once(blocks, pcm)
+                if code == 0:
+                    log.warning('voice play ok tries=%d', tries)
+                    return
+                if code == CUT_CODE:  # 끊긴 소리는 다 낸 것이 아니다 (Codex 18:27: 끊긴 STOP 을 ok 로 남김)
+                    log.warning('voice play cut tries=%d', tries)
+                    raise ConnectionError('audiohub cut')
+                if code != BUSY_CODE or pause is None or self.cut.is_set():
+                    log.warning('voice play failed code=%s tries=%d', code, tries)
+                    raise ConnectionError(f'audiohub {code}')
+                log.warning('voice play busy code=%s tries=%d, again in %.1fs', code, tries, pause)
                 if self.sleep is None:
-                    self.cut.wait(wait)
+                    if self.cut.wait(pause):
+                        log.warning('voice play failed code=%s tries=%d (interrupted)', code, tries)
+                        raise ConnectionError(f'audiohub {code}')
                 else:
-                    self.sleep(wait)
-            finally:
-                self._call(EXIT, {})
+                    self.sleep(pause)
+
+    def _once(self, blocks, pcm):
+        """ENTER · 올리기 · 소리 길이만큼 기다림 · EXIT 한 번. 0 이면 낸 것, 아니면 거절 코드 (EXIT 는 늘, ENTER 거절만 빼고).
+        interrupt() 가 오면 새 ENTER · 다음 블록을 보내지 않고, 기다림이 끊기면 CUT_CODE (낸 것으로 치지 않음)."""
+        if self.cut.is_set():
+            return CUT_CODE
+        code = self._call(ENTER, {})
+        if code != 0:
+            return code
+        try:
+            for i, block in enumerate(blocks, 1):
+                if self.cut.is_set():
+                    return CUT_CODE
+                code = self._call(UPLOAD, {'current_block_size': len(block), 'block_content': block,
+                                           'current_block_index': i, 'total_block_number': len(blocks)})
+                if code != 0:
+                    return code
+            wait = len(pcm) / (2 * RATE) + self.margin_s
+            if self.sleep is None:
+                if self.cut.wait(wait):
+                    return CUT_CODE
+            else:
+                self.sleep(wait)
+                if self.cut.is_set():
+                    return CUT_CODE
+            return 0
+        finally:
+            self._call(EXIT, {})
 
     def interrupt(self):
         """동작 말 (팀장 12/03 「늦어지면 안 됨」 · Codex 14:33 반려 1): 앞 소리가 끝나기를 기다리지 않는다. 지금 내는 소리의
