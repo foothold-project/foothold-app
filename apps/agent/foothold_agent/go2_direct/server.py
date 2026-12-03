@@ -42,6 +42,7 @@ def project_velocity(vx, vy, wz):
 
 # 손 리모컨 조종 중 표시: 막대 · 키를 놓은 뒤 이만큼 지나면 거둔다 (팀장 12/03 18:19)
 from .remote import REMOTE_SHOW_S  # noqa: E402 (옛 가져오기 자리 유지)
+GOAL_AUTH_S = .5   # 목표 주행 맥박 (goal.auth) 이 이만큼 끊기면 목표를 0 으로 붙잡는다 (서버 움직임 문턱과 같음)
 REMOTE_CONTROL_KEY = 'go2-remote-control'
 REMOTE_CONTROL_LABEL = '리모컨으로 조종 중'
 
@@ -55,6 +56,8 @@ class DriveSession(Session):
         self.run_result = None
         self._stop_confirm_logged = None
         self.goal = None  # 찍은 목표점 (go2_direct.goal.RealGoal), run() 이 꽂는다
+        # 서버 목표 주행 맥박 (goal.auth) 을 마지막으로 받은 때. None = 이 연결에서 서버가 보낸 적 없음 (옛 서버: 지금 규칙)
+        self.goal_auth_at = None
         self.goal_intent = False  # Core 의 지금 입력이 목표점 칸 것이면 참 (투영 · sink 검사가 상자 한도)
         # 기다리는 스캔 start: dict(frame, request_id, deadline, queued). Classic 이 신선한 표본으로 확인되면 지도 길로
         self.scan_start = None
@@ -78,6 +81,7 @@ class DriveSession(Session):
 
     def disconnect(self):
         # Socket close is an immediate local STOP, independent of link grace.
+        self.goal_auth_at = None
         if self.goal is not None:
             self.goal.fail('LINK_LOST')  # mai 01:59: 그 목표를 끝냄 (상태는 다시 이어진 뒤 화면으로)
         self.note_link_loss()
@@ -226,6 +230,13 @@ class DriveSession(Session):
             self.goal.fail('LINK_LOST')
             self._goal_release()
             return self._finish()
+        if (self.goal is not None and self.goal.active and self.goal_auth_at is not None
+                and self.now() - self.goal_auth_at > GOAL_AUTH_S):
+            # 서버 인증이 늦다 (Codex 12/03 23:59: ping 만 받으며 2.9 초 전진). 목표 · 조종권은 두고 0 으로 선다.
+            # 0 을 목표 칸 입력으로 넣어 Core deadman 이 목표를 LINK_LOST 로 끝내지 않게 하고, 맥박이 다시 오면 이어 간다.
+            if self.lease_confirmed and self.holder_type == 'USER':
+                self._goal_input((0., 0., 0.))
+            return self._finish()
         axes = self.goal.spin() if self.goal is not None else None
         limits = self.goal.limits() if self.goal is not None and self.goal.limits is not None else None
         if axes is not None:
@@ -333,6 +344,10 @@ class DriveSession(Session):
             if frame.get('t') == 'unlock' and self.identity_gate is not None:
                 self.identity_gate.request(frame, self)
                 return self.tick()
+            if frame.get('t') == 'goal.auth':
+                # 서버가 인증이 신선할 때만 0.2 초마다 보내는 목표 주행 맥박. 링크 생존은 다른 틀처럼 super 가 센다
+                self.goal_auth_at = self.now()
+                return super().receive(frame)
             if frame.get('t') == 'goal' and self.goal is not None:
                 super().receive({'t': 'ping'})
                 self.goal.request(frame)
