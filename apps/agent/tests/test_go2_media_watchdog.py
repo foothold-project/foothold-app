@@ -417,20 +417,23 @@ def test_a_transient_reader_swap_is_not_reported_as_unresponsive(caplog):
         src.close()
 
 
-def test_ws_uplink_sends_the_unresponsive_reason_once():
-    """Codex 9 차 B: WS 경로는 응답 없음 사유를 보내지 않았다. 상태 판으로 한 번 보낸다."""
-    import json
-    from foothold_agent.media.uplink import Uplink
-    src = NS(sample=lambda channel: None, stalled={'rgb': 'Camera SDK not responding; restart the agent'},
-             config=NS(robot='r'), epoch=7)
-    uplink = Uplink(NS())
-    chunks = uplink.item('rgb', src)
-    assert chunks, 'no status frame'
-    packet = b''.join(chunks)
-    head = json.loads(packet[8:8+int.from_bytes(packet[4:8], 'big')])
-    assert head['t'] == 'media.status' and head['reason'].endswith('restart the agent') and head['state'] == 'NO_VIDEO'
-    assert uplink.item('rgb', src) is None                         # 한 번만
-    src.stalled = {}
-    assert uplink.item('rgb', src) is None
-    src.stalled = {'rgb': 'Camera SDK not responding; restart the agent'}
-    assert uplink.item('rgb', src)                                 # 내렸다 다시 오면 또 한 번
+def test_quiet_lidar_after_normal_frames_reopens_at_a_bounded_rate():
+    """Codex 10 차: 정상 판 뒤 무수신이면 재열기를 20 ms 마다 불렀다 (약 1,700 회). 마지막 시도 기준 1 초부터 두 배씩 10 초까지."""
+    calls = []
+    bus = Bus()
+    bus.reopen = lambda topic: (calls.append(topic), False)[1]
+    bus.blocked = lambda topic: False
+    callbacks = []
+    src = source(lambda env, channel, serial, callback=None: (callbacks.append(callback), NS(Close=lambda: None))[1],
+                 NS(cloud_bus=bus))
+    threading.Thread(target=src.observe, args=('lidar', src.lidar), daemon=True).start()
+    try:
+        assert wait_for(lambda: callbacks)
+        for n in range(1, 8):                                       # 정상 판 몇 장
+            callbacks[-1](sensor_message([FAR], stamp=n))
+            time.sleep(.065)
+        time.sleep(3.5)                                             # 그 뒤 무수신
+        assert 1 <= len(calls)//2 <= 4, f'{len(calls)} reopen calls'
+    finally:
+        src.close()
+

@@ -38,6 +38,7 @@ LIDAR_MIN_GAP = .085  # 늦은 판 뒤 따라잡을 때도 이보다 붙여 보�
 # 다시 열어도 새 판이 없으면 감시 간격을 두 배씩 (최대 60 초) 늘려 기록 줄이 쌓이지 않게 한다.
 MEDIA_IDLE_S = 5.
 MEDIA_IDLE_MAX_S = 60.
+REOPEN_RETRY_S, REOPEN_RETRY_MAX_S = 1., 10.  # 라이다 재열기 최소 간격 (마지막 시도 기준, 두 배씩 상한까지)
 # 고정 SDK 에 VideoClient 닫기가 없어, 새로 열 때마다 읽기 · 쓰기 (막혔으면 그 호출 스레드까지) 가 남는다.
 # 한 Source (승인 하나) 가 만드는 VideoClient 는 이 개수까지 (Codex 5 차 상한). 다 차면 그중 호출이 걸려 있지 않은 것을
 # 돌려 쓰며 간격을 늘려 계속 시도한다 (Codex 6 차: 영영 포기하지 않음). 막힌 호출 스레드도 객체마다 하나까지다.
@@ -800,6 +801,7 @@ class Source:
                 except Exception:
                     pass  # Point-LIO 가 없으면 몸 IMU 자세로
             opened = deskew_opened = self.now()
+            tried, retry = float('-inf'), REOPEN_RETRY_S
             reopen = getattr(getattr(self.channel, 'cloud_bus', None), 'reopen', None)
             while not self.closing.wait(.02) and self.enabled():
                 self.publish_clouds()
@@ -812,13 +814,14 @@ class Source:
                         quiet, self.deskew_idle = now-self.deskew_heard, min(self.deskew_idle*2, MEDIA_IDLE_MAX_S)
                         self.reopened('deskew', quiet, 'reopen_reader' if reopen(DEFAULT_TOPIC) else 'close_pending')
                         deskew_opened = now
-                if self.cloud_heard > opened:
-                    self.lidar_idle = MEDIA_IDLE_S  # 연 뒤 판이 왔다
+                if self.cloud_heard > tried:
+                    retry = REOPEN_RETRY_S  # 시도 뒤 판이 왔다
                     self.lidar_blocked_since = None
                     self.unresponsive('lidar', False)
-                if now-max(self.cloud_heard, opened) >= self.lidar_idle:
-                    # 원시 · deskew 판이 모두 멎음: 그 DDS 읽기만 새로 연다 (lowstate · sport · 정지 길은 그대로)
-                    quiet, self.lidar_idle = now-self.cloud_heard, min(self.lidar_idle*2, MEDIA_IDLE_MAX_S)
+                if now-max(self.cloud_heard, opened) >= MEDIA_IDLE_S and now-tried >= retry:
+                    # 원시 · deskew 판이 모두 멎음: 그 DDS 읽기만 새로 연다 (lowstate · sport · 정지 길은 그대로).
+                    # 간격은 마지막 시도 시각 기준 (판 수신 시각과 섞지 않음): 1 초부터 두 배씩 10 초까지
+                    quiet, tried, retry = now-self.cloud_heard, now, min(retry*2, REOPEN_RETRY_MAX_S)
                     if reopen is None:
                         self.reopened('lidar', quiet, 'resubscribe')
                         return  # finally 가 구독을 닫고 observe 가 1 초 뒤 새로 연다
@@ -831,7 +834,6 @@ class Source:
                         self.lidar_blocked_since = now
                 if self.lidar_blocked_since is not None and now-self.lidar_blocked_since >= MEDIA_IDLE_S:
                     self.unresponsive('lidar', True)  # 닫기 대기 읽기가 모두 막힌 채 더 열 수 없음이 이어진다
-                    opened = now
         except Exception as error:
             self.start_failed('lidar', error)
         finally:
@@ -988,7 +990,7 @@ class Publisher:
                         header = dict(t='media.status', version='media/1', robot=self.config.robot,
                             epoch=self.source.epoch, episode_id=None, channel=channel,
                             state='NO_POINTS' if channel=='lidar' else 'NO_VIDEO',
-                            reason=getattr(self.source, 'stalled', {}).get(channel, 'No fresh source sample within 1 second'))
+                            reason='No fresh source sample within 1 second')
                     else:
                         _, header, payload = item
                         if header['seq'] == seq:
