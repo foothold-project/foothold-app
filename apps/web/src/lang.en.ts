@@ -1177,7 +1177,7 @@ export const EN: Record<string, string> = {
   '관절 기록을 확인하는 중…': 'Checking the joint log…', '관절 재현을 볼 수 없습니다.': 'Joint replay unavailable.',
   '받은 관절 기록: 관절': 'Joint log received: joints', '개 ·': '·', '프레임 ·': 'frames ·', '사건 기준': 'Event time', '5 초 뒤': '5 s after', '일어섬': 'Stood up', '일어설 때까지': 'until standing up', '위치 기록 없음': 'No position log',
   '속도 기록 없음': 'No speed log', '5 초 뒤까지': 'to 5 s after', '10 초 전부터': 'From 10 s before', '시뮬 기록으로 만듦': 'Made from the sim log',
-  '로봇은 기록만 보냄': 'The robot only sends logs', '사건별 알림 기록 없음': 'No per-event alert log', '정보 단계 사건은 영상 없이 기록만 남깁니다': 'Info-level events keep only a record, no video',
+  '로봇은 기록만 보냄': 'The robot only sends logs', '정보 단계 사건은 영상 없이 기록만 남깁니다': 'Info-level events keep only a record, no video',
   '이 사건은 영상 없이 기록만 남았습니다': 'This event has only a record, no video', '진행 순서는 서버에 값 없음': 'Order: no value from server', '그날 사건을 받지 못했습니다.': 'Could not load events for that day.',
   '영상이 있는 사건만': 'Only events with video get the', '표시가 붙습니다.': 'mark.', '기간 시작이 끝보다 늦습니다.': 'The period start is later than the end.', '내보낼 기간 시작': 'Export period start', '내보낼 기간 끝': 'Export period end',
   '· 처음부터 지금까지': '· from the start until now', 'CSV · 표': 'CSV · table',
