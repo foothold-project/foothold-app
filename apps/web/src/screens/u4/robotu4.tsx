@@ -1112,8 +1112,8 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
   const resetList = [resetGait && `기본 걷기 모드 ${gaitName(r.defaultGait)} → START`, resetSpeed && `속도 한도 ${speedNow} m/s → 기본`].filter(Boolean).join(' · ');
   const [resetAsk, setResetAsk] = useState<'ask' | 'done' | null>(null), [resetErr, setResetErr] = useState(''), [resetShown, setResetShown] = useState('');
   const resetAll = () => run(async () => {
-    const patch: { default_gait?: null; max_speed_mps?: null } = {};
-    if (resetGait) patch.default_gait = null;
+    const patch: { default_gait?: GaitName; max_speed_mps?: null } = {};
+    if (resetGait) patch.default_gait = 'start';   // null 은 시뮬이면 조직 기본 보행 정책을 따라 START 가 아닐 수 있다: 창에 쓴 대로 START 를 저장 (팀장 12/04 04:23)
     if (resetSpeed) patch.max_speed_mps = null;
     if (!Object.keys(patch).length) return;
     const x = await api.saveRobot(r.id, patch, c.cancel);

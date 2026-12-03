@@ -70,7 +70,14 @@
               "type": "null"
             }
           ],
+          "description": "이 칸이 걷는 걷기 모드. 칸에 고른 값이 있으면 그 값, 없으면 지금 로봇 기본 걷기 (로봇 default_gait → 시뮬은 조직 sim_default_gait → start). 시나리오 없는 칸 (교체 · 정비) 은 null. 로봇 설정을 바꾸면 고르지 않은 칸의 값도 따라 바뀐다.",
           "title": "Gait"
+        },
+        "gait_chosen": {
+          "default": false,
+          "description": "참 = 사람이 칸에 걷기 모드를 고름 (로봇 설정보다 이김). 거짓 = 로봇 기본 걷기를 따름 (시작할 때 그때 값으로, 팀장 12/04 04:23).",
+          "title": "Gait Chosen",
+          "type": "boolean"
         },
         "id": {
           "format": "uuid",
@@ -177,6 +184,7 @@
         "scenario_id",
         "scenario_version",
         "gait",
+        "gait_chosen",
         "start",
         "end",
         "kind",

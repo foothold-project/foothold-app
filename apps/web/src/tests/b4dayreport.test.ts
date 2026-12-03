@@ -17,7 +17,7 @@ const wp = (x: number, y: number, name: string | null = null) => ({ floor_id: 'f
 const scen = (id: string, pts: [number, number, string?][]): Scenario => ({ id, name: id, waypoints: pts.map(([x, y, n]) => wp(x, y, n ?? null)), finish: { mode: 'STAY' }, notes: '', number: 1, latest_version: 1, version: 1,
   floor_ids: ['f1'], map_version_ids: ['v1'], required_devices: [], est_distance_m: 0, created_by: 'u', created_at: '2026-12-02T00:00:00Z', version_created_by: 'u', version_created_at: '2026-12-02T00:00:00Z', archived_at: null });
 const T = (hm: string) => `2026-12-02T${hm}:00.000Z`;
-const slot = (id: string, robot: string, sc: string, a: string, b: string, gait: ScheduleSlot['gait'] = 'start'): ScheduleSlot => ({ id, robot_id: robot, scenario_id: sc, scenario_version: 1, gait, start: T(a), end: T(b), kind: 'CONFIRMED',
+const slot = (id: string, robot: string, sc: string, a: string, b: string, gait: ScheduleSlot['gait'] = 'start'): ScheduleSlot => ({ id, robot_id: robot, scenario_id: sc, scenario_version: 1, gait, gait_chosen: !!gait, start: T(a), end: T(b), kind: 'CONFIRMED',
   assignment_id: null, memo: '', created_by: 'u', created_at: T('00:00'), run_state: null, run_id: null, run_code: null, confirmed_by: null });
 
 describe('하루 모의 실행', () => {
