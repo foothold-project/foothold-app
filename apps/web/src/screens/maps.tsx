@@ -602,7 +602,7 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
   const LAY: [keyof Layers, string, string][] = [['zones', '구역 (접근 금지 · 감속)', 'var(--bad)'], ['waypoints', '지점', 'var(--accent)'], ['connectors', '연결점 (계단 · 엘리베이터)', 'var(--warn)'], ['edits', '벽 · 지운 선', 'var(--muted)']];
   const who = now && names(now.created_by);
   // 시안 u7_3 (2D) · u7_4 (3D) 층 화면 DOM 그대로. 받은 값만: 점 = point_count, 카메라 = 3DGS 컬러 프레임 수(splat_frames). 서버가 주지 않는 칸(보정 · 값 없는 판)은 「확인 안 됨」
-  const NA = '확인 안 됨', kv: [string, ReactNode][] = v ? [...(v.label ? [['이름', <span key="l" translate="no" data-ver-label>{v.label}</span>] as [string, ReactNode]] : []), ['찍은 날', `${md(v.created_at)} · v${v.number}`], ['만든 방법', howMade(v)], ['넓이', `${meters(v).area} · ${meters(v).wh}`], ['해상도', `${+v.resolution.toFixed(3)} m / 칸`],
+  const NA = '확인 안 됨', kv: [string, ReactNode][] = v ? [...(v.label ? [['이름', <span key="l" translate="no" data-ver-label>{v.label}</span>] as [string, ReactNode]] : []), ['찍은 날', `${md(v.created_at)} · v${v.number}`], ['만든 방법', howMade(v)], ['넓이', `${meters(v).area} · ${meters(v).wh}`], ['해상도', `${+v.resolution.toFixed(2)} m / 칸`],
     ['점', pointsText(v) || NA], ['보정', NA], ['3D 모형', has3D ? '있음' : '만들기 전'], ...(splat ? [['실사 표면', '있음'] as [string, ReactNode]] : []),
     ['카메라', framesText(v) || NA], ...(who ? [['만든 사람', who] as [string, ReactNode]] : [])] : [];
   const flz = byLevel(p.building.floors), lays = v && (!show3 || demo3) && !on3d && !cmp;
