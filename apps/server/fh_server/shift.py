@@ -632,6 +632,7 @@ def log(factory, org_id, code, robot_id, user_id, at, **data):
 
 CHARGE_PCT_PER_H = 43.75  # 시뮬 충전 속도: apps/simagent/vitals.mjs CHARGER 3.5 A / 8 Ah
 CHARGE_STEP = timedelta(minutes=5)
+READY_PCT = 80.0  # 자동 충전을 편성 순찰 칸 앞에서 끊어도 되는 배터리 (순찰 한 번 · 80 분 걷기 넉넉)
 
 
 def charge_minutes(soc):
@@ -662,8 +663,9 @@ def open_charge(factory, org_id, robot_id, soc, at, reason, min_pct=None):
             ScheduleSlot.end_at > at))))
         # 편성 순찰 칸 (CONFIRMED) 을 덮지 않는다 (8830 12/03 K-11: 22:19 자동 충전이 23:59 까지라 편성 충전 뒤
         # 23:42 순찰이 CHARGING 으로 건너뛰어짐). 순찰 시작 기준 (min_pct) 까지 찰 수 있는 첫 순찰 칸 앞에서 끝낸다.
-        # 그보다 이른 칸은 어차피 BATTERY_LOW 로 건너뛰어지므로 막지 않는다.
-        ready = at + timedelta(hours=max(0.0, (min_pct if min_pct is not None else soc) - soc) / CHARGE_PCT_PER_H)
+        # 그보다 이른 칸은 막지 않는다: 덜 찬 채 나갔다 다시 바닥나는 되풀이를 막는 칸 안 규칙 (test_shift_rotation
+        # BATTERY_LOW 뒤 10:40 칸) 을 그대로 두려고, 순찰 한 번을 넉넉히 걷는 READY_PCT 까지 찰 수 있는 칸만 본다.
+        ready = at + timedelta(hours=max(0.0, max(READY_PCT, min_pct or 0) - soc) / CHARGE_PCT_PER_H)
         patrol = db.scalar(select(ScheduleSlot.start_at).where(ScheduleSlot.org_id == org_id,
             ScheduleSlot.robot_id == robot.id, ScheduleSlot.kind == 'CONFIRMED', ScheduleSlot.start_at >= max(ready, at),
             ScheduleSlot.start_at < end).order_by(ScheduleSlot.start_at).limit(1))

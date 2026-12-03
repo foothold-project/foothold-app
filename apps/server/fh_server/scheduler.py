@@ -822,6 +822,11 @@ class Scheduler:
         if run.get('status') != 'PAUSED':
             marks.pop(rid, None)  # going again (or already ended): done
             return
+        # Codex 1203p 반려 3 · 4: 넘어진 몸 (잠금 없이도) 과 대기조에 넘긴 원본 실행은 자동으로 다시 걷지 않는다
+        if ((peer.state.get('robot_info') or {}).get('fallen') is True or peer.state.get('fallen') is True
+                or str(item['run_id']) in rt.__dict__.get('handed_over_runs', set())):
+            marks.pop(rid, None)
+            return
         rt.scheduled_runs[rid] = {'run_id': item['run_id'], 'slot_id': str(item['slot_id']), 'preempt': True}
         at = rt.clock()
         fresh = 0 <= at - peer.state_received_at <= .5

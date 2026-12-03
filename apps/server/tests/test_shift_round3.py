@@ -106,13 +106,13 @@ def test_automatic_charge_ends_before_the_next_patrol_it_can_reach(demo, seeded)
     client, sched, clock = demo
     good = synthetic_assignment(seeded)
     set_robots(seeded, mine=dict(simulation=True, demo=True, shift_crew='DAY'))
-    early, patrol = kst(3, 10, 50), kst(3, 11, 30)
-    add_slot(seeded, good, start=early, minutes=20)      # 25 % → 30 % 는 7 분, 10:50 칸은 닿을 수 있음
+    early, patrol = kst(3, 11, 0), kst(3, 12, 0)
+    add_slot(seeded, good, start=early, minutes=20)      # 11:00 에는 25 % → 39 % 라 덜 참: 그 칸은 막지 않음
     add_slot(seeded, good, start=patrol, minutes=30)
     made = shift.open_charge(sched.factory, seeded['org'], seeded['robots']['mine'], 25.0, kst(3, 10, 40), 'BATTERY_LOW', 60)
     with sched.factory() as db:
         row = db.get(ScheduleSlot, made)
-        assert (row.start_at, row.end_at) == (kst(3, 10, 40), patrol)   # 60 % 는 48 분 뒤 → 10:50 칸은 건너뜀, 11:30 앞에서 끝
+        assert (row.start_at, row.end_at) == (kst(3, 10, 40), patrol)   # 80 % 는 76 분 뒤 → 12:00 칸 앞에서 끝 (다 찰 때까지 열면 12:15)
 
 
 @pytest.mark.parametrize('blocked', ['lease', 'maintenance'])

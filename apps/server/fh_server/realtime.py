@@ -3605,7 +3605,9 @@ class Realtime:
                 # Direct-agent runs are observations, never server-owned RUN leases.
                 # Server reconnection alone must not fabricate a PAUSED transition.
                 self.runs[rid] = persisted
-                if (fresh_reference and peer.simulation and run and run['run_id'] == persisted['run_id']
+                # Codex 1203p 반려 2: 사람이 쥔 조종권 (keep) 을 RUN 으로 덮지 않는다 · 조종권이 비어 있을 때만 다시 잡는다
+                if (fresh_reference and peer.simulation and not keep and r.holder is None and r.transfer is None
+                        and run and run['run_id'] == persisted['run_id']
                         and run['status'] not in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED')
                         and persisted['status'] not in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED')):
                     # 시뮬 · 데모 순찰이 끊겼다 다시 붙음 (12/03 K-14 PAUSE_TIMEOUT): 같은 run 의 RUN 조종권을 같은 0 확인
