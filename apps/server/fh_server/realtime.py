@@ -566,6 +566,16 @@ class Realtime:
         self.starts += 1
         if self.starts > 1:
             return
+        # Codex 1203p 8 차: 복귀 중인 실행 표시 (note_return) 는 메모리라 다시 켜면 DB 의 건너뜀 단계에서 되살린다
+        from .runs import returning_marks
+        try:
+            marks = returning_marks(self.factory, self.settings.org_id)
+        except Exception:
+            log.warning('Returning runs unavailable at start')  # 목록 current_run 은 DB 로 따로 맞다
+        else:
+            held = self.__dict__.setdefault('returning_runs', {})
+            for run, first in marks.items():
+                held[run] = min(first, held.get(run, first))
         # Memory leases require exactly one live authority per organization.
         # This session lock is only a startup guard, never an input-path lock.
         self.owner_connection = self.read_engine.connect()

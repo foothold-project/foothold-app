@@ -12,7 +12,7 @@ from anyio import from_thread
 from fastapi import Query, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 
@@ -912,6 +912,17 @@ def sample_path(factory, org_id, rid, pose, at):
         previous = run.path_actual[-1] if run.path_actual else None
         if previous is None or at.timestamp() - previous['received_s'] >= 1:
             run.path_actual = [*run.path_actual, dict(pose, at=at.isoformat(), received_s=at.timestamp())]
+
+
+def returning_marks(factory, org_id):
+    """끝나지 않은 실행 중 복귀 (OPERATOR_RETURN) 로 넘긴 단계가 있는 것: {run_id: 넘긴 첫 지점}. 서버가 켜질 때
+    Realtime.returning_runs 를 DB 에서 되살린다 (Codex 1203p 8 차: 재시작 뒤 화면 state.run 이 12/12 로 돌아옴)."""
+    with factory() as db:
+        rows = db.execute(select(RunStep.run_id, func.min(RunStep.idx)).join(Run, Run.id == RunStep.run_id)
+            .where(Run.org_id == org_id, Run.status.not_in(TERMINAL), RunStep.status == 'SKIPPED',
+                   RunStep.results['reason'].astext == 'OPERATOR_RETURN')
+            .group_by(RunStep.run_id)).all()
+    return {str(run_id): idx for run_id, idx in rows}
 
 
 def snapshot(factory, org_id, rid, identifier):

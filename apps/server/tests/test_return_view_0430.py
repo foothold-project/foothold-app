@@ -88,3 +88,41 @@ def test_screen_state_run_shows_return_without_waiting_for_the_list(client, seed
         run = realtime.screen_state(rid)['run']
         assert run['returning'] is True and run['progress'] == {'done': 4, 'total': 13}, run
         assert C.ScreenState.model_validate(realtime.screen_state(rid)).run.returning is True  # 계약대로 화면에 간다
+
+
+def test_restarted_server_restores_return_view_from_db(seeded):
+    """Codex 1203p 8 차: 건너뜀 보고가 이미 ACK 된 뒤 API 만 다시 켜면 화면 state.run 이 복귀 표시와 1/12 를 잃고
+    「할 일 12/12」 막대가 돌아왔다. 켜질 때 DB 의 OPERATOR_RETURN 건너뜀 단계에서 되살린다."""
+    import time
+    from fastapi.testclient import TestClient
+    from apps.server.fh_server.api import Settings, create_app
+    from apps.server.fh_server.models import Robot
+    from apps.server.fh_server.security import digest
+    from .test_realtime import hello, state
+    rid = str(seeded['robots']['mine'])
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        row = db.get(Robot, seeded['robots']['mine'])
+        row.agent_token_hash, row.simulation = digest('fake-test-' + rid), True
+        db.commit()
+    engine.dispose()
+    # 재시작 전 (앞 프로세스) 에 기록된 것: 1 지점 끝냄 · 복귀로 11 지점 넘김 · 에이전트 progress 12/12
+    run_id, confirmed = add_run(seeded, synthetic_assignment(seeded),
+        [('DONE', None)] + [('SKIPPED', 'OPERATOR_RETURN')] * 11, {'done': 12, 'total': 12})
+    assert confirmed == (1, True)
+    app = create_app(Settings(seeded['urls']['app'], seeded['org']))  # 다시 켠 서버: 메모리는 비어 있다
+    with TestClient(app, base_url='https://testserver') as client:
+        realtime = client.app.state.realtime
+        with client.websocket_connect('/api/v1/agent/ws', headers={'authorization': 'Bearer fake-test-' + rid}) as ag:
+            ag.send_json(hello())
+            payload = state()
+            payload.update(reported_run=dict(run_id=run_id, status='PAUSED', step=12, progress={'done': 12, 'total': 12},
+                                             wait_reason='LINK_LOST', fail_code=None))
+            ag.send_json(payload)
+            deadline = time.monotonic() + 2
+            while realtime.screen_state(rid)['run'] is None and time.monotonic() < deadline:
+                time.sleep(.02)
+            run = realtime.screen_state(rid)['run']
+            assert run['run_id'] == run_id and run.get('returning') is True, run
+            assert run['progress'] == {'done': 1, 'total': 12}, run
+    app.state.engine.dispose()
