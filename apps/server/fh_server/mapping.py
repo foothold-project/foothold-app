@@ -265,6 +265,9 @@ class Mapping:
                     self.forget_scan(rid, row.id)
                     db.commit()
                     return
+                if msg.status == 'FAILED' and msg.error_code in ('SCAN_LATCHED', 'SCAN_GAIT_FAILED'):
+                    # 시작 확인 (start_ack_at) 을 마친 · 다른 상태의 세션은 늦은 Classic 거절로 바꾸지 않는다 (Codex 3차 2)
+                    return
                 if (msg.command_id is None  # agents before c7bd9eab report with the latest pause/resume frame's id
                         or str(msg.command_id) not in (previous.get('command_id'), previous.get('pause_command_id'))
                         or msg.update_seq is None or msg.update_seq <= previous.get('update_seq', 0)
