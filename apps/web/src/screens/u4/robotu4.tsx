@@ -31,6 +31,7 @@ import { WebRtcCamera } from '../../cameraWebrtc';
 import { ZERO_HOLD_MS } from '../../fleetunlock';
 import { DriveView, FeedNone, KEY as DRIVE_KEY, MEAS_VY, POSE_WAIT_MS, POSTURE_HALTED, SD_NOTE, canDrive, keepDrive, measLine, measLog, postureHalted, refusedText, stopConfirmed, stopLine, tokStick, useServerDrive, type Tok } from '../../serverdrive';
 import { useTuneSettings } from '../../phone';
+import { teleopCaps } from '../../../../contracts/teleop';
 import { GAITS, GAIT_UNKNOWN, NO_GAIT, gaitShown, gaitEntering, GAIT_ENTERING, controlText, gaitKey } from '../../gait';
 import { keyCode } from '../../padkeys';
 import { field } from '../../simdrive';
@@ -1029,7 +1030,8 @@ export const SPEED_MIN = 0.2, SPEED_MAX = 1.5;
 /** 운용 조 값 · 이름(관제 머리 「근무조」 · 「대기조」 와 같은 글) */
 type ShiftGroup = 'ON_DUTY' | 'STANDBY';
 export const SHIFT_PICK: [ShiftGroup, string][] = [['ON_DUTY', '근무조'], ['STANDBY', '대기조']];
-export const SPEED_REAL = '실기는 아직 상한 적용 안 됨';
+// 사용자 말(팀장 12/03 22:30 262 「실기는 아직 상한 적용 안 됨」): 무엇을 따르는지. 값 칸 회색 글 = 지금 적용되는 조직 실기 앞 속도 한도(설정 › 안전)
+export const SPEED_REAL = '실제 로봇은 설정 › 안전의 속도 한도를 따릅니다';
 export const SPEED_ADMIN = '담당자와 총괄만 바꿀 수 있습니다';   // A9: 시뮬 · 데모 담당 운영자도 바꿈(서버 087e97bc)
 /** 「Wi-Fi 바꾸기」 자리 단추를 눌렀을 때 한 줄(기능은 다음 판 · 팀장 12/02 16:38) */
 const LINK_WORD: Record<string, string> = { wifi: 'Wi-Fi 연결', lte: 'LTE 연결', wired: '유선 연결', ethernet: '유선 연결' };
@@ -1042,9 +1044,9 @@ export const SPEED_RANGE = '속도 한도는 0.2 ~ 1.5 m/s 사이로 넣으세�
 /** 마지막 연결 시각 = 시안 m5 꼴 「12/01 20:52」(이 브라우저 시각) · 읽지 못하면 빈 글 */
 export const seenText = (iso: string) => { const d = new Date(iso), t = (n: number) => String(n).padStart(2, '0');
   return Number.isNaN(d.getTime()) ? '' : `${t(d.getMonth() + 1)}/${t(d.getDate())} ${t(d.getHours())}:${t(d.getMinutes())}`; };
-function Settings({ c, r }: { c: Ctx; r: Robot }) {
+function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
   const own = r.owner === c.user.id, admin = c.user.role === 'ORG_ADMIN', may = own || admin;   // 비담당 운영자: 남의 로봇은 보기만(담당 전용 단추 없음 · lead 09:14)
-  const [name, setName] = useState(r.name), [ask, setAsk] = useState<'cut' | 'delete' | null>(null), [wifi, setWifi] = useState(false), [assign, setAssign] = useState(false);
+  const [name, setName] = useState(r.name), [ask, setAsk] = useState<'cut' | 'delete' | 'reset' | null>(null), [wifi, setWifi] = useState(false), [assign, setAssign] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok?: boolean } | null>(null), [busy, setBusy] = useState(false), box = useRef<HTMLDivElement>(null);
   const run = async (f: () => Promise<unknown>, ok: string, fail: (e: unknown) => string = robotFail) => {
     if (busy) return;
@@ -1065,6 +1067,7 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
   /** 운용 조(12/02 · PATCH shift_group): 총괄만(서버 담당 운영자 403). 관제 조 넘기기가 이 값으로 근무조 · 대기조 장을 나눈다 */
   const setShift = (g: ShiftGroup) => { if (g !== r.shiftGroup) run(() => api.saveRobot(r.id, { shift_group: g }, c.cancel), g === 'STANDBY' ? '대기조로 옮겼습니다.' : '근무조로 옮겼습니다.'); };
   const look = useSimLook()(r);
+  const realCap = teleopCaps(useTuneSettings() as Record<string, unknown> | null, false).max_vx;   // 실기 = 조직 실기 앞 속도 한도(로봇마다 바꾸지 않음)
   // 속도 한도(S19): 시뮬 · 총괄만 씀. 실기는 처음부터 잠금(서버 409 SPEED_CAP_REQUIRES_SIMULATION) · 담당 운영자도 잠금(403).
   //   서버가 잠금 까닭으로 거절하면 그 자리에서 잠금. 옛 서버(칸 없음 = undefined)는 「서버에 아직 없음」
   const [speed, setSpeed] = useState(r.maxSpeed == null ? '' : String(r.maxSpeed)), [speedLock, setSpeedLock] = useState('');
@@ -1092,13 +1095,28 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
   const not = '내 담당 로봇만 설정을 바꿀 수 있습니다.';
   // 연결 끊기 · 다시 연결 · 보관 = 서버 ROBOT_WRITE(A9): 담당 운영자 또는 총괄 · 시뮬 · 데모 · 실기 같음. 막히면 서버 403 · 409 쉬운 글(robotFail)
   const link = may, del = may;
-  const can = (k: 'cut' | 'delete') => (k === 'cut' ? link : del), cant = (_k: 'cut' | 'delete') => not;
-  const press = (k: 'cut' | 'delete') => (can(k) ? !busy && setAsk(k) : why(cant(k)));
+  const can = (k: 'cut' | 'delete' | 'reset') => (k === 'cut' ? link : k === 'delete' ? del : may), cant = (_k: 'cut' | 'delete' | 'reset') => not;
+  const press = (k: 'cut' | 'delete' | 'reset') => (can(k) ? !busy && setAsk(k) : why(cant(k)));
+  // 「기본값으로 되돌리기」(팀장 12/02 16:38 설정 · 로봇 · 안전과 같은 단추 · 같은 자리 = 머리 줄 오른쪽): 이 로봇의 운용 값만(기본 걷기 모드 → START · 속도 한도 → 기본).
+  //  이름 · 담당 · 운용 조 · 충전 자리 · 연결은 그대로. 실기 속도 한도는 조직 한도라 여기서 바꾸지 않음. 되돌리기 전에 바뀌는 값을 한 줄로 묻는다
+  const gaitName = (g: GaitName | null | undefined) => GAITS.find((x) => x.g === (g ?? 'start'))?.name ?? 'START';
+  const resetGait = r.defaultGait !== undefined && r.defaultGait !== null && r.defaultGait !== 'start';
+  const resetSpeed = !speedWhy && speedNow != null;
+  const resetList = [resetGait && `기본 걷기 모드 ${gaitName(r.defaultGait)} → START`, resetSpeed && `속도 한도 ${speedNow} m/s → 기본`].filter(Boolean).join(' · ');
+  const resetAll = () => run(async () => {
+    const patch: { default_gait?: null; max_speed_mps?: null } = {};
+    if (resetGait) patch.default_gait = null;
+    if (resetSpeed) patch.max_speed_mps = null;
+    if (!Object.keys(patch).length) return;
+    const x = await api.saveRobot(r.id, patch, c.cancel);
+    if (resetSpeed) { setSpeedNow(x?.max_speed_mps ?? null); setSpeed(''); }
+  }, resetList ? '기본값으로 되돌렸습니다.' : '지금 값이 모두 기본값입니다.', speedFail);
   // 확인 줄이 열린 사이 목록 새로 고침으로 담당 · 권한이 바뀌면 확인을 닫고 까닭(Codex 0b3264b4 P2 #3) · 보낼 때도 다시 본다
   const askOk = !ask || can(ask);
   useEffect(() => { if (ask && !askOk) { setAsk(null); why(cant(ask)); } }, [ask, askOk]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const send = (k: 'cut' | 'delete') => {
+  const send = (k: 'cut' | 'delete' | 'reset') => {
     if (!can(k)) { setAsk(null); return why(cant(k)); }
+    if (k === 'reset') return resetAll();
     return k === 'cut' ? run(() => api.disconnectRobot(r.id, c.cancel), '연결을 끊었습니다. 연결 키를 폐기했습니다.') : run(() => api.deleteRobot(r.id, c.cancel), archivedText(r.name), delFail);
   };
   // 담당 바꾸기는 총괄만(A9 · 서버 PATCH owner_user_id 403 · 후보 목록도 총괄만). 운영자 화면에는 「담당자 바꾸기」 · 「담당 넘기기」 가 없다
@@ -1113,13 +1131,16 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
   const world = fp ? `${fp.building.name} ${floorName(fp.floor.name)}` : '';
   // 실기(B2.3 · 시안 m5): 망 이름 = 서버 last_ssid · 판 = agent_version · 마지막 연결 = agent_seen_at. 값이 없으면 칸은 두고 회색 상태 글(「없음」 글 없음)
   const real = kind === 'real', ssid = real ? r.lastSsid ?? null : null, wifiName = ssid ?? linkName;
-  const wifiWait = r.unknown === 'summary' ? '확인 안 됨' : real && !live && !r.status && !r.agentSeenAt ? '연결 전' : '연결 방식 받기 전';
+  // 망 이름을 못 받았을 때(팀장 12/03 22:30 262 「연결 방식 받기 전」 못 알아들음): 연결 여부만 사람 말로. 아래 작은 글이 「지금 연결됨」 을 또 말하지 않게
+  const wifiWait = r.unknown === 'summary' ? '확인 안 됨' : real && !live && !r.status && !r.agentSeenAt ? '연결 전' : live ? '연결됨' : '연결 안 됨';
   // 로봇 프로그램 줄(mai 12/03): 실기 · 데모 · 시뮬 한 꼴 = 「판 X」 + 마지막 연결 시각(시뮬은 시뮬 서버 쪽 에이전트 판). 「켜짐」 글 없음
   const ver = r.agentVersion ?? null, seen = r.agentSeenAt ? seenText(r.agentSeenAt) : '';
   const verWait = r.unknown === 'summary' ? '확인 안 됨' : live || r.status || r.agentSeenAt ? '판 받기 전' : '연결 전';
   // 한 줄 = 이름 | 값 · 줄마다 아래 선(시안 B2 m5 · m6 .kv 꼴 · 상세 칸과 같은 선 · 점검표 B2.3 · S05). more = 같은 줄 값 칸 아래(담당 넘기기 목록)
   const row = (t: string, v: ReactNode, more?: ReactNode) => <div className="srow" data-u4-row={t}><span className="slab">{t}</span>{v}{more}</div>;
   return <div ref={box} role="group" aria-label={own ? '내 로봇 관리' : '로봇 설정'} {...(own ? { 'data-manage': '' } : {})} data-u4-settings data-u4-kind={kind}>
+    {head && <div className="row u4-check-tools" style={{ padding: '0 0 16px' }}>{head}
+      {may && <button type="button" className="btns sb u9-reset" style={{ marginLeft: 'auto', height: '40px', padding: '0 16px', fontSize: '13.5px' }} aria-expanded={ask === 'reset'} onClick={() => press('reset')} data-u4-reset>기본값으로 되돌리기</button>}</div>}
     <div className="sgrp" data-u4-group="info">정보</div>
     <div className="mrow">
       {row('이름', may ? <input className="fld" style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: 'inherit', width: '100%', boxSizing: 'border-box' }} name="name" maxLength={128} aria-label="로봇 이름"
@@ -1147,7 +1168,7 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
       {/* 속도 한도(mai 12/03): 시뮬 · 실기 같은 입력칸. 못 바꾸면(실기 · 권한) 같은 칸을 회색 잠금 + 까닭 한 줄(숨기지 않음) */}
       {row('속도 한도', r.maxSpeed === undefined ? <div className="fld mu2" data-u4-limit data-a23="speedcap">기본값</div>
         : <div className="sspd"><input className={speedWhy ? 'fld mu2' : 'fld'} style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: speedWhy ? undefined : 'inherit', width: '180px', boxSizing: 'border-box' }} type="number" inputMode="decimal"
-          min={SPEED_MIN} max={SPEED_MAX} step={0.1} placeholder="기본" aria-label="속도 한도 m/s(비우면 기본)" value={speedWhy ? (r.maxSpeed == null ? '' : String(r.maxSpeed)) : speed}
+          min={SPEED_MIN} max={SPEED_MAX} step={0.1} placeholder={r.sim ? '기본' : `${realCap.toFixed(1)} m/s`} aria-label="속도 한도 m/s(비우면 기본)" value={speedWhy ? (r.maxSpeed == null ? '' : String(r.maxSpeed)) : speed}
           disabled={busy || !!speedWhy} aria-disabled={speedWhy ? true : undefined} title={speedWhy || undefined}
           onChange={(e) => setSpeed(e.target.value)} onBlur={(e) => saveSpeed(e.currentTarget)} onKeyDown={(e) => { if (e.key === 'Enter') saveSpeed(e.currentTarget); }} data-u4-limit data-a23="speedcap" />
           {speedWhy ? <span className="mu2" style={{ fontSize: '13px' }} data-u4-limit-why>{speedWhy}</span>
@@ -1159,7 +1180,7 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
     <div className="mrow">
       {simLook ? row('시뮬 세계', <b className="sval" data-u4-world>{world || (loc ? '지도 모름' : '위치 없음')}<small>시뮬 서버</small></b>)
         : row('현장 Wi-Fi', <div className="sline"><b className={wifiName ? 'sval' : 'sval mu2'} translate={ssid ? 'no' : undefined} data-u4-wifi={wifiName ? '' : 'wait'}>{wifiName ?? wifiWait}
-          <small>{ssid && !live ? '마지막으로 붙은 망 · 지금 연결 안 됨' : live ? '지금 연결됨' : '지금 연결 안 됨'}</small></b>
+          <small>{ssid && !live ? '마지막으로 붙은 망 · 지금 연결 안 됨' : wifiName ? (live ? '지금 연결됨' : '지금 연결 안 됨') : '망 이름은 로봇이 보내면 보입니다'}</small></b>
           {/* 「Wi-Fi 바꾸기」(팀장 16:38 · 조정 17:10): 실기 로봇 추가 Wi-Fi 시안 4차와 같은 QR 흐름(wifichange.tsx). 담당 · 총괄만 */}
           <button type="button" className="btns" style={{ height: '40px', padding: '0 16px', fontSize: '13.5px', whiteSpace: 'nowrap' }} aria-disabled={!may || undefined} title={may ? undefined : not}
             onClick={() => (may ? (setMsg(null), setWifi(true)) : why(not))} data-u4-wifi-change>Wi-Fi 바꾸기</button></div>)}
@@ -1183,10 +1204,10 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
     {r.sim && r.disconnectedAt && <div className="fld" style={{ marginTop: '10px', justifyContent: 'center', height: '50px' }} role="button" tabIndex={0} aria-disabled={!link || busy || undefined}
       onClick={() => (link ? !busy && run(() => api.reconnectRobot(r.id, c.cancel), '다시 연결했습니다.') : why(not))} data-u4-reconnect>다시 연결</div>}</>}
     {ask && askOk && <div className="fh-row" role="group" aria-label="확인" style={{ marginTop: '12px' }}>
-      <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{ask === 'cut'
+      <span style={{ minWidth: 0, overflowWrap: 'anywhere' }} data-u4-ask={ask}>{ask === 'reset' ? (resetList ? `기본값으로 되돌릴까요? 바뀌는 값: ${resetList}` : '지금 값이 모두 기본값입니다.') : ask === 'cut'
         ? `${r.name} 연결을 끊을까요? 연결 키가 폐기되고 진행 중인 조종은 정지·잠금됩니다. 다시 쓰려면 로봇 추가에서 다시 연결합니다.`
         : `${r.name} 로봇을 보관합니다 · 기록은 남습니다${r.sim ? ' · 시뮬 몸도 내려갑니다' : ''}`}</span>
-      <button type="button" className="btn bad" onClick={() => send(ask)}>{ask === 'cut' ? '연결 끊기' : '보관'}</button>
+      {(ask !== 'reset' || resetList) && <button type="button" className={ask === 'reset' ? 'btn' : 'btn bad'} onClick={() => send(ask)} data-u4-ask-go>{ask === 'cut' ? '연결 끊기' : ask === 'reset' ? '되돌리기' : '보관'}</button>}
       <button type="button" className="btn" onClick={() => setAsk(null)}>취소</button></div>}
     {msg && <p className={`fh-msg${msg.ok ? ' ok' : ''}`} role={msg.ok ? 'status' : 'alert'} style={{ marginTop: '10px' }}>{msg.text}</p>}
   </div>;
@@ -1215,11 +1236,11 @@ export function checkLooks(list: SeqLine[], i: number | null): CheckLook[] {
 
 /** 점검(시안 u4_4 · 팀장 12/02 16:38 B2): 순서 점검 일곱 줄을 위에서부터 한 줄씩 재고, 처음 막힌 줄에서 멈춰 그 아래에 까닭과 할 일(proto u2_4 결).
  *  시뮬 · 데모 · 실제가 같은 줄 · 같은 자리(데모 = 실제). 시뮬이 재지 않는 Wi-Fi 만 같은 자리 회색. 「점검 하기」 = 목록 다시 받기 + 위에서부터 다시 잼(로봇 명령 없음) */
-function Check({ c, r, meas }: { c: Ctx; r: Robot; meas?: ReactNode }) {
+function Check({ c, r, meas }: { c: Ctx; r: Robot; meas?: NonNullable<D['measure']> | null }) {
   useRt();
   const mineOrAdmin = r.owner === c.user.id || c.user.role === 'ORG_ADMIN';
   const list = seqLines(r, rt.link().at === 'open', rt.get(r.id).state, useSimLook()(r));
-  const [sub, setSub] = useState<'list' | 'detail'>('list');
+  const [sub, setSub] = useState<'list' | 'detail' | 'meas'>('list');
   const [run, setRun] = useState<{ at: string; i: number | null }>(() => ({ at: hhmm(), i: null }));
   const stopAt = list.findIndex((x) => x.state === 'blocked');
   useEffect(() => {
@@ -1233,9 +1254,10 @@ function Check({ c, r, meas }: { c: Ctx; r: Robot; meas?: ReactNode }) {
     <div className="row u4-check-tools" style={{ padding: '0 18px 12px' }}><span className="ttl">순서 점검</span>
       {/* 팀장 12/02 14:30 A1: 「순서 점검 | 상세」 · 「설정 열기」 가운데 「상세」 만. 제목이 이미 「순서 점검」 이라 같은 칸 꼴 한 칸 = 상세 켜고 끄기 */}
       <div className="seg2 chksub" role="group" aria-label="점검 보기"><button type="button" className={sub === 'detail' ? 'on' : ''} aria-pressed={sub === 'detail'} data-u4-sub="detail" onClick={() => setSub(sub === 'detail' ? 'list' : 'detail')}>상세</button></div>
-      {meas}{/* 측정은 「상세」 옆(팀장 20:03 · 15) */}
+      {/* 측정은 「상세」 옆(팀장 20:03 · 15). 누르면 표 위에 뜨는 판이 아니라 상세처럼 이 칸 안 보기로 바뀜(팀장 12/03 22:30 261 「vy 단추 판이 표를 덮음」) */}
+      {meas && <span className="meas" data-u4-measure data-open={sub === 'meas' || undefined}><button type="button" className="btn" aria-expanded={sub === 'meas'} onClick={() => setSub(sub === 'meas' ? 'list' : 'meas')} data-u4-meas-open>측정</button></span>}
       <span className="mu2" style={{ fontSize: '13px', marginLeft: 'auto' }} role="status" data-u4-check-head>{mineOrAdmin ? checkHead(list, run.at, run.i) : ''}</span></div>
-    {sub === 'detail' ? <Detail key={r.id} c={c} r={r} /> : !mineOrAdmin ? <p className="mu" style={{ padding: '0 18px' }} data-u4-check-none>내 담당 로봇만 점검할 수 있습니다 · 이 로봇은 요약만 보입니다.</p>
+    {sub === 'meas' && meas ? <Measure m={meas} /> : sub === 'detail' ? <Detail key={r.id} c={c} r={r} /> : !mineOrAdmin ? <p className="mu" style={{ padding: '0 18px' }} data-u4-check-none>내 담당 로봇만 점검할 수 있습니다 · 이 로봇은 요약만 보입니다.</p>
       : <div data-readycheck-list>{list.map((x, k) => { const lk = looks[k], shown = lk !== 'wait' && lk !== 'run';
         return <Fragment key={x.key}><div className={`r ${lk}`} data-check={x.key} data-state={shown ? x.state : lk} title={shown ? x.why : undefined}>
           <span style={{ color: CHECK_TONE[lk] }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '20px', height: '20px' }}>{CHECK_IC[lk]}</svg></span>{x.name}
@@ -1246,24 +1268,22 @@ function Check({ c, r, meas }: { c: Ctx; r: Robot; meas?: ReactNode }) {
       {run.i != null && <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}>{CHECK_IC.run}</svg>}{run.i != null ? '점검 중' : '점검 하기'}</button>
   </div>;
 }
-/** 고정 속도 측정(조정 18:36 · 총괄만): 점검 칸 머리 「측정」 단추 → 아래 칸(vy 단추 넷 · 마지막 한 줄 · 「JSON 받기」 = 이 탭 메모리의 마지막 20 개) */
+/** 고정 속도 측정(조정 18:36 · 총괄만): 점검 칸 머리 「측정」 → 이 칸 안 보기(상세와 같은 자리 · 표를 덮지 않음). 옆 속도 단추 넷 · 마지막 한 줄 · 「JSON 받기」 = 이 탭 메모리의 마지막 20 개 */
+export const MEAS_HOW = '정한 옆 속도로 10 초 동안 걷게 하고 보낸 명령 수를 남깁니다.';
 function Measure({ m }: { m: NonNullable<D['measure']> }) {
-  const [open, setOpen] = useState(false);
   const save = () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(measLog(), null, 2)], { type: 'application/json' }));
     const a = document.createElement('a'); a.href = url; a.download = `measure-${Date.now()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 0);
   };
-  return <span className="meas" data-u4-measure data-open={open || undefined}>
-    <button type="button" className="btn" aria-expanded={open} onClick={() => setOpen(!open)} data-u4-meas-open>측정</button>
-    {open && <div className="g dk measpop" role="group" aria-label="측정">
-    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+  const whys = [...new Set(MEAS_VY.map((v) => m.why(v)).filter(Boolean))];
+  return <section className="measpane" role="group" aria-label="측정" data-u4-meas-pane>
+    <div className="kv"><span>옆 속도</span><span className="v">
       {MEAS_VY.map((v) => { const why = m.why(v); return <button key={v} type="button" className="btn" disabled={!!why || (!!m.now && m.now.end == null)} title={why || undefined} onClick={() => m.start(v)} data-u4-meas={v}>vy {v > 0 ? '+' : '−'}{Math.abs(v).toFixed(2)}</button>; })}
-      <button type="button" className="btn" onClick={save} data-u4-meas-json>JSON 받기</button>
-    </div>
-    {MEAS_VY.some((v) => m.why(v)) && <div className="mu2" style={{ marginTop: '6px' }} data-u4-meas-why>{[...new Set(MEAS_VY.map((v) => m.why(v)).filter(Boolean))].join(' · ')}</div>}
-    {m.now && <div className="mono" style={{ marginTop: '6px' }} role="status" data-u4-meas-line>{measLine(m.now)}</div>}
-    </div>}
-  </span>;
+    </span></div>
+    <div className="kv"><span>마지막 측정</span><span className="v">{m.now ? <span className="mono" role="status" data-u4-meas-line>{measLine(m.now)}</span> : <span className="mu2">아직 없음</span>}</span></div>
+    <div className="kv"><span>기록</span><span className="v"><button type="button" className="btn" onClick={save} data-u4-meas-json>JSON 받기</button><small>이 창에서 잰 마지막 20 개</small></span></div>
+    <p className="chkwhy" data-u4-meas-how>{whys.length ? <span data-u4-meas-why>{whys.join(' · ')}</span> : MEAS_HOW}</p>
+  </section>;
 }
 function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: boolean; see?: boolean; o: Look }) {
   const { l, s, mine } = d;
@@ -1977,9 +1997,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         <span className="mu2 jnote" data-u4-jointnote={pose ? 'q' : down ? 'posture' : moving ? 'walk' : 'none'}>{pose ? '' : down ? (pad === 'charge' ? '관절값이 없어 충전 자세(엎드림)로 그림' : '관절값이 없어 자세 값(엎드림)으로 그림') : moving ? '관절값이 없어 걷는 속도로 걷기 꼴을 그림' : ''}</span></div>}</div>
     {tab === 'settings' ? <div className="right" data-u4-can={can || undefined}>{/* 로봇 설정도 점검처럼 오른쪽 칸(팀장 20:03 · 16) · 창(팝업) 아님 */}
       <div className="pane2 set" role="region" aria-label="로봇 설정" data-u4-tab="settings">
-        <div className="row u4-check-tools" style={{ padding: '0 0 16px' }}><span className="ttl" style={{ display: 'inline-flex', alignItems: 'center' }}><span translate="no">{r.name}</span>&nbsp;로봇 설정{kindTag}</span></div>{/* 「점검으로 돌아가기」 는 위 탭(점검)과 같은 일이라 뺌(시안 u4_5 · W98) */}
-        <Settings c={c} r={r} /></div></div>
-      : tab === 'check' ? <div className="right" data-u4-can={can || undefined}><Check key={r.id} c={c} r={r} meas={c.user.role === 'ORG_ADMIN' && can && d.measure ? <Measure m={d.measure} /> : null} /></div>
+        {/* 「점검으로 돌아가기」 는 위 탭(점검)과 같은 일이라 뺌(시안 u4_5 · W98). 머리 줄은 Settings 가 그림(오른쪽 「기본값으로 되돌리기」) */}
+        <Settings c={c} r={r} head={<span className="ttl" style={{ display: 'inline-flex', alignItems: 'center' }}><span translate="no">{r.name}</span>&nbsp;로봇 설정{kindTag}</span>} /></div></div>
+      : tab === 'check' ? <div className="right" data-u4-can={can || undefined}><Check key={r.id} c={c} r={r} meas={c.user.role === 'ORG_ADMIN' && can && d.measure ? d.measure : null} /></div>
       : <div className="right" data-u4-can={can || undefined} {...(zoom ? { 'data-u4-zoom': '' } : {})}><div className="views" ref={viewsEl} aria-label="로봇 보기" onDoubleClick={zoomDbl} title={zoom ? undefined : '더블클릭하면 크게 봅니다'}>
       {/* 큰 보기 왼쪽 위: 돌아가기 · 보기 고르기 줄 아래에 어떤 로봇인지(이름 · 종류 · 팀장 11/30 00:53) */}
       {zoom && <div className="g dk zback" role="button" tabIndex={0} data-u4-zback onClick={() => flip(false)} onKeyDown={(e) => { if (e.key === 'Enter') flip(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg>돌아가기<small>Esc</small></div>}

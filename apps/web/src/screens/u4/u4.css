@@ -340,7 +340,8 @@
 /* 측정(총괄 · 팀장 20:03 · 15): 점검 칸 머리 「순서 점검 · 상세」 옆 단추 · 누르면 그 아래 칸 */
 .u4 .chk .meas{position:relative;display:inline-flex}
 .u4 .chk .meas>.btn{height:34px;padding:0 14px;font-size:13px}
-.u4 .chk .measpop{position:absolute;left:0;top:calc(100% + 6px);z-index:6;width:340px;padding:10px 12px;border-radius:12px;font-size:12.5px}
+.u4 .chk .measpane .btn{height:34px;padding:0 12px;font-size:13px}
+.u4 .chk .measpane .chkwhy{margin:12px 18px 0;color:var(--mu2);font-size:13.5px}
 /* 점검 「상세」 최근 사건은 접지 않고 바로(팀장 20:03 · 15) */
 .u4 .chk .u4-events .hs-code{font-size:11.5px;color:var(--mu2)}
 /* 로봇 설정 오른쪽 칸(팀장 20:03 · 16): 점검 칸과 같은 자리 · 길면 칸 안 스크롤 */
@@ -686,10 +687,10 @@
 @keyframes u4spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.u4 .u4-spin{animation:none}}
 /* B2 상세: 이름 | 값(사람이 읽는 말) + 작은 숫자 */
-.u4 .chk [data-u4-detail] .kv{display:flex;align-items:center;gap:14px;min-height:52px;padding:0 18px;border-bottom:1px solid var(--line);font-size:15px;font-weight:700}
-.u4 .chk [data-u4-detail] .kv>span:first-child{flex:none;width:150px;color:var(--mu);font-weight:600}
-.u4 .chk [data-u4-detail] .kv .v{flex:1;min-width:0;display:flex;align-items:center;gap:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.u4 .chk [data-u4-detail] .kv .v small{font-size:13px;font-weight:600;color:var(--mu2);overflow:hidden;text-overflow:ellipsis}
+.u4 .chk [data-u4-detail] .kv,.u4 .chk .measpane .kv{display:flex;align-items:center;gap:14px;min-height:52px;padding:0 18px;border-bottom:1px solid var(--line);font-size:15px;font-weight:700}
+.u4 .chk [data-u4-detail] .kv>span:first-child,.u4 .chk .measpane .kv>span:first-child{flex:none;width:150px;color:var(--mu);font-weight:600}
+.u4 .chk [data-u4-detail] .kv .v,.u4 .chk .measpane .kv .v{flex:1;min-width:0;display:flex;align-items:center;gap:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.u4 .chk [data-u4-detail] .kv .v small,.u4 .chk .measpane .kv .v small{font-size:13px;font-weight:600;color:var(--mu2);overflow:hidden;text-overflow:ellipsis}
 /* B2 로봇 설정: 정보 · 운용 · 연결 · 관리 네 묶음(한 화면 · 스크롤 0) */
 .u4 .set .sgrp{font-size:13px;font-weight:700;color:var(--mu2);margin:20px 0 0}
 .u4 .set .sgrp:first-child{margin-top:4px}
