@@ -288,14 +288,24 @@ int main() {
         require(dry.policy.fed.back().map_off && dry.runner.phase() == Phase::policy,
                 "over 1 s without depth: map_off, policy keeps running (no sit)");
         require(dry.robot.calls == 0 && dry.robot.writes == 0, "auto map dry-run touched the robot");
+        require((dry.events.whys == std::vector<std::string>{"session_start", "depth_filled", "depth_lost"}),
+                "over 1 s without depth records depth_lost once");
         dry.depth = &frame;
         for (int i = 0; i < 1000; ++i) { report(true, DepthLink::usb2); dry.tick(); }
-        require(dry.policy.fed.back().map_off, "usb2 keeps map_off");
-        require(dry.events.last_map == MapMode::off, "the sample records map_off while usb2 holds it off");
-        require((dry.events.whys == std::vector<std::string>{"session_start", "depth_filled", "depth_lost"}),
-                "over 1 s without depth records depth_lost once; usb2 holding off adds no reason");
+        require(!dry.policy.fed.back().map_off && dry.events.last_map == MapMode::reconstruction,
+                "usb2 depth switches map_on (팀장 12/04 02:42)");
+        dry.depth = nullptr;
+        for (int i = 0; i < 210; ++i) { report(false, DepthLink::usb2); dry.tick(); }
+        require(dry.policy.fed.back().map_off && dry.runner.phase() == Phase::policy, "usb2 stall drops to map_off");
+        dry.depth = &frame;
+        for (int i = 0; i < 1000; ++i) { report(true, DepthLink::usb2); dry.tick(); }
+        require(!dry.policy.fed.back().map_off, "usb2 depth back: map_on again");
+        require((dry.events.whys == std::vector<std::string>{"session_start", "depth_filled", "depth_lost",
+                                                              "depth_filled_usb2", "depth_lost", "depth_filled_usb2"}),
+                "usb2 switches are recorded as depth_filled_usb2");
+        for (int i = 0; i < 1000; ++i) { report(false, DepthLink::usb3, true); dry.tick(); }
+        require(!dry.policy.fed.back().map_off, "narrow hold keeps the current map (on, even without depth)");
         for (int i = 0; i < 1000; ++i) { report(true, DepthLink::usb3, true); dry.tick(); }
-        require(dry.policy.fed.back().map_off, "narrow hold keeps the current map");
         const auto status = dry.runner.map_status(dry.time);
         require(status.automatic && status.hold && status.link == DepthLink::usb3 && status.filled_s > 3,
                 "map status for the app");
