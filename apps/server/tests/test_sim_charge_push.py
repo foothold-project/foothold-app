@@ -97,3 +97,26 @@ def test_a_longer_slot_resends_with_the_new_deadline(demo, seeded):
         run_ticks(client, sched, agent, 3)
         assert charges(agent) == [True, True]
         assert datetime.fromisoformat(untils(agent)[1].replace('Z', '+00:00')) == T0 + timedelta(minutes=35)
+
+
+def test_battery_swap_slot_waits_for_the_patrol_running_into_it(demo, seeded):
+    """8830 12/03 K-12: 21:35 순찰이 늦어져 22:01 충전 칸에 걸쳤다. 칸 시작에 충전 ON 이 나가 시뮬 몸이 엎드리고
+    (정책 멈춤) 22:08 NAV_TIMEOUT 으로 끝났다. 순찰이 끝날 때까지 칸 충전을 켜지 않고, 끝난 뒤 켠다."""
+    from .test_run_relay import synthetic_assignment
+    from .test_run_scheduler import slot_row
+    client, sched, clock = demo
+    set_demo(seeded, True)
+    patrol = add_slot(seeded, synthetic_assignment(seeded), start=T0 + timedelta(minutes=2), minutes=20)
+    add_slot(seeded, kind='BATTERY_SWAP', start=T0 + timedelta(minutes=25), minutes=30)
+    with agent_ws(client, seeded) as ws:
+        ws.send_json(hello())
+        agent = FakeAgent(ws)
+        agent.pump()
+        clock[0] = T0 + timedelta(minutes=2, seconds=1)
+        assert run_ticks(client, sched, agent, 40, until=lambda: slot_row(seeded, patrol)['state'] == 'STARTED')
+        clock[0] = T0 + timedelta(minutes=26)  # 순찰 칸은 끝났지만 몸은 아직 걷는다 (MOVING)
+        run_ticks(client, sched, agent, 5)
+        assert True not in charges(agent)
+        agent.run = {**agent.run, 'status': 'COMPLETED', 'progress': {'done': 1, 'total': 1}}
+        assert run_ticks(client, sched, agent, 20, until=lambda: True in charges(agent))
+        assert datetime.fromisoformat(untils(agent)[-1].replace('Z', '+00:00')) == T0 + timedelta(minutes=55)

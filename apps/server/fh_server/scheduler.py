@@ -448,6 +448,12 @@ class Scheduler:
                 self.charge_held.discard(rid)
             elif starting and on_now:
                 self.charge_held.add(rid)
+            # 순찰 중 (끝나지 않은 실행) · 시작 중인 몸에는 일정 칸 (BATTERY_SWAP) 충전도 켜지 않는다: 켜면 시뮬 몸이
+            # 엎드려 정책이 멈추고 순찰이 NAV_TIMEOUT 으로 끝난다 (8830 12/03 K-12 22:01 충전 칸 · 22:08 실패).
+            # 실행이 끝나면 (watch 가 scheduled_runs 를 비움 · 보고가 끝 상태) 다음 틱에 남은 칸으로 켠다.
+            run = (peer.state.get('reported_run') or {}).get('status')
+            if starting or (run is not None and run not in ACTIVE_RUN_DONE):
+                until = None
             if until is None and poses and at is not None and not starting:  # 일정 칸이 없으면 충전 자리에 닿았는지 (mai 11/30)
                 state = {**peer.state, 'location': shift.site_location(self.rt, rid, peer.state.get('location'))}
                 until = pose_charge(state, poses.get(rid), at, charging_now=on_now or rid in self.charge_held)
