@@ -1160,6 +1160,30 @@
       "description": "폐기된 사람 현장 승인 호환 필드. 항상 null이며 자동 연결 관문은 server_drive_allowed를 쓴다.",
       "title": "Field Approval Expires At"
     },
+    "field_gate_reason": {
+      "anyOf": [
+        {
+          "enum": [
+            "BODY_LINK",
+            "IDENTITY",
+            "APPROVAL_OFF",
+            "APPROVAL_EXPIRED",
+            "APPROVAL_PENDING",
+            "PREFLIGHT",
+            "NIC",
+            "SESSION",
+            "OTHER"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "ScreenState.field_gate_reason 과 같은 값 (server_drive_blocked 의 FIELD_GATE_CLOSED 까닭). 표시 전용.",
+      "title": "Field Gate Reason"
+    },
     "id": {
       "format": "uuid",
       "title": "Id",

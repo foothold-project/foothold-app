@@ -333,6 +333,10 @@ export interface AgentState {
   latch_cause?: string | null;
   safety_reason?: "OUTPUT_STALLED" | null;
   field_gate?: "OPEN" | "CLOSED" | null;
+  /** 현장 관문이 닫힌 지금 까닭 이름 (보고만). 열렸거나 옛 에이전트면 없음. */
+  field_gate_cause?: string | null;
+  /** Go2 본체 상태 (lowstate) 를 마지막으로 받은 뒤 지난 초 (보고만). 한 번도 못 받았거나 옛 에이전트면 없음. */
+  body_age_s?: number | null;
   unlock_refused?: UnlockRefused | null;
   stop_gen: number;
   stop_ref: number;
@@ -3358,6 +3362,10 @@ export interface PhoneState {
   latch_cause?: string | null;
   safety_reason?: "OUTPUT_STALLED" | null;
   field_gate?: "OPEN" | "CLOSED" | null;
+  /** 현장 관문이 닫힌 지금 까닭 이름 (보고만). 열렸거나 옛 에이전트면 없음. */
+  field_gate_cause?: string | null;
+  /** Go2 본체 상태 (lowstate) 를 마지막으로 받은 뒤 지난 초 (보고만). 한 번도 못 받았거나 옛 에이전트면 없음. */
+  body_age_s?: number | null;
   unlock_refused?: UnlockRefused | null;
   stop_gen: number;
   stop_ref: number;
@@ -3654,6 +3662,8 @@ export interface RobotSummary {
   status_since?: string | null;
   /** 정지 잠금을 처음 건 까닭(에이전트 latch_cause 를 서버가 고정 목록으로 바꾼 값). 모르는 이름은 OTHER. 잠기지 않았거나 옛 에이전트·state가 신선하지 않거나 가려지면 null. 표시 전용. */
   latch_reason?: "BOOT" | "USER_STOP" | "FALL" | "LINK_LOST" | "DEVICE_FAULT" | "POLICY" | "LEASE_END" | "OTHER" | null;
+  /** ScreenState.field_gate_reason 과 같은 값 (server_drive_blocked 의 FIELD_GATE_CLOSED 까닭). 표시 전용. */
+  field_gate_reason?: "BODY_LINK" | "IDENTITY" | "APPROVAL_OFF" | "APPROVAL_EXPIRED" | "APPROVAL_PENDING" | "PREFLIGHT" | "NIC" | "SESSION" | "OTHER" | null;
   state_stale?: boolean | null;
   controller?: Person | null;
   controller_device?: string | null;
@@ -4189,6 +4199,10 @@ export interface ScreenState {
   latch_reason?: "BOOT" | "USER_STOP" | "FALL" | "LINK_LOST" | "DEVICE_FAULT" | "POLICY" | "LEASE_END" | "OTHER" | null;
   /** CLOSED면 앱 정지가 로봇에 가지 않는다. latched에 applied 0만으로 정지 출력을 뜻하지 않는다. 옛 에이전트는 null. */
   field_gate?: "OPEN" | "CLOSED" | null;
+  /** field_gate 가 CLOSED 일 때 닫힌 까닭 묶음 (에이전트 field_gate_cause 를 서버가 바꾼 값). 열림 · 상태 없음 · 까닭을 보내지 않는 옛 에이전트는 null (화면은 중립 문구). 표시 전용. */
+  field_gate_reason?: "BODY_LINK" | "IDENTITY" | "APPROVAL_OFF" | "APPROVAL_EXPIRED" | "APPROVAL_PENDING" | "PREFLIGHT" | "NIC" | "SESSION" | "OTHER" | null;
+  /** Go2 본체 상태를 마지막으로 받은 뒤 지난 초 (에이전트 보고 + 서버가 받은 뒤 지난 시간). 상태 없음 · 옛 에이전트 · 본체 상태를 한 번도 못 받음은 null. 표시 전용 (「본체 상태 없음 N 초」). */
+  body_age_s?: number | null;
   /** 에이전트가 서버의 마지막 STOP(stop_ref)을 적용했다고 보고하면 true. 관문 닫힘 등 다른 잠금이면 false. 상태 없음·오래됨·이 로봇에 보낸 STOP 없음·latched 가 true 가 아님(풀린 뒤)은 null. 사람 STOP 확인은 이 값이 true일 때만. */
   stop_applied?: boolean | null;
   unlock_refused?: UnlockRefused | null;

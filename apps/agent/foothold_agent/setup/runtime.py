@@ -32,6 +32,8 @@ from .storage import valid_serial
 
 # 출력을 거두는 원인 중 링크 쪽 (끊김 · 소켓 닫힘 · 연결 바뀜): 정지는 Move(0) 만, StopMove 없음 (mai 12/01 03:30)
 LINK_STOP_CAUSES = frozenset({'link_lost', 'transport_closed', 'connection_changed'})
+# 본체가 말은 하지만 다른 기체 · 맞지 않는 serial 로 읽힘 (끊김이 아님)
+IDENTITY_MISMATCH_BRANCHES = frozenset({'serial_conflict', 'serial_invalid', 'nonzero_serial', 'body_conflict'})
 
 
 class SerialUnavailable(PermissionError):
@@ -435,6 +437,10 @@ class GatedSession(DriveSession):
         value = super()._state()
         # CLOSED: receive() drops STOP before any robot output.
         value['field_gate'] = 'OPEN' if self.gate.allowed() else 'CLOSED'
+        # 닫힌 까닭 이름 (보고만 · 서버가 field_gate_reason 으로 묶어 화면 문구를 고른다). 열렸으면 넣지 않는다.
+        closed_cause = getattr(self.gate, 'closed_cause', None)   # 다른 관문 꼴(시험 가짜 등)은 까닭 없음 = 서버 null · 화면 중립 문구
+        if value['field_gate'] == 'CLOSED' and closed_cause is not None:
+            value['field_gate_cause'] = closed_cause()
         if self.gate.active is None:
             value['stop_ref'] = 0
         # Point-LIO live pose. Without a server map alignment it is the odom frame and
@@ -455,6 +461,8 @@ class Gate:
         self.ready, self.nic_matches = ready, nic_matches
         self.nic_cause = nic_cause
         self.invalid_cause = "approval_revoked"
+        # 관문을 마지막으로 닫은 까닭 (승인을 한 번도 받지 않았으면 approval_missing) · closed_cause 가 지금 상태보다 뒤에 본다
+        self.closed_by = "approval_missing"
         self.lock_evidence = getattr(inputs, 'lock_evidence', {})
         self.wall, self.now = wall, now
         self.active = self.pending = self.session = None
@@ -551,6 +559,7 @@ class Gate:
     def revoke(self):
         cause = getattr(self, 'revoke_cause', 'approval_revoked')
         self.revoke_cause = 'approval_revoked'
+        self.closed_by = cause
         active, self.active = self.active, None
         self.pending = None
         self.epoch += 1
@@ -587,6 +596,28 @@ class Gate:
             if self.inputs.feedback is not None:
                 self.inputs.feedback.sink = None
                 self.lock_evidence['server_source'] = False
+
+    def closed_cause(self):
+        """관문이 닫혀 있는 지금 까닭 이름 (보고만 · 출력 · 승인에 손대지 않음).
+        본체 · 사전 점검 · 네트워크 카드처럼 지금 다시 잴 수 있는 것을 먼저 보고, 다 맞으면 승인 쪽 (기다림 · 마지막으로 닫은 까닭).
+        Go2 본체가 말이 없으면 (DDS serial 끊김) 승인을 켜도 정지가 닿지 않으므로 승인 꺼짐보다 앞선다."""
+        if not self.ready:
+            return 'preflight_unavailable'
+        try:
+            if not self.nic_matches():
+                return self.nic_cause()
+            if self.inputs.identity() != self.serial:
+                return 'identity_changed'
+        except (ValueError, PermissionError) as error:
+            branch = getattr(error, 'lock_branch', None)
+            if branch == 'body_unconfirmed':
+                return 'identity_unconfirmed'
+            if branch in IDENTITY_MISMATCH_BRANCHES:
+                return 'identity_changed'
+            return 'identity_unavailable'
+        if self.pending is not None:
+            return 'activation_pending'
+        return self.closed_by
 
     def _check(self, value, cause):
         if not value:
