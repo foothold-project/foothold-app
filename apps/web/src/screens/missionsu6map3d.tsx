@@ -129,8 +129,25 @@ export function route3(route: Route, p: Proj): Route {
   let n = -1;   // 2D 구간과 같은 차례(이어진 지점 쌍만) · 금지 구역 겹침(hit)은 2D 판정 그대로
   // 2D 와 같은 직각 모서리(cm)를 3D 화면에도 투영(빗선 금지 · 팀장 12/03 13:43)
   const segs = route.on.slice(1).flatMap((b, k) => { const a = route.on[k]; if (b.i !== a.i + 1) return []; const s = route.segs[++n], cm = s?.cm;
-    return [{ a: px(a.w), b: px(b.w), c: cm ? px(cm) : undefined, cm, hit: !!s?.hit }]; });
+    return clipRuns(p.to, cm ? [a.w, cm, b.w] : [a.w, b.w]).map((run) => ({ a: run[0], b: run[run.length - 1], c: run.length === 3 ? run[1] : undefined, cm, hit: !!s?.hit })); });
   return { ...route, px, segs, r: 11 };
+}
+/** 카메라 뒤 점(to → -9999)을 잇지 않음: 지도 좌표 꺾은선을 보이는 토막으로 나누고, 뒤로 넘어가는 변은 카메라 앞 마지막 자리(이분 탐색)에서 끊음.
+ *  전엔 뒤 점을 (-9999, -9999) 그대로 이어 칸 밖에서 들어오는 긴 직선 두 줄이 그려졌음(팀장 12/03 20:32 사진 231) */
+export function clipRuns(to: (q: { x: number; y: number }) => P2, pts: { x: number; y: number }[]): P2[][] {
+  const behind = (s: P2) => s[0] <= -9999 && s[1] <= -9999, at = (u: { x: number; y: number }, w: { x: number; y: number }, t: number) => ({ x: u.x + (w.x - u.x) * t, y: u.y + (w.y - u.y) * t });
+  /** u(보임) → w(뒤) 사이 카메라 앞 마지막 자리 */
+  const edge = (u: { x: number; y: number }, w: { x: number; y: number }) => { let lo = 0, hi = 1, best = to(u); for (let k = 0; k < 18; k++) { const t = (lo + hi) / 2, s = to(at(u, w, t)); if (behind(s)) hi = t; else { lo = t; best = s; } } return best; };
+  const sc = pts.map(to), runs: P2[][] = []; let cur: P2[] = [];
+  for (let i = 0; i < pts.length; i++) {
+    const vis = !behind(sc[i]);
+    if (i > 0) { const was = !behind(sc[i - 1]);
+      if (was && !vis) { cur.push(edge(pts[i - 1], pts[i])); runs.push(cur); cur = []; }
+      else if (!was && vis) cur = [edge(pts[i], pts[i - 1])]; }
+    if (vis) cur.push(sc[i]);
+  }
+  if (cur.length) runs.push(cur);
+  return runs.filter((r) => r.length >= 2);
 }
 
 /** 지금 그리는 칸의 경로(3D 겹이면 투영된 것). 로봇 이름표 · 시뮬 점이 이 값으로 자리를 잡는다 */
@@ -183,6 +200,16 @@ export function eyeStep(e: { x: number; y: number; yaw: number }, held: Readonly
 export function topShot(c: { x: number; y: number }, width: number, z: number, aspect: number, fov = CLAY_CAM.fov): SiteShot {
   const half = Math.tan((fov * Math.PI) / 360), d = width / 2 / (half * Math.max(0.2, aspect));
   return { tgt: new THREE.Vector3(c.x, c.y, z), el: (89 * Math.PI) / 180, az: Math.PI, d };
+}
+/** 위에서 본 시점을 고른 임무 경로에 맞춤(둘레 여백 1.4 배 · 40 m 아래로 다가가지 않음 · 남북 길이도 칸 높이에 들어오게). 팀장 12/03 20:32: 임무를 고르면 판 전체 말고 그 경로 중심 */
+export function topFit(pts: { x: number; y: number }[], z: number, aspect: number, min = 40, fov = CLAY_CAM.fov): SiteShot {
+  const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const a = Math.max(0.2, aspect), w = Math.max(min, (x1 - x0) * 1.4, (y1 - y0) * 1.4 * a);
+  return topShot({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, w, z, aspect, fov);
+}
+/** 2D 옮기기 한계: 바라볼 점(x, y)을 판 둘레 상자 안으로. 판 끝 = 칸 가운데까지 끌어 볼 수 있음 · 그 너머(빈 바깥)로는 안 감 */
+export function panClamp(t: THREE.Vector3, box: THREE.Box3) {
+  return new THREE.Vector3(Math.min(box.max.x, Math.max(box.min.x, t.x)), Math.min(box.max.y, Math.max(box.min.y, t.y)), t.z);
 }
 /** 기운 시점: 점들 둘레가 칸에 들어오게(여백 1.35 배) · 남쪽에서 40° */
 export function tiltShot(pts: { x: number; y: number }[], z: number, aspect: number, min = 40, fov = CLAY_CAM.fov): SiteShot | null {
@@ -399,7 +426,7 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
           trip = flight(shotOfZ(cam.position, ctl.target), to); ctl.enabled = false; kick();
         };
         const shotFor = (c3: Cam3): SiteShot | null => {
-          if (c3.view === 'top') return topShot(fullC, fullW, z, aspect());
+          if (c3.view === 'top') return c3.pts?.length ? topFit(c3.pts, z, aspect()) : topShot(fullC, fullW, z, aspect());
           const b = c3.bot ? want ?? c3.bot : null;
           if (b && c3.view === 'rear') return rearAt(b, b.yaw);   // v3j: 늘 몸 뒤 2 m 에서 로봇 앞을 봄(경로 전체는 「경로」 시점 · mai 05:13)
           if (b && c3.view === 'eye') {
@@ -418,10 +445,11 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
         };
         botTo.current = (b) => { if (!b && !want) return; want = b; kick(); };
         if (camNow.current) steer.current(camNow.current, true);
-        // 위에서 본 시점에서 끌면 위아래로만(가로는 판 가운데에 붙임)
-        ctl.addEventListener('change', () => { if (!topMode || trip) return; const dx = fullC.x - ctl.target.x; if (Math.abs(dx) > 1e-6) { ctl.target.x += dx; cam.position.x += dx; } });
+        // 위에서 본 시점에서 끌면 옮김(가로 · 세로). 바라볼 점은 판 둘레 안: 지도 끝이 칸 가운데까지 오고 그 너머로는 안 감(팀장 12/03 20:32 「완전 열지는 말고 끝도 가운데에서 보게」)
+        ctl.addEventListener('change', () => { if (!topMode || trip) return; const d = panClamp(ctl.target, full).sub(ctl.target); if (d.lengthSq() > 1e-12) { ctl.target.add(d); cam.position.add(d); } });
         ctl.addEventListener('start', () => { if (camNow.current?.follow != null) camNow.current.stop?.(); });
-        home.current = () => { const c3 = camNow.current; if (c3) { steer.current?.(c3, false); return; } trip = flight(shotOfZ(cam.position, ctl.target), first); ctl.enabled = false; kick(); };
+        // 「전체 보기」: 2D 는 판 전체(임무를 골라 경로에 맞춘 뒤에도) · 3D 는 지금 시점의 처음 자리
+        home.current = () => { const c3 = camNow.current; if (c3?.view === 'top') { fly(topShot(fullC, fullW, z, aspect()), false); return; } if (c3) { steer.current?.(c3, false); return; } trip = flight(shotOfZ(cam.position, ctl.target), first); ctl.enabled = false; kick(); };
         setCan(true);
         unbind = () => {
           if (raf) { if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf); clearTimeout(raf); }

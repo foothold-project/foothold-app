@@ -209,9 +209,11 @@ export function useRoute(x: Scenario | undefined, places: Place[], cancel?: Abor
   return { floor, place, vid, v, look, mapErr, retry: () => setMn((k) => k + 1), pr, on, segs, hits, inNoGo, px, r, more };
 }
 export type Route = ReturnType<typeof useRoute>;
-/** 직각 모서리(지도 m): 가로 · 세로 차가 둘 다 0.5 m 넘을 때만. 먼저 가로로 간 뒤 세로(bad 면 세로 먼저) · 둘 다 bad 면 앞 것 */
+/** 직각 모서리(지도 m): 가로 · 세로 차가 둘 다 0.5 m 넘고, 작은 쪽이 큰 쪽의 1/4 넘을 때만(조금 기운 통로를 따라 가는 구간은 곧은 선 ·
+ *  모서리를 넣으면 지점마다 작은 계단이 생겨 지그재그로 보임 · 팀장 12/03 20:32 「동선은 직선 · 꺾은선만」). 먼저 가로로 간 뒤 세로(bad 면 세로 먼저) · 둘 다 bad 면 앞 것 */
 export function corner(a: { x: number; y: number }, b: { x: number; y: number }, bad: (m: { x: number; y: number }) => boolean = () => false) {
-  if (Math.abs(a.x - b.x) < 0.5 || Math.abs(a.y - b.y) < 0.5) return undefined;
+  const dx = Math.abs(a.x - b.x), dy = Math.abs(a.y - b.y);
+  if (dx < 0.5 || dy < 0.5 || Math.min(dx, dy) < Math.max(dx, dy) / 4) return undefined;
   const c = [{ x: b.x, y: a.y }, { x: a.x, y: b.y }];
   return c.find((m) => !bad(m)) ?? c[0];
 }
