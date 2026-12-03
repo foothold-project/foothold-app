@@ -103,8 +103,14 @@ export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initia
     ready: !!tree.tree && !!missions.all, err: tree.err || missions.err,
     retry: () => { if (tree.err) tree.again(); if (missions.err) missions.again(); } };
   const plan = usePlan(m.cur, c.cancel), route = useRoute(m.cur, places, c.cancel, undefined, at);
-  const count = (floor: string): MapCount => { const ids = new Set((m.all ?? []).filter((s) => s.floor_ids[0] === floor).map((s) => s.id)), sl = (plan.slots ?? []).filter((s) => s.scenario_id && ids.has(s.scenario_id));
-    return { missions: groupSame(listed.filter((s) => s.floor_ids[0] === floor), nm).length, today: sl.length, robots: new Set(sl.map((s) => s.robot_id)).size }; };
+  // 감사 23:14 36 줄: 받기 전 · 503 같은 실패에는 「임무 0 · 로봇 0」 을 만들지 않는다. 앞에 받은 값을 들고 「다시 불러오는 중」 표시
+  const lastCount = useRef(new Map<string, MapCount>()), countReady = !!m.all && plan.slots != null && !m.err;
+  const count = (floor: string): MapCount => {
+    if (!countReady) { const old = lastCount.current.get(floor); return old ? { ...old, stale: true } : { missions: 0, today: 0, robots: 0, stale: true, none: true }; }
+    const ids = new Set((m.all ?? []).filter((s) => s.floor_ids[0] === floor).map((s) => s.id)), sl = (plan.slots ?? []).filter((s) => s.scenario_id && ids.has(s.scenario_id));
+    const got = { missions: groupSame(listed.filter((s) => s.floor_ids[0] === floor), nm).length, today: sl.length, robots: new Set(sl.map((s) => s.robot_id)).size };
+    lastCount.current.set(floor, got);
+    return got; };
   const mi = { floor: floor0, place: missionMaps.find((p) => p.floor.id === floor0) ?? places.find((p) => p.floor.id === floor0), maps: missionMaps, vers, count,
     pick: (f: string) => { setMapFloor(f); const first = listed.find((s) => s.floor_ids[0] === f); m.setSel(first?.id ?? ''); } };
   const [view, setView] = useState<View>(() => {
@@ -507,7 +513,7 @@ function List({ x, m, p, mi, picking, togglePick, select, edit, add }: { x?: Sce
     <div className="row" style={{ justifyContent: 'space-between', marginBottom: '14px' }}><span className="ttl">임무</span>
       <span className="row" style={{ gap: '8px' }}>
         {/* 시안 png u6_1: 칠한 단추 (시안 html 의 .newm 은 테두리만이라 빼고 기본 .btnp) */}<button type="button" className="btnp" style={{ height: '38px', padding: '0 14px', fontSize: '14px' }} data-new-mission onClick={add}><Ic d={IC.plus} />새 임무</button></span></div>
-    <MapCard place={mi.place} v={mi.place ? mi.vers[mi.place.floor.approved_version_id!] : null} missions={n.missions} robots={n.robots} open={picking} onClick={togglePick} />
+    <MapCard place={mi.place} v={mi.place ? mi.vers[mi.place.floor.approved_version_id!] : null} missions={n.missions} robots={n.robots} stale={n.stale} none={n.none} open={picking} onClick={togglePick} />
     <label className="u6-find"><Ic d={<><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></>} /><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="임무 · 지점 찾기" aria-label="임무 · 지점 찾기" data-find /></label>
     {m.lost && <Why alert data-lost>주소의 임무를 찾을 수 없습니다. 지워졌을 수 있습니다 · 목록에서 고르세요.</Why>}
     {shown.map((y) => { const on = y.id === x?.id, k = (idsOf.get(y.id) ?? [y.id]).reduce((n, id) => n + today(id), 0), [d, u] = dist(y.est_distance_m), cd = nameIn(m.nm(y), m.list.map(m.nm)), dm = roughMin(y, m.jobs), bd = bundle(y.id);

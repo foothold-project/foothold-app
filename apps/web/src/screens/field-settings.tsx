@@ -362,7 +362,7 @@ export function Crowd({ admin, cancel, mobile = false }: { admin: boolean; cance
       <div className="step" aria-disabled={!admin || dup == null || undefined}>{dup == null ? <span>−</span> : <button type="button" aria-label="30 분 줄이기" disabled={!admin || dup <= 30 || org.busy} onClick={() => step(-30)} data-u9-dup-down>−</button>}
         <b style={{fontSize:"15px"}} data-u9-dup data-dup>{dup != null ? durText(dup) : ''}</b>
         {dup == null ? <span>+</span> : <button type="button" aria-label="30 분 늘리기" disabled={!admin || dup >= 1440 || org.busy} onClick={() => step(30)} data-u9-dup-up>+</button>}</div>
-      <div style={{fontSize:"14.5px",fontWeight:700}}>기준 시간은 저장됩니다. 중복 점검 알림에는 아직 적용되지 않습니다.
+      <div style={{fontSize:"14.5px",fontWeight:700}}>기준 시간 안에 같은 곳을 다시 점검하면 알림을 남깁니다. 혼잡 시간 안이면 알림에 그 이름을 함께 적습니다.
         <div className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"6px"}} data-why>{dup != null ? (admin ? '30 분 ~ 24 시간 · 30 분씩 바꿉니다. 기본 4 시간.' : ONLY_ADMIN) : '기준 시간을 저장하는 서버 기능이 아직 없습니다(시안 기본 4 시간).'}</div></div></div></div>
   <div className="pane" style={{left:"1272px",top:"804px",width:"624px",height:grow(252)}}>
     <div className="ph"><span className="ttl">바꾼 기록</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}} /></div>

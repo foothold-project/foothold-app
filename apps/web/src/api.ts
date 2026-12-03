@@ -402,6 +402,8 @@ export const api = {
   assign: (p: AssignmentCreate, key: string, cancel?: AbortSignal) => call<Assignment>('POST', '/assignments', p, { cancel, key }),
   /** 실행 전 점검(POST /runs/precheck · 읽기 전용). 이 줄은 경로 구역(ROUTE_ZONES) 항목만 쓴다. 시뮬 로봇 · 이전 서버는 그 항목이 없다 */
   precheck: (assignment_id: string, cancel?: AbortSignal) => call<RunPrecheck>('POST', '/runs/precheck', { assignment_id }, { cancel }),
+  /** 폰 출발 전 점검 「나중에」(P7 · 06:18 승인): 막힌 단계를 건너뛴 사실을 사건으로 남긴다. 로봇 명령 없음 */
+  precheckSkip: (robot_id: string, blocked: string) => call<null>('POST', `/robots/${robot_id}/precheck/skip`, { blocked }, { ms: 5_000 }),
   /** 204(이미 해제여도 204). PENDING 이면 서버가 결재도 취소한다 */
   unassign: (id: string, cancel?: AbortSignal) => call<void>('DELETE', `/assignments/${encodeURIComponent(id)}`, undefined, { cancel }),
   /** STOP 대체 경로(§3, 실시간 연결이 끊겼을 때). 202 = 서버 접수일 뿐 로봇 정지 확인이 아니다 */

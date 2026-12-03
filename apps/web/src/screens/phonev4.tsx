@@ -5,6 +5,7 @@
 import { useState, type ReactNode } from 'react';
 import { batPct, ownerName, type Robot, type User } from '../fake';
 import { rt, useRt } from '../rt';
+import { api } from '../api';
 import { BrandLogo } from '../BrandLogo';
 import { Bell } from './history';
 import { NONE, useEvents } from './history';
@@ -172,6 +173,9 @@ export function PhonePre({ robot, server, go, again, light }: { robot: Robot; se
   const l = rt.get(robot.id), lines: SeqLine[] = seqLines(robot, server, l.state ?? null, robotKind(robot) === 'sim');
   const first = lines.find((x) => x.state === 'blocked');
   const toDrive = () => go('drive', robot.id);
+  // 「나중에」 = 막힌 채 건너뜀: 기록을 먼저 남기고 조종 화면으로(기록 실패여도 조종 판정은 조종 화면 몫이라 넘어간다 · 감사 23:14 61 줄)
+  const [skipping, setSkipping] = useState(false);
+  const later = () => { if (skipping || !first) return; setSkipping(true); api.precheckSkip(robot.id, first.name).catch(() => undefined).finally(toDrive); };
   // 배경(팀장 12/03 13:30 2번 「언제 이 화면을 보나」): 출발 직전 = 로봇이 선 층의 실제 3D 렌더(곧 걸을 곳) · 없으면 등록 화면과 같은 무대 바탕
   const { tree } = useTree(undefined, true), fid = floorOf(robot), here = mapPlaces(tree).find((p) => p.floor.id === fid);
   const bgUrl = useRender(here?.floor.approved_version_id ?? undefined, 'persp');
@@ -185,7 +189,7 @@ export function PhonePre({ robot, server, go, again, light }: { robot: Robot; se
         <span className="p4-grow" />
         <div className="p4-row" style={{ gap: 8 }}>
           {first ? <><button type="button" className="p4-btnp p4-flex" onClick={() => { again(); setAt(new Date()); }} data-p4-again><Ic s={16}>{P4I.refresh}</Ic>다시 점검</button>
-            <button type="button" className="p4-btns p4-flex" onClick={toDrive} data-p4-later>나중에</button></>
+            <button type="button" className="p4-btns p4-flex" onClick={later} disabled={skipping} data-p4-later>나중에</button></>
             : <><button type="button" className="p4-btns p4-flex" onClick={() => { again(); setAt(new Date()); }} data-p4-again><Ic s={16}>{P4I.refresh}</Ic>다시 점검</button>
               <button type="button" className="p4-btnp p4-flex" onClick={toDrive} data-p4-go><Ic s={16}>{P4I.drive}</Ic>조종 시작</button></>}
         </div>

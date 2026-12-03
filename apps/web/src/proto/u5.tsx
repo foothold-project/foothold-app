@@ -130,25 +130,30 @@ export type Job = { kind: 'maint' | 'swap'; text: string };
 export const NONE_VAL = '–', NO_PLACE = '위치 없음';
 export type Avail = { demo: boolean; label: string | null; charging: boolean; job: Job | null };
 const two = (v: number) => String(v).padStart(2, '0');
-/** 10 초마다 GET /robots/availability(지금 ~ 1 분 뒤) + GET /schedule(오늘). 받지 못하면 null(충전 수는 빈 칸 · 위치는 층 이름 또는 좌표) */
+/** 10 초마다 GET /robots/availability(지금 ~ 1 분 뒤) + GET /schedule(오늘). 받지 못하면 null(충전 수는 빈 칸 · 위치는 층 이름 또는 좌표).
+ *  한 화면에 여러 칸이 이 훅을 써도(로봇 탭 목록 + 고른 로봇 칸) 받기는 한 벌만 돈다 (감사 23:14 36 줄 · 같은 두 GET 을 10 초마다 겹쳐 보내 서버 DB 자리를 두 배로 잡던 것) */
+type AvailSub = (v: Map<string, Avail> | null) => void;
+const availHub: { subs: Set<AvailSub>; last: Map<string, Avail> | null; timer: ReturnType<typeof setInterval> | undefined; cancel?: AbortSignal } = { subs: new Set(), last: null, timer: undefined };
+const availPut = (v: Map<string, Avail> | null) => { availHub.last = v; availHub.subs.forEach((f) => f(v)); };
+const availLoad = () => {
+  const now = new Date(), d = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+  Promise.all([api.availability(now.toISOString(), new Date(now.getTime() + 60_000).toISOString(), availHub.cancel),
+    api.schedule(d, Intl.DateTimeFormat().resolvedOptions().timeZone, availHub.cancel).catch(() => null)]).then(([a, day]) => {
+    if (!availHub.subs.size) return;
+    const kind = new Map((day?.slots ?? []).map((s) => [s.id, s.kind]));
+    availPut(new Map(a.items.map((r: RobotAvailability) => [r.robot_id, {
+      demo: r.demo, label: r.location_label, charging: r.state === 'CHARGING',
+      job: (r.state as string) === 'MAINTENANCE' ? { kind: 'maint', text: r.busy_label || '점검 중' }
+        : r.busy_slot_id && kind.get(r.busy_slot_id) === 'BATTERY_SWAP' ? { kind: 'swap', text: r.busy_label || '배터리 교체' } : null } as Avail])));
+  }, () => { if (availHub.subs.size) availPut(null); });
+};
 export function useAvail(cancel?: AbortSignal) {
-  const [got, setGot] = useState<Map<string, Avail> | null>(null);
+  const [got, setGot] = useState<Map<string, Avail> | null>(() => availHub.last);
   useEffect(() => {
-    let live = true;
-    const load = () => {
-      const now = new Date(), d = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
-      Promise.all([api.availability(now.toISOString(), new Date(now.getTime() + 60_000).toISOString(), cancel),
-        api.schedule(d, Intl.DateTimeFormat().resolvedOptions().timeZone, cancel).catch(() => null)]).then(([a, day]) => {
-        if (!live) return;
-        const kind = new Map((day?.slots ?? []).map((s) => [s.id, s.kind]));
-        setGot(new Map(a.items.map((r: RobotAvailability) => [r.robot_id, {
-          demo: r.demo, label: r.location_label, charging: r.state === 'CHARGING',
-          job: (r.state as string) === 'MAINTENANCE' ? { kind: 'maint', text: r.busy_label || '점검 중' }
-            : r.busy_slot_id && kind.get(r.busy_slot_id) === 'BATTERY_SWAP' ? { kind: 'swap', text: r.busy_label || '배터리 교체' } : null } as Avail])));
-      }, () => { if (live) setGot(null); });
-    };
-    load(); const h = setInterval(load, 10_000);
-    return () => { live = false; clearInterval(h); };
+    availHub.subs.add(setGot);
+    if (availHub.subs.size === 1) { availHub.cancel = cancel; availLoad(); availHub.timer = setInterval(availLoad, 10_000); }
+    else setGot(availHub.last);
+    return () => { availHub.subs.delete(setGot); if (!availHub.subs.size) { clearInterval(availHub.timer); availHub.timer = undefined; availHub.last = null; } };
   }, []);
   return got;
 }
