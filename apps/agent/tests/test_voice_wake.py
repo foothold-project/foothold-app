@@ -16,7 +16,7 @@ from foothold_agent.voice import sound
 from foothold_agent.voice.actor import Actor
 from foothold_agent.voice.relay import RelayError, origin_from_ws
 from foothold_agent.voice.runner import Runner
-from foothold_agent.voice.wake import Flow, Segmenter, match
+from foothold_agent.voice.wake import Flow, Segmenter, match, stop_said
 
 AUDIO = Path(os.environ.get('FH_VOICE_A24_AUDIO', '/home/jay/data/foothold-app-final/voice-a24/audio'))
 MODEL = os.environ.get('FH_VOICE_WAKE_MODEL', '/home/jay/data/models/faster-whisper-small')
@@ -694,3 +694,160 @@ def test_attach_without_model_turns_voice_off_unless_server_is_explicit(h, monke
         r = R.attach(h.hub, {**env, 'FOOTHOLD_VOICE_STT': 'server'}, token='t', ws_url='ws://127.0.0.1:8871/api/v1/agent/ws', loop=loop)
         assert isinstance(r.flow.local, R.ServerSTT)
         r.close()
+
+
+def test_short_window_encodes_ten_seconds_not_thirty():
+    # r6 실기 「헤이 풋홀드」 13.4 s: faster-whisper 가 한 마디를 30 초 (3000 프레임) 로 채워 인코딩했다. Local 은 20 초 창 (10 초 창은 정지를 놓침 · Codex 12/03)
+    pytest.importorskip('faster_whisper')
+    import numpy as np
+    import faster_whisper.transcribe as fwt
+    from faster_whisper.audio import pad_or_trim
+    from foothold_agent.voice import runner as R
+    before = fwt.pad_or_trim
+    fwt.pad_or_trim = pad_or_trim   # 같은 프로세스의 Local (모듈 fixture) 이 이미 감쌌을 수 있다
+    try:
+        assert R.short_window() is True
+        assert fwt.pad_or_trim(np.zeros((80, 270)), 3000).shape == (80, 3000), '판정 받아쓰기는 30 초 창 그대로'
+        R.WINDOW[0] = R.WAKE_FRAMES   # Local.quick 안에서만
+        try:
+            assert fwt.pad_or_trim(np.zeros((80, 270)), 3000).shape == (80, R.WAKE_FRAMES)
+        finally:
+            R.WINDOW[0] = 3000
+        assert R.short_window() is False, '두 번 감싸지 않는다'
+    finally:
+        fwt.pad_or_trim = before
+    assert pad_or_trim(np.zeros((80, 270))).shape == (80, 3000)
+    # 한 마디 상한 (자르개 max_s + 앞 여유) 이 창 안에 든다
+    from foothold_agent.voice.wake import FRAME, RATE
+    seg = Segmenter()
+    assert (seg.max_frames + seg.pre + 2) * FRAME / RATE <= R.WAKE_FRAMES / 100, '창보다 긴 말은 잘린다'
+
+
+def test_decisions_use_the_full_window_and_quick_only_answers_first():
+    # mai 12/03 18:20: 정지 · 깨움 · 명령 판정은 늘 30 초 창 (Codex DDS 반례 셋). 짧은 창은 「네」 를 먼저 내는 데만
+    import numpy as np
+    from foothold_agent.voice import runner as R
+    local = object.__new__(R.Local)
+    local.names, local.short = NAMES, True
+    local.lock, local.run_lock, local.model = threading.Lock(), threading.Lock(), object()
+    windows = []
+    replies = {R.WAKE_FRAMES: '헤이 풋홀드먼', 3000: '헤이 풋홀드 멈춰.'}
+    local._transcribe = lambda samples: (windows.append(R.WINDOW[0]), replies[R.WINDOW[0]])[1]
+    pcm = np.zeros(16000, dtype=np.int16).tobytes()
+    assert local(pcm) == '헤이 풋홀드 멈춰.' and windows == [3000]
+    assert local.quick(pcm) == '헤이 풋홀드먼' and windows == [3000, R.WAKE_FRAMES] and R.WINDOW[0] == 3000
+    local.short = False
+    assert local.quick(pcm) is None
+
+
+@pytest.mark.parametrize('quick, early', [('헤이 풋홀드.', True), ('헤이 풋홀드먼', False), ('헤이 풋홀드 멈춰', False),
+                                          ('헤이 풋홀드 앞으로', False), ('안녕하세요', False), (None, False)])
+def test_pure_wake_from_the_quick_window(quick, early):
+    from foothold_agent.voice import runner as R
+    flow = Flow(type('L', (), {'quick': staticmethod(lambda u: quick)})(), NAMES, now=Clock())
+    r = object.__new__(R.Runner)
+    r.flow = flow
+    assert r._pure_wake(b'') is early
+
+
+def test_quick_failure_never_blocks_the_full_decision():
+    # Codex 12/03: 빠른 받아쓰기 예외가 30 초 판정 (정지) 을 막지 않는다 · 빠른 창은 10 초 (판정은 30 초)
+    from foothold_agent.voice import runner as R
+    def boom(u):
+        raise RuntimeError('quick broke')
+    r = object.__new__(R.Runner)
+    r.flow = Flow(type('L', (), {'quick': staticmethod(boom)})(), NAMES, now=Clock())
+    assert r._pure_wake(b'') is False
+    assert R.WAKE_FRAMES == 1000 and R.WINDOW[0] == 3000
+
+
+# ---------------------------------------------------------------- 헛 「네」 뒤 다음 말 (Codex 6 차 반려)
+
+class _Decoder:
+    """빠른 창 · 30 초 창 받아쓰기를 차례로 돌려준다. quick=None 이면 빠른 응답 없음 (대조군)."""
+    def __init__(self, texts, quick):
+        self.texts, self.quick_text = iter(texts), quick
+        self.quick = (lambda audio: self.quick_text) if quick is not None else None
+
+    def __call__(self, audio):
+        return next(self.texts)
+
+
+def _false_ack_runner(loop, decoder, clock):
+    from types import SimpleNamespace
+    heard, played = [], []
+
+    async def execute(result):
+        heard.append(result['command'])
+        return 'stopped'
+    io = SimpleNamespace(play=played.append, close=lambda: None, chunks=lambda: iter([b'a']))
+    flow = Flow(decoder, NAMES, now=lambda: clock[0])
+    r = Runner(io, flow, lambda _: None, SimpleNamespace(execute=execute), loop, now=lambda: clock[0])
+    r.segmenter = SimpleNamespace(speaking=False, feed=lambda _: [bytes(1920)])
+    r.replies = SimpleNamespace(pcm=lambda *names, **kwargs: names[0].encode())
+    r._mark_now = lambda: (1,)
+    r._watch = lambda **kwargs: None
+    r.handle = lambda audio, mark, transcript: heard.append(transcript)
+    return r, heard, played
+
+
+@pytest.mark.parametrize('quick', ['헤이 풋홀드', None])
+@pytest.mark.parametrize('after, second, expected', [
+    (.3, '헤이 풋홀드 앞으로', ['헤이 풋홀드 앞으로']),   # 이름 붙인 명령: 빠른 응답 유무와 관계없이 처리
+    (.8, '앞으로', []),                                  # 이름 없는 명령: 30 초 창이 깨움을 못 들었으니 둘 다 버림
+    (.3, '멈춰', ['stop']),                              # 정지는 언제나
+])
+def test_next_utterance_after_false_ack_matches_no_quick(quick, after, second, expected):
+    # 30 초 창이 「안녕하세요」 (무시) 로 본 말에 짧은 창이 「네」 를 먼저 냈어도, 다음 말 처리는 빠른 응답이 없을 때와 같다
+    d = _Decoder(['안녕하세요', second], quick)
+    clock = [100.]
+    with LoopThread() as loop:
+        r, heard, played = _false_ack_runner(loop, d, clock)
+        r.feed(b'first')
+        assert played == ([b'wake'] if quick else []) and heard == []
+        assert r.flow.until is None and r.echo_until == 0.0, '헛 「네」 는 깨운 창 · 메아리 구간을 남기지 않는다'
+        clock[0] += after
+        r.feed(b'second')
+        if r.worker:
+            r.worker.join(2)
+    assert heard == expected
+
+
+def test_real_quick_ack_still_guards_its_echo():
+    # 30 초 창도 깨움으로 본 「네」 는 메아리 구간 그대로 (자기 소리를 명령으로 듣지 않게)
+    d = _Decoder(['헤이 풋홀드', '헤이 풋홀드 앞으로'], '헤이 풋홀드')
+    clock = [100.]
+    with LoopThread() as loop:
+        r, heard, played = _false_ack_runner(loop, d, clock)
+        r.feed(b'first')
+        assert played == [b'wake'] and r.echo_until == 100.6 and r.flow.until is not None
+        clock[0] += .3
+        r.feed(b'second')
+    assert heard == []
+
+
+def test_false_ack_echo_cleared_when_speaker_thread_finishes_late():
+    # 실기는 스피커 실: 「네」 가 30 초 판정 (무시) 뒤에 끝나도 그 메아리 구간은 남지 않는다
+    from types import SimpleNamespace
+    gate, done = threading.Event(), threading.Event()
+
+    def play(pcm):
+        gate.wait(2)
+    d = _Decoder(['안녕하세요'], '헤이 풋홀드')
+    clock = [100.]
+    with LoopThread() as loop:
+        io = SimpleNamespace(play=play, close=lambda: None, chunks=lambda: iter([b'a']))
+        flow = Flow(d, NAMES, now=lambda: clock[0])
+        r = Runner(io, flow, lambda _: None, SimpleNamespace(execute=None), loop, now=lambda: clock[0], speaker_thread=True)
+        r.segmenter = SimpleNamespace(speaking=False, feed=lambda _: [bytes(1920)])
+        r.replies = SimpleNamespace(pcm=lambda *names, **kwargs: names[0].encode())
+        r._mark_now = lambda: (1,)
+        r._watch = lambda **kwargs: None
+        quick_done = r._quick_done
+        r._quick_done = lambda a: (quick_done(a), done.set())
+        r.feed(b'first')
+        assert r.flow.until is None and r.echo_until == 0.0   # 아직 「네」 를 내는 중
+        gate.set()
+        assert done.wait(2)
+        r.speaker.close()
+    assert r.echo_until == 0.0

@@ -17,7 +17,7 @@ from foothold_agent.safety.core import BOOT_LOCK_CAUSES
 from . import sound
 from .actor import Actor
 from .relay import Relay, RelayError, origin_from_ws
-from .wake import STOP_WORDS, Flow, Segmenter, stop_said
+from .wake import STOP_WORDS, Flow, Segmenter, flat, match, stop_said
 
 log = logging.getLogger('foothold.voice')
 REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupported': 'refused',
@@ -155,6 +155,33 @@ def local_minute():
     return t.tm_hour * 60 + t.tm_min
 
 
+# 받아쓰기 창 (Mel 프레임 · 10 ms). faster-whisper 는 한 마디를 늘 30 초 (3000) 로 채워 인코더에 넣어, 1 초 말도 30 초 몫을 계산한다
+# (r6 실기 「헤이 풋홀드」 한 번에 13.4 s · 코어 하나). 한 마디는 Segmenter max_s 6 s + 앞 0.2 s 를 넘지 않는다.
+# 10 초 창은 본체 DDS 분절의 「헤이 풋홀드 멈춰」 셋에서 「멈춰」 를 적지 않아 정지를 놓쳤다 (Codex 12/03 18:08). 20 초 창은 ai-lx01 small int8
+# 80 조각 (Codex WAV 21 개 기본 · DDS 분절, DDS 반례 3 개) 에서 깨움 · 정지 판정이 30 초 창과 모두 같았고 조각 중앙값 1.72 s -> 0.71 s.
+# 15 초 창은 정지 1 개를 놓쳐 쓰지 않는다. 정지가 속도보다 먼저다.
+WAKE_FRAMES = 1000   # Local.quick (「네」 먼저) 전용. 판정은 늘 30 초 창
+WAKE_MAX_TOKENS = 64   # 6 초 말에 넉넉함. 창이 짧아 같은 말을 되풀이할 때 끝없이 이어 쓰지 않게 (온도 재시도는 그대로)
+
+
+WINDOW = [3000]   # 지금 창. 판정 받아쓰기는 늘 30 초 (옛 판 그대로). Local.quick 만 run_lock 안에서 잠깐 WAKE_FRAMES
+
+
+def short_window():
+    """faster-whisper 의 인코더 채우기 (pad_or_trim, 3000 고정) 를 WINDOW 까지로. 이 프로세스의 받아쓰기는 Local 하나뿐이다.
+    모르는 판 (함수가 없음) · 이미 감쌈이면 그대로 둔다."""
+    import faster_whisper.transcribe as fwt
+    from faster_whisper.audio import pad_or_trim
+    if getattr(fwt, 'pad_or_trim', None) is not pad_or_trim:
+        log.warning('voice short window off: unknown faster-whisper')
+        return False
+
+    def pad(array, length=3000, *, axis=-1):
+        return pad_or_trim(array, min(length, WINDOW[0]), axis=axis)
+    fwt.pad_or_trim = pad
+    return True
+
+
 class Local:
     """로봇 안 받아쓰기 (깨우기 판정용, faster-whisper CPU int8). 모델은 내려받지 않는다."""
 
@@ -165,8 +192,9 @@ class Local:
         if not os.path.isfile(os.path.join(model_dir, 'model.bin')):
             raise FileNotFoundError('voice wake model missing')
         # 모델은 처음 받아쓸 때 (음성 스레드 안) 올린다: 코어 · nice 를 묶은 스레드에서 ctranslate2 일꾼이 생기게 (pin).
-        self.model_dir, self.threads, self.model = model_dir, threads, None
+        self.model_dir, self.threads, self.model, self.names = model_dir, threads, None, list(names)
         self.lock = threading.Lock()
+        self.run_lock = threading.Lock()   # 창 (WINDOW) 을 바꿔 다시 받아쓰는 동안 다른 받아쓰기가 끼지 않게
         # 정지 · 이동 낱말을 미리 알려 준다: 없으면 small 모델이 「멈춰」 를 「멍쳐」, 「정지」 를 「정신」 으로 적었음 (A24 녹음, Codex P1)
         self.prompt = '헤이 ' + names[0] + ', 멈춰, 정지, 전진, 앞으로 가, 뒤로 가.'
 
@@ -175,10 +203,30 @@ class Local:
         with self.lock:
             if self.model is None:
                 from faster_whisper import WhisperModel
+                self.short = short_window()
                 self.model = WhisperModel(self.model_dir, device='cpu', compute_type='int8', cpu_threads=self.threads)
         samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
+        with self.run_lock:   # 깨움 · 정지 · 명령 판정은 늘 30 초 창 (mai 12/03 18:20 「정지는 속도보다 우선」 · Codex DDS 반례)
+            return self._transcribe(samples)
+
+    def quick(self, pcm):
+        """「네」 를 먼저 내기 위한 짧은 창 받아쓰기 (판정에는 쓰지 않음). 모델이 아직 없거나 짧은 창을 못 쓰면 None."""
+        import numpy as np
+        if self.model is None or not getattr(self, 'short', False):
+            return None
+        samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
+        with self.run_lock:
+            WINDOW[0] = WAKE_FRAMES
+            try:
+                return self._transcribe(samples)
+            finally:
+                WINDOW[0] = 3000
+
+    def _transcribe(self, samples):
+        # 시각 토큰 없이 (깨움 · 명령 판정은 글만 본다), 짧은 창에서 되풀이가 길어지지 않게 토큰 상한
         segments, _ = self.model.transcribe(samples, language='ko', beam_size=1, initial_prompt=self.prompt,
-                                            condition_on_previous_text=False, vad_filter=False)
+                                            condition_on_previous_text=False, vad_filter=False,
+                                            without_timestamps=True, max_new_tokens=WAKE_MAX_TOKENS)
         return ''.join(s.text for s in segments if s.no_speech_prob < 0.6).strip()
 
 
@@ -804,12 +852,26 @@ class Runner:
                 continue
             t0 = self.now()
             # 이 말을 듣는 동안의 세대 (받아쓰기 전). execute 에서 다르면 정지 말고는 버린다.
+            # 「네」 먼저 (팀장 15:29 깨움 13.4 s): 짧은 창이 「헤이 <이름>」 만 들었으면 대답을 먼저 줄에 넣는다. 판정 (깨움 · 정지 · 명령) 은
+            # 아래 30 초 창 결과로만 하므로 정지가 바뀌지 않는다. 짧은 창이 틀려 헛 「네」 가 나는 것은 정지 누락보다 덜 위험하다.
+            early = self.flow.until is None and self._unlocked(self._pure_wake, utterance)
+            ack = {'done': False, 'void': False}
+            if early:
+                self._play(self.replies.pcm('wake', chime=True), done=lambda ok, a=ack: self._quick_done(a))
             kind, audio = self._unlocked(self.flow.step, utterance)
             self.wake_ms = round((self.now() - t0) * 1000)  # 로봇 안 받아쓰기 시간 (기록용)
+            if early and kind == 'ignore':
+                # 헛 「네」: 30 초 창이 깨움을 못 들었다. 깨움 권한은 30 초 창에만 있으니 깨운 창을 열지 않고 (Codex 6 차 · 이름 없는 명령),
+                # 그 「네」 가 연 메아리 구간도 지워 다음 말을 빠른 응답이 없었던 것과 같게 받는다 (Codex 6 차 · 0.3 초 명령 누락).
+                ack['void'] = True
+                if ack['done']:
+                    self.echo_until = 0.0
+                return
             if kind == 'wake':
                 log.warning('voice wake heard (%d ms)', self.wake_ms)  # 실기 확인용 한 줄 (말 글은 남기지 않음 · mai 22:36)
                 self.log.append(('wake', self.flow.last))
-                self.say('wake')
+                if not early:
+                    self.say('wake')
                 return  # 대답 동안 들어온 나머지는 버림
             if kind == 'command':  # 서버 · 움직임은 다른 스레드에서: 그동안에도 마이크는 정지 말을 듣는다
                 heard = (self.flow.last or {}).get('heard')
@@ -819,6 +881,25 @@ class Runner:
             if kind == 'stop':  # 정지 말: 서버에 묻지 않고 바로
                 self._stop_now((self.flow.last or {}).get('heard', ''))
                 return
+
+    def _quick_done(self, ack):
+        """빠른 「네」 가 끝남 (_played 뒤 · 스피커 실일 수 있음). 이미 헛 「네」 로 판정됐으면 그 메아리 구간을 지운다."""
+        ack['done'] = True
+        if ack['void']:
+            self.echo_until = 0.0
+
+    def _pure_wake(self, utterance):
+        """짧은 창이 들은 글이 「헤이 <이름>」 뿐 (뒤 낱말 · 정지 낱말 없음) 이면 참. 짧은 창이 없으면 거짓."""
+        quick = getattr(self.flow.local, 'quick', None)
+        try:   # 빠른 길이 무엇으로 실패해도 30 초 판정 (정지) 은 막지 않는다 (Codex 12/03)
+            text = quick(utterance) if quick is not None else None
+        except Exception:
+            log.exception('voice quick wake failed')
+            return False
+        if not text or any(w in flat(text) for w in STOP_WORDS):
+            return False
+        hit = match(text, self.flow.names, self.flow.threshold, greeting=True)
+        return hit is not None and not flat(hit[1])
 
     def _stop_now(self, heard):
         outcome = self._on_loop(self.actor.execute({'transcript': heard, 'command': 'stop'}))  # 정지가 먼저, 소리는 그 뒤
