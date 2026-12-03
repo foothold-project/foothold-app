@@ -635,7 +635,8 @@
    알약(pill) = 높이 44 · 작은 아이콘 28 · 제목 한 줄(말줄임). 꼴 바뀜은 island.tsx(글은 끝 크기에서 한 번 배치 · 테만 보간 · 글 교차 페이드) */
 .u4 .isle:not([data-app-isle]){isolation:isolate}
 .u4 .isle:not([data-app-isle]):not(:has(>.kin)){flex-wrap:nowrap}
-.u4 .isle:not([data-app-isle])[data-u4-alert="full"],.u4 .right[data-u4-zoom] .ctl>.isle[data-u4-alert="full"]{width:min(560px,calc(100% - 40px));max-width:none}
+/* 팀장 12/03 22:55 (그림 259): 펼침도 폭은 내용만큼 · 560 (칸이 좁으면 칸 폭 - 40) 은 상한만. 고정 폭이면 짧은 줄 (「조종하려면 조종 시작을 누르세요」) 오른쪽에 빈 칸이 남음 */
+.u4 .isle:not([data-app-isle])[data-u4-alert="full"],.u4 .right[data-u4-zoom] .ctl>.isle[data-u4-alert="full"]{width:max-content;max-width:min(560px,calc(100% - 40px))}
 .u4 .isle:not([data-app-isle])[data-u4-alert="pill"]{height:44px}
 .u4 .isle:not([data-app-isle])>.ibtn{align-self:center;margin-left:16px}
 .u4 .isle:not([data-app-isle]) .irow{min-height:36px}
