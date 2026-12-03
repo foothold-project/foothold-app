@@ -76,6 +76,7 @@ GAIT_SETTLE_S = 0.5  # 팀장 12/03 15:54: 1.5 → 0.5 초
 STAND_REARM_S = 0.4  # 1001 <-> 1002 흔들림 (0.1 s) 의 네 배 · 실측 0.6 s 아래 뒤 일어섬도 셈 (Codex 19:06: 1.0 s 면 빠짐)
 STAND_WAIT_UP_S = 20.0
 STAND_GAP_S = 8.0
+READY_SOUND = ('ready', 'stand', 'idle')  # 같은 음원 (ready.wav): 켜짐 인사 · 일어섬 · 쉬는 중 주기 안내는 8 초 제한 하나 (조정 19:26)
 STAND_HANDOVER_S = 20.0  # 실행기가 순정으로 넘긴 뒤 (go2_direct.gait.DEADLINE_S 와 같음) 순정이 다시 세우는 것은 일어섬 말이 아님
 TICK_S = 0.2  # 알림 실이 로봇 상태를 보는 간격 (마이크 조각이 없을 때의 CUE_TICK 과 같음)
 _UNSEEN = object()
@@ -610,12 +611,15 @@ class Runner:
         규칙 (조정 19:21): 어느 길 (리모컨 자세 변화 · 앱 요청 성공) 이든 마지막 ready 소리 뒤 STAND_GAP_S 안에는 말하지 않는다.
         app (앱 일어서기 성공 · 한 요청에 한 번, _act_track): 아래 표본이 없어도 말한다. 자세 변화 길은 아래 판정이 열려 있을 때만."""
         t = self.now()
-        quiet = any(t - self.cue_at.get(n, float('-inf')) < STAND_GAP_S for n in ('ready', 'stand'))
+        quiet = any(t - self.cue_at.get(n, float('-inf')) < STAND_GAP_S for n in READY_SOUND)
         if not (app or self.stand_side is None) and not self.stand_armed:
             return
         self.stand_armed, self.stand_cued_at, self.stand_up_seen = False, t, False
         if quiet:
-            return  # 같은 일어섬 (앱 확정 · 자세 변화가 겹침) 은 판정만 닫는다
+            # 같은 일어섬 (앱 확정 · 자세 변화가 겹침) 은 판정만 닫는다. 자세 변화로 왔으면 '위' 를 본 것으로 둬 다음 엎드림 → 일어섬이
+            # 새 사건으로 열리게 (Codex 19:26: 생략 뒤 10.1 초의 다른 일어섬이 무음)
+            self.stand_up_seen = not app
+            return
         if not self.ready_said:
             if self.ready_inflight:
                 return  # 줄에 선 켜짐 인사가 같은 말을 한다
@@ -673,15 +677,20 @@ class Runner:
         if self.periodic_inflight or t < self.periodic_next or (
                 self.periodic_at is not None and t - self.periodic_at < settings['periodic_min'] * 60):
             return
+        if not now['run'] and any(t - self.cue_at.get(n, float('-inf')) < STAND_GAP_S for n in READY_SOUND):
+            self.periodic_at = t  # 방금 같은 말 (켜짐 인사 · 일어섬) 을 냄: 이번 주기는 그것으로 친다 (조정 19:26)
+            return
         self.periodic_inflight = True
 
         def done(ok):
             self.periodic_inflight = False
             if ok:  # 냈거나 파일이 없음 (한 번 적고 다음 주기까지 쉼)
                 self.periodic_at = self.now()
-            else:  # 스피커가 거절: 말한 것으로 치지 않고 몇 초 뒤 다시
+            else:  # 스피커가 거절: 말한 것으로 치지 않고 몇 초 뒤 다시 (8 초 제한에도 세지 않는다)
                 self.periodic_next = t + READY_RETRY_S
-        self._cue('running' if now['run'] else 'idle', done=done)
+                self.cue_at.pop(name, None)
+        name = 'running' if now['run'] else 'idle'
+        self._cue(name, done=done)
 
     def _on_loop(self, coroutine_or_fn):
         if asyncio.iscoroutine(coroutine_or_fn):

@@ -714,3 +714,42 @@ def test_busy_second_request_over_running_first_then_confirm_is_one(tmp_path):
     run(5.5, None, stand='up', posture=('p2', 'stand_up', 'REJECTED', 'BUSY'))
     run(0.5, None, stand='up', posture=('p1', 'stand_up', 'SUCCEEDED', 'CONFIRMED'))
     assert stands(r) == 1
+
+
+# ---- Codex 19:26 재현 (3765bda1a 실패 · 새 판 통과) · 쉬는 중 주기 안내도 같은 8 초 · 생략한 일어섬도 자세는 위 ----
+
+def readies(played):
+    return [n for _, n in played].count('ready')  # 켜짐 인사 · 일어섬 · 쉬는 중 주기 안내는 같은 ready 소리
+
+
+def test_periodic_idle_then_stand_inside_eight_seconds_is_one_sound(tmp_path):
+    r, played, run = rig(tmp_path)
+    run(19, None, stand='down')
+    r.periodic_at = r.now() - 3600 + 0.5                    # 0.5 s 뒤 주기 차례 (60 분)
+    run(1, None, stand='down')
+    assert r.cue_log.count('idle') == 1 and readies(played) == 2
+    run(3, None, stand='up')                                 # 주기 안내 2.5 s 뒤 일어섬
+    assert readies(played) == 2
+
+
+def test_stand_then_periodic_idle_inside_eight_seconds_is_one_sound(tmp_path):
+    r, played, run = rig(tmp_path)
+    run(19, None, stand='down')
+    run(1, None, stand='up')
+    assert stands(r) == 1 and readies(played) == 2
+    r.periodic_at = r.now() - 3600 + 0.5                    # 일어섬 1.5 s 뒤 주기 차례
+    run(3, None, stand='up')
+    assert r.cue_log.count('idle') == 0 and readies(played) == 2
+    run(10, None, stand='up')                                # 이번 주기는 일어섬으로 쳤다: 8 초 뒤 늦게 내지 않음
+    assert readies(played) == 2
+
+
+def test_stand_skipped_by_the_gap_still_counts_as_up(tmp_path):
+    # 켜짐 인사 8 초 안 위 표본 하나 (생략) → 곧 엎드림 → 10.1 s 뒤 다른 일어섬은 새 사건으로 말한다
+    r, played, run = rig(tmp_path)
+    run(1.5, None, stand='down')
+    run(0.1, None, stand='up')
+    assert stands(r) == 0 and readies(played) == 1
+    run(10, None, stand='down')
+    run(0.1, None, stand='up')
+    assert stands(r) == 1 and readies(played) == 2
