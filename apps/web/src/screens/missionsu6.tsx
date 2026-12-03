@@ -596,9 +596,14 @@ export function stateText(a: RobotAvailability, robots: Robot[]) {
   return r && !r.online ? robotStatus(r).text : STATE.OFFLINE;
 }
 const ROBOTS_PER = 2;   // MS43(11/29 05:24): 쓸 수 있는 로봇 칸은 최대 두 대 · 나머지는 맨 아래 쪽 넘김(Pager box)
-/** 일정에 추가 로봇 목록(MS42 「그 시간에 쓸 수 있는 로봇만」 · FIX-LIST 다듬기 19): 연결 끊김 · 연결 전(OFFLINE) · 점검(MAINTENANCE) 은 뺌.
- *  바쁜 로봇은 시간표처럼 잠근 채 둠(바쁨을 숨기라는 지시는 없음). 이미 고른 로봇(로봇 탭 「임무 추가」 로 온 로봇 · MS50)은 상태와 상관없이 남김 */
-export const shown = (avail: RobotAvailability[], rid?: string | null) => avail.filter((a) => a.robot_id === rid || (a.state !== 'OFFLINE' && a.state !== 'MAINTENANCE'));
+/** 일정에 추가 로봇 목록(MS42 「그 시간에 쓸 수 있는 로봇만」 · FIX-LIST 다듬기 19 「연결 끊긴 K-07 이 나옴」): 연결이 끊긴 로봇(관제 칩 「끊김」)은 뺌.
+ *  연결 전(한 번도 안 붙은 시뮬 · 시작 때 띄움)은 남김(팀장 15:54 「어떤 로봇이든 끝까지」) · 바쁜 · 점검 로봇은 시간표처럼 잠근 채 둠.
+ *  이미 고른 로봇(로봇 탭 「임무 추가」 로 온 로봇 · MS50)은 상태와 상관없이 남김 */
+export const shown = (avail: RobotAvailability[], robots: Robot[], rid?: string | null) => avail.filter((a) => {
+  if (a.robot_id === rid || a.state !== 'OFFLINE') return true;
+  const r = robots.find((y) => y.id === a.robot_id);
+  return !(r && !r.online && r.status);
+});
 
 /** 오른쪽 일정에 추가(u6_1 · B4 s1 · s3 · s4): 시작 · 마감(누르면 10 분 칸) · 쓸 수 있는 로봇 · 걷기 모드 · 예상 끝 · 여유 · 끝 배터리 · 모의 실행 · 일정에 추가.
  *  새로 넣기(ins)면 그 로봇 · 빈 시간에 들어가는 임무 목록과 「K-02 일정에 넣기」 */
@@ -610,7 +615,7 @@ function Side({ x, robots, p, slot, ins, insRobot, m, pickScen, cancelIns, rehea
   const english = useLang() === 'en';
   const can = !!x && !x.archived_at && !!p.rid && !!p.gait && p.ok && !!p.est && !p.late && !p.busy;
   const rid = slot ? slot.robot_id : p.rid, gait = slot ? slot.gait ?? '' : p.gait;
-  const e = slot ? null : p.est, avail = shown(p.avail ?? [], rid), sims = rehearsalSims(robots);
+  const e = slot ? null : p.est, avail = shown(p.avail ?? [], robots, rid), sims = rehearsalSims(robots);
   const scheduledRobot = slot ? robots.find((r) => r.id === slot.robot_id) : undefined;
   const selectedIndex = avail.findIndex((a) => a.robot_id === p.rid);
   // 두 대 칸(MS43 「최대 2 대, 나머지는 옆으로 넘겨」): 넘길 것이 있으면 맨 아래 쪽 넘김(칸 높이 그대로 · 단추가 움직이지 않음)

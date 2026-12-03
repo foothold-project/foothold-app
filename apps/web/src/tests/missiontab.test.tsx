@@ -807,7 +807,8 @@ describe('임무 탭(W2)', () => {
     try {
       await mount('#/missions');
       await click($('[data-edit-mission]')); await flush(); await click($('[data-look="node"]'));
-      expect($$('[data-kinds] [data-kind]').map((b) => b.textContent)).toEqual(['여기로 가기', '기다리기', '게이지 사진', '사진', '운영자 확인', '가스 측정상위']);   // + 가스 측정 「상위」 표지(팀장 12/02 14:52)
+      // MS9(FIX-LIST 다듬기 18): 이 지도에 임무가 있는 종류만(못 하는 종류는 꺼 두지 않고 뺌) · 시험 임무는 사진뿐
+      expect($$('[data-kinds] [data-kind]').map((b) => b.textContent)).toEqual(['사진']);
       expect($('[data-kinds]')!.textContent).not.toContain('창고 입구에서');
     } finally { moreJobs = []; ALL.pop(); }
   });
@@ -933,11 +934,11 @@ describe('임무 탭(W2)', () => {
     await click($('[data-look="map"]'));
     await act(async () => { $('[data-pt="1"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 10, clientY: 10 })); });   // svg 지점
     expect($('[data-radial]')!.getAttribute('aria-label')).toBe('이 지점의 할 일');
-    expect($$('[data-radial-kind]').map((b) => b.dataset.radialKind)).toEqual(KINDS.map((k) => k.k));
+    // MS9(FIX-LIST 다듬기 18): 임무가 있는 종류만 둘레에(KINDS 순서) · 없는 종류(기다리기 · 게이지 사진 …)는 아예 없음
+    expect($$('[data-radial-kind]').map((b) => b.dataset.radialKind)).toEqual(KINDS.map((k) => k.k).filter((k) => k === 'MOVE' || k === 'PHOTO'));
     expect($('[data-radial-kind="PHOTO"]')!.getAttribute('aria-pressed')).toBe('true');   // m1 = PHOTO
-    expect($('[data-radial-kind="WAIT"]')!.getAttribute('aria-disabled')).toBe('true');   // WAIT 임무 없음
-    await click($('[data-radial-kind="GAUGE_READ"]'));
-    expect(box.textContent).toContain('이 종류의 임무가 아직 없습니다');
+    expect($('[data-radial-kind="WAIT"]')).toBeNull();
+    expect($('[data-radial-kind="GAUGE_READ"]')).toBeNull();
     expect($('[data-radial]')).toBeTruthy();
     await click($('[data-radial-kind="MOVE"]'));
     expect($('[data-radial]')).toBeNull();
@@ -1286,9 +1287,10 @@ describe('임무 탭(W2)', () => {
     await click($('[data-row="task"][data-row-i="0"]'));
     expect($('[data-step-detail="0"]')!.textContent).toContain('사진 찍기');   // 남길 것 = 임무 단계
     // 할 일 칸 = 긴 임무 목록 대신 종류 단추 다섯(팀장 12/03 12:07 · 부채와 같은 다섯) · 지금 종류(m1 = 사진)만 눌림 · 없는 종류는 못 누름
-    expect($$('[data-step-kind]').map((b) => b.dataset.stepKind)).toEqual(['MOVE', 'WAIT', 'GAUGE_READ', 'PHOTO', 'OPERATOR_CONFIRM', 'GAS_MEASURE']);
+    // MS9(FIX-LIST 다듬기 18): 임무가 있는 종류만 · 없는 종류(기다리기 …)는 아예 없음
+    expect($$('[data-step-kind]').map((b) => b.dataset.stepKind)).toEqual(['PHOTO']);
     expect($$('[data-step-kind][aria-pressed="true"]').map((b) => b.dataset.stepKind)).toEqual(['PHOTO']);
-    expect($<HTMLButtonElement>('[data-step-kind="WAIT"]')!.disabled).toBe(true);
+    expect($('[data-step-kind="WAIT"]')).toBeNull();
     await act(async () => { const i = $<HTMLInputElement>('[data-step-wait]')!; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(i, '45'); i.dispatchEvent(new Event('input', { bubbles: true })); });
     await act(async () => { await new Promise((r) => setTimeout(r, 450)); }); await flush();
     // 펌프(0,0) -> 게이지(3.5,0) 는 x 2~3 m 접근 금지 칸을 지난다 -> 저장 막음 · 까닭 한 줄

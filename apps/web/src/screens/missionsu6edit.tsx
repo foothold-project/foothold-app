@@ -49,6 +49,9 @@ const place = (w: ScenarioWaypoint, route: Route, i?: number) => plainName(w.nam
 const jobName = (e: Edit, w: ScenarioWaypoint) => jobTitle(e.jobs[w.mission_id]);
 /** 그 종류의 고를 수 있는 임무(이름 순 첫째) · 부채 · 종류 단추 · 노드 고르기가 같은 것 */
 export const ofKind = (jobs: Mission[], k: Kind) => jobs.filter((m) => canPickMission(m) && missionKind(m) === k).sort((a, b) => a.name.localeCompare(b.name, 'ko'))[0];
+/** 고를 수 있는 할 일 종류만(MS9 「할 수 없는 임무는 목록에 아예 넣지 않는다」 · FIX-LIST 다듬기 18): 그 종류 임무가 없으면 잠가 두지 않고 뺌.
+ *  지금 지점의 종류(cur)는 임무가 없어도 남겨 무엇이 골라져 있는지 보이게 */
+export const usableKinds = (jobs: Mission[], cur?: Kind | null) => KINDS.filter((x) => x.k === cur || !!ofKind(jobs, x.k));
 /** 저장된 판에 없던 지점(v3k 「새로」 줄) */
 export const isFresh = (w: ScenarioWaypoint, base?: { waypoints: ScenarioWaypoint[] } | null) => !base || !base.waypoints.some((b) => b.mission_id === w.mission_id && Math.abs(b.x - w.x) < 0.01 && Math.abs(b.y - w.y) < 0.01);
 const canPickMission = (m: Mission) => !m.archived_at && m.steps.every((s) => kindForAction(s.action) !== 'UNKNOWN');
@@ -126,7 +129,9 @@ export function CandList({ cands, on, ro, pick, per }: { cands: Cand[]; on: stri
 /** 할 일 종류 단추(시안 u6_4 「노드 고르기」 · 우클릭 부채와 같은 다섯 · 같은 그림). 그 종류 임무가 없으면 잠그고 까닭은 title */
 export function KindPick({ jobs, on, ro, pick }: { jobs: Record<string, Mission>; on: Kind | null; ro: boolean; pick: (k: Kind, m: Mission) => void }) {
   const all = Object.values(jobs);
-  return <div data-kinds>{KINDS.map((x) => { const m = ofKind(all, x.k), sel = on === x.k;
+  const ks = usableKinds(all, on);
+  if (!ks.length) return <Why data-kinds-none>이 지도에서 고를 수 있는 할 일이 없습니다.</Why>;
+  return <div data-kinds>{ks.map((x) => { const m = ofKind(all, x.k), sel = on === x.k;
     return <button key={x.k} type="button" className="row" disabled={ro || !m} data-kind={x.k} aria-pressed={sel} title={m ? undefined : '이 종류의 임무가 아직 없습니다'}
       draggable={!ro && !!m} onDragStart={(ev) => { if (m) { dragging = { k: x.k, m }; ev.dataTransfer?.setData('text/plain', x.k); } }} onDragEnd={() => { dragging = null; }} onClick={() => m && pick(x.k, m)}
       style={{ width: '100%', height: '46px', gap: '10px', padding: '0 14px', borderRadius: '12px', marginBottom: '8px', fontSize: '14.5px', fontWeight: '700', cursor: ro || !m ? undefined : 'grab',
@@ -157,7 +162,7 @@ export function Radial({ at, jobs, cur, pick, close, again, drop }: { at: [numbe
   // 빈 곳 왼쪽 누름 = 닫힘(지도 밖 칸 · 머리줄을 눌러도 · 팀장 12/03 22:30 공통 지적)
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { const d = (ev: PointerEvent) => { if (ev.button === 0 && box.current && !box.current.contains(ev.target as Node)) close(); }; addEventListener('pointerdown', d, true); return () => removeEventListener('pointerdown', d, true); }, [close]);
-  const of = (k: Kind) => ofKind(jobs, k);
+  const of = (k: Kind) => ofKind(jobs, k), ks = usableKinds(jobs, cur);
   return <div ref={box} style={{ position: 'absolute', left: `${at[0] - C}px`, top: `${at[1] - C}px`, width: `${C * 2}px`, height: `${C * 2}px`, zIndex: 5 }} data-radial role="menu" aria-label={cur ? '이 지점의 할 일' : '이 자리에 할 일'}>
     <div style={{ position: 'absolute', inset: 0, borderRadius: '50%', background: 'radial-gradient(circle,rgba(12,15,20,.55),rgba(12,15,20,.25) 60%,rgba(12,15,20,0) 72%)' }} onClick={close} />
     <div style={{ position: 'absolute', left: `${C - 9}px`, top: `${C - 9}px`, width: '18px', height: '18px', borderRadius: '50%', background: '#fff', border: '3px solid #00c389', boxShadow: '0 0 0 6px rgba(0,195,137,.3)' }} />
@@ -165,8 +170,9 @@ export function Radial({ at, jobs, cur, pick, close, again, drop }: { at: [numbe
       {again && <button type="button" role="menuitem" className="btns" style={{ height: '30px', padding: '0 10px', fontSize: '12.5px' }} onClick={again} data-radial-again>다시 지나기</button>}
       {drop && <button type="button" role="menuitem" className="btns" style={{ height: '30px', padding: '0 10px', fontSize: '12.5px', color: '#ff4d4f' }} onClick={drop} data-radial-drop><Ic d={IC.x} s={13} />빼기</button>}</div>}
     {cur === 'UNKNOWN' && <span className="g dk pill" style={{ left: `${C - 60}px`, top: `${C + 18}px`, height: '26px', fontSize: '12px' }} data-radial-cur>{UNKNOWN_KIND}</span>}
-    {KINDS.map((x, n) => {
-      const t = (n / KINDS.length) * 2 * Math.PI, m = of(x.k), on = cur === x.k;
+    {!ks.length && <span className="g dk pill" style={{ left: `${C - 110}px`, top: `${C - 52}px`, width: '220px', height: '30px', fontSize: '12.5px', justifyContent: 'center' }} data-radial-none>고를 수 있는 할 일이 없습니다</span>}
+    {ks.map((x, n) => {
+      const t = (n / ks.length) * 2 * Math.PI, m = of(x.k), on = cur === x.k;
       const why = !m ? '이 종류의 임무가 아직 없습니다' : undefined;
       return <button key={x.k} type="button" role="menuitem" className={`g u6-radial-k${on ? ' wsel' : ''}`} data-radial-kind={x.k} aria-disabled={why ? 'true' : undefined} aria-pressed={cur ? on : undefined} title={why ?? m!.name}
         onClick={() => { if (m) pick(m); else if (why) setNote({ text: why }); }}
@@ -302,7 +308,7 @@ export function ListPane({ e, route, sel, setSel, adding, setAdding, at: ins, ca
       <div style={{ display: 'grid', gridTemplateColumns: '96px minmax(0, 1fr)', rowGap: '12px', marginTop: '14px', fontSize: '14px', fontWeight: '600', alignItems: 'center' }}>
         <span className="lab" style={{ fontSize: '13.5px' }}>할 일</span>
         {/* 임무 수백 개 드롭다운 대신 종류 다섯(우클릭 부채와 같음 · 팀장 12/03 12:07 지적 3) */}
-        <span className="row" style={{ gap: '6px', flexWrap: 'wrap' }} role="group" aria-label="할 일 종류" data-step-job>{KINDS.map((x) => { const m = ofKind(all, x.k), on = curK === x.k;
+        <span className="row" style={{ gap: '6px', flexWrap: 'wrap' }} role="group" aria-label="할 일 종류" data-step-job>{usableKinds(all, curK).map((x) => { const m = ofKind(all, x.k), on = curK === x.k;
           return <button key={x.k} type="button" className="btns" aria-pressed={on} disabled={e.ro || !m} title={m ? undefined : '이 종류의 임무가 아직 없습니다'} data-step-kind={x.k}
             onClick={() => { if (m && !on) set({ mission_id: m.id, mission_version: m.version }); }}
             style={{ height: '34px', padding: '0 10px', fontSize: '13px', gap: '5px', ...(on ? { borderColor: 'rgba(0,195,137,.8)', background: 'rgba(0,195,137,.14)', color: '#00c389' } : {}) }}><Ic d={kindIc(x.k)} s={14} />{x.label}<UpperTag k={x.k} /></button>; })}</span>
