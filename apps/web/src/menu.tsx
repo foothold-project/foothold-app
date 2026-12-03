@@ -60,6 +60,7 @@ const PHONE_V4_TABS: Tab[] = [
   { id: 'home', label: '홈', icon: ICON.control },
   { id: 'fleet', label: '로봇', icon: ICON.fleet, hidden: true },
   { id: 'check', label: '출발 전 점검', icon: ICON.drive, hidden: true },
+  { id: 'map', label: '지도', icon: ICON.map, hidden: true },   // 5 판 지도 탭(팀장 12/03 12:07 3번 · 컬러 렌더)
 ];
 export const tabsFor = (phone: boolean) => (phone ? [...(PHONE_V4.on ? PHONE_V4_TABS : []), ...PHONE_TABS, { ...PC_BOTTOM, hidden: true }] : [...PC_TABS, PC_BOTTOM]);
 export const labelOf = (t: Tab, role: Role) => (typeof t.label === 'string' ? t.label : t.label[role]);

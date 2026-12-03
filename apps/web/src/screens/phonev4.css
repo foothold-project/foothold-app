@@ -328,3 +328,69 @@
 .p4-floors button.on{border-color:#1fc28f;background:rgba(31,194,143,.14);color:#7ee0bd}
 .proto.light .p4-floors button{border-color:rgba(0,0,0,.12);background:rgba(0,0,0,.03)}
 .proto.light .p4-floors button.on{border-color:#13a374;background:rgba(19,163,116,.12);color:#0b7a55}
+/* ── 5 판(팀장 12/03 12:07 · 시안 phone-flow-v5 v5-src/screens.html .bgl · .bgt · .gl · .mtile · map 값 그대로) ── */
+/* 4번 배경 그림: 승인 로그인 바탕(어둠 = 점토 공장 · 밝음 = 점토 지형) 흐림 5px + 옅은 막. 그림 주소는 phonev4.tsx 가 --p5-art-* 로 넘김 */
+.p4::before{content:"";position:absolute;inset:-30px;background:center/cover no-repeat var(--p5-art-d);filter:blur(5px) saturate(1.1);z-index:-1;pointer-events:none}
+.p4.L::before{background-image:var(--p5-art-l)}
+.p4::after{content:"";position:absolute;inset:0;background:rgba(10,12,16,.30);z-index:-1;pointer-events:none}
+.p4.L::after{background:rgba(246,247,246,.22)}
+/* 유리 판(.gl) */
+.p5-gl{background:linear-gradient(180deg,rgba(30,35,44,.70),rgba(18,21,27,.62))!important;border:1px solid rgba(255,255,255,.13)!important;box-shadow:0 10px 28px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.10);backdrop-filter:blur(22px) saturate(1.6)}
+.p4.L .p5-gl{background:linear-gradient(180deg,rgba(255,255,255,.74),rgba(255,255,255,.56))!important;border:1px solid rgba(255,255,255,.9)!important;box-shadow:0 8px 24px rgba(20,30,50,.12),inset 0 1px 0 rgba(255,255,255,.95)}
+/* 목록 화면 머리 · 몸: 떠 있는 머리 알약 · 유리 몸(시안 .hd · .body gl) */
+.p4>.p4-hd{background:transparent;border:0}
+.p4>.p4-body{top:66px;left:12px;right:12px;bottom:12px;border-radius:20px;overflow:hidden;background:linear-gradient(180deg,rgba(30,35,44,.70),rgba(18,21,27,.62));border:1px solid rgba(255,255,255,.13);box-shadow:0 10px 28px rgba(0,0,0,.35);backdrop-filter:blur(22px) saturate(1.6)}
+.p4.L>.p4-body{background:linear-gradient(180deg,rgba(255,255,255,.80),rgba(255,255,255,.66));border-color:rgba(255,255,255,.9);box-shadow:0 8px 24px rgba(20,30,50,.12)}
+
+/* 홈(시안 v5 home): 바탕 = 층 3D 렌더 · 윗줄 유리 알약 · 왼쪽 아래 임무 카드 · 오른쪽 아래 메뉴 다섯 칸 */
+.p5-home.p5-hasmap::before,.p5-home.p5-hasmap::after{display:none}
+.p5-homemap{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+.p5-home.D .p5-homemap{filter:brightness(.62) saturate(.85) contrast(1.05)}
+.p5-home.p5-hasmap::after{display:block;background:linear-gradient(180deg,rgba(6,8,12,.35),rgba(6,8,12,.05) 35%,rgba(6,8,12,.05) 65%,rgba(6,8,12,.4))}
+.p5-home.L.p5-hasmap::after{background:linear-gradient(180deg,rgba(255,255,255,.18),transparent 30%,transparent 70%,rgba(255,255,255,.12))}
+.p5-top{position:absolute;left:12px;right:12px;top:12px;height:44px;display:flex;align-items:center;gap:8px;z-index:3}
+.p5-chip{height:44px;border-radius:22px;display:inline-flex!important;align-items:center;gap:8px;padding:0 12px 0 5px!important;font-size:13px;font-weight:700;white-space:nowrap}
+.p5-ico{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(180deg,#18a07e,#0e7f63);color:#fff}
+.p5-chip b{font-size:14px;font-weight:800}
+.p5-st{font-size:12px;font-weight:700;color:var(--mu)}
+.p5-logo{height:44px;padding:0 14px;border-radius:22px;display:flex;align-items:center}
+.p5-bell{height:40px;min-width:44px;border-radius:14px;display:grid;place-items:center;color:var(--ink)}
+.p5-bell button{color:var(--ink)}
+.p5-mebox{height:40px;border-radius:14px;display:flex;align-items:center;padding:0 8px;position:relative}
+.p4 .p5-hcard{position:absolute!important;inset:auto auto 0 0!important;width:330px!important;height:150px!important;background:none!important;z-index:2;display:block!important}
+.p5-hcard .u1-mission{left:12px;bottom:12px;width:316px}
+.p5-say{position:absolute;left:12px;bottom:136px;height:34px;padding:0 12px;border-radius:12px;display:flex;align-items:center;font-size:12.5px;font-weight:700;z-index:3}
+.p5-cells{position:absolute;left:340px;right:12px;bottom:12px;height:112px;display:grid;grid-template-columns:repeat(5,1fr);gap:8px;z-index:2}
+.p4 .p5-cell{border-radius:18px;padding:12px 12px 11px!important;display:flex!important;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;text-align:left;color:var(--ink)}
+.p5-cell .p4-cic{width:36px;height:36px;border-radius:12px;background:rgba(24,160,126,.16)}
+.p5-cell b{font-size:17px;font-weight:800;letter-spacing:-.02em}
+.p5-cell .p4-ca{font-size:11px;margin-top:0;min-height:0;opacity:.85}
+.p5-cell .p4-cb{font-size:11px;margin-top:0;min-height:0}
+
+/* 지도 탭(시안 v5 map · map3d) */
+.p5-mapbody{display:flex}
+.p5-floors{width:246px;flex:none;border-right:1px solid var(--line);padding:6px 0;overflow:auto}
+.p5-site{font-size:11px;font-weight:800;padding:5px 14px 1px}
+.p4 .p5-floor{width:100%;display:flex!important;align-items:center;gap:9px;min-height:30px;padding:3px 12px!important;text-align:left}
+.p4 .p5-floor.on{background:var(--prs)!important;box-shadow:inset 3px 0 0 var(--prt)}
+.p5-mini{width:48px;height:30px;object-fit:cover;border-radius:6px;border:1px solid var(--line);flex:none}
+.p5-fn{display:flex;flex-direction:column;min-width:0}
+.p5-fn b{font-size:12.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.p5-floor.on .p5-fn b{font-weight:800}
+.p5-fr{font-size:10.5px;font-weight:700;color:var(--prt)}
+.p5-none{padding:14px}
+.p5-view{flex:1;position:relative;background:#0c0f14;min-width:0}
+.p5-mapimg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.p5-name{position:absolute;left:10px;top:10px;height:34px;padding:0 12px;border-radius:17px;display:flex;align-items:center;font-size:12.5px;font-weight:800}
+.p5-seg{position:absolute;right:10px;top:10px;display:flex;gap:4px;padding:3px;border-radius:11px}
+.p4 .p5-seg button{height:28px;padding:0 11px!important;border-radius:8px;font-size:12px;font-weight:700;opacity:.85}
+.p4 .p5-seg button[aria-pressed="true"]{background:#fff!important;color:#16191f;opacity:1}
+.p4.L .p5-seg button[aria-pressed="true"]{background:#1F2421!important;color:#fff}
+.p5-foot{position:absolute;left:10px;right:10px;bottom:10px;display:flex;align-items:center;gap:8px}
+.p5-here{height:38px;padding:0 12px;border-radius:13px;display:flex;align-items:center;gap:7px;font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;max-width:60%}
+.p5-drive{height:38px;padding:0 14px!important;font-size:13px!important}
+.p5-bell summary{list-style:none;cursor:pointer}.p5-bell summary::-webkit-details-marker{display:none}
+/* 등록 2 단계 「코드 읽는 로봇」 그림 칸(시안 v5 .code 236×98) */
+.p4-rcode{width:236px;height:98px;border-radius:14px;overflow:hidden;position:relative;background:#161b21;border:1px solid rgba(255,255,255,.14);flex:none}
+.p4.L .p4-rcode{border-color:rgba(20,30,50,.12)}
+.p4-rcode svg{position:absolute;inset:0;width:236px;height:98px}

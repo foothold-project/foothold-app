@@ -12,7 +12,9 @@ import { BellFace } from '../proto/bar';
 import { GAITS, GAIT_NOTE, gaitShown } from '../gait';
 import { KIND_NAME, robotKind } from '../fleetorder';
 import { seqLines, type SeqLine } from './readycheck';
-import { ADD_MISSION_PC } from './u1mission';
+import { ADD_MISSION_PC, HomeCard } from './u1mission';
+import { floorsOf, useTree } from './mapbase';
+import { useRender } from './u7/renders';
 import type { TabId } from '../menu';
 import './phonev4.css';
 
@@ -31,8 +33,19 @@ export const P4I = {
   x: <path d="M18 6 6 18M6 6l12 12" />,
   alert: <><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4M12 17h.01" /></>,
   wait: <circle cx="12" cy="12" r="3" />,
+  map: <><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z" /><path d="M9 4v14M15 6v14" /></>,
 };
 export const P4Icon = Ic;
+/** 폰 지도 탭 · 홈 지도 칸이 함께 세는 층: 승인 판이 있는 실제 현장 층(시뮬 전용 현장 뺌 · 두 곳 수가 같게) */
+export const mapPlaces = (tree: Parameters<typeof floorsOf>[0]) => floorsOf(tree).filter((p) => !!p.floor.approved_version_id && (p.site as { purpose?: string }).purpose !== 'SIM');
+/** 로봇 목록의 위치 층 id(없으면 null) */
+export const floorOf = (r: Robot) => (r.location as { floor_id?: string } | null | undefined)?.floor_id ?? null;
+// 5 판 바탕 그림(팀장 12/03 12:07 4번 「배경 이미지를 쓴다」 · 승인 11 로그인 바탕과 같은 그림 · 어둠 = 점토 공장 · 밝음 = 점토 지형). CSS 는 공개 폴더 주소를 몰라 여기서 넘김
+if (typeof document !== 'undefined') {
+  const B = import.meta.env.BASE_URL ?? '/', st = document.documentElement.style;
+  st.setProperty('--p5-art-d', `url(${B}art/login/phone_plant_dark_land.webp)`);
+  st.setProperty('--p5-art-l', `url(${B}art/login/phone_terrain_light_land.webp)`);
+}
 /** 로봇 그림(공개 빌드에 든 회색 Go2 · 등록 화면과 같은 그림) */
 export const P4_ROBOT = `${import.meta.env.BASE_URL}art/pair/go2_app.webp`;
 
@@ -70,7 +83,8 @@ function MeMenu({ user, roleName, logout }: { user: User; roleName: string; logo
 }
 
 const TODAY = () => new Date().toDateString();
-/** 홈(상위 층 · 시안 home): 칸 넷(로봇 · 조종 · 기록 · 설정) + 비운 다섯째 자리 · 아래 띠 = 지금 고른 로봇 */
+/** 홈(5 판 · 팀장 12/03 12:07 4 · 5번): 윗줄 = proto u1_1 결 유리 알약(로봇 칩 · 로고 · 종 · 나), 바탕 = 고른 로봇이 선 층의 컬러 3D 렌더(없으면 승인 로그인 그림),
+ *  왼쪽 아래 = proto 임무 카드(HomeCard · 다음 임무 · 없으면 「임무 추가」), 오른쪽 아래 = 메뉴 다섯 칸(로봇 · 조종 · 지도 · 기록 · 설정) */
 export function PhoneHome({ user, roleName, robots, robot, go, logout, cancel, light }: { user: User; roleName: string; robots: Robot[]; robot?: Robot; go: (t: TabId, id?: string) => void;
   logout?: () => void; cancel?: AbortSignal; light: boolean }) {
   useRt();
@@ -78,35 +92,35 @@ export function PhoneHome({ user, roleName, robots, robot, go, logout, cancel, l
   const ev = useEvents(NONE, cancel, 50), today = ev.items.filter((e) => new Date(e.at).toDateString() === TODAY());
   const n = (s: string) => today.filter((e) => e.severity === s).length;
   const l = robot ? rt.get(robot.id) : null, g = l ? gaitShown(l.state) : null, gName = g ? GAITS.find((x) => x.g === g)?.name : '';
-  const ms = l?.state?.latency_ms ?? l?.state?.metrics?.rtt_ms ?? null, st = robot ? botState(robot, user.id) : null;
+  const st = robot ? botState(robot, user.id) : null;
+  const { tree } = useTree(cancel, true), places = mapPlaces(tree);
+  const fid = robot ? floorOf(robot) : null, place = places.find((p) => p.floor.id === fid);
+  const bg = useRender(place?.floor.approved_version_id ?? undefined, 'persp');
+  const sites = new Set(places.map((p) => p.site.id)).size;
   const cells: { id: TabId; t: string; ic: ReactNode; a: string; b: string; pri?: boolean; to: () => void }[] = [
-    { id: 'fleet', t: '로봇', ic: P4I.dog, a: `내 로봇 ${robots.length} 대`, b: '로봇 보기 · 로봇 등록', to: () => go('fleet') },
-    { id: 'drive', t: '조종', ic: P4I.drive, a: robot ? `${robot.name}${gName ? ` · ${gName}` : ''}` : '', b: robot ? '출발 전 점검 뒤 조종' : '', pri: true, to: () => (robot ? go('check', robot.id) : go('fleet')) },
-    { id: 'history', t: '기록', ic: P4I.log, a: ev.busy && !ev.items.length ? '' : `오늘 사건 ${today.length}`, b: today.length ? `위험 ${n('ERROR')} · 주의 ${n('WARN')} · 정보 ${n('INFO')}` : '', to: () => go('history') },
-    { id: 'settings', t: '설정', ic: P4I.gear, a: '계정 · 알림 · 밝기', b: '', to: () => go('settings') },
+    { id: 'fleet', t: '로봇', ic: P4I.dog, a: `내 로봇 ${robots.length} 대`, b: '등록 · 연결 확인', to: () => go('fleet') },
+    { id: 'drive', t: '조종', ic: P4I.drive, a: robot ? `${robot.name}${gName ? ` · ${gName}` : ''}` : '', b: robot ? '출발 전 점검 뒤' : '', pri: true, to: () => (robot ? go('check', robot.id) : go('fleet')) },
+    { id: 'map', t: '지도', ic: P4I.map, a: places.length ? `현장 ${sites} · 층 ${places.length}` : '', b: place ? `${place.site.name} ${place.floor.name}` : '', to: () => go('map') },
+    { id: 'history', t: '기록', ic: P4I.log, a: ev.busy && !ev.items.length ? '' : `오늘 사건 ${today.length}`, b: today.length ? `위험 ${n('ERROR')} · 주의 ${n('WARN')}` : '', to: () => go('history') },
+    { id: 'settings', t: '설정', ic: P4I.gear, a: '계정 · 알림', b: '밝기', to: () => go('settings') },
   ];
-  return <section className={`p4 p4-home${light ? ' L' : ' D'}`} aria-label="홈" data-p4="home">
-    <P4Head title={<span className="p4-logo"><BrandLogo kind="primary" h={22} lit tone={light ? 'light' : 'dark'} /></span>}
-      right={<><span className="p4-bell"><Bell cancel={cancel} face={(k) => <BellFace unread={k} round />} pop={`fh${light ? ' light' : ''}`} /></span><MeMenu user={user} roleName={roleName} logout={logout} /></>} />
-    <div className="p4-body p4-col">
-      <div className="p4-cells">
-        {cells.map((c) => <button key={c.id} type="button" className={`p4-cell${c.pri ? ' pri' : ''}`} onClick={c.to} data-p4-cell={c.id}>
-          <span className="p4-cic"><Ic s={22}>{c.ic}</Ic></span><span className="p4-grow" />
-          <b>{c.t}</b><span className="p4-ca">{c.a}</span><span className="p4-cb">{c.b}</span></button>)}
-        <div className="p4-cell p4-spare" aria-hidden="true" data-p4-cell="spare" />
-      </div>
-      {robot && st && <div className="p4-strip" data-p4-strip>
-        <img src={P4_ROBOT} alt="" className="p4-sbot" />
-        <div><div className="p4-row" style={{ gap: 7 }}><b className="p4-sname" translate="no">{robot.name}</b><P4Kind r={robot} /></div><div className="p4-mu p4-small">지금 고른 로봇</div></div>
-        <span className="p4-vl" />
-        <span className="p4-row p4-sv"><span className={`p4-dot ${st.dot}`} />{robot.online ? `연결${ms != null && Number.isFinite(ms) ? ` ${Math.round(ms)} ms` : ''}` : st.text}</span>
-        {robot.battery != null && <P4Bat v={robot.battery} />}
-        <span className="p4-vl" />
-        {robot.online && <span className="p4-sv">{st.text}</span>}
-        <button type="button" className="p4-hb p4-hb-s" onClick={() => setSay(ADD_MISSION_PC)} data-p4-add-mission><Ic s={14}>{P4I.plus}</Ic>임무 추가</button>
-        {say && <span className="p4-mu p4-small" role="status" data-p4-say>{say}</span>}
-        <span className="p4-sp" /><button type="button" className="p4-hb" onClick={() => go('fleet')} data-p4-switch><Ic s={15}>{P4I.swap}</Ic>로봇 바꾸기</button>
-      </div>}
+  return <section className={`p4 p4-home p5-home${light ? ' L' : ' D'}${bg ? ' p5-hasmap' : ''}`} aria-label="홈" data-p4="home">
+    {bg && <img className="p5-homemap" src={bg} alt="" data-p5-home-map />}
+    <div className="p5-top" data-p4-head>
+      {robot && st ? <button type="button" className="p5-gl p5-chip" onClick={() => go('fleet')} aria-label={`${robot.name} · 로봇 바꾸기`} data-p4-switch>
+        <span className="p5-ico"><Ic s={17}>{P4I.dog}</Ic></span><b translate="no">{robot.name}</b>{robot.battery != null && <P4Bat v={robot.battery} />}
+        <span className={`p5-st ${st.dot}`}>{st.text}</span><Ic s={14}><path d="M6 9l6 6 6-6" /></Ic></button> : null}
+      <span className="p5-gl p5-logo"><BrandLogo kind="primary" h={18} lit tone={light ? 'light' : 'dark'} /></span>
+      <span className="p4-sp" />
+      <span className="p5-gl p5-bell p4-bell"><Bell cancel={cancel} face={(k) => <BellFace unread={k} round />} pop={`fh${light ? ' light' : ''}`} /></span>
+      <span className="p5-gl p5-mebox"><MeMenu user={user} roleName={roleName} logout={logout} /></span>
+    </div>
+    {robot && <div className={`proto pv u1d p5-hcard${light ? ' light' : ''}`}><HomeCard robot={robot.id} add={() => setSay(ADD_MISSION_PC)} /></div>}
+    {say && <span className="p5-gl p5-say" role="status" data-p4-say>{say}</span>}
+    <div className="p5-cells">
+      {cells.map((c) => <button key={c.id} type="button" className={`p5-gl p4-cell p5-cell${c.pri ? ' pri' : ''}`} onClick={c.to} data-p4-cell={c.id}>
+        <span className="p4-cic"><Ic s={19}>{c.ic}</Ic></span><span className="p4-grow" />
+        <b>{c.t}</b><span className="p4-ca">{c.a}</span><span className="p4-cb">{c.b}</span></button>)}
     </div>
   </section>;
 }

@@ -11,7 +11,6 @@ import { qrGraphic, WifiStep } from './u2/wifi-step';
 import './phone-offer.css';
 import { PHONE_V4 } from '../menu';
 import { RegBlocked, RegFrame } from './phonev4reg';
-import { P4_ROBOT } from './phonev4';
 
 const RETRY_MS = 1000;
 /** 음성 안내 한 줄(W101 · 팀장 11/30 18:59): 로봇이 이 말을 들으면 QR 읽기 대기로 간다 */
@@ -111,13 +110,13 @@ function Howto({ waiting, claim }: { waiting: boolean; claim: (code: string) => 
   </div>;
 }
 
-/** 4 판 오른쪽 칸(시안 reg2): 제목 · 로봇 그림 + 안내 · 기다림 줄 · 음성 한 줄 · 6 자리 */
+/** 4 판 오른쪽 칸(시안 reg2 · 5 판 팀장 12/03 12:07 6번 = 승인 「코드 읽는 로봇」 그림 ConnectArt): 제목 · 그림 · 기다림 줄 · 음성 한 줄 · 6 자리 */
 function HowtoV4({ waiting, claim, sent }: { waiting: boolean; claim?: (code: string) => Promise<string>; sent?: string }) {
   return <div className="p4-rhow" data-pair-steps-card>
     {sent && <div className="p4-mu p4-small b">{sent}</div>}
-    <b className="p4-rh">로봇 얼굴 카메라에 비추세요</b>
-    <div className="p4-row p4-rguide"><img src={P4_ROBOT} alt="" /><span className="p4-mu">QR 이 카메라를 보도록<br />폰을 30 cm 앞에 들어 주세요.</span></div>
-    {waiting && <div className="p4-rwait" role="status"><i className="p4-spin" aria-hidden="true" />로봇이 QR 을 읽기를 기다리는 중</div>}
+    <b className="p4-rh">폰 화면을 로봇 얼굴 카메라에 비추기</b>
+    <div className="p4-rcode" data-p5-code-art><ConnectArt /></div>
+    {waiting && <div className="p4-rwait" role="status"><i className="p4-spin" aria-hidden="true" />인식 기다리는 중 <span className="p4-mu">· 읽히면 다음으로</span></div>}
     <p className="p4-mu p4-small" data-u2-voice>{VOICE_SHORT}</p>
     {claim && <Digits claim={claim} />}
   </div>;
@@ -334,8 +333,8 @@ export function PhoneSentQr({ offer, close, paired, cancel }: { offer: PairingOf
         : <p className="u2-say" role="status">QR 시간이 지났습니다. PC 에서 새 QR 을 보내 주세요.</p>}</div>
       <div className="p4-rhow u2-sent">
         <div className="p4-mu p4-small b u2-sent-h">PC 에서 보낸 등록 QR</div>
-        <b className="p4-rh">로봇 얼굴 카메라에 비추세요</b>
-        <div className="p4-row p4-rguide"><img src={P4_ROBOT} alt="" /><span className="p4-mu">QR 이 카메라를 보도록<br />폰을 30 cm 앞에 들어 주세요.</span></div>
+        <b className="p4-rh">폰 화면을 로봇 얼굴 카메라에 비추기</b>
+        <div className="p4-rcode" data-p5-code-art><ConnectArt /></div>
         {!ended && <div className="p4-rwait" role="status"><i className="p4-spin" aria-hidden="true" />{state === 'READ' ? '로봇이 읽었습니다. PC 에서 등록을 마치는 중' : '로봇이 읽기를 기다리는 중'}</div>}
         <p className="p4-mu p4-small" data-u2-voice>{VOICE_SHORT}</p>
       </div>

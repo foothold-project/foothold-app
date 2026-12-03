@@ -48,6 +48,7 @@ import { later, preloadLater, slowNet, wantTab, watchTabs } from './later';
 export { PhoneLogin } from './screens/phonelogin';
 import { RotateHint } from './screens/rotatehint';
 import { PhoneHome, PhonePre, PhoneRobots } from './screens/phonev4';
+import { PhoneMap } from './screens/phonev5map';
 import { AddRobot } from './pairing';
 
 // 탭 화면은 길별로 나중에 받는다(11-29 가볍게 · later.tsx). 관제 첫 묶음 = 머리줄 · 관제 · 조종 · 시뮬 창. 로그인 때 비우는 편집 상태는 각 화면이 loginResets 에 넣는다
@@ -570,7 +571,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       {t.icon}{labelOf(t, user.role)}{badge > 0 && <span className="fh-badge" aria-hidden="true">{badge}</span>}</a>;
   };
 
-  const p4page = v4 && !open && !simOpen && !borrow && !(scan && tab === 'fleet') && (['home', 'fleet', 'check', 'history', 'settings'] as TabId[]).includes(tab);
+  const p4page = v4 && !open && !simOpen && !borrow && !(scan && tab === 'fleet') && (['home', 'fleet', 'check', 'history', 'settings', 'map'] as TabId[]).includes(tab);
   const u1 = phone && open;   // 폰 실기 조종 화면 = 시안 u1 틀(머리줄 없음 · 정지는 화면 안)
   const dotEl = (() => {   // 좁은 폰은 점만 보이고 글은 화면 읽기용으로 남는다(frame.css .fh-dot-t)
         const [cls, dot, t] = net.at === 'open' ? ['ok', '●', '연결'] : net.at === 'connecting' || net.at === 'idle' ? ['', '○', '연결 중'] : ['bad', '■', net.at === 'denied' ? '연결 거부' : '연결 끊김'];
@@ -706,6 +707,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
         : v4 && tab === 'home' ? <PhoneHome user={user} roleName={ROLE_NAME[user.role]} robots={pool} robot={robot} go={go} logout={logout} cancel={cancel} light={light} />   // 폰 4 판 홈(로그인 뒤 첫 화면)
         : v4 && tab === 'fleet' && sub === 'add' ? <AddRobot user={user} mine={pool.map((r) => r.id)} names={pool.map((r) => r.name)} close={() => go('fleet')} refresh={refresh} cancel={cancel} />   // 「+ 로봇 등록」 = 기존 QR 등록 흐름
         : v4 && tab === 'fleet' ? <PhoneRobots user={user} robots={pool} picked={robot?.id} pick={setRid} go={go} refresh={refresh} scan={(r) => { setRid(r.id); scanAfterOpen(r.id); }} light={light} canAdd />
+        : v4 && tab === 'map' ? <PhoneMap robots={pool} go={go} scan={() => go('fleet')} cancel={cancel} light={light} />   // 폰 5 판 지도 탭(컬러 렌더)
         : v4 && tab === 'check' ? (checkBot ? <PhonePre key={checkBot.id} robot={checkBot} server={net.at === 'open'} go={go} again={refresh} light={light} /> : none)   // 출발 전 점검 → 조종
         : phone && scan && tab === 'drive' && !open ? <ScanPanel key={user.id} user={user} robots={robotsFor(user, robots)} close={() => setScan(false)} cancel={cancel} />   // ⋯ 지도 스캔(u14_2) · 스캔은 담당 무관 실기 전부(서버 2348eab9)
         : borrow && !open ? <BorrowRequest robot={borrow} back={() => go('drive')} />
