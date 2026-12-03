@@ -288,7 +288,31 @@ def service_slots(factory, org_id, at, robot_ids):
     with factory() as db:
         return [(r.id, str(r.robot_id), r.kind, r.created_by) for r in db.scalars(select(ScheduleSlot).where(
             ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id.in_([UUID(str(r)) for r in robot_ids]),
-            ScheduleSlot.kind.in_(('BATTERY_SWAP', 'MAINTENANCE')), ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at))]
+            ScheduleSlot.kind.in_(('BATTERY_SWAP', 'MAINTENANCE')), ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at))
+            if not db.scalar(select(Event.id).where(Event.org_id == org_id, Event.code == 'SLOT_DEFERRED_BY_RUN',
+                                                    Event.data['slot_id'].as_string() == str(r.id)).limit(1))]
+
+
+def reopen_deferred(factory, org_id, at, idle):
+    """idle {robot_id: soc}: 실행 뒤로 미룬 칸 (사건은 있고 칸은 그 사건 전부터) 을 지금부터 다시 연다. 옮긴 칸 id 목록."""
+    moved = []
+    with factory() as db, db.begin():
+        for event in db.scalars(select(Event).where(Event.org_id == org_id, Event.code == 'SLOT_DEFERRED_BY_RUN',
+                                                    Event.at > at - timedelta(days=1))):
+            slot_id = (event.data or {}).get('slot_id')
+            rid = str(event.robot_id)
+            if slot_id is None or rid not in idle:
+                continue
+            row = db.scalar(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id, ScheduleSlot.id == UUID(slot_id))
+                            .with_for_update())
+            if row is None or row.start_at > event.at or row.kind not in ('BATTERY_SWAP', 'MAINTENANCE'):
+                continue  # 지워졌거나 이미 옮겼다
+            length = row.end_at - row.start_at
+            if row.kind == 'BATTERY_SWAP' and idle[rid] is not None:
+                length = shift.charge_minutes(float(idle[rid]))
+            row.start_at, row.end_at = at, at + length
+            moved.append(row.id)
+    return moved
 
 
 def in_maintenance(factory, org_id, at):
@@ -403,9 +427,15 @@ class Scheduler:
             outcomes += self.step(slot_id, p, at)
         outcomes = [o for o in outcomes if not self.handed(o)]
         items = await asyncio.to_thread(started, self.factory, self.org_id, at)
-        self.started_robots = {str(item['robot_id']) for item in items}  # running(): 순찰 칸이 시작 · 진행 중인 로봇
+        # running(): 순찰 칸이 시작 · 진행 중인 로봇. 늦은 보고를 기다리는 RUN_REPORT_LOST 칸 (lost) 은 실행 중이 아니고,
+        # 이 틱에 끝난 칸도 뺀다 (Codex SLOT 검증: 끝난 뒤 한 틱 더 실행 중으로 남았다).
+        live = [item for item in items if not item['lost']]
+        self.started_robots = {str(item['robot_id']) for item in live}
         for item in items:
-            outcomes += self.watch(item, at)
+            ended = self.watch(item, at)
+            outcomes += ended
+            if ended and not item['lost']:
+                self.started_robots.discard(str(item['robot_id']))
         await sim_events.tick(self, at, items)  # 현실 사건 모의 (끄면 아무것도 하지 않는다)
         failed, self.failed_runs = self.failed_runs, {}
         outcomes += await shift.tick(self, at, items, failed)
@@ -426,6 +456,7 @@ class Scheduler:
         # 끝내기가 성공해 charge_end_wanted 에서 빠지면 옛 칸으로 ON 이 한 틱 나갔다 (12/03 11 차 반려 1).
         self.charge(charge_slots, docks, at, blocked=set(fixing) | self.charge_end_wanted | held)
         await self.note_deferred(at)
+        await self.resume_deferred(at)
         if self.low_battery_pairs:
             await sim_low_battery.tick(self, at)
 
@@ -481,7 +512,7 @@ class Scheduler:
         if not busy:
             return
         seen = self.__dict__.setdefault('deferred_noted', set())
-        rows = await asyncio.to_thread(service_slots, self.factory, self.org_id, at, busy)
+        rows = await asyncio.to_thread(service_slots, self.factory, self.org_id, at, busy)  # 이미 남긴 칸은 DB 에서 뺀다
         for slot_id, rid, kind, user_id in rows:
             if slot_id in seen:
                 continue
@@ -489,6 +520,17 @@ class Scheduler:
             await asyncio.to_thread(shift.log, self.factory, self.org_id, 'SLOT_DEFERRED_BY_RUN', rid, user_id, at,
                                     slot_id=str(slot_id), reason='점검' if kind == 'MAINTENANCE' else '충전',
                                     kind=kind)
+
+    async def resume_deferred(self, at):
+        """미룬 충전 · 점검 칸을 실행이 끝난 뒤 지금부터 다시 연다 (Codex SLOT 검증: 실행 중 칸 끝이 지나면 다시 열리지 않았다).
+
+        SLOT_DEFERRED_BY_RUN 사건 (하루 안) 이 있고 아직 옮기지 않은 (칸 시작이 사건보다 앞) 칸이면, 그 로봇이 연결돼 있고
+        실행 중이 아닐 때 칸을 지금부터로 옮긴다. 점검은 원래 길이, 충전은 지금 배터리로 다 찰 때까지 (shift.charge_minutes,
+        최소 10 분). 사건 · 칸 행이 기록이라 서버가 다시 떠도 이어진다."""
+        idle = {rid: (peer.state.get('battery') or {}).get('soc') for rid, peer in list(self.rt.agents.items())
+                if not peer.closing and not self.running(rid)}
+        if idle:
+            await asyncio.to_thread(reopen_deferred, self.factory, self.org_id, at, idle)
 
     def user_holds(self, rid):
         """사람 (USER) 이 조종권을 쥐었거나 받는 중인가."""

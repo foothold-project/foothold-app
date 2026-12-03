@@ -417,10 +417,14 @@ def install(app, DB, Identity, fail):
             # 팀장 12/04 03:14: 실행 (순찰 · 임무 · 복귀) 이 도는 로봇의 충전 · 점검 칸은 실행이 끝난 뒤에 선다
             # (8830 K-15 순찰 13/13 이동 중 「점검 중」). 실행이 끝나면 다음 읽기에서 바로 그 칸이 보인다.
             is_running = getattr(app.state.scheduler, 'running', None)
+            finished = lambda r: r.kind == 'CONFIRMED' and r.run_state in ('DONE', 'FAILED', 'SKIPPED', 'MISSED')
             running = {r.id for r in robots if is_running is not None and is_running(str(r.id))}
             for row in rows:  # 끝이 가장 늦은 칸이 남는다
                 if row.robot_id in running and row.kind in ('BATTERY_SWAP', 'MAINTENANCE'):
                     continue
+                current = busy.get(row.robot_id)
+                if current is not None and finished(row) and not finished(current[0]):
+                    continue  # 끝난 순찰 칸은 다른 칸 (실행 뒤로 미뤄 지금 연 충전 · 점검 칸 등) 을 덮지 않는다
                 busy[row.robot_id] = (row, names[row.id])
         places = floor_labels(db, user.org_id, {s.location.floor_id for s in summaries.values()
                                                 if s.location and s.location.floor_id})
