@@ -132,6 +132,13 @@ export function foldPage(list: Ev[], rows: number, room = Infinity) {
   }
   return { list: out, more, used };
 }
+/** 화면이 거른 목록(재생 가능한 클립만)에서 foldPage 가 쓴 수 → 서버 응답에서 쓴 수: 거른 목록의 다음 사건 앞까지.
+ *  다 썼으면 응답 전부(Codex 23:14 전수 조사: 응답 길이로 잡아 9 건 중 3 줄만 보이고 다음 쪽이 9 부터라 4~9 가 빠졌음) */
+export function rawUsed(raw: Ev[], kept: Ev[], used: number) {
+  if (used >= kept.length) return raw.length;
+  const i = raw.indexOf(kept[used]);
+  return i < 0 ? raw.length : i;
+}
 const FOLD_NAME: Record<string, string> = { link: '연결 사건', login: '로그인 사건' };
 /** 날짜 묶음 머리(u8_1 「오늘 · 11월 26일」): 현지 날짜 */
 function dayOf(iso: string) {
@@ -285,8 +292,8 @@ export function HistoryU8(c: HistoryCtx) {
   const ev = useEvents(f, c.cancel, LIMIT, false, pg, start);
   // 「재생 가능한 클립만」(#26): 서버가 has_clip 을 모르면(8830 · 전부 돌려줌) 영상이 있는 사건만 화면이 거른다(서버 has_clip 과 같은 표지)
   settled.current = !ev.busy;
-  const folded = foldPage(f.clips ? ev.items.filter(playable) : ev.items, ROWS, room), items = folded.list;
-  const used = f.clips ? ev.items.length : folded.used, after = start + used;
+  const kept = f.clips ? ev.items.filter(playable) : ev.items, folded = foldPage(kept, ROWS, room), items = folded.list;
+  const used = rawUsed(ev.items, kept, folded.used), after = start + used;
   // 「클립 요청됨 · 영상 미생성」 줄: 서버가 클립을 다 쓰면 줄이 바뀌게 3 초마다 다시 읽음 (방금 사건만 · 2 분)
   const coming = !ev.busy && ev.items.some((x) => clipComing(x));
   useEffect(() => {

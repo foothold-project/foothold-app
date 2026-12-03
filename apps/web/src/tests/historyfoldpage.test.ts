@@ -42,3 +42,24 @@ describe('foldPage 날짜 줄 (12/03 시안 unit5)', () => {
     expect(foldPage(['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((x) => d(x, '10')), 6, 728).list).toHaveLength(6);
   });
 });
+
+import { rawUsed } from '../screens/historyu8';
+describe('rawUsed (Codex 23:14 · 재생 가능한 클립만에서 다음 쪽 offset)', () => {
+  const x = (id: string, clip: boolean) => ({ id, clip } as unknown as Ev & { clip: boolean });
+  it('클립 9 건 중 3 줄만 보였으면 다음 쪽은 넷째 클립 앞부터 (옛 코드는 응답 전부 = 빠짐)', () => {
+    const raw = Array.from({ length: 12 }, (_, i) => x(`e${i}`, i % 4 !== 3));   // 클립 9 · 아닌 것 3
+    const kept = raw.filter((e) => (e as unknown as { clip: boolean }).clip);
+    expect(kept).toHaveLength(9);
+    const used = rawUsed(raw, kept, 3);
+    expect(used).toBe(raw.indexOf(kept[3]));
+    expect(used).toBeLessThan(raw.length);
+    expect(raw.slice(used).filter((e) => kept.includes(e))).toHaveLength(6);   // 4~9 번째 클립이 다음 쪽에 남음
+  });
+  it('다 썼으면 응답 전부', () => { const raw = [x('a', true)]; expect(rawUsed(raw, raw, 1)).toBe(1); });
+});
+describe('rawUsed · 증거 history-page-proof 그대로 (9 건 모두 클립 · 3 줄)', () => {
+  it('다음 쪽 offset 은 3 (옛 코드 9)', () => {
+    const raw = Array.from({ length: 9 }, (_, i) => ({ id: `c${i}` } as unknown as Ev));
+    expect(rawUsed(raw, raw, 3)).toBe(3);
+  });
+});
