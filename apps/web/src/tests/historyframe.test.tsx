@@ -34,11 +34,14 @@ const VIDEO_EV = [ev('v1', { data: { sim_history: { source: 'sim_history' }, joi
 let asked: URLSearchParams[] = [], more = false, ITEMS_OFF = false, MANY = false, S8 = false;
 // PAGED: 서버 offset 쪽 받기 + total(조정 12/03 19:15). 같은 날 20 건 · 4 건마다 주의(WARN) · 등급 거르기는 서버가 함
 const PAGED_EV = Array.from({ length: 20 }, (_, i) => ev(`p${i}`, { at: new Date(2026, 10, 28, 14, 59 - i).toISOString(), category: 'ROUTE', code: 'ROUTE_LOST', severity: i % 4 ? 'INFO' : 'WARN' }));
-let PAGED = false, MODEDAY = false;
+let PAGED = false, MODEDAY = false, MODE42 = false;
 // MODEDAY: 같은 로봇 그날 모드 전환 3 건 사이에 다른 사건 20 건(Codex 19:37 재현). 그날 사건(robot_id · limit 20)에는 첫 전환만 들고, 모드 전환(code)으로 물으면 3 건
 const mv = (id: string, h: number, from: string, to: string) => ev(id, { at: new Date(2026, 10, 27, h).toISOString(), category: 'RUN', code: 'MODE_CHANGED', severity: 'INFO', data: { source: 'robot', from, to } });
 const MOVES = [mv('m1', 11, 'START', 'CLASSIC'), mv('m2', 10, 'CLASSIC', 'START'), mv('m3', 9, 'START', 'CLASSIC')];
+// MODE42: 그날 전환 42 건(Codex 19:45) · 최신이 m41 · 서버 순서(최신 먼저)
+const MOVES42 = Array.from({ length: 42 }, (_, i) => ev(`m${41 - i}`, { at: new Date(2026, 10, 27, 20, 41 - i).toISOString(), category: 'RUN', code: 'MODE_CHANGED', severity: 'INFO', data: { source: 'robot', from: i % 2 ? 'CLASSIC' : 'START', to: i % 2 ? 'START' : 'CLASSIC' } }));
 function modeDay(q: URLSearchParams) {
+  if (MODE42) return q.getAll('code').includes('MODE_CHANGED') ? { items: MOVES42, next_cursor: null, total: 42 } : { items: [MOVES42[0]], next_cursor: null, total: 1 };
   if (q.getAll('code').includes('MODE_CHANGED')) return { items: MOVES, next_cursor: null, total: 3 };
   if (q.get('robot_id')) return { items: [MOVES[0], ...Array.from({ length: 19 }, (_, i) => ev(`n${i}`, { at: new Date(2026, 10, 27, 10, 59 - i).toISOString() }))], next_cursor: 'c2', total: 23 };
   return { items: [MOVES[0]], next_cursor: null, total: 1 };
@@ -82,7 +85,7 @@ const win = (w: number, h: number) => { Object.defineProperty(window, 'innerWidt
 const WIN0 = [innerWidth, innerHeight] as const;
 beforeEach(() => win(1920, 1080));
 afterEach(() => win(...WIN0));
-afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); ITEMS_OFF = false; MANY = false; PAGED = false; MODEDAY = false; S8 = false; NOCLIP = false; ACCT = false; VIDEO = false; });
+afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); ITEMS_OFF = false; MANY = false; PAGED = false; MODEDAY = false; MODE42 = false; S8 = false; NOCLIP = false; ACCT = false; VIDEO = false; });
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
 const tiles = () => [...box.querySelectorAll<HTMLElement>('[aria-label="사건"] [data-tile]')];
 const btn = (t: string, from: ParentNode = box) => [...from.querySelectorAll('button')].find((b) => b.textContent === t) as HTMLButtonElement | undefined;
@@ -355,6 +358,20 @@ describe('표 쪽 넘김(1920x1080 스크롤 0 · 시안 밖 · 새로 그림)',
     expect(asked.some((q) => q.getAll('code').includes('MODE_CHANGED') && q.get('robot_id') === 'r-a')).toBe(true);
     expect([...box.querySelectorAll('[data-mode-day-item]')].map((x) => x.getAttribute('data-mode-day-item'))).toEqual(['m3', 'm2', 'm1']);
     expect($('[data-mode-day-item="m1"]')!.getAttribute('aria-current')).toBe('true');
+  });
+  it('그날 전환 42 건 = 한 줄에 4 개만 · 고른 최신 전환이 보임 · ‹ › 로 넘김(가로 스크롤 · 줄바꿈 없음 · Codex 19:45)', async () => {
+    MODEDAY = true; MODE42 = true; serve(); await open(false);
+    await act(async () => { (box.querySelector('[data-rows] .ev') as HTMLElement).click(); }); await flush();
+    const ids = () => [...box.querySelectorAll('[data-mode-day-item]')].map((x) => x.getAttribute('data-mode-day-item'));
+    expect(ids()).toEqual(['m38', 'm39', 'm40', 'm41']);
+    expect($('[data-mode-day-item="m41"]')!.getAttribute('aria-current')).toBe('true');
+    expect($('[data-mode-day-num]')!.textContent).toBe('39–42 / 42');
+    const prev = $('[aria-label="그날 모드 바뀜 앞"]') as HTMLButtonElement, next = $('[aria-label="그날 모드 바뀜 뒤"]') as HTMLButtonElement;
+    expect(next.disabled).toBe(true); expect(prev.disabled).toBe(false);
+    await act(async () => { prev.click(); }); await flush();
+    expect(ids()).toEqual(['m34', 'm35', 'm36', 'm37']); expect($('[data-mode-day-num]')!.textContent).toBe('35–38 / 42');
+    for (let i = 0; i < 12; i++) await act(async () => { prev.click(); });
+    expect(ids()).toEqual(['m0', 'm1', 'm2', 'm3']); expect(prev.disabled).toBe(true);
   });
   it('필터를 걸면 수와 쪽수가 같이 바뀌고 첫 쪽부터 (주의 5 건 = 1 / 1 · 쪽 넘김 없음)', async () => {
     PAGED = true; serve(); await open(false);

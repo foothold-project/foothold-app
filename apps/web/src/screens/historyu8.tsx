@@ -661,6 +661,21 @@ export function fileStep(e: Ev) {
   return { name, mission: typeof d.mission_name === 'string' ? d.mission_name : null, point: d.waypoint_idx + 1, step: d.step_idx + 1 };
 }
 
+/** 그날 모드 바뀜 한 줄(Codex 19:45 · 42 건인 날 아래 사실 칸과 겹침): 한 줄에 MODE_DAY 개만 · 고른 전환이 보이게 · 양옆 ‹ › 로 넘김(목록 쪽 넘김 단추 모양) · 가로 스크롤 없음 */
+const MODE_DAY = 4;
+function ModeDay({ days, at, pick }: { days: Ev[]; at: string; pick: (e: Ev) => void }) {
+  const last = Math.max(0, days.length - MODE_DAY), sel = Math.max(0, days.findIndex((x) => x.id === at));
+  const [start, setStart] = useState(() => Math.min(last, Math.max(0, sel - 1)));
+  const shown = days.slice(start, start + MODE_DAY), more = days.length > MODE_DAY;
+  return <div className="u8-modeday" data-mode-day data-mode-day-range={`${start + 1}-${start + shown.length}/${days.length}`}>
+    {more && <button type="button" className="btns u8-modeday-turn" aria-label="그날 모드 바뀜 앞" disabled={start === 0} onClick={() => setStart(Math.max(0, start - MODE_DAY))}>‹</button>}
+    {shown.map((x) => { const m = modeMove(x)!;
+      return <button type="button" key={x.id} className={x.id === at ? 'on' : undefined} aria-current={x.id === at || undefined} onClick={() => pick(x)} data-mode-day-item={x.id}>
+        <span className="mu2">{clock(stamp(x))}</span><b translate="no">{m.from.name.replace(/ Mode$/, '')} → {m.to.name.replace(/ Mode$/, '')}</b></button>; })}
+    {more && <button type="button" className="btns u8-modeday-turn" aria-label="그날 모드 바뀜 뒤" disabled={start >= last} onClick={() => setStart(Math.min(last, start + MODE_DAY))}>›</button>}
+    {more && <span className="u8-modeday-num" data-mode-day-num>{start + 1}–{start + shown.length} / {days.length}</span>}
+  </div>;
+}
 /** 기록만 남은 사건(u8_4): 무엇이 있었나(서버 문장) · 진행 순서(파일 사건만 서버 값, 그 밖은 없음) · 사람 · 시각, 오른쪽 = 같은 로봇의 그날 사건(GET /events robot_id · 그날) */
 function InfoView({ e, n, c, pick }: { e: Ev; n: Names; c: HistoryCtx; pick: (e: Ev) => void }) {
   const g = groupOf(e.category), r = n.robot(e), day = new Date(stamp(e)).toLocaleDateString('sv'), photo = photoOf(e), step = fileStep(e);
@@ -704,9 +719,7 @@ function InfoView({ e, n, c, pick }: { e: Ev; n: Names; c: HistoryCtx; pick: (e:
         {(() => { const days = moves.items.filter((x) => modeMove(x)).sort((a, b) => stamp(a).localeCompare(stamp(b)));
           return days.length > 1 && <>
             <div style={{ marginTop: '32px', fontSize: '15px', fontWeight: '800', marginBottom: '8px' }}>그날 모드 바뀜</div>
-            <div className="u8-modeday" data-mode-day>{days.map((x) => { const m = modeMove(x)!;
-              return <button type="button" key={x.id} className={x.id === e.id ? 'on' : undefined} aria-current={x.id === e.id || undefined} onClick={() => pick(x)} data-mode-day-item={x.id}>
-                <span className="mu2">{clock(stamp(x))}</span><b translate="no">{m.from.name.replace(/ Mode$/, '')} → {m.to.name.replace(/ Mode$/, '')}</b></button>; })}</div></>; })()}
+            <ModeDay key={e.id} days={days} at={e.id} pick={pick} /></>; })()}
       </>}
       <div style={{ display: 'grid', gridTemplateColumns: `repeat(${1 + (e.robot_at ? 1 : 0) + (who ? 1 : 0)},1fr)`, gap: '0', position: 'absolute', left: '30px', right: '30px', bottom: '28px', borderTop: '1px solid var(--line)', paddingTop: '24px' }}>
         {who && <div><div className="mu2" style={{ fontSize: '13px', fontWeight: '600' }}>{who[0]}</div><div style={{ fontSize: '18px', fontWeight: '800', marginTop: '6px' }} data-fact="who">{who[1]}</div></div>}

@@ -150,10 +150,15 @@
 .proto.light .u8 .tbl td{border-bottom-color:rgba(31,36,33,.07)}
 .u8 .tool .u8-got-where{font-size:12px;font-weight:600;white-space:nowrap}
 /* 그날 모드 바뀜(모드 전환 상세 · 조정 12/03 18:48 ②): 같은 로봇 그날 모드 전환을 시각 순 칩으로 · 이 사건은 초록 테두리 */
-.u8 .u8-modeday{display:flex;flex-wrap:wrap;gap:10px}
-.u8 .u8-modeday button{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:150px;padding:12px 16px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.03);color:inherit;font:inherit;cursor:pointer;text-align:left}
+.u8 .u8-modeday{display:flex;flex-wrap:nowrap;align-items:center;gap:10px;overflow:hidden}
+.u8 .u8-modeday button{display:flex;flex-direction:column;align-items:flex-start;gap:4px;flex:0 1 190px;min-width:0;padding:12px 16px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.03);color:inherit;font:inherit;cursor:pointer;text-align:left}
 .u8 .u8-modeday button span{font-size:12.5px;font-weight:600}
-.u8 .u8-modeday button b{font-size:16px;font-weight:800}
+.u8 .u8-modeday button b{font-size:16px;font-weight:800;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* ‹ › = 목록 쪽 넘김 단추(pageturn.css .turn>button.btns)와 같은 크기 · 모양 */
+.u8 .u8-modeday button.u8-modeday-turn{flex:none;width:40px;height:40px;min-width:40px;padding:0;display:inline-flex;flex-direction:row;justify-content:center;align-items:center;font-size:16px;border-radius:10px;background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.12)}
+.u8 .u8-modeday button.u8-modeday-turn:disabled{opacity:.4;cursor:default}
+.proto.light.u8 .u8-modeday button.u8-modeday-turn{background:#FFFFFF;border-color:#DCE0DE}
+.u8 .u8-modeday-num{flex:none;font-size:14px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--mu2,inherit);white-space:nowrap}
 .u8 .u8-modeday button.on{border-color:rgba(0,195,137,.6);background:rgba(0,195,137,.1)}
 .proto.light.u8 .u8-modeday button{background:#F6F7F6;border-color:#DCE0DE}
 .proto.light.u8 .u8-modeday button.on{border-color:#18a07e;background:rgba(24,160,126,.08)}
