@@ -307,11 +307,12 @@ def install(app, DB, Identity, fail):
         robot = lock_robots(db, user, [body.robot_id], fail, creating=True)[body.robot_id]
         if duty and (robot.simulation is not True or robot.shift_crew is None):  # 잠근 뒤 다시 (그 사이 바뀐 로봇)
             fail(422, 'DUTY_SIM_ONLY', '근무조 순찰 칸은 근무조가 있는 시뮬 로봇에만 만들 수 있습니다.')
-        # gait 생략이면 로봇 기본 걷기 (로봇 설정, 11/29 D22), 그것도 없으면 START (팀장 12/02 14:52 「기본 운행 모드는 START」).
-        # 시나리오 없는 칸 (교체 · 정비) 은 걷지 않으니 비운다.
-        # 시뮬은 조직 sim_default_gait 가 그 사이에 든다 (robot_gait).
-        gait = body.gait if 'gait' in body.model_fields_set or body.scenario_id is None else robot_gait(db, robot)
-        require_gait_ready(body.kind, gait, fail, app.state.realtime, body.robot_id)
+        # gait 생략이면 칸에는 비워 두고 (null) 시작할 때 로봇 기본 걷기 (로봇 설정, 11/29 D22) 를 쓴다 (scheduler.claim_due ·
+        # shift 대신 맡기). 그래야 칸을 깐 뒤 로봇 설정을 AME-2 로 바꿔도 다음 칸부터 그 모드로 걷는다 (팀장 12/04 04:23).
+        # 사람이 칸에 고른 gait 는 그대로 이긴다. 로봇 기본도 없으면 START (팀장 12/02 14:52), 시뮬은 조직 sim_default_gait (robot_gait).
+        gait = body.gait if 'gait' in body.model_fields_set else None
+        require_gait_ready(body.kind, gait or (robot_gait(db, robot) if body.scenario_id is not None else None),
+                           fail, app.state.realtime, body.robot_id)
         require_free(db, user.org_id, body.robot_id, body.start, body.end, fail)
         row = ScheduleSlot(org_id=user.org_id, robot_id=body.robot_id, scenario_id=body.scenario_id,
             scenario_version=body.scenario_version, gait=gait, start_at=body.start, end_at=body.end,
@@ -352,7 +353,9 @@ def install(app, DB, Identity, fail):
             fail(400, 'VALIDATION', '끝 시각은 시작 시각보다 뒤여야 합니다.')
         if row.scenario_id is None and kind not in C.SCENARIOLESS_KINDS:
             fail(400, 'VALIDATION', '시나리오 없는 일정은 배터리 교체 · 정비만 됩니다.')
-        require_gait_ready(kind, values.get('gait', row.gait), fail, app.state.realtime, target)
+        walk = values.get('gait', row.gait)   # null = 시작 때 그 로봇의 기본 걷기 (옮긴 로봇이면 옮긴 로봇의 것)
+        require_gait_ready(kind, walk or (robot_gait(db, robots[target]) if row.scenario_id is not None else None),
+                           fail, app.state.realtime, target)
         require_free(db, user.org_id, target, start, end, fail, exclude=row.id)
         if kind != row.kind:  # who confirmed is who pre-pressed unlock (simulation scheduled run)
             row.confirmed_by = user.id if kind == 'CONFIRMED' else None

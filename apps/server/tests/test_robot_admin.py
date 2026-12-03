@@ -53,7 +53,8 @@ def test_default_gait_fills_slot_and_estimate(maps, seeded):
     assert http.patch(P + '/robots/' + str(mine), headers=admin, json={'default_gait': 'sport'}).status_code == 200
     made = slot(http, admin, mine, '2026-12-04T00:00:00Z', '2026-12-04T00:10:00Z', value)
     assert made.status_code == 201, made.text
-    assert made.json()['gait'] == 'sport'
+    # 생략한 칸은 비워 두고 시작 때 로봇 기본을 쓴다 (팀장 12/04 04:23 · 칸을 깐 뒤 로봇 설정을 바꿔도 먹게, test_run_scheduler).
+    assert made.json()['gait'] is None
     # 보낸 걷기가 있으면 그것을 쓴다.
     given = slot(http, admin, mine, '2026-12-04T01:00:00Z', '2026-12-04T01:10:00Z', value, gait='classic')
     assert given.json()['gait'] == 'classic'
@@ -69,7 +70,7 @@ def test_default_gait_fills_slot_and_estimate(maps, seeded):
     assert http.patch(P + '/robots/' + str(mine), headers=admin, json={'default_gait': None}).status_code == 200
     started = slot(http, admin, mine, '2026-12-04T02:00:00Z', '2026-12-04T02:10:00Z', value)
     assert started.status_code == 201, started.text
-    assert started.json()['gait'] == 'start'
+    assert started.json()['gait'] is None
 
 
 # ---- S2: 보관 로봇 목록 · 되살리기 ----

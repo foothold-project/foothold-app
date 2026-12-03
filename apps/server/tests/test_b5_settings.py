@@ -7,6 +7,7 @@ from sqlalchemy import create_engine, update
 from sqlalchemy.orm import Session
 
 from apps.server.fh_server.models import Robot
+from apps.server.fh_server.schedule import GAIT_TABLE_UNMEASURED
 from .test_maps import P, auth, maps  # noqa: F401  (maps 는 fixture)
 from .test_robot_admin import WAIT
 from .test_schedule import scenario, slot
@@ -46,11 +47,13 @@ def test_sim_robot_without_default_walks_the_org_policy_real_robot_does_not(maps
     set_sim(seeded, mine)
     made = slot(http, admin, mine, '2026-12-04T00:00:00Z', '2026-12-04T00:10:00Z', value)
     assert made.status_code == 201, made.text
-    assert made.json()['gait'] == 'sport'
+    assert made.json()['gait'] is None   # 칸은 비워 두고 시작 때 정한다 (팀장 12/04 04:23)
+    mine_body = {**body, 'robot_id': str(mine)}
+    assert abs(http.post(P + '/estimates', headers=admin, json=mine_body).json()['walk_s'] - 2.5) < 1e-9  # 조직 정책 sport
     # 로봇 기본 걷기가 있으면 그것이 먼저.
     assert http.patch(P + '/robots/' + str(mine), headers=admin, json={'default_gait': 'classic'}).status_code == 200
-    later = slot(http, admin, mine, '2026-12-04T01:00:00Z', '2026-12-04T01:10:00Z', value)
-    assert later.json()['gait'] == 'classic'
+    later = http.post(P + '/estimates', headers=admin, json=mine_body)
+    assert abs(later.json()['walk_s'] - 2.0 / GAIT_TABLE_UNMEASURED['classic']['speed_mps']) < 1e-9
 
 
 def test_system_info_versions_and_app_downloads(maps, seeded):

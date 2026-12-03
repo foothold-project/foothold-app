@@ -142,8 +142,11 @@ def slots(seeded):
 @pytest.mark.parametrize('why', ['BATTERY_LOW', 'OVERHEAT'])
 def test_a_day_two_changes_and_one_substitute(demo, seeded, why):
     client, sched, clock = demo
+    # 받는 로봇은 로봇 설정에서 AME-2 를 골랐다: 대신 맡은 칸은 그 로봇의 걷기로 (팀장 12/04 04:23 · 칸 gait 비움)
     set_robots(seeded, mine=dict(simulation=True, shift_crew='DAY'),
-               theirs=dict(simulation=True, shift_crew='NIGHT', owner_user_id=seeded['users']['one']))
+               theirs=dict(simulation=True, shift_crew='NIGHT', owner_user_id=seeded['users']['one'], default_gait='ame2'))
+    begun_items, begin = [], sched.begin
+    sched.begin = lambda item, at: (begun_items.append(item), begin(item, at))[1]
     good = synthetic_assignment(seeded)
     engine = create_engine(seeded['urls']['migrate'])
     with DBSession(engine) as db:  # 받는 로봇도 같은 시나리오 판 배정이 있다 (없으면 shift.claim 이 만든다)
@@ -188,6 +191,7 @@ def test_a_day_two_changes_and_one_substitute(demo, seeded, why):
         assert slot_row(seeded, sub)['state'] == 'STARTED'
         begun = next(f for f in b.seen if f.get('t') == 'run.start')
         assert begun['start_from'] == 1 and begun['run_id'] == str(S.run_id_for(sub))
+        assert {str(i['slot_id']): i['gait'] for i in begun_items} == {str(slot_id): 'start', str(sub): 'ame2'}
         home = [f for f in a.seen if f.get('t') == 'run.control' and f.get('op') == 'return']
         assert len(home) == 1 and home[0]['run_id'] == str(S.run_id_for(slot_id))
         tick(client, sched, a, b, n=3)

@@ -45,7 +45,7 @@ from .leases import Effect
 from .models import Assignment, Event, Organization, Robot, ScenarioVersion, ScheduleSlot, User, now
 from .robots import battery_blocks_run
 from .runs import recent_inspection
-from .schedule import DEFAULT_GAIT
+from .schedule import robot_gait
 
 log = logging.getLogger(__name__)
 NAMESPACE = UUID('5d7c4c8e-62a5-4f0e-9a51-1f0d2e8b7c11')
@@ -190,7 +190,7 @@ def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=No
             claimed.append(dict(slot_id=row.id, robot_id=str(row.robot_id), run_id=row.run_id,
                 user_id=row.confirmed_by, assignment_id=row.assignment_id, scenario_id=row.scenario_id,
                 scenario_version=row.scenario_version, floor_id=version.floor_ids[0],
-                map_version_id=version.map_version_ids[0], gait=row.gait or DEFAULT_GAIT, preempt=True,
+                map_version_id=version.map_version_ids[0], gait=row.gait or robot_gait(db, robot), preempt=True,
                 duty=shift.duty_slot(robot, row)))
     return claimed
 

@@ -252,6 +252,7 @@ def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery):
     ready: {robot_id str: (soc, floor_id str, map_version_id str)} of standby simulation robots the scheduler
     could start now (unready is None). Writes SHIFT_SUBSTITUTED, or SHIFT_SUBSTITUTE_NONE once per slot."""
     from .scheduler import run_id_for  # scheduler imports this module
+    from .schedule import robot_gait
     new_id = substitute_slot_id(slot_id)
     with factory() as db, db.begin():
         slot = db.scalar(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id, ScheduleSlot.id == slot_id)
@@ -343,7 +344,7 @@ def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery):
                     'from_crew': robot.shift_group, 'swap_cut': cut})))
             return dict(slot_id=new_id, robot_id=str(robot.id), run_id=row.run_id, user_id=owner.id,
                         assignment_id=target.id, scenario_id=slot.scenario_id, scenario_version=slot.scenario_version,
-                        floor_id=version.floor_ids[0], map_version_id=version.map_version_ids[0], gait=slot.gait or 'start',
+                        floor_id=version.floor_ids[0], map_version_id=version.map_version_ids[0], gait=slot.gait or robot_gait(db, robot),
                         start_from=start_from, handover=True, sim_only=True, from_user_id=slot.confirmed_by,
                         call_out=charging, swap_cut=cut,
                         duty=row.duty)  # 근무조 순찰을 이어받으면 받은 칸도 근무조 순찰

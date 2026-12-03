@@ -1073,6 +1073,27 @@ def test_slot_gait_is_switched_before_run_start(demo, seeded, slot_gait, sent_ga
         assert kinds.count('gait') == 1 and start['lease_id'] == lease['lease_id'] and agent.gait == sent_gait
 
 
+@pytest.mark.parametrize('slot_gait,robot_gait,walking,sent_gait', [
+    (None, 'ame2', 'start', 'ame2'), (None, 'start', 'ame2', 'start'), (None, 'classic', 'start', 'classic'),
+    ('sport', 'ame2', 'start', 'sport')])
+def test_robot_default_gait_saved_after_the_slot_is_used_at_start(demo, seeded, slot_gait, robot_gait, walking, sent_gait):
+    """팀장 12/04 04:23 · 04:30: 로봇 설정에서 고른 걷기 (AME-2 · START · Classic …) 가 이미 깔린 칸 (gait 비움) 에도 시작 때 쓰인다.
+    'mine' = 조 없는 시뮬 로봇 (지형 코스 K-10 과 같은 꼴). 사람이 칸에 고른 gait 는 이긴다."""
+    client, sched, clock = demo
+    slot_id = add_slot(seeded, synthetic_assignment(seeded), gait=slot_gait)
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:   # 칸을 깐 뒤에 로봇 설정을 바꾼다
+        db.get(Robot, seeded['robots']['mine']).default_gait = robot_gait
+        db.commit()
+    engine.dispose()
+    clock[0] = T0 + timedelta(minutes=3)
+    with agent_ws(client, seeded) as ws:
+        ws.send_json(hello())
+        agent = FakeAgent(ws, gait=walking, available=('classic', 'sport', 'start', 'ame2'))
+        assert run_ticks(client, sched, agent, 40, until=lambda: slot_row(seeded, slot_id)['state'] == 'STARTED')
+        assert [f['gait'] for f in agent.seen if f.get('t') == 'gait'] == [sent_gait] and agent.gait == sent_gait
+
+
 def test_same_gait_is_not_sent_again(demo, seeded):
     client, sched, clock = demo
     slot_id = add_slot(seeded, synthetic_assignment(seeded))
