@@ -826,6 +826,8 @@ class Scheduler:
             if ((r.holder is not None and r.holder.holder_type == 'RUN' and r.holder.actor is None)
                     or (r.holder is None and r.transfer is not None and r.transfer.actor is None)):
                 rt.apply(rt.arbiter.revoke(rid, op=None, cause='run_paused'))  # 잠그지 않고 0 으로 세움
+                # Codex 1203p 5 차: 대기조는 원본이 이 stop_ref 에서 0 출력을 보고한 뒤 출발한다 (shift.stop_gate)
+                rt.__dict__.setdefault('relink_stopping', {})[rid] = (str(item['run_id']), r.stop_ref, rt.clock())
             if (rt.scheduled_runs.get(rid) or {}).get('run_id') == item['run_id']:
                 rt.scheduled_runs.pop(rid, None)
             return
