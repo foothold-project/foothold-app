@@ -283,6 +283,14 @@ def charging(factory, org_id, at):
         return {str(rid): ends.get(rid) for rid in robots}
 
 
+def service_slots(factory, org_id, at, robot_ids):
+    """[(slot_id, robot_id, kind, created_by)] 지금 걸린 충전 (BATTERY_SWAP) · 점검 (MAINTENANCE) 칸, 이 로봇들만."""
+    with factory() as db:
+        return [(r.id, str(r.robot_id), r.kind, r.created_by) for r in db.scalars(select(ScheduleSlot).where(
+            ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id.in_([UUID(str(r)) for r in robot_ids]),
+            ScheduleSlot.kind.in_(('BATTERY_SWAP', 'MAINTENANCE')), ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at))]
+
+
 def in_maintenance(factory, org_id, at):
     """{robot_id str} whose MAINTENANCE slot covers `at` (정비 중: 도크 · 교체 칸 충전을 끈다)."""
     with factory() as db:
@@ -395,6 +403,7 @@ class Scheduler:
             outcomes += self.step(slot_id, p, at)
         outcomes = [o for o in outcomes if not self.handed(o)]
         items = await asyncio.to_thread(started, self.factory, self.org_id, at)
+        self.started_robots = {str(item['robot_id']) for item in items}  # running(): 순찰 칸이 시작 · 진행 중인 로봇
         for item in items:
             outcomes += self.watch(item, at)
         await sim_events.tick(self, at, items)  # 현실 사건 모의 (끄면 아무것도 하지 않는다)
@@ -416,6 +425,7 @@ class Scheduler:
         # held: 이번 틱에 끝낸 충전 칸의 로봇도 이 틱에는 켜지 않는다. charge_slots 는 끝내기 전에 읽은 값이라
         # 끝내기가 성공해 charge_end_wanted 에서 빠지면 옛 칸으로 ON 이 한 틱 나갔다 (12/03 11 차 반려 1).
         self.charge(charge_slots, docks, at, blocked=set(fixing) | self.charge_end_wanted | held)
+        await self.note_deferred(at)
         if self.low_battery_pairs:
             await sim_low_battery.tick(self, at)
 
@@ -452,6 +462,34 @@ class Scheduler:
                     or not 0 <= rt.clock() - getattr(peer, 'state_received_at', float('-inf')) <= .5)
         return not_ready
 
+    def running(self, rid):
+        """이 로봇에 실행 (순찰 · 임무 · 복귀) 이 돌고 있는가 (팀장 12/04 03:14: 그동안 충전 · 점검 칸은 실행 뒤로 미룬다).
+
+        연결된 몸만 본다. 순찰 칸이 시작 · 진행 중 (STARTING · STARTED) 이거나, 시작 예약 · 대기 중이거나, 에이전트가
+        움직이는 실행을 보고한다 (PAUSED 만으로는 아니다: 넘어진 뒤 멈춘 실행은 칸이 이미 끝났고 쉬는 칸이 바로 선다)."""
+        peer = self.rt.agents.get(rid)
+        if peer is None or peer.closing:
+            return False
+        status = (peer.state.get('reported_run') or {}).get('status')
+        return (rid in self.__dict__.get('started_robots', ()) or rid in getattr(self.rt, 'scheduled_runs', {})
+                or any(str(p.get('robot_id')) == rid for p in self.pending.values())
+                or (status is not None and status not in ACTIVE_RUN_DONE and status != 'PAUSED'))
+
+    async def note_deferred(self, at):
+        """실행 중이라 미룬 충전 · 점검 칸을 칸마다 한 번 사건 (SLOT_DEFERRED_BY_RUN) 으로 남긴다."""
+        busy = [rid for rid in list(self.rt.agents) if self.running(rid)]
+        if not busy:
+            return
+        seen = self.__dict__.setdefault('deferred_noted', set())
+        rows = await asyncio.to_thread(service_slots, self.factory, self.org_id, at, busy)
+        for slot_id, rid, kind, user_id in rows:
+            if slot_id in seen:
+                continue
+            seen.add(slot_id)
+            await asyncio.to_thread(shift.log, self.factory, self.org_id, 'SLOT_DEFERRED_BY_RUN', rid, user_id, at,
+                                    slot_id=str(slot_id), reason='점검' if kind == 'MAINTENANCE' else '충전',
+                                    kind=kind)
+
     def user_holds(self, rid):
         """사람 (USER) 이 조종권을 쥐었거나 받는 중인가."""
         lease = self.rt.arbiter.robot(rid)
@@ -479,9 +517,10 @@ class Scheduler:
             # 엎드려 정책이 멈추고 순찰이 NAV_TIMEOUT 으로 끝난다 (8830 12/03 K-12 22:01 충전 칸 · 22:08 실패).
             # 실행이 끝나면 (watch 가 scheduled_runs 를 비움 · 보고가 끝 상태) 다음 틱에 남은 칸으로 켠다.
             run = (peer.state.get('reported_run') or {}).get('status')
-            if starting or (run is not None and run not in ACTIVE_RUN_DONE):
+            busy = self.running(rid)  # 팀장 12/04 03:14: 실행이 도는 동안 충전 ON 은 실행 뒤로 (8830 K-16 NAV_TIMEOUT)
+            if starting or busy or (run is not None and run not in ACTIVE_RUN_DONE):
                 until = None
-            if until is None and poses and at is not None and not starting:  # 일정 칸이 없으면 충전 자리에 닿았는지 (mai 11/30)
+            if until is None and poses and at is not None and not starting and not busy:  # 일정 칸이 없으면 충전 자리에 닿았는지 (mai 11/30)
                 state = {**peer.state, 'location': shift.site_location(self.rt, rid, peer.state.get('location'))}
                 until = pose_charge(state, poses.get(rid), at, charging_now=on_now or rid in self.charge_held)
             if not starting and (until is None or on_now):
