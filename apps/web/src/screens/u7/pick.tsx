@@ -38,6 +38,7 @@ export const HIST = <><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8
 export const EDIT = <><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" /><path d="m15 5 4 4" /></>;
 const TRASH = <><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /></>;
 const MOUNT = <path d="m8 3 4 8 5-5 5 15H2L8 3z" />;
+const FOLDER = <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />;
 const DOWN = <><path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /></>;
 const UP = <><path d="M12 13v8" /><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" /><path d="m8 17 4-4 4 4" /></>;
 
@@ -342,7 +343,7 @@ function TrashPane({ t, cancel, onRestore }: { t: ReturnType<typeof useTree>; ca
       const showParent = parent && i.name !== parent && !i.name.startsWith(`${parent} · `);
       const name = mapName(i.name, lang);
       return <div key={`${i.kind}-${i.id}`} className="row" style={{ height: '44px', gap: '10px', borderBottom: '1px solid var(--line)', fontSize: '13.5px', fontWeight: 600 }} data-trash-row={i.id}>
-        {showParent ? `${mapName(parent, lang)} · ${name}` : name}<span className="mu2" style={{ fontSize: '12px' }}>{md(i.archived_at)} 지움</span>
+        {showParent ? `${mapName(parent, lang)} · ${name}` : name}<span className="mu2" style={{ fontSize: '12px' }}>{md(i.archived_at)} {i.deleted_by ? `${i.deleted_by.display_name} 지움` : '지움'}</span>
         <button type="button" disabled={!!busy} style={{ marginLeft: 'auto', color: 'var(--pr3)', fontWeight: 700, fontSize: '13px' }} data-trash-restore
           onClick={() => back(i)}>{busy === i.id ? '복원 중' : '복원'}</button></div>;
     })}
@@ -442,7 +443,7 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
       why="현장과 층을 먼저 등록한 뒤 로봇으로 걸으며 스캔합니다.">
       <button type="button" className="btnp" data-empty-add onClick={add}>{ic(18, PLUS)}새 현장 등록</button></MapEmpty>}
     {manage ? (<Manage t={t} lang={lang} vers={vers} ed={ed} cancel={cancel} onRestore={onRestore}
-        got={cur && fl && v ? { where: `${mapName(cur.building.name, lang)} · ${mapName(fl.name, lang)}`, v } : undefined} />)
+        sel={fl && v ? fl.id : cur && byLevel(cur.building.floors).find((f) => f.approved_version_id && vers[f.approved_version_id])?.id} pick={(id) => setFid(id)} />)
       : picking && cur && <><div className="pane" style={{ left: '348px', top: '160px', width: '620px', bottom: '24px', padding: '22px 18px 66px', display: 'flex', flexDirection: 'column' }} aria-label="층 목록">
         <div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 12px' }}><span className="ttl">{mapName(cur.building.name, lang)} · {lang === 'en' ? 'Floors' : '층'}</span></div>{/* 「층마다 지도 하나」 는 왼쪽 줄 아래 「층마다 지도를 따로 등록합니다.」 와 같은 말이라 뺌(W182) */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: '0 1 auto', minHeight: 0, overflowY: 'auto' }} data-floor-list>{floors.map((f) => { const x = f.approved_version_id ? vers[f.approved_version_id] : undefined, [tc, tt] = x ? tagOf(x) : ['', ''];
@@ -494,9 +495,15 @@ type Row = { id: string; name: string; level?: number };
 /** 관리(시안 u7_2 · 팀장 12:38 「추가 단추 필요 없음」 · 12/02 12:16 「3D 지도 올리기 단추 빼, 거기 위치가 아니야」 → 머리 단추 없음, 새 자리는 시안 컨펌 뒤): 가운데 나무 = 줄 안 이름 바꾸기 · 휴지통만, 오른쪽 = 휴지통 되돌리기. 만들기 입구는 왼쪽 「추가」 · 오른쪽 큰 칸 「층 추가」 둘뿐.
  *  가운데 나무: 연필 = 그 줄 자리에서 바로 고치기(목록 아래 폼 없음) · 휴지통 = 그 줄에서 확인 · 서버가 거절하면 까닭을 그 줄 아래 한 줄로.
  *  장소 · 건물을 지우면 안의 층 · 건물도 같이 휴지통으로(서버는 안이 남은 장소를 409 로 거절하므로 안쪽부터 지운다 · Maps.trash) */
-function Manage({ t, lang, vers, ed, cancel, onRestore, got }: { t: ReturnType<typeof useTree>; lang: Lang; vers: Record<string, MapVersion>; ed: Ed; cancel?: AbortSignal; onRestore: () => void;
-  /** 「지도 받기」 칸에 보일 고른 층의 지금 지도(고르기에서 고른 층) */ got?: { where: string; v: MapVersion } }) {
-  const sites = t.tree?.items.filter(ed.own) ?? [];
+function Manage({ t, lang, vers, ed, cancel, onRestore, sel, pick }: { t: ReturnType<typeof useTree>; lang: Lang; vers: Record<string, MapVersion>; ed: Ed; cancel?: AbortSignal; onRestore: () => void;
+  /** 「지도 받기」 에 보일 층(관리에서 누른 층 · 처음은 고르기에서 보던 층) */ sel?: string; pick: (floor: string) => void }) {
+  // 현장 순서 = 왼쪽 목록과 같은 siteOrder(시안 m6 · 큰 공장이 맨 위)
+  const sites = siteOrder(t.tree?.items.filter(ed.own) ?? []);
+  // 「지도 받기」 = 관리 목록에서 누른 층(팀장 12/07 img10 「층이 골라지지 않는다」 · 시안 m6 둘째 칸)
+  const got = (() => { for (const s of sites) for (const b of s.buildings) for (const f of b.floors) {
+    const x = f.id === sel && f.approved_version_id ? vers[f.approved_version_id] : undefined;
+    if (x) return { where: `${mapName(b.name, lang)} · ${mapName(f.name, lang)}`, v: x };
+  } return undefined; })();
   const [edit, setEdit] = useState<{ kind: PK; id: string; name: string; level: string } | null>(null);
   const [ask, setAsk] = useState<{ kind: PK; x: Row & { buildings?: MapSite['buildings']; floors?: MapFloor[] } } | null>(null);
   const [why, setWhy] = useState<{ id: string; text: string } | null>(null), [busy, setBusy] = useState(false);
@@ -518,9 +525,9 @@ function Manage({ t, lang, vers, ed, cancel, onRestore, got }: { t: ReturnType<t
   };
   const tool = (k: PK, x: Row & { buildings?: MapSite['buildings']; floors?: MapFloor[] }) => ask?.x.id === x.id ? null : <span className="row" style={{ marginLeft: 'auto', gap: '12px', color: 'var(--mu2)' }}>
     <button type="button" disabled={ed.busy || busy} aria-label={lang === 'en' ? `Rename ${mapName(x.name, lang)}` : `${x.name} 이름 바꾸기`} style={row} data-rename={x.id}
-      onClick={() => { setAsk(null); setWhy(null); setEdit({ kind: k, id: x.id, name: x.name, level: String(x.level ?? 1) }); }}>{ic(16, EDIT)}</button>
+      onClick={(e) => { e.stopPropagation(); setAsk(null); setWhy(null); setEdit({ kind: k, id: x.id, name: x.name, level: String(x.level ?? 1) }); }}>{ic(16, EDIT)}</button>
     <button type="button" disabled={ed.busy || busy} aria-label={lang === 'en' ? `Move ${mapName(x.name, lang)} to Trash` : `${x.name} 휴지통으로`} style={row} data-del={x.id}
-      onClick={() => { setEdit(null); setWhy(null); setAsk({ kind: k, x }); }}>{ic(16, TRASH)}</button></span>;
+      onClick={(e) => { e.stopPropagation(); setEdit(null); setWhy(null); setAsk({ kind: k, x }); }}>{ic(16, TRASH)}</button></span>;
   /** 그 줄 자리의 고치기 칸(Enter 저장 · Esc 취소) */
   const inline = (k: PK) => edit && <form className="row u7-inline" onSubmit={save} noValidate aria-label="이름 바꾸기" data-inline-edit={edit.id}
     onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setEdit(null); setWhy(null); } }}>
@@ -535,32 +542,37 @@ function Manage({ t, lang, vers, ed, cancel, onRestore, got }: { t: ReturnType<t
     <button type="button" className="btns" disabled={busy} onClick={() => setAsk(null)}>취소</button></div>;
   const note = (x: Row) => why?.id === x.id && <p role="alert" className="u7-row-why" data-row-why={x.id}>{why.text}</p>;
   const name = (x: Row, k: PK, body: ReactNode) => (edit?.id === x.id ? inline(k) : ask?.x.id === x.id ? <>{body}{confirmRow(x)}</> : body);
+  /** 층 줄(시안 m6): 컬러 썸네일 · 이름 · 꼬리표 · 날짜 · 판(오른쪽 고정 칸) · 연필 · 휴지통. 지도가 있는 층은 줄을 눌러 「지도 받기」 에 고른다 */
+  const floorRows = (floors: MapFloor[]) => byLevel(floors).map((f) => { const x = f.approved_version_id ? vers[f.approved_version_id] : undefined, on = !!x && f.id === got?.v.floor_id;
+    const busyRow = edit?.id === f.id || ask?.x.id === f.id;
+    return <Fragment key={f.id}><div className={`u7-manage-floor${busyRow ? ' u7-editing' : ''}${on ? ' on' : ''}${x ? ' pickable' : ''}`} data-manage-floor={f.id} aria-pressed={x ? on : undefined}
+      {...(x && !busyRow ? { role: 'button', tabIndex: 0, ...press(() => pick(f.id)) } : {})}>
+      <span className="th u7-manage-th" title={f.approved_version_id ? undefined : '지도 만들기 전'}>
+        {f.approved_version_id ? <RenderThumb id={f.approved_version_id} v={x} /> : <EmptyThumb />}</span>
+      {edit?.id === f.id ? inline('floors') : ask?.x.id === f.id ? confirmRow(f) : <>
+        <div className="row u7-floor-name"><span title={mapName(f.name, lang)} translate="no">{mapName(f.name, lang)}</span>
+          {x && <span className={tagOf(x)[0]}>{tagOf(x)[1]}</span>}</div>
+        <span className="mu2 u7-manage-date">{x && `${md(x.created_at)} · v${x.number}`}</span>{tool('floors', f)}</>}</div>
+      {note(f)}</Fragment>; });
   return <>
     <div className="pane" style={{ left: '348px', top: '160px', width: '760px', bottom: '24px', padding: '22px 20px', overflowY: 'auto' }} aria-label="장소 · 건물 · 층 편집" data-manage-edit>
-      <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">장소 · 건물 · 층 편집</span></div>
-      <p className="mu2" style={{ fontSize: '13px', margin: '8px 0 4px' }}>연필로 이름을 바꾸고 휴지통으로 지웁니다. 지운 것은 오른쪽에서 되돌립니다.</p>
-      {sites.map((s) => <div key={s.id} aria-label={`${mapText('장소', lang)} ${mapName(s.name, lang)}`}>
-        <div className="row" style={{ minHeight: '50px', gap: '10px', padding: '0 12px', borderRadius: '12px', background: 'rgba(255,255,255,.04)', marginTop: '14px', fontWeight: 700, fontSize: '14.5px' }} data-manage-site={s.id}>{ic(18, PIN)}
-          {name(s, 'sites', <><span translate="no">{mapName(s.name, lang)}</span><span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }}>{placeCount(s.buildings.length, '건물', lang)}</span></>)}
+      <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">장소 · 건물 · 층 편집</span><span className="tag">총괄만</span></div>
+      <p className="mu2" style={{ fontSize: '13px', margin: '8px 0 4px' }}>연필로 이름을 바꾸고 휴지통으로 지웁니다. 층을 누르면 오른쪽에서 그 지도를 받습니다.</p>
+      {/* 시안 m6(B1 확정 6 절): 현장 줄(폴더 · 이름 · 「국내 · 3 층」) 아래 바로 층 줄. 건물이 현장과 같은 이름 하나면 건물 줄은 접는다(시안에 건물 줄 없음) */}
+      {sites.map((s) => { const one = s.buildings.length === 1 && s.buildings[0].name === s.name ? s.buildings[0] : null;
+        const floorsOf = one ? one.floors : [], sub = [mapText(regionOf(s), lang), one ? placeCount(one.floors.length, unitOf(one.floors), lang) : placeCount(s.buildings.length, '건물', lang)].filter(Boolean).join(' · ');
+        return <div key={s.id} aria-label={`${mapText('장소', lang)} ${mapName(s.name, lang)}`}>
+        <div className="row u7-manage-site" data-manage-site={s.id}>{ic(18, FOLDER)}
+          {name(s, 'sites', <><span translate="no">{mapName(s.name, lang)}</span><span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }}>{sub}</span></>)}
           {edit?.id !== s.id && tool('sites', s)}</div>
         {note(s)}
-        {s.buildings.map((b) => <div key={b.id}>
-          <div className="row" style={{ minHeight: '44px', gap: '10px', padding: '0 12px 0 28px', fontSize: '14px', fontWeight: 700, borderBottom: '1px solid var(--line)' }} data-manage-building={b.id}>
-            {name(b, 'buildings', <><span translate="no">{mapName(b.name, lang)}</span><span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }}>{placeCount(b.floors.length, '층', lang)}</span></>)}
+        {one ? floorRows(floorsOf) : s.buildings.map((b) => <div key={b.id}>
+          <div className="row u7-manage-bld" data-manage-building={b.id}>
+            {name(b, 'buildings', <><span translate="no">{mapName(b.name, lang)}</span><span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }}>{placeCount(b.floors.length, unitOf(b.floors), lang)}</span></>)}
             {edit?.id !== b.id && tool('buildings', b)}</div>
           {note(b)}
-          {byLevel(b.floors).map((f) => { const x = f.approved_version_id ? vers[f.approved_version_id] : undefined;
-            return <Fragment key={f.id}><div className={`u7-manage-floor${edit?.id === f.id || ask?.x.id === f.id ? ' u7-editing' : ''}`} data-manage-floor={f.id}>
-              <span className="th" style={{ width: '54px', height: '34px', borderRadius: '7px', overflow: 'hidden', flex: 'none', background: '#000', border: '1px solid var(--line)' }} title={f.approved_version_id ? undefined : '지도 만들기 전'}>
-                {f.approved_version_id ? <Thumb id={f.approved_version_id} v={x} /> : <EmptyThumb />}</span>
-              {edit?.id === f.id ? inline('floors') : ask?.x.id === f.id ? confirmRow(f) : <>
-                <div className="row u7-floor-name"><span title={mapName(f.name, lang)} translate="no">{mapName(f.name, lang)}</span>
-                  {x && <span className={tagOf(x)[0]}>{tagOf(x)[1]}</span>}</div>
-                <span className="mu2 u7-manage-date">{x && `${md(x.created_at)} · v${x.number}`}</span>{tool('floors', f)}</>}</div>
-              {note(f)}</Fragment>; })}
-          {!b.floors.length && <p className="mu2" style={{ fontSize: '12.5px', padding: '10px 0 0 44px' }}>아직 층이 없습니다.</p>}</div>)}
-        {!s.buildings.length && <p className="mu2" style={{ fontSize: '12.5px', padding: '10px 0 0 28px' }}>아직 건물이 없습니다.</p>}</div>)}
-      {t.tree && !sites.length && <p className="mu2" style={{ fontSize: '13px', marginTop: '14px' }}>등록된 현장이 없습니다. 왼쪽 「추가」 로 등록하세요.</p>}
+          {floorRows(b.floors)}</div>)}</div>; })}
+      {t.tree && !sites.length && <p className="mu2" style={{ fontSize: '13px', marginTop: '14px' }}>등록된 현장이 없습니다. 왼쪽 「현장 추가」 로 등록하세요.</p>}
       {ed.edits}
     </div>
     {/* 오른쪽 세 칸(B1 확정 6 절 · proto u7_2): 지형 만들기 · 지도 받기 · 휴지통. 올리기는 「현장 추가」 와 지도 없는 층 두 곳에만 */}

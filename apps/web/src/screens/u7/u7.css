@@ -414,3 +414,22 @@
 /* u7_5 왼쪽 아래 도구 줄(지형 추가 · 물체 추가 · 점 정리 · 금지 구역)은 지도 위에 겹치지 않게 지도 칸을 그 폭만큼 비움(mai 05:11 · 지도 금지 구역 고리가 유리 단추 뒤로 비침).
    도구 줄 = view 왼쪽 56 ~ 120 px, 편집 도구 띠(.mx-tools) = 61 px → 지도 칸은 61 + 72 = 133 px 부터 */
 .u7[data-u7="u7_5_edit"] .view>fieldset>.mx-body>.mx-map{padding-left:72px;box-sizing:border-box;background:var(--bg)}   /* 비운 자리 = 지도 그림(MapFrame svg background var(--bg)) 과 같은 바탕 · 이음매 없음(mai 05:22) */
+/* 관리 목록(시안 m6 · 팀장 12/07 img10): 현장 줄 · 건물 줄(이름이 다를 때만) · 층 줄 = 누르면 「지도 받기」 에 고름 */
+.u7 .u7-manage-site{min-height:50px;gap:10px;padding:0 12px;border-radius:12px;background:rgba(255,255,255,.04);margin-top:14px;font-weight:700;font-size:14.5px}
+.u7 .u7-manage-bld{min-height:44px;gap:10px;padding:0 12px 0 28px;font-size:14px;font-weight:700;border-bottom:1px solid var(--line)}
+.u7 .u7-manage-th{width:54px;height:34px;border-radius:7px;overflow:hidden;flex:none;background:#000;border:1px solid var(--line)}
+.u7 .u7-manage-th .mx-thumb{height:100%;border:0;border-radius:0}
+.u7 .u7-manage-floor.pickable{cursor:pointer}
+.u7 .u7-manage-floor.pickable:hover{background:rgba(255,255,255,.03)}
+.u7 .u7-manage-floor.on{background:rgba(0,195,137,.08);box-shadow:inset 3px 0 0 var(--pr)}
+.proto.light .u7 .u7-manage-site{background:#F6F7F6}
+.proto.light .u7 .u7-manage-floor.pickable:hover{background:#F6F7F6}
+.proto.light .u7 .u7-manage-floor.on{background:rgba(0,195,137,.08)}
+/* 스캔 화면 빈 칸(팀장 12/07 img16 · 17): 남색 판 대신 앱 공통 검정 판 · 점이 오기 전에는 시안 u7_6 스캔 그림을 흐리게 깐다 */
+.u7 [data-scan-view],.u7 .u7-scan3d{--panel:transparent}
+.u7 .view.u7-live-map{background:radial-gradient(900px 600px at 50% 40%,#111417,#000000 75%)}
+.u7 .u7-scan-backdrop{position:absolute;inset:0;pointer-events:none;background:url(/art/scan/scan_f2_walk.webp) center/contain no-repeat;opacity:.32}
+.u7 .u7-scan-backdrop.vox{top:44px;background-image:url(/art/scan/vox_f2.webp);background-size:contain;opacity:.4}
+.u7 .u7-scanpick-acts{gap:10px;flex-wrap:wrap}
+.proto.light .u7 .view.u7-live-map{background:#F6F7F6}
+.proto.light .u7 .u7-scan-backdrop{filter:invert(1) hue-rotate(180deg);opacity:.22}
