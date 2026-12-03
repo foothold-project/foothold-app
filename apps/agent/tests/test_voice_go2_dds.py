@@ -371,3 +371,75 @@ def test_pin_binds_only_the_calling_thread():
     t.start()
     t.join()
     assert box['aff'] == {one} and box['nice'] >= 5 and os.sched_getaffinity(0) == before
+
+
+class CutOnFirstUpload(FlakyClient):
+    """ENTER 한 번 3104 · 두 번째 시도의 첫 블록 RPC 도중 interrupt (Codex 18:27 재현)."""
+    def __init__(self, hub_box):
+        super().__init__(1)
+        self.hub_box = hub_box
+
+    def _Call(self, api, parameter):
+        code = super()._Call(api, parameter)
+        if api == 4003 and self.left == 0:
+            self.hub_box[0].interrupt()
+        return code
+
+
+def test_hub_interrupt_during_retry_upload_sends_no_more_blocks(caplog):
+    # 옛 판: 그 RPC 가 돌아온 뒤에도 4003 을 마저 보내고 「voice play ok tries=2」. 새 판: 다음 블록 없이 EXIT, 실패
+    box = [None]
+    client = CutOnFirstUpload(box)
+    hub = box[0] = Hub(client, sleep=lambda s: None)
+    pcm = pcm_of(3.0)  # 블록 여럿
+    assert len(base64.b64encode(sound.to_wav(pcm))) > 2 * B64_BLOCK
+    with caplog.at_level('WARNING', logger='foothold.voice'), pytest.raises(ConnectionError):
+        hub.play(pcm)
+    assert [a for a, _ in client.sent] == [4001, 4001, 4003, 4002]
+    assert 'voice play ok' not in caplog.text and 'voice play cut tries=2' in caplog.text
+
+
+def test_hub_cut_during_the_sound_is_not_ok():
+    # 소리 기다림이 interrupt 로 끊기면 다 낸 것이 아니다 (EXIT 는 보냄)
+    client = FakeClient()
+    hub = Hub(client)
+    hub.cut.wait = lambda timeout=None: True
+    with pytest.raises(ConnectionError):
+        hub.play(pcm_of(0.5))
+    assert [a for a, _ in client.sent][-1] == 4002
+
+
+def test_speaker_keeps_a_stop_in_front_of_an_urgent_line():
+    # 줄에 선 사람 STOP 말을 뒤에 온 urgent 말 (일어섬) 이 버리지 않고, 내는 중인 STOP 을 끊지 않는다
+    started, release, order, cuts = threading.Event(), threading.Event(), [], []
+    def play(pcm):
+        order.append(pcm)
+        if pcm == b'first':
+            started.set()
+            release.wait(2)
+    done = {}
+    sp = runner.Speaker(play, lambda w, ok: None, interrupt=lambda: cuts.append(1))
+    sp.put(b'first', False, None)
+    assert started.wait(2)
+    sp.put(b'stop', False, lambda ok: done.setdefault('stop', ok), urgent=True, keep=True)
+    cuts.clear()
+    sp.put(b'stand', False, lambda ok: done.setdefault('stand', ok), urgent=True)
+    release.set()
+    for _ in range(200):
+        if 'stand' in done:
+            break
+        threading.Event().wait(0.01)
+    assert order == [b'first', b'stop', b'stand'] and done == {'stop': True, 'stand': True}
+    # 내는 중인 소리가 STOP 이면 urgent 말이 끊지 않는다
+    started2, release2 = threading.Event(), threading.Event()
+    def play2(pcm):
+        started2.set()
+        release2.wait(2)
+    cuts2 = []
+    sp2 = runner.Speaker(play2, lambda w, ok: None, interrupt=lambda: cuts2.append(1))
+    sp2.put(b'stop', False, None, urgent=True, keep=True)
+    assert started2.wait(2)
+    cuts2.clear()
+    sp2.put(b'stand', False, None, urgent=True)
+    release2.set()
+    assert cuts2 == []

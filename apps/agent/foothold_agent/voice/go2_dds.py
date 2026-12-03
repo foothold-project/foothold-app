@@ -28,6 +28,7 @@ B64_BLOCK = 16384  # 순정 앱과 같은 조각 크기 (unitree_webrtc_connect 
 # 3104 = unitree_sdk2py RPC_ERR_CLIENT_API_TIMEOUT (손님 쪽 시간 초과, 본체 audiohub 가 바쁨 · 아직 안 뜸). 다시 해 볼 쉼: 0.5 · 1.0 s
 # (세 번까지 · 쉼 합 1.5 s). 한 번 시도가 SetTimeout 5 s 까지 걸릴 수 있어 최악 약 16.5 s 동안 스피커 줄이 막힌다 (urgent 가 끊음).
 BUSY_CODE = 3104
+CUT_CODE = -1  # interrupt() 로 끊김 (본체 코드 아님)
 RETRY_WAITS = (0.5, 1.0)
 SILENCE_S = 3.0  # 이만큼 마이크 조각이 없으면 끊긴 것으로
 # 켜짐 인사 전 기다림: 본체 소리 서비스 (마이크 조각이 오기 시작함) 가 이만큼 살아 있은 뒤에 낸다. 찬 부팅 직후 audiohub 는
@@ -101,6 +102,9 @@ class Hub:
                 if code == 0:
                     log.warning('voice play ok tries=%d', tries)
                     return
+                if code == CUT_CODE:  # 끊긴 소리는 다 낸 것이 아니다 (Codex 18:27: 끊긴 STOP 을 ok 로 남김)
+                    log.warning('voice play cut tries=%d', tries)
+                    raise ConnectionError('audiohub cut')
                 if code != BUSY_CODE or pause is None or self.cut.is_set():
                     log.warning('voice play failed code=%s tries=%d', code, tries)
                     raise ConnectionError(f'audiohub {code}')
@@ -113,21 +117,29 @@ class Hub:
                     self.sleep(pause)
 
     def _once(self, blocks, pcm):
-        """ENTER · 올리기 · 소리 길이만큼 기다림 · EXIT 한 번. 0 이면 낸 것, 아니면 거절 코드 (EXIT 는 늘)."""
+        """ENTER · 올리기 · 소리 길이만큼 기다림 · EXIT 한 번. 0 이면 낸 것, 아니면 거절 코드 (EXIT 는 늘, ENTER 거절만 빼고).
+        interrupt() 가 오면 새 ENTER · 다음 블록을 보내지 않고, 기다림이 끊기면 CUT_CODE (낸 것으로 치지 않음)."""
+        if self.cut.is_set():
+            return CUT_CODE
         code = self._call(ENTER, {})
         if code != 0:
             return code
         try:
             for i, block in enumerate(blocks, 1):
+                if self.cut.is_set():
+                    return CUT_CODE
                 code = self._call(UPLOAD, {'current_block_size': len(block), 'block_content': block,
                                            'current_block_index': i, 'total_block_number': len(blocks)})
                 if code != 0:
                     return code
             wait = len(pcm) / (2 * RATE) + self.margin_s
             if self.sleep is None:
-                self.cut.wait(wait)
+                if self.cut.wait(wait):
+                    return CUT_CODE
             else:
                 self.sleep(wait)
+                if self.cut.is_set():
+                    return CUT_CODE
             return 0
         finally:
             self._call(EXIT, {})

@@ -41,9 +41,10 @@ FACTORY_GAITS = {CLASSIC_STATE: 'classic', SPORT_STATE: 'sport'}
 # 엎드림 · 앉음 쪽 -> 서 있음 쪽 바뀜이 일어섬. 그 사이 단계 (1004 · 1006 · 1008 · 2006) 와 모르는 값은 None (앞 쪽을 그대로 둠).
 STAND_DOWN_CODES = frozenset((1001, 2004, 1007))       # 엎드려 힘 뺌 · 앱 정지 뒤 엎드림 · 앉음
 STAND_UP_CODES = frozenset((1002, 1013, 100, 2010))    # 서서 잠금 (L2+A 일어섬 첫 값) · 앉음에서 다시 섬 · Sports · Classic
-# 실행기 phase: damping = 저수준 엎드려 힘 뺌 -> acquiring · standing_up = 다시 서기 시작 (리모컨 L2+A · 앱 다시 서기,
-# runner.cpp tick 의 damping 분기). returning · recovering = 실행기가 순정으로 넘기는 중 (넘긴 뒤 순정이 다시 세우는 것은 일어섬 말이 아님).
-STAND_PHASES = {'damping': 'down', 'acquiring': 'up', 'standing_up': 'up', 'policy': 'up',
+# 실행기 phase: damping = 저수준 엎드려 힘 뺌 -> acquiring -> standing_up = 다시 서기 (리모컨 L2+A · 앱 다시 서기,
+# runner.cpp tick 의 damping 분기). acquiring 은 쥐기 시도일 뿐 (거절되면 damping 으로 돌아감, Codex 18:27) 이라 사이 단계 (None).
+# returning · recovering = 실행기가 순정으로 넘기는 중 (넘긴 뒤 순정이 다시 세우는 것은 일어섬 말이 아님).
+STAND_PHASES = {'damping': 'down', 'standing_up': 'up', 'policy': 'up',
                 'returning': 'handover', 'recovering': 'handover'}
 DEADLINE_S = 20.   # 실행기 넘김 (앉기 2 초 · 모드 선택 · 다시 서기 · 걸음 선택) 상한
 # 동작 일감 코드 -> 계약 GaitRejectCode. 나머지 SDK 실패는 GAIT_SDK_ERROR.
@@ -251,16 +252,20 @@ class Gait:
 
     def stand_side(self):
         """일어섬 알림 말 (voice.runner._stand_track) 이 보는 자세 쪽: 'down' · 'up' · 'handover' · None (사이 단계 · 모름).
-        mode() 와 같은 표본 (START 중 실행기 상태 0.2 초 · 순정 SportModeState error_code) 을 읽기만 한다."""
+        mode() 와 같은 표본 (START 중 실행기 상태 0.2 초 · 순정 SportModeState error_code) 을 읽기만 한다.
+        순정 '위' 코드는 실측 자세가 선 것 (STANDING · 서서 잠금) 일 때만: 1002 는 높이 0.07 m 엎드림 · 넘어져 기운 표본에도 온다 (Codex 18:27)."""
         from .sink import start_active
         s = self.sink
         if start_active():
             status = s.runner.status() if s.runner is not None else None
             return None if status is None else STAND_PHASES.get(status['phase'])
-        state = s._posture_sample().get('motion_state')
+        sample = s._posture_sample()
+        state = sample.get('motion_state')
         if type(state) is not int:
             return None
-        return 'down' if state in STAND_DOWN_CODES else 'up' if state in STAND_UP_CODES else None
+        if state in STAND_DOWN_CODES:
+            return 'down'
+        return 'up' if state in STAND_UP_CODES and s._standing(sample) else None
 
     def state(self):
         """지금 모드 · 고를 수 있는 모드. 칩 규칙은 이 파일 머리 「걸음 칩」."""
