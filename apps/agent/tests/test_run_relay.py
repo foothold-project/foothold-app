@@ -417,7 +417,7 @@ def test_scheduled_low_battery_return_reaches_only_the_matching_simulation(cloud
     assert ready['data']['start_idx'] == 0 and ready['data']['run_id'] == r.run_id
 
 
-@pytest.mark.parametrize('kind', ['sim', 'real', 'other_id', 'manual_request'])
+@pytest.mark.parametrize('kind', ['sim', 'real', 'other_id', 'manual_request', 'revoked'])
 def test_relink_resume_under_the_run_lease_reaches_only_the_matching_simulation(cloud, kind):
     """Codex 1203p 반려 1: 1013 재연결 뒤 서버가 같은 실행의 RUN 조종권을 다시 잡고 보낸 resume
     (request_id sim-relink-resume:<run>) 을 받아들여 이어 간다. 다른 id · 다른 실행 · 실기는 전처럼 NOT_CONTROLLER."""
@@ -434,6 +434,11 @@ def test_relink_resume_under_the_run_lease_reaches_only_the_matching_simulation(
         r.hub.simulation = False
     got_run = uid() if kind == 'other_id' else r.run_id
     request = uid() if kind == 'manual_request' else f'sim-relink-resume:{got_run}'
+    if kind == 'revoked':
+        # Codex 1203p 4 차: 60 초 인계로 서버가 RUN 조종권을 거둔 뒤 (lease null 다음 stop, cause run_paused),
+        # 인계 전에 보낸 resume 이 늦게 닿는다 (66 s · 7.2 s 지연). 옛 lease_id 라 원본은 움직이지 않는다.
+        r.observer.receive({'t': 'lease', 'lease_id': None, 'holder_type': None, 'cause': 'run_paused'})
+        r.observer.receive({'t': 'stop', 'stop_ref': 9, 'cause': 'run_paused'})
     r.observer.receive(dict(t='run.control', op='resume', request_id=request, user_id=r.user, lease_id=r.lease,
                             run_id=got_run, screen_id=r.start['screen_id']))
     if kind != 'sim':
