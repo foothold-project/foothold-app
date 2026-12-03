@@ -195,3 +195,5 @@ async def tick(sched, at, items):
                                 **{k: v for k, v in values.items() if v is not None})
         if p['kind'] == 'LINK_DROP':
             links[rid] = (peer, at, item['slot_id'], values['seconds'])
+            # 계획된 끊김은 인계를 보이려는 사건 (Codex 1203p 3 차): 원본은 이어 가지 않고 대기조가 넘겨받는다
+            rt.__dict__.setdefault('relink_refused', set()).add(str(item['run_id']))
