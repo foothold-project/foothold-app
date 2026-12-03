@@ -5,6 +5,7 @@
 import { jobTitle, plainName } from './missionkinds';
 import { useRender } from './u7/renders';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { tabTop } from '../menu';
 import { EmptyArt } from '../emptyart';
 import '../proto/ui.pv.css';
 import '../proto/pc.pv.css';
@@ -107,9 +108,10 @@ export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initia
   const mi = { floor: floor0, place: missionMaps.find((p) => p.floor.id === floor0) ?? places.find((p) => p.floor.id === floor0), maps: missionMaps, vers, count,
     pick: (f: string) => { setMapFloor(f); const first = listed.find((s) => s.floor_ids[0] === f); m.setSel(first?.id ?? ''); } };
   const [view, setView] = useState<View>(() => {
-    const pick = keptMission.setupRobot;
+    const pick = tabTop.missions ? null : keptMission.setupRobot;   // 위쪽 탭 「임무」 로 들어옴 = 첫 화면(남은 준비 화면 열지 않음 · 팀장 12/03 20:32)
     return c.initial ?? (pick?.user === c.user.id ? { at: 'setup', robot: pick.id } : { at: 'main' });
   });
+  useEffect(() => { if (tabTop.missions) { tabTop.missions = false; keptMission.setupRobot = null; } }, []);
   const main = () => { keptMission.setupRobot = null; setView({ at: 'main' }); setAt(null); m.again(); };
   const rehearse = (id: string) => { m.setSel(id); setView({ at: 'rehearse' }); };
   // 고장 재배정(u6_9): «이 배정으로 모의 실행» → u6_6 → u6_7 에서 통과하면 «이 배정으로 일정 바꾸기»(→ u6_8). 화면을 옮겨도 안이 남게 여기서 든다

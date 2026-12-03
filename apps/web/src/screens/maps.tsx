@@ -15,7 +15,7 @@ import type { MapBuilding, MapFeatures, MapFloor, MapSite, MapUpload, MapVersion
 import { ApiFail, api } from '../api';
 import type { Robot, Tone, User } from '../fake';
 import { MapFrame, MapImage } from '../mapframe';
-import { leaving, mapTop, scanFloorOf, scanHash } from '../menu';
+import { leaving, tabTop, scanFloorOf, scanHash } from '../menu';
 import { Chip, inApp, type Ctx, type Dash } from '../screens';
 import { Compare, Rollback } from './mapdiff';
 import { History } from './u7/history';
@@ -130,9 +130,9 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
   const t = useMemo(() => ({ ...t0, tree: t0.tree && { ...t0.tree, items: sim ? t0.tree.items : t0.tree.items.flatMap((s) => mapTabSite(s) ?? []) } }), [t0.tree, t0.err, t0.down]);   // down = 서버 끊김 동안 오류 칸 숨김(W152)
   const admin = c.user.role === 'ORG_ADMIN', places = useMemo(() => floorsOf(t.tree), [t.tree]), robots = c.robots ?? [];
   const scan0 = sim ? '' : scanFloorOf(location.hash);   // #/map/scan/<층> = 새로고침 · 다시 로그인 전 열려 있던 스캔 화면(W139)
-  // 위쪽 탭 「지도」 로 들어옴 = 고르기 화면(mapTop · 팀장 12/03 20:32). 폰 틀에서 이어 쓰는 편집(kept.d) · 스캔 주소는 그대로 그 층
-  const [pick, setPick] = useState(() => scan0 || (kept.d?.floor ?? (!sim && mapTop.fresh ? '' : keptPlan.floor))), cur = places.find((p) => p.floor.id === pick);
-  useEffect(() => { if (!sim) mapTop.fresh = false; }, []);   // 첫 그림에서 읽은 뒤 끔(StrictMode 두 번 부름에도 같은 값)
+  // 위쪽 탭 「지도」 로 들어옴 = 고르기 화면(tabTop · 팀장 12/03 20:32). 폰 틀에서 이어 쓰는 편집(kept.d) · 스캔 주소는 그대로 그 층
+  const [pick, setPick] = useState(() => scan0 || (kept.d?.floor ?? (!sim && tabTop.map ? '' : keptPlan.floor))), cur = places.find((p) => p.floor.id === pick);
+  useEffect(() => { if (!sim) tabTop.map = false; }, []);   // 첫 그림에서 읽은 뒤 끔(StrictMode 두 번 부름에도 같은 값)
   const [sel, setSel0] = useState<string | null>(() => (keptPlan.kind === 'scenarios' && !kept.d ? keptPlan.sel : null)), setSel = (x: string | null) => { keptPlan.sel = x; setSel0(x); };
   const [madmin, setMadmin] = useState(() => keptPlan.kind === 'missions');
   const [manage, setManage] = useState(false);

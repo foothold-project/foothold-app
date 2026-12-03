@@ -8,6 +8,7 @@ import type { RobotSummary, Scenario, User } from '../../../contracts/ts';
 import { Root } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 import { clearPlans, keptPlan } from '../screens/missions';
+import { keptMission } from '../screens/missiontab';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -55,7 +56,7 @@ async function open(hash: string, phone = false) {
   act(() => { root = createRoot(box); root.render(<Root />); });
   await flush();
 }
-afterEach(() => { sites = SITES; TWINS = {}; act(() => root?.unmount()); root = null; box?.remove(); clearPlans(); localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(() => { keptMission.setupRobot = null; sites = SITES; TWINS = {}; act(() => root?.unmount()); root = null; box?.remove(); clearPlans(); localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const $ = <T extends Element = HTMLElement>(s: string, from: ParentNode = box) => from.querySelector<T>(s);
 const click = async (b: Element | undefined | null) => { expect(b).toBeTruthy(); act(() => (b as HTMLElement).click()); await flush(); };
 const tab = (h: string) => $(`.bar [data-href="${h}"]`) ?? $(`[data-href="${h}"]`);
@@ -89,5 +90,27 @@ describe('위쪽 탭 「지도」 = 언제나 고르기 화면 (팀장 12/03 20:
     await open('#/missions');
     await click(tab('#/map'));
     expect(picker()).toBe(true);
+  });
+});
+
+describe('위쪽 탭 「임무」 = 언제나 첫 화면 (같은 규칙 · 팀장 12/03 20:32)', () => {
+  const view = () => $('[data-u6]')?.getAttribute('data-u6');
+  it('남은 임무 준비 화면(setupRobot) → 지도 탭 → 임무 탭 = 첫 화면 · 다시 열지 않음', async () => {
+    RA = robotA(at('f1')); serve();
+    keptMission.setupRobot = { user: LEE.id, id: 'r-a' };
+    await open('#/missions');
+    expect(view()).toBe('setup');   // 탭 누름 없이 들어옴(로봇 탭 「임무로」 와 같은 길) = 준비 화면
+    await click(tab('#/map'));
+    await click(tab('#/missions'));
+    expect(view()).toBe('main');
+    expect(keptMission.setupRobot).toBeNull();
+  });
+  it('임무 준비 화면에서 「임무」 를 다시 눌러도 첫 화면', async () => {
+    RA = robotA(at('f1')); serve();
+    keptMission.setupRobot = { user: LEE.id, id: 'r-a' };
+    await open('#/missions');
+    expect(view()).toBe('setup');
+    await click(tab('#/missions'));
+    expect(view()).toBe('main');
   });
 });
