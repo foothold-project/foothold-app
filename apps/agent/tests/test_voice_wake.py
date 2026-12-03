@@ -759,3 +759,95 @@ def test_quick_failure_never_blocks_the_full_decision():
     r.flow = Flow(type('L', (), {'quick': staticmethod(boom)})(), NAMES, now=Clock())
     assert r._pure_wake(b'') is False
     assert R.WAKE_FRAMES == 1000 and R.WINDOW[0] == 3000
+
+
+# ---------------------------------------------------------------- 헛 「네」 뒤 다음 말 (Codex 6 차 반려)
+
+class _Decoder:
+    """빠른 창 · 30 초 창 받아쓰기를 차례로 돌려준다. quick=None 이면 빠른 응답 없음 (대조군)."""
+    def __init__(self, texts, quick):
+        self.texts, self.quick_text = iter(texts), quick
+        self.quick = (lambda audio: self.quick_text) if quick is not None else None
+
+    def __call__(self, audio):
+        return next(self.texts)
+
+
+def _false_ack_runner(loop, decoder, clock):
+    from types import SimpleNamespace
+    heard, played = [], []
+
+    async def execute(result):
+        heard.append(result['command'])
+        return 'stopped'
+    io = SimpleNamespace(play=played.append, close=lambda: None, chunks=lambda: iter([b'a']))
+    flow = Flow(decoder, NAMES, now=lambda: clock[0])
+    r = Runner(io, flow, lambda _: None, SimpleNamespace(execute=execute), loop, now=lambda: clock[0])
+    r.segmenter = SimpleNamespace(speaking=False, feed=lambda _: [bytes(1920)])
+    r.replies = SimpleNamespace(pcm=lambda *names, **kwargs: names[0].encode())
+    r._mark_now = lambda: (1,)
+    r._watch = lambda **kwargs: None
+    r.handle = lambda audio, mark, transcript: heard.append(transcript)
+    return r, heard, played
+
+
+@pytest.mark.parametrize('quick', ['헤이 풋홀드', None])
+@pytest.mark.parametrize('after, second, expected', [
+    (.3, '헤이 풋홀드 앞으로', ['헤이 풋홀드 앞으로']),   # 이름 붙인 명령: 빠른 응답 유무와 관계없이 처리
+    (.8, '앞으로', []),                                  # 이름 없는 명령: 30 초 창이 깨움을 못 들었으니 둘 다 버림
+    (.3, '멈춰', ['stop']),                              # 정지는 언제나
+])
+def test_next_utterance_after_false_ack_matches_no_quick(quick, after, second, expected):
+    # 30 초 창이 「안녕하세요」 (무시) 로 본 말에 짧은 창이 「네」 를 먼저 냈어도, 다음 말 처리는 빠른 응답이 없을 때와 같다
+    d = _Decoder(['안녕하세요', second], quick)
+    clock = [100.]
+    with LoopThread() as loop:
+        r, heard, played = _false_ack_runner(loop, d, clock)
+        r.feed(b'first')
+        assert played == ([b'wake'] if quick else []) and heard == []
+        assert r.flow.until is None and r.echo_until == 0.0, '헛 「네」 는 깨운 창 · 메아리 구간을 남기지 않는다'
+        clock[0] += after
+        r.feed(b'second')
+        if r.worker:
+            r.worker.join(2)
+    assert heard == expected
+
+
+def test_real_quick_ack_still_guards_its_echo():
+    # 30 초 창도 깨움으로 본 「네」 는 메아리 구간 그대로 (자기 소리를 명령으로 듣지 않게)
+    d = _Decoder(['헤이 풋홀드', '헤이 풋홀드 앞으로'], '헤이 풋홀드')
+    clock = [100.]
+    with LoopThread() as loop:
+        r, heard, played = _false_ack_runner(loop, d, clock)
+        r.feed(b'first')
+        assert played == [b'wake'] and r.echo_until == 100.6 and r.flow.until is not None
+        clock[0] += .3
+        r.feed(b'second')
+    assert heard == []
+
+
+def test_false_ack_echo_cleared_when_speaker_thread_finishes_late():
+    # 실기는 스피커 실: 「네」 가 30 초 판정 (무시) 뒤에 끝나도 그 메아리 구간은 남지 않는다
+    from types import SimpleNamespace
+    gate, done = threading.Event(), threading.Event()
+
+    def play(pcm):
+        gate.wait(2)
+    d = _Decoder(['안녕하세요'], '헤이 풋홀드')
+    clock = [100.]
+    with LoopThread() as loop:
+        io = SimpleNamespace(play=play, close=lambda: None, chunks=lambda: iter([b'a']))
+        flow = Flow(d, NAMES, now=lambda: clock[0])
+        r = Runner(io, flow, lambda _: None, SimpleNamespace(execute=None), loop, now=lambda: clock[0], speaker_thread=True)
+        r.segmenter = SimpleNamespace(speaking=False, feed=lambda _: [bytes(1920)])
+        r.replies = SimpleNamespace(pcm=lambda *names, **kwargs: names[0].encode())
+        r._mark_now = lambda: (1,)
+        r._watch = lambda **kwargs: None
+        quick_done = r._quick_done
+        r._quick_done = lambda a: (quick_done(a), done.set())
+        r.feed(b'first')
+        assert r.flow.until is None and r.echo_until == 0.0   # 아직 「네」 를 내는 중
+        gate.set()
+        assert done.wait(2)
+        r.speaker.close()
+    assert r.echo_until == 0.0

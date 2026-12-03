@@ -760,14 +760,17 @@ class Runner:
             # 「네」 먼저 (팀장 15:29 깨움 13.4 s): 짧은 창이 「헤이 <이름>」 만 들었으면 대답을 먼저 줄에 넣는다. 판정 (깨움 · 정지 · 명령) 은
             # 아래 30 초 창 결과로만 하므로 정지가 바뀌지 않는다. 짧은 창이 틀려 헛 「네」 가 나는 것은 정지 누락보다 덜 위험하다.
             early = self.flow.until is None and self._unlocked(self._pure_wake, utterance)
+            ack = {'done': False, 'void': False}
             if early:
-                self.say('wake')
+                self._play(self.replies.pcm('wake', chime=True), done=lambda ok, a=ack: self._quick_done(a))
             kind, audio = self._unlocked(self.flow.step, utterance)
             self.wake_ms = round((self.now() - t0) * 1000)  # 로봇 안 받아쓰기 시간 (기록용)
             if early and kind == 'ignore':
-                # 이미 「네」 를 했다: 사람은 다음 말을 명령으로 한다 (Codex 12/03 헛 「네」 뒤 명령 누락). 30 초 창이 깨움을 못 들었어도 깨운 창을 연다
-                self.flow.until = self.now() + self.flow.listen_s
-                self.log.append(('wake', None))
+                # 헛 「네」: 30 초 창이 깨움을 못 들었다. 깨움 권한은 30 초 창에만 있으니 깨운 창을 열지 않고 (Codex 6 차 · 이름 없는 명령),
+                # 그 「네」 가 연 메아리 구간도 지워 다음 말을 빠른 응답이 없었던 것과 같게 받는다 (Codex 6 차 · 0.3 초 명령 누락).
+                ack['void'] = True
+                if ack['done']:
+                    self.echo_until = 0.0
                 return
             if kind == 'wake':
                 log.warning('voice wake heard (%d ms)', self.wake_ms)  # 실기 확인용 한 줄 (말 글은 남기지 않음 · mai 22:36)
@@ -783,6 +786,12 @@ class Runner:
             if kind == 'stop':  # 정지 말: 서버에 묻지 않고 바로
                 self._stop_now((self.flow.last or {}).get('heard', ''))
                 return
+
+    def _quick_done(self, ack):
+        """빠른 「네」 가 끝남 (_played 뒤 · 스피커 실일 수 있음). 이미 헛 「네」 로 판정됐으면 그 메아리 구간을 지운다."""
+        ack['done'] = True
+        if ack['void']:
+            self.echo_until = 0.0
 
     def _pure_wake(self, utterance):
         """짧은 창이 들은 글이 「헤이 <이름>」 뿐 (뒤 낱말 · 정지 낱말 없음) 이면 참. 짧은 창이 없으면 거짓."""
