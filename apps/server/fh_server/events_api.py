@@ -325,19 +325,21 @@ def install(app, DB, Identity, fail):
 
     @app.get('/api/v1/events', response_model=C.EventList)
     def events(auth: Identity, db: DB, response: Response, values: Annotated[dict, Depends(filters)],
-               limit: Annotated[int, Query(ge=1, le=100)] = 50, cursor: str | None = None):
+               limit: Annotated[int, Query(ge=1, le=100)] = 50, cursor: str | None = None,
+               offset: Annotated[int, Query(ge=0, le=10_000_000)] = 0):
         query = filtered(db, auth[0], values)
         after = cursor_decode(cursor, fail)
         if after:
             query = query.where(tuple_(Event.at, Event.id) < after)
-        rows = list(db.scalars(query.limit(limit + 1)))
+        # 기록 탭 쪽 넘김 (조정 12/03 19:15): 쪽 n = offset (n-1)·한 쪽 · 쪽수는 total 로. cursor 와 함께 쓰면 cursor 뒤에서 센다
+        rows = list(db.scalars(query.offset(offset).limit(limit + 1)))
         more = len(rows) > limit
         rows = rows[:limit]
         response.headers['Cache-Control'] = 'no-store'
         allowed = set(db.scalars(media_robots(auth[0]).where(Robot.id.in_({row.robot_id for row in rows if row.robot_id}))))
         root = app.state.realtime.settings.files_root
-        # 목록 위 「사건 n 건」 (조정 12/03 18:48 ④): 첫 쪽만 같은 필터로 센다. 한 쪽에 다 들면 세지 않음
-        total = None if after else len(rows) if not more else db.scalar(select(func.count()).select_from(query.order_by(None).subquery()))
+        # 목록 위 「사건 n 건」 (조정 12/03 18:48 ④): cursor 없이 받으면 (offset 쪽 포함) 같은 필터로 센다. 첫 쪽에 다 들면 세지 않음
+        total = None if after else len(rows) if not more and not offset else db.scalar(select(func.count()).select_from(query.order_by(None).subquery()))
         return C.EventList(items=[event_for_read(row, root, allowed) for row in rows],
             next_cursor=cursor_encode(rows[-1].at, rows[-1].id) if more else None, total=total)
 
