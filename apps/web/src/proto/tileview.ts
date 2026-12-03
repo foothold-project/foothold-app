@@ -617,6 +617,8 @@ class Tiles {
       v.snap ??= { cam: new THREE.Matrix4(), projInv: new THREE.Matrix4(), world: new THREE.Matrix4(), site: false, obj: null };
       v.snap.cam.copy(this.cam.matrixWorld); v.snap.projInv.copy(this.cam.projectionMatrixInverse); v.snap.world.copy(this.world.matrixWorld); v.snap.site = ly.world; v.snap.obj = st;
       const pr = r.getPixelRatio();
+      // 옮겨 그리기 전에 GL 명령을 밀어 냄: 안 하면 2D 칸이 덜 그려진 버퍼를 가져가 로봇 조각이 판마다 빠짐(격리 12/04 04:17 실측 · 세 판 주기 0 / 4 천 / 2 만 2 천 픽셀 → flush 뒤 매 판 2 만 2 천)
+      r.getContext().flush();
       ctx.clearRect(0, 0, v.c.width, v.c.height); ctx.drawImage(r.domElement, 0, (big.h - h) * pr, w * pr, h * pr, 0, 0, v.c.width, v.c.height);
     }
   }

@@ -26,12 +26,12 @@ import { rt, useRt } from '../rt';
 import type { Ctx } from '../screens';
 import { actOf, controlPick, pickPress, flagNote, isLost, lastly, needs, useControlPick } from '../screens/control';
 import { floorName, floorsOf, toPixel, useTree } from '../screens/mapbase';
-import { factoryFrame } from '../screens/u4/simcam';
+import { factoryFrame, tileModel } from '../screens/u4/simcam';
 import { EmptyPane } from './u11';
 import { sitePose, toMapPx } from './site';
 import { useSiteTop } from './site-top';
 import { useTheme } from '../theme';
-import { FRONT_DIST, REAR_DIST, REAR_LABEL, heatName, tiles as tileGl, type TileLook, type TilePad } from './tileview';
+import { FRONT_DIST, REAR_DIST, REAR_LABEL, heatName, tiles as tileGl, type TileLook, type TileModel, type TilePad } from './tileview';
 import { SiteView, mapDots, routeLines, useRunRoutes, type RouteLine } from './u5map';
 import type { Route } from '../screens/u4/route';
 import { SHIFTS, SHIFT_HEAD, foldPeek, foldShift, railGroup, shiftBuckets, type Shift } from '../screens/u4/railgroup';
@@ -371,7 +371,7 @@ export const tilePose = (l: Location | null | undefined, boards: Set<string>) =>
 export type Face = 'front' | 'rear' | null;
 export const tileView = (f: TileFacts, face: Face, l: Location | null | undefined, boards: Set<string>) => {
   const front = face === 'front' || (face !== 'rear' && !f.onRun);
-  return { front, pose: f.onRun && !front ? tilePose(l, boards) : null };
+  return { front, pose: f.onRun && !front ? tilePose(l, boards) ?? modelPose(l) : null };
 };
 /** 단추 글 = 누르면 될 시점. 기본에서 보이는 타일이 이미 모두 정면이면(임무 중 0 대) 「뒤 보기」 를 내어 누를 때마다 실제로 바뀜(옛: 「전면 보기」 를 눌러도 그대로라 「기능이 안 된다」) */
 export const faceNext = (face: Face, anyRun: boolean): 'front' | 'rear' => (face === 'front' || (face === null && !anyRun) ? 'rear' : 'front');
@@ -397,7 +397,7 @@ function Cv({ f, front, hotMap, boards, lockInFlag, compact = false }: { f: Tile
   // 시뮬도 실기 · 데모와 같은 규칙(팀장 20:49 · 21:16). 파란 결은 로봇 재질 · 테두리 · 이름표로만
   const v = tileView(f, front, locOf(f), boards);
   const down = lying(f), pad = tilePad(f);
-  look.current = { pose: v.pose, front: v.front, cyber: f.sim, walk: f.walk, down, hot: hotMap, pad, breathe: tileBreathe(f, down) };
+  look.current = { pose: v.pose, front: v.front, cyber: f.sim, walk: f.walk, down, hot: hotMap, pad, breathe: tileBreathe(f, down), model: v.pose && !tilePose(locOf(f), boards) ? boardModel(locOf(f)) : null };
   const id = f.x.id;
   // 서버 관절은 그릴 때마다 새로 읽어 보간한다(같은 화면 값이면 다시 그리지 않아도 관절은 바뀜 · 1 초 넘게 묵으면 버림).
   // 구독하지 않는 로봇(unknown 'summary')은 state 가 오지 않아 jointsNow 가 null = 걷기 기록. 관절값이 오면 그 갈래와 상관없이 관절이 먼저
@@ -574,6 +574,13 @@ export const isSiteBoard = (v: Pick<MapVersion, 'width' | 'height' | 'resolution
   factoryFrame(v) || (v.width === SITE_BOARD.width && v.height === SITE_BOARD.height && Math.abs(v.resolution - SITE_BOARD.resolution) < 1e-9
     && Math.abs((v.origin[0] ?? NaN) - SITE_BOARD.origin[0]) < 1e-6 && Math.abs((v.origin[1] ?? NaN) - SITE_BOARD.origin[1]) < 1e-6);
 const boardSeen = new Map<string, boolean | null>();   // 판 id → 현장 층인가(null = 묻는 중)
+/** 판 id → 그 판의 3D 모형(공장 질감판이 아닌 승인 판 · K-10 지형 코스). 관제 타일 뒤 2 m 가 공장 현장 대신 이 모형 위에(팀장 12/04 03:44 · 로봇 탭 RearCam 과 같은 tileModel) */
+const boardModels = new Map<string, TileModel>();
+export const boardModel = (l: Location | null | undefined): TileModel | null => (l?.map_version_id && boardModels.get(l.map_version_id)) || null;
+/** 모형 판 위치는 그 판 좌표 그대로(boards 에 넣지 않음: 작은 지도 · 3D Top 은 공장 현장 그림이라 다른 세계 좌표를 찍으면 안 됨) */
+const modelPose = (l: Location | null | undefined) => (boardModel(l) ? sitePose(l!) : null);
+/** 받은 판 하나를 기억: 공장 현장 층인가 · 아니면 그 판 3D 모형 */
+export const seeBoard = (id: string, v: MapVersion) => { const site = isSiteBoard(v), m = site ? null : tileModel(v); if (m) boardModels.set(id, m); boardSeen.set(id, site); };
 /** 위치 판 가운데 현장 층인 것. 못 받으면(실패) 그 판은 그리지 않고 다음에 다시 묻는다 */
 function useSiteBoards(ids: string[]) {
   const [, bump] = useState(0), key = [...new Set(ids)].sort().join(',');
@@ -582,13 +589,13 @@ function useSiteBoards(ids: string[]) {
     for (const id of key ? key.split(',') : []) {
       if (boardSeen.has(id)) continue;
       boardSeen.set(id, null);
-      api.version(id).then((v) => { boardSeen.set(id, isSiteBoard(v)); if (live) bump((n) => n + 1); }, () => { boardSeen.delete(id); });
+      api.version(id).then((v) => { seeBoard(id, v); if (live) bump((n) => n + 1); }, () => { boardSeen.delete(id); });
     }
     return () => { live = false; };
   }, [key]);
   return key.split(',').filter((id) => boardSeen.get(id) === true);
 }
-export const resetSiteBoards = () => boardSeen.clear();
+export const resetSiteBoards = () => { boardSeen.clear(); boardModels.clear(); };
 /** 데모 건물(building.demo: 그 세계에 데모 로봇이 있음)만. 현장 demo 는 시뮬 월드 현장 전체에 붙어 지형 코스 같은 다른 세계 층까지 들어가
  *  K-10(지형 코스) 뒤 2 m 3D · 관제 타일이 공장 현장을 지형 좌표에 그렸음(팀장 12/04 03:13) */
 export const demoBoards = (tree: SiteTree | null | undefined) => new Set((tree?.items ?? []).filter((s) => (s as MapSite & { demo?: boolean }).demo === true)

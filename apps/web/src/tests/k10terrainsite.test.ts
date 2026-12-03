@@ -40,3 +40,32 @@ describe('K-10 뒤 2 m 3D 는 지형 코스 판 모형 위', () => {
     expect(robotu4Src).toMatch(/driveLight: true, model \}/);
   });
 });
+
+describe('관제 타일 뒤 2 m 도 지형 코스 판 모형 위(팀장 12/04 03:44)', () => {
+  it('임무 중 · 모형 판 위치면 pose 가 나오고(boards 밖) · 모르는 판 · 정면은 null', async () => {
+    const u5 = await import('../proto/u5');
+    const v = { id: 'v-terrain', width: 672, height: 572, resolution: 0.1, origin: [-0.1, -0.1, 0], model_sha256: 'abc', model_floor_z: 0 };
+    const loc = { map_version_id: 'v-terrain', floor_id: 'f2', x: 48.5, y: 8, yaw: 0 } as never;
+    const f = { onRun: true } as never;
+    u5.resetSiteBoards();
+    expect(u5.tileView(f, null, loc, new Set()).pose).toBeNull();   // 아직 판을 모름
+    u5.seeBoard('v-terrain', v as never);
+    expect(u5.boardModel(loc)?.key).toBe('m:v-terrain:abc');
+    expect(u5.tileView(f, null, loc, new Set()).pose).toEqual({ x: 48.5, z: -8, rot: Math.PI / 2 });
+    expect(u5.tileView(f, 'front', loc, new Set()).pose).toBeNull();
+    u5.resetSiteBoards();
+    expect(u5.boardModel(loc)).toBeNull();
+  });
+  it('모형 판 타일 look 에 model 을 넘기고 · 판을 받으면 seeBoard', async () => {
+    const src = (await import('../proto/u5.tsx?raw')).default;
+    expect(src).toContain('model: v.pose && !tilePose(locOf(f), boards) ? boardModel(locOf(f)) : null');
+    expect(src).toContain('seeBoard(id, v)');
+  });
+});
+
+describe('뒤 2 m · 관제 타일 로봇 조각 빠짐(mai 12/04 03:44 반려)', () => {
+  it('2D 칸으로 옮기기 전에 GL flush', async () => {
+    const src = (await import('../proto/tileview.ts?raw')).default;
+    expect(src).toMatch(/r\.getContext\(\)\.flush\(\);\s*\n\s*ctx\.clearRect\(0, 0, v\.c\.width, v\.c\.height\); ctx\.drawImage\(r\.domElement/);
+  });
+});
