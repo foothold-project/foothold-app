@@ -443,3 +443,41 @@ def test_user_stop_still_blocks_voice_handover_on_unlatched_report(client, seede
         assert reply(ws, send(ws, 'stop', rid))['ok']
         assert command(client, bearer(seeded), FORWARD).json() == {'delivered': False, 'reason': 'latched'}
         assert rt.arbiter.robot(rid).holder is None
+
+
+def test_screen_take_after_voice_drive_on_an_unlatched_go2(client, seeded, rt):
+    # 팀장 12/04 03:09 「조종 시작해도 바로 연결 해제」: 음성 이동 뒤 (잠기지 않음 · 주인 없음) 화면 조종 시작.
+    # 잠기지 않은 go2 는 넘김 STOP 의 stop_ref 를 돌려주지 않는다 (stop_ref 0 · 출력 0 만): 그래도 화면이 받는다.
+    from .test_realtime import receive, reply, screen, send
+    rid = str(seeded['robots']['mine'])
+    idle = _state(4, 0, False)
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as ws:
+        ag.send_json(idle)
+        thread, box = _post_in_thread(client, seeded, FORWARD)
+        _pump(ag, idle, 'cmd', lambda x: any(x['axes']))
+        thread.join(10)
+        assert _pump(ag, idle, 'lease', total=10)['lease_id'] is None
+        assert reply(ws, send(ws, 'lease.take', rid))['ok']
+        lease = _pump(ag, idle, 'lease', lambda x: x.get('lease_id') is not None, total=3)['lease_id']
+        assert receive(ws, 'lease', predicate=lambda x: x.get('lease_id') == lease)['lease_id'] == lease
+        assert rt.arbiter.robot(rid).holder.actor.connection != 'voice:' + rid
+
+
+def test_voice_gives_the_lease_back_to_the_screen_on_an_unlatched_go2(client, seeded, rt):
+    # 화면이 쥔 잠기지 않은 go2 에 음성 「앞으로 가」: 음성이 가져가 움직이고 끝나면 같은 화면에 돌려준다
+    from .test_realtime import receive, reply, screen, send
+    rid = str(seeded['robots']['mine'])
+    idle = _state(4, 0, False)
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as ws:
+        ag.send_json(idle)
+        assert reply(ws, send(ws, 'lease.take', rid))['ok']
+        first = _pump(ag, idle, 'lease', lambda x: x.get('lease_id') is not None, total=3)['lease_id']
+        person = rt.arbiter.robot(rid).holder.actor
+        thread, box = _post_in_thread(client, seeded, FORWARD)
+        voice_lease = _pump(ag, idle, 'lease', lambda x: x.get('lease_id') not in (None, first), total=4)['lease_id']
+        _pump(ag, idle, 'cmd', lambda x: any(x['axes']) and x['lease_id'] == voice_lease)
+        thread.join(10)
+        assert box['r'].json() == {'delivered': True, 'reason': 'voice'}
+        back = _pump(ag, idle, 'lease', lambda x: x.get('lease_id') not in (None, first, voice_lease), total=10)['lease_id']
+        assert receive(ws, 'lease', predicate=lambda x: x.get('lease_id') == back, timeout=3)['lease_id'] == back
+        assert rt.arbiter.robot(rid).holder.actor == person
