@@ -32,6 +32,8 @@
 - 받은 로봇의 시작이 확인된 (STARTED) 뒤에만, 배터리 · 과열 때 원래 로봇에 run.control return (충전 자리로) 을 보낸다.
   실패로 끝난 실행은 보낼 실행이 없어 원래 로봇은 그 자리에 둔다 (잠김 · 넘어짐은 사람이 푼다).
 - 넘어짐 (robot_info.fallen, 현실 사건 모의 sim_events.py 포함) 도 대신 맡기 까닭 FALLEN 이다. 넘어진 몸에는 복귀를 보내지 않는다.
+  원래 칸은 넘어짐을 본 틱에 FAILED · ROBOT_FALLEN 으로 닫고 RUN 조종권을 거둔다 (에이전트는 넘어져도 실행을 끝내지 않는다).
+  받을 로봇이 없으면 칸 끝 1 분 전까지 다시 찾는다.
 - 과열 · 넘어짐이면 받을 로봇이 있든 없든 원래 로봇에 쉬는 칸 (MAINTENANCE, REST) 을 연다: 그 사이 그 로봇의 순찰은
   claim_due 가 SKIPPED MAINTENANCE 로 건너뛰고 대기조가 맡는다. 받을 로봇이 없을 때 충전 자리로 보내는 것은 배터리 낮음 · 과열.
 """
@@ -515,6 +517,12 @@ async def tick(sched, at, started_items, failed_slots):
             want[item['slot_id']] = (why, (reported.get('progress') or {}).get('done') or 0, item)
     for slot_id, (run_id, done, *why) in failed_slots.items():
         want[slot_id] = (why[0] if why else 'RUN_FAILED', done, None)  # why: 근무조 칸을 배터리 낮음으로 건너뜀
+    fallen = sched.__dict__.setdefault('fallen_open', {})  # 넘어짐으로 닫은 칸: 받을 로봇이 생길 때까지 다시 찾는다
+    for slot_id, (done, end_at) in list(fallen.items()):
+        if at >= end_at - timedelta(minutes=1):
+            fallen.pop(slot_id)
+        else:
+            want.setdefault(slot_id, ('FALLEN', done, None))
     await recharge(sched, at)
     want = {k: v for k, v in want.items() if sched.substitute_tried.get(k, at - RETRY) <= at - RETRY}
     if not want:
@@ -539,6 +547,14 @@ async def tick(sched, at, started_items, failed_slots):
             # 과열 · 넘어짐: 받을 로봇이 있든 없든 원래 로봇은 쉰다 (정비 칸, 그동안 순찰은 claim_due 가 건너뛰고 대기조가 맡는다)
             sched.rested.add(slot_id)
             await asyncio.to_thread(rest, sched.factory, sched.org_id, item['robot_id'], at, why, slot_id)
+        if why == 'FALLEN' and item is not None and slot_id not in fallen:
+            # 넘어짐: 원래 칸을 지금 닫는다 (FAILED · ROBOT_FALLEN). 시뮬 에이전트는 넘어져도 실행을 끝내지 않아
+            # 칸이 STARTED 로 남으면 그 로봇의 다음 순찰이 모두 RUN_ACTIVE 로 넘어가고 충전도 열리지 않았다
+            # (50 % 부하 하루 틀, 12/03 20:3x 배터리 0 %). RUN 조종권을 거두면 에이전트가 실행을 세우고 (PAUSED,
+            # executor/scenario_run.handover) 10 분 뒤 스스로 취소한다. 남은 지점은 대기조가 맡는다 (fallen_open).
+            fallen[slot_id] = (done, item['end_at'])
+            outcomes.append((slot_id, 'FAILED', 'ROBOT_FALLEN'))
+            sched._release(item['robot_id'], None, item['run_id'])
         claimed = await asyncio.to_thread(claim, sched.factory, sched.org_id, slot_id, why, done, ready, at, floor)
         if claimed is None:
             if why in ('BATTERY_LOW', 'OVERHEAT') and item is not None and slot_id not in sched.sent_home:
@@ -551,6 +567,7 @@ async def tick(sched, at, started_items, failed_slots):
                     await asyncio.to_thread(log, sched.factory, sched.org_id, 'SHIFT_SENT_HOME', item['robot_id'], user,
                                             at, slot_id=str(slot_id), run_id=item['run_id'], reason=why)
             continue
+        fallen.pop(slot_id, None)
         ready.pop(claimed['robot_id'], None)
         claimed['from_slot_id'] = slot_id
         if item is not None and sched.user_holds(item['robot_id']):

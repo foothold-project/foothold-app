@@ -38,7 +38,7 @@ PATROL = timedelta(minutes=25)
 DOCK = (50.0, 0.0)
 HIP_TAU_S = 3050  # apps/simagent/vitals.mjs THERMAL.hip.tauS
 PAUSE_TIMEOUT = timedelta(seconds=600)  # executor/scenario_run.py run_pause_timeout_s
-RIGHTED = timedelta(minutes=20)  # 가정: 넘어진 몸을 사람이 세우고 실행을 끝내는 시간 (쉬는 칸 30 분 안)
+RIGHTED = timedelta(minutes=20)  # 가정: 넘어진 몸을 사람이 세우는 시간 (쉬는 칸 30 분 안)
 SLOT_NS = UUID('3c1e8a2b-5f4d-4e6a-9b7c-2d8f1a0e5c43')
 
 
@@ -110,11 +110,18 @@ class Body(Worker):
                 self.charge_until = datetime.fromisoformat(f['until']) if f.get('on') else None
             elif f.get('t') == 'sim.event':
                 self.event(f, now)
+            elif f.get('t') == 'lease' and f.get('lease_id') is None and self.run is not None \
+                    and self.run['status'] == 'MOVING':
+                # 서버가 RUN 조종권을 거둠 (넘어짐으로 칸을 닫음 등): executor/scenario_run.handover, 10 분 뒤 PAUSE_TIMEOUT
+                self.run = {**self.run, 'status': 'PAUSED', 'wait_reason': None}
+                self.paused_at = now
         self.read = len(self.seen)
         if self.offline_until is not None and now >= self.offline_until:
             self.offline_until = None
             self.ws = self.reconnect()
             self.ws.send_json(hello())
+        if self.run is not None and self.run['status'] == 'PAUSED' and self.paused_at is None:
+            self.paused_at = now  # 다른 길 (Worker 의 lease 처리 등) 로 멈춘 실행도 10 분 뒤 스스로 취소한다
         if self.run is not None and self.run['status'] == 'PAUSED' and self.paused_at is not None \
                 and now - self.paused_at >= PAUSE_TIMEOUT:
             self.run = {**self.run, 'status': 'CANCELED', 'fail_code': 'PAUSE_TIMEOUT', 'wait_reason': None}
@@ -125,9 +132,7 @@ class Body(Worker):
             if self.hot_c < base + 1:
                 self.hot_c = None
         if self.fallen and now - self.fell_at >= RIGHTED:
-            self.fallen = False  # 사람이 세움: 걷던 실행은 그 사람이 끝낸다
-            if self.run is not None and self.run['status'] not in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'):
-                self.run = {**self.run, 'status': 'ABORTED', 'fail_code': 'OPERATOR_ABORT', 'wait_reason': None}
+            self.fallen = False  # 사람이 세움. 실행은 건드리지 않는다 (에이전트 보고에 ABORTED 는 없다: RunStatus)
         hours = dt.total_seconds() / 3600
         moving = self.run is not None and self.run['status'] == 'MOVING'
         if self.fallen:
@@ -312,10 +317,21 @@ def test_a_crew_day_with_real_world_incidents_about_ten_percent(demo, seeded):
         elif kind == 'FALL':
             assert 'FALLEN' in result['why'] and result['rest'] == ['FALLEN'] and result['observed'] >= 1, result
             assert result['clip'][0] is True, result  # 기록 클립 · 알림 (ROBOT_FALL_OBSERVED)
+            # 넘어진 칸은 끝냄 상태로 닫힌다 (이전: STARTED 로 남아 다음 순찰이 RUN_ACTIVE 로 넘어가고 배터리 0 %)
+            source = next(x for x in slots if x['id'] == e['data']['slot_id'])
+            assert (source['state'], source['code']) == ('FAILED', 'ROBOT_FALLEN'), source
+            assert result['took'][:1] == ['SHIFT_SUBSTITUTED'] or 'SHIFT_SUBSTITUTE_NONE' in result['took'], result
         else:
             assert result['restored'] == 1 and result['unsecured_s'][0] > 0, result
             assert 'LINK_LOST' in result['why'], result
     assert min(day['low'].values()) > 0, day['low']  # 사건이 있어도 바닥 (0 %) 까지 걷지 않는다
+    # 어떤 사건 뒤에도 칸이 STARTED 로 남지 않는다 (하루 끝 30 분 전에 끝난 칸 기준)
+    end = f"{kst(3, int(os.environ.get('FH_DAYFRAME_UNTIL_H', 23)), 0).astimezone(KST):%H:%M}"
+    assert not [x for x in slots if x['state'] in ('STARTING', 'STARTED') and x['end'] < end], slots
+    # 사건 뒤 같은 로봇이 묶여 남은 순찰이 줄줄이 RUN_ACTIVE 로 넘어가지 않는다 (멈춘 실행 10 분 동안 한 칸까지)
+    for name in ('mine', 'theirs'):
+        jammed = [x for x in slots if x['robot'] == name and x['code'] == 'RUN_ACTIVE']
+        assert len(jammed) <= 1, jammed
     if os.environ.get('FH_SIM_EVENTS_OUT'):
         with open(os.environ['FH_SIM_EVENTS_OUT'], 'w') as stream:
             json.dump(dict(day, injected=injected, planned={str(k): v for k, v in planned.items()}), stream,
