@@ -265,6 +265,10 @@ class Source:
         self.cloud_heard = self.now()     # 마지막 원시 · deskew 판을 받은 때 (무수신 감시)
         self.clock_reset_at = None        # 원시 판 시계가 되돌아간 때 (새 자세를 확인하면 None)
         self.clock_changed = None         # 마지막으로 시계가 되돌아간 때 (지우지 않음): 그 뒤 판은 그 뒤 받은 자세만 쓴다
+        self.clock_generation = 0         # 원시 판 시계 세대 (되돌아갈 때마다 1 씩)
+        self.scan_generation = {}         # 원시 판 stamp -> 받을 때의 시계 세대
+        self.stalled = {}                 # channel -> 응답 없음 사유 (네이티브 호출이 돌아오지 않아 더 열 수 없음)
+        self.camera_lock_since = None     # 공유 video_lock 을 못 잡기 시작한 때
         self.deskew_heard = None          # 마지막 deskew 판 (한 번도 없으면 None: 저수준처럼 펌웨어가 안 내는 때는 감시하지 않음)
         self.camera_generation = 0        # 막힌 GetImageSample 을 버리고 새로 연 횟수 (옛 일꾼은 돌아오면 끝남)
         self.camera_call = None           # 지금 걸려 있는 GetImageSample 의 (시작 시각, 세대, VideoClient)
@@ -374,6 +378,15 @@ class Source:
         self.camera_next = next(c for c in order if id(c) not in self.camera_busy)
         return True
 
+    def unresponsive(self, channel, stalled):
+        """네이티브 SDK 호출이 돌아오지 않아 더 열 수 없으면 상태로 한 번 올린다 (다른 흐름은 그대로). 판이 다시 오면 내린다."""
+        if stalled and channel not in self.stalled:
+            what = 'Camera' if channel == 'rgb' else 'Lidar'
+            self.stalled[channel] = f'{what} SDK not responding; restart the agent'
+            logging.getLogger(__name__).warning('GO2_MEDIA unresponsive channel=%s action=restart_agent', channel)
+        elif not stalled and self.stalled.pop(channel, None) is not None:
+            logging.getLogger(__name__).warning('GO2_MEDIA responsive channel=%s', channel)
+
     def reopened(self, channel, idle, how):
         self.reopens[channel] += 1
         logging.getLogger(__name__).warning('GO2_MEDIA reopen channel=%s idle_s=%.1f count=%d how=%s',
@@ -389,6 +402,7 @@ class Source:
             if call is None or call[1] != self.camera_generation or self.now()-max(call[0], last) < idle:
                 continue
             if not self.retire_camera_client(call[2]):
+                self.unresponsive('rgb', True)
                 # 만든 VideoClient 가 모두 막혀 있다: 더 만들지 않고 간격을 늘려 다시 본다 (돌아온 것이 생기면 그것으로)
                 logging.getLogger(__name__).warning('GO2_MEDIA reopen_wait channel=rgb busy=%d idle_s=%.1f',
                                                     len(self.camera_busy), self.now()-call[0])
@@ -413,9 +427,13 @@ class Source:
         # next worker retry without queueing behind it or opening a new reader.
         # 단, 우리가 버린 막힌 일꾼이 쥐고 있는 것이면 기다리지 않고 새로 연다.
         lock = getattr(self.channel, 'video_lock', None)
-        acquired = lock is not None and lock.acquire(blocking=False)
+        acquired = lock is not None and lock.acquire(timeout=.25)  # 시간 제한: 옛 Source 의 막힌 호출 뒤에서 멎지 않는다
         if lock is not None and not acquired and not self.camera_stuck:
+            self.camera_lock_since = self.camera_lock_since or self.now()
+            if self.now()-self.camera_lock_since >= MEDIA_IDLE_S:
+                self.unresponsive('rgb', True)  # 같은 구독의 앞 Source 호출이 잠금을 쥔 채 돌아오지 않음
             return
+        self.camera_lock_since = None
         try:
             self._read_camera()
         finally:
@@ -458,6 +476,7 @@ class Source:
                 received = self.now()
                 if type(code) is int and code == 0:
                     last_ok = self.camera_ok = received
+                    self.unresponsive('rgb', False)
                     self.camera_idle = MEDIA_IDLE_S
                     if self.closing.is_set() or not self.enabled():
                         break
@@ -531,6 +550,7 @@ class Source:
                 previous = -1
                 if not deskewed:
                     self.clock_reset_at = self.clock_changed = received
+                    self.clock_generation += 1
             if (not 0 < marker or marker <= previous or len(message.data)>MAX_INPUT_BYTES
                     or len(fields)>32 or message.width*message.height>MAX_INPUT_POINTS):
                 return
@@ -549,6 +569,7 @@ class Source:
                     self.raw_epoch = epoch
                     self.last_cloud_stamp = marker
                     self.raw_scans.append((received, marker, raw))
+                    self.scan_generation[marker] = self.clock_generation  # 판마다 시계 세대 (역행 뒤 세대의 판만 대기를 푼다)
                     if self.raw_scans and any(m >= marker for _, m, _ in list(self.raw_scans)[:-1]):
                         self.raw_scans = deque([self.raw_scans[-1]], maxlen=POSED_SCANS)  # 시계가 되돌아가면 옛 판과 섞지 않는다
                 self.cloud_heard = received  # 무수신 감시는 받아들인 판만 센다 (stamp 가 막혀 버리는 판은 무수신과 같다)
@@ -668,16 +689,19 @@ class Source:
         pose = self.poses.nearest(received, stamp)
         if pose is not None and reset is not None and pose[0] < reset:
             pose = None  # 시계가 바뀌기 전에 받은 자세 (sport 는 받은 시각으로 짝짓는다): 대기를 풀지 않는다
+        current = self.scan_generation.get(stamp, self.clock_generation) == self.clock_generation
         if pose is not None:
             self.remember(received, pose[2], pose[3], 'odom')
-            self.clock_reset_at = None
+            if current:
+                self.clock_reset_at = None  # 역행 전 세대의 판 (처리 중 역행이 들어온 판) 은 새 시계 대기를 풀지 않는다
             return pose[2], pose[3], 0, 'odom'
         near = self.poses.lio_near(received) if reset is not None else None
         lio = self.lio_pose(received) if reset is None or near is not None and near[0] >= reset else None
         if lio is not None:
             lineage = 'odom' if self.lio_align is not None else 'lio'
             self.remember(received, *lio, lineage)
-            self.clock_reset_at = None
+            if current:
+                self.clock_reset_at = None
             return (*lio, 1, lineage)
         attitude = self.poses.attitude(received)
         if attitude is None:
@@ -725,6 +749,9 @@ class Source:
                 newest = received, item[1], stamp, item[3], item[2]
         kept = {stamp for _, stamp, _ in scans}
         self.posed = {k: v for k, v in self.posed.items() if k in kept}
+        with self.lock:
+            kept |= {stamp for _, stamp, _ in self.raw_scans}
+            self.scan_generation = {k: v for k, v in self.scan_generation.items() if k in kept}
         if newest is None:
             return None
         return (np.concatenate([xyz for xyz, lineage in parts if lineage == newest[3]]),
@@ -778,6 +805,7 @@ class Source:
                         deskew_opened = now
                 if self.cloud_heard > opened:
                     self.lidar_idle = MEDIA_IDLE_S  # 연 뒤 판이 왔다
+                    self.unresponsive('lidar', False)
                 if now-max(self.cloud_heard, opened) >= self.lidar_idle:
                     # 원시 · deskew 판이 모두 멎음: 그 DDS 읽기만 새로 연다 (lowstate · sport · 정지 길은 그대로)
                     quiet, self.lidar_idle = now-self.cloud_heard, min(self.lidar_idle*2, MEDIA_IDLE_MAX_S)
@@ -786,6 +814,8 @@ class Source:
                         return  # finally 가 구독을 닫고 observe 가 1 초 뒤 새로 연다
                     done = [reopen(topic) for topic in (RAW_TOPIC, DEFAULT_TOPIC)]
                     self.reopened('lidar', quiet, 'reopen_reader' if any(done) else 'close_pending')
+                    if not any(done):
+                        self.unresponsive('lidar', True)  # 닫기 대기 읽기가 모두 막혀 더 열 수 없다
                     opened = now
         except Exception as error:
             self.start_failed('lidar', error)
@@ -943,7 +973,7 @@ class Publisher:
                         header = dict(t='media.status', version='media/1', robot=self.config.robot,
                             epoch=self.source.epoch, episode_id=None, channel=channel,
                             state='NO_POINTS' if channel=='lidar' else 'NO_VIDEO',
-                            reason='No fresh source sample within 1 second')
+                            reason=getattr(self.source, 'stalled', {}).get(channel, 'No fresh source sample within 1 second'))
                     else:
                         _, header, payload = item
                         if header['seq'] == seq:

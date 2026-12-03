@@ -439,12 +439,15 @@ def test_camera_stays_within_the_client_bound_and_keeps_retrying_until_a_stuck_c
             time.sleep(.05)
         time.sleep(2.5)                                             # 다 쓴 뒤에도 더 만들지 않는다
         assert len(clients) <= limit, f'{len(clients)} VideoClient'
+        assert caplog.text.count('GO2_MEDIA unresponsive channel=rgb action=restart_agent') == 1   # 8 차: 한 번 알림
+        assert 'restart the agent' in getattr(source, 'stalled', {}).get('rgb', '')
         clients[0].release.set()                                    # 첫 객체의 막힌 호출이 돌아옴
         end = time.monotonic()+6
         while time.monotonic() < end and not seen:
             time.sleep(.05)
         assert seen, 'camera never retried after the bound'
         assert len(clients) <= limit
+        assert 'rgb' not in source.stalled and 'GO2_MEDIA responsive channel=rgb' in caplog.text
     finally:
         for client in clients:
             client.release.set()

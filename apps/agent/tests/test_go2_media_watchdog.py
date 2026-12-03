@@ -369,3 +369,34 @@ def test_a_stuck_close_does_not_stop_the_next_reopen_when_the_new_reader_also_go
         assert got == ['scan'] and threading.active_count() == threads   # 닫기 스레드는 그대로 하나
     finally:
         stuck.set()
+
+
+def test_lidar_that_cannot_be_reopened_is_reported_once_as_unresponsive(caplog):
+    """Codex 8 차 · 범위 B: 닫기 대기 읽기가 모두 막혀 더 열 수 없으면 「응답 없음 · 다시 시작 필요」 를 한 번 올린다."""
+    bus = Bus()
+    bus.reopen = lambda topic: False                               # 닫기 대기가 모두 막힘
+    src = source(lambda env, channel, serial, callback=None: NS(Close=lambda: None), NS(cloud_bus=bus))
+    threading.Thread(target=src.observe, args=('lidar', src.lidar), daemon=True).start()
+    try:
+        assert wait_for(lambda: 'lidar' in getattr(src, 'stalled', {}), 3.), 'never reported'
+        time.sleep(1.)
+        assert caplog.text.count('GO2_MEDIA unresponsive channel=lidar action=restart_agent') == 1
+        assert 'restart the agent' in src.stalled['lidar']
+    finally:
+        src.close()
+
+
+def test_a_new_source_does_not_hang_on_the_shared_video_lock_and_reports_it(caplog):
+    """Codex 8 차 · 범위 B: 앞 Source 의 막힌 호출이 공유 video_lock 을 쥐면, 새 Source 는 시간 제한으로 돌아오고 상태로 알린다."""
+    lock = threading.Lock()
+    lock.acquire()                                                 # 앞 Source 의 영영 막힌 호출
+    src = source(lambda env, channel, serial: NS(GetImageSample=lambda: (0, b'')), NS(video_lock=lock))
+    try:
+        started = time.monotonic()
+        src.camera()
+        assert time.monotonic()-started < .6                       # 멎지 않음
+        assert wait_for(lambda: (src.camera(), 'rgb' in getattr(src, 'stalled', {}))[1], 3.)
+        assert caplog.text.count('GO2_MEDIA unresponsive channel=rgb') == 1
+    finally:
+        src.close()
+        lock.release()
