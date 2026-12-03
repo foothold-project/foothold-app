@@ -49,7 +49,8 @@ const dupOf = (d: unknown): DupInspect | undefined => {
 };
 export type Revoked = { robot: string; reason: ScreenSubscriptionRevoked['reason']; n: number };
 /** STOP 을 보낸 뒤 이 STOP 의 새 세대 보고(stop_gen > g0) 전(RV-426 ②) · 거절된 STOP · 그 뒤 새 조종권은 제외. 이 동안 이동 0 · 동작 없음 */
-export const stopPending = (l: Pick<Live, 'stop' | 'rev' | 'state'>) => { const s = l.stop; return !!s && s.phase !== 'failed' && s.rev === l.rev && (l.state?.stop_gen ?? -1) <= s.g0; };
+/** 전달 실패(delivered=false) STOP 은 로봇에 닿지 않아 새 세대 보고가 오지 않는다 · 기다리지 않음(로봇 보고 latched 를 따름 · Codex 12/03 r2 P2: 같은 세대 unlock 뒤 동작이 막히던 것) */
+export const stopPending = (l: Pick<Live, 'stop' | 'rev' | 'state'>) => { const s = l.stop; return !!s && s.phase !== 'failed' && s.delivered !== false && s.rev === l.rev && (l.state?.stop_gen ?? -1) <= s.g0; };
 export const STOP_PENDING_ACT = '정지 확인을 기다리는 중입니다. 확인된 뒤 조종 시작으로 이어 가세요.';
 export type Live = {
   state: ScreenState | null;

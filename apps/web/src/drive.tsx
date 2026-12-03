@@ -181,7 +181,7 @@ export function leaseGo(id: string, a: LeaseAction, neutral?: () => void) {
   if (a === 'recall') rt.recall(id); else if (a === 'return') rt.giveBack(id);
 }
 /** 폰 4 판 「뒤로」: 조종권을 쥔 채 누름 = 반납이 확인된 뒤에만 홈(App 반납 효과가 읽음). 거절 · 실패면 조종 화면에 남아 STOP · 다시 시도가 보임(Codex 12/03 P1) */
-export const v4Back = { id: '' };
+export const v4Back = { id: '' };   // 반납을 보낸 로봇(App 반납 효과가 읽고 비움). 내 조종권 · 반납 대기가 모두 없으면 뒤로는 이 값과 상관없이 홈(Codex 12/03 r2 P2: 거절 뒤 남은 값이 재로그인 뒤 뒤로를 막던 것)
 export function endDrive(id: string, go: Ctx['go']) {
   const l = rt.get(id);
   if (l.releasing) return;
@@ -695,7 +695,7 @@ function Screen(c: Ctx) {
     {!light && <div className="vig" />}
     <div className="tl">
       {/* 폰 4 판 왼쪽 위 「뒤로」(시안 d1 .gback): 홈으로. 조종권을 쥐었으면 기존 끝내기(입력 0 → 반납) · 반납 확인 뒤에만 홈 */}
-      {PHONE_V4.on && <button type="button" className="g dk u1-back" aria-label="홈으로" data-u1-back onClick={() => { if (l.lease) { v4Back.id = r.id; endDrive(r.id, c.go); } else if (!l.releasing && v4Back.id !== r.id) c.go('home'); }}>
+      {PHONE_V4.on && <button type="button" className="g dk u1-back" aria-label="홈으로" data-u1-back onClick={() => { if (l.lease) { v4Back.id = r.id; endDrive(r.id, c.go); } else if (!l.releasing) { v4Back.id = ''; c.go('home'); } }}>
         <Ic s={20}><path d="m15 18-6-6 6-6" /></Ic></button>}
       <button type="button" className="g dk row u1-chip" aria-expanded={chip} aria-controls="u1-pane" onClick={() => setChip(!chip)} style={{ left: PHONE_V4.on ? '56px' : '12px', top: '12px', height: '44px', padding: '0 12px 0 7px', gap: '9px' }}>
         <span className="u1-ico"><Ic s={17}><path d="M4 13h11l3-3h2v4l-2 1H5z" /><path d="M6 15l-1 4M10 15v4M14 15v4M17 15l1 4" /></Ic>

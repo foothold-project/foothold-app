@@ -22,7 +22,7 @@ import { applyLang, setLang } from '../lang';
 import { COMBO_BLOCK, MAX_TURN_RATE, SIDE_BLOCK, axesOf, stopLine } from '../serverdrive';
 import { simTune } from '../phone';
 import { applyVoice, heard, voiceAt, voiceAxes, VOICE_STALE } from '../voice';
-import { CAP_BLOCK, DEMO_RULE, REAL_STICK, REAL_WAIT, REAL_WAIT_PILL } from '../drive';
+import { CAP_BLOCK, DEMO_RULE, REAL_STICK, REAL_WAIT, REAL_WAIT_PILL, v4Back } from '../drive';
 import { scanAfterOpen } from '../screens/scanentry';
 import { BELL_MS } from '../screens/history';
 import { NEED_NEUTRAL } from '../serverdrive';
@@ -5278,6 +5278,17 @@ describe('Codex 12/03 반려(폰 4 판 검증): 잠금 길 STOP · 잠금 중 �
     click([...$('[data-end-fail]')!.querySelectorAll('button')].find((b) => b.textContent === '다시 시도')!);
     expect(location.hash).toBe('#/home');
   });
+  it('r2 P2 폰 뒤로: 앞 반납 거절로 남은 값이 있어도 내 조종권 · 반납 대기가 없으면 홈', () => {
+    PHONE_V4.on = true; onTestFinished(() => { PHONE_V4.on = false; v4Back.id = ''; });
+    v4Back.id = 'r7';   // 앞 페이지 수명에서 거절된 반납이 남긴 값(다른 운영자로 다시 연 경우)
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    expect(rt.get('r7').lease).toBeNull();
+    expect(rt.get('r7').releasing).toBeFalsy();
+    click($('[data-u1-back]')!);
+    expect(location.hash).toBe('#/home');
+    expect(v4Back.id).toBe('');
+  });
   it('재검증 P1 폰 4 판 뒤로 연타: 반납 답을 기다리는 중 · 거절 뒤 다시 눌러도 홈으로 가지 않음 · STOP 남음 · 반납되면 홈', () => {
     PHONE_V4.on = true; onTestFinished(() => { PHONE_V4.on = false; });
     mount(true, 'u-park', '#/drive/r7');
@@ -5312,6 +5323,23 @@ describe('Codex 12/03 반려(폰 4 판 검증): 잠금 길 STOP · 잠금 중 �
     const c = cmds().length;
     key('keydown', 'KeyW'); tick(300); key('keyup', 'KeyW');
     expect(cmds().slice(c).filter((m) => (m.axes as number[]).some((v) => v !== 0))).toEqual([]);
+  });
+  it('r2 P2 전달 실패(delivered:false) STOP 뒤 같은 세대 잠금 풀림: 동작 · 이동이 다시 나감', () => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    ready();
+    const auto = w.auto!;
+    w.auto = (m) => { if (m.t === 'stop') { recv({ t: 'reply', id: m.id, ok: true, delivered: false }); return; } auto(m); };   // 서버는 받았으나 에이전트에 못 넣음 · 새 세대 보고 없음
+    key('keydown', 'Space'); key('keyup', 'Space');
+    expect(w.of('stop')).toHaveLength(1);
+    w.auto = auto;
+    act(() => push('r7', { latched: false }));   // 같은 세대 · 풀림 보고
+    const n = w.of('action').length;
+    click(box.querySelector('.act button[data-act]')!);
+    expect(w.of('action').length).toBe(n + 1);
+    const c = cmds().length;
+    key('keydown', 'KeyW'); tick(300); key('keyup', 'KeyW');
+    expect(cmds().slice(c).some((m) => (m.axes as number[]).some((v) => v !== 0))).toBe(true);
   });
   it.each(['ame2', 'classic', 'sport', 'start'])('재검증 P2 폰 4 판 모드 목록: %s 고르기 → 확인 → 기존 gait 전송', (g) => {
     PHONE_V4.on = true; onTestFinished(() => { PHONE_V4.on = false; });
