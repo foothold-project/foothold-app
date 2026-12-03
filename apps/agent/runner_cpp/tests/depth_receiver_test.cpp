@@ -4,6 +4,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <system_error>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -89,5 +90,21 @@ int main() {
         close(fd);
     }
     require(!std::filesystem::exists(path), "socket was not removed");
+    {
+        // A crashed run leaves its socket file: the next start reclaims it (Go2 X 12/03 EADDRINUSE loop).
+        const int dead = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+        sockaddr_un address{};
+        address.sun_family = AF_UNIX;
+        std::memcpy(address.sun_path, path.c_str(), path.native().size() + 1);
+        require(bind(dead, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0, "bind dead socket");
+        close(dead);
+        require(std::filesystem::exists(path), "dead socket file left behind");
+        DepthReceiver receiver(path);
+        // A live receiver on the same path is never taken over.
+        bool refused = false;
+        try { DepthReceiver second(path); } catch (const std::system_error&) { refused = true; }
+        require(refused, "a live receiver's socket was taken over");
+    }
+    require(!std::filesystem::exists(path), "reclaimed socket was not removed");
     std::filesystem::remove(directory_name);
 }

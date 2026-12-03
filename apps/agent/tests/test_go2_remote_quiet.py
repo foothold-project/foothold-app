@@ -505,3 +505,23 @@ def test_classic_state_2010_does_not_block_app_drive_but_remote_states_do(code, 
     assert sink.remote.state_active() is blocked
     assert session.feedback.telemetry()['status_code'] == dict(
         raw=code, level='ACCEPTED', reason='REMOTE_MOTION_STATE' if blocked else None)
+
+
+def test_lease_release_never_sends_stopmove_to_a_settled_lying_robot():
+    """Go2 X 12/03 14:27:45: 풀기가 거절된 뒤 서버가 조종권을 놓자 조용히 풀어 주기가 엎드린 로봇 (mode 0 · 0.07 m)
+    에 StopMove 를 보냈고 (code 0) 로봇이 0.33 m 로 일어섰다. 쉬는 자세는 정지 길 (_stop_output) 처럼 생략한다."""
+    now, sink, normal, emergency, session, client, _, frame = rig()
+    for seq in range(50, 54):
+        now.value += .05
+        sample(session.feedback, client, seq, mode=0, body_height=.07)
+    assert sink._posture_sample()['state'] == 'LYING'
+    normal.calls.clear()
+    emergency.calls.clear()
+    frame('lease', lease_id=None, holder_type=None)
+    for seq in range(54, 64):   # 실기처럼 DDS 표본은 계속 온다 (멈춘 표본은 UNKNOWN 이라 기존 정지 길을 탄다)
+        sample(session.feedback, client, seq, mode=0, body_height=.07)
+        sink.check_watchdog()
+        sink.drain()
+        now.value += STOP_RETRY_S / 2
+    assert ('StopMove', ()) not in normal.calls + emergency.calls
+    assert ('Move', ZERO) not in normal.calls + emergency.calls

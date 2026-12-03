@@ -37,6 +37,20 @@ int bind_private_datagram(const std::filesystem::path& path) {
     std::memcpy(local.sun_path, path.c_str(), path.native().size() + 1);
     const int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
     if (fd == -1) throw std::system_error(errno, std::generic_category(), "datagram socket");
+    // A run that died without its destructor (power cut, SIGKILL) leaves the socket file behind; in a
+    // persistent folder (--ame2-socket under $HOME) every later start then failed with EADDRINUSE
+    // (Go2 X 12/03 12:12 boot: 135 restarts, START unreachable). Remove it only when it is our own
+    // socket file and nobody receives on it; a live receiver keeps it and bind still fails.
+    struct stat old{};
+    if (lstat(path.c_str(), &old) == 0 && S_ISSOCK(old.st_mode) && old.st_uid == geteuid()) {
+        const int probe = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+        if (probe != -1) {
+            const bool stale = ::connect(probe, reinterpret_cast<const sockaddr*>(&local), sizeof(local)) != 0 &&
+                               errno == ECONNREFUSED;
+            close(probe);
+            if (stale) unlink(path.c_str());
+        }
+    }
     if (::bind(fd, reinterpret_cast<const sockaddr*>(&local), sizeof(local)) != 0) {
         const int error = errno;
         close(fd);
