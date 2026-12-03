@@ -23,7 +23,7 @@ describe('렌더 목록', () => {
   });
 });
 
-// 팀장 M1 (12/03 20:15): 층 줄 썸네일도 큰 칸과 같은 각도의 질감 컬러 퍼스펙. 정수직 탑(붉은 선처럼 보임)은 퍼스펙이 없을 때만
+// 팀장 12/03 22:30 (owner-2230/257 · 258): 층 줄 썸네일은 위에서 본 컬러 탑. 퍼스펙은 탑이 없을 때만
 describe('층 썸네일 그림', () => {
   const show = async (id: string) => {
     const box = document.createElement('div'); document.body.append(box); const root = createRoot(box);
@@ -32,10 +32,10 @@ describe('층 썸네일 그림', () => {
     const img = box.querySelector('img'); const out = img && [img.getAttribute('data-render'), img.getAttribute('src')];
     await act(async () => root.unmount()); box.remove(); return out;
   };
-  it('퍼스펙이 있으면 퍼스펙 · 없으면 탑', async () => {
+  it('탑이 있으면 탑 · 없으면 퍼스펙', async () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    vi.stubGlobal('fetch', reply({ f1: { persp: 'factory_kr__l1.persp.webp', top: 'factory_kr__l1.top.mini.webp' }, f9: { top: 'x.top.mini.webp' } }));
-    expect(await show('f1')).toEqual(['persp', expect.stringMatching(/map-renders\/factory_kr__l1\.persp\.webp$/)]);
-    expect(await show('f9')).toEqual(['top', expect.stringMatching(/map-renders\/x\.top\.mini\.webp$/)]);
+    vi.stubGlobal('fetch', reply({ f1: { persp: 'factory_kr__l1.persp.webp', top: 'factory_kr__l1.top.mini.webp' }, f9: { persp: 'x.persp.webp' } }));
+    expect(await show('f1')).toEqual(['top', expect.stringMatching(/map-renders\/factory_kr__l1\.top\.mini\.webp$/)]);
+    expect(await show('f9')).toEqual(['persp', expect.stringMatching(/map-renders\/x\.persp\.webp$/)]);
   }, 20000);
 });

@@ -1,11 +1,11 @@
 // 지도 컬러 렌더 그림 자리(팀장 12/03 01:24 「회색 지도 금지」 · 2층 · 지붕 · 다른 현장은 다른 작업자가 렌더 중).
 // 렌더가 들어오면 public/map-renders/ 에 그림과 index.json 만 넣는다. 코드는 고치지 않는다.
 //   index.json = { "<지도 버전 id>": { "persp": "<파일>", "top": "<파일>" } }  (파일은 index.json 과 같은 폴더 기준 · webp 권장)
-//   persp = 고르기 오른쪽 큰 칸(1층 틀과 같은 각도 · 같은 자리) · top = 층 줄 썸네일
+//   persp = 1층 틀과 같은 각도 · 같은 자리(가로 3168 × 1344) · pick = 고르기 오른쪽 큰 칸 꼴(같은 카메라 · 판 전체) · top = 층 줄 썸네일
 // 목록이 없거나 그 판이 없으면 지금 자산(3D 모형 · 판 썸네일) 그대로.
 import { useEffect, useState } from 'react';
 
-export type Render = { persp?: string; top?: string };
+export type Render = { persp?: string; top?: string; pick?: string };
 const DIR = `${import.meta.env.BASE_URL ?? '/'}map-renders/`;
 let list: Promise<Record<string, Render>> | null = null;
 
