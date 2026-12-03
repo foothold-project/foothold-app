@@ -135,7 +135,7 @@ def retained_poster(root, event):
 
 
 SCENE_KEYS = {'gait': str, 'position_m': list, 'floor_id': str, 'floor_name': str, 'prior_speed_mps': (int, float),
-              'measured': bool, 'notified_users': int}
+              'measured': bool, 'notified_users': int, 'assigned': bool, 'note': str}
 
 
 def retained_scene(root, event):
