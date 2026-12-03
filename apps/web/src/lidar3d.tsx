@@ -111,6 +111,15 @@ export function heightSpan(xyz: Float32Array, n: number, floor: number) {
 /** like(작은 칸과 같은 그림 · 팀장 12/03 17:55 「큰 칸이 작은 칸과 똑같이」 · mai 18:27 반려): 작은 칸 크기 [w, h] 를 주면 큰 칸은
  *  가로 화각을 작은 칸과 같게(세로 화각을 칸 비율만큼 넓힘) · 점 크기를 칸 너비 비율만큼 키운다 → 점 덩어리 · 로봇 모형이 칸에서 차지하는 몫과 점의 빽빽함이 작은 칸 그대로 */
 export const FOV = 55, DOT = 1.5;
+/** 바닥 격자(z = 0 면 · 1 m 칸 · 가로 · 세로 ±half m). GridHelper 는 한 줄이 판 끝에서 끝까지라 카메라 뒤를 지나는 줄(로봇 뒤 2 m 시점의 앞뒤 줄)이
+ *  ANGLE(GL · EGL) 에서 통째로 빠져 가로줄만 남았다(지도 다듬기 32 · P51 격자 그림). 칸마다 짧은 선으로 그려 뒤로 지나는 몫만 빠지게 */
+export function cellGrid(half: number, color: number) {
+  const v: number[] = [];
+  for (let k = -half; k <= half; k++) for (let a = -half; a < half; a++) v.push(a, k, 0, a + 1, k, 0, k, a, 0, k, a + 1, 0);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  return new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color }));
+}
 export function likeView(like: readonly [number, number], w: number, h: number) {
   const half = Math.atan(Math.tan((FOV / 2) * Math.PI / 180) * (like[0] / like[1]));   // 작은 칸의 가로 반화각
   return { fov: (2 * Math.atan(Math.tan(half) / (w / h)) * 180) / Math.PI, k: w / like[0] };
@@ -297,8 +306,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
       el.dataset.l3Edges = String(rim.k);
     };
     const unrim = () => { if (rim) { cloud.remove(rim.o); rim.free(); rim = null; } delete el.dataset.l3Edges; };
-    const grid = new THREE.GridHelper(40, 40, 0x8a94a6, 0x8a94a6);   // 1 m 칸
-    grid.rotation.x = Math.PI / 2;
+    const grid = cellGrid(20, 0x8a94a6);   // 1 m 칸 · 40 m
     for (const m of [grid.material].flat()) { m.transparent = true; m.opacity = 0.18; m.depthWrite = false; }
     // 로봇: 반투명 회색(나중에 받은 메시로 바꿔 끼움 — 바꿔 끼울 때 옛 모양을 해제)
     const skin = new THREE.MeshLambertMaterial({ color: 0xb4bac4, transparent: true, opacity: 0.7, depthWrite: false });
@@ -329,6 +337,10 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
     const off = () => document.hidden || !onScreen || !el.clientWidth || !el.clientHeight;
     const draw = () => {
       if (off() || !ready) { v.dirty = true; return; }   // 안 보이면 미룸
+      // 점이 없는 빈 판(로봇 고르기 전 · 위치 받기 전) = 격자를 진하게(지도 다듬기 32 · P51 「라이다 3D 격자 있는 빈 화면」 대비). 점이 오면 원래 흐린 격자
+      const gridOp = cur.current.n ? 0.18 : 0.45;
+      for (const m of [grid.material].flat()) if (m.opacity !== gridOp) m.opacity = gridOp;
+      el.dataset.l3Grid = String(gridOp);
       v.dirty = false; g.render(scene, cam);
       const r1 = (n: number) => Math.round(n * 10) / 10;   // 지금 시점(보는 곳 · 보는 곳에서 카메라까지). 시험 · 사진 확인용
       el.dataset.l3At = [at.x, at.y, at.z].map(r1).join(); el.dataset.l3Cam = [cam.position.x - at.x, cam.position.y - at.y, cam.position.z - at.z].map(r1).join();
@@ -462,7 +474,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
       live = false; clearTimeout(st); if (p.raf) cancelAnimationFrame(p.raf); clearInterval(t); ro?.disconnect(); io?.disconnect(); document.removeEventListener('visibilitychange', vis); hand?.dispose(); unpick?.(); if (v.raf) cancelAnimationFrame(v.raf);
       for (const { o } of layers) { o.geometry.dispose(); o.material.dispose(); }
       cube.dispose(); bigCube.dispose(); blocks.forEach((b) => b.free()); unrim(); mat.map?.dispose(); mat.dispose(); dot.dispose(); bigDot.dispose(); skin.dispose(); bot.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
-      grid.dispose(); g.dispose(); g.forceContextLoss(); canvas.remove();
+      grid.geometry.dispose(); grid.material.dispose(); g.dispose(); g.forceContextLoss(); canvas.remove();
     };
   }
   useEffect(() => { first.current = look; relook.current(look); }, [look]);

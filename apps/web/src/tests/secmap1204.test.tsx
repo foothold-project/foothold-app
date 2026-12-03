@@ -9,6 +9,7 @@ import { Maps } from '../screens/maps';
 import { keptPlan } from '../screens/missions';
 import { m2 } from '../screens/terrain';
 import { trashGroups } from '../screens/u7/pick';
+import { cellGrid } from '../lidar3d';
 
 const USER: User = { id: 'admin', name: 'Admin', role: 'ORG_ADMIN' };
 const keys = [
@@ -137,4 +138,10 @@ it('다듬기 31 한 번에 지운 현장 · 건물 · 층은 한 줄, 복원은
   act(() => $<HTMLButtonElement>('[data-trash-row="s9"] [data-trash-restore]')!.click());
   await flush(); await flush();
   expect(order).toEqual(['site:s9', 'building:b9', 'floor:f9']);
+});
+
+it('다듬기 32 라이다 바닥 격자는 1 m 칸마다 짧은 선(카메라 뒤를 지나는 긴 선이 통째로 빠지지 않게)', () => {
+  const g = cellGrid(2, 0x8a94a6), p = g.geometry.getAttribute('position');
+  expect(p.count).toBe(5 * 4 * 2 * 2);   // 가로 · 세로 5 줄 × 4 칸 × 2 방향 × 선 끝 2
+  for (let i = 0; i < p.count; i += 2) expect(Math.hypot(p.getX(i + 1) - p.getX(i), p.getY(i + 1) - p.getY(i))).toBe(1);
 });
