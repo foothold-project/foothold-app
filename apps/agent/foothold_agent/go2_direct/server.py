@@ -435,7 +435,8 @@ class DriveSession(Session):
         if result.get('latched') and key != self._stop_confirm_logged:
             logging.getLogger(__name__).warning('GO2_STOP_CONFIRM %s', ' '.join(
                 f'{name}={confirm.get(name)}' for name in
-                ('confirmed', 'reason', 'posture', 'motion_state', 'still', 'remote', 'vx', 'vy', 'wz', 'server_stop_ref', 'stop_ref')))
+                ('confirmed', 'reason', 'posture', 'motion_state', 'still', 'moving_axis', 'remote', 'vx', 'vy', 'wz',
+                 'server_stop_ref', 'stop_ref')))
         self._stop_confirm_logged = key if result.get('latched') else None
         return result
 
