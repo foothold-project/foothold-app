@@ -256,7 +256,7 @@ def test_arrival_rechecks_position_after_turn_drifts_beyond_reach(r):
 def test_ame2_arrival_heading_goes_to_child_goal_and_clears(r):
     """AME-2: 마지막 방향 맞추기는 속도가 아니라 자식 goal 줄 (제자리 + 목표 방향) + 운반 값. 끝나면 goal 을 지운다
     (격리 12/04 03:48: 속도 → 조이스틱 변환은 목표를 지나쳐 흔들리다 YAW_TIMEOUT)."""
-    from foothold_agent.mujoco_bridge.route import AME2_CARRIER
+    from foothold_agent.mujoco_bridge.route import AME2_CARRIER, AME2_YAW_TOLERANCE_RAD
     sim, local = rig(r, [(1., 1.)])
     yaw = math.pi / 2
     r.data['waypoints'][0]['yaw'] = yaw
@@ -279,7 +279,7 @@ def test_ame2_arrival_heading_goes_to_child_goal_and_clears(r):
     assert goals and all(g == (1., 1., yaw) for g in goals)
     assert sent[-1] is None
     assert any(v == AME2_CARRIER for *_, v in sim.trace)
-    assert abs(math.remainder(sim.yaw - yaw, math.tau)) <= .15
+    assert abs(math.remainder(sim.yaw - yaw, math.tau)) <= AME2_YAW_TOLERANCE_RAD
 
 
 def test_start_arrival_heading_keeps_velocity_and_no_child_goal(r):
@@ -290,3 +290,14 @@ def test_start_arrival_heading_keeps_velocity_and_no_child_goal(r):
     start(r)
     assert advance(r, sim, local, 8, until=lambda: r.runs.snapshot()['status'] == 'COMPLETED')
     assert sent == []
+
+
+def test_ame2_arrival_heading_accepts_policy_residual(r):
+    """AME-2 는 제자리 방향을 0.15 rad 안으로 못 맞추고 선다 (격리 04:37: 0.19 rad 에서 멈춤) → AME-2 허용 0.35 rad."""
+    sim, local = rig(r, [(1., 1.)], start_pose=(1., 1., -.19))
+    r.data['waypoints'][0]['yaw'] = 0.
+    sent = []
+    local.ame2_goal = (lambda: True, sent.append)
+    sim.step = lambda: None  # 몸이 더 돌지 않음
+    start(r)
+    assert advance(r, sim, local, 3, until=lambda: r.runs.snapshot()['status'] == 'COMPLETED')

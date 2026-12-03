@@ -186,6 +186,8 @@ class Follower:
 
 
 AME2_CARRIER = (.4, 0., 0.)  # AME-2 목표가 정책에 들어가는 동안 Core · 자식 관문을 지나는 0 아닌 값 (정책은 쓰지 않음)
+# AME-2 는 제자리 목표 방향을 이보다 곱게 맞추지 못한다: 격리 12/04 04:37 지점 5 에서 오차 0.19 rad 로 서서 15 초 (START 허용 0.15)
+AME2_YAW_TOLERANCE_RAD = .35
 
 
 class LocalNav:
@@ -303,10 +305,12 @@ class LocalNav:
             velocity = None if self.yaw_aligning else self.follower.command(pose[1:4], self.path, reach_m=.6 * reach_m)
             if velocity is None:
                 self.yaw_aligning = True
-                velocity = self.follower.align(pose[3], self.target_yaw, self.yaw_tolerance_rad)
+                ame2 = self.ame2_goal is not None and self.ame2_goal[0]()
+                tolerance = max(self.yaw_tolerance_rad, AME2_YAW_TOLERANCE_RAD) if ame2 else self.yaw_tolerance_rad
+                velocity = self.follower.align(pose[3], self.target_yaw, tolerance)
                 if velocity is not None and self.yaw_deadline is None:
                     self.yaw_deadline = self.now() + self.yaw_timeout_s
-                if velocity is not None and self.ame2_goal is not None and self.ame2_goal[0]():
+                if velocity is not None and ame2:
                     self._goal_point = (gx, gy, self.target_yaw)
                     velocity = AME2_CARRIER
         if self.velocity_filter is not None:
