@@ -42,6 +42,12 @@ LatchReason = Literal['BOOT', 'USER_STOP', 'FALL', 'LINK_LOST', 'DEVICE_FAULT', 
 # Agent-local field approval gate. CLOSED: a STOP is not forwarded to the robot,
 # so latched with zero applied does not mean a stop was output. null: no gate or unknown.
 FieldGate = Literal['OPEN', 'CLOSED']
+# 현장 관문이 닫힌 까닭 묶음 (에이전트 field_gate_cause 를 서버가 고정 목록으로 바꾼 값 · 화면 문구 고르기용).
+# BODY_LINK: Go2 본체가 말이 없음 (DDS serial 끊김 · 기체 확인 실패) · IDENTITY: 다른 기체로 읽히거나 기체 확인 전
+# APPROVAL_OFF: 현장 승인 없음 · 거둠 · APPROVAL_EXPIRED: 만료 · APPROVAL_PENDING: 승인 받고 출력 만드는 중
+# PREFLIGHT: 사전 점검 전 · NIC: 로봇 쪽 네트워크 카드 · SESSION: 로봇 컴퓨터와 서버 연결 바뀜 · OTHER: 모르는 이름
+FieldGateReason = Literal['BODY_LINK', 'IDENTITY', 'APPROVAL_OFF', 'APPROVAL_EXPIRED', 'APPROVAL_PENDING',
+                          'PREFLIGHT', 'NIC', 'SESSION', 'OTHER']
 RunStatus = Literal['QUEUED', 'PREPARING', 'MOVING', 'AT_WAYPOINT', 'PERFORMING',
                     'WAIT_CONFIRM', 'PAUSED', 'COMPLETED', 'FAILED', 'CANCELED']
 # Read compatibility only: new direct reports must use RunStatus.
@@ -572,7 +578,7 @@ class ChargePose(Contract):
 
 class RobotSummary(Contract):
     model_config = ConfigDict(json_schema_extra=optional_response_fields(
-        'last_state_received_at', 'status_since', 'latch_reason', 'state_stale', 'controller', 'controller_device', 'controller_connected', 'phone_relay',
+        'last_state_received_at', 'status_since', 'latch_reason', 'field_gate_reason', 'state_stale', 'controller', 'controller_device', 'controller_connected', 'phone_relay',
         'robot_serial', 'field_approval_expires_at', 'robot_info', 'server_drive_blocked', 'demo', 'equipment_tier',
         'lease_actions', 'default_gait', 'disconnected_at', 'max_speed_mps', 'charge_pose'))
     robot_info: Go2RobotInfo | None = None
@@ -584,6 +590,8 @@ class RobotSummary(Contract):
     latch_reason: LatchReason | None = Field(default=None,
         description='정지 잠금을 처음 건 까닭(에이전트 latch_cause 를 서버가 고정 목록으로 바꾼 값). 모르는 이름은 OTHER. '
                     '잠기지 않았거나 옛 에이전트·state가 신선하지 않거나 가려지면 null. 표시 전용.')
+    field_gate_reason: FieldGateReason | None = Field(default=None,
+        description='ScreenState.field_gate_reason 과 같은 값 (server_drive_blocked 의 FIELD_GATE_CLOSED 까닭). 표시 전용.')
     state_stale: bool | None = True
     controller: Person | None = None
     controller_device: UUID | None = None
@@ -1546,6 +1554,13 @@ class AgentState(AgentInput):
         description='지금 잠금을 처음 건 원인 이름(lock_log). 풀렸으면 null. 보고만 하며 서버가 latch_reason 으로 바꾼다.')
     safety_reason: SafetyReason | None = None
     field_gate: FieldGate | None = None
+    # Robot-supplied, untrusted: a bounded gate cause name only (CLOSED 일 때). 서버가 field_gate_reason 으로 바꾼다.
+    field_gate_cause: str | None = Field(default=None, max_length=64, pattern=r'^[a-z][a-z0-9_]*$',
+        exclude_if=lambda value: value is None,
+        description='현장 관문이 닫힌 지금 까닭 이름 (보고만). 열렸거나 옛 에이전트면 없음.')
+    body_age_s: float | None = Field(default=None, ge=0, le=86400, allow_inf_nan=False,
+        exclude_if=lambda value: value is None,
+        description='Go2 본체 상태 (lowstate) 를 마지막으로 받은 뒤 지난 초 (보고만). 한 번도 못 받았거나 옛 에이전트면 없음.')
     unlock_refused: UnlockRefused | None = None
     stop_gen: Sequence
     stop_ref: Sequence
@@ -2362,7 +2377,7 @@ class ScreenLeaseResult(Contract):
 
 class ScreenState(Contract):
     response_health: RobotResponseHealth | None = None
-    model_config = ConfigDict(json_schema_extra=optional_response_fields('safety_reason', 'latch_reason', 'field_gate', 'stop_applied', 'phone_relay', 'unlock_refused', 'robot_info', 'posture', 'posture_result', 'action_result', 'response_health', 'slam_pose', 'control', 'gait', 'gait_result', 'run', 'run_result', 'metrics', 'policy_map'))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('safety_reason', 'latch_reason', 'field_gate', 'field_gate_reason', 'body_age_s', 'stop_applied', 'phone_relay', 'unlock_refused', 'robot_info', 'posture', 'posture_result', 'action_result', 'response_health', 'slam_pose', 'control', 'gait', 'gait_result', 'run', 'run_result', 'metrics', 'policy_map'))
     policy_map: StartMapState | None = Field(default=None, exclude_if=lambda value: value is None)
     posture: PostureState | None = None
     posture_result: PostureResult | None = None
@@ -2390,6 +2405,12 @@ class ScreenState(Contract):
     latch_reason: LatchReason | None = Field(default=None, description='RobotSummary.latch_reason 과 같은 값.')
     field_gate: FieldGate | None = Field(default=None, description=(
         'CLOSED면 앱 정지가 로봇에 가지 않는다. latched에 applied 0만으로 정지 출력을 뜻하지 않는다. 옛 에이전트는 null.'))
+    field_gate_reason: FieldGateReason | None = Field(default=None, description=(
+        'field_gate 가 CLOSED 일 때 닫힌 까닭 묶음 (에이전트 field_gate_cause 를 서버가 바꾼 값). '
+        '열림 · 상태 없음 · 까닭을 보내지 않는 옛 에이전트는 null (화면은 중립 문구). 표시 전용.'))
+    body_age_s: float | None = Field(default=None, ge=0, description=(
+        'Go2 본체 상태를 마지막으로 받은 뒤 지난 초 (에이전트 보고 + 서버가 받은 뒤 지난 시간). '
+        '상태 없음 · 옛 에이전트 · 본체 상태를 한 번도 못 받음은 null. 표시 전용 (「본체 상태 없음 N 초」).'))
     stop_applied: bool | None = Field(default=None, description=(
         '에이전트가 서버의 마지막 STOP(stop_ref)을 적용했다고 보고하면 true. 관문 닫힘 등 다른 잠금이면 false. '
         '상태 없음·오래됨·이 로봇에 보낸 STOP 없음·latched 가 true 가 아님(풀린 뒤)은 null. 사람 STOP 확인은 이 값이 true일 때만.'))

@@ -1831,6 +1831,20 @@
         }
       ]
     },
+    "body_age_s": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Go2 본체 상태를 마지막으로 받은 뒤 지난 초 (에이전트 보고 + 서버가 받은 뒤 지난 시간). 상태 없음 · 옛 에이전트 · 본체 상태를 한 번도 못 받음은 null. 표시 전용 (「본체 상태 없음 N 초」).",
+      "title": "Body Age S"
+    },
     "connection": {
       "enum": [
         "ONLINE",
@@ -1878,6 +1892,30 @@
       "default": null,
       "description": "CLOSED면 앱 정지가 로봇에 가지 않는다. latched에 applied 0만으로 정지 출력을 뜻하지 않는다. 옛 에이전트는 null.",
       "title": "Field Gate"
+    },
+    "field_gate_reason": {
+      "anyOf": [
+        {
+          "enum": [
+            "BODY_LINK",
+            "IDENTITY",
+            "APPROVAL_OFF",
+            "APPROVAL_EXPIRED",
+            "APPROVAL_PENDING",
+            "PREFLIGHT",
+            "NIC",
+            "SESSION",
+            "OTHER"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "field_gate 가 CLOSED 일 때 닫힌 까닭 묶음 (에이전트 field_gate_cause 를 서버가 바꾼 값). 열림 · 상태 없음 · 까닭을 보내지 않는 옛 에이전트는 null (화면은 중립 문구). 표시 전용.",
+      "title": "Field Gate Reason"
     },
     "gait": {
       "anyOf": [
