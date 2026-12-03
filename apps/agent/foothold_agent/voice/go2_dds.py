@@ -27,6 +27,7 @@ SILENCE_S = 3.0  # 이만큼 마이크 조각이 없으면 끊긴 것으로
 # 켜짐 인사 전 기다림: 본체 소리 서비스 (마이크 조각이 오기 시작함) 가 이만큼 살아 있은 뒤에 낸다. 찬 부팅 직후 audiohub 는
 # upload 3104 로 실패하거나 (12/03 앞 부팅 기록) 받고도 소리를 내지 않을 수 있다 (12/03 12:12 켜짐: 실패 줄 없이 안 들림, 미확인).
 SPEAKER_SETTLE_S = 10.0
+MIC_GAP_S = 1.0  # 마이크 조각 (Opus 20 ms) 사이가 이보다 길면 끊긴 것으로 보고 SPEAKER_SETTLE_S 를 처음부터 다시 센다
 
 
 class Opus:
@@ -120,6 +121,7 @@ class Go2Dds:
     """본체 마이크 (rt/audiosender) · 본체 스피커 (audiohub). 키 · 순정 앱 연결과 상관없음."""
 
     heard_since = None  # 마이크 조각이 끊김 없이 오기 시작한 때 (본체 소리 서비스가 살아 있다는 표시)
+    heard_at = None  # 마지막 마이크 조각을 받은 때
     # 11/29 실기: 늘 나는 소음 RMS ~360 · 1 m 말 RMS 540~770 (+6 dB). 바닥 + 12 dB 로는 못 잡음.
     segmenter_opts = {'margin_db': 4.5, 'warm_s': 1.0, 'relearn': True}
 
@@ -155,8 +157,11 @@ class Go2Dds:
         except Exception:
             return
         if pcm:
-            if self.heard_since is None:
-                self.heard_since = self.now()
+            t = self.now()
+            # 조각 사이가 MIC_GAP_S 넘게 비면 처음부터 다시 센다 (Codex 12:39 반려 2: 큐가 비는 길을 거치지 않은 공백도)
+            if self.heard_since is None or self.heard_at is None or t - self.heard_at > MIC_GAP_S:
+                self.heard_since = t
+            self.heard_at = t
             self._put(pcm)
 
     def _put(self, item):
@@ -213,8 +218,9 @@ class Go2Dds:
 
     def speaker_ready(self, settle_s=SPEAKER_SETTLE_S):
         """켜짐 인사를 내도 되나: 스피커 손님이 있고 마이크 조각이 settle_s 넘게 오고 있음 (본체 소리 서비스가 다 뜸)."""
-        since = self.heard_since
-        return self.hub is not None and since is not None and self.now() - since >= settle_s
+        since, at, t = self.heard_since, self.heard_at, self.now()
+        return (self.hub is not None and since is not None and at is not None and t - at <= MIC_GAP_S
+                and t - since >= settle_s)
 
     def play(self, pcm):
         """대답 소리. 마이크 소리는 비우지 않는다 (Runner 가 마이크 스레드 대답일 때만 flush · Codex 6 차 P2).

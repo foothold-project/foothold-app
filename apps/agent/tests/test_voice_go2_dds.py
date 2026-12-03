@@ -131,15 +131,37 @@ def test_speaker_ready_only_after_the_body_sound_service_has_run_a_while():
     t = [100.0]
     dds, box, _ = make(now=lambda: t[0])
     assert not dds.speaker_ready()           # 마이크 조각이 아직 없음 (소리 서비스 아직)
+
+    def flow(seconds, step=0.5):             # 조각이 끊김 없이 옴
+        for _ in range(round(seconds / step)):
+            t[0] = round(t[0] + step, 6)
+            box['cb'](b'\0' * 1600)
     box['cb'](b'\0' * 1600)
-    t[0] += SPEAKER_SETTLE_S - 0.1
+    flow(SPEAKER_SETTLE_S - 0.5)
     assert not dds.speaker_ready()
-    t[0] += 0.2
+    flow(0.5)
     assert dds.speaker_ready()
+    t[0] += 1.5                              # 조각이 끊김: 지금 흐르지 않으면 아님
+    assert not dds.speaker_ready()
     def broken(nic):
         raise OSError('no sdk')
     nohub = Go2Dds(open_dds=broken, decoder=FakeDecoder)
     assert not nohub.speaker_ready()           # 스피커 손님이 없으면 끝내 아님
+
+
+def test_speaker_ready_restarts_after_a_mic_gap_even_without_an_empty_queue():
+    """Codex 12:39 반려 2: 0 s 에 조각 하나, 소비 루프가 비기 전 11 s 에 새 조각 -> 그 자리에서 준비로 보면 안 된다."""
+    from foothold_agent.voice.go2_dds import SPEAKER_SETTLE_S
+    t = [0.0]
+    dds, box, _ = make(now=lambda: t[0])
+    box['cb'](b'\0' * 1600)
+    t[0] = 11.0
+    box['cb'](b'\0' * 1600)
+    assert not dds.speaker_ready()           # 공백 뒤 다시 센다
+    while t[0] < 11.0 + SPEAKER_SETTLE_S:
+        t[0] = round(t[0] + 0.5, 6)
+        box['cb'](b'\0' * 1600)
+    assert dds.speaker_ready()
 
 
 def test_no_sdk_falls_back_to_app_sound():
