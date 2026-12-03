@@ -392,6 +392,12 @@ class SessionActor(Actor):
         soc = self.battery()
         return '' if soc is None else f' · 배터리 {round(soc)}%'
 
+    def reply(self, cue):
+        """음성 대답을 앱으로 (t='voice.reply' · cue='wake' 면 「네, 말씀하세요.」). 앱 말주머니 · 앱 스피커가 받는 프레임.
+        연결이 없으면 버린다 (늦은 대답은 쓸모없음)."""
+        from foothold_agent.link.session import Effects
+        self.client._emit(Effects((), ({'t': 'voice.reply', 'cue': cue},)))
+
     def _event(self, code, **data):
         self.session.retain([{'t': 'event', 'code': code, 'severity': 'info', 'robot_at': None, 'data': data}])
         self.client._emit(self.session.tick())

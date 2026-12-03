@@ -33,7 +33,6 @@ class _Clock(logging.Filter):
             record.msg = f'{stamp} {record.msg}'
         return True
 
-APP_REPLY = {'wake': '네, 말씀하세요.'}  # 본체 스피커가 못 낸 대답의 앱 글 (wake.wav 와 같은 말)
 REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupported': 'refused',
          'held': 'refused', 'run_active': 'refused', 'latched': 'refused', 'interrupted': 'stopped',
          'refused': 'refused', 'stale': 'refused', 'gate_closed': 'refused',
@@ -1094,17 +1093,15 @@ class Runner:
         if opened and not ok:
             self._app_reply('wake')
 
-    def _app_reply(self, name):
-        """본체 스피커가 못 낸 대답을 앱으로 (사건 VOICE_COMMAND: 앱 말주머니 · 앱 스피커). 기다리지 않는다."""
-        text = APP_REPLY.get(name)
-        event = getattr(self.actor, '_event', None)
-        if text is None or event is None or self.loop is None:
+    def _app_reply(self, cue):
+        """본체 재생이 확실하지 않은 대답을 앱으로: 음성 대답 프레임 t='voice.reply' (앱 말주머니 · 앱 스피커와 같은 길,
+        Codex 12/04 01:19 반려: 감사 사건으로는 앱이 소리 내지 않음). 기다리지 않는다."""
+        reply = getattr(self.actor, 'reply', None)
+        if reply is None or self.loop is None:
             return
-        self.app_replies.append(name)
+        self.app_replies.append(cue)
         try:
-            self.loop.call_soon_threadsafe(lambda: event(
-                'VOICE_COMMAND', transcript='', command=name, outcome='app_reply', source='robot_mic', say=text,
-                reason=f'{text} (본체 스피커가 받지 않아 앱으로)'))
+            self.loop.call_soon_threadsafe(reply, cue)
         except RuntimeError:  # 루프가 닫힘 (끝나는 중)
             pass
 
