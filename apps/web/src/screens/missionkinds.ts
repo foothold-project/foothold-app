@@ -41,9 +41,12 @@ export const kindLabel = (k: Kind) => KNOWN_KINDS.find((x) => x.k === k)?.label 
 /** 사용자에게 보이지 않는 기계 이름 조각(팀장 12/03 12:07 「v3 사진 · bf5c37 · factory_site-patrol-a-v0 를 보이지 말 것」):
  *  영문 slug(factory_site-patrol-a-v0 · sim_obstacles-loop-p5) · 6 자리 넘는 16 진 꼬리(bf5c37) · 앞 「v3 」 · 한글 앞 slug 머리(factory_zone-f2-순찰-2 → 순찰-2) */
 const SLUG = /^[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)+$/, HEX = /^[0-9a-f]{6,}$/i, WORD = /^[A-Za-z0-9_]+$/;
+/** 걷기 모드 내부 값 → 화면 이름(gait.tsx GAITS 와 같은 이름 · MS56 「모드 ame2」 내부 표기 금지 · FIX-LIST 다듬기 23) */
+const GAIT_NAME: Record<string, string> = { classic: 'Classic', sport: 'Sports', sports: 'Sports', start: 'START', ame2: 'AME-2' };
 export function plainName(s?: string | null): string {
   if (!s) return '';
-  return s.split(' · ').map((p) => p.trim().replace(/^v\d+\s+/i, '').replace(/^[a-z][a-z0-9_]*(?:-[a-z0-9_]+)*-(?=[가-힣])/i, ''))
+  return s.split(' · ').map((p) => p.trim().replace(/^v\d+\s+/i, '').replace(/^[a-z][a-z0-9_]*(?:-[a-z0-9_]+)*-(?=[가-힣])/i, '')
+    .replace(/(모드\s+)(classic|sports?|start|ame2)\b/gi, (_, a: string, g: string) => `${a}${GAIT_NAME[g.toLowerCase()]}`))
     .filter((p) => p && !((SLUG.test(p) || WORD.test(p)) && /[a-z]/.test(p)) && !HEX.test(p)).join(' · ');
 }
 const DEV: Record<string, string> = { rgb: '카메라', depth: '깊이 카메라', lidar: '라이다', battery: '배터리', gas: '가스', temperature: '온도' };

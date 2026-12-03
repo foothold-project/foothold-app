@@ -15,3 +15,12 @@ describe('다듬기 19 · MS42 일정에 추가 로봇 목록', () => {
     expect(ids(shown(all, robots, 'k07'))).toContain('k07');
   });
 });
+
+import { plainName } from '../screens/missionkinds';
+describe('다듬기 23 · MS56 임무 이름의 걷기 모드 내부 표기', () => {
+  it('「모드 ame2」 · 「모드 start」 를 화면 이름으로', () => {
+    expect(plainName('v3 모드 ame2 · 대기 · 사진 · 모드 start · 2e670d')).toBe('모드 AME-2 · 대기 · 사진 · 모드 START');
+    expect(plainName('v3 확인 · 모드 ame2 · ece8c4')).toBe('확인 · 모드 AME-2');
+    expect(plainName('모드 sport')).toBe('모드 Sports');
+  });
+});
