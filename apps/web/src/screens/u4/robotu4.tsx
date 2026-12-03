@@ -23,7 +23,7 @@ import { mapDots } from '../../proto/u5map';
 import { KindIcon } from './kindicon';
 import { LiveMetrics, rttOf } from './metrics';
 import { heatCss, heatPaint, jointHeat } from './jointheat';
-import { RAIL_CHIP, RAIL_CUT, RAIL_GROUPS, RAIL_HEAD, SHIFTS, SHIFT_HEAD, foldPeek, foldShift, railBuckets, railGroup, shiftBuckets, type RailPick, type Shift } from './railgroup';
+import { RAIL_CHIP, RAIL_CUT, RAIL_GROUPS, RAIL_HEAD, SHIFTS, SHIFT_HEAD, foldPeek, foldShift, foldTap, railBuckets, railGroup, shiftBuckets, type RailPick, type Shift } from './railgroup';
 import { actOf, isLost, needs } from '../control';
 import type { ApiFail } from '../../api';
 import { BODY_FAULT, MEDIA_FAULT, SIM_DEPTH_NONE, type DriveFeed, depthIsle, driveFeedHeld, driveFeedText, driveMediaGate, hasPicture, noteRx, simMedia, useDepthFeed, useDriveFeed } from '../../drivemedia';
@@ -188,6 +188,8 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
   // 서버 실시간 끊김(W157): 묶음 머리(「대기 · 연결 끊김」)를 빼 끊김 글은 섬 한 곳 · 로봇 자체 끊김(서버 정상)은 그대로
   const down = rt.link().at === 'lost' || rt.link().at === 'denied';
   const keepRow = (x: Robot) => x.id === sel || railUrgent(x) != null;
+  // 펼친 조 머리를 다시 누르면 다른 조가 펼쳐짐(팀장 12/03 18:33 · foldTap). 접힌 줄 미리 보기(rpeek)는 그 조를 펼치기만
+  const tap = (k: Shift) => foldTap(fold, k, (s) => sh[s].length > 0);
   return <div className="pane rail"><div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 12px' }}><span className="ttl" data-rail-title><span>로봇</span> <b className="rn" data-rail-count>{rows.length}</b></span>
     <span data-go="u4_6_add" className="btns addbtn" style={{ height: '34px', padding: '0 11px', fontSize: '12.5px' }} role="button" tabIndex={0} onClick={add} data-u4-add>
       <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px' }}><path d="M5 12h14" /><path d="M12 5v14" /></svg>로봇 추가</span></div>
@@ -202,7 +204,7 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
         const cut = k === 'run' ? 0 : sh[k].filter(isCut).length;
         const head = <><span>{SHIFT_HEAD[k]}</span>{' '}<b>{sh[k].length - cut}</b>{cut > 0 && <>{' · '}<span>{RAIL_CUT}</span>{' '}<b data-rail-cut>{cut}</b></>}</>;
         return <div key={k} className="rgrp" data-rail-shift={k} data-open={open || undefined}>
-          {!down && (can ? <div className="rhead rfold" role="button" tabIndex={0} aria-expanded={open} onClick={() => setFold(k)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(k); } }}>
+          {!down && (can ? <div className="rhead rfold" role="button" tabIndex={0} aria-expanded={open} onClick={() => setFold(tap(k))} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(tap(k)); } }}>
             {head}<span className="rchev">{ic(14, IC.down)}</span></div> : <div className="rhead">{head}</div>)}
           {f.show.map(card)}
           {f.hid.length > 0 && <div className="rpeek" role="button" tabIndex={0} data-rail-peek={k} onClick={() => setFold(k)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(k); } }}>

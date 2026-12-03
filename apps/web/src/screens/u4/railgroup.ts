@@ -46,6 +46,12 @@ export function shiftBuckets<T>(rows: readonly T[], g: (x: T) => RailGroup, grou
   out.run = rows.filter((x) => g(x) === 'run');   // 임무 중은 배열 우선순위 그대로
   return out;
 }
+/** 조 머리 누름(팀장 12/03 18:33 「대기조 클릭해서 펼쳐지고 다시 누르면 근무조 나오고」): 접힌 조 = 그 조를 펼침 · 이미 펼친 조 = 접고 다른 조(근무조 ↔ 대기조)를 펼침. 다른 조에 로봇이 없으면 그대로 */
+export function foldTap(fold: Shift, k: Shift, has: (s: Shift) => boolean): Shift {
+  if (fold !== k) return k;
+  const other: Shift = k === 'duty' ? 'rest' : 'duty';
+  return k !== 'run' && has(other) ? other : k;
+}
 /** 접힘: 밖에 남길 줄(keep) · 접혀 숨은 줄. 펼침이면 모두 밖 */
 export function foldShift<T>(rows: readonly T[], open: boolean, keep: (x: T) => boolean): { show: T[]; hid: T[] } {
   return open ? { show: [...rows], hid: [] } : { show: rows.filter(keep), hid: rows.filter((x) => !keep(x)) };

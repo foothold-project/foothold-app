@@ -36,3 +36,14 @@ describe('목록 세 칸 shiftBuckets (팀장 12/02 15:20 · 15:42 확인)', () 
     expect(out.rest).toEqual(['s7', 's8', 's9']);
   });
 });
+
+describe('조 머리 누름 foldTap (팀장 12/03 18:33 「대기조 클릭해서 펼쳐지고 다시 누르면 근무조 나오고」)', () => {
+  it('접힌 조는 펼치고 · 펼친 조를 다시 누르면 다른 조 · 다른 조가 비면 그대로', async () => {
+    const { foldTap } = await import('../screens/u4/railgroup');
+    const both = () => true;
+    expect(foldTap('duty', 'rest', both)).toBe('rest');
+    expect(foldTap('rest', 'rest', both)).toBe('duty');
+    expect(foldTap('duty', 'duty', both)).toBe('rest');
+    expect(foldTap('rest', 'rest', (s) => s !== 'duty')).toBe('rest');
+  });
+});
