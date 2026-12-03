@@ -287,7 +287,7 @@ def test_sdk_exceptions_stay_fatal(lane):
 
 def test_health_is_display_only_on_server_state():
     from test_go2_posture import rig as posture_rig
-    _, sink, normal, _, session, _, _, _ = posture_rig(0)
+    _, sink, normal, _, session, _, _, _ = posture_rig(0, auto=False)   # 「조종 시작」 전 잠금이 앞 조건
     stop_code(normal, 3104)
     sink._stop_output(normal, force=True)
     state = session._state()

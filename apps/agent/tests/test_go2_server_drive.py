@@ -330,17 +330,20 @@ def test_feedback_loss_reports_lock_and_requires_explicit_recovery():
     now, sink, normal, emergency, session, client, measured, frame = rig()
     frame('cmd', lease_id='fake-lease', seq=1, axes=[1.5,0,0])
     client._emit(session.feedback_lost())
-    assert session.connected and sink.latched and session._state()['latched']
+    # 팀장 12/04 02:42: 피드백 끊김은 사람 STOP 이 아니다. 안에서 잠가 0 으로 서되 잠금으로 알리지 않는다
+    assert session.connected and sink.latched and session.core.latch and not session._state()['latched']
     assert sink.check_watchdog()
-    measured()
     frame('cmd', lease_id='fake-lease', seq=2, axes=[1.5,0,0])
     assert sink.latched and sink.pending == (0,0,0)
-    frame('unlock', lease_id='fake-lease', stop_gen=session.core.stop_gen)
-    measured()
-    frame('cmd', lease_id='fake-lease', seq=3, axes=[1.5,0,0])
-    assert sink.pending == (0,0,0)
-    frame('cmd', lease_id='fake-lease', seq=4, axes=[0,0,0])
-    frame('cmd', lease_id='fake-lease', seq=5, axes=[1.5,0,0])
+    for seq in range(3, 12):   # 피드백이 돌아오면 「조종 시작」 없이 같은 풀기 관문으로 스스로 풀린다
+        now.value += .05
+        measured(); sink.drain()
+        frame('cmd', lease_id='fake-lease', seq=seq, axes=[1.5,0,0])   # 쥔 막대
+        sink.check_watchdog()   # 실행 루프처럼 감시도 돈다
+    assert not session.core.latch and not sink.latched
+    assert sink.pending == (0,0,0)   # 쥔 막대는 손 뗌 전에는 0
+    frame('cmd', lease_id='fake-lease', seq=12, axes=[0,0,0])
+    frame('cmd', lease_id='fake-lease', seq=13, axes=[1.5,0,0])
     sink.drain()
     sink.drain()
     assert hold_for(now, sink, session, measured, frame, [1.5,0,0]) == pytest.approx((1.5,0,0))
@@ -411,7 +414,8 @@ def test_readonly_server_mode_never_constructs_motion_adapter(monkeypatch):
                     {'t':'unlock','lease_id':'bad','stop_gen':2},{'t':'stop','stop_ref':42}):
                     self.session.receive(frame)
                 value=self.session._state()
-                assert value['stop_ref']==0 and value['latched'] and value['applied']==[0,0,0]
+                # 원인 없는 STOP 은 이 읽기 전용 길에서 사람 STOP 으로 보이지 않는다 (팀장 12/04 02:42 잠금 보고는 사람 STOP 만)
+                assert value['stop_ref']==0 and self.session.core.latch and value['applied']==[0,0,0]
                 assert value['battery']['soc']==75 and value['speed']==.01
                 assert self.session.lease_id is None
                 stop.set()

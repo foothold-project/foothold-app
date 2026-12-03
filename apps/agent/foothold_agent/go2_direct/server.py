@@ -11,7 +11,7 @@ from foothold_agent.phone.tickets import json_object
 from . import sdk
 from .feedback import Feedback
 from .reporting import devices, project
-from .sink import Go2Sink, goal_velocity, server_velocity
+from .sink import Go2Sink, goal_velocity, server_velocity, start_active
 from .identity import expected_serial, verify, ResumeGate
 from .gait import FACTORY_GAITS
 
@@ -185,11 +185,12 @@ class DriveSession(Session):
 
     def disconnect(self):
         # Socket close is an immediate local STOP, independent of link grace.
-        self.goal_auth = None
+        # 팀장 12/04 02:42: 끊김은 목표를 끝내지 않는다 (0 으로 섰다가 같은 조종권으로 이어지면 이어 간다).
+        # 새 서버 목표의 권한은 만료로 두어, 다시 이어진 뒤 새 왕복 표본 · 맞는 맥박이 와야 움직인다.
+        if self.goal_auth is not None:
+            self.goal_auth = dict(self.goal_auth, until=float('-inf'), held=False, seq=None)
         self.wire.reset()
         self.rtt.reset()
-        if self.goal is not None:
-            self.goal.fail('LINK_LOST')  # mai 01:59: 그 목표를 끝냄 (상태는 다시 이어진 뒤 화면으로)
         self.note_link_loss()
         if self.link_hold():
             return self._link_hold_drop(super().disconnect)
@@ -307,6 +308,16 @@ class DriveSession(Session):
         self.mapping.command(frame)
         return Effects((), self.tick().messages)
 
+    def auto_unlock_blocked(self):
+        # 출력 쪽 _operator_stop (사람 STOP · START 실행기 재시작 · 넘김 중 START 끊김 · 비상 정지) 은 자동으로 풀지 않는다:
+        # 실행기 잠금은 조종권자의 명시적 풀기로만 (Codex r5 결정 · SF-02). 링크 끊김 닫힘 잠금 (_self_latch 만) 은 푼다.
+        sink = self.posture_sink
+        if sink is not None and start_active():
+            return True   # START 저수준 제어 중: 실행기가 움직임을 쥔다. 풀기 길이 순정 StopMove 를 부르므로 자동으로 풀지 않는다
+        return bool(sink is not None and getattr(sink, '_operator_stop', False)
+                    and not (getattr(sink, '_self_latch', False) and not getattr(sink, '_runner_relatched', False)
+                             and not getattr(sink, '_human_stop', False)))
+
     @property
     def remote_held(self):
         """리모컨을 쥔 중: sink._remote_active 와 같은 RemoteActivity 관측 (부수 효과 없이 읽기만)."""
@@ -331,11 +342,17 @@ class DriveSession(Session):
                 # 서버 침묵 3 초. link_lost 는 Session._advance 가 같은 조건으로만 세우고 frame 이 오면 지우므로 따로 보지 않는다
                 or (self.last_server is not None and self.now() - self.last_server >= LINK_TIMEOUT)
                 or (self.goal_intent and not self.core.latch and self.now() - self.core.intent_t > DEAD)):
-            # mai 01:59 (C2): 서버 연결이나 목표 입력 (Core deadman) 이 끊기면 그 목표를 끝내고 선다.
-            # 잠그지 않고 조종권 그대로, 다시 이어져도 스스로 가지 않는다 (남은 점도 모두 지움, 사람이 새로 찍음)
-            self.goal.fail('LINK_LOST')
-            self._goal_release()
+            # 서버 연결이나 목표 입력 (Core deadman) 이 끊기면 목표 · 조종권은 두고 0 으로 선다 (감속 경사 없이, 잠금 없음).
+            # 팀장 12/04 02:42 「이어지면 바로 이어 간다」 가 mai 01:59 (C2) 「끝내고 사람이 새로 찍음」 을 대신한다.
+            # 조종권이 바뀌어 돌아오면 goal.spin 이 LEASE_LOST 로 끝낸다.
+            if not self.goal.__dict__.get('link_held') and self.posture_sink is not None:
+                self.posture_sink.cut_ramp()
+            self.goal.link_held = True
+            if self.connected and self.lease_confirmed and self.holder_type == 'USER':
+                self._goal_input((0., 0., 0.))
             return self._finish()
+        if self.goal is not None:
+            self.goal.link_held = False
         ga = self.goal_auth
         if (self.goal is not None and self.goal.active and ga is not None
                 and ga['id'] == self.goal.goal_id() and self.now() > ga['until']):
@@ -356,6 +373,9 @@ class DriveSession(Session):
                 # mai 01:36: 상자 밖 · NaN 은 잠금이 아니다. 그 목표만 버리고 0 으로 선다 (Core · sink 에 닿지 않음, 조종권 그대로)
                 self.goal.fail('BAD_GOAL_OUTPUT')
                 axes = (0., 0., 0.)
+        if (axes is not None and axes != (0., 0., 0.) and self.core.need_neutral and not self.core.latch
+                and not self.core.resume_pending):
+            axes = (0., 0., 0.)   # 스스로 풀린 뒤 목표가 이어 가도록 손 뗌 한 번을 목표 칸 0 으로 (다음 걸음부터 축)
         if axes is not None and self.lease_confirmed and self.holder_type == 'USER':
             neutral = axes == (0., 0., 0.) and not self.core.latch and not self.core.sim_block()
             if self.movement_gate is None or not self.movement_gate(neutral=neutral):
@@ -494,7 +514,8 @@ class DriveSession(Session):
                 self.core.stop('outside server-drive command table')
                 return self._finish((MotionCommand('stop'),), state=True)
             if frame.get('t') == 'stop':
-                if self.goal is not None:
+                # 사람 STOP 만 목표를 끝낸다. 잠깐 멈춤 (회수 · 권한 늦음 등) 은 목표를 남겨 0 으로 섰다가 이어 간다 (팀장 12/04 02:42)
+                if self.goal is not None and frame.get('cause') == 'user_stop':
                     self.goal.cancel('STOP')
                 if self.posture_sink is not None:
                     self.posture_sink.cancel_posture()

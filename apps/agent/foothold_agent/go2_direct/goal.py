@@ -228,8 +228,10 @@ class RealGoal:
             return self._end('cancelled', 'LEASE_LOST')
         if getattr(s, 'remote_held', None):
             return self._end('cancelled', 'REMOTE')
-        if s.core.latch:
-            return self._end('failed', 'LATCHED')
+        if s.core.latch and (s.core.human_latch or getattr(s, 'operator_stop', False)):
+            return self._end('failed', 'LATCHED')   # 사람 STOP 만 목표를 끝낸다
+        if s.core.latch or s.core.resume_pending:
+            return Z   # 안쪽 잠금 (스스로 풀림): 목표는 두고 0 (팀장 12/04 02:42)
         pose = self.pose(g)
         if pose is None:
             g['lost_at'] = g['lost_at'] or self.now()

@@ -32,12 +32,15 @@ class Sport(FakeSport):
         return self.posture_code
 
 
-def rig(mode=5):
+def rig(mode=5, auto=True):
     clock, normal, emergency = Clock(), Sport(), Sport()
     feedback = Feedback(SERIAL, now=clock)
     sink = Go2Sink(normal, emergency, now=clock, offline_test_mode=True)
     feedback.sink = sink
     session = DriveSession(feedback, now=clock)
+    if not auto:
+        # 켜질 때 잠금의 자동 풀기 (팀장 12/04 02:42) 를 막아 「조종 시작」 전 잠금을 앞 조건으로 쓰는 시험용
+        session.auto_unlock_blocked = lambda: True
     client = Client(session, ServerSink(sink, session), Settings('ws://127.0.0.1/ws', 'fake-token'))
     client._emit(session.connect())
     count = 0

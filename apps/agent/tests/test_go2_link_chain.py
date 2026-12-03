@@ -198,4 +198,5 @@ def test_lease_null_while_waiting_reconnect_does_not_resume_anyone(monkeypatch, 
     # 다른 사람이 새 승인 · 새 조종권을 받아도 잠금 풀기 없이 이어 가지 않는다 (옛 C1 「null 뒤 누구든」 없음)
     rig.up(lease='lease-b')
     rig.run(20)
-    assert rig.session.core.latch and rig.gate.active.sink.latched and not rig.resumed()
+    # 팀장 12/04 02:42: 조종권이 돌아오면 사람 손 없이 풀리되, 바뀐 조종권자는 새 입력 전까지 0 에 머문다
+    assert not rig.session.core.latch and not rig.gate.active.sink.latched and not rig.resumed()

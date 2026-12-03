@@ -26,6 +26,10 @@ MAX_TURN_RATE = 2.5
 
 # 시뮬 기동 풀기가 살아 있는 잠금 원인 (lock_log 이름): 기동과 Hub 의 첫 연결뿐.
 BOOT_LOCK_CAUSES = frozenset({'startup', 'connection_changed'})
+# 사람이 건 STOP (앱 · 폰 · 음성 「멈춰」). 팀장 12/04 02:42: 사람 STOP 과 리모컨만 잠금으로 남는다. 나머지 원인의 잠금은
+# 안에서만 잠그고 (출력 STOP 으로 바로 0 · 입력 폐기), 원인이 풀려 조종권이 확인되면 Session 이 사람 손 없이 같은 풀기
+# 관문으로 스스로 푼다 (_auto_unlock_frame). 서버 · 화면에는 잠금으로 알리지 않는다 (_reported_latch).
+HUMAN_STOP_CAUSES = frozenset({'user_stop'})
 # 같은 조종권자 재연결 (mai 11/30 23:57 · 팀장 23:29 규칙): 끊김 · 재연결 · 승인 다시 받기 자체가 거는 잠금 원인.
 # 끊긴 뒤 이 밖의 잠금 (앱 STOP · SDK 멈춤 · 출력 고장 · 신원 바뀜 ...) 이 하나라도 끼면 이어 가지 않는다.
 # feedback_lost 는 넣지 않는다 (검토 C1): 넘어짐 · 기울기 · 상태 끊김 같은 실제 상태 이상이 재연결로 풀리지 않게.
@@ -179,6 +183,7 @@ class Core:
         self.controller = None      # 조종권을 가진 연결 id
         self.control_gen = 0        # 조종권 세대: 쥠 · 넘김 · 잃음마다 +1 (음성이 받아쓰는 동안 바뀌었는지 보려고, 관문에는 안 씀)
         self.latch = False          # 앱 STOP 래치
+        self.human_latch = False    # 지금 잠금에 사람 STOP 이 끼었다 (자동 풀기 없음, 「조종 시작」 으로만)
         self.latch_cause = None     # 풀린 상태에서 처음 잠근 까닭 (lock_log 원인 이름). 사람 STOP 과 시뮬 스스로 정지를 가른다 (#640)
         # 시뮬 기동 풀기 (팀장 11/28 20:45): 시뮬 Hub 만 켠다. 기동 잠금 (startup · 첫 연결) 말고 다른 잠금이
         # 한 번이라도 걸리면 꺼지고, 풀기가 확인돼도 꺼진다. 사람 STOP · 넘어짐 · 고장 · 리셋은 그대로 잠근다.
@@ -218,6 +223,8 @@ class Core:
         if not self.latch:
             self.latch_cause = cause
         self.latch = True; self.resume_pending = None; self._void(); self.stop_gen += 1
+        if cause in HUMAN_STOP_CAUSES:
+            self.human_latch = True
         if cause not in BOOT_LOCK_CAUSES:
             self.boot_release = False
         if self.reconnect_watch and cause not in RECONNECT_LOCK_CAUSES:
@@ -272,6 +279,7 @@ class Core:
         self.episode = d['episode']
         if self.resume_pending and self.state_seq > self.resume_pending[1] and not d['stop_requested']:
             self.resume_pending = None; self.latch = False; self._void(); self.boot_release = False
+            self.human_latch = False
             self._safety_log.emit('resume', 'sim_confirmed', _log_source(), stop_gen=self.stop_gen)
             self.ev('ok', 'STOP 해제 확인(시뮬) · 새 입력 전까지 0')
         elif d['stop_requested'] and not self.latch:      # 시뮬이 STOP 상태(리셋 뒤 등)면 앱도 잠근다

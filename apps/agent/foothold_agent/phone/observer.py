@@ -138,7 +138,7 @@ class Observer:
             self._replay = journal.replay()
             self.phone.runs.outgoing.clear()
         hello = {**deepcopy(self.phone.session.identity), 't': 'hello', 'proto': 'fh-agent/2',
-                 'latched': self.core.latch, 'stop_gen': self.phone.session._generation(),
+                 'latched': self.phone.session._reported_latch(), 'stop_gen': self.phone.session._generation(),
                  'lease_id': None, 'run': self.run,
                  'devices': self.phone.session._device_snapshot(),
                  'execution_capabilities': self.phone.runs.support.hello()}

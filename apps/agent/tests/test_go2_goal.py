@@ -553,9 +553,9 @@ def test_remote_takes_precedence_over_goal_output(g):
     assert g.sink.pending == (0., 0., 0.)  # 목표 출력은 버려진다 (손 조종과 같은 길)
 
 
-def test_goal_input_gap_ends_the_goal_and_never_resumes(g):
-    """mai 01:59 (C2): 목표 입력이 0.3 초 끊기면 (Core deadman) 그 목표를 failed LINK_LOST 로 끝내고 선다.
-    잠그지 않고, 루프가 돌아와도 스스로 다시 가지 않는다."""
+def test_goal_input_gap_holds_the_goal_and_resumes(g):
+    """팀장 12/04 02:42 (mai 01:59 C2 를 대신함): 목표 입력이 0.3 초 끊기면 (Core deadman) 0 으로 서되 목표는 남고,
+    잠그지 않으며, 루프가 돌아오면 사람 손 없이 그 목표를 이어 간다."""
     goal(g, 5., 0.)
     step(g, 30)
     assert g.session.core.out[0] > 0
@@ -569,93 +569,59 @@ def test_goal_input_gap_ends_the_goal_and_never_resumes(g):
     assert g.session.core.out == (0., 0., 0.) and not g.session.core.latch and not g.sink.latched
     g.session.goal = active
     outs = step(g, 30)
-    assert all(o == (0., 0., 0.) for o in outs)  # 다시 출발하지 않음
-    assert (g.sent[-1]['state'], g.sent[-1]['reason']) == ('failed', 'LINK_LOST') and not active.active
-    assert g.sent[-1]['marks'] is not None
-    g.frame('cmd', lease_id='fake-lease', seq=g.session.last_seq + 1, axes=[0, 0, 0])
-    g.frame('cmd', lease_id='fake-lease', seq=g.session.last_seq + 1, axes=[1.5, 0, 0])
-    g.measured()
-    assert tuple(g.session.core.out) == (1.5, 0., 0.)
+    assert outs[0] == (0., 0., 0.) and any(o[0] > 0 for o in outs)   # 0 에서 다시 출발 (손 뗌 한 걸음 뒤)
+    assert active.active and not [m for m in g.sent if m['state'] in ('failed', 'cancelled')]
 
-
-def test_server_link_loss_ends_the_goal_stands_and_waits_for_a_person(g):
-    """mai 01:59 (C2) 장면: 서버가 조용해짐 (LINK_TIMEOUT) → 그 목표 failed LINK_LOST · 서기 →
-    다시 이어져도 움직임 0 (남은 점은 모두 지움) → 막대 입력은 바로 먹는다.
-    잠금: 이 묶음은 서버 연결을 잃으면 손 조종만 쓸 때도 sink 가 잡고 (automatic_stop_allowed · _hold) 몸 정지 보고로
-    Core 가 다시 잠근다 (목표와 무관한 기존 규칙, 손 조종만으로 같은 결과를 확인함). 목표 쪽은 잠금을 더하지 않는다.
-    그래서 재연결 뒤 막대는 기존 풀기 (unlock) 다음에 바로 먹는지를 본다."""
+def test_server_link_loss_holds_the_goal_and_resumes_on_return(g):
+    """팀장 12/04 02:42 장면: 서버가 조용해짐 (LINK_TIMEOUT) → 감속 없이 0 으로 섬 · 목표 · 이어 붙인 점은 남음 ·
+    잠금으로 알리지 않음 → 같은 조종권으로 다시 이어지면 사람 손 없이 그 목표를 이어 간다."""
     from foothold_agent.link.session import LINK_TIMEOUT
     goal(g, 1., 0.)
     goal(g, 1., 5., goal_id='33333333-3333-4333-8333-333333333333', append=True)
     step(g, 20)
     assert g.session.core.out[0] > 0
-    lost_at, ended_at, heard, gen = g.now.value, None, g.session.last_server, g.session.core.stop_gen
+    lost_at, heard = g.now.value, g.session.last_server
     while g.now.value - lost_at < LINK_TIMEOUT + .2:  # 서버 frame 없음 (ping 도 없음)
         g.now.value += .02
         g.measured()
-        before = len(g.sent)
         g.client._emit(g.session.goal_tick())
         g.sink.drain()
-        if ended_at is None and not g.session.goal.active:
-            ended_at = g.now.value
-            # 끝난 그 순간 목표 쪽이 직접 낸 끝: failed LINK_LOST · 남은 점 지움 (잠금 · STOP 결과로 끝난 것이 아님)
-            assert not g.session.core.latch and g.session.core.stop_gen == gen
-            assert [(m['state'], m['reason']) for m in g.sent[before:]] == [('failed', 'LINK_LOST')]
-            assert g.session.goal.goal is None  # 이어 붙인 둘째 점 (계획 중 포함) 까지 그 tick 에 지움
-        if ended_at is None:
-            assert g.now.value - heard < LINK_TIMEOUT + .02  # 서버 침묵 3 초가 차기 전에는 걷는 중
-    assert ended_at is not None and ended_at - heard < LINK_TIMEOUT + .02  # 3 초 그 tick 에서 끝남
+        if g.now.value - heard < LINK_TIMEOUT - .02:
+            assert g.session.goal.active   # 서버 침묵 3 초가 차기 전에는 걷는 중
+    assert g.session.goal.active and g.session.goal.goal is not None   # 목표 · 남은 점은 그대로
     assert g.session.core.out == (0., 0., 0.) and g.sink.pending == (0., 0., 0.)
-    g.frame('ping')  # 다시 이어짐 (Session.connect: hello)
+    assert g.session._state()['latched'] is False
+    assert not [m for m in g.sent if m['state'] in ('failed', 'cancelled')]
+    g.frame('ping')  # 다시 이어짐
     g.frame('lease', lease_id='fake-lease', holder_type='USER')
-    outs = step(g, 50)
-    assert all(o == (0., 0., 0.) for o in outs) and not g.session.goal.active  # 스스로 다시 가지 않음
-    last = [m for m in g.sent if m['t'] == 'goal.state'][-1]
-    assert (last['state'], last['reason']) == ('failed', 'LINK_LOST')
-    assert g.session.goal.goal is None  # 남은 점 (이어 붙인 둘째 점) 까지 모두 지움
-    if g.session.core.latch:  # 기존 연결 끊김 잠금 (위 설명): 사람이 푼다
-        g.frame('unlock', lease_id='fake-lease', stop_gen=g.session.core.stop_gen)
-        g.measured()
-    g.frame('cmd', lease_id='fake-lease', seq=g.session.last_seq + 1, axes=[0, 0, 0])
-    g.frame('cmd', lease_id='fake-lease', seq=g.session.last_seq + 1, axes=[1.5, 0, 0])
-    g.measured()
-    assert tuple(g.session.core.out) == (1.5, 0., 0.) and not g.session.goal.active
+    outs = step(g, 80)
+    assert any(o[0] > 0 for o in outs) and g.session.goal.active   # 스스로 이어 감
+    assert not [m for m in g.sent if m['state'] in ('failed', 'cancelled')]
 
-
-
-def test_server_silence_during_goal_ends_goal_and_stands_without_any_latch(g):
-    """J1 묶음 관문 (mai 02:06 · 02:07): 3 초 잠금을 서기로 바꾼 뒤 서버 끊김의 방어는 목표 끝 하나다.
-    걷는 중 서버 3 초 침묵 -> failed LINK_LOST · 0 · 그 뒤 몸 정지 보고가 와도 잠금 없음 -> 다시 이어지면
-    풀기 없이 막대가 바로 먹는다."""
+def test_server_silence_during_goal_holds_and_never_reports_a_latch(g):
+    """3 초를 넘겨 1 초 더 조용해도 (조용한 정지 · 몸 정지 보고까지) 0 으로 서고 잠금은 알리지 않는다. 같은 조종권이
+    돌아오면 「조종 시작」 없이 목표를 이어 간다 (팀장 12/04 02:42)."""
     from foothold_agent.link.session import LINK_TIMEOUT
     goal(g, 1., 0.)
     step(g, 20)
     assert g.session.core.out[0] > 0
     lost_at = g.now.value
-    while g.now.value - lost_at < LINK_TIMEOUT + 1.:  # 3 초를 넘겨 1 초 더 (조용한 정지 · 몸 정지 보고까지)
+    while g.now.value - lost_at < LINK_TIMEOUT + 1.:
         g.now.value += .02
         g.measured()
         g.client._emit(g.session.goal_tick())
         g.sink.drain()
-    assert not g.session.goal.active and g.session.goal.goal is None
-    assert [(m['state'], m['reason']) for m in g.sent if m['t'] == 'goal.state'][-1] == ('failed', 'LINK_LOST')
+    assert g.session.goal.active
     assert g.session.core.out == (0., 0., 0.) and g.sink.pending == (0., 0., 0.)
-    # 화면 · 서버에 알리는 잠금은 없다. 안쪽 잠금은 같은 조종권 재연결의 풀기 관문 (정지 실측 · sink 풀기) 을
-    # 다시 지나기 위한 것으로, 같은 lease 가 오면 사람 없이 풀린다 (link.session._reported_latch).
     assert not g.session._reported_latch() and g.session._state()['latched'] is False
     g.frame('ping')
     g.frame('lease', lease_id='fake-lease', holder_type='USER')
-    outs = step(g, 50)
-    assert all(o == (0., 0., 0.) for o in outs) and not g.session.goal.active
-    assert not g.session.core.latch
-    g.frame('cmd', lease_id='fake-lease', seq=g.session.last_seq + 1, axes=[0, 0, 0])
-    g.frame('cmd', lease_id='fake-lease', seq=g.session.last_seq + 1, axes=[1.5, 0, 0])
-    g.measured()
-    assert tuple(g.session.core.out) == (1.5, 0., 0.)
-    # 서버로 간 hello · state 에 latched=true 가 한 번도 없음 (app-design 12/01 01:35)
+    outs = step(g, 80)
+    assert any(o[0] > 0 for o in outs) and not g.session.core.latch
     assert not [m for m in g.sent if m.get('t') in ('hello', 'state') and m.get('latched') is True]
 
 @pytest.mark.parametrize('where', ['point_nan', 'point_inf', 'pose_nan', 'pose_inf_yaw'])
+
 def test_non_finite_goal_input_ends_bad_goal_output_without_latch(g, where):
     """리뷰 C1: NaN · inf 가 min · max 자르기로 상자 안 값이 되지 않게. 실제 길 (경유점 · 위치 -> runner -> clip ->
     goal_tick) 로 넣고, 그 목표만 failed BAD_GOAL_OUTPUT · 0 · 잠금 없음 · 다음 막대 입력을 바로 먹는다."""
@@ -743,15 +709,29 @@ def test_goal_output_goes_through_the_posture_gate(g):
     assert g.session.core.out == (0., 0., 0.)
 
 
-def test_latch_from_elsewhere_holds_and_ends_the_goal(g):
-    """화면 STOP 이 아닌 다른 길 (sink 감시 · 내부 정지) 로 잠겨도 목표 칸은 잠금을 풀지 못하고 목표는 LATCHED 로 끝."""
+def test_latch_from_elsewhere_holds_and_resumes_the_goal(g):
+    """화면 STOP 이 아닌 다른 길 (sink 감시 · 내부 정지) 의 안쪽 잠금: 목표 칸은 잠금을 풀지 못하고 0 으로 서지만
+    목표는 끝나지 않는다. 잠금이 스스로 풀리면 그 목표를 이어 간다 (팀장 12/04 02:42). 사람 STOP 은 LATCHED 로 끝 (아래)."""
     goal(g, 3., 0.)
     step(g, 30)
     g.session.core.stop('watchdog')
     g.client._emit(g.session.goal_tick())
     g.sink.drain()
     assert g.session.core.latch and g.session.core.out == (0., 0., 0.) and g.sink.pending == (0., 0., 0.)
+    assert g.session.goal.active and not [m for m in g.sent if m['state'] in ('failed', 'cancelled')]
+    outs = step(g, 80)
+    assert not g.session.core.latch and any(o[0] > 0 for o in outs) and g.session.goal.active
+
+
+def test_person_stop_ends_the_goal_latched(g):
+    goal(g, 3., 0.)
+    step(g, 30)
+    g.session.core.stop('voice STOP', cause='user_stop')
+    g.client._emit(g.session.goal_tick())
+    g.sink.drain()
+    assert g.session.core.latch and g.session.core.out == (0., 0., 0.)
     assert (g.sent[-1]['state'], g.sent[-1]['reason']) == ('failed', 'LATCHED')
+    assert all(o == (0., 0., 0.) for o in step(g, 30)) and g.session.core.latch
 
 
 def test_clip_refuses_non_finite_instead_of_boxing_it():
@@ -762,18 +742,18 @@ def test_clip_refuses_non_finite_instead_of_boxing_it():
             clip(bad)
 
 
-def test_socket_close_during_goal_reports_link_lost_after_reconnect(g):
-    """mai 01:59 (C2): 소켓이 닫혀도 (DriveSession.disconnect) 그 목표는 LINK_LOST 로 끝나고, 다시 이어진 뒤 그 상태가
-    화면으로 간다. 스스로 다시 가지 않는다."""
+def test_socket_close_during_goal_holds_and_resumes_after_reconnect(g):
+    """팀장 12/04 02:42: 소켓이 닫혀도 (DriveSession.disconnect) 목표는 남고 0 으로 선다. 같은 조종권으로 다시 이어지면
+    사람 손 없이 그 목표를 이어 간다."""
     goal(g, 3., 0.)
     step(g, 20)
     g.client._emit(g.session.disconnect())
-    assert not g.session.goal.active
+    assert g.session.goal.active and g.session.core.out == (0., 0., 0.)
     g.client._emit(g.session.connect())
     g.frame('lease', lease_id='fake-lease', holder_type='USER')
-    states = [m for m in g.sent if m['t'] == 'goal.state']
-    assert (states[-1]['state'], states[-1]['reason']) == ('failed', 'LINK_LOST')
-    assert all(o == (0., 0., 0.) for o in step(g, 30))
+    outs = step(g, 80)
+    assert any(o[0] > 0 for o in outs) and g.session.goal.active
+    assert not [m for m in g.sent if m['state'] in ('failed', 'cancelled')]
 
 
 def test_remote_stick_beats_the_goal_while_the_server_is_silent(g):
@@ -813,14 +793,16 @@ def test_remote_stick_beats_the_goal_while_the_server_is_silent(g):
     assert g.session.core.out == (0., 0., 2.5)  # 리모컨을 놓은 뒤 손 막대가 바로 먹음
 
 
-def test_server_close_during_goal_ends_link_lost_not_lease_lost(g):
-    """서버가 소켓을 닫음 (Client 가 transport_closed 를 부름): 조종권 확인이 풀리지만 목표 끝 이유는 연결 끊김
-    LINK_LOST (mai 01:59 C2). goal_tick 의 `not self.connected` 갈래가 이것을 가른다 (빠지면 LEASE_LOST)."""
+def test_server_close_during_goal_holds_and_resumes(g):
+    """서버가 소켓을 닫음 (Client 가 transport_closed 를 부름): 조종권 확인이 풀려도 목표는 끝나지 않는다 (LEASE_LOST 아님).
+    goal_tick 의 `not self.connected` 갈래가 0 으로 붙잡고, 같은 lease 가 다시 오면 이어 간다 (팀장 12/04 02:42)."""
     goal(g, 3., 0.)
     step(g, 20)
     g.client._emit(g.session.transport_closed(1001, retry=True))
     g.client._emit(g.session.goal_tick())
-    assert not g.session.goal.active and g.session.goal.goal is None
-    g.client._emit(g.session.connect())  # 끝난 상태는 다시 이어진 뒤 화면으로 간다
+    assert g.session.goal.active and g.session.core.out == (0., 0., 0.)
+    g.client._emit(g.session.connect())
     g.frame('lease', lease_id='fake-lease', holder_type='USER')
-    assert [(m['state'], m['reason']) for m in g.sent if m['state'] in ('failed', 'cancelled')] == [('failed', 'LINK_LOST')]
+    outs = step(g, 80)
+    assert any(o[0] > 0 for o in outs) and g.session.goal.active
+    assert [(m['state'], m['reason']) for m in g.sent if m['state'] in ('failed', 'cancelled')] == []

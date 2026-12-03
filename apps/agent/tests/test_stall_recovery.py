@@ -292,7 +292,8 @@ def test_phone_stall_requires_new_stop_feedback_unlock_and_neutral(simulation):
         assert outputs == [Z, 'STOP']
         sink.check_health()  # the process health monitor must keep all services alive
         snapshot = h.hub.state(peer)
-        assert snapshot['latched'] and snapshot['applied'] == list(Z)
+        # 팀장 12/04 02:42: 출력 멈춤은 사람 STOP 이 아니라 잠금으로 알리지 않는다 (이유만 보이고 0)
+        assert not snapshot['latched'] and snapshot['applied'] == list(Z)
         assert snapshot['safety_reason'] == 'OUTPUT_STALLED'
         assert PhoneState.model_validate(snapshot).safety_reason == 'OUTPUT_STALLED'
         assert Observer(h.hub)._state()['safety_reason'] == 'OUTPUT_STALLED'
@@ -301,10 +302,11 @@ def test_phone_stall_requires_new_stop_feedback_unlock_and_neutral(simulation):
         assert h.cmd(peer)['applied'] == list(Z)
         sink.flush()  # recover publisher; still no unlock
         assert outputs[-1] == Z and 'RESUME' not in outputs
-        feedback(True)
+        feedback(True)   # 새 STOP 실측: 사람 손 없이 같은 풀기 관문으로 스스로 풀린다
         assert not unlock(gen=old_gen)['ok']
         assert not unlock(lease=str(uuid4()))['ok']
-        assert unlock()['ok']
+        h.clock.t += .25   # 내부 풀기 재시도 간격 (RECONNECT_RETRY_S) 뒤 한 걸음
+        h.hub._emit(h.hub.session.tick())
         sink.flush()
         assert outputs.count('RESUME') == 1
         assert h.cmd(peer)['applied'] == list(Z)
