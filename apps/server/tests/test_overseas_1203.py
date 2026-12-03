@@ -60,3 +60,10 @@ def test_deck_start_only_for_aligned_pipe_scenarios():
     assert start_floor(spec('L-B 계기', 301.5), 0.) == 0.
     assert start_floor(spec('L-A 배관대', 301.5), 0.) == 0.   # v1 (계단 아래 출발)
     assert start_floor(spec('R-A 지붕', 323.75), 0.) == 0.
+
+
+def test_photo_camera_stands_on_the_robots_level():
+    """팀장 12/03: 예행 사진 카메라는 층 floor_z 가 아니라 그 순간 로봇 z. 땅 (0.32~0.35) → 0.0, 덱 (7.33) → 7.0."""
+    from apps.server.tools.s30_field_history import camera_floor
+    assert [camera_floor(z) for z in (0.32, 0.33, 0.35, 7.33, 7.29)] == [0., 0., 0., 7., 7.]
+    assert str(camera_floor(0.32)) == '0.0'   # no -0.0 in the photo key

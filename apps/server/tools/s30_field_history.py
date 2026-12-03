@@ -468,9 +468,10 @@ def step_runner(spec, idx, k, step, state, *, answer_at=None):
     return runner, alerts
 
 
-def view_scene(factory, org_id, robot_id, map_version_id, files_root):
+def view_scene(factory, org_id, robot_id, map_version_id, files_root, floor_z=None):
     """scene() for RenderCamera without the agent link: the same model the view-model endpoint serves
-    (runs.view_model: the factory board for the big-factory yard, else the shown map version's model)."""
+    (runs.view_model: the factory board for the big-factory yard, else the shown map version's model).
+    floor_z: the camera floor (camera_floor of the robot z at the shot); None = the floor row's floor_z."""
     from apps.server.fh_server.models import Floor, MapVersion
     from apps.server.fh_server.runs import factory_site
     from apps.server.fh_server.ui1_factory import WORLD as FACTORY_WORLD, registered_yards
@@ -491,9 +492,19 @@ def view_scene(factory, org_id, robot_id, map_version_id, files_root):
             path = (root / shown.model_path).resolve()
             if not path.is_relative_to(root):
                 raise B.BatchError('the map model is outside the file store')
-            return (shown.model_sha256.hex(), path.read_bytes(),
-                    None if floor is None or floor.floor_z is None else float(floor.floor_z), 'map-model')
+            z = floor_z if floor_z is not None else (
+                None if floor is None or floor.floor_z is None else float(floor.floor_z))
+            return shown.model_sha256.hex(), path.read_bytes(), z, 'map-model'
     return scene
+
+
+STAND_Z = .33   # Go2 body height over its feet standing in the lockstep (measured 12/03: ground 0.32 to 0.35, deck 7.33)
+
+
+def camera_floor(z):
+    """Floor the photo camera stands on, from the robot's body z at the shot (팀장 12/03: the robot's view, not the
+    floor's floor_z), to 0.1 m so one loaded scene serves every shot on the same level."""
+    return round(z - STAND_Z, 1) + 0.
 
 
 def render_photos(factory, org_id, files_root, specs, episodes, folder):
@@ -514,14 +525,17 @@ def render_photos(factory, org_id, files_root, specs, episodes, folder):
                 for rec in arrival.get('steps', []):
                     if rec['action'] != 'PHOTO':
                         continue
-                    key = f"{spec['robot']}:{spec['plan']['map_version_id']}:" + ':'.join(f'{v:.4f}' for v in rec['pose'])
+                    floor = camera_floor(rec['z'])
+                    key = (f"{spec['robot']}:{spec['plan']['map_version_id']}:" + ':'.join(f'{v:.4f}' for v in rec['pose'])
+                           + f':z{floor:.1f}')
                     if key in index and (folder / f"{index[key]['sha256']}.jpg").is_file():
                         rec['photo'] = index[key]
                         continue
-                    scene_key = (spec['robot'], spec['plan']['map_version_id'])
+                    scene_key = (spec['robot'], spec['plan']['map_version_id'], floor)
                     if scene_key not in cameras:
                         cameras[scene_key] = RenderCamera(lambda: pose[0], view_scene(
-                            factory, org_id, spec['robot'], spec['plan']['map_version_id'], files_root), renderer=renderer)
+                            factory, org_id, spec['robot'], spec['plan']['map_version_id'], files_root, floor),
+                            renderer=renderer)
                         if not cameras[scene_key].ready:
                             raise B.BatchError('the sim camera renderer (Chrome · simcam render.js) is not available')
                     x, y, yaw = rec['pose']
