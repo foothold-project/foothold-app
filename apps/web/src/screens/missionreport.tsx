@@ -130,12 +130,17 @@ export function useCompare(id: string, robotId: string | null, cancel?: AbortSig
 
 export type Mode = 'plan' | 'real' | 'both';
 const GAIT: Record<string, string> = { start: 'START', ame2: 'AME-2', classic: 'Classic', sport: 'Sports', sports: 'Sports' };
+/** 가스 측정 자리(에이전트 gas_virtual.SPOT_TEXT 와 같은 말) · 센서 기록 장치. 「가스 normal」 「기록 lidar」 같은 시드 낱말을 사용자 말로(다듬기 35 · H7) */
+const GAS: Record<string, string> = { normal: '가스 측정', wastewater: '폐수 가스 측정', loading: '적재구 가스 측정', underground: '지하 가스 측정' };
+const LOG: Record<string, string> = { battery: '배터리 기록', lidar: '라이다 기록', depth: '깊이 기록', imu: 'IMU 기록', camera: '카메라 기록' };
 /** 지점 줄 이름(팀장 22:30 그림 264): 시드가 붙인 내부 이름 「v3 모드 start · 88f8e2」 「v3 지나가기 (할 일 없음)」 을 사용자 말로.
  *  「v3」 · 끝 해시 · 「(할 일 없음)」 을 떼고 모드는 「걷기 모드 START 로 바꿈」. 사람이 지은 이름(「K-01 정비동 동쪽」)은 그대로. 앞에 「지점 n」 */
 export function stopLabel(name: string | null, n: number) {
   const s = (name ?? '').replace(/^v\d+\s+/, '').replace(/\s*·\s*[0-9a-f]{6,}$/i, '').trim();
   const task = s.split(/\s*·\s*/).filter(Boolean).map((p) => {
-    const m = /^모드\s+(\w+)$/i.exec(p);
+    const m = /^모드\s+(\w+)$/i.exec(p), g = /^가스(?:\s+(\w+))?$/i.exec(p), l = /^기록\s+(\w+)$/i.exec(p);
+    if (g) return GAS[(g[1] ?? 'normal').toLowerCase()] ?? '가스 측정';
+    if (l) return LOG[l[1].toLowerCase()] ?? '센서 기록';
     return m ? `걷기 모드 ${GAIT[m[1].toLowerCase()] ?? m[1].toUpperCase()} 로 바꿈` : p.replace(/\s*\(할 일 없음\)/, '');
   }).join(' · ');
   return task ? `지점 ${n} · ${task}` : `지점 ${n}`;

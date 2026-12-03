@@ -29,6 +29,10 @@ describe('stopLabel (팀장 22:30 그림 264)', () => {
     expect(stopLabel('v3 사진 · bf5c37', 6)).toBe('지점 6 · 사진');
     expect(stopLabel('K-01 정비동 동쪽', 3)).toBe('지점 3 · K-01 정비동 동쪽');
     expect(stopLabel(null, 5)).toBe('지점 5');
+    expect(stopLabel('v3 사진 · 가스 normal · 0ed08d', 3)).toBe('지점 3 · 사진 · 가스 측정');   // 다듬기 35 · H7 (K-05 실제 보고서)
+    expect(stopLabel('v3 가스 wastewater · 1a2b3c', 1)).toBe('지점 1 · 폐수 가스 측정');
+    expect(stopLabel('v3 모드 ame2 · 가스 underground · 기록 lidar · 4d5e6f', 2)).toBe('지점 2 · 걷기 모드 AME-2 로 바꿈 · 지하 가스 측정 · 라이다 기록');
+    expect(stopLabel('v3 기록 battery · 가스 loading · 777777', 4)).toBe('지점 4 · 배터리 기록 · 적재구 가스 측정');
   });
 });
 
