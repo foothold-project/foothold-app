@@ -61,3 +61,11 @@ describe('경로 복구 칸 조종권 유지 (격리 12/04: 보고서에서 잡�
     keep.mockRestore();
   });
 });
+
+import reportSrc from '../screens/missionreport.tsx?raw';
+describe('납품 14 · MS53 예행 · 실제 짝: 06:00 전 실행은 전날 근무 날 예행에서 찾음', () => {
+  it('보고서는 실행 날과 그 전날의 예행 보고서 · 일정을 함께 읽는다', () => {
+    expect(reportSrc).toContain("const days = [day, localDay(Date.parse(r!.started_at) - 864e5)]");
+    expect(reportSrc).toContain('findReports(d, (q) => api.missionReports(q, cancel))');
+  });
+});
