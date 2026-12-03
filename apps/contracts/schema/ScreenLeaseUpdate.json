@@ -12,7 +12,8 @@
             "same_user_handover",
             "lease_period_end",
             "scheduled_run_soon",
-            "scheduled_run"
+            "scheduled_run",
+            "voice_takeover"
           ],
           "type": "string"
         },

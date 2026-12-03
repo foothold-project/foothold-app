@@ -11,8 +11,10 @@
   서버는 로봇에 보내지 않고 lease 를 만들지 않는다. 쥔 화면이 없으면 no_lease (VOICE-ONB-WEB-NOTE.md).
 이름 판정은 에이전트와 같은 함수 (apps/agent/foothold_agent/voice/wake.py, 표준 라이브러리만) 를 쓴다.
 """
+import asyncio
 import os
-from uuid import UUID
+from types import SimpleNamespace
+from uuid import UUID, uuid4
 
 from fastapi import Request
 from pydantic import ValidationError
@@ -89,7 +91,7 @@ def install(app, realtime, api_error, stop_records):
             msg = C.AgentVoiceCommand.model_validate_json(raw)
         except ValidationError:
             raise api_error(400, 'VOICE_COMMAND_INVALID', '알 수 없는 음성 명령입니다.')
-        return forward(realtime, robot_id, msg).model_dump(mode='json')
+        return (await obey(realtime, robot_id, msg)).model_dump(mode='json')
 
 
 COMMAND_BYTES = 2048
@@ -109,3 +111,113 @@ def forward(realtime, robot_id, msg):
     delivered = realtime.put(peer, {'_notice': body, '_lease': str(holder.lease_id)})
     return C.AgentVoiceCommandResult(delivered=delivered, reason=None if delivered else 'no_lease')
 
+
+
+# ---------------------------------------------------------------- 음성 우선 (팀장 12/04 01:20 · 01:22, 범위 (B))
+# 리모컨 > 사람이 누른 STOP > 음성 > 앱 단추 · 임무 · 정책. 자세 명령 (일어나 · 앉아 · 엎드려) 은 서버 음성 주인 (화면 없는
+# USER actor) 이 조종권을 잠깐 쥐고, 시스템 잠금 (BOOT · 끊김 · 서버 회수) 이면 풀고, 자세 틀 하나를 보낸 뒤 원래 주인에게
+# 돌려준다 (없었으면 비움). 걷기 · 돌기는 지금 길 (조종권 쥔 화면) 그대로, 시스템 잠금이면 그 화면 lease 로 먼저 풀기만.
+# 사람 STOP 잠금 · 리모컨 사용 중에는 아무것도 바꾸지 않고 까닭만 돌려준다 (에이전트가 말함). 정지는 이 길이 아님 (늘 먹음).
+# 전체 VOICE 주인 (계약 holder_type VOICE · 걷기도 서버가) 은 납품 뒤 일.
+VOICE_POSTURE = {'stand': 'stand_up', 'sit': 'stand_down', 'lie_down': 'stand_down'}
+GRANT_WAIT_S = 3.0     # 넘김 (0 확인) · tick 의 잠긴 로봇 넘김 (2 s) 을 기다리는 한도
+UNLOCK_WAIT_S = 2.0    # 풀기 뒤 에이전트가 latched False 를 알리기까지
+POSTURE_WAIT_S = 12.0  # 자세 끝 (SUCCEEDED · REJECTED · FAILED) 을 기다린 뒤 조종권을 돌려준다 (심장 박동 만료 15 s 전)
+POLL_S = 0.05
+
+
+def voice_actor(rid):
+    from .leases import Actor
+    from uuid import NAMESPACE_URL, uuid5
+    # 사람 id 칸 (stop by_user_id · 감사) 이 UUID 라 로봇마다 고정 UUID (에이전트 음성 기기 id 와 같은 꼴)
+    return Actor(user=str(uuid5(NAMESPACE_URL, 'fh-robot-voice:' + rid)), session=f'voice:{rid}', connection=f'voice:{rid}', display_name='음성', role='OPERATOR')
+
+
+def human_stop(realtime, rid):
+    """사람이 누른 STOP 잠금 (시스템 잠금과 가름): 서버가 받은 사람 STOP 뒤 아직 안 풀림, 또는 에이전트 잠금 원인 이름."""
+    peer = realtime.agents.get(rid)
+    return bool(realtime.arbiter.robot(rid).user_stop or (peer is not None and peer.state.get('latch_cause') == 'user_stop'))
+
+
+async def wait_for(test, limit):
+    loop = asyncio.get_running_loop()
+    end = loop.time() + limit
+    while not test():
+        if loop.time() >= end:
+            return False
+        await asyncio.sleep(POLL_S)
+    return True
+
+
+async def obey(realtime, robot_id, msg):
+    rid = str(robot_id)
+    peer = realtime.agents.get(rid)
+    if peer is None or peer.closing:
+        return forward(realtime, robot_id, msg)
+    if peer.state.get('remote_held') is True:
+        return C.AgentVoiceCommandResult(delivered=False, reason='remote_active')
+    latched = peer.state.get('latched') is not False
+    if latched and human_stop(realtime, rid):
+        return C.AgentVoiceCommandResult(delivered=False, reason='latched')
+    r = realtime.arbiter.robot(rid)
+    holder = r.holder if r.holder and r.holder.actor and r.holder.holder_type == 'USER' else None
+    if msg.command in VOICE_POSTURE and (latched or holder is None):
+        return await posture(realtime, rid, peer, msg, holder.actor if holder else None)
+    if latched and holder is not None and not r.transfer:
+        # 걷기 · 돌기: 조종권 쥔 화면이 움직이므로 시스템 잠금만 그 lease 로 먼저 푼다 (다음 명령이 막히지 않게)
+        try:
+            realtime.apply(realtime.arbiter.unlock(rid, holder.actor, holder.lease_id, r.stop_gen))
+        except Exception:
+            pass
+    return forward(realtime, robot_id, msg)
+
+
+async def posture(realtime, rid, peer, msg, previous):
+    from .leases import LeaseError
+    arbiter, voice = realtime.arbiter, voice_actor(rid)
+    r = arbiter.robot(rid)
+    if r.transfer or (r.holder and r.holder.holder_type == 'RUN'):
+        return C.AgentVoiceCommandResult(delivered=False, reason='refused')  # 넘김 중 · 임무 몫은 이번 범위 밖
+    if not (r.holder and r.holder.actor == voice):
+        realtime.apply(arbiter.begin(rid, voice, cause='lease_transfer', notice='voice_takeover' if previous else None))
+    if not await wait_for(lambda: r.holder is not None and r.holder.actor == voice, GRANT_WAIT_S):
+        return C.AgentVoiceCommandResult(delivered=False, reason='refused')
+    lease_id = r.holder.lease_id
+    try:
+        if peer.state.get('latched') is not False:
+            if human_stop(realtime, rid):  # 그새 사람이 STOP
+                raise LeaseError('LATCHED', '')
+            realtime.apply(arbiter.unlock(rid, voice, lease_id, r.stop_gen))
+            if not await wait_for(lambda: peer.state.get('latched') is False, UNLOCK_WAIT_S):
+                raise LeaseError('UNLOCK_TIMEOUT', '')
+        request_id = 'voice-' + uuid4().hex
+        realtime.send_posture(rid, voice, SimpleNamespace(id=request_id, lease_id=lease_id, action=VOICE_POSTURE[msg.command]))
+    except LeaseError:
+        give_back(realtime, rid, voice, previous)
+        return C.AgentVoiceCommandResult(delivered=False, reason='latched' if human_stop(realtime, rid) else 'refused')
+    realtime.voice_tasks = getattr(realtime, 'voice_tasks', set())
+    task = asyncio.get_running_loop().create_task(finish(realtime, rid, peer, voice, previous, request_id))
+    realtime.voice_tasks.add(task)
+    task.add_done_callback(realtime.voice_tasks.discard)
+    return C.AgentVoiceCommandResult(delivered=True, reason='voice')
+
+
+async def finish(realtime, rid, peer, voice, previous, request_id):
+    def done():
+        result = peer.state.get('posture_result') or {}
+        return result.get('request_id') == request_id and result.get('status') != 'RUNNING'
+    await wait_for(done, POSTURE_WAIT_S)
+    give_back(realtime, rid, voice, previous)
+
+
+def give_back(realtime, rid, voice, previous):
+    """음성 주인이 아직 쥐었을 때만: 원래 화면이 아직 붙어 있으면 그 사람에게 (평소 넘김 · 잠그지 않음), 아니면 비운다."""
+    arbiter = realtime.arbiter
+    r = arbiter.robot(rid)
+    if not (r.holder and r.holder.actor == voice) or r.transfer:
+        return
+    back = previous if previous is not None and previous.connection in realtime.screens else None
+    if back is not None:
+        realtime.apply(arbiter.begin(rid, back, cause='lease_transfer'))
+    else:
+        realtime.apply(arbiter.revoke(rid, voice, cause='lease_release'))
