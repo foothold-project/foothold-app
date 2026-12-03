@@ -79,8 +79,9 @@ def _ssid(value):
 
 
 def _psk(value):
-    # WPA2-PSK: 8..63 printable ASCII, or 64 hex digits.
-    if not isinstance(value, str) or not (HEX_PSK.fullmatch(value) or 8 <= len(value) <= 63
+    # WPA2-PSK: 8..63 printable ASCII, or 64 hex digits. '' = open network (the phone listed it as 열림 · FIX-LIST 0131 12);
+    # nmcli asks no password for an open network, so the empty stdin line is never read.
+    if not isinstance(value, str) or not (value == '' or HEX_PSK.fullmatch(value) or 8 <= len(value) <= 63
                                           and all(32 <= ord(c) < 127 for c in value)):
         raise ValueError('invalid Wi-Fi password')
     return value

@@ -46,6 +46,12 @@ def test_bad_qr_refused(text):
         assert text[len('foothold-setup:'):] not in str(error.value) and text not in str(error.value)
 
 
+def test_open_network_empty_psk():
+    # 폰이 「열림」 으로 찾은 망: 비밀번호 칸이 빈 QR 도 읽고 만든다(FIX-LIST 0131 12)
+    assert parse_setup_qr(qr(psk='')).psk == ''
+    assert parse_setup_qr(build_setup_qr(SETUP, server='https://app.example.invalid', psk='')).psk == ''
+
+
 def test_build_refuses_bad_psk():
     with pytest.raises(ValueError):
         build_setup_qr(SETUP, server='https://app.example.invalid', psk='1234567')
