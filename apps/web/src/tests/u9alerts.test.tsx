@@ -480,10 +480,10 @@ describe('시뮬 추가 환경(W101 · 빈 공간 · 장애물 = 서버 세계 e
     await go();
     expect(start.mock.calls[0][0]).toEqual({ world_id: 'w1', robot_id: 's1', auto_name: true });
   });
-  it('환경 칸: env empty · obstacles 세계가 있으면 켜짐 · 고르면 그 world_id · 지도 고르기에는 site 세계만', async () => {
-    const start = vi.spyOn(api, 'simStart').mockResolvedValue({ robot_id: 's1', world_id: 'sim-obstacles' } as never);
+  it('환경 칸: env empty · 장애물 경기장(obstacle_arena) 세계가 있으면 켜짐 (팀장 12/04 00:23) · 고르면 그 world_id · 지도 고르기에는 site 세계만', async () => {
+    const start = vi.spyOn(api, 'simStart').mockResolvedValue({ robot_id: 's1', world_id: 'obstacle_arena' } as never);
     await openSim({ worlds: [{ id: 'w1', name: '시험 지도', spawn_floor_ids: [] }, { id: 'w2', name: '공장', spawn_floor_ids: [], env: 'site' },
-      { id: 'sim-empty', name: '빈 공간', spawn_floor_ids: [], env: 'empty' }, { id: 'sim-obstacles', name: '장애물', spawn_floor_ids: [], env: 'obstacles' }], slots: ['s1'] });
+      { id: 'sim-empty', name: '빈 공간', spawn_floor_ids: [], env: 'empty' }, { id: 'obstacle_arena', name: '장애물 경기장', spawn_floor_ids: [], env: 'obstacles' }], slots: ['s1'] });
     expect(worldEnv({ id: 'x', name: 'x', description: '' })).toBe('site');
     expect([...document.querySelectorAll<HTMLButtonElement>('[data-sim-env-chip]')].map((b) => b.disabled)).toEqual([false, false]);
     expect($('[data-sim-env-why]', document)).toBeNull();
@@ -493,7 +493,13 @@ describe('시뮬 추가 환경(W101 · 빈 공간 · 장애물 = 서버 세계 e
     expect($('[data-sim-env-chip="obstacles"]', document)!.getAttribute('aria-pressed')).toBe('true');
     expect($('[data-sim-env-map="obstacles"]', document)).not.toBeNull();   // 환경 칩을 골라도 지도 칸 자리 그대로 · 그 환경 카드 하나(팀장 12/03 12:07)
     await go();
-    expect(start.mock.calls[0][0]).toEqual({ world_id: 'sim-obstacles', robot_id: 's1', auto_name: true });
+    expect(start.mock.calls[0][0]).toEqual({ world_id: 'obstacle_arena', robot_id: 's1', auto_name: true });
+  });
+  it('장애물 칩: 옛 sim-obstacles 세계만 있으면 꺼짐 · 까닭 한 줄 (팀장 12/04 00:23 「예전 지도는 휴지통」)', async () => {
+    await openSim({ worlds: [{ id: 'w1', name: '시험 지도', spawn_floor_ids: [] }, { id: 'sim-empty', name: '빈 공간', spawn_floor_ids: [], env: 'empty' },
+      { id: 'sim-obstacles', name: '장애물', spawn_floor_ids: [], env: 'obstacles' }], slots: ['s1'] });
+    expect([...document.querySelectorAll<HTMLButtonElement>('[data-sim-env-chip]')].map((b) => [b.dataset.simEnvChip, b.disabled])).toEqual([['empty', false], ['obstacles', true]]);
+    expect([...document.querySelectorAll<HTMLElement>('[data-sim-env-why]')].map((x) => x.textContent)).toEqual(['장애물 환경은 아직 제공되지 않습니다.']);
   });
   it('한 환경만 서버에 있으면 그 칩만 켜짐 · 까닭 한 줄', async () => {
     await openSim({ worlds: [{ id: 'w1', name: '시험 지도', spawn_floor_ids: [] }, { id: 'sim-empty', name: '빈 공간', spawn_floor_ids: [], env: 'empty' }], slots: ['s1'] });
