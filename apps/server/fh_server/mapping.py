@@ -124,6 +124,11 @@ class Mapping:
     def __init__(self, realtime, fail):
         self.realtime, self.fail = realtime, fail
 
+    def scanning(self, robot_id):
+        """start 를 보낸 뒤 save · cancel 전 (잠시 멈춤 포함). 이 동안 화면 걸음 바꾸기는 에이전트로 가지 않는다.
+        서버 메모리 값이라 서버가 다시 켜지면 비고, 그때는 에이전트의 같은 막음 (go2_direct/server.py) 이 남는다."""
+        return str(robot_id) in getattr(self, 'scans', {})
+
     def connected(self, robot_id):
         peer = self.realtime.agents.get(str(robot_id))
         return bool(peer is not None and not peer.closing and not peer.simulation
@@ -175,7 +180,15 @@ class Mapping:
         extra = dict(source=row.progress['source'], pipeline='point_lio+glim',
             final_source=row.progress['final_source'], command_id=command_id or row.progress['command_id'],
             requested_at=row.progress['times']['server_received_at'], revision=row.progress['revision']) if builtin(row) else {}
+        if op == 'start' and builtin(row):
+            # mai 12/01 03:06: 스캔은 Classic 으로. 에이전트가 바꾼 뒤 지도 길을 켠다 (조종권 무관). 옛 legacy 프레임은 그대로 넷.
+            extra['gait'] = 'classic'
         body = C.AgentMappingCommand(op=op, session_id=row.id, floor_id=row.floor_id, **extra).model_dump(mode='json')
+        self.scans = getattr(self, 'scans', {})
+        if op in ('start', 'pause', 'resume'):
+            self.scans[rid] = str(row.id)
+        elif self.scans.get(rid) == str(row.id):
+            del self.scans[rid]
         # Preserve start→save ordering if both are queued before the first send.
         # A new session invalidates all older commands; cancel invalidates this session.
         if op == 'start':
@@ -334,6 +347,13 @@ class Mapping:
                     times['last_data_at'] = received
                 row.progress = {**previous, **supplied, 'source': source, 'times': times}
                 row.status = msg.status
+                if (msg.status == 'FAILED' and msg.error_code in ('SCAN_LATCHED', 'SCAN_GAIT_FAILED') and not save_requested
+                        and previous.get('phase') == 'START_REQUESTED'):
+                    # mai 12/01 03:19 · 03:26: Classic 을 못 바꿔 (잠금 · 그 밖) 에이전트가 녹화 없이 거절했다. 시작 안 된 세션으로
+                    # 닫아 다시 누를 수 있게 한다 (progress 응답 status CANCELLED 로 에이전트도 끝낸다).
+                    row.status = 'CANCELLED'
+                    if getattr(self, 'scans', {}).get(rid) == str(row.id):
+                        del self.scans[rid]
                 db.commit()
                 return
             if row.status in PERSISTED:
