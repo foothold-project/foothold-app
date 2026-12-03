@@ -844,10 +844,87 @@ def test_false_ack_echo_cleared_when_speaker_thread_finishes_late():
         r._mark_now = lambda: (1,)
         r._watch = lambda **kwargs: None
         quick_done = r._quick_done
-        r._quick_done = lambda a: (quick_done(a), done.set())
+        r._quick_done = lambda a, ok=True: (quick_done(a, ok), done.set())
         r.feed(b'first')
         assert r.flow.until is None and r.echo_until == 0.0   # 아직 「네」 를 내는 중
         gate.set()
         assert done.wait(2)
         r.speaker.close()
     assert r.echo_until == 0.0
+
+
+
+class _HookDecoder(_Decoder):
+    """30 초 판정 도중 hook 을 부른다 (그사이 다른 알림이 끝나는 순서 재현)."""
+    def __init__(self, texts, quick, hook):
+        super().__init__(texts, quick)
+        self.hook = hook
+
+    def __call__(self, audio):
+        self.hook()
+        return next(self.texts)
+
+
+@pytest.mark.parametrize('quick', ['헤이 풋홀드', None])
+def test_false_ack_keeps_other_cue_echo(quick):
+    cue_last = True
+    # Codex 7 차: 헛 「네」 를 무효로 할 때 그 「네」 구간만 되돌린다. 다른 알림의 메아리 보호는 빠른 응답 유무와 관계없이 남는다
+    clock = [100.]
+    box = {}
+
+    def hook():   # 30 초 판정 동안 독립 알림이 끝난다 (판정 시작이 한 번뿐일 때만)
+        if cue_last and not box.get('done'):
+            box['done'] = True
+            clock[0] = 100.5
+            box['r']._play(b'cue')
+    d = _HookDecoder(['안녕하세요', '헤이 풋홀드 앞으로'], quick, hook)
+    with LoopThread() as loop:
+        r, heard, played = _false_ack_runner(loop, d, clock)
+        box['r'] = r
+        if not cue_last:          # 알림이 먼저 끝나고, 그 보호 안에서 헛 「네」 가 난다
+            r._play(b'cue')
+            clock[0] = 100.1
+        r.feed(b'first')
+        cue_end = 100.5 if cue_last else 100.0
+        assert abs(r.echo_until - (cue_end + .6)) < 1e-9, '알림 보호가 남는다'
+        clock[0] = cue_end + .3   # 알림 끝 0.3 초 뒤 이름 붙인 명령
+        r.feed(b'second')
+        if r.worker:
+            r.worker.join(2)
+    assert heard == [] and b'cue' in played
+
+
+
+
+@pytest.mark.parametrize('quick', ['헤이 풋홀드', None])
+def test_false_ack_keeps_cue_echo_on_speaker_thread(quick):
+    # 실기 스피커 실: 헛 「네」 가 나는 동안 30 초 판정 중에 독립 알림이 줄 뒤에 서서 끝난 뒤 무시 판정 → 알림 보호는 남는다
+    from types import SimpleNamespace
+    gate, both = threading.Event(), threading.Event()
+    clock = [100.]
+    ends = []
+    want = 2 if quick else 1
+
+    def play(pcm):
+        gate.wait(2)
+        clock[0] += .1
+        ends.append((pcm, clock[0]))
+    box = {}
+
+    def hook():   # 판정 도중: 알림을 줄에 넣고 소리를 풀어 둘 다 끝날 때까지 기다린다
+        box['r']._play(b'cue', done=lambda ok: len(ends) >= want and both.set())
+        gate.set()
+        assert both.wait(2)
+    d = _HookDecoder(['안녕하세요'], quick, hook)
+    with LoopThread() as loop:
+        io = SimpleNamespace(play=play, close=lambda: None, chunks=lambda: iter([b'a']))
+        flow = Flow(d, NAMES, now=lambda: clock[0])
+        r = box['r'] = Runner(io, flow, lambda _: None, SimpleNamespace(execute=None), loop, now=lambda: clock[0], speaker_thread=True)
+        r.segmenter = SimpleNamespace(speaking=False, feed=lambda _: [bytes(1920)])
+        r.replies = SimpleNamespace(pcm=lambda *names, **kwargs: names[0].encode())
+        r._mark_now = lambda: (1,)
+        r._watch = lambda **kwargs: None
+        r.feed(b'first')
+        r.speaker.close()
+    assert [p for p, _ in ends] == ([b'wake', b'cue'] if quick else [b'cue'])
+    assert abs(r.echo_until - (dict(ends)[b'cue'] + .6)) < 1e-9, '알림 보호가 지워졌다'
