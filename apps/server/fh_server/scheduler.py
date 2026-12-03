@@ -571,6 +571,11 @@ class Scheduler:
                                     kind=kind)
             del due[slot_id]
 
+    def owed_maintenance(self):
+        """{robot_id: slot_id} 쓰지 못해 들고 있는 점검 미룸 기록 (가용성이 점검 재개 대기로 본다)."""
+        return {rid: sid for sid, (rid, kind, _) in list(self.__dict__.get('deferred_due', {}).items())
+                if kind == 'MAINTENANCE'}
+
     async def retry_deferred(self, at):
         """지난 틱에 쓰지 못한 미룬 칸 기록을 다시 쓴다. 또 실패하면 기록하고 넘어가며, 아직 못 쓴 로봇 id 들을 낸다."""
         if not self.__dict__.get('deferred_due'):

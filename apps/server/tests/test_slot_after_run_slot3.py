@@ -206,3 +206,51 @@ def test_failed_maintenance_write_retried_on_the_finishing_tick_blocks_the_next_
         clock[0] += timedelta(seconds=1)
         tick(client, sched, a)
         assert state_of(client, rid, clock[0]) == 'MAINTENANCE' and not ons(a, mark)
+
+
+@pytest.mark.parametrize('fails', [2, 4])
+def test_unwritten_maintenance_record_still_reads_maintenance(demo, seeded, monkeypatch, fails):
+    """Codex SLOT 5 차: 점검 기록 다시 쓰기까지 실패해도 (fails: 앞에서부터 실패시키는 쓰기 수) 순찰 종료 틱부터 가용성은
+    MAINTENANCE (점검 재개 대기) 이고 점검 중 충전 ON 은 없다. 전에는 DB 의 뒤 충전 칸으로 CHARGING 이 나갔다."""
+    client, sched, clock = demo
+    patrol, where = patrol_running(client, sched, clock, seeded)
+    rid = str(seeded['robots']['mine'])
+    maint = add_slot(seeded, None, kind='MAINTENANCE', start=kst(3, 10, 5), minutes=1)
+    add_slot(seeded, None, kind='BATTERY_SWAP', start=kst(3, 10, 6), minutes=30)
+    with agent_ws(client, seeded, 'mine') as ws:
+        ws.send_json(hello())
+        a = Worker(ws, soc=70, floor=where)
+        run = start(client, sched, clock, a, seeded, patrol)
+        log, calls = shift.log, []
+
+        def flaky(*args, **kwargs):
+            if args[2] == 'SLOT_DEFERRED_BY_RUN':
+                calls.append(1)
+                if len(calls) <= fails:
+                    raise RuntimeError('event write failed')
+            return log(*args, **kwargs)
+
+        def tick_maybe_failing():
+            try:
+                tick(client, sched, a)
+            except RuntimeError:
+                pass
+        monkeypatch.setattr(shift, 'log', flaky)
+        clock[0] = kst(3, 10, 5, 59)
+        tick_maybe_failing()
+        mark = len(a.seen)
+        a.run = dict(run, status='COMPLETED', progress={'done': 3, 'total': 3})
+        a.state()
+        a.pump()
+        seen = []
+        for second in (1, 2, 3):
+            clock[0] = kst(3, 10, 6, second)
+            tick_maybe_failing()
+            seen.append(state_of(client, rid, clock[0]))
+        assert slot_row(seeded, patrol)['state'] == 'DONE'
+        assert seen == ['MAINTENANCE'] * 3, seen
+        assert not ons(a, mark)
+        assert len(events(seeded, 'SLOT_DEFERRED_BY_RUN')) == 1
+        clock[0] = row(sched, maint)[1] + timedelta(seconds=1)
+        tick(client, sched, a)
+        assert ons(a, mark) and state_of(client, rid, clock[0]) == 'CHARGING'

@@ -398,6 +398,38 @@ def install(app, DB, Identity, fail):
             select(Floor.id, Floor.name, Building.name).join(Building, (Building.id == Floor.building_id)
                 & (Building.org_id == Floor.org_id)).where(Floor.org_id == org_id, Floor.id.in_(floor_ids)))}
 
+    def waiting_maintenance(db, org_id, robots, running, start, end):
+        """{robot_id: (점검 칸, 다시 열면 끝날 시각)}: 실행 뒤로 미룬 점검인데 아직 다시 열지 못한 로봇 (Codex SLOT 5 차).
+
+        실행이 끝난 연결된 로봇에서 SLOT_DEFERRED_BY_RUN 사건은 있으나 칸을 아직 옮기지 않았거나 (다시 열기는 다음 틱),
+        사건 쓰기가 실패해 스케줄러가 쓸 차례로 들고 있는 점검 칸 (Scheduler.owed_maintenance). 그동안 DB 의 뒤 충전 칸으로
+        CHARGING 을 내지 않고 MAINTENANCE 로 낸다 (충전 ON 도 막혀 있다). 지금을 덮는 조회에만."""
+        sched = app.state.scheduler
+        at = sched.clock()
+        if not start - timedelta(seconds=5) <= at < end:
+            return {}
+        agents = app.state.realtime.agents
+        idle = {r.id for r in robots if r.id not in running and str(r.id) in agents and not agents[str(r.id)].closing}
+        if not idle:
+            return {}
+        owed = getattr(sched, 'owed_maintenance', lambda: {})()
+        wanted = {UUID(str(sid)): None for rid, sid in owed.items() if UUID(rid) in idle}
+        for event in db.scalars(select(Event).where(Event.org_id == org_id, Event.code == 'SLOT_DEFERRED_BY_RUN',
+                Event.robot_id.in_(idle), Event.at > at - timedelta(days=1))):
+            sid = (event.data or {}).get('slot_id')
+            if sid is not None:
+                wanted[UUID(sid)] = event.at
+        out = {}
+        if wanted:
+            for row in db.scalars(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id,
+                    ScheduleSlot.id.in_(list(wanted)), ScheduleSlot.kind == 'MAINTENANCE',
+                    ScheduleSlot.robot_id.in_(idle))):
+                noted = wanted[row.id]
+                if noted is not None and row.start_at > noted:
+                    continue  # 이미 다시 열었다: 칸 행이 그대로 보인다
+                out.setdefault(row.robot_id, (row, at + (row.end_at - row.start_at)))
+        return out
+
     @app.get('/api/v1/robots/availability', response_model=C.RobotAvailabilityList)
     def availability(auth: Identity, db: DB, start: Annotated[C.UTCDateTime, Query()],
                      end: Annotated[C.UTCDateTime, Query()]):
@@ -430,6 +462,11 @@ def install(app, DB, Identity, fail):
                         and covers(current[0]) and not covers(row)):
                     continue  # 지금 걸린 점검이 이어지는 충전보다 먼저 (다시 연 점검 뒤 충전, Codex SLOT 2 차 · 점검 우선)
                 busy[row.robot_id] = (row, names[row.id])
+            waiting = waiting_maintenance(db, user.org_id, robots, running, start, end)
+            for row, until in waiting.values():
+                busy[row.robot_id] = (row, '점검 재개 대기')
+        else:
+            waiting = {}
         places = floor_labels(db, user.org_id, {s.location.floor_id for s in summaries.values()
                                                 if s.location and s.location.floor_id})
         # Named zone the robot stands in (smallest area, then id; any type), else building · floor.
@@ -467,8 +504,10 @@ def install(app, DB, Identity, fail):
                 live_until = sched.live_charge_until(robot.id)
             if live_until and not charging:
                 state, slot, label = 'CHARGING', None, '충전 중'
+            if robot.id in waiting:
+                live_until = waiting[robot.id][1]  # 점검 재개 대기: 칸 끝 대신 지금부터 원래 길이
             items.append(C.RobotAvailability(robot_id=robot.id, robot_name=robot.name, state=state,
-                busy_until=slot.end_at if slot else live_until, busy_slot_id=slot.id if slot else None,
+                busy_until=live_until if robot.id in waiting else slot.end_at if slot else live_until, busy_slot_id=slot.id if slot else None,
                 busy_label=label, battery_pct=summary.battery.soc if summary.battery else None,
                 demo=summary.demo is True, sim=robot.simulation is True,
                 location_label=place(summary.location)))
