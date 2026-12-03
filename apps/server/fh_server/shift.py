@@ -559,6 +559,10 @@ def take_seat(factory, org_id, from_slot_id, to_robot_id, at, times):
             row.robot_id = dst.id
             if target is not None:
                 row.assignment_id = target.id
+            if row.kind == 'CONFIRMED' and owner is not None:
+                # 실행은 확정한 사람 이름으로 돈다: 받은 로봇 담당자로 (claim 과 같게). 그대로 두면 담당자가 다른 운영자일 때
+                # SKIPPED CONFIRMER_NOT_ALLOWED (격리 2 일 실측 12/04: 53 칸)
+                row.confirmed_by = owner.id
             moved.append(str(row.id))
         db.flush()
         db.add(render(db, Event(org_id=org_id, category='RUN', code='SHIFT_SEAT_TAKEN', severity='INFO',

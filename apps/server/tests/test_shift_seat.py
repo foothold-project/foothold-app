@@ -79,6 +79,10 @@ def test_low_battery_at_a_duty_patrol_hands_the_whole_seat(demo, seeded):
         assert not any(f.get('t') == 'run.start' for f in a.seen)
     assert groups(seeded)['mine'] == 'STANDBY' and groups(seeded)['theirs'] == 'ON_DUTY'
     assert owners(seeded, [charge, later]) == [seeded['robots']['theirs']] * 2  # 자리의 충전 · 다음 순찰도 따라감
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:   # 옮긴 순찰은 받은 로봇 담당자 이름으로 (CONFIRMER_NOT_ALLOWED 막기)
+        assert db.get(ScheduleSlot, later).confirmed_by == seeded['users']['two']
+    engine.dispose()
     [(_, robot, data, message)] = events(seeded, 'SHIFT_SEAT_TAKEN')
     assert robot == seeded['robots']['theirs'] and data['moved'] == [str(charge), str(later)] and data['kept'] == []
     assert '근무조 자리를 이어 받았습니다' in message
