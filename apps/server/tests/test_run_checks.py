@@ -1,0 +1,59 @@
+"""모의 실행 보고서 점검 값 (RunHistory.checks · run_checks.py · 팀장 12/03 18:28)."""
+from datetime import timedelta
+from uuid import UUID, uuid4
+
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
+
+from apps.server.fh_server.models import Run
+from apps.server.fh_server.run_checks import blocked, nearest, samples
+from .test_maps import P, auth, maps  # noqa: F401
+from .test_runs import scenario, save, update  # noqa: F401
+from .test_photos import start
+
+
+def test_nearest_and_blocked_grid():
+    track = samples([{'at': '2026-12-03T09:00:00+00:00', 'x': 1, 'y': 2, 'map_version_id': 'm'},
+                     {'at': '2026-12-03T09:00:02+00:00', 'x': 3, 'y': 2, 'map_version_id': 'm'}, {'x': 'bad'}])
+    assert [p[1] for p in track] == [1., 3.]
+    times = [p[0] for p in track]
+    assert nearest(track, times, times[0] + .4)[1] == 1. and nearest(track, times, times[0] + 1.5)[1] == 3.
+    assert nearest(track, times, times[1] + 1.5) is None
+    # 2 x 2 map, 1 m cells, origin 0: image row 0 = top. Bottom-left free (254), top-right occupied (0).
+    g = (2, 2, bytes([254, 0, 254, 254]), 0, .196, (0., 0., 0.), 1.)
+    assert not blocked(g, .5, .5) and blocked(g, 1.5, 1.5) and blocked(g, -1, 0)
+
+
+def test_history_checks_overlap_contact_dup_and_falls(scenario):
+    s = scenario; http = s['client']; headers = auth(http)
+    start(s)
+    assert save(s, update(s, seq=3, status='CANCELED'))['t'] == 'run.recorded'
+    rid = UUID(s['started']['run_id'])
+    engine = create_engine(s['seeded']['urls']['migrate'])
+    with Session(engine) as db:
+        run = db.get(Run, rid)
+        mv = s['started']['map_version_id']
+        t0 = run.started_at
+        point = lambda dt, x: {'at': (t0 + timedelta(seconds=dt)).isoformat(), 'x': x, 'y': 0., 'map_version_id': mv}
+        run.path_actual = [point(0, 0.), point(1, 1.), point(2, 2.)]
+        run.ended_at = t0 + timedelta(seconds=3)
+        db.flush()
+        other = uuid4()
+        # Another robot's run at the same time passing 0.3 m away at t=1.
+        cols = [c[0] for c in db.execute(text("SELECT column_name FROM information_schema.columns WHERE table_name='runs'"))]
+        keep = [c for c in cols if c not in ('id', 'robot_id', 'path_actual', 'assignment_id')]
+        db.execute(text(f"INSERT INTO runs (id, robot_id, path_actual, assignment_id, {', '.join(keep)}) "
+                        f"SELECT :id, :robot, CAST(:path AS jsonb), NULL, {', '.join(keep)} FROM runs WHERE id = :rid"),
+                   {'id': other, 'robot': s['seeded']['robots']['theirs'], 'rid': rid,
+                    'path': __import__('json').dumps([point(1, 1.3), point(2, 9.)])})
+        db.execute(text("INSERT INTO events (org_id, at, category, code, severity, message, robot_id, data) "
+                        "VALUES (:org, :at, 'SAFETY', 'ROBOT_FALL_OBSERVED', 'ERROR', 'fall', :robot, '{}'::jsonb)"),
+                   {'org': s['seeded']['org'], 'at': t0 + timedelta(seconds=1), 'robot': s['seeded']['robots']['mine']})
+        db.commit()
+    engine.dispose()
+    body = http.get(P + f'/runs/{rid}/history', headers=headers).json()
+    c = body['checks']
+    assert c['path_samples'] == 3 and c['peers_checked'] == 1
+    assert c['closest_m'] == 0.3 and c['closest_robot'] == 'theirs' and c['overlaps'] == 1 and c['contacts'] == 1
+    assert c['falls'] == 1 and c['dup_last_ended_at'] is None and c['dup_inspect_min'] == 240
+    assert c['wall_hits'] is None or isinstance(c['wall_hits'], int)

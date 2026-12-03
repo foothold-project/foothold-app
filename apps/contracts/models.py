@@ -5410,7 +5410,31 @@ class TrashList(Contract):
     items: list[TrashItem]
 
 
+class RunChecks(Contract):
+    """끝난 실행의 모의 실행 점검 (u6_7 · 팀장 12/03 18:28 「끝났는데 값이 없으면 계산이 안 붙은 것」).
+    서버가 runs.path_actual (시각 붙은 자취) · 승인 지도 막힌 칸 · 넘어짐 사건 · 중복 기준으로 읽을 때 계산한다.
+    겹침 = 같은 층 같은 시간대 다른 실행과 같은 순간 overlap_m 안 (tools/sim_daily_history SIM_ROUTE_CONFLICT 와 같은 규칙).
+    충돌 = 같은 순간 몸 중심이 contact_m 안 (로봇) · 자취 점이 지도 막힌 칸 (벽 · 배관). wall_hits null = 지도를 못 읽음.
+    중복 = 같은 시나리오 · 시뮬 여부가 같은 COMPLETED 실행이 이 실행 시작 전 dup_inspect_min 분 안에 끝났으면 그 끝 시각.
+    물리 = 실행 시간 안 그 로봇의 ROBOT_FALL_OBSERVED 수 (+ ROBOT_FALLEN 실패). 미끄러짐 · 헛디딤은 재는 장치가 없다."""
+    path_samples: int = Field(ge=0)
+    peers_checked: int = Field(ge=0)
+    overlap_m: float
+    contact_m: float
+    closest_m: float | None
+    closest_robot: str | None
+    closest_at: UTCDateTime | None
+    overlaps: int = Field(ge=0)
+    contacts: int = Field(ge=0)
+    wall_hits: int | None
+    dup_inspect_min: int
+    dup_last_ended_at: UTCDateTime | None
+    falls: int = Field(ge=0)
+
+
 class RunHistory(Contract):
+    # 끝난 실행만 (ended_at 있음). 진행 중이면 빠진다.
+    checks: RunChecks = omitted(exclude_if=lambda value: value is None)
     id: UUID
     scenario_version_id: UUID | None
     floor_id: UUID | None
