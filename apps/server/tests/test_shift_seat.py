@@ -23,13 +23,19 @@ def seat_slots(seeded, good, robot, rows):
     engine = create_engine(seeded['urls']['migrate'])
     with DBSession(engine) as db:
         version = db.get(Assignment, UUID(good['assignment_id'])).scenario_version_id
-        db.add(Assignment(org_id=seeded['org'], scenario_version_id=version, robot_id=seeded['robots']['theirs'],
-                          status='ACTIVE', memo='', created_by=seeded['users']['admin']))
+        theirs = db.scalar(select(Assignment).where(Assignment.robot_id == seeded['robots']['theirs'],
+                                                    Assignment.scenario_version_id == version))
+        if theirs is None:
+            theirs = Assignment(org_id=seeded['org'], scenario_version_id=version, robot_id=seeded['robots']['theirs'],
+                                status='ACTIVE', memo='', created_by=seeded['users']['admin'])
+            db.add(theirs)
+            db.flush()
+        assignment = theirs.id if robot == 'theirs' else UUID(good['assignment_id'])
         made = []
         for kind, hh, mm, minutes in rows:
             start = kst(3, hh, mm)
             extra = dict(scenario_id=UUID(good['scenario_id']), scenario_version=1,
-                         assignment_id=UUID(good['assignment_id']), duty=True) if kind == 'CONFIRMED' else {}
+                         assignment_id=assignment, duty=True) if kind == 'CONFIRMED' else {}
             row = ScheduleSlot(org_id=seeded['org'], robot_id=seeded['robots'][robot], kind=kind, start_at=start,
                                end_at=start + timedelta(minutes=minutes), memo=f'duty30 {kind} {hh}:{mm:02}',
                                created_by=seeded['users']['admin'], confirmed_by=seeded['users']['admin'], **extra)
@@ -230,3 +236,38 @@ def test_a_receiver_that_can_finish_beats_a_spare_that_cannot(demo, seeded, monk
         assert slot_row(seeded, sub)['state'] == 'STARTED'
     [(_, _, data, _)] = events(seeded, 'SHIFT_SUBSTITUTED')
     assert data['reason'] == 'MISSION_FAILED' and data['action'] == 'third'
+
+
+def test_a_charge_slot_across_the_change_keeps_the_outgoing_robot_until_it_ends(demo, seeded):
+    """교대 자리 넘기기 (shift.seat_holds · release_seats, 조정 12/04 04:51): 19:00 에 걸친 자리 충전 칸을 가진 나가는 주간 로봇은
+    그 칸이 끝날 때 (19:48) 까지 근무조, 들어오는 야간 로봇은 그때까지 대기였다가 바로 자기 첫 순찰부터 근무조로."""
+    client, sched, clock = demo
+    set_robots(seeded, mine=dict(simulation=True, demo=True, shift_crew='DAY', shift_group='ON_DUTY'),
+               theirs=dict(simulation=True, demo=True, shift_crew='NIGHT', shift_group='STANDBY'))
+    good = synthetic_assignment(seeded)
+    patrol, charge = seat_slots(seeded, good, 'mine', [('CONFIRMED', 18, 12, 48), ('BATTERY_SWAP', 19, 0, 48)])
+    [night] = seat_slots(seeded, good, 'theirs', [('CONFIRMED', 19, 48, 48)])
+    where = (good['floor_id'], good['map_version_id'])
+    clock[0] = kst(3, 18, 58)
+    with agent_ws(client, seeded, 'mine') as wa, agent_ws(client, seeded, 'theirs') as wb:
+        wa.send_json(hello()); wb.send_json(hello())
+        a, b = Worker(wa, soc=60.0, floor=where), Worker(wb, soc=95.0, floor=where)
+        tick(client, sched, a, b, n=2)
+        clock[0] = kst(3, 19, 0, 1)
+        tick(client, sched, a, b, n=2)
+        assert groups(seeded) == {**groups(seeded), 'mine': 'ON_DUTY', 'theirs': 'STANDBY'}  # 교대 뒤에도 충전 칸 동안
+        [(_, _, changed, _)] = [e for e in events(seeded, 'SHIFT_CHANGED') if e[2]['crew'] == 'NIGHT']
+        assert [(h['action'], h['to'], h['slot_id']) for h in changed['held']] == [('mine', 'theirs', str(charge))]
+        clock[0] = kst(3, 19, 30)
+        tick(client, sched, a, b, n=2)
+        assert groups(seeded)['mine'] == 'ON_DUTY'
+        clock[0] = kst(3, 19, 48, 1)
+        for _ in range(40):
+            tick(client, sched, a, b)
+            if started(seeded, night):
+                break
+        assert groups(seeded)['mine'] == 'STANDBY' and groups(seeded)['theirs'] == 'ON_DUTY'
+        assert slot_row(seeded, night)['state'] == 'STARTED'
+    [(_, robot, data, message)] = events(seeded, 'SHIFT_SEAT_TAKEN')
+    assert robot == seeded['robots']['theirs'] and data['reason'] == '교대 자리 넘기기' and data['action'] == 'mine'
+    assert '근무조 자리를 이어 받았습니다' in message

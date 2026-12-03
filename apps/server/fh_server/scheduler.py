@@ -392,6 +392,15 @@ class Scheduler:
         held = {rid for rid, until in (await asyncio.to_thread(charging, self.factory, self.org_id, at)).items()
                 if until is not None and self.charge_off(rid)} | set(self.charge_end_wanted)
         await self.end_charges(held, at)
+        if self.settings.shift_change_times:
+            # 교대 자리 넘기기 (shift.seat_holds): 나가는 로봇의 충전 · 점검 칸이 끝나면 들어오는 로봇이 근무조로. 그 로봇의
+            # 첫 순찰을 이번 틱 claim_due 가 근무조 칸으로 잡도록 먼저.
+            if 'seat_holds' not in self.__dict__:
+                self.seat_holds = await asyncio.to_thread(shift.pending_holds, self.factory, self.org_id, at,
+                                                          self.settings.shift_change_times)
+            if self.seat_holds:
+                done = await asyncio.to_thread(shift.release_seats, self.factory, self.org_id, at, self.seat_holds)
+                self.seat_holds = [h for h in self.seat_holds if h['slot_id'] not in done]
         charging_skips = []
         claimed = await asyncio.to_thread(claim_due, self.factory, self.org_id, at, real_enabled=self.real_enabled,
                                           hold=hold, skipped=charging_skips, user_holds=self.charge_off,
