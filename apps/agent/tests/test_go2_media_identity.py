@@ -410,24 +410,42 @@ def test_approved_camera_stall_builds_a_new_video_client_and_is_bounded(monkeypa
         source.close()
 
 
-def test_camera_reopens_stop_at_the_bound_when_every_new_client_is_also_stuck(monkeypatch, caplog):
-    """Codex 5 차 2: 영구 막힘이면 재열기마다 닫을 수 없는 SDK 객체 · 막힌 호출이 쌓였다. 상한에서 멈춘다."""
+def test_camera_stays_within_the_client_bound_and_keeps_retrying_until_a_stuck_call_returns(monkeypatch, caplog):
+    """Codex 5 차 2 · 6 차 1: 영구 막힘이면 SDK 객체가 쌓였고 (5 차), 상한 네 번을 다 쓴 뒤에는 오래 기다려도
+    다시 열지 않았다 (6 차). 객체는 상한까지만 만들고, 막혔던 호출이 돌아오면 그 객체로 회복한다."""
     import foothold_agent.go2_direct.media as media
     monkeypatch.setattr(media, 'MEDIA_IDLE_S', .1, raising=False)
-    monkeypatch.setattr(media, 'MEDIA_IDLE_MAX_S', .1, raising=False)
-    release, clients = threading.Event(), []
+    monkeypatch.setattr(media, 'MEDIA_IDLE_MAX_S', .2, raising=False)
+    clients, seen = [], []
     def factory(env, channel, serial):
-        clients.append(NS(GetImageSample=lambda: (release.wait(), (0, b''))[1]))
+        release = threading.Event()
+        def sample():
+            if not release.is_set():
+                release.wait()                                      # 만든 객체마다 막힘 (풀릴 때까지)
+            return 0, b'jpeg'
+        clients.append(NS(GetImageSample=sample, release=release))
         return clients[-1]
     source = Source(NS(robot='r', approval=NS(robot_serial='fake')), {}, NS(), factory=factory,
-                    include_depth=False, recorder=NS(lidar=lambda raw: None, rgb=lambda data: None))
+                    include_depth=False, recorder=NS(lidar=lambda raw: None, rgb=lambda data: None),
+                    authorize=lambda *a: None)
+    source.convert_camera = lambda received, data, record: seen.append(received)
     current = getattr(source, 'camera_current', lambda generation: (lambda: True))
     for target, args in ((source.observe, ('rgb', source.camera, current(0))), (getattr(source, 'watch_camera', lambda: None), ())):
         threading.Thread(target=target, args=args, daemon=True).start()
+    limit = getattr(media, 'CAMERA_REOPEN_MAX', 4)
     try:
-        time.sleep(media.CAMERA_REOPEN_MAX*1.2 + 4) if hasattr(media, 'CAMERA_REOPEN_MAX') else time.sleep(8)
-        assert len(clients) <= getattr(media, 'CAMERA_REOPEN_MAX', 0)+1
-        assert 'GO2_MEDIA reopen_limit channel=rgb' in caplog.text
+        end = time.monotonic()+12
+        while time.monotonic() < end and len(clients) <= limit and 'reopen_wait' not in caplog.text and 'reopen_limit' not in caplog.text:
+            time.sleep(.05)
+        time.sleep(2.5)                                             # 다 쓴 뒤에도 더 만들지 않는다
+        assert len(clients) <= limit, f'{len(clients)} VideoClient'
+        clients[0].release.set()                                    # 첫 객체의 막힌 호출이 돌아옴
+        end = time.monotonic()+6
+        while time.monotonic() < end and not seen:
+            time.sleep(.05)
+        assert seen, 'camera never retried after the bound'
+        assert len(clients) <= limit
     finally:
-        release.set()
+        for client in clients:
+            client.release.set()
         source.close()

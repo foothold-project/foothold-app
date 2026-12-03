@@ -506,3 +506,39 @@ def test_factory_standing_without_deskew_still_sends_posed_odom_frames(pose_sour
     assert 'sent_lidar_link' not in line and 'sent_deskew' not in line
     uplink.report()
     assert caplog.records[-1].getMessage() == 'GO2_MEDIA_WS results={}'   # 30 초마다 비움
+
+
+@pytest.mark.parametrize('odom_first', [True, False])
+def test_cloud_and_odom_clocks_going_back_together_keep_only_the_true_wall(odom_first):
+    """Codex 6 차 2: 순정 odom 과 원시 판 stamp 가 함께 10 초 -> 1 초로 돌아가자 새 odom (x=6) 이 거절되고,
+    IMU 대체가 옛 자리 x=5 로 옮겨 벽 x=8 옆에 x=7 칸을 같은 epoch 로 남겼다."""
+    clock = NS(t=0.)
+    source = source_at(clock)
+    xs = recording(source)
+    epochs = set()
+    def odom_at(x, sec, nanosec):
+        message = odom(x=x, z=.3, yaw=0.)
+        message.header.stamp = NS(sec=sec, nanosec=nanosec)
+        return message
+    for i in range(60):                                           # 4 초, 15 Hz
+        clock.t = i/15
+        back = clock.t >= 2.
+        body, sec = (6., 1) if back else (5., 10)
+        nanosec = int((clock.t % 1)*1e9)
+        sec += int(clock.t) - (2 if back else 0)
+        message = sensor_message([[8.-body, 0., 0.]], stamp=0)   # 벽 x=8 은 그대로
+        message.header.stamp = NS(sec=sec, nanosec=nanosec)
+        source.poses.low(low(0.))
+        if odom_first:
+            source.poses.odom(odom_at(body, sec, nanosec))
+            source.cloud(message)
+        else:
+            source.cloud(message)
+            clock.t += .01
+            source.poses.odom(odom_at(body, sec, nanosec))
+        source.publish_clouds()
+        item = source.sample('lidar')
+        if item is not None:
+            epochs.add(item[1]['epoch'])
+    assert set(xs) == {8.}, sorted(set(xs))
+    assert len(epochs) == 1

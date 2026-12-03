@@ -272,3 +272,36 @@ def test_cloud_bus_reopen_keeps_one_close_thread_per_topic_and_ignores_the_retir
     threading.Thread(target=lambda: (odom_reader.callback('pose'), done.set()), daemon=True).start()
     assert done.wait(.5) and odom == ['pose']                        # 다른 토픽 콜백은 기다리지 않는다
     init_block.set(); block.set()
+
+
+def test_concurrent_reopens_of_one_topic_leave_one_close_thread(monkeypatch):
+    """Codex 6 차 3: 같은 토픽 두 reopen 이 함께 Init 까지 가자 닫기 스레드가 둘이 됐다."""
+    import sys
+    from foothold_agent.mapping.inputs import CloudBus
+    made, inside, go, closes = [], threading.Event(), threading.Event(), []
+    class Subscriber:
+        def __init__(self, topic, kind):
+            made.append(self)
+        def Init(self, callback, queue):
+            if len(made) > 1:
+                inside.set()
+                go.wait(2.)                                         # 새 읽기 Init 이 잠시 걸림
+        def Close(self):
+            closes.append(threading.current_thread().name)
+            time.sleep(1.)                                          # 닫기는 느리다
+    monkeypatch.setitem(sys.modules, 'unitree_sdk2py.core.channel', NS(ChannelSubscriber=Subscriber))
+    monkeypatch.setitem(sys.modules, 'unitree_sdk2py.idl.sensor_msgs.msg.dds_', NS(PointCloud2_=object))
+    bus = CloudBus()
+    bus.subscribe(media.RAW_TOPIC, lambda m: None)
+    results = []
+    first = threading.Thread(target=lambda: results.append(bus.reopen(media.RAW_TOPIC)), daemon=True)
+    first.start()
+    assert inside.wait(2.)
+    second = threading.Thread(target=lambda: results.append(bus.reopen(media.RAW_TOPIC)), daemon=True)
+    second.start()
+    time.sleep(.3)
+    go.set()
+    first.join(3.); second.join(3.)
+    time.sleep(.2)
+    assert sorted(results) == [False, True]
+    assert len(closes) == 1 and len(made) == 2

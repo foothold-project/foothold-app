@@ -27,6 +27,7 @@ class CloudBus:
         self.topics = {}
         self.types = {}
         self.closing = {}  # topic -> 옛 읽기를 닫는 스레드 (reopen)
+        self.reopening = set()  # 새 읽기를 여는 중인 토픽
 
     def subscribe(self, topic, callback, *, odometry=False, pose_type=None):
         kind=pose_type or ('Odometry' if odometry else 'PointCloud2')
@@ -77,11 +78,18 @@ class CloudBus:
         with self.lock:
             entry = self.topics.get(topic)
             closing = self.closing.get(topic)
-            if not entry or closing is not None and closing.is_alive():
+            if not entry or topic in self.reopening or closing is not None and closing.is_alive():
                 return False
+            self.reopening.add(topic)  # 잠금 밖 Init 동안 같은 토픽의 다른 reopen 을 막는다 (동시 교체도 닫기 하나)
             old, callbacks = entry
-        new = self.reader(topic, old.message_type, callbacks)
+        try:
+            new = self.reader(topic, old.message_type, callbacks)
+        except BaseException:
+            with self.lock:
+                self.reopening.discard(topic)
+            raise
         with self.lock:
+            self.reopening.discard(topic)
             if self.topics.get(topic) is not entry:
                 stale, new = new, None  # 그 사이 구독이 모두 닫혔거나 바뀜
             else:

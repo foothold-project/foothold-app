@@ -39,7 +39,8 @@ LIDAR_MIN_GAP = .085  # 늦은 판 뒤 따라잡을 때도 이보다 붙여 보�
 MEDIA_IDLE_S = 5.
 MEDIA_IDLE_MAX_S = 60.
 # 고정 SDK 에 VideoClient 닫기가 없어, 새로 열 때마다 읽기 · 쓰기 (막혔으면 그 호출 스레드까지) 가 남는다.
-# 한 Source (승인 하나) 에서 카메라를 새로 여는 것은 이 횟수까지만 (Codex 5 차: 회수할 수 없는 자원의 상한).
+# 한 Source (승인 하나) 가 만드는 VideoClient 는 이 개수까지 (Codex 5 차 상한). 다 차면 그중 호출이 걸려 있지 않은 것을
+# 돌려 쓰며 간격을 늘려 계속 시도한다 (Codex 6 차: 영영 포기하지 않음). 막힌 호출 스레드도 객체마다 하나까지다.
 CAMERA_REOPEN_MAX = 4
 MAX_POINTS = 4000
 MAX_DRIVE_POINTS = 20_000
@@ -186,6 +187,7 @@ BODY_BOX = ((-.5, .5), (-.22, .22), (-.25, .2))
 # 원시 4,143 점 - 몸 상자 약 36 % = 2,650 점 x 4 판 = 약 10,600 점 (센서 15.4 Hz 로 0.26 초).
 POSED_SCANS = 4
 STAMP_RESET_NS = 1_000_000_000  # 판 stamp 가 이보다 크게 되돌아가면 시계가 바뀐 것으로 보고 새로 받는다
+CLOCK_RESET_HOLD_S = 1.  # 시계가 바뀐 뒤 새 자세 (순정 · Point-LIO) 를 이만큼 기다린다. 그동안 옛 자리로 옮긴 IMU 추정 판은 보내지 않는다
 POSED_WINDOW_S = .35   # 이보다 옛 판은 쌓지 않는다 (판이 끊긴 뒤 옛 점이 남지 않게)
 LIO_STALE_S = .5  # Point-LIO 가 이만큼 끊기면 멎은 것으로 보고 IMU 추정 판을 따로 (새 epoch) 보낸다
 POSED_FALLBACK_S = .25  # cloud_deskewed (15.4 Hz) 가 이만큼 없으면 자세 붙은 원시 판으로 (자세가 없으면 지금처럼 3 초 뒤 원시 한 판)
@@ -261,11 +263,14 @@ class Source:
         self.lidar_epoch = self.epoch  # 라이다 판 틀이 이을 수 없게 바뀌면 새로 뽑아 웹 누적 (robot/epoch/frame) 을 새로 시작
         self.threads = []
         self.cloud_heard = self.now()     # 마지막 원시 · deskew 판을 받은 때 (무수신 감시)
+        self.clock_reset_at = None        # 원시 판 시계가 되돌아간 때 (새 자세를 확인하면 None)
         self.deskew_heard = None          # 마지막 deskew 판 (한 번도 없으면 None: 저수준처럼 펌웨어가 안 내는 때는 감시하지 않음)
         self.camera_generation = 0        # 막힌 GetImageSample 을 버리고 새로 연 횟수 (옛 일꾼은 돌아오면 끝남)
         self.camera_call = None           # 지금 걸려 있는 GetImageSample 의 (시작 시각, 세대, VideoClient)
         self.camera_stuck = False         # 버린 일꾼이 video_lock 을 쥔 채 막혀 있음
-        self.camera_limit_logged = False
+        self.camera_pool = []             # 이 Source 가 쓴 VideoClient (닫을 수 없어 개수로 묶음)
+        self.camera_busy = set()          # 호출이 걸려 있는 VideoClient 의 id
+        self.camera_next = None           # 다 찼을 때 다음 일꾼이 돌려 쓸 것
         self.reopens = Counter()
         self.counts = Counter()           # 라이다 받은 판 · 보낸 판 길별 수 (GO2_MEDIA_WS results 에 30 초마다)
         self.camera_ok = float('-inf')    # 마지막 GetImageSample 성공
@@ -333,18 +338,40 @@ class Source:
         with self.lock:
             self.start_failures.pop(channel, None)
 
-    def camera_reopen_allowed(self):
-        if self.reopens['rgb'] < CAMERA_REOPEN_MAX:
-            return True
-        if not self.camera_limit_logged:
-            self.camera_limit_logged = True
-            logging.getLogger(__name__).warning('GO2_MEDIA reopen_limit channel=rgb count=%d', self.reopens['rgb'])
-        return False
+    def camera_client(self):
+        """이번 일꾼이 쓸 VideoClient. 만든 것이 CAMERA_REOPEN_MAX 개 미만이면 factory (승인 경로는 채널에 둔 것 또는 새것),
+        다 찼으면 승인만 다시 확인하고 그중 하나를 돌려 쓴다 (새 SDK 객체를 더 만들지 않음)."""
+        serial = expected_serial(self.config.approval)
+        reuse, self.camera_next = self.camera_next, None
+        if reuse is None and len(self.camera_pool) >= CAMERA_REOPEN_MAX:
+            idle = [c for c in self.camera_pool if id(c) not in self.camera_busy]
+            reuse = idle[-1] if idle else None
+            if reuse is None:
+                return None
+        if reuse is not None:
+            self.authorize(self.env, self.channel, serial)
+            if hasattr(self.channel, 'video_client'):
+                self.channel.video_client = reuse
+            return reuse
+        client = self.factory(self.env, self.channel, serial)
+        if all(c is not client for c in self.camera_pool):
+            self.camera_pool.append(client)
+        return client
 
     def retire_camera_client(self, client):
-        """승인 경로는 VideoClient 를 채널에 두고 다시 준다. 멎은 것이면 비워 다음 일꾼이 새 VideoClient 를 만들게 한다."""
-        if client is not None and getattr(self.channel, 'video_client', None) is client:
-            self.channel.video_client = None
+        """멎은 VideoClient 를 놓는다. 다음 일꾼이 쓸 것이 있으면 True: 만든 것이 상한 미만이면 새것 (승인 경로는 채널의
+        것을 비워 새로 만들게), 다 찼으면 호출이 걸려 있지 않은 다른 것 (없으면 이것을 다시)."""
+        if len(self.camera_pool) < CAMERA_REOPEN_MAX:
+            if client is not None and getattr(self.channel, 'video_client', None) is client:
+                self.channel.video_client = None
+            return True
+        idle = [c for c in self.camera_pool if id(c) not in self.camera_busy]
+        if not idle:
+            return False
+        at = next((i for i, c in enumerate(self.camera_pool) if c is client), -1)
+        order = self.camera_pool[at+1:] + self.camera_pool[:at+1]
+        self.camera_next = next(c for c in order if id(c) not in self.camera_busy)
+        return True
 
     def reopened(self, channel, idle, how):
         self.reopens[channel] += 1
@@ -358,11 +385,14 @@ class Source:
             if self.camera_ok > last:
                 idle = MEDIA_IDLE_S  # 다시 연 뒤 판이 왔다
             call = self.camera_call
-            if call is None or call[1] != self.camera_generation or self.now()-call[0] < idle:
+            if call is None or call[1] != self.camera_generation or self.now()-max(call[0], last) < idle:
                 continue
-            if not self.camera_reopen_allowed():
+            if not self.retire_camera_client(call[2]):
+                # 만든 VideoClient 가 모두 막혀 있다: 더 만들지 않고 간격을 늘려 다시 본다 (돌아온 것이 생기면 그것으로)
+                logging.getLogger(__name__).warning('GO2_MEDIA reopen_wait channel=rgb busy=%d idle_s=%.1f',
+                                                    len(self.camera_busy), self.now()-call[0])
+                idle, last = min(idle*2, MEDIA_IDLE_MAX_S), self.now()
                 continue
-            self.retire_camera_client(call[2])
             self.camera_generation += 1
             self.camera_stuck = True
             self.reopened('rgb', self.now()-call[0], 'blocked_call')
@@ -394,19 +424,21 @@ class Source:
     def _read_camera(self):
         generation = self.camera_generation
         try:
-            client = self.factory(self.env, self.channel, expected_serial(self.config.approval))
+            client = self.camera_client()
+            if client is None:
+                return  # 만든 것이 모두 막혀 있다 (감시가 간격을 늘려 다시 본다)
             self.start_ready('rgb')
             last_ok, idle = self.now(), self.camera_idle
             while not self.closing.is_set() and self.enabled() and generation == self.camera_generation:
                 started = self.now()
-                if started-last_ok >= idle and self.camera_reopen_allowed():
+                if started-last_ok >= idle and self.retire_camera_client(client):
                     # 같은 VideoClient 가 예외 없이 계속 실패 (코드 != 0) 하면 버리고 새로 연다.
                     # 고정 SDK 에 닫기가 없어 읽기 · 쓰기 하나가 남지만, 멎은 채로 두는 것보다 낫다.
                     self.camera_idle = min(idle*2, MEDIA_IDLE_MAX_S)
                     self.reopened('rgb', started-last_ok, 'no_sample')
-                    self.retire_camera_client(client)
                     return
                 self.camera_call = started, generation, client
+                self.camera_busy.add(id(client))
                 try:
                     code, data = client.GetImageSample()
                 except Exception as error:
@@ -416,6 +448,7 @@ class Source:
                     self.closing.wait(1.)
                     continue
                 finally:
+                    self.camera_busy.discard(id(client))  # 막혀 돌아오지 않으면 그 객체는 계속 바쁨으로 남는다
                     if self.camera_call is not None and self.camera_call[:2] == (started, generation):
                         self.camera_call = None
                 if generation != self.camera_generation:
@@ -495,6 +528,8 @@ class Source:
                 # 로봇 시계가 1 초 넘게 되돌아감 (재시작 · 시계 맞춤): 새 시계로 받는다. 옛 stamp 에 막혀 화면이 멎지 않게
                 self.counts['rx_stamp_reset'] += 1
                 previous = -1
+                if not deskewed:
+                    self.clock_reset_at = received
             if (not 0 < marker or marker <= previous or len(message.data)>MAX_INPUT_BYTES
                     or len(fields)>32 or message.width*message.height>MAX_INPUT_POINTS):
                 return
@@ -631,20 +666,26 @@ class Source:
         pose = self.poses.nearest(received, stamp)
         if pose is not None:
             self.remember(received, pose[2], pose[3], 'odom')
+            self.clock_reset_at = None
             return pose[2], pose[3], 0, 'odom'
         lio = self.lio_pose(received)
         if lio is not None:
             lineage = 'odom' if self.lio_align is not None else 'lio'
             self.remember(received, *lio, lineage)
+            self.clock_reset_at = None
             return (*lio, 1, lineage)
         attitude = self.poses.attitude(received)
         if attitude is None:
             return None
+        if self.clock_reset_at is not None:
+            if received - self.clock_reset_at < CLOCK_RESET_HOLD_S:
+                return None  # 시계가 바뀐 직후: 새 자세가 오기 전에 옛 자리로 옮겨 확정 좌표에 섞지 않는다
         if self.anchor is None:
             return (0., 0., 0.), attitude, 2, 'imu'
         _, position, offset, lineage, quaternion = self.anchor
-        if self.poses.lio:
-            lineage = 'imu'  # Point-LIO 가 멎은 동안의 추정은 따로 쌓고 (새 epoch), 돌아오면 다시 새 epoch 로 지운다
+        if self.poses.lio or self.clock_reset_at is not None:
+            # Point-LIO 가 멎은 동안, 또는 시계가 바뀐 뒤 새 자세가 끝내 없을 때의 추정은 따로 쌓고 (새 epoch), 돌아오면 다시 새 epoch 로 지운다
+            lineage = 'imu'
         # 틀 차이를 모르면 마지막 유효 자세 방향을 그대로 쓴다
         return position, quaternion if offset is None else multiply(yaw_quaternion(offset), attitude), 2, lineage
 

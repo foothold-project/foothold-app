@@ -5,6 +5,7 @@ import threading
 import time
 
 IMU_GAP_S = .01
+STAMP_RESET_NS = 1_000_000_000  # 자세 stamp 가 이보다 크게 되돌아가면 시계가 바뀐 것으로 본다 (media 와 같은 값)
 LIO_PAIR_S = .1  # 원시 판과 Point-LIO 자세를 받은 시각으로 짝짓는 폭
 # Point-LIO 몸 틀 (L2 IMU) 에서 본 로봇 몸 자리 (m). runner_cpp/ame2_bridge.py urdf_base_in_body() 와 같은 URDF 값, 회전 0 (실측 아님).
 BASE_IN_LIO_BODY = (-0.2838, -0.0147, 0.0553)
@@ -40,6 +41,9 @@ class Poses:
         if not .9 <= norm <= 1.1:
             return
         with self.lock:
+            if history and stamp < history[-1][1] - STAMP_RESET_NS:
+                history.clear()  # 로봇 시계가 1 초 넘게 되돌아감: 새 시계의 자세를 받는다 (옛 stamp 에 막혀 새 자리를 잃지 않게)
+                self.received['reset'] += 1
             if not history or stamp > history[-1][1]:
                 history.append((self.now(), stamp, p, tuple(v/norm for v in q)))
                 self.received['odom' if history is self.odometry else 'sport' if history is self.sports else 'lio'] += 1
