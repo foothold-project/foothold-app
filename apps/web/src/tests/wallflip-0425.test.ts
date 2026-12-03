@@ -10,10 +10,13 @@ describe('planFlip', () => {
     const sh = m<Shift>({ a: 'ON_DUTY', b: 'ON_DUTY' });
     expect(planFlip(m({ a: box(0, 0), b: box(320, 0) }), m({ a: box(320, 0), b: box(0, 0) }), sh, sh)).toEqual([]);
   });
-  it('작게(한 장에 두 조): 대기조 타일은 아래 반에서 위 근무조 자리로, 근무조 타일은 위에서 아래로(같은 장 안 자리 바꿈)', () => {
-    const before = m<Shift>({ duty: 'ON_DUTY', spare: 'STANDBY' }), after = m<Shift>({ duty: 'STANDBY', spare: 'ON_DUTY' });
-    const steps = planFlip(m({ duty: box(0, 50), spare: box(0, 500) }), m({ duty: box(0, 500), spare: box(0, 50) }), before, after);
-    expect(steps).toEqual([{ id: 'duty', kind: 'move', dx: 0, dy: -450 }, { id: 'spare', kind: 'move', dx: 0, dy: 450 }]);
+  it('작게(한 장에 두 조): 조가 바뀐 타일은 칸을 건너 날지 않고 앞 칸에서 빠지고 새 칸에서 들어옴(mai 05:33) · 조 그대로인 타일은 움직이지 않음', () => {
+    const before = m<Shift>({ duty: 'ON_DUTY', spare: 'STANDBY', stay: 'ON_DUTY' }), after = m<Shift>({ duty: 'STANDBY', spare: 'ON_DUTY', stay: 'ON_DUTY' });
+    const steps = planFlip(m({ duty: box(0, 50), spare: box(0, 500), stay: box(320, 50) }), m({ duty: box(0, 500), spare: box(0, 50), stay: box(320, 50) }), before, after);
+    expect(steps).toEqual([
+      { id: 'duty', kind: 'enter', dy: -200 }, { id: 'spare', kind: 'enter', dy: 200 },   // 대기조 칸엔 위에서, 근무조 칸엔 아래에서
+      { id: 'duty', kind: 'leave', at: box(0, 50), dy: 200 }, { id: 'spare', kind: 'leave', at: box(0, 500), dy: -200 },   // 근무조 칸에선 아래로, 대기조 칸에선 위로 빠짐
+    ]);
   });
   it('크게(근무조 장만 보임): 대기조에서 온 타일은 제 칸 아래에서 올라오고, 대기조로 간 타일은 같은 칸 안에서 아래로 나감', () => {
     const before = m<Shift>({ duty: 'ON_DUTY', other: 'ON_DUTY' }), after = m<Shift>({ duty: 'STANDBY', spare: 'ON_DUTY', other: 'ON_DUTY' });

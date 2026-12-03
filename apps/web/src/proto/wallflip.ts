@@ -21,12 +21,13 @@ export function planFlip(prev: Map<string, Box>, now: Map<string, Box>, shiftPre
   const out: FlipStep[] = [];
   for (const [id, b] of now) {
     const a = prev.get(id);
-    if (a) { const dx = a.left - b.left, dy = a.top - b.top; if (Math.abs(dx) + Math.abs(dy) > 1) out.push({ id, kind: 'move', dx, dy }); }
+    // 조가 바뀐 타일은 같은 장에 보여도(작게 = 근무조 · 대기조 한 장) 칸을 건너 날지 않는다: 앞 칸에서 빠지고(leave) 새 칸에서 들어옴(enter) · mai 05:33
+    if (a && !turned(id)) { const dx = a.left - b.left, dy = a.top - b.top; if (Math.abs(dx) + Math.abs(dy) > 1) out.push({ id, kind: 'move', dx, dy }); }
     // 다른 장에서 온 타일: 제 칸 안에서만 움직인다(칸 밖은 잘림 · 이웃 칸 위를 지나가지 않음). 근무조로 왔으면 칸 아래에서 올라오고, 대기조로 갔으면 칸 위에서 내려온다
     else if (turned(id)) out.push({ id, kind: 'enter', dy: shiftNow.get(id) === 'STANDBY' ? -b.height : b.height });
   }
   for (const [id, a] of prev) {
-    if (now.has(id) || !turned(id)) continue;
+    if (!turned(id)) continue;
     out.push({ id, kind: 'leave', at: a, dy: shiftNow.get(id) === 'STANDBY' ? a.height : -a.height });
   }
   return out;
