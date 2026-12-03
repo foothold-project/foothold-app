@@ -549,8 +549,9 @@ def _register(api, args, plan, ledger):
                     ledger['assignments'].append(out['id'] if out else 'dry')
                 try:
                     # 근무조 순찰 칸: 관리자 전용 근무조 길 (서버가 duty 표지를 둔다 · 12/03 재검토 1)
+                    # gait 는 보내지 않는다: 시작 때 서버가 로봇 설정 기본 걷기를 쓴다 (팀장 12/04 04:23 · duty_fill 과 같음)
                     out = api.call('POST', '/api/v1/schedule/duty-slots', dict(robot_id=r['id'], scenario_id=sid, scenario_version=sv,
-                                   gait='start', start=start.isoformat(), end=end.isoformat(), kind='CONFIRMED',
+                                   start=start.isoformat(), end=end.isoformat(), kind='CONFIRMED',
                                    assignment_id=assigned[akey]['id'], memo=memo), write=True)
                 except ApiError as e:
                     if e.code != 'SCHEDULE_CONFLICT':

@@ -43,9 +43,22 @@ TASK_TABLE_UNMEASURED = {'PHOTO': 5.0, 'OPERATOR_CONFIRM': 30.0, 'GAIT_SWITCH': 
 LABELS = {'BATTERY_SWAP': '배터리 교체', 'MAINTENANCE': '정비'}
 
 
-def slot_object(row):
+def slot_gait(db, row, robots=None):
+    """(gait the slot walks, chosen): the slot's own gait, else the robot default now (robot_gait). No scenario = no walk."""
+    if row.gait is not None:
+        return row.gait, True
+    if row.scenario_id is None:
+        return None, False
+    robot = (robots or {}).get(row.robot_id) or db.get(Robot, row.robot_id)
+    if robots is not None:
+        robots[row.robot_id] = robot
+    return (robot_gait(db, robot) if robot is not None else DEFAULT_GAIT), False
+
+
+def slot_object(db, row, robots=None):
+    gait, chosen = slot_gait(db, row, robots)
     return C.ScheduleSlot(id=row.id, robot_id=row.robot_id, scenario_id=row.scenario_id,
-        scenario_version=row.scenario_version, gait=row.gait, start=row.start_at, end=row.end_at,
+        scenario_version=row.scenario_version, gait=gait, gait_chosen=chosen, start=row.start_at, end=row.end_at,
         kind=row.kind, assignment_id=row.assignment_id, memo=row.memo, busy_label=row.busy_label,
         created_by=row.created_by, created_at=row.created_at,
         run_state=row.run_state, run_id=row.run_id, run_code=row.run_code, confirmed_by=row.confirmed_by)
@@ -218,8 +231,8 @@ def install(app, DB, Identity, fail):
             ScheduleSlot.sim_history.is_(False), ScheduleSlot.start_at < end, ScheduleSlot.end_at > start)
         if robot_id is not None:
             query = query.where(ScheduleSlot.robot_id == robot_id)
-        rows = db.scalars(query.order_by(ScheduleSlot.start_at, ScheduleSlot.robot_id, ScheduleSlot.id))
-        return C.ScheduleDay(day=day, tz=tz, slots=[slot_object(row) for row in rows])
+        rows, robots = db.scalars(query.order_by(ScheduleSlot.start_at, ScheduleSlot.robot_id, ScheduleSlot.id)), {}
+        return C.ScheduleDay(day=day, tz=tz, slots=[slot_object(db, row, robots) for row in rows])
 
     @app.post('/api/v1/schedule/slots', response_model=C.ScheduleSlot, status_code=201)
     def create(body: C.ScheduleSlotCreate, auth: Identity, db: DB, idempotency_key: idempotency.KeyHeader = None):
@@ -307,11 +320,12 @@ def install(app, DB, Identity, fail):
         robot = lock_robots(db, user, [body.robot_id], fail, creating=True)[body.robot_id]
         if duty and (robot.simulation is not True or robot.shift_crew is None):  # 잠근 뒤 다시 (그 사이 바뀐 로봇)
             fail(422, 'DUTY_SIM_ONLY', '근무조 순찰 칸은 근무조가 있는 시뮬 로봇에만 만들 수 있습니다.')
-        # gait 생략이면 로봇 기본 걷기 (로봇 설정, 11/29 D22), 그것도 없으면 START (팀장 12/02 14:52 「기본 운행 모드는 START」).
-        # 시나리오 없는 칸 (교체 · 정비) 은 걷지 않으니 비운다.
-        # 시뮬은 조직 sim_default_gait 가 그 사이에 든다 (robot_gait).
-        gait = body.gait if 'gait' in body.model_fields_set or body.scenario_id is None else robot_gait(db, robot)
-        require_gait_ready(body.kind, gait, fail, app.state.realtime, body.robot_id)
+        # gait 생략이면 칸에는 비워 두고 (null) 시작할 때 로봇 기본 걷기 (로봇 설정, 11/29 D22) 를 쓴다 (scheduler.claim_due ·
+        # shift 대신 맡기). 그래야 칸을 깐 뒤 로봇 설정을 AME-2 로 바꿔도 다음 칸부터 그 모드로 걷는다 (팀장 12/04 04:23).
+        # 사람이 칸에 고른 gait 는 그대로 이긴다. 로봇 기본도 없으면 START (팀장 12/02 14:52), 시뮬은 조직 sim_default_gait (robot_gait).
+        gait = body.gait if 'gait' in body.model_fields_set else None
+        require_gait_ready(body.kind, gait or (robot_gait(db, robot) if body.scenario_id is not None else None),
+                           fail, app.state.realtime, body.robot_id)
         require_free(db, user.org_id, body.robot_id, body.start, body.end, fail)
         row = ScheduleSlot(org_id=user.org_id, robot_id=body.robot_id, scenario_id=body.scenario_id,
             scenario_version=body.scenario_version, gait=gait, start_at=body.start, end_at=body.end,
@@ -321,7 +335,7 @@ def install(app, DB, Identity, fail):
         db.flush()
         record(db, user, row, 'SCHEDULE_DUTY_SLOT_CREATED' if duty else 'SCHEDULE_SLOT_CREATED')
         db.flush()
-        return idempotency.finish(receipt, slot_object(row))
+        return idempotency.finish(receipt, slot_object(db, row))
 
     def find(db, user, slot_id):
         row = db.scalar(select(ScheduleSlot).where(ScheduleSlot.org_id == user.org_id, ScheduleSlot.id == slot_id))
@@ -352,7 +366,9 @@ def install(app, DB, Identity, fail):
             fail(400, 'VALIDATION', '끝 시각은 시작 시각보다 뒤여야 합니다.')
         if row.scenario_id is None and kind not in C.SCENARIOLESS_KINDS:
             fail(400, 'VALIDATION', '시나리오 없는 일정은 배터리 교체 · 정비만 됩니다.')
-        require_gait_ready(kind, values.get('gait', row.gait), fail, app.state.realtime, target)
+        walk = values.get('gait', row.gait)   # null = 시작 때 그 로봇의 기본 걷기 (옮긴 로봇이면 옮긴 로봇의 것)
+        require_gait_ready(kind, walk or (robot_gait(db, robots[target]) if row.scenario_id is not None else None),
+                           fail, app.state.realtime, target)
         require_free(db, user.org_id, target, start, end, fail, exclude=row.id)
         if kind != row.kind:  # who confirmed is who pre-pressed unlock (simulation scheduled run)
             row.confirmed_by = user.id if kind == 'CONFIRMED' else None
@@ -365,7 +381,7 @@ def install(app, DB, Identity, fail):
             row.busy_label = values['busy_label']
         db.flush()
         record(db, user, row, 'SCHEDULE_SLOT_UPDATED')
-        return slot_object(row)
+        return slot_object(db, row)
 
     @app.delete('/api/v1/schedule/slots/{slot_id}', status_code=204)
     def remove(slot_id: UUID, auth: Identity, db: DB):

@@ -53,10 +53,18 @@ def test_default_gait_fills_slot_and_estimate(maps, seeded):
     assert http.patch(P + '/robots/' + str(mine), headers=admin, json={'default_gait': 'sport'}).status_code == 200
     made = slot(http, admin, mine, '2026-12-04T00:00:00Z', '2026-12-04T00:10:00Z', value)
     assert made.status_code == 201, made.text
-    assert made.json()['gait'] == 'sport'
+    # 생략한 칸은 비워 두고 시작 때 로봇 기본을 쓴다 (팀장 12/04 04:23 · 칸을 깐 뒤 로봇 설정을 바꿔도 먹게, test_run_scheduler).
+    # 응답 gait 는 지금 걸을 값 (로봇 기본), gait_chosen 거짓 = 칸에 고르지 않음.
+    assert (made.json()['gait'], made.json()['gait_chosen']) == ('sport', False)
     # 보낸 걷기가 있으면 그것을 쓴다.
     given = slot(http, admin, mine, '2026-12-04T01:00:00Z', '2026-12-04T01:10:00Z', value, gait='classic')
-    assert given.json()['gait'] == 'classic'
+    assert (given.json()['gait'], given.json()['gait_chosen']) == ('classic', True)
+    # 로봇 설정을 바꾸면 고르지 않은 칸의 gait 가 따라 바뀌고, 고른 칸은 그대로 (하루 보기 칩)
+    assert http.patch(P + '/robots/' + str(mine), headers=admin, json={'default_gait': 'ame2'}).status_code == 200
+    seen = {s['id']: (s['gait'], s['gait_chosen']) for s in http.get(P + '/schedule', headers=admin,
+            params={'day': '2026-12-04', 'tz': 'UTC'}).json()['slots']}
+    assert seen[made.json()['id']] == ('ame2', False) and seen[given.json()['id']] == ('classic', True)
+    assert http.patch(P + '/robots/' + str(mine), headers=admin, json={'default_gait': 'sport'}).status_code == 200
     body = {'scenario_id': value['id'], 'robot_id': str(mine), 'start': '2026-12-04T03:00:00Z'}
     sport = http.post(P + '/estimates', headers=admin, json=body)
     assert sport.status_code == 200, sport.text
@@ -69,7 +77,7 @@ def test_default_gait_fills_slot_and_estimate(maps, seeded):
     assert http.patch(P + '/robots/' + str(mine), headers=admin, json={'default_gait': None}).status_code == 200
     started = slot(http, admin, mine, '2026-12-04T02:00:00Z', '2026-12-04T02:10:00Z', value)
     assert started.status_code == 201, started.text
-    assert started.json()['gait'] == 'start'
+    assert (started.json()['gait'], started.json()['gait_chosen']) == ('start', False)
 
 
 # ---- S2: 보관 로봇 목록 · 되살리기 ----
