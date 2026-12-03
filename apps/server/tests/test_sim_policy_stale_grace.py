@@ -33,7 +33,7 @@ def record_revokes(rt, monkeypatch):
     return causes
 
 
-def agent_watch(client, rt, monkeypatch, rid, *, simulation, ages, denial=False):
+def agent_watch(client, rt, monkeypatch, rid, *, simulation, ages, denial=False, gate=False):
     """가짜 시계로 에이전트 인증 나이를 ages 로 옮기며, 각 나이에서 조종권이 남았는지 본다."""
     clock = [1000.0]
     monkeypatch.setattr(rt, 'clock', lambda: clock[0])
@@ -42,6 +42,8 @@ def agent_watch(client, rt, monkeypatch, rid, *, simulation, ages, denial=False)
     seen = []
     async def check():
         peer = Peer(Sink(), auth_checked=clock[0], last_rx=clock[0], last_ping=clock[0], simulation=simulation)
+        if gate:
+            peer.goal_gate = True
         rt.agents[rid] = peer
         hold(rt, rid, Actor(str(uuid4()), str(uuid4()), 'grace'))
         async def failing():
@@ -91,6 +93,21 @@ def test_c_real_agent_snapshot_keeps_lease_until_3s_then_expires(client, seeded,
     seen, causes = agent_watch(client, rt, monkeypatch, rid, simulation=False, ages=[.6, 1.5, 2.9, REAL_AUTH_STALE_S + .1])
     assert seen[:3] == [(True, [])] * 3, seen
     assert seen[3][0] is False, seen
+    assert causes.count('agent_policy_stale') == 1
+
+
+@pytest.mark.parametrize('gate', [False, True])
+def test_c_real_agent_with_goal_keeps_3s_only_when_agent_gates_goal(client, seeded, rt, monkeypatch, gate):
+    """Codex 12/04 01:26 반려: 옛 에이전트 (41073e3a1 · ping 에 probe 없음) 는 goal.auth 를 몰라 진행 목표를 계속 몬다.
+    목표 중이면 기준처럼 0.5 초에 뺏고, probe 를 싣는 에이전트 (262dfe921) 만 3 초까지 둔다."""
+    rid = str(seeded['robots']['mine'])
+    monkeypatch.setitem(rt.__dict__.setdefault('goals', {}), rid, str(uuid4()))
+    seen, causes = agent_watch(client, rt, monkeypatch, rid, simulation=False, ages=[.6, 2.9, REAL_AUTH_STALE_S + .1],
+                               gate=gate)
+    if gate:
+        assert seen[:2] == [(True, [])] * 2 and seen[2][0] is False, seen
+    else:
+        assert seen[0][0] is False, seen
     assert causes.count('agent_policy_stale') == 1
 
 

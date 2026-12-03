@@ -1237,9 +1237,18 @@ class Realtime:
         peer = self.agents.get(rid)
         return (self.field_approvals.get(rid) is not None and peer is not None
                 and not peer.simulation and not peer.closing and rid not in self.robot_changes
-                and self.settings.drive_enabled(UUID(rid))
+                and self.settings.drive_enabled(UUID(rid)) and self.real_auth_grace(rid, peer)
                 and .5 < self.clock() - peer.auth_checked <= REAL_AUTH_STALE_S
                 and self.clock() - peer.last_rx < 3)
+
+    def real_auth_grace(self, rid, peer):
+        """실기 조종권을 인증 늦음 3 초 (REAL_AUTH_STALE_S) 까지 둘 수 있는가.
+
+        에이전트가 goal.auth 맥박으로 목표를 세운다고 알렸거나 (ping 답의 probe · 262dfe921 이후), 진행 목표가 없을 때만.
+        옛 에이전트 (41073e3a1) 는 goal.auth 를 모르고 이미 출발한 목표를 계속 몬다: 목표 중이면 기준처럼 0.5 초에
+        STOP 으로 세운다 (Codex 12/04 01:26 반려). 수동 입력은 서버가 0.5 초 문턱에서 막으므로 그대로 둔다.
+        """
+        return bool(peer.__dict__.get('goal_gate')) or not self.__dict__.get('goals', {}).get(rid)
 
     async def reset_agent_field_approval(self, rid, token_hash, *, keep=False):
         from .pairing import revoke_on_agent_connect
@@ -1418,7 +1427,8 @@ class Realtime:
         spare = set()
         for rid in self.arbiter.robots:
             agent = self.agents.get(rid)
-            if (agent is not None and (agent.simulation or real_ok) and not agent.closing
+            if (agent is not None and (agent.simulation or (real_ok and self.real_auth_grace(rid, agent)))
+                    and not agent.closing
                     and rid not in self.robot_changes and rid not in self.deleted_robots
                     and policy.checked >= self.robot_changed_at.get((rid, peer.actor.user), float('-inf'))):
                 spare.add(rid)
@@ -1430,7 +1440,10 @@ class Realtime:
         실기: REAL_AUTH_STALE_S (3 초 · 팀장 12/03 23:27). 시뮬 (DB 의 robot.simulation): DB_RETRY_GRACE 까지 둔다.
         그동안 cmd 는 ROBOT_AUTH_PENDING 으로 막히고 STOP 은 지나간다.
         """
-        return age >= DB_RETRY_GRACE if peer.simulation else age > REAL_AUTH_STALE_S
+        if peer.simulation:
+            return age >= DB_RETRY_GRACE
+        rid = next((key for key, value in self.agents.items() if value is peer), None)
+        return age > (REAL_AUTH_STALE_S if self.real_auth_grace(rid, peer) else .5)
 
     def revoke_actor(self, actor, *, cause="screen_auth_revoked", spare=frozenset()):
         for rid, r in self.arbiter.robots.items():
@@ -3740,6 +3753,7 @@ class Realtime:
                 elif msg.t == 'ping':
                     self.accept_ping(peer, msg.ping_id)
                     if msg.probe is not None:   # 에이전트 왕복 측정 (Codex 6차): 받자마자 되돌린다
+                        peer.goal_gate = True   # probe 를 싣는 에이전트는 goal.auth 로 목표를 세운다 (real_auth_grace)
                         self.put(peer, C.AgentRttEcho(probe=msg.probe).model_dump(mode='json'))
                 elif msg.t == 'voice.reply':
                     self.deliver_voice_reply(rid, peer, msg.cue)

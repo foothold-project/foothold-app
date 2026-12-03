@@ -153,9 +153,12 @@ def test_goal_keeps_ping_during_auth_grace_then_gets_revocation(trial, seeded, m
             report = state(3)
             report['latched'] = False
             ag.send_json(report)
+            # goal.auth 로 목표를 세우는 에이전트 (262dfe921): ping 답에 probe. 옛 에이전트 목표는 0.5 초 회수 (real_auth_grace)
+            ag.send_json({'t': 'ping', 'ping_id': 'probe-1', 'probe': 1})
             async def ready():
                 async with asyncio.timeout(1):
-                    while relay.agents[rid].state.get('latched') is not False:
+                    while (relay.agents[rid].state.get('latched') is not False
+                           or not relay.agents[rid].__dict__.get('goal_gate')):
                         await asyncio.sleep(.01)
             run(trial, ready)
             goal_id = str(uuid4())
