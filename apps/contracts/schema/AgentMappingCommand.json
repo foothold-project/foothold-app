@@ -34,6 +34,19 @@
       "title": "Floor Id",
       "type": "string"
     },
+    "gait": {
+      "anyOf": [
+        {
+          "const": "classic",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Gait"
+    },
     "op": {
       "enum": [
         "start",
