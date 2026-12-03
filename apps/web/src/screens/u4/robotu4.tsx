@@ -55,7 +55,7 @@ import { PairFlow } from '../u2/pairflow';
 import { Top, WifiChange } from './wifichange';
 import { SimAdd } from '../u2/sim-add';
 import { ChargePoseField } from './chargepose';
-import { HAND_GO, HAND_OFF, HandoverPick, handoverOff, handoverRows, useHandover, type HandRow } from './handover';
+import { HAND_GO, HAND_HOME_GO, HAND_OFF, HAND_TAG, HandoverPick, handLine, handedDone, handedOf, handoverOff, handoverRows, useHandover, type HandRow } from './handover';
 import { ALIGN_AGAIN, ALIGN_NO_RIGHT, ALIGN_STALE, ALIGN_WEAK_WHY, AlignPane, WEAK_BELOW, useAlignLost } from './align';
 /** 첫 맞춤 단추 글(W100 · 팀장 18:59: 「지도 위치 맞추기 전」 글과 「지도 위치 맞추기」 단추를 단추 하나로) */
 export const ALIGN_FIRST = '위치 맞추기';
@@ -1603,7 +1603,11 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const next = mine ? '' : holdWhy(r, c.user.id);
   const driveWhy = [lentWhy, askLine].filter(Boolean).join(' · ') || (mine ? '' : next || (!can ? noDrive(c, r, demo) : d.off ? ROBOT_OFF : d.takeWhy || ''));
   const b = useBoard(c, r), [place, demoSite, nowVer, hasMaps] = usePlace(c, b),
-    run = runNow, route = useRoute(r.id, run && run.name !== RUN_NAME_WAIT ? run.name : null, c.cancel, run), job = jobLine(run, route, b);
+    run = runNow, route = useRoute(r.id, run && run.name !== RUN_NAME_WAIT ? run.name : null, c.cancel, run);
+  // 넘긴 로봇(A)이 그 run 으로 충전 자리로 가는 동안 카드 = 시안 s6_hand_done 「충전 자리로 가는 중」 · 「넘김」 · 「가스 점검은 K-05 가 12 / 30 부터」(팀장 12/04 00:24)
+  const handed = run ? handedOf(r.id, r.run?.id ?? s?.run?.run_id) : null;
+  useEffect(() => { if (!run) handedDone(r.id); }, [run, r.id]);
+  const job = handed ? { name: HAND_HOME_GO, line: handLine(handed.mission, handed.to, (handed.at ?? 0) + 1, run!.progress.total), pct: 100 } : jobLine(run, route, b);
   // 임무 전이면 작은 지도 칸 없음(W48 · 팀장 11:02). 「지도」 보기 단추는 12/03 03:46 부터 현장 지도만 있으면 엶(아래 noMap)
   // 지도 위치 맞추기(W68 · 실기만 · 서버가 REAL 만 받음): 위치 판이 그 층 지금 승인 판과 다르면(새 판 승인) 그리지 않고 다시 맞추게(RELOC-WEB-NOTE 「남은 것」)
   // 새 판 승인으로 서버가 맞춤을 지운 때(floor 없음 · GET null · W72)도 「판 바뀜」
@@ -1718,7 +1722,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const playWhy = !paused ? (pausedRun ? UNLOCK_WAIT : PLAY_NONE) : lentWhy || resumeWait;
   // 임무 중 · 조종권 없음(승인 시안 s1_A_before · 팀장 12/03 23:50 「조종 뷰에 임무 다음 단계 UI 가 없다」): 이전 · 다음 두 단추는 보이고 재생은 없음.
   //  누르면 조종권이 먼저라는 까닭(gotoGo · ACT_NEED_LEASE). 옛 꼴은 조종권을 쥔 뒤에만 줄을 그려 임무 중 로봇을 열면 다음 지점 길이 안 보였음
-  const flow = run ? <div className="jflow" data-u4-flow data-u4-flow-mine={mine || undefined}>
+  const flow = run && !handed ? <div className="jflow" data-u4-flow data-u4-flow-mine={mine || undefined}>
     {cardAbort}
     <button type="button" className="jfb" aria-label={GOTO_PREV} title={mine ? GOTO_PREV : ACT_NEED_LEASE} aria-disabled={resumeBusy || at0 <= 0 || undefined} onClick={() => (at0 <= 0 ? undefined : gotoGo(at0 - 1))} data-u4-goto="prev">
       <svg className="ic" viewBox="0 0 24 24"><path d="M17 18 9 12l8-6z" /><path d="M6 6v12" /></svg></button>
@@ -1730,7 +1734,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 임무 칸(팀장 21:32 · W109): 임무가 없으면 그 자리에 「임무 추가」 단추 하나만(「시뮬 돌리기」 · 「임무 없음」 글 없음). 칸 자리 · 아래 끝은 임무 카드와 같음
   const idleBar = !run ? <div className="g dk job idle" data-u4-idle>
     <button type="button" className="btns" onClick={goMission} data-u4-go-mission>{IDLE_MISSION}</button></div> : null;
-  const jobCard = run ? <div className="g dk job" data-u4-job><b>{job.name}</b><span>{job.line}</span><i><em style={{ width: `${job.pct}%` }} /></i>{flow}{runCtl}</div> : idleBar;
+  const jobCard = handed ? <div className="g dk job" data-u4-job data-u4-handed><div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}><b>{job.name}</b><span className="kchip" data-u4-handed-tag>{HAND_TAG}</span></div><span>{job.line}</span>{runCtl}</div>
+    : run ? <div className="g dk job" data-u4-job><b>{job.name}</b><span>{job.line}</span><i><em style={{ width: `${job.pct}%` }} /></i>{flow}{runCtl}</div> : idleBar;
   // 머리 칩 값 한 벌(연결 · 모드 · 배터리 · 온도 · 조종자): 머리 줄과 큰 보기 로봇 카드가 같은 값 · 같은 색(W67 · 팀장 12:53)
   // 본체 끊김(팀장 12/03 16:11): 로봇 컴퓨터 ↔ 서버는 살아 있어도 Go2 본체 상태가 끊기면 같은 칩 자리에 「본체 끊김 · 본체 상태 없음 N 초」(노랑)
   const bodyAge = live && !sim ? bodyLostAge(s) : null, bodyLost = bodyAge != null;

@@ -258,3 +258,33 @@ describe('로봇 탭 임무 넘기기', () => {
     expect($('[data-hand-go]')!.hasAttribute('disabled')).toBe(true);
   });
 });
+
+// 팀장 12/04 00:24: 넘기는 중 고른 줄 그대로 · 넘긴 로봇 카드 「충전 자리로 가는 중」 (시안 s6_hand_pick · s6_hand_done)
+describe('넘기는 중 고른 줄 · 넘긴 로봇 카드 글', () => {
+  it('보내는 동안 목록이 바뀌어도(받은 로봇이 대기에서 빠짐) 누른 때의 줄과 고른 로봇이 그대로', async () => {
+    const { HandoverPick } = await import('../screens/u4/handover');
+    const box = document.createElement('div'); document.body.appendChild(box); const root = createRoot(box);
+    const from = R({ id: 'a', name: 'K-33' }), k31 = { id: 'b', name: 'K-31', battery: 94, dist: 2 }, k32 = { id: 'c', name: 'K-32', battery: 94, dist: 12 };
+    const go = vi.fn();
+    const draw = (rows: typeof k31[], busy: boolean) => act(() => { root.render(<HandoverPick from={from} rows={rows} busy={busy} why="" back={() => {}} go={go} />); });
+    draw([k31, k32], false);
+    act(() => { (box.querySelector('[data-hand-go]') as HTMLElement).click(); });
+    expect(go).toHaveBeenCalledWith(k31);
+    draw([k32], true);   // K-31 이 받아서 대기 줄에서 빠짐
+    expect([...box.querySelectorAll('[data-hand-row]')].map((x) => x.getAttribute('data-hand-row'))).toEqual(['b', 'c']);
+    expect(box.querySelector('.hrow.on')!.getAttribute('data-hand-row')).toBe('b');
+    draw([k32], false);   // 끝나면 지금 목록
+    expect([...box.querySelectorAll('[data-hand-row]')].map((x) => x.getAttribute('data-hand-row'))).toEqual(['c']);
+    act(() => root.unmount()); box.remove();
+  });
+  it('넘긴 로봇 카드 줄 = 시안 「가스 점검은 K-05 가 12 / 30 부터」 · 그 run 동안만', async () => {
+    const { handLine, handedOf, showHandover, HAND_HOME_GO } = await import('../screens/u4/handover');
+    resetHandover();
+    expect(HAND_HOME_GO).toBe('충전 자리로 가는 중');
+    expect(handLine('가스 점검', 'K-05', 12, 30)).toBe('가스 점검은 K-05 가 12 / 30 부터');
+    showHandover({ handover_id: 'h1', from_robot_id: 'a', to_robot_id: 'b', from_run_id: 'run1', scenario_name: '가스 점검', start_idx: 11 }, (id) => (id === 'b' ? 'K-05' : 'K-03'));
+    expect(handedOf('a', 'run1')).toMatchObject({ to: 'K-05', mission: '가스 점검', at: 11 });
+    expect(handedOf('a', 'run2')).toBeNull();
+    resetHandover();
+  });
+});
