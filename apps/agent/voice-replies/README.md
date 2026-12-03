@@ -42,3 +42,9 @@ HF_HOME=~/data/models/hf-melo ~/data/venvs/melo-ko/bin/python make.py <후보 �
 - 12/01 더함: `registered` (이 실행에서 페어링을 마친 뒤 로봇 상태가 처음 신선할 때 한 번, `ready` 보다 먼저) · `pair-code` + `digit-0` ~ `digit-9` (setup connect 가 페어링 코드를 받으면 음성이 켜져 있을 때 한 번, 「등록 코드」 뒤 한 자씩).
 - 12/03 19:55 팀장 더함 (같은 MMS 남자 목소리 · make.py · stt.py 로 고름, 받아쓰기 small · large-v3 둘 다 글귀 그대로): `scan-start` (Classic 강제 전환 · 2010 확인 뒤 지도 길이 start 를 받음, 그 Classic 걸음 말은 내지 않음) · `scan-go` (바로 앞 8 초 안에 `gait-classic` 을 이미 말했을 때) · `scan-done` (저장 요청) · `mission-resume` · `mission-next` (웨이포인트 하나 마치고 다음) · `return-start` (끝 자리로 감, 다시 고름). 배터리 말은 충전 시작 (알림 뒤 가장 낮은 값보다 2 % 오름) 뒤 다시 내려가면 다시 한 번.
 - 만들지 않음: `status.wav` (status_ 여섯이 다 있어 쓰일 일 없음) · `done-resume` · `done-return` (「했습니다」 로 대신 됨).
+
+## R103 행동 명령 대답 (12/04)
+
+- `ack.wav` 「네, 알겠습니다.」 하나로 모든 행동 명령에 대답한다 (k0 씨앗 1, faster-whisper small 되읽기 1.00). 명령마다 있던 `ack-<명령>.wav` 아홉은 지웠고, runner 도 그 이름을 부르지 않는다 (Jetson 에 남은 옛 파일이 끼지 않게).
+- `held.wav` 는 R107 조종권 글귀 「현재 조종권이 없습니다. 조종권 요청을 진행하세요.」 (k0 씨앗 3, 되읽기 1.00).
+- 영어 「Yes, Sir」 는 만들지 않았다. 이 MMS 모델은 한국어 전용이라, 영어를 내려면 다른 모델 (다른 목소리) 이 필요하다. 목소리를 바꾸지 않는다는 결정 (R106) 과 부딪혀 팀장 결정이 필요하다.
