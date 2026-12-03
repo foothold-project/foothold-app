@@ -694,8 +694,8 @@ function Side({ x, robots, p, slot, ins, insRobot, m, pickScen, cancelIns, rehea
       {slot ? <button type="button" className="btnp preflight" style={{ flex: '1', height: '52px', fontSize: '15.5px' }} data-preflight disabled><Ic d={IC.check} s={17} />시작 전 점검</button> : ins ? <>
         <button type="button" className="btns" style={{ flex: 'none', width: '118px', height: '52px', fontSize: '14.5px' }} onClick={cancelIns} data-ins-cancel>취소</button>
         <button type="button" className="btnp put" style={{ flex: '1', height: '52px', fontSize: '15.5px' }} disabled={!can} data-schedule-add onClick={p.add}>{p.busy ? '넣는 중…' : `${insRobot?.name ?? '로봇'} 일정에 넣기`}</button></> : <>
-        <button type="button" className="btns" style={{ flex: 'none', width: '118px', height: '52px', fontSize: '14.5px' }} data-rehearse disabled={!x || !sims.length}
-          title={!sims.length ? '모의 실행은 시뮬 로봇으로 돌립니다. 이 조직에 시뮬 로봇이 없습니다.' : undefined} onClick={rehearse}><Ic d={IC.play} />모의 실행</button>
+        <button type="button" className="btns" style={{ flex: 'none', width: '140px', height: '52px', fontSize: '14.5px' }} data-rehearse disabled={!x || !sims.length}
+          title={!sims.length ? '모의 실행은 시뮬 로봇으로 돌립니다. 이 조직에 시뮬 로봇이 없습니다.' : undefined} onClick={rehearse} data-day-rehearse-open><Ic d={IC.play} />하루 모의 실행</button>
         <button type="button" className="btnp put" style={{ flex: '1', height: '52px', fontSize: '15.5px' }} disabled={!can} data-schedule-add onClick={p.add}>{p.busy ? '넣는 중…' : '일정에 추가'}</button></>}
     </div>
   </div>;

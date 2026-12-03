@@ -32,3 +32,13 @@ describe('다듬기 24 · MS36 목록 보기 필수 안내 가운데', () => {
     expect(line).toContain("textAlign: 'center'");
   });
 });
+
+import mainSrc from '../screens/missionsu6.tsx?raw';
+import planSrc from '../screens/missionsu6plan.tsx?raw';
+describe('다듬기 25 · MS55 · MS2 두 모의 실행 진입 이름', () => {
+  it('메인 = 하루 재생 「하루 모의 실행」 · 편집 = 단일 물리 예행 「이 임무 모의 실행」', () => {
+    expect(mainSrc).toContain('data-day-rehearse-open><Ic d={IC.play} />하루 모의 실행');
+    expect(planSrc).toContain('data-plan-rehearse><Ic d={IC.play} />이 임무 모의 실행');
+    expect(planSrc).not.toContain('모의 실행 돌리기');
+  });
+});

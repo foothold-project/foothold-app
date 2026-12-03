@@ -345,7 +345,7 @@ function This({ p, robots, rehearse, ready, names, len, task, box }: { p: Plan; 
       {[0, 1, 2, 3].map((k) => <span key={k}>{hhmm(lo + (k * (hi - lo)) / 3)}</span>)}</span><span style={{ width: '70px' }} /></div>}
     {p.slots && !others.length && !mine && <Why>이 시간대({p.start} ~ {p.end})는 다른 일정 없이 비어 있습니다.</Why>}
     <button type="button" className="btnp" style={{ position: 'absolute', left: '22px', right: '22px', bottom: '22px', height: '54px', fontSize: '15.5px' }} disabled={!sims.length || !ready}
-      title={!sims.length ? '모의 실행은 시뮬 로봇으로 돌립니다. 이 조직에 시뮬 로봇이 없습니다.' : !ready ? '저장한 뒤 모의 실행합니다.' : undefined} onClick={rehearse} data-plan-rehearse><Ic d={IC.play} />모의 실행 돌리기</button>
+      title={!sims.length ? '모의 실행은 시뮬 로봇으로 돌립니다. 이 조직에 시뮬 로봇이 없습니다.' : !ready ? '저장한 뒤 모의 실행합니다.' : undefined} onClick={rehearse} data-plan-rehearse><Ic d={IC.play} />이 임무 모의 실행</button>
   </div>;
 }
 

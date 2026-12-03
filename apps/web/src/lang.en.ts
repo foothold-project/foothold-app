@@ -936,7 +936,7 @@ export const EN: Record<string, string> = {
   '번째 저장)을 보는 중입니다(읽기 전용).': ', read-only).', '휴지통에 있는 시나리오입니다. 고칠 수 없습니다. 복원하면 다시 고칩니다.': 'This scenario is in the trash. It cannot be edited. Restore it to edit again.', '고른 시간대': 'Selected window',
   '을': 'is exceeded by', '분 넘깁니다': 'min', '예상 끝이': 'the estimated end is', '입니다. 저장은 되지만 일정에 넣을 때 다시 묻습니다.': '. It saves, but you will be asked again when scheduling.', '이번에 넣은 작업이 없습니다': 'Nothing was added this time',
   '방금 넣은 작업 빼기': 'Remove the just-added task', '끝을': 'Extend the end to', '으로 늘리기': ' ', '다른 로봇과 나누기': 'Share with other robots', '이 임무': 'This mission', '모의 실행 전': 'Before simulation',
-  '같은 시간대 다른 로봇': 'Other robots in the same window', '이 시간대(': 'No other schedule in this window (', ')는 다른 일정 없이 비어 있습니다.': ') is free of other schedules.', '저장한 뒤 모의 실행합니다.': 'Save, then simulate.', '모의 실행 돌리기': 'Run simulation',
+  '같은 시간대 다른 로봇': 'Other robots in the same window', '이 시간대(': 'No other schedule in this window (', ')는 다른 일정 없이 비어 있습니다.': ') is free of other schedules.', '저장한 뒤 모의 실행합니다.': 'Save, then simulate.', '이 임무 모의 실행': 'Simulate this mission', '하루 모의 실행': 'Simulate the day',
   '서버에 연결하는 중': 'Connecting to server', '로봇이 끊겨 있음': 'Robot disconnected', '상태를 받는 중': 'Getting status', '시작 자리': 'Start position', '로봇이 다른 층에 있음': 'Robot is on another floor',
   '로봇 위치를 받지 못함': 'Robot position not received', '로봇과 임무를 고르세요.': 'Choose a robot and a mission.', '이 로봇에 이 임무의 배정이 없습니다.': 'This mission is not assigned to this robot.',
   '이 로봇에 이 임무의 배정이 없습니다. 배정은 담당 로봇에만 할 수 있습니다.': 'This mission is not assigned to this robot. You can assign only to robots you own.', '배정하는 중…': 'Assigning…', '이 로봇에 배정': 'Assign to this robot',

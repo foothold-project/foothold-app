@@ -220,7 +220,7 @@ describe('임무 탭(W2)', () => {
   });
   it('B4 s6: 하루 모의 실행 「결과 바로 보기」 뒤 위 띠는 「모의 실행 끝」(진행 중 글이 남지 않음 · 검증 3857a1f8)', async () => {
     await mount('#/missions');
-    await click([...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '모의 실행')!);
+    await click([...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '하루 모의 실행')!);
     expect($('[data-band]')!.getAttribute('data-band')).toBe('run'); expect($('[data-band]')!.textContent).toContain('모의 실행 중');
     await click($('[data-day-result]'));
     expect($('[data-band]')!.getAttribute('data-band')).toBe('done');
