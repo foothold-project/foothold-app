@@ -50,7 +50,9 @@ it('opens the bilingual voice reference from the 조작 voice card (no left-pane
   await open(OP, 'controls');
   expect(box.querySelector('#nav-voice')).toBeNull();
   expect(texts('.nav .ni')).not.toContain('음성 명령');
-  expect(pane('음성').querySelector('.ph [data-open-voice-guide]')).not.toBeNull();   // 단추 자리 = 머리 줄(다른 카드와 같게)
+  // 단추 자리 = 「누르는 동안 듣기」 오른쪽 같은 줄(S26 · FIX-LIST 9 · 머리 줄 아님)
+  expect(pane('음성').querySelector('.ph [data-open-voice-guide]')).toBeNull();
+  expect(pane('음성').querySelector('[data-u9-ptt]')!.nextElementSibling!.matches('[data-open-voice-guide]')).toBe(true);
   await click($('button[data-open-voice-guide]'));
   expect($('.proto.u9').getAttribute('data-u9')).toBe('voice');
   expect($('#nav-controls').getAttribute('aria-selected')).toBe('true');

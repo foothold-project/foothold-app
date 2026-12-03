@@ -197,6 +197,18 @@ describe('말하기 (A6 · 폰 상한)', () => {
 });
 
 describe('말하기 (A6 · 로봇 탭)', () => {
+  it('FIX-LIST 9 (R101): 「음성 명령 보기」 = 말하기 바로 다음(오른쪽) · 누르면 설정과 같은 음성 명령 창 · Esc 로 닫힘', async () => {
+    readyPc();
+    const help = $('[data-u4-voice-guide]')!;
+    expect(help.textContent).toBe('음성 명령 보기');
+    expect(talkBtn().nextElementSibling).toBe(help);
+    click(help); await flush();
+    const modal = $('[data-u9-voice-modal]')!;
+    expect(modal.querySelector('[data-voice-guide]')).not.toBeNull();
+    await act(async () => { modal.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    expect($('[data-u9-voice-modal]')).toBeNull();
+  });
+
   it('누르는 동안 듣고 떼면 녹음 조각을 POST /robots/r7/voice 로 (형식 그대로) · 모르는 말은 「들린 말」', async () => {
     readyPc();
     expect(talkBtn().getAttribute('data-voice')).toBe('idle');

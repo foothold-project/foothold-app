@@ -10,6 +10,7 @@ import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutE
 import type { GaitName, MapVersion, RunSnapshot, ScreenAction } from '../../../../contracts/ts';
 import { api, fallbackText, voiceFeature } from '../../api';
 import { VOICE_NO_SERVER, useVoice, useVoicePref } from '../../voice';
+import { VoiceModal } from '../voice-guide';
 import { keptMission } from '../keep';
 import { GATE_STOP_TITLE, StopCard } from '../../stopcard';
 import { gatePartsOf, gateStopText, isGateStopText } from '../../stopcopy';
@@ -1843,6 +1844,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       </div> : zoom && (runConfirm || runWhyEl) ? <div className="vgos" data-u4-vgos>{runConfirm}{runWhyEl}</div> : null;
   // 조종 끝내기(팀장 18:59 · W100): 임무가 있으면 반드시 고르는 창(임무 이어 하기 · 충전 자리로 · 그냥 세워 두기 없음). 임무가 없으면 창 없이 바로 놓음
   const [endAsk, setEndAsk] = useState(false), endRun = !!(pausedRun || live1);
+  const [voiceHelp, setVoiceHelp] = useState(false);   // 「음성 명령 보기」 창(설정 > 조작과 같은 창 · FIX-LIST 9)
   const endProg = endAsk ? endProgress(pausedRun ?? live1, run?.name ?? '', route) : null;   // 창 제목 아래 진행 줄 · 막대(W180)
   useEffect(() => { if (endAsk && (!mine || !endRun)) setEndAsk(false); }, [endAsk, mine, endRun]);
   // 조종권 놓기 한 길(팀장 12/02 15:20 「돌려주기는 뭐냐, 조종 끝내기와 뭐가 다르냐」): 단추는 「조종 끝내기」 하나. 회수로 쥐었으면(서버 lease_actions return)
@@ -2028,6 +2030,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
           onClick={() => { if (voiceSrv) talk.toggle(); else say(VOICE_NO_SERVER); }}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) { if (voiceSrv) talk.toggle(); else say(VOICE_NO_SERVER); } }}>
           <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="M12 19v3" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><rect x="9" y="2" width="6" height="13" rx="3" /></svg>{talk.phase === 'listen' ? '듣는 중' : talk.phase === 'send' ? '보내는 중' : '말하기'}</div>}
+        {/* 「음성 명령 보기」 = 말하기 단추 오른쪽(R101 · 팀장 12/02 14:30 · FIX-LIST 9). 조종권과 상관없이 늘 누를 수 있음(보기만) */}
+        {voiceOn && <div className="g dk btn talkhelp" role="button" tabIndex={0} data-u4-voice-guide onClick={() => setVoiceHelp(true)}
+          onKeyDown={(e) => { if (e.key === 'Enter') setVoiceHelp(true); }}>
+          <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><circle cx="12" cy="12" r="10" /><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" /><path d="M12 17h.01" /></svg>음성 명령 보기</div>}
   </>;
   // 종류 표지 한 자리(B2.3 · 시안 m5 · m6): 로봇 설정 탭은 설정 제목 옆, 그 밖 탭은 머리 줄 이름 옆. 두 곳에 함께 두지 않음(같은 정보 두 번)
   const kindTag = demo ? DEMO : r.sim ? SIM_TAG : REAL_TAG;
@@ -2132,6 +2138,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         {zoom && hasInfo && <div className="zinfo" data-u4-info>{infoEls}</div>}{/* 큰 보기 정보 한 줄: 동작 단추 줄 위 가운데(W111 · 옛 조이스틱 칸 위 글 자리) */}
       </div>
     </div>}
+    {voiceHelp && <VoiceModal veil="veil" close={() => { setVoiceHelp(false); requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-u4-voice-guide]')?.focus()); }} />}
     {modeNow && <><div className="veil" onClick={closeMode} />
       <div className="g modal" style={{ width: '560px' }} role="dialog" aria-label="걷기 모드 바꾸기" data-u4-mode>
         <span className="ttl">걷기 모드를 {GAITS.find((x) => x.g === modeAsk)!.name} 로 바꿀까요?</span>

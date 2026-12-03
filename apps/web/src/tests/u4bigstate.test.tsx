@@ -156,7 +156,7 @@ function placed(label: string) {
   for (const b of $$('[data-u4-drive],[data-u4-lease],[data-a23="talk"],.vstop,[data-u4-drive-unlock]:not([data-u4-isle-go]),[data-u4-damp],[data-u4-return],[data-u4-abort],[data-u4-vgos-folded]')) expect(dock.contains(b), `${label}: ${b.textContent}`).toBe(true);
   expect($('[data-u4-run-pause]'), label).toBeNull();   // W100 팀장 18:59: 일시정지 단추 없음
   for (const b of $$('[data-u4-resume]')) expect(!!b.closest('[data-u4-zcard] [data-u4-flow]'), `${label}: ${b.textContent}`).toBe(true);   // W100: 이어 하기 = 임무 카드 흐름 줄 재생(이전 · 재생 · 다음)
-  const order = [...dock.children].map((x) => (x as HTMLElement).matches('[data-u4-vgos]') ? 'mission' : x.matches('[data-u4-drive]') ? 'drive' : x.matches('[data-u4-lease]') ? 'lease' : x.matches('.talk') ? 'talk' : x.matches('.vslot,.vstop') ? 'stop' : x.className);
+  const order = [...dock.children].map((x) => (x as HTMLElement).matches('[data-u4-vgos]') ? 'mission' : x.matches('[data-u4-drive]') ? 'drive' : x.matches('[data-u4-lease]') ? 'lease' : x.matches('.talk,.talkhelp') ? 'talk' : x.matches('.vslot,.vstop') ? 'stop' : x.className);
   const rank = ['mission', 'drive', 'lease', 'talk', 'stop'];
   expect(order.map((x) => rank.indexOf(x)), `${label} ${order}`).toEqual([...order.map((x) => rank.indexOf(x))].sort((a, b) => a - b));
   expect(order[order.length - 1], label).toBe('stop'); expect(order, label).toContain('drive');
