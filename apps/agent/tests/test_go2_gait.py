@@ -657,8 +657,9 @@ def test_factory_chip_pose_codes_without_a_seen_walk_mode_stay_unknown():
     assert chip(session) is None
 
 
-def test_unknown_gap_clears_the_chip_memory_codex_1203():
-    # Codex 12/03: 2010 -> 1009 -> 신선 표본 없음 -> 1002 에서 classic -> None -> None -> classic 이 되던 것
+def test_unknown_code_clears_the_chip_memory_but_a_link_gap_keeps_it():
+    # Codex 12/03: 표에 없는 값 (1009) 뒤에는 옛 모드를 다시 쓰지 않는다.
+    # 팀장 12/03 18:06: 끊김 · 에이전트 재시작 동안에도 순정 걸음 설정은 그대로라 끊김은 기억을 지우지 않는다 (칩은 그동안 모름)
     clock, _, _, _, session, _, measured, _ = rig(0)
     measured(0, error_code=2010)
     assert chip(session) == 'classic'
@@ -671,7 +672,54 @@ def test_unknown_gap_clears_the_chip_memory_codex_1203():
     clock.value += 1.
     assert chip(session) is None
     measured(0, error_code=1002)
-    assert chip(session) is None
+    assert chip(session) == 'classic'
+
+
+def test_last_factory_mode_survives_an_agent_restart(tmp_path, monkeypatch):
+    # 팀장 12/03 18:06: Classic 으로 걷다 엎드린 채 에이전트가 다시 켜져도 1002 (L2+A 일어서는 중) 동안 Classic
+    path = tmp_path / 'mem' / 'last-factory-gait'
+    monkeypatch.setenv('FH_GAIT_MEMORY_FILE', str(path))
+    _, _, _, _, session, _, measured, _ = rig(0)
+    measured(0, error_code=2010)
+    assert chip(session) == 'classic' and path.read_text().strip() == 'classic'
+    measured(0, error_code=1001)
+    assert chip(session) == 'classic'
+    assert path.read_text().strip() == 'classic'   # 엎드림 (1001) 동안 파일 그대로
+    _, _, _, _, again, _, measured2, _ = rig(0)   # 새 프로세스: 시험대 준비 표본 (err 0) 이 지운 파일을 앞 실행이 남긴 값으로 되돌려 둔다
+    path.write_text('classic\n')
+    from foothold_agent.go2_direct.gait import Gait
+    again.posture_sink.gait = Gait(again.posture_sink)   # 켜질 때 파일에서 읽음
+    measured2(0, error_code=1001)
+    assert chip(again) == 'classic'
+    measured2(0, error_code=1002)
+    assert chip(again) == 'classic'
+    assert again.posture_sink.gait.mode() is None, '스캔 Classic 확인은 파일 값으로 통과하지 않는다'
+    measured2(0, error_code=100)   # 전원 켬 스스로 일어섬 등: 실제 100 이 오면 바로 그 값 · 파일도
+    assert chip(again) == 'sport' and path.read_text().strip() == 'sport'
+    measured2(0, error_code=1009)   # 표에 없는 값: 파일도 지운다
+    assert chip(again) is None and not path.exists()
+
+
+def test_lowlevel_clears_the_memory_file(tmp_path, monkeypatch, runner):
+    flag, (_, sink, _, _, session, _, measured, _) = start_rig(tmp_path, monkeypatch, runner.port, runner)
+    path = tmp_path / 'last-factory-gait'
+    monkeypatch.setenv('FH_GAIT_MEMORY_FILE', str(path))
+    session.posture_sink.gait._memory_path = str(path)
+    flag.unlink()
+    measured(0, error_code=100)
+    assert chip(session) == 'sport' and path.exists()
+    flag.touch()
+    sink.drain(); runner.serve(phase='policy'); sink.drain()
+    assert chip(session) == 'start' and not path.exists()
+
+
+@pytest.mark.parametrize('content', ['', 'start\n', 'garbage', 'classic-ish'])
+def test_memory_file_with_anything_else_is_unknown(tmp_path, monkeypatch, content):
+    from foothold_agent.go2_direct.gait import read_memory
+    path = tmp_path / 'f'
+    path.write_text(content)
+    assert read_memory(str(path)) is None
+    assert read_memory(str(tmp_path / 'missing')) is None
 
 
 def test_mode_is_the_measured_2010_only_for_the_scan_classic_check():
