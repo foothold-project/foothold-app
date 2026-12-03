@@ -338,7 +338,7 @@ class Tiles {
   goalPillarMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { col: { value: new THREE.Color(GOAL_COLOR) } },
     vertexShader: 'varying float h; void main(){ h=uv.y; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);} ',
     fragmentShader: 'uniform vec3 col; varying float h; void main(){ gl_FragColor=vec4(col,0.75*(1.0-h)*(1.0-h)); }' });
-  t = 0.35; last = 0; raf = 0; failed = false; hemi!: THREE.HemisphereLight; key!: THREE.DirectionalLight; floor!: THREE.Mesh; rims: [THREE.DirectionalLight, number, number][] = [];
+  t = 0.35; last = 0; raf = 0; failed = false; fit = ''; hemi!: THREE.HemisphereLight; key!: THREE.DirectionalLight; floor!: THREE.Mesh; rims: [THREE.DirectionalLight, number, number][] = [];
 
   add(c: HTMLCanvasElement, look: () => TileLook) {
     const v: View = { c, look, at: null }; this.views.add(v); this.start();
@@ -521,7 +521,10 @@ class Tiles {
       if (look.video && (('videoWidth' in look.video && look.video.videoWidth) || ('width' in look.video && !('videoWidth' in look.video) && look.video.width))) {
         ctx.drawImage(look.video, 0, 0, v.c.width, v.c.height); continue;   // 시뮬 영상이 오면 그것을 먼저
       }
-      r.setPixelRatio(dpr); r.setSize(w, h, false);
+      // 같은 크기면 다시 맞추지 않음: setSize 는 캔버스 버퍼를 새로 만들어, 칸마다 · 프레임마다 부르면 주 스레드를 붙잡음
+      // (운영 5195 관제 · 소프트웨어 GL 에서 54 초 멈춤 · 기록 상세가 「확인하는 중」 에 남은 원인 · 12/03 17:44)
+      const fit = `${w}x${h}@${dpr}`;
+      if (this.fit !== fit) { r.setPixelRatio(dpr); r.setSize(w, h, false); this.fit = fit; }
       // 시점: 시안 go2view (뒤 = yaw π · REAR_DIST 2.0 m(0db6092c) · 높이 0.55, 정면 = yaw 0 · 1.25 m). 현장은 로봇 자리 · 방향의 반대로 옮겨 로봇이 늘 가운데
       const dist = look.front ? look.frontDist ?? FRONT_DIST : REAR_DIST;
       let yaw = look.front ? 0 : Math.PI, ty = aimY(look), turning = false;
