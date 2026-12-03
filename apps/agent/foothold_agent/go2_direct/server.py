@@ -28,6 +28,8 @@ SCAN_START = object()
 SCAN_LATCHED = ('SCAN_LATCHED', '정지 잠금 · 조종 시작으로 풀기')
 # 잠금이 아닌 거절 · 실패도 스캔을 시작하지 않는다 (mai 12/01 03:26). reason 은 까닭이 아니라 할 일.
 SCAN_GAIT_FAILED = 'SCAN_GAIT_FAILED'
+# 바꾸기가 SUCCEEDED 된 뒤 신선한 표본에서 Classic (2010) 을 기다리는 상한. 넘으면 SCAN_GAIT_FAILED (다시 누르기).
+SCAN_CONFIRM_S = 3.
 SCAN_TODO = {'GAIT_NOT_STANDING': '일어선 뒤 다시 누르기', 'GAIT_LEASE_LOST': '리모컨에서 손 떼고 다시 누르기',
              'GAIT_MOVING': '멈춘 뒤 다시 누르기'}   # 시간 초과 · SDK 오류 · 그 밖은 '다시 누르기'
 
@@ -45,7 +47,8 @@ class DriveSession(Session):
         self.run_result = None
         self.goal = None  # 찍은 목표점 (go2_direct.goal.RealGoal), run() 이 꽂는다
         self.goal_intent = False  # Core 의 지금 입력이 목표점 칸 것이면 참 (투영 · sink 검사가 상자 한도)
-        self.scan_start = None  # (slam start 프레임, Classic 바꾸기 request_id): 바꾸기가 끝나면 지도 길로
+        # 기다리는 스캔 start: dict(frame, request_id, deadline, queued). Classic 이 신선한 표본으로 확인되면 지도 길로
+        self.scan_start = None
         super().__init__(identity={'robot_model': 'unitree_go2', 'drive_features': ['measure_vy']},
                          axes_validator=axes, velocity_projection=self._project, **kwargs)
         self.core.physical = True   # 실기: 측정 정지 1 s 로 정지 재발행을 멈춘다 (safety/core.py want_stop_pub · L5)
@@ -89,8 +92,7 @@ class DriveSession(Session):
     def _finish(self, actions=(), *, state=False):
         if self.scan_start is not None and self.posture_sink is not None:
             self.posture_sink.gait_result   # 걷기 결과를 지금 값으로 (순정 일감 · 실행기 넘김 끝)
-            if self.posture_sink.gait.pending is None:
-                self._forward_scan_start(finished=True)
+            self._settle_scan_start()
         effects = super()._finish(actions, state=state)
         if self.goal is not None and self.goal.outgoing and self.connected:
             effects, self.goal.outgoing = Effects(effects.motion, effects.messages + tuple(self.goal.outgoing)), []
@@ -101,39 +103,67 @@ class DriveSession(Session):
         onboard = getattr(getattr(self, 'mapping', None), 'onboard', None)
         return self.scan_start is not None or bool(onboard is not None and onboard.scanning())
 
-    def _forward_scan_start(self, finished=False):
-        """finished: 걷기 요청이 끝났다 (이 요청의 결과가 없으면 덮인 것이라 실패로 본다). 아니면 다른 slam 프레임이
-        오기 전에 넘기는 것이라 끝난 실패 결과만 본다."""
-        held, self.scan_start = self.scan_start, None
-        if held is None:
+    def _scan_classic_seen(self):
+        """신선한 표본이 Classic 이고 이미 잡힌 다른 걷기 요청이 없다 (SDK 접수 · 옛 표본만으로는 아님, Codex 12/03 반려 2)."""
+        gait = self.posture_sink.gait
+        return gait.pending is None and gait.mode() == 'classic'
+
+    def _settle_scan_start(self):
+        """기다리는 start 를 끝낼 수 있으면 끝낸다. 지도 길 start 는 Classic 을 실제로 본 뒤에만 (Codex 12/03 반려 1 · 2).
+        바꾸기 거절 · 실패 · 덮임이면 녹화 없이 세션을 닫게 하고, 접수 뒤 SCAN_CONFIRM_S 안에 Classic 이 안 보여도 닫게 한다."""
+        held = self.scan_start
+        gait = self.posture_sink.gait
+        if held is None or gait.pending is not None:
             return
-        frame, request_id = held
-        result = self.posture_sink.gait.result
-        ours = result is not None and result['request_id'] == request_id
+        result = gait.result
+        ours = result is not None and result['request_id'] == held['request_id']
         if ours and result['code'] == 'GAIT_LATCHED':
-            self.mapping.command(frame, refuse=SCAN_LATCHED)   # 녹화 · Point-LIO 없이 세션만 닫는다
-        elif (ours and result['status'] in ('REJECTED', 'FAILED')) or (finished and not ours):
+            self._refuse_scan_start(SCAN_LATCHED)
+        elif not ours or result['status'] in ('REJECTED', 'FAILED'):
             code = result['code'] if ours else None
-            self.mapping.command(frame, refuse=(SCAN_GAIT_FAILED, SCAN_TODO.get(code, '다시 누르기')))
-        else:
-            self.mapping.command(frame)
+            self._refuse_scan_start((SCAN_GAIT_FAILED, SCAN_TODO.get(code, '다시 누르기')))
+        elif self._scan_classic_seen():
+            self.scan_start = None
+            self.mapping.command(held['frame'])
+            for queued in held['queued']:
+                self.mapping.command(queued)
+        elif held['deadline'] is None:
+            held['deadline'] = self.now() + SCAN_CONFIRM_S   # SDK 접수 (SUCCEEDED) 부터 잰다
+        elif self.now() >= held['deadline']:
+            self._refuse_scan_start((SCAN_GAIT_FAILED, '다시 누르기'))
+
+    def _refuse_scan_start(self, refuse):
+        """기다리던 start 를 녹화 · Point-LIO 없이 닫게 넘긴다. 뒤에 쌓인 pause · resume · save 는 버린다 (세션이 FAILED)."""
+        held, self.scan_start = self.scan_start, None
+        if held is not None:
+            self.mapping.command(held['frame'], refuse=refuse)
 
     def _scan_frame(self, frame):
-        """slam 프레임. start 에 gait='classic' 이 있으면 (새 서버) Classic 바꾸기를 먼저 내고 끝난 뒤 지도 길에 넘긴다.
-        바꾸기는 조종권 대신 SCAN_START 로 묻고, 정지 잠김 · 움직임 · 서 있음 관문은 화면 바꾸기와 같다.
-        정지 잠금 거절 (GAIT_LATCHED) 이면 SCAN_LATCHED, 그 밖의 거절 · 실패면 SCAN_GAIT_FAILED (할 일 한 줄) 로
-        스캔을 시작하지 않는다 (녹화 · Point-LIO 없음, 서버가 세션을 닫음). 이미 Classic 이면 바꾸기 없이 바로 넘긴다. 다른 slam 프레임은 기다리는 start 를 먼저 넘긴다."""
-        self._forward_scan_start()
+        """slam 프레임. start 에 gait='classic' 이 있으면 (새 서버) Classic 바꾸기를 먼저 내고, 신선한 표본으로 Classic 을
+        본 뒤에 지도 길에 넘긴다. 바꾸기는 조종권 대신 SCAN_START 로 묻고, 정지 잠김 · 움직임 · 서 있음 관문은 화면 바꾸기와 같다.
+        정지 잠금 거절 (GAIT_LATCHED) 이면 SCAN_LATCHED, 그 밖의 거절 · 실패 · 마감이면 SCAN_GAIT_FAILED (할 일 한 줄) 로
+        스캔을 시작하지 않는다 (녹화 · Point-LIO 없음, 서버가 세션을 닫음). 이미 Classic 이고 다른 요청이 없으면 바로 넘긴다.
+        기다리는 동안 온 pause · resume · save 는 start 뒤로 미루고 (start 를 앞당기지 않음), cancel 은 start 를 버리고 넘긴다."""
+        held = self.scan_start
+        if held is not None:
+            if frame.get('op') in ('pause', 'resume', 'save') and frame.get('session_id') == held['frame'].get('session_id'):
+                held['queued'].append(frame)
+                return Effects((), self.tick().messages)
+            if frame.get('op') == 'cancel' and frame.get('session_id') == held['frame'].get('session_id'):
+                self.scan_start = None   # 지도 길은 이 start 를 받은 적이 없다: 녹화 없이 취소만
+                self.mapping.command(frame)
+                return Effects((), self.tick().messages)
+            self._refuse_scan_start((SCAN_GAIT_FAILED, '다시 누르기'))   # 다른 세션 프레임: 앞 start 는 닫는다
         if (frame.get('op') == 'start' and frame.get('gait') == 'classic' and self.posture_sink is not None
-                and self.posture_sink.gait.state()['gait'] != 'classic'):   # 이미 Classic 이면 몸 명령 없이 바로 녹화
+                and not self._scan_classic_seen()):   # 이미 Classic (신선한 표본 · 다른 요청 없음) 이면 몸 명령 없이 바로 녹화
             request_id = 'scan:' + str(frame.get('command_id') or frame.get('session_id'))[:120]
-            self.scan_start = ({key: value for key, value in frame.items() if key != 'gait'}, request_id)
+            self.scan_start = dict(frame={key: value for key, value in frame.items() if key != 'gait'},
+                                   request_id=request_id, deadline=None, queued=[])
             moving = self.core.intent != (0., 0., 0.) or self.core.out != (0., 0., 0.)
             if self.posture_sink.gait.request(request_id, 'classic', SCAN_START, moving=moving, latched=self.core.latch):
                 self.core.stop('gait requested')
                 self.posture_sink.actions.core_hold(self.core.stop_gen)
-            if self.posture_sink.gait.pending is None:
-                self._forward_scan_start(finished=True)
+            self._settle_scan_start()
             return self._finish(state=True)
         self.mapping.command(frame)
         return Effects((), self.tick().messages)

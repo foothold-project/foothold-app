@@ -51,7 +51,7 @@ def scan_rig():
 
 
 def test_scan_start_switches_to_classic_before_mapping_start():
-    (_, sink, _, _, session, _, _, frame), calls = scan_rig()
+    (_, sink, _, _, session, _, measured, frame), calls = scan_rig()
     slam(frame, 'start', gait='classic')
     # 바꾸기가 끝나기 전에는 지도 길 (녹화) 에 start 가 가지 않는다
     assert session.mapping.frames == []
@@ -59,12 +59,15 @@ def test_scan_start_switches_to_classic_before_mapping_start():
     sink.drain(); sink.drain()
     assert calls == [True]
     frame('ping')
-    assert session.mapping.frames == [('start', 1)]   # ClassicWalk(True) 한 번 뒤에 start
     assert result(sink) == ('SUCCEEDED', 'OK')
+    assert session.mapping.frames == []   # SDK 접수만으로는 아니다 (Codex 12/03 반려 2)
+    measured(0, error_code=2010)          # 신선한 표본이 순정 Classic
+    frame('ping')
+    assert session.mapping.frames == [('start', 1)]   # ClassicWalk(True) 한 번 · Classic 확인 뒤에 start
 
 
 def test_scan_start_classic_needs_no_lease():
-    (_, sink, _, _, session, client, _, frame), calls = scan_rig()
+    (_, sink, _, _, session, client, measured, frame), calls = scan_rig()
     gait(frame, 'classic', request_id='hand', lease_id='other-lease')
     assert result(sink) == ('REJECTED', 'GAIT_LEASE_LOST')   # 화면 바꾸기는 여전히 조종권이 있어야 한다
     # 조종권 없음 (잠금은 풀린 채). 스캔 시작 프레임에는 lease_id 가 없다.
@@ -72,6 +75,7 @@ def test_scan_start_classic_needs_no_lease():
     assert not sink.posture_authorized('fake-lease')
     slam(frame, 'start', gait='classic')
     sink.drain(); sink.drain()
+    measured(0, error_code=2010)
     client._emit(session.tick())
     assert calls == [True]
     assert session.mapping.frames == [('start', 1)]
@@ -99,7 +103,7 @@ def test_latched_scan_start_records_nothing_then_unlock_and_press_again():
     assert not session.core.latch and not sink.latched and not sink.movement_reason()
     slam(frame, 'start', sid=SID2, cid=CID2, gait='classic')
     assert session.mapping.frames[-1][0] == 'refuse'   # 아직 바꾸는 중
-    sink.drain(); sink.drain(); frame('ping')
+    sink.drain(); sink.drain(); measured(0, error_code=2010); frame('ping')
     assert calls == [True]
     assert session.mapping.frames[-1] == ('start', 1)
 
@@ -126,9 +130,9 @@ def test_scan_start_without_gait_field_is_forwarded_as_before():
 
 
 def test_gait_change_is_ignored_while_scanning_and_accepted_after():
-    (_, sink, _, _, session, _, _, frame), calls = scan_rig()
+    (_, sink, _, _, session, _, measured, frame), calls = scan_rig()
     slam(frame, 'start', gait='classic')
-    sink.drain(); sink.drain(); frame('ping')
+    sink.drain(); sink.drain(); measured(0, error_code=2010); frame('ping')
     assert calls == [True] and session.mapping.onboard.scanning()
     before = sink.gait_result
     gait(frame, 'start', request_id='during')
@@ -142,13 +146,41 @@ def test_gait_change_is_ignored_while_scanning_and_accepted_after():
     assert sink.gait_result['request_id'] == 'after' and result(sink) == ('REJECTED', 'GAIT_LATCHED')
 
 
-def test_save_or_cancel_while_start_is_held_goes_after_the_start():
-    (_, sink, _, _, session, _, _, frame), calls = scan_rig()
+def test_cancel_while_start_is_held_drops_the_start():
+    """Codex 12/03 반려 1: 취소가 기다리는 start 를 지도 길로 앞당기지 않는다 (녹화 없이 취소만)."""
+    (_, sink, _, _, session, _, measured, frame), calls = scan_rig()
     slam(frame, 'start', gait='classic')
     assert session.mapping.frames == []
     slam(frame, 'cancel')
-    assert [op for op, _ in session.mapping.frames] == ['start', 'cancel']
+    assert [op for op, *_ in session.mapping.frames] == ['cancel'] and not session.scanning()
+    sink.drain(); sink.drain(); measured(0, error_code=2010); frame('ping')
+    assert not any(op == 'start' for op, *_ in session.mapping.frames)
 
+
+def test_pause_and_save_while_start_is_held_go_after_confirmed_classic():
+    """Codex 12/03 반려 1: pause · save 는 start 를 앞당기지 않고, Classic 확인 뒤 start 다음에 간다."""
+    (_, sink, _, _, session, _, measured, frame), calls = scan_rig()
+    slam(frame, 'start', gait='classic')
+    slam(frame, 'pause')
+    slam(frame, 'save')
+    assert session.mapping.frames == [] and calls == []
+    sink.drain(); sink.drain(); frame('ping')
+    assert session.mapping.frames == []
+    measured(0, error_code=2010); frame('ping')
+    assert [op for op, *_ in session.mapping.frames] == ['start', 'pause', 'save']
+
+
+def test_classic_not_seen_after_sdk_ack_refuses_scan():
+    """SDK 가 0 을 돌려줘도 표본이 Sport (100) 에 머물면 SCAN_CONFIRM_S 뒤 녹화 없이 닫게 한다."""
+    (clock, sink, _, _, session, _, measured, frame), calls = scan_rig()
+    measured(0, error_code=100)
+    slam(frame, 'start', gait='classic')
+    sink.drain(); sink.drain(); measured(0, error_code=100); frame('ping')
+    assert calls == [True] and session.mapping.frames == []
+    clock.value += 3.1
+    measured(0, error_code=100); frame('ping')
+    assert session.mapping.frames == [('refuse', SID, 'SCAN_GAIT_FAILED', '다시 누르기')]
+    assert not session.scanning()
 
 def test_onboard_scanning_spans_start_pause_until_save_or_cancel(tmp_path):
     # 실제 지도 길 (OnboardRuntime). 새 서버의 gait 칸은 지도 길이 보지 않는다 (옛 에이전트도 같은 길로 받는다).
