@@ -183,7 +183,7 @@ const MOVING_WHY = '로봇이 아직 움직임';
 const UNLOCK_WHY: Record<string, string> = {
   GENERATION_MISMATCH: LATCH_LINE, INVALID_GENERATION: LATCH_LINE,   // 그 사이 새 정지 · 잠금은 조종 시작으로 푼다(C6)
   STILL_MOVING: MOVING_WHY, STOP_UNCONFIRMED: MOVING_WHY,
-  POLICY_NOT_RUNNING: '엎드린 상태라 로봇이 정지 확인을 못 함',
+  POLICY_NOT_RUNNING: '앉거나 엎드려 있어 풀 수 없음 · 로봇을 일으켜 세운 뒤 다시 누르세요',   // 팀장 14:34 12 · Jetson 원인 표 15:05: 순정 판 정책 실행 = 서서 걸을 수 있음(높이 0.20~0.50) · 앉음 · 엎드림이면 늘 거절
   STATE_STALE: '로봇 상태가 늦게 와서 풀지 못함 · 연결 확인 뒤 조종 시작',   // app-lx 19:31: 남는 거절은 상태 끊김 하나   // W181 · app-lx ad38c2cb: 엎드림(정책 안 돎)은 「미확인」 이 아니라 이 뜻
   LEASE_UNCONFIRMED: '조종권이 바뀌었습니다. 조종 시작부터 다시 하세요.', LEASE_MISMATCH: '조종권이 바뀌었습니다. 조종 시작부터 다시 하세요.', NO_CONTROLLER: '조종권이 바뀌었습니다. 조종 시작부터 다시 하세요.',
 };

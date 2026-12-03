@@ -172,8 +172,8 @@ describe('W181 5 · 틀린 말', () => {
   });
   it('엎드림 거절(POLICY_NOT_RUNNING): 「미확인」 · 「로봇이 잠금을 풀지 않음」 대신 엎드린 까닭 · 영어판 있음', () => {
     const t = refusedText({ reason: 'POLICY_NOT_RUNNING' } as Parameters<typeof refusedText>[0]);
-    expect(t).toBe('엎드린 상태라 로봇이 정지 확인을 못 함');
-    expect(latchLine({ why: t })).toBe('정지 잠금 중입니다. 엎드린 상태라 로봇이 정지 확인을 못 함.');
+    expect(t).toBe('앉거나 엎드려 있어 풀 수 없음 · 로봇을 일으켜 세운 뒤 다시 누르세요');
+    expect(latchLine({ why: t })).toBe('정지 잠금 중입니다. 앉거나 엎드려 있어 풀 수 없음 · 로봇을 일으켜 세운 뒤 다시 누르세요.');
     expect(EN[t]).toBeTruthy(); expect(en(latchLine({ why: t }))).toMatch(/^[^가-힣]+$/);
   });
   it('대기 묶음 머리: 연결된 대기와 끊긴 로봇을 따로 셈(연결된 로봇을 「연결 끊김」 으로 세지 않음)', () => {
