@@ -894,7 +894,7 @@ export interface FloorContext {
   run_id: string;
   epoch: number;
   floor_rev: number;
-  world_id: "v5_building" | "plant_a" | "warehouse" | "factory_site" | "sim_empty" | "sim_obstacles" | "terrain_course";
+  world_id: "v5_building" | "plant_a" | "warehouse" | "factory_site" | "sim_empty" | "sim_obstacles" | "terrain_course" | "obstacle_arena";
   building_id: string;
   spawn_floor_id: "l1" | "l2" | "l3" | "f1";
   current_floor_id: "l1" | "l2" | "l3" | "f1" | null;
@@ -5318,6 +5318,11 @@ export interface SimCleanupSlot {
   can_recover: boolean;
 }
 
+export interface SimDemoChange {
+  generation: number;
+  demo: boolean;
+}
+
 export interface SimExpired {
   robot_id: string;
   owner_id: string;
@@ -5335,7 +5340,7 @@ export interface SimFailureDetail {
 }
 
 export interface SimMapBinding {
-  world_id: "v5_building" | "plant_a" | "warehouse" | "factory_site" | "sim_empty" | "sim_obstacles" | "terrain_course";
+  world_id: "v5_building" | "plant_a" | "warehouse" | "factory_site" | "sim_empty" | "sim_obstacles" | "terrain_course" | "obstacle_arena";
   building_id: string;
   ros_building_id: string;
   ros_floor_id: "l1" | "l2" | "l3" | "f1";

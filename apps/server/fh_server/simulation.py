@@ -501,7 +501,7 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
         row.sim_state = 'STARTING'
         row.sim_manager_instance_id = catalogue.manager_instance_id
         row.agent_token_hash = digest(raw)
-        generation = row.sim_generation
+        generation, demo = row.sim_generation, bool(row.demo)  # demo: 관리자 담당자당 상한에 세지 않음
         authorize(user, 'O_OWN', row)
         db.flush()
         event(db, user.org_id, 'SIM_ROBOT_REQUESTED', user.id, {'robot_id': rid,
@@ -534,7 +534,7 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
             try:
                 result = app.state.simmgr.request('POST', '/v1/robots', dict(world_id=body.world_id,
                     robot_id=rid, owner_id=str(user.id), org_id=str(user.org_id), agent_token=raw, generation=generation,
-                    spawn_floor_id=body.spawn_floor_id, map_bindings=bindings,
+                    spawn_floor_id=body.spawn_floor_id, map_bindings=bindings, **({'demo': True} if demo else {}),
                     # an older simmgr forbids these keys: only sent when present
                     **({'vitals': vitals} if vitals is not None else {}),
                     **({'start': dict(x=spawn[0], y=spawn[1], yaw=spawn[2])} if spawn is not None else {})))

@@ -245,10 +245,13 @@ class Battery(Contract):
 
 # Sim worlds whose observations carry a floor context; the only world-to-floor table.
 SIM_WORLD_FLOORS = {'v5_building': ('l1', 'l2'), 'plant_a': ('l1', 'l2', 'l3'), 'warehouse': ('f1',), 'factory_site': ('f1',),
-                    'sim_empty': ('f1',), 'sim_obstacles': ('f1',), 'terrain_course': ('f1',)}
+                    'sim_empty': ('f1',), 'sim_obstacles': ('f1',), 'terrain_course': ('f1',),
+                    'obstacle_arena': ('f1',)}
 # Environment worlds (app-design 11/30 chip): everything else is a site world. No stairs or steps.
 # terrain_course (지형 코스): 학습 지형 판을 걸어 보는 시험 자리, 임무 배정 공간이 아님 (팀장 12/02 12:42 장애물 경기장과 같은 성격).
-SIM_WORLD_ENVS = {'sim_empty': 'empty', 'sim_obstacles': 'obstacles', 'terrain_course': 'course'}
+# obstacle_arena (장애물 경기장): 「장애물」 칩이 고르는 세계 (팀장 12/03 12:07 · 같은 env 면 웹이 이것을 먼저 씀).
+SIM_WORLD_ENVS = {'sim_empty': 'empty', 'sim_obstacles': 'obstacles', 'obstacle_arena': 'obstacles',
+                  'terrain_course': 'course'}
 
 
 class FloorContext(Contract):
@@ -262,7 +265,7 @@ class FloorContext(Contract):
     run_id: str = Field(min_length=1, max_length=128)
     epoch: int = Field(ge=0, strict=True)
     floor_rev: int = Field(ge=0, strict=True)
-    world_id: Literal['v5_building', 'plant_a', 'warehouse', 'factory_site', 'sim_empty', 'sim_obstacles', 'terrain_course']
+    world_id: Literal['v5_building', 'plant_a', 'warehouse', 'factory_site', 'sim_empty', 'sim_obstacles', 'terrain_course', 'obstacle_arena']
     building_id: UUID
     spawn_floor_id: Literal['l1', 'l2', 'l3', 'f1']
     current_floor_id: Literal['l1', 'l2', 'l3', 'f1'] | None
@@ -5235,7 +5238,7 @@ class SimRemove(Contract):
 
 class SimMapBinding(Contract):
     """Server-verified canonical GT registration; PNG and PGM hashes are distinct."""
-    world_id: Literal['v5_building', 'plant_a', 'warehouse', 'factory_site', 'sim_empty', 'sim_obstacles', 'terrain_course']
+    world_id: Literal['v5_building', 'plant_a', 'warehouse', 'factory_site', 'sim_empty', 'sim_obstacles', 'terrain_course', 'obstacle_arena']
     building_id: UUID
     ros_building_id: str = Field(min_length=1, max_length=64)
     ros_floor_id: Literal['l1', 'l2', 'l3', 'f1']
@@ -5267,6 +5270,12 @@ class SimVitalsStart(Contract):
     joint_temp_c: list[Annotated[int, Field(ge=1, le=150)] | None] | None = Field(
         default=None, min_length=12, max_length=12)
     rest_s: float = Field(ge=0, le=10 * 365 * 86400)
+
+
+class SimDemoChange(Contract):
+    """서버 → 시뮬 관리자: 띄운 몸의 데모 여부만 바꾼다. 데모 몸은 담당자당 상한에 세지 않는다 (mai 12/03 12:56)."""
+    generation: int = Field(ge=1, le=9223372036854775807)
+    demo: StrictBool
 
 
 class SimProvision(SimStartRequest):

@@ -133,11 +133,15 @@ def create_app(settings, launcher=None):
         return await manager.add(body.world_id, str(body.robot_id), str(body.owner_id), str(body.org_id), body.agent_token, body.generation, body.spawn_floor_id,
                                  [b.model_dump(mode='json') for b in body.map_bindings],
                                  vitals=body.vitals.model_dump(mode='json') if body.vitals is not None else None,
-                                 spawn=None if body.start is None else _spawn(body.start))
+                                 spawn=None if body.start is None else _spawn(body.start), demo=body.demo)
 
     @app.patch('/v1/robots/{robot_id}/owner', dependencies=[Depends(authenticate)], response_model=C.SimRobot)
     async def reassign(robot_id: UUID, body: C.SimOwnerChange):
         return await manager.reassign(str(robot_id), body.generation, str(body.previous_owner_id), str(body.owner_id))
+
+    @app.patch('/v1/robots/{robot_id}/demo', dependencies=[Depends(authenticate)], response_model=C.SimRobot)
+    async def set_demo(robot_id: UUID, body: C.SimDemoChange):
+        return await manager.set_demo(str(robot_id), body.generation, body.demo)
 
     @app.post('/v1/robots/{robot_id}/owner/restore', dependencies=[Depends(authenticate)], response_model=C.SimRobot)
     async def restore_owner(robot_id: UUID, body: C.SimOwnerChange):

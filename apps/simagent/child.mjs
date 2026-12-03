@@ -10,6 +10,7 @@ import { carryBody, loadWorld } from './world.mjs';
 import { AMBIENT_C, createVitals, individualThermal, sdkOrder } from './vitals.mjs';
 import { createPosture, isStockAction, reportedCmd, wirePosture } from './posture.mjs';
 import { createRate } from './rate.mjs';
+import { createPeers } from './peers.mjs';
 
 const { values: a } = parseArgs({ options: {
   map: { type: 'string', default: 'collapsed-house-v2' }, seed: { type: 'string', default: '0' },
@@ -38,8 +39,11 @@ const SCHEMA = 'v2_live/state/1', STATE_S = 0.05, CMD_TTL_S = 0.5, Z = [0, 0, 0]
 const LIMIT = [1.5, 1.0, 2.0]; // |vx| m/s · |vy| m/s · |wz| rad/s 밖이면 잘못된 줄
 const spawnXyYaw = a.spawn === undefined ? null : a.spawn.split(',').map(Number);
 if (spawnXyYaw && (spawnXyYaw.length !== 3 || !spawnXyYaw.every(Number.isFinite))) throw new Error('--spawn x,y,yaw');
+// 같은 세계 다른 로봇 (peers.mjs): simmgr 가 세계별 폴더 · 자기 id · 몸 수를 넘길 때만. 없으면 예전과 같다
+const peerBodies = process.env.FH_SIM_PEERS_DIR ? Number(process.env.FH_SIM_PEER_BODIES ?? '0') : 0;
+if (!(Number.isInteger(peerBodies) && peerBodies >= 0)) throw new Error('FH_SIM_PEER_BODIES 는 0 이상 정수');
 // FH_SIM_START_MAP=auto 의 지도 켬/끔은 stderr 한 줄씩 (state 줄 계약은 그대로)
-const base = { simSrc: process.env.FH_SIM_SRC, mapId: a.map, seed, spawnXyYaw,
+const base = { simSrc: process.env.FH_SIM_SRC, mapId: a.map, seed, spawnXyYaw, peerBodies,
   onMapSwitch: (e) => process.stderr.write(JSON.stringify({ event: 'map_switch', ...e }) + '\n') };
 let world = await loadWorld(base);
 let sim = world.sim;
@@ -83,6 +87,9 @@ const powerless = () => vitals.charging() || vitals.empty();
 // (자세를 받으며 부모가 잠그는 STOP 은 자세를 멈추지 않음) 은 그대로 (Codex P1, d80b7259).
 // chargeAck: seq of the last charge line read (state charge_ack). The parent's charge gate waits for it (Codex P2, 8a8dbf93).
 let chargeUntil = -Infinity, poweredDown = false, autoRising = false, chargeAck = null;
+// 정책 월드마다 mocap 몸이 따로라 정책을 바꿀 때 새 월드로 다시 묶는다 (switchPolicy)
+const makePeers = (w) => createPeers({ mj: w.mj, sim: w.sim, dir: process.env.FH_SIM_PEERS_DIR, self: process.env.FH_SIM_PEER_ID, bodies: peerBodies, warn });
+let peers = makePeers(world);
 const validCmd = (v) => Array.isArray(v) && v.length === 3 && v.every((x, i) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= LIMIT[i]);
 
 function onLine(line) {
@@ -155,11 +162,12 @@ function emit() {
     policy: walkingPolicy, policy_ack: policyAck, policy_failed: policyFailed,
     policy_wait: wantPolicy === walkingPolicy ? null : worlds[wantPolicy] && swapBlocked() ? 'posture' : 'loading',
     source: 'mujoco', plugin_mode: 'REALTIME',
+    ...(peers ? { peers_shown: peers.shown } : {}), // 지금 이 장면에 보이는 같은 세계 다른 로봇 수
   };
   process.stdout.write(JSON.stringify(s) + '\n');
 }
 
-createInterface({ input: process.stdin }).on('line', onLine).on('close', () => { stop(); clearInterval(loop); for (const w of Object.values(worlds)) w.dispose(); process.exit(0); });
+createInterface({ input: process.stdin }).on('line', onLine).on('close', () => { stop(); clearInterval(loop); peers?.close(); for (const w of Object.values(worlds)) w.dispose(); process.exit(0); });
 process.stdout.on('error', () => { stop(); process.exit(0); }); // 부모 쪽 파이프가 닫힘
 
 // 벽시계를 따라 정책 주기 (50 Hz) 로 진행, 상태는 20 Hz. 밀리면 최대 0.2 s 만 따라잡는다.
@@ -201,6 +209,7 @@ function switchPolicy() {
   carryBody(next.mj, sim, next.sim);
   simBase += sim.t - next.sim.t; // sim_t 는 이어진다
   world = next; sim = next.sim; walkingPolicy = wantPolicy;
+  peers = makePeers(world);
   posture = createPosture(world.mj, sim, { onPhys: addVitals });
   if (lying) posture.lie(); // 옮기는 중 (TRANSITIONING) 없이 곧바로 엎드림 붙잡기: stand_up 을 바로 받는다
   sim.cmd = world.command(Z); lastApplied = Z;
@@ -237,6 +246,7 @@ const loop = setInterval(async () => {
       if (stats) stats.add(performance.now() - t0);
     }
     if (stats) stats.flush();
+    peers?.tick(); // 0.1 s 마다 자기 자세 쓰기 · 다른 로봇 몸 옮기기 (다음 물리 걸음에 반영)
     if (now() - start >= nextState) { nextState += STATE_S; emit(); }
   } catch (error) { warn('policy_failed', String(error).slice(0, 120)); process.exit(1); }
   finally { busy = false; }

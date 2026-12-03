@@ -19,6 +19,7 @@ import signal
 import json
 import subprocess
 import tempfile
+from urllib.parse import quote
 
 from .environment import BASE_KEYS
 from .native_catalogue import WorldValidationError
@@ -32,8 +33,10 @@ SIM_KEYS = ('FH_SIM_SRC', 'FH_SIM_NODE', 'FH_SIM_SEED', 'FH_SIM_BATTERY_START', 
             # A24 로봇 이름 부르기 (켤 때만 둔다, 없으면 음성 없음): 시뮬 에이전트는 녹음 파일 · PC 마이크로 시험한다.
             'FOOTHOLD_VOICE_NAME', 'FOOTHOLD_VOICE_IO', 'FOOTHOLD_VOICE_SPOOL', 'FOOTHOLD_VOICE_CAPTURE',
             'FOOTHOLD_VOICE_PLAYBACK', 'FOOTHOLD_VOICE_WAKE_MODEL', 'FOOTHOLD_VOICE_THREADS', 'FOOTHOLD_VOICE_REPLIES',
-            'FOOTHOLD_VOICE_THRESHOLD')
+            'FOOTHOLD_VOICE_THRESHOLD',
+            'FH_SIM_MAPS_DIR')  # maps outside the repository (world.mjs): maps.json + <id>/, e.g. obstacle-arena
 MAP_ID = re.compile(r'[a-z0-9-]{1,64}')
+PEER_MAX = 7  # apps/simagent/peers.mjs PEER_MAX (FH_SIM_SLOTS 8 - self)
 # Server world ids use '_' (plant_a); the MuJoCo map list (mobile/sim/maps.json) uses '-' (plant-a).
 
 
@@ -42,6 +45,16 @@ def mujoco_maps():
         return {item['id'] for item in json.loads((ROOT / 'mobile/sim/maps.json').read_text())}
     except (OSError, ValueError, KeyError, TypeError):
         return set()  # no list: refuse every world rather than start an unknown map
+
+
+def extra_maps(folder):
+    """Map ids of FH_SIM_MAPS_DIR/maps.json (large heightfields stay out of Git); none without that folder."""
+    if not folder:
+        return set()
+    try:
+        return {item['id'] for item in json.loads((Path(folder) / 'maps.json').read_text())}
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
 
 
 def mujoco_map(world_id):
@@ -146,16 +159,26 @@ class MujocoLauncher:
 
     async def start_world(self, world):
         # The world id is the MuJoCo map id (mobile/sim/maps.json); the child checks the list itself.
-        if not MAP_ID.fullmatch(mujoco_map(world.id)) or mujoco_map(world.id) not in mujoco_maps():
+        known = mujoco_maps() | extra_maps(self.base_env.get('FH_SIM_MAPS_DIR'))
+        if not MAP_ID.fullmatch(mujoco_map(world.id)) or mujoco_map(world.id) not in known:
             raise WorldValidationError('MuJoCo map id required', 'SIM_WORLD_INVALID')
         self.worlds[world.id] = self.world = world
 
-    def _folder(self, slot):
+    def _base(self):
         base = Path(self.settings.run_dir) if self.settings.run_dir else Path(tempfile.gettempdir()) / f'fh-mujoco-{os.getuid()}'
         base.mkdir(mode=0o700, parents=True, exist_ok=True)
-        folder = base / slot.robot_id
+        return base
+
+    def _folder(self, slot):
+        folder = self._base() / slot.robot_id
         folder.mkdir(mode=0o700, exist_ok=True)
         return folder
+
+    def peers_dir(self, world, org_id):
+        # Same-world robots of one organisation see each other (apps/simagent/peers.mjs): one folder per
+        # (org, world id), quoted so 'a_b/c' and 'a/b_c' never share it; another org on the same world never
+        # sees these poses (review 00:24). Each child writes only <its robot id>.json there.
+        return self._base() / 'peers' / quote(str(org_id), safe='') / quote(world.id, safe='')
 
     async def add(self, slot, credentials):
         # The Manager names the run (world key); a caller without one means the single started world.
@@ -195,6 +218,11 @@ class MujocoLauncher:
             if vitals.get('joint_temp_c') is not None:
                 env['FH_SIM_JOINT_TEMP_START'] = ','.join('' if c is None else str(int(c)) for c in vitals['joint_temp_c'])
             env['FH_SIM_REST_S'] = repr(float(vitals.get('rest_s') or 0))
+        bodies = min(PEER_MAX, len(self.settings.slots) - 1)  # every other provisioned slot, hidden until it moves
+        if bodies > 0:
+            peers = self.peers_dir(world, slot.org_id)  # this child's world: other worlds' robots never show
+            peers.mkdir(mode=0o700, parents=True, exist_ok=True)
+            env.update({'FH_SIM_PEERS_DIR': str(peers), 'FH_SIM_PEER_ID': slot.robot_id, 'FH_SIM_PEER_BODIES': str(bodies)})
         if env.get('FH_SIM_STEP_STATS') == '1':
             env['FH_SIM_STEP_STATS'] = str(folder / 'step-stats.jsonl')  # measurement tap, slot folder only
         else:
@@ -270,8 +298,11 @@ class MujocoLauncher:
     async def remove(self, slot):
         await self._terminate(slot)
         self.children.pop(slot.robot_id, None)
-        self.robot_world.pop(slot.robot_id, None)
+        key = self.robot_world.pop(slot.robot_id, None)
         (self._folder(slot) / 'ready').unlink(missing_ok=True)
+        world = self.worlds.get(key) if key is not None else self.world
+        if world is not None:  # a killed child leaves its pose; others would hide it after 1 s anyway
+            (self.peers_dir(world, slot.org_id) / f'{slot.robot_id}.json').unlink(missing_ok=True)
 
     async def close_world(self, key=None):
         # key: one world's run; None: every world (manager close or the single-world path).

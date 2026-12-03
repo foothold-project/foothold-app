@@ -610,3 +610,95 @@ def test_demo_clock_and_start_battery_only_for_named_robots(tmp_path, monkeypatc
     from apps.simmgr.mujoco_launcher import MujocoLauncher
     got = MujocoLauncher(settings(tmp_path), env={'FH_SIM_SRC': str(tmp_path), 'FH_SIM_TIME_SCALES': 'r1:30', 'FH_SIM_BATTERY_STARTS': 'r1:85'})
     assert got.time_scale == {'r1': 30.0} and got.battery_start == {'r1': 85.0}
+
+
+def test_same_world_slots_share_one_peer_folder_and_remove_clears_own_pose(tmp_path, monkeypatch):
+    """같은 세계 다른 로봇 보이기 (apps/simagent/peers.mjs): 슬롯마다 같은 세계 폴더 · 자기 id · 몸 수 (슬롯 수 − 1)."""
+    async def run():
+        cfg, launch = launcher(tmp_path, 'ready')
+        seen = []
+        original = subprocess.Popen
+        def spy(cmd, **kw):
+            seen.append(dict(kw['env']))
+            return original(cmd, **kw)
+        monkeypatch.setattr('apps.simmgr.mujoco_launcher.subprocess.Popen', spy)
+        manager = Manager(cfg, launch)
+        a, b = list(cfg.slots.values())
+        await manager.add('collapsed-house-v2', a.robot_id, str(uuid4()), a.org_id, 'x' * 32, 1)
+        await manager.add('collapsed-house-v2', b.robot_id, str(uuid4()), b.org_id, 'x' * 32, 1)
+        folder = Path(seen[0]['FH_SIM_PEERS_DIR'])
+        assert folder == Path(seen[1]['FH_SIM_PEERS_DIR']) and folder.is_dir()
+        assert folder.stat().st_mode & 0o777 == 0o700
+        assert [e['FH_SIM_PEER_ID'] for e in seen] == [a.robot_id, b.robot_id]
+        assert [e['FH_SIM_PEER_BODIES'] for e in seen] == ['1', '1']
+        (folder / f'{a.robot_id}.json').write_text('{}')  # the child's own pose file
+        await manager.remove(a.robot_id, 1)
+        assert not (folder / f'{a.robot_id}.json').exists()
+        await manager.close()
+        return folder
+    folder = asyncio.run(run())
+    assert 'collapsed-house-v2' in folder.name
+
+
+def test_peer_folder_is_per_world(tmp_path):
+    cfg, launch = launcher(tmp_path, 'ready')
+    w = lambda i: World(i, Path('/x'), Path('/y'))
+    assert launch.peers_dir(w('plant_a/l1'), 'o1') != launch.peers_dir(w('plant_a/l2'), 'o1')
+    assert launch.peers_dir(w('a_b/c'), 'o1') != launch.peers_dir(w('a/b_c'), 'o1')
+    assert launch.peers_dir(w('plant_a/l1'), 'o1') != launch.peers_dir(w('plant_a/l1'), 'o2')  # another org never shares
+    assert launch.peers_dir(w('x'), 'a/b') != launch.peers_dir(w('b/x'), 'a')
+
+
+def test_maps_dir_outside_the_repository_lists_its_maps_and_reaches_the_child(tmp_path, monkeypatch):
+    """장애물 경기장 (11/29): 큰 높이장은 저장소 밖 FH_SIM_MAPS_DIR (maps.json + <id>/) 에 둔다. 그 목록의 지도만
+    더 받아들이고, 값은 아이 환경으로 그대로 간다. 목록에 없는 이름 · 그 폴더 없이는 예전처럼 거절."""
+    extra = tmp_path / 'sim_worlds'
+    extra.mkdir()
+    (extra / 'maps.json').write_text(json.dumps([{'id': 'obstacle-arena', 'name': '장애물 경기장'}]))
+
+    async def run(env_extra, key):
+        folder = tmp_path / key.replace('/', '_')
+        folder.mkdir(exist_ok=True)
+        cfg, launch = launcher(folder, 'ready')
+        launch = MujocoLauncher(cfg, command=launch.command, env={'FH_SIM_SRC': str(tmp_path), **env_extra},
+                                ready_timeout=5, stop_timeout=1)
+        cfg = replace(cfg, worlds={key: World(key, Path('/nonexistent/mujoco'), Path('/nonexistent/mujoco'))})
+        launch.settings = cfg
+        seen = {}
+        original = subprocess.Popen
+        def spy(cmd, **kw):
+            seen.update(kw['env'])
+            return original(cmd, **kw)
+        monkeypatch.setattr('apps.simmgr.mujoco_launcher.subprocess.Popen', spy)
+        manager = Manager(cfg, launch)
+        slot = next(iter(cfg.slots.values()))
+        try:
+            await manager.add(key, slot.robot_id, str(uuid4()), slot.org_id, 'x' * 32, 1)
+        finally:
+            await manager.close()
+        return seen
+
+    seen = asyncio.run(run({'FH_SIM_MAPS_DIR': str(extra)}, 'obstacle_arena'))
+    assert seen['FH_SIM_MAP'] == 'obstacle-arena' and seen['FH_SIM_MAPS_DIR'] == str(extra)
+    for env_extra, key in (({}, 'obstacle_arena'), ({'FH_SIM_MAPS_DIR': str(extra)}, 'obstacle_arena_x'),
+                           ({'FH_SIM_MAPS_DIR': str(tmp_path / 'missing')}, 'obstacle_arena')):
+        with pytest.raises(SimError) as error:
+            asyncio.run(run(env_extra, key))
+        assert error.value.code == 'SIM_WORLD_INVALID'
+    # 저장소 목록 지도는 그 폴더가 있어도 그대로
+    assert asyncio.run(run({'FH_SIM_MAPS_DIR': str(extra)}, 'factory_site/f1'))['FH_SIM_MAP'] == 'factory-site'
+
+
+def test_obstacle_arena_fleet_spawns_pass_the_repository_map_and_walls_are_refused():
+    """장애물 경기장 로봇마다 출발 자리 (import_arena fleet_spawns: 출발점 줄 2 m 간격 8 자리) 는 저장소 SIM 판
+    (obstacle_arena/maps/f1.yaml) 의 빈 칸이라 그대로 가고, 벽 · 금지 칸은 거절된다."""
+    from apps.simmgr.mujoco_launcher import spawn_arg
+    world = World('obstacle_arena/f1', Path('/nonexistent/mujoco'), Path('/nonexistent/mujoco'))
+    spots = [[63.5 + 2.0 * ((k + 1) // 2) * (1 if k % 2 else -1), -83.0, 1.5708] for k in range(8)]
+    assert sorted(s[0] for s in spots) == [57.5, 59.5, 61.5, 63.5, 65.5, 67.5, 69.5, 71.5]
+    for spot in spots:
+        assert spawn_arg(world, spot) == f'{spot[0]!r},-83.0,1.5708'
+    for blocked in ([26.0, -71.0, 0.0], [116.0, -71.0, 0.0]):   # oa-34 좁은 통로 벽 · 관제 · 충전 칸
+        with pytest.raises(Exception) as caught:
+            spawn_arg(world, blocked)
+        assert '빈 칸이 아님' in str(caught.value)

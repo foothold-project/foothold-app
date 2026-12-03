@@ -98,7 +98,8 @@
         "factory_site",
         "sim_empty",
         "sim_obstacles",
-        "terrain_course"
+        "terrain_course",
+        "obstacle_arena"
       ],
       "title": "World Id",
       "type": "string"
