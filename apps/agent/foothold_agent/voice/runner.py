@@ -180,6 +180,8 @@ def local_minute():
 # - 20 초 창: 정지 셋 놓침. doubtful 이면 30 초로 다시 받아쓰면 정지 놓침 0 이나 헛깨움 녹음 (false-ack) 둘에서 깨움이 됨
 # 그래서 20 초 창은 FOOTHOLD_VOICE_DECIDE_FRAMES=2000 으로만 켠다 (팀장 판단 · 기본 끔).
 DECIDE_FRAMES = 3000
+SELF_SOUND = frozenset(('speaking', 'echo'))  # 로봇 자기 소리 구간의 까닭 (이것만이면 맨 뒤로 미룸)
+DEFER_IDLE_S = 0.5  # 미룬 구간은 마이크 줄이 이만큼 아래일 때 본다
 NEAR = 0.5   # 이 점수 넘게 「헤이 <이름>」 비슷하면 (깨움 문턱 아래) 30 초 창으로 다시
 _PROMPT_WORDS = ('멈춰', '정지', '전진', '앞으로가', '뒤로가')   # Local.prompt 낱말 (셋 넘게 나오면 되읽음)
 WAKE_MAX_TOKENS = 64   # 6 초 말에 넉넉함. 창이 짧아 같은 말을 되풀이할 때 끝없이 이어 쓰지 않게 (온도 재시도는 그대로)
@@ -417,7 +419,7 @@ class Speaker:
 
 class Runner:
     def __init__(self, io, flow, relay, actor, loop, *, replies=None, now=time.monotonic, timeout_s=20.0,
-                 local_minute=local_minute, ready_delay_s=0.0, speaker_thread=False):
+                 local_minute=local_minute, ready_delay_s=0.0, speaker_thread=False, defer_self=False):
         self.io, self.flow, self.relay, self.actor, self.loop = io, flow, relay, actor, loop
         self.replies = replies or sound.Replies()
         self.now, self.timeout_s = now, timeout_s
@@ -431,6 +433,8 @@ class Runner:
         self.stop_tail = False  # 세대가 말 도중에 바뀜: 다음에 끝나는 말 (그 꼬리) 은 정지만
         self.stop_only_backlog = 0  # 아직 안 나온 경계 표시 수. 0 이 될 때까지 (마지막 경계까지) 쌓인 소리는 정지만 (Codex 7 · 8 차 P1)
         self.echo_until = 0.0  # 마이크 스레드 대답 직후: 그 메아리는 정지만 보고 깨운 창은 쓰지 않음 (Codex 8 차 P2)
+        self.defer_self = defer_self
+        self.deferred = None  # 로봇 자기 소리 구간 (speaking · echo 만): 맨 뒤로 미뤄 마이크가 조용할 때 정지만 본다 (마지막 하나)
         self.log = []  # (할 일, 결과) 시험 · 기록용. 글은 깨운 뒤 것만.
         self.cue_prev = None  # 알림 말: 앞 조각에서 본 로봇 상태 (Actor.cues)
         self.ready_next = 0.0  # 인사를 스피커가 안 받았으면 이 시각 뒤 다시 (READY_RETRY_S · 22:35 실기)
@@ -1005,6 +1009,16 @@ class Runner:
         if self.flow.expired():
             self.log.append(('timeout', None))
         utterances = self.segmenter.feed(chunk)
+        if not utterances and self.deferred is not None and not self.segmenter.speaking and not self._waiting():
+            utterance, why = self.deferred
+            self.deferred = None
+            t0 = self.now()
+            heard = self._unlocked(self.flow.local, utterance)
+            said = stop_said(heard, self.flow.names, self.flow.threshold)
+            self._trace('stop' if said else 'stop_only_ignored', t0, why + ['deferred'])
+            if said:
+                self._stop_now(heard)
+            return
         tail = self.stop_tail and bool(utterances)
         if self.stop_tail and (utterances or not self.segmenter.speaking):
             self.stop_tail = False
@@ -1013,6 +1027,11 @@ class Runner:
                 ('echo', self.now() < self.echo_until), ('speaking', self._speaking()), ('seg_busy', self.seg_busy),
                 ('busy', self._busy()), ('backlog', self.stop_only_backlog > 0), ('tail', tail and i == 0)) if on]
             self.seg_busy = busy
+            if why and set(why) <= SELF_SOUND and self.defer_self:
+                # 12/04 00:27 실기: 로봇 자기 소리 받아쓰기 (36 s) 가 다음 「헤이 풋홀드」 를 줄에서 막았다.
+                # 정지 말 검사는 버리지 않고 맨 뒤로: 새 말이 먼저, 마이크가 조용해지면 이 구간을 정지만 본다.
+                self.deferred = (utterance, why)
+                continue
             if why:
                 # 앞 명령이 서버를 기다리거나 움직이는 중: 마이크는 정지 말만 듣는다 (SF-02 · Codex P1). 다른 말은 버림.
                 t0 = self.now()
@@ -1054,6 +1073,14 @@ class Runner:
             if self.flow.until is not None:
                 self.flow.until = self.now() + self.flow.listen_s if ok else None
             log.warning('voice wake ack played=%s window=%s', ok, self._window())
+
+    def _waiting(self):
+        """마이크 줄에 아직 안 본 소리가 있는가 (다음 부름일 수 있음). 모르면 없다고 본다."""
+        backlog = getattr(self.io, 'backlog_s', None)
+        try:
+            return callable(backlog) and backlog() > DEFER_IDLE_S
+        except Exception:
+            return False
 
     def _window(self):
         until = self.flow.until
@@ -1267,7 +1294,7 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None):
     runner = Runner(make_io(env, report), Flow(local, names, now=time.monotonic,
                                                threshold=float(env.get('FOOTHOLD_VOICE_THRESHOLD', '0.75'))),
                     relay, actor, loop, replies=sound.Replies(folder), ready_delay_s=READY_BOOT_DELAY_S,
-                    speaker_thread=True)
+                    speaker_thread=True, defer_self=env.get('FOOTHOLD_VOICE_DEFER_SELF', '1') != '0')
     cpus, nice = env.get('FOOTHOLD_VOICE_CPUS'), env.get('FOOTHOLD_VOICE_NICE')
 
     def run():

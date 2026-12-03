@@ -1039,3 +1039,34 @@ def test_preload_warms_the_model_on_the_stt_thread_without_waiting():
     gate.set()
     assert local.thread.call(lambda: 'next') == 'next'   # 다음 말은 미리 올리기 뒤에 같은 실에서
     assert seen == [('fh-voice-stt', 16000)]
+
+
+def test_robot_own_sound_is_checked_last_so_the_next_call_is_not_blocked():
+    # 12/04 00:27 실기: 「네」 를 내는 동안 들어온 자기 소리 받아쓰기 (36 s) 가 다음 「헤이 풋홀드」 를 줄에서 막음.
+    # 자기 소리 (echo · speaking 만) 구간은 맨 뒤로: 새 말이 먼저 받아써지고, 조용해지면 그 구간을 정지만 본다.
+    import asyncio
+    from types import SimpleNamespace
+    loop, clock, order = asyncio.new_event_loop(), [0.0], []
+    try:
+        def local(audio):
+            order.append(len(audio))
+            return '멈춰' if len(audio) == 1920 else '헤이 풋홀드'
+        flow = Flow(local, NAMES, now=lambda: clock[0])
+        io = SimpleNamespace(play=lambda pcm: None, close=lambda: None, chunks=lambda: iter([]))
+        stops = []
+        r = Runner(io, flow, lambda _: None, SimpleNamespace(execute=None), loop, now=lambda: clock[0], defer_self=True)
+        r._mark_now, r._watch = (lambda: (1,)), (lambda **kw: None)
+        r._stop_now = stops.append
+        r.replies = SimpleNamespace(pcm=lambda *a, **k: b'')
+        pending = [[b'\x01' * 1920], [b'\x02' * 3840], []]
+        r.segmenter = SimpleNamespace(speaking=False, feed=lambda _: pending.pop(0))
+        r.echo_until = 10.0          # 첫 구간은 로봇 메아리 동안 (자기 소리)
+        r.feed(b'a')
+        assert order == [] and r.deferred is not None
+        r.echo_until = 0.0
+        r.feed(b'a')                # 다음 부름: 먼저 받아써 깨움
+        assert order == [3840] and flow.until is not None
+        r.feed(b'a')                # 조용함: 미룬 구간을 정지만 본다 → 「멈춰」 는 그대로 정지
+        assert order == [3840, 1920] and stops == ['멈춰'] and r.deferred is None
+    finally:
+        loop.close()

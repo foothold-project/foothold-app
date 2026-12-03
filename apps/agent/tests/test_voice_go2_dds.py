@@ -466,3 +466,24 @@ def test_idle_speaker_never_cuts_the_new_stop_itself():
     assert started.wait(2)
     sp2.put(b'stop', False, None, urgent=True, keep=True)
     assert cuts == [2]
+
+
+def test_hub_enter_uses_a_short_timeout_then_restores_the_call_timeout():
+    # 12/04 00:27 실기: ENTER 가 RPC 한도 (5 s) 를 다 기다려 3104 로 「네」 가 약 10 s 늦음. ENTER 만 짧게, 올리기는 원래 한도
+    seen = []
+
+    class TimedClient(FakeClient):
+        timeout = go2_dds.CALL_TIMEOUT_S
+
+        def SetTimeout(self, value):
+            self.timeout = value
+
+        def _Call(self, api, parameter):
+            seen.append((api, self.timeout))
+            return super()._Call(api, parameter)
+    client = TimedClient()
+    Hub(client, sleep=lambda s: None, enter_timeout_s=1.5).play(pcm_of(0.2))
+    names = {api: t for api, t in seen}
+    enter = [t for api, t in seen if api == go2_dds.ENTER]
+    assert enter == [1.5] and client.timeout == go2_dds.CALL_TIMEOUT_S
+    assert all(t == go2_dds.CALL_TIMEOUT_S for api, t in seen if api != go2_dds.ENTER), names
