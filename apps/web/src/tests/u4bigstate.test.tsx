@@ -237,7 +237,7 @@ describe('큰 보기 배치: 상태마다 왼쪽 칸 · 알림 · 작은 지도 
     const side = $('[data-u4-rear-back]')!;
     expect(side.getAttribute('data-u4-side')).toBe('back'); expect(side.textContent).toBe('뒤 보기');
     expect(BIG_FRONT_DIST).toBe(REAR_DIST); expect(FRONT_DIST).toBe(1.25);   // app-design 19:50: 큰 보기 Front 는 Back 과 같은 2 m · 관제 정면 거리는 그대로
-    click(side); expect($('[data-u4-rear-back]')!.getAttribute('data-u4-side')).toBe('front'); expect($('[data-u4-rear-back]')!.textContent).toBe('앞 보기');
+    click(side); expect($('[data-u4-rear-back]')!.getAttribute('data-u4-side')).toBe('front'); expect($('[data-u4-rear-back]')!.textContent).toBe('전면 보기');
   });
   it('임무 중(예약 임무가 쥠 · 걷는 중)', () => {
     mount('u-park', R7({ run: LIST_RUN('RUNNING'), status: 'RUNNING' })); serve('r7', { latched: false, ...MOVING, speed: 0.5 });

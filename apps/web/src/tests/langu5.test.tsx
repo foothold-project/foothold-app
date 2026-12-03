@@ -27,7 +27,7 @@ describe('관제 글 사전', () => {
     expect(en('선택한 로봇 강조')).toBe('Selected robot highlighted');
     expect(en('진행 중인 임무가 없습니다')).toBe('No mission running');
     expect(en('위치 12.5, -3.0 m (마지막 위치)')).toBe('Location 12.5, -3.0 m (last known)');
-    expect(en('로봇 탭에서 열기')).toBe('Open in Robots');
+    expect(en('로봇 열기')).toBe('Open robot');
   });
   it('값이 섞인 타일 글 · 시험용 가짜 자료 · 알림 카드', () => {
     expect(en('14:05 끊김')).toBe('Lost 14:05');

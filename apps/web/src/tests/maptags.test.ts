@@ -45,34 +45,34 @@ const FLEET = [
   tf(bot('K-08', 'STANDBY'), { onRun: true }),                       // 대기조여도 임무 중이면 임무 중(이름표)
   tf(bot('K-09', 'STANDBY', { status: 'ERROR' }), { level: 'bad' }),  // 경고
   tf(bot('K-10', 'STANDBY'), { level: 'warn' }),                      // 주의
-  tf(bot('K-11', 'STANDBY', { online: false }), { lostNow: true }),   // 끊김
+  tf(bot('K-11', 'STANDBY', { online: false }), { lostNow: true }),   // 끊김(대기조면 점 · FIX-LIST 다듬기 7 · C63 · 팀장 12/02 17:14 「대기조까지 다 떠있을 필요 있을까?」)
 ];
 describe('지도 보기 대기조 점 (mapDots)', () => {
-  it('대기조만 점 · 근무조 · 임무 중 · 경고 · 주의 · 끊김은 이름표', () => {
-    expect([...mapDots(FLEET, '', null)].sort()).toEqual(['K-06', 'K-07']);
+  it('대기조(끊김 포함)만 점 · 근무조 · 임무 중 · 경고 · 주의는 이름표', () => {
+    expect([...mapDots(FLEET, '', null)].sort()).toEqual(['K-06', 'K-07', 'K-11']);
   });
   it('마우스를 올리면 그 로봇만 이름표', () => {
-    expect([...mapDots(FLEET, '', 'K-06')]).toEqual(['K-07']);
+    expect([...mapDots(FLEET, '', 'K-06')]).toEqual(['K-07', 'K-11']);
   });
   it('고르면(오른쪽 목록 · 지도) 그 로봇만 이름표', () => {
-    expect([...mapDots(FLEET, 'K-07', null)]).toEqual(['K-06']);
+    expect([...mapDots(FLEET, 'K-07', null)]).toEqual(['K-06', 'K-11']);
   });
   it('점은 묶음 셈에서 빠짐: 점을 뺀 나머지만 groupTags 에 들어가 「외 N」 이 이름표 수', () => {
     const dots = mapDots(FLEET, '', null), vis = FLEET.filter((f) => !dots.has(f.x.id)).map((f) => tag(f.x.id, 700, 500));
     const g = groupTags(vis);
-    expect(g).toHaveLength(1); expect(g[0].ids).toHaveLength(6); expect(g[0].ids).not.toContain('K-06');
+    expect(g).toHaveLength(1); expect(g[0].ids).toHaveLength(5); expect(g[0].ids).not.toContain('K-06');
   });
 });
 
 // 12/03 07:25 팀장 「교대하면 작은 지도도 같이」: 작은 지도 이름표 = 지도 보기 mapDots 의 나머지(한 함수). 옛 03:46 규칙(조를 안 보고 임무 중만 이름표)은 근무조 대기 로봇도 점이었음
 describe('작은 지도 이름표 (miniTags = mapDots 나머지 · 팀장 12/03 07:25 · 03:46 K-10~K-15 세로 쌓임은 대기조 점으로)', () => {
-  it('대기조 대기 로봇은 점 · 근무조 · 임무 중 · 경고 · 주의 · 끊김은 이름표', async () => {
+  it('대기조 대기 · 끊김 로봇은 점 · 근무조 · 임무 중 · 경고 · 주의는 이름표', async () => {
     const { miniTags } = await import('../proto/u5');
-    expect([...miniTags(FLEET, '', null)].sort()).toEqual(['K-01', 'K-02', 'K-08', 'K-09', 'K-10', 'K-11']);
+    expect([...miniTags(FLEET, '', null)].sort()).toEqual(['K-01', 'K-02', 'K-08', 'K-09', 'K-10']);
   });
   it('고른 로봇 · 마우스를 올린 로봇은 대기조여도 이름표', async () => {
     const { miniTags } = await import('../proto/u5');
-    expect([...miniTags(FLEET, 'K-01', 'K-06')].sort()).toEqual(['K-01', 'K-02', 'K-06', 'K-08', 'K-09', 'K-10', 'K-11']);
+    expect([...miniTags(FLEET, 'K-01', 'K-06')].sort()).toEqual(['K-01', 'K-02', 'K-06', 'K-08', 'K-09', 'K-10']);
   });
   it('임무 중 시뮬도 임무 중과 같이 이름표(실기 = 데모 = 시뮬)', async () => {
     const { miniTags } = await import('../proto/u5');

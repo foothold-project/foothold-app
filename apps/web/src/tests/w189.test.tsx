@@ -103,6 +103,6 @@ describe('W189 4 · 관제 타일 배터리 경고', () => {
 
 describe('W189 5 · 시점 단추 한국어', () => {
   it('시점 단추 글은 팀장 결정 「Front / Back」 그대로', () => {
-    expect([sideLabel(true), sideLabel(false)]).toEqual(['앞 보기', '뒤 보기']);
+    expect([sideLabel(true), sideLabel(false)]).toEqual(['전면 보기', '뒤 보기']);
   });
 });

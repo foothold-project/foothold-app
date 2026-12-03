@@ -508,7 +508,7 @@ export const EN: Record<string, string> = {
   '카메라 신호 없음': 'No camera signal', '라이다 신호 없음': 'No LiDAR signal', '깊이 카메라 신호 없음': 'No depth signal', '깊이 영상이 잠시 멈췄습니다': 'Depth video paused', '깊이 카메라 신호 없음 · 깊이 영상이 잠시 멈췄습니다': 'No depth signal · Depth video paused', '로봇 상태를 확인하는 중입니다': 'Checking robot status',
   '기동 잠금': 'Boot latch', '사람 정지': 'Stopped by a person', '장치 고장': 'Device fault', '권한 확인 늦음': 'Permission check late', '조종권 끝남': 'Control ended', '기타': 'Other', '까닭 미상': 'Reason unknown',
   '선택한 로봇 강조': 'Selected robot highlighted', '작은 지도 · 두 번 누르면 지도 보기': 'Mini map · double-click for map', '한 번 더 누르면 지도 보기': 'Click again for map view',
-  '진행 중인 임무가 없습니다': 'No mission running', '위치': 'Location', '위치 없음': 'No location', '로봇 탭에서 열기': 'Open in Robots', '가짜 로봇은 열 수 없습니다': 'Test robots cannot be opened',
+  '진행 중인 임무가 없습니다': 'No mission running', '위치': 'Location', '위치 없음': 'No location', '로봇 탭에서 열기': 'Open in Robots', '로봇 열기': 'Open robot', '두 번 누르면 지도 보기': 'Double-click for map view', '가짜 로봇은 열 수 없습니다': 'Test robots cannot be opened',
   '두 번 누르면 로봇 탭': 'Double-click for the Robots tab',
   '이 로봇을 찾을 수 없습니다. 지워졌을 수 있어 목록을 다시 받습니다.': 'This robot was not found. It may have been removed, so the list is reloaded.',
   '고른 상태의 로봇이 없습니다 · 머리 줄 칸을 다시 누르면 풀립니다': 'No robots in the picked states · click the chip again to clear',

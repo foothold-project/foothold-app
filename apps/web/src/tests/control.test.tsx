@@ -106,7 +106,7 @@ describe('관제 탭', () => {
     expect($('[data-sum="점검"] b').textContent).toBe('');   // 가용을 받지 못함 = 수를 비움
     expect($('[data-sum="점검"]').title).toBe('가용(GET /robots/availability)을 받지 못했습니다');
     expect($('[data-sum="시뮬"] b').textContent).toBe('1');
-    expect($('.u5 .tb .flipb').textContent).toBe('앞 보기');
+    expect($('.u5 .tb .flipb').textContent).toBe('전면 보기');
     expect($$('.u5 .tb .flt [data-f]').map((e) => e.textContent)).toEqual(['모두', '내 로봇']);
     // 배열 우선순위(11/28 16:14 · 11/30 00:47): 끊김(K-07 실기 · K-08 시뮬) 먼저. 단 조 안에서는 실기가 맨 앞(wallBlocks = 지도 목록 shiftBuckets · 조정 12/02 17:47) → 시뮬 K-08 은 실기 뒤
     expect(tiles().map((t) => t.dataset.t)).toEqual(['K-07', 'K-01', 'K-02', 'K-03', 'K-04', 'K-05', 'K-06', 'K-08']);
@@ -207,24 +207,29 @@ describe('관제 탭', () => {
     return { tiles: tiles().length, count: w.dataset.count, page: groupNumber(),
       states: ['임무 중', '충전', '점검', '연결 중', '대기', '시뮬'].reduce((a, k) => a + Number($(`[data-sum="${k}"] b`).textContent || 0), 0) };
   };
-  for (const n of [9, 10, 20]) it(`[GAP 81] 실제 ${n} 대: 첫 조 8대 · 상태 칩 합 ${n} · 누르면 고른 테두리 하나`, () => {
+  // 상태 칩 합 = 지금 쪽 타일 수(FIX-LIST 다듬기 3 · C53 「필터 숫자 합 = 보이는 타일 수」 · 조정 04:51 · 옛 GAP 81 은 전체 n 대 합)
+  const warnSum = () => Number($('[data-sum="경고"] b').textContent || 0) + Number($('[data-sum="주의"] b').textContent || 0);
+  for (const n of [9, 10, 20]) it(`[GAP 81 · C53] 실제 ${n} 대: 첫 조 8대 · 상태 칩 + 경고 · 주의 합 = 지금 쪽 8 · 누르면 고른 테두리 하나`, () => {
     const R = TWENTY.slice(0, n);
     mount('u-kim', R); feed(R);
-    expect(wallCheck()).toEqual({ tiles: 8, count: '8', page: `1 / ${Math.ceil(n / 8)}`, states: n });
+    const w = wallCheck();
+    expect({ ...w, states: w.states + warnSum() }).toEqual({ tiles: 8, count: '8', page: `1 / ${Math.ceil(n / 8)}`, states: 8 });
     act(() => { tile('g5').click(); });
     expect($$('.u5 .tile.sel').map((t) => t.dataset.robot)).toEqual(['g5']);
   });
-  for (const n of [10, 20] as const) it(`[GAP 81] 가짜 ?fake=${n}: 첫 조 8대 · 상태 칩 합 ${n} · 필터를 바꾸면 첫 조`, async () => {
+  for (const n of [10, 20] as const) it(`[GAP 81 · C53] 가짜 ?fake=${n}: 첫 조 8대 · 칩 합 = 지금 쪽 · 쪽을 넘기면 그 쪽 수 · 필터를 바꾸면 첫 조`, async () => {
     url(`?fake=${n}`); mount('u-kim', EIGHT); feed(EIGHT);
     await act(async () => {});
-    expect(wallCheck()).toEqual({ tiles: 8, count: '8', page: `1 / ${Math.ceil(n / 8)}`, states: n });
+    const sum = () => wallCheck().states + warnSum();
+    expect({ ...wallCheck(), states: sum() }).toEqual({ tiles: 8, count: '8', page: `1 / ${Math.ceil(n / 8)}`, states: 8 });
     nextGroup();
-    // 상태 칩 둘 = 두 수의 합만큼 조를 나눔. 상태 칩에는 전체 범위의 대수가 남는다.
+    // 쪽을 넘기면 수도 그 쪽 타일 기준(조정 04:51 「쪽을 넘기면 숫자도 그 쪽 기준」)
+    expect(sum()).toBe(tiles().length);
     const num = (k: string) => Number($(`[data-sum="${k}"] b`).textContent);
-    const want = num('임무 중') + num('대기');
     act(() => { $('[data-sum="임무 중"]').click(); }); act(() => { $('[data-sum="대기"]').click(); });
-    const first = Math.min(want, 8);
-    expect(wallCheck()).toEqual({ tiles: first, count: String(first), page: `1 / ${Math.ceil(want / 8)}`, states: n });
+    const want = tiles().length;   // 고른 뒤 첫 장 타일 = 임무 중 + 대기 중 첫 조
+    expect(wallCheck().page?.startsWith('1 / ')).toBe(true);
+    expect(num('임무 중') + num('대기')).toBeGreaterThanOrEqual(want);   // 고른 동안 수 = 지금 장의 조 전체(고르지 않은 칩도 수가 남음)
   });
   it('무대 높이(조정 00:15): 16:10 창(1440 × 1000 · 무대 1333)에서 벽은 세로로 늘고 조는 4 × 2를 유지한다', () => {
     mount('u-kim', TWENTY); feed(TWENTY);
@@ -332,6 +337,26 @@ describe('관제 탭', () => {
     expect(u5Css).toMatch(/\.u5\{[^}]*--u5-dot-ok:#00C389;--u5-dot-run:#18A07E/);
     expect(u5Css).toContain('.u5[data-rundot="2"] .stb[data-badge="run"] i,.u5[data-rundot="2"] .stb[data-badge="driving"] i{background:var(--u5-dot-ok)!important;outline:1.5px solid var(--u5-dot-ok)');
     expect(u5Css).toContain('@keyframes breathe');
+  });
+  it('FIX-LIST 다듬기 2 · 6 (C58 · C59): 작게 보기에는 시점 단추 없음(자리만 두어 옆 칸이 그대로) · 두 묶음 사이 24 px', () => {
+    mount('u-kim', TWENTY); feed(TWENTY);
+    const x0 = $('.u5 .tb .tbr [data-demo-show]').getBoundingClientRect().x;
+    expect($('.u5 .tb .flipb[role=button]')).not.toBeNull();
+    act(() => $('button.size-toggle').click());
+    expect($('.u5 .tb .flipb[role=button]')).toBeNull();
+    const slot = $('.u5 .tb [data-face-slot]');
+    expect([slot.style.visibility, slot.getAttribute('aria-hidden')]).toEqual(['hidden', 'true']);
+    expect($('.u5 .tb .tbr [data-demo-show]').getBoundingClientRect().x).toBe(x0);
+    expect(u5Css).toContain('.u5 .wall-layer.halves .half{position:absolute;left:0;right:0;top:0;height:calc(50% - 12px)}');
+    expect(u5Css).toContain('.u5 .wall-layer.halves .half+.half{top:calc(50% + 12px)}');
+  });
+  it('FIX-LIST 다듬기 8 (C27 · C35 · C44): 연결 전 · 끊김 로봇은 가용 CHARGING 이어도 충전 중 · 엎드림이 아님(배지 「연결 전」 과 한 규칙) · 붙어 있으면 충전 중', () => {
+    const base = { owner: 'u-kim', ownerName: '김OO', battery: 70, online: true, seenAt: '14:05:20', status: 'IDLE' };
+    const F = (r: Partial<Robot>) => facts({ id: 'K-15', name: 'K-15', ...base, ...r } as Robot, 'u-kim', new Map(), { demo: true, label: null, charging: true, job: null });
+    const pre = F({ online: false, seenAt: '', status: null }), lost = F({ online: false }), on = F({});   // lost = 막 끊김(다시 연결 중)
+    expect([tileBadge(pre)?.key, pre.charging, lying(pre), pre.bat[1]]).toEqual(['pre', false, false, '']);
+    expect([tileBadge(lost)?.key, lost.charging]).toEqual(['relink', false]);
+    expect([tileBadge(on)?.key, on.charging, lying(on), on.bat[1]]).toEqual(['charging', true, true, '충전 중']);
   });
   it('배열 우선순위(팀장 11/28 16:14 · 11/30 00:47 다시): 위험 → 경고 → 주의 → 연결 끊김 → 그 밖 · 같은 단계는 실기 → 데모 → 시뮬 · 그다음 받은 순서 · 타일 벽 = 줄 차례', () => {
     const base = { owner: 'u-kim', ownerName: '김OO', battery: 70, online: true, seenAt: '14:05:20', status: 'IDLE' };
@@ -466,8 +491,8 @@ describe('관제 탭', () => {
     expect(look(B({ online: false, status: null }))).toEqual(['lost', 'var(--u5-amb)', 'var(--u5-amb)', false]);
     expect(look(B({ status: 'STOP_LATCHED' }))).toEqual(['latched', 'var(--u5-red)', 'var(--u5-red)', false]);
     expect(look(B({}))).toEqual(['idle', 'var(--u5-grey)', 'var(--u5-grey)', false]);
-    const pre = B({ online: false, seenAt: '', status: null });   // 연결 전: 기본 B 안 = 하얀 점 멈춤 · 흐리게
-    expect([...look(pre), pre.dim]).toEqual(['pre', 'var(--u5-grey)', 'var(--u5-on)', false, true]);
+    const pre = B({ online: false, seenAt: '', status: null });   // 연결 전: 기본 = 하얀 점 펄스(팀장 11/29 02:14 · FIX-LIST 다듬기 9 · C40)
+    expect([...look(pre), pre.dim]).toEqual(['pre', 'var(--u5-grey)', 'var(--u5-on)', true, false]);
     // 같은 틀: 모든 배지가 점(i) 하나를 갖고, 펄스는 .chk 로만 · 움직임 줄이기면 멈춤
     mount('u-kim', EIGHT); feed(EIGHT);
     for (const t of tiles()) { const b = t.querySelector<HTMLElement>('[data-badge]'); if (!b) continue; expect(b.querySelectorAll(':scope > i').length, b.dataset.badge).toBe(1); expect(b.classList.contains('chk')).toBe(b.dataset.pulse === '1'); }
@@ -801,7 +826,7 @@ describe('관제 탭', () => {
       act(() => { tile('g6').click(); });
       expect(btn()).toBeNull();   // 타일 보기는 그대로(단추 없음)
       toMap();
-      expect(btn()!.textContent).toBe('로봇 탭에서 열기');
+      expect(btn()!.textContent).toBe('로봇 열기');   // 팀장 12/02 14:30 「'로봇 열기' 와 같은 형태」(FIX-LIST 다듬기 5 · C68)
       expect(btn()!.nextElementSibling!.hasAttribute('data-demo-show')).toBe(true);   // 「데모 표시」 옆
       act(() => { btn()!.click(); });
       expect(location.hash).toBe('#/fleet'); expect(fleetRobot()).toBe('g6');
@@ -855,7 +880,7 @@ describe('관제 탭', () => {
       expect(u5MapSrc).toContain('useEffect(() => { if (sel) flyTo.current?.(sel); }, [sel]);');
     });
     it('영어판 단추 글', () => {
-      expect(en('로봇 탭에서 열기')).toBe('Open in Robots');   // 이미 있는 영어 글(선택 칸 단추와 같은 말)
+      expect(en('로봇 열기')).toBe('Open robot');   // 선택 칸 단추와 같은 말
     });
   });
 
@@ -888,7 +913,7 @@ describe('관제 탭', () => {
     act(() => { $('.u5 .flipb').click(); });
     expect(tiles().every((t) => t.querySelector('.cv')!.getAttribute('data-face') === 'live')).toBe(true);
     expect(tile('g1').querySelector('.cv .ov')!.textContent).toBe('뒤 2 m');   // 임무 전 실기도 모형 뒤 2 m(카메라 흐름 새로 열지 않음)
-    expect($('.u5 .flipb').textContent).toBe('앞 보기');
+    expect($('.u5 .flipb').textContent).toBe('전면 보기');
     act(() => { $('.u5 .flipb').click(); });
     expect(tiles().every((t) => t.querySelector('.cv')!.getAttribute('data-face') === 'front')).toBe(true);
   });
@@ -1393,7 +1418,9 @@ describe('관제 탭', () => {
     const going = TWENTY.filter((r) => r.status === 'RUNNING' && r.online && !r.sim).map((r) => r.id);
     mount('u-kim', TWENTY); feed(TWENTY, runs(going));
     await act(async () => {});
-    expect([$('[data-sum="임무 중"]').dataset.src, $('[data-sum="임무 중"] b').textContent]).toEqual([undefined, String(going.length)]);
+    // 수 칸 = 지금 쪽 타일(FIX-LIST 다듬기 3 · C53) · 경고 · 주의 테두리 타일은 그 칩에만
+    const onPage = tiles().filter((t) => ['run', 'paused'].includes(t.querySelector<HTMLElement>('[data-badge]')?.dataset.badge ?? '') && !/\blv-/.test(t.className)).length;
+    expect([$('[data-sum="임무 중"]').dataset.src, $('[data-sum="임무 중"] b').textContent]).toEqual([undefined, String(onPage)]);
     expect($('[data-sum="경고"]').dataset.src).toBeUndefined();
     expect($('[data-sum="경고"] b').textContent).toBe(String(document.querySelectorAll('.u5 .tile.lv-bad, .u5 .tile.lv-crit').length));
     expect($('[data-sum="주의"] b').textContent).toBe(String(document.querySelectorAll('.u5 .tile.lv-warn').length));
