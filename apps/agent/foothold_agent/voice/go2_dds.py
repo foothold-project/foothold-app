@@ -17,7 +17,7 @@ import threading
 import time
 from array import array
 
-from .sound import CHUNK, CUE_TICK, RATE, to_wav
+from .sound import CHUNK, CUE_TICK, MIC_DROP, RATE, to_wav
 
 HUB_SERVICE = 'audiohub'
 MIC_TOPIC = 'rt/audiosender'
@@ -241,7 +241,7 @@ class Go2Dds:
         while not self.closed.is_set():
             if self.dropped or self._requeue_boundary:
                 self.dropped, buf = False, b''
-                yield b''  # 소리를 버렸음: 앞뒤를 한 말로 잇지 않게
+                yield MIC_DROP  # 소리를 버렸음: 앞뒤를 한 말로 잇지 않게 (깨운 창은 닫지 않음 · wake-1203)
                 if self._requeue_boundary:
                     self._requeue_boundary = False
                     yield None
