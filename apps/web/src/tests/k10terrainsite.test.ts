@@ -40,3 +40,49 @@ describe('K-10 뒤 2 m 3D 는 지형 코스 판 모형 위', () => {
     expect(robotu4Src).toMatch(/driveLight: true, model \}/);
   });
 });
+
+describe('관제 타일 뒤 2 m 도 지형 코스 판 모형 위(팀장 12/04 03:44)', () => {
+  it('임무 중 · 모형 판 위치면 pose 가 나오고(boards 밖) · 모르는 판 · 정면은 null', async () => {
+    const u5 = await import('../proto/u5');
+    const v = { id: 'v-terrain', width: 672, height: 572, resolution: 0.1, origin: [-0.1, -0.1, 0], model_sha256: 'abc', model_floor_z: 0 };
+    const loc = { map_version_id: 'v-terrain', floor_id: 'f2', x: 48.5, y: 8, yaw: 0 } as never;
+    const f = { onRun: true } as never;
+    u5.resetSiteBoards();
+    expect(u5.tileView(f, null, loc, new Set()).pose).toBeNull();   // 아직 판을 모름
+    u5.seeBoard('v-terrain', v as never);
+    expect(u5.boardModel(loc)?.key).toBe('m:v-terrain:abc');
+    expect(u5.tileView(f, null, loc, new Set()).pose).toEqual({ x: 48.5, z: -8, rot: Math.PI / 2 });
+    expect(u5.tileView(f, 'front', loc, new Set()).pose).toBeNull();
+    u5.resetSiteBoards();
+    expect(u5.boardModel(loc)).toBeNull();
+  });
+  it('모형 판 타일 look 에 model 을 넘기고 · 판을 받으면 seeBoard', async () => {
+    const src = (await import('../proto/u5.tsx?raw')).default;
+    expect(src).toContain('model: v.pose && !tilePose(locOf(f), boards) ? boardModel(locOf(f)) : null');
+    expect(src).toContain('seeBoard(id, v)');
+  });
+});
+
+describe('뒤 2 m · 관제 타일 로봇 조각 빠짐(mai 12/04 03:44 반려)', () => {
+  it('2D 칸으로 옮기기 전에 GL flush', async () => {
+    const src = (await import('../proto/tileview.ts?raw')).default;
+    expect(src).toMatch(/r\.getContext\(\)\.flush\(\);\s*\n\s*ctx\.clearRect\(0, 0, v\.c\.width, v\.c\.height\); ctx\.drawImage\(r\.domElement/);
+  });
+});
+
+// 지형 코스 판 모형 색(12/04 05:21 「바닥이 흰 회색」): 공장 현장과 같은 판 색 · 어둠 = 공장 길 색 바닥, 밝음 = 밝음 1 바닥
+describe('판 모형 재질(dressModel · toneSite)', () => {
+  it('tc_floor 는 공장 길 색, 계단은 설비 색 + 가는 테두리(가림 광선에 안 걸림) · 밝은 판으로 바뀜', async () => {
+    const THREE = await import('three');
+    const { dressModel, toneSite } = await import('../proto/site');
+    const mk = (name: string, color: number) => new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), Object.assign(new THREE.MeshStandardMaterial({ color }), { name }));
+    const g = new THREE.Group(), fl = mk('tc_floor', 0xd8dad3), st = mk('tc_stairs', 0x6f8aa8); g.add(fl, st);
+    dressModel(g);
+    const col = (m: THREE.Mesh) => (m.material as THREE.MeshStandardMaterial).color.getHex();
+    expect(col(fl)).toBe(0x161b21); expect(col(st)).toBe(0x222a33);
+    const edge = st.children[0] as THREE.LineSegments;
+    expect(edge.userData.edge).toBe(true);
+    const hits: unknown[] = []; edge.raycast(new THREE.Raycaster(), hits as never); expect(hits).toHaveLength(0);
+    toneSite(g, true); expect(col(fl)).toBe(0xe3e7e4);
+  });
+});

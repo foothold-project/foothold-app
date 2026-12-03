@@ -3,7 +3,7 @@
 // 고친 뒤: 자세마다 발 끝(종아리) 가장 낮은 점이 y = 0 위(흔들림은 위로만), 엎드림 · 서버 관절은 몸 전체 최저점 y = 0
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { BREATH, PAD, camPull, feetUp, padGroup, poseBody } from '../proto/tileview';
+import { BREATH, PAD, PULL_UP, camPull, feetUp, padGroup, poseBody } from '../proto/tileview';
 import { STAND } from '../screens/u4/go2view';
 import type { Body, Walk } from '../proto/site';
 
@@ -82,17 +82,27 @@ describe('타일 3D 바닥 맞춤', () => {
 describe('따라가기 카메라 가림', () => {
   const cam = new THREE.Vector3(0, 0.55, -2.1);   // 뒤 1 m 시점(yaw π)
   const wall = (z: number, transparent = false) => { const w = new THREE.Group(); const m = new THREE.Mesh(new THREE.BoxGeometry(4, 3, 0.2), new THREE.MeshBasicMaterial({ transparent })); m.position.set(0, 1, z); w.add(m); return w; };
-  it('벽이 없으면 그대로(1)', () => { expect(camPull(new THREE.Group(), cam)).toBe(1); });
+  it('벽이 없으면 그대로(1)', () => { expect(camPull(new THREE.Group(), cam)).toEqual({ k: 1, up: 0 }); });
   it('로봇 뒤 1.2 m 벽 → 벽 0.15 m 앞으로 당김', () => {
-    const k = camPull(wall(-1.2), cam), len = cam.clone().sub(new THREE.Vector3(0, 0.3, 0)).length();
-    expect(k).toBeLessThan(1);
+    const { k, up } = camPull(wall(-1.2), cam), len = cam.clone().sub(new THREE.Vector3(0, 0.3, 0)).length();
+    expect(k).toBeLessThan(1); expect(up).toBe(0);
     const at = new THREE.Vector3(0, 0.3, 0).add(cam.clone().sub(new THREE.Vector3(0, 0.3, 0)).multiplyScalar(k));
     expect(at.z).toBeGreaterThan(-1.1); expect(at.z).toBeLessThan(-0.9);   // 벽 앞면 z = -1.1 의 안쪽
     expect(k * len).toBeGreaterThanOrEqual(0.6);
   });
-  it('벽이 머리 바로 뒤(0.3 m) 여도 최소 0.6 m', () => {
-    const k = camPull(wall(-0.4), cam), len = cam.clone().sub(new THREE.Vector3(0, 0.3, 0)).length();
-    expect(k * len).toBeCloseTo(0.6, 6);
+  it('벽이 머리 바로 뒤(0.3 m) · 넘겨 볼 수 없는 높이(3 m)면 최소 0.6 m', () => {
+    const { k, up } = camPull(wall(-0.4), cam), len = cam.clone().sub(new THREE.Vector3(0, 0.3, 0)).length();
+    expect(k * len).toBeCloseTo(0.6, 6); expect(up).toBe(0);
   });
-  it('투명한 것(금지 구역)은 막지 않음', () => { expect(camPull(wall(-1.2, true), cam)).toBe(1); });
+  it('투명한 것(금지 구역)은 막지 않음', () => { expect(camPull(wall(-1.2, true), cam)).toEqual({ k: 1, up: 0 }); });
+  // 지형 코스(12/04 04:53 course-00): 바로 뒤 낮은 상자(0.6 m 안)는 당겨도 상자 너머라 카메라를 올려 넘겨 봄
+  const box = (z: number, h: number) => { const w = new THREE.Group(); const m = new THREE.Mesh(new THREE.BoxGeometry(4, h, 0.6), new THREE.MeshBasicMaterial()); m.position.set(0, h / 2, z); w.add(m); return w; };
+  it('바로 뒤 낮은 상자(높이 0.4 m) → 당기지 않고 PULL_UP 중 넘겨 보이는 높이로 올림', () => {
+    const { k, up } = camPull(box(-0.7, 0.4), cam);
+    expect(k).toBe(1); expect(PULL_UP).toContain(up); expect(up).toBeGreaterThan(0);
+  });
+  it('계단 · 상자 위(바닥 0.5 m): 머리 · 카메라를 바닥만큼 올려 재면 그 상자는 가리지 않음', () => {
+    const top = box(0, 0.5), c = cam.clone(); c.y += 0.5;
+    expect(camPull(top, c, 0.5)).toEqual({ k: 1, up: 0 });
+  });
 });

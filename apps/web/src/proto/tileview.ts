@@ -73,7 +73,7 @@ export function flyCam(k: number, to: THREE.Vector3, look: THREE.Vector3) {
 export type TilePad = 'charge' | 'check' | null;
 type Pose = { x: number; z: number; rot: number };
 export type Held = Pose & { travel: number };
-type View = { c: HTMLCanvasElement; look: () => TileLook; at: Held | null; ray?: { x: number; z: number; rot: number; yaw: number; k: number }; /** 붙잡기 시작 때 로봇 방향 */ rot0?: number | null;
+type View = { c: HTMLCanvasElement; look: () => TileLook; at: Held | null; ray?: { x: number; z: number; rot: number; yaw: number; k: number; up: number; floor: number }; /** 붙잡기 시작 때 로봇 방향 */ rot0?: number | null;
   sideAngle?: number; sideFrame?: number;
   /** 발밑 현장 바닥 높이(groundAt: 현장이 바뀌거나 0.2 m 넘게 움직였을 때만 다시 잼) */ ground?: GroundAt;
   /** 마지막으로 그린 시점(찍기 광선용): 카메라 · 투영 역 · 현장 행렬 · 현장을 그렸나 */ snap?: { cam: THREE.Matrix4; projInv: THREE.Matrix4; world: THREE.Matrix4; site: boolean; obj?: THREE.Object3D | null };
@@ -188,12 +188,18 @@ export const aimY = (l: Pick<TileLook, 'pose' | 'front'>) => (l.pose && !l.front
 /** 그릴 층: 현장(임무 중 · 자리 있음 · glb 받음)이면 현장만, 아니면 점 바닥만(현장 바닥 위로 점이 비치지 않게 · 팀장 21:45).
  *  시뮬(cyber)도 임무 중이면 그 로봇이 선 판의 시뮬레이션 공간(현장)을 뒤 2.0 m 로 · 로봇만 파란 결(팀장 01:04). 점 바닥은 임무 없을 때만 */
 export const layers = (pose: boolean, site: boolean) => { const w = pose && site; return { world: w, dots: !w }; };
-export function camPull(world: THREE.Object3D, cam: THREE.Vector3) {
-  const to = cam.clone().sub(HEAD), len = to.length();
-  ray.set(HEAD, to.clone().normalize()); ray.far = len;
+export const PULL_MIN = 0.6, PULL_UP = [0.6, 1.2, 2.0] as const;
+/** k = 머리 → 카메라 선 위 비율 · up = 카메라를 올린 높이(m). 바로 뒤 0.6 m 안에 벽 · 상자가 있으면(당겨도 벽 너머) 카메라를 PULL_UP 만큼 올려 넘겨 봄(지형 코스 12/04 04:53 · 상자 곁에서 벽 안) */
+export function camPull(world: THREE.Object3D, cam: THREE.Vector3, floor = 0) {
+  const head = HEAD.clone(); head.y += floor;
+  const hitOf = (c: THREE.Vector3) => { const to = c.clone().sub(head), len = to.length(); ray.set(head, to.normalize()); ray.far = len;
+    return { len, hit: ray.intersectObject(world, true).find((h) => !((h.object as THREE.Mesh).material as THREE.Material | undefined)?.transparent) }; };
   world.updateMatrixWorld(true);
-  const hit = ray.intersectObject(world, true).find((h) => !((h.object as THREE.Mesh).material as THREE.Material | undefined)?.transparent);
-  return hit ? Math.max(0.6, hit.distance - 0.15) / len : 1;
+  const { len, hit } = hitOf(cam);
+  if (!hit) return { k: 1, up: 0 };
+  if (hit.distance - 0.15 >= PULL_MIN) return { k: (hit.distance - 0.15) / len, up: 0 };
+  for (const up of PULL_UP) if (!hitOf(cam.clone().setY(cam.y + up)).hit) return { k: 1, up };
+  return { k: PULL_MIN / len, up: 0 };
 }
 /** 발 끝(종아리 넷)의 가장 낮은 점을 y=0 에 놓는 높이. 몸 전체(7.5 만 꼭짓점) 대신 종아리(1.4 만)만 재어 칸마다 매 판 재도 가볍게 */
 export function feetUp(b: Body) {
@@ -573,24 +579,32 @@ class Tiles {
         if (look.pose) ty = THREE.MathUtils.lerp(SITE_AIM, BODY_AIM, v.sideAngle / Math.PI);
       }
       this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
-      this.cam.position.set(Math.sin(yaw) * dist, 0.55, Math.cos(yaw) * dist); this.cam.lookAt(0, ty, 0);
       // 현장 = 그 로봇 지도 안 실제 자리 · 방향(서버 위치 · yaw 를 보간). 로봇은 늘 가운데 · 시점은 뒤쪽 위 그대로라 걷고 돌면 현장이 지나가고 돈다
       const to = look.pose ? look.predict?.() ?? look.pose : null;
       v.at = to ? follow(v.at, to, dt) : null;
       const p = v.at;
       const st = p ? this.siteFor(look.model) : null;
       this.mount(st);
+      if (st && st !== this.site) toneSite(st, light);   // 판 모형(지형 코스)도 공장 현장과 같은 판 색(dressModel)
       const ly = layers(!!p, !!st); this.world.visible = ly.world; this.grid.visible = ly.dots;
       if (this.pads) this.pads.forEach((p, i) => { p.charge.visible = ly.dots && look.pad === 'charge' && i === +light; p.check.visible = ly.dots && look.pad === 'check' && i === +light; });
       if (this.pads && look.pad) { padFlow(this.pads[+light][look.pad], this.t); padRes(this.pads[+light][look.pad], w, h); }   // 흐름(팀장 11/30 03:25 · 박 계단 대신 이어서 오름) · 굵은 줄: 칸 크기(css px)
       if (p) { this.world.rotation.set(0, -p.rot, 0); this.world.position.set(0, 0, 0); this.world.updateMatrix();
         const off = new THREE.Vector3(-p.x, 0, -p.z).applyAxisAngle(new THREE.Vector3(0, 1, 0), -p.rot); this.world.position.copy(off);
+        // 발밑 바닥 윗면(길 0.10 · 계단 · 상자 위): 몸뿐 아니라 시점(카메라 · 보는 점 · 가림 광선 머리)도 함께 올림. 안 올리면 상자 · 계단 위 로봇의 뒤 카메라가 0.55 m 그대로라 계단 몸통 안(지형 코스 12/04)
+        v.ground = st ? groundAt(v.ground, p, st, () => { this.world.updateMatrixWorld(true); return siteFloor(st, look.model ? MODEL_FLOOR_FROM : 5); }) : undefined;
+      } else v.ground = undefined;
+      const lift = v.ground?.y ?? 0; ty += lift;
+      this.cam.position.set(Math.sin(yaw) * dist, 0.55 + lift, Math.cos(yaw) * dist); this.cam.lookAt(0, ty, 0);
+      if (p) {
         // 가림 광선은 자리나 시점이 충분히 움직였을 때와 전환이 끝났을 때 다시 쏜다.
         const q = v.ray;
-        if (st && (!q || Math.abs(yaw - q.yaw) > (turning ? 0.2 : 0) || Math.hypot(p.x - q.x, p.z - q.z) > 0.2 || Math.abs(Math.atan2(Math.sin(p.rot - q.rot), Math.cos(p.rot - q.rot))) > 0.2))
-          v.ray = { x: p.x, z: p.z, rot: p.rot, yaw, k: camPull(this.world, this.cam.position) };
-        const k = v.ray?.k ?? 1;
-        if (k < 1) { this.cam.position.sub(HEAD).multiplyScalar(k).add(HEAD); this.cam.lookAt(0, ty, 0); }
+        if (st && (!q || Math.abs(yaw - q.yaw) > (turning ? 0.2 : 0) || Math.hypot(p.x - q.x, p.z - q.z) > 0.2 || Math.abs(Math.atan2(Math.sin(p.rot - q.rot), Math.cos(p.rot - q.rot))) > 0.2 || Math.abs(lift - q.floor) > 0.05))
+          v.ray = { x: p.x, z: p.z, rot: p.rot, yaw, floor: lift, ...camPull(this.world, this.cam.position, lift) };
+        const k = v.ray?.k ?? 1, up = v.ray?.up ?? 0, head = HEAD.clone(); head.y += lift;
+        if (up) this.cam.position.y += up;
+        if (k < 1) this.cam.position.sub(head).multiplyScalar(k).add(head);
+        if (k < 1 || up) this.cam.lookAt(0, ty, 0);
       } else v.ray = undefined;
       let orb = look.orbit;
       if (look.hold && p) { if (v.rot0 == null) v.rot0 = p.rot; orb = { ...(orb ?? ORBIT0), az: (orb ?? ORBIT0).az + heldAz(p.rot, v.rot0) }; }
@@ -602,7 +616,6 @@ class Tiles {
       if (b) {
         this.paint(b, look, driveEnvironment(light, look.driveLight));
         // 현장 위면 발밑 바닥 윗면(길 0.10 · 포장 0.06)에 세움 · 점 바닥이면 0
-        v.ground = ly.world && p && st ? groundAt(v.ground, p, st, () => { this.world.updateMatrixWorld(true); return siteFloor(st, look.model ? MODEL_FLOOR_FROM : 5); }) : undefined;
         poseBody(b, { ...look, floor: v.ground?.y ?? 0 }, this.walk, this.t, this.keep, v.pose ??= {});   // 엎드림은 로봇 탭과 같은 바닥 맞춤(go2view ground · 꼭짓점 기준 최저점 y = 0)
       }
       if (this.cyber) { this.cyber.uniforms.site.value = ly.world ? 1 : 0; this.cyber.blending = ly.world ? THREE.NormalBlending : simLook(light).blend; }
@@ -617,6 +630,8 @@ class Tiles {
       v.snap ??= { cam: new THREE.Matrix4(), projInv: new THREE.Matrix4(), world: new THREE.Matrix4(), site: false, obj: null };
       v.snap.cam.copy(this.cam.matrixWorld); v.snap.projInv.copy(this.cam.projectionMatrixInverse); v.snap.world.copy(this.world.matrixWorld); v.snap.site = ly.world; v.snap.obj = st;
       const pr = r.getPixelRatio();
+      // 옮겨 그리기 전에 GL 명령을 밀어 냄: 안 하면 2D 칸이 덜 그려진 버퍼를 가져가 로봇 조각이 판마다 빠짐(격리 12/04 04:17 실측 · 세 판 주기 0 / 4 천 / 2 만 2 천 픽셀 → flush 뒤 매 판 2 만 2 천)
+      r.getContext().flush();
       ctx.clearRect(0, 0, v.c.width, v.c.height); ctx.drawImage(r.domElement, 0, (big.h - h) * pr, w * pr, h * pr, 0, 0, v.c.width, v.c.height);
     }
   }
