@@ -235,6 +235,36 @@ class ScenarioRun:
             self.cancel_binding = None
         return confirmed
 
+    def link_pause(self):
+        """설치형 임무의 소켓 끊김 (같은 조종권자 후보, Codex 10차 반려 2): 0 으로 서고 진행 목표를 취소한 뒤 PAUSED LINK_LOST.
+        조종권 · 계획은 남긴다. 같은 lease 가 다시 확인되면 link_resume 으로 같은 지점부터 이어 간다 (RealMission.tick)."""
+        s = self.hub.session
+        if self.real_authorized is not None:
+            s._goal_release()
+        else:
+            s.core._void()
+        binding, self.binding = self.binding, None
+        if binding is not None:
+            self.cancel_binding = binding
+            self.nav.revoke('LINK_LOST')
+        if self.performer is not None:
+            self.performer.interrupt()
+        self.next_goal_pending = False
+        self._status('PAUSED', reason='LINK_LOST')
+
+    def link_resume(self):
+        """같은 lease 재확인 뒤 (사람 손 없이): 멈춘 자리의 목표 · 미션 단계를 다시 시작한다."""
+        c = self.current
+        self._promote(c['peer'])
+        c.pop('manual', None)
+        if self.execution is not None:
+            if self.performer is not None:
+                self.performer.resume()
+            self.execution['cancel_started'] = self.hub.now()
+            self._status('PERFORMING')
+        else:
+            self._goal()
+
     def lost(self, peer):
         if self.active and self.current['peer'] is peer and self.current['status'] != 'PAUSED':
             self._halt('PAUSED', 'LINK_LOST')

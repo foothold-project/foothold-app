@@ -395,9 +395,11 @@ class GatedSession(DriveSession):
         self.note_link_loss()   # 승인 철회가 조종권을 지우기 전에 (같은 조종권자 재연결, mai 11/30 23:57)
         if not self.link_hold():   # LINK-CHAIN L2: 같은 조종권자 후보면 승인 · 출력을 남긴다
             self.gate.revoke_with_cause("connection_changed")
-        # jbundle-link: 임무는 승인을 남겨도 지금처럼 끊는다 (임무 이어 가기는 L2 범위 밖)
+        # Codex 10차 반려 2: 같은 조종권자 후보면 임무도 끝내지 않고 0 · PAUSED, 같은 lease 재확인 뒤 이어 간다.
+        # 그 밖 (다른 사람 · 후보 아님) 은 지금처럼 끊는다.
         if self.mission is not None:
-            self.mission.interrupt('CANCELED', 'LEASE_LOST')
+            if not (self.link_hold() and self.mission.link_pause()):
+                self.mission.interrupt('CANCELED', 'LEASE_LOST')
             return self.mission.drain(super().disconnect())
         return super().disconnect()
 

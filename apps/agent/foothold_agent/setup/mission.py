@@ -98,6 +98,7 @@ class RealMission:
         self.relay = ServerRelay()
         self.owner = self.reservation = self.mark = self.pending = None
         self.auto_since = None   # 사람 STOP 이 아닌 잠금으로 서 있는 임무 (팀장 12/04 02:42 · Codex 9차 2)
+        self.link_paused = None   # 소켓 끊김으로 PAUSED 된 임무 (lease_id, 끊긴 때) (Codex 10차 2)
         session.auto_run_owner = lambda run_id: self.driving and self.runs.current['run_id'] == run_id
         self.verifier = SimpleNamespace(org=None)  # wait runs locally; RGB is advertised only with an uploader
         self.peers = {self.relay: SimpleNamespace(user=None, surface='server', last_ping=0.,
@@ -278,9 +279,40 @@ class RealMission:
             self.auto_since = self.now()
         return 0 <= self.now() - self.auto_since <= s.link_loss_wait_s
 
+    def link_pause(self):
+        """같은 조종권자 후보의 소켓 끊김: 임무를 끝내지 않고 0 · PAUSED (일반 목표 · 수동 조종과 같은 규칙)."""
+        if self.driving and self.session.lease_id is not None:
+            self.link_paused = (self.session.lease_id, self.now())
+            self.runs.link_pause()
+            return True
+        return False
+
+    def _link_resume_tick(self):
+        s, c = self.session, self.runs.current
+        lease, since = self.link_paused
+        waiting = self.runs.active and c['status'] == 'PAUSED' and c.get('wait_reason') == 'LINK_LOST'
+        human = s._human_stopped()
+        if (not waiting or human or s.remote_held or not 0 <= self.now() - since <= s.link_loss_wait_s
+                or (s.lease_confirmed and s.lease_id != lease)):
+            self.link_paused = None   # 사람 STOP · 리모컨 · 다른 조종권 · 너무 오래: 지금처럼 끝낸다
+            if waiting:
+                self.runs._halt('PAUSED', 'STOPPED_BY_USER') if human else self.runs._halt('CANCELED', 'LEASE_LOST')
+            return
+        if (s.connected and not s.link_lost and not s.reconnect_required and s.lease_confirmed and s.lease_id == lease
+                and s.gate.allowed() and not s.core.latch and s.core.resume_pending is None):
+            self.link_paused = None
+            if not self.walkable():   # 넘어짐 · 자세 바뀜: 지금처럼 끝
+                self.runs._halt('CANCELED', 'DRIVE_CHANGED')
+                return
+            self.owner = self.relay
+            self.mark = (s.gate.epoch, s.lease_id, s.core.stop_gen, self.policy())
+            self.runs.link_resume()
+
     def tick(self):
         s = self.session
         self.peers[self.relay].last_ping = s.last_server or 0.
+        if self.link_paused is not None:
+            self._link_resume_tick()
         if self.driving:
             if s.core.latch or s.core.resume_pending is not None:
                 if not self.auto_holding():
