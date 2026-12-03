@@ -25,7 +25,7 @@ import { api } from '../../api';
 import { GLIM_STAGE, MapBox, POST_STAGE, SPLAT_NONE, postFail, postUnpublished, postLine, postPct, splatNone, Sources, LIO_RESTART, LIO_WHY, RECEIVED_TEXT, SLOW_TEXT, STALE_TEXT, clock, failText, meters, points, useLioRestart, useMakeMap } from '../mapmake';
 import type { Place } from '../maps';
 import { SlamGrid, SlamView, useSlamLive } from '../slammap';
-import { MOCK_WHY, useMockScan } from './mockscan';
+import { MOCK_WHY, simBattery, useMockScan } from './mockscan';
 import '../../proto/ui.pv.css';
 import '../../proto/pc.pv.css';
 import '../../proto/light.pv.css';
@@ -155,7 +155,8 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     if (r.id !== m.rid) { m.setRid(r.id); m.setProg(undefined); m.setMsg(null); m.setStale(false); }
   };
   const dr = cur && !phone ? (canDrive({ user: a.user, phone }, cur) ? 'drive' : 'view') : null;
-  const pic = useSlamLive(m.rid, p, m.link, m.src), gait = gaitShown(useLive(m.rid).state);
+  const liveSt = useLive(m.rid).state, pic = useSlamLive(m.rid, p, m.link, m.src), gait = gaitShown(liveSt);
+  const simBat = mock ? simBattery(liveSt?.battery) : null;   // 모의 스캔 배터리 = 시뮬 로봇 실시간 soc · 없거나 묵으면 회색 「배터리 -」(mai 14:16)
   const mode = GAITS.find((x) => x.g === gait)?.name ?? NOPE;
   const nost = notStarted(p);
   const st = p?.status ?? null, saving = st === 'SAVING' || st === 'FINALIZING', lio = lioOf(p), lost = st === 'RUNNING' && lio === 'bad';
@@ -183,7 +184,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const clockS = !p || nost ? null : st === 'RUNNING' ? p.elapsed_s : ran.current?.sid === p.session_id ? ran.current.t : null;
   const big = (k: string, name: string, v: unknown, f: (n: number) => string, unit: string) => fin(v) && <div data-scan-walk={k}><div className="mu2" style={{ fontSize: '12.5px', fontWeight: '600' }}>{name}</div>
     <div className="big">{f(v)}<small>{unit}</small></div></div>;
-  const chip = (k: string, d: string, text: string, small: string, warn?: boolean) => <span key={k} className="g dk st" style={{ position: 'relative', ...(warn ? { borderColor: 'rgba(242,183,5,.7)' } : {}) }} data-chip={k}><Ic d={d} />{text}<small>{small}</small></span>;
+  const chip = (k: string, d: string, text: string, small: string, warn?: boolean, mute?: boolean) => <span key={k} className="g dk st" style={{ position: 'relative', ...(warn ? { borderColor: 'rgba(242,183,5,.7)' } : {}), ...(mute ? { color: 'var(--mu2)' } : {}) }} data-chip={k} data-tone={mute ? 'none' : undefined}><Ic d={d} />{text}{small && <small>{small}</small>}</span>;
   // 서버 끊김 = 동작 단추 모두 회색 · 누름 없음(섬은 앱 「서버 연결 끊김」 하나 · W139 S2-2)
   const linkAt = rt.link().at, serverDown = linkAt === 'lost' || linkAt === 'denied';
   // free = 답을 기다리는 중에도 누름(취소 · W134: 저장 답이 늦어도 취소는 보냄)
@@ -349,7 +350,8 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       {gait && (mock ? chip('mode', I.mode, `${mode} Mode`, '지금 걸음') : chip('mode', I.mode, `${mode} Mode`, gait === 'classic' ? '지도 만들기 걸음' : 'Classic 아님', gait !== 'classic'))}
       {mock ? chip('lidar', I.box, '시뮬 라이다', 'Mid-360 모의')
         : chip('lio', I.pin, lio === 'ok' ? '위치 잡힘' : lio === 'bad' ? '위치 잃음' : '위치 대기', '실시간 지도', lio === 'bad')}
-      {cur?.battery != null && chip('bat', I.bat, `${batPct(cur.battery)} %`, '배터리')}</div>
+      {mock ? (simBat == null ? chip('bat', I.bat, '배터리 -', '', false, true) : chip('bat', I.bat, `${batPct(simBat)} %`, '배터리'))
+        : cur?.battery != null && chip('bat', I.bat, `${batPct(cur.battery)} %`, '배터리')}</div>
     <div className="view nr u7-live-map" data-scan-view>
       {/* 아직 그릴 점이 없을 때 = 시안 u7_6 스캔 그림을 흐리게 깐다(팀장 12/07 img16 · 17 「빈 화면은 에러처럼 보인다」). 점이 오면 사라짐 */}
       {mock ? <SlamGrid pic={mk.pic} /> : p && !nost ? <MapBox robot={m.rid} p={p} link={m.link} given={pic} fill cells3d={false} quiet /> : <SlamView pic={pic} empty="" />}

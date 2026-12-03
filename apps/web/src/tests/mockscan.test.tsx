@@ -16,7 +16,7 @@ import { demoReset } from '../screens/demoscan';
 import { PhoneScan } from '../screens/phonescan';
 import type { Place } from '../screens/maps';
 import { FakeWS, state } from './fakeWs';
-import { COV, CovGrid, MOCK_WHY, covFromMap, fitOf, plyText } from '../screens/u7/mockscan';
+import { BAT_FRESH_S, COV, CovGrid, MOCK_WHY, covFromMap, fitOf, plyText, simBattery } from '../screens/u7/mockscan';
 const scanAddr = async (f = 'f1') => { const was = location.href; history.replaceState(null, '', `#/map/scan/${f}`); act(() => { dispatchEvent(new HashChangeEvent('hashchange', { oldURL: was, newURL: location.href })); }); await flush(); };
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -167,6 +167,32 @@ describe('모의 스캔 · 계산', () => {
   });
 });
 
+describe('모의 스캔 · 2 차 (mai 14:16)', () => {
+  it('(1c) 회색으로 칠한 지도판(빈 바닥 210 ~ 243 · 큰 공장 1층 꼴)도 바닥으로 셈 · 방 왼쪽 반을 훑으면 덮인 면적 ≈ 50 %', () => {
+    // 40 × 40 칸 · 0.1 m: 벽 0 으로 두른 방(10 ~ 30 칸) 안을 회색 232 · 243 줄무늬로 · 바깥 모름 205. 254 만 바닥으로 보던 옛 규칙이면 바닥 0 → 덮인 면적 모름
+    const W = 40, px = new Uint8Array(W * W).fill(205);
+    for (let y = 10; y <= 30; y++) for (let x = 10; x <= 30; x++) px[y * W + x] = y === 10 || y === 30 || x === 10 || x === 30 ? 0 : x % 2 ? 232 : 243;
+    const g = covFromMap({ width: W, height: W, resolution: 0.1, origin: [0, 0, 0] }, px);
+    expect(g.floorCells * COV * COV).toBeGreaterThan(1.6 * 1.6 * 0.8);
+    expect(g.coverage).toBe(0);
+    // 방 안쪽 x 1.1 ~ 2.0 m(왼쪽 반)을 세로 빔으로 훑음 · 방 y 1.0 ~ 3.0 m
+    for (let x = 1.05; x < 2.05; x += COV / 2) g.ray(x, 1.05, x, 2.95, false);
+    expect(g.coverage!).toBeGreaterThan(0.35);
+    expect(g.coverage!).toBeLessThan(0.65);
+  });
+
+  it('(1d) 배터리 = 시뮬 로봇 실시간 soc · 없거나 묵으면 null(0 % 를 짓지 않음)', () => {
+    const now = Date.parse('2026-12-03T05:00:00Z');
+    expect(simBattery({ soc: 63.4, updated_at: '2026-12-03T04:59:30Z' }, now)).toBe(63.4);
+    expect(simBattery({ soc: 0, updated_at: '2026-12-03T04:59:59Z' }, now)).toBe(0);   // 지금 잰 0 은 그대로
+    expect(simBattery({ soc: 0, updated_at: '2026-12-02T01:43:59Z' }, now)).toBeNull();   // 재생 백업 K-08 꼴: 하루 묵은 0
+    expect(simBattery({ soc: 50, updated_at: new Date(now - (BAT_FRESH_S + 1) * 1000).toISOString() }, now)).toBeNull();
+    expect(simBattery({ soc: null, updated_at: '2026-12-03T04:59:59Z' }, now)).toBeNull();
+    expect(simBattery(null, now)).toBeNull();
+    expect(simBattery({ soc: 50 }, now)).toBeNull();
+  });
+});
+
 describe('모의 스캔 · 화면', () => {
   const pickSim = async (loc: object | null) => {
     await openRoot([R('r-a', 'Go2-A'), R('r-s', 'Sim-1', { simulation: true })]);
@@ -211,6 +237,17 @@ describe('모의 스캔 · 화면', () => {
     await click($('[data-mock-view="3d"]') as HTMLElement);
     expect($('[data-mock-cloud]')!.getAttribute('data-mock-cloud')).toBe('3d');
     expect(document.body.textContent).not.toContain('자세 정보 없음');
+  });
+
+  it('(6) 배터리 칩: 실시간 soc 면 그 값 · 묵은 값이면 회색 「배터리 -」', async () => {
+    await openRoot([R('r-a', 'Go2-A'), R('r-s', 'Sim-1', { simulation: true })]);
+    const w = FakeWS.last; act(() => w.recv(state('r-s', { connection: 'ONLINE', latched: false, location: null, battery: { soc: 0, updated_at: '2026-12-02T01:43:59Z' } } as never))); await flush();
+    await click(rows().find((x) => x.dataset.scanRobot === 'r-s'));
+    expect($('[data-chip="bat"]')!.textContent).toBe('배터리 -');
+    expect($('[data-chip="bat"]')!.getAttribute('data-tone')).toBe('none');
+    act(() => w.recv(state('r-s', { connection: 'ONLINE', latched: false, location: null, battery: { soc: 72.6, updated_at: new Date().toISOString() } } as never))); await flush();
+    expect($('[data-chip="bat"]')!.textContent).toBe('72 %배터리');
+    expect($('[data-chip="bat"]')!.getAttribute('data-tone')).toBeNull();
   });
 
   it('(4) 실기를 고르면 예전 흐름(slam/start) · 모의 표시 없음', async () => {
