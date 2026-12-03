@@ -88,10 +88,11 @@ def settle(db, org_id, row, state, code=None):
                            'MISSED': 'SCHEDULE_RUN_MISSED'}[state], reason=code)
 
 
-def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=None):
+def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=None, user_holds=None):
     """Claim due CONFIRMED slots exactly once. Returns start requests for slots left STARTING.
     skipped: a list that gets (slot_id, run_id) of crew patrols skipped because the robot is charging (CHARGING),
-    so shift.tick hands them to a standby robot."""
+    so shift.tick hands them to a standby robot.
+    user_holds: rid -> bool, 사람 조종권. 참이면 그 로봇의 충전 칸을 이 트랜잭션 안에서 끝내고 순찰을 건너뛰지 않는다."""
     claimed = []
     with factory() as db, db.begin():
         # A STARTING slot older than any live start (START_TIMEOUT_S) lost its process: never re-sent.
@@ -125,6 +126,18 @@ def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=No
                 # 교대 전 새 순찰 시작 보류 (SHIFT_HANDOVER_HOLD) · 혼잡 시간 정규 순찰 보류 (BUSY_HOUR_HOLD), shift.py
                 settle(db, org_id, row, 'SKIPPED', hold if isinstance(hold, str) else 'SHIFT_HANDOVER_HOLD')
                 continue
+            if robot.simulation is True and robot.shift_crew is not None and user_holds is not None and user_holds(str(robot.id)):
+                # 사람 조종권 로봇의 충전은 이미 OFF 다 (realtime.manual_charge_off). 남은 충전 칸은 판정과 같은 트랜잭션에서
+                # 끝낸다 (12/03 7 차 반려 1: 틱 앞 정리와 claim 사이에 조종권을 받으면 순찰이 SKIPPED / CHARGING 이 됐다).
+                # 잠긴 충전 칸 (일정 PATCH 중) 은 기다리지 않는다: 남으면 아래에서 그대로 충전으로 본다.
+                for charge in db.scalars(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id,
+                        ScheduleSlot.robot_id == robot.id, ScheduleSlot.kind == 'BATTERY_SWAP',
+                        ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at).with_for_update(skip_locked=True)):
+                    if charge.start_at >= at:
+                        db.delete(charge)
+                    else:
+                        charge.end_at = at
+                db.flush()
             if robot.simulation is True and robot.shift_crew is not None and db.scalar(select(ScheduleSlot.id).where(
                     ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == robot.id, ScheduleSlot.kind == 'BATTERY_SWAP',
                     ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at).limit(1)) is not None:
@@ -330,7 +343,7 @@ class Scheduler:
             await asyncio.to_thread(shift.end_charge, self.factory, self.org_id, held, at)
         charging_skips = []
         claimed = await asyncio.to_thread(claim_due, self.factory, self.org_id, at, real_enabled=self.real_enabled,
-                                          hold=hold, skipped=charging_skips)
+                                          hold=hold, skipped=charging_skips, user_holds=self.user_holds)
         for slot_id, run_id in charging_skips:  # 대기조가 이 순찰을 맡는다 (shift.tick)
             self.failed_runs[slot_id] = (run_id, 0, 'BATTERY_LOW')
         outcomes = []

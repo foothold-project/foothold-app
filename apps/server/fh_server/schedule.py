@@ -56,9 +56,9 @@ def require_not_run(row, fail):
         fail(409, 'SCHEDULE_SLOT_RUN', '예약 실행이 이미 걸린 일정은 바꾸거나 지울 수 없습니다.')
 
 
-def record(db, user, row, code):
+def record(db, user, row, code, **extra):
     db.add(render(db, Event(org_id=user.org_id, category='RUN', code=code, user_id=user.id,
-        robot_id=row.robot_id, data={'slot_id': str(row.id), 'kind': row.kind,
+        robot_id=row.robot_id, data={**extra, 'slot_id': str(row.id), 'kind': row.kind,
             'start': row.start_at.astimezone(timezone.utc).isoformat(),
             'end': row.end_at.astimezone(timezone.utc).isoformat(),
             'scenario_id': str(row.scenario_id) if row.scenario_id else None,
@@ -253,7 +253,11 @@ def install(app, DB, Identity, fail):
         return dict(id=str(row.id), duty=row.duty)
 
     @app.post('/api/v1/schedule/duty-slots/{slot_id}/duty')
-    def mark_duty(slot_id: UUID, auth: Identity, db: DB, duty: Annotated[bool, Body(embed=True)] = True):
+    def mark_duty(slot_id: UUID, auth: Identity, db: DB, duty: Annotated[bool, Body(embed=True)] = True,
+                  request_id: Annotated[UUID | None, Body(embed=True)] = None,
+                  undo: Annotated[UUID | None, Body(embed=True)] = None):
+        # request_id: 이 표지 요청의 id (감사 data.request_id 로 남는다). undo: 되돌리기는 그 id 의 요청이 바꾼 표지가
+        # 지금도 마지막 표지 변경일 때만 (12/03 7 차 반려 2: 응답을 잃은 뒤 롤백이 다른 관리자가 켠 표지를 지웠다).
         # 이미 있는 칸의 근무조 표지 (12/03 4 차 반려 d): 이주 전에 만든 v3 칸 (duty false) 을 편성 도구가 제자리에서
         # 고친다. 만들기 길과 같은 관리자 전용 · 같은 조건 (조가 있는 시뮬 로봇의 시나리오 · 배정 있는 확정 칸) 이고,
         # 시작하지 않은 칸만. 메모로 정하지 않는다: 관리자가 칸 id 를 골라 부르는 것이 출처다. duty false 는 되돌리기.
@@ -271,11 +275,21 @@ def install(app, DB, Identity, fail):
             fail(422, 'VALIDATION', '근무조 순찰 칸은 시나리오와 배정이 있는 확정 칸만 됩니다.')
         if duty and (robot.simulation is not True or robot.shift_crew is None):
             fail(422, 'DUTY_SIM_ONLY', '근무조 순찰 칸은 근무조가 있는 시뮬 로봇에만 만들 수 있습니다.')
+        if undo is not None:
+            if duty:
+                fail(422, 'VALIDATION', '되돌리기는 duty false 만 됩니다.')
+            last = db.scalar(select(Event).where(Event.org_id == user.org_id, Event.code == 'SCHEDULE_SLOT_UPDATED',
+                Event.data['slot_id'].astext == str(row.id), Event.data.has_key('duty'))
+                .order_by(Event.at.desc(), Event.id.desc()).limit(1))
+            mine = (last is not None and last.data.get('request_id') == str(undo) and last.data.get('duty') is True)
+            if not mine or row.duty is not True:
+                return dict(id=str(row.id), duty=row.duty, changed=False)  # 내가 바꾼 것이 아니거나 이미 다른 변경 뒤
         changed = row.duty is not duty
         if changed:
             row.duty = duty
             db.flush()
-            record(db, user, row, 'SCHEDULE_SLOT_UPDATED')
+            record(db, user, row, 'SCHEDULE_SLOT_UPDATED', duty=duty,
+                   **({'request_id': str(request_id)} if request_id is not None else {}))
         return dict(id=str(row.id), duty=row.duty, changed=changed)
 
     def add_slot(body, user, db, idempotency_key, *, duty):
