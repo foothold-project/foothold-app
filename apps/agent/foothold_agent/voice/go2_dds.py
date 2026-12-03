@@ -12,6 +12,7 @@ import logging
 import ctypes
 import ctypes.util
 import json
+import os
 import queue
 import threading
 import time
@@ -30,6 +31,8 @@ B64_BLOCK = 16384  # 순정 앱과 같은 조각 크기 (unitree_webrtc_connect 
 BUSY_CODE = 3104
 CUT_CODE = -1  # interrupt() 로 끊김 (본체 코드 아님)
 RETRY_WAITS = (0.5, 1.0)
+CALL_TIMEOUT_S = 5.0   # sdk_open 의 audiohub 손님 한도
+ENTER_TIMEOUT_S = 1.5  # ENTER 만 짧게 (0 이면 원래 한도). 실측 ENTER 시간은 아직 없음 (FOOTHOLD_VOICE_HUB_ENTER_TIMEOUT_S)
 SILENCE_S = 3.0  # 이만큼 마이크 조각이 없으면 끊긴 것으로
 # 켜짐 인사 전 기다림: 본체 소리 서비스 (마이크 조각이 오기 시작함) 가 이만큼 살아 있은 뒤에 낸다. 찬 부팅 직후 audiohub 는
 # upload 3104 로 실패하거나 (12/03 앞 부팅 기록) 받고도 소리를 내지 않을 수 있다 (12/03 12:12 켜짐: 실패 줄 없이 안 들림, 미확인).
@@ -76,8 +79,10 @@ class Hub:
     # 그보다 긴 소리의 끝이 나오기 (4002) 에 잘렸다 (팀장 06:44 「끝이 잘린 소리」). 최대 실측 + 여유로 0.8 s.
     MARGIN_S = 0.8
 
-    def __init__(self, client, *, sleep=None, margin_s=MARGIN_S):
+    def __init__(self, client, *, sleep=None, margin_s=MARGIN_S, enter_timeout_s=None):
         self.client, self.sleep, self.margin_s = client, sleep, margin_s
+        self.enter_timeout_s = float(os.environ.get('FOOTHOLD_VOICE_HUB_ENTER_TIMEOUT_S', ENTER_TIMEOUT_S)) \
+            if enter_timeout_s is None else enter_timeout_s
         self.lock = threading.Lock()
         self.cut = threading.Event()  # interrupt(): 지금 소리의 끝 기다림을 끊고 다음 소리를 곧바로 올린다
         self.calls = []  # (api, code) 기록 (시험 · 진단)
@@ -121,7 +126,7 @@ class Hub:
         interrupt() 가 오면 새 ENTER · 다음 블록을 보내지 않고, 기다림이 끊기면 CUT_CODE (낸 것으로 치지 않음)."""
         if self.cut.is_set():
             return CUT_CODE
-        code = self._call(ENTER, {})
+        code = self._enter()
         if code != 0:
             return code
         try:
@@ -144,6 +149,18 @@ class Hub:
         finally:
             self._call(EXIT, {})
 
+    def _enter(self):
+        """ENTER 만 짧은 한도 (ENTER_TIMEOUT_S): 12/04 00:27 실기에서 3104 (RPC 시간 초과) 로 「네」 가 약 10 s 늦었다.
+        한도가 지나면 3104 로 돌아와 RETRY_WAITS 뒤 곧 다시 한다. 올리기 · EXIT 는 원래 한도 (CALL_TIMEOUT_S)."""
+        set_timeout = getattr(self.client, 'SetTimeout', None)
+        if set_timeout is None or not self.enter_timeout_s:
+            return self._call(ENTER, {})
+        set_timeout(self.enter_timeout_s)
+        try:
+            return self._call(ENTER, {})
+        finally:
+            set_timeout(CALL_TIMEOUT_S)
+
     def interrupt(self):
         """동작 말 (팀장 12/03 「늦어지면 안 됨」 · Codex 14:33 반려 1): 앞 소리가 끝나기를 기다리지 않는다. 지금 내는 소리의
         기다림을 끊어 곧 EXIT 하고, 다음 play (동작 말) 가 바로 ENTER · 올리기를 한다. 본체가 앞 소리를 그 순간 끊는지는 실기 미확인."""
@@ -157,7 +174,7 @@ def sdk_open(nic):
     from unitree_sdk2py.rpc.client import Client
     ChannelFactoryInitialize(0, nic)
     client = Client(HUB_SERVICE, False)
-    client.SetTimeout(5.0)
+    client.SetTimeout(CALL_TIMEOUT_S)
     for api in ALLOWED:
         client._RegistApi(api, 0)
 

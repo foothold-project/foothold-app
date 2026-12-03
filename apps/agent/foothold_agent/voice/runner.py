@@ -21,6 +21,18 @@ from .relay import Relay, RelayError, origin_from_ws
 from .wake import STOP_WORDS, Flow, Segmenter, flat, match, stop_said
 
 log = logging.getLogger('foothold.voice')
+
+
+class _Clock(logging.Filter):
+    """voice 줄 앞에 벽시계 시각 (HH:MM:SS.mmm). 에이전트 기록 줄에 시각이 없어 깨움 지연을 따로 재야 했다 (12/03 23:46)."""
+
+    def filter(self, record):
+        if not getattr(record, 'voice_clock', False):
+            record.voice_clock = True
+            stamp = time.strftime('%H:%M:%S', time.localtime(record.created)) + f'.{int(record.msecs):03d}'
+            record.msg = f'{stamp} {record.msg}'
+        return True
+
 REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupported': 'refused',
          'held': 'refused', 'run_active': 'refused', 'latched': 'refused', 'interrupted': 'stopped',
          'refused': 'refused', 'stale': 'refused', 'gate_closed': 'refused',
@@ -180,6 +192,8 @@ def local_minute():
 # - 20 초 창: 정지 셋 놓침. doubtful 이면 30 초로 다시 받아쓰면 정지 놓침 0 이나 헛깨움 녹음 (false-ack) 둘에서 깨움이 됨
 # 그래서 20 초 창은 FOOTHOLD_VOICE_DECIDE_FRAMES=2000 으로만 켠다 (팀장 판단 · 기본 끔).
 DECIDE_FRAMES = 3000
+SELF_SOUND = frozenset(('speaking', 'echo'))  # 로봇 자기 소리 구간의 까닭 (이것만이면 맨 뒤로 미룸)
+DEFER_IDLE_S = 0.5  # 미룬 구간은 마이크 줄이 이만큼 아래일 때 본다
 NEAR = 0.5   # 이 점수 넘게 「헤이 <이름>」 비슷하면 (깨움 문턱 아래) 30 초 창으로 다시
 _PROMPT_WORDS = ('멈춰', '정지', '전진', '앞으로가', '뒤로가')   # Local.prompt 낱말 (셋 넘게 나오면 되읽음)
 WAKE_MAX_TOKENS = 64   # 6 초 말에 넉넉함. 창이 짧아 같은 말을 되풀이할 때 끝없이 이어 쓰지 않게 (온도 재시도는 그대로)
@@ -241,6 +255,10 @@ class SttThread:
                 box['e'] = error
             done.set()
 
+    def submit(self, fn):
+        """기다리지 않고 줄에 넣는다 (시작 때 모델 미리 올리기). 실패해도 다음 call 이 다시 올린다."""
+        self.q.put((fn, {}, threading.Event()))
+
     def call(self, fn):
         box, done = {}, threading.Event()
         self.q.put((fn, box, done))
@@ -259,7 +277,7 @@ class Local:
             raise ImportError('faster_whisper')
         if not os.path.isfile(os.path.join(model_dir, 'model.bin')):
             raise FileNotFoundError('voice wake model missing')
-        # 모델은 처음 받아쓸 때 올린다 (thread 가 있으면 그 실 안에서: 코어 · nice 를 묶은 실에서 ctranslate2 일꾼이 생기게).
+        # 모델은 시작 때 preload 가 받아쓰기 실 안에서 올린다 (끄면 처음 받아쓸 때). 코어 · nice 를 묶은 실에서 ctranslate2 일꾼이 생기게.
         self.model_dir, self.threads, self.model, self.names = model_dir, threads, None, list(names)
         self.thread = thread
         self.decide_frames = max(1000, min(3000, int(decide_frames)))
@@ -273,20 +291,34 @@ class Local:
             return self.thread.call(lambda: self._call(pcm))
         return self._call(pcm)
 
-    def _call(self, pcm):
-        import numpy as np
+    def preload(self):
+        """시작 때 모델을 올리고 무음 0.5 s 를 한 번 받아써 둔다 (12/03 23:47 팀장: 첫 부름에 한 번에 대답해야).
+        받아쓰기 실이 있으면 그 실 줄에 넣고 곧 돌아온다 (먼저 들어온 말은 이 뒤에 받아쓴다)."""
+        warm = lambda: self._call(bytes(16000))
+        if self.thread is not None:
+            self.thread.submit(warm)
+        else:
+            warm()
+
+    def _load(self):
         with self.lock:
             if self.model is None:
                 from faster_whisper import WhisperModel
                 self.short = short_window()
                 self.model = WhisperModel(self.model_dir, device='cpu', compute_type='int8', cpu_threads=self.threads)
+
+    def _call(self, pcm):
+        import numpy as np
+        self._load()
         samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
         with self.run_lock:
             WINDOW[0] = self.decide_frames if self.short else 3000
             try:
+                self.redo = False  # 30 초 창으로 다시 받아썼는지 (ignore 기록용)
                 text = self._transcribe(samples)
                 if WINDOW[0] < 3000 and doubtful(text, self.names):
                     WINDOW[0] = 3000
+                    self.redo = True
                     text = self._transcribe(samples)
                 return text
             finally:
@@ -401,7 +433,7 @@ class Speaker:
 
 class Runner:
     def __init__(self, io, flow, relay, actor, loop, *, replies=None, now=time.monotonic, timeout_s=20.0,
-                 local_minute=local_minute, ready_delay_s=0.0, speaker_thread=False):
+                 local_minute=local_minute, ready_delay_s=0.0, speaker_thread=False, defer_self=False):
         self.io, self.flow, self.relay, self.actor, self.loop = io, flow, relay, actor, loop
         self.replies = replies or sound.Replies()
         self.now, self.timeout_s = now, timeout_s
@@ -415,6 +447,8 @@ class Runner:
         self.stop_tail = False  # 세대가 말 도중에 바뀜: 다음에 끝나는 말 (그 꼬리) 은 정지만
         self.stop_only_backlog = 0  # 아직 안 나온 경계 표시 수. 0 이 될 때까지 (마지막 경계까지) 쌓인 소리는 정지만 (Codex 7 · 8 차 P1)
         self.echo_until = 0.0  # 마이크 스레드 대답 직후: 그 메아리는 정지만 보고 깨운 창은 쓰지 않음 (Codex 8 차 P2)
+        self.defer_self = defer_self
+        self.deferred = None  # 로봇 자기 소리 구간 (speaking · echo 만): 맨 뒤로 미뤄 마이크가 조용할 때 정지만 본다 (마지막 하나)
         self.log = []  # (할 일, 결과) 시험 · 기록용. 글은 깨운 뒤 것만.
         self.cue_prev = None  # 알림 말: 앞 조각에서 본 로봇 상태 (Actor.cues)
         self.ready_next = 0.0  # 인사를 스피커가 안 받았으면 이 시각 뒤 다시 (READY_RETRY_S · 22:35 실기)
@@ -902,11 +936,11 @@ class Runner:
         command = result.get('command')
         # 알아들음 (팀장 12/03 12:45 「알아들었습니다, 앞으로 가겠습니다」): 명령을 받은 순간 줄에 넣고, 실행은 기다리지 않고 바로.
         # 소리는 따로 실 (attach) 이라 실행을 늦추지 않는다. 파일이 없으면 소리 없음 (삑으로 대신하지 않음).
-        acked = command in ACK and self.say(f'ack-{command}', 'ack', worker=True, chime=False)
+        # 받아들여 실행할 때만 (팀장 12/04 00:4x 「일어나」: 알아들음 말 뒤 정지 잠금 거절이 이어졌다). 막히면 까닭 말만.
         outcome = self._on_loop(self.actor.execute(result, mark=mark, server_ms=round((self.now() - t0) * 1000)))
         self.log.append(('command', outcome))
-        if acked and outcome == 'sent':  # 화면으로 보냄: 알아들음 말이 이미 했다 (동작 말은 그 동작이 시작될 때 따로)
-            return outcome
+        if command in ACK and outcome == 'sent' and self.say(f'ack-{command}', 'ack', worker=True, chime=False):
+            return outcome  # 화면으로 보냄: 알아들음 말로 (동작 말은 그 동작이 시작될 때 따로)
         # 대답 소리: <한 일>-<명령>.wav → <한 일>.wav → 묶음 소리 (sound.Replies)
         self.say(f'{outcome}-{command}', outcome, REPLY.get(outcome, 'error'), worker=True)
         return outcome
@@ -989,6 +1023,16 @@ class Runner:
         if self.flow.expired():
             self.log.append(('timeout', None))
         utterances = self.segmenter.feed(chunk)
+        if not utterances and self.deferred is not None and not self.segmenter.speaking and not self._waiting():
+            utterance, why = self.deferred
+            self.deferred = None
+            t0 = self.now()
+            heard = self._unlocked(self.flow.local, utterance)
+            said = stop_said(heard, self.flow.names, self.flow.threshold)
+            self._trace('stop' if said else 'stop_only_ignored', t0, why + ['deferred'])
+            if said:
+                self._stop_now(heard)
+            return
         tail = self.stop_tail and bool(utterances)
         if self.stop_tail and (utterances or not self.segmenter.speaking):
             self.stop_tail = False
@@ -997,6 +1041,11 @@ class Runner:
                 ('echo', self.now() < self.echo_until), ('speaking', self._speaking()), ('seg_busy', self.seg_busy),
                 ('busy', self._busy()), ('backlog', self.stop_only_backlog > 0), ('tail', tail and i == 0)) if on]
             self.seg_busy = busy
+            if why and set(why) <= SELF_SOUND and self.defer_self:
+                # 12/04 00:27 실기: 로봇 자기 소리 받아쓰기 (36 s) 가 다음 「헤이 풋홀드」 를 줄에서 막았다.
+                # 정지 말 검사는 버리지 않고 맨 뒤로: 새 말이 먼저, 마이크가 조용해지면 이 구간을 정지만 본다.
+                self.deferred = (utterance, why)
+                continue
             if why:
                 # 앞 명령이 서버를 기다리거나 움직이는 중: 마이크는 정지 말만 듣는다 (SF-02 · Codex P1). 다른 말은 버림.
                 t0 = self.now()
@@ -1012,7 +1061,7 @@ class Runner:
             kind, audio = self._unlocked(self.flow.step, utterance)
             self.wake_ms = round((self.now() - t0) * 1000)  # 로봇 안 받아쓰기 시간 (기록용)
             if kind != 'wake':
-                self._trace(kind, t0, ())
+                self._trace(kind, t0, (), self._miss() if kind == 'ignore' else None)
             if kind == 'wake':
                 log.warning('voice wake heard (%d ms)', self.wake_ms)  # 실기 확인용 한 줄 (말 글은 남기지 않음 · mai 22:36)
                 self.log.append(('wake', self.flow.last))
@@ -1039,11 +1088,26 @@ class Runner:
                 self.flow.until = self.now() + self.flow.listen_s if ok else None
             log.warning('voice wake ack played=%s window=%s', ok, self._window())
 
+    def _waiting(self):
+        """마이크 줄에 아직 안 본 소리가 있는가 (다음 부름일 수 있음). 모르면 없다고 본다."""
+        backlog = getattr(self.io, 'backlog_s', None)
+        try:
+            return callable(backlog) and backlog() > DEFER_IDLE_S
+        except Exception:
+            return False
+
     def _window(self):
         until = self.flow.until
         return 'closed' if until is None else 'ack' if until == float('inf') else f'{max(0., until - self.now()):.1f}s'
 
-    def _trace(self, kind, t0, why):
+    def _miss(self):
+        """ignore 까닭 한 덩어리 (글 없음): len=<글자 수> near=<이름 비슷함> hey=<0|1> redo=<0|1|-> why=<empty|no_hey|far>."""
+        m = getattr(self.flow, 'miss', None) or {}
+        redo = getattr(getattr(self.flow, 'local', None), 'redo', None)
+        return (f"len={m.get('len', '-')} near={m.get('near', '-')} hey={int(bool(m.get('hey')))} "
+                f"redo={'-' if redo is None else int(redo)} why={m.get('why', '-')}")
+
+    def _trace(self, kind, t0, why, miss=None):
         """말 하나마다 한 줄 (말 글은 남기지 않음 · mai 22:36): 받아쓰기 시간 · 쌓인 마이크 소리 · 정지만 까닭 · 깨운 창.
         Go2 X 12/03 21:19 팀장: 깨움 대답이 3 초 · 5~7 초 · 무반응으로 섞이는데 기록에 깨움 줄만 있어 까닭을 잴 수 없었다."""
         backlog = getattr(self.io, 'backlog_s', None)
@@ -1053,6 +1117,8 @@ class Runner:
             lag = '-'
         log.warning('voice utterance kind=%s stt_ms=%d backlog_s=%s stop_only=%s window=%s',
                     kind, round((self.now() - t0) * 1000), lag, ','.join(why) or '-', self._window())
+        if miss:
+            log.warning('voice ignore %s', miss)
 
     def _stop_now(self, heard):
         outcome = self._on_loop(self.actor.execute({'transcript': heard, 'command': 'stop'}))  # 정지가 먼저, 소리는 그 뒤
@@ -1205,6 +1271,12 @@ class ServerSTT:
         return result
 
 
+def clock(env):
+    """실기에서 voice 줄에 시각을 붙인다 (FOOTHOLD_VOICE_LOG_CLOCK=0 이면 끔). 두 번 불러도 하나만."""
+    if env.get('FOOTHOLD_VOICE_LOG_CLOCK', '1') != '0' and not any(isinstance(f, _Clock) for f in log.filters):
+        log.addFilter(_Clock())
+
+
 def attach(hub, env, *, token, ws_url, loop=None, actor=None):
     """FOOTHOLD_VOICE_NAME 이 있으면 음성 스레드를 띄우고 Runner 를 돌려준다. 없으면 None.
     actor: 설치 길 (setup runtime) 은 SessionActor (Hub 없음 · 서버가 조종권 주인). 없으면 Hub 의 Actor."""
@@ -1227,6 +1299,8 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None):
             # 빈 값이면 묶지 않음. 마이크 실 (FOOTHOLD_VOICE_CPUS) 은 그대로.
             local.thread = SttThread(env.get('FOOTHOLD_VOICE_STT_CPUS', cores.cpu_list(cores.STT)),
                                      env.get('FOOTHOLD_VOICE_STT_NICE', STT_NICE))
+            if env.get('FOOTHOLD_VOICE_PRELOAD', '1') != '0' and hasattr(local, 'preload'):
+                local.preload()  # 첫 부름이 모델 올리기를 기다리지 않게 (끄기: FOOTHOLD_VOICE_PRELOAD=0)
         except (ImportError, FileNotFoundError):
             if mode == 'local':
                 raise
@@ -1249,12 +1323,13 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None):
     runner = Runner(make_io(env, report), Flow(local, names, now=time.monotonic,
                                                threshold=float(env.get('FOOTHOLD_VOICE_THRESHOLD', '0.75'))),
                     relay, actor, loop, replies=sound.Replies(folder), ready_delay_s=READY_BOOT_DELAY_S,
-                    speaker_thread=True)
+                    speaker_thread=True, defer_self=env.get('FOOTHOLD_VOICE_DEFER_SELF', '1') != '0')
     cpus, nice = env.get('FOOTHOLD_VOICE_CPUS'), env.get('FOOTHOLD_VOICE_NICE')
 
     def run():
         pin(cpus, nice)  # 받아쓰기 · 말 자르기 스레드만 (명령 스레드는 여기서 생겨 같은 묶음을 물려받음)
         runner.run()
+    clock(env)
     threading.Thread(target=run, name='fh-voice', daemon=True).start()
     log.warning('voice listening for %d name(s) via %s', len(names), env.get('FOOTHOLD_VOICE_IO', 'go2'))  # 켜짐 기록에 남게
     return runner

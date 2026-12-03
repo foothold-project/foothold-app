@@ -158,12 +158,12 @@ def test_command_starts_without_waiting_for_the_acknowledgement(tmp_path):
     r.close()
 
 
-def test_posture_command_says_only_understood_and_refusal_follows(tmp_path):
+def test_refused_posture_command_says_only_the_reason(tmp_path):
     r, io, actor = rig(tmp_path, ['ack', 'no_lease'],
                        relay=lambda wav: {'command': 'sit', 'transcript': '앉아', 'outcome': 'no_lease'})
     io.gate.set()
     assert r.handle(b'\0\0') == 'no_lease'
-    wait_for(lambda: io.played == ['ack', 'no_lease'])  # 「알아들었습니다.」 뒤 까닭 (앉기 말은 동작이 시작될 때 따로)
+    wait_for(lambda: io.played == ['no_lease'])  # 받아들여지지 않음: 알아들음 말 없이 까닭만 (팀장 12/04 「일어나」)
     r.close()
 
 

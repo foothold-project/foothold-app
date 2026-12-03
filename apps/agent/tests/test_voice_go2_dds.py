@@ -53,12 +53,30 @@ def test_hub_default_waits_past_measured_playback_delay():
 
 
 def test_hub_upload_failure_still_exits_megaphone():
-    # 3104 (RPC 시간 초과) 는 세 번까지 다시 (조정 12/03 18:28). 시도마다 EXIT
+    # 올리기 3104 는 다시 하지 않는다 (본체가 받았을 수 있음 · Codex 12/04 00:57 반려 2). EXIT 는 늘
     client, slept = FakeClient({4003: 3104}), []
     with pytest.raises(ConnectionError):
         Hub(client, sleep=slept.append).play(pcm_of(0.5))
-    assert [a for a, _ in client.sent] == [4001, 4003, 4002] * 3
-    assert slept == [0.5, 1.0]
+    assert [a for a, _ in client.sent] == [4001, 4003, 4002]
+    assert slept == []
+
+
+def test_hub_upload_applied_but_reply_lost_is_not_uploaded_again():
+    # Codex 12/04 00:57 재현: 한 블록 올리기는 본체에 적용되고 응답만 3104 (5 s 시간 초과). 다시 ENTER · 올리기를 하면
+    # 같은 소리가 두 번 날 수 있다. 본체가 받은 전체 올리기는 한 번이어야 한다.
+    class LostReply(FakeClient):
+        applied = 0
+
+        def _Call(self, api, parameter):
+            self.sent.append((api, json.loads(parameter)))
+            if api == 4003:
+                self.applied += 1   # 본체에는 들어감
+                return 3104, ''     # 응답만 잃음
+            return 0, ''
+    client, slept = LostReply(), []
+    with pytest.raises(ConnectionError):
+        Hub(client, sleep=slept.append).play(pcm_of(0.2))
+    assert client.applied == 1 and [a for a, _ in client.sent].count(4001) == 1 and slept == []
 
 
 class FlakyClient(FakeClient):
@@ -477,3 +495,24 @@ def test_backlog_counts_the_audio_in_the_queue_not_chunks():
     assert dds.q.full() and dds.backlog_s() == pytest.approx(9.98)
     dds.flush()
     assert dds.backlog_s() == 0
+
+
+def test_hub_enter_uses_a_short_timeout_then_restores_the_call_timeout():
+    # 12/04 00:27 실기: ENTER 가 RPC 한도 (5 s) 를 다 기다려 3104 로 「네」 가 약 10 s 늦음. ENTER 만 짧게, 올리기는 원래 한도
+    seen = []
+
+    class TimedClient(FakeClient):
+        timeout = go2_dds.CALL_TIMEOUT_S
+
+        def SetTimeout(self, value):
+            self.timeout = value
+
+        def _Call(self, api, parameter):
+            seen.append((api, self.timeout))
+            return super()._Call(api, parameter)
+    client = TimedClient()
+    Hub(client, sleep=lambda s: None, enter_timeout_s=1.5).play(pcm_of(0.2))
+    names = {api: t for api, t in seen}
+    enter = [t for api, t in seen if api == go2_dds.ENTER]
+    assert enter == [1.5] and client.timeout == go2_dds.CALL_TIMEOUT_S
+    assert all(t == go2_dds.CALL_TIMEOUT_S for api, t in seen if api != go2_dds.ENTER), names

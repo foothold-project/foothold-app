@@ -97,6 +97,23 @@ def match(text, names, threshold=0.75, greeting=False):
     return best
 
 
+def near(text, names):
+    """깨움이 안 됐을 때 기록용 (글은 남기지 않음): 들린 글 앞부분 (「헤이」 비슷한 말을 뗀 뒤) 과 이름의 자모 비슷함 최고값과
+    「헤이」 비슷한 말이 앞에 들렸는지. 판정에는 쓰지 않는다."""
+    f = flat(text)
+    hey = next((h for h in HEY if f.startswith(h)), '')
+    best = 0.0
+    for name in names:
+        n = jamo(flat(name))
+        if not n:
+            continue
+        for skip in {0, len(hey)}:
+            rest = f[skip:]
+            for cut in range(1, min(len(rest), len(name) + 3) + 1):
+                best = max(best, SequenceMatcher(None, n, jamo(rest[:cut])).ratio())
+    return round(best, 2), bool(hey)
+
+
 def level_db(samples):
     if not samples:
         return -120.0
@@ -188,6 +205,7 @@ class Flow:
         self.listen_s, self.threshold = listen_s, threshold
         self.until = None
         self.last = None  # 마지막 판정 (기록용, 글은 깨운 경우에만)
+        self.miss = None  # 마지막 ignore 의 까닭 (길이 · 점수 · 헤이 · 이유, 글 없음)
 
     def expired(self):
         if self.until is not None and self.now() >= self.until:
@@ -211,6 +229,10 @@ class Flow:
         hit = match(heard, self.names, self.threshold, greeting=True)  # 깨움은 「헤이 <이름>」 이 들릴 때만
         self.last = None if hit is None else {'heard': heard, 'score': hit[0]}
         if hit is None:
+            # 버린 까닭 (기록용 · 글 없이 길이 · 점수만, 팀장 12/04 00:35 첫째 · 둘째 부름 ignore 를 재려고)
+            score, hey = near(heard, self.names)
+            why = 'empty' if not flat(heard) else 'no_hey' if score >= self.threshold and not hey else 'far'
+            self.miss = {'len': len(flat(heard)), 'near': score, 'hey': hey, 'why': why}
             return 'ignore', None
         if len(hit[1]) >= 2:  # 「헤이 풋홀드 앞으로」 한숨에: 같은 말을 명령으로
             return 'command', utterance

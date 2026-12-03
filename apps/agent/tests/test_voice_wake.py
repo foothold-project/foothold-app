@@ -1025,3 +1025,98 @@ def test_false_ack_keeps_cue_echo_on_speaker_thread(quick):
         r.speaker.close()
     assert [p for p, _ in ends] == ([b'wake', b'cue'] if quick else [b'cue'])
     assert abs(r.echo_until - (dict(ends)[b'cue'] + .6)) < 1e-9, '알림 보호가 지워졌다'
+
+
+def test_preload_warms_the_model_on_the_stt_thread_without_waiting():
+    # 12/03 23:47 팀장: 첫 부름에 한 번에. 시작 때 받아쓰기 실에서 모델을 올리고 무음을 한 번 받아써 둔다 (부른 실은 기다리지 않음)
+    from foothold_agent.voice import runner as R
+    gate, seen = threading.Event(), []
+    local = object.__new__(R.Local)
+    local.thread = R.SttThread()
+    local._call = lambda pcm: (gate.wait(5), seen.append((threading.current_thread().name, len(pcm))))
+    local.preload()
+    assert seen == []                      # 돌아온 뒤에도 아직 받아쓰는 중 (기다리지 않음)
+    gate.set()
+    assert local.thread.call(lambda: 'next') == 'next'   # 다음 말은 미리 올리기 뒤에 같은 실에서
+    assert seen == [('fh-voice-stt', 16000)]
+
+
+def test_robot_own_sound_is_checked_last_so_the_next_call_is_not_blocked():
+    # 12/04 00:27 실기: 「네」 를 내는 동안 들어온 자기 소리 받아쓰기 (36 s) 가 다음 「헤이 풋홀드」 를 줄에서 막음.
+    # 자기 소리 (echo · speaking 만) 구간은 맨 뒤로: 새 말이 먼저 받아써지고, 조용해지면 그 구간을 정지만 본다.
+    import asyncio
+    from types import SimpleNamespace
+    loop, clock, order = asyncio.new_event_loop(), [0.0], []
+    try:
+        def local(audio):
+            order.append(len(audio))
+            return '멈춰' if len(audio) == 1920 else '헤이 풋홀드'
+        flow = Flow(local, NAMES, now=lambda: clock[0])
+        io = SimpleNamespace(play=lambda pcm: None, close=lambda: None, chunks=lambda: iter([]))
+        stops = []
+        r = Runner(io, flow, lambda _: None, SimpleNamespace(execute=None), loop, now=lambda: clock[0], defer_self=True)
+        r._mark_now, r._watch = (lambda: (1,)), (lambda **kw: None)
+        r._stop_now = stops.append
+        r.replies = SimpleNamespace(pcm=lambda *a, **k: b'')
+        pending = [[b'\x01' * 1920], [b'\x02' * 3840], []]
+        r.segmenter = SimpleNamespace(speaking=False, feed=lambda _: pending.pop(0))
+        r.echo_until = 10.0          # 첫 구간은 로봇 메아리 동안 (자기 소리)
+        r.feed(b'a')
+        assert order == [] and r.deferred is not None
+        r.echo_until = 0.0
+        r.feed(b'a')                # 다음 부름: 먼저 받아써 깨움
+        assert order == [3840] and flow.until is not None
+        r.feed(b'a')                # 조용함: 미룬 구간을 정지만 본다 → 「멈춰」 는 그대로 정지
+        assert order == [3840, 1920] and stops == ['멈춰'] and r.deferred is None
+    finally:
+        loop.close()
+
+
+def test_ignore_reason_is_logged_without_the_text():
+    """팀장 12/04 00:35: 첫째 · 둘째 부름이 ignore 로 떨어졌는데 까닭을 알 수 없었다. 글 없이 길이 · 이름 점수 · 헤이 · 이유만."""
+    cases = {'': 'empty', '풋홀드': 'no_hey', '폿홀드 와봐': 'no_hey', '오늘 날씨 좋다': 'far', '헤이 바나나': 'far'}
+    for text, why in cases.items():
+        flow = Flow(lambda u, t=text: t, NAMES, now=lambda: 0.)
+        assert flow.step(b'x') == ('ignore', None), text
+        assert flow.miss['why'] == why, (text, flow.miss)
+        assert text == '' or text not in str(flow.miss)
+    flow = Flow(lambda u: '헤이 풋홀드', NAMES, now=lambda: 0.)
+    assert flow.step(b'x')[0] == 'wake'
+    assert flow.miss is None
+
+
+def test_ignore_line_has_length_score_and_second_pass_but_no_text(caplog):
+    import logging
+    import re
+    from types import SimpleNamespace
+    stt = SimpleNamespace(redo=True)
+    flow = Flow(lambda u: '풋홀드', NAMES, now=lambda: 0.)
+    flow.local = lambda u: (stt.__setattr__('redo', True), '풋홀드')[1]
+    flow.local.redo = True
+    r = Runner(SimpleNamespace(play=lambda pcm: None, close=lambda: None, chunks=lambda: iter(()), backlog_s=lambda: 0.4),
+               flow, lambda _: None, SimpleNamespace(execute=None), None, now=lambda: 0.)
+    assert flow.step(b'x') == ('ignore', None)
+    with caplog.at_level(logging.WARNING):
+        r._trace('ignore', 0., (), r._miss())
+    lines = [re.sub(r'^[\d:.]+ ', '', rec.getMessage()) for rec in caplog.records if 'voice ignore' in rec.getMessage()]
+    assert lines == ['voice ignore len=3 near=1.0 hey=0 redo=1 why=no_hey'], lines
+
+
+def test_voice_lines_carry_wall_clock_only_when_attached(caplog):
+    import logging
+    import re
+    from foothold_agent.voice import runner
+    log = logging.getLogger('foothold.voice')
+    saved = [f for f in log.filters if not isinstance(f, runner._Clock)]
+    log.filters[:] = saved
+    try:
+        runner.clock({'FOOTHOLD_VOICE_LOG_CLOCK': '0'})
+        assert not any(isinstance(f, runner._Clock) for f in log.filters)
+        runner.clock({})
+        runner.clock({})   # 두 번 불러도 하나
+        assert sum(isinstance(f, runner._Clock) for f in log.filters) == 1
+        with caplog.at_level(logging.WARNING):
+            log.warning('voice wake heard (%d ms)', 3100)
+        assert re.fullmatch(r'\d\d:\d\d:\d\d\.\d{3} voice wake heard \(3100 ms\)', caplog.records[-1].getMessage())
+    finally:
+        log.filters[:] = saved
