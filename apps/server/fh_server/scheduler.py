@@ -129,15 +129,21 @@ def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=No
             if robot.simulation is True and robot.shift_crew is not None and user_holds is not None and user_holds(str(robot.id)):
                 # 사람 조종권 로봇의 충전은 이미 OFF 다 (realtime.manual_charge_off). 남은 충전 칸은 판정과 같은 트랜잭션에서
                 # 끝낸다 (12/03 7 차 반려 1: 틱 앞 정리와 claim 사이에 조종권을 받으면 순찰이 SKIPPED / CHARGING 이 됐다).
-                # 잠긴 충전 칸 (일정 PATCH 중) 은 기다리지 않는다: 남으면 아래에서 그대로 충전으로 본다.
-                for charge in db.scalars(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id,
-                        ScheduleSlot.robot_id == robot.id, ScheduleSlot.kind == 'BATTERY_SWAP',
-                        ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at).with_for_update(skip_locked=True)):
+                # 잠긴 충전 칸 (충전 끝내기 · 일정 PATCH 가 커밋 전) 은 기다리지 않는다. 그 칸이 있으면 이 순찰은 확정하지
+                # 않고 다음 틱에 다시 본다 (12/03 8 차 반려: 커밋 전 종료를 옛 값으로 읽어 SKIPPED / CHARGING 이 됐다).
+                live = (ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == robot.id,
+                        ScheduleSlot.kind == 'BATTERY_SWAP', ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at)
+                every = set(db.scalars(select(ScheduleSlot.id).where(*live)))
+                locked = db.scalars(select(ScheduleSlot).where(*live).with_for_update(skip_locked=True)).all()
+                for charge in locked:
                     if charge.start_at >= at:
                         db.delete(charge)
                     else:
                         charge.end_at = at
                 db.flush()
+                if every - {c.id for c in locked}:
+                    row.run_at = row.run_id = row.run_state = None  # 미룸: 아직 확정하지 않은 칸 그대로
+                    continue
             if robot.simulation is True and robot.shift_crew is not None and db.scalar(select(ScheduleSlot.id).where(
                     ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == robot.id, ScheduleSlot.kind == 'BATTERY_SWAP',
                     ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at).limit(1)) is not None:

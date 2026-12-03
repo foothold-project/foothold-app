@@ -595,7 +595,10 @@ def rollback(args):
     done['unmarked'] = 0
     for sid in ledger.get('marked', []) + ledger.get('mark_pending', []):   # 제자리에서 근무조로 고친 칸은 표지만 되돌린다 (응답 잃은 것 포함)
         body = dict(duty=False, **({'undo': ledger['mark_requests'][sid]} if sid in ledger.get('mark_requests', {}) else {}))
-        done['unmarked'] += gone(lambda: api.call('POST', f'/api/v1/schedule/duty-slots/{sid}/duty', body, write=True))
+        res = {}
+        ok = gone(lambda: res.update(out=api.call('POST', f'/api/v1/schedule/duty-slots/{sid}/duty', body, write=True)))
+        # 실제로 바꾼 것만 센다: 다른 관리자의 표지를 두면 서버가 changed false (8 차 지적)
+        done['unmarked'] += bool(ok and (res.get('out') or {}).get('changed', True))
     for aid in ledger['assignments']:
         done['assignments'] += gone(lambda: api.call('DELETE', f'/api/v1/assignments/{aid}', write=True))
     for c in reversed(ledger.get('crews', [])):
