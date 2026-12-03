@@ -278,6 +278,8 @@ export const api = {
   terrain: (id: string, cancel?: AbortSignal) => call<Terrain>('GET', `/terrains/${encodeURIComponent(id)}`, undefined, { cancel }),
   saveTerrain: (p: TerrainWrite, cancel?: AbortSignal) => call<Terrain>('PUT', `/terrains/${encodeURIComponent(p.spec.id)}`, p, { cancel, ms: MAP_WRITE_MS }),
   deleteTerrain: (id: string, cancel?: AbortSignal) => call<void>('DELETE', `/terrains/${encodeURIComponent(id)}`, undefined, { cancel }),
+  /** 만든 지형으로 시뮬 서버 로봇 한 대 (공개 모의 실행 · fix-1207/unit4-sim-terrain 서버 계약). 뒤는 /simulation/robots 길 그대로 */
+  simTerrain: (id: string, cancel?: AbortSignal) => call<SimRobot>('POST', `/terrains/${encodeURIComponent(id)}/simulate`, { auto_name: true }, { cancel, ms: SIM_WRITE_MS }),
   restoreTerrain: (id: string, cancel?: AbortSignal) => call<Terrain>('POST', `/terrains/${encodeURIComponent(id)}/restore`, undefined, { cancel }),
   sites: (cancel?: AbortSignal) => call<SiteTree>('GET', '/sites', undefined, { cancel, ms: MAP_READ_MS }),
   createSite: (name: string, purpose: 'SIM' | 'REAL', cancel?: AbortSignal) => call<MapSite>('POST', '/sites', { name, purpose }, { cancel }),   // purpose = 지도 탭 REAL·시뮬 탭 SIM(SIM-REAL-SPLIT)

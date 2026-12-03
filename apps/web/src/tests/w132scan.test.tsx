@@ -453,14 +453,13 @@ describe('W132 지도 없는 층 = 그 층 스캔 세션 상태 (팀장 03:2x ·
     expect($('[data-floor-scan]')).toBeNull();   // 그 지도를 보임(층 상태 칸 없음)
     expect($('[data-map-side]')).toBeTruthy();
   });
-  it('아무것도 없음: 「스캔 시작」 하나 + 파일 올리기 보조 · 빈 상태 글 없음', async () => {
+  it('아무것도 없음: 스캔 화면 뒤로 = 지도 탭 고르기 화면(팀장 12/07 9 · img19 「5 층 · 6 층 칸 + 가운데 스캔 시작」 화면으로 가지 않음)', async () => {
     noMap(() => null);
     await openFloor();
-    expect($('[data-floor-scan]')!.dataset.floorScan).toBe('none');
-    expect([...box.querySelectorAll('[data-floor-scan] .btnp')].map((x) => x.textContent)).toEqual(['스캔 시작']);
+    expect($('[data-floor-scan]')).toBeNull();
+    expect($('[data-u7="u7_6_scan"]')).toBeNull();
+    expect($('[data-u7="u7_1_pick"]')).toBeTruthy();
     clean();
-    await click($('[data-floor-scan-act="scan"]'));
-    expect(dlg()).toBeTruthy();
   });
 });
 

@@ -206,7 +206,7 @@ describe('지도 만들기 — 진행', () => {
     expect(btn('스캔 시작', dlg())).toBeTruthy();   // 2층에서는 1층 저장을 알리지 않는다
     expect(box.textContent).not.toContain('로봇으로 만든 지도와 시뮬 지형을 만들었습니다.');
     await click($('[data-u7-back]'));
-    await click($('[data-floor="f1"]'));
+    // 지도 없는 층 · 세션 없음 뒤로 = 고르기 화면(팀장 12/07 9) · 1층은 주소로 다시 엶
     await scanAddr(); await flush();   // 열자마자 이 층 SAVED 를 받아 완료 처리(창 닫힘)
     madeV3();
   });

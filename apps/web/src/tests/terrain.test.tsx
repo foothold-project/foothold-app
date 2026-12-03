@@ -9,6 +9,7 @@ import { ROBOTS, USERS, type Robot } from './fixtures';
 import './fakeWs';
 import { tabFromHash, tabsFor } from '../menu';
 import { SimPick } from '../simstart';
+import { simThere } from '../simwin';
 import { Terrain, keyOf, terrainUrl } from '../screens/terrain';
 import { buildTerrain, validateTerrain, type TerrainItem as Item, type TerrainSpec as Spec } from '../../../../mobile/sim/terrain/index.js';
 
@@ -17,6 +18,7 @@ let root: Root | null = null, box: HTMLDivElement;
 const render = (el: JSX.Element) => { box = document.createElement('div'); document.body.append(box); act(() => { root = createRoot(box); root.render(el); }); };
 const apiUser = (role: 'ORG_ADMIN' | 'OPERATOR'): Awaited<ReturnType<typeof api.me>> => ({ id: 'u-test', username: 'test', display_name: '시험', role, locked: false, robot_ids: [], created_at: '2026-11-09T00:00:00Z' });
 beforeEach(() => {
+  vi.spyOn(simThere, "ask").mockResolvedValue(true);   // 개발 판(/sim/ 있음) 이 기본 · 공개 길은 따로 시험
   localStorage.clear();
   vi.spyOn(api, 'terrains').mockReturnValue(new Promise(() => {}));
   vi.spyOn(api, 'me').mockReturnValue(new Promise(() => {}));
@@ -181,6 +183,19 @@ describe('지형 만들기 화면', () => {
     expect($<HTMLButtonElement>('[data-terrain-open]').disabled).toBe(true);
   });
 
+  it('공개 판(/sim/ 없음): 모의 실행 = 시뮬 서버 로봇을 이 지형으로 띄우고 그 로봇 조종으로 (죽은 시뮬 창 없음 · 팀장 12/07 3)', async () => {
+    vi.spyOn(simThere, 'ask').mockResolvedValue(false);
+    const start = vi.spyOn(api, 'simTerrain').mockResolvedValue({ robot_id: 'r-9' } as never);
+    render(<Terrain />);
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    const id = $<HTMLAnchorElement>('[data-terrain-open]').getAttribute('href')!.split('terrain=')[1];
+    const e = new MouseEvent('click', { bubbles: true, cancelable: true });
+    await act(async () => { $('[data-terrain-open]').dispatchEvent(e); await Promise.resolve(); await Promise.resolve(); });
+    expect(e.defaultPrevented).toBe(true);
+    expect(start).toHaveBeenCalledWith(id, expect.any(AbortSignal));
+    expect(location.hash).toBe('#/drive/r-9');
+    expect(document.querySelector('[data-sim-win]')).toBeNull();
+  });
   it('열기 주소·열 때 저장: 약속의 주소, 빈 지형도 누르는 순간 저장돼 시뮬이 읽을 수 있다', () => {
     render(<Terrain />);
     const id = () => $<HTMLAnchorElement>('[data-terrain-open]').getAttribute('href')!.split('terrain=')[1];
@@ -212,7 +227,7 @@ describe('지형 만들기 화면', () => {
     expect($('[aria-label="내 지형"] [data-terrain-new]')).toBeTruthy();
     type($<HTMLInputElement>('[data-terrain-name]'), '첫째');
     put('box', 1, 1);
-    expect($('[data-terrain-saved] .site').getAttribute('aria-pressed')).toBe('true');
+    expect($('[data-terrain-saved] .tr-open').getAttribute('aria-pressed')).toBe('true');
     click('[data-terrain-start="stairs"]');
     expect($('[data-terrain-item="0"]').dataset.kind).toBe('stairs');
     expect($<HTMLAnchorElement>('[data-terrain-back]').getAttribute('href')).toBe('#/map');
@@ -230,7 +245,7 @@ describe('지형 만들기 화면', () => {
     act(() => root!.unmount());
     render(<Terrain />);
     expect($<HTMLInputElement>('[data-terrain-name]').value).toBe('둘째');
-    act(() => { $(`[data-terrain-saved="${first}"] .site`).click(); });
+    act(() => { $(`[data-terrain-saved="${first}"] .tr-open`).click(); });
     expect($<HTMLInputElement>('[data-terrain-name]').value).toBe('첫째');
     expect($('[data-terrain-item="0"]')).toBeTruthy();
 
@@ -249,7 +264,7 @@ describe('지형 만들기 화면', () => {
     expect($<HTMLInputElement>('[data-terrain-name]').value).toBe('새 지형');
     expect($('[data-terrain-saved="bad"]').textContent).toMatch('읽을 수 없는');
     expect($('[data-terrain-saved="old"]').textContent).toMatch('읽을 수 없는');
-    expect($<HTMLButtonElement>('[data-terrain-saved="bad"] .site').disabled).toBe(true);
+    expect($<HTMLButtonElement>('[data-terrain-saved="bad"] .tr-open').disabled).toBe(true);
     act(() => { $('[data-terrain-saved="bad"] [data-terrain-wipe]').click(); });
     click('[data-terrain-wipe-yes]');
     expect(localStorage.getItem('fh.customTerrain.bad')).toBeNull();
@@ -340,7 +355,7 @@ describe('조직 지형 저장', () => {
     vi.mocked(api.terrains).mockResolvedValue([t]);
     const read = vi.spyOn(api, 'terrain').mockResolvedValue(t);
     render(<Terrain />); await settle();
-    await act(async () => { $('[data-terrain-server] .site').click(); });
+    await act(async () => { $('[data-terrain-server] .tr-open').click(); });
     expect(read).toHaveBeenCalledWith(t.spec.id, expect.any(AbortSignal));
     expect(JSON.parse(localStorage.getItem(keyOf(t.spec.id))!)).toEqual(t.spec);
     expect($('[data-terrain-open]').getAttribute('href')).toBe(terrainUrl(t.spec.id));
@@ -421,14 +436,14 @@ describe('조직 지형 저장', () => {
     if (selected) localStorage.setItem('fh.customTerrainLast', spec.id);
     vi.mocked(api.terrains).mockResolvedValue([remote]); vi.spyOn(api, 'terrain').mockResolvedValue(remote);
     render(<Terrain />); await settle();
-    await act(async () => { $('[data-terrain-server] .site').click(); });
+    await act(async () => { $('[data-terrain-server] .tr-open').click(); });
     expect($('[data-terrain-replace]').textContent).toContain('덮어쓸까요');
     expect(stored().name).toBe('내 수정');
     click('[data-terrain-replace-no]');
     expect($('[data-terrain-replace]')).toBeNull();
     expect(stored().name).toBe('내 수정');
     expect(localStorage.getItem(`${keyOf(spec.id)}:base`)).toBe('1');
-    await act(async () => { $('[data-terrain-server] .site').click(); });
+    await act(async () => { $('[data-terrain-server] .tr-open').click(); });
     click('[data-terrain-replace-yes]');
     expect(stored().name).toBe('서버 이름');
     expect(localStorage.getItem(`${keyOf(spec.id)}:base`)).toBe('2');
@@ -462,12 +477,12 @@ describe('조직 지형 저장', () => {
     const remove = vi.spyOn(api, 'deleteTerrain').mockResolvedValue();
     const restore = vi.spyOn(api, 'restoreTerrain').mockResolvedValue(t);
     render(<Terrain />); await settle();
-    click('[data-terrain-server] .u7-link');
+    click('[data-terrain-server] [aria-label$="휴지통으로"]');   // 12/07 아이콘 단추(밑줄 글 링크 없앰)
     expect(remove).not.toHaveBeenCalled();
     await act(async () => { const b = [...box.querySelectorAll<HTMLButtonElement>('[data-terrain-server] button')].find((x) => x.textContent === '옮기기')!; b.click(); });
     expect(remove).toHaveBeenCalledWith(t.spec.id, expect.any(AbortSignal));
-    expect($('[data-terrain-server]').textContent).toContain('되돌리기');
-    await act(async () => { $('[data-terrain-server] .u7-link').click(); });
+    expect($('[data-terrain-server] [aria-label$="되돌리기"]')).toBeTruthy();
+    await act(async () => { $('[data-terrain-server] [aria-label$="되돌리기"]').click(); });
     expect(restore).toHaveBeenCalled();
     expect($('[data-terrain-server]').textContent).toContain('서버 저장본');
   });

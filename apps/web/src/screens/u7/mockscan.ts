@@ -76,8 +76,9 @@ export class CovGrid {
   }
 }
 
-/** 지도판 그림 → 칸마다 밝기(빨강 값 · 254 이상 = 빈 칸 · WALL_PX 아래 = 벽). 못 읽으면 null */
-export const FREE_PX = 250, WALL_PX = 102;
+/** 지도판 그림 → 칸마다 밝기(r · g · b 평균 · 투명 = 0). 빈 칸 = FREE_PX 이상(ROS map_server 기본 free_thresh 0.196 → (255 - v) / 255 < 0.196 ⇔ v ≥ 206 ·
+ *  모름 205 는 빠짐) · 벽 = WALL_PX 아래. 254 만 빈 칸으로 보면 회색으로 칠한 지도판(큰 공장 1층 · 빈 바닥 210 ~ 243)은 바닥이 거의 없어 덮인 면적이 0 % 로 남았다(mai 14:16). 못 읽으면 null */
+export const FREE_PX = 206, WALL_PX = 102;
 export function mapPixels(url: string, w: number, h: number) {
   return new Promise<Uint8Array | null>((done) => {
     const img = new Image();
@@ -88,7 +89,7 @@ export function mapPixels(url: string, w: number, h: number) {
         const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
         const g = cv.getContext('2d', { willReadFrequently: true })!; g.drawImage(img, 0, 0);
         const d = g.getImageData(0, 0, w, h).data, out = new Uint8Array(w * h);
-        for (let i = 0; i < out.length; i++) out[i] = d[i * 4 + 3] > 127 ? d[i * 4] : 0;
+        for (let i = 0; i < out.length; i++) out[i] = d[i * 4 + 3] > 127 ? Math.round((d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3) : 0;
         done(out);
       } catch { done(null); }
     };
@@ -146,6 +147,14 @@ export async function keepCandidate(c: Candidate) {
   const d = await db();
   await new Promise<void>((ok, no) => { const t = d.transaction(STORE, 'readwrite'); t.objectStore(STORE).put(c); t.oncomplete = () => ok(); t.onerror = () => no(t.error); });
   d.close();
+}
+
+/** 모의 스캔 머리 배터리 = 시뮬 로봇 실시간 상태의 soc(서버가 simmgr 값을 그대로 넘김). 값이 없거나 BAT_FRESH_S 초 넘게 묵은 값이면 null = 회색 「배터리 -」(0 % 를 지어 보이지 않음 · mai 14:16) */
+export const BAT_FRESH_S = 120;
+export function simBattery(b: { soc: number | null; updated_at?: string | null } | null | undefined, now = Date.now()): number | null {
+  if (b?.soc == null || !Number.isFinite(b.soc)) return null;
+  const at = b.updated_at ? Date.parse(b.updated_at) : NaN;
+  return Number.isFinite(at) && now - at <= BAT_FRESH_S * 1000 ? b.soc : null;
 }
 
 export type MockPhase = 'idle' | 'run' | 'paused' | 'done';
