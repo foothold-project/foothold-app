@@ -3,12 +3,13 @@
 // 상태 한 줄을 돌려준다. 안전 계약 (조종권 · 잠금) 은 없다: 서버 DB 에 지난 기록을 쌓는 오프라인 도구 전용이며 로봇 · 서버와 말하지 않는다.
 //   stdin  {"t":"step","v":[vx,vy,wz],"n":1..500}   n 정책 걸음 (POLICY_DT 0.02 s) 동안 같은 명령
 //          {"t":"fault","kind":"cooling"|"cell","value":...}  예행 고장 (vitals.fault), 걸음 없이 상태 한 줄
+//          {"t":"gait","policy":"start"|"ame2"}       걷기 정책 바꾸기 (child.mjs switchPolicy 와 같게 몸을 그대로 옮김), 상태 한 줄
 //          {"t":"end"}                               끝
 //   stdout {"sim_t","x","y","z","yaw","wxyz","upright","fallen","battery_soc","joint_q","joint_temp_max_c"}
 // 잘못된 줄은 오류 한 줄 (stderr) 뒤 종료 코드 2. 명령 범위는 child.mjs 와 같다.
 import { parseArgs } from 'node:util';
 import { createInterface } from 'node:readline';
-import { loadWorld } from './world.mjs';
+import { carryBody, loadWorld } from './world.mjs';
 import { AMBIENT_C, createVitals, individualThermal, sdkOrder } from './vitals.mjs';
 
 const LIMIT = [1.5, 1.0, 2.0], MAX_STEPS = 500;
@@ -26,9 +27,11 @@ const { ambientC, heatScale } = a['robot-id'] ? individualThermal(a['robot-id'])
 
 const floorZ = a['floor-z'] === undefined ? null : Number(a['floor-z']);
 if (floorZ !== null && !Number.isFinite(floorZ)) throw new Error('--floor-z must be finite');
-const world = await loadWorld({ simSrc: process.env.FH_SIM_SRC, mapId: a.map, seed, spawnXyYaw: spawn,
-  spawnFloorZ: floorZ, resolveSpawnFloor: a['resolve-floor'] });
-const sim = world.sim, physStep = sim.physStep, physDt = sim.m.opt.timestep;
+const base = { simSrc: process.env.FH_SIM_SRC, mapId: a.map, seed, spawnXyYaw: spawn,
+  spawnFloorZ: floorZ, resolveSpawnFloor: a['resolve-floor'] };
+let world = await loadWorld(base);
+let sim = world.sim, tBase = 0;
+const worlds = { start: world }, physDt = sim.m.opt.timestep;
 const hotStart = a['hot-joint-start'] === undefined ? null : Number(a['hot-joint-start']);
 const tipAt = a['tip-at'] === undefined ? Infinity : Number(a['tip-at']);
 if (!(tipAt > 0)) throw new Error('--tip-at must be positive');
@@ -36,18 +39,20 @@ if (!(tipAt > 0)) throw new Error('--tip-at must be positive');
 const vitals = createVitals({ socStart, ambientC, heatScale,
   jointStartC: hotStart === null ? null : [...Array(9).fill(null), hotStart, null, null] });
 let tipped = false;
-sim.physStep = () => { physStep(); vitals.add(Array.from(sim.d.qfrc_actuator.subarray(6, 18)), Array.from(sim.d.qvel.subarray(6, 18)), physDt); };
+const wire = (s) => { const physStep = s.physStep;
+  s.physStep = () => { physStep(); vitals.add(Array.from(s.d.qfrc_actuator.subarray(6, 18)), Array.from(s.d.qvel.subarray(6, 18)), physDt); }; };
+wire(sim);
 
 const r4 = (v) => +v.toFixed(4);
 function state() {
   const q = sim.d.qpos, up = world.upright();
-  return { sim_t: r4(sim.t), x: r4(q[0]), y: r4(q[1]), z: r4(q[2]),
+  return { sim_t: r4(tBase + sim.t), policy: world.kind, x: r4(q[0]), y: r4(q[1]), z: r4(q[2]),
     yaw: r4(Math.atan2(2 * (q[3] * q[6] + q[4] * q[5]), 1 - 2 * (q[5] * q[5] + q[6] * q[6]))),
     wxyz: [q[3], q[4], q[5], q[6]].map(r4), upright: r4(up), fallen: up < 0.5,
     battery_soc: r4(vitals.soc()), joint_q: sdkOrder(q.subarray(7, 19)).map(r4),
     joint_temp_max_c: r4(Math.max(...vitals.jointTempsC())) };
 }
-const bad = (why) => { process.stderr.write(JSON.stringify({ error: 'bad_line', detail: why }) + '\n'); world.dispose(); process.exit(2); };
+const bad = (why) => { process.stderr.write(JSON.stringify({ error: 'bad_line', detail: why }) + '\n'); for (const w of Object.values(worlds)) w.dispose(); process.exit(2); };
 
 const lines = createInterface({ input: process.stdin });
 process.stdout.write(JSON.stringify(state()) + '\n');
@@ -60,12 +65,20 @@ for await (const line of lines) {
     process.stdout.write(JSON.stringify(state()) + '\n');
     continue;
   }
+  if (m?.t === 'gait') {  // 걷기 정책 바꾸기: 정책별 월드를 처음 쓸 때 불러오고, 몸 (관절 · 자세 · 속도) 을 그대로 옮긴다
+    if (m.policy !== 'start' && m.policy !== 'ame2') bad('gait policy');
+    if (!worlds[m.policy]) { try { worlds[m.policy] = await loadWorld({ ...base, policy: m.policy }); wire(worlds[m.policy].sim); } catch (e) { bad(String(e.message).slice(0, 80)); } }
+    const next = worlds[m.policy];
+    if (next !== world) { sim.cancelPolicyStep(); carryBody(next.mj, sim, next.sim); tBase += sim.t - next.sim.t; world = next; sim = next.sim; }
+    process.stdout.write(JSON.stringify(state()) + '\n');
+    continue;
+  }
   const ok = m?.t === 'step' && Array.isArray(m.v) && m.v.length === 3
     && m.v.every((x, i) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= LIMIT[i])
     && Number.isInteger(m.n) && m.n >= 1 && m.n <= MAX_STEPS;
   if (!ok) bad(String(line).slice(0, 80));
-  sim.cmd = m.v.slice();
   for (let k = 0; k < m.n; k++) {
+    sim.cmd = world.command(m.v); // START: 몸통 속도 그대로 · AME-2: 정책 걸음마다 가까운 목표 (world.mjs)
     if (!tipped && sim.t >= tipAt) {
       sim.d.qvel[2] += 1.8;
       sim.d.qvel[3] += 32;
@@ -77,5 +90,5 @@ for await (const line of lines) {
 }
 // stdin 이 열린 채 {"t":"end"} 만 와도 끝낸다 (readline 이 stdin 을 붙잡아 두지 않게)
 lines.close();
-world.dispose();
+for (const w of Object.values(worlds)) w.dispose();
 process.exit(0);

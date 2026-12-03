@@ -57,3 +57,21 @@ test('예행 고장 줄 (fault): 걸음 없이 상태 한 줄, 셀 이상은 SoC
   c.send({ t: 'fault', kind: 'cooling', value: 'hot' });
   assert.equal(await c.exited, 2);
 });
+
+test('gait 줄: 몸을 그대로 옮겨 ame2 로 걷고 시뮬 시각은 이어진다', { skip, timeout: 180000 }, async () => {
+  const c = start(['--map', 'factory-site', '--seed', '3', '--spawn', '350,-260,0', '--battery-start', '50']);
+  let s = await c.next();
+  for (let i = 0; i < 2; i++) { c.send({ t: 'step', v: [0, 0, 0], n: 50 }); s = await c.next(); }
+  c.send({ t: 'gait', policy: 'ame2' });
+  const swapped = await c.next();
+  assert.equal(swapped.policy, 'ame2');
+  assert.ok(Math.abs(swapped.sim_t - s.sim_t) < 1e-6 && Math.abs(swapped.x - s.x) < 1e-3, '몸 · 시각 그대로');
+  for (let i = 0; i < 4; i++) { c.send({ t: 'step', v: [0.5, 0, 0], n: 50 }); s = await c.next(); }
+  assert.ok(Math.abs(s.sim_t - swapped.sim_t - 4) < 1e-6, `sim_t ${s.sim_t}`);
+  assert.equal(s.fallen, false);
+  assert.ok(s.x - swapped.x > 0.3, `ame2 로 앞으로 ${s.x - swapped.x} m`);
+  c.send({ t: 'gait', policy: 'start' });
+  assert.equal((await c.next()).policy, 'start');
+  c.send({ t: 'end' });
+  assert.equal(await c.exited, 0);
+});

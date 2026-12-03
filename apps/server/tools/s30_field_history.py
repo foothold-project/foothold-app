@@ -46,7 +46,7 @@ from sqlalchemy.orm import sessionmaker
 from apps.contracts import models as C
 from apps.server.fh_server import sim_history as H
 from apps.server.fh_server.event_messages import plain, render
-from apps.server.fh_server.models import (Assignment, Event, Organization, Robot, Run, RunReport,
+from apps.server.fh_server.models import (Assignment, Event, Organization, Photo, Robot, Run, RunReport,
                                           RunStep, Scenario, ScheduleSlot, User)
 from apps.server.fh_server.sim_low_battery import RETURN_SOC
 from apps.server.tools import s30_dayframe as F
@@ -60,10 +60,25 @@ SCENARIOS = {'factory-yard': ('F-A ', 'F-D '), 'factory-inside': ('H-A ', 'H-D '
              'overseas-pipes': ('L-A ', 'L-C ')}
 LEFT_OUT = {'arena': '팀장 12/02 12:42: 장애물 경기장은 임무 배정 공간이 아니다'}
 RESPONSE_S = 30.           # operator's handover after SIM_JOINT_HOT (s)
-CONFIRM_S = 10.            # the owner's answer to an OPERATOR_CONFIRM request in the rehearsal (s, approved)
-# Steps measured here through the executor's own StepRunner on sim time. The rest stand where they are and are
-# finished by the writer (PHOTO render at the measured pose, lidar log, gait switch): listed as 'pending'.
+# Operator confirmation in the rehearsal (조정 12/03 14:17 · SCENARIO-MISSIONS-1202.md 혼잡 사건 표): at the incident
+# waypoint the confirmation is approved when the table's wait (45 · 60 · 90 s) ends; a held run (막힘이 계속되면) is not
+# approved: arrival kept, the rest handed to the next crew. Every other confirmation step: approved after CONFIRM_S.
+CONFIRM_S = 10.
+CONFIRM_RULE = dict(incident='approved when the incident wait (frame wait_s) ends; held runs are not approved '
+                             '(arrival kept, the rest handed over)', ordinary_s=CONFIRM_S)
+# Steps measured through the executor's own StepRunner on sim time. GAIT_SWITCH switches the lockstep policy,
+# SENSOR_LOG lidar records the sim lidar ring (mujoco_bridge/media.py Grid.scan) at the measured pose, PHOTO keeps
+# its measured pose and is rendered after the measurement (render_camera, the operators' view model).
 RUNNER_STEPS = {('WAIT', None), ('GAS_MEASURE', None), ('SENSOR_LOG', 'battery'), ('OPERATOR_CONFIRM', None)}
+GAITS = ('start', 'ame2')   # the policies lockstep walks (apps/simagent/world.mjs)
+_LIDAR = {}
+
+
+def lidar_grid(world):
+    from foothold_agent.mujoco_bridge.media import Grid
+    if world not in _LIDAR:
+        _LIDAR[world] = Grid(json.loads(world_file(world).read_text()))
+    return _LIDAR[world]
 HANDOVER_START_S = 5.      # the reserve's start after the return began (sim_low_battery claim · scheduler begin)
 SWAP_MIN, COOL_MIN = 30, 60
 NS = uuid5(H.NS, 's30-field')
@@ -261,19 +276,54 @@ def measure(spec, grid, thresholds):
                 return cut
         return None
 
-    def mission(idx, steps):
+    def mission(idx, steps, answer_at=None):
         """The waypoint's fixed mission steps, standing in MuJoCo: (outcome, [step records])."""
+        nonlocal st
         records = []
         for k, step in enumerate(steps):
             key = (step['action'], step['params'].get('device'))
             began = st['sim_t']
-            if key not in RUNNER_STEPS:
-                seconds = step['params'].get('seconds', 0) if step['action'] == 'SENSOR_LOG' else 0
-                outcome = stand(seconds) if seconds else None
-                records.append(dict(step_idx=k, action=step['action'], t=began, until=st['sim_t'], pending=True,
+            if step['action'] == 'PHOTO':
+                outcome = None
+                records.append(dict(step_idx=k, action='PHOTO', t=began, until=began, pending=True,
                                     pose=[st['x'], st['y'], st['yaw']], z=st['z']))
+            elif step['action'] == 'GAIT_SWITCH':
+                outcome, gait = None, step['params']['gait']
+                if gait in GAITS:
+                    st = sim.gait(gait)
+                    keep(st)
+                ok = gait in GAITS and st.get('policy') == gait
+                result = dict(step_idx=k, action='GAIT_SWITCH', source=None, status='SUCCEEDED' if ok else 'FAILED',
+                              failure_code=None if ok else 'ACTION_FAILED',
+                              failure_reason=None if ok else f'Gait switch to {gait} is not available in the sim',
+                              photo=None, **({'gait': gait} if ok else {}))
+                records.append(dict(step_idx=k, action='GAIT_SWITCH', t=began, until=st['sim_t'], result=result))
+                if not ok:
+                    return 'STEP_FAILED', records
+            elif key == ('SENSOR_LOG', 'lidar'):
+                # executor _record_tick: up to 60 frames inside the fixed seconds, one every max(.5 s, seconds/60)
+                seconds, grid_l = step['params']['seconds'], lidar_grid(world)
+                period, frames_l, following = max(.5, seconds / 60), [], began
+
+                def sample():
+                    nonlocal following
+                    if st['sim_t'] >= following and len(frames_l) < 60:
+                        points = grid_l.scan(st['x'], st['y'], st['yaw'])
+                        if points:
+                            frames_l.append(dict(sim_t=st['sim_t'], elapsed_s=round(min(st['sim_t'] - began, seconds), 3),
+                                                 count=len(points) // 12, points=base64.b64encode(points).decode()))
+                        following = st['sim_t'] + period
+                    return st['sim_t'] >= began + seconds - 1e-9
+                outcome = stand(until_done=sample)
+                records.append(dict(step_idx=k, action='SENSOR_LOG', device='lidar', t=began, until=st['sim_t'],
+                                    pending=True, lidar=frames_l))
+            elif key not in RUNNER_STEPS:
+                outcome = 'STEP_FAILED'
+                records.append(dict(step_idx=k, action=step['action'], t=began, until=began, result=dict(
+                    step_idx=k, action=step['action'], source=step['params'].get('camera', step['params'].get('device')),
+                    status='FAILED', failure_code='UNSUPPORTED', failure_reason='Action is not implemented', photo=None)))
             else:
-                runner, alerts_at = step_runner(spec, idx, k, step, lambda: st)
+                runner, alerts_at = step_runner(spec, idx, k, step, lambda: st, answer_at=answer_at)
                 outcome = stand(until_done=lambda: (runner.tick(), runner.done)[1])
                 result = runner.results[k] if len(runner.results) > k else None
                 records.append(dict(step_idx=k, action=step['action'], t=began, until=st['sim_t'],
@@ -303,7 +353,12 @@ def measure(spec, grid, thresholds):
                 flags['fault'] = True
                 faults.append(dict(kind=kind, value=value, idx=idx, t=st['sim_t'], soc=st['battery_soc'],
                                    temp_c=st['joint_temp_max_c']))
-            if idx in spec['waits']:
+            steps = plan['waypoints'][idx].get('mission_steps', [])
+            confirms = any(step['action'] == 'OPERATOR_CONFIRM' for step in steps)
+            answer_at = None
+            if idx in spec['waits'] and confirms and not (hold and hold['idx'] == idx):
+                answer_at = st['sim_t'] + spec['waits'][idx]  # the incident wait is the confirmation's wait
+            elif idx in spec['waits']:
                 began = st['sim_t']
                 outcome = stand(spec['waits'][idx])
                 waited.append(dict(idx=idx, t=began, until=st['sim_t']))
@@ -313,7 +368,10 @@ def measure(spec, grid, thresholds):
                 if outcome or (hold and hold['idx'] == idx):
                     cut = outcome or 'shift'
                     break
-            outcome, arrival['steps'] = mission(idx, plan['waypoints'][idx].get('mission_steps', []))
+            began = st['sim_t']
+            outcome, arrival['steps'] = mission(idx, steps, answer_at)
+            if answer_at is not None:
+                waited.append(dict(idx=idx, t=began, until=st['sim_t'], confirmed=True))
             if outcome in ('battery', 'heat', 'shift'):
                 cut = outcome
                 break
@@ -345,7 +403,7 @@ def measure(spec, grid, thresholds):
         sim.close()
     end['done'] = len(goals) if end['status'] == 'CANCELED' else spec['start_from'] + sum(1 for a in arrivals
                                                                                           if 'done_t' in a)
-    return dict(source=H.SOURCE, map=world, seed=spec['seed'], battery_start=spec['battery_start'],
+    return dict(source=H.SOURCE, map=world, seed=spec['seed'], executed=True, battery_start=spec['battery_start'],
         battery_end=st['battery_soc'], waypoints=arrivals, alerts=alerts, end=end, waits=waited, faults=faults,
         start_from=spec['start_from'], frames=dict(rate_hz=S.FRAME_HZ, items=frames),
         wall_s=round(time.monotonic() - started, 1),
@@ -355,7 +413,7 @@ def measure(spec, grid, thresholds):
                                                      if k in spec}))
 
 
-def step_runner(spec, idx, k, step, state):
+def step_runner(spec, idx, k, step, state, *, answer_at=None):
     """The executor's StepRunner for one fixed step, on sim time: WAIT, GAS_MEASURE (the same virtual source,
     seeded by run, waypoint and step), SENSOR_LOG battery (the measured charge), OPERATOR_CONFIRM (the owner
     approves after CONFIRM_S)."""
@@ -366,7 +424,7 @@ def step_runner(spec, idx, k, step, state):
 
     def poll(_run, confirmation):
         future = Future()
-        future.set_result(True if clock() >= asked[confirmation] + CONFIRM_S else None)
+        future.set_result(True if clock() >= (answer_at or asked[confirmation] + CONFIRM_S) else None)
         return future
 
     def request(step_idx, _prompt):
@@ -382,6 +440,78 @@ def step_runner(spec, idx, k, step, state):
                         gas_alert=lambda i, data: alerts.append(dict(data, t=clock(), step_idx=i)))
     runner.results = [None] * k
     return runner, alerts
+
+
+def view_scene(factory, org_id, robot_id, map_version_id, files_root):
+    """scene() for RenderCamera without the agent link: the same model the view-model endpoint serves
+    (runs.view_model: the factory board for the big-factory yard, else the shown map version's model)."""
+    from apps.server.fh_server.models import Floor, MapVersion
+    from apps.server.fh_server.runs import factory_site
+    from apps.server.fh_server.ui1_factory import WORLD as FACTORY_WORLD, registered_yards
+
+    def scene():
+        with factory() as db:
+            row = db.scalar(select(MapVersion).where(MapVersion.org_id == org_id, MapVersion.id == UUID(map_version_id)))
+            robot = db.get(Robot, UUID(robot_id))
+            pair = registered_yards(db, org_id) if robot.sim_world_id == FACTORY_WORLD else None
+            shown = pair[0] if pair is not None and pair[1].id == row.id else row
+            site = factory_site(shown)
+            if site is not None:
+                return site[1], Path(site[0]).read_bytes(), None, 'factory-site'
+            if shown.model_sha256 is None:
+                raise B.BatchError(f'{map_version_id}: the map version has no 3D model for the sim camera')
+            floor = db.scalar(select(Floor).where(Floor.org_id == org_id, Floor.id == shown.floor_id))
+            root = Path(files_root).resolve()
+            path = (root / shown.model_path).resolve()
+            if not path.is_relative_to(root):
+                raise B.BatchError('the map model is outside the file store')
+            return (shown.model_sha256.hex(), path.read_bytes(),
+                    None if floor is None or floor.floor_z is None else float(floor.floor_z), 'map-model')
+    return scene
+
+
+def render_photos(factory, org_id, files_root, specs, episodes, folder):
+    """Every PHOTO step of a finished waypoint, rendered at its measured pose by the agent's own sim camera
+    (render_camera.RenderCamera: the operators' view model, front-camera height, field of view, pitch).
+    JPEGs land in folder by sha256; the step gets photo={sha256, byte_length}."""
+    from foothold_agent.mujoco_bridge.render_camera import RENDERER, RenderCamera
+    renderer = Path(os.environ.get('FH_SIMCAM_RENDERER') or RENDERER)
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    index_path = folder / 'index.json'
+    index = json.loads(index_path.read_text()) if index_path.is_file() else {}
+    cameras, pose, shots = {}, [None], 0
+    try:
+        for spec, episode in zip(specs, episodes):
+            for arrival in episode['waypoints']:
+                if 'done_t' not in arrival:
+                    continue
+                for rec in arrival.get('steps', []):
+                    if rec['action'] != 'PHOTO':
+                        continue
+                    key = f"{spec['robot']}:{spec['plan']['map_version_id']}:" + ':'.join(f'{v:.4f}' for v in rec['pose'])
+                    if key in index and (folder / f"{index[key]['sha256']}.jpg").is_file():
+                        rec['photo'] = index[key]
+                        continue
+                    scene_key = (spec['robot'], spec['plan']['map_version_id'])
+                    if scene_key not in cameras:
+                        cameras[scene_key] = RenderCamera(lambda: pose[0], view_scene(
+                            factory, org_id, spec['robot'], spec['plan']['map_version_id'], files_root), renderer=renderer)
+                        if not cameras[scene_key].ready:
+                            raise B.BatchError('the sim camera renderer (Chrome · simcam render.js) is not available')
+                    x, y, yaw = rec['pose']
+                    pose[0] = (None, x, y, yaw, time.monotonic())
+                    jpeg, _ = cameras[scene_key].request().result(timeout=120)
+                    digest = hashlib.sha256(jpeg).hexdigest()
+                    path = folder / f'{digest}.jpg'
+                    if not path.is_file():
+                        path.write_bytes(jpeg)
+                    rec['photo'] = index[key] = dict(sha256=digest, byte_length=len(jpeg))
+                    shots += 1
+    finally:
+        for camera in cameras.values():
+            camera.close()
+        B.replace_json(index_path, index)
+    return shots
 
 
 def trimmed(episode):
@@ -596,8 +726,8 @@ def manifest_open(path, factory, org_id, batch, attempt, backup_record):
         manifest_add(path, dict(header=here))
     elif lines[0].get('header') != here:
         raise B.BatchError(f'the manifest belongs to {lines[0].get("header")}, not {here}')
-    manifest_add(path, dict(attempt=attempt, backup=backup_record and {k: backup_record[k] for k in
-                                                                       ('path', 'sha256', 'taken')}))
+    manifest_add(path, dict(attempt=attempt, confirm_rule=CONFIRM_RULE, backup=backup_record and {
+        k: backup_record[k] for k in ('path', 'sha256', 'taken')}))
 
 
 def manifest_entry(org_id, batch, spec, run_id, files):
@@ -628,12 +758,13 @@ def rollback(factory, org_id, files_root, manifest, attempt=None):
     if target(factory, org_id, head['batch']) != head:
         raise B.BatchError(f'the manifest belongs to {head}; rollback stopped')
     entries = owned(lines, attempt)
-    root = (Path(files_root) / H.HISTORY_DIR).resolve()
+    base = Path(files_root).resolve()
+    allowed = [base / H.HISTORY_DIR, base / 'photos' / str(org_id), base / 'sensor-logs' / str(org_id)]
     paths = []
     for e in entries:
         for relative in e['files']:
-            path = (root.parent / relative).resolve()
-            if path.parent.parent != root:
+            path = (base / relative).resolve()
+            if not any(path.is_relative_to(a) and path != a for a in allowed):
                 raise B.BatchError('a listed file is outside the history directory; rollback stopped')
             paths.append(path)
     with factory.begin() as db:
@@ -647,6 +778,7 @@ def rollback(factory, org_id, files_root, manifest, attempt=None):
         db.execute(text('DELETE FROM notifications WHERE event_id IN (SELECT id FROM events WHERE run_id = ANY(:r))'),
                    dict(r=runs))
         db.execute(delete(Event).where(Event.id.in_(events)))
+        db.execute(delete(Photo).where(Photo.org_id == org_id, Photo.run_id.in_(runs)))
         db.execute(delete(RunStep).where(RunStep.org_id == org_id, RunStep.run_id.in_(runs)))
         db.execute(delete(RunReport).where(RunReport.org_id == org_id,
                                            RunReport.agent_instance_id.in_([UUID(e['instance']) for e in entries])))
@@ -685,7 +817,21 @@ def verify(factory, org_id, manifest):
                                    dict(org=org_id, a=[UUID(e['assignment']) for e in entries])).scalar_one())
 
 
-def write(factory, org_id, files_root, batch, specs, episodes, videos, manifest, *, backup_record=None, undo=None):
+def media_files(org_id, robot_id, run_id, episode):
+    """Stored photo and sensor log paths a measured run writes (sim_history.media_ids)."""
+    out = []
+    for arrival in episode['waypoints']:
+        for rec in arrival.get('steps', []):
+            photo, log = H.media_ids(run_id, arrival['idx'], rec['step_idx'])
+            if rec['action'] == 'PHOTO':
+                out.append(f'photos/{org_id}/{photo}.jpg')
+            elif rec.get('device') == 'lidar':
+                out.append(f'sensor-logs/{org_id}/{robot_id}/{log}.json')
+    return out
+
+
+def write(factory, org_id, files_root, batch, specs, episodes, videos, manifest, *, backup_record=None, undo=None,
+          photos=None):
     """Write every run (sim_history.write_run, one transaction each). All or nothing for this attempt: a refusal
     (BUSY · REJECTED) or any exception undoes every run this attempt wrote, and only those. undo: the session
     factory that may delete (the owner role: the app role cannot delete notifications); default factory."""
@@ -703,6 +849,7 @@ def write(factory, org_id, files_root, batch, specs, episodes, videos, manifest,
                     continue
             keys = [f'{key}' for key in episode.get('clip_keys', [])]
             files = [f"{H.HISTORY_DIR}/{rid}/{run_id}-{key}{ext}" for key in keys for ext in ('.json', '.mp4')]
+            files += media_files(org_id, rid, run_id, episode)
             manifest_add(manifest, dict(manifest_entry(org_id, batch, spec, run_id, files), attempt=attempt,
                                         state='PENDING'))
             extra = server_events(spec, episode, received=spec['kind'] == 'handover')
@@ -719,7 +866,8 @@ def write(factory, org_id, files_root, batch, specs, episodes, videos, manifest,
                                                                  'at', 'data', 'user_id')}, **plain(item['code']))
                            if item.get('fixed') else render(db, ev))
             result = H.write_run(factory, org_id, rid, spec['plan'], episode, start, batch=batch, files_root=files_root,
-                                 user_id=UUID(spec['owner']), video_cache=videos, prepare=prepare, after=finish)
+                                 user_id=UUID(spec['owner']), video_cache=videos, prepare=prepare, after=finish,
+                                 photo_cache=photos)
             manifest_add(manifest, dict(attempt=attempt, run_id=str(run_id), result=result['status']))
             results.append(result)
             if result['status'] not in ('WRITTEN', 'EXISTS'):
@@ -861,8 +1009,10 @@ def main(argv=None):
             episode['videos'] = S.episode_videos(episode, args.out / 'videos', render=True)
             if (slot := after_slot(spec, episode)) is not None:
                 spec['after'] = slot
+        shots = render_photos(factory, args.org, files, everything, episodes, args.out / 'photos')
+        print('PHOTOS', shots, flush=True)
         results = write(factory, args.org, files, args.batch, everything, episodes, args.out / 'videos', manifest,
-                        backup_record=record, undo=undo)
+                        backup_record=record, undo=undo, photos=args.out / 'photos')
         held = verify(factory, args.org, manifest)
         B.replace_json(args.out / 'summary.json', dict(frame=frame['digest'], batch=args.batch, total=total,
             written=Counter(r['status'] for r in results), backup=record, verify=held))

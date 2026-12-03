@@ -171,6 +171,11 @@ class Lockstep:
         self.p.stdin.write(json.dumps({'t': 'fault', 'kind': kind, 'value': value}) + '\n')
         return self._read()
 
+    def gait(self, policy):
+        """Switch the walking policy (start | ame2), carrying the standing body over (lockstep 'gait' line)."""
+        self.p.stdin.write(json.dumps({'t': 'gait', 'policy': policy}) + '\n')
+        return self._read()
+
     def close(self):
         try:
             self.p.stdin.write('{"t":"end"}\n')

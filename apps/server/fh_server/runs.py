@@ -722,6 +722,11 @@ def battery_log_event(db, run, log_id):
         Event.code == 'RUN_SENSOR_LOG_RECORDED', Event.data['log_id'].astext == str(log_id)).limit(1))
 
 
+def history_run(run):
+    from .sim_history import HISTORY_DEVICE
+    return run is not None and run.device_id == HISTORY_DEVICE
+
+
 def apply_report(db, robot, msg, received, capabilities=None, *, history=False, real_start=None):
     offline_event = msg.t == 'event' and msg.code in HISTORY_ONLY_CODES
     if offline_event and not history:
@@ -777,7 +782,9 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False, 
                 raise ReportRejected('RUN_REPORT_PLAN')
         if msg.code == 'RUN_GAS_ALERT':
             alert = C.RunGasAlert.model_validate(msg.data)
-            if history or run is None or run.status in TERMINAL or run.plan.get('run_contract') != 'scenario/2':
+            # history: only on a sim_history.write_run run (its offline executor measured the step), same checks
+            if (run is None or run.status in TERMINAL or run.plan.get('run_contract') != 'scenario/2'
+                    or history and not history_run(run)):
                 raise ReportRejected('RUN_REPORT_PLAN')
             slot = db.get(RunStep, (run.id, alert.waypoint_idx))
             if slot is None or slot.status != 'ARRIVED':   # only while that waypoint's steps run
@@ -790,7 +797,7 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False, 
                 raise ReportRejected('RUN_REPORT_PLAN')
         if msg.code == run_confirmations.REQUEST:
             payload = C.RunConfirmationRequest.model_validate(msg.data)
-            if history or not run_confirmations.request_matches(db, run, payload):
+            if (history and not history_run(run)) or not run_confirmations.request_matches(db, run, payload):
                 raise ReportRejected('RUN_REPORT_PLAN')
         if msg.code == 'SIM_LOW_BATTERY_RETURN_READY':
             idx = msg.data.get('start_idx')

@@ -37,6 +37,14 @@ FAIL_TEXT['SIM_REHEARSAL_STOP'] = '예행 중 작업 통로 정지 신호를 적
 FAIL_TEXT['ACTION_FAILED'] = '임무 단계 실패'
 
 
+# The offline rehearsal executor (apps/server/tools/s30_field_history.measure): what it executes, as an agent advertises.
+HISTORY_REVISION = 1
+HISTORY_CAPABILITIES = C.ExecutionCapabilities(contract='scenario/2', revision=HISTORY_REVISION, actions=[
+    C.ExecutionCapability(key=key, state='SUPPORTED', reason=None) for key in
+    ('wait', 'photo.rgb', 'operator_confirm', 'sensor_log.lidar', 'sensor_log.battery', 'gait.start', 'gait.ame2',
+     'gas.virtual')])
+
+
 class HistoryRefused(ValueError):
     """Nothing was written: the request itself is not allowed."""
 
@@ -147,7 +155,7 @@ class _Rejected(Exception):
 
 
 def write_run(factory, org_id, robot_id, plan, episode, start_at, *, batch, files_root, user_id=None,
-              video_cache=None, prepare=None, after=None):
+              video_cache=None, prepare=None, after=None, photo_cache=None):
     """One measured episode as one past run, committed as one transaction. Returns {status, run_id[, code]}.
     WRITTEN · EXISTS (same batch/start already written) · BUSY (a live run is active) · REJECTED (nothing kept).
     An interruption or error mid-run also keeps nothing, so no open history run can block the live robot.
@@ -199,6 +207,12 @@ def write_run(factory, org_id, robot_id, plan, episode, start_at, *, batch, file
                                     end_at=(first + timedelta(seconds=video['length'])).isoformat())
         return written
 
+    def stage_file(relative, body):
+        path = Path(stage) / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(body)
+        staged.append(Path(relative))
+
     def publish():
         for relative in staged:
             root = Path(files_root).resolve()
@@ -212,7 +226,8 @@ def write_run(factory, org_id, robot_id, plan, episode, start_at, *, batch, file
     with TemporaryDirectory(prefix='.sim-history-', dir=files_root) as stage:
         try:
             return _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, instance, user,
-                          provenance, reports, total, end_t, log, publish, prepare, after)
+                          provenance, reports, total, end_t, log, publish, prepare, after,
+                          media=(stage_file, photo_cache))
         except BaseException:
             for path in published:
                 path.unlink(missing_ok=True)
@@ -220,8 +235,9 @@ def write_run(factory, org_id, robot_id, plan, episode, start_at, *, batch, file
 
 
 def _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, instance, user, provenance,
-           reports, total, end_t, log, publish, prepare, after=None):
+           reports, total, end_t, log, publish, prepare, after=None, media=None):
     from .records import history_fall
+    executed = episode.get('executed') is True
 
     def put(t, msg):
         reports.append((float(t), msg))
@@ -241,7 +257,8 @@ def _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, inst
     put(0, ev('RUN_STARTED', 'INFO', dict(run_id=str(run_id), scenario_id=plan['scenario_id'],
         scenario_version=plan['version'], floor_id=plan['floor_id'], map_version_id=plan['map_version_id'],
         user_id=str(user), device_id=str(HISTORY_DEVICE), surface='pc', screen_id=str(uuid5(NS, 'screen:' + key)),
-        simulation=True, map_proof=plan['map_proof'])))
+        simulation=True, map_proof=plan['map_proof'],
+        **(dict(run_contract='scenario/2', execution_capability_revision=HISTORY_REVISION) if executed else {}))))
     def skipped(t, idx, reason):
         goal = plan['waypoints'][idx]
         data = {k: goal[k] for k in ('idx', 'waypoint_ref', 'mission_id', 'mission_version', 'mission_name')}
@@ -261,12 +278,17 @@ def _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, inst
                     pose=dict(floor_id=plan['floor_id'], x=x, y=y, yaw=yaw, confidence=1.))
         put(arrival['t'], ev('RUN_WAYPOINT_ARRIVED', 'INFO', data))
         done = arrival['idx'] + 1
-        if arrival['idx'] in waits:  # standing still at the waypoint (congestion wait), recorded when it ends
+        if executed:  # executor: AT_WAYPOINT on arrival, PERFORMING while the fixed steps run
+            put(arrival['t'], update('AT_WAYPOINT', arrival['idx'], arrival['idx']))
+            put(arrival['t'], update('PERFORMING', arrival['idx'], arrival['idx']))
+        elif arrival['idx'] in waits:  # standing still at the waypoint (congestion wait), recorded when it ends
             put(arrival['t'], update('AT_WAYPOINT', arrival['idx'], arrival['idx']))
         if 'steps' in arrival and 'done_t' not in arrival:
             continue  # its mission steps did not finish (cut while they ran): skipped below, done again by the next robot
+        results = (steps_executed(arrival, plan, org_id, robot_id, run_id, user, start_at, put, ev, media)
+                   if executed else {'mode': 'DISPLAY_ONLY'})
         recorded = arrival.get('done_t', waits.get(arrival['idx'], arrival['t']))
-        put(recorded, ev('RUN_WAYPOINT_RECORDED', 'INFO', {**data, 'results': {'mode': 'DISPLAY_ONLY'}}))
+        put(recorded, ev('RUN_WAYPOINT_RECORDED', 'INFO', {**data, 'results': results}))
         put(recorded, update('MOVING' if done < total else 'AT_WAYPOINT', min(done, total - 1) if done < total else total - 1, done))
     for i, alert in enumerate(episode['alerts']):
         # Thresholds are the org's (thresholds()), applied by the tool to the measured trace.
@@ -322,7 +344,12 @@ def _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, inst
                 return dict(status='BUSY', run_id=str(run_id))
             if prepare is not None:
                 prepare(db, run_id)
-            for seq, (t, msg) in enumerate(reports, start=1):
+            seq = 0
+            for t, msg in reports:
+                if callable(msg):  # a row the server itself writes at this time (confirmation answer, stored file)
+                    msg(db, start_at + timedelta(seconds=t))
+                    continue
+                seq += 1
                 stamp = {'agent_instance_id': str(instance), 'report_seq': seq, 'monotonic_s': t}
                 if msg.get('code') in ('RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED', 'RUN_WAYPOINT_SKIPPED'):
                     msg = {**msg, 'data': {**msg['data'], **stamp}}  # these contracts carry the stamp in data too
@@ -332,7 +359,8 @@ def _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, inst
                     _, picked = window(episode, t)
                     measured = [(start_at + timedelta(seconds=f[0]), f[2], f[3]) for f in picked]
                     msg['data']['fall'] = history_fall(db, org_id, plan['floor_id'], measured, at)
-                result = record_in(db, org_id, str(robot_id), msg, history_at=at)
+                result = record_in(db, org_id, str(robot_id), msg, HISTORY_CAPABILITIES if executed else None,
+                                   history_at=at)
                 if result is None or result.get('t') != 'run.recorded':
                     raise _Rejected(dict(status='REJECTED', run_id=str(run_id), code=(result or {}).get('code'),
                                          report=msg.get('code') or msg['status']))
@@ -342,3 +370,101 @@ def _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, inst
     except _Rejected as exc:
         return exc.args[0]
     return dict(status='WRITTEN', run_id=str(run_id))
+
+
+def media_ids(run_id, idx, k):
+    """Deterministic ids of a history step's stored photo and sensor log (rollback finds them again)."""
+    return uuid5(NS, f'photo:{run_id}:{idx}:{k}'), uuid5(NS, f'sensor-log:{run_id}:{idx}:{k}')
+
+
+def steps_executed(arrival, plan, org_id, robot_id, run_id, user, start_at, put, ev, media):
+    """RunExecutedResults of a measured waypoint; queues the reports and server rows its steps make, at the measured
+    times (confirmation request and owner answer, gas alerts, the stored photo and sensor log)."""
+    from .event_messages import render
+    from .models import Event, Photo
+    from .photos import plan_mission
+    from . import run_confirmations, sensor_logs
+    stage_file, photo_cache = media
+    idx, out = arrival['idx'], []
+    steps = plan['waypoints'][idx]['mission_steps']
+    for rec in arrival.get('steps', []):
+        k, step = rec['step_idx'], steps[rec['step_idx']]
+        result = rec.get('result')
+        for alert in rec.get('gas_alerts', []):
+            put(alert['t'], ev('RUN_GAS_ALERT', 'WARN' if alert['level'] == 'WARN' else 'ERROR', dict(
+                run_id=str(run_id), waypoint_idx=idx, step_idx=k,
+                **{f: alert[f] for f in ('virtual', 'spot', 'level', 'gas', 'avg', 'unit', 'remeasure', 'reason')})))
+        if step['action'] == 'OPERATOR_CONFIRM' and result and result.get('confirmation_id'):
+            request = dict(run_id=str(run_id), request_id=result['confirmation_id'], waypoint_idx=idx, step_idx=k,
+                           prompt=step['params']['prompt'])
+            put(rec['t'], ev(run_confirmations.REQUEST, 'INFO', request))
+
+            def answer(db, at, request=request):
+                db.add(render(db, Event(org_id=org_id, robot_id=robot_id, run_id=run_id, user_id=user, at=at,
+                    category='RUN', severity='INFO', code=run_confirmations.ANSWER, data={**request, 'approved': True})))
+            put(rec['until'], answer)
+        elif step['action'] == 'PHOTO':
+            photo = rec.get('photo')
+            if photo is None or photo_cache is None:
+                raise HistoryRefused('a PHOTO step was not rendered')
+            body = (Path(photo_cache) / f"{photo['sha256']}.jpg").read_bytes()
+            if hashlib.sha256(body).hexdigest() != photo['sha256']:
+                raise HistoryRefused('rendered photo does not match its hash')
+            pid = media_ids(run_id, idx, k)[0]
+            captured = start_at + timedelta(seconds=rec['t'])
+            relative = f'photos/{org_id}/{pid}.jpg'
+
+            def store_photo(db, at, pid=pid, relative=relative, body=body, k=k, photo=photo):
+                stage_file(relative, body)
+                db.add(Photo(id=pid, org_id=org_id, robot_id=robot_id, run_id=run_id, waypoint_idx=idx, step_idx=k,
+                             source='rgb', captured_at=at, sha256=photo['sha256'], byte_length=len(body), path=relative,
+                             idempotency_key=f'{run_id}:{idx}:{k}', status='STORED', stored_at=at))
+                db.flush()
+                run = db.get(Run, run_id)
+                db.add(render(db, Event(org_id=org_id, robot_id=robot_id, run_id=run_id, robot_at=at, at=at,
+                    code='PHOTO_STORED', category='RUN', severity='INFO', data=dict(
+                        run_id=str(run_id), waypoint_idx=idx, step_idx=k, source='rgb', captured_at=at.isoformat(),
+                        sha256=photo['sha256'], photo_id=str(pid), url=f'/api/v1/photos/{pid}',
+                        thumbnail_url=f'/api/v1/photos/{pid}/thumbnail', **plan_mission(run, idx)))))
+            put(rec['t'], store_photo)
+            result = dict(step_idx=k, action='PHOTO', source='rgb', status='SUCCEEDED', failure_code=None,
+                          failure_reason=None, photo=dict(photo_id=str(pid), source='rgb',
+                                                          captured_at=captured.isoformat(), sha256=photo['sha256']))
+        elif (step['action'], step['params'].get('device')) == ('SENSOR_LOG', 'lidar'):
+            frames = rec.get('lidar') or []
+            if not frames:
+                result = dict(step_idx=k, action='SENSOR_LOG', source='lidar', status='FAILED',
+                              failure_code='DEVICE_UNAVAILABLE', failure_reason='No fresh lidar frames', photo=None)
+            else:
+                lid = media_ids(run_id, idx, k)[1]
+                began = start_at + timedelta(seconds=rec['t'])
+                body = json.dumps(dict(format='foothold-sensor-log/1', device='lidar', frames=[dict(
+                    elapsed_s=f['elapsed_s'], captured_at=(start_at + timedelta(seconds=f['sim_t'])).isoformat(),
+                    frame='lidar_link', encoding='xyz_f32le', count=f['count'], points=f['points']) for f in frames]),
+                    separators=(',', ':')).encode()
+                meta = C.SensorLogUploadMetadata(org_id=org_id, robot_id=robot_id, run_id=run_id, waypoint_idx=idx,
+                    step_idx=k, device='lidar', started_at=began, mime='application/json', frame_count=len(frames),
+                    byte_length=len(body), sha256=hashlib.sha256(body).hexdigest(),
+                    idempotency_key=f'{run_id}:{idx}:{k}:log')
+                meta.validate_payload(body)
+                relative = f'sensor-logs/{org_id}/{robot_id}/{lid}.json'
+
+                def store_log(db, at, lid=lid, relative=relative, body=body, meta=meta, k=k, began=began):
+                    stage_file(relative, body)
+                    run = db.get(Run, run_id)
+                    db.add(render(db, Event(org_id=org_id, robot_id=robot_id, run_id=run_id, at=at, robot_at=began,
+                        code=sensor_logs.CODE, category='RUN', severity='INFO', data=dict(
+                            run_id=str(run_id), log_id=str(lid), waypoint_idx=idx, step_idx=k, device='lidar',
+                            action=sensor_logs.LABEL['lidar'], frame_count=meta.frame_count,
+                            byte_length=meta.byte_length, sha256=meta.sha256, idempotency_key=meta.idempotency_key,
+                            path=relative, stored_at=at.isoformat(), url=f'/api/v1/sensor-logs/{lid}',
+                            metadata=meta.model_dump(mode='json'), **plan_mission(run, idx)))))
+                put(rec['until'], store_log)
+                result = dict(step_idx=k, action='SENSOR_LOG', source='lidar', status='SUCCEEDED', failure_code=None,
+                              failure_reason=None, photo=None, sensor_log_id=str(lid))
+        if result is None:
+            raise HistoryRefused(f"step {idx}:{k} {step['action']} has no measured result")
+        out.append(result)
+        if result['status'] == 'FAILED':
+            break
+    return dict(mode='EXECUTED', run_contract='scenario/2', execution_capability_revision=HISTORY_REVISION, steps=out)

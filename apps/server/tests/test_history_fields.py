@@ -14,7 +14,7 @@ from apps.server.tools import sim_history as tools
 from .test_runs import scenario, event, save, stored  # noqa: F401 (fixture)
 from .test_maps import P, auth, maps  # noqa: F401 (fixture)
 from .test_realtime import rt  # noqa: F401 (fixture)
-from .test_sim_history import episode
+from .test_sim_history import episode, frames
 
 
 @pytest.fixture
@@ -292,3 +292,147 @@ def test_mission_steps_run_through_the_executor_step_runner_on_sim_time():
     assert result['status'] == 'SUCCEEDED' and result['gas']['window_s'] == 60 and 59 <= took <= 61
     result, took, _ = run(dict(action='WAIT', params=dict(seconds=5)))
     assert result['status'] == 'SUCCEEDED' and 4.9 <= took <= 5.2
+
+
+def executed_episode(plan, run_id, photo_sha, *, decline_at=None):
+    """Both waypoints with their fixed steps executed (StepRunner on a fake sim clock), photos pending a render."""
+    from apps.server.tools import s30_field_history as T
+    state, arrivals = dict(sim_t=10., battery_soc=80.), []
+    spec = dict(robot='r', run_id=str(run_id))
+    for goal in plan['waypoints']:
+        idx, records = goal['idx'], []
+        arrivals.append(dict(idx=idx, t=state['sim_t'], pose=[.1 + idx, .1, 0.], steps=records))
+        for k, step in enumerate(goal['mission_steps']):
+            began = state['sim_t']
+            if step['action'] == 'PHOTO':
+                records.append(dict(step_idx=k, action='PHOTO', t=began, until=began, pending=True,
+                                    pose=[.1, .1, 0.], z=0., photo=dict(sha256=photo_sha, byte_length=4)))
+                continue
+            if step['action'] == 'GAIT_SWITCH':
+                records.append(dict(step_idx=k, action='GAIT_SWITCH', t=began, until=began, result=dict(
+                    step_idx=k, action='GAIT_SWITCH', source=None, status='SUCCEEDED', failure_code=None,
+                    failure_reason=None, photo=None, gait=step['params']['gait'])))
+                continue
+            if step['action'] == 'SENSOR_LOG' and step['params']['device'] == 'lidar':
+                import base64
+                import struct
+                points = base64.b64encode(struct.pack('<fff', 1., 0., 0.)).decode()
+                records.append(dict(step_idx=k, action='SENSOR_LOG', device='lidar', t=began, until=began + 1,
+                                    pending=True, lidar=[dict(sim_t=began + i * .5, elapsed_s=i * .5, count=1,
+                                                              points=points) for i in range(3)]))
+                state['sim_t'] = began + 1
+                continue
+            runner, alerts = T.step_runner(spec, idx, k, step, lambda: state)
+            while not (runner.tick(), runner.done)[1]:
+                state['sim_t'] = round(state['sim_t'] + .1, 3)
+            records.append(dict(step_idx=k, action=step['action'], t=began, until=state['sim_t'],
+                                result=runner.results[k], gas_alerts=alerts))
+        arrivals[-1]['done_t'] = state['sim_t']
+        state['sim_t'] += 20
+    return episode(executed=True, waypoints=arrivals, battery_end=79.,
+                   end=dict(status='COMPLETED', t=state['sim_t'], step=len(arrivals), fail_code=None),
+                   frames=frames(state['sim_t']))
+
+
+def test_history_run_executes_the_fixed_mission_steps(scenario, tmp_path):
+    """Codex 반려 2 차 (1): the run is a scenario/2 run; every waypoint is RECORDED with EXECUTED step results that
+    the server checks like an agent's (photo row, confirmation request and owner answer), never DISPLAY_ONLY."""
+    from apps.server.fh_server.models import Photo, RunStep
+    from .test_sim_history import plan_of, frames  # noqa: F401
+    from apps.server.fh_server.models import MissionVersion, ScenarioVersion
+    s = scenario
+    every = [dict(action='PHOTO', params=dict(camera='rgb')), dict(action='OPERATOR_CONFIRM', params=dict(prompt='밸브 확인')),
+             dict(action='GAS_MEASURE', params=dict(spot='normal', seconds=30, alert_rate=0.)),
+             dict(action='SENSOR_LOG', params=dict(device='battery', seconds=10)),
+             dict(action='SENSOR_LOG', params=dict(device='lidar', seconds=1)),
+             dict(action='GAIT_SWITCH', params=dict(gait='start')), dict(action='WAIT', params=dict(seconds=2))]
+    owner = create_engine(s['seeded']['urls']['migrate'])
+    with Session(owner) as db:  # every action kind the 14 approved scenarios use, on the fixture's missions
+        version = db.scalar(select(ScenarioVersion).where(ScenarioVersion.scenario_id == UUID(s['started']['scenario_id'])))
+        for point in version.waypoints:
+            db.scalar(select(MissionVersion).where(MissionVersion.mission_id == UUID(point['mission_id']),
+                MissionVersion.number == point['mission_version'])).steps = every
+        db.commit()
+    owner.dispose()
+    plan = plan_of(s)
+    assert [step['action'] for step in plan['waypoints'][0]['mission_steps']] == [step['action'] for step in every]
+    body = b'\xff\xd8\xff\xd9'
+    digest = __import__('hashlib').sha256(body).hexdigest()
+    (tmp_path / f'{digest}.jpg').write_bytes(body)
+    start = (now() - timedelta(days=1)).replace(microsecond=0)
+    rid = s['seeded']['robots']['mine']
+    run_id = H.history_identity('exec', rid, start)[1]
+    ep = executed_episode(plan, run_id, digest)
+    files = s['client'].app.state.realtime.settings.files_root
+    result = H.write_run(s['factory'], s['seeded']['org'], rid, plan, ep, start, batch='exec', files_root=files,
+                         photo_cache=tmp_path)
+    assert result['status'] == 'WRITTEN', result
+    with s['factory']() as db:
+        run = db.get(Run, run_id)
+        assert run.status == 'COMPLETED' and run.plan['run_contract'] == 'scenario/2'
+        steps = db.scalars(select(RunStep).where(RunStep.run_id == run_id).order_by(RunStep.idx)).all()
+        assert [st.status for st in steps] == ['DONE', 'DONE']
+        assert all(st.results['mode'] == 'EXECUTED' for st in steps)
+        assert all(r['status'] == 'SUCCEEDED' for st in steps for r in st.results['steps'])
+        photos = db.scalars(select(Photo).where(Photo.run_id == run_id)).all()
+    wanted = sum(step['action'] == 'PHOTO' for goal in plan['waypoints'] for step in goal['mission_steps'])
+    assert len(photos) == wanted and all((Path(files) / p.path).read_bytes() == body for p in photos)
+    from .test_sim_history import events_of
+    codes = [e.code for e in events_of(s, run_id)]
+    confirms = sum(step['action'] == 'OPERATOR_CONFIRM' for goal in plan['waypoints'] for step in goal['mission_steps'])
+    assert codes.count('RUN_CONFIRMATION_REQUESTED') == codes.count('RUN_CONFIRMATION_ANSWERED') == confirms
+    assert codes.count('PHOTO_STORED') == wanted and codes.count('SENSOR_LOG_STORED') == len(plan['waypoints'])
+    gas = [r for st in steps for r in st.results['steps'] if r['action'] == 'GAS_MEASURE']
+    battery = [r for st in steps for r in st.results['steps'] if r['source'] == 'battery']
+    assert all(r['gas']['window_s'] == 30 for r in gas) and all(r['sensor_log'] for r in battery)
+
+
+def test_unrendered_photo_step_writes_nothing(scenario, tmp_path):
+    from .test_sim_history import plan_of
+    s = scenario
+    plan = plan_of(s)
+    if not any(step['action'] == 'PHOTO' for goal in plan['waypoints'] for step in goal['mission_steps']):
+        pytest.skip('fixture mission has no PHOTO step')
+    start = (now() - timedelta(days=1)).replace(microsecond=0)
+    rid = s['seeded']['robots']['mine']
+    ep = executed_episode(plan, H.history_identity('exec', rid, start)[1], 'a' * 64)
+    for arrival in ep['waypoints']:
+        for rec in arrival['steps']:
+            rec.pop('photo', None)
+    with pytest.raises(H.HistoryRefused, match='not rendered'):
+        H.write_run(s['factory'], s['seeded']['org'], rid, plan, ep, start, batch='exec',
+                    files_root=s['client'].app.state.realtime.settings.files_root, photo_cache=tmp_path)
+    with s['factory']() as db:
+        assert db.get(Run, H.history_identity('exec', rid, start)[1]) is None
+
+
+def test_rollback_removes_photos_and_sensor_logs_of_executed_runs(scenario, tmp_path):
+    import json
+    from sqlalchemy.orm import sessionmaker
+    from apps.server.fh_server.models import Photo
+    from apps.server.tools import s30_field_history as T
+    test_history_run_executes_the_fixed_mission_steps(scenario, tmp_path)
+    s = scenario
+    org, rid = s['seeded']['org'], s['seeded']['robots']['mine']
+    with s['factory']() as db:
+        run = db.scalars(select(Run).where(Run.device_id == H.HISTORY_DEVICE)).one()
+        photos = [p.path for p in db.scalars(select(Photo).where(Photo.run_id == run.id))]
+    from .test_sim_history import plan_of
+    plan = plan_of(s)
+    ep = dict(waypoints=[dict(idx=g['idx'], steps=[dict(step_idx=k, action=st['action'], device=st['params'].get('device'))
+                                                   for k, st in enumerate(g['mission_steps'])]) for g in plan['waypoints']])
+    files = T.media_files(org, rid, run.id, ep)
+    root = Path(s['client'].app.state.realtime.settings.files_root)
+    assert set(photos) <= set(files) and all((root / f).is_file() for f in files)
+    owner = create_engine(s['seeded']['urls']['migrate'])
+    undo = sessionmaker(owner)
+    manifest = tmp_path / 'm.jsonl'
+    T.manifest_add(manifest, dict(header=T.target(undo, org, 'exec')))
+    T.manifest_add(manifest, dict(run_id=str(run.id), robot=str(rid), instance=str(run.agent_instance_id), slots=[],
+                                  assignment=str(uuid4()), files=files, attempt='a', state='PENDING'))
+    assert T.rollback(undo, org, root, manifest) == dict(runs=1, files=len(files))
+    owner.dispose()
+    with s['factory']() as db:
+        assert db.get(Run, run.id) is None and not db.scalars(select(Photo).where(Photo.run_id == run.id)).all()
+    assert not any((root / f).exists() for f in files)
+    assert json.loads(manifest.read_text().splitlines()[-1]) == dict(undone='a')
