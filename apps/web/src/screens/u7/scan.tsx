@@ -33,6 +33,8 @@ import './u7.css';
 const NOPE = '확인 안 됨';
 /** 서버가 잠시 멈춤 · 이어 하기를 받는 상태(MAPPING.md A1 · 그 밖 409 MAPPING_STATE_CONFLICT) */
 const PAUSABLE = new Set(['STARTING', 'RUNNING', 'UNKNOWN']);
+/** 배지 「지도 스캔 중」을 켤 때 = 모의는 걷는 중 · 멈춤, 실기는 시작 · 스캔 중(로봇을 고르기만 한 때 · 저장 뒤 · 취소 · 실패는 아님) */
+export const scanActive = (mock: string | null, status: string | null | undefined) => mock !== null ? mock === 'run' || mock === 'paused' : status === 'STARTING' || status === 'RUNNING';
 /** 스캔 고르기에서 연결 안 된 실기 줄을 누름 = 섬 한 줄(mai 04:08) */
 /** rbtn 열쇠 → 기다리는 동작(회전 표시) */
 const ACT_OF: Record<string, string> = { start: 'start', restart: 'start', finish: 'save', 'cancel-yes': 'cancel', cancel: 'cancel', pause: 'pause', resume: 'resume' };
@@ -163,8 +165,8 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     const at = rt.get(r.id).state?.location?.floor_id;   // 위치를 아직 모르면(연결됨) 기다림 · 옮기지 않음
     if (r.sim && !phone && !a.demo && (scanOff(r) || (!!at && at !== a.floor))) void moveHere(r);
   };
-  // 고른 로봇 = 관제 · 로봇 화면 배지 「지도 스캔 중」(팀장 22:30 2 · scanbusy.ts · 이 창 안). 고르기 칸이 떠 있는 동안 · 화면을 떠나면 뺌
-  const chosen = !pickShown && cur ? cur.id : '';
+  // 스캔 중인 로봇 = 관제 · 로봇 화면 배지 「지도 스캔 중」(팀장 22:30 2 · scanbusy.ts · 이 창 안). 고르기만 한 때 · 끝난 뒤 · 화면을 떠나면 뺌(감사 0053 P47)
+  const chosen = !pickShown && cur && scanActive(mock ? mk.phase : null, p?.status) ? cur.id : '';
   useEffect(() => { if (!chosen) return undefined; scanBusy.set(chosen, true); const t = setInterval(() => scanBusy.set(chosen, true), SCAN_BUSY_BEAT); return () => { clearInterval(t); scanBusy.set(chosen, false); }; }, [chosen]);
   // 시뮬 로봇이 다른 층 · 꺼짐 = 이 층 시뮬 월드로 다시 띄움(팀장 22:30 3 「막지 말고 이 층으로 옮겨 모의 스캔」). 서버 길 = 내리기(DELETE /simulation/robots/{id}) + 이 층 월드로 띄우기(POST · 같은 robot_id).
   // 이 층이 어느 시뮬 월드의 층인지는 GET /simulation/worlds 의 floors[].floor_id. 월드가 없는 층 · 남의 슬롯 · 실패는 서버 글 그대로 한 줄
