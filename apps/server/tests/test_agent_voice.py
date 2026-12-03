@@ -411,3 +411,35 @@ def test_user_stop_cuts_voice_drive_even_if_agent_latch_report_is_late(client, s
                 pass
         assert not any(any(c['axes']) for c in seen), seen
         assert not rt.__dict__.get('voice_stops', {}).get(rid)
+
+
+@pytest.mark.parametrize('times', [2, 3])
+def test_voice_drives_in_a_row_on_an_unlatched_go2(client, seeded, rt, times):
+    # 팀장 12/04 02:37: 「앞으로 가」 다음 「돌아」 처럼 연달아 말해도 refused 없음. 잠기지 않은 go2 는 넘김 STOP 의
+    # stop_ref 를 돌려주지 않는다 (stop_ref 0 · 출력 0 만 보고): 음성 넘김은 출력 0 보고로 받는다.
+    rid = str(seeded['robots']['mine'])
+    idle = _state(4, 0, False)
+    words = [FORWARD, {'command': 'turn_left', 'transcript': '왼쪽으로 돌아'}, {'command': 'back', 'transcript': '뒤로 가'}]
+    with agent(client, seeded) as ag:
+        ag.send_json(idle)
+        for body in words[:times]:
+            thread, box = _post_in_thread(client, seeded, body)
+            lease = _pump(ag, idle, 'lease', lambda x: x.get('lease_id') is not None)['lease_id']
+            axes = __import__('apps.server.fh_server.agent_voice', fromlist=['DRIVES']).DRIVES[body['command']][0]
+            cmd = _pump(ag, idle, 'cmd', lambda x: any(x['axes']))
+            assert cmd['lease_id'] == lease and cmd['axes'] == axes
+            thread.join(10)
+            assert box['r'].json() == {'delivered': True, 'reason': 'voice'}, body
+            assert _pump(ag, idle, 'lease', total=10)['lease_id'] is None
+        assert rt.arbiter.robot(rid).holder is None
+
+
+def test_user_stop_still_blocks_voice_handover_on_unlatched_report(client, seeded, rt):
+    # 사람 STOP 은 여전히 음성이 못 넘겨받는다 (잠금 보고 전이어도 서버 r.user_stop 으로 거절)
+    from .test_realtime import reply, screen, send
+    rid = str(seeded['robots']['mine'])
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as ws:
+        ag.send_json(_state(4, 0, False))
+        assert reply(ws, send(ws, 'stop', rid))['ok']
+        assert command(client, bearer(seeded), FORWARD).json() == {'delivered': False, 'reason': 'latched'}
+        assert rt.arbiter.robot(rid).holder is None

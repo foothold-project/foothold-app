@@ -158,7 +158,7 @@ async def obey(realtime, robot_id, msg):
     if peer.state.get('remote_held') is True:
         return C.AgentVoiceCommandResult(delivered=False, reason='remote_active')
     latched = peer.state.get('latched') is not False
-    if latched and human_stop(realtime, rid):
+    if human_stop(realtime, rid):  # 잠금 보고가 오기 전이어도 서버가 받은 사람 STOP 이면 (음성 넘김은 출력 0 만 보고 받으므로)
         return C.AgentVoiceCommandResult(delivered=False, reason='latched')
     r = realtime.arbiter.robot(rid)
     holder = r.holder if r.holder and r.holder.actor and r.holder.holder_type == 'USER' else None

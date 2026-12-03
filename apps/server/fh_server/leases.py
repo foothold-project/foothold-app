@@ -572,8 +572,13 @@ class Arbiter:
         if latched is False:
             r.user_stop = False
         tr = r.transfer
+        # 서버 음성 주인으로의 평소 넘김 (팀장 12/04 02:37 「음성은 리모컨 · 사람 STOP 아래 늘 따른다」): 잠기지 않은
+        # go2 에이전트는 넘김 STOP 의 stop_ref 를 돌려주지 않으므로 (정지 확인은 잠금 세대만) 출력 0 보고면 넘긴다.
+        # 잠긴 로봇은 지금처럼 stop_ref 확인. 사람 STOP 은 음성이 넘김을 시작하기 전에 거르고 풀기도 에이전트가 막는다.
+        voice = (tr is not None and tr.hold and latched is False and tr.actor is not None
+                 and str(tr.actor.connection).startswith('voice:'))
         if (not tr or self.clock() >= tr.deadline or not (latched or tr.hold) or applied != [0, 0, 0]
-                or stop_ref != tr.stop_ref):
+                or (stop_ref != tr.stop_ref and not voice)):
             return []
         r.transfer = None
         return self.grant(robot, tr)
