@@ -198,3 +198,40 @@ def test_web_clay_sized_model_fits_cap_and_fills_model_sha256(maps, size):
     listed = http.get(P + f'/floors/{floor}/map-versions', headers=headers).json()['items'][0]
     assert listed['model_sha256'] == digest
     assert http.get(P + f'/map-versions/{version["id"]}/model', headers=headers).content == data
+
+
+def test_edit_and_rollback_keep_the_floor_3d_model(maps):
+    # 12/03 map-view-2230: one edit used to drop the floor's GLB (and its top view).
+    http, headers, _ = maps
+    _, _, floor = tree(http, headers)
+    first = save(http, headers, floor, upload(http, headers)).json()
+    data = glb()
+    put = http.put(P + f'/map-versions/{first["id"]}/model', headers={**headers, 'content-type': GLB}, content=data)
+    assert put.status_code == 200, put.text
+    digest = hashlib.sha256(data).hexdigest()
+    edited = save(http, headers, floor, upload(http, headers), base=first['id'])
+    assert edited.status_code == 201, edited.text
+    edited = edited.json()
+    assert edited['source'] == 'EDIT' and edited['model_sha256'] == digest
+    assert http.get(P + f'/map-versions/{edited["id"]}/model', headers=headers).content == data
+    back = http.post(P + f'/map-versions/{first["id"]}/rollback', headers=headers,
+        json={'base_version_id': edited['id'], 'reason': '되돌리기 시험'})
+    assert back.status_code == 201, back.text
+    back = back.json()
+    assert back['source'] == 'ROLLBACK' and back['model_sha256'] == digest
+    assert http.get(P + f'/map-versions/{back["id"]}/model', headers=headers).content == data
+
+
+def test_rollback_to_a_pre_model_version_keeps_the_current_model(maps):
+    http, headers, _ = maps
+    _, _, floor = tree(http, headers)
+    first = save(http, headers, floor, upload(http, headers)).json()
+    second = save(http, headers, floor, upload(http, headers), base=first['id']).json()
+    assert second['model_sha256'] is None
+    data = glb()
+    assert http.put(P + f'/map-versions/{second["id"]}/model', headers={**headers, 'content-type': GLB},
+        content=data).status_code == 200
+    back = http.post(P + f'/map-versions/{first["id"]}/rollback', headers=headers,
+        json={'base_version_id': second['id'], 'reason': '되돌리기 시험'})
+    assert back.status_code == 201, back.text
+    assert back.json()['model_sha256'] == hashlib.sha256(data).hexdigest()

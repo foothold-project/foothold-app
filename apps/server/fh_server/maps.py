@@ -37,6 +37,16 @@ MODEL_TYPES = ('model/gltf-binary', 'application/octet-stream')
 ROLLBACK_META = ('point_count', 'area_m2', 'origin_kind', 'captured_on')
 
 
+def inherited_model(previous):
+    """An edit or rollback keeps the floor's 3D model (and so its top view).
+
+    The GLB is content-addressed and never mutated, so versions share the file.
+    """
+    if previous is None or previous.model_sha256 is None:
+        return {}
+    return {'model_path': previous.model_path, 'model_sha256': previous.model_sha256}
+
+
 def site_object(row, **extra):
     return C.MapSite(id=row.id, name=row.name, purpose=row.purpose, archived_at=row.archived_at,
         region=row.region, scan_plan=row.scan_plan, sort_order=row.sort_order, **extra)
@@ -513,13 +523,15 @@ def install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity,
         destination = root / relative
         metadata = upload.metadata_json
         origin = metadata['origin']
-        base_provenance = db.scalar(select(MapVersion.provenance).where(MapVersion.id == body.base_version_id)) if body.base_version_id else None
+        base = db.scalar(select(MapVersion).where(MapVersion.org_id == user.org_id, MapVersion.id == body.base_version_id)) if body.base_version_id else None
+        base_provenance = base.provenance if base is not None else None
         row = MapVersion(provenance='SIMULATION' if 'SIMULATION' in (floor.provenance, upload.provenance, base_provenance) else 'HUMAN',
             org_id=user.org_id, floor_id=floor.id, number=number, base_version_id=body.base_version_id,
             status='APPROVED', upload_id=upload.id, image_path=str(relative), image_sha256=upload.png_sha256,
             width=upload.width, height=upload.height, resolution=metadata['resolution'], origin_x=origin[0],
             origin_y=origin[1], origin_yaw=origin[2], features=body.features.model_dump(mode='json', exclude_none=True), reason=body.reason,
             source='IMPORT' if body.base_version_id is None else 'EDIT', created_by=user.id,
+            **inherited_model(base),
             **{key: getattr(body, key) for key in C.MAP_VERSION_META})
         created = []
         try:
@@ -609,6 +621,8 @@ def install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity,
             image_path=original.image_path, image_sha256=original.image_sha256, width=original.width, height=original.height,
             resolution=original.resolution, origin_x=original.origin_x, origin_y=original.origin_y, origin_yaw=original.origin_yaw,
             features=copy.deepcopy(original.features), reason=body.reason, source='ROLLBACK', created_by=user.id,
+            **inherited_model(original if original.model_sha256 is not None else
+                db.scalar(select(MapVersion).where(MapVersion.org_id == user.org_id, MapVersion.id == body.base_version_id))),
             **{key: getattr(original, key) for key in ROLLBACK_META})
         # Immutable content-addressed snapshot file may be shared; never use a
         # possibly expired temporary upload or mutate the old snapshot/file.
