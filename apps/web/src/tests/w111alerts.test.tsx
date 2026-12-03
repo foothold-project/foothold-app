@@ -11,6 +11,7 @@ import { simTune } from '../phone';
 import { api } from '../api';
 import { WALK_MIN_SPEED } from '../proto/u5';
 import { ISLAND_CAUTION_MS, ISLAND_DONE_MS, clearLocalBell, pushIsland } from '../proto/toasts';
+import { ISLE_GROW_AT } from '../screens/u4/island';
 import { LEASE_MINE } from '../screens/u4/robotu4';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -64,12 +65,14 @@ describe('W111 알림 섬 한 자리(로봇 탭)', () => {
     act(() => { push('r7', { status: 'IDLE', latched: false } as never); });
     expect($('[data-u4-alert] [data-u4-isle-hold]')).toBeNull();
   });
-  it('주의: 처음엔 펼침 → ISLAND_CAUTION_MS 뒤 알약(남음)', () => {
+  it('주의: 알약으로 내려와 ISLE_GROW_AT 뒤 펼침 → ISLAND_CAUTION_MS 뒤 알약(남음) · 팀장 12/03 12:07 「작게 시작해 커졌다가 돌아옴」', () => {
     open('u-lee');
     act(() => { push('r7', { latched: false }); w.recv({ ...lease('r7', PARK, null), lease_actions: 'request' }); });
-    expect(tone()).toBe('caution'); expect(form()).toBe('full');
+    expect(tone()).toBe('caution');   // 처음 꼴: 이미 펼친 섬이면 그대로 · 아니면 알약(useIslandExpand)
+    tick(ISLE_GROW_AT + 50);
+    expect(form()).toBe('full');
     expect($('[data-u4-alert] [data-u4-drive-why]')!.textContent).toContain('조종하려면 조종권 요청을 누르세요');
-    tick(ISLAND_CAUTION_MS + 50);
+    tick(ISLAND_CAUTION_MS);
     expect(form()).toBe('pill'); expect(tone()).toBe('caution');
     expect($('[data-u4-alert] [data-u4-drive-why]')).not.toBeNull();   // 알약으로 남음(사라지지 않음)
   });

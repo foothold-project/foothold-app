@@ -2,7 +2,7 @@
 //  꼴이 바뀌면 글은 끝 크기에서 한 번만 배치하고(보간 중 다시 줄바꿈 없음), 테(껍데기 한 장)만 앞 크기 → 끝 크기로 폭 · 높이 · 모서리를 같이 보간한다.
 //  섬 안 글은 그 테 모양으로 잘려 보이고(clip-path), 앞 글(ghost)은 제 크기 그대로 투명도로 사라지며 새 글은 늦게 나타난다(교차 페이드).
 //  단추는 하나: 앞 그림의 단추는 지우고 지금 단추가 앞 자리에서 제자리로 옮겨 감(그림 149 「조종 시작」 두 개).
-//  알약(pill) 알림도 처음 나타날 때 · 글이 바뀔 때 ISLAND_CAUTION_MS 동안 펼친 꼴로 보인 뒤 알약으로 돌아온다(다이나믹 아일랜드 · 「작게만 나오는 것 금지」).
+//  알약(pill) 알림은 처음 알약으로 내려와 커졌다가(ISLE_GROW_AT 뒤) ISLAND_CAUTION_MS 가 지나면 알약으로 돌아온다(다이나믹 아일랜드 · 팀장 12/07 「작게 시작 · 커졌다 돌아옴」). 글이 바뀌면 바로 펼침.
 import { useLayoutEffect, useRef, useState, useEffect, type RefObject } from 'react';
 import { ISLAND_CAUTION_MS, isleDrop, isleLift } from '../../proto/toasts';
 
@@ -154,12 +154,19 @@ export function useIslandMorph(ref: RefObject<HTMLElement | null>, k: string, o:
   useLayoutEffect(() => { const el = ref.current; return () => { const s = memo(), now = el && islandNow(el); if (now && s.box) s.box = { ...s.box, ...now, btn: s.box.btn }; s.gone = performance.now(); }; }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-/** 알약 알림도 처음 · 글이 바뀔 때 펼친 꼴로(ISLAND_CAUTION_MS 뒤 알약). sig = 알약이 말하는 것(꼴 빼고) · 빈 글이면 섬 없음 */
+/** 다이나믹 아일랜드(팀장 11/30 21:32 · 12/07 「작게 시작 · 커졌다 돌아옴」): 알약으로 쉬는 섬은 처음 나타날 때 알약 꼴로 내려온 뒤(ISLE_GROW_AT)
+ *  펼친 꼴로 커지고, ms 가 지나면 알약으로 돌아온다. 글이 바뀌면(이미 떠 있음) 바로 펼친 꼴. sig = 알약이 말하는 것(꼴 빼고) · 빈 글이면 섬 없음 */
+export const ISLE_GROW_AT = 600;
 export function useIslandExpand<F extends string>(form: F | 'pill', sig: string, ms = ISLAND_CAUTION_MS): F | 'pill' | 'full' {
-  const st = useRef({ sig: '', at: 0 }), [, bump] = useState(0);
+  // fresh = 바뀌기 직전 섬이 펼친 꼴이 아니었음(없음 · 알약 · 다른 로봇에서 옴) → 알약으로 먼저 보인 뒤 커짐
+  const st = useRef({ sig: '', at: 0, fresh: false, shown: 'none' as string }), [, bump] = useState(0);
   const now = Date.now();
-  if (sig !== st.current.sig) st.current = { sig, at: now };
-  const left = sig ? ms - (now - st.current.at) : 0;
-  useEffect(() => { if (left <= 0) return undefined; const t = window.setTimeout(() => bump((x) => x + 1), left + 5); return () => clearTimeout(t); }, [sig, left > 0]);   // eslint-disable-line react-hooks/exhaustive-deps
-  return form === 'pill' && left > 0 ? 'full' : form;
+  if (sig !== st.current.sig) st.current = { ...st.current, sig, at: now, fresh: st.current.shown !== 'full' };
+  const { at, fresh } = st.current, age = now - at;
+  const grow = !!sig && fresh && age < ISLE_GROW_AT, left = sig ? ms - age : 0;
+  const next = grow ? ISLE_GROW_AT - age : left;
+  useEffect(() => { if (next <= 0) return undefined; const t = window.setTimeout(() => bump((x) => x + 1), next + 5); return () => clearTimeout(t); }, [sig, grow, left > 0]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const out = form === 'pill' && !grow && left > 0 ? 'full' : form;
+  st.current.shown = sig ? out : 'none';
+  return out;
 }

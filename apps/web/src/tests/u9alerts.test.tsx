@@ -491,7 +491,7 @@ describe('시뮬 추가 환경(W101 · 빈 공간 · 장애물 = 서버 세계 e
     await pickMap('w2');
     act(() => $<HTMLButtonElement>('[data-sim-env-chip="obstacles"]', document)!.click()); await flush();
     expect($('[data-sim-env-chip="obstacles"]', document)!.getAttribute('aria-pressed')).toBe('true');
-    expect($('[data-sim-map]', document)).toBeNull();   // 환경 칩을 고르면 지도 카드는 접힘(W26)
+    expect($('[data-sim-env-map="obstacles"]', document)).not.toBeNull();   // 환경 칩을 골라도 지도 칸 자리 그대로 · 그 환경 카드 하나(팀장 12/03 12:07)
     await go();
     expect(start.mock.calls[0][0]).toEqual({ world_id: 'sim-obstacles', robot_id: 's1', auto_name: true });
   });

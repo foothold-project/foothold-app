@@ -183,6 +183,12 @@
 .u4 .addf-board [data-map-ctl] .btn{height:28px;min-height:0;padding:0 8px!important;font-size:12px}
 .u4 .addf-board-map{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:crosshair}
 .u4 .addf-board-map[aria-hidden]{cursor:default}
+.u4 .addf-empty{position:absolute;inset:0;overflow:hidden;border-radius:inherit;background:radial-gradient(ellipse at 50% 72%,#1a2027 0%,#0b0e11 70%)}
+.u4.light .addf-empty{background:radial-gradient(ellipse at 50% 72%,#eef1ef 0%,#f6f7f6 70%)}
+.u4 .addf-empty i{position:absolute;left:-20%;right:-20%;top:46%;bottom:-30%;background-image:radial-gradient(rgba(0,195,137,.45) 1.4px,transparent 1.6px);background-size:26px 26px;transform:perspective(420px) rotateX(58deg);transform-origin:50% 0}
+.u4.light .addf-empty i{background-image:radial-gradient(rgba(31,36,33,.28) 1.4px,transparent 1.6px)}
+.u4 .addf-empty img{position:absolute;left:50%;top:54%;width:46%;transform:translate(-50%,-50%);filter:drop-shadow(0 18px 18px rgba(0,0,0,.45))}
+.u4 .addf-map-lidar{display:block;position:relative;height:78px;overflow:hidden;pointer-events:none}
 .u4 .addf-board-none{position:absolute;inset:0 0 auto;display:flex;flex-direction:column;gap:10px;padding:22px;color:var(--af-mu)}
 .u4 .addf-wp{cursor:pointer}
 .u4 .addf-wp circle{fill:var(--af-ok);stroke:#fff;stroke-width:1.5px;vector-effect:non-scaling-stroke}

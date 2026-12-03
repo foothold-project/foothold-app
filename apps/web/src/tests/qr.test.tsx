@@ -275,7 +275,7 @@ describe('PC 로봇 추가 흐름 (W101)', () => {
   it('6 자리: 빈 칸으로 시작 · 숫자만 · 한 칸 넣으면 다음 칸 · 지우기는 앞 칸 · 6 칸 차면 claim 한 번 → 연결 점검', async () => {
     base({ 'POST /pairing/claim': { status: 200, body: { pairing_id: 'p1', robot_serial: SERIAL, expires_at: inMin(9) } } });
     await start();
-    expect(boxes()).toEqual([]);   // 6 자리 칸은 등록 QR 을 띄운 뒤(시안 4차)
+    expect(boxes()).toHaveLength(6);   // 6 자리 칸은 늘 보임(팀장 12/03 13:30 「원래 있던 아래 6 자리 코드 입력」 되살림)
     await pcWifi(flush);
     expect($('.addf-code-lab')!.textContent).toBe(CODE_LAB);
     expect(boxes().map((b) => b.value)).toEqual(['', '', '', '', '', '']);

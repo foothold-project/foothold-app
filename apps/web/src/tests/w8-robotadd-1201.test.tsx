@@ -72,7 +72,7 @@ it('QR 발급이 처음 503이어도 「입력 완료」 로 다시 요청할 �
   await flush();
   await pcWifi(flush);
   expect(box.textContent).not.toContain('QR 을 만드는 중');
-  expect(box.querySelectorAll('[data-u2-code]')).toHaveLength(0);
+  expect(box.querySelectorAll('[data-u2-code]')).toHaveLength(6);   // 6 자리 칸은 늘(팀장 12/03 13:30)
   await click('[data-link-btn="입력 완료"]');
   await flush();
   expect(issue).toHaveBeenCalledTimes(2);

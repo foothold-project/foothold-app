@@ -253,13 +253,6 @@
 .u4 .rhead .rchev{margin-left:auto;display:inline-flex;transition:transform .2s ease}
 .u4 .rhead .rchev .ic{width:14px;height:14px}
 .u4 .rhead.rfold[aria-expanded="false"] .rchev{transform:rotate(-90deg)}
-/* M18: 펼친 조 머리 오른쪽 위 · 아래 단추(관제 조 넘기기 .page-controls 와 같은 아이콘) */
-.u4 .rhead[data-rail-open]{cursor:default}
-.u4 .rhead .rpage{margin-left:auto;display:inline-flex;gap:2px}
-.u4 .rhead .rpage button{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:0;border-radius:6px;background:none;color:inherit;cursor:pointer}
-.u4 .rhead .rpage button:hover{color:var(--text,#E8EBF0);background:rgba(255,255,255,.06)}
-.u4 .rhead .rpage button[aria-disabled="true"]{opacity:.35;cursor:default}
-.u4 .rhead .rpage .ic{width:14px;height:14px}
 .u4 .rpeek{display:flex;align-items:center;height:40px;padding:0 14px;border-radius:12px;border:1px solid var(--line);font-size:12.5px;font-weight:700;color:var(--mu2);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .u4 .rpeek span{overflow:hidden;text-overflow:ellipsis}
 /* 대기조 펼침 = 한 줄 줄(40 px · 아이콘 · 이름 · 상태 한 줄 · 배터리)로 열다섯 대도 한 화면(팀장 12/02 15:20 «웬만해서 한 화면을 넘어가지 않는다») */

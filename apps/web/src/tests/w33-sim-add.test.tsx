@@ -80,10 +80,10 @@ describe('W33 시뮬 로봇 만들기', () => {
     expect(find(`${board} [data-map-ctl]`)).toBeNull();
   });
 
-  it('관제와 같은 어둠·밝음 탑뷰를 먼저 쓰고 그림이 없는 지도는 격자로 표시한다', async () => {
+  it('두 테마 모두 같은 밝은 탑뷰(팀장 12/03 13:30 「밝은 판도 어두운 판과 같은 그림」) · 그림이 없는 지도는 격자로 표시한다', async () => {
     await open([SITE, OTHER, EMPTY, OBSTACLES]);
     const img = (id: string) => find(`[data-sim-map="${id}"] image`)?.getAttribute('href');
-    expect(img('factory')).toBe(SITE_TOP.dark);
+    expect(img('factory')).toBe(SITE_TOP.light);
     expect(img('other')).toBe(api.imageUrl('mv-other'));
     act(() => setThemePref('light'));
     expect(img('factory')).toBe(SITE_TOP.light);
@@ -98,7 +98,7 @@ describe('W33 시뮬 로봇 만들기', () => {
     await click('[data-sim-env-chip="empty"]');
     expect(image()).toBeUndefined();
     expect(find('[data-sim-env-chip="empty"]')?.getAttribute('aria-pressed')).toBe('true');
-    expect(find('[data-sim-map]')).toBeNull();
+    expect(find('[data-sim-env-map="empty"]')).not.toBeNull();   // 지도 칸 자리 그대로(팀장 12/03 12:07)
     await click('[data-sim-env-chip="obstacles"]');
     expect(image()).toBe(api.imageUrl('mv-obstacles'));
     expect(find('[data-sim-env-chip="obstacles"]')?.getAttribute('aria-pressed')).toBe('true');
@@ -127,14 +127,15 @@ describe('W33 시뮬 로봇 만들기', () => {
     expect([...document.querySelectorAll('[data-sim-map]')].map((card) => card.textContent)).toEqual(['큰 공장 · 1층 · 마당과 배관']);
   });
 
-  it('내 로봇이 있어도 다른 후보로 만들고 계정 한도는 화면에 표시하지 않는다', async () => {
+  it('내 로봇이 있어도 다른 후보로 만들고 · 상한에 걸리면 까닭 한 줄과 「내 시뮬 로봇 정리」 단추(팀장 12/03 12:07 · mai 12:56)', async () => {
     const start = vi.spyOn(api, 'simStart').mockRejectedValue(new ApiFail(409, 'SIM_OWNER_LIMIT', 'limit', true));
     const done = await open([OTHER], [{ robot_id: 's1', owner_id: ADMIN.id } as SimRobotList['items'][number]]);
     expect(find<HTMLButtonElement>(make)?.disabled).toBe(false);
     await click(make);
     expect(start).toHaveBeenCalledWith({ world_id: OTHER.id, robot_id: 's2', spawn_floor_id: 'l1', auto_name: true }, undefined);
     expect(find<HTMLButtonElement>(make)?.disabled).toBe(true);
-    expect(find('[data-sim-make-why]')).toBeNull();
+    expect(find('[data-sim-make-why]')?.textContent).toContain('상한(4 대)');
+    expect(find('[data-sim-tidy]')?.textContent).toBe('내 시뮬 로봇 정리');
     expect(done).not.toHaveBeenCalled();
   });
 

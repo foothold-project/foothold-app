@@ -1,6 +1,6 @@
 // 실기 로봇 추가 · 폰 Wi-Fi (시안 4차 /home/jay/data/foothold/sian-1202/wifi-phone/index-v4.html · 팀장 14:52 확인 · 조정 14:57).
 // PC 와 폰이 짝 맺기 세션(서버 /pairing/link · 가지 vfxpedia/pairing-link-server)으로 같은 상태를 1 초마다 본다.
-//  PC: 앱 열기 QR(foothold://link#<코드>.<키>) → 폰 합류 「폰 연결됨」 → 폰이 찾은 망 · 고른 망 반영 → 입력 완료 → 등록 QR → 연결 점검(pairflow)
+//  PC: 앱 열기 QR(https://<공개 주소>/#/link/<코드>.<키> · linkinvite PUBLIC_APP) → 폰 합류 「폰 연결됨」 → 폰이 찾은 망 · 고른 망 반영 → 입력 완료 → 등록 QR → 연결 점검(pairflow)
 //  폰: 앱 열기 QR 로 합류 → 망 목록(Android 찾기) · 이 폰 핫스팟 쓰기 → 입력 완료 → 등록 QR 을 로봇 얼굴에 비추기 → 확인(phonepair)
 // 비밀번호: 입력한 기기만 평문을 들고, 상대에게는 앱 열기 QR 조각의 일회용 키로 봉해(seal.ts) 서버가 5 분 중계한다. 서버 · 로그에 평문 0.
 // 이 파일은 로봇에 몸 명령을 보내지 않는다(서버 짝 맺기 · offer · 등록 요청만).
@@ -266,7 +266,9 @@ export function PcLinkConnect({ s, keyText, code }: { s: LinkState; keyText: str
         </div></div>
       <div className="link-area"><div className="link-stp"><b>2</b>폰 화면을 로봇 얼굴 카메라에 비추기</div>
         <Camera live={s.live && !f} text={status} small={s.live && !f ? (s.robotId ? T.moveNext : T.next) : undefined} warn={warn || !!s.gone} /></div>
-      {showQr ? <div className="link-code">{code}</div> : <span className="addf-fill" />}
+      {/* 6 자리 입력은 늘 둔다 (팀장 12/03 13:30 「원래 있던 아래 6 자리 코드 입력」 · 앱 열기 QR 단계에도 로봇이 말해 주는 숫자로 바로 등록) */}
+      <span className="addf-fill" />
+      {code && <div className="link-code" data-link-code>{code}</div>}
       {s.why && <p className="addf-msg" role="alert">{s.why}</p>}
       {button && <button type="button" className={`addf-big link-big${button[0] === T.done && !ready ? ' inactive' : ''}`} data-link-btn={label}
         disabled={button[0] === T.done ? !ready : s.busy} onClick={button[1]}>{label}</button>}

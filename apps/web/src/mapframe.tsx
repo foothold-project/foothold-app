@@ -40,9 +40,9 @@ export function MapImage({ id, style, tint, ...rest }: { id: string; width: numb
  *  좌표는 로봇 탭 · 관제 작은 지도와 같은 proto/site.ts(K · OX · OY, 지도 원점 = 현장 원점): 공장 px → 현장 m(x 오른쪽 · y 위) → 이 판 그림 px(toPixel 과 같은 식).
  *  그림은 불투명이라 서버 판 그림을 덮는다 — 못 받으면 서버 판이 그대로 보인다. 요소(구역 · 지점)는 그 위에 그린다.
  *  그림 = 공장 질감판 위에서 본 그림(proto/site.ts SITE_TOP · 판마다 하나 · 관제 작은 지도와 같은 파일) */
-export function FactoryImage({ v }: { v: Pick<MapVersion, 'origin' | 'resolution' | 'height'> }) {
+export function FactoryImage({ v, href }: { v: Pick<MapVersion, 'origin' | 'resolution' | 'height'>; /** 같은 공장 틀의 다른 그림(시뮬 만들기 = 지도 탭 컬러 렌더 · 팀장 12/07) */ href?: string }) {
   const [, light] = useTheme();
-  const photo = useSiteTop(light);
+  const site = useSiteTop(light, !href), photo = href ?? site;
   const [ox, oy, yaw] = v.origin, c = Math.cos(yaw), s = Math.sin(yaw);
   const at = (px: number, py: number) => { const dx = (px - OX) / K - ox, dy = (OY - py) / K - oy; return [(c * dx + s * dy) / v.resolution, v.height - (-s * dx + c * dy) / v.resolution]; };
   const [e, f] = at(0, 0), [x1, y1] = at(1, 0), [x2, y2] = at(0, 1);

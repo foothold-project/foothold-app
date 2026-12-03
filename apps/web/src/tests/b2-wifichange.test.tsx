@@ -19,7 +19,7 @@ describe('앱 열기 QR 초대 · 로봇 id(Wi-Fi 바꾸기)', () => {
   afterEach(() => { clearLinkInvite(); history.replaceState(null, '', location.pathname); });
   it('#/link/<코드>.<키>.<로봇 id> 를 읽는다 · 로봇 id 없는 옛 꼴도 그대로', () => {
     const code = 'A'.repeat(24), key = newLinkKey();
-    expect(linkFromQr(code, key, ROBOT)).toBe(`foothold://link#${code}.${key}.${ROBOT}`);
+    expect(linkFromQr(code, key, ROBOT)).toBe(`https://app.foothold-project.dev/#/link/${code}.${key}.${ROBOT}`);
     history.replaceState(null, '', `#/link/${code}.${key}.${ROBOT}`);
     takeLinkInvite();
     expect(linkInvite()).toEqual({ code, key, robot: ROBOT });
