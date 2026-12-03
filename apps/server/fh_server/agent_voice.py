@@ -164,6 +164,10 @@ async def obey(realtime, robot_id, msg):
     holder = r.holder if r.holder and r.holder.actor and r.holder.holder_type == 'USER' else None
     # 돌려줄 사람과 그 사람이 받은 권한 (승인 granted · 기간 A4) 그대로 (Codex 02:00 반려 2)
     previous = (holder.actor, holder.granted, (holder.duration, holder.until) if holder.duration else None) if holder else None
+    if legacy_agent(peer) and not latched:
+        # 옛 에이전트 (stop_seen 없음, Codex 12/04 4 차 반려 3 · Jetson 41073e3a1): 잠기지 않은 로봇의 넘김 STOP 을 확인하지
+        # 못해 음성 주인이 조종권을 받지 못하고 화면 조종권까지 비운다. 서버만 먼저 올려도 지금처럼: 쥔 화면에 전달.
+        return forward(realtime, robot_id, msg)
     if msg.command in VOICE_POSTURE and (latched or holder is None):
         return await posture(realtime, rid, peer, msg, previous)
     if msg.command in DRIVES:  # 이동 (팀장 12/04 01:59 「앞으로 가 · 돌아 도 반드시」): 그 명령 동안만 음성 주인
@@ -224,6 +228,11 @@ DRIVES = {
 }
 
 
+def legacy_agent(peer):
+    """넘김 STOP 을 받은 것을 stop_seen 으로 알리지 않는 옛 에이전트 (상태를 받았는데 그 칸이 없음)."""
+    return 'latched' in peer.state and peer.state.get('stop_seen') is None
+
+
 def remote_active(peer):
     """리모컨이 이긴다 (팀장 위계 리모컨 > 사람 STOP > 음성): 화면 · 폰 길 remote_held, 설치 go2 는 막대를 움직이는 중
     remote_stick (잡기만 한 것은 아님, 리모컨 안내와 같은 기준)."""
@@ -242,13 +251,14 @@ async def drive(realtime, rid, peer, msg, previous):
             and r.holder.lease_id == job['lease_id']):
         axes, duration = DRIVES[msg.command]
         job.update(axes=list(axes), end=asyncio.get_running_loop().time() + duration)
+        job['kick'].set()   # 끝 정지 대기 (DRIVE_SETTLE_S) 중이면 바로 깨워 새 명령을 그 시간 끝까지 (Codex 4 차 반려 1)
         return C.AgentVoiceCommandResult(delivered=True, reason='voice')
     lease_id = await take_voice(realtime, rid, peer, previous)
     if not isinstance(lease_id, str):
         return lease_id
     axes, duration = DRIVES[msg.command]
     job = dict(voice=voice_actor(rid), lease_id=lease_id, previous=previous, axes=list(axes),
-               end=asyncio.get_running_loop().time() + duration, done=False)
+               end=asyncio.get_running_loop().time() + duration, done=False, kick=asyncio.Event())
     realtime.voice_jobs[rid] = job
     background(realtime, drive_loop(realtime, rid, peer, job))
     return C.AgentVoiceCommandResult(delivered=True, reason='voice')
@@ -274,10 +284,15 @@ async def drive_loop(realtime, rid, peer, job):
                 and not remote_active(peer) and realtime.agents.get(rid) is peer)
 
     async def tick(seconds=DRIVE_TICK_S):
+        # STOP (stopped) 은 늘, 새 음성 명령 (kick) 은 끝 정지 대기에서 바로 깨운다
+        kick = job['kick']
+        kick.clear()
+        waits = [asyncio.ensure_future(stopped.wait()), asyncio.ensure_future(kick.wait())]
         try:
-            await asyncio.wait_for(stopped.wait(), seconds)
-        except asyncio.TimeoutError:
-            pass
+            await asyncio.wait(waits, timeout=seconds, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for w in waits:
+                w.cancel()
     loop = asyncio.get_running_loop()
     seq = r.holder.seq + 1 if r.holder else 0
     try:

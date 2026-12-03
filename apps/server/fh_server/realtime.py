@@ -1982,6 +1982,14 @@ class Realtime:
                 self.note_audit(next((key for key, value in self.agents.items() if value is peer), None),
                                 {'op': 'CMD_DROPPED', 'data': {'reason': 'POLICY_STALE'}})
             return True
+        if (peer.state.get('remote_stick') is True and body.get('t') == 'cmd'
+                and any(body.get('axes') or ())):
+            # 설치 go2 막대를 움직이는 중 (Codex 12/04 4 차 반려 2): 큐에 들어간 서버 음성 이동 틀도 송신 직전에 버린다.
+            # 화면 손 조종 틀은 지금처럼 에이전트가 막는다 (이 칸으로 화면 조종권 · 송신을 바꾸지 않음).
+            record = self.arbiter.robots.get(next((key for key, value in self.agents.items() if value is peer), None))
+            holder = record.holder if record else None
+            if holder is not None and holder.actor is not None and str(holder.actor.connection).startswith('voice:'):
+                return True
         if peer.state.get('remote_held') is True and (
                 body.get('t') in ('cmd', 'unlock', 'posture', 'action', 'gait', 'goal')
                 or (body.get('t') == 'lease' and body.get('holder_type') == 'USER')):
@@ -4020,6 +4028,7 @@ class Realtime:
         if msg.remote_held is not None:
             self.set_remote_control(rid, peer, msg.remote_held)
         peer.state['remote_stick'] = msg.remote_stick  # 설치 go2 막대: 음성 이동만 끝냄 (agent_voice.remote_active)
+        peer.state['stop_seen'] = msg.stop_seen  # 없으면 옛 에이전트 (agent_voice.legacy_agent: 음성은 옛 길)
         lease_record = self.arbiter.robot(rid)
         pending = lease_record.transfer
         # 서버 음성 주인 (agent_voice.voice_actor, 화면 없음 · 팀장 12/04 01:20) 은 화면 권한 확인이 없다

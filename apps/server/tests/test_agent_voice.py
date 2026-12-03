@@ -565,3 +565,73 @@ def test_remote_stick_ends_voice_drive_and_gives_the_lease_up(client, seeded, rt
         assert not any(any(c['axes']) for c in seen), seen
         assert rt.arbiter.robot(rid).holder is None
         assert command(client, bearer(seeded), FORWARD).json() == {'delivered': False, 'reason': 'remote_active'}
+
+
+def test_next_voice_drive_during_the_end_settle_runs_its_whole_time(client, seeded, rt):
+    # Codex 12/04 4 차 반려 1: 앞 이동의 끝 0 뒤 정지 대기 (0.3 s) 중에 온 다음 이동은 바로 시작해 제 시간 끝까지 간다
+    import time
+    from apps.server.fh_server import agent_voice as A
+    rid = str(seeded['robots']['mine'])
+    idle = _state(4, 0, False, stop_seen=0)
+    with agent(client, seeded) as ag:
+        ag.send_json(idle)
+        thread, box = _post_in_thread(client, seeded, FORWARD)
+        _pump(ag, idle, 'cmd', lambda x: any(x['axes']))
+        thread.join(10)
+        _pump(ag, idle, 'cmd', lambda x: not any(x['axes']), total=4)   # 앞 이동의 끝 0: 지금 정지 대기 중
+        asked = time.monotonic()
+        thread, box = _post_in_thread(client, seeded, {'command': 'turn_left', 'transcript': '왼쪽으로 돌아'})
+        first = _pump(ag, idle, 'cmd', lambda x: x['axes'] == A.DRIVES['turn_left'][0], total=2)
+        late = time.monotonic() - asked
+        thread.join(10)
+        assert box['r'].json() == {'delivered': True, 'reason': 'voice'}
+        turns = [first]
+        while True:
+            try:
+                frame = _pump(ag, idle, 'cmd', total=0.5)
+            except AssertionError:
+                break
+            if frame['axes'] != A.DRIVES['turn_left'][0]:
+                break
+            turns.append(frame)
+        assert late < 0.2, late
+        assert len(turns) >= int(A.DRIVES['turn_left'][1] / A.DRIVE_TICK_S) - 4, len(turns)
+
+
+def test_remote_stick_drops_a_queued_voice_frame_at_the_last_send_gate(client, seeded, rt):
+    # Codex 12/04 4 차 반려 2: 큐에 든 음성 이동 틀은 remote_stick 처리 뒤 송신 직전 관문에서 버린다 (화면 틀은 그대로)
+    rid = str(seeded['robots']['mine'])
+    idle = _state(4, 0, False, stop_seen=0)
+    with agent(client, seeded) as ag:
+        ag.send_json(idle)
+        thread, box = _post_in_thread(client, seeded, {'command': 'turn_around', 'transcript': '뒤로 돌아'})
+        cmd = _pump(ag, idle, 'cmd', lambda x: any(x['axes']))
+        thread.join(10)
+        peer = rt.agents[rid]
+        frame = {'t': 'cmd', 'lease_id': cmd['lease_id'], 'seq': cmd['seq'] + 50, 'axes': [0.0, 0.0, 0.5]}
+        assert rt.blocked_agent_control(peer, dict(frame)) is False or peer.state.get('remote_stick') is not True
+        peer.state['remote_stick'] = True
+        assert rt.blocked_agent_control(peer, dict(frame)) is True
+        assert rt.blocked_agent_control(peer, dict(frame, axes=[0, 0, 0])) is False   # 0 은 막지 않음
+        peer.state['remote_stick'] = None
+
+
+def test_legacy_agent_without_stop_seen_keeps_the_screen_route(client, seeded, rt):
+    # Codex 12/04 4 차 반려 3: 옛 에이전트 (stop_seen 없음 · Jetson 41073e3a1) 의 잠기지 않은 화면 조종권 로봇에 음성 이동은
+    # 지금처럼 쥔 화면에 전달하고 조종권을 건드리지 않는다 (서버만 먼저 올려도 화면 조종이 깨지지 않음).
+    from .test_realtime import receive, screen, take
+    rid = str(seeded['robots']['mine'])
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as ws:
+        lease = take(ws, ag, rid)
+        ag.send_json(_state(4, 0, False))   # 옛 에이전트: stop_seen 칸 없음
+        import time
+        for _ in range(40):
+            if rt.agents[rid].state.get('latched') is False:
+                break
+            time.sleep(0.05)
+        before = rt.arbiter.robot(rid).holder
+        assert command(client, bearer(seeded), FORWARD).json() == {'delivered': True, 'reason': None}
+        frame = receive(ws, 'voice_command')
+        assert frame['lease_id'] == lease
+        after = rt.arbiter.robot(rid).holder
+        assert after is not None and after.lease_id == before.lease_id and rt.arbiter.robot(rid).transfer is None
