@@ -1067,6 +1067,13 @@ class Go2Sink:
                 return
             if self.now()-self._release_last.get(lane, float('-inf')) < STOP_RETRY_S:
                 return
+            if self._resting_for_stop(sample):
+                # 쉬는 자세 (엎드림 · 앉음 정지) 는 정지 길 (_stop_output) 과 같이 SDK 호출을 생략한다. Go2 X 12/03
+                # 14:27:45: 엎드린 로봇 (mode 0 · 0.07 m) 에 풀어 주기 StopMove 가 code 0 으로 닿자 0.33 m 로 일어섰다.
+                # 움직임이 보이면 _resting_for_stop 이 거짓이 되어 다음 재시도에서 보낸다.
+                self._release_sent.add(lane)
+                self._release_last[lane] = self.now()
+                return
             self._release_inflight.add(lane)
             self._release_last[lane] = self.now()
             self._release_sent.add(lane)
