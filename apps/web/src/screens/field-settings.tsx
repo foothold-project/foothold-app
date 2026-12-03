@@ -31,12 +31,23 @@ export const when = (iso: string, today = false, now = new Date(), yesterday = t
   return gap === 0 ? (today ? `오늘 ${hm}` : hm) : gap === 1 && yesterday ? `어제 ${hm}` : `${md(iso)} ${hm}`;
 };
 /** 서버에서 한 번 받기(deps 가 바뀌면 다시). err = 서버 문장 */
+/** 잠깐 뒤 다시 받으면 되는 실패: 서버 바쁨 · 혼잡(503 SERVER_BUSY 등) · 응답 늦음 · 연결 끊김. 권한 · 없는 경로는 다시 받지 않음 */
+export const transient = (e: unknown) => e instanceof ApiFail && (e.status === 503 || e.status === 502 || e.status === 504 || e.code === 'TIMEOUT' || e.code === 'NETWORK');
+/** 다시 받는 간격(ms): 1 · 2 · 4 · 8 · 10 s 뒤, 그 뒤 10 s 마다(rt.ts 503 다시 붙기와 같은 간격) */
+export const RELOAD_MS = [1000, 2000, 4000, 8000, 10000];
 export function useLoad<T>(get: () => Promise<T>, deps: DependencyList) {
   const [st, set] = useState<{ v?: T; err?: string }>({});
   useEffect(() => {
-    let live = true;
-    get().then((v) => live && set({ v }), (e) => live && set({ err: (e as ApiFail).message ?? String(e) }));
-    return () => { live = false; };
+    // 서버가 바빠 못 받으면 안내를 띄운 채 저절로 다시 받고, 받으면 안내를 지운다(FIX-LIST 납품 25 · S10: 공개판 사용자 표가
+    // 「서버가 바쁩니다. 잠시 뒤 다시 시도하세요.」 로 0 행에 머묾 · 다시 받는 길이 없어 서버가 풀린 뒤에도 안내가 남음)
+    let live = true, k = 0, timer: ReturnType<typeof setTimeout> | undefined;
+    const load = () => get().then((v) => live && set({ v }), (e) => {
+      if (!live) return;
+      set((p) => ({ v: p.v, err: (e as ApiFail).message ?? String(e) }));
+      if (transient(e)) timer = setTimeout(load, RELOAD_MS[Math.min(k++, RELOAD_MS.length - 1)]);
+    });
+    void load();
+    return () => { live = false; clearTimeout(timer); };
   }, deps);   // eslint-disable-line react-hooks/exhaustive-deps
   return st;
 }

@@ -84,3 +84,34 @@ describe('다듬기 39 · 「이 PC 에 설치」 (설치 파일 없이 웹을 �
     expect(box.querySelector('[data-u9-dl="pc"]')!.getAttribute('href')).toBe('/api/v1/system/apps/pc');
   });
 });
+
+describe('납품 25 (설정 몫 · S10) · 서버 바쁨 뒤 저절로 다시 받고 안내를 지움', () => {
+  it('사용자 표: 503 SERVER_BUSY 두 번 → 1 s · 2 s 뒤 다시 받아 표가 차고 「서버가 바쁩니다」 가 사라짐', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let busy = 2, asked = 0;
+    const busyRep = () => new Response(JSON.stringify({ error: { code: 'SERVER_BUSY', message: '서버가 바쁩니다. 잠시 뒤 다시 시도하세요.', detail: {} } }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+    vi.stubGlobal('fetch', async (input: string) => {
+      const u = new URL(String(input), 'http://x');
+      if (u.pathname.endsWith('/users')) { asked += 1; if (busy-- > 0) return busyRep(); return new Response(JSON.stringify({ items: [{ id: 'u1', username: 'a', display_name: '운영자 A', role: 'OPERATOR', locked: false, robot_ids: [], created_at: '2026-11-01T00:00:00Z' }], next_cursor: null }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
+      if (u.pathname.endsWith('/robots')) return new Response(JSON.stringify({ items: [], next_cursor: null }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify({ items: [], next_cursor: null }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    try {
+      await open('users');
+      expect(box.textContent).toContain('서버가 바쁩니다');
+      await act(async () => { await vi.advanceTimersByTimeAsync(1100); }); await flush();
+      await act(async () => { await vi.advanceTimersByTimeAsync(2100); }); await flush();
+      expect(asked).toBe(3);
+      expect(box.textContent).toContain('운영자 A');
+      expect(box.textContent).not.toContain('서버가 바쁩니다');
+    } finally { vi.useRealTimers(); }
+  });
+  it('권한 없음(403)은 다시 받지 않음', async () => {
+    const { transient } = await import('../screens/field-settings');
+    const { ApiFail } = await import('../api');
+    expect(transient(new ApiFail(503, 'SERVER_BUSY', 'x'))).toBe(true);
+    expect(transient(new ApiFail(0, 'TIMEOUT', 'x'))).toBe(true);
+    expect(transient(new ApiFail(403, 'FORBIDDEN', 'x'))).toBe(false);
+    expect(transient(new ApiFail(404, 'NOT_FOUND', 'x'))).toBe(false);
+  });
+});

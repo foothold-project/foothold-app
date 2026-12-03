@@ -839,7 +839,7 @@ function useResetDefaults({ org, admin, fields, extra = [], title, done, cancel 
         {err && <p role="alert" className="why u9-orgerr" style={{ fontSize: '13px', fontWeight: 700, marginTop: '12px' }}>{err}</p>}
         <div style={{ display: 'flex', gap: '10px', marginTop: '22px' }}>
           <button type="button" className="mbtn sec" style={{ flex: 1 }} onClick={close} autoFocus>취소</button>
-          <button type="button" className="btnp mbtn" style={{ flex: 1 }} disabled={busy} onClick={() => void go()} data-u9-reset-go>되돌리기</button></div>
+          <button type="button" className="btnp mbtn" style={{ flex: 1 }} disabled={busy} onClick={() => void go()} data-u9-reset-go>기본값으로 되돌리기</button></div>
       </div></> };
 }
 
