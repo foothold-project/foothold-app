@@ -152,13 +152,13 @@ describe('기록 탭 — 서버 목록 그대로', () => {
     expect([...$('[data-hs-main] .thd')!.children].map((t) => t.textContent)).toEqual(['등급', '클립', '사건', '묶음', '로봇', '시각', '클립 길이']);
     const [a, b] = evs().map((r) => [...r.children].map((td) => td.textContent));
     expect([a[0], a[2], a[3], a[4]]).toEqual(['주의', '사건 2 문장김총괄', '안전', 'Go2-A실제']);
-    expect([b[0], b[2], b[3], b[4]]).toEqual(['정보', '사건 1 문장', '사용자 작업', '없음']);   // INFO = 옅은 정보 칸(.lv.i)
+    expect([b[0], b[2], b[3], b[4]]).toEqual(['정보', '사건 1 문장', '사용자 작업', '서버']);   // INFO = 옅은 정보 칸(.lv.i)
     expect(evs().map((r) => r.querySelector('[data-lv]')!.getAttribute('data-lv'))).toEqual(['w', 'i']);
   });
-  it('로봇·사람 칸: id 가 있는데 이름을 모르면 「이름 모름」, 둘 다 없으면 「없음」 (t19)', async () => {
+  it('로봇·사람 칸: id 가 있는데 이름을 모르면 「이름 모름」, 로봇 없는 사건은 「서버」 (t19 · 「없음」 금지 · 조정 12/03 18:48 ③)', async () => {
     serve(signedIn(KIM, { 'GET /events': list([ev('3', { robot_id: 'r-gone' }), ev('2', { robot_id: null, user_id: 'u-gone' }), ev('1', { robot_id: null, user_id: null })]) }));
     await open('#/history');
-    expect(evs().map((r) => r.children[4].textContent)).toEqual(['이름 모름', '없음', '없음']);   // 로봇 칸
+    expect(evs().map((r) => r.children[4].textContent)).toEqual(['이름 모름', '서버', '서버']);   // 로봇 칸
     expect(evs().map((r) => r.querySelector('[data-who]')?.textContent ?? null)).toEqual([null, '이름 모름', null]);   // 사람 = 사건 칸 아래 줄
   });
   it('INFO 는 정상이라 단정하지 않음 · 서버가 INFO 로 저장한 실패 코드(정지 확인 실패 등)는 주의', async () => {

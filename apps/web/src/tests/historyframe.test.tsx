@@ -220,7 +220,7 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
     expect(five.querySelector('[data-clip-cell]')!.textContent).toBe('기록만');   // 정보 등급 = 등급 칸 「정보」 와 같은 말 안 씀(W182)
     expect(one.querySelector('.tm')!.textContent).toBe('14:20:00');
     expect(one.querySelector('.rt2')!.textContent).toBe('실제');
-    expect(five.querySelector('.rb')!.textContent).toBe('없음');
+    expect(five.querySelector('.rb')!.textContent).toBe('서버');
   });
   it('표 위 한 줄: 필터 없음 · 받은 사건 n 건 → 고르면 고른 필터 칩 (요청은 서버 매개변수 그대로)', async () => {
     serve(); await open(false);

@@ -91,6 +91,13 @@ export function modeTitle(e: Ev) {
   const to = e.data?.to, robot = e.message_params?.robot, m = GAITS.find((x) => x.g === to);
   return m && typeof robot === 'string' ? `${sentence(robot)} 걷기 모드가 ${m.name} ${PARTICLE[m.g] ?? '로'} 바뀌었습니다.` : null;
 }
+/** 상세 머리의 짧은 사건 이름(승인 u8_2_fall 「넘어짐」 · 조정 12/03 18:48 ①): 이름 · 칩 · 단추가 한 줄. 긴 서버 문장은 목록 · 툴팁(title) 에. 모르는 코드는 문장 그대로(한 줄에서 말줄임) */
+const SHORT: Record<string, string> = {
+  ROBOT_FALL_OBSERVED: '넘어짐', ROBOT_FALL_RECOVERED: '일어섬', MODE_CHANGED: '모드 전환', GAIT_CHANGED: '모드 전환', GO2_GAIT: '모드 전환 요청',
+  RECORD_MARKED: '지금 장면 저장', JOINT_TEMP_OUTLIER: '관절 온도 이상', JOINT_TEMP_SPIKE: '관절 온도 급등', STOP: '정지', SERVER_LINK_LOST: '연결 끊김',
+  AGENT_DISCONNECTED: '연결 끊김', AGENT_CONNECTED: '연결됨', LOGIN: '로그인', PHOTO_STORED: '사진 저장', SENSOR_LOG_STORED: '센서 기록 저장',
+};
+export const shortTitle = (e: Ev) => (langPref() === 'en' ? null : SHORT[e.code ?? '']) ?? title(e);
 /** 잦은 연결 · 로그인 사건 묶기(조정 12/03 18:00 · 운영 목록도 「K-09 서버에 다시 연결합니다 · 연결이 닫혔습니다」 로 덮임):
  *  같은 날 같은 로봇의 연결 사건 · 같은 사람의 로그인 사건은 가장 최근 한 줄에 「외 N 건」 으로 접는다(사이에 낀 다른 사건은 그대로 보임) */
 const NOISE: Record<string, string> = Object.fromEntries([
@@ -322,7 +329,7 @@ export function HistoryU8(c: HistoryCtx) {
                 <button type="button" className="btns" id="n-folder" style={{ borderColor: 'rgba(0,195,137,.45)' }} onClick={() => setGot(null)}><Ic d={IC.x} s={16} />닫기</button>
               </> : <button type="button" className="btns" id="n-export" onClick={() => setModal('export')}><Ic d={IC.dl} s={17} />내보내기</button>}
             </div>
-            <Chips c={c} f={f} quick={quick} set={set} period={period} clear={clear} clearSearch={() => { setSearch(''); set({ search: '' }); }} filtered={filtered} count={ev.busy || ev.err ? null : items.length} more={!!ev.next} />
+            <Chips c={c} f={f} quick={quick} set={set} period={period} clear={clear} clearSearch={() => { setSearch(''); set({ search: '' }); }} filtered={filtered} count={ev.busy || ev.err ? null : !f.clips && ev.total !== null ? ev.total : items.length} more={!!ev.next && (f.clips || ev.total === null)} />
             <div className="thd" style={{ marginTop: '6px' }}><span>등급</span><span>클립</span><span>사건</span><span>묶음</span><span>로봇</span><span>시각</span><span>클립 길이</span></div>
             <div className="u8-rows" role="region" aria-label="사건" data-rows>
               {focusErr && <div className="u8-msg u8-focus" role="alert" aria-label="알림에서 연 기록" data-focus-err>{focusErr}
@@ -403,7 +410,7 @@ function MarkButton({ c, open }: { c: HistoryCtx; open: () => void }) {
   return <button type="button" className="btns" id="n-markbtn" style={{ marginLeft: 'auto' }} disabled={none} title={none ? '남길 로봇이 없습니다' : undefined} onClick={open}><Ic d={IC.flag} s={17} />지금 장면 저장</button>;
 }
 
-/** 필터 줄(u8_1 「필터 없음 · 사건 n 건」 · u8_3 칩 + 「필터 모두 풀기」 · 「맞는 사건 n 건」). 전체 수는 서버가 주지 않아 받은 수, 더 있으면 «이상» */
+/** 필터 줄(u8_1 「필터 없음 · 사건 n 건」 · u8_3 칩 + 「필터 모두 풀기」 · 「맞는 사건 n 건」). 수 = 서버가 첫 쪽에 센 전체 수(EventList.total). 서버가 세지 않았거나(옛 서버) 화면이 거른 목록(재생 가능한 클립만)이면 받은 수, 더 있으면 «이상» */
 function Chips({ c, f, quick, set, period, clear, clearSearch, filtered, count, more }: { c: HistoryCtx; f: Filter; quick: number; set: (p: Partial<Filter>) => void; period: (i: number) => void;
   clear: () => void; clearSearch: () => void; filtered: boolean; count: number | null; more: boolean }) {
   const g = groupOf(f.category), lv = SEVS.find(([k]) => k === f.severity)?.[1], r = f.robot ? c.robots.find((x) => x.id === f.robot)?.name ?? '이름 모름' : '';
@@ -460,7 +467,7 @@ function Row({ e, more, n, open }: { e: Ev; more: number; n: Names; open: () => 
         : <div className="noclip" data-clip-cell="no"><Ic d={IC.info} s={18} />{cell}</div>}
     <div className="t2">{title(e)}{hb && <span className={`u8-hb ${hb}`} data-handback={hb}><Ic d={hb === 'manual' ? IC.user : IC.repeat} s={12} />{HANDBACK[hb]}</span>}{more > 0 && <span className="u8-hb" data-folded={more} title={`이날 같은 ${FOLD_NAME[NOISE[e.code ?? '']]}를 이 줄에 묶었습니다`}><Ic d={IC.repeat} s={12} />외 {more} 건</span>}{who && <small data-who>{who}</small>}</div>
     <span className="catx"><Ic d={g?.ic ?? IC.info} s={16} />{g?.name ?? '기타'}</span>
-    <div className="rb">{r || '없음'}{r && simName(sim) && <span className={`rt2${sim ? ' sim' : ''}`}>{simName(sim)}</span>}</div>
+    <div className="rb">{r || '서버'}{r && simName(sim) && <span className={`rt2${sim ? ' sim' : ''}`}>{simName(sim)}</span>}</div>
     <div className="tm">{clock(stamp(e))}</div>
     <span className={seconds == null ? 'cl no' : 'cl'} data-len>{length}</span>
   </div>;
@@ -495,7 +502,7 @@ function EventView({ e, list, n, c, f, quick, back: leave, pick, fromBell }: { e
       <span className="mu2" style={{ marginLeft: 'auto', fontSize: '13px', fontWeight: '600' }}>{scope}</span></div>
       <div className="u8-sevs">{items.map((x) => <SevRow key={x.id} e={x} n={n} on={x.id === e.id} pick={() => pick(x)} />)}</div>
     </div>
-    <div className="eh" aria-label={fromBell ? '알림에서 연 기록' : '사건'} data-eh><span className="ttl" style={{ fontSize: '26px' }} title={title(e)} data-title>{title(e)}</span><span className={`lv ${l}`}><Ic d={LV[l][1]} s={16} />{LV[l][0]}</span>
+    <div className="eh" aria-label={fromBell ? '알림에서 연 기록' : '사건'} data-eh><span className="ttl" style={{ fontSize: '26px' }} title={title(e)} data-title>{shortTitle(e)}</span><span className={`lv ${l}`}><Ic d={LV[l][1]} s={16} />{LV[l][0]}</span>
       {r && <span className="g dk st" style={sim ? { borderStyle: 'dashed' } : undefined}><Ic d={IC.robot} s={17} />{r}{simName(sim) && <small>{simName(sim)}</small>}</span>}
       <span className="g dk st"><Ic d={IC.cal} s={17} />{clock(stamp(e))}<small>{d.md}</small></span>
       {move ? <span className="g dk st" data-mode><Ic d={IC.mount} s={17} />{move.to.name.replace(/ Mode$/, '')}<small>바뀐 모드</small></span>
@@ -670,11 +677,13 @@ function InfoView({ e, n, c, pick }: { e: Ev; n: Names; c: HistoryCtx; pick: (e:
   const g = groupOf(e.category), r = n.robot(e), day = new Date(stamp(e)).toLocaleDateString('sv'), photo = photoOf(e), step = fileStep(e);
   const near = useEvents({ ...NONE, robot: e.robot_id ?? '', from: day, to: day }, c.cancel, 20), [bad, setBad] = useState(false), move = modeMove(e);
   const scene = sceneOf(e), poster = posterOf(e), [shotBad, setShotBad] = useState(false);
+  // 아래 사실 칸 첫째: 사람이 한 사건이면 「사람」, 로봇이 스스로 모드를 바꾼 사건(data.source robot)이면 「바꾼 곳」(임무 중이면 임무 단계). 모르면 칸을 뺌 (조정 12/03 18:48 ②)
+  const who: [string, string] | null = n.user(e) ? ['사람', n.user(e)!] : e.data?.source === 'robot' ? ['바꾼 곳', e.run_id || e.data?.run_id ? '임무 단계 (로봇)' : '로봇 쪽 · 앱 요청 아님'] : null;
   const card = (m: { name: string; note: string }, now: boolean) => <div className="u8-mode" data-mode-card={now ? 'to' : 'from'} style={{ width: '340px', height: '200px', borderRadius: '20px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '10px',
     background: now ? 'rgba(0,195,137,.12)' : 'rgba(255,255,255,.04)', boxShadow: `inset 0 0 0 1px ${now ? 'rgba(0,195,137,.45)' : 'rgba(255,255,255,.12)'}`, color: now ? '#fff' : '#cfd5de' }}>
     <Ic d={IC.mount} s={30} style={{ color: now ? '#00c389' : '#9aa19d' }} /><span style={{ fontSize: '22px', fontWeight: '800' }} translate="no">{m.name}</span>{m.note && <span className="mu2" style={{ fontSize: '13px', fontWeight: '600' }}>{m.note}</span>}</div>;
   return <>
-    <div className="pane" style={{ left: '388px', top: '200px', width: '1000px', bottom: '24px', padding: '28px 30px' }} data-info-pane>
+    <div className="pane" style={{ left: '388px', top: '160px', width: '1000px', bottom: '24px', padding: '28px 30px' }} data-info-pane>
       <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">{move ? '무엇이 바뀌었나' : '무엇이 있었나'}</span>
         <span className="row mu2" style={{ gap: '8px', fontSize: '13.5px', fontWeight: '600' }}><Ic d={IC.info} s={17} />{e.severity === 'INFO' ? '정보 단계 사건은 영상 없이 기록만 남깁니다' : '이 사건은 영상 없이 기록만 남았습니다'}</span></div>
       <div className="row" style={{ gap: '26px', marginTop: '30px', justifyContent: 'center' }}>
@@ -699,14 +708,22 @@ function InfoView({ e, n, c, pick }: { e: Ev; n: Names; c: HistoryCtx; pick: (e:
           <ScenePlace scene={scene} shot={poster && !shotBad ? 'poster' : 'none'}>{poster && !shotBad && <img src={poster} alt="" aria-hidden onError={() => setShotBad(true)} />}</ScenePlace>
           <SpeedCell scene={scene} />
           <AlertCell scene={scene} />
-        </div></>}
-      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${e.robot_at ? 3 : 2},1fr)`, gap: '0', position: 'absolute', left: '30px', right: '30px', bottom: '28px', borderTop: '1px solid var(--line)', paddingTop: '24px' }}>
-        <div><div className="mu2" style={{ fontSize: '13px', fontWeight: '600' }}>사람</div><div style={{ fontSize: '18px', fontWeight: '800', marginTop: '6px' }} data-fact="who">{n.user(e) || '로봇'}</div></div>
+        </div>
+        {/* 그날 이 로봇의 모드 바뀜(조정 12/03 18:48 ②): 같은 로봇 그날 사건(GET /events) 중 모드 전환만 · 시각 순 · 이 사건 표시. 하나뿐이면 줄을 그리지 않음 */}
+        {(() => { const days = near.items.filter((x) => modeMove(x)).sort((a, b) => stamp(a).localeCompare(stamp(b)));
+          return days.length > 1 && <>
+            <div style={{ marginTop: '32px', fontSize: '15px', fontWeight: '800', marginBottom: '8px' }}>그날 모드 바뀜</div>
+            <div className="u8-modeday" data-mode-day>{days.map((x) => { const m = modeMove(x)!;
+              return <button type="button" key={x.id} className={x.id === e.id ? 'on' : undefined} aria-current={x.id === e.id || undefined} onClick={() => pick(x)} data-mode-day-item={x.id}>
+                <span className="mu2">{clock(stamp(x))}</span><b translate="no">{m.from.name.replace(/ Mode$/, '')} → {m.to.name.replace(/ Mode$/, '')}</b></button>; })}</div></>; })()}
+      </>}
+      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${1 + (e.robot_at ? 1 : 0) + (who ? 1 : 0)},1fr)`, gap: '0', position: 'absolute', left: '30px', right: '30px', bottom: '28px', borderTop: '1px solid var(--line)', paddingTop: '24px' }}>
+        {who && <div><div className="mu2" style={{ fontSize: '13px', fontWeight: '600' }}>{who[0]}</div><div style={{ fontSize: '18px', fontWeight: '800', marginTop: '6px' }} data-fact="who">{who[1]}</div></div>}
         {e.robot_at && <div><div className="mu2" style={{ fontSize: '13px', fontWeight: '600' }}>로봇 시각</div><div style={{ fontSize: '18px', fontWeight: '800', marginTop: '6px' }} data-fact="robot-at">{full(e.robot_at)}</div></div>}
         <div><div className="mu2" style={{ fontSize: '13px', fontWeight: '600' }}>서버가 받은 시각</div><div style={{ fontSize: '18px', fontWeight: '800', marginTop: '6px' }} data-fact="at">{full(e.at)}</div></div>
       </div>
     </div>
-    <div className="pane" style={{ left: '1412px', top: '200px', right: '24px', bottom: '24px', padding: '28px 24px' }} data-near>
+    <div className="pane" style={{ left: '1412px', top: '160px', right: '24px', bottom: '24px', padding: '28px 24px' }} data-near>
       <div className="ttl">같은 시간대{r ? ` ${r}` : ''}</div>
       <div className="mu2" style={{ fontSize: '13px', fontWeight: '600', marginTop: '6px' }}>그날 사건</div>
       <div className="u8-near" style={{ marginTop: '16px' }}>

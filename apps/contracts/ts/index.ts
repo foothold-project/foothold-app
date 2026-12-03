@@ -701,6 +701,8 @@ export interface EventClipList {
 export interface EventList {
   items: Event[];
   next_cursor: string | null;
+  /** 첫 쪽(cursor 없음)에만: 이 필터에 맞는 사건 전체 수. 다음 쪽은 없음 */
+  total?: number | null;
 }
 
 export interface ExecutableAgentScenario {

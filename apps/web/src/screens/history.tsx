@@ -223,10 +223,11 @@ export const why = (e: ApiFail) => (e.status === 404 ? `${e.message} 로봇 담�
 /** off = 받지 않음(빈 목록 · 요청 0) · 폰 알림 목록(phonehistory.tsx)이 등급 칸을 고르지 않았을 때 */
 export function useEvents(f: Filter, cancel: AbortSignal | undefined, limit: number, off = false) {
   const [items, setItems] = useState<Ev[]>([]), [next, setNext] = useState<string | null>(null), [busy, setBusy] = useState(true), [err, setErr] = useState<ApiFail | null>(null);
+  const [total, setTotal] = useState<number | null>(null);   // 첫 쪽에 서버가 센 이 필터의 전체 수(옛 서버는 없음)
   const seq = useRef(0), key = off ? 'off' : params(f)?.toString() ?? 'bad';
   const load = (cursor?: string) => {
     const n = ++seq.current, q = params(f);
-    if (!cursor) { setItems([]); setNext(null); }   // 다른 필터의 목록을 이 필터 결과처럼 보이지 않게
+    if (!cursor) { setItems([]); setNext(null); setTotal(null); }   // 다른 필터의 목록을 이 필터 결과처럼 보이지 않게
     if (off) { setErr(null); setBusy(false); return; }
     if (!q) { setErr(BAD_DAY); setBusy(false); return; }
     q.set('limit', String(limit));
@@ -235,6 +236,7 @@ export function useEvents(f: Filter, cancel: AbortSignal | undefined, limit: num
     api.events(q, cancel).then(shape(isEvents)).then((r) => {
       if (n !== seq.current) return;
       setItems((old) => (cursor ? [...old, ...r.items] : r.items)); setNext(r.next_cursor); setBusy(false);
+      if (!cursor) setTotal(typeof r.total === 'number' ? r.total : null);
     }, (e: ApiFail) => { if (n !== seq.current || e.code === 'CANCELED') return; setErr(e); setBusy(false); });   // 더 받기 실패면 받은 목록·cursor 그대로(다시 시도)
   };
   useEffect(() => { load(); }, [key]);
@@ -249,7 +251,7 @@ export function useEvents(f: Filter, cancel: AbortSignal | undefined, limit: num
       setItems((old) => { const have = new Set(old.map((x) => x.id)); return [...r.items.filter((x) => !have.has(x.id)), ...old.map((x) => got.get(x.id) ?? x)]; });
     }, () => {});   // 조용한 다시 읽기 실패는 지금 목록 그대로
   };
-  return { items, next, busy, err, more: () => load(next ?? undefined), again: () => load(), refresh };
+  return { items, next, total, busy, err, more: () => load(next ?? undefined), again: () => load(), refresh };
 }
 
 /** 기록 탭에 필요한 것만 · 로봇이 0대여도 계정·내 행동 기록과 알림 링크는 연다(LG-01·05) */

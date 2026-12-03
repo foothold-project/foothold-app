@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Event as Ev } from '../../../contracts/ts';
-import { foldNoise, modeTitle } from '../screens/historyu8';
+import { foldNoise, modeTitle, shortTitle } from '../screens/historyu8';
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 3, 9, 0) - min * 60_000).toISOString();
 const ev = (id: string, code: string, min: number, p: Partial<Ev> = {}) => ({ id, code, at: at(min), robot_at: null, robot_id: 'k8', user_id: null, category: 'LINK', severity: 'INFO', message: '', data: {}, ...p }) as unknown as Ev;
@@ -32,5 +32,13 @@ describe('모드 전환 제목', () => {
   it('모르는 모드 · 다른 사건은 서버 문장 그대로(null)', () => {
     expect(modeTitle(mode('jump'))).toBeNull();
     expect(modeTitle(ev('x', 'SERVER_RETRY', 0))).toBeNull();
+  });
+});
+
+describe('상세 머리 짧은 이름', () => {
+  it('넘어짐 · 모드 전환은 짧은 이름, 모르는 코드는 서버 문장', () => {
+    expect(shortTitle(ev('f', 'ROBOT_FALL_OBSERVED', 0, { message: '14:27 Go2 X 몸 기울기에서 넘어짐이 감지되었습니다.' } as Partial<Ev>))).toBe('넘어짐');
+    expect(shortTitle(ev('m', 'MODE_CHANGED', 0))).toBe('모드 전환');
+    expect(shortTitle(ev('x', 'SOMETHING_NEW', 0, { message: '12:00 새 사건입니다.' } as Partial<Ev>))).toContain('새 사건입니다');
   });
 });
