@@ -120,6 +120,24 @@ def test_admin_full_tenant_and_id_filters(client, seeded, records):
         assert client.get('/api/v1/events', params={key: str(value)}).status_code == 404
 
 
+def test_simulation_filter_puts_demo_robots_with_real(client, seeded, records):
+    """다듬기 36 · H26: 데모 = 실기. 「실제」 거르기에 데모 로봇 사건이 들고 「모의 실행」 에는 데모 아닌 시뮬만."""
+    engine = create_engine(seeded['urls']['migrate'])
+    mine, theirs = seeded['robots']['mine'], seeded['robots']['theirs']
+    try:
+        with engine.begin() as conn:
+            conn.execute(text('UPDATE robots SET simulation=true, demo=true WHERE id=:id'), {'id': mine})
+            conn.execute(text('UPDATE robots SET simulation=true, demo=false WHERE id=:id'), {'id': theirs})
+        login(client, 'admin')
+        real = {item['id'] for item in rows(client, simulation='false')['items']}
+        sim = {item['id'] for item in rows(client, simulation='true')['items']}
+        ids = {k: str(v) for k, v in records['ids'].items()}
+        assert ids['owned'] in real and ids['older'] in real and ids['owned'] not in sim
+        assert ids['hidden'] in sim and ids['action'] in sim and ids['hidden'] not in real
+    finally:
+        engine.dispose()
+
+
 def test_filters_inclusive_utc_seven_categories_and_cursor_ties(client, seeded, records):
     login(client)
     result = rows(client, robot_id=str(seeded['robots']['theirs']))
