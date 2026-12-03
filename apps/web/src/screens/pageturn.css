@@ -1,0 +1,10 @@
+/* 목록 쪽 넘김 한 자리 · 한 모양(pageturn.tsx · 팀장 12/03): 칸 맨 아래 가운데. 칸 안 목록은 맨 아래 64 px 를 비워 둔다(.turn-room) */
+.turn{position:absolute;left:0;right:0;bottom:12px;z-index:2;display:flex;justify-content:center;align-items:center;gap:12px;pointer-events:none}
+.turn>*{pointer-events:auto}
+.turn>button.btns{width:40px;height:40px;min-width:40px;padding:0;display:inline-flex;justify-content:center;align-items:center;font-size:16px;border-radius:10px}
+.turn>.num{min-width:56px;text-align:center;font-size:14px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--mu2,inherit)}
+/* 칸 안 작은 목록: 목록 상자(.turn-box · 높이 고정)의 맨 아래 · 쪽 넘김 한 줄(40 px) 자리는 목록이 비워 둔다 */
+.turn-box{position:relative;flex:none}
+.turn.box{bottom:0}
+/* 폰 설정(.st-org: 칸 높이 auto · position static)은 목록 끝에 흐름대로 */
+.st-org .turn{position:static;margin-top:12px}

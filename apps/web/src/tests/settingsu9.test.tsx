@@ -167,7 +167,7 @@ describe('계정(u9_1)', () => {
   it('최근 활동이 여섯 줄보다 많으면 쪽을 넘긴다(스크롤 없음)', async () => {
     serve({ ...base(), 'GET /events': list(Array.from({ length: 8 }, (_, i) => E(`l${i}`, 'LOGIN', `2026-11-${10 + i}T01:00:00Z`))) }); await open();
     expect(texts('[data-u9-act]')).toHaveLength(6);
-    expect($('[data-u9-pager]').textContent).toContain('1 / 2');
+    expect($('[data-turn]').textContent).toContain('1 / 2');
     await click($('[aria-label="다음 쪽"]'));
     expect(texts('[data-u9-act]')).toHaveLength(2);
   });
@@ -180,7 +180,7 @@ describe('계정(u9_1)', () => {
     try {
       serve({ ...base(), 'GET /events': evs }); await open();
       expect(pane('최근 활동').style.height).toBe('715px'); expect(pane('로그인 기기').style.height).toBe('1149px');
-      expect(texts('[data-u9-act]')).toHaveLength(10); expect($('[data-u9-pager]').textContent).toContain('1 / 2');
+      expect(texts('[data-u9-act]')).toHaveLength(10); expect($('[data-turn]').textContent).toContain('1 / 2');
       expect((u9src + fieldSrc).match(/height: ?grow\(\d+\)/g)).toHaveLength(12);   // 아래 끝(top + height = 1056)에 붙은 칸 모두(W26: 알림 「이렇게 알립니다」 칸이 더해짐)(설정 판 · 현장 설정 field-settings 로 나뉨)(12/02 A4: 음성 명령 칸은 창이 되어 빠짐 · B5: 시스템 실기 로봇 펌웨어 칸)
     } finally { setStage(null); }
   });
@@ -589,7 +589,7 @@ describe('현장 네트워크 = OrgSettings.networks 읽고 쓰기', () => {
     expect(box.querySelector('[data-u9-net-form]')).toBeNull();
     expect(P().textContent).toContain('현장 네트워크는 32 개까지 넣을 수 있습니다.');
     expect(P().querySelectorAll('[data-u9-net]')).toHaveLength(4);   // 한 쪽 4 줄(B5 시안 줄 높이 84) · 나머지는 쪽 넘기기
-    expect(P().querySelector('[data-u9-pager]')).not.toBeNull();
+    expect(P().querySelector('[data-turn]')).not.toBeNull();
   });
   it('운영자는 보기만(고치기 · 지우기 단추 없음)', async () => {
     serve(r()); await open(OP, 'network');
@@ -752,16 +752,18 @@ describe('W125 설정 로봇 · 안전 · 기록과 클립 · 조작', () => {
     expect([...rows[0].querySelectorAll('[translate="no"]')].map((e) => e.textContent)).toEqual(['정지', '총괄']);
     expect(rows[1].querySelector('.mu2:not([translate])')!.textContent).toBe('담당 없음');   // 고정 글은 번역됨
   });
-  // 12/02 A4: 시뮬 로봇 넷 = 3 대씩 두 쪽. 둘째 쪽(한 대)도 빈 줄 둘로 칸 높이를 그대로 둔다(아래 대답 소리 · 조종권 칸이 올라오지 않음)
-  it('시뮬 로봇 마지막 쪽에 줄이 모자라면 보이지 않는 빈 줄로 채움', async () => {
-    serve({ 'GET /org/settings': { status: 200, body: { battery_low_pct: 25 } }, 'GET /robots': list(['1', '2', '3', '4'].map((n) => SIM(`s${n}`, `K-${n}`, null))), 'GET /events': list([]) });
+  // 12/02 A4 · 12/03 단위 5: 시뮬 로봇 다섯 = 넘길 것이 있어 두 대씩 셋 쪽 + 셋째 줄 자리에 쪽 넘김. 마지막 쪽(한 대)도 빈 줄로 칸 높이를 그대로 둔다
+  it('시뮬 로봇 마지막 쪽에 줄이 모자라면 보이지 않는 빈 줄로 채움 · 쪽 넘김은 셋째 줄 자리', async () => {
+    serve({ 'GET /org/settings': { status: 200, body: { battery_low_pct: 25 } }, 'GET /robots': list(['1', '2', '3', '4', '5'].map((n) => SIM(`s${n}`, `K-${n}`, null))), 'GET /events': list([]) });
     await open(ADMIN, 'robot');
     const sim = pane('시뮬 로봇 · 대답 소리');
-    expect(sim.querySelectorAll('.u9-list > li')).toHaveLength(3);
+    expect(sim.querySelectorAll('.u9-list > li')).toHaveLength(2);
     expect(sim.querySelectorAll('[data-u9-robot-gap]')).toHaveLength(0);
+    expect(sim.querySelector('.u9-list + .turn-box [data-page]')!.textContent).toBe('1 / 3');
     await click(sim.querySelector('[aria-label="다음 쪽"]')!);
-    expect(sim.querySelectorAll('.u9-list > li')).toHaveLength(3);
-    expect(sim.querySelectorAll('[data-u9-robot-gap][aria-hidden="true"]')).toHaveLength(2);
+    await click(sim.querySelector('[aria-label="다음 쪽"]')!);
+    expect(sim.querySelectorAll('.u9-list > li')).toHaveLength(2);
+    expect(sim.querySelectorAll('[data-u9-robot-gap][aria-hidden="true"]')).toHaveLength(1);
   });
   it('P4: 음성 칸은 「움직이는 말은 바로 실행」 · 확인 뒤 실행 글 없음', async () => {
     serve({ 'GET /org/settings': { status: 200, body: {} } });

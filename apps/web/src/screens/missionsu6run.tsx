@@ -191,7 +191,7 @@ export function Result({ x, route, run, robot, cancel, close, again, edit, fix, 
             <span className={bad ? 'bad' : 'ok'} style={{ fontSize: '14px', fontWeight: '800' }}>{bad ? '실패' : s.arrived ? '도착' : ''}</span></div>; })}
         {evs && 'ok' in evs && !list.length && <Why>이 실행의 지점 기록 0 건</Why>}
         {evs && 'why' in evs && <p className="lab u6-why" role="alert">지점 기록을 받지 못했습니다. {evs.why}</p>}
-        <div style={{ marginTop: '10px' }}><Pager n={list.length} per={3} at={page} go={setPage} label="지점" /></div>
+        <Pager n={list.length} per={3} at={page} go={setPage} label="지점" />
         <div className="lab row" style={{ gap: '6px', position: 'absolute', left: '24px', bottom: '24px' }}><Ic d={IC.doc} />보고서는 기록 탭에 남습니다 · {hm(r.started_at)} 모의 실행{robot ? ` · ${robot.name}` : ''}</div>
       </>}
     </div>

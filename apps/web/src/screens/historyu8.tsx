@@ -25,6 +25,7 @@ import { JointReplay } from './simhistory';
 import { stageGrow } from '../stage';
 import { Pick as FieldPick } from './u4/pick';
 import { GAITS, GAIT_NOTE } from '../gait';
+import { Turn } from './pageturn';
 
 /** 시안 아이콘(lucide 그대로 · 시안 html 에서 뽑음). key · fileCheck 는 시안에 없는 묶음(조종권 · 결재)이라 앱 기록 타일 아이콘(lucide key-round · file-check) */
 const IC = {
@@ -91,7 +92,7 @@ const hm = (iso: string) => new Date(iso).toTimeString().slice(0, 5);
 /** 실제 · 모의 실행 표지(로봇 목록의 sim 값, 모르면 없음) */
 const simName = (sim: boolean | undefined) => (sim === undefined ? '' : sim ? '모의 실행' : '실제');
 const photoOf = (e: Ev) => (e.code === 'PHOTO_STORED' && typeof e.data?.photo_id === 'string' && e.data.photo_id ? e.data.photo_id : '');
-/** 클립 자리 글(u8_1 .noclip · .cl.no): 클립을 원한 사건(data.clip 참)만 클립 칸. 영상 썸네일 · 길이는 목록 응답에 없다.
+/** 클립 자리 글(u8_1 .noclip · .cl.no): 클립을 원한 사건(data.clip 참)만 클립 칸. 영상 장면 그림은 posterOf(data.poster_url).
  *  정보 등급은 등급 칸 「정보」 와 같은 말(시안 「정보 단계」)을 클립 칸에 다시 쓰지 않고 「기록만」 한 번(클립 길이 칸은 비움 · W182 · 5195 흐름 13) */
 export function noClip(e: Ev): [string, string] {
   if (clipEvent(e)) return ['클립 요청됨', '영상 미생성'];
@@ -107,6 +108,8 @@ function clipDuration(e: Ev) {
   const seconds = (Date.parse(video.end_at) - Date.parse(video.start_at)) / 1000;
   return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
 }
+/** 클립 장면 그림(u8_1 .th 사진 자리): 서버가 클립을 쓸 때 만든 영상 첫 장면(data.poster_url · 같은 서버 주소만). 없으면 회색 바탕 ▶ */
+export const posterOf = (e: Ev) => { const u = e.data?.poster_url; return typeof u === 'string' && u.startsWith('/api/v1/robots/') ? u : ''; };
 const NONE_TEXT = '서버에 값 없음';
 /** 조종권이 임무로 돌아간 사건(RUN_HANDBACK): 사람이 돌려줌(data.reason manual) · 자동(끊김 · 화면 숨김 · 신호 끊김 · 기간 끝). 문장은 서버 message 그대로 */
 export function handback(e: Ev): 'manual' | 'auto' | null {
@@ -239,10 +242,8 @@ export function HistoryU8(c: HistoryCtx) {
             </div>
             {/* 시안 밖(u8_1 은 8 줄만 · 근거 없음 · 제안): 쪽 넘김 하나만 판 맨 아래에 고정(팀장 12/03 12:07 「아래 고정」 · 「더 보기」 와 둘이던 것을 하나로).
                 마지막 쪽에서 서버에 더 있으면 › 가 다음 묶음을 받아 그 쪽으로 넘긴다 */}
-            {(pages > 1 || ev.next) && <div className="u8-more" data-pager>
-              <button type="button" className="btns" disabled={pg === 0} aria-label="앞 쪽" onClick={() => setPg(pg - 1)}>‹</button>
-              <span className="lab num" data-page>{pg + 1} / {pages}</span>
-              <button type="button" className="btns" disabled={pg >= pages - 1 ? !ev.next || ev.busy || !!ev.err : false} aria-label="다음 쪽" onClick={forward}>›</button></div>}
+            {(pages > 1 || ev.next) && <div className="u8-more" data-pager><Turn at={pg} pages={pages} more={!!ev.next && !ev.busy && !ev.err}
+              go={(i) => (i < pg ? setPg(i) : forward())} /></div>}
           </div>
           {rep && <ReportPanel runEv={runEv} robot={runEv ? n.robot(runEv) : ''} robotOf={(id) => c.robots.find((r) => r.id === id)?.name ?? '로봇'} cancel={c.cancel}
             exp={{ go: repCsv, busy: repBusy, note: repNote }} toMissions={() => c.go('missions')} want={want} />}
@@ -356,13 +357,13 @@ function Rows({ items, n, open }: { items: Ev[]; n: Names; open: (e: Ev) => void
 }
 function Row({ e, n, open }: { e: Ev; n: Names; open: () => void }) {
   const l = lvOf(e), g = groupOf(e.category), r = n.robot(e), sim = n.sim(e), who = n.user(e), photo = photoOf(e), [cell, len] = noClip(e);
-  const seconds = clipDuration(e), hb = handback(e);
+  const seconds = clipDuration(e), hb = handback(e), poster = posterOf(e);
   const length = seconds == null ? len : `${seconds.toFixed(1)}${langPref() === 'en' ? ' s' : ' 초'}`;
   return <div className="ev" role="button" tabIndex={0} data-ev={e.id} aria-label={`${clock(stamp(e))} ${title(e)} 자세히`} onClick={open}
     onKeyDown={(x) => { if (x.key === 'Enter' || x.key === ' ') { x.preventDefault(); open(); } }}>
     <span className={`lv ${l}`} data-lv={l}><Ic d={LV[l][1]} s={16} />{LV[l][0]}</span>
     {photo ? <div className="th" data-clip-cell="photo" style={{ backgroundImage: `url(${api.photoUrl(photo, true)})` }}><span className="du">사진</span></div>
-      : seconds != null ? <div className={`th${sim ? ' sim' : ''}`} data-clip-cell="yes"><span className="pl"><Ic d={IC.play} s={14} style={{ color: '#fff' }} /></span></div>
+      : seconds != null ? <div className={`th${sim ? ' sim' : ''}`} data-clip-cell={poster ? 'poster' : 'yes'} style={poster ? { backgroundImage: `url(${poster})` } : undefined}><span className="pl"><Ic d={IC.play} s={14} style={{ color: '#fff' }} /></span></div>
         : <div className="noclip" data-clip-cell="no"><Ic d={IC.info} s={18} />{cell}</div>}
     <div className="t2">{title(e)}{hb && <span className={`u8-hb ${hb}`} data-handback={hb}><Ic d={hb === 'manual' ? IC.user : IC.repeat} s={12} />{HANDBACK[hb]}</span>}{who && <small data-who>{who}</small>}</div>
     <span className="catx"><Ic d={g?.ic ?? IC.info} s={16} />{g?.name ?? '기타'}</span>

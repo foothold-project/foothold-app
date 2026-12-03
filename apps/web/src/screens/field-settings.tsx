@@ -8,6 +8,7 @@ import { Pick } from './u4/pick';
 import { rt, useRt } from '../rt';
 import { linkCuts } from '../linklog';
 import { qrGraphic } from './u2/wifi-step';
+import { Pager, perWith } from './pageturn';
 
 /** 무대가 세로로 늘면(stage.ts stageGrow · 16:10 · 4:3) 아래 끝(1056)에 붙은 칸은 그만큼 길게, 그 안 목록은 늘어난 높이에 드는 줄만큼 한 쪽 줄 수를 늘림. 16:9 는 시안 값 그대로 */
 export const grow = (px: number) => `${px + stageGrow()}px`;
@@ -74,16 +75,8 @@ export function useOrgSettings(cancel?: AbortSignal, say?: (f: ApiFail) => strin
   };
   return { v, err, busy, save };
 }
-/** 시안 칸에 다 안 들어가는 목록은 쪽으로 넘긴다(스크롤 없음). 한 쪽이면 아무것도 그리지 않는다 */
-export const Pager = ({ n, per, at, go }: { n: number; per: number; at: number; go: (i: number) => void }) => {
-  const pages = Math.ceil(n / per);
-  if (pages <= 1) return null;
-  return <span className="row u9-pager" style={{ gap: '8px' }} data-u9-pager>
-    <button type="button" className="btns sb" aria-label="앞 쪽" disabled={at === 0} onClick={() => go(at - 1)}>‹</button>
-    <span className="mu2">{at + 1} / {pages}</span>
-    <button type="button" className="btns sb" aria-label="다음 쪽" disabled={at >= pages - 1} onClick={() => go(at + 1)}>›</button>
-  </span>;
-};
+/** 쪽 넘김은 앱 한 가지(pageturn.tsx · 칸 맨 아래 가운데) */
+export { Pager };
 /** 칸 안 한 줄 안내(서버 기능 없음 까닭 · 오류). 빈 목록 글은 쓰지 않는다(W183) */
 export const Why = ({ children, alert }: { children: ReactNode; alert?: boolean }) => <p className="mu2 u9-why" role={alert ? 'alert' : undefined} data-why>{children}</p>;
 
@@ -179,7 +172,7 @@ export function Network({ admin, cancel, mobile = false, online, total }: { admi
   const link = rt.link(), live = link.at === 'open', cut = link.at === 'lost' || link.at === 'denied', net = typeof navigator === 'undefined' || navigator.onLine !== false;
   const cuts = linkCuts(), since = cut && cuts[0]?.end == null ? cuts[0]?.start : undefined;
   // 최근 끊김은 칸 안에서 끝남(팀장 12/03 07:25 그림 175 · 넷째 줄이 칸 밖으로): 칸 높이에 들어가는 줄 수만 · 넘치면 쪽 넘김(다른 설정 칸 Pager 와 같은 꼴 · 스크롤 없음)
-  const [cutAt, setCutAt] = useState(0), cutPer = CUT_PER(), cutPage = Math.min(cutAt, Math.max(0, Math.ceil(cuts.length / cutPer) - 1));
+  const [cutAt, setCutAt] = useState(0), cutPer = perWith(cuts.length, CUT_PER()), cutPage = Math.min(cutAt, Math.max(0, Math.ceil(cuts.length / cutPer) - 1));
   const down = !!ping.err || cut;
   // 실시간 연결이 끊기거나 다시 붙으면 서버 점검을 새로 함(지난 점검의 「연결됨」 이 끊긴 동안 남지 않게)
   const wasCut = useRef(cut);

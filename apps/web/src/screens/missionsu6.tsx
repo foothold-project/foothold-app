@@ -39,6 +39,7 @@ import { KIND_NAME, robotKind } from '../fleetorder';
 import { Pick as FieldPick } from './u4/pick';
 import { Hint, KeyLine } from './u4/robotu4';
 import './mission-history-pick.css';
+import { Pager, perWith } from './pageturn';
 
 function usesMap(scenario: Scenario, { floor, version }: AtMap) {
   return scenario.floor_ids[0] === floor && (!version || scenario.map_version_ids?.[0] === version);
@@ -207,16 +208,8 @@ export const IC = {
 export const Ic = ({ d, s = 16, style }: { d: ReactNode; s?: number; style?: React.CSSProperties }) => <svg className="ic" viewBox="0 0 24 24" style={{ width: `${s}px`, height: `${s}px`, ...style }} aria-hidden="true">{d}</svg>;
 /** 칸 안 한 줄 안내(서버 값 없음 까닭 · 오류 · 빈 목록) */
 export const Why = ({ children, alert, ...rest }: { children: ReactNode; alert?: boolean } & Record<`data-${string}`, unknown>) => <p className="lab u6-why" role={alert ? 'alert' : undefined} {...rest}>{children}</p>;
-/** 시안 칸에 다 안 들어가는 목록은 쪽으로 넘긴다(스크롤 없음). 한 쪽이면 아무것도 그리지 않는다 */
-export const Pager = ({ n, per, at, go, label }: { n: number; per: number; at: number; go: (i: number) => void; label: string }) => {
-  const pages = Math.ceil(n / per);
-  if (pages <= 1) return null;
-  return <span className="row u6-pager" data-u6-pager={label}>
-    <button type="button" className="btns" aria-label={`${label} 앞 쪽`} disabled={at === 0} onClick={() => go(at - 1)}>‹</button>
-    <span className="lab num">{at + 1} / {pages}</span>
-    <button type="button" className="btns" aria-label={`${label} 다음 쪽`} disabled={at >= pages - 1} onClick={() => go(at + 1)}>›</button>
-  </span>;
-};
+/** 쪽 넘김은 앱 한 가지(pageturn.tsx · 칸 맨 아래 가운데) */
+export { Pager };
 /** 0.1 km 단위(1 km 넘으면) · m */
 export const dist = (m: number) => (m >= 1000 ? [(m / 1000).toFixed(2), 'km'] : [String(Math.round(m)), 'm']);
 
@@ -491,9 +484,9 @@ function List({ x, m, p, mi, picking, togglePick, select, edit, add }: { x?: Sce
   const bundle = (id: string) => { const ids = idsOf.get(id) ?? [id], rb = new Set(ids.flatMap((k) => [...(m.assigned[k] ?? []), ...(p.slots ?? []).filter((s) => s.scenario_id === k).map((s) => s.robot_id)]));
     return [ids.length > 1 ? `판 ${ids.length}` : '', rb.size ? `로봇 ${rb.size}` : ''].filter(Boolean).join(' · '); };
   const steps = x ? Math.min(x.waypoints.length, 5) : 0;
-  // 칸 높이 - 머리(52) · 지도 카드(84) · 찾기(56) · 여백 = 줄 자리. 고른 카드(108 + 할 일 30) · 줄 58
-  const room = h - 40 - 52 - 84 - 56 - (ql ? 36 : 0);
-  const per = Math.max(1, Math.floor((room - (x && list.some((y) => y.id === x.id) ? 108 + steps * 30 : 0)) / 58)) + (x ? 1 : 0);
+  // 칸 높이 - 머리(52) · 지도 카드(84) · 찾기(56) · 여백 = 줄 자리. 고른 카드(116 + 할 일 30 · 「그 밖 지점」 30) · 줄 69(12/03 화면에서 잼 · 옛 58 은 마지막 줄이 칸 밖으로 잘렸음)
+  const room = h - 40 - 52 - 84 - 56 - (ql ? 36 : 0) - 52;   // 맨 아래 쪽 넘김(40 + 12) 자리
+  const per = Math.max(1, Math.floor((room - (x && list.some((y) => y.id === x.id) ? 116 + steps * 30 + (x.waypoints.length > 5 ? 30 : 0) : 0)) / 69)) + (x ? 1 : 0);
   const shown = list.slice(page * per, page * per + per);
   const selectedIndex = list.findIndex((y) => y.id === x?.id);
   useEffect(() => { if (selectedIndex >= 0) setPage(Math.floor(selectedIndex / per)); }, [x?.id, per, selectedIndex]);
@@ -502,7 +495,7 @@ function List({ x, m, p, mi, picking, togglePick, select, edit, add }: { x?: Sce
   const n = mi.count(mi.floor);
   return <div ref={box} className="pane" style={{ left: '24px', top: '80px', width: '340px', bottom: '24px', padding: '20px 18px' }} aria-label="임무 목록">
     <div className="row" style={{ justifyContent: 'space-between', marginBottom: '14px' }}><span className="ttl">임무</span>
-      <span className="row" style={{ gap: '8px' }}><Pager n={list.length} per={per} at={page} go={setPage} label="임무 목록" />
+      <span className="row" style={{ gap: '8px' }}>
         {/* 시안 png u6_1: 칠한 단추 (시안 html 의 .newm 은 테두리만이라 빼고 기본 .btnp) */}<button type="button" className="btnp" style={{ height: '38px', padding: '0 14px', fontSize: '14px' }} data-new-mission onClick={add}><Ic d={IC.plus} />새 임무</button></span></div>
     <MapCard place={mi.place} v={mi.place ? mi.vers[mi.place.floor.approved_version_id!] : null} missions={n.missions} robots={n.robots} open={picking} onClick={togglePick} />
     <label className="u6-find"><Ic d={<><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></>} /><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="임무 · 지점 찾기" aria-label="임무 · 지점 찾기" data-find /></label>
@@ -529,6 +522,7 @@ function List({ x, m, p, mi, picking, togglePick, select, edit, add }: { x?: Sce
     {m.ready && !m.list.length && !m.err && <div className="u6-empty" data-empty="mission"><EmptyArt kind="mission" w={240} /><b>{mi.place ? `${floorName(mi.place.floor.name)} 첫 임무 만들기` : '첫 임무 만들기'}</b><Why>새 임무를 눌러 만드세요</Why></div>}
     {!m.ready && !m.err && <Why>임무 목록을 불러오는 중…</Why>}
     {m.err && <p className="lab u6-why" role="alert">임무 목록을 받지 못했습니다. {m.err} <button type="button" className="btns" onClick={m.retry}>다시 시도</button></p>}
+    <Pager n={list.length} per={per} at={page} go={setPage} label="임무 목록" />
   </div>;
 }
 
@@ -542,7 +536,7 @@ export function stateText(a: RobotAvailability, robots: Robot[]) {
   const r = robots.find((y) => y.id === a.robot_id);
   return r && !r.online ? robotStatus(r).text : STATE.OFFLINE;
 }
-const ROBOTS_PER = 3;   // B4 s1: 쓸 수 있는 로봇은 세 대씩 · 옆으로 넘기기(Pager)
+const ROBOTS_PER = 3;   // B4 s1: 쓸 수 있는 로봇 칸은 세 줄 · 넘길 것이 있으면 두 대 + 맨 아래 쪽 넘김(Pager box)
 
 /** 오른쪽 일정에 추가(u6_1 · B4 s1 · s3 · s4): 시작 · 마감(누르면 10 분 칸) · 쓸 수 있는 로봇 · 걷기 모드 · 예상 끝 · 여유 · 끝 배터리 · 모의 실행 · 일정에 추가.
  *  새로 넣기(ins)면 그 로봇 · 빈 시간에 들어가는 임무 목록과 「K-02 일정에 넣기」 */
@@ -557,9 +551,11 @@ function Side({ x, robots, p, slot, ins, insRobot, m, pickScen, cancelIns, rehea
   const rid = slot ? slot.robot_id : p.rid, gait = slot ? slot.gait ?? '' : p.gait;
   const scheduledRobot = slot ? robots.find((r) => r.id === slot.robot_id) : undefined;
   const selectedIndex = avail.findIndex((a) => a.robot_id === p.rid);
-  useEffect(() => { if (selectedIndex >= 0) setPage(Math.floor(selectedIndex / ROBOTS_PER)); }, [selectedIndex]);
+  // 세 대 칸: 넘길 것이 있으면 두 대 + 맨 아래 쪽 넘김(칸 높이 그대로 · 단추가 움직이지 않음)
+  const robotsPer = perWith(avail.length, ROBOTS_PER);
+  useEffect(() => { if (selectedIndex >= 0) setPage(Math.floor(selectedIndex / robotsPer)); }, [selectedIndex, robotsPer]);
   useEffect(() => setGrid(false), [ins?.robot, ins?.at, slot?.id]);
-  const availabilityPage = Math.min(page, Math.max(0, Math.ceil(avail.length / ROBOTS_PER) - 1));
+  const availabilityPage = Math.min(page, Math.max(0, Math.ceil(avail.length / robotsPer) - 1));
   const cd = x ? nameIn(m.nm(x), m.list.map(m.nm)) : null;
   const heading = ins ? '새로 넣기 · 빈 곳을 누르거나 임무를 끌어 놓음' : slot ? (english ? 'Scheduled mission' : '등록된 일정') : '일정에 추가';
   const crowd = e ? busyOverlaps(e) : [];
@@ -596,17 +592,18 @@ function Side({ x, robots, p, slot, ins, insRobot, m, pickScen, cancelIns, rehea
       {m.list.length > fit.length && fit.length > 0 && <div className="lab" style={{ marginTop: '6px' }}>더 긴 임무 {m.list.length - fit.length} 개는 목록에서 끌어 놓으면 들어가는지 봅니다</div>}
     </> : grid && !slot ? <TimeGrid p={p} robotName={robots.find((r) => r.id === p.rid)?.name} busy={(p.slots ?? []).filter((y) => y.robot_id === p.rid)} close={() => setGrid(false)} /> : <>
       <div className="row" style={{ margin: '14px 0 8px', justifyContent: 'space-between' }}><div className="lab">{slot ? (english ? 'Scheduled robot' : '일정의 로봇') : '이 시간에 쓸 수 있는 로봇'}</div>
-        {!slot && <Pager n={avail.length} per={ROBOTS_PER} at={availabilityPage} go={setPage} label="로봇" />}</div>
+</div>
       {slot ? <div className="rob on" data-scheduled-robot={slot.robot_id}><Ic d={IC.robot} /><span translate={scheduledRobot ? 'no' : undefined}>{scheduledRobot?.name ?? (english ? 'Unavailable' : '확인 불가')}</span>
         {scheduledRobot && <small>{KIND_NAME[robotKind(scheduledRobot)]}</small>}</div> :
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }} aria-label="로봇">
-        {avail.slice(availabilityPage * ROBOTS_PER, availabilityPage * ROBOTS_PER + ROBOTS_PER).map((a) => { const free = a.state === 'FREE' || a.state === 'CHARGING', on = rid === a.robot_id;
+      <div className={robotsPer < ROBOTS_PER ? 'turn-box' : undefined} style={{ display: 'flex', flexDirection: 'column', gap: '5px', height: robotsPer < ROBOTS_PER ? `${ROBOTS_PER * 44 + (ROBOTS_PER - 1) * 5}px` : undefined }} aria-label="로봇">
+        {avail.slice(availabilityPage * robotsPer, availabilityPage * robotsPer + robotsPer).map((a) => { const free = a.state === 'FREE' || a.state === 'CHARGING', on = rid === a.robot_id;
           return <button key={a.robot_id} type="button" className={`rob ${on ? 'on' : free ? '' : 'off'}`} aria-pressed={on} data-robot={a.robot_id} data-state={a.state} disabled={!free || !!slot}
             title={a.state === 'BUSY' && a.busy_label ? a.busy_label : undefined} onClick={() => p.setRid(a.robot_id)}>
             <i style={{ width: '8px', height: '8px', borderRadius: '50%', background: on ? '#00c389' : '#5e6662' }} /><span translate="no">{availName(a, robots)}</span>
             <small>{KIND_NAME[robotKind(a)]} · {stateText(a, robots)}</small>
             {free ? <span className="r num">{a.battery_pct == null ? '받는 중' : `${Math.round(a.battery_pct)} %`}</span>
               : <span className="r mu2"><Ic d={IC.clock} /></span>}</button>; })}
+        <Pager n={avail.length} per={robotsPer} at={availabilityPage} go={setPage} label="로봇" box />
         {p.avail && !p.avail.length && <Why>이 조직에 보이는 로봇이 없습니다.</Why>}
         {!p.avail && !p.availErr && p.ok && <Why>로봇 일정을 불러오는 중…</Why>}
         {p.availErr && <p className="lab u6-why" role="alert">로봇 일정을 받지 못했습니다. {p.availErr} <button type="button" className="btns" onClick={p.again}>다시 시도</button></p>}
@@ -680,7 +677,9 @@ function Day({ robots, p, names, fix, made, pick, ins, insert, busy, floor, scen
   const all = [...robots.filter((r) => !ids.size || ids.has(r.id)).map((r) => ({ id: r.id, name: r.name, bad: r.status === 'ERROR' })), ...[...ids].filter((id) => !robots.some((r) => r.id === id))
     .map((id) => ({ id, name: p.avail?.find((a) => a.robot_id === id)?.robot_name ?? '다른 로봇', bad: false }))].sort((a, b) => a.name.localeCompare(b.name));
   // 줄 높이 = 칸 높이에 맞춤(줄 32 ~ 46 px) · 다 안 들어가면 쪽으로
-  const rowsPer = Math.max(3, Math.floor((h - 36 - 58 - 24) / 32)), ROWS = Math.min(rowsPer, Math.max(1, all.length)), pitch = Math.min(46, Math.max(32, Math.floor((h - 36 - 58 - 24) / ROWS)));
+  // 다 안 들어가면 맨 아래 쪽 넘김(40 + 12) 자리를 비우고 쪽으로
+  const fit = (room: number) => Math.max(3, Math.floor(room / 32)), body = h - 36 - 58 - 24, turn = all.length > fit(body) ? 52 : 0;
+  const rowsPer = fit(body - turn), ROWS = Math.min(rowsPer, Math.max(1, all.length)), pitch = Math.min(46, Math.max(32, Math.floor((body - turn) / ROWS)));
   const rows = all.slice(page * ROWS, page * ROWS + ROWS), bh = Math.min(28, pitch - 6);
   const shown = (x: { start: string; end: string }) => f(x.end) > 0 && f(x.start) < 1;
   const clip = (a: number, b: number) => [Math.max(0, a), Math.min(1, b)] as const;
@@ -717,7 +716,7 @@ function Day({ robots, p, names, fix, made, pick, ins, insert, busy, floor, scen
   return <div ref={box} className="pane tl" style={{ left: '388px' }} aria-label="오늘 일정">
     <div className="row" style={{ justifyContent: 'space-between' }}>
       <span className="row" style={{ gap: '12px' }}><span className="ttl" style={{ fontSize: '18px' }}>오늘 일정</span>
-        <span className="lab">로봇 {all.length} 대 · <span data-day-count>임무 {mapSlots.length + runs.length} 건</span></span><Pager n={all.length} per={ROWS} at={page} go={setPage} label="로봇 줄" /></span>
+        <span className="lab">로봇 {all.length} 대 · <span data-day-count>임무 {mapSlots.length + runs.length} 건</span></span></span>
       <span className="row lab" style={{ gap: '16px' }} data-legend>{LEGEND.map(([t, s]) => <span key={t} className="leg"><i style={s} data-leg={t === '점검' ? 'k5' : undefined} />{t}</span>)}
         {today.length > 0 && <span className="leg"><i className="u6-busyleg" />혼잡 시간</span>}
         {plans.length > 0 && <span className="leg"><i style={{ border: '1.5px dashed #4c9bff' }} />재배정안</span>}
@@ -752,6 +751,7 @@ function Day({ robots, p, names, fix, made, pick, ins, insert, busy, floor, scen
     </div>
       : !all.length && <Why>로봇 탭에서 로봇을 등록하면 줄이 생깁니다.</Why>}
     {p.dayErr && <p className="lab u6-why" role="alert">오늘 일정을 받지 못했습니다. {p.dayErr} <button type="button" className="btns" onClick={p.again}>다시 시도</button></p>}
+    <Pager n={all.length} per={ROWS} at={page} go={setPage} label="로봇 줄" />
   </div>;
 }
 
@@ -867,7 +867,7 @@ function Setup({ robots, maps, cancel, p, initialRobot, close, make }: { robots:
   const card = (x: Place, big: boolean) => { const on = x.floor.id === f, v = vers[x.floor.approved_version_id!];
     return <button key={x.floor.id} type="button" aria-pressed={on} data-setup-map={x.floor.id} onClick={() => setFloor(x.floor.id)} className="u6-mapcard"
       style={{ position: 'relative', borderRadius: '18px', overflow: 'hidden', ...(on ? { border: '1.5px solid rgba(0,195,137,.7)', boxShadow: '0 0 0 4px rgba(0,195,137,.12)' } : { border: '1px solid var(--line)' }), background: 'rgba(255,255,255,.03)' }}>
-      <div style={{ height: big ? '370px' : '150px', position: 'relative', overflow: 'hidden' }}>
+      <div style={{ height: big ? '356px' : '150px', position: 'relative', overflow: 'hidden' }}>{/* 큰 카드 370 → 356: 칸 맨 아래 쪽 넘김(52 px) 자리 */}
         {/* 지도 카드 = 위에서 내려다본 3D(Map3D still top · 공장은 관제 질감판 factory_kr, 팀장 12/02 「3D Top 뷰 컬러」). 모형이 없거나 못 그리면 썸네일 */}
         {modelOf(v) && !no3.includes(v!.id) ? <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' }} data-setup-3d><Map3D key={v!.id} v={v!} still top bright robots={[]} factory={factoryOf(x)} missing={() => setNo3((o) => [...o, v!.id])} /></div>
           : <Thumb id={x.floor.approved_version_id} v={v ?? undefined} className="u6-mapimg" overview={big} />}
@@ -883,15 +883,14 @@ function Setup({ robots, maps, cancel, p, initialRobot, close, make }: { robots:
     <div className="hdr"><span className="ttl" style={{ fontSize: '26px' }}>새 임무</span><span className="lab" style={{ marginLeft: '8px', fontSize: '14px' }}>{english ? 'Choose a map, robot and walking mode to create a mission.' : '지도 · 로봇 · 걷기 모드를 고르면 임무를 만들 수 있습니다'}</span>
       <span className="g dk chip" style={{ marginLeft: 'auto' }}><Ic d={IC.clock} s={17} />{p.start} ~ {p.end}<small data-setup-moved={p.moved || undefined}>{p.moved ? (english ? `Nearest free time for ${p.moved}` : <><span translate="no">{p.moved}</span> · 비는 가장 가까운 시간</>) : '이 시간에 맞춰 고릅니다'}</small></span></div>
     <div className="pane" style={{ left: '24px', top: '156px', width: '620px', bottom: '120px', padding: '22px' }} aria-label="지도">
-      <div className="row" style={{ gap: '10px', marginBottom: '16px' }}><span style={{ color: '#00c389' }}><Ic d={IC.map} s={20} /></span><span className="ttl">지도</span>
-        <span style={{ marginLeft: 'auto' }}><Pager n={Math.max(0, maps.length - 1)} per={2} at={mp} go={setMp} label="지도" /></span></div>
+      <div className="row" style={{ gap: '10px', marginBottom: '16px' }}><span style={{ color: '#00c389' }}><Ic d={IC.map} s={20} /></span><span className="ttl">지도</span></div>
       {first && card(first, true)}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginTop: '14px' }}>{rest.map((x) => card(x, false))}</div>
       {!maps.length && <Why>지도 탭에서 지도를 올리고 승인하면 여기서 고릅니다.</Why>}
+      <Pager n={Math.max(0, maps.length - 1)} per={2} at={mp} go={setMp} label="지도" />
     </div>
     <div className="pane" style={{ left: '668px', top: '156px', width: '600px', bottom: '120px', padding: '22px' }} aria-label="로봇">
-      <div className="row" style={{ gap: '10px', marginBottom: '6px' }}><span style={{ color: '#00c389' }}><Ic d={IC.robot} s={20} /></span><span className="ttl">로봇</span>
-        <span style={{ marginLeft: 'auto' }}><Pager n={avail.length} per={per} at={robotPage} go={setRp} label="로봇" /></span></div>
+      <div className="row" style={{ gap: '10px', marginBottom: '6px' }}><span style={{ color: '#00c389' }}><Ic d={IC.robot} s={20} /></span><span className="ttl">로봇</span></div>
       <div className="row" style={{ justifyContent: 'space-between', marginBottom: '14px' }}><span className="lab">{p.start} ~ {p.end} 에 비어 있는 로봇만 고를 수 있습니다</span></div>
       <div className="row lab num" style={{ margin: '-6px 0 6px' }}><span style={{ width: '304px' }} /><span style={{ width: '150px', display: 'flex', justifyContent: 'space-between' }}>{[0, 2, 4].map((k) => <span key={k}>{two((t0 + k + 24) % 24)}</span>)}</span></div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -905,6 +904,7 @@ function Setup({ robots, maps, cancel, p, initialRobot, close, make }: { robots:
       </div>
       <div className="row lab" style={{ gap: '10px', marginTop: '18px', lineHeight: '1.55', fontSize: '13.5px', padding: '14px 16px', borderRadius: '14px', background: 'rgba(255,255,255,.03)', border: '1px solid var(--line)' }}>
         <Ic d={IC.bolt} s={18} /><span>실제 · 데모 로봇을 고르면 임무를 만드는 동안 조종하는 대로 그 로봇이 움직입니다. 시뮬은 화면 속에서만 움직입니다 (모의 실행).</span></div>
+      <Pager n={avail.length} per={per} at={robotPage} go={setRp} label="로봇" />
     </div>
     <div className="pane" style={{ left: '1292px', top: '156px', right: '24px', bottom: '120px', padding: '22px' }} aria-label="걷기 모드">
       <div className="row" style={{ gap: '10px', marginBottom: '16px' }}><span style={{ color: '#00c389' }}><Ic d={IC.mount} s={20} /></span><span className="ttl">걷기 모드</span></div>

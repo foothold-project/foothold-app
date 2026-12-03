@@ -21,6 +21,7 @@ import { usePad } from '../gamepad';
 import { VoiceGuide, VOICE_DIRECT } from './voice-guide';
 import { useMicTest, useVoicePref, voicePref, VOICE_NO_SERVER } from '../voice';
 import { Crowd, Network, System, ONLY_ADMIN, LOG_LOADING, Pager, Why, accountEvents, grow, md, more, useLoad, useOrgSettings, when } from './field-settings';
+import { perWith } from './pageturn';
 
 export { NO, netCheck, when } from './field-settings';
 
@@ -216,6 +217,7 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
     finally { setUnlocking(''); }
   };
   const changes = changeRows(log.v ?? [], who);
+  const logPer = perWith(changes.length, LOG_PER());   // 넘길 것이 있으면 두 줄 + 셋째 줄 자리에 쪽 넘김(pageturn.tsx)
   return <>
   <div className="hd"><span className="ttl">사용자와 권한</span><span className="only" style={{height:"26px",fontSize:"12.5px"}}>총괄만</span></div>
   <div className="pane" style={{left:"368px",top:"160px",width:"940px",height:"640px"}} aria-label="사용자">
@@ -247,9 +249,9 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
       <tr><td>데모 로봇 표시 끄기</td><td style={{textAlign:"center"}} className="yes"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M20 6 9 17l-5-5" /></svg></td><td style={{textAlign:"center"}} className="no"><span style={{display:"inline-block",width:"14px",height:"2px",borderRadius:"1px",background:"#4a5260",verticalAlign:"middle"}} /></td></tr></tbody></table>
     <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"18px",lineHeight:1.6}}>총괄은 운영자가 하는 일을 모두 합니다. 남이 담당한 로봇의 조종권은 뺏지 않고 요청합니다.</p></div>
   <div className="pane" style={{left:"368px",top:"824px",width:"1528px",height:grow(232)}} aria-label="바꾼 기록">
-    <div className="ph"><span className="ttl">바꾼 기록</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><Pager n={changes.length} per={LOG_PER()} at={logAt} go={setLogAt} /></span></div>
+    <div className="ph"><span className="ttl">바꾼 기록</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><Pager n={changes.length} per={logPer} at={logAt} go={setLogAt} /></span></div>
     {log.err ? <Why alert>{log.err}</Why> : !changes.length && <Why>{log.v ? USERS_LOG_ZERO : LOG_LOADING}</Why>}
-    {changes.slice(logAt * LOG_PER(), logAt * LOG_PER() + LOG_PER()).map((e) => <div key={e.id} className="rw" style={{minHeight:"48px",fontSize:"14px"}} data-u9-change><span className="mu2" style={{width:"130px",fontWeight:600}}>{when(e.at, false, undefined, false)}</span><span style={{width:"112px",flex:"none",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}} title={(e.user_id && who[e.user_id]) || undefined} translate="no">{(e.user_id && who[e.user_id]) ?? ''}</span><span style={{fontWeight:600}}>{e.text}</span></div>)}</div>
+    {changes.slice(logAt * logPer, logAt * logPer + logPer).map((e) => <div key={e.id} className="rw" style={{minHeight:"48px",fontSize:"14px"}} data-u9-change><span className="mu2" style={{width:"130px",fontWeight:600}}>{when(e.at, false, undefined, false)}</span><span style={{width:"112px",flex:"none",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}} title={(e.user_id && who[e.user_id]) || undefined} translate="no">{(e.user_id && who[e.user_id]) ?? ''}</span><span style={{fontWeight:600}}>{e.text}</span></div>)}</div>
   {reset && reset.id !== me.id && <ResetPassword u={reset} cancel={cancel} close={() => setReset(null)} done={() => { setReset(null); setWhy(PW_RESET_DONE); }} />}
   {adding && <AddUser cancel={cancel} close={() => { setAdding(false); if (made) setSel(made); setMade(''); }} done={(id) => { setMade(id); setN(n + 1); }} />}
   {sel && all.some((u) => u.id === sel) && <EditUser u={all.find((u) => u.id === sel)!} self={sel === me.id} cancel={cancel} close={() => setSel('')}

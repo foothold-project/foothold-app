@@ -19,6 +19,7 @@ import { fleetKind } from '../fleetorder';
 import { VoiceGuide } from './voice-guide';
 import { NotificationPreferences } from './notification-preferences';
 import { Crowd, Network, ONLY_ADMIN, Pager, Why, grow, md, orAbsent, useLoad, when as whenAt } from './field-settings';
+import { perWith } from './pageturn';
 import { GAITS } from '../gait';
 
 /** 서버가 값을 주지 않은 칸: 회색 「기본값」 하나(서버가 따로 정하지 않아 기본값이 적용됨 · 까닭 글 없음 · W125 P1 · 팀장 빈 칸 규칙 11/30 21:32) */
@@ -630,17 +631,20 @@ function Robots({ refresh, cancel }: { refresh: () => void } & Cancel) {
   // 바꾼 뒤에는 이 목록과 관제·조종 목록(App)을 함께 다시 받는다
   const changed = () => { load(); refresh(); };
   const gone = (text: string) => { setSel(''); setMsg({ text, ok: true }); changed(); };
-  const at = Math.min(pg, Math.max(0, Math.ceil((list?.length ?? 0) / ROBOT_PER) - 1));
+  // 넘길 것이 있으면 두 대 + 셋째 줄 자리에 쪽 넘김(칸 높이 그대로 · 단추가 움직이지 않음 · pageturn.tsx)
+  const per = perWith(list?.length ?? 0, ROBOT_PER);
+  const at = Math.min(pg, Math.max(0, Math.ceil((list?.length ?? 0) / per) - 1));
   return <section className="u9-sub" aria-label="로봇">
-    <div className="ph"><span className="ttl">시뮬 로봇{list?.length ? ` (${list.length})` : ''}</span><span className="u9-act">{list && <Pager n={list.length} per={ROBOT_PER} at={at} go={setPg} />}</span></div>
+    <div className="ph"><span className="ttl">시뮬 로봇{list?.length ? ` (${list.length})` : ''}</span></div>
     {list && !list.length && <div className="rw"><span className="mu2" data-none>0 대</span></div>}
-    {list && !!list.length && <ul className="u9-list">{list.slice(at * ROBOT_PER, at * ROBOT_PER + ROBOT_PER).map((r) => <li key={r.id}>
+    {list && !!list.length && <ul className="u9-list">{list.slice(at * per, at * per + per).map((r) => <li key={r.id}>
       {r.id === sel ? <RobotEdit key={r.id} r={r} cancel={cancel} changed={changed} gone={gone} close={() => setSel('')} />
         : <button type="button" className="rw u9-pickrow" aria-pressed={false} onClick={() => { setSel(r.id); setMsg(null); }}>
           <KindIcon kind="sim" /><b translate="no">{robotName(r)}</b><Owner r={r} className="mu2" /><span className="r mu2">이름 바꾸기</span></button>}</li>)}
       {/* 쪽을 넘겨 마지막 쪽 줄이 모자라도 칸 높이가 그대로이도록 빈 줄로 채운다(한 대만 남은 쪽에서 아래 칸이 올라오던 것 · 12/02 A4) */}
-      {list.length > ROBOT_PER && Array.from({ length: ROBOT_PER - list.slice(at * ROBOT_PER, at * ROBOT_PER + ROBOT_PER).length }, (_, i) =>
+      {list.length > ROBOT_PER && Array.from({ length: per - list.slice(at * per, at * per + per).length }, (_, i) =>
         <li key={`gap-${i}`} aria-hidden="true" data-u9-robot-gap><span className="rw u9-pickrow" style={{ visibility: 'hidden' }}><KindIcon kind="sim" /><b>-</b></span></li>)}</ul>}
+    {list && list.length > ROBOT_PER && <div className="turn-box" style={{ height: '56px' }}><Pager n={list.length} per={per} at={at} go={setPg} box /></div>}
     <Note msg={msg} />
   </section>;
 }
