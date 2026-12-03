@@ -723,8 +723,11 @@ export type IsleFlash = IslandNote & { mark?: 'why' | 'voice' | 'peek' };
 export { ISLE_IC, isleTop } from '../../proto/toasts';   // 섬 아이콘 · 단계 고르기는 알림 한 자리(proto/toasts)로 옮김(W126 · 다른 탭 작은 섬과 같은 줄 부품)
 /** 섬 글: 첫 「 · 」 앞 = 제목(굵게), 뒤 = 설명(작게). 나눈 자리 글은 숨김(.isep)이라 글 전체는 원문 그대로(시험).
  *  영어판: 나누기 전에 글 전체를 사전으로 옮겨 그 결과를 나눔(나눈 조각이 사전에 없어 한글이 남지 않게 · NoteText 와 같은 길) */
-export function IsleText({ t, more, one }: { t: string; more?: ReactNode; /** 한 줄 그대로(목표점 「목표점 2/3 · 남은 X.X m」 · mai 01:13) */ one?: boolean }) {
+export function IsleText({ t, more, one, sent }: { t: string; more?: ReactNode; /** 한 줄 그대로(목표점 「목표점 2/3 · 남은 X.X m」 · mai 01:13) */ one?: boolean;
+  /** 첫 문장 = 제목(한 줄) · 뒷 문장 = 설명(두 줄까지). 팀장 15:29 그림 209: 「정지 잠금 중입니다. 속도를 … 현장 폰에서 정…」 이 제목 한 줄에 다 들어가 잘림 */ sent?: boolean }) {
   const l = useLang(), e = l === 'en' ? en(t) : null, x = e ?? t;
+  const cut = sent && !more ? x.search(/(?<=[.?!]) \S/) : -1;
+  if (cut > 0) return <><b className="ihead" translate={e ? 'no' : undefined}>{x.slice(0, cut)}</b><small className="isub" translate={e ? 'no' : undefined}>{x.slice(cut)}</small></>;   // 설명 앞 빈칸 하나 = textContent 는 옛 한 문장 그대로
   const i = one ? -1 : x.indexOf(' · '), head = i < 0 ? x : x.slice(0, i), rest0 = i < 0 ? '' : x.slice(i + 3), rest = sameNote(rest0, head) ? '' : rest0;   // 설명이 제목과 같으면 한 줄(W118)
   return <><b className="ihead" translate={e ? 'no' : undefined}>{head}</b>{(rest || more) && <><span className="isep"> · </span><small className="isub">{rest && <span translate={e ? 'no' : undefined}>{rest}</span>}{rest && more && ' · '}{more}</small></>}</>;
 }
@@ -1483,12 +1486,12 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 정지 줄 아래 칸(왼쪽 위 줄 칸 흐름): 잠금 · 풀 길 · 이어 가기 까닭 · 정지 빈칸
   // 옛 내 STOP 실패 뒤 다른 콘솔의 새 잠금 · 관문 닫힘(oldGate)이면 옛 정지 줄은 내리고 지금 잠금 줄만(Codex P2 · 위 gapTag)
   const stopRaw = d.stopLine && !(gapTag && oldGate) ? d.stopLine : null;
-  const below = stopTag ? <div className="g dk tag" style={{ ...COL_TAG, color: lying && !d.unlockState ? '#f2b705' : '#ff4d4f' }} role="status" data-u4-stopped data-a23="stop-line"><IsleText t={latchIn ? latchText : stopTag} one={(stopTag === LATCH_LINE || stopTag === LATCH_HEAD) && !latchIn} more={pausedRun && !paused && <span data-u4-stop-more>잠금을 풀면 임무를 이어 갈 수 있습니다</span>} /></div>
+  const below = stopTag ? <div className="g dk tag" style={{ ...COL_TAG, color: lying && !d.unlockState ? '#f2b705' : '#ff4d4f' }} role="status" data-u4-stopped data-a23="stop-line"><IsleText t={latchIn ? latchText : stopTag} one={(stopTag === LATCH_LINE || stopTag === LATCH_HEAD) && !latchIn} sent={!latchIn && stopTag !== LATCH_LINE && stopTag !== LATCH_HEAD} more={pausedRun && !paused && <span data-u4-stop-more>잠금을 풀면 임무를 이어 갈 수 있습니다</span>} /></div>
     : lockTag ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-lock-how><IsleText t={latchIn ? latchText : lockTag} /></div>   // 옛 로봇 탭 머리 줄 칩(lockCell) · 큰 보기 알림 칸 → 섬(W111)
     : resumeWhy && !stopNewer && s?.latched === false ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-resume-why><IsleText t={resumeWhy} /></div>
     // 관문 닫힘은 알림 카드(제목 · 설명 · 뜻 마디에서만 줄바꿈 · W59 팀장 12:01). 그 밖의 빈칸은 옛 줄(앞말 · 글을 따로 번역 · Codex 00a68908 P2)
     : gapTag ? gap === GATE_STOP_TEXT ? <StopCard className="g dk" title={GATE_STOP_TITLE} parts={GATE_STOP_PARTS} data-u4-held-gap data-a23="stop-line" />
-      : <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-held-gap data-a23="stop-line"><IsleText t={latchGapLine(gap)} /></div>   // 정지 잠금 = 한 색(빨강 · 팀장 12/03 07:25 그림 181 노랑 ↔ 180 빨강)
+      : <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-held-gap data-a23="stop-line"><IsleText t={latchGapLine(gap)} sent /></div>   // 정지 잠금 = 한 색(빨강 · 팀장 12/03 07:25 그림 181 노랑 ↔ 180 빨강)
     : resumeWhy && !d.stopLine ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-resume-why><IsleText t={resumeWhy} /></div> : null;
   // STOP 직후 섬 한 줄(W128 · mai 02:43): 보내는 중 · 접수 뒤 확인 대기 = 「정지 확인 중」 → 확인되면 같은 자리에 아래 잠금 줄(정지 확인 줄은 뺌 · 두 줄 동시 없음).
   //  실패 · 접수 모름 · 관문 · 닿지 않음 · 미확인(서버 보고 없음)은 그 줄 그대로. 접수 뒤 1 초 넘게 로봇이 잠금을 알리지 않으면 짧은 한 줄(STOP_NOT_LATCHED)
