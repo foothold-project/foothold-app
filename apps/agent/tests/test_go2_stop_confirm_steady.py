@@ -140,3 +140,47 @@ def test_spike_withdraws_before_next_sport_sample(spike):
     state = session._state()
     assert state['stop_ref'] == 0
     assert state['stop_confirm']['confirmed'] is False and state['stop_confirm']['reason'] == 'body_moving'
+
+
+@pytest.mark.parametrize('spike', ['joint', 'gyro'])
+def test_unlock_after_spike_before_next_sport_is_refused(spike):
+    # Codex 21:44 반려: 움직임 표본 뒤 새 SportModeState 전에 온 풀기가 Core 의 이전 stop_requested 로 수락돼
+    # 출력 잠금이 곧바로, Core 잠금이 18 ms 뒤 풀렸다. 풀기는 지금 정지 확인 (움직임 아님 · 0.3 s 유지) 도 본다.
+    clock, sink, _, _, session, client, _, frame = rig(0)
+    frame('stop', stop_ref=42)
+    feedback, start = session.feedback, clock.value
+
+    def receive_low(i, hard=False):
+        clock.value = start + i*STEP
+        message = low(100 + i, gyro=(0., 0., STILL_GYRO_HARD + .01) if hard and spike == 'gyro' else (0., 0., 0.))
+        if hard and spike == 'joint':
+            message.motor_state[4].dq = STILL_DQ_HARD + .01
+        feedback.lowstate(message)
+
+    def receive_sport(i):
+        feedback.sportmodestate(sport(100 + i, body_height=.08, error_code=1001))
+        feedback.consume(client)
+
+    for i in range(1, 51):
+        receive_low(i)
+    receive_sport(50)
+    assert session._state()['stop_ref'] == 42 and session.core.st['stop_requested'] is True
+    receive_low(51, hard=True)
+    assert session.core.st['stop_requested'] is True       # Core 는 아직 이전 값
+    client._emit(session.unlock_verified(dict(t='unlock', lease_id='fake-lease', stop_gen=session.core.stop_gen)))
+    assert session.core.resume_pending is None and session.core.latch and sink.latched
+    assert session.unlock_refused['reason'] == 'STOP_UNCONFIRMED'
+    for i in range(52, 61):
+        receive_low(i)
+    receive_sport(60)
+    assert session.core.latch and sink.latched              # 18 ms 뒤에도 잠긴 채
+    assert session._state()['stop_confirm']['reason'] == 'body_settling'
+    # 0.3 s 유지 뒤 같은 풀기는 된다
+    for i in range(61, 61 + round(STILL_HOLD_S/STEP) + 2):
+        receive_low(i)
+        receive_sport(i)
+    assert session._state()['stop_ref'] == 42
+    client._emit(session.unlock_verified(dict(t='unlock', lease_id='fake-lease', stop_gen=session.core.stop_gen)))
+    i += 1
+    receive_low(i); receive_sport(i)
+    assert not session.core.latch and not sink.latched

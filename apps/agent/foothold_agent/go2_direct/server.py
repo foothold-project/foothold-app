@@ -1,11 +1,12 @@
 """Explicit server trial: one existing fh-agent/2 Client, Core and Go2Sink."""
 import asyncio
+from datetime import datetime, timezone
 import time
 import logging
 
 from foothold_agent.link.client import Client
 from foothold_agent.link.session import Session, MotionCommand, Effects, LINK_TIMEOUT, LOCAL_RECONNECT
-from foothold_agent.safety.core import DEAD, Z
+from foothold_agent.safety.core import DEAD, Z, _log_source
 from foothold_agent.phone.tickets import json_object
 from . import sdk
 from .feedback import Feedback
@@ -383,6 +384,19 @@ class DriveSession(Session):
             self._advance()
             return self._finish(self._unlock(frame, local=True), state=True)
         return super().receive(frame)
+
+    def _unlock(self, frame, *, local=False):
+        # 풀기는 Core 의 마지막 stop_requested 만이 아니라 지금 정지 확인 (움직임 아님 · 0.3 s 유지) 도 본다.
+        # 움직임 표본 뒤 새 SportModeState 전에 온 풀기가 이전 값으로 수락되던 경쟁 (Codex 21:44 반려).
+        if (self.core.latch and self.lease_confirmed and frame.get('lease_id') == self.lease_id
+                and not self.feedback.stop_confirmed_now()):
+            self.core._safety_log.emit('resume_rejected', 'stop_confirm_not_current', _log_source(),
+                                       stop_gen=self.core.stop_gen)
+            if not local:
+                self.unlock_refused = dict(reason='STOP_UNCONFIRMED', at=datetime.now(timezone.utc).isoformat(),
+                                           axes=[])
+            return ()
+        return super()._unlock(frame, local=local)
 
     def _submit_reconnect_unlock(self, frame):
         if self.posture_sink is not None and self.posture_sink.posture_busy:

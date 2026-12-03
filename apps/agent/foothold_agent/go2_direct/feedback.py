@@ -467,6 +467,12 @@ class Feedback:
                                  motion_state=motion_state, still=bool(still), remote=block == 'remote_active',
                                  vx=vx, vy=vy, wz=wz, moving_axis=moving_axis)
 
+    def stop_confirmed_now(self):
+        """풀기 관문용 지금 정지 확인: 마지막 계산이 확인이고 그 뒤 받은 lowstate 도 정지 · 유지 (0.3 s) 상태.
+        Core 의 이전 stop_requested 가 아직 참이어도 그 사이 움직임 표본이 왔으면 거짓 (Codex 21:44 반려)."""
+        confirm, low = self.stop_confirm or {}, self._low
+        return bool(confirm.get('confirmed') and low is not None and low['still'] and low.get('still_held', True))
+
     def posture_snapshot(self):
         """Fresh identity-bound posture, never inferred from an RPC return code.
 
