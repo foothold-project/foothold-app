@@ -49,7 +49,7 @@ class _Channel(ObservationInputs):
         from unitree_sdk2py.idl.unitree_go.msg.dds_ import LowState_, SportModeState_
         try:
             for topic, data_type, callback in (
-                    (LOW_TOPIC, LowState_, inputs.lowstate),
+                    (LOW_TOPIC, LowState_, lambda msg: self.low(inputs.lowstate, msg)),
                     (SPORT_TOPIC, SportModeState_, lambda msg: self.sport(inputs.sportmodestate, msg))):
                 subscriber = ChannelSubscriber(topic, data_type)
                 self.subscribers.append(subscriber)

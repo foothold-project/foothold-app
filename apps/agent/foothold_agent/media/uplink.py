@@ -229,7 +229,17 @@ class Uplink:
 
     def report(self):
         # Field runs keep only WARNING lines; results must reach that log.
-        LOG.warning('GO2_MEDIA_WS results=%s', dict(self.stats))
+        lidar = {}
+        source = self.sources.get('lidar')
+        if source is not None and hasattr(source, 'take_counts'):
+            try:
+                lidar = source.take_counts()  # 라이다 길별 수: 받은 판 · 자세, 보낸 deskew · 원시→odom · lidar_link
+            except Exception:
+                lidar = {}
+        if lidar:
+            LOG.warning('GO2_MEDIA_WS results=%s lidar=%s', dict(self.stats), dict(sorted(lidar.items())))
+        else:
+            LOG.warning('GO2_MEDIA_WS results=%s', dict(self.stats))
         self.stats.clear()
 
     async def run(self):

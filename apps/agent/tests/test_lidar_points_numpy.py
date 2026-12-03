@@ -10,7 +10,7 @@ from foothold_agent.media.edges import annotate
 
 
 def old_points(raw, *, max_points=media.MAX_POINTS, frames=('lidar_link', 'utlidar_lidar'), edge_enabled=False):
-    """Verbatim copy of the implementation at 00622ce1 (reference only)."""
+    """The implementation at 00622ce1 (reference only), with invalid and (0,0,0) points dropped before the stride (12/03)."""
     data, width, height, step, row_step, big, fields, frame = raw
     if (frame not in frames or
             any(type(x) is not int for x in (width, height, step, row_step)) or
@@ -28,13 +28,15 @@ def old_points(raw, *, max_points=media.MAX_POINTS, frames=('lidar_link', 'utlid
         raise ValueError('unique nonoverlapping XYZ fields required')
     unpack = struct.Struct('>f' if big else '<f').unpack_from
     output = bytearray()
-    stride = max(1, math.ceil(width*height/max_points))
-    for index in range(0, width*height, stride):
+    valid = []
+    for index in range(width*height):
         row, col = divmod(index, width)
         at = row*row_step + col*step
         xyz = tuple(unpack(data, at+offsets[key])[0] for key in ('x','y','z'))
-        if not all(math.isfinite(x) for x in xyz):
-            continue
+        if all(math.isfinite(x) for x in xyz) and any(x != 0 for x in xyz):  # 12/03: (0,0,0) 채움도 솎기 전에 뺀다
+            valid.append(xyz)
+    stride = max(1, math.ceil(len(valid)/max_points))
+    for xyz in valid[::stride]:
         if any(abs(x)>10000 for x in xyz):
             raise ValueError('point range exceeded')
         output.extend(struct.pack('<fff', *xyz))
@@ -122,3 +124,17 @@ def test_accepts_bytearray_and_memoryview_like_bytes():
     raw = cloud(400, 1)
     for data in (bytearray(raw[0]), memoryview(raw[0])):
         assert media.points((data,)+raw[1:], frames=('odom',)) == old_points(raw, frames=('odom',))
+
+
+def test_factory_deskew_zero_padding_is_dropped_before_thinning():
+    # 12/03 17:45 Jetson 실측 판 꼴: cloud_deskewed 한 판 11,539 점 = 앞 10,000 점 (0,0,0) 채움 + 뒤 실점 1,539.
+    # 옛 판은 채움째 4,000 으로 솎아 (stride 3) 실점 513 만 남고 나머지 3,334 점이 odom 원점 한 칸에 모였다.
+    rng = random.Random(7)
+    real = [(rng.uniform(-2, 2), rng.uniform(-2, 2), rng.uniform(-.4, 2)) for _ in range(1539)]
+    data = b'\0'*(12*10000) + b''.join(struct.pack('<fff', *p) for p in real)
+    raw = (data, 11539, 1, 12, 12*11539, False, (('x', 0, 7, 1), ('y', 4, 7, 1), ('z', 8, 7, 1)), 'odom')
+    header, payload = media.points(raw, max_points=4000, frames=('odom',))
+    points = [payload[i:i+12] for i in range(0, len(payload), 12)]
+    assert b'\0'*12 not in points
+    assert header['count'] == 1539 and header['truncated'] is False
+    assert payload == data[12*10000:]

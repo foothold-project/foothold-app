@@ -213,6 +213,7 @@ def test_media_source_cloud_accepts_bytes():
     source.enabled, source.now, source.recording_epoch = (lambda: True), (lambda: 10.), (lambda: None)
     source.next_cloud = source.next_deskew = float('-inf')
     source.last_cloud_stamp = source.last_deskew_stamp = 0
+    source.counts = media.Counter()
     payload = xyz_payload()
     source.cloud(cloud_message(payload), deskewed=True)
     received, raw, marker = source.deskew_cloud

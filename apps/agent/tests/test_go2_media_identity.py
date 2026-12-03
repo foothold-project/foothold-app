@@ -346,3 +346,109 @@ def test_pre_approval_lidar_scan_never_reaches_recording():
     finally:
         source.close()
         publisher.executor.shutdown(wait=True)
+
+
+@pytest.mark.parametrize('stall', ['blocked_call', 'no_sample'])
+def test_approved_camera_stall_builds_a_new_video_client_and_is_bounded(monkeypatch, caplog, stall):
+    """Codex 5 차 1: 승인 경로 factory 가 channel.video_client 를 다시 주어, 재열기 4 회에도 막힌 VideoClient 하나만 썼다."""
+    import foothold_agent.go2_direct.media as media
+    monkeypatch.setattr(media, 'MEDIA_IDLE_S', .3, raising=False)
+    inputs = Inputs()
+    inputs.lowstate(low(1, sn=(0, 0)))
+    rows = [dict(dst='192.168.123.161', lladdr=MAC, state=['REACHABLE'])]
+    identity = inputs.mac_identity = MacIdentity(NIC_VALUE.name, MAC, inputs,
+        query=lambda nic: neighbor_identity(nic, entries=rows))
+    identity.check()
+    creds = replace(credentials(), robot_serial=identity.serial, robot_mac=MAC,
+                    identity_source='mac', mounted_binding=mounted_binding(NIC_VALUE, MAC, computer=lambda:'a'*64))
+    subscriptions = Subscriptions(inputs, NIC_VALUE.name)
+    subscriptions._started = True
+    release, cameras, started = threading.Event(), [], time.monotonic()
+    class Camera:
+        def __init__(self):
+            self.index = len(cameras)
+            cameras.append(self)
+        def SetTimeout(self, _): pass
+        def Init(self): pass
+        def GetImageSample(self):
+            if self.index == 0 and time.monotonic()-started > .4:
+                if stall == 'no_sample':
+                    return 3104, None                               # 같은 객체가 예외 없이 계속 실패
+                release.wait()                                      # 같은 객체 안에서 영영 막힘
+            return 0, b'fake-jpeg'
+    original = builtins.__import__
+    def fake_import(name, *args, **kwargs):
+        if name == 'unitree_sdk2py.go2.video.video_client': return NS(VideoClient=Camera)
+        assert not name.startswith(('unitree_sdk2py', 'cyclonedds'))
+        return original(name, *args, **kwargs)
+    monkeypatch.setattr(builtins, '__import__', fake_import)
+    monkeypatch.setattr(socket, 'if_nameindex', lambda: [(7, NIC_VALUE.name)])
+    monkeypatch.setattr(media, 'video', lambda _: (dict(t='media.video'), None))
+    source = approved_publisher(creds, Approval(NIC_VALUE.name, identity.serial, time.time()+60),
+                                subscriptions, recorder(), lambda: True).source
+    def fresh():                                                    # setup 이 하듯 몸 증거를 늘 새로
+        n = 1
+        while not release.is_set():
+            n += 1
+            inputs.lowstate(low(n, sn=(0, 0)))
+            identity.check()
+            time.sleep(.05)
+    current = getattr(source, 'camera_current', lambda generation: (lambda: True))
+    threads = [threading.Thread(target=fresh, daemon=True),
+               threading.Thread(target=source.observe, args=('rgb', source.camera, current(0)), daemon=True),
+               threading.Thread(target=getattr(source, 'watch_camera', lambda: None), daemon=True)]
+    for thread in threads:
+        thread.start()
+    try:
+        end = time.monotonic()+5
+        while time.monotonic() < end and not ((source.latest.get('rgb') or (0,))[0] > started+1.2):
+            time.sleep(.05)
+        assert (source.latest.get('rgb') or (0,))[0] > started+1.2, f'camera never came back ({len(cameras)} VideoClient)'
+        assert len(cameras) == 2 and subscriptions.video_client is cameras[1]
+    finally:
+        release.set()
+        source.close()
+
+
+def test_camera_stays_within_the_client_bound_and_keeps_retrying_until_a_stuck_call_returns(monkeypatch, caplog):
+    """Codex 5 차 2 · 6 차 1: 영구 막힘이면 SDK 객체가 쌓였고 (5 차), 상한 네 번을 다 쓴 뒤에는 오래 기다려도
+    다시 열지 않았다 (6 차). 객체는 상한까지만 만들고, 막혔던 호출이 돌아오면 그 객체로 회복한다."""
+    import foothold_agent.go2_direct.media as media
+    monkeypatch.setattr(media, 'MEDIA_IDLE_S', .1, raising=False)
+    monkeypatch.setattr(media, 'MEDIA_IDLE_MAX_S', .2, raising=False)
+    clients, seen = [], []
+    def factory(env, channel, serial):
+        release = threading.Event()
+        def sample():
+            if not release.is_set():
+                release.wait()                                      # 만든 객체마다 막힘 (풀릴 때까지)
+            return 0, b'jpeg'
+        clients.append(NS(GetImageSample=sample, release=release))
+        return clients[-1]
+    source = Source(NS(robot='r', approval=NS(robot_serial='fake')), {}, NS(), factory=factory,
+                    include_depth=False, recorder=NS(lidar=lambda raw: None, rgb=lambda data: None),
+                    authorize=lambda *a: None)
+    source.convert_camera = lambda received, data, record: seen.append(received)
+    current = getattr(source, 'camera_current', lambda generation: (lambda: True))
+    for target, args in ((source.observe, ('rgb', source.camera, current(0))), (getattr(source, 'watch_camera', lambda: None), ())):
+        threading.Thread(target=target, args=args, daemon=True).start()
+    limit = getattr(media, 'CAMERA_REOPEN_MAX', 4)
+    try:
+        end = time.monotonic()+12
+        while time.monotonic() < end and len(clients) <= limit and 'reopen_wait' not in caplog.text and 'reopen_limit' not in caplog.text:
+            time.sleep(.05)
+        time.sleep(2.5)                                             # 다 쓴 뒤에도 더 만들지 않는다
+        assert len(clients) <= limit, f'{len(clients)} VideoClient'
+        assert caplog.text.count('GO2_MEDIA unresponsive channel=rgb action=restart_agent') == 1   # 8 차: 한 번 알림
+        assert 'restart the agent' in getattr(source, 'stalled', {}).get('rgb', '')
+        clients[0].release.set()                                    # 첫 객체의 막힌 호출이 돌아옴
+        end = time.monotonic()+6
+        while time.monotonic() < end and not seen:
+            time.sleep(.05)
+        assert seen, 'camera never retried after the bound'
+        assert len(clients) <= limit
+        assert 'rgb' not in source.stalled and 'GO2_MEDIA responsive channel=rgb' in caplog.text
+    finally:
+        for client in clients:
+            client.release.set()
+        source.close()
