@@ -1874,7 +1874,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     },
     warn: (t) => { if (handOpen.current) setHandWhy(t); },   // 창 밖이면 섬 경고만(handover.tsx)
     gone: () => setHand(false) });
-  const handBusy = handFlow.busy;
+  const handBusy = handFlow.busy || !!handFlow.wait;   // 시작 기다림(MS51)도 창을 닫지 않음
   useEffect(() => { if (!endAsk && !handBusy) setHand(false); }, [endAsk, handBusy]);
   const handGo = (to: HandRow) => { setHandWhy(''); handFlow.go(to, rt.get(r.id).lease); };
   // 회수로 쥔 조종권(서버 lease_actions return)은 조종이 막혀도(서버 조종 허용 꺼짐 · 빌린 실기) 「조종 끝내기」 로 돌려줄 수 있다(옛 돌려주기 단추와 같게)
@@ -2157,7 +2157,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       </div></>}
     {endAsk && hand && <><div className="veil" onClick={() => { if (!handBusy) setEndAsk(false); }} />
       <div className="g modal hpick" style={{ width: '640px' }} role="dialog" aria-label={HAND_GO} aria-busy={handBusy || undefined} data-u4-hand>
-        <HandoverPick from={r} rows={handoverRows(r, c.robots, (id) => rt.get(id).state)} busy={handBusy} why={handWhy} back={() => { setHand(false); setHandWhy(''); }} go={handGo} />
+        <HandoverPick from={r} rows={handoverRows(r, c.robots, (id) => rt.get(id).state)} busy={handFlow.busy} why={handWhy} back={() => { setHand(false); setHandWhy(''); }} go={handGo} wait={handFlow.wait} start={() => { setHandWhy(''); handFlow.start(rt.get(r.id).lease); }} />
       </div></>}
     {endAsk && !hand && <><div className="veil" onClick={() => setEndAsk(false)} />
       <div className="g modal" style={{ width: '520px' }} role="dialog" aria-label={END_ASK} data-u4-end-ask>

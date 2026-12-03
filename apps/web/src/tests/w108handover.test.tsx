@@ -11,7 +11,7 @@ import { simTune } from '../phone';
 import { api, ApiFail } from '../api';
 import { setBatteryLevels } from '../fake';
 import { END_HOME, END_RESUME } from '../screens/u4/robotu4';
-import { HAND_GO, HAND_MAP, HAND_OFF, HAND_UNKNOWN, handSay, handoverGone, handoverRows, resetHandover } from '../screens/u4/handover';
+import { HAND_GO, HAND_MAP, HAND_OFF, HAND_START, HAND_UNKNOWN, HAND_WAIT_POLL_MS, HAND_WAIT_SUB, handSay, handWait, handoverGone, handoverRows, resetHandover } from '../screens/u4/handover';
 import { ISLAND_DONE_MS as PEEK_MS, clearLocalBell, pushIsland, useLocalBell } from '../proto/toasts';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -189,6 +189,44 @@ describe('로봇 탭 임무 넘기기', () => {
     expect(sentOf(n0).filter((m) => m.t === 'lease.release')).toHaveLength(1);
     expect($('[data-u4-alert] [data-u4-isle-note]')!.textContent).toBe('Go2-8 이 순찰 A를 이어 받았습니다Go2-7을 충전 자리로 보내지 못했습니다');   // 제목 + 설명 줄(충전 자리로 못 보냄)
     expect($('[data-u4-alert]')!.getAttribute('data-u4-alert-tone')).toBe('done');
+    st.mockRestore();
+  });
+  it('덤 둘째 · 실기 받는 로봇(wait_start) = 창 안 「시작을 기다립니다」 · 넘기기 자리에 「시작」 · 누르면 POST start(조종권) · 사건에서 release', async () => {
+    ready();
+    const s = serverHand();
+    const go = vi.spyOn(api, 'handoverStart').mockImplementation(() => Promise.resolve({ ...MH, state: 'PENDING' }));
+    openPick(); const n0 = w.sent.length;
+    click($('[data-hand-go]')!); await s.ok({ ...MH, wait_start: true });
+    expect($('[data-hand-wait]')!.textContent).toBe(handWait('Go2-8'));
+    expect($('.hsub')!.textContent).toBe(HAND_WAIT_SUB);
+    expect($$('[data-u4-hand] .endopts.hbtns button').map((b) => b.className)).toEqual(['fld', 'btnp']);   // 넘기기 단추와 같은 꼴 · 같은 자리
+    expect($('[data-hand-start]')!.textContent).toBe(HAND_START);
+    expect($('[data-u4-alert] [data-u4-isle-note]')!.textContent).toContain(handWait('Go2-8'));
+    act(() => { (box.querySelector('.veil') as HTMLElement).click(); }); expect($('[data-u4-hand]')).not.toBeNull();   // 기다리는 동안 창 안 닫힘
+    expect(sentOf(n0).some((m) => m.t === 'lease.release')).toBe(false);
+    await act(async () => { click($('[data-hand-start]')!); click($('[data-hand-start]')!); await Promise.resolve(); await Promise.resolve(); });
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(go.mock.calls[0].slice(0, 3)).toEqual(['r7', 'h1', { lease_id: expect.any(String) }]);
+    expect($('[data-hand-wait]')).toBeNull(); expect($('[data-hand-go]')!.textContent).toBe('넘기는 중');
+    ev('RUN_HANDOVER', { ...MH, return_code: null });
+    expect(sentOf(n0).filter((m) => m.t === 'lease.release').map((m) => m.robot)).toEqual(['r7']);
+    expect($('[data-u4-hand]')).toBeNull();
+    go.mockRestore();
+  });
+  it('덤 둘째 · 시작을 안 누르면 상태 묻기 FAILED START_TIMEOUT = 까닭 · 쥔 채', async () => {
+    ready();
+    const s = serverHand();
+    const answers: unknown[] = [{ ...MH, state: 'WAITING_START', wait_start: true }, { ...MH, state: 'FAILED', reason: 'START_TIMEOUT' }];
+    const st = vi.spyOn(api, 'handoverState').mockImplementation(() => Promise.resolve(answers.shift()));
+    openPick(); const n0 = w.sent.length;
+    click($('[data-hand-go]')!); await s.ok({ ...MH, wait_start: true });
+    await act(async () => { vi.advanceTimersByTime(HAND_WAIT_POLL_MS + 10); await Promise.resolve(); await Promise.resolve(); });
+    expect(st).toHaveBeenCalledTimes(1); expect($('[data-hand-start]')).not.toBeNull();
+    await act(async () => { vi.advanceTimersByTime(HAND_WAIT_POLL_MS + 10); await Promise.resolve(); await Promise.resolve(); });
+    expect(st).toHaveBeenCalledTimes(2);
+    expect($('[data-hand-why]')!.textContent).toBe(handSay('START_TIMEOUT', undefined, 'Go2-7', 'Go2-8'));
+    expect($('[data-hand-start]')).toBeNull();
+    expect(sentOf(n0).some((m) => m.t === 'lease.release')).toBe(false);
     st.mockRestore();
   });
   it('상태 묻기 404 HANDOVER_UNKNOWN = 결과 모름 경고 · 쥔 채 · FAILED = 까닭 · 쥔 채', async () => {
