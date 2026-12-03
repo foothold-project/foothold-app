@@ -669,7 +669,8 @@ function Screen(c: Ctx) {
   // 큰 바탕 규칙(W80 · 시안 u1_1 · u1_2 · u1_12): 내가 조종 중(조종권)이면 카메라(u1_2), 그 밖(조종 전 · 임무 중 · 남이 조종)은 지도(u1_1).
   // 조종 중에 「지도」(시안 u1_2 · u14_2 「지도로」)를 고르면 지도, 작은 칸 · 보기 단추로 다시 카메라. 지도는 임무 판 → 다음 일 판 → 로봇이 선 승인 판 → 라이다 위에서 본 그림 → 「지도 없음」 차례
   // 옛 흐름(PHONE_HOME 끔 · 로봇 목록에서 들어오던 조종 화면 · 옛 시험)은 임무 중 · 「지도」 만 지도
-  const mapBig = (PHONE_V4.on ? false : PHONE_HOME.on ? !drv : !!mapRun) || view === 'map', loc = l.state?.location ?? r.location;
+  const mapBig = (PHONE_V4.on ? !drv && !!mapRun : PHONE_HOME.on ? !drv : !!mapRun) || view === 'map', loc = l.state?.location ?? r.location;
+  // 폰 5 판(팀장 12/03 12:07 1번 「기존 임무 화면 그대로」): 4 판이 끈 임무 지도(시안 u1_1 · u1_11 · u1_12 · u1_15)를 되살림 · 임무 중이고 내가 조종 중이 아니면 지도
   const light = themeLight && (PHONE_V4.on || mapBig);   // 시안 u1_2~u1_9: 영상 위 조작부는 어두운 유리, 큰 지도는 기기 테마 · 폰 4 판은 카메라 위도 고른 밝기(시안 d1 밝음 = 흰 유리)
   const home = useHomeMap(r.id, loc, mapBig && !mapRun), trail = useTrail(r.id, loc);
   const lidarOn = see && fs.lidar.n > 0;
@@ -722,13 +723,13 @@ function Screen(c: Ctx) {
     {/* W187: 라이다 그림이 아직 없으면 칸도 없음(빈 흰 상자 · 사진 41-k09-control-932) · 큰 지도는 오른쪽 「지도로」 */}
     {/* 작은 칸 누름 = 큰 칸과 맞바꿈(팀장 12/03 06:44 · PC 로봇 탭과 같은 규칙): 라이다 · 지도 작은 칸을 누르면 그 보기가 크게, 카메라는 작은 칸으로 */}
     {PHONE_V4.on ? <>
-      {!l.releasing && real && view === 'rgb' && <button type="button" className="g dk mm dv-mini p4-sub" aria-label={`${P4_SUBS[subv]} 크게`}
+      {!l.releasing && real && view === 'rgb' && !mapBig && <button type="button" className="g dk mm dv-mini p4-sub" aria-label={`${P4_SUBS[subv]} 크게`}
         data-u1-mini-lidar={subv === 'lidar' || undefined} data-u1-mini-depth={subv === 'depth' || undefined} data-u1-mini-map={subv === 'map' || undefined} data-u1-mini-3d={subv === '3d' || undefined} onClick={() => setView(subv)}>
         {subv === 'depth' ? <Video fs={fs} depth small /> : subv === 'lidar' ? <Lidar4 fs={fs} sim={!!r.sim} small /> : subv === '3d' ? <View3D c={c} r={r} /> : <MapView fs={fs} site={{ c, r }} />}
         <span className="sl" aria-hidden="true">{`${P4_SUBS[subv]} · 누르면 크게`}</span></button>}
       {!l.releasing && real && view !== 'rgb' && <button type="button" className="g dk mm dv-mini p4-sub" aria-label="카메라 크게" data-u1-mini-cam onClick={() => setView('rgb')}>
         <CamView fs={fs} c={c} r={r} small bright={down} /><span className="sl" aria-hidden="true">카메라 · 누르면 크게</span></button>}
-      {!l.releasing && real && <SubPick cur={subv} light={light} has={subHas}
+      {!l.releasing && real && !mapBig && <SubPick cur={subv} light={light} has={subHas}
         pick={(v) => { setSubPick(v); if (view !== 'rgb') setView('rgb'); }} />}</>
     : <>    {!l.releasing && !mapBig && view !== 'lidar' && noMap && real && hasPicture(fs.lidar) && <button type="button" className="g dk mm dv-mini" style={{ left: '12px', top: '64px', width: '140px', height: '96px', borderRadius: '16px', overflow: 'hidden', padding: 0 }}
       aria-label="라이다 크게" data-u1-mini-lidar onClick={() => setView('lidar')}><MapView fs={fs} /></button>}

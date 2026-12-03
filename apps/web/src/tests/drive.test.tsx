@@ -2880,6 +2880,18 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     expect($('.u1-chip .u1-st')!.textContent).toBe('일시정지됨');   // 잠금이 풀리면 임무 글로
   });
 
+  it('폰 5 판(팀장 12/03 12:07 1번): 4 판 흐름에서도 임무 중 · 조종 전이면 임무 지도(시안 u1_1) · 왼쪽 시점 열 · 임무 카드 · 작은 카메라 칸 없음', async () => {
+    PHONE_V4.on = true; onTestFinished(() => { PHONE_V4.on = false; });
+    apis();
+    mount(true, 'u-park', '#/drive/r7', ROBOTS.map((r) => (r.id === 'r7' ? { ...r, mission: '공정 순찰 A' } : r))); serve(PARK, 'r7');
+    recv(lease('r7', { id: null, name: '', type: 'RUN' })); act(() => push('r7', { run: RUN, latched: false } as never));
+    await act(async () => {}); await act(async () => {});
+    expect($('.u1d')!.hasAttribute('data-map-big')).toBe(true);
+    expect($('.u1d [data-u1-bigmap]')).not.toBeNull();
+    expect($('.u1d .u1-vcol')).not.toBeNull();
+    expect($('.u1d .u1-mission b')!.textContent).toBe('공정 순찰 A');
+    expect($('.u1d .p4-sub')).toBeNull();
+  });
   it('위 띠: 임무 화면이면 「시나리오 실행 중」 u1-who 띠는 숨김(칩 · 카드가 대신) · dv-run 「멈추려면 STOP」 은 그대로 · 잠기면 칩에 잠금 글', async () => {
     apis();
     mount(true, 'u-park', '#/drive/r7', ROBOTS.map((r) => (r.id === 'r7' ? { ...r, mission: '공정 순찰 A' } : r))); serve(PARK, 'r7');
