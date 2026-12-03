@@ -1070,6 +1070,18 @@ class Publisher:
             await asyncio.gather(*tasks, return_exceptions=True)
 
 
+def approved_media_env(environ, uplink):
+    """설치 길 미디어 설정. Point-LIO 설정 (FH_MAPPING_POINT_LIO_*) 도 넘긴다: 빠지면 Source 가 Point-LIO 자세를 구독하지 않아
+    저수준 (START · AME-2, 순정 deskew · odom 0) 에서 라이다가 센서 좌표 판으로만 나가 지도에 쌓이지 않았다 (12/04 02:07 실기)."""
+    env = {'FH_USLAM': '0',  # mapping uses the independent Point-LIO/GLIM pipeline
+           'FH_GO2_MEDIA_WS': '1' if uplink else '0',
+           'FH_GO2_CAMERA_FPS': environ.get('FH_GO2_CAMERA_FPS', '20'),
+           'FH_DRIVE_LIDAR_MAX_POINTS': environ.get('FH_DRIVE_LIDAR_MAX_POINTS', str(MAX_POINTS)),
+           'FH_LIDAR_EDGE_ENABLED': environ.get('FH_LIDAR_EDGE_ENABLED', '0')}
+    env.update({k: v for k, v in environ.items() if k.startswith('FH_MAPPING_POINT_LIO_')})
+    return env
+
+
 def approved_publisher(credentials, approval, subscriptions, recorder, enabled, *, uplink=None):
     """Desktop observations reuse the existing approved DDS participant/NIC.
 
@@ -1130,11 +1142,7 @@ def approved_publisher(credentials, approval, subscriptions, recorder, enabled, 
     config = SimpleNamespace(robot=credentials.robot_id, link=credentials.link, approval=approval)
 
     # Setup's DepthPublisher already owns /drive-media/depth across approvals.
-    env = {'FH_USLAM': '0',  # mapping uses the independent Point-LIO/GLIM pipeline
-           'FH_GO2_MEDIA_WS': '1' if uplink is not None else '0',
-           'FH_GO2_CAMERA_FPS': os.environ.get('FH_GO2_CAMERA_FPS', '20'),
-           'FH_DRIVE_LIDAR_MAX_POINTS': os.environ.get('FH_DRIVE_LIDAR_MAX_POINTS', str(MAX_POINTS)),
-           'FH_LIDAR_EDGE_ENABLED': os.environ.get('FH_LIDAR_EDGE_ENABLED', '0')}
+    env = approved_media_env(os.environ, uplink is not None)
     return Publisher(config, env, subscriptions, channels=('rgb', 'lidar'), uplink=uplink,
         source_factory=lambda config, env, channel: Source(config, env, channel,
             factory=observation, recorder=recorder, enabled=enabled, include_depth=False, authorize=authorize,
