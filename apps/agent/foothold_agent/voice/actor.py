@@ -55,17 +55,22 @@ def gait_cues(session):
     """걸음 모드 · 앱 동작 알림 말 (runner._gait_track · _act_track) 이 보는 칸. 실기 Go2 (DriveSession.posture_sink ·
     go2_direct.gait · actions) 만: 시뮬 · 데모 Session 에는 posture_sink 가 없어 모두 None (소리는 실기 스피커만, 팀장 12/03 04:23).
     gait: 지금 걸음 칩 (앱 칩과 같은 실측 값, 모르면 None). gait_result: 마지막 걷기 요청 결과 (request_id, status, code).
-    action_result · posture_result: 마지막 동작 · 자세 요청 결과 (request_id, action, status, code)."""
+    action_result · posture_result: 마지막 동작 · 자세 요청 결과 (request_id, action, status, code).
+    stand: 일어섬 말이 보는 자세 쪽 (go2_direct.gait.Gait.stand_side: 'down' · 'up' · 'handover' · None)."""
     sink = getattr(session, 'posture_sink', None)
     gait = getattr(sink, 'gait', None)
     if gait is None:
-        return {'gait': None, 'gait_result': None, 'action_result': None, 'posture_result': None}
+        return {'gait': None, 'gait_result': None, 'action_result': None, 'posture_result': None, 'stand': None}
     try:
         mode = gait.mode()
     except Exception:  # 읽기 실패는 「모름」 (알림 말은 짐작하지 않는다)
         mode = None
+    try:
+        stand = gait.stand_side()
+    except Exception:
+        stand = None
     r = gait.result
-    return {'gait': mode, 'gait_result': (r['request_id'], r['status'], r['code']) if r else None,
+    return {'gait': mode, 'stand': stand, 'gait_result': (r['request_id'], r['status'], r['code']) if r else None,
             'action_result': _result(getattr(getattr(sink, 'actions', None), 'result', None)),
             'posture_result': _result(getattr(sink, 'posture_result', None))}
 

@@ -43,6 +43,9 @@ CUES = {
     'idle': ('풋홀드, 준비됐습니다', ('ready',)),
     'running': ('풋홀드, 임무 중입니다', ('mission-active',)),
     'registered': ('로봇이 풋홀드에 등록되었습니다', ('registered',)),  # 등록 (QR · 코드 페어링) 을 마친 프로세스에서 한 번
+    # 일어섬 (팀장 12/03 17:50): 리모컨 L2+A (순정 · 저수준) 또는 앱 일어서기 단추. 켜짐 인사와 같은 소리 (ready.wav).
+    # 한 번 일어설 때 한 번: 리모컨 · 앱이 겹치거나 자세 값이 흔들려도 STAND_GAP_S 안에는 다시 내지 않는다 (_stand_cue).
+    'stand': ('풋홀드 준비됐습니다', ('ready',)),
     # 걸음 모드 (팀장 12/03 04:23): 명령을 받은 때가 아니라 걸음 칩 (앱 칩과 같은 실측 값) 이 새 모드로 GAIT_SETTLE_S 머문 때.
     # 요청이 거절 · 실패하고 칩이 그대로면 실패 말. 실기 스피커만 (actor.gait_cues: 시뮬 · 데모는 두 칸이 비어 말 없음).
     'gait-classic': ('클래식 모드, 준비 완료했습니다.', ('gait-classic',)),
@@ -66,12 +69,15 @@ BATTERY_LOW, BATTERY_CRITICAL, BATTERY_REARM = 20.0, 10.0, 5.0  # %, 다시 알�
 CUE_GAP_S = 10.0  # 같은 알림 말은 이만큼 안에 다시 내지 않는다 (정책 깜빡임)
 # 걸음 모드 말 묶기: 칩이 이만큼 그대로여야 말한다. 잇따라 바꾸면 마지막에 머문 모드 하나만, 실패 뒤 곧 성공하면 성공 말만.
 GAIT_SETTLE_S = 0.5  # 팀장 12/03 15:54: 1.5 → 0.5 초
+STAND_GAP_S = 5.0  # 일어섬 말 (켜짐 인사 포함) 을 이만큼 안에 다시 내지 않는다. 엎드렸다 다시 서기는 5 초를 넘는다 (엎드림 약 3 s)
+STAND_HANDOVER_S = 20.0  # 실행기가 순정으로 넘긴 뒤 (go2_direct.gait.DEADLINE_S 와 같음) 순정이 다시 세우는 것은 일어섬 말이 아님
 TICK_S = 0.2  # 알림 실이 로봇 상태를 보는 간격 (마이크 조각이 없을 때의 CUE_TICK 과 같음)
 _UNSEEN = object()
 # 앱 동작 단추 일곱 (팀장 12/03 04:28): 로봇이 받아 시작한 때 한 마디, 못 하면 못 함 말 하나 (act-no) + 까닭 한 마디.
 # 글귀는 팀장 12/03 07:25 (동작 끝은 펌웨어가 알려 주지 않아 받아 시작한 같은 자리). 못 함 말은 동작마다 따로 하지 않고 하나.
 # 동작 · 자세 이름 → 시작 말. 소리 파일은 act-<이름>.wav · 못 함은 act-no.wav.
-ACT = {'sit': '앉아서 대기하겠습니다.', 'stand': '다시 한번 시작하겠습니다.', 'lie': '엎드려 잠시 대기하겠습니다.',
+# 일어서기 (stand) 시작 말은 팀장 12/03 17:50 「앱 해당 단추도 준비됐습니다」: 리모컨 일어섬과 같은 'stand' 알림 말로 낸다 (_act_track).
+ACT = {'sit': '앉아서 대기하겠습니다.', 'stand': CUES['stand'][0], 'lie': '엎드려 잠시 대기하겠습니다.',
        'stretch': '(하품) 잠시 몸을 풀고 다시 준비하겠습니다.', 'shake': '만나서 반갑습니다.',
        'heart': '사랑합니다. 제 하트를 받아주세요.', 'greet': '놀라지 마세요. 반가움의 표현이에요.'}
 # 동작 말 소리 차례 (있는 파일만 잇는다). 기지개: 하품 (act-stretch, 팀장 판단 전 후보) 뒤 멘트 (팀장 12/03 12:42 「잠시 몸을 풀고
@@ -303,6 +309,10 @@ class Runner:
         if speaker_thread:
             threading.Thread(target=self._tick_loop, name='fh-voice-cue', daemon=True).start()
         self.act_start = None  # 낼 동작 시작 말 (이름, 글, 소리 이름들). 동작과 같은 순간에 줄 앞으로 (urgent)
+        self.ready_at = None  # 켜짐 인사를 낸 시각. 그 전에 나타난 걸음 모드만 말 없이 기준으로 삼는다 (_gait_track)
+        self.stand_side = None  # 마지막으로 본 자세 쪽 'down' · 'up' (Gait.stand_side, 사이 단계는 앞 값을 둠)
+        self.stand_quiet_until = float('-inf')  # 실행기 순정 넘김 뒤 이때까지는 다시 섬을 일어섬 말로 치지 않음
+        self.stand_start = False  # 낼 일어섬 말 (리모컨 L2+A · 앱 일어서기 단추)
 
     def registered(self):
         """등록 (QR · 코드 페어링) 을 이 프로세스에서 막 마침: 로봇 상태가 신선해지면 한 번 알린다 (조용한 시간에도)."""
@@ -371,8 +381,10 @@ class Runner:
         prev, self.cue_prev = self.cue_prev, now
         self._gait_track(now)
         self._act_track(now)
+        self._stand_track(now)
         if not speak:
             self.act_start = None
+            self.stand_start = False
             return
         # 사람 STOP 과 동작 시작 말은 다른 무엇 (명령 처리 · 등록 · 켜짐 인사 · 앞 소리) 도 기다리지 않는다 (Codex 14:33 반려 1 · 2).
         # 사람 STOP: 새로 잠김 (원인 user_stop) 또는 이미 잠긴 채 (부팅 잠금 등, 원인이 startup 으로 남음) 사람 STOP 이 들어옴.
@@ -386,6 +398,7 @@ class Runner:
                  and (now['cause'] == 'user_stop' or bool(now.get('operator_stop'))))
         if stop or retry:
             self.act_start = self.act_next = None  # 정지 전에 시작한 동작 말은 정지 뒤에 내지 않는다
+            self.stand_start = False
             if retry or self.now() - self.cue_at.get('stop', float('-inf')) >= CUE_GAP_S:
                 self.stop_retry_at = None
                 self._cue('stop', urgent=True, done=self._stop_done)
@@ -394,6 +407,9 @@ class Runner:
             self.act_start = None
             if self.now() - self.cue_at.get(name, float('-inf')) >= ACT_GAP_S:
                 self._cue(name, parts, text, urgent=True)
+        if self.stand_start:
+            self.stand_start = False
+            self._stand_cue()
         if self._busy():  # 명령 스레드가 도는 중: 그 대답이 말함 (바뀜은 흘려보냄)
             return
         if self.registered_pending:  # 등록 알림이 먼저 (낼 때까지 다른 알림 말은 기다림)
@@ -485,6 +501,7 @@ class Runner:
         # 켜짐 인사를 낸 것도 남긴다 (12/03 12:12 켜짐에 안 들렸는데 기록에 실패 · 성공 어느 줄도 없어 가를 수 없었음)
         log.warning('voice ready cue %s', 'played' if 'ready' not in self.missing else 'no sound file')
         self.ready_said = True
+        self.ready_at = self.now()
         self.periodic_at = self.now()  # 주기는 켜질 때 인사부터 센다
 
     def _stop_done(self, ok):
@@ -518,7 +535,34 @@ class Runner:
                 self.act_next = (f'act-{act}-no', f'{ACT_NO} {WHY[why]}', ('act-no', f'why-{why}'))
             elif code in ACT_STARTED[slot] and status in ('RUNNING', 'SUCCEEDED') and not (
                     same and seen[3] in ACT_STARTED[slot]):  # 한 요청에 한 번 (STARTED → SDK_ACCEPTED 를 두 번 말하지 않음)
-                self.act_start = (f'act-{act}', ACT[act], ACT_PARTS.get(act, (f'act-{act}',)))
+                if act == 'stand':  # 앱 일어서기: 리모컨 일어섬과 같은 말 하나 (겹치면 _stand_cue 가 묶음)
+                    self.stand_start = True
+                else:
+                    self.act_start = (f'act-{act}', ACT[act], ACT_PARTS.get(act, (f'act-{act}',)))
+
+    def _stand_track(self, now):
+        """리모컨 일어섬: 자세 쪽이 'down' (엎드림 · 앉음 · 저수준 감쇠) 에서 'up' 으로 바뀐 조각. 처음 본 값은 기준만.
+        실행기가 순정으로 넘기는 중 ('handover') 과 그 뒤 STAND_HANDOVER_S 안 (또는 처음 'up' 까지) 의 다시 섬은 넘김의 일부라 말 없음."""
+        side, t = now.get('stand'), self.now()
+        if side == 'handover':
+            self.stand_quiet_until = t + STAND_HANDOVER_S
+            return
+        if side not in ('down', 'up'):
+            return  # 사이 단계 · 모름: 앞 쪽을 그대로 둔다 (1001 → 1006 → 1007 같은 흔들림)
+        prev, self.stand_side = self.stand_side, side
+        if prev == 'down' and side == 'up' and t >= self.stand_quiet_until:
+            self.stand_start = True
+        if side == 'up':
+            self.stand_quiet_until = float('-inf')
+
+    def _stand_cue(self):
+        """일어섬 말 하나. 켜짐 인사 전 (부팅 일어섬은 인사가 대신) · 같은 소리 (인사 · 주기 쉬는 중 · 일어섬) 뒤 STAND_GAP_S 안이면 내지 않는다."""
+        t = self.now()
+        if not self.ready_said:
+            return
+        if any(t - self.cue_at.get(n, float('-inf')) < STAND_GAP_S for n in ('ready', 'idle', 'stand')):
+            return  # 같은 소리 (ready.wav) 를 짧게 두 번 내지 않는다
+        self._cue('stand', urgent=True)
 
     def _gait_track(self, now):
         """걸음 칩 · 걷기 결과를 조각마다 따라간다 (말하지 않는 조각에서도: 바쁜 동안 바뀐 것도 놓치지 않게)."""
@@ -531,8 +575,11 @@ class Runner:
         mode = now.get('gait')
         if mode != self.gait_cand:
             self.gait_cand, self.gait_since = mode, t
-        if self.gait_mode is None and self.gait_cand is not None and t - self.gait_since >= GAIT_SETTLE_S:
-            self.gait_mode = self.gait_cand  # 켜질 때 · 처음 보인 모드는 「준비됐습니다」 가 대신한다
+        if (self.gait_mode is None and self.gait_cand is not None and t - self.gait_since >= GAIT_SETTLE_S
+                and (self.ready_at is None or self.gait_since <= self.ready_at)):
+            # 켜질 때 보인 모드는 「준비됐습니다」 가 대신한다 (인사 전에 나타난 값만 말 없이 기준). 인사 뒤 모름 → 모드는 말한다
+            # (VOICE-MODE-1745 2 절: 엎드린 채 켜져 인사한 뒤 처음 잡힌 Sports 가 조용히 지나감)
+            self.gait_mode = self.gait_cand
 
     def _gait_due(self):
         """낼 걸음 모드 말 이름 또는 None. 칩이 GAIT_SETTLE_S 머문 뒤에만 (바뀌는 도중에는 아무 말도 하지 않음)."""
