@@ -697,7 +697,7 @@ def test_attach_without_model_turns_voice_off_unless_server_is_explicit(h, monke
 
 
 def test_short_window_encodes_ten_seconds_not_thirty():
-    # r6 실기 「헤이 풋홀드」 13.4 s: faster-whisper 가 한 마디를 30 초 (3000 프레임) 로 채워 인코딩했다. Local 은 10 초 창
+    # r6 실기 「헤이 풋홀드」 13.4 s: faster-whisper 가 한 마디를 30 초 (3000 프레임) 로 채워 인코딩했다. Local 은 20 초 창 (10 초 창은 정지를 놓침 · Codex 12/03)
     pytest.importorskip('faster_whisper')
     import numpy as np
     import faster_whisper.transcribe as fwt
