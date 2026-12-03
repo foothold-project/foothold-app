@@ -280,13 +280,14 @@ def started(factory, org_id, at):
 
 
 def charging(factory, org_id, at):
-    """{robot_id: slot end or None} for demo simulation robots (S16): the end while a BATTERY_SWAP slot covers `at`.
+    """{robot_id: slot end or None} for simulation robots (S16; 12/04 데모 · 조와 상관없이, 지형 코스 K-10 포함): the end
+    while a BATTERY_SWAP slot covers `at`. 실기 로봇은 서버 충전 신호가 없어 그대로 뺀다.
 
     Same rule as GET /robots/availability state CHARGING (schedule.py). The agent passes it to the MuJoCo
     child, whose battery then rises at the charger rate (apps/simagent/vitals.mjs CHARGER)."""
     with factory() as db:
         robots = list(db.scalars(select(Robot.id).where(Robot.org_id == org_id, Robot.simulation.is_(True),
-            Robot.demo.is_(True), Robot.archived_at.is_(None))))
+            Robot.archived_at.is_(None))))
         if not robots:
             return {}
         ends = {}
@@ -334,11 +335,13 @@ def pose_charge(state, pose, at, charging_now=False):
 
 
 def demo_charge_poses(factory, org_id, paired=()):
-    """Dock charging for demo robots and actively registered members of the simulator pairs."""
+    """Dock charging for simulation robots (12/04: 데모 · 조와 상관없이) and actively registered members of the
+    simulator pairs (짝 시뮬은 등록이 살아 있을 때만)."""
+    paired = [UUID(str(r)) for r in paired]
     with factory() as db:
         return {str(rid): pose for rid, pose in db.execute(select(Robot.id, Robot.charge_pose).where(
             Robot.org_id == org_id, Robot.simulation.is_(True), Robot.archived_at.is_(None),
-            or_(Robot.demo.is_(True), and_(Robot.id.in_(paired), Robot.sim_state == 'ACTIVE',
+            or_(Robot.id.not_in(paired), and_(Robot.id.in_(paired), Robot.sim_state == 'ACTIVE',
                 Robot.sim_generation > 0, Robot.sim_manager_instance_id.is_not(None))))) if pose}
 
 
@@ -401,6 +404,9 @@ class Scheduler:
             if self.seat_holds:
                 done = await asyncio.to_thread(shift.release_seats, self.factory, self.org_id, at, self.seat_holds)
                 self.seat_holds = [h for h in self.seat_holds if h['slot_id'] not in done]
+            # 자리 바꿈을 미리 (shift.pre_swap): 다음 근무조 순찰을 끝까지 걷지 못할 로봇의 자리를 칸 시작 전에 대기조로.
+            # 받은 로봇이 이번 · 다음 틱 claim_due 에서 그 칸을 제 칸으로 시작한다 (BATTERY_SWAP_DUE 로 건너뛴 뒤 받기까지 빈 시간 없음)
+            await shift.pre_swap(self, at)
         charging_skips = []
         claimed = await asyncio.to_thread(claim_due, self.factory, self.org_id, at, real_enabled=self.real_enabled,
                                           hold=hold, skipped=charging_skips, user_holds=self.charge_off,

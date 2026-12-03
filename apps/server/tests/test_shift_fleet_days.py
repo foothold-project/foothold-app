@@ -102,7 +102,13 @@ def page1(db, org_id, at, moving=()):
     ok = len(duty) == 6 and duty.count('P') == 4 and duty.count('C') == 1 and duty.count('M') == 1 and k10 in 'PC'
     walking = sum(1 for n, (g, j) in job.items() if g == 'ON_DUTY' and n != D.TERRAIN and j == 'P' and n in moving)
     return ok, dict(walk=walking, on=len(duty), P=duty.count('P'), C=duty.count('C'), M=duty.count('M'), idle=duty.count('-'), k10=k10,
-                    idle_who=[n for n, (g, j) in job.items() if g == 'ON_DUTY' and n != D.TERRAIN and j == '-'])
+                    idle_who=[n for n, (g, j) in job.items() if g == 'ON_DUTY' and n != D.TERRAIN and j == '-'],
+                    on_who=sorted(n for n, (g, j) in job.items() if g == 'ON_DUTY' and n != D.TERRAIN),
+                    idle_slots=[f'{n} {k} {st} {cd}' for n, k, st, cd in db.execute(select(
+                        Robot.name, ScheduleSlot.kind, ScheduleSlot.run_state, ScheduleSlot.run_code).join(
+                        ScheduleSlot, ScheduleSlot.robot_id == Robot.id).where(Robot.org_id == org_id,
+                        Robot.name.in_([n for n, (g, j) in job.items() if g == 'ON_DUTY' and j == '-']),
+                        ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at))])   # 빈 칸 까닭 (SKIPPED · FAILED 포함)
 
 
 @pytest.mark.skipif(DAYS <= 0, reason='FH_FLEET_DAYS 없음 (며칠치 격리 실측만)')
