@@ -5,9 +5,10 @@ import { mapName, mapText } from './map-names';
 import { startTransition, useEffect, useState, type ReactNode } from 'react';
 import type { MapDiff, MapVersion } from '../../../../contracts/ts';
 import { api, type ApiFail } from '../../api';
-import { CH, DiffDetail, diffFail, isDiff, says } from '../mapdiff';
+import { CH, DiffDetail, diffFail, isDiff, says, twoOf, type Img } from '../mapdiff';
 import { shape, stateOf, type Place } from '../maps';
 import { pointsText } from './pick';
+import { renderList, renderUrl, type Render } from './renders';
 import '../../proto/ui.pv.css';
 import '../../proto/pc.pv.css';
 import '../../proto/light.pv.css';
@@ -41,12 +42,19 @@ export function History({ p, list, now, names, real, cancel, back, restore, gone
     const two = [x, b].sort((m, n) => n.number - m.number);   // 새로 고른 줄 + 뒤 판 = 비교 둘
     setPair([two[1].id, two[0].id]);
   };
+  // 컬러 탑뷰(지도 탭 층 줄과 같은 렌더 목록) · 두 판 각각
+  // 되돌린 판(ROLLBACK)은 새 id 라 렌더 목록에 없다 → 같은 그림(image_sha256)인 판의 렌더를 이어 씀(그림이 같으면 탑뷰도 같음)
+  const [renders, setRenders] = useState<Record<string, Render>>({});
+  useEffect(() => { let live = true; void renderList().then((m) => { if (live) setRenders(m); }); return () => { live = false; }; }, []);
+  const topOf = (x: MapVersion | null) => x && [x, ...list.filter((y) => y.id !== x.id && y.image_sha256 === x.image_sha256)].map((y) => renders[y.id]?.top).find(Boolean);
+  const tops: Record<string, string | undefined> = {};
+  for (const x of [a, b]) { const t = topOf(x); if (x && t) tops[x.id] = renderUrl(t); }
   const [d, setD] = useState<MapDiff | null>(null), [err, setErr] = useState(''), [n, setN] = useState(0);
   // 차이 목록(시안 밖): 단추는 아래 「바뀐 것」 줄 끝, 펼치면 지도 칸 오른쪽 세로 칸 · 처음과 비교를 바꿀 때는 접힘
-  const [diffList, setDiffList] = useState(false);
+  const [diffList, setDiffList] = useState(false), [img, setImg] = useState<Img>('both');
   useEffect(() => {
     let live = true;
-    setD(null); setErr(''); setDiffList(false);
+    setD(null); setErr(''); setDiffList(false); setImg('both');
     api.diff(b.id, a?.id ?? null, cancel).then(shape(isDiff)).then((x) => { if (live) startTransition(() => setD(x)); }, (e: ApiFail) => {
       if (!live || e.code === 'CANCELED') return;
       setErr(e.status === 404 ? GONE : diffFail(e));   // 404 = 판이 지워짐 · 「다시 시도」 가 목록을 다시 받는다(저절로 되풀이하지 않음)
@@ -82,15 +90,19 @@ export function History({ p, list, now, names, real, cancel, back, restore, gone
       <div className="row" style={{ marginLeft: 'auto', gap: '16px', fontSize: '13px', fontWeight: '600' }}>
         {/* 시안 u7_9 범례 = 이 비교에 있는 것만 (늘 넷이던 것 · 12/07). 비교 전 · 차이 0 이면 같음만 */}
         {([['added', '추가됨'], ['removed', '지워짐'], ['changed', '바뀜']] as const).filter(([k]) => d?.changes.some((c) => c.change === k)).map(([k, t]) => <span key={k} className="row" style={{ gap: '6px' }}><i className="sw2" style={{ background: CH[k].color }} />{t}</span>)}
-        <span className="row" style={{ gap: '6px' }}><i className="sw2" style={{ background: SAME }} />같음</span></div></div>
+        <span className="row" style={{ gap: '6px' }}><i className="sw2" style={{ background: SAME }} />같음</span></div>
+      {/* 그림 고르기 = 다른 지도 화면 「2D 보기 · 3D 보기」 와 같은 자리 · 같은 모양(seg2 · 머리줄 오른쪽 끝). 두 판 그림이 다를 때만 */}
+      {d && a && twoOf(d) && <div className="seg2" role="group" aria-label="지도 그림" data-img-seg>
+        {([['both', '겹쳐 보기'], ['before', `${vn(a)} 그림`], ['after', `${vn(b)} 그림`]] as [Img, string][]).map(([m, t]) =>
+          <button key={m} type="button" className={img === m ? 'on' : ''} aria-pressed={img === m} data-img-pick={m} onClick={() => setImg(m)}>{t}</button>)}</div>}</div>
     {/* 지도 칸은 아래 「바뀐 것」 칸 위까지(시안 1920x1080 에서 높이 740 그대로) · 화면이 더 길면 지도가 늘고 「바뀐 것」 은 시안 높이 132 그대로(1440x900 에서 아래 칸이 커지던 것) */}
     <div className="pane" style={{ left: '348px', top: '160px', right: '24px', bottom: '180px', overflow: 'hidden', padding: '0' }} aria-label="기록 비교">
-      <div className="u7-pic">{d ? <DiffDetail key={`${d.version.id}:${d.against?.id ?? ''}`} d={d} name={vn} u7 list={diffList} />
+      <div className="u7-pic">{d ? <DiffDetail key={`${d.version.id}:${d.against?.id ?? ''}`} d={d} name={vn} u7 list={diffList} img={img} full={(id) => list.find((x) => x.id === id)} tops={tops} />
         : <p className="mu2" role={err ? 'alert' : 'status'} style={{ padding: '80px 24px', textAlign: 'center' }}>{err || '두 기록을 비교하는 중'}
           {err && <> · <span role="button" tabIndex={0} style={{ textDecoration: 'underline' }} onClick={() => (err === GONE ? gone() : setN(n + 1))}>다시 시도</span></>}</p>}</div>
       <div className="g dk tl" style={{ left: '20px', top: '20px', height: '38px', padding: '0 14px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '700' }}>
         <svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px' }}><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" /><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" /><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" /></svg>
-        {a ? `${vn(b)} 위에 ${vn(a)} 를 겹쳐 봄` : `${vn(b)} · 첫 저장`}</div>
+        {!a ? `${vn(b)} · 첫 저장` : !d || !twoOf(d) || img === 'both' ? `${vn(b)} 위에 ${vn(a)} 를 겹쳐 봄` : `${vn(img === 'before' ? a : b)} 그림만 봄`}</div>
     </div>
     <div className="pane" style={{ left: '348px', height: '132px', right: '24px', bottom: '24px', display: 'flex', alignItems: 'center', padding: '0 4px' }} aria-label="바뀐 것">
       <span className="ttl" style={{ fontSize: '17px', padding: '0 22px', whiteSpace: 'nowrap' }}>바뀐 것</span>

@@ -7,13 +7,14 @@ import { act } from 'react';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { pcBoard } from '../pcboard';
-import type { MapFeatures, MapSite, MapVersion, RobotSummary, SiteTree, User } from '../../../contracts/ts';
+import type { MapDiff, MapFeatures, MapSite, MapVersion, RobotSummary, SiteTree, User } from '../../../contracts/ts';
 import { Root } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 import { FLOOR_EXISTS, SIM_SAVE, floorTaken, Shapes, TRAIL_WHY, areaText, floorName, meters, pixelTo, toPixel, NO_APPROVED_SIM } from '../screens/maps';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { featSub, kept } from '../screens/mapedit';
 import { FactoryImage } from '../mapframe';
+import { DiffPic } from '../screens/mapdiff';
 import { SITE_TOP } from '../proto/site';
 import { setThemePref } from '../theme';
 import { en, setLang } from '../lang';
@@ -1508,15 +1509,17 @@ describe('판 비교·되돌리기(W4c)', () => {
     expect(q).toHaveLength(1); expect(q[0].q.get('against')).toBe('v1');
     expect(pair()).toBe('v1 와 v2 비교');
     expect(card('기록 비교').textContent).not.toMatch(/판 \d/);
-    expect(card('지도 그림').textContent).toContain('지도 그림이 바뀌었습니다.');
+    // 그림 고르기 = 머리줄 오른쪽 seg2(2D · 3D 와 같은 자리 · 팀장 12/03 22:30 260.png) · 그림 위 알림 상자 없음
+    expect($('[data-u7="u7_9_history"] .head [data-img-seg]')!.textContent).toBe('겹쳐 보기v1 그림v2 그림');
+    expect($('[data-u7="u7_9_history"] .u7-pic [role="group"][aria-label="지도 그림"]')).toBeNull();
     const before = () => diffSvg().querySelector('image[data-image="before"]'), after = () => diffSvg().querySelector<SVGImageElement>('image[data-image="after"]');
     expect(before()!.getAttribute('href')).toBe('/api/v1/map-versions/v1/image');
     expect(after()!.getAttribute('href')).toBe('/api/v1/map-versions/v2/image');
     expect(after()!.parentElement!.getAttribute('opacity')).toBe('0.5');
     expect($('[aria-label="지도 보기"] svg[data-map]')).toBeNull();        // 비교 중엔 판 그림 하나 대신 비교 그림
-    await click(btn('v1', card('지도 그림')));
+    await click(btn('v1 그림', card('지도 그림')));
     expect(before()).toBeTruthy(); expect(after()).toBeNull();
-    await click(btn('v2', card('지도 그림')));
+    await click(btn('v2 그림', card('지도 그림')));
     expect(before()).toBeNull(); expect(after()!.parentElement!.getAttribute('opacity')).toBeNull();
     await click($('[data-u7-back]'));                                   // 뒤로 = 지도 탭 처음(B1 12/03)
     expect(diffSvg()).toBeNull(); expect($('[data-u7="u7_1_pick"]')).not.toBeNull();
@@ -1541,14 +1544,14 @@ describe('판 비교·되돌리기(W4c)', () => {
     diff = { ...diff, against: S1, image_changed: true }; await reopen();   // 그림이 바뀜: 겹쳐 보기 → 뒤 판 단독
     expect(after().parentElement!.getAttribute('opacity')).toBe('0.5');
     expect(after().style.opacity).toBe(diffSvg().querySelector<SVGImageElement>('image[data-image="before"]')!.style.opacity);   // 두 그림 모두 자기 투명도 그대로
-    await click(btn('v2', card('지도 그림')));
+    await click(btn('v2 그림', card('지도 그림')));
     expect(diffSvg().style.getPropertyValue('--fh-map-a')).toBe('0.45'); own();
   });
 
   it('④ u7_3 오른쪽 「이 지도에는 구역·벽이 없습니다」 상자: 시안 틀(.proto * 여백 0)에 눌리지 않게 안쪽 여백 · 글이 점선 테두리에 붙지 않음', () => {
     expect(u7Css).toContain('.u7 .view .mx-pane .mx-empty{padding:16px 14px;gap:10px}');
   });
-  it('③ u7_9 비교 지도는 칸 안(위 띠 70 px 아래 · 칸 높이에 맞춤 · 확대 단추도 칸 안) · 「첫 저장이라…」 는 지도 위 상자가 아니라 오른쪽 위 꼬리표 · 바뀐 것 없으면 떠 있는 칸 없음', async () => {
+  it('③ u7_9 비교 지도는 칸 안(위 띠 70 px 아래 · 칸 높이에 맞춤 · 확대 단추도 칸 안) · 「첫 저장이라…」 는 지도 위 상자가 아니라 위 가운데 꼬리표 · 바뀐 것 없으면 떠 있는 칸 없음', async () => {
     serve(signedIn(KIM, { 'GET /map-versions/v2/diff': { status: 200, body: { ...DIFF, against: null, changes: [] } } }));
     await open('#/map');
     await click($('[data-open-u79]'));
@@ -1557,7 +1560,7 @@ describe('판 비교·되돌리기(W4c)', () => {
     expect(svg.style.height).toBe('calc(100% - 70px)'); expect(svg.style.marginTop).toBe('70px');
     expect(pic.querySelector('[data-map-ctl]')!.getAttribute('style')).toContain('position: absolute');
     expect($('[data-diff-note]')!.textContent).toBe('첫 저장이라 빈 지도와 비교합니다. 모든 요소가 추가로 보입니다.');
-    expect($('[data-diff-note]')!.getAttribute('style')).toContain('right: 20px');
+    expect($('[data-diff-note]')!.getAttribute('style')).toContain('left: 50%');   // 안내 글은 위 가운데(22:30 공통 지적)
     expect($('[data-diff-float]')).toBeNull();
   });
   it('u7_9 비교 그림: 바뀌지 않은 벽은 「같음」 회색 한 가지(판 글자색 아님 · 테마마다 뒤집히지 않음) · 차이 목록(시안 밖)은 접힌 채 시작', async () => {
@@ -1643,12 +1646,22 @@ describe('판 비교·되돌리기(W4c)', () => {
     expect(diffSvg().getAttribute('viewBox')).toBe('-40 0 140 80');     // 앞 판이 왼쪽으로 2 m 더 나감
   });
 
+  it('u7_9 컬러 탑뷰(팀장 12/03 22:30 260.png 「회색 도면 말고 우리 톤」): 렌더 탑뷰가 있으면 원본 → 작은 판 → 3D 썸네일 차례로 밑에 깔고 점 지도는 흐리게 · 앞 판만 볼 때는 앞 판 그림', () => {
+    const d = { ...DIFF, version: V2, against: V1, image_changed: true } as MapDiff, tops = { v2: '/map-renders/f.top.mini.webp', v1: '/map-renders/g.top.mini.webp' };
+    const html = (img: 'both' | 'before' | 'after', t: Record<string, string> = tops) => svgHtml(<DiffPic d={d} img={img} name={(x) => `v${x.number}`} color tops={t} full={(id) => (id === 'v2' ? V2 : V1)} />);
+    expect(html('both')).toMatch(/data-color-top="v2"/);
+    expect(html('both')).toContain('href="/map-renders/f.top.webp"');          // 작은 판(.mini) 말고 원본 크기 먼저
+    expect(html('before')).toContain('href="/map-renders/g.top.webp"');
+    expect(html('before', {})).not.toContain('data-image="color"');              // 그림 없는 판 = 지금처럼 점 지도만
+    expect(svgHtml(<DiffPic d={d} name={(x) => `v${x.number}`} />)).not.toContain('data-image="color"');   // 기록 비교(옛 칸)는 그대로
+  });
+
   it('같은 그림이라도 원점·해상도가 바뀌면(image_changed false) 두 판 좌표로 겹치고, 앞 판 범위의 삭제 요소도 비교 그림 안에 든다', async () => {
     const A = ver('v1', 1, { status: 'SUPERSEDED', origin: [-10, -2, 0] }), gone = { id: 'w9', name: '옛 끝', x: -9.5, y: 0, yaw: 0 };
     serve(signedIn(KIM, { 'GET /map-versions/v2/diff': { status: 200, body: { ...DIFF, against: A, image_changed: false, changes: [chg('waypoints', 'removed', gone, null)] } } }));
     await open('#/map');
     await compare();
-    expect(card('지도 그림').textContent).toContain('같은 지도 그림인데 좌표 설정(원점·해상도)이 바뀌었습니다.');
+    expect($('[data-img-seg]')).not.toBeNull();                            // 좌표만 바뀌어도 두 그림 고르기(머리줄 오른쪽)
     expect(diffSvg().querySelector('image[data-image="before"]')!.getAttribute('transform')).toBe('matrix(1 0 0 1 -180 0)');
     const [x0, , w] = diffSvg().getAttribute('viewBox')!.split(' ').map(Number), cx = Number(diffSvg().querySelector('g[data-change="removed"] circle')!.getAttribute('cx'));
     expect([x0, w]).toEqual([-180, 280]);

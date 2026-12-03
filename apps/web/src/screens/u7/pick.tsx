@@ -98,7 +98,7 @@ const press = (go: () => void) => ({ onClick: go, onKeyDown: (e: { key: string; 
 /** 층 줄 썸네일: 컬러 렌더 위 그림이 있으면 그것(renders.ts), 없으면 판 썸네일 */
 // 층 줄 썸네일 = 위에서 내려다본 컬러 탑(top.mini · 팀장 12/03 22:30 owner-2230/257 · 258 「모든 현장 · 층 컬러 탑뷰」). 탑이 없을 때만 퍼스펙 → 판 썸네일.
 export function RenderThumb({ id, v }: { id: string; v?: MapVersion }) {
-  const persp = useRender(id, 'persp'), top = useRender(id, 'top');
+  const persp = useRender(id, 'persp', v?.copied_from_id), top = useRender(id, 'top', v?.copied_from_id);   // 되돌린 판 = 되돌린 대상 판 렌더
   return persp === null || top === null ? null : top ? <img className="u7-render" src={top} alt="" data-render="top" />
     : persp ? <img className="u7-render" src={persp} alt="" data-render="persp" /> : <Thumb id={id} v={v} />;
 }
@@ -391,7 +391,8 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
   const maps = rail.reduce((a, g) => a + g.rows.reduce((b, x) => b + x.n, 0), 0);
   const [no3, setNo3] = useState(''), [why, setWhy] = useState('');
   // 큰 칸 = 고르기 칸 꼴 렌더(pick · 1층 비스듬 카메라 그대로 판 전체 · 판 윗선이 칸 위 · 공동구는 걷는 길 로봇 눈높이, 팀장 12/03 22:30) · 없으면 퍼스펙 · 없으면 지금 3D 자산
-  const pick = useRender(v?.id, 'pick'), pers = useRender(v?.id, 'persp'), persp = pick === null || pers === null ? null : pick ?? pers;
+  // 되돌린 판(copied_from_id)은 되돌린 대상 판 렌더를 이어 씀(map-version 35cf588fe)
+  const pick = useRender(v?.id, 'pick', v?.copied_from_id), pers = useRender(v?.id, 'persp', v?.copied_from_id), persp = pick === null || pers === null ? null : pick ?? pers;
   const none = !!t.tree && !blds.length;
   // D13: 머리 「새 지도 만들기」 없음 · 지도 없는 층을 고르면 오른쪽 「지도 스캔」(그 층의 u7_6) · 층이 없으면 현장 목록 위 「추가」 로 먼저 등록
   // 「추가」 는 영어 사전에서 기록 비교 뜻(Added)이라 이 단추만 Add
