@@ -5768,6 +5768,18 @@ class MissionHandover(Contract):
     scenario_name: str
     start_idx: int = Field(ge=0, le=199)
     points: int = Field(ge=1, le=200)
+    wait_start: bool = Field(default=False, exclude_if=lambda value: not value, description=(
+        '받는 로봇이 실기면 true (MS51 · 팀장 12/02 04:43): 서버는 받는 로봇을 움직이지 않고 사람이 '
+        'POST .../mission/handover/{handover_id}/start 를 누를 때까지 기다린다 (상태 WAITING_START, 넘긴 로봇은 PAUSED 인 채 사람이 쥠). '
+        '시뮬 · 데모 로봇이 받으면 지금처럼 바로 시작하고 이 칸은 오지 않는다.'))
+
+
+class MissionHandoverStart(Contract):
+    """POST /robots/{robot_id}/mission/handover/{handover_id}/start (MS51): 실기 예비 로봇이 넘겨받은 남은 임무를 사람이 「시작」.
+    lease_id: 넘긴 로봇의 지금 USER 조종권 (넘기기 요청과 같은 값). 202 본문은 MissionHandover, 그 뒤는 PENDING 과 같다.
+    거절: 404 HANDOVER_UNKNOWN · 403 HANDOVER_FORBIDDEN · 409 HANDOVER_NOT_WAITING (시작 대기가 아님, detail.state) ·
+    409 HANDOVER_NOT_CONTROLLER · 받는 로봇 관문은 넘기기 요청과 같은 코드 (HANDOVER_TARGET_OFFLINE · _BUSY · _BATTERY · _MAP)."""
+    lease_id: UUID
 
 
 class MissionHandoverStatus(MissionHandover):
@@ -5775,8 +5787,9 @@ class MissionHandoverStatus(MissionHandover):
     와 같다 (403 HANDOVER_FORBIDDEN). PENDING: 받는 로봇이 아직 시작 중. DONE: 받는 로봇이 시작했고 return_code 는 사건과 같다
     (null = 넘긴 로봇에 return 을 보냄). FAILED: reason 은 받는 로봇의 시작 거절 코드. 서버는 끝난 넘기기를 10 분 동안만
     둔다. 모르는 id · 서버 재시작 · 10 분 지남 · 다른 로봇 길이면 404 HANDOVER_UNKNOWN: 웹은 「결과 모름」 으로 읽고
-    조종권을 놓지 않는다."""
-    state: Literal['PENDING', 'DONE', 'FAILED']
+    조종권을 놓지 않는다. WAITING_START (MS51): 실기 받는 로봇이 사람의 「시작」 을 기다림. 10 분 안에 누르지 않으면
+    FAILED reason START_TIMEOUT."""
+    state: Literal['WAITING_START', 'PENDING', 'DONE', 'FAILED']
     return_code: str | None
     reason: str | None
 

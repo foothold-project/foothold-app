@@ -460,3 +460,71 @@ def test_b_run_lease_goes_back_when_the_handed_run_ends(pair, seeded):
                     break
             assert s.rt.arbiter.robot(s.B).holder is None
             assert s.B not in s.rt.__dict__.get('handoffs', {})
+
+
+def real_spare(monkeypatch):
+    """B stands for the real Go2 X spare at the decision point only: a fake agent cannot pass the real pose ·
+    field approval path, and the real start machine is the schedule's own (tested there)."""
+    from apps.server.fh_server import handover as H
+    monkeypatch.setattr(H, 'needs_start', lambda robot: True)
+
+
+def test_needs_start_only_for_real_robots():
+    from types import SimpleNamespace
+    from apps.server.fh_server.handover import needs_start
+    assert needs_start(SimpleNamespace(simulation=False)) is True
+    assert needs_start(SimpleNamespace(simulation=True)) is False
+
+def test_real_spare_waits_for_a_person_start_then_starts(pair, seeded, monkeypatch):
+    """MS51 (팀장 12/02 04:43): 실기 예비 로봇은 넘겨받아도 사람이 「시작」 을 눌러야 움직인다. 시뮬은 위 시험처럼 바로."""
+    client, sched, good, slot_id, floor, _ = scene(pair, seeded)
+    headers = app_token(client)
+    with agent_ws(client, seeded) as wa, agent_ws(client, seeded, robot='theirs') as wb:
+        wa.send_json(hello())
+        wb.send_json(hello())
+        a, b = Agent(wa, floor=floor), Agent(wb, floor=floor)
+        with screen(client, headers) as sc:
+            s = Scene(client, sched, seeded, good, slot_id, a, b, sc)
+            real_spare(monkeypatch)
+            got = s.post(headers)
+            assert got.status_code == 202, got.json()
+            body = got.json()
+            assert body['wait_start'] is True
+            tick(client, sched, a, b, n=10)
+            assert not [f for f in b.seen if f.get('t') == 'run.start']  # B does not move on its own
+            assert not [f for f in a.seen if f.get('t') == 'run.control' and f.get('op') == 'return']
+            assert status(client, headers, s.A, body['handover_id']).json()['state'] == 'WAITING_START'
+            assert s.post(headers).json()['error']['detail']['reason'] == 'HANDOVER_PENDING'  # one handover per mission
+            start = URL.format(s.A) + '/' + body['handover_id'] + '/start'
+            wrong = client.post(start, json={'lease_id': str(uuid4())}, headers=headers)
+            assert (wrong.status_code, wrong.json()['error']['code']) == (409, 'HANDOVER_NOT_CONTROLLER')
+            got = client.post(start, json={'lease_id': s.lease}, headers=headers)
+            assert got.status_code == 202, got.json()
+            again = client.post(start, json={'lease_id': s.lease}, headers=headers)
+            assert (again.status_code, again.json()['error']['code']) == (409, 'HANDOVER_NOT_WAITING')
+            assert status(client, headers, s.A, body['handover_id']).json()['state'] in ('PENDING', 'DONE')
+            for _ in range(30):
+                tick(client, sched, a, b)
+                if any(f.get('t') == 'run.start' for f in b.seen):
+                    break
+            [run_start] = [f for f in b.seen if f.get('t') == 'run.start']
+            assert run_start['run_id'] == body['to_run_id'] and run_start['start_from'] == 1
+
+
+def test_real_spare_start_not_pressed_times_out(pair, seeded, monkeypatch):
+    client, sched, good, slot_id, floor, _ = scene(pair, seeded)
+    headers = app_token(client)
+    with agent_ws(client, seeded) as wa, agent_ws(client, seeded, robot='theirs') as wb:
+        wa.send_json(hello())
+        wb.send_json(hello())
+        a, b = Agent(wa, floor=floor), Agent(wb, floor=floor)
+        with screen(client, headers) as sc:
+            s = Scene(client, sched, seeded, good, slot_id, a, b, sc)
+            real_spare(monkeypatch)
+            body = s.post(headers).json()
+            row = sched.handover_records[UUID(body['handover_id'])]
+            row['waiting_since'] -= 601
+            got = status(client, headers, s.A, body['handover_id']).json()
+            assert (got['state'], got['reason']) == ('FAILED', 'START_TIMEOUT')
+            assert not [f for f in b.seen if f.get('t') == 'run.start']
+            assert s.rt.arbiter.robot(s.A).holder.holder_type == 'USER'
