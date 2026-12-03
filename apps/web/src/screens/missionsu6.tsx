@@ -300,11 +300,10 @@ export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, st
   const label = `${x.name || '임무'} 경로 · ${place ? floorName(place.floor.name) : '지도'}`;
   const camNow = cam3 ?? cam;
   const controls = viewControls && <>
-    {pick && (!use3 || p3) && <div className="g dk u6-map-guide">
+    {/* 시뮬 보기(drive)는 아래 키 안내 줄을 시뮬 화면이 하나만 그림(조종 뷰와 같은 꼴 · mai 16:0x) */}
+    {pick && (!use3 || p3) && !camNow?.drive && <div className="g dk u6-map-guide">
       {/* 키 안내 = 실제 키(walkKey · eyeKey 같은 표): W S 앞뒤 · A D 돌기 · ← → 옆(팀장 12/02 04:11 「A, D 는 좌회전 우회전, 우리 키보드 조작과 동일」). 뒤 2m 는 로봇을 따라만 가서 키 안내 없음 */}
-      {/* 시뮬 보기(drive): 키 = 시뮬 로봇 조종(로봇 탭과 같은 표) · Space 정지 */}
-      {use3 && camNow?.drive && <span data-walk-hint data-drive-hint><kbd className="u6-kbd">W S</kbd> 앞뒤 <kbd className="u6-kbd">A D</kbd> 돌기 <kbd className="u6-kbd">← →</kbd> 옆 <kbd className="u6-kbd">Space</kbd> 정지{camNow.view === 'eye' && <> · <span>끌어서 둘러보기</span></>}</span>}
-      {use3 && !camNow?.drive && !(camNow?.bot && camNow.view === 'rear') && <span data-walk-hint><kbd className="u6-kbd">W S</kbd> 이동 <kbd className="u6-kbd">A D</kbd> 돌기 <kbd className="u6-kbd">← →</kbd> 옆{camNow?.bot && camNow.view === 'eye' && <> · <span>끌어서 둘러보기</span></>}</span>}
+      {use3 && !(camNow?.bot && camNow.view === 'rear') && <span data-walk-hint><kbd className="u6-kbd">W S</kbd> 이동 <kbd className="u6-kbd">A D</kbd> 돌기 <kbd className="u6-kbd">← →</kbd> 옆{camNow?.bot && camNow.view === 'eye' && <> · <span>끌어서 둘러보기</span></>}</span>}
       <span><kbd className="u6-kbd">우클릭</kbd> 이 자리에 할 일</span>
     </div>}
   </>;
