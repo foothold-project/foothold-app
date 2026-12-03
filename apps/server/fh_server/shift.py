@@ -498,6 +498,8 @@ async def tick(sched, at, started_items, failed_slots):
         if peer is None or not peer.simulation or str(reported.get('run_id')) != item['run_id']:
             continue
         why = trouble(peer.state, settings)
+        if why is not None and sched.user_holds(item['robot_id']):
+            continue  # 사람이 원래 로봇을 조종 중: 대신 맡기를 열지 않는다 (같은 순찰 둘이 돌지 않게, 12/03 4 차 반려 b)
         if why is not None:
             want[item['slot_id']] = (why, (reported.get('progress') or {}).get('done') or 0, item)
     for slot_id, (run_id, done, *why) in failed_slots.items():
@@ -519,6 +521,8 @@ async def tick(sched, at, started_items, failed_slots):
     floor = max(C.HANDOVER_MIN_BATTERY, settings.run_min_battery_pct)
     outcomes = []
     for slot_id, (why, done, item) in want.items():
+        if item is not None and sched.user_holds(item['robot_id']):
+            continue  # 확정 직전 다시: 그 사이 사람이 조종권을 받았다
         sched.substitute_tried[slot_id] = at
         claimed = await asyncio.to_thread(claim, sched.factory, sched.org_id, slot_id, why, done, ready, at, floor)
         if claimed is None:
@@ -600,6 +604,23 @@ def open_charge(factory, org_id, robot_id, soc, at, reason):
         return row.id
 
 
+def end_charge(factory, org_id, robot_ids, at):
+    """사람이 조종권을 쥔 로봇의 지금 충전 칸 (BATTERY_SWAP, 자동 · 예약 모두) 을 `at` 에 끝낸다 (12/03 4 차 반려 a).
+
+    충전 칸이 남아 있으면 가용성이 CHARGING 이고 다음 틱에 다시 켜진다. 막 시작한 칸 (start == at) 은 지운다.
+    잠금 차례는 일정 PATCH 와 같게 로봇 행 → 칸 행."""
+    with factory() as db, db.begin():
+        for rid in sorted(robot_ids):
+            db.scalar(select(Robot.id).where(Robot.org_id == org_id, Robot.id == UUID(rid)).with_for_update(key_share=True))
+            for row in db.scalars(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id,
+                    ScheduleSlot.robot_id == UUID(rid), ScheduleSlot.kind == 'BATTERY_SWAP',
+                    ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at).with_for_update()):
+                if row.start_at >= at:
+                    db.delete(row)
+                else:
+                    row.end_at = at
+
+
 async def recharge(sched, at):
     """조 (shift_crew) 시뮬 로봇이 임무 없이 run_min_battery_pct 아래로 서 있고 충전 중이 아니면 충전 칸을 연다.
 
@@ -641,6 +662,9 @@ async def settled(sched, outcomes):
         source = sched.substitutes.pop(slot_id, None)
         if state == 'STARTED':
             if source is not None:
+                # 받은 로봇이 돌기 시작했으면 원래 실행은 다시 걷지 않는다: 복귀를 못 보냈어도 (사람 조종권 등)
+                # 그 실행의 resume 을 서버가 거절한다 (realtime.send_run · 12/03 4 차 반려 b).
+                sched.rt.__dict__.setdefault('handed_over_runs', set()).add(str(source['run_id']))
                 send_home(sched, source)
         else:
             await asyncio.to_thread(failed, sched.factory, sched.org_id, item, code)

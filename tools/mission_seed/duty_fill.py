@@ -18,7 +18,8 @@ import argparse
 import json
 import os
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from uuid import UUID, uuid4, uuid5
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -33,6 +34,89 @@ AFTER_SHIFT_MIN = 90 # 교대 뒤 들어간 조의 충전 칸
 WALK_MPS = 0.5       # 시작점까지 걷기 (서버 GAIT_TABLE start 0.5 m/s, 8830 12/03 실측 0.54-0.57 m/s 직선)
 DETOUR = 1.5         # 직선 대비 실제 길 (건물 · 둑 돌아가기)
 APPROACH_UNKNOWN_MIN = 10  # 앞 자리를 모를 때 (8830 12/03 07:36 칸: 시작점까지 10 분 넘게 걸음)
+KEY_NS = UUID('4f0d3a52-9c1e-4c7a-8b2d-6e5f1a3c9d70')  # 칸 자연 키 → Idempotency-Key
+
+
+def natural(robot_id, kind, start, end):
+    """칸의 자연 키 (로봇 · 종류 · 시작 · 끝, UTC 초). 같은 편성을 다시 돌리면 같은 키가 나온다."""
+    utc = lambda t: t.astimezone(timezone.utc).replace(microsecond=0).isoformat()
+    return f'{robot_id}|{kind}|{utc(start)}|{utc(end)}'
+
+
+def idem_key(nat, run):
+    """실행 (ledger.run) 안에서만 같은 키. 되돌린 뒤 다시 편성할 때 앞 실행의 영수증 (지운 칸 id) 을 돌려받지 않게.
+    실행 사이의 같음은 자연 키 (ours) 가 맡는다."""
+    return 'duty-fill-' + str(uuid5(KEY_NS, run + '|' + nat))
+
+
+def write(api, todo, taken, ours, ledger, tz):
+    """계획 todo 를 쓴다. 다시 돌려도 같은 결과 (12/03 4 차 반려 c):
+    - ours: 이미 있는 duty-fill 칸의 자연 키. 계획 칸의 자연 키가 있으면 이미 만든 칸이라 건너뛴다 (existing).
+    - 그 밖에 기존 칸 (ours 포함) 과 겹치면 쓰지 않는다 (conflicts).
+    - POST 마다 자연 키에서 만든 Idempotency-Key 를 붙인다. 보내기 전에 ledger.pending 에 적고, 응답을 받으면 slots 로
+      옮긴다. 응답이 사라지면 (시간 초과 · 연결 끊김) 같은 키로 한 번 다시 보내 서버가 첫 응답을 돌려준다. 그래도 못 받으면
+      pending 에 남아 --rollback 이 같은 키로 id 를 받아 지운다."""
+    for r, kind, s, e, item in sorted(todo, key=lambda x: (x[2], x[0]['name'])):
+        nat = natural(r['id'], kind, s, e)
+        if nat in ours:
+            ledger['existing'] += 1
+            continue
+        if any(a < e and s < b for a, b in taken.get(r['id'], [])):
+            ledger['conflicts'].append(dict(memo=f"{r['name']} {s.astimezone(tz).strftime('%H:%M')} 기존 칸과 겹침"))
+            continue
+        taken.setdefault(r['id'], []).append((s, e))
+        memo = f"{FILL} {s.astimezone(tz).strftime('%m-%d %H:%M')} {r['name']}" + (f" {item['name']}" if item else ' 충전')
+        body = dict(robot_id=r['id'], start=s.isoformat(), end=e.isoformat(), kind=kind, memo=memo)
+        if item:
+            body.update(scenario_id=item['scenario_id'], scenario_version=item['scenario_version'],
+                        assignment_id=item['assignment_id'], gait='start')
+        ledger['plan'].append(dict(robot=r['name'], kind=kind, start=s.astimezone(tz).strftime('%m-%d %H:%M'),
+                                   end=e.astimezone(tz).strftime('%H:%M'), what=item['name'] if item else '충전'))
+        # 순찰 칸은 관리자 전용 근무조 길 (서버가 duty 표지를 둔다 · 12/03 재검토 1), 충전 칸은 일반 길
+        path = DUTY_PATH if kind == 'CONFIRMED' else '/api/v1/schedule/slots'
+        pending = dict(key=idem_key(nat, ledger['run']), path=path, body=body)
+        if not getattr(api, 'dry', False):
+            ledger['pending'].append(pending)
+        try:
+            try:
+                out = api.call('POST', path, body, write=True, headers={'Idempotency-Key': pending['key']})
+            except (TimeoutError, OSError):
+                out = api.call('POST', path, body, write=True, headers={'Idempotency-Key': pending['key']})
+        except ApiError as ex:
+            if ex.code != 'SCHEDULE_CONFLICT':
+                raise
+            ledger['pending'].remove(pending)
+            ledger['conflicts'].append(dict(memo=memo))
+            continue
+        if not getattr(api, 'dry', False):
+            ledger['pending'].remove(pending)
+        ledger['slots'].append(out['id'] if out else 'dry')
+        ledger['by_robot'][r['name']] = ledger['by_robot'].get(r['name'], 0) + 1
+
+
+def rollback(api, led):
+    """ledger 의 칸을 지운다. pending (응답을 못 받은 POST) 은 같은 Idempotency-Key 로 다시 보내 id 를 받아 지운다:
+    첫 POST 가 들어갔으면 서버가 그 응답을 돌려주고, 안 들어갔으면 새로 만든 칸을 바로 지운다 (어느 쪽이든 남지 않음)."""
+    ids = list(led['slots'])
+    for p in led.get('pending') or ():
+        try:
+            out = api.call('POST', p['path'], p['body'], write=True, headers={'Idempotency-Key': p['key']})
+        except ApiError as e:
+            if e.code != 'SCHEDULE_CONFLICT':  # 겹침 = 첫 POST 가 없고 그 자리에 다른 칸: 지울 것 없음
+                raise
+            continue
+        if out:
+            ids.append(out['id'])
+    n = gone = 0
+    for sid in ids:
+        try:
+            api.call('DELETE', f'/api/v1/schedule/slots/{sid}', write=True)
+            n += 1
+        except ApiError as e:
+            if e.status != 404:
+                raise
+            gone += 1
+    return dict(deleted=n, already_gone=gone)
 
 
 def approach_min(here, there):
@@ -193,16 +277,7 @@ def main():
         led = json.load(open(args.rollback, encoding='utf-8'))
         api = Api(args.api or led['api'], args.dry_run)
         api.login(*account(args.account_file))
-        n = gone = 0
-        for sid in led['slots']:
-            try:
-                api.call('DELETE', f'/api/v1/schedule/slots/{sid}', write=True)
-                n += 1
-            except ApiError as e:
-                if e.status != 404:
-                    raise
-                gone += 1
-        print(json.dumps(dict(deleted=n, already_gone=gone), ensure_ascii=False))
+        print(json.dumps(rollback(api, led), ensure_ascii=False))
         return
     tz = ZoneInfo(args.tz)
     api = Api(args.api, args.dry_run)
@@ -217,13 +292,17 @@ def main():
     want = set(args.robots.split(',')) if args.robots else None
     robots = [r for r in rb if r.get('simulation') and r.get('shift_crew') and (want is None or r['name'] in want)]
     # 메뉴: 로봇마다 그 로봇의 v3 CONFIRMED 칸 (시나리오 · 판 · 배정 · 길이), 시나리오마다 하나
-    menus, seen, taken, others = {}, set(), {}, []
+    menus, seen, taken, others, ours, mine = {}, set(), {}, [], set(), {}
     iso = lambda v: datetime.fromisoformat(v.replace('Z', '+00:00'))
     d0 = (start - timedelta(days=1)).date()
     for k in range(3):
         day = (d0 + timedelta(days=k)).isoformat()
         for s in api.call('GET', '/api/v1/schedule', params=dict(day=day, tz=args.tz))['slots']:
-            if s.get('run_state') not in ('SKIPPED', 'MISSED'):
+            if (s.get('memo') or '').startswith(FILL + ' '):
+                # 앞 편성이 만든 칸: 계획은 그 칸이 없는 것처럼 짜서 (같은 입력 = 같은 계획) 자연 키로 맞춘다
+                ours.add(natural(s['robot_id'], s['kind'], iso(s['start']), iso(s['end'])))
+                mine.setdefault(s['robot_id'], set()).add((iso(s['start']), iso(s['end'])))
+            elif s.get('run_state') not in ('SKIPPED', 'MISSED'):
                 taken.setdefault(s['robot_id'], []).append((iso(s['start']), iso(s['end'])))
                 if s['kind'] == 'CONFIRMED' and s.get('scenario_id'):
                     others.append((iso(s['start']), iso(s['end']), s['scenario_id']))
@@ -255,30 +334,11 @@ def main():
             if r['shift_crew'] == crew and menus.get(r['id']) and e < until:
                 todo.append((r, 'BATTERY_SWAP', e + timedelta(minutes=hold_min) , e + timedelta(minutes=hold_min + AFTER_SHIFT_MIN), None))
     ledger = dict(api=args.api, dry_run=args.dry_run, at=datetime.now(tz).isoformat(), start=start.isoformat(),
-                  until=until.isoformat(), slots=[], conflicts=[], by_robot={}, plan=[])
+                  until=until.isoformat(), run=str(uuid4()), slots=[], pending=[], existing=0, conflicts=[], by_robot={}, plan=[])
+    for rid, spans_ in mine.items():  # 쓸 때는 앞 편성 칸도 겹침으로 본다 (자연 키가 같은 칸만 existing)
+        taken.setdefault(rid, []).extend(spans_)
     try:
-        for r, kind, s, e, item in sorted(todo, key=lambda x: (x[2], x[0]['name'])):
-            if any(a < e and s < b for a, b in taken.get(r['id'], [])):
-                ledger['conflicts'].append(dict(memo=f"{r['name']} {s.astimezone(tz).strftime('%H:%M')} 기존 칸과 겹침"))
-                continue
-            taken.setdefault(r['id'], []).append((s, e))
-            memo = f"{FILL} {s.astimezone(tz).strftime('%m-%d %H:%M')} {r['name']}" + (f" {item['name']}" if item else ' 충전')
-            body = dict(robot_id=r['id'], start=s.isoformat(), end=e.isoformat(), kind=kind, memo=memo)
-            if item:
-                body.update(scenario_id=item['scenario_id'], scenario_version=item['scenario_version'],
-                            assignment_id=item['assignment_id'], gait='start')
-            ledger['plan'].append(dict(robot=r['name'], kind=kind, start=s.astimezone(tz).strftime('%m-%d %H:%M'),
-                                       end=e.astimezone(tz).strftime('%H:%M'), what=item['name'] if item else '충전'))
-            try:
-                # 순찰 칸은 관리자 전용 근무조 길 (서버가 duty 표지를 둔다 · 12/03 재검토 1), 충전 칸은 일반 길
-                out = api.call('POST', DUTY_PATH if kind == 'CONFIRMED' else '/api/v1/schedule/slots', body, write=True)
-            except ApiError as ex:
-                if ex.code != 'SCHEDULE_CONFLICT':
-                    raise
-                ledger['conflicts'].append(dict(memo=memo))
-                continue
-            ledger['slots'].append(out['id'] if out else 'dry')
-            ledger['by_robot'][r['name']] = ledger['by_robot'].get(r['name'], 0) + 1
+        write(api, todo, taken, ours, ledger, tz)
     finally:  # 중간에 멈춰도 (요청 오류 · 중단) 그때까지 만든 칸은 ledger 에 남아 --rollback 으로 지운다 (12/03 재검토 3 차 4)
         if args.ledger:
             with open(args.ledger, 'w', encoding='utf-8') as f:
@@ -287,7 +347,7 @@ def main():
     for x in ledger['plan']:
         kinds[x['kind']] = kinds.get(x['kind'], 0) + 1
     print(json.dumps(dict(dry_run=args.dry_run, spans=[(c, s.astimezone(tz).strftime('%m-%d %H:%M'), e.astimezone(tz).strftime('%m-%d %H:%M')) for c, s, e in spans],
-                          planned=kinds, made=len(ledger['slots']), conflicts=len(ledger['conflicts']), robots=len(ledger['by_robot']),
+                          planned=kinds, made=len(ledger['slots']), existing=ledger['existing'], pending=len(ledger['pending']), conflicts=len(ledger['conflicts']), robots=len(ledger['by_robot']),
                           menus={r['name']: len(menus.get(r['id'], [])) for r in robots}), ensure_ascii=False))
 
 

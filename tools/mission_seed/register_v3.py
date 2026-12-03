@@ -375,7 +375,8 @@ def register(args):
             with open(args.ledger, 'w', encoding='utf-8') as f:
                 json.dump(ledger, f, ensure_ascii=False, indent=1)
     print(json.dumps(dict(created=len(ledger['created']), updated=len(ledger['updated']), charge=len(ledger['charge']),
-                          assignments=len(ledger['assignments']), slots=len(ledger['slots']), conflicts=len(ledger['conflicts']),
+                          assignments=len(ledger['assignments']), slots=len(ledger['slots']),
+                          marked=len(ledger.get('marked', [])), conflicts=len(ledger['conflicts']),
                           spread=len(ledger.get('spread', [])), crews=len(ledger['crews']), held=len(ledger.get('held', [])),
                           dropped=len(ledger.get('dropped', [])), drills=len(ledger.get('drills', [])),
                           by_robot=ledger.get('by_robot'),
@@ -457,11 +458,13 @@ def _register(api, args, plan, ledger):
         day0 = date.fromisoformat(args.day)
         if not args.single_crew:   # 표지만: 칸 · 주행 없음 (30 일 예행이 같은 모양으로 돈다)
             ledger['drills'] = drills(day0, tz)
-        existing = set()
+        existing, kept = set(), {}
         for d in (day0, day0 + timedelta(days=1)):
             for s in api.call('GET', '/api/v1/schedule', params=dict(day=d.isoformat(), tz=args.tz))['slots']:
                 if s.get('memo', '').startswith(TAG):
                     existing.add(s['memo'])
+                    if s.get('kind') == 'CONFIRMED' and s.get('run_state') is None and s.get('assignment_id'):
+                        kept.setdefault(s['memo'], s['id'])
         crews = {c: [r for r in m['runs'] if crew_for(r['start']) == c] for c in maps}
         spread, todo = {}, []
         if args.single_crew:   # 예전 한 조: 설계 시각 그대로, F8 만 나눠 담음
@@ -478,6 +481,18 @@ def _register(api, args, plan, ledger):
         for run, name, at in todo:
             memo = f"{TAG} {run['mission']} {at}" + (f' {name}' if name else '')
             if memo in existing:          # 이미 넣은 칸: 배정도 만들지 않는다
+                # 이주 전에 만든 칸 (duty false) 은 관리자 전용 표지 길로 제자리에서 근무조 순찰로 고친다 (12/03 4 차 반려 d).
+                # 서버가 조건 (조 있는 시뮬 · 시나리오 · 배정 · 시작 전) 을 다시 보고, 이미 true 면 바꾸지 않는다.
+                if memo in kept and not args.single_crew:
+                    try:
+                        out = api.call('POST', f'/api/v1/schedule/duty-slots/{kept.pop(memo)}/duty', dict(duty=True), write=True)
+                    except ApiError as e:
+                        if e.status not in (409, 422):
+                            raise
+                        ledger.setdefault('mark_refused', []).append(dict(memo=memo, code=e.code))
+                        continue
+                    if out and out.get('changed'):
+                        ledger.setdefault('marked', []).append(out['id'])
                 continue
             if not args.single_crew and held(at, times, args.hold_min):
                 ledger.setdefault('held', []).append(memo)   # 교대 전 보류: 칸을 만들지 않는다 (창 밖이면 생기지 않음)
@@ -553,6 +568,9 @@ def rollback(args):
             return False
     for sid in ledger['slots']:
         done['slots'] += gone(lambda: api.call('DELETE', f'/api/v1/schedule/slots/{sid}', write=True))
+    done['unmarked'] = 0
+    for sid in ledger.get('marked', []):   # 제자리에서 근무조로 고친 칸은 표지만 되돌린다
+        done['unmarked'] += gone(lambda: api.call('POST', f'/api/v1/schedule/duty-slots/{sid}/duty', dict(duty=False), write=True))
     for aid in ledger['assignments']:
         done['assignments'] += gone(lambda: api.call('DELETE', f'/api/v1/assignments/{aid}', write=True))
     for c in reversed(ledger.get('crews', [])):

@@ -112,3 +112,31 @@ def test_duty_slot_is_deleted_by_the_ordinary_route(duty):
     assert http.delete(f"/api/v1/schedule/slots/{made.json()['id']}", headers=admin).status_code == 204
     with factory() as db:
         assert db.get(ScheduleSlot, UUID(made.json()['id'])) is None
+
+
+def test_admin_marks_an_existing_slot_in_place(duty, seeded):
+    """Codex 12/03 4 차 반려 d: 이주 전 v3 칸 (duty false) 을 관리자 전용 표지 길로 제자리에서 고친다. 일반 사용자 ·
+    조건 밖 칸 · 시작한 칸은 막고, 다시 불러도 바뀌지 않으며, duty false 로 되돌린다."""
+    http, admin, factory, body = duty
+    made = http.post('/api/v1/schedule/slots', headers=admin, json=body())
+    assert made.status_code == 201, made.text
+    sid = made.json()['id']
+    path = f'/api/v1/schedule/duty-slots/{sid}/duty'
+    assert http.post(path, headers=auth(http, 'one'), json={'duty': True}).status_code == 403
+    first = http.post(path, headers=admin, json={'duty': True})
+    assert first.status_code == 200 and first.json() == {'id': sid, 'duty': True, 'changed': True}
+    assert http.post(path, headers=admin, json={'duty': True}).json()['changed'] is False
+    with factory() as db:
+        assert db.get(ScheduleSlot, UUID(sid)).duty is True
+        assert db.scalar(select(Event.id).where(Event.code == 'SCHEDULE_SLOT_UPDATED',
+                                                 Event.data['slot_id'].astext == sid)) is not None
+    assert http.post(path, headers=admin, json={'duty': False}).json() == {'id': sid, 'duty': False, 'changed': True}
+    swap = http.post('/api/v1/schedule/slots', headers=admin, json={'robot_id': str(seeded['robots']['mine']),
+        'start': (AT + timedelta(hours=2)).isoformat(), 'end': (AT + timedelta(hours=3)).isoformat(),
+        'kind': 'BATTERY_SWAP', 'memo': 'mission-v3 충전'})
+    assert http.post(f"/api/v1/schedule/duty-slots/{swap.json()['id']}/duty", headers=admin,
+                     json={'duty': True}).status_code == 422
+    with factory.begin() as db:
+        row = db.get(ScheduleSlot, UUID(sid))
+        row.run_state, row.run_at, row.run_id = 'STARTED', AT, uuid4()
+    assert http.post(path, headers=admin, json={'duty': True}).status_code == 409

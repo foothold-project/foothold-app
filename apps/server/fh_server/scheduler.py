@@ -234,6 +234,13 @@ def charging(factory, org_id, at):
         return {str(rid): ends.get(rid) for rid in robots}
 
 
+def in_maintenance(factory, org_id, at):
+    """{robot_id str} whose MAINTENANCE slot covers `at` (정비 중: 도크 · 교체 칸 충전을 끈다)."""
+    with factory() as db:
+        return {str(rid) for rid in db.scalars(select(ScheduleSlot.robot_id).where(ScheduleSlot.org_id == org_id,
+            ScheduleSlot.kind == 'MAINTENANCE', ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at))}
+
+
 CHARGE_REACH_M = 0.8      # 충전 자리에 닿았다고 보는 거리 (데모 시뮬, mai 11/30)
 CHARGE_START_BELOW = 90   # 이 아래에서만 새로 꽂는다 (서기 · 엎드리기 깜빡임 막기)
 CHARGE_FULL = 95          # 여기까지 차면 뺀다
@@ -338,11 +345,22 @@ class Scheduler:
         for rid in self.paired_simulators:
             if str(rid) in docks:
                 charge_slots.setdefault(str(rid), None)
-        self.charge(charge_slots, docks, at)
+        # 사람 조종권 · 정비 중에는 충전하지 않는다 (12/03 4 차 반려 a · 정비): 충전 중이면 몸이 움직이지 않는다.
+        # 사람이 조종권을 쥔 로봇의 지금 충전 칸 (자동 · 예약) 은 지금 끝낸다 (가용성도 CHARGING 이 아니게).
+        held = {rid for rid, until in charge_slots.items() if until is not None and self.user_holds(rid)}
+        if held:
+            await asyncio.to_thread(shift.end_charge, self.factory, self.org_id, held, at)
+        fixing = await asyncio.to_thread(in_maintenance, self.factory, self.org_id, at)
+        self.charge(charge_slots, docks, at, blocked=fixing)
         if self.low_battery_pairs:
             await sim_low_battery.tick(self, at)
 
-    def charge(self, states, poses=None, at=None):
+    def user_holds(self, rid):
+        """사람 (USER) 이 조종권을 쥐었거나 받는 중인가."""
+        lease = self.rt.arbiter.robot(rid)
+        return bool((lease.holder and lease.holder.holder_type == 'USER') or lease.request or lease.transfer)
+
+    def charge(self, states, poses=None, at=None, blocked=()):
         """sim.charge to each connected demo simulation agent: once per connection and on every change (on/off or
         a new slot end). on carries the slot end, so a missed off frame (link down past the end) never extends it."""
         for rid, until in states.items():
@@ -355,7 +373,10 @@ class Scheduler:
             starting = rid in getattr(self.rt, 'scheduled_runs', {}) or any(
                 str(p.get('robot_id')) == rid for p in self.pending.values())
             on_now = last is not None and last[0] is peer and last[1].get('on') is True
-            if starting and on_now:
+            if rid in blocked or self.user_holds(rid):  # 정비 중 · 사람 조종 중: 일정 칸 · 도크 모두 끈다
+                until, starting = None, True
+                self.charge_held.discard(rid)
+            elif starting and on_now:
                 self.charge_held.add(rid)
             if until is None and poses and at is not None and not starting:  # 일정 칸이 없으면 충전 자리에 닿았는지 (mai 11/30)
                 state = {**peer.state, 'location': shift.site_location(self.rt, rid, peer.state.get('location'))}

@@ -8,7 +8,7 @@ from typing import Annotated
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import Query
+from fastapi import Body, Query
 from sqlalchemy import select
 from apps.contracts import models as C
 from . import idempotency
@@ -241,6 +241,32 @@ def install(app, DB, Identity, fail):
         if robot is not None and robot.shift_crew is None:
             fail(422, 'DUTY_NO_CREW', '근무조가 없는 로봇입니다.')
         return add_slot(body, user, db, idempotency_key, duty=True)
+
+    @app.post('/api/v1/schedule/duty-slots/{slot_id}/duty')
+    def mark_duty(slot_id: UUID, auth: Identity, db: DB, duty: Annotated[bool, Body(embed=True)] = True):
+        # 이미 있는 칸의 근무조 표지 (12/03 4 차 반려 d): 이주 전에 만든 v3 칸 (duty false) 을 편성 도구가 제자리에서
+        # 고친다. 만들기 길과 같은 관리자 전용 · 같은 조건 (조가 있는 시뮬 로봇의 시나리오 · 배정 있는 확정 칸) 이고,
+        # 시작하지 않은 칸만. 메모로 정하지 않는다: 관리자가 칸 id 를 골라 부르는 것이 출처다. duty false 는 되돌리기.
+        user = auth[0]
+        if user.role != 'ORG_ADMIN':
+            fail(403, 'FORBIDDEN', '근무조 순찰 칸은 관리자만 정할 수 있습니다.')
+        original = find(db, user, slot_id)
+        robot = lock_robots(db, user, [original.robot_id], fail, creating=False)[original.robot_id]
+        row = db.scalar(select(ScheduleSlot).where(ScheduleSlot.org_id == user.org_id,
+            ScheduleSlot.id == slot_id).with_for_update().execution_options(populate_existing=True))
+        if row is None or row.robot_id != original.robot_id:
+            fail(409, 'VERSION_CONFLICT', '일정이 바뀌었습니다. 다시 불러오세요.')
+        require_not_run(row, fail)
+        if duty and (row.kind != 'CONFIRMED' or row.scenario_id is None or row.assignment_id is None or row.sim_history):
+            fail(422, 'VALIDATION', '근무조 순찰 칸은 시나리오와 배정이 있는 확정 칸만 됩니다.')
+        if duty and (robot.simulation is not True or robot.shift_crew is None):
+            fail(422, 'DUTY_SIM_ONLY', '근무조 순찰 칸은 근무조가 있는 시뮬 로봇에만 만들 수 있습니다.')
+        changed = row.duty is not duty
+        if changed:
+            row.duty = duty
+            db.flush()
+            record(db, user, row, 'SCHEDULE_SLOT_UPDATED')
+        return dict(id=str(row.id), duty=row.duty, changed=changed)
 
     def add_slot(body, user, db, idempotency_key, *, duty):
         receipt, replay = idempotency.begin(db, user, idempotency_key,

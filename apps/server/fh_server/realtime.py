@@ -2531,6 +2531,9 @@ class Realtime:
         body = model(request_id=msg.id, user_id=actor.user, **fields).model_dump(mode='json')
         if self.blocked_agent_control(peer, body):
             raise LeaseError('RUN_NOT_ALLOWED', '조종권 · 현장 승인을 확인하세요.', 403)
+        # 대신 맡기로 다른 로봇이 이어 도는 순찰: 원래 실행은 다시 걷지 않는다 (같은 순찰 둘, 12/03 4 차 반려 b)
+        if msg.t == 'run.control' and msg.op == 'resume' and str(msg.run_id) in self.__dict__.get('handed_over_runs', ()):
+            raise LeaseError('RUN_NOT_ALLOWED', '다른 로봇이 이 순찰을 이어받았습니다. 원래 임무는 다시 시작하지 않습니다.', 409)
         # Pause/abort move toward safety and are never blocked by motion.
         if (msg.t == 'run.start' or msg.op == 'resume') and (
                 not 0 <= self.clock()-peer.state_received_at <= .5 or peer.state.get('applied') != [0, 0, 0]

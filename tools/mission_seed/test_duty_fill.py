@@ -170,9 +170,102 @@ def test_interrupted_fill_still_writes_the_ledger_of_slots_made(monkeypatch, tmp
                                       '--until', '2026-12-03T19:30', '--ledger', str(ledger)])
     with pytest.raises(duty_fill.ApiError):
         duty_fill.main()
-    made = json.loads(ledger.read_text(encoding='utf-8'))['slots']
-    assert len(made) == 2
+    saved = json.loads(ledger.read_text(encoding='utf-8'))
+    made = saved['slots']
+    assert len(made) == 2 and len(saved['pending']) == 1  # 503 받은 세 번째: 들어갔는지 모르니 키와 함께 남는다
     calls.clear()
     monkeypatch.setattr(sys, 'argv', ['duty_fill', '--account-file', '', '--rollback', str(ledger)])
     duty_fill.main()
-    assert [path for method, path, _ in calls if method == 'DELETE'] == [f'/api/v1/schedule/slots/{i}' for i in made]
+    # 되돌리기: 같은 키로 다시 보내 받은 id 도 지운다 (첫 POST 가 안 들어갔으면 지금 만든 칸을 지워 0 이 된다)
+    replay = [path for method, path, _ in calls if method == "POST"]
+    deletes = [path for method, path, _ in calls if method == 'DELETE']
+    assert len(replay) == 1 and deletes[:2] == [f'/api/v1/schedule/slots/{i}' for i in made] and len(deletes) == 3
+
+
+class KeyedApi:
+    """일정 API 흉내: Idempotency-Key 영수증 (같은 키 = 첫 응답) · 겹침 409 · 응답 유실 주입."""
+    dry = False
+
+    def __init__(self):
+        self.rows, self.receipts, self.lose_after, self.fail_after_loss = {}, {}, None, False
+        self.posts = 0
+
+    def call(self, method, path, body=None, params=None, write=False, headers=None):
+        from register_v3 import ApiError
+        if method == 'DELETE':
+            sid = path.rsplit('/', 1)[1]
+            if self.rows.pop(sid, None) is None:
+                raise ApiError(404, 'NOT_FOUND', 'gone')
+            return None
+        key = (headers or {}).get('Idempotency-Key')
+        if self.fail_after_loss:
+            raise ApiError(503, 'TEST_INTERRUPTION', 'down')
+        if key in self.receipts:
+            return self.receipts[key]
+        sid = f's{len(self.rows) + len(self.receipts) + 1}'
+        self.rows[sid] = body
+        self.receipts[key] = dict(id=sid)
+        self.posts += 1
+        if self.lose_after is not None and self.posts == self.lose_after:
+            self.fail_after_loss = True
+            raise TimeoutError('response lost after commit')
+        return dict(id=sid)
+
+
+def _todo():
+    r = dict(id='a', name='K-02', shift_crew='DAY')
+    item = dict(name='F-A', scenario_id='x', scenario_version=1, assignment_id='y')
+    return [(r, 'CONFIRMED', at(7), at(7, 30), item), (r, 'BATTERY_SWAP', at(7, 33), at(8, 33), None),
+            (r, 'CONFIRMED', at(8, 36), at(9, 6), item)]
+
+
+def _ledger():
+    return dict(run='r1', slots=[], pending=[], existing=0, conflicts=[], by_robot={}, plan=[])
+
+
+def test_rerun_converges_to_the_first_result():
+    """Codex 4 차 (c): 같은 입력으로 다시 돌려도 칸이 늘지 않는다 (앞 편성 칸은 자연 키로 existing)."""
+    from duty_fill import natural, write
+    api = KeyedApi()
+    first = _ledger()
+    write(api, _todo(), {}, set(), first, TZ)
+    assert len(api.rows) == 3
+    ours = {natural(b['robot_id'], b['kind'], datetime.fromisoformat(b['start']), datetime.fromisoformat(b['end']))
+            for b in api.rows.values()}
+    taken = {'a': [(datetime.fromisoformat(b['start']), datetime.fromisoformat(b['end'])) for b in api.rows.values()]}
+    again = _ledger()
+    write(api, _todo(), taken, ours, again, TZ)
+    assert len(api.rows) == 3 and again['slots'] == [] and again['existing'] == 3
+
+
+def test_lost_response_is_rolled_back_by_its_key():
+    """Codex 4 차: 세 번째 POST 가 들어간 뒤 응답만 사라짐 → ledger 2 + pending 1, --rollback 뒤 0 칸."""
+    import pytest
+    from register_v3 import ApiError
+    from duty_fill import rollback, write
+    api = KeyedApi()
+    api.lose_after = 3
+    led = _ledger()
+    with pytest.raises(ApiError):
+        write(api, _todo(), {}, set(), led, TZ)
+    assert len(api.rows) == 3 and len(led['slots']) == 2 and len(led['pending']) == 1
+    api.fail_after_loss = False
+    out = rollback(api, led)
+    assert out == dict(deleted=3, already_gone=0) and api.rows == {}
+
+
+def test_lost_response_retry_with_same_key_gets_the_first_id():
+    from duty_fill import write
+    api = KeyedApi()
+    api.lose_after = 2
+    api_retry_ok = api.call
+
+    def call(*a, **k):  # 유실 뒤 바로 다시 보내면 서버가 살아 있다
+        try:
+            return api_retry_ok(*a, **k)
+        finally:
+            api.fail_after_loss = False
+    api.call = call
+    led = _ledger()
+    write(api, _todo(), {}, set(), led, TZ)
+    assert len(api.rows) == 3 and sorted(led['slots']) == sorted(api.rows) and led['pending'] == []
