@@ -15,11 +15,12 @@ const SYS = { server_version: null, apps: [
   { kind: 'mobile', available: false, version: null, built_at: null, size: null, filename: null },
   { kind: 'pc', available: false, version: null, built_at: null, size: null, filename: null }],
   robots: [{ robot_id: 'r1', name: 'Go2 X', robot_model: null, firmware: null, agent_version: null, seen_at: null }] };
+const ORG = { busy_hours: [{ day: 'mon', start: '06:30', end: '07:00', label: '아침 교대' }, { day: 'mon', start: '14:00', end: '15:00', label: '설비 반입' }], dup_inspect_min: 240 };
 function serve(sys: unknown = SYS) {
   vi.stubGlobal('fetch', async (input: string) => {
     const u = new URL(String(input), 'http://x');
-    const body = u.pathname.endsWith('/system/info') ? sys : { error: { code: 'NOT_FOUND', message: 'x', detail: {} } };
-    return new Response(JSON.stringify(body), { status: u.pathname.endsWith('/system/info') ? 200 : 404, headers: { 'Content-Type': 'application/json' } });
+    const body = u.pathname.endsWith('/system/info') ? sys : u.pathname.endsWith('/org/settings') ? ORG : { error: { code: 'NOT_FOUND', message: 'x', detail: {} } };
+    return new Response(JSON.stringify(body), { status: 'error' in (body as object) ? 404 : 200, headers: { 'Content-Type': 'application/json' } });
   });
 }
 async function open(page: Page) {
@@ -43,6 +44,15 @@ describe('다듬기 38 · 영어 판에서 한글로 남던 글', () => {
     expect([...box.querySelectorAll('[data-fw="r1"] td')].slice(1, 4).map((e) => e.textContent)).toEqual(['Not yet received', 'Not yet received', 'Not yet received']);
     expect([...box.querySelectorAll('[data-fw="r2"] td')].slice(1, 4).map((e) => e.textContent)).toEqual(['Go2 EDU', '1.1.7', '0.9.3']);
     expect(box.querySelector('[data-fw="r2"] td span')!.getAttribute('translate')).toBe('no');
+  });
+  it('혼잡 시간: 서버 기본 이름은 영어로, 사용자가 넣은 이름(설비 반입)은 그대로', async () => {
+    serve();
+    await open('crowd');
+    stop = syncLang(box); act(() => setLang('en')); await flush();
+    const labs = [...box.querySelectorAll('.tl2 b, [data-crowd-lab]')].map((e) => e.textContent).filter(Boolean);
+    expect(labs).toContain('Morning shift change');
+    expect(labs).toContain('설비 반입');
+    expect(box.textContent).not.toContain('아침 교대');
   });
   it('설정 › 로봇 되돌리기 확인창 글은 한 글 마디(사전 규칙이 잡을 수 있게)', async () => {
     const src = (await import('../screens/settings.tsx?raw')).default as string;

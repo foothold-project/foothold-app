@@ -24,7 +24,7 @@ export const usePcInstall = () => useSyncExternalStore((f) => { subs.add(f); ret
 export async function pcInstall(): Promise<void> {
   const p = held; if (!p) return;
   held = null;
-  await p.prompt();
+  try { await p.prompt(); } catch { held = p; return; }   // 사용자 누름 없이 부른 경우(브라우저가 거절) · 창은 그대로 다시 쓸 수 있음
   const { outcome } = await p.userChoice;
   set(outcome === 'accepted' ? 'done' : 'none');
 }

@@ -10,6 +10,7 @@ import { linkCuts } from '../linklog';
 import { qrGraphic } from './u2/wifi-step';
 import { Pager, perWith } from './pageturn';
 import { pcInstall, usePcInstall, type PcInstall } from '../pcinstall';
+import { en, useLang } from '../lang';
 
 /** 무대가 세로로 늘면(stage.ts stageGrow · 16:10 · 4:3) 아래 끝(1056)에 붙은 칸은 그만큼 길게, 그 안 목록은 늘어난 높이에 드는 줄만큼 한 쪽 줄 수를 늘림. 16:9 는 시안 값 그대로 */
 export const grow = (px: number) => `${px + stageGrow()}px`;
@@ -257,9 +258,13 @@ const DAYS: [BusyHour['day'], string][] = [['mon', '월'], ['tue', '화'], ['wed
 const H0 = 6, H1 = 24, PX_H = 1400 / (H1 - H0);
 /** 혼잡 칸 이름 폭 어림(12.5 px 굵은 한글 한 자 ≈ 13 px · 칸 안 여백 8 px 둘) */
 export const crowdLabelW = (s: string) => [...s].reduce((n, ch) => n + (/[가-힣]/.test(ch) ? 13 : 7.5), 0) + 16;
+/** 혼잡 시간 기본 이름(서버 shift.py 정본 busy_hours): 사용자가 넣은 이름이 아니라 영어 판에서 사전으로 바꿈. 다른 이름은 사용자 글이라 translate="no"(FIX-LIST 다듬기 38) */
+export const BUSY_DEFAULT = ['아침 교대', '출근 집중', '점심 집중', '저녁 교대'];
+const busyLab = (label: string) => BUSY_DEFAULT.includes(label) ? <span>{label}</span> : <span translate="no">{label}</span>;
 const hours = (hm: string) => { const [h, m] = hm.split(':').map(Number); return h + m / 60; };
 export function Crowd({ admin, cancel, mobile = false }: { admin: boolean; cancel?: AbortSignal; mobile?: boolean }) {
   const org = useOrgSettings(cancel), list = org.v?.busy_hours, dup = org.v?.dup_inspect_min;
+  const lang = useLang();
   const [why, setWhy] = useState(''), [add, setAdd] = useState<BusyHour | null>(null), [addWhy, setAddWhy] = useState('');
   const [editing, setEditing] = useState<BusyHour | null>(null), [revision, setRevision] = useState(0);
   const audit = useLoad(
@@ -309,8 +314,9 @@ export function Crowd({ admin, cancel, mobile = false }: { admin: boolean; cance
       <div className="tl2" style={{width:"1400px"}}>{(list ?? []).filter((x) => x.day === d).map((x) => {
         const a = Math.max(H0, hours(x.start)), b = Math.min(H1, hours(x.end)), l = (a - H0) * PX_H, w = (b - a) * PX_H, canEdit = admin && hours(x.start) >= H0 && hours(x.end) <= H1;
         // C6(팀장 12/02 14:30 · 12/03 그림 「아…」 「저…」): 칸이 이름보다 좁으면 이름을 칸 밖 옆에 다 씀(줄임표 없음 · 끝 쪽이면 왼쪽)
-        const out = w < crowdLabelW(x.label), left = l + w + 6 + crowdLabelW(x.label) > 1400;
-        const lab = <span translate="no">{x.label}</span>, key = `${x.start}-${x.end}-${x.label}`;
+        const shown = lang === 'en' && BUSY_DEFAULT.includes(x.label) ? en(x.label) ?? x.label : x.label;   // 칸 넓이는 보이는 글로 잼
+        const out = w < crowdLabelW(shown), left = l + w + 6 + crowdLabelW(shown) > 1400;
+        const lab = busyLab(x.label), key = `${x.start}-${x.end}-${x.label}`;
         return b > a && <Fragment key={key}><b style={{left:`${l}px`,width:`${w}px`}} title={`${x.start} ~ ${x.end}`} data-crowd-out={out || undefined}>
           {canEdit ? <button className="st-crowd-edit" type="button" aria-label={`${x.label} 고치기`} disabled={org.busy} onClick={() => edit(x)}>{out ? null : lab}</button> : out ? null : lab}</b>
           {out && (canEdit ? <button type="button" className="st-crowd-lab" style={left ? { right: `${1400 - l + 6}px` } : { left: `${l + w + 6}px` }} tabIndex={-1} aria-hidden="true" disabled={org.busy} onClick={() => edit(x)} data-crowd-lab>{lab}</button>
@@ -319,7 +325,7 @@ export function Crowd({ admin, cancel, mobile = false }: { admin: boolean; cance
     {scheduleRows.length > 0 && <ul className="st-crowd-rows">
       {scheduleRows.map((entry) => <li className="rw" key={`${entry.day}-${entry.start}-${entry.end}-${entry.label}`} data-busy>
         <span>{DAYS.find(([day]) => day === entry.day)?.[1]}{' '}{entry.start} ~ {entry.end}</span>{' '}
-        <b translate="no">{entry.label}</b>
+        <b>{busyLab(entry.label)}</b>
         {admin && <button type="button" className="btns sb" aria-label={`${entry.label} 고치기`}
           disabled={org.busy} onClick={() => edit(entry)}>고치기</button>}
       </li>)}
