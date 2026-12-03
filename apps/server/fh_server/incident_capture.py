@@ -59,6 +59,10 @@ MAX_ENCODES = 2
 SIM_BASE_Z = 0.3       # the sim agent reports a map pose without height: Go2 standing body height
 JOINT_NAMES = [leg + part for leg in ('FR', 'FL', 'RR', 'RL') for part in ('_hip_joint', '_thigh_joint', '_calf_joint')]
 RENDERER = Path(__file__).resolve().parents[1] / 'tools' / 'incident_video.py'
+# 큰 공장 시뮬 사건은 앱 로봇 탭 앞 카메라와 같은 컬러 공장판(factory_kr.glb · runs.SITE_TEX)을 headless Chrome 으로 그린다(팀장 12/03 22:30 그림 243 · 245:
+# MuJoCo 세계는 점유 격자 회색 상자뿐이라 기록 상세가 회색 상자 · 바둑판 바닥이었음). 판 · Chrome · 웹 빌드 renderer 가 없으면 MuJoCo 그대로
+SIMCAM = Path(__file__).resolve().parents[1] / 'tools' / 'incident_simcam.py'
+SITE_TEX = 'assets/maps_v2/factory_kr/factory_kr.glb'
 
 
 class CameraBuffer:
@@ -148,8 +152,37 @@ def encode_camera(ffmpeg, frames, directory):
     return video, stamp + FRAME_INTERVAL
 
 
+def site_model(world):
+    """The factory board the app's map and robot-tab camera draw, when this world is the big factory and the host has it."""
+    root = os.environ.get('FH_ASSET_DIR', '').strip()
+    path = Path(root, SITE_TEX) if root and world == 'factory-site' else None
+    return path if path is not None and path.is_file() else None
+
+
+def render_map_view(ffmpeg, model, frames, directory):
+    """The joint window's base pose drawn from the map operators see (tools/incident_simcam.py), or None when this host
+    cannot (no Chrome or web renderer build) or the drawing failed: the caller falls back to the MuJoCo world."""
+    import sys
+    video = Path(directory) / 'render.mp4'
+    job = dict(model=str(model), kind='factory-site', floor_z=None, rate_hz=JOINT_RATE_HZ,
+               frames=[[0, [], xyz, wxyz] for _, _, xyz, wxyz, *_ in frames])
+    try:
+        subprocess.run([sys.executable, str(SIMCAM), str(video)], input=json.dumps(job), text=True,
+                       env={**os.environ, 'FH_FFMPEG': ffmpeg}, capture_output=True, check=True, timeout=240)
+    except (OSError, subprocess.SubprocessError):
+        log.warning('Incident map view render failed; drawing the sim world instead', exc_info=True)
+        return None
+    return video if video.is_file() else None
+
+
 def render_joints(render, ffmpeg, world, frames, directory):
-    """The joint window drawn by tools/incident_video.py in its own Python (MuJoCo)."""
+    """The joint window drawn by tools/incident_video.py in its own Python (MuJoCo). The big factory is drawn from the
+    coloured factory board instead (render_map_view), as the robot tab front camera shows it."""
+    model = site_model(world)
+    if model is not None:
+        video = render_map_view(ffmpeg, model, frames, directory)
+        if video is not None:
+            return video
     python, sim_src = render
     video = Path(directory) / 'render.mp4'
     job = dict(world=world, joint_names=JOINT_NAMES, rate_hz=JOINT_RATE_HZ,
