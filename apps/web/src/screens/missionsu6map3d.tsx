@@ -64,6 +64,12 @@ export function viewPx(cx: number, cy: number, r: { left: number; top: number; w
 }
 
 /** 그린 대로 보이는 면만(숨긴 천장 · 반투명 금지 구역 · 단면으로 잘린 윗부분은 누름도 지나감) */
+/** 비켜 서기용: 숨김 · 투명이 아닌 면은 잘린(지붕 너머 보기) 면도 막는 것으로 셈. 카메라가 건물 안 · 벽 뒤로 들어가지 않게 */
+const solid = (h: THREE.Intersection) => {
+  for (let o: THREE.Object3D | null = h.object; o; o = o.parent) if (!o.visible) return false;
+  const m = (h.object as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined, mt = Array.isArray(m) ? m[0] : m;
+  return !!mt && !mt.transparent;
+};
 const seen = (h: THREE.Intersection) => {
   for (let o: THREE.Object3D | null = h.object; o; o = o.parent) if (!o.visible) return false;
   const m = (h.object as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined, mt = Array.isArray(m) ? m[0] : m;
@@ -365,7 +371,7 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
           const dir = to.clone().normalize(), side = new THREE.Vector3(-dir.y, dir.x, 0).normalize().multiplyScalar(STOP_TRY.side);
           model.updateMatrixWorld(true); pullRay.near = 1; pullRay.far = len;
           let ok = true;
-          for (const k of [0, 1, -1]) { pullRay.set(head0.clone().addScaledVector(side, k), dir); if (pullRay.intersectObject(model, true).some((x) => seen(x))) { ok = false; break; } }
+          for (const k of [0, 1, -1]) { pullRay.set(head0.clone().addScaledVector(side, k), dir); if (pullRay.intersectObject(model, true).some(solid)) { ok = false; break; } }
           pullRay.near = 0; return ok;
         };
         dropBot = () => { botScene.remove(botG); botG.traverse((o) => { const m = (o as THREE.Mesh).material; if (m) (Array.isArray(m) ? m : [m]).forEach((x) => x.dispose()); }); };   // 형상은 불러온 원본과 같이 씀
