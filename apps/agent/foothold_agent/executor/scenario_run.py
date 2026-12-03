@@ -4,6 +4,7 @@ Nav2, verified map context and measured arrival evidence are explicit local port
 Absent ports never create motion. All methods are serialized on the Hub loop.
 """
 from copy import deepcopy
+import sys
 import hashlib
 import hmac
 import math
@@ -621,6 +622,11 @@ class ScenarioRun:
                         raise ValueError('PLAN_UNAVAILABLE')  # 임무 넘기기: no point left to take over
                 except Exception as exc:
                     code = str(exc) if str(exc) in ('FLOOR_TRANSITION_UNSUPPORTED', 'MAP_VERSION_MISMATCH', 'EXECUTION_UNAVAILABLE', 'NAV_UNAVAILABLE') else 'PLAN_UNAVAILABLE'
+                    # 원래 예외를 한 줄 남긴다 (12/03 21:12 PLAN_UNAVAILABLE 이 OSError 를 감췄다). 값 · 토큰은 없음.
+                    diag = getattr(self.context, 'failure_diagnostics', None)
+                    print(f"RUN_PREPARE_FAILED run={c['run_id']} code={code} exc={type(exc).__name__}: {str(exc)[:200]}"
+                          f" nav_ready={self.nav.actions.ready() if self.nav is not None else None}"
+                          f" context={diag() if callable(diag) else None}", file=sys.stderr, flush=True)
                     if code == 'EXECUTION_UNAVAILABLE':
                         self._event(code, dict(requested_run_id=c['run_id'], reason=getattr(exc, 'reason', code)))
                     self._halt('FAILED', code)

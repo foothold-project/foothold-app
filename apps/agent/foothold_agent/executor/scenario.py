@@ -211,6 +211,11 @@ class ScenarioSource:
                                 left = give_up - time.monotonic()
                                 if left <= 0:
                                     raise URLError(TimeoutError('plan fetch budget spent'))
+                                # 본문을 다 읽으면 http.client 가 연결을 닫는다 (Content-Length 끝). 닫힌 소켓에
+                                # settimeout 을 부르면 EBADF (OSError 9) 라 모든 계획 받기가 PLAN_UNAVAILABLE 이었다
+                                # (8830 12/03 21:12 · 실제 HTTP 서버에서만 남. 가짜 reply 시험은 닫지 않음).
+                                if getattr(reply, 'isclosed', lambda: False)() is True:
+                                    break
                                 if sock is not None:
                                     sock.settimeout(min(FETCH_TIMEOUT_S, left))
                                 chunk = read(65536)
