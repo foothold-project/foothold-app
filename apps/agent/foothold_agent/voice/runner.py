@@ -50,7 +50,19 @@ CUES = {
     'gait-start': ('스타트 모드, 준비 완료했습니다.', ('gait-start',)),
     'gait-ame2': ('에이엠이 투 모드, 준비 완료했습니다.', ('gait-ame2',)),
     'gait-failed': ('모드 전환을 실패했습니다. 현재 모드를 유지합니다.', ('gait-failed',)),
+    # 상태 알림 말 (팀장 12/03 13:30 「QR · Wi-Fi 등록 등 설계 논의한 멘트도」, voice-list-0732.md 3 절). 실기 설치 길
+    # (SessionActor.cues 의 lease · server · battery) 만. 시뮬 · 데모 Hub 는 칸이 없어 말 없음.
+    'mission-done': ('임무를 완료했습니다.', ('mission-done',)),        # 임무 끝 (잠김 없이)
+    'mission-stopped': ('임무를 중단했습니다.', ('mission-stopped',)),  # 임무 끝 + 정지 잠김
+    'unlatched': ('정지 잠금을 해제했습니다.', ('unlatched',)),
+    'control-start': ('조종을 시작하겠습니다.', ('control-start',)),    # 앱이 조종권을 쥠
+    'control-end': ('조종을 종료하겠습니다.', ('control-end',)),        # 앱 조종권이 풀림
+    'server-lost': ('서버 연결이 끊어졌습니다. 다시 연결하겠습니다.', ('server-lost',)),
+    'server-ok': ('서버에 연결되었습니다.', ('server-ok',)),            # 끊김을 말한 뒤 다시 붙음
+    'battery-low': ('배터리가 부족합니다. 충전이 필요합니다.', ('battery-low',)),
+    'battery-critical': ('배터리가 매우 부족합니다. 바로 충전해 주세요.', ('battery-critical',)),
 }
+BATTERY_LOW, BATTERY_CRITICAL, BATTERY_REARM = 20.0, 10.0, 5.0  # %, 다시 알리려면 문턱 + 5 % 위로 올라와야
 CUE_GAP_S = 10.0  # 같은 알림 말은 이만큼 안에 다시 내지 않는다 (정책 깜빡임)
 # 걸음 모드 말 묶기: 칩이 이만큼 그대로여야 말한다. 잇따라 바꾸면 마지막에 머문 모드 하나만, 실패 뒤 곧 성공하면 성공 말만.
 GAIT_SETTLE_S = 1.5
@@ -271,6 +283,8 @@ class Runner:
         self.ready_waiting = False  # 켜짐 인사가 본체 스피커를 기다림 (기록 한 줄만)
         self.act_next = None  # 낼 동작 말 (이름, 글, 소리 이름들). 여럿이 잇따르면 마지막 하나만
         self.ready_inflight = self.registered_inflight = self.periodic_inflight = False  # 줄에 넣고 아직 끝나지 않음
+        self.server_lost_said = False
+        self.battery_said = set()
         # 실기 (attach): 소리는 따로 실. 시험의 기본은 같은 실 (소리 차례를 바로 본다).
         self.speaker = Speaker(io.play, self._played) if speaker_thread else None
 
@@ -356,13 +370,24 @@ class Runner:
         # 켜짐 인사를 기다리는 (부팅 30 s · 스피커) 동안에도 사람 STOP · 임무 · 정책 · 동작 말은 낸다 (Codex 12:39 반려 3).
         if prev is None:
             return
-        for name, changed in (('mission', now['run'] and not prev['run']),
-                              ('stop', now['latch'] and not prev['latch'] and now['cause'] == 'user_stop'),
+        said = False
+        real = 'lease' in now and 'lease' in prev  # 상태 알림 말은 실기 설치 길 (SessionActor) 만
+        for name, changed in (('stop', now['latch'] and not prev['latch'] and now['cause'] == 'user_stop'),
+                              ('mission', now['run'] and not prev['run']),
+                              ('mission-stopped', real and prev['run'] and not now['run'] and now['latch']),
+                              ('mission-done', real and prev['run'] and not now['run'] and not now['latch']),
+                              ('unlatched', real and prev['latch'] and not now['latch'] and prev['ready']),
+                              ('control-start', now.get('lease') is True and prev.get('lease') is False),
+                              ('control-end', now.get('lease') is False and prev.get('lease') is True),
                               # 정책: 상태가 신선한 채로 꺼짐 → 켜짐만 (상태가 끊겼다 이어진 것은 켬이 아님)
-                              ('policy', now['policy'] and not prev['policy'] and prev['ready'])):
+                              ('policy', now['policy'] and not prev['policy'] and prev['ready']),
+                              *self._link_battery(now, prev)):
+            # 같은 조각에 바뀐 것은 모두 차례대로 (다음 조각에서는 바뀜이 안 보여 놓친다)
             if changed and self.now() - self.cue_at.get(name, float('-inf')) >= CUE_GAP_S:
                 self._cue(name)
-                return
+                said = True
+        if said:
+            return
         if self.act_next is not None:
             name, text, parts = self.act_next
             self.act_next = None
@@ -375,6 +400,25 @@ class Runner:
             return
         if self.ready_said:  # 주기는 켜짐 인사부터 센다
             self._periodic(now)
+
+    def _link_battery(self, now, prev):
+        """서버 연결 · 배터리 알림 (이름, 낼까). 서버 붙음은 끊김을 말한 뒤에만, 배터리는 문턱을 내려갈 때 한 번."""
+        lost = now.get('server') is False and prev.get('server') is True
+        if lost:
+            self.server_lost_said = True
+        back = now.get('server') is True and prev.get('server') is False and self.server_lost_said
+        if back:
+            self.server_lost_said = False
+        soc, out = now.get('battery'), []
+        if isinstance(soc, (int, float)):
+            for name, edge in (('battery-critical', BATTERY_CRITICAL), ('battery-low', BATTERY_LOW)):
+                if soc >= edge + BATTERY_REARM:
+                    self.battery_said.discard(name)
+            name = ('battery-critical' if soc < BATTERY_CRITICAL else 'battery-low' if soc < BATTERY_LOW else None)
+            if name is not None and name not in self.battery_said:
+                self.battery_said.update({name, 'battery-low'})  # 매우 부족을 말했으면 부족은 다시 말하지 않음
+                out.append((name, True))
+        return [('server-lost', lost), ('server-ok', back), *out]
 
     def _ready_step(self):
         """켜짐 인사 (로봇 상태가 신선할 때만 부름). 이번 조각에 인사를 줄에 넣었으면 True."""

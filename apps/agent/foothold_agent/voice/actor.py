@@ -295,7 +295,19 @@ class SessionActor(Actor):
                 'cause': core.latch_cause, 'run': self.session.holder_type == 'RUN' or getattr(self.session, 'mission_active', False),
                 'held': self.session.holder_type == 'USER' or self.session.remote_held,
                 # The first latch cause can still be startup after an operator STOP.
-                'warn': self.session.operator_stop or warning(core), **gait_cues(self.session)}
+                'warn': self.session.operator_stop or warning(core), **gait_cues(self.session),
+                # 상태 알림 말 (팀장 12/03 13:30 · runner.STATE_CUES): 앱 조종권 · 서버 연결 · 배터리
+                'lease': self.session.holder_type == 'USER', 'server': bool(getattr(self.session, 'connected', False)),
+                'battery': self.battery()}
+
+    def battery(self):
+        """배터리 % (모르면 None). 상태 알려줘 와 같은 값."""
+        try:
+            from foothold_agent.go2_direct.reporting import project
+            soc = project(self.session.feedback.telemetry(), self.session.now())['battery']['soc']
+        except Exception:
+            return None
+        return soc if isinstance(soc, (int, float)) and not isinstance(soc, bool) else None
 
     def voice_settings(self):
         return getattr(self.session, 'voice_settings', None)
@@ -333,12 +345,8 @@ class SessionActor(Actor):
         return 'status_' + (self.busy_reason() or 'ready')
 
     def status_extra(self):
-        try:
-            from foothold_agent.go2_direct.reporting import project
-            soc = project(self.session.feedback.telemetry(), self.session.now())['battery']['soc']
-        except Exception:
-            return ''
-        return f' · 배터리 {round(soc)}%' if isinstance(soc, (int, float)) else ''
+        soc = self.battery()
+        return '' if soc is None else f' · 배터리 {round(soc)}%'
 
     def _event(self, code, **data):
         self.session.retain([{'t': 'event', 'code': code, 'severity': 'info', 'robot_at': None, 'data': data}])

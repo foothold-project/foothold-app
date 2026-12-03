@@ -182,3 +182,50 @@ def test_stretch_says_yawn_then_the_line(tmp_path):
         r.feed(sound.CUE_TICK)
         wait_for(lambda: io.played == [want])
         r.close()
+
+
+def test_state_cues_on_the_real_install_path(tmp_path):
+    """팀장 12/03 13:30: 조종 시작 · 종료 · 정지 잠금 해제 · 임무 끝 · 중단 · 서버 끊김 · 다시 붙음 · 배터리 (실기 SessionActor 칸)."""
+    names = ['control-start', 'control-end', 'unlatched', 'mission-done', 'mission-stopped', 'server-lost', 'server-ok',
+             'battery-low', 'battery-critical', 'cue-mission', 'cue-stop']
+    r, io, actor = rig(tmp_path, names)
+    io.gate.set()
+    r.ready_said, r.periodic_at = True, r.now()
+    actor.state.update(lease=False, server=True, battery=80.0, latch=True, cause='startup')
+
+    def step(**change):
+        actor.state.update(change)
+        r.cue_at.clear()  # CUE_GAP_S 묶음은 이 시험에서 보지 않음
+        r.feed(sound.CUE_TICK)
+        wait_for(lambda: not r._speaking())
+        out, io.played[:] = list(io.played), []
+        return out
+    assert step() == []
+    assert step(lease=True, latch=False) == ['unlatched', 'control-start']   # 조종 시작: 같은 조각의 둘 다
+    assert step(lease=False) == ['control-end']
+    assert step(run=True) == ['cue-mission']
+    assert step(run=False) == ['mission-done']
+    assert step(run=True) == ['cue-mission']
+    assert step(run=False, latch=True, cause='user_stop') == ['cue-stop', 'mission-stopped']
+    assert step(server=False) == ['server-lost']
+    assert step(server=True) == ['server-ok']
+    assert step(server=False) == ['server-lost'] and step(server=True) == ['server-ok']
+    assert step(battery=19.0) == ['battery-low']
+    assert step(battery=18.0) == []                                        # 한 번만
+    assert step(battery=9.0) == ['battery-critical']
+    assert step(battery=12.0) == [] and step(battery=9.5) == []
+    assert step(battery=30.0) == [] and step(battery=19.0) == ['battery-low']  # 문턱 + 5 % 위로 올라간 뒤 다시
+    r.close()
+
+
+def test_state_cues_are_silent_without_the_real_install_fields(tmp_path):
+    r, io, actor = rig(tmp_path, ['unlatched', 'mission-done', 'control-start'])
+    io.gate.set()
+    r.ready_said, r.periodic_at = True, r.now()
+    actor.state.update(latch=True, cause='startup', run=True)
+    r.feed(sound.CUE_TICK)
+    actor.state.update(latch=False, run=False)
+    r.feed(sound.CUE_TICK)
+    wait_for(lambda: not r._speaking())
+    assert io.played == []
+    r.close()

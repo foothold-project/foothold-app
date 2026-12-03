@@ -103,12 +103,13 @@ def test_bundle_is_loud_and_not_clipped():
 
 def test_stand_done_says_done_stand():
     r, io = run(['헤이 풋홀드', '일어서'], [{'transcript': '일어서', 'command': 'stand'}], StubActor('done'))
-    assert io.pcms == [real('wake'), real('done-stand')]
+    # 알아들음 (자세는 「알아들었습니다.」 만, 팀장 12/03 12:45) 뒤 한 일
+    assert io.pcms == [real('wake'), real('ack'), real('done-stand')]
 
 
 def test_run_active_refusal_says_run_active_once_not_mission_active():
     r, io = run(['헤이 풋홀드', '앞으로 가'], [{'transcript': '앞으로 가', 'command': 'forward'}], StubActor('run_active'))
-    assert io.pcms == [real('wake'), real('run_active')]
+    assert io.pcms == [real('wake'), real('ack-forward'), real('run_active')]
     assert real('mission-active') not in io.pcms
 
 
