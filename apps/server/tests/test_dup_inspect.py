@@ -174,3 +174,27 @@ def test_exactly_window_length_after_the_last_inspection_is_allowed(seeded):
     assert check(seeded, good, at=ended + timedelta(minutes=240)) is None
     hit = check(seeded, good, at=ended + timedelta(minutes=240) - timedelta(seconds=1))
     assert hit is not None and hit['retry_after_s'] == 1
+
+
+def test_duplicate_inside_busy_hour_names_it(demo, seeded):
+    """혼잡 시간 연결 (감사 23:14 51 줄): 중복 점검이 설정 「현장 혼잡 시간」 안이면 알림 글에 그 이름이 들어간다."""
+    client, sched, clock = demo
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        org = db.get(Organization, seeded['org'])
+        busy = {'day': 'sat', 'start': '15:00', 'end': '15:30', 'label': '오후 교대'}  # T0+3 분 = 토 15:03 KST
+        org.settings = {**(org.settings or {}), 'busy_hours': [busy]}
+        db.commit()
+    engine.dispose()
+    good = synthetic_assignment(seeded)
+    add_run(seeded, good, simulation=True, ended=T0 - timedelta(minutes=10))
+    slot_id = add_slot(seeded, good)
+    clock[0] = T0 + timedelta(minutes=3)
+    with agent_ws(client, seeded) as ws:
+        ws.send_json(hello())
+        agent = FakeAgent(ws)
+        assert run_ticks(client, sched, agent, 40, until=lambda: slot_row(seeded, slot_id)['state'] == 'STARTED')
+    assert event_rows(seeded, 'SCHEDULE_RUN_DUPLICATE') == []
+    [(severity, data, message)] = event_rows(seeded, 'SCHEDULE_RUN_DUPLICATE_BUSY')
+    assert severity == 'WARN' and data['busy_hour'] == '오후 교대' and data['dup_inspect_min'] == 240
+    assert '혼잡 시간(오후 교대)' in message and '중복 점검' in message

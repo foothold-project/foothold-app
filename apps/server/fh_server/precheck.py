@@ -1,14 +1,16 @@
 """실행 전 점검 SF-12 (02 F-MS-06 · 05 §6.5 POST /runs/precheck). 실기만, 시뮬은 생략 (ADR-003 §11).
 
-읽기 전용이다: DB 에 쓰지 않고 로봇에 아무것도 보내지 않는다. 판정 항목은 배터리 · 위치 확신도 ·
+읽기 전용이다: DB 에 쓰지 않고 로봇에 아무것도 보내지 않는다 (폰 「나중에」 건너뜀 기록 precheck_skip 만 사건 한 줄을 쓴다). 판정 항목은 배터리 · 위치 확신도 ·
 지도 판 · 장치 넷이다 (배정 · 조종권 · 정지 잠금 · 현장 승인은 run.start 의 기존 관문이 본다).
 """
 from uuid import UUID
 
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from apps.contracts import models as C
-from .models import Assignment, Floor, Organization, Robot, ScenarioVersion
+from .event_messages import render
+from .models import Assignment, Event, Floor, Organization, Robot, ScenarioVersion
 
 # 기준 값의 출처 (팀장 결정 대기, 11/29):
 # - 배터리: 조직 설정 OrgSettings.run_min_battery_pct (기본 30, 명세 02 F-MS-06 «기본 30 %, 조직 설정»).
@@ -78,7 +80,22 @@ def run_precheck(factory, org_id, assignment_id, state):
         return (judge(db, org_id, version, state, settings) if version else None, settings)
 
 
+class PrecheckSkip(BaseModel):
+    blocked: str = Field(min_length=1, max_length=40)  # 막힌 단계 이름 (폰 「출발 전 점검」 첫 막힘)
+
+
 def install(app, DB, Identity, fail):
+    @app.post('/api/v1/robots/{robot_id}/precheck/skip', status_code=204)
+    def precheck_skip(robot_id: UUID, body: PrecheckSkip, auth: Identity, db: DB):
+        """폰 출발 전 점검 「나중에」 (P7 · 06:18 승인): 막힌 단계를 건너뛴 사실을 사건으로 남긴다. 로봇 명령 없음."""
+        user = auth[0]
+        robot = db.scalar(select(Robot).where(Robot.org_id == user.org_id, Robot.id == robot_id,
+                                              Robot.archived_at.is_(None)))
+        if robot is None:
+            fail(404, 'NOT_FOUND', '로봇을 찾을 수 없습니다.')
+        db.add(render(db, Event(org_id=user.org_id, user_id=user.id, robot_id=robot.id, category='RUN',
+                                code='PRECHECK_SKIPPED', severity='WARN', data={'reason': body.blocked})))
+
     @app.post('/api/v1/runs/precheck', response_model=C.RunPrecheckResult)
     def precheck(body: C.RunPrecheckRequest, auth: Identity, db: DB):
         user = auth[0]

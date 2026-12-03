@@ -184,8 +184,13 @@ def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=No
             repeat = recent_inspection(db, org_id, row.robot_id, row.scenario_id, at)
             if repeat is not None:
                 # 중복 점검 기준 (u9_8 「알려 줍니다」): 확정된 칸은 건너뛰지 않고 시작하며 WARN 사건만 남긴다.
-                note(db, org_id, row, 'SCHEDULE_RUN_DUPLICATE', severity='WARN',
-                     **{k: repeat[k] for k in ('last_run_id', 'last_ended_at', 'dup_inspect_min')})
+                # 혼잡 시간 (설정 「현장 혼잡 시간」) 안이면 그 이름을 알림에 함께 적는다 (C6 연계 · 감사 23:14 51 줄).
+                busy = shift.busy(at, C.OrgSettings.from_stored(db.get(Organization, org_id).settings or {}).busy_hours)
+                extra = {k: repeat[k] for k in ('last_run_id', 'last_ended_at', 'dup_inspect_min')}
+                if busy:
+                    note(db, org_id, row, 'SCHEDULE_RUN_DUPLICATE_BUSY', severity='WARN', reason=busy, busy_hour=busy, **extra)
+                else:
+                    note(db, org_id, row, 'SCHEDULE_RUN_DUPLICATE', severity='WARN', **extra)
             row.run_state = 'STARTING'
             claimed.append(dict(slot_id=row.id, robot_id=str(row.robot_id), run_id=row.run_id,
                 user_id=row.confirmed_by, assignment_id=row.assignment_id, scenario_id=row.scenario_id,
