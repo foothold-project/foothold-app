@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RAIL_GROUPS, railBuckets, railGroup } from '../screens/u4/railgroup';
+import { RAIL_GROUPS, crewCount, railBuckets, railGroup, shiftBuckets } from '../screens/u4/railgroup';
 import type { Badge } from '../proto/u5';
 
 const b = (key: Badge['key']) => ({ key } as Badge);
@@ -45,5 +45,20 @@ describe('조 머리 누름 foldTap (팀장 12/03 18:33 「대기조 클릭해�
     expect(foldTap('rest', 'rest', both)).toBe('duty');
     expect(foldTap('duty', 'duty', both)).toBe('rest');
     expect(foldTap('rest', 'rest', (s) => s !== 'duty')).toBe('rest');
+  });
+});
+
+describe('조 머리 대수 (팀장 12/04 00:48 · Go2 X 1 · 지형 코스 시뮬 1 · 근무조 7 · 대기조 7)', () => {
+  it('8830 16 대: 타일 나눔은 8 · 8 그대로, 머리 대수는 실기 · 시험용 시뮬을 빼 7 · 7', () => {
+    type R = { name: string; g: 'ON_DUTY' | 'STANDBY'; demo: boolean; real: boolean };
+    const rows: R[] = [{ name: 'Go2 X', g: 'ON_DUTY', demo: false, real: true },
+      ...['K-09', 'K-11', 'K-12', 'K-13', 'K-14', 'K-15', 'K-16'].map((name) => ({ name, g: 'ON_DUTY' as const, demo: true, real: false })),
+      ...['K-02', 'K-03', 'K-04', 'K-05', 'K-06', 'K-07', 'K-08'].map((name) => ({ name, g: 'STANDBY' as const, demo: true, real: false })),
+      { name: 'K-10', g: 'STANDBY', demo: false, real: false }];
+    const sh = shiftBuckets(rows, () => 'idle', (x) => x.g, (x) => x.real);
+    expect([sh.duty.length, sh.rest.length]).toEqual([8, 8]);
+    expect(sh.duty[0].name).toBe('Go2 X');
+    expect(sh.rest.map((x) => x.name)).toContain('K-10');
+    expect([crewCount(sh.duty, (x) => !x.demo), crewCount(sh.rest, (x) => !x.demo)]).toEqual([7, 7]);
   });
 });

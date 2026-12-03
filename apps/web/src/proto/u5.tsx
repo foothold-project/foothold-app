@@ -34,7 +34,7 @@ import { useTheme } from '../theme';
 import { FRONT_DIST, REAR_DIST, REAR_LABEL, heatName, tiles as tileGl, type TileLook, type TilePad } from './tileview';
 import { SiteView, mapDots, routeLines, useRunRoutes, type RouteLine } from './u5map';
 import type { Route } from '../screens/u4/route';
-import { SHIFTS, SHIFT_HEAD, foldPeek, foldShift, railGroup, shiftBuckets, type Shift } from '../screens/u4/railgroup';
+import { SHIFTS, SHIFT_HEAD, crewCount, foldPeek, foldShift, railGroup, shiftBuckets, type Shift } from '../screens/u4/railgroup';
 import { DemoIncidents, incidentLink, incidentText } from '../demoIncidents';
 import './u5.css';
 
@@ -912,7 +912,7 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   const block = (group: TileFacts[], shift: 'duty' | 'rest' | 'both', out: boolean) => {
     const g = small ? { cols: SMALL_COLS, rows: 2, units: undefined, span: undefined } : largeGrid;
     const firstRowFlag = group.slice(0, g.cols).some((f) => f.flag);
-    return <><div className="identity" data-first-row-flag={firstRowFlag || undefined}><h2>{shift === 'both' ? '근무조 · 대기조' : shift === 'duty' ? '근무조' : '대기조'}</h2><span>{group.length}{' 대'}</span></div>
+    return <><div className="identity" data-first-row-flag={firstRowFlag || undefined}><h2>{shift === 'both' ? '근무조 · 대기조' : shift === 'duty' ? '근무조' : '대기조'}</h2><span>{crewCount(group, (f) => !f.demo)}{' 대'}</span></div>
       <div className={`wall${split && !small ? ' split' : ''}${small ? ' small' : ''}`} data-split={split && !small ? group.length : undefined}
         style={{ gridTemplateColumns: `repeat(${g.units ?? g.cols},${small ? 'minmax(0,1fr)' : '1fr'})`, gridTemplateRows: `repeat(${g.rows},${small ? 'minmax(0,1fr)' : '1fr'})` }}
         aria-label={out ? undefined : '로봇 타일'} data-count={group.length} data-all={all.length}>

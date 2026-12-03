@@ -46,6 +46,9 @@ export function shiftBuckets<T>(rows: readonly T[], g: (x: T) => RailGroup, grou
   out.run = rows.filter((x) => g(x) === 'run');   // 임무 중은 배열 우선순위 그대로
   return out;
 }
+/** 조 머리의 대수 (팀장 12/04 00:48 「Go2X 1대 · 지형 코스 시뮬 1대 · 근무조 7 · 대기조 7」): 실기와 시험용 시뮬 (데모 아닌 시뮬, 지형 코스 K-10) 은
+ *  조에 들지 않으므로 대수에서 뺀다. 타일 자리 · 쪽 나눔 (shiftBuckets) 은 그대로, 머리 숫자만 */
+export const crewCount = <T,>(rows: readonly T[], outside: (x: T) => boolean): number => rows.filter((x) => !outside(x)).length;
 /** 조 머리 누름(팀장 12/03 18:33 「대기조 클릭해서 펼쳐지고 다시 누르면 근무조 나오고」): 접힌 조 = 그 조를 펼침 · 이미 펼친 조 = 접고 다른 조(근무조 ↔ 대기조)를 펼침. 다른 조에 로봇이 없으면 그대로 */
 export function foldTap(fold: Shift, k: Shift, has: (s: Shift) => boolean): Shift {
   if (fold !== k) return k;
