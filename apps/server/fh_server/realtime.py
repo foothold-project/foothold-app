@@ -1759,8 +1759,10 @@ class Realtime:
 
     def deliver_voice_reply(self, rid, agent, cue):
         # A short reply is dispensable and must not fill a control connection's queue.
+        # Output 'body' too: the agent sends voice.reply in body mode only when the body speaker could not
+        # play it (audiohub 3104, 팀장 12/04 01:20 · R105 본체 · 앱 둘 다), so the app speaks it instead.
         at = self.clock()
-        if agent.voice_reply_output != 'app' or at - agent.voice_reply_at < .15:
+        if at - agent.voice_reply_at < .15:
             return
         agent.voice_reply_at = at
         body = C.ScreenVoiceReply(robot=rid, cue=cue).model_dump(mode='json')
