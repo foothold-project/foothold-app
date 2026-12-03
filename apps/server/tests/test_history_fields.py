@@ -121,7 +121,7 @@ def test_field_tool_runs_the_db_scenario_and_undoes_the_whole_batch(field, monke
     monkeypatch.setenv('FH_PG_BIN', str(Path(pgserver.__file__).parent / 'pginstall' / 'bin'))
     owner = create_engine(s['seeded']['urls']['migrate'])
     record = T.backup(owner, tmp_path)
-    assert record['tables'] > 10 and Path(record['path']).name.startswith('backup-')
+    assert record['tables'] > 10 and record['read_back'] and Path(record['path']).name.startswith('backup-')
     assert T.backup(owner, tmp_path)['path'] != record['path']  # never an older file
     files = s['client'].app.state.realtime.settings.files_root
     manifest = tmp_path / 'manifest.jsonl'
@@ -140,3 +140,155 @@ def test_field_tool_runs_the_db_scenario_and_undoes_the_whole_batch(field, monke
         assert not db.scalars(select(Event).where(Event.run_id == UUID(result['run_id']))).all()
         assert not db.scalars(select(ScheduleSlot).where(ScheduleSlot.memo == '모의 예행 · field-test')).all()
         assert not db.scalars(select(Assignment).where(Assignment.memo == '모의 예행 · field-test')).all()
+
+
+def s30_batch(field, monkeypatch, starts):
+    """Frame runs of the fixture robot at `starts` (days before today), each a measured CANCELED battery run."""
+    from apps.server.fh_server.models import Scenario
+    from apps.server.tools import s30_field_history as T
+    s, _ = field
+    org, rid = s['seeded']['org'], s['seeded']['robots']['mine']
+    with s['factory']() as db:
+        name = db.get(Scenario, UUID(s['started']['scenario_id'])).name
+    monkeypatch.setattr(T, 'SCENARIOS', {'tunnel-a': (name, name)})
+    runs = []
+    for back in starts:
+        start = (now() - timedelta(days=back)).replace(microsecond=0)
+        runs.append(dict(id=f'{start.date()}:tunnel-a:DAY:patrol', day=str(start.date()), map='tunnel-a', crew='DAY',
+                         robot='K-T', kind='patrol', drill='battery', start=start.isoformat(),
+                         end=(start + timedelta(minutes=29)).isoformat(), scenario='순찰', busy_label=None, waypoints=[]))
+    frame = dict(seed=1, busy=[], handovers=[], roster={'DAY': {'tunnel-a': 'K-T'}}, runs=runs)
+    with s['factory']() as db:
+        specs = T.specs_for(s['factory'], db, org, frame, {'K-T': rid}, 'field-test', (20, 2.), keys={'tunnel-a'})
+    T._OWNERS['K-T'] = UUID(specs[0]['owner'])
+    eps = []
+    for spec in specs:
+        ep = episode(waypoints=[dict(idx=0, t=10., pose=[.1, .1, 0.])],
+                     end=dict(status='CANCELED', t=40., step=1, fail_code='OPERATOR_RETURN', cut='battery', cut_t=20.,
+                              first_unfinished=1, done=2))
+        spec['after'] = T.after_slot(spec, ep)
+        eps.append(ep)
+    from sqlalchemy.orm import sessionmaker
+    owner = create_engine(s['seeded']['urls']['migrate'])
+    s['undo'] = sessionmaker(owner)
+    return T, s, org, specs, eps, s['client'].app.state.realtime.settings.files_root
+
+
+def held(s, run_id):
+    from apps.server.fh_server.models import Assignment, ScheduleSlot
+    with s['factory']() as db:
+        return (db.get(Run, UUID(run_id)) is not None,
+                len(db.scalars(select(ScheduleSlot).where(ScheduleSlot.memo == '모의 예행 · field-test')).all()),
+                len(db.scalars(select(Assignment).where(Assignment.memo == '모의 예행 · field-test')).all()))
+
+
+def test_reapply_refusal_undoes_only_this_attempt(field, monkeypatch, tmp_path):
+    """Codex 반려 2 차 (2): a re-apply that meets an EXISTS run then a BUSY robot must not delete the earlier run."""
+    T, s, org, specs, eps, files = s30_batch(field, monkeypatch, [3, 2])
+    manifest = tmp_path / 'manifest.jsonl'
+    [first] = T.write(s['factory'], org, files, 'field-test', specs[:1], eps[:1], None, manifest, undo=s['undo'])
+    assert first['status'] == 'WRITTEN' and held(s, first['run_id']) == (True, 2, 1)
+    real = H.write_run
+    monkeypatch.setattr(H, 'write_run', lambda *a, **kw: {'status': 'BUSY', 'run_id': 'x'})
+    with pytest.raises(T.B.BatchError, match='this attempt was undone'):
+        T.write(s['factory'], org, files, 'field-test', specs, eps, None, manifest, undo=s['undo'])
+    monkeypatch.setattr(H, 'write_run', real)
+    assert held(s, first['run_id']) == (True, 2, 1)  # the earlier attempt's run, slots and assignment stay
+    assert T.verify(s['factory'], org, manifest)['runs'] == {'CANCELED': 1}
+    # the next attempt writes the second run; the whole-batch rollback then removes both
+    results = T.write(s['factory'], org, files, 'field-test', specs, eps, None, manifest, undo=s['undo'])
+    assert [r['status'] for r in results] == ['EXISTS', 'WRITTEN']
+    assert T.verify(s['factory'], org, manifest)['runs'] == {'CANCELED': 2}
+    assert T.rollback(s['undo'], org, files, manifest)['runs'] == 2
+    assert held(s, first['run_id'])[0] is False and held(s, results[1]['run_id']) == (False, 0, 0)
+
+
+def test_exception_mid_attempt_leaves_nothing_of_it(field, monkeypatch, tmp_path):
+    """Codex 반려 2 차 (3): an exception after the first run committed undoes that run, its slots and assignment."""
+    T, s, org, specs, eps, files = s30_batch(field, monkeypatch, [3, 2])
+    manifest = tmp_path / 'manifest.jsonl'
+    real, calls = H.write_run, []
+
+    def flaky(*a, **kw):
+        calls.append(1)
+        if len(calls) == 2:
+            raise H.HistoryRefused('history requires an active or history-only simulation robot')
+        return real(*a, **kw)
+    monkeypatch.setattr(H, 'write_run', flaky)
+    with pytest.raises(H.HistoryRefused):
+        T.write(s['factory'], org, files, 'field-test', specs, eps, None, manifest, undo=s['undo'])
+    run_id = str(H.history_identity('field-test', UUID(specs[0]['robot']), T.stamp(specs[0]['start']))[1])
+    assert held(s, run_id) == (False, 0, 0)
+    assert T.verify(s['factory'], org, manifest)['listed'] == 0
+
+
+def test_rollback_checks_everything_before_deleting(field, monkeypatch, tmp_path):
+    """Codex 반려 2 차 (4): a bad file path or a manifest of another org/database stops rollback before any delete."""
+    import json
+    T, s, org, specs, eps, files = s30_batch(field, monkeypatch, [3])
+    manifest = tmp_path / 'manifest.jsonl'
+    [first] = T.write(s['factory'], org, files, 'field-test', specs, eps, None, manifest, undo=s['undo'])
+    lines = manifest.read_text().splitlines()
+    bad = tmp_path / 'bad.jsonl'
+    entry = json.loads(next(l for l in lines if '"PENDING"' in l))
+    bad.write_text('\n'.join([lines[0], json.dumps(dict(entry, files=['../../outside.json']))]) + '\n')
+    with pytest.raises(T.B.BatchError, match='outside'):
+        T.rollback(s['factory'], org, files, bad)
+    other = tmp_path / 'other.jsonl'
+    head = json.loads(lines[0])
+    other.write_text('\n'.join([json.dumps(dict(header=dict(head['header'], org=str(uuid4())))), *lines[1:]]) + '\n')
+    with pytest.raises(T.B.BatchError, match='belongs to'):
+        T.rollback(s['factory'], org, files, other)
+    with pytest.raises(T.B.BatchError, match='belongs to'):
+        T.write(s['factory'], uuid4(), files, 'field-test', specs, eps, None, manifest, undo=s['undo'])
+    assert held(s, first['run_id']) == (True, 2, 1)
+
+
+def test_cache_key_follows_shift_deadline_and_sim_source(monkeypatch, tmp_path):
+    """Codex 반려 2 차 (4): the shift deadline and the robot model / policy files under FH_SIM_SRC change the key."""
+    from apps.server.tools import s30_field_history as T
+    sim = tmp_path / 'sim'
+    (sim / 'assets' / 'unitree_go2').mkdir(parents=True)
+    (sim / 'assets' / 'unitree_go2' / 'go2.xml').write_text('<mujoco/>')
+    (sim / 'policy.onnx').write_bytes(b'a')
+    monkeypatch.setenv('FH_SIM_SRC', str(sim))
+    monkeypatch.delenv('FH_SIM_POLICY_DIR', raising=False)
+    spec = dict(frame_run='r', robot='x', start='2026-12-01T18:35:00+09:00', seed=1, spawn=[0, 0, 0], battery_start=60.,
+                waits={1: 60}, faults={}, start_from=0, return_to=[0, 0], scenario={}, drill=None, floor_z=0.,
+                hold=dict(idx=1, change_at='2026-12-01T19:00:00+09:00', incoming='NIGHT'), plan={})
+    key = lambda: T.cache_key(dict(digest='f'), 'o', {}, [spec], (20, 2.), [])
+    base = key()
+    spec['hold'] = dict(spec['hold'], change_at='2026-12-01T18:36:00+09:00')
+    assert key() != base
+    moved = key()
+    (sim / 'assets' / 'unitree_go2' / 'go2.xml').write_text('<mujoco model="b"/>')
+    assert key() != moved
+    moved = key()
+    (sim / 'policy.onnx').write_bytes(b'b')
+    assert key() != moved
+
+
+def test_mission_steps_run_through_the_executor_step_runner_on_sim_time():
+    """Codex 반려 2 차 (1): the approved scenario's mission steps are executed (executor StepRunner on the sim
+    clock): battery log samples the measured charge, gas uses the executor's virtual source with the fixed step
+    index, the owner's confirmation lands after CONFIRM_S."""
+    from apps.server.tools import s30_field_history as T
+    state = dict(sim_t=100., battery_soc=70.)
+    spec = dict(robot='r', run_id='00000000-0000-4000-8000-0000000000aa')
+
+    def run(step, k=0):
+        runner, alerts = T.step_runner(spec, 3, k, step, lambda: state)
+        began = state['sim_t']
+        while not (runner.tick(), runner.done)[1]:
+            state['sim_t'] = round(state['sim_t'] + .1, 3)
+            state['battery_soc'] -= .001
+        return runner.results[k], state['sim_t'] - began, alerts
+    result, took, _ = run(dict(action='SENSOR_LOG', params=dict(device='battery', seconds=30)))
+    assert result['status'] == 'SUCCEEDED' and 29.9 <= took <= 30.2 and result['step_idx'] == 0
+    assert result['sensor_log'][0]['soc'] <= 70 and result['sensor_log'][-1]['soc'] < result['sensor_log'][0]['soc']
+    result, took, _ = run(dict(action='OPERATOR_CONFIRM', params=dict(prompt='확인')), k=2)
+    assert result['status'] == 'SUCCEEDED' and result['step_idx'] == 2 and T.CONFIRM_S <= took < T.CONFIRM_S + 1
+    result, took, _ = run(dict(action='GAS_MEASURE', params=dict(spot='normal', seconds=60, alert_rate=0.)), k=1)
+    assert result['status'] == 'SUCCEEDED' and result['gas']['window_s'] == 60 and 59 <= took <= 61
+    result, took, _ = run(dict(action='WAIT', params=dict(seconds=5)))
+    assert result['status'] == 'SUCCEEDED' and 4.9 <= took <= 5.2

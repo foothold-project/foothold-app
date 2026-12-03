@@ -410,7 +410,7 @@ def persist(db, org_id, batch, spec, episode, run_id):
         db.add(MissionVersion(id=ids('mission-version'), mission_id=mid, number=1, name=name,
                              required_devices=[], steps=spec['mission']['steps'], **common))
         waypoints = [C.ScenarioWaypoint(floor_id=plan['floor_id'], map_version_id=plan['map_version_id'],
-            **{key: value for key, value in point.items() if key not in ('idx', 'mission_name')})
+            **{key: value for key, value in point.items() if key not in ('idx', 'mission_name', 'mission_steps')})
             for point in plan['waypoints']]
         coordinates = [spec['spawn'][:2], *[(wp.x, wp.y) for wp in waypoints]]
         snapshot = ScenarioVersion(id=ids('scenario-version'), scenario_id=sid, number=1, name=plan['name'],

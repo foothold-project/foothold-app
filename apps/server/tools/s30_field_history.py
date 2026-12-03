@@ -19,8 +19,11 @@ What happens in each run is measured in MuJoCo lockstep and written through the 
 Schedule slots keep the frame's start and end.
 
   --measure-only   measure and summarize, no database write
-  default          fresh pg_dump of the target database (checked: name, time, table data), then write
+  --backup-only    only the checked fresh pg_dump (take it before any migration: that file is the restore point)
+  default          fresh pg_dump of the target database (checked: name, tables, every data block read back), then
+                   write; a refusal or an error undoes this attempt only (earlier attempts' runs stay)
   --rollback       remove every row and file the batch wrote (manifest), in one transaction
+  --verify         count what the batch holds, by the manifest's own run, slot and assignment ids and the org
 """
 import argparse
 import base64
@@ -57,6 +60,10 @@ SCENARIOS = {'factory-yard': ('F-A ', 'F-D '), 'factory-inside': ('H-A ', 'H-D '
              'overseas-pipes': ('L-A ', 'L-C ')}
 LEFT_OUT = {'arena': '팀장 12/02 12:42: 장애물 경기장은 임무 배정 공간이 아니다'}
 RESPONSE_S = 30.           # operator's handover after SIM_JOINT_HOT (s)
+CONFIRM_S = 10.            # the owner's answer to an OPERATOR_CONFIRM request in the rehearsal (s, approved)
+# Steps measured here through the executor's own StepRunner on sim time. The rest stand where they are and are
+# finished by the writer (PHOTO render at the measured pose, lidar log, gait switch): listed as 'pending'.
+RUNNER_STEPS = {('WAIT', None), ('GAS_MEASURE', None), ('SENSOR_LOG', 'battery'), ('OPERATOR_CONFIRM', None)}
 HANDOVER_START_S = 5.      # the reserve's start after the return began (sim_low_battery claim · scheduler begin)
 SWAP_MIN, COOL_MIN = 30, 60
 NS = uuid5(H.NS, 's30-field')
@@ -133,6 +140,7 @@ def specs_for(factory, db, org_id, frame, ids, batch, thresholds, *, keys, days=
         spec = dict(suffix=':' + run['id'].split(':', 1)[1], day=run['day'], robot=str(robot.id), name=run['robot'],
             owner=str(owner.id), operator=owner.display_name, crew=run['crew'], map=run['map'], start=run['start'],
             end=run['end'], busy_label=run['busy_label'], drill=run['drill'], kind=run['kind'], frame_run=run['id'],
+            run_id=str(H.history_identity(batch, robot.id, start)[1]),
             seed=rng.randrange(2**31), spawn=(*points[0], heading(points[0], points[1])), world=F.world_of(run['map']),
             battery_start=round(rng.uniform(55., 97.), 2), condition=None, plan=plan, mission=None,
             scenario=dict(id=str(scenario.id), version=scenario.latest_version, name=scenario.name),
@@ -240,10 +248,10 @@ def measure(spec, grid, thresholds):
             if st['sim_t'] - began > limit:
                 return 'NAV_TIMEOUT'
 
-    def stand(seconds):
+    def stand(seconds=None, *, until_done=None):
         nonlocal st
-        until = st['sim_t'] + seconds
-        while st['sim_t'] < until - 1e-9:
+        until = None if seconds is None else st['sim_t'] + seconds
+        while (st['sim_t'] < until - 1e-9) if until is not None else not until_done():
             st = sim.step([0., 0., 0.], int(50 / S.CONTROL_HZ))
             keep(st)
             if st['fallen']:
@@ -252,6 +260,29 @@ def measure(spec, grid, thresholds):
             if cut:
                 return cut
         return None
+
+    def mission(idx, steps):
+        """The waypoint's fixed mission steps, standing in MuJoCo: (outcome, [step records])."""
+        records = []
+        for k, step in enumerate(steps):
+            key = (step['action'], step['params'].get('device'))
+            began = st['sim_t']
+            if key not in RUNNER_STEPS:
+                seconds = step['params'].get('seconds', 0) if step['action'] == 'SENSOR_LOG' else 0
+                outcome = stand(seconds) if seconds else None
+                records.append(dict(step_idx=k, action=step['action'], t=began, until=st['sim_t'], pending=True,
+                                    pose=[st['x'], st['y'], st['yaw']], z=st['z']))
+            else:
+                runner, alerts_at = step_runner(spec, idx, k, step, lambda: st)
+                outcome = stand(until_done=lambda: (runner.tick(), runner.done)[1])
+                result = runner.results[k] if len(runner.results) > k else None
+                records.append(dict(step_idx=k, action=step['action'], t=began, until=st['sim_t'],
+                                    result=result, gas_alerts=alerts_at))
+                if result and result['status'] == 'FAILED':
+                    return 'STEP_FAILED', records
+            if outcome:
+                return outcome, records
+        return None, records
 
     keep(st)
     end, cut = None, None
@@ -264,7 +295,8 @@ def measure(spec, grid, thresholds):
             if outcome:
                 end = dict(status='FAILED', t=st['sim_t'], step=idx, fail_code=outcome)
                 break
-            arrivals.append(dict(idx=idx, t=st['sim_t'], pose=[st['x'], st['y'], st['yaw']]))
+            arrival = dict(idx=idx, t=st['sim_t'], pose=[st['x'], st['y'], st['yaw']])
+            arrivals.append(arrival)
             if idx in spec['faults']:
                 kind, value = spec['faults'][idx]
                 st = sim.fault(kind, value)
@@ -281,9 +313,22 @@ def measure(spec, grid, thresholds):
                 if outcome or (hold and hold['idx'] == idx):
                     cut = outcome or 'shift'
                     break
+            outcome, arrival['steps'] = mission(idx, plan['waypoints'][idx].get('mission_steps', []))
+            if outcome in ('battery', 'heat', 'shift'):
+                cut = outcome
+                break
+            if outcome == 'STEP_FAILED':  # executor: the waypoint is recorded with the failed step, the run fails
+                arrival['done_t'] = st['sim_t']
+                end = dict(status='FAILED', t=st['sim_t'], step=idx, fail_code='ACTION_FAILED')
+                break
+            if outcome:
+                end = dict(status='FAILED', t=st['sim_t'], step=idx, fail_code=outcome)
+                break
+            arrival['done_t'] = st['sim_t']
         if cut:
             cut_t, pose, cut_z = st['sim_t'], [st['x'], st['y'], st['yaw']], st['z']
-            first_unfinished = spec['start_from'] + len(arrivals)
+            # a waypoint whose steps did not finish is not done: the receiving robot does it again
+            first_unfinished = spec['start_from'] + sum(1 for a in arrivals if 'done_t' in a)
             outcome = walk(tuple(spec['return_to']), watching=False)
             if outcome:
                 end = dict(status='FAILED', t=st['sim_t'], step=min(first_unfinished, len(goals) - 1), fail_code=outcome)
@@ -298,7 +343,8 @@ def measure(spec, grid, thresholds):
             keep(st)
     finally:
         sim.close()
-    end['done'] = len(goals) if end['status'] == 'CANCELED' else spec['start_from'] + len(arrivals)
+    end['done'] = len(goals) if end['status'] == 'CANCELED' else spec['start_from'] + sum(1 for a in arrivals
+                                                                                          if 'done_t' in a)
     return dict(source=H.SOURCE, map=world, seed=spec['seed'], battery_start=spec['battery_start'],
         battery_end=st['battery_soc'], waypoints=arrivals, alerts=alerts, end=end, waits=waited, faults=faults,
         start_from=spec['start_from'], frames=dict(rate_hz=S.FRAME_HZ, items=frames),
@@ -307,6 +353,35 @@ def measure(spec, grid, thresholds):
                        busy_windows=spec['busy_windows'], condition=None, source_map=spec['source_map'],
                        scenario=spec['scenario'], **{k: spec[k] for k in ('event', 'congestion', 'hold', 'handover')
                                                      if k in spec}))
+
+
+def step_runner(spec, idx, k, step, state):
+    """The executor's StepRunner for one fixed step, on sim time: WAIT, GAS_MEASURE (the same virtual source,
+    seeded by run, waypoint and step), SENSOR_LOG battery (the measured charge), OPERATOR_CONFIRM (the owner
+    approves after CONFIRM_S)."""
+    from concurrent.futures import Future
+    from foothold_agent.executor.steps import ExecutionSupport, StepRunner
+    clock = lambda: state()['sim_t']
+    asked = {}
+
+    def poll(_run, confirmation):
+        future = Future()
+        future.set_result(True if clock() >= asked[confirmation] + CONFIRM_S else None)
+        return future
+
+    def request(step_idx, _prompt):
+        confirmation = str(uuid5(NS, f"confirm:{spec['run_id']}:{idx}:{k}"))
+        asked[confirmation] = clock()
+        return confirmation
+    support = ExecutionSupport(now=clock, battery_sample=lambda: state()['battery_soc'], operator_poll=poll,
+                               gas_virtual=True)
+    alerts = []
+    # Earlier steps stand as already done, so the runner's step index (gas seed, confirmation step) is the fixed one.
+    runner = StepRunner(support, org=None, robot=spec['robot'], run=spec['run_id'], waypoint=idx, steps=[step] * (k + 1),
+                        now=clock, operator_request=request,
+                        gas_alert=lambda i, data: alerts.append(dict(data, t=clock(), step_idx=i)))
+    runner.results = [None] * k
+    return runner, alerts
 
 
 def trimmed(episode):
@@ -362,7 +437,7 @@ def continuations(frame, ids, specs, episodes, batch):
         spec['handover'] = handover
         busy[rid].append((begin, begin + estimate))
         pose = end['cut_pose']
-        out.append(dict(spec, suffix=spec['suffix'] + ':handover', robot=rid, name=b, start=begin.isoformat(),
+        out.append(dict(spec, suffix=spec['suffix'] + ':handover', robot=rid, name=b, start=begin.isoformat(), run_id=str(b_run),
             end=(begin + estimate).isoformat(), crew=crew, kind='handover', drill='handover', spawn=tuple(pose),
             seed=random.Random(f"{frame['seed']}:{spec['frame_run']}:handover").randrange(2**31),
             battery_start=round(random.Random(f"{spec['frame_run']}:b").uniform(55., 97.), 2),
@@ -455,7 +530,9 @@ def outline(specs, episodes):
 # --- database: fresh backup, write with a manifest, whole-batch rollback -------------------------------------
 
 def backup(engine, out):
-    """A new pg_dump of the target database every apply (never an older file), checked before any write."""
+    """A new pg_dump of the target database every apply (never an older file), checked before any write:
+    the archive header names the database, the main tables have data, and every data block is read back
+    (pg_restore into /dev/null fails on a damaged block; --list alone only reads the table of contents)."""
     with engine.connect() as conn:
         name = conn.execute(text('SELECT current_database()')).scalar_one()
     taken = datetime.now(H.ZONE)
@@ -466,33 +543,61 @@ def backup(engine, out):
         env['PGPASSWORD'] = password
     from psycopg.conninfo import make_conninfo
     tools = Path(os.environ.get('FH_PG_BIN', ''))
+    tool = lambda name: str(tools / name) if tools.parts else name
     fd = os.open(dump, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     with os.fdopen(fd, 'wb') as stream:
-        subprocess.run([str(tools / 'pg_dump') if tools.parts else 'pg_dump', '--format=custom', '--no-password',
+        subprocess.run([tool('pg_dump'), '--format=custom', '--no-password',
                         '--dbname', make_conninfo(**opts)], env=env, stdout=stream, stderr=subprocess.DEVNULL, check=True)
         stream.flush()
         os.fsync(stream.fileno())
-    listing = subprocess.run([str(tools / 'pg_restore') if tools.parts else 'pg_restore', '--list', str(dump)],
-                             capture_output=True, text=True, check=True).stdout
+    listing = subprocess.run([tool('pg_restore'), '--list', str(dump)], capture_output=True, text=True, check=True).stdout
     header = {line.split(':', 1)[0].strip(';').strip(): line.split(':', 1)[1].strip()
               for line in listing.splitlines() if line.startswith(';') and ':' in line}
     data = {line.split()[-2] for line in listing.splitlines() if ' TABLE DATA ' in line}
     created = header.get('Archive created at', '')
     if header.get('dbname') != name or not {'runs', 'events', 'schedule_slots', 'scenarios'} <= data:
         raise B.BatchError('the new dump is not a full dump of the target database')
+    read = subprocess.run([tool('pg_restore'), '--data-only', '--file', os.devnull, str(dump)], capture_output=True)
+    if read.returncode != 0:
+        raise B.BatchError('the new dump cannot be read back in full')
     with dump.open('rb') as stream:
         digest = hashlib.file_digest(stream, 'sha256').hexdigest()
     record = dict(path=str(dump), database=name, taken=taken.isoformat(), archive_created=created,
-                  bytes=dump.stat().st_size, sha256=digest, tables=len(data))
+                  bytes=dump.stat().st_size, sha256=digest, tables=len(data), read_back=True)
     B.replace_json(out / 'backup.json', record)
     return record
 
+
+# The manifest (jsonl): one header line naming the database, org and batch; then per attempt a PENDING line
+# before each run is written (so a crash still lists it) and a RESULT line after. EXISTS runs of earlier attempts
+# are never listed again, so undoing an attempt can only remove what that attempt wrote.
 
 def manifest_add(path, entry):
     with path.open('a') as stream:
         stream.write(json.dumps(entry, default=str) + '\n')
         stream.flush()
         os.fsync(stream.fileno())
+
+
+def manifest_lines(path):
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.is_file() else []
+
+
+def target(factory, org_id, batch):
+    with factory() as db:
+        name = db.execute(text('SELECT current_database()')).scalar_one()
+    return dict(database=name, org=str(org_id), batch=batch)
+
+
+def manifest_open(path, factory, org_id, batch, attempt, backup_record):
+    """Header on a new manifest, else the header must name this database, org and batch."""
+    lines, here = manifest_lines(path), target(factory, org_id, batch)
+    if not lines:
+        manifest_add(path, dict(header=here))
+    elif lines[0].get('header') != here:
+        raise B.BatchError(f'the manifest belongs to {lines[0].get("header")}, not {here}')
+    manifest_add(path, dict(attempt=attempt, backup=backup_record and {k: backup_record[k] for k in
+                                                                       ('path', 'sha256', 'taken')}))
 
 
 def manifest_entry(org_id, batch, spec, run_id, files):
@@ -502,10 +607,35 @@ def manifest_entry(org_id, batch, spec, run_id, files):
                 slots=[str(ids('slot')), str(ids('after-slot'))], assignment=str(ids('assignment')), files=files)
 
 
-def rollback(factory, org_id, files_root, manifest):
-    """Remove everything the manifest lists, in one transaction; files after the commit."""
-    entries = [json.loads(line) for line in manifest.read_text().splitlines() if line.strip()]
+def owned(lines, attempt=None):
+    """Entries this batch wrote (or may have written: PENDING without a result after a crash), not yet undone.
+    attempt: only that attempt's."""
+    results = {(l['attempt'], l['run_id']): l['result'] for l in lines if 'result' in l}
+    undone = {l['undone'] for l in lines if 'undone' in l}
+    return [l for l in lines if l.get('state') == 'PENDING' and l['attempt'] not in undone
+            and (attempt is None or l['attempt'] == attempt)
+            and results.get((l['attempt'], l['run_id']), 'WRITTEN') == 'WRITTEN']
+
+
+def rollback(factory, org_id, files_root, manifest, attempt=None):
+    """Remove what the manifest lists (one attempt, or the whole batch), in one transaction; files after the commit.
+    Everything is checked before anything is deleted: the header names this database and org, every listed run has
+    this batch's provenance, every listed file is inside the history directory."""
+    lines = manifest_lines(manifest)
+    if not lines or 'header' not in lines[0]:
+        raise B.BatchError('the manifest has no database header; rollback stopped')
+    head = lines[0]['header']
+    if target(factory, org_id, head['batch']) != head:
+        raise B.BatchError(f'the manifest belongs to {head}; rollback stopped')
+    entries = owned(lines, attempt)
     root = (Path(files_root) / H.HISTORY_DIR).resolve()
+    paths = []
+    for e in entries:
+        for relative in e['files']:
+            path = (root.parent / relative).resolve()
+            if path.parent.parent != root:
+                raise B.BatchError('a listed file is outside the history directory; rollback stopped')
+            paths.append(path)
     with factory.begin() as db:
         runs = [UUID(e['run_id']) for e in entries]
         for e in entries:
@@ -526,58 +656,101 @@ def rollback(factory, org_id, files_root, manifest):
         db.execute(delete(Assignment).where(Assignment.org_id == org_id,
                                             Assignment.id.in_([UUID(e['assignment']) for e in entries])))
     removed = 0
-    for e in entries:
-        for relative in e['files']:
-            path = (root.parent / relative).resolve()
-            if path.parent.parent != root:
-                raise B.BatchError('a listed file is outside the history directory')
-            if path.exists():
-                path.unlink()
-                removed += 1
+    for path in paths:
+        if path.exists():
+            path.unlink()
+            removed += 1
+    for undone in ([attempt] if attempt else sorted({e['attempt'] for e in entries})):
+        manifest_add(manifest, dict(undone=undone))
     return dict(runs=len(entries), files=removed)
 
 
-def write(factory, org_id, files_root, batch, specs, episodes, videos, manifest):
-    """Write every run (sim_history.write_run, one transaction each) and list it in the manifest first."""
+def verify(factory, org_id, manifest):
+    """What the batch actually holds in the database, counted by the manifest's own run, slot and assignment ids
+    and the org (never by device or date: other batches and past runs of the same device are not counted)."""
+    entries = owned(manifest_lines(manifest))
+    runs = [UUID(e['run_id']) for e in entries]
+    slots = [UUID(s) for e in entries for s in e['slots']]
+    with factory() as db:
+        count = lambda sql, **kw: {str(k): v for k, v in db.execute(text(sql), dict(org=org_id, **kw)).all()}
+        return dict(
+            listed=len(entries),
+            runs=count('SELECT status, count(*) FROM runs WHERE org_id = :org AND id = ANY(:r) GROUP BY 1', r=runs),
+            steps=count("SELECT coalesce(results->>'mode', status), count(*) FROM run_steps "
+                        'WHERE org_id = :org AND run_id = ANY(:r) GROUP BY 1', r=runs),
+            events=count('SELECT code, count(*) FROM events WHERE org_id = :org AND run_id = ANY(:r) GROUP BY 1', r=runs),
+            slots=count('SELECT kind, count(*) FROM schedule_slots WHERE org_id = :org AND id = ANY(:s) GROUP BY 1',
+                        s=slots),
+            assignments=db.execute(text('SELECT count(*) FROM assignments WHERE org_id = :org AND id = ANY(:a)'),
+                                   dict(org=org_id, a=[UUID(e['assignment']) for e in entries])).scalar_one())
+
+
+def write(factory, org_id, files_root, batch, specs, episodes, videos, manifest, *, backup_record=None, undo=None):
+    """Write every run (sim_history.write_run, one transaction each). All or nothing for this attempt: a refusal
+    (BUSY · REJECTED) or any exception undoes every run this attempt wrote, and only those. undo: the session
+    factory that may delete (the owner role: the app role cannot delete notifications); default factory."""
+    undo = undo or factory
+    attempt = datetime.now(H.ZONE).isoformat()
+    manifest_open(manifest, factory, org_id, batch, attempt, backup_record)
     results = []
-    for spec, episode in zip(specs, episodes, strict=True):
-        rid, start = UUID(spec['robot']), stamp(spec['start'])
-        run_id = H.history_identity(batch, rid, start)[1]
-        keys = [f'{key}' for key in episode.get('clip_keys', [])]
-        files = [f"{H.HISTORY_DIR}/{rid}/{run_id}-{key}{ext}" for key in keys for ext in ('.json', '.mp4')]
-        manifest_add(manifest, manifest_entry(org_id, batch, spec, run_id, files))
-        extra = server_events(spec, episode, received=spec['kind'] == 'handover')
+    try:
+        for spec, episode in zip(specs, episodes, strict=True):
+            rid, start = UUID(spec['robot']), stamp(spec['start'])
+            run_id = H.history_identity(batch, rid, start)[1]
+            with factory() as db:
+                if db.get(Run, run_id) is not None:  # an earlier attempt's run: not this attempt's to undo
+                    results.append(dict(status='EXISTS', run_id=str(run_id)))
+                    continue
+            keys = [f'{key}' for key in episode.get('clip_keys', [])]
+            files = [f"{H.HISTORY_DIR}/{rid}/{run_id}-{key}{ext}" for key in keys for ext in ('.json', '.mp4')]
+            manifest_add(manifest, dict(manifest_entry(org_id, batch, spec, run_id, files), attempt=attempt,
+                                        state='PENDING'))
+            extra = server_events(spec, episode, received=spec['kind'] == 'handover')
 
-        def prepare(db, run_id, spec=spec, episode=episode):
-            D.persist(db, org_id, batch, spec, episode, run_id)
+            def prepare(db, run_id, spec=spec, episode=episode):
+                D.persist(db, org_id, batch, spec, episode, run_id)
 
-        def finish(db, run_id, spec=spec, extra=extra):
-            for item in extra:
-                ev = Event(org_id=org_id, robot_id=rid, run_id=run_id, category='RUN', code=item['code'],
-                           at=start + timedelta(seconds=item['t']), data=item['data'],
-                           user_id=UUID(spec['owner']) if item.get('user') else None)
-                db.add(Event(**{c: getattr(ev, c) for c in ('org_id', 'robot_id', 'run_id', 'category', 'code', 'at',
-                                                             'data', 'user_id')}, **plain(item['code']))
-                       if item.get('fixed') else render(db, ev))
-        result = H.write_run(factory, org_id, rid, spec['plan'], episode, start, batch=batch, files_root=files_root,
-                             user_id=UUID(spec['owner']), video_cache=videos, prepare=prepare, after=finish)
-        results.append(result)
-        if result['status'] not in ('WRITTEN', 'EXISTS'):
-            break
+            def finish(db, run_id, spec=spec, extra=extra, rid=rid, start=start):
+                for item in extra:
+                    ev = Event(org_id=org_id, robot_id=rid, run_id=run_id, category='RUN', code=item['code'],
+                               at=start + timedelta(seconds=item['t']), data=item['data'],
+                               user_id=UUID(spec['owner']) if item.get('user') else None)
+                    db.add(Event(**{c: getattr(ev, c) for c in ('org_id', 'robot_id', 'run_id', 'category', 'code',
+                                                                 'at', 'data', 'user_id')}, **plain(item['code']))
+                           if item.get('fixed') else render(db, ev))
+            result = H.write_run(factory, org_id, rid, spec['plan'], episode, start, batch=batch, files_root=files_root,
+                                 user_id=UUID(spec['owner']), video_cache=videos, prepare=prepare, after=finish)
+            manifest_add(manifest, dict(attempt=attempt, run_id=str(run_id), result=result['status']))
+            results.append(result)
+            if result['status'] not in ('WRITTEN', 'EXISTS'):
+                undone = rollback(undo, org_id, files_root, manifest, attempt)
+                raise B.BatchError(f'a run was refused, this attempt was undone ({undone}): {result}')
+    except B.BatchError:
+        raise
+    except BaseException:
+        rollback(undo, org_id, files_root, manifest, attempt)
+        raise
     return results
 
 
 def cache_key(frame, org_id, ids, specs, thresholds, worlds):
-    """Everything a measured episode depends on: a change in any of them measures again."""
+    """Everything a measured episode depends on: a change in any of them measures again (the lockstep code,
+    the MuJoCo robot model and meshes under FH_SIM_SRC, the policy files themselves, the world files, every
+    spec field measure() reads)."""
     import inspect
     files = [S.LOCKSTEP, S.LOCKSTEP.with_name('vitals.mjs')] + [world_file(w) for w in worlds]
     xml = [path.with_name(path.parent.name + '.xml') for path in files[2:]]
+    sim = Path(os.environ['FH_SIM_SRC']) if os.environ.get('FH_SIM_SRC') else None
+    robot = sorted((sim / 'assets' / 'unitree_go2').rglob('*')) if sim else []
+    policy_dir = os.environ.get('FH_SIM_POLICY_DIR') or (str(sim) if sim else None)
+    policy = sorted(p for p in Path(policy_dir).iterdir() if p.suffix in ('.onnx', '.json')) if policy_dir else []
+    digest = lambda paths: {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths if p.is_file()}
     return B.digest(dict(frame=frame['digest'], org=str(org_id), robots={k: str(v) for k, v in ids.items()},
-        thresholds=list(thresholds), policy=os.environ.get('FH_SIM_POLICY_DIR'),
-        start_map=os.environ.get('FH_SIM_START_MAP'), measure=inspect.getsource(measure),
-        code={str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in files + xml if p.is_file()},
-        specs=[{k: spec[k] for k in ('frame_run', 'robot', 'start', 'seed', 'spawn', 'battery_start', 'waits',
-                                     'faults', 'start_from', 'return_to', 'scenario')}
+        thresholds=list(thresholds), policy=policy_dir, policy_files=digest(policy), robot_model=digest(robot),
+        sim_src=str(sim), start_map=os.environ.get('FH_SIM_START_MAP'), measure=inspect.getsource(measure),
+        code=digest(files + xml),
+        specs=[{k: spec.get(k) for k in ('frame_run', 'robot', 'start', 'seed', 'spawn', 'battery_start', 'waits',
+                                         'faults', 'start_from', 'return_to', 'scenario', 'hold', 'drill', 'floor_z')}
                | dict(plan=spec['plan']) for spec in specs]))
 
 
@@ -605,17 +778,30 @@ def main(argv=None):
     parser.add_argument('--days', type=int, help='only the first N operating days of the frame')
     parser.add_argument('--measure-only', action='store_true')
     parser.add_argument('--rollback', action='store_true')
+    parser.add_argument('--verify', action='store_true')
+    parser.add_argument('--backup-only', action='store_true')
     parser.add_argument('--jobs', type=int, default=16, choices=range(1, 17))
     args = parser.parse_args(argv)
     args.out.mkdir(mode=0o700, parents=True, exist_ok=True)
     files = Path(os.environ['FH_FILES_ROOT'])
     engine = create_engine(os.environ['FH_DATABASE_URL'])
     factory = sessionmaker(engine, expire_on_commit=False)
+    # Deleting (rollback) needs the owner role when it is given (the app role cannot delete notifications).
+    owner = create_engine(os.environ['FH_MIGRATE_DATABASE_URL']) if os.environ.get('FH_MIGRATE_DATABASE_URL') else engine
+    undo = sessionmaker(owner, expire_on_commit=False)
     manifest = args.out / f'manifest-{args.batch}.jsonl'
     try:
         if args.rollback:
-            print('ROLLBACK', json.dumps(rollback(factory, args.org, files, manifest)), flush=True)
+            print('ROLLBACK', json.dumps(rollback(undo, args.org, files, manifest)), flush=True)
             manifest.rename(manifest.with_suffix('.rolled-back'))
+            return
+        if args.verify:
+            print('VERIFY', json.dumps(verify(factory, args.org, manifest), ensure_ascii=False), flush=True)
+            return
+        if args.backup_only:
+            record = backup(engine, args.out)
+            print('BACKUP', json.dumps({k: record[k] for k in ('path', 'database', 'taken', 'bytes', 'tables', 'sha256')}),
+                  flush=True)
             return
         frame = F.load(args.frame)
         if date.fromisoformat(frame['end_day']) >= H.now().astimezone(H.ZONE).date():
@@ -675,17 +861,16 @@ def main(argv=None):
             episode['videos'] = S.episode_videos(episode, args.out / 'videos', render=True)
             if (slot := after_slot(spec, episode)) is not None:
                 spec['after'] = slot
-        results = write(factory, args.org, files, args.batch, everything, episodes, args.out / 'videos', manifest)
-        refused = [r for r in results if r['status'] not in ('WRITTEN', 'EXISTS')]
-        if refused or len(results) != len(everything):
-            undone = rollback(factory, args.org, files, manifest)
-            manifest.rename(manifest.with_suffix('.rolled-back'))
-            raise B.BatchError(f'a run was refused, the whole batch was rolled back ({undone}): {refused[:3]}')
+        results = write(factory, args.org, files, args.batch, everything, episodes, args.out / 'videos', manifest,
+                        backup_record=record, undo=undo)
+        held = verify(factory, args.org, manifest)
         B.replace_json(args.out / 'summary.json', dict(frame=frame['digest'], batch=args.batch, total=total,
-            written=Counter(r['status'] for r in results), backup=record))
+            written=Counter(r['status'] for r in results), backup=record, verify=held))
         print('STORED', json.dumps(Counter(r['status'] for r in results)), flush=True)
+        print('VERIFY', json.dumps(held, ensure_ascii=False), flush=True)
     finally:
         engine.dispose()
+        owner.dispose()
 
 
 if __name__ == '__main__':

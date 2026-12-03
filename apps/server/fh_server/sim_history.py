@@ -34,6 +34,7 @@ JOINT_NAMES = [leg + part for leg in ('FR', 'FL', 'RR', 'RL') for part in ('_hip
 ZONE = ZoneInfo('Asia/Seoul')
 FAIL_TEXT = {'ROBOT_FALLEN': '시뮬에서 넘어짐', 'NAV_TIMEOUT': '이동 시간 초과', 'NO_PATH': '지도에 갈 길 없음'}
 FAIL_TEXT['SIM_REHEARSAL_STOP'] = '예행 중 작업 통로 정지 신호를 적용함'
+FAIL_TEXT['ACTION_FAILED'] = '임무 단계 실패'
 
 
 class HistoryRefused(ValueError):
@@ -75,7 +76,25 @@ def scenario_plan(factory, org_id, robot_id, scenario_id, version):
             row, plan = fixed_scenario(db, robot, scenario_id, version, reject, offline_static=True)
         except ReportRejected as exc:
             raise HistoryRefused('scenario not executable: ' + str(exc)) from None
-        return plan_data(row.name, scenario_id, version, plan)
+        data = plan_data(row.name, scenario_id, version, plan)
+        for goal, stored in zip(data['waypoints'], row.waypoints, strict=True):
+            goal['mission_steps'] = mission_steps(db, org_id, stored)
+        return data
+
+
+def mission_steps(db, org_id, waypoint):
+    """The fixed mission steps of a stored scenario waypoint, as fixed_scenario gives a scenario/2 executor
+    (the waypoint's wait_s replaces the WAIT seconds)."""
+    from .models import MissionVersion
+    mission = db.scalar(select(MissionVersion).where(MissionVersion.org_id == org_id,
+        MissionVersion.mission_id == UUID(waypoint['mission_id']), MissionVersion.number == waypoint['mission_version']))
+    if mission is None:
+        raise HistoryRefused('scenario not executable: fixed mission version is missing')
+    steps = [C.MissionStep.model_validate(step) for step in mission.steps]
+    if waypoint.get('wait_s') is not None:
+        steps = [C.MissionStep(action='WAIT', params={'seconds': C.WaitParams(seconds=waypoint['wait_s']).seconds})
+                 if step.action == 'WAIT' else step for step in steps]
+    return [step.model_dump(mode='json') for step in steps]
 
 
 def plan_data(name, scenario_id, version, plan):
@@ -244,7 +263,9 @@ def _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, inst
         done = arrival['idx'] + 1
         if arrival['idx'] in waits:  # standing still at the waypoint (congestion wait), recorded when it ends
             put(arrival['t'], update('AT_WAYPOINT', arrival['idx'], arrival['idx']))
-        recorded = waits.get(arrival['idx'], arrival['t'])
+        if 'steps' in arrival and 'done_t' not in arrival:
+            continue  # its mission steps did not finish (cut while they ran): skipped below, done again by the next robot
+        recorded = arrival.get('done_t', waits.get(arrival['idx'], arrival['t']))
         put(recorded, ev('RUN_WAYPOINT_RECORDED', 'INFO', {**data, 'results': {'mode': 'DISPLAY_ONLY'}}))
         put(recorded, update('MOVING' if done < total else 'AT_WAYPOINT', min(done, total - 1) if done < total else total - 1, done))
     for i, alert in enumerate(episode['alerts']):
