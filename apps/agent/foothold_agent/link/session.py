@@ -125,6 +125,7 @@ class Session:
         self.executor_zero_only = None
         # 사람 STOP 이 아닌 멈춤으로 PAUSED 된 임무 (run_id, 멈춘 때): 원인이 풀리면 스스로 RUNNING (팀장 12/04 02:42 · Codex 9차 2)
         self._auto_run = None
+        self.run_resume_gate = None   # 스스로 이어 가기 직전 실행기 (nav2 Owner) 의 준비 확인: True · False (기다림) · None (못 함)
         self.auto_run_owner = None   # 실기 임무 (USER 조종권 · setup.mission): 그 임무가 멈춤 · 이어 가기를 스스로 맡는지
         self.last_report = float("-inf")
         self.server_metrics = False  # 서버 ping 이 알린 연결에서만 AgentState.metrics
@@ -253,6 +254,12 @@ class Session:
                 and self.last_server is not None and self.last_server > since   # 멈춘 뒤 서버 틀이 하나 더 왔다
                 and self.holder_type == "RUN" and self.holder_run_id == run_id
                 and not self.core.latch and self.core.resume_pending is None and r.get("wait_reason") in AUTO_RUN_REASONS):
+            gate = self.run_resume_gate(run_id) if self.run_resume_gate is not None else True
+            if gate is None:
+                self._auto_run = None   # 실행기가 이어 갈 수 없다: 지금처럼 사람의 resume
+                return
+            if not gate:
+                return   # 실행기가 준비 중 (Nav2 취소 확인 · 재제출 전): PAUSED · 0 으로 더 기다린다
             self._auto_run = None
             self.core._void()   # 이어 가도 새 실행기 입력부터 (옛 입력 재생 없음)
             self.executor_t = self.now()

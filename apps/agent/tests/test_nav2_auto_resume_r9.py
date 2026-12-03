@@ -40,10 +40,10 @@ def test_nav2_run_resumes_after_automatic_stop(cause):
     assert h.s.run['status'] == 'RUNNING', statuses      # FAILED/EXECUTOR_STALLED 가 아니다
     assert all(st != 'FAILED' for _, st, _ in statuses)
     new = h.e.binding
-    assert new is not None and new.goal_id == original.goal_id and new.stop_gen == h.s.core.stop_gen
+    # Codex 10차: 재제출은 새 goal_id (정지 세대가 그대로여도 옛 목표의 늦은 입력과 가른다)
+    assert new is not None and new.goal_id != original.goal_id and new.stop_gen == h.s.core.stop_gen
     assert ('goal', new) in h.events                     # 같은 점으로 Nav2 목표를 다시 냈다
-    if new.stop_gen != original.stop_gen:                # 잠근 원인은 정지 세대가 바뀌어 옛 목표의 입력은 여전히 버린다
-        assert not h.e.intent(original, (.6, 0., 0.))
+    assert not h.e.intent(original, (.6, 0., 0.))         # 옛 목표의 입력은 버린다
     run_ticks(h, 2, feed=Z)                              # 손 뗌 (Nav2 의 0) 한 번 뒤
     run_ticks(h, 3, feed=(.6, 0., 0.))
     assert h.output() == (.6, 0., 0.)

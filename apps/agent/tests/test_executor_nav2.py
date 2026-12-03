@@ -18,6 +18,8 @@ class Actions:
         self.events.append(('goal', binding))
     def cancel(self, binding):
         self.events.append(('cancel', binding))
+    def cancel_confirmed(self, binding):
+        return True   # 이 가짜 포트는 취소를 바로 확인한다 (실제 포트의 늦은 확인은 test_nav2_action_ports_r10)
 
 
 class Sink:

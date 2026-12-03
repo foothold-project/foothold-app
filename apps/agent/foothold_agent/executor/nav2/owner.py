@@ -2,6 +2,7 @@
 from copy import deepcopy
 from dataclasses import replace
 import time
+from uuid import uuid4
 
 from foothold_agent.link.session import MotionCommand
 from foothold_agent.safety.core import Z, clean_state
@@ -17,6 +18,7 @@ class Owner:
         self._stamp = None
         self._progress = self._receipt = float('-inf')
         self._resubmit = None   # 스스로 이어 갈 멈춤으로 취소한 목표 (binding, point) (팀장 12/04 02:42 · Codex 9차 2)
+        session.run_resume_gate = self._resume_gate
         self.state = None
         self.journal = []  # drained by runner each tick, no media payloads
 
@@ -99,28 +101,37 @@ class Owner:
                 and s.get('plugin_mode') == 'LOCKSTEP'
                 and (b is None or s['episode'] == b.episode))
 
-    def _resume_goal(self):
-        """Session 이 임무를 스스로 RUNNING 으로 되돌렸으면 취소했던 같은 점을 새 정지 세대로 다시 낸다."""
-        s, pending = self.session, self._resubmit
-        if pending is None or self.executor.binding is not None:
-            return
+    def _resume_gate(self, run_id):
+        """Session 이 스스로 멈춘 임무를 RUNNING 으로 되돌리기 직전에 묻는다 (Codex 10차 1). 취소한 Nav2 목표가 있으면
+        그 취소가 action 포트에서 확인된 뒤에만 같은 점을 새 Binding (새 goal_id · 지금 정지 세대) 으로 다시 내고 True.
+        확인 전이면 False (PAUSED · 0 으로 더 기다림). 다시 낼 수 없는 포트 (한 목표만 · 취소 확인 없음) 면 None (이어 가지 않음)."""
+        pending = self._resubmit
+        if pending is None:
+            return True
         old, point = pending
-        r = s.run
-        if (s._auto_run is None and (r is None or r['run_id'] != old.run_id or r['status'] != 'RUNNING')) \
-                or s._human_stopped() or s.holder_run_id != old.run_id:
-            self._resubmit = None   # 사람 STOP · 임무 끝 · 조종권 바뀜 · 오래 걸림: 다시 내지 않는다
-            return
-        if (r is not None and r['run_id'] == old.run_id and r['status'] == 'RUNNING' and s.lease_confirmed
-                and not s.core.latch and s.core.resume_pending is None and self.ready()
-                and self.state['episode'] == old.episode):
+        s = self.session
+        if old.run_id != run_id or s._human_stopped() or s.holder_run_id != old.run_id:
             self._resubmit = None
-            binding = replace(old, stop_gen=s.core.stop_gen)
-            self.journal.append({'event': 'goal_resubmit', 'monotonic_s': self.now(), 'goal_id': old.goal_id})
+            return None
+        confirmed = getattr(self.executor.actions, 'cancel_confirmed', None)
+        if confirmed is None:
+            self._resubmit = None
+            return None
+        if (self.executor.binding is not None or not confirmed(old) or not self.ready()
+                or self.state['episode'] != old.episode):
+            return False
+        binding = replace(old, goal_id=str(uuid4()), stop_gen=s.core.stop_gen)   # 옛 목표의 늦은 입력과 가른다
+        try:
             self.executor.begin(binding, deepcopy(point))
+        except ValueError:
+            return False   # 포트가 아직 받지 않는다: 0 으로 더 기다린다
+        self._resubmit = None
+        self.journal.append({'event': 'goal_resubmit', 'monotonic_s': self.now(),
+                             'previous_goal_id': old.goal_id, 'goal_id': binding.goal_id})
+        return True
 
     def tick(self):
         self._apply(self.session.tick())  # expiry BEFORE accepting a late intent
-        self._resume_goal()
         if self.executor.binding is not None and not self.ready():
             self.stop('POLICY_OR_CLOCK_STALE')
             return
