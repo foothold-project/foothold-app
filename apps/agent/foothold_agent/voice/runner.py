@@ -1215,8 +1215,9 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None):
             local = Local(env.get('FOOTHOLD_VOICE_WAKE_MODEL', '/home/jay/data/models/faster-whisper-small'), names,
                           threads=int(env.get('FOOTHOLD_VOICE_THREADS', '2')),
                           decide_frames=env.get('FOOTHOLD_VOICE_DECIDE_FRAMES', DECIDE_FRAMES))
-            # 받아쓰기는 따로 실 · nice 0 · 코어는 foothold_agent/cores.py 표의 STT (6). 5 는 D435i 노드가 taskset 으로
-            # 묶여 비키지 못해 겹쳤다 (go2x-sense-1203 1-3). 빈 값이면 묶지 않음. 마이크 실 (FOOTHOLD_VOICE_CPUS) 은 그대로.
+            # 받아쓰기는 따로 실 · nice 0 · 코어는 foothold_agent/cores.py 표의 STT (에이전트 I/O 0-1). 4-7 은 실시간
+            # 제어 · 감지 (C++ 감지 5-7 · 깊이 다리 6 · D435i 5), 2-3 은 Point-LIO 자리라 피한다 (Codex 12/03 22:07 반려).
+            # 빈 값이면 묶지 않음. 마이크 실 (FOOTHOLD_VOICE_CPUS) 은 그대로.
             local.thread = SttThread(env.get('FOOTHOLD_VOICE_STT_CPUS', cores.cpu_list(cores.STT)),
                                      env.get('FOOTHOLD_VOICE_STT_NICE', '0'))
         except (ImportError, FileNotFoundError):

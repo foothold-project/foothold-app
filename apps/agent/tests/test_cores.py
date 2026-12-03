@@ -8,17 +8,28 @@ from foothold_agent.media import camera_process
 AGENT = Path(__file__).resolve().parents[1]
 
 
-def test_speech_to_text_core_shares_no_pinned_work():
-    # go2x-sense-1203 REPORT 1-3: speech-to-text on 5 shared the D435i node, which taskset keeps on 5
-    for name, pinned in cores.PINNED.items():
-        assert not cores.STT & pinned, name
-    assert cores.STT <= cores.EXECUTOR - cores.EXECUTOR_CONTROL - cores.EXECUTOR_SENSE
+def cpus(text):
+    first, _, last = text.partition('-')
+    return frozenset(range(int(first), int(last or first) + 1))
+
+
+def test_speech_to_text_shares_no_core_with_real_time_control_or_sensing():
+    # Codex 12/03 22:07: 6 sat in the C++ sensing default 5-7, the Python executor mask 4-7 and the depth bridge
+    overlaps = {name: sorted(cores.STT & pinned) for name, pinned in cores.REALTIME.items() if cores.STT & pinned}
+    assert overlaps == {}
+    assert cores.STT <= cores.AGENT and cores.STT <= cores.CPP_IO
 
 
 def test_speech_to_text_thread_default_comes_from_the_table():
     source = (AGENT / 'foothold_agent/voice/runner.py').read_text()
     assert "env.get('FOOTHOLD_VOICE_STT_CPUS', cores.cpu_list(cores.STT))" in source
-    assert cores.cpu_list(cores.STT) == '6'
+    assert cores.cpu_list(cores.STT) == '0,1'
+
+
+def test_cpp_executor_service_cores_match_the_table():
+    service = (AGENT / 'runner_cpp/systemd/foothold-policy-cpp.service').read_text()
+    found = {name: cpus(value) for name, value in re.findall(r'--(control|sensing|io)-cpus (\S+)', service)}
+    assert found == {'control': cores.CPP_CONTROL, 'sensing': cores.CPP_SENSING, 'io': cores.CPP_IO}
 
 
 def test_installer_and_executor_pins_match_the_table():
