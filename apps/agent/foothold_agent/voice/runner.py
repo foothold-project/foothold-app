@@ -145,20 +145,34 @@ def local_minute():
 
 
 # 받아쓰기 창 (Mel 프레임 · 10 ms). faster-whisper 는 한 마디를 늘 30 초 (3000) 로 채워 인코더에 넣어, 1 초 말도 30 초 몫을 계산한다
-# (r6 실기 「헤이 풋홀드」 한 번에 13.4 s · 코어 하나). 한 마디는 Segmenter max_s 6 s + 앞 0.2 s 를 넘지 않는다.
-# 10 초 창은 본체 DDS 분절의 「헤이 풋홀드 멈춰」 셋에서 「멈춰」 를 적지 않아 정지를 놓쳤다 (Codex 12/03 18:08). 20 초 창은 ai-lx01 small int8
-# 80 조각 (Codex WAV 21 개 기본 · DDS 분절, DDS 반례 3 개) 에서 깨움 · 정지 판정이 30 초 창과 모두 같았고 조각 중앙값 1.72 s -> 0.71 s.
-# 15 초 창은 정지 1 개를 놓쳐 쓰지 않는다. 정지가 속도보다 먼저다.
-WAKE_FRAMES = 1000   # Local.quick (「네」 먼저) 전용. 판정은 늘 30 초 창
+# (Go2 X 12/03 「헤이 풋홀드」 받아쓰기 13.4 ~ 16.2 s · 코어 하나 nice +10, wake-1203/REPORT.md).
+# 말 구간 창 (말 길이 + 0 · 1 · 3 s) 은 small 이 되풀이 · 안내 글 되읽기 · 「멈춰」 를 「만」 으로 적어 DDS 반례 정지 넷을 놓쳤고, 되풀이로
+# 온도 재시도가 돌아 「헤이 풋홀드」 가 오히려 느렸다 (wake-1203/ab-pad*.jsonl). 10 · 15 초 창도 정지를 놓침 (Codex 12/03 18:08 · 18:16).
+# 20 초 창: Codex 80 조각 · wake-1203 ab-win2000.jsonl 에서 깨움 · 정지 판정이 30 초 창과 같음. 정지가 속도보다 먼저다.
+DECIDE_FRAMES = 2000
+NEAR = 0.5   # 이 점수 넘게 「헤이 <이름>」 비슷하면 (깨움 문턱 아래) 30 초 창으로 다시
+_PROMPT_WORDS = ('멈춰', '정지', '전진', '앞으로가', '뒤로가')   # Local.prompt 낱말 (셋 넘게 나오면 되읽음)
 WAKE_MAX_TOKENS = 64   # 6 초 말에 넉넉함. 창이 짧아 같은 말을 되풀이할 때 끝없이 이어 쓰지 않게 (온도 재시도는 그대로)
 
 
-WINDOW = [3000]   # 지금 창. 판정 받아쓰기는 늘 30 초 (옛 판 그대로). Local.quick 만 run_lock 안에서 잠깐 WAKE_FRAMES
+WINDOW = [3000]   # 지금 창. Local 이 run_lock 안에서 DECIDE_FRAMES 로 바꾸고 끝나면 3000 으로 되돌린다
+
+
+def doubtful(text, names, threshold=0.75):
+    """짧은 창 글을 믿지 않을 때: 되풀이 · 안내 글 되읽기 · 정지 낱말이 있는데 정지로 안 봄 · 깨움 문턱 아래 이름 비슷함."""
+    f = flat(text)
+    if sum(w in f for w in _PROMPT_WORDS) >= 3 or re.search(r'(.{2,})\1', f):
+        return True
+    if stop_said(text, names, threshold):
+        return False
+    if any(w in f for w in STOP_WORDS):
+        return True   # 정지가 속도보다 먼저 (Codex DDS 반례: 짧은 창이 이름을 틀려 정지가 무시로)
+    return match(text, names, threshold, greeting=True) is None and match(text, names, NEAR, greeting=True) is not None
 
 
 def short_window():
     """faster-whisper 의 인코더 채우기 (pad_or_trim, 3000 고정) 를 WINDOW 까지로. 이 프로세스의 받아쓰기는 Local 하나뿐이다.
-    모르는 판 (함수가 없음) · 이미 감쌈이면 그대로 둔다."""
+    모르는 판 (함수가 없음) · 이미 감쌈이면 그대로 둔다 (그때는 30 초 창)."""
     import faster_whisper.transcribe as fwt
     from faster_whisper.audio import pad_or_trim
     if getattr(fwt, 'pad_or_trim', None) is not pad_or_trim:
@@ -171,23 +185,57 @@ def short_window():
     return True
 
 
+class SttThread:
+    """받아쓰기 전용 실 (팀장 19:3x · REPORT.md 3-1: 바쁜 코어 1 · nice +10 에서 돌 수 있을 때 61 % 만 CPU 를 받았다).
+    attach 가 (nice 0 인) Hub 루프 실에서 만든다: 마이크 실 (nice +10) 에서 생긴 실은 nice 를 낮출 수 없다 (RLIMIT_NICE).
+    모델 · ctranslate2 일꾼도 이 실 안에서 생겨 같은 코어를 물려받는다."""
+
+    def __init__(self, cpus=None, nice=None):
+        self.q = queue.Queue()
+        threading.Thread(target=self._run, args=(cpus, nice), name='fh-voice-stt', daemon=True).start()
+
+    def _run(self, cpus, nice):
+        pin(cpus, nice)
+        while True:
+            fn, box, done = self.q.get()
+            try:
+                box['v'] = fn()
+            except BaseException as error:  # 부른 실에서 다시 낸다
+                box['e'] = error
+            done.set()
+
+    def call(self, fn):
+        box, done = {}, threading.Event()
+        self.q.put((fn, box, done))
+        done.wait()
+        if 'e' in box:
+            raise box['e']
+        return box['v']
+
+
 class Local:
     """로봇 안 받아쓰기 (깨우기 판정용, faster-whisper CPU int8). 모델은 내려받지 않는다."""
 
-    def __init__(self, model_dir, names, threads=2):
+    def __init__(self, model_dir, names, threads=2, thread=None):
         import importlib.util
         if importlib.util.find_spec('faster_whisper') is None:
             raise ImportError('faster_whisper')
         if not os.path.isfile(os.path.join(model_dir, 'model.bin')):
             raise FileNotFoundError('voice wake model missing')
-        # 모델은 처음 받아쓸 때 (음성 스레드 안) 올린다: 코어 · nice 를 묶은 스레드에서 ctranslate2 일꾼이 생기게 (pin).
+        # 모델은 처음 받아쓸 때 올린다 (thread 가 있으면 그 실 안에서: 코어 · nice 를 묶은 실에서 ctranslate2 일꾼이 생기게).
         self.model_dir, self.threads, self.model, self.names = model_dir, threads, None, list(names)
+        self.thread = thread
         self.lock = threading.Lock()
-        self.run_lock = threading.Lock()   # 창 (WINDOW) 을 바꿔 다시 받아쓰는 동안 다른 받아쓰기가 끼지 않게
+        self.run_lock = threading.Lock()   # 창 (WINDOW) 을 바꿔 받아쓰는 동안 다른 받아쓰기가 끼지 않게
         # 정지 · 이동 낱말을 미리 알려 준다: 없으면 small 모델이 「멈춰」 를 「멍쳐」, 「정지」 를 「정신」 으로 적었음 (A24 녹음, Codex P1)
         self.prompt = '헤이 ' + names[0] + ', 멈춰, 정지, 전진, 앞으로 가, 뒤로 가.'
 
     def __call__(self, pcm):
+        if self.thread is not None:
+            return self.thread.call(lambda: self._call(pcm))
+        return self._call(pcm)
+
+    def _call(self, pcm):
         import numpy as np
         with self.lock:
             if self.model is None:
@@ -195,19 +243,14 @@ class Local:
                 self.short = short_window()
                 self.model = WhisperModel(self.model_dir, device='cpu', compute_type='int8', cpu_threads=self.threads)
         samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
-        with self.run_lock:   # 깨움 · 정지 · 명령 판정은 늘 30 초 창 (mai 12/03 18:20 「정지는 속도보다 우선」 · Codex DDS 반례)
-            return self._transcribe(samples)
-
-    def quick(self, pcm):
-        """「네」 를 먼저 내기 위한 짧은 창 받아쓰기 (판정에는 쓰지 않음). 모델이 아직 없거나 짧은 창을 못 쓰면 None."""
-        import numpy as np
-        if self.model is None or not getattr(self, 'short', False):
-            return None
-        samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
         with self.run_lock:
-            WINDOW[0] = WAKE_FRAMES
+            WINDOW[0] = DECIDE_FRAMES if self.short else 3000
             try:
-                return self._transcribe(samples)
+                text = self._transcribe(samples)
+                if WINDOW[0] < 3000 and doubtful(text, self.names):
+                    WINDOW[0] = 3000
+                    text = self._transcribe(samples)
+                return text
             finally:
                 WINDOW[0] = 3000
 
@@ -316,7 +359,6 @@ class Runner:
         self.seg_busy = False  # 지금 말이 명령 스레드가 도는 동안 시작됨 (정지만 받음)
         self.stop_tail = False  # 세대가 말 도중에 바뀜: 다음에 끝나는 말 (그 꼬리) 은 정지만
         self.stop_only_backlog = 0  # 아직 안 나온 경계 표시 수. 0 이 될 때까지 (마지막 경계까지) 쌓인 소리는 정지만 (Codex 7 · 8 차 P1)
-        self.echo_before, self.echo_seq = 0.0, 0
         self.echo_until = 0.0  # 마이크 스레드 대답 직후: 그 메아리는 정지만 보고 깨운 창은 쓰지 않음 (Codex 8 차 P2)
         self.log = []  # (할 일, 결과) 시험 · 기록용. 글은 깨운 뒤 것만.
         self.cue_prev = None  # 알림 말: 앞 조각에서 본 로봇 상태 (Actor.cues)
@@ -348,7 +390,7 @@ class Runner:
         self.speaker = Speaker(io.play, self._played, getattr(io, 'interrupt', None)) if speaker_thread else None
         # 알림 말은 받아쓰기를 기다리지 않는다 (Go2 X 12/03 14:45: 로봇 안 받아쓰기 13.4 s 동안 마이크 실이 막혀 Sport 말이
         # 나오지 않다가 다음 Classic 때 밀려 나옴). feed 와 tick 은 이 잠금으로 번갈아 돌고, 받아쓰기 동안만 잠금을 푼다.
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()  # _wake_done 이 정지 (잠금 쥔 마이크 실) 의 줄 비움에서 다시 잠근다
         if speaker_thread:
             threading.Thread(target=self._tick_loop, name='fh-voice-cue', daemon=True).start()
         self.act_start = None  # 낼 동작 시작 말 (이름, 글, 소리 이름들). 동작과 같은 순간에 줄 앞으로 (urgent)
@@ -391,7 +433,6 @@ class Runner:
             return
         # 내 소리를 내가 듣지 않게: 대답 뒤 0.6 s 안에 끝나는 말 (메아리) 은 깨움 · 명령으로 쓰지 않는다.
         # 버리지는 않는다: 대답 동안 한 「멈춰」 는 그대로 정지 (Codex 8 차 P2).
-        self.echo_before, self.echo_seq = self.echo_until, self.echo_seq + 1  # 헛 「네」 가 자기 구간만 되돌리게 (Codex 7 차)
         self.echo_until = self.now() + 0.6
 
     def _cue(self, name, parts=None, text=None, done=None, urgent=False):
@@ -713,6 +754,11 @@ class Runner:
         if chunk is None:  # io 의 경계 표시: 여기부터는 세대가 바뀐 뒤 소리
             self.stop_only_backlog = max(0, self.stop_only_backlog - 1)
             return
+        if chunk is sound.MIC_DROP:  # 마이크 줄이 넘쳐 옛 소리를 버림: 듣던 말만 버린다 (앞뒤를 한 말로 잇지 않게).
+            # 깨운 창은 닫지 않는다 (Go2 X 12/03 19:00: 받아쓰기 14 s 동안 넘친 줄이 막 연 창을 닫아 「네」 뒤 명령을 버림, wake-1203)
+            self.segmenter.reset()
+            self.stop_tail = False
+            return
         if not chunk:  # 소리 길이 끊겼다 이어짐 (Go2Dds): 듣던 말 · 깨운 창을 버린다 (끊긴 앞뒤를 한 말로 잇지 않게 · Codex 6 차 P2)
             self.segmenter.reset()
             self.flow.until = None
@@ -759,26 +805,15 @@ class Runner:
                 continue
             t0 = self.now()
             # 이 말을 듣는 동안의 세대 (받아쓰기 전). execute 에서 다르면 정지 말고는 버린다.
-            # 「네」 먼저 (팀장 15:29 깨움 13.4 s): 짧은 창이 「헤이 <이름>」 만 들었으면 대답을 먼저 줄에 넣는다. 판정 (깨움 · 정지 · 명령) 은
-            # 아래 30 초 창 결과로만 하므로 정지가 바뀌지 않는다. 짧은 창이 틀려 헛 「네」 가 나는 것은 정지 누락보다 덜 위험하다.
-            early = self.flow.until is None and self._unlocked(self._pure_wake, utterance)
-            ack = {'done': False, 'void': False}
-            if early:
-                self._play(self.replies.pcm('wake', chime=True), done=lambda ok, a=ack: self._quick_done(a, ok))
             kind, audio = self._unlocked(self.flow.step, utterance)
             self.wake_ms = round((self.now() - t0) * 1000)  # 로봇 안 받아쓰기 시간 (기록용)
-            if early and kind == 'ignore':
-                # 헛 「네」: 30 초 창이 깨움을 못 들었다. 깨움 권한은 30 초 창에만 있으니 깨운 창을 열지 않고 (Codex 6 차 · 이름 없는 명령),
-                # 그 「네」 가 연 메아리 구간도 지워 다음 말을 빠른 응답이 없었던 것과 같게 받는다 (Codex 6 차 · 0.3 초 명령 누락).
-                ack['void'] = True
-                if ack['done']:
-                    self._void_echo(ack)
-                return
             if kind == 'wake':
                 log.warning('voice wake heard (%d ms)', self.wake_ms)  # 실기 확인용 한 줄 (말 글은 남기지 않음 · mai 22:36)
                 self.log.append(('wake', self.flow.last))
-                if not early:
-                    self.say('wake')
+                # 깨운 창은 「네」 가 끝난 때부터 연다 (팀장 19:3x). 그 전에 끝나는 말은 「네」 를 내는 동안이라 정지만 본다.
+                self.flow.until = float('inf')
+                if not self._play(self.replies.pcm('wake', chime=True), done=self._wake_done):
+                    self.flow.until = self.now() + self.flow.listen_s  # 낼 소리가 없음: 지금부터
                 return  # 대답 동안 들어온 나머지는 버림
             if kind == 'command':  # 서버 · 움직임은 다른 스레드에서: 그동안에도 마이크는 정지 말을 듣는다
                 heard = (self.flow.last or {}).get('heard')
@@ -789,31 +824,12 @@ class Runner:
                 self._stop_now((self.flow.last or {}).get('heard', ''))
                 return
 
-    def _quick_done(self, ack, ok=True):
-        """빠른 「네」 가 끝남 (_played 뒤 · 스피커 실일 수 있음). 이미 헛 「네」 로 판정됐으면 그 메아리 구간을 지운다."""
-        if ok:  # 못 냈으면 (줄 비움 · 실패) 되돌릴 자기 구간을 모른다: 보호를 남기는 쪽
-            ack['seq'], ack['before'] = self.echo_seq, self.echo_before  # 방금 _played 가 연 이 「네」 의 구간
-        ack['done'] = True
-        if ack['void']:
-            self._void_echo(ack)
-
-    def _void_echo(self, ack):
-        """헛 「네」 자기 메아리 구간만 되돌린다. 그 뒤 끝난 다른 소리 (알림 · 대답) 의 구간은 그대로 (Codex 7 차)."""
-        if ack.get('seq') == self.echo_seq:
-            self.echo_until = ack['before']
-
-    def _pure_wake(self, utterance):
-        """짧은 창이 들은 글이 「헤이 <이름>」 뿐 (뒤 낱말 · 정지 낱말 없음) 이면 참. 짧은 창이 없으면 거짓."""
-        quick = getattr(self.flow.local, 'quick', None)
-        try:   # 빠른 길이 무엇으로 실패해도 30 초 판정 (정지) 은 막지 않는다 (Codex 12/03)
-            text = quick(utterance) if quick is not None else None
-        except Exception:
-            log.exception('voice quick wake failed')
-            return False
-        if not text or any(w in flat(text) for w in STOP_WORDS):
-            return False
-        hit = match(text, self.flow.names, self.flow.threshold, greeting=True)
-        return hit is not None and not flat(hit[1])
+    def _wake_done(self, ok):
+        """「네」 가 끝남 (_played 뒤 · 스피커 실일 수 있음). 그새 창이 닫혔으면 (정지 · 조종권 바뀜) 열지 않는다.
+        내지 못했으면 (스피커 거절 · 정지가 줄을 비움) 사람은 「네」 를 못 들었으니 창을 닫는다."""
+        with self.lock:
+            if self.flow.until is not None:
+                self.flow.until = self.now() + self.flow.listen_s if ok else None
 
     def _stop_now(self, heard):
         outcome = self._on_loop(self.actor.execute({'transcript': heard, 'command': 'stop'}))  # 정지가 먼저, 소리는 그 뒤
@@ -981,6 +997,10 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None):
         try:
             local = Local(env.get('FOOTHOLD_VOICE_WAKE_MODEL', '/home/jay/data/models/faster-whisper-small'), names,
                           threads=int(env.get('FOOTHOLD_VOICE_THREADS', '2')))
+            # 받아쓰기는 따로 실: Jetson CPU 지도 (JETSON-CPU-MAP-1130) 의 빈 코어 5 (D435i 노드 약 2.5 %) · nice 0.
+            # 0-1 (에이전트 · 실행기 DDS · 정지 길) · 4 (실행기 제어) · 7 (실행기 감지 · depth) 는 피한다. 빈 값이면 묶지 않음.
+            # 마이크 실 (FOOTHOLD_VOICE_CPUS · NICE, 말 자르기만) 은 그대로.
+            local.thread = SttThread(env.get('FOOTHOLD_VOICE_STT_CPUS', '5'), env.get('FOOTHOLD_VOICE_STT_NICE', '0'))
         except (ImportError, FileNotFoundError):
             if mode == 'local':
                 raise
