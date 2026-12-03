@@ -886,7 +886,7 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   const shown = all.filter((f) => inGroups(f, pick)), none = pick.length > 0 && !shown.length;   // 필터: 타일 · 작은 지도 · 지도 보기에만(경고 목록은 전체)
   // 지도 보기 동선(u5_3 재검): 보이는 로봇 가운데 지금 임무 중인 로봇의 배정 시나리오 경로 · 타일 보기 작은 지도도 같은 자료(팀장 11:32 · W52). 지도 보기 스위치 = 「동선 겹쳐 보기」
   const [lineOn, setLineOn] = useState(true), runRoutes = useRunRoutes(shown, c.cancel);   // 지도 보기 · 작은 지도 경로선(팀장 11:32) 같은 자료
-  const lines = [...runRoutes].flatMap(([id, r]) => routeLines(id, r));
+  const lines = [...runRoutes].flatMap(([id, r]) => routeLines(id, r, boards));   // 지도 보기 현장 판 위 지점만(로봇 점 mapPose 와 같은 판 규칙)
   const wall = wallOrder(shown), pageSize = small ? SMALL_WALL_MAX : WALL_MAX;
   // 장 = 조 묶음(wallBlocks). 크게 = 한 장에 한 묶음, 작게 = 한 장에 두 묶음
   // 교대 · 인수인계 때 받은 로봇은 내준 로봇 자리로, 나머지는 제자리(useSeats · mai 12/04 05:01)
@@ -1021,7 +1021,7 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
         {notice && <p className="g dk turn-notice" role="status">{notice}</p>}
       </div></div>}
       </>
-      : <SiteView key={home} all={shown} sel={sel} open={open} from={from} focus={focus} home={toHome} homeTick={homeTick} lines={lines} show={lineOn} />}
+      : <SiteView key={home} all={shown} sel={sel} open={open} from={from} focus={focus} home={toHome} homeTick={homeTick} lines={lines} show={lineOn} boards={boards} />}
     <div className="side">
       {view === 'tiles' ? <>
         <Mini all={shown} sel={sel} boards={boards} routes={runRoutes} toMap={(r, id) => { setFrom(r); setFocus(id); setView('map'); }} />

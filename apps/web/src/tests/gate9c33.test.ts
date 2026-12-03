@@ -4,12 +4,12 @@ import { overlapMarks, routeLines } from '../proto/u5map';
 import { en } from '../lang';
 import u5src from '../proto/u5.tsx?raw';
 
-const route = (floor: string, pts: [number, number][]) => ({ wps: pts.map(([x, y]) => ({ floor_id: floor, x, y })) }) as never;
+const route = (floor: string, pts: [number, number][]) => ({ wps: pts.map(([x, y]) => ({ floor_id: floor, map_version_id: 'fac', x, y })) }) as never;
 describe('GATE 9c337195', () => {
   it('같은 층에서 엇갈리면 고리 1 · 다른 층(평면만 교차)이면 0', () => {
-    const a = routeLines('k1', route('f1', [[0, 0], [10, 0]]));
-    const b1 = routeLines('k2', route('f1', [[5, -5], [5, 5]]));
-    const b2 = routeLines('k2', route('f2', [[5, -5], [5, 5]]));
+    const a = routeLines('k1', route('f1', [[0, 0], [10, 0]]), new Set(['fac']));
+    const b1 = routeLines('k2', route('f1', [[5, -5], [5, 5]]), new Set(['fac']));
+    const b2 = routeLines('k2', route('f2', [[5, -5], [5, 5]]), new Set(['fac']));
     expect(overlapMarks([...a, ...b1])).toHaveLength(1);
     expect(overlapMarks([...a, ...b2])).toHaveLength(0);
   });

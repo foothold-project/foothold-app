@@ -14,16 +14,17 @@ import { controlPick } from '../screens/control';
 import { routeOf, runOf } from '../screens/u4/route';
 import { api } from '../api';
 
+const FAC = new Set(['fac']);
 const wp = (x: number, y: number, floor_id = 'f1') => ({ floor_id, map_version_id: 'fac', x, y, mission_id: 'm', mission_version: 1 });
 const scen = (id: string, wps: ReturnType<typeof wp>[], finish: Scenario['finish'] = { mode: 'STAY' }) => ({ id, name: id, waypoints: wps, finish } as unknown as Scenario);
 
 describe('routeLines: 배정 시나리오 지점 → 현장 좌표 줄', () => {
   it('z = -y(sitePose 와 같은 축) · RETURN_TO_START 는 첫 지점으로 닫음 · 층이 바뀌면 줄을 나눔 · 지점 하나짜리 줄은 뺌', () => {
-    expect(routeLines('k1', { wps: [wp(1, 2), wp(3, 4)] })).toEqual([{ id: 'k1', floor: 'f1', pts: [{ x: 1, z: -2 }, { x: 3, z: -4 }] }]);
-    expect(routeLines('k1', { wps: [wp(0, 0), wp(10, 0), wp(10, 10)], finish: { mode: 'RETURN_TO_START' } })[0].pts).toHaveLength(4);
-    expect(routeLines('k1', { wps: [wp(0, 0), wp(5, 0), wp(9, 9, 'f2')] })).toEqual([{ id: 'k1', floor: 'f1', pts: [{ x: 0, z: -0 }, { x: 5, z: -0 }] }]);
-    expect(routeLines('k1', { why: '배정 없음' })).toEqual([]);
-    expect(routeLines('k1', undefined)).toEqual([]);
+    expect(routeLines('k1', { wps: [wp(1, 2), wp(3, 4)] }, FAC)).toEqual([{ id: 'k1', floor: 'f1', pts: [{ x: 1, z: -2 }, { x: 3, z: -4 }] }]);
+    expect(routeLines('k1', { wps: [wp(0, 0), wp(10, 0), wp(10, 10)], finish: { mode: 'RETURN_TO_START' } }, FAC)[0].pts).toHaveLength(4);
+    expect(routeLines('k1', { wps: [wp(0, 0), wp(5, 0), wp(9, 9, 'f2')] }, FAC)).toEqual([{ id: 'k1', floor: 'f1', pts: [{ x: 0, z: -0 }, { x: 5, z: -0 }] }]);
+    expect(routeLines('k1', { why: '배정 없음' }, FAC)).toEqual([]);
+    expect(routeLines('k1', undefined, FAC)).toEqual([]);
   });
 });
 
@@ -53,7 +54,9 @@ describe('routeGroup: 3D 장면 묶음', () => {
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | null = null, box: HTMLDivElement;
-beforeEach(() => { pcBoard.on = true; fleetView.v = 'tiles'; });
+// 동선 지점 판 'fac' = 데모 현장 승인 판(지도 보기 현장 판 묶음 boards · 그 밖 판 동선은 그리지 않음 · 조정 12/04 06:48)
+const DEMO_SITE = { next_cursor: null, items: [{ id: 'demo', name: '공장 터', purpose: 'SIM', demo: true, buildings: [{ id: 'b', site_id: 'demo', name: '공장', demo: true, floors: [{ id: 'f1', building_id: 'b', name: '1층', level: 1, approved_version_id: 'fac' }] }] }] };
+beforeEach(() => { pcBoard.on = true; fleetView.v = 'tiles'; vi.spyOn(api, 'sites').mockResolvedValue(DEMO_SITE as never); });
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.restoreAllMocks(); localStorage.clear(); pcBoard.on = false; controlPick.set(''); });
 const $ = (s: string) => box.querySelector<HTMLElement>(s)!;
 const cur = (name: string) => ({ id: `run-${name}`, status: 'MOVING', scenario_name: name, progress: { done: 1, total: 3 } });
