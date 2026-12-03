@@ -20,6 +20,12 @@ import type { Rehearse as AtMap } from './keep';
 import { useRouteView } from './missionsu6map3d';
 import { result, stops, took } from './runreport';
 import { evText } from './history';
+import { NAME_AS } from './u4/barchip';
+/** 끝난 모의 실행 id → 화면 이름(예행 로봇 기준). 보고서가 「모의 실행 · K-08」 대신 이 이름을 씀 */
+export const RUN_AS = new Map<string, string>();
+/** 지점 이름: 시나리오 지점 이름 → 「n 번째 지점 · x, y」 (할 일 이름은 아래 줄) */
+export const stopName = (x: Scenario, idx: number) => { const w = x.waypoints[idx] as { name?: string | null; x?: number; y?: number } | undefined;
+  return w?.name || (w && w.x != null && w.y != null ? `${idx + 1} 번째 지점 · x ${Math.round(w.x)}, y ${Math.round(w.y)}` : `${idx + 1} 번째 지점`); };
 
 const DONE = ['COMPLETED', 'FAILED', 'CANCELED'];
 export const NO = '서버에 값 없음';
@@ -81,7 +87,9 @@ export function Rehearse({ x, route, robots, chosenMap, savedMapMismatch, user, 
   const sims = useSimRobot(robots), sim = sims.find((r) => r.id === p.rid) ?? sims[0], g = useRunGate(sim, x, user, cancel, chosenMap);   // 고른 로봇이 시뮬이면 그 로봇(로봇 탭 「시뮬 돌리기」 · mai 20:19)
   const mapMismatch = g.mapReady ? g.mapMismatch : savedMapMismatch;
   // 시작하면 조종권이 실행(RUN)으로 넘어가 내 lease 가 없음 → 멈춤이 꺼졌음(팀장 15:54 e2e). 임무 탭 실행 칸(missionrun runHeld)과 같이 조종권 없이 멈춤(pauseRun) · 이어 가기는 조종권을 다시 잡은 뒤
-  const chosen = robots.find((r) => r.id === p.rid) ?? sim, finished = !!g.own && DONE.includes(g.own.status), checks = useChecks(finished ? g.own : null, cancel);
+  const chosen = robots.find((r) => r.id === p.rid) ?? sim, shownName = chosen && sim && chosen.id !== sim.id ? `${chosen.name} 예행` : sim?.name ?? '', finished = !!g.own && DONE.includes(g.own.status), checks = useChecks(finished ? g.own : null, cancel);
+  useEffect(() => { if (!sim || !chosen || chosen.id === sim.id) return; NAME_AS.set(sim.name, shownName); return () => { NAME_AS.delete(sim.name); }; }, [sim?.name, shownName]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (g.own?.run_id && shownName) RUN_AS.set(g.own.run_id, shownName); }, [g.own?.run_id, shownName]);
   const lv = useLive(sim?.id ?? ''), held = !!sim && !g.lease && lv.holder?.type === 'RUN' && !!g.own && g.ownOn && g.own.status !== 'PAUSED';
   // 모의 실행은 시뮬 로봇의 실행일 뿐이라 화면을 떠날 때 그 로봇을 세우지 않는다(mai 18:00 결정 1 · u6_7). 실행이 끝났거나 아직 안 돌면 조종권만 조용히 반납, 도는 실행은 서버가 RUN 으로 이어 간다
   const bye = <A extends unknown[]>(f: (...a: A) => void) => (...a: A) => { if (sim) { const l = rt.get(sim.id), run = l.state?.run; if (l.lease && !(run && !DONE.includes(run.status) && run.status !== 'PAUSED')) rt.release(sim.id); } f(...a); };
@@ -91,14 +99,14 @@ export function Rehearse({ x, route, robots, chosenMap, savedMapMismatch, user, 
   return <>
     <div className="band" data-band><Ic d={IC.play} />모의 실행 · 시뮬 · {SPEED} 배<span className="u6-bandsub">실제 로봇은 움직이지 않습니다</span></div>
     <div className="map" style={{ left: '24px', top: '128px', width: '1476px', height: '692px', border: '1.5px dashed rgba(159,182,255,.5)' }} aria-label="모의 실행 지도">
-      <div className="stage" style={{ inset: 0 }}><RouteStage x={x} route={route} rehearse>{sims.map((r) => <Dot key={r.id} robot={r} route={route} />)}</RouteStage></div>
-      <div className="chips"><span className="g dk" style={{ gap: '8px' }}><Ic d={IC.robot} />시뮬 로봇 {sims.length} 대</span>
+      <div className="stage" style={{ inset: 0 }}><RouteStage x={x} route={route} rehearse>{sim && <Dot robot={sim} route={route} />}</RouteStage></div>
+      <div className="chips"><span className="g dk" style={{ gap: '8px' }}><Ic d={IC.robot} />{shownName || '시뮬 로봇 없음'}</span>
         <span className="g dk" style={{ gap: '10px' }}><i style={{ width: '22px', borderTop: '3px solid #00c389' }} />실제<i style={{ width: '22px', borderTop: '3px dashed #4c9bff' }} />모의 실행</span></div>
     </div>
-    <Progress sims={sim ? [sim, ...sims.filter((r) => r !== sim)] : sims} lead={chosen && sim ? { name: chosen.name, via: chosen.id === sim.id ? '' : sim.name } : null} own={g.own?.run_id ?? g.mine} at={ticks(p.start, p.end)} checks={checks} />
+    <Progress sims={sim ? [sim, ...sims.filter((r) => r !== sim)] : sims} lead={shownName} x={x} own={g.own?.run_id ?? g.mine} at={ticks(p.start, p.end)} checks={checks} />
     <div className="pane" style={{ left: '1524px', top: '128px', right: '24px', bottom: '24px', padding: '22px' }} aria-label="모의 실행">
-      <div className="lab">모의 실행 · {x.name}{chosen && sim && chosen.id !== sim.id ? ` · ${chosen.name} 대신 시뮬 ${sim.name}` : ''}</div>
-      <div className="ttl" style={{ marginTop: '4px' }}>{p.start} ~ {p.end} · 시뮬 로봇 {sims.length} 대</div>
+      <div className="lab">모의 실행 · {x.name}</div>
+      <div className="ttl" style={{ marginTop: '4px' }}>{p.start} ~ {p.end} · {shownName}</div>
       <div className="lab" style={{ margin: '18px 0 8px' }}>배속</div>
       <div className="mseg" aria-disabled="true" title="배속은 서버에 값이 없어 바꿀 수 없습니다" data-locked>{SPEEDS.map((k) => <span key={k} className={k === SPEED ? 'on' : undefined}>{k} 배</span>)}</div>
       <div className="row" style={{ justifyContent: 'space-between', margin: '20px 0 6px' }}><span className="lab">지금까지 점검</span><span className="lab">생기면 지도에 표시</span></div>
@@ -143,29 +151,33 @@ function Done({ robot: r, run, go }: { robot?: Robot; run: RunSnapshot | null; g
 }
 
 /** 아래 진행 칸: 시뮬 로봇마다 지점 진행(state.run.progress) · 상태 · 이 화면에서 본 경과 */
-function Progress({ sims, lead, own, at, checks }: { sims: Robot[]; lead: { name: string; via: string } | null; own: string; at: string[]; checks: RunChecks | null }) {
+function Progress({ sims, lead, x, own, at, checks }: { sims: Robot[]; lead: string; x: Scenario; own: string; at: string[]; checks: RunChecks | null }) {
+  // 지난 만큼 채움의 기준 시간: 지점 사이 직선 길이 / 0.5 m/s + 지점마다 5 초(시뮬 START 걸음 · 대략)
+  const est = Math.max(10, x.waypoints.reduce((a, w, k) => a + (k ? Math.hypot(w.x - x.waypoints[k - 1].x, w.y - x.waypoints[k - 1].y) : 0), 0) / 0.5 + 5 * x.waypoints.length);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(t); }, []);
   return <div className="pane" style={{ left: '24px', top: '844px', width: '1476px', bottom: '24px', padding: '18px 24px', border: '1.5px dashed rgba(159,182,255,.4)' }} aria-label="모의 실행 진행">
     <div className="row" style={{ gap: '16px', marginBottom: '10px' }}><span className="row num" style={{ gap: '8px', fontSize: '24px', fontWeight: '800', color: '#4c9bff' }}><Ic d={IC.clock} s={22} />{hm(now.toISOString())}</span>
       <span className="lab">지금 시각 · 지점 진행은 로봇이 보낸 실행 상태</span>
       <span className="row" style={{ marginLeft: 'auto', gap: '10px', fontSize: '13.5px', fontWeight: '600', color: '#c9cfd8' }}><Ic d={IC.cube} />물리 점검 · MuJoCo · {checks ? checkText('물리 점검', checks).text : AFTER}</span></div>
-    <div style={{ position: 'relative' }}>{sims.slice(0, 3).map((r, k) => <Row key={r.id} r={r} label={k === 0 && lead ? `${lead.name} (예행)` : r.name} via={k === 0 && lead ? lead.via : ''} now={now.getTime()} own={k === 0 ? own : ''} />)}</div>
+    <div style={{ position: 'relative' }}>{sims.map((r, k) => <Row key={r.id} r={r} label={k === 0 && lead ? lead : r.name} lead={k === 0} est={est} now={now.getTime()} own={k === 0 ? own : ''} />)}</div>
     {sims.length > 0 && at.length > 0 && <div className="row lab num" style={{ gap: '14px', fontSize: '11.5px', marginTop: '4px' }} data-ticks>
       <span style={{ width: '120px' }} /><span style={{ flex: '1', display: 'flex', justifyContent: 'space-between' }}>{at.map((t, k) => <span key={k}>{t}</span>)}</span><span style={{ width: '300px' }} /></div>}
     {!sims.length && <Why>로봇 탭에서 시뮬 로봇을 만들면 여기서 고릅니다.</Why>}
   </div>;
 }
 /** 이 화면이 보낸 실행(own)만 이 임무의 진행. 로봇이 다른 실행 중이면 그렇다고만 적는다 */
-function Row({ r, label, via, now, own }: { r: Robot; label: string; via: string; now: number; own: string }) {
+/** 첫 줄 = 이번 예행. 다른 시뮬은 같은 시간 다른 실행이 돌 때만 줄을 보인다(팀장 12/03 19:21) */
+function Row({ r, label, lead, est, now, own }: { r: Robot; label: string; lead: boolean; est: number; now: number; own: string }) {
   const l = useLive(r.id), cur = l.state?.run, other = !!cur && cur.run_id !== own && !DONE.includes(cur.status), run = cur && cur.run_id === own ? cur : null, seen = useRef<{ id: string; at: number } | null>(null);
   if (run && seen.current?.id !== run.run_id) seen.current = { id: run.run_id, at: now };
-  const f = run && run.progress.total ? run.progress.done / run.progress.total : 0, s = seen.current ? Math.round((now - seen.current.at) / 1000) : 0;
+  const s0 = seen.current ? Math.round((now - seen.current.at) / 1000) : 0, f = !run ? 0 : DONE.includes(run.status) ? 1 : Math.max(run.progress.total ? run.progress.done / run.progress.total : 0, Math.min(.95, s0 / est)), s = seen.current ? Math.round((now - seen.current.at) / 1000) : 0;
+  if (!lead && !other) return null;
   return <div className="row" style={{ height: '30px', gap: '14px' }} data-progress={r.id}><span style={{ width: '120px', fontSize: '13.5px', fontWeight: '800', whiteSpace: 'nowrap' }} translate="no" data-progress-label>{label}</span>
     <span style={{ position: 'relative', flex: '1', height: '20px', borderRadius: '6px', background: 'rgba(255,255,255,.04)' }}>
       <i style={{ position: 'absolute', left: 0, width: '100%', top: 0, bottom: 0, borderRadius: '6px', border: '1.5px dashed #4c9bff', background: 'rgba(159,182,255,.12)' }} />
       <i style={{ position: 'absolute', left: 0, width: `${f * 100}%`, top: 0, bottom: 0, borderRadius: '6px', background: 'rgba(159,182,255,.35)' }} /></span>
-    <span className="lab" style={{ width: '300px' }} data-progress-text>{(other ? `다른 실행 중 · 이 모의 실행 아님` : run ? `${RUN_STATUS[run.status]} · ${run.progress.done}/${run.progress.total} · 본 지 ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}${run.wait_reason === 'LINK_LOST' ? ' · 연결 끊김으로 멈춤' : ''}` : own ? '시작 전' : '이 시간 실행 없음') + (via ? ` · 시뮬 ${via} 가 걸음` : '')}</span></div>;
+    <span className="lab" style={{ width: '300px' }} data-progress-text>{(other ? `같은 시간 다른 실행 중` : run ? `${RUN_STATUS[run.status]} · ${run.progress.done}/${run.progress.total} · 본 지 ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}${run.wait_reason === 'LINK_LOST' ? ' · 연결 끊김으로 멈춤' : ''}` : '시작 전')}</span></div>;
 }
 
 type Got<T> = { ok: T } | { why: string } | null;
@@ -189,6 +201,19 @@ export function Result({ x, route, run, robot, cancel, close, again, edit, fix, 
   const checkBad = !!r?.checks && (['겹침', '충돌', '중복', '물리 점검'] as const).some((t) => checkText(t, r.checks!).bad);
   const pass = r?.status === 'COMPLETED' && !checkBad, badN = list.filter((s) => s.results?.steps?.some((t) => t.status === 'FAILED')).length;
   const total = x.waypoints.length, arrived = list.filter((s) => s.arrived).length;
+  // 추천 = 이 실행 기록에서 바로 나오는 것만(실패 · 할 일 안 한 지점 · 점검 문제). 새 출발 시각 계산은 서버에 없어 내지 않음
+  const recs: string[] = [];
+  if (r) {
+    for (const st of list) { const bad = st.results?.steps?.find((t) => t.status === 'FAILED');
+      if (bad) recs.push(`${stopName(x, st.idx)}: ${bad.failure_reason || bad.failure_code || '단계 실패'} → 그 지점 할 일을 확인하고 다시 모의 실행`);
+      else if (st.skip != null && !st.arrived) recs.push(`${stopName(x, st.idx)}: 할 일을 안 했습니다 → 지점 사이를 띄우거나 멈추지 말고 다시 모의 실행`); }
+    const c = r.checks;
+    if (c?.overlaps && c.closest_robot) recs.push(`${c.closest_robot} 와 ${c.closest_m} m${c.closest_at ? ` (${hm(c.closest_at)})` : ''} → 그 로봇이 지난 뒤로 출발을 늦추거나 다른 길`);
+    if (c?.wall_hits) recs.push(`벽 · 배관 막힌 칸을 ${c.wall_hits} 번 지났습니다 → 그 구간 경로를 옮기세요`);
+    if (c?.falls) recs.push(`넘어짐 ${c.falls} 번 → 걷기 모드를 바꾸고 다시 모의 실행`);
+    if (c?.dup_last_ended_at) recs.push(`${hm(c.dup_last_ended_at)} 에 같은 임무가 끝났습니다 → ${durText(c.dup_inspect_min)} 뒤로 일정`);
+    if (r.status !== 'COMPLETED') recs.push(`${RUN_STATUS[r.status] ?? r.status}: ${failCode ? RUN_FAIL[failCode] ?? failCode : '까닭 받기 전'} → 다시 모의 실행`);
+  }
   const shown = list.slice(page * 3, page * 3 + 3);
   const org = useOrgBusy(cancel), busyRun = org.busy && r ? busyDuring(org.busy, r.started_at, r.ended_at) : null;
   return <>
@@ -225,23 +250,24 @@ export function Result({ x, route, run, robot, cancel, close, again, edit, fix, 
         {shown.map((s) => { const bad = s.results?.steps?.some((t) => t.status === 'FAILED');
           return <div key={s.idx} className="row" style={{ gap: '14px', padding: '14px 0', borderBottom: '1px solid var(--line)' }} data-stop-row={s.idx + 1}>
             <span className={bad ? 'bad' : s.arrived ? 'ok' : 'wn'}><Ic d={bad ? IC.warn : s.arrived ? IC.check : IC.clock} /></span>
-            <div style={{ flex: '1' }}><div style={{ fontSize: '15px', fontWeight: '800' }}>{s.idx + 1} · {s.name || '지점'}</div><div className="lab" style={{ marginTop: '3px' }} data-stop-why>{s.skip != null && !s.arrived ? SKIP_WHY[s.skip] ?? `가지 않음 · ${s.skip || '까닭 없음'}` : `${s.arrived ? `${hm(s.arrived)} 도착` : '도착 기록 없음'} · ${result(s.results)}`}</div></div>
+            <div style={{ flex: '1' }}><div style={{ fontSize: '15px', fontWeight: '800' }} data-stop-name>{stopName(x, s.idx)}</div><div className="lab" style={{ marginTop: '3px' }} data-stop-why>{s.name ? `할 일 ${s.name} · ` : ''}{s.skip != null && !s.arrived ? SKIP_WHY[s.skip] ?? `가지 않음 · ${s.skip || '까닭 없음'}` : `${s.arrived ? `${hm(s.arrived)} 도착` : '도착 기록 없음'} · ${result(s.results)}`}</div></div>
             <span className={bad ? 'bad' : s.arrived ? 'ok' : 'wn'} style={{ fontSize: '14px', fontWeight: '800' }}>{bad ? '실패' : s.arrived ? '도착' : s.skip != null ? '할 일 안 함' : ''}</span></div>; })}
         {evs && 'ok' in evs && !list.length && <Why>이 실행의 지점 기록 0 건</Why>}
         {evs && 'why' in evs && <p className="lab u6-why" role="alert">지점 기록을 받지 못했습니다. {evs.why}</p>}
         <Pager n={list.length} per={3} at={page} go={setPage} label="지점" />
-        <div className="lab row" style={{ gap: '6px', position: 'absolute', left: '24px', bottom: '24px' }}><Ic d={IC.doc} />보고서는 기록 탭에 남습니다 · {hm(r.started_at)} 모의 실행{robot ? ` · ${robot.name}` : ''}</div>
+        <div className="lab row" style={{ gap: '6px', position: 'absolute', left: '24px', bottom: '24px' }}><Ic d={IC.doc} />보고서는 기록 탭에 남습니다 · {hm(r.started_at)} 모의 실행{(RUN_AS.get(run) ?? robot?.name) ? ` · ${RUN_AS.get(run) ?? robot?.name}` : ''}</div>
       </>}
     </div>
-    <div className="pane" style={{ left: '1452px', top: '128px', right: '24px', bottom: '24px', padding: '24px' }} aria-label="추천">
-      <div className="ttl" style={{ fontSize: '18px' }}>추천</div>
-      <div className="lab" style={{ margin: '4px 0 16px' }}>통과 못 함 항목을 피하는 방법</div>
-      <Why data-rec-why>추천(출발 늦추기 · 다른 길 · 다른 로봇)은 서버에 아직 값이 없습니다. 경로를 직접 고치거나 다시 모의 실행하세요.</Why>
+    <div className="pane" style={{ left: '1452px', top: '128px', right: '24px', padding: '24px' }} aria-label="추천" data-rec>
+      <div className="ttl" style={{ fontSize: '18px' }}>{pass ? '다음 할 일' : '추천'}</div>
+      {r && (pass ? <p className="lab" style={{ margin: '8px 0 18px', fontSize: '14px' }} data-rec-pass>통과 · 이대로 일정에 넣을 수 있습니다. 임무 목록에서 「일정에 추가」 를 누르세요.</p>
+        : <ul className="lab" style={{ margin: '10px 0 18px', paddingLeft: '18px', display: 'grid', gap: '8px', fontSize: '13.5px' }} data-rec-items>{recs.map((t, k) => <li key={k}>{t}</li>)}</ul>)}
       {fix && <Why data-fix-note>{pass ? `고장 로봇의 남은 일 ${fix.items.length} 건을 이 배정으로 바꿀 수 있습니다.` : '모의 실행이 통과해야 재배정을 일정에 넣습니다.'}</Why>}
       {fix?.msg && !fix.msg.ok && <Why alert>{fix.msg.text}</Why>}
-      {fix && pass ? <button type="button" className="btnp again" style={{ position: 'absolute', left: '24px', right: '24px', bottom: '84px', height: '54px', fontSize: '15px' }} disabled={fix.busy} onClick={applyFix} data-fix-apply><Ic d={IC.check} />{fix.busy ? '바꾸는 중…' : '이 배정으로 일정 바꾸기'}</button>
-        : <button type="button" className="btnp again" style={{ position: 'absolute', left: '24px', right: '24px', bottom: '84px', height: '54px', fontSize: '15px' }} onClick={again} data-again><Ic d={IC.play} />다시 모의 실행</button>}
-      <button type="button" className="btns fix" style={{ position: 'absolute', left: '24px', right: '24px', bottom: '22px', height: '50px', fontSize: '14.5px' }} onClick={edit} data-fix-route><Ic d={IC.pin} />경로 직접 고치기</button>
+      <div style={{ display: 'grid', gap: '10px' }}>
+        {fix && pass ? <button type="button" className="btnp again" style={{ height: '54px', fontSize: '15px' }} disabled={fix.busy} onClick={applyFix} data-fix-apply><Ic d={IC.check} />{fix.busy ? '바꾸는 중…' : '이 배정으로 일정 바꾸기'}</button>
+          : <button type="button" className={pass ? 'btns again' : 'btnp again'} style={{ height: '50px', fontSize: '15px' }} onClick={again} data-again><Ic d={IC.play} />다시 모의 실행</button>}
+        {!pass && <button type="button" className="btns fix" style={{ height: '50px', fontSize: '14.5px' }} onClick={edit} data-fix-route><Ic d={IC.pin} />경로 직접 고치기</button>}</div>
     </div>
     <button type="button" className="u6-close lab u6-link" onClick={close}>‹ 임무 목록</button>
   </>;
