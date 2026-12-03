@@ -5,9 +5,13 @@
 import asyncio
 import logging
 
+import pytest
+from starlette.websockets import WebSocketDisconnect
+
 from apps.server.fh_server.realtime import Peer
-from .test_realtime import rt  # noqa: F401  (fixture)
+from .test_realtime import agent, receive, rt, state  # noqa: F401  (rt: fixture)
 from .test_realtime_review import Sink, run
+from .test_restart_quiet_disconnect import wait_disconnect
 
 
 def test_full_send_queue_closes_1013_with_reason(client, rt, caplog):
@@ -53,3 +57,28 @@ def test_loop_lag_watch_logs_a_blocked_loop(client, rt, caplog):
     run(client, check)
     lines = [r.getMessage() for r in caplog.records if 'Event loop lag' in r.getMessage()]
     assert lines and 'late ticks' in lines[0]
+
+
+def test_queue_full_reason_reaches_the_disconnect_event(client, seeded, rt, monkeypatch, caplog):
+    """큐 포화 1013 은 연결 정리가 close_retry 보다 먼저 돌아도 DB 사건에 까닭이 남는다 (Codex 검증 12/04 06:43)."""
+    rid = str(seeded['robots']['mine'])
+    original_receive = rt.receive
+
+    async def receive_with_ready_frame(ws, *, agent=False):
+        frame = await original_receive(ws, agent=agent)
+        if agent and frame.get('t') == 'state':
+            peer = rt.agents[rid]
+            peer.queue = asyncio.Queue(maxsize=1)
+            assert rt.put(peer, {'t': 'state'})
+            assert not rt.put(peer, {'t': 'state'})
+        return frame
+
+    monkeypatch.setattr(rt, 'receive', receive_with_ready_frame)
+    with agent(client, seeded) as socket:
+        socket.send_json(state())
+        with pytest.raises(WebSocketDisconnect) as closed:
+            receive(socket, 'never')
+        assert closed.value.code == 1013
+    events, _ = wait_disconnect(seeded)
+    assert events[-1]['close_reason'] == 'send_queue_full', events[-1]
+    assert any(f'closed 1013 (send_queue_full): agent {rid}' in r.getMessage() for r in caplog.records)

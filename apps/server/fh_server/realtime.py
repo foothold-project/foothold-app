@@ -619,12 +619,17 @@ class Realtime:
             return f"agent {rid}{' sim' if peer.simulation else ''}"
         return 'screen' if peer.actor is not None else 'link'
 
-    async def close_retry(self, peer, reason):
-        """The server's own 1013 close (retry later): record why and leave one log line."""
+    def mark_retry(self, peer, reason):
+        """Record why the server closes 1013 before anything can await: the agent cleanup that writes
+        AGENT_DISCONNECTED may run as soon as `closing` is seen, and it drops the peer from `agents`."""
         peer.closing = True
         if peer.close_reason is None:
             peer.close_reason = reason
             log.warning('Realtime link closed 1013 (%s): %s', reason, self.peer_label(peer))
+
+    async def close_retry(self, peer, reason):
+        """The server's own 1013 close (retry later): record why and leave one log line."""
+        self.mark_retry(peer, reason)
         with suppress(Exception):
             await peer.socket.close(code=1013)
 
@@ -1774,7 +1779,7 @@ class Realtime:
             else:
                 (peer.urgent if body.get('t') == 'reply' else peer.queue).put_nowait(body)
         except asyncio.QueueFull:
-            peer.closing = True
+            self.mark_retry(peer, 'send_queue_full')  # now, not in the task: cleanup may run first
             asyncio.create_task(self.close_retry(peer, 'send_queue_full'))
             return False
         return True
