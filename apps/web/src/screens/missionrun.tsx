@@ -140,13 +140,14 @@ export function RouteRecovery({ robotId, runId, step, robot, user, watch = false
   return <div data-route-recovery>
     <div className="fh-row" role="group" aria-label={`경로 복구 · 지점 ${step + 1}`}>
       <span>경로 실패 · 지점 {step + 1}</span>
-      <button type="button" className={primary} onClick={() => void go('retry')} disabled={disabled}>다시 시도</button>
+      {/* 같은 꼴 단추 넷. 지금 누를 단추 하나만 primary (못 누르면 다시 시도도 plain · 꺼짐) · mai 12/04 05:48 */}
+      <button type="button" className={disabled ? plain : primary} onClick={() => void go('retry')} disabled={disabled} data-rr-retry>다시 시도</button>
       <button type="button" className={plain} onClick={() => void go('skip')} disabled={disabled || last}
-        title={last ? '이어서 시작할 임무 지점이 없습니다.' : undefined}>건너뛰기</button>
-      {gate && <button type="button" className={plain} onClick={() => gateGo(robotId, gate)} disabled={gate.busy}>{gate.label}</button>}
-      {watch && exact && connected && l.lease && state.latched === true && <button type="button" className={plain} onClick={restart.open}>다시 시작</button>}
+        title={last ? '이어서 시작할 임무 지점이 없습니다.' : undefined} data-rr-skip>건너뛰기</button>
+      {gate && <button type="button" className={primary} onClick={() => gateGo(robotId, gate)} disabled={gate.busy} data-rr-gate>{gate.label}</button>}
+      {watch && exact && connected && l.lease && state.latched === true && <button type="button" className={restart.live ? plain : primary} onClick={restart.open} data-rr-restart>다시 시작</button>}
     </div>
-    {restart.live && <RestartAskBox name={name} inline cancel={restart.close} go={() => restart.go(() => rt.unlock(robotId))} />}
+    {restart.live && <RestartAskBox name={name} inline plain={plain} primary={primary} cancel={restart.close} go={() => restart.go(() => rt.unlock(robotId))} />}
     {failed ? <p className="fh-msg" role="alert">{failed}</p>
       : (sending || sent || why) && <p className="lv-note" role="status">{sending ? '경로 복구 요청을 보내는 중…'
         : sent ? '로봇에 경로 복구 요청을 보냈습니다.' : why}</p>}

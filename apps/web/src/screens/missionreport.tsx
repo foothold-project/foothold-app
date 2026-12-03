@@ -294,7 +294,7 @@ export function RunReportU15({ id, cancel, close, robot, robotId, sim, robots, u
       {r && <>
         {!c.evs && <p className="u8-msg mu2" role="status">지점 기록을 받는 중…</p>}
         {c.evs && 'why' in c.evs && <p className="u8-msg" role="alert" data-run-why>지점 기록을 받지 못했습니다. {c.evs.why} <button type="button" className="btns" onClick={() => c.setAgain((n) => n + 1)}>다시 시도</button></p>}
-        <RecordedRouteRecovery run={r} events={c.evs && 'ok' in c.evs ? c.evs.ok.items : []} robotId={robotId ?? undefined} robots={robots} user={user} plain="btns" primary="btns" />
+        <RecordedRouteRecovery run={r} events={c.evs && 'ok' in c.evs ? c.evs.ok.items : []} robotId={robotId ?? undefined} robots={robots} user={user} plain="btns" primary="btnp" />
         {c.evs && 'ok' in c.evs && c.evs.ok.cut && <p className="u8-msg mu2" data-run-cut>사건이 많아 앞 {(PAGES * PER).toLocaleString('en-US')} 건만 보았습니다. 뒤 지점은 빠졌을 수 있습니다.</p>}
         {v && <CompareBody c={v} running={!r.ended_at} name={r.scenario_name} robot={robot ?? ''} tag={sim === undefined ? '' : sim ? '모의 실행' : '실제'} />}
       </>}
