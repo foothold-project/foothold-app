@@ -1936,7 +1936,38 @@ class Realtime:
                 (records if effect.target == 'audit' else safety).append(effect)
         self.apply(safety + records)
 
+    def holder_screen_fresh(self, rid):
+        """조종권을 쥔 화면의 권한 스냅샷이 0.5 초 안이다 (움직임 문턱). 화면 연결이 없는 쥔 이 (폰 등) 는 지금 규칙 그대로.
+
+        조종권 회수는 REAL_AUTH_STALE_S (3 초) 이지만, 움직임은 화면 권한 · 에이전트 인증 어느 쪽이든 0.5 초를 넘으면 내보내지 않는다
+        (Codex 12/03 23:59: 큐에서 기다리던 cmd 가 화면 권한 0.65 초 뒤에 나감).
+        """
+        record = self.arbiter.robots.get(rid)
+        holder = record.holder if record else None
+        if holder is None or holder.actor is None:
+            return True
+        screen = self.screens.get(holder.actor.connection)
+        if screen is None or screen.actor != holder.actor:
+            return True
+        return screen.policy is not None and self.clock() - screen.policy.checked <= .5
+
+    def goal_motion_fresh(self, rid, peer):
+        """목표 주행을 이어 가도 되는 신선한 인증 (에이전트 인증 · 쥔 화면 권한 둘 다 0.5 초 안, 실기는 현장 승인)."""
+        record = self.arbiter.robots.get(rid)
+        holder = record.holder if record else None
+        return (holder is not None and holder.holder_type == 'USER' and not peer.closing
+                and not self.owner_uncertain and rid not in self.robot_changes
+                and self.clock() - peer.auth_checked <= .5 and self.holder_screen_fresh(rid)
+                and (peer.simulation or self.field_approved(rid)))
+
     def blocked_agent_control(self, peer, body):
+        if (not peer.simulation and body.get('t') in ('cmd', 'unlock', 'posture', 'action', 'gait', 'goal')
+                and not self.holder_screen_fresh(next((key for key, value in self.agents.items() if value is peer), None))):
+            # 최종 송신 직전 재확인: 큐에 들어간 뒤 화면 권한이 늦어졌으면 움직임은 버린다 (STOP · lease 는 여기 안 걸림)
+            if body.get('t') == 'cmd':
+                self.note_audit(next((key for key, value in self.agents.items() if value is peer), None),
+                                {'op': 'CMD_DROPPED', 'data': {'reason': 'POLICY_STALE'}})
+            return True
         if peer.state.get('remote_held') is True and (
                 body.get('t') in ('cmd', 'unlock', 'posture', 'action', 'gait', 'goal')
                 or (body.get('t') == 'lease' and body.get('holder_type') == 'USER')):
@@ -4067,6 +4098,13 @@ class Realtime:
                 elif at - peer.last_ping >= 1 and not peer.closing:
                     peer.last_ping = at
                     self.put(peer, self.agent_ping(peer))
+                # 목표 주행 맥박 (Codex 12/03 23:59): 인증이 신선할 때만 0.2 초마다. 에이전트는 이것이 0.5 초 끊기면 목표를
+                # 0 속도로 붙잡고 (조종권 · 목표 그대로) 다시 오면 이어 간다. ping 은 이 권한의 근거가 아니다.
+                if (self.__dict__.get('goals', {}).get(rid) and not peer.closing
+                        and at - peer.__dict__.get('goal_auth_at', float('-inf')) >= .2
+                        and self.goal_motion_fresh(rid, peer)):
+                    peer.goal_auth_at = at
+                    self.put(peer, {'t': 'goal.auth', 'goal_id': self.goals[rid]})
 
     def record(self, effect):
         body, rid = effect.body, UUID(effect.robot)
