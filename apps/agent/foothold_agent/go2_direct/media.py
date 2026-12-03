@@ -281,7 +281,7 @@ class Source:
         self.reopens = Counter()
         self.counts = Counter()           # 라이다 받은 판 · 보낸 판 길별 수 (GO2_MEDIA_WS results 에 30 초마다)
         self.camera_ok = float('-inf')    # 마지막 GetImageSample 성공
-        self.camera_idle = self.lidar_idle = self.deskew_idle = MEDIA_IDLE_S  # 다시 열어도 판이 없으면 두 배씩
+        self.camera_idle = self.deskew_idle = MEDIA_IDLE_S  # 다시 열어도 판이 없으면 두 배씩
         from foothold_agent.depth.source import Source as DepthSource
         self.depth_source = DepthSource(config, env, recorder=self.recorder,
                                         recording_allowed=enabled) if include_depth else None
@@ -801,7 +801,7 @@ class Source:
                 except Exception:
                     pass  # Point-LIO 가 없으면 몸 IMU 자세로
             opened = deskew_opened = self.now()
-            tried, retry = float('-inf'), REOPEN_RETRY_S
+            tried, retry, step = float('-inf'), 0., REOPEN_RETRY_S  # retry: 다음 시도까지 간격 (첫 시도는 바로), step: 그다음 간격
             reopen = getattr(getattr(self.channel, 'cloud_bus', None), 'reopen', None)
             while not self.closing.wait(.02) and self.enabled():
                 self.publish_clouds()
@@ -815,13 +815,13 @@ class Source:
                         self.reopened('deskew', quiet, 'reopen_reader' if reopen(DEFAULT_TOPIC) else 'close_pending')
                         deskew_opened = now
                 if self.cloud_heard > tried:
-                    retry = REOPEN_RETRY_S  # 시도 뒤 판이 왔다
+                    retry, step = 0., REOPEN_RETRY_S  # 시도 뒤 판이 왔다
                     self.lidar_blocked_since = None
                     self.unresponsive('lidar', False)
                 if now-max(self.cloud_heard, opened) >= MEDIA_IDLE_S and now-tried >= retry:
                     # 원시 · deskew 판이 모두 멎음: 그 DDS 읽기만 새로 연다 (lowstate · sport · 정지 길은 그대로).
-                    # 간격은 마지막 시도 시각 기준 (판 수신 시각과 섞지 않음): 1 초부터 두 배씩 10 초까지
-                    quiet, tried, retry = now-self.cloud_heard, now, min(retry*2, REOPEN_RETRY_MAX_S)
+                    # 간격은 마지막 시도 시각 기준 (판 수신 시각과 섞지 않음): 1 · 2 · 4 · 8 · 10 초
+                    quiet, tried, retry, step = now-self.cloud_heard, now, step, min(step*2, REOPEN_RETRY_MAX_S)
                     if reopen is None:
                         self.reopened('lidar', quiet, 'resubscribe')
                         return  # finally 가 구독을 닫고 observe 가 1 초 뒤 새로 연다

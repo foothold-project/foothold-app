@@ -437,3 +437,21 @@ def test_quiet_lidar_after_normal_frames_reopens_at_a_bounded_rate():
     finally:
         src.close()
 
+
+def test_lidar_reopen_gaps_are_1_2_4_8_then_capped(monkeypatch):
+    """Codex 11 차: 첫 재시도 간격이 2 초로 시작했다. 1 · 2 · 4 · 8 · 10 초 (여기서는 0.1 배로 줄여 잰다)."""
+    monkeypatch.setattr(media, 'REOPEN_RETRY_S', .1)
+    monkeypatch.setattr(media, 'REOPEN_RETRY_MAX_S', 1.)
+    times = []
+    bus = Bus()
+    bus.reopen = lambda topic: (times.append(time.monotonic()) if topic == media.RAW_TOPIC else None, False)[1]
+    bus.blocked = lambda topic: False
+    src = source(lambda env, channel, serial, callback=None: NS(Close=lambda: None), NS(cloud_bus=bus))
+    threading.Thread(target=src.observe, args=('lidar', src.lidar), daemon=True).start()
+    try:
+        assert wait_for(lambda: len(times) >= 7, 6.)
+        gaps = [round(b-a, 1) for a, b in zip(times, times[1:])][:6]
+        assert gaps == [.1, .2, .4, .8, 1., 1.], gaps
+    finally:
+        src.close()
+
