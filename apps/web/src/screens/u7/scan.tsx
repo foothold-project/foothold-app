@@ -172,19 +172,23 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   // 이 층이 어느 시뮬 월드의 층인지는 GET /simulation/worlds 의 floors[].floor_id. 월드가 없는 층 · 남의 슬롯 · 실패는 서버 글 그대로 한 줄
   const [moving, setMoving] = useState(false), [moveWhy, setMoveWhy] = useState('');
   // 고른 시뮬이 위치 없음(noloc)일 때만 몸의 월드와 이 층의 월드를 견줌. other = 다른 지형 이름(같은 월드면 '' · 「위치를 기다리는 중」 그대로)
-  const [simWorld, setSimWorld] = useState<{ rid: string; floor: string; other: string } | null>(null);
+  // ended = 시뮬 시간이 다 되어 서버가 내림(GET /simulation/robots expired · reason time_limit). 납품 22 격리: 옮긴 뒤 9 s 만에 내려졌는데 화면은 옛 「다른 지형」 글을 그대로 보였다
+  const [simWorld, setSimWorld] = useState<{ rid: string; floor: string; other: string; ended?: boolean } | null>(null);
   const simNoLoc = !!simR && mk.why === 'noloc' && !moving;
   useEffect(() => {
     if (!simNoLoc || !simR) return undefined;
     let live = true;
-    Promise.all([api.simRobots(), api.simWorlds()]).then(([l, c]) => {
+    // 위치 없음 동안 5 s 마다 다시 견줌(옮긴 직후 아직 목록에 없던 몸 · 그 뒤 시간 끝남을 놓치지 않게)
+    const look = () => Promise.all([api.simRobots(), api.simWorlds()]).then(([l, c]) => {
+      if (!live) return;
       const body = l.items.find((x) => x.robot_id === simR.id), here = c.worlds.find((w) => w.floors?.some((f) => f.floor_id === a.floor));
-      if (!live || !body) return;
+      if (!body) { setSimWorld({ rid: simR.id, floor: a.floor, other: '', ended: !!l.expired?.some((x) => x.robot_id === simR.id) }); return; }   // 몸 없음 = 옛 「다른 지형」 글을 지움
       const there = c.worlds.find((w) => w.id === body.world_id);
       setSimWorld({ rid: simR.id, floor: a.floor, other: here && body.world_id === here.id ? '' : there?.name
         || (body.world_id.startsWith('terrain-') ? '시험 지형' : body.world_id) });   // 지형 만들기 세계 = terrain-<지형 내용 해시>(목록에 없음) · 해시를 그대로 보이지 않음(납품 22 격리 그림)
     }, () => undefined);
-    return () => { live = false; };
+    void look(); const t = setInterval(() => void look(), 5000);
+    return () => { live = false; clearInterval(t); };
   }, [simR?.id, simNoLoc, a.floor]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setMoveWhy(''); }, [m.rid]);
   const moveHere = async (r: Robot) => {
@@ -348,10 +352,12 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   // 다른 지형(시험 지형 · 다른 시뮬 월드)에 떠 있는 시뮬은 이 층 위치를 영영 받지 못한다(서버가 승인 지도와 안 맞는 위치의 floor_id · x · y 를 비움) →
   // 「위치를 기다리는 중」 대신 「이 층에 없음 · 이 층으로 옮기기」(FIX-LIST 22 · P48). 몸의 월드 = GET /simulation/robots world_id, 이 층의 월드 = GET /simulation/worlds floors[].floor_id
   const otherWorld = !!simR && simWorld?.rid === simR.id && simWorld.floor === a.floor && !!simWorld.other && mk.why === 'noloc';
-  const away = mk.why === 'elsewhere' || (mk.why === 'noloc' && !!simR && scanOff(simR)) || otherWorld;   // 이 층에 없음(다른 층 · 꺼짐 · 다른 지형)
+  const timeUp = !!simR && simWorld?.rid === simR.id && simWorld.floor === a.floor && !!simWorld.ended && mk.why === 'noloc';
+  const away = mk.why === 'elsewhere' || (mk.why === 'noloc' && !!simR && scanOff(simR)) || otherWorld || timeUp;   // 이 층에 없음(다른 층 · 꺼짐 · 다른 지형)
   const block = mock && !pickShown && simR && (away || moving || !!moveWhy || mk.why === 'nosite' || mk.why === 'noloc') ? (
     moving ? { title: `${simR.name} 을 이 층으로 옮기는 중`, why: '시뮬 로봇을 이 층 시뮬 월드에 다시 띄웁니다. 자리를 받으면 바로 시작할 수 있습니다.', act: null, wait: true }
     : moveWhy ? { title: `${simR.name} 을 이 층으로 옮기지 못했습니다`, why: moveWhy, act: { label: '다시 옮기기', go: () => void moveHere(simR) } }
+    : timeUp ? { title: `${simR.name} 시뮬 시간이 다 되었습니다`, why: '시간이 다 되어 서버가 시뮬을 끝냈습니다. 이 층 시뮬 월드로 다시 띄워 모의 스캔합니다.', act: { label: '이 층으로 다시 띄우기', go: () => void moveHere(simR) } }
     : away ? { title: `${simR.name} 은 이 층에 없습니다`, why: `${simPlace ? `지금 ${placeLabel(simPlace, lang)} 에 있습니다. ` : otherWorld && simWorld?.other ? `지금 다른 지형 「${simWorld.other}」 에 있습니다. ` : ''}이 층 시뮬 월드로 옮겨 모의 스캔합니다.`, act: { label: '이 층으로 옮기기', go: () => void moveHere(simR) } }
     : mk.why === 'nosite' ? { title: '이 층에는 현장 3D 가 없습니다', why: '시뮬 라이다는 현장 3D 가 있는 층에서만 잽니다. 지도 파일을 올리거나 실기 로봇으로 스캔합니다.', act: { label: '지도 올리기', go: back } }
     : { title: `${simR.name} 위치를 기다리는 중`, why: '시뮬 로봇 위치를 받으면 바로 시작할 수 있습니다.', act: null, wait: true }) : null;
@@ -436,7 +442,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
         {busyN > 0 && <span className="mu2" style={{ fontSize: '12.5px', textAlign: 'center' }} data-scan-pick-busy>임무 중인 로봇 {busyN} 대는 뺐습니다</span>}
         {noLive && scanNext(null).acts.map((x) => <a key={x.k} className="btnp" href={x.href} data-scan-act={x.k}>{x.label}</a>)}
       </div>}
-      {block && <div className="g dk u7-scanpick" role="group" aria-label="막힌 까닭" data-scan-block={moving ? 'moving' : moveWhy ? 'move-fail' : away ? 'away' : mk.why}>
+      {block && <div className="g dk u7-scanpick" role="group" aria-label="막힌 까닭" data-scan-block={moving ? 'moving' : moveWhy ? 'move-fail' : timeUp ? 'time-up' : away ? 'away' : mk.why}>
         <span className="ttl" style={{ fontSize: '18px', display: 'flex', alignItems: 'center', gap: '10px' }}>{'wait' in block && block.wait && <span className="u7-spin" aria-hidden="true" />}{block.title}</span>
         <span className="mu2" style={{ fontSize: '13.5px', fontWeight: 600, lineHeight: 1.55 }} data-scan-block-why>{block.why}</span>
         <div className="row u7-scanpick-acts">

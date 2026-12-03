@@ -231,6 +231,15 @@ describe('모의 스캔 · 화면', () => {
     expect($('[data-scan-block-why]')!.textContent).not.toContain('e1390ef5');
   });
 
+  it('(2c) 옮긴 시뮬이 시간 한도로 내려짐(목록에 없음 · expired time_limit) = 옛 「다른 지형」 글 대신 「시뮬 시간이 다 되었습니다 · 다시 띄우기」(납품 22 격리 06:00)', async () => {
+    const worlds = { status: 200, body: { worlds: [{ id: 'factory_site', name: '큰 공장', description: '', floors: [{ floor_id: 'f1', name: '1층', floor_z: 0, map_version_id: 'v2' }] }], slots: [], max_robots: 4 } };
+    const gone = { status: 200, body: { items: [], expired: [{ robot_id: 'r-s', owner_id: 'u', generation: 2, reason: 'time_limit' }], cleanup: [], manager_error: null } };
+    await pickSim(null, { 'GET /simulation/worlds': worlds, 'GET /simulation/robots': gone }); await flush();
+    expect($('[data-scan-block]')?.getAttribute('data-scan-block')).toBe('time-up');
+    expect($('[data-scan-block]')!.textContent).toContain('시뮬 시간이 다 되었습니다');
+    expect($('[data-scan-block-act="go"]')!.textContent).toBe('이 층으로 다시 띄우기');
+  });
+
   it('(3) 다른 층 위치 = 그 까닭 · 현장 3D 없는 판 = 그 까닭 · 둘 다 시작 회색', async () => {
     await pickSim({ floor_id: 'f9', map_version_id: 'v9', x: 1, y: 1, yaw: 0, confidence: 1, updated_at: '2026-12-03T00:00:00Z' });
     // 팀장 12/03 22:30 3: 다른 층 시뮬 = 막지 않고 이 층 시뮬 월드로 옮김(내리기 + 띄우기). 이 시험 서버에는 시뮬 월드 길이 없어 「옮기지 못함」 + 다시 옮기기 · 다른 로봇 고르기
