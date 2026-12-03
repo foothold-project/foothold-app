@@ -34,15 +34,15 @@ def drive_then_stop(now, sink, normal, emergency, frame):
 
 
 def test_link_lost_latch_then_remote_walking_with_stick_gaps_sends_no_stop():
-    """18:13:30~ 되풀이 재현: 잠긴 출력에서 리모컨이 걷게 하는 동안 막대가 잠깐 (0.5 s 넘게) deadband 안이어도
-    몸이 리모컨 때문에 움직이는 중이면 「움직임 — 정지 명령 다시 보냄」 을 내지 않는다."""
+    """18:13:30~ 되풀이 재현: 잠긴 출력에서 리모컨이 걷게 하는 동안 막대가 잠깐 (리모컨 hold 0.5 s 안) deadband 안이어도
+    「움직임 — 정지 명령 다시 보냄」 을 내지 않는다. hold 를 넘는 틈은 리모컨 입력 끊김 (Codex 12/03 반려 · 아래 시험)."""
     now, sink, normal, emergency, session, client, _, frame = rig()
     drive_then_stop(now, sink, normal, emergency, frame)
     session.disconnect()   # 서버 링크 끊김
     normal.calls.clear(); emergency.calls.clear()
     for seq in range(100, 160):
-        # 막대 1 s 잡고 0.7 s 놓기를 되풀이 (놓은 동안에도 몸은 걷는 중)
-        remote_tick(now, session, client, seq, stick=((seq - 100) % 17) < 10)
+        # 막대 1 s 잡고 0.4 s 놓기를 되풀이 (놓은 동안에도 몸은 걷는 중)
+        remote_tick(now, session, client, seq, stick=((seq - 100) % 14) < 10)
         sink.drain()
         sink.check_watchdog()
     assert stops(normal, emergency) == 0
@@ -50,8 +50,9 @@ def test_link_lost_latch_then_remote_walking_with_stick_gaps_sends_no_stop():
     assert sink.latched and sink._operator_stop   # 잠금은 그대로 (앱 쪽 출력만 막음)
 
 
-def test_remote_state_walk_without_stick_packet_sends_no_stop():
-    """리모컨 막대 값이 LowState 에 없고 순정 동작 상태 (2006) 와 몸 움직임만 보여도 리모컨 걸음이다."""
+def test_motion_state_walk_without_handset_input_does_not_yield_app_stop():
+    """Codex 12/03 반려 P1 로 뒤집음: 막대 · 키 입력 없이 순정 동작 상태 (2006) 와 몸 움직임만 보이면 리모컨 「쓰임」 이
+    아니다. 앱 움직임 뒤의 앱 STOP 은 지금처럼 몸 정지를 낸다 (옛 기대: 정지 0)."""
     now, sink, normal, emergency, session, client, _, frame = rig()
     drive_then_stop(now, sink, normal, emergency, frame)
     normal.calls.clear(); emergency.calls.clear()
@@ -62,7 +63,27 @@ def test_remote_state_walk_without_stick_packet_sends_no_stop():
         session.feedback.consume(client)
         sink.drain()
         sink.check_watchdog()
+    assert stops(normal, emergency) >= 1
+
+
+def test_handset_gap_longer_than_hold_ends_remote_yield():
+    """리모컨 입력이 끊기면 hold (0.5 s) 만 지나 양보가 꺼진다: 앱 움직임 뒤 앱 STOP 잠금에서 막대를 1 s 놓았는데
+    몸이 계속 움직이면 정지가 다시 나간다 (옛 판은 2 s 동안 0)."""
+    now, sink, normal, emergency, session, client, _, frame = rig()
+    drive_then_stop(now, sink, normal, emergency, frame)
+    seq = 100
+    for _ in range(5):
+        remote_tick(now, session, client, seq, stick=True); seq += 1
+        sink.drain(); sink.check_watchdog()
+    normal.calls.clear(); emergency.calls.clear()
+    for _ in range(4):   # hold 안: 아직 양보
+        remote_tick(now, session, client, seq, stick=False); seq += 1
+        sink.drain(); sink.check_watchdog()
     assert stops(normal, emergency) == 0
+    for _ in range(6):   # hold 넘음 · 몸은 움직임
+        remote_tick(now, session, client, seq, stick=False); seq += 1
+        sink.drain(); sink.check_watchdog()
+    assert stops(normal, emergency) >= 1
 
 
 def test_close_during_remote_walk_sends_no_stop():
@@ -186,7 +207,7 @@ def test_runner_lock_during_remote_walk_sends_no_stop():
     sink.runner = LockedRunner()
     normal.calls.clear(); emergency.calls.clear()
     for seq in range(100, 150):
-        remote_tick(now, session, client, seq, stick=((seq - 100) % 17) < 10)
+        remote_tick(now, session, client, seq, stick=((seq - 100) % 14) < 10)
         sink.drain(); sink.check_watchdog()
     assert sink._runner_relatched and sink._operator_stop and sink.latched
     assert stops(normal, emergency) == 0
@@ -353,3 +374,54 @@ def test_runner_stop_packets_resume_after_remote_release():
     for seq in range(105, 140):   # 놓고 3.5 s 서 있음
         remote_tick(now, session, client, seq, stick=False, moving=False); sink.drain()
     assert True in sink.runner.stops
+
+
+
+def _app_move_then_state_sample(stick):
+    """앱 전진 Move 를 보내고 40 ms 뒤 SportModeState 2006 한 표본 (리모컨 키 없음 · 막대 deadband 아래 또는 없음)."""
+    now, sink, normal, emergency, session, client, _, frame = rig()
+    frame('cmd', seq=1, lease_id='fake-lease', axes=[1.5, 0., 0.])
+    now.value += .05
+    sink.drain()
+    assert normal.calls[-1][0] == 'Move' and normal.calls[-1][1][0] > 0
+    data = packet(ly=.10) if stick == 'under-deadband' else None
+
+    def feed(seq, state):
+        msg = low(seq)
+        if data is not None:
+            msg.wireless_remote = data
+        session.feedback.lowstate(msg)
+        session.feedback.sportmodestate(sport(seq, velocity=(.4, 0., 0.), error_code=state))
+        session.feedback.consume(client)
+    now.value += .04
+    feed(100, 2006)
+    normal.calls.clear(); emergency.calls.clear()
+    return now, sink, normal, emergency, frame, feed
+
+
+@pytest.mark.parametrize('stick', ['under-deadband', 'missing'])
+def test_single_motion_state_sample_after_app_move_does_not_block_app_stop(stick):
+    """Codex 12/03 반려 P1: 리모컨 입력 (키 · deadband 넘는 막대) 이 없으면 앱 Move 뒤 늦게 온 2006 한 표본으로
+    리모컨 「쓰임」 을 켜지 않는다. 앱 Move 뒤의 몸 움직임은 앱 것이므로 앱 STOP 이 두 길로 나간다."""
+    now, sink, normal, emergency, frame, feed = _app_move_then_state_sample(stick)
+    frame('stop', cause='user_stop')
+    for seq in range(101, 126):   # 뒤 표본은 상태 0 · 몸은 계속 움직임 · 1 s
+        now.value += .04
+        feed(seq, 0)
+        sink.drain(); sink.check_watchdog()
+    assert sink.latched
+    assert stops(normal) >= 1 and stops(emergency) >= 1
+    assert ('Move', ZERO) in normal.calls + emergency.calls
+
+
+@pytest.mark.parametrize('stick', ['under-deadband', 'missing'])
+def test_runner_lock_with_motion_states_but_no_handset_input_stops_app_motion(stick):
+    """같은 반려의 변형: 2006 이 계속 와도 키 · 막대 입력이 없으면 앱 움직임 뒤 실행기 잠김은 몸 정지를 낸다."""
+    now, sink, normal, emergency, frame, feed = _app_move_then_state_sample(stick)
+    sink.runner = LockedRunner()
+    for seq in range(101, 126):
+        now.value += .04
+        feed(seq, 2006)
+        sink.drain(); sink.check_watchdog()
+    assert sink._runner_relatched
+    assert stops(normal, emergency) >= 1 and ('Move', ZERO) in normal.calls + emergency.calls

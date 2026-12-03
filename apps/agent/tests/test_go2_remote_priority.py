@@ -183,7 +183,7 @@ def test_emergency_remote_failure_reported_and_retried_on_independent_lane(caplo
         return -1
     emergency.StopMove = reject
     for _ in range(3):
-        now.value += 2.1   # 앞 회의 리모컨 활동이 REMOTE_BODY_S (2 s) 를 넘어 끝남
+        now.value += 2.1   # 앞 회의 리모컨 활동이 hold (0.5 s) 를 넘어 끝남
         sample(session.feedback, next(seq), packet(), moving=True)
         session.feedback.consume(client)
         assert sink.check_watchdog()

@@ -22,7 +22,6 @@ FEEDBACK_MAX_AGE_S = .20
 STOP_RETRY_S = .20
 STOP_BACKOFF_AFTER = 5     # StopMove 가 이만큼 잇달아 실패 (3104 등) 하면 그 길의 재시도를 늦추고 기록을 줄인다 (L5)
 STOP_BACKOFF_S = 1.0
-REMOTE_BODY_S = 2.0  # 막대 · 키를 놓은 뒤에도 이만큼은 리모컨이 남긴 몸 움직임 (걸음 끝 · 멈칫) 으로 본다
 QUIET_STOP_MAX_S = 1.0  # receipt-to-dispatch bound; an already running SDK RPC cannot be cancelled
 RUNNER_RELATCHED = ('START 실행기가 정지 잠금 상태입니다 (연결 프로그램이나 실행기가 다시 켜졌거나 해제가 닿지 않음) · '
                     '조종권자가 잠금을 풀어야 합니다')
@@ -328,15 +327,17 @@ class Go2Sink:
     def _hand_yield(self):
         # Caller owns the memory lock. 손 리모컨이 몸을 쥐고 있으면 어느 정지 길 (일반 · 비상 · 풀어 주기 · 닫힘) 도
         # StopMove · Move(0) 를 내지 않는다 (팀장 11/30 23:15 · 12/01 00:09 · Go2 X 12/03 18:13 링크 끊김 뒤 되풀이).
-        # ① 막대 · 키 활동 중 ② 리모컨 활동 (막대 · 순정 동작 상태) 이 앱의 마지막 움직임보다 뒤이고 그 뒤 REMOTE_BODY_S
-        # 안에 몸이 움직이는 중 (리모컨이 남긴 움직임). 켜짐 · 승인 회수 · 신원 · 입력 끊김 · 출력 고장 · 닫힘 · 사람 STOP
+        # ① 막대 · 키 활동 중 ② 실제 막대 · 키 입력이 앱의 마지막 움직임보다 뒤이고 그 뒤 리모컨 hold (기본 0.5 s) 안에
+        # 몸이 움직이는 중 (막대 표본이 늦은 틈). 켜짐 · 승인 회수 · 신원 · 입력 끊김 · 출력 고장 · 닫힘 · 사람 STOP
         # 어느 잠금이든 같다 (팀장 12/03 18:56 「어느 모드 · 어느 잠금에서도 리모컨이 이긴다」). 리모컨이 안 쓰이면 지금 규칙.
+        # 순정 동작 상태 (1001 · 1002 · 2006) 표본만으로는 켜지 않는다: 앱 Move 뒤 늦게 온 한 표본이 앱 STOP 을 막았다
+        # (Codex 12/03 반려 P1). 앱이 Move 를 보낸 뒤의 몸 움직임은 앱 것이다.
         if self.remote is None:
             return False
         if self.remote.snapshot(include_state=False)[0] is True:
             return True
-        last = self.remote.snapshot()[1]
-        if last <= self._last_app_motion or self.now()-last >= REMOTE_BODY_S or self._special_busy():
+        last = self.remote.snapshot(include_state=False)[1]
+        if last <= self._last_app_motion or self.now()-last >= self.remote.hold_s or self._special_busy():
             return False
         sample = self._posture_sample()
         return sample.get('sequence', -1) >= 0 and not sample['still']
