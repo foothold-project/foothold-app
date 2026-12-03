@@ -456,7 +456,9 @@ class AgentVoiceCommand(Contract):
 class AgentVoiceCommandResult(Contract):
     """delivered: 조종권을 쥔 화면 연결의 보낼 줄에 들어갔다 (화면이 실행했다는 뜻은 아님)."""
     delivered: bool
-    reason: Literal['no_lease'] | None = None
+    # latched: 사람이 누른 STOP 잠금 · remote_active: 손 리모컨 사용 중 (팀장 12/04 01:20 리모컨 > 사람 STOP > 음성).
+    # voice: 서버 음성 주인이 조종권을 잠깐 쥐고 실행함 (시스템 잠금은 풀고). 그 밖 거절은 refused.
+    reason: Literal['no_lease', 'latched', 'remote_active', 'voice', 'refused'] | None = None
 
 
 class ScreenVoiceCommand(Contract):
@@ -2847,8 +2849,9 @@ class ScreenLeaseUpdate(Contract):
     # (lease_period_end, A4 11/29). holder.client_kind: 'web' | 'app' (None for a RUN holder).
     # 시뮬 · 데모 로봇의 예약 칸 (팀장 12/03 04:20): 시작 60 초 전 쥔 화면에 scheduled_run_soon (조종권은 그대로),
     # 시각이 되어 서버가 거두면 scheduled_run.
+    # voice_takeover (팀장 12/04 01:20): 로봇이 들은 음성 자세 명령이 잠깐 조종권을 가져감 (끝나면 돌려줌).
     cause: Literal['admin_takeover', 'owner_takeover', 'same_user_handover', 'lease_period_end',
-                   'scheduled_run_soon', 'scheduled_run'] | None = Field(default=None, exclude_if=lambda v: v is None)
+                   'scheduled_run_soon', 'scheduled_run', 'voice_takeover'] | None = Field(default=None, exclude_if=lambda v: v is None)
     # 이 화면 사용자가 누를 조종권 단추 (11/29 D11). 서버가 받는 사람마다 넣는다.
     lease_actions: LeaseAction | None = Field(default=None, exclude_if=lambda v: v is None)
 

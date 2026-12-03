@@ -166,6 +166,16 @@ def test_body_command_goes_only_to_the_lease_holder_screen(client, seeded, rt, m
     headers = app_token(client)
     with agent(client, seeded) as ag, screen(client, headers) as holder, screen(client, headers) as other:
         lease = take(holder, ag, rid)
+        # 풀린 로봇: 자세 명령도 지금 길 (쥔 화면). 잠긴 로봇의 자세 명령은 음성 주인 길 (아래 음성 우선 시험)
+        from .test_realtime import state
+        import time
+        unlocked = state(3, stop_ref=rt.arbiter.robot(str(rid)).stop_ref)
+        unlocked['latched'] = False
+        ag.send_json(unlocked)
+        for _ in range(40):
+            if rt.agents[str(rid)].state.get('latched') is False:
+                break
+            time.sleep(0.05)
         before = rt.arbiter.robot(str(rid)).stop_ref
         response = command(client, bearer(seeded), FORWARD)
         assert response.json() == {'delivered': True, 'reason': None}
@@ -209,3 +219,120 @@ def test_voice_command_event_text_is_what_then_heard():
     from apps.server.fh_server import event_messages as M
     params = {'time': '14:02', 'robot': 'Go2 X', 'reason': '음성으로 전진함 · 들은 말 앞으로 가'}
     assert M.render_ko('VOICE_COMMAND', params) == '14:02 Go2 X 음성으로 전진함 · 들은 말 앞으로 가'
+
+
+# ---------------------------------------------------------------- 음성 우선 (팀장 12/04 01:20 · 01:22, 범위 (B))
+
+def _post_in_thread(client, seeded, body):
+    import threading
+    box = {}
+    thread = threading.Thread(target=lambda: box.update(r=command(client, bearer(seeded), body)))
+    thread.start()
+    return thread, box
+
+
+def _pump(ag, frame, kind, predicate=lambda x: True, total=6.0):
+    """살아 있는 에이전트처럼 상태를 0.3 s 마다 다시 보내며 kind 틀을 기다린다 (3 s 조용하면 서버가 끊음)."""
+    import json, time
+    from .test_realtime import receive
+    end = time.monotonic() + total
+    while time.monotonic() < end:
+        ag.send_json(frame)
+        try:
+            async def wait():
+                import asyncio
+                async with asyncio.timeout(.3):
+                    while True:
+                        packet = await ag._send_rx.receive()
+                        ag._raise_on_close(packet)
+                        body = json.loads(packet['text'])
+                        if body.get('t') == kind and predicate(body):
+                            return body
+            return ag.portal.call(wait)
+        except TimeoutError:
+            continue
+    raise AssertionError(f'no {kind}')
+
+
+def _state(gen, stop_ref, latched=True, **extra):
+    from .test_realtime import state
+    frame = state(gen, stop_ref=stop_ref)
+    frame['latched'] = latched
+    frame.update(extra)
+    return frame
+
+
+def _confirm_handover(ag, gen, latched=True):
+    stop = _pump(ag, _state(gen, 0, latched), 'stop')   # stop_ref 0: 아직 넘김을 확인하지 않음
+    return _pump(ag, _state(gen, stop['stop_ref'], latched), 'lease', lambda x: x.get('lease_id') is not None)['lease_id']
+
+
+def _unlock_and_stand(ag, lease, gen):
+    unlock = _pump(ag, _state(gen, gen - 1), 'unlock')
+    assert unlock['lease_id'] == lease
+    posture = _pump(ag, _state(gen, gen - 1, False), 'posture')
+    assert posture['lease_id'] == lease and posture['action'] == 'stand_up'
+    done = {'request_id': posture['request_id'], 'action': 'stand_up', 'status': 'SUCCEEDED', 'code': 'OK', 'sdk_code': None}
+    return _state(gen, gen - 1, False, posture_result=done)
+
+
+STAND = {'command': 'stand', 'transcript': '일어나'}
+
+
+def test_system_latch_stand_voice_takes_lease_unlocks_stands_and_releases(client, seeded, rt):
+    from .test_realtime import receive, state
+    rid = str(seeded['robots']['mine'])
+    with agent(client, seeded) as ag:
+        ag.send_json(state(2))   # 시스템 잠금 (BOOT 등 · 사람 STOP 아님)
+        thread, box = _post_in_thread(client, seeded, STAND)
+        lease = _confirm_handover(ag, 3)
+        assert rt.arbiter.robot(rid).holder.actor.display_name == '음성'
+        done = _unlock_and_stand(ag, lease, 4)
+        thread.join(10)
+        assert box['r'].json() == {'delivered': True, 'reason': 'voice'}
+        # 자세가 끝나면 원래 주인 (없음) 에게: 비움
+        assert _pump(ag, done, 'lease')['lease_id'] is None
+        assert rt.arbiter.robot(rid).holder is None
+
+
+def test_human_stop_or_remote_blocks_voice_and_changes_nothing(client, seeded, rt):
+    from .test_realtime import state
+    rid = str(seeded['robots']['mine'])
+    with agent(client, seeded) as ag:
+        ag.send_json(state(2, latch_cause='user_stop'))
+        import time
+        for _ in range(40):
+            if rt.agents[rid].state.get('latch_cause') == 'user_stop':
+                break
+            time.sleep(0.05)
+        before = rt.arbiter.robot(rid).stop_ref
+        assert command(client, bearer(seeded), STAND).json() == {'delivered': False, 'reason': 'latched'}
+        assert command(client, bearer(seeded), FORWARD).json() == {'delivered': False, 'reason': 'latched'}
+        frame = state(3)
+        frame['latched'], frame['remote_held'] = False, True
+        ag.send_json(frame)
+        for _ in range(40):
+            if rt.agents[rid].state.get('remote_held') is True:
+                break
+            time.sleep(0.05)
+        assert command(client, bearer(seeded), STAND).json() == {'delivered': False, 'reason': 'remote_active'}
+        r = rt.arbiter.robot(rid)
+        assert r.holder is None and r.transfer is None and r.stop_ref == before
+
+
+def test_app_holder_latched_voice_wins_notifies_and_gives_back(client, seeded, rt):
+    from .test_realtime import receive, screen, take
+    rid = str(seeded['robots']['mine'])
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as holder:
+        first = take(holder, ag, rid)
+        person = rt.arbiter.robot(rid).holder.actor
+        thread, box = _post_in_thread(client, seeded, STAND)
+        lease = _confirm_handover(ag, 4)
+        assert receive(holder, 'lease', predicate=lambda x: x.get('cause') == 'voice_takeover', timeout=1)
+        done = _unlock_and_stand(ag, lease, 5)
+        thread.join(10)
+        assert box['r'].json() == {'delivered': True, 'reason': 'voice'}
+        done['stop_ref'] = 0
+        stop = _pump(ag, done, 'stop')
+        back = _pump(ag, _state(5, stop['stop_ref'], False), 'lease', lambda x: x.get('lease_id') is not None)['lease_id']   # 끝나면 같은 사람에게 돌려줌 (평소 넘김)
+        assert back not in (first, lease) and rt.arbiter.robot(rid).holder.actor == person

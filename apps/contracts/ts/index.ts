@@ -438,7 +438,7 @@ export interface AgentVoiceCommand {
 
 export interface AgentVoiceCommandResult {
   delivered: boolean;
-  reason: "no_lease" | null;
+  reason: "no_lease" | "latched" | "remote_active" | "voice" | "refused" | null;
 }
 
 export interface AgentVoiceReply {
@@ -5114,7 +5114,7 @@ export interface ScreenLeaseUpdate {
   holder: Record<string, unknown> | null;
   lease_id?: string | null;
   since: string | null;
-  cause?: "admin_takeover" | "owner_takeover" | "same_user_handover" | "lease_period_end" | "scheduled_run_soon" | "scheduled_run" | null;
+  cause?: "admin_takeover" | "owner_takeover" | "same_user_handover" | "lease_period_end" | "scheduled_run_soon" | "scheduled_run" | "voice_takeover" | null;
   lease_actions?: "none" | "take" | "request" | "cancel" | "recall" | "return" | null;
 }
 

@@ -4006,6 +4006,7 @@ class Realtime:
         peer.state['metrics'] = data.get('metrics')  # D6 보기 전용 · 관문은 읽지 않는다
         # Display only: the latch decision is the agent's latched bit, not this name.
         peer.state['latch_reason'] = latch_reason(msg.latch_cause) if msg.latched else None
+        peer.state['latch_cause'] = msg.latch_cause if msg.latched else None  # 음성 우선: 사람 STOP 과 시스템 잠금 가름 (agent_voice.human_stop)
         peer.state['field_gate_reason'] = field_gate_reason(msg.field_gate, msg.field_gate_cause)
         peer.state['body_age_s'] = msg.body_age_s
         peer.state['battery'] = C.Battery(soc=msg.battery.soc, updated_at=now(), minutes_left=msg.battery.minutes_left).model_dump(mode='json') if msg.battery.soc is not None else None
@@ -4074,7 +4075,8 @@ class Realtime:
             self.set_remote_control(rid, peer, msg.remote_held)
         lease_record = self.arbiter.robot(rid)
         pending = lease_record.transfer
-        if pending and pending.actor:
+        # 서버 음성 주인 (agent_voice.voice_actor, 화면 없음 · 팀장 12/04 01:20) 은 화면 권한 확인이 없다
+        if pending and pending.actor and not pending.actor.connection.startswith('voice:'):
             try:
                 target = self.screens.get(pending.actor.connection)
                 if target is None:
