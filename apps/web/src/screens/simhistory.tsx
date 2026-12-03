@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { JointLogReplay } from '../../../contracts/ts';
-import { FACE_LOWER_LEFT, Go2Figure, JOINTS } from '../go2model';
+import { FACE_LOWER_LEFT, Go2Figure, JOINTS, yawOf } from '../go2model';
 import { langPref } from '../lang';
 import { tempLevel } from '../proto/u5';
 import { mount, type Go2Api } from './u4/go2view';
@@ -13,7 +13,12 @@ export const hotOf = (temps: (number | null)[] | null) => Object.fromEntries((te
   const lv = tempLevel(c ?? null);
   return lv ? [[JOINTS[i].replace(/_joint$/, ''), lv === 'crit' ? 'hot' : 'warn']] : [];
 }));
-function Go2Stage({ pose, temps, label }: { pose: { q: number[]; wxyz: readonly number[] }; temps: (number | null)[] | null; label: string }) {
+/** 기록의 몸 자리(base.xyz · 기록 좌표 m) · 방향(wxyz 의 yaw) → 무대 오돔. 바닥 점이 몸과 함께 흐르고 돈다(로봇 탭 오돔 길과 같음 · FIX-LIST 17 · H11). 자리가 없으면 방향만 */
+export function replayOdom(base: { xyz?: readonly number[] | null; wxyz: readonly number[] }) {
+  const p = base.xyz, ok = !!p && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]);
+  return { yaw: yawOf([...base.wxyz]), x: ok ? p![0] : null, y: ok ? p![1] : null };
+}
+function Go2Stage({ pose, temps, label }: { pose: { q: number[]; wxyz: readonly number[]; xyz?: readonly number[] | null }; temps: (number | null)[] | null; label: string }) {
   const cv = useRef<HTMLCanvasElement>(null), g = useRef<Go2Api | null>(null);
   useEffect(() => {
     if (typeof WebGLRenderingContext === 'undefined' || !cv.current) return;
@@ -21,7 +26,7 @@ function Go2Stage({ pose, temps, label }: { pose: { q: number[]; wxyz: readonly 
     if (a.fallback) cv.current.style.visibility = 'hidden';
     return () => { a.dispose(); g.current = null; };
   }, []);
-  useEffect(() => { if (g.current) { g.current.q = pose.q; g.current.tilt = [...pose.wxyz]; } });
+  useEffect(() => { if (g.current) { g.current.q = pose.q; g.current.tilt = [...pose.wxyz]; g.current.odom = replayOdom(pose); } });
   const hot = JSON.stringify(hotOf(temps));
   useEffect(() => { g.current?.setHot(JSON.parse(hot)); }, [hot]);
   return <canvas ref={cv} className="sim-joint-stage" role="img" aria-label={label} data-joint-stage />;
@@ -63,7 +68,7 @@ export function JointReplay({ log, at, t }: { log: JointLogReplay; at: string; t
   if (!valid) return <p className="u8-vwhy" role="status">{en ? 'No playable joint frames.' : '재생할 관절 프레임이 없습니다.'}</p>;
   const next = frames.findIndex((frame) => frame.t > time);
   const frame = frames[next < 0 ? frames.length - 1 : Math.max(0, next - 1)];
-  const pose = { q: order.map((i) => frame.q[i]), wxyz: frame.base!.wxyz };
+  const pose = { q: order.map((i) => frame.q[i]), wxyz: frame.base!.wxyz, xyz: frame.base!.xyz };
   // 그때 관절 온도(기록에 있을 때만 · JOINTS 순서로): 관절 색 · 가장 뜨거운 관절 값 (조정 12/03 17:22)
   const temps = frame.temps?.length === 12 ? order.map((i) => frame.temps![i] ?? null) : null;
   const hot = temps ? Math.max(...temps.filter((x): x is number => x !== null)) : -Infinity;
