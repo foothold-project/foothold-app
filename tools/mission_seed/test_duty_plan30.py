@@ -23,12 +23,20 @@ def test_two_days_keep_rules():
     assert not [b for b in bad if b[1] in ('OVERLAP', 'CM_NOT_AFTER_PATROL', 'PATROL_IN_HOLD', 'SAME_PATROL_TWICE', 'PAGE1')], bad[:5]
     assert 0.08 <= s['incidents'] / s['patrols'] <= 0.12 and 0.02 <= s['variables'] / s['patrols'] <= 0.031
     assert all(e['handover'] for e in p['events'] if e['kind'] in ('FALL', 'BREAKDOWN') and not e.get('handover_none'))
+    # K-10: 1.5 시간마다 배터리 교체 5 분 (팀장 12/04 04:08), 그 밖에는 지형 코스를 쉬지 않음
+    k10 = [z for z in p['slots'] if z['robot'] == D.TERRAIN]
+    swaps = [z for z in k10 if z['kind'] == 'BATTERY_SWAP']
+    assert len(swaps) == 2 * 24 * 60 // 90 and all(z['end'] - z['start'] == D.TERRAIN_SWAP for z in swaps)
+    assert sum((z['end'] - z['start'] for z in k10), timedelta(0)) == p['end'] - p['start']
+    assert p['battery_low'][D.TERRAIN] >= D.FLOOR
+    # 교대 때 서버 rotate: 예비는 STANDBY 로 내려가고 들어오는 조가 ON_DUTY
+    assert any(g['robot'] == '*' and g['group'] == 'NIGHT' for g in p['groups'])
 
 
 def test_checker_lists_broken_minutes():
     p = D.plan(START, 1, '1204')
     victim = next(z for z in p['slots'] if z['kind'] == 'BATTERY_SWAP' and z['seat'] is not None and z['start'] > START)
-    p['slots'].remove(victim)                       # 충전 칸 하나를 빼면 그 40 분이 1 쪽 어긋남으로 나온다
+    p['slots'].remove(victim)                       # 충전 칸 하나를 빼면 그 48 분이 1 쪽 어긋남으로 나온다
     bad, s = D.check(p)
     page1 = [b for b in bad if b[1] == 'PAGE1']
     assert len(page1) == int((victim['end'] - victim['start']) / timedelta(minutes=1))

@@ -7,22 +7,27 @@
 - 하루 틀 SCENARIO-MISSIONS-1202: 주간 07~19 · 야간 19~07, 교대 전 30 분 새 순찰 보류 (서버 SHIFT_HANDOVER_HOLD).
   순찰은 승인 지도 7 곳 (장애물 경기장 빼고), 지형 코스는 K-10 만.
 - 사고 10 % (경고 · 주의: 배터리 낮음 · 과열 · 길 막힘 · 끊김), 변수 2~3 % (넘어짐 · 임무 실패 · 로봇 고장).
-- 순찰 칸 = 실측 최대 + 여유 = 40 분. 충전 · 점검 칸은 같은 로봇의 순찰 바로 뒤에만.
+- 순찰 칸 = 실측 최대 43 분 (8830 K-11 F-F) + 여유 5 분 = 48 분. 충전 · 점검 칸은 같은 로봇의 순찰 바로 뒤에만.
+- K-10 은 지형 코스를 쉬지 않고 걷고 1.5 시간마다 배터리 교체 5 분 (팀장 12/04 04:08). 교체 중에도 1 쪽 K-10 칸 그대로.
 - 배터리 (apps/simagent/vitals.mjs): 충전 43.75 %/h (CHARGER 3.5 A / 8 Ah) · 서 있기 38.8 W = 16.4 %/h (BATTERY.standbyW) ·
   걷기 약 38~41 %/h (8830 12/04 기록, 여기서는 41 로 보수적으로). 점검 칸 (MAINTENANCE) 중에는 충전이 꺼진다
   (scheduler.resting). 대기 로봇은 도크에서 90 % 아래면 꽂고 95 % 에서 뺀다 (scheduler CHARGE_START_BELOW · CHARGE_FULL).
 
-모형 (자리 돌림)
-- 근무조 6 자리. 40 분 한 마디마다 자리 s 의 일 = PATTERN[(마디 + s) % 6] = 순찰 · 순찰 · 충전 · 순찰 · 순찰 · 점검.
-  그래서 매 마디 순찰 4 · 충전 1 · 점검 1 이고, 충전 · 점검 앞은 늘 순찰이다. 07:00 · 19:00 은 마디 경계 (12 시간 = 18 마디).
-- 로봇은 자리에 들어와 (순찰 마디에서만) 배터리가 다음 순찰 두 개를 못 버틸 때 나간다 (shift_group 을 바꿔 1 쪽을 맞춤:
-  들어오는 로봇 ON_DUTY · 나가는 로봇 STANDBY, demo8c 장부와 같은 PATCH). 나간 로봇은 도크로 가 충전한다.
-- 교대 (서버 shift.rotate) 는 들어오는 조 6 대를 모두 ON_DUTY 로 만든다. 그래서 교대 시각에 충전 · 점검인 자리는 교대 두 마디 전부터
-  들어오는 조 로봇이 앉아 있게 하고, 순찰 자리는 교대 시각에 나가는 조 → 들어오는 조로 바꾼다.
-- 사건: 순찰 칸을 운영일 (07:00 시작) 마다 sha256(씨앗:날:칸) 으로 줄 세워 앞 10 % 는 사고, 다음 2.5 % 는 변수.
+모형 (자리 돌림 · 자리 바꿈은 서버가 한다, 조정 04:07)
+- 근무조 6 자리. 48 분 한 마디마다 자리 s 의 일 = PATTERN[(마디 + s) % 6] = 순찰 · 순찰 · 충전 · 순찰 · 순찰 · 점검.
+  그래서 매 마디 순찰 4 · 충전 1 · 점검 1 이고, 07:00 · 19:00 은 마디 경계 (12 시간 = 15 마디).
+- 일정에 넣는 칸 (db_slots) 은 자리 s = 그 조의 s 번째 로봇 것으로 고정. 조 바꿈 PATCH 는 쓰지 않는다. 계획의 slots · groups 는
+  서버가 하는 일을 흉내 낸 예상: 교대 (shift.rotate: 들어오는 조 ON_DUTY, 나가는 조 · 예비 STANDBY), 순찰 칸 시작 때 배터리가
+  swap_need 아래면 대기조가 받음 (scheduler BATTERY_SWAP_DUE), 받은 로봇이 자리를 이어 받음 (shift.take_seat: 받은 로봇 ON_DUTY ·
+  내준 로봇 STANDBY · 남은 자리 칸이 따라감). 받는 로봇 차례는 shift.claim 과 같다 (남은 순찰을 버틸 배터리 먼저, 예비는 변수면
+  앞 · 그 밖에는 뒤, 그다음 배터리 높은 순).
+- 교대 시각에 자리 칸이 충전 · 점검이면 들어오는 조 로봇이 순찰 없이 그 칸부터 한다 (rotate 가 6 대를 한꺼번에 올림). 검사기는
+  이것을 CM_AT_SHIFT_START 로 따로 센다.
+- 사건: 순찰 칸을 운영일 (07:00 시작) 마다 sha256(씨앗:날:칸) 으로 줄 세워 앞 10 % 는 사고, 다음 2.5 % 는 변수. 실제 서버는
+  sim_events.pick (씨앗:날:칸 id) 으로 따로 고르므로 날짜 · 칸은 계획과 다르고 비율만 같다.
   자리를 비우게 하는 사건 (배터리 낮음 · 과열 · 끊김 · 넘어짐 · 고장 · 임무 실패) 은 그 시점에 원래 로봇의 칸을 자르고
-  대신 맡을 로봇 (사고 = 대기 로봇, 넘어짐 · 고장 = 예비) 이 남은 순찰부터 그 자리를 이어 간다. 원래 로봇은 순찰 바로 뒤
-  충전 (배터리 낮음) · 점검 (과열 · 넘어짐 · 고장) 칸으로 간다. 길 막힘은 자리를 비우지 않는다.
+  대신 맡을 로봇이 남은 순찰부터 그 자리를 이어 간다. 원래 로봇은 충전 (배터리 낮음) · 점검 (과열 · 넘어짐 · 고장) 칸으로
+  간다. 길 막힘은 자리를 비우지 않는다.
 
 출력은 계획 JSON (칸 · 조 바꿈 · 사건). 기록은 지어내지 않는다: 이 파일은 계획과 계획 검사만 한다.
 
@@ -35,14 +40,15 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo('Asia/Seoul')
-PHASE = timedelta(minutes=40)           # 순찰 칸 = 실측 최대 38 분 (wentletrap 12/04 F-D) + 여유
-PER_SHIFT = 18                          # 12 시간 / 40 분
+PHASE = timedelta(minutes=48)           # 순찰 칸 = 실측 최대 43 분 (8830 12/04 K-11 F-F, 조정 04:05) + 여유 5 분
+PER_SHIFT = 15                          # 12 시간 / 48 분 (마디 경계가 07:00 · 19:00 에 맞아야 한다)
 PATTERN = ('P', 'P', 'C', 'P', 'P', 'M')
 SEATS = 6
 WALK_H, STAND_H, REST_H, CHARGE_H = 41.0, 38.8 / 236.8 * 100, 9.0 / 236.8 * 100, 43.75
 DOCK_START, DOCK_FULL = 90.0, 95.0
 FLOOR = 25.0          # 순찰 끝 배터리가 이 아래로 내려갈 계획은 두지 않는다 (서버 배터리 낮음 20 % + 여유)
-START_MIN = 30.0      # 서버 run_min_battery_pct (8830 기본 30)
+START_MIN = 30.0      # 서버 run_min_battery_pct (8830 기본 30) · HANDOVER_MIN_BATTERY 30
+CALL_OUT = 60.0       # 도크 충전 중인 대기 로봇을 불러내는 배터리 (shift.CALL_OUT_PCT)
 TO_DOCK = timedelta(minutes=10)         # 자리에서 나간 로봇이 도크까지 걷는 시간 (가정)
 HOLD = (('06:30', '07:00'), ('18:30', '19:00'))  # 8830 busy_hours = 교대 보류 두 창 (12/04 04:1x 읽음)
 DAY = ('K-02', 'K-03', 'K-04', 'K-05', 'K-06', 'K-07')
@@ -50,16 +56,22 @@ NIGHT = ('K-09', 'K-11', 'K-12', 'K-13', 'K-14', 'K-15')
 SPARE = ('K-08', 'K-16')
 REAL, TERRAIN = 'Go2 X', 'K-10'
 # 승인 지도 7 곳의 순찰 (SCENARIO-MISSIONS-1202 승인 지도 표, 12/02 로컬 MuJoCo 시뮬 시간). 장애물 경기장은 넣지 않는다.
-APPROVED7 = (('마당 교대 통로 순찰', '큰 공장 · 1층', 23), ('공정동 교대 출입구 점검', '큰 공장 · 2층', 11),
-             ('지붕 강풍 후 배관 통로 점검', '큰 공장 · 지붕', 12), ('공동구 A 케이블 순찰', '지하 공동구 A', 11),
-             ('공동구 B 접속부·방화문 순찰', '지하 공동구 B', 11), ('서문 및 남서쪽 공정 순찰', '해외 플랜트 · 1층', 27),
-             ('배관층 접근 구간 점검', '해외 플랜트 · 배관 층', 17))
-TERRAIN_PATROL = ('지형 코스 판 점검 (계단 · 상자 · 경사)', '지형 코스', 37)
+# 넷째 값 = 운영자 확인 단계가 있음 (표의 「운영자 확인」). 그런 순찰은 근무조 길 (duty-slots, duty 참) 로만 둔다: 서버가 2 분
+# 무응답을 「확인 없음」 (RUN_CONFIRMATION_UNANSWERED, 승인 아님) 으로 넘긴다. 일반 길 칸은 사람이 없으면 ACTION_FAILED 로 끝나
+# 칸을 막는다 (8830 12/04 demo8c F-D). 조 없는 K-10 은 근무조 길을 못 써 (DUTY_NO_CREW) 확인 없는 순찰만. 예비는 서버가 넘긴 칸이라 duty (shift.duty_slot).
+APPROVED7 = (('마당 교대 통로 순찰', '큰 공장 · 1층', 23, False), ('공정동 교대 출입구 점검', '큰 공장 · 2층', 11, False),
+             ('지붕 강풍 후 배관 통로 점검', '큰 공장 · 지붕', 12, True), ('공동구 A 케이블 순찰', '지하 공동구 A', 11, False),
+             ('공동구 B 접속부·방화문 순찰', '지하 공동구 B', 11, True), ('서문 및 남서쪽 공정 순찰', '해외 플랜트 · 1층', 27, False),
+             ('배관층 접근 구간 점검', '해외 플랜트 · 배관 층', 17, True))
+CONFIRM = {m[0] for m in APPROVED7 if m[3]}
+TERRAIN_PATROL = ('지형 코스 판 점검 (계단 · 상자 · 경사)', '지형 코스', 37, False)
+TERRAIN_CYCLE, TERRAIN_SWAP = timedelta(minutes=90), timedelta(minutes=5)   # 팀장 12/04 04:08: 1.5 시간마다 교체 5 분
+TERRAIN_WALK = (timedelta(minutes=42), timedelta(minutes=43))               # 그 사이 지형 코스 칸 둘 (실측 최대 37 분 + 여유)
 INCIDENT_RATE, VARIABLE_RATE = 0.10, 0.025
 INCIDENTS = (('BATTERY_LOW', 30, '경고'), ('OVERHEAT', 25, '주의'), ('PATH_BLOCKED', 25, '주의'), ('LINK_DROP', 20, '경고'))
 VARIABLES = (('FALL', 40), ('MISSION_FAIL', 30), ('BREAKDOWN', 30))
 LEAVES = {'BATTERY_LOW': 'C', 'OVERHEAT': 'M', 'LINK_DROP': None, 'FALL': 'M', 'MISSION_FAIL': None, 'BREAKDOWN': 'M'}
-AFTER = {'BATTERY_LOW': 60, 'OVERHEAT': 30, 'FALL': 60, 'BREAKDOWN': 360}  # 사건 뒤 충전 · 점검 칸 분 (서버 REST 30 분, 고장은 가정)
+AFTER = {'BATTERY_LOW': 60, 'OVERHEAT': 30, 'FALL': 30, 'BREAKDOWN': 240}  # 사건 뒤 충전 · 점검 칸 분 (서버 shift.REST: 과열 · 넘어짐 30 분, 고장 4 시간 가정)
 
 
 def h(*parts):
@@ -177,8 +189,11 @@ def plan(start, days, seed, menu=APPROVED7):
     planned = pick_events(seed, start, n_phase)
     notes = []   # 계획을 세우다 못 지킨 것 (검사기가 함께 낸다)
 
-    def put(robot, kind, s, e, what=None, mapname=None, why=None, seat_no=None):
-        slots.append(dict(robot=robot, kind=kind, start=s, end=e, what=what, map=mapname, why=why, seat=seat_no))
+    def put(robot, kind, s, e, what=None, mapname=None, why=None, seat_no=None, db=None):
+        slots.append(dict(robot=robot, kind=kind, start=s, end=e, what=what, map=mapname, why=why, seat=seat_no,
+                          duty=kind == 'CONFIRMED' and robot not in (TERRAIN,)))
+        if db is not None:   # 일정에 넣는 칸 (서버가 만드는 대신 맡기 · 사건 뒤 칸 · 자리 바꿈은 아님)
+            db_slots.append(dict(slots[-1], robot=db, duty=kind == 'CONFIRMED' and db != TERRAIN))
         return slots[-1]
 
     def sync(at, why):
@@ -205,74 +220,98 @@ def plan(start, days, seed, menu=APPROVED7):
             if soc < max(need(k, s), START_MIN):
                 continue
             cands.append(((crew_of(r) != prefer) if prefer else False, -soc, r))
-        return min(cands)[2] if cands else None
+        return min(cands)[-1] if cands else None
+
+    crew_list = DAY if on_crew == 'DAY' else NIGHT
+    db_slots = []   # 일정에 넣을 칸 (자리 s 는 그 조의 s 번째 로봇, K-10). 자리 바꿈 · 사건 뒤 칸은 서버가 만든다.
+
+    def pick(at, k, s, variable):
+        """서버 shift.claim 의 받는 로봇 (흉내): 앉지 않음 · 쉬지 않음 · 배터리 > 시작 최소 (30) · 도크 충전 중이면 > 60 %
+        (CALL_OUT_PCT). 남은 순찰 · 바로 뒤 점검 · 도크 걷기를 버틸 로봇 먼저 (shift.swap_need), 예비는 변수면 앞 · 그 밖에는
+        뒤, 그다음 배터리 높은 순."""
+        t1 = start + PHASE * (k + 1)
+        enough = FLOOR + WALK_H * ((t1 - at).total_seconds() + TO_DOCK.total_seconds()) / 3600 + (
+            -drain('M') if PATTERN[(k + s + 1) % 6] == 'M' else 0)
+        cands = []
+        for x in DAY + NIGHT + SPARE:
+            if x in seat or down.get(x, start) > at:
+                continue
+            soc = bat[x].peek(at)
+            if soc <= START_MIN or (bat[x].mode == 'dock' and soc <= CALL_OUT):
+                continue
+            cands.append((soc < enough, (x in SPARE) != variable, -soc, x))
+        return min(cands)[-1] if cands else None
 
     for k in range(n_phase):
         t0, t1 = start + PHASE * k, start + PHASE * (k + 1)
         shift_k = k % PER_SHIFT
         if shift_k == 0 and k:
             on_crew = 'NIGHT' if on_crew == 'DAY' else 'DAY'
-            for r in DAY + NIGHT:   # 서버 rotate
+            crew_list = DAY if on_crew == 'DAY' else NIGHT
+            for r in robots:   # 서버 rotate: 들어오는 조 ON_DUTY · 나가는 조와 예비 STANDBY
                 server[r] = 'ON_DUTY' if crew_of(r) == on_crew else 'STANDBY'
             groups.append(dict(at=t0, robot='*', group=on_crew, why='SHIFT_ROTATE'))
-        next_crew = 'NIGHT' if on_crew == 'DAY' else 'DAY'
-        to_change = PER_SHIFT - shift_k
+            for s in range(SEATS):   # 일정의 자리 칸은 그 조 로봇 것 (자리 s = 조의 s 번째)
+                if seat[s] != crew_list[s]:
+                    if seat[s] not in crew_list:
+                        leave(seat[s], t0)
+                    seat[s] = crew_list[s]
+            for s in range(SEATS):   # 사건 뒤 쉬는 중인 조 로봇의 자리: 들어올 때 다른 로봇이 받는다 (자리 칸이 쉬는 칸과 겹치지 않게)
+                if down.get(seat[s], start) > t0:   # 다음 순찰까지 버틸 로봇 먼저 (서버 claim 은 > 30 % 만 봄 · 보고 참고)
+                    x = free(t0, k, s, DAY + NIGHT + SPARE) or pick(t0, k, s, False)
+                    if x is None:
+                        notes.append((t0, 'NO_SWAP_CANDIDATE', f"{seat[s]} 쉬는 중 · 교대 자리 {s}"))
+                    else:
+                        seat[s] = x
         for s in range(SEATS):
             if PATTERN[(k + s) % 6] != 'P':
                 continue
             r = seat[s]
             bat[r].run(t0)
-            # 자리 바꿈은 순찰 마디에서만 (받는 로봇은 순찰부터, 나가는 로봇은 순찰 뒤): 배터리 · 쉬는 중 · 교대
-            change_job = PATTERN[(k + to_change + s) % 6]
-            crew_now = shift_k == 0 and crew_of(r) != on_crew                 # 교대 시각: 순찰 자리는 들어오는 조로
-            crew_soon = (to_change <= 2 and change_job in 'CM' and crew_of(r) != next_crew)  # 교대 때 충전 · 점검 자리
-            weak = bat[r].soc < max(need(k, s), START_MIN)
-            if weak or crew_now or crew_soon or down.get(r, start) > t0:
-                prefer = next_crew if crew_soon or to_change <= 3 else on_crew
-                pool = [x for x in DAY + NIGHT if crew_of(x) == prefer] if (crew_now or crew_soon) else DAY + NIGHT
-                x = free(t0, k, s, pool, prefer) or (free(t0, k, s, DAY + NIGHT, prefer) if weak else None)
-                if x is None and (weak or crew_now or crew_soon):
-                    notes.append((t0, 'NO_SWAP_CANDIDATE', f"{r} {bat[r].soc:.0f} % 자리 {s} "
-                                  + ('배터리' if weak else '교대')))
-                if x is not None:
+            # 서버 자리 바꿈 (claim_due BATTERY_SWAP_DUE = shift.swap_need) · 쉬는 중 (SKIPPED MAINTENANCE): 순찰 마디에서만
+            weak = bat[r].soc < need(k, s)
+            if weak or down.get(r, start) > t0:
+                x = pick(t0, k, s, False)
+                if x is None:
+                    notes.append((t0, 'NO_SWAP_CANDIDATE', f"{r} {bat[r].soc:.0f} % 자리 {s} " + ('배터리' if weak else '쉬는 중')))
+                    continue
+                if down.get(r, start) <= t0:
                     leave(r, t0)
-                    seat[s] = x
+                seat[s] = x
         sync(t0, '교대 · 자리 바꿈' if shift_k == 0 else '자리 바꿈')
+        hits = []   # 이 마디 사건 (자리 순이 아니라 시각 순으로 처리해야 받는 로봇이 겹치지 않는다)
         for s in range(SEATS):
             job = PATTERN[(k + s) % 6]
             r = seat[s]
             if job == 'C':
-                put(r, 'BATTERY_SWAP', t0, t1, '충전', seat_no=s)
+                put(r, 'BATTERY_SWAP', t0, t1, '충전', seat_no=s, db=crew_list[s])
                 bat[r].set(t0, 'charge')
                 bat[r].set(t1, 'stand')
                 continue
             if job == 'M':
-                put(r, 'MAINTENANCE', t0, t1, '점검', seat_no=s)
+                put(r, 'MAINTENANCE', t0, t1, '점검', seat_no=s, db=crew_list[s])
                 bat[r].set(t0, 'stand')
                 continue
             busy = {z['what'] for z in slots if z['kind'] == 'CONFIRMED' and z['start'] == t0}
-            item = next((menu[(k * 4 + s * 3 + j) % len(menu)] for j in range(len(menu))
-                         if menu[(k * 4 + s * 3 + j) % len(menu)][0] not in busy), menu[0])
-            row = put(r, 'CONFIRMED', t0, t1, item[0], item[1], seat_no=s)
+            ok = menu   # 근무조 자리 칸은 모두 근무조 길 (duty) 이라 확인 단계 순찰도 된다 (예비가 받아도 duty, shift.duty_slot)
+            item = next((ok[(k * 4 + s * 3 + j) % len(ok)] for j in range(len(ok))
+                         if ok[(k * 4 + s * 3 + j) % len(ok)][0] not in busy), ok[0])
+            row = put(r, 'CONFIRMED', t0, t1, item[0], item[1], seat_no=s, db=crew_list[s])
             bat[r].set(t0, 'walk')
             ev = planned.get((k, s))
             if ev is None:
                 bat[r].set(t1, 'stand')
                 continue
             at = (t0 + PHASE * ev['frac']).replace(second=0, microsecond=0)
-            ev = dict(ev, at=at, robot=r, seat=s, what=item[0], handover=None)
+            hits.append((at, s, r, row, item, dict(ev, at=at, robot=r, seat=s, what=item[0], handover=None)))
+        for at, s, r, row, item, ev in sorted(hits, key=lambda x: (x[0], x[1])):
             events.append(ev)
             if ev['kind'] == 'PATH_BLOCKED':   # 길 막힘: 대기 · 우회, 자리는 그대로
                 bat[r].set(t1, 'stand')
                 continue
             # 자리를 비우는 사건: 원래 칸을 사건 시각에 자르고 남은 순찰을 대신 맡을 로봇이 받는다 (서버 대신 맡기 칸과 같은 모양)
-            pool = (SPARE + DAY + NIGHT) if ev['cls'] == 'VARIABLE' else (DAY + NIGHT)
-            pool = [x for x in pool if x not in seat and down.get(x, start) <= at]
-            sub = None
-            for x in sorted(pool, key=lambda x: (x not in SPARE if ev['cls'] == 'VARIABLE' else False, -bat[x].peek(at))):
-                if bat[x].peek(at) >= max(need(k, s), START_MIN):
-                    sub = x
-                    break
+            # 받는 로봇은 서버 shift.claim 과 같은 차례 (pick): 변수 (넘어짐 · 고장 · 임무 실패) 는 예비 먼저.
+            sub = pick(at, k, s, ev['cls'] == 'VARIABLE')
             if sub is None:   # 받을 로봇이 없다: 서버 SHIFT_SUBSTITUTE_NONE 처럼 원래 로봇이 그대로 (검사기가 셈)
                 ev['handover_none'] = True
                 bat[r].set(t1, 'stand')
@@ -295,15 +334,31 @@ def plan(start, days, seed, menu=APPROVED7):
             bat[sub].set(t1, 'stand')
             seat[s] = sub
             sync(at, '대신 맡기 · ' + ev['kind'])
-        # K-10: 지형 코스를 쉬지 않고 (데모 로봇이 아니라 도크 충전 밖: scheduler.pose_charge 는 demo 만)
-        put(TERRAIN, 'CONFIRMED', t0, t1, TERRAIN_PATROL[0], TERRAIN_PATROL[1])
-        bat[TERRAIN].set(t0, 'walk')
+        sync(t1, '자리 바꿈')
         for r in robots:
             if r not in seat and bat[r].mode == 'stand' and down.get(r, start) <= t1:
                 bat[r].set(t1, 'dock')
+    # K-10: 지형 코스를 쉬지 않고, 1.5 시간마다 배터리 교체 5 분 (팀장 04:08). 교체 중에도 1 쪽 K-10 칸 그대로.
+    t, k10 = start, bat[TERRAIN]
+    while t < end:
+        for a, b, kind in ((t, t + TERRAIN_WALK[0], 'CONFIRMED'), (t + TERRAIN_WALK[0], t + TERRAIN_WALK[0] + TERRAIN_WALK[1],
+                           'CONFIRMED'), (t + TERRAIN_CYCLE - TERRAIN_SWAP, t + TERRAIN_CYCLE, 'BATTERY_SWAP')):
+            b = min(b, end)
+            if a >= b:
+                continue
+            if kind == 'CONFIRMED':
+                put(TERRAIN, kind, a, b, TERRAIN_PATROL[0], TERRAIN_PATROL[1], db=TERRAIN)
+                k10.set(a, 'walk')
+            else:
+                put(TERRAIN, kind, a, b, '배터리 교체', db=TERRAIN)
+                k10.set(a, 'stand')
+                k10.run(b)
+                k10.soc = 100.0   # 교체: 찬 배터리 (시뮬에서 어떻게 하는지는 미정, 보고 참고)
+        t += TERRAIN_CYCLE
     for b in bat.values():
         b.run(end)
     return dict(start=start, end=end, days=days, seed=seed, slots=sorted(slots, key=lambda z: (z['start'], z['robot'])),
+                db_slots=sorted(db_slots, key=lambda z: (z['start'], z['robot'])),
                 groups=groups, events=sorted(events, key=lambda e: e['at']), notes=notes,
                 battery_low={r: round(b.low, 1) for r, b in bat.items()})
 
@@ -318,8 +373,8 @@ def timeline_groups(p):
     g = {r: ('ON_DUTY' if crew_of(r) == on else 'STANDBY') for r in DAY + NIGHT + SPARE}
     out = [(start, dict(g))]
     for row in sorted(p['groups'], key=lambda x: (x['at'], x['robot'] != '*')):
-        if row['robot'] == '*':
-            for r in DAY + NIGHT:
+        if row['robot'] == '*':   # 서버 rotate: 들어오는 조 ON_DUTY, 나가는 조와 예비 STANDBY
+            for r in DAY + NIGHT + SPARE:
                 g[r] = 'ON_DUTY' if crew_of(r) == row['group'] else 'STANDBY'
         else:
             g[row['robot']] = row['group']
@@ -350,6 +405,12 @@ def check(p, step=timedelta(minutes=1)):
             if z['start'] == start:
                 first_cm += 1
                 continue
+            if (z['start'] - start) % (PHASE * PER_SHIFT) == timedelta(0) and z.get('seat') is not None and (
+                    prev is None or prev['end'] != z['start'] or prev['kind'] != 'CONFIRMED'):
+                # 교대 시각에 자리 칸이 충전 · 점검인 자리: 들어오는 조 로봇이 순찰 없이 그 칸부터 (서버 rotate 가 조 6 대를 한꺼번에
+                # 올리므로 피할 수 없다). 규칙 어긋남으로 따로 센다.
+                bad.append((z['start'], 'CM_AT_SHIFT_START', f"{r} {z['kind']} {z['start'].astimezone(TZ):%m-%d %H:%M} 자리 {z['seat']}"))
+                continue
             if prev is None or prev['kind'] != 'CONFIRMED' or prev['end'] != z['start']:
                 bad.append((z['start'], 'CM_NOT_AFTER_PATROL', f"{r} {z['kind']} {z['start']:%m-%d %H:%M} 앞: "
                             + (f"{prev['kind']} {prev['end']:%H:%M}" if prev else '없음')))
@@ -359,6 +420,10 @@ def check(p, step=timedelta(minutes=1)):
             hm = z['start'].astimezone(TZ).strftime('%H:%M')
             if any(a <= hm < b for a, b in HOLD):
                 bad.append((z['start'], 'PATROL_IN_HOLD', f"{z['robot']} {hm}"))
+    # 3b. 확인 단계 순찰은 근무조 길 (조 있는 로봇) 로만
+    for z in slots:
+        if z['kind'] == 'CONFIRMED' and z['what'] in CONFIRM and not z.get('duty'):
+            bad.append((z['start'], 'CONFIRM_STEP_NOT_DUTY', f"{z['robot']} {z['what']}"))
     # 4. 같은 순찰을 같은 시각 두 대 (지형 코스 빼고)
     pat = sorted((z for z in slots if z['kind'] == 'CONFIRMED' and z['robot'] != TERRAIN), key=lambda z: z['start'])
     for i, a in enumerate(pat):
@@ -389,7 +454,7 @@ def check(p, step=timedelta(minutes=1)):
         for r in on:
             count[state[r] or 'none'] += 1
         good = (len(on) == 6 and count['CONFIRMED'] == 4 and count['BATTERY_SWAP'] == 1 and count['MAINTENANCE'] == 1
-                and state[TERRAIN] == 'CONFIRMED')
+                and state[TERRAIN] in ('CONFIRMED', 'BATTERY_SWAP'))
         minutes += 1
         ok += good
         if not good:
