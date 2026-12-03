@@ -164,6 +164,7 @@ export function PhoneRobots({ user, robots, picked, pick, go, refresh, scan, lig
   </section>;
 }
 
+const SKIP_FAIL = '건너뛴 기록을 남기지 못해 넘어가지 않았습니다. 연결을 확인하고 다시 누르세요.';
 const hm = (t: Date) => `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
 /** 출발 전 점검(시안 pre): 왼쪽 결과 · 오른쪽 일곱 줄을 선 하나로 나눈 한 면. 판정은 PC 로봇 탭 「순서 점검」(seqLines) 그대로 · 보기 전용.
  *  막힘이 없으면 「조종 시작」, 막히면 「다시 점검」 + 「나중에」(조종 화면으로 · 조종 가부는 조종 화면 판정). 다시 점검 = 서버 값 다시 받기만(로봇 명령 없음) */
@@ -173,9 +174,13 @@ export function PhonePre({ robot, server, go, again, light }: { robot: Robot; se
   const l = rt.get(robot.id), lines: SeqLine[] = seqLines(robot, server, l.state ?? null, robotKind(robot) === 'sim');
   const first = lines.find((x) => x.state === 'blocked');
   const toDrive = () => go('drive', robot.id);
-  // 「나중에」 = 막힌 채 건너뜀: 기록을 먼저 남기고 조종 화면으로(기록 실패여도 조종 판정은 조종 화면 몫이라 넘어간다 · 감사 23:14 61 줄)
-  const [skipping, setSkipping] = useState(false);
-  const later = () => { if (skipping || !first) return; setSkipping(true); api.precheckSkip(robot.id, first.name).catch(() => undefined).finally(toDrive); };
+  // 「나중에」 = 막힌 채 건너뜀(MB43 · 건너뛰면 기록에 남긴다): 기록이 남은 뒤에만 조종 화면으로. 기록 실패(옛 서버 404 · 끊김)면 이 화면에 알리고 머문다(FIX-LIST 0131 4)
+  const [skipping, setSkipping] = useState(false), [skipWhy, setSkipWhy] = useState('');
+  const later = () => {
+    if (skipping || !first) return;
+    setSkipping(true); setSkipWhy('');
+    api.precheckSkip(robot.id, first.name).then(toDrive, () => { setSkipping(false); setSkipWhy(SKIP_FAIL); });
+  };
   // 배경(팀장 12/03 13:30 2번 「언제 이 화면을 보나」): 출발 직전 = 로봇이 선 층의 실제 3D 렌더(곧 걸을 곳) · 없으면 등록 화면과 같은 무대 바탕
   const { tree } = useTree(undefined, true), fid = floorOf(robot), here = mapPlaces(tree).find((p) => p.floor.id === fid);
   const bgUrl = useRender(here?.floor.approved_version_id ?? undefined, 'persp');
@@ -186,6 +191,7 @@ export function PhonePre({ robot, server, go, again, light }: { robot: Robot; se
         <span className={`p4-pico${first ? ' bad' : ''}`}><Ic s={20}>{first ? P4I.alert : P4I.check}</Ic></span>
         <b className="p4-ph" role={first ? 'alert' : 'status'} data-check-head>{first ? `${first.name} 막힘` : '막힌 단계가 없습니다'}</b>
         <span className="p4-mu p4-pt">{first ? first.fix ?? first.why : '보기 전용입니다. 조종 가부는 조종 화면이 정합니다.'}</span>
+        {skipWhy && <span className="p4-pt bad" role="alert" data-p4-skip-fail>{skipWhy}</span>}
         <span className="p4-grow" />
         <div className="p4-row" style={{ gap: 8 }}>
           {first ? <><button type="button" className="p4-btnp p4-flex" onClick={() => { again(); setAt(new Date()); }} data-p4-again><Ic s={16}>{P4I.refresh}</Ic>다시 점검</button>

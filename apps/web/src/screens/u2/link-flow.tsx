@@ -20,12 +20,15 @@ const POLL_MS = 1000;
 export const UNREAD_MS = 120_000;
 const SCAN_EVERY_MS = 20_000;
 export const PSK_OK = (v: string) => /^[\x20-\x7e]{8,63}$/.test(v) || /^[0-9a-fA-F]{64}$/.test(v);
+/** 비밀번호 칸이 찬 것으로 볼지: 폰이 「열림」 으로 찾은 망(networks locked:false)은 빈 칸도 됨(FIX-LIST 0131 12 · MB48). 목록에 없는 망(핫스팟 · 직접 입력)은 잠김으로 본다 */
+export const pskReady = (psk: string, ssid: string, networks?: readonly { ssid: string; locked: boolean }[] | null) =>
+  PSK_OK(psk) || (psk === '' && !!networks?.some((n) => n.ssid === ssid.trim() && n.locked === false));
 export const SSID_OK = (v: string) => !!v && !v.startsWith('-') && !/[\u0000-\u001f\u007f]/.test(v) && new TextEncoder().encode(v).length <= 32;
 
 /** 시안 문구(4차 그대로). 폰 비밀번호 오류만 줄바꿈(팀장 14:52 「비밀번호가<줄바꿈>맞지 않아요.」) */
 export const T = {
   openApp: '폰 앱을 열어 주세요', openQr: '앱 열기 QR', openFirst: '폰 앱을 열면 계속할 수 있어요.',
-  pickHint: 'Wi-Fi 를 고르면 QR 이 나옵니다', pickFirst: 'Wi-Fi를 먼저 골라 주세요.', pskFirst: '비밀번호를 입력해 주세요.',
+  pickHint: 'Wi-Fi 를 고르면 QR 이 나옵니다', pickFirst: 'Wi-Fi를 먼저 골라 주세요.', pskFirst: '비밀번호를 입력해 주세요.', openNet: '열린 망이라 비밀번호 없이 입력 완료를 누르세요.',
   hotspotPc: '폰에서 핫스팟 설정을 확인해 주세요.', hotspotPhone: '설정에서 핫스팟 이름과 비밀번호를 확인하세요.',
   waiting: '인식 기다리는 중', next: '읽히면 다음으로',
   unread: '로봇이 QR을 읽지 못했어요.', wrong: '비밀번호가 맞지 않아요.', wrongPhone: '비밀번호가\n맞지 않아요.', expired: '등록 시간이 지났어요.',
@@ -157,7 +160,7 @@ export function useLink({ side, keyText, cancel, name, open, read, paired, robot
   const pick = (v: string) => { setDraft(null); setPsk(''); setWhy(''); void patch({ ssid: v, ...(side === 'PHONE' ? { hotspot: false } : {}) }); };
   const submit = async () => {
     const l = linkRef.current, net = ssid.trim();
-    if (!l || busy || !SSID_OK(net) || !PSK_OK(psk)) return;
+    if (!l || busy || !SSID_OK(net) || !pskReady(psk, net, l.networks)) return;
     let secret = psk;
     setBusy(true); setWhy(''); setFault(null); halt.current = false;
     try {
@@ -227,11 +230,11 @@ export function PcLinkConnect({ s, keyText, code }: { s: LinkState; keyText: str
   }, [open]);
   const f = s.fault, warn = !!f, qrStep = link?.step === 'QR';
   const status = s.gone ? s.gone : !phone ? T.openFirst : f ? faultText(f, false) : s.stage ? (s.stage === 'SWITCHING' ? T.switching : T.joined) : s.live ? T.waiting
-    : link?.hotspot ? T.hotspotPc : !s.ssid ? T.pickFirst : !PSK_OK(s.psk) && !qrStep ? T.pskFirst : s.busy ? 'QR 을 만드는 중' : T.pskFirst;
+    : link?.hotspot ? T.hotspotPc : !s.ssid ? T.pickFirst : !qrStep && !s.psk && pskReady('', s.ssid, link?.networks) ? T.openNet : !PSK_OK(s.psk) && !qrStep ? T.pskFirst : s.busy ? 'QR 을 만드는 중' : T.pskFirst;
   const showQr = s.live || f?.kind === 'unread';
   const button = f?.kind === 'wrong' ? [T.repass, s.retry] as const : f?.kind === 'unread' ? [T.again, s.again] as const
     : f ? [T.restart, s.retry] as const : !qrStep ? [T.done, () => void s.submit()] as const : null;
-  const ready = phone && !s.busy && SSID_OK(s.ssid.trim()) && PSK_OK(s.psk);
+  const ready = phone && !s.busy && SSID_OK(s.ssid.trim()) && pskReady(s.psk, s.ssid, link?.networks);
   // 팀장 12/02 「폰으로 보내기 뒤 보냈다는 알림을 단추 자리에」 · 시안 4차 단추 이름 「입력 완료」 그대로(조정 12/03).
   // 봉한 등록 QR 이 세션에 올라가 폰이 받는 판(QR 단계 · 오류 없음)이면 단추 자리에 확인 칸을 사라지지 않게 둔다. 폰 합류 전 단추는 회색 잠금 + 할 일
   const sent = phone && qrStep && !!link?.sealed && !f;
@@ -289,7 +292,9 @@ export function PhoneLink({ s, close }: { s: LinkState; close: () => void }) {
     const go = () => setScan(Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8));
     go();
     const id = setInterval(go, SCAN_EVERY_MS);
-    return () => clearInterval(id);
+    // 찾기 기능이 없는 앱 판(운영자 앱 1.3.x · 결과 이벤트 없음)이 「찾는 중」 에 멈추지 않게: 12 초 안에 결과가 없으면 직접 입력 안내(FIX-LIST 0131 7 · 12)
+    const quiet = setTimeout(() => setScanned(true), 12_000);
+    return () => { clearInterval(id); clearTimeout(quiet); };
   }, [native, !!link, qrStep]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const got = (e: Event) => {
@@ -304,10 +309,10 @@ export function PhoneLink({ s, close }: { s: LinkState; close: () => void }) {
   }, [scan]);   // eslint-disable-line react-hooks/exhaustive-deps
   const f = s.fault, nets = link?.networks ?? [], picked = nets.find((n) => n.ssid === s.ssid);
   const showQr = (s.live || f?.kind === 'unread') && !!s.qr, qrSide = showQr || qrStep || !!f;
-  const status = s.gone ? s.gone : f ? faultText(f, true) : s.stage ? (s.stage === 'SWITCHING' ? T.switching : T.joined) : s.live ? T.waiting : hot ? T.hotspotPhone : !s.ssid ? T.pickFirst : T.pskFirst;
+  const status = s.gone ? s.gone : f ? faultText(f, true) : s.stage ? (s.stage === 'SWITCHING' ? T.switching : T.joined) : s.live ? T.waiting : hot ? T.hotspotPhone : !s.ssid ? T.pickFirst : !s.psk && pskReady('', s.ssid, nets) ? T.openNet : T.pskFirst;
   const button = f?.kind === 'wrong' ? [T.repass, s.retry] as const : f?.kind === 'unread' ? [T.again, s.again] as const
     : f ? [T.restart, s.retry] as const : !qrStep && !picking ? [T.done, () => void s.submit()] as const : null;
-  const ready = !s.busy && SSID_OK(s.ssid.trim()) && PSK_OK(s.psk);
+  const ready = !s.busy && SSID_OK(s.ssid.trim()) && pskReady(s.psk, s.ssid, nets);
   const stp = (n: number, t: string, cls = '') => <div className={`stp${cls}`}><i>{n}</i>{t}</div>;
   const camera = <div className={`camera scan-live${s.live && !f ? '' : ' scan-idle'}${f || s.gone ? ' warn' : ''}`} data-link-camera>
     <ConnectArt still={!(s.live && !f)} />

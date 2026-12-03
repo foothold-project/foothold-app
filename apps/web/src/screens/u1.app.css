@@ -146,6 +146,11 @@
 .u1d .u1-mission .mf{justify-content:space-between;margin-top:7px}
 .u1d .u1-mission .ml{font-size:12px;font-weight:700}
 .u1d .u1-mission .ml.pz{color:#d9a21f}
+/* MB38 다음 단계 줄 · 카드 좌우 쓸기(u1-swipe 는 자리 없음 · 카드만 가로 몸짓을 받음) */
+.u1d .u1-mission .mf2{margin-top:4px;opacity:.7}
+.u1d .u1-mission .ml2{display:inline-flex;align-items:center;white-space:pre;min-width:0;font-size:12px;font-weight:600}
+.u1d .u1-swipe{display:contents}
+.u1d .u1-swipe>.u1-mission{touch-action:pan-y}
 /* 아래 줄 꼬리(시안 u1_1 「· 48 m 남음」 · u1_15 「· 약 25 분」 = var(--mu) 600) · 일시정지 ⏸ 아이콘 줄 맞춤(시안 u1_11 span.row) */
 .u1d .u1-mission .ml{display:inline-flex;align-items:center;white-space:nowrap;min-width:0}
 .u1d .u1-mission .ml .mu{font-weight:600;opacity:.75;white-space:pre}

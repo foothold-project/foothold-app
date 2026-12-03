@@ -15,6 +15,8 @@ import { LoginGlow } from './loginGlow';
 import { BrandLogo } from './BrandLogo';
 import { RotateHint } from './screens/rotatehint';
 import { keptMission } from './screens/keep';
+import { OpenInApp, handOff } from './screens/u2/open-in-app';
+import { onLinkInvite } from './linkinvite';
 
 // 앱 틀(App · 관제 · 지도 · three.js)은 따로 받는다(11-29 가볍게): 로그인 화면은 그것 없이 먼저 그리고, 세션 확인과 함께 바로 받기 시작.
 // 받는 동안은 «불러오는 중» 화면(Wait) 그대로
@@ -97,6 +99,9 @@ export function Root({ boot }: { boot?: ReturnType<typeof connectBoot> } = {}) {
   const [st, setSt] = useState<State>({ at: 'wait' });   // 로그인 전 화면(Wait · Login)도 고른 테마를 각자 읽는다
   const live = useRef<AbortController | null>(null);   // 지금 로그인 세션의 취소 신호
   const [failed, setFailed] = useState(false);   // 로그인 화면의 글이 안내(세션 끝남)가 아니라 실패(서버 연결 · 500)인가
+  // 앱 열기 QR 이 Android 브라우저로 열렸으면 로그인 · 합류 전에 「앱으로 열기」 부터(FIX-LIST 0131 7). 고르면 예전 흐름
+  const [stayed, setStayed] = useState(false), [, bump] = useState(0);
+  useEffect(() => onLinkInvite(() => bump((n) => n + 1)), []);
   const toLogin = (note?: string, fail = false) => { live.current?.abort(); live.current = null; setSt({ at: 'login', note }); setFailed(fail); };
   // 로그인 화면이 되면(로그아웃·401·세션 없음) 이전 사용자·로봇을 비운다. 실시간 연결·조종권은 App 이 내려가며 돌려주고 닫는다.
   // 조직 기준값은 설정 화면 상태라 App 이 내려가며 같이 사라진다
@@ -159,6 +164,8 @@ export function Root({ boot }: { boot?: ReturnType<typeof connectBoot> } = {}) {
 
   const starting = boot?.active() ? boot : undefined, ready = starting?.screenReady;
   const waiting = starting ? null : <Wait />;
+  const toApp = handOff(stayed);
+  if (toApp) return <OpenInApp invite={toApp} stay={() => setStayed(true)} ready={ready} />;
   if (st.at === 'wait') return waiting;
   if (st.at === 'login') return <Login note={st.note} failed={failed} enter={enter} ready={ready} waiting={waiting} />;
   // 내 이름이 바뀌면(설정 탭) 머리줄·이름 찾기도 새 값으로 — 같은 사용자라 App 은 그대로
