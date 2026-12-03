@@ -83,6 +83,19 @@
       "title": "T",
       "type": "string"
     },
+    "unattended": {
+      "anyOf": [
+        {
+          "const": true,
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Unattended"
+    },
     "user_id": {
       "format": "uuid",
       "title": "User Id",

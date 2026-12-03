@@ -4,10 +4,16 @@ from copy import deepcopy
 import math
 from urllib.request import Request
 from urllib.parse import urlsplit
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 import json
 
 from foothold_agent.phone.tickets import uuid
+
+
+FETCH_TIMEOUT_S = 10.  # per attempt; the run stays PREPARING (motion ZERO) while it waits
+FETCH_ATTEMPTS = 3     # first try + 2 retries on no reply (never on an HTTP answer)
+FETCH_BUDGET_S = 30.   # whole fetch wall clock, retries and waits included
+FETCH_JITTER_S = (.2, 1.)  # random wait x attempt before a retry: robots that lost the same reply do not return together
 
 
 def plan_from_data(data, request, support=None):
@@ -183,8 +189,43 @@ class ScenarioSource:
             if request.get('start_reason') == 'ROUTE_RECOVERY':
                 url += '&simulation_map_version_id=' + uuid(request['map_version_id'])
             try:
-                with build_opener(NoRedirect).open(Request(url, headers={'Authorization': 'Bearer ' + self.token}), timeout=3) as reply:
-                    raw = reply.read(1048577)
+                import random
+                import time
+                give_up = time.monotonic() + FETCH_BUDGET_S
+                for attempt in range(FETCH_ATTEMPTS):
+                    if attempt:  # 기다림도 한도 안에서 (12/03 재검토 3 차 3: 한도를 다 쓴 뒤 지터만큼 넘겼다)
+                        time.sleep(max(0., min(random.uniform(*FETCH_JITTER_S) * attempt, give_up - time.monotonic())))
+                    left = give_up - time.monotonic()
+                    if left <= 0:
+                        raise URLError(TimeoutError('plan fetch budget spent'))
+                    try:
+                        with build_opener(NoRedirect).open(Request(url, headers={'Authorization': 'Bearer ' + self.token}),
+                                                           timeout=min(FETCH_TIMEOUT_S, left)) as reply:
+                            # 본문도 같은 한도 안에서 (12/03 재검토 2 차 3): 읽기마다 소켓 대기를 남은 시간으로 줄이고
+                            # read1 (recv 한 번) 으로 읽는다. read(n) 은 n 바이트를 채울 때까지 recv 를 되풀이해서,
+                            # 소켓 timeout 보다 짧은 간격으로 흘러오는 답이면 전체 한도를 넘겨도 멈추지 않았다.
+                            sock = getattr(getattr(getattr(reply, 'fp', None), 'raw', None), '_sock', None)
+                            read = getattr(reply, 'read1', None) or reply.read
+                            raw = b''
+                            while len(raw) <= 1048576:
+                                left = give_up - time.monotonic()
+                                if left <= 0:
+                                    raise URLError(TimeoutError('plan fetch budget spent'))
+                                if sock is not None:
+                                    sock.settimeout(min(FETCH_TIMEOUT_S, left))
+                                chunk = read(65536)
+                                if time.monotonic() > give_up:
+                                    raise URLError(TimeoutError('plan fetch budget spent'))
+                                if not chunk:
+                                    break
+                                raw += chunk
+                        break
+                    except HTTPError:
+                        raise  # the server answered: its refusal is final
+                    except (URLError, TimeoutError, ConnectionError):
+                        # A busy server (8830 12/03 07:20 K-07: no reply in 3 s) is not a missing plan.
+                        if attempt + 1 == FETCH_ATTEMPTS or time.monotonic() >= give_up:
+                            raise
             except HTTPError as error:
                 if error.code == 422:
                     try:

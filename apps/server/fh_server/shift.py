@@ -22,7 +22,9 @@
   joint_temp_warning_c 이상) 이면, 또는 실행이 FAILED · ABORTED 로 끝나면 대기조 시뮬 로봇 한 대가 남은 지점을
   이어받는다. 받는 로봇: 대기조 · 연결 · 예약 실행이 시작할 수 있음 (Scheduler.unready) · 배터리가 run_min_battery_pct 와
   HANDOVER_MIN_BATTERY 초과 · 같은 층 · 지도 판 · 남은 칸 시간에 다른 일정 없음 · 담당자의 도는 예약 실행이 OWNER_CAP 대 미만.
-  고르는 순서: 원래 로봇과 같은 담당, 배터리 높은 순, 이름 순. 담당은 바꾸지 않는다.
+  배터리 교체 칸 (충전) 중이라도 CALL_OUT_PCT (60 %) 위면 불려 나가고, 그 교체 칸은 지금 끝나거나 칸 끝 뒤로 밀린다 (12/03).
+  대기조에 받을 로봇이 없으면 같은 조건의 비어 있는 근무조 로봇이 받는다 (12/03 「다음 로봇에 넘긴다」).
+  고르는 순서: 대기조 먼저, 원래 로봇과 같은 담당, 배터리 높은 순, 이름 순. 담당은 바꾸지 않는다.
 - 받는 로봇에 새 일정 칸 (CONFIRMED, 지금부터 원래 칸 끝까지, memo 「대신 맡기 · ...」) 을 만들고 그 자리에서 예약 실행
   시작 기계 (start_from = 원래 실행의 끝낸 지점 수) 를 돌린다. 칸 id 는 원래 칸에서 정해져 한 칸에 한 번만 생긴다.
   사건: 원래 로봇에 SHIFT_SUBSTITUTED, 받은 로봇이 시작하지 못하면 SHIFT_SUBSTITUTE_FAILED, 받을 로봇이 없으면
@@ -46,6 +48,46 @@ CREW_LABEL = {'DAY': '주간 조', 'NIGHT': '야간 조'}
 OWNER_CAP = 4  # 담당자당 동시에 도는 예약 실행 (팀장 12/03 03:57 「담당자당 4 대 상한」)
 RETRY = timedelta(seconds=10)  # 받을 로봇이 없을 때 다시 찾는 간격
 FAILED_RUNS = {'FAILED', 'ABORTED'}  # 대신 맡는 실패. CANCELED (사람 · 복귀) 는 넣지 않는다.
+CALL_OUT_PCT = 60  # 배터리 교체 (충전) 칸 중인 대기조도 이 위면 불려 나간다 (12/03 조정: 실제 교대처럼)
+BLOCKING = ('CONFIRMED', 'MAINTENANCE')  # 대신 맡을 로봇을 막는 칸 (BATTERY_SWAP 은 CALL_OUT_PCT 아래에서만)
+LIVE = ScheduleSlot.run_state.is_(None) | ScheduleSlot.run_state.in_(('STARTING', 'STARTED'))  # 끝난 칸 (실패 포함) 은 막지 않는다
+
+
+def docked(robot, location):
+    """도크 충전 중일 수 있나 (scheduler.pose_charge 와 같은 거리). 자리를 모르면 충전 자리가 있는 데모 로봇은
+    충전 중으로 본다 (60 % 경계를 지키는 쪽)."""
+    from .scheduler import CHARGE_REACH_M
+    pose = robot.charge_pose or {}
+    if pose.get('x') is None or pose.get('y') is None:
+        return False
+    if not location or location.get('x') is None or location.get('y') is None:
+        return robot.demo is True
+    if (str(location.get('floor_id')), str(location.get('map_version_id'))) != (
+            str(pose.get('floor_id')), str(pose.get('map_version_id'))):
+        return False
+    return ((float(location['x']) - float(pose['x'])) ** 2
+            + (float(location['y']) - float(pose['y'])) ** 2) ** .5 <= CHARGE_REACH_M
+
+
+def site_location(rt, rid, location):
+    """에이전트 위치를 일정 · 충전 자리의 지도 판으로 (화면 robots.presented_location 과 같은 투영, 신선도는 보지 않는다).
+
+    큰 공장 시뮬은 충돌 격자 판으로 위치를 보내고 순찰 판 · charge_pose 는 승인 마당 판이다. 8830 12/03 07:05~12:11:
+    투영 없이 비교해 대신 맡기 13 번이 모두 SHIFT_SUBSTITUTE_NONE 이었고 도크 충전도 한 번도 켜지지 않았다."""
+    pipeline = getattr(rt, 'agent_pipeline', None)
+    pair = (getattr(getattr(pipeline, 'latest', None), 'yard_projection', None) or {}).get(rid)
+    if not location or pair is None or (str(location.get('floor_id')), str(location.get('map_version_id'))) != pair[0]:
+        return location
+    return {**location, 'floor_id': pair[1][0], 'map_version_id': pair[1][1], 'floor_context': None}
+
+
+def duty_slot(robot, slot, *, started=False):
+    """근무조 순찰 칸인가: 서버의 근무조 편성 길로 만든 칸 (schedule_slots.duty, 사용자 요청으로는 못 씀) 이고, 조가 있는
+    시뮬 로봇의 확정 칸이며, 그 로봇이 근무조이거나 이미 시작한 칸이다. 이 칸의 실행만 운영자 확인 무응답을
+    「확인 없음」 으로 넘긴다 (12/03 검토 5 · 재검토 1). 메모 · 화면 ID 로는 정해지지 않는다."""
+    return bool(robot is not None and robot.simulation is True and robot.shift_crew is not None
+                and slot.kind == 'CONFIRMED' and not slot.sim_history and slot.duty is True
+                and (started or robot.shift_group == 'ON_DUTY'))  # started: 교대가 지나도 시작 때 판정
 
 
 def substitute_slot_id(slot_id):
@@ -226,15 +268,23 @@ def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery):
         where = (str(version.floor_ids[0]), str(version.map_version_ids[0]))
         candidates = []
         for robot in db.scalars(select(Robot).where(Robot.org_id == org_id, Robot.archived_at.is_(None),
-                Robot.simulation.is_(True), Robot.shift_group == 'STANDBY', Robot.shift_crew.is_not(None),
-                Robot.id != source.id,
+                Robot.simulation.is_(True), Robot.shift_group.in_(('STANDBY', 'ON_DUTY')),
+                Robot.shift_crew.is_not(None), Robot.id != source.id,
                 Robot.id.in_([UUID(r) for r in ready]))):
-            soc, floor_id, map_version_id = ready[str(robot.id)]
+            soc, floor_id, map_version_id, *where_now = ready[str(robot.id)]
             if (floor_id, map_version_id) != where or soc is None or soc <= min_battery:
+                continue
+            # 8830 12/03 07:05 K-03 과열: 대기조 모두 07:09 배터리 교체 칸이라 받을 로봇 0. 충전 중 (교체 칸 · 도크)
+            # 이라도 CALL_OUT_PCT 위면 불려 나간다 (교체 칸은 고른 뒤 잘리고 도크 충전은 꺼진다). 정비 · 다른 순찰
+            # 칸은 그대로 막는다. 충전 중이 아니면 min_battery 로 충분하다.
+            charging = docked(robot, where_now[0] if where_now else None) or db.scalar(select(ScheduleSlot.id).where(
+                ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == robot.id, ScheduleSlot.kind == 'BATTERY_SWAP',
+                ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at).limit(1)) is not None
+            if charging and soc <= CALL_OUT_PCT:
                 continue
             busy = db.scalar(select(ScheduleSlot.id).where(ScheduleSlot.org_id == org_id,
                 ScheduleSlot.robot_id == robot.id, ScheduleSlot.start_at < slot.end_at, ScheduleSlot.end_at > at,
-                ScheduleSlot.kind.in_(('CONFIRMED', 'BATTERY_SWAP', 'MAINTENANCE'))).limit(1))
+                ScheduleSlot.kind.in_(BLOCKING if soc > CALL_OUT_PCT else BLOCKING + ('BATTERY_SWAP',)), LIVE).limit(1))
             owner = robot.owner_user_id and db.get(User, robot.owner_user_id)
             if busy is not None or not owner or owner.locked or owner.archived_at is not None:
                 continue
@@ -246,10 +296,12 @@ def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery):
                 ScheduleSlot.run_state.in_(('STARTING', 'STARTED'))))
             if running >= OWNER_CAP:
                 continue
-            candidates.append((robot.owner_user_id != source.owner_user_id, -soc, robot.name, robot, owner))
-        candidates.sort(key=lambda c: c[:3])
+            # 대기조 먼저. 대기조가 없으면 칸을 비어 있는 다음 근무조 로봇에 넘긴다 (12/03 조정).
+            candidates.append((robot.shift_group != 'STANDBY', robot.owner_user_id != source.owner_user_id, -soc,
+                               robot.name, robot, owner, charging))
+        candidates.sort(key=lambda c: c[:4])
         scenario = db.get(Scenario, version.scenario_id)
-        for *_, robot, owner in candidates:
+        for *_, robot, owner, charging in candidates:
             target = db.scalar(select(Assignment).where(Assignment.org_id == org_id, Assignment.robot_id == robot.id,
                 Assignment.scenario_version_id == version.id, Assignment.status == 'ACTIVE'))
             if target is None:
@@ -259,21 +311,42 @@ def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery):
                         target = add(db, owner, scenario, version, robot, _refuse, '대신 맡기')
                 except _Unusable:
                     continue
-            row = ScheduleSlot(id=new_id, org_id=org_id, robot_id=robot.id, scenario_id=slot.scenario_id,
-                scenario_version=slot.scenario_version, gait=slot.gait, start_at=at, end_at=slot.end_at,
-                kind='CONFIRMED', assignment_id=target.id, memo=('대신 맡기 · ' + (slot.memo or ''))[:200],
-                created_by=slot.created_by, confirmed_by=owner.id, run_state='STARTING', run_at=at,
-                run_id=run_id_for(new_id))
-            db.add(row)
+            try:
+                with db.begin_nested():
+                    cut = call_out(db, org_id, robot.id, at, slot.end_at)
+                    row = ScheduleSlot(id=new_id, org_id=org_id, robot_id=robot.id, scenario_id=slot.scenario_id,
+                        scenario_version=slot.scenario_version, gait=slot.gait, start_at=at, end_at=slot.end_at,
+                        kind='CONFIRMED', assignment_id=target.id, memo=('대신 맡기 · ' + (slot.memo or ''))[:200],
+                        created_by=slot.created_by, confirmed_by=owner.id, run_state='STARTING', run_at=at,
+                        run_id=run_id_for(new_id), duty=duty_slot(source, slot, started=True))
+                    db.add(row)
+                    db.flush([row])  # 새 칸만: 자른 교체 칸은 로봇 잠금 뒤에 내보낸다
+                    # 일정 API (schedule.lock_robots → 칸 FOR UPDATE) 와 같은 차례로 로봇 행부터 잠근 뒤 겹침을 다시 본다:
+                    # 다른 원본 칸의 대신 맡기나 사람이 그 사이 커밋한 칸이 있으면 이 로봇은 물린다 (12/03 검토 7 · 재검토 6).
+                    # NO KEY UPDATE: 칸 INSERT 의 외래 키 KEY SHARE 와 겹치지 않아 교착이 없다.
+                    with db.no_autoflush:
+                        db.scalar(select(Robot.id).where(Robot.org_id == org_id, Robot.id == robot.id)
+                                  .with_for_update(key_share=True))
+                        clash = db.scalar(select(ScheduleSlot.id).where(ScheduleSlot.org_id == org_id,
+                            ScheduleSlot.robot_id == robot.id, ScheduleSlot.id != new_id, ScheduleSlot.start_at < slot.end_at,
+                            ScheduleSlot.end_at > at, ScheduleSlot.kind.in_(BLOCKING), LIVE))
+                        if clash is not None or not verify_cut(db, org_id, robot.id, at, slot.end_at, cut):
+                            raise _Unusable()
+                    db.flush()
+            except _Unusable:
+                continue
             db.add(render(db, Event(org_id=org_id, category='RUN', code='SHIFT_SUBSTITUTED', severity='WARN',
                 robot_id=source.id, user_id=slot.confirmed_by, at=at, data={
                     'slot_id': str(slot.id), 'run_id': str(slot.run_id) if slot.run_id else None,
                     'to_slot_id': str(new_id), 'to_robot_id': str(robot.id), 'to_run_id': str(row.run_id),
-                    'action': robot.name, 'reason': reason, 'start_from': start_from})))
+                    'action': robot.name, 'reason': reason, 'start_from': start_from,
+                    'from_crew': robot.shift_group, 'swap_cut': cut})))
             return dict(slot_id=new_id, robot_id=str(robot.id), run_id=row.run_id, user_id=owner.id,
                         assignment_id=target.id, scenario_id=slot.scenario_id, scenario_version=slot.scenario_version,
                         floor_id=version.floor_ids[0], map_version_id=version.map_version_ids[0], gait=slot.gait or 'start',
-                        start_from=start_from, handover=True, sim_only=True, from_user_id=slot.confirmed_by)
+                        start_from=start_from, handover=True, sim_only=True, from_user_id=slot.confirmed_by,
+                        call_out=charging, swap_cut=cut,
+                        duty=row.duty)  # 근무조 순찰을 이어받으면 받은 칸도 근무조 순찰
         if db.scalar(select(Event.id).where(Event.org_id == org_id, Event.code == 'SHIFT_SUBSTITUTE_NONE',
                 Event.robot_id == source.id, Event.data['slot_id'].astext == str(slot.id)).limit(1)) is None:
             db.add(render(db, Event(org_id=org_id, category='RUN', code='SHIFT_SUBSTITUTE_NONE', severity='WARN',
@@ -282,8 +355,98 @@ def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery):
         return None
 
 
+def call_out(db, org_id, robot_id, at, until):
+    """Free a called-out robot's BATTERY_SWAP slots in [at, until): the one charging now ends at `at` (charging
+    stops, availability is no longer CHARGING); a later one starts at `until`, or goes if it lay wholly inside.
+    Returns [{slot_id, start_at, end_at, action}] of what changed (for the SHIFT_SUBSTITUTED record).
+
+    잠그지 않고 세션 안에서만 바꾼다 (12/03 재검토 6): 쓰기 순서는 claim 이 일정 PATCH 와 같게 로봇 행 → 칸 행으로
+    잡고, 잠근 뒤 칸이 그대로인지 (verify_cut) 본 다음에 내보낸다."""
+    cut = []
+    for swap in db.scalars(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == robot_id,
+            ScheduleSlot.kind == 'BATTERY_SWAP', ScheduleSlot.start_at < until, ScheduleSlot.end_at > at)):
+        note = dict(slot_id=str(swap.id), start_at=swap.start_at.isoformat(), end_at=swap.end_at.isoformat(),
+                    robot_id=str(swap.robot_id), memo=swap.memo, created_by=str(swap.created_by))
+        if swap.start_at < at:
+            swap.end_at, note['action'] = at, 'ENDED'
+        elif swap.end_at > until:
+            swap.start_at, note['action'] = until, 'DELAYED'
+        else:
+            db.delete(swap)
+            note['action'] = 'REMOVED'
+        if note['action'] != 'REMOVED':  # 되살릴 때 이 값 그대로일 때만 (그 사이 사람 고침을 덮지 않는다)
+            note.update(cut_start_at=swap.start_at.isoformat(), cut_end_at=swap.end_at.isoformat())
+        cut.append(note)
+    return cut
+
+
+def verify_cut(db, org_id, robot_id, at, until, cut):
+    """로봇 행을 잠근 뒤: call_out 이 본 교체 칸이 DB 에서 그대로인지 칸 행을 잠그며 본다 (그 사이 사람이 고쳤으면 False)."""
+    from datetime import datetime as dt
+    seen = {UUID(n['slot_id']): (dt.fromisoformat(n['start_at']), dt.fromisoformat(n['end_at'])) for n in cut}
+    now = {i: (start, end) for i, start, end in db.execute(select(ScheduleSlot.id, ScheduleSlot.start_at,
+        ScheduleSlot.end_at).where(ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == robot_id,
+        ScheduleSlot.kind == 'BATTERY_SWAP', ScheduleSlot.start_at < until, ScheduleSlot.end_at > at)
+        .with_for_update())}
+    return now == seen
+
+
+def restore_substitute(db, org_id, slot_id):
+    """끝내 시작하지 못한 대신 맡기 칸 (재시작 등): SHIFT_SUBSTITUTED 기록의 swap_cut 으로 교체 칸을 되살린다.
+
+    서버가 쓴 기록만 믿는다 (12/03 재검토 2 차 1): 에이전트 사건은 같은 code 를 보내도 message_code 가 AGENT_EVENT 이고
+    category 가 RUN 이 아니다. 기록이 가리키는 받은 로봇 · 대신 맡기 칸 id · 잘린 칸의 로봇이 이 칸과 모두 맞아야 한다."""
+    row = db.get(ScheduleSlot, slot_id)
+    if row is None or row.org_id != org_id:
+        return
+    for data in db.scalars(select(Event.data).where(Event.org_id == org_id, Event.code == 'SHIFT_SUBSTITUTED',
+            Event.message_code == 'SHIFT_SUBSTITUTED', Event.category == 'RUN', Event.user_id.is_not(None),
+            Event.data['to_slot_id'].astext == str(slot_id))):
+        cut = data.get('swap_cut') or []
+        if (data.get('to_robot_id') != str(row.robot_id) or not data.get('slot_id')
+                or substitute_slot_id(data['slot_id']) != row.id
+                or any(n.get('robot_id') != str(row.robot_id) for n in cut)):
+            continue
+        restore(db, org_id, cut, skip=row.id)
+        return
+
+
+def restore(db, org_id, cut, skip=None):
+    """시작하지 못한 대신 맡기: call_out 이 자르거나 밀거나 지운 배터리 교체 칸을 원래 시각으로 되살린다 (12/03 검토 4).
+
+    잘린 뒤 그대로인 칸만 되돌린다 (12/03 재검토 2 차 2): 그 사이 운영자가 PATCH 로 고친 칸 (시각이 call_out 이 남긴 값과
+    다름) 은 사람 값을 둔다. 지운 칸은 같은 id 가 없을 때만 다시 만든다. 잠금 차례는 일정 PATCH 와 같게 로봇 행 → 칸 행.
+
+    그 사이 생긴 다른 칸 (운영자가 빈 구간에 넣은 정비 등) 과는 겹치지 않게 되살린다 (12/03 재검토 3 차 2): 늘리는 쪽은
+    다른 칸 바로 앞 · 뒤까지만, 지운 칸은 겹치는 칸이 있으면 다시 만들지 않는다. skip: 시작하지 못한 대신 맡기 칸 자신."""
+    from datetime import datetime as dt
+    notes = [n for n in cut or () if n.get('slot_id')]
+    for rid in sorted({n['robot_id'] for n in notes}):
+        db.scalar(select(Robot.id).where(Robot.org_id == org_id, Robot.id == UUID(rid)).with_for_update(key_share=True))
+    ours = [UUID(n['slot_id']) for n in notes] + ([skip] if skip is not None else [])  # 같이 잘린 칸끼리는 원래대로
+    for note in notes:
+        start, end = dt.fromisoformat(note['start_at']), dt.fromisoformat(note['end_at'])
+        row = db.scalar(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id,
+                        ScheduleSlot.id == UUID(note['slot_id'])).with_for_update())
+        others = [(a, b) for a, b in db.execute(select(ScheduleSlot.start_at, ScheduleSlot.end_at).where(
+            ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == UUID(note['robot_id']),
+            ScheduleSlot.id.not_in(ours),
+            ScheduleSlot.start_at < end, ScheduleSlot.end_at > start, LIVE))]
+        if row is None:
+            if note.get('action') == 'REMOVED' and not others:
+                db.add(ScheduleSlot(id=UUID(note['slot_id']), org_id=org_id, robot_id=UUID(note['robot_id']),
+                    kind='BATTERY_SWAP', start_at=start, end_at=end, memo=note.get('memo') or '',
+                    created_by=UUID(note['created_by'])))
+        elif (row.kind == 'BATTERY_SWAP' and str(row.robot_id) == note['robot_id'] and note.get('cut_start_at')
+                and (row.start_at, row.end_at) == (dt.fromisoformat(note['cut_start_at']),
+                                                   dt.fromisoformat(note['cut_end_at']))):
+            row.start_at = max([start] + [b for a, b in others if b <= row.start_at])
+            row.end_at = min([end] + [a for a, b in others if a >= row.end_at])
+
+
 def failed(factory, org_id, item, code):
     with factory() as db, db.begin():
+        restore(db, org_id, item.get('swap_cut'), skip=UUID(str(item['slot_id'])))
         db.add(render(db, Event(org_id=org_id, category='RUN', code='SHIFT_SUBSTITUTE_FAILED', severity='WARN',
             robot_id=UUID(item['robot_id']), user_id=item['user_id'],
             data={'slot_id': str(item['slot_id']), 'from_slot_id': str(item['from_slot_id']), 'reason': code})))
@@ -335,10 +498,13 @@ async def tick(sched, at, started_items, failed_slots):
         if peer is None or not peer.simulation or str(reported.get('run_id')) != item['run_id']:
             continue
         why = trouble(peer.state, settings)
+        if why is not None and sched.user_holds(item['robot_id']):
+            continue  # 사람이 원래 로봇을 조종 중: 대신 맡기를 열지 않는다 (같은 순찰 둘이 돌지 않게, 12/03 4 차 반려 b)
         if why is not None:
             want[item['slot_id']] = (why, (reported.get('progress') or {}).get('done') or 0, item)
-    for slot_id, (run_id, done) in failed_slots.items():
-        want[slot_id] = ('RUN_FAILED', done, None)
+    for slot_id, (run_id, done, *why) in failed_slots.items():
+        want[slot_id] = (why[0] if why else 'RUN_FAILED', done, None)  # why: 근무조 칸을 배터리 낮음으로 건너뜀
+    await recharge(sched, at)
     want = {k: v for k, v in want.items() if sched.substitute_tried.get(k, at - RETRY) <= at - RETRY}
     if not want:
         return []
@@ -349,18 +515,35 @@ async def tick(sched, at, started_items, failed_slots):
     ready = {}
     for rid, peer in list(rt.agents.items()):
         if peer.simulation and sched.unready(rid) is None:
-            loc = peer.state.get('location') or {}
+            loc = site_location(rt, rid, peer.state.get('location') or {}) or {}
             ready[rid] = ((peer.state.get('battery') or {}).get('soc'), str(loc.get('floor_id')),
-                          str(loc.get('map_version_id')))
+                          str(loc.get('map_version_id')), loc)  # loc: 도크 충전 판단 (docked)
     floor = max(C.HANDOVER_MIN_BATTERY, settings.run_min_battery_pct)
     outcomes = []
     for slot_id, (why, done, item) in want.items():
+        if item is not None and sched.user_holds(item['robot_id']):
+            continue  # 확정 직전 다시: 그 사이 사람이 조종권을 받았다
         sched.substitute_tried[slot_id] = at
         claimed = await asyncio.to_thread(claim, sched.factory, sched.org_id, slot_id, why, done, ready, at, floor)
         if claimed is None:
+            if why == 'BATTERY_LOW' and item is not None and slot_id not in sched.sent_home:
+                # 받을 로봇이 없어도 배터리 낮은 근무조는 걷기를 멈추고 충전 자리로 (8830 12/03 12:07 「배터리 0 으로 서 있다」:
+                # 이전에는 원래 로봇이 계속 걸어 0 % 까지 갔다). 남은 지점은 다음 시도에서 받을 로봇이 생기면 넘어간다.
+                user = await asyncio.to_thread(slot_user, sched.factory, sched.org_id, slot_id)
+                source = dict(robot_id=item['robot_id'], run_id=item['run_id'], slot_id=slot_id, user_id=user)
+                if user is not None and send_home(sched, source):
+                    sched.sent_home.add(slot_id)
+                    await asyncio.to_thread(log, sched.factory, sched.org_id, 'SHIFT_SENT_HOME', item['robot_id'], user,
+                                            at, slot_id=str(slot_id), run_id=item['run_id'], reason=why)
             continue
         ready.pop(claimed['robot_id'], None)
         claimed['from_slot_id'] = slot_id
+        if item is not None and sched.user_holds(item['robot_id']):
+            # 확정 (DB) 동안 사람이 원래 로봇 조종권을 받았다 (12/03 5 차 반려 1): 원래 로봇이 다시 걸을 수 있으니
+            # 대체를 시작하지 않는다. 확정한 칸은 FAILED 로 닫고 자른 충전 칸은 되돌린다 (settled → failed).
+            sched.substitute_items[claimed['slot_id']] = claimed
+            outcomes.append((claimed['slot_id'], 'FAILED', 'SOURCE_LEASE_HELD'))
+            continue
         if item is not None:
             sched.substitutes[claimed['slot_id']] = dict(robot_id=item['robot_id'], run_id=item['run_id'],
                                                          slot_id=slot_id, user_id=claimed['from_user_id'])
@@ -370,8 +553,110 @@ async def tick(sched, at, started_items, failed_slots):
             await asyncio.to_thread(failed, sched.factory, sched.org_id, claimed, code)
         else:
             sched.substitute_items[new_id] = claimed
+            if item is not None:  # 시작 중에도 원래 실행 resume 을 거절한다 (STARTED 전 경합, 12/03 5 차 반려 1)
+                rt.__dict__.setdefault('handed_over_runs', set()).add(str(item['run_id']))
         outcomes.append((new_id, state, code))
     return outcomes
+
+
+def slot_user(factory, org_id, slot_id):
+    with factory() as db:
+        return db.scalar(select(ScheduleSlot.confirmed_by).where(ScheduleSlot.org_id == org_id, ScheduleSlot.id == slot_id))
+
+
+def log(factory, org_id, code, robot_id, user_id, at, **data):
+    with factory() as db, db.begin():
+        db.add(render(db, Event(org_id=org_id, category='RUN', code=code, severity='WARN', robot_id=UUID(str(robot_id)),
+                                user_id=user_id, at=at, data=dict(data, action=data.get('reason')))))
+
+
+CHARGE_PCT_PER_H = 43.75  # 시뮬 충전 속도: apps/simagent/vitals.mjs CHARGER 3.5 A / 8 Ah
+CHARGE_STEP = timedelta(minutes=5)
+
+
+def charge_minutes(soc):
+    """soc 에서 scheduler.CHARGE_FULL 까지 시뮬 충전기로 걸리는 시간, 5 분 단위로 올림 (최소 10 분)."""
+    from .scheduler import CHARGE_FULL
+    need = timedelta(hours=max(0.0, CHARGE_FULL - soc) / CHARGE_PCT_PER_H)
+    return max(timedelta(minutes=10), CHARGE_STEP * -(-need // CHARGE_STEP))
+
+
+def open_charge(factory, org_id, robot_id, soc, at, reason):
+    """쉬는 조 로봇의 충전 칸 (BATTERY_SWAP, 지금부터 다 찰 때까지) 하나를 만든다. 이미 충전 칸 안이면 None.
+
+    시뮬의 배터리 교체 칸은 자리와 상관없이 충전한다 (scheduler.charging). 칸 안의 그 로봇 순찰은 claim_due 가
+    CHARGING 으로 건너뛰고, 근무조 칸이면 대기조가 대신 맡는다."""
+    with factory() as db, db.begin():
+        robot = db.scalar(select(Robot).where(Robot.org_id == org_id, Robot.id == UUID(str(robot_id)))
+                          .with_for_update(key_share=True))
+        if (robot is None or robot.archived_at is not None or robot.simulation is not True or robot.shift_crew is None
+                or robot.demo is not True or robot.owner_user_id is None):  # 충전 칸으로 충전하는 몸은 데모 시뮬뿐 (charging)
+            return None
+        if db.scalar(select(ScheduleSlot.id).where(ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == robot.id,
+                ScheduleSlot.kind == 'BATTERY_SWAP', ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at).limit(1)):
+            return None
+        end = at + charge_minutes(soc)
+        # 정비 중이면 열지 않고, 곧 정비가 잡혀 있으면 그 앞에서 끝낸다 (12/03 재검토 3 차 1: 정비 중 충전 ON)
+        end = min([end] + list(db.scalars(select(ScheduleSlot.start_at).where(ScheduleSlot.org_id == org_id,
+            ScheduleSlot.robot_id == robot.id, ScheduleSlot.kind == 'MAINTENANCE', ScheduleSlot.start_at < end,
+            ScheduleSlot.end_at > at))))
+        if end <= at:
+            return None
+        row = ScheduleSlot(org_id=org_id, robot_id=robot.id, kind='BATTERY_SWAP', start_at=at, end_at=end,
+                           memo=f'자동 충전 · 배터리 {round(soc)} %', created_by=robot.owner_user_id)
+        db.add(row)
+        db.flush()
+        db.add(render(db, Event(org_id=org_id, category='RUN', code='SHIFT_CHARGE_STARTED', severity='INFO',
+            robot_id=robot.id, user_id=robot.owner_user_id, at=at, data=dict(
+                slot_id=str(row.id), reason=reason, action=reason, soc=soc, until=end.isoformat()))))
+        return row.id
+
+
+def end_charge(factory, org_id, robot_ids, at):
+    """사람이 조종권을 쥔 로봇의 지금 충전 칸 (BATTERY_SWAP, 자동 · 예약 모두) 을 `at` 에 끝낸다 (12/03 4 차 반려 a).
+
+    충전 칸이 남아 있으면 가용성이 CHARGING 이고 다음 틱에 다시 켜진다. 막 시작한 칸 (start == at) 은 지운다.
+    잠금 차례는 일정 PATCH 와 같게 로봇 행 → 칸 행."""
+    with factory() as db, db.begin():
+        for rid in sorted(robot_ids):
+            db.scalar(select(Robot.id).where(Robot.org_id == org_id, Robot.id == UUID(rid)).with_for_update(key_share=True))
+            for row in db.scalars(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id,
+                    ScheduleSlot.robot_id == UUID(rid), ScheduleSlot.kind == 'BATTERY_SWAP',
+                    ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at).with_for_update()):
+                if row.start_at >= at:
+                    db.delete(row)
+                else:
+                    row.end_at = at
+
+
+async def recharge(sched, at):
+    """조 (shift_crew) 시뮬 로봇이 임무 없이 run_min_battery_pct 아래로 서 있고 충전 중이 아니면 충전 칸을 연다.
+
+    8830 12/03: 근무조 칸이 09:00 부터 BATTERY_LOW 로 건너뛰어졌지만 아무도 충전을 시작하지 않아 0 % 로 섰다
+    (정해진 충전 칸은 11 시 무렵). 도크 충전 (pose_charge) 이 켜진 로봇은 그대로 둔다."""
+    import asyncio
+    rt, settings = sched.rt, sched.settings
+    if settings is None or not settings.shift_change_times:
+        return
+    for rid, peer in list(rt.agents.items()):
+        if peer.closing or not peer.simulation or at - sched.recharged.get(rid, at - RETRY * 6) < RETRY * 6:
+            continue
+        soc = (peer.state.get('battery') or {}).get('soc')
+        run = (peer.state.get('reported_run') or {}).get('status')
+        sent = sched.charge_sent.get(rid)
+        lease = rt.arbiter.robot(rid)
+        if (lease.holder and lease.holder.holder_type == 'USER') or lease.request or lease.transfer:
+            continue  # 사람이 조종 중 (또는 받는 중): 충전 중에는 몸이 움직이지 않는다 (12/03 재검토 3 차 1)
+        if (soc is None or soc >= settings.run_min_battery_pct or (run is not None and run not in ACTIVE_DONE)
+                or rid in getattr(rt, 'scheduled_runs', {}) or any(str(p.get('robot_id')) == rid
+                                                                   for p in sched.pending.values())
+                or (sent is not None and sent[0] is peer and sent[1].get('on') is True)):
+            continue
+        sched.recharged[rid] = at  # 1 분에 한 번만 본다 (칸이 있으면 open_charge 가 아무것도 하지 않는다)
+        await asyncio.to_thread(open_charge, sched.factory, sched.org_id, rid, soc, at, 'BATTERY_LOW')
+
+
+ACTIVE_DONE = {'COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'}
 
 
 async def settled(sched, outcomes):
@@ -385,6 +670,11 @@ async def settled(sched, outcomes):
         source = sched.substitutes.pop(slot_id, None)
         if state == 'STARTED':
             if source is not None:
+                # 받은 로봇이 돌기 시작했으면 원래 실행은 다시 걷지 않는다: 복귀를 못 보냈어도 (사람 조종권 등)
+                # 그 실행의 resume 을 서버가 거절한다 (realtime.send_run · 12/03 4 차 반려 b).
+                sched.rt.__dict__.setdefault('handed_over_runs', set()).add(str(source['run_id']))
                 send_home(sched, source)
         else:
+            if source is not None:  # 대체가 물렸다: 원래 실행은 다시 재개할 수 있다
+                sched.rt.__dict__.get('handed_over_runs', set()).discard(str(source['run_id']))
             await asyncio.to_thread(failed, sched.factory, sched.org_id, item, code)

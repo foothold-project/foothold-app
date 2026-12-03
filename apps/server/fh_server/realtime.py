@@ -1668,6 +1668,20 @@ class Realtime:
                 raise self.api_error(503, 'ROBOT_DISCONNECTED', '연결을 끊은 로봇입니다. 다시 연결을 기다립니다.')
             return str(matches[0].id), matches[0].simulation is True
 
+    def manual_charge_off(self, rid, actor, lease_id):
+        """사람 조종 명령보다 sim.charge off 를 먼저 같은 에이전트 줄에 넣는다 (12/03 5 차 반려 2).
+
+        예약기 틱 (scheduler.charge · shift.end_charge) 을 기다리면 그 사이 명령이 충전 ON 인 채 간다. 조종권 주인일
+        때만 (남의 명령으로 충전을 끄지 않는다). 칸 행 (BATTERY_SWAP) 은 다음 틱에 user_holds 로 끝난다."""
+        hook = self.__dict__.get('before_manual_cmd')
+        if hook is None or lease_id is None:
+            return
+        try:
+            self.arbiter.owned(self.arbiter.robot(rid), actor, str(lease_id))
+        except LeaseError:
+            return  # 주인이 아니면 원래 길이 그 오류를 낸다
+        hook(rid)
+
     def put(self, peer, body):
         """참이면 큐에 들어갔다. 닫히는 중 · 큐 가득이면 거짓 (부르는 쪽이 ok 를 주지 않게, Codex pr550 M8)."""
         if peer.closing:
@@ -2356,13 +2370,17 @@ class Realtime:
                                                         settings=settings):
                                 raise self.api_error(400, 'VALIDATION', '입력 형식을 확인하세요.')
                             if any(msg.axes):
+                                self.manual_charge_off(rid, actor, msg.lease_id)
                                 self.cancel_goal(rid, 'HAND')  # 손 조종이 찍은 목표를 끊는다 (잠그지 않음, 예전 앱 hand)
                             self.apply(self.arbiter.cmd(rid, actor, str(msg.lease_id), msg.seq, msg.axes))
                         elif msg.t == 'action':
+                            self.manual_charge_off(rid, actor, getattr(msg, 'lease_id', None))
                             self.send_action(rid, actor, msg)
                         elif msg.t == 'posture':
+                            self.manual_charge_off(rid, actor, getattr(msg, 'lease_id', None))
                             self.send_posture(rid, actor, msg)
                         elif msg.t == 'goal':
+                            self.manual_charge_off(rid, actor, getattr(msg, 'lease_id', None))
                             self.send_goal(rid, actor, msg)
                         elif msg.t == 'goal.cancel':
                             self.cancel_goal(rid, 'CANCELLED', str(msg.goal_id))
@@ -2547,6 +2565,9 @@ class Realtime:
         body = model(request_id=msg.id, user_id=actor.user, **fields).model_dump(mode='json')
         if self.blocked_agent_control(peer, body):
             raise LeaseError('RUN_NOT_ALLOWED', '조종권 · 현장 승인을 확인하세요.', 403)
+        # 대신 맡기로 다른 로봇이 이어 도는 순찰: 원래 실행은 다시 걷지 않는다 (같은 순찰 둘, 12/03 4 차 반려 b)
+        if msg.t == 'run.control' and msg.op == 'resume' and str(msg.run_id) in self.__dict__.get('handed_over_runs', ()):
+            raise LeaseError('RUN_NOT_ALLOWED', '다른 로봇이 이 순찰을 이어받았습니다. 원래 임무는 다시 시작하지 않습니다.', 409)
         # Pause/abort move toward safety and are never blocked by motion.
         if (msg.t == 'run.start' or msg.op == 'resume') and (
                 not 0 <= self.clock()-peer.state_received_at <= .5 or peer.state.get('applied') != [0, 0, 0]
