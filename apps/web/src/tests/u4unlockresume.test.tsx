@@ -172,7 +172,7 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     mount('u-park'); serve('r7');
     click(begin()); tick(100);
     for (const [p, t] of [[{ stop_applied: false }, '정지 잠금 중입니다. 정지 적용을 확인하지 못했습니다. 현장 폰에서 정지하고 잠금을 풀어 주세요.'], [{ stop_applied: null }, '정지 잠금 중입니다. 정지 적용을 확인하지 못했습니다. 현장 폰에서 정지하고 잠금을 풀어 주세요.'],
-      [{ stop_applied: true, field_gate: 'CLOSED' }, '정지 잠김현장 승인이 꺼져 있어 앱 정지가 로봇에 닿지 않습니다.멈출 때는 리모컨을 쓰세요.']] as const) {   // 관문 닫힘 = 정지 잠김 카드(제목 · 문장 줄 · W59 팀장 12:01)
+      [{ stop_applied: true, field_gate: 'CLOSED', field_gate_reason: 'APPROVAL_OFF' }, '정지 잠김현장 승인이 꺼져 있어 앱 정지가 로봇에 닿지 않습니다.멈출 때는 리모컨을 쓰세요.']] as const) {   // 관문 닫힘 = 정지 잠김 카드(제목 · 문장 줄 · W59 팀장 12:01)
       act(() => { push('r7', p as Partial<ScreenState>); });
       tick(LATCH_STEADY_MS);   // 같은 잠금 안 확인 끊김은 LATCH_STEADY_MS 뒤에 보임(팀장 12/03 07:25 그림 180~183)
       expect($('[data-u4-drive-unlock]')).toBeNull(); expect(gap()).toBe(t);
@@ -244,7 +244,7 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     mount('u-park'); serve('r7');
     act(() => { push('r7', { latched: false }); });
     click($('.views .vstop')!); tick(50);
-    act(() => { push('r7', { latched: true, field_gate: 'CLOSED' }); });
+    act(() => { push('r7', { latched: true, field_gate: 'CLOSED', field_gate_reason: 'APPROVAL_OFF' }); });
     expect($('[data-sd-stop-phase]')?.textContent ?? '').toContain('현장 승인이 꺼져 있어 앱 정지가 로봇에 닿지 않습니다.');   // W59 · 팀장 12:01 카드 글
     expect(how()).toBeNull();
   });
@@ -252,7 +252,7 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     mount('u-park', ON.map((r) => (r.id === 'r7' ? { ...r, serverDrive: false } : r))); serve('r7');
     act(() => { push('r7', { latched: false }); });
     click($('.views .vstop')!); tick(50);
-    act(() => { push('r7', { latched: true, field_gate: 'CLOSED' }); });
+    act(() => { push('r7', { latched: true, field_gate: 'CLOSED', field_gate_reason: 'APPROVAL_OFF' }); });
     expect($('[data-sd-stop-phase]')?.textContent ?? '').toContain('현장 승인이 꺼져 있어 앱 정지가 로봇에 닿지 않습니다.');   // W59 · 팀장 12:01 카드 글
     expect(how()).toBeNull();
   });
@@ -436,7 +436,7 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     click(begin()); tick(100);
     act(() => { push('r7', { latched: false }); });
     press($('.views .vstop')!); tick(50);
-    act(() => { push('r7', { latched: true, field_gate: 'CLOSED' }); });
+    act(() => { push('r7', { latched: true, field_gate: 'CLOSED', field_gate_reason: 'APPROVAL_OFF' }); });
     const t = $('[data-sd-stop-phase]')?.textContent ?? '';
     expect(t.split('현장 승인이 꺼져').length - 1).toBe(1);   // W59 · 팀장 12:01 카드 글
   });
@@ -732,5 +732,52 @@ describe('큰 보기 실시간 정보 표(mai 01:43 3)', () => {
   it('큰 보기에서는 실시간 정보가 보기 칸 안 왼쪽 칸(zleft) 흐름에 · 3D 칸 줄 칸(무대 고정 자리)은 쓰지 않음(팀장 11/30 02:48)', () => {
     expect(u4css).not.toMatch(/:has\(\.right\[data-u4-zoom\]\) \.stage3d \[data-u4-leftcol\]/);
     expect(u4css).toContain('.u4 .right[data-u4-zoom] .zleft{position:absolute;left:24px;top:76px;width:380px;z-index:3;display:flex;flex-direction:column');
+  });
+});
+
+// 팀장 12/03 15:54 · 16:11: 관문이 닫힌 까닭(서버 field_gate_reason)별 정지 잠김 글 · 승인 꺼짐일 때만 「현장 승인이 꺼져 있어」 · 옛 에이전트는 중립 글
+//  · 로봇 컴퓨터 ↔ 서버는 살아 있어도 본체 상태가 끊기면(body_age_s) 연결 칩이 「본체 끊김 · 본체 상태 없음 N 초」
+describe('관문 닫힌 까닭별 글 · 본체 끊김 연결 칩', () => {
+  it('까닭별 첫 마디 · 모르는 까닭과 없음은 중립 · 글로 마디를 되찾음', async () => {
+    const { gateStopParts, gateStopText, gatePartsOf, isGateStopText, GATE_NEUTRAL_HEAD } = await import('../stopcopy');
+    expect(gateStopText('BODY_LINK')).toBe('로봇 본체와 연결이 끊겨 앱 정지가 로봇에 닿지 않습니다. 멈출 때는 리모컨을 쓰세요.');
+    expect(gateStopText('APPROVAL_OFF')).toBe('현장 승인이 꺼져 있어 앱 정지가 로봇에 닿지 않습니다. 멈출 때는 리모컨을 쓰세요.');
+    expect(gateStopText('APPROVAL_EXPIRED')).toContain('현장 승인이 만료되어');
+    for (const r of [null, undefined, 'OTHER', 'NOT_A_REASON']) expect(gateStopParts(r)[0][0]).toBe(GATE_NEUTRAL_HEAD);
+    for (const r of ['BODY_LINK', 'IDENTITY', 'APPROVAL_OFF', 'APPROVAL_EXPIRED', 'APPROVAL_PENDING', 'PREFLIGHT', 'NIC', 'SESSION', null]) {
+      expect(isGateStopText(gateStopText(r))).toBe(true); expect(gatePartsOf(gateStopText(r))).toEqual(gateStopParts(r));
+      if (r !== 'APPROVAL_OFF') expect(gateStopText(r)).not.toContain('현장 승인이 꺼져');
+      expect(en(gateStopText(r))).not.toBe(gateStopText(r));   // 영어 글이 있음
+    }
+    expect(isGateStopText('정지 적용 확인 못 함')).toBe(false);
+  });
+  it('본체 끊김(BODY_LINK) · 내 STOP 이 관문에 막힘 → 「로봇 본체와 연결이 끊겨」 카드 · 승인 글 없음', () => {
+    mount('u-park'); serve('r7');
+    act(() => { push('r7', { latched: false }); });
+    click($('.views .vstop')!); tick(50);
+    act(() => { push('r7', { latched: true, field_gate: 'CLOSED', field_gate_reason: 'BODY_LINK' }); });
+    const t = $('[data-sd-stop-phase]')?.textContent ?? '';
+    expect(t).toContain('로봇 본체와 연결이 끊겨 앱 정지가 로봇에 닿지 않습니다.'); expect(t).not.toContain('현장 승인');
+  });
+  it('까닭을 보내지 않는 옛 에이전트 → 중립 글(「현장 관문이 닫혀 있어」) · 승인 꺼짐이라 말하지 않음', () => {
+    mount('u-park'); serve('r7');
+    act(() => { push('r7', { latched: false }); });
+    click($('.views .vstop')!); tick(50);
+    act(() => { push('r7', { latched: true, field_gate: 'CLOSED' }); });
+    const t = $('[data-sd-stop-phase]')?.textContent ?? '';
+    expect(t).toContain('현장 관문이 닫혀 있어 앱 정지가 로봇에 닿지 않습니다.'); expect(t).not.toContain('현장 승인');
+    expect(heldGap(state('r7', { latched: true, field_gate: 'CLOSED', field_gate_reason: 'NIC' } as Partial<ScreenState>), false)).toContain('로봇 네트워크 카드가 맞지 않아');
+  });
+  it('연결 칩: 본체 상태 나이 > 2 초면 「본체 끊김 · 본체 상태 없음 N 초 / 분」(노랑) · 2 초 이하 · 없음이면 그대로 연결 · ms', () => {
+    mount('u-park'); serve('r7');
+    const cell = () => $('[data-cell="link"]');
+    act(() => { push('r7', { latency_ms: 81, body_age_s: 0.4 }); });
+    expect(cell()?.textContent).toContain('연결'); expect(cell()?.textContent).toContain('81 ms'); expect(cell()?.hasAttribute('data-body-lost')).toBe(false);
+    act(() => { push('r7', { latency_ms: 81, body_age_s: 45.2 }); });
+    expect(cell()?.textContent).toBe('본체 끊김본체 상태 없음 45 초'); expect(cell()?.hasAttribute('data-body-lost')).toBe(true);
+    act(() => { push('r7', { latency_ms: 81, body_age_s: 1200 }); });
+    expect(cell()?.textContent).toBe('본체 끊김본체 상태 없음 20 분');
+    act(() => { push('r7', { latency_ms: 81, body_age_s: null }); });   // 옛 에이전트 · 못 받음 = 지금 칩 그대로
+    expect(cell()?.textContent).toContain('81 ms'); expect(cell()?.hasAttribute('data-body-lost')).toBe(false);
   });
 });

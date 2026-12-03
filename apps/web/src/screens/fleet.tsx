@@ -7,7 +7,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Dashboard, Location, MapVersion } from '../../../contracts/ts';
 import { api, type ApiFail } from '../api';
 import { lost, ownerName, robotStatus, type Robot, type Tone, batPct } from '../fake';
-import { GATE_STOP_TEXT, rt, shownDriveBlocked, useRt } from '../rt';
+import { rt, shownDriveBlocked, useRt } from '../rt';
+import { gateStopText } from '../stopcopy';
 import { holderText } from '../drive';
 import { NO_SIGNAL } from '../drivemedia';
 import { PhoneRelay, useRelayExpiry } from '../phoneRelay';
@@ -151,8 +152,11 @@ export const DRIVE_BLOCKED: Record<NonNullable<Robot['serverDriveBlocked']>[numb
   NO_OWNER: '담당자가 없습니다',
   NO_SERIAL: '로봇 기체번호가 등록되지 않았습니다',
   AGENT_OFFLINE: '로봇 쪽 노트북 프로그램이 연결되지 않았습니다',
-  FIELD_GATE_CLOSED: GATE_STOP_TEXT,   // 정지 잠김 카드와 같은 글(W59 · 팀장 12:01)
+  FIELD_GATE_CLOSED: gateStopText(null),   // 까닭 모름 = 중립 글. 보일 때는 driveBlockedText 가 실시간 field_gate_reason 으로 고름(정지 잠김 카드와 같은 글 · 팀장 12/03 15:54)
 };
+/** 조종 불가 까닭 한 줄: 관문 닫힘은 이 로봇 실시간 상태의 닫힌 까닭(field_gate_reason)으로 정지 잠김 카드와 같은 글 */
+export const driveBlockedText = (x: NonNullable<Robot['serverDriveBlocked']>[number], r: Pick<Robot, 'id'>) =>
+  x === 'FIELD_GATE_CLOSED' ? gateStopText(rt.get(r.id).state?.field_gate_reason) : DRIVE_BLOCKED[x];
 
 /** 조종 준비 세 단계(서버 연결 → 로봇 연결 → 조종 가능)와 머리 알약. 허용 판단은 server_drive_allowed 만, 이유 목록은 표시만.
  *  옛 PC 부품(Prepare)과 PC 로봇 탭 시안 u4 «점검» 창이 같이 쓴다 */
@@ -164,7 +168,7 @@ export function prepSteps(c: Ctx, r: Robot) {
   const steps: { n: number; done: boolean; cur: boolean; title: string; text: ReactNode; guide?: boolean; id?: string }[] = [
     { n: 1, done: net, cur: !net, title: '서버 연결', text: net ? '관제 서버와 연결되어 있습니다.' : '서버 연결이 끊겼습니다. 네트워크를 확인하세요.' },
     { n: 2, done: on, cur: net && !on, title: '로봇 연결', guide: !on, text: on ? '로봇 상태를 받고 있습니다.' : k === 'wait' ? '로봇 상태를 확인하는 중입니다.' : k === 'lost' ? '네트워크와 노트북 연결 프로그램을 확인하세요.' : '노트북 연결 프로그램을 확인하세요.' },
-    { n: 3, done: ready, cur: on && !ok, title: '조종 가능', id: 'fl-step-drive', text: blocked?.length ? blocked.map((reason, i) => <span key={reason} data-drive-block={reason}>{i > 0 && <br />}{DRIVE_BLOCKED[reason]}</span>) : ready ? '서버가 담당·기체번호·서버 전체 스위치·로봇 연결을 확인했습니다.'
+    { n: 3, done: ready, cur: on && !ok, title: '조종 가능', id: 'fl-step-drive', text: blocked?.length ? blocked.map((reason, i) => <span key={reason} data-drive-block={reason}>{i > 0 && <br />}{driveBlockedText(reason, r)}</span>) : ready ? '서버가 담당·기체번호·서버 전체 스위치·로봇 연결을 확인했습니다.'
       : on ? '서버가 아직 조종을 허용하지 않았습니다 · 담당·기체번호·서버 전체 스위치 중 맞지 않는 것이 있습니다.' : '로봇이 연결되면 서버가 담당·기체번호·서버 전체 스위치를 자동으로 확인합니다.' },
   ];
   return { pill, steps, ok, net };
