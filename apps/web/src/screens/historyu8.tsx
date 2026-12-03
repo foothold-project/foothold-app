@@ -640,7 +640,10 @@ function ClipView({ e, n, c }: { e: Ev; n: Names; c: HistoryCtx }) {
   const unit = english ? 's' : '초';
   const sign = (x: number) => `${x < 0 ? '−' : x > 0 ? '+' : ''}${Math.abs(x).toFixed(1)} ${unit}`;
   const tick = (x: number) => `${x < 0 ? '−' : x > 0 ? '+' : ''}${Math.abs(x)} ${unit}`;
-  const why = !clip ? '클립을 확인하는 중…' : 'why' in clip ? `영상을 볼 수 없습니다. ${clip.why}` : ready ? '' : got ? reason(got) : '이 사건의 클립이 아직 없습니다.';
+  // 클립을 원했지만 기다림(CLIP_WAIT_MS)이 지나도 영상 · 관절이 없는 지난 사건: 「아직 · 만드는 중」 이 아니라 남지 않았다고(납품 15 · K-02 #47093: 5 초 뒤 로봇 연결이 끊겨 원자료 없음)
+  const lost = !!clip && !('why' in clip) && !ready && !got && Date.now() - Date.parse(e.at) > CLIP_WAIT_MS;
+  const LOST = english ? 'No video or joint record was kept for this event (the robot stopped sending around it).' : '이 사건 때 영상 · 관절 기록이 서버에 남지 않았습니다. 사건 앞뒤로 로봇이 기록을 보내지 못했습니다.';
+  const why = !clip ? '클립을 확인하는 중…' : 'why' in clip ? `영상을 볼 수 없습니다. ${clip.why}` : ready ? '' : got ? reason(got) : lost ? LOST : '이 사건의 클립이 아직 없습니다.';
   const toggle = () => {
     if (jointOnly) { if (!play && t >= E) setT(S); setPlay(!play); return; }
     const x = v.current; if (!x) return; if (x.paused) { void x.play().catch(() => setMediaError(true)); } else x.pause();
@@ -678,7 +681,7 @@ function ClipView({ e, n, c }: { e: Ev; n: Names; c: HistoryCtx }) {
     <div className={`vid d${sim ? ' sim' : ''}`} data-joint-pane>
       <span className="g dk ov" style={{ left: '18px', top: '18px' }}><Ic d={IC.cube} s={16} />3D 관절 재현{log && <small>{english ? `Joints · tilt recorded ${log.rate_hz} Hz` : `관절 · 몸 기울기 기록 ${log.rate_hz} Hz`}</small>}</span>
       {!joint ? <p className="u8-vwhy" role="status">관절 기록을 확인하는 중…</p>
-        : 'why' in joint ? <p className="u8-vwhy" data-joint-why>관절 재현을 볼 수 없습니다. {joint.why}</p>
+        : 'why' in joint ? <p className="u8-vwhy" data-joint-why>{lost ? (english ? 'No joint record either.' : '관절 기록도 없습니다.') : <>관절 재현을 볼 수 없습니다. {joint.why}</>}</p>
           : <JointReplay log={joint.ok} at={e.at} t={t} />}
     </div>
     <div className="pane trp" aria-disabled={off || undefined} data-trp>
@@ -701,7 +704,7 @@ function ClipView({ e, n, c }: { e: Ev; n: Names; c: HistoryCtx }) {
         {poster ? <img src={poster} alt="" aria-hidden /> : ready && !mediaError && <video src={`${ready.url}#t=0.1`} preload="metadata" muted playsInline aria-hidden tabIndex={-1} />}</ScenePlace>
       {peak !== null && <div style={{ flex: '1.1' }}><span>몸 기울기 최대</span><b data-peak-tilt><Ic d={IC.angle} s={20} />{Math.round(peak)}°</b><span>{english ? 'From the joint record' : '관절 기록에서 셈'}</span></div>}
       <SpeedCell scene={scene} />
-      <div style={{ flex: '1.3' }}><span>클립 범위</span>{ready ? <b><Ic d={IC.film} s={20} />{(E - S).toFixed(1)} {unit}</b> : <b className="u8-none"><Ic d={IC.film} s={20} />{english ? 'Making' : '만드는 중'}</b>}
+      <div style={{ flex: '1.3' }}><span>클립 범위</span>{ready ? <b><Ic d={IC.film} s={20} />{(E - S).toFixed(1)} {unit}</b> : <b className="u8-none"><Ic d={IC.film} s={20} />{lost ? (english ? 'Not kept' : '남지 않음') : english ? 'Making' : '만드는 중'}</b>}
         <span>{history || kept ? (ready ? `${sign(S)} ~ ${sign(E)}` : english ? 'Recorded frame range' : '측정 프레임 범위')
           : english ? (end === null && got ? '10 s before until recovery' : '10 s before to 5 s after')
             : `10 초 전부터 ${end === null && got ? '일어설 때까지' : '5 초 뒤까지'}`}</span></div>
