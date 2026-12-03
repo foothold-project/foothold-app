@@ -194,6 +194,7 @@ class Runner:
         self.gait_res = _UNSEEN  # 마지막으로 본 걷기 요청 결과 (처음 본 것은 기준, 앞 프로세스 · 앞 연결 결과를 다시 말하지 않음)
         self.gait_fail_at = None  # 아직 말하지 않은 거절 · 실패를 본 시각
         self.act_seen = {'action_result': _UNSEEN, 'posture_result': _UNSEEN}  # 마지막으로 본 동작 · 자세 결과
+        self.ready_waiting = False  # 켜짐 인사가 본체 스피커를 기다림 (기록 한 줄만)
         self.act_next = None  # 낼 동작 말 (이름, 글, 소리 이름들). 여럿이 잇따르면 마지막 하나만
 
     def registered(self):
@@ -259,6 +260,13 @@ class Runner:
                     self.registered_pending = False
             return
         if not self.ready_said:
+            # 본체 스피커가 다 떴을 때만 (io 가 알려 줄 수 있으면). 찬 부팅 직후 보내 조용히 버려지지 않게 기다렸다 한 번.
+            speaker = getattr(self.io, 'speaker_ready', None)
+            if now['ready'] and speaker is not None and not speaker():
+                if not self.ready_waiting:
+                    self.ready_waiting = True
+                    log.warning('voice ready cue waits for the body speaker')
+                return
             if now['ready'] and self.now() >= self.ready_next:
                 self._cue('ready')
                 if self.play_failed:  # 켜질 때 audiohub 가 아직 안 받음: 몇 초 뒤 다시 (내지 못한 인사를 했다고 치지 않음)

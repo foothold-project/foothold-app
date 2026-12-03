@@ -125,6 +125,23 @@ def test_mic_silence_reports_lost_then_back():
     assert seen == [('go2', None), ('app', 'lost'), ('go2', None)]
 
 
+def test_speaker_ready_only_after_the_body_sound_service_has_run_a_while():
+    """켜짐 인사는 본체 소리 서비스가 다 뜬 뒤에 (12/03 12:12 찬 부팅에 안 들림). 마이크 조각이 SPEAKER_SETTLE_S 넘게 와야."""
+    from foothold_agent.voice.go2_dds import SPEAKER_SETTLE_S
+    t = [100.0]
+    dds, box, _ = make(now=lambda: t[0])
+    assert not dds.speaker_ready()           # 마이크 조각이 아직 없음 (소리 서비스 아직)
+    box['cb'](b'\0' * 1600)
+    t[0] += SPEAKER_SETTLE_S - 0.1
+    assert not dds.speaker_ready()
+    t[0] += 0.2
+    assert dds.speaker_ready()
+    def broken(nic):
+        raise OSError('no sdk')
+    nohub = Go2Dds(open_dds=broken, decoder=FakeDecoder)
+    assert not nohub.speaker_ready()           # 스피커 손님이 없으면 끝내 아님
+
+
 def test_no_sdk_falls_back_to_app_sound():
     seen = []
 

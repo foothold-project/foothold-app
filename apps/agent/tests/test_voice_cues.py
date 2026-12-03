@@ -457,6 +457,23 @@ def test_ready_retries_until_the_speaker_takes_it(h, tmp_path):
     assert all(b - a >= READY_RETRY_S - 1e-9 for a, b in zip(tries, tries[1:]))
 
 
+def test_ready_waits_for_the_body_speaker_then_says_it_once(h, tmp_path, caplog):
+    """찬 부팅: 로봇 상태는 먼저 오고 본체 소리 서비스는 늦게 뜬다. 스피커가 준비될 때까지 기다렸다 한 번 (12/03 12:12)."""
+    import logging
+    folder, sizes = cue_folder(tmp_path)
+    io, clock, box = runner_io(h, quiet(8))
+    io.speaker_ready = lambda: clock.t >= 5.0
+    times = []
+    real_play = io.play
+    io.play = lambda p: (times.append(clock.t), real_play(p))
+    flow = Flow(scripted_local([]), NAMES, now=clock)
+    with caplog.at_level(logging.WARNING), LoopThread() as loop:
+        r = box['r'] = Runner(io, flow, fake_relay([]), actor(h), loop, now=clock, replies=sound.Replies(folder))
+        r.run()
+    assert said_cues(io, sizes) == ['ready'] and len(times) == 1 and times[0] >= 5.0
+    assert caplog.messages.count('voice ready cue waits for the body speaker') == 1
+
+
 def test_ready_cue_leaves_one_log_line(h, tmp_path, caplog):
     """12/03 12:12 켜짐: 인사가 안 들렸는데 기록에 아무 줄이 없어 냈는지 못 냈는지 가를 수 없었다. 낸 것도 한 줄."""
     import logging
