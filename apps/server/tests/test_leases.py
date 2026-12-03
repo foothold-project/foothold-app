@@ -57,16 +57,58 @@ def test_take_and_transfer_require_fresh_stop_ack_order(rig):
 @pytest.mark.parametrize('late', [False, True])
 def test_transfer_timeout_free_and_late_ack_cannot_grant(rig, late):
     c, a, owner, other = held(rig)
+    a.state('r', False, [0, 0, 0], 1, stop_ref=1)   # 잠기지 않은 채 움직임: 옛 취소 그대로
     a.request('r', other)
     a.respond('r', owner, a.robot('r').request.id, True)
     c.step(2)
     if late:
-        assert a.state('r', True, [0, 0, 0], 2, stop_ref=2) == []
+        assert a.state('r', False, [0, 0, 0], 2, stop_ref=2) == []
     effects = a.tick()
     assert a.robot('r').holder is None
     assert a.robot('r').transfer is None
     assert any(e.body.get('error') == 'STOP_CONFIRM_FAILED' for e in effects)
     assert a.state('r', True, [0, 0, 0], 3, stop_ref=3) == []
+
+
+@pytest.mark.parametrize('request_path', [False, True])
+def test_latched_moving_robot_still_hands_lease_locked(rig, request_path):
+    """팀장 12/03 22:43 「사용자가 조종권을 가져가면 무조건 가져가게」: 잠긴 로봇이 움직여 정지 확인 (stop_ref) 이
+    2 초 안에 안 와도 조종권은 넘어간다. 잠금은 그대로 (서버는 풀기를 만들지 않음) · 풀기는 따로 unlock 으로만."""
+    c, a, owner, other = rig
+    a.state('r', True, [0, 0, 0], 1)   # 사람이 STOP 해 잠김 · 몸은 아직 움직여 stop_ref 0
+    if request_path:
+        held(rig)
+        a.request('r', other)
+        effects = a.respond('r', owner, a.robot('r').request.id, True)
+    else:
+        effects = a.take('r', other)
+    assert not any(e.body.get('t') == 'unlock' for e in effects)
+    c.step(1.999)
+    assert a.state('r', True, [0, 0, 0], 1, stop_ref=0) == []   # 움직임 중: 확인 없음
+    assert a.tick() == [] and a.robot('r').holder is None
+    c.step(.001)
+    effects = a.tick()
+    h = a.robot('r').holder
+    assert h is not None and h.actor == other and a.robot('r').transfer is None
+    assert a.robot('r').latched is True
+    agent = [e.body for e in effects if e.target == 'agent']
+    assert agent == [{'t': 'lease', 'lease_id': h.lease_id, 'holder_type': 'USER'}]   # unlock · 움직임 없음
+    assert not any(e.body.get('error') == 'STOP_CONFIRM_FAILED' for e in effects)
+    if request_path:
+        assert any(e.body.get('result') == 'ACCEPTED' for e in effects)
+    # 멈춘 뒤 풀기는 그 사람의 unlock 한 번 (지금 세대)
+    assert [e.body for e in a.unlock('r', other, h.lease_id, 1)] == [{'t': 'unlock', 'lease_id': h.lease_id, 'stop_gen': 1}]
+
+
+def test_stop_during_latched_transfer_still_cancels(rig):
+    # STOP 우선: 넘기는 중 STOP 은 옛 그대로 넘김을 끝낸다. 2 초가 지나도 조종권은 생기지 않는다.
+    c, a, owner, other = rig
+    a.state('r', True, [0, 0, 0], 1)
+    a.take('r', other)
+    effects = a.stop('r', owner)
+    assert any(e.body.get('result') == 'CANCELED' for e in effects)
+    c.step(2)
+    assert a.tick() == [] and a.robot('r').holder is None
 
 
 def test_timeout_at_thirty_seconds_and_thirty_second_cooldown(rig):
