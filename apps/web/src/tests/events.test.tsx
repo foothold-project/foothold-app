@@ -964,6 +964,21 @@ describe('사건 자세히(u8_4)', () => {
     expect($('[data-info-pane] .ttl')!.textContent).toBe('무엇이 바뀌었나');
     expect($('[data-mode]')!.textContent).toBe('Classic바뀐 모드');
     expect(box.textContent).not.toContain('GAIT_CHANGED');
+    expect($('[data-scene-facts] .u8-none')).not.toBeNull();   // 그때 값이 없는 옛 사건: 칸은 있되 「서버에 값 없음」
+  });
+  it('모드 전환 그때 값(data.scene · poster_url): 「바뀐 때」 칸에 일어난 곳 · 사건 전 속도 · 알림 · 장면 그림 · 현장 배정 표시 (조정 12/03 16:10)', async () => {
+    const poster = '/api/v1/robots/r1/records/events/7/still';
+    serve(signedIn(KIM, { 'GET /events': list([ev('7', { category: 'RUN', code: 'MODE_CHANGED', severity: 'INFO', data: { from: 'start', to: 'classic', clip: false, poster_url: poster,
+      scene: { gait: 'classic', position_m: [301.5, -62.8], floor_name: '큰 공장 2층 공정동 안', prior_speed_mps: 0.42, notified_users: 0, assigned: true } } })]) }));
+    await open('#/history');
+    await click(evs()[0]);
+    const f = $('[data-scene-facts]')!;
+    expect(f.querySelector('[data-scene-place]')!.textContent).toBe('큰 공장 2층 공정동 안');
+    expect(f.querySelector('[data-scene-speed]')!.textContent).toBe('0.4 m/s');
+    expect(f.querySelector('[data-scene-alert]')!.getAttribute('data-scene-alert')).toBe('none');
+    expect(f.querySelector('[data-scene-shot]')!.getAttribute('data-scene-shot')).toBe('poster');
+    expect(f.querySelector('img')!.getAttribute('src')).toBe(poster);
+    expect(f.querySelector('[data-scene-assigned]')!.textContent).toBe('현장 배정 · 관절은 실기 기록');
   });
   it('로봇 시각 없음 · 로봇 없음 · 이름 모르는 사람 · 로봇 보기 없음', async () => {
     two(); await open('#/history');

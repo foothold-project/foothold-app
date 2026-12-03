@@ -238,7 +238,18 @@ export function useEvents(f: Filter, cancel: AbortSignal | undefined, limit: num
     }, (e: ApiFail) => { if (n !== seq.current || e.code === 'CANCELED') return; setErr(e); setBusy(false); });   // 더 받기 실패면 받은 목록·cursor 그대로(다시 시도)
   };
   useEffect(() => { load(); }, [key]);
-  return { items, next, busy, err, more: () => load(next ?? undefined), again: () => load() };
+  /** 목록을 비우지 않고 첫 쪽만 다시 받아 같은 사건은 새 값으로 · 새 사건은 앞에 (클립이 막 생긴 줄 바꾸기 · 깜빡임 없음) */
+  const refresh = () => {
+    const n = seq.current, q = params(f);
+    if (off || !q) return;
+    q.set('limit', String(limit));
+    api.events(q, cancel).then(shape(isEvents)).then((r) => {
+      if (n !== seq.current) return;
+      const got = new Map(r.items.map((x) => [x.id, x]));
+      setItems((old) => { const have = new Set(old.map((x) => x.id)); return [...r.items.filter((x) => !have.has(x.id)), ...old.map((x) => got.get(x.id) ?? x)]; });
+    }, () => {});   // 조용한 다시 읽기 실패는 지금 목록 그대로
+  };
+  return { items, next, busy, err, more: () => load(next ?? undefined), again: () => load(), refresh };
 }
 
 /** 기록 탭에 필요한 것만 · 로봇이 0대여도 계정·내 행동 기록과 알림 링크는 연다(LG-01·05) */
