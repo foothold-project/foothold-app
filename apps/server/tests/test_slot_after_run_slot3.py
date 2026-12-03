@@ -254,3 +254,56 @@ def test_unwritten_maintenance_record_still_reads_maintenance(demo, seeded, monk
         clock[0] = row(sched, maint)[1] + timedelta(seconds=1)
         tick(client, sched, a)
         assert ons(a, mark) and state_of(client, rid, clock[0]) == 'CHARGING'
+
+
+def test_availability_reads_one_snapshot_across_the_reopen_commit(demo, seeded):
+    """Codex SLOT 6 차: 가용성 읽기 도중 점검 재개 (reopen_deferred) 가 커밋돼도 CHARGING 을 내지 않는다.
+
+    첫 일정 칸 조회 직후 다른 연결에서 재개를 커밋하게 끼워 넣는다 (커밋 전 칸 표 · 커밋 뒤 미룬 점검을 섞어 읽던 길).
+    120 회 모두 MAINTENANCE 여야 한다."""
+    from sqlalchemy import event, update
+
+    client, sched, clock = demo
+    client.app.state.scheduler = sched
+    rid = str(seeded['robots']['mine'])
+    set_robots(seeded, mine=dict(simulation=True, demo=True, shift_crew='DAY'))
+    maint = add_slot(seeded, None, kind='MAINTENANCE', start=kst(3, 10, 5), minutes=1)
+    charge = add_slot(seeded, None, kind='BATTERY_SWAP', start=kst(3, 10, 6), minutes=30)
+    shift.log(sched.factory, sched.org_id, 'SLOT_DEFERRED_BY_RUN', rid, None, kst(3, 10, 5, 30), slot_id=str(maint))
+    engine = client.app.state.engine
+    armed, crossed = [False], [0]
+
+    def cross(conn, cursor, statement, *args):
+        if armed[0] and 'schedule_slots' in statement:
+            armed[0] = False
+            S.reopen_deferred(sched.factory, sched.org_id, clock[0], {rid: 70})
+            crossed[0] += 1
+
+    def reset():
+        with sched.factory.begin() as db:
+            for sid, start, minutes in ((maint, kst(3, 10, 5), 1), (charge, kst(3, 10, 6), 30)):
+                db.execute(update(ScheduleSlot).where(ScheduleSlot.id == sid)
+                           .values(start_at=start, end_at=start + timedelta(minutes=minutes)))
+
+    with agent_ws(client, seeded, 'mine') as ws:
+        ws.send_json(hello())
+        a = Worker(ws, soc=70, floor=None)
+        a.state()
+        a.pump()
+        clock[0] = kst(3, 10, 6, 2)
+        assert state_of(client, rid, clock[0]) == 'MAINTENANCE'  # 재개 전: 점검 재개 대기
+        event.listen(engine, 'after_cursor_execute', cross)
+        try:
+            seen = []
+            for _ in range(120):
+                a.state()
+                a.pump()
+                assert rid in client.app.state.realtime.agents
+                reset()
+                armed[0] = True
+                seen.append(state_of(client, rid, clock[0]))
+                assert row(sched, maint)[0] == clock[0]  # 재개는 정말 요청 도중 커밋됐다
+        finally:
+            event.remove(engine, 'after_cursor_execute', cross)
+        assert crossed[0] == 120
+        assert seen == ['MAINTENANCE'] * 120, {s: seen.count(s) for s in set(seen)}

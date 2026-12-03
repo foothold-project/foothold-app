@@ -398,7 +398,7 @@ def install(app, DB, Identity, fail):
             select(Floor.id, Floor.name, Building.name).join(Building, (Building.id == Floor.building_id)
                 & (Building.org_id == Floor.org_id)).where(Floor.org_id == org_id, Floor.id.in_(floor_ids)))}
 
-    def waiting_maintenance(db, org_id, robots, running, start, end):
+    def waiting_maintenance(db, org_id, robots, running, start, end, owed):
         """{robot_id: (점검 칸, 다시 열면 끝날 시각)}: 실행 뒤로 미룬 점검인데 아직 다시 열지 못한 로봇 (Codex SLOT 5 차).
 
         실행이 끝난 연결된 로봇에서 SLOT_DEFERRED_BY_RUN 사건은 있으나 칸을 아직 옮기지 않았거나 (다시 열기는 다음 틱),
@@ -412,7 +412,6 @@ def install(app, DB, Identity, fail):
         idle = {r.id for r in robots if r.id not in running and str(r.id) in agents and not agents[str(r.id)].closing}
         if not idle:
             return {}
-        owed = getattr(sched, 'owed_maintenance', lambda: {})()
         wanted = {UUID(str(sid)): None for rid, sid in owed.items() if UUID(rid) in idle}
         for event in db.scalars(select(Event).where(Event.org_id == org_id, Event.code == 'SLOT_DEFERRED_BY_RUN',
                 Event.robot_id.in_(idle), Event.at > at - timedelta(days=1))):
@@ -436,6 +435,13 @@ def install(app, DB, Identity, fail):
         user = auth[0]
         if end <= start:
             fail(400, 'VALIDATION', '끝 시각은 시작 시각보다 뒤여야 합니다.')
+        # 칸 표 · 미룬 점검 사건을 한 시점에서 읽는다 (Codex SLOT 6 차: READ COMMITTED 로 문장마다 새 시점이라, 점검 재개
+        # 커밋을 가로지르면 옮기기 전 충전 칸 · 옮긴 뒤 점검 칸을 섞어 CHARGING 을 냈다). 스케줄러가 들고 있는 못 쓴 점검은
+        # 스냅숏 전에 읽는다: 거기서 빠졌다면 사건은 이미 커밋돼 스냅숏에 있다. 읽기만 하는 요청이라 인증 트랜잭션을 닫고
+        # REPEATABLE READ 로 새로 연다.
+        owed = getattr(app.state.scheduler, 'owed_maintenance', lambda: {})()
+        db.rollback()
+        db.connection(execution_options={'isolation_level': 'REPEATABLE READ'})
         robots = list(db.scalars(select(Robot).where(Robot.org_id == user.org_id,
             Robot.archived_at.is_(None), Robot.sim_rehearsal_at.is_(None)).order_by(Robot.name, Robot.id)))   # 임시 예행 로봇은 일정에 안 보임
         # 연결 · 배터리 · 위치는 로봇 요약과 같은 가림 규칙을 따른다 (담당 아닌 운영자는 모름).
@@ -462,7 +468,7 @@ def install(app, DB, Identity, fail):
                         and covers(current[0]) and not covers(row)):
                     continue  # 지금 걸린 점검이 이어지는 충전보다 먼저 (다시 연 점검 뒤 충전, Codex SLOT 2 차 · 점검 우선)
                 busy[row.robot_id] = (row, names[row.id])
-            waiting = waiting_maintenance(db, user.org_id, robots, running, start, end)
+            waiting = waiting_maintenance(db, user.org_id, robots, running, start, end, owed)
             for row, until in waiting.values():
                 busy[row.robot_id] = (row, '점검 재개 대기')
         else:
