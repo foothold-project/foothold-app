@@ -48,8 +48,10 @@
 .u8 .u8-msg.mu2{color:var(--mu2)}
 .u8 .u8-focus{display:flex;align-items:center;gap:12px}
 .u8 .u8-focus .btns{height:36px;padding:0 14px;font-size:13.5px}
-.u8 .u8-more{display:flex;justify-content:center;align-items:center;gap:12px;padding:8px}
-.u8 .u8-more .btns{height:40px;padding:0 18px;font-size:14px}
+.u8 .u8-msg .btns{height:36px;padding:0 14px;font-size:13.5px;margin-left:8px}
+/* 쪽 넘김: 줄 칸(flex:1) 아래 판 맨 아래에 고정 · 줄 수와 무관하게 같은 자리 */
+.u8 .lst>.u8-more{flex:none;display:flex;justify-content:center;align-items:center;gap:12px;height:64px;padding-bottom:12px}
+.u8 .u8-more .btns{width:40px;height:40px;padding:0;justify-content:center;font-size:16px}
 
 /* 사건 자세히 */
 .u8 .side{display:flex;flex-direction:column}

@@ -162,7 +162,7 @@ export function HistoryU8(c: HistoryCtx) {
   // 알림은 머리줄 가운데 한 자리(proto/toasts · 팀장 14:33)
   useToast('history-mark', toast ? <span data-mark-out data-tone="info"><span style={{ color: 'var(--pr3)', display: 'flex' }}><Ic d={IC.check} s={20} /></span>{toast.text}{toast.sub && <small>{toast.sub}</small>}
     <button type="button" className="btn" onClick={() => setToast(null)}>닫기</button></span> : null);
-  // 1920x1080 스크롤 0: 표는 쪽으로 나눈다(시안 줄 96 px · 한 쪽 PAGE 줄). 마지막 쪽에서 서버에 더 있으면 「더 보기」 가 다음 묶음을 받는다
+  // 1920x1080 스크롤 0: 표는 쪽으로 나눈다(시안 줄 96 px · 한 쪽 PAGE 줄 · 날짜 줄이 더 끼면 덜 담음). 마지막 쪽 › 는 서버에 더 있으면 다음 묶음을 받는다
   // 승인 시안 r3: 임무 묶음이면 사건 목록 아래에 임무 보고서 칸(예행 | 실제). 임무 탭 예행 창의 「기록 탭에서 보기」 로 오면 임무 묶음으로 열고 그 예행을 보임
   const [want] = useState(takeOpen);
   useEffect(() => { if (want) setF((o) => ({ ...o, category: 'RUN' })); }, [want]);
@@ -176,8 +176,12 @@ export function HistoryU8(c: HistoryCtx) {
     catch (x) { if (!(x instanceof ApiFail && x.code === 'CANCELED')) setRepNote(`내보내지 못했습니다. ${(x as Error).message}`); } finally { setRepBusy(false); }
   };
   const PAGE = rep ? (stageGrow() >= 96 ? 3 : 2) : pageRows();   // 무대가 세로로 늘면(16:10 · 4:3) 늘어난 높이에 드는 줄만큼 더 · 보고서 칸이 있으면 위 세 줄
-  const [pg, setPg] = useState(0), pages = Math.max(1, Math.ceil(items.length / PAGE));
+  const starts = pageStarts(items, PAGE), [pg, setPg] = useState(0), pages = starts.length;
   useEffect(() => { if (pg >= pages) setPg(pages - 1); }, [pg, pages]);
+  // 마지막 쪽 › = 서버의 다음 묶음을 받고, 받은 뒤 그 쪽으로(받는 동안 단추는 그 자리 그대로 · 비활성)
+  const [goTo, setGoTo] = useState<number | null>(null);
+  useEffect(() => { if (goTo == null || ev.busy) return; if (goTo < pages) setPg(goTo); setGoTo(null); }, [goTo, ev.busy, pages]);
+  const forward = () => { if (pg < pages - 1) setPg(pg + 1); else if (ev.next && !ev.busy) { setGoTo(pg + 1); ev.more(); } };
   const set = (p: Partial<Filter>) => { setF((o) => ({ ...o, ...p })); setGot(null); };
   const period = (i: number) => {
     if (i === quick || i < 0) { setQuick(-1); set({ from: '', to: '' }); }
@@ -227,17 +231,18 @@ export function HistoryU8(c: HistoryCtx) {
             <div className="u8-rows" role="region" aria-label="사건" data-rows>
               {focusErr && <div className="u8-msg u8-focus" role="alert" aria-label="알림에서 연 기록" data-focus-err>{focusErr}
                 <button type="button" className="btns" onClick={() => { setFocusErr(''); c.go('history'); }}>닫기</button></div>}
-              <Rows items={items.slice(pg * PAGE, pg * PAGE + PAGE)} n={n} open={(e) => setView({ at: 'event', e })} />
-              {ev.err && <p className="u8-msg" role="alert">기록을 받지 못했습니다. {why(ev.err)}</p>}
+              <Rows items={items.slice(starts[pg] ?? 0, starts[pg + 1] ?? items.length)} n={n} open={(e) => setView({ at: 'event', e })} />
+              {ev.err && <p className="u8-msg" role="alert">기록을 받지 못했습니다. {why(ev.err)}{ev.err !== BAD_DAY && <> <button type="button" className="btns" onClick={ev.more} data-retry>다시 시도</button></>}</p>}
               {ev.busy && <p className="u8-msg mu2" role="status">기록을 불러오는 중…</p>}
               {!ev.busy && !ev.err && !items.length && filtered && <p className="u8-msg mu2" role="status" data-empty-rows={f.clips ? 'clips' : undefined}>{f.source
                 ? (en ? 'No simulation history in this range.' : '이 기간에 시뮬 이력이 없습니다.') : f.clips ? ev.next ? CLIPS_EMPTY_LOADED : CLIPS_EMPTY : '조건에 맞는 기록이 없습니다.'}</p>}
-              {/* 시안 밖 · 새로 그림: 쪽 넘김 · 더 보기(시안은 8 줄만) */}
-              {(pages > 1 || (!ev.busy && (ev.next || (ev.err && ev.err !== BAD_DAY)))) && <div className="u8-more" data-pager>
-                {pages > 1 && <span className="row lab num" style={{ gap: '8px' }}><button type="button" className="btns" disabled={pg === 0} aria-label="앞 쪽" onClick={() => setPg(pg - 1)}>‹</button>
-                  <span data-page>{pg + 1} / {pages}</span><button type="button" className="btns" disabled={pg >= pages - 1} aria-label="다음 쪽" onClick={() => setPg(pg + 1)}>›</button></span>}
-                {!ev.busy && pg >= pages - 1 && (ev.next || (ev.err && ev.err !== BAD_DAY)) && <button type="button" className="btns" onClick={ev.more}>{ev.err ? '다시 시도' : '더 보기'}</button>}</div>}
             </div>
+            {/* 시안 밖(u8_1 은 8 줄만 · 근거 없음 · 제안): 쪽 넘김 하나만 판 맨 아래에 고정(팀장 12/03 12:07 「아래 고정」 · 「더 보기」 와 둘이던 것을 하나로).
+                마지막 쪽에서 서버에 더 있으면 › 가 다음 묶음을 받아 그 쪽으로 넘긴다 */}
+            {(pages > 1 || ev.next) && <div className="u8-more" data-pager>
+              <button type="button" className="btns" disabled={pg === 0} aria-label="앞 쪽" onClick={() => setPg(pg - 1)}>‹</button>
+              <span className="lab num" data-page>{pg + 1} / {pages}</span>
+              <button type="button" className="btns" disabled={pg >= pages - 1 ? !ev.next || ev.busy || !!ev.err : false} aria-label="다음 쪽" onClick={forward}>›</button></div>}
           </div>
           {rep && <ReportPanel runEv={runEv} robot={runEv ? n.robot(runEv) : ''} robotOf={(id) => c.robots.find((r) => r.id === id)?.name ?? '로봇'} cancel={c.cancel}
             exp={{ go: repCsv, busy: repBusy, note: repNote }} toMissions={() => c.go('missions')} want={want} />}
@@ -325,6 +330,18 @@ function Chips({ c, f, quick, set, period, clear, clearSearch, filtered, count, 
 }
 
 /** 표(u8_1): 날짜 머리(.day) + 96 px 줄(.ev). 줄을 누르면 그 사건 자세히(u8_2 · u8_4 · u8_5) */
+/** 쪽마다 첫 사건 번호. 한 쪽 높이 = per 줄(96 px) + 날짜 줄 하나(40 px). 날짜가 바뀌어 날짜 줄이 더 끼면 그 쪽은 줄을 덜 담는다
+ *  (줄 칸이 넘쳐 마지막 줄이 맨 아래 쪽 넘김 뒤로 잘리지 않게 · 팀장 12/03 12:07). 사건이 없으면 [0] 한 쪽 */
+export function pageStarts(items: Ev[], per: number): number[] {
+  const ROW = 96, DAY = 40, room = per * ROW + DAY, starts = [0];
+  let used = 0, last = '';
+  items.forEach((e, i) => {
+    const d = dayOf(stamp(e)).key, first = i === starts[starts.length - 1], cost = ROW + (first || d !== last ? DAY : 0);
+    if (!first && used + cost > room) { starts.push(i); used = ROW + DAY; } else used += cost;
+    last = d;
+  });
+  return starts;
+}
 /** 한 쪽 줄 수: 시안 7 줄(줄 96 px) + 무대가 1080 보다 늘어난 높이에 드는 줄(stage.ts stageGrow). 16:9 는 7 그대로 */
 export const pageRows = () => 7 + Math.floor(stageGrow() / 96);
 function Rows({ items, n, open }: { items: Ev[]; n: Names; open: (e: Ev) => void }) {
