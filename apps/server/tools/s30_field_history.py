@@ -47,7 +47,7 @@ from apps.contracts import models as C
 from apps.server.fh_server import sim_history as H
 from apps.server.fh_server.event_messages import plain, render
 from apps.server.fh_server.models import (Assignment, Event, Organization, Photo, Robot, Run, RunReport,
-                                          RunStep, Scenario, ScheduleSlot, User)
+                                          RunStep, Scenario, ScenarioVersion, ScheduleSlot, User)
 from apps.server.fh_server.sim_low_battery import RETURN_SOC
 from apps.server.tools import s30_dayframe as F
 from apps.server.tools import sim_daily_history as D
@@ -94,9 +94,17 @@ def scenario_for(db, org_id, key, crew, run=None):
     prefix = detour['prefix'] if detour else SCENARIOS[key][crew != 'DAY']
     rows = db.scalars(select(Scenario).where(Scenario.org_id == org_id, Scenario.archived_at.is_(None),
         Scenario.sim_history.is_(False), Scenario.name.startswith(prefix))).all()
+    if detour:   # only the detour on the regular patrol's map versions (a same-name row on another map is not ours)
+        maps = sorted(map(str, latest_version(db, scenario_for(db, org_id, key, crew)).map_version_ids))
+        rows = [r for r in rows if sorted(map(str, latest_version(db, r).map_version_ids)) == maps]
     if len(rows) != 1:
         raise B.BatchError(f'{key} {crew}: expected one approved scenario "{prefix.strip()}", found {len(rows)}')
     return rows[0]
+
+
+def latest_version(db, row):
+    return db.scalar(select(ScenarioVersion).where(ScenarioVersion.scenario_id == row.id,
+                                                   ScenarioVersion.number == row.latest_version))
 
 
 def world_grid(map_id):

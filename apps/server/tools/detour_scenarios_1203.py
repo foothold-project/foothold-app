@@ -13,6 +13,8 @@ SCENARIO-MISSIONS-1202.md 「혼잡 시간의 순찰 사건」 의 우회 행을
 - 기록 (--record JSON): apply 가 만든 시나리오 id · 판 id · 지도 판을 적는다. 「이미 있음」 은 기록에 있고 같은 지도인
   것만이다. 다른 지도의 같은 이름 시나리오는 남의 것이라 건드리지 않고 새로 만든다. 같은 지도에 기록 밖 같은 이름이
   있으면 멈춘다 (Codex pipefish-5 반려: 이름만 보고 남의 행을 건너뛴 뒤 back 이 지웠다).
+- 기록 쓰기와 DB: apply 는 기록을 커밋 직전 트랜잭션 안에서 쓰고, 못 쓰면 만든 행도 되돌린다. back 은 커밋 뒤에 쓴다
+  (Codex pipefish-7 반려 2).
 - back: 기록에 있는 id 이고 판이 기록한 그 하나뿐이며 배정 · 일정 · 실행 · 계획 지도가 쓰지 않을 때만 지운다.
 
   FH_DATABASE_URL=<소유자> python -m apps.server.tools.detour_scenarios_1203 --org <id> --record <json> [apply|back|show]
@@ -119,9 +121,20 @@ def same_name_on_map(db, org_id, name, map_version_ids):
     return [r for r in rows if sorted(map(str, latest(db, r).map_version_ids)) == sorted(map(str, map_version_ids))]
 
 
-def apply(factory, org_id, admin_id, record, detours=DETOURS):
-    """record: {name: {id, version_id, map_version_ids}} (이 도구가 만든 것), 만든 것을 더한다."""
+def write_record(path, record):
+    tmp = path.with_suffix('.tmp')
+    tmp.write_text(json.dumps(record, ensure_ascii=False, indent=1))
+    os.replace(tmp, path)
+
+
+def apply(factory, org_id, admin_id, record, detours=DETOURS, save=None):
+    """record: {name: {id, version_id, map_version_ids}} (이 도구가 만든 것), 만든 것을 더한다.
+
+    save(record) 는 커밋 직전 트랜잭션 안에서 부른다: 기록을 쓰지 못하면 만든 행도 되돌린다 (Codex pipefish-7 반려 2:
+    기록 쓰기가 실패하면 커밋된 행이 기록 밖에 남아 재시도가 막혔다). 커밋이 실패하면 기록에만 남은 id 는 back 이 「없음」
+    으로 빼고, apply 는 그 지도에 행이 없으니 새로 만든다."""
     out = []
+    before = dict(record)
     with factory.begin() as db:
         user = db.get(User, admin_id)
         refs = Refs(db, org_id)
@@ -155,11 +168,20 @@ def apply(factory, org_id, admin_id, record, detours=DETOURS):
             record[name] = dict(id=str(row.id), version_id=str(snapshot.id),
                                 map_version_ids=sorted(map(str, checked.map_version_ids)))
             out.append(dict(name=name, id=str(row.id), points=len(points), est_distance_m=round(checked.est_distance_m, 1)))
+        if save:
+            try:
+                save(record)
+            except BaseException:
+                record.clear()
+                record.update(before)
+                raise
     return out
 
 
-def back(factory, org_id, record):
-    """기록에 있는 것만 지우고 기록에서 뺀다. 기록 밖 (같은 이름의 남의 시나리오 포함) 은 건드리지 않는다."""
+def back(factory, org_id, record, save=None):
+    """기록에 있는 것만 지우고 기록에서 뺀다. 기록 밖 (같은 이름의 남의 시나리오 포함) 은 건드리지 않는다.
+
+    save(record) 는 커밋 뒤에 부른다: 쓰기가 실패해도 기록에 남은 id 는 이미 없는 행이라 다음 back 이 「없음」 으로 뺀다."""
     out = []
     with factory.begin() as db:
         for name, mine in list(record.items()):
@@ -186,6 +208,8 @@ def back(factory, org_id, record):
             db.delete(row)
             record.pop(name)
             out.append(dict(name=name, removed=str(row.id)))
+    if save:
+        save(record)
     return out
 
 
@@ -212,17 +236,9 @@ def main(argv=None):
         with factory() as db:
             admin_id = db.scalar(select(User.id).where(User.org_id == a.org, User.role == 'ORG_ADMIN',
                 User.username == 'admin', User.archived_at.is_(None)))
-        try:
-            result = (apply(factory, a.org, admin_id, record) if a.mode == 'apply' else back(factory, a.org, record)
-                      if a.mode == 'back' else show(factory, a.org, record))
-        except BaseException:
-            record = json.loads(a.record.read_text()) if a.record.is_file() else {}  # the transaction rolled back
-            raise
-        finally:
-            if a.mode != 'show':
-                tmp = a.record.with_suffix('.tmp')
-                tmp.write_text(json.dumps(record, ensure_ascii=False, indent=1))
-                os.replace(tmp, a.record)
+        save = lambda rec: write_record(a.record, rec)  # noqa: E731
+        result = (apply(factory, a.org, admin_id, record, save=save) if a.mode == 'apply' else
+                  back(factory, a.org, record, save=save) if a.mode == 'back' else show(factory, a.org, record))
         print(json.dumps(result, ensure_ascii=False))
     finally:
         engine.dispose()
