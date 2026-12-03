@@ -32,3 +32,25 @@ def test_fetch_reads_whole_body_from_real_http_server():
             assert got == data
         finally:
             server.shutdown()
+
+
+def test_prepare_failed_log_has_no_exception_text_and_never_raises(capsys, monkeypatch):
+    from urllib.error import HTTPError
+    from foothold_agent.executor import scenario_run
+    secret = 'Bearer sk-SECRET-TOKEN-VALUE'
+    exc = HTTPError('http://127.0.0.1/x', 401, secret, {}, None)
+    scenario_run.prepare_failed_log('r1', 'PLAN_UNAVAILABLE', exc, None, None)
+    line = capsys.readouterr().err
+    assert 'RUN_PREPARE_FAILED run=r1 code=PLAN_UNAVAILABLE exc=HTTPError status=401' in line
+    assert 'SECRET' not in line and 'Bearer' not in line
+    scenario_run.prepare_failed_log('r2', 'PLAN_UNAVAILABLE', OSError(9, 'Bad file descriptor ' + secret), None, None)
+    line = capsys.readouterr().err
+    assert 'exc=OSError status=None errno=9' in line and 'SECRET' not in line
+
+    class Broken:
+        def write(self, *_):
+            raise OSError(5, 'stderr gone')
+        def flush(self):
+            raise OSError(5, 'stderr gone')
+    monkeypatch.setattr(scenario_run.sys, 'stderr', Broken())
+    scenario_run.prepare_failed_log('r3', 'PLAN_UNAVAILABLE', ValueError('x'), None, None)  # 예외 없이 돌아와야 FAILED 전환이 이어진다
