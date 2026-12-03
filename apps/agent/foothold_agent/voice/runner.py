@@ -14,6 +14,7 @@ import time
 
 from foothold_agent.safety.core import BOOT_LOCK_CAUSES
 
+from .. import cores
 from . import sound
 from .actor import Actor
 from .relay import Relay, RelayError, origin_from_ws
@@ -1214,10 +1215,10 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None):
             local = Local(env.get('FOOTHOLD_VOICE_WAKE_MODEL', '/home/jay/data/models/faster-whisper-small'), names,
                           threads=int(env.get('FOOTHOLD_VOICE_THREADS', '2')),
                           decide_frames=env.get('FOOTHOLD_VOICE_DECIDE_FRAMES', DECIDE_FRAMES))
-            # 받아쓰기는 따로 실: Jetson CPU 지도 (JETSON-CPU-MAP-1130) 의 빈 코어 5 (D435i 노드 약 2.5 %) · nice 0.
-            # 0-1 (에이전트 · 실행기 DDS · 정지 길) · 4 (실행기 제어) · 7 (실행기 감지 · depth) 는 피한다. 빈 값이면 묶지 않음.
-            # 마이크 실 (FOOTHOLD_VOICE_CPUS · NICE, 말 자르기만) 은 그대로.
-            local.thread = SttThread(env.get('FOOTHOLD_VOICE_STT_CPUS', '5'), env.get('FOOTHOLD_VOICE_STT_NICE', '0'))
+            # 받아쓰기는 따로 실 · nice 0 · 코어는 foothold_agent/cores.py 표의 STT (6). 5 는 D435i 노드가 taskset 으로
+            # 묶여 비키지 못해 겹쳤다 (go2x-sense-1203 1-3). 빈 값이면 묶지 않음. 마이크 실 (FOOTHOLD_VOICE_CPUS) 은 그대로.
+            local.thread = SttThread(env.get('FOOTHOLD_VOICE_STT_CPUS', cores.cpu_list(cores.STT)),
+                                     env.get('FOOTHOLD_VOICE_STT_NICE', '0'))
         except (ImportError, FileNotFoundError):
             if mode == 'local':
                 raise
