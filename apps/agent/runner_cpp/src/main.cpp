@@ -466,6 +466,7 @@ int main(int argc, char** argv) {
             return sampler ? sampler->latest(now, stamp) : depth->latest(now, stamp);
         };
         OrtPolicy policy(config.bundle, config.runner.map, config.debug_est, config.runner.auto_map);
+        trace.models(policy.model(MapMode::reconstruction), policy.model(MapMode::off));
         Inputs warm_input{};
         Outputs warm_output{};
         warm_input.first_after_reset = true;

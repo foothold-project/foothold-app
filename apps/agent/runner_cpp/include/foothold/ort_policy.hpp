@@ -15,9 +15,12 @@ public:
               const std::filesystem::path& debug_est = {}, bool both = false);
     ~OrtPolicy() override;
     void infer(const Inputs&, Outputs&) override;
+    // "file@sha256[:12]" of the loaded model per map session ("" when that session is not loaded).
+    const std::string& model(MapMode mode) const { return mode == MapMode::off ? off_label_ : on_label_; }
 
 private:
     struct Impl;
+    std::string on_label_, off_label_;   // declared before impl_/off_: the constructors fill them
     std::unique_ptr<Impl> impl_, off_;
 };
 
