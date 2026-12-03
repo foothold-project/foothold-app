@@ -6,6 +6,7 @@ export const EN_PAIR_STATUS: Record<string, string> = { '연결 중': 'Connectin
 /** 지도 이름 사전(현장 · 건물 · 층, 서버 값). 지도 탭 mapName 과 화면 글 사전 EN 이 같이 씀(영어 설정에서 지도 이름이 한글로 남지 않게 · 팀장 11/30 02:43 M17) */
 export const EN_MAP: Record<string, string> = {
   '큰 공장': 'Large Factory',
+  '테스트': 'Test',   // 사용자가 만든 시험 지도 이름(영어 판에서 한글로 남음 · FIX-LIST 다듬기 38 · S56)
   '지하 공동구': 'Utility Tunnel',
   '해외 플랜트': 'Overseas Plant',
   '장애물 경기장': 'Obstacle Arena',
@@ -42,6 +43,8 @@ export const EN_MAP: Record<string, string> = {
 };
 export const EN: Record<string, string> = {
   ...EN_MAP,
+  // 혼잡 시간 기본 이름(서버 shift.py 정본 busy_hours): 영어 판에서 한글로 남음(FIX-LIST 다듬기 38 · S56)
+  '아침 교대': 'Morning shift change', '출근 집중': 'Morning rush', '점심 집중': 'Lunch rush', '저녁 교대': 'Evening shift change',
   // 빈 칸 문구 정리 12/02(팀장 11/30 21:32 규칙 · 「없음」 대신 할 일 · 출처 · 0 숫자)
   "서버 위치 받기 전": "Server location not yet received",
   "서버의 깊이 그림이 꺼져 있습니다": "Depth picture is off on the server",
@@ -136,6 +139,12 @@ export const EN: Record<string, string> = {
   "서버에 설치 파일이 아직 없습니다": "No installer on the server yet",
   "APK 받기": "Get APK",
   "PC 앱 · 설치 파일": "PC app · installer",
+  // 「이 PC 에 설치」(FIX-LIST 다듬기 39 · S69)
+  "PC 앱 · 이 PC 에 설치": "PC app · install on this PC", "이 PC 에 설치": "Install on this PC",
+  "설치 파일 없이 이 브라우저가 지금 웹을 앱 창으로 설치합니다": "This browser installs the web app as its own window, no installer needed",
+  "지금 이 창이 설치된 앱입니다": "This window is the installed app",
+  "설치했습니다. 바탕화면 · 시작 메뉴의 FOOTHOLD 로 여세요": "Installed. Open FOOTHOLD from the desktop or Start menu",
+  "이 브라우저가 설치를 주지 않습니다. 이미 설치했거나 Chrome · Edge 가 아닌 경우입니다": "This browser does not offer install. It is already installed, or this is not Chrome or Edge",
   "관제 PC 에 설치하면 브라우저 창 없이 앱 창 하나로 열립니다. 바탕화면 아이콘이 생기고 이 서버로 바로 들어옵니다": "Installed on the control PC it opens in its own app window, with a desktop icon that goes straight to this server",
   "이 앱": "This app",
   "관제 앱 (웹) · 이 화면": "Control app (web) · this screen",
@@ -592,7 +601,7 @@ export const EN: Record<string, string> = {
   '이름이 너무 깁니다.': 'The name is too long.', '이미 처리된 요청입니다.': 'This request was already handled.', '찾을 수 없습니다.': 'Not found.', '최소 전진 속도가 최대보다 큽니다.': 'Min forward speed is greater than max.', '입력값이 올바르지 않습니다.': 'The input is not valid.', '값이 범위를 벗어났습니다.': 'The value is out of range.',
   // 정지 · 조종 요청 사유(api.ts · rt.ts 오류 글)
   '는 서버 경유 조종이 꺼져 있을 수 있습니다 · 정지는 보내고 결과는 아래 띠에 보입니다. 닿지 않으면 현장 폰이나 현장에서 멈추세요': 'may have server-routed driving off · the stop is still sent and the result shows in the band below. If it does not reach the robot, stop it from the site phone or on site',
-  '다른 사람이 조종 중이거나 조종권을 넘기는 중입니다. 잠시 뒤 다시 누르세요.': 'Someone else is driving or control is being handed over. Try again shortly.', '이미 처리 중인 요청이 있습니다. 잠시 뒤 다시 누르세요.': 'A request is already in progress. Try again shortly.', '요청이 이미 끝났습니다(넘겨받는 중이거나 거절·시간 초과). 지금 조종권 상태를 확인하세요.': 'The request has already ended (being taken over, refused or timed out). Check the current control status.', '이 로봇을 볼 수 있는지 다시 확인해야 합니다. 목록을 새로 받은 뒤 로봇 화면을 다시 열어 주세요.': 'Access to this robot must be checked again. Reload the list, then reopen the robot screen.', '조종권이 바뀌었습니다. 조종 시작부터 다시 하세요.': 'Control changed. Press Start driving again.', '로봇 연결이 끊겨 조종할 수 없습니다. 현장에서 로봇 전원과 통신을 확인하세요.': 'The robot is disconnected, cannot drive. Check the robot power and link on site.', '서버가 로봇 연결을 확인하는 중입니다. 잠시 뒤 다시 누르세요.': 'The server is checking the robot connection. Try again shortly.', '서버가 권한을 확인하는 중입니다. 잠시 뒤 다시 누르세요.': 'The server is checking permissions. Try again shortly.', '서버가 바쁩니다. 잠시 뒤 다시 누르세요.': 'The server is busy. Try again shortly.', '이 로봇을 조종할 권한이 없습니다. 총괄 운영 관리자에게 문의하세요.': 'You do not have permission to drive this robot. Ask an admin.', '로그인이 필요합니다. 다시 로그인하세요.': 'Login required. Log in again.', '권한이 없습니다. 총괄 운영 관리자에게 문의하세요.': 'No permission. Ask an admin.', '요청이 많습니다. 잠시 뒤 다시 시도하세요.': 'Too many requests. Try again shortly.', '서버가 제시간에 답하지 않았습니다.': 'The server did not respond in time.', '서버 응답을 끝까지 읽지 못했습니다. 처리됐을 수 있으니 목록을 다시 확인하세요.': 'Could not read the full server response. It may have been processed, so check the list again.', '요청을 처리하지 못했습니다. 잠시 뒤 다시 누르세요.': 'Could not process the request. Try again shortly.',
+  '다른 사람이 조종 중이거나 조종권을 넘기는 중입니다. 잠시 뒤 다시 누르세요.': 'Someone else is driving or control is being handed over. Try again shortly.', '이미 처리 중인 요청이 있습니다. 잠시 뒤 다시 누르세요.': 'A request is already in progress. Try again shortly.', '요청이 이미 끝났습니다(넘겨받는 중이거나 거절·시간 초과). 지금 조종권 상태를 확인하세요.': 'The request has already ended (being taken over, refused or timed out). Check the current control status.', '이 로봇을 볼 수 있는지 다시 확인해야 합니다. 목록을 새로 받은 뒤 로봇 화면을 다시 열어 주세요.': 'Access to this robot must be checked again. Reload the list, then reopen the robot screen.', '조종권이 바뀌었습니다. 조종 시작부터 다시 하세요.': 'Control changed. Press Start driving again.', '로봇 연결이 끊겨 조종할 수 없습니다. 현장에서 로봇 전원과 통신을 확인하세요.': 'The robot is disconnected, cannot drive. Check the robot power and link on site.', '서버가 로봇 연결을 확인하는 중입니다. 잠시 뒤 다시 누르세요.': 'The server is checking the robot connection. Try again shortly.', '서버가 권한을 확인하는 중입니다. 잠시 뒤 다시 누르세요.': 'The server is checking permissions. Try again shortly.', '서버가 바쁩니다. 잠시 뒤 다시 누르세요.': 'The server is busy. Try again shortly.', '이 로봇을 조종할 권한이 없습니다. 총괄 운영 관리자에게 문의하세요.': 'You do not have permission to drive this robot. Ask an admin.', '로그인이 필요합니다. 다시 로그인하세요.': 'Login required. Log in again.', '권한이 없습니다. 총괄 운영 관리자에게 문의하세요.': 'No permission. Ask an admin.', '요청이 많습니다. 잠시 뒤 다시 시도하세요.': 'Too many requests. Try again shortly.', '서버가 바쁩니다. 잠시 뒤 다시 시도하세요.': 'The server is busy. Try again shortly.', '서버가 제시간에 답하지 않았습니다.': 'The server did not respond in time.', '서버 응답을 끝까지 읽지 못했습니다. 처리됐을 수 있으니 목록을 다시 확인하세요.': 'Could not read the full server response. It may have been processed, so check the list again.', '요청을 처리하지 못했습니다. 잠시 뒤 다시 누르세요.': 'Could not process the request. Try again shortly.',
   '지금 로봇으로 보낼 길이 없습니다. 리모컨이나 현장에서 멈추세요.': 'No way to reach the robot right now. Stop it with the remote or on site.',
   '연결이 끊겨 정지를 보내지 못했습니다. 다시 연결되면 로봇은 잠긴 상태로 시작합니다. 지금 멈춰야 하면 리모컨이나 현장에서 멈추세요.': 'Disconnected, so the stop was not sent. When it reconnects the robot starts latched. If it must stop now, stop it with the remote or on site.',
   '정지 요청 접수 · 로봇 정지 확인 대기': 'Stop request accepted by server · waiting for robot stop confirmation', '정지 요청 접수(대체 경로) · 로봇 정지 확인 대기': 'Stop request accepted by server (fallback path) · waiting for robot stop confirmation',
@@ -2113,6 +2122,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^화면 검토용 가짜 자료 · 로봇 (\d+) 대$/, (m) => `Review-only test data · ${m[1]} robots`],
   [/^가짜 (\d+)$/, (m) => `Test ${m[1]}`], [/^가짜 순찰 (\d+\/\d+)$/, (m) => `Test patrol ${m[1]}`],
   [/^(\d+) 건 모두 보기$/, (m) => `Show all ${m[1]}`],
+  [/^외 (\d+) 대 연결 끊김 · 현장에서 전원과 통신을 확인하세요\.$/, (m) => `and ${m[1]} more disconnected · check power and network on site.`],
   [/^(.+) 연결이 끊겼습니다\. 마지막 확인: (.+)\((.*)\)\. 지금 상태는 알 수 없습니다\.$/, (m) => `${m[1]} disconnected. Last seen: ${EN[m[2]] ?? m[2]} (${m[3]}). Current status unknown.`],
   // 3 차 안전(11/29): 정지 띠(drive.tsx stopText · App.tsx groupStops · lostStop · lostSent · unsureStop)
   [/^■ (.+) 정지 요청됨 · 로봇이 아직 잠금을 알리지 않았습니다\.$/, (m) => `■ Stop requested for ${m[1]} · the robot has not reported the latch yet.`],

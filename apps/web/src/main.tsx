@@ -10,6 +10,7 @@ import { decodeLoginArt, loginArtUrl } from './emptyart';
 import { syncLang } from './lang';
 import { syncGamepad } from './gamepad';
 import { watchChunks } from './chunkreload';
+import './pcinstall';   // 「이 PC 에 설치」: 브라우저가 처음에 한 번 주는 설치 창을 설정 › 시스템을 열기 전부터 받아 둠
 
 watchChunks();   // 배포 중 옛 index.html 이 새 조각을 못 찾으면 한 번만 새로 고침
 const boot = connectBoot();

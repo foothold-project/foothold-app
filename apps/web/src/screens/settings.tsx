@@ -833,13 +833,13 @@ function useResetDefaults({ org, admin, fields, extra = [], title, done, cancel 
   return { button: <button type="button" className="btns sb u9-reset" onClick={() => setAsk(true)} data-u9-reset>기본값으로 되돌리기</button>,
     modal: ask && <><div className="scrim" onClick={close} />
       <div className="g modal" style={{ width: '560px' }} role="dialog" aria-modal="true" aria-label={`${title} 기본값으로 되돌리기`} onKeyDown={(e) => { if (e.key === 'Escape') close(); }} data-u9-reset-ask>
-        <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">{title} 값을 기본값으로 되돌릴까요?</span></div>
+        <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">{`${title} 값을 기본값으로 되돌릴까요?`}</span></div>
         <p style={{ fontSize: '14px', fontWeight: 600, marginTop: '18px', lineHeight: 1.7 }} data-u9-reset-list>{changes.length || Object.keys(clear).length
           ? <>바뀌는 값: {changes.join(' · ') || '정책별로 따로 둔 값 지움'}</> : '지금 값이 모두 기본값입니다.'}</p>
         {err && <p role="alert" className="why u9-orgerr" style={{ fontSize: '13px', fontWeight: 700, marginTop: '12px' }}>{err}</p>}
         <div style={{ display: 'flex', gap: '10px', marginTop: '22px' }}>
           <button type="button" className="mbtn sec" style={{ flex: 1 }} onClick={close} autoFocus>취소</button>
-          <button type="button" className="btnp mbtn" style={{ flex: 1 }} disabled={busy} onClick={() => void go()} data-u9-reset-go>되돌리기</button></div>
+          <button type="button" className="btnp mbtn" style={{ flex: 1 }} disabled={busy} onClick={() => void go()} data-u9-reset-go>기본값으로 되돌리기</button></div>
       </div></> };
 }
 

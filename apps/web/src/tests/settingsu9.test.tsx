@@ -398,8 +398,10 @@ describe('시안 그림이 없는 묶음', () => {
     expect(sys.querySelector('[data-app="mobile"]')!.textContent).toContain('1.4.2 · 12/01 · 38.0 MB');
     expect(sys.querySelector<HTMLAnchorElement>('[data-u9-dl="mobile"]')!.getAttribute('href')).toBe('/api/v1/system/apps/mobile');
     expect(sys.querySelector('[data-u9-qr]')).not.toBeNull();   // 폰 QR = 10 분짜리 링크
-    expect(sys.querySelector('[data-app="pc"] [data-why]')!.textContent).toBe('서버에 설치 파일이 아직 없습니다');
+    // PC 설치 파일은 앱 완성 뒤(12/03 12:22) · 그 전에는 「이 PC 에 설치」(12/02 16:38 (가) · FIX-LIST 다듬기 39). 시험 브라우저는 설치 창을 주지 않음
+    expect(sys.querySelector('[data-app="pc"] [data-why]')!.textContent).toBe('이 브라우저가 설치를 주지 않습니다. 이미 설치했거나 Chrome · Edge 가 아닌 경우입니다');
     expect(sys.querySelector<HTMLButtonElement>('[data-app="pc"] button')!.disabled).toBe(true);
+    expect(sys.querySelector('[data-app="pc"] button')!.textContent).toBe('이 PC 에 설치');
     expect($('[data-v="server"]').textContent).toBe('4290977e');
     expect($('[data-v="mobile"]').textContent).toBe('1.4.2 · 12/01');
     expect($('[data-v="agent"]').textContent).toBe('0.9.3');
