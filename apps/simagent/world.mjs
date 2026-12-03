@@ -97,9 +97,27 @@ function rng(seed) {
   return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
+/** 출발점 (x, y) 바로 아래 세계 모형의 실제 바닥면 z: 월드만 담은 모형에서 정적 접촉면에 mj_ray 를 위에서 아래로 쏜다.
+ *  from = 쏘기 시작 높이 (null 이면 월드 맨 위, 위에서 처음 닿는 면 = 그 자리의 가장 높은 바닥). 못 맞으면 null.
+ *  층마다 floor_z 를 따로 맞추지 않아도 쉼판 (7 m) · 땅 (0 m) 출발이 각자 제 바닥에 선다. */
+export function floorUnder(mj, x, y, from = null) {
+  const m = mj.MjModel.from_xml_path('/go2/world.xml'), d = new mj.MjData(m);
+  const hit = new mj.IntBuffer(1), normal = new mj.DoubleBuffer(3);
+  try {
+    mj.mj_forward(m, d);
+    let top = from;
+    for (let g = 0; g < m.ngeom; g++) {
+      if (!(m.geom_contype[g] || m.geom_conaffinity[g])) m.geom_group[g] = 5;   // 보기 전용 · 라이다 전용 제외
+      else if (from === null) top = Math.max(top ?? 1, d.geom_xpos[3 * g + 2] + m.geom_rbound[g] + 1);
+    }
+    const distance = mj.mj_ray(m, d, [x, y, top], [0, 0, -1], [1, 1, 1, 1, 1, 0], true, -1, hit, normal);
+    return distance >= 0 && Number.isFinite(distance) ? top - distance : null;
+  } finally { hit.delete(); normal.delete(); d.delete(); m.delete(); }
+}
+
 export async function loadWorld({ simSrc, mapId, seed = 0, policyDir = process.env.FH_SIM_POLICY_DIR ?? simSrc,
   startMap = process.env.FH_SIM_START_MAP ?? 'off', ortNode = process.env.FH_SIM_ORT_NODE, spawnXyYaw = null,
-  spawnFloorZ = null, resolveSpawnFloor = false, onMapSwitch = null, policy: kind = 'start', ame2Model = ame2ModelPath() }) {
+  spawnFloorZ = null, resolveSpawnFloor = false, floorRay = null, onMapSwitch = null, policy: kind = 'start', ame2Model = ame2ModelPath() }) {
   if (!simSrc) throw new Error('simSrc (FH_SIM_SRC) 필요');
   if (kind !== 'start' && kind !== 'ame2') throw new Error(`policy 는 start · ame2 중 하나: ${kind}`);
   const ame2 = kind === 'ame2' ? readAme2Model(ame2Model) : null; // 무거운 것을 열기 전에 파일부터
@@ -158,9 +176,12 @@ export async function loadWorld({ simSrc, mapId, seed = 0, policyDir = process.e
   const policy = withPolicyState(run, { ...adapter.onnx, file: pick.file });
   if (auto) { const reset = policy.reset; policy.reset = () => { reset(); restart = true; newest = null; }; } // 새 세션 · 시뮬 시계도 0 으로
   const r = rng(seed), [sx, sy, syaw] = spawnXyYaw ?? map.spawn_xyyaw;
+  // floorRay: 'top' = 출발점 아래 가장 높은 바닥, 숫자 = 그 높이 아래 처음 바닥 (넘겨받은 로봇: 끊긴 몸 높이 위에서)
+  const rayFloor = floorRay === null ? null : floorUnder(mj, sx, sy, floorRay === 'top' ? null : floorRay);
+  if (floorRay !== null && rayFloor === null) throw new Error(`출발점 (${sx}, ${sy}) 아래 바닥이 없음`);
   const spawn = [sx + (r() - 0.5) * 0.02, sy + (r() - 0.5) * 0.02, syaw + (r() - 0.5) * 0.04];
   sim = createSim(mj, '/go2/scene.xml', ISAAC_LIKE, policy,
-    { floorZ: spawnFloorZ ?? map.floor_z, spawn, resolveSpawnFloor }, adapter.id,
+    { floorZ: rayFloor ?? spawnFloorZ ?? map.floor_z, spawn, resolveSpawnFloor }, adapter.id,
     ame2 ? { ame2DelaySteps: 0 } : { startMapMode: auto ? 'reconstruction' : startMap });
   if (auto) { // 깊이 프레임 시각 = 그 프레임을 찍은 시뮬 시각. 멈춤 (시험 · 연출) 이면 마지막 프레임을 그대로 돌려주고 시각은 그대로
     const scan = sim.depthScanner; let last = null;
@@ -177,7 +198,7 @@ export async function loadWorld({ simSrc, mapId, seed = 0, policyDir = process.e
   const command = (v) => (toAme2 ? toAme2(v, sim.d.qpos) : v.slice());
 
   return {
-    mj, sim, map, spawn, mapEvents,
+    mj, sim, map, spawn, mapEvents, spawnFloor: rayFloor ?? spawnFloorZ ?? map.floor_z,
     command, kind,
     policy: { model: pick.model, file: pick.file, sha256: sha, startMap,
       ...(auto ? { files: { off: picks.off.file, reconstruction: picks.reconstruction.file }, sha256s: shas } : {}),

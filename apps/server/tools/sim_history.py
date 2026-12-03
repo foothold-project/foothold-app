@@ -140,7 +140,7 @@ class Lockstep:
     """One apps/simagent/lockstep.mjs child: step(v, n) -> state (one line each way)."""
 
     def __init__(self, world_map, seed, spawn, battery_start, robot_id, *, hot_start=None, tip_at=None,
-                 floor_z=None, resolve_floor=False):
+                 floor_z=None, resolve_floor=False, floor_ray=None):
         args = ['node', str(LOCKSTEP), '--map', world_map, '--seed', str(seed),
                 '--battery-start', str(battery_start), '--robot-id', str(robot_id)]
         if spawn is not None:
@@ -149,6 +149,8 @@ class Lockstep:
             args += [f'--floor-z={floor_z}']
         if resolve_floor:
             args += ['--resolve-floor']
+        if floor_ray is not None:   # 'top' or a height: the start floor measured by a ray into the world model
+            args += [f'--floor-ray={floor_ray}']
         if hot_start is not None:
             args += ['--hot-joint-start', str(hot_start)]
         if tip_at is not None:

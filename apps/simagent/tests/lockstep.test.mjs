@@ -75,3 +75,19 @@ test('gait 줄: 몸을 그대로 옮겨 ame2 로 걷고 시뮬 시각은 이어�
   c.send({ t: 'end' });
   assert.equal(await c.exited, 0);
 });
+
+// 출발 바닥은 월드 모형에 쏜 광선 (world.floorUnder): 같은 지도에서 쉼판 (7 m) 과 땅 (0 m) 출발이 각자 제 바닥에 선다.
+const pipes = process.env.FH_SIM_MAPS_DIR && process.env.FH_SIM_SRC ? false : 'FH_SIM_MAPS_DIR (30 일 예행 월드) 없음';
+test('--floor-ray: 출발점 아래 실제 바닥 (쉼판 7 m · 땅 0 m · 높이 아래 처음 바닥)', { skip: skip || pipes, timeout: 120000 }, async () => {
+  for (const [spawn, ray, floor] of [['323.75,-62.82,0', 'top', 7], ['301.5,-62.82,0', 'top', 0],
+    ['323.75,-62.82,0', '7.8', 7], ['301.5,-62.82,0', '0.8', 0]]) {
+    const c = start(['--map', 'ui1-patrol-overseas-pipes', '--seed', '7', '--spawn', spawn, `--floor-ray=${ray}`]);
+    const first = await c.next();
+    assert.ok(Math.abs(first.spawn_floor - floor) < 1e-3, `${spawn} ${ray}: 바닥 ${first.spawn_floor}`);
+    c.send({ t: 'step', v: [0, 0, 0], n: 150 });
+    const s = await c.next();
+    assert.ok(Math.abs(s.z - floor - 0.334) < 0.05 && !s.fallen, `${spawn} ${ray}: 3 초 뒤 z ${s.z}`);
+    c.send({ t: 'end' });
+    assert.equal(await c.exited, 0);
+  }
+});

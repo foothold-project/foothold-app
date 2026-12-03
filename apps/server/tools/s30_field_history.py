@@ -89,20 +89,6 @@ SWAP_MIN, COOL_MIN = 30, 60
 NS = uuid5(H.NS, 's30-field')
 
 
-# Start height of the rehearsal's aligned pipe-layer scenarios (mai 12/03 15:43 · Codex pipefish 반려): L-A · L-C start on
-# the st-01a top landing, the 7 m deck (SCENARIO-MISSIONS-1202.md 배관층 접근 구간 점검). Only these starts get it: the
-# world's map.json floor_z stays 0.0, so L-B (ground start at 301.5) and the live sim keep spawning on the ground.
-START_DECK = {'L-A ': ((323.75, -62.82), 7.0), 'L-C ': ((323.75, -62.82), 7.0)}
-
-
-def start_floor(spec, world_floor):
-    """Spawn floor z of a first (not handed-over) run: the deck for an aligned L-A · L-C start, else the world floor."""
-    for prefix, (xy, z) in START_DECK.items():
-        if spec['scenario']['name'].startswith(prefix) and math.dist(spec['spawn'][:2], xy) < .05:
-            return z
-    return world_floor
-
-
 def scenario_for(db, org_id, key, crew, run=None):
     detour = DETOURS.get((key, (run or {}).get('event', {}).get('kind'))) if (run or {}).get('kind') == 'congestion' else None
     prefix = detour['prefix'] if detour else SCENARIOS[key][crew != 'DAY']
@@ -181,7 +167,10 @@ def specs_for(factory, db, org_id, frame, ids, batch, thresholds, *, keys, days=
             scenario=dict(id=str(scenario.id), version=scenario.latest_version, name=scenario.name),
             busy_windows=[f"{b['start']}–{b['end']}" for b in frame['busy'] if b['label'] == run['busy_label']],
             source_map=dict(map_version_id=plan['map_version_id'], name=plan['name']),
-            waits={}, faults={}, start_from=0, return_to=None, slot=True)
+            waits={}, faults={}, start_from=0, return_to=None, slot=True,
+            # Start floor = the highest floor under the start point, measured by a ray into the world model
+            # (world.mjs floorUnder, mai 12/03 17:08): the L-A · L-C landing (7 m) and the L-B ground (0 m) alike.
+            floor_ray='top')
         if run['kind'] == 'congestion':
             event = run['event']
             wait_at = (run['waypoints'][0]['x'], run['waypoints'][0]['y'])
@@ -228,7 +217,7 @@ def measure(spec, grid, thresholds):
     if S.finish_goal(plan) is not None:
         raise B.BatchError('only STAY scenarios are replayed here')
     sim = S.Lockstep(world, spec['seed'], spec['spawn'], spec['battery_start'], spec['robot'],
-                     floor_z=spec.get('floor_z'))
+                     floor_ray=spec.get('floor_ray'))
     st = sim.first
     frames, alerts, arrivals, waited, faults = [], [], [], [], []
     follower, flags = Follower(), dict(low=False, hot=None, off_since=None, off_max=0., off=False, fault=False)
@@ -431,7 +420,7 @@ def measure(spec, grid, thresholds):
                                                                                           if 'done_t' in a)
     return dict(source=H.SOURCE, map=world, seed=spec['seed'], executed=True, battery_start=spec['battery_start'],
         battery_end=st['battery_soc'], waypoints=arrivals, alerts=alerts, end=end, waits=waited, faults=faults,
-        start_from=spec['start_from'], frames=dict(rate_hz=S.FRAME_HZ, items=frames),
+        start_from=spec['start_from'], start_floor=sim.first.get('spawn_floor'), frames=dict(rate_hz=S.FRAME_HZ, items=frames),
         wall_s=round(time.monotonic() - started, 1),
         rehearsal=dict(day=spec['day'], drill=spec['drill'], busy_label=spec['busy_label'], world=spec['world'],
                        busy_windows=spec['busy_windows'], condition=None, source_map=spec['source_map'],
@@ -612,7 +601,7 @@ def continuations(frame, ids, specs, episodes, batch):
             seed=random.Random(f"{frame['seed']}:{spec['frame_run']}:handover").randrange(2**31),
             battery_start=round(random.Random(f"{spec['frame_run']}:b").uniform(55., 97.), 2),
             waits={}, faults={}, start_from=end['first_unfinished'], return_to=None, slot=False,
-            floor_z=max(0., round(end['cut_z'] - .3, 1)),  # the deck (7 m) or the ground where A stopped
+            floor_ray=round(end['cut_z'] + .5, 2),  # the first floor under the body where A stopped (deck or ground)
             handover=dict(handover, received=True)))
         for key in ('hold', 'event', 'congestion'):
             out[-1].pop(key, None)
@@ -938,7 +927,7 @@ def cache_key(frame, org_id, ids, specs, thresholds, worlds):
         sim_src=str(sim), start_map=os.environ.get('FH_SIM_START_MAP'), measure=inspect.getsource(measure),
         code=digest(files + xml),
         specs=[{k: spec.get(k) for k in ('frame_run', 'robot', 'start', 'seed', 'spawn', 'battery_start', 'waits',
-                                         'faults', 'start_from', 'return_to', 'scenario', 'hold', 'drill', 'floor_z')}
+                                         'faults', 'start_from', 'return_to', 'scenario', 'hold', 'drill', 'floor_ray')}
                | dict(plan=spec['plan']) for spec in specs]))
 
 
@@ -1013,8 +1002,6 @@ def main(argv=None):
         worlds = {k: S.mujoco_map(next(s for s in specs if s['map'] == k)['plan']['map_proof']['world_id']) for k in maps}
         rasters = {k: world_grid(worlds[k]) for k in maps}
         grids = {k: grid for k, (grid, _) in rasters.items()}
-        for spec in specs:
-            spec['floor_z'] = start_floor(spec, rasters[spec['map']][1])
         began = time.monotonic()
         key = cache_key(frame, args.org, ids, specs, thresholds, worlds.values())
         first = cached(args.out / 'episodes.json', key, lambda: [trimmed(e) for e in

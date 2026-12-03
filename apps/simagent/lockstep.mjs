@@ -17,7 +17,7 @@ const { values: a } = parseArgs({ options: {
   map: { type: 'string' }, seed: { type: 'string', default: '0' }, spawn: { type: 'string' },
   'battery-start': { type: 'string', default: '100' }, 'robot-id': { type: 'string' },
   'hot-joint-start': { type: 'string' }, 'tip-at': { type: 'string' },
-  'floor-z': { type: 'string' }, 'resolve-floor': { type: 'boolean' },
+  'floor-z': { type: 'string' }, 'resolve-floor': { type: 'boolean' }, 'floor-ray': { type: 'string' },
 } });
 const seed = Number(a.seed), socStart = Number(a['battery-start']);
 if (!a.map || !Number.isInteger(seed) || !(socStart >= 0 && socStart <= 100)) throw new Error('--map · --seed 정수 · --battery-start 0~100');
@@ -27,8 +27,11 @@ const { ambientC, heatScale } = a['robot-id'] ? individualThermal(a['robot-id'])
 
 const floorZ = a['floor-z'] === undefined ? null : Number(a['floor-z']);
 if (floorZ !== null && !Number.isFinite(floorZ)) throw new Error('--floor-z must be finite');
+// --floor-ray top | <z>: 출발 바닥을 월드 모형에 쏜 광선으로 (world.floorUnder). top = 출발점 아래 가장 높은 바닥
+const floorRay = a['floor-ray'] === undefined ? null : a['floor-ray'] === 'top' ? 'top' : Number(a['floor-ray']);
+if (floorRay !== null && floorRay !== 'top' && !Number.isFinite(floorRay)) throw new Error('--floor-ray top | 높이');
 const base = { simSrc: process.env.FH_SIM_SRC, mapId: a.map, seed, spawnXyYaw: spawn,
-  spawnFloorZ: floorZ, resolveSpawnFloor: a['resolve-floor'] };
+  spawnFloorZ: floorZ, resolveSpawnFloor: a['resolve-floor'], floorRay };
 let world = await loadWorld(base);
 let sim = world.sim, tBase = 0;
 const worlds = { start: world }, physDt = sim.m.opt.timestep;
@@ -50,7 +53,7 @@ function state() {
     yaw: r4(Math.atan2(2 * (q[3] * q[6] + q[4] * q[5]), 1 - 2 * (q[5] * q[5] + q[6] * q[6]))),
     wxyz: [q[3], q[4], q[5], q[6]].map(r4), upright: r4(up), fallen: up < 0.5,
     battery_soc: r4(vitals.soc()), joint_q: sdkOrder(q.subarray(7, 19)).map(r4),
-    joint_temp_max_c: r4(Math.max(...vitals.jointTempsC())) };
+    joint_temp_max_c: r4(Math.max(...vitals.jointTempsC())), spawn_floor: world.spawnFloor == null ? null : r4(world.spawnFloor) };
 }
 const bad = (why) => { process.stderr.write(JSON.stringify({ error: 'bad_line', detail: why }) + '\n'); for (const w of Object.values(worlds)) w.dispose(); process.exit(2); };
 
