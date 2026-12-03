@@ -443,3 +443,25 @@ def test_speaker_keeps_a_stop_in_front_of_an_urgent_line():
     sp2.put(b'stand', False, None, urgent=True)
     release2.set()
     assert cuts2 == []
+
+
+def test_idle_speaker_never_cuts_the_new_stop_itself():
+    # Codex 19:06 P1: 쉬던 실이 새 STOP 을 집은 뒤 put 의 늦은 interrupt 가 그 STOP 을 끊음. 쉴 때는 끊을 앞 소리가 없다
+    cuts, played, done = [], [], {}
+    sp = runner.Speaker(lambda pcm: played.append(pcm), lambda w, ok: None, interrupt=lambda: cuts.append(1))
+    sp.put(b'stop', False, lambda ok: done.setdefault('stop', ok), urgent=True, keep=True)
+    for _ in range(200):
+        if 'stop' in done:
+            break
+        threading.Event().wait(0.01)
+    assert cuts == [] and done == {'stop': True}
+    # 앞 소리 (STOP 아님) 를 내는 중이면 그것만 한 번 끊는다
+    started, release = threading.Event(), threading.Event()
+    def play(pcm):
+        if pcm == b'chat':
+            started.set(); release.wait(2)
+    sp2 = runner.Speaker(play, lambda w, ok: None, interrupt=lambda: (cuts.append(2), release.set()))
+    sp2.put(b'chat', False, None)
+    assert started.wait(2)
+    sp2.put(b'stop', False, None, urgent=True, keep=True)
+    assert cuts == [2]
