@@ -684,7 +684,9 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       ...pool.filter((r) => rt.get(r.id).answerFail && !inIsle(r.id)).map((r) => { const a = rt.get(r.id).answerFail!;
         return <span key={`answer-${r.id}`} role="alert" data-tone="warn" data-persist data-answer-fail={r.id} data-answer-code={a.code}>▲ <span translate="no">{r.name}</span> <span>{(a.code === 'TIMEOUT' || a.code === 'NO_GRANT' ? ANSWER_LOST : ANSWER_FAIL)[a.accept ? 'accept' : 'reject']}</span>{' '}
           <button type="button" className="btn" onClick={() => rt.dismissAnswer(r.id)}>닫기</button></span>; }),
-      ...problems.map((r) => <span key={r.id} data-tone="warn" data-persist>▲ {lostText(r)} 현장에서 로봇 전원과 통신을 확인하세요.</span>),
+      // 실기 17 (P3 · P64): 폰은 띠가 화면 위에 쌓여 스캔 준비 창 · 층 고르기 · 시작 단추를 덮었다(끊긴 로봇마다 세 줄).
+      // 폰은 지금 고른 로봇만 긴 글, 나머지 끊긴 로봇은 한 줄로 묶음(이름 · 대 수). 낱 로봇 까닭은 종과 로봇 목록에서 본다. PC 는 그대로
+      ...lostLines(phone, problems, robot?.id),
       ...incidents.fresh.slice().reverse().map((event) =>
         <span key={`demo-${event.id}`} data-tone="warn" data-demo-toast={event.id}>
           <a style={{ color: 'inherit' }} href={incidentLink(event)}>{incidentText(event)}</a>{' '}
@@ -841,3 +843,13 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     {!phone && !inApp() && <Guard quiet><SimWindow /></Guard>}
   </div></DemoIncidents.Provider>;
 }
+
+/** 실기 17: 끊긴 로봇 띠. PC = 로봇마다 한 줄. 폰 = 고른 로봇 긴 글 하나 + 나머지는 「K-08 외 N 대 연결 끊김」 한 줄 */
+export function lostLines(phone: boolean, problems: Robot[], picked?: string) {
+  const one = (r: Robot) => <span key={r.id} data-tone="warn" data-persist data-lost={r.id}>▲ {lostText(r)} 현장에서 로봇 전원과 통신을 확인하세요.</span>;
+  if (!phone || problems.length < 2) return problems.map(one);
+  const cur = problems.find((r) => r.id === picked), rest = problems.filter((r) => r !== cur);
+  const many = rest.length === 1 ? one(rest[0]) : <span key="lost-many" data-tone="warn" data-persist data-lost-many={rest.length}>▲ <span translate="no">{rest[0].name}</span> {LOST_MANY(rest.length - 1)}</span>;
+  return cur ? [one(cur), many] : [many];
+}
+export const LOST_MANY = (n: number) => `외 ${n} 대 연결 끊김 · 현장에서 전원과 통신을 확인하세요.`;

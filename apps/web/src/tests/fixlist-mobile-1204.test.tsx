@@ -35,3 +35,20 @@ describe('다듬기 46 · MB61 폰 내 로봇 16 대', () => {
     expect(box.querySelector('[data-turn]')).toBeNull();
   });
 });
+
+describe('실기 17 · P3 · P64 폰 띠 연결 끊김 묶음', () => {
+  it('폰은 고른 로봇 긴 글 하나 + 나머지는 한 줄 · PC 는 로봇마다', async () => {
+    const { lostLines } = await import('../App');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const lost = many(6).map((r) => ({ ...r, online: false, unknown: undefined, status: 'IDLE' as const, seenAt: '01:04:01' }));
+    const phone = renderToStaticMarkup(<div>{lostLines(true, lost, 'r2')}</div>);
+    expect(phone.match(/data-tone="warn"/g)).toHaveLength(2);
+    expect(phone).toContain('K-03 연결이 끊겼습니다');
+    expect(phone).toContain('data-lost-many="5"');
+    expect(phone).toContain('외 4 대 연결 끊김');
+    const none = renderToStaticMarkup(<div>{lostLines(true, lost, undefined)}</div>);
+    expect(none.match(/data-tone="warn"/g)).toHaveLength(1);
+    const pc = renderToStaticMarkup(<div>{lostLines(false, lost, 'r2')}</div>);
+    expect(pc.match(/data-tone="warn"/g)).toHaveLength(6);
+  });
+});

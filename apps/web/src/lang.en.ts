@@ -2122,6 +2122,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^화면 검토용 가짜 자료 · 로봇 (\d+) 대$/, (m) => `Review-only test data · ${m[1]} robots`],
   [/^가짜 (\d+)$/, (m) => `Test ${m[1]}`], [/^가짜 순찰 (\d+\/\d+)$/, (m) => `Test patrol ${m[1]}`],
   [/^(\d+) 건 모두 보기$/, (m) => `Show all ${m[1]}`],
+  [/^외 (\d+) 대 연결 끊김 · 현장에서 전원과 통신을 확인하세요\.$/, (m) => `and ${m[1]} more disconnected · check power and network on site.`],
   [/^(.+) 연결이 끊겼습니다\. 마지막 확인: (.+)\((.*)\)\. 지금 상태는 알 수 없습니다\.$/, (m) => `${m[1]} disconnected. Last seen: ${EN[m[2]] ?? m[2]} (${m[3]}). Current status unknown.`],
   // 3 차 안전(11/29): 정지 띠(drive.tsx stopText · App.tsx groupStops · lostStop · lostSent · unsureStop)
   [/^■ (.+) 정지 요청됨 · 로봇이 아직 잠금을 알리지 않았습니다\.$/, (m) => `■ Stop requested for ${m[1]} · the robot has not reported the latch yet.`],
