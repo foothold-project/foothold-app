@@ -247,7 +247,7 @@ export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, st
   // 임무 탭 첫 화면 「2D」 = 팀장이 정한 컬러 3D 탑뷰 렌더(지도 탭 층 그림과 같은 /map-renders · 팀장 12/03 22:30). 렌더가 없는 판만 3D 모형을 위에서 본 시점
   const topUrl = useRender(v?.id, 'top'), [topBig, setTopBig] = useState(true), topHref = topUrl ? (topBig ? topUrl.replace('.top.mini.', '.top.') : topUrl) : null;
   const flat = cam3?.view === 'top' && !!topHref;
-  const can3 = !still && !top && !flat && has3D(v), failed3 = v != null && off3 === v;
+  const can3 = !still && !top && has3D(v), failed3 = v != null && off3 === v;
   const use3 = can3 && !failed3;
   // 칸 안 css px(둥근 차림 자리): 무대가 scale 로 줄어 있으면 client px 를 그 칸의 css 크기로 되돌림(W130 · missionsu6map3d viewPx)
   const rel = (e: React.MouseEvent) => { const el = (e.currentTarget as Element).closest<HTMLElement>('.map, .stage, .pane'), b = el?.getBoundingClientRect();
@@ -324,23 +324,26 @@ export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, st
       <span><kbd className="u6-kbd">우클릭</kbd> 이 자리에 할 일</span>
     </div>}
   </>;
-  if (use3) {
-    const rv = p3 && route3(route, p3);
-    return <><div style={{ position: 'absolute', inset: 0 }} className={`u6-stage${rehearse ? ' u6-reh' : ''}`}>
-      <MissionMap3D v={v} nogo={!hide?.zone} factory={factoryFrame(v) || factoryDemo(place)} label={label} menu={!!pick} tags={tags} cam3={cam3 ?? cam} ready={setP3} off={() => { setOff3(v); setP3(null); }}>
-      {rv && p3 && <svg ref={svg} viewBox={`0 0 ${p3.w} ${p3.h}`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} role={pick ? 'application' : 'img'} aria-label={label}
-        data-map data-mission-map data-map3d onClick={pick ? (e) => hit(e, false) : undefined} onContextMenu={(e) => { e.preventDefault(); if (pick) hit(e, true); }}>
-        {zones(rv.px, true)}{marks(rv)}<RouteView.Provider value={rv}>{children}</RouteView.Provider></svg>}</MissionMap3D>
-    </div>{controls}</>;
-  }
-  return <><MapFrame ref={svg} {...look} still={still} photo={v} at={{ right: 10, bottom: 10 }} role={pick ? 'application' : 'img'} aria-label={label} data-map data-mission-map data-top={top || undefined} className={`u6-stage${rehearse ? ' u6-reh' : ''}`}
+  const frame2d = () => <MapFrame ref={svg} {...look} still={still} photo={v} at={{ right: 10, bottom: 10 }} role={pick ? 'application' : 'img'} aria-label={label} data-map data-mission-map data-top={top || undefined} className={`u6-stage${rehearse ? ' u6-reh' : ''}`}
     onClick={pick ? (e) => hit(e, false) : undefined} onContextMenu={pick ? (e) => hit(e, true) : undefined}>
     {topHref ? <image href={topHref} width={v.width} height={v.height} preserveAspectRatio="xMidYMid slice" onError={() => setTopBig(false)} data-top-render style={{ pointerEvents: 'none' }} />
       : <MapImage id={v.id} width={v.width} height={v.height} tint="#8d9590" />}
     {zones(route.px)}
     {marks(route)}
     <RouteView.Provider value={route}>{children}</RouteView.Provider>
-  </MapFrame>{controls}</>;
+  </MapFrame>;
+  if (use3) {
+    const rv = p3 && route3(route, p3);
+    // 반려 23:13 「빈 검은 칸 금지」: 3D 는 2D 컬러 탑뷰 아래에 늘 미리 띄워 둠(숨김) · 3D 를 눌러도 모형이 다 그려질 때까지 컬러 탑뷰를 그대로 보임
+    const show2d = flat || (!!topHref && !!cam3 && !p3);
+    return <><div style={{ position: 'absolute', inset: 0, visibility: show2d ? 'hidden' : undefined }} className={`u6-stage${rehearse ? ' u6-reh' : ''}`} data-map3d-pre={show2d || undefined}>
+      <MissionMap3D v={v} nogo={!hide?.zone} factory={factoryFrame(v) || factoryDemo(place)} label={label} menu={!!pick} tags={tags} cam3={cam3 ?? cam} ready={setP3} off={() => { setOff3(v); setP3(null); }}>
+      {rv && p3 && <svg ref={show2d ? undefined : svg} viewBox={`0 0 ${p3.w} ${p3.h}`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} role={pick ? 'application' : 'img'} aria-label={label}
+        data-map data-mission-map data-map3d onClick={pick ? (e) => hit(e, false) : undefined} onContextMenu={(e) => { e.preventDefault(); if (pick) hit(e, true); }}>
+        {zones(rv.px, true)}{marks(rv)}{!show2d && <RouteView.Provider value={rv}>{children}</RouteView.Provider>}</svg>}</MissionMap3D>
+    </div>{show2d && <div style={{ position: 'absolute', inset: 0 }} data-top-over>{frame2d()}</div>}{controls}</>;
+  }
+  return <>{frame2d()}{controls}</>;
 }
 
 /** 지도 칸 카메라 상태(B4): 처음 = 위에서 본 컬러 지도(2D 단추) · 임무를 누르면 기울어 경로로(3D) · 잠시 뒤 지점을 차례로 따라감 · 끌면 멈춤.
