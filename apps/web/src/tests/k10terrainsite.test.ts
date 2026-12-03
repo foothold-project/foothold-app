@@ -26,3 +26,17 @@ describe('K-10 지형 코스 판은 공장 현장 판이 아님', () => {
     expect(robotu4Src).toContain('demoBoards(t.tree).has(b.v.id)');
   });
 });
+
+describe('K-10 뒤 2 m 3D 는 지형 코스 판 모형 위', () => {
+  const base = { id: 'v-terrain', width: 672, height: 572, resolution: 0.1, origin: [-0.1, -0.1, 0], model_sha256: 'abc', model_floor_z: 0 };
+  it('공장 판이 아니고 모형이 있으면 판 모형(tileModel) · 공장 판 · 모형 없음은 null', async () => {
+    const { tileModel } = await import('../screens/u4/simcam');
+    expect(tileModel(base as never)?.key).toBe('m:v-terrain:abc');
+    expect(tileModel({ ...base, model_sha256: null } as never)).toBeNull();
+    expect(tileModel({ ...base, width: 1800, height: 1120, resolution: 0.5, origin: [0, -560, 0], image_sha256: '7b1fba00a0feca74888da6235553b331bef6f95024d5e6cdde2ff93b3a90f79f' } as never)).toBeNull();
+  });
+  it('RearCam 은 데모 · 공장 판이 아니면 판 모형을 tileview 에 넘김', () => {
+    expect(robotu4Src).toContain('tileModel(b.v)');
+    expect(robotu4Src).toMatch(/driveLight: true, model \}/);
+  });
+});

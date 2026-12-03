@@ -11,6 +11,7 @@ import { withDraco } from '../../clay3d';
 import { camPose, camera } from './simcam-scene';
 import { floorZ, modelBytes, modelOf, worldGroup } from '../map3d';
 import { K, OX, OY, SITE_PX_H, SITE_PX_W, TEX_LOOK, lightNow, loadSite, toneSite } from '../../proto/site';
+import type { TileModel } from '../../proto/tileview';
 
 export { CAM_FOV, CAM_H, CAM_PITCH, camPose } from './simcam-scene';   // 카메라 규칙 한 곳(시뮬 사진 렌더 simcam-renderer.ts 와 같이 씀)
 const FW = SITE_PX_W, FH = SITE_PX_H;   // 부지 상수는 proto/site.ts 한 곳
@@ -76,6 +77,18 @@ async function load(v: MapVersion, cancel?: AbortSignal): Promise<Site> {
   if (!sha) throw new Error('판 3D 모형 없음');
   const buf = await modelBytes(v.id, sha, cancel), g = await withDraco(new GLTFLoader()).parseAsync(buf, '');
   const s = wrap(g.scene, 0); s.z = floorZ(g.scene, v); return s;
+}
+/** 뒤 2 m 3D(proto/tileview) 에 깔 판 모형(공장 질감판 판이 아닐 때 · 지형 코스 등 · 팀장 12/04 03:13).
+ *  glTF 그대로 둔다: glTF (x, y 위, z) = 현장 좌표(sitePose: x = 지도 x · z = −지도 y) · 바닥(model_floor_z)을 y 0 에. 모형이 없으면 null */
+export function tileModel(v: MapVersion): TileModel | null {
+  const sha = modelOf(v);
+  if (!sha || factoryTexture(v)) return null;
+  return { key: `m:${v.id}:${sha}`, get: async () => {
+    const g = await withDraco(new GLTFLoader()).parseAsync(await modelBytes(v.id, sha), '');
+    const root = new THREE.Group(); root.add(g.scene);
+    root.position.y = -floorZ(g.scene, v); root.userData.fhFloor = true;   // 발밑 재기 · 목표점 찍기는 모든 면(tileview floorOf)
+    return root;
+  } };
 }
 export function site(v: MapVersion, cancel?: AbortSignal) {
   const k = siteKey(v);
