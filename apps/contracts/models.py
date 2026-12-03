@@ -650,7 +650,7 @@ class RobotSummary(Contract):
         'last_state_received_at', 'status_since', 'latch_reason', 'field_gate_reason', 'state_stale', 'controller', 'controller_device', 'controller_connected', 'phone_relay',
         'robot_serial', 'field_approval_expires_at', 'robot_info', 'server_drive_blocked', 'demo', 'equipment_tier',
         'shift_group', 'shift_crew', 'lease_actions', 'default_gait', 'disconnected_at', 'max_speed_mps', 'charge_pose', 'measure_vy',
-        'agent_version', 'agent_seen_at', 'last_ssid'))
+        'agent_version', 'agent_seen_at', 'last_ssid', 'rehearsal'))
     robot_info: Go2RobotInfo | None = None
     agent_version: str | None = Field(default=None, max_length=128, description=(
         '실기 로봇 연결 프로그램 (foothold-robot 에이전트) 이 이 서버가 켜진 뒤 마지막 hello 에 알린 판 (B2.3 로봇 설정 「연결」). '
@@ -677,6 +677,7 @@ class RobotSummary(Contract):
     controller_connected: bool | None = None
     simulation: bool = False
     demo: bool = Field(default=False, description='하루 일과를 계속 도는 시연 로봇. 시뮬 로봇만 true 일 수 있고 실기는 늘 false.')
+    rehearsal: bool = Field(default=False, description='임시 예행 로봇 (팀장 12/03 17:27). 시뮬 보기에서만 쓰고 나가면 지운다. 목록 응답에는 띄운 사람 본인 것만 오고 이 값이 true.')
     equipment_tier: EquipmentTier | None = Field(default=None, description='장비 등급 (11/28 15:04). 정하지 않으면 null.')
     shift_group: ShiftGroup = Field(default='ON_DUTY', description=(
         '운용 조 (12/02). ON_DUTY = 근무조, STANDBY = 대기조. 관제 조 넘기기의 1/2 · 2/2 가 이 값을 따른다. '
@@ -5247,6 +5248,8 @@ class SimStartPoint(Contract):
 class SimStartRequest(SimWorldStart):
     robot_id: UUID | None = Field(default=None, description="Omit to allocate a new local simulation robot.")
     demo: bool = Field(default=False, description='새로 여는 세대를 데모 로봇으로 둔다. 이미 같은 사람이 쓰는 슬롯이면 바꾸지 않는다.')
+    rehearsal: bool = Field(default=False, exclude_if=lambda value: not value,
+        description='임시 예행 로봇으로 띄운다 (팀장 12/03 17:27). 서버에서는 robot_id 없이 새 몸 · 목록 · 일정 · 기록에서 숨김 · 지우면 보관 · 화면 신호가 끊기면 서버가 지움. 담당자당 상한에 세지 않고 동시 실행 수에는 센다. demo 와 함께 쓸 수 없다.')
     name: str | None = Field(default=None, min_length=1, max_length=128, exclude_if=lambda value: value is None,
         description='로봇 이름 (로봇 설정 이름과 같은 규칙 · 앞뒤 공백 제거, 조직 안 같은 이름이면 409 ROBOT_NAME_TAKEN). 없으면 지금 이름 그대로.')
     auto_name: bool = Field(default=False, exclude_if=lambda value: not value,
@@ -5258,6 +5261,8 @@ class SimStartRequest(SimWorldStart):
     def exclusive_name(self):
         if self.auto_name and self.name is not None:
             raise ValueError('name or auto_name, not both')
+        if self.rehearsal and self.demo:
+            raise ValueError('rehearsal or demo, not both')
         return self
 
 

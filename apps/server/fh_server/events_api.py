@@ -12,7 +12,7 @@ from zipfile import ZipFile
 
 from fastapi import Depends, Query, Request, Response
 from fastapi.responses import StreamingResponse
-from sqlalchemy import BigInteger, any_, bindparam, or_, select, tuple_
+from sqlalchemy import BigInteger, Text, any_, bindparam, cast, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import ARRAY
 from apps.contracts import models as C
 from .models import Event, Robot, Run, User
@@ -170,6 +170,11 @@ def event_object(row):
 
 def visible_events(user):
     query = select(Event).where(Event.org_id == user.org_id)
+    # 임시 예행 로봇(팀장 12/03 17:27)의 사건은 기록에 안 보임: 사건의 로봇 칸 또는 시뮬 사건 data.robot_id 가 예행 몸이면 뺌
+    rehearsal = select(Robot.id).where(Robot.org_id == user.org_id, Robot.sim_rehearsal_at.is_not(None))
+    query = query.where(or_(Event.robot_id.is_(None), Event.robot_id.not_in(rehearsal)),
+        or_(Event.data['robot_id'].astext.is_(None), Event.data['robot_id'].astext.not_in(select(cast(Robot.id, Text)).where(
+            Robot.org_id == user.org_id, Robot.sim_rehearsal_at.is_not(None)))))
     if user.role != 'ORG_ADMIN':
         owned = select(Robot.id).where(Robot.org_id == user.org_id,
             Robot.owner_user_id == user.id, or_(Robot.archived_at.is_(None), Robot.history_only.is_(True)))

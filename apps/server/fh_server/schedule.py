@@ -331,7 +331,7 @@ def install(app, DB, Identity, fail):
         if end <= start:
             fail(400, 'VALIDATION', '끝 시각은 시작 시각보다 뒤여야 합니다.')
         robots = list(db.scalars(select(Robot).where(Robot.org_id == user.org_id,
-            Robot.archived_at.is_(None)).order_by(Robot.name, Robot.id)))
+            Robot.archived_at.is_(None), Robot.sim_rehearsal_at.is_(None)).order_by(Robot.name, Robot.id)))   # 임시 예행 로봇은 일정에 안 보임
         # 연결 · 배터리 · 위치는 로봇 요약과 같은 가림 규칙을 따른다 (담당 아닌 운영자는 모름).
         summaries = {s.id: s for s in robot_objects(db, robots, user, app.state.realtime)}
         busy = {}
