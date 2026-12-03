@@ -649,6 +649,46 @@ def test_wake_window_opens_when_the_ack_finishes():
     assert heard == ['앞으로 가']
 
 
+def test_each_utterance_leaves_one_line_with_stt_time_backlog_and_window(caplog):
+    # 팀장 12/03 21:19: 깨움 대답이 3 초 · 5~7 초 · 무반응으로 섞이는데 기록에는 깨움 줄만 있어 까닭을 잴 수 없었다.
+    # 말마다 받아쓰기 시간 · 쌓인 마이크 소리 · 정지만 까닭 · 깨운 창을 한 줄로 남긴다. 말 글은 남기지 않는다 (mai 22:36)
+    import logging
+    from types import SimpleNamespace
+    gate, done = threading.Event(), threading.Event()
+    clock = [100.]
+    texts = ['헤이 풋홀드', '앞으로 가']
+    d = iter(texts)
+
+    def stt(u):
+        clock[0] += 2.5   # 받아쓰기 2.5 초
+        return next(d)
+    with LoopThread() as loop, caplog.at_level(logging.WARNING):
+        io = SimpleNamespace(play=lambda pcm: gate.wait(2), close=lambda: None, chunks=lambda: iter([b'a']),
+                             backlog_s=lambda: 3.2)
+        flow = Flow(stt, NAMES, now=lambda: clock[0])
+        r = Runner(io, flow, lambda _: None, SimpleNamespace(execute=None), loop, now=lambda: clock[0], speaker_thread=True)
+        r.segmenter = SimpleNamespace(speaking=False, feed=lambda _: [bytes(1920)])
+        r.replies = SimpleNamespace(pcm=lambda *names, **kwargs: names[0].encode())
+        r._mark_now = lambda: (1,)
+        r._watch = lambda **kwargs: None
+        r.handle = lambda audio, mark, transcript: None
+        wake_done = r._wake_done
+        r._wake_done = lambda ok: (wake_done(ok), done.set())
+        r.feed(b'first')
+        gate.set()
+        assert done.wait(2)
+        r.feed(b'second')   # 「네」 메아리 0.6 s 안: 정지만 듣는다
+        if r.worker:
+            r.worker.join(2)
+        r.speaker.close()
+    lines = [rec.getMessage() for rec in caplog.records if rec.getMessage().startswith('voice ')]
+    assert 'voice utterance kind=wake stt_ms=2500 backlog_s=3.2 stop_only=- window=ack' in lines
+    assert 'voice wake ack played=True window=6.0s' in lines
+    assert any(line.startswith('voice utterance kind=stop_only_ignored stt_ms=2500 backlog_s=3.2 stop_only=echo')
+               for line in lines), lines
+    assert not [line for line in lines for text in texts if text in line]
+
+
 def test_ack_that_never_played_does_not_open_the_window():
     # 「네」 를 못 냈으면 (정지가 줄을 비움 · 스피커 거절) 사람은 못 들었으니 깨운 창을 열지 않는다. 그새 닫힌 창도 다시 열지 않는다
     from foothold_agent.voice import runner as R

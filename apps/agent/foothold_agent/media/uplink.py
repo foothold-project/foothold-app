@@ -1,7 +1,8 @@
-"""One opt-in hardware observation sender, with one in-flight frame per channel on one socket."""
+"""One opt-in hardware observation sender, with one in-flight frame per channel on one socket (lidar: two)."""
 import asyncio
 import base64
 from collections import Counter, deque
+from datetime import datetime
 import json
 import logging
 import math
@@ -35,6 +36,13 @@ STAMP_HEADER = 'X-FH-Media-Ack', 'accepted-at'
 OFFSET_WINDOW, DRIFT, SLACK = 1., .02, .0005
 MIN_GAP = {'rgb': .03, 'lidar': .05, 'depth': .05}
 OTHER_GAP = .2
+# Lidar keeps two frames in flight on a relay that answers SPACING_HEADER (fix/lidar-inflight-srv-1203): that relay
+# spaces lidar on the frames' captured_at, not on their arrival. 12/03 Go2 X: one frame per ack halved the 15.4 Hz
+# sensor to 7.7 Hz once a trip passed its 65 ms period (5.1 Hz past 130 ms). Its next frame then goes out as soon
+# as it is captured MIN_GAP after the last sent one, without waiting for the previous ack. An older relay answers
+# nothing and every channel keeps one frame in flight with the arrival spacing (A · B above). rgb · depth stay so.
+SPACING_HEADER = 'X-FH-Media-Spacing', 'captured-at'
+INFLIGHT = {'lidar': 2}
 ACKS = ('202', '400', '403', '409', '410', '413', '422', '425', '429')
 
 
@@ -59,6 +67,7 @@ class Uplink:
         self.sent = {}
         self.stats = Counter()
         self.dropped = set()
+        self.captured = {}   # channel -> captured_at of the last frame sent on capture spacing
 
     def attach(self, channels, source):
         self.sources.update(dict.fromkeys(channels, source))
@@ -80,8 +89,11 @@ class Uplink:
             self.dropped.add((channel, kind))
             LOG.warning('GO2_MEDIA_WS drop channel=%s reason=%s', channel, kind)
 
-    def item(self, channel, source):
-        """One fresh, unsent frame as chunks, or None. A bad item never ends the stream."""
+    def item(self, channel, source, spaced=None):
+        """One fresh, unsent frame as chunks, or None. A bad item never ends the stream.
+
+        spaced(captured_at or None) -> bool: on capture spacing, whether this frame may go now (else it stays
+        unsent and a newer frame may replace it)."""
         try:
             item = source.sample(channel)
             if item is None:
@@ -93,6 +105,11 @@ class Uplink:
             return None
         if identity == self.sent.get(channel) or not 0 <= time.monotonic()-received <= 1:
             return None
+        if spaced is not None:
+            captured = captured_at(header)
+            if not spaced(captured):
+                return None
+            self.captured[channel] = captured
         # Do not replay after losing an ACK: the relay may already have accepted it.
         self.sent[channel] = identity
         try:
@@ -127,6 +144,7 @@ class Uplink:
                     bound = max(offset-DRIFT*(received-begun) for _, begun, offset in offsets)
                     accepted = min(received, stamps[0]-bound+SLACK)
                     gap *= 1+DRIFT
+                # a channel on capture spacing keeps this only for a capture clock that stepped back (spaced below)
                 ready[channel] = max(ready.get(channel, 0.), accepted+gap)
                 wake.set()
         finally:
@@ -139,8 +157,33 @@ class Uplink:
         # frame only after its own ack and MIN_GAP after its previous send and the relay's acceptance (A or B above).
         # Every wait (a send, the idle wait) ends by the oldest unacknowledged frame's deadline.
         pending, ready, wake = deque(), {}, asyncio.Event()
+        headers = getattr(getattr(ws, 'response', None), 'headers', None) or {}
+        by_capture = frozenset(INFLIGHT) if headers.get(SPACING_HEADER[0]) == SPACING_HEADER[1] else frozenset()
         reader = asyncio.ensure_future(self.acks(ws, pending, ready, wake))
         next_report = time.monotonic()+30
+
+        def flying(channel):
+            return sum(1 for entry in pending if entry[0] == channel)
+
+        def full(channel):
+            return flying(channel) >= (INFLIGHT[channel] if channel in by_capture else 1)
+
+        def due(channel):
+            # capture spacing: no arrival gap (the relay counts captured_at); the frame's own check is spaced()
+            return 0. if channel in by_capture else ready.get(channel, 0.)
+
+        def spacer(channel):
+            if channel not in by_capture:
+                return None
+
+            def spaced(captured):
+                last = self.captured.get(channel)
+                if captured is not None and last is not None and (captured-last).total_seconds() >= 0:
+                    return (captured-last).total_seconds() >= MIN_GAP.get(channel, OTHER_GAP)
+                # no capture time, or the capture clock stepped back: the relay falls back to arrival spacing,
+                # so this frame waits as a one-in-flight channel would (no frame in flight, past the ack gap)
+                return last is None or (not flying(channel) and time.monotonic() >= ready.get(channel, 0.))
+            return spaced
 
         def left():
             return pending[0][1]+ACK_WAIT-time.monotonic() if pending else None
@@ -156,23 +199,21 @@ class Uplink:
                     raise ConnectionError('media acknowledgements ended')
                 if pending and left() <= 0:
                     expire()
-                busy = {entry[0] for entry in pending}
                 activity = False
                 for channel, source in tuple(self.sources.items()):
-                    if (self.sources.get(channel) is not source or channel in busy
-                            or time.monotonic() < ready.get(channel, 0.)):
+                    if (self.sources.get(channel) is not source or full(channel)
+                            or time.monotonic() < due(channel)):
                         continue
                     if pending and left() <= 0:
                         expire()
-                    chunks = self.item(channel, source)
+                    chunks = self.item(channel, source, spacer(channel))
                     if chunks is None:
                         continue
                     activity = True
                     started = time.monotonic()
                     entry = channel, started
                     pending.append(entry)
-                    busy.add(channel)
-                    ready[channel] = started+MIN_GAP.get(channel, OTHER_GAP)
+                    ready[channel] = max(ready.get(channel, 0.), started+MIN_GAP.get(channel, OTHER_GAP))
                     await self.send_within(ws, chunks, pending, entry)
                 if time.monotonic() >= next_report:
                     self.report()
@@ -184,8 +225,8 @@ class Uplink:
                     now = time.monotonic()
                     # poll every 8 ms only for a channel that may send now (its source has no new frame yet);
                     # otherwise sleep until a gap ends, an ack arrives or the oldest frame's deadline
-                    free = [channel for channel in self.sources if channel not in busy]
-                    waits = [ready[channel]-now if ready.get(channel, 0.) > now else .008 for channel in free] or ([] if pending else [.008])
+                    free = [channel for channel in self.sources if not full(channel)]
+                    waits = [due(channel)-now if due(channel) > now else .008 for channel in free] or ([] if pending else [.008])
                     if pending:
                         waits.append(max(0., left()))
                     # call_later, not wait_for: no task per idle wait (one ack to next send cost ~0.4 ms more)
@@ -251,6 +292,7 @@ class Uplink:
             try:
                 async with connect(self.url(), additional_headers={
                     'Authorization': 'Bearer '+self.config.link.token, STAMP_HEADER[0]: STAMP_HEADER[1],
+                    SPACING_HEADER[0]: SPACING_HEADER[1],
                 }, proxy=None, compression=None, max_size=128, max_queue=1,
                     open_timeout=2, close_timeout=.3, ping_interval=15, ping_timeout=5) as ws:
                     await self.stream(ws)
@@ -264,6 +306,15 @@ class Uplink:
                     self.report()
                 await asyncio.sleep(5 if rejected else retry)
                 retry = min(2, retry*2)
+
+
+def captured_at(header):
+    """The frame's captured_at as an aware datetime, or None (the relay compares the same parsed value)."""
+    try:
+        value = datetime.fromisoformat(header['captured_at'])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return value if value.tzinfo is not None else None
 
 
 def ack(result):

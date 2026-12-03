@@ -476,13 +476,17 @@ class SequentialRelay:
     frame (UPLINK_PERIOD), the ack written after the work, 4096-byte chunks. hold[n] stalls the n-th ack write
     (the relay then reads nothing else, as a slow ack or a slow check would); codes[channel] answers that channel.
     stamped: a 202 carries its acceptance and ack-out stamps on a relay clock `skew` s ahead of ours.
-    work: the relay's own time between accepting a frame and writing its ack."""
+    work: the relay's own time between accepting a frame and writing its ack.
+    spaced: the relay answers SPACING_HEADER and spaces lidar on captured_at (fix/lidar-inflight-srv-1203)."""
     PERIOD = {'rgb': .03, 'lidar': .05, 'depth': .05}
 
-    def __init__(self, hold=None, codes=None, latency=.01, stamped=False, skew=0., work=0.):
+    def __init__(self, hold=None, codes=None, latency=.01, stamped=False, skew=0., work=0., spaced=False):
         self.inbound, self.acks = asyncio.Queue(), asyncio.Queue()
         self.hold, self.codes, self.latency = hold or {}, codes or {}, latency
         self.stamped, self.skew, self.work_time = stamped, skew, work
+        self.spaced, self.captured = spaced, {}
+        if spaced:
+            self.response = NS(headers={'X-FH-Media-Spacing': 'captured-at'})
         self.buffer, self.accepted, self.log = None, {}, []
         self.task = None
 
@@ -504,10 +508,15 @@ class SequentialRelay:
             header = await self.inbound.get()
             channel, stamp = header['channel'], time.monotonic()
             code = self.codes.get(channel, '202')
-            if code == '202' and stamp - self.accepted.get(channel, -1e9) < self.PERIOD[channel]:
+            gap = stamp - self.accepted.get(channel, -1e9)
+            captured = datetime.fromisoformat(header['captured_at'])
+            if self.spaced and channel == 'lidar' and channel in self.captured:
+                spaced = (captured - self.captured[channel]).total_seconds()
+                gap = spaced if spaced >= 0 else gap
+            if code == '202' and gap < self.PERIOD[channel]:
                 code = '429'
             if code == '202':
-                self.accepted[channel] = stamp
+                self.accepted[channel], self.captured[channel] = stamp, captured
             self.log.append((channel, code))
             await asyncio.sleep(self.hold.get(len(self.log), 0) + self.work_time)
             await self.acks.put((time.monotonic() + self.latency, self.ack(code, stamp)))
@@ -528,12 +537,17 @@ class SequentialRelay:
 
 
 def producer(robot, start, period, channel):
-    """The newest frame of a camera-like source: a new seq every period."""
+    """The newest frame of a camera-like source: a new seq every period, captured when it came."""
+    frames = {}
+
     def sample(_):
         seq = int((time.monotonic() - start) // period) + 1
-        received, header, payload = fresh('lidar', robot)
-        header.update(channel=channel, seq=seq, epoch=7)
-        return received, header, payload
+        if seq not in frames:
+            received, header, payload = fresh('lidar', robot)
+            header.update(channel=channel, seq=seq, epoch=7)
+            frames.clear()
+            frames[seq] = received, header, payload
+        return frames[seq]
     return sample
 
 
@@ -560,6 +574,45 @@ def test_no_429_after_a_stalled_ack_on_a_sequential_relay(stalled, hold):
     # the moment its ack came landed 13~14 ms after that acceptance (rgb needs 30 ms) and drew a 429.
     cfg = config()
     peer = SequentialRelay(hold={stalled: hold}, latency=.012)
+    uplink, error = asyncio.run(drive(peer, cfg, .7))
+    assert error is None
+    assert not [entry for entry in peer.log if entry[1] == '429'], peer.log
+    assert {channel for channel, code in peer.log if code == '202'} == {'rgb', 'lidar', 'depth'}
+
+
+@pytest.mark.parametrize('back', [.001, .04, .12])
+def test_lidar_keeps_its_sensor_rate_past_a_long_trip_on_a_capture_spaced_relay(back):
+    # 12/03 Go2 X (go2x-sense-1203 REPORT 3-2): one lidar frame per ack made 15.4 Hz into 8.0 Hz on a 40 ms trip
+    # back plus 36 ms of relay work, 5.0 Hz on 120 ms. With two lidar frames in flight on a relay that spaces lidar
+    # on captured_at, the lidar rate stays near the sensor's, with no 429 and rgb · depth unchanged.
+    cfg = config()
+    peer = SequentialRelay(latency=back, work=.036, spaced=True)
+    seconds = 3.
+    uplink, error = asyncio.run(drive(peer, cfg, seconds,
+                                      channels=(('rgb', .05), ('lidar', 1/15.4), ('depth', .1))))
+    assert error is None
+    assert not [entry for entry in peer.log if entry[1] == '429'], peer.log
+    lidar = sum(1 for channel, code in peer.log if channel == 'lidar' and code == '202')
+    assert lidar / seconds >= 12 if back < .1 else lidar / seconds >= 9, lidar / seconds
+    assert {channel for channel, code in peer.log if code == '202'} == {'rgb', 'lidar', 'depth'}
+
+
+def test_lidar_stays_one_in_flight_on_a_relay_that_does_not_answer_capture_spacing():
+    # an older relay counts lidar on arrival: two in flight there would draw a 429 behind a late frame
+    cfg = config()
+    peer = SequentialRelay(latency=.04, work=.036)
+    seconds = 2.
+    uplink, error = asyncio.run(drive(peer, cfg, seconds, channels=(('lidar', 1/15.4),)))
+    assert error is None and not [entry for entry in peer.log if entry[1] == '429'], peer.log
+    assert sum(1 for channel, code in peer.log if code == '202') / seconds < 10
+
+
+@pytest.mark.parametrize('stalled', [2, 3, 4])
+@pytest.mark.parametrize('hold', [.08, .12, .16])
+def test_no_429_after_a_stalled_ack_on_a_capture_spaced_relay(stalled, hold):
+    # go2x-sense-1203 REPORT 3-3: two lidar frames in flight against the arrival spacing drew a 429 at [0.16-4]
+    cfg = config()
+    peer = SequentialRelay(hold={stalled: hold}, latency=.012, spaced=True)
     uplink, error = asyncio.run(drive(peer, cfg, .7))
     assert error is None
     assert not [entry for entry in peer.log if entry[1] == '429'], peer.log

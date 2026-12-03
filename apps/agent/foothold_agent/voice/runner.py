@@ -14,6 +14,7 @@ import time
 
 from foothold_agent.safety.core import BOOT_LOCK_CAUSES
 
+from .. import cores
 from . import sound
 from .actor import Actor
 from .relay import Relay, RelayError, origin_from_ws
@@ -216,6 +217,9 @@ def short_window():
         return pad_or_trim(array, min(length, WINDOW[0]), axis=axis)
     fwt.pad_or_trim = pad
     return True
+
+
+STT_NICE = '0'   # 받아쓰기 실 기본 nice (FOOTHOLD_VOICE_STT_NICE). +5 는 앱 STOP 이득이 흔들림 크기뿐이고 깨움을 1~2 s 늦춰 0 (go2x-sense-1203 REPORT-FIX 6 · 7 절)
 
 
 class SttThread:
@@ -951,6 +955,7 @@ class Runner:
             return
         if chunk is sound.MIC_DROP:  # 마이크 줄이 넘쳐 옛 소리를 버림: 듣던 말만 버린다 (앞뒤를 한 말로 잇지 않게).
             # 깨운 창은 닫지 않는다 (Go2 X 12/03 19:00: 받아쓰기 14 s 동안 넘친 줄이 막 연 창을 닫아 「네」 뒤 명령을 버림, wake-1203)
+            log.warning('voice mic dropped old audio (queue full) window=%s', self._window())
             self.segmenter.reset()
             self.stop_tail = False
             return
@@ -988,13 +993,17 @@ class Runner:
         if self.stop_tail and (utterances or not self.segmenter.speaking):
             self.stop_tail = False
         for i, utterance in enumerate(map(sound.normalize, utterances)):  # 작은 말은 키워서 받아쓰기 · 서버로
-            stop_only = (self.now() < self.echo_until or self._speaking() or self.seg_busy or self._busy()
-                         or self.stop_only_backlog > 0 or (tail and i == 0))
+            why = [name for name, on in (
+                ('echo', self.now() < self.echo_until), ('speaking', self._speaking()), ('seg_busy', self.seg_busy),
+                ('busy', self._busy()), ('backlog', self.stop_only_backlog > 0), ('tail', tail and i == 0)) if on]
             self.seg_busy = busy
-            if stop_only:
+            if why:
                 # 앞 명령이 서버를 기다리거나 움직이는 중: 마이크는 정지 말만 듣는다 (SF-02 · Codex P1). 다른 말은 버림.
+                t0 = self.now()
                 heard = self._unlocked(self.flow.local, utterance)
-                if stop_said(heard, self.flow.names, self.flow.threshold):
+                said = stop_said(heard, self.flow.names, self.flow.threshold)
+                self._trace('stop' if said else 'stop_only_ignored', t0, why)
+                if said:
                     self._stop_now(heard)
                     return
                 continue
@@ -1002,11 +1011,14 @@ class Runner:
             # 이 말을 듣는 동안의 세대 (받아쓰기 전). execute 에서 다르면 정지 말고는 버린다.
             kind, audio = self._unlocked(self.flow.step, utterance)
             self.wake_ms = round((self.now() - t0) * 1000)  # 로봇 안 받아쓰기 시간 (기록용)
+            if kind != 'wake':
+                self._trace(kind, t0, ())
             if kind == 'wake':
                 log.warning('voice wake heard (%d ms)', self.wake_ms)  # 실기 확인용 한 줄 (말 글은 남기지 않음 · mai 22:36)
                 self.log.append(('wake', self.flow.last))
                 # 깨운 창은 「네」 가 끝난 때부터 연다 (팀장 19:3x). 그 전에 끝나는 말은 「네」 를 내는 동안이라 정지만 본다.
                 self.flow.until = float('inf')
+                self._trace(kind, t0, ())
                 if not self._play(self.replies.pcm('wake', chime=True), done=self._wake_done):
                     self.flow.until = self.now() + self.flow.listen_s  # 낼 소리가 없음: 지금부터
                 return  # 대답 동안 들어온 나머지는 버림
@@ -1025,6 +1037,22 @@ class Runner:
         with self.lock:
             if self.flow.until is not None:
                 self.flow.until = self.now() + self.flow.listen_s if ok else None
+            log.warning('voice wake ack played=%s window=%s', ok, self._window())
+
+    def _window(self):
+        until = self.flow.until
+        return 'closed' if until is None else 'ack' if until == float('inf') else f'{max(0., until - self.now()):.1f}s'
+
+    def _trace(self, kind, t0, why):
+        """말 하나마다 한 줄 (말 글은 남기지 않음 · mai 22:36): 받아쓰기 시간 · 쌓인 마이크 소리 · 정지만 까닭 · 깨운 창.
+        Go2 X 12/03 21:19 팀장: 깨움 대답이 3 초 · 5~7 초 · 무반응으로 섞이는데 기록에 깨움 줄만 있어 까닭을 잴 수 없었다."""
+        backlog = getattr(self.io, 'backlog_s', None)
+        try:
+            lag = f'{backlog():.1f}' if callable(backlog) else '-'
+        except Exception:
+            lag = '-'
+        log.warning('voice utterance kind=%s stt_ms=%d backlog_s=%s stop_only=%s window=%s',
+                    kind, round((self.now() - t0) * 1000), lag, ','.join(why) or '-', self._window())
 
     def _stop_now(self, heard):
         outcome = self._on_loop(self.actor.execute({'transcript': heard, 'command': 'stop'}))  # 정지가 먼저, 소리는 그 뒤
@@ -1193,10 +1221,12 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None):
             local = Local(env.get('FOOTHOLD_VOICE_WAKE_MODEL', '/home/jay/data/models/faster-whisper-small'), names,
                           threads=int(env.get('FOOTHOLD_VOICE_THREADS', '2')),
                           decide_frames=env.get('FOOTHOLD_VOICE_DECIDE_FRAMES', DECIDE_FRAMES))
-            # 받아쓰기는 따로 실: Jetson CPU 지도 (JETSON-CPU-MAP-1130) 의 빈 코어 5 (D435i 노드 약 2.5 %) · nice 0.
-            # 0-1 (에이전트 · 실행기 DDS · 정지 길) · 4 (실행기 제어) · 7 (실행기 감지 · depth) 는 피한다. 빈 값이면 묶지 않음.
-            # 마이크 실 (FOOTHOLD_VOICE_CPUS · NICE, 말 자르기만) 은 그대로.
-            local.thread = SttThread(env.get('FOOTHOLD_VOICE_STT_CPUS', '5'), env.get('FOOTHOLD_VOICE_STT_NICE', '0'))
+            # 받아쓰기는 따로 실 · 기본 nice 0 (STT_NICE: +5 는 깨움 대답을 늦춰 되돌림, 환경 변수로 조절)
+            # · 코어는 foothold_agent/cores.py 표의 STT (에이전트 I/O 0-1). 4-7 은 실시간
+            # 제어 · 감지 (C++ 감지 5-7 · 깊이 다리 6 · D435i 5), 2-3 은 Point-LIO 자리라 피한다 (Codex 12/03 22:07 반려).
+            # 빈 값이면 묶지 않음. 마이크 실 (FOOTHOLD_VOICE_CPUS) 은 그대로.
+            local.thread = SttThread(env.get('FOOTHOLD_VOICE_STT_CPUS', cores.cpu_list(cores.STT)),
+                                     env.get('FOOTHOLD_VOICE_STT_NICE', STT_NICE))
         except (ImportError, FileNotFoundError):
             if mode == 'local':
                 raise

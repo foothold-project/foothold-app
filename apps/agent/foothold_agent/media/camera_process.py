@@ -8,9 +8,10 @@ import subprocess
 import sys
 import threading
 
+from ..cores import CAMERA as CAMERA_CPUS  # Control uses 0–1, and the MAXN executor uses 4–7 (cores.py table).
+
 LOG = logging.getLogger(__name__)
 MAX_BOOTSTRAP = 4096
-CAMERA_CPUS = frozenset({2, 3})  # Control uses 0–1, and the MAXN executor uses 4–7.
 
 
 def cpu_list(count):
