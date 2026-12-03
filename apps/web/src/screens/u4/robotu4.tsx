@@ -700,7 +700,8 @@ export const VIEWS: [View, string][] = [['rgb', '카메라'], ['lidar', '라이�
 export const VIEW_KEY: Record<string, View> = { Digit1: 'rgb', Digit2: 'lidar', Digit3: 'depth', Digit4: 'map' };
 /** 단축키 글(팀장 05:24 D10): [키, 뜻]. 키 글자는 빈칸으로 나눠 한 칸씩 kbd, 「1~4」 는 1 ~ 4, 화살표 넷은 한 글자씩. 확대 조종도 같은 틀 */
 /** 로봇 탭 · 조종 전체 화면 같은 글(팀장 글 「방향키 이동 · A D 돌기 · Space 정지 · 1~4 화면 · Shift 1~4 모드」 · GUARD 208d5a68 5 · W95). 방향키는 낱말 한 칸이라 한 줄에 듦 */
-export const KEY_HINT: [string, string][] = [['방향키', '이동'], ['A D', '돌기'], ['Space', '정지'], ['1~4', '작은 칸'], ['Shift 1~4', '모드']];
+export const KEY_HINT: [string, string][] = [['위 아래 좌 우', '이동'],   // 팀장 11/29 05:24 L2374 「위,아래,좌,우 이동 AD 돌기 …」 그대로(FIX-LIST 다듬기 11 · R41 · 「방향키」 로 줄였던 것)
+  ['A D', '돌기'], ['Space', '정지'], ['1~4', '작은 칸'], ['Shift 1~4', '모드']];
 export const KEY_HINT_ZOOM: [string, string][] = KEY_HINT;
 /** 임무 전(지도 보기 없음 · W48): 단추 넷은 늘 그 자리 · 4 지도는 회색 잠금이라 키 줄도 같은 「1~4」(W114 · 팀장 23:05 「그냥 단추도 다 똑같이 해 놔. gray 로 잠그면 되잖아」) */
 export const KEY_HINT_NOMAP: [string, string][] = KEY_HINT;
@@ -2088,14 +2089,14 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       {zoom && <div className="g dk zback" role="button" tabIndex={0} data-u4-zback onClick={() => flip(false)} onKeyDown={(e) => { if (e.key === 'Enter') flip(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg>돌아가기<small>Esc</small></div>}
       {aligning ? <AlignPane robot={r.id} loc={online ? s?.location : null} may={mayAlign} moving={moving} cancel={c.cancel} close={() => setAligning(false)} done={(m) => { setAligning(false); say(m); }} />
         : vw === 'map' ? map : !mainCamera && <div className="mapv" data-u4-big={vw}>{vw === 'lidar' ? <Lidar feed={lidarFeed} sim={!!r.sim} go2={shown} same goal={lidarPick} /> : vw === 'rgb' ? <RearCam r={r} b={b} site={demoSite} cyber={sim} down={down} walk={moving} pick={goalPick} /> : <Feed fs={fs} ch={vw} big can={can} sim={!!r.sim} see={see} simF={simDepth} />}
-          {vw !== 'rgb' && vw !== 'lidar' && <SrcTag v={vw} />}</div>}   {/* 라이다 큰 칸 위 가운데는 앞 / 뒤 단추(카메라 3D 와 같은 자리 · 보기 이름은 켜진 탭이 보임) */}
+          {vw !== 'rgb' && <SrcTag v={vw} />}</div>}   {/* 큰 칸 위 가운데 이름 섬 「● 라이다」 · 「● 깊이」(팀장 12/03 14:34 「앞 카메라 섬 정보가 '점 라이다' 로」 · FIX-LIST 다듬기 13 · RB56). 라이다는 앞 / 뒤 단추와 나란히 */}
       {(mainCamera || insetCamera) && <div className={insetCamera ? 'small' : 'mapv'} data-u4-big={mainCamera ? 'rgb' : undefined}
         data-swap={insetCamera ? '1' : undefined} data-cam-inset={insetCamera || undefined} data-u4-sub-view={insetCamera ? 'rgb' : undefined}
         role={insetCamera ? 'button' : undefined} tabIndex={insetCamera ? 0 : undefined}
         onClick={insetCamera ? swapSub : undefined} onKeyDown={insetCamera ? (e) => { if (e.key === 'Enter') swapSub(); } : undefined}>
         {front}
         {canStream && cameraLive && <span className="g dk tag simtag" data-u4-simtag data-u4-camtag>앞 카메라</span>}
-        {insetCamera && <span className="cl">앞 카메라</span>}
+        {insetCamera && <span className="cl" data-u4-srctag="rgb">앞 카메라</span>}{/* 작은 칸 이름표도 「● 앞 카메라」(라이다 · 깊이 작은 칸과 같은 꼴 · RB56) */}
       </div>}
       {/* 신호 약함(12/03 팀장 04:20): 새 위치가 WEAK_MS 넘게 안 오거나 서버가 묵은 위치(stale_ms)를 줄 때. 장면 · 지도는 그대로, 로봇은 마지막 자리 */}
       {b.loc && (staleMs(b.loc) > 0 || (trackOf(r.id).age() ?? 0) > WEAK_MS) && <span className="g dk tag weaksig" data-u4-weak role="status">신호 약함</span>}

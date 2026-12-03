@@ -229,9 +229,9 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(text($('.views .small .cl'))).toBe('라이다');   // 실기 · 임무 없음 = 작은 칸 라이다(팀장 23:07 · 임무 중 · 시뮬은 지도)
     expect($('.views .small [data-lidar-map]')).not.toBeNull();
     expect(text($('.views .vstop'))).toBe('정지Space');
-    expect($('.ctl .keys')!.textContent).toBe('방향키이동AD돌기Space정지1~4작은 칸Shift1~4모드');   // W95 GUARD 5 「방향키」   // 임무 전도 1~4(4 지도 잠금 · W114 팀장 23:05)   // 한 줄에 맞게 짧은 말 · 긴 뜻은 title(조정 20:07)
+    expect($('.ctl .keys')!.textContent).toBe('위아래좌우이동AD돌기Space정지1~4작은 칸Shift1~4모드');   // W95 GUARD 5 「방향키」   // 임무 전도 1~4(4 지도 잠금 · W114 팀장 23:05)   // 한 줄에 맞게 짧은 말 · 긴 뜻은 title(조정 20:07)
     expect($$('.ctl .keys .khint > span').map((x) => x.title)).toEqual(['↑ 앞 · ↓ 뒤 · ← → 옆걸음 · 앞과 A 또는 D 를 같이 누르면 앞으로 가며 돕니다', '제자리 돌기', '정지', '작은 칸 바꾸기 · 1 카메라 · 2 라이다 · 3 깊이 · 4 지도 · 작은 칸을 누르면 큰 칸과 맞바꿈', 'Shift + 1 ~ 4 걷기 모드']);   // 짧은 글(팀장 05:24 D10) · 긴 뜻은 title
-    expect($$('.ctl .keys kbd').map(text)).toEqual(['방향키', 'A', 'D', 'Space', '1', '4', 'Shift', '1', '4']);   // 임무 전도 같은 줄(W114)
+    expect($$('.ctl .keys kbd').map(text)).toEqual(['위', '아래', '좌', '우', 'A', 'D', 'Space', '1', '4', 'Shift', '1', '4']);   // 임무 전도 같은 줄(W114)
     expect($$('.deck .stick').length).toBe(2);
     expect($$('.deck .act > div').map((d) => d.childNodes[1].textContent)).toEqual(['앉기', '일어서기', '엎드리기', '기지개', '악수', '하트', '인사']);
     expect($$('.deck .act > div em').map(text)).toEqual(['R1+B', 'L2+A', 'L2+A', 'R2+A', 'R2+B', 'R2+Y', 'L1+A']);   // 팀장 12/02 15:20 일어서기 = L2+A (옛 W181: 일어서기 키는 키 표 정본(agent actions.py LOWLEVEL)에 없어 글 없음(옛 엎드리기와 같은 L2+A) · 인사 = L1+A(순정 · 저수준 막음 없음 · 팀장 12/01 00:09)
@@ -1238,7 +1238,7 @@ describe('메인 칸 더블클릭 = 무대 안 확대(시안 밖 · 새로 그�
     expect($('[data-u4-zback]')!.textContent).toContain('돌아가기');
     expect($('.right .vstop[data-sd-stop="u4"]')).not.toBeNull();
     expect($$('.right [data-u4-stick]').length).toBe(2);
-    expect(text($('.right .keys'))).toBe('방향키이동AD돌기Space정지1~4작은 칸Shift1~4모드');   // 확대도 같은 글(W95 GUARD 5)
+    expect(text($('.right .keys'))).toBe('위아래좌우이동AD돌기Space정지1~4작은 칸Shift1~4모드');   // 확대도 같은 글(W95 GUARD 5)
     key('keydown', 'Digit2'); key('keyup', 'Digit2'); expect($('.vsel [data-view].on')!.getAttribute('data-view')).toBe('lidar'); expect($('[data-u4-big="rgb"]')).not.toBeNull();   // 확대도 같은 규칙
     key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0'); key('keyup', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('0,0,0');
     key('keydown', 'Escape'); expect(on()).toBe(false);
@@ -1529,8 +1529,8 @@ describe('확대 조종 배치(폰과 같은 자리)', () => {
     expect(text($('.right .keys'))).toContain('Space정지');
     dbl($('.right .views')!);
     const k = $('.right .keys')!;
-    expect(text(k)).toBe('방향키이동AD돌기Space정지1~4작은 칸Shift1~4모드');   // W95 GUARD 5: 평소 · 큰 보기 같은 글
-    expect(k.querySelector('kbd')!.textContent).toBe('방향키');
+    expect(text(k)).toBe('위아래좌우이동AD돌기Space정지1~4작은 칸Shift1~4모드');   // W95 GUARD 5: 평소 · 큰 보기 같은 글
+    expect(k.querySelector('kbd')!.textContent).toBe('위');
     expect(flat).toContain('.u4 .right[data-u4-zoom] .ctl{position:fixed;left:16px;right:16px;top:140px;bottom:auto;justify-content:center;pointer-events:none}');   // 11/30 01:06 배열: 위 줄(돌아가기 · 보기) 아래 · transform 없음(말하기 fixed 기준이 바뀌지 않게)
   });
   it('자리: 손잡이 아래 양끝(오른쪽은 정지 왼쪽) · 정지 오른쪽 아래 · 말하기는 정지 바로 위 · 판 바탕 없음 · 임무 카드 자리 그대로 · 돌아가기 오른쪽 여백', () => {
@@ -1756,7 +1756,7 @@ describe('W48 임무 전 = 지도 보기 없음(PC 로봇 탭)', () => {
       key('keydown', 'Digit1'); key('keyup', 'Digit1'); expect(big()).toBe('rgb');
       expect(sub()).not.toBe('map');
       expect(text($('.ctl .keys'))).toContain('1~4작은 칸');
-      expect($('.ctl .keys')!.getAttribute('title')).toBe('방향키 이동 · A D 돌기 · Space 정지 · 1~4 작은 칸 · Shift 1~4 모드');
+      expect($('.ctl .keys')!.getAttribute('title')).toBe('위 아래 좌 우 이동 · A D 돌기 · Space 정지 · 1~4 작은 칸 · Shift 1~4 모드');
       expect($('.ctl .keys [title="작은 칸 바꾸기 · 1 카메라 · 2 라이다 · 3 깊이 · 4 지도 · 작은 칸을 누르면 큰 칸과 맞바꿈"]')).not.toBeNull();
     });
     it(`${name} · 임무 중: 지금 그대로(지도 단추 · 작은 칸 지도 · 2 키)`, async () => {

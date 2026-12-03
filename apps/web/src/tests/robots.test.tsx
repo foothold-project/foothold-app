@@ -750,6 +750,13 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       expect($('[data-charge-map]')).not.toBeNull(); expect($('[data-charge-mark]')).toBeNull();
       expect(hint()!.textContent).toBe(CHARGE_OLD);
     });
+    it('다듬기 15 (R131): 나무에 없는 층이면 층 id 를 보이지 않고 「지운 층」', async () => {
+      serve(signedIn(LEE, [RAP({ floor_id: 'f-gone-7b3e', map_version_id: 'v9', x: 1.5, y: 0, yaw: 0 })], MAPS));
+      await open('#/fleet'); await settings(); await flush();
+      const now = $('[data-charge-now]')!;
+      expect(now.textContent).toBe('지운 층방향 0° · 지도 모름');
+      expect(`${now.textContent} ${now.getAttribute('title')}`).not.toContain('f-gone-7b3e');
+    });
     it('정해진 자리는 층 · x · y · 방향 한 줄 · 「지우기」 = PATCH null', async () => {
       serve(signedIn(LEE, [RAP({ floor_id: 'f1', map_version_id: 'v1', x: 1.5, y: 0, yaw: Math.PI / 2 })], { ...MAPS, 'PATCH /robots/r-a': { status: 200, body: RAP(null) } }));
       await open('#/fleet'); await settings();

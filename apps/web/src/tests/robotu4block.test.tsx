@@ -123,7 +123,7 @@ describe('키 안내 보이기(팀장 01:06)', () => {
   const hidden = () => $('[data-u4-keys]')!.hasAttribute('data-u4-keys-hide');
   const key = (k: string) => act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })); });
   it('이동 안내에 W S 글쇠 없음(↑ ↓ ← → 만) · 큰 보기 안내도', () => {
-    expect(KEY_HINT[0]).toEqual(['방향키', '이동']); expect(KEY_HINT_ZOOM[0]).toEqual(['방향키', '이동']);   // W95 GUARD 5: 두 곳 같은 글
+    expect(KEY_HINT[0]).toEqual(['위 아래 좌 우', '이동']); expect(KEY_HINT_ZOOM[0]).toEqual(['위 아래 좌 우', '이동']);   // W95 GUARD 5: 두 곳 같은 글
     mount(); serve('r7');
     expect([...$('[data-u4-keys]')!.querySelectorAll('kbd')].map((k) => k.textContent)).not.toEqual(expect.arrayContaining(['W']));
     expect([...$('[data-u4-keys]')!.querySelectorAll('kbd')].map((k) => k.textContent)).not.toEqual(expect.arrayContaining(['S']));
