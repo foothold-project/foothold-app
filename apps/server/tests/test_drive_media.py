@@ -86,6 +86,36 @@ def test_media_uplink_binary_and_numeric_rejection_reasons(trial, seeded):
         assert relay.media_results['stale'] == 1 and relay.media_results['replay'] == 1
 
 
+def test_media_uplink_returns_acceptance_stamp_only_when_asked(trial, seeded):
+    # The agent times a channel's next frame from the stamp the period counts from (Codex r4: from the ack it
+    # cannot, a 31/5 ms split of a steady 36 ms trip gave a 429). Agents that do not ask keep the bare code.
+    import json
+
+    rid = seeded['robots']['mine']
+    headers = {'Authorization': 'Bearer fake-test-' + str(rid)}
+    relay = trial.app.state.realtime.drive_media
+
+    def send(socket, packet):
+        packet = dict(packet)
+        jpg = base64.b64decode(packet.pop('jpeg'))
+        header = json.dumps(packet).encode()
+        raw = struct.pack('!II', len(header) + len(jpg), len(header)) + header + jpg
+        for index in range(0, len(raw), 4096):
+            socket.send_bytes(raw[index:index+4096])
+        return socket.receive_text()
+
+    path = '/api/v1/agent/media-ws'
+    with trial.websocket_connect(path, headers={**headers, 'X-FH-Media-Ack': 'accepted-at'}) as socket:
+        before = time.monotonic()
+        code, stamp, sent = send(socket, frame(rid, 'rgb', 1)).split(' ')
+        assert code == '202' and before <= float(stamp) <= float(sent) <= time.monotonic()
+        assert float(stamp) == pytest.approx(relay.publishers[str(rid), 'rgb'][2], abs=1e-6)
+        assert send(socket, frame(rid, 'rgb', 2)) == '429'   # a rejection carries no stamp
+    time.sleep(.06)
+    with trial.websocket_connect(path, headers=headers) as socket:
+        assert send(socket, frame(rid, 'rgb', 3)) == '202'
+
+
 def test_media_uplink_limits_duplicate_senders_and_discards_partial_frames(trial, seeded):
     rid = seeded['robots']['mine']
     headers = {'Authorization': 'Bearer fake-test-' + str(rid)}
