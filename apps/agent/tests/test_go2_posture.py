@@ -246,15 +246,18 @@ def test_duplicate_is_rejected_and_stop_cancels_remaining_stages_only_stopmove()
     assert sink.posture_result['code'] == 'BUSY'
     frame('stop', stop_ref=20)
     sink.check_watchdog()
-    assert emergency.calls == [('StopMove', ())]
-    measured(0); sink.drain()
+    # 받아들인 StandUp 뒤라도 엎드린 채 가만한 표본에는 StopMove 를 내지 않는다 (Codex 12/04 7 차 3).
+    # 몸이 일어서기 시작한 표본이 오면 빚진 정지가 나간다.
+    assert emergency.calls == []
+    measured(1, body_height=.20); sink.check_watchdog(); sink.drain()
+    assert ('StopMove', ()) in emergency.calls
     assert sink.posture_result['code'] == 'STOPPED'
     assert ('BalanceStand', ()) not in normal.calls
     assert not any(name == 'Damp' for name, _ in normal.calls+emergency.calls)
 
 
 def test_stop_during_blocked_posture_rpc_uses_independent_stopmove_lane():
-    _, sink, normal, emergency, _, _, _, frame = rig()
+    _, sink, normal, emergency, _, _, measured, frame = rig()
     entered, release = threading.Event(), threading.Event()
     def stand_up():
         normal.calls.append(('StandUp', ()))
@@ -271,11 +274,13 @@ def test_stop_during_blocked_posture_rpc_uses_independent_stopmove_lane():
         frame('stop', stop_ref=20)
         sink.check_watchdog()
         assert time.monotonic()-before < .1
-        assert emergency.calls == [('StopMove', ())]
+        assert emergency.calls == []   # 엎드린 채 가만한 표본: StandUp 이 SDK 안에 있어도 StopMove 없음 (7 차 3)
         assert sink.posture_result['code'] == 'STOPPED'
     finally:
         release.set(); worker.join(1)
     assert not worker.is_alive() and ('BalanceStand', ()) not in normal.calls
+    measured(1, body_height=.20); sink.check_watchdog(); sink.drain()
+    assert ('StopMove', ()) in emergency.calls   # 일어서는 표본에서 빚진 정지
 
 
 def test_watchdog_cancels_posture_without_releasing_joint_forces():
@@ -372,9 +377,9 @@ def test_lying_approval_keeps_live_workers_transport_camera_and_mapping(motion_s
     asyncio.run(scenario())
 
 
-def test_lease_change_waits_for_posture_rpc_and_never_stops_lying_body_first():
-    # Codex 12/04 6 차: 대조를 지난 자세 SDK 호출 중 회수는 호출이 돌아올 때까지 기다린다. 그 사이 엎드린 몸에
-    # StopMove 를 내지 않고, 돌아온 뒤 (StandUp 이 실제로 나감) 에만 정지가 나간다.
+def test_lease_change_during_posture_rpc_never_waits_and_never_stops_lying_body():
+    # Codex 12/04 7 차 1 · 3: 자세 SDK 호출 중 회수 · 인수는 수신 실을 막지 않는다. 엎드린 채 가만한 표본에는 StopMove
+    # 를 내지 않고, 받아들인 StandUp 뒤 몸이 일어서기 시작하면 빚진 정지가 나간다.
     _, sink, normal, emergency, session, _, measured, frame = rig(0)
     measured(0, body_height=.07)
     calls, entered, release = [], threading.Event(), threading.Event()
@@ -384,18 +389,26 @@ def test_lease_change_waits_for_posture_rpc_and_never_stops_lying_body_first():
         assert release.wait(2)
         return stand()
     normal.StandUp = stand_up
-    emergency_stop = emergency.StopMove
+    emergency_stop, normal_stop = emergency.StopMove, normal.StopMove
     emergency.StopMove = lambda: (calls.append('StopMove'), emergency_stop())[1]
+    normal.StopMove = lambda: (calls.append('StopMove'), normal_stop())[1]
     request(frame)
     worker = threading.Thread(target=sink.drain); worker.start()
-    assert entered.wait(2)
-    changer = threading.Thread(target=frame, args=('lease',), kwargs=dict(lease_id='new-lease', holder_type='USER'))
-    changer.start(); changer.join(.15)
-    assert changer.is_alive() and session.lease_id != 'new-lease' and calls == ['StandUp']
-    release.set(); worker.join(2); changer.join(2)
-    assert session.lease_id == 'new-lease' and sink.posture_result['code'] == 'LEASE_CHANGED'
+    try:
+        assert entered.wait(2)
+        before = time.monotonic()
+        frame('lease', lease_id=None)
+        frame('stop', cause='lease_transfer')
+        frame('lease', lease_id='new-lease', holder_type='USER')
+        assert time.monotonic()-before < .1 and session.lease_id == 'new-lease'
+        assert sink.posture_result['code'] == 'LEASE_CHANGED'
+        sink.check_watchdog()
+    finally:
+        release.set(); worker.join(2)
     for _ in range(3):
         measured(0, body_height=.07); sink.check_watchdog(); sink.drain()
+    assert calls == ['StandUp']
+    measured(1, body_height=.20); sink.check_watchdog(); sink.drain()
     assert calls[0] == 'StandUp' and 'StopMove' in calls[1:]
 
 

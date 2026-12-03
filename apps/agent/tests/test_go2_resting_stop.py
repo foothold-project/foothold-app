@@ -64,7 +64,7 @@ def test_motion_after_quiet_stop_immediately_wakes_both_lanes(mode, height, expe
     assert normal.calls == expected
 
 
-def test_lowstate_gap_at_standup_return_requires_new_sport_before_skipping_stop():
+def test_lowstate_gap_at_standup_return_skips_stop_while_lying_and_stops_on_rise():
     clock, sink, normal, emergency, session, _, _, frame = rig(5)
     feedback = session.feedback
 
@@ -84,15 +84,24 @@ def test_lowstate_gap_at_standup_return_requires_new_sport_before_skipping_stop(
     frame('stop', cause='user_stop')
     sink.check_watchdog()
     sink.drain()
-    assert emergency.calls == [('StopMove', ())]
-    assert normal.calls == [('StandUp', ()), ('StopMove', ())]
+    # 엎드린 채 가만한 표본에는 (호출 중에 잡힌 낡은 표본이라도) StopMove 를 내지 않는다 (Codex 12/04 7 차 3).
+    assert emergency.calls == []
+    assert normal.calls == [('StandUp', ())]
 
     feedback.sportmodestate(sport(4, mode=5, body_height=.10))
     frame('stop', cause='user_stop')
     sink.check_watchdog()
     sink.drain()
-    assert emergency.calls == [('StopMove', ())]
-    assert normal.calls == [('StandUp', ()), ('StopMove', ())]
+    assert emergency.calls == []
+    assert normal.calls == [('StandUp', ())]
+
+    # 받아들인 StandUp 뒤 몸이 일어서기 시작한 표본: 빚진 정지가 두 길 모두로 나간다.
+    feedback.lowstate(low(5))
+    feedback.sportmodestate(sport(5, mode=1, body_height=.20))
+    sink.check_watchdog()
+    sink.drain()
+    assert ('StopMove', ()) in emergency.calls
+    assert ('StopMove', ()) in normal.calls
 
 
 @pytest.mark.parametrize('roll,progress', [(1.4, 0.), (0., .5)])
