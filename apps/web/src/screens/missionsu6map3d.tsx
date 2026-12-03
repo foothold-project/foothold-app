@@ -214,14 +214,16 @@ export async function colorModel(vid: string, signal: AbortSignal): Promise<THRE
 /** 3D 따라가기 지점 시점(팀장 12/03 22:30 · 시안 mission_map_sian_v3* 처럼 3D 공간 안에서): 다가오는 방향 뒤 back m · 바닥 위 up m 에서 그 지점(aim m 높이)을 봄 */
 /** 반려 23:13: 땅 높이(2.2 m)는 벽 · 탱크를 정면으로 봐서, 지점과 다음 동선이 함께 보이게 다가오는 쪽 뒤 back m · 위 up m(약 40° 내려봄 · 칸 가로 약 50 m: 지점과 둘레 · 다음 동선이 한 장에) ·
  *  바라볼 점은 지점에서 다음 지점 쪽으로 lead(길이의 35 %, 최대 m) 옮긴 자리 */
-export const STOP_CAM = { back: 30, up: 25, aim: 1, lead: 0.35, leadMax: 9, lift: 0.45, flyMin: 1.6, flyMax: 3.4, flyPerM: 1 / 120 };
+export const STOP_CAM = { minUp: 40, el: Math.PI / 4, span: 1.2, aim: 1, lift: 0.45, flyMin: 1.6, flyMax: 3.4, flyPerM: 1 / 120 };
+/** 조정 23:33 단순 규칙: 바라볼 점 = 지점과 다음 지점 가운데 · 45° 내려봄 · 높이 40 m 이상 · 거리는 두 지점이 화면 안에 함께(두 지점 사이 × 1.2 가 칸 세로에 들어오게 · 렌즈 40°) */
 export function stopTarget(p: { x: number; y: number }, next: { x: number; y: number } | undefined, z: number) {
-  const dx = next ? next.x - p.x : 0, dy = next ? next.y - p.y : 0, len = Math.hypot(dx, dy), k = len > 1e-6 ? Math.min(STOP_CAM.leadMax, len * STOP_CAM.lead) / len : 0;
-  return new THREE.Vector3(p.x + dx * k, p.y + dy * k, z + STOP_CAM.aim);
+  return new THREE.Vector3(next ? (p.x + next.x) / 2 : p.x, next ? (p.y + next.y) / 2 : p.y, z + STOP_CAM.aim);
 }
-export function stopShot(p: { x: number; y: number }, yaw: number, z: number, next?: { x: number; y: number }, up = STOP_CAM.up, back = STOP_CAM.back): SiteShot {
-  const fx = Math.cos(yaw), fy = Math.sin(yaw), tgt = stopTarget(p, next, z);
-  return shotOfZ(new THREE.Vector3(tgt.x - fx * back, tgt.y - fy * back, z + up), tgt);
+export function stopShot(p: { x: number; y: number }, yaw: number, z: number, next?: { x: number; y: number }, upK = 1): SiteShot {
+  const tgt = stopTarget(p, next, z), len = next ? Math.hypot(next.x - p.x, next.y - p.y) : 0;
+  const d = Math.max(STOP_CAM.minUp / Math.sin(STOP_CAM.el), (len * STOP_CAM.span) / (2 * Math.tan((20 * Math.PI) / 180))) * upK;
+  const h = d * Math.cos(STOP_CAM.el), fx = Math.cos(yaw), fy = Math.sin(yaw);
+  return shotOfZ(new THREE.Vector3(tgt.x - fx * h, tgt.y - fy * h, tgt.z + d * Math.sin(STOP_CAM.el)), tgt);
 }
 /** 비켜 서기 차례: 다가오는 방향에서 좌우로 돌림(rad) × 높이 배(1 → 1.6) · 모두 막히면 가장 높은 자리에서 막는 면 앞으로 당김 */
 export const STOP_TRY = { yaw: [0, 0.5, -0.5, 1, -1, 1.6, -1.6, Math.PI], up: [1, 1.5, 2.2], side: 5 };
@@ -507,8 +509,8 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
             const yaw = c3.heads?.[i] ?? (a ? Math.atan2(q.y - a.y, q.x - a.x) : b ? Math.atan2(b.y - q.y, b.x - q.x) : 0);
             const zq = at(q), tgt = stopTarget(q, b, zq);
             // 지점(바라볼 점) → 카메라 사이를 막는 면이 없는 첫 자리(다가오는 쪽 → 좌우로 돌림 → 높임). 다 막히면 가장 높은 자리에서 당김
-            for (const k of STOP_TRY.up) for (const dy of STOP_TRY.yaw) { const sh = stopShot(q, yaw + dy, zq, b, STOP_CAM.up * k); if (clear(sh, tgt)) return sh; }
-            return pullTo(stopShot(q, yaw, zq, b, STOP_CAM.up * 1.6), tgt); }
+            for (const k of STOP_TRY.up) for (const dy of STOP_TRY.yaw) { const sh = stopShot(q, yaw + dy, zq, b, k); if (clear(sh, tgt)) return sh; }
+            return stopShot(q, yaw, zq, b, 2.2); }
           return tiltShot(pts, z, aspect()) ?? topShot(fullC, fullW, z, aspect());
         };
         steer.current = (c3, jump) => {
