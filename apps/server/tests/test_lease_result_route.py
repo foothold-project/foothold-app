@@ -85,12 +85,15 @@ def test_timeout_cancel_and_failed_stop_carry_no_route(arb):
     a.request('r', other, approvers=[owner.connection], route='OWNER')
     assert results(a.cancel('r', other)) == [('c1', 'CANCELED', '-'), ('c2', 'CANCELED', '-')]
     clock.at += 31
-    # 허가 뒤 0 확인이 오지 않으면 CANCELED + STOP_CONFIRM_FAILED. 허가는 했지만 넘김이 끝나지 않았다.
+    # 허가 뒤 0 확인이 오지 않으면 CANCELED + STOP_CONFIRM_FAILED (잠기지 않은 로봇). 허가는 했지만 넘김이 끝나지 않았다.
+    latched = a.robot('r').latched
+    a.robot('r').latched = False
     a.request('r', other, approvers=[owner.connection], route='OWNER')
     a.respond('r', owner, a.robot('r').request.id, True)
     clock.at += 3
     effects = a.tick()
     assert results(effects) == [('c1', 'CANCELED', '-'), ('c2', 'CANCELED', '-')]
+    a.robot('r').latched = latched
     clock.at += 31
     # 총괄 회수가 걸린 요청을 거둔다: 회수는 답이 아니라 취소다.
     grant(a, owner, owner=True)
