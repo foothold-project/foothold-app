@@ -45,7 +45,7 @@ import { REPORT_STALE_MS, go2Pose, go2Temps, JOINTS, type Pose as Go2Pose } from
 import { FACE_LABEL, jointName } from '../../proto/u5';
 import { ACT_ALREADY_LYING, useActionSay } from '../actiontrial';
 import { ACT_WAIT, actionTimeoutText } from '../../actioncopy';
-import { LATCH_HEAD, LATCH_LINE, REMOTE_LINE, SELF_LOCK_LINE, latchGapLine, latchLine, latchWith, sentence } from '../../stopcopy';
+import { LATCH_HEAD, LATCH_LINE, LATCH_MOVING, REMOTE_LINE, SELF_LOCK_LINE, latchGapLine, latchLine, latchWith, sentence } from '../../stopcopy';
 import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, requestLine, stickTok, usePoseActs, useRestartAsk, RESTART_ASK } from '../../robotact';
 import { approvedMapPlaces, floorName, floorsOf, isVersion, shape, toPixel, useTree } from '../mapbase';
 import type { Ctx } from '../../screens';
@@ -1505,7 +1505,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   };
   // 잠금 섬 한 줄(W181): 관제 타일 · 폰 띠와 같은 함수(stopcopy latchLine) · 같은 서버 값(거절 까닭 unlock_refused · 자세). 옆에 「조종 시작」 단추(isleGo)가 있으면 「정지 잠금」 만(단추 말 되풀이 없음)
   //  옛 「미확인 · 로봇이 정지 확인을 못 해 …」 는 같은 때 관제 타일 「로봇 정지 확인」 과 반대 말이라 뺌(풀기를 보낸 뒤 시간 넘김 = 「풀리지 않음」)
-  const stopTag = !latched ? null : latchLine({ why: goQuiet ? '' : d.refused, phase: d.unlockState === 'unconfirmed' ? 'kept' : d.unlockState === 'wait' ? 'wait' : null, lying, btn: online && s?.latched === true && can });
+  // 팀장 12/03 22:19 「무조건 가져가게」: 내 조종 · 잠김 보고인데 정지 확인 전이고 빈칸 글도 없음(= 아직 움직이는 중 · 속도 · 출력 0 아님)이어도 잠금 줄 + 「조종 시작」. 까닭 없으면 기다림 한 줄(거절 글 아님)
+  const settling = locked && !held && !gapNow;
+  const stopTag = !(latched || settling) ? null : latchLine({ why: goQuiet ? '' : d.refused || (settling && !d.unlockState ? LATCH_MOVING : ''), phase: d.unlockState === 'unconfirmed' ? 'kept' : d.unlockState === 'wait' ? 'wait' : null, lying, btn: online && s?.latched === true && can });
   // 한 번 허용된 로봇이 끊김(keepDrive): 화면은 그대로 두고 조종 시작만 꺼 둔다(누른 것 버림 · 0 · 조종권 반납은 useServerDrive)
   // 옛 내 STOP 의 실패 · 접수 확인 못함 뒤(이 소켓에서 새 세대 잠금 = stop.latched) 관문 닫힘이면 지금 잠금 줄(「리모컨으로」)이 이김(Codex P2).
   // 그 밖의 빈칸(출력 · 속도 확인 못 함)은 실패 줄의 「현장 확인」 을 정지 확인까지 남기고 빈칸은 꼬리로(Codex 31e82e66 P2)

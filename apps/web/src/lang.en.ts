@@ -1565,7 +1565,7 @@ export const EN: Record<string, string> = {
   // 팀장 12/03 07:25 6 항: 정지 잠금 · 리모컨 알림 문장(stopcopy LATCH_LINE · latchWith · latchGapLine · REMOTE_LINE)
   '정지 잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.': 'Stop lock is on. Press Start driving to take control.', '정지 잠금 중입니다.': 'Stop lock is on.',
   '조종 시작을 눌러 조종을 시작해 주세요.': 'Press Start driving to take control.', '리모컨으로 조종 중입니다.': 'The remote controller is driving.',
-  '잠금을 푸는 중입니다. 로봇 확인을 기다리고 있습니다.': 'Releasing the lock. Waiting for the robot to confirm.', '잠금이 풀리지 않았습니다. 현장에서 로봇을 확인해 주세요.': 'The lock was not released. Check the robot on site.',
+  '잠금을 푸는 중입니다. 로봇 확인을 기다리고 있습니다.': 'Releasing the lock. Waiting for the robot to confirm.', '로봇이 멈추기를 기다리는 중입니다.': 'Waiting for the robot to come to a stop.', '잠금이 풀리지 않았습니다. 현장에서 로봇을 확인해 주세요.': 'The lock was not released. Check the robot on site.',
   '엎드린 뒤 다리 힘을 뺐습니다.': 'Lying down with legs limp.', '현장 폰에서 정지하고 잠금을 풀어 주세요.': 'Stop it and release the lock from the field phone.',
   '출력을 확인하지 못했습니다.': 'Output could not be confirmed.', '속도를 확인하지 못했습니다.': 'Speed could not be confirmed.', '정지 적용을 확인하지 못했습니다.': 'Stop application could not be confirmed.', '내 담당 로봇이라 조종 시작을 눌러 풀 수 있습니다': 'This is your robot. Press Start driving to release it',
   '다른 운영자가 조종 중입니다': 'Another operator is driving',
