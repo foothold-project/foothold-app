@@ -185,8 +185,15 @@ class Follower:
         return (vx * max(0., math.cos(error)), 0., wz)
 
 
+AME2_CARRIER = (.4, 0., 0.)  # AME-2 목표가 정책에 들어가는 동안 Core · 자식 관문을 지나는 0 아닌 값 (정책은 쓰지 않음)
+
+
 class LocalNav:
-    """Spins on the Hub loop (same thread as hub.tick). pose() -> (episode, x, y, yaw, received_monotonic) or None."""
+    """Spins on the Hub loop (same thread as hub.tick). pose() -> (episode, x, y, yaw, received_monotonic) or None.
+
+    ame2_goal = (is_ame2(), child_goal(point|None)) or None: 마지막 방향 맞추기를 AME-2 에서는 속도 대신 자식 'goal' 줄
+    (ame2WorldGoal, 제자리 + 목표 방향) 로 낸다. 속도 → AME-2 는 조이스틱 변환 (world.mjs makeAme2Command) 이라 방향을
+    적분해 ±60° 앞서 가서, 비례 회전과 만나면 목표를 지나쳐 흔들리다 YAW_TIMEOUT (격리 12/04 03:48 run 3b59cb09 지점 6)."""
 
     # Same bound as the sim state link (STATE_STALE): on a loaded host (load 40~46, demo 11/28)
     # poses arrived ~0.5 s late and the old 0.2 s bound failed runs as LOCALIZATION_LOST.
@@ -202,6 +209,9 @@ class LocalNav:
         self.yaw_aligning = False
         self.active = self.path = self.planning = None
         self.log = []  # (event, run_id, goal_id, detail) for validation tools
+        self.ame2_goal = None
+        self._goal_point = None
+        self._goal_sent = False
         from concurrent.futures import ThreadPoolExecutor
         self.planner = ThreadPoolExecutor(max_workers=1, thread_name_prefix='mujoco-route')
 
@@ -212,6 +222,23 @@ class LocalNav:
         return p
 
     def spin(self):
+        self._goal_point = None
+        try:
+            self._spin()
+        finally:
+            self._sync_goal()
+
+    def _sync_goal(self):
+        if self.ame2_goal is None:
+            return
+        if self._goal_point is not None:
+            self.ame2_goal[1](self._goal_point)
+            self._goal_sent = True
+        elif self._goal_sent:
+            self.ame2_goal[1](None)
+            self._goal_sent = False
+
+    def _spin(self):
         pose = self.fresh_pose()
         self.actions.health(pose is not None)
         item, cancel = self.actions.take()
@@ -279,6 +306,9 @@ class LocalNav:
                 velocity = self.follower.align(pose[3], self.target_yaw, self.yaw_tolerance_rad)
                 if velocity is not None and self.yaw_deadline is None:
                     self.yaw_deadline = self.now() + self.yaw_timeout_s
+                if velocity is not None and self.ame2_goal is not None and self.ame2_goal[0]():
+                    self._goal_point = (gx, gy, self.target_yaw)
+                    velocity = AME2_CARRIER
         if self.velocity_filter is not None:
             velocity = self.velocity_filter(self.active, velocity)
         if velocity is None:

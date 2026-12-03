@@ -368,6 +368,8 @@ async def run(settings, command, cfg=None):
         # Walking mode (A7): starts classic (FACTORY) like a booted Go2, or start (LOWLEVEL) when FH_SIM_POLICY_DIR
         # is a START policy folder; the child walks its START ONNX in every mode but ame2 (AME-2 ame2-m30001).
         driver.gait_handler = SimGait(initial=initial_gait(os.environ), child=bridge)
+        if hub is not None:  # 순찰 마지막 방향 맞추기: AME-2 는 자식 goal 줄로 (route.LocalNav.ame2_goal)
+            local.ame2_goal = (lambda: driver.gait_handler.current == 'ame2', bridge.goal)
         goal = (attach_goal(session, cfg, pose, bridge, driver.gait_handler, __import__('time').monotonic)
                 if hub is not None else None)
         driver.action_handler = SimActions(bridge.action, battery=bridge.battery_refusal)

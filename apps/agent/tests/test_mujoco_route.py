@@ -251,3 +251,42 @@ def test_arrival_rechecks_position_after_turn_drifts_beyond_reach(r):
     x, y, yaw = next(entry[3]['detail']['pose'] for entry in local.log if entry[0] == 'result')
     assert math.hypot(x - 1., y - 1.) <= local.follower.reach
     assert abs(math.remainder(yaw - math.pi / 2, math.tau)) <= local.yaw_tolerance_rad
+
+
+def test_ame2_arrival_heading_goes_to_child_goal_and_clears(r):
+    """AME-2: 마지막 방향 맞추기는 속도가 아니라 자식 goal 줄 (제자리 + 목표 방향) + 운반 값. 끝나면 goal 을 지운다
+    (격리 12/04 03:48: 속도 → 조이스틱 변환은 목표를 지나쳐 흔들리다 YAW_TIMEOUT)."""
+    from foothold_agent.mujoco_bridge.route import AME2_CARRIER
+    sim, local = rig(r, [(1., 1.)])
+    yaw = math.pi / 2
+    r.data['waypoints'][0]['yaw'] = yaw
+    sent = []
+    local.ame2_goal = (lambda: True, sent.append)
+    original_step = sim.step
+
+    def step():  # AME-2 정책 흉내: 살아 있는 goal 이 있으면 그 방향으로 돈다 (운반 값으로 앞으로 가지 않음)
+        if sent and sent[-1] is not None and r.hub.session.core.out != Z:
+            error = math.remainder(sent[-1][2] - sim.yaw, math.tau)
+            sim.yaw += max(-1., min(1., 2 * error)) * DT
+            sim.trace.append((r.clock(), sim.x, sim.y, r.hub.session.core.out))
+            return
+        original_step()
+
+    sim.step = step
+    start(r)
+    assert advance(r, sim, local, 8, until=lambda: r.runs.snapshot()['status'] == 'COMPLETED')
+    goals = [g for g in sent if g is not None]
+    assert goals and all(g == (1., 1., yaw) for g in goals)
+    assert sent[-1] is None
+    assert any(v == AME2_CARRIER for *_, v in sim.trace)
+    assert abs(math.remainder(sim.yaw - yaw, math.tau)) <= .15
+
+
+def test_start_arrival_heading_keeps_velocity_and_no_child_goal(r):
+    sim, local = rig(r, [(1., 1.)])
+    r.data['waypoints'][0]['yaw'] = math.pi / 2
+    sent = []
+    local.ame2_goal = (lambda: False, sent.append)
+    start(r)
+    assert advance(r, sim, local, 8, until=lambda: r.runs.snapshot()['status'] == 'COMPLETED')
+    assert sent == []

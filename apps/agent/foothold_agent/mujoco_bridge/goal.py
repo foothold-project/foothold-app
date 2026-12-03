@@ -18,12 +18,11 @@ import math
 from concurrent.futures import ThreadPoolExecutor
 
 from foothold_agent.safety.core import STATE_STALE
-from .route import GoalFollower, slew_command, POLICY_DT
+from .route import AME2_CARRIER, GoalFollower, slew_command, POLICY_DT
 
 FRONT_EVERY_S = .1          # 예전 앱: 10 Hz 라이다 한 바퀴를 앞 거리에 다시 씀
 REMAINING_EVERY_S = 1.
 POSTURE_WAIT_S = 15.
-AME2_CARRIER = (.4, 0., 0.)  # AME-2 목표가 정책에 들어가는 동안 Core · 자식 관문을 지나는 0 아닌 값 (정책은 쓰지 않음)
 GAIT_POLICY = {'classic': 'factory', 'sport': 'factory', 'start': 'start', 'ame2': 'ame2'}
 
 
