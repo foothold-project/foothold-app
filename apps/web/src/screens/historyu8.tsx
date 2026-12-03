@@ -343,7 +343,9 @@ export function HistoryU8(c: HistoryCtx) {
             {/* 시안 밖(u8_1 은 8 줄만 · 근거 없음 · 제안): 쪽 넘김 하나만 판 맨 아래에 고정(팀장 12/03 12:07 「아래 고정」 · 「더 보기」 와 둘이던 것을 하나로).
                 마지막 쪽에서 서버에 더 있으면 › 가 다음 묶음을 받아 그 쪽으로 넘긴다 */}
             {(pages > 1 || ev.next) && <div className="u8-more" data-pager><Turn at={pg} pages={pages} more={!!ev.next && !ev.busy && !ev.err}
-              go={(i) => (i < pg ? setPg(i) : forward())} /></div>}
+              go={(i) => (i < pg ? setPg(i) : forward())} />
+              {/* 쪽수는 받은 사건으로 나눈 것: 위 「사건 n 건」(원래 사건 기준 · 묶기 전)과 같은 기준으로 받은 수를 함께 (조정 12/03 19:10) */}
+              {ev.next && ev.total !== null && !f.clips && <span className="mu2" style={{ fontSize: '12.5px', fontWeight: '600', marginLeft: '12px' }} data-pager-scope>받은 사건 {ev.items.length} / {ev.total} 건 · › 로 더 받기</span>}</div>}
           </div>
           {rep && <ReportPanel runEv={runEv} robot={runEv ? n.robot(runEv) : ''} robotOf={(id) => c.robots.find((r) => r.id === id)?.name ?? '로봇'} cancel={c.cancel}
             exp={{ go: repCsv, busy: repBusy, note: repNote }} toMissions={() => c.go('missions')} want={want} />}
