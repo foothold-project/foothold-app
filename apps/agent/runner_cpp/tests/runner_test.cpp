@@ -769,6 +769,30 @@ int main() {
             else require(live.robot.recovery == 0 && live.robot.gaits == 0 &&
                              live.events.ordered({Event::gait_cancelled}), "app stop during handover must not stand up");
         }
+        // 팀장 15:29 실기: the agent's stop lock was already held while the person on the remote walked START
+        // and pressed Classic. That standing STOP must not withdraw the gait (it came back as Sport); a fresh
+        // STOP accepted during the handover still cancels it.
+        for (const bool fresh : {false, true}) {
+            Rig held(true);
+            held.enter();
+            held.wait(1500ms);
+            held.state.app_stop = true;
+            held.tick();
+            held.tick(classic);
+            require(held.runner.phase() == Phase::sitting, "remote handover under a held stop must start");
+            held.tick();
+            if (fresh) {
+                held.state.app_stop_pressed = true;
+                held.tick();
+                held.state.app_stop_pressed = false;
+            }
+            held.wait(6s);
+            require(held.robot.factory && held.runner.phase() == Phase::high, "held-stop handover must reach factory");
+            if (!fresh) require(held.robot.recovery == 1 && held.robot.gaits == 1,
+                                "a stop held before the press must not cancel the remote gait");
+            else require(held.robot.gaits == 0 && held.events.ordered({Event::gait_cancelled}),
+                         "a fresh stop during the handover still cancels");
+        }
         // The STOP arrives while RecoveryStand is already in flight: that call cannot be withdrawn,
         // but the gait select after it is cancelled.
         Rig live(true);

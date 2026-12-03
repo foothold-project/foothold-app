@@ -940,7 +940,11 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
     shutdown_ = shutdown_ || shutdown;
     // App STOP cancels a factory handover in progress (Codex pr550 H1): finish the sit and the return to
     // factory, but never stand up again for it. A fall recovery stand is not a handover and is kept.
-    if (state.app_stop && gait_ != Gait::none && !fall_recovery_) {
+    // A STOP held since before the press (the agent's standing stop lock while the person on the remote
+    // drives START) does not withdraw a remote gait change (팀장 15:29: Classic came back as Sport). A STOP
+    // accepted during the handover still does.
+    if (!state.app_stop) gait_under_stop_ = false;
+    if ((state.app_stop_pressed || (state.app_stop && !gait_under_stop_)) && gait_ != Gait::none && !fall_recovery_) {
         gait_ = Gait::none;
         observer_.event(now, Event::gait_cancelled);
     }
@@ -1207,6 +1211,7 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
             refusal_ = "not_stopped";
         } else if (handover_key) {
             gait_ = pressed(keys, left_button) ? Gait::free_walk : Gait::classic;
+            gait_under_stop_ = state.app_stop && !state.app_stop_pressed;
             // Every factory gait change START begins is reported with its target and who pressed it (app-lx
             // 11/30 23:56): the result follows as FACTORY_GAIT, FACTORY_GAIT_FAILED or GAIT_CANCELLED.
             const bool classic = gait_ == Gait::classic;

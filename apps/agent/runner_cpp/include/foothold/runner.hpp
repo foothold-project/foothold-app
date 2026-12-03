@@ -339,6 +339,9 @@ private:
     bool map_hold_ = false;
     Phase phase_ = Phase::high;
     Gait gait_ = Gait::none;
+    // The app STOP was already held when this handover began (팀장 15:29 실기): only a STOP that arrives
+    // after the press, or a fresh STOP accepted this tick, cancels it.
+    bool gait_under_stop_ = false;
     bool restand_ = false, fall_recovery_ = false, return_after_sit_ = false, blind_sit_ = false;
     // START begun by the app key: app STOP cancels its acquisition and stand-up (A7 Codex r3 P1).
     bool app_started_ = false;
