@@ -270,6 +270,7 @@
 .u9 .b5-app{display:flex;gap:22px;align-items:center;padding:18px 0;border-top:1px solid var(--line)}
 .u9 .b5-app .qr{flex:none;width:132px;height:132px;border-radius:12px;background:#fff;padding:10px}
 .u9 .b5-app .qr svg{width:112px;height:112px;display:block}
+.u9 .b5-app a.btns,.u9 .b5-app a.btnp{text-decoration:none}   /* 「APK 받기」 링크 단추가 밑줄로 그려짐(설치 파일이 있을 때만 a · FIX-LIST 납품 24) */
 .u9 .b5-app .t b{font-size:16.5px;display:flex;gap:10px;align-items:center}
 .u9 .b5-app .t small{display:block;font-size:13px;font-weight:600;color:var(--mu2);margin-top:6px;line-height:1.55}
 .u9 .b5-app .act{margin-left:auto;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
