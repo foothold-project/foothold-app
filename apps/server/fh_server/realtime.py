@@ -51,6 +51,8 @@ SCREEN = TypeAdapter(C.ScreenMessage)
 AGENT = TypeAdapter(C.AgentMessage)
 MAX_FRAME = 4096
 DB_RETRY_GRACE = 5.0
+MAP_AUTHORITY_TTL = 1.0
+NOT_READ = object()
 HELLO_TIMEOUT = 3.0
 CLEAN_CLOSE_CODES = frozenset({1000, 1001, 1012})  # normal · going away · server restart
 # A simulation body whose link dropped abnormally alerts only if it has not reconnected by then
@@ -3008,23 +3010,43 @@ class Realtime:
             batch.floor_authority = {}
             factory = [rid for rid, r in robots.items()
                        if r.simulation and r.sim_generation > 0 and r.sim_world_id == FACTORY_WORLD]
+            started = self.clock()
+            cached = getattr(self, 'map_authority_cache', None)
+            # Approved bindings and the yard pair are display-only pose authority (no command gate reads them).
+            # They took ~20 ORM reads per agent batch, ~10 batches/s, GIL-bound beside the event loop (py-spy
+            # 8830 12/03 15:10: about 15 % of all samples). Reused for at most MAP_AUTHORITY_TTL from the moment
+            # their read started, like drive_media AUTH_TTL; a changed approval shows within that bound.
+            fresh = cached is not None and started - cached[0] < MAP_AUTHORITY_TTL
             if factory:
-                pair = registered_yards(db, self.settings.org_id)
-                if pair is not None:
-                    field, grid = pair
-                    projection = ((str(grid.floor_id), str(grid.id)), (str(field.floor_id), str(field.id)))
+                if fresh and cached[1] is not NOT_READ:
+                    projection = cached[1]
+                else:
+                    pair = registered_yards(db, self.settings.org_id)
+                    projection = None
+                    if pair is not None:
+                        field, grid = pair
+                        projection = ((str(grid.floor_id), str(grid.id)), (str(field.floor_id), str(field.id)))
+                    cached = (cached[0] if fresh else started, projection, cached[2] if fresh else NOT_READ)
+                if projection is not None:
                     batch.yard_projection = dict.fromkeys(factory, projection)
             # A legacy sim peer without a manager generation has no floor
             # authority. Do not delay its one-query auth snapshot with map I/O.
             if any(r.simulation and r.sim_generation > 0 for r in robots.values()):
-                bindings = []
-                for world in ('v5_building', 'plant_a', 'warehouse'):
-                    try:
-                        bindings.extend(approved_bindings(db, self.settings.org_id, world))
-                    except (ValueError, KeyError, TypeError):
-                        pass
+                fresh = cached is not None and started - cached[0] < MAP_AUTHORITY_TTL
+                if fresh and cached[2] is not NOT_READ:
+                    bindings = cached[2]
+                else:
+                    bindings = []
+                    for world in ('v5_building', 'plant_a', 'warehouse'):
+                        try:
+                            bindings.extend(approved_bindings(db, self.settings.org_id, world))
+                        except (ValueError, KeyError, TypeError):
+                            pass
+                    cached = (cached[0] if fresh else started, cached[1] if fresh else NOT_READ, bindings)
                 batch.floor_authority = {rid: (r.sim_generation, bindings)
                     for rid, r in robots.items() if r.simulation and r.sim_generation > 0}
+            if cached is not None:
+                self.map_authority_cache = cached
             return batch
 
     async def agent_watch(self, rid, peer):
