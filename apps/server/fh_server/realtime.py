@@ -1228,6 +1228,19 @@ class Realtime:
                 and self.clock() - peer.auth_checked <= .5
                 and self.clock() - peer.last_rx < 3)
 
+    def field_auth_pending(self, rid):
+        """실기 현장 승인은 그대로인데 에이전트 인증 읽기만 0.5 초를 넘겨 늦다 (REAL_AUTH_STALE_S 안).
+
+        움직임 (cmd · 새 조종) 은 막고 (field_approved 거짓), 쥔 조종권 · 승인은 두고 다시 확인한다.
+        3 초를 넘으면 agent_watch 가 agent_policy_stale 로 뺏는다 (Go2 X 12/03 22:58 · 팀장 23:10).
+        """
+        peer = self.agents.get(rid)
+        return (self.field_approvals.get(rid) is not None and peer is not None
+                and not peer.simulation and not peer.closing and rid not in self.robot_changes
+                and self.settings.drive_enabled(UUID(rid))
+                and .5 < self.clock() - peer.auth_checked <= REAL_AUTH_STALE_S
+                and self.clock() - peer.last_rx < 3)
+
     async def reset_agent_field_approval(self, rid, token_hash, *, keep=False):
         from .pairing import revoke_on_agent_connect
         self.begin_robot_change(rid)
@@ -1344,7 +1357,7 @@ class Realtime:
             screen.delivery_epochs[rid] = screen.delivery_epochs.get(rid, 0) + 1
         return True
 
-    def cached_access(self, peer, robots, permission, *, safety=False, handover=False):
+    def cached_access(self, peer, robots, permission, *, safety=False, handover=False, keep_lease=False):
         policy = peer.policy
         if policy is None or policy.expires_at <= now() or peer.closing:
             raise self.api_error(401, 'AUTH_REQUIRED', '로그인이 필요합니다.')
@@ -1378,6 +1391,12 @@ class Realtime:
             agent = self.agents.get(rid)
             if (permission == 'O_OWN' and agent is not None and not agent.simulation
                     and not self.field_approved(rid)):
+                if self.field_auth_pending(rid):
+                    # 인증 읽기가 늦을 뿐: 화면 감시 (keep_lease) 는 조종권을 두고, 움직임 요청은 승인을 지우지 않고 거절한다
+                    if keep_lease:
+                        continue
+                    count_refusal(self, 'auth_pending')
+                    raise LeaseError('ROBOT_AUTH_PENDING', '로봇 인증 확인을 기다리고 있습니다.', 503)
                 # 링크가 조용하거나 인증이 늦을 뿐이면 (승인 · 담당 · 조종 켬은 그대로) 사람 조종권은 둔다:
                 # 링크 끊김은 사람 STOP 도 빼앗김도 아니다 (W6 S2-1, 12/01). 입력은 아래 거절로 막힌다.
                 link_only = (self.field_approvals.get(rid) is not None and rid not in self.robot_changes
@@ -1387,18 +1406,19 @@ class Realtime:
         return policy.settings
 
     def sim_stale_spare(self, peer):
-        """읽기가 늦을 뿐인 화면 스냅샷에서 조종권을 남길 시뮬 로봇 (팀장 11/28).
+        """읽기가 늦을 뿐인 화면 스냅샷에서 조종권을 남길 로봇 (팀장 11/28 · 12/03 23:10).
 
-        DB 가 시뮬로 확인한 에이전트, 스냅샷 나이 DB_RETRY_GRACE 미만, 담당 변경 · 삭제 표시 없음.
-        그동안 cmd 는 cached_access 의 POLICY_STALE 로 막히고 STOP 은 지나간다. 실기는 비지 않는다.
+        DB 가 시뮬로 확인한 에이전트는 스냅샷 나이 DB_RETRY_GRACE 미만, 실기는 REAL_AUTH_STALE_S 이하,
+        담당 변경 · 삭제 표시 없음. 그동안 cmd 는 cached_access 의 POLICY_STALE 로 막히고 STOP 은 지나간다.
         """
         policy = peer.policy
         if policy is None or self.clock() - policy.checked >= DB_RETRY_GRACE:
             return frozenset()
+        real_ok = self.clock() - policy.checked <= REAL_AUTH_STALE_S
         spare = set()
         for rid in self.arbiter.robots:
             agent = self.agents.get(rid)
-            if (agent is not None and agent.simulation and not agent.closing
+            if (agent is not None and (agent.simulation or real_ok) and not agent.closing
                     and rid not in self.robot_changes and rid not in self.deleted_robots
                     and policy.checked >= self.robot_changed_at.get((rid, peer.actor.user), float('-inf'))):
                 spare.add(rid)
@@ -3015,7 +3035,7 @@ class Realtime:
                                 or (r.transfer and r.transfer.actor == peer.actor)
                                 or (r.request and r.request.actor == peer.actor)):
                             try:
-                                self.cached_access(peer, [rid], 'O_OWN')
+                                self.cached_access(peer, [rid], 'O_OWN', keep_lease=True)
                             except self.api_error as exc:
                                 if exc.status == 401:
                                     raise
@@ -3024,9 +3044,10 @@ class Realtime:
                 except TRANSIENT_DB:
                     age = self.clock() - peer.policy.checked
                     if age > 0.5 and not peer.stale_revoked:
-                        # 실기는 여기서 뺏는다. 시뮬은 아래 DB_RETRY_GRACE 의 deny_screen 까지 둔다 (11/28).
-                        self.revoke_actor(peer.actor, cause="screen_policy_stale", spare=self.sim_stale_spare(peer))
-                        peer.stale_revoked = True
+                        # 실기는 REAL_AUTH_STALE_S 를 넘으면 여기서 뺏는다. 시뮬은 아래 DB_RETRY_GRACE 의 deny_screen 까지 둔다.
+                        spare = self.sim_stale_spare(peer)
+                        self.revoke_actor(peer.actor, cause="screen_policy_stale", spare=spare)
+                        peer.stale_revoked = not spare
                     if age >= DB_RETRY_GRACE:
                         await self.deny_screen(peer, 1013)
                         return
