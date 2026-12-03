@@ -41,7 +41,7 @@ def project_velocity(vx, vy, wz):
 
 
 # 손 리모컨 조종 중 표시: 막대 · 키를 놓은 뒤 이만큼 지나면 거둔다 (팀장 12/03 18:19)
-REMOTE_SHOW_S = 3.0
+from .remote import REMOTE_SHOW_S  # noqa: E402 (옛 가져오기 자리 유지)
 REMOTE_CONTROL_KEY = 'go2-remote-control'
 REMOTE_CONTROL_LABEL = '리모컨으로 조종 중'
 
