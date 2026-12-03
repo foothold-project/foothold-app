@@ -435,6 +435,12 @@ class GatedSession(DriveSession):
             self.note_link_loss()
         if not (retry and self.link_hold()):   # LINK-CHAIN L2
             self.gate.revoke_with_cause("transport_closed")
+        # 끊김 종류는 가리지 않는다 (팀장 02:42): 다시 붙을 닫힘이고 같은 조종권자 후보면 disconnect 와 같이 0 · PAUSED,
+        # 같은 lease 재확인 뒤 이어 간다. 다시 붙지 않는 마지막 닫힘 · 후보 아님은 임무를 끝낸다.
+        if self.mission is not None:
+            if not (retry and self.link_hold() and self.mission.link_pause()):
+                self.mission.interrupt('CANCELED', 'LEASE_LOST')
+            return self.mission.drain(super().transport_closed(close_code, retry=retry))
         return super().transport_closed(close_code, retry=retry)
 
     def shutdown(self):
