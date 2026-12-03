@@ -1159,3 +1159,59 @@ def test_a_day_of_simulation_slots_skips_none_without_a_holding_service(demo, se
             assert run_ticks(client, sched, agent, 10, until=lambda: slot_row(seeded, slot_id)['state'] == 'DONE'), case
     assert [slot_row(seeded, s)['state'] for s in slots] == ['DONE'] * 8
     assert not [c for c in codes(seeded) if c in ('SCHEDULE_RUN_SKIPPED', 'SCHEDULE_RUN_MISSED', 'SCHEDULE_RUN_FAILED')]
+
+
+def test_simulation_patrol_cut_off_then_relinked_resumes_under_its_run_lease(demo, seeded):
+    """12/03 K-14: the link dropped (EXPIRE), the agent came back within the pause window, and the run sat PAUSED
+    until PAUSE_TIMEOUT. Now the same robot and run get the RUN lease back and one resume from the slot."""
+    client, sched, clock = demo
+    rid = str(seeded['robots']['mine'])
+    rt = client.app.state.realtime
+    good = synthetic_assignment(seeded)
+    slot_id = add_slot(seeded, good)
+    clock[0] = T0 + timedelta(minutes=2, seconds=1)
+    with agent_ws(client, seeded) as ws:
+        ws.send_json(hello())
+        agent = FakeAgent(ws)
+        agent.pump()
+        assert run_ticks(client, sched, agent, 40, until=lambda: slot_row(seeded, slot_id)['state'] == 'STARTED')
+        run = {**agent.run}
+    assert rt.arbiter.robot(rid).holder is None  # the cut-off took the RUN lease (EXPIRE)
+    with agent_ws(client, seeded) as ws:
+        paused = {**run, 'status': 'PAUSED', 'wait_reason': 'LINK_LOST'}
+        ws.send_json({**hello(), 'latched': False, 'run': paused})
+        agent = FakeAgent(ws)
+        agent.run = paused
+        assert run_ticks(client, sched, agent, 40, until=lambda: agent.run['status'] == 'MOVING')
+        resume = [f for f in agent.seen if f.get('t') == 'run.control']
+        assert len(resume) == 1 and resume[0]['op'] == 'resume' and resume[0]['run_id'] == run['run_id']
+        holder = rt.arbiter.robot(rid).holder
+        assert holder.holder_type == 'RUN' and holder.actor is None and resume[0]['lease_id'] == holder.lease_id
+        lease = [f for f in agent.seen if f.get('t') == 'lease' and f.get('lease_id')][-1]
+        assert lease['holder_type'] == 'RUN:' + run['run_id']
+        assert rt.scheduled_runs[rid]['run_id'] == run['run_id']
+        run_ticks(client, sched, agent, 5)
+        assert len([f for f in agent.seen if f.get('t') == 'run.control']) == 1  # going again: no more resume
+        assert slot_row(seeded, slot_id)['state'] == 'STARTED'
+
+
+def test_relinked_patrol_with_a_person_stop_is_not_resumed(demo, seeded):
+    client, sched, clock = demo
+    rt = client.app.state.realtime
+    good = synthetic_assignment(seeded)
+    slot_id = add_slot(seeded, good)
+    clock[0] = T0 + timedelta(minutes=2, seconds=1)
+    with agent_ws(client, seeded) as ws:
+        ws.send_json(hello())
+        agent = FakeAgent(ws)
+        agent.pump()
+        assert run_ticks(client, sched, agent, 40, until=lambda: slot_row(seeded, slot_id)['state'] == 'STARTED')
+        run = {**agent.run}
+    with agent_ws(client, seeded) as ws:
+        paused = {**run, 'status': 'PAUSED', 'wait_reason': 'STOPPED_BY_USER'}
+        ws.send_json({**hello(), 'latched': True, 'run': paused})
+        agent = FakeAgent(ws, latched=True, extra={'latch_reason': 'USER_STOP'})
+        agent.run = paused
+        run_ticks(client, sched, agent, 20)
+        assert sent(agent, 'run.control', 'unlock') == []
+        assert agent.run['status'] == 'PAUSED'

@@ -459,6 +459,7 @@ class Realtime:
         self.deleted_at = {}
         self.runs: dict[str, dict] = {}  # executor persistence is a later task
         self.scheduled_runs: dict[str, dict] = {}  # robot -> {'run_id', 'slot_id'} while a schedule slot holds RUN
+        self.relinked_runs: dict[str, tuple] = {}  # sim robot -> (run_id, at): RUN re-reserved on a reconnect
         self.audit = FairAuditQueue(self)
         self.audit_engine = create_engine(settings.database_url, pool_size=1, max_overflow=0,
                                          connect_args={'options': '-c lock_timeout=1000 -c statement_timeout=2000'})
@@ -1946,6 +1947,13 @@ class Realtime:
                     return True
                 lease = managed_lease(self, rid, peer, run_id)
                 return lease is None or body.get('lease_id') != lease
+            if body.get('t') == 'run.control' and body.get('op') == 'resume' and holder and holder.holder_type == 'RUN':
+                # 시뮬 · 데모 재접속 이어 가기 (scheduler.relink): 그 칸의 run, 그 요청 id, 지금 RUN lease 만.
+                from .scheduler import relink_request_id
+                return not (peer.simulation and same_run and holder.actor is None
+                            and body.get('request_id') == relink_request_id(run_id)
+                            and holder.lease_id == body.get('lease_id') and rid not in self.robot_changes
+                            and not self.owner_uncertain and self.clock() - peer.auth_checked <= .5)
             return not (peer.actor is None and rid not in self.robot_changes
                 and not self.owner_uncertain and self.clock()-peer.auth_checked <= .5
                 and (peer.simulation or (peer.server_drive and self.field_approved(rid)))
@@ -3573,6 +3581,14 @@ class Realtime:
                 # Direct-agent runs are observations, never server-owned RUN leases.
                 # Server reconnection alone must not fabricate a PAUSED transition.
                 self.runs[rid] = persisted
+                if (fresh_reference and peer.simulation and run and run['run_id'] == persisted['run_id']
+                        and run['status'] not in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED')
+                        and persisted['status'] not in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED')):
+                    # 시뮬 · 데모 순찰이 끊겼다 다시 붙음 (12/03 K-14 PAUSE_TIMEOUT): 같은 run 의 RUN 조종권을 같은 0 확인
+                    # 뒤 다시 잡아 둔다. 이어 가기 (run.control resume) 는 그 run 의 예약 칸이 한다 (scheduler.relink).
+                    # 실기 (peer.simulation 아님) · 사람 조종권 · 사람 STOP 잠금은 지금 그대로다.
+                    r.transfer = Transfer(None, self.clock() + 2, r.stop_ref, hold=True)
+                    self.relinked_runs[rid] = (persisted['run_id'], self.clock())
             elif run and run['status'] not in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'):
                 run['status'] = 'PAUSED'
                 run['wait_reason'] = 'RECONNECTED'
@@ -3582,6 +3598,7 @@ class Realtime:
                     # A simulation agent stands on this reconnect revoke without a latch (owner 11/28 20:45):
                     # the zero-output confirm grants it, as for a handover. A person's latch stays latched.
                     r.transfer = Transfer(None, self.clock() + 2, r.stop_ref, hold=True)
+                    self.relinked_runs[rid] = (run['run_id'], self.clock())
             else:
                 self.runs.pop(rid, None)
             self.apply([Effect('audit', rid, {'op': 'AGENT_CONNECTED'})])
