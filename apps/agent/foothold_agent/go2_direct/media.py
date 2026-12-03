@@ -125,7 +125,7 @@ def points(raw, *, max_points=MAX_POINTS, frames=('lidar_link', 'utlidar_lidar')
 
 
 def sensor_xyz(raw, *, max_points=None, frames=('lidar_link', 'utlidar_lidar')):
-    """검사한 PointCloud2 묶음 -> 유한한 xyz (N x 3 float32). max_points 가 있으면 그만큼 고르게 솎는다."""
+    """검사한 PointCloud2 묶음 -> 유한하고 (0,0,0) 이 아닌 xyz (N x 3 float32). max_points 가 있으면 그만큼 고르게 솎는다."""
     data, width, height, step, row_step, big, fields, frame = raw
     if (frame not in frames or
             any(type(x) is not int for x in (width, height, step, row_step)) or
@@ -145,12 +145,14 @@ def sensor_xyz(raw, *, max_points=None, frames=('lidar_link', 'utlidar_lidar')):
     layout = np.dtype({'names': ['x','y','z'], 'formats': ['>f4' if big else '<f4']*3,
                        'offsets': [offsets['x'], offsets['y'], offsets['z']], 'itemsize': step})
     cells = np.ndarray((height, width), dtype=layout, buffer=data, strides=(row_step, step))
-    stride = 1 if max_points is None else max(1, math.ceil(width*height/max_points))
-    picked = cells.reshape(-1)[::stride]  # same flat index order as row*width+col
-    xyz = np.empty((len(picked), 3), dtype='<f4')
+    flat = cells.reshape(-1)  # same flat index order as row*width+col
+    xyz = np.empty((len(flat), 3), dtype='<f4')
     for axis, key in enumerate(('x','y','z')):
-        xyz[:, axis] = picked[key]
-    xyz = xyz[np.isfinite(xyz).all(axis=1)]
+        xyz[:, axis] = flat[key]
+    # 순정 cloud_deskewed 는 판을 (0,0,0) 으로 채운다 (11,539 점 중 약 10,000). 솎기 전에 빼야 실점이 남는다.
+    xyz = xyz[np.isfinite(xyz).all(axis=1) & (xyz != 0).any(axis=1)]
+    stride = 1 if max_points is None else max(1, math.ceil(len(xyz)/max_points))
+    xyz = xyz[::stride]
     if xyz.size and np.abs(xyz).max() > 10000:
         raise ValueError('point range exceeded')
     return xyz, stride
@@ -242,6 +244,7 @@ class Source:
         self.lio_align = None  # (yaw, 이동): Point-LIO 틀 -> 순정 odom 틀. 순정 odom 을 본 적 없으면 Point-LIO 틀 그대로
         self.poses = Poses(now)
         self.last_odom_points = self.now()
+        self.last_posed_points = float('-inf')  # 마지막으로 자세 붙은 원시 판 (frame odom) 을 보낸 때
         self.last_deskew_stamp = -1
         self.next_lidar_publish = float('-inf')
         self.last_cloud_stamp = -1
@@ -470,12 +473,14 @@ class Source:
                     stride = max(1, math.ceil(len(xyz)/self.max_points))
                     self.publish('lidar', received, packed(xyz[::stride], truncated=stride > 1,
                         edge_enabled=edges_enabled(self.env), frame='odom', pose=media_pose((None, None, *pose))))
+                    self.last_posed_points = self.now()
                     self.next_lidar_publish = self.next_lidar_deadline(started)
                     return
         except (ValueError, TypeError, OverflowError):
             pass
         try:
-            if raw is not None and self.now()-self.last_odom_points >= 3:
+            # 센서 좌표 판은 odom 판 (순정 · 자세 붙은 원시) 이 3 초 없을 때만. 짧은 Point-LIO 공백에 화면이 센서 판으로 바뀌지 않게
+            if raw is not None and self.now()-max(self.last_odom_points, self.last_posed_points) >= 3:
                 self.publish('lidar', raw[0], points(raw[1], max_points=self.max_points, edge_enabled=edges_enabled(self.env)))
                 self.next_lidar_publish = self.next_lidar_deadline(started)
         except (ValueError, TypeError, OverflowError):
@@ -513,7 +518,7 @@ class Source:
     def lio_recent(self, now):
         """Point-LIO 를 LIO_STALE_S 안에 받았나 (짧은 공백 동안은 IMU 추정 판을 보내지 않는다)."""
         lio = self.poses.lio
-        return bool(lio) and 0 <= now - lio[-1][0] <= LIO_STALE_S
+        return bool(lio) and now - lio[-1][0] <= LIO_STALE_S  # now 를 잡은 뒤 콜백으로 들어온 더 새 자세도 최근이다
 
     def lio_pose(self, received):
         """Point-LIO 몸 자세를 순정 odom 틀로 옮긴 (자리, w x y z), 없으면 None."""

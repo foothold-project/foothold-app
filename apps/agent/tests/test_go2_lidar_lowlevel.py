@@ -400,3 +400,71 @@ def test_point_lio_returning_later_than_the_pairing_window_leaves_no_estimated_c
         source.publish_clouds()
     assert set(xs) == {3.}                                        # 2.5 칸은 보내지 않았다
     assert published(source)[0]['epoch'] == first
+
+
+def test_point_lio_arriving_while_a_scan_is_posed_does_not_restart_the_accumulation_twice():
+    """Codex 4 차 1: 판을 옮기는 도중 (now 를 잡은 뒤) 들어온 Point-LIO 를 지난 것으로 보아,
+    200.1 ms 공백에 x=2.5 추정 판을 새 epoch 로 보내고 다음 Point-LIO 판에서 또 epoch 를 바꿨다."""
+    clock = NS(t=0.)
+    source = source_at(clock)
+    xs = recording(source)
+    source.poses.odom(odom(x=0., z=.3, yaw=0.))
+    source.poses.point_lio(lio_message(0., 0., .3, 0., stamp=1), 'pointlio_odom')
+    source.poses.low(low(0.))
+    source.publish_clouds()
+    clock.t = 1.
+    source.poses.point_lio(lio_message(.5, 0., .3, 0., stamp=2), 'pointlio_odom')
+    source.poses.low(low(0.))
+    source.cloud(sensor_message([[2.5, 0., 0.]], stamp=10))       # 벽 x=3
+    source.publish_clouds()
+    first = published(source)[0]['epoch']
+    clock.t = 1.2
+    source.poses.low(low(0.))
+    source.cloud(sensor_message([[2., 0., 0.]], stamp=11))       # 실제로는 1.0 m · 추정 자리 0.5 면 2.5
+    original = source.scan_pose
+    def racing(received, stamp):
+        pose = original(received, stamp)
+        if stamp % 1_000_000_000 == 11 and clock.t == 1.2:   # 판 stamp = sec*1e9 + nsec
+            clock.t = 1.2001                                      # DDS 콜백이 이 판의 자세를 찾은 직후 들어옴
+            source.poses.point_lio(lio_message(1., 0., .3, 0., stamp=3), 'pointlio_odom')
+            clock.t = 1.2
+        return pose
+    source.scan_pose = racing
+    source.publish_clouds()
+    epochs = {published(source)[0]['epoch']}
+    for t in (1.3, 1.4):
+        clock.t = t
+        source.poses.point_lio(lio_message(1., 0., .3, 0., stamp=int(t*100)), 'pointlio_odom')
+        source.poses.low(low(0.))
+        source.cloud(sensor_message([[2., 0., 0.]], stamp=int(t*100)))
+        source.publish_clouds()
+        epochs.add(published(source)[0]['epoch'])
+    assert set(xs) == {3.}
+    assert epochs == {first}
+
+
+def test_short_point_lio_gaps_keep_odom_frames_and_never_switch_to_sensor_frames():
+    """Codex 4 차 2: 0.46 초 Point-LIO 공백에 추정 판을 막는 동안 3 초 대체 분기가 센서 좌표 (lidar_link) 판을 보냈다."""
+    clock = NS(t=0.)
+    source = source_at(clock)
+    frames = []
+    original = source.publish
+    def publish(channel, received, frame):
+        original(channel, received, frame)
+        frames.append((round(clock.t, 2), frame[0]['frame'], published(source)[0]['epoch']))
+    source.publish = publish
+    stamp = 0
+    for cycle in range(3):                                        # 2 초마다 Point-LIO 0.46 초 공백 (0.50 -> 0.96)
+        base = 4. + 2.*cycle
+        lios = {round(base + .1*i, 2) for i in range(6)} | {round(base + .96 + .1*i, 2) for i in range(11)}
+        for k in range(100):                                      # 20 ms 마다 발행 작업자
+            clock.t = round(base + k*.02, 2)
+            stamp += 1
+            if clock.t in lios:
+                source.poses.point_lio(lio_message(0., 0., .3, 0., stamp=stamp), 'pointlio_odom')
+            source.poses.low(low(0.))
+            if k % 3 == 0:                                        # 원시 약 15 Hz
+                source.cloud(sensor_message([FAR], stamp=stamp))
+            source.publish_clouds()
+    assert frames and {f for _, f, _ in frames} == {'odom'}
+    assert len({e for _, _, e in frames}) == 1

@@ -22,6 +22,7 @@ def bare_source():
     source.raw_cloud = source.deskew_cloud = None
     source.raw_scans, source.posed, source.anchor = media.deque(maxlen=media.POSED_SCANS), {}, None
     source.lineage = source.last_posed = None
+    source.last_posed_points = float('-inf')
     return source
 
 
