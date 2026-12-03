@@ -56,8 +56,9 @@ class DriveSession(Session):
         self.run_result = None
         self._stop_confirm_logged = None
         self.goal = None  # 찍은 목표점 (go2_direct.goal.RealGoal), run() 이 꽂는다
-        # 서버 목표 주행 맥박 (goal.auth) 을 마지막으로 받은 때. None = 이 연결에서 서버가 보낸 적 없음 (옛 서버: 지금 규칙)
-        self.goal_auth_at = None
+        # 목표 주행 맥박 (goal.auth) 기한: dict(id=목표, until=이때까지 움직여도 됨, seq=마지막 순번) 또는 None.
+        # 새 서버의 goal (goal_auth True) 이나 그 목표의 첫 맥박에서 켜진다. None = 옛 서버 (지금 규칙)
+        self.goal_auth = None
         self.goal_intent = False  # Core 의 지금 입력이 목표점 칸 것이면 참 (투영 · sink 검사가 상자 한도)
         # 기다리는 스캔 start: dict(frame, request_id, deadline, queued). Classic 이 신선한 표본으로 확인되면 지도 길로
         self.scan_start = None
@@ -70,6 +71,20 @@ class DriveSession(Session):
             return goal_velocity((vx, vy, wz)), ''
         return project_velocity(vx, vy, wz)
 
+    def _goal_pulse(self, frame):
+        gid = self.goal.goal_id() if self.goal is not None and self.goal.active else None
+        if gid is None or not isinstance(frame.get('goal_id'), str) or frame['goal_id'].lower() != str(gid).lower():
+            return   # 다른 목표 · 목표 없음 · goal_id 빠짐: 버린다
+        seq, ttl = frame.get('seq'), frame.get('ttl_ms', GOAL_AUTH_S * 1000)
+        ga = self.goal_auth if self.goal_auth is not None and self.goal_auth['id'] == gid else None
+        if seq is not None and (not isinstance(seq, int) or isinstance(seq, bool)
+                                or (ga is not None and ga['seq'] is not None and seq <= ga['seq'])):
+            return   # 묵은 · 뒤바뀐 맥박
+        if not isinstance(ttl, (int, float)) or isinstance(ttl, bool) or not ttl == ttl:
+            return
+        valid = min(GOAL_AUTH_S, max(0., ttl / 1000))
+        self.goal_auth = dict(id=gid, until=self.now() + valid, seq=seq if seq is not None else (ga or {}).get('seq'))
+
     def _goal_input(self, axes):
         """목표점 칸 입력 (상자 안인 값만, goal_tick 이 먼저 거른다)."""
         self._command_input(goal_velocity(axes), goal=True)
@@ -81,7 +96,7 @@ class DriveSession(Session):
 
     def disconnect(self):
         # Socket close is an immediate local STOP, independent of link grace.
-        self.goal_auth_at = None
+        self.goal_auth = None
         if self.goal is not None:
             self.goal.fail('LINK_LOST')  # mai 01:59: 그 목표를 끝냄 (상태는 다시 이어진 뒤 화면으로)
         self.note_link_loss()
@@ -230,10 +245,14 @@ class DriveSession(Session):
             self.goal.fail('LINK_LOST')
             self._goal_release()
             return self._finish()
-        if (self.goal is not None and self.goal.active and self.goal_auth_at is not None
-                and self.now() - self.goal_auth_at > GOAL_AUTH_S):
-            # 서버 인증이 늦다 (Codex 12/03 23:59: ping 만 받으며 2.9 초 전진). 목표 · 조종권은 두고 0 으로 선다.
-            # 0 을 목표 칸 입력으로 넣어 Core deadman 이 목표를 LINK_LOST 로 끝내지 않게 하고, 맥박이 다시 오면 이어 간다.
+        ga = self.goal_auth
+        if (self.goal is not None and self.goal.active and ga is not None
+                and ga['id'] == self.goal.goal_id() and self.now() > ga['until']):
+            # 서버 인증이 늦다 (Codex 12/03 23:59 · 12/04 00:23). 목표 · 조종권은 두고 바로 0 으로 선다 (감속 경사 없이).
+            # 0 을 목표 칸 입력으로 넣어 Core deadman 이 목표를 LINK_LOST 로 끝내지 않게 하고, 맞는 맥박이 다시 오면 이어 간다.
+            if not ga.get('held') and self.posture_sink is not None:
+                self.posture_sink.cut_ramp()
+            ga['held'] = True
             if self.lease_confirmed and self.holder_type == 'USER':
                 self._goal_input((0., 0., 0.))
             return self._finish()
@@ -345,12 +364,20 @@ class DriveSession(Session):
                 self.identity_gate.request(frame, self)
                 return self.tick()
             if frame.get('t') == 'goal.auth':
-                # 서버가 인증이 신선할 때만 0.2 초마다 보내는 목표 주행 맥박. 링크 생존은 다른 틀처럼 super 가 센다
-                self.goal_auth_at = self.now()
+                # 서버가 인증이 신선할 때만 보내는 목표 주행 맥박. 지금 목표의 것 · 앞 순번보다 큰 것만, 서버가 적은
+                # 남은 유효 시간 (ttl_ms, 최대 GOAL_AUTH_S) 만큼. 링크 생존은 다른 틀처럼 super 가 센다
+                self._goal_pulse(frame)
                 return super().receive(frame)
             if frame.get('t') == 'goal' and self.goal is not None:
                 super().receive({'t': 'ping'})
                 self.goal.request(frame)
+                gid = self.goal.goal_id() if self.goal.active else None
+                if (frame.get('goal_auth') is True and gid is not None and isinstance(frame.get('goal_id'), str)
+                        and frame['goal_id'].lower() == str(gid).lower()):
+                    # 새 서버의 목표: 첫 맥박이 빠져도 받은 때부터 GOAL_AUTH_S 안에 선다 (Codex 00:23 1)
+                    self.goal_auth = dict(id=gid, until=self.now() + GOAL_AUTH_S, seq=None)
+                elif self.goal_auth is not None and self.goal_auth['id'] != gid:
+                    self.goal_auth = None
                 return self._finish(state=True)
             if frame.get('t') == 'goal.cancel' and self.goal is not None:
                 if frame.get('reason') in ('HAND', 'STOP', 'REMOTE', 'LEASE_LOST', 'REPLACED', 'CANCELLED'):

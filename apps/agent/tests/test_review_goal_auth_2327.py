@@ -1,7 +1,7 @@
 import pytest
 
 from test_go2_feedback import low, sport
-from test_go2_goal import g, goal
+from test_go2_goal import GID, g, goal
 from test_go2_remote_priority import packet
 from test_go2_remote_quiet import rig
 from test_go2_server_drive import rig as drive_rig
@@ -82,7 +82,7 @@ def test_goal_holds_at_zero_when_goal_auth_stops_and_resumes_when_it_returns(g):
     for i in range(40):                       # 맥박이 오는 동안 (0.8 초) 은 간다
         g.now.value += .02
         if i % 10 == 0:
-            g.frame('goal.auth')
+            g.frame('goal.auth', goal_id=GID)
         g.measured()
         g.client._emit(g.session.goal_tick())
         g.sink.drain()
@@ -99,7 +99,7 @@ def test_goal_holds_at_zero_when_goal_auth_stops_and_resumes_when_it_returns(g):
     for i in range(30):                       # 맥박이 돌아오면 이어 간다
         g.now.value += .02
         if i % 10 == 0:
-            g.frame('goal.auth')
+            g.frame('goal.auth', goal_id=GID)
         g.measured()
         g.client._emit(g.session.goal_tick())
         g.sink.drain()
