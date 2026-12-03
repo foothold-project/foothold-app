@@ -203,6 +203,11 @@ def test_state_cues_on_the_real_install_path(tmp_path):
     assert step() == []
     assert step(lease=True, latch=False) == ['unlatched', 'control-start']   # 조종 시작: 같은 조각의 둘 다
     assert step(lease=False) == ['control-end']
+    # 팀장 12/03 21:19: 잠긴 채 조종권만 받으면 말 없음 · 「풀고 조종 시작」 으로 풀린 뒤에 조종 시작
+    assert step(latch=True, cause='user_stop') == ['cue-stop']
+    assert step(lease=True) == []
+    assert step(latch=False) == ['unlatched', 'control-start']
+    assert step(lease=False) == ['control-end']
     assert step(run=True) == ['cue-mission']
     assert step(run=False) == ['mission-done']
     assert step(run=True) == ['cue-mission']

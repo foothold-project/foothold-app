@@ -86,3 +86,33 @@ def test_missing_joint_data_is_moving_and_needs_hold():
     assert session._state()['stop_confirm']['confirmed'] is False
     assert feed()['reason'] == 'body_settling'
     assert feed(seconds=STILL_HOLD_S + .01)['confirmed'] is True
+
+
+def test_noisy_lying_robot_unlocks_and_stands_up():
+    # 팀장 12/03 21:19: 엎드려 가만히 있는데 「조종 시작」 뒤 풀리지 않고 「일어서기」 가 「움직이는 중」 으로 거절됨.
+    # 한 표본 잡음 속에서도 정지 확인 → 풀림 → 일어서기 (StandUp) 가 나간다.
+    from test_go2_posture import request
+    clock, sink, normal, _, session, client, _, frame = rig(0)
+    frame('stop', stop_ref=42)
+    tick = [100]
+
+    def noisy(seconds):
+        for i in range(round(seconds/STEP)):
+            clock.value += STEP
+            tick[0] += 1
+            message = low(tick[0])
+            message.motor_state[i % 12].dq = .15 if i % 2 else -.15
+            session.feedback.lowstate(message)
+            session.feedback.sportmodestate(sport(tick[0], body_height=.08, error_code=1001))
+            session.feedback.consume(client)
+        sink.drain()
+    noisy(.1)
+    assert session._state()['stop_ref'] == 42
+    frame('unlock', lease_id='fake-lease', stop_gen=session.core.stop_gen)
+    noisy(.1)
+    assert not session.core.latch and not sink.latched
+    normal.calls.clear()
+    request(frame)
+    noisy(.05)
+    assert ('StandUp', ()) in normal.calls
+    assert (sink.posture_result or {}).get('code') != 'MOVING'
