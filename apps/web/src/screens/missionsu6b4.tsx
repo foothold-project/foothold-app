@@ -109,8 +109,8 @@ function Shot3D({ place, v, small }: { place?: Place; v?: MapVersion | null; sma
 export type MapCount = { missions: number; today: number; robots: number };
 /** s2 지도 고르기: 지도 칸 자리에서 7 지도 카드(4 칸 × 2 줄) + 지도 탭에서 새 현장 등록 */
 export function MapPick({ maps, cur, vers, count, pick, close }: { maps: Place[]; cur: string; vers: Record<string, MapVersion | null>; count: (floor: string) => MapCount; pick: (floor: string) => void; close: () => void }) {
-  // 지금 지도가 맨 앞(시안 s2 「지금」) · 일곱 칸 밖으로 밀려 안 보이는 일이 없게
-  const shown = [...maps.filter((p) => p.floor.id === cur), ...maps.filter((p) => p.floor.id !== cur)].slice(0, 7);
+  // 현장 단위 순서 그대로(siteOrdered · 팀장 12/03 22:30 「섞여 나오지 않게」) · 지금 지도는 「지금」 표시. 일곱 칸 밖이면 마지막 칸 대신 넣어 안 보이는 일이 없게
+  const seven = maps.slice(0, 7), shown = seven.some((p) => p.floor.id === cur) ? seven : [...seven.slice(0, 6), ...maps.filter((p) => p.floor.id === cur)];
   const lang = useLang();
   return <div className="u6-pick" aria-label="지도 고르기" data-map-pick>
     <div className="row" style={{ gap: '12px', marginBottom: '14px' }}><span className="ttl">지도 고르기</span>
