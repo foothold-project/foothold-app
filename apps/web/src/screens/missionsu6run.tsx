@@ -43,7 +43,10 @@ export function checkText(t: '겹침' | '충돌' | '중복' | '물리 점검', c
 /** 끝난 이 실행의 점검 값(GET /runs/{id}/history · checks). 끝나기 전 · 못 받으면 null */
 function useChecks(run: RunSnapshot | null, cancel?: AbortSignal) {
   const [c, setC] = useState<RunChecks | null>(null), done = !!run && DONE.includes(run.status), id = run?.run_id ?? '';
-  useEffect(() => { let live = true; setC(null); if (done && id) api.runHistory(id, cancel).then((r) => live && setC(r.checks ?? null), () => {}); return () => { live = false; }; }, [done, id]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // 로봇 상태가 끝남을 먼저 알리고 서버 기록(ended_at)은 조금 늦게 닫힘 → checks 가 올 때까지 2 초마다 (최대 30 번)
+  useEffect(() => { let live = true, n = 0, t: ReturnType<typeof setTimeout> | undefined; setC(null);
+    const get = () => api.runHistory(id, cancel).then((r) => { if (!live) return; if (r.checks) setC(r.checks); else if (++n < 30) t = setTimeout(get, 2000); }, () => { if (live && ++n < 30) t = setTimeout(get, 2000); });
+    if (done && id) get(); return () => { live = false; clearTimeout(t); }; }, [done, id]);   // eslint-disable-line react-hooks/exhaustive-deps
   return c;
 }
 /** RUN_WAYPOINT_SKIPPED 의 까닭(지점 할 일은 안 돎) */
