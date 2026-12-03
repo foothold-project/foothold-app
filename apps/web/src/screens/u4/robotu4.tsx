@@ -1196,7 +1196,7 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
     <div className="mrow">
       {simLook ? row('시뮬 세계', <b className="sval" data-u4-world>{world || (loc ? '지도 모름' : '위치 없음')}<small>시뮬 서버</small></b>)
         : row('현장 Wi-Fi', <div className="sline"><b className={wifiName ? 'sval' : 'sval mu2'} translate={ssid ? 'no' : undefined} data-u4-wifi={wifiName ? '' : 'wait'}>{wifiName ?? wifiWait}
-          <small>{ssid && !live ? '마지막으로 붙은 망 · 지금 연결 안 됨' : wifiName ? (live ? '지금 연결됨' : '지금 연결 안 됨') : '망 이름은 로봇이 보내면 보입니다'}</small></b>
+          <small>{ssid && !live ? '마지막으로 붙은 망 · 지금 연결 안 됨' : wifiName ? (live ? '지금 연결됨' : '지금 연결 안 됨') : '망 이름 확인 중'}</small></b>
           {/* 「Wi-Fi 바꾸기」(팀장 16:38 · 조정 17:10): 실기 로봇 추가 Wi-Fi 시안 4차와 같은 QR 흐름(wifichange.tsx). 담당 · 총괄만 */}
           <button type="button" className="btns" style={{ height: '40px', padding: '0 16px', fontSize: '13.5px', whiteSpace: 'nowrap' }} aria-disabled={!may || undefined} title={may ? undefined : not}
             onClick={() => (may ? (setMsg(null), setWifi(true)) : why(not))} data-u4-wifi-change>Wi-Fi 바꾸기</button></div>)}
