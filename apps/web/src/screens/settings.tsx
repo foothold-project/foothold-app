@@ -814,9 +814,10 @@ function useResetDefaults({ org, admin, fields, extra = [], title, done, cancel 
   const saved = org.saved;
   if (!admin || !saved || !fields.length) return { button: null, modal: null };
   const keys = [...fields.map((f) => f.key), ...extra];
-  const say = (k: keyof OrgSettings, v: unknown) => { const f = fields.find((x) => x.key === k); return typeof v === 'boolean' ? (v ? '켬' : '끔') : `${v}${f?.unit ? ` ${f.unit}` : ''}`; };
+  // 걷기 정책은 값(start · ame2) 대신 화면 이름(START · AME-2)으로(FIX-LIST 5)
+  const say = (k: keyof OrgSettings, v: unknown) => { const f = fields.find((x) => x.key === k); return typeof v === 'boolean' ? (v ? '켬' : '끔') : k === 'sim_default_gait' ? (GAITS.find((x) => x.g === v)?.name ?? `${v}`) : `${v}${f?.unit ? ` ${f.unit}` : ''}`; };
   const name = (k: keyof OrgSettings) => fields.find((x) => x.key === k)?.label ?? RESET_LABEL[k] ?? k;
-  const changes = keys.filter((k) => DEFAULT(k) !== undefined && saved[k] !== DEFAULT(k)).map((k) => `${name(k)} ${say(k, saved[k])} → ${say(k, DEFAULT(k))}`);
+  const changes = keys.filter((k) => DEFAULT(k) !== undefined && saved[k] !== undefined && saved[k] !== DEFAULT(k)).map((k) => `${name(k)} ${say(k, saved[k])} → ${say(k, DEFAULT(k))}`);
   const clear = Object.fromEntries(Object.entries(saved.model_overrides ?? {}).map(([m, f]) => [m, Object.fromEntries(Object.keys(f).filter((k) => keys.includes(k as keyof OrgSettings)).map((k) => [k, null]))])
     .filter(([, f]) => Object.keys(f).length));
   const close = () => { setAsk(false); setErr(''); };

@@ -798,6 +798,18 @@ describe('W125 설정 로봇 · 안전 · 기록과 클립 · 조작', () => {
     }
     expect(en('기본 걷기')).toBe('Default walk');
   });
+  // FIX-LIST 5 (S22 · S23): 로봇 「기본값으로 되돌리기」 는 걷기 정책을 START 로(계약 기본값 = 승인 기본 START) · 확인 창은 화면 이름(START · AME-2)
+  it('FIX-LIST 5: 로봇 되돌리기 확인 창 = AME-2 → START · START 면 걷기 줄 없음', async () => {
+    for (const [cur, want] of [['ame2', '기본 보행 정책 AME-2 → START'], ['start', null]] as const) {
+      serve({ 'GET /org/settings': { status: 200, body: { sim_default_gait: cur } }, 'GET /users': list([]), 'GET /robots': list([]), 'GET /events': list([]) });
+      await open(ADMIN, 'robot');
+      act(() => $<HTMLButtonElement>('[data-u9-reset]')!.click());
+      const txt = $('[data-u9-reset-list]')!.textContent!;
+      if (want) expect(txt).toContain(want); else expect(txt).not.toContain('기본 보행 정책');
+      expect(txt).not.toMatch(/start|ame2/);
+      act(() => root?.unmount()); root = null; box.remove();
+    }
+  });
 });
 
 // 조정 12/02 17:55: 운영 8830(3e21ea2f)에는 B5 서버 몫(8112fb65: /system/info · /org/clip-storage · /system/apps/*)이 없다.
