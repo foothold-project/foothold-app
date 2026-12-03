@@ -338,10 +338,12 @@ bool MapSwitch::update(Tick now, std::optional<Tick> newest, DepthLink link, boo
         reason_ = "depth_lost";
         return true;
     }
-    if (link != DepthLink::usb3 || !slow || !clean_since_) return false;
+    // USB2 also switches on (팀장 12/04 02:42): 640x480 at 30 fps fits USB2 depth-only, and a USB2 stream that
+    // stalls drops to map_off by the 1 s rule like USB3. Only an absent link (none) blocks.
+    if (link == DepthLink::none || !slow || !clean_since_) return false;
     if (now - std::max(*clean_since_, session_) <= limits_.on_after) return false;
     mode_ = MapMode::reconstruction;
-    reason_ = "depth_filled";
+    reason_ = link == DepthLink::usb2 ? "depth_filled_usb2" : "depth_filled";
     return true;
 }
 
