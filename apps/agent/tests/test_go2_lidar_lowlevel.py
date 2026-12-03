@@ -542,3 +542,42 @@ def test_cloud_and_odom_clocks_going_back_together_keep_only_the_true_wall(odom_
             epochs.add(item[1]['epoch'])
     assert set(xs) == {8.}, sorted(set(xs))
     assert len(epochs) == 1
+
+
+@pytest.mark.parametrize('pose_source', ['sport', 'lio'])
+def test_a_pose_received_before_the_clock_went_back_does_not_end_the_wait(pose_source):
+    """Codex 7 차 1: 0.64 초의 옛 sport · Point-LIO 자세 (몸 x=5) 가 0.66 초 시계 역행 뒤의 대기를 풀어,
+    몸이 x=6 인데 x=5 로 옮긴 x=7 벽이 x=8 벽과 같은 epoch 로 남았다."""
+    clock = NS(t=0.)
+    source = source_at(clock)
+    xs = recording(source)
+    epochs, n = set(), [0]
+    def pose(x):
+        n[0] += 1
+        if pose_source == 'sport':
+            source.poses.sport(NS(stamp=NS(sec=999, nanosec=n[0]), position=[x, 0., .3],
+                                  imu_state=NS(quaternion=[1., 0., 0., 0.])))
+        else:
+            source.poses.point_lio(lio_message(x, 0., .3, 0., stamp=n[0]), 'pointlio_odom')
+    def scan_at(t, sec, body):
+        clock.t = t
+        source.poses.low(low(0.))
+        message = sensor_message([[8.-body, 0., 0.]], stamp=0)    # 벽 x=8
+        message.header.stamp = NS(sec=sec, nanosec=int(t*1e8))
+        source.cloud(message)
+        source.publish_clouds()
+        item = source.sample('lidar')
+        if item is not None:
+            epochs.add(item[1]['epoch'])
+    clock.t = .5
+    pose(5.)
+    scan_at(.5, 10, 5.)                                            # 몸 x=5 · 벽 x=8
+    clock.t = .64
+    pose(5.)                                                       # 역행 직전 마지막 옛 자세
+    scan_at(.66, 1, 6.)                                            # 시계 10 -> 1 초 · 몸은 x=6
+    clock.t = .8
+    pose(6.)                                                       # 역행 뒤 새 자세
+    for t in (.82, .9, 1.0):
+        scan_at(t, 1, 6.)
+    assert set(xs) == {8.}, sorted(set(xs))
+    assert len(epochs) == 1

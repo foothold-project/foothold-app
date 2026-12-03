@@ -264,6 +264,7 @@ class Source:
         self.threads = []
         self.cloud_heard = self.now()     # 마지막 원시 · deskew 판을 받은 때 (무수신 감시)
         self.clock_reset_at = None        # 원시 판 시계가 되돌아간 때 (새 자세를 확인하면 None)
+        self.clock_changed = None         # 마지막으로 시계가 되돌아간 때 (지우지 않음): 그 뒤 판은 그 뒤 받은 자세만 쓴다
         self.deskew_heard = None          # 마지막 deskew 판 (한 번도 없으면 None: 저수준처럼 펌웨어가 안 내는 때는 감시하지 않음)
         self.camera_generation = 0        # 막힌 GetImageSample 을 버리고 새로 연 횟수 (옛 일꾼은 돌아오면 끝남)
         self.camera_call = None           # 지금 걸려 있는 GetImageSample 의 (시작 시각, 세대, VideoClient)
@@ -529,7 +530,7 @@ class Source:
                 self.counts['rx_stamp_reset'] += 1
                 previous = -1
                 if not deskewed:
-                    self.clock_reset_at = received
+                    self.clock_reset_at = self.clock_changed = received
             if (not 0 < marker or marker <= previous or len(message.data)>MAX_INPUT_BYTES
                     or len(fields)>32 or message.width*message.height>MAX_INPUT_POINTS):
                 return
@@ -663,12 +664,16 @@ class Source:
     def scan_pose(self, received, stamp):
         """원시 판 하나의 (자리, w x y z, 순위, 틀). 순위 0 순정 odom · sport, 1 Point-LIO (원시 cloud + L2 IMU,
         저수준에서도 섬), 2 몸 IMU 자세 + 마지막 유효 자리 (자리가 고정이라 걸으면 번진다). 모두 없으면 None."""
+        reset = self.clock_changed if self.clock_changed is not None and received >= self.clock_changed else None
         pose = self.poses.nearest(received, stamp)
+        if pose is not None and reset is not None and pose[0] < reset:
+            pose = None  # 시계가 바뀌기 전에 받은 자세 (sport 는 받은 시각으로 짝짓는다): 대기를 풀지 않는다
         if pose is not None:
             self.remember(received, pose[2], pose[3], 'odom')
             self.clock_reset_at = None
             return pose[2], pose[3], 0, 'odom'
-        lio = self.lio_pose(received)
+        near = self.poses.lio_near(received) if reset is not None else None
+        lio = self.lio_pose(received) if reset is None or near is not None and near[0] >= reset else None
         if lio is not None:
             lineage = 'odom' if self.lio_align is not None else 'lio'
             self.remember(received, *lio, lineage)

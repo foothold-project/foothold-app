@@ -1,11 +1,15 @@
 """Shared read-only DDS subscribers on an already initialized NIC/participant."""
 import threading
+from collections import deque
 
 LOW_TOPIC = 'rt/lowstate'
 SPORT_TOPIC = 'rt/sportmodestate'
 RAW_TOPIC = 'rt/utlidar/cloud'
 DEFAULT_TOPIC = 'rt/utlidar/cloud_deskewed'
 ODOM_TOPIC = 'rt/utlidar/robot_odom'
+
+# reopen 으로 물러나 닫기를 기다리는 DDS 읽기는 토픽마다 이 개수까지 (닫기가 막혀도 다시 열 수 있게, 쌓이지는 않게)
+CLOSE_PENDING_MAX = 3
 
 CLOUD = 'rt/uslam/frontend/cloud_world_ds'
 MAP = 'rt/uslam/cloud_map'
@@ -28,6 +32,8 @@ class CloudBus:
         self.types = {}
         self.closing = {}  # topic -> 옛 읽기를 닫는 스레드 (reopen)
         self.reopening = set()  # 새 읽기를 여는 중인 토픽
+        self.to_close = {}  # topic -> 닫기를 기다리는 물러난 읽기
+        self.closing_now = set()  # 지금 Close() 중인 토픽 (막혀 있을 수 있음)
 
     def subscribe(self, topic, callback, *, odometry=False, pose_type=None):
         kind=pose_type or ('Odometry' if odometry else 'PointCloud2')
@@ -74,13 +80,14 @@ class CloudBus:
 
     def reopen(self, topic):
         """조용히 멎은 DDS 읽기 하나를 새로 연다 (같은 콜백들). 새 읽기의 Init 은 잠금 밖에서 (막혀도 다른 토픽 콜백을 붙잡지 않게),
-        옛 읽기는 다른 스레드에서 닫는다. 앞서 닫던 것이 아직 안 끝났으면 다시 열지 않는다 (닫기 스레드는 토픽마다 하나까지)."""
+        같은 토픽의 동시 reopen 은 하나만. 물러난 읽기는 토픽마다 하나인 닫기 스레드가 차례로 닫는다. 앞 닫기가 막혀도 다시 열 수
+        있지만, 닫기를 기다리는 읽기가 CLOSE_PENDING_MAX 개면 더 열지 않는다 (DDS 읽기 · 스레드 상한)."""
         with self.lock:
             entry = self.topics.get(topic)
-            closing = self.closing.get(topic)
-            if not entry or topic in self.reopening or closing is not None and closing.is_alive():
+            pending = len(self.to_close.get(topic, ())) + (topic in self.closing_now)
+            if not entry or topic in self.reopening or pending >= CLOSE_PENDING_MAX:
                 return False
-            self.reopening.add(topic)  # 잠금 밖 Init 동안 같은 토픽의 다른 reopen 을 막는다 (동시 교체도 닫기 하나)
+            self.reopening.add(topic)  # 잠금 밖 Init 동안 같은 토픽의 다른 reopen 을 막는다
             old, callbacks = entry
         try:
             new = self.reader(topic, old.message_type, callbacks)
@@ -95,10 +102,28 @@ class CloudBus:
             else:
                 self.topics[topic] = new, callbacks
                 stale = old
-            closer = threading.Thread(target=stale.Close, daemon=True, name='cloud-bus-close')
-            self.closing[topic] = closer
-        closer.start()
+            self.to_close.setdefault(topic, deque()).append(stale)
+            closer = self.closing.get(topic)
+            if closer is None or not closer.is_alive():
+                closer = threading.Thread(target=self.drain, args=(topic,), daemon=True, name='cloud-bus-close')
+                self.closing[topic] = closer
+                closer.start()  # 잠금 안에서 시작해 예약이 비는 틈이 없다
         return new is not None
+
+    def drain(self, topic):
+        while True:
+            with self.lock:
+                queue = self.to_close.get(topic)
+                if not queue:
+                    self.closing_now.discard(topic)
+                    self.closing.pop(topic, None)
+                    return
+                stale = queue.popleft()
+                self.closing_now.add(topic)
+            try:
+                stale.Close()
+            except Exception:
+                pass
 
     def remove(self, topic, callback):
         sub = None

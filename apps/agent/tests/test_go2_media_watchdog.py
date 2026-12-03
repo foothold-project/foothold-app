@@ -233,18 +233,20 @@ def test_raw_stamp_going_back_keeps_frames_flowing():
 
 def test_cloud_bus_reopen_keeps_one_close_thread_per_topic_and_ignores_the_retired_reader(monkeypatch):
     """Codex 5 차 2: 닫기가 막히면 교체 8 회에 닫기 스레드 8 개가 남고, 물러난 첫 읽기 콜백도 계속 전달됐다.
-    또 새 읽기의 Init 이 버스 잠금 안이라, 막히면 같은 버스의 odom 콜백도 기다렸다."""
+    또 새 읽기의 Init 이 버스 잠금 안이라, 막히면 같은 버스의 odom 콜백도 기다렸다.
+    Codex 7 차 3: 닫기가 막혀도 다시 열 수는 있되, 닫기를 기다리는 읽기는 CLOSE_PENDING_MAX 까지, 닫기 스레드는 하나."""
     import sys
+    from foothold_agent.mapping import inputs
     from foothold_agent.mapping.inputs import CloudBus
-    made, block, init_block = [], threading.Event(), threading.Event()
+    made, block, init_block, gate = [], threading.Event(), threading.Event(), {'on': False}
     class Subscriber:
         def __init__(self, topic, kind):
             self.topic = topic
             made.append(self)
         def Init(self, callback, queue):
             self.callback = callback
-            if self.topic == media.RAW_TOPIC and len([m for m in made if m.topic == media.RAW_TOPIC]) == 3:
-                init_block.wait(2.)                                 # 세 번째 RAW 읽기의 Init 이 막힘
+            if self.topic == media.RAW_TOPIC and gate['on']:
+                init_block.wait(2.)                                 # 이 RAW 읽기의 Init 이 막힘
         def Close(self):
             block.wait(5.)
     monkeypatch.setitem(sys.modules, 'unitree_sdk2py.core.channel', NS(ChannelSubscriber=Subscriber))
@@ -255,18 +257,19 @@ def test_cloud_bus_reopen_keeps_one_close_thread_per_topic_and_ignores_the_retir
     bus.subscribe('rt/utlidar/robot_odom', odom.append, odometry=True)
     before = threading.active_count()
     results = [bus.reopen(media.RAW_TOPIC) for _ in range(8)]
-    assert results[0] is True and not any(results[1:])               # 앞 닫기가 안 끝났으면 다시 열지 않음
-    assert threading.active_count()-before <= 1
+    assert results == [True]*inputs.CLOSE_PENDING_MAX + [False]*(8-inputs.CLOSE_PENDING_MAX)
+    assert threading.active_count()-before <= 1                      # 닫기 스레드는 하나
     raw = [m for m in made if m.topic == media.RAW_TOPIC]
     raw[0].callback('old')                                           # 물러난 읽기
-    raw[1].callback('new')
+    raw[-1].callback('new')
     assert got == ['new']
     block.set()
-    assert wait_for(lambda: not bus.closing[media.RAW_TOPIC].is_alive())
+    assert wait_for(lambda: media.RAW_TOPIC not in bus.closing)
     block.clear()
+    gate['on'] = True
     reopening = threading.Thread(target=bus.reopen, args=(media.RAW_TOPIC,), daemon=True)
-    reopening.start()                                                # 세 번째 RAW 읽기 Init 이 막힌 동안
-    assert wait_for(lambda: len([m for m in made if m.topic == media.RAW_TOPIC]) == 3)
+    reopening.start()                                                # 새 RAW 읽기 Init 이 막힌 동안
+    assert wait_for(lambda: len([m for m in made if m.topic == media.RAW_TOPIC]) == len(raw)+1)
     odom_reader = [m for m in made if m.topic == 'rt/utlidar/robot_odom'][0]
     done = threading.Event()
     threading.Thread(target=lambda: (odom_reader.callback('pose'), done.set()), daemon=True).start()
@@ -305,3 +308,64 @@ def test_concurrent_reopens_of_one_topic_leave_one_close_thread(monkeypatch):
     time.sleep(.2)
     assert sorted(results) == [False, True]
     assert len(closes) == 1 and len(made) == 2
+
+
+def test_a_reopen_racing_the_close_thread_start_still_leaves_one_close_thread(monkeypatch):
+    """Codex 7 차 2: 첫 닫기 스레드가 start() 하기 직전에 같은 토픽 reopen 이 오면 닫기 스레드가 둘 생겼다."""
+    import sys
+    from foothold_agent.mapping import inputs
+    from foothold_agent.mapping.inputs import CloudBus
+    paused, resume, starts = threading.Event(), threading.Event(), []
+    class Thread(threading.Thread):
+        def start(self):
+            if self.name == 'cloud-bus-close':
+                starts.append(self)
+                if len(starts) == 1:
+                    paused.set()
+                    resume.wait(2.)                                 # 첫 닫기 스레드 start 직전에 멈춤
+            super().start()
+    monkeypatch.setattr(inputs, 'threading', NS(Thread=Thread, RLock=threading.RLock))
+    class Subscriber:
+        def __init__(self, topic, kind): pass
+        def Init(self, callback, queue): pass
+        def Close(self): time.sleep(.5)
+    monkeypatch.setitem(sys.modules, 'unitree_sdk2py.core.channel', NS(ChannelSubscriber=Subscriber))
+    monkeypatch.setitem(sys.modules, 'unitree_sdk2py.idl.sensor_msgs.msg.dds_', NS(PointCloud2_=object))
+    bus = CloudBus()
+    bus.subscribe(media.RAW_TOPIC, lambda m: None)
+    first = threading.Thread(target=bus.reopen, args=(media.RAW_TOPIC,), daemon=True)
+    first.start()
+    assert paused.wait(2.)
+    second = threading.Thread(target=bus.reopen, args=(media.RAW_TOPIC,), daemon=True)
+    second.start()
+    time.sleep(.3)
+    resume.set()
+    first.join(3.); second.join(3.)
+    assert len(starts) == 1
+
+
+def test_a_stuck_close_does_not_stop_the_next_reopen_when_the_new_reader_also_goes_quiet(monkeypatch):
+    """Codex 7 차 3: 첫 닫기가 막힌 채 교체 읽기도 멎으면 뒤의 reopen 여덟 번이 모두 거절됐다."""
+    import sys
+    from foothold_agent.mapping import inputs
+    from foothold_agent.mapping.inputs import CloudBus
+    made, stuck = [], threading.Event()
+    class Subscriber:
+        def __init__(self, topic, kind): made.append(self)
+        def Init(self, callback, queue): self.callback = callback
+        def Close(self):
+            if self is made[0]:
+                stuck.wait(5.)                                      # 첫 읽기 닫기는 영영 막힘 (시험 끝까지)
+    monkeypatch.setitem(sys.modules, 'unitree_sdk2py.core.channel', NS(ChannelSubscriber=Subscriber))
+    monkeypatch.setitem(sys.modules, 'unitree_sdk2py.idl.sensor_msgs.msg.dds_', NS(PointCloud2_=object))
+    bus, got = CloudBus(), []
+    bus.subscribe(media.RAW_TOPIC, got.append)
+    try:
+        assert bus.reopen(media.RAW_TOPIC) is True                   # 첫 교체 (첫 닫기가 막힘)
+        threads = threading.active_count()
+        later = [bus.reopen(media.RAW_TOPIC) for _ in range(8)]      # 교체 읽기도 멎어 다시 연다
+        assert later[0] is True and sum(later) == inputs.CLOSE_PENDING_MAX-1
+        made[-1].callback('scan')
+        assert got == ['scan'] and threading.active_count() == threads   # 닫기 스레드는 그대로 하나
+    finally:
+        stuck.set()
