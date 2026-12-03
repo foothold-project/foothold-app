@@ -18,7 +18,7 @@ from .event_messages import render
 from .events_api import event_object, visible_events
 from .mark_scene import prepare_scene, publish_scene
 from .models import Event, Floor, Robot, Run, now
-from .record_files import retained_assets, retained_clip, retained_ids, retained_joints
+from .record_files import history_poster, retained_assets, retained_clip, retained_ids, retained_joints
 from .sim_history import HISTORY_DEVICE, HISTORY_DIR
 
 CLIP_NOT_BUILT = '사건 영상 만들기는 아직 서버에 없습니다.'
@@ -250,6 +250,26 @@ def install(app, DB, Identity, fail, authorize):
             fail(503, 'FILE_STORAGE_ERROR', '사건 영상 파일을 읽을 수 없습니다.')
         return FileResponse(path, media_type='video/mp4', headers={
             'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+        })
+
+    @app.get('/api/v1/robots/{robot_id}/records/clips/{clip_id}/poster')
+    def history_clip_poster(robot_id: UUID, clip_id: UUID, auth: Identity, db: DB):
+        """List thumbnail of a sim history clip (first frame, written with the clip). Same access as the video."""
+        robot = readable(db, auth[0], robot_id)
+        row = db.scalar(videos(auth[0], robot_id).where(
+            Event.data['joint_log']['video']['id'].as_string() == str(clip_id))) if robot.simulation else None
+        if row is None:
+            fail(404, 'NOT_FOUND', '사건 영상을 찾을 수 없습니다.')
+        if expired_ids(db, auth[0].org_id, robot_id, [clip_id]):
+            fail(410, 'CLIP_EXPIRED', CLIP_EXPIRED)
+        try:
+            path = history_poster(app.state.realtime.settings.files_root, row)
+        except (OSError, KeyError, TypeError, ValueError):
+            path = None
+        if path is None:
+            fail(404, 'NOT_FOUND', '사건 영상 미리보기 그림이 없습니다.')
+        return FileResponse(path, media_type='image/jpeg', headers={
+            'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff',
         })
 
     @app.get('/api/v1/robots/{robot_id}/records/events/{event_id}/joint-log', response_model=C.JointLogReplay)

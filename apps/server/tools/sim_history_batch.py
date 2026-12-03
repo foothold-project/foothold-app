@@ -125,6 +125,6 @@ def rollback(factory, org_id, files_root, batch, review, out):
             removed += 1
     for robot_id, run_id, _ in entries:
         for path in (root / str(robot_id)).glob(f'{run_id}-*'):
-            if path.suffix in ('.json', '.mp4'):
+            if path.suffix in ('.json', '.mp4', '.jpg'):
                 path.unlink(missing_ok=True)
     return removed

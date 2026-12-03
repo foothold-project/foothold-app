@@ -43,6 +43,22 @@ def history_assets(root, event, run, *, verify=True, include_video=True):
     return found
 
 
+def history_poster(root, event):
+    """The list thumbnail (.jpg next to the event video, sim_history.video_poster) inside this robot's
+    history directory, or None. A link or a path that resolves elsewhere is never served."""
+    from .sim_history import HISTORY_DIR
+
+    log = event.data.get('joint_log') if isinstance(event.data, dict) else None
+    video = log.get('video') if isinstance(log, dict) else None
+    if event.robot_id is None or not isinstance(video, dict) or not isinstance(log.get('path'), str):
+        return None
+    root = Path(root).resolve()
+    path = (root / log['path']).with_suffix('.jpg')
+    if path.is_symlink() or not path.resolve().is_relative_to(root / HISTORY_DIR / str(event.robot_id)):
+        return None
+    return path if path.is_file() else None
+
+
 FALL_CODES = frozenset({'FALL', 'ROBOT_FALL', 'FACTORY_FALL', 'SIM_FALL', 'ROBOT_FALL_OBSERVED'})
 
 def retained_dir(root, event):

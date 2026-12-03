@@ -95,6 +95,9 @@ def remove(root, event):
             log.warning('Clip expiry refused a path outside the robot history: event=%s', event.id)
             return 'OUTSIDE'
         path.unlink(missing_ok=True)
+        poster = candidate.with_suffix('.jpg')  # the list thumbnail goes with its video
+        if not poster.is_symlink():
+            poster.unlink(missing_ok=True)
         return CODE
     except (OSError, KeyError, TypeError, ValueError):
         log.warning('Clip expiry failed, kept and not retried: event=%s', event.id)  # no raw paths or text

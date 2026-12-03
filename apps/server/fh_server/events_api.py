@@ -16,7 +16,7 @@ from sqlalchemy import BigInteger, any_, bindparam, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import ARRAY
 from apps.contracts import models as C
 from .models import Event, Robot, Run, User
-from .record_files import history_assets, retained_assets, retained_clip, retained_ids
+from .record_files import history_assets, history_poster, retained_assets, retained_clip, retained_ids
 
 EXPORT_LIMIT = 10_000
 EXPORT_BATCH = 100
@@ -181,7 +181,14 @@ def event_for_read(row, root, allowed):
     data = dict(event.data)
     data.pop('retained_clip', None)
     data.pop('retained_video', None)
+    data.pop('poster_url', None)
     if row.robot_id in allowed:
+        try:  # u8_1 list thumbnail of a sim history clip (records.py .../poster checks it again)
+            clip_id = UUID(str(data['joint_log']['video']['id']))
+            if history_poster(root, row) is not None:
+                data['poster_url'] = f'/api/v1/robots/{row.robot_id}/records/clips/{clip_id}/poster'
+        except (OSError, KeyError, TypeError, ValueError):
+            pass
         try:
             clip = retained_clip(root, row)
             if clip is not None:
