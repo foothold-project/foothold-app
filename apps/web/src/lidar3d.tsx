@@ -91,7 +91,7 @@ export function edgeTexture(line = 'rgba(0,0,0,0.55)') {
 /** 로봇 자리: pose 가 있으면 그것, lidar_link(몸 좌표로 바꾼 한 장 — inBase)면 몸 원점, 그 밖(pose 없는 map)은 모름 */
 export const robotOf = (f: DriveFeed): Pose | null => f.pose ?? (f.frame === 'lidar_link' ? { x: 0, y: 0, z: 0, yaw: 0 } : null);
 /** 3인칭 시점: 로봇 뒤 BACK m(「뒤 2 m」 · W73) · 위 UP m 에서 로봇 앞 AHEAD m 를 본다 */
-const BACK = 2, UP = 1.6, AHEAD = 1.5;
+export const BACK = 2, UP = 1.6, AHEAD = 1.5;   // 큰 칸 · 작은 칸 · 마운트 · 맞바꿈 · 앞 / 뒤 단추 모두 이 상수 하나(팀장 12/03 19:26)
 /** 넓게(wide · A3 로봇 탭 큰 라이다 칸): 점은 조금 크게 · 바닥 띠 어둡게. 기본 시점은 작은 칸과 같은 뒤 2 m(팀장 12/03 14:34 5 · 옛 뒤 12 m 위 18 m) */
 const WIDE_DOT = 2.2, WIDE_FLOOR = 0.3;
 /** wide 높이 색 눈금: 바닥 위 점 높이 95 % 를 색표 끝(TOP_M)에 맞춤(공장 배관 · 탱크 10 m 넘어도 층마다 색이 갈림 · 실내는 그대로) */

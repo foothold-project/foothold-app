@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DriveFeed } from '../drivemedia';
-import { BLOCK, BLOCK_UP, CAP_BIG, CAP_PHONE, CAP_SMALL, EDGE_LUT, EDGE_PX, EDGE_SCALE, LUT, Lidar3D, capFor, floorPick, fillBoxes, fillEdges, fillRange, likeView, rgbOf } from '../lidar3d';
+import { BLOCK, BLOCK_UP, CAP_BIG, CAP_PHONE, CAP_SMALL, EDGE_LUT, EDGE_PX, EDGE_SCALE, LUT, Lidar3D, capFor, floorPick, BACK, UP, AHEAD, fillBoxes, fillEdges, fillRange, likeView, rgbOf } from '../lidar3d';
 import { BANDS, HEX, LEGEND_BG, TOP_M, levelOf } from '../heightcolor';
 import { JOINTS, type Pose } from '../go2model';
 import { CEIL_M } from '../drivemedia';
@@ -678,6 +678,20 @@ describe('라이다 칸 기본 시점 · 3D 조작 = 다른 3D 칸(팀장 12/03 
     expect($('[data-lidar3d]')!.dataset.l3Front).toBe('true'); expect($('[data-lidar3d]')!.dataset.l3Moved).toBeUndefined();
     put(false); run(300);
     expect(nums('l3Cam').map((x) => +x.toFixed(3))).toEqual(rearCam); expect(nums('l3At')).toEqual(rearAt);
+  });
+  it('팀장 19:26 맞바꿈: 새로 연 작은 칸(compact · 실기) → 내리고 큰 칸(like · 실기)으로 새로 마운트한 직후 카메라 = 상수(뒤 BACK · 위 UP · 앞 AHEAD) · 휠 · 끌기 없이', () => {
+    const real = { ...feed(3, 4), pose: { x: 6.3, y: -2.1, z: 0.31, yaw: 0.4 } } as DriveFeed;
+    const want = (cam: number[], at: number[]) => {
+      const c = Math.cos(0.4), s = Math.sin(0.4);
+      expect(at[0]).toBeCloseTo(6.3 + c * AHEAD, 1); expect(at[1]).toBeCloseTo(-2.1 + s * AHEAD, 1); expect(at[2]).toBeCloseTo(0.31, 1);
+      expect(at[0] + cam[0]).toBeCloseTo(6.3 - c * BACK, 1); expect(at[1] + cam[1]).toBeCloseTo(-2.1 - s * BACK, 1); expect(at[2] + cam[2]).toBeCloseTo(0.31 + UP, 1);
+      expect(Math.hypot(cam[0], cam[1], cam[2])).toBeLessThan(4);   // 옛 WIDE(뒤 12 · 위 18 · 앞 10 = 28 m)가 아님
+    };
+    act(() => { root!.render(<LidarMap key="small" feed={real} empty="" bare compact real rear={false} />); }); act(() => { vi.advanceTimersByTime(5); }); run(50);
+    want(nums('l3Cam'), nums('l3At'));
+    act(() => { root!.render(<LidarMap key="big" feed={real} empty="" bare real rear={false} like={[248, 150]} />); }); act(() => { vi.advanceTimersByTime(5); }); run(50);
+    expect($('[data-lidar3d]')!.dataset.l3Moved).toBeUndefined();
+    want(nums('l3Cam'), nums('l3At'));
   });
   it('floorPick: 기본 시점 가운데 아래 = 로봇 앞 바닥 · 오른쪽 = 오른쪽(left < 0) · 하늘 = null', () => {
     const cam = new THREE.PerspectiveCamera(55, 248 / 150, 0.05, 400), r = { x: 1, y: 2, z: 0, yaw: 0 };
