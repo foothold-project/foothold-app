@@ -1,6 +1,7 @@
 """Start the local laptop connection program; actual invocation joins DDS domain 0."""
 import argparse
 import asyncio
+import logging
 import os
 import sys
 import threading
@@ -133,7 +134,10 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
                     announce_code(os.environ, pairing.code)
                 except Exception:
                     pass
+            # 설치 QR 로 현장 Wi-Fi 에 옮긴 뒤 등록이 끝나지 않으면 (poll 거절 · 만료 · 저장 오류 · 중단) 원래 Wi-Fi 로 (Codex 15:28 반려 4).
+            undo_wifi, paired = getattr(pairing, 'wifi_undo', None), False
             try:
+              try:
                 while not stop.is_set():
                     if inputs.mac_identity is not None:
                         await inputs.mac_identity.refresh()
@@ -158,11 +162,12 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
                             credentials = replace(credentials, last_field_approval_expires_at=
                                                   saved_credentials.last_field_approval_expires_at)
                         save(credentials, args.config)
+                        paired = True
                         break
                     await asyncio.sleep(2)
                 else:
                     return
-            except PermissionError:
+              except PermissionError:
                 # 등록 실패 (서버 거절 · 만료 · 이미 쓰임 · 몸 바뀜): 화면 없는 Jetson 은 본체 스피커로 한 번 알리고 끝낸다.
                 # 소리가 다 나오도록 잠깐 (최대 PAIR_FAILED_WAIT_S) 기다린다. 소리가 안 돼도 실패는 그대로 올린다.
                 if announce_failed is None:
@@ -174,6 +179,11 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
                 except Exception:
                     pass
                 raise
+            finally:
+                if undo_wifi is not None and not paired:
+                    back = await asyncio.to_thread(undo_wifi)
+                    logging.getLogger(__name__).warning('setup QR registration did not finish; previous Wi-Fi %s',
+                                                        'restored' if back else 'did not come back')
         if (getattr(args, 'onboard', False) and inputs.mac_identity is not None
                 and credentials.mounted_binding != inputs.mac_identity.binding):
             credentials = replace(credentials, mounted_binding=inputs.mac_identity.binding)

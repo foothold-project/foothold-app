@@ -321,3 +321,43 @@ def test_operator_stop_on_an_existing_boot_latch_is_spoken(tmp_path):
             assert r.cue_log == ['stop', 'ready']
         wait_for(lambda: not r._speaking())
         r.close()
+
+
+def test_boot_stop_cue_is_retried_after_speaker_refusal_and_heard_before_first_observation(tmp_path):
+    """Codex 15:28 반려 1: 부팅 잠금 중 앱 STOP 말을 audiohub 가 처음 한 번 거절 (3104) 하면 그 뒤 ready 만 났다.
+    첫 음성 상태 관측 전에 STOP 이 들어온 경우에도 STOP 말이 없었다. 둘 다 잠긴 동안 STOP 말을 실제로 낸다."""
+    for case in ('refused_once', 'before_first_observation'):
+        t = [0.0]
+        r, io, actor = rig(tmp_path, ['ready', 'cue-stop'], now=lambda: t[0], ready_delay_s=30.0)
+        io.gate.set()
+        actor.state.update(latch=True, cause='startup', operator_stop=False)
+        if case == 'refused_once':
+            io.fail = 1
+            r.feed(sound.CUE_TICK)
+        t[0] = 25.0
+        actor.state['operator_stop'] = True
+        for t[0] in (25.0, 40.0, 55.0, 70.0):
+            r.feed(sound.CUE_TICK)
+            wait_for(lambda: not r._speaking())
+        assert 'cue-stop' in io.played, (case, io.played)
+        r.close()
+
+
+def test_stop_cue_is_not_retried_after_unlatch(tmp_path):
+    t = [0.0]
+    r, io, actor = rig(tmp_path, ['ready', 'cue-stop'], now=lambda: t[0], ready_delay_s=0.0)
+    io.gate.set()
+    actor.state.update(latch=False, cause=None, operator_stop=False)
+    r.feed(sound.CUE_TICK)
+    wait_for(lambda: not r._speaking())
+    io.fail = 1
+    actor.state.update(latch=True, cause='user_stop', operator_stop=True)
+    t[0] = 20.0
+    r.feed(sound.CUE_TICK)
+    wait_for(lambda: not r._speaking())
+    actor.state.update(latch=False, cause=None, operator_stop=False)
+    for t[0] in (25.0, 40.0):
+        r.feed(sound.CUE_TICK)
+        wait_for(lambda: not r._speaking())
+    assert 'cue-stop' not in io.played
+    r.close()

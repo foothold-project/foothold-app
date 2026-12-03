@@ -39,12 +39,10 @@ bool valid_grid(const ame2::Grid& grid) {
 }
 }
 
-Ame2Receiver::Ame2Receiver(std::filesystem::path path) : path_(std::move(path)), fd_(bind_private_datagram(path_)) {}
+Ame2Receiver::Ame2Receiver(std::filesystem::path path)
+    : path_(std::move(path)), fd_(bind_private_datagram(path_, &inode_)) {}
 
-Ame2Receiver::~Ame2Receiver() {
-    close(fd_);
-    unlink(path_.c_str());
-}
+Ame2Receiver::~Ame2Receiver() { release_private_datagram(path_, fd_, inode_); }
 
 const Ame2Input* Ame2Receiver::latest(Tick now) {
     FramePacket packet;

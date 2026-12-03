@@ -924,3 +924,36 @@ def test_registered_robot_setup_qr_moves_wifi_only_and_keeps_token(tmp_path):
                                                           ('/api/v1/pairing/offer/wifi', 'JOINED')]
         assert used == [TOKEN] and load(path) == old
     asyncio.run(scenario())
+
+
+# Codex 15:28 반려 4: a refused registration poll after the setup-QR move returns to the previous Wi-Fi.
+@pytest.mark.parametrize('up_rc', [0, 4])
+def test_setup_qr_poll_refused_returns_to_previous_wifi(tmp_path, up_rc):
+    from urllib.error import HTTPError
+
+    from foothold_agent.setup.__main__ import connect
+    from test_setup_wifi_qr import HOT_UUID, Fake, qr
+
+    async def scenario():
+        path = tmp_path/'private'/'agent.json'
+        calls, fake = [], Fake(up_rc=up_rc)
+
+        def post(endpoint, body, token=None):
+            calls.append((endpoint, body))
+            if endpoint.endswith('/offer/claim'):
+                return dict(pairing_id=PID, poll_secret='p'*43, expires_at=time.time()+300)
+            if endpoint.endswith('/poll'):
+                raise HTTPError(endpoint, 403, 'refused', {}, None)
+            return {}
+
+        async def runtime(*args, **kwargs):
+            raise AssertionError('no runtime without registration')
+        with pytest.raises(PermissionError):
+            await connect(setup_qr_args(path), Status(), asyncio.Event(), **setup_dependencies(),
+                          pairing_factory=lambda server: Pairing(server, post=post), runtime=runtime,
+                          setup_qr_reader=qr, wifi_runner=fake.run, online_for=lambda server: fake.online,
+                          announce_failed=lambda env: None)
+        assert not path.exists()
+        assert [c[0][-5:-3] for c in fake.calls if 'up' in c[0]] == [['up', 'uuid']]
+        assert (fake.active == HOT_UUID) == (up_rc == 0)
+    asyncio.run(scenario())

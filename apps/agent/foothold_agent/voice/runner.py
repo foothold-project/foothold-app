@@ -292,6 +292,7 @@ class Runner:
         self.ready_waiting = False  # 켜짐 인사가 본체 스피커를 기다림 (기록 한 줄만)
         self.act_next = None  # 낼 동작 말 (이름, 글, 소리 이름들). 여럿이 잇따르면 마지막 하나만
         self.ready_inflight = self.registered_inflight = self.periodic_inflight = False  # 줄에 넣고 아직 끝나지 않음
+        self.stop_retry_at = None  # 사람 STOP 말을 스피커가 거절함: 이때부터 잠긴 동안 다시 (Codex 15:28 반려 1)
         self.server_lost_said = False
         self.battery_said = set()
         # 실기 (attach): 소리는 따로 실. 시험의 기본은 같은 실 (소리 차례를 바로 본다).
@@ -375,13 +376,19 @@ class Runner:
             return
         # 사람 STOP 과 동작 시작 말은 다른 무엇 (명령 처리 · 등록 · 켜짐 인사 · 앞 소리) 도 기다리지 않는다 (Codex 14:33 반려 1 · 2).
         # 사람 STOP: 새로 잠김 (원인 user_stop) 또는 이미 잠긴 채 (부팅 잠금 등, 원인이 startup 으로 남음) 사람 STOP 이 들어옴.
-        stop = prev is not None and now['latch'] and (
-            (not prev['latch'] and now['cause'] == 'user_stop')
-            or (bool(now.get('operator_stop')) and not prev.get('operator_stop')))
-        if stop:
+        # 첫 관측 전에 들어온 앱 STOP 도 (prev 없음 · operator_stop 이 이미 켜짐) 사람 STOP 으로 본다 (Codex 15:28 반려 1).
+        stop = now['latch'] and (
+            (prev is not None and not prev['latch'] and now['cause'] == 'user_stop')
+            or (bool(now.get('operator_stop')) and not (prev or {}).get('operator_stop')))
+        if not now['latch']:
+            self.stop_retry_at = None  # 풀린 뒤에는 늦은 정지 말을 내지 않는다
+        retry = (not stop and self.stop_retry_at is not None and self.now() >= self.stop_retry_at
+                 and (now['cause'] == 'user_stop' or bool(now.get('operator_stop'))))
+        if stop or retry:
             self.act_start = self.act_next = None  # 정지 전에 시작한 동작 말은 정지 뒤에 내지 않는다
-            if self.now() - self.cue_at.get('stop', float('-inf')) >= CUE_GAP_S:
-                self._cue('stop', urgent=True)
+            if retry or self.now() - self.cue_at.get('stop', float('-inf')) >= CUE_GAP_S:
+                self.stop_retry_at = None
+                self._cue('stop', urgent=True, done=self._stop_done)
         if self.act_start is not None:
             name, text, parts = self.act_start
             self.act_start = None
@@ -479,6 +486,10 @@ class Runner:
         log.warning('voice ready cue %s', 'played' if 'ready' not in self.missing else 'no sound file')
         self.ready_said = True
         self.periodic_at = self.now()  # 주기는 켜질 때 인사부터 센다
+
+    def _stop_done(self, ok):
+        if not ok:  # 스피커 거절 (부팅 중 audiohub 3104 등) · 뒤 말에 밀려 버려짐: 잠긴 동안 몇 초 뒤 다시
+            self.stop_retry_at = self.now() + READY_RETRY_S
 
     def _registered_done(self, ok):
         self.registered_inflight = False

@@ -8,6 +8,8 @@
 #include <string>
 #include <stdexcept>
 #include <system_error>
+#include <fcntl.h>
+#include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -24,7 +26,7 @@ struct Packet {
 static_assert(sizeof(Packet) == 8 + 3600 * sizeof(float));
 }
 
-int bind_private_datagram(const std::filesystem::path& path) {
+int bind_private_datagram(const std::filesystem::path& path, std::uint64_t* inode) {
     const auto parent = path.parent_path();
     struct stat info{};
     if (!path.is_absolute() || lstat(parent.c_str(), &info) != 0 ||
@@ -41,6 +43,15 @@ int bind_private_datagram(const std::filesystem::path& path) {
     // persistent folder (--ame2-socket under $HOME) every later start then failed with EADDRINUSE
     // (Go2 X 12/03 12:12 boot: 135 restarts, START unreachable). Remove it only when it is our own
     // socket file and nobody receives on it; a live receiver keeps it and bind still fails.
+    // Two starts at once must not both judge it stale and remove each other's new socket (Codex 15:28):
+    // the check, removal and bind run under an exclusive lock on the private folder itself (no lock file left).
+    const int lock = open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+    if (lock == -1 || flock(lock, LOCK_EX) != 0) {
+        const int error = errno;
+        if (lock != -1) close(lock);
+        close(fd);
+        throw std::system_error(error, std::generic_category(), "lock datagram socket path");
+    }
     struct stat old{};
     if (lstat(path.c_str(), &old) == 0 && S_ISSOCK(old.st_mode) && old.st_uid == geteuid()) {
         const int probe = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
@@ -51,12 +62,23 @@ int bind_private_datagram(const std::filesystem::path& path) {
             if (stale) unlink(path.c_str());
         }
     }
-    if (::bind(fd, reinterpret_cast<const sockaddr*>(&local), sizeof(local)) != 0) {
-        const int error = errno;
+    const bool bound = ::bind(fd, reinterpret_cast<const sockaddr*>(&local), sizeof(local)) == 0;
+    const int error = errno;
+    struct stat mine{};
+    if (bound && inode) *inode = lstat(path.c_str(), &mine) == 0 ? mine.st_ino : 0;
+    close(lock);
+    if (!bound) {
         close(fd);
         throw std::system_error(error, std::generic_category(), "bind datagram socket");
     }
     return fd;
+}
+
+void release_private_datagram(const std::filesystem::path& path, int fd, std::uint64_t inode) {
+    struct stat now{};
+    if (inode != 0 && lstat(path.c_str(), &now) == 0 && S_ISSOCK(now.st_mode) && now.st_ino == inode)
+        unlink(path.c_str());
+    close(fd);
 }
 
 namespace {
@@ -84,11 +106,9 @@ DepthLink read_depth_link(const std::filesystem::path& usb_devices) {
     return DepthLink::none;
 }
 
-DepthReceiver::DepthReceiver(std::filesystem::path path) : path_(std::move(path)), fd_(bind_private_datagram(path_)) {}
-DepthReceiver::~DepthReceiver() {
-    close(fd_);
-    unlink(path_.c_str());
-}
+DepthReceiver::DepthReceiver(std::filesystem::path path)
+    : path_(std::move(path)), fd_(bind_private_datagram(path_, &inode_)) {}
+DepthReceiver::~DepthReceiver() { release_private_datagram(path_, fd_, inode_); }
 
 const Depth* DepthReceiver::latest(Tick now, Tick* frame_stamp) {
     Packet packet;

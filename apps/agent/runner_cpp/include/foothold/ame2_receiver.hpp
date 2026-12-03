@@ -34,6 +34,7 @@ public:
 
 private:
     std::filesystem::path path_;
+    std::uint64_t inode_ = 0;  // before fd_: bind_private_datagram fills it while fd_ is set
     int fd_;
     Ame2Input input_;
     ame2::Frame frame_;
