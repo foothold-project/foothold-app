@@ -17,7 +17,7 @@ from foothold_agent.safety.core import BOOT_LOCK_CAUSES
 from . import sound
 from .actor import Actor
 from .relay import Relay, RelayError, origin_from_ws
-from .wake import STOP_WORDS, Flow, Segmenter, stop_said
+from .wake import STOP_WORDS, Flow, Segmenter, flat, stop_said
 
 log = logging.getLogger('foothold.voice')
 REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupported': 'refused',
@@ -187,7 +187,7 @@ class Local:
         if not os.path.isfile(os.path.join(model_dir, 'model.bin')):
             raise FileNotFoundError('voice wake model missing')
         # 모델은 처음 받아쓸 때 (음성 스레드 안) 올린다: 코어 · nice 를 묶은 스레드에서 ctranslate2 일꾼이 생기게 (pin).
-        self.model_dir, self.threads, self.model = model_dir, threads, None
+        self.model_dir, self.threads, self.model, self.names = model_dir, threads, None, list(names)
         self.lock = threading.Lock()
         self.run_lock = threading.Lock()   # 창 (WINDOW) 을 바꿔 다시 받아쓰는 동안 다른 받아쓰기가 끼지 않게
         # 정지 · 이동 낱말을 미리 알려 준다: 없으면 small 모델이 「멈춰」 를 「멍쳐」, 「정지」 를 「정신」 으로 적었음 (A24 녹음, Codex P1)
@@ -203,13 +203,18 @@ class Local:
         samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
         with self.run_lock:
             text = self._transcribe(samples)
-            if self.short and echoed(text, self.prompt):   # 되읽기: 이 말만 30 초 창으로 다시 (드묾 · 예전 시간)
+            # 이 말만 30 초 창으로 다시 (드묾 · 예전 시간): 앞 문구 되읽기, 또는 정지 낱말이 들렸는데 정지로 판정되지 않음
+            # (짧은 창이 「헤이 풋홀드 멈춰」 를 「게이, 퍽폴드, 멈춰.」 로 적어 정지를 놓침 · Codex 12/03 wake_short_stop-1). 정지 말은 놓치지 않는다
+            if self.short and (echoed(text, self.prompt) or self._stop_unsure(text)):
                 WINDOW[0] = 3000
                 try:
                     text = self._transcribe(samples)
                 finally:
                     WINDOW[0] = WAKE_FRAMES
         return text
+
+    def _stop_unsure(self, text):
+        return any(w in flat(text) for w in STOP_WORDS) and not stop_said(text, self.names)
 
     def _transcribe(self, samples):
         # 시각 토큰 없이 (깨움 · 명령 판정은 글만 본다), 짧은 창에서 되풀이가 길어지지 않게 토큰 상한

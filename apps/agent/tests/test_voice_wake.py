@@ -16,7 +16,7 @@ from foothold_agent.voice import sound
 from foothold_agent.voice.actor import Actor
 from foothold_agent.voice.relay import RelayError, origin_from_ws
 from foothold_agent.voice.runner import Runner
-from foothold_agent.voice.wake import Flow, Segmenter, match
+from foothold_agent.voice.wake import Flow, Segmenter, match, stop_said
 
 AUDIO = Path(os.environ.get('FH_VOICE_A24_AUDIO', '/home/jay/data/foothold-app-final/voice-a24/audio'))
 MODEL = os.environ.get('FH_VOICE_WAKE_MODEL', '/home/jay/data/models/faster-whisper-small')
@@ -725,3 +725,22 @@ def test_prompt_echo_is_seen_but_real_commands_are_not():
     assert echoed('쌀이 풋홀드, 멈춰, 정지, 전진, 앞으로 가.', prompt)
     for real in ('헤이 풋홀드, 멈춰,', '헤이 풋홀드 정지', '헤이 풋홀드, 전진,', '헤이 풋홀드 앞으로', '멈춰 정지', '앞으로 가'):
         assert not echoed(real, prompt), real
+
+
+def test_unrecognized_stop_word_is_transcribed_again_with_the_full_window():
+    # Codex 12/03 wake_short_stop-1: 짧은 창이 「헤이 풋홀드 멈춰」 를 「게이, 퍽폴드, 멈춰.」 로 적어 정지를 놓쳤다 -> 30 초 창으로 다시
+    import numpy as np
+    from foothold_agent.voice import runner as R
+    local = object.__new__(R.Local)
+    local.names, local.short, local.prompt = NAMES, True, '헤이 ' + NAMES[0] + ', 멈춰, 정지, 전진, 앞으로 가, 뒤로 가.'
+    local.lock, local.run_lock, local.model = threading.Lock(), threading.Lock(), object()
+    windows = []
+    replies = {R.WAKE_FRAMES: '게이, 퍽폴드, 멈춰.', 3000: '게이, 풋홀드, 멈춰.'}
+    local._transcribe = lambda samples: (windows.append(R.WINDOW[0]), replies[R.WINDOW[0]])[1]
+    pcm = np.zeros(16000, dtype=np.int16).tobytes()
+    assert local(pcm) == '게이, 풋홀드, 멈춰.' and windows == [R.WAKE_FRAMES, 3000] and R.WINDOW[0] == R.WAKE_FRAMES
+    windows.clear(); replies[R.WAKE_FRAMES] = '헤이 풋홀드, 멈춰.'   # 이미 정지로 판정되면 다시 하지 않음
+    assert stop_said(local(pcm), NAMES) and windows == [R.WAKE_FRAMES]
+    windows.clear(); replies[R.WAKE_FRAMES] = '헤이 풋홀드 앞으로'   # 정지 낱말 없음
+    local(pcm)
+    assert windows == [R.WAKE_FRAMES]

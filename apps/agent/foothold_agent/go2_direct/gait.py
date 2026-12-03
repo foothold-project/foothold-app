@@ -24,10 +24,11 @@
 하위 모드를 가르는 값은 error_code 하나 (11/30 trace 조사). 2010 = 순정 Classic (리모컨 START+RIGHT · 실행기 넘김 직후
 100 -> 2010, LEFT · RIGHT 로 100 복귀), 100 = 순정 Sports (Agile).
 규칙 (팀장 12/01 00:30, 짐작 없음 · 12/03 15:00 「앉기 코드 정확히」):
-  순정: 2010 'classic' · 100 'sport'. 아래 자세 · 동작 코드 (POSE_CODES) 동안은 마지막으로 본 2010 · 100 의 모드를 그대로
+  순정: 2010 'classic' · 100 'sport'. 칩 (state) 은 아래 자세 · 동작 코드 (POSE_CODES) 동안 마지막으로 본 2010 · 100 의 모드를 그대로
   (앉거나 엎드려도 순정의 걸음 설정은 그대로, 다시 서면 그 값이 다시 나온다). 본 적이 없으면 None. 그 밖의 값은 None (모름) 이고
-  값이 바뀔 때 한 번 GO2_GAIT_UNKNOWN error_code=<n>. 저수준 (START 표시 파일) 에 들어가면 기억을 지운다: 실행기가 돌려줄 때는
-  고른 모드로 새로 서므로 그 앞 순정 모드를 다시 쓰지 않는다.
+  값이 바뀔 때 한 번 GO2_GAIT_UNKNOWN error_code=<n>. 표에 없는 값 · 끊김 · 저수준 (START 표시 파일) 에서는 기억을 지운다: 실행기가
+  돌려줄 때는 고른 모드로 새로 서므로 그 앞 순정 모드를 다시 쓰지 않는다. mode() (스캔 Classic 확인 · 알림 말) 는 기억을 쓰지 않는다.
+  칩이 1002 (서서 대기) 등을 따로 보일지 · 기억할지는 팀장 결정 대기 (12/03).
   자세 · 동작 코드 표 (Go2 X 1.1.15 · Jetson r6 기록 GO2_POSTURE, 12/03 14:05 ~ 15:22. Unitree 공식 정의는 못 찾음: 문서 사이트는
   스크립트로만 그려져 내려받지 못했고 순정 앱 2.0.0 묶음에도 표가 없음. 이름은 기록 장면에서 붙인 것):
     1001 엎드려 힘 뺌 (높이 0.07, 리모컨 엎드리기 끝 · 일어서기 시작)   1002 서서 잠금 (0.07 → 0.32, 일어서기 · 엎드리기 첫 단계)
@@ -245,24 +246,28 @@ class Gait:
         return ('START+UP', 'StandUp') if self.ame2_enabled else START_KEY
 
     def mode(self):
-        """지금 걸음 칩 값만 (state() 의 gait 와 같은 규칙, 기록 없음). 본체 스피커 알림 말 (voice.actor.gait_cues) 이
-        음성 스레드에서 읽는다: 실행기 상태 · SportModeState 표본은 각자 잠금 · 신선도 검사를 거친다."""
+        """지금 받은 걸음 모드만: 저수준은 실행기 정책 이름, 순정은 신선한 표본의 2010 · 100 (기억 없음). 그 밖은 None.
+        스캔 시작 전 Classic 확인 같은 판정과 본체 알림 말 (voice.actor.gait_cues) 이 읽는다. 자세 코드 동안 칩만 마지막 모드를
+        지키는 것 (state) 과 나눈다: 기억한 Classic 으로 「지금 Classic」 을 통과시키지 않게 (Codex 12/03 스캔 재현).
+        실행기 상태 · SportModeState 표본은 각자 잠금 · 신선도 검사를 거친다."""
         from .sink import start_active
         if start_active():
-            self._last_factory = None
             return self.policy
-        return self._factory(self.sink._posture_sample().get('motion_state'))
+        state = self.sink._posture_sample().get('motion_state')
+        return FACTORY_GAITS.get(state) if type(state) is int else None
 
     def _factory(self, state):
-        """순정 error_code -> 칩. 2010 · 100 은 그대로 (기억), 자세 · 동작 코드는 기억한 모드, 그 밖 · 표본 없음은 None.
-        기억은 칩을 읽을 때 한다 (상태 보고마다 · 본체 알림 실 0.2 s 마다): 그 사이만 잠깐 지난 100 · 2010 은 못 볼 수 있다."""
-        if type(state) is not int:
-            return None
-        gait = FACTORY_GAITS.get(state)
+        """칩 (state) 전용 순정 error_code -> 칩. 2010 · 100 은 그대로 (기억), 자세 · 동작 코드는 기억한 모드.
+        표본 없음 (끊김) · 표에 없는 값은 None 이고 기억도 지운다 (모르는 구간을 지나 옛 모드를 다시 쓰지 않음, Codex 12/03).
+        기억은 상태 보고마다 칩을 만들 때 한다: 그 사이만 잠깐 지난 100 · 2010 은 못 볼 수 있다."""
+        gait = FACTORY_GAITS.get(state) if type(state) is int else None
         if gait is not None:
             self._last_factory = gait
             return gait
-        return self._last_factory if state in POSE_CODES else None
+        if type(state) is not int or state not in POSE_CODES:
+            self._last_factory = None
+            return None
+        return self._last_factory
 
     def state(self):
         """지금 모드 · 고를 수 있는 모드. 칩 규칙은 이 파일 머리 「걸음 칩」."""

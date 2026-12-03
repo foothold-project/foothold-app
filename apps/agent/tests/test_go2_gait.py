@@ -632,7 +632,8 @@ def test_factory_chip_keeps_the_last_walk_mode_through_sit_lie_and_action_codes(
     for c in code:
         measured(0, error_code=c)
         assert chip(session) == walk, f'{scene}: error_code {c}'
-        assert session.posture_sink.gait.mode() == walk, '본체 알림 말도 같은 값'
+        # 지금 받은 값만 (스캔 Classic 확인 · 알림 말): 자세 코드 동안은 모름, 기억을 쓰지 않는다
+        assert session.posture_sink.gait.mode() == (walk if c in (100, 2010) else None)
     assert not [r for r in caplog.records if 'GO2_GAIT_UNKNOWN' in r.getMessage()]
 
 
@@ -646,10 +647,44 @@ def test_factory_chip_pose_codes_without_a_seen_walk_mode_stay_unknown():
     assert chip(session) == 'sport'   # 기억은 칩을 읽을 때 (상태 보고 · 알림 실 0.2 s 마다)
     measured(0, error_code=1007)
     assert chip(session) == 'sport'
-    measured(0, error_code=0)   # 표에 없는 값은 기억이 있어도 모름
+    measured(0, error_code=0)   # 표에 없는 값은 기억이 있어도 모름 · 기억도 지움
     assert chip(session) is None
-    clock.value += 1.   # 끊김 (신선한 표본 없음) 도 모름
+    measured(0, error_code=1007)
+    assert chip(session) is None, '모르는 값 뒤에는 옛 모드를 다시 쓰지 않는다'
+    measured(0, error_code=100)
+    assert chip(session) == 'sport'
+    clock.value += 1.   # 끊김 (신선한 표본 없음) 도 모름 · 기억도 지움
     assert chip(session) is None
+
+
+def test_unknown_gap_clears_the_chip_memory_codex_1203():
+    # Codex 12/03: 2010 -> 1009 -> 신선 표본 없음 -> 1002 에서 classic -> None -> None -> classic 이 되던 것
+    clock, _, _, _, session, _, measured, _ = rig(0)
+    measured(0, error_code=2010)
+    assert chip(session) == 'classic'
+    measured(0, error_code=1009)
+    assert chip(session) is None
+    measured(0, error_code=1002)
+    assert chip(session) is None
+    measured(0, error_code=2010)
+    assert chip(session) == 'classic'
+    clock.value += 1.
+    assert chip(session) is None
+    measured(0, error_code=1002)
+    assert chip(session) is None
+
+
+def test_mode_is_the_measured_2010_only_for_the_scan_classic_check():
+    # Codex 12/03 스캔 재현 (b38ffa177 server.py 가 gait.mode() 로 Classic 확인): 2010 -> 1002 에서 칩은 classic 이어도
+    # mode() 는 None 이라 slam start 를 보류한다. 지금 받은 2010 만 Classic
+    _, _, _, _, session, _, measured, _ = rig(0)
+    gait = session.posture_sink.gait
+    measured(0, error_code=2010)
+    assert chip(session) == 'classic' and gait.mode() == 'classic'
+    measured(0, error_code=1002)
+    assert chip(session) == 'classic' and gait.mode() is None
+    measured(0, error_code=2010)
+    assert gait.mode() == 'classic'
 
 
 def test_start_clears_the_remembered_factory_mode(tmp_path, monkeypatch, runner):
