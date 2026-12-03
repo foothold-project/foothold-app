@@ -3070,6 +3070,22 @@ class TerrainList(Contract):
     next_cursor: str | None = None
 
 
+class TerrainSimStart(Contract):
+    """POST /api/v1/terrains/{id}/simulate: 저장된 지형으로 시뮬 로봇 한 대를 띄운다 (응답 SimRobot, 세계 id terrain-<sha256 32>).
+    시작 자리는 지형 spec 의 spawn. 모두 생략 가능 (본문 {} = 새 동적 시뮬 로봇)."""
+    robot_id: UUID | None = Field(default=None, description='생략 = 새 동적 시뮬 로봇. 슬롯 고정 시뮬 관리자면 띄울 슬롯.')
+    name: str | None = Field(default=None, min_length=1, max_length=128, exclude_if=lambda value: value is None,
+        description='로봇 이름 (SimStartRequest.name 과 같은 규칙).')
+    auto_name: bool = Field(default=False, exclude_if=lambda value: not value,
+        description='조직의 다음 K-번호. name 과 함께 쓸 수 없다.')
+
+    @model_validator(mode='after')
+    def exclusive_name(self):
+        if self.auto_name and self.name is not None:
+            raise ValueError('name or auto_name, not both')
+        return self
+
+
 class FloorCreate(MapName):
     level: int = Field(strict=True, ge=-1000, le=1000)
 
@@ -5808,6 +5824,7 @@ REQUEST_MODELS.update({PushSubscribe, PushUnsubscribe})
 REQUEST_MODELS.add(AgentVoiceCommand)
 REQUEST_MODELS.update({MappingRawComplete, MappingRawFile})
 REQUEST_MODELS.update({PhonePassRequest, CameraHello, SimWorldStart, SimStartRequest, SimProvision, SimVitalsStart, SimRemove})
+REQUEST_MODELS.add(TerrainSimStart)
 REQUEST_MODELS.update({PhotoParams, WaitParams, ConfirmParams, SensorLogParams, GaitSwitchParams, GasMeasureParams, MissionStep,
                        MissionWrite, ScenarioPoint, ScenarioWaypoint, ScenarioFinish, ScenarioWrite})
 

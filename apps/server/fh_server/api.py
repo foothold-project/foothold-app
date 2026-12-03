@@ -152,6 +152,8 @@ class Settings:
     sim_pass_key_file: str | None = None
     simmgr_url: str | None = None
     simmgr_auth_file: str | None = None
+    # 만든 지형 모의 실행 (POST /api/v1/terrains/{id}/simulate): simmgr 와 함께 보는 spec 폴더 (절대 경로, 저장소 밖)
+    sim_terrain_dir: str | None = None
     tunnel_origin: str | None = None
     server_drive_robots: frozenset[UUID] = frozenset()
     server_drive_enabled: bool | None = None
@@ -198,6 +200,7 @@ class Settings:
                    schedule_real_robots=os.environ.get('FH_SCHEDULE_REAL_ROBOTS', '0') == '1',
                    sim_low_battery_pairs=parse_pairs(os.environ.get('FH_SIM_LOW_BATTERY_PAIRS', '')),
                    simmgr_url=os.environ.get('FH_SIM_MANAGER_URL'), simmgr_auth_file=os.environ.get('FH_SIM_AUTH_FILE'),
+                   sim_terrain_dir=os.environ.get('FH_SIM_TERRAIN_DIR') or None,
                    tunnel_origin=tunnel_origin(os.environ),
                    server_drive_enabled=(os.environ['FH_SERVER_DRIVE_ENABLED'] == '1'
                        if 'FH_SERVER_DRIVE_ENABLED' in os.environ else None),

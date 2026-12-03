@@ -1,6 +1,7 @@
 """Authenticated lifecycle relay. Phone commands and pass issuance stay independent."""
 import asyncio
 from contextlib import suppress
+import hashlib
 from datetime import timedelta
 import json
 import logging
@@ -24,7 +25,7 @@ from apps.contracts import models as C
 from apps.contracts.simulation_ports import allowed_ports, extra_ports_from_env
 from .map_files import cell_free, gray_pixels
 from .maps import bounded_features, within_map
-from .models import Building, Event, Floor, MapVersion, Robot, Upload, User, now
+from .models import Building, Event, Floor, MapVersion, Robot, Terrain, Upload, User, now
 from .zones import inside_polygon
 from . import phone_pass
 from .security import digest, token
@@ -247,6 +248,39 @@ def simulator_world(world_id, spawn_floor_id):
         return False
 
 
+TERRAIN_MAX_BYTES = 65536  # simmgr mujoco_launcher.TERRAIN_MAX_BYTES
+
+
+def write_terrain_world(folder, spec, fail):
+    """Stored terrain spec -> simmgr world id terrain-<sha256[:32]> of its canonical JSON, written once to
+    FH_SIM_TERRAIN_DIR/<id>.json (temporary file + rename). simmgr re-checks the bytes and runs validateTerrain."""
+    if not folder:
+        fail(503, 'SIM_TERRAIN_DISABLED', '시뮬 서버에 만든 지형 폴더가 설정되지 않았습니다.')
+    try:
+        spec = C.TerrainSpec.model_validate(spec)
+    except ValueError:
+        fail(422, 'INVALID_TERRAIN', '저장된 지형이 지금 형식 검사를 넘지 못합니다. 지형을 고쳐 다시 저장해 주세요.')
+    data = json.dumps(spec.model_dump(mode='json', by_alias=True), ensure_ascii=False, sort_keys=True,
+                      separators=(',', ':'), allow_nan=False).encode()
+    if len(data) > TERRAIN_MAX_BYTES:
+        fail(422, 'INVALID_TERRAIN', '지형이 너무 큽니다.')
+    world_id = 'terrain-' + hashlib.sha256(data).hexdigest()[:32]
+    target = Path(folder) / (world_id + '.json')
+    try:
+        if not (target.is_file() and not target.is_symlink() and target.read_bytes() == data):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temporary = target.with_name(f'.{world_id}.{uuid4().hex}.tmp')
+            try:
+                with temporary.open('xb') as out:
+                    out.write(data)
+                os.replace(temporary, target)
+            finally:
+                temporary.unlink(missing_ok=True)
+    except OSError:
+        fail(503, 'FILE_STORAGE_ERROR', '시뮬 지형 파일을 저장할 수 없습니다.')
+    return world_id
+
+
 def started_at(db, org_id, robot_id, generation):
     """The start point this generation was requested with ([x, y, yaw]), or None for the world default."""
     data = db.scalar(select(Event.data).where(Event.org_id == org_id, Event.code == 'SIM_ROBOT_REQUESTED',
@@ -357,6 +391,22 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
     @app.post('/api/v1/simulation/robots', response_model=C.SimRobot, status_code=201)
     def add(body: C.SimStartRequest, auth: Identity, db: DB, response: Response):
         return start(body, auth[0], db, response)
+
+    @app.post('/api/v1/terrains/{terrain_id}/simulate', response_model=C.SimRobot, status_code=201)
+    def simulate_terrain(terrain_id: str, auth: Identity, db: DB, response: Response,
+                         body: C.TerrainSimStart | None = None):
+        """Saved terrain -> one simulation robot (simmgr MuJoCo world terrain-<sha256 32>, write_terrain_world), then the ordinary start path."""
+        user = auth[0]
+        authorize(user, 'O')
+        body = body or C.TerrainSimStart()
+        row = db.scalar(select(Terrain).where(Terrain.org_id == user.org_id, Terrain.id == terrain_id))
+        if row is None:
+            fail(404, 'NOT_FOUND', '지형을 찾을 수 없습니다.')
+        if row.archived_at is not None:
+            fail(409, 'RESOURCE_ARCHIVED', '휴지통의 지형을 먼저 되돌려 주세요.')
+        world_id = write_terrain_world(settings.sim_terrain_dir, row.spec, fail)
+        return start(C.SimStartRequest(world_id=world_id, robot_id=body.robot_id, name=body.name,
+                                       auto_name=body.auto_name), user, db, response)
 
     def start(body, user, db, response, *, expected_generation=None):
         authorize(user, 'O')
