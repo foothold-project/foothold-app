@@ -10,6 +10,7 @@ import time
 import wave
 
 CUE_TICK = object()  # speaker check when the microphone has no PCM to deliver
+MIC_DROP = object()  # io 가 쌓인 마이크 소리를 버렸음 (줄 넘침): 듣던 말만 버리고 깨운 창은 그대로 (b'' 는 소리 길 끊김)
 
 RATE = 16000
 CHUNK = 1600  # 0.1 s

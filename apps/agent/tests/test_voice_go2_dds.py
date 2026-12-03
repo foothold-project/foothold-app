@@ -332,13 +332,14 @@ def test_normalize_boosts_quiet_speech_but_caps_gain():
 
 
 def test_full_queue_keeps_fresh_audio_and_marks_the_gap():
-    # Codex 7 차 P1: 가득 차면 오래된 소리를 버리고 새 소리 (정지 말일 수 있음) 를 살린다. 버린 자리는 b'' 로.
+    # Codex 7 차 P1: 가득 차면 오래된 소리를 버리고 새 소리 (정지 말일 수 있음) 를 살린다. 버린 자리는 MIC_DROP 으로
+    # (소리 길 끊김 b'' 와 달리 깨운 창은 닫지 않음 · wake-1203).
     dds, box, _ = make()
     dds.q = __import__('queue').Queue(maxsize=3)
     for i in range(5):
         box['cb'](bytes([i + 1]) * 1600)
     gen = dds.chunks()
-    assert next(gen) == b''
+    assert next(gen) is sound.MIC_DROP
     got = next(gen)
     dds.close()
     assert got[:1] == bytes([3])  # 1 · 2 는 버리고 3 부터
