@@ -49,6 +49,10 @@
 .u8 .u8-focus{display:flex;align-items:center;gap:12px}
 .u8 .u8-focus .btns{height:36px;padding:0 14px;font-size:13.5px}
 .u8 .u8-msg .btns{height:36px;padding:0 14px;font-size:13.5px;margin-left:8px}
+/* 경로 복구 줄 (실행 보고서 · 경로 실패): 보고서 단추와 같은 칸 (u8-msg 다시 시도와 같은 높이) */
+.u8 [data-route-recovery]{margin-top:14px;font-size:14px;font-weight:600}
+.u8 [data-route-recovery] .btns{height:36px;padding:0 14px;font-size:13.5px}
+.u8 [data-route-recovery] .lv-note,.u8 [data-route-recovery] .fh-msg{font-size:13px;margin:6px 0 0}
 /* 쪽 넘김(pageturn.tsx Turn): 줄 칸(flex:1) 아래 64 px 자리 · 판 맨 아래 12 px 에 고정 · 줄 수와 무관하게 같은 자리 */
 .u8 .lst>.u8-more{flex:none;position:relative;height:64px}
 

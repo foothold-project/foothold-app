@@ -125,11 +125,12 @@ export function PhoneHistory(c: HistoryCtx) {
       </div>
       <div className="p4-vl" />
       <div className="p4-hd2 det" aria-label={shown && shown.id === focused?.id ? '알림에서 연 기록' : '고른 알림'}>
-        {shown ? <Picked key={shown.id} e={shown} who={n.robot(shown)} by={n.user(shown)} to={sentTo(shown, c)} cancel={c.cancel} run={(id, from) => setRunOf({ id, robotId: shown.robot_id ?? undefined, from })} map={(id) => c.go('drive', id)} />
+        {/* 실행 기록은 오른쪽 칸 안에서 연다 (칸 밖에 두면 목록 판 뒤로 깔려 겹침 · 격리 12/04) */}
+        {runOf ? <RunReport key={runOf.id} id={runOf.id} cancel={c.cancel} close={() => { runOf.from.focus(); setRunOf(null); }} robotId={runOf.robotId} robots={c.robots} user={c.user} />
+          : shown ? <Picked key={shown.id} e={shown} who={n.robot(shown)} by={n.user(shown)} to={sentTo(shown, c)} cancel={c.cancel} run={(id, from) => setRunOf({ id, robotId: shown.robot_id ?? undefined, from })} map={(id) => c.go('drive', id)} />
           : focusErr && !down ? <div className="ln" role="alert">{focusErr}</div> : null}
       </div>
     </div>
-    {runOf && <RunReport key={runOf.id} id={runOf.id} cancel={c.cancel} close={() => { runOf.from.focus(); setRunOf(null); }} />}
   </section>;
   return <div className={`proto pv u33${light ? ' light' : ''}`} aria-label="기록" data-u33>
     <div className="bg" />

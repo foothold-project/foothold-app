@@ -42,3 +42,22 @@ describe('다듬기 25 · MS55 · MS2 두 모의 실행 진입 이름', () => {
     expect(planSrc).not.toContain('모의 실행 돌리기');
   });
 });
+
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { vi } from 'vitest';
+import { rt } from '../rt';
+import { RouteRecovery } from '../screens/missionrun';
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+describe('경로 복구 칸 조종권 유지 (격리 12/04: 보고서에서 잡은 조종권이 15 s 뒤 lease_expired)', () => {
+  it('watch 칸은 rt.keep 으로 잡아 0 심장 박동을 보내고, 닫으면 놓는다', () => {
+    const off = vi.fn(), keep = vi.spyOn(rt, 'keep').mockReturnValue(off);
+    const box = document.createElement('div'); document.body.append(box);
+    const root = createRoot(box);
+    act(() => root.render(<RouteRecovery robotId="r1" runId="x" step={3} watch />));
+    expect(keep).toHaveBeenCalledWith('r1');
+    act(() => root.unmount()); box.remove();
+    expect(off).toHaveBeenCalled();
+    keep.mockRestore();
+  });
+});

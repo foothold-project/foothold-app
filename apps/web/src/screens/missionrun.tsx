@@ -83,8 +83,13 @@ export function RecordedRouteRecovery({ run, events, robotId: openingRobotId, ro
   const recorded = recordedRouteFailure(run, events);
   const robotId = recorded?.robotId ?? events.find((e) => e.run_id === run.id && e.robot_id)?.robot_id ?? openingRobotId ?? '';
   const current = useLive(robotId).state?.run;
-  const target = run.status === 'FAILED' && routeFailed(current) && current.run_id === run.id
-    ? { robotId, runId: run.id, step: current.step } : recorded;
+  const live = run.status === 'FAILED' && routeFailed(current) && current.run_id === run.id
+    ? { robotId, runId: run.id, step: current.step } : null;
+  // 보내면 로봇이 새 실행을 보고해 live 로는 이 실패를 못 찾는다 (그 보고가 202 보다 먼저 올 수 있음). 기록 사건이 없으면 줄이 말없이 사라지므로
+  // 한 번 보인 실패 지점은 남겨 「보냈습니다」 · 「현재 실패 지점이 바뀌었습니다」 를 보인다 (격리 12/04)
+  const [kept, setKept] = useState<RecoveryTarget | null>(null);
+  useEffect(() => { if (live) setKept(live); }, [live?.robotId, live?.runId, live?.step]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const target = live ?? recorded ?? (kept?.runId === run.id ? kept : null);
   return target && <RouteRecovery key={`${target.runId}:${target.step}`} {...target} watch
     robot={robots.find((r) => r.id === robotId)} user={user} plain={plain} primary={primary} />;
 }
@@ -92,7 +97,8 @@ export function RecordedRouteRecovery({ run, events, robotId: openingRobotId, ro
 export function RouteRecovery({ robotId, runId, step, robot, user, watch = false, plain = 'btn', primary = 'btn pri', onDelivered }: RecoveryTarget & {
   robot?: Robot; user?: User | null; watch?: boolean; plain?: string; primary?: string; onDelivered?: (runId: string) => void;
 }) {
-  useEffect(() => watch ? rt.watch(robotId) : undefined, [robotId, watch]);
+  // 보고서 · 기록처럼 조종 화면이 없는 곳: 조종권을 잡은 뒤 0 을 심장 박동으로 보내야 15 s 뒤 풀리지 않는다 (격리 12/04 확인 · 모두 재개와 같은 keep)
+  useEffect(() => watch ? rt.keep(robotId) : undefined, [robotId, watch]);
   const l = useLive(robotId), state = l.state, run = state?.run;
   const exact = routeFailed(run) && run.run_id === runId && run.step === step;
   const [sending, setSending] = useState(false), [error, setError] = useState(''), [sent, setSent] = useState<RouteRecoveryResponse | null>(null);
