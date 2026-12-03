@@ -8,6 +8,7 @@ Map assets come from the 30 day history renderer (sim_history_video.model_assets
 the reviewed history cache keys (sha of that file) stay valid."""
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -25,6 +26,25 @@ PLAIN_WORLD = b'''<mujoco><asset><texture name="fh_grid" type="2d" builtin="chec
 FRONT = b'<camera name="fh_front" pos="0.34 0 0.045" xyaxes="0 -1 0 0.208 0 0.978" fovy="72"/>'
 # open roofs and far ends read as a dim sky instead of black (a map that brings its own skybox keeps it)
 SKY = '<asset><texture name="fh_sky" type="skybox" builtin="gradient" rgb1=".46 .5 .54" rgb2=".16 .18 .2" width="256" height="256"/></asset>'
+# The ui1-patrol-* site worlds are boxes drawn from the occupancy grid with one flat grey and no textures (조정 12/03 18:00 ⑦:
+# the robot view read as an untextured grey corridor). A world with no materials of its own gets a concrete floor with 1 m
+# seams and panelled walls (texture repeat in metres), a work lamp on the robot that casts shadows, and fog toward the far end.
+DRESS = b'''<asset><texture name="fh_floor_t" type="2d" builtin="checker" rgb1=".42 .43 .43" rgb2=".35 .36 .37" width="512" height="512"
+ mark="edge" markrgb=".66 .66 .6"/><material name="fh_floor_m" texture="fh_floor_t" texuniform="true" texrepeat="1 1" roughness=".9"/>
+<texture name="fh_wall_t" type="cube" builtin="checker" rgb1=".72 .7 .66" rgb2=".6 .59 .56" width="256" height="256" mark="edge"
+ markrgb=".34 .34 .34"/><material name="fh_wall_m" texture="fh_wall_t" texuniform="true" texrepeat=".5 .5" roughness=".8"/></asset>'''
+LAMP = b'<light name="fh_lamp" pos="0.1 0 1.4" dir="1 0 -.9" cutoff="70" exponent="3" diffuse=".75 .74 .7" castshadow="true"/>'
+FOG = (.16, .18, .2)
+
+
+def dress_world(xml):
+    """Floor and wall materials for a world that has none (worlds with their own materials stay as they are)."""
+    if b'material=' in xml:
+        return xml
+    xml = re.sub(rb'(<geom type="plane"[^>]*?) rgba="[^"]*"', rb'\1 material="fh_floor_m"', xml)
+    xml = re.sub(rb'(<geom type="box"[^>]*?) rgba="[^"]*"', rb'\1 material="fh_wall_m"', xml)
+    at = xml.index(b'>', xml.index(b'<mujoco')) + 1
+    return xml[:at] + DRESS + xml[at:]
 
 
 def assets(repo, sim_src, world, original=V.model_assets):
@@ -46,10 +66,10 @@ def plain_job(job):
 
 
 def with_front_camera(found):
-    """go2.xml with the front camera added to its base body."""
+    """go2.xml with the front camera and the work lamp added to its base body, the world dressed (dress_world)."""
     xml = found['go2.xml']
     at = xml.index(b'>', xml.index(b'<body name="base"')) + 1
-    return {**found, 'go2.xml': xml[:at] + FRONT + xml[at:]}
+    return {**found, 'go2.xml': xml[:at] + FRONT + LAMP + xml[at:], 'world.xml': dress_world(found['world.xml'])}
 
 
 def render(job, out):
@@ -61,8 +81,12 @@ def render(job, out):
     model = mujoco.MjModel.from_xml_string(f'<mujoco><include file="go2.xml"/><include file="world.xml"/>{sky}</mujoco>', found)
     model.vis.map.znear = 0.02 / model.stat.extent
     model.vis.map.zfar = 60.0 / model.stat.extent
-    model.vis.headlight.ambient[:] = (.45, .45, .45)
-    model.vis.headlight.diffuse[:] = (.6, .6, .6)
+    model.vis.headlight.ambient[:] = (.32, .32, .33)
+    model.vis.headlight.diffuse[:] = (.3, .3, .3)
+    model.vis.quality.shadowsize = 4096
+    model.vis.map.fogstart = 6.0 / model.stat.extent
+    model.vis.map.fogend = 40.0 / model.stat.extent
+    model.vis.rgba.fog[:] = (*FOG, 1)
     data, options = mujoco.MjData(model), mujoco.MjvOption()
     options.geomgroup[3] = 0   # map and robot meshes, not the collision shapes
     joints = [int(model.joint(name).qposadr[0]) for name in job['joint_names']]
@@ -78,6 +102,7 @@ def render(job, out):
                     data.qpos[:3], data.qpos[3:7], data.qpos[joints] = xyz, wxyz, q
                     mujoco.mj_forward(model, data)
                     renderer.update_scene(data, camera='fh_front', scene_option=options)
+                    renderer.scene.flags[mujoco.mjtRndFlag.mjRND_FOG] = 1
                     encoder.stdin.write(renderer.render().tobytes())
                 encoder.stdin.close()
                 if encoder.wait(timeout=60):

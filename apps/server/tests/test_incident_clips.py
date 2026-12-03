@@ -296,6 +296,22 @@ def test_incident_clip_is_drawn_from_the_robot_front_camera():
     spec = importlib.util.spec_from_file_location('incident_video', Path(__file__).resolve().parents[1] / 'tools' / 'incident_video.py')
     video = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(video)
-    found = video.with_front_camera({'go2.xml': b'<mujoco><worldbody><body name="base" pos="0 0 .445" childclass="go2"><geom/></body></worldbody></mujoco>'})
-    assert found['go2.xml'] == (b'<mujoco><worldbody><body name="base" pos="0 0 .445" childclass="go2">' + video.FRONT
+    found = video.with_front_camera({'go2.xml': b'<mujoco><worldbody><body name="base" pos="0 0 .445" childclass="go2"><geom/></body></worldbody></mujoco>',
+                                     'world.xml': video.PLAIN_WORLD})
+    assert found['go2.xml'] == (b'<mujoco><worldbody><body name="base" pos="0 0 .445" childclass="go2">' + video.FRONT + video.LAMP
                                 + b'<geom/></body></worldbody></mujoco>')
+
+
+def test_robot_view_dresses_bare_site_worlds_and_keeps_textured_ones():
+    """조정 12/03 18:00 ⑦: 재질 없는 현장 세계(ui1-patrol-* 상자)는 바닥 · 벽 재질을 입히고, 제 재질이 있는 세계는 그대로."""
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+    import incident_video as V
+    bare = (b'<mujoco><compiler angle="radian"/><worldbody><geom type="plane" group="1" size="0 0 .1" rgba=".45 .49 .51 1"/>'
+            b'<geom type="box" group="1" pos="1 2 .5" size="1 1 .5" rgba=".45 .5 .55 1"/></worldbody></mujoco>')
+    dressed = V.dress_world(bare)
+    assert b'material="fh_floor_m"' in dressed and b'material="fh_wall_m"' in dressed and b'rgba=' not in dressed
+    assert dressed.index(b'<asset>') < dressed.index(b'<worldbody>')
+    assert V.dress_world(V.PLAIN_WORLD) == V.PLAIN_WORLD
+    found = V.with_front_camera({'go2.xml': b'<mujoco><worldbody><body name="base" pos="0 0 .4"></body></worldbody></mujoco>', 'world.xml': bare})
+    assert b'name="fh_front"' in found['go2.xml'] and b'name="fh_lamp"' in found['go2.xml'] and found['world.xml'] == dressed
