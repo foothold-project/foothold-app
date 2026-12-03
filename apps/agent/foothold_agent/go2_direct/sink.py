@@ -205,6 +205,9 @@ class Go2Sink:
         self._held_stop_generation = None
         self._motion_inflight = False
         self._last_motion_sequence = -1
+        # 자세 SDK 호출 (StandUp 등) 을 낸 뒤 취소된 자세 (회수 · 인수 · 권한 잃음): StopMove 가 한 번 성공하기 전에는
+        # 쉬는 자세라도 정지 명령을 생략하지 않는다. 이미 받은 StandUp 이 회수 뒤 이어지지 않게 (Codex 합친 판 4 차 반려)
+        self._posture_stop_owed = False
         self._stop_diagnostics = {}
         self._rpc_samples = deque(maxlen=20)
         self._stop_timeouts = deque(maxlen=256)
@@ -584,6 +587,8 @@ class Go2Sink:
         self.posture_result = dict(request_id=job['request_id'], action=job['action'],
             status=status, code=code, sdk_code=sdk_code)
         if status == 'FAILED':
+            if job.get('moved'):
+                self._posture_stop_owed = True
             self._urgent = True
             self._stop_requested.set()
 
@@ -660,6 +665,7 @@ class Go2Sink:
                         self._posture_finish('FAILED', 'POSTURE_CHANGED', None)
                         return
                 self._motion_inflight = True
+                job['moved'] = True
             started = time.monotonic()
             code = None
             try:
@@ -999,6 +1005,8 @@ class Go2Sink:
             self._stop_diagnostic(client, started, elapsed,
                                   code if type(code) is int else 'InvalidReturnType')
             self._rpc_diagnostic(method, elapsed, code)
+            if type(code) is int and code == 0:
+                self._posture_stop_owed = False   # 취소된 자세 뒤 StopMove 가 닿음
         if type(code) is not int or code != 0:
             timeout = method == 'StopMove' and type(code) is int and code == 3104
             # Non-walkable/unknown posture may reject stopping as an unsupported
@@ -1034,7 +1042,7 @@ class Go2Sink:
 
     def _resting_for_stop(self, sample):
         return (sample['still'] and (sample['state'] == 'LYING' or sample.get('sitting_settled', False))
-                and not self._motion_inflight
+                and not self._motion_inflight and not self._posture_stop_owed
                 and sample.get('sequence', -1) > self._last_motion_sequence)
 
     def _resting_stop_notice(self, sample):
