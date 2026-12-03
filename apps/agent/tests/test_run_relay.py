@@ -417,6 +417,33 @@ def test_scheduled_low_battery_return_reaches_only_the_matching_simulation(cloud
     assert ready['data']['start_idx'] == 0 and ready['data']['run_id'] == r.run_id
 
 
+@pytest.mark.parametrize('kind', ['sim', 'real', 'other_id', 'manual_request'])
+def test_relink_resume_under_the_run_lease_reaches_only_the_matching_simulation(cloud, kind):
+    """Codex 1203p 반려 1: 1013 재연결 뒤 서버가 같은 실행의 RUN 조종권을 다시 잡고 보낸 resume
+    (request_id sim-relink-resume:<run>) 을 받아들여 이어 간다. 다른 id · 다른 실행 · 실기는 전처럼 NOT_CONTROLLER."""
+    r = cloud
+    free_phone(r)
+    r.run_id = uid()
+    server_control(r)
+    r.observer.receive({'t': 'lease', 'lease_id': r.lease, 'holder_type': 'RUN:' + r.run_id})
+    assert send_run(r, 'run.start')['code'] == 'OK'
+    assert wait_moving(r) == 'MOVING'
+    r.runs._halt('PAUSED', hold=True)   # 끊김으로 멈춘 실행 (LINK_LOST 와 같은 PAUSED)
+    assert r.runs.snapshot()['status'] == 'PAUSED'
+    if kind == 'real':
+        r.hub.simulation = False
+    got_run = uid() if kind == 'other_id' else r.run_id
+    request = uid() if kind == 'manual_request' else f'sim-relink-resume:{got_run}'
+    r.observer.receive(dict(t='run.control', op='resume', request_id=request, user_id=r.user, lease_id=r.lease,
+                            run_id=got_run, screen_id=r.start['screen_id']))
+    if kind != 'sim':
+        assert result(r.observer)['code'] == 'NOT_CONTROLLER'
+        assert r.runs.snapshot()['status'] == 'PAUSED'
+        return
+    assert result(r.observer)['code'] == 'OK'
+    assert wait_moving(r) == 'MOVING'
+
+
 def test_schedule_run_lease_switches_gait_only_before_its_run(cloud):
     """12/02 (팀장 14:52 「기본 운행 모드는 START」): the server's scheduler sets the slot's gait under the slot's RUN
     lease before run.start (server scheduler.gait_first). Before the run the RUN lease is authority for that gait;

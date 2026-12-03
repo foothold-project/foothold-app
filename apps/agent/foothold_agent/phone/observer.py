@@ -519,8 +519,14 @@ class Observer:
         # The server's low-battery policy is the only RUN-lease exception.
         scheduled_return = (h.simulation is True and op == 'return'
                             and request_id == f"sim-low-battery-return:{f.get('run_id')}")
+        # 끊김 (1013) 뒤 서버가 같은 실행의 RUN 조종권을 다시 잡고 보낸 resume (server scheduler.relink 의 id) 만 받는다
+        # (Codex 1203p 반려 1: 전에는 NOT_CONTROLLER 로 거절돼 600 s 뒤 PAUSE_TIMEOUT). 사람 조종권 (LEASE_HELD) ·
+        # STOP 잠금 · 넘어짐은 아래 run 관문이 그대로 막는다.
+        relink_resume = (h.simulation is True and op == 'resume'
+                         and request_id == f"sim-relink-resume:{f.get('run_id')}")
         self.relay.verified = f['lease_id'] == self.server_lease and (
-            self.server_run is None or ((op == 'start' or scheduled_return) and f.get('run_id') == self.server_run))
+            self.server_run is None or ((op == 'start' or scheduled_return or relink_resume)
+                                        and f.get('run_id') == self.server_run))
         if not self.relay.verified:
             return done('NOT_CONTROLLER')  # not the server's current USER lease
         # the session's safety-aware path: a watchdog trip beats a due timer (Codex A7 r3 P2)
