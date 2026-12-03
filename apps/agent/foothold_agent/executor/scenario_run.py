@@ -571,7 +571,10 @@ class ScenarioRun:
             self._watch_manual()
             self.expire()
             return
-        if s.core.latch:
+        if s.core.latch or (s.core.resume_pending is not None and getattr(h, 'auto_since', None) is not None):
+            # 실기 임무 (RealMission): 사람 STOP 이 아닌 잠금은 목표를 남긴 채 0 으로 서 있다가 이어 간다 (팀장 12/04 02:42)
+            if self.real_authorized is not None and getattr(h, 'auto_since', None) is not None:
+                return
             self._halt('PAUSED', self._latch_reason())
             return
         if c['peer'] not in h.peers or h.now() - h.peers[c['peer']].last_ping >= 3:

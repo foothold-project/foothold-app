@@ -35,6 +35,8 @@ SAFETY_EVENTS = {"SERVER_LINK_LOST", "LINK_LOSS_TIMEOUT", "EXECUTOR_STALLED",
                  "PROTOCOL_MISMATCH", "TRANSPORT_BACKPRESSURE", "STOP_GEN_EXHAUSTED",
                  "LEASE_INVALID", "BRIDGE_STATE_INVALID", "HISTORY_STORAGE_BLOCKED"}
 TERMINAL = {"COMPLETED", "ABORTED", "FAILED"}
+# 스스로 이어 가는 임무의 PAUSED 이유 (사람 STOP · 조작자 일시정지 · 링크 끊김 · 배터리는 빠짐)
+AUTO_RUN_REASONS = frozenset({"STOP", "HANDOVER", "OUTPUT_STALLED"})
 
 
 def _bounded_number(value, low, high):
@@ -121,6 +123,9 @@ class Session:
         self.link_loss_wait_s = 30.0
         self.executor_t = None
         self.executor_zero_only = None
+        # 사람 STOP 이 아닌 멈춤으로 PAUSED 된 임무 (run_id, 멈춘 때): 원인이 풀리면 스스로 RUNNING (팀장 12/04 02:42 · Codex 9차 2)
+        self._auto_run = None
+        self.auto_run_owner = None   # 실기 임무 (USER 조종권 · setup.mission): 그 임무가 멈춤 · 이어 가기를 스스로 맡는지
         self.last_report = float("-inf")
         self.server_metrics = False  # 서버 ping 이 알린 연결에서만 AgentState.metrics
         self.voice_settings = None  # 서버 로봇 설정의 주기 알림 (t='voice.settings', 연결이 바뀌어도 마지막 값을 둔다)
@@ -213,6 +218,46 @@ class Session:
             return
         self._run_status("PAUSED", reason)
 
+    def _human_stopped(self):
+        return self.core.human_latch or self.operator_stop
+
+    def auto_pause_run(self, reason, *, preserve_reason=True):
+        """사람 STOP 이 아닌 멈춤 (서버 회수 · 권한 늦음 · 출력 멈춤 · 안쪽 잠금): 돌던 임무를 PAUSED 로 두고, 원인이 풀리면
+        (잠금 풀림 · 같은 RUN 조종권 · 연결) 사람 손 없이 RUNNING 으로 되돌린다 (_auto_resume_run). 사람 STOP 이면 지금처럼
+        사람의 resume 만. 이미 PAUSED (조작자 일시정지 등) 인 임무는 건드리지 않는다."""
+        running = self.run is not None and self.run["status"] == "RUNNING"
+        if (running and not self._human_stopped() and self.holder_type == "USER"
+                and self.auto_run_owner is not None and self.auto_run_owner(self.run["run_id"])):
+            self.core._void()   # 실기 임무 (setup.mission) 는 임무 쪽이 0 으로 세웠다가 이어 간다 (상태는 RUNNING 그대로)
+            return
+        self._pause(reason, preserve_reason=preserve_reason)
+        if self._human_stopped():
+            self._auto_run = None
+        elif running:
+            self._auto_run = (self.run["run_id"], self.now())
+
+    def _auto_resume_run(self):
+        if self._auto_run is None:
+            return
+        run_id, since = self._auto_run
+        r = self.run
+        if (self._human_stopped() or r is None or r["run_id"] != run_id or r["status"] in TERMINAL
+                or (self.holder_type == "RUN" and self.holder_run_id != run_id)
+                or not 0 <= self.now() - since <= self.link_loss_wait_s):
+            self._auto_run = None   # 사람 STOP · 다른 임무 · 다른 조종권 · 너무 오래: 지금처럼 사람의 resume 을 기다린다
+            return
+        if r["status"] == "RUNNING":
+            self._auto_run = None
+            return
+        if (self.connected and not self.link_lost and not self.reconnect_required and self.lease_confirmed
+                and self.last_server is not None and self.last_server > since   # 멈춘 뒤 서버 틀이 하나 더 왔다
+                and self.holder_type == "RUN" and self.holder_run_id == run_id
+                and not self.core.latch and self.core.resume_pending is None and r.get("wait_reason") in AUTO_RUN_REASONS):
+            self._auto_run = None
+            self.core._void()   # 이어 가도 새 실행기 입력부터 (옛 입력 재생 없음)
+            self.executor_t = self.now()
+            self._run_status("RUNNING")
+
     def _advance(self):
         self._sync_output_hold()
         if (self.holder_type == 'RUN' and self.run is not None and self.run['status'] == 'RUNNING'
@@ -237,9 +282,11 @@ class Session:
                 self.core.lock_log.emit("stop", "link_grace_expired")
                 self._pause("LINK_LOSS_TIMEOUT")
                 self._event("LINK_LOSS_TIMEOUT")
-        if (self.holder_type == "RUN" and self.run is not None
+        self._auto_resume_run()
+        if (self.holder_type == "RUN" and self.run is not None and self._auto_run is None
                 # Old PAUSED snapshots can remain after RUN:a -> RUN:b; they
                 # must not fail because the *new* owner cannot feed their health.
+                # 스스로 이어 갈 멈춤 동안은 출력이 0 이라 실행기 맥박을 묻지 않는다 (풀릴 때 executor_t 를 새로 잡는다).
                 and self.holder_run_id == self.run["run_id"]
                 and self.run["status"] not in TERMINAL and self.executor_t is not None
                 and self.now() - self.executor_t > DEAD):
@@ -362,7 +409,7 @@ class Session:
                 # 승인 철회 · 새 승인으로 출력 자체가 바뀌어 순번이 달라진 것은 SDK 멈춤이 아니다 (재연결 이어 가기 유지)
                 self.core.reconnect_watch = watch
             self.core.out = Z
-            self._pause("OUTPUT_STALLED", preserve_reason=True)
+            self.auto_pause_run("OUTPUT_STALLED")
         elif not self.core.latch:
             self._output_stall_locked = False
 
@@ -831,7 +878,7 @@ class Session:
                 self.posture_handler.cancel('STOPPED')  # same as go2_direct DriveSession: STOP ends the job
             if self.gait_handler is not None and not hold:
                 self.gait_handler.cancel()
-            self._pause("HANDOVER" if hold else "STOP", preserve_reason=hold)
+            self.auto_pause_run("HANDOVER" if hold else "STOP", preserve_reason=hold)
             ref = frame.get("stop_ref")
             if (type(ref) is int and 0 < ref <= MAX_SEQ
                     and (self.core.latch or hold) and self.core.applied() == Z

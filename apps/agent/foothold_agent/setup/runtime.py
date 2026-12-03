@@ -358,8 +358,10 @@ class GatedSession(DriveSession):
             mission._emit(super().receive(frame))  # Core STOP precedes the journal and waypoint cancellation
             if server_cause(frame) == 'drive_settings_changed':
                 mission.interrupt('CANCELED', 'DRIVE_SETTINGS_CHANGED')
-            else:
+            elif self._human_stopped():
                 mission.interrupt('PAUSED', 'STOPPED_BY_USER')
+            # 그 밖 (서버 회수 · 권한 늦음 · 화면 닫힘 등, 팀장 12/04 02:42): 임무를 끊지 않는다. 잠기면 mission.tick 이
+            # 0 으로 세웠다가 스스로 풀리면 같은 목표로 이어 가고, 잠기지 않은 서기는 다음 틀부터 이어 간다.
             return mission.drain(self._finish(state=True))
         if (kind == 'lease' and frame.get('lease_id') != self.lease_id):
             mission._emit(super().receive(frame))

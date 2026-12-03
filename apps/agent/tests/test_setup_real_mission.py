@@ -383,3 +383,25 @@ def test_organization_caps_clip_to_lower_drive_setting(make_go2):
     sink.limits = Limits(vx=(0., .3), wz=(-.2, .25))
     nav_limits = go.mission.nav.limits()   # RealGoal 이 매 걸음 읽는 한도
     assert nav_limits.vx == (0., .3) and nav_limits.wz == (-.2, .25)
+
+
+@pytest.mark.parametrize('cause', ['agent_policy_stale', 'screen_policy_stale', 'access_revoked'])
+def test_automatic_stop_holds_the_mission_and_continues_without_a_person(make_go2, cause):
+    # Codex 9차 반려 2 · 팀장 12/04 02:42: 사람 STOP 이 아닌 자동 정지는 임무를 끊지 않는다. 0 으로 섰다가 원인이 풀리면
+    # 같은 목표로 이어 간다 (화면의 resume 없이). 사람 STOP 은 위 test_mid_run_interventions 처럼 끊는다.
+    go = make_go2()
+    go.frame('run.start', **go.request)
+    go.until(lambda: go.session.core.out[0] > 0)
+    run_id = go.mission.runs.snapshot()['run_id']
+    go.frame('stop', stop_ref=91, cause=cause)
+    assert go.session.core.out == Z
+    statuses = set()
+    for _ in range(10):
+        go.step()
+        statuses.add(go.mission.runs.snapshot()['status'])
+        assert go.session.core.out == Z or not go.session.core.latch
+    go.until(lambda: go.session.core.out[0] > 0, steps=300)   # 사람 손 없이 다시 움직인다
+    snap = go.mission.runs.snapshot()
+    assert snap['run_id'] == run_id and snap['status'] == 'MOVING', (snap, statuses)
+    assert not go.session._reported_latch() and go.mission.nav.goal.active
+    go.until(lambda: go.mission.runs.snapshot()['status'] == 'COMPLETED')

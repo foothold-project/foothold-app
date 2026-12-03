@@ -73,6 +73,7 @@ class NavExecutor:
     def __init__(self, adapter, actions, *, now=time.monotonic, dead_s=.3):
         self.adapter, self.actions, self.now, self.dead_s = adapter, actions, now, dead_s
         self.binding = None
+        self.last_goal = None   # (binding, point): 스스로 이어 가는 멈춤 뒤 같은 점을 다시 낼 때 (Owner)
         self.reason = 'IDLE'
         self.result = None
         self.result_at = None
@@ -104,6 +105,7 @@ class NavExecutor:
             self.rejected = False
             self.first_rejection = None
             self._pending_rejection = None
+            self.last_goal = (binding, point)
         self.actions.submit(binding, point)
 
     def intent(self, binding, velocity):

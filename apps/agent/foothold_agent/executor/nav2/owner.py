@@ -1,5 +1,6 @@
 """Serialized owner: public Session inputs -> one sink -> action cancellation."""
 from copy import deepcopy
+from dataclasses import replace
 import time
 
 from foothold_agent.link.session import MotionCommand
@@ -15,6 +16,7 @@ class Owner:
         self._stopping = False
         self._stamp = None
         self._progress = self._receipt = float('-inf')
+        self._resubmit = None   # 스스로 이어 갈 멈춤으로 취소한 목표 (binding, point) (팀장 12/04 02:42 · Codex 9차 2)
         self.state = None
         self.journal = []  # drained by runner each tick, no media payloads
 
@@ -48,7 +50,17 @@ class Owner:
                 or s.holder_run_id != b.run_id or not s.lease_confirmed
                 or not s.run or s.run['run_id'] != b.run_id or s.run['status'] != 'RUNNING'):
             self.sink.apply(MotionCommand(velocity=Z))
+            last = self.executor.last_goal
             self.executor.revoke('AUTHORITY_OR_STOP_CHANGED')
+            # 사람 STOP 이 아니고 같은 임무 · 같은 RUN 조종권이면 임무를 스스로 이어 갈 멈춤으로 두고, 풀리면 같은 점을 다시 낸다
+            human = getattr(s, '_human_stopped', lambda: True)()   # 모르면 사람 STOP 으로 (다시 내지 않음)
+            if (not human and s.holder_run_id == b.run_id and s.lease_confirmed
+                    and s.run and s.run['run_id'] == b.run_id and s.run['status'] in ('RUNNING', 'PAUSED')
+                    and last is not None and last[0] == b):
+                s.auto_pause_run('STOP')
+                self._resubmit = last if s._auto_run is not None else None
+            else:
+                self._resubmit = None
 
     def receive(self, frame):
         return self._apply(self.session.receive(frame))
@@ -87,8 +99,28 @@ class Owner:
                 and s.get('plugin_mode') == 'LOCKSTEP'
                 and (b is None or s['episode'] == b.episode))
 
+    def _resume_goal(self):
+        """Session 이 임무를 스스로 RUNNING 으로 되돌렸으면 취소했던 같은 점을 새 정지 세대로 다시 낸다."""
+        s, pending = self.session, self._resubmit
+        if pending is None or self.executor.binding is not None:
+            return
+        old, point = pending
+        r = s.run
+        if (s._auto_run is None and (r is None or r['run_id'] != old.run_id or r['status'] != 'RUNNING')) \
+                or s._human_stopped() or s.holder_run_id != old.run_id:
+            self._resubmit = None   # 사람 STOP · 임무 끝 · 조종권 바뀜 · 오래 걸림: 다시 내지 않는다
+            return
+        if (r is not None and r['run_id'] == old.run_id and r['status'] == 'RUNNING' and s.lease_confirmed
+                and not s.core.latch and s.core.resume_pending is None and self.ready()
+                and self.state['episode'] == old.episode):
+            self._resubmit = None
+            binding = replace(old, stop_gen=s.core.stop_gen)
+            self.journal.append({'event': 'goal_resubmit', 'monotonic_s': self.now(), 'goal_id': old.goal_id})
+            self.executor.begin(binding, deepcopy(point))
+
     def tick(self):
         self._apply(self.session.tick())  # expiry BEFORE accepting a late intent
+        self._resume_goal()
         if self.executor.binding is not None and not self.ready():
             self.stop('POLICY_OR_CLOCK_STALE')
             return

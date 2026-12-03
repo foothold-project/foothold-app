@@ -97,6 +97,8 @@ class RealMission:
         self.locator = locator if locator is not None else OnboardLocator(session)
         self.relay = ServerRelay()
         self.owner = self.reservation = self.mark = self.pending = None
+        self.auto_since = None   # 사람 STOP 이 아닌 잠금으로 서 있는 임무 (팀장 12/04 02:42 · Codex 9차 2)
+        session.auto_run_owner = lambda run_id: self.driving and self.runs.current['run_id'] == run_id
         self.verifier = SimpleNamespace(org=None)  # wait runs locally; RGB is advertised only with an uploader
         self.peers = {self.relay: SimpleNamespace(user=None, surface='server', last_ping=0.,
             device=str(uuid5(NAMESPACE_URL, 'fh-server-relay:' + robot)), run_start_reply=None)}
@@ -263,14 +265,36 @@ class RealMission:
             return 'EXECUTOR_STALLED'
         return None
 
+    def auto_holding(self):
+        """사람 STOP · 운영 설정 바뀜이 아닌 잠금 (서버 회수 · 권한 늦음 · 안쪽 잠금) 동안 임무를 끊지 않고 0 으로 서 있다.
+        목표 (RealGoal) 는 잠금 동안 0 을 내고 남는다. 풀리면 같은 목표로 이어 간다. 30 초가 넘으면 지금처럼 끊는다."""
+        s = self.session
+        if not (s.core.latch or s.core.resume_pending is not None) or not self.driving:
+            return False
+        if (s._human_stopped() or s.core.latch_cause == 'drive_settings_changed' or s.remote_held
+                or self.mark is None or (self.mark[0], self.mark[1]) != (s.gate.epoch, s.lease_id)):
+            return False
+        if self.auto_since is None:
+            self.auto_since = self.now()
+        return 0 <= self.now() - self.auto_since <= s.link_loss_wait_s
+
     def tick(self):
         s = self.session
         self.peers[self.relay].last_ping = s.last_server or 0.
         if self.driving:
-            if s.core.latch:
-                self.interrupt('PAUSED', 'STOPPED_BY_USER')
-            elif reason := self.feedback_guard():
-                self.interrupt('CANCELED', reason)
+            if s.core.latch or s.core.resume_pending is not None:
+                if not self.auto_holding():
+                    self.auto_since = None
+                    self.interrupt('PAUSED', 'STOPPED_BY_USER')
+            else:
+                if self.auto_since is not None:
+                    # 스스로 풀렸다: 같은 승인 · 같은 lease · 같은 정책이면 새 정지 세대를 받아들이고 그대로 이어 간다
+                    self.auto_since = None
+                    if (self.mark is not None and (self.mark[0], self.mark[1], self.mark[3])
+                            == (s.gate.epoch, s.lease_id, self.policy())):
+                        self.mark = (s.gate.epoch, s.lease_id, s.core.stop_gen, self.policy())
+                if reason := self.feedback_guard():
+                    self.interrupt('CANCELED', reason)
         self.runs.tick()
         if self.pending is not None:
             c = self.runs.current
