@@ -241,6 +241,10 @@ class SttThread:
                 box['e'] = error
             done.set()
 
+    def submit(self, fn):
+        """기다리지 않고 줄에 넣는다 (시작 때 모델 미리 올리기). 실패해도 다음 call 이 다시 올린다."""
+        self.q.put((fn, {}, threading.Event()))
+
     def call(self, fn):
         box, done = {}, threading.Event()
         self.q.put((fn, box, done))
@@ -259,7 +263,7 @@ class Local:
             raise ImportError('faster_whisper')
         if not os.path.isfile(os.path.join(model_dir, 'model.bin')):
             raise FileNotFoundError('voice wake model missing')
-        # 모델은 처음 받아쓸 때 올린다 (thread 가 있으면 그 실 안에서: 코어 · nice 를 묶은 실에서 ctranslate2 일꾼이 생기게).
+        # 모델은 시작 때 preload 가 받아쓰기 실 안에서 올린다 (끄면 처음 받아쓸 때). 코어 · nice 를 묶은 실에서 ctranslate2 일꾼이 생기게.
         self.model_dir, self.threads, self.model, self.names = model_dir, threads, None, list(names)
         self.thread = thread
         self.decide_frames = max(1000, min(3000, int(decide_frames)))
@@ -273,13 +277,25 @@ class Local:
             return self.thread.call(lambda: self._call(pcm))
         return self._call(pcm)
 
-    def _call(self, pcm):
-        import numpy as np
+    def preload(self):
+        """시작 때 모델을 올리고 무음 0.5 s 를 한 번 받아써 둔다 (12/03 23:47 팀장: 첫 부름에 한 번에 대답해야).
+        받아쓰기 실이 있으면 그 실 줄에 넣고 곧 돌아온다 (먼저 들어온 말은 이 뒤에 받아쓴다)."""
+        warm = lambda: self._call(bytes(16000))
+        if self.thread is not None:
+            self.thread.submit(warm)
+        else:
+            warm()
+
+    def _load(self):
         with self.lock:
             if self.model is None:
                 from faster_whisper import WhisperModel
                 self.short = short_window()
                 self.model = WhisperModel(self.model_dir, device='cpu', compute_type='int8', cpu_threads=self.threads)
+
+    def _call(self, pcm):
+        import numpy as np
+        self._load()
         samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
         with self.run_lock:
             WINDOW[0] = self.decide_frames if self.short else 3000
@@ -1227,6 +1243,8 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None):
             # 빈 값이면 묶지 않음. 마이크 실 (FOOTHOLD_VOICE_CPUS) 은 그대로.
             local.thread = SttThread(env.get('FOOTHOLD_VOICE_STT_CPUS', cores.cpu_list(cores.STT)),
                                      env.get('FOOTHOLD_VOICE_STT_NICE', STT_NICE))
+            if env.get('FOOTHOLD_VOICE_PRELOAD', '1') != '0' and hasattr(local, 'preload'):
+                local.preload()  # 첫 부름이 모델 올리기를 기다리지 않게 (끄기: FOOTHOLD_VOICE_PRELOAD=0)
         except (ImportError, FileNotFoundError):
             if mode == 'local':
                 raise

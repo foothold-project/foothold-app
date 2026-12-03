@@ -1025,3 +1025,17 @@ def test_false_ack_keeps_cue_echo_on_speaker_thread(quick):
         r.speaker.close()
     assert [p for p, _ in ends] == ([b'wake', b'cue'] if quick else [b'cue'])
     assert abs(r.echo_until - (dict(ends)[b'cue'] + .6)) < 1e-9, '알림 보호가 지워졌다'
+
+
+def test_preload_warms_the_model_on_the_stt_thread_without_waiting():
+    # 12/03 23:47 팀장: 첫 부름에 한 번에. 시작 때 받아쓰기 실에서 모델을 올리고 무음을 한 번 받아써 둔다 (부른 실은 기다리지 않음)
+    from foothold_agent.voice import runner as R
+    gate, seen = threading.Event(), []
+    local = object.__new__(R.Local)
+    local.thread = R.SttThread()
+    local._call = lambda pcm: (gate.wait(5), seen.append((threading.current_thread().name, len(pcm))))
+    local.preload()
+    assert seen == []                      # 돌아온 뒤에도 아직 받아쓰는 중 (기다리지 않음)
+    gate.set()
+    assert local.thread.call(lambda: 'next') == 'next'   # 다음 말은 미리 올리기 뒤에 같은 실에서
+    assert seen == [('fh-voice-stt', 16000)]
