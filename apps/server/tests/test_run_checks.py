@@ -57,3 +57,23 @@ def test_history_checks_overlap_contact_dup_and_falls(scenario):
     assert c['closest_m'] == 0.3 and c['closest_robot'] == 'theirs' and c['overlaps'] == 1 and c['contacts'] == 1
     assert c['falls'] == 1 and c['dup_last_ended_at'] is None and c['dup_inspect_min'] == 240
     assert c['wall_hits'] is None or isinstance(c['wall_hits'], int)
+
+
+def test_rehearsal_run_events_only_in_its_report(scenario):
+    """예행 로봇 실행 기록은 run_id 로 묻는 보고서에만 (시작한 사람 · 총괄) · 기록 목록 · 다른 사람에게는 숨김 (조정 12/03 19:41)."""
+    s = scenario; http = s['client']
+    start(s)
+    assert save(s, update(s, seq=3, status='CANCELED'))['t'] == 'run.recorded'
+    rid = s['started']['run_id']
+    engine = create_engine(s['seeded']['urls']['migrate'])
+    with engine.begin() as conn:   # 지운 예행 몸과 같은 꼴: 시뮬 · 예행 표지 · 담당 비움 · 보관
+        conn.execute(text('UPDATE robots SET simulation = true, sim_rehearsal_at = now(), owner_user_id = NULL, archived_at = now() '
+                          'WHERE id = :id'), {'id': s['seeded']['robots']['mine']})
+    engine.dispose()
+    for who in ('one', 'admin'):
+        got = http.get(P + '/events', headers=auth(http, who), params={'run_id': rid, 'limit': 100})
+        assert got.status_code == 200, got.text
+        assert got.json()['items'] and all(e['run_id'] == rid for e in got.json()['items'])
+        listed = http.get(P + '/events', headers=auth(http, who), params={'limit': 100}).json()['items']
+        assert all(e.get('run_id') != rid for e in listed)
+    assert http.get(P + '/events', headers=auth(http, 'two'), params={'run_id': rid}).status_code == 404
