@@ -19,7 +19,7 @@ import { TAB_NOTE, isReal, resumeAll, resumePlan, type FleetNote } from './fleet
 import { BODY, EmptyFleet, inApp, useDash, type Ctx } from './screens';
 import { BarChip, chipCut } from './screens/u4/barchip';
 import { pcBoard } from './pcboard';
-import { BorrowRequest, Connect, NO_ROBOT, endDrive, stopHold, stopText, stopLatched, stopWaiting, useBandSlot, useCheckOpen, useDepthCtl, useStopSwap, CHECK_MENU } from './drive';
+import { BorrowRequest, Connect, NO_ROBOT, endDrive, v4Back, stopHold, stopText, stopLatched, stopWaiting, useBandSlot, useCheckOpen, useDepthCtl, useStopSwap, CHECK_MENU } from './drive';
 import { latchLine } from './stopcopy';
 import { refusedText } from './serverdrive';
 /** 머리줄 조종 칩 로봇(W133 · mai 03:56): 내 조종권 + 서버 끊김으로 화면에서 비운 조종권(cutWhy link · 끊긴 동안만). 끊김은 서 있기만 · 같은 사람이 다시 붙으면 계속이라 칩은 회색으로 남김 */
@@ -491,7 +491,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const driveRobot = borrow ?? robot;
   const rel = driveRobot ? rt.get(driveRobot.id).releasing : null, done = driveRobot ? rt.get(driveRobot.id).released : 0, seen = useRef<[string, number] | null>(null);
   useEffect(() => {
-    if ((open || borrow) && driveRobot && seen.current?.[0] === driveRobot.id && seen.current[1] < done) go('drive', phone && open ? driveRobot.id : undefined);   // 폰 끝내기 뒤에도 고른 로봇 그대로(첫 화면 = 첫 내 로봇으로 바뀌던 것 · W187)
+    if ((open || borrow) && driveRobot && seen.current?.[0] === driveRobot.id && seen.current[1] < done) { if (PHONE_V4.on && phone && v4Back.id === driveRobot.id) { v4Back.id = ''; go('home'); } else go('drive', phone && open ? driveRobot.id : undefined); }   // 폰 끝내기 뒤에도 고른 로봇 그대로(첫 화면 = 첫 내 로봇으로 바뀌던 것 · W187)
     seen.current = driveRobot ? [driveRobot.id, done] : null;
   });
   // t21-1: 끊긴 채 보낸 정지는 그 로봇이 다시 붙으면(서버가 받아 둔 정지를 먼저 전함) 확인된 것. 다음 STOP 전까지 «아직 닿지 않음»을 다시 띄우지 않는다

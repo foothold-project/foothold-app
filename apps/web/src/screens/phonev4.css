@@ -109,8 +109,8 @@
 .proto.u1d .p4-mlist .cap{font-size:10.5px;font-weight:700;opacity:.6;padding:4px 12px 2px}
 .proto.u1d .u1-mode[aria-expanded="true"]{border-color:#18a07e;box-shadow:0 0 0 2px rgba(24,160,126,.5),0 10px 28px rgba(0,0,0,.28)}
 /* 동작 일곱 글 밑 반투명 판(mai 08:12 · 밝음 흰 판 · 어둠 검은 판) */
-.u1d .act button em{font-style:normal;padding:1px 6px;border-radius:6px;background:rgba(8,11,14,.66);color:#fff;white-space:nowrap;text-shadow:none}
-.proto.light.u1d .act button em{background:rgba(255,255,255,.9);color:#1F2421;box-shadow:0 1px 3px rgba(20,30,50,.12);text-shadow:none}
+.u1d.p4d .act button em{font-style:normal;padding:1px 6px;border-radius:6px;background:rgba(8,11,14,.66);color:#fff;white-space:nowrap;text-shadow:none}
+.proto.light.u1d.p4d .act button em{background:rgba(255,255,255,.9);color:#1F2421;box-shadow:0 1px 3px rgba(20,30,50,.12);text-shadow:none}
 /* 로봇 등록(시안 reg1~reg4): 머리 단계 막대 · 왼쪽 내용 · 오른쪽 「순서」 236 px */
 .p4-rbars{display:flex;gap:4px;margin-left:6px}
 .p4-rbars i{width:26px;height:4px;border-radius:2px;background:var(--line)}

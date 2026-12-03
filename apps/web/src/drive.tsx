@@ -180,6 +180,8 @@ export function leaseGo(id: string, a: LeaseAction, neutral?: () => void) {
   if (rt.get(id).lease) { neutral?.(); rt.cmd(id, [0, 0]); }   // 누르던 손잡이 · 키도 버림(다시 눌러야 · PC d.zero 와 같음 · Codex P2)
   if (a === 'recall') rt.recall(id); else if (a === 'return') rt.giveBack(id);
 }
+/** 폰 4 판 「뒤로」: 조종권을 쥔 채 누름 = 반납이 확인된 뒤에만 홈(App 반납 효과가 읽음). 거절 · 실패면 조종 화면에 남아 STOP · 다시 시도가 보임(Codex 12/03 P1) */
+export const v4Back = { id: '' };
 export function endDrive(id: string, go: Ctx['go']) {
   const l = rt.get(id);
   if (l.releasing) return;
@@ -410,7 +412,7 @@ function Screen(c: Ctx) {
   const [acts, setActs] = useState(false);
   const pick = (s: SheetId | null) => { neutral(); setSheet(s); setActs(false); };
   const pickActs = () => { neutral(); setSheet(null); setActs((x) => !x); };
-  useEffect(() => { setActs(false); }, [l.stop?.n]);   // STOP(머리줄 · Space · 어디서든)이면 닫음 · 걷기 모드 칸(gait)이 STOP 을 보는 것과 같은 값
+  useEffect(() => { setActs(false); }, [l.stop?.n, l.state?.latched === true]);   // 다른 곳의 STOP 으로 잠금 보고가 와도 닫음(Codex 12/03 P1)   // STOP(머리줄 · Space · 어디서든)이면 닫음 · 걷기 모드 칸(gait)이 STOP 을 보는 것과 같은 값
   const now = useNow(!!l.incoming || !!l.outgoing || l.cooldown > rt.now());
   useEffect(() => { askShown.add(r.id); return () => { askShown.delete(r.id); }; }, [r.id]);   // 이 화면이 요청 창을 그린다(PC 시안 틀의 PcAsk 는 비켜 줌)
   /** 지금 세대 입력만 → 명령표 낱말(키 + 두 손잡이). 앞 세대 입력이 남아 있으면 null(→ 0). 키 S · ↓ 는 down(뒤 상한 밖이면 0 + 까닭) */
@@ -561,9 +563,9 @@ function Screen(c: Ctx) {
   const actBtns = (cls = '') => ACTS.filter(([name]) => !pose.hidden(name)).map(([name, t, , ic]) => {
     const running = l.state?.action_result?.status === 'RUNNING' ? l.state.action_result.action : null;   // 지금 하는 동작 = 로봇 보고(시안 .act .run 초록 테)
     // 화면이 먼저 막음(lead 06:57 · PC 로봇 탭과 같은 차례): 조종권 · 연결만
-    const why = !mine ? ACT_NEED_LEASE : !online ? ACT_OFFLINE : '';
+    const why = !mine ? ACT_NEED_LEASE : !online ? ACT_OFFLINE : l.state?.latched === true ? LATCH_LINE : '';   // 잠금 중 동작 = 보내지 않음(Codex 12/03 P1 · 「조종 시작」 으로 풂)
     return <button key={name} type="button" className={[cls, why ? 'na' : running === name ? 'run' : ''].filter(Boolean).join(' ') || undefined} data-act={name} aria-disabled={why ? true : undefined} title={why || undefined} onClick={() => (why ? say(why) : doAct(name))}>
-      <span><Ic s={17}>{ic}</Ic></span><em>{pose.label(name, t)}</em></button>;   {/* 시안 u1_2: 못 누르는 것은 흐림(.na)만 · 까닭은 title 과 누르면 한 줄(작은 글 「순정 확인 전」 은 시안에 없어 뺌 · W88) */}
+      <span><Ic s={17}>{ic}</Ic></span>{PHONE_V4.on ? <em>{pose.label(name, t)}</em> : pose.label(name, t)}</button>;   {/* 시안 u1_2: 못 누르는 것은 흐림(.na)만 · 까닭은 title 과 누르면 한 줄(작은 글 「순정 확인 전」 은 시안에 없어 뺌 · W88) */}
   });
   // Damping(시안 u1_3 · PC 로봇 탭 robotu4 damp 와 같은 규칙 · 같은 길): 내 조종 · 정지 잠금 · 서 있을 때. 한 번 = 안내, 3 초 안에 한 번 더 = Damp(확인됨).
   // 처음 값은 -Infinity: 0 이면 페이지를 연 뒤 3 초 안의 첫 누름이 바로 Damp 가 된다(performance.now 는 페이지 시작부터 셈)
@@ -588,7 +590,7 @@ function Screen(c: Ctx) {
   useEffect(() => { if (!unlockLive) return; const t = window.setTimeout(() => unlockKick((k) => k + 1), Math.max(0, UNLOCK_WAIT_MS - (rt.now() - unlockAt!.at)) + 10); return () => clearTimeout(t); }, [unlockLive, unlockAt]);
   const unlockWhy = refusedText(l.state?.unlock_refused);
   const unlockNote = !unlockLive || l.notice ? '' : latchLine({ why: unlockWhy, phase: rt.now() - unlockAt!.at >= UNLOCK_WAIT_MS ? 'kept' : 'wait' });
-  const swapOn = dampOn || lyingStop;
+  const swapOn = dampOn;   // 누워 잠김(lyingStop)은 STOP 을 숨기지 않음 · 「조종 시작」 은 STOP 위(Codex 12/03 P1: 잠금 길에서 STOP 이 늘 보임)
   useEffect(() => { setStopSwap(swapOn); }, [swapOn]);
   useEffect(() => () => setStopSwap(false), []);   // 단추가 사라지면 한 번 누른 기록도 버림(다시 나타나 한 번에 Damp 가 나가지 않게 · 검토 낮음)
   const damp = () => {
@@ -692,8 +694,8 @@ function Screen(c: Ctx) {
     </div>}
     {!light && <div className="vig" />}
     <div className="tl">
-      {/* 폰 4 판 왼쪽 위 「뒤로」(시안 d1 .gback): 홈으로. 조종권을 쥐었으면 기존 끝내기(입력 0 → 반납)를 먼저 */}
-      {PHONE_V4.on && <button type="button" className="g dk u1-back" aria-label="홈으로" data-u1-back onClick={() => { if (l.lease) endDrive(r.id, () => {}); c.go('home'); }}>
+      {/* 폰 4 판 왼쪽 위 「뒤로」(시안 d1 .gback): 홈으로. 조종권을 쥐었으면 기존 끝내기(입력 0 → 반납) · 반납 확인 뒤에만 홈 */}
+      {PHONE_V4.on && <button type="button" className="g dk u1-back" aria-label="홈으로" data-u1-back onClick={() => { if (l.lease) { v4Back.id = r.id; endDrive(r.id, c.go); } else c.go('home'); }}>
         <Ic s={20}><path d="m15 18-6-6 6-6" /></Ic></button>}
       <button type="button" className="g dk row u1-chip" aria-expanded={chip} aria-controls="u1-pane" onClick={() => setChip(!chip)} style={{ left: PHONE_V4.on ? '56px' : '12px', top: '12px', height: '44px', padding: '0 12px 0 7px', gap: '9px' }}>
         <span className="u1-ico"><Ic s={17}><path d="M4 13h11l3-3h2v4l-2 1H5z" /><path d="M6 15l-1 4M10 15v4M14 15v4M17 15l1 4" /></Ic>
@@ -766,7 +768,7 @@ function Screen(c: Ctx) {
       {mine && !lying && <button type="button" className="ib u1-unlock" onClick={restart.open}>조종 시작</button>}</div>}
     {!PHONE_V4.on && mine && l.state?.latched !== false && !lying && <button type="button" className="g dk btn u1-unlock" style={{ right: '12px', bottom: '88px', width: '92px', height: '48px', borderRadius: '14px', zIndex: 5 }} onClick={restart.open}>
       <Ic s={18}>{PLAY}</Ic>조종 시작</button>}
-    {lyingStop && <button type="button" className="go u1-rise" style={{ right: '12px', bottom: '12px', width: '92px', height: '68px' }} onClick={restart.open} data-u1-rise>
+    {lyingStop && <button type="button" className="go u1-rise" style={{ right: '12px', bottom: '88px', width: '92px', height: '68px', zIndex: 5 }} onClick={restart.open} data-u1-rise>
       <Ic s={20}>{PLAY}</Ic>조종 시작<small>일어섭니다</small></button>}
     {/* 말하기(시안 u1_2 · 정지 위 68 × 44 · 높이는 u1.app.css 아래 기준). PC 로봇 탭 말하기와 같은 길(voice.tsx · 누르는 동안 듣기 → 서버 → 결과 한 줄). 「다시 시작」 이 그 자리를 쓰는 동안은 숨김(시안 u1_3) */}
     {voiceOn && !(mine && l.state?.latched !== false) && !down && !waitStop && <button type="button" className="g dk btn u1-talk" style={{ right: '24px', width: '68px', height: '44px', borderRadius: '22px', zIndex: 5 }} onPointerDown={(e) => { e.preventDefault(); void talk.down(); }} onPointerUp={talk.up} onPointerLeave={talk.up} onPointerCancel={talk.up}

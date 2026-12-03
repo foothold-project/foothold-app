@@ -87,3 +87,15 @@ describe('폰 4 판 판정 2(mai 12/03): 장애물 섬 · 폰 직결 안내 글'
     expect(en(PHONE_DIRECT_V4)).toBe('Driving through the server is off for this robot. Use the remote.');
   });
 });
+
+describe('Codex 12/03 반려(폰 4 판 검증): 저장 섬 닫기 터치 · PC 영어 거절 글', () => {
+  it('P2 스캔 저장 섬(.p4-isle)은 겹(u142-over)의 pointer-events:none 을 넘어 터치를 받음', async () => {
+    const css = (await import('../screens/u142.app.css?raw')).default as string;
+    expect(css).toMatch(/\.u142-over :is\([^)]*\.p4-isle[^)]*\)\{pointer-events:auto\}/);
+  });
+  it('P3 서버 「현장 폰에서 직접」 원문은 영어 사전에 없음(PC 로봇 탭 영어는 기준판처럼 원문 그대로 · 폰 4 판만 화면이 바꿈)', async () => {
+    const { en } = await import('../lang');
+    const { SERVER_PHONE_DIRECT } = await import('../drive');
+    expect(en(SERVER_PHONE_DIRECT)).toBeNull();
+  });
+});

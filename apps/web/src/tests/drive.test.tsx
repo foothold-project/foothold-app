@@ -9,7 +9,7 @@ import type { ScreenState } from '../../../contracts/ts';
 import { App, BELL_GONE, BELL_HELD, PHONE_Q, PHONE_STOP_NOW, phoneBellRoute } from '../App';
 import { ROBOTS, USERS, phoneList, type Robot } from './fixtures';
 import { fleetNames, fleetRow } from './fleetRow';
-import { PHONE_HOME, tabFromHash } from '../menu';
+import { PHONE_HOME, PHONE_V4, tabFromHash } from '../menu';
 import { api, onAuthLost as setAuthLost } from '../api';
 import { CHIEF_NO_TAKE, COOLDOWN_S, FAIL_TEXT, GRANT_TEXT, FREE_TEXT, REQUEST_S, SITTING_TEXT, STOP_HTTP_MS, STOP_WS_MS, rt } from '../rt';
 import { BODY_FAULT, IDENTITY_FAULT_LABEL, MEDIA_FAULT, simMedia } from '../drivemedia';
@@ -5253,4 +5253,63 @@ it('W94 u3_2 띠 조각 영어(관절 온도 · 관절 이름 · 할 일)', asyn
   expect(en('관절 온도')).toBe('Joint temperature');
   expect(en('앞 왼 종아리')).toBe('Front-left calf');
   expect(en('곧 보호 동작으로 주저앉습니다 · 앉혀서 식히세요')).toBeTruthy();
+});
+
+describe('Codex 12/03 반려(폰 4 판 검증): 잠금 길 STOP · 잠금 중 명령 0 · 뒤로 반납', () => {
+  it('P3 플래그 끔: 동작 일곱 글은 옛 그대로(em 감싸기 없음)', () => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    expect(box.querySelectorAll('.act button').length).toBeGreaterThan(0);
+    expect(box.querySelector('.act button em')).toBeNull();
+  });
+  it('P1 폰 4 판 뒤로: 반납이 거절되면 홈으로 가지 않고 조종 화면 · STOP · 다시 시도가 남음 · 반납되면 홈', () => {
+    PHONE_V4.on = true; onTestFinished(() => { PHONE_V4.on = false; });
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    ready();
+    const auto = w.auto!;
+    w.auto = (m) => { if (m.t === 'lease.release') { w.recv({ t: 'reply', id: m.id, ok: false, error: { code: 'SERVER_BUSY', message: '바쁨' } }); return; } auto(m); };
+    click($('[data-u1-back]')!);
+    expect(w.of('lease.release')).toHaveLength(1);
+    expect(location.hash).toBe('#/drive/r7');
+    expect($('[data-stop]')).not.toBeNull();
+    expect($('[data-end-fail]')).not.toBeNull();
+    w.auto = auto;
+    click([...$('[data-end-fail]')!.querySelectorAll('button')].find((b) => b.textContent === '다시 시도')!);
+    expect(location.hash).toBe('#/home');
+  });
+  it('P1 누워 잠김: STOP 은 숨지 않고 「조종 시작」 은 STOP 위', () => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    ready();
+    act(() => push('r7', { latched: true, stop_gen: (st.r7.stop_gen ?? 0) + 1, posture: { state: 'LYING' } } as never));
+    expect($('[data-u1-rise]')).not.toBeNull();
+    expect($('[data-stop]')!.hasAttribute('data-swap')).toBe(false);
+    expect($('[data-u1-rise]')!.style.bottom).toBe('88px');
+  });
+  it('P1 동작 시트를 연 채 다른 곳 STOP 으로 잠김: 시트가 닫히고 동작을 눌러도 action 0', () => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    ready();
+    click($('[data-u1-acts]')!);
+    expect(box.querySelector('.fh-row[aria-label="동작"]')).not.toBeNull();
+    act(() => push('r7', { latched: true, stop_gen: (st.r7.stop_gen ?? 0) + 1 }));
+    expect(box.querySelector('.fh-row[aria-label="동작"]')).toBeNull();
+    const n = w.of('action').length;
+    click(box.querySelector('.act button[data-act]')!);
+    expect(w.of('action').length).toBe(n);
+  });
+  it.each([0, 7, 14, 21, 28, 35, 42, 49, 56])('P1 이동 중 다른 곳 STOP 으로 잠김 보고(틈 %i ms): 그 뒤 움직임 cmd 0', (off) => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    ready();
+    key('keydown', 'KeyW'); tick(100);
+    expect(lastAxes()).toEqual([1.5, 0, 0]);
+    tick(1500 + off);   // 1 초 16 개 · 60 ms 한도에 걸려 다음 움직임이 미뤄진(예약된) 때를 여러 틈으로
+    const n = cmds().length;
+    act(() => push('r7', { latched: true, stop_gen: (st.r7.stop_gen ?? 0) + 1 }));
+    tick(400);
+    expect(cmds().slice(n).filter((m) => (m.axes as number[]).some((v) => v !== 0))).toEqual([]);
+    key('keyup', 'KeyW');
+  });
 });

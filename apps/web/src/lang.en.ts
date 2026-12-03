@@ -1807,7 +1807,6 @@ export const EN: Record<string, string> = {
   // 폰 4 판(phone-flow-v4 · 12/03 mai 반려 「영어판 문구는 이번에 같이」)
   '앞에 장애물이 있어 경로가 막혔습니다. 조종해서 돌아가 주세요.': 'An obstacle ahead is blocking the route. Drive around it.',
   '이 로봇은 서버를 거친 조종이 꺼져 있습니다. 리모컨으로 조종하세요.': 'Driving through the server is off for this robot. Use the remote.',
-  '실기 조종·STOP은 현장 폰에서 직접 하세요.': 'Drive and STOP the real robot from the field phone.',
   '로봇 등록': 'Register robot',
   '출발 전 점검 뒤 조종': 'Drive after the pre-start check',
   '지금 고른 로봇': 'Selected robot',

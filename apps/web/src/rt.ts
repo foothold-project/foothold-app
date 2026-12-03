@@ -654,6 +654,7 @@ function onState(s: ScreenState) {
   const q = l.runReq, rr = s.run_result;
   const runReq = q?.held && q.phase === 'sent' && s.run?.run_id === q.run_id && s.run.status === 'PAUSED' ? { ...q, phase: 'done' as const }
     : q && rr && rr.request_id === q.id && q.phase !== 'rejected' ? { ...q, phase: rr.status === 'SUCCEEDED' ? 'done' as const : 'rejected' as const, code: rr.status === 'SUCCEEDED' ? undefined : rr.code, at: rr.status === 'SUCCEEDED' ? undefined : failStamp() } : q;
+  if (s.latched === true && p?.latched !== true) { mainPump.end(s.robot); sock?.end?.(s.robot); }   // 다른 곳의 STOP 으로 잠김 보고 = 한도로 미뤄 둔 움직임 · 펌프의 지금 값을 버림(잠금이면 명령 없음 · Codex 12/03 P1)
   set(s.robot, { ...(s.remote_held === false ? { remote: false } : {}), state: s, stateAt: now(), neutral: s.latched === false && l.neutral && s.stop_gen === p?.stop_gen, stop, runReq });   // 잠기면·잠김 보고 없이 세대만 올라도 해제 뒤 새 중립부터
 }
 
