@@ -703,6 +703,7 @@
 .u4 .set .sgrp{font-size:13px;font-weight:700;color:var(--mu2);margin:12px 0 0}
 .u4 .set .sgrp:first-child,.u4 .set .u4-check-tools+.sgrp{margin-top:4px}   /* 충전 자리 그림이 있는 로봇(데모 · 시뮬)도 1920x1080 스크롤 0(12/03 23:2x 넘침 48 px) */
 .u4 .set .mrow{display:block;margin-top:6px}
+.u4 .set .mrow+.smanage{margin-top:2px}   /* 다듬기 16: 관리 묶음에 담당 줄이 들면 그 줄 아래 선 바로 밑에 단추(충전 자리 그림 있는 시뮬도 1920x1080 스크롤 0 · 6 px 넘침 막음) */
 /* 점검표 B2.3 · S05(12/03): 한 줄 = 이름 150 | 값 · 줄 높이 56 · 아래 선(시안 B2 m5 · m6 .kv 그대로 · 상세 칸 .kv 와 같은 선). 선은 칸 글 밖 18 px 까지 */
 .u4 .set .srow{display:grid;grid-template-columns:150px minmax(0,1fr);column-gap:14px;align-items:center;min-height:56px;padding:6px 18px;margin:0 -18px;box-sizing:border-box;border-bottom:1px solid var(--line)}
 .u4 .set .slab{color:var(--mu);font-weight:600}
