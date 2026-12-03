@@ -1,7 +1,7 @@
 """시뮬 로봇: 권한 스냅샷 읽기가 늦기만 하면 조종권을 DB_RETRY_GRACE 까지 둔다 (팀장 11/28).
 
 읽기가 늦는 동안 cmd 는 지금처럼 POLICY_STALE · ROBOT_AUTH_PENDING 으로 막히고 STOP 은 통과한다.
-실기 로봇은 지금처럼 0.5 초에 뺏고, 권한이 실제로 바뀐 결과(거부 · 담당 변경)는 시뮬도 바로 뺏는다.
+실기 로봇은 3 초 (REAL_AUTH_STALE_S · 12/03 23:27) 에 뺏고, 권한이 실제로 바뀐 결과(거부 · 담당 변경)는 시뮬도 바로 뺏는다.
 """
 import asyncio
 from dataclasses import replace
@@ -11,7 +11,7 @@ from uuid import uuid4
 import pytest
 
 from apps.server.fh_server.leases import Actor
-from apps.server.fh_server.realtime import DB_RETRY_GRACE, Peer
+from apps.server.fh_server.realtime import DB_RETRY_GRACE, REAL_AUTH_STALE_S, Peer
 from .test_realtime import agent, app_token, receive_open, reply, rt, screen, send, take
 from .test_realtime_r2 import temporary_db_error
 from .test_realtime_review import Sink, run
@@ -84,10 +84,13 @@ def test_b_sim_agent_snapshot_past_grace_expires_as_before(client, seeded, rt, m
     assert 'agent_policy_stale' in causes
 
 
-def test_c_real_agent_snapshot_0_6s_old_expires_as_before(client, seeded, rt, monkeypatch):
+def test_c_real_agent_snapshot_keeps_lease_until_3s_then_expires(client, seeded, rt, monkeypatch):
+    """Go2 X 12/03 22:58 · 22:59: 8830 이벤트 루프가 수백 ms 멈춰 실기 인증 읽기가 0.5 초를 넘자 조종 시작 2 초 만에
+    EXPIRE (agent_policy_stale). 실기도 3 초 이어서 확인하지 못할 때만 뺏는다 (팀장 「버벅임마다 잠기면 안 된다」 23:27)."""
     rid = str(seeded['robots']['mine'])
-    seen, causes = agent_watch(client, rt, monkeypatch, rid, simulation=False, ages=[.6])
-    assert seen == [(False, [])], seen
+    seen, causes = agent_watch(client, rt, monkeypatch, rid, simulation=False, ages=[.6, 1.5, 2.9, REAL_AUTH_STALE_S + .1])
+    assert seen[:3] == [(True, [])] * 3, seen
+    assert seen[3][0] is False, seen
     assert causes.count('agent_policy_stale') == 1
 
 
