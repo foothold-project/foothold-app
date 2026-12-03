@@ -686,7 +686,7 @@ function VoicePane({ openVoiceGuide }: { openVoiceGuide: () => void }) {
 function VoiceModal({ close }: { close: () => void }) {
   return <>
     <div className="scrim u9-voice-scrim" onClick={close} />
-    <div className="g modal u9-voice-modal" style={{ width: '1280px' }} role="dialog" aria-modal="true" aria-label="음성 명령"
+    <div className="g modal u9-voice-modal" style={{ width: '1840px' }} role="dialog" aria-modal="true" aria-label="음성 명령"
       onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }} data-u9-voice-modal>
       <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">음성 명령</span></div>
       <div style={{ marginTop: '18px' }}><VoiceGuide /></div>

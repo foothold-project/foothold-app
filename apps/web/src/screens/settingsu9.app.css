@@ -203,6 +203,12 @@
 /* 음성 명령 보기 창(12/02 A4 검증): 밝은 유리 창 안이라 표 글 · 선을 창 글색(.modal .ttl #1f2421 · .lab #5e6662)으로 */
 .u9 .u9-voice-modal{--text:#1f2421;--muted:#5e6662;--mu2:#5e6662;--line:rgba(0,0,0,.09);color:#1f2421}
 .u9 .u9-voice-modal .voice-guide h2{font-size:17px;color:#1f2421}
+/* 12/04 음성 페이지: 로봇이 하는 말 19 줄(에이전트 runner CUES · ACT · WHY)이 1080 무대 안에 들게 창을 1840 으로 넓히고
+   말 목록을 세 열로. 한 줄은 좁은 화면(640 아래)에서 쓰던 세로 꼴(때 위 · 말 아래) 그대로 */
+.u9 .u9-voice-modal .voice-body{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}
+.u9 .u9-voice-modal .voice-reply-panel .voice-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:20px}
+.u9 .u9-voice-modal .voice-reply-row{grid-template-columns:minmax(0,1fr);gap:2px;align-content:start}
+.u9 .u9-voice-modal .voice-reply-row>b{font-size:12.5px;color:var(--muted)}
 /* 조작 화면의 스위치(.sw)는 전역 frame.css .sw 의 z-index 50 을 이어받아 가림막 · 창 위로 떠 보였다 → 이 창과 가림막을 그 위로 */
 .u9 .u9-voice-scrim{z-index:51}
 .u9 .u9-voice-modal{z-index:52}
