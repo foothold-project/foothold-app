@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Event as Ev, RobotSummary, User } from '../../../contracts/ts';
 import { Root } from '../session';
 import { setLang, syncLang } from '../lang';
-import { CLIPS_EMPTY, CLIPS_EMPTY_LOADED, pageStarts, sceneOf } from '../screens/historyu8';
+import { CLIPS_EMPTY, CLIPS_EMPTY_LOADED, sceneOf } from '../screens/historyu8';
 import { Clip } from '../screens/records';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 
@@ -32,6 +32,13 @@ let NOCLIP = false, ACCT = false, VIDEO = false;
 // VIDEO: bundle5g 시뮬 이력 꼴. 재생 가능 = data.joint_log.video.id 가 있음(서버 has_clip 과 같은 표지). v1 은 data.clip 없이 영상만, v2 는 clip 참인데 영상 없음(요청만)
 const VIDEO_EV = [ev('v1', { data: { sim_history: { source: 'sim_history' }, joint_log: { video: { id: 'c-v1', start_at: AT, end_at: new Date(Date.parse(AT) + 12_000).toISOString() } } } }), ev('v2', { data: { clip: true } }), ev('v3', { data: { clip: false } })];
 let asked: URLSearchParams[] = [], more = false, ITEMS_OFF = false, MANY = false, S8 = false;
+// PAGED: 서버 offset 쪽 받기 + total(조정 12/03 19:15). 같은 날 20 건 · 4 건마다 주의(WARN) · 등급 거르기는 서버가 함
+const PAGED_EV = Array.from({ length: 20 }, (_, i) => ev(`p${i}`, { at: new Date(2026, 10, 28, 14, 59 - i).toISOString(), category: 'ROUTE', code: 'ROUTE_LOST', severity: i % 4 ? 'INFO' : 'WARN' }));
+let PAGED = false;
+function paged(q: URLSearchParams) {
+  const all = PAGED_EV.filter((e) => !q.get('severity') || e.severity === q.get('severity')), lim = Number(q.get('limit')), off = Number(q.get('offset') ?? 0);
+  return { items: all.slice(off, off + lim), next_cursor: off + lim < all.length ? 'c2' : null, total: all.length };
+}
 // S8: 서버 한국어 문장 + message_code/params · 0046 이전 행(코드 없음)
 const S8EV = [ev('s1', { category: 'RUN', code: 'RUN_PAUSE_REQUESTED', severity: 'INFO', message: '14:20 이운영님이 Go2-A 임무를 일시정지했습니다.',
   message_code: 'RUN_PAUSE_REQUESTED', message_params: { time: '14:20', person: '이운영', robot: 'Go2-A' } }),
@@ -49,7 +56,7 @@ function serve(next = false) {
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const [path, qs = ''] = url.replace(/^\/api\/v1/, '').split('?'), key = `${init.method ?? 'GET'} ${path}`;
     if (path === '/events') asked.push(new URLSearchParams(qs));
-    const body = path === '/events' ? { items: new URLSearchParams(qs).get('run_id') || ITEMS_OFF ? [] : S8 ? S8EV : VIDEO ? VIDEO_EV : ACCT ? [ev('a1', { category: 'ACCOUNT', code: 'LOGIN', severity: 'INFO', robot_id: null, user_id: 'o1' })] : NOCLIP ? ITEMS.map((x) => ({ ...x, data: {} })) : MANY ? [...ITEMS, ...ITEMS.map((x) => ({ ...x, id: `${x.id}b` }))] : ITEMS, next_cursor: more ? 'c2' : null } : routes[key];
+    const body = path === '/events' && PAGED ? paged(new URLSearchParams(qs)) : path === '/events' ? { items: new URLSearchParams(qs).get('run_id') || ITEMS_OFF ? [] : S8 ? S8EV : VIDEO ? VIDEO_EV : ACCT ? [ev('a1', { category: 'ACCOUNT', code: 'LOGIN', severity: 'INFO', robot_id: null, user_id: 'o1' })] : NOCLIP ? ITEMS.map((x) => ({ ...x, data: {} })) : MANY ? [...ITEMS, ...ITEMS.map((x) => ({ ...x, id: `${x.id}b` }))] : ITEMS, next_cursor: more ? 'c2' : null } : routes[key];
     return new Response(JSON.stringify(body ?? { error: { code: 'NOT_FOUND', message: '없음', detail: {} } }), { status: body ? 200 : 404, headers: { 'Content-Type': 'application/json' } });
   });
 }
@@ -67,7 +74,7 @@ const win = (w: number, h: number) => { Object.defineProperty(window, 'innerWidt
 const WIN0 = [innerWidth, innerHeight] as const;
 beforeEach(() => win(1920, 1080));
 afterEach(() => win(...WIN0));
-afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); ITEMS_OFF = false; MANY = false; S8 = false; NOCLIP = false; ACCT = false; VIDEO = false; });
+afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); ITEMS_OFF = false; MANY = false; PAGED = false; S8 = false; NOCLIP = false; ACCT = false; VIDEO = false; });
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
 const tiles = () => [...box.querySelectorAll<HTMLElement>('[aria-label="사건"] [data-tile]')];
 const btn = (t: string, from: ParentNode = box) => [...from.querySelectorAll('button')].find((b) => b.textContent === t) as HTMLButtonElement | undefined;
@@ -313,29 +320,29 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
 });
 
 describe('표 쪽 넘김(1920x1080 스크롤 0 · 시안 밖 · 새로 그림)', () => {
-  it('한 쪽 7 줄(날짜 줄이 더 끼면 덜) · ‹ › 로 넘김 · 「더 보기」 없이 쪽 넘김 하나 · 판 맨 아래(줄 칸 밖)에 고정 · 마지막 쪽 › 는 서버 다음 묶음', async () => {
-    MANY = true; serve(true); await open(false);
-    const rows = () => box.querySelectorAll('[data-rows] .ev').length;
-    const pager = () => $('[data-pager]')!;
-    // 28 일 4 건 · 27 일 1 건 · 28 일 4 건 · 27 일 1 건: 날짜 줄 셋이 끼는 첫 쪽은 6 줄
-    expect(rows()).toBe(6); expect($('[data-page]')!.textContent).toBe('1 / 2');
+  it('한 쪽 = 화면에 드는 줄(16:9 7 줄 · 날짜 줄 자리로 한 줄 덜 받아 6 건) · 쪽수 = 서버 total ÷ 6 · › 는 서버 offset 으로 그 쪽 · 판 맨 아래 고정 (조정 12/03 19:15)', async () => {
+    PAGED = true; serve(); await open(false);
+    const rows = () => box.querySelectorAll('[data-rows] .ev').length, page = () => $('[data-page]')!.textContent, pager = () => $('[data-pager]')!;
+    expect(rows()).toBe(6); expect(page()).toBe('1 / 4');
+    expect(asked[asked.length - 1].get('limit')).toBe('6'); expect(asked[asked.length - 1].get('offset')).toBeNull();
+    expect($('[data-hs-sum]')!.textContent).toContain('사건 20 건'); expect($('[data-hs-sum]')!.textContent).not.toContain('이상');
     expect(pager().parentElement).toBe($('[data-hs-main]'));            // 줄 칸(data-rows) 안이 아님 = 줄 수에 따라 움직이지 않음
     expect(pager().previousElementSibling).toBe($('[data-rows]'));
+    expect(box.textContent).not.toContain('받은 사건');
     await act(async () => { ($('[aria-label="다음 쪽"]') as HTMLButtonElement).click(); }); await flush();
-    expect(rows()).toBe(4); expect($('[data-page]')!.textContent).toBe('2 / 2');
-    expect(btn('더 보기')).toBeUndefined();
-    expect(pager().previousElementSibling).toBe($('[data-rows]'));
-    expect(($('[aria-label="다음 쪽"]') as HTMLButtonElement).disabled).toBe(false);   // 서버에 더 있음(next_cursor)
+    expect(asked[asked.length - 1].get('offset')).toBe('6'); expect(page()).toBe('2 / 4'); expect(rows()).toBe(6);
+    expect(box.querySelector('[data-rows] .ev')!.textContent).toContain('14:53');
+    for (let i = 0; i < 2; i++) { await act(async () => { ($('[aria-label="다음 쪽"]') as HTMLButtonElement).click(); }); await flush(); }
+    expect(asked[asked.length - 1].get('offset')).toBe('18'); expect(page()).toBe('4 / 4'); expect(rows()).toBe(2);
+    expect(($('[aria-label="다음 쪽"]') as HTMLButtonElement).disabled).toBe(true);
+    expect($('[data-hs-sum]')!.textContent).toContain('사건 20 건');
   });
-  it('쪽 나누기 = 줄 높이 + 날짜 줄 높이: 한 날짜면 7 줄씩, 날짜가 바뀌어 날짜 줄이 더 끼면 그 쪽은 덜 담음(마지막 줄이 쪽 넘김 뒤로 잘리지 않게)', () => {
-    const at = (day: number, i: number) => ev(`${day}-${i}`, { at: new Date(2026, 11, day, 12, 59 - i).toISOString() });
-    const one = Array.from({ length: 15 }, (_, i) => at(3, i));
-    expect(pageStarts(one, 7)).toEqual([0, 7, 14]);
-    // 3 일 2 건 · 2 일 2 건 · 1 일 5 건: 날짜 줄 셋(120 px) = 날짜 줄 하나(40) + 80 px 더 → 한 줄(96)을 덜 담아 첫 쪽 6 줄
-    const mixed = [at(3, 0), at(3, 1), at(2, 0), at(2, 1), ...Array.from({ length: 5 }, (_, i) => at(1, i))];
-    const s = pageStarts(mixed, 7);
-    expect(s[1]).toBe(6);
-    expect(pageStarts([], 7)).toEqual([0]);
+  it('필터를 걸면 수와 쪽수가 같이 바뀌고 첫 쪽부터 (주의 5 건 = 1 / 1 · 쪽 넘김 없음)', async () => {
+    PAGED = true; serve(); await open(false);
+    await act(async () => { ($('[aria-label="다음 쪽"]') as HTMLButtonElement).click(); }); await flush();
+    act(() => { btn('주의', $('[data-hs-side] [aria-label="등급"]')!)!.click(); }); await flush();
+    expect(asked[asked.length - 1].get('severity')).toBe('WARN'); expect(asked[asked.length - 1].get('offset')).toBeNull();
+    expect($('[data-hs-sum]')!.textContent).toContain('사건 5 건'); expect(box.querySelectorAll('[data-rows] .ev').length).toBe(5); expect($('[data-pager]')).toBeNull();
   });
   it('[A20 · S8] 영어 기록 줄 = message_code + params 로 지은 영어 글 · 한국어는 서버 문장 · 코드 없는 옛 행은 서버 문장 그대로', async () => {
     S8 = true; serve(); await open(false);

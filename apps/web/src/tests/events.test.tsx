@@ -1,6 +1,6 @@
 // W3 기록·알림 화면(01 LG-01·02·04·05, 02 F-LG·F-COM-03, 03 §5.5, 05 §8 — S2 /events·/notifications).
 // fetch 는 가짜 서버, WebSocket 은 FakeWS. 화면은 서버가 준 목록·문장만 그리고 필터는 요청 매개변수로만 넘긴다.
-// 401·403·404·400 EXPORT_LIMIT·네트워크 실패, cursor 더 보기, 늦은 답 버림, 알림 읽음·모두 읽음, 어긋난 응답·실패에도 STOP 이 그대로인지 본다.
+// 401·403·404·400 EXPORT_LIMIT·네트워크 실패, offset 쪽 넘김, 늦은 답 버림, 알림 읽음·모두 읽음, 어긋난 응답·실패에도 STOP 이 그대로인지 본다.
 import { enMessage } from '../evmsg';
 import { act } from 'react';
 import { phoneList } from './fixtures';
@@ -131,11 +131,11 @@ const WEEK = (() => { const d = new Date(), a = new Date(); a.setDate(d.getDate(
 const WEEK_Q = () => ({ from: new Date(`${WEEK.from}T00:00:00`).toISOString(), to: new Date(`${WEEK.to}T23:59:59.999`).toISOString() });
 
 describe('기록 탭 — 서버 목록 그대로', () => {
-  it('최신순 목록·서버 문장 그대로·분류 이름과 심각도 모양, 처음 요청은 필터 없이 limit=50', async () => {
+  it('최신순 목록·서버 문장 그대로·분류 이름과 심각도 모양, 처음 요청은 필터 없이 한 쪽 수(limit)만 · offset 없음', async () => {
     serve(signedIn(KIM, { 'GET /events': list([ev('9', { category: 'LINK', severity: 'ERROR', message: 'Go2-A과 연결이 끊겼습니다. 마지막 확인 상태: 정지 잠금. 이후 상태는 확인되지 않았습니다.' }),
       ev('8', { category: 'ACCOUNT', severity: 'INFO', message: '김총괄님이 계정을 만들었습니다.', robot_id: null })]) }));
     await open('#/history');
-    expect(Object.fromEntries(sent('GET', '/events')[0].q)).toEqual({ limit: '50' });
+    expect(Object.fromEntries(sent('GET', '/events')[0].q)).toEqual({ limit: expect.stringMatching(/^\d+$/) });
     expect(rows()).toHaveLength(2);
     expect(rows()[0]).toContain('Go2-A과 연결이 끊겼습니다. 마지막 확인 상태: 정지 잠금. 이후 상태는 확인되지 않았습니다.');
     expect(rows()[0]).toContain('연결 · 시스템');
@@ -168,15 +168,20 @@ describe('기록 탭 — 서버 목록 그대로', () => {
     expect(evs().map((r) => r.children[0].textContent)).toEqual(['주의', '주의']);
     expect(card('사건').textContent).not.toContain('정상');
   });
-  it('cursor 로 다음 묶음 — 마지막 쪽 › 가 이어 붙이고 끝이면 쪽 넘김이 없어짐(「더 보기」 단추 없음 · 팀장 12/03 12:07)', async () => {
-    serve(signedIn(KIM, { 'GET /events': (q) => (q.get('cursor') === 'c1' ? list([ev('1')]) : list([ev('3'), ev('2')], 'c1')) }));
+  it('쪽 넘김 = 서버 offset 으로 그 쪽만 · 쪽수 = total ÷ 한 쪽 · 마지막 쪽이면 › 꺼짐(「더 보기」 단추 없음 · 조정 12/03 19:15)', async () => {
+    const all = (n: number) => Array.from({ length: n }, (_, i) => ev(String(100 - i)));
+    let per = 0;
+    serve(signedIn(KIM, { 'GET /events': (q) => { per = Number(q.get('limit')); const off = Number(q.get('offset') ?? 0), xs = all(per + 1);
+      return { status: 200, body: { items: xs.slice(off, off + per), next_cursor: off + per < xs.length ? 'c' : null, total: xs.length } }; } }));
     await open('#/history');
-    expect(rows()).toHaveLength(2);
+    expect(rows()).toHaveLength(per);
     expect(btn('더 보기')).toBeUndefined();
+    expect($('[data-page]')!.textContent).toBe('1 / 2');
     await click(btn('›'));
-    expect(lastQuery()).toEqual({ cursor: 'c1' });
-    expect(rows().map((r) => r!.match(/사건 (\d)/)![1])).toEqual(['3', '2', '1']);
-    expect(btn('›')).toBeUndefined();
+    expect(lastQuery()).toEqual({ offset: String(per) });
+    expect(rows().map((r) => r!.match(/사건 (\d+)/)![1])).toEqual([String(100 - per)]);
+    expect($('[data-page]')!.textContent).toBe('2 / 2');
+    expect(btn('›')!.disabled).toBe(true);
   });
   it('묶음(서버 분류)·로봇·기간 → 요청 매개변수(화면이 따로 거르지 않음)', async () => {
     // 서버가 무엇을 돌려주든 그대로 그린다 — 필터와 다른 분류·로봇의 행도 화면이 지우지 않는다
@@ -365,18 +370,20 @@ describe('기록 탭 — 오류', () => {
     expect(rows()).toHaveLength(1);
     expect(alertText()).toBe('');
   });
-  it('다음 묶음 실패 → 받은 목록 그대로, 다시 시도하면 같은 cursor', async () => {
-    let down = false;
-    serve(signedIn(KIM, { 'GET /events': (q) => { if (q.get('cursor') && down) throw new TypeError('x'); return q.get('cursor') ? list([ev('1')]) : list([ev('2')], 'c1'); } }));
+  it('다음 쪽 실패 → 오류 한 줄 · 쪽 번호 그대로, 다시 시도하면 같은 offset', async () => {
+    let down = false, per = 0;
+    serve(signedIn(KIM, { 'GET /events': (q) => { per = Number(q.get('limit')); const off = Number(q.get('offset') ?? 0);
+      if (off && down) throw new TypeError('x');
+      return { status: 200, body: { items: Array.from({ length: off ? 1 : per }, (_, i) => ev(String(off + i + 1))), next_cursor: off ? null : 'c', total: per + 1 } }; } }));
     await open('#/history');
     down = true;
     await click(btn('›'));
-    expect(rows()).toHaveLength(1);
     expect(alertText()).toContain('서버에 연결하지 못했습니다');
+    expect($('[data-page]')!.textContent).toBe('2 / 2');
     down = false;
     await click(btn('다시 시도'));
-    expect(lastQuery()).toEqual({ cursor: 'c1' });
-    expect(rows()).toHaveLength(2);
+    expect(lastQuery()).toEqual({ offset: String(per) });
+    expect(rows()).toHaveLength(1);
   });
   it('어긋난 응답(목록 아님·문장 아님)도 화면을 깨지 않음 — 오류 한 줄 + STOP 그대로', async () => {
     for (const body of [{ csrf_token: 'x' }, { items: [{ id: '1', at: NOW, message: { x: 1 } }], next_cursor: null }]) {
@@ -421,7 +428,7 @@ describe('로봇 0대 — 기록은 열림(검토 P2)', () => {
       'GET /events/1': { status: 200, body: ev('1', { category: 'ACCOUNT', robot_id: null, message: '알림이 가리킨 계정 사건' }) },
     }));
     await open('#/history?event_id=1');
-    expect(Object.fromEntries(sent('GET', '/events')[0].q)).toEqual({ limit: '50' });
+    expect(Object.fromEntries(sent('GET', '/events')[0].q)).toEqual({ limit: expect.stringMatching(/^\d+$/) });
     expect(card('알림에서 연 기록').textContent).toContain('알림이 가리킨 계정 사건');
     await click($('#n-back'));
     expect(rows()).toEqual([expect.stringContaining('김총괄님이 로그인했습니다.')]);
