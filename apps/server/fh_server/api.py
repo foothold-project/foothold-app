@@ -1096,6 +1096,18 @@ def create_app(settings: Settings | None = None):
     def create_robot(body: C.RobotCreate, auth: Identity, db: DB, response: Response):
         fail(403, 'PAIRING_REQUIRED', '실기 로봇은 담당 운영자가 연결 코드로 등록하세요.')
 
+    def sim_demo(rid, generation, demo):
+        """띄운 시뮬 몸의 데모 여부를 관리자에 알린다 (담당자당 상한 셈 · mai 12/03 12:56). DB 가 정본이라
+        관리자가 받지 못해도 PATCH 는 그대로 두고 기록만 남긴다. 다음 시작은 DB 값 (row.demo) 을 다시 보낸다."""
+        relay = app.state.simmgr
+        if relay is None:
+            return
+        try:
+            relay.request('PATCH', '/v1/robots/' + rid + '/demo', {'generation': generation, 'demo': demo})
+        except Exception as error:
+            logging.getLogger(__name__).warning('Sim demo flag not relayed robot=%s code=%s', rid,
+                                                getattr(error, 'code', type(error).__name__))
+
     def sim_owner(rid, generation, previous, owner, restore=False):
         """시뮬 관리자 기억의 담당을 바꾼다. 부르는 쪽은 조직 쓰기 잠금 · DB 거래 없이 부른다 (05-API-SPEC).
 
@@ -1251,6 +1263,8 @@ def create_app(settings: Settings | None = None):
                     rt.robot_changed(rid, old_owner=str(old_owner) if old_owner else None)
                 if 'max_speed_mps' in values:
                     rt.speed_cap_changed(rid, values['max_speed_mps'], cap_seq[0])  # 붙어 있는 시뮬 에이전트에 t='limits'
+                if 'demo' in values and row.simulation and row.sim_state == 'ACTIVE':
+                    await asyncio.to_thread(sim_demo, rid, row.sim_generation, bool(row.demo))
                 return row
 
             # 관리자 RPC · DB 쓰기 · 되돌림은 요청이 취소돼도 끝까지 간다. 되돌림은 취소가 아니라 실제 결과
