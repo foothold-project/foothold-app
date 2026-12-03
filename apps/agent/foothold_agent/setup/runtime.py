@@ -33,6 +33,10 @@ from .storage import valid_serial
 # 출력을 거두는 원인 중 링크 쪽 (끊김 · 소켓 닫힘 · 연결 바뀜): 정지는 Move(0) 만, StopMove 없음 (mai 12/01 03:30)
 LINK_STOP_CAUSES = frozenset({'link_lost', 'transport_closed', 'connection_changed'})
 # 본체가 말은 하지만 다른 기체 · 맞지 않는 serial 로 읽힘 (끊김이 아님)
+# closed_cause 가 지금 다시 재는 까닭 (지나면 마지막으로 닫은 까닭으로 남기지 않는다)
+RECHECKED_CAUSES = frozenset({'identity_unavailable', 'identity_changed', 'identity_unconfirmed', 'identity_check_failed',
+                              'identity_check_delayed', 'feedback_identity_conflict', 'activation_feedback_lost',
+                              'preflight_unavailable', 'nic_mismatch', 'nic_check_failed', 'nic_check_delayed'})
 IDENTITY_MISMATCH_BRANCHES = frozenset({'serial_conflict', 'serial_invalid', 'nonzero_serial', 'body_conflict'})
 
 
@@ -488,6 +492,7 @@ class Gate:
             # 서버가 거두면 아래처럼 approval_revoked 로 잠근다.
             self.pending = None
             self.epoch += 1   # 진행 중인 출력 만들기 (finish_activation) 도 버린다 (revoke 와 같음)
+            self.closed_by = "approval_revoked"   # 표시용 까닭: 기다리던 승인 · 앞선 본체 까닭보다 지금 승인 비움 (Codex 12/03 반려)
             return
         cause = "approval_revoked" if expiry is None else "approval_invalid"
         try:
@@ -617,6 +622,9 @@ class Gate:
             return 'identity_unavailable'
         if self.pending is not None:
             return 'activation_pending'
+        # 지금 다시 잰 본체 · 점검 · 네트워크 카드가 다 맞으면, 그것 때문에 닫혔던 까닭은 지났다: 새 승인이 있어야 열림
+        if self.closed_by in RECHECKED_CAUSES:
+            return 'approval_revoked'
         return self.closed_by
 
     def _check(self, value, cause):

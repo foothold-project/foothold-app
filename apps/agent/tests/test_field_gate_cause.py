@@ -54,3 +54,38 @@ def test_body_age_reports_lowstate_age_and_omits_never_received():
     assert 'body_age_s' not in project({'sources': {'lowstate': {'fresh': False, 'age_s': None}}}, 0)
     assert 'body_age_s' not in project({}, 0)
     assert project({'sources': {'lowstate': {'fresh': False, 'age_s': 9e9}}}, 0)['body_age_s'] == 86400.0
+
+
+def test_clear_before_activation_reports_revoked_not_pending():
+    """Codex 12/03 반려 1: 승인 1100 → 활성화 전 승인 비움 → approval_replaced (APPROVAL_PENDING) 가 남지 않음."""
+    gate, session, client, inputs, wall, now, nic_ok, made, activate = rig()
+    session.receive({'t': 'field_approval', 'expires_at': 1100})
+    assert session._state()['field_gate_cause'] == 'activation_pending'
+    session.receive({'t': 'field_approval', 'expires_at': None})
+    value = session._state()
+    assert value['field_gate'] == 'CLOSED' and value['field_gate_cause'] == 'approval_revoked'
+
+
+def test_body_cause_does_not_outlive_body_recovery_after_clear():
+    """Codex 12/03 반려 2: 활성 → serial 60 초 늙어 닫힘 (identity_unavailable) → 승인 비움 → 본체 복구 → approval_revoked."""
+    from test_go2_feedback import low, sport
+    gate, session, client, inputs, wall, now, nic_ok, made, activate = rig()
+    session.receive({'t': 'field_approval', 'expires_at': 1100}); activate()
+    assert gate.active is not None
+    inputs.serial_received = time.monotonic() - 60
+    assert session._state()['field_gate_cause'] == 'identity_unavailable'
+    session.receive({'t': 'field_approval', 'expires_at': None})
+    inputs.lowstate(low(2)); inputs.sportmodestate(sport(2))
+    value = session._state()
+    assert value['field_gate'] == 'CLOSED' and value['field_gate_cause'] == 'approval_revoked'
+
+
+def test_body_cause_passes_to_revoked_once_body_is_back_without_clear():
+    """본체 때문에 닫힌 뒤 본체가 돌아오면 (승인 비움이 없어도) 본체 끊김으로 남지 않고 새 승인 필요 = approval_revoked."""
+    from test_go2_feedback import low, sport
+    gate, session, client, inputs, wall, now, nic_ok, made, activate = rig()
+    session.receive({'t': 'field_approval', 'expires_at': 1100}); activate()
+    inputs.serial_received = time.monotonic() - 60
+    assert session._state()['field_gate_cause'] == 'identity_unavailable'
+    inputs.lowstate(low(3)); inputs.sportmodestate(sport(3))
+    assert session._state()['field_gate_cause'] == 'approval_revoked'
