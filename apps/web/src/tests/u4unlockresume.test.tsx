@@ -145,6 +145,9 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     tick(LATCH_STEADY_MS);   // 같은 잠금 안 확인 끊김은 LATCH_STEADY_MS 뒤에 보임(팀장 12/03 07:25 그림 180~183)
     expect($('[data-u4-drive-unlock]')).toBeNull(); expect(resume()).toBeNull();
     expect(gap()).toBe('정지 잠금 중입니다. 속도를 확인하지 못했습니다. 현장 폰에서 정지하고 잠금을 풀어 주세요.');
+    // 팀장 15:29 그림 209: 첫 문장만 제목(한 줄 · 말줄임) · 뒷 문장은 설명(두 줄까지)이라 「현장 폰에서 정…」 으로 잘리지 않음
+    expect($('[data-u4-held-gap] .ihead')?.textContent).toBe('정지 잠금 중입니다.');
+    expect($('[data-u4-held-gap] .isub')?.textContent?.trim()).toBe('속도를 확인하지 못했습니다. 현장 폰에서 정지하고 잠금을 풀어 주세요.');
   });
   it('내가 누른 STOP 뒤 speed null → stopLine 의 글에 「속도 확인 못 함」 만 더함', () => {
     mount('u-park'); serve('r7');
