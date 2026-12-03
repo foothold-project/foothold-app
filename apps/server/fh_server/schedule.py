@@ -43,9 +43,22 @@ TASK_TABLE_UNMEASURED = {'PHOTO': 5.0, 'OPERATOR_CONFIRM': 30.0, 'GAIT_SWITCH': 
 LABELS = {'BATTERY_SWAP': '배터리 교체', 'MAINTENANCE': '정비'}
 
 
-def slot_object(row):
+def slot_gait(db, row, robots=None):
+    """(gait the slot walks, chosen): the slot's own gait, else the robot default now (robot_gait). No scenario = no walk."""
+    if row.gait is not None:
+        return row.gait, True
+    if row.scenario_id is None:
+        return None, False
+    robot = (robots or {}).get(row.robot_id) or db.get(Robot, row.robot_id)
+    if robots is not None:
+        robots[row.robot_id] = robot
+    return (robot_gait(db, robot) if robot is not None else DEFAULT_GAIT), False
+
+
+def slot_object(db, row, robots=None):
+    gait, chosen = slot_gait(db, row, robots)
     return C.ScheduleSlot(id=row.id, robot_id=row.robot_id, scenario_id=row.scenario_id,
-        scenario_version=row.scenario_version, gait=row.gait, start=row.start_at, end=row.end_at,
+        scenario_version=row.scenario_version, gait=gait, gait_chosen=chosen, start=row.start_at, end=row.end_at,
         kind=row.kind, assignment_id=row.assignment_id, memo=row.memo, busy_label=row.busy_label,
         created_by=row.created_by, created_at=row.created_at,
         run_state=row.run_state, run_id=row.run_id, run_code=row.run_code, confirmed_by=row.confirmed_by)
@@ -218,8 +231,8 @@ def install(app, DB, Identity, fail):
             ScheduleSlot.sim_history.is_(False), ScheduleSlot.start_at < end, ScheduleSlot.end_at > start)
         if robot_id is not None:
             query = query.where(ScheduleSlot.robot_id == robot_id)
-        rows = db.scalars(query.order_by(ScheduleSlot.start_at, ScheduleSlot.robot_id, ScheduleSlot.id))
-        return C.ScheduleDay(day=day, tz=tz, slots=[slot_object(row) for row in rows])
+        rows, robots = db.scalars(query.order_by(ScheduleSlot.start_at, ScheduleSlot.robot_id, ScheduleSlot.id)), {}
+        return C.ScheduleDay(day=day, tz=tz, slots=[slot_object(db, row, robots) for row in rows])
 
     @app.post('/api/v1/schedule/slots', response_model=C.ScheduleSlot, status_code=201)
     def create(body: C.ScheduleSlotCreate, auth: Identity, db: DB, idempotency_key: idempotency.KeyHeader = None):
@@ -322,7 +335,7 @@ def install(app, DB, Identity, fail):
         db.flush()
         record(db, user, row, 'SCHEDULE_DUTY_SLOT_CREATED' if duty else 'SCHEDULE_SLOT_CREATED')
         db.flush()
-        return idempotency.finish(receipt, slot_object(row))
+        return idempotency.finish(receipt, slot_object(db, row))
 
     def find(db, user, slot_id):
         row = db.scalar(select(ScheduleSlot).where(ScheduleSlot.org_id == user.org_id, ScheduleSlot.id == slot_id))
@@ -368,7 +381,7 @@ def install(app, DB, Identity, fail):
             row.busy_label = values['busy_label']
         db.flush()
         record(db, user, row, 'SCHEDULE_SLOT_UPDATED')
-        return slot_object(row)
+        return slot_object(db, row)
 
     @app.delete('/api/v1/schedule/slots/{slot_id}', status_code=204)
     def remove(slot_id: UUID, auth: Identity, db: DB):
