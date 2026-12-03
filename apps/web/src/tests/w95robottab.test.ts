@@ -42,7 +42,7 @@ describe('6 · 7 키 줄', () => {
 
 describe('9 · GUARD 4 큰 보기 3D 시점 돌리기', () => {
   it('끌면 로봇 둘레로 돎(dragOrbit) · 놓아도 그 시점에 머묾(mai 18:18 (3) · W98) · 「뒤 2 m」 을 눌러야 orbitBack 으로 날아 돌아옴 · 타일 그림이 orbit 을 얹음', () => {
-    const rear = u4src.slice(u4src.indexOf('function RearCam'), u4src.indexOf('function RearCam') + 3600);
+    const rear = u4src.slice(u4src.indexOf('function RearCam'), u4src.indexOf('function RearCam') + 4400);
     expect(rear).toContain('dragOrbit(el');
     expect(rear).toContain('orbitBack(user.current, dt)');
     expect(rear).not.toContain("addEventListener('pointerup'");   // 놓을 때 저절로 돌아가지 않음

@@ -1209,7 +1209,8 @@ describe('큰 보기 뒤 2 m 배경(mai 01:43 2 · 검은 빈 공간에 몸만)'
     const V = { id: 'v1', floor_id: 'f1', number: 1, upload_id: 'u', base_version_id: null, copied_from_id: null, status: 'APPROVED', image_sha256: 'x',
       width: 1800, height: 1120, resolution: 0.5, origin: [0, -560, 0], features: { zones: [], waypoints: [], connectors: [], edits: [] },
       reason: '', source: 'IMPORT', created_by: 'u', created_at: '2026-11-28T09:00:00Z' };
-    const tree = (demo: boolean) => ({ items: [{ id: 's1', name: '공장 터', purpose: 'SIM', demo, buildings: [{ id: 'b1', site_id: 's1', name: '초안 마당', floors: [
+    // 서버(maps.py site tree)는 데모 세계 건물에도 demo 를 붙임 · 판정은 건물 demo(K-10 지형 코스 12/04)
+    const tree = (demo: boolean) => ({ items: [{ id: 's1', name: '공장 터', purpose: 'SIM', demo, buildings: [{ id: 'b1', site_id: 's1', name: '초안 마당', demo, floors: [
       { id: 'f1', building_id: 'b1', name: '1층', level: 1, approved_version_id: 'v1', pending_count: 0 }] }] }], next_cursor: null });
     const LOC = { floor_id: 'f1', map_version_id: 'v1', x: 100, y: -200, yaw: 0, confidence: 1, updated_at: '2026-11-28T00:00:00Z' };
     for (const demo of [true, false]) {

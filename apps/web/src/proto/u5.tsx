@@ -566,7 +566,7 @@ function Tile({ f, sel, front, open, boards, cells = true, drop = 0, label = tru
 }
 
 // ── 오른쪽 칸 ─────────────────────────────────────────────
-/** 데모 현장(/sites 의 demo === true)의 층마다 승인 판 id. 작은 지도(시안 공장 그림)는 이 판의 위치만 그린다 */
+/** 데모 건물(/sites 의 building.demo === true)의 층마다 승인 판 id. 작은 지도(시안 공장 그림)는 이 판의 위치만 그린다 */
 /** 작은 지도 · 현장 그림(factory_kr top · 시안 design.json transform 25 + u·3.5)이 그려진 층 판의 꼴(팀장 00:36: demo 플래그가 아니라 층 대조).
  *  로봇 위치 판(map_version_id)을 서버에서 받아(GET /map-versions/{id} · 판마다 한 번) 크기 · 해상도 · 원점이 이 꼴과 같으면 그 층으로 본다 */
 export const SITE_BOARD = { width: 1800, height: 1120, resolution: 0.5, origin: [0, -560] } as const;
@@ -589,8 +589,10 @@ function useSiteBoards(ids: string[]) {
   return key.split(',').filter((id) => boardSeen.get(id) === true);
 }
 export const resetSiteBoards = () => boardSeen.clear();
+/** 데모 건물(building.demo: 그 세계에 데모 로봇이 있음)만. 현장 demo 는 시뮬 월드 현장 전체에 붙어 지형 코스 같은 다른 세계 층까지 들어가
+ *  K-10(지형 코스) 뒤 2 m 3D · 관제 타일이 공장 현장을 지형 좌표에 그렸음(팀장 12/04 03:13) */
 export const demoBoards = (tree: SiteTree | null | undefined) => new Set((tree?.items ?? []).filter((s) => (s as MapSite & { demo?: boolean }).demo === true)
-  .flatMap((s) => s.buildings.flatMap((b) => b.floors.map((f) => f.approved_version_id))).filter((v): v is string => !!v));
+  .flatMap((s) => s.buildings.filter((b) => b.demo === true).flatMap((b) => b.floors.map((f) => f.approved_version_id))).filter((v): v is string => !!v));
 /** 작은 지도 이름표를 달 로봇 = 지도 보기 mapDots 의 나머지(한 함수 · 팀장 12/03 07:25 「근무조 · 대기조가 바뀌면 작은 지도 · 지도 보기 · 타일 · 로봇 목록이 같이」).
  *  대기조(임무 중 아님 · 경고 · 주의 · 끊김 아님 · 고르거나 올리지 않음) = 이름 없는 점, 그 밖(임무 중 · 근무조 · 경고 · 고른 로봇) = 이름표.
  *  옛 12/03 03:46 규칙은 조를 보지 않고 임무 중만 이름표라 교대해도 작은 지도가 그대로였음(K-10~K-15 세로 쌓임은 대기조 점으로 그대로 막힘) */

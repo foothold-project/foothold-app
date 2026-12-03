@@ -66,7 +66,7 @@ import { robotFail } from '../settings';
 import { DRIVE_BLOCKED, driveBlockedText } from '../fleet';
 import { Empty as EmptyCard } from '../../empty';
 import { attOf, legMode, mapPose, mount, type Go2Api, type MapPose, type Odom, type PadKind, type StageView } from './go2view';
-import { WALK_MIN_SPEED, poseLast, poseNow } from '../../proto/u5';
+import { WALK_MIN_SPEED, demoBoards, poseLast, poseNow } from '../../proto/u5';
 import { REAR_DIST, tiles as tileGl, type TileLook, type TileRay } from '../../proto/tileview';
 import { RearBack } from '../../rearback';
 import { ORBIT0, dragOrbit, orbitBack, type Orbit3 } from '../../orbit3';
@@ -77,7 +77,7 @@ import { ISLAND_CAUTION_MS, ISLAND_DONE_MS, ISLAND_WARN_MS, ISLE_IC, TOAST_MS, h
 import { ISLAND_MORPH_MS, ISLE_GROW_AT, reducedMotion, useIslandExpand, useIslandMorph } from './island';
 import { stageRect, sx, sy } from '../../stage';
 import { useSiteTop } from '../../proto/site-top';
-import { attach, factoryFrame, site, siteKey } from './simcam';
+import { attach, factoryFrame, site, siteKey, tileModel } from './simcam';
 import { PoseTrack, WEAK_MS } from './posetrack';
 import { useSimDepth, useSimLidar } from './simsense';
 import { useLidarAccum } from '../../lidaracc';
@@ -429,13 +429,13 @@ function SiteMiniOn({ c, r, lidar, b }: MiniP & { b: Board }) {
     {loc.yaw != null && lidar(ppm, rot)}</div>;
 }
 /** 지도 이름(시안 「큰 공장 1 층 · 지도 2026-11-25」): 건물 층 · 지도 판 만든 날 */
-/** 그리고 이 판이 데모 현장(/sites 의 demo === true) 층의 승인 판인가. 2D 지도 칸은 이 값을 보지 않음(W52 · 실기와 같은 서버 판 그림) · 큰 보기 뒤 2.0 m 3D 현장(RearCam site)만 */
+/** 그리고 이 판이 데모 건물(/sites 의 building.demo === true) 층의 승인 판인가. 2D 지도 칸은 이 값을 보지 않음(W52 · 실기와 같은 서버 판 그림) · 큰 보기 뒤 2.0 m 3D 현장(RearCam site)만 */
 function usePlace(c: Ctx, b: Board) {
   const t = useTree(c.cancel), p = floorsOf(t.tree).find((x) => x.floor.id === b.loc?.floor_id);
   const lang = useLang();
   const lost = !!t.err && !t.tree;
   useEffect(() => { if (!lost) return; const x = window.setInterval(t.again, BOARD_RETRY_MS); return () => clearInterval(x); }, [lost]);   // 현장 목록 받기 실패면 다시(「현장 모름」 이 남지 않게 · 팀장 23:41)
-  const demo = !!b.v && (t.tree?.items ?? []).some((s) => (s as { demo?: boolean }).demo === true && s.buildings.some((d) => d.floors.some((f) => f.approved_version_id === b.v!.id)));
+  const demo = !!b.v && demoBoards(t.tree).has(b.v.id);   // 관제 타일과 같은 판정(데모 건물 층만 · 지형 코스 등 같은 시뮬 월드의 다른 세계 층은 빠짐)
   const maps = approvedMapPlaces(floorsOf(t.tree)).length > 0;   // 맞출 승인 지도가 하나라도 있나(지도 위치 맞추기 단추 · W100)
   if (!p) return ['', demo, null, maps] as const;
   const name = p.building.name;
@@ -562,13 +562,15 @@ function RearCam({ r, b, site, cyber, down, walk, pick }: { r: Robot; b: Board; 
   useGoalClock(goal);
   const goalLook = goal && goal.frame === 'map' && goal.map_version_id === b.v?.id ? { marks: drawMarks(goal), path: goal.path } : null;
   // 현장 배경: 관제 타일(tilePose)처럼 데모 현장 승인 판이면 그 자리에 · 시안 공장 좌표 판도. 큰 공장 판은 모형 판이라 factoryFrame 만 보면 빠져 점 바닥만 나왔음(mai 01:38)
-  const pose = b.v && (site || factoryFrame(b.v)) ? sitePose(b.loc) : null;
+  // 그 밖의 판(지형 코스 등)은 그 판의 3D 모형 위에(팀장 12/04 03:13 · 공장 현장을 깔지 않음). 모형도 없으면 점 바닥
+  const model = useMemo(() => (b.v && !site && !factoryFrame(b.v) ? tileModel(b.v) : null), [b.v?.id, b.v?.model_sha256, site]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const pose = b.v && (site || factoryFrame(b.v) || model) ? sitePose(b.loc) : null;
   // 앞 · 뒤 한 단추(팀장 11/30 18:59 · W100): 조종 큰 보기는 기본 뒤(Back · 뒤 2 m · 팀장 00:53 R-31 · mai 20:04) · 누르면 앞(Front)으로 날아감. 끌어 돌린 시점은 손을 떼도 그대로(mai 18:18)
   const [front, setFront] = useState(false);
   // 12/03 팀장 04:20: 서버 위치 사이(약 0.1 s · 부하에서 1 s)를 외삽으로 이어 그림(posetrack) · 따라가기 보간(follow)은 그대로
   const predict = useCallback(() => { const p = trackOf(r.id).at(); return p ? sitePose(p as unknown as Parameters<typeof sitePose>[0]) : null; }, [r.id]);
-  const look = useRef<TileLook>({ pose, predict, front, frontDist: BIG_FRONT_DIST, cyber, walk, down, hot: {}, fly: at.current, sideAt: sideAt.current, goal: goalLook, driveLight: true });
-  look.current = { pose, predict, front, frontDist: BIG_FRONT_DIST, cyber, walk, down, hot: {}, fly: at.current, sideAt: sideAt.current, goal: goalLook, driveLight: true };
+  const look = useRef<TileLook>({ pose, predict, front, frontDist: BIG_FRONT_DIST, cyber, walk, down, hot: {}, fly: at.current, sideAt: sideAt.current, goal: goalLook, driveLight: true, model });
+  look.current = { pose, predict, front, frontDist: BIG_FRONT_DIST, cyber, walk, down, hot: {}, fly: at.current, sideAt: sideAt.current, goal: goalLook, driveLight: true, model };
   const id = r.id;
   // 마우스로 시점 돌리기(팀장 11/30 17:24 10 · GUARD 208d5a68 4 · W95): 끌면 로봇 둘레로 돎(orbit3 · 가운데 3D 와 같은 손).
   //  mai 18:18 (3) · W98: 손을 떼도 그 시점에 머묾(옛: 떼면 저절로 뒤 2 m) · 돌린 뒤에는 로봇이 돌아도 시점 각도를 덮어쓰지 않고 자리만 따라감(hold).
@@ -587,7 +589,7 @@ function RearCam({ r, b, site, cyber, down, walk, pick }: { r: Robot; b: Board; 
     const unpick = bindGoalPress(el, (x, y, w, h) => pickR.current?.({ ray: w && h ? tileGl().pick(el, x / w, y / h) : null }));
     return () => { off(); hand.dispose(); unpick(); };
   }, []);
-  return <><canvas ref={ref} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', cursor: 'grab' }} data-u4-rear={pose ? 'site' : 'dots'} data-u4-rear-moved={moved || undefined} aria-label={sideLabel(front)} />
+  return <><canvas ref={ref} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', cursor: 'grab' }} data-u4-rear={pose ? (model ? 'model' : 'site') : 'dots'} data-u4-rear-moved={moved || undefined} aria-label={sideLabel(front)} />
     <button type="button" className="g dk tag simtag vbtn" style={{ pointerEvents: 'auto', cursor: 'pointer', fontFamily: 'inherit' }} data-u4-simtag data-u4-rear-back data-u4-side={front ? 'front' : 'back'} aria-pressed={front} aria-label={sideAria(front)}
       onClick={(e) => { sideAt.current = performance.now(); setFront((x) => !x); home.current(); e.currentTarget.blur(); }}>{SWAP_IC}{sideLabel(front)}</button></>;
 }
