@@ -10,6 +10,7 @@ import './fakeWs';
 import { tabFromHash, tabsFor } from '../menu';
 import { SimPick } from '../simstart';
 import { simThere } from '../simwin';
+import { sim } from '../phone';
 import { Terrain, keyOf, terrainUrl } from '../screens/terrain';
 import { buildTerrain, validateTerrain, type TerrainItem as Item, type TerrainSpec as Spec } from '../../../../mobile/sim/terrain/index.js';
 
@@ -190,6 +191,7 @@ describe('지형 만들기 화면', () => {
     const order: string[] = [];
     const saveT = vi.spyOn(api, 'saveTerrain').mockImplementation(async (p) => { order.push('save'); return { spec: p.spec, version: 1, floor_id: 'f', map_version_id: 'm', archived_at: null, updated_at: '2026-12-03T00:00:00Z' }; });
     const start = vi.spyOn(api, 'simTerrain').mockImplementation(async () => { order.push('sim'); return { robot_id: 'r-9' } as never; });
+    const attach = vi.spyOn(sim, 'attach').mockResolvedValue(undefined as never);
     render(<Terrain />);
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect($('[data-terrain-status]').textContent).toBe('저장 전');
@@ -201,7 +203,8 @@ describe('지형 만들기 화면', () => {
     expect(saveT.mock.calls[0][0].spec.id).toBe(id);
     expect(start).toHaveBeenCalledWith(id, expect.any(AbortSignal));
     expect(order).toEqual(['save', 'sim']);
-    expect(location.hash).toBe('#/fleet/r-9');
+    // 지도 납품 21: 옛 #/drive 주소는 PC 로봇 탭 첫 로봇에 머물렀다. 시뮬 탭과 같은 넘김(목록에 들면 App 이 그 로봇을 고름)
+    expect(attach).toHaveBeenCalledWith({ robot_id: 'r-9' });
     expect(document.querySelector('[data-sim-win]')).toBeNull();
   });
   it('열기 주소·열 때 저장: 약속의 주소, 빈 지형도 누르는 순간 저장돼 시뮬이 읽을 수 있다', () => {

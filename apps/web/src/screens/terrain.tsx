@@ -6,6 +6,7 @@ import { api, ApiFail } from '../api';
 import { langPref } from '../lang';
 import { mapText } from './u7/map-names';
 import { simUrl } from '../simdrive';
+import { sim } from '../phone';
 import { simWin, useSimThere } from '../simwin';
 import { toWorld } from '../simstart';
 import './mapscen.css';
@@ -397,7 +398,7 @@ export function Terrain() {
                 if (!admin) throw new Error('저장한 지형만 모의 실행할 수 있습니다. 저장은 총괄 계정만 할 수 있습니다.');
                 await pushServer(now);
               }
-              try { setNotice('모의 실행 로봇을 띄우는 중입니다…'); const r = await api.simTerrain(id, cancel.current?.signal); location.hash = `#/fleet/${encodeURIComponent(r.robot_id)}`; }   /* PC 옛 #/drive 는 로봇 탭 첫 로봇으로 가서 새 시뮬 로봇이 안 골라졌다(지도 납품 21) — 그 로봇 화면으로 */
+              try { setNotice('모의 실행 로봇을 띄우는 중입니다…'); const r = await api.simTerrain(id, cancel.current?.signal); void sim.attach(r); }   /* PC 옛 #/drive/<id> 는 로봇 탭 첫 로봇(K-08)에 머물러 새 지형 로봇이 안 골라졌다(지도 납품 21). 시뮬 탭 띄우기와 같은 넘김(sim.attach): 목록에 들면 App 이 그 로봇을 골라 로봇 탭으로(폰은 조종 화면) */
               catch (x) { const c = (x as ApiFail).code; throw new Error(c === 'NOT_FOUND' ? '저장한 지형만 모의 실행할 수 있습니다. 「저장」 을 먼저 누르세요.'
                 : SIM_FULL[c] ? `${SIM_FULL[c]} 지형은 저장돼 있습니다. 로봇 탭에서 쓰지 않는 시뮬 로봇을 정리한 뒤 다시 누르세요.` : `모의 실행을 시작하지 못했습니다. ${(x as Error).message}`); } }); return; }
             if (!save(spec, bases.current[spec.id])) { e.preventDefault(); setFailed(true); return; }   // /sim/ 창은 이 브라우저 임시본을 읽는다
