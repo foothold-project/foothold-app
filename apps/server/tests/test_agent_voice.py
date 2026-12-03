@@ -152,7 +152,8 @@ def test_body_command_without_a_lease_holder_is_refused_no_lease(client, seeded,
     from .test_realtime import screen
     sent = spy_notices(rt, monkeypatch)
     with agent(client, seeded), screen(client, app_token(client)):
-        response = command(client, bearer(seeded), FORWARD)
+        # 이동 · 자세는 서버 음성 주인 길 (12/04). 동작 (기지개 등) 은 쥔 화면이 없으면 no_lease 그대로
+        response = command(client, bearer(seeded), {'command': 'Stretch', 'transcript': '기지개'})
         assert response.status_code == 200, response.text
         assert C.AgentVoiceCommandResult.model_validate(response.json()) == C.AgentVoiceCommandResult(
             delivered=False, reason='no_lease')
@@ -177,12 +178,7 @@ def test_body_command_goes_only_to_the_lease_holder_screen(client, seeded, rt, m
                 break
             time.sleep(0.05)
         before = rt.arbiter.robot(str(rid)).stop_ref
-        response = command(client, bearer(seeded), FORWARD)
-        assert response.json() == {'delivered': True, 'reason': None}
-        frame = C.ScreenVoiceCommand.model_validate(receive(holder, 'voice_command'))
-        assert str(frame.robot) == str(rid) and frame.lease_id == lease
-        assert frame.result.command == 'forward' and frame.result.drive.axes == [0.5, 0.0, 0.0]
-        assert frame.result.transcript == '앞으로 가'
+        # 이동 (앞으로 가 등) 은 12/04 01:59 부터 서버 음성 주인이 실행 (아래 음성 우선 시험). 자세 · 동작만 쥔 화면으로
         for said, cmd, posture in (('엎드려', 'lie_down', 'stand_down'), ('일어나', 'stand', 'stand_up')):
             assert command(client, bearer(seeded), {'command': cmd, 'transcript': said}).json()['delivered']
             assert receive(holder, 'voice_command')['result']['posture'] == posture
@@ -194,7 +190,7 @@ def test_body_command_goes_only_to_the_lease_holder_screen(client, seeded, rt, m
             assert C.VoiceResult.model_validate(receive(holder, 'voice_command')['result']) == spoken
         # 화면 하나에만 (같은 사람의 다른 화면 연결에도 안 감) · 서버는 로봇에 보내지 않음 (STOP 도 없음)
         holder_peer = rt.screens[rt.arbiter.robots[str(rid)].holder.actor.connection]
-        assert len(sent) == 7 and all(peer is holder_peer and body['_lease'] == lease for peer, body in sent)
+        assert len(sent) == 6 and all(peer is holder_peer and body['_lease'] == lease for peer, body in sent)
         assert len(rt.screens) == 2  # 다른 화면 연결은 열려 있으나 받지 않음
         assert rt.arbiter.robot(str(rid)).stop_ref == before
 
@@ -336,3 +332,43 @@ def test_app_holder_latched_voice_wins_notifies_and_gives_back(client, seeded, r
         stop = _pump(ag, done, 'stop')
         back = _pump(ag, _state(5, stop['stop_ref'], False), 'lease', lambda x: x.get('lease_id') is not None)['lease_id']   # 끝나면 같은 사람에게 돌려줌 (평소 넘김)
         assert back not in (first, lease) and rt.arbiter.robot(rid).holder.actor == person
+
+
+def test_system_latch_forward_voice_drives_then_gives_back(client, seeded, rt):
+    # 팀장 12/04 01:59: 「앞으로 가」 도 시스템 잠금이면 풀고 음성 이동 기본값 (0.5 m/s · 2 s) 으로 cmd, 끝나면 비움
+    rid = str(seeded['robots']['mine'])
+    with agent(client, seeded) as ag:
+        thread, box = _post_in_thread(client, seeded, FORWARD)
+        lease = _confirm_handover(ag, 3)
+        unlock = _pump(ag, _state(4, 3), 'unlock')
+        assert unlock['lease_id'] == lease
+        moving = _state(4, 3, False)
+        cmd = _pump(ag, moving, 'cmd', lambda x: any(x['axes']))
+        assert cmd['lease_id'] == lease and cmd['axes'] == [0.5, 0.0, 0.0]
+        thread.join(10)
+        assert box['r'].json() == {'delivered': True, 'reason': 'voice'}
+        _pump(ag, moving, 'cmd', lambda x: x['axes'] == [0, 0, 0], total=5)
+        assert _pump(ag, moving, 'lease')['lease_id'] is None and rt.arbiter.robot(rid).holder is None
+
+
+def test_voice_stop_while_driving_sends_no_more_motion(client, seeded, rt):
+    # 이동 중 음성 「정지」 (에이전트가 로봇 안에서 잠금) · 사용자 STOP: 다음 틀부터 움직임 cmd 없음
+    import time
+    rid = str(seeded['robots']['mine'])
+    with agent(client, seeded) as ag:
+        thread, box = _post_in_thread(client, seeded, {'command': 'turn_around', 'transcript': '뒤로 돌아'})
+        _confirm_handover(ag, 3)
+        _pump(ag, _state(4, 3), 'unlock')
+        _pump(ag, _state(4, 3, False), 'cmd', lambda x: any(x['axes']))
+        thread.join(10)
+        stopped = _state(5, 3, True, latch_cause='user_stop')   # 음성 정지 = 에이전트 잠금 (cause user_stop)
+        ag.send_json(stopped)
+        time.sleep(0.3)
+        seen = []
+        end = time.monotonic() + 1.0
+        while time.monotonic() < end:
+            try:
+                seen.append(_pump(ag, stopped, 'cmd', total=0.3))
+            except AssertionError:
+                pass
+        assert not any(any(c['axes']) for c in seen), seen

@@ -21,7 +21,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 
 from apps.contracts import models as C
-from .voice import PROMPT, Unavailable, parse, read_audio, result
+from .voice import DRIVES, PROMPT, Unavailable, parse, read_audio, result
 
 
 async def transcribe(realtime, audio, api_error, prompt=None):
@@ -163,6 +163,8 @@ async def obey(realtime, robot_id, msg):
     holder = r.holder if r.holder and r.holder.actor and r.holder.holder_type == 'USER' else None
     if msg.command in VOICE_POSTURE and (latched or holder is None):
         return await posture(realtime, rid, peer, msg, holder.actor if holder else None)
+    if msg.command in DRIVES:  # 이동 (팀장 12/04 01:59 「앞으로 가 · 돌아 도 반드시」): 그 명령 동안만 음성 주인
+        return await drive(realtime, rid, peer, msg, holder.actor if holder else None)
     if latched and holder is not None and not r.transfer:
         # 걷기 · 돌기: 조종권 쥔 화면이 움직이므로 시스템 잠금만 그 lease 로 먼저 푼다 (다음 명령이 막히지 않게)
         try:
@@ -172,7 +174,8 @@ async def obey(realtime, robot_id, msg):
     return forward(realtime, robot_id, msg)
 
 
-async def posture(realtime, rid, peer, msg, previous):
+async def take_voice(realtime, rid, peer, previous):
+    """음성 주인에게 조종권 (평소 넘김) · 시스템 잠금이면 풀기. lease_id 또는 거절 결과."""
     from .leases import LeaseError
     arbiter, voice = realtime.arbiter, voice_actor(rid)
     r = arbiter.robot(rid)
@@ -190,15 +193,69 @@ async def posture(realtime, rid, peer, msg, previous):
             realtime.apply(arbiter.unlock(rid, voice, lease_id, r.stop_gen))
             if not await wait_for(lambda: peer.state.get('latched') is False, UNLOCK_WAIT_S):
                 raise LeaseError('UNLOCK_TIMEOUT', '')
+    except LeaseError:
+        give_back(realtime, rid, voice, previous)
+        return C.AgentVoiceCommandResult(delivered=False, reason='latched' if human_stop(realtime, rid) else 'refused')
+    return lease_id
+
+
+def background(realtime, coroutine):
+    realtime.voice_tasks = getattr(realtime, 'voice_tasks', set())
+    task = asyncio.get_running_loop().create_task(coroutine)
+    realtime.voice_tasks.add(task)
+    task.add_done_callback(realtime.voice_tasks.discard)
+
+
+async def drive(realtime, rid, peer, msg, previous):
+    """지금 음성 이동 기본값 (voice.DRIVES 축 · 시간: 앞 1 m · 돌기 약 90 도) 을 음성 주인 lease 로 20 Hz cmd.
+    매 틀 앞에 음성 주인 · 같은 lease · 풀림 · 연결을 다시 본다: 음성 「정지」 (에이전트 잠금) · 사용자 STOP · 넘김 ·
+    리모컨은 다음 틀부터 보내지 않는다 (에이전트는 잠기면 cmd 를 버림). 끝에 0 한 번, 그 뒤 돌려준다."""
+    lease_id = await take_voice(realtime, rid, peer, previous)
+    if not isinstance(lease_id, str):
+        return lease_id
+    background(realtime, drive_loop(realtime, rid, peer, voice_actor(rid), previous, lease_id, *DRIVES[msg.command]))
+    return C.AgentVoiceCommandResult(delivered=True, reason='voice')
+
+
+DRIVE_TICK_S = 0.05
+
+
+async def drive_loop(realtime, rid, peer, voice, previous, lease_id, axes, duration):
+    arbiter = realtime.arbiter
+    r = arbiter.robot(rid)
+
+    def mine():
+        return (r.holder is not None and r.holder.actor == voice and r.holder.lease_id == lease_id
+                and not r.transfer and not peer.closing and peer.state.get('latched') is False
+                and peer.state.get('remote_held') is not True and realtime.agents.get(rid) is peer)
+    loop = asyncio.get_running_loop()
+    end, seq = loop.time() + duration, r.holder.seq + 1 if r.holder else 0
+    try:
+        while loop.time() < end and mine():
+            realtime.apply(arbiter.cmd(rid, voice, lease_id, seq, list(axes)))
+            seq += 1
+            await asyncio.sleep(DRIVE_TICK_S)
+        if r.holder is not None and r.holder.actor == voice and r.holder.lease_id == lease_id:
+            realtime.apply(arbiter.cmd(rid, voice, lease_id, seq, [0, 0, 0]))
+    except Exception:
+        pass
+    await asyncio.sleep(0.3)
+    give_back(realtime, rid, voice, previous)
+
+
+async def posture(realtime, rid, peer, msg, previous):
+    from .leases import LeaseError
+    voice = voice_actor(rid)
+    lease_id = await take_voice(realtime, rid, peer, previous)
+    if not isinstance(lease_id, str):
+        return lease_id
+    try:
         request_id = 'voice-' + uuid4().hex
         realtime.send_posture(rid, voice, SimpleNamespace(id=request_id, lease_id=lease_id, action=VOICE_POSTURE[msg.command]))
     except LeaseError:
         give_back(realtime, rid, voice, previous)
         return C.AgentVoiceCommandResult(delivered=False, reason='latched' if human_stop(realtime, rid) else 'refused')
-    realtime.voice_tasks = getattr(realtime, 'voice_tasks', set())
-    task = asyncio.get_running_loop().create_task(finish(realtime, rid, peer, voice, previous, request_id))
-    realtime.voice_tasks.add(task)
-    task.add_done_callback(realtime.voice_tasks.discard)
+    background(realtime, finish(realtime, rid, peer, voice, previous, request_id))
     return C.AgentVoiceCommandResult(delivered=True, reason='voice')
 
 
