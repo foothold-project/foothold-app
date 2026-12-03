@@ -769,10 +769,21 @@ def announce_pair_code(env, code, *, speaker_factory=speaker):
 def announce_pair_failed(env, *, speaker_factory=speaker):
     """setup connect 의 페어링이 실패 (서버 거절 · 만료 · 이미 쓰임) 한 순간 「등록을 실패했습니다. 다시 시도해 주세요.」 한 번.
     등록 성공은 이 길이 아니라 페어링을 마친 프로세스의 Runner.registered() 가 로봇 상태가 신선해지면 낸다."""
+    return announce_setup(env, 'pair-failed', speaker_factory=speaker_factory)
+
+
+# 설치 QR (폰 화면 → 앞 카메라) 순간의 말. 등록 마침 (registered) 은 Runner.registered() 가 낸다.
+SETUP_CUES = ('qr-seen', 'qr-failed', 'wifi-connecting', 'wifi-ok', 'wifi-failed', 'pair-failed')
+
+
+def announce_setup(env, name, *, speaker_factory=speaker):
+    """설치 · 등록 중 (음성 Runner 가 아직 없음) 정해진 말 하나를 본체 스피커로 한 번. 음성이 꺼져 있으면 None."""
+    if name not in SETUP_CUES:
+        raise ValueError('unknown setup cue')
     if not _voice_on(env):
         return None
-    pcm = sound.Replies(env.get('FOOTHOLD_VOICE_REPLIES')).pcm('pair-failed', chime=False)
-    return _announce(env, pcm, 'pair-failed', speaker_factory)
+    pcm = sound.Replies(env.get('FOOTHOLD_VOICE_REPLIES')).pcm(name, chime=False)
+    return _announce(env, pcm, name, speaker_factory)
 
 
 def make_io(env, report=lambda source, code: None):

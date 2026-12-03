@@ -28,9 +28,27 @@ from types import SimpleNamespace
 PAIR_FAILED_WAIT_S = 8.0  # 등록 실패 말 (약 3 s) + 본체 스피커 늦음 여유
 
 
+class SetupVoice:
+    """설치 QR 순간의 말을 차례로 (앞 말이 끝나거나 PAIR_FAILED_WAIT_S 뒤 다음 말). 소리가 안 돼도 설치는 그대로."""
+
+    def __init__(self, announce, env=os.environ):
+        self.announce, self.env, self.last = announce, env, None
+
+    def wait(self):
+        if self.last is not None:
+            self.last.join(PAIR_FAILED_WAIT_S)
+
+    def __call__(self, cue):
+        try:
+            self.wait()
+            self.last = self.announce(self.env, cue)
+        except Exception:
+            self.last = None
+
+
 async def connect(args, status, stop, *, discover=candidates, subscriptions_factory=Subscriptions,
                   preflight=inspect, pairing_factory=Pairing, runtime=run, depth_factory=DepthSource,
-                  announce_code=None, announce_failed=None,
+                  announce_code=None, announce_failed=None, announce_setup=None,
                   setup_qr_reader=None, wifi_runner=nmcli_runner, online_for=server_online):
     # No inherited motion setting, token, legacy config file or DDS loader can
     # silently select a different entrypoint/channel in this process.
@@ -89,9 +107,18 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
             if setup_qr_reader is None:
                 setup_qr_reader = partial(read_offer_qr_from_front_camera,
                                           frame_source=partial(front_camera_frame, subscriptions))
-            pairing = await asyncio.to_thread(
-                setup_with_qr, setup_qr_reader, serial=serial, runner=wifi_runner, online_for=online_for,
-                pairing_factory=pairing_factory, credentials=None if repair else credentials, server=server)
+            if announce_setup is None:
+                from foothold_agent.voice.runner import announce_setup
+            say = SetupVoice(announce_setup)
+            try:
+                pairing = await asyncio.to_thread(
+                    setup_with_qr, setup_qr_reader, serial=serial, runner=wifi_runner, online_for=online_for,
+                    pairing_factory=pairing_factory, credentials=None if repair else credentials, server=server,
+                    say=say)
+            except Exception:
+                # 실패 말 (qr-failed · wifi-failed · pair-failed) 이 끝나도록 잠깐 기다린 뒤 실패를 그대로 올린다.
+                await asyncio.to_thread(say.wait)
+                raise
             server = server or (pairing.server if pairing is not None else None)
         if credentials is None or repair:
             if pairing is None:

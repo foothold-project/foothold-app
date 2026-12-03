@@ -279,3 +279,16 @@ def test_attach_warns_once_when_replies_folder_missing(monkeypatch, tmp_path, ca
             loop.close()
         lines = [m for m in caplog.messages if 'replies folder' in m]
         assert len(lines) == warned and 'nope' not in caplog.text
+
+
+def test_announce_setup_plays_each_setup_cue_and_refuses_unknown_names():
+    for name in voice_runner.SETUP_CUES:
+        speaker = Speaker()
+        voice_runner.announce_setup(env(), name, speaker_factory=lambda e: speaker).join(5)
+        assert speaker.played == [sound.Replies(str(REPLIES)).pcm(name, chime=False)] and speaker.played[0]
+    try:
+        voice_runner.announce_setup(env(), '../secret', speaker_factory=lambda e: Speaker())
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('unknown cue must be refused')

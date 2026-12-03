@@ -226,31 +226,40 @@ def server_online(server):
 
 
 def setup_with_qr(read_qr, *, serial, runner, online_for, pairing_factory=None, credentials=None,
-                  server=None, clock=time.monotonic):
+                  server=None, clock=time.monotonic, say=lambda cue: None):
     """Install/register step (wifiqr-1202 N3): read the setup QR, move to the field Wi-Fi, then claim the
     offer and report progress. A robot that already has `credentials` only moves its Wi-Fi (no claim, so no
     new pairing and no token change). A QR for another server than `server` (or the saved one) is refused
     before any network change. `online_for(server)` gives join_wifi's `online`. Returns the claimed Pairing to
     poll, or None for a Wi-Fi-only move. Any failure after the move returns to the previous Wi-Fi; raises
-    WifiSwitchFailed with the reason. Reports are best effort and never carry the password."""
+    WifiSwitchFailed with the reason. Reports are best effort and never carry the password.
+    `say(cue)` speaks one fixed line (voice.runner.SETUP_CUES) at each moment; it never gets QR contents."""
     try:
         qr = parse_setup_qr(read_qr())
     except ValueError:
+        say('qr-failed')
         raise WifiSwitchFailed('setup QR unreadable', 'QR_INVALID') from None
     expected = server or (ws_origin(credentials.agent_ws_url) if credentials is not None else None)
     if expected is not None and expected != qr.server:
+        say('qr-failed')
         raise WifiSwitchFailed('setup QR is for another server', 'QR_INVALID')
     if qr.wifi_only != (credentials is not None):
         # Review W4: a registered robot takes only a Wi-Fi-only QR, a new robot only a registration QR.
+        say('qr-failed')
         raise WifiSwitchFailed('setup QR is for the other kind of robot', 'QR_INVALID')
+    if not qr.wifi_only:
+        say('qr-seen')
     token = credentials.agent_token if credentials is not None else None
     pairing = (pairing_factory or Pairing)(qr.server)
     pairing.report_wifi(qr.code, 'SWITCHING', token=token)
+    say('wifi-connecting')
     try:
         undo = join_wifi(qr.ssid, qr.psk, runner=runner, online=online_for(qr.server), clock=clock)
     except WifiSwitchFailed as error:
+        say('wifi-failed')
         pairing.report_wifi(qr.code, 'RETURNED', error.reason, token=token)
         raise
+    say('wifi-ok')
     pairing.report_wifi(qr.code, 'JOINED', token=token)
     if credentials is not None:
         return None
@@ -261,10 +270,12 @@ def setup_with_qr(read_qr, *, serial, runner, online_for, pairing_factory=None, 
         # QR_REUSED it already wrote (the robot cannot tell which). Any other refusal (429 capacity, 5xx)
         # is SERVER_UNREACHABLE: the server did not take the robot, and the app's retry is the same.
         reason = 'QR_EXPIRED' if error.code == 404 else 'SERVER_UNREACHABLE'
+        say('pair-failed')
         pairing.report_wifi(qr.code, 'RETURNED', reason)
         undo()
         raise WifiSwitchFailed('claim refused; returned to the previous Wi-Fi', reason) from None
     except (OSError, ValueError, KeyError):
+        say('pair-failed')
         pairing.report_wifi(qr.code, 'RETURNED', 'SERVER_UNREACHABLE')
         undo()
         raise WifiSwitchFailed('claim failed; returned to the previous Wi-Fi', 'SERVER_UNREACHABLE') from None
@@ -314,17 +325,19 @@ def read_offer_qr_from_front_camera(*, frame_source, timeout=30):
         import cv2
         import numpy as np
 
-        detector = cv2.QRCodeDetector()
+        # The classic detector misses an upright, front-on phone QR (measured 12/03 with the web-made QR);
+        # the ArUco-based one (OpenCV >= 4.8) reads it, so try it first and keep the classic one as fallback.
+        detectors = [d() for d in (getattr(cv2, 'QRCodeDetectorAruco', None), cv2.QRCodeDetector) if d]
         while (remaining := deadline - time.monotonic()) > 0:
             data = frame_source(timeout=remaining)
             if time.monotonic() >= deadline:
                 return None
             if data:
                 image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
-                if image is not None:
+                for detector in detectors if image is not None else ():
                     try:
                         decoded, _, _ = detector.detectAndDecode(image)
-                    except UnicodeDecodeError:
+                    except (UnicodeDecodeError, cv2.error):
                         decoded = ''
                     if decoded.startswith(SETUP_PREFIX):
                         return decoded if time.monotonic() < deadline else None
