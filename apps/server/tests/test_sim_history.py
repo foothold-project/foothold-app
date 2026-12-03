@@ -311,6 +311,41 @@ def test_mark_now_saves_exact_clip_from_reviewed_sim_history(scenario, tmp_path)
     assert archived_result.json()['clip']['clip_id'] != str(saved.clip.clip_id)
 
 
+def test_clip_poster_is_written_with_the_video_and_listed(scenario, tmp_path):
+    """u8_1 list thumbnail: first frame next to the clip, its URL in the event list, same access as the video."""
+    ffmpeg = shutil.which(os.environ.get('FH_FFMPEG', 'ffmpeg'))
+    if ffmpeg is None:
+        pytest.skip('FFmpeg executable unavailable')
+    s = scenario
+    movie = tmp_path / 'source.mp4'
+    subprocess.run([ffmpeg, '-v', 'error', '-f', 'lavfi', '-i', 'color=red:size=64x64:rate=10',
+                    '-t', '20', '-c:v', 'libx264', str(movie)], check=True, timeout=15)
+    digest = hashlib.sha256(movie.read_bytes()).hexdigest()
+    movie.rename(tmp_path / f'{digest}.mp4')
+    ep = episode(alerts=[dict(code='ROUTE_DEVIATION', t=30., distance_m=2.0)],
+                 videos={'ROUTE_DEVIATION-0': dict(sha256=digest, first=18., length=20.)})
+    run = write(s, ep, now() - timedelta(days=1), video_cache=tmp_path)
+    assert run['status'] == 'WRITTEN'
+    row = next(r for r in events_of(s, UUID(run['run_id'])) if r.code == 'ROUTE_DEVIATION')
+    root = Path(s['client'].app.state.realtime.settings.files_root)
+    poster = (root / row.data['joint_log']['path']).with_suffix('.jpg')
+    assert poster.read_bytes()[:2] == b'\xff\xd8'
+    rid, clip = s['seeded']['robots']['mine'], row.data['joint_log']['video']['id']
+    client, owner = s['client'], auth(s['client'], 'one')
+    listed = client.get(f'{P}/events', params={'has_clip': 'true', 'source': 'sim_history'}, headers=owner).json()['items']
+    item = next(i for i in listed if i['id'] == str(row.id))
+    assert item['data']['poster_url'] == f'/api/v1/robots/{rid}/records/clips/{clip}/poster'
+    got = client.get(item['data']['poster_url'], headers=owner)
+    assert got.status_code == 200 and got.headers['content-type'] == 'image/jpeg' and got.content == poster.read_bytes()
+    assert client.get(item['data']['poster_url'], headers=auth(client, 'two')).status_code == 404
+    poster.unlink()  # no thumbnail: no URL, and the address answers 404 (the list falls back to the play mark)
+    listed = client.get(f'{P}/events', params={'has_clip': 'true', 'source': 'sim_history'}, headers=owner).json()['items']
+    assert 'poster_url' not in next(i for i in listed if i['id'] == str(row.id))['data']
+    assert client.get(f'/api/v1/robots/{rid}/records/clips/{clip}/poster', headers=owner).status_code == 404
+    from apps.server.tools.sim_history_posters import main as backfill
+    assert backfill([str(root)]) == 0 and poster.is_file()
+
+
 def test_guards_real_robot_future_rerun_and_busy(scenario):
     s = scenario
     start = now() - timedelta(days=4)

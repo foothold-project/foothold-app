@@ -13,7 +13,9 @@ events that allow free data also carry data.sim_history. Real robots are refused
 """
 import hashlib
 import json
+import os
 import shutil
+import subprocess
 from tempfile import TemporaryDirectory
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -123,6 +125,25 @@ def joint_log(root, robot_id, run_id, key, start, episode, t):
                 rate_hz=episode['frames']['rate_hz'])
 
 
+def video_poster(video, poster):
+    """First frame of an event video as the list thumbnail (u8_1 scene picture), next to it as .jpg.
+    False when no encoder (FH_FFMPEG) or it fails: the clip stays, the list then shows the plain play mark."""
+    ffmpeg = shutil.which(os.environ.get('FH_FFMPEG', 'ffmpeg'))
+    if ffmpeg is None:
+        return False
+    pending = poster.with_suffix('.partial.jpg')
+    try:
+        subprocess.run([ffmpeg, '-nostdin', '-v', 'error', '-y', '-protocol_whitelist', 'file', '-i', str(video),
+                        '-frames:v', '1', '-vf', 'scale=320:-2', '-q:v', '4', str(pending)],
+                       check=True, timeout=20, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        pending.replace(poster)
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
+    finally:
+        pending.unlink(missing_ok=True)
+
+
 class _Rejected(Exception):
     """A report of the run was refused: roll the whole run back."""
 
@@ -174,6 +195,8 @@ def write_run(factory, org_id, robot_id, plan, episode, start_at, *, batch, file
                 if hashlib.file_digest(stream, 'sha256').hexdigest() != digest:
                     raise HistoryRefused('event video does not match the reviewed clip')
             staged.append(media)
+            if video_poster(path, path.with_suffix('.jpg')):
+                staged.append(media.with_suffix('.jpg'))
             first = start_at + timedelta(seconds=video['first'])
             written['video'] = dict(id=str(uuid5(NS, f'clip:{run_id}:{key}')), sha256=digest,
                                     start_at=first.isoformat(),

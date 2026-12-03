@@ -544,7 +544,7 @@ def write(factory, org_id, files_root, batch, specs, episodes, videos, manifest)
         rid, start = UUID(spec['robot']), stamp(spec['start'])
         run_id = H.history_identity(batch, rid, start)[1]
         keys = [f'{key}' for key in episode.get('clip_keys', [])]
-        files = [f"{H.HISTORY_DIR}/{rid}/{run_id}-{key}{ext}" for key in keys for ext in ('.json', '.mp4')]
+        files = [f"{H.HISTORY_DIR}/{rid}/{run_id}-{key}{ext}" for key in keys for ext in ('.json', '.mp4', '.jpg')]
         manifest_add(manifest, manifest_entry(org_id, batch, spec, run_id, files))
         extra = server_events(spec, episode, received=spec['kind'] == 'handover')
 
