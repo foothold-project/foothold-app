@@ -121,6 +121,8 @@ def test_patrols_go_through_the_admin_duty_route_and_rollback_deletes_them(monke
     assert posts and all(path == duty_fill.DUTY_PATH for path, kind in posts if kind == 'CONFIRMED')
     assert all(path == '/api/v1/schedule/slots' for path, kind in posts if kind != 'CONFIRMED')
     assert any(kind == 'CONFIRMED' for _, kind in posts)
+    # 걷기 모드는 서버가 로봇 설정 기본값(robot_gait)으로 정한다(12/04 K-10 AME-2 고정): 칸 몸에 gait 를 넣지 않음
+    assert all('gait' not in body for method, _, body in calls if method == 'POST')
     made = json.loads(ledger.read_text(encoding='utf-8'))['slots']
     calls.clear()
     monkeypatch.setattr(sys, 'argv', ['duty_fill', '--account-file', '', '--rollback', str(ledger)])
