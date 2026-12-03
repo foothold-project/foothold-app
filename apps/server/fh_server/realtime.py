@@ -51,6 +51,9 @@ SCREEN = TypeAdapter(C.ScreenMessage)
 AGENT = TypeAdapter(C.AgentMessage)
 MAX_FRAME = 4096
 DB_RETRY_GRACE = 5.0
+# 실기 에이전트 인증 읽기가 이만큼 이어서 늦을 때만 조종권을 뺏는다 (Go2 X 12/03 22:58: 0.5 초는 이벤트 루프 버벅임 한 번에 넘었다).
+# 그동안 cmd 는 지금처럼 0.5 초 문턱에서 POLICY_STALE · ROBOT_AUTH_PENDING 으로 막히고 STOP 은 지나간다.
+REAL_AUTH_STALE_S = 3.0
 HELLO_TIMEOUT = 3.0
 CLEAN_CLOSE_CODES = frozenset({1000, 1001, 1012})  # normal · going away · server restart
 # A simulation body whose link dropped abnormally alerts only if it has not reconnected by then
@@ -1404,10 +1407,10 @@ class Realtime:
     def agent_auth_stale(self, peer, age):
         """에이전트 인증 읽기가 늦을 때 조종권을 뺏을 나이인가 (팀장 11/28).
 
-        실기: 0.5 초 (그대로). 시뮬 (DB 의 robot.simulation): DB_RETRY_GRACE 까지 둔다.
+        실기: REAL_AUTH_STALE_S (3 초 · 팀장 12/03 23:27). 시뮬 (DB 의 robot.simulation): DB_RETRY_GRACE 까지 둔다.
         그동안 cmd 는 ROBOT_AUTH_PENDING 으로 막히고 STOP 은 지나간다.
         """
-        return age >= DB_RETRY_GRACE if peer.simulation else age > 0.5
+        return age >= DB_RETRY_GRACE if peer.simulation else age > REAL_AUTH_STALE_S
 
     def revoke_actor(self, actor, *, cause="screen_auth_revoked", spare=frozenset()):
         for rid, r in self.arbiter.robots.items():
