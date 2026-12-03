@@ -20,6 +20,7 @@ def bare_source():
     source.next_cloud = source.next_deskew = float('-inf')
     source.last_cloud_stamp = source.last_deskew_stamp = 0
     source.raw_cloud = source.deskew_cloud = None
+    source.raw_scans, source.posed, source.anchor = media.deque(maxlen=media.POSED_SCANS), {}, None
     return source
 
 
@@ -57,7 +58,7 @@ def scheduled_source(monkeypatch, compute):
     clock = source.now
     source.env, source.max_points, source.config = {}, 4000, NS(robot='fake')
     source.recorder = NS(lidar=lambda raw: None)
-    source.poses = NS(nearest=lambda received, stamp: 'pose')
+    source.poses = NS(nearest=lambda received, stamp: 'pose', latest=lambda: None, attitude=lambda received: None)
     source.seq, source.epoch, source.latest = {'lidar': 0}, 1, {}
     source.raw_epoch, source.last_odom_points, source.next_lidar_publish = None, clock.t, float('-inf')
     sent = []

@@ -105,6 +105,20 @@ class ObservationInputs:
     def remove_sport_listener(self, callback):
         self.sport_listeners = tuple(c for c in self.sport_listeners if c != callback)
 
+    def add_low_listener(self, callback):
+        self.low_listeners = (*getattr(self, 'low_listeners', ()), callback)
+
+    def remove_low_listener(self, callback):
+        self.low_listeners = tuple(c for c in getattr(self, 'low_listeners', ()) if c != callback)
+
+    def low(self, primary, message):
+        primary(message)  # safety feedback first, as sport()
+        for callback in getattr(self, 'low_listeners', ()):
+            try:
+                callback(message)
+            except Exception:
+                pass
+
     def sport(self, primary, message):
         primary(message)  # preserve original safety feedback first
         for callback in self.sport_listeners:

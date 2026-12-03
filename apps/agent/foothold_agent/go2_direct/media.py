@@ -5,7 +5,7 @@ JPEG acquisition/encoding and point conversion never run on the control loop.
 """
 import asyncio
 import base64
-from collections import Counter
+from collections import Counter, deque
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import json
@@ -26,7 +26,7 @@ from .identity import expected_serial
 from .record import Recorder
 from foothold_agent.link.metrics import RATES
 from foothold_agent.mapping.inputs import DEFAULT_TOPIC, RAW_TOPIC
-from foothold_agent.mapping.poses import Poses, media_pose
+from foothold_agent.mapping.poses import Poses, media_pose, yaw_of
 from foothold_agent.media.edges import annotate, enabled as edges_enabled
 
 MAX_INPUT_BYTES = 2_000_000
@@ -119,6 +119,12 @@ def video(data, *, fast=False):
 
 
 def points(raw, *, max_points=MAX_POINTS, frames=('lidar_link', 'utlidar_lidar'), edge_enabled=False):
+    xyz, stride = sensor_xyz(raw, max_points=max_points, frames=frames)
+    return packed(xyz, truncated=stride > 1, edge_enabled=edge_enabled)
+
+
+def sensor_xyz(raw, *, max_points=None, frames=('lidar_link', 'utlidar_lidar')):
+    """검사한 PointCloud2 묶음 -> 유한한 xyz (N x 3 float32). max_points 가 있으면 그만큼 고르게 솎는다."""
     data, width, height, step, row_step, big, fields, frame = raw
     if (frame not in frames or
             any(type(x) is not int for x in (width, height, step, row_step)) or
@@ -138,7 +144,7 @@ def points(raw, *, max_points=MAX_POINTS, frames=('lidar_link', 'utlidar_lidar')
     layout = np.dtype({'names': ['x','y','z'], 'formats': ['>f4' if big else '<f4']*3,
                        'offsets': [offsets['x'], offsets['y'], offsets['z']], 'itemsize': step})
     cells = np.ndarray((height, width), dtype=layout, buffer=data, strides=(row_step, step))
-    stride = max(1, math.ceil(width*height/max_points))
+    stride = 1 if max_points is None else max(1, math.ceil(width*height/max_points))
     picked = cells.reshape(-1)[::stride]  # same flat index order as row*width+col
     xyz = np.empty((len(picked), 3), dtype='<f4')
     for axis, key in enumerate(('x','y','z')):
@@ -146,10 +152,59 @@ def points(raw, *, max_points=MAX_POINTS, frames=('lidar_link', 'utlidar_lidar')
     xyz = xyz[np.isfinite(xyz).all(axis=1)]
     if xyz.size and np.abs(xyz).max() > 10000:
         raise ValueError('point range exceeded')
-    output = xyz.tobytes()
-    return annotate(dict(t='media.points', source='l1', frame='lidar_link', map_version_id=None, pose=None,
-        count=len(output)//12, truncated=stride>1, encoding='xyz_f32le', byte_length=len(output)),
+    return xyz, stride
+
+
+def packed(xyz, *, truncated, edge_enabled, frame='lidar_link', pose=None):
+    output = xyz.astype('<f4', copy=False).tobytes()
+    return annotate(dict(t='media.points', source='l1', frame=frame, map_version_id=None, pose=pose,
+        count=len(output)//12, truncated=truncated, encoding='xyz_f32le', byte_length=len(output)),
         output, edge_enabled=edge_enabled)
+
+
+# 저수준 (START · AME-2) 라이다: 순정 cloud_deskewed (frame odom) 가 끊기면 원시 판을 몸 자세로 odom 에 옮겨 쌓는다.
+# 장착: L2 /utlidar/cloud -> base_link (p_base = R·p + T). web lidarmount.ts 와 같은 값
+# (runs/slam-install/calib/evidence/calib-mount-summary.json results[0], 11/25 같은 stamp 614 쌍, RMS 2.78e-7 m).
+R_BASE_LIDAR = ((0.5261139869689941, -0.8101357817649841, 0.2586197257041931),
+                (-0.838668167591095, -0.5446428060531616, 1.5481723494303878e-06),
+                (0.1408541053533554, -0.2168969362974167, -0.9659792184829712))
+T_BASE_LIDAR = (0.28215980529785156, 1.0244548320770264e-07, -2.9802322387695312e-08)
+# 몸 · 다리 반사 상자 (base_link, m). 11/19 실내 걷기 기록 (20261119-0520-room-walk-full) 원시 판에서 잼:
+# 라이다 0.18 ~ 0.27 m 고리 (판의 약 40 %) 가 base x 0.12 ~ 0.48 · |y| < 0.17 · z -0.22 ~ -0.09. 바닥 (z 약 -0.3) 은 남긴다.
+BODY_BOX = ((-.5, .5), (-.22, .22), (-.25, .2))
+# 순정 cloud_deskewed 한 판 10,557 점 (11/19 기록 중앙값 · 12/03 화면 3,498 ~ 3,509 점 = 그 1/3 솎음) 에 맞춘다:
+# 원시 4,143 점 - 몸 상자 약 36 % = 2,650 점 x 4 판 = 약 10,600 점 (센서 15.4 Hz 로 0.26 초).
+POSED_SCANS = 4
+POSED_WINDOW_S = .35   # 이보다 옛 판은 쌓지 않는다 (판이 끊긴 뒤 옛 점이 남지 않게)
+POSED_FALLBACK_S = .25  # cloud_deskewed (15.4 Hz) 가 이만큼 없으면 자세 붙은 원시 판으로 (자세가 없으면 지금처럼 3 초 뒤 원시 한 판)
+
+
+def rotation(q):
+    w, x, y, z = q
+    return ((1-2*(y*y+z*z), 2*(x*y-w*z), 2*(x*z+w*y)),
+            (2*(x*y+w*z), 1-2*(x*x+z*z), 2*(y*z-w*x)),
+            (2*(x*z-w*y), 2*(y*z+w*x), 1-2*(x*x+y*y)))
+
+
+def yaw_quaternion(yaw):
+    return math.cos(yaw/2), 0., 0., math.sin(yaw/2)
+
+
+def multiply(a, b):
+    aw, ax, ay, az = a
+    bw, bx, by, bz = b
+    return (aw*bw-ax*bx-ay*by-az*bz, aw*bx+ax*bw+ay*bz-az*by,
+            aw*by-ax*bz+ay*bw+az*bx, aw*bz+ax*by-ay*bx+az*bw)
+
+
+def odom_xyz(xyz, position, quaternion):
+    """센서 좌표 xyz -> 몸 상자 밖 점만 odom 좌표 (float32)."""
+    import numpy as np
+    base = xyz.astype('<f8') @ np.array(R_BASE_LIDAR).T + np.array(T_BASE_LIDAR)
+    (x0, x1), (y0, y1), (z0, z1) = BODY_BOX
+    body = ((base[:, 0] > x0) & (base[:, 0] < x1) & (base[:, 1] > y0) & (base[:, 1] < y1)
+            & (base[:, 2] > z0) & (base[:, 2] < z1))
+    return (base[~body] @ np.array(rotation(quaternion)).T + np.array(position)).astype('<f4')
 
 
 class Source:
@@ -177,6 +232,9 @@ class Source:
         self.recording_epoch = recording_epoch
         self.raw_epoch = True
         self.deskew_cloud = None
+        self.raw_scans = deque(maxlen=POSED_SCANS)  # (received, stamp, raw): 저수준 때 자세 붙여 쌓을 원시 판
+        self.posed = {}       # stamp -> (odom xyz, (position, quaternion)) 또는 None (자세 없음 · 잘못된 판)
+        self.anchor = None    # (odom 자리, odom yaw - IMU yaw): 순정 odom 이 끊긴 뒤에도 같은 odom 틀로 잇는다
         self.poses = Poses(now)
         self.last_odom_points = self.now()
         self.last_deskew_stamp = -1
@@ -356,6 +414,7 @@ class Source:
                     self.raw_cloud = received, raw
                     self.raw_epoch = epoch
                     self.last_cloud_stamp = marker
+                    self.raw_scans.append((received, marker, raw))
         except (AttributeError, TypeError, ValueError, OverflowError):
             return
 
@@ -374,6 +433,7 @@ class Source:
             raw, self.raw_cloud = self.raw_cloud, None
             epoch = self.raw_epoch  # always written together with raw_cloud
             deskew, self.deskew_cloud = self.deskew_cloud, None
+        self.remember_anchor()
         if raw is not None and epoch is not None and epoch is self.recording_epoch():
             try:
                 self.recorder.lidar(raw[1])  # recorder retains original sensor coordinates
@@ -393,11 +453,67 @@ class Source:
         except (ValueError, TypeError, OverflowError):
             pass
         try:
+            if self.now()-self.last_odom_points >= POSED_FALLBACK_S:
+                posed = self.posed_cloud()
+                if posed is not None:
+                    xyz, received, pose = posed
+                    stride = max(1, math.ceil(len(xyz)/self.max_points))
+                    self.publish('lidar', received, packed(xyz[::stride], truncated=stride > 1,
+                        edge_enabled=edges_enabled(self.env), frame='odom', pose=media_pose((None, None, *pose))))
+                    self.next_lidar_publish = self.next_lidar_deadline(started)
+                    return
+        except (ValueError, TypeError, OverflowError):
+            pass
+        try:
             if raw is not None and self.now()-self.last_odom_points >= 3:
                 self.publish('lidar', raw[0], points(raw[1], max_points=self.max_points, edge_enabled=edges_enabled(self.env)))
                 self.next_lidar_publish = self.next_lidar_deadline(started)
         except (ValueError, TypeError, OverflowError):
             pass
+
+    def remember_anchor(self):
+        pose = self.poses.latest()
+        if pose is not None:
+            attitude = self.poses.attitude(pose[0])
+            if attitude is not None:
+                self.anchor = pose[2], yaw_of(pose[3]) - yaw_of(attitude)
+
+    def scan_pose(self, received, stamp):
+        """원시 판 하나의 odom 자세 (자리, w x y z). 순정 odom · sport 가 있으면 그것, 없으면 몸 IMU 자세 +
+        마지막 odom 자리 (저수준 때 실행기가 자리를 내지 않아 걷는 동안 0.26 초 쌓임만큼 번질 수 있다). 둘 다 없으면 None."""
+        pose = self.poses.nearest(received, stamp)
+        if pose is not None:
+            return pose[2], pose[3]
+        attitude = self.poses.attitude(received)
+        if attitude is None:
+            return None
+        position, offset = self.anchor if self.anchor is not None else ((0., 0., 0.), 0.)
+        return position, multiply(yaw_quaternion(offset), attitude)
+
+    def posed_cloud(self):
+        """최근 POSED_WINDOW_S 안 원시 판들을 odom 에 옮겨 합친 (xyz, 가장 새 판 받은 시각, 그 자세) 또는 None."""
+        import numpy as np
+        with self.lock:
+            scans = list(self.raw_scans)
+        now, parts, newest = self.now(), [], None
+        for received, stamp, raw in scans:
+            if not 0 <= now-received <= POSED_WINDOW_S:
+                continue
+            if stamp not in self.posed:
+                pose = self.scan_pose(received, stamp)
+                try:
+                    self.posed[stamp] = None if pose is None else (odom_xyz(sensor_xyz(raw)[0], *pose), pose)
+                except (ValueError, TypeError, OverflowError):
+                    self.posed[stamp] = None
+            item = self.posed[stamp]
+            if item is not None:
+                parts.append(item[0])
+                newest = received, item[1]
+        kept = {stamp for _, stamp, _ in scans}
+        self.posed = {k: v for k, v in self.posed.items() if k in kept}
+        if newest is None:
+            return None
+        return np.concatenate(parts), newest[0], newest[1]
 
     def lidar(self):
         subscribers = []
@@ -406,6 +522,8 @@ class Source:
             self.start_ready('lidar')
             if hasattr(self.channel, 'add_sport_listener'):
                 self.channel.add_sport_listener(self.poses.sport)
+            if hasattr(self.channel, 'add_low_listener'):
+                self.channel.add_low_listener(self.poses.low)
             # Factory above validates approval/identity before any additional
             # read-only subscription on the very same participant.
             if hasattr(self.channel, 'cloud'):
@@ -427,6 +545,8 @@ class Source:
         finally:
             if hasattr(self.channel, 'remove_sport_listener'):
                 self.channel.remove_sport_listener(self.poses.sport)
+            if hasattr(self.channel, 'remove_low_listener'):
+                self.channel.remove_low_listener(self.poses.low)
             for subscriber in subscribers:
                 try:
                     subscriber.Close()

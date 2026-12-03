@@ -67,11 +67,14 @@ def test_media_odom_pose_raw_timeout_and_recovery(fallback):
     MediaPointCloudHeader.model_validate(header).validate_payload(payload)
     assert struct.unpack_from('<fff', payload) == (3., 2., 1.)
     assert len(recorded) == 1 and recorded[0][-1] == 'utlidar_lidar'
-    # Source switches retain the common two-Hz cap.
-    clock.t = .1
+    # 10 Hz 문 (64706802c): 0.05 초 뒤 판은 기다리고, 0.1 초 뒤 판은 나간다.
+    clock.t = .05
     msg.header.stamp.nanosec += 1
     source.deskewed(msg); source.publish_clouds()
     assert source.latest['lidar'][1]['seq'] == 1
+    clock.t = .1
+    source.publish_clouds()
+    assert source.latest['lidar'][1]['seq'] == 2
     clock.t = 2.99
     raw = cloud(); raw.header.stamp.nanosec = 2
     source.cloud(raw); source.publish_clouds()

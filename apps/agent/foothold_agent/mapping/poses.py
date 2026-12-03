@@ -4,6 +4,8 @@ import math
 import threading
 import time
 
+IMU_GAP_S = .01
+
 
 def timestamp(value):
     sec, ns = value.sec, value.nanosec
@@ -19,6 +21,8 @@ class Poses:
         self.lock = threading.Lock()
         self.odometry = deque(maxlen=64)
         self.sports = deque(maxlen=64)
+        # 저수준 (START · AME-2) 때는 순정 odom · sport 가 서지 않는다. 그때 쓰는 몸 IMU 자세 (rt/lowstate, 받은 시각).
+        self.imus = deque(maxlen=64)
 
     def append(self, history, stamp, position, quaternion):
         p, q = tuple(position), tuple(quaternion)
@@ -48,6 +52,37 @@ class Poses:
         except (AttributeError, ValueError, TypeError, OverflowError):
             pass
 
+    def low(self, message):
+        """rt/lowstate 몸 IMU 자세 (w x y z). 500 Hz 를 100 Hz 로 줄여 담는다 (DDS 콜백 실을 붙잡지 않게)."""
+        now = self.now()
+        if self.imus and now - self.imus[-1][0] < IMU_GAP_S:
+            return
+        try:
+            q = tuple(message.imu_state.quaternion)
+            if len(q) != 4 or not all(type(v) in (int, float) and math.isfinite(v) for v in q):
+                return
+            norm = math.sqrt(sum(v*v for v in q))
+            if not .9 <= norm <= 1.1:
+                return
+            with self.lock:
+                self.imus.append((now, tuple(v/norm for v in q)))
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            pass
+
+    def attitude(self, received):
+        """받은 시각 0.05 초 안의 몸 IMU 자세 (w x y z), 없으면 None."""
+        with self.lock:
+            matches = [q for q in self.imus if 0 <= self.now()-q[0] <= .5 and abs(q[0]-received) <= .05]
+        return min(matches, key=lambda q: abs(q[0]-received))[1] if matches else None
+
+    def latest(self):
+        """가장 새 odom (없으면 sport) 자세, 0.25 초 안이면."""
+        with self.lock:
+            for history in (self.odometry, self.sports):
+                if history and 0 <= self.now()-history[-1][0] <= .25:
+                    return history[-1]
+        return None
+
     def nearest(self, received, stamp):
         with self.lock:
             # Odometry/cloud share the robot's clock; sport may have a different
@@ -62,6 +97,10 @@ class Poses:
 
 
 def media_pose(pose):
-    _, _, p, (w, x, y, z) = pose
-    return dict(x=float(p[0]), y=float(p[1]), z=float(p[2]),
-                yaw=math.atan2(2*(w*z+x*y), 1-2*(y*y+z*z)))
+    _, _, p, q = pose
+    return dict(x=float(p[0]), y=float(p[1]), z=float(p[2]), yaw=yaw_of(q))
+
+
+def yaw_of(q):
+    w, x, y, z = q
+    return math.atan2(2*(w*z+x*y), 1-2*(y*y+z*z))

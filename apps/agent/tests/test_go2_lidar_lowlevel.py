@@ -1,0 +1,159 @@
+"""저수준 (START · AME-2) 라이다: 순정 cloud_deskewed 가 끊기면 원시 판을 몸 IMU 자세로 odom 에 옮겨 쌓는다 (팀장 12/03 15:29)."""
+import math
+import statistics
+from types import SimpleNamespace as NS
+from uuid import uuid4
+
+import pytest
+
+np = pytest.importorskip('numpy')
+
+from foothold_agent.go2_direct import media
+from foothold_agent.go2_direct.media import Source
+from test_l1_odom import odom, scan
+
+
+def sensor_message(base_points, stamp):
+    """몸 (base_link) 좌표 점들을 L2 센서 좌표 원시 판으로 (p = R^T (p_base - T))."""
+    r, t = np.array(media.R_BASE_LIDAR), np.array(media.T_BASE_LIDAR)
+    xyz = (np.asarray(base_points, float) - t) @ r
+    msg = scan(xyz.tolist(), stamp=stamp)
+    msg.header.frame_id = 'utlidar_lidar'
+    return msg
+
+
+def low(yaw):
+    return NS(imu_state=NS(quaternion=[math.cos(yaw/2), 0., 0., math.sin(yaw/2)]))
+
+
+def source_at(clock):
+    return Source(NS(robot=str(uuid4()), approval=NS(robot_serial='fake')), {}, object(),
+                  now=lambda: clock.t, include_depth=False, recorder=NS(lidar=lambda raw: None))
+
+
+BODY = [.3, 0., -.15]   # 몸 상자 안 (앞다리 쪽 반사)
+FAR = [2., 0., 0.]      # 몸 앞 2 m
+
+
+def test_lowlevel_scans_are_posed_in_odom_body_free_and_accumulated():
+    clock = NS(t=0.)
+    source = source_at(clock)
+    # 순정 때: odom 자리 (1, 0, 0.3) yaw 90°, 몸 IMU yaw 30° -> 틀 차이 60°
+    source.poses.odom(odom(x=1., z=.3, yaw=math.pi/2))
+    source.poses.low(low(math.pi/6))
+    source.publish_clouds()
+    assert source.anchor[0] == (1., 0., .3) and source.anchor[1] == pytest.approx(math.pi/3)
+    # 저수준: odom · deskewed 가 끊기고 몸 IMU 와 원시 판만 온다
+    sent = []
+    for n in range(6):
+        clock.t = 1. + n/15.4
+        source.poses.low(low(math.pi/6 + .1))   # 몸이 0.1 rad 돌았다
+        source.cloud(sensor_message([BODY, FAR, FAR], stamp=10+n))
+        source.publish_clouds()
+        item = source.sample('lidar')
+        if item and item[1]['seq'] not in [s[0] for s in sent]:
+            sent.append((item[1]['seq'], item[1], item[2]))
+    header, payload = sent[-1][1], sent[-1][2]
+    assert header['frame'] == 'odom' and header['truncated'] is False
+    assert header['pose']['x'] == pytest.approx(1.) and header['pose']['z'] == pytest.approx(.3)
+    assert header['pose']['yaw'] == pytest.approx(math.pi/2 + .1)
+    xyz = np.frombuffer(payload, '<f4').reshape(-1, 3)
+    # 몸 점은 빠지고, 앞 2 m 점은 odom 에서 (1 + 2 cos θ, 2 sin θ, 0.3), θ = 90° + 0.1
+    theta = math.pi/2 + .1
+    assert np.allclose(xyz, [1 + 2*math.cos(theta), 2*math.sin(theta), .3], atol=1e-4)
+    assert header['count'] == 2*media.POSED_SCANS   # 판마다 2 점, 최근 4 판
+    assert source.last_odom_points == 0.            # 순정 odom 판 시각은 그대로
+
+
+def test_without_body_attitude_the_raw_sensor_scan_waits_three_seconds_as_before():
+    clock = NS(t=0.)
+    source = source_at(clock)
+    source.cloud(sensor_message([FAR], stamp=1))
+    source.publish_clouds()
+    assert source.sample('lidar') is None
+    clock.t = 3.
+    source.cloud(sensor_message([FAR], stamp=2))
+    source.publish_clouds()
+    assert source.sample('lidar')[1]['frame'] == 'lidar_link'
+
+
+def test_old_scans_leave_the_posed_cloud():
+    clock = NS(t=0.)
+    source = source_at(clock)
+    source.poses.low(low(0.))
+    source.cloud(sensor_message([FAR], stamp=1))
+    clock.t = .3
+    source.poses.low(low(0.))
+    source.cloud(sensor_message([FAR, FAR], stamp=2))
+    assert len(source.posed_cloud()[0]) == 3
+    clock.t = .3 + media.POSED_WINDOW_S - .2
+    assert len(source.posed_cloud()[0]) == 2            # 첫 판은 0.35 초를 넘었다
+
+
+def run_modes(seconds=6., switch=3., rate=15.4):
+    """순정 (deskewed + odom + 원시 + 몸 IMU) 으로 switch 초, 그 뒤 저수준 (원시 + 몸 IMU). 화면 판 (시각, frame, 점 수)."""
+    clock = NS(t=0.)
+    source = source_at(clock)
+    sent = []
+    original = source.publish
+    source.publish = lambda channel, received, frame: (
+        sent.append((clock.t, frame[0]['frame'], frame[0]['count'])), original(channel, received, frame))
+    far = [[3., y, z] for y in np.linspace(-1, 1, 30) for z in np.linspace(-.2, .6, 20)]   # 600 점
+    deskewed = scan([[3., 0., .3]]*1000)                                                  # 순정 판 1000 점
+    poll, n = 0., 0
+    while poll < seconds:
+        if n/rate <= poll:
+            clock.t = n/rate
+            source.poses.low(low(.2))
+            if clock.t < switch:
+                source.poses.odom(odom(x=1., stamp=n+1))
+                deskewed.header.stamp.nanosec = n+1
+                source.deskewed(deskewed)
+            source.cloud(sensor_message(far + [BODY]*200, stamp=n+1))
+            n += 1
+        clock.t = poll
+        source.publish_clouds()
+        poll += .02
+    return sent, switch
+
+
+def test_factory_to_lowlevel_switch_is_gapless_with_the_same_rate_and_frame():
+    sent, switch = run_modes()
+    factory = [s for s in sent if .5 <= s[0] < switch]
+    lowlevel = [s for s in sent if switch+.5 <= s[0]]
+    hz = lambda rows: (len(rows)-1)/(rows[-1][0]-rows[0][0])
+    assert 9.5 <= hz(factory) <= 10.1 and 9.5 <= hz(lowlevel) <= 10.1
+    assert {s[1] for s in sent} == {'odom'}                       # 전환 때도 센서 좌표 판으로 떨어지지 않는다
+    gaps = [b[0]-a[0] for a, b in zip(sent, sent[1:]) if a[0] >= switch-.5]
+    assert max(gaps) <= media.POSED_FALLBACK_S + .05              # 고치기 전: 3 초 빈틈 뒤 원시 한 판
+    assert statistics.median(s[2] for s in factory) == 1000
+    assert statistics.median(s[2] for s in lowlevel) == 600*media.POSED_SCANS   # 몸 점 200 개는 빠진다
+
+
+def test_lowstate_listeners_run_after_safety_feedback_and_detach():
+    from foothold_agent.mapping.inputs import ObservationInputs
+    order = []
+    inputs = ObservationInputs.__new__(ObservationInputs)   # replay MemoryChannel 처럼 init_observations 없이
+    seen = lambda message: order.append(('pose', message))
+    inputs.add_low_listener(seen)
+    inputs.add_low_listener(lambda message: 1/0)           # 한 듣는 쪽 오류가 안전 · 다른 쪽을 막지 않는다
+    inputs.low(lambda message: order.append(('safety', message)), 'm')
+    assert order == [('safety', 'm'), ('pose', 'm')]
+    inputs.remove_low_listener(seen)
+    inputs.low(lambda message: None, 'n')
+    assert order == [('safety', 'm'), ('pose', 'm')]
+
+
+def test_body_attitude_is_thinned_to_100_hz_and_rejects_bad_quaternions():
+    clock = NS(t=0.)
+    source = source_at(clock)
+    for k in range(5):                                      # 500 Hz 로 0.008 초
+        clock.t = k*.002
+        source.poses.low(low(0.))
+    assert len(source.poses.imus) == 1
+    clock.t = .02
+    source.poses.low(NS(imu_state=NS(quaternion=[float('nan'), 0., 0., 0.])))
+    source.poses.low(NS(imu_state=NS(quaternion=[2., 0., 0., 0.])))
+    assert len(source.poses.imus) == 1
+    assert source.poses.attitude(.02) == (1., 0., 0., 0.)
+    assert source.poses.attitude(.2) is None                # 0.05 초 안 자세만
