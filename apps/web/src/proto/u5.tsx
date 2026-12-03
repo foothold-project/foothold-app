@@ -989,7 +989,7 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
         {notice && <p className="g dk turn-notice" role="status">{notice}</p>}
       </div></div>}
       </>
-      : <SiteView key={home} all={shown} sel={sel} open={open} from={from} focus={focus} home={toHome} homeTick={homeTick} lines={lines} show={lineOn} />}
+      : <SiteView key={home} all={shown} sel={sel} open={open} from={from} focus={focus} home={toHome} homeTick={homeTick} lines={lines} show={lineOn} boards={boards} />}
     <div className="side">
       {view === 'tiles' ? <>
         <Mini all={shown} sel={sel} boards={boards} routes={runRoutes} toMap={(r, id) => { setFrom(r); setFocus(id); setView('map'); }} />

@@ -8,7 +8,7 @@ import { STATUS_NAME } from '../fake';
 import { rt } from '../rt';
 import { TEX_LOOK, K, OX, OY, SITE_PX_H, SITE_PX_W, applyRest, applyWalk, lightNow, loadGo2, loadSite, loadWalk, ringLine, sitePose, toWorld, toneSite, type Body, type Walk } from './site';
 import { follow, robotLight, type Held } from './tileview';
-import { GROUP, IC, ic, isFake, stateWord, tileBadge, tileUrgent, type TileFacts } from './u5';
+import { GROUP, IC, ic, isFake, stateWord, tileBadge, tilePose, tileUrgent, type TileFacts } from './u5';
 import { railGroup, shiftBuckets } from '../screens/u4/railgroup';
 import { controlPick } from '../screens/control';
 import { routeOf, runOf, type Route, type Run } from '../screens/u4/route';
@@ -24,7 +24,9 @@ export const LIFT_MAX = 44;
 const tone = (f: TileFacts): keyof typeof ST_COL => (GROUP['경고'](f) ? 'bad' : f.sim ? 'rest' : f.lostNow ? 'link' : f.walk ? 'walk' : 'idle');
 // 층(floor_id) 없는 위치(실기 Point-LIO 켠 자리 원점 · 승인 지도와 안 맞춤)는 현장 지도에 그리지 않음 (app-lx 12:20 · 6912d5bd)
 const onFloor = (l: Parameters<typeof sitePose>[0]) => (l && l.floor_id != null ? l : null);
-const poseOf = (f: TileFacts) => sitePose(onFloor((f.x.unknown === 'summary' ? null : rt.get(f.x.id).state?.location) ?? (f.x.unknown === 'summary' ? null : f.x.location)));
+// 지도 보기 = 현장(공장) 판. 그 판(boards = 관제 타일 · 작은 지도와 같은 현장 판 묶음) 위 위치만 그 자리에 두고, 다른 판(공동구 등) · 판 없는 위치는 그리지 않음
+// (작은 지도 · 타일 tilePose 와 같은 규칙 · 12/04 격리 18995: 공동구 A 로봇이 공장 (10.8, 13.0) 에 그려짐)
+export const mapPose = (f: TileFacts, boards: Set<string>) => tilePose(onFloor((f.x.unknown === 'summary' ? null : rt.get(f.x.id).state?.location) ?? (f.x.unknown === 'summary' ? null : f.x.location)), boards);
 
 /** 지도 보기 이름표 자리(화면 px): 고른 로봇 먼저 · 그다음 아래(가까운) 것부터 놓고, 앞서 놓은 칸과 닿으면 위로 민다(LIFT_MAX 까지).
  *  그래도 닿으면 그 높이에서 옆으로 비킨다(dx · 화면 안) — 이름표끼리 가리지 않음(SCREEN-SPEC R06 · 실서버 live-0953 K-02 를 K-06 이 가림) */
@@ -256,7 +258,8 @@ export const SiteHint = ({ at = { left: '14px', bottom: '14px' } }: { at?: CSSPr
 export const SiteHome = ({ go, at = { right: '14px', top: '14px' } }: { go: () => void; at?: CSSProperties }) => <span className="g dk ov" style={{ ...at, cursor: 'pointer' }} role="button" tabIndex={0} data-home onClick={go}
   onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }}>{ic(14, IC.undo)}전체 보기</span>;
 /** from = 작은 지도 칸 자리(화면 px). 있으면 그 자리에서 큰 지도 자리로 자람(320 ms). focus = 작은 지도 더블클릭 때 고른 로봇: 첫 시점에서 그 로봇으로 다가감. 움직임 줄이기면 바로 */
-export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, lines = [], show = true }: { all: TileFacts[]; sel: string; open: (id: string) => void; from?: DOMRect | null; focus?: string; home?: () => void; homeTick?: number;
+export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, lines = [], show = true, boards }: { all: TileFacts[]; sel: string; open: (id: string) => void; from?: DOMRect | null; focus?: string; home?: () => void; homeTick?: number;
+  /** 현장 판 id 묶음(관제 타일 · 작은 지도와 같은 것). 이 판 위 로봇만 그림 */ boards: Set<string>;
   /** 기존 동선(지금 임무 중인 로봇의 경로) · show = 「동선 겹쳐 보기」 스위치 */ lines?: RouteLine[]; show?: boolean }) {
   const box = useRef<HTMLDivElement>(null), fromTop = useRef(!!from && !calm());
   useLayoutEffect(() => {
@@ -274,6 +277,7 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, line
   const goHome = useRef<(() => void) | null>(null);
   useEffect(() => { if (homeTick) goHome.current?.(); }, [homeTick]);
   now.current = all;
+  const boardsNow = useRef(boards); boardsNow.current = boards;
   // 동선 · 겹치는 곳: 줄이 바뀔 때만 다시 만듦(lineKey) · 스위치는 묶음 visible 만
   const lineKey = lines.map((l) => `${l.id}:${l.pts.map((p) => `${p.x},${p.z}`).join(' ')}`).join('|');
   const lineNow = useRef(lines), showNow = useRef(show), putLines = useRef<((l: RouteLine[], m: P2[]) => void) | null>(null);
@@ -291,7 +295,7 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, line
     const cam = new THREE.PerspectiveCamera(SITE_FOV, w / h, 5, 5000);
     const aim = (s: SiteShot) => { const t = s.tgt; cam.position.set(t.x + Math.sin(s.az) * Math.cos(s.el) * s.d, Math.sin(s.el) * s.d, t.z + Math.cos(s.az) * Math.cos(s.el) * s.d); cam.lookAt(t); };
     // 첫 시점 = 로봇 무리(위치가 온 로봇) 둘레 상자 · 작은 지도 더블클릭 + 고른 로봇이면 그 로봇으로 다가감(FLY_S · 움직임 줄이기면 바로 끝)
-    const pts = () => now.current.flatMap((f) => { const p = poseOf(f); return p ? [{ id: f.x.id, x: p.x, z: p.z }] : []; });
+    const pts = () => now.current.flatMap((f) => { const p = mapPose(f, boardsNow.current); return p ? [{ id: f.x.id, x: p.x, z: p.z }] : []; });
     // 첫 시점 = 「전체 보기」 시점(팀장 11/30 03:25 · 지도 보기에 처음 들어가면 전체 보기 틀이 먼저). 현장 모형이 오면 그 둘레로 다시 잼(첫 그림 전이면 바로 · 뒤면 날아감)
     const first = () => entryShot(w / h, site);
     let site: THREE.Group | null = null, drawn = false;
@@ -393,7 +397,7 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, line
       const dots = mapDots(now.current, picked.current, null), up = hov.current && dots.has(hov.current) ? hov.current : null; if (up) dots.delete(up);
       const seen = new Set<string>(), vis: { id: string; el: HTMLElement; x: number; y: number; hw: number; bh: number; sel: boolean }[] = [];
       for (const f of now.current) {
-        const p = poseOf(f), el = marks.current?.querySelector<HTMLElement>(`[data-r3="${CSS.escape(f.x.id)}"]`);
+        const p = mapPose(f, boardsNow.current), el = marks.current?.querySelector<HTMLElement>(`[data-r3="${CSS.escape(f.x.id)}"]`);
         if (!p) { if (el) el.style.display = 'none'; continue; }   // 위치가 없으면 그리지 않음
         let R = robots.get(f.x.id);
         if (R && R.sim !== f.sim) { over.remove(R.g); robots.delete(f.x.id); R = undefined; }
