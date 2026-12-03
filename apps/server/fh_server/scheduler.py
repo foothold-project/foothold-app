@@ -294,6 +294,7 @@ class Scheduler:
         self.charge_sent = {}  # robot_id -> (peer, frame) last sim.charge put on that connection
         self.charge_held = set()  # 시작 때문에 끈 도크 충전: 시작이 물리면 같은 충전을 이어 간다 (90 % 새 문턱 아님)
         self.low_battery_pairs = low_battery_pairs
+        realtime.__dict__['before_manual_cmd'] = self.charge_off_now  # realtime.manual_charge_off
         self.paired_simulators = frozenset(rid for pair in low_battery_pairs for rid in pair)
         self.low_battery_sent = {}  # robot ID -> source run ID, a return already queued on this process
         self.settings = None   # org settings read each tick (run_min_battery_pct)
@@ -388,6 +389,17 @@ class Scheduler:
                 continue
             if self.rt.put(peer, frame):
                 self.charge_sent[rid] = (peer, frame)
+
+    def charge_off_now(self, rid):
+        """사람 명령 직전: 이 연결에 충전 ON 을 보냈으면 지금 OFF 를 먼저 보낸다 (realtime.manual_charge_off)."""
+        peer = self.rt.agents.get(rid)
+        last = self.charge_sent.get(rid)
+        if peer is None or last is None or last[0] is not peer or last[1].get('on') is not True:
+            return
+        frame = C.AgentSimCharge(on=False, until=None).model_dump(mode='json')
+        self.charge_held.discard(rid)
+        if self.rt.put(peer, frame):
+            self.charge_sent[rid] = (peer, frame)
 
     def live_charge_until(self, robot_id):
         """Availability for the configured fleet's existing pose-based charging."""

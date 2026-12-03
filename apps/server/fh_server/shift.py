@@ -538,6 +538,12 @@ async def tick(sched, at, started_items, failed_slots):
             continue
         ready.pop(claimed['robot_id'], None)
         claimed['from_slot_id'] = slot_id
+        if item is not None and sched.user_holds(item['robot_id']):
+            # 확정 (DB) 동안 사람이 원래 로봇 조종권을 받았다 (12/03 5 차 반려 1): 원래 로봇이 다시 걸을 수 있으니
+            # 대체를 시작하지 않는다. 확정한 칸은 FAILED 로 닫고 자른 충전 칸은 되돌린다 (settled → failed).
+            sched.substitute_items[claimed['slot_id']] = claimed
+            outcomes.append((claimed['slot_id'], 'FAILED', 'SOURCE_LEASE_HELD'))
+            continue
         if item is not None:
             sched.substitutes[claimed['slot_id']] = dict(robot_id=item['robot_id'], run_id=item['run_id'],
                                                          slot_id=slot_id, user_id=claimed['from_user_id'])
@@ -547,6 +553,8 @@ async def tick(sched, at, started_items, failed_slots):
             await asyncio.to_thread(failed, sched.factory, sched.org_id, claimed, code)
         else:
             sched.substitute_items[new_id] = claimed
+            if item is not None:  # 시작 중에도 원래 실행 resume 을 거절한다 (STARTED 전 경합, 12/03 5 차 반려 1)
+                rt.__dict__.setdefault('handed_over_runs', set()).add(str(item['run_id']))
         outcomes.append((new_id, state, code))
     return outcomes
 
@@ -667,4 +675,6 @@ async def settled(sched, outcomes):
                 sched.rt.__dict__.setdefault('handed_over_runs', set()).add(str(source['run_id']))
                 send_home(sched, source)
         else:
+            if source is not None:  # 대체가 물렸다: 원래 실행은 다시 재개할 수 있다
+                sched.rt.__dict__.get('handed_over_runs', set()).discard(str(source['run_id']))
             await asyncio.to_thread(failed, sched.factory, sched.org_id, item, code)
