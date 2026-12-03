@@ -10,14 +10,18 @@ SCENARIO-MISSIONS-1202.md 「혼잡 시간의 순찰 사건」 의 우회 행을
   (120, -117) 우회 도착 · RGB 사진 → 원래 교차부 (60, -117) 관찰 (통행 회복 뒤) → 출발점 복귀.
 - 지점 임무는 같은 자리의 정규 시나리오 (R-A · H-A) 임무, 표의 RGB 사진 자리는 「v3 사진」, 끝은 정규 시나리오 끝 (배터리 기록),
   그 밖은 이동 전용. 층 · 지도 판 · finish 는 정규 시나리오 것. 저장은 missions.preview 검사 · SCENARIO_CREATED.
-- back: 이 도구가 만든 시나리오를 배정 · 일정 · 실행 · 계획 지도가 쓰지 않을 때만 판 · 행 · 이벤트를 지운다.
+- 기록 (--record JSON): apply 가 만든 시나리오 id · 판 id · 지도 판을 적는다. 「이미 있음」 은 기록에 있고 같은 지도인
+  것만이다. 다른 지도의 같은 이름 시나리오는 남의 것이라 건드리지 않고 새로 만든다. 같은 지도에 기록 밖 같은 이름이
+  있으면 멈춘다 (Codex pipefish-5 반려: 이름만 보고 남의 행을 건너뛴 뒤 back 이 지웠다).
+- back: 기록에 있는 id 이고 판이 기록한 그 하나뿐이며 배정 · 일정 · 실행 · 계획 지도가 쓰지 않을 때만 지운다.
 
-  FH_DATABASE_URL=<소유자> python -m apps.server.tools.detour_scenarios_1203 --org <id> [apply|back|show]
+  FH_DATABASE_URL=<소유자> python -m apps.server.tools.detour_scenarios_1203 --org <id> --record <json> [apply|back|show]
 """
 import argparse
 import json
 import math
 import os
+from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy import create_engine, delete, func, select
@@ -97,17 +101,39 @@ def waypoints(points, base, refs):
     return out
 
 
-def apply(factory, org_id, admin_id):
+class Refs(dict):
+    """임무 이름 → (id, 판), 쓰일 때 찾는다."""
+    def __init__(self, db, org_id):
+        super().__init__()
+        self.db, self.org_id = db, org_id
+
+    def __missing__(self, kind):
+        self[kind] = mission_ref(self.db, self.org_id, dict(photo=PHOTO, move=MOVE)[kind])
+        return self[kind]
+
+
+def same_name_on_map(db, org_id, name, map_version_ids):
+    """같은 이름 · 같은 지도 판 (최신 판의 map_version_ids) 의 살아 있는 시나리오들."""
+    rows = db.scalars(select(Scenario).where(Scenario.org_id == org_id, Scenario.name == name,
+                                             Scenario.archived_at.is_(None))).all()
+    return [r for r in rows if sorted(map(str, latest(db, r).map_version_ids)) == sorted(map(str, map_version_ids))]
+
+
+def apply(factory, org_id, admin_id, record, detours=DETOURS):
+    """record: {name: {id, version_id, map_version_ids}} (이 도구가 만든 것), 만든 것을 더한다."""
     out = []
     with factory.begin() as db:
         user = db.get(User, admin_id)
-        refs = dict(photo=mission_ref(db, org_id, PHOTO), move=mission_ref(db, org_id, MOVE))
-        for name, prefix, notes, points in DETOURS:
-            if db.scalar(select(Scenario).where(Scenario.org_id == org_id, Scenario.name == name,
-                                                Scenario.archived_at.is_(None))):
-                out.append(dict(name=name, result='이미 있음'))
-                continue
+        refs = Refs(db, org_id)
+        for name, prefix, notes, points in detours:
             base, version = base_scenario(db, org_id, prefix)
+            mine = record.get(name)
+            found = same_name_on_map(db, org_id, name, version.map_version_ids)
+            if mine and [str(r.id) for r in found] == [mine['id']]:
+                out.append(dict(name=name, id=mine['id'], result='이미 있음'))
+                continue
+            if found:
+                raise Stop(f'{name}: 같은 지도에 이 도구 기록 밖의 같은 이름 시나리오가 있습니다; 멈춤')
             body = C.ScenarioWrite(name=name, waypoints=waypoints(points, version.waypoints, refs),
                                    finish=version.finish, notes=notes)
 
@@ -119,24 +145,33 @@ def apply(factory, org_id, admin_id):
             row = Scenario(org_id=org_id, name=name, created_by=admin_id, version=1, latest_version=1)
             db.add(row)
             db.flush()
-            db.add(ScenarioVersion(org_id=org_id, scenario_id=row.id, name=name, number=1, created_by=admin_id,
+            snapshot = ScenarioVersion(org_id=org_id, scenario_id=row.id, name=name, number=1, created_by=admin_id,
                 waypoints=[p.model_dump(mode='json') for p in body.waypoints], finish=body.finish.model_dump(mode='json'),
                 notes=notes, floor_ids=checked.floor_ids, map_version_ids=checked.map_version_ids,
-                required_devices=checked.required_devices, est_distance_m=checked.est_distance_m))
+                required_devices=checked.required_devices, est_distance_m=checked.est_distance_m)
+            db.add(snapshot)
+            db.flush()
             event(db, org_id, 'SCENARIO_CREATED', admin_id, {'id': str(row.id), 'name': name, 'number': 1})
+            record[name] = dict(id=str(row.id), version_id=str(snapshot.id),
+                                map_version_ids=sorted(map(str, checked.map_version_ids)))
             out.append(dict(name=name, id=str(row.id), points=len(points), est_distance_m=round(checked.est_distance_m, 1)))
     return out
 
 
-def back(factory, org_id):
+def back(factory, org_id, record):
+    """기록에 있는 것만 지우고 기록에서 뺀다. 기록 밖 (같은 이름의 남의 시나리오 포함) 은 건드리지 않는다."""
     out = []
     with factory.begin() as db:
-        for name, *_ in DETOURS:
-            row = db.scalar(select(Scenario).where(Scenario.org_id == org_id, Scenario.name == name).with_for_update())
+        for name, mine in list(record.items()):
+            row = db.scalar(select(Scenario).where(Scenario.org_id == org_id, Scenario.id == UUID(mine['id']))
+                            .with_for_update())
             if row is None:
                 out.append(dict(name=name, result='없음'))
+                record.pop(name)
                 continue
             versions = db.scalars(select(ScenarioVersion).where(ScenarioVersion.scenario_id == row.id)).all()
+            if row.name != name or [str(v.id) for v in versions] != [mine['version_id']] or row.latest_version != 1:
+                raise Stop(f'{name}: 기록한 시나리오 · 판과 다릅니다 (그새 바뀜); 멈춤')
             ids = [v.id for v in versions]
             used = sum(db.scalar(select(func.count()).select_from(m).where(m.scenario_version_id.in_(ids)))
                        for m in (Assignment, Run, AgentPlanMap)) + db.scalar(select(func.count()).select_from(
@@ -149,17 +184,17 @@ def back(factory, org_id):
                 db.delete(v)
             db.flush()
             db.delete(row)
+            record.pop(name)
             out.append(dict(name=name, removed=str(row.id)))
     return out
 
 
-def show(factory, org_id):
+def show(factory, org_id, record):
     with factory() as db:
         out = []
-        for name, *_ in DETOURS:
-            row = db.scalar(select(Scenario).where(Scenario.org_id == org_id, Scenario.name == name,
-                                                   Scenario.archived_at.is_(None)))
-            out.append(dict(name=name, points=None if row is None else [
+        for name, mine in record.items():
+            row = db.scalar(select(Scenario).where(Scenario.org_id == org_id, Scenario.id == UUID(mine['id'])))
+            out.append(dict(name=name, id=mine['id'], points=None if row is None else [
                 (w['x'], w['y'], w.get('name')) for w in latest(db, row).waypoints]))
         return out
 
@@ -167,16 +202,27 @@ def show(factory, org_id):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--org', type=UUID, required=True)
+    p.add_argument('--record', type=Path, required=True, help='apply 가 만든 시나리오 기록 (JSON, back 은 이것만 지움)')
     p.add_argument('mode', nargs='?', choices=('apply', 'back', 'show'), default='show')
     a = p.parse_args(argv)
+    record = json.loads(a.record.read_text()) if a.record.is_file() else {}
     engine = create_engine(os.environ['FH_DATABASE_URL'])
     factory = sessionmaker(engine, expire_on_commit=False)
     try:
         with factory() as db:
             admin_id = db.scalar(select(User.id).where(User.org_id == a.org, User.role == 'ORG_ADMIN',
                 User.username == 'admin', User.archived_at.is_(None)))
-        result = (apply(factory, a.org, admin_id) if a.mode == 'apply' else back(factory, a.org) if a.mode == 'back'
-                  else show(factory, a.org))
+        try:
+            result = (apply(factory, a.org, admin_id, record) if a.mode == 'apply' else back(factory, a.org, record)
+                      if a.mode == 'back' else show(factory, a.org, record))
+        except BaseException:
+            record = json.loads(a.record.read_text()) if a.record.is_file() else {}  # the transaction rolled back
+            raise
+        finally:
+            if a.mode != 'show':
+                tmp = a.record.with_suffix('.tmp')
+                tmp.write_text(json.dumps(record, ensure_ascii=False, indent=1))
+                os.replace(tmp, a.record)
         print(json.dumps(result, ensure_ascii=False))
     finally:
         engine.dispose()
