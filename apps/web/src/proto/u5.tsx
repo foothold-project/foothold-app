@@ -7,7 +7,7 @@ import type { Event, Location, MapSite, MapVersion, RobotAvailability, RobotSumm
 import { api, onAuthEnd, type ApiFail } from '../api';
 import { RUN } from '../screens';
 import { realDash } from '../fleetorder';
-import { useWallFlip } from './wallflip';
+import { useSeats, useWallFlip, type Lines } from './wallflip';
 import { refusedText, stopLine } from '../serverdrive';
 import { latchLine } from '../stopcopy';
 /** 타일 정지 한 줄(W181): 로봇 정지 확인(잠금 · 멈춤)이면 로봇 탭 섬과 같은 함수 · 같은 서버 값(거절 까닭 · 자세)으로 사람 말 한 줄. 옛 「로봇 정지 확인 · 잠금·출력 0·수평 속도 0」 은 개발자 말이고,
@@ -326,11 +326,16 @@ export function wallPick(all: TileFacts[], max = WALL_MAX): TileFacts[] {
 /** 타일 장 나누기(Codex 운영 검증 12/02 17:47 · 우선순위로 8 대씩 잘라 근무조 장에 대기조 K-09 · 대기조 장에 근무조 Go2 X 가 섞였음):
  *  지도 보기 목록과 같은 규칙(shiftBuckets · 서버 shift_group 으로 근무조 · 대기조 · 조 안에서 실기 먼저 · 조 값이 아무에게도 없으면 앞 8 대 근무조).
  *  임무 중이어도 제 조 장에(타일 장 머리는 조). 한 묶음 = 한 조의 size 대까지. 근무조가 size 를 넘으면 근무조 묶음이 둘, 대기조 묶음은 그 뒤 */
-export function wallBlocks(wall: readonly TileFacts[], size = WALL_MAX): { shift: 'duty' | 'rest'; robots: TileFacts[] }[] {
-  const sh = shiftBuckets(wall, () => 'idle', (f) => f.x.shiftGroup, (f) => !f.sim && !f.demo), out: { shift: 'duty' | 'rest'; robots: TileFacts[] }[] = [];
+export function wallBlocks(wall: readonly TileFacts[], size = WALL_MAX, seats?: Lines): { shift: 'duty' | 'rest'; robots: TileFacts[] }[] {
+  const sh = wallBuckets(wall), out: { shift: 'duty' | 'rest'; robots: TileFacts[] }[] = [];
+  // 자리 고정(useSeats): 조 안 차례를 자리 차례로. 자리에 없는 로봇은 정렬 차례 그대로 뒤에
+  if (seats) for (const k of ['duty', 'rest'] as const) { const at = new Map(seats[k].map((id, i) => [id, i])); sh[k] = sh[k].map((f, i) => [at.get(f.x.id) ?? seats[k].length + i, f] as const).sort((a, b) => a[0] - b[0]).map(([, f]) => f); }
   for (const k of ['duty', 'rest'] as const) for (let i = 0; i < sh[k].length; i += size) out.push({ shift: k, robots: sh[k].slice(i, i + size) });
   return out;
 }
+const wallBuckets = (wall: readonly TileFacts[]) => shiftBuckets(wall, () => 'idle', (f) => f.x.shiftGroup, (f) => !f.sim && !f.demo);
+/** 조마다 정렬 차례(로봇 id) = 자리 고정의 바탕 */
+export const wallLines = (wall: readonly TileFacts[]): Lines => { const sh = wallBuckets(wall); return { duty: sh.duty.map((f) => f.x.id), rest: sh.rest.map((f) => f.x.id) }; };
 /** 걸러 1 · 2 대(2 분할 · 팀장 11/30 03:25): 두 대가 근무조 · 대기조로 갈려도 한 장에 나란히(장부 G9 · 전에는 한 장에 한 대만 반쪽) */
 export function splitBlocks(blocks: ReturnType<typeof wallBlocks>, split: boolean): { shift: 'duty' | 'rest' | 'both'; robots: TileFacts[] }[] {
   return split && blocks.length > 1 ? [{ shift: 'both', robots: blocks.flatMap((b) => b.robots) }] : blocks;
@@ -870,7 +875,9 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   const lines = [...runRoutes].flatMap(([id, r]) => routeLines(id, r));
   const wall = wallOrder(shown), pageSize = small ? SMALL_WALL_MAX : WALL_MAX;
   // 장 = 조 묶음(wallBlocks). 크게 = 한 장에 한 묶음, 작게 = 한 장에 두 묶음
-  const blocks = splitBlocks(wallBlocks(wall), pick.length > 0 && wall.length <= 2 && !small), per = small ? 2 : 1;
+  // 교대 · 인수인계 때 받은 로봇은 내준 로봇 자리로, 나머지는 제자리(useSeats · mai 12/04 05:01)
+  const shiftOf = new Map(wall.map((f) => [f.x.id, f.x.shiftGroup])), seats = useSeats(wallLines(wall), shiftOf);
+  const blocks = splitBlocks(wallBlocks(wall, WALL_MAX, seats), pick.length > 0 && wall.length <= 2 && !small), per = small ? 2 : 1;
   const pageTotal = Math.max(1, Math.ceil(blocks.length / per));
   const hasTiles = view === 'tiles' && wall.length > 0;
   const start = turn.start < pageTotal * pageSize ? turn.start : Math.max(0, (pageTotal - 1) * pageSize);
@@ -879,7 +886,7 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   const moving = leaving !== null;
   const direction = leaving !== null && leaving > page ? 'up' : 'down';
   // 교대 · 인수인계(서버 shift_group 바뀜) 때 타일이 순간 바뀌지 않고 자리를 옮겨 간다(팀장 12/04 04:23 · wallflip)
-  useWallFlip(wallWindow, `${view}|${small ? 1 : 0}|${page}|${scope}|${pick.join(',')}`, new Map(wall.map((f) => [f.x.id, f.x.shiftGroup])), !moving);
+  useWallFlip(wallWindow, `${view}|${small ? 1 : 0}|${page}|${scope}|${pick.join(',')}`, shiftOf, !moving);
   useEffect(() => {
     if (turn.start !== start || (turn.from !== null && !moving)) setTurn({ start, from: null });
   }, [turn, start, moving]);
