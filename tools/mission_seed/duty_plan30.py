@@ -118,13 +118,16 @@ class Battery:
                 self.soc -= WALK_H * hours
             elif self.mode == 'stand':
                 self.soc -= STAND_H * hours
+            elif self.mode == 'fix':   # 점검 칸: 서 있되 FLOOR 아래면 충전 (scheduler, 조정 05:14 · 칸 종류 그대로)
+                left = max(0.0, (self.soc - FLOOR) / STAND_H)
+                self.soc = self.soc - STAND_H * min(hours, left) + CHARGE_H * max(0.0, hours - left)
             elif self.mode == 'rest':   # 엎드려 힘을 뺌 (vitals.mjs BATTERY.restingW 9 W): 사건 뒤 점검 · 수리
                 self.soc -= REST_H * hours
             elif self.mode == 'charge':
                 self.soc = min(100.0, self.soc + CHARGE_H * hours)
             elif self.mode == 'dock' and self.soc < DOCK_START:
                 self.soc = min(DOCK_FULL, self.soc + CHARGE_H * hours)
-            if self.mode in ('walk', 'stand', 'charge'):   # 일하는 동안 (자리 · 도크로 걷기). 쉬는 · 수리 · 도크 대기는 따로
+            if self.mode in ('walk', 'stand', 'charge', 'fix'):   # 일하는 동안 (자리 · 도크로 걷기). 쉬는 · 수리 · 도크 대기는 따로
                 self.low = min(self.low, self.soc)
         self.at = max(self.at, until)
 
@@ -232,7 +235,7 @@ def plan(start, days, seed, menu=APPROVED7):
         """교대 직전 마디의 칸을 받는 들어오는 조 로봇 (shift.claim 처럼 맨 뒤)."""
         return k % PER_SHIFT == PER_SHIFT - 1 and crew_of(r) is not None and crew_of(r) != on_crew
 
-    def pick(at, k, s, variable):
+    def pick(at, k, s, variable, event=False):
         """서버 shift.claim 의 받는 로봇 (흉내): 앉지 않음 · 쉬지 않음 · 배터리 > 시작 최소 (30) · 도크 충전 중이면 > 60 %
         (CALL_OUT_PCT). 남은 순찰 · 바로 뒤 점검 · 도크 걷기를 버틸 로봇 먼저 (shift.swap_need), 예비는 변수면 앞 · 그 밖에는
         뒤, 그다음 배터리 높은 순."""
@@ -240,7 +243,7 @@ def plan(start, days, seed, menu=APPROVED7):
         enough = FLOOR + WALK_H * ((t1 - at).total_seconds() + TO_DOCK.total_seconds()) / 3600 + (
             -drain('M') if PATTERN[(k + s + 1) % 6] == 'M' else 0)
         cands = []
-        for x in DAY + NIGHT + SPARE:
+        for x in DAY + NIGHT + (SPARE if event else ()):   # 예비는 사건 · 변수로 바꿀 때만 (조정 05:14)
             if x in seat or down.get(x, start) > at or x in waiting:
                 continue
             soc = bat[x].peek(at)
@@ -261,7 +264,7 @@ def plan(start, days, seed, menu=APPROVED7):
             seat[s] = crew_list[s]
         for s in back:   # 들어올 로봇이 쉬는 중이면 다른 로봇 (다 앉힌 뒤에 골라 겹치지 않게)
             if down.get(seat[s], start) > t0:
-                seat[s] = free(t0, k, s, DAY + NIGHT + SPARE) or pick(t0, k, s, False) or seat[s]
+                seat[s] = free(t0, k, s, DAY + NIGHT) or pick(t0, k, s, False) or seat[s]
         held = {}
         if shift_k == 0 and k:
             prev_list = crew_list
@@ -273,7 +276,8 @@ def plan(start, days, seed, menu=APPROVED7):
             groups.append(dict(at=t0, robot='*', group=on_crew, why='SHIFT_ROTATE'))
             before = set(seat)
             for s in range(SEATS):   # 일정의 자리 칸은 그 조 로봇 것 (자리 s = 조의 s 번째)
-                if PATTERN[(k + s) % 6] != 'P' and seat[s] not in crew_list and down.get(seat[s], start) <= t0:
+                if (PATTERN[(k + s) % 6] != 'P' and seat[s] not in crew_list and seat[s] not in SPARE
+                        and down.get(seat[s], start) <= t0):   # 예비는 자리 지키기에 쓰지 않음 (조정 05:14)
                     # 교대 자리 넘기기 (shift.seat_holds, 조정 04:51): 교대 시각에 충전 · 점검인 자리는 바로 앞에 순찰한 로봇이
                     # 그 칸까지 하고 (일정 칸은 나가는 조 로봇 것), 들어오는 로봇은 다음 순찰 마디에 앉는다.
                     held[s], owner[s] = seat[s], prev_list[s]
@@ -286,7 +290,7 @@ def plan(start, days, seed, menu=APPROVED7):
                     leave(r, t0)
             for s in range(SEATS):   # 사건 뒤 쉬는 중인 조 로봇의 자리: 들어올 때 다른 로봇이 받는다 (자리 칸이 쉬는 칸과 겹치지 않게)
                 if down.get(seat[s], start) > t0:   # 다음 순찰까지 버틸 로봇 먼저 (서버 claim 은 > 30 % 만 봄 · 보고 참고)
-                    x = free(t0, k, s, DAY + NIGHT + SPARE) or pick(t0, k, s, False)
+                    x = free(t0, k, s, DAY + NIGHT) or pick(t0, k, s, False)
                     if x is None:
                         notes.append((t0, 'NO_SWAP_CANDIDATE', f"{seat[s]} 쉬는 중 · 교대 자리 {s}"))
                     else:
@@ -318,7 +322,7 @@ def plan(start, days, seed, menu=APPROVED7):
                 continue
             if job == 'M':
                 put(r, 'MAINTENANCE', t0, t1, '점검', seat_no=s, db=owner[s])
-                bat[r].set(t0, 'stand')
+                bat[r].set(t0, 'fix')
                 continue
             busy = {z['what'] for z in slots if z['kind'] == 'CONFIRMED' and z['start'] == t0}
             ok = menu   # 근무조 자리 칸은 모두 근무조 길 (duty) 이라 확인 단계 순찰도 된다 (예비가 받아도 duty, shift.duty_slot)
@@ -339,7 +343,7 @@ def plan(start, days, seed, menu=APPROVED7):
                 continue
             # 자리를 비우는 사건: 원래 칸을 사건 시각에 자르고 남은 순찰을 대신 맡을 로봇이 받는다 (서버 대신 맡기 칸과 같은 모양)
             # 받는 로봇은 서버 shift.claim 과 같은 차례 (pick): 변수 (넘어짐 · 고장 · 임무 실패) 는 예비 먼저.
-            sub = pick(at, k, s, ev['cls'] == 'VARIABLE')
+            sub = pick(at, k, s, ev['cls'] == 'VARIABLE', event=True)
             if sub is None:   # 받을 로봇이 없다: 서버 SHIFT_SUBSTITUTE_NONE 처럼 원래 로봇이 그대로 (검사기가 셈)
                 ev['handover_none'] = True
                 bat[r].set(t1, 'stand')

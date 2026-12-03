@@ -188,7 +188,7 @@ def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=No
                 if soc is not None and soc < shift.swap_need(swap[1], row, following):
                     settle(db, org_id, row, 'SKIPPED', 'BATTERY_SWAP_DUE')
                     if skipped is not None:
-                        skipped.append((row.id, str(row.run_id), 'BATTERY_LOW'))
+                        skipped.append((row.id, str(row.run_id), 'BATTERY_SWAP_DUE'))
                     continue
             confirmer = row.confirmed_by and db.scalar(select(User).where(
                 User.org_id == org_id, User.id == row.confirmed_by))
@@ -436,6 +436,10 @@ class Scheduler:
         held = {rid for rid, until in charge_slots.items() if until is not None and self.charge_off(rid)}
         await self.end_charges(held, at)
         fixing = await asyncio.to_thread(in_maintenance, self.factory, self.org_id, at)
+        # 점검 칸이어도 배터리가 낮음 + 여유 (25 %) 아래면 충전은 켠다 (칸 종류는 점검 그대로, 조정 12/04 05:14: 차선으로
+        # 자리를 받은 로봇이 바로 뒤 점검 칸에서 서 있다 15.9 % 까지 내려간 30 일 계획 경우)
+        fixing = {rid for rid in fixing if (self.agent_soc(rid) is None
+                  or self.agent_soc(rid) >= self.settings.battery_low_pct + shift.SWAP_MARGIN)}
         # held: 이번 틱에 끝낸 충전 칸의 로봇도 이 틱에는 켜지 않는다. charge_slots 는 끝내기 전에 읽은 값이라
         # 끝내기가 성공해 charge_end_wanted 에서 빠지면 옛 칸으로 ON 이 한 틱 나갔다 (12/03 11 차 반려 1).
         self.charge(charge_slots, docks, at, blocked=set(fixing) | self.charge_end_wanted | held)

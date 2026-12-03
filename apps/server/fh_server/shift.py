@@ -288,8 +288,8 @@ def seat_holds(db, org_id, robots, crew, boundary):
                 incoming.append((first, robot.name, robot))
     incoming.sort(key=lambda x: x[:2])
     for robot in robots:
-        if robot.shift_crew == crew or robot.shift_group != 'ON_DUTY' or not seat_robot(robot):
-            continue
+        if robot.shift_crew in (crew, None) or robot.shift_group != 'ON_DUTY' or not seat_robot(robot):
+            continue  # 예비는 자리 지키기에 쓰지 않는다 (조정 05:14): rotate 가 대기로 돌린다
         slot = cover(robot.id, ('BATTERY_SWAP', 'MAINTENANCE'))
         if slot is None:
             continue
@@ -446,6 +446,8 @@ def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery, 
                 continue
             # 대기조 먼저. 대기조가 없으면 칸을 비어 있는 다음 근무조 로봇에 넘긴다 (12/03 조정). 예비 (조 없음) 는
             # 변수 (넘어짐 · 실패 · 고장) 면 맨 앞, 그 밖에는 맨 뒤 (12/04 「예비는 대신 맡을 로봇이 필요할 때」).
+            if robot.shift_crew is None and reason == 'BATTERY_SWAP_DUE':
+                continue  # 예비는 사건 · 변수로 바꿀 때만 (팀장 03:09 「교체가 필요할 때 투입」, 조정 05:14). 자리 바꿈은 대기조
             spare = (robot.shift_crew is None) != (reason in VARIABLE_WHY)
             candidates.append((enough is not None and soc < enough,
                                robot.shift_crew is not None and robot.shift_crew == coming, spare, robot.shift_group != 'STANDBY', robot.owner_user_id != source.owner_user_id, -soc,
