@@ -512,3 +512,19 @@ def test_named_user_stop_on_a_startup_latch_reports_user_stop():
     assert s.core.latch and s.operator_stop and s._latch_cause() == 'user_stop'
     s.voice_stop()
     assert s._latch_cause() == 'user_stop'
+
+
+def test_stop_heard_marks_reports_after_the_handover_stop():
+    # Codex 12/04 3 차 반려 1: 받은 마지막 서버 STOP 의 stop_ref 를 기억해 go2 상태 stop_seen 으로 알린다 (서버는 이 값과
+    # 같은 보고의 applied 0 · 잠기지 않음으로 넘김을 확인). STOP 전의 보고는 옛 값, 새 연결은 0 부터.
+    from test_link_session import Harness
+    h = Harness()
+    assert h.s.stop_heard == 0
+    h.s.receive({'t': 'lease', 'lease_id': None, 'holder_type': None, 'cause': 'lease_transfer'})
+    h.s.receive({'t': 'stop', 'stop_ref': 7, 'cause': 'lease_transfer'})
+    assert h.s.stop_heard == 7
+    h.s.receive({'t': 'stop', 'stop_ref': 'x', 'cause': 'lease_transfer'})
+    assert h.s.stop_heard == 7
+    h.s.connect()
+    assert h.s.stop_heard == 0
+

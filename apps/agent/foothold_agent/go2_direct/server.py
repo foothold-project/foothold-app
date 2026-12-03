@@ -589,6 +589,12 @@ class DriveSession(Session):
         result['posture_result'] = None if self.posture_sink is None else self.posture_sink.posture_result
         result['action_result'] = None if self.posture_sink is None else self.posture_sink.actions.result
         result['run_result'] = self.run_result
+        # 서버 음성 주인 (12/04 Codex 3 차 반려 3 · 팀장 위계 리모컨 > 사람 STOP > 음성): 막대를 움직이면 음성 이동을 끝내고
+        # 조종권을 내놓는다. 옛 서버는 모르는 칸이라 버린다 (화면 조종권은 이 칸으로 바뀌지 않음).
+        result['remote_stick'] = bool(self.remote_control)
+        # 받은 마지막 서버 STOP 의 stop_ref (Codex 3 차 반려 1): 잠기지 않은 넘김은 정지 확인 전이라 아래 stop_ref 가 0 이므로,
+        # 서버가 STOP 뒤의 보고 (이 보고의 applied 0 · 잠기지 않음) 인지 이 값으로 가린다. 옛 서버는 모르는 칸이라 버린다.
+        result['stop_seen'] = self.stop_heard
         if self.remote_control:
             # 관문이 닫혀 movement_gate 가 없을 때 (링크 끊김 뒤 등) 에도 보이게 따로 줄 하나 (웹 조종 상태 자리)
             rows = [row for row in result.get('devices_changed') or [] if row.get('key') != REMOTE_CONTROL_KEY]

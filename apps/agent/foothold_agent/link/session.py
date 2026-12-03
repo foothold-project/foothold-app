@@ -109,6 +109,7 @@ class Session:
         self.lease_confirmed = False
         self.last_seq = -1
         self.stop_ref = 0
+        self.stop_heard = 0  # 이 연결에서 받은 마지막 서버 STOP 의 stop_ref (보고 stop_seen · 서버 넘김 확인)
         self._generation_exhausted = False
         self.connected = False
         self.reconnect_required = False
@@ -508,6 +509,7 @@ class Session:
         self.connected = True
         self.server_metrics = False  # 새 연결 (되돌린 서버일 수 있음) 은 다시 알릴 때까지 싣지 않는다
         self.stop_ref = 0  # a new transport cannot acknowledge an earlier server epoch
+        self.stop_heard = 0
         self.reconnect_required = False
         self.protocol_rejected = False
         self.last_server = self.now()
@@ -887,6 +889,10 @@ class Session:
                 self.gait_handler.cancel()
             self.auto_pause_run("HANDOVER" if hold else "STOP", preserve_reason=hold)
             ref = frame.get("stop_ref")
+            if type(ref) is int and 0 < ref <= MAX_SEQ:
+                # 받았다는 것만 (Codex 12/04 3 차 반려 1): 서버는 같은 보고의 applied 0 · 잠기지 않음과 함께 넘김을 확인한다.
+                # 잠기지 않은 go2 는 정지 확인 전이라 stop_ref 를 0 으로 보고하므로 이 값이 STOP 뒤의 보고임을 보인다.
+                self.stop_heard = ref
             if (type(ref) is int and 0 < ref <= MAX_SEQ
                     and (self.core.latch or hold) and self.core.applied() == Z
                     and self.core.stop_gen <= MAX_SEQ):
