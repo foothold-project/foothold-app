@@ -90,6 +90,14 @@ describe('W111 알림 섬 한 자리(로봇 탭)', () => {
     expect($('.stage3d .foot [data-u4-whyb="mode"]')!.textContent).toContain('걷는 중 · 멈춘 뒤 바꾸기');
     expect($('[data-u4-alert] [data-u4-whyb="drive"]')!.textContent).toBe('리모컨으로 조종 중입니다.');
   });
+  it('손 리모컨 조종 중 줄(에이전트 go2-remote-control · 12/03): 정지 잠금 중 · 까닭 줄이 「비상정지」 여도 섬에 리모컨 조종', () => {
+    open();
+    act(() => { push('r7', { latched: true, devices: [{ key: 'go2-drive-input', kind: 'OTHER', label: '비상정지가 걸려 있습니다', state: 'OK' },
+      { key: 'go2-remote-control', kind: 'OTHER', label: '리모컨으로 조종 중', state: 'OK' }] as never } as never); });
+    expect($('[data-u4-alert] [data-u4-whyb="drive"]')!.textContent).toBe('리모컨으로 조종 중입니다.');
+    act(() => { push('r7', { latched: true, devices: [{ key: 'go2-drive-input', kind: 'OTHER', label: '비상정지가 걸려 있습니다', state: 'OK' }] as never } as never); });
+    expect($('[data-u4-alert] [data-u4-whyb="drive"]')).toBeNull();   // 놓고 거두면(줄 빠짐) 알약도 빠짐
+  });
   it('넘기기 완료(pushIsland done): 펼침 → 4 초 뒤 접힘 · 종에 남음 · 다른 로봇 알림은 안 펼침', () => {
     open(); act(() => { push('r7', { latched: false }); });
     act(() => { pushIsland('r3', { tone: 'done', title: '다른 로봇 알림' }); });

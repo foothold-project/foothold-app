@@ -47,6 +47,14 @@ describe('u11 겹 부품', () => {
     expect(driveLine({ ...base, fresh: false, l: L({ state: drive('리모컨 동작 중이라 화면 조종은 멈춰 있습니다') }) })).toBeNull();   // 오래된 상태의 글은 안 씀
     expect(driveLine({ ...base, l: L({ state: { ...drive('리모컨 동작 중이라 화면 조종은 멈춰 있습니다'), connection: 'OFFLINE' } as Live['state'] }) })).toBeNull();   // W121: 끊긴 로봇의 마지막 장치 줄은 안 씀
     expect(remoteWhy(drive('비상정지가 걸려 있습니다')!.devices)).toBeNull();
+    // 손 리모컨 조종 중 줄(12/03): 정지 잠금 까닭 줄과 같이 와도 · 까닭 줄이 없어도(관문 닫힘) 리모컨 우선 줄
+    const hand = { key: 'go2-remote-control', kind: 'OTHER', label: '리모컨으로 조종 중', state: 'OK' };
+    const latchedHand = { connection: 'ONLINE', devices: [...drive('비상정지가 걸려 있습니다')!.devices!, hand] } as unknown as Live['state'];
+    expect(remoteWhy(latchedHand!.devices)).toBe('리모컨으로 조종 중');
+    expect(driveLine({ ...base, l: L({ state: latchedHand }) })).toMatchObject({ kind: 'amb', title: '리모컨이 우선입니다', at: 'remote' });
+    expect(remoteWhy([hand] as never)).toBe('리모컨으로 조종 중');
+    expect(remoteWhy([{ ...hand, state: 'MISSING' }] as never)).toBeNull();
+    expect(driveLine({ ...base, fresh: false, l: L({ state: latchedHand }) })).toBeNull();
     expect(driveLine({ ...base, now: 2_100, l: L({ holder: { type: 'USER', id: 'u-a', name: '운영자 A' }, outgoing: { until: 10_000 } }) }))
       .toEqual({ kind: 'amb', title: '조종권을 요청했습니다', sub: '답을 기다리는 중 · 8 초', at: 'ask' });   // 받는 사람은 서버가 알려 주지 않음(A4 · 총괄 경로) · 지금 조종자 이름을 받는 사람으로 쓰지 않음(W102)
     expect(driveLine({ ...base, handedTo: '운영자 A', l: L({ holder: { type: 'USER', id: 'u-a', name: '운영자 A' } }) }))

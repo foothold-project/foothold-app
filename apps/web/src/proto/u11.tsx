@@ -79,8 +79,15 @@ export function DurationWin({ robots }: { robots: readonly { id: string; name: s
   </div>;
 }
 
-/** 에이전트가 보낸 «화면 조종이 막힌 까닭» 줄(driveinput.tsx 와 같은 key) 중 리모컨 쪽이면 그 글. 리모컨 우선 줄을 띄울지 가리는 데만 쓴다 */
-export const remoteWhy = (devices?: readonly Device[] | null) => { const t = devices?.find((d) => d.key === 'go2-drive-input')?.label?.trim(); return t && t.startsWith('리모컨') ? t : null; };
+/** 에이전트 손 리모컨 조종 중 줄(agent go2_direct/server.py REMOTE_CONTROL_KEY · 팀장 12/03 18:19): 막대 · 키 활동 뒤 3 초까지, 조종권 · 정지 잠금 · 관문과 상관없이 온다 */
+export const REMOTE_CONTROL_KEY = 'go2-remote-control';
+/** 리모컨 우선 줄을 띄울지 가리는 글: 손 리모컨 조종 중 줄이 먼저, 없으면 «화면 조종이 막힌 까닭» 줄(driveinput.tsx 와 같은 key) 중 리모컨 쪽.
+ *  옛 까닭 줄만으로는 정지 잠금 중(까닭 「비상정지」) · 링크 끊김 뒤 관문이 닫힌 때(까닭 줄 없음) 리모컨 조종이 안 보였다(Go2 X 12/03 18:13) */
+export const remoteWhy = (devices?: readonly Device[] | null) => {
+  const hand = devices?.find((d) => d.key === REMOTE_CONTROL_KEY && d.state === 'OK')?.label?.trim();
+  if (hand) return hand;
+  const t = devices?.find((d) => d.key === 'go2-drive-input')?.label?.trim(); return t && t.startsWith('리모컨') ? t : null;
+};
 
 /** 시안 u11_4 리모컨 우선 줄 뒷글 */
 export const REMOTE_SUB = '앱으로는 움직일 수 없습니다 · 정지는 됩니다';
