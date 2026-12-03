@@ -55,6 +55,11 @@ DB_RETRY_GRACE = 5.0
 # 그동안 cmd 는 지금처럼 0.5 초 문턱에서 POLICY_STALE · ROBOT_AUTH_PENDING 으로 막히고 STOP 은 지나간다.
 REAL_AUTH_STALE_S = 3.0
 HELLO_TIMEOUT = 3.0
+# 안전 전환 (STOP · lease) 이 큐를 정리할 때 rtt.echo 는 이만큼 안에 든 것만 STOP 뒤로 다시 넣는다 (Codex 12/04 7 차):
+# 더 묵은 echo 는 에이전트에 큰 왕복 표본 (549 ms) 으로 남아 다음 출발을 9.6 초 묶는다. 권한 맥박 TTL 500 ms 보다 한참 작게.
+ECHO_KEEP_S = .05
+# 다시 넣는 echo 가 채우지 못하는 칸: STOP 뒤에 따라올 goal.cancel 등 안전 프레임 자리 (Codex 12/04 7 차 큐 포화)
+SAFETY_SLOTS = 2
 CLEAN_CLOSE_CODES = frozenset({1000, 1001, 1012})  # normal · going away · server restart
 # A simulation body whose link dropped abnormally alerts only if it has not reconnected by then
 # (11/29 02:33 on 8830: load while eight bodies started gave 1013 / no-code drops that came back in 3~13 s).
@@ -1714,6 +1719,13 @@ class Realtime:
             body = {'_delivery': body}
         if '_delivery' in body:
             body = {**body, '_epoch': peer.delivery_epochs.get(str(body['_delivery']['robot']), 0)}
+        if body.get('t') == 'rtt.echo':
+            # 큐에 든 시각 (안전 전환 때 오래 묵은 echo 를 가린다 · fresh_echo)
+            at = self.clock()
+            stamps = peer.__dict__.setdefault('echo_at', {})
+            for key in [key for key, stamp in stamps.items() if at - stamp > 3]:
+                stamps.pop(key)
+            stamps[body.get('probe')] = at
         try:
             if peer.actor and body.get('t') == 'ping':
                 peer.urgent.put_nowait(body)
@@ -1871,7 +1883,8 @@ class Realtime:
                             while not peer.queue.empty():
                                 item = peer.queue.get_nowait()
                                 if item.get('t') == 'rtt.echo' and body['t'] in ('stop', 'lease'):
-                                    deferred.append(item)
+                                    if self.fresh_echo(peer, item):
+                                        deferred.append(item)
                                 elif item.get('t') not in (('cmd', 'ping', 'streams', 'posture', 'action', 'run.start', 'run.control', 'gait', 'goal',
                                                             'goal.auth')
                                         if body['t'] in ('stop', 'lease') else ('cmd', 'ping', 'streams')):
@@ -1883,10 +1896,10 @@ class Realtime:
                         if self.put(peer, body) and body['t'] == 'stop':
                             stop_queued = True
                         for item in deferred:
-                            try:
-                                peer.queue.put_nowait(item)
-                            except asyncio.QueueFull:
-                                break   # 큐가 가득이면 echo 만 잃는다 (STOP 은 이미 들어감)
+                            # 안전 프레임 (뒤따를 goal.cancel · lease 등) 자리를 SAFETY_SLOTS 칸 남기고, 남는 자리에서만 (Codex 7 차)
+                            if peer.queue.maxsize and peer.queue.qsize() >= peer.queue.maxsize - SAFETY_SLOTS:
+                                break
+                            peer.queue.put_nowait(item)
                 elif target == 'audit':
                     self.note_audit(rid, body)
                 else:
@@ -1977,6 +1990,15 @@ class Realtime:
         return (holder is not None and holder.holder_type == 'USER'
                 and (self.clock() - peer.auth_checked > .5 or not self.holder_screen_fresh(rid)))
 
+    def fresh_echo(self, peer, item):
+        """STOP 뒤로 다시 넣을 만큼 갓 든 rtt.echo 인가: 큐에 든 나이 + 지금 송신 중인 프레임이 걸린 시간 < ECHO_KEEP_S."""
+        stamp = peer.__dict__.get('echo_at', {}).get(item.get('probe'))
+        if stamp is None:
+            return False
+        sending = peer.__dict__.get('sending_at')
+        stall = self.clock() - sending if sending is not None else 0.
+        return self.clock() - stamp + stall < ECHO_KEEP_S
+
     def stop_stale_goal(self, rid, peer):
         """인증이 0.5 초 늦은 진행 목표를 세운다: STOP (기준판 회수 STOP 과 같은 안전 전환 길 · 밀린 움직임 · ping 을 버리고 큐 앞)
         바로 뒤에 goal.cancel STOP. 옛 에이전트 (41073e3a1) 는 goal.cancel 만으로는 감속을 거친다 (Codex 4 차).
@@ -1986,7 +2008,10 @@ class Realtime:
         # cause 'unknown' = 기준판의 원인 없는 서버 STOP: 옛 에이전트도 즉시 0 · 잠금 (STALE_CAUSES 는 잠그지 않고 감속만
         # 해서 0.3 · 0.2 · 0.1 m/s 가 남는다, 12/04 02:08 재현). 조종권은 그대로라 인증이 돌아오면 쥔 사람이 잠금만 푼다.
         self.apply(self.arbiter.stop(rid, record.holder.actor, cause='unknown'))
-        self.put(peer, C.AgentGoalCancel(goal_id=goal_id, reason='STOP').model_dump(mode='json'))
+        # 큐가 가득이면 goal.cancel 은 건너뛴다: put 의 가득 참 닫기 (1013) 가 이미 넣은 STOP 을 끊지 않게 (Codex 7 차).
+        # 에이전트는 STOP 으로 목표를 끝낸다.
+        if not peer.queue.full():
+            self.put(peer, C.AgentGoalCancel(goal_id=goal_id, reason='STOP').model_dump(mode='json'))
 
     def goal_auth_ttl_ms(self, rid, peer):
         """목표 주행 권한의 남은 유효 시간 (ms): 0.5 초 - 가장 늦은 인증 나이 (에이전트 · 쥔 화면)."""
@@ -2149,8 +2174,12 @@ class Realtime:
                 if rid in peer.revoked_robots or epoch != peer.delivery_epochs.get(rid, 0):
                     return False
                 self.cached_access(peer, [body['robot']], 'ROBOT_READ')
-            async with asyncio.timeout(0.25):
-                await peer.socket.send_json(body)
+            peer.sending_at = self.clock()
+            try:
+                async with asyncio.timeout(0.25):
+                    await peer.socket.send_json(body)
+            finally:
+                peer.sending_at = None
             if start is not None:
                 start.phase = 'issued'
             if start_receipt is not None:
