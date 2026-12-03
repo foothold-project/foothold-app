@@ -31,6 +31,7 @@ def test_measured_seated_sample_is_sitting_never_walkable():
     assert posture['state'] == 'SITTING' and not posture['walkable']
     assert posture['sitting_settled']
     assert not feedback.consume(hub) and not states[-1]['policy_running']
+    assert states[-1]['stop_requested'] is True  # 앉아 멈춘 몸은 정지 확인 (12/03 20:45)
     assert 'legs' in feedback.lock_evidence['feedback_failed'].split(',')
     assert not feedback.healthy()
 

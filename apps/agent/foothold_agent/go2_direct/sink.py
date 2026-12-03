@@ -282,6 +282,20 @@ class Go2Sink:
                 logging.getLogger(__name__).warning('GO2_QUIET %s', '조용히 끝' if active else '조용히 시작')
             return session.operator_stop or (active and not self._remote_active())
 
+    def stop_confirm_block(self):
+        """정지 확인을 미룰 까닭, 없으면 None (팀장 11/30 23:15 · 12/01 00:09 · 12/03 20:45).
+
+        자세 · 순정 상태값 (1001 · 1002 · 2006 · 2010) 은 보지 않는다: 앱 움직임 명령이 0 이고 몸이 멈췄으면
+        서 있든 엎드려 있든 확인이다. 리모컨 막대 · 키가 지금 쓰이는 중일 때만 미룬다 (리모컨은 늘 이긴다).
+        """
+        with self._lock:
+            if self.remote is not None and self.remote.snapshot(include_state=False)[0] is True:
+                return 'remote_active'
+            # 앱 걸음 속도 명령만 본다. 잠긴 채 허락된 자세 회복 (StandUp · BalanceStand) 은 지금처럼 확인을 막지 않는다.
+            if self._ramp_velocity != ZERO or self.pending != ZERO:
+                return 'app_motion'
+            return None
+
     def _special_busy(self):
         # Caller owns the memory lock. 특수 동작 (actions · posture · chain) 중이면 정지는 StopMove 로 끝낸다.
         return self._posture is not None or self.actions.busy or self.chain.active

@@ -51,6 +51,36 @@ def _result(r):
     return (r['request_id'], r['action'], r['status'], r['code']) if r else None
 
 
+def run_cues(session):
+    """임무 알림 말 (팀장 12/03 19:55 재개 · 다음 임무 · 복귀) 이 보는 칸. 실기 설치 길 (GatedSession.mission · ScenarioRun) 만.
+    run_status: 지금 실행의 상태 (QUEUED · PREPARING · MOVING · PAUSED · COMPLETED · FAILED · CANCELED, 없으면 None).
+    run_step: 지금 웨이포인트 번호. run_ending: 마지막 웨이포인트 뒤 끝 자리로 가는 중 · 화면 복귀 (ScenarioRun ending)."""
+    try:
+        c = session.mission.runs.current
+        return {'run_status': c['status'], 'run_step': c['step'], 'run_ending': bool(c.get('ending'))}
+    except Exception:  # 임무 길이 없거나 아직 실행이 없음: 모름
+        return {'run_status': None, 'run_step': None, 'run_ending': None}
+
+
+def scan_phase(session):
+    """스캔 알림 말 (팀장 12/03 19:55) 이 보는 지도 길 단계. 'wait': start 를 받고 Classic (2010) 확인을 기다림 (아직 말 없음).
+    'on': 지도 길이 start 를 받아 스캔 중 (Classic 확인 뒤). 'saving': 저장 요청을 받음 (후처리). 그 밖 None."""
+    try:
+        if getattr(session, 'scan_start', None) is not None:
+            return 'wait'
+        onboard = session.mapping.onboard
+        if onboard.scanning():
+            return 'on'
+        # 저장 요청을 받음: 서버 GLIM 후처리 길은 같은 저장 처리에서 SAVING 을 GLIM_SERVER_POST (UNKNOWN) 로 바꾸므로
+        # 상태 글자가 아니라 save_requested 로 본다 (Codex 12/03 20:27 반려 1). 취소 · 실패는 아님
+        if (onboard.core.status in ('SAVING', 'SAVED') or getattr(onboard, 'save_requested', None) is not None
+                and onboard.core.status not in ('CANCELLED', 'FAILED')):
+            return 'saving'
+    except Exception:
+        pass
+    return None
+
+
 def gait_cues(session):
     """걸음 모드 · 앱 동작 알림 말 (runner._gait_track · _act_track) 이 보는 칸. 실기 Go2 (DriveSession.posture_sink ·
     go2_direct.gait · actions) 만: 시뮬 · 데모 Session 에는 posture_sink 가 없어 모두 None (소리는 실기 스피커만, 팀장 12/03 04:23).
@@ -312,7 +342,7 @@ class SessionActor(Actor):
                 'operator_stop': bool(self.session.operator_stop),  # 이미 잠긴 채 들어온 사람 STOP (runner 알림 말)
                 # 상태 알림 말 (팀장 12/03 13:30 · runner.STATE_CUES): 앱 조종권 · 서버 연결 · 배터리
                 'lease': self.session.holder_type == 'USER', 'server': bool(getattr(self.session, 'connected', False)),
-                'battery': self.battery()}
+                'battery': self.battery(), **run_cues(self.session), 'scan': scan_phase(self.session)}
 
     def battery(self):
         """배터리 % (모르면 None). 상태 알려줘 와 같은 값."""

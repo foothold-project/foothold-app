@@ -72,7 +72,8 @@ def test_idle_low_posture_keeps_all_physical_stop_gates(kind):
     (0, .08, 0., 70.), (0, .08, 1., 0.),
     (1, .08, 0., 0.), (3, .08, 0., 0.), (7, .08, 0., 0.), (8, .08, 0., 0.),
 ])
-def test_idle_lying_boundary_stays_closed(mode, height, progress, tilt):
+def test_still_body_confirms_stop_in_any_posture(mode, height, progress, tilt):
+    # 12/03 20:45: 앱 움직임 0 · 몸 정지면 자세 · 상태값과 관계없이 정지 확인. 걷기 (walkable) 는 그대로 닫힘.
     _, sink, _, _, session, client, _, frame = rig(0)
     frame('stop', stop_ref=42)
     message = low(100)
@@ -81,8 +82,9 @@ def test_idle_lying_boundary_stays_closed(mode, height, progress, tilt):
     session.feedback.sportmodestate(sport(100, mode=mode, body_height=height, progress=progress))
     assert not session.feedback.consume(client)
     assert session.feedback.posture_snapshot()['state'] in ('UNKNOWN', 'TRANSITIONING')
-    assert session.core.st['stop_requested'] is False
-    assert session._state()['stop_ref'] == 0 and sink.latched
+    assert not session.feedback.posture_snapshot()['walkable']
+    assert session.core.st['stop_requested'] is True
+    assert session._state()['stop_ref'] == 42 and sink.latched
 
 
 @pytest.mark.parametrize('mode,height,state,walkable', [

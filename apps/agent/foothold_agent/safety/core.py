@@ -230,6 +230,12 @@ class Core:
         """지금까지의 입력을 버린다. 다음 비영은 이 뒤에 새로 받은 손 뗌(0) 다음에만."""
         self.intent = Z; self.intent_t = -1e9; self.need_neutral = True
 
+    def _resume_block(self):
+        # 실기 (physical): 걸을 수 없는 자세 (엎드림 · 리모컨 상태값 1002 · 2006) 도 정지가 확인되면 풀기를 막지 않는다
+        # (팀장 11/30 23:15 · 12/03 20:45 「조종 시작」 으로 풀기). 풀린 뒤 움직임은 sim_block 이 그대로 policy_running 을 본다.
+        block = self.sim_block()
+        return '' if self.physical and block == '정책 미실행' else block
+
     def sim_block(self):
         if self.sim_busy:
             return self.sim_busy
@@ -337,7 +343,7 @@ class Core:
         why = ('조종권 없음' if cid != self.controller else '잠금 아님' if not self.latch
                else '잠금 세대 다름 — 확인 뒤 새 STOP·잠금(다시 «조종 시작»)' if gen is not None and gen != self.stop_gen
                else '리셋 처리 중' if self.reset_pending else '재개 확인 대기 중' if self.resume_pending
-               else self.sim_block() or ('' if self.st['stop_requested'] else '시뮬 STOP 확인 전 — 잠시 뒤'))
+               else self._resume_block() or ('' if self.st['stop_requested'] else '시뮬 STOP 확인 전 — 잠시 뒤'))
         if why:
             diagnostic_reason = {
                 '조종권 없음': 'no_controller', '잠금 아님': 'not_latched',
@@ -415,7 +421,7 @@ class Core:
                 self.lock_log.emit('stop', {'시뮬 상태 미수신': 'sim_unseen', '시뮬 상태 끊김': 'sim_stale',
                     '시뮬 리셋 중': 'sim_resetting', '정책 미실행': 'policy_not_running'}.get(block, 'sim_busy'))
                 self.ev('warn', f'{block} → 명령 0 · 입력 버림')
-            if self.resume_pending:
+            if self.resume_pending and self._resume_block():   # 실기 「정책 미실행」 만이면 풀기 확인은 이어 간다
                 self.resume_pending = None; self.ev('warn', '재개 요청 취소 · 시뮬 상태 이상')
                 self._safety_log.emit('resume', 'sim_block_cancelled', _log_source(), stop_gen=self.stop_gen)
             self.sim_was_ok = False; self._void(); self.reason = block; return Z

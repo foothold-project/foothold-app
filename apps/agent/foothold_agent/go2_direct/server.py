@@ -52,6 +52,7 @@ class DriveSession(Session):
         self.posture_sink = None
         self.posture_gate = lambda: True
         self.run_result = None
+        self._stop_confirm_logged = None
         self.goal = None  # 찍은 목표점 (go2_direct.goal.RealGoal), run() 이 꽂는다
         self.goal_intent = False  # Core 의 지금 입력이 목표점 칸 것이면 참 (투영 · sink 검사가 상자 한도)
         # 기다리는 스캔 start: dict(frame, request_id, deadline, queued). Classic 이 신선한 표본으로 확인되면 지도 길로
@@ -410,10 +411,32 @@ class DriveSession(Session):
             result['control'] = 'LOWLEVEL' if start_active() else 'FACTORY'
             result['gait'] = self.posture_sink.gait.state()
             result['gait_result'] = self.posture_sink.gait_result
-        # A zero request is not a measured stop. Arbiter grants wait for DDS.
-        if not (self.core.st and self.core.st.get('stop_requested') is True
-                and self.feedback.sample() is not None):
+        # 정지 확인 (stop_requested: 앱 움직임 0 · 몸 정지 · 리모컨 손 안 씀, 자세 · 상태값 무관) 이 서면 서버 stop_ref 를
+        # 그대로 돌려준다 (12/03 20:36 「조종 시작」 STOP_CONFIRM_FAILED: 리모컨으로 세운 1002 · 2006 에서 확인이 늘 거짓).
+        # 확인 전에는 0 이고 까닭 (remote_active · body_moving · app_motion · awaiting_sample · no_sample) 을 stop_confirm 에.
+        # 확인 전에 돌려주면 서버 넘김 직후 오는 unlock 을 Core 가 「STOP 확인 전」 으로 거절한다 (loopback 시험).
+        confirm = dict(getattr(self.feedback, 'stop_confirm', None) or dict(confirmed=False, reason='no_sample', remote=False))
+        # 확인은 Core 가 받은 마지막 stop_requested (지금 잠금 세대) 와 신선한 표본. 지난 표본 · 새 STOP 전 계산은 아니다.
+        if confirm['confirmed'] and not (self.core.st and self.core.st.get('stop_requested') is True):
+            confirm.update(confirmed=False, reason='awaiting_sample')
+        if confirm['confirmed'] and self.feedback.sample() is None:
+            confirm.update(confirmed=False, reason='sample_old')
+        if self.posture_sink is not None:
+            confirm['remote'] = self.posture_sink.stop_confirm_block() == 'remote_active'
+        if confirm['remote']:
+            confirm.update(confirmed=False, reason='remote_active')
+        if not confirm['confirmed']:
             result['stop_ref'] = 0
+        confirm['server_stop_ref'] = self.stop_ref
+        confirm['stop_ref'] = result.get('stop_ref', 0)
+        result['stop_confirm'] = confirm
+        key = (confirm['confirmed'], confirm['reason'], confirm.get('posture'), confirm.get('motion_state'),
+               confirm['stop_ref'], confirm['server_stop_ref'])
+        if result.get('latched') and key != self._stop_confirm_logged:
+            logging.getLogger(__name__).warning('GO2_STOP_CONFIRM %s', ' '.join(
+                f'{name}={confirm.get(name)}' for name in
+                ('confirmed', 'reason', 'posture', 'motion_state', 'still', 'remote', 'vx', 'vy', 'wz', 'server_stop_ref', 'stop_ref')))
+        self._stop_confirm_logged = key if result.get('latched') else None
         return result
 
 

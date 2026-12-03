@@ -958,6 +958,40 @@ def test_server_glim_mode_needs_only_point_lio_and_never_touches_the_glim_unit(t
     rt.close();rt.io.shutdown(wait=True)
 
 
+def test_server_glim_save_reads_as_scan_saving_for_the_voice(tmp_path):
+    """Codex 12/03 20:27 반려 1: 서버 GLIM 후처리 길 (FH_MAPPING_ONBOARD_GLIM=false) 은 저장 처리에서 상태가 UNKNOWN
+    (GLIM_SERVER_POST) 이 된다. 음성 칸 scan 은 그래도 'on' → 'saving' 으로 바뀌어 「지도 스캔을 완료했습니다…」 를 한 번 낸다."""
+    from types import SimpleNamespace
+    from foothold_agent.voice.actor import scan_phase
+    rt=runtime(tmp_path,service_run=lambda action,name:3 if action=='is-active' else 0);rt.online=True
+    rt.env.update(FH_MAPPING_SERVICE_CONTROL_ENABLED='true',FH_MAPPING_ONBOARD_GLIM='false')
+    session=SimpleNamespace(scan_start=None,mapping=SimpleNamespace(onboard=rt))
+    try:
+        assert scan_phase(session) is None
+        start=command();rt.command(start);rt.step()
+        wait_for(lambda:rt.services.status=='STARTED')
+        rt.receive(FRONTEND,pose(stamp=2));rt.receive(CLOUD,cloud(stamp=2));rt.step()
+        assert rt.core.status=='RUNNING' and scan_phase(session)=='on'
+        rt.command(command('save',start));rt.step()
+        assert rt.core.error_code=='GLIM_SERVER_POST' and rt.core.status=='UNKNOWN'
+        assert scan_phase(session)=='saving'
+    finally:
+        rt.close();rt.io.shutdown(wait=True)
+
+
+def test_cancelled_scan_does_not_read_as_saving(tmp_path):
+    from types import SimpleNamespace
+    from foothold_agent.voice.actor import scan_phase
+    rt=runtime(tmp_path);rt.online=True
+    session=SimpleNamespace(scan_start=None,mapping=SimpleNamespace(onboard=rt))
+    try:
+        start=command();rt.command(start);rt.step()
+        rt.command(command('cancel',start));rt.step()
+        assert scan_phase(session) is None
+    finally:
+        rt.close();rt.io.shutdown(wait=True)
+
+
 def test_onboard_glim_stays_required_by_default(tmp_path):
     from foothold_agent.mapping.services import Services
     services=Services({'FH_MAPPING_SERVICE_CONTROL_ENABLED':'true'},lambda:True,run=lambda *a:0,fresh=lambda:True)

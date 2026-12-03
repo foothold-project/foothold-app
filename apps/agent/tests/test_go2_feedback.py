@@ -1,4 +1,5 @@
 """Sensor evidence is independent of SDK submission success."""
+import math
 from types import SimpleNamespace as NS
 import threading
 
@@ -120,13 +121,18 @@ def test_competing_identity_fault_is_permanent():
 
 @pytest.mark.parametrize('changes', [dict(mode=7), dict(error_code=1), dict(progress=1.),
                                     dict(body_height=.17), dict(velocity=(float('nan'), 0., 0.))])
-def test_unknown_or_unhealthy_feedback_never_confirms_stop(changes):
+def test_unknown_or_unhealthy_feedback_never_walks_but_still_body_confirms_stop(changes):
+    # 12/03 20:45: 정지 확인은 자세 · 상태값을 보지 않는다. 몸이 멈췄으면 확인, 걷기 (ready) 는 닫힘.
     _, sink, feedback, hub, states = fixture()
     feedback.lowstate(low())
     feedback.sportmodestate(sport(**changes))
-    feedback.consume(hub)
-    assert sink._confirmed_generation is None
-    assert not states or not states[-1]['stop_requested']
+    assert not feedback.consume(hub)
+    finite = all(math.isfinite(x) for x in changes.get('velocity', (0.,)))
+    assert (sink._confirmed_generation is not None) is finite
+    if finite:
+        assert states[-1]['stop_requested'] is True and states[-1]['policy_running'] is False
+    else:
+        assert not states or not states[-1]['stop_requested']
 
 
 def test_lowstate_motion_and_tilt_are_required_not_only_sport_zero():
