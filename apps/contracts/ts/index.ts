@@ -947,6 +947,8 @@ export interface JointLogFrame {
   base: JointLogBase;
   /** 걷기 모드 이름 (classic · sport · start · ame2 등, 열린 문자열). 모르면 null */
   gait: string | null;
+  /** 그때 관절 온도 °C, joint_names 순서 (재지 못한 관절은 null). 온도를 받지 못한 기록은 없음 */
+  temps?: (number | null)[] | null;
 }
 
 export interface JointLogReplay {
