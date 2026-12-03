@@ -69,9 +69,10 @@ describe('W26 실기 로봇 추가 = 승인 시안 #6', () => {
     await realCheck();
     const m = $('[data-u2="u2_connect"]')!;
     expect(m.querySelector('[data-wifi-ssid]')).not.toBeNull();
-    expect(m.textContent).not.toContain('자리');
+    const side = m.cloneNode(true) as HTMLElement; side.querySelector('[data-link-code]')?.remove();
+    expect(side.textContent).not.toContain('자리');   // 6 자리 칸 밖에는 「자리」 없음
     expect($('[data-u2-phone]')).toBeNull();
-    expect($$('[data-u2-code]')).toHaveLength(0);
+    expect($$('[data-u2-code]')).toHaveLength(6);   // 6 자리 칸은 늘(팀장 12/03 13:30)
     await pcWifi(flush);
     expect($$('[data-u2-code]')).toHaveLength(6);
   });
@@ -137,7 +138,8 @@ describe('W26 시뮬 로봇 만들기 = 승인 시안 #9', () => {
     await click(cards[1]);
     expect($('[data-sim-map="w-plant"]')!.getAttribute('aria-pressed')).toBe('true');
     await click($('[data-sim-env-chip="empty"]'));
-    expect($('[data-sim-map]')).toBeNull();   // 환경을 고르면 지도 카드는 접힘
+    expect($$('[data-sim-map]')).toHaveLength(1);   // 환경을 골라도 지도 칸 자리 그대로 · 그 환경 카드 하나(팀장 12/03 12:07 「레이아웃 그대로」)
+    expect($('[data-sim-env-map="empty"] [data-sim-empty-lidar]')).not.toBeNull();   // 빈 공간 = 라이다 빈 격자(팀장 12/03 13:30)
     await click($('[data-sim-site-chip]'));
     expect($$('[data-sim-map]')).toHaveLength(2);
   });

@@ -2,7 +2,7 @@
  *  s1 왼쪽 지도 카드 · 임무 줄 표지 / s2 지도 고르기(컬러 위에서 본 3D) / s3 렌트식 10 분 칸 / s5 시작 전 점검(오른쪽 칸 · 창 없음) / s6 하루 모의 실행.
  *  꼴은 기존 임무 탭(.u6) 칸 · 단추 · 칩을 그대로 쓴다(.pane · .fld · .rob · .mseg · .btns · .btnp · .g · .ck · .chk · .bk). */
 import { jobTitle, plainName } from './missionkinds';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { MapVersion, Scenario, ScenarioWaypoint, ScheduleSlot } from '../../../contracts/ts';
 import { inPolygon } from './zoneroute';
 import type { Mission } from '../../../contracts/ts';
@@ -14,6 +14,7 @@ import { factoryDemo } from './mapbase';
 import { factoryFrame } from './u4/simcam';
 import { Map3D, modelOf } from './map3d';
 import { Thumb } from './mapthumb';
+import { useRender } from './u7/renders';
 import { GAIT_TABLE, hm, hourOf, taskSeconds, two, type Gait, type Plan, type Route } from './missiontab';
 import { IC, Ic, RouteStage, Why } from './missionsu6';
 import { DupAsk, useRunGate } from './missionsu6pre';
@@ -84,7 +85,21 @@ export function MapCard({ place, v, missions, robots, open, onClick }: { place?:
 }
 
 /** 컬러 위에서 본 지도(새 임무 지도 카드와 같은 Map3D still top bright · 팀장 「3D Top 뷰 컬러」). 모형이 없거나 못 그리면 썸네일 */
+/** 지도 카드 그림: 지도 탭 컬러 탑뷰 렌더가 있는 판은 그 그림(팀장 12/07 5 번 「임무 추가 → 3D 모형을 불러오는 중… 에서 멈춤」:
+ *  카드마다 큰 3D 모형(지하 공동구 A 등)을 한꺼번에 읽다 끝나지 않음). 렌더 목록 확인 중(null)에는 3D 를 시작하지 않는다.
+ *  렌더가 없거나 그림이 깨지면 children(지금처럼 3D · 썸네일) */
+export function RenderFirst({ v, children, tag = 'card' }: { v?: MapVersion | null; children: ReactNode; tag?: string }) {
+  const [bad, setBad] = useState('');
+  const render = useRender(v?.id ?? undefined, 'top'), full = render ? render.replace('.top.mini.', '.top.') : render;
+  if (full && full !== bad) return <span className="u6-shot" data-shot-render={tag}><img src={full} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} onError={() => setBad(full)} /></span>;
+  if (v && render === null) return <span className="u6-shot" data-shot-wait />;
+  return <>{children}</>;
+}
+
 function Shot({ place, v, small }: { place?: Place; v?: MapVersion | null; small?: boolean }) {
+  return <RenderFirst v={v} tag={small ? 'small' : 'card'}><Shot3D place={place} v={v} small={small} /></RenderFirst>;
+}
+function Shot3D({ place, v, small }: { place?: Place; v?: MapVersion | null; small?: boolean }) {
   const [bad, setBad] = useState(false);
   const factory = !!place && (factoryDemo(place) || (!!v && factoryFrame(v)));
   if (v && modelOf(v) && !bad) return <span className="u6-shot" data-shot3d={small ? 'small' : 'card'}><Map3D key={v.id} v={v} still top bright robots={[]} factory={factory} missing={() => setBad(true)} /></span>;

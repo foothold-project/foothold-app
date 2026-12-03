@@ -838,7 +838,7 @@ describe('임무 탭(W2)', () => {
     it('모형 404: 그 판은 2D 로 돌아감 · 까닭 줄 없이 2D 경로 · 지점이 그대로', async () => {
       model3 = '404'; fake3.on = true;
       await mount('#/missions'); await settle();
-      expect(calls.filter((c) => c.path === '/map-versions/v1/model').length).toBe(1);
+      expect(calls.filter((c) => c.path === '/map-versions/v1/model').length).toBeGreaterThan(0);   // 카드(렌더 목록 확인 뒤 3D) · 임무 지도가 따로 읽을 수 있음
       expect($('[data-map3d]')).toBeNull(); expect($('[data-map3d-mission]')).toBeNull();
       expect($('[data-mission-map]')).toBeTruthy(); expect($$('[data-pt]').length).toBe(2);
       expect($('[aria-label="임무 지도"] [role="alert"]')).toBeNull();

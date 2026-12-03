@@ -6,6 +6,7 @@ import { AddModal } from './pairflow';
 import { ADD_FAIL, START_400 } from '../../pairing';
 import { FactoryImage, MapFrame, MapImage, topOf } from '../../mapframe';
 import { useSiteTop } from '../../proto/site-top';
+import { SITE_PX_H, SITE_PX_W } from '../../proto/site';
 import { useTheme } from '../../theme';
 import { floorName, floorsOf, toPixel, useFit, useTree } from '../mapbase';
 import { fromScreen } from '../mapedit';
@@ -13,6 +14,9 @@ import { siteBoard } from '../u1site3d';
 import { Pick } from '../u4/pick';
 import { KindIcon } from '../u4/kindicon';
 import { mapName, placeLabel } from '../u7/map-names';
+import { renderList, useRender } from '../u7/renders';
+import { LidarMap } from '../../lidarmap';
+import type { DriveFeed } from '../../drivemedia';
 
 type Catalogue = { catalog: SimCatalog; robots: SimRobotList };
 type Spawn = NonNullable<SimStartRequest['spawn_floor_id']>;
@@ -33,13 +37,28 @@ const ENV_MISSING = {
 };
 const LOADING_MAPS = '시뮬 지도를 받는 중…';
 const CHECK_ROBOTS = '시뮬 로봇이 만들어졌는지 확인하지 못했습니다. 로봇 목록을 확인하세요.';
+/** 상한에 걸림(팀장 12/07 「만들기를 눌러도 단추 색만 바뀜」 = 까닭 없이 꺼지던 단추): 까닭 한 줄 + 할 일 단추. 담당자 상한 = 사용자가 만든 시뮬만(데모 제외 · mai 12/07) */
+export const LIMIT_WHY: Record<string, string> = {
+  SIM_OWNER_LIMIT: '내가 만든 시뮬 로봇이 상한(4 대)에 닿아 더 만들 수 없습니다.',
+  SIM_ROBOT_LIMIT: '시뮬 서버 자리가 모두 차 지금은 더 만들 수 없습니다.',
+  SIM_NATIVE_SINGLE_ONLY: '시뮬 서버 자리가 모두 차 지금은 더 만들 수 없습니다.',
+};
+export const LIMIT_ACTION = '내 시뮬 로봇 정리';
+/** 빈 공간 미리 보기(근거 없음 · 제안 12/07): 로봇 탭 점 바닥 결 위 우리 Go2 그림. 출발점은 바닥 가운데 */
+/** 빈 공간 「지도」 칸(팀장 12/03 13:30): 지도 스캔 오른쪽 아래 라이다 칸의 빈 화면 그대로 = 점 없는 라이다 3D 격자(같은 LidarMap) */
+const NO_POINTS: DriveFeed = { state: 'off', why: '', at: 0, seq: 0, img: '', xyz: new Float32Array(0), n: 0, frame: '', truncated: false, ver: 0, range: null, pose: null };
+const GO2_ART = `${import.meta.env.BASE_URL ?? '/'}art/pair/go2_app.webp`;
+function EmptyFloor() {
+  return <div className="addf-empty" data-sim-empty-art aria-hidden="true"><i /><img src={GO2_ART} alt="" /></div>;
+}
 // 공개 MuJoCo 세계 054a309b:mobile/sim/assets/factory-site/map.json 의 spawn_xyyaw.
 const FACTORY_START = { x: 350, y: -260 };
 /** 시뮬 관리자는 한 번에 세계 하나만 돌림: 다른 세계 로봇이 떠 있으면 409 SIM_WORLD_BUSY(app-lx 21:01) */
 export const WORLD_BUSY = '다른 세계의 시뮬 로봇이 돌고 있어 지금은 띄울 수 없습니다.';
 /** 세계의 환경(계약 생성물에 env 칸이 오기 전이라 선택 칸으로 읽음 · 없으면 site) */
 export const worldEnv = (w: SimWorld): SimEnv | 'site' => { const e = (w as { env?: unknown }).env; return e === 'empty' || e === 'obstacles' ? e : 'site'; };
-export const envWorld = (env: SimEnv, worlds: SimWorld[]) => worlds.find((w) => worldEnv(w) === env);
+/** 그 환경의 세계. 같은 환경이 둘이면 지도 탭 렌더가 있는 우리 세계 먼저(장애물 = 장애물 경기장 · 팀장 12/03 12:07) */
+export const envWorld = (env: SimEnv, worlds: SimWorld[]) => { const all = worlds.filter((w) => worldEnv(w) === env); return all.find((w) => SIM_RENDER[w.id.split('/')[0]]) ?? all[0]; };
 export const NAME_MAX = 128;
 /** 이름을 비우면 붙는 이름(팀장 11/30 20:50 · 12/02 14:30 A2): 서버 auto_name(조직의 다음 K-번호). 칸의 흐린 글은 지금 보이는 이름으로 짐작한 다음 번호 */
 export const nextK = (names: string[]) => `K-${String(Math.max(0, ...names.map((n) => /^K-(\d+)$/.exec(n.trim())?.[1]).filter(Boolean).map(Number)) + 1).padStart(2, '0')}`;
@@ -61,8 +80,32 @@ function previewFloor(w?: SimWorld, from = w?.spawn_floor_ids?.[0]) {
   return floors.find((f) => f.ros_floor_id === floor) ?? (floors.length === 1 ? floors[0] : undefined);
 }
 
-function SimMapThumb({ id, load }: { id?: string; load: (id: string) => Promise<MapVersion> }) {
-  const [, light] = useTheme();
+/** SIM 세계 → 지도 탭 컬러 렌더(팀장 12/03 12:07 「장애물 = 우리 경기장 지도」). SIM 판 id 는 DB 마다 새로 나와(sync_worlds)
+ *  렌더 목록(id 열쇠)에 없다 → 세계 id 로 그 렌더 파일 이름을 잇는다. 경기장 SIM 판은 지도 탭 「경기장 전체」 판과 같은 사각(0.1 m · origin [0, -90]) */
+export const SIM_RENDER: Record<string, string> = { obstacle_arena: 'obstacle_arena__all' };
+/** 그 세계의 렌더 탑 그림(mini · 큰 그림) · undefined = 없음 · null = 목록 확인 중 */
+function useSimRender(worldId?: string): { mini: string; full: string } | null | undefined {
+  const stem = worldId ? SIM_RENDER[worldId.split('/')[0]] : undefined;
+  const [got, setGot] = useState<{ stem?: string; url?: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    void renderList().then((m) => { const f = stem ? Object.values(m).map((r) => r.top).find((t) => !!t && t.startsWith(`${stem}.top`)) : undefined;
+      if (live) setGot({ stem, url: f ? `${import.meta.env.BASE_URL ?? '/'}map-renders/${f}` : undefined }); });
+    return () => { live = false; };
+  }, [stem]);
+  if (!stem) return undefined;
+  if (!got || got.stem !== stem) return null;
+  return got.url ? { mini: got.url, full: got.url.replace('.top.mini.', '.top.') } : undefined;
+}
+/** 렌더 탑 그림(큰 공장 1층 틀 SITE_PX_W × SITE_PX_H) 속 판 자리: 판 사각을 가운데 두고 짧은 쪽을 꽉(owner-0124 renders README 「틀」).
+ *  판 px 좌표로 그림 전체가 놓일 상자를 돌려준다 */
+export const RENDER_W = SITE_PX_W, RENDER_H = SITE_PX_H;
+export function renderBox(v: Pick<MapVersion, 'width' | 'height'>) {
+  if (v.width / v.height <= RENDER_W / RENDER_H) { const w = RENDER_W * v.height / RENDER_H; return { x: (v.width - w) / 2, y: 0, width: w, height: v.height }; }
+  const h = RENDER_H * v.width / RENDER_W; return { x: 0, y: (v.height - h) / 2, width: v.width, height: h };
+}
+
+function SimMapThumb({ id, load, world }: { id?: string; load: (id: string) => Promise<MapVersion>; /** SIM 세계(렌더 잇기) */ world?: string }) {
   const [version, setVersion] = useState<MapVersion>();
   const [failed, setFailed] = useState('');
   useEffect(() => {
@@ -73,23 +116,26 @@ function SimMapThumb({ id, load }: { id?: string; load: (id: string) => Promise<
   }, [id, load]);
   const v = version?.id === id ? version : undefined;
   const factory = !!v && siteBoard(v);
-  const factoryTop = useSiteTop(light, factory, true);
-  const top = factory ? factoryTop : topOf(v)?.href;
+  // 카드 썸네일 = 지도 탭 컬러 렌더(팀장 12/02 「흑백 격자가 아니라 우리 지도 3D 탑뷰」 · 12/07 「지금 지도」) · 없으면 밝은 공장 탑뷰 · 시뮬 사진
+  const own = useRender(id, 'top'), sim = useSimRender(world), render = own === null || sim === null ? null : own ?? sim?.mini;
+  const factoryTop = useSiteTop(true, factory && render === undefined, true);
+  const top = render ?? (factory ? factoryTop : topOf(v)?.href);
   return <svg viewBox="0 0 100 62" aria-hidden="true">
     {top && top !== failed ? <image key={top} href={top} width={100} height={62} preserveAspectRatio="xMidYMid slice" onError={() => setFailed(top)} />
       : id && (!factory || factoryTop) && <MapImage id={id} width={100} height={62} preserveAspectRatio="xMidYMid slice" />}
   </svg>;
 }
 
-export function SimAdd({ close, done, cancel, names = [] }: {
+export function SimAdd({ close, done, cancel, names = [], tidy }: {
   close: () => void; done: (id: string) => void; cancel?: AbortSignal; /** 지금 보이는 로봇 이름(빈 이름 칸의 흐린 K-## 글) */ names?: string[];
+  /** 상한에 걸렸을 때 할 일: 내 시뮬 로봇으로 가기(창을 닫고 로봇 목록) */ tidy?: () => void;
 }) {
   const [name, setName] = useState('');
   const [data, setData] = useState<Catalogue | null>(null), [read, setRead] = useState(0);
   const [siteId, setSiteId] = useState(''), [spawn, setSpawn] = useState<Spawn | ''>('');
   const [busy, setBusy] = useState(false), [message, setMessage] = useState('');
   const [uncertain, setUncertain] = useState(false), [excluded, setExcluded] = useState<string[]>([]);
-  const [limited, setLimited] = useState(false);
+  const [limited, setLimited] = useState('');
   const [startPick, setStartPick] = useState(''), [xs, setXs] = useState(''), [ys, setYs] = useState('');
   const [env, setEnv] = useState<SimEnv | ''>('');
   const envWhy = useId(), makeWhy = useId(), mapLockedWhy = useId();
@@ -158,6 +204,10 @@ export function SimAdd({ close, done, cancel, names = [] }: {
   }, [vid, loadVersion]);
   const ver = board?.id === vid ? board.v : undefined, waypoints = ver?.features.waypoints ?? [];
   const factory = !!ver && siteBoard(ver), top = factory ? null : topOf(ver);
+  // 지금 지도(팀장 12/07 「예전 지도 → 컬러 탑뷰」): 지도 탭 컬러 렌더(같은 3200×2000 틀) · 없으면 밝은 공장 탑뷰. 테마와 상관없이 밝은 판(임무 지도 카드와 같은 규칙)
+  const ownTop = useRender(vid || undefined, 'top'), simTop = useSimRender(world?.id);
+  const renderTop = ownTop === null || simTop === null ? null : ownTop ?? simTop?.mini, renderFull = renderTop ? renderTop.replace('.top.mini.', '.top.') : renderTop;
+  const brightTop = useSiteTop(true, factory && renderFull === undefined);
   const imageReady = image?.id === vid && image.loaded;
   const imageFailed = image?.id === vid && !image.loaded;
   const fit = useFit(ver);
@@ -173,11 +223,12 @@ export function SimAdd({ close, done, cancel, names = [] }: {
     : data.robots.manager_error ? '시뮬 관리자에 연결하지 못했습니다.'
     : !worlds.length ? NO_MAPS
     : !world ? '시뮬 환경을 고르세요.' : '';
-  const reason = busy ? '' : uncertain ? CHECK_ROBOTS : blocked;
+  const limitWhy = limited ? LIMIT_WHY[limited] ?? LIMIT_WHY.SIM_ROBOT_LIMIT : '';
+  const reason = busy ? '' : uncertain ? CHECK_ROBOTS : blocked || limitWhy;
 
   const create = async (e: FormEvent) => {
     e.preventDefault();
-    if (working.current || reason || !world || limited || !canCreate) return;
+    if (working.current || reason || !world || !canCreate) return;
     const start = startOf(choice);
     if (typeof start === 'string') { setMessage(start); return; }
     working.current = true;
@@ -200,7 +251,7 @@ export function SimAdd({ close, done, cancel, names = [] }: {
       if (f.code === 'SIM_WORLD_BUSY') {
         setMessage(WORLD_BUSY);
       } else if (f.code === 'SIM_OWNER_LIMIT' || f.code === 'SIM_ROBOT_LIMIT' || f.code === 'SIM_NATIVE_SINGLE_ONLY') {
-        setLimited(true);
+        setLimited(f.code);
       } else if (!f.status || f.status >= 500) {
         setUncertain(true);
       } else {
@@ -230,11 +281,11 @@ export function SimAdd({ close, done, cancel, names = [] }: {
   return <form className="addf-form" noValidate onSubmit={(e) => void create(e)}><AddModal at="sim_start" title="시뮬 로봇 만들기" close={exit} back={exit} cls="addf-sim">
       <section className="addf-card addf-board" data-sim-board data-start-xy={choice.kind === 'xy' && ver ? '' : undefined}>
         <div className="addf-board-preview">
-          {ver && !imageFailed ? <div className="addf-board-canvas" style={{ aspectRatio: mapRatio, width: `min(100%, ${mapRatio * 100}cqh)` }}>
+          {env === 'empty' ? <EmptyFloor /> : ver && !imageFailed ? <div className="addf-board-canvas" style={{ aspectRatio: mapRatio, width: `min(100%, ${mapRatio * 100}cqh)` }}>
               <MapFrame key={`${vid}:${imageReady}`} ref={mapSvg} {...fit} edit still={!imageReady} noScale at={{ right: 20, top: 8, gap: 4 }} role="application" aria-label="시작 자리 찍기" className="addf-board-map"
                 onClick={(e) => { if (!mapSvg.current || locked || !imageReady) return; const [x, y] = fromScreen(mapSvg.current, ver, e.clientX, e.clientY); setStartPick('xy'); setXs(x.toFixed(2)); setYs(y.toFixed(2)); setMessage(''); }}>
                 <MapImage id={ver.id} width={ver.width} height={ver.height} onLoad={() => setImage({ id: vid, loaded: true })} onError={() => setImage({ id: vid, loaded: false })} />
-                {factory ? <FactoryImage v={ver} /> : top && <image href={top.href} x={top.x} y={top.y} width={top.width} height={top.height} preserveAspectRatio="none" style={{ pointerEvents: 'none' }} />}
+                {factory ? (renderFull !== null && <FactoryImage v={ver} href={renderFull ?? brightTop} />) : renderFull ? <image href={renderFull} {...renderBox(ver)} preserveAspectRatio="none" style={{ pointerEvents: 'none' }} data-sim-render /> : top && <image href={top.href} x={top.x} y={top.y} width={top.width} height={top.height} preserveAspectRatio="none" style={{ pointerEvents: 'none' }} />}
                 {waypoints.filter((w) => choice.kind !== 'waypoint' || w.id !== choice.id).map((w) => {
                   const [x, y] = toPixel(ver, w.x, w.y);
                   const left = x > ver.width * .75, label = w.name || w.id;
@@ -296,6 +347,11 @@ export function SimAdd({ close, done, cancel, names = [] }: {
               onClick={() => pickSite(site?.id ?? '')}>지도</button></div>
           {missing && <small id={envWhy} data-sim-env-why>{missing}</small>}
         </div>
+        {env && world && <div className="addf-field" data-sim-maps data-sim-env-map={env}><span className="addf-lab">지도</span>
+          {/* 환경을 골라도 지도 칸 자리 그대로(팀장 12/07 「레이아웃 변경 없음」): 그 환경 세계 카드 하나(고른 상태) */}
+          <div className="addf-maps" role="group" aria-label="지도"><button type="button" className="addf-map" aria-pressed disabled={locked} data-sim-map={world.id}>
+            {env === 'empty' ? <span className="addf-map-lidar" aria-hidden="true" data-sim-empty-lidar><LidarMap feed={NO_POINTS} empty="" small /></span> : <SimMapThumb id={floor?.map_version_id} load={loadVersion} world={world.id} />}
+            <span>{env === 'empty' ? ENVS[0].label : titleOf(world, floor)}</span></button></div></div>}
         {!env && (sites.length > 0 || lockedMaps.length > 0) && <div className="addf-field" data-sim-maps><span className="addf-lab">지도</span>
           <div className="addf-maps" role="group" aria-label="지도">{sites.map((w) => {
             const thumb = previewFloor(w)?.map_version_id;
@@ -314,10 +370,11 @@ export function SimAdd({ close, done, cancel, names = [] }: {
         <span className="addf-fill" />
         {message && !reason && !busy && <p className="addf-msg" role="alert">{message}</p>}
         {reason && <div className="addf-make-why" data-sim-make-why>
-          <small id={makeWhy} role={uncertain || (!data && message) ? 'alert' : 'status'} data-sim-map-why={reason === NO_MAPS ? '' : undefined}>{reason}</small>
+          <small id={makeWhy} role={uncertain || limitWhy || (!data && message) ? 'alert' : 'status'} data-sim-map-why={reason === NO_MAPS ? '' : undefined}>{reason}</small>
           {!data && message && <button type="button" className="addf-link" onClick={() => setRead((i) => i + 1)}>다시 불러오기</button>}
+          {limitWhy && reason === limitWhy && <button type="button" className="addf-link" data-sim-tidy onClick={() => (tidy ?? close)()}>{LIMIT_ACTION}</button>}
         </div>}
-        <button type="submit" className="addf-big" data-sim-make disabled={locked || !!reason || limited || !canCreate}
+        <button type="submit" className="addf-big" data-sim-make disabled={locked || !!reason || !canCreate}
           aria-busy={busy} aria-describedby={reason ? makeWhy : undefined}>{'만들기'}</button>
       </section>
   </AddModal></form>;

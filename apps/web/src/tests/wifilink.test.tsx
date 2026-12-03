@@ -54,7 +54,7 @@ describe('앱 열기 QR 초대(linkinvite.ts)', () => {
   afterEach(() => { clearLinkInvite(); history.replaceState(null, '', location.pathname); });
   it('#/link/<코드>.<키> 를 읽고 주소에서 바로 지운다 · 꼴이 다르면 무시', () => {
     const code = 'A'.repeat(24), key = newLinkKey();
-    expect(linkFromQr(code, key)).toBe(`foothold://link#${code}.${key}`);
+    expect(linkFromQr(code, key)).toBe(`https://app.foothold-project.dev/#/link/${code}.${key}`);  // 팀장 12/03 12:07: 폰 기본 카메라로 열리는 공개 주소
     history.replaceState(null, '', `#/link/${code}.${key}`);
     takeLinkInvite();
     expect(linkInvite()).toEqual({ code, key });
