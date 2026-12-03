@@ -293,7 +293,9 @@ class Go2Dds:
             self.hub.interrupt()
 
     def backlog_s(self):
-        return self.q.qsize() * CHUNK / RATE  # 조각 하나 ≈ 0.1 s 이하 (Opus 20 ms 를 풀면 320 표본)
+        # 줄의 조각은 Opus 한 묶음 (20 ms · 320 표본) 이라 CHUNK (0.1 s) 로 세면 5 배로 부풀었다 (12/03 Go2 X 「backlog_s=50.0」 = 줄 가득 500 개 = 10 s).
+        with self.q.mutex:
+            return sum(len(item) for item in self.q.queue if item) / 2 / RATE
 
     def flush(self):
         """쌓인 마이크 소리를 버린다 (Runner: 조종권 · 정지 세대가 바뀌면)."""
