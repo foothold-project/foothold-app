@@ -102,9 +102,9 @@ export function PhoneHome({ user, roleName, robots, robot, go, logout, cancel, l
     { id: 'settings', t: '설정', ic: P4I.gear, a: '계정 · 알림', b: '밝기', to: () => go('settings') },
   ];
   // 팀장 12/03 13:30 1번 「홈은 깔끔하게 · 왼쪽 우리 Go2 그림 하나 + 메뉴 단추 다섯만」: 바탕 그림 · 임무 카드 뺌. Go2 = 앱 로봇 탭 조명으로 렌더한 glb 그림(P4_ROBOT · 생성형 아님)
-  //  로봇이 없으면 같은 자리에 빈 충전대 그림(승인 빈 상태 그림 art/empty/robot) · 「로봇 등록」 하나(팀장 2번 · 처음 앱을 연 때)
+  //  로봇이 없으면 같은 자리에 빈 충전대 그림(승인 빈 상태 그림 art/empty/robot) · 「로봇 등록」 하나(팀장 2번 · 처음 앱을 연 때) · 바탕 = 승인 생성 그림(mai 14:08 2번)
   const empty = `${import.meta.env.BASE_URL}art/empty/robot_${light ? 'light' : 'dark'}.webp`;
-  return <section className={`p4 p4-home p5-home p5-plain${light ? ' L' : ' D'}`} aria-label="홈" data-p4="home">
+  return <section className={`p4 p4-home p5-home${robot && st ? ' p5-plain' : ' p5-norobot'}${light ? ' L' : ' D'}`} aria-label="홈" data-p4="home">
     <div className="p5-top" data-p4-head>
       <span className="p5-logo"><BrandLogo kind="primary" h={18} lit tone={light ? 'light' : 'dark'} /></span>
       <span className="p4-sp" />

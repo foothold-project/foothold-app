@@ -250,7 +250,7 @@ it('hands the phone registration off only after the robot joins and reads the QR
     expect(box.textContent).toContain('현장 Wi-Fi에 연결했습니다.');
     expect(ready).not.toHaveBeenCalled();
     await act(async () => vi.advanceTimersByTimeAsync(1000));
-    expect(ready).toHaveBeenCalledWith({ pairing_id: 'pair', robot_serial: 'B42-01', expires_at });
+    expect(ready).toHaveBeenCalledWith({ pairing_id: 'pair', robot_serial: 'B42-01', expires_at }, '현장망');   // 등록 끝 「현장」 칸에 쓸 망 이름(mai 14:08 3번)
   });
 });
 

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { create } from 'qrcode';
 import { api, type ApiFail, type PairingOffered, type PairingOfferStatus, type PairingWifiReason } from '../../api';
 import './wifi.css';
-import { ConnectArt } from '../phone-offer';
+import { ConnectArt, QrPane, ShowPane } from '../phone-offer';
 
 export const FAIL: Record<PairingWifiReason, string> = {
   NETWORK_NOT_FOUND: '망을 찾지 못했습니다. 로봇을 공유기 가까이 옮겨 다시 시도하세요.',
@@ -58,12 +58,14 @@ type Props = {
   phone?: boolean;
   skip?: () => void;
   finish?: () => void;
-  linked?: (status: PairingOfferStatus, signal: AbortSignal) => void | Promise<void>;
+  linked?: (status: PairingOfferStatus, signal: AbortSignal, ssid: string) => void | Promise<void>;
   /** 폰 4 판 등록 화면 「순서」 줄이 지금 단계를 알도록(form · issuing · waiting …) */
   onPhase?: (phase: View['phase']) => void;
+  /** 폰 5 판 두 판(mai 14:08 1번 · 승인 모바일 판 show): QR 을 기다리는 동안 6 자리 칸(로봇이 말해 주는 코드)도 같은 화면에 */
+  claim?: (code: string) => Promise<string>;
 };
 
-export function WifiStep({ cancel, robotId, phone, skip, finish, linked, onPhase }: Props) {
+export function WifiStep({ cancel, robotId, phone, skip, finish, linked, onPhase, claim }: Props) {
   const [view, setView] = useState<View>({ phase: 'form' });
   const phaseOut = useRef(onPhase);
   phaseOut.current = onPhase;
@@ -147,7 +149,7 @@ export function WifiStep({ cancel, robotId, phone, skip, finish, linked, onPhase
           const read = state.state === 'READ' && !!state.pairing_id && !!state.robot_serial;
           if (!robotId && (read || (state.state === 'PAIRED' && state.robot_id)) && onLinked.current) {
             setView({ phase: 'joined', ssid, expires: deadline, art: null });
-            try { await onLinked.current(state, signal); }
+            try { await onLinked.current(state, signal, ssid); }
             catch { if (!signal.aborted) fail(UNKNOWN); }
             return;
           }
@@ -185,6 +187,11 @@ export function WifiStep({ cancel, robotId, phone, skip, finish, linked, onPhase
     setView({ phase: 'form' });
   };
   const art = view.phase === 'waiting' && remaining ? view.art : null;
+  // 폰 5 판(claim 을 받은 폰 등록): QR 을 기다리는 동안 = 승인 모바일 판 show 두 판(코드 없는 등록 QR 과 같은 QrPane · ShowPane · 같은 6 자리)
+  if (phone && claim && art && view.phase === 'waiting') return <>
+    <QrPane art={art} label="로봇 연결 QR" left={`${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')} 남음 · 한 번만 씀 · QR에 현장 Wi-Fi를 담았습니다`} />
+    <ShowPane ssid={view.ssid} live status="인식 기다리는 중" detail="읽히면 다음으로" claim={claim} />
+  </>;
   return <>
     {(!robotId || art) && <section className="addf-card addf-qr wifi-qr">
       {art ? <>
