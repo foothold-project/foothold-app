@@ -155,10 +155,10 @@ type Blk = { o: THREE.Object3D; pos: Float32Array; col: Float32Array; k: number;
 /** ratio = 그리는 픽셀 비율 상한(기본 2 — 그대로). 실기 직결 조종은 1: 큰 화면 교환 때 다시 그리는 비용이 조종 명령 주기를 막지 않게(RV-455 1).
  *  legend = 칸 안 색 범례(작은 칸이 아니면 기본으로). views = 시점 단추 셋(따라 · 위 · 3D, U1-08). 「보기」 줄이 따로 있는 LidarMap · 저장 지도는 끄고 옛 «로봇 뒤에서 보기» 하나 */
 /** compact = 로봇 탭 작은 칸: 점을 가리는 «센서 잔상» 단추 · «자세 정보 없음» · 높이 범례를 빼고 점만(조정 23:39). 끌기 · 상한 등 나머지는 small 과 따로 */
-export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like, legend = !small && !compact, look = 'points', go2 = null, views = true, real = false, rear = true, wide = false, goal }: { feed: DriveFeed; small: boolean; onFail: () => void; ratio?: number; compact?: boolean; legend?: boolean; look?: Look; go2?: Go2Pose; views?: boolean; /** 실기 = 자세 떨림 거르기(steady · W71) */ real?: boolean; /** 「뒤 2 m」(RearBack) 되돌림 단추. 로봇 탭은 false(시점 = 앞 / 뒤 한 단추 · APPROVED-SIAN 15 · W180) */ rear?: boolean; /** 넓게 보기(WIDE_* · A3) */ wide?: boolean; /** 작은 칸 크기 — 이 칸을 그 칸과 같은 그림으로(likeView) */ like?: readonly [number, number]; /** 우클릭(PC) · 길게 누름(폰) 목표점: 로봇 기준 앞 · 왼쪽 m(floorPick · 바닥 밖 null). 로봇 탭 큰 3D 칸과 같은 goalview bindGoalPress */ goal?: (p: { fwd: number; left: number } | null) => void }) {
+export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like, legend = !small && !compact, look = 'points', go2 = null, views = true, real = false, rear = true, wide = false, goal, front = false }: { feed: DriveFeed; small: boolean; onFail: () => void; ratio?: number; compact?: boolean; legend?: boolean; look?: Look; go2?: Go2Pose; views?: boolean; /** 실기 = 자세 떨림 거르기(steady · W71) */ real?: boolean; /** 「뒤 2 m」(RearBack) 되돌림 단추. 로봇 탭은 false(시점 = 앞 / 뒤 한 단추 · APPROVED-SIAN 15 · W180) */ rear?: boolean; /** 넓게 보기(WIDE_* · A3) */ wide?: boolean; /** 작은 칸 크기 — 이 칸을 그 칸과 같은 그림으로(likeView) */ like?: readonly [number, number]; /** 우클릭(PC) · 길게 누름(폰) 목표점: 로봇 기준 앞 · 왼쪽 m(floorPick · 바닥 밖 null). 로봇 탭 큰 3D 칸과 같은 goalview bindGoalPress */ goal?: (p: { fwd: number; left: number } | null) => void; /** 앞 보기(로봇 앞 2 m 에서 로봇을 봄) · 바뀌면 컷 없이 날아가며 손댄 몫(끌기 · 휠)을 풂. 로봇 탭 가운데 3D(RearCam)의 앞 / 뒤 한 단추와 같은 규칙 */ front?: boolean }) {
   const host = useRef<HTMLDivElement>(null), cur = useRef(feed), joints = useRef(go2), [mode, setMode] = useState<Mode>('chase'), again = useRef(() => {}), aim = useRef((_: 'top' | 'free') => {}), [narrow, setNarrow] = useState(false), first = useRef(look), relook = useRef((_: Look) => {}), stance = useRef(() => {}), home = useRef(() => {}), [moved, setMoved] = useState(false), realR = useRef(real);
   realR.current = real;
-  const goalR = useRef(goal);
+  const goalR = useRef(goal), frontR = useRef(front), flip = useRef((_: boolean) => {});
   goalR.current = goal;
   const [sensorTrail, setSensorTrail] = useState<string | null>(null);
   const sensorTrailRef = useRef(sensorTrail);
@@ -307,7 +307,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
     cloud.add(boxes); scene.add(grid, bot);
     const level = () => { cloud.quaternion.copy(cloudTilt(cur.current, v.go2)); el.dataset.l3Tilt = cloud.quaternion.angleTo(new THREE.Quaternion()).toFixed(2); };
     const at = new THREE.Vector3();   // 보는 곳
-    const v = { go2: joints.current, raw: joints.current, r: robotOf(cur.current), ver: -1, w: 0, h: 0, mode: 'chase' as Mode, dirty: true, user: ORBIT0 as Orbit3, back: false, raf: 0, t: 0, fixed: null as null | { cam: THREE.Vector3; look: THREE.Vector3 } };
+    const v = { go2: joints.current, raw: joints.current, r: robotOf(cur.current), ver: -1, w: 0, h: 0, mode: 'chase' as Mode, dirty: true, user: ORBIT0 as Orbit3, front: frontR.current, back: false, raf: 0, t: 0, fixed: null as null | { cam: THREE.Vector3; look: THREE.Vector3 } };
     // 실기 자세 거르기(W71 steady): 자리 · 방향(판 pose) · 기울기 · 관절(go2)을 한 번에 · 판(2 Hz)과 관절(약 10 Hz)이 올 때마다 한 걸음. 실기가 아니면 받은 그대로
     const sp = steadyPose(); let spT = 0;
     const calm = () => {
@@ -364,7 +364,8 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
       const r = v.r ?? { x: 0, y: 0, z: 0, yaw: 0 }, c = Math.cos(r.yaw), s = Math.sin(r.yaw);
       if (v.mode === 'top') return { look: new THREE.Vector3(r.x, r.y, r.z), cam: new THREE.Vector3(r.x - c * 0.01, r.y - s * 0.01, r.z + TOP_H) };
       if (v.mode === 'free') return v.fixed = { look: new THREE.Vector3(r.x, r.y, r.z), cam: new THREE.Vector3(r.x - (c - s) * ISO * 0.7, r.y - (s + c) * ISO * 0.7, r.z + ISO) };
-      return { look: new THREE.Vector3(r.x + c * AHEAD, r.y + s * AHEAD, r.z), cam: new THREE.Vector3(r.x - c * BACK, r.y - s * BACK, r.z + UP) };   // 큰 칸 · 작은 칸 같은 뒤 2 m(팀장 14:34 5)
+      const k = v.front ? -1 : 1;   // 앞 보기 = 같은 거리 · 높이를 로봇 앞쪽으로 뒤집음
+      return { look: new THREE.Vector3(r.x + k * c * AHEAD, r.y + k * s * AHEAD, r.z), cam: new THREE.Vector3(r.x - k * c * BACK, r.y - k * s * BACK, r.z + UP) };   // 큰 칸 · 작은 칸 같은 뒤 2 m(팀장 14:34 5)
     };
     /** 카메라 = 기본 시점 + 손댄 몫(orbit3 orbitCam · 자세가 바뀌어도 몫은 그대로) */
     const place = () => {
@@ -383,6 +384,13 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
     const turn = (u: Partial<Orbit3>) => { v.back = false; v.user = { ...v.user, ...u }; setMoved(true); place(); draw(); };
     const hand = small ? null : dragOrbit(canvas, () => v.user, turn);
     const unpick = small || !goalR.current ? null : bindGoalPress(canvas, (x, y, w, h) => goalR.current?.(w && h ? floorPick(cam, x / w, y / h, grid.position.z, v.r ?? { x: 0, y: 0, z: 0, yaw: 0 }) : null));   // 끌기 · 휠 = dragOrbit, 우클릭 = 목표(로봇 탭 큰 3D 칸 RearCam 과 같은 두 줄)
+    // 앞 / 뒤 바꾸기: 기본 시점이 로봇 둘레로 반 바퀴 돎 → 지금 그림에서 시작해(손댄 몫 + 반 바퀴) 새 기본 시점으로 날아감(컷 없음 · 끌기 · 휠 몫도 풂)
+    flip.current = (f) => {
+      if (v.front === f) return;
+      v.front = f; el.dataset.l3Front = String(f); v.user = { ...v.user, az: v.user.az + Math.PI }; hand?.clear(); setMoved(false);
+      v.back = true; v.t = 0; if (!v.raf) v.raf = requestAnimationFrame(glide);
+    };
+    el.dataset.l3Front = String(v.front);
     home.current = () => {
       hand?.clear(); setMoved(false);
       if (v.user === ORBIT0) return;
@@ -453,6 +461,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
   }
   useEffect(() => { first.current = look; relook.current(look); }, [look]);
   useEffect(() => stance.current(), [go2]);
+  useEffect(() => { frontR.current = front; flip.current(front); }, [front]);
   return <div ref={host} style={{ position: 'absolute', inset: 0 }} data-lidar3d={feed.n} data-l3-view={mode} data-l3-look={look} data-l3-moved={moved || undefined}>
     {rawStream && !compact && <div style={{ position: 'absolute', top: 8, right: 8, textAlign: 'right' }}>
       <button type="button" className="btn" data-l3-sensor-trail aria-pressed={sensorTrail === rawStream}

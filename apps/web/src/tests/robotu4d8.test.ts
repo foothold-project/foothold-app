@@ -19,7 +19,7 @@ describe('D8 보기 표지', () => {
     expect(u4src).not.toContain('aria-label="시뮬 시점"');
     expect(px(rule('.u4 .views .small .simtag'), 'top')).toBe(7);
     expect(px(rule('.u4 .mapv[data-u4-big] .simtag'), 'top')).toBe(16);
-    expect(rule('.u4 .views .small:has(.simtag) .cl')).toMatch(/display:none/);   // 같은 말 두 번 없음
+    expect(rule('.u4 .views .small:has(.simtag:not(.vbtn)) .cl')).toMatch(/display:none/);   // 같은 말 두 번 없음 · 라이다 작은 칸 앞 / 뒤 단추(vbtn)는 이름표를 남김(12/03 19:13)
     expect(px(rule('.u4 .views .small .cl'), 'top')).toBe(7);
   });
 });

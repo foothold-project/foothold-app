@@ -656,6 +656,29 @@ describe('라이다 칸 기본 시점 · 3D 조작 = 다른 3D 칸(팀장 12/03 
     expect(a[0] + c[0]).toBeCloseTo(1 - 2, 5); expect(a[1] + c[1]).toBeCloseTo(2, 5); expect(a[2] + c[2]).toBeCloseTo(1.6, 5);
     expect(big).toEqual(small); expect(wide).toEqual(small);   // 칸을 바꿔도 시점이 튀지 않음
   });
+  it('로봇이 원점에서 멀리(20 m · −7 m · 걷는 구간) 있어도 기본 카메라는 그 로봇 뒤 2 m 를 따라감(원점 고정 아님) · 큰 칸 = 작은 칸', () => {
+    const far = { ...feed(3, 9), pose: { x: 20, y: -7, z: 0.3, yaw: Math.PI / 2 } } as DriveFeed;
+    const one = (o: object) => { act(() => { root!.render(<LidarMap feed={far} empty="" bare rear={false} real={false} {...o} />); }); act(() => { vi.advanceTimersByTime(5); }); run(50); return [nums('l3Cam'), nums('l3At')]; };
+    const [c, a] = one({ compact: true });
+    expect(a[0]).toBeCloseTo(20, 5); expect(a[1]).toBeCloseTo(-7 + 1.5, 5);   // 북쪽 보는 로봇 앞 1.5 m
+    expect(a[0] + c[0]).toBeCloseTo(20, 5); expect(a[1] + c[1]).toBeCloseTo(-7 - 2, 5); expect(a[2] + c[2]).toBeCloseTo(0.3 + 1.6, 5);
+    expect(one({ like: [248, 150] })).toEqual([c, a]);
+  });
+  it('앞 / 뒤 단추(front): 로봇 앞 2 m 로 컷 없이 날아가고 끌기 · 휠 몫을 풂 · 다시 누르면 뒤 2 m 처음 그대로', () => {
+    const put = (front: boolean) => { act(() => { root!.render(<LidarMap feed={at(1, 1)} empty="" bare rear={false} like={[248, 150]} front={front} />); }); act(() => { vi.advanceTimersByTime(5); }); };
+    put(false); run(50);
+    const rearCam = nums('l3Cam'), rearAt = nums('l3At');
+    const wheel = new WheelEvent('wheel', { deltaY: 3000, bubbles: true, cancelable: true }); act(() => { $('canvas')!.dispatchEvent(wheel); });
+    expect(Math.hypot(...nums('l3Cam'))).toBeGreaterThan(Math.hypot(...rearCam) * 2);   // 휠로 멀어짐
+    put(true); run(1);
+    const mid = nums('l3Cam'); run(300);
+    const a = nums('l3At'), c = nums('l3Cam');
+    expect(a[0]).toBeCloseTo(1 - 1.5, 5); expect(a[0] + c[0]).toBeCloseTo(1 + 2, 5); expect(c[2]).toBeCloseTo(1.6, 5);   // 앞 2 m · 위 1.6 m · 로봇 뒤쪽 1.5 m 를 봄
+    expect(mid).not.toEqual(c);   // 한 틀 만에 가지 않음
+    expect($('[data-lidar3d]')!.dataset.l3Front).toBe('true'); expect($('[data-lidar3d]')!.dataset.l3Moved).toBeUndefined();
+    put(false); run(300);
+    expect(nums('l3Cam').map((x) => +x.toFixed(3))).toEqual(rearCam); expect(nums('l3At')).toEqual(rearAt);
+  });
   it('floorPick: 기본 시점 가운데 아래 = 로봇 앞 바닥 · 오른쪽 = 오른쪽(left < 0) · 하늘 = null', () => {
     const cam = new THREE.PerspectiveCamera(55, 248 / 150, 0.05, 400), r = { x: 1, y: 2, z: 0, yaw: 0 };
     cam.up.set(0, 0, 1); cam.position.set(-1, 2, 1.6); cam.lookAt(2.5, 2, 0); cam.updateProjectionMatrix();
