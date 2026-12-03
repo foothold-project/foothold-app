@@ -3943,6 +3943,22 @@ export interface RobotVersion {
   seen_at: string | null;
 }
 
+export interface RunChecks {
+  path_samples: number;
+  peers_checked: number;
+  overlap_m: number;
+  contact_m: number;
+  closest_m: number | null;
+  closest_robot: string | null;
+  closest_at: string | null;
+  overlaps: number;
+  contacts: number;
+  wall_hits: number | null;
+  dup_inspect_min: number;
+  dup_last_ended_at: string | null;
+  falls: number;
+}
+
 export interface RunCommandResult {
   request_id: string;
   op: "start" | "pause" | "resume" | "abort" | "return";
@@ -3983,6 +3999,7 @@ export interface RunGoal {
 }
 
 export interface RunHistory {
+  checks?: RunChecks;
   id: string;
   scenario_version_id: string | null;
   floor_id: string | null;

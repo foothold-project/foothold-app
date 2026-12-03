@@ -158,7 +158,7 @@ it('지난 모의 실행 보고서에 두 날짜의 혼잡 시간과 기록된 �
   const crossing = el('[data-chk="겹침"] a');
   expect(crossing?.textContent).toBe(conflict.message);
   expect(crossing?.getAttribute('href')).toBe('#/history?event_id=crossing');
-  expect(el('[data-chk="충돌"]')?.textContent).toContain('서버에 값 없음');
+  expect(el('[data-chk="충돌"]')?.textContent).toContain('이 서버 판은 점검 값을 계산하지 않습니다');   // checks 없는 옛 서버 · 팀장 12/03 빈 값 글 금지
 });
 
 it('데모 K-03 요약의 0%는 옛 주의 코드나 코드 누락에도 관제 경고로 표시한다', () => {

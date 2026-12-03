@@ -398,7 +398,8 @@ describe('임무 탭(W2)', () => {
     keptMission.rehearse = { floor: 'f1', version: 'v1' };   // B4: 한 임무 모의 실행은 지도 탭 「이 지도로 모의 실행」 길(일정 칸 모의 실행 단추는 하루 모의 실행)
     await mount('#/missions'); await flush();
     expect($('[data-chk="혼잡"] .v')!.textContent).toBe('겹침 · 점심 08:00~08:45');
-    expect($('[data-chk="중복"] .v')!.textContent).toBe('서버에 값 없음');   // 점검 기록 판정은 서버 몫(아직 없음)
+    expect($('[data-chk="중복"] .v')!.textContent).toBe('같은 곳 4 시간 안 · 시작할 때 서버가 봄');   // 끝나기 전: 서버가 시작 때 보는 기준(팀장 12/03 18:28 빈 값 글 금지)
+    expect($('[data-chk="겹침"] .v')!.textContent).toBe('실행이 끝나면 계산');
     const basis = $('[data-rehearse-basis]')!.textContent!;
     expect(basis).toContain('4 시간 안에 다시 점검하면 겹침');
     expect(basis).toContain('오늘 1 번 · 점심 08:00~08:45');
@@ -472,7 +473,7 @@ describe('임무 탭(W2)', () => {
     expect(row('r2').disabled).toBe(true); expect(row('r2').textContent).toContain('가스 점검'); expect(row('r2').textContent).toContain('14:30까지');
     await click($('[aria-label="로봇 다음 쪽"]'));
     expect($$('[data-robot]').map((b) => b.dataset.robot)).toEqual(['r3', 'r4']);
-    expect(row('r3').disabled).toBe(true); expect(row('r3').textContent).toContain('연결 전');   // 한 번도 연결된 적 없는 로봇(관제 칩과 같은 robotStatus)
+    expect(row('r3').disabled).toBe(false); expect(row('r3').textContent).toContain('연결 전');   // 연결 전도 일정엔 고름(팀장 15:54 「어떤 로봇이든 끝까지」 · 시작 때 끊겨 있으면 서버 MISSED) · 한 번도 연결된 적 없는 로봇(관제 칩과 같은 robotStatus)
     expect(row('r4').disabled).toBe(false); expect(row('r4').textContent).toContain('충전 중');
     // 시각을 바꾸면 그 시각으로 다시 묻는다
     await setTime('end', '23:50'); await setTime('start', '09:30');
@@ -685,6 +686,7 @@ describe('임무 탭(W2)', () => {
 
   it('u6_7 (mai 11/30 18:00 결정 1): 모의 실행을 끝내고 나가도 시뮬 로봇을 세우지 않음 · 「그 자리에 세웠습니다」 띠 없음 · 조종권만 반납(hidden 안 보냄)', async () => {
     keptMission.rehearse = { floor: 'f1', version: 'v1' };
+    keptMission.robot = 'r2';   // 시뮬 로봇을 고른 경우(실기 · 데모를 고르면 그 자리에 예행 로봇 · 조정 12/03 19:41)
     await mount('#/missions'); await flush();
     const w = FakeWS.last;
     act(() => { w.open(); w.recv(lease('r2', { id: 'u-kim', name: '김OO' }, 'L9')); w.recv(state('r2', { latched: false, run: { run_id: 'run-x', status: 'COMPLETED', progress: { done: 2, total: 2 } } as never })); });
@@ -694,6 +696,7 @@ describe('임무 탭(W2)', () => {
     expect(w.of('lease.release').map((m) => m.robot)).toEqual(['r2']);
     expect(rt.left()).toEqual([]);
     expect(document.querySelector('[data-hidden-stop]')).toBeNull();
+    keptMission.robot = '';
   });
   /** 로봇 탭 go('missions') 뒤 오는 hashchange = App 이 임무 탭을 한 번 더 그림(mapN · GATE 3d2468c3 에서 넘긴 로봇이 빠진 까닭) */
   const hashAgain = (h: string) => act(() => { location.hash = h; window.dispatchEvent(new HashChangeEvent('hashchange')); });

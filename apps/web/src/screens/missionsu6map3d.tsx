@@ -295,7 +295,7 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
         // 로봇 탭 3D(robotu4 mount pin: true)의 위 핀 조명 값 그대로 · 몸에 붙음
         const pin = new THREE.SpotLight(0xf4f7ff, 6.0, 0, 0.24, 0.65, 0); pin.position.set(0.25, 2.3, 1.0); pin.target.position.set(0, 0.2, 0); botIn.add(pin, pin.target);
         let body: Body | null = null, walkRec: Walk | null = null, want: Bot | null = camNow.current?.bot ?? null, shown: Bot | null = null, botT = 0;
-        const eye = { x: 0, y: 0, yaw: 0, pitch: BOT_CAM.pitch, h: BOT_CAM.eyeMin }, peek = { yaw: 0 };   // peek = 시뮬 보기 로봇 시야에서 끌어 돌린 만큼(몸 방향 기준)
+        const eye = { x: 0, y: 0, yaw: 0, pitch: BOT_CAM.pitch, h: BOT_CAM.eyeMin }, peek = { yaw: 0 }, orbit = { yaw: 0 };   // orbit = 시뮬 보기 뒤 2m 에서 끌어 로봇 둘레로 돌린 만큼   // peek = 시뮬 보기 로봇 시야에서 끌어 돌린 만큼(몸 방향 기준)
         const driving = () => !!camNow.current?.drive;
         // 벽 당김(관제 타일 camPull 과 같은 규칙): 로봇 머리 → 뒤 2m 자리 사이에 보이는 면이 있으면 그 면 15 cm 앞(로봇에서 0.6 m 아래로는 안 당김). 같은 자리면 지난 값
         const pullRay = new THREE.Raycaster(); let pullKey = '', pullShot: SiteShot | null = null;
@@ -364,7 +364,7 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
             if (trip.done) { trip = null; ctl.enabled = !free(); if (!free()) ctl.update(); }
             moving = true;
           } else if (mode === 'rear' && shown) {
-            const sh = rearAt(shown, shown.yaw); cam.position.copy(posOfZ(sh)); ctl.target.copy(sh.tgt); cam.lookAt(sh.tgt);
+            const sh = rearAt(shown, shown.yaw + (driving() ? orbit.yaw : 0)); cam.position.copy(posOfZ(sh)); ctl.target.copy(sh.tgt); cam.lookAt(sh.tgt);
           } else if (mode === 'eye' && driving() && shown) {
             // 시뮬 보기: 눈 = 로봇 몸 앞(실시간 자리 · 방향) + 끌어 돌린 만큼
             eye.x = shown.x + Math.cos(shown.yaw) * BOT_CAM.eyeFwd; eye.y = shown.y + Math.sin(shown.yaw) * BOT_CAM.eyeFwd; eye.yaw = shown.yaw + peek.yaw;
@@ -406,7 +406,8 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
           if (!drag || drag.id !== e.pointerId) return;
           if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4) drag.moved = true;
           // 로봇 시야: 끌어서 돌려 보기(v3j · 옆 = 돌기 · 위아래 = 숙이기 · ±1.35 rad)
-          if (mode === 'eye' && !trip && driving()) { peek.yaw -= (e.clientX - drag.lx) * BOT_CAM.drag; eye.pitch = Math.min(BOT_CAM.pitchMax, Math.max(-BOT_CAM.pitchMax, eye.pitch - (e.clientY - drag.ly) * BOT_CAM.drag)); kick(); }
+          if (mode === 'rear' && !trip && driving()) { orbit.yaw -= (e.clientX - drag.lx) * BOT_CAM.drag * 1.5; kick(); }   // 시뮬 보기 뒤 2m: 왼쪽 끌기 = 로봇 둘레로 시점 돌리기(로봇 탭 3D 와 같음 · 놓으면 그 자리)
+          else if (mode === 'eye' && !trip && driving()) { peek.yaw -= (e.clientX - drag.lx) * BOT_CAM.drag; eye.pitch = Math.min(BOT_CAM.pitchMax, Math.max(-BOT_CAM.pitchMax, eye.pitch - (e.clientY - drag.ly) * BOT_CAM.drag)); kick(); }
           else if (mode === 'eye' && !trip) { eye.yaw -= (e.clientX - drag.lx) * BOT_CAM.drag; eye.pitch = Math.min(BOT_CAM.pitchMax, Math.max(-BOT_CAM.pitchMax, eye.pitch - (e.clientY - drag.ly) * BOT_CAM.drag)); kick(); }
           drag.lx = e.clientX; drag.ly = e.clientY;
         };
@@ -430,7 +431,7 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
           const b = c3.bot ? want ?? c3.bot : null;
           if (b && c3.view === 'rear') return rearAt(b, b.yaw);   // v3j: 늘 몸 뒤 2 m 에서 로봇 앞을 봄(경로 전체는 「경로」 시점 · mai 05:13)
           if (b && c3.view === 'eye') {
-            eye.x = b.x + Math.cos(b.yaw) * BOT_CAM.eyeFwd; eye.y = b.y + Math.sin(b.yaw) * BOT_CAM.eyeFwd; eye.yaw = b.yaw; eye.pitch = BOT_CAM.pitch; peek.yaw = 0;
+            eye.x = b.x + Math.cos(b.yaw) * BOT_CAM.eyeFwd; eye.y = b.y + Math.sin(b.yaw) * BOT_CAM.eyeFwd; eye.yaw = b.yaw; eye.pitch = BOT_CAM.pitch; peek.yaw = 0; orbit.yaw = 0;
             eye.h = Math.max(BOT_CAM.eyeMin, (body?.top ?? 0.4) * BOT_CAM.eyeK);
             const p = eyeAt(); return shotOfZ(p, p.clone().add(eyeDir()));
           }
