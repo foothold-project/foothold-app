@@ -359,6 +359,8 @@ def test_n7_retry_grace_is_bounded_and_closes_temporarily(client, seeded, rt, mo
         monkeypatch.setattr(rt, 'load_agent_batch', unavailable)
         async def expired():
             await asyncio.sleep(.15)
+            # 실기 연결만 유예 뒤 닫는다. 시뮬은 다음 갱신을 기다린다 (test_sim_policy_stale_grace · 12/04 8830 1013).
+            rt.agents[rid].simulation = False
             rt.agents[rid].auth_checked = rt.clock() - 6
         run(client, expired)
         with pytest.raises(WebSocketDisconnect) as error:
