@@ -549,6 +549,17 @@ accepted state episode다(서버 sim DB ID와 혼용 금지). launch 바인딩�
 | `PUT /api/v1/terrains/{id}` | 총괄만, `{spec, base_version}`; 신규 0, 수정은 읽은 번호. 충돌 409 |
 | `DELETE /api/v1/terrains/{id}` | 총괄만, 휴지통 이동 (204, 반복 가능) |
 | `POST /api/v1/terrains/{id}/restore` | 총괄만, 지형 복원 |
+| `POST /api/v1/terrains/{id}/simulate` | 시뮬을 띄울 수 있는 사람 (O), 본문 `TerrainSimStart` (`{}` 가능) → 201 `SimRobot` (아래) |
+
+**만든 지형 모의 실행 (12-03).** 서버 저장본 spec 을 정규 JSON (계약 모델 덤프 · 키 정렬 · 공백 없음, 64 KiB 이하) 으로
+`FH_SIM_TERRAIN_DIR/terrain-<sha256 앞 32>.json` 에 쓰고, 그 id 를 세계로 `POST /api/v1/simulation/robots` 와 같은 길로
+띄운다 (시작 자리 = spec `spawn`, 시간 만료 같음, 응답 · 오류 코드 · 끝내기 `DELETE /simulation/robots/{robot_id}` 같음).
+simmgr (MuJoCo 백엔드 + 같은 `FH_SIM_TERRAIN_DIR`) 가 파일 sha256 · 크기 · 심볼릭 링크를 확인하고 브라우저와 같은
+`buildTerrain` (`apps/simagent/terrain-world.mjs`) 으로 세계를 만든 뒤에만 로봇을 띄운다. 거절은 만들기 전
+`400 SIM_WORLD_INVALID` (설정 · 파일 없음은 `404 SIM_WORLD_NOT_FOUND`). 서버 쪽 오류: `404 NOT_FOUND` ·
+`409 RESOURCE_ARCHIVED` · `422 INVALID_TERRAIN` (본문 · 저장본 검증 · 크기) · `503 SIM_TERRAIN_DISABLED`
+(서버에 폴더 설정 없음) · `503 FILE_STORAGE_ERROR`. 승인 지도 연결 (`map_bindings`) 은 보내지 않아 지형 지도 위 위치 ·
+임무 실행 · 찍은 목표는 없다 (손 조종 · 영상 · 라이다는 됨).
 
 운영자는 읽기만 한다. 지형 휴지통은 생성된 지도·브라우저 사본을 지우지 않는다.
 저장은 원자적으로 지형 번호와 새 승인 지도 판을 만든다: «시뮬 지형» › 지형 이름 › 1층.
@@ -601,7 +612,7 @@ Upload/MapVersion 경로와 옛 판 관리 방식을 쓴다. 해상도 0.05 m·�
   `CHARGING` 은 서버에 충전 신호가 없어 지금은 내지 않는다. `demo` 는 서버에 그런 로봇 필드가 없어 항상 false, `sim` 은 `Robot.simulation`.
   연결 · 배터리 · 위치는 로봇 요약과 같은 가림 규칙이라 담당 아닌 운영자에게는 `battery_pct` · `location_label` 이 null 이고 연결을 몰라 `OFFLINE` 대신 `FREE` 로 보일 수 있다.
 - 예상 `length_m` 은 시나리오 저장 때 지점 순서로 잰 `est_distance_m` (직선 · 연결점 경유, Nav2 아님).
-  걷기 속도와 배터리 %/분은 `apps/server/fh_server/schedule.py` 의 시뮬 실측 표 (11/30 K-06) 한 곳에 있고, 그래서 `estimate_source` 는 지금 항상 `SIM_MEASURED` 다 (`REAL_MEASURED` 는 실기 실측용 자리). 시뮬 로봇은 임무 따라가기 상한 때문에 속도를 min(표, 0.57 m/s) 로 쓴다.
+  걷기 속도와 배터리 %/분은 `apps/server/fh_server/schedule.py` 의 미실측 추정 표 한 곳에 있고, 그래서 `estimate_source` 는 지금 항상 `TABLE_UNMEASURED` 다.
   `task_s` 는 임무의 WAIT (지점 `wait_s` 가 덮음) · SENSOR_LOG 초, PHOTO · OPERATOR_CONFIRM 은 고정 표. `margin_s` 는 그 로봇에서 `start` 에 진행 중이거나 뒤에 오는 첫 칸 (`end > start`) 의 시작 빼기 `eta`, 없으면 null. 진행 중인 칸이 있으면 음수다. 이미 넣은 칸을 다시 예상할 때는 `exclude_slot_id` 로 그 칸을 뺀다.
   `end_battery_pct` 는 지금 배터리를 볼 수 있을 때만 값이 있다.
 

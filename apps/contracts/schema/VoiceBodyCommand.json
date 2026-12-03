@@ -13,7 +13,11 @@
     "return",
     "sit",
     "stand",
-    "lie_down"
+    "lie_down",
+    "Stretch",
+    "Hello",
+    "Heart",
+    "Greet"
   ],
   "type": "string"
 }

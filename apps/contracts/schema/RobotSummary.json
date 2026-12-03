@@ -76,6 +76,19 @@
     "CurrentRun": {
       "additionalProperties": false,
       "properties": {
+        "assignment_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Assignment Id"
+        },
         "id": {
           "format": "uuid",
           "title": "Id",
@@ -84,9 +97,59 @@
         "progress": {
           "$ref": "#/$defs/Progress"
         },
+        "returning": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Returning"
+        },
+        "scenario_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scenario Id"
+        },
         "scenario_name": {
           "title": "Scenario Name",
           "type": "string"
+        },
+        "scenario_version": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scenario Version"
+        },
+        "scenario_version_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scenario Version Id"
         },
         "status": {
           "anyOf": [
@@ -362,7 +425,11 @@
             "v5_building",
             "plant_a",
             "warehouse",
-            "factory_site"
+            "factory_site",
+            "sim_empty",
+            "sim_obstacles",
+            "terrain_course",
+            "obstacle_arena"
           ],
           "title": "World Id",
           "type": "string"
@@ -999,6 +1066,34 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "agent_seen_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "실기 로봇 연결 프로그램이 마지막으로 연결 (hello) 한 UTC (B2.3 「마지막 연결」). 이 서버가 켜진 뒤 hello 시각, 없으면 저장된 robots.last_seen_at (장치 목록을 마지막으로 저장한 때). 한 번도 연결하지 않았거나 시뮬 · 전체 보기가 아니면 null. 표시 전용.",
+      "title": "Agent Seen At"
+    },
+    "agent_version": {
+      "anyOf": [
+        {
+          "maxLength": 128,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "실기 로봇 연결 프로그램 (foothold-robot 에이전트) 이 이 서버가 켜진 뒤 마지막 hello 에 알린 판 (B2.3 로봇 설정 「연결」). GET /system/info robots[].agent_version 과 같은 값. 서버가 다시 켜진 뒤 아직 hello 가 없거나, 시뮬 · 전체 보기가 아니면 null. 표시 전용.",
+      "title": "Agent Version"
+    },
     "attention": {
       "items": {
         "type": "string"
@@ -1099,7 +1194,7 @@
         }
       ],
       "default": null,
-      "description": "로봇 기본 걷기 모드 (로봇 설정, 11/29 D22). 일정 칸 · 예상에서 gait 를 생략하면 이 값. 지금 걷는 모드를 바꾸지 않는다 (그것은 조종 화면 gait 명령). 정하지 않으면 null.",
+      "description": "로봇 기본 걷기 모드 (로봇 설정, 11/29 D22). 일정 칸 · 예상에서 gait 를 생략하면 이 값. 지금 걷는 모드를 바꾸지 않는다 (그것은 조종 화면 gait 명령). 정하지 않으면 null (그때 일정 칸 · 예상은 start, 팀장 12/02).",
       "title": "Default Gait"
     },
     "demo": {
@@ -1160,10 +1255,48 @@
       "description": "폐기된 사람 현장 승인 호환 필드. 항상 null이며 자동 연결 관문은 server_drive_allowed를 쓴다.",
       "title": "Field Approval Expires At"
     },
+    "field_gate_reason": {
+      "anyOf": [
+        {
+          "enum": [
+            "BODY_LINK",
+            "IDENTITY",
+            "APPROVAL_OFF",
+            "APPROVAL_EXPIRED",
+            "APPROVAL_PENDING",
+            "PREFLIGHT",
+            "NIC",
+            "SESSION",
+            "OTHER"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "ScreenState.field_gate_reason 과 같은 값 (server_drive_blocked 의 FIELD_GATE_CLOSED 까닭). 표시 전용.",
+      "title": "Field Gate Reason"
+    },
     "id": {
       "format": "uuid",
       "title": "Id",
       "type": "string"
+    },
+    "last_ssid": {
+      "anyOf": [
+        {
+          "maxLength": 32,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "실기 로봇이 마지막으로 붙은 Wi-Fi 이름 (B2.3 「현장 Wi-Fi」). 지금 에이전트는 SSID 를 보내지 않아 늘 null (LiveMetrics.link 는 wifi · lte · wired 종류만). 에이전트가 보내기 시작하면 채운다. 표시 전용.",
+      "title": "Last Ssid"
     },
     "last_state_received_at": {
       "anyOf": [
@@ -1225,6 +1358,19 @@
       "title": "Lease Actions",
       "type": "string"
     },
+    "lease_supervisor": {
+      "anyOf": [
+        {
+          "const": true,
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Lease Supervisor"
+    },
     "location": {
       "anyOf": [
         {
@@ -1283,6 +1429,12 @@
       ],
       "default": null
     },
+    "rehearsal": {
+      "default": false,
+      "description": "임시 예행 로봇 (팀장 12/03 17:27). 시뮬 보기에서만 쓰고 나가면 지운다. 목록 응답에는 띄운 사람 본인 것만 오고 이 값이 true.",
+      "title": "Rehearsal",
+      "type": "boolean"
+    },
     "robot_info": {
       "anyOf": [
         {
@@ -1334,9 +1486,26 @@
       "description": "표시용 조종 불가 이유. 전체 보기 가능한 실기만 목록, 허용이면 빈 목록, 그 외 null. 허용 판단에는 쓰지 않는다. FIELD_GATE_CLOSED: 서버 쪽 이유가 없는데 에이전트 현장 승인 관문이 닫혀 앱 정지가 로봇에 가지 않는다(허용 값과 함께 올 수 있음).",
       "title": "Server Drive Blocked"
     },
+    "shift_crew": {
+      "anyOf": [
+        {
+          "enum": [
+            "DAY",
+            "NIGHT"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "주간 · 야간 조 (12/03). DAY 는 주간 시간에, NIGHT 는 야간 시간에 근무조. 조직 설정 shift_change_times 의 시각에 서버가 shift_group 을 바꾸고 사건 SHIFT_CHANGED 를 남긴다. null = 교대에 들지 않음 (실기는 늘 null 취급).",
+      "title": "Shift Crew"
+    },
     "shift_group": {
       "default": "ON_DUTY",
-      "description": "운용 조 (12/02). ON_DUTY = 근무조, STANDBY = 대기조. 관제 조 넘기기의 1/2 · 2/2 가 이 값을 따른다. 새 로봇은 ON_DUTY. 예비 인계 때 저절로 바뀌지 않는다.",
+      "description": "운용 조 (12/02). ON_DUTY = 근무조, STANDBY = 대기조. 관제 조 넘기기의 1/2 · 2/2 가 이 값을 따른다. 새 로봇은 ON_DUTY. 예비 인계 때 저절로 바뀌지 않는다. shift_crew 가 있는 시뮬 로봇은 조 교대 시각마다 서버가 바꾼다.",
       "enum": [
         "ON_DUTY",
         "STANDBY"

@@ -1,0 +1,88 @@
+{
+  "$id": "fh-app/1/RecordFallFacts",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Optional Event.data.fall fields measured for a fall. Null means unavailable.",
+  "properties": {
+    "floor_name": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Floor Name"
+    },
+    "notification_recipients": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Notification Recipients"
+    },
+    "peak_tilt_deg": {
+      "anyOf": [
+        {
+          "maximum": 180,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Peak Tilt Deg"
+    },
+    "position_m": {
+      "anyOf": [
+        {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Position M"
+    },
+    "prior_speed_mps": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Prior Speed Mps"
+    }
+  },
+  "required": [
+    "floor_name",
+    "position_m",
+    "peak_tilt_deg",
+    "prior_speed_mps",
+    "notification_recipients"
+  ],
+  "title": "RecordFallFacts",
+  "type": "object"
+}

@@ -47,7 +47,8 @@
         {
           "enum": [
             "OWNER",
-            "ADMIN"
+            "ADMIN",
+            "SITE"
           ],
           "type": "string"
         },

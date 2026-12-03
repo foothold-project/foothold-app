@@ -59,7 +59,7 @@
           "type": "null"
         }
       ],
-      "description": "저장한 보관 기간. 저장하지 않았으면 null (숨기지 않음).",
+      "description": "보관 기간. 저장하지 않은 조직은 기본 30 일 (12/03). 옛 서버만 null.",
       "title": "Retention Days"
     }
   },

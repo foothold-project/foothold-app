@@ -30,6 +30,23 @@
           "description": "그 사람 세션 가운데 가장 늦은 last_seen_at (끝난 세션 포함, 없으면 null).",
           "title": "Last Seen At"
         },
+        "lease_site": {
+          "anyOf": [
+            {
+              "enum": [
+                "factory",
+                "tunnel",
+                "overseas"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lease Site"
+        },
         "locked": {
           "title": "Locked",
           "type": "boolean"

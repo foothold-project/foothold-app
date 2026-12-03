@@ -46,7 +46,12 @@
               "sensor_log.rgb",
               "sensor_log.depth",
               "sensor_log.lidar",
-              "sensor_log.battery"
+              "sensor_log.battery",
+              "gait.classic",
+              "gait.sport",
+              "gait.start",
+              "gait.ame2",
+              "gas.virtual"
             ],
             "type": "string"
           },
@@ -103,7 +108,9 @@
             "PHOTO",
             "WAIT",
             "OPERATOR_CONFIRM",
-            "SENSOR_LOG"
+            "SENSOR_LOG",
+            "GAIT_SWITCH",
+            "GAS_MEASURE"
           ],
           "title": "Action",
           "type": "string"
@@ -191,9 +198,16 @@
           "type": "string"
         },
         "source_pgm_sha256": {
-          "pattern": "^[0-9a-f]{64}$",
-          "title": "Source Pgm Sha256",
-          "type": "string"
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source Pgm Sha256"
         },
         "width": {
           "exclusiveMinimum": 0,

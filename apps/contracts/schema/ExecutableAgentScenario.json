@@ -46,7 +46,12 @@
               "sensor_log.rgb",
               "sensor_log.depth",
               "sensor_log.lidar",
-              "sensor_log.battery"
+              "sensor_log.battery",
+              "gait.classic",
+              "gait.sport",
+              "gait.start",
+              "gait.ame2",
+              "gas.virtual"
             ],
             "type": "string"
           },
@@ -105,7 +110,9 @@
             "PHOTO",
             "WAIT",
             "OPERATOR_CONFIRM",
-            "SENSOR_LOG"
+            "SENSOR_LOG",
+            "GAIT_SWITCH",
+            "GAS_MEASURE"
           ],
           "title": "Action",
           "type": "string"
@@ -122,6 +129,88 @@
         "action"
       ],
       "title": "MissionStep",
+      "type": "object"
+    },
+    "RealRunAuthorization": {
+      "additionalProperties": false,
+      "description": "Authorization returned only by the authenticated, run-scoped plan endpoint.",
+      "properties": {
+        "assignment_id": {
+          "format": "uuid",
+          "title": "Assignment Id",
+          "type": "string"
+        },
+        "battery_min_pct": {
+          "maximum": 90,
+          "minimum": 10,
+          "title": "Battery Min Pct",
+          "type": "integer"
+        },
+        "lease_id": {
+          "format": "uuid",
+          "title": "Lease Id",
+          "type": "string"
+        },
+        "max_vx": {
+          "exclusiveMinimum": 0,
+          "maximum": 1.5,
+          "title": "Max Vx",
+          "type": "number"
+        },
+        "max_wz": {
+          "maximum": 0.5,
+          "minimum": 0,
+          "title": "Max Wz",
+          "type": "number"
+        },
+        "run_id": {
+          "format": "uuid",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "screen_id": {
+          "format": "uuid",
+          "title": "Screen Id",
+          "type": "string"
+        },
+        "user_id": {
+          "format": "uuid",
+          "title": "User Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "assignment_id",
+        "user_id",
+        "screen_id",
+        "lease_id",
+        "battery_min_pct",
+        "max_vx",
+        "max_wz"
+      ],
+      "title": "RealRunAuthorization",
+      "type": "object"
+    },
+    "RehearsalSourceMap": {
+      "additionalProperties": false,
+      "properties": {
+        "floor_id": {
+          "format": "uuid",
+          "title": "Floor Id",
+          "type": "string"
+        },
+        "map_version_id": {
+          "format": "uuid",
+          "title": "Map Version Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "floor_id",
+        "map_version_id"
+      ],
+      "title": "RehearsalSourceMap",
       "type": "object"
     },
     "RunMapProof": {
@@ -193,9 +282,16 @@
           "type": "string"
         },
         "source_pgm_sha256": {
-          "pattern": "^[0-9a-f]{64}$",
-          "title": "Source Pgm Sha256",
-          "type": "string"
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source Pgm Sha256"
         },
         "width": {
           "exclusiveMinimum": 0,
@@ -348,6 +444,12 @@
       "minimum": 1,
       "title": "Number",
       "type": "integer"
+    },
+    "real_authorization": {
+      "$ref": "#/$defs/RealRunAuthorization"
+    },
+    "rehearsal_source": {
+      "$ref": "#/$defs/RehearsalSourceMap"
     },
     "run_contract": {
       "const": "scenario/2",

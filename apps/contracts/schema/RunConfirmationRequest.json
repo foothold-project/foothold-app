@@ -1,0 +1,45 @@
+{
+  "$id": "fh-app/1/RunConfirmationRequest",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "prompt": {
+      "maxLength": 500,
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Prompt",
+      "type": "string"
+    },
+    "request_id": {
+      "format": "uuid",
+      "title": "Request Id",
+      "type": "string"
+    },
+    "run_id": {
+      "format": "uuid",
+      "title": "Run Id",
+      "type": "string"
+    },
+    "step_idx": {
+      "maximum": 99,
+      "minimum": 0,
+      "title": "Step Idx",
+      "type": "integer"
+    },
+    "waypoint_idx": {
+      "maximum": 199,
+      "minimum": 0,
+      "title": "Waypoint Idx",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "run_id",
+    "request_id",
+    "waypoint_idx",
+    "step_idx",
+    "prompt"
+  ],
+  "title": "RunConfirmationRequest",
+  "type": "object"
+}

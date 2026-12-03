@@ -1,0 +1,25 @@
+{
+  "$id": "fh-app/1/RehearsalBlocker",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "code": {
+      "enum": [
+        "FLOOR_TRANSITION_UNSUPPORTED",
+        "MAP_PROOF_UNAVAILABLE"
+      ],
+      "title": "Code",
+      "type": "string"
+    },
+    "floor_id": {
+      "format": "uuid",
+      "title": "Floor Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "code"
+  ],
+  "title": "RehearsalBlocker",
+  "type": "object"
+}
