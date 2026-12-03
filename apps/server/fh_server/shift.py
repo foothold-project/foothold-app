@@ -641,7 +641,7 @@ def charge_minutes(soc):
     return max(timedelta(minutes=10), CHARGE_STEP * -(-need // CHARGE_STEP))
 
 
-def open_charge(factory, org_id, robot_id, soc, at, reason):
+def open_charge(factory, org_id, robot_id, soc, at, reason, min_pct=None):
     """쉬는 조 로봇의 충전 칸 (BATTERY_SWAP, 지금부터 다 찰 때까지) 하나를 만든다. 이미 충전 칸 안이면 None.
 
     시뮬의 배터리 교체 칸은 자리와 상관없이 충전한다 (scheduler.charging). 칸 안의 그 로봇 순찰은 claim_due 가
@@ -660,6 +660,15 @@ def open_charge(factory, org_id, robot_id, soc, at, reason):
         end = min([end] + list(db.scalars(select(ScheduleSlot.start_at).where(ScheduleSlot.org_id == org_id,
             ScheduleSlot.robot_id == robot.id, ScheduleSlot.kind == 'MAINTENANCE', ScheduleSlot.start_at < end,
             ScheduleSlot.end_at > at))))
+        # 편성 순찰 칸 (CONFIRMED) 을 덮지 않는다 (8830 12/03 K-11: 22:19 자동 충전이 23:59 까지라 편성 충전 뒤
+        # 23:42 순찰이 CHARGING 으로 건너뛰어짐). 순찰 시작 기준 (min_pct) 까지 찰 수 있는 첫 순찰 칸 앞에서 끝낸다.
+        # 그보다 이른 칸은 어차피 BATTERY_LOW 로 건너뛰어지므로 막지 않는다.
+        ready = at + timedelta(hours=max(0.0, (min_pct if min_pct is not None else soc) - soc) / CHARGE_PCT_PER_H)
+        patrol = db.scalar(select(ScheduleSlot.start_at).where(ScheduleSlot.org_id == org_id,
+            ScheduleSlot.robot_id == robot.id, ScheduleSlot.kind == 'CONFIRMED', ScheduleSlot.start_at >= max(ready, at),
+            ScheduleSlot.start_at < end).order_by(ScheduleSlot.start_at).limit(1))
+        if patrol is not None:
+            end = patrol
         if end <= at:
             return None
         row = ScheduleSlot(org_id=org_id, robot_id=robot.id, kind='BATTERY_SWAP', start_at=at, end_at=end,
@@ -726,7 +735,8 @@ async def recharge(sched, at):
                 or (sent is not None and sent[0] is peer and sent[1].get('on') is True)):
             continue
         sched.recharged[rid] = at  # 1 분에 한 번만 본다 (칸이 있으면 open_charge 가 아무것도 하지 않는다)
-        await asyncio.to_thread(open_charge, sched.factory, sched.org_id, rid, soc, at, 'BATTERY_LOW')
+        await asyncio.to_thread(open_charge, sched.factory, sched.org_id, rid, soc, at, 'BATTERY_LOW',
+                                settings.run_min_battery_pct)
 
 
 ACTIVE_DONE = {'COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'}
