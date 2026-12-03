@@ -23,10 +23,16 @@ ACK_WAIT = .45   # the oldest unacknowledged frame, 450 ms after its send began:
 # read it, so sent_k - read_k <= (relay clock - our clock) for every ack k, whatever the one-way split: their
 # maximum is a lower bound on the offset, and accepted minus that bound is never earlier than the acceptance on our
 # clock. The relay's own work between accepting and acking (the 36 ms acks of 12/03 on a 1 ms wired link) then no
-# longer delays the next frame; only the fastest recent trip back is still counted. Only acks from the last
-# OFFSET_WINDOW count, so clock drift (ppm) cannot carry an old bound past the true offset; DRIFT covers the rest.
+# longer delays the next frame; only the fastest recent trip back is still counted.
+# The two clocks also run at different rates (NTP · chrony slew CLOCK_MONOTONIC), so a bound goes stale: Codex 12/03
+# r5, ours +4000 ppm and the relay's -4000 ppm, a 0.95 s old bound sat 7.6 ms above the true offset and rgb came
+# 23.5~24.3 ms after its previous acceptance (429, 5 of 5). Each bound therefore loses DRIFT per second since its
+# frame's send began (the earliest its ack can have been stamped, and the acceptance being judged is no earlier),
+# and the relay's spacing is waited DRIFT longer on our clock. Up to DRIFT of relative rate, the next frame never
+# comes before the relay's spacing; past it, still no earlier than a bare ack would send it (accepted <= read).
+# SLACK covers the stamps' 1 us rounding. Only acks from the last OFFSET_WINDOW count.
 STAMP_HEADER = 'X-FH-Media-Ack', 'accepted-at'
-OFFSET_WINDOW, DRIFT = 1., .0005
+OFFSET_WINDOW, DRIFT, SLACK = 1., .02, .0005
 MIN_GAP = {'rgb': .03, 'lidar': .05, 'depth': .05}
 OTHER_GAP = .2
 ACKS = ('202', '400', '403', '409', '410', '413', '422', '425', '429')
@@ -97,7 +103,7 @@ class Uplink:
 
     async def acks(self, ws, pending, ready, wake):
         """Acknowledgements arrive in send order (the relay handles one socket's frames one after another)."""
-        offsets = deque()   # (read time, stamp - read time) of stamped acks within OFFSET_WINDOW
+        offsets = deque()   # (read time, send start, stamp - read time) of stamped acks within OFFSET_WINDOW
         try:
             while True:
                 result = await ws.recv()
@@ -112,13 +118,16 @@ class Uplink:
                 self.stats[channel, code] += 1
                 if code == '403':
                     raise PermissionError('media uplink access rejected')
+                gap = MIN_GAP.get(channel, OTHER_GAP)
                 accepted = received
                 if stamps is not None:
-                    offsets.append((received, stamps[1]-received))
+                    offsets.append((received, started, stamps[1]-received))
                     while offsets[0][0] < received-OFFSET_WINDOW:
                         offsets.popleft()
-                    accepted = min(received, stamps[0]-max(offset for _, offset in offsets)+DRIFT)
-                ready[channel] = max(ready.get(channel, 0.), accepted+MIN_GAP.get(channel, OTHER_GAP))
+                    bound = max(offset-DRIFT*(received-begun) for _, begun, offset in offsets)
+                    accepted = min(received, stamps[0]-bound+SLACK)
+                    gap *= 1+DRIFT
+                ready[channel] = max(ready.get(channel, 0.), accepted+gap)
                 wake.set()
         finally:
             wake.set()   # a closed socket ends the writer's idle wait now, not at the oldest frame's deadline

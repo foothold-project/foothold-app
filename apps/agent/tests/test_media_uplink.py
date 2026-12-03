@@ -762,6 +762,72 @@ def test_no_429_when_a_steady_trip_splits_differently_after_eight_acks(stamped, 
     assert len(peer.log) > shifted + 2, peer.log   # the frames after the split were sent and judged
 
 
+class DriftRelay(SplitRelay):
+    """SplitRelay on its own clock: `rate` faster than real time (negative: slower), 1000 s ahead. The relay's
+    spacing and both stamps use that clock, as drive_media.py uses its host's time.monotonic."""
+
+    def __init__(self, rate, **split):
+        super().__init__(**split)
+        self.origin, self.rate = time.monotonic(), rate
+
+    def clock(self):
+        return 1000 + self.origin + (time.monotonic() - self.origin) * (1 + self.rate)
+
+    async def work(self):
+        while True:
+            due, back, header = await self.inbound.get()
+            await asyncio.sleep(max(0, due - time.monotonic()))
+            channel, stamp = header['channel'], self.clock()
+            code = '429' if stamp - self.accepted.get(channel, -1e9) < self.PERIOD[channel] else '202'
+            if code == '202':
+                self.accepted[channel] = stamp
+            self.log.append((channel, code))
+            ack = f'202 {stamp:.6f} {self.clock():.6f}' if self.stamped and code == '202' else code
+            await self.acks.put((time.monotonic() + back, ack))
+
+
+@pytest.mark.parametrize('stamped', [False, True])
+@pytest.mark.parametrize('ppm', [0, 4000, 9000])
+def test_no_429_when_the_two_host_clocks_run_at_different_rates(monkeypatch, stamped, ppm):
+    # Codex 12/03 review r5: our clock +4000 ppm, the relay's -4000 ppm. A depth ack at the start left a low-trip
+    # offset sample; 0.92 s later rgb 1 spent 38 ms on the way in and rgb 2 followed 50 ms after it. By then the
+    # true offset had drifted ~7.4 ms below that sample, the bound read the acceptance as that much earlier, and
+    # rgb 2 reached the relay 23.5~24.3 ms after rgb 1: 429 in 5 of 5 runs. Bare acks passed.
+    origin = time.monotonic()
+    monkeypatch.setattr(uplink_module, 'time', NS(monotonic=lambda: origin + (time.monotonic() - origin) * (1 + ppm/1e6)))
+    cfg = config()
+    peer = DriftRelay(-ppm/1e6, forward={2: .038}, back={}, latency=0., stamped=stamped)
+    uplink = Uplink(cfg)
+    depth = fresh('depth', cfg.robot)
+    depth[1].update(channel='depth', seq=1, epoch=7)
+    frames = {}
+
+    def rgb(_):
+        elapsed = time.monotonic() - origin
+        if elapsed < .92:
+            return None
+        seq = 1 if elapsed < .97 else 2
+        if seq not in frames:
+            received, header, payload = fresh('rgb', cfg.robot)
+            header.update(channel='rgb', seq=seq, epoch=7)
+            frames[seq] = uplink_module.time.monotonic(), header, payload
+        return frames[seq]
+
+    uplink.attach(('depth',), NS(sample=lambda _: (uplink_module.time.monotonic(), *depth[1:])))
+    uplink.attach(('rgb',), NS(sample=rgb))
+
+    async def scenario():
+        task = asyncio.create_task(uplink.stream(peer))
+        try:
+            await until(lambda: len(peer.log) >= 3 or task.done(), 2)
+        finally:
+            task.cancel()
+            peer.close()
+            await asyncio.gather(task, return_exceptions=True)
+    asyncio.run(scenario())
+    assert peer.log == [('depth', '202'), ('rgb', '202'), ('rgb', '202')], peer.log
+
+
 @pytest.mark.parametrize('result', ['202 nan 1', '202 1 inf', '202 x 1', '429 1 2', '202 2 1', '202 1', '202 1 2 3',
                                     '202 ', 'ok', '2020'])
 def test_a_malformed_stamped_ack_ends_the_socket(result):
