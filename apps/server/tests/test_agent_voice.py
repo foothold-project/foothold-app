@@ -604,7 +604,7 @@ def test_next_voice_drive_during_the_end_settle_runs_its_whole_time(client, seed
 @pytest.mark.parametrize('applies', [False, True])
 def test_voice_drive_resends_a_neutral_when_the_agent_keeps_output_zero(client, seeded, rt, applies):
     # Codex 12/04 4 차 합치기: 자동 잠금 가지는 내부 정지 동안 latched=false 로 보고하고 풀린 뒤 새 중립 전까지 비영을
-    # 버린다. 보낸 비영이 DRIVE_REARM_S 넘게 applied 0 이면 중립을 다시 보낸다. 따르는 에이전트에는 중간 0 이 없다
+    # 버린다. applied 0 이 DRIVE_REARM_S 이어지면 중립을 다시 보낸다 (못 간 시간은 돌려주지 않음). 따르는 에이전트에는 중간 0 이 없다
     from apps.server.fh_server import agent_voice as A
     idle = _state(4, 0, False, stop_seen=0, applied=[0, 0, 0])
     with agent(client, seeded) as ag:
@@ -626,7 +626,59 @@ def test_voice_drive_resends_a_neutral_when_the_agent_keeps_output_zero(client, 
             assert not inner, frames
         else:
             assert inner, frames   # 비영 사이에 중립을 다시 보냄
-            assert len(moving) > int(A.DRIVES['forward'][1] / A.DRIVE_TICK_S), len(moving)  # 못 간 시간을 돌려줌
+            assert len(moving) <= int(A.DRIVES['forward'][1] / A.DRIVE_TICK_S) + 1, len(moving)  # 명령 시간을 넘지 않음
+
+
+def test_short_zero_report_never_stretches_a_voice_drive_past_its_time(client, seeded, rt):
+    # Codex 합친 판 반려 1: 움직이던 중 applied 0 보고가 잠깐 (0.1 s) 와도 음성 이동은 명령 시간을 넘지 않는다
+    import time
+    from apps.server.fh_server import agent_voice as A
+    idle = _state(4, 0, False, stop_seen=0)
+    with agent(client, seeded) as ag:
+        ag.send_json(idle)
+        thread, box = _post_in_thread(client, seeded, FORWARD)
+        _pump(ag, idle, 'cmd', lambda x: any(x['axes']))
+        started = time.monotonic()
+        thread.join(10)
+        moving, last = 1, started
+        while True:
+            short = 15 <= moving < 17   # 비영 12 틀 넘게 낸 뒤 약 0.1 s 동안만 applied 0
+            if short:
+                idle['applied'] = [0, 0, 0]
+            try:
+                frame = _pump(ag, idle, 'cmd', total=0.5, follow=not short)
+            except AssertionError:
+                break
+            if any(frame['axes']):
+                moving += 1
+                last = time.monotonic()
+        assert box['r'].json() == {'delivered': True, 'reason': 'voice'}
+        assert last - started <= A.DRIVES['forward'][1] + 0.1, last - started
+        assert moving <= int(A.DRIVES['forward'][1] / A.DRIVE_TICK_S) + 1, moving
+
+
+def test_stand_voice_on_a_screen_held_lying_go2_stands_through_the_voice_lease(client, seeded, rt):
+    # Codex 합친 판 반려 2 · 팀장 02:38: 음성은 이동 · 동작 명령을 따른다. 화면이 쥔 잠기지 않은 엎드린 go2 에도 「일어나」 는
+    # 서버 음성 주인이 잠깐 쥐고 자세를 보내며, 끝나면 같은 화면에 돌려준다 (화면에 voice_command 로 넘기지 않는다)
+    from .test_realtime import receive, reply, screen, send
+    rid = str(seeded['robots']['mine'])
+    idle = _state(4, 0, False, stop_seen=0)
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as ws:
+        ag.send_json(idle)
+        assert reply(ws, send(ws, 'lease.take', rid))['ok']
+        first = _pump(ag, idle, 'lease', lambda x: x.get('lease_id') is not None, total=3)['lease_id']
+        person = rt.arbiter.robot(rid).holder.actor
+        thread, box = _post_in_thread(client, seeded, STAND)
+        posture = _pump(ag, idle, 'posture', total=6)
+        assert posture['action'] == 'stand_up' and posture['lease_id'] != first
+        assert rt.arbiter.robot(rid).holder.actor.display_name == '음성'
+        thread.join(10)
+        assert box['r'].json() == {'delivered': True, 'reason': 'voice'}
+        done = dict(idle, posture_result={'request_id': posture['request_id'], 'action': 'stand_up',
+                                          'status': 'SUCCEEDED', 'code': 'OK', 'sdk_code': None})
+        back = _pump(ag, done, 'lease', lambda x: x.get('lease_id') not in (None, first, posture['lease_id']), total=10)
+        assert receive(ws, 'lease', predicate=lambda x: x.get('lease_id') == back['lease_id'], timeout=3)
+        assert rt.arbiter.robot(rid).holder.actor == person
 
 
 def test_remote_stick_drops_a_queued_voice_frame_at_the_last_send_gate(client, seeded, rt):

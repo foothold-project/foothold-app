@@ -168,7 +168,9 @@ async def obey(realtime, robot_id, msg):
         # 옛 에이전트 (stop_seen 없음, Codex 12/04 4 차 반려 3 · Jetson 41073e3a1): 잠기지 않은 로봇의 넘김 STOP 을 확인하지
         # 못해 음성 주인이 조종권을 받지 못하고 화면 조종권까지 비운다. 서버만 먼저 올려도 지금처럼: 쥔 화면에 전달.
         return forward(realtime, robot_id, msg)
-    if msg.command in VOICE_POSTURE and (latched or holder is None):
+    if msg.command in VOICE_POSTURE:
+        # 자세 (일어나 · 엎드려) 는 화면 조종권과 상관없이 서버 음성 주인이 명령 동안만 쥐고 실행한다 (팀장 02:38 ·
+        # Codex 합친 판 반려 2: 화면이 쥔 잠기지 않은 로봇에 넘기면 웹에 voice_command 처리기가 없어 서지 않음)
         return await posture(realtime, rid, peer, msg, previous)
     if msg.command in DRIVES:  # 이동 (팀장 12/04 01:59 「앞으로 가 · 돌아 도 반드시」): 그 명령 동안만 음성 주인
         return await drive(realtime, rid, peer, msg, previous)
@@ -266,8 +268,7 @@ async def drive(realtime, rid, peer, msg, previous):
 
 DRIVE_TICK_S = 0.05
 DRIVE_SETTLE_S = 0.3
-DRIVE_REARM_S = 0.5     # 비영을 보냈는데 이만큼 applied 0 이면 중립을 다시 (자동 잠금이 풀린 뒤 에이전트 need_neutral)
-DRIVE_REARM_MAX_S = 2.0  # 그 동안 못 간 시간을 한 명령에 이만큼까지 돌려준다
+DRIVE_REARM_S = 0.5     # 비영을 보내는 동안 applied 0 이 이만큼 이어지면 중립을 다시 (자동 잠금이 풀린 뒤 에이전트 need_neutral)
 
 
 async def drive_loop(realtime, rid, peer, job):
@@ -297,29 +298,31 @@ async def drive_loop(realtime, rid, peer, job):
                 w.cancel()
     loop = asyncio.get_running_loop()
     seq = r.holder.seq + 1 if r.holder else 0
-    neutral_at = loop.time()
-    returned = 0.0
+    zero_since = None
 
     def unapplied():
         # 자동 잠금 가지 (Codex 4 차 합치기): 내부 정지 동안 latched=false 로 보고하고, 풀린 뒤에는 새 중립 전까지
-        # 비영을 버린다. 보낸 비영이 DRIVE_REARM_S 넘게 applied 0 이면 중립을 한 번 더 보낸다 (0 은 늘 안전)
+        # 비영을 버린다. 비영을 보내는 동안 applied 0 이 DRIVE_REARM_S 이어지면 중립을 한 번 더 보낸다 (0 은 늘 안전).
+        # 못 간 시간은 돌려주지 않는다: 음성 이동은 명령 시간을 넘지 않는다 (Codex 합친 판 반려 1)
+        nonlocal zero_since
         applied = peer.state.get('applied')
-        return applied is not None and not any(applied) and loop.time() - neutral_at >= DRIVE_REARM_S
+        if applied is None or any(applied):
+            zero_since = None
+            return False
+        if zero_since is None:
+            zero_since = loop.time()
+        return loop.time() - zero_since >= DRIVE_REARM_S
     try:
         if mine():
             realtime.apply(arbiter.cmd(rid, voice, lease_id, seq, [0, 0, 0]))  # 첫 0 (에이전트 need_neutral)
             seq += 1
-            neutral_at = loop.time()
             await tick()
         while mine():
             if loop.time() < job['end']:
                 if any(job['axes']) and unapplied():
-                    lost = min(loop.time() - neutral_at, DRIVE_REARM_MAX_S - returned)
-                    job['end'] += max(lost, 0.0)
-                    returned += max(lost, 0.0)
                     realtime.apply(arbiter.cmd(rid, voice, lease_id, seq, [0, 0, 0]))
                     seq += 1
-                    neutral_at = loop.time()
+                    zero_since = None
                     await tick()
                     continue
                 realtime.apply(arbiter.cmd(rid, voice, lease_id, seq, list(job['axes'])))
@@ -328,7 +331,7 @@ async def drive_loop(realtime, rid, peer, job):
                 continue
             realtime.apply(arbiter.cmd(rid, voice, lease_id, seq, [0, 0, 0]))
             seq += 1
-            neutral_at = loop.time()
+            zero_since = None
             await tick(DRIVE_SETTLE_S)
             if loop.time() >= job['end']:
                 break   # 쉬는 동안 새 명령이 이어받지 않았다
