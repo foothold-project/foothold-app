@@ -21,7 +21,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 
 from apps.contracts import models as C
-from .voice import DRIVES, PROMPT, Unavailable, parse, read_audio, result
+from .voice import PROMPT, Unavailable, parse, read_audio, result
 
 
 async def transcribe(realtime, audio, api_error, prompt=None):
@@ -210,10 +210,25 @@ def background(realtime, coroutine):
     task.add_done_callback(realtime.voice_tasks.discard)
 
 
+# 서버 음성 이동 (Codex 12/04 2 차 반려 1): 에이전트 서버 조종 허용표 (go2_direct/sink.py SERVER_ALLOWED) 안 값만.
+# 화면의 음성 결과 (voice.DRIVES · 시뮬 SI) 와 따로 둔다. 에이전트가 목표값까지 기울기 (앞뒤 0.75 m/s² · 옆 0.5 ·
+# 돌기 1.25 rad/s²) 로 올리고 0 에서 0.3 s 안에 멈추므로 시간은 그 기울기로 거리 · 각을 맞춘 값 (어림).
+DRIVES = {
+    'forward': ([1.5, 0.0, 0.0], 1.5),      # 약 1 m (0.84 + 제동 0.13)
+    'back': ([-1.5, 0.0, 0.0], 1.2),        # 약 0.6 m
+    'left': ([0.0, 1.0, 0.0], 1.45),        # 옆걸음 약 0.6 m
+    'right': ([0.0, -1.0, 0.0], 1.45),
+    'turn_left': ([0.0, 0.0, 0.5], 3.3),    # 약 90 도 (0.5 rad/s 까지 0.4 s)
+    'turn_right': ([0.0, 0.0, -0.5], 3.3),
+    'turn_around': ([0.0, 0.0, 0.5], 6.45),  # 약 180 도
+}
+
+
 async def drive(realtime, rid, peer, msg, previous):
-    """지금 음성 이동 기본값 (voice.DRIVES 축 · 시간: 앞 1 m · 돌기 약 90 도) 을 음성 주인 lease 로 20 Hz cmd.
-    매 틀 앞에 음성 주인 · 같은 lease · 풀림 · 연결을 다시 본다: 음성 「정지」 (에이전트 잠금) · 사용자 STOP · 넘김 ·
-    리모컨은 다음 틀부터 보내지 않는다 (에이전트는 잠기면 cmd 를 버림). 끝에 0 한 번, 그 뒤 돌려준다."""
+    """음성 이동 (DRIVES 축 · 시간) 을 음성 주인 lease 로: 0 틀 하나 (새 lease · 풀림 뒤 에이전트가 먼저 0 을 기다림) 뒤 20 Hz cmd.
+    매 틀 보내기 직전에 음성 주인 · 같은 lease · 풀림 · 연결 · STOP (stop_ref · 사람 STOP) 을 다시 보고, 서버가 STOP 을
+    내보내면 (Realtime.apply) 그 자리에서 고리를 깨워 끊는다. 에이전트 잠금 보고가 늦어도 STOP 뒤 0 아닌 틀은 없다.
+    끝에 0 한 번, 그 뒤 돌려준다."""
     lease_id = await take_voice(realtime, rid, peer, previous)
     if not isinstance(lease_id, str):
         return lease_id
@@ -227,22 +242,41 @@ DRIVE_TICK_S = 0.05
 async def drive_loop(realtime, rid, peer, voice, previous, lease_id, axes, duration):
     arbiter = realtime.arbiter
     r = arbiter.robot(rid)
+    stopped = asyncio.Event()
+    stops = realtime.__dict__.setdefault('voice_stops', {})
+    stops[rid] = stopped
+    stop_ref = r.stop_ref
 
     def mine():
-        return (r.holder is not None and r.holder.actor == voice and r.holder.lease_id == lease_id
+        return (not stopped.is_set() and r.stop_ref == stop_ref and not r.user_stop
+                and r.holder is not None and r.holder.actor == voice and r.holder.lease_id == lease_id
                 and not r.transfer and not peer.closing and peer.state.get('latched') is False
                 and peer.state.get('remote_held') is not True and realtime.agents.get(rid) is peer)
+
+    async def tick():
+        try:
+            await asyncio.wait_for(stopped.wait(), DRIVE_TICK_S)
+        except asyncio.TimeoutError:
+            pass
     loop = asyncio.get_running_loop()
-    end, seq = loop.time() + duration, r.holder.seq + 1 if r.holder else 0
+    seq = r.holder.seq + 1 if r.holder else 0
     try:
+        if mine():
+            realtime.apply(arbiter.cmd(rid, voice, lease_id, seq, [0, 0, 0]))  # 첫 0 (에이전트 need_neutral)
+            seq += 1
+            await tick()
+        end = loop.time() + duration
         while loop.time() < end and mine():
             realtime.apply(arbiter.cmd(rid, voice, lease_id, seq, list(axes)))
             seq += 1
-            await asyncio.sleep(DRIVE_TICK_S)
+            await tick()
         if r.holder is not None and r.holder.actor == voice and r.holder.lease_id == lease_id:
             realtime.apply(arbiter.cmd(rid, voice, lease_id, seq, [0, 0, 0]))
     except Exception:
         pass
+    finally:
+        if stops.get(rid) is stopped:
+            del stops[rid]
     await asyncio.sleep(0.3)
     give_back(realtime, rid, voice, previous)
 

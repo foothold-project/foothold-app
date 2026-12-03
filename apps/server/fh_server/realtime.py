@@ -1838,6 +1838,8 @@ class Realtime:
                             body['user_id'] = record.holder.actor.user  # names the server-path relay
                             if record.holder.actor.display_name:
                                 body['display_name'] = record.holder.actor.display_name[:64]  # display only
+                    if body['t'] == 'stop' and rid in self.__dict__.get('voice_stops', {}):
+                        self.voice_stops[rid].set()  # 서버 음성 이동 고리를 바로 끊는다 (agent_voice.drive_loop)
                     if body['t'] == 'lease' and body.get('lease_id') is None:
                         self.__dict__.get('scheduled_runs', {}).pop(rid, None)  # a released RUN lease never comes back
                     peer = self.agents.get(rid)
