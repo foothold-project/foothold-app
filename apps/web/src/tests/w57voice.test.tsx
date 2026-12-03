@@ -18,9 +18,11 @@ describe('음성 명령 표 합집합', () => {
   it('계약 VoiceCommand 열넷 + 운영 서버 말 다섯이 표에 한 번씩 · 엎드려 = lie_down · 상태 알려줘 = status · 그 밖 줄 없음 · 모두 19 줄', () => {
     const rows = guide.commands as { command: string | null; ko: string }[];
     expect(rows).toHaveLength(19);
+    // 통합 1204b: 서버 1204b 계약 VoiceCommand 가 운영 서버 말 다섯도 품어 19 (SERVER_ONLY ⊂ 계약)
     const contract = Object.keys(VOICE_NAME).sort();
-    expect(contract).toHaveLength(14);
-    expect(rows.map((r) => r.command).filter(Boolean).sort()).toEqual([...contract, ...SERVER_ONLY].sort());
+    expect(contract).toHaveLength(19);
+    expect(SERVER_ONLY.every((c) => contract.includes(c))).toBe(true);
+    expect(rows.map((r) => r.command).filter(Boolean).sort()).toEqual(contract);
     expect(rows.find((r) => r.command === 'pair_qr')!.ko).toBe('QR 등록');
     expect(rows.filter((r) => r.command == null)).toEqual([]);
     expect(rows.find((r) => r.command === 'lie_down')!.ko).toBe('엎드려');
