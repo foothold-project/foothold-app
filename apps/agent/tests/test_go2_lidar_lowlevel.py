@@ -290,3 +290,80 @@ def test_point_lio_child_frame_must_match_the_configured_one():
     message.child_frame_id = 'pointlio_body'
     source.poses.point_lio(message, 'pointlio_odom', 'pointlio_body')
     assert len(source.poses.lio) == 1
+
+
+def recording(source):
+    """보낸 판의 x 를 모두 모은다 (웹 lidaracc 는 같은 epoch 면 옛 칸을 지우지 않으므로 보낸 것 전부가 남는다)."""
+    xs = []
+    original = source.publish
+    def publish(channel, received, frame):
+        xs.extend(np.round(np.frombuffer(frame[1], '<f4').reshape(-1, 3)[:, 0], 3).tolist())
+        original(channel, received, frame)
+    source.publish = publish
+    return xs
+
+
+@pytest.mark.parametrize('imu_at_last_lio', [True, False])
+def test_lio_gap_never_publishes_the_pre_move_position_even_without_a_simultaneous_imu(imu_at_last_lio):
+    """Codex 17:38 재반려: 마지막 Point-LIO 자세 때 몸 IMU 가 없으면 이동 전 원점으로 돌아가 x=2 를 찍었다."""
+    clock = NS(t=0.)
+    source = source_at(clock)
+    xs = recording(source)
+    source.poses.odom(odom(x=0., z=.3, yaw=0.))
+    source.poses.point_lio(lio_message(5., 0., .3, 0., stamp=1), 'pointlio_odom')
+    source.poses.low(low(0.))
+    source.publish_clouds()
+    clock.t = 1.
+    source.poses.point_lio(lio_message(6., 0., .3, 0., stamp=2), 'pointlio_odom')
+    if imu_at_last_lio:
+        source.poses.low(low(0.))
+    source.cloud(sensor_message([FAR], stamp=10))
+    source.publish_clouds()
+    clock.t = 1.2                                                 # Point-LIO 끊김 · 로봇은 그대로
+    source.poses.low(low(0.))
+    source.cloud(sensor_message([FAR], stamp=11))
+    source.publish_clouds()
+    clock.t = 1.29
+    source.poses.point_lio(lio_message(6., 0., .3, 0., stamp=3), 'pointlio_odom')
+    source.poses.low(low(0.))
+    clock.t = 1.31
+    source.cloud(sensor_message([FAR], stamp=12))
+    source.publish_clouds()
+    assert set(xs) == {3.}                                        # 2 m (이동 전 자리) 칸이 웹에 남지 않는다
+    assert sorted(published(source)[1][:, 0].round(3).tolist()) == [3., 3., 3.]
+
+
+def test_provisional_imu_scan_is_held_until_a_late_lio_pose_can_no_longer_change_it():
+    """Codex 17:38: Point-LIO 공백 중 0.5 m 걸으면 x=2.5 임시 칸이 보정 (x=3.5) 뒤에도 남았다."""
+    clock = NS(t=0.)
+    source = source_at(clock)
+    xs = recording(source)
+    source.poses.odom(odom(x=0., z=.3, yaw=0.))
+    source.poses.point_lio(lio_message(0., 0., .3, 0., stamp=1), 'pointlio_odom')
+    source.poses.low(low(0.))
+    source.publish_clouds()
+    clock.t = 1.
+    source.poses.point_lio(lio_message(1., 0., .3, 0., stamp=2), 'pointlio_odom')
+    source.poses.low(low(0.))
+    source.cloud(sensor_message([FAR], stamp=10))
+    source.publish_clouds()                                       # x=3
+    clock.t = 1.2                                                 # Point-LIO 끊김 · 실제로는 1.5 m 까지 걸음
+    source.poses.low(low(0.))
+    source.cloud(sensor_message([FAR], stamp=11))
+    source.publish_clouds()
+    clock.t = 1.28                                                # 늦게 온 Point-LIO (1.2 초 판과 0.1 초 안)
+    source.poses.point_lio(lio_message(1.5, 0., .3, 0., stamp=3), 'pointlio_odom')
+    source.poses.low(low(0.))
+    clock.t = 1.3
+    source.cloud(sensor_message([FAR], stamp=12))
+    source.publish_clouds()
+    # 1.2 초 판을 임시 자리 (마지막 Point-LIO 1 m + 2 = 3.0) 로 보내지 않고 기다렸다가 3.5 로 보낸다
+    assert xs == [3., 3., 3.5, 3.5]
+    clock.t = 1.6                                                 # Point-LIO 가 오래 끊기면 0.1 초 뒤 IMU 판은 확정해 보낸다
+    source.poses.low(low(0.))
+    source.cloud(sensor_message([FAR], stamp=13))
+    source.publish_clouds()
+    clock.t = 1.75
+    source.poses.low(low(0.))
+    source.publish_clouds()
+    assert 3.5 in published(source)[1][:, 0].round(3).tolist()

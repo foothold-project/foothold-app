@@ -5,6 +5,7 @@ import threading
 import time
 
 IMU_GAP_S = .01
+LIO_PAIR_S = .1  # 원시 판과 Point-LIO 자세를 받은 시각으로 짝짓는 폭
 # Point-LIO 몸 틀 (L2 IMU) 에서 본 로봇 몸 자리 (m). runner_cpp/ame2_bridge.py urdf_base_in_body() 와 같은 URDF 값, 회전 0 (실측 아님).
 BASE_IN_LIO_BODY = (-0.2838, -0.0147, 0.0553)
 
@@ -96,9 +97,9 @@ class Poses:
             pass
 
     def lio_near(self, received):
-        """받은 시각 0.1 초 안의 Point-LIO 몸 자세, 없으면 None (로봇 시계와 Jetson 시계가 달라 받은 시각으로 짝짓는다)."""
+        """받은 시각 LIO_PAIR_S 안의 Point-LIO 몸 자세, 없으면 None (로봇 시계와 Jetson 시계가 달라 받은 시각으로 짝짓는다)."""
         with self.lock:
-            matches = [p for p in self.lio if 0 <= self.now()-p[0] <= .5 and abs(p[0]-received) <= .1]
+            matches = [p for p in self.lio if 0 <= self.now()-p[0] <= .5 and abs(p[0]-received) <= LIO_PAIR_S]
         return min(matches, key=lambda p: abs(p[0]-received)) if matches else None
 
     def attitude(self, received):

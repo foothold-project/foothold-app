@@ -27,7 +27,7 @@ from .identity import expected_serial
 from .record import Recorder
 from foothold_agent.link.metrics import RATES
 from foothold_agent.mapping.inputs import DEFAULT_TOPIC, RAW_TOPIC
-from foothold_agent.mapping.poses import Poses, media_pose, yaw_of
+from foothold_agent.mapping.poses import LIO_PAIR_S, Poses, media_pose, yaw_of
 from foothold_agent.media.edges import annotate, enabled as edges_enabled
 
 MAX_INPUT_BYTES = 2_000_000
@@ -235,7 +235,7 @@ class Source:
         self.deskew_cloud = None
         self.raw_scans = deque(maxlen=POSED_SCANS)  # (received, stamp, raw): 저수준 때 자세 붙여 쌓을 원시 판
         self.posed = {}       # stamp -> (odom xyz, (position, quaternion)) 또는 None (자세 없음 · 잘못된 판)
-        self.anchor = None    # (받은 시각, 자리, 틀 yaw - IMU yaw, 틀): 마지막 유효 자세. IMU 대체는 여기서 잇는다
+        self.anchor = None    # (받은 시각, 자리, 틀 yaw - IMU yaw 또는 None, 틀, w x y z): 마지막 유효 자세. IMU 대체는 여기서 잇는다
         self.lineage = None   # 마지막으로 보낸 odom 판의 틀 ('odom' 순정 틀 · 'lio' Point-LIO 틀 · 'imu' 원점 틀)
         self.last_posed = None  # 마지막으로 보낸 자세 붙은 판의 가장 새 원시 판 stamp (같은 묶음을 다시 보내지 않게)
         self.lio_align = None  # (yaw, 이동): Point-LIO 틀 -> 순정 odom 틀. 순정 odom 을 본 적 없으면 Point-LIO 틀 그대로
@@ -487,10 +487,16 @@ class Source:
         self.lineage = lineage
 
     def remember(self, received, position, quaternion, lineage):
-        """유효 자세 (순정 · Point-LIO) 를 IMU 대체의 출발점으로. 더 새 것만."""
+        """유효 자세 (순정 · Point-LIO) 를 IMU 대체의 출발점으로. 더 새 것만. 자리는 같은 때 IMU 가 없어도 남기고,
+        틀 yaw 와 IMU yaw 의 차이는 같은 때 IMU 가 있을 때만 새로 잰다 (없으면 같은 틀의 앞 값, 그것도 없으면 None)."""
+        if self.anchor is not None and received < self.anchor[0]:
+            return
         attitude = self.poses.attitude(received)
-        if attitude is not None and (self.anchor is None or received >= self.anchor[0]):
-            self.anchor = received, position, yaw_of(quaternion) - yaw_of(attitude), lineage
+        if attitude is not None:
+            offset = yaw_of(quaternion) - yaw_of(attitude)
+        else:
+            offset = self.anchor[2] if self.anchor is not None and self.anchor[3] == lineage else None
+        self.anchor = received, position, offset, lineage, quaternion
 
     def remember_anchor(self):
         pose = self.poses.latest()
@@ -528,8 +534,11 @@ class Source:
         attitude = self.poses.attitude(received)
         if attitude is None:
             return None
-        _, position, offset, lineage = self.anchor if self.anchor is not None else (0., (0., 0., 0.), 0., 'imu')
-        return position, multiply(yaw_quaternion(offset), attitude), 2, lineage
+        if self.anchor is None:
+            return (0., 0., 0.), attitude, 2, 'imu'
+        _, position, offset, lineage, quaternion = self.anchor
+        # 틀 차이를 모르면 마지막 유효 자세 방향을 그대로 쓴다
+        return position, quaternion if offset is None else multiply(yaw_quaternion(offset), attitude), 2, lineage
 
     def posed_cloud(self):
         """최근 POSED_WINDOW_S 안 원시 판들을 odom 에 옮겨 합친 (xyz, 가장 새 판 받은 시각, 그 자세, 그 stamp, 틀)
@@ -555,6 +564,8 @@ class Source:
                     except (ValueError, TypeError, OverflowError):
                         self.posed[stamp] = None
             item = self.posed[stamp]
+            if item is not None and item[2] == 2 and self.poses.lio and now-received <= LIO_PAIR_S:
+                continue  # Point-LIO 가 쓰이는 중의 IMU 임시 판: 늦은 자세가 더 올 수 없을 때까지 보내지 않는다 (웹 칸이 남으므로)
             if item is not None:
                 parts.append((item[0], item[3]))
                 newest = received, item[1], stamp, item[3]
