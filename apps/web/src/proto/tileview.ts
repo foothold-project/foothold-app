@@ -512,6 +512,7 @@ class Tiles {
       for (const [l, k, c] of this.rims) { l.color.setHex(light ? 0xffffff : c); l.intensity = light ? k * 0.7 : k; } };
     // 밝은 판: 민트 · 파랑 테두리 빛은 흰 빛으로 바꿔(벽이 물들지 않게) 카메라 쪽 면을 밝히고, 하늘 빛을 올려 흰 점토가 검게 죽지 않게
     if (this.site) toneSite(this.site, light);
+    const big = this.fitAll(r);
     for (const v of this.views) {
       const w = v.c.clientWidth, h = v.c.clientHeight;
       if (!w || !h) continue;
@@ -521,10 +522,8 @@ class Tiles {
       if (look.video && (('videoWidth' in look.video && look.video.videoWidth) || ('width' in look.video && !('videoWidth' in look.video) && look.video.width))) {
         ctx.drawImage(look.video, 0, 0, v.c.width, v.c.height); continue;   // 시뮬 영상이 오면 그것을 먼저
       }
-      // 같은 크기면 다시 맞추지 않음: setSize 는 캔버스 버퍼를 새로 만들어, 칸마다 · 프레임마다 부르면 주 스레드를 붙잡음
-      // (운영 5195 관제 · 소프트웨어 GL 에서 54 초 멈춤 · 기록 상세가 「확인하는 중」 에 남은 원인 · 12/03 17:44)
-      const fit = `${w}x${h}@${dpr}`;
-      if (this.fit !== fit) { r.setPixelRatio(dpr); r.setSize(w, h, false); this.fit = fit; }
+      // 렌더러는 가장 큰 칸 크기로 한 번만 잡고(fitAll) 칸마다 그 왼쪽 아래 w × h 영역에만 그린다
+      r.setViewport(0, 0, w, h); r.setScissor(0, 0, w, h); r.setScissorTest(true);
       // 시점: 시안 go2view (뒤 = yaw π · REAR_DIST 2.0 m(0db6092c) · 높이 0.55, 정면 = yaw 0 · 1.25 m). 현장은 로봇 자리 · 방향의 반대로 옮겨 로봇이 늘 가운데
       const dist = look.front ? look.frontDist ?? FRONT_DIST : REAR_DIST;
       let yaw = look.front ? 0 : Math.PI, ty = aimY(look), turning = false;
@@ -586,7 +585,18 @@ class Tiles {
       this.cam.updateMatrixWorld(); this.world.updateMatrixWorld();
       v.snap ??= { cam: new THREE.Matrix4(), projInv: new THREE.Matrix4(), world: new THREE.Matrix4(), site: false };
       v.snap.cam.copy(this.cam.matrixWorld); v.snap.projInv.copy(this.cam.projectionMatrixInverse); v.snap.world.copy(this.world.matrixWorld); v.snap.site = ly.world;
-      ctx.clearRect(0, 0, v.c.width, v.c.height); ctx.drawImage(r.domElement, 0, 0, v.c.width, v.c.height);
+      const pr = r.getPixelRatio();
+      ctx.clearRect(0, 0, v.c.width, v.c.height); ctx.drawImage(r.domElement, 0, (big.h - h) * pr, w * pr, h * pr, 0, 0, v.c.width, v.c.height);
     }
+  }
+  /** 칸마다 크기가 달라(큰 칸 · 작은 칸) 칸마다 setSize 하면 프레임마다 캔버스 버퍼를 새로 만들어 주 스레드를 붙잡았다
+   *  (운영 5195 관제 프로파일: 40 초 중 setSize 가 대부분 · 기록 탭으로 넘어가는 것도 54 초 늦음 · 12/03 17:44).
+   *  가장 큰 칸 크기가 바뀔 때만 한 번 맞춘다 */
+  private fitAll(r: THREE.WebGLRenderer) {
+    let w = 0, h = 0;
+    for (const v of this.views) { w = Math.max(w, v.c.clientWidth); h = Math.max(h, v.c.clientHeight); }
+    const dpr = Math.min(2, devicePixelRatio || 1), fit = `${w}x${h}@${dpr}`;
+    if (w && h && this.fit !== fit) { r.setPixelRatio(dpr); r.setSize(w, h, false); this.fit = fit; }
+    return { w, h };
   }
 }
