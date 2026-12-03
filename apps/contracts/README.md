@@ -549,6 +549,17 @@ accepted state episode다(서버 sim DB ID와 혼용 금지). launch 바인딩�
 | `PUT /api/v1/terrains/{id}` | 총괄만, `{spec, base_version}`; 신규 0, 수정은 읽은 번호. 충돌 409 |
 | `DELETE /api/v1/terrains/{id}` | 총괄만, 휴지통 이동 (204, 반복 가능) |
 | `POST /api/v1/terrains/{id}/restore` | 총괄만, 지형 복원 |
+| `POST /api/v1/terrains/{id}/simulate` | 시뮬을 띄울 수 있는 사람 (O), 본문 `TerrainSimStart` (`{}` 가능) → 201 `SimRobot` (아래) |
+
+**만든 지형 모의 실행 (12-03).** 서버 저장본 spec 을 정규 JSON (계약 모델 덤프 · 키 정렬 · 공백 없음, 64 KiB 이하) 으로
+`FH_SIM_TERRAIN_DIR/terrain-<sha256 앞 32>.json` 에 쓰고, 그 id 를 세계로 `POST /api/v1/simulation/robots` 와 같은 길로
+띄운다 (시작 자리 = spec `spawn`, 시간 만료 같음, 응답 · 오류 코드 · 끝내기 `DELETE /simulation/robots/{robot_id}` 같음).
+simmgr (MuJoCo 백엔드 + 같은 `FH_SIM_TERRAIN_DIR`) 가 파일 sha256 · 크기 · 심볼릭 링크를 확인하고 브라우저와 같은
+`buildTerrain` (`apps/simagent/terrain-world.mjs`) 으로 세계를 만든 뒤에만 로봇을 띄운다. 거절은 만들기 전
+`400 SIM_WORLD_INVALID` (설정 · 파일 없음은 `404 SIM_WORLD_NOT_FOUND`). 서버 쪽 오류: `404 NOT_FOUND` ·
+`409 RESOURCE_ARCHIVED` · `422 INVALID_TERRAIN` (본문 · 저장본 검증 · 크기) · `503 SIM_TERRAIN_DISABLED`
+(서버에 폴더 설정 없음) · `503 FILE_STORAGE_ERROR`. 승인 지도 연결 (`map_bindings`) 은 보내지 않아 지형 지도 위 위치 ·
+임무 실행 · 찍은 목표는 없다 (손 조종 · 영상 · 라이다는 됨).
 
 운영자는 읽기만 한다. 지형 휴지통은 생성된 지도·브라우저 사본을 지우지 않는다.
 저장은 원자적으로 지형 번호와 새 승인 지도 판을 만든다: «시뮬 지형» › 지형 이름 › 1층.

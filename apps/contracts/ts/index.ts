@@ -5644,6 +5644,15 @@ export interface TerrainRamp {
   h: number;
 }
 
+export interface TerrainSimStart {
+  /** 생략 = 새 동적 시뮬 로봇. 슬롯 고정 시뮬 관리자면 띄울 슬롯. */
+  robot_id?: string | null;
+  /** 로봇 이름 (SimStartRequest.name 과 같은 규칙). */
+  name?: string | null;
+  /** 조직의 다음 K-번호. name 과 함께 쓸 수 없다. */
+  auto_name?: boolean;
+}
+
 export interface TerrainSpec {
   schema: "fh_custom_terrain/1";
   id: string;

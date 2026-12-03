@@ -12,14 +12,19 @@ sends STOP/zero to the physics child and closes it), then SIGKILL to the group
 after stop_timeout. Absence of every group member is checked before success.
 """
 import asyncio
+import hashlib
+import logging
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import json
+import stat
 import subprocess
 import tempfile
 
+from .config import World
 from .environment import BASE_KEYS
 from .native_catalogue import WorldValidationError
 
@@ -35,6 +40,11 @@ SIM_KEYS = ('FH_SIM_SRC', 'FH_SIM_NODE', 'FH_SIM_SEED', 'FH_SIM_BATTERY_START', 
             'FOOTHOLD_VOICE_THRESHOLD')
 MAP_ID = re.compile(r'[a-z0-9-]{1,64}')
 # Server world ids use '_' (plant_a); the MuJoCo map list (mobile/sim/maps.json) uses '-' (plant-a).
+# A user terrain world (fh_custom_terrain/1, server POST /api/v1/terrains/{id}/simulate): the server writes the spec
+# to FH_SIM_TERRAIN_DIR/<id>.json and the id carries the first 32 hex of its sha256.
+TERRAIN_ID = re.compile(r'terrain-([0-9a-f]{32})')
+TERRAIN_MAX_BYTES = 65536
+TERRAIN_SCRIPT = ROOT / 'apps/simagent/terrain-world.mjs'
 
 
 def mujoco_maps():
@@ -75,6 +85,24 @@ def spawn_arg(world, xyyaw):
     if not cell_free(pixels, width, height, col, row, meta['negate'], meta['free_thresh']):
         raise WorldValidationError(f'시작 자리 ({x}, {y}) 가 빈 칸이 아님', 'SIM_SPAWN_INVALID')
     return f'{x!r},{y!r},{yaw!r}'  # repr: no rounding of the catalogue value
+
+
+def read_terrain(folder, world_id):
+    """The spec bytes of a terrain world: own regular file (no symlink), at most 64 KiB, sha256 = id. Else refused."""
+    match = TERRAIN_ID.fullmatch(world_id)
+    if match is None or folder is None:
+        raise WorldValidationError('terrain world id', 'SIM_WORLD_INVALID')
+    try:
+        fd = os.open(Path(folder) / (world_id + '.json'), os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError:
+        raise WorldValidationError('terrain spec unreadable', 'SIM_WORLD_INVALID') from None
+    with os.fdopen(fd, 'rb') as stream:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise WorldValidationError('terrain spec is not a file', 'SIM_WORLD_INVALID')
+        data = stream.read(TERRAIN_MAX_BYTES + 1)
+    if len(data) > TERRAIN_MAX_BYTES or hashlib.sha256(data).hexdigest()[:32] != match[1]:
+        raise WorldValidationError('terrain spec size or sha256 mismatch', 'SIM_WORLD_INVALID')
+    return data
 
 
 def weak_joints(value):
@@ -131,6 +159,7 @@ class MujocoLauncher:
         self.worlds = {}       # world key -> World of every started run
         self.robot_world = {}  # robot id -> world key of its child
         self.world = None      # last started world (single-world callers)
+        self.terrains = {}     # terrain world key -> its built FH_SIM_MAPS_DIR folder
         self.failure = False
 
     async def check_health(self):
@@ -140,20 +169,58 @@ class MujocoLauncher:
         # Manager calls this before any row or process: a requested start point is refused, never moved.
         return spawn_arg(world, xyyaw)
 
+    def terrain_world(self, key):
+        """Manager.catalogue_world: a server-written terrain spec is a world of its own (checked fully in start_world)."""
+        folder = self.settings.terrain_dir
+        if folder is None or TERRAIN_ID.fullmatch(key) is None:
+            return None
+        spec = Path(folder) / (key + '.json')
+        return World(key, spec, spec, name='만든 지형') if spec.is_file() else None
+
+    async def _build_terrain(self, world):
+        """Before any child: the same buildTerrain as the browser (validateTerrain included) writes the
+        FH_SIM_MAPS_DIR folder (apps/simagent/terrain-world.mjs). Any failure is a pre-creation refusal."""
+        data = read_terrain(self.settings.terrain_dir, world.id)
+        node = shutil.which(self.base_env.get('FH_SIM_NODE', 'node'), path=self.base_env.get('PATH'))
+        if node is None:
+            raise WorldValidationError('node for terrain build missing', 'SIM_WORLD_INVALID')
+        folder = self._base() / 'terrains' / world.id
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir(mode=0o700, parents=True)
+        try:
+            done = await asyncio.to_thread(subprocess.run, [node, str(TERRAIN_SCRIPT), str(folder), world.id],
+                input=data, capture_output=True, timeout=30, cwd=str(ROOT), env={'PATH': self.base_env['PATH']})
+            if done.returncode != 0:
+                logging.getLogger(__name__).warning('terrain %s refused: %s', world.id,
+                                                    done.stderr.decode(errors='replace')[:300].strip())
+                raise WorldValidationError('terrain build refused', 'SIM_WORLD_INVALID')
+        except (OSError, subprocess.TimeoutExpired):
+            shutil.rmtree(folder, ignore_errors=True)
+            raise WorldValidationError('terrain build failed', 'SIM_WORLD_INVALID') from None
+        except BaseException:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+        return folder
+
     def alive(self, slot):
         child = self.children.get(slot.robot_id)
         return child is not None and child.poll() is None
 
     async def start_world(self, world):
+        if self.terrain_world(world.id) is not None:
+            self.terrains[world.id] = await self._build_terrain(world)
         # The world id is the MuJoCo map id (mobile/sim/maps.json); the child checks the list itself.
-        if not MAP_ID.fullmatch(mujoco_map(world.id)) or mujoco_map(world.id) not in mujoco_maps():
+        elif not MAP_ID.fullmatch(mujoco_map(world.id)) or mujoco_map(world.id) not in mujoco_maps():
             raise WorldValidationError('MuJoCo map id required', 'SIM_WORLD_INVALID')
         self.worlds[world.id] = self.world = world
 
-    def _folder(self, slot):
+    def _base(self):
         base = Path(self.settings.run_dir) if self.settings.run_dir else Path(tempfile.gettempdir()) / f'fh-mujoco-{os.getuid()}'
         base.mkdir(mode=0o700, parents=True, exist_ok=True)
-        folder = base / slot.robot_id
+        return base
+
+    def _folder(self, slot):
+        folder = self._base() / slot.robot_id
         folder.mkdir(mode=0o700, exist_ok=True)
         return folder
 
@@ -177,6 +244,9 @@ class MujocoLauncher:
                'FH_SIM_MAP': mujoco_map(world.id), 'FH_SIM_READY_FILE': str(ready)}
         if spawn is not None:
             env['FH_SIM_SPAWN'] = spawn
+        if world.id in self.terrains:  # the built terrain folder: world.mjs mapSource and the media lidar grid
+            env['FH_SIM_MAPS_DIR'] = str(self.terrains[world.id])
+            env['FH_SIM_MEDIA_MAP_JSON'] = str(self.terrains[world.id] / world.id / 'map.json')
         # Per-robot thermal spread key (child.mjs --robot-id), for every slot: without it all slots share seed:0.
         env['FH_SIM_ROBOT_ID'] = slot.robot_id
         if slot.robot_id in self.weak:
@@ -280,10 +350,15 @@ class MujocoLauncher:
                 raise RuntimeError('MuJoCo agents still present')
             self.worlds.clear()
             self.world = None
+            for folder in self.terrains.values():
+                shutil.rmtree(folder, ignore_errors=True)
+            self.terrains.clear()
             return
         if any(self.robot_world.get(rid) == key for rid in self.children):
             raise RuntimeError('MuJoCo agents of this world still present')
         self.worlds.pop(key, None)
+        if key in self.terrains:
+            shutil.rmtree(self.terrains.pop(key), ignore_errors=True)
         if self.world is not None and self.world.id == key:
             self.world = next(iter(self.worlds.values()), None)
 

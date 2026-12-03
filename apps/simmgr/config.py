@@ -76,6 +76,8 @@ class Settings:
     dynamic_org: str | None = None
     # 시간 만료 없는 세계 (world id 앞부분, 로컬 MuJoCo 만). 팀장 12/03 04:03 「하나는 무조건 지형 코스에 띄워 놓는 로봇」
     keep_worlds: tuple[str, ...] = ('terrain_course',)
+    # 만든 지형 세계 (terrain-<sha256 32>) spec 폴더. 서버가 쓰고 여기서는 읽기만 (로컬 MuJoCo 만, 12/03 공개 모의 실행).
+    terrain_dir: str | None = None
 
     @property
     def dynamic_ports(self):
@@ -114,6 +116,8 @@ class Settings:
         slot_cap = 9 if self.local_backend == 'mujoco' else robot_cap
         if self.local_backend not in (None, 'mujoco') or (self.local_backend and self.real):
             raise ValueError('local backend must be mujoco and never with the native launcher')
+        if self.terrain_dir is not None and (self.local_backend != 'mujoco' or not Path(self.terrain_dir).is_absolute()):
+            raise ValueError('FH_SIM_TERRAIN_DIR is an absolute folder for the local MuJoCo backend only')
         if self.real and self.runtime_seconds < 300:
             raise ValueError('native simulation runtime must be 300..3600 seconds')
         ports_allowed = allowed_ports(self.extra_ports)
@@ -182,4 +186,5 @@ class Settings:
                    local_backend=env.get('FH_SIM_LOCAL_BACKEND') or None,
                    max_per_owner=int(env.get('FH_SIM_MAX_PER_OWNER', '1')),
                    dynamic_org=env.get('FH_SIM_DYNAMIC_ORG') or None,
-                   keep_worlds=tuple(w.strip() for w in env.get('FH_SIM_KEEP_WORLDS', 'terrain_course').split(',') if w.strip()))
+                   keep_worlds=tuple(w.strip() for w in env.get('FH_SIM_KEEP_WORLDS', 'terrain_course').split(',') if w.strip()),
+                   terrain_dir=env.get('FH_SIM_TERRAIN_DIR') or None)
