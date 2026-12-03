@@ -227,8 +227,9 @@ def _post_in_thread(client, seeded, body):
     return thread, box
 
 
-def _pump(ag, frame, kind, predicate=lambda x: True, total=6.0):
-    """살아 있는 에이전트처럼 상태를 0.3 s 마다 다시 보내며 kind 틀을 기다린다 (3 s 조용하면 서버가 끊음)."""
+def _pump(ag, frame, kind, predicate=lambda x: True, total=6.0, follow=True):
+    """살아 있는 에이전트처럼 상태를 0.3 s 마다 다시 보내며 kind 틀을 기다린다 (3 s 조용하면 서버가 끊음).
+    follow: 받은 cmd 를 applied 로 보고 (따르는 에이전트). False 면 applied 를 그대로 둔다 (출력을 버리는 에이전트)."""
     import json, time
     from .test_realtime import receive
     end = time.monotonic() + total
@@ -242,6 +243,8 @@ def _pump(ag, frame, kind, predicate=lambda x: True, total=6.0):
                         packet = await ag._send_rx.receive()
                         ag._raise_on_close(packet)
                         body = json.loads(packet['text'])
+                        if follow and body.get('t') == 'cmd' and 'applied' in frame:
+                            frame['applied'] = list(body['axes'])
                         if body.get('t') == 'stop' and 'stop_seen' in frame:
                             frame['stop_seen'] = body['stop_ref']   # 설치 go2 처럼: 받은 넘김 STOP 을 출력 0 으로 받음
                         if body.get('t') == kind and predicate(body):
@@ -607,15 +610,13 @@ def test_voice_drive_resends_a_neutral_when_the_agent_keeps_output_zero(client, 
     with agent(client, seeded) as ag:
         ag.send_json(idle)
         thread, box = _post_in_thread(client, seeded, FORWARD)
-        _pump(ag, idle, 'cmd', lambda x: any(x['axes']))
-        if applies:
-            idle['applied'] = list(A.DRIVES['forward'][0])
+        _pump(ag, idle, 'cmd', lambda x: any(x['axes']), follow=applies)
         thread.join(10)
         assert box['r'].json() == {'delivered': True, 'reason': 'voice'}
         frames = []
         while True:
             try:
-                frame = _pump(ag, idle, 'cmd', total=0.5)
+                frame = _pump(ag, idle, 'cmd', total=0.5, follow=applies)
             except AssertionError:
                 break
             frames.append(frame['axes'])
