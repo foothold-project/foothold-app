@@ -37,7 +37,7 @@ import { field } from '../../simdrive';
 import { FeedDot, LidarMap } from '../../lidarmap';
 import { MapSplat, splatKey } from './mapsplat';
 import { GoalMarks, bindGoalPress, shownGoal, useGoalClock } from './goalview';
-import { judgePick, lidarGoalAt, worldOf, type Grid } from '../../goalpick';
+import { judgePick, lidarGoalAt, lidarGoalWhy, worldOf, type Grid } from '../../goalpick';
 import { activeGoal, cancelGoal, drawMarks, goalBusy, goalLine, sendGoal, useGoal } from '../../goal';
 import { loadWalls } from '../zoneroute';
 import { REPORT_STALE_MS, go2Pose, go2Temps, JOINTS, type Pose as Go2Pose } from '../../go2model';
@@ -322,7 +322,7 @@ export const boardPx = (v: Pick<MapVersion, 'width' | 'height' | 'resolution' | 
 const INSET_CAP = [104, 30] as const;
 /** inset = 오른쪽 위 작은 칸에 들어감: 왼쪽 위 칸 이름(「지도」 · 시뮬 시점 표) 자리를 이름표가 피함(W37 · 팀장 그림 29 · OWNER-0243 12 · SCREEN-SPEC-1130 R06) */
 /** 목표점 찍기 자리(W119): 3D 큰 보기 = 그 칸 광선(없으면 null · 위치 · 시점 없음) · 지도 칸 = 누른 지도 좌표 */
-export type GoalSrc = { ray: TileRay | null } | { at: { x: number; y: number } | null };
+export type GoalSrc = { ray: TileRay | null } | { at: { x: number; y: number } | null; /** at 이 없을 때 까닭(라이다 3D) */ why?: string };
 /** 맞춤 약함 위치(W127 · RELOC-WEB-NOTE): 실기 · confidence < WEAK_BELOW(0 = 다듬기 상한). 지도 칸의 로봇 표지를 흐리게 · 로봇 탭 섬 줄(weak)과 같은 문턱 */
 export const weakFix = (r: Pick<Robot, 'sim'>, l: { confidence?: number | null } | null | undefined) => !r.sim && typeof l?.confidence === 'number' && l.confidence < WEAK_BELOW;
 function MapView({ c, r, b, run, route, avs, mid = false, inset = false, pick, weak = false }: { c: Ctx; r: Robot; b: Board; run: Run | null; route: Route | null; avs?: Map<string, Avail> | null; mid?: boolean; inset?: boolean; /** 우클릭 · 길게 누름 목표점(지도 큰 칸만) */ pick?: (s: GoalSrc) => void; /** 이 로봇 위치 맞춤 약함 = 내 표지 흐림(robotu4 weak) */ weak?: boolean }) {
@@ -1612,11 +1612,13 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     const st = rt.get(r.id).state, wall = walls?.id === gv?.id ? walls?.w ?? null : null;
     const grid: Grid | null = gv ? { w: gv.width, h: gv.height, res: gv.resolution, origin: gv.origin, free: wall ? (cx, ry) => !wall[ry * gv.width + cx] : null } : null;
     const out = judgePick({ inView: true, mine, latched: st?.latched === true, remote: st?.remote_held === true, busy: goalBusy(r.id), grid,
-      ray: 'ray' in src ? src.ray ?? { hits: [], floorAt: () => NaN, front: null, dirZ: -1, top: false } : null, at: 'at' in src ? src.at : null });
+      ray: 'ray' in src ? src.ray ?? { hits: [], floorAt: () => NaN, front: null, dirZ: -1, top: false } : null, at: 'at' in src ? src.at : null, atWhy: 'at' in src ? src.why : undefined });
     if (out.kind === 'lease') return peekNeed.current();
     if (out.kind === 'why') return say(out.why);
     if (out.kind === 'goal' && gv && !sendGoal(r.id, { frame: 'map', map_version_id: gv.id, floor_id: gv.floor_id, x: out.x, y: out.y, z: Number.isFinite(out.z) ? out.z : undefined, yaw: null })) peekNeed.current();
   };
+  /** 라이다 3D(큰 칸 · 작은 칸) 우클릭 = 가운데 3D 와 같은 규칙 · 못 가는 까닭은 말로(바닥 밖 · 지도 위치 없음 · 팀장 12/03 21:19 241) */
+  const lidarPick = (p: { fwd: number; left: number } | null) => goalPick({ at: lidarGoalAt(b.loc, p), why: lidarGoalWhy(b.loc, p) });
   const goalNow = useGoal(r.id), goalRow = goalLine(goalNow);
   useGoalClock(goalNow);
   // Esc = 목표 취소(옛 앱 Esc 취소). 목표가 있는 동안은 Esc 한 번이 목표만 지우고 큰 보기는 그대로(다음 Esc 가 돌아가기)
@@ -1640,7 +1642,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 깊이는 칸이 닫혀도 재어 센서 흐름 「깊이」 에 실제 주기(12/03 조정 04:14 · 옛: 깊이 칸일 때만 → 「실기에서만」)
   const simLidar = useSimLidar(simBody ? b.v : null, at, simBody, r.id), simDepth = useSimDepth(simBody ? b.v : null, at, simBody, r.id);
   const stacked = useLidarAccum(fs.lidar, r.id), lidarFeed = simLidar ?? stacked;
-  const small = subV === 'lidar' ? <Lidar feed={lidarFeed} compact sim={!!r.sim} go2={shown} goal={(p) => goalPick({ at: lidarGoalAt(b.loc, p) })} /> : subV === 'depth' ? <Feed fs={fs} ch="depth" big={false} can={can} sim={!!r.sim} see={see} simF={simDepth} /> : map;
+  const small = subV === 'lidar' ? <Lidar feed={lidarFeed} compact sim={!!r.sim} go2={shown} goal={lidarPick} /> : subV === 'depth' ? <Feed fs={fs} ch="depth" big={false} can={can} sim={!!r.sim} see={see} simF={simDepth} /> : map;
   const mainCamera = !aligning && vw === 'rgb' && !rear;
   const insetCamera = subV === 'rgb';
   // 켜진 탭 = 카메라 아닌 쪽 보기(큰 칸이 라이다 · 깊이 · 지도면 그것, 큰 칸이 카메라면 작은 칸) · 맞바꾼 뒤 「카메라」 가 켜져 있던 것(팀장 12/03 18:52)
@@ -1984,7 +1986,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       {/* 큰 보기 왼쪽 위: 돌아가기 · 보기 고르기 줄 아래에 어떤 로봇인지(이름 · 종류 · 팀장 11/30 00:53) */}
       {zoom && <div className="g dk zback" role="button" tabIndex={0} data-u4-zback onClick={() => flip(false)} onKeyDown={(e) => { if (e.key === 'Enter') flip(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg>돌아가기<small>Esc</small></div>}
       {aligning ? <AlignPane robot={r.id} loc={online ? s?.location : null} may={mayAlign} moving={moving} cancel={c.cancel} close={() => setAligning(false)} done={(m) => { setAligning(false); say(m); }} />
-        : vw === 'map' ? map : !mainCamera && <div className="mapv" data-u4-big={vw}>{vw === 'lidar' ? <Lidar feed={lidarFeed} sim={!!r.sim} go2={shown} same goal={(p) => goalPick({ at: lidarGoalAt(b.loc, p) })} /> : vw === 'rgb' ? <RearCam r={r} b={b} site={demoSite} cyber={sim} down={down} walk={moving} pick={goalPick} /> : <Feed fs={fs} ch={vw} big can={can} sim={!!r.sim} see={see} simF={simDepth} />}
+        : vw === 'map' ? map : !mainCamera && <div className="mapv" data-u4-big={vw}>{vw === 'lidar' ? <Lidar feed={lidarFeed} sim={!!r.sim} go2={shown} same goal={lidarPick} /> : vw === 'rgb' ? <RearCam r={r} b={b} site={demoSite} cyber={sim} down={down} walk={moving} pick={goalPick} /> : <Feed fs={fs} ch={vw} big can={can} sim={!!r.sim} see={see} simF={simDepth} />}
           {vw !== 'rgb' && vw !== 'lidar' && <SrcTag v={vw} />}</div>}   {/* 라이다 큰 칸 위 가운데는 앞 / 뒤 단추(카메라 3D 와 같은 자리 · 보기 이름은 켜진 탭이 보임) */}
       {(mainCamera || insetCamera) && <div className={insetCamera ? 'small' : 'mapv'} data-u4-big={mainCamera ? 'rgb' : undefined}
         data-swap={insetCamera ? '1' : undefined} data-cam-inset={insetCamera || undefined} data-u4-sub-view={insetCamera ? 'rgb' : undefined}

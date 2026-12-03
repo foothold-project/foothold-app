@@ -72,6 +72,8 @@ export type PickIn = {
    *  지도 보기(위에서 본 판 그림)는 없음 → 누른 지도 좌표 at 만 */
   ray?: { hits: readonly Hit[]; floorAt: (x: number, y: number) => number; top: boolean; front: { distance: number; up: number } | null; dirZ: number; ceiling?: number } | null;
   at?: { x: number; y: number } | null;
+  /** at 이 없을 때 섬에 띄울 까닭(라이다 3D · lidarGoalWhy). 없으면 그냥 무시(옛 그대로) */
+  atWhy?: string;
 };
 export type PickOut = { kind: 'ignore' } | { kind: 'lease' } | { kind: 'why'; why: string } | { kind: 'goal'; x: number; y: number; z: number };
 
@@ -107,7 +109,7 @@ export function judgePick(o: PickIn): PickOut {
     if (g.free && !g.free(...cellOf(g, x, y))) return { kind: 'why', why: PICK_NOTE.blocked };
     if (!s.level) return { kind: 'why', why: PICK_NOTE.level };
   } else {
-    if (!o.at) return { kind: 'ignore' };
+    if (!o.at) return o.atWhy ? { kind: 'why', why: o.atWhy } : { kind: 'ignore' };   // 라이다 3D 우클릭이 말 없이 사라지지 않게(팀장 12/03 21:19 241)
     ({ x, y } = o.at);
     if (!inGrid(g, x, y)) return { kind: 'why', why: PICK_NOTE.outside };
     if (g.free && !g.free(...cellOf(g, x, y))) return { kind: 'why', why: PICK_NOTE.blocked };
@@ -120,6 +122,9 @@ export const lidarGoalAt = (loc: { x?: number | null; y?: number | null; yaw?: n
   const c = Math.cos(loc.yaw), s = Math.sin(loc.yaw);
   return { x: loc.x + c * p.fwd - s * p.left, y: loc.y + s * p.fwd + c * p.left };
 };
+/** 라이다 3D 우클릭이 지도 좌표가 되지 못한 까닭: 바닥 밖(하늘 · 지평선 위) = 바닥을 찍으라 · 서버 위치 · 방향 없음 = 지도 위치 없음. 되면 undefined */
+export const lidarGoalWhy = (loc: { x?: number | null; y?: number | null; yaw?: number | null } | null | undefined, p: { fwd: number; left: number } | null) =>
+  !p ? PICK_NOTE.floor : loc?.x == null || loc.y == null || loc.yaw == null ? PICK_NOTE.nomap : undefined;
 const inGrid = (g: Grid, x: number, y: number) => { const [c, r] = cellOf(g, x, y); return c >= 0 && r >= 0 && c < g.w && r < g.h; };
 
 /** 누름 판정(옛 tap: 한 손가락 · 8 px · 0.5 s). PC 마우스 = 오른쪽 단추를 뗄 때(8 px 안 · 0.5 s 안), 폰 · 펜 = 0.5 s 동안 8 px 안에 머물면 그때 바로.

@@ -4,7 +4,7 @@
 // 캔버스는 마운트마다 새 렌더러가 만든 것을 쓰고 거둘 때 지운다(같은 캔버스에 렌더러를 다시 붙이면 forceContextLoss 뒤라 흰 칸이 된다 · 7c07a9b7).
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { sceneOrbit } from '../../orbit3';
 import { K, OX, OY, SITE_PX_H, SITE_PX_W, TEX_LOOK, lightNow, loadGo2, loadSite, ringLine, sitePose, toneSite } from '../../proto/site';
 import { useSiteTop } from '../../proto/site-top';
 import { useRt } from '../../rt';
@@ -92,8 +92,8 @@ export function DemoSite3D({ preview, nogo = true, robots = [], floor = '', vid 
       sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004;
       Object.assign(sun.shadow.camera, { left: -620, right: 620, top: 620, bottom: -620, near: 10, far: 4000 });
       scene.add(site, ground, hemi, sun, sun.target);
-      const orbit = new OrbitControls(cam, canvas);
-      orbit.maxPolarAngle = Math.PI / 2 - 0.01; orbit.minDistance = 1; orbit.maxDistance = 4000; orbit.enableRotate = true; orbit.enablePan = !preview; orbit.enableZoom = !preview;
+      const orbit = sceneOrbit(cam, canvas, 1, 4000);   // 앱 3D 조작 한 곳(orbit3 · 같은 끌기 · 휠 · 팀장 12/03 21:19)
+      orbit.enableDamping = false; orbit.maxPolarAngle = Math.PI / 2 - 0.01; orbit.enableRotate = true; orbit.enablePan = !preview; orbit.enableZoom = !preview;
       const ray = new THREE.Raycaster(), floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3();
       /** 화면 네 모서리 시선이 땅에 닿는 자리 → 작은 지도 칸(지평선 위 시선은 단지 끝으로) */
       const seen = () => {

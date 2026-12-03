@@ -6,7 +6,7 @@ import { mapLook, framePreview } from '../maplook';
 import { lightNow, SITE_TEX_GLB } from '../proto/site';
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { sceneOrbit } from '../orbit3';
 import type { Location, MapVersion } from '../../../contracts/ts';
 import { ApiFail, api, authMark, onAuthEnd } from '../api';
 import { rt, useRt } from '../rt';
@@ -146,8 +146,8 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
         }
         const preview = still ? framePreview(box, z) : null;
         const marks = new THREE.Group(); scene.add(marks);
-        const orbit = new OrbitControls(cam, canvas);
-        orbit.maxPolarAngle = Math.PI / 2 - 0.05; orbit.minDistance = 2; orbit.maxDistance = Math.max(size.x, size.y, size.z) * 3;   // 바닥 아래로 못 감
+        const orbit = sceneOrbit(cam, canvas, 2, Math.max(size.x, size.y, size.z) * 3);   // 앱 3D 조작 한 곳(orbit3 · 같은 끌기 · 휠 · 팀장 12/03 21:19)
+        orbit.enableDamping = false; orbit.maxPolarAngle = Math.PI / 2 - 0.05;   // 그리기는 움직일 때만(change) · 바닥 아래로 못 감
         orbit.listenToKeyEvents(el);   // 칸에 초점이 있으면 화살표로 옮기기
         const draw = () => { if (!look?.textured) scene.background = color('--bg', '#0B0E11'); gl.render(scene, cam); };
         const view = (top: boolean) => {
