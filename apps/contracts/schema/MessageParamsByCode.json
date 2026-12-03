@@ -7083,6 +7083,72 @@
       "title": "MessageParamsShiftHandover",
       "type": "object"
     },
+    "MessageParamsShiftResting": {
+      "additionalProperties": false,
+      "properties": {
+        "minutes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Minutes"
+        },
+        "minutes_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Minutes Text"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "minutes",
+        "minutes_text",
+        "reason",
+        "robot"
+      ],
+      "title": "MessageParamsShiftResting",
+      "type": "object"
+    },
     "MessageParamsShiftSentHome": {
       "additionalProperties": false,
       "properties": {
@@ -7276,6 +7342,111 @@
         "robot"
       ],
       "title": "MessageParamsSimActionUnsupported",
+      "type": "object"
+    },
+    "MessageParamsSimEventInjected": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Action"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "action",
+        "reason",
+        "robot"
+      ],
+      "title": "MessageParamsSimEventInjected",
+      "type": "object"
+    },
+    "MessageParamsSimEventLinkRestored": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Seconds"
+        },
+        "seconds_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Seconds Text"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot",
+        "seconds",
+        "seconds_text"
+      ],
+      "title": "MessageParamsSimEventLinkRestored",
       "type": "object"
     },
     "MessageParamsSimJointHot": {
@@ -9217,6 +9388,9 @@
     "SHIFT_HANDOVER": {
       "$ref": "#/$defs/MessageParamsShiftHandover"
     },
+    "SHIFT_RESTING": {
+      "$ref": "#/$defs/MessageParamsShiftResting"
+    },
     "SHIFT_SENT_HOME": {
       "$ref": "#/$defs/MessageParamsShiftSentHome"
     },
@@ -9231,6 +9405,12 @@
     },
     "SIM_ACTION_UNSUPPORTED": {
       "$ref": "#/$defs/MessageParamsSimActionUnsupported"
+    },
+    "SIM_EVENT_INJECTED": {
+      "$ref": "#/$defs/MessageParamsSimEventInjected"
+    },
+    "SIM_EVENT_LINK_RESTORED": {
+      "$ref": "#/$defs/MessageParamsSimEventLinkRestored"
     },
     "SIM_JOINT_HOT": {
       "$ref": "#/$defs/MessageParamsSimJointHot"
@@ -9449,6 +9629,9 @@
     "SHIFT_SUBSTITUTE_NONE",
     "SHIFT_SENT_HOME",
     "SHIFT_CHARGE_STARTED",
+    "SHIFT_RESTING",
+    "SIM_EVENT_INJECTED",
+    "SIM_EVENT_LINK_RESTORED",
     "SIM_ROBOT_START_STALE",
     "SIM_ROBOT_START_REJECTED",
     "SIM_ROBOT_REMOVE_STALE",

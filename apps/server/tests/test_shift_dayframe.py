@@ -5,11 +5,18 @@
 가짜 에이전트 소켓 둘 (mine = 주간 조, theirs = 야간 조) · 시뮬 배터리 모형 (apps/simagent/vitals.mjs 상수):
   서 있음 38.8 W = 16.4 %/h (BATTERY.standbyW) · 걷기 약 38 %/h (가정: 서 있음 + 걷기 관절 일 약 50 W) ·
   충전 43.75 %/h (CHARGER 3.5 A / 8 Ah, 충전 중 몸 전력 없음).
-FH_DAYFRAME_OUT 에 경로를 주면 사건 · 칸 · 30 분마다 배터리를 JSON 으로 남긴다 (보고 그림용)."""
+FH_DAYFRAME_OUT 에 경로를 주면 사건 · 칸 · 30 분마다 배터리를 JSON 으로 남긴다 (보고 그림용).
+
+현실 사건 모의 (sim_events.py, 팀장 12/02 14:52 · 04:20): 같은 하루를 사건 비율 10 % 로 다시 돌린다. 몸 (Body) 은 시뮬
+에이전트처럼 sim.event 를 일으킨다: 방전은 배터리를 그 값으로, 과열은 가장 뜨거운 관절을 그 온도로 (엉덩이 열 시정수
+3050 s 로 식음, apps/simagent/vitals.mjs), 끊김은 소켓을 닫고 그 초 뒤 다시 붙음 (그동안 실행은 PAUSED LINK_LOST, 600 초 뒤
+PAUSE_TIMEOUT 취소, executor/scenario_run.py), 넘어짐은 robot_info.fallen. FH_SIM_EVENTS_OUT 은 사건 날의 JSON."""
+import contextlib
 import json
+import math
 import os
 from datetime import datetime, timedelta, timezone
-from uuid import UUID
+from uuid import UUID, uuid5
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import create_engine, select
@@ -22,12 +29,17 @@ from .test_run_relay import synthetic_assignment
 from .test_run_scheduler import agent_ws
 from .test_run_scheduler import demo  # noqa: F401  (fixture)
 from .test_shift_rotation import Worker, set_robots
+from apps.server.fh_server import sim_events
 
 KST = ZoneInfo('Asia/Seoul')
 STEP = timedelta(seconds=30)
 WALK_PCT_H, STAND_PCT_H, CHARGE_PCT_H = 38.0, 38.8 / 236.8 * 100, 43.75
 PATROL = timedelta(minutes=25)
 DOCK = (50.0, 0.0)
+HIP_TAU_S = 3050  # apps/simagent/vitals.mjs THERMAL.hip.tauS
+PAUSE_TIMEOUT = timedelta(seconds=600)  # executor/scenario_run.py run_pause_timeout_s
+RIGHTED = timedelta(minutes=20)  # 가정: 넘어진 몸을 사람이 세우고 실행을 끝내는 시간 (쉬는 칸 30 분 안)
+SLOT_NS = UUID('3c1e8a2b-5f4d-4e6a-9b7c-2d8f1a0e5c43')
 
 
 def kst(day, hh, mm):
@@ -35,30 +47,92 @@ def kst(day, hh, mm):
 
 
 class Body(Worker):
-    """Worker + a battery that follows the clock, a patrol that ends after PATROL, and a return that walks to DOCK."""
-    def __init__(self, ws, name, **kw):
+    """Worker + a battery that follows the clock, a patrol that ends after PATROL, and a return that walks to DOCK.
+    sim.event 를 시뮬 에이전트처럼 일으킨다 (모듈 머리말)."""
+    def __init__(self, ws, name, reconnect=None, **kw):
         super().__init__(ws, **kw)
         self.name, self.x, self.y = name, 1.0, 2.0
         self.began = self.homing = None
         self.charge_until = None
+        self.reconnect, self.offline_until, self.paused_at = reconnect, None, None
+        self.hot_c, self.fallen, self.fall_now, self.fell_at = None, False, False, None
+        self.got = []  # (kind, at) sim.event 를 받은 차례
+
+    def temps(self, moving):
+        base = 40.0 if moving else 32.0
+        top = max(base, self.hot_c or 0.0)
+        return [int(base) - 4] * 11 + [int(round(top))]
 
     def state(self):
+        if self.offline_until is not None:
+            return  # 끊김: 보낼 곳이 없다
         floor_id, map_version_id = self.floor or (None, None)
+        moving = self.run is not None and self.run['status'] == 'MOVING'
         body = dict(t='state', pose={'floor_id': floor_id, 'map_version_id': map_version_id, 'x': self.x,
                                      'y': self.y, 'yaw': 0.0, 'confidence': 1.0}, speed=None,
                     battery={'soc': round(self.soc, 2)}, latched=self.latched, stop_gen=self.gen,
-                    stop_ref=self.stop_ref, applied=[0, 0, 0], mode='FREE', reported_run=self.run)
+                    stop_ref=self.stop_ref, applied=[0, 0, 0], mode='FREE', reported_run=self.run,
+                    robot_info=dict(source='GO2_DDS', attitude=dict(roll=1.4 if self.fallen else 0., pitch=0.),
+                                    error_code=None, fallen=self.fallen, fallen_source='imu_tilt_estimate',
+                                    temperature=dict(joints=self.temps(moving), battery=[30] * 4, imu=30,
+                                                     body=[30, 30], age_s=0.)))
         if self.run_result is not None:
             body['run_result'] = self.run_result
         self.ws.send_json(body)
+
+    def pump(self):
+        if self.offline_until is not None:
+            return
+        super().pump()
+        if self.fall_now:  # 서 있던 상태 바로 뒤 넘어진 상태 (realtime.watch_fall 은 0.5 초 안의 바로 섬을 본다)
+            self.fall_now, self.fallen = False, True
+            self.state()
+
+    def event(self, f, now):
+        kind = f['kind']
+        self.got.append((kind, now))
+        if kind == 'BATTERY_DRAIN':
+            self.soc = min(self.soc, f['soc_pct'])
+        elif kind == 'OVERHEAT':
+            self.hot_c = f['temp_c']
+        elif kind == 'FALL':
+            self.fall_now, self.fell_at = True, now
+        elif kind == 'LINK_DROP':
+            if self.run is not None and self.run['status'] == 'MOVING':  # execution_disconnected: PAUSED LINK_LOST
+                self.run = {**self.run, 'status': 'PAUSED', 'wait_reason': 'LINK_LOST'}
+                self.paused_at = now
+            self.ws.close()
+            self.offline_until = now + timedelta(seconds=f['seconds'])
 
     def advance(self, now, dt):
         for f in self.seen[self.read if hasattr(self, 'read') else 0:]:
             if f.get('t') == 'sim.charge':
                 self.charge_until = datetime.fromisoformat(f['until']) if f.get('on') else None
+            elif f.get('t') == 'sim.event':
+                self.event(f, now)
         self.read = len(self.seen)
+        if self.offline_until is not None and now >= self.offline_until:
+            self.offline_until = None
+            self.ws = self.reconnect()
+            self.ws.send_json(hello())
+        if self.run is not None and self.run['status'] == 'PAUSED' and self.paused_at is not None \
+                and now - self.paused_at >= PAUSE_TIMEOUT:
+            self.run = {**self.run, 'status': 'CANCELED', 'fail_code': 'PAUSE_TIMEOUT', 'wait_reason': None}
+            self.paused_at = None
+        if self.hot_c is not None:
+            base = 40.0 if self.run is not None and self.run['status'] == 'MOVING' else 32.0
+            self.hot_c = base + (self.hot_c - base) * math.exp(-dt.total_seconds() / HIP_TAU_S)
+            if self.hot_c < base + 1:
+                self.hot_c = None
+        if self.fallen and now - self.fell_at >= RIGHTED:
+            self.fallen = False  # 사람이 세움: 걷던 실행은 그 사람이 끝낸다
+            if self.run is not None and self.run['status'] not in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'):
+                self.run = {**self.run, 'status': 'ABORTED', 'fail_code': 'OPERATOR_ABORT', 'wait_reason': None}
         hours = dt.total_seconds() / 3600
         moving = self.run is not None and self.run['status'] == 'MOVING'
+        if self.fallen:
+            self.soc = max(0.0, self.soc - STAND_PCT_H * hours)
+            return  # 넘어진 몸은 걷지 못한다 (지점이 늘지 않는다)
         if self.charge_until is not None and now < self.charge_until and not moving:
             self.soc = min(100.0, self.soc + CHARGE_PCT_H * hours)
         else:
@@ -99,7 +173,8 @@ def patrols(seeded, good, robot, windows):
         for start, end in windows:
             at = start
             while at + PATROL <= end:
-                db.add(ScheduleSlot(org_id=seeded['org'], robot_id=seeded['robots'][robot], kind='CONFIRMED',
+                db.add(ScheduleSlot(id=uuid5(SLOT_NS, f'{robot}:{at.isoformat()}'),  # 씨앗 고정 고르기가 재현되게
+                    org_id=seeded['org'], robot_id=seeded['robots'][robot], kind='CONFIRMED',
                     scenario_id=UUID(good['scenario_id']), scenario_version=1, assignment_id=assignment,
                     start_at=at, end_at=at + PATROL, memo=f'mission-v3 F-A {at.astimezone(KST):%H:%M} {robot}',
                     created_by=seeded['users']['one'], confirmed_by=seeded['users']['one'], duty=True))
@@ -108,8 +183,10 @@ def patrols(seeded, good, robot, windows):
     engine.dispose()
 
 
-def test_a_crew_day_keeps_batteries_up_with_substitutes_and_charging(demo, seeded):
+def run_day(demo, seeded, *, rate=0.0, seed='1203', out=None):
+    """정본 하루 틀 (06:00 → FH_DAYFRAME_UNTIL_H:30 KST) 을 돌리고 {low, trace, events, slots} 를 돌려준다."""
     client, sched, clock = demo
+    sched.sim_event_config = (rate, seed)  # 현실 사건 모의 (0 = 끔, 기존 하루 틀)
     dock = lambda: dict(x=DOCK[0], y=DOCK[1], yaw=0.0, floor_id=good['floor_id'], map_version_id=good['map_version_id'])
     good = synthetic_assignment(seeded)
     set_robots(seeded, mine=dict(simulation=True, demo=True, shift_crew='DAY', charge_pose=dock()),
@@ -120,9 +197,12 @@ def test_a_crew_day_keeps_batteries_up_with_substitutes_and_charging(demo, seede
     where = (good['floor_id'], good['map_version_id'])
     clock[0] = kst(3, 6, 0)
     trace = []
-    with agent_ws(client, seeded, 'mine') as wa, agent_ws(client, seeded, 'theirs') as wb:
+    with contextlib.ExitStack() as stack:
+        connect = lambda key: stack.enter_context(agent_ws(client, seeded, key))
+        wa, wb = connect('mine'), connect('theirs')
         wa.send_json(hello()); wb.send_json(hello())
-        a, b = Body(wa, 'mine', soc=62.0, floor=where), Body(wb, 'theirs', soc=48.0, floor=where)
+        a = Body(wa, 'mine', reconnect=lambda: connect('mine'), soc=62.0, floor=where)
+        b = Body(wb, 'theirs', reconnect=lambda: connect('theirs'), soc=48.0, floor=where)
         low = {'mine': 100.0, 'theirs': 100.0}
         while clock[0] < kst(3, int(os.environ.get('FH_DAYFRAME_UNTIL_H', 23)), 30):
             for body in (a, b):
@@ -140,21 +220,31 @@ def test_a_crew_day_keeps_batteries_up_with_substitutes_and_charging(demo, seede
             for body in (a, b):
                 body.advance(clock[0], step)
             clock[0] += step
+        got = {x.name: [(k, at.astimezone(KST).strftime('%H:%M:%S')) for k, at in x.got] for x in (a, b)}
     engine = create_engine(seeded['urls']['migrate'])
     names = {v: k for k, v in seeded['robots'].items()}
     with DBSession(engine) as db:
         events = [dict(at=e.at.astimezone(KST).strftime('%H:%M:%S'), code=e.code, robot=names.get(e.robot_id),
-                       reason=(e.data or {}).get('reason'), message=e.message)
-                  for e in db.scalars(select(Event).where(Event.code.like('SHIFT_%') | Event.code.like('SCHEDULE_RUN_%'))
+                       reason=(e.data or {}).get('reason'), message=e.message, data=e.data)
+                  for e in db.scalars(select(Event).where(Event.code.like('SHIFT_%') | Event.code.like('SCHEDULE_RUN_%')
+                                                          | Event.code.like('SIM_EVENT_%') | Event.code.like('ROBOT_FALL_%'))
                                       .order_by(Event.at, Event.id))]
-        slots = [dict(robot=names.get(s.robot_id), kind=s.kind, start=s.start_at.astimezone(KST).strftime('%H:%M'),
+        slots = [dict(id=str(s.id), robot=names.get(s.robot_id), kind=s.kind, start=s.start_at.astimezone(KST).strftime('%H:%M'),
                       end=s.end_at.astimezone(KST).strftime('%H:%M'), memo=s.memo, state=s.run_state, code=s.run_code)
                  for s in db.scalars(select(ScheduleSlot).order_by(ScheduleSlot.start_at, ScheduleSlot.memo))]
     engine.dispose()
-    if os.environ.get('FH_DAYFRAME_OUT'):
-        with open(os.environ['FH_DAYFRAME_OUT'], 'w') as out:
-            json.dump(dict(low=low, trace=trace, events=events, slots=slots), out, ensure_ascii=False, indent=1)
+    day = dict(rate=rate, seed=seed, low=low, trace=trace, events=events, slots=slots, got=got)
+    if out:
+        with open(out, 'w') as stream:
+            json.dump(day, stream, ensure_ascii=False, indent=1, default=str)
+    return day
+
+
+def test_a_crew_day_keeps_batteries_up_with_substitutes_and_charging(demo, seeded):
+    day = run_day(demo, seeded, out=os.environ.get('FH_DAYFRAME_OUT'))
+    low, trace, events, slots = day['low'], day['trace'], day['events'], day['slots']
     codes = [e['code'] for e in events]
+    assert not [c for c in codes if c.startswith('SIM_EVENT_')]  # 끈 날에는 사건이 없다
     assert codes.count('SHIFT_CHANGED') == 3  # 켜짐 맞춤 (야간) · 07:00 · 19:00
     assert 'SHIFT_CHARGE_STARTED' in codes
     assert min(low.values()) > 5, low  # 누구도 바닥나지 않는다 (이전: 계속 걸어 0 %)
@@ -165,3 +255,68 @@ def test_a_crew_day_keeps_batteries_up_with_substitutes_and_charging(demo, seede
     done = [s for s in patrol if s['state'] == 'DONE']
     assert not [s for s in patrol if s['code'] == 'BATTERY_EMPTY']
     assert len(done) >= len([s for s in patrol if not s['memo'].startswith('대신 맡기')]) * 0.6, patrol
+
+
+def handled(day, injected):
+    """사건 하나의 뒤처리를 사건 기록에서 찾는다: 종류별로 근무조 규칙이 낸 사건 이름들."""
+    kind, robot, slot = injected['data']['kind'], injected['robot'], injected['data']['slot_id']
+    after = [e for e in day['events'] if e['at'] >= injected['at']]
+    mine = lambda code, **kw: [e for e in after if e['code'] == code and e['robot'] == robot
+                               and all((e['data'] or {}).get(k) == v for k, v in kw.items())]
+    took = mine('SHIFT_SUBSTITUTED', slot_id=slot) or mine('SHIFT_SUBSTITUTE_NONE', slot_id=slot)
+    if kind == 'BATTERY_DRAIN':
+        return dict(took=[e['code'] for e in took], why=[e['reason'] for e in took],
+                    home=bool(mine('SHIFT_SENT_HOME') or [e for e in took if e['code'] == 'SHIFT_SUBSTITUTED']),
+                    charge=bool(mine('SHIFT_CHARGE_STARTED')))
+    if kind == 'OVERHEAT':
+        return dict(took=[e['code'] for e in took], why=[e['reason'] for e in took],
+                    rest=[e['data']['why'] for e in mine('SHIFT_RESTING')])
+    if kind == 'FALL':
+        # ROBOT_FALL_OBSERVED 의 시각은 서버 벽시계 (realtime.watch_fall now()) 라 가짜 시계와 견주지 않는다
+        fall = [e for e in day['events'] if e['code'] == 'ROBOT_FALL_OBSERVED' and e['robot'] == robot]
+        return dict(took=[e['code'] for e in took], why=[e['reason'] for e in took],
+                    rest=[e['data']['why'] for e in mine('SHIFT_RESTING')],
+                    observed=len(fall), clip=[(e['data'] or {}).get('clip') for e in fall])
+    back = mine('SIM_EVENT_LINK_RESTORED', slot_id=slot)
+    return dict(took=[e['code'] for e in took], why=[e['reason'] for e in took], restored=len(back),
+                unsecured_s=[e['data']['window_s'] for e in back])
+
+
+def test_a_crew_day_with_real_world_incidents_about_ten_percent(demo, seeded):
+    """같은 하루 + 현실 사건 10 % (씨앗 고정). 사건 수 · 종류 · 처리 결과를 단언한다. 비율 · 씨앗은 FH_SIM_EVENT_RATE ·
+    FH_SIM_EVENT_SEED 로 바꿀 수 있다 (기본 0.1 · '1203')."""
+    rate = float(os.environ.get('FH_SIM_EVENT_RATE', '0.1'))
+    seed = os.environ.get('FH_SIM_EVENT_SEED', '1203')
+    day = run_day(demo, seeded, rate=rate, seed=seed, out=os.environ.get('FH_SIM_EVENTS_OUT'))
+    events, slots = day['events'], day['slots']
+    missions = [s for s in slots if s['kind'] == 'CONFIRMED' and not s['memo'].startswith('대신 맡기')]
+    start = sim_events.op_day(kst(3, 12, 0), ['07:00', '19:00'])
+    planned = sim_events.pick(seed, start.date(), [UUID(s['id']) for s in missions], rate)
+    assert len(planned) == int(len(missions) * rate + 0.5)  # 그날 임무의 약 10 % (재현: 같은 씨앗 · 같은 칸)
+    injected = [e for e in events if e['code'] == 'SIM_EVENT_INJECTED']
+    assert {e['data']['slot_id'] for e in injected} <= {str(s) for s in planned}
+    assert [e['data']['kind'] for e in injected] == [planned[UUID(e['data']['slot_id'])]['kind'] for e in injected]
+    started = [s for s in missions if str(s['id']) in {str(p) for p in planned} and s['state'] not in (None, 'SKIPPED', 'MISSED')]
+    assert len(injected) == len(started), (injected, started)  # 시작한 고른 칸마다 한 번
+    assert all(e['robot'] in ('mine', 'theirs') for e in injected)  # 실기 칸은 없다 (시뮬 둘만)
+    got = [k for name in ('mine', 'theirs') for k, _ in day['got'][name]]
+    assert sorted(got) == sorted(e['data']['kind'] for e in injected)  # 몸이 받은 사건 = 서버가 남긴 사건
+    for e in injected:
+        result = handled(day, e)
+        e['handled'] = result
+        kind = e['data']['kind']
+        if kind == 'BATTERY_DRAIN':
+            assert 'BATTERY_LOW' in result['why'] and result['home'], result
+        elif kind == 'OVERHEAT':
+            assert 'OVERHEAT' in result['why'] and result['rest'] == ['OVERHEAT'], result
+        elif kind == 'FALL':
+            assert 'FALLEN' in result['why'] and result['rest'] == ['FALLEN'] and result['observed'] >= 1, result
+            assert result['clip'][0] is True, result  # 기록 클립 · 알림 (ROBOT_FALL_OBSERVED)
+        else:
+            assert result['restored'] == 1 and result['unsecured_s'][0] > 0, result
+            assert 'LINK_LOST' in result['why'], result
+    assert min(day['low'].values()) > 0, day['low']  # 사건이 있어도 바닥 (0 %) 까지 걷지 않는다
+    if os.environ.get('FH_SIM_EVENTS_OUT'):
+        with open(os.environ['FH_SIM_EVENTS_OUT'], 'w') as stream:
+            json.dump(dict(day, injected=injected, planned={str(k): v for k, v in planned.items()}), stream,
+                      ensure_ascii=False, indent=1, default=str)

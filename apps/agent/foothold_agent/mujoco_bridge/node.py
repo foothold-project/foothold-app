@@ -96,6 +96,31 @@ def sim_charge(frame, now=None):
     return (True, left) if left > 0 else (False, None)
 
 
+SIM_EVENT_VALUE = {'BATTERY_DRAIN': ('soc_pct', 1, 100), 'OVERHEAT': ('temp_c', 1, 150), 'LINK_DROP': ('seconds', 1, 120),
+                   'FALL': (None, None, None)}
+
+
+def sim_event(frame):
+    """Server AgentSimEvent (fh_server/sim_events.py, 현실 사건 모의) -> {kind, value}, else None.
+    value: soc_pct · temp_c · seconds of that kind (None for FALL). A frame out of the contract is None (ignored)."""
+    if isinstance(frame, (str, bytes)):
+        if b'sim.event' not in (frame if isinstance(frame, bytes) else frame.encode('utf-8', 'replace')):
+            return None
+        try:
+            frame = json.loads(frame)
+        except (ValueError, UnicodeError, RecursionError):
+            return None
+    if not isinstance(frame, dict) or frame.get('t') != 'sim.event' or frame.get('kind') not in SIM_EVENT_VALUE:
+        return None
+    name, low, high = SIM_EVENT_VALUE[frame['kind']]
+    if name is None:
+        return {'kind': frame['kind'], 'value': None}
+    value = frame.get(name)
+    if type(value) not in (int, float) or not math.isfinite(value) or not low <= value <= high:
+        return None
+    return {'kind': frame['kind'], 'value': float(value)}
+
+
 def posture(raw):
     """Child posture (apps/simagent/posture.mjs) and body_still -> (state, still), or None."""
     if not isinstance(raw, dict) or raw.get('posture') not in POSTURES:
@@ -361,6 +386,11 @@ class MujocoNode:
             self.charge_sent = self._charge_seq  # gate stand_up at once, before the child confirms it
         self._send({'t': 'charge', 'on': True, 'for_s': float(for_s), 'seq': self._charge_seq} if on
                    else {'t': 'charge', 'on': False, 'seq': self._charge_seq})
+
+    def event(self, kind, value=None):
+        """현실 사건 모의 줄 (child.mjs 'event'): BATTERY_DRAIN 배터리를 value % 로 · OVERHEAT 가장 뜨거운 관절을 value °C 로 ·
+        FALL 몸을 옆으로 밀어 넘어뜨림. LINK_DROP 은 자식이 아니라 서버 연결의 일 (link.client.Client.drop_link)."""
+        self._send({'t': 'event', 'kind': kind, 'value': value})
 
     def battery_refusal(self):
         """BATTERY_CHARGING / BATTERY_EMPTY from the latest fresh child line, else None (S16 run · posture gate)."""

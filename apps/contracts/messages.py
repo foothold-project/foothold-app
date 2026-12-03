@@ -119,8 +119,11 @@ EVENT_MESSAGE_PARAMS = {
     'SHIFT_SUBSTITUTED': ('time', 'action', 'reason', 'robot'),
     'SHIFT_SUBSTITUTE_FAILED': ('time', 'reason', 'robot'),
     'SHIFT_SUBSTITUTE_NONE': ('time', 'reason', 'robot'),
-    'SHIFT_SENT_HOME': ('time', 'reason', 'robot'),  # 서버가 남김: 근무조 실행이 배터리 낮음이라 충전 자리로 돌려보냄
+    'SHIFT_SENT_HOME': ('time', 'reason', 'robot'),  # 서버가 남김: 근무조 실행이 배터리 낮음 · 과열이라 충전 자리로 돌려보냄
     'SHIFT_CHARGE_STARTED': ('time', 'reason', 'robot'),  # 서버가 남김: 쉬는 조 로봇이 배터리 낮아 충전 칸을 시작함
+    'SHIFT_RESTING': ('time', 'minutes', 'minutes_text', 'reason', 'robot'),  # 서버가 남김: 과열 · 넘어짐 뒤 쉬는 칸 (정비)
+    'SIM_EVENT_INJECTED': ('time', 'action', 'reason', 'robot'),  # 서버가 남김: 현실 사건 모의를 시뮬 순찰에 넣음 (sim_events.py)
+    'SIM_EVENT_LINK_RESTORED': ('time', 'robot', 'seconds', 'seconds_text'),  # 서버가 남김: 모의 통신 끊김 뒤 다시 붙음
     'SIM_ROBOT_START_STALE': ('time', 'compensation', 'person'),
     'SIM_ROBOT_START_REJECTED': ('time', 'person'),
     'SIM_ROBOT_REMOVE_STALE': ('time', 'person'),
