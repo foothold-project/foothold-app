@@ -277,12 +277,38 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
     expect(asked[asked.length - 1].has('source')).toBe(false);
     ITEMS_OFF = false;
   });
-  it('서버에서 관절 기록을 받으면 3D 재현과 탐색 조작을 제공한다', async () => {
+  it('서버에서 관절 기록을 받으면 3D 재현이 아래 재생 막대 하나(시안 u8_2)를 따른다', async () => {
     serve(); await open(false);
     act(() => { $('[data-ev="1"]')!.click(); }); await flush();
     await vi.waitFor(() => expect($('[data-joint-replay] [data-go2-model]')).not.toBeNull());
-    expect(($('[aria-label="관절 재현 시각"]') as HTMLInputElement).max).toBe('1');
-    expect($('[data-joint-replay]')!.textContent).toContain('10 Hz');
+    expect($('[aria-label="관절 재현 시각"]')).toBeNull();   // 따로 도는 재생 막대 없음
+    expect($('[data-joint-pane]')!.textContent).toContain('10 Hz');
+    expect($('[data-joint-tilt]')!.textContent).toContain('0°');
+    expect($('#tl[data-seek]')).not.toBeNull();
+    // 영상이 없으면 같은 막대가 관절 기록을 재생: 막대 끝을 누르면 재현이 그 시각(1 초) 자세로
+    act(() => { $('#tl')!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 900, buttons: 1 })); });
+    expect($('[data-joint-replay]')!.getAttribute('data-joint-t')).toBe('1.00');
+    expect(($('#pp') as HTMLButtonElement).disabled).toBe(false);
+  });
+  it('실시간 사건에 서버가 남긴 클립(data.retained_video)은 ▶ 칸 · 길이 · 그 사건 클립 조회 · 출처 이름', async () => {
+    const KV = { id: 'c-k1', start_at: new Date(Date.parse(AT) - 10_000).toISOString(), end_at: new Date(Date.parse(AT) + 5_000).toISOString(), source: 'joint_replay' };
+    const K = ev('k1', { severity: 'WARN', code: 'SIM_JOINT_HOT', data: { retained_clip: true, retained_video: KV } });
+    serve();
+    const clipsAsked: string[] = [];
+    const base = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+      const [path, qs = ''] = url.replace(/^\/api\/v1/, '').split('?');
+      if (path === '/events') return new Response(JSON.stringify({ items: [K], next_cursor: null }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (path === '/robots/r-a/records/clips') { clipsAsked.push(qs); return new Response(JSON.stringify({ items: [{ clip_id: 'c-k1', event_id: 'k1', robot_id: 'r-a', start_at: KV.start_at, end_at: KV.end_at, status: 'READY', url: '/api/v1/robots/r-a/records/clips/c-k1/media', reason: null, source: 'joint_replay' }], next_cursor: null }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
+      return base(url, init);
+    });
+    await open(false);
+    expect($('[data-ev="k1"] [data-len]')!.textContent).toBe('15.0 초');
+    act(() => { $('[data-ev="k1"]')!.click(); }); await flush();
+    await vi.waitFor(() => expect($('[data-clip-pane] video')).not.toBeNull());
+    expect(clipsAsked).toEqual(['event_id=k1']);
+    expect($('[data-clip-pane]')!.textContent).toContain('관절 기록 영상');
+    expect(document.body.textContent).toContain('카메라 없음 · 관절 기록으로 그림');
   });
 });
 

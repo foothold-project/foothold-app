@@ -5,7 +5,7 @@
 import { useToast } from '../proto/toasts';
 import { langPref, useLang } from '../lang';
 import { EmptyArt } from '../emptyart';
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import '../proto/ui.pv.css';
 import '../proto/pc.pv.css';
 import '../proto/dark.pv.css';
@@ -21,7 +21,7 @@ import { useTheme } from '../theme';
 import { ReportPanel, RunReportU15, takeOpen } from './missionreport';
 import { CLIP_EXPIRED, DOWNLOAD_EXPIRED, clipEvent, fail, mediaExpired, playable, reason, videoOf } from './records';
 import { BAD_DAY, MODE_SWITCHES, NONE, QUICK, full, historyRange, isEvent, namesOf, params, evText, sentence, sevOf, shape, stamp, told, useEvents, why, type Filter, type HistoryCtx, type Names } from './history';
-import { JointReplay } from './simhistory';
+import { JointReplay, tiltDeg } from './simhistory';
 import { stageGrow } from '../stage';
 import { Pick as FieldPick } from './u4/pick';
 import { GAITS, GAIT_NOTE } from '../gait';
@@ -429,39 +429,76 @@ function SevRow({ e, n, on, pick }: { e: Ev; n: Names; on: boolean; pick: () => 
 }
 
 type Load<T> = { ok: T } | { why: string } | null;
-/** 클립 있는 사건(u8_2 · 모의 실행이면 u8_5): 영상 = 이 사건 EventClip(READY 만 재생), 3D 관절 재현 = joint-log. 서버가 501 이면 그 까닭 한 줄, 받지 않은 영상 · 재현을 그리지 않는다 */
+/** 클립 있는 사건(u8_2 · 모의 실행이면 u8_5): 영상 = 이 사건 EventClip(READY 만 재생), 3D 관절 재현 = joint-log. 서버가 501 이면 그 까닭 한 줄, 받지 않은 영상 · 재현을 그리지 않는다.
+ *  시간축 하나(시안 u8_2 아래 재생 막대 하나): 영상이 있으면 영상 시각이 시계, 3D 재현은 그 시각의 관절 프레임을 그린다. 영상이 없고 관절 기록만 있으면 같은 막대가 관절 기록을 재생한다 */
 function ClipView({ e, n, c }: { e: Ev; n: Names; c: HistoryCtx }) {
   const english = useLang() === 'en';
   const history = !!e.data?.sim_history, sim = history || !!n.sim(e), l = lvOf(e), robot = e.robot_id;
   const [clip, setClip] = useState<Load<EventClip | undefined>>(null), [joint, setJoint] = useState<Load<JointLogReplay>>(null);
   useEffect(() => {
     if (!robot) { setClip({ why: '로봇이 없는 사건이라 클립을 찾을 수 없습니다.' }); setJoint({ why: '로봇이 없는 사건입니다.' }); return; }
-    records.clips(robot, c.cancel, history ? e.id : undefined).then((r) => setClip({ ok: r.items.find((x) => x.event_id === e.id) }), (x) => setClip({ why: fail(x) }));
+    records.clips(robot, c.cancel, history || playable(e) ? e.id : undefined).then((r) => setClip({ ok: r.items.find((x) => x.event_id === e.id) }), (x) => setClip({ why: fail(x) }));
     records.jointLog(robot, e.id, c.cancel).then((r) => setJoint({ ok: r }), (x) => setJoint({ why: fail(x) }));
   }, []);
   const got = clip && 'ok' in clip ? clip.ok : undefined, ready = got?.status === 'READY' && !!got.url ? got : null;
+  const log = joint && 'ok' in joint && joint.ok.frames.length > 1 ? joint.ok : null;
   const again = (id: string) => robot && records.clip(robot, id, c.cancel).then((r) => setClip({ ok: r }), (x) => setClip({ why: fail(x) }));
-  // 시간 막대: 사건(0 초) 기준. 계약 창 = 10 초 전 ~ 5 초 뒤(넘어짐은 일어설 때까지 · end_at null)
+  // 시간 막대: 사건(0 초) 기준. 계약 창 = 10 초 전 ~ 5 초 뒤(넘어짐은 일어설 때까지 · end_at null). 영상이 없으면 관절 기록 범위
   const rel = (iso: string) => (Date.parse(iso) - Date.parse(e.at)) / 1000;
-  const S = got ? rel(got.start_at) : -10, end = got?.end_at ? rel(got.end_at) : null;
+  const logS = log ? rel(log.start_at) : null, logE = log && logS !== null ? logS + log.frames[log.frames.length - 1].t : null;
+  const S = got ? rel(got.start_at) : logS ?? -10, end = got?.end_at ? rel(got.end_at) : got ? null : logE;
   const v = useRef<HTMLVideoElement>(null), [t, setT] = useState(S), [dur, setDur] = useState<number | null>(null), [play, setPlay] = useState(false), [rate, setRate] = useState(1), [loop, setLoop] = useState(true), [mediaError, setMediaError] = useState(false), [gone, setGone] = useState(false);
   const E = end ?? (dur !== null ? S + dur : 5);
+  const video = !!ready && !mediaError, jointOnly = !video && !!log;
   useEffect(() => { if (v.current) { v.current.playbackRate = rate; v.current.loop = loop; } }, [rate, loop, ready]);
+  useEffect(() => { if (jointOnly) setT(S); }, [jointOnly, S]);
+  // 재생 중 시계: 영상이면 영상 시각을 매 화면마다 읽고(timeupdate 는 초에 4 번뿐), 관절 기록만이면 배속대로 앞으로 · 반복
+  const clock = useRef({ t: S }); clock.current.t = t;
+  useEffect(() => {
+    if (!play) return;
+    let frame = 0, last = performance.now();
+    const step = (now: number) => {
+      if (video && v.current) setT(S + v.current.currentTime);
+      else if (jointOnly) {
+        let next = clock.current.t + ((now - last) / 1000) * rate;
+        if (next >= E) { if (loop) next = S; else { setT(E); setPlay(false); return; } }
+        setT(next);
+      }
+      last = now; frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [play, video, jointOnly, rate, loop, S, E]);
   const p = (x: number) => `${(Math.min(Math.max((x - S) / (E - S || 1), 0), 1) * 100).toFixed(2)}%`;
   const ticks = [] as number[]; for (let x = Math.ceil(S / 5) * 5; x <= E + 1e-9; x += 5) ticks.push(x);
   const unit = english ? 's' : '초';
   const sign = (x: number) => `${x < 0 ? '−' : x > 0 ? '+' : ''}${Math.abs(x).toFixed(1)} ${unit}`;
   const tick = (x: number) => `${x < 0 ? '−' : x > 0 ? '+' : ''}${Math.abs(x)} ${unit}`;
   const why = !clip ? '클립을 확인하는 중…' : 'why' in clip ? `영상을 볼 수 없습니다. ${clip.why}` : ready ? '' : got ? reason(got) : '이 사건의 클립이 아직 없습니다.';
-  const toggle = () => { const x = v.current; if (!x) return; if (x.paused) { void x.play().catch(() => setMediaError(true)); } else x.pause(); };
+  const toggle = () => {
+    if (jointOnly) { if (!play && t >= E) setT(S); setPlay(!play); return; }
+    const x = v.current; if (!x) return; if (x.paused) { void x.play().catch(() => setMediaError(true)); } else x.pause();
+  };
+  // 막대를 누르거나 끌면 그 시각으로(영상 · 3D 재현 함께)
+  const seek = (x: ReactPointerEvent<HTMLDivElement>) => {
+    if (off) return;
+    const r = x.currentTarget.getBoundingClientRect(), to = S + Math.min(Math.max((x.clientX - r.left) / (r.width || 1), 0), 1) * (E - S);
+    if (video && v.current) v.current.currentTime = Math.max(0, to - S);
+    setT(to);
+  };
   const at = e.robot_at ?? e.at, sub = history ? (english ? 'Simulation history time' : '시뮬 이력 시각') : e.robot_at ? (sim ? '시뮬 시각' : '로봇 시각') : '서버가 받은 시각';
-  const off = !ready || mediaError;
+  const off = !video && !jointOnly;
+  const kept = !history && !!got?.source;
+  const what = history ? (english ? 'Simulation replay video' : '시뮬 재현 영상')
+    : got?.source === 'joint_replay' ? (english ? 'Joint record video' : '관절 기록 영상')
+      : got?.source === 'simulation_camera' ? (english ? 'Simulation replay video' : '시뮬 재현 영상') : sim ? '시뮬 화면 녹화' : '앞 카메라';
+  const peak = log ? Math.max(...log.frames.map((f) => tiltDeg(f.base.wxyz))) : null;
   return <>
     <div className={`vid c${sim ? ' sim' : ''}`} data-clip-pane>
       {ready && <video ref={v} src={ready.url!} playsInline preload="metadata" onTimeUpdate={(x) => setT(S + x.currentTarget.currentTime)}
         onLoadedMetadata={(x) => { setDur(x.currentTarget.duration || null); setT(S + x.currentTarget.currentTime); }}
         onError={() => { setMediaError(true); void mediaExpired(ready.url!).then(setGone); }} onPlay={() => setPlay(true)} onPause={() => setPlay(false)} onEnded={() => setPlay(false)} />}
-      {ready && <span className="g dk ov" style={{ left: '18px', top: '18px' }}><Ic d={IC.video} s={16} />{history ? (english ? 'Simulation replay video' : '시뮬 재현 영상') : sim ? '시뮬 화면 녹화' : '앞 카메라'}<small>{english ? 'Server-made clip' : '서버가 만든 클립'} · {(E - S).toFixed(1)} {unit}</small></span>}
+      {ready && <span className="g dk ov" style={{ left: '18px', top: '18px' }}><Ic d={IC.video} s={16} />{what}<small>{english ? 'Server-made clip' : '서버가 만든 클립'} · {(E - S).toFixed(1)} {unit}</small></span>}
       {sim && <span className="g dk ov" style={{ right: '18px', top: '18px', borderStyle: 'dashed' }}>모의 실행</span>}
       {ready && !inApp() && (gone ? <span className="g dk ov u8-clip-download" role="link" aria-disabled="true" data-download-off title={DOWNLOAD_EXPIRED} style={{ opacity: 0.55, cursor: 'not-allowed' }}>
         <Ic d={IC.dl} s={16} />{langPref() === 'en' ? 'Download MP4' : 'MP4 다운로드'}<small>{DOWNLOAD_EXPIRED}</small></span>
@@ -472,18 +509,18 @@ function ClipView({ e, n, c }: { e: Ev; n: Names; c: HistoryCtx }) {
       <div className="tc"><small>{sub}</small>{full(at).slice(11)}.{String(new Date(at).getMilliseconds()).padStart(3, '0').slice(0, 1)}</div>
     </div>
     <div className={`vid d${sim ? ' sim' : ''}`} data-joint-pane>
-      <span className="g dk ov" style={{ left: '18px', top: '18px' }}><Ic d={IC.cube} s={16} />3D 관절 재현</span>
+      <span className="g dk ov" style={{ left: '18px', top: '18px' }}><Ic d={IC.cube} s={16} />3D 관절 재현{log && <small>{english ? `Joints · tilt recorded ${log.rate_hz} Hz` : `관절 · 몸 기울기 기록 ${log.rate_hz} Hz`}</small>}</span>
       {!joint ? <p className="u8-vwhy" role="status">관절 기록을 확인하는 중…</p>
         : 'why' in joint ? <p className="u8-vwhy" data-joint-why>관절 재현을 볼 수 없습니다. {joint.why}</p>
-          : <JointReplay log={joint.ok} at={e.at} />}
+          : <JointReplay log={joint.ok} at={e.at} t={t} />}
     </div>
     <div className="pane trp" aria-disabled={off || undefined} data-trp>
       <button type="button" className="pp" id="pp" aria-label={play ? '멈춤' : '재생'} disabled={off} onClick={toggle}><Ic d={play ? IC.pause : IC.play} s={22} /></button>
       <div className="now"><small>사건 기준</small><span id="now">{sign(t)}</span></div>
-      <div className="tl" id="tl"><div className="tr" /><div className="seg done" style={{ left: '0', width: p(t) }} />
+      <div className="tl" id="tl" onPointerDown={(x) => { x.currentTarget.setPointerCapture?.(x.pointerId); seek(x); }} onPointerMove={(x) => { if (x.buttons & 1) seek(x); }} data-seek><div className="tr" /><div className="seg done" style={{ left: '0', width: p(t) }} />
         {E > 5 && <div className="seg ex" style={{ left: p(5), width: `calc(100.00% - ${p(5)})` }} />}
         <span className="mk" style={{ left: p(0), color: LV_COLOR[l] }}>사건<i style={{ background: LV_COLOR[l] }} /></span>
-        {history && ready ? <span className="mk" style={{ left: '100%', color: 'var(--mu2)', transform: 'translateX(-100%)', alignItems: 'flex-end' }}>끝 {sign(E)}<i style={{ background: 'rgba(255,255,255,.35)' }} /></span>
+        {(history || kept) && ready ? <span className="mk" style={{ left: '100%', color: 'var(--mu2)', transform: 'translateX(-100%)', alignItems: 'flex-end' }}>끝 {sign(E)}<i style={{ background: 'rgba(255,255,255,.35)' }} /></span>
           : E > 5 ? <><span className="mk" style={{ left: p(5), color: 'var(--mu2)' }}>5 초 뒤<i style={{ background: 'rgba(255,255,255,.35)' }} /></span>
           <span className="mk" style={{ left: '100.00%', color: '#ffffff', transform: 'translateX(-100%)', alignItems: 'flex-end' }}>{end === null ? '일어섬' : '끝'} +{E.toFixed(1)} 초<i style={{ background: '#ffffff' }} /></span></>
           : <span className="mk" style={{ left: '100.00%', color: 'var(--mu2)', transform: 'translateX(-100%)', alignItems: 'flex-end' }}>{end === null && !ready ? '일어설 때까지' : '5 초 뒤'}<i style={{ background: 'rgba(255,255,255,.35)' }} /></span>}
@@ -494,13 +531,14 @@ function ClipView({ e, n, c }: { e: Ev; n: Names; c: HistoryCtx }) {
     </div>
     <div className="pane inf">
       <div className="mm"><div className="im" /><div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}><span><Ic d={IC.pin} s={15} /> 일어난 곳</span><b className="u8-none" style={{ fontSize: '17px' }}>{NONE_TEXT}</b><span>위치 기록 없음</span></div></div>
-      <div style={{ flex: '1.1' }}><span>몸 기울기 최대</span><b className="u8-none"><Ic d={IC.angle} s={20} />{NONE_TEXT}</b><span>{english ? 'No peak tilt recorded' : '최대 기울기 기록 없음'}</span></div>
+      <div style={{ flex: '1.1' }}><span>몸 기울기 최대</span>{peak !== null ? <><b data-peak-tilt><Ic d={IC.angle} s={20} />{Math.round(peak)}°</b><span>{english ? 'From the joint record' : '관절 기록에서 셈'}</span></>
+        : <><b className="u8-none"><Ic d={IC.angle} s={20} />{NONE_TEXT}</b><span>{english ? 'No peak tilt recorded' : '최대 기울기 기록 없음'}</span></>}</div>
       <div style={{ flex: '1' }}><span>사건 전 속도</span><b className="u8-none"><Ic d={IC.gauge} s={20} />{NONE_TEXT}</b><span>속도 기록 없음</span></div>
       <div style={{ flex: '1.3' }}><span>클립 범위</span>{ready ? <b><Ic d={IC.film} s={20} />{(E - S).toFixed(1)} {unit}</b> : <b className="u8-none"><Ic d={IC.film} s={20} />{NONE_TEXT}</b>}
-        <span>{history ? (ready ? `${sign(S)} ~ ${sign(E)}` : english ? 'Recorded frame range' : '측정 프레임 범위')
+        <span>{history || kept ? (ready ? `${sign(S)} ~ ${sign(E)}` : english ? 'Recorded frame range' : '측정 프레임 범위')
           : english ? (end === null && got ? '10 s before until recovery' : '10 s before to 5 s after')
             : `10 초 전부터 ${end === null && got ? '일어설 때까지' : '5 초 뒤까지'}`}</span></div>
-      <div style={{ flex: '1.2' }}><span>만든 곳</span><b><Ic d={IC.server} s={20} />서버</b><span>{sim ? '시뮬 기록으로 만듦' : '로봇은 기록만 보냄'}</span></div>
+      <div style={{ flex: '1.2' }}><span>만든 곳</span><b><Ic d={IC.server} s={20} />서버</b><span>{sim ? '시뮬 기록으로 만듦' : got?.source === 'joint_replay' ? '카메라 없음 · 관절 기록으로 그림' : '로봇은 기록만 보냄'}</span></div>
       <div style={{ flex: '1.2' }}><span>알림</span><b className="u8-none"><Ic d={IC.bell} s={20} />{NONE_TEXT}</b><span>사건별 알림 기록 없음</span></div>
     </div>
   </>;

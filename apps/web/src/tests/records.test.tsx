@@ -427,7 +427,8 @@ describe('재현 재생기(u8_2 · U8-08 · U8-09: READY 클립)', () => {
     const frame = { t: 0, q: Array(12).fill(0), base: { xyz: [0, 0, 0.3], wxyz: [1, 0, 0, 0] }, gait: null };
     const joint_names = ['FR', 'FL', 'RR', 'RL'].flatMap((leg) => ['hip', 'thigh', 'calf'].map((part) => `${leg}_${part}_joint`));
     await openClip(clipOf(), { status: 200, body: { event_id: '1', robot_id: 'r-a', start_at: iso(-10_000), joint_names, rate_hz: 50, frames: [frame, { ...frame, t: 0.02 }] } });
-    expect($('[data-joint-replay]')!.textContent).toContain('50 Hz');
+    expect($('[data-joint-pane]')!.textContent).toContain('50 Hz');
+    expect($('[data-joint-replay]')).not.toBeNull();
     expect($('[data-joint-why]')).toBeNull();
   });
   it('짧은 시뮬 재현 영상은 사건 전후의 실제 범위와 출처를 표시한다', async () => {

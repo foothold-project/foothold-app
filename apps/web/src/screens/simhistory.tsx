@@ -4,9 +4,19 @@ import { Go2Figure, JOINTS } from '../go2model';
 import { langPref } from '../lang';
 import './simhistory.css';
 
-/** Playback uses the uploaded frame timestamps. The existing Go2 model draws its joints and tilt. */
-export function JointReplay({ log, at }: { log: JointLogReplay; at: string }) {
-  const [time, setTime] = useState(0), [playing, setPlaying] = useState(false);
+/** Body tilt from vertical (deg) of a wxyz quaternion: the same measure as the server's peak tilt (records.quaternion_tilt). */
+export function tiltDeg([w, x, y, z]: readonly number[]) {
+  const n = Math.hypot(w, x, y, z) || 1, a = x / n, b = y / n;
+  return (Math.acos(Math.min(1, Math.max(-1, 1 - 2 * (a * a + b * b)))) * 180) / Math.PI;
+}
+
+/** Playback uses the uploaded frame timestamps. The existing Go2 model draws its joints and tilt.
+ *  t (seconds from the event): an outside clock drives the pose (PC record detail u8_2: the video and the
+ *  replay share one time bar), so this draws no controls of its own, only the tilt at that moment. */
+export function JointReplay({ log, at, t }: { log: JointLogReplay; at: string; t?: number }) {
+  const [own, setTime] = useState(0), [playing, setPlaying] = useState(false);
+  const offset = (Date.parse(log.start_at) - Date.parse(at)) / 1000;
+  const time = t === undefined ? own : t - offset;
   const en = langPref() === 'en';
   const frames = log.frames;
   const end = frames[frames.length - 1]?.t ?? 0;
@@ -15,7 +25,7 @@ export function JointReplay({ log, at }: { log: JointLogReplay; at: string }) {
     (frame, i) => frame.t >= (frames[i - 1]?.t ?? 0) && frame.base?.wxyz?.length === 4 && order.every((j) => Number.isFinite(frame.q[j])),
   );
   useEffect(() => {
-    if (!valid || !playing || end <= 0) return;
+    if (t !== undefined || !valid || !playing || end <= 0) return;
     let request = 0;
     const origin = performance.now() - time * 1000;
     const tick = (now: number) => {
@@ -31,15 +41,20 @@ export function JointReplay({ log, at }: { log: JointLogReplay; at: string }) {
   const next = frames.findIndex((frame) => frame.t > time);
   const frame = frames[next < 0 ? frames.length - 1 : Math.max(0, next - 1)];
   const pose = { q: order.map((i) => frame.q[i]), wxyz: frame.base!.wxyz };
-  const eventTime = time + (Date.parse(log.start_at) - Date.parse(at)) / 1000;
+  const eventTime = time + offset;
   const position = `${eventTime > 0 ? '+' : ''}${eventTime.toFixed(1)} ${en ? 's' : '초'}`;
   const label = en ? 'Joint replay time' : '관절 재현 시각';
   const play = () => { if (time >= end) setTime(0); setPlaying(!playing); };
+  const model = <div className="sim-joint-model">
+    <Go2Figure pose={pose} showJoints={false} showTemps={false}
+      poseLabel={en ? 'Go2 pose from recorded joints' : '기록된 관절로 재현한 Go2 자세'} />
+  </div>;
+  if (t !== undefined) return <div className="sim-joint-replay" data-joint-replay data-joint-t={time.toFixed(2)}>
+    {model}
+    <div className="sim-joint-tilt" data-joint-tilt><small>{en ? 'Body tilt' : '몸 기울기'}</small><b>{Math.round(tiltDeg(frame.base!.wxyz))}°</b></div>
+  </div>;
   return <div className="sim-joint-replay" data-joint-replay>
-    <div className="sim-joint-model">
-      <Go2Figure pose={pose} showJoints={false} showTemps={false}
-        poseLabel={en ? 'Go2 pose from recorded joints' : '기록된 관절로 재현한 Go2 자세'} />
-    </div>
+    {model}
     <div className="sim-joint-controls">
       <button type="button" className="btn" disabled={end <= 0} onClick={play}>
         {en ? (playing ? 'Pause replay' : 'Play replay') : (playing ? '재현 멈춤' : '관절 재현')}
