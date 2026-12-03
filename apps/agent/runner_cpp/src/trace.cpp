@@ -41,6 +41,7 @@ struct Row {
     double p99_policy, max_policy, recent_p99, recent_max, p99_control, max_control;
     MapStatus map;
     std::optional<ClipCount> clips;
+    std::optional<MapMode> used_map;
 };
 
 template<class Range>
@@ -211,6 +212,7 @@ std::string line(const Row& row) {
         array(out, row.goal);
         out << ",\"cmd\":";
         array(out, row.command);
+        if (row.used_map) out << ",\"map\":\"" << (*row.used_map == MapMode::reconstruction ? "on" : "off") << '"';
     } else {
         out << ",\"want\":null,\"shape\":null,\"goal\":null,\"cmd\":null";
     }
@@ -496,6 +498,7 @@ void Trace::sample(const Sample& sample) {
     row.target = sample.target;
     row.phase = sample.phase;
     row.estimate = sample.estimate;
+    row.used_map = sample.map;
     impl_->push(row);
 }
 
