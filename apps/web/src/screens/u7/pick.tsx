@@ -12,7 +12,7 @@ import { ClayMap } from './clay';
 import { areaText, byLevel, purposeOf, howMade, isVersion, md, meters, nogo, picFloor, placeFail, floorTaken, type Kind, type Msg, type Place, type useTree } from '../maps';
 import { Thumb } from '../mapthumb';
 import { voxelOf } from '../voxelmap';
-import { CloudPreview, readCloud, type CloudFile } from './cloud-preview';
+import { CloudPreview, CloudTop, readCloud, useVoxelCloud, type CloudFile } from './cloud-preview';
 import { mapName, mapText } from './map-names';
 import { EmptyArt as Art } from '../../emptyart';
 import { AddFloor, FloorFlow } from './floorflow';
@@ -99,8 +99,10 @@ const press = (go: () => void) => ({ onClick: go, onKeyDown: (e: { key: string; 
 // 층 줄 썸네일 = 위에서 내려다본 컬러 탑(top.mini · 팀장 12/03 22:30 owner-2230/257 · 258 「모든 현장 · 층 컬러 탑뷰」). 탑이 없을 때만 퍼스펙 → 판 썸네일.
 export function RenderThumb({ id, v }: { id: string; v?: MapVersion }) {
   const persp = useRender(id, 'persp', v?.copied_from_id), top = useRender(id, 'top', v?.copied_from_id);   // 되돌린 판 = 되돌린 대상 판 렌더
+  // 렌더가 없는 3D 지도 파일 판(voxel_map) = 서버 칸으로 위에서 본 높이색 점(지도 다듬기 29 · 평면 점유 그림 대신) · 받는 동안 · 실패면 판 썸네일
+  const cells = useVoxelCloud(persp === undefined && top === undefined && v && voxelOf(v) ? v.id : undefined);
   return persp === null || top === null ? null : top ? <img className="u7-render" src={top} alt="" data-render="top" />
-    : persp ? <img className="u7-render" src={persp} alt="" data-render="persp" /> : <Thumb id={id} v={v} />;
+    : persp ? <img className="u7-render" src={persp} alt="" data-render="persp" /> : cells ? <CloudTop cloud={cells} /> : <Thumb id={id} v={v} />;
 }
 /** 판 없는 층 썸네일 = 같은 그림 작게(.empty .art 밝은 판 색 규칙을 그대로 받음) */
 const ThArt = () => <div className="th empty" data-th-art><EmptyArt className="art" /></div>;
@@ -423,6 +425,7 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
   // 큰 칸 = 고르기 칸 꼴 렌더(pick · 1층 비스듬 카메라 그대로 판 전체 · 판 윗선이 칸 위 · 공동구는 걷는 길 로봇 눈높이, 팀장 12/03 22:30) · 없으면 퍼스펙 · 없으면 지금 3D 자산
   // 되돌린 판(copied_from_id)은 되돌린 대상 판 렌더를 이어 씀(map-version 35cf588fe)
   const pick = useRender(v?.id, 'pick', v?.copied_from_id), pers = useRender(v?.id, 'persp', v?.copied_from_id), persp = pick === null || pers === null ? null : pick ?? pers;
+  const cells = useVoxelCloud(v && voxelOf(v) && persp === undefined ? v.id : undefined);   // 렌더 없는 3D 지도 파일 판 = 서버 칸 점(지도 다듬기 28)
   const none = !!t.tree && !blds.length;
   // D13: 머리 「새 지도 만들기」 없음 · 지도 없는 층을 고르면 오른쪽 「지도 스캔」(그 층의 u7_6) · 층이 없으면 현장 목록 위 「추가」 로 먼저 등록
   // 「추가」 는 영어 사전에서 기록 비교 뜻(Added)이라 이 단추만 Add
@@ -510,6 +513,7 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
             판이 없는 층 = 시안 u11_7 꼴 빈 칸(그림 · 제목 · 글), 숫자 없음 */}
         <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' }} data-u7-preview>{v && persp === null ? null
           : v && persp ? <img className="u7-render" src={persp} alt="" data-render="persp" />
+          : v && voxelOf(v) && cells ? <CloudPreview cloud={{ file: new File([], v.label || fl.name), format: 'ply', ...cells }} bare />   // 지도 다듬기 28: 3D 지도 파일 판 = 등록 때 본 높이색 점 미리 보기 그대로(회색 지형 대신)
           : v && modelOf(v) && no3 !== v.id ? <Map3D key={v.id} v={v} factory={factoryDemo(cur && { ...cur, floor: fl })} robots={[]} still missing={() => setNo3(v.id)} />
           : v ? <ClayMap key={v.id} v={v} light={light()} />
           : fl.approved_version_id ? <p className="mu2" role="status" style={{ position: 'absolute', left: '28px', top: '90px', right: '28px', fontSize: '14px' }}>지도를 불러오는 중</p>

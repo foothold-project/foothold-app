@@ -8,6 +8,7 @@ import { setLang, syncLang } from '../lang';
 import { Maps } from '../screens/maps';
 import { keptPlan } from '../screens/missions';
 import { m2 } from '../screens/terrain';
+import { voxelCloud } from '../screens/u7/cloud-preview';
 import { trashGroups } from '../screens/u7/pick';
 import { cellGrid } from '../lidar3d';
 
@@ -144,4 +145,15 @@ it('다듬기 32 라이다 바닥 격자는 1 m 칸마다 짧은 선(카메라 �
   const g = cellGrid(2, 0x8a94a6), p = g.geometry.getAttribute('position');
   expect(p.count).toBe(5 * 4 * 2 * 2);   // 가로 · 세로 5 줄 × 4 칸 × 2 방향 × 선 끝 2
   for (let i = 0; i < p.count; i += 2) expect(Math.hypot(p.getX(i + 1) - p.getX(i), p.getY(i + 1) - p.getY(i))).toBe(1);
+});
+
+it('다듬기 28 · 29: 등록한 3D 지도 판 점 = 서버 칸을 끝까지(쪽 넘김) 받아 칸 가운데 점으로 · 판마다 한 번만 받음', async () => {
+  const pages: Record<number, { cells: [number, number, number][]; next_cursor: number | null }> = {
+    0: { cells: [[0, 0, 0], [10, 0, 2]], next_cursor: 2 }, 2: { cells: [[3, 4, 5]], next_cursor: null } };
+  const got = vi.spyOn(api, 'voxels').mockImplementation(async (_id, cursor) => ({ summary: { voxel_count: 3 }, max_page_size: 20000, ...pages[cursor] }) as never);
+  const c = await voxelCloud('v-cloud-1');
+  expect(c.count).toBe(3);
+  expect([...c.points].map((x) => +x.toFixed(2))).toEqual([0.05, 0.05, 0.05, 1.05, 0.05, 0.25, 0.35, 0.45, 0.55]);
+  await voxelCloud('v-cloud-1');
+  expect(got).toHaveBeenCalledTimes(2);   // 두 쪽 · 두 번째 부름은 받아 둔 것
 });
