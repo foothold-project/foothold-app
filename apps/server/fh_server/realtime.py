@@ -2887,7 +2887,7 @@ class Realtime:
             if peer.gait_line is False:   # 두 번째 한 줄도 에이전트의 같은 옛 결과를 기준으로 둔다
                 peer.gait_line = (peer.state.get('gait_result') or {}).get('request_id')
             peer.state['gait_result'] = C.GaitResult(request_id=msg.id, gait=msg.gait, status='REJECTED',
-                code='GAIT_SCANNING', sdk_code=None).model_dump(mode='json')
+                code='GAIT_SCANNING', sdk_code=None).model_dump(mode='json', exclude={'message'})
             return
         body = C.AgentGait(request_id=msg.id, lease_id=msg.lease_id, gait=msg.gait).model_dump(mode='json')
         if self.blocked_agent_control(peer, body):
@@ -3796,7 +3796,7 @@ class Realtime:
         peer.state['run_result'] = data.get('run_result')
         Realtime.accept_resume_result(peer, data.get('run_result'))
         peer.state['gait'] = data.get('gait')
-        self.keep_gait_line(peer, data.get('gait_result'))
+        Realtime.keep_gait_line(self, peer, data.get('gait_result'))
         Realtime.record_gait_state(self, rid, peer, msg)
         peer.state['action_result'] = data.get('action_result')
         peer.state['control'] = data.get('control')
