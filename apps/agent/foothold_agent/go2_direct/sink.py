@@ -4,6 +4,7 @@ Not a deployed motion service. SDK return=0 means request submission/response,
 never physical stopping. No fabricated Core feedback is emitted by this module.
 """
 
+import functools
 import math
 import logging
 import sys
@@ -22,6 +23,26 @@ DEADLINE_S = .30
 FEEDBACK_MAX_AGE_S = .20
 STOP_RETRY_S = .20
 STOP_BACKOFF_AFTER = 5
+
+
+# 정지 길이 진행 중 자세 SDK 호출의 반환을 기다리는 상한. 그 안에 돌아오면 정지는 자세 뒤에 나가고, 넘으면 (SDK 가
+# 막힘) 자세는 이미 SDK 에 들어간 것이므로 기다리지 않고 독립 정지 길로 낸다 (막힌 자세 RPC 중 STOP 시험).
+POSTURE_STOP_WAIT_S = .05
+
+
+def _after_posture_rpc(method):
+    # 정지 길 (_stop_output · _release_output) 은 진행 중 자세 SDK 호출 (_posture_gate) 이 돌아온 뒤에 정한다 (상한
+    # POSTURE_STOP_WAIT_S): 아직 SDK 에 들어가지 않은 자세 때문에 엎드린 몸에 StopMove 를 내지 않고 (12/03 일어섬),
+    # 들어간 자세에는 돌아온 뒤 정지가 나간다. 이름 · 코드 객체는 감싼 함수 그대로 (functools.wraps).
+    @functools.wraps(method)
+    def gated(self, *args, **kwargs):
+        gate = self._posture_gate.acquire(timeout=POSTURE_STOP_WAIT_S)
+        try:
+            return method(self, *args, **kwargs)
+        finally:
+            if gate:
+                self._posture_gate.release()
+    return gated
 
 
 class PostureCancelled(Exception):
@@ -151,6 +172,13 @@ class Go2Sink:
         self.lock_log = LockLog(now)
         self._lock = threading.RLock()
         self._output = threading.RLock()
+        # 자세 SDK 호출 자물쇠 (Codex 12/04 6 차 반려): 마지막 조종권 대조와 SDK 자세 호출 (StandUp 등) 을 한 덩어리로
+        # 잡는다. 조종권 바뀜 (cancel_posture: 회수 · 인수 · 끊김 · 닫힘) 은 이 자물쇠를 기다리므로, 바뀜은 SDK 호출 전
+        # (그 자세는 버림 · StopMove 안 냄) 아니면 호출이 돌아온 뒤 (자세가 실제로 나갔으니 그때만 정지) 둘 중 하나로만
+        # 일어난다. 정지 길 (_stop_output · _release_output) 은 POSTURE_STOP_WAIT_S 까지만 기다리고, 사람 STOP 의 취소는
+        # 기다리지 않는다 (cancel_posture). 순서: _output · _emergency → _posture_gate → _lock.
+        # _lock 을 쥔 채 이 자물쇠를 잡지 않는다 (check_watchdog 는 _cancel_posture_now 로).
+        self._posture_gate = threading.RLock()
         self._emergency = threading.Lock()
         self._closed = threading.Event()
         self._stop_requested = threading.Event()
@@ -343,6 +371,10 @@ class Go2Sink:
             self.lock_evidence['watchdog_input'] = None
             self._wait_operator_neutral = self._neutral_required = True
         return active is True
+
+    def _hand_holds(self):
+        # Caller owns the memory lock. 손 리모컨 막대 · 키 활동 중 (자세 SDK 호출을 내지 않음).
+        return self.remote is not None and self.remote.snapshot(include_state=False)[0] is True
 
     def _hand_overrides_stop(self):
         # Caller owns the memory lock. 손에 쥔 리모컨 (막대 · 키 활동) 은 앱 STOP 잠금을 이긴다 (팀장 11/30 23:15).
@@ -557,8 +589,18 @@ class Go2Sink:
                 'GO2_POSTURE_RESULT request_id=%s action=%s status=%s code=%s', *line)
 
     def cancel_posture(self, reason='STOPPED'):
-        # 진행 중 자세 SDK 호출을 기다리지 않는다 (STOP · 수신을 늦추지 않음). 아직 SDK 에 들어가지 않은 자세 명령은
-        # _posture_step 의 마지막 대조 (rpc 안, self._lock) 가 버리고, 이미 들어간 것은 호출 뒤 StopMove 로 거둔다.
+        # 조종권 바뀜 (회수 · 인수 LEASE_CHANGED · 끊김 · 닫힘): 진행 중 자세 SDK 호출이 있으면 돌아올 때까지 기다린다
+        # (_posture_gate). 그 전이면 자세는 SDK 에 들어가지 않고 버려진다. 돌아온 뒤면 자세가 나간 것이므로
+        # _posture_finish 가 정지를 빚진다. 사람 STOP 은 기다리지 않는다 (막힌 SDK 호출이 STOP 을 늦추지 않게):
+        # 대조 전이면 버리고, 대조 뒤면 정지 길이 _stop_output 에서 호출 반환을 POSTURE_STOP_WAIT_S 까지 기다린다.
+        if reason == 'STOPPED':
+            self._cancel_posture_now(reason)
+            return
+        with self._posture_gate:
+            self._cancel_posture_now(reason)
+
+    def _cancel_posture_now(self, reason):
+        # 자물쇠 없는 취소: _lock 을 이미 쥔 check_watchdog (입력 끊김) 만. 조종권 바뀜은 cancel_posture 로.
         with self._lock:
             self.actions.cancel(reason)
             self._cancel_runner_gait()
@@ -608,6 +650,9 @@ class Go2Sink:
                 return
             if not self.posture_authorized(job['lease']) or self._closed.is_set():
                 self._posture_finish('FAILED', 'AUTHORITY_LOST', None)
+                return
+            if self._hand_holds():
+                self._posture_finish('FAILED', 'REMOTE_ACTIVE', None)   # 손 리모컨이 쥐면 앱 쪽 SDK 호출 0
                 return
             sample = self._posture_sample()
             if self.now() >= job['deadline']:
@@ -663,38 +708,43 @@ class Go2Sink:
             sdk = getattr(self.client, method)
 
             def rpc():
-                # SDK 에 들어가기 바로 전 마지막 대조: 그새 회수 · 인수 · STOP 으로 취소된 자세의 명령은 내지 않는다
-                with self._lock:
-                    if self._posture is not job or not self.posture_authorized(job['lease']):
-                        raise PostureCancelled(method)
-                    self._motion_inflight = True
-                    job['moved'] = True   # SDK 에 실제로 들어간 자세만 취소 뒤 StopMove 를 빚진다 (엎드린 몸에 헛 StopMove 금지)
-                return sdk()
-            with self._lock:
-                if self._posture is not job or not self.posture_authorized(job['lease']):
-                    return
-                if method == 'StandDown':
-                    current = self._posture_sample()
-                    if current['state'] == 'UNKNOWN' and not current.get('standing_locked', False):
-                        return  # wait, then recheck StopMove before any StandDown
-                    if not self._standing(current) or not current['still']:
-                        self._posture_finish('FAILED', 'POSTURE_CHANGED', None)
-                        return
+                # 마지막 대조와 SDK 호출을 _posture_gate 안에서 한 덩어리로: 그새 회수 · 인수 · STOP · 손 리모컨으로 취소된
+                # 자세의 명령은 내지 않는다. 대조를 지난 뒤의 조종권 바뀜은 이 호출이 돌아올 때까지 기다린다.
+                with self._posture_gate:
+                    with self._lock:
+                        if self._posture is not job or not self.posture_authorized(job['lease']):
+                            raise PostureCancelled(method)
+                        if self._hand_holds():
+                            self._posture_finish('FAILED', 'REMOTE_ACTIVE', None)   # 들어가지 않았으니 StopMove 도 없음
+                            raise PostureCancelled(method)
+                        if method == 'StandDown':
+                            current = self._posture_sample()
+                            if current['state'] == 'UNKNOWN' and not current.get('standing_locked', False):
+                                raise PostureCancelled(method)  # wait, then recheck StopMove before any StandDown
+                            if not self._standing(current) or not current['still']:
+                                self._posture_finish('FAILED', 'POSTURE_CHANGED', None)
+                                raise PostureCancelled(method)
+                        self._motion_inflight = True
+                        job['moved'] = True   # SDK 에 실제로 들어간 자세만 취소 뒤 StopMove 를 빚진다 (엎드린 몸에 헛 StopMove 금지)
+                    try:
+                        return sdk()
+                    finally:
+                        self._motion_returned()
             started = time.monotonic()
             code = None
             try:
                 code = rpc()
+            except PostureCancelled:
+                return
             finally:
-                if job.get('moved'):   # SDK 에 들어가지 않은 (취소된) 명령은 움직임 증거 기준을 옮기지 않는다
-                    self._motion_returned()
-                self._rpc_diagnostic(method, time.monotonic()-started, code)
+                if job.get('moved'):
+                    self._rpc_diagnostic(method, time.monotonic()-started, code)
         except Exception:
             code = None
         with self._lock:
             if self._posture is not job:
                 if job.get('moved'):
-                    # 취소가 SDK 호출 도중 (또는 마지막 대조 바로 뒤) 에 끝났으면: 앞선 StopMove 가 이 호출보다 먼저였을 수
-                    # 있으니 이 호출 뒤 StopMove 를 한 번 더
+                    # 호출이 돌아온 뒤 (자물쇠를 놓은 틈) 또는 입력 끊김 (_cancel_posture_now) 으로 취소됨: 자세가 나갔으니 정지
                     self._posture_stop_owed = True
                     self._urgent = True
                     self._stop_requested.set()
@@ -1148,6 +1198,7 @@ class Go2Sink:
             if motion:
                 self._motion_returned()
 
+    @_after_posture_rpc
     def _release_output(self, client):
         """One release STOP on each existing lane; retries share one deadline."""
         lane = 'normal' if client is self.client else 'emergency'
@@ -1275,6 +1326,7 @@ class Go2Sink:
         if relatched:
             logging.getLogger(__name__).warning('GO2_RUNNER_LOCKED 실행기 정지 잠김 — 잠금 풀기 필요')
 
+    @_after_posture_rpc
     def _stop_output(self, client, *, force=False):
         with self._lock:
             releasing = self._app_control is False and not self._operator_stop
@@ -1547,7 +1599,7 @@ class Go2Sink:
                     return False
                 self._tripped = expired
                 if expired:
-                    self.cancel_posture('WATCHDOG')
+                    self._cancel_posture_now('WATCHDOG')
                 if expired and not requested:
                     self._stall(emit)
                 else:

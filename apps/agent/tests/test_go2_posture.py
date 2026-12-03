@@ -370,3 +370,42 @@ def test_lying_approval_keeps_live_workers_transport_camera_and_mapping(motion_s
             seen['pulse'].cancel()
             await asyncio.wait_for(task, 3)
     asyncio.run(scenario())
+
+
+def test_lease_change_waits_for_posture_rpc_and_never_stops_lying_body_first():
+    # Codex 12/04 6 차: 대조를 지난 자세 SDK 호출 중 회수는 호출이 돌아올 때까지 기다린다. 그 사이 엎드린 몸에
+    # StopMove 를 내지 않고, 돌아온 뒤 (StandUp 이 실제로 나감) 에만 정지가 나간다.
+    _, sink, normal, emergency, session, _, measured, frame = rig(0)
+    measured(0, body_height=.07)
+    calls, entered, release = [], threading.Event(), threading.Event()
+    stand = normal.StandUp
+    def stand_up():
+        calls.append('StandUp'); entered.set()
+        assert release.wait(2)
+        return stand()
+    normal.StandUp = stand_up
+    emergency_stop = emergency.StopMove
+    emergency.StopMove = lambda: (calls.append('StopMove'), emergency_stop())[1]
+    request(frame)
+    worker = threading.Thread(target=sink.drain); worker.start()
+    assert entered.wait(2)
+    changer = threading.Thread(target=frame, args=('lease',), kwargs=dict(lease_id='new-lease', holder_type='USER'))
+    changer.start(); changer.join(.15)
+    assert changer.is_alive() and session.lease_id != 'new-lease' and calls == ['StandUp']
+    release.set(); worker.join(2); changer.join(2)
+    assert session.lease_id == 'new-lease' and sink.posture_result['code'] == 'LEASE_CHANGED'
+    for _ in range(3):
+        measured(0, body_height=.07); sink.check_watchdog(); sink.drain()
+    assert calls[0] == 'StandUp' and 'StopMove' in calls[1:]
+
+
+def test_handset_activity_cancels_posture_before_any_sdk_call():
+    _, sink, normal, emergency, _, _, measured, frame = rig(0)
+    measured(0, body_height=.07)
+    request(frame)
+    from test_go2_remote_priority import packet
+    sink.remote.observe(packet(ly=.8), sink.now())
+    for _ in range(3):
+        sink.drain(); sink.check_watchdog()
+    assert sink.posture_result['code'] == 'REMOTE_ACTIVE'
+    assert not normal.calls and not emergency.calls
