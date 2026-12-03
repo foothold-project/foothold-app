@@ -25,3 +25,18 @@ describe('지도 스캔 중 배지 (팀장 22:30 2)', () => {
     expect(tileBadge(f())?.key).toBe('idle');
   });
 });
+
+describe('배지는 스캔 중에만 (감사 0053 P47 · 고르기만 · 끝난 뒤 아님)', async () => {
+  const { scanActive } = await import('../screens/u7/scan');
+  it('모의: 시작 전 · 끝 = 꺼짐, 걷기 · 멈춤 = 켜짐', () => {
+    expect(scanActive('idle', null)).toBe(false);
+    expect(scanActive('done', null)).toBe(false);
+    expect(scanActive('run', null)).toBe(true);
+    expect(scanActive('paused', null)).toBe(true);
+  });
+  it('실기: 세션 없음 · 저장 · 끝 · 취소 · 실패 = 꺼짐, 시작 · 스캔 중 = 켜짐', () => {
+    for (const s of [undefined, null, 'SAVING', 'FINALIZING', 'SAVED', 'RECEIVED_ONLY', 'CANCELLED', 'FAILED']) expect(scanActive(null, s)).toBe(false);
+    expect(scanActive(null, 'STARTING')).toBe(true);
+    expect(scanActive(null, 'RUNNING')).toBe(true);
+  });
+});
