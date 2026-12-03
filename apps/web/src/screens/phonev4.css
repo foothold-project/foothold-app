@@ -513,3 +513,31 @@
   .p4-set .inp{height:38px}
   .p4-set .btn.pri{min-height:38px}
 }
+
+/* 다듬기 44 (MB37 「알림 왔을 때도 너무 위에가 화면을 많이 가려」 · 「투명하게 … Glass 효과처럼」): 폰 알림 종 목록.
+   4 판 쪽(홈 · 로봇 · 지도 …)은 목록이 종 칸 안에서 흘러 종 칸을 360 폭으로 늘이고 바탕이 없었고, 조종 화면(u1)은 360 × 60vh 판이 지도 오른쪽을 덮었다.
+   두 곳 모두 종 바로 아래 오른쪽에 붙는 작은 판(폭 300 · 높이 화면 절반 · 줄마다 한 줄 글)으로. 판 안에서만 스크롤.
+   종 칸이 backdrop-filter 라 판의 흐림이 뒤 화면에 닿지 않음 → 뒤 글이 비치지 않게 바탕은 거의 불투명(유리 결은 테두리 · 그림자) */
+:is(.p4-bell,.u1-bell) details[data-bell]{position:relative}
+:is(.p4-bell,.u1-bell) details[data-bell]:not([open])>.card{display:none}
+:is(.p4-bell,.u1-bell) details[data-bell]>.card{position:absolute;right:0;top:calc(100% + 8px);z-index:40;box-sizing:border-box;min-height:0!important;
+  width:min(300px,calc(100vw - 24px))!important;max-height:min(50vh,232px)!important;padding:10px!important;gap:6px!important;border-radius:16px;color:#f2f4f7;
+  background:linear-gradient(180deg,#1e232c,#14171d);border:1px solid rgba(255,255,255,.14);
+  backdrop-filter:blur(22px) saturate(1.5);-webkit-backdrop-filter:blur(22px) saturate(1.5);box-shadow:0 12px 30px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.10)}
+.fh-head[data-u1] .u1-bell details[data-bell]>.card{right:-4px;top:40px;width:min(300px,calc(100vw - 24px))!important}
+:is(.p4-bell,.u1-bell) details[data-bell]>.card.light{color:#16191f;background:linear-gradient(180deg,rgba(255,255,255,.95),rgba(250,251,250,.92));border-color:rgba(0,0,0,.08);box-shadow:0 10px 26px rgba(20,30,50,.14),inset 0 1px 0 rgba(255,255,255,.95)}
+:is(.p4-bell,.u1-bell) details[data-bell]>.card>.fh-row{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:800}
+:is(.p4-bell,.u1-bell) details[data-bell]>.card>.fh-row .btn{height:28px!important;min-height:28px!important;padding:0 10px!important;border-radius:9px!important;font-size:12px!important;font-weight:700;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:inherit}
+:is(.p4-bell,.u1-bell) details[data-bell]>.card.light>.fh-row .btn{background:rgba(255,255,255,.7);border-color:rgba(0,0,0,.08)}
+:is(.p4-bell,.u1-bell) details[data-bell]>.card .fh-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+:is(.p4-bell,.u1-bell) details[data-bell]>.card li>button{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:8px;width:100%;box-sizing:border-box;min-height:36px;padding:6px 10px;border-radius:10px;
+  text-align:left;font:inherit;font-size:12px;color:inherit;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);cursor:pointer}
+:is(.p4-bell,.u1-bell) details[data-bell]>.card.light li>button{background:rgba(255,255,255,.6);border-color:rgba(0,0,0,.06)}
+:is(.p4-bell,.u1-bell) details[data-bell]>.card li>button>.fh-grow{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+:is(.p4-bell,.u1-bell) details[data-bell]>.card li>button>.lbl{font-size:11px;font-weight:600;opacity:.7;white-space:nowrap}
+/* 「새 알림」 칩은 점 하나로(글 칸을 넓힘 · 안 읽음은 점 색) */
+:is(.p4-bell,.u1-bell) details[data-bell]>.card li>button>.lv-chip{width:8px!important;height:8px!important;min-width:0!important;min-height:0!important;padding:0!important;border:0!important;border-radius:50%!important;background:#00c389!important;font-size:0!important;overflow:hidden}
+:is(.p4-bell,.u1-bell) details[data-bell]>.card li>button>.lv-chip *{display:none}
+:is(.p4-bell,.u1-bell) details[data-bell]>.card li>button:not([data-unread]){grid-template-columns:1fr auto}
+:is(.p4-bell,.u1-bell) details[data-bell]>.card .ap-bell-all{align-self:center;font-size:12px;font-weight:800;color:#00c389;text-decoration:none;padding:4px 8px}
+:is(.p4-bell,.u1-bell) details[data-bell]>.card.light .ap-bell-all{color:#0E7F63}
