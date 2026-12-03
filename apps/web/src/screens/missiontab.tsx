@@ -13,7 +13,7 @@ import { MapFrame, MapImage } from '../mapframe';
 import { Note, floorName, floorsOf, isVersion, shape, toPixel, useFit, useTree, type Msg, type Place } from './maps';
 import { mapTabSite } from './mapbase';
 import { FINISH, ScenarioEdit, bodyOf, isPlan, keptPlan } from './missions';
-import { crosses, inPolygon, loadNoGo, noGoAt } from './zoneroute';
+import { crosses, inPolygon, loadNoGo, noGoAt, routeSoon, type Cells } from './zoneroute';
 import { RunCtl } from './missionrun';
 import './missiontab.css';
 
@@ -182,7 +182,8 @@ export function useRoute(x: Scenario | undefined, places: Place[], cancel?: Abor
     loadNoGo(v, cancel).then((no) => { if (live) setZg({ id: v.id, no }); }, () => { if (live) setZg({ id: v.id, no: null }); });
     return () => { live = false; };
   }, [v?.id, hasNoGo]);
-  const cells = v && zg?.id === v.id && zg.no ? { w: v.width, h: v.height, no: zg.no } : null;
+  // 돌아가는 길은 금지 칸만으로 찾는다(wall null). 임무 지도 판 그림은 컬러 탑뷰라 「254 아닌 칸 = 막힘」 이 거의 모든 칸을 막아 길이 없어짐(격리 1층 판 2 확인)
+  const cells = useMemo<Cells | null>(() => (v && zg?.id === v.id && zg.no ? { w: v.width, h: v.height, res: v.resolution, no: zg.no, wall: null } : null), [v, zg]);
   // 미리 확인(저장 없이 POST /scenarios/preview · 편집 칸 «✓ 모두 갈 수 있음» 과 같은 판정)
   // 이름 없는 새 임무도 경로는 잰다(missions.tsx 편집 칸과 같게 이름 자리에 '-'). 이름은 저장 때만 묻는다
   const [pv, setPv] = useState<{ id: string; r: ScenarioPreview | null; err: string } | null>(null);
@@ -199,9 +200,29 @@ export function useRoute(x: Scenario | undefined, places: Place[], cancel?: Abor
   const px = (w: { x: number; y: number }): P => toPixel(v!, w.x, w.y);
   const inNoGo = (w: ScenarioWaypoint) => !!v && (cells ? noGoAt(cells, px(w)) : v.features.zones.some((z) => z.type === 'NO_GO' && inPolygon(z.polygon, w.x, w.y)));
   // 동선 = 지점 사이 곧은 선분 하나(기울어도 됨 · 통로를 따라감). 직각 모서리 · 작은 계단 없음(팀장 12/03 20:32 「지그재그 없이 직선 · 꺾은선」 · 조정 20:57)
-  const segs = on.slice(1).flatMap((b, k) => { const a = on[k]; if (b.i !== a.i + 1) return [];
-    const pa = px(a.w), pb = px(b.w);
-    return [{ a: pa, b: pb, c: undefined as P | undefined, hit: !!cells && crosses(cells, pa, pb) }]; });
+  // 곧은 선분이 접근 금지 칸을 지나면 돌아가는 꺾은선(zoneroute A* · 보이는 구간끼리 줄임 · 금지 칸을 몸체 여유만큼 부풀려 피함). 금지 구역을 가로지르는 선은 그리지 않는다(FIX-LIST 18 · MS24)
+  // path = 그림 픽셀 꺾은선(양 끝 포함) · hit = 돌아가는 길도 없음(또는 아직 계산 중) → 선 없이 겹침으로만 센다
+  const ends = on.slice(1).flatMap((b, k) => { const a = on[k]; return b.i !== a.i + 1 ? [] : [[px(a.w), px(b.w)] as [P, P]]; });
+  const segKey = ([a, b]: [P, P]) => `${a}|${b}`, endsKey = ends.map(segKey).join(';');
+  const detours = useRef<{ of: Cells | null; m: Map<string, P[] | null> }>({ of: null, m: new Map() }), [, setDetourN] = useState(0);
+  if (detours.current.of !== cells) detours.current = { of: cells, m: new Map() };
+  useEffect(() => {
+    if (!cells) return;
+    const m = detours.current.m, todo = ends.filter((e) => !m.has(segKey(e)) && crosses(cells, e[0], e[1]));
+    if (!todo.length) return;
+    const stop = new AbortController();
+    (async () => {
+      for (const e of todo) {
+        const r = await routeSoon(cells, e[0], e[1], stop.signal);
+        if (stop.signal.aborted) return;
+        m.set(segKey(e), Array.isArray(r) ? r : null);
+        setDetourN((n) => n + 1);
+      }
+    })();
+    return () => stop.abort();
+  }, [cells, endsKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const segs = ends.map(([pa, pb]) => { const cut = !!cells && crosses(cells, pa, pb), way = cut ? detours.current.m.get(segKey([pa, pb])) : undefined;
+    return { a: pa, b: pb, c: undefined as P | undefined, path: way ?? undefined, hit: cut && !way }; });
   const hits = segs.filter((s) => s.hit).length + on.filter(({ w }) => inNoGo(w)).length;
   const r = v ? Math.max(v.width, v.height) / 70 : 1;
   const more = x ? x.waypoints.length - on.length : 0;
@@ -209,7 +230,12 @@ export function useRoute(x: Scenario | undefined, places: Place[], cancel?: Abor
 }
 export type Route = ReturnType<typeof useRoute>;
 /** 구간을 그릴 점들(a → 모서리 → b) · svg points 글 */
-export const segPts = (s: { a: P; b: P; c?: P }) => (s.c ? [s.a, s.c, s.b] : [s.a, s.b]).map((q) => q.join(',')).join(' ');
+export const segPts = (s: { a: P; b: P; c?: P; path?: P[] }) => (s.path ?? (s.c ? [s.a, s.c, s.b] : [s.a, s.b])).map((q) => q.join(',')).join(' ');
+/** 그림 픽셀 → 지도 좌표(m) · toPixel 의 역(3D 겹에서 돌아가는 길을 다시 투영할 때) */
+export function pixelM(v: Pick<MapVersion, 'origin' | 'resolution' | 'height'>, [px, py]: P) {
+  const [ox, oy, yaw] = v.origin, c = Math.cos(yaw), s = Math.sin(yaw), u = px * v.resolution, w = (v.height - py) * v.resolution;
+  return { x: ox + c * u - s * w, y: oy + s * u + c * w };
+}
 /** 미리 확인 판정 한 곳(12/03): 서버 미리 확인(갈 수 있는가) + 지도 판의 접근 금지 구역 겹침(route.hits). 겹치면 서버가 「갈 수 있음」 이어도 겹침을 알림 · 같은 정보를 지도 위에 따로 두지 않음 */
 export function routeCheck(x: Scenario, route: Pick<Route, 'pr' | 'hits'>): { tone: 'ok' | 'bad' | 'wait' | 'fail'; text: string } {
   const pr = route.pr;
@@ -230,8 +256,8 @@ function RouteView({ x, est, floor, place, vid, v, look, mapErr, retry, pr, on, 
           <MapImage id={v.id} width={v.width} height={v.height} tint="var(--muted)" />
           {v.features.zones.filter((z) => z.type === 'NO_GO').map((z, i) => <polygon key={i} data-nogo points={z.polygon.map(([a, b]) => toPixel(v, a, b).join(',')).join(' ')}
             style={{ fill: 'var(--bad)', fillOpacity: 0.18, stroke: 'var(--bad)', strokeWidth: 2 }} vectorEffect="non-scaling-stroke"><title>{`접근 금지 구역 ${z.name}`}</title></polygon>)}
-          {segs.map((s, i) => <polyline key={i} data-seg={i} data-hit={s.hit || undefined} points={segPts(s)}
-            style={{ fill: 'none', stroke: s.hit ? 'var(--bad)' : 'var(--accent)', strokeWidth: 4, strokeLinecap: 'round', strokeLinejoin: 'round', strokeDasharray: s.hit ? '6 5' : undefined }} vectorEffect="non-scaling-stroke" />)}
+          {segs.map((s, i) => !s.hit && <polyline key={i} data-seg={i} data-detour={s.path ? '' : undefined} points={segPts(s)}
+            style={{ fill: 'none', stroke: 'var(--accent)', strokeWidth: 4, strokeLinecap: 'round', strokeLinejoin: 'round' }} vectorEffect="non-scaling-stroke" />)}
           {on.map(({ w, i }) => { const [a, b] = px(w), bad = inNoGo(w);
             return <g key={i} data-pt={i + 1} data-hit={bad || undefined}><circle cx={a} cy={b} r={r} style={{ fill: 'var(--panel)', stroke: bad ? 'var(--bad)' : 'var(--accent)', strokeWidth: 3 }} vectorEffect="non-scaling-stroke" />
               <text x={a} y={b + r * 0.42} fontSize={r * 1.15} fontWeight={700} textAnchor="middle" style={{ fill: bad ? 'var(--bad)' : 'var(--text)', pointerEvents: 'none' }}>{i + 1}</text></g>; })}

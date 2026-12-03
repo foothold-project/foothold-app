@@ -14,7 +14,7 @@ import { CLAY_CAM, clayCam, clayBox, clayCoat, clayFocus, claySpan } from '../cl
 import { decodeMapModel, disposeMapScene, floorZ, modelBytes, modelOf, readFactoryModel, worldGroup } from './map3d';
 import { mapLook } from '../maplook';
 import { renderList } from './u7/renders';
-import type { Route } from './missiontab';
+import { pixelM, type Route } from './missiontab';
 import { MIN_UP, surfaceGoal, PICK_NOTE, type Hit } from '../goalpick';
 import { floorMeshes } from '../proto/tileview';
 import { SiteHint, SiteHome, flight, shotMix, siteOrbit, type SiteShot } from '../proto/u5map';
@@ -135,8 +135,10 @@ export function route3(route: Route, p: Proj): Route {
   const px = (w: { x: number; y: number }) => p.to(w);
   let n = -1;   // 2D 구간과 같은 차례(이어진 지점 쌍만) · 금지 구역 겹침(hit)은 2D 판정 그대로
   // 2D 와 같은 곧은 선분(지점 사이 하나 · 카메라 뒤는 끊음)
+  // 돌아가는 길(s.path · 그림 픽셀)은 지도 좌표로 되돌려 같은 꺾은선으로 투영
   const segs = route.on.slice(1).flatMap((b, k) => { const a = route.on[k]; if (b.i !== a.i + 1) return []; const s = route.segs[++n];
-    return clipRuns(p.to, [a.w, b.w]).map((run) => ({ a: run[0], b: run[run.length - 1], c: undefined as P2 | undefined, hit: !!s?.hit })); });
+    const way = s?.path && route.v ? s.path.map((q) => pixelM(route.v!, q)) : [a.w, b.w];
+    return clipRuns(p.to, way).map((run) => ({ a: run[0], b: run[run.length - 1], c: undefined as P2 | undefined, path: s?.path ? run : undefined, hit: !!s?.hit })); });
   return { ...route, px, segs, r: 11 };
 }
 /** 카메라 뒤 점(to → -9999)을 잇지 않음: 지도 좌표 꺾은선을 보이는 토막으로 나누고, 뒤로 넘어가는 변은 카메라 앞 마지막 자리(이분 탐색)에서 끊음.

@@ -55,10 +55,12 @@ describe('231 · 동선은 지점 사이 곧은 선분 하나(기울어도 됨 �
   const tab = readFileSync(`${process.cwd()}/src/screens/missiontab.tsx`, 'utf8');
   it('2D 경로에 모서리 점을 만들지 않음', () => {
     expect(tab).not.toMatch(/function corner\(/);
-    expect(tab).toMatch(/return \[\{ a: pa, b: pb, c: undefined/);
+    // 곧은 선분 하나 · 금지 구역을 지날 때만 돌아가는 꺾은선(path · FIX-LIST 18)
+    expect(tab).toMatch(/return \{ a: pa, b: pb, c: undefined as P \| undefined, path: way \?\? undefined/);
   });
-  it('3D 겹도 두 점만 투영(모서리 cm 없음)', () => {
-    expect(src).toMatch(/clipRuns\(p\.to, \[a\.w, b\.w\]\)/);
+  it('3D 겹도 두 점만 투영(모서리 cm 없음) · 돌아가는 길이 있을 때만 그 꺾은선', () => {
+    expect(src).toMatch(/: \[a\.w, b\.w\];/);
+    expect(src).toMatch(/clipRuns\(p\.to, way\)/);
     expect(src).not.toMatch(/s\?\.cm\b/);
   });
 });

@@ -40,11 +40,13 @@ export const textPx = (t: string) => [...t].reduce((n, ch) => n + (/[\s·]/.test
 /** 줄임 규칙(일정 · 지도 이름표 공통): 긴 것부터 후보를 보고 room(px) 에 들어가는 첫 글. 하나도 안 들어가면 빈 글(말줄임 · 잘린 글 금지). size = 글자 크기(px, textPx 는 13 px 기준) */
 export const fitText = (cands: string[], room: number, size = 13) => cands.find((t) => (textPx(t) * size) / 13 <= room) ?? '';
 /** 이름표 비키기: 차례대로 놓으며 앞에 놓은 것과 겹치면 다음 dy 후보로. 다 겹치면 마지막 후보. 돌려줌 = 이름표마다 고른 dy */
-export function unstack(boxes: { x: number; y: number; w: number; h: number }[], dys: number[]) {
+/** drop = 어느 자리도 비지 않으면 NaN(그 이름표는 그리지 않음 · 겹쳐 그리지 않음 · FIX-LIST 19). 기본은 마지막 자리 */
+export function unstack(boxes: { x: number; y: number; w: number; h: number }[], dys: number[], drop = false) {
   const put: { x: number; y: number; w: number; h: number }[] = [];
   return boxes.map((b) => {
-    const dy = dys.find((d) => !put.some((o) => b.x < o.x + o.w && o.x < b.x + b.w && b.y + d < o.y + o.h && o.y < b.y + d + b.h)) ?? dys[dys.length - 1];
-    put.push({ ...b, y: b.y + dy }); return dy;
+    const dy = dys.find((d) => !put.some((o) => b.x < o.x + o.w && o.x < b.x + b.w && b.y + d < o.y + o.h && o.y < b.y + d + b.h)) ?? (drop ? NaN : dys[dys.length - 1]);
+    if (!Number.isNaN(dy)) put.push({ ...b, y: b.y + dy });
+    return dy;
   });
 }
 /** 이름에 자리가 없는 임무(운영 「가스 점검」)의 자리: 할 일 지점을 가장 많이 품은 구역(AREA) 이름 · 없으면 할 일 지점의 지도 노드 이름(waypoint_ref).

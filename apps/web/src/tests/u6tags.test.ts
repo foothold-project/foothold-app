@@ -13,4 +13,11 @@ describe('지도 · 일정 이름표 공통 규칙(12/03)', () => {
     expect(unstack([box(0, 0), box(10, 2), box(20, 4)], [0, 40, -24, 64])).toEqual([0, 40, -24]);
     expect(unstack([box(0, 0), box(200, 0)], [0, 40])).toEqual([0, 0]);
   });
+  it('unstack drop: 비킬 자리가 다 차면 NaN(그리지 않음) · 남은 이름표끼리 겹치지 않음(FIX-LIST 19)', () => {
+    const box = (x: number, y: number) => ({ x, y, w: 100, h: 20 });
+    const dys = unstack([box(0, 0), box(5, 0), box(10, 0), box(15, 0)], [0, 40, -24], true);
+    expect(dys.slice(0, 3)).toEqual([0, 40, -24]);
+    expect(Number.isNaN(dys[3])).toBe(true);
+    expect(unstack([box(0, 0), box(5, 0)], [0], false)).toEqual([0, 0]);   // drop 없으면 예전처럼 마지막 자리
+  });
 });
