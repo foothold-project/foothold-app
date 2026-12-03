@@ -4,6 +4,7 @@ Nav2, verified map context and measured arrival evidence are explicit local port
 Absent ports never create motion. All methods are serialized on the Hub loop.
 """
 from copy import deepcopy
+import sys
 import hashlib
 import hmac
 import math
@@ -621,6 +622,7 @@ class ScenarioRun:
                         raise ValueError('PLAN_UNAVAILABLE')  # 임무 넘기기: no point left to take over
                 except Exception as exc:
                     code = str(exc) if str(exc) in ('FLOOR_TRANSITION_UNSUPPORTED', 'MAP_VERSION_MISMATCH', 'EXECUTION_UNAVAILABLE', 'NAV_UNAVAILABLE') else 'PLAN_UNAVAILABLE'
+                    prepare_failed_log(c['run_id'], code, exc, self.nav, self.context)
                     if code == 'EXECUTION_UNAVAILABLE':
                         self._event(code, dict(requested_run_id=c['run_id'], reason=getattr(exc, 'reason', code)))
                     self._halt('FAILED', code)
@@ -835,3 +837,18 @@ class ScenarioRun:
             self._goal()
         else:
             self._halt('COMPLETED', hold=True)
+
+
+def prepare_failed_log(run_id, code, exc, nav, context):
+    """PREPARING 실패의 원래 예외를 agent.log 에 한 줄 (12/03 21:12 PLAN_UNAVAILABLE 이 OSError 9 를 감췄다).
+    예외 문구는 찍지 않는다: HTTP 오류 문구에 인증값이 담길 수 있다. 이름 · HTTP 상태 · errno 만.
+    기록이 실패해도 호출한 쪽의 FAILED 전환은 계속된다 (예외를 삼킨다)."""
+    try:
+        status = getattr(exc, 'code', None) if type(getattr(exc, 'code', None)) is int else None
+        errno = getattr(exc, 'errno', None) if type(getattr(exc, 'errno', None)) is int else None
+        diag = getattr(context, 'failure_diagnostics', None)
+        print(f"RUN_PREPARE_FAILED run={run_id} code={code} exc={type(exc).__name__} status={status} errno={errno}"
+              f" nav_ready={nav.actions.ready() if nav is not None else None}"
+              f" context={diag() if callable(diag) else None}", file=sys.stderr, flush=True)
+    except Exception:
+        pass
