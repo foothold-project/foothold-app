@@ -110,7 +110,9 @@ class Hub:
                 if code == CUT_CODE:  # 끊긴 소리는 다 낸 것이 아니다 (Codex 18:27: 끊긴 STOP 을 ok 로 남김)
                     log.warning('voice play cut tries=%d', tries)
                     raise ConnectionError('audiohub cut')
-                if code != BUSY_CODE or pause is None or self.cut.is_set():
+                # 올리기를 한 블록이라도 보낸 뒤의 3104 는 본체가 이미 받았을 수 있다 (응답만 잃음): 다시 올리면 같은 소리가
+                # 두 번 날 수 있어 다시 하지 않는다 (Codex 12/04 00:57 반려 2). 다시 하는 것은 ENTER 거절 · 시간 초과뿐.
+                if code != BUSY_CODE or pause is None or self.cut.is_set() or self.uploaded:
                     log.warning('voice play failed code=%s tries=%d', code, tries)
                     raise ConnectionError(f'audiohub {code}')
                 log.warning('voice play busy code=%s tries=%d, again in %.1fs', code, tries, pause)
@@ -124,6 +126,7 @@ class Hub:
     def _once(self, blocks, pcm):
         """ENTER · 올리기 · 소리 길이만큼 기다림 · EXIT 한 번. 0 이면 낸 것, 아니면 거절 코드 (EXIT 는 늘, ENTER 거절만 빼고).
         interrupt() 가 오면 새 ENTER · 다음 블록을 보내지 않고, 기다림이 끊기면 CUT_CODE (낸 것으로 치지 않음)."""
+        self.uploaded = False
         if self.cut.is_set():
             return CUT_CODE
         code = self._enter()
@@ -133,6 +136,7 @@ class Hub:
             for i, block in enumerate(blocks, 1):
                 if self.cut.is_set():
                     return CUT_CODE
+                self.uploaded = True
                 code = self._call(UPLOAD, {'current_block_size': len(block), 'block_content': block,
                                            'current_block_index': i, 'total_block_number': len(blocks)})
                 if code != 0:

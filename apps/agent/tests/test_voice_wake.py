@@ -1120,3 +1120,32 @@ def test_voice_lines_carry_wall_clock_only_when_attached(caplog):
         assert re.fullmatch(r'\d\d:\d\d:\d\d\.\d{3} voice wake heard \(3100 ms\)', caplog.records[-1].getMessage())
     finally:
         log.filters[:] = saved
+
+
+def test_stop_said_over_the_robot_voice_stops_at_once_by_default():
+    # Codex 12/04 00:57 반려 1 재현: 「네」 재생 중 (speaking) 사람 「멈춰」 구간 · 마이크 대기 0.6 s 가 이어짐 · 0.1 s 뒤 같은 재생의
+    # 다음 구간. 미루기가 켜져 있으면 10 s 넘게 안 잠기거나 덮여 사라졌다. 기본 (attach 값) 은 그 구간 끝에서 바로 정지.
+    import asyncio
+    from types import SimpleNamespace
+    from foothold_agent.voice import runner
+    assert runner.defer_self({}) is False and runner.defer_self({'FOOTHOLD_VOICE_DEFER_SELF': '0'}) is False
+    assert runner.defer_self({'FOOTHOLD_VOICE_DEFER_SELF': '1'}) is True
+    loop, clock = asyncio.new_event_loop(), [0.0]
+    try:
+        flow = Flow(lambda a: '멈춰' if len(a) == 1920 else '네 말씀하세요', NAMES, now=lambda: clock[0])
+        io = SimpleNamespace(play=lambda pcm: None, close=lambda: None, chunks=lambda: iter([]), backlog_s=lambda: 0.6)
+        stops = []
+        r = Runner(io, flow, lambda _: None, SimpleNamespace(execute=None), loop, now=lambda: clock[0],
+                   defer_self=runner.defer_self({}))
+        r._mark_now, r._watch = (lambda: (1,)), (lambda **kw: None)
+        r._stop_now = stops.append
+        r._speaking = lambda: True
+        pending = [[b'\x01' * 1920], [b'\x02' * 3840]]
+        r.segmenter = SimpleNamespace(speaking=False, feed=lambda _: pending.pop(0) if pending else [])
+        r.feed(b'a')
+        assert stops == ['멈춰']        # 구간 끝 바로 (미룸 없음)
+        clock[0] = 0.1
+        r.feed(b'a')                    # 같은 재생의 다음 구간: 앞 정지를 덮지 않음
+        assert stops == ['멈춰'] and r.deferred is None
+    finally:
+        loop.close()

@@ -1271,6 +1271,12 @@ class ServerSTT:
         return result
 
 
+def defer_self(env):
+    """자기 소리 구간 미루기는 기본 끔 (Codex 12/04 00:57 반려 1): 미룬 구간 안의 사람 「멈춰」 가 마이크가 조용해질 때까지
+    (상한 없이) 늦거나 다음 미룸에 덮여 사라졌다. 정지 말은 어떤 미루기에도 막히지 않아야 한다. 켜려면 FOOTHOLD_VOICE_DEFER_SELF=1."""
+    return env.get('FOOTHOLD_VOICE_DEFER_SELF', '0') == '1'
+
+
 def clock(env):
     """실기에서 voice 줄에 시각을 붙인다 (FOOTHOLD_VOICE_LOG_CLOCK=0 이면 끔). 두 번 불러도 하나만."""
     if env.get('FOOTHOLD_VOICE_LOG_CLOCK', '1') != '0' and not any(isinstance(f, _Clock) for f in log.filters):
@@ -1323,7 +1329,7 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None):
     runner = Runner(make_io(env, report), Flow(local, names, now=time.monotonic,
                                                threshold=float(env.get('FOOTHOLD_VOICE_THRESHOLD', '0.75'))),
                     relay, actor, loop, replies=sound.Replies(folder), ready_delay_s=READY_BOOT_DELAY_S,
-                    speaker_thread=True, defer_self=env.get('FOOTHOLD_VOICE_DEFER_SELF', '1') != '0')
+                    speaker_thread=True, defer_self=defer_self(env))
     cpus, nice = env.get('FOOTHOLD_VOICE_CPUS'), env.get('FOOTHOLD_VOICE_NICE')
 
     def run():
