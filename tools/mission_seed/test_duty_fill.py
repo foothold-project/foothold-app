@@ -251,7 +251,7 @@ def test_lost_response_is_rolled_back_by_its_key():
     assert len(api.rows) == 3 and len(led['slots']) == 2 and len(led['pending']) == 1
     api.fail_after_loss = False
     out = rollback(api, led)
-    assert out == dict(deleted=3, already_gone=0) and api.rows == {}
+    assert out == dict(deleted=3, already_gone=0, unmarked=0) and api.rows == {}
 
 
 def test_lost_response_retry_with_same_key_gets_the_first_id():
@@ -269,3 +269,71 @@ def test_lost_response_retry_with_same_key_gets_the_first_id():
     led = _ledger()
     write(api, _todo(), {}, set(), led, TZ)
     assert len(api.rows) == 3 and sorted(led['slots']) == sorted(api.rows) and led['pending'] == []
+
+
+def test_existing_fill_patrols_made_before_the_duty_route_get_marked_and_rollback_unmarks(monkeypatch, tmp_path):
+    """8830 12/03: 06:52 편성 칸 (duty false) 은 운영자 확인 무응답에 순찰이 ACTION_FAILED 로 끝났다. 다시 돌리면 시작 전
+    자기 순찰 칸에 근무조 표지를 붙이고 (이미 true · 시작한 칸 · 충전 칸 · 남의 칸 · 지난 칸은 두기), --rollback 은 그 표지만 되돌린다."""
+    import json
+    import sys
+    import duty_fill
+
+    calls, duty = [], {'f1': False, 'f2': True, 'f3': False, 'v1': False, 'old': False}
+
+    def slot(sid, memo, h, kind='CONFIRMED', run_state=None):
+        return dict(id=sid, robot_id='a', kind=kind, scenario_id='s1', scenario_version=1, assignment_id='as1',
+                    memo=memo, run_state=run_state, start=at(h).isoformat(), end=at(h, 30).isoformat())
+
+    class FakeApi:
+        dry = False
+
+        def __init__(self, base, dry=False):
+            pass
+
+        def login(self, *_):
+            pass
+
+        def call(self, method, path, body=None, params=None, write=False, headers=None):
+            calls.append((method, path, body))
+            if path == '/api/v1/org/settings':
+                return dict(shift_change_times=['07:00', '19:00'], shift_handover_min=30, busy_hours=[])
+            if path == '/api/v1/robots':
+                return [dict(id='a', name='K-14', simulation=True, shift_crew='NIGHT')]
+            if path == '/api/v1/schedule':
+                return dict(slots=[slot('v1', 'mission-v3 F-D 20:17', 20),
+                                   slot('old', 'duty-fill 12-03 18:00 K-14 F-D', 18),
+                                   slot('f1', 'duty-fill 12-03 23:01 K-14 F-A', 23),
+                                   slot('f2', 'duty-fill 12-03 21:48 K-14 F-D', 21),
+                                   slot('f3', 'duty-fill 12-03 22:30 K-14 F-C', 22, run_state='STARTED'),
+                                   slot('c1', 'duty-fill 12-03 22:01 K-14 충전', 22, kind='BATTERY_SWAP')]
+                            if params['day'] == '2026-12-03' else [])
+            if path.startswith('/api/v1/scenarios/'):
+                return dict(waypoints=[dict(x=0, y=0)])
+            if path.endswith('/duty') and method == 'GET':
+                return dict(id=path.split('/')[-2], duty=duty[path.split('/')[-2]])
+            if path.endswith('/duty'):
+                sid = path.split('/')[-2]
+                changed = duty[sid] is not body['duty']
+                duty[sid] = body['duty']
+                return dict(id=sid, duty=body['duty'], changed=changed)
+            if method == 'POST':
+                raise duty_fill.ApiError(409, 'SCHEDULE_CONFLICT', 'overlap')
+            return None
+
+    monkeypatch.setattr(duty_fill, 'Api', FakeApi)
+    monkeypatch.setattr(duty_fill, 'account', lambda _: ('u', 'p'))
+    ledger = tmp_path / 'ledger.json'
+    monkeypatch.setattr(sys, 'argv', ['duty_fill', '--api', 'http://fake', '--from', '2026-12-03T21:00',
+                                      '--until', '2026-12-04T03:00', '--ledger', str(ledger)])
+    duty_fill.main()
+    marks = [path for method, path, body in calls if method == 'POST' and path.endswith('/duty')]
+    assert marks == ['/api/v1/schedule/duty-slots/f1/duty']
+    assert duty == {'f1': True, 'f2': True, 'f3': False, 'v1': False, 'old': False}
+    led = json.loads(ledger.read_text(encoding='utf-8'))
+    assert led['marked'] == ['f1'] and led['mark_pending'] == []
+    calls.clear()
+    monkeypatch.setattr(sys, 'argv', ['duty_fill', '--account-file', '', '--rollback', str(ledger)])
+    duty_fill.main()
+    assert [(p, b) for m, p, b in calls if m == 'POST'] == [
+        ('/api/v1/schedule/duty-slots/f1/duty', {'duty': False, 'undo': led['mark_requests']['f1']})]
+    assert duty['f1'] is False and duty['f2'] is True
