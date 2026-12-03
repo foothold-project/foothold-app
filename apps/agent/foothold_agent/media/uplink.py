@@ -59,6 +59,7 @@ class Uplink:
         self.sent = {}
         self.stats = Counter()
         self.dropped = set()
+        self.stall_sent = {}  # channel -> 보낸 응답 없음 사유 (한 번만)
 
     def attach(self, channels, source):
         self.sources.update(dict.fromkeys(channels, source))
@@ -80,12 +81,26 @@ class Uplink:
             self.dropped.add((channel, kind))
             LOG.warning('GO2_MEDIA_WS drop channel=%s reason=%s', channel, kind)
 
+    def stall_status(self, channel, source):
+        """SDK 응답 없음 (에이전트 다시 시작 필요) 을 상태 판으로 한 번 보낸다 (HTTP 경로의 media.status 와 같은 꼴)."""
+        reason = getattr(source, 'stalled', {}).get(channel)
+        if reason is None:
+            self.stall_sent.pop(channel, None)
+            return None
+        if self.stall_sent.get(channel) == reason:
+            return None
+        self.stall_sent[channel] = reason
+        header = dict(t='media.status', version='media/1', robot=source.config.robot, epoch=source.epoch,
+                      episode_id=None, channel=channel, state='NO_POINTS' if channel == 'lidar' else 'NO_VIDEO',
+                      reason=reason)
+        return list(frame_chunks(header, None))
+
     def item(self, channel, source):
         """One fresh, unsent frame as chunks, or None. A bad item never ends the stream."""
         try:
             item = source.sample(channel)
             if item is None:
-                return None
+                return self.stall_status(channel, source)
             received, header, payload = item
             identity = header['epoch'], header['seq']
         except Exception as error:

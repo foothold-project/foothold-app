@@ -400,3 +400,37 @@ def test_a_new_source_does_not_hang_on_the_shared_video_lock_and_reports_it(capl
     finally:
         src.close()
         lock.release()
+
+
+def test_a_transient_reader_swap_is_not_reported_as_unresponsive(caplog):
+    """Codex 9 차 B: 교체 중이라 reopen 이 거절될 때도 restart_agent 가 켜졌다. 막힘은 교체 중이 아닐 때 이어질 때만."""
+    bus = Bus()
+    bus.reopen = lambda topic: False                               # 지금 다른 교체가 진행 중
+    bus.blocked = lambda topic: False                              # 닫기 대기가 찬 것은 아님
+    src = source(lambda env, channel, serial, callback=None: NS(Close=lambda: None), NS(cloud_bus=bus))
+    threading.Thread(target=src.observe, args=('lidar', src.lidar), daemon=True).start()
+    try:
+        time.sleep(2.)
+        assert 'GO2_MEDIA reopen channel=lidar' in caplog.text
+        assert 'unresponsive' not in caplog.text and 'lidar' not in getattr(src, 'stalled', {})
+    finally:
+        src.close()
+
+
+def test_ws_uplink_sends_the_unresponsive_reason_once():
+    """Codex 9 차 B: WS 경로는 응답 없음 사유를 보내지 않았다. 상태 판으로 한 번 보낸다."""
+    import json
+    from foothold_agent.media.uplink import Uplink
+    src = NS(sample=lambda channel: None, stalled={'rgb': 'Camera SDK not responding; restart the agent'},
+             config=NS(robot='r'), epoch=7)
+    uplink = Uplink(NS())
+    chunks = uplink.item('rgb', src)
+    assert chunks, 'no status frame'
+    packet = b''.join(chunks)
+    head = json.loads(packet[8:8+int.from_bytes(packet[4:8], 'big')])
+    assert head['t'] == 'media.status' and head['reason'].endswith('restart the agent') and head['state'] == 'NO_VIDEO'
+    assert uplink.item('rgb', src) is None                         # 한 번만
+    src.stalled = {}
+    assert uplink.item('rgb', src) is None
+    src.stalled = {'rgb': 'Camera SDK not responding; restart the agent'}
+    assert uplink.item('rgb', src)                                 # 내렸다 다시 오면 또 한 번

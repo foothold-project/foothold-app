@@ -269,6 +269,7 @@ class Source:
         self.scan_generation = {}         # 원시 판 stamp -> 받을 때의 시계 세대
         self.stalled = {}                 # channel -> 응답 없음 사유 (네이티브 호출이 돌아오지 않아 더 열 수 없음)
         self.camera_lock_since = None     # 공유 video_lock 을 못 잡기 시작한 때
+        self.camera_blocked_since = self.lidar_blocked_since = None  # 더 열 수 없음이 시작된 때 (이어질 때만 알림)
         self.deskew_heard = None          # 마지막 deskew 판 (한 번도 없으면 None: 저수준처럼 펌웨어가 안 내는 때는 감시하지 않음)
         self.camera_generation = 0        # 막힌 GetImageSample 을 버리고 새로 연 횟수 (옛 일꾼은 돌아오면 끝남)
         self.camera_call = None           # 지금 걸려 있는 GetImageSample 의 (시작 시각, 세대, VideoClient)
@@ -402,7 +403,9 @@ class Source:
             if call is None or call[1] != self.camera_generation or self.now()-max(call[0], last) < idle:
                 continue
             if not self.retire_camera_client(call[2]):
-                self.unresponsive('rgb', True)
+                self.camera_blocked_since = self.camera_blocked_since or self.now()
+                if self.now()-self.camera_blocked_since >= MEDIA_IDLE_S:
+                    self.unresponsive('rgb', True)  # VideoClient 가 모두 막힌 채 이어진다
                 # 만든 VideoClient 가 모두 막혀 있다: 더 만들지 않고 간격을 늘려 다시 본다 (돌아온 것이 생기면 그것으로)
                 logging.getLogger(__name__).warning('GO2_MEDIA reopen_wait channel=rgb busy=%d idle_s=%.1f',
                                                     len(self.camera_busy), self.now()-call[0])
@@ -476,6 +479,7 @@ class Source:
                 received = self.now()
                 if type(code) is int and code == 0:
                     last_ok = self.camera_ok = received
+                    self.camera_blocked_since = None
                     self.unresponsive('rgb', False)
                     self.camera_idle = MEDIA_IDLE_S
                     if self.closing.is_set() or not self.enabled():
@@ -549,8 +553,9 @@ class Source:
                 self.counts['rx_stamp_reset'] += 1
                 previous = -1
                 if not deskewed:
-                    self.clock_reset_at = self.clock_changed = received
-                    self.clock_generation += 1
+                    with self.lock:  # 세대 올림과 대기 표시를 함께 (scan_pose 의 대기 풀기와 같은 잠금)
+                        self.clock_reset_at = self.clock_changed = received
+                        self.clock_generation += 1
             if (not 0 < marker or marker <= previous or len(message.data)>MAX_INPUT_BYTES
                     or len(fields)>32 or message.width*message.height>MAX_INPUT_POINTS):
                 return
@@ -667,6 +672,13 @@ class Source:
                 x, y, z = lio[2]
                 self.lio_align = yaw, (pose[2][0]-(c*x-s*y), pose[2][1]-(s*x+c*y), pose[2][2]-z)
 
+    def release_clock_wait(self, stamp):
+        """이 판이 지금 시계 세대면 새 시계 대기를 푼다. 세대 확인과 풀기를 역행 기록과 같은 잠금 안에서 (Codex 9 차:
+        세대를 읽은 뒤 remember 도중 역행이 들어와 새 대기를 지우던 것)."""
+        with self.lock:
+            if self.scan_generation.get(stamp, self.clock_generation) == self.clock_generation:
+                self.clock_reset_at = None
+
     def lio_recent(self, now):
         """Point-LIO 를 LIO_STALE_S 안에 받았나 (짧은 공백 동안은 IMU 추정 판을 보내지 않는다)."""
         lio = self.poses.lio
@@ -689,19 +701,16 @@ class Source:
         pose = self.poses.nearest(received, stamp)
         if pose is not None and reset is not None and pose[0] < reset:
             pose = None  # 시계가 바뀌기 전에 받은 자세 (sport 는 받은 시각으로 짝짓는다): 대기를 풀지 않는다
-        current = self.scan_generation.get(stamp, self.clock_generation) == self.clock_generation
         if pose is not None:
             self.remember(received, pose[2], pose[3], 'odom')
-            if current:
-                self.clock_reset_at = None  # 역행 전 세대의 판 (처리 중 역행이 들어온 판) 은 새 시계 대기를 풀지 않는다
+            self.release_clock_wait(stamp)
             return pose[2], pose[3], 0, 'odom'
         near = self.poses.lio_near(received) if reset is not None else None
         lio = self.lio_pose(received) if reset is None or near is not None and near[0] >= reset else None
         if lio is not None:
             lineage = 'odom' if self.lio_align is not None else 'lio'
             self.remember(received, *lio, lineage)
-            if current:
-                self.clock_reset_at = None
+            self.release_clock_wait(stamp)
             return (*lio, 1, lineage)
         attitude = self.poses.attitude(received)
         if attitude is None:
@@ -805,6 +814,7 @@ class Source:
                         deskew_opened = now
                 if self.cloud_heard > opened:
                     self.lidar_idle = MEDIA_IDLE_S  # 연 뒤 판이 왔다
+                    self.lidar_blocked_since = None
                     self.unresponsive('lidar', False)
                 if now-max(self.cloud_heard, opened) >= self.lidar_idle:
                     # 원시 · deskew 판이 모두 멎음: 그 DDS 읽기만 새로 연다 (lowstate · sport · 정지 길은 그대로)
@@ -814,8 +824,13 @@ class Source:
                         return  # finally 가 구독을 닫고 observe 가 1 초 뒤 새로 연다
                     done = [reopen(topic) for topic in (RAW_TOPIC, DEFAULT_TOPIC)]
                     self.reopened('lidar', quiet, 'reopen_reader' if any(done) else 'close_pending')
-                    if not any(done):
-                        self.unresponsive('lidar', True)  # 닫기 대기 읽기가 모두 막혀 더 열 수 없다
+                    blocked = getattr(self.channel.cloud_bus, 'blocked', lambda topic: True)
+                    if any(done) or not all(blocked(t) for t in (RAW_TOPIC, DEFAULT_TOPIC)):
+                        self.lidar_blocked_since = None  # 교체 중의 거절은 막힘이 아니다
+                    elif self.lidar_blocked_since is None:
+                        self.lidar_blocked_since = now
+                if self.lidar_blocked_since is not None and now-self.lidar_blocked_since >= MEDIA_IDLE_S:
+                    self.unresponsive('lidar', True)  # 닫기 대기 읽기가 모두 막힌 채 더 열 수 없음이 이어진다
                     opened = now
         except Exception as error:
             self.start_failed('lidar', error)

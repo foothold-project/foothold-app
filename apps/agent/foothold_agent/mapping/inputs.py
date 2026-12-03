@@ -110,6 +110,12 @@ class CloudBus:
                 closer.start()  # 잠금 안에서 시작해 예약이 비는 틈이 없다
         return new is not None
 
+    def blocked(self, topic):
+        """이 토픽을 더 열 수 없는가: 닫기 대기 읽기가 모두 막혀 있고, 지금 교체 중도 아님 (교체 중의 거절은 막힘이 아니다)."""
+        with self.lock:
+            pending = len(self.to_close.get(topic, ())) + (topic in self.closing_now)
+            return topic in self.topics and topic not in self.reopening and pending >= CLOSE_PENDING_MAX
+
     def drain(self, topic):
         while True:
             with self.lock:

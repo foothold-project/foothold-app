@@ -613,3 +613,39 @@ def test_a_pre_reset_scan_finishing_after_the_clock_went_back_does_not_end_the_w
         source.cloud(scan(t, sec, body))
         source.publish_clouds()
     assert set(xs) == {8.}, sorted(set(xs))
+
+
+def test_a_clock_reset_during_remember_does_not_lose_the_new_wait():
+    """Codex 9 차: 세대를 읽은 뒤 remember 도중 역행이 들어오면 새 대기가 지워졌다. (8 차 재현과 같은 입력, 끼어드는 자리만 remember)
+    Codex 8 차: 0.60 초 판을 옮기는 도중 0.6201 초 콜백이 시계를 10 -> 1 초로 돌렸다. 역행 전 판이 새 시계 대기를 풀어,
+    새 자세 전 0.74 초 판이 옛 자리 x=5 로 옮겨져 x=7 벽이 x=8 과 같은 epoch 로 남았다."""
+    clock = NS(t=0.)
+    source = source_at(clock)
+    xs = recording(source)
+    n = [0]
+    def sport(x):
+        n[0] += 1
+        source.poses.sport(NS(stamp=NS(sec=999, nanosec=n[0]), position=[x, 0., .3], imu_state=NS(quaternion=[1., 0., 0., 0.])))
+    def scan(t, sec, body):
+        message = sensor_message([[8.-body, 0., 0.]], stamp=0)    # 벽 x=8
+        message.header.stamp = NS(sec=sec, nanosec=int(t*1e8))
+        return message
+    original = source.remember
+    calls = []
+    def racing(received, *rest):
+        if abs(received - .6) < 1e-9 and clock.t == .6:
+            calls.append(received)
+        if len(calls) == 2 and abs(received - .6) < 1e-9 and clock.t == .6:   # 첫째는 remember_anchor, 둘째가 scan_pose 안
+            clock.t = .6201
+            source.cloud(scan(.6201, 1, 6.))                      # 판 목록을 복사한 뒤, 이 판을 옮기기 전에 들어온 역행 판 (몸 x=6)
+            clock.t = .6
+        return original(received, *rest)
+    source.remember = racing
+    for t, sec, body, pose in ((.5, 10, 5., 5.), (.6, 10, 5., 5.), (.74, 1, 6., None), (.8, 1, 6., 6.), (.9, 1, 6., 6.)):
+        clock.t = t
+        if pose is not None:
+            sport(pose)
+        source.poses.low(low(0.))
+        source.cloud(scan(t, sec, body))
+        source.publish_clouds()
+    assert set(xs) == {8.}, sorted(set(xs))
