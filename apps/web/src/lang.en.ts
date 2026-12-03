@@ -1846,6 +1846,8 @@ export const EN: Record<string, string> = {
   '어둠': 'Dark',
   '기기 따라': 'Match device',
   '로그인부터 조종까지 모든 화면이 같은 밝기로 바뀝니다. 이 폰에만 기억합니다.': 'Every screen from login to driving switches together. Saved on this phone only.',
+  // 영어 판 남은 한글 UI 글(DESIGN-RULES R-41 · 지시 장부 M17 같은 줄기 · tabs-missing-1203): 임무 탭 일정 폭 · 찾기 칸 · 할 일 종류
+  '하루': 'Day', '일정 폭': 'Schedule span', '임무 · 지점 찾기': 'Search missions · points', '가스': 'Gas', '온도': 'Temperature',
 };
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
 const en0 = (t: string) => EN[t.trim()] ?? t;
@@ -2065,7 +2067,8 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(.+) 값을 기본값으로 되돌릴까요\?$/, (m) => `Reset ${EN[m[1]] ?? m[1]} values to defaults?`],
   [/^(.+) 기본값으로 되돌리기$/, (m) => `Reset ${EN[m[1]] ?? m[1]} to defaults`],
   [/^GB · 클립 ([\d,]+) 개$/, (m) => `GB · ${m[1]} clips`],
-  [/^(.+) · 클립 ([\d,]+) 개$/, (m) => `${m[1]} · ${m[2]} clips`],
+  [/^(.+) · 클립 ([\d,]+) 개$/, (m) => `${enR(m[1])} · ${m[2]} clips`],   // 앞 조각도(「오늘 20:03」 · 「10 분 안」)
+  [/^로봇 (\d+)$/, (m) => `Robots ${m[1]}`],   // 임무 목록 줄 「로봇 6」 · 이은 글 「… · 로봇 14」 와 같은 꼴(tabs-missing-1203)
   [/^남은 공간 (.+) GB(?: · 가장 오래된 클립 (.+))?$/, (m) => `${m[1]} GB free${m[2] ? ` · oldest clip ${m[2]}` : ''}`],
   [/^가장 오래된 클립 (.+)$/, (m) => `Oldest clip ${m[1]}`],
   [/^저장하면 (\d+) 일보다 오래된 영상이 기록에서 지워집니다\.$/, (m) => `Saving removes clips older than ${m[1]} days from records.`],
