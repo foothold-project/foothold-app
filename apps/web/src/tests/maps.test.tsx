@@ -1267,6 +1267,8 @@ describe('지도 편집 — 나가기 확인·STOP', () => {
     await click($('[aria-label="주 메뉴"] [data-href="#/fleet"]')); await hashed();         // 바꾼 것 없으면 바로 떠남 — 다시 들어옴
     expect($('main')!.getAttribute('aria-label')).toBe('로봇');
     await click($('[aria-label="주 메뉴"] [data-href="#/map"]')); await hashed();
+    expect($('[aria-label="지도 고르기"] [data-building]')).toBeTruthy();   // 위쪽 탭 「지도」 = 고르기 화면(팀장 12/03 20:32) · 층은 다시 연다
+    await pickFloor();
     await click(btn('편집', card('보기·편집')));
     canvas().getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 320, right: 400, bottom: 320, x: 0, y: 0, toJSON() {} }) as DOMRect;
     await tool('연결점'); await tap(1, 1);

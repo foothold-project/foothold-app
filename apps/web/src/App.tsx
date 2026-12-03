@@ -12,7 +12,7 @@ import type { User as ApiUser } from '../../contracts/ts';
 import { BrandLogo } from './BrandLogo';
 import { api } from './api';
 import { ROBOTS, ROLE_NAME, RUN_END, USERS, idleSim, lost, lostText, myRobots, robotsFor, runOn, eunNeun, setBatteryLevels, type Robot, type User } from './fake';
-import { PC_BOTTOM, PC_TABS, PHONE_HOME, PHONE_SCAN, PHONE_V4, labelOf, leaving, oldScenario, scanFloorOf, tabFromHash, tabsFor, type Tab, type TabId } from './menu';
+import { PC_BOTTOM, PC_TABS, PHONE_HOME, PHONE_SCAN, PHONE_V4, labelOf, leaving, mapTop, oldScenario, scanFloorOf, tabFromHash, tabsFor, type Tab, type TabId } from './menu';
 import { linkInvite, onLinkInvite } from './linkinvite';
 import { ANSWER_FAIL, ANSWER_LOST, HIDDEN_RUN_WHY, HIDDEN_STOP, HIDDEN_WHY, holderOf, inUse, leaseNow, leaseParty, now, rt, useRt, withLive, type Live } from './rt';
 import { TAB_NOTE, isReal, resumeAll, resumePlan, type FleetNote } from './fleetunlock';
@@ -567,7 +567,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const link = (t: Tab, cls: string) => {
     const badge = t.id === 'approval' ? dash.d?.approvals_pending ?? 0 : 0;   // 서버 수 그대로: 총괄 = 조직 전체 대기, 운영 관리자 = 내 대기 요청
     return <a key={t.id} className={`${cls}${t.id === navTab ? ' cur' : ''}`} href={`#/${t.id}`} aria-current={t.id === navTab ? 'page' : undefined}
-      aria-label={badge ? `${labelOf(t, user.role)} ${badge}건` : undefined} onClick={() => { if (!leaving.ask) { away.current = null; setWant(`#/${t.id}`); } }}>
+      aria-label={badge ? `${labelOf(t, user.role)} ${badge}건` : undefined} onClick={(e) => { if (t.id === 'map') { const top = () => { mapTop.fresh = true; if (tab === 'map') setMapN((x) => x + 1); }; if (tab === 'map' && leaving.ask) { e.preventDefault(); leaving.ask(() => { top(); location.hash = '#/map'; }); return; } top(); } if (!leaving.ask) { away.current = null; setWant(`#/${t.id}`); } }}>
       {t.icon}{labelOf(t, user.role)}{badge > 0 && <span className="fh-badge" aria-hidden="true">{badge}</span>}</a>;
   };
 
@@ -735,7 +735,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     const proto5 = tab === 'control' && !!ctx && !simOpen && !open;
     /** 경보 칸 «K-05 정지» = 그 로봇 한 대에 기존 정지(halt · rt.stop), STOP 단추가 대상 로봇에 하는 것과 같은 길 */
     const stopOne = (id: string) => { const r = stops.find((x) => x.id === id); if (r) halt([r]); };
-    const goTab = (id: string) => { const h = `#/${id}`; if (!leaving.ask) { away.current = null; setWant(h); } location.hash = h; };
+    // 위쪽 탭 「지도」 = 언제나 고르기 화면(팀장 12/03 20:32). 이미 지도 탭이면 주소가 같아 바뀜 알림이 없으므로 다시 그린다 · 저장 안 한 편집은 먼저 묻는다
+    const goTab = (id: string) => { const h = `#/${id}`; if (id === 'map') { const top = () => { mapTop.fresh = true; if (tab === 'map') setMapN((x) => x + 1); }; if (tab === 'map' && leaving.ask) { leaving.ask(() => { top(); location.hash = h; }); return; } top(); } if (!leaving.ask) { away.current = null; setWant(h); } location.hash = h; };
     const u6 = tab === 'missions' && !simOpen;   // 임무 = 시안 u6
     const barTabs = [...PC_TABS.filter((t) => !t.hidden), PC_BOTTOM].map((t) => ({ id: t.id, label: labelOf(t, user.role) }));
     const u8 = tab === 'history' && !simOpen;   // 기록 = 시안 u8 화면을 .proto 바로 아래(screens/historyu8.tsx), 폰은 옛 판
