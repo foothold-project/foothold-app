@@ -96,6 +96,9 @@ export const deviceKind = (v: unknown): DeviceKind => (v === 'web' || v === 'app
  *  W181: 서버 client_kind 는 로그인 방식이다(web = 쿠키 세션 · PC 브라우저와 폰 앱 WebView 둘 다 · api.login, app = Bearer 토큰 연결 · 스크립트 포함).
  *  PC 인지 폰인지는 서버가 주지 않으므로 지어내지 않는다(옛 app = 「휴대폰」 은 PC 에서 쥔 유지 스크립트에도 떴음 · 5195 FLOW 7ad20c29) */
 export const HANDOVER_ASK: Record<DeviceKind, string> = { app: '다른 연결에서 조종 중입니다. 여기로 가져올까요? 그 연결 조종은 끝납니다', web: '다른 화면에서 조종 중입니다. 여기로 가져올까요? 그 화면 조종은 끝납니다', phone: '휴대폰에서 조종 중입니다. 여기로 가져올까요? 그 휴대폰 조종은 끝납니다', none: '다른 기기에서 조종 중입니다. 여기로 가져올까요? 그 기기 조종은 끝납니다' };
+export const VOICE_TAKE = '음성 명령으로 조종권이 잠시 넘어갔습니다', VOICE_BACK = '조종권이 돌아왔습니다';
+/** 음성이 잠깐 쥔 로봇(돌려받는 lease 프레임에서 VOICE_BACK 한 번) */
+const voiceTook = new Set<string>();
 export const HANDED: Record<DeviceKind, string> = { web: '다른 화면으로 조종이 넘어갔습니다', app: '다른 연결로 조종이 넘어갔습니다', phone: '휴대폰으로 조종이 넘어갔습니다', none: '다른 기기로 조종이 넘어갔습니다' };
 export type LeaseAction = 'none' | 'take' | 'request' | 'cancel' | 'recall' | 'return';   // take = 바로 받음(app-lx s20 · 결정 81 · 총괄)
 const LEASE_ACTIONS: readonly string[] = ['none', 'take', 'request', 'cancel', 'recall', 'return'];
@@ -674,7 +677,9 @@ function onLease(m: ScreenLeaseUpdate) {
   if (x.cause === 'owner_takeover' && !lease) p.notice = '담당자가 조종권을 되찾았습니다. 보는 중입니다.';
   if (x.cause === 'same_user_handover' && !lease) p.notice = HANDED[holder?.kind ?? 'none'];   // 같은 사람 다른 기기가 가져감(admin_takeover 와 다른 사유 · app-lx 20:11 가안)
   if (lease) p.handover = null;
-  if (x.cause === 'lease_period_end' && !lease) p.notice = PERIOD_END;   // A4: H1 · TODAY 기간 끝(서버가 0 으로 세우고 푼다)
+  if (x.cause === 'lease_period_end' && !lease) p.notice = PERIOD_END;
+  // 음성 자세 명령이 잠깐 가져감(서버 6d2a1eb51 · cause voice_takeover) → 돌려받으면 한 번 「돌아왔습니다」(덤 · 조정 12/04 01:48)
+  if (x.cause === 'voice_takeover' && !lease) { p.notice = VOICE_TAKE; voiceTook.add(m.robot); }   // A4: H1 · TODAY 기간 끝(서버가 0 으로 세우고 푼다)
   if (x.cause === 'screen_hidden' && !lease) p.notice = HIDDEN_BACK;   // 탭을 숨겨 hidden 으로 돌려줌(정지 · 잠김) → 돌아오면 보이는 안내(app-lx 18:25 · 서버 틀 그대로)   // D11 · 서버는 원인 없는 방송 뒤 옛 조종권자에게만 cause 를 붙여 다시 보냄(Codex P2)
   // 서버 까닭 CUT_CAUSE = 바로 한 번(쥔 조종권 · 또는 까닭 없는 앞 프레임으로 추론을 기다리던 중). 두 번째 같은 프레임은 lease · 기다림이 없어 다시 내지 않음
   if (x.cause === CUT_CAUSE && !lease && !holder && (!!l.lease || cutWait.has(m.robot))) { cutDrop(m.robot); Object.assign(p, { cut: (l.cut ?? 0) + 1, cutWhy: 'idle' }); }
@@ -690,6 +695,8 @@ function onLease(m: ScreenLeaseUpdate) {
     rev: l.rev + 1, neutral: false, busy: null, failed: false, fail: null, outgoing: null, incoming: l.incoming?.route ? l.incoming : null,   // 담당자 · 총괄 경로 허가 창은 조종권과 따로(D11 검토 ④)
     notice: l.busy === 'take' || l.outgoing ? GRANT_TEXT : undefined,
   });
+  if (lease && voiceTook.has(m.robot)) { voiceTook.delete(m.robot); p.notice = VOICE_BACK; }
+  else if (x.cause && x.cause !== 'voice_takeover') voiceTook.delete(m.robot);
   if (!lease && l.lease) Object.assign(p, { neutral: false, incoming: l.incoming?.route ? l.incoming : null, ...(granted(l.notice) && !p.notice ? { notice: undefined } : {}) });   // 담당자 · 총괄 허가 요청은 조종권과 따로(D11)
   // 내가 요청한 로봇의 조종권이 비면 넘김이 시작된 것 — 수락이면 곧 내 lease, 아니면 CANCELED 결과가 뒤따른다.
   // 정지 확인 중(최대 2 s)에도 서버가 취소를 받으므로 요청(outgoing)은 확정(내 lease)·결과까지 남긴다

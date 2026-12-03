@@ -45,7 +45,7 @@ beforeEach(() => { reply = () => ({ ok: true }); });
 
 
 // D11 한 규칙(lead 16:00): 조종권 일(요청 · 요청 취소 · 회수 · 돌려주기)은 서버 lease_actions 를 따르는 조종권 단추 하나에만.
-import { ANSWER_FAIL, ANSWER_LOST, ANSWER_MS, DURATION_NAME, PERIOD_END, rt } from '../rt';
+import { ANSWER_FAIL, ANSWER_LOST, ANSWER_MS, DURATION_NAME, PERIOD_END, VOICE_BACK, VOICE_TAKE, rt } from '../rt';
 import { EN } from '../lang.en';
 
 const ask = (duration: string | null, route = 'ADMIN') => ({ t: 'lease.requested', robot: 'r7', request_id: 'q1', route, requester: { id: 'u-lee', display_name: '이OO', role: 'OPERATOR' },
@@ -359,6 +359,6 @@ describe('A4 요청 기간', () => {
     expect(box.textContent).toContain(`조종권을 요청했습니다 · ${DURATION_NAME.TODAY}`);
   });
   it('영어 키', () => {
-    for (const t of [PERIOD_END, ...Object.values(ANSWER_FAIL), ...Object.values(ANSWER_LOST), ...Object.values(DURATION_NAME), '얼마 동안 조종할까요?']) expect(EN[t], t).toBeTruthy();
+    for (const t of [PERIOD_END, VOICE_TAKE, VOICE_BACK, ...Object.values(ANSWER_FAIL), ...Object.values(ANSWER_LOST), ...Object.values(DURATION_NAME), '얼마 동안 조종할까요?']) expect(EN[t], t).toBeTruthy();
   });
 });
