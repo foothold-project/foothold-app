@@ -308,6 +308,14 @@ describe('W100 조종 중 임무 흐름 · 조종 끝내기 고르기', () => {
     expect($('[data-u4-resume-why]')!.textContent).not.toMatch(/RESUME_REJECTED/);
     expect(sentOf(n0).some((m) => m.t === 'lease.release')).toBe(false);
   });
+  it('조종권 없이 임무 중 로봇을 열어도 흐름 줄(이전 · 다음)이 보임 · 재생 없음 · 누르면 보내지 않고 조종권 까닭(시안 s1_A_before · 팀장 12/03 23:50)', () => {
+    mount('u-park', R7({ run: LIST_RUN('PAUSED') })); serve('r7'); zoomIn(); act(() => { push('r7', { ...PAUSED, latched: false }); }); tick(300);
+    expect($$('[data-u4-zcard] [data-u4-flow] button').map((b) => b.getAttribute('data-u4-goto'))).toEqual(['prev', 'next']);
+    expect($('[data-u4-flow] [data-u4-play]')).toBeNull();
+    at(1); const n0 = w.sent.length;
+    click($('[data-u4-flow] [data-u4-goto="next"]')!);
+    expect(sentOf(n0).filter((m) => m.t === 'run.control')).toEqual([]);
+  });
   it('흐름 줄: 일시정지 없음 · 이전 · 재생 · 다음 세 단추 같은 크기(css 한 규칙)', () => {
     ready();
     expect($$('[data-u4-flow] button').map((b) => b.className)).toEqual(['jfb', 'jfb play', 'jfb']);
