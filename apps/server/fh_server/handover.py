@@ -12,6 +12,9 @@ POST /robots/{A}/mission/handover {to_robot_id: B, lease_id}
 - 시작된 B 의 RUN 조종권은 A3 넘김 (Realtime.handoffs) 과 같이 그 실행이 멈추거나 끝나면 돌아간다.
 - 서버는 한 프로세스 (scheduler.py 와 같은 전제). 넘기기 상태는 메모리에만 있다: 서버가 다시 켜지면 시작 중이던 넘기기는
   사라지고 A 는 PAUSED 로 남는다.
+- 실기 받는 로봇 (MS51 · 팀장 12/02 04:43): 관문 · 배정까지 같고 시작 기계에 넣지 않는다 (WAITING_START · wait_start true).
+  사람이 POST .../mission/handover/{handover_id}/start 를 누르면 관문을 다시 보고 그때 시작한다. 시뮬 · 데모는 지금처럼 바로.
+  KEEP_S 안에 누르지 않으면 FAILED START_TIMEOUT (A 는 PAUSED 인 채 사람이 쥠).
 - GET .../mission/handover/{handover_id} (app-design 21:59): 사건이 오지 않았을 때 다시 묻는 길. PENDING · DONE · FAILED.
   끝난 넘기기는 KEEP_S (10 분) 동안만 둔다. 모르거나 (서버 재시작 · 10 분 지남 · 다른 로봇 길) 404 HANDOVER_UNKNOWN:
   웹은 「결과 모름」 으로 읽고 조종권을 놓지 않는다.
@@ -36,6 +39,9 @@ def records(rt, sched):
     """handover_id -> {info, state, return_code, reason, ended_at}; finished ones older than KEEP_S are dropped."""
     kept = sched.__dict__.setdefault('handover_records', {})
     for key, row in list(kept.items()):
+        if row['state'] == 'WAITING_START' and rt.clock() - row['waiting_since'] > KEEP_S:
+            row.update(state='FAILED', reason='START_TIMEOUT', ended_at=rt.clock())  # nobody pressed 시작: B never moved
+            row.pop('begin', None)
         if row['ended_at'] is not None and rt.clock() - row['ended_at'] > KEEP_S:
             del kept[key]
     return kept
@@ -88,25 +94,10 @@ def install(app, DB, Identity, fail):
                 or len(version.floor_ids) != 1 or len(version.map_version_ids) != 1):
             fail(409, 'HANDOVER_NO_MISSION', '넘길 임무 · 남은 지점이 없습니다.')
         known = records(rt, sched)
-        if any(row['state'] == 'PENDING' and row['info'].from_robot_id == robot_id for row in known.values()):
+        if any(row['state'] in ('PENDING', 'WAITING_START') and row['info'].from_robot_id == robot_id for row in known.values()):
             fail(409, 'HANDOVER_NO_MISSION', '이 임무는 이미 넘기는 중입니다.', {'reason': 'HANDOVER_PENDING'})
-        blocked = sched.unready(b)
-        if blocked is not None:
-            code = blocked[1]
-            if code == 'ROBOT_OFFLINE':
-                fail(409, 'HANDOVER_TARGET_OFFLINE', '받을 로봇이 연결되어 있지 않습니다.')
-            if code == 'SERVER_BUSY':
-                fail(503, 'SERVER_BUSY', '잠시 뒤 다시 시도하세요.')
-            fail(409, 'HANDOVER_TARGET_BUSY', '받을 로봇이 대기 중이 아닙니다.',
-                 {'reason': code if code in BUSY else 'REAL_ROBOT_DISABLED'})
-        target = rt.agents[b]
-        battery = (target.state.get('battery') or {}).get('soc')
-        if battery is None or battery <= C.HANDOVER_MIN_BATTERY:
-            fail(409, 'HANDOVER_TARGET_BATTERY', f'받을 로봇의 배터리가 {C.HANDOVER_MIN_BATTERY} % 를 넘어야 합니다.',
-                 {'battery_pct': battery})
-        location = target.state.get('location') or {}
-        if (str(location.get('floor_id')), str(location.get('map_version_id'))) != (str(run.floor_id), str(run.map_version_id)):
-            fail(409, 'HANDOVER_TARGET_MAP', '받을 로봇이 같은 층 · 지도에 있지 않습니다.')
+        target_ready(rt, sched, b, run.floor_id, run.map_version_id, fail)
+        wait = needs_start(robots[body.to_robot_id])
         handover_id, to_run = uuid4(), uuid4()
         home = C.ScreenRunControl(t='run.control', id=str(uuid5(NAMESPACE, 'return:' + str(handover_id))), robot=a,
             lease_id=holder.lease_id, run_id=reported['run_id'], screen_id=uuid5(NAMESPACE, 'screen:' + str(handover_id)),
@@ -127,16 +118,74 @@ def install(app, DB, Identity, fail):
         db.commit()
         info = C.MissionHandover(handover_id=handover_id, from_robot_id=robot_id, to_robot_id=body.to_robot_id,
             from_run_id=run.id, to_run_id=to_run, scenario_id=version.scenario_id, scenario_version=version.number,
-            scenario_name=version.name, start_idx=done, points=total - done)
+            scenario_name=version.name, start_idx=done, points=total - done, wait_start=wait)
         item = dict(slot_id=handover_id, robot_id=b, run_id=to_run, user_id=user.id, assignment_id=assignment.id,
                     scenario_id=version.scenario_id, scenario_version=version.number, floor_id=version.floor_ids[0],
                     map_version_id=version.map_version_ids[0], start_from=done)
-        [(_, state, code)] = sched.begin(item, sched.clock())
-        if state != 'STARTING':  # the robot changed since the gate above (same loop turn: not expected)
-            fail(409, 'HANDOVER_TARGET_BUSY', '받을 로봇이 대기 중이 아닙니다.', {'reason': code})
-        row = known[handover_id] = dict(info=info, state='PENDING', return_code=None, reason=None, ended_at=None)
-        sched.handovers[handover_id] = partial(finish, rt, info, home, holder.actor, user.id, row)
+        row = dict(info=info, state='PENDING', return_code=None, reason=None, ended_at=None)
+        go = partial(begin, rt, sched, item, partial(finish, rt, info, home, holder.actor, user.id, row), fail)
+        if wait:
+            row.update(state='WAITING_START', waiting_since=rt.clock(), begin=go,
+                       floor=(run.floor_id, run.map_version_id))
+        else:
+            go()
+        known[handover_id] = row
         return info
+
+    @app.post('/api/v1/robots/{robot_id}/mission/handover/{handover_id}/start', status_code=202,
+              response_model=C.MissionHandover)
+    async def handover_start(robot_id: UUID, handover_id: UUID, body: C.MissionHandoverStart, auth: Identity, db: DB):
+        """MS51: the person's 시작 for a real spare. Same gates as the request, checked again now."""
+        user = auth[0]
+        rt, sched = app.state.realtime, app.state.scheduler
+        row = records(rt, sched).get(handover_id)
+        if row is None or row['info'].from_robot_id != robot_id:
+            fail(404, 'HANDOVER_UNKNOWN', '이 넘기기의 결과를 알 수 없습니다.')
+        await asyncio.to_thread(both, db, user, robot_id, row['info'].to_robot_id)
+        if row['state'] != 'WAITING_START':  # re-read after the await: one press starts it
+            fail(409, 'HANDOVER_NOT_WAITING', '시작을 기다리는 넘기기가 아닙니다.', {'state': row['state']})
+        holder = rt.arbiter.robot(str(robot_id)).holder
+        if (holder is None or holder.holder_type != 'USER' or holder.actor is None
+                or holder.actor.user != str(user.id) or holder.lease_id != str(body.lease_id)):
+            fail(409, 'HANDOVER_NOT_CONTROLLER', '이 로봇의 지금 조종권으로만 넘길 수 있습니다.')
+        target_ready(rt, sched, str(row['info'].to_robot_id), *row['floor'], fail)
+        row['begin']()
+        row['state'] = 'PENDING'
+        row.pop('begin')
+        return row['info']
+
+
+def needs_start(robot):
+    """MS51 (팀장 12/02 04:43): a real spare waits for a person's 시작; a simulation · demo robot starts at once."""
+    return robot.simulation is not True
+
+
+def target_ready(rt, sched, b, floor_id, map_version_id, fail):
+    """The receiving robot's gates (request and 시작 alike): a slot could start on it, battery, same floor · map."""
+    blocked = sched.unready(b)
+    if blocked is not None:
+        code = blocked[1]
+        if code == 'ROBOT_OFFLINE':
+            fail(409, 'HANDOVER_TARGET_OFFLINE', '받을 로봇이 연결되어 있지 않습니다.')
+        if code == 'SERVER_BUSY':
+            fail(503, 'SERVER_BUSY', '잠시 뒤 다시 시도하세요.')
+        fail(409, 'HANDOVER_TARGET_BUSY', '받을 로봇이 대기 중이 아닙니다.',
+             {'reason': code if code in BUSY else 'REAL_ROBOT_DISABLED'})
+    target = rt.agents[b]
+    battery = (target.state.get('battery') or {}).get('soc')
+    if battery is None or battery <= C.HANDOVER_MIN_BATTERY:
+        fail(409, 'HANDOVER_TARGET_BATTERY', f'받을 로봇의 배터리가 {C.HANDOVER_MIN_BATTERY} % 를 넘어야 합니다.',
+             {'battery_pct': battery})
+    location = target.state.get('location') or {}
+    if (str(location.get('floor_id')), str(location.get('map_version_id'))) != (str(floor_id), str(map_version_id)):
+        fail(409, 'HANDOVER_TARGET_MAP', '받을 로봇이 같은 층 · 지도에 있지 않습니다.')
+
+
+def begin(rt, sched, item, done, fail):
+    [(_, state, code)] = sched.begin(item, sched.clock())
+    if state != 'STARTING':  # the robot changed since the gate above (same loop turn: not expected)
+        fail(409, 'HANDOVER_TARGET_BUSY', '받을 로봇이 대기 중이 아닙니다.', {'reason': code})
+    sched.handovers[item['slot_id']] = done
 
 
 def event(rt, rid, code, user_id, data):
