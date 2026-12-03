@@ -203,10 +203,12 @@ export function sceneOf(e: Ev) {
 }
 type Scene = ReturnType<typeof sceneOf>;
 /** 일어난 곳 칸(.inf .mm): 장면 그림 + 층 · 지도 좌표. 실기 기록을 현장에 배정해 넣은 사건(scene.assigned)은 그렇게 적는다 */
-function ScenePlace({ scene, shot, children }: { scene: Scene; shot: string; children?: ReactNode }) {
+/** both = 지도 자리 그림과 장면 사진을 둘 다(모드 전환 자세히 · 다듬기 37 H29: 지도 그림이 있으면 사진이 가려져 「사진 없음」 으로 보였음) */
+function ScenePlace({ scene, shot, children, both }: { scene: Scene; shot: string; children?: ReactNode; both?: boolean }) {
   const crop = useSiteCrop(scene);
   if (!scene.floor && !scene.pos && !children) return null;   // 값이 없으면 칸을 뺌(「서버에 값 없음」 글을 내지 않음)
-  return <div className="mm"><div className="im" data-scene-shot={crop ? 'map' : shot}>{crop ?? children}</div>
+  const two = !!(both && crop && children);
+  return <div className="mm" data-scene-both={two ? '' : undefined}>{two ? <div className="im" data-scene-shot={shot}>{children}</div> : null}<div className="im" data-scene-shot={crop ? 'map' : shot}>{crop ?? children}</div>
     <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0 }}><span><Ic d={IC.pin} s={15} /> 일어난 곳</span>
       {scene.floor || scene.pos ? <><b style={{ fontSize: '17px' }} data-scene-place>{scene.floor ?? `x ${scene.pos![0].toFixed(1)} · y ${scene.pos![1].toFixed(1)}`}</b>
         <span>{scene.floor && scene.pos ? `지도 x ${scene.pos[0].toFixed(1)} · y ${scene.pos[1].toFixed(1)} m` : scene.pos ? '지도 좌표 (m)' : '좌표 기록 없음'}</span>
@@ -779,7 +781,7 @@ function InfoView({ e, n, c, pick }: { e: Ev; n: Names; c: HistoryCtx; pick: (e:
         {/* 모드 전환 그때 값(조정 12/03 16:10 「나」): 클립 없이 일어난 곳 · 사건 전 속도 · 알림 · 장면 그림 한 장. 클립 화면 아래 줄과 같은 칸 */}
         <div style={{ marginTop: '36px', fontSize: '15px', fontWeight: '800', marginBottom: '8px' }}>바뀐 때</div>
         <div className="inf" data-scene-facts style={{ position: 'relative', left: 'auto', right: 'auto', top: 'auto', bottom: 'auto', height: '152px', borderTop: '1px solid var(--line)', borderBottom: '1px solid var(--line)' }}>
-          <ScenePlace scene={scene} shot={poster && !shotBad ? 'poster' : 'none'}>{poster && !shotBad && <img src={poster} alt="" aria-hidden onError={() => setShotBad(true)} />}</ScenePlace>
+          <ScenePlace both scene={scene} shot={poster && !shotBad ? 'poster' : 'none'}>{poster && !shotBad && <img src={poster} alt="" aria-hidden onError={() => setShotBad(true)} />}</ScenePlace>
           <SpeedCell scene={scene} />
           <AlertCell scene={scene} />
         </div>

@@ -108,6 +108,7 @@
 .u8 .inf b{font-size:20px;font-weight:800;color:#ffffff;display:flex;align-items:center;gap:8px}
 .u8 .inf b.r{color:#ff4d4f}
 .u8 .inf .mm{flex:none;width:300px;flex-direction:row;align-items:center;gap:16px;padding:16px 20px}
+.u8 .inf .mm[data-scene-both]{width:446px}
 .u8 .inf .mm .im{width:130px;height:120px;border-radius:12px;background:none 30% 50%/cover;position:relative;flex:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
 .u8 .inf .mm .im i{position:absolute;left:58%;top:46%;width:14px;height:14px;border-radius:50%;background:#ff4d4f;box-shadow:0 0 0 4px rgba(255,77,79,.3),0 0 0 1.5px #fff}
 .u8 .band{position:absolute;left:388px;right:24px;top:150px;height:0}
