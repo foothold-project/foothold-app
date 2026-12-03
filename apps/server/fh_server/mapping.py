@@ -253,7 +253,8 @@ class Mapping:
                 stamps = previous.get('times') or {}
                 start_id = previous.get('start_command_id') or (
                     previous.get('command_id') if previous.get('phase') == 'START_REQUESTED' else None)
-                if (msg.status == 'FAILED' and msg.phase == 'FAILED' and msg.error_code in ('SCAN_LATCHED', 'SCAN_GAIT_FAILED')
+                if (row.status in ('STARTING', 'SAVING')   # 보관 · 끝난 세션은 늦은 거절로 바꾸지 않는다 (Codex 2차 4)
+                        and msg.status == 'FAILED' and msg.phase == 'FAILED' and msg.error_code in ('SCAN_LATCHED', 'SCAN_GAIT_FAILED')
                         and msg.command_id is not None and str(msg.command_id) in (start_id, previous.get('command_id'))
                         and not stamps.get('start_ack_at')):
                     # mai 12/01 03:19 · 03:26: Classic 을 못 바꿔 (잠금 · 그 밖) 에이전트가 녹화 없이 거절했다. 시작 안 된 세션으로
@@ -530,6 +531,9 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
         before = (row.status, row.progress)
         row.status = 'SAVING'
         if builtin(row):
+            if not row.progress.get('start_command_id') and not (row.progress.get('times') or {}).get('save_requested_at'):
+                # 이전 서버 판이 만든 세션: 첫 저장 전 command_id 가 곧 시작 id 다 (pause 는 바꾸지 않음, Codex 2차 5)
+                row.progress = {**row.progress, 'start_command_id': row.progress['command_id']}
             row.progress = {**row.progress, 'command_id': str(uuid4()), 'phase': 'SAVE_REQUESTED',
                 'error_code': None, 'reason': None, 'paused': False}
             server_time(row, 'server_received_at')
