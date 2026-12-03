@@ -101,6 +101,8 @@ export interface AgentGoal {
   request_id: string;
   lease_id: string;
   goal_auth?: boolean;
+  ttl_ms?: number | null;
+  t_server?: string | null;
 }
 
 export interface AgentGoalAuth {
