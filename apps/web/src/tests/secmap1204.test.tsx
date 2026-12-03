@@ -8,6 +8,7 @@ import { setLang, syncLang } from '../lang';
 import { Maps } from '../screens/maps';
 import { keptPlan } from '../screens/missions';
 import { m2 } from '../screens/terrain';
+import { trashGroups } from '../screens/u7/pick';
 
 const USER: User = { id: 'admin', name: 'Admin', role: 'ORG_ADMIN' };
 const keys = [
@@ -112,4 +113,28 @@ it('다듬기 30 지형 치수 글자는 소수 둘째 자리까지(16.400000000
   expect(m2(0.30000000000000004)).toBe('0.3');
   expect(m2(30)).toBe('30');
   expect(m2(0.125)).toBe('0.13');
+});
+
+it('다듬기 31 한 번에 지운 현장 · 건물 · 층은 한 줄, 복원은 장소 → 건물 → 층 순서로 한 번에', async () => {
+  const P = { id: 'u', display_name: '총괄' };
+  const t0 = '2026-12-04T01:00:00Z', t1 = '2026-12-04T01:00:01Z', t2 = '2026-12-04T01:00:02Z';
+  trash = [
+    { kind: 'site', id: 's9', name: '테스트', archived_at: t2, deleted_by: P, parent_name: null },
+    { kind: 'building', id: 'b9', name: '테스트', archived_at: t1, deleted_by: P, parent_name: '테스트' },
+    { kind: 'floor', id: 'f9', name: '1층', archived_at: t0, deleted_by: P, parent_name: '테스트' },
+    { kind: 'floor', id: 'f8', name: '2층', archived_at: '2026-12-03T01:00:00Z', deleted_by: P, parent_name: '큰 공장' },
+  ];
+  const g = trashGroups(trash);
+  expect(g.map((x) => [x.head.id, x.kids.map((k) => k.id)])).toEqual([['s9', ['b9', 'f9']], ['f8', []]]);
+  const order: string[] = [];
+  vi.spyOn(api, 'restore').mockImplementation(async (kind, id) => { order.push(`${kind}:${id}`); trash = trash.filter((x) => x.id !== id); });
+  vi.spyOn(api, 'terrains').mockResolvedValue([]);
+  await open();
+  await click('[data-seg="관리"]');
+  expect(box.querySelectorAll('[data-trash-row]')).toHaveLength(2);
+  expect($('[data-trash-count]')?.textContent).toBe('2 개');
+  expect($('[data-trash-row="s9"]')?.textContent).toContain('현장 · 1 층');
+  act(() => $<HTMLButtonElement>('[data-trash-row="s9"] [data-trash-restore]')!.click());
+  await flush(); await flush();
+  expect(order).toEqual(['site:s9', 'building:b9', 'floor:f9']);
 });
