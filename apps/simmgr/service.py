@@ -46,8 +46,8 @@ class Run:
     world_id: str
     spawn_floor_id: str | None
     bindings: tuple
-    expires_at: datetime
-    deadline: float
+    expires_at: datetime | None  # None = 시간 만료 없음 (keep_worlds)
+    deadline: float | None
     expiry_task: object = None
 
 
@@ -199,8 +199,9 @@ class Manager:
             world = replace(world, map_bindings=tuple(map_bindings))
         if self.launcher.real and (not world.world_file.is_file() or not world.map_file.is_file()):
             raise SimError('SIM_ASSET_MISSING', 503)
-        deadline = asyncio.get_running_loop().time() + self.settings.runtime_seconds
-        expires_at = datetime.now(timezone.utc) + timedelta(seconds=self.settings.runtime_seconds)
+        keep = self.multi_world and world_id.partition('/')[0] in self.settings.keep_worlds
+        deadline = None if keep else asyncio.get_running_loop().time() + self.settings.runtime_seconds
+        expires_at = None if keep else datetime.now(timezone.utc) + timedelta(seconds=self.settings.runtime_seconds)
         try:
             self.deployment_lease.acquire()
         except (OSError, RuntimeError) as error:
@@ -231,7 +232,8 @@ class Manager:
             self.failed = True
             raise
         run = self.runs[key] = Run(world_id, spawn_floor_id, world.map_bindings, expires_at, deadline)
-        run.expiry_task = asyncio.create_task(self._expire_at(deadline, key))
+        if deadline is not None:
+            run.expiry_task = asyncio.create_task(self._expire_at(deadline, key))
         return key
 
     async def _close_run(self, key):

@@ -74,6 +74,8 @@ class Settings:
     # (app-design-lx 11/28 12:41) up to the robot cap.
     max_per_owner: int = 1
     dynamic_org: str | None = None
+    # 시간 만료 없는 세계 (world id 앞부분, 로컬 MuJoCo 만). 팀장 12/03 04:03 「하나는 무조건 지형 코스에 띄워 놓는 로봇」
+    keep_worlds: tuple[str, ...] = ('terrain_course',)
 
     @property
     def dynamic_ports(self):
@@ -179,4 +181,5 @@ class Settings:
                        if 'FH_RUN_ARRIVAL_POSE_MAX_AGE_S' in env else None),
                    local_backend=env.get('FH_SIM_LOCAL_BACKEND') or None,
                    max_per_owner=int(env.get('FH_SIM_MAX_PER_OWNER', '1')),
-                   dynamic_org=env.get('FH_SIM_DYNAMIC_ORG') or None)
+                   dynamic_org=env.get('FH_SIM_DYNAMIC_ORG') or None,
+                   keep_worlds=tuple(w.strip() for w in env.get('FH_SIM_KEEP_WORLDS', 'terrain_course').split(',') if w.strip()))

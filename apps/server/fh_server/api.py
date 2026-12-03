@@ -158,9 +158,6 @@ class Settings:
     robot_installer_enabled: bool = True
     schedule_runner_enabled: bool = False  # 일정 칸 예약 실행 (from_env 기본 켬, 시험은 직접 tick)
     sim_low_battery_pairs: tuple[tuple[UUID, UUID], ...] = ()
-    # 시간 만료로 내려가면 서버가 같은 담당 · 같은 세계로 다시 띄우는 시뮬 세계 (팀장 12/03 04:03 「하나는 무조건 지형 코스」).
-    # 사람이 내린 몸 (DELETE) 은 다시 띄우지 않는다. FH_SIM_KEEP_WORLDS 쉼표 목록, 빈 값이면 끔.
-    sim_keep_worlds: tuple[str, ...] = ('terrain_course',)
     incident_ffmpeg: str | None = None
     schedule_real_robots: bool = False  # 실기 예약 실행 (①) 을 여는 한 곳. 실기 STOP 확인 뒤에만 켠다 (11/28 10:58)
     push_vapid_key_file: str | None = None
@@ -200,8 +197,6 @@ class Settings:
                    incident_ffmpeg=os.environ.get('FH_INCIDENT_FFMPEG'),
                    schedule_real_robots=os.environ.get('FH_SCHEDULE_REAL_ROBOTS', '0') == '1',
                    sim_low_battery_pairs=parse_pairs(os.environ.get('FH_SIM_LOW_BATTERY_PAIRS', '')),
-                   sim_keep_worlds=tuple(v.strip() for v in os.environ.get('FH_SIM_KEEP_WORLDS', 'terrain_course').split(',')
-                                         if v.strip()),
                    simmgr_url=os.environ.get('FH_SIM_MANAGER_URL'), simmgr_auth_file=os.environ.get('FH_SIM_AUTH_FILE'),
                    tunnel_origin=tunnel_origin(os.environ),
                    server_drive_enabled=(os.environ['FH_SERVER_DRIVE_ENABLED'] == '1'
