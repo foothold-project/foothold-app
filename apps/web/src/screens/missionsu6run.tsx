@@ -52,6 +52,8 @@ function Dot({ robot, route }: { robot: Robot; route: Route }) {
 export function Rehearse({ x, route, robots, chosenMap, savedMapMismatch, user, cancel, p, close, result: toResult }: { x: Scenario; route: Route; robots: Robot[]; chosenMap: AtMap | null; savedMapMismatch: boolean; user: Ctx['user']; cancel?: AbortSignal; p: Plan; close: () => void; result: (run: string, robot: string) => void }) {
   const sims = useSimRobot(robots), sim = sims.find((r) => r.id === p.rid) ?? sims[0], g = useRunGate(sim, x, user, cancel, chosenMap);   // 고른 로봇이 시뮬이면 그 로봇(로봇 탭 「시뮬 돌리기」 · mai 20:19)
   const mapMismatch = g.mapReady ? g.mapMismatch : savedMapMismatch;
+  // 시작하면 조종권이 실행(RUN)으로 넘어가 내 lease 가 없음 → 멈춤이 꺼졌음(팀장 15:54 e2e). 임무 탭 실행 칸(missionrun runHeld)과 같이 조종권 없이 멈춤(pauseRun) · 이어 가기는 조종권을 다시 잡은 뒤
+  const lv = useLive(sim?.id ?? ''), held = !!sim && !g.lease && lv.holder?.type === 'RUN' && !!g.own && g.ownOn && g.own.status !== 'PAUSED';
   // 모의 실행은 시뮬 로봇의 실행일 뿐이라 화면을 떠날 때 그 로봇을 세우지 않는다(mai 18:00 결정 1 · u6_7). 실행이 끝났거나 아직 안 돌면 조종권만 조용히 반납, 도는 실행은 서버가 RUN 으로 이어 간다
   const bye = <A extends unknown[]>(f: (...a: A) => void) => (...a: A) => { if (sim) { const l = rt.get(sim.id), run = l.state?.run; if (l.lease && !(run && !DONE.includes(run.status) && run.status !== 'PAUSED')) rt.release(sim.id); } f(...a); };
   const leave = bye(close), toReport = bye(toResult);
@@ -83,12 +85,12 @@ export function Rehearse({ x, route, robots, chosenMap, savedMapMismatch, user, 
       {mapMismatch && <Why alert data-rehearse-map-mismatch>{REHEARSE_MAP_MISMATCH}</Why>}
       {!sim && <Why alert>이 조직에 시뮬 로봇이 없어 모의 실행을 돌릴 수 없습니다.</Why>}
       {/* 이 화면이 띄운 실행이 아니면(다른 실행 중 포함) 까닭을 보임: 전엔 !g.on 이라 시뮬이 다른 실행 중일 때 「시작」 만 꺼지고 까닭이 없었음(팀장 15:54 e2e · Go2 X) */}
-      {sim && !mapMismatch && !g.ownOn && (g.why || g.say) && <div className="u6-whyslot" style={{ bottom: '92px' }}>
+      {sim && !mapMismatch && (!g.ownOn || (!g.lease && !held)) && (g.why || g.say) && <div className="u6-whyslot" style={{ bottom: '92px' }}>
         <p className={`lab u6-why${g.say ? ' bad' : ''}`} role={g.say ? 'alert' : 'status'} data-rehearse-gate>{g.say || g.why}</p>
         {g.act && <button type="button" className="btns" style={{ height: '40px', padding: '0 14px', borderColor: 'rgba(242,183,5,.5)', color: '#f2b705' }} disabled={g.act.busy} onClick={g.act.run} data-rehearse-act><Ic d={IC.warn} />{g.act.label}</button>}</div>}
       <div className="row" style={{ position: 'absolute', left: '22px', right: '22px', bottom: '22px', gap: '8px' }}>
-        {g.ownOn ? <button type="button" className="btns" style={{ width: '110px', height: '54px', fontSize: '14.5px' }} disabled={g.sending || !g.lease} title={g.lease ? undefined : '멈춤 · 이어 가기는 조종권이 있어야 보냅니다'} data-rehearse-pause
-            onClick={() => g.control(g.own!.status === 'PAUSED' ? 'resume' : 'pause')}>{g.own!.status === 'PAUSED' ? '이어 가기' : '멈춤'}</button>
+        {g.ownOn ? <button type="button" className="btns" style={{ width: '110px', height: '54px', fontSize: '14.5px' }} disabled={g.sending || !(g.lease || held)} title={g.lease || held ? undefined : '이어 가기는 조종권이 있어야 보냅니다'} data-rehearse-pause
+            onClick={() => held ? rt.pauseRun(sim!.id, g.own!.run_id) : g.control(g.own!.status === 'PAUSED' ? 'resume' : 'pause')}>{g.own!.status === 'PAUSED' ? '이어 가기' : '멈춤'}</button>
           : <button type="button" className="btns" style={{ width: '110px', height: '54px', fontSize: '14.5px' }} disabled={mapMismatch || !g.can} data-rehearse-start onClick={g.go}><Ic d={IC.play} />{g.sending ? '보내는 중…' : '시작'}</button>}
         <Done robot={sim} run={g.own} go={toReport} /></div>
     </div>
