@@ -94,39 +94,20 @@ async function openScan() {
 }
 const serverOff = async () => { down = true; act(() => FakeWS.last.drop(1006)); await flush(); };
 const serverOn = async () => { down = false; await wait(1100); act(() => FakeWS.last.open()); await flush(); await flush(); };
-const scanStop = () => $('[data-scan-stop]')!;
 const allStop = () => $<HTMLButtonElement>('.proto .bar button.allstop')!;
 
 describe('W164 (1) PC 서버 끊김 동안 정지 단추 둘 = 빨강 그대로(W168 · 옛 회색 꼴) · 누름은 그대로', () => {
   beforeEach(() => { vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null); });
   afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); kept.d = null; clearPlans(); localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); demoReset(); location.hash = ''; });
 
-  it('연결 중 = 두 단추 빨강 그대로(data-dim 없음)', async () => {
+  it('연결 중 = 머리 「모두 정지」 빨강 그대로(data-dim 없음) · 스캔 화면 큰 「정지」 는 없음(팀장 12/03 22:30 그림 252 1)', async () => {
     await openScan();
     expect($('[data-u7="u7_6_scan"],[data-u7="u7_7_lost"]')).toBeTruthy();
-    expect(scanStop()).toBeTruthy();
+    expect($('[data-scan-stop]')).toBeNull();
     expect(allStop()).toBeTruthy();
-    expect(scanStop().hasAttribute('data-dim')).toBe(false);
     expect(allStop().hasAttribute('data-dim')).toBe(false);
-    expect(applied(scanStop(), u7Css, 'opacity')).toEqual([]);
     expect(applied(allStop(), framePvCss, 'opacity')).toEqual([]);
   });
-
-  it('끊김 = 스캔 「정지」 빨강 그대로(W168) · 누르면 정지 시도 그대로', async () => {
-    await openScan();
-    await serverOff();
-    const s = scanStop();
-    expect(s.hasAttribute('data-dim')).toBe(false);   // W168: 끊겨도 빨강 그대로(옛 W164 회색)
-    expect(s.getAttribute('aria-disabled')).toBeNull();   // 눌림(막지 않음)
-    expect(applied(s, u7Css, 'opacity')).toEqual([]);
-    expect(applied(s, u7Css, 'filter')).toEqual([]);
-    const stop = vi.spyOn((await import('../rt')).rt, 'stop');
-    const pe = Object.assign(new MouseEvent('pointerdown', { bubbles: true, button: 0 }), { pointerId: 7 });
-    act(() => { s.dispatchEvent(pe); }); await flush();
-    expect(stop).toHaveBeenCalled();
-    await serverOn();
-    expect(scanStop().hasAttribute('data-dim')).toBe(false);   // 복귀 = 빨강
-  }, 15000);
 
   it('끊김 = 머리 「모두 정지」 빨강 그대로(W168) · 누르면 고르기 창 그대로', async () => {
     await openScan();
