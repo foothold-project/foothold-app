@@ -108,8 +108,9 @@ def age(rt, run_id, seconds):
     gate = rt.__dict__.get('source_gates', {}).get(run_id)
     if gate is not None:
         gate['since'] -= seconds
-        if gate['quiet'] is not None:
-            gate['quiet'] -= seconds
+        for key in ('still_since', 'no_link_since'):  # 7 차: STILL · NO_LINK 시계를 따로 잰다
+            if gate.get(key) is not None:
+                gate[key] -= seconds
 
 
 class Deaf(Body):

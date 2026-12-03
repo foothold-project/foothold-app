@@ -257,6 +257,27 @@ def _refuse(*_args, **_kwargs):
     raise _Unusable()
 
 
+def confirmed_done(db, org_id, run_id):
+    """서버가 기록한 원래 실행의 끝낸 지점 수: run.update 의 progress.done 과 앞에서부터 이어진 DONE · SKIPPED 단계 중 큰 것.
+
+    Codex 1203p 7 차: 원본 연결이 끝난 뒤 (NO_LINK) 관문이 원본 프레임을 하나도 보지 못하면 진행도가 0 이라 대기조가
+    첫 지점부터 갔다 (1/4 · 2/12 완료 뒤 start_from=0). 끊기기 전에 서버가 받은 기록은 DB 에 남아 있다."""
+    if run_id is None:
+        return 0
+    run = db.scalar(select(Run).where(Run.org_id == org_id, Run.id == run_id))
+    if run is None:
+        return 0
+    done = (run.progress or {}).get('done')
+    done = done if type(done) is int and done >= 0 else 0
+    lead = 0
+    for idx, status in db.execute(select(RunStep.idx, RunStep.status).where(RunStep.run_id == run.id)
+                                  .order_by(RunStep.idx)):
+        if idx != lead or status not in ('DONE', 'SKIPPED'):
+            break
+        lead += 1
+    return max(done, lead)
+
+
 def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery, source_stop=None):
     """Make the substitute slot (STARTING) and return the start item for Scheduler.begin, or None.
 
@@ -277,6 +298,7 @@ def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery, 
                 or len(version.map_version_ids) != 1):
             return None
         where = (str(version.floor_ids[0]), str(version.map_version_ids[0]))
+        start_from = max(start_from or 0, confirmed_done(db, org_id, slot.run_id))
         candidates = []
         for robot in db.scalars(select(Robot).where(Robot.org_id == org_id, Robot.archived_at.is_(None),
                 Robot.simulation.is_(True), Robot.shift_group.in_(('STANDBY', 'ON_DUTY')),
@@ -646,7 +668,8 @@ def source_gate(rt, item):
     if rec is not None and rec[0] != run:
         rec = None
     gate = rt.__dict__.setdefault('source_gates', {}).setdefault(
-        run, {'since': rec[2] if rec else now, 'quiet': None, 'stop_at': float('-inf'), 'resent': 0, 'done': 0})
+        run, {'since': rec[2] if rec else now, 'still_since': None, 'still_peer': None, 'no_link_since': None,
+              'stop_at': float('-inf'), 'resent': 0, 'done': 0})
     peer = rt.agents.get(rid)
     live = peer is not None and not peer.closing
     state = peer.state if live else {}
@@ -661,7 +684,7 @@ def source_gate(rt, item):
     elif live and (moving or not fresh or rec is not None):
         # 연결된 원본: 움직인다고 보고하거나, 보고가 끊겼거나, 회수 stop 을 아직 확인하지 않았다 (회수 프레임보다 먼저
         # 보낸 resume 이 늦게 닿을 수 있다, 4 · 5 차) 면 기다린다. 회수 뒤 STOP_CONFIRM_WAIT 가 지나면 STOP 을 다시 보낸다.
-        gate['quiet'] = None
+        gate['still_since'] = gate['no_link_since'] = None
         if rec is not None and now - gate['since'] > STOP_CONFIRM_WAIT and now - gate['stop_at'] >= RESTOP_EVERY:
             rt.apply(rt.arbiter.revoke(rid, op=None, cause='run_paused'))  # 잠그지 않고 0 으로 (run_paused)
             pending[rid] = (run, rt.arbiter.robot(rid).stop_ref, rec[2])
@@ -671,12 +694,23 @@ def source_gate(rt, item):
                          'robot=%s run=%s', moving, rid, run)
         return None
     else:
-        # 연결 없음, 또는 회수할 것이 없던 (계획된 끊김) 원본의 0 출력 보고: SOURCE_QUIET 동안 이어져야 출발한다
-        if gate['quiet'] is None:
-            gate['quiet'] = now
-        if now - gate['quiet'] < SOURCE_QUIET:
-            return None
-        verdict = 'STILL' if live else 'NO_LINK'
+        # 연결 없음, 또는 회수할 것이 없던 (계획된 끊김) 원본의 0 출력 보고: 각자 SOURCE_QUIET 동안 이어져야 출발한다.
+        # Codex 1203p 7 차: 두 시계를 따로 잰다. 끊겨 있던 시간은 STILL 에 섞이지 않고 (재접속 뒤 첫 0 출력부터 3 초),
+        # 연결된 0 출력 시간도 NO_LINK 에 섞이지 않는다 (끊긴 순간부터 3 초). 연결이 바뀌면 (새 peer) STILL 을 다시 잰다.
+        if live:
+            gate['no_link_since'] = None
+            if gate['still_since'] is None or gate['still_peer'] != id(peer):
+                gate['still_since'], gate['still_peer'] = now, id(peer)
+            if now - gate['still_since'] < SOURCE_QUIET:
+                return None
+            verdict = 'STILL'
+        else:
+            gate['still_since'] = gate['still_peer'] = None
+            if gate['no_link_since'] is None:
+                gate['no_link_since'] = now
+            if now - gate['no_link_since'] < SOURCE_QUIET:
+                return None
+            verdict = 'NO_LINK'
     pending.pop(rid, None)
     return verdict
 
