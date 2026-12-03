@@ -10,6 +10,7 @@ import { GAIT_MEASURED, Guess, SimMeasured, hm, hourOf, mins, MODES, roughEst, t
 import { CAM_LABEL, IC, Ic, SWAP_IC, Why, camBot, camNext, dist } from './missionsu6';
 import { blockOf, candPoint, candsOf, EditMap, insert, ListPane, MapSteps, NodePane, useDraftRoute, type Cand, type Look } from './missionsu6edit';
 import { has3D, type Cam3 } from './missionsu6map3d';
+import { TimeGrid } from './missionsu6b4';
 import { plainName } from './missionkinds';
 import { RouteStage } from './missionsu6';
 import type { Rehearse as AtMap } from './keep';
@@ -44,6 +45,13 @@ function Body({ id, floor, user, robots, cancel, places, p: p0, jobs, at, scens,
   const block = blockOf(body, route, checking);
   const pointHint = look === 'list' && body?.waypoints.length === 0;
   useEffect(() => { e.setBlock(block); }, [block]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const [timeOpen, setTimeOpen] = useState(false), timeBox = useRef<HTMLSpanElement>(null);
+  // 뜬 시간 칸은 빈 곳 왼쪽 누름 · Esc 로 닫힘(22:30 공통 지적) · Esc 는 여기서 먹어 「Esc = 임무 목록」 이 함께 돌지 않게
+  useEffect(() => { if (!timeOpen) return;
+    const k = (ev: KeyboardEvent) => { if (ev.key === 'Escape') { ev.preventDefault(); setTimeOpen(false); } };
+    const d = (ev: PointerEvent) => { if (ev.button === 0 && timeBox.current && !timeBox.current.contains(ev.target as Node)) setTimeOpen(false); };
+    addEventListener('keydown', k, true); addEventListener('pointerdown', d, true);
+    return () => { removeEventListener('keydown', k, true); removeEventListener('pointerdown', d, true); }; }, [timeOpen]);
   const [sel, setSel] = useState<number | 'end' | null>(null), [adding, setAdding0] = useState(false), [ins, setIns] = useState<number | null>(null), [pending, setPending] = useState<Mission | null>(null), [last, setLast] = useState<number | null>(null);
   // 시안처럼 처음엔 첫 할 일을 골라 자세히를 보인다(한 번만)
   const first = useRef(true);
@@ -96,7 +104,11 @@ function Body({ id, floor, user, robots, cancel, places, p: p0, jobs, at, scens,
       <span className="g dk chip"><Ic d={IC.map} />{place ? floorName(place.floor.name) : '층 고르지 않음'}<small>{route.v ? `판 ${route.v.number}` : ''}</small></span>
       <span className="g dk chip"><Ic d={IC.robot} />{r ? <span translate="no">{r.name}</span> : '로봇 고르지 않음'}<small>{r ? KIND_NAME[robotKind(r)] : ''}</small></span>
       <span className="g dk chip"><Ic d={IC.mount} />{gName ?? '걷기 모드 고르기'}<small>{g ? GAIT_NOTE[g] : ''}</small></span>
-      <span className="g dk chip"><Ic d={IC.clock} />{p.start} ~ {p.end}<small /></span>
+      {/* 투입 시간(MS64 「지도 → 로봇 → 걷기 모드 → 투입 시간 → 모의 실행 → 일정」 · FIX-LIST 다듬기 26): 시간 칩을 누르면 바로 아래 10 분 칸(일정에 추가와 같은 TimeGrid) */}
+      <span ref={timeBox} style={{ position: 'relative' }}>
+        <button type="button" className="g dk chip" aria-expanded={timeOpen} aria-label={`투입 시간 ${p.start} ~ ${p.end} 바꾸기`} data-time-chip onClick={() => setTimeOpen((o) => !o)}><Ic d={IC.clock} />{p.start} ~ {p.end}<small>바꾸기</small></button>
+        {timeOpen && <div className="pane" style={{ left: 0, top: 'calc(100% + 8px)', width: '372px', padding: '6px 20px 16px', zIndex: 30 }} data-time-pane>
+          <TimeGrid p={p} robotName={r?.name} busy={(p.slots ?? []).filter((y) => y.robot_id === p.rid)} close={() => setTimeOpen(false)} /></div>}</span>
       <div className="row" style={{ marginLeft: 'auto', gap: '10px' }}>
         {undoBtn}{save}{segs}</div>
     </div>}

@@ -961,6 +961,25 @@ describe('임무 탭(W2)', () => {
     expect($('[data-row="task"][data-row-i="0"]')!.textContent).toContain('지나가기');
     expect($('[data-row="task"][data-row-i="1"]')!.textContent).toContain('게이지 읽기');
   });
+  it('MS64 · FIX-LIST 다듬기 26: 편집 머리줄 시간 칩 = 투입 시간 바꾸기(10 분 칸) · 고르면 칩 시각이 바뀌고 닫힘 · Esc 로도 닫힘', async () => {
+    await mount('#/missions');
+    await click($('[data-edit-mission]')); await flush();
+    const chip = $<HTMLButtonElement>('[data-time-chip]')!;
+    expect(chip.getAttribute('aria-expanded')).toBe('false');
+    await click(chip);
+    expect($('[data-time-pane] [data-time-grid]')).toBeTruthy();
+    const free = ($$('[data-time-pane] [data-tc]') as HTMLButtonElement[]).filter((b) => !b.disabled);
+    const a = free[2], b = free[5];
+    await click(a); await click(b);
+    expect($('[data-time-pane]')).toBeNull();
+    const end = b.dataset.tc!.split(':').map(Number), e10 = end[0] * 60 + end[1] + 10;
+    expect(chip.textContent).toContain(`${a.dataset.tc} ~ ${String(Math.floor(e10 / 60) % 24).padStart(2, '0')}:${String(e10 % 60).padStart(2, '0')}`);
+    await click(chip);
+    expect($('[data-time-pane]')).toBeTruthy();
+    await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); }); await flush();
+    expect($('[data-time-pane]')).toBeNull();
+    expect($('[data-plan]')).toBeTruthy();   // Esc 가 시간 칸만 닫고 편집은 그대로
+  });
   it('모의 실행 시간 눈금: 셋으로 나눈 네 눈금 · 자정 넘김 · 모양이 틀리면 비움', () => {
     expect(ticks('15:00', '15:30')).toEqual(['15:00', '15:10', '15:20', '15:30']);
     expect(ticks('23:30', '00:30')).toEqual(['23:30', '23:50', '00:10', '00:30']);

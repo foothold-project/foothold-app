@@ -24,3 +24,11 @@ describe('다듬기 23 · MS56 임무 이름의 걷기 모드 내부 표기', ()
     expect(plainName('모드 sport')).toBe('모드 Sports');
   });
 });
+
+import editSrc from '../screens/missionsu6edit.tsx?raw';
+describe('다듬기 24 · MS36 목록 보기 필수 안내 가운데', () => {
+  it('「지도에서 우클릭해 지점을 …」 줄은 가운데 정렬(22:30 공통 지적 · 안내 글은 위 · 아래 가운데)', () => {
+    const line = editSrc.split('\n').find((l) => l.includes('id="plan-waypoints-required"'))!;
+    expect(line).toContain("textAlign: 'center'");
+  });
+});

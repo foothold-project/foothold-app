@@ -287,3 +287,7 @@
 .u6 .u6-nobar{scrollbar-width:none}.u6 .u6-nobar::-webkit-scrollbar{display:none}
 /* 지도 보기(목록 · 노드와 같은 틀, 팀장 12/03 22:30): 2D 확대 · 축척은 오른쪽 이 임무 판 왼쪽으로 비킴 */
 .u6 [data-plan][data-full] [data-map-full]>.stage [data-map-ctl]{right:420px!important;left:auto!important}
+/* 편집 머리줄 투입 시간 칸(MS64 · FIX-LIST 다듬기 26): 지도 칸 위에 뜨고 우클릭 창(W130)과 같은 불투명 판 */
+.u6 .hdr:has([data-time-pane]){z-index:30}
+.proto.u6 [data-time-pane]{background:#12171C;border:1px solid #34424D;box-shadow:0 10px 28px rgba(0,0,0,.45)}
+.proto.light.u6 [data-time-pane]{background:#FFFFFF;border:1px solid #D7DBD3;box-shadow:0 8px 24px rgba(20,30,50,.18)}
