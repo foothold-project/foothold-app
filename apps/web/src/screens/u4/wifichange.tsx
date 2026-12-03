@@ -12,7 +12,7 @@ import { PcLinkConnect, useLink } from '../u2/link-flow';
 import '../u2/robot-add.css';
 
 /** 창은 로봇 추가 창(PairFlow)과 같은 자리 = 로봇 탭 바탕(.proto.u4)에. 설정 칸 안에 두면 칸의 흐림(backdrop-filter)이 고정 위치의 기준이 되어 칸 안에 갇힌다 */
-const Top = ({ children }: { children: ReactNode }) => {
+export const Top = ({ children }: { children: ReactNode }) => {
   const at = typeof document === 'undefined' ? null : document.querySelector('[data-u4]');
   return at ? createPortal(children, at) : <>{children}</>;
 };
