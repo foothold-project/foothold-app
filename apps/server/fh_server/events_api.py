@@ -16,7 +16,8 @@ from sqlalchemy import BigInteger, any_, bindparam, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import ARRAY
 from apps.contracts import models as C
 from .models import Event, Robot, Run, User
-from .record_files import history_assets, history_poster, retained_assets, retained_clip, retained_ids
+from .record_files import (history_assets, history_poster, retained_assets, retained_clip, retained_ids,
+                           retained_poster)
 
 EXPORT_LIMIT = 10_000
 EXPORT_BATCH = 100
@@ -194,7 +195,10 @@ def event_for_read(row, root, allowed):
             if clip is not None:
                 data['retained_clip'] = True
                 data['retained_video'] = {'id': str(clip.clip_id), 'start_at': clip.start_at.isoformat(),
-                                          'end_at': clip.end_at.isoformat() if clip.end_at is not None else None}
+                                          'end_at': clip.end_at.isoformat() if clip.end_at is not None else None,
+                                          **({'source': clip.source} if clip.source else {})}
+                if retained_poster(root, row) is not None:  # u8_1 list picture of a kept live clip
+                    data['poster_url'] = f'/api/v1/robots/{row.robot_id}/records/clips/{clip.clip_id}/poster'
         except (OSError, ValueError):
             pass  # A broken media directory cannot hide the incident itself.
     return event.model_copy(update={'data': data})
@@ -290,7 +294,11 @@ def install(app, DB, Identity, fail):
             if robot_id:
                 robots = robots.where(Robot.id == robot_id)
             root = app.state.realtime.settings.files_root
-            ids = [event_id for rid in db.scalars(robots) for event_id in retained_ids(root, user.org_id, rid)]
+            ids = []
+            for rid in db.scalars(robots):  # kept live clips, less those past clip_retention_days
+                kept = retained_ids(root, user.org_id, rid)
+                gone = clip_retention.expired_ids(db, user.org_id, rid, [UUID(int=i) for i in kept])
+                ids += [i for i in kept if str(UUID(int=i)) not in gone]
             archive = query.outerjoin(Run, (Run.id == Event.run_id) & (Run.org_id == Event.org_id)).where(
                 Event.robot_id.in_(robots),
                 ((Run.simulation.is_(True) & (Run.device_id == HISTORY_DEVICE)) | clip_retention.scene_mark()),

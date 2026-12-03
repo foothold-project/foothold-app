@@ -314,3 +314,68 @@ def test_hide_clip_storage_without_a_saved_period_hides_nothing(scenario, tmp_pa
     retain(s, None)
     got = s['client'].get('/api/v1/org/clip-storage', headers=auth(s['client'], 'one')).json()
     assert got['retention_days'] is None and got['due'] == 0 and got['clips'] == 1
+
+
+def test_kept_live_clip_expires_like_a_history_clip(scenario, tmp_path):
+    """단위 5 (12/03): a live incident clip (incident-records) follows the same clip_retention_days."""
+    from apps.server.fh_server.models import Robot
+    from apps.server.fh_server.record_files import retain_video, retained_dir
+    s = scenario
+    root = Path(s['client'].app.state.realtime.settings.files_root)
+    rid = s['seeded']['robots']['mine']
+    kept = {}
+    with s['factory']() as db:
+        robot = db.get(Robot, rid)
+        for name, days in (('old', 5), ('young', 1)):
+            at = now() - timedelta(days=days)
+            row = Event(org_id=robot.org_id, robot_id=rid, at=at, category='SAFETY', code='STOP',
+                        severity='WARN', message='시험')
+            db.add(row)
+            db.flush()
+            video = tmp_path / f'{name}.mp4'
+            video.write_bytes(b'\x00\x00\x00\x18ftypisom' + bytes(8))
+            retain_video(root, robot, row, video, 'simulation_camera' if robot.simulation else 'go2_front',
+                         at - timedelta(seconds=10), at + timedelta(seconds=5))
+            (retained_dir(root, row) / 'poster.jpg').write_bytes(b'jpg')
+            kept[name] = row
+        db.commit()
+    retain(s, 3)
+    assert sweep(s) == 1
+    old, young = kept['old'], kept['young']
+    assert not (retained_dir(root, old) / 'clip.mp4').exists() and not (retained_dir(root, old) / 'poster.jpg').exists()
+    assert (retained_dir(root, young) / 'clip.mp4').exists()
+    assert sweep(s) == 0
+    with s['factory']() as db:
+        (mark,) = db.scalars(select(Event).where(Event.code == 'CLIP_EXPIRED')).all()
+        assert mark.data['clip_ids'] == [str(UUID(int=old.id))]
+
+
+def test_hide_kept_live_clip_answers_410_and_drops_from_has_clip(scenario, tmp_path):
+    from apps.server.fh_server.models import Robot
+    from apps.server.fh_server.record_files import retain_video
+    s = scenario
+    root = Path(s['client'].app.state.realtime.settings.files_root)
+    rid = s['seeded']['robots']['mine']
+    with s['factory']() as db:
+        robot = db.get(Robot, rid)
+        at = now() - timedelta(days=5)
+        row = Event(org_id=robot.org_id, robot_id=rid, at=at, category='SAFETY', code='STOP', severity='WARN', message='시험')
+        db.add(row)
+        db.flush()
+        video = tmp_path / 'old.mp4'
+        video.write_bytes(b'\x00\x00\x00\x18ftypisom' + bytes(8))
+        retain_video(root, robot, row, video, 'simulation_camera' if robot.simulation else 'go2_front',
+                     at - timedelta(seconds=10), at + timedelta(seconds=5))
+        event_id = row.id
+        db.commit()
+    headers = auth(s['client'], 'one')
+    assert [e['id'] for e in s['client'].get('/api/v1/events', params={'has_clip': 'true'}, headers=headers).json()['items']] == [str(event_id)]
+    retain(s, 3)
+    assert sweep(s) == 1
+    cid = UUID(int=event_id)
+    base = f'/api/v1/robots/{rid}/records/clips'
+    for url in (f'{base}/{cid}', f'{base}/{cid}/media'):
+        assert s['client'].get(url, headers=headers).status_code == 410
+    item, = s['client'].get(base, params={'event_id': str(event_id)}, headers=headers).json()['items']
+    assert (item['status'], item['reason'], item['url']) == ('FAILED', 'CLIP_EXPIRED', None)
+    assert s['client'].get('/api/v1/events', params={'has_clip': 'true'}, headers=headers).json()['items'] == []

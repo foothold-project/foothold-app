@@ -840,7 +840,7 @@ def clip_wanted(severity, chosen):
     return chosen is not False
 
 
-RecordVideoSource = Literal['go2_front', 'simulation_camera']
+RecordVideoSource = Literal['go2_front', 'simulation_camera', 'joint_replay']
 
 
 class EventClip(Contract):

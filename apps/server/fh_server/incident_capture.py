@@ -1,80 +1,125 @@
-"""Optional front-camera incident capture from the authenticated RGB relay."""
+"""Live incident clips (05 §8.1 · 단위 5 12/03 팀장 「클립 칸이 전부 기록만 · 영상이 기록되게」).
+
+Every live event that wants a clip by the rule (apps.contracts.models.clip_wanted: ERROR always, WARN unless
+the sender chose no clip, INFO never) is kept from CLIP_PRE_S before to CLIP_POST_S after it (a fall: until the
+robot stands up again, at most MAX_DURATION) as <files_root>/incident-records/<org>/<robot>/<event>/
+clip.mp4 + joints.json + poster.jpg (record_files.retain_video · retain_joints).
+
+- Joints: every accepted agent state (real Go2, MuJoCo sim, demo) carries robot_info.joints + quaternion; the
+  server keeps the last BUFFER_S of them per robot. joints.json is that window as a JointLogReplay.
+- Video: the front camera relay (go2_front) when its frames cover the window. Otherwise the recorded joints
+  rendered in MuJoCo (tools/incident_video.py over the renderer of the 30 day history clips): the robot's sim
+  world when its assets are present, a plain floor otherwise. Source simulation_camera for a sim robot,
+  joint_replay for a real robot without camera frames, so the screen never calls a rendering a camera.
+- Events are seen when their row commits (any writer: agent report, run report, server rule, mark-now), so
+  one hook covers sim · demo · real. Events older than LIVE_S at commit (history placed in the past, the 30 day
+  rehearsal) are skipped: they carry their own measured clip (sim_history.write_run).
+- Bounded: at most MAX_PENDING open windows per robot and MAX_ENCODES encodes at once; anything beyond is
+  dropped and logged without the event text. Media expires with the org clip_retention_days (clip_retention).
+"""
 import asyncio
 import base64
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+import json
 import logging
+import os
 from pathlib import Path
+import re
 import subprocess
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from uuid import UUID
+import weakref
 
-from .record_files import FALL_CODES, retain_video
+from sqlalchemy import event as orm_event
+from sqlalchemy.orm import Session
 
+from apps.contracts import models as C
+from .models import Event, Robot, now
+from .record_files import FALL_CODES, retain_joints, retain_video, retained_dir
+
+log = logging.getLogger(__name__)
 RECOVERY_CODES = frozenset({'FALL_RECOVERED', 'ROBOT_FALL_RECOVERED', 'FACTORY_FALL_RECOVERED', 'SIM_FALL_RECOVERED'})
-PRE = timedelta(seconds=10)
+PRE = timedelta(seconds=C.CLIP_PRE_S)
+POST = timedelta(seconds=C.CLIP_POST_S)
 MAX_DURATION = timedelta(seconds=60)
 FRAME_INTERVAL = timedelta(seconds=0.2)
-
-
-@dataclass
-class Capture:
-    event: object
-    frames: list
-    recovered_at: datetime | None = None
+BUFFER_S = 90          # joints kept per robot: PRE + MAX_DURATION with room
+CAMERA_FRAMES = 380    # 5 fps camera frames: PRE + MAX_DURATION + 4 s
+JOINT_RATE_HZ = 10
+LIVE_S = 60
+MAX_PENDING = 3
+MAX_ENCODES = 2
+SIM_BASE_Z = 0.3       # the sim agent reports a map pose without height: Go2 standing body height
+JOINT_NAMES = [leg + part for leg in ('FR', 'FL', 'RR', 'RL') for part in ('_hip_joint', '_thigh_joint', '_calf_joint')]
+RENDERER = Path(__file__).resolve().parents[1] / 'tools' / 'incident_video.py'
 
 
 class CameraBuffer:
+    """The robot's recent front camera JPEGs at about 5 fps (a faster source is thinned)."""
+
     def __init__(self):
-        self.recent = deque(maxlen=60)
-        self.capture = None
+        self.recent = deque(maxlen=CAMERA_FRAMES)
         self.size = None
-        self.last_recovered = None
-
-    def begin(self, event):
-        if self.capture is not None and event.at <= self.capture.event.at:
-            return
-        self.capture = Capture(event, [frame for frame in self.recent if frame[0] >= event.at - PRE])
-        if self.last_recovered is not None:
-            self.recovered(self.last_recovered)
-
-    def recovered(self, at):
-        if self.capture is not None and self.capture.event.at < at <= self.capture.event.at + MAX_DURATION:
-            self.capture.recovered_at = self.capture.recovered_at or at
 
     def frame(self, at, jpeg, size):
         if size != self.size:
             self.recent.clear()
-            if self.capture is not None:
-                self.capture.frames.clear()
             self.size = size
         if self.recent and at - self.recent[-1][0] < timedelta(seconds=0.18):
-            return None
+            return
         self.recent.append((at, jpeg))
-        if self.capture is None:
-            return None
-        active = self.capture
-        if at > active.event.at + MAX_DURATION:
-            self.capture = None
-            return None
-        if at >= active.event.at - PRE:
-            active.frames.append((at, jpeg))
-        if active.recovered_at is not None and at >= active.recovered_at:
-            self.capture = None
-            return active
+
+    def between(self, start, end):
+        return [f for f in self.recent if start <= f[0] <= end]
+
+
+@dataclass
+class Pending:
+    event: SimpleNamespace
+    end: datetime
+    recovered_at: datetime | None = None
+    handle: object = field(default=None, repr=False)
+
+
+def wanted(row):
+    """The clip rule (clip_wanted) applied to a stored row; a sender's explicit choice is honoured."""
+    chosen = row['data'].get('clip')
+    try:
+        return C.clip_wanted(row['severity'], chosen if isinstance(chosen, bool) else None)
+    except ValueError:
+        return row['severity'] == 'ERROR'
+
+
+def joint_sample(msg):
+    """(q[12] in JOINT_NAMES order, wxyz) of an accepted state, or None when either is missing."""
+    info = msg.robot_info
+    if info is None or info.joints is None or info.quaternion is None:
         return None
+    names = list(info.joints.names)
+    if sorted(names) != sorted(JOINT_NAMES):
+        return None
+    return [info.joints.positions[names.index(n)] for n in JOINT_NAMES], list(info.quaternion.wxyz)
 
 
-def encode_capture(ffmpeg, root, capture):
-    event, frames = capture.event, capture.frames
-    if not frames or frames[0][0] > event.at:
-        return
-    if any(b[0] - a[0] > timedelta(seconds=1) for a, b in zip(frames, frames[1:])):
-        return
-    # Timestamp each frame using a fixed-rate clock. The final real frame
-    # appears on screen for one sample interval after observed recovery.
+def uniform(samples, start, end, rate=JOINT_RATE_HZ):
+    """Joint samples at a fixed rate from start to end: each tick takes the latest sample at or before it
+    (the renderer and the replay share one clock). Ticks before the first sample are dropped."""
+    out, index, step = [], 0, timedelta(seconds=1 / rate)
+    tick = start
+    while tick <= end:
+        while index + 1 < len(samples) and samples[index + 1][0] <= tick:
+            index += 1
+        if samples and samples[index][0] <= tick:
+            out.append((tick, *samples[index][1:]))
+        tick += step
+    return out
+
+
+def encode_camera(ffmpeg, frames, directory):
+    """MJPEG frames -> H.264 MP4 at 5 fps; each frame stays on screen until the next was captured."""
     payload = bytearray()
     index, stamp = 0, frames[0][0]
     while stamp < frames[-1][0]:
@@ -83,57 +128,242 @@ def encode_capture(ffmpeg, root, capture):
         payload.extend(frames[index][1])
         stamp += FRAME_INTERVAL
     payload.extend(frames[-1][1])
-    root = Path(root)
-    root.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(prefix='.incident-encode-', dir=root) as directory:
-        video = Path(directory) / 'clip.mp4'
-        subprocess.run([ffmpeg, '-hide_banner', '-loglevel', 'error', '-f', 'mjpeg',
-            '-framerate', '5', '-i', 'pipe:0', '-an', '-c:v', 'libx264', '-threads', '2',
-            '-pix_fmt', 'yuv420p', '-movflags', '+faststart', str(video)],
-            input=bytes(payload), capture_output=True, check=True, timeout=20)
-        robot = SimpleNamespace(id=event.robot_id, org_id=event.org_id, simulation=False)
-        retain_video(root, robot, event, video, 'go2_front', frames[0][0], stamp + FRAME_INTERVAL, capture.recovered_at)
+    video = Path(directory) / 'camera.mp4'
+    subprocess.run([ffmpeg, '-hide_banner', '-loglevel', 'error', '-f', 'mjpeg',
+        '-framerate', '5', '-i', 'pipe:0', '-an', '-c:v', 'libx264', '-threads', '2',
+        '-pix_fmt', 'yuv420p', '-movflags', '+faststart', str(video)],
+        input=bytes(payload), capture_output=True, check=True, timeout=30)
+    return video, stamp + FRAME_INTERVAL
 
 
-class FrontIncidentRecorder:
-    def __init__(self, root, org, ffmpeg):
-        self.root, self.org, self.ffmpeg = root, org, ffmpeg
-        self.buffers = {}
+def render_joints(render, ffmpeg, world, frames, directory):
+    """The joint window drawn by tools/incident_video.py in its own Python (MuJoCo)."""
+    python, sim_src = render
+    video = Path(directory) / 'render.mp4'
+    job = dict(world=world, joint_names=JOINT_NAMES, rate_hz=JOINT_RATE_HZ,
+               frames=[[0, q, xyz, wxyz] for _, q, xyz, wxyz, _ in frames])
+    env = {**os.environ, 'FH_SIM_SRC': sim_src, 'FH_FFMPEG': ffmpeg, 'MUJOCO_GL': os.environ.get('MUJOCO_GL', 'egl')}
+    subprocess.run([python, str(RENDERER), str(video)], input=json.dumps(job), text=True, env=env,
+                   capture_output=True, check=True, timeout=240)
+    return video
+
+
+def world_of(robot):
+    """The robot's sim world folder name when it is a plain catalogue name (renderer checks its assets)."""
+    name = (robot.sim_world_id or '').split('/')[0] if robot.simulation else ''
+    return name if re.fullmatch(r'[a-z0-9-]+', name) else None
+
+
+def poster(ffmpeg, video, directory):
+    """First frame of the kept clip as the u8_1 list picture (poster.jpg next to clip.mp4). Best effort."""
+    pending = directory / '.poster.partial.jpg'
+    try:
+        subprocess.run([ffmpeg, '-nostdin', '-v', 'error', '-y', '-protocol_whitelist', 'file', '-i', str(video),
+                        '-frames:v', '1', '-vf', 'scale=320:-2', '-q:v', '4', str(pending)],
+                       check=True, timeout=20, capture_output=True)
+        pending.replace(directory / 'poster.jpg')
+    except (OSError, subprocess.SubprocessError):
+        pass
+    finally:
+        pending.unlink(missing_ok=True)
+
+
+def write_clip(factory, root, ffmpeg, render, item, camera, joints):
+    """Keep one event window. Returns the source written, or None when nothing covered the event."""
+    ev = item.event
+    with factory() as db:
+        robot = db.get(Robot, ev.robot_id)
+        if robot is None or robot.org_id != ev.org_id:
+            return None
+        robot = SimpleNamespace(id=robot.id, org_id=robot.org_id, simulation=robot.simulation, world=world_of(robot))
+    start = ev.at - PRE
+    end = item.recovered_at + FRAME_INTERVAL if item.recovered_at else item.end
+    frames = uniform(joints, start, end)
+    if frames and not frames[0][0] <= ev.at <= frames[-1][0]:
+        frames = []
+    Path(root).mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix='.incident-', dir=root) as directory:
+        video = None
+        shots = camera.between(start - timedelta(seconds=1), end) if camera is not None else []
+        if (not robot.simulation and shots and shots[0][0] <= ev.at and shots[-1][0] >= min(end, ev.at + POST) - timedelta(seconds=1)
+                and all(b[0] - a[0] <= timedelta(seconds=1) for a, b in zip(shots, shots[1:]))):
+            video, stop = encode_camera(ffmpeg, shots, directory)
+            source, first = 'go2_front', shots[0][0]
+        elif render is not None and len(frames) >= 2:
+            video = render_joints(render, ffmpeg, robot.world, frames, directory)
+            source, first = ('simulation_camera' if robot.simulation else 'joint_replay'), frames[0][0]
+            stop = first + timedelta(seconds=len(frames) / JOINT_RATE_HZ)
+        if video is None:
+            return None
+        recovered = item.recovered_at if item.recovered_at and first <= item.recovered_at <= stop else None
+        retain_video(root, robot, ev, video, source, first, stop, recovered)
+        if frames:
+            base = frames[0][0]
+            retain_joints(root, ev, C.JointLogReplay(
+                event_id=str(ev.id), robot_id=ev.robot_id, start_at=base, joint_names=JOINT_NAMES,
+                rate_hz=JOINT_RATE_HZ, frames=[C.JointLogFrame(t=round((at - base).total_seconds(), 3), q=q,
+                    base=C.JointLogBase(xyz=xyz, wxyz=wxyz), gait=gait) for at, q, xyz, wxyz, gait in frames]))
+        directory_out = retained_dir(root, ev)
+        poster(ffmpeg, directory_out / 'clip.mp4', directory_out)
+        return source
+
+
+class IncidentRecorder:
+    def __init__(self, root, org, ffmpeg, factory, render=None):
+        self.root, self.org, self.ffmpeg, self.factory, self.render = root, org, ffmpeg, factory, render
+        self.cameras = {}
+        self.joints = {}
+        self.pending = {}
         self.tasks = set()
+        self.loop = None
+        RECORDERS.add(self)
+
+    def attach(self):
+        """Called from the event loop (first agent state); DB commits on worker threads hop back to it."""
+        if self.loop is None:
+            self.loop = asyncio.get_running_loop()
 
     def video(self, rid, frame):
         if frame.t != 'media.video' or frame.source != 'go2_front':
             return
-        if rid not in self.buffers:
-            if len(self.buffers) >= 24:
+        if rid not in self.cameras:
+            if len(self.cameras) >= 24:
                 return
-            self.buffers[rid] = CameraBuffer()
-        result = self.buffers[rid].frame(frame.captured_at, base64.b64decode(frame.jpeg), (frame.width, frame.height))
-        if result is None or len(self.tasks) >= 2:
+            self.cameras[rid] = CameraBuffer()
+        self.cameras[rid].frame(frame.captured_at, base64.b64decode(frame.jpeg), (frame.width, frame.height))
+
+    def state(self, rid, msg, at=None):
+        self.attach()
+        sample = joint_sample(msg)
+        if sample is None:
             return
-        task = asyncio.create_task(self.save(result))
+        at = at or now()
+        buffer = self.joints.get(rid)
+        if buffer is None:
+            if len(self.joints) >= 64:
+                return
+            buffer = self.joints[rid] = deque(maxlen=BUFFER_S * JOINT_RATE_HZ)
+        if buffer and at - buffer[-1][0] < timedelta(seconds=.09):
+            return
+        info, pose = msg.robot_info, msg.pose
+        if info.position is not None:
+            xyz = list(info.position.xyz)
+        elif pose.x is not None and pose.y is not None:
+            xyz = [pose.x, pose.y, SIM_BASE_Z]
+        else:
+            xyz = [0., 0., SIM_BASE_Z]
+        gait = msg.gait.gait if msg.gait is not None else None
+        buffer.append((at, sample[0], xyz, sample[1], gait))
+        if info.fallen is False and msg.posture is not None and msg.posture.state == 'STANDING':
+            self.standing(rid, at)
+
+    def live(self, rid):
+        """The robot's joints are arriving now, so a clip of a new event will be kept."""
+        buffer = self.joints.get(str(rid))
+        return bool(buffer) and now() - buffer[-1][0] < timedelta(seconds=3)
+
+    def committed(self, rows):
+        loop = self.loop
+        if loop is None or loop.is_closed():
+            return
+        try:
+            loop.call_soon_threadsafe(self._commit, rows)
+        except RuntimeError:
+            pass
+
+    def _commit(self, rows):
+        for row in rows:
+            if row['org_id'] != self.org or row['robot_id'] is None:
+                continue
+            rid = str(row['robot_id'])
+            if row['code'] in RECOVERY_CODES and row['code'] != 'ROBOT_FALL_RECOVERED':
+                self.standing(rid, row['at'])
+            self.begin(rid, row)
+
+    def begin(self, rid, row):
+        at, data = row['at'], row['data']
+        if (not wanted(row) or 'sim_history' in data or 'mark_source' in data
+                or abs((now() - at).total_seconds()) > LIVE_S or rid not in self.joints and rid not in self.cameras):
+            return
+        if sum(1 for p in self.pending.values() if str(p.event.robot_id) == rid) >= MAX_PENDING:
+            log.warning('Incident clip skipped: robot has %d open windows', MAX_PENDING)
+            return
+        ev = SimpleNamespace(id=int(row['id']), robot_id=UUID(rid), org_id=row['org_id'], at=at, code=row['code'])
+        fall = row['code'] in FALL_CODES
+        item = Pending(ev, at + (MAX_DURATION if fall else POST))
+        self.pending[ev.id] = item
+        self.schedule(item, item.end)
+
+    def schedule(self, item, when):
+        if item.handle is not None:
+            item.handle.cancel()
+        item.handle = asyncio.get_running_loop().call_later(max(0., (when - now()).total_seconds()), self.due, item.event.id)
+
+    def standing(self, rid, at):
+        for item in self.pending.values():
+            ev = item.event
+            if (str(ev.robot_id) == rid and ev.code in FALL_CODES and item.recovered_at is None
+                    and ev.at < at <= ev.at + MAX_DURATION):
+                item.recovered_at = at
+                self.schedule(item, at + timedelta(seconds=1))
+
+    def due(self, event_id):
+        item = self.pending.get(event_id)
+        if item is None:
+            return
+        if len(self.tasks) >= MAX_ENCODES:
+            if now() - item.end < timedelta(seconds=20):
+                item.handle = asyncio.get_running_loop().call_later(1, self.due, event_id)
+                return
+            log.warning('Incident clip skipped: encoder busy')
+            self.pending.pop(event_id, None)
+            return
+        self.pending.pop(event_id, None)
+        rid = str(item.event.robot_id)
+        joints = list(self.joints.get(rid, ()))
+        task = asyncio.create_task(self.save(item, self.cameras.get(rid), joints))
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
 
-    async def save(self, result):
+    async def save(self, item, camera, joints):
         try:
-            await asyncio.to_thread(encode_capture, self.ffmpeg, self.root, result)
-        except (OSError, ValueError, subprocess.SubprocessError):
-            logging.getLogger(__name__).warning('Incident clip encoding or publication failed')
+            await asyncio.to_thread(write_clip, self.factory, self.root, self.ffmpeg, self.render, item, camera, joints)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            log.warning('Incident clip encoding or publication failed (%s)', type(exc).__name__)
+        except Exception:
+            log.exception('Incident clip failed')
 
-    def event(self, rid, event):
-        buffer = self.buffers.get(rid)
-        if buffer is None:
-            return
-        at = datetime.fromisoformat(event['at'])
-        if event['code'] in FALL_CODES:
-            buffer.begin(SimpleNamespace(at=at, id=int(event['id']), robot_id=UUID(rid),
-                                         org_id=self.org, code=event['code']))
-        elif event['code'] in RECOVERY_CODES and event['code'] != 'ROBOT_FALL_RECOVERED':
-            buffer.recovered(at)
+    def close(self):
+        for item in self.pending.values():
+            if item.handle is not None:
+                item.handle.cancel()
+        self.pending.clear()
+        RECORDERS.discard(self)
 
-    def standing(self, rid, at):
-        buffer = self.buffers.get(rid)
-        if buffer is not None:
-            buffer.last_recovered = at
-            buffer.recovered(at)
+
+RECORDERS = weakref.WeakSet()
+_KEY = 'fh_incident_rows'
+
+
+@orm_event.listens_for(Session, 'after_flush')
+def _collect(session, _context):
+    if not RECORDERS:
+        return
+    rows = [dict(id=obj.id, org_id=obj.org_id, robot_id=obj.robot_id, at=obj.at or now(), code=obj.code,
+                 severity=obj.severity or 'INFO', data=dict(obj.data or {}))
+            for obj in session.new if isinstance(obj, Event) and obj.robot_id is not None and obj.id is not None]
+    if rows:
+        session.info.setdefault(_KEY, []).extend(rows)
+
+
+@orm_event.listens_for(Session, 'after_commit')
+def _publish(session):
+    rows = session.info.pop(_KEY, None)
+    if rows:
+        for recorder in list(RECORDERS):
+            recorder.committed(rows)
+
+
+@orm_event.listens_for(Session, 'after_rollback')
+def _forget(session):
+    session.info.pop(_KEY, None)

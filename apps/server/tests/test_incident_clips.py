@@ -4,6 +4,7 @@ from zipfile import ZipFile
 
 import pytest
 from types import SimpleNamespace
+from pathlib import Path
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
@@ -11,32 +12,102 @@ from apps.server.fh_server.models import Event, Robot
 from .test_maps import P, auth, maps
 
 
-def test_camera_waits_for_a_frame_after_recovery():
-    from apps.server.fh_server.incident_capture import CameraBuffer
-    at = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
-    camera = CameraBuffer()
-    fall = SimpleNamespace(at=at)
-    camera.frame(at - timedelta(seconds=1), b'before', (1, 1))
-    camera.begin(fall)
-    assert camera.frame(at, b'fall', (1, 1)) is None
-    assert camera.frame(at + timedelta(seconds=8), b'down', (1, 1)) is None
-    camera.recovered(at + timedelta(seconds=9))
-    assert camera.frame(at + timedelta(seconds=8.5), b'still down', (1, 1)) is None
-    recording = camera.frame(at + timedelta(seconds=9.2), b'upright', (1, 1))
-    assert recording.event is fall
-    assert recording.recovered_at == at + timedelta(seconds=9)
-    assert recording.frames[-1][1] == b'upright'
-
-
-def test_fast_rgb_source_keeps_the_ten_second_before_window():
+def test_fast_rgb_source_is_thinned_and_keeps_the_ten_second_before_window():
     from apps.server.fh_server.incident_capture import CameraBuffer
     camera = CameraBuffer()
     at = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
     for index in range(240):
         camera.frame(at + timedelta(seconds=(index - 240) / 20), b'frame', (1, 1))
-    camera.begin(SimpleNamespace(at=at))
-    assert camera.capture.frames[0][0] == at - timedelta(seconds=10)
-    assert len(camera.capture.frames) == 50
+    before = camera.between(at - timedelta(seconds=10), at)
+    assert before[0][0] == at - timedelta(seconds=10)
+    assert len(before) == 50
+
+
+def test_joint_window_is_resampled_on_one_clock():
+    from apps.server.fh_server.incident_capture import uniform
+    at = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
+    samples = [(at + timedelta(seconds=s), [s] * 12, [0, 0, .3], [1, 0, 0, 0], None) for s in (0, .13, .31, .52)]
+    ticks = uniform(samples, at - timedelta(seconds=.2), at + timedelta(seconds=.5))
+    assert [round((t[0] - at).total_seconds(), 1) for t in ticks] == [0, .1, .2, .3, .4, .5]
+    assert [t[1][0] for t in ticks] == [0, 0, .13, .13, .31, .31]
+
+
+def test_clip_rule_matches_the_contract():
+    from apps.server.fh_server.incident_capture import wanted
+    assert wanted({'severity': 'ERROR', 'data': {}}) and wanted({'severity': 'ERROR', 'data': {'clip': False}})
+    assert wanted({'severity': 'WARN', 'data': {}}) and not wanted({'severity': 'WARN', 'data': {'clip': False}})
+    assert not wanted({'severity': 'INFO', 'data': {}}) and not wanted({'severity': 'INFO', 'data': {'clip': True}})
+
+
+@pytest.mark.parametrize('simulation, source', [(False, 'joint_replay'), (True, 'simulation_camera')])
+def test_live_event_commit_keeps_video_joints_and_poster(maps, seeded, monkeypatch, simulation, source):
+    """A committed live WARN event (any writer) gets clip.mp4 + joints.json from the robot's own states."""
+    import asyncio
+    from sqlalchemy.orm import sessionmaker
+    from apps.server.fh_server import incident_capture as I
+
+    http, _, root = maps
+    rid = seeded['robots']['mine']
+    engine = create_engine(seeded['urls']['migrate'])
+    factory = sessionmaker(engine, expire_on_commit=False)
+    with factory() as db:
+        db.get(Robot, rid).simulation = simulation
+        db.commit()
+    monkeypatch.setattr(I, 'POST', timedelta(seconds=.3))
+    rendered = []
+
+    def render(render_cfg, ffmpeg, world, frames, directory):
+        rendered.append(frames)
+        video = Path(directory) / 'render.mp4'
+        video.write_bytes(b'\x00\x00\x00\x18ftypisom' + bytes(32))
+        return video
+    monkeypatch.setattr(I, 'render_joints', render)
+
+    def state(q, at):
+        info = SimpleNamespace(joints=SimpleNamespace(names=list(reversed(I.JOINT_NAMES)), positions=[q] * 12),
+                               quaternion=SimpleNamespace(wxyz=[1, 0, 0, 0]), position=None, fallen=False)
+        return SimpleNamespace(robot_info=info, pose=SimpleNamespace(x=1., y=2.), gait=None, posture=None), at
+
+    async def scenario():
+        recorder = I.IncidentRecorder(str(root), seeded['org'], '/nonexistent/ffmpeg', factory, ('python', 'sim'))
+        try:
+            recorder.attach()
+            at = I.now()
+            for k in range(-110, 3):
+                recorder.state(str(rid), *state(k / 100, at + timedelta(seconds=k / 10)))
+            ids = {}
+            with factory() as db:
+                org = db.get(Robot, rid).org_id
+                for name, severity, when in (('warn', 'WARN', at), ('info', 'INFO', at),
+                                             ('old', 'WARN', at - timedelta(hours=2))):
+                    row = Event(org_id=org, robot_id=rid, at=when, category='SAFETY', code='TEST_' + name.upper(),
+                                severity=severity, message='시험')
+                    db.add(row)
+                    db.flush()
+                    ids[name] = row.id
+                db.commit()
+            for _ in range(40):
+                await asyncio.sleep(.1)
+                if not recorder.pending and not recorder.tasks:
+                    break
+            return ids
+        finally:
+            recorder.close()
+    ids = asyncio.run(scenario())
+    engine.dispose()
+    assert len(rendered) == 1 and rendered[0][0][2] == [1., 2., I.SIM_BASE_Z]
+    headers = auth(http, 'one')
+    base = f'{P}/robots/{rid}/records'
+    clip, = http.get(f'{base}/clips', params={'event_id': str(ids['warn'])}, headers=headers).json()['items']
+    assert (clip['status'], clip['source']) == ('READY', source)
+    assert http.get(clip['url'], headers=headers).content.startswith(b'\x00\x00\x00\x18ftyp')
+    joints = http.get(f'{base}/events/{ids["warn"]}/joint-log', headers=headers).json()
+    assert joints['rate_hz'] == 10 and joints['joint_names'] == I.JOINT_NAMES
+    assert joints['frames'][0]['t'] == 0 and abs(joints['frames'][1]['t'] - .1) < 1e-6
+    detail = http.get(f'{P}/events/{ids["warn"]}', headers=headers).json()
+    assert detail['data']['retained_video']['source'] == source
+    for name in ('info', 'old'):
+        assert http.get(f'{P}/events/{ids[name]}', headers=headers).json()['data'].get('retained_clip') is None
 
 
 @pytest.mark.parametrize('simulation, source', [(False, 'go2_front'), (True, 'simulation_camera')])
@@ -115,3 +186,14 @@ def test_retained_joint_log_is_bound_to_event_and_bundled(maps, seeded, tmp_path
     response = http.get(f'{P}/events/export.zip', headers=headers)
     with ZipFile(io.BytesIO(response.content)) as archive:
         assert C.JointLogReplay.model_validate_json(archive.read(f'clips/{event_id}/joints.json')) == replay
+
+
+def test_mark_now_on_a_connected_robot_waits_for_its_live_clip(maps, seeded, monkeypatch):
+    http, _, _ = maps
+    rid = seeded['robots']['mine']
+    monkeypatch.setattr(http.app.state.realtime, 'incidents', SimpleNamespace(live=lambda robot: str(robot) == str(rid)))
+    response = http.post(f'{P}/robots/{rid}/records/mark-now', json={'severity': 'WARN', 'note': '지금'},
+                         headers=auth(http, 'one'))
+    assert response.status_code == 201, response.text
+    clip = response.json()['clip']
+    assert (clip['status'], clip['reason'], clip['url']) == ('PENDING', None, None)

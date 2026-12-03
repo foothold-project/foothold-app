@@ -61,6 +61,13 @@ def history_poster(root, event):
 
 FALL_CODES = frozenset({'FALL', 'ROBOT_FALL', 'FACTORY_FALL', 'SIM_FALL', 'ROBOT_FALL_OBSERVED'})
 
+
+def video_sources(robot):
+    """Kept video sources a robot may have: a sim robot's view, a real robot's front camera, and for a real
+    robot without camera frames the recorded joints rendered (joint_replay, never called a camera)."""
+    return ('simulation_camera',) if robot.simulation else ('go2_front', 'joint_replay')
+
+
 def retained_dir(root, event):
     root = Path(root).resolve()
     directory = root / 'incident-records' / str(event.org_id) / str(event.robot_id) / str(event.id)
@@ -94,9 +101,9 @@ def retained_ids(root, org_id, robot_id):
 def retain_video(root, robot, event, video, source, start_at, end_at, recovered_at=None):
     """Publish an already encoded recording. Rename is the publication point."""
     if (event.robot_id != robot.id or event.org_id != robot.org_id
-            or source != ('simulation_camera' if robot.simulation else 'go2_front')
+            or source not in video_sources(robot)
             or not start_at <= event.at < end_at
-            or (event.code in FALL_CODES and (recovered_at is None or recovered_at <= event.at))):
+            or (recovered_at is not None and recovered_at <= event.at)):
         raise ValueError('incident source, identity or capture window mismatch')
     with Path(video).open('rb') as stream:
         if stream.read(8)[4:] != b'ftyp':
@@ -116,6 +123,14 @@ def retain_video(root, robot, event, video, source, start_at, end_at, recovered_
         if staging.exists():
             rmtree(staging)
     return clip
+
+
+def retained_poster(root, event):
+    """The list picture (first frame) next to a kept clip, or None."""
+    if 'clip.mp4' not in retained_assets(root, event):
+        return None
+    path = retained_dir(root, event) / 'poster.jpg'
+    return path if path.is_file() and not path.is_symlink() else None
 
 
 def retained_clip(root, event):

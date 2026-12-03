@@ -18,7 +18,8 @@ from .event_messages import render
 from .events_api import event_object, visible_events
 from .mark_scene import prepare_scene, publish_scene
 from .models import Event, Floor, Robot, Run, now
-from .record_files import history_poster, retained_assets, retained_clip, retained_ids, retained_joints
+from .record_files import (history_poster, retained_assets, retained_clip, retained_ids, retained_joints,
+                           retained_poster, video_sources)
 from .sim_history import HISTORY_DEVICE, HISTORY_DIR
 
 CLIP_NOT_BUILT = '사건 영상 만들기는 아직 서버에 없습니다.'
@@ -104,7 +105,7 @@ def install(app, DB, Identity, fail, authorize):
     def checked_retained(row, robot):
         try:
             clip = retained_clip(app.state.realtime.settings.files_root, row)
-            if clip is not None and clip.source != ('simulation_camera' if robot.simulation else 'go2_front'):
+            if clip is not None and clip.source not in video_sources(robot):
                 raise ValueError('robot source mismatch')
             return clip
         except (ValueError, OSError):
@@ -115,6 +116,13 @@ def install(app, DB, Identity, fail, authorize):
                                     Run.simulation.is_(True), Run.device_id == HISTORY_DEVICE)
         return visible_events(user).where(Event.robot_id == robot_id, Event.run_id.in_(runs) | scene_mark(),
                                           Event.data['joint_log']['video']['id'].as_string().is_not(None))
+
+    def kept_expired(db, user, robot_id, item):
+        """A kept live clip past clip_retention_days (clip_retention marks it like a history clip)."""
+        return bool(expired_ids(db, user.org_id, robot_id, [item.clip_id]))
+
+    def expired_item(item):
+        return item.model_copy(update={'status': 'FAILED', 'reason': 'CLIP_EXPIRED', 'url': None})
 
     def clip_object(row, expired=False):
         video = row.data['joint_log']['video']
@@ -151,6 +159,12 @@ def install(app, DB, Identity, fail, authorize):
                         start_at=start, end_at=end, status=status, url=None, reason=reason)
             return C.RecordMarkResult(event=event, clip=clip)
 
+        incidents = getattr(app.state.realtime, 'incidents', None)
+        if wanted and incidents is not None and incidents.live(robot_id):
+            # 단위 5: a connected robot's own window (incident_capture) is kept once the row commits
+            result = store('PENDING', None)
+            db.commit()
+            return result
         if wanted and robot.simulation:
             root = FilePath(app.state.realtime.settings.files_root).resolve()
             published = []
@@ -190,6 +204,8 @@ def install(app, DB, Identity, fail, authorize):
             for row in db.scalars(query.order_by(Event.at.desc(), Event.id.desc()).limit(50)):
                 if (item := checked_retained(row, robot)) is not None:
                     local[row.id] = (row.at, item)
+        gone_local = expired_ids(db, auth[0].org_id, robot_id, [item.clip_id for _, item in local.values()])
+        local = {k: (at, expired_item(item) if str(item.clip_id) in gone_local else item) for k, (at, item) in local.items()}
         if not robot.simulation and not local:
             fail(501, 'CLIP_PIPELINE_NOT_BUILT', CLIP_NOT_BUILT)
         query = videos(auth[0], robot_id)
@@ -211,6 +227,8 @@ def install(app, DB, Identity, fail, authorize):
         robot = readable(db, auth[0], robot_id)
         _, item = retained(db, auth[0], robot, clip_id.int)
         if item is not None:
+            if kept_expired(db, auth[0], robot_id, item):
+                fail(410, 'CLIP_EXPIRED', CLIP_EXPIRED)
             return item
         row = db.scalar(videos(auth[0], robot_id).where(
             Event.data['joint_log']['video']['id'].as_string() == str(clip_id))) if robot.simulation else None
@@ -225,6 +243,8 @@ def install(app, DB, Identity, fail, authorize):
         robot = readable(db, auth[0], robot_id)
         local, item = retained(db, auth[0], robot, clip_id.int)
         if item is not None:
+            if kept_expired(db, auth[0], robot_id, item):
+                fail(410, 'CLIP_EXPIRED', CLIP_EXPIRED)
             path = retained_assets(app.state.realtime.settings.files_root, local).get('clip.mp4')
             if path is None:
                 fail(404, 'NOT_FOUND', '사건 영상을 찾을 수 없습니다.')
@@ -256,14 +276,16 @@ def install(app, DB, Identity, fail, authorize):
     def history_clip_poster(robot_id: UUID, clip_id: UUID, auth: Identity, db: DB):
         """List thumbnail of a sim history clip (first frame, written with the clip). Same access as the video."""
         robot = readable(db, auth[0], robot_id)
-        row = db.scalar(videos(auth[0], robot_id).where(
+        kept, item = retained(db, auth[0], robot, clip_id.int)
+        row = kept if item is not None else db.scalar(videos(auth[0], robot_id).where(
             Event.data['joint_log']['video']['id'].as_string() == str(clip_id))) if robot.simulation else None
         if row is None:
             fail(404, 'NOT_FOUND', '사건 영상을 찾을 수 없습니다.')
         if expired_ids(db, auth[0].org_id, robot_id, [clip_id]):
             fail(410, 'CLIP_EXPIRED', CLIP_EXPIRED)
         try:
-            path = history_poster(app.state.realtime.settings.files_root, row)
+            root = app.state.realtime.settings.files_root
+            path = retained_poster(root, row) if item is not None else history_poster(root, row)
         except (OSError, KeyError, TypeError, ValueError):
             path = None
         if path is None:
