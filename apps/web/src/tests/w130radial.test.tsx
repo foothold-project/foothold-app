@@ -27,7 +27,7 @@ describe('W130 우클릭 할 일 창 불투명', () => {
     const r = box.querySelector<HTMLElement>('[data-radial]')!;
     expect(Number(r.style.zIndex)).toBeGreaterThanOrEqual(5);
     const ks = [...r.querySelectorAll('[data-radial-kind]')];
-    expect(ks).toHaveLength(5);
+    expect(ks).toHaveLength(6);   // 다섯 + 가스 측정(상위 · 팀장 12/02 14:52)
     for (const k of ks) expect(k.classList.contains('u6-radial-k')).toBe(true);
     act(() => root.unmount()); box.remove();
   });

@@ -2,7 +2,7 @@
  *  시안 머리줄(.bar)은 앱 머리줄 몫이라 뺐다. 고정 글 자리만 서버 값으로 바꾸고, 서버에 값이 없는 자리는 비우거나 잠그고 까닭 한 줄.
  *  일정 · 가용 · 예상은 폰 판(missiontab.tsx)과 같은 훅(usePlan · useRoute · useMissionList), 배정 · 실행은 시안 u15_2 창(missionsu6pre.tsx).
  *  탭 안의 모든 단추는 시안 화면 흐름(u6_1 ~ u6_9 · u15_1 · u15_2)으로만 간다 */
-import { jobTitle, plainName } from './missionkinds';
+import { UPPER_TAG, isUpper, jobTitle, missionKind, plainName } from './missionkinds';
 import { useRender } from './u7/renders';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { tabTop } from '../menu';
@@ -556,6 +556,7 @@ function List({ x, m, p, mi, picking, togglePick, select, edit, add }: { x?: Sce
         {(() => { const st = stopsOf(y.waypoints, m.jobs);   // 할 일 지점만(지도 번호 칩과 같은 번호) · 없으면 모든 지점
           return <><ol aria-label={`${y.name} 할 일`}>{st.slice(0, 5).map((w, i) => { const job = jobTitle(m.jobs[w.mission_id]), wn = plainName(w.name), spot = sameSpot(job, wn) ? '' : wn;
             return <li key={i} className="step" data-step-no={i + 1}><b className={i === 0 ? 'on' : ''}>{i + 1}</b><span className="u6-ellip" title={spot ? `${job} · ${spot}` : job}>{job}</span>
+            {isUpper(missionKind(m.jobs[w.mission_id])) && <span className="u6-code" data-upper style={{ marginLeft: '6px' }}>{UPPER_TAG}</span>}
             {spot && <span className="mu2 u6-ellip" style={{ marginLeft: 'auto', fontSize: '13px', flexShrink: 0, maxWidth: '45%' }}>{spot}</span>}</li>; })}</ol>
           {st.length > 5 && <div className="step mu2">그 밖 지점 {st.length - 5}</div>}</>; })()}
         <div className="step mu2" style={{ fontWeight: '600' }}><Ic d={IC.flag} /><span data-finish-mode={y.finish?.mode ?? 'STAY'}>{FINISH[y.finish?.mode ?? 'STAY']}</span>

@@ -802,7 +802,7 @@ describe('임무 탭(W2)', () => {
     try {
       await mount('#/missions');
       await click($('[data-edit-mission]')); await flush(); await click($('[data-look="node"]'));
-      expect($$('[data-kinds] [data-kind]').map((b) => b.textContent)).toEqual(['여기로 가기', '기다리기', '게이지 사진', '사진', '운영자 확인']);
+      expect($$('[data-kinds] [data-kind]').map((b) => b.textContent)).toEqual(['여기로 가기', '기다리기', '게이지 사진', '사진', '운영자 확인', '가스 측정상위']);   // + 가스 측정 「상위」 표지(팀장 12/02 14:52)
       expect($('[data-kinds]')!.textContent).not.toContain('창고 입구에서');
     } finally { moreJobs = []; ALL.pop(); }
   });
@@ -1261,7 +1261,7 @@ describe('임무 탭(W2)', () => {
     await click($('[data-row="task"][data-row-i="0"]'));
     expect($('[data-step-detail="0"]')!.textContent).toContain('사진 찍기');   // 남길 것 = 임무 단계
     // 할 일 칸 = 긴 임무 목록 대신 종류 단추 다섯(팀장 12/03 12:07 · 부채와 같은 다섯) · 지금 종류(m1 = 사진)만 눌림 · 없는 종류는 못 누름
-    expect($$('[data-step-kind]').map((b) => b.dataset.stepKind)).toEqual(['MOVE', 'WAIT', 'GAUGE_READ', 'PHOTO', 'OPERATOR_CONFIRM']);
+    expect($$('[data-step-kind]').map((b) => b.dataset.stepKind)).toEqual(['MOVE', 'WAIT', 'GAUGE_READ', 'PHOTO', 'OPERATOR_CONFIRM', 'GAS_MEASURE']);
     expect($$('[data-step-kind][aria-pressed="true"]').map((b) => b.dataset.stepKind)).toEqual(['PHOTO']);
     expect($<HTMLButtonElement>('[data-step-kind="WAIT"]')!.disabled).toBe(true);
     await act(async () => { const i = $<HTMLInputElement>('[data-step-wait]')!; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(i, '45'); i.dispatchEvent(new Event('input', { bubbles: true })); });

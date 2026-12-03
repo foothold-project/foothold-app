@@ -13,7 +13,7 @@ import type { Rehearse as AtMap } from './keep';
 import type { Cam3 } from './missionsu6map3d';
 import { TOAST_MS, useToast } from '../proto/toasts';
 import { ensureRoads, onRoads, roadVia, roadsLoading } from './roadgrid';
-import { KINDS, UNKNOWN_KIND, jobTitle, kindForAction, kindLabel, kindOf, missionKind, plainName, type Kind } from './missionkinds';
+import { KINDS, UNKNOWN_KIND, UPPER_TAG, isUpper, jobTitle, kindForAction, kindLabel, kindOf, missionKind, plainName, type Kind } from './missionkinds';
 
 export { KINDS, UNKNOWN_KIND, kindLabel, kindOf, missionKind, type Kind } from './missionkinds';
 
@@ -60,9 +60,11 @@ const JOB_IC = {
   OPERATOR_CONFIRM: <><path d="M10.268 21a2 2 0 0 0 3.464 0" /><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" /></>,
 } as const;
 const jobIc = (m?: Mission) => {
-  const action = m?.steps[0]?.action;
-  return action ? JOB_IC[action] ?? kindIc(kindForAction(action)) : IC.arrow;
+  const k = missionKind(m), action = m?.steps.find((s) => kindForAction(s.action) === k)?.action;
+  return action ? JOB_IC[action] ?? kindIc(k) : IC.arrow;
 };
+/** 상위 장비 할 일 표지(가스 측정 · 팀장 12/02 14:52 「'상위' 로 체크」): 임무 표지 칩(.u6-code) 꼴 그대로 */
+export const UpperTag = ({ k }: { k: Kind }) => (isUpper(k) ? <span className="u6-code" data-upper={k}>{UPPER_TAG}</span> : null);
 /** 시안 끝 줄 이름: 돌아오기 = 「돌아옴」 */
 const endName = (m?: string | null) => (m === 'RETURN_TO_START' ? '돌아옴' : FINISH[(m ?? 'STAY') as keyof typeof FINISH]);
 const leave = (m?: Mission) => (m ? (m.steps.length ? m.steps.map((s) => ACT[s.action] ?? kindLabel(kindForAction(s.action))).join(' · ') : '머무르기만') : '임무 정보를 받지 못함');
@@ -129,12 +131,15 @@ export function KindPick({ jobs, on, ro, pick }: { jobs: Record<string, Mission>
       draggable={!ro && !!m} onDragStart={(ev) => { if (m) { dragging = { k: x.k, m }; ev.dataTransfer?.setData('text/plain', x.k); } }} onDragEnd={() => { dragging = null; }} onClick={() => m && pick(x.k, m)}
       style={{ width: '100%', height: '46px', gap: '10px', padding: '0 14px', borderRadius: '12px', marginBottom: '8px', fontSize: '14.5px', fontWeight: '700', cursor: ro || !m ? undefined : 'grab',
         ...(sel ? { border: '1px solid rgba(0,195,137,.7)', background: 'rgba(0,195,137,.12)' } : { border: '1px solid var(--line)', background: 'rgba(255,255,255,.03)' }) }}>
-      <span className="mu2" style={{ flex: 'none' }}><Ic d={kindIc(x.k)} /></span><span>{x.label}</span></button>; })}</div>;
+      <span className="mu2" style={{ flex: 'none' }}><Ic d={kindIc(x.k)} /></span><span>{x.label}</span><UpperTag k={x.k} /></button>; })}</div>;
 }
 
 /** 종류 그림 (IC 는 missionsu6 과 서로 부르는 모듈이라 쓸 때 읽는다) */
 const kindIc = (k: Kind): ReactNode => ({
   MOVE: IC.arrow, PHOTO: JOB_IC.PHOTO, WAIT: JOB_IC.WAIT, OPERATOR_CONFIRM: JOB_IC.OPERATOR_CONFIRM, SENSOR_LOG: IC.doc, GAUGE_READ: JOB_IC.SENSOR_LOG,
+  // 가스 측정(f546cbe22 의 그림 그대로 · 시안 「가스 점검」 자리 그림) · 걷기 모드 바꾸기 = 발자국 둘
+  GAS_MEASURE: <><path d="M12.8 19.6A2 2 0 1 0 14 16H2" /><path d="M17.5 8a2.5 2.5 0 1 1 2 4H2" /><path d="M9.8 4.4A2 2 0 1 1 11 8H2" /></>,
+  GAIT_SWITCH: <><path d="M4 16v-2.38C4 11.5 2.97 10.5 3 8c.03-2.72 1.49-6 4.5-6C9.37 2 10 3.8 10 5.5c0 3.11-2 5.66-2 8.68V16a2 2 0 1 1-4 0Z" /><path d="M20 20v-2.38c0-2.12 1.03-3.12 1-5.62-.03-2.72-1.49-6-4.5-6C14.63 6 14 7.8 14 9.5c0 3.11 2 5.66 2 8.68V20a2 2 0 1 0 4 0Z" /></>,
   UNKNOWN: IC.warn,
 } as Record<Kind, ReactNode>)[k];
 
@@ -167,7 +172,7 @@ export function Radial({ at, jobs, cur, pick, close, again, drop }: { at: [numbe
         onClick={() => { if (m) pick(m); else if (why) setNote({ text: why }); }}
         style={{ left: `${Math.round(C + R * Math.sin(t) - W / 2)}px`, top: `${Math.round(C - R * Math.cos(t) - H / 2)}px`, width: `${W}px`, height: `${H}px`, borderRadius: '18px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '5px', fontSize: '12.5px', fontWeight: '800', textAlign: 'center', padding: '0 6px',
           ...(on && { background: 'linear-gradient(180deg,#00c389,#00c389)', color: '#fff', borderColor: 'rgba(0,195,137,.9)', boxShadow: '0 10px 24px rgba(0,195,137,.4)' }) }}>
-        <Ic d={kindIc(x.k)} /><span>{x.label}</span></button>;
+        <Ic d={kindIc(x.k)} /><span>{x.label}</span><UpperTag k={x.k} /></button>;
     })}
   </div>;
 }
@@ -260,7 +265,7 @@ export function ListPane({ e, route, sel, setSel, adding, setAdding, at: ins, ca
         if (r.k !== 'end' && ev.altKey && (ev.key === 'ArrowUp' || ev.key === 'ArrowDown')) { ev.preventDefault(); const to = r.i + (ev.key === 'ArrowUp' ? -1 : 1); if (to >= 0 && to < e.body.waypoints.length) { move(e, r.i, to); setSel(to); } } }}
       style={{ height: '62px', gap: '12px', padding: '0 14px', borderRadius: '14px', cursor: 'pointer', ...(on ? { background: 'rgba(0,195,137,.08)', border: '1px solid rgba(0,195,137,.5)' } : { border: '1px solid var(--line)', background: 'rgba(255,255,255,.03)' }) }}>
       <span className="mu2"><Ic d={IC.grip} /></span><span style={{ color }}><Ic d={ic} /></span>
-      <div style={{ flex: '1', minWidth: 0 }}><div style={{ fontSize: '15px', fontWeight: '700' }} className="row">{r.k === 'move' ? '이동' : r.k === 'end' ? endName(fin.mode) : <span data-row-name className="u6-ellip">{jobName(e, w!)}</span>}&nbsp;{r.k === 'task' && badge(r.i + 1, fresh)}</div>
+      <div style={{ flex: '1', minWidth: 0 }}><div style={{ fontSize: '15px', fontWeight: '700' }} className="row">{r.k === 'move' ? '이동' : r.k === 'end' ? endName(fin.mode) : <span data-row-name className="u6-ellip">{jobName(e, w!)}</span>}{r.k === 'task' && <>&nbsp;<UpperTag k={kindOf(w!, e.jobs)} /></>}&nbsp;{r.k === 'task' && badge(r.i + 1, fresh)}</div>
         <div className="lab" style={{ marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.k === 'end' ? (fin.mode === 'RETURN_TO_START' && e.body.waypoints[0] ? place(e.body.waypoints[0], route, 0) : '') : place(w!, route, r.i)}</div></div>
       {fresh ? <span className="lab" data-row-fresh>새로</span> : /* 단계별 분: 서버 Estimate.legs(요청 중) */<span className="num" style={{ fontSize: '14px', fontWeight: '700' }} data-leg-min />}
     </div>;
@@ -300,7 +305,7 @@ export function ListPane({ e, route, sel, setSel, adding, setAdding, at: ins, ca
         <span className="row" style={{ gap: '6px', flexWrap: 'wrap' }} role="group" aria-label="할 일 종류" data-step-job>{KINDS.map((x) => { const m = ofKind(all, x.k), on = curK === x.k;
           return <button key={x.k} type="button" className="btns" aria-pressed={on} disabled={e.ro || !m} title={m ? undefined : '이 종류의 임무가 아직 없습니다'} data-step-kind={x.k}
             onClick={() => { if (m && !on) set({ mission_id: m.id, mission_version: m.version }); }}
-            style={{ height: '34px', padding: '0 10px', fontSize: '13px', gap: '5px', ...(on ? { borderColor: 'rgba(0,195,137,.8)', background: 'rgba(0,195,137,.14)', color: '#00c389' } : {}) }}><Ic d={kindIc(x.k)} s={14} />{x.label}</button>; })}</span>
+            style={{ height: '34px', padding: '0 10px', fontSize: '13px', gap: '5px', ...(on ? { borderColor: 'rgba(0,195,137,.8)', background: 'rgba(0,195,137,.14)', color: '#00c389' } : {}) }}><Ic d={kindIc(x.k)} s={14} />{x.label}<UpperTag k={x.k} /></button>; })}</span>
         <span className="lab" style={{ fontSize: '13.5px' }}>머무는 시간</span>
         <span className="row" style={{ gap: '6px' }}><input className="u6-select num" style={{ width: '90px' }} type="number" min={0} max={3600} aria-label="머무는 시간(초)" value={w.wait_s ?? ''} disabled={e.ro} data-step-wait
           onChange={(ev) => set({ wait_s: ev.target.value === '' ? null : Math.max(0, Math.min(3600, Math.round(Number(ev.target.value)))) })} /><span className="lab">초</span></span>

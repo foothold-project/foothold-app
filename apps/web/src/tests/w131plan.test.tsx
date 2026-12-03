@@ -124,7 +124,7 @@ describe('W131 임무 만들기 · 목록 · 노드', () => {
     const a = cands();
     expect(a).toEqual(['P-101 펌프 온도', 'C-1 압축기 압력계', 'T-1 탱크 주변 가스']);
     await click($('[data-look="node"]'));
-    expect($$('[data-kind]').map((e) => [e.dataset.kind, (e as HTMLButtonElement).disabled])).toEqual([['MOVE', true], ['WAIT', false], ['GAUGE_READ', true], ['PHOTO', false], ['OPERATOR_CONFIRM', true]]);
+    expect($$('[data-kind]').map((e) => [e.dataset.kind, (e as HTMLButtonElement).disabled])).toEqual([['MOVE', true], ['WAIT', false], ['GAUGE_READ', true], ['PHOTO', false], ['OPERATOR_CONFIRM', true], ['GAS_MEASURE', true]]);
     act(() => root?.unmount()); box.remove(); clearPlans();
     await open('sB');
     await click($('[data-add-step]'));
