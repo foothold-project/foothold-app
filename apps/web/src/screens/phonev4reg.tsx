@@ -18,13 +18,14 @@ function Rail({ at }: { at: number }) {
 
 const BARS = [1, 1, 2, 3, 3];
 /** at = 순서 줄 지금 자리(0 Wi-Fi · 1 QR · 2 확인 · 4 끝). 막대는 시안처럼 1 · 1 · 2 · 3 */
-export function RegFrame({ at, back, label, pair, attrs, children }: { at: number; back: () => void; label: string; pair: string; attrs?: Record<string, string | undefined>; children: ReactNode }) {
+/** two = 승인 모바일 판(sian-1202/wifi-phone index-v4 · 팀장 12/02 14:52 확인 · 12/03 13:30 5 · 7번): 순서 줄 없이 왼쪽 · 오른쪽 두 유리 판(.p5-pane 둘을 children 으로) */
+export function RegFrame({ at, back, label, pair, attrs, children, two }: { at: number; back: () => void; label: string; pair: string; attrs?: Record<string, string | undefined>; children: ReactNode; two?: boolean }) {
   const light = useTheme()[1], n = BARS[at] ?? 1;
   return <section className={`p4 p4-reg${light ? ' L' : ' D'}`} aria-label={label} data-pair={pair} {...attrs}>
     <P4Head back={back} label="닫기" title={<><h1>로봇 등록</h1>
       <span className="p4-rbars" role="img" aria-label={`3 단계 중 ${n} 단계`} data-pair-steps>{[1, 2, 3].map((i) => <i key={i} className={i <= n ? 'on' : undefined} data-on={i <= n || undefined} />)}</span>
       <span className="p4-mu p4-small b">{n} / 3</span></>} />
-    <div className="p4-body p4-regb"><div className="p4-regc">{children}</div><Rail at={at} /></div>
+    {two ? <div className="p5-two" data-p5-two>{children}</div> : <div className="p4-body p4-regb"><div className="p4-regc">{children}</div><Rail at={at} /></div>}
   </section>;
 }
 

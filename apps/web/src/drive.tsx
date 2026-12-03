@@ -167,6 +167,9 @@ export const stopWaiting = (r: Robot, l: Live) => !!stopLine(r, l).wait;
 /** 폰 4 판 장애물 섬 문장(거리 · 방향 자료 없음 · 계약 밖 값을 지어내지 않음) */
 export const OBSTACLE_LINE = '앞에 장애물이 있어 경로가 막혔습니다. 조종해서 돌아가 주세요.';
 export const SERVER_PHONE_DIRECT = '실기 조종·STOP은 현장 폰에서 직접 하세요.';
+/** PC 로봇 탭(robotu4 GOTO_PREV · GOTO_NEXT · gotoSent · PLAY_NONE · UNLOCK_WAIT · RESUME_NEUTRAL)과 같은 글. robotu4 는 폰에서 늦게 불러 여기 같은 글을 둠 */
+export const GOTO_PREV = '이전 지점', GOTO_NEXT = '다음 지점', PLAY_NONE = '멈춘 임무가 없습니다', UNLOCK_WAIT = '로봇 정지 확인 뒤 누를 수 있습니다', RESUME_NEUTRAL = '조종 키 · 손잡이에서 손을 뗀 뒤 재개할 수 있습니다';
+export const gotoSent = (n: number) => `${n} 번 지점으로 보냈습니다`;
 export const PHONE_DIRECT_V4 = '이 로봇은 서버를 거친 조종이 꺼져 있습니다. 리모컨으로 조종하세요.';
 export const stopLatched = (r: Robot, l: Live) => !!stopLine(r, l).latched;
 
@@ -665,6 +668,16 @@ function Screen(c: Ctx) {
   // 내 조종권 · 내 임무 = PC RunCtl 과 같은 조건 · 같은 길(rt.run pause · resume): 실기 막음 · 정지 잠금이면 까닭
   const myRun = mine && missionOn(l.state?.run) ? l.state!.run! : null, rq = l.runReq, runBusy = !!rq && (rq.phase === 'sending' || rq.phase === 'sent');
   const runMain = myRun?.status === 'PAUSED' ? (['resume', '이어 가기'] as const) : (['pause', '일시정지'] as const);
+  // 이전 · 다음 지점(PC robotu4 gotoGo 와 같은 길): 멈춘 임무 · 정지 잠금 풀림 · 손 뗌(0 입력) 뒤 run.control resume + resume_from(0 부터 · 다음은 마지막에서도 = 끝 자리)
+  const gotoGo = (i: number) => {
+    if (!myRun || runBusy) return;
+    if (runGate) return say(runGate);
+    if (myRun.status !== 'PAUSED') return say(PLAY_NONE);
+    if (l.state?.latched !== false) return say(UNLOCK_WAIT);
+    if (!(l.neutral && l.zeroed)) return say(RESUME_NEUTRAL);
+    if (i < 0 || i > myRun.progress.total) return;
+    neutral(); rt.run(r.id, 'resume', { run_id: myRun.run_id }, false, { resume_from: i, ...(i < myRun.progress.total && { ok: () => say(gotoSent(i + 1)) }) });
+  };
   const runGate = !myRun ? '' : !r.sim ? '실기는 아직 화면에서 임무를 이어 갈 수 없습니다 · 멈추려면 STOP.' : l.state?.latched !== false && !quick ? '「다시 시작」 뒤 이어 갈 수 있습니다.' : '';
   // 큰 바탕 규칙(W80 · 시안 u1_1 · u1_2 · u1_12): 내가 조종 중(조종권)이면 카메라(u1_2), 그 밖(조종 전 · 임무 중 · 남이 조종)은 지도(u1_1).
   // 조종 중에 「지도」(시안 u1_2 · u14_2 「지도로」)를 고르면 지도, 작은 칸 · 보기 단추로 다시 카메라. 지도는 임무 판 → 다음 일 판 → 로봇이 선 승인 판 → 라이다 위에서 본 그림 → 「지도 없음」 차례
@@ -686,7 +699,7 @@ function Screen(c: Ctx) {
       <MissionMap m={mapRun ? mis : home} run={mapRun} pose={loc} view={fit && mview === 'follow' ? 'fit' : mview} fallback={mapNone} on3d={setCan3} name={r.name} trail={trail}
         goal={{ robot: r.id, mine, say, lease: () => say(holderOf(r) ? PEEK_TAKE : PEEK_START) }} />
       {/* 3D(시안 u1_12): 판이 공장 현장 좌표이고 WebGL · 모형이 되면 현장 3D(MissionMap 안). 아니면 라이다 3D(로봇 탭과 같은 Lidar3D · 뒤 2 m · 한 손가락 돌기 · 두 손가락 확대 · 「뒤 2 m」 복귀) */}
-      {mview === '3d' && !can3 && <div className="u1-l3" data-u1-lidar3d><LidarMap feed={fs.lidar} empty="" start="3d" bare real={!r.sim} />{lidarOn && <div className="g toast" data-two-finger><svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /></svg>두 손가락으로 돌리기</div>}</div>}   {/* 점이 없으면 점 없는 판(바닥 · 모형)만 · 글 없음(W171) */}
+      {mview === '3d' && !can3 && <div className="u1-l3" data-u1-lidar3d><LidarMap feed={fs.lidar} empty="" start="3d" bare real={!r.sim} />{lidarOn && <div className="g toast" data-two-finger><svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /></svg>한 손가락으로 돌리기</div>}</div>}   {/* 점이 없으면 점 없는 판(바닥 · 모형)만 · 글 없음(W171) */}
     </div>}
     {mapBig && !chip && <div className={light ? 'g u1-vcol' : 'g dk u1-vcol'} role="group" aria-label="지도 시점">
       {([['follow', en ? 'Robot' : '로봇', <path key="p" d="M12 3l7 16-7-4-7 4z" />], ['top', en ? 'Top' : '평면', <><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z" /><path d="M9 3v15M15 6v15" /></>],
@@ -796,7 +809,7 @@ function Screen(c: Ctx) {
           {damped && mine && !restart.live && <p className="ban amb" role="status" data-damped><Ic s={17}><path d="M4 17h16" /><path d="M7 17c0-3 2-5 5-5s5 2 5 5" /><path d="M12 4v5M9.5 6.5L12 9l2.5-2.5" /></Ic>{DAMPED_TEXT}</p>}
           {modeNo && <p className="ban amb" role="status" data-u1-mode-no><Ic s={17}><circle cx="12" cy="12" r="9" /><path d="M5.6 5.6l12.8 12.8" /></Ic>{modeNo}</p>}{/* 조종권 없이 고른 모드 · 조종권 못 받음(mai 17:22 결정 3) */}
           {remote && <p className="ban amb" role="status" data-u1-remote><Ic s={17}>{PAD}</Ic>{REMOTE_BACK}</p>}
-          {blockedRun && routeShut !== blockedRun.run_id && !PHONE_V4.on && <div className="g dk al" role="status" data-u1-route><span className="ico" style={{ background: 'rgba(217,162,31,.16)', color: '#d9a21f' }}><Ic s={17}><circle cx="6" cy="19" r="3" /><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15" /><circle cx="18" cy="5" r="3" /></Ic></span>
+          {blockedRun && routeShut !== blockedRun.run_id && <div className="g dk al" role="status" data-u1-route><span className="ico" style={{ background: 'rgba(217,162,31,.16)', color: '#d9a21f' }}><Ic s={17}><circle cx="6" cy="19" r="3" /><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15" /><circle cx="18" cy="5" r="3" /></Ic></span>
             <div style={{ flex: 1, minWidth: 0 }}><b>{ROUTE_TITLE}</b><p>{routeWhere(blockedRun, mis, routeAt)}</p></div>
             <button type="button" className="bt sbtn" onClick={() => setRouteShut(blockedRun.run_id)}>닫기</button></div>}{/* 시안 u3_1 · 「다시 시도 · 건너뛰기」 는 끝난 실행을 잇는 서버 길이 없어 뺌(W177) */}
           {hotBand && hot && <div className="g dk al" role="status" data-temp-band={hotBand}><span className="ico" style={heatRed(hotBand) ? { background: 'rgba(224,74,47,.12)', color: '#b8361f' } : { background: 'rgba(217,162,31,.14)', color: '#a86a00' }}><Ic s={17}>{THERMO}</Ic></span>
@@ -828,7 +841,10 @@ function Screen(c: Ctx) {
         {combo && mine && ban('amb', COMBO_BLOCK, { 'data-combo-block': true })}
         {exp && mine && ban('u1-info', DEMO_EXP, { 'data-demo-exp': true })}
         {myRun && <p className="ban u1-info dv-run" role="status" data-u1-runctl><span>임무 {RUN_STATUS[myRun.status]} · {myRun.progress.done}/{myRun.progress.total}</span>
-          {runGate ? <span>{runGate}</span> : <button type="button" className="banbt" disabled={runBusy} onClick={() => (quick ? resumeOnce() : rt.run(r.id, runMain[0], { run_id: myRun.run_id }))}>{runMain[1]}</button>}</p>}
+          {runGate ? <span>{runGate}</span> : <button type="button" className="banbt" disabled={runBusy} onClick={() => (quick ? resumeOnce() : rt.run(r.id, runMain[0], { run_id: myRun.run_id }))}>{runMain[1]}</button>}
+          {/* PC 임무 중 「이전 지점 · 다음 지점」(robotu4 jflow · gotoGo)과 같은 길 · 같은 판정(팀장 12/03 13:30 4번) */}
+          <button type="button" className="banbt" aria-disabled={runBusy || myRun.step <= 0 || undefined} onClick={() => (myRun.step <= 0 ? undefined : gotoGo(myRun.step - 1))} data-u1-goto="prev">{GOTO_PREV}</button>
+          <button type="button" className="banbt" aria-disabled={runBusy || myRun.step >= myRun.progress.total || undefined} onClick={() => (myRun.step >= myRun.progress.total ? undefined : gotoGo(myRun.step + 1))} data-u1-goto="next">{GOTO_NEXT}</button></p>}
         {myRun && rq?.phase === 'rejected' && ban('amb', runSay(rq.code ?? '', r.name), { 'data-u1-run-why': true })}
         {r.mission && !myRun && <p className="ban u1-info dv-run"><span>시나리오: {r.mission}</span><span data-run-stop>멈추려면 STOP</span></p>}
       </>}

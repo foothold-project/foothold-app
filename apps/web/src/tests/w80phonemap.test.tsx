@@ -178,10 +178,10 @@ describe('W80 · GATE 5553bd8e: 「3D」 = 라이다 3D(뒤 2 m · 한 손가락
     const l3 = $('[data-u1-lidar3d] [data-lidar3d]')!;
     expect(l3).not.toBeNull();
     expect(gl.renders).toBeGreaterThan(0);
-    // W88 시안 u1_12: 현장 3D(u1site3d)와 같은 「두 손가락으로 돌리기」 알약(g toast) · 자리 왼 324 아래 22 · 「뒤 2 m」 은 그 오른쪽
+    // W88 시안 u1_12: 현장 3D(u1site3d)와 같은 「한 손가락으로 돌리기」 알약(g toast) · 자리 왼 324 아래 22 · 「뒤 2 m」 은 그 오른쪽
     const pill = $('[data-u1-lidar3d] [data-two-finger]')!;
     expect(pill.className).toBe('g toast');
-    expect(pill.textContent).toBe('두 손가락으로 돌리기');
+    expect(pill.textContent).toBe('한 손가락으로 돌리기');
     expect(u1AppCss).toContain('.u1d .u1-l3 .toast{left:324px;bottom:22px;color:var(--ink);pointer-events:none;z-index:1}');
     const cam0 = l3.dataset.l3Cam;
     const cv = $('[data-u1-lidar3d] canvas')!;
