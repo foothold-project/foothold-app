@@ -20,15 +20,14 @@
   층에서 보기 모형 바닥 (maps.model_floor_z · X-Model-Floor-Z) 으로만 쓰인다. 배관 층은 같은 까닭으로 카메라가 땅 높이에서
   배관대를 올려다봤다. back 은 값이 이 도구의 값일 때만 비운다.
 
-(3) world: 30 일 예행 물리 월드 자산 $FH_SIM_MAPS_DIR/ui1-patrol-overseas-pipes/map.json 의 floor_z 0.0 → 7.0. 맞춘 L-A · L-C 는
-  쉼판 (7 m) 에서 시작하므로 로봇이 덱 위에 생겨야 한다 (0.0 이면 쉼판 밑 땅 높이에 생겨 시작 24 초에 넘어짐). floor_z 칸만 바꾼다.
+(3) 물리 월드 (map.json floor_z) 는 바꾸지 않는다 (Codex pipefish 반려: 7.0 이면 같은 지도 L-B 의 땅 출발이 7.4 m 에서 떨어짐).
+  30 일 예행의 쉼판 출발 높이는 s30_field_history.START_DECK 가 L-A · L-C 출발에만 준다.
 
-  FH_DATABASE_URL=<소유자> python -m apps.server.tools.overseas_1203 --org <id> scenarios|floor|world [apply|back|show]
+  FH_DATABASE_URL=<소유자> python -m apps.server.tools.overseas_1203 --org <id> scenarios|floor [apply|back|show]
 """
 import argparse
 import json
 import os
-from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy import create_engine, delete, func, select
@@ -204,38 +203,12 @@ def floor_z(factory, org_id, admin_id, *, back=False, floors=FLOORS):
     return out
 
 
-WORLD = 'ui1-patrol-overseas-pipes'
-WORLD_Z = (0.0, 7.0)
-
-
-def world_z(maps_dir, *, back=False):
-    """물리 월드 map.json 의 floor_z 칸만 바꾼다 (다른 칸 · 그림 그대로). 이미 그 값이면 None."""
-    path = Path(maps_dir) / WORLD / 'map.json'
-    data = json.loads(path.read_text())
-    have, want = WORLD_Z[::-1] if back else WORLD_Z
-    if data.get('floor_z') == want:
-        return None
-    if data.get('floor_z') != have:
-        raise Stop(f'{path}: floor_z 가 예상 ({have}) 과 다릅니다 ({data.get("floor_z")}); 멈춤')
-    data['floor_z'] = want
-    tmp = path.with_suffix('.json.tmp')
-    tmp.write_text(json.dumps(data))
-    os.replace(tmp, path)
-    return want
-
-
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--org', type=UUID, required=True)
-    p.add_argument('what', choices=('scenarios', 'floor', 'world'))
+    p.add_argument('what', choices=('scenarios', 'floor'))
     p.add_argument('mode', nargs='?', choices=('apply', 'back', 'show'), default='show')
     a = p.parse_args(argv)
-    if a.what == 'world':
-        maps_dir = os.environ['FH_SIM_MAPS_DIR']
-        result = (json.loads((Path(maps_dir) / WORLD / 'map.json').read_text()).get('floor_z') if a.mode == 'show'
-                  else world_z(maps_dir, back=a.mode == 'back'))
-        print(json.dumps({a.what: result}, ensure_ascii=False))
-        return
     engine = create_engine(os.environ['FH_DATABASE_URL'])
     factory = sessionmaker(engine, expire_on_commit=False)
     try:

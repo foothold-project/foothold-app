@@ -48,14 +48,15 @@ def test_l_a_keeps_only_the_approved_stretch():
                                                         (323.75, 'battery')]
 
 
-def test_world_floor_only_that_field(tmp_path):
-    folder = tmp_path / P.WORLD
-    folder.mkdir()
-    (folder / 'map.json').write_text('{"origin": [1, 2, 0.0], "floor_z": 0.0, "px": "AA=="}')
-    assert P.world_z(tmp_path) == 7.0
-    assert P.world_z(tmp_path) is None
-    assert (folder / 'map.json').read_text() == '{"origin": [1, 2, 0.0], "floor_z": 7.0, "px": "AA=="}'
-    assert P.world_z(tmp_path, back=True) == 0.0
-    (folder / 'map.json').write_text('{"floor_z": 3.0}')
-    with pytest.raises(P.Stop):
-        P.world_z(tmp_path)
+
+def test_deck_start_only_for_aligned_pipe_scenarios():
+    """Codex pipefish 반려: 7 m 출발은 맞춘 L-A · L-C 의 쉼판 출발에만. L-B (땅 301.5) · 맞추기 전 판 · 다른 지도는 월드 바닥."""
+    from apps.server.tools.s30_field_history import start_floor
+
+    def spec(name, x):
+        return dict(scenario=dict(name=name), spawn=(x, -62.82, 0.))
+    assert start_floor(spec('L-A 배관대', 323.75), 0.) == 7.
+    assert start_floor(spec('L-C 야간', 323.76), 0.) == 7.
+    assert start_floor(spec('L-B 계기', 301.5), 0.) == 0.
+    assert start_floor(spec('L-A 배관대', 301.5), 0.) == 0.   # v1 (계단 아래 출발)
+    assert start_floor(spec('R-A 지붕', 323.75), 0.) == 0.

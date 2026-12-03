@@ -84,6 +84,20 @@ SWAP_MIN, COOL_MIN = 30, 60
 NS = uuid5(H.NS, 's30-field')
 
 
+# Start height of the rehearsal's aligned pipe-layer scenarios (mai 12/03 15:43 · Codex pipefish 반려): L-A · L-C start on
+# the st-01a top landing, the 7 m deck (SCENARIO-MISSIONS-1202.md 배관층 접근 구간 점검). Only these starts get it: the
+# world's map.json floor_z stays 0.0, so L-B (ground start at 301.5) and the live sim keep spawning on the ground.
+START_DECK = {'L-A ': ((323.75, -62.82), 7.0), 'L-C ': ((323.75, -62.82), 7.0)}
+
+
+def start_floor(spec, world_floor):
+    """Spawn floor z of a first (not handed-over) run: the deck for an aligned L-A · L-C start, else the world floor."""
+    for prefix, (xy, z) in START_DECK.items():
+        if spec['scenario']['name'].startswith(prefix) and math.dist(spec['spawn'][:2], xy) < .05:
+            return z
+    return world_floor
+
+
 def scenario_for(db, org_id, key, crew):
     prefix = SCENARIOS[key][crew != 'DAY']
     rows = db.scalars(select(Scenario).where(Scenario.org_id == org_id, Scenario.archived_at.is_(None),
@@ -974,7 +988,7 @@ def main(argv=None):
         rasters = {k: world_grid(worlds[k]) for k in maps}
         grids = {k: grid for k, (grid, _) in rasters.items()}
         for spec in specs:
-            spec['floor_z'] = rasters[spec['map']][1]
+            spec['floor_z'] = start_floor(spec, rasters[spec['map']][1])
         began = time.monotonic()
         key = cache_key(frame, args.org, ids, specs, thresholds, worlds.values())
         first = cached(args.out / 'episodes.json', key, lambda: [trimmed(e) for e in
