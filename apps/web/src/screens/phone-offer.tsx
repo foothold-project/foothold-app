@@ -258,7 +258,7 @@ export function PhonePairOffer({ close, claim, ready, cancel }: {
     if (!status.pairing_id || !status.robot_serial) throw new Error();
     notify.current({ pairing_id: status.pairing_id, robot_serial: status.robot_serial, expires_at: status.expires_at });
   }} />;
-  if (!wired && PHONE_V4.on) return <RegFrame at={['waiting', 'switching', 'joined'].includes(wifiPhase) ? 1 : 0} back={close} label="로봇 연결" pair="wifi">
+  if (!wired && PHONE_V4.on) return <RegFrame at={['waiting', 'switching', 'joined'].includes(wifiPhase) ? 1 : 0} back={close} label="로봇 연결" pair="wifi" two>
     <div className="p4-rwifi">{wifi}</div></RegFrame>;
   if (!wired) return <section className={`proto pv u2 u2-offer${light ? ' light' : ''}`} aria-label="로봇 연결" data-pair="wifi">
     <div className="bgcam" />

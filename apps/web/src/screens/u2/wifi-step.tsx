@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { create } from 'qrcode';
 import { api, type ApiFail, type PairingOffered, type PairingOfferStatus, type PairingWifiReason } from '../../api';
 import './wifi.css';
+import { ConnectArt } from '../phone-offer';
 
 export const FAIL: Record<PairingWifiReason, string> = {
   NETWORK_NOT_FOUND: '망을 찾지 못했습니다. 로봇을 공유기 가까이 옮겨 다시 시도하세요.',
@@ -255,6 +256,8 @@ export function WifiStep({ cancel, robotId, phone, skip, finish, linked, onPhase
           {'ssid' in view && (phone && art ? <div className="wifi-phone-guide">
             <img src={ROBOT_ART} alt="" />
             <div><strong translate="no">{view.ssid}</strong><p>QR이 카메라를 향하도록 폰을 들어 주세요.</p></div>
+            <div className="p5-field" data-p5-ssid><span translate="no">{view.ssid}</span></div>
+            <div className="p5-cam" data-p5-code-art><ConnectArt /></div>
           </div> : <dl className="wifi-network"><dt>망 이름</dt><dd translate="no">{view.ssid}</dd></dl>)}
           <p className="wifi-notice" role="status">{remaining > 0 && view.phase !== 'joined' && <i className="wifi-spin" aria-hidden="true" />}{view.phase === 'joined' ? '현장 Wi-Fi에 연결했습니다.'
             : view.phase === 'switching' ? '로봇과 서버가 다시 연결되기를 기다리는 중'

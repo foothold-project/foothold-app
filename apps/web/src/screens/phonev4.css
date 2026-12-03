@@ -394,3 +394,70 @@
 .p4-rcode{width:236px;height:98px;border-radius:14px;overflow:hidden;position:relative;background:#161b21;border:1px solid rgba(255,255,255,.14);flex:none}
 .p4.L .p4-rcode{border-color:rgba(20,30,50,.12)}
 .p4-rcode svg{position:absolute;inset:0;width:236px;height:98px}
+/* ── 5 판 등록 두 판(팀장 12/03 13:30 5 · 7 · 8번 · 승인 모바일 판 sian-1202/wifi-phone index-v4 show · check · done 값) ── */
+.p4>.p5-two{position:absolute;top:66px;left:12px;right:12px;bottom:12px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.p5-pane{position:relative;border-radius:22px;padding:16px 18px;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;
+  background:linear-gradient(180deg,rgba(30,35,44,.70),rgba(18,21,27,.62));border:1px solid rgba(255,255,255,.13);box-shadow:0 10px 28px rgba(0,0,0,.35);backdrop-filter:blur(22px) saturate(1.6)}
+.p4.L .p5-pane{background:linear-gradient(180deg,rgba(255,255,255,.80),rgba(255,255,255,.66));border-color:rgba(255,255,255,.9);box-shadow:0 8px 24px rgba(20,30,50,.12)}
+/* 왼쪽 QR 판 = 두 테마 모두 흰 유리(시안 g side left) · 가운데 QR 크게 */
+.p5-qrpane{align-items:center;justify-content:center;gap:14px;text-align:center;color:#16191f;background:linear-gradient(180deg,rgba(255,255,255,.72),rgba(255,255,255,.48))!important;border-color:rgba(255,255,255,.85)!important}
+.p5-qr{width:min(236px,calc(100% - 24px));aspect-ratio:1;background:#fff;border-radius:14px;padding:8px;box-sizing:border-box;flex:none}
+.p5-qr svg{display:block;width:100%;height:100%}
+.p5-qrt{margin:0;font-size:12.5px;font-weight:700;color:#5d6573}
+.p5-qrpane .u2-say{margin:0;font-size:14px;font-weight:700}
+.p5-qrpane .u2-again{height:40px;padding:0 16px;border-radius:12px;border:1px solid rgba(20,30,50,.14);background:#fff;color:#16191f;font-weight:800}
+.p5-panehead{font-size:11.5px;font-weight:700;color:var(--mu);margin-bottom:8px}
+.p5-stp{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:800}
+.p5-stp i{width:20px;height:20px;border-radius:50%;background:var(--pr);color:#fff;font-style:normal;font-size:11.5px;display:grid;place-items:center;flex:none}
+.p5-stp2{margin-top:14px}
+.p5-field{height:40px;border-radius:11px;display:flex;align-items:center;gap:8px;padding:0 12px;margin-top:6px;font-size:13.5px;font-weight:800;background:var(--field);border:1px solid var(--line);flex:none}
+.p5-field .ic{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;color:var(--mu)}
+.p5-cam{display:grid;grid-template-columns:236px minmax(0,1fr);align-items:center;height:98px;margin-top:8px;border-radius:14px;border:1px solid rgba(255,255,255,.14);background:#161b21;overflow:hidden;flex:none;color:#fff}
+.p5-cam svg.s{width:236px;height:98px;display:block}
+.p5-cam.idle svg.s{opacity:.64}
+.p5-camt{display:flex;align-items:center;gap:9px;padding:0 12px;min-width:0;font-size:13px;font-weight:800;line-height:1.35;word-break:keep-all}
+.p5-camt small{display:block;margin-top:2px;color:#c3ccd3;font-size:10.5px;font-weight:600}
+.p5-code{margin-top:auto;padding-top:8px;display:flex;justify-content:center}
+.p5-code .u2-code-entry{display:flex;flex-direction:column;align-items:center}
+.p4-reg .p5-code .u2-code-entry .lab{font-size:11px;font-weight:600;margin-bottom:4px;text-align:center}
+.p5-pane .qf{flex:1}
+/* 등록 3(시안 check): 왼 판 = 읽음 줄 · 그림 104 + 제목 · kv · 아래 점검 셋 / 오른 판 = 이름 · 연결하기(판 아래 52) */
+.p5-rcheck{gap:12px}
+.p5-rtop{display:flex;gap:16px;align-items:flex-start}
+.p5-rpic{width:104px;height:104px;border-radius:18px;flex:none;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 70%,#243040 0%,#151a21 75%);border:1px solid rgba(255,255,255,.10)}
+.p4.L .p5-rpic{background:radial-gradient(ellipse at 50% 70%,#2a3440 0%,#1a2028 75%)}
+.p5-rpic img{width:96px;height:80px;object-fit:contain}
+.p5-rinfo{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.p5-rinfo .p4-kv{margin-top:8px}
+.p5-rcheck .chk{display:flex;flex-direction:column;gap:2px;padding-top:8px;border-top:1px solid var(--line)}
+.p5-rcheck .chk div{display:flex;align-items:center;gap:10px;height:30px;padding:0 4px;font-size:12.5px;font-weight:700}
+.p5-rcheck .chk .ic{fill:none;stroke:currentColor;stroke-width:1.9;color:var(--prt)}
+.p5-rcheck .chk small{margin-left:auto;font-size:11px;font-weight:600;color:var(--mu)}
+.p5-rnamep{gap:6px}
+.p5-rnamep .p4-field{margin-top:10px;height:44px;font-size:15px;font-weight:800}
+.p5-rgo{height:52px;width:100%;margin-top:auto;flex:none;font-size:15px}
+/* 등록 끝(시안 done): 단추 둘을 판 너비로 세로(스캔 44 · 내 로봇 보기 52) · 글 넘침 없음 */
+.p5-rdone{gap:12px;padding:20px 22px}
+.p5-rdb{margin-top:auto;display:flex;flex-direction:column;gap:10px}
+.p5-rscan{height:44px;width:100%;justify-content:center;white-space:nowrap}
+.p5-rkv{padding:8px 18px;gap:0}
+.p5-rkv>div{display:flex;align-items:center;gap:10px;flex:1;min-height:36px;font-size:12.5px;font-weight:700}
+.p5-rkv>div+div{border-top:1px solid var(--line)}
+.p5-rkv .ic{fill:none;stroke:currentColor;stroke-width:1.9;color:var(--mu);flex:none}
+.p5-rkv span{width:56px;color:var(--mu);font-weight:600;font-size:11.5px;flex:none}
+.p5-rkv em{font-style:normal;margin-left:auto;color:var(--mu);font-weight:600;font-size:11.5px}
+/* 등록 1 · Wi-Fi QR(WifiStep 폰): 두 판 안에서 QR 카드 = 왼 흰 유리 판 · 입력 = 오른 판(시안 show · password) */
+.p5-two>.p4-rwifi{display:contents}
+.p5-two .p4-rwifi .addf-card{position:relative;border-radius:22px;padding:16px 18px;min-width:0;min-height:0;overflow:auto;background:linear-gradient(180deg,rgba(30,35,44,.70),rgba(18,21,27,.62));border:1px solid rgba(255,255,255,.13);box-shadow:0 10px 28px rgba(0,0,0,.35);backdrop-filter:blur(22px) saturate(1.6)}
+.p4.L .p5-two .p4-rwifi .addf-card{background:linear-gradient(180deg,rgba(255,255,255,.80),rgba(255,255,255,.66));border-color:rgba(255,255,255,.9);box-shadow:0 8px 24px rgba(20,30,50,.12)}
+.p5-two .p4-rwifi .wifi-qr{width:auto;color:#16191f;background:linear-gradient(180deg,rgba(255,255,255,.72),rgba(255,255,255,.48))!important;border-color:rgba(255,255,255,.85)!important}
+.p5-two .p4-rwifi .wifi-qr .addf-qr-code{width:min(236px,100cqw,calc(100cqh - 56px));padding:8px;border:0;border-radius:14px}
+.p5-two .p4-rwifi .wifi-qr p,.p5-two .p4-rwifi .wifi-qr [data-u2-left]{color:#5d6573}
+.p5-two .p4-rwifi .wifi-qr h3{color:#16191f}
+.p5-two .p4-rwifi .wifi-qr .wifi-placeholder{background:rgba(14,127,99,.10);color:#0e7f63}
+.p5-two .wifi-phone-guide>img,.p5-two .wifi-phone-guide>div:not([class]){display:none}
+.p5-two .wifi-phone-guide{display:flex;flex-direction:column;gap:0}
+.p5-two .wifi-phone-guide .p5-cam{grid-template-columns:236px}
+.wifi-phone-guide .p5-field,.wifi-phone-guide .p5-cam{display:none}
+.p5-two .wifi-phone-guide .p5-field,.p5-two .wifi-phone-guide .p5-cam{display:flex}
+.p5-two .wifi-phone-guide .p5-cam{display:grid}
