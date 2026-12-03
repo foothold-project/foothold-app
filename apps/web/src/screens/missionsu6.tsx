@@ -874,8 +874,8 @@ function Setup({ robots, maps, cancel, p, initialRobot, close, make }: { robots:
       style={{ position: 'relative', borderRadius: '18px', overflow: 'hidden', ...(on ? { border: '1.5px solid rgba(0,195,137,.7)', boxShadow: '0 0 0 4px rgba(0,195,137,.12)' } : { border: '1px solid var(--line)' }), background: 'rgba(255,255,255,.03)' }}>
       <div style={{ height: big ? '370px' : '150px', position: 'relative', overflow: 'hidden' }}>
         {/* 지도 카드 = 위에서 내려다본 3D(Map3D still top · 공장은 관제 질감판 factory_kr, 팀장 12/02 「3D Top 뷰 컬러」). 모형이 없거나 못 그리면 썸네일 */}
-        {modelOf(v) && !no3.includes(v!.id) ? <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' }} data-setup-3d><Map3D key={v!.id} v={v!} still top bright robots={[]} factory={factoryOf(x)} missing={() => setNo3((o) => [...o, v!.id])} /></div>
-          : <Thumb id={x.floor.approved_version_id} v={v ?? undefined} className="u6-mapimg" overview={big} />}
+        <SetupTop id={v?.id} big={big}>{modelOf(v) && !no3.includes(v!.id) ? <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' }} data-setup-3d><Map3D key={v!.id} v={v!} still top bright robots={[]} factory={factoryOf(x)} missing={() => setNo3((o) => [...o, v!.id])} /></div>
+          : <Thumb id={x.floor.approved_version_id} v={v ?? undefined} className="u6-mapimg" overview={big} />}</SetupTop>
       </div>
       {on && <span style={{ position: 'absolute', right: '14px', top: '14px', color: '#00c389', width: '34px', height: '34px', borderRadius: '50%', background: 'rgba(12,15,20,.6)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IC.check} s={22} /></span>}
       <div style={{ padding: '14px 16px', textAlign: 'left' }}>
@@ -961,4 +961,11 @@ export function RobotPill({ robot, route, label, bad }: { robot: Robot; route: R
     <rect x={a - w / 2} y={b - r * 4.2} width={w} height={h} rx={h * 0.3} style={{ fill: 'rgba(255,255,255,.85)', stroke: 'rgba(255,255,255,.95)' }} />
     <circle cx={a - w / 2 + r * 1.1} cy={b - r * 4.2 + h / 2} r={r * 0.32} style={{ fill: tone }} />
     <text x={a - w / 2 + r * 1.8} y={b - r * 4.2 + h / 2 + fs * 0.36} fontSize={fs} fontWeight={700} style={{ fill: bad ? tone : '#1f2421' }}>{rest == null ? label : <>{robot.name}<tspan>{rest}</tspan></>}</text></g>;
+}
+
+/** 새 임무 지도 카드 바탕 = /map-renders 컬러 탑뷰(팀장 12/02 14:30 「3D Top 뷰로 찍힌 컬러 지도」 · 12/03 12:07). 렌더 없는 판만 지금 그림(children) */
+function SetupTop({ id, big, children }: { id?: string; big: boolean; children: ReactNode }) {
+  const top = useRender(id, 'top'), [bad, setBad] = useState(false);
+  if (top === null) return null;
+  return top && !bad ? <img className="u6-mapimg" src={big ? top.replace('.top.mini.', '.top.') : top} alt="" data-render="top" style={{ objectFit: 'cover' }} onError={() => setBad(true)} /> : <>{children}</>;
 }

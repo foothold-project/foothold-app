@@ -30,7 +30,7 @@ export function useDraftRoute(body: ScenarioWrite | null, id: string, floor: str
   return { x, route, checking: raw !== key };
 }
 
-export const WAYPOINTS_REQUIRED = '지도를 눌러 지점을 하나 이상 찍으세요.';
+export const WAYPOINTS_REQUIRED = '지도에서 우클릭해 지점을 하나 이상 찍으세요.';
 
 /** 저장을 막는 까닭(지점 없음 · 미리 확인 전 · 못 감 · 확인 실패 · 접근 금지 구역) */
 export function blockOf(body: ScenarioWrite | null, route: Route, checking: boolean) {
@@ -88,7 +88,8 @@ export function candsOf(scens: Scenario[] | null | undefined, floor: string, job
     if (s.archived_at || !s.floor_ids.includes(floor)) continue;
     for (const w of s.waypoints) {
       const m = jobs[w.mission_id];
-      if (w.floor_id !== floor || !m || !canPickMission(m)) continue;
+      // 이름 있는 자리의 할 일만(지나가는 꺾는 점 · 이름 없는 지점 수천 개는 후보가 아님 · 팀장 12/03 12:07 「엄청 긴 목록」)
+      if (w.floor_id !== floor || !m || !canPickMission(m) || missionKind(m) === 'MOVE' || !plainName(w.name)) continue;
       const key = `${m.id}@${w.x.toFixed(1)},${w.y.toFixed(1)}`;
       if (!out.has(key)) out.set(key, { key, m, x: w.x, y: w.y, name: w.name ?? null, at: place(w, route) });
     }
@@ -241,7 +242,7 @@ export function ListPane({ e, route, sel, setSel, adding, setAdding, at: ins, ca
       <Ic d={IC.plus} />{adding ? '할 일 고르기 그만' : '할 일 추가'}</button>
     {(adding || needsPoint) && <div style={{ marginTop: '14px', overflow: 'auto', maxHeight: 'calc(100% - 330px)' }} data-add-cands>
       {/* 빈 칸에 경고 글 대신 할 일 단추(팀장 12/02 · 12/03 12:07) */}
-      <div className="lab" style={{ marginBottom: '8px' }} id="plan-waypoints-required" data-waypoints-required={needsPoint || undefined}>{ins != null ? `${ins}번 뒤에 넣을 할 일을 고르고 지도에서 우클릭하세요` : '할 일을 고르고 지도에서 우클릭한 자리에 넣습니다'}</div>
+      <div className="lab" style={{ marginBottom: '8px' }} id="plan-waypoints-required" data-waypoints-required={needsPoint || undefined}>{ins != null ? `${ins}번 뒤에 넣을 할 일을 고르고 지도에서 우클릭하세요` : needsPoint ? WAYPOINTS_REQUIRED : '할 일을 고르고 지도에서 우클릭한 자리에 넣습니다'}</div>
       <KindPick jobs={e.jobs} on={pending ? missionKind(pending) : null} ro={e.ro} pick={(_, m) => { setPending(m); if (!adding) setAdding(true); }} />
       {cands.length > 0 && <>
         <div className="row" style={{ justifyContent: 'space-between', margin: '14px 0 8px' }}><span className="lab">이 지도 점검 자리 {cands.length}</span></div>
@@ -273,7 +274,7 @@ export function ListPane({ e, route, sel, setSel, adding, setAdding, at: ins, ca
       <div className="mseg" role="group" aria-label="끝나면" style={{ marginTop: '12px' }}>{(['STAY', 'RETURN_TO_START'] as const).map((k) =>
         <button key={k} type="button" className={fin.mode === k ? 'on' : ''} aria-pressed={fin.mode === k} disabled={e.ro} data-finish={k} onClick={() => e.put({ ...e.body, finish: { mode: k, target: null } })}>{FINISH[k]}</button>)}</div>
       {fin.mode === 'GO_TO' && <Why>지정 지점으로 이동은 지도 탭 편집 칸에서 고칩니다.</Why>}</div>}
-    {!adding && !needsPoint && <div className="row lab" style={{ position: 'absolute', left: '22px', right: '22px', bottom: '22px', gap: '8px', fontSize: '13px', lineHeight: '1.5' }}><Ic d={IC.node} />목록 · 노드 · 지도는 같은 임무를 다르게 보여 줍니다. 한 곳에서 고치면 모두 바뀝니다.</div>}
+    {!adding && !needsPoint && !w && sel !== 'end' && <div className="row lab" style={{ position: 'absolute', left: '22px', right: '22px', bottom: '22px', gap: '8px', fontSize: '13px', lineHeight: '1.5' }}><Ic d={IC.node} />목록 · 노드 · 지도는 같은 임무를 다르게 보여 줍니다. 한 곳에서 고치면 모두 바뀝니다.</div>}
   </div>;
 }
 

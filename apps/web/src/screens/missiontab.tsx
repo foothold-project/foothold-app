@@ -184,11 +184,12 @@ export function useRoute(x: Scenario | undefined, places: Place[], cancel?: Abor
   }, [v?.id, hasNoGo]);
   const cells = v && zg?.id === v.id && zg.no ? { w: v.width, h: v.height, no: zg.no } : null;
   // 미리 확인(저장 없이 POST /scenarios/preview · 편집 칸 «✓ 모두 갈 수 있음» 과 같은 판정)
+  // 이름 없는 새 임무도 경로는 잰다(missions.tsx 편집 칸과 같게 이름 자리에 '-'). 이름은 저장 때만 묻는다
   const [pv, setPv] = useState<{ id: string; r: ScenarioPreview | null; err: string } | null>(null);
   useEffect(() => {
     if (!x || !x.waypoints.length) return;
     let live = true;
-    api.preview(bodyOf(x) as ScenarioWrite, cancel).then((r) => { if (live) setPv({ id: pk, r, err: '' }); },
+    api.preview(previewBody(bodyOf(x) as ScenarioWrite), cancel).then((r) => { if (live) setPv({ id: pk, r, err: '' }); },
       (e: ApiFail) => { if (live && e.code !== 'CANCELED') setPv({ id: pk, r: null, err: e.message }); });
     return () => { live = false; };
   }, [pk]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -521,3 +522,6 @@ function Day({ robots, p, names }: { robots: Robot[]; p: Plan; names: (id: strin
     {p.dayErr && <div className="fh-row"><p className="fh-msg" role="alert">오늘 일정을 받지 못했습니다. {p.dayErr}</p><button type="button" className="btn" onClick={p.again}>다시 시도</button></div>}
   </section>;
 }
+
+/** 미리 확인 본문: 이름이 비면 '-' (서버는 이름 필수 · 경로 판정과 무관) */
+export const previewBody = (b: ScenarioWrite): ScenarioWrite => (b.name.trim() ? b : { ...b, name: '-' });

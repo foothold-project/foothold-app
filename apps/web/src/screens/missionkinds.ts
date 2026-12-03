@@ -39,16 +39,14 @@ export function plainName(s?: string | null): string {
     .filter((p) => p && !((SLUG.test(p) || WORD.test(p)) && /[a-z]/.test(p)) && !HEX.test(p)).join(' · ');
 }
 const DEV: Record<string, string> = { rgb: '카메라', depth: '깊이 카메라', lidar: '라이다', battery: '배터리', gas: '가스', temperature: '온도' };
-/** 할 일 이름(사용자 말). 이름이 사람 말이면 그대로(「K-05 밸브 3 사진」), 기계 이름이면 종류(「사진」 · 「배터리 기록」). 단계 없는 지나가기 = 「이동」(시안 u6_3) */
+/** 할 일 이름(사용자 말). 사람이 쓴 이름이면 그대로(「K-05 밸브 3 사진」 · 「게이지 읽기」), 기계 조각(v3 · slug · hex · 소문자 영문 낱말)은 뺌 · 「MCC-1」 같은 대문자 표지는 둠, 남는 게 없으면 종류(「사진」 · 「배터리 기록」). 단계 없는 지점 = 「지나가기」(시안 u6_3) */
 export function jobTitle(m?: Mission | null): string {
   if (!m) return '할 일';
   const k = missionKind(m);
   if (k === 'MOVE') return '지나가기';
-  const q = m.steps[0]?.params ?? {}, d = String(q.device ?? q.camera ?? q.sensor ?? ''), dev = DEV[d] ? `${DEV[d]} 기록` : null;
-  if (k === 'SENSOR_LOG' && dev) return dev;
-  const p = plainName(m.name), bare = p.replace(/\b[A-Za-z]{3,}\b/g, '').replace(/\s+/g, ' ').trim();
-  const ok = (t: string) => !!t && t !== '경유' && !t.endsWith(' 경유');
-  if (ok(p) && p === bare) return p;
-  if (k !== 'UNKNOWN') return kindLabel(k);
-  return ok(bare) ? bare : '할 일';
+  const q = m.steps[0]?.params ?? {}, d = String(q.device ?? q.camera ?? q.sensor ?? '');
+  const bare = plainName(m.name).replace(/(^|\s)[A-Za-z]*[a-z][A-Za-z]*(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/[가-힣]/.test(bare) && bare !== '경유' && !bare.endsWith(' 경유')) return bare;
+  if (k === 'SENSOR_LOG' && DEV[d]) return `${DEV[d]} 기록`;
+  return k !== 'UNKNOWN' ? kindLabel(k) : '할 일';
 }

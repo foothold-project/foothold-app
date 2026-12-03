@@ -89,7 +89,7 @@ function Body({ id, floor, user, robots, cancel, places, p: p0, jobs, at, scens,
     {!body ? <div className="pane" style={{ left: '24px', top: '156px', width: '1500px', bottom: '24px', padding: '22px' }}>
       {e.err ? <p className="lab u6-why" role="alert">{e.err.text} <button type="button" className="btns" onClick={() => { e.setErr(null); e.load(e.err!.adopt); }}>다시 받기</button></p> : <Why>불러오는 중…</Why>}</div>
       : look === 'list' ? <>
-        <ListPane e={ed!} route={route} sel={sel} setSel={setSel} adding={adding} setAdding={(b, k) => { setAdding(b, k); setPending(null); }} at={ins} cands={cands} putCand={putCand} pending={pending} setPending={setPending} />
+        <ListPane e={ed!} route={route} sel={sel} setSel={setSel} adding={adding} setAdding={setAdding} at={ins} cands={cands} putCand={putCand} pending={pending} setPending={setPending} />
         <div className="map u6-plan-pane" style={{ left: '548px', top: '156px', width: '976px', height: '900px', maxHeight: 'calc(100% - 180px)' }} aria-label="편집 지도">{map(true)}
           {pending && <div className="g dk pill" style={{ left: '16px', bottom: '16px' }} data-add-hint><Ic d={IC.pin} />{ins != null ? `우클릭한 자리에 ${ins}번 뒤로 「${pending.name ? plainName(pending.name) || '할 일' : '할 일'}」 을 넣습니다` : '우클릭한 자리에 고른 할 일을 넣습니다'}</div>}</div></>
       : look === 'node' ? <NodePane e={ed!} x={x} route={route} p={p} sel={typeof sel === 'number' ? sel : null} setSel={setSel}
