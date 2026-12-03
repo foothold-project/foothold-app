@@ -165,7 +165,7 @@ function Row({ r, label, via, now, own }: { r: Robot; label: string; via: string
     <span style={{ position: 'relative', flex: '1', height: '20px', borderRadius: '6px', background: 'rgba(255,255,255,.04)' }}>
       <i style={{ position: 'absolute', left: 0, width: '100%', top: 0, bottom: 0, borderRadius: '6px', border: '1.5px dashed #4c9bff', background: 'rgba(159,182,255,.12)' }} />
       <i style={{ position: 'absolute', left: 0, width: `${f * 100}%`, top: 0, bottom: 0, borderRadius: '6px', background: 'rgba(159,182,255,.35)' }} /></span>
-    <span className="lab" style={{ width: '300px' }} data-progress-text>{other ? `다른 실행 중 · 이 모의 실행 아님` : run ? `${RUN_STATUS[run.status]} · ${run.progress.done}/${run.progress.total} · 본 지 ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}${run.wait_reason === 'LINK_LOST' ? ' · 연결 끊김으로 멈춤' : ''}` : own ? '시작 전' : '이 시간 실행 없음'}${via ? ` · 시뮬 ${via} 가 걸음` : ''}</span></div>;
+    <span className="lab" style={{ width: '300px' }} data-progress-text>{(other ? `다른 실행 중 · 이 모의 실행 아님` : run ? `${RUN_STATUS[run.status]} · ${run.progress.done}/${run.progress.total} · 본 지 ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}${run.wait_reason === 'LINK_LOST' ? ' · 연결 끊김으로 멈춤' : ''}` : own ? '시작 전' : '이 시간 실행 없음') + (via ? ` · 시뮬 ${via} 가 걸음` : '')}</span></div>;
 }
 
 type Got<T> = { ok: T } | { why: string } | null;
