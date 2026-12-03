@@ -313,7 +313,12 @@ def reopen_deferred(factory, org_id, at, idle):
                 continue  # 지워졌거나 이미 옮겼다
             todo.setdefault(rid, []).append(row)
         for rid, rows in todo.items():
-            cursor = at
+            ids = [row.id for row in rows]
+            # 이미 선 다른 점검은 그대로 두고 그 끝부터 놓는다 (Codex SLOT 3 차: 그 위에 다시 연 충전이 CHARGING 으로 가렸다)
+            fixed = dict(db.execute(select(ScheduleSlot.id, ScheduleSlot.end_at).where(ScheduleSlot.org_id == org_id,
+                ScheduleSlot.robot_id == UUID(rid), ScheduleSlot.kind == 'MAINTENANCE', ScheduleSlot.id.not_in(ids),
+                ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at)).all())
+            cursor = max([at, *fixed.values()])
             for row in sorted(rows, key=lambda r: r.kind != 'MAINTENANCE'):  # 점검 먼저
                 length = row.end_at - row.start_at
                 if row.kind == 'BATTERY_SWAP' and idle[rid] is not None:
@@ -321,13 +326,21 @@ def reopen_deferred(factory, org_id, at, idle):
                 row.start_at, row.end_at = cursor, cursor + length
                 cursor = row.end_at
                 moved.append(row.id)
-            for other in db.scalars(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id,
-                    ScheduleSlot.robot_id == UUID(rid), ScheduleSlot.kind == 'BATTERY_SWAP',
-                    ScheduleSlot.id.not_in(moved), ScheduleSlot.start_at < cursor, ScheduleSlot.end_at > at)
-                    .order_by(ScheduleSlot.start_at).with_for_update()):
+            # 그 사이에 걸리는 다른 충전 · 점검 칸은 차례로 뒤로 민다. 민 칸이 다음 칸과 겹치면 그것도 민다 (Codex SLOT 3 차:
+            # 한 번만 골라 밀어 다음 충전과 3 분 겹쳤다). 점검이 충전보다 먼저.
+            pushed = set(ids) | set(fixed)
+            while True:
+                other = db.scalar(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id,
+                    ScheduleSlot.robot_id == UUID(rid), ScheduleSlot.kind.in_(('BATTERY_SWAP', 'MAINTENANCE')),
+                    ScheduleSlot.id.not_in(pushed), ScheduleSlot.start_at < cursor, ScheduleSlot.end_at > at)
+                    .order_by(ScheduleSlot.kind != 'MAINTENANCE', ScheduleSlot.start_at).limit(1).with_for_update())
+                if other is None:
+                    break
                 length = other.end_at - max(other.start_at, at)
                 other.start_at, other.end_at = cursor, cursor + length
                 cursor = other.end_at
+                pushed.add(other.id)
+                db.flush()
     return moved
 
 
@@ -458,6 +471,10 @@ class Scheduler:
         if outcomes:
             await asyncio.to_thread(write, self.factory, self.org_id, outcomes)
         await shift.settled(self, outcomes)
+        # 미룬 칸 다시 열기는 충전 칸을 읽기 전에 (Codex SLOT 3 차 K-15 꼴: 다시 열기가 뒤에 있어 같은 틱에 옛 자동 충전 칸으로
+        # ON 이 나가고, 다음 틱에야 점검이 막아 약 1 초 충전됐다). 기록 (note_deferred) 은 쓰기가 실패해도 충전 판단을 막지
+        # 않게 충전 뒤에 둔다.
+        await self.resume_deferred(at)
         charge_slots = await asyncio.to_thread(charging, self.factory, self.org_id, at)
         docks = await asyncio.to_thread(demo_charge_poses, self.factory, self.org_id, self.paired_simulators)
         for rid in self.paired_simulators:
@@ -472,7 +489,6 @@ class Scheduler:
         # 끝내기가 성공해 charge_end_wanted 에서 빠지면 옛 칸으로 ON 이 한 틱 나갔다 (12/03 11 차 반려 1).
         self.charge(charge_slots, docks, at, blocked=set(fixing) | self.charge_end_wanted | held)
         await self.note_deferred(at)
-        await self.resume_deferred(at)
         if self.low_battery_pairs:
             await sim_low_battery.tick(self, at)
 
@@ -518,26 +534,35 @@ class Scheduler:
         if peer is None or peer.closing:
             # 끊긴 몸: 순찰 칸이 STARTED 로 남아 끝 보고가 없으면 아직 실행 중으로 본다 (Codex SLOT 2 차: 끊기자 점검이 먼저
             # 보였다). 보고를 잃으면 칸이 RUN_REPORT_LOST 로 닫히고 (watch) 그때 미룬 칸이 선다.
-            return rid in self.__dict__.get('started_robots', ())
+            return rid in self.started_now()
         status = (peer.state.get('reported_run') or {}).get('status')
-        return (rid in self.__dict__.get('started_robots', ()) or rid in getattr(self.rt, 'scheduled_runs', {})
+        return (rid in self.started_now() or rid in getattr(self.rt, 'scheduled_runs', {})
                 or any(str(p.get('robot_id')) == rid for p in self.pending.values())
                 or (status is not None and status not in ACTIVE_RUN_DONE and status != 'PAUSED'))
 
+    def started_now(self):
+        """순찰 칸이 시작 · 진행 중인 로봇 (틱이 채움). 새로 뜬 뒤 첫 틱 전이면 DB 에서 읽는다 (Codex SLOT 3 차: 재시작
+        직후 첫 가용성 읽기가 끊긴 순찰 로봇을 MAINTENANCE 로 냈다)."""
+        known = self.__dict__.get('started_robots')
+        if known is not None:
+            return known
+        return {str(item['robot_id']) for item in started(self.factory, self.org_id, self.clock()) if not item['lost']}
+
     async def note_deferred(self, at):
         """실행 중이라 미룬 충전 · 점검 칸을 칸마다 한 번 사건 (SLOT_DEFERRED_BY_RUN) 으로 남긴다."""
+        # 쓸 차례인 칸: 쓰기가 성공할 때까지 남긴다. 칸 끝이 지나 service_slots 가 더는 내지 않아도, 로봇이 실행을 마쳤어도
+        # 다시 쓴다 (Codex SLOT 3 차: 칸 끝 1 초 전 쓰기가 실패하면 사건 · 재개 모두 빠졌다).
+        due = self.__dict__.setdefault('deferred_due', {})
         busy = [rid for rid in set(self.rt.agents) | set(self.__dict__.get('started_robots', ())) if self.running(rid)]
-        if not busy:
-            return
-        seen = self.__dict__.setdefault('deferred_noted', set())
-        rows = await asyncio.to_thread(service_slots, self.factory, self.org_id, at, busy)  # 이미 남긴 칸은 DB 에서 뺀다
-        for slot_id, rid, kind, user_id in rows:
-            if slot_id in seen:
-                continue
+        if busy:
+            for slot_id, rid, kind, user_id in await asyncio.to_thread(  # 이미 남긴 칸은 DB 에서 뺀다
+                    service_slots, self.factory, self.org_id, at, busy):
+                due.setdefault(slot_id, (rid, kind, user_id))
+        for slot_id, (rid, kind, user_id) in list(due.items()):
             await asyncio.to_thread(shift.log, self.factory, self.org_id, 'SLOT_DEFERRED_BY_RUN', rid, user_id, at,
                                     slot_id=str(slot_id), reason='점검' if kind == 'MAINTENANCE' else '충전',
                                     kind=kind)
-            seen.add(slot_id)  # 쓰기가 성공한 뒤에만 (Codex SLOT 2 차: 첫 쓰기 실패 뒤 재시도를 놓쳤다)
+            del due[slot_id]
 
     async def resume_deferred(self, at):
         """미룬 충전 · 점검 칸을 실행이 끝난 뒤 지금부터 다시 연다 (Codex SLOT 검증: 실행 중 칸 끝이 지나면 다시 열리지 않았다).
