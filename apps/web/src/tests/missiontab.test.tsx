@@ -865,8 +865,9 @@ describe('임무 탭(W2)', () => {
         expect($('[data-radial]')).toBeNull();
         await fire('contextmenu');
         expect($('[data-radial]')!.getAttribute('aria-label')).toBe('이 자리에 할 일');
-        await act(async () => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+        await act(async () => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
         expect($('[data-radial]')).toBeNull();
+        expect($('svg[data-map3d]')).toBeTruthy();   // 차림만 닫힘 · 지도 보기(편집)에 그대로(mai 13:11 측정: 임무 목록으로 빠지던 것)
         await fire('contextmenu'); expect($('[data-radial]')).toBeTruthy();
         await fire('click'); expect($('[data-radial]')).toBeNull();   // 빈 곳 좌클릭 = 닫힘
         await fire('contextmenu');

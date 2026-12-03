@@ -305,9 +305,11 @@ export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, st
     return pts.length >= 3 && <polygon key={i} data-nogo points={pts.map((q) => q.join(',')).join(' ')}
       style={{ fill: '#e04a2f', fillOpacity: d3 ? 0 : 0.16, stroke: '#e04a2f', strokeWidth: 1.5, strokeDasharray: '4 3' }} vectorEffect="non-scaling-stroke"><title>{`접근 금지 구역 ${z.name}`}</title></polygon>; });
   const label = `${x.name || '임무'} 경로 · ${place ? floorName(place.floor.name) : '지도'}`;
+  const camNow = cam3 ?? cam;
   const controls = viewControls && <>
     {pick && (!use3 || p3) && <div className="g dk u6-map-guide">
-      {use3 && <span data-walk-hint><kbd className="u6-kbd">WASD</kbd> 카메라 이동 <kbd className="u6-kbd">← →</kbd> 돌기</span>}
+      {/* 키 안내 = 실제 키(walkKey · eyeKey 같은 표): W S 앞뒤 · A D 돌기 · ← → 옆(팀장 12/02 04:11 「A, D 는 좌회전 우회전, 우리 키보드 조작과 동일」). 뒤 2m 는 로봇을 따라만 가서 키 안내 없음 */}
+      {use3 && !(camNow?.bot && camNow.view === 'rear') && <span data-walk-hint><kbd className="u6-kbd">W S</kbd> 이동 <kbd className="u6-kbd">A D</kbd> 돌기 <kbd className="u6-kbd">← →</kbd> 옆{camNow?.bot && camNow.view === 'eye' && <> · <span>끌어서 둘러보기</span></>}</span>}
       <span><kbd className="u6-kbd">우클릭</kbd> 이 자리에 할 일</span>
     </div>}
   </>;

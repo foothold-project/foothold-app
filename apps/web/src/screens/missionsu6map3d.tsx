@@ -102,7 +102,8 @@ export function surfaceAt(cam: THREE.Camera, [px, py]: P2, w: number, h: number,
 /** 키 이동(W130): 앞뒤 · 옆 = 바닥 위에서 보는 쪽으로 · 돌기 = 바라볼 점 둘레. 빠르기는 판 크기에 맞춤 · Shift 세 배 */
 export const WALK = { turn: 1.4, run: 3 };
 export type Move = 'f' | 'b' | 'l' | 'r' | 'tl' | 'tr';
-const KEYS: Record<string, Move> = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', KeyD: 'r', ArrowLeft: 'tl', ArrowRight: 'tr' };
+// 로봇 시야(EYE_KEYS) · 우리 키보드 조종과 같은 표: A D = 돌기 · ← → = 옆(팀장 12/02 04:11)
+const KEYS: Record<string, Move> = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'tl', KeyD: 'tr', ArrowLeft: 'l', ArrowRight: 'r' };
 /** 키(code) → 움직임. Space(늘 STOP) · 다른 키는 null */
 export const walkKey = (code: string): Move | null => KEYS[code] ?? null;
 const typed = (t: EventTarget | null) => t instanceof Element && !!t.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');

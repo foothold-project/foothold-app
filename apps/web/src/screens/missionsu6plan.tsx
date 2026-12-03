@@ -7,10 +7,9 @@ import { GAIT_NOTE } from '../gait';
 import { floorName, Note, type Msg, type Place } from './maps';
 import { usePlanEdit } from './missions';
 import { GAIT_MEASURED, Guess, SimMeasured, hm, hourOf, mins, MODES, roughEst, taskSeconds, type Plan } from './missiontab';
-import { CAM_LABEL, EYE_HINT, IC, Ic, SWAP_IC, Why, camBot, camNext, dist } from './missionsu6';
+import { CAM_LABEL, IC, Ic, SWAP_IC, Why, camBot, camNext, dist } from './missionsu6';
 import { blockOf, candPoint, candsOf, EditMap, insert, ListPane, MapSteps, NodePane, useDraftRoute, type Cand, type Look } from './missionsu6edit';
 import { has3D, type Cam3 } from './missionsu6map3d';
-import { Hint, KeyLine } from './u4/robotu4';
 import { plainName } from './missionkinds';
 import { RouteStage } from './missionsu6';
 import type { Rehearse as AtMap } from './keep';
@@ -70,7 +69,7 @@ function Body({ id, floor, user, robots, cancel, places, p: p0, jobs, at, scens,
     <Ic d={IC.check} />{e.busy ? '저장하는 중…' : id && !e.dirty ? '저장됨' : '저장'}</button>;
   const segs = <div className="seg2 wseg" role="group" aria-label="목록 · 노드 · 지도 보기">{seg('list', '목록', 'w-list', IC.list)}{seg('node', '노드', 'w-node', IC.node)}{seg('map', '지도', 'w-pin', IC.pin)}</div>;
   // v3k: Esc = 임무 목록(우클릭 부채가 떠 있으면 부채만 닫음)
-  useEffect(() => { if (!full) return; const k = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && !document.querySelector('[data-radial]') && !(ev.target as HTMLElement)?.closest?.('input,textarea')) close(); };
+  useEffect(() => { if (!full) return; const k = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && !ev.defaultPrevented && !document.querySelector('[data-radial]') && !(ev.target as HTMLElement)?.closest?.('input,textarea')) close(); };
     addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [full, close]);
   const this1 = (box?: React.CSSProperties) => <This p={p} robots={robots} rehearse={() => rehearse(id)} ready={!!id && !e.dirty && !e.lock && !block} names={names} box={box}
     len={route.pr?.r?.est_distance_m ?? null} task={body ? taskSeconds(body.waypoints, jobs) : null} />;
@@ -132,7 +131,7 @@ function MapLook({ ed, route, x, r, robots, p, name, sel, setSel, pending, setPe
     {/* 시점 알약(v3j · 임무 탭 첫 화면과 같은 단추): 뒤 2m ↔ 로봇 시야 */}
     {cam && bot && <button type="button" className="g dk u6-cam" data-cam-view={view} aria-pressed aria-label={`${bot.name} · 지금 ${CAM_LABEL[view]} · 누르면 ${CAM_LABEL[camNext(view)]}`}
       onClick={(ev) => { setView(camNext(view) as 'rear' | 'eye'); ev.currentTarget.blur(); }}>{SWAP_IC}<span translate="no">{bot.name}</span><i aria-hidden="true">·</i>{CAM_LABEL[view]}</button>}
-    {cam && view === 'eye' && <div className="g u6-khint" style={{ left: '50%', right: 'auto', transform: 'translateX(-50%)', bottom: '76px' }} data-eye-hint><KeyLine><Hint h={EYE_HINT} /><span>끌어서 돌려 보기</span></KeyLine></div>}
+    {/* 로봇 시야 키 안내는 아래 안내 띠 하나에(겹친 두 띠 · 다른 키 글 없앰, mai 13:11 측정) */}
     {/* 오른쪽 위 작은 지도: 누르면 큰 지도와 자리 바꿈(W27 · v3k 07a/07b) */}
     {can3 && <div className="g dk" style={{ right: '24px', top: '24px', width: '372px', height: '230px', borderRadius: '16px', overflow: 'hidden', padding: 0, zIndex: 3 }} data-mini={big === '3d' ? '2d' : '3d'}>
       <div className="stage" style={{ inset: 0 }}><RouteStage x={x} route={route} still={big === '3d'} /></div>

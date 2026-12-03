@@ -142,7 +142,8 @@ export function Radial({ at, jobs, cur, pick, close }: { at: [number, number]; j
   useEffect(() => { if (note) { const t = setTimeout(() => setNote(null), TOAST_MS); return () => clearTimeout(t); } }, [note]);
   useToast('mission-action-unavailable', note ? <span data-tone="info">{note.text}</span> : null);
   // ESC 는 초점이 어디든 닫음(W130 · 3D 칸에 초점이 있어도)
-  useEffect(() => { const k = (ev: KeyboardEvent) => { if (ev.key === 'Escape') close(); }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [close]);
+  // Esc = 차림만 닫음(preventDefault 로 표시 · 지도 보기 Esc = 임무 목록 이 같은 키에 함께 돌지 않게, mai 13:11 측정)
+  useEffect(() => { const k = (ev: KeyboardEvent) => { if (ev.key === 'Escape') { ev.preventDefault(); close(); } }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [close]);
   const of = (k: Kind) => ofKind(jobs, k);
   return <div style={{ position: 'absolute', left: `${at[0] - C}px`, top: `${at[1] - C}px`, width: `${C * 2}px`, height: `${C * 2}px`, zIndex: 5 }} data-radial role="menu" aria-label={cur ? '이 지점의 할 일' : '이 자리에 할 일'}>
     <div style={{ position: 'absolute', inset: 0, borderRadius: '50%', background: 'radial-gradient(circle,rgba(12,15,20,.55),rgba(12,15,20,.25) 60%,rgba(12,15,20,0) 72%)' }} onClick={close} />

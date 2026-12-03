@@ -147,7 +147,6 @@ export const EN: Record<string, string> = {
   "마지막 확인": "Last seen",
   "로봇 연결 프로그램이 서버에 붙을 때 알려 주는 값입니다. 서버를 다시 켠 뒤 아직 붙지 않은 로봇은 「받기 전」 으로 보입니다.": "Reported by the robot connector when it joins the server. Robots that have not joined since the server restarted show Not yet received.",
   "모바일 앱 내려받기 QR": "Mobile app download QR",
-  '카메라 이동': 'Move camera',
   '실시간 3D': 'Live 3D',
   // W101 로봇 추가 > 실기 (PC 등록 QR · 폰으로 보내기 · 연결 점검 · 등록 정보) · 시뮬 환경 · 폰이 받은 QR. 남은 시간 · 「이름 (지금 담당)」 은 EN_RULES
   '등록 QR 이 맞지 않거나 시간이 지났습니다. 새 QR 로 다시 하세요.': 'The registration QR does not match or has expired. Try again with a new QR.',
@@ -427,7 +426,7 @@ export const EN: Record<string, string> = {
   // 조작(u9_7)
   '누르는 동안 · 조직 속도 상한까지': 'While held · up to the org speed limit', '왼쪽 · 오른쪽': 'Left · right',
   '그 자리에서 왼쪽 · 오른쪽 · ↑ 와 함께 누르면 돌며 앞으로': 'Left · right in place · with ↑ it turns while walking forward',
-  '키보드': 'Keyboard', '앞으로': 'Forward', '누르는 동안 걷습니다': 'Walks while held', '돌기': 'Turn', '그 자리에서 왼쪽 · 오른쪽': 'Left · right in place', '뒤로': 'Back',
+  '키보드': 'Keyboard', '앞으로': 'Forward', '누르는 동안 걷습니다': 'Walks while held', '돌기': 'Turn', '끌어서 둘러보기': 'Drag to look around', '그 자리에서 왼쪽 · 오른쪽': 'Left · right in place', '뒤로': 'Back',
   '아직 막혀 있습니다 · 누르면 까닭 한 줄': 'Blocked for now · pressing shows why', '방향키와 같음': 'Same as arrow keys', 'W 앞 · A 왼쪽 · D 오른쪽 · S 뒤 (막힘)': 'W forward · A left · D right · S back (blocked)',
   '어느 화면에서나 · 이동 입력보다 먼저': 'On any screen · before any move input', '멈춰 있을 때만 · 한 번 확인': 'Only while stopped · confirm once', '입력이 겹치면': 'When inputs overlap',
   '정지가 이동보다 우선합니다. 리모컨이 앱보다 우선합니다. 한 로봇은 한 번에 입력 하나만 받습니다.': 'Stop beats movement. The remote beats the app. A robot takes one input at a time.',
