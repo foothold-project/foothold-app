@@ -188,6 +188,8 @@ def test_a_day_two_changes_and_one_substitute(demo, seeded, why):
         assert slot_row(seeded, sub)['state'] == 'STARTED'
         begun = next(f for f in b.seen if f.get('t') == 'run.start')
         assert begun['start_from'] == 1 and begun['run_id'] == str(S.run_id_for(sub))
+        # 받은 로봇이 근무조로 (8830 12/04 04:25 K-03 과열 → K-12 가 받고도 대기조에 남았다, 칸 duty 아님)
+        assert groups(seeded)['theirs'] == 'ON_DUTY' and groups(seeded)['mine'] == 'STANDBY'
         home = [f for f in a.seen if f.get('t') == 'run.control' and f.get('op') == 'return']
         assert len(home) == 1 and home[0]['run_id'] == str(S.run_id_for(slot_id))
         tick(client, sched, a, b, n=3)
@@ -611,20 +613,28 @@ def test_low_battery_skip_goes_to_standby_and_the_robot_charges(demo, seeded):
         assert len(charges) == 1 and charges[0][0] == seeded['robots']['mine']
         assert charges[0][5] - charges[0][4] == timedelta(minutes=100)
         assert any(f.get('t') == 'sim.charge' and f.get('on') is True for f in a.seen)  # 충전기가 켜졌다
-        # 다음 순찰 (10:40) 은 충전 칸 안: 30 % 를 넘었어도 나가지 않고 대기조로 간다
+        # 받은 로봇이 근무조 자리를 이어 받아 (take_seat, 8830 12/04 04:25) 다음 순찰 (10:40, duty 아님) 도 받은 로봇 것:
+        # 충전 중인 로봇은 나가지 않고 받은 로봇이 제 칸으로 걷는다
+        assert groups(seeded)['mine'] == 'STANDBY' and groups(seeded)['theirs'] == 'ON_DUTY'
         b.run = {**b.run, 'status': 'COMPLETED', 'progress': {'done': 3, 'total': 3}}
+        for _ in range(20):   # 대신 맡은 칸이 끝난 뒤 (10:30) 에 다음 칸
+            tick(client, sched, a, b)
+            if slot_row(seeded, sub)['state'] == 'DONE':
+                break
+        assert slot_row(seeded, sub)['state'] == 'DONE'
         a.soc = 40.0
         clock[0] = kst(3, 10, 40, 1)
-        sub2 = shift.substitute_slot_id(second)
         for _ in range(40):
             tick(client, sched, a, b)
-            if started(seeded, sub2):
+            if started(seeded, second):
                 break
-        assert slot_row(seeded, second)['code'] == 'CHARGING'
-        assert slot_row(seeded, sub2)['state'] == 'STARTED'
+        assert slot_row(seeded, second)['state'] == 'STARTED', slot_row(seeded, second)
+        assert next(f for f in reversed(b.seen) if f.get('t') == 'run.start')['run_id'] == str(S.run_id_for(second))
         assert not any(f.get('t') == 'run.start' for f in a.seen)
     reasons = [d['reason'] for _, _, d, _ in events(seeded, 'SHIFT_SUBSTITUTED')]
-    assert reasons == ['BATTERY_LOW', 'BATTERY_LOW']
+    assert reasons == ['BATTERY_LOW']   # 다음 칸은 대신 맡기가 아니라 자리와 함께 옮겨 간 칸
+    [(_, _, data, _)] = events(seeded, 'SHIFT_SEAT_TAKEN')
+    assert data['moved'] == [str(second)]
     [(_, robot, data, message)] = events(seeded, 'SHIFT_CHARGE_STARTED')
     assert robot == seeded['robots']['mine'] and data['soc'] == 25.0 and '충전을 시작했습니다' in message
 

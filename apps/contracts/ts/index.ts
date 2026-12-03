@@ -350,7 +350,7 @@ export interface AgentSimCharge {
 export interface AgentSimEvent {
   t: "sim.event";
   event_id: string;
-  kind: "BATTERY_DRAIN" | "OVERHEAT" | "LINK_DROP" | "FALL";
+  kind: "BATTERY_DRAIN" | "OVERHEAT" | "LINK_DROP" | "FALL" | "PATH_BLOCKED";
   soc_pct: number | null;
   temp_c: number | null;
   seconds: number | null;

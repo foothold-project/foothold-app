@@ -143,3 +143,90 @@ def test_next_change_and_swap_need():
         battery_low_pct = 20
     assert round(shift.swap_need(Settings, Row('CONFIRMED', 48), None), 1) == 64.6
     assert round(shift.swap_need(Settings, Row('CONFIRMED', 48), Row('MAINTENANCE', 48)), 1) == 77.7
+
+
+def test_a_mission_fail_variable_closes_the_run_and_a_spare_takes_the_seat(demo, seeded, monkeypatch):
+    """현실 사건 모의 변수 임무 실패 (sim_events.SERVER_ONLY): 몸에는 보내지 않고 서버가 칸을 FAILED · SIM_MISSION_FAILED 로
+    닫으며, 예비가 남은 지점과 근무조 자리를 받는다."""
+    from apps.server.fh_server import sim_events
+    monkeypatch.setattr(sim_events, 'VARIABLES', (('MISSION_FAIL', 100),))
+    client, sched, clock = demo
+    sched.sim_event_config = (0.0, '1204', 1.0)  # 그날 임무 모두 변수 (시험만)
+    set_robots(seeded, mine=dict(simulation=True, demo=True, shift_crew='DAY', shift_group='ON_DUTY'),
+               theirs=dict(simulation=True, demo=True, shift_crew=None, shift_group='STANDBY'))
+    good = synthetic_assignment(seeded)
+    patrol, charge = seat_slots(seeded, good, 'mine', [('CONFIRMED', 10, 0, 48), ('BATTERY_SWAP', 10, 48, 48)])
+    where = (good['floor_id'], good['map_version_id'])
+    clock[0] = kst(3, 10, 0, 1)
+    with agent_ws(client, seeded, 'mine') as wa, agent_ws(client, seeded, 'theirs') as wb:
+        wa.send_json(hello()); wb.send_json(hello())
+        a, b = Worker(wa, soc=95.0, floor=where), Worker(wb, soc=95.0, floor=where)
+        for _ in range(40):
+            tick(client, sched, a, b)
+            if started(seeded, patrol):
+                break
+        a.run = {**a.run, 'status': 'MOVING', 'progress': {'done': 1, 'total': 3}}
+        clock[0] = kst(3, 10, 40)  # 사건 시점 (칸의 20~70 %) 뒤
+        sub = shift.substitute_slot_id(patrol)
+        for _ in range(40):
+            tick(client, sched, a, b)
+            if started(seeded, sub):
+                break
+        tick(client, sched, a, b, n=2)
+        assert slot_row(seeded, patrol)['code'] == 'SIM_MISSION_FAILED'
+        assert slot_row(seeded, sub)['state'] == 'STARTED'
+        assert next(f for f in b.seen if f.get('t') == 'run.start')['start_from'] == 1
+        assert not any(f.get('t') == 'sim.event' for f in a.seen)  # 몸에는 보내지 않는다
+    [(_, _, data, _)] = events(seeded, 'SIM_EVENT_INJECTED')
+    assert data['kind'] == 'MISSION_FAIL' and data['cls'] == 'VARIABLE'
+    [(_, _, data, _)] = events(seeded, 'SHIFT_SUBSTITUTED')
+    assert data['reason'] == 'MISSION_FAILED' and data['action'] == 'theirs'
+    assert groups(seeded)['theirs'] == 'ON_DUTY' and owners(seeded, [charge]) == [seeded['robots']['theirs']]
+
+
+def test_a_receiver_that_can_finish_beats_a_spare_that_cannot(demo, seeded, monkeypatch):
+    """받는 로봇은 남은 순찰 · 도크 걷기를 버틸 배터리 (shift.swap_need) 가 먼저 (30 일 계획 12/04: 30 % 위면 받던 때
+    남은 칸 뒤 0 % 아래). 변수라 예비가 앞이지만 35 % 예비 대신 90 % 야간조가 받는다."""
+    from apps.server.fh_server import sim_events
+    from apps.server.fh_server.models import Robot
+    from apps.server.fh_server.security import digest
+    monkeypatch.setattr(sim_events, 'VARIABLES', (('MISSION_FAIL', 100),))
+    client, sched, clock = demo
+    sched.sim_event_config = (0.0, '1204', 1.0)
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        third = Robot(org_id=seeded['org'], name='third', model='unitree_go2', owner_user_id=seeded['users']['admin'],
+                      agent_token_hash=b'')
+        db.add(third)
+        db.flush()
+        third.agent_token_hash = digest('fake-test-' + str(third.id))  # demo 고정물의 로봇 토큰 꼴
+        db.commit()
+        seeded['robots']['third'] = third.id
+    engine.dispose()
+    set_robots(seeded, mine=dict(simulation=True, demo=True, shift_crew='DAY', shift_group='ON_DUTY'),
+               theirs=dict(simulation=True, demo=True, shift_crew=None, shift_group='STANDBY'),
+               third=dict(simulation=True, demo=True, shift_crew='NIGHT', shift_group='STANDBY'))
+    good = synthetic_assignment(seeded)
+    [patrol] = seat_slots(seeded, good, 'mine', [('CONFIRMED', 10, 0, 48)])
+    where = (good['floor_id'], good['map_version_id'])
+    clock[0] = kst(3, 10, 0, 1)
+    with agent_ws(client, seeded, 'mine') as wa, agent_ws(client, seeded, 'theirs') as wb, \
+            agent_ws(client, seeded, 'third') as wc:
+        for w in (wa, wb, wc):
+            w.send_json(hello())
+        a, b, c = (Worker(wa, soc=95.0, floor=where), Worker(wb, soc=35.0, floor=where),
+                   Worker(wc, soc=90.0, floor=where))
+        for _ in range(40):
+            tick(client, sched, a, b, c)
+            if started(seeded, patrol):
+                break
+        a.run = {**a.run, 'status': 'MOVING', 'progress': {'done': 1, 'total': 3}}
+        clock[0] = kst(3, 10, 40)  # 남은 8 분 + 도크 10 분 걷기: 25 + 41 × 0.3 ≈ 37.3 % 필요
+        sub = shift.substitute_slot_id(patrol)
+        for _ in range(40):
+            tick(client, sched, a, b, c)
+            if started(seeded, sub):
+                break
+        assert slot_row(seeded, sub)['state'] == 'STARTED'
+    [(_, _, data, _)] = events(seeded, 'SHIFT_SUBSTITUTED')
+    assert data['reason'] == 'MISSION_FAILED' and data['action'] == 'third'

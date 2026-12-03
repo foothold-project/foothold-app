@@ -2786,15 +2786,17 @@ class ScreenGoalState(Contract):
     index: int | None = None
 
 
-SimEventKind = Literal['BATTERY_DRAIN', 'OVERHEAT', 'LINK_DROP', 'FALL']
-SIM_EVENT_PARAM = {'BATTERY_DRAIN': 'soc_pct', 'OVERHEAT': 'temp_c', 'LINK_DROP': 'seconds', 'FALL': None}
+SimEventKind = Literal['BATTERY_DRAIN', 'OVERHEAT', 'LINK_DROP', 'FALL', 'PATH_BLOCKED']
+SIM_EVENT_PARAM = {'BATTERY_DRAIN': 'soc_pct', 'OVERHEAT': 'temp_c', 'LINK_DROP': 'seconds', 'FALL': None,
+                   'PATH_BLOCKED': 'seconds'}
 
 
 class AgentSimEvent(Contract):
     """현실 사건 모의 (팀장 12/02 14:52 · 04:20 「방전 · 과열 같은 사건 약 10 %」, fh_server/sim_events.py). 서버가 씨앗 고정으로
     고른 시뮬 · 데모 로봇의 순찰 도중 한 번 보낸다. 실기에는 보내지 않는다 (서버가 simulation 연결만 고른다).
     MuJoCo 에이전트가 몸으로 일으킨다: BATTERY_DRAIN 배터리가 soc_pct 로 떨어짐 (셀 이상), OVERHEAT 가장 뜨거운 관절이
-    temp_c 로 (식는 것은 열 모형 그대로), LINK_DROP 서버 연결이 seconds 동안 끊김, FALL 몸이 옆으로 밀려 넘어짐.
+    temp_c 로 (식는 것은 열 모형 그대로), LINK_DROP 서버 연결이 seconds 동안 끊김, FALL 몸이 옆으로 밀려 넘어짐,
+    PATH_BLOCKED 길이 막혀 몸이 seconds 동안 제자리에 섬 (걷기 명령을 0 으로, 12/04 사고 10 % 의 「길 막힘」).
     kind 에 맞는 값 하나만 있고 나머지는 null. 다른 에이전트는 모르는 t 를 버린다."""
     t: Literal['sim.event'] = 'sim.event'
     event_id: UUID
