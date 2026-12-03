@@ -924,7 +924,8 @@ describe('센서 기록 파일 사건(SENSOR_LOG_STORED)', () => {
     expect($('[data-info-pane] [data-missing="steps"]')).toBeNull();
     expect($('[data-info-pane] [data-fact="robot-at"]')!.textContent).not.toBe('서버에 값 없음');
     await click($('[data-sev="s2"]'));
-    expect($('[data-info-pane] [data-missing="steps"]')).not.toBeNull();   // 지점 · 단계 값이 없으면 지어내지 않음
+    expect($('[data-info-pane] [data-step]')).toBeNull();   // 지점 · 단계 값이 없으면 지어내지 않고 칸도 뺌
+    expect($('[data-info-pane]')!.textContent).not.toContain('진행 순서');
     expect($('[data-info-pane] a[data-sensor-log]')).toBeNull();
     expect($('[data-info-pane] [data-sensor-log="bad"]')!.textContent).toBe('RGB 기록 · 파일 주소 없음');
     stopOk();
@@ -946,9 +947,10 @@ describe('사건 자세히(u8_4)', () => {
     await click(evs()[0].children[3]);   // 줄 어디를 눌러도
     expect($('[data-u8]')!.getAttribute('data-u8')).toBe('event');
     expect([fact('who'), fact('robot-at'), fact('at')]).toEqual(['김총괄', full(RAT), full(AT)]);
-    expect([...card('사건').querySelectorAll('.st')].map((s) => s.textContent)).toEqual(['Go2-A실제', `${new Date(RAT).toTimeString().slice(0, 8)}11월 26일`, '모드서버에 값 없음', '조종권묶음']);
+    expect([...card('사건').querySelectorAll('.st')].map((s) => s.textContent)).toEqual(['Go2-A실제', `${new Date(RAT).toTimeString().slice(0, 8)}11월 26일`, '조종권묶음']);   // 당시 모드 값이 없으면 칩을 뺌(빈 값 글 없음)
     expect(card('사건').querySelector('.lv')!.textContent).toBe('정보');
-    expect($('[data-missing="steps"]')!.textContent).toContain('진행 순서는 서버에 값 없음');
+    expect(box.textContent).not.toContain('진행 순서');
+    expect(box.textContent).not.toContain('값 없음');
     expect(box.textContent).not.toContain('MODE_CHANGED');
     expect($('[data-mode-card]')).toBeNull();   // 이전 · 새 모드 값이 없으면 문장 카드 하나
     expect($('[data-sev="2"]')!.getAttribute('aria-current')).toBe('true');
@@ -964,7 +966,9 @@ describe('사건 자세히(u8_4)', () => {
     expect($('[data-info-pane] .ttl')!.textContent).toBe('무엇이 바뀌었나');
     expect($('[data-mode]')!.textContent).toBe('Classic바뀐 모드');
     expect(box.textContent).not.toContain('GAIT_CHANGED');
-    expect($('[data-scene-facts] .u8-none')).not.toBeNull();   // 그때 값이 없는 옛 사건: 칸은 있되 「서버에 값 없음」
+    expect($('[data-scene-facts] [data-scene-place]')).toBeNull();   // 그때 값이 없는 옛 사건: 일어난 곳 · 속도 칸을 뺌
+    expect($('[data-scene-facts] [data-scene-speed]')).toBeNull();
+    expect($('[data-scene-facts]')!.textContent).not.toContain('값 없음');
   });
   it('모드 전환 그때 값(data.scene · poster_url): 「바뀐 때」 칸에 일어난 곳 · 사건 전 속도 · 알림 · 장면 그림 · 현장 배정 표시 (조정 12/03 16:10)', async () => {
     const poster = '/api/v1/robots/r1/records/events/7/still';
@@ -983,7 +987,8 @@ describe('사건 자세히(u8_4)', () => {
   it('로봇 시각 없음 · 로봇 없음 · 이름 모르는 사람 · 로봇 보기 없음', async () => {
     two(); await open('#/history');
     await click(evs()[1]);
-    expect([fact('robot-at'), fact('who')]).toEqual(['서버에 값 없음', '이름 모름']);
+    expect($('[data-info-pane] [data-fact="robot-at"]')).toBeNull();   // 로봇 시각이 없으면 칸을 뺌
+    expect(fact('who')).toBe('이름 모름');
     expect($('#n-robot')).toBeNull();
     expect([...card('사건').querySelectorAll('.st')].map((s) => s.textContent)).not.toContain('Go2-A실제');
   });

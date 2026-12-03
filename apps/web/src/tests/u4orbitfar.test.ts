@@ -10,7 +10,7 @@ import { REAR_DIST, tiles, type TileLook } from '../proto/tileview';
 const seen = vi.hoisted(() => ({ cam: null as null | { position: { x: number; y: number; z: number } } }));
 vi.mock('three', async (orig) => {
   const m = await orig<typeof import('three')>();
-  class NoGL { domElement = document.createElement('canvas'); setPixelRatio() {} setSize() {} setClearColor() {} clear() {} render(_: unknown, c: never) { seen.cam = c; } dispose() {} forceContextLoss() {} }
+  class NoGL { domElement = document.createElement('canvas'); setPixelRatio() {} getPixelRatio() { return 1; } setSize() {} setViewport() {} setScissor() {} setScissorTest() {} setClearColor() {} clear() {} render(_: unknown, c: never) { seen.cam = c; } dispose() {} forceContextLoss() {} }
   return { ...m, WebGLRenderer: NoGL };
 });
 

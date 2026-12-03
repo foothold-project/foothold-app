@@ -22,6 +22,9 @@ import { ReportPanel, RunReportU15, takeOpen } from './missionreport';
 import { CLIP_EXPIRED, DOWNLOAD_EXPIRED, clipEvent, fail, mediaExpired, playable, reason, videoOf } from './records';
 import { BAD_DAY, MODE_SWITCHES, NONE, QUICK, full, historyRange, isEvent, namesOf, params, evText, sentence, sevOf, shape, stamp, told, useEvents, why, type Filter, type HistoryCtx, type Names } from './history';
 import { JointReplay, tiltDeg } from './simhistory';
+import { MapImage } from '../mapframe';
+import { isVersion, toPixel } from './mapbase';
+import type { MapVersion } from '../../../contracts/ts';
 import { stageGrow } from '../stage';
 import { Pick as FieldPick } from './u4/pick';
 import { GAITS, GAIT_NOTE } from '../gait';
@@ -80,7 +83,31 @@ const SEVS: [string, Lv][] = [['ERROR', 'r'], ['WARN', 'w'], ['INFO', 'i']];
 const SEV_NAME: Record<string, string> = { ERROR: '위험', WARN: '주의', INFO: '정보' };
 
 /** 사건 제목: 서버 문장(시각 접두 뗌 · 모르는 로봇 사건 코드는 한국어) */
-const title = (e: Ev) => evText(e);
+const title = (e: Ev) => modeTitle(e) ?? evText(e);
+/** 모드 전환 제목(조정 12/03 18:00): 서버 문장은 모드 값 그대로(「classic(으)로」)라 표시 이름(Classic · Sports · START · AME-2)과 그 이름 소리에 맞는 조사로 다시 씀. 예전 줄도 data.to 로 */
+const PARTICLE: Record<string, string> = { classic: '으로' };   // 클래식(받침 ㄱ) 으로 · 스포츠 · 스타트 · 에이엠이투 로
+export function modeTitle(e: Ev) {
+  if (e.code !== 'MODE_CHANGED' || langPref() === 'en') return null;
+  const to = e.data?.to, robot = e.message_params?.robot, m = GAITS.find((x) => x.g === to);
+  return m && typeof robot === 'string' ? `${sentence(robot)} 걷기 모드가 ${m.name} ${PARTICLE[m.g] ?? '로'} 바뀌었습니다.` : null;
+}
+/** 잦은 연결 · 로그인 사건 묶기(조정 12/03 18:00 · 운영 목록도 「K-09 서버에 다시 연결합니다 · 연결이 닫혔습니다」 로 덮임):
+ *  같은 날 같은 로봇의 연결 사건 · 같은 사람의 로그인 사건은 가장 최근 한 줄에 「외 N 건」 으로 접는다(사이에 낀 다른 사건은 그대로 보임) */
+const NOISE: Record<string, string> = Object.fromEntries([
+  ...['AGENT_CONNECTED', 'AGENT_DISCONNECTED', 'SERVER_RETRY', 'SERVER_CLOSED', 'SERVER_LINK_LOST', 'ROBOT_AUTH_PENDING'].map((c) => [c, 'link']),
+  ...['LOGIN', 'TOKEN_REFRESHED', 'SESSION_REVOKED'].map((c) => [c, 'login'])]);
+export function foldNoise(list: Ev[]) {
+  const out: Ev[] = [], more = new Map<string, number>(), head = new Map<string, string>();
+  for (const e of list) {
+    const kind = NOISE[e.code ?? ''], who = kind === 'link' ? e.robot_id : e.user_id ?? e.robot_id;
+    const key = kind && who ? `${kind}:${who}:${dayOf(stamp(e)).key}` : '', first = key ? head.get(key) : undefined;
+    if (first) { more.set(first, (more.get(first) ?? 0) + 1); continue; }
+    if (key) head.set(key, e.id);
+    out.push(e);
+  }
+  return { list: out, more };
+}
+const FOLD_NAME: Record<string, string> = { link: '연결 사건', login: '로그인 사건' };
 /** 날짜 묶음 머리(u8_1 「오늘 · 11월 26일」): 현지 날짜 */
 function dayOf(iso: string) {
   const d = new Date(iso), t = new Date(), y = new Date(); y.setDate(t.getDate() - 1);
@@ -114,7 +141,6 @@ function clipDuration(e: Ev) {
 }
 /** 클립 장면 그림(u8_1 .th 사진 자리): 서버가 클립을 쓸 때 만든 영상 첫 장면(data.poster_url · 같은 서버 주소만). 없으면 회색 바탕 ▶ */
 export const posterOf = (e: Ev) => { const u = e.data?.poster_url; return typeof u === 'string' && u.startsWith('/api/v1/robots/') ? u : ''; };
-const NONE_TEXT = '서버에 값 없음';
 /** 조종권이 임무로 돌아간 사건(RUN_HANDBACK): 사람이 돌려줌(data.reason manual) · 자동(끊김 · 화면 숨김 · 신호 끊김 · 기간 끝). 문장은 서버 message 그대로 */
 export function handback(e: Ev): 'manual' | 'auto' | null {
   if (e.code !== 'RUN_HANDBACK' && !e.message_code?.startsWith('RUN_HANDBACK')) return null;
@@ -140,20 +166,47 @@ export function sceneOf(e: Ev) {
     speed: num(s.prior_speed_mps) ?? num(f.prior_speed_mps),
     notified: num(s.notified_users) ?? (Array.isArray(f.notification_recipients) ? f.notification_recipients.length : null),
     assigned: s.assigned === true || !!obj(obj(e.data?.real_trace).site_assigned).floor_id,
+    floorId: str(s.floor_id) ?? str(obj(obj(e.data?.real_trace).site_assigned).floor_id),
   };
 }
 type Scene = ReturnType<typeof sceneOf>;
 /** 일어난 곳 칸(.inf .mm): 장면 그림 + 층 · 지도 좌표. 실기 기록을 현장에 배정해 넣은 사건(scene.assigned)은 그렇게 적는다 */
 function ScenePlace({ scene, shot, children }: { scene: Scene; shot: string; children?: ReactNode }) {
-  return <div className="mm"><div className="im" data-scene-shot={shot}>{children}</div>
+  const crop = useSiteCrop(scene);
+  if (!scene.floor && !scene.pos && !children) return null;   // 값이 없으면 칸을 뺌(「서버에 값 없음」 글을 내지 않음)
+  return <div className="mm"><div className="im" data-scene-shot={crop ? 'map' : shot}>{crop ?? children}</div>
     <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0 }}><span><Ic d={IC.pin} s={15} /> 일어난 곳</span>
       {scene.floor || scene.pos ? <><b style={{ fontSize: '17px' }} data-scene-place>{scene.floor ?? `x ${scene.pos![0].toFixed(1)} · y ${scene.pos![1].toFixed(1)}`}</b>
         <span>{scene.floor && scene.pos ? `지도 x ${scene.pos[0].toFixed(1)} · y ${scene.pos[1].toFixed(1)} m` : scene.pos ? '지도 좌표 (m)' : '좌표 기록 없음'}</span>
         {scene.assigned && <span data-scene-assigned title="현장만 배정 · 관절 · 몸 자세 · 시각은 Go2 X 실기 Jetson 기록 그대로">현장 배정</span>}</>
-        : <><b className="u8-none" style={{ fontSize: '17px' }}>{NONE_TEXT}</b><span>위치 기록 없음</span></>}</div></div>;
+        : null}</div></div>;
 }
-const SpeedCell = ({ scene }: { scene: Scene }) => <div style={{ flex: '1' }}><span>사건 전 속도</span>{scene.speed !== null ? <><b data-scene-speed><Ic d={IC.gauge} s={20} />{scene.speed.toFixed(1)} m/s</b><span>사건 전 3 초 평균</span></>
-  : <><b className="u8-none"><Ic d={IC.gauge} s={20} />{NONE_TEXT}</b><span>속도 기록 없음</span></>}</div>;
+/** 일어난 곳 그림(승인 u8_2_fall · 조정 12/03 18:00): 그 층의 지금 승인 지도에서 사건 자리 둘레 24 m 를 잘라 빨간 점. 층 · 좌표 · 승인 지도가 없으면 null(장면 그림으로) */
+const CROP_M = 24;
+const CROP_TONE = { dark: { bg: '#262c32', wall: '#9aa4ad' }, light: { bg: '#E9ECEA', wall: '#5E6662' } };
+function useSiteCrop(scene: Scene): ReactNode {
+  const [v, setV] = useState<MapVersion | null>(null), floor = scene.floorId, tone = CROP_TONE[useTheme()[1] ? 'light' : 'dark'];
+  useEffect(() => {
+    setV(null);
+    if (!floor || !scene.pos) return;
+    const stop = new AbortController();
+    api.versions(floor, stop.signal).then((l) => {
+      const ok = l.filter((x) => isVersion(x) && x.status === 'APPROVED').sort((a, b) => b.created_at.localeCompare(a.created_at));
+      setV(ok[0] ?? null);
+    }, () => setV(null));
+    return () => stop.abort();
+  }, [floor, !scene.pos]);   // eslint-disable-line react-hooks/exhaustive-deps
+  if (!v || !scene.pos) return null;
+  const [px, py] = toPixel(v, scene.pos[0], scene.pos[1]), half = CROP_M / 2 / v.resolution;
+  return <svg viewBox={`${px - half} ${py - half * 0.92} ${half * 2} ${half * 1.84}`} preserveAspectRatio="xMidYMid slice" aria-hidden data-site-crop={v.id}
+    style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}>
+    <rect x={px - half * 2} y={py - half * 2} width={half * 4} height={half * 4} style={{ fill: tone.bg }} />
+    <MapImage id={v.id} width={v.width} height={v.height} tint={tone.wall} />
+    <circle cx={px} cy={py} r={half * 0.16} style={{ fill: 'rgba(255,77,79,.3)' }} />
+    <circle cx={px} cy={py} r={half * 0.08} style={{ fill: '#ff4d4f', stroke: '#fff', strokeWidth: half * 0.022 }} />
+  </svg>;
+}
+const SpeedCell = ({ scene }: { scene: Scene }) => scene.speed === null ? null : <div style={{ flex: '1' }}><span>사건 전 속도</span><b data-scene-speed><Ic d={IC.gauge} s={20} />{scene.speed.toFixed(1)} m/s</b><span>사건 전 3 초 평균</span></div>;
 const AlertCell = ({ scene }: { scene: Scene }) => <div style={{ flex: '1.2' }}><span>알림</span>{scene.notified ? <><b data-scene-alert><Ic d={IC.bell} s={20} />{scene.notified} 명에게</b><span>이 사건에 묶인 알림</span></>
   : <b className="u8-none" data-scene-alert="none"><Ic d={IC.bell} s={20} />알림 없음</b>}</div>;
 const DISABLED = { 'aria-disabled': true, tabIndex: -1 } as const;
@@ -192,7 +245,7 @@ export function HistoryU8(c: HistoryCtx) {
   const [search, setSearch] = useState('');
   const ev = useEvents(f, c.cancel, 50);
   // 「재생 가능한 클립만」(#26): 서버가 has_clip 을 모르면(8830 · 전부 돌려줌) 영상이 있는 사건만 화면이 거른다(서버 has_clip 과 같은 표지)
-  const items = f.clips ? ev.items.filter(playable) : ev.items;
+  const folded = foldNoise(f.clips ? ev.items.filter(playable) : ev.items), items = folded.list;
   // 「클립 요청됨 · 영상 미생성」 줄: 서버가 클립을 다 쓰면 줄이 바뀌게 3 초마다 다시 읽음 (방금 사건만 · 2 분)
   const coming = !ev.busy && ev.items.some((x) => clipComing(x));
   useEffect(() => {
@@ -274,7 +327,7 @@ export function HistoryU8(c: HistoryCtx) {
             <div className="u8-rows" role="region" aria-label="사건" data-rows>
               {focusErr && <div className="u8-msg u8-focus" role="alert" aria-label="알림에서 연 기록" data-focus-err>{focusErr}
                 <button type="button" className="btns" onClick={() => { setFocusErr(''); c.go('history'); }}>닫기</button></div>}
-              <Rows items={items.slice(starts[pg] ?? 0, starts[pg + 1] ?? items.length)} n={n} open={(e) => setView({ at: 'event', e })} />
+              <Rows items={items.slice(starts[pg] ?? 0, starts[pg + 1] ?? items.length)} more={folded.more} n={n} open={(e) => setView({ at: 'event', e })} />
               {ev.err && <p className="u8-msg" role="alert">기록을 받지 못했습니다. {why(ev.err)}{ev.err !== BAD_DAY && <> <button type="button" className="btns" onClick={ev.more} data-retry>다시 시도</button></>}</p>}
               {ev.busy && <p className="u8-msg mu2" role="status">기록을 불러오는 중…</p>}
               {!ev.busy && !ev.err && !items.length && filtered && <p className="u8-msg mu2" role="status" data-empty-rows={f.clips ? 'clips' : undefined}>{f.source
@@ -385,17 +438,17 @@ export function pageStarts(items: Ev[], per: number): number[] {
 }
 /** 한 쪽 줄 수: 시안 7 줄(줄 96 px) + 무대가 1080 보다 늘어난 높이에 드는 줄(stage.ts stageGrow). 16:9 는 7 그대로 */
 export const pageRows = () => 7 + Math.floor(stageGrow() / 96);
-function Rows({ items, n, open }: { items: Ev[]; n: Names; open: (e: Ev) => void }) {
+function Rows({ items, more, n, open }: { items: Ev[]; more: Map<string, number>; n: Names; open: (e: Ev) => void }) {
   const out: ReactNode[] = [];
   let last = '';
   for (const e of items) {
     const d = dayOf(stamp(e));
     if (d.key !== last) { out.push(<div key={`d-${e.id}`} className="day" data-day={d.label}>{d.label}</div>); last = d.key; }
-    out.push(<Row key={e.id} e={e} n={n} open={() => open(e)} />);
+    out.push(<Row key={e.id} e={e} more={more.get(e.id) ?? 0} n={n} open={() => open(e)} />);
   }
   return <>{out}</>;
 }
-function Row({ e, n, open }: { e: Ev; n: Names; open: () => void }) {
+function Row({ e, more, n, open }: { e: Ev; more: number; n: Names; open: () => void }) {
   const l = lvOf(e), g = groupOf(e.category), r = n.robot(e), sim = n.sim(e), who = n.user(e), photo = photoOf(e), [cell, len] = noClip(e);
   const seconds = clipDuration(e), hb = handback(e), poster = posterOf(e);
   const length = seconds == null ? len : `${seconds.toFixed(1)}${langPref() === 'en' ? ' s' : ' 초'}`;
@@ -405,7 +458,7 @@ function Row({ e, n, open }: { e: Ev; n: Names; open: () => void }) {
     {photo ? <div className="th" data-clip-cell="photo" style={{ backgroundImage: `url(${api.photoUrl(photo, true)})` }}><span className="du">사진</span></div>
       : seconds != null ? <div className={`th${sim ? ' sim' : ''}`} data-clip-cell={poster ? 'poster' : 'yes'} style={poster ? { backgroundImage: `url(${poster})` } : undefined}><span className="pl"><Ic d={IC.play} s={14} style={{ color: '#fff' }} /></span></div>
         : <div className="noclip" data-clip-cell="no"><Ic d={IC.info} s={18} />{cell}</div>}
-    <div className="t2">{title(e)}{hb && <span className={`u8-hb ${hb}`} data-handback={hb}><Ic d={hb === 'manual' ? IC.user : IC.repeat} s={12} />{HANDBACK[hb]}</span>}{who && <small data-who>{who}</small>}</div>
+    <div className="t2">{title(e)}{hb && <span className={`u8-hb ${hb}`} data-handback={hb}><Ic d={hb === 'manual' ? IC.user : IC.repeat} s={12} />{HANDBACK[hb]}</span>}{more > 0 && <span className="u8-hb" data-folded={more} title={`이날 같은 ${FOLD_NAME[NOISE[e.code ?? '']]}를 이 줄에 묶었습니다`}><Ic d={IC.repeat} s={12} />외 {more} 건</span>}{who && <small data-who>{who}</small>}</div>
     <span className="catx"><Ic d={g?.ic ?? IC.info} s={16} />{g?.name ?? '기타'}</span>
     <div className="rb">{r || '없음'}{r && simName(sim) && <span className={`rt2${sim ? ' sim' : ''}`}>{simName(sim)}</span>}</div>
     <div className="tm">{clock(stamp(e))}</div>
@@ -447,7 +500,7 @@ function EventView({ e, list, n, c, f, quick, back: leave, pick, fromBell }: { e
       <span className="g dk st"><Ic d={IC.cal} s={17} />{clock(stamp(e))}<small>{d.md}</small></span>
       {move ? <span className="g dk st" data-mode><Ic d={IC.mount} s={17} />{move.to.name.replace(/ Mode$/, '')}<small>바뀐 모드</small></span>
         : gait ? <span className="g dk st" data-mode={gait}><Ic d={IC.mount} s={17} />{modeName(gait).name.replace(/ Mode$/, '')}<small>그때 모드</small></span>
-        : <span className="g dk st" data-missing="mode" title="서버에 당시 모드 값이 없습니다"><Ic d={IC.mount} s={17} />모드<small>{NONE_TEXT}</small></span>}
+        : null}
       <span className="g dk st"><Ic d={g?.ic ?? IC.info} s={17} />{g?.name ?? '기타'}<small>묶음</small></span>
       {e.run_id && <button type="button" className="btns" style={{ marginLeft: 'auto' }} aria-expanded={run} onClick={() => setRun(!run)} ref={runBtn} data-run><Ic d={IC.task} s={17} />실행 기록 보기</button>}
       {robot && !c.historyOnly?.has(robot.id) && <button type="button" className="btns" id="n-robot" style={e.run_id ? undefined : { marginLeft: 'auto' }} onClick={() => { c.pick?.(robot.id); c.go('fleet'); }}><Ic d={IC.robot} s={17} />{r} 로봇 보기</button>}
@@ -580,10 +633,9 @@ function ClipView({ e, n, c }: { e: Ev; n: Names; c: HistoryCtx }) {
     <div className="pane inf">
       <ScenePlace scene={scene} shot={poster ? 'poster' : ready && !mediaError ? 'frame' : 'none'}>
         {poster ? <img src={poster} alt="" aria-hidden /> : ready && !mediaError && <video src={`${ready.url}#t=0.1`} preload="metadata" muted playsInline aria-hidden tabIndex={-1} />}</ScenePlace>
-      <div style={{ flex: '1.1' }}><span>몸 기울기 최대</span>{peak !== null ? <><b data-peak-tilt><Ic d={IC.angle} s={20} />{Math.round(peak)}°</b><span>{english ? 'From the joint record' : '관절 기록에서 셈'}</span></>
-        : <><b className="u8-none"><Ic d={IC.angle} s={20} />{NONE_TEXT}</b><span>{english ? 'No peak tilt recorded' : '최대 기울기 기록 없음'}</span></>}</div>
+      {peak !== null && <div style={{ flex: '1.1' }}><span>몸 기울기 최대</span><b data-peak-tilt><Ic d={IC.angle} s={20} />{Math.round(peak)}°</b><span>{english ? 'From the joint record' : '관절 기록에서 셈'}</span></div>}
       <SpeedCell scene={scene} />
-      <div style={{ flex: '1.3' }}><span>클립 범위</span>{ready ? <b><Ic d={IC.film} s={20} />{(E - S).toFixed(1)} {unit}</b> : <b className="u8-none"><Ic d={IC.film} s={20} />{NONE_TEXT}</b>}
+      <div style={{ flex: '1.3' }}><span>클립 범위</span>{ready ? <b><Ic d={IC.film} s={20} />{(E - S).toFixed(1)} {unit}</b> : <b className="u8-none"><Ic d={IC.film} s={20} />{english ? 'Making' : '만드는 중'}</b>}
         <span>{history || kept ? (ready ? `${sign(S)} ~ ${sign(E)}` : english ? 'Recorded frame range' : '측정 프레임 범위')
           : english ? (end === null && got ? '10 s before until recovery' : '10 s before to 5 s after')
             : `10 초 전부터 ${end === null && got ? '일어설 때까지' : '5 초 뒤까지'}`}</span></div>
@@ -636,12 +688,10 @@ function InfoView({ e, n, c, pick }: { e: Ev; n: Names; c: HistoryCtx; pick: (e:
           <span style={{ fontSize: '22px', fontWeight: '800' }} data-said>{title(e)}</span>
         </div>}
       </div>
-      <div style={{ marginTop: '52px', fontSize: '15px', fontWeight: '800', marginBottom: '8px' }}>진행 순서</div>
-      {step ? <div className="row" style={{ height: '64px', gap: '14px', borderBottom: '1px solid var(--line)', fontSize: '14.5px', fontWeight: '700' }} data-step>
+      {step && <><div style={{ marginTop: '52px', fontSize: '15px', fontWeight: '800', marginBottom: '8px' }}>진행 순서</div>
+      <div className="row" style={{ height: '64px', gap: '14px', borderBottom: '1px solid var(--line)', fontSize: '14.5px', fontWeight: '700' }} data-step>
         <span className="mu2" style={{ width: '80px', fontSize: '13.5px' }}>{clock(stamp(e))}</span><Ic d={g?.ic ?? IC.info} s={19} style={{ color: '#00c389' }} />
-        <span>{step.name}</span><span className="mu2">임무 {step.mission ?? '이름 모름'} · {step.point} 번째 지점 · {step.step} 번째 단계</span></div>
-        : <div className="row mu2" style={{ height: '64px', gap: '14px', borderBottom: '1px solid var(--line)', fontSize: '14.5px', fontWeight: '700' }} data-missing="steps">
-        <span className="mu2" style={{ width: '80px', fontSize: '13.5px' }}>{clock(stamp(e))}</span><Ic d={IC.info} s={19} />진행 순서는 서버에 값 없음</div>}
+        <span>{step.name}</span><span className="mu2">임무 {step.mission ? `${step.mission} · ` : ''}{step.point} 번째 지점 · {step.step} 번째 단계</span></div></>}
       {move && <>
         {/* 모드 전환 그때 값(조정 12/03 16:10 「나」): 클립 없이 일어난 곳 · 사건 전 속도 · 알림 · 장면 그림 한 장. 클립 화면 아래 줄과 같은 칸 */}
         <div style={{ marginTop: '36px', fontSize: '15px', fontWeight: '800', marginBottom: '8px' }}>바뀐 때</div>
@@ -650,9 +700,9 @@ function InfoView({ e, n, c, pick }: { e: Ev; n: Names; c: HistoryCtx; pick: (e:
           <SpeedCell scene={scene} />
           <AlertCell scene={scene} />
         </div></>}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: '0', position: 'absolute', left: '30px', right: '30px', bottom: '28px', borderTop: '1px solid var(--line)', paddingTop: '24px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${e.robot_at ? 3 : 2},1fr)`, gap: '0', position: 'absolute', left: '30px', right: '30px', bottom: '28px', borderTop: '1px solid var(--line)', paddingTop: '24px' }}>
         <div><div className="mu2" style={{ fontSize: '13px', fontWeight: '600' }}>사람</div><div style={{ fontSize: '18px', fontWeight: '800', marginTop: '6px' }} data-fact="who">{n.user(e) || '로봇'}</div></div>
-        <div><div className="mu2" style={{ fontSize: '13px', fontWeight: '600' }}>로봇 시각</div><div style={{ fontSize: '18px', fontWeight: '800', marginTop: '6px' }} data-fact="robot-at">{e.robot_at ? full(e.robot_at) : NONE_TEXT}</div></div>
+        {e.robot_at && <div><div className="mu2" style={{ fontSize: '13px', fontWeight: '600' }}>로봇 시각</div><div style={{ fontSize: '18px', fontWeight: '800', marginTop: '6px' }} data-fact="robot-at">{full(e.robot_at)}</div></div>}
         <div><div className="mu2" style={{ fontSize: '13px', fontWeight: '600' }}>서버가 받은 시각</div><div style={{ fontSize: '18px', fontWeight: '800', marginTop: '6px' }} data-fact="at">{full(e.at)}</div></div>
       </div>
     </div>
@@ -660,7 +710,7 @@ function InfoView({ e, n, c, pick }: { e: Ev; n: Names; c: HistoryCtx; pick: (e:
       <div className="ttl">같은 시간대{r ? ` ${r}` : ''}</div>
       <div className="mu2" style={{ fontSize: '13px', fontWeight: '600', marginTop: '6px' }}>그날 사건</div>
       <div className="u8-near" style={{ marginTop: '16px' }}>
-        {near.items.map((x) => { const xl = lvOf(x);
+        {foldNoise(near.items).list.map((x) => { const xl = lvOf(x);
           return <button type="button" key={x.id} className={`sev${x.id === e.id ? ' sel' : ''}`} style={{ height: '64px' }} onClick={() => pick(x)}><span className={`dt ${xl}`}><Ic d={LV[xl][1]} s={17} /></span>
             <div style={{ flex: '1', minWidth: '0' }}>{title(x)}<small>{clock(stamp(x))}</small></div>{clipEvent(x) && <Ic d={IC.film} s={16} style={{ color: '#9aa19d' }} />}</button>; })}
         {near.err && <p className="u8-msg" role="alert">그날 사건을 받지 못했습니다. {why(near.err)}</p>}
