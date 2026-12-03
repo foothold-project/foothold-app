@@ -304,3 +304,13 @@
 .p4-thn{gap:7px;margin-top:8px;font-size:13.5px;font-weight:800}
 .p4-thk{color:var(--prt);display:flex}
 .p4-sub [data-u4-simtag]{display:none!important}
+.p4-set .st-side button{justify-content:flex-start!important;min-height:38px!important;text-align:left}
+.p4-set .lv-card{border:0!important;background:none!important;border-radius:0!important;padding:0!important;box-shadow:none!important}
+.p4-set .lv-card+.lv-card{border-top:1px solid var(--line)!important;padding-top:16px!important}
+.p4-set .fh-form{gap:12px}
+.p4-set .fh-field{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:700;color:var(--mu)}
+.p4-set .fh-row{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}
+.p4-set .fh-row>.fh-field{flex:1;min-width:200px}
+.p4-set .btn{min-height:42px;padding:0 16px;border-radius:12px;font-size:14px;font-weight:800;white-space:nowrap}
+.p4-rwifi .wifi-form[data-wifi-phase=form]>h3{display:none}
+.p4-btnp,.p4-btns,.p4-btnl{font-weight:800!important;white-space:nowrap}
