@@ -108,16 +108,18 @@ const IconTool = ({ d }: { d: ReactNode }) => <svg width="20" height="20" viewBo
 const snap = (v: number, by = 0.05) => +(Math.round(v / by) * by).toFixed(2);
 const clamp = (v: number, a: number) => Math.max(-a, Math.min(a, v));
 const toRad = (d: number) => +((d * Math.PI) / 180).toFixed(4);
-const describe = (it: Item) => it.kind === 'box' ? `${it.sx}×${it.sy} m · 높이 ${it.h} m`
-  : it.kind === 'stairs' ? `${it.steps}단 · 끝 높이 ${+(it.steps * it.rise).toFixed(2)} m`
-  : it.kind === 'ramp' ? `${it.length} m · 높이 ${it.h} m · ${deg(Math.atan2(it.h, it.length)).toFixed(1)}°` : `${it.length}×${it.width} m · 깊이 0.5 m`;
+/** 길이 글자: 소수 둘째 자리까지(16.400000000000002 → 16.4). 저장값은 그대로 두고 보이는 글자만 */
+export const m2 = (v: number) => String(+(+v).toFixed(2));
+const describe = (it: Item) => it.kind === 'box' ? `${m2(it.sx)}×${m2(it.sy)} m · 높이 ${m2(it.h)} m`
+  : it.kind === 'stairs' ? `${it.steps}단 · 끝 높이 ${m2(it.steps * it.rise)} m`
+  : it.kind === 'ramp' ? `${m2(it.length)} m · 높이 ${m2(it.h)} m · ${deg(Math.atan2(it.h, it.length)).toFixed(1)}°` : `${m2(it.length)}×${m2(it.width)} m · 깊이 0.5 m`;
 const tone = (k: number) => `color-mix(in srgb, var(--accent) ${Math.round(14 + 66 * Math.max(0, Math.min(1, k)))}%, var(--panel2))`;
 
 /** 숫자 칸: 치는 동안의 글자(«0.»·빈칸)는 그대로 두고, 숫자가 되는 순간만 올린다. 범위 밖 값도 올려서 validate 가 이유를 보인다 */
 function Num({ label, value, step, onSet }: { label: string; value: number; step: number; onSet: (v: number) => void }) {
   const [draft, setDraft] = useState<string | null>(null);
   return <label className="fh-field"><span className="lbl">{label}</span>
-    <input className="inp" type="number" step={step} value={draft ?? String(value)} onBlur={() => setDraft(null)}
+    <input className="inp" type="number" step={step} value={draft ?? String(+value.toFixed(3))} onBlur={() => setDraft(null)}
       onChange={(e) => { const t = e.target.value; setDraft(t); if (t !== '' && Number.isFinite(Number(t))) onSet(Number(t)); }} /></label>;
 }
 
@@ -343,7 +345,7 @@ export function Terrain() {
             })}>옮기기</button><button type="button" className="btns" onClick={() => setWipe('')}>취소</button></div>
           : <div className={`site tr-card${t.spec.id === spec.id ? ' on' : ''}`}>
             <button type="button" className="tr-open" aria-pressed={t.spec.id === spec.id} disabled={busy || !!t.archived_at} onClick={() => { void pull(t.spec.id); }}>
-              <span className="av"><IconTool d={MOUNT} /></span><span className="u7-site-copy"><span translate="no">{t.spec.name}</span><small>{t.archived_at ? '휴지통' : `${t.spec.size[0]}×${t.spec.size[1]} m · 물체 ${t.spec.items.length}개`}</small></span></button>
+              <span className="av"><IconTool d={MOUNT} /></span><span className="u7-site-copy"><span translate="no">{t.spec.name}</span><small>{t.archived_at ? '휴지통' : `${m2(t.spec.size[0])}×${m2(t.spec.size[1])} m · 물체 ${t.spec.items.length}개`}</small></span></button>
             {admin && <span className="tr-acts">{t.archived_at
               ? <button type="button" className="tr-ic" disabled={busy} aria-label={`${t.spec.name} 되돌리기`} title="되돌리기" onClick={() => serverTask(async () => {
                   const restored = await api.restoreTerrain(t.spec.id, cancel.current?.signal); if (!cancel.current?.signal.aborted) upsert(restored);
@@ -358,7 +360,7 @@ export function Terrain() {
             <button type="button" className="btns" onClick={() => setWipe('')}>취소</button></div>
           : <div className={`site tr-card${t.id === spec.id ? ' on' : ''}`}>
             <button type="button" className="tr-open" aria-pressed={t.id === spec.id} disabled={!t.spec} onClick={() => { if (t.spec) open(t.spec); }}>
-              <span className="av"><IconTool d={MOUNT} /></span><span className="u7-site-copy"><span translate="no">{t.spec?.name ?? t.id}</span><small>{t.spec ? `${t.spec.size[0]}×${t.spec.size[1]} m · 물체 ${t.spec.items.length}개 · 저장 전` : '읽을 수 없는 저장본'}</small></span></button>
+              <span className="av"><IconTool d={MOUNT} /></span><span className="u7-site-copy"><span translate="no">{t.spec?.name ?? t.id}</span><small>{t.spec ? `${m2(t.spec.size[0])}×${m2(t.spec.size[1])} m · 물체 ${t.spec.items.length}개 · 저장 전` : '읽을 수 없는 저장본'}</small></span></button>
             <span className="tr-acts">
               {admin && t.spec && !remote.some((r) => r.spec.id === t.id) && <button type="button" className="tr-ic" data-terrain-migrate aria-label={`${t.spec.name} 서버에 저장`} title="서버에 저장" disabled={busy || !ready || !!validateSpec(t.spec).errors.length} onClick={() => storeServer(t.spec!)}><IconTool d={UPLOAD_D} /></button>}
               <button type="button" className="tr-ic" aria-label={`${t.spec?.name ?? t.id} 지우기`} title="지우기" data-terrain-wipe onClick={() => setWipe(t.id)}><IconTool d={TRASH_D} /></button></span>
@@ -508,7 +510,7 @@ export function Terrain() {
         </div>
         <div className="mx-head"><b className="fh-grow">물체</b><span className="mx-tag">{spec.items.length} / {MAX_ITEMS}</span></div>
         <ul className="mx-list" aria-label="물체 목록">
-          <li className="mx-row"><button type="button" className="mx-name" aria-pressed={sel === 'spawn'} data-terrain-row="spawn" onClick={() => setSel('spawn')}><b>시작 위치</b><small>{spec.spawn[0]}, {spec.spawn[1]}</small></button></li>
+          <li className="mx-row"><button type="button" className="mx-name" aria-pressed={sel === 'spawn'} data-terrain-row="spawn" onClick={() => setSel('spawn')}><b>시작 위치</b><small>{m2(spec.spawn[0])}, {m2(spec.spawn[1])} m</small></button></li>
           {spec.items.map((it, i) => { const iss = issuesOf(i); return <li key={i} className="mx-row" data-bad={iss.some((x) => x.bad) || undefined}>
             <button type="button" className="mx-name mx-name2" aria-pressed={sel === i} data-terrain-row={i} onClick={() => setSel(i)}>
               <b>{i + 1} · {KIND[it.kind].name}</b><small>{describe(it)}</small>
