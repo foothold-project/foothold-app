@@ -73,16 +73,26 @@ class RoundTrip:
         self.reset()
 
     def reset(self):
-        self.next, self.sent, self.seen = 0, {}, []
+        self.next, self.sent, self.seen, self.across_stop = 0, {}, [], set()
 
     def probe(self, now):
         self.next = (self.next + 1) % 2**31
         self.sent = {k: at for k, at in self.sent.items() if 0 <= now - at < self.LOST_S}
+        self.across_stop &= set(self.sent)
         self.sent[self.next] = now
         return self.next
 
+    def stop_received(self):
+        """서버 STOP 을 받았다: 그 전에 보낸 순번의 echo 는 서버가 STOP 뒤로 미뤄 보낸 것이라 왕복 표본으로 쓰지 않는다
+        (Codex 9차 반려 1 · 222 ms 송신 지연에서 0.55 s 표본이 10 s 동안 새 목표를 막음). 돌아오기 전까지는 기다린 시간을
+        지금처럼 왕복으로 친다 (worst)."""
+        self.across_stop |= set(self.sent)
+
     def echo(self, now, probe):
         at = self.sent.pop(probe, None) if isinstance(probe, int) and not isinstance(probe, bool) else None
+        if probe in self.across_stop:
+            self.across_stop.discard(probe)
+            return
         if at is not None and 0 <= now - at < self.LOST_S:
             self.seen.append((now, now - at))
 
@@ -514,6 +524,7 @@ class DriveSession(Session):
                 self.core.stop('outside server-drive command table')
                 return self._finish((MotionCommand('stop'),), state=True)
             if frame.get('t') == 'stop':
+                self.rtt.stop_received()   # 이 STOP 전에 보낸 순번의 echo 는 왕복 표본이 아니다 (Codex 9차 반려 1)
                 # 사람 STOP 만 목표를 끝낸다. 잠깐 멈춤 (회수 · 권한 늦음 등) 은 목표를 남겨 0 으로 섰다가 이어 간다 (팀장 12/04 02:42)
                 if self.goal is not None and frame.get('cause') == 'user_stop':
                     self.goal.cancel('STOP')
