@@ -198,23 +198,16 @@ export function useRoute(x: Scenario | undefined, places: Place[], cancel?: Abor
   const on = v && x ? x.waypoints.map((w, i) => ({ w, i })).filter(({ w }) => w.floor_id === floor) : [];
   const px = (w: { x: number; y: number }): P => toPixel(v!, w.x, w.y);
   const inNoGo = (w: ScenarioWaypoint) => !!v && (cells ? noGoAt(cells, px(w)) : v.features.zones.some((z) => z.type === 'NO_GO' && inPolygon(z.polygon, w.x, w.y)));
-  // 동선 = 바둑판 직각 꺾은선(팀장 12/03 13:43 · 빗선 금지): 두 지점이 가로 · 세로 둘 다 다르면 모서리 한 점(cm)을 거쳐 그림. 모서리는 금지 구역을 지나지 않는 쪽
+  // 동선 = 지점 사이 곧은 선분 하나(기울어도 됨 · 통로를 따라감). 직각 모서리 · 작은 계단 없음(팀장 12/03 20:32 「지그재그 없이 직선 · 꺾은선」 · 조정 20:57)
   const segs = on.slice(1).flatMap((b, k) => { const a = on[k]; if (b.i !== a.i + 1) return [];
-    const pa = px(a.w), pb = px(b.w), cross = (u: P, w: P) => !!cells && crosses(cells, u, w), cm = corner(a.w, b.w, (m) => { const c = px(m); return cross(pa, c) || cross(c, pb); });
-    const c = cm ? px(cm) : undefined;
-    return [{ a: pa, b: pb, c, cm, hit: c ? cross(pa, c) || cross(c, pb) : cross(pa, pb) }]; });
+    const pa = px(a.w), pb = px(b.w);
+    return [{ a: pa, b: pb, c: undefined as P | undefined, hit: !!cells && crosses(cells, pa, pb) }]; });
   const hits = segs.filter((s) => s.hit).length + on.filter(({ w }) => inNoGo(w)).length;
   const r = v ? Math.max(v.width, v.height) / 70 : 1;
   const more = x ? x.waypoints.length - on.length : 0;
   return { floor, place, vid, v, look, mapErr, retry: () => setMn((k) => k + 1), pr, on, segs, hits, inNoGo, px, r, more };
 }
 export type Route = ReturnType<typeof useRoute>;
-/** 직각 모서리(지도 m): 가로 · 세로 차가 둘 다 0.5 m 넘을 때만. 먼저 가로로 간 뒤 세로(bad 면 세로 먼저) · 둘 다 bad 면 앞 것 */
-export function corner(a: { x: number; y: number }, b: { x: number; y: number }, bad: (m: { x: number; y: number }) => boolean = () => false) {
-  if (Math.abs(a.x - b.x) < 0.5 || Math.abs(a.y - b.y) < 0.5) return undefined;
-  const c = [{ x: b.x, y: a.y }, { x: a.x, y: b.y }];
-  return c.find((m) => !bad(m)) ?? c[0];
-}
 /** 구간을 그릴 점들(a → 모서리 → b) · svg points 글 */
 export const segPts = (s: { a: P; b: P; c?: P }) => (s.c ? [s.a, s.c, s.b] : [s.a, s.b]).map((q) => q.join(',')).join(' ');
 /** 미리 확인 판정 한 곳(12/03): 서버 미리 확인(갈 수 있는가) + 지도 판의 접근 금지 구역 겹침(route.hits). 겹치면 서버가 「갈 수 있음」 이어도 겹침을 알림 · 같은 정보를 지도 위에 따로 두지 않음 */

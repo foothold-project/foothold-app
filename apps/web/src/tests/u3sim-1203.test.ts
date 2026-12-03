@@ -1,24 +1,12 @@
 // 임무 지도 「시뮬」 보기 · 직각 동선(팀장 12/03 13:43)
 import { describe, expect, it } from 'vitest';
 import type { Robot, User } from '../fake';
-import { corner, segPts } from '../screens/missiontab';
+import { segPts } from '../screens/missiontab';
 import { simBotOf } from '../screens/missionsu6plan';
 
-describe('동선 = 바둑판 직각 꺾은선(빗선 금지)', () => {
-  it('가로 · 세로 둘 다 다르면 모서리 한 점 · 기본은 가로 먼저', () => {
-    expect(corner({ x: 0, y: 0 }, { x: 10, y: 5 })).toEqual({ x: 10, y: 0 });
-  });
-  it('가로 먼저 모서리가 막히면(금지 구역) 세로 먼저', () => {
-    expect(corner({ x: 0, y: 0 }, { x: 10, y: 5 }, (m) => m.x === 10 && m.y === 0)).toEqual({ x: 0, y: 5 });
-  });
-  it('이미 한 축 위(0.5 m 안)면 모서리 없음 · 곧은 선', () => {
-    expect(corner({ x: 0, y: 0 }, { x: 10, y: 0.3 })).toBeUndefined();
-    expect(corner({ x: 2, y: 0 }, { x: 2, y: -8 })).toBeUndefined();
-  });
-  it('그리는 점: 모서리가 있으면 a → c → b, 이웃 두 점은 늘 가로 또는 세로', () => {
-    const pts = segPts({ a: [0, 0], c: [10, 0], b: [10, 5] }).split(' ').map((q) => q.split(',').map(Number));
-    expect(pts).toEqual([[0, 0], [10, 0], [10, 5]]);
-    for (let i = 1; i < pts.length; i++) expect(pts[i][0] === pts[i - 1][0] || pts[i][1] === pts[i - 1][1]).toBe(true);
+describe('동선 = 지점 사이 곧은 선분(직각 모서리 · 계단 없음 · 조정 12/03 20:57)', () => {
+  it('모서리가 없으면 a → b 두 점', () => {
+    expect(segPts({ a: [0, 0], b: [10, 5] })).toBe('0,0 10,5');
   });
 });
 
