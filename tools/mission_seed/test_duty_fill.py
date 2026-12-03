@@ -126,3 +126,53 @@ def test_patrols_go_through_the_admin_duty_route_and_rollback_deletes_them(monke
     monkeypatch.setattr(sys, 'argv', ['duty_fill', '--account-file', '', '--rollback', str(ledger)])
     duty_fill.main()
     assert [path for method, path, _ in calls if method == 'DELETE'] == [f'/api/v1/schedule/slots/{i}' for i in made]
+
+
+def test_interrupted_fill_still_writes_the_ledger_of_slots_made(monkeypatch, tmp_path):
+    """12/03 재검토 3 차 4: 쓰기 둘이 된 뒤 503 으로 멈춰도 ledger 에 두 칸이 남아 --rollback 이 지운다."""
+    import json
+    import sys
+    import pytest
+    import duty_fill
+
+    calls = []
+
+    class FakeApi:
+        def __init__(self, base, dry=False):
+            pass
+
+        def login(self, *_):
+            pass
+
+        def call(self, method, path, body=None, params=None, write=False, headers=None):
+            calls.append((method, path, body))
+            if path == '/api/v1/org/settings':
+                return dict(shift_change_times=['07:00', '19:00'], shift_handover_min=30, busy_hours=[])
+            if path == '/api/v1/robots':
+                return [dict(id='a', name='K-02', simulation=True, shift_crew='DAY')]
+            if path == '/api/v1/schedule':
+                return dict(slots=[dict(robot_id='a', kind='CONFIRMED', scenario_id='s1', scenario_version=1,
+                                        assignment_id='as1', memo='mission-v3 F-A 06:00', run_state='DONE',
+                                        start=at(6, 0).isoformat(), end=at(6, 30).isoformat())]
+                            if params['day'] == '2026-12-03' else [])
+            if path.startswith('/api/v1/scenarios/'):
+                return dict(waypoints=[dict(x=0, y=0)])
+            if method == 'POST':
+                if sum(m == 'POST' for m, *_ in calls) > 2:
+                    raise duty_fill.ApiError(503, 'TEST_INTERRUPTION', 'synthetic')
+                return dict(id=f'slot-{len(calls)}')
+            return None
+
+    monkeypatch.setattr(duty_fill, 'Api', FakeApi)
+    monkeypatch.setattr(duty_fill, 'account', lambda _: ('u', 'p'))
+    ledger = tmp_path / 'ledger.json'
+    monkeypatch.setattr(sys, 'argv', ['duty_fill', '--api', 'http://fake', '--from', '2026-12-03T07:00',
+                                      '--until', '2026-12-03T19:30', '--ledger', str(ledger)])
+    with pytest.raises(duty_fill.ApiError):
+        duty_fill.main()
+    made = json.loads(ledger.read_text(encoding='utf-8'))['slots']
+    assert len(made) == 2
+    calls.clear()
+    monkeypatch.setattr(sys, 'argv', ['duty_fill', '--account-file', '', '--rollback', str(ledger)])
+    duty_fill.main()
+    assert [path for method, path, _ in calls if method == 'DELETE'] == [f'/api/v1/schedule/slots/{i}' for i in made]

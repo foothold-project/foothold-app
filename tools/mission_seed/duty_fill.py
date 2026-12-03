@@ -256,30 +256,33 @@ def main():
                 todo.append((r, 'BATTERY_SWAP', e + timedelta(minutes=hold_min) , e + timedelta(minutes=hold_min + AFTER_SHIFT_MIN), None))
     ledger = dict(api=args.api, dry_run=args.dry_run, at=datetime.now(tz).isoformat(), start=start.isoformat(),
                   until=until.isoformat(), slots=[], conflicts=[], by_robot={}, plan=[])
-    for r, kind, s, e, item in sorted(todo, key=lambda x: (x[2], x[0]['name'])):
-        if any(a < e and s < b for a, b in taken.get(r['id'], [])):
-            ledger['conflicts'].append(dict(memo=f"{r['name']} {s.astimezone(tz).strftime('%H:%M')} 기존 칸과 겹침"))
-            continue
-        taken.setdefault(r['id'], []).append((s, e))
-        memo = f"{FILL} {s.astimezone(tz).strftime('%m-%d %H:%M')} {r['name']}" + (f" {item['name']}" if item else ' 충전')
-        body = dict(robot_id=r['id'], start=s.isoformat(), end=e.isoformat(), kind=kind, memo=memo)
-        if item:
-            body.update(scenario_id=item['scenario_id'], scenario_version=item['scenario_version'],
-                        assignment_id=item['assignment_id'], gait='start')
-        ledger['plan'].append(dict(robot=r['name'], kind=kind, start=s.astimezone(tz).strftime('%m-%d %H:%M'),
-                                   end=e.astimezone(tz).strftime('%H:%M'), what=item['name'] if item else '충전'))
-        try:
-            # 순찰 칸은 관리자 전용 근무조 길 (서버가 duty 표지를 둔다 · 12/03 재검토 1), 충전 칸은 일반 길
-            out = api.call('POST', DUTY_PATH if kind == 'CONFIRMED' else '/api/v1/schedule/slots', body, write=True)
-        except ApiError as ex:
-            if ex.code != 'SCHEDULE_CONFLICT':
-                raise
-            ledger['conflicts'].append(dict(memo=memo))
-            continue
-        ledger['slots'].append(out['id'] if out else 'dry')
-        ledger['by_robot'][r['name']] = ledger['by_robot'].get(r['name'], 0) + 1
-    if args.ledger:
-        json.dump(ledger, open(args.ledger, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    try:
+        for r, kind, s, e, item in sorted(todo, key=lambda x: (x[2], x[0]['name'])):
+            if any(a < e and s < b for a, b in taken.get(r['id'], [])):
+                ledger['conflicts'].append(dict(memo=f"{r['name']} {s.astimezone(tz).strftime('%H:%M')} 기존 칸과 겹침"))
+                continue
+            taken.setdefault(r['id'], []).append((s, e))
+            memo = f"{FILL} {s.astimezone(tz).strftime('%m-%d %H:%M')} {r['name']}" + (f" {item['name']}" if item else ' 충전')
+            body = dict(robot_id=r['id'], start=s.isoformat(), end=e.isoformat(), kind=kind, memo=memo)
+            if item:
+                body.update(scenario_id=item['scenario_id'], scenario_version=item['scenario_version'],
+                            assignment_id=item['assignment_id'], gait='start')
+            ledger['plan'].append(dict(robot=r['name'], kind=kind, start=s.astimezone(tz).strftime('%m-%d %H:%M'),
+                                       end=e.astimezone(tz).strftime('%H:%M'), what=item['name'] if item else '충전'))
+            try:
+                # 순찰 칸은 관리자 전용 근무조 길 (서버가 duty 표지를 둔다 · 12/03 재검토 1), 충전 칸은 일반 길
+                out = api.call('POST', DUTY_PATH if kind == 'CONFIRMED' else '/api/v1/schedule/slots', body, write=True)
+            except ApiError as ex:
+                if ex.code != 'SCHEDULE_CONFLICT':
+                    raise
+                ledger['conflicts'].append(dict(memo=memo))
+                continue
+            ledger['slots'].append(out['id'] if out else 'dry')
+            ledger['by_robot'][r['name']] = ledger['by_robot'].get(r['name'], 0) + 1
+    finally:  # 중간에 멈춰도 (요청 오류 · 중단) 그때까지 만든 칸은 ledger 에 남아 --rollback 으로 지운다 (12/03 재검토 3 차 4)
+        if args.ledger:
+            with open(args.ledger, 'w', encoding='utf-8') as f:
+                json.dump(ledger, f, ensure_ascii=False, indent=1)
     kinds = {}
     for x in ledger['plan']:
         kinds[x['kind']] = kinds.get(x['kind'], 0) + 1

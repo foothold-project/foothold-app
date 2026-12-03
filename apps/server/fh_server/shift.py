@@ -407,37 +407,46 @@ def restore_substitute(db, org_id, slot_id):
                 or substitute_slot_id(data['slot_id']) != row.id
                 or any(n.get('robot_id') != str(row.robot_id) for n in cut)):
             continue
-        restore(db, org_id, cut)
+        restore(db, org_id, cut, skip=row.id)
         return
 
 
-def restore(db, org_id, cut):
+def restore(db, org_id, cut, skip=None):
     """시작하지 못한 대신 맡기: call_out 이 자르거나 밀거나 지운 배터리 교체 칸을 원래 시각으로 되살린다 (12/03 검토 4).
 
     잘린 뒤 그대로인 칸만 되돌린다 (12/03 재검토 2 차 2): 그 사이 운영자가 PATCH 로 고친 칸 (시각이 call_out 이 남긴 값과
-    다름) 은 사람 값을 둔다. 지운 칸은 같은 id 가 없을 때만 다시 만든다. 잠금 차례는 일정 PATCH 와 같게 로봇 행 → 칸 행."""
+    다름) 은 사람 값을 둔다. 지운 칸은 같은 id 가 없을 때만 다시 만든다. 잠금 차례는 일정 PATCH 와 같게 로봇 행 → 칸 행.
+
+    그 사이 생긴 다른 칸 (운영자가 빈 구간에 넣은 정비 등) 과는 겹치지 않게 되살린다 (12/03 재검토 3 차 2): 늘리는 쪽은
+    다른 칸 바로 앞 · 뒤까지만, 지운 칸은 겹치는 칸이 있으면 다시 만들지 않는다. skip: 시작하지 못한 대신 맡기 칸 자신."""
     from datetime import datetime as dt
     notes = [n for n in cut or () if n.get('slot_id')]
     for rid in sorted({n['robot_id'] for n in notes}):
         db.scalar(select(Robot.id).where(Robot.org_id == org_id, Robot.id == UUID(rid)).with_for_update(key_share=True))
+    ours = [UUID(n['slot_id']) for n in notes] + ([skip] if skip is not None else [])  # 같이 잘린 칸끼리는 원래대로
     for note in notes:
         start, end = dt.fromisoformat(note['start_at']), dt.fromisoformat(note['end_at'])
         row = db.scalar(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id,
                         ScheduleSlot.id == UUID(note['slot_id'])).with_for_update())
+        others = [(a, b) for a, b in db.execute(select(ScheduleSlot.start_at, ScheduleSlot.end_at).where(
+            ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == UUID(note['robot_id']),
+            ScheduleSlot.id.not_in(ours),
+            ScheduleSlot.start_at < end, ScheduleSlot.end_at > start, LIVE))]
         if row is None:
-            if note.get('action') == 'REMOVED':
+            if note.get('action') == 'REMOVED' and not others:
                 db.add(ScheduleSlot(id=UUID(note['slot_id']), org_id=org_id, robot_id=UUID(note['robot_id']),
                     kind='BATTERY_SWAP', start_at=start, end_at=end, memo=note.get('memo') or '',
                     created_by=UUID(note['created_by'])))
         elif (row.kind == 'BATTERY_SWAP' and str(row.robot_id) == note['robot_id'] and note.get('cut_start_at')
                 and (row.start_at, row.end_at) == (dt.fromisoformat(note['cut_start_at']),
                                                    dt.fromisoformat(note['cut_end_at']))):
-            row.start_at, row.end_at = start, end
+            row.start_at = max([start] + [b for a, b in others if b <= row.start_at])
+            row.end_at = min([end] + [a for a, b in others if a >= row.end_at])
 
 
 def failed(factory, org_id, item, code):
     with factory() as db, db.begin():
-        restore(db, org_id, item.get('swap_cut'))
+        restore(db, org_id, item.get('swap_cut'), skip=UUID(str(item['slot_id'])))
         db.add(render(db, Event(org_id=org_id, category='RUN', code='SHIFT_SUBSTITUTE_FAILED', severity='WARN',
             robot_id=UUID(item['robot_id']), user_id=item['user_id'],
             data={'slot_id': str(item['slot_id']), 'from_slot_id': str(item['from_slot_id']), 'reason': code})))
@@ -575,6 +584,12 @@ def open_charge(factory, org_id, robot_id, soc, at, reason):
                 ScheduleSlot.kind == 'BATTERY_SWAP', ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at).limit(1)):
             return None
         end = at + charge_minutes(soc)
+        # 정비 중이면 열지 않고, 곧 정비가 잡혀 있으면 그 앞에서 끝낸다 (12/03 재검토 3 차 1: 정비 중 충전 ON)
+        end = min([end] + list(db.scalars(select(ScheduleSlot.start_at).where(ScheduleSlot.org_id == org_id,
+            ScheduleSlot.robot_id == robot.id, ScheduleSlot.kind == 'MAINTENANCE', ScheduleSlot.start_at < end,
+            ScheduleSlot.end_at > at))))
+        if end <= at:
+            return None
         row = ScheduleSlot(org_id=org_id, robot_id=robot.id, kind='BATTERY_SWAP', start_at=at, end_at=end,
                            memo=f'자동 충전 · 배터리 {round(soc)} %', created_by=robot.owner_user_id)
         db.add(row)
@@ -600,6 +615,9 @@ async def recharge(sched, at):
         soc = (peer.state.get('battery') or {}).get('soc')
         run = (peer.state.get('reported_run') or {}).get('status')
         sent = sched.charge_sent.get(rid)
+        lease = rt.arbiter.robot(rid)
+        if (lease.holder and lease.holder.holder_type == 'USER') or lease.request or lease.transfer:
+            continue  # 사람이 조종 중 (또는 받는 중): 충전 중에는 몸이 움직이지 않는다 (12/03 재검토 3 차 1)
         if (soc is None or soc >= settings.run_min_battery_pct or (run is not None and run not in ACTIVE_DONE)
                 or rid in getattr(rt, 'scheduled_runs', {}) or any(str(p.get('robot_id')) == rid
                                                                    for p in sched.pending.values())

@@ -193,8 +193,8 @@ class ScenarioSource:
                 import time
                 give_up = time.monotonic() + FETCH_BUDGET_S
                 for attempt in range(FETCH_ATTEMPTS):
-                    if attempt:
-                        time.sleep(random.uniform(*FETCH_JITTER_S) * attempt)
+                    if attempt:  # 기다림도 한도 안에서 (12/03 재검토 3 차 3: 한도를 다 쓴 뒤 지터만큼 넘겼다)
+                        time.sleep(max(0., min(random.uniform(*FETCH_JITTER_S) * attempt, give_up - time.monotonic())))
                     left = give_up - time.monotonic()
                     if left <= 0:
                         raise URLError(TimeoutError('plan fetch budget spent'))
@@ -224,7 +224,7 @@ class ScenarioSource:
                         raise  # the server answered: its refusal is final
                     except (URLError, TimeoutError, ConnectionError):
                         # A busy server (8830 12/03 07:20 K-07: no reply in 3 s) is not a missing plan.
-                        if attempt + 1 == FETCH_ATTEMPTS:
+                        if attempt + 1 == FETCH_ATTEMPTS or time.monotonic() >= give_up:
                             raise
             except HTTPError as error:
                 if error.code == 422:

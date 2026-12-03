@@ -546,3 +546,31 @@ def test_scenario_fetch_stops_at_its_wall_clock_budget(step_env, monkeypatch):
         assert timeouts[0] == 10. and len(timeouts) == 2 and timeouts[1] < 5.  # 두 번째는 남은 한도만큼
     finally:
         source.pool.shutdown()
+
+
+def test_scenario_fetch_slow_body_ends_at_the_budget_without_a_retry_wait(step_env, monkeypatch):
+    """12/03 재검토 3 차 3: 0.15 초마다 한 바이트 오는 본문이 기본 한도 30 초를 다 쓰면 재시도 지터를 기다리지 않고
+    바로 끝난다 (전에는 30.303 초)."""
+    from urllib.error import URLError
+    from foothold_agent.executor import scenario
+    _, _, _, support, _ = step_env
+    clock = [0.]
+    monkeypatch.setattr('time.monotonic', lambda: clock[0])
+    monkeypatch.setattr('time.sleep', lambda s: clock.__setitem__(0, clock[0] + s))
+    class Reply:
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def read1(self, limit):
+            clock[0] += .15
+            return b' '
+    class Opener:
+        def open(self, request, timeout):
+            return Reply()
+    monkeypatch.setattr('urllib.request.build_opener', lambda *a: Opener())
+    source = ScenarioSource('https://example.test', 'test-token', support=support)
+    try:
+        with pytest.raises(URLError):
+            source.fetch(dict(scenario_id=str(uuid4()), scenario_version=1)).result(timeout=5)
+        assert scenario.FETCH_BUDGET_S <= clock[0] <= scenario.FETCH_BUDGET_S + .15
+    finally:
+        source.pool.shutdown()

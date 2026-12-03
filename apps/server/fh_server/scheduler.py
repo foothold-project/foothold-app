@@ -98,6 +98,11 @@ def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=No
         for row in db.scalars(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id,
                 ScheduleSlot.run_state == 'STARTING', ScheduleSlot.run_at < at - STALE_STARTING)
                 .with_for_update(skip_locked=True)):
+            # 되살리기 (restore) 는 로봇 행을 잠근다. 일정 PATCH 는 로봇 → 칸 차례라 칸을 쥔 채 로봇을 기다리면 교착한다
+            # (12/03 재검토 3 차 2 · 40P01): 로봇 행을 기다리지 않고 잡고, 누가 쥐고 있으면 이 칸은 다음 틱에 다시 본다.
+            if db.scalar(select(Robot.id).where(Robot.org_id == org_id, Robot.id == row.robot_id)
+                         .with_for_update(key_share=True, skip_locked=True)) is None:
+                continue
             settle(db, org_id, row, 'MISSED', 'SCHEDULER_RESTARTED')
             # 시작 중 재시작된 대신 맡기 칸: 잘랐던 배터리 교체 칸을 DB 의 SHIFT_SUBSTITUTED 기록으로 되살린다 (12/03 재검토 5).
             shift.restore_substitute(db, org_id, row.id)
