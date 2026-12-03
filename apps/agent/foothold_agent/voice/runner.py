@@ -145,21 +145,24 @@ def local_minute():
 
 
 # 받아쓰기 창 (Mel 프레임 · 10 ms). faster-whisper 는 한 마디를 늘 30 초 (3000) 로 채워 인코더에 넣어, 1 초 말도 30 초 몫을 계산한다
-# (Go2 X 12/03 「헤이 풋홀드」 받아쓰기 13.4 ~ 16.2 s · 코어 하나 nice +10, wake-1203/REPORT.md).
-# 말 구간 창 (말 길이 + 0 · 1 · 3 s) 은 small 이 되풀이 · 안내 글 되읽기 · 「멈춰」 를 「만」 으로 적어 DDS 반례 정지 넷을 놓쳤고, 되풀이로
-# 온도 재시도가 돌아 「헤이 풋홀드」 가 오히려 느렸다 (wake-1203/ab-pad*.jsonl). 10 · 15 초 창도 정지를 놓침 (Codex 12/03 18:08 · 18:16).
-# 20 초 창: Codex 80 조각 · wake-1203 ab-win2000.jsonl 에서 깨움 · 정지 판정이 30 초 창과 같음. 정지가 속도보다 먼저다.
-DECIDE_FRAMES = 2000
+# (Go2 X 12/03 「헤이 풋홀드」 받아쓰기 13.4 ~ 16.2 s · 코어 하나 nice +10, owner-0124/wake-1203/REPORT.md).
+# 판정은 기본 30 초 창 그대로 (정지가 속도보다 먼저). 짧은 창 A/B (ai-lx01 small int8 스레드 1, Codex WAV 21 + DDS 반례 6 + A24 10 을
+# 기본 · DDS 분절 · Runner 와 같은 normalize, wake-1203/REPORT-FIX.md):
+# - 말 구간 창 (말 + 0 · 1 · 3 s): 되풀이 · 안내 글 되읽기 · 「멈춰」 를 「만」 으로 적어 정지 넷 놓침, 되풀이 온도 재시도로 「헤이 풋홀드」 가 더 느림
+# - 20 초 창: 정지 셋 놓침. doubtful 이면 30 초로 다시 받아쓰면 정지 놓침 0 이나 헛깨움 녹음 (false-ack) 둘에서 깨움이 됨
+# 그래서 20 초 창은 FOOTHOLD_VOICE_DECIDE_FRAMES=2000 으로만 켠다 (팀장 판단 · 기본 끔).
+DECIDE_FRAMES = 3000
 NEAR = 0.5   # 이 점수 넘게 「헤이 <이름>」 비슷하면 (깨움 문턱 아래) 30 초 창으로 다시
 _PROMPT_WORDS = ('멈춰', '정지', '전진', '앞으로가', '뒤로가')   # Local.prompt 낱말 (셋 넘게 나오면 되읽음)
 WAKE_MAX_TOKENS = 64   # 6 초 말에 넉넉함. 창이 짧아 같은 말을 되풀이할 때 끝없이 이어 쓰지 않게 (온도 재시도는 그대로)
 
 
-WINDOW = [3000]   # 지금 창. Local 이 run_lock 안에서 DECIDE_FRAMES 로 바꾸고 끝나면 3000 으로 되돌린다
+WINDOW = [3000]   # 지금 창. Local 이 run_lock 안에서 decide_frames 로 바꾸고 끝나면 3000 으로 되돌린다
 
 
 def doubtful(text, names, threshold=0.75):
-    """짧은 창 글을 믿지 않을 때: 되풀이 · 안내 글 되읽기 · 정지 낱말이 있는데 정지로 안 봄 · 깨움 문턱 아래 이름 비슷함."""
+    """짧은 창 글을 믿지 않을 때 (30 초 창으로 다시): 되풀이 · 안내 글 되읽기 · 정지 낱말이 있는데 정지로 안 봄 · 빈 글 ·
+    깨움 문턱 아래 이름 비슷함 · 이름 뒤 한 글자."""
     f = flat(text)
     if sum(w in f for w in _PROMPT_WORDS) >= 3 or re.search(r'(.{2,})\1', f):
         return True
@@ -167,7 +170,10 @@ def doubtful(text, names, threshold=0.75):
         return False
     if any(w in f for w in STOP_WORDS):
         return True   # 정지가 속도보다 먼저 (Codex DDS 반례: 짧은 창이 이름을 틀려 정지가 무시로)
-    return match(text, names, threshold, greeting=True) is None and match(text, names, NEAR, greeting=True) is not None
+    hit = match(text, names, threshold, greeting=True)
+    if hit is None:
+        return not f or match(text, names, NEAR, greeting=True) is not None   # 빈 글 (DDS 반례 「헤이 풋홀드, 멈춰」 → '')
+    return 0 < len(flat(hit[1])) < 2   # 이름 뒤 한 글자 (「헤이 풋홀드먼」 = 「멈춰」 를 잘라 적음)
 
 
 def short_window():
@@ -216,7 +222,7 @@ class SttThread:
 class Local:
     """로봇 안 받아쓰기 (깨우기 판정용, faster-whisper CPU int8). 모델은 내려받지 않는다."""
 
-    def __init__(self, model_dir, names, threads=2, thread=None):
+    def __init__(self, model_dir, names, threads=2, thread=None, decide_frames=DECIDE_FRAMES):
         import importlib.util
         if importlib.util.find_spec('faster_whisper') is None:
             raise ImportError('faster_whisper')
@@ -225,6 +231,7 @@ class Local:
         # 모델은 처음 받아쓸 때 올린다 (thread 가 있으면 그 실 안에서: 코어 · nice 를 묶은 실에서 ctranslate2 일꾼이 생기게).
         self.model_dir, self.threads, self.model, self.names = model_dir, threads, None, list(names)
         self.thread = thread
+        self.decide_frames = max(1000, min(3000, int(decide_frames)))
         self.lock = threading.Lock()
         self.run_lock = threading.Lock()   # 창 (WINDOW) 을 바꿔 받아쓰는 동안 다른 받아쓰기가 끼지 않게
         # 정지 · 이동 낱말을 미리 알려 준다: 없으면 small 모델이 「멈춰」 를 「멍쳐」, 「정지」 를 「정신」 으로 적었음 (A24 녹음, Codex P1)
@@ -244,7 +251,7 @@ class Local:
                 self.model = WhisperModel(self.model_dir, device='cpu', compute_type='int8', cpu_threads=self.threads)
         samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
         with self.run_lock:
-            WINDOW[0] = DECIDE_FRAMES if self.short else 3000
+            WINDOW[0] = self.decide_frames if self.short else 3000
             try:
                 text = self._transcribe(samples)
                 if WINDOW[0] < 3000 and doubtful(text, self.names):
@@ -996,7 +1003,8 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None):
     if mode in ('auto', 'local'):
         try:
             local = Local(env.get('FOOTHOLD_VOICE_WAKE_MODEL', '/home/jay/data/models/faster-whisper-small'), names,
-                          threads=int(env.get('FOOTHOLD_VOICE_THREADS', '2')))
+                          threads=int(env.get('FOOTHOLD_VOICE_THREADS', '2')),
+                          decide_frames=env.get('FOOTHOLD_VOICE_DECIDE_FRAMES', DECIDE_FRAMES))
             # 받아쓰기는 따로 실: Jetson CPU 지도 (JETSON-CPU-MAP-1130) 의 빈 코어 5 (D435i 노드 약 2.5 %) · nice 0.
             # 0-1 (에이전트 · 실행기 DDS · 정지 길) · 4 (실행기 제어) · 7 (실행기 감지 · depth) 는 피한다. 빈 값이면 묶지 않음.
             # 마이크 실 (FOOTHOLD_VOICE_CPUS · NICE, 말 자르기만) 은 그대로.

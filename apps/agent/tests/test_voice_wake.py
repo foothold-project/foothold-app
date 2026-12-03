@@ -766,9 +766,9 @@ def test_attach_without_model_turns_voice_off_unless_server_is_explicit(h, monke
         r.close()
 
 
-def test_decision_window_is_twenty_seconds_not_thirty():
+def test_decision_window_can_be_twenty_seconds():
     # Go2 X 12/03 「헤이 풋홀드」 받아쓰기 13.4 ~ 16.2 s: faster-whisper 가 한 마디를 30 초 (3000 프레임) 로 채워 인코딩했다.
-    # 말 구간 창은 정지를 놓쳐 (wake-1203 ab-pad*) 20 초 창 (Codex 80 조각 · ab-win2000 에서 판정 같음)
+    # 기본은 30 초 창 (정지 우선). FOOTHOLD_VOICE_DECIDE_FRAMES=2000 이면 20 초 창 (wake-1203 REPORT-FIX.md)
     pytest.importorskip('faster_whisper')
     import numpy as np
     import faster_whisper.transcribe as fwt
@@ -779,7 +779,7 @@ def test_decision_window_is_twenty_seconds_not_thirty():
     try:
         assert R.short_window() is True
         assert fwt.pad_or_trim(np.zeros((80, 270)), 3000).shape == (80, 3000), '창을 바꾸지 않으면 30 초 그대로'
-        R.WINDOW[0] = R.DECIDE_FRAMES
+        R.WINDOW[0] = 2000
         try:
             assert fwt.pad_or_trim(np.zeros((80, 101)), 3000).shape == (80, 2000)
         finally:
@@ -791,14 +791,15 @@ def test_decision_window_is_twenty_seconds_not_thirty():
     # 한 마디 상한 (자르개 max_s + 앞 여유) 이 창 안에 든다
     from foothold_agent.voice.wake import FRAME, RATE
     seg = Segmenter()
-    assert (seg.max_frames + seg.pre + 2) * FRAME / RATE <= R.DECIDE_FRAMES / 100, '창보다 긴 말은 잘린다'
+    assert R.DECIDE_FRAMES == 3000
+    assert (seg.max_frames + seg.pre + 2) * FRAME / RATE <= 1000 / 100, '가장 짧게 둘 수 있는 창 (1000) 보다 긴 말은 잘린다'
 
 
-def test_each_decision_uses_the_twenty_second_window():
+def test_each_decision_uses_the_configured_window():
     import numpy as np
     from foothold_agent.voice import runner as R
     local = object.__new__(R.Local)
-    local.names, local.short, local.thread = NAMES, True, None
+    local.names, local.short, local.thread, local.decide_frames = NAMES, True, None, 2000
     local.lock, local.run_lock, local.model = threading.Lock(), threading.Lock(), object()
     windows = []
     local._transcribe = lambda samples: (windows.append(R.WINDOW[0]), '헤이 풋홀드 멈춰.')[1]
@@ -815,13 +816,15 @@ def test_each_decision_uses_the_twenty_second_window():
     ('헤이 풋홀드, 멈춰, 정지, 전진, 앞으로 가.', True),  # 안내 글 되읽기
     ('개이, 퍽폴드, 멈춰.', True),                  # 정지 낱말이 있는데 이름이 틀려 정지가 아님 (Codex wake_short_stop-1)
     ('이 부폴드 앞쪽에 장애물이 있어서', True),       # 깨움 문턱 아래 이름 비슷함
-    ('헤이 풋홀드', False), ('헤이 풋홀드 멈춰.', False), ('멈춰', False), ('안녕하세요.', False), ('', False),
+    ('', True),                                     # 빈 글 (DDS 반례 stop-miss-0-69 를 20 초 창이 '' 로)
+    ('헤이 풋홀드먼', True),                          # 이름 뒤 한 글자 (stop-miss-1-31 「멈춰」 를 잘라 적음)
+    ('헤이 풋홀드', False), ('헤이 풋홀드 멈춰.', False), ('헤이 풋홀드 앞으로', False), ('멈춰', False), ('안녕하세요.', False),
 ])
 def test_doubtful_short_text_is_heard_again_with_thirty_seconds(short, again):
     import numpy as np
     from foothold_agent.voice import runner as R
     local = object.__new__(R.Local)
-    local.names, local.short, local.thread = NAMES, True, None
+    local.names, local.short, local.thread, local.decide_frames = NAMES, True, None, 2000
     local.lock, local.run_lock, local.model = threading.Lock(), threading.Lock(), object()
     windows = []
     local._transcribe = lambda samples: (windows.append(R.WINDOW[0]), short if R.WINDOW[0] < 3000 else '30')[1]
