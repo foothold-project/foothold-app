@@ -12,6 +12,7 @@ from .feedback import Feedback
 from .reporting import devices, project
 from .sink import Go2Sink, goal_velocity, server_velocity
 from .identity import expected_serial, verify, ResumeGate
+from .gait import FACTORY_GAITS
 
 
 def axes(value, *, local=False):
@@ -106,10 +107,15 @@ class DriveSession(Session):
     def _scan_classic_seen(self, after=None):
         """지금 받은 표본 (0.2 초 안) 이 순정 Classic (2010) 이고 이미 잡힌 다른 걷기 요청이 없다. after: 이 SportModeState
         순번보다 뒤에 받은 표본만 (SDK 접수 · 실행기 인계 뒤, Codex 12/03 반려 1 · 2차 1). 칩의 「마지막 모드 기억」 은 쓰지 않는다."""
-        gait = self.posture_sink.gait
-        if gait.pending is not None or gait.mode() != 'classic':
+        from .sink import start_active
+        if self.posture_sink.gait.pending is not None or start_active():
             return False
-        return after is None or self.posture_sink._posture_sample().get('sequence', -1) > after
+        # 걸음 값과 순번을 한 표본에서 함께 읽는다 (두 번 읽으면 인계 전 2010 에 인계 뒤 순번이 붙는다, Codex 3차 1).
+        # 그 표본이 지금도 마지막으로 받은 SportModeState 여야 한다 (읽는 사이 새 표본이 오면 다음 판정에서 그것을 본다).
+        sample = self.posture_sink._posture_sample()
+        state, sequence = sample.get('motion_state'), sample.get('sequence', -1)
+        return (type(state) is int and FACTORY_GAITS.get(state) == 'classic'
+                and (after is None or sequence > after) and sequence == self.feedback.latest_sport_sequence())
 
     def _settle_scan_start(self):
         """기다리는 start 를 끝낼 수 있으면 끝낸다. 지도 길 start 는 Classic 을 실제로 본 뒤에만 (Codex 12/03 반려 1 · 2).
