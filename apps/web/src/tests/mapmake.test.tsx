@@ -664,8 +664,8 @@ describe('지도 스캔 화면 안에서 조종 · 로봇 고르기 · 다음 �
     const w = grant();
     expect($('[data-make-drive]')).toBeTruthy();   // 시작 전에도 몰 수 있음(출발 자리로)
     expect(dlg().querySelectorAll('[data-make-drive] [data-u4-stick]')).toHaveLength(2);
-    expect($('[data-scan-stop]')!.textContent).toBe('정지');
-    expect($('[data-scan-cam]')!.dataset.scanCam).toBe('rgb');
+    expect($('[data-scan-stop]')).toBeNull();   // 이 화면 큰 정지 뺌 · 모두 정지는 머리(팀장 12/03 22:30 그림 252 1)
+    expect($('[data-scan-cam]')!.dataset.scanCam).toBe('lidar');   // 기본 = 라이다(팀장 22:30 1)
     await click($('[data-scan-ch="lidar"]')); expect($('[data-scan-cam]')!.dataset.scanCam).toBe('lidar');
     await click($('[data-scan-drive="take"]'));
     expect(w.of('lease.take')).toHaveLength(1);
@@ -681,9 +681,7 @@ describe('지도 스캔 화면 안에서 조종 · 로봇 고르기 · 다음 �
     expect(cmds(w).slice(before).some((x) => x.startsWith('1.5,'))).toBe(true);   // 화면 손잡이 위로 = 같은 cmd 앞
     act(() => { L.dispatchEvent(pe('pointerup', {})); }); await wait(120);
     expect(cmds(w)[cmds(w).length - 1]).toBe('0,0,0');
-    const n0 = w.of('stop').length;
-    act(() => { $('[data-scan-stop]')!.dispatchEvent(pe('pointerdown', {})); }); await flush();
-    expect(w.of('stop').length).toBe(n0 + 1);   // 정지 = rt.stop 같은 길
+    // 이 화면 큰 「정지」 는 뺌(팀장 12/03 22:30 그림 252 1) · 정지는 머리 「모두 정지」
     await click(btn('스캔 시작', dlg()));
     expect($('[data-make-drive]')).toBeTruthy();
     await click(btn('스캔 끝내기', dlg()));
@@ -697,7 +695,7 @@ describe('지도 스캔 화면 안에서 조종 · 로봇 고르기 · 다음 �
     await open(); await live(true); await openMake();
     expect($('[data-make-drive]')).toBeNull();
     expect($('[data-scan-drive]')).toBeNull();
-    expect($('[data-scan-stop]')).toBeTruthy();
+    expect($('[data-scan-stop]')).toBeNull();   // 큰 정지 뺌(팀장 22:30 1) · 정지는 머리 「모두 정지」
     expect(dlg().textContent).toContain('폰 조종 화면으로');
   });
 
@@ -713,12 +711,14 @@ describe('지도 스캔 화면 안에서 조종 · 로봇 고르기 · 다음 �
     await openMake(false);
     const rows = [...box.querySelectorAll<HTMLElement>('[data-scan-pick] [data-scan-robot]')];
     // 연결 · 비어 있음 → 임무 중 → 연결 모름(남의 로봇 · 구독 밖, 연결 글 없음) → 연결 안 됨
-    expect(rows.map((x) => x.dataset.scanRobot)).toEqual(['r-a', 'r-b', 'r-c', 'r-d']);
-    expect(rows.map((x) => x.dataset.scanLink)).toEqual(['비어 있음', '임무 중', '', '연결 안 됨']);
-    expect(rows[3].getAttribute('aria-disabled')).toBe('true'); expect(rows[3].textContent).not.toContain('연결 안 됨');   // 회색 줄 · 줄에 글 없음(mai 04:08)
-    expect(rows[0].textContent).toContain('내 담당'); expect(rows[2].textContent).toContain('박운영 담당');
+    // 팀장 22:30 2: 지금 비어 있는 로봇만 줄 · 임무 중(r-b)은 빼고 수 한 줄
+    expect(rows.map((x) => x.dataset.scanRobot)).toEqual(['r-a', 'r-c', 'r-d']);
+    expect(rows.map((x) => x.dataset.scanLink)).toEqual(['비어 있음', '', '연결 안 됨']);
+    expect($('[data-scan-pick-busy]')!.textContent).toBe('임무 중인 로봇 1 대는 뺐습니다');
+    expect(rows[2].getAttribute('aria-disabled')).toBe('true'); expect(rows[2].textContent).not.toContain('연결 안 됨');   // 회색 줄 · 줄에 글 없음(mai 04:08)
+    expect(rows[0].textContent).toContain('내 담당'); expect(rows[1].textContent).toContain('박운영 담당');
     expect(off(btn('스캔 시작', dlg()))).toBe(true);   // 고르기 전엔 시작 안 됨
-    await click(rows[2]);
+    await click(rows[1]);
     expect($('[data-scan-next]')).toBeNull();
     expect(dlg().querySelector('[data-chip="robot"]')!.textContent).toContain('Go2-C');
     expect($('[data-scan-lease]')).toBeTruthy();   // 조종은 조종권 요청으로(스캔 권한과 따로)

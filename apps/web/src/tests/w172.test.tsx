@@ -177,6 +177,9 @@ describe('W172 2 PC 스캔 창 카메라 칸: 카메라 · 라이다 글 없음'
     act(() => ws.recv(state('r-a', { connection: 'ONLINE', latched: false, stop_applied: true } as never))); await tick();
     await scanAddr();
     { const r = $('[data-scan-pick] [data-scan-robot]:not([aria-disabled])'); if (r) { act(() => r.click()); await tick(); } }
+    // 기본 = 라이다(팀장 12/03 22:30 그림 252 1) → 카메라를 눌러 흐린 카메라 꼴 확인
+    expect($('[data-scan-cam]')!.dataset.scanCam).toBe('lidar');
+    act(() => $('[data-scan-ch="rgb"]')!.click()); await tick();
     const cam = $('[data-scan-cam]')!;
     expect(cam.dataset.scanCam).toBe('rgb');
     noWords(cam);

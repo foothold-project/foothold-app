@@ -160,7 +160,8 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     setPicking(false); setSay(''); setPickWhy('');
     if (r.id !== m.rid) { m.setRid(r.id); m.setProg(undefined); m.setMsg(null); m.setStale(false); }
     // 시뮬 로봇이 이 층에 없음(다른 층 · 꺼짐) = 고른 것이 곧 「이 층으로 옮겨 모의 스캔」(팀장 22:30 3 · 막는 칸 없음)
-    if (r.sim && !phone && !a.demo && (scanOff(r) || rt.get(r.id).state?.location?.floor_id !== a.floor)) void moveHere(r);
+    const at = rt.get(r.id).state?.location?.floor_id;   // 위치를 아직 모르면(연결됨) 기다림 · 옮기지 않음
+    if (r.sim && !phone && !a.demo && (scanOff(r) || (!!at && at !== a.floor))) void moveHere(r);
   };
   // 고른 로봇 = 관제 · 로봇 화면 배지 「지도 스캔 중」(팀장 22:30 2 · scanbusy.ts · 이 창 안). 고르기 칸이 떠 있는 동안 · 화면을 떠나면 뺌
   const chosen = !pickShown && cur ? cur.id : '';
@@ -342,7 +343,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       {/* 고른 로봇 정보(팀장 22:30 4): 로봇 · 모드 · 배터리 · 단계. 고르기 전에는 칸째 없음 */}
       {!locked && cur && <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', columnGap: '14px', rowGap: '8px', margin: '14px 6px 2px', fontSize: '13px' }} data-scan-info>
         {([['robot', '로봇', `${cur.name} · ${cur.sim ? '시뮬' : '실제'}`], ['mode', '모드', gait ? `${mode} Mode` : NOPE],
-          ['bat', '배터리', mock ? (simBat == null ? '-' : `${batPct(simBat)} %`) : cur.battery != null ? `${batPct(cur.battery)} %` : '-'], ['stage', '단계', moving ? '이 층으로 옮기는 중' : tlText]] as const).map(([k, n, v]) =>
+          ['bat', '배터리', mock ? (simBat == null ? '-' : `${batPct(simBat)} %`) : cur.battery != null ? `${batPct(cur.battery)} %` : '-'], ['stage', '단계', moving ? '이 층으로 옮기는 중' : lioRe ? '실시간 스캔 중' : tlText]] as const).map(([k, n, v]) =>
           <div key={k} style={{ display: 'contents' }} data-scan-info-row={k}><span className="mu2" style={{ fontWeight: 600 }}>{n}</span><b style={{ fontWeight: 700 }}>{v}</b></div>)}</div>}
       <div style={{ marginTop: '10px' }}>
         {mock ? <>

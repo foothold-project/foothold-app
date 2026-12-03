@@ -215,7 +215,9 @@ describe('모의 스캔 · 화면', () => {
 
   it('(3) 다른 층 위치 = 그 까닭 · 현장 3D 없는 판 = 그 까닭 · 둘 다 시작 회색', async () => {
     await pickSim({ floor_id: 'f9', map_version_id: 'v9', x: 1, y: 1, yaw: 0, confidence: 1, updated_at: '2026-12-03T00:00:00Z' });
-    expect($('[data-scan-block]')?.getAttribute('data-scan-block')).toBe('elsewhere');
+    // 팀장 12/03 22:30 3: 다른 층 시뮬 = 막지 않고 이 층 시뮬 월드로 옮김(내리기 + 띄우기). 이 시험 서버에는 시뮬 월드 길이 없어 「옮기지 못함」 + 다시 옮기기 · 다른 로봇 고르기
+    expect($('[data-scan-block]')?.getAttribute('data-scan-block')).toBe('move-fail');
+    expect($('[data-scan-block-act="go"]')!.textContent).toBe('다시 옮기기');
     expect(off(start())).toBe(true);
     act(() => root?.unmount()); root = null; box.remove();
     await pickSim({ floor_id: 'f1', map_version_id: 'v2', x: 1, y: 1, yaw: 0, confidence: 1, updated_at: '2026-12-03T00:00:00Z' });
