@@ -11,6 +11,7 @@ import threading
 import time
 from foothold_agent.safety.core import MAX_TURN_RATE
 from foothold_agent.safety.lock_log import LockLog
+from .remote import REMOTE_SHOW_S
 from dataclasses import dataclass
 from collections import deque
 from datetime import datetime, timezone
@@ -385,9 +386,11 @@ class Go2Sink:
             if active:
                 if self.remote.state_active():
                     # 엎드려 쉬는 1001 은 손 리모컨이 아니다 (Go2 X 12/03 22:52~23:05: 막대 0 인데 웹이 「리모컨으로 조종 중」).
-                    # 움직임은 그대로 막고, 막대 · 키를 쥐면 (snapshot include_state=False) 리모컨 줄로 돌아간다.
-                    if (self.remote.snapshot(include_state=False)[0] is not True
-                            and self._posture_sample().get('state') == 'LYING'):
+                    # 쉬는 1001 (LYING · still) 이고 막대 · 키를 놓은 지 REMOTE_SHOW_S 가 지났을 때만. 리모컨으로 일어나는 중
+                    # (1002 · 움직임) 이나 막 놓은 뒤는 리모컨 줄 그대로 (Codex 23:17). 움직임 막음은 어느 쪽이든 그대로.
+                    posture = self._posture_sample()
+                    if (not self.remote.hand_recent(REMOTE_SHOW_S) and posture.get('state') == 'LYING'
+                            and posture.get('still') is True and posture.get('motion_state') == 1001):
                         return '엎드린 자세라 화면 조종은 멈춰 있습니다 (일어서기로 시작)'
                     return '리모컨 동작 중이라 화면 조종은 멈춰 있습니다'
                 return '리모컨으로 조종 중이라 화면 조종은 멈춰 있습니다'

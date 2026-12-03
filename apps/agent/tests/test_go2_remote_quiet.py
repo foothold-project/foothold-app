@@ -553,3 +553,26 @@ def test_settled_lying_1001_is_not_reported_as_handset_use():
     session.feedback.consume(client)
     labels = [d['label'] for d in session._state()['devices_changed'] if d['key'] == 'go2-drive-input']
     assert any(label.startswith('리모컨') for label in labels), labels
+
+
+def test_remote_line_stays_while_rising_after_keys_released():
+    """Codex 23:17 반려: 엎드린 1001 → L2+A → 키를 놓고 1002 로 일어나는 중 (낮은 몸 · 관절 움직임 → LYING · still 아님)
+    0.65 초 뒤에도 웹 리모컨 안내 (go2-drive-input 「리모컨 …」) 가 남아야 한다. 가리는 것은 쉬는 1001 하나뿐."""
+    now, sink, normal, emergency, session, client, _, frame = rig()
+    for seq in range(100, 110):
+        now.value += .05
+        sample(session.feedback, client, seq, error_code=1001, mode=0, body_height=.07)
+    for seq in range(110, 114):   # L2+A 키 누름
+        now.value += .05
+        message = low(seq)
+        message.wireless_remote = bytes(2) + bytes([1 << 5, 1]) + bytes(36)
+        session.feedback.lowstate(message)
+        session.feedback.sportmodestate(sport(seq, error_code=1001, mode=0, body_height=.07))
+        session.feedback.consume(client)
+    for seq in range(114, 128):   # 키를 놓고 1002 로 일어나는 중 (0.7 초)
+        now.value += .05
+        sample(session.feedback, client, seq, dq=.6, error_code=1002, mode=0, body_height=.12)
+    posture = sink._posture_sample()
+    assert posture['state'] == 'LYING' and not posture['still'], posture
+    labels = [d['label'] for d in session._state()['devices_changed'] if d['key'] == 'go2-drive-input']
+    assert any(label.startswith('리모컨') for label in labels), labels

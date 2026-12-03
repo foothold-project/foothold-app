@@ -11,6 +11,8 @@ REMOTE_MOTION_STATES = frozenset((1001, 1002, 2006))
 # 2010 = 순정 Classic 상태값 (Go2 X 1.1.15, 11/30 trace 조사): Classic 에 있는 동안 내내 나온다.
 # 리모컨 동작 중이 아니라 건강한 상태값이고, 앱 조종 (walkable) 을 막지 않는다.
 FACTORY_GAIT_STATES = frozenset((2010,))
+# 손 리모컨 막대 · 키를 놓은 뒤에도 리모컨 조종으로 보이는 시간 (server.remote_control · sink 장치 줄)
+REMOTE_SHOW_S = 3.0
 
 
 class RemoteActivity:
