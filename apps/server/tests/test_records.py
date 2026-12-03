@@ -90,3 +90,29 @@ def test_not_built_answers_501_with_reason_after_permission(client, seeded, tail
     error = C.ApiError.model_validate(own.json()).error
     assert error.code == code and error.message and '\n' not in error.message
     assert client.get(path(seeded, 'theirs', tail), headers=auth(client, 'one')).status_code == 404
+
+
+from .test_events import records  # noqa: E402,F401  (진행 중 실행 한 건을 만드는 fixture)
+
+
+def test_observed_fall_is_tied_to_the_running_run(client, seeded, rt, records):
+    """실기 24 · H28: 넘어짐 때 로봇이 돌던 실행이 있으면 사건 run_id 로 묶음, 없으면 비움."""
+    from sqlalchemy import create_engine, text
+    engine = create_engine(seeded['urls']['migrate'])
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE runs SET status='RUNNING', ended_at=NULL WHERE id=:id"), {'id': records['run']})
+    engine.dispose()
+    headers = auth(client, 'one')
+
+    def sample(fallen, roll):
+        return {**state(), 'speed': .3, 'robot_info': {'source': 'GO2_DDS', 'attitude': {'roll': roll, 'pitch': 0.},
+                'error_code': None, 'fallen': fallen, 'fallen_source': 'imu_tilt_estimate'}}
+
+    with agent(client, seeded) as ag, screen(client, headers) as ws:
+        assert reply(ws, send(ws, 'sub', robots=[str(seeded['robots']['mine'])], streams=['state']))['ok']
+        ag.send_json(sample(False, 0.))
+        receive(ws, 'state', predicate=lambda x: x.get('speed') == .3)
+        ag.send_json(sample(True, 1.5))
+        observed = receive(ws, 'event', predicate=lambda x: x['code'] == 'ROBOT_FALL_OBSERVED')
+    assert observed['run_id'] == str(records['run'])
+    assert client.get(f'{P}/events/{observed["id"]}', headers=headers).json()['run_id'] == str(records['run'])

@@ -4262,6 +4262,10 @@ class Realtime:
                 xy = pose.get('x'), pose.get('y')
                 speed = ev.data['prior_speed_mps']
                 floor = floor_name(db, ev.org_id, pose.get('floor_id'))
+                # 넘어짐 때 돌던 실행에 묶음(실기 24 · H28): 로봇당 하나뿐인 진행 중 실행(one_active_run). 없으면 비움(지어내지 않음)
+                from .models import Run
+                ev.run_id = db.scalar(select(Run.id).where(Run.org_id == ev.org_id, Run.robot_id == rid,
+                    Run.status.not_in(('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'))).limit(1))
                 def prepare(recipients):
                     ev.data = {'incident': ev.data['incident'], 'clip': ev.data['clip'], 'fall': C.RecordFallFacts(
                         floor_name=floor, position_m=xy if None not in xy else None,
@@ -4279,7 +4283,7 @@ class Realtime:
             return C.Event(
                 id=str(ev.id), at=ev.at, robot_at=ev.robot_at, category=ev.category, code=ev.code,
                 severity=ev.severity, message=ev.message, robot_id=rid, user_id=user,
-                run_id=None, data=ev.data, message_code=ev.message_code,
+                run_id=str(ev.run_id) if ev.run_id else None, data=ev.data, message_code=ev.message_code,
                 message_params=ev.message_params).model_dump(mode='json')
 
     @staticmethod
