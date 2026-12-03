@@ -223,6 +223,12 @@ describe('모의 스캔 · 화면', () => {
     act(() => root?.unmount()); root = null; box.remove();
     await pickSim(null, { 'GET /simulation/worlds': worlds, 'GET /simulation/robots': body('factory_site') }); await flush();
     expect($('[data-scan-block]')?.getAttribute('data-scan-block')).toBe('noloc');
+    // 지형 만들기 세계(terrain-<해시>)는 목록에 없음 = 해시 대신 「시험 지형」(납품 22 격리 그림 d22-k18-picked)
+    act(() => root?.unmount()); root = null; box.remove();
+    await pickSim(null, { 'GET /simulation/worlds': worlds, 'GET /simulation/robots': body('terrain-e1390ef5d6b7a61c1d61d602672122e2') }); await flush();
+    expect($('[data-scan-block]')?.getAttribute('data-scan-block')).toBe('away');
+    expect($('[data-scan-block-why]')!.textContent).toContain('다른 지형 「시험 지형」');
+    expect($('[data-scan-block-why]')!.textContent).not.toContain('e1390ef5');
   });
 
   it('(3) 다른 층 위치 = 그 까닭 · 현장 3D 없는 판 = 그 까닭 · 둘 다 시작 회색', async () => {

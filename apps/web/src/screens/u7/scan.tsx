@@ -181,7 +181,8 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       const body = l.items.find((x) => x.robot_id === simR.id), here = c.worlds.find((w) => w.floors?.some((f) => f.floor_id === a.floor));
       if (!live || !body) return;
       const there = c.worlds.find((w) => w.id === body.world_id);
-      setSimWorld({ rid: simR.id, floor: a.floor, other: here && body.world_id === here.id ? '' : there?.name || body.world_id });
+      setSimWorld({ rid: simR.id, floor: a.floor, other: here && body.world_id === here.id ? '' : there?.name
+        || (body.world_id.startsWith('terrain-') ? '시험 지형' : body.world_id) });   // 지형 만들기 세계 = terrain-<지형 내용 해시>(목록에 없음) · 해시를 그대로 보이지 않음(납품 22 격리 그림)
     }, () => undefined);
     return () => { live = false; };
   }, [simR?.id, simNoLoc, a.floor]);   // eslint-disable-line react-hooks/exhaustive-deps
