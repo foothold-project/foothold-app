@@ -551,7 +551,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     serve(signedIn(LEE, [{ ...RA, connection: 'OFFLINE', agent_seen_at: SEEN } as RobotSummary]));
     await open('#/fleet'); await settings();
     expect([agent().childNodes[0].textContent, agent().className, agent().querySelector('small')!.textContent]).toEqual(['판 받기 전', 'sval mu2', `마지막 연결 ${seenText(SEEN)}`]);
-    expect(wifi().childNodes[0].textContent).toBe('연결 방식 받기 전');
+    expect(wifi().childNodes[0].textContent).toBe('연결 안 됨');
   });
 
   it('B2.3 (mai 12/03): 기체번호 칸은 값 또는 회색 할 일(빈 칸 없음) · 서비스 이름 대신 「로봇 프로그램」 · 관리 단추마다 바로 아래 설명', async () => {
@@ -816,10 +816,25 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
         await settings();
         // mai 12/03: 시뮬과 같은 입력칸 · 회색 잠금(disabled) + 까닭 한 줄(숨기지 않음)
         expect([lim().tagName, lim().getAttribute('aria-disabled'), (lim() as HTMLInputElement).disabled, (lim() as HTMLInputElement).value, lim().className]).toEqual(['INPUT', 'true', true, '0.6', 'fld mu2']);
-        expect($('[data-u4-limit-why]')!.textContent).toBe('실기는 아직 상한 적용 안 됨');
+        expect($('[data-u4-limit-why]')!.textContent).toBe(SPEED_REAL);
         act(() => root?.unmount()); root = null; box.remove();
       }
       expect(calls.filter((c) => c.method === 'PATCH')).toEqual([]);
+    });
+    it('「기본값으로 되돌리기」(팀장 12/02 16:38): 머리 줄 오른쪽 · 바뀌는 값을 묻고 · 되돌리기 = 걷기 모드 · 속도 한도만 null', async () => {
+      serve(signedIn(LEE, [{ ...SIMC(0.8), default_gait: 'classic' } as RobotSummary], { 'PATCH /robots/s-1': { status: 200, body: SIMC(null) } }));
+      await open('#/fleet');
+      const s0 = await settings();
+      const b = s0.querySelector<HTMLElement>('.u4-check-tools [data-u4-reset]')!;
+      expect(b.textContent).toBe('기본값으로 되돌리기');
+      await click(b);
+      expect($('[data-u4-reset-ask="ask"] [data-u4-ask="reset"]')!.textContent).toBe('바뀌는 값: 기본 걷기 모드 Classic → START · 속도 한도 0.8 m/s → 기본');
+      expect(sent('PATCH', '/robots/s-1')).toEqual([]);
+      await click($('[data-u4-reset-cancel]')!);   // 취소 = 창 닫힘 · 보내지 않음
+      expect($('[data-u4-reset-ask]')).toBeNull(); expect(sent('PATCH', '/robots/s-1')).toEqual([]);
+      await click(b); await click($('[data-u4-ask-go]')!);
+      expect(sent('PATCH', '/robots/s-1').map((c) => c.body)).toEqual([{ default_gait: null, max_speed_mps: null }]);
+      expect($('[data-u4-reset-ask="done"] [data-u4-ask="reset"]')!.textContent).toBe('바뀐 값: 기본 걷기 모드 Classic → START · 속도 한도 0.8 m/s → 기본');
     });
     it('시뮬 담당 운영자도 바꿈(A9 서버 087e97bc · 200) · 남 담당 운영자는 잠금 + 까닭', async () => {
       serve(signedIn(LEE, [SIMC(null)], { 'PATCH /robots/s-1': { status: 200, body: SIMC(0.6) } }));

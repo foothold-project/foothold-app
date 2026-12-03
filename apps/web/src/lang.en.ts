@@ -1690,7 +1690,7 @@ export const EN: Record<string, string> = {
   // 다시 연결(W4 07:24)
   '다시 연결했습니다.': 'Reconnected.',
   // 고정 속도 측정(총괄 · 조정 18:36)
-  '측정': 'Measure', '손을 떼고 다시 누르세요': 'Release and press again', 'JSON 받기': 'Download JSON', '서버가 측정 값을 아직 받지 않습니다': 'The server does not accept measurement values yet', '이 로봇은 측정 값을 아직 받지 않습니다': 'This robot does not accept measurement values yet', '실기는 서버가 측정 값을 아직 받지 않습니다': 'The server does not accept measurement values for real robots yet', '조종 중이고 잠금이 풀렸으며 누른 입력이 없을 때만 측정합니다.': 'Measure only while driving, unlocked, with no input held.',
+  '측정': 'Measure', '손을 떼고 다시 누르세요': 'Release and press again', 'JSON 받기': 'Download JSON', '이 서버에서는 측정을 쓸 수 없습니다': 'Measurement is not available on this server', '이 로봇은 측정을 쓸 수 없습니다': 'Measurement is not available for this robot', '실제 로봇은 측정을 쓸 수 없습니다 · 시뮬 로봇에서 재세요': 'Measurement is not available for real robots · Use a sim robot', '정한 옆 속도로 10 초 동안 걷게 하고 보낸 명령 수를 남깁니다.': 'Walks sideways at a set speed for 10 s and logs the commands sent.', '옆 속도': 'Side speed', '마지막 측정': 'Last measurement', '이 창에서 잰 마지막 20 개': 'Last 20 in this window', '조종 중이고 잠금이 풀렸으며 누른 입력이 없을 때만 측정합니다.': 'Measure only while driving, unlocked, with no input held.',
   // 데모 표시는 시뮬만(A9 · 서버 409 DEMO_REQUIRES_SIMULATION)
   '데모 표시는 시뮬 로봇에만 켤 수 있습니다. 실기는 데모로 바꿀 수 없습니다.': 'Demo mode is only for sim robots. A real robot cannot be made a demo.',
   '첫 임무 · 할 일을 넣고 저장하면 모의 실행할 수 있습니다': 'first mission · Add tasks and save, then you can simulate',
@@ -1710,7 +1710,7 @@ export const EN: Record<string, string> = {
   '시뮬 자리를 띄우거나 정리하는 중입니다 · 잠시 뒤 다시': 'The sim slot is starting or being cleaned up · try again shortly',
   '조종 중 · 넘기는 중 · 임무 중인 로봇은 보관할 수 없습니다': 'A robot that is being driven, handed over or on a mission cannot be archived',
   // 속도 한도(S19 · W3 · lead 15:54)
-  '기본': 'Default', '실기는 아직 상한 적용 안 됨': 'Not yet applied on real robots', '속도 한도 m/s(비우면 기본)': 'Speed limit m/s (empty = default)',
+  '기본': 'Default', '실제 로봇은 설정 › 안전의 속도 한도를 따릅니다': 'Real robots follow the speed limit in Settings › Safety', '망 이름 확인 중': 'Checking network name', '기본값으로 되돌렸습니다': 'Reset to defaults', '바뀐 값': 'Changed', '이름 · 담당 · 운용 조 · 충전 자리 · 연결은 그대로 둡니다.': 'Name, owner, shift, charge spot and link stay as they are.', '속도 한도 m/s(비우면 기본)': 'Speed limit m/s (empty = default)',
   '속도 한도는 0.2 ~ 1.5 m/s 사이로 넣으세요. 비우면 기본입니다.': 'Enter a speed limit between 0.2 and 1.5 m/s. Leave it empty for the default.',
   '속도 한도를 바꿨습니다.': 'Speed limit changed.', '속도 한도를 기본으로 돌렸습니다.': 'Speed limit set back to the default.',
   // A7 순정 · 저수준 표시(lead 16:55)

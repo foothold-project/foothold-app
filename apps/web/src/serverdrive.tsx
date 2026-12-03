@@ -293,7 +293,8 @@ const measRecs: MeasRec[] = [];
 /** 이 탭에서 남긴 측정 기록(마지막 MEAS_KEEP 개 · 메모리만 · fieldlog 는 측정 페이지 몫) */
 export const measLog = (): MeasRec[] => measRecs.map((x) => ({ ...x }));
 export const MEAS_WAIT = '조종 중이고 잠금이 풀렸으며 누른 입력이 없을 때만 측정합니다.';
-export const MEAS_SERVER = '서버가 측정 값을 아직 받지 않습니다', MEAS_ROBOT = '이 로봇은 측정 값을 아직 받지 않습니다', MEAS_REAL = '실기는 서버가 측정 값을 아직 받지 않습니다';
+// 사용자 말(팀장 12/03 22:30 261 「실기는 서버가 측정 값을 아직 받지 않습니다」 못 알아들음): 무엇이 안 되고 어디서 하면 되는지
+export const MEAS_SERVER = '이 서버에서는 측정을 쓸 수 없습니다', MEAS_ROBOT = '이 로봇은 측정을 쓸 수 없습니다', MEAS_REAL = '실제 로봇은 측정을 쓸 수 없습니다 · 시뮬 로봇에서 재세요';
 /** 측정 단추 관문 한 곳('' = 누를 수 있음).
  *  사용자 시뮬(데모 로봇은 실기 갈래 · W57): 서버가 조직 시뮬 상한 안 값을 그대로 받는다(screen_cmd_axes_ok · app-lx 19:29) → 보통 조종과 같은 allowedAxes([0, vy, 0]) 만 · 넘으면 그 단추만 잠금.
  *  실기: 서버 server_drive 는 측정판 전 vy 0 · ±1.0 밖을 400 + STOP → 세션 features.measure_vy(on) · 로봇별 칸(robotOk) · 실기 잠금(MEAS_REAL) 셋을 모두 지나야 함. 지금은 MEAS_REAL 이 늘 잠금 */
