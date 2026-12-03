@@ -148,7 +148,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     if (r.id !== m.rid) { m.setRid(r.id); m.setProg(undefined); m.setMsg(null); m.setStale(false); }
   };
   const dr = cur && !phone ? (canDrive({ user: a.user, phone }, cur) ? 'drive' : 'view') : null;
-  const pic = useSlamLive(m.rid, p, m.link, m.src), gait = gaitShown(useLive(m.rid).state);
+  const pic = useSlamLive(m.rid, p, m.link, m.src), gait = gaitShown(useLive(m.rid).state, m.rid);
   const mode = GAITS.find((x) => x.g === gait)?.name ?? NOPE;
   const nost = notStarted(p);
   const st = p?.status ?? null, saving = st === 'SAVING' || st === 'FINALIZING', lio = lioOf(p), lost = st === 'RUNNING' && lio === 'bad';

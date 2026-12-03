@@ -1330,7 +1330,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 모형 자세(12/03 팀장 04:58): 관제 타일 · 큰 보기와 같은 추적기의 마지막 받은 자세. 묵어도(fresh 아님) 선 자세로 되돌리지 않음 · 끊김은 섬 「신호 약함」 으로만
   const shown = poseLast(r.id);
   const pose = go2Pose(s, fresh), att = attOf(s, fresh), temps = go2Temps(s, fresh, s ? (now - l.stateAt) / 1000 : 0);
-  const gaitNow = live ? gaitShown(s) : null, modeName = gaitNow ? GAITS.find((x) => x.g === gaitNow)?.name : null, mode = modeName ?? GAIT_UNKNOWN;
+  const gaitNow = live ? gaitShown(s, r.id) : null, modeName = gaitNow ? GAITS.find((x) => x.g === gaitNow)?.name : null, mode = modeName ?? GAIT_UNKNOWN;
   // 칩 덧글: 다리 쥔 쪽(control)을 알면 그 값(순정 · 저수준), 모르면 비움(「Classic · 모드 확인 못 함」 · 「모름 · 모드 확인 못 함」 처럼 같은 말 두 번이 되지 않게 · GUARD eb38dd29 nit · GUARD bf53a6ee W120)
   const ctl = live ? s?.control : null, ctlNote = ctl === 'FACTORY' || ctl === 'LOWLEVEL' ? controlText(ctl, gaitNow) : '';   // 걷기 모드(gaitShown: 연결 중 로봇이 보고한 값만 · 보고 없음 · 끊김 = 「모름」 · 지어내지 않음 · W115 · app-lx 23:57) · Shift+1~4 는 useServerDrive
   const tune = useTuneSettings(), keyPos = tokStick(d.on ? (d.on.split('+') as Tok[]) : [], tune, !!d.sim);   // 누른 키 → 화면 손잡이 자리(보내는 식과 같은 teleop keyStick)
@@ -1651,7 +1651,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       <div className="r" data-zc="mode" data-empty={modeNone || undefined}>{IC_MODE}<span className="k">모드</span><b>{mode}</b><small>{modeSub}</small></div>
       {/* 조종 뷰 걷기 모드 칩(팀장 12/02 14:52 「조종 뷰에서 걷기 모드 전환 반드시」 · 12/03 14:34 11): 폰 gait.row 와 같은 넷 · 같은 길(조종권 · 확인 창 openMode → press · Shift+1~4 와 같음) */}
       <div className="zc-gait" role="group" aria-label="걷기 모드" data-u4-zgait aria-disabled={noGait || d.gait.scan || undefined}>
-        {GAITS.map((x) => <button key={x.g} type="button" className="zc-chip" data-u4-zgait-pick={x.g} aria-pressed={d.gait.cur === x.g} aria-disabled={(!!d.gait.avail && !d.gait.avail.includes(x.g)) || d.gait.scan || undefined}
+        {GAITS.map((x) => <button key={x.g} type="button" className="zc-chip" data-u4-zgait-pick={x.g} aria-pressed={gaitNow === x.g} aria-disabled={(!!d.gait.avail && !d.gait.avail.includes(x.g)) || d.gait.scan || undefined}
           onClick={() => gaitChip(x.g)}>{x.name}<small>Shift+{x.n}</small></button>)}</div>
       <div className="r" data-zc="link" aria-label={cut ? LINK_CUT : undefined}>{cut ? <span style={{ color: '#f2b705', display: 'inline-flex' }}>{IC_LINK}</span> : IC_LINK}<span className="k">연결</span><b>{linkMain}</b><small>{linkSub}</small></div>
       <div className="r" data-zc="battery" data-empty={!batOn || undefined} data-tone={(batOn && batTone) || undefined}>{BAT_IC}<span className="k">배터리</span><b style={batStyle}>{batMain}</b><small style={batStyle}>{batSub}</small></div>
