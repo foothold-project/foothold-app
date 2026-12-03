@@ -14,7 +14,7 @@ clip.mp4 + joints.json + poster.jpg (record_files.retain_video · retain_joints)
 - Events are seen when their row commits (any writer: agent report, run report, server rule, mark-now), so
   one hook covers sim · demo · real. Events older than LIVE_S at commit (history placed in the past, the 30 day
   rehearsal) are skipped: they carry their own measured clip (sim_history.write_run).
-- Scene facts: the same window's states give the event row data.scene (gait, map position and floor, speed
+- Scene facts: the same window's states give scene.json next to the clip, served as the event's data.scene (gait, map position and floor, speed
   before the event) and the notifications bound to the event, so the record detail never guesses them.
 - Bounded: at most MAX_PENDING open windows per robot and MAX_ENCODES encodes at once; anything beyond is
   dropped and logged without the event text. Media expires with the org clip_retention_days (clip_retention).
@@ -182,10 +182,6 @@ def write_clip(factory, root, ffmpeg, render, item, camera, joints):
         robot = SimpleNamespace(id=robot.id, org_id=robot.org_id, simulation=robot.simulation, world=world_of(robot))
     start = ev.at - PRE
     end = item.recovered_at + FRAME_INTERVAL if item.recovered_at else item.end
-    try:
-        keep_scene(factory, ev, item.places)
-    except Exception:   # the clip still matters when the facts cannot be written
-        log.exception('Incident scene facts failed')
     frames = uniform(joints, start, end)
     if frames and not frames[0][0] <= ev.at <= frames[-1][0]:
         frames = []
@@ -213,6 +209,10 @@ def write_clip(factory, root, ffmpeg, render, item, camera, joints):
                     base=C.JointLogBase(xyz=xyz, wxyz=wxyz), gait=gait) for at, q, xyz, wxyz, gait in frames]))
         directory_out = retained_dir(root, ev)
         poster(ffmpeg, directory_out / 'clip.mp4', directory_out)
+        try:
+            keep_scene(factory, ev, item.places, directory_out)
+        except Exception:   # the clip still matters when the facts cannot be written
+            log.exception('Incident scene facts failed')
         return source
 
 
@@ -237,20 +237,20 @@ def scene_facts(places, at):
                 floor_id=near[3], prior_speed_mps=round(speed, 2) if speed is not None else None)
 
 
-def keep_scene(factory, ev, places):
-    """Write data.scene on the event row (with the floor name and the users notified of this event). Best effort."""
+def keep_scene(factory, ev, places, directory):
+    """scene.json next to the kept clip (events are append-only: the read path serves it as data.scene), with the
+    floor name and the users notified of this event."""
     facts = scene_facts(places, ev.at)
     with factory() as db:
-        row = db.get(Event, ev.id)
-        if row is None or row.org_id != ev.org_id:
-            return
         if facts is not None:
             facts['floor_name'] = db.scalar(select(Floor.name).where(Floor.org_id == ev.org_id, Floor.id == UUID(
                 facts['floor_id']))) if facts['floor_id'] else None
         notified = db.scalar(select(func.count(func.distinct(Notification.user_id))).where(
             Notification.org_id == ev.org_id, Notification.event_id == ev.id))
-        row.data = {**(row.data or {}), 'scene': {**(facts or {}), 'measured': facts is not None, 'notified_users': notified or 0}}
-        db.commit()
+    body = json.dumps({**(facts or {}), 'measured': facts is not None, 'notified_users': notified or 0}).encode()
+    pending = directory / '.scene.partial.json'
+    pending.write_bytes(body)
+    pending.replace(directory / 'scene.json')
 
 
 class IncidentRecorder:
