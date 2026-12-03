@@ -64,6 +64,11 @@ class RemoteActivity:
             return active, (max(self._last_activity, self._last_state_activity)
                             if include_state else self._last_activity)
 
+    def hand_recent(self, linger_s):
+        """막대 · 키 활동이 linger_s 안에 있었다 (보이기 · 알림 말용, 앱 조종권 · 잠금과 상관없이)."""
+        with self._lock:
+            return 0 <= self.now() - self._last_activity < linger_s
+
     def state_active(self):
         with self._lock:
             return self._state_active and 0 <= self.now()-self._state_received < self.hold_s

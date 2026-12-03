@@ -25,6 +25,12 @@ def project_velocity(vx, vy, wz):
     return server_velocity((vx, vy, wz)), ''
 
 
+# 손 리모컨 조종 중 표시: 막대 · 키를 놓은 뒤 이만큼 지나면 거둔다 (팀장 12/03 18:19)
+REMOTE_SHOW_S = 3.0
+REMOTE_CONTROL_KEY = 'go2-remote-control'
+REMOTE_CONTROL_LABEL = '리모컨으로 조종 중'
+
+
 class DriveSession(Session):
     def __init__(self, feedback, *, identity_gate=None, **kwargs):
         self.feedback = feedback
@@ -85,6 +91,12 @@ class DriveSession(Session):
         """리모컨을 쥔 중: sink._remote_active 와 같은 RemoteActivity 관측 (부수 효과 없이 읽기만)."""
         remote = getattr(self.feedback, 'remote', None)
         return remote is not None and remote.snapshot()[0] is True
+
+    @property
+    def remote_control(self):
+        """손 리모컨이 몸을 조종 중 (막대 · 키 활동, 놓은 뒤 REMOTE_SHOW_S 까지). 앱 조종권 · 잠금 · 관문과 상관없이."""
+        remote = getattr(self.feedback, 'remote', None)
+        return remote is not None and remote.hand_recent(REMOTE_SHOW_S)
 
     def goal_tick(self):
         """서버 루프 (.02 s) 마다: 찍은 목표의 축을 서버 손 조종과 같은 관문 (movement_gate · Core) 으로 넣는다."""
@@ -275,6 +287,11 @@ class DriveSession(Session):
         result['posture_result'] = None if self.posture_sink is None else self.posture_sink.posture_result
         result['action_result'] = None if self.posture_sink is None else self.posture_sink.actions.result
         result['run_result'] = self.run_result
+        if self.remote_control:
+            # 관문이 닫혀 movement_gate 가 없을 때 (링크 끊김 뒤 등) 에도 보이게 따로 줄 하나 (웹 조종 상태 자리)
+            rows = [row for row in result.get('devices_changed') or [] if row.get('key') != REMOTE_CONTROL_KEY]
+            result['devices_changed'] = rows[:15] + [dict(key=REMOTE_CONTROL_KEY, kind='OTHER',
+                                                          label=REMOTE_CONTROL_LABEL, state='OK')]
         if self.posture_sink is not None:
             from .sink import start_active
             result['control'] = 'LOWLEVEL' if start_active() else 'FACTORY'

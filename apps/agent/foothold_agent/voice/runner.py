@@ -37,7 +37,8 @@ READY_RETRY_S = 3.0  # 「준비됐습니다」 를 스피커가 거절했을 �
 CUES = {
     'ready': ('풋홀드, 준비됐습니다', ('ready',)),     # 에이전트가 뜨고 로봇 상태가 처음 신선할 때 한 번 (프로세스마다)
     'policy': ('정책을 켰습니다', ('cue-policy',)),     # policy_running 꺼짐 → 켜짐
-    'stop': ('정지했습니다', ('cue-stop', 'stopped')),  # 사람 STOP (latch_cause user_stop) 으로 새로 잠김. 말로 한 정지는 그 대답만
+    'stop': ('정지했습니다', ('cue-stop', 'stopped')),
+    'remote': ('리모컨을 사용하여 조종 중입니다.', ('why-remote',)),  # 손 리모컨 조종이 시작됨 (계속 만지는 동안은 한 번)  # 사람 STOP (latch_cause user_stop) 으로 새로 잠김. 말로 한 정지는 그 대답만
     'mission': ('임무를 시작합니다', ('cue-mission',)),  # 임무 (runs.active) 시작
     # 주기 알림 (팀장 11/30 22:40): 쉬는 중 · 임무 중에 주기마다. 주기는 마지막으로 실제로 낸 주기 말 (켜질 때 인사 포함) 부터
     'idle': ('풋홀드, 준비됐습니다', ('ready',)),
@@ -416,6 +417,8 @@ class Runner:
                               ('mission-done', real and prev['run'] and not now['run'] and not now['latch']),
                               ('unlatched', real and prev['latch'] and not now['latch'] and prev['ready']),
                               ('control-start', now.get('lease') is True and prev.get('lease') is False),
+                              # 손 리모컨 조종 시작 (팀장 12/03 18:19): 켜짐 가장자리만 · 놓아 거둔 뒤 다시 잡으면 CUE_GAP_S 뒤
+                              ('remote', now.get('remote') is True and prev.get('remote') is not True),
                               ('control-end', now.get('lease') is False and prev.get('lease') is True),
                               # 정책: 상태가 신선한 채로 꺼짐 → 켜짐만 (상태가 끊겼다 이어진 것은 켬이 아님)
                               ('policy', now['policy'] and not prev['policy'] and prev['ready']),
