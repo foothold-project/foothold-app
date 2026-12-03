@@ -42,6 +42,24 @@ def project_velocity(vx, vy, wz):
 
 # 손 리모컨 조종 중 표시: 막대 · 키를 놓은 뒤 이만큼 지나면 거둔다 (팀장 12/03 18:19)
 from .remote import REMOTE_SHOW_S  # noqa: E402 (옛 가져오기 자리 유지)
+def auth_left(ttl_ms, t_server):
+    """서버 맥박의 남은 유효 시간 (초): min(ttl, 서버 시각 + ttl - 지금 벽시계, GOAL_AUTH_S). 형식이 틀리면 None.
+
+    t_server 가 없으면 (옛 형식 · 시험 맥박) ttl 만 쓴다. 벽시계가 서버보다 앞서면 짧아질 뿐 (멈추는 쪽)."""
+    if not isinstance(ttl_ms, (int, float)) or isinstance(ttl_ms, bool) or not ttl_ms == ttl_ms:
+        return None
+    left = min(GOAL_AUTH_S, max(0., ttl_ms / 1000))
+    if t_server is not None:
+        try:
+            sent = datetime.fromisoformat(str(t_server).replace('Z', '+00:00'))
+            if sent.tzinfo is None:
+                return None
+            left = min(left, ttl_ms / 1000 - (datetime.now(timezone.utc) - sent).total_seconds())
+        except (TypeError, ValueError, OverflowError):
+            return None
+    return left
+
+
 GOAL_AUTH_S = .5   # 목표 주행 맥박 (goal.auth) 이 이만큼 끊기면 목표를 0 으로 붙잡는다 (서버 움직임 문턱과 같음)
 REMOTE_CONTROL_KEY = 'go2-remote-control'
 REMOTE_CONTROL_LABEL = '리모컨으로 조종 중'
@@ -75,15 +93,19 @@ class DriveSession(Session):
         gid = self.goal.goal_id() if self.goal is not None and self.goal.active else None
         if gid is None or not isinstance(frame.get('goal_id'), str) or frame['goal_id'].lower() != str(gid).lower():
             return   # 다른 목표 · 목표 없음 · goal_id 빠짐: 버린다
-        seq, ttl = frame.get('seq'), frame.get('ttl_ms', GOAL_AUTH_S * 1000)
         ga = self.goal_auth if self.goal_auth is not None and self.goal_auth['id'] == gid else None
+        strict = ga is not None and ga.get('strict')
+        if strict and any(frame.get(k) is None for k in ('seq', 'ttl_ms', 't_server')):
+            return   # 새 서버 목표: 계약 칸 (seq · ttl_ms · t_server) 이 빠진 맥박은 버린다 (Codex 00:56 3)
+        seq, ttl = frame.get('seq'), frame.get('ttl_ms', GOAL_AUTH_S * 1000)
         if seq is not None and (not isinstance(seq, int) or isinstance(seq, bool)
                                 or (ga is not None and ga['seq'] is not None and seq <= ga['seq'])):
             return   # 묵은 · 뒤바뀐 맥박
-        if not isinstance(ttl, (int, float)) or isinstance(ttl, bool) or not ttl == ttl:
-            return
-        valid = min(GOAL_AUTH_S, max(0., ttl / 1000))
-        self.goal_auth = dict(id=gid, until=self.now() + valid, seq=seq if seq is not None else (ga or {}).get('seq'))
+        valid = auth_left(ttl, frame.get('t_server'))
+        if valid is None or valid <= 0:
+            return   # 전송 중 만료 (서버 시각 + ttl 이 지남) · 형식 오류
+        self.goal_auth = dict(id=gid, until=self.now() + valid, strict=bool(strict),
+                              seq=seq if seq is not None else (ga or {}).get('seq'))
 
     def _goal_input(self, axes):
         """목표점 칸 입력 (상자 안인 값만, goal_tick 이 먼저 거른다)."""
@@ -374,8 +396,10 @@ class DriveSession(Session):
                 gid = self.goal.goal_id() if self.goal.active else None
                 if (frame.get('goal_auth') is True and gid is not None and isinstance(frame.get('goal_id'), str)
                         and frame['goal_id'].lower() == str(gid).lower()):
-                    # 새 서버의 목표: 첫 맥박이 빠져도 받은 때부터 GOAL_AUTH_S 안에 선다 (Codex 00:23 1)
-                    self.goal_auth = dict(id=gid, until=self.now() + GOAL_AUTH_S, seq=None)
+                    # 새 서버의 목표: 첫 맥박이 빠져도 서버가 적은 남은 유효 시간 (ttl_ms · t_server) 안에 선다.
+                    # 그 칸이 없거나 이미 지났으면 처음부터 맥박을 기다린다 (Codex 00:23 1 · 00:56 1)
+                    left = auth_left(frame.get('ttl_ms'), frame.get('t_server'))
+                    self.goal_auth = dict(id=gid, until=self.now() + max(0., left or 0.), seq=None, strict=True)
                 elif self.goal_auth is not None and self.goal_auth['id'] != gid:
                     self.goal_auth = None
                 return self._finish(state=True)
