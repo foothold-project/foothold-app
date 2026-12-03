@@ -1,6 +1,7 @@
 /** 임무 탭 B4(시안 /home/jay/data/foothold/pcapp-1430/B4-mission/mock s1 ~ s6 · 팀장 12/02 16:38 「이대로만 진행하면 perfect」).
  *  s1 왼쪽 지도 카드 · 임무 줄 표지 / s2 지도 고르기(컬러 위에서 본 3D) / s3 렌트식 10 분 칸 / s5 시작 전 점검(오른쪽 칸 · 창 없음) / s6 하루 모의 실행.
  *  꼴은 기존 임무 탭(.u6) 칸 · 단추 · 칩을 그대로 쓴다(.pane · .fld · .rob · .mseg · .btns · .btnp · .g · .ck · .chk · .bk). */
+import { jobTitle, plainName } from './missionkinds';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MapVersion, Scenario, ScenarioWaypoint, ScheduleSlot } from '../../../contracts/ts';
 import { inPolygon } from './zoneroute';
@@ -312,7 +313,7 @@ export function RobotTags({ robots, route }: { robots: Robot[]; route: Route }) 
 export function FollowChip({ ws, jobs, i, go, stopped }: { /** 따라가는 지점(할 일 지점) */ ws: Scenario['waypoints']; jobs: Record<string, Mission>; i: number; go: (i: number) => void; stopped: boolean }) {
   const w = ws[i], job = w ? jobs[w.mission_id] : undefined, n = ws.length;
   if (!w) return null;
-  return <div className="g dk u6-follow" data-follow={i + 1}><Ic d={IC.pin} s={16} /><b className="num">{i + 1}/{n}</b><span translate="no">{w.name ?? '지점'}{job ? ` · ${job.name}` : ''}</span>
+  return <div className="g dk u6-follow" data-follow={i + 1}><Ic d={IC.pin} s={16} /><b className="num">{i + 1}/{n}</b><span translate="no">{plainName(w.name) || `지점 ${i + 1}`}{job ? ` · ${jobTitle(job)}` : ''}</span>
     <span className="u6-dots" role="group" aria-label="지점 차례">{ws.slice(0, 12).map((_, k) => <button key={k} type="button" className={k === i ? 'on' : ''} aria-label={`지점 ${k + 1}`} aria-pressed={k === i} onClick={() => go(k)} />)}</span>
     <span className="lab">{stopped ? '멈춤 · 점을 누르면 그 지점' : '끌면 멈춤'}</span></div>;
 }

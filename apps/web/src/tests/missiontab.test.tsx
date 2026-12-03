@@ -792,16 +792,14 @@ describe('임무 탭(W2)', () => {
     const r = roughEst(800, 60, 'sport', '10:00');
     expect(r.walk_s).toBeCloseTo(800 / 0.76, 6); expect(new Date(r.eta).getHours() * 60 + new Date(r.eta).getMinutes()).toBe(10 * 60 + 18);   // W65 시뮬 실측 0.76: 10:00 + 1112.6 초
   });
-  it('W16 u6_4: 노드 고르기 이름은 두 줄까지 감고(한 줄 … 자르기 아님) 온 이름은 title', async () => {
+  it('W16 u6_4 · 팀장 12/03 12:07: 노드 고르기 = 할 일 종류 단추 다섯(긴 임무 이름 · 내부 이름 목록 아님)', async () => {
     moreJobs = [{ ...M1, id: 'm9', name: '창고 입구에서 안쪽 왕복 · 지게차 통로 끝까지 사진' }];
-    // W131: 노드 고르기 = 이 지도(층) 임무들의 지점(자리 + 할 일) · 그래서 같은 층 임무에 m9 지점을 둔다
     ALL.push(scen('s8', '긴 이름 지점', [{ ...wp(1, 1), mission_id: 'm9' }]));
     try {
       await mount('#/missions');
       await click($('[data-edit-mission]')); await flush(); await click($('[data-look="node"]'));
-      const n = $('[data-node-job="m9"] [data-node-job-name]')!;
-      expect(n.title).toBe('창고 입구에서 안쪽 왕복 · 지게차 통로 끝까지 사진');
-      expect(n.style.whiteSpace).not.toBe('nowrap'); expect(n.getAttribute('style')).toMatch(/line-clamp: 2/);
+      expect($$('[data-kinds] [data-kind]').map((b) => b.textContent)).toEqual(['여기로 가기', '기다리기', '게이지 사진', '사진', '운영자 확인']);
+      expect($('[data-kinds]')!.textContent).not.toContain('창고 입구에서');
     } finally { moreJobs = []; ALL.pop(); }
   });
   it('W16 u6_1: 일정 칸 없이 도는 임무(로봇 current_run)는 시작 시각(GET /runs/{id}/history)부터 진행 막대 · 머리 「임무 N 건」 = 그린 막대 수 · 칸에 붙은 실행은 한 번만', async () => {
@@ -858,7 +856,8 @@ describe('임무 탭(W2)', () => {
         for (const p of [a, b]) { expect(p[0]).toBeGreaterThan(0); expect(p[0]).toBeLessThan(976); expect(p[1]).toBeGreaterThan(0); expect(p[1]).toBeLessThan(900); }
         expect(b[0]).toBeGreaterThan(a[0]);   // 지점 2(x 3.5) 는 지점 1(x 0) 의 동쪽 = 화면 오른쪽
         const seg = $('[data-seg="0"]')!;
-        expect([Number(seg.getAttribute('x1')), Number(seg.getAttribute('y1')), Number(seg.getAttribute('x2')), Number(seg.getAttribute('y2'))]).toEqual([...a, ...b]);
+        const sp = seg.getAttribute('points')!.split(' ').map((q) => q.split(',').map(Number));   // 직각 꺾은선(팀장 12/03 13:43): 처음 = 지점 1 · 끝 = 지점 2
+        expect([...sp[0], ...sp[sp.length - 1]]).toEqual([...a, ...b]);
         // 편집 지도(W130): 3D 는 좌클릭으로 둥근 메뉴를 띄우지 않음 · 우클릭만 그 자리에 · ESC · 빈 곳 좌클릭으로 닫힘 → 사진 → 새 지점
         await click($('[data-edit-mission]')); await flush(); await click($('[data-look="map"]')); await settle();
         const s2 = $('svg[data-map3d]')!, p1 = [Number($('[data-pt="1"] circle:last-of-type')!.getAttribute('cx')), Number($('[data-pt="1"] circle:last-of-type')!.getAttribute('cy'))];
@@ -867,15 +866,16 @@ describe('임무 탭(W2)', () => {
         expect($('[data-radial]')).toBeNull();
         await fire('contextmenu');
         expect($('[data-radial]')!.getAttribute('aria-label')).toBe('이 자리에 할 일');
-        await act(async () => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+        await act(async () => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
         expect($('[data-radial]')).toBeNull();
+        expect($('svg[data-map3d]')).toBeTruthy();   // 차림만 닫힘 · 지도 보기(편집)에 그대로(mai 13:11 측정: 임무 목록으로 빠지던 것)
         await fire('contextmenu'); expect($('[data-radial]')).toBeTruthy();
         await fire('click'); expect($('[data-radial]')).toBeNull();   // 빈 곳 좌클릭 = 닫힘
         await fire('contextmenu');
         await click($('[data-radial-kind="PHOTO"]'));
         await click($('[data-look="list"]'));
-        // 가짜 모형(상자 윗면 z 1.4)을 맞힌 표면 자리: 지도 판 안 · 지점이 하나 늘어남
-        expect($('[data-row="task"][data-row-i="2"]')!.textContent).toMatch(/\(-?\d+\.\d, -?\d+\.\d\) m/);
+        // 가짜 모형(상자 윗면 z 1.4)을 맞힌 표면 자리: 지도 판 안 · 지점이 하나 늘어남 · 좌표 대신 「지점 n」 · 저장 전 「새로」(팀장 12/03 12:07 · v3k)
+        expect($('[data-row="task"][data-row-i="2"]')!.textContent).toMatch(/지점 3.*새로/);
       } finally { undo(); }
     });
     it('B4.4 모형 있음: 접근 금지 구역도 3D 겹에 그림 · 구역 칩으로 켜고 끔 · 겹침 경고가 있으면 그린 구역이 그 지점을 품음', async () => {
@@ -931,9 +931,9 @@ describe('임무 탭(W2)', () => {
     expect($('[data-radial]')).toBeTruthy();
     await click($('[data-radial-kind="MOVE"]'));
     expect($('[data-radial]')).toBeNull();
-    await click($('[data-look="list"]'));   // 같은 초안: 고른 지점 1 의 할 일이 «들르기만»(m2) 으로, 지점 2 는 그대로
-    expect($('[data-step-job]')!.getAttribute('data-pick-value')).toBe('m2');
-    expect($('[data-row="task"][data-row-i="0"]')!.textContent).toContain('들르기만');
+    await click($('[data-look="list"]'));   // 같은 초안: 고른 지점 1 의 할 일이 «들르기만»(m2 · 단계 없음 = 지나가기) 으로, 지점 2 는 그대로
+    expect($('[data-step-kind][aria-pressed="true"]')!.getAttribute('data-step-kind')).toBe('MOVE');
+    expect($('[data-row="task"][data-row-i="0"]')!.textContent).toContain('지나가기');
     expect($('[data-row="task"][data-row-i="1"]')!.textContent).toContain('게이지 읽기');
   });
   it('모의 실행 시간 눈금: 셋으로 나눈 네 눈금 · 자정 넘김 · 모양이 틀리면 비움', () => {
@@ -1256,11 +1256,10 @@ describe('임무 탭(W2)', () => {
     expect($('[data-row="task"][data-row-i="1"]')!.textContent).toContain('게이지');
     await click($('[data-row="task"][data-row-i="0"]'));
     expect($('[data-step-detail="0"]')!.textContent).toContain('사진 찍기');   // 남길 것 = 임무 단계
-    // 할 일 칸은 긴 임무 이름에도 왼쪽 칸 안에 머문다(넓이 = 칸 넓이 · 줄 열은 minmax(0, 1fr))
-    const jobSel = $<HTMLSpanElement>('[data-step-job]')!;
-    expect(jobSel.style.width).toBe('100%'); expect(jobSel.style.minWidth).toBe('0');
-    expect(jobSel.querySelector('[data-pick-open]')?.getAttribute('aria-haspopup')).toBe('listbox');
-    expect((jobSel.parentElement as HTMLElement).style.gridTemplateColumns).toBe('96px minmax(0, 1fr)');
+    // 할 일 칸 = 긴 임무 목록 대신 종류 단추 다섯(팀장 12/03 12:07 · 부채와 같은 다섯) · 지금 종류(m1 = 사진)만 눌림 · 없는 종류는 못 누름
+    expect($$('[data-step-kind]').map((b) => b.dataset.stepKind)).toEqual(['MOVE', 'WAIT', 'GAUGE_READ', 'PHOTO', 'OPERATOR_CONFIRM']);
+    expect($$('[data-step-kind][aria-pressed="true"]').map((b) => b.dataset.stepKind)).toEqual(['PHOTO']);
+    expect($<HTMLButtonElement>('[data-step-kind="WAIT"]')!.disabled).toBe(true);
     await act(async () => { const i = $<HTMLInputElement>('[data-step-wait]')!; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(i, '45'); i.dispatchEvent(new Event('input', { bubbles: true })); });
     await act(async () => { await new Promise((r) => setTimeout(r, 450)); }); await flush();
     // 펌프(0,0) -> 게이지(3.5,0) 는 x 2~3 m 접근 금지 칸을 지난다 -> 저장 막음 · 까닭 한 줄
@@ -1318,16 +1317,16 @@ describe('임무 탭(W2)', () => {
     // 노드 카드 자리 글도 밝은 판에서 보이게 판별 칸(.u6-at)으로
     expect($('[data-node="1"] .u6-at')!.style.color).toBe('');
     // W131: 노드 고르기 = 고름(노드 보기에 남음) → 선 위 + 를 누르면 그 사이에 낀다(옛: 지도 보기로 넘어가 «고르는 중»)
-    await click($('[data-node-job="m1"]'));
-    expect($('[data-node-job="m1"]')!.getAttribute('aria-pressed')).toBe('true');
+    await click($('[data-kind="PHOTO"]'));   // 노드 고르기 = 할 일 종류(팀장 12/03 12:07)
+    expect($('[data-kind="PHOTO"]')!.getAttribute('aria-pressed')).toBe('true');
     expect($('[data-look="node"]')!.getAttribute('aria-pressed')).toBe('true');
     await click($('[data-gap="2"]'));
     expect($$('[data-node]').map((e) => e.dataset.node)).toEqual(['start', '1', '2', '3', 'end']);
     await click($('[data-look="map"]'));
     expect($('[data-map-steps]')!.textContent).toContain('펌프');
-    // 밝은 판 대비: 자리 글은 흰 글을 박지 않고 판별 칸(.u6-at)으로 칠한다
-    const at = $('[data-map-steps] .u6-at')!;
-    expect(at.style.color).toBe('');
+    // 밝은 판 대비: v3k 줄(「자리 · 할 일」)은 흰 글을 박지 않고 판 글색을 따른다
+    expect($$('[data-map-steps] [data-map-step]').length).toBe(3);
+    expect($$('[data-map-steps] [data-map-step]').every((r) => r.style.color === '')).toBe(true);
   });
   it('밝은 판 대비 (계산된 색): 같은 클래스가 어둠 판은 밝은 글 · 밝은 판은 어두운 글', () => {
     const st = document.createElement('style'); st.textContent = u6AppCss; document.head.appendChild(st);

@@ -184,11 +184,12 @@ export function useRoute(x: Scenario | undefined, places: Place[], cancel?: Abor
   }, [v?.id, hasNoGo]);
   const cells = v && zg?.id === v.id && zg.no ? { w: v.width, h: v.height, no: zg.no } : null;
   // 미리 확인(저장 없이 POST /scenarios/preview · 편집 칸 «✓ 모두 갈 수 있음» 과 같은 판정)
+  // 이름 없는 새 임무도 경로는 잰다(missions.tsx 편집 칸과 같게 이름 자리에 '-'). 이름은 저장 때만 묻는다
   const [pv, setPv] = useState<{ id: string; r: ScenarioPreview | null; err: string } | null>(null);
   useEffect(() => {
     if (!x || !x.waypoints.length) return;
     let live = true;
-    api.preview(bodyOf(x) as ScenarioWrite, cancel).then((r) => { if (live) setPv({ id: pk, r, err: '' }); },
+    api.preview(previewBody(bodyOf(x) as ScenarioWrite), cancel).then((r) => { if (live) setPv({ id: pk, r, err: '' }); },
       (e: ApiFail) => { if (live && e.code !== 'CANCELED') setPv({ id: pk, r: null, err: e.message }); });
     return () => { live = false; };
   }, [pk]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -197,13 +198,25 @@ export function useRoute(x: Scenario | undefined, places: Place[], cancel?: Abor
   const on = v && x ? x.waypoints.map((w, i) => ({ w, i })).filter(({ w }) => w.floor_id === floor) : [];
   const px = (w: { x: number; y: number }): P => toPixel(v!, w.x, w.y);
   const inNoGo = (w: ScenarioWaypoint) => !!v && (cells ? noGoAt(cells, px(w)) : v.features.zones.some((z) => z.type === 'NO_GO' && inPolygon(z.polygon, w.x, w.y)));
-  const segs = on.slice(1).flatMap((b, k) => { const a = on[k]; return b.i === a.i + 1 ? [{ a: px(a.w), b: px(b.w), hit: !!cells && crosses(cells, px(a.w), px(b.w)) }] : []; });
+  // 동선 = 바둑판 직각 꺾은선(팀장 12/03 13:43 · 빗선 금지): 두 지점이 가로 · 세로 둘 다 다르면 모서리 한 점(cm)을 거쳐 그림. 모서리는 금지 구역을 지나지 않는 쪽
+  const segs = on.slice(1).flatMap((b, k) => { const a = on[k]; if (b.i !== a.i + 1) return [];
+    const pa = px(a.w), pb = px(b.w), cross = (u: P, w: P) => !!cells && crosses(cells, u, w), cm = corner(a.w, b.w, (m) => { const c = px(m); return cross(pa, c) || cross(c, pb); });
+    const c = cm ? px(cm) : undefined;
+    return [{ a: pa, b: pb, c, cm, hit: c ? cross(pa, c) || cross(c, pb) : cross(pa, pb) }]; });
   const hits = segs.filter((s) => s.hit).length + on.filter(({ w }) => inNoGo(w)).length;
   const r = v ? Math.max(v.width, v.height) / 70 : 1;
   const more = x ? x.waypoints.length - on.length : 0;
   return { floor, place, vid, v, look, mapErr, retry: () => setMn((k) => k + 1), pr, on, segs, hits, inNoGo, px, r, more };
 }
 export type Route = ReturnType<typeof useRoute>;
+/** 직각 모서리(지도 m): 가로 · 세로 차가 둘 다 0.5 m 넘을 때만. 먼저 가로로 간 뒤 세로(bad 면 세로 먼저) · 둘 다 bad 면 앞 것 */
+export function corner(a: { x: number; y: number }, b: { x: number; y: number }, bad: (m: { x: number; y: number }) => boolean = () => false) {
+  if (Math.abs(a.x - b.x) < 0.5 || Math.abs(a.y - b.y) < 0.5) return undefined;
+  const c = [{ x: b.x, y: a.y }, { x: a.x, y: b.y }];
+  return c.find((m) => !bad(m)) ?? c[0];
+}
+/** 구간을 그릴 점들(a → 모서리 → b) · svg points 글 */
+export const segPts = (s: { a: P; b: P; c?: P }) => (s.c ? [s.a, s.c, s.b] : [s.a, s.b]).map((q) => q.join(',')).join(' ');
 /** 미리 확인 판정 한 곳(12/03): 서버 미리 확인(갈 수 있는가) + 지도 판의 접근 금지 구역 겹침(route.hits). 겹치면 서버가 「갈 수 있음」 이어도 겹침을 알림 · 같은 정보를 지도 위에 따로 두지 않음 */
 export function routeCheck(x: Scenario, route: Pick<Route, 'pr' | 'hits'>): { tone: 'ok' | 'bad' | 'wait' | 'fail'; text: string } {
   const pr = route.pr;
@@ -224,8 +237,8 @@ function RouteView({ x, est, floor, place, vid, v, look, mapErr, retry, pr, on, 
           <MapImage id={v.id} width={v.width} height={v.height} tint="var(--muted)" />
           {v.features.zones.filter((z) => z.type === 'NO_GO').map((z, i) => <polygon key={i} data-nogo points={z.polygon.map(([a, b]) => toPixel(v, a, b).join(',')).join(' ')}
             style={{ fill: 'var(--bad)', fillOpacity: 0.18, stroke: 'var(--bad)', strokeWidth: 2 }} vectorEffect="non-scaling-stroke"><title>{`접근 금지 구역 ${z.name}`}</title></polygon>)}
-          {segs.map((s, i) => <line key={i} data-seg={i} data-hit={s.hit || undefined} x1={s.a[0]} y1={s.a[1]} x2={s.b[0]} y2={s.b[1]}
-            style={{ stroke: s.hit ? 'var(--bad)' : 'var(--accent)', strokeWidth: 4, strokeLinecap: 'round', strokeDasharray: s.hit ? '6 5' : undefined }} vectorEffect="non-scaling-stroke" />)}
+          {segs.map((s, i) => <polyline key={i} data-seg={i} data-hit={s.hit || undefined} points={segPts(s)}
+            style={{ fill: 'none', stroke: s.hit ? 'var(--bad)' : 'var(--accent)', strokeWidth: 4, strokeLinecap: 'round', strokeLinejoin: 'round', strokeDasharray: s.hit ? '6 5' : undefined }} vectorEffect="non-scaling-stroke" />)}
           {on.map(({ w, i }) => { const [a, b] = px(w), bad = inNoGo(w);
             return <g key={i} data-pt={i + 1} data-hit={bad || undefined}><circle cx={a} cy={b} r={r} style={{ fill: 'var(--panel)', stroke: bad ? 'var(--bad)' : 'var(--accent)', strokeWidth: 3 }} vectorEffect="non-scaling-stroke" />
               <text x={a} y={b + r * 0.42} fontSize={r * 1.15} fontWeight={700} textAnchor="middle" style={{ fill: bad ? 'var(--bad)' : 'var(--text)', pointerEvents: 'none' }}>{i + 1}</text></g>; })}
@@ -521,3 +534,6 @@ function Day({ robots, p, names }: { robots: Robot[]; p: Plan; names: (id: strin
     {p.dayErr && <div className="fh-row"><p className="fh-msg" role="alert">오늘 일정을 받지 못했습니다. {p.dayErr}</p><button type="button" className="btn" onClick={p.again}>다시 시도</button></div>}
   </section>;
 }
+
+/** 미리 확인 본문: 이름이 비면 '-' (서버는 이름 필수 · 경로 판정과 무관) */
+export const previewBody = (b: ScenarioWrite): ScenarioWrite => (b.name.trim() ? b : { ...b, name: '-' });

@@ -1,0 +1,39 @@
+// 임무 지도 「시뮬」 보기 · 직각 동선(팀장 12/03 13:43)
+import { describe, expect, it } from 'vitest';
+import type { Robot, User } from '../fake';
+import { corner, segPts } from '../screens/missiontab';
+import { simBotOf } from '../screens/missionsu6plan';
+
+describe('동선 = 바둑판 직각 꺾은선(빗선 금지)', () => {
+  it('가로 · 세로 둘 다 다르면 모서리 한 점 · 기본은 가로 먼저', () => {
+    expect(corner({ x: 0, y: 0 }, { x: 10, y: 5 })).toEqual({ x: 10, y: 0 });
+  });
+  it('가로 먼저 모서리가 막히면(금지 구역) 세로 먼저', () => {
+    expect(corner({ x: 0, y: 0 }, { x: 10, y: 5 }, (m) => m.x === 10 && m.y === 0)).toEqual({ x: 0, y: 5 });
+  });
+  it('이미 한 축 위(0.5 m 안)면 모서리 없음 · 곧은 선', () => {
+    expect(corner({ x: 0, y: 0 }, { x: 10, y: 0.3 })).toBeUndefined();
+    expect(corner({ x: 2, y: 0 }, { x: 2, y: -8 })).toBeUndefined();
+  });
+  it('그리는 점: 모서리가 있으면 a → c → b, 이웃 두 점은 늘 가로 또는 세로', () => {
+    const pts = segPts({ a: [0, 0], c: [10, 0], b: [10, 5] }).split(' ').map((q) => q.split(',').map(Number));
+    expect(pts).toEqual([[0, 0], [10, 0], [10, 5]]);
+    for (let i = 1; i < pts.length; i++) expect(pts[i][0] === pts[i - 1][0] || pts[i][1] === pts[i - 1][1]).toBe(true);
+  });
+});
+
+describe('시뮬 보기 로봇 = 이 지도의 시뮬 로봇 · 담당 상한 규칙(canDrive)', () => {
+  const me: User = { id: 'u1', name: '나', role: 'OPERATOR' } as User;
+  const bot = (id: string, o: Partial<Robot>): Robot => ({ id, name: id, owner: 'u1', sim: true, online: true, location: { floor_id: 'f1', x: 1, y: 2, yaw: 0 }, ...o } as unknown as Robot);
+  it('이 층 · 내 담당 시뮬만 · 고른 임무 로봇이 그런 시뮬이면 그것', () => {
+    const a = bot('a', {}), b = bot('b', {}), other = bot('c', { owner: 'u2' }), far = bot('d', { location: { floor_id: 'f2', x: 0, y: 0, yaw: 0 } } as Partial<Robot>), real = bot('e', { sim: false });
+    const all = [other, far, real, a, b];
+    expect(simBotOf(all, me, 'f1')?.id).toBe('a');
+    expect(simBotOf(all, me, 'f1', b)?.id).toBe('b');
+    expect(simBotOf(all, me, 'f1', other)?.id).toBe('a');   // 남의 시뮬(조종권 없음)은 고르지 않음
+    expect(simBotOf([other, far, real], me, 'f1')).toBeNull();
+  });
+  it('꺼진 시뮬은 조종할 수 없어 빠짐', () => {
+    expect(simBotOf([bot('a', { online: false })], me, 'f1')).toBeNull();
+  });
+});

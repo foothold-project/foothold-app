@@ -274,3 +274,10 @@
 .u6 .u6-khint .khint>span[data-line-start]::before{content:none}
 .u6 .u6-khint kbd{display:inline-flex;min-width:22px;height:22px;padding:0 5px;border-radius:7px;align-items:center;justify-content:center;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.25);font:700 11px Inter Tight,Noto Sans KR,Noto Sans CJK KR;margin-right:2px}
 .proto.light .u6 .u6-khint kbd,.proto.light.u6 .u6-khint kbd{background:#FFFFFF;border-color:#DCE0DE;color:#1F2421}
+/* 임무 지도 v3k 지도 보기(12/03 단위 3): 머리줄 아래 전부 지도 · 정지 단추 없음(팀장 12:36) */
+.u6 [data-plan][data-full] .u6-full{border-radius:0;border:0}
+.u6 [data-plan][data-full] .u6-map-guide{bottom:24px}
+/* v3k: 작은 지도 · 로봇 정지와 겹치는 3D 안내 칩은 비킴(전체 보기는 작은 지도 밑 · 안내는 아래 안내 줄이 대신) */
+.u6 [data-plan][data-full] [data-map-full] [data-home]{top:266px!important;right:24px!important}
+.u6 [data-plan][data-full] [data-map-full] [data-site-hint]{display:none}
+.u6 [data-plan][data-full] [data-mini] [data-home],.u6 [data-plan][data-full] [data-mini] [data-site-hint]{display:none}

@@ -81,52 +81,53 @@ describe('W131 임무 만들기 · 목록 · 노드', () => {
   beforeEach(() => { const d = new Date(); d.setHours(8, 5, 0, 0); vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: d }); });
   afterEach(() => { vi.useRealTimers(); act(() => root?.unmount()); root = null; box?.remove(); clearPlans(); keptMission.sel = ''; vi.unstubAllGlobals(); vi.restoreAllMocks(); localStorage.clear(); });
 
-  it('D1 노드 보기: 후보 노드를 두 노드 사이 + 자리에 끌어 놓으면 그 자리에 끼고 선이 이어진다', async () => {
+  // 팀장 12/03 12:07: 노드 고르기 = 할 일 종류(v3k 다섯) · 그 종류의 첫 임무(이름순)를 앞 지점 자리에서 한다(자리 옮기기는 지도 보기 우클릭)
+  it('D1 노드 보기: 종류 노드를 두 노드 사이 + 자리에 끌어 놓으면 앞 지점 자리에 끼고 선이 이어진다', async () => {
     await open('sA');
     await click($('[data-look="node"]'));
     expect(nodeNames()).toEqual(['P-101 펌프 온도', 'C-1 압축기 압력계']);
-    const tank = $$('[data-cand]').find((e) => e.textContent!.includes('T-1'))!;
-    await dragTo(tank, $('[data-gap="1"]'));   // 1번 · 2번 사이
-    expect(nodeNames()).toEqual(['P-101 펌프 온도', 'T-1 탱크 주변 가스', 'C-1 압축기 압력계']);
+    await dragTo($('[data-kind="PHOTO"]'), $('[data-gap="1"]'));   // 1번 · 2번 사이
+    expect(nodeNames()).toEqual(['P-101 펌프 온도', 'C-1 압축기 압력계', 'C-1 압축기 압력계']);
     expect(nodes()).toEqual(['start', '1', '2', '3', 'end']);
     expect($$('[data-nodes] svg [data-link]').length).toBe(4);   // 출발 → 1 → 2 → 3 → 끝
   });
-  it('D2 노드 보기: 후보를 눌러 고른 뒤 「사이에 넣기」(+) 를 누르면 그 자리에 낀다 · 고른 동안 노드 보기에 그대로', async () => {
+  it('D2 노드 보기: 종류를 눌러 고른 뒤 「사이에 넣기」(+) 를 누르면 그 자리에 낀다 · 고른 동안 노드 보기에 그대로', async () => {
     await open('sA');
     await click($('[data-look="node"]'));
-    const tank = $$('[data-cand]').find((e) => e.textContent!.includes('T-1'))!;
-    await click(tank);
-    expect(tank.getAttribute('aria-pressed')).toBe('true');
+    await click($('[data-kind="WAIT"]'));
+    expect($('[data-kind="WAIT"]')!.getAttribute('aria-pressed')).toBe('true');
     expect($('[data-look="node"]')!.getAttribute('aria-pressed')).toBe('true');
     await click($('[data-gap="0"]'));   // 출발 · 1번 사이 = 맨 앞
-    expect(nodeNames()).toEqual(['T-1 탱크 주변 가스', 'P-101 펌프 온도', 'C-1 압축기 압력계']);
-    expect($$('[data-cand][aria-pressed="true"]').length).toBe(0);
+    expect(nodeNames()).toEqual(['MCC-1 전기반 온도', 'P-101 펌프 온도', 'C-1 압축기 압력계']);
+    expect($$('[data-kind][aria-pressed="true"]').length).toBe(0);
   });
   it('D3 노드 빼기 → 앞뒤가 이어짐 · 순서 바꾸기(단추 · 끌기 · 키보드)', async () => {
     await open('sA');
     await click($('[data-look="node"]'));
-    await click($$('[data-cand]').find((e) => e.textContent!.includes('T-1'))!); await click($('[data-gap="2"]'));   // 끝에
-    expect(nodeNames()).toEqual(['P-101 펌프 온도', 'C-1 압축기 압력계', 'T-1 탱크 주변 가스']);
+    await click($('[data-kind="WAIT"]')); await click($('[data-gap="2"]'));   // 끝에
+    expect(nodeNames()).toEqual(['P-101 펌프 온도', 'C-1 압축기 압력계', 'MCC-1 전기반 온도']);
     await click($('[data-node="2"]')); await click($('[data-node-drop="2"]'));
-    expect(nodeNames()).toEqual(['P-101 펌프 온도', 'T-1 탱크 주변 가스']);
+    expect(nodeNames()).toEqual(['P-101 펌프 온도', 'MCC-1 전기반 온도']);
     expect($$('[data-nodes] svg [data-link]').length).toBe(3);
     await click($('[data-node="1"]')); await click($('[data-node-later="1"]'));
-    expect(nodeNames()).toEqual(['T-1 탱크 주변 가스', 'P-101 펌프 온도']);
+    expect(nodeNames()).toEqual(['MCC-1 전기반 온도', 'P-101 펌프 온도']);
     await dragTo($('[data-node="2"]'), $('[data-gap="0"]'));
-    expect(nodeNames()).toEqual(['P-101 펌프 온도', 'T-1 탱크 주변 가스']);
+    expect(nodeNames()).toEqual(['P-101 펌프 온도', 'MCC-1 전기반 온도']);
     fire($('[data-node="1"]'), 'keydown', { key: 'ArrowRight', altKey: true }); await flush();
-    expect(nodeNames()).toEqual(['T-1 탱크 주변 가스', 'P-101 펌프 온도']);
+    expect(nodeNames()).toEqual(['MCC-1 전기반 온도', 'P-101 펌프 온도']);
     fire($('[data-node="1"]'), 'keydown', { key: 'Delete' }); await flush();
     expect(nodeNames()).toEqual(['P-101 펌프 온도']);
   });
-  it('D4 지도 A · B: 할 일 후보(노드 고르기 · 목록 새 할 일)가 그 지도 점검 자리로 다르다', async () => {
+  it('D4 지도 A · B: 목록 「할 일 추가」 점검 자리는 그 지도 것만 · 노드 고르기는 종류 다섯(없는 종류는 못 누름)', async () => {
     await open('sA');
-    await click($('[data-look="node"]'));
+    await click($('[data-add-step]'));
     const a = cands();
     expect(a).toEqual(['P-101 펌프 온도', 'C-1 압축기 압력계', 'T-1 탱크 주변 가스']);
+    await click($('[data-look="node"]'));
+    expect($$('[data-kind]').map((e) => [e.dataset.kind, (e as HTMLButtonElement).disabled])).toEqual([['MOVE', true], ['WAIT', false], ['GAUGE_READ', true], ['PHOTO', false], ['OPERATOR_CONFIRM', true]]);
     act(() => root?.unmount()); box.remove(); clearPlans();
     await open('sB');
-    await click($('[data-look="node"]'));
+    await click($('[data-add-step]'));
     const b = cands();
     expect(b).toEqual(['MCC-1 전기반 온도', 'PG-2 배관 압력계']);
     expect(a.some((x) => b.includes(x))).toBe(false);
@@ -173,11 +174,11 @@ describe('W131 임무 만들기 · 목록 · 노드', () => {
   it('저장 흐름 그대로: 노드에서 끼운 순서가 PUT 본문 waypoints 순서', async () => {
     await open('sA');
     await click($('[data-look="node"]'));
-    await click($$('[data-cand]').find((e) => e.textContent!.includes('T-1'))!); await click($('[data-gap="1"]'));
+    await click($('[data-kind="PHOTO"]')); await click($('[data-gap="1"]'));
     await settle();
     await click($('[data-save]')); await flush();
     const put = calls.filter((c) => c.method === 'PUT' && c.path === '/scenarios/sA').pop()!;
     expect((put.body!.waypoints as { mission_id: string; floor_id: string; map_version_id: string }[]).map((w) => [w.mission_id, w.floor_id, w.map_version_id]))
-      .toEqual([['m1', 'f1', 'v1'], ['m3', 'f1', 'v1'], ['m2', 'f1', 'v1']]);
+      .toEqual([['m1', 'f1', 'v1'], ['m2', 'f1', 'v1'], ['m2', 'f1', 'v1']]);
   });
 });

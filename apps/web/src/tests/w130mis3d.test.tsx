@@ -83,7 +83,7 @@ describe('W130 시험 4 · 5: 우클릭 자리 → 표면(계단 · 지붕 · �
 
 describe('W130 시험 1 · 2: 키 대응', () => {
   it('W · ↑ 앞 · S · ↓ 뒤 · A · D 옆 · ← → 돌기 · Space 와 다른 키는 없음', () => {
-    expect(['KeyW', 'ArrowUp', 'KeyS', 'ArrowDown', 'KeyA', 'KeyD', 'ArrowLeft', 'ArrowRight'].map(walkKey)).toEqual(['f', 'f', 'b', 'b', 'l', 'r', 'tl', 'tr']);
+    expect(['KeyW', 'ArrowUp', 'KeyS', 'ArrowDown', 'KeyA', 'KeyD', 'ArrowLeft', 'ArrowRight'].map(walkKey)).toEqual(['f', 'f', 'b', 'b', 'tl', 'tr', 'l', 'r']);   // A D 돌기 · ← → 옆(팀장 12/02 04:11 · 로봇 시야 · 키보드 조종과 같음)
     for (const c of ['Space', 'KeyQ', 'Enter', 'Escape']) expect(walkKey(c)).toBeNull();
   });
 });
@@ -127,7 +127,7 @@ describe('W130 시험 1 · 2 · 3: 3D 칸 안 걷기(가짜 WebGL)', () => {
   const cam = (el: HTMLElement) => el.dataset.cam!.split(',').map(Number);
   const key = (t: Element, code: string, type = 'keydown') => { const e = new KeyboardEvent(type, { code, key: code, bubbles: true, cancelable: true }); act(() => { t.dispatchEvent(e); }); return e; };
   const run = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
-  it('1 W 를 쥔 동안 앞으로 · 첫 틀은 조금만(부드럽게) · 놓으면 멈춤 · ← 는 돌기(높이 그대로) · 칸은 초점을 받음(tabIndex 0)', async () => {
+  it('1 W 를 쥔 동안 앞으로 · 첫 틀은 조금만(부드럽게) · 놓으면 멈춤 · A 는 돌기(높이 그대로) · 칸은 초점을 받음(tabIndex 0)', async () => {
     const el = await mount();
     expect(el.tabIndex).toBe(0);
     el.focus();
@@ -140,7 +140,7 @@ describe('W130 시험 1 · 2 · 3: 3D 칸 안 걷기(가짜 WebGL)', () => {
     expect(step1).toBeLessThan(moved / 4);   // 컷 아님
     run(1000); expect(cam(el).slice(0, 3)).toEqual(c2.slice(0, 3));   // 놓은 뒤 멈춤
     const yaw0 = cam(el)[3];
-    key(el, 'ArrowLeft'); run(400); key(el, 'ArrowLeft', 'keyup'); run(1500);
+    key(el, 'KeyA'); run(400); key(el, 'KeyA', 'keyup'); run(1500);   // A = 돌기(팀장 12/02 04:11 · ← → 는 옆)
     const c3 = cam(el);
     expect(c3[3]).not.toBeCloseTo(yaw0, 2);   // ← → = 바라볼 점 둘레로 돌기(마우스 돌리기와 같은 중심): 높이는 그대로
     expect(Math.abs(c3[2] - c2[2])).toBeLessThan(1e-6);

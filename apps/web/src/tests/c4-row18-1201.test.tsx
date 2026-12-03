@@ -45,7 +45,7 @@ afterEach(() => { act(() => root?.unmount()); host?.remove(); root = null; fail 
 it('지도 보기는 3D 와 조작 안내만(시안 u6_5) · 2D/3D 전환 단추 없음(W191)', () => {
   render();
   expect(find('[data-map3d]')).toBeTruthy();
-  expect(find('[data-walk-hint]')?.textContent).toContain('WASD');
+  expect(find('[data-walk-hint]')?.textContent).toContain('A D 돌기');   // 키 안내 = 실제 키(A D 돌기 · ← → 옆, 팀장 12/02 04:11)
   expect(find('[data-plan-map-view]')).toBeNull();
 });
 

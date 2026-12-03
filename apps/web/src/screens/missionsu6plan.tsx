@@ -7,11 +7,15 @@ import { GAIT_NOTE } from '../gait';
 import { floorName, Note, type Msg, type Place } from './maps';
 import { usePlanEdit } from './missions';
 import { GAIT_MEASURED, Guess, SimMeasured, hm, hourOf, mins, MODES, roughEst, taskSeconds, type Plan } from './missiontab';
-import { IC, Ic, Why, dist } from './missionsu6';
+import { CAM_LABEL, IC, Ic, SWAP_IC, Why, camBot, camNext, dist } from './missionsu6';
 import { blockOf, candPoint, candsOf, EditMap, insert, ListPane, MapSteps, NodePane, useDraftRoute, type Cand, type Look } from './missionsu6edit';
+import { has3D, type Cam3 } from './missionsu6map3d';
+import { plainName } from './missionkinds';
 import { RouteStage } from './missionsu6';
 import type { Rehearse as AtMap } from './keep';
 import { KIND_NAME, robotKind } from '../fleetorder';
+import { canDrive, useServerDrive } from '../serverdrive';
+import { rt } from '../rt';
 
 
 type Props = { id: string; floor: string; robot: string; gait: string; user: User; robots: Robot[]; cancel?: AbortSignal; places: Place[]; p: Plan; jobs: Record<string, Mission>; at?: AtMap | null;
@@ -48,9 +52,9 @@ function Body({ id, floor, user, robots, cancel, places, p: p0, jobs, at, scens,
     if (b.waypoints.length > body.waypoints.length) { const k = b.waypoints.findIndex((w, i) => w !== body.waypoints[i]); setLast(k < 0 ? b.waypoints.length - 1 : k); } else setLast(null);
     e.setBody(b); e.setBad([]); e.setMsg(null);
   };
-  const ed = body && { body, put, ro, jobs };
+  const ed = body && { body, put, ro, jobs, base: id ? (e.base as ScenarioWrite | null) : null };
   const setAdding = (b: boolean, k?: number) => { setAdding0(b); setIns(b ? k ?? null : null); };
-  // W131: 이 지도(층) 할 일 후보 · 목록 «새 할 일» · 노드 «노드 고르기» 가 같은 것. 고르면 k 자리에 끼우고 그 줄을 고른다
+  // W131: 이 지도(층) 할 일 후보 · 목록 «새 할 일» 이 같은 것. 고르면 k 자리에 끼우고 그 줄을 고른다
   const cands = useMemo(() => candsOf(scens, route.floor, jobs, route), [scens, route.floor, jobs, route.v]);   // eslint-disable-line react-hooks/exhaustive-deps
   const putCand = (c: Cand, k: number) => { const w = candPoint(route, c); if (!w || !ed) return; insert(ed, k, w); setSel(k); setAdding(false); };
   const r = robots.find((y) => y.id === p.rid), g = p.gait, gName = MODES.find(([, v]) => v === g)?.[0];
@@ -58,10 +62,21 @@ function Body({ id, floor, user, robots, cancel, places, p: p0, jobs, at, scens,
   const seg = (v: Look, label: string, cls: string, d: React.ReactNode) => <button type="button" className={`${look === v ? 'on ' : ''}${cls}`} aria-pressed={look === v} data-look={v} onClick={() => setLook(v)}><Ic d={d} />{label}</button>;
   const nameBad = e.bad.find((b) => b.at === 'name');
   const pick = (i: number | null) => { setSel(i); };
-  const map = (top: boolean) => ed && <EditMap e={ed} x={x} route={route} sel={typeof sel === 'number' ? sel : null} setSel={pick} pending={pending ?? null} top={top} at={adding ? ins : null}
-    setPending={(m) => { setPending(m); setAdding(false); }} robot={r} />;
-  return <section aria-label="임무 편집" data-plan>
-    <div className="hdr">
+  const full = look === 'map' && !!body;   // v3k: 지도 보기는 머리줄 아래 전부 3D · 단추 · 칸은 그 위에 뜸(mai 12/03 12:27)
+  const map = (top: boolean, cam?: Cam3, guide?: boolean) => ed && <EditMap e={ed} x={x} route={route} sel={typeof sel === 'number' ? sel : null} setSel={pick} pending={pending ?? null} top={top} at={ins} cam={cam} guide={guide}
+    setPending={(m) => { setPending(m); if (!m) setAdding(false); }} robot={r} />;
+  const back = (esc: boolean) => <button type="button" className="btns" style={{ height: '44px', padding: '0 16px', fontSize: '14.5px', whiteSpace: 'nowrap' }} onClick={close} data-back-list>‹ 임무 목록{esc && <small className="lab" style={{ marginLeft: '6px', fontSize: '11px' }}>Esc</small>}</button>;
+  const save = !ro && body && <button type="button" className="btnp" style={{ height: '44px', padding: '0 18px', fontSize: '14.5px', whiteSpace: 'nowrap' }} disabled={e.lock || !!block || (!e.dirty && !!id)}
+    aria-describedby={block ? (pointHint ? 'plan-waypoints-required' : 'plan-block') : undefined} title={block ?? undefined} onClick={() => e.save()} data-save>
+    <Ic d={IC.check} />{e.busy ? '저장하는 중…' : id && !e.dirty ? '저장됨' : '저장'}</button>;
+  const segs = <div className="seg2 wseg" role="group" aria-label="목록 · 노드 · 지도 보기">{seg('list', '목록', 'w-list', IC.list)}{seg('node', '노드', 'w-node', IC.node)}{seg('map', '지도', 'w-pin', IC.pin)}</div>;
+  // v3k: Esc = 임무 목록(우클릭 부채가 떠 있으면 부채만 닫음)
+  useEffect(() => { if (!full) return; const k = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && !ev.defaultPrevented && !document.querySelector('[data-radial]') && !(ev.target as HTMLElement)?.closest?.('input,textarea')) close(); };
+    addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [full, close]);
+  const this1 = (box?: React.CSSProperties) => <This p={p} robots={robots} rehearse={() => rehearse(id)} ready={!!id && !e.dirty && !e.lock && !block} names={names} box={box}
+    len={route.pr?.r?.est_distance_m ?? null} task={body ? taskSeconds(body.waypoints, jobs) : null} />;
+  return <section aria-label="임무 편집" data-plan data-full={full || undefined}>
+    {!full && <div className="hdr">
       <input className="ttl" data-name aria-label="임무 이름" placeholder="새 임무" maxLength={128} readOnly={ro} aria-invalid={!!nameBad} value={body?.name ?? ''}
         onChange={(ev) => body && put({ ...body, name: ev.target.value })} style={{ fontSize: '26px', marginRight: '6px', background: 'none', border: '0', color: 'inherit', outline: 'none', width: `${Math.max(4, (body?.name ?? '').length + 1)}em`, maxWidth: '420px', padding: 0 }} />
       <span className="lab" style={{ marginRight: '8px' }}>{e.view ? `${e.view.number}번째 저장 · 보기만` : e.archived ? '휴지통' : !id ? '작성 중' : e.dirty ? '고치는 중' : '저장됨'}</span>
@@ -70,36 +85,100 @@ function Body({ id, floor, user, robots, cancel, places, p: p0, jobs, at, scens,
       <span className="g dk chip"><Ic d={IC.mount} />{gName ?? '걷기 모드 고르기'}<small>{g ? GAIT_NOTE[g] : ''}</small></span>
       <span className="g dk chip"><Ic d={IC.clock} />{p.start} ~ {p.end}<small /></span>
       <div className="row" style={{ marginLeft: 'auto', gap: '10px' }}>
-        {/* 시안 밖 · 새로 그림: 목록으로 돌아가기(시안 u6_3 에는 없음) */}<button type="button" className="btns" style={{ height: '44px', padding: '0 16px', fontSize: '14.5px' }} onClick={close} data-back-list>‹ 임무 목록</button>
-        {!ro && body && <button type="button" className="btnp" style={{ height: '44px', padding: '0 18px', fontSize: '14.5px' }} disabled={e.lock || !!block || (!e.dirty && !!id)}
-          aria-describedby={block ? (pointHint ? 'plan-waypoints-required' : 'plan-block') : undefined} title={block ?? undefined} onClick={() => e.save()} data-save>
-          <Ic d={IC.check} />{e.busy ? '저장하는 중…' : '저장'}</button>}
-        <div className="seg2 wseg" role="group" aria-label="목록 · 노드 · 지도 보기">{seg('list', '목록', 'w-list', IC.list)}{seg('node', '노드', 'w-node', IC.node)}{seg('map', '지도', 'w-pin', IC.pin)}</div></div>
-    </div>
+        {/* 시안 밖 · 새로 그림: 목록으로 돌아가기(시안 u6_3 에는 없음) */}{back(false)}{save}{segs}</div>
+    </div>}
     {!body ? <div className="pane" style={{ left: '24px', top: '156px', width: '1500px', bottom: '24px', padding: '22px' }}>
       {e.err ? <p className="lab u6-why" role="alert">{e.err.text} <button type="button" className="btns" onClick={() => { e.setErr(null); e.load(e.err!.adopt); }}>다시 받기</button></p> : <Why>불러오는 중…</Why>}</div>
       : look === 'list' ? <>
-        <ListPane e={ed!} route={route} sel={sel} setSel={setSel} adding={adding} setAdding={(b, k) => { setAdding(b, k); setPending(null); }} at={ins} cands={cands} putCand={putCand} />
+        <ListPane e={ed!} route={route} sel={sel} setSel={setSel} adding={adding} setAdding={setAdding} at={ins} cands={cands} putCand={putCand} pending={pending} setPending={setPending} />
         <div className="map u6-plan-pane" style={{ left: '548px', top: '156px', width: '976px', height: '900px', maxHeight: 'calc(100% - 180px)' }} aria-label="편집 지도">{map(true)}
-          {adding && <div className="g dk pill" style={{ left: '16px', bottom: '16px' }} data-add-hint><Ic d={IC.pin} />{ins != null ? `지도를 누르면 ${ins}번 뒤에 할 일을 넣습니다` : '지도를 누르면 그 자리에 할 일을 고릅니다'}</div>}</div></>
-      : look === 'node' ? <NodePane e={ed!} x={x} route={route} p={p} sel={typeof sel === 'number' ? sel : null} setSel={setSel} cands={cands} putCand={putCand}
+          {pending && <div className="g dk pill" style={{ left: '16px', bottom: '16px' }} data-add-hint><Ic d={IC.pin} />{ins != null ? `우클릭한 자리에 ${ins}번 뒤로 「${pending.name ? plainName(pending.name) || '할 일' : '할 일'}」 을 넣습니다` : '우클릭한 자리에 고른 할 일을 넣습니다'}</div>}</div></>
+      : look === 'node' ? <NodePane e={ed!} x={x} route={route} p={p} sel={typeof sel === 'number' ? sel : null} setSel={setSel}
         mini={<div className="stage" style={{ inset: 0 }}><RouteStage x={x} route={route} still /></div>} />
-      : <div className="map u6-plan-pane" style={{ left: '24px', top: '156px', width: '1500px', bottom: '24px' }} aria-label="편집 지도">{map(false)}
-        {(body.waypoints.length > 0 || pending) && <MapSteps e={ed!} route={route} pending={pending} />}
-        {pending && <button type="button" className="g dk pill u6-plan-cancel-point" onClick={() => setPending(null)}>고르기 그만</button>}
-      </div>}
-    <Notices e={e} msg={msg} block={!ro && body && !pointHint ? block : null} />
-    <This p={p} robots={robots} rehearse={() => rehearse(id)} ready={!!id && !e.dirty && !e.lock && !block} names={names}
-      len={route.pr?.r?.est_distance_m ?? null} task={body ? taskSeconds(body.waypoints, jobs) : null} />
+      : <MapLook ed={ed!} route={route} x={x} r={r} robots={robots} user={user} p={p} name={body.name} sel={typeof sel === 'number' ? sel : null} setSel={setSel} pending={pending} setPending={setPending}
+          map={map} top={<div className="row" style={{ gap: '10px' }} data-map-top>{back(true)}{segs}{save}</div>} side={this1({ left: 'auto', right: '24px', top: '286px', width: '372px', bottom: '160px', padding: '18px' })} />}
+    <Notices e={e} msg={msg} block={!ro && body && !pointHint ? block : null} full={full} />
+    {!full && this1()}
     {p.est && p.late && body && <Over p={p} est={p.est} last={last} drop={() => { if (last != null) { put({ ...body, waypoints: body.waypoints.filter((_, k) => k !== last) }); setLast(null); } }} jobs={jobs} body={body} />}
   </section>;
 }
 
+/** 임무 지도 v3k(팀장 12/02 04:43 「v3k ok」 · 12/03 12:07 지적 6 · mai 12:27): 머리줄 아래 전부 큰 지도 · 왼쪽 위 단추 줄 · 로봇 카드 · 할 일 순서 ·
+ *  위 가운데 보기 단추(3D · 2D · 시뮬) · 오른쪽 위 작은 지도(누르면 큰 지도와 자리 바꿈) · 오른쪽 이 임무 판 · 아래 가운데 키 안내. 정지 단추 없음(임무 설정 화면 · 팀장 12/03 12:36)
+ *  3D · 2D = 지도만 보이는 공간(그 위에서 우클릭으로 할 일). 시뮬(팀장 12/03 13:43 · 승인 v3k 06) = 이 지도의 시뮬 로봇 뒤 2m ↔ 로봇 시야에서
+ *  그 로봇을 직접 조종(W S 앞뒤 · A D 돌기 · ← → 옆 = 로봇 탭 조종과 같은 길 useServerDrive · 조종권 · 담당 상한 규칙 그대로)하며 그 자리에서 할 일을 넣음 */
+export type Big = '3d' | '2d' | 'sim';
+/** 시뮬 보기에서 조종할 로봇: 이 층에 있는 시뮬 로봇 가운데 내가 조종할 수 있는 것(canDrive = 담당 · 서버 take). 고른 임무 로봇이 그런 시뮬이면 그것, 아니면 내 담당 먼저 */
+export function simBotOf(robots: Robot[], user: User, floor: string, mine?: Robot) {
+  const ok = robots.filter((y) => y.sim === true && y.location?.floor_id === floor && canDrive({ user, phone: false }, y));
+  return (mine && ok.includes(mine) ? mine : ok.find((y) => y.owner === user.id) ?? ok[0]) ?? null;
+}
+function MapLook({ ed, route, x, r, robots, user, p, name, sel, setSel, pending, setPending, map, top, side }: { ed: Parameters<typeof MapSteps>[0]['e']; route: Parameters<typeof RouteStage>[0]['route']; x?: Scenario; r?: Robot; robots: Robot[]; user: User; p: Plan; name: string;
+  sel: number | null; setSel: (i: number) => void; pending: Mission | null; setPending: (m: Mission | null) => void; map: (top: boolean, cam?: Cam3, guide?: boolean) => React.ReactNode; top: React.ReactNode; side: React.ReactNode }) {
+  const [big, setBig] = useState<Big>('3d'), [view, setView] = useState<'rear' | 'eye'>('rear');
+  const can3 = has3D(route.v), sr = can3 ? simBotOf(robots, user, route.floor, r) : null, bot = sr ? camBot(robots, sr, route.floor) : null;
+  const cam: Cam3 | undefined = big === 'sim' && bot ? { view, bot, drive: true } : undefined;
+  const len = route.pr?.r?.est_distance_m ?? null, [ln, lu] = len != null ? dist(len) : ['계산 전', ''];
+  const nextW = ed.body.waypoints[0];
+  const swap = () => setBig((b) => (b === '2d' ? '3d' : '2d'));
+  const card = big === 'sim' && sr ? sr : r;
+  const bigBtn = (v: Big, label: string) => <button type="button" className={big === v ? 'on' : ''} aria-pressed={big === v} data-big={v} disabled={v !== '2d' && !can3} onClick={() => setBig(v)}>{label}</button>;
+  return <div className="map u6-plan-pane u6-full" style={{ left: 0, top: '64px', right: 0, bottom: 0, borderRadius: 0 }} aria-label="편집 지도" data-map-full={big}>
+    {map(big === '2d' || !can3, cam, true)}
+    <div style={{ position: 'absolute', left: '24px', top: '24px', zIndex: 4 }}>{top}</div>
+    <div className="g dk" style={{ left: '24px', top: '80px', width: '380px', padding: '18px', borderRadius: '18px', zIndex: 3 }} data-map-robot>
+      <div className="row" style={{ gap: '12px' }}><span style={{ width: '40px', height: '40px', borderRadius: '12px', background: 'rgba(0,195,137,.18)', color: '#00c389', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IC.robot} /></span>
+        <b style={{ fontSize: '22px' }} translate="no">{card ? card.name : '로봇 고르지 않음'}</b>
+        {card && <span className="g dk pill" style={{ position: 'static', marginLeft: 'auto', height: '26px', fontSize: '12px' }} data-map-robot-kind>{KIND_NAME[robotKind(card)]}{card.location?.floor_id === route.floor ? ' · 이 층' : ''}</span>}</div>
+      <div style={{ fontSize: '16px', fontWeight: '800', margin: '12px 0 8px' }} className="u6-ellip" data-map-name>{name || '새 임무'}</div>
+      <div style={{ height: '4px', borderRadius: '2px', background: 'rgba(255,255,255,.08)' }}><i style={{ display: 'block', width: '0%', height: '4px', borderRadius: '2px', background: '#00c389' }} /></div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px', marginTop: '14px' }}>
+        <div><div className="lab">첫 할 일</div><b className="u6-ellip" style={{ fontSize: '17px', display: 'block' }}>{nextW ? plainName(nextW.name) || '지점 1' : '없음'}</b></div>
+        <div><div className="lab">길이</div><b className="num" style={{ fontSize: '17px' }}>{ln}</b><small className="mu2"> {lu}</small></div>
+        <div><div className="lab">예상 끝</div><b className="num" style={{ fontSize: '17px' }}>{p.est ? hm(p.est.eta) : '계산 전'}</b></div></div>
+    </div>
+    <MapSteps e={ed} route={route} pending={pending} sel={sel} setSel={setSel} style={{ left: '24px', top: '286px', width: '380px', maxHeight: 'calc(100% - 330px)', overflow: 'hidden' }} />
+    {pending && <button type="button" className="g dk pill u6-plan-cancel-point" onClick={() => setPending(null)}>고르기 그만</button>}
+    {/* 위 가운데 보기 단추: 3D · 2D(지도만) 옆에 시뮬(팀장 12/03 13:43). 목록 · 노드 · 지도 단추와 같은 꼴 */}
+    {can3 && <div className="seg2 wseg" role="group" aria-label="지도 보기 · 시뮬" style={{ position: 'absolute', left: '50%', top: '24px', transform: 'translateX(-50%)', zIndex: 4 }} data-big-seg>
+      {bigBtn('3d', '3D')}{bigBtn('2d', '2D')}{bigBtn('sim', '시뮬')}</div>}
+    {/* 시뮬: 시점 알약(v3j · 임무 탭 첫 화면과 같은 단추) 뒤 2m ↔ 로봇 시야 · 조종 칸 */}
+    {cam && bot && <button type="button" className="g dk u6-cam" style={{ top: '84px' }} data-cam-view={view} aria-pressed aria-label={`${bot.name} · 지금 ${CAM_LABEL[view]} · 누르면 ${CAM_LABEL[camNext(view)]}`}
+      onClick={(ev) => { setView(camNext(view) as 'rear' | 'eye'); ev.currentTarget.blur(); }}>{SWAP_IC}<span translate="no">{bot.name}</span><i aria-hidden="true">·</i>{CAM_LABEL[view]}</button>}
+    {big === 'sim' && (sr && bot ? <SimDrive key={sr.id} user={user} r={sr} />
+      : <div className="g dk" role="status" style={{ left: '50%', top: '84px', transform: 'translateX(-50%)', padding: '12px 16px', borderRadius: '14px', zIndex: 4, fontSize: '14px', fontWeight: '700', maxWidth: '560px', textAlign: 'center' }} data-sim-none>
+        이 지도에 내가 조종할 수 있는 시뮬 로봇이 없습니다. 로봇 탭 「로봇 추가 · 시뮬」 에서 이 지도로 띄우면 여기서 조종합니다.</div>)}
+    {/* 오른쪽 위 작은 지도: 누르면 큰 지도와 자리 바꿈(W27 · v3k 07a/07b) */}
+    {can3 && <div className="g dk" style={{ right: '24px', top: '24px', width: '372px', height: '230px', borderRadius: '16px', overflow: 'hidden', padding: 0, zIndex: 3 }} data-mini={big === '2d' ? '3d' : '2d'}>
+      <div className="stage" style={{ inset: 0 }}><RouteStage x={x} route={route} still={big !== '2d'} /></div>
+      <button type="button" aria-label={big !== '2d' ? '작은 2D 지도 · 누르면 크게' : '작은 3D 지도 · 누르면 크게'} onClick={swap} data-mini-swap style={{ position: 'absolute', inset: 0, background: 'none', border: 0, cursor: 'pointer', zIndex: 2 }} />
+      <span className="g dk pill" style={{ left: '12px', bottom: '12px', height: '28px', fontSize: '12.5px', zIndex: 3, pointerEvents: 'none' }}><Ic d={IC.map} s={14} />{big !== '2d' ? '2D' : '3D'}<small className="lab" style={{ marginLeft: '6px' }}>눌러서 크게</small></span></div>}
+    {side}
+  </div>;
+}
+
+/** 시뮬 보기 조종 칸: 로봇 탭과 같은 조종 길(useServerDrive · 조종권 받기 · 정지 잠금 해제 · 키 = 창 전체 W S A D · ← →). 보기를 떠나면 입력 0 · 조종권 반납 */
+function SimDrive({ user, r }: { user: User; r: Robot }) {
+  const d = useServerDrive({ user }, r), z = useRef(d.zero); z.current = d.zero;
+  useEffect(() => () => { z.current(); if (rt.get(r.id).lease) rt.release(r.id); }, [r.id]);
+  const btn = !d.mine ? <button type="button" className="btnp" style={{ height: '40px', padding: '0 16px' }} disabled={!!d.takeWhy} title={d.takeWhy || undefined} onClick={d.take} data-sim-take>조종 시작</button>
+    : d.s?.latched ? <button type="button" className="btnp" style={{ height: '40px', padding: '0 16px' }} onClick={d.unlockAsk} data-sim-unlock>잠금 해제</button>
+    : <button type="button" className="btns" style={{ height: '40px', padding: '0 16px' }} onClick={() => { d.zero(); rt.release(r.id); }} data-sim-end>조종 끝내기</button>;
+  const why = d.why || (!d.mine ? d.takeWhy : '');
+  return <div className="g dk" style={{ left: '50%', bottom: '84px', transform: 'translateX(-50%)', zIndex: 4, display: 'flex', alignItems: 'center', gap: '12px', padding: '10px 12px 10px 18px', borderRadius: '16px', maxWidth: '720px' }}
+    data-sim-drive data-sim-ready={d.ready || undefined} data-sim-mine={d.mine || undefined}>
+    <b translate="no" style={{ fontSize: '15px' }}>{r.name}</b>
+    <span className="lab" data-sim-lock>{d.mine ? d.lock.text : '조종하려면 조종 시작'}</span>
+    {why && <small className="mu2" role="status" style={{ maxWidth: '320px' }}>{why}</small>}
+    {btn}
+  </div>;
+}
+
 /** 저장 · 확인 · 충돌 · 휴지통 알림 줄(옛 편집 칸 알림 띠와 같은 분기 · 지도 위 왼쪽 위) */
-function Notices({ e, msg, block }: { e: ReturnType<typeof usePlanEdit>; msg: Msg; block: string | null }) {
+function Notices({ e, msg, block, full }: { e: ReturnType<typeof usePlanEdit>; msg: Msg; block: string | null; full?: boolean }) {
   const any = msg || e.msg || e.view || e.archived || e.conflict || e.unsure || e.busy || block;
   if (!any) return null;
-  return <div className="g dk" style={{ left: '560px', top: '168px', maxWidth: '940px', padding: '10px 14px', borderRadius: '14px', zIndex: 6, display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '13.5px', fontWeight: '600' }} data-notices>
+  return <div className="g dk" style={{ left: full ? '430px' : '560px', top: full ? '150px' : '168px', maxWidth: full ? '900px' : '940px', padding: '10px 14px', borderRadius: '14px', zIndex: 6, display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '13.5px', fontWeight: '600' }} data-notices>
     {msg && <Note m={msg} />}
     {e.view && <span data-old>옛 기록({e.view.number}번째 저장)을 보는 중입니다(읽기 전용).</span>}
     {!e.view && e.archived && <span className="row" style={{ gap: '8px' }} data-readonly>휴지통에 있는 시나리오입니다. 고칠 수 없습니다. 복원하면 다시 고칩니다.<button type="button" className="btns" disabled={e.busy} onClick={e.restore}>복원</button></span>}
@@ -132,7 +211,7 @@ function Over({ p, est, last, drop, jobs, body }: { p: Plan; est: Estimate; last
 }
 
 /** 오른쪽 «이 임무»: 길이 · 걷기 + 할 일 · 예상 끝 · 끝 배터리(일정 칸에서 고른 로봇 · 걷기 모드로 받은 예상) · 모의 실행 전 · 같은 시간대 다른 로봇(오늘 일정) */
-function This({ p, robots, rehearse, ready, names, len, task }: { p: Plan; robots: Robot[]; rehearse: () => void; ready: boolean; names: (id: string | null) => string | undefined;
+function This({ p, robots, rehearse, ready, names, len, task, box }: { p: Plan; robots: Robot[]; rehearse: () => void; ready: boolean; names: (id: string | null) => string | undefined; /** v3k 지도 보기: 떠 있는 판 자리 */ box?: React.CSSProperties;
   /** 미리 확인(POST /scenarios/preview)이 잰 길이 m · 할 일 초(taskSeconds) — 서버 예상이 없을 때 «약» 예상에 씀 */ len: number | null; task: number | null }) {
   const e: Estimate | null = p.est, L = e ? e.length_m : len != null && len > 0 ? len : null, [ln, lu] = L != null ? dist(L) : ['계산 전', ''];
   const a = hourOf(new Date(new Date().toDateString() + ' ' + p.start).toISOString()), b = hourOf(new Date(new Date().toDateString() + ' ' + p.end).toISOString());
@@ -147,7 +226,7 @@ function This({ p, robots, rehearse, ready, names, len, task }: { p: Plan; robot
   const about = <small className="mu2" data-about>약 </small>;
   const others = useMemo(() => (p.slots ?? []).filter((s) => hourOf(s.end) > a && hourOf(s.start) < b).slice(0, mine ? 3 : 4), [p.slots, a, b, mine]);
   const sims = robots.filter((r) => r.sim);
-  return <div className="pane" style={{ left: '1548px', top: '156px', right: '24px', bottom: '24px', padding: '22px' }} aria-label="이 임무">
+  return <div className={box ? 'g dk' : 'pane'} style={{ left: '1548px', top: '156px', right: '24px', bottom: '24px', padding: '22px', borderRadius: box ? '18px' : undefined, zIndex: box ? 3 : undefined, overflow: box ? 'hidden' : undefined, ...box }} aria-label="이 임무" data-this-float={box ? '' : undefined}>
     <div className="lab">이 임무</div>
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: '16px', rowGap: '14px', marginTop: '14px' }}>
       <div><div className="lab">길이</div><b className="num" style={{ fontSize: '22px' }} data-plan-len>{ln}</b><small className="mu2"> {lu}</small></div>
@@ -161,9 +240,9 @@ function This({ p, robots, rehearse, ready, names, len, task }: { p: Plan; robot
     {!e && <Why data-plan-why>{L == null ? '지점을 찍고 경로를 확인하면 예상이 나옵니다.' : mine ? (p.estErr ? `예상을 받지 못했습니다. ${p.estErr}` : '로봇과 걷기 모드를 고르면 예상이 나옵니다.') : task == null ? '할 일 정보를 받지 못해 예상이 없습니다.'
       : !GAIT_MEASURED ? '로봇을 고르면 서버 예상'
       : ranged ? '로봇 고르기 전 · 걷기 모드별 범위' : '로봇 고르기 전 값'}</Why>}
-    <div style={{ marginTop: '18px', padding: '14px', borderRadius: '14px', border: '1.5px dashed rgba(159,182,255,.5)', background: 'rgba(159,182,255,.06)' }}>
+    {!box && <div style={{ marginTop: '18px', padding: '14px', borderRadius: '14px', border: '1.5px dashed rgba(159,182,255,.5)', background: 'rgba(159,182,255,.06)' }}>
       <div className="row" style={{ gap: '8px', fontSize: '14px', fontWeight: '800', color: '#4c9bff' }}><Ic d={IC.play} />모의 실행 전</div>
-      <div className="lab" style={{ marginTop: '6px', lineHeight: '1.5', fontSize: '13px' }}>시뮬 로봇에서 이 임무를 실제로 돌려 지점 도착 · 할 일 결과를 봅니다.</div></div>
+      <div className="lab" style={{ marginTop: '6px', lineHeight: '1.5', fontSize: '13px' }}>시뮬 로봇에서 이 임무를 실제로 돌려 지점 도착 · 할 일 결과를 봅니다.</div></div>}
     <div className="lab" style={{ margin: '20px 0 8px' }}>같은 시간대 다른 로봇</div>
     {mine && <div className="row" style={{ gap: '10px', height: '34px', fontSize: '13.5px', fontWeight: '700' }} data-plan-mine>
       <span style={{ width: '64px' }}>{mine.name}</span>
