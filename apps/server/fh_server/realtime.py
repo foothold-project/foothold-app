@@ -2055,6 +2055,18 @@ class Realtime:
             holder = record.holder if record else None
             if holder is not None and holder.actor is not None and str(holder.actor.connection).startswith('voice:'):
                 return True
+        if body.get('t') == 'cmd' and any(body.get('axes') or ()):
+            # 음성 이동은 명령 시간을 넘지 않는다 (Codex 합친 판 3 차 반려): 송신 대기 (send_lock) 로 마감 뒤까지 밀린
+            # 음성 비영 틀은 버린다. 마감은 agent_voice.drive_loop 의 loop.time() 값이고 같은 고리에서 잰다.
+            rid = next((key for key, value in self.agents.items() if value is peer), None)
+            job = getattr(self, 'voice_jobs', {}).get(rid)
+            if job is not None and job.get('lease_id') == body.get('lease_id'):
+                try:
+                    now = asyncio.get_running_loop().time()
+                except RuntimeError:
+                    now = None   # 고리 밖 (동기 호출): 마감은 drive_loop 가 잰다
+                if now is not None and now >= job['end']:
+                    return True
         if peer.state.get('remote_held') is True and (
                 body.get('t') in ('cmd', 'unlock', 'posture', 'action', 'gait', 'goal')
                 or (body.get('t') == 'lease' and body.get('holder_type') == 'USER')):

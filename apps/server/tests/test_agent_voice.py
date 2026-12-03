@@ -746,6 +746,41 @@ def test_brief_nonzero_report_between_send_ticks_restarts_the_neutral_timer(clie
         assert neutrals[0] - blip_at >= A.DRIVE_REARM_S - 0.06, (neutrals[0] - zero_at, blip_at - zero_at)
 
 
+def test_voice_motion_frame_held_in_the_send_queue_past_its_deadline_is_dropped(client, seeded, rt):
+    # Codex 합친 판 3 차 반려: 송신 대기 (send_lock) 가 마감을 넘기면 마감 전에 큐에 든 비영 틀이 마감 뒤에 나갔다.
+    # 송신 직전 관문에서 마감을 다시 보고 버린다 (뒤따르는 끝 0 은 그대로 나간다)
+    import asyncio, time
+    rid = str(seeded['robots']['mine'])
+    idle = _state(4, 0, False, stop_seen=0)
+    with agent(client, seeded) as ag:
+        ag.send_json(idle)
+        thread, box = _post_in_thread(client, seeded, FORWARD)
+        _pump(ag, idle, 'cmd', lambda x: any(x['axes']))
+        deadline = rt.voice_jobs[rid]['end']
+        peer = rt.agents[rid]
+
+        async def hold_the_send_lock():
+            await asyncio.sleep(max(0, deadline - time.monotonic() - .12))
+            async with peer.send_lock:
+                await asyncio.sleep(max(0, deadline - time.monotonic() + .065))
+        held = ag.portal.start_task_soon(hold_the_send_lock)
+        late, ended = [], False
+        while True:
+            try:
+                frame = _pump(ag, idle, 'cmd', total=0.5)
+            except AssertionError:
+                break
+            if any(frame['axes']) and time.monotonic() > deadline + .03:
+                late.append((round(time.monotonic() - deadline, 3), frame['seq']))
+            if not any(frame['axes']) and time.monotonic() > deadline:
+                ended = True
+        held.result(5)
+        thread.join(10)
+        assert box['r'].json() == {'delivered': True, 'reason': 'voice'}
+        assert not late, late
+        assert ended
+
+
 def test_remote_stick_drops_a_queued_voice_frame_at_the_last_send_gate(client, seeded, rt):
     # Codex 12/04 4 차 반려 2: 큐에 든 음성 이동 틀은 remote_stick 처리 뒤 송신 직전 관문에서 버린다 (화면 틀은 그대로)
     rid = str(seeded['robots']['mine'])
