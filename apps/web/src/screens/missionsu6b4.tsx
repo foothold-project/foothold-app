@@ -74,12 +74,14 @@ export function roughMin(x: Scenario, jobs: Record<string, Mission>, gait: Gait 
 }
 
 /** s1 왼쪽 위 지도 카드: 컬러 썸네일 · 층 이름 · 현장 · 임무 수 · 로봇 수. 누르면 지도 칸이 지도 고르기로(s2) */
-export function MapCard({ place, v, missions, robots, open, onClick }: { place?: Place; v?: MapVersion | null; missions: number; robots: number; open: boolean; onClick: () => void }) {
+/** 수를 그리는 글: 아직 못 받았으면(none) 「불러오는 중」, 실패 · 다시 받는 중(stale)이면 앞 값 + 「다시 불러오는 중」 (감사 23:14 36 줄 · 가짜 0 금지) */
+export const countText = (n: { stale?: boolean; none?: boolean }, text: string) => n.none ? '불러오는 중…' : n.stale ? `${text} · 다시 불러오는 중` : text;
+export function MapCard({ place, v, missions, robots, stale, none, open, onClick }: { place?: Place; v?: MapVersion | null; missions: number; robots: number; stale?: boolean; none?: boolean; open: boolean; onClick: () => void }) {
   const lang = useLang();
   return <button type="button" className={`u6-mapsel${open ? ' on' : ''}`} aria-expanded={open} onClick={onClick} data-map-card={place?.floor.id ?? ''}>
     <span className="u6-mapsel-img"><Shot place={place} v={v} small /></span>
     <span className="u6-mapsel-t"><b translate="no" data-floor-tag>{place ? mapName(floorName(place.floor.name), lang) : '지도 고르기'}</b>
-      <small className="num">{place ? `${place.site.name} · 임무 ${missions} · 로봇 ${robots}` : '지도 탭에서 지도를 올리고 승인'}</small></span>
+      <small className="num">{place ? `${place.site.name} · ${countText({ stale, none }, `임무 ${missions} · 로봇 ${robots}`)}` : '지도 탭에서 지도를 올리고 승인'}</small></span>
     <span className="u6-mapsel-k" aria-hidden="true"><Ic d={open ? <path d="m9 18 6-6-6-6" /> : <path d="m6 9 6 6 6-6" />} s={18} /></span>
   </button>;
 }
@@ -106,11 +108,11 @@ function Shot3D({ place, v, small }: { place?: Place; v?: MapVersion | null; sma
   return <Thumb id={place?.floor.approved_version_id} v={v ?? undefined} className="u6-mapimg" overview />;
 }
 
-export type MapCount = { missions: number; today: number; robots: number };
+export type MapCount = { missions: number; today: number; robots: number; stale?: boolean; none?: boolean };
 /** s2 지도 고르기: 지도 칸 자리에서 7 지도 카드(4 칸 × 2 줄) + 지도 탭에서 새 현장 등록 */
 export function MapPick({ maps, cur, vers, count, pick, close }: { maps: Place[]; cur: string; vers: Record<string, MapVersion | null>; count: (floor: string) => MapCount; pick: (floor: string) => void; close: () => void }) {
-  // 지금 지도가 맨 앞(시안 s2 「지금」) · 일곱 칸 밖으로 밀려 안 보이는 일이 없게
-  const shown = [...maps.filter((p) => p.floor.id === cur), ...maps.filter((p) => p.floor.id !== cur)].slice(0, 7);
+  // 현장 단위 순서 그대로(siteOrdered · 팀장 12/03 22:30 「섞여 나오지 않게」) · 지금 지도는 「지금」 표시. 일곱 칸 밖이면 마지막 칸 대신 넣어 안 보이는 일이 없게
+  const seven = maps.slice(0, 7), shown = seven.some((p) => p.floor.id === cur) ? seven : [...seven.slice(0, 6), ...maps.filter((p) => p.floor.id === cur)];
   const lang = useLang();
   return <div className="u6-pick" aria-label="지도 고르기" data-map-pick>
     <div className="row" style={{ gap: '12px', marginBottom: '14px' }}><span className="ttl">지도 고르기</span>
@@ -121,7 +123,7 @@ export function MapPick({ maps, cur, vers, count, pick, close }: { maps: Place[]
         return <button key={p.floor.id} type="button" className={`u6-pick-card${on ? ' on' : ''}`} aria-pressed={on} onClick={() => pick(p.floor.id)} data-pick-map={p.floor.id}>
           <span className="u6-pick-img"><Shot place={p} v={v} />{on && <span className="g u6-now"><Ic d={IC.check} s={14} />지금</span>}</span>
           <span className="u6-pick-t"><small translate="no">{mapName(p.site.name, lang)}</small><b translate="no">{mapName(floorName(p.floor.name), lang)}</b>
-            <small className="num">임무 {n.missions} · 오늘 {n.today} 번 · 로봇 {n.robots}</small></span></button>; })}
+            <small className="num" data-count-stale={n.stale ? '' : undefined}>{countText(n, `임무 ${n.missions} · 오늘 ${n.today} 번 · 로봇 ${n.robots}`)}</small></span></button>; })}
       <a className="u6-pick-card u6-pick-add" href="#/maps" data-pick-add><Ic d={IC.map} s={20} /><span>지도 탭에서 새 현장 등록</span></a>
     </div>
   </div>;

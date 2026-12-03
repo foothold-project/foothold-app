@@ -114,6 +114,31 @@ export function foldNoise(list: Ev[]) {
   }
   return { list: out, more };
 }
+/** 한 쪽 묶기: 받은 사건(최신순)을 foldNoise 처럼 묶되 앞 rows 줄만 쓴다. used = 그 줄들에 쓴 원래 사건 수(다음 쪽이 여기서 시작),
+ *  묶음 「외 N 건」 은 used 안의 것만 센다(다음 쪽 사건을 미리 세지 않음) */
+/** room = 줄 칸 높이(px): 날짜 줄(40 px)이 몇 개 끼든 줄(96 px)과 합이 칸 안에 들 만큼만 담는다(12/03 시안 unit5 「날짜 줄 셋이면 6 줄」 · 마지막 줄이 잘리지 않게) */
+export function foldPage(list: Ev[], rows: number, room = Infinity) {
+  const out: Ev[] = [], more = new Map<string, number>(), head = new Map<string, string>();
+  let used = 0, days = 0, last = '';
+  for (const e of list) {
+    const kind = NOISE[e.code ?? ''], who = kind === 'link' ? e.robot_id : e.user_id ?? e.robot_id;
+    const key = kind && who ? `${kind}:${who}:${dayOf(stamp(e)).key}` : '', first = key ? head.get(key) : undefined;
+    if (first) { more.set(first, (more.get(first) ?? 0) + 1); used++; continue; }
+    if (out.length >= rows) break;
+    const d = dayOf(stamp(e)).key, nd = days + (d !== last ? 1 : 0);
+    if (out.length && (out.length + 1) * 96 + nd * 40 > room) break;
+    if (key) head.set(key, e.id);
+    out.push(e); used++; days = nd; last = d;
+  }
+  return { list: out, more, used };
+}
+/** 화면이 거른 목록(재생 가능한 클립만)에서 foldPage 가 쓴 수 → 서버 응답에서 쓴 수: 거른 목록의 다음 사건 앞까지.
+ *  다 썼으면 응답 전부(Codex 23:14 전수 조사: 응답 길이로 잡아 9 건 중 3 줄만 보이고 다음 쪽이 9 부터라 4~9 가 빠졌음) */
+export function rawUsed(raw: Ev[], kept: Ev[], used: number) {
+  if (used >= kept.length) return raw.length;
+  const i = raw.indexOf(kept[used]);
+  return i < 0 ? raw.length : i;
+}
 const FOLD_NAME: Record<string, string> = { link: '연결 사건', login: '로그인 사건' };
 /** 날짜 묶음 머리(u8_1 「오늘 · 11월 26일」): 현지 날짜 */
 function dayOf(iso: string) {
@@ -245,21 +270,30 @@ const FILE = () => (langPref() === 'en' ? { log: 'history', ev: 'event', run: 'r
 const fileName = (from: string, to: string) => { const w = FILE(); return `foothold-${w.log}-${from || to ? `${from ? mmdd(from) : w.from}-${to ? mmdd(to) : w.to}` : new Date().toLocaleDateString('sv')}.csv`; };
 type Got = { name: string; size: number };
 
-type View = { at: 'list' } | { at: 'event'; e: Ev };
+type View = { at: 'list' } | { at: 'report' } | { at: 'run' } | { at: 'event'; e: Ev };
 export function HistoryU8(c: HistoryCtx) {
   const light = useTheme()[1], n = namesOf(c), en = useLang() === 'en';
   const [f, setF] = useState<Filter>(NONE), [quick, setQuick] = useState(-1);
   const [search, setSearch] = useState('');
-  // 1920x1080 스크롤 0: 한 쪽 = 화면에 드는 줄만큼(시안 줄 96 px · PAGE 줄 + 날짜 줄 하나). 그 쪽 사건만 서버 offset 으로 받고 쪽수는 서버 total 로(조정 12/03 19:15).
-  // 한 쪽 사건 수(PER) = 줄마다 날짜가 바뀌어도(줄 96 + 날짜 줄 40) 줄 칸(PAGE 줄 + 날짜 줄 하나)에 드는 만큼: 마지막 줄이 쪽 넘김 뒤로 잘리지 않게(Codex 19:37 · 날짜 6 개 80 px 가림). 「외 N 건」 묶기는 그 쪽 안에서만
-  // 승인 시안 r3: 임무 묶음이면 사건 목록 아래에 임무 보고서 칸(예행 | 실제). 임무 탭 예행 창의 「기록 탭에서 보기」 로 오면 임무 묶음으로 열고 그 예행을 보임
-  const rep = f.category === 'RUN' && !f.source;
-  const PAGE = rep ? (stageGrow() >= 96 ? 3 : 2) : pageRows();   // 무대가 세로로 늘면(16:10 · 4:3) 늘어난 높이에 드는 줄만큼 더 · 보고서 칸이 있으면 위 세 줄
-  const PER = perPage(PAGE);
-  const fk = params(f)?.toString() ?? 'bad', [pgAt, setPgAt] = useState({ k: fk, pg: 0 }), pg = pgAt.k === fk ? pgAt.pg : 0, setPg = (i: number) => setPgAt({ k: fk, pg: i });
-  const ev = useEvents(f, c.cancel, PER, false, pg);
+  // 한 쪽 = 줄 칸 높이를 재어 드는 줄 수(줄 96 px · 날짜 줄 40 px 둘까지 · 팀장 22:30 그림 242 「한 쪽에 한 줄」). 잦은 연결 · 로그인 묶기(외 N 건)를 지키면서 줄을 채우려고
+  // 한 쪽에 ROWS × 4 건을 서버 offset 으로 받아 묶은 뒤 앞 ROWS 줄만 쓰고, 다음 쪽은 이 쪽에서 실제로 쓴 원래 사건 뒤부터 받는다(쪽 시작 offset 을 기억).
+  const rowsEl = useRef<HTMLDivElement>(null), [ROWS, setRows] = useState(() => Math.max(1, pageRows() - 1)), [room, setRoom] = useState(Infinity);
+  const settled = useRef(false);   // 받는 중에는 재지 않음(받는 중 글 · 수 글이 칸 높이를 바꿔 줄 수가 6 ↔ 7 로 오가며 다시 받기를 되풀이했음 · 22:47 격리 스택)
+  useEffect(() => {
+    const el = rowsEl.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const fit = () => { const h = el.clientHeight; if (h > 0 && settled.current) { setRows(Math.max(1, Math.floor((h - 8 - 80) / 96))); setRoom(h - 8); } };
+    const o = new ResizeObserver(fit); o.observe(el); fit();
+    return () => o.disconnect();
+  });
+  const LIMIT = 100;
+  const fk = `${params(f)?.toString() ?? 'bad'}|${ROWS}`, [pgAt, setPgAt] = useState<{ k: string; pg: number; starts: number[] }>({ k: fk, pg: 0, starts: [0] });
+  const cur = pgAt.k === fk ? pgAt : { k: fk, pg: 0, starts: [0] }, pg = cur.pg, start = cur.starts[pg] ?? 0;
+  const ev = useEvents(f, c.cancel, LIMIT, false, pg, start);
   // 「재생 가능한 클립만」(#26): 서버가 has_clip 을 모르면(8830 · 전부 돌려줌) 영상이 있는 사건만 화면이 거른다(서버 has_clip 과 같은 표지)
-  const folded = foldNoise(f.clips ? ev.items.filter(playable) : ev.items), items = folded.list;
+  settled.current = !ev.busy;
+  const kept = f.clips ? ev.items.filter(playable) : ev.items, folded = foldPage(kept, ROWS, room), items = folded.list;
+  const used = rawUsed(ev.items, kept, folded.used), after = start + used;
   // 「클립 요청됨 · 영상 미생성」 줄: 서버가 클립을 다 쓰면 줄이 바뀌게 3 초마다 다시 읽음 (방금 사건만 · 2 분)
   const coming = !ev.busy && ev.items.some((x) => clipComing(x));
   useEffect(() => {
@@ -267,14 +301,17 @@ export function HistoryU8(c: HistoryCtx) {
     const t = setTimeout(() => ev.refresh(), 3000);
     return () => clearTimeout(t);
   }, [coming, ev.items]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const lastPages = useRef(1);
   const [view, setView] = useState<View>({ at: 'list' }), [modal, setModal] = useState<'' | 'export' | 'mark'>(''), [got, setGot] = useState<Got | null>(null);
   const [toast, setToast] = useState<{ text: string; sub: string } | null>(null), [focusErr, setFocusErr] = useState('');
   // 알림은 머리줄 가운데 한 자리(proto/toasts · 팀장 14:33)
   useToast('history-mark', toast ? <span data-mark-out data-tone="info"><span style={{ color: 'var(--pr3)', display: 'flex' }}><Ic d={IC.check} s={20} /></span>{toast.text}{toast.sub && <small>{toast.sub}</small>}
     <button type="button" className="btn" onClick={() => setToast(null)}>닫기</button></span> : null);
+  // 예행 보고서는 따로 쪽(팀장 22:30 그림 244 · 승인 u15 흐름): 목록 오른쪽 위 「예행 보고서」 → 보고서 쪽 · 「목록으로」 로 돌아옴. 임무 탭 「기록 탭에서 보기」 로 오면 바로 그 쪽
   const [want] = useState(takeOpen);
-  useEffect(() => { if (want) setF((o) => ({ ...o, category: 'RUN' })); }, [want]);
-  const runEv = rep ? items.find((x) => x.run_id) ?? null : null;
+  useEffect(() => { if (want) setView({ at: 'report' }); }, [want]);
+  const runs = useEvents({ ...NONE, category: 'RUN' }, c.cancel, 100, view.at !== 'run');   // 지점 도착 · 일정 사건 사이에서 run_id 있는 가장 최근 실행을 찾음(20 건이면 못 찾아 빈 보고서였음 · 22:53 격리 스택)
+  const runEv = runs.items.find((x) => x.run_id) ?? null;
   const [repBusy, setRepBusy] = useState(false), [repNote, setRepNote] = useState('');
   const repCsv = async () => {
     if (!runEv?.run_id) return;
@@ -282,9 +319,11 @@ export function HistoryU8(c: HistoryCtx) {
     try { const g = await download(new URLSearchParams({ run_id: runEv.run_id }), `foothold-${FILE().log}-${FILE().run}-${runEv.run_id}.csv`, c.cancel); setRepNote(`내려받음 · ${g.name} · ${bytes(g.size)}`); }
     catch (x) { if (!(x instanceof ApiFail && x.code === 'CANCELED')) setRepNote(`내보내지 못했습니다. ${(x as Error).message}`); } finally { setRepBusy(false); }
   };
-  // 쪽수 = 서버 total ÷ 한 쪽(위 「사건 n 건」 과 같은 원래 사건 기준). total 을 모르는 옛 서버면 지금 쪽 + 다음 쪽이 있는지만
-  const pages = ev.total !== null ? Math.max(1, Math.ceil(ev.total / PER)) : pg + (ev.next ? 2 : 1);
-  useEffect(() => { if (ev.total !== null && pg >= pages) setPg(pages - 1); }, [pg, pages, ev.total]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // 쪽수 = 지금 쪽 + 남은 원래 사건 ÷ 한 쪽 줄 수(묶이면 실제 쪽은 이보다 적음 · 넘기며 줄어듦). total 을 모르는 옛 서버면 지금 쪽 + 다음 쪽이 있는지만
+  const more = ev.total !== null ? after < ev.total : !!ev.next || ev.items.length > used;
+  const pages = ev.busy || ev.err ? Math.max(pg + 1, pgAt.k === fk ? lastPages.current : 1) : pg + 1 + (more ? (ev.total !== null ? Math.ceil((ev.total - after) / ROWS) : 1) : 0);
+  if (!ev.busy && !ev.err) lastPages.current = pages;
+  const setPg = (i: number) => setPgAt(() => { const st = [...cur.starts]; if (i > pg) st[i] = after; return { k: fk, pg: Math.max(0, i), starts: st }; });
   const set = (p: Partial<Filter>) => { setF((o) => ({ ...o, ...p })); setGot(null); };
   const period = (i: number) => {
     if (i === quick || i < 0) { setQuick(-1); set({ from: '', to: '' }); }
@@ -309,10 +348,11 @@ export function HistoryU8(c: HistoryCtx) {
   const leave = () => { setView({ at: 'list' }); if (c.focus) c.go('history'); };
   return <div className={`proto pv u8${light ? ' light' : ''}`} aria-label="기록" data-hs-frame data-u8={empty ? 'empty' : view.at}>
     {empty && view.at === 'list' ? <EmptyLog />
+      : view.at === 'report' || view.at === 'run' ? <ReportPage key={view.at} kind={view.at} c={c} n={n} runEv={view.at === 'run' ? runEv : null} busy={view.at === 'run' && runs.busy} want={want} go={(at) => setView({ at })} exp={{ go: repCsv, busy: repBusy, note: repNote }} />
       : view.at === 'event' ? <EventView key={view.e.id} e={view.e} list={items} n={n} c={c} f={f} quick={quick} back={leave} pick={(e) => setView({ at: 'event', e })} fromBell={view.e.id === c.focus} />
         : <>
           <Filters c={c} f={f} set={set} scope={scope} date={(key, value) => { setQuick(-1); set({ [key]: value }); }} />
-          <div className="pane lst" data-hs-main style={rep ? { bottom: '598px' } : undefined}>
+          <div className="pane lst" data-hs-main>
             <div className="tool">
               <form className="srch" role="search" onSubmit={(e) => { e.preventDefault(); set({ search: search.trim() }); }}>
                 <input type="search" placeholder={en ? 'Event, robot or note' : '사건 · 로봇 · 메모'} aria-label={en ? 'Search records' : '기록 검색'}
@@ -322,6 +362,8 @@ export function HistoryU8(c: HistoryCtx) {
               {/* u8_1 일반 기록은 오늘·7일·30일, 저장된 시뮬 이력은 지난 7일·14일·30일 */}
               <div className="seg2" role="group" aria-label="기간">{QUICK.map(([name], i) => (f.source ? name === '오늘' : name === '14 일')
                 ? null : <button key={name} type="button" className={quick === i ? 'on' : undefined} aria-pressed={quick === i} onClick={() => period(i)}>{name}</button>)}</div>
+              <button type="button" className="btns" id="n-report" style={{ marginLeft: 'auto' }} onClick={() => setView({ at: 'report' })} data-open-report><Ic d={IC.fileCheck} s={17} />예행 보고서</button>
+              <button type="button" className="btns" id="n-runreport" onClick={() => setView({ at: 'run' })} data-open-run-report><Ic d={IC.task} s={17} />임무 보고서</button>
               <MarkButton c={c} open={() => setModal('mark')} />
               {got ? <>
                 <span className="row" style={{ gap: '8px', fontSize: '12.5px', fontWeight: '700', color: 'var(--mu2)', whiteSpace: 'nowrap' }} role="status" data-got><span style={{ color: 'var(--pr3)', display: 'flex' }}><Ic d={IC.check} s={18} /></span>내려받음 · {got.name} · {bytes(got.size)}</span>
@@ -331,7 +373,7 @@ export function HistoryU8(c: HistoryCtx) {
             </div>
             <Chips c={c} f={f} quick={quick} set={set} period={period} clear={clear} clearSearch={() => { setSearch(''); set({ search: '' }); }} filtered={filtered} count={ev.err ? null : ev.total ?? (ev.busy ? null : items.length)} more={!!ev.next && ev.total === null} />
             <div className="thd" style={{ marginTop: '6px' }}><span>등급</span><span>클립</span><span>사건</span><span>묶음</span><span>로봇</span><span>시각</span><span>클립 길이</span></div>
-            <div className="u8-rows" role="region" aria-label="사건" data-rows>
+            <div className="u8-rows" role="region" aria-label="사건" data-rows data-rows-fit={ROWS} ref={rowsEl}>
               {focusErr && <div className="u8-msg u8-focus" role="alert" aria-label="알림에서 연 기록" data-focus-err>{focusErr}
                 <button type="button" className="btns" onClick={() => { setFocusErr(''); c.go('history'); }}>닫기</button></div>}
               <Rows items={items} more={folded.more} n={n} open={(e) => setView({ at: 'event', e })} />
@@ -342,10 +384,9 @@ export function HistoryU8(c: HistoryCtx) {
             </div>
             {/* 시안 밖(u8_1 은 8 줄만 · 근거 없음 · 제안): 쪽 넘김 하나만 판 맨 아래에 고정(팀장 12/03 12:07 「아래 고정」 · 「더 보기」 와 둘이던 것을 하나로).
                 › = 서버에서 다음 쪽을 받음(받는 동안 단추는 그 자리 그대로) */}
-            {pages > 1 && <div className="u8-more" data-pager><Turn at={pg} pages={pages} go={setPg} /></div>}
+            {/* 쪽 넘김 자리는 늘 둔다(한 쪽뿐이거나 받는 중에도): 자리가 생겼다 없어지면 줄 칸 높이 · 한 쪽 줄 수가 바뀌어 다시 받기를 되풀이함 */}
+            <div className="u8-more" data-pager={pages > 1 ? '' : undefined}>{pages > 1 && <Turn at={pg} pages={pages} go={setPg} />}</div>
           </div>
-          {rep && <ReportPanel runEv={runEv} robot={runEv ? n.robot(runEv) : ''} robotOf={(id) => c.robots.find((r) => r.id === id)?.name ?? '로봇'} cancel={c.cancel}
-            exp={{ go: repCsv, busy: repBusy, note: repNote }} toMissions={() => c.go('missions')} want={want} />}
         </>}
     {modal === 'export' && <ExportModal c={c} f={f} close={() => setModal('')} done={(g) => { setModal(''); setGot(g); }} />}
     {modal === 'mark' && <MarkModal c={c} close={() => setModal('')} done={(t) => { setModal(''); setToast(t); ev.again(); }} />}
@@ -403,10 +444,32 @@ function Filters({ c, f, set, scope, date }: { c: HistoryCtx; f: Filter; set: (p
   </aside>;
 }
 
+/** 예행 보고서 쪽(팀장 22:30 그림 244 · 승인 u15_3 보고서 흐름): 목록과 따로. 왼쪽 위 「목록으로」 는 사건 자세히(#n-back)와 같은 자리 · 같은 단추.
+ *  .pane.flt 는 .pane.side 보다 안쪽 여백이 2 px 커서 단추만 2 px 당겨 사건 자세히와 같은 화면 좌표(45, 107)에 둔다(Codex 실측 · mai 01:30).
+ *  보고서 몸통은 예전 임무 묶음 아래 칸(missionreport ReportPanel)을 쪽 높이 그대로 쓴다: 가장 최근 임무 실행이 있으면 예행 | 실제 맞대기, 없으면 오늘 예행 보고서 */
+function ReportPage({ kind, c, n, runEv, busy, want, go, exp }: { kind: 'report' | 'run'; c: HistoryCtx; n: Names; runEv: Ev | null; busy: boolean; want: string | null;
+  go: (at: 'list' | 'report' | 'run') => void; exp: { go: () => void; busy: boolean; note?: string } }) {
+  const back = () => go('list');
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') go('list'); }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [go]);
+  const nav: ['list' | 'report' | 'run', string, ReactNode][] = [['list', '사건 목록', IC.grid], ['report', '예행 보고서', IC.fileCheck], ['run', '임무 보고서', IC.task]];
+  return <div className="u8-report" data-report-page={kind}>
+    <aside className="pane flt" aria-label="기록 쪽"><div className="row" style={{ gap: '10px', padding: '0 8px 12px' }}>
+      <button type="button" className="btns" id="n-back" aria-label="목록으로" style={{ height: '38px', width: '38px', borderRadius: '12px', position: 'relative', left: '-2px', top: '-2px' }} onClick={back}><Ic d={IC.back} s={18} /></button><span className="ttl">기록</span></div>
+      <div role="group" aria-label="기록 쪽">{nav.map(([k, t, ic]) =>
+        <button key={k} type="button" className={`cat${k === kind ? ' on' : ''}`} aria-pressed={k === kind} onClick={() => go(k)}><Ic d={ic} s={19} />{t}<b /></button>)}</div>
+    </aside>
+    {busy ? <div className="pane mrep mrep-panel"><p className="u8-msg mu2" role="status">보고서를 찾는 중…</p></div>
+      : kind === 'run' && !runEv ? <div className="pane mrep mrep-panel" data-report-panel="no-run"><div className="mrep-head"><div className="mrep-ttl">임무 보고서</div></div>
+        <div className="mrep-empty"><p>아직 실제 임무 실행 기록이 없습니다. 임무가 돌면 가장 최근 실행을 예행과 같은 지점끼리 맞대어 여기 보입니다.</p></div></div>
+      : <ReportPanel runEv={runEv} robot={runEv ? n.robot(runEv) : ''} robotOf={(id) => c.robots.find((r) => r.id === id)?.name ?? '로봇'} cancel={c.cancel}
+        exp={exp} toMissions={() => c.go('missions')} want={kind === 'report' ? want : null} />}
+  </div>;
+}
+
 /** 「지금 장면 저장」 단추(u8_1 #n-markbtn). 남길 내 로봇이 없으면 잠금 + 까닭 */
 function MarkButton({ c, open }: { c: HistoryCtx; open: () => void }) {
   const none = !myRobots(c.user, c.robots).some((robot) => !c.historyOnly?.has(robot.id));
-  return <button type="button" className="btns" id="n-markbtn" style={{ marginLeft: 'auto' }} disabled={none} title={none ? '남길 로봇이 없습니다' : undefined} onClick={open}><Ic d={IC.flag} s={17} />지금 장면 저장</button>;
+  return <button type="button" className="btns" id="n-markbtn" disabled={none} title={none ? '남길 로봇이 없습니다' : undefined} onClick={open}><Ic d={IC.flag} s={17} />지금 장면 저장</button>;
 }
 
 /** 필터 줄(u8_1 「필터 없음 · 사건 n 건」 · u8_3 칩 + 「필터 모두 풀기」 · 「맞는 사건 n 건」). 수 = 서버가 첫 쪽에 센 전체 수(EventList.total). 서버가 세지 않았거나(옛 서버) 화면이 거른 목록(재생 가능한 클립만)이면 받은 수, 더 있으면 «이상» */

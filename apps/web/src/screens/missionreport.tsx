@@ -129,13 +129,24 @@ export function useCompare(id: string, robotId: string | null, cancel?: AbortSig
 }
 
 export type Mode = 'plan' | 'real' | 'both';
+const GAIT: Record<string, string> = { start: 'START', ame2: 'AME-2', classic: 'Classic', sport: 'Sports', sports: 'Sports' };
+/** 지점 줄 이름(팀장 22:30 그림 264): 시드가 붙인 내부 이름 「v3 모드 start · 88f8e2」 「v3 지나가기 (할 일 없음)」 을 사용자 말로.
+ *  「v3」 · 끝 해시 · 「(할 일 없음)」 을 떼고 모드는 「걷기 모드 START 로 바꿈」. 사람이 지은 이름(「K-01 정비동 동쪽」)은 그대로. 앞에 「지점 n」 */
+export function stopLabel(name: string | null, n: number) {
+  const s = (name ?? '').replace(/^v\d+\s+/, '').replace(/\s*·\s*[0-9a-f]{6,}$/i, '').trim();
+  const task = s.split(/\s*·\s*/).filter(Boolean).map((p) => {
+    const m = /^모드\s+(\w+)$/i.exec(p);
+    return m ? `걷기 모드 ${GAIT[m[1].toLowerCase()] ?? m[1].toUpperCase()} 로 바꿈` : p.replace(/\s*\(할 일 없음\)/, '');
+  }).join(' · ');
+  return task ? `지점 ${n} · ${task}` : `지점 ${n}`;
+}
 /** 지점 표(r2 창 · r3 칸 같은 칸). mode 에 따라 예행 · 실제 칸만 */
 export function PointTable({ rows, mode, running, planless, compact }: { rows: SideRow[]; mode: Mode; running: boolean; planless: boolean; compact?: boolean }) {
   const P = mode !== 'real', R = mode !== 'plan', B = mode === 'both';
   return <table className={`tbl${compact ? ' mrep-t3' : ''}`} aria-label="지점별 예행과 실제"><thead><tr><th>#</th><th>지점</th>{P && <th className="n">예행 도착</th>}{R && <th className="n">실제 도착</th>}{B && <th className="n">차이</th>}{B && <th>까닭</th>}</tr></thead>
-    <tbody>{rows.slice(0, compact ? 6 : 8).map((x) => <tr key={x.idx} data-run-row={x.idx + 1}><td className="mu mrep-no">{rows.indexOf(x) + 1}</td><td translate="no">{x.name || `지점 ${rows.indexOf(x) + 1}`}</td>
-      {P && <td className={`n${x.plan_s == null ? ' mu' : ''}`}>{x.plan_s != null ? minSec(x.plan_s) : planless ? '모의 실행 뒤' : '예행에 없는 지점'}</td>}
-      {R && <td className={`n${x.real_s == null ? ' mu' : ''}`}>{x.real_s != null ? minSec(x.real_s) : running ? '가는 중' : '도착 기록 없음'}</td>}
+    <tbody>{rows.slice(0, compact ? 12 : 8).map((x) => <tr key={x.idx} data-run-row={x.idx + 1}><td className="mu mrep-no">{rows.indexOf(x) + 1}</td><td translate="no" data-stop-label>{stopLabel(x.name, rows.indexOf(x) + 1)}</td>
+      {P && <td className={`n${x.plan_s == null ? ' mu' : ''}`}>{x.plan_s != null ? minSec(x.plan_s) : planless ? '예행 보고서 없음' : '예행에 없는 지점'}</td>}
+      {R && <td className={`n${x.real_s == null ? ' mu' : ''}`}>{x.real_s != null ? minSec(x.real_s) : running ? '아직 도착 전' : '도착 기록 없음'}</td>}
       {B && <td className={`n${x.diff_s == null ? ' mu' : Math.abs(x.diff_s) <= SAME_S ? ' ok' : x.diff_s > 0 ? ' up' : ''}`} data-run-diff>{x.diff_s != null ? diffText(x.diff_s) : ''}</td>}
       {B && <td className="mu mrep-why">{x.why}</td>}</tr>)}
       {!rows.length && <tr><td colSpan={6} className="mu">이 실행에는 지점 기록이 없습니다.</td></tr>}</tbody></table>;
@@ -147,9 +158,9 @@ export function compareNumbers(c: NonNullable<Compare['v']>, running: boolean) {
   const ok = c.a.points.filter((p) => p.result === 'OK').length, late = firstLate(c.rows);
   const warn = c.events.filter((e) => e.severity !== 'INFO').length, info = c.events.length - warn;
   const took = pm != null && rm != null ? { v: `${Math.round(pm)} → ${Math.round(rm)} 분`, s: sign(Math.round(rm) - Math.round(pm), '분'), up: rm - pm >= 1 }
-    : rm != null ? { v: `${Math.round(rm)} 분`, s: '모의 실행을 돌리면 여기서 맞댐', up: false } : { v: pm != null ? `${Math.round(pm)} 분 →` : '가는 중', s: running ? '끝나면 여기서 맞댐' : '', up: false };
+    : rm != null ? { v: `${Math.round(rm)} 분`, s: '모의 실행을 돌리면 예행과 비교', up: false } : { v: pm != null ? `${Math.round(pm)} 분 →` : '진행 중', s: running ? '임무가 끝나면 예행과 비교' : '', up: false };
   const bat = pb != null && rb != null ? { v: `${batPct(pb)} → ${batPct(rb)} %`, s: sign(batPct(rb) - batPct(pb), '%'), up: rb < pb - 1 }
-    : { v: pb != null ? `${batPct(pb)} %` : '실제 기다림', s: '실제 값이 오면 맞댐', up: false };
+    : { v: pb != null ? `${batPct(pb)} %` : running ? '임무 끝난 뒤' : '기록 없음', s: running ? '끝 배터리는 임무가 끝나면 나옴' : '이 실행은 배터리 값을 남기지 않음', up: false };
   const pts = { v: `${ok} / ${c.a.points.length || c.plan?.run.points.filter((p) => p.name).length || 0}`, s: late ? `${late} 번 지점부터 늦어짐` : c.plan ? '예행과 1 분 안' : '', up: !!late };
   const ev = { v: String(c.events.length), s: c.events.length ? [warn && `주의 ${warn}`, info && `정보 ${info}`].filter(Boolean).join(' · ') : '주의 0 · 위험 0' };
   return { took, bat, pts, ev };
@@ -161,7 +172,7 @@ function more(c: NonNullable<Compare['v']>, code: string) {
   if (rm != null && pm != null && rm - pm >= 1) out.push(`${code} 걸린 시간을 ${Math.ceil(rm)} 분으로 잡기`);
   let best: SideRow | null = null, gain = 0, prev = 0;
   for (const x of c.rows) { if (x.diff_s == null) continue; if (x.diff_s - prev > gain) { gain = x.diff_s - prev; best = x; } prev = x.diff_s; }
-  if (best && gain > SAME_S) out.push(`${best.name ?? `지점 ${c.rows.indexOf(best) + 1}`} 에 ${Math.ceil(gain / 60)} 분 여유 두기`);
+  if (best && gain > SAME_S) out.push(`${stopLabel(best.name, c.rows.indexOf(best) + 1)} 에 ${Math.ceil(gain / 60)} 분 여유 두기`);
   for (const t of c.diff?.next ?? []) if (!/걸린 시간을|앞 구간에/.test(t)) out.push(t);
   return out;
 }
@@ -224,7 +235,7 @@ export function ReportPanel({ runEv, robot, robotOf, cancel, exp, toMissions, wa
     <div className="mrep-head"><div><div className="mrep-ttl">{rep ? `예행 보고서 · ${new Date(`${rep.scope.day}T00:00:00`).getMonth() + 1}월 ${new Date(`${rep.scope.day}T00:00:00`).getDate()}일 하루` : '임무 보고서'}</div>
       <div className="mrep-sub">{rep ? `${hmOf(rep.made_at)} 에 저장한 하루 모의 실행 · 실제 임무가 끝나면 같은 지점끼리 맞댑니다` : day == null ? '보고서를 찾는 중…' : '아직 저장된 보고서가 없습니다'}</div></div>
       <div className="seg2 mrep-seg" role="group" aria-label="보기"><button type="button" className="on" aria-pressed>예행</button><button type="button" disabled title="실제 임무가 끝나면 고를 수 있습니다">실제</button><button type="button" disabled title="실제 임무가 끝나면 고를 수 있습니다">예행 | 실제</button></div></div>
-    {rep ? <div className="mrep-panel-body"><DayBody report={rep} scen={(id) => scens[id] ?? '임무'} robot={robotOf} draft={rep.scope.slot_ids.filter((x) => x === 'draft').length} max={6} notes={false} /></div>
+    {rep ? <div className="mrep-panel-body"><DayBody report={rep} scen={(id) => scens[id] ?? '임무'} robot={robotOf} draft={rep.scope.slot_ids.filter((x) => x === 'draft').length} max={12} notes={false} /></div>
       : day != null && <div className="mrep-empty"><p>임무 탭에서 하루 모의 실행을 돌리면 예행 보고서가 여기 쌓이고, 실제 임무가 끝나면 지점마다 맞대어 다음 임무 설정을 안내합니다.</p>
         <button type="button" className="btns mrep-btn" onClick={toMissions} data-report-to-missions>임무 탭에서 모의 실행</button></div>}
   </div>;

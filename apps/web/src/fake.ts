@@ -37,6 +37,8 @@ export type Robot = { id: string; name: string; owner: string; ownerName?: strin
   latchReason?: string | null;
   /** 서버 목록의 demo(데모 로봇 = 실기처럼 다룸 · 정지 대상). 서버가 안 주면 undefined = 모름 → 정지 쪽으로 */
   demo?: boolean;
+  /** 서버 목록의 rehearsal(임시 예행 로봇 · 팀장 12/03 17:27): 시뮬 보기만 쓰고 목록 · 관제 · 근무조에는 안 넣음(toRobots 가 REHEARSAL 로 뗌) */
+  rehearsal?: boolean;
   unknown?: 'link' | 'wait' | 'summary'; holder?: Holder | null; listedAt?: string; location?: Location | null; devices?: Device[]; sim?: boolean;
   phoneRelay?: PhoneRelayState | null; phoneRelayAt?: number;
   /** 실기 Go2 직접 값(서버 robot_info — 자세·상태 번호·넘어짐 추정, 표시만). 구독 로봇은 실시간 state 가 덮음 */
@@ -145,6 +147,7 @@ export const toRobot = (r: RobotSummary, sims: string[] = []): Robot => ({
   approvalUntil: r.field_approval_expires_at ?? null, serial: r.robot_serial ?? null, attention: r.attention,
   statusSince: sinceOf(r), latchReason: (r as RobotSummary & { latch_reason?: string | null }).latch_reason ?? null,
   demo: (r as RobotSummary & { demo?: boolean }).demo,
+  rehearsal: (r as { rehearsal?: boolean }).rehearsal === true || undefined,
   measureVy: (r as { measure_vy?: boolean }).measure_vy === true,
   ...linkOf(r),   // 계약 생성물에 칸이 오기 전 · 없으면 false
   leaseActions: ((x) => (noteTake(x), x ?? null))((r as RobotSummary & { lease_actions?: string | null }).lease_actions),   // noteTake = s20 서버(take) 알아 둠   // 계약 생성물에 오기 전이라 선택 칸으로 읽음(D11)
@@ -155,7 +158,13 @@ const linkOf = (r: RobotSummary) => { const x = r as { agent_version?: unknown; 
   return { agentVersion: str(x.agent_version), agentSeenAt: str(x.agent_seen_at), lastSsid: str(x.last_ssid) }; };
 // status_since: 서버 RobotSummary 의 선택 칸(계약 생성물에 오기 전이라 여기서 선택 칸으로 읽음)
 const sinceOf = (r: RobotSummary & { status_since?: string | null }) => (typeof r.status_since === 'string' && r.status_since ? { status: r.status, at: r.status_since } : null);
-export const toRobots = (l: RobotSummary[]) => { const sims = l.filter((r) => r.simulation).map((r) => r.id); return l.map((r) => toRobot(r, sims)); };
+/** 임시 예행 로봇(내 것만 서버가 줌): 목록 · 관제 · 근무조 · 로봇 탭에 넣지 않고 시뮬 보기만 이 배열을 씀 */
+export const REHEARSAL: Robot[] = [];
+export const toRobots = (l: RobotSummary[]) => {
+  const sims = l.filter((r) => r.simulation).map((r) => r.id), all = l.map((r) => toRobot(r, sims));
+  REHEARSAL.splice(0, REHEARSAL.length, ...all.filter((r) => r.rehearsal));
+  return all.filter((r) => !r.rehearsal);
+};
 
 /** 로그인 뒤 서버 값으로 바꿔 끼움 */
 export function setServerData(me: User, robots: Robot[]) {
@@ -163,4 +172,4 @@ export function setServerData(me: User, robots: Robot[]) {
   ROBOTS.splice(0, ROBOTS.length, ...robots);
 }
 /** 세션이 끝나면(로그아웃·401) 이전 사용자·로봇을 메모리에서 지움 — 다음 사람에게 남지 않게 */
-export const clearServerData = () => { USERS.length = 0; ROBOTS.length = 0; };
+export const clearServerData = () => { USERS.length = 0; ROBOTS.length = 0; REHEARSAL.length = 0; };

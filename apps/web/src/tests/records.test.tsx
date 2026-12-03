@@ -481,20 +481,20 @@ describe('실행 기록 보기 = 승인 시안 r2 실제 임무 보고서(예행
     expect(r.textContent).toContain('공정 순찰 A');
     expect($('[data-run-status]', r)!.textContent).toBe('완료');
     expect($('[data-run-took]', r)!.textContent).toBe('31 분');   // 실제(예행 보고서 없음)
-    expect($('[data-rep-kp="took"]', r)!.textContent).toContain('모의 실행을 돌리면 여기서 맞댐');
+    expect($('[data-rep-kp="took"]', r)!.textContent).toContain('모의 실행을 돌리면 예행과 비교');
     expect(r.querySelector('h2')!.textContent).toBe('실제 임무 보고서 · 공정 순찰 A');
   });
   it('예행 보고서가 없으면 예행 칸은 수 없이 할 일 글(「없음」 아님) · 차이는 비움 · 다음 모의 실행 안내', async () => {
     await openRun();
     const trs = [...report()!.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((td) => td.textContent));
-    expect(trs.every((x) => x[2] === '모의 실행 뒤' && x[4] === '')).toBe(true);
+    expect(trs.every((x) => x[2] === '예행 보고서 없음' && x[4] === '')).toBe(true);
     expect($('[data-rep-note="next"]', report()!)!.textContent).toContain('임무 탭에서 하루 모의 실행을 돌리면');
     expect(report()!.textContent).not.toContain('서버에 값 없음');
   });
   it('지점마다 도착 시각 순서 · 구간 걸린 시간(이전 도착 또는 시작부터) · 단계 결과(실패 까닭), 결과 기록이 없으면 그렇게', async () => {
     await openRun();
     const trs = [...report()!.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((td) => td.textContent));
-    expect(trs.map((x) => [x[0], x[1]])).toEqual([['1', '펌프실 앞'], ['2', '압력 G-14'], ['3', '관제실']]);   // 시안 r2 열: # · 지점 · 예행 도착 · 실제 도착 · 차이 · 까닭
+    expect(trs.map((x) => [x[0], x[1]])).toEqual([['1', '지점 1 · 펌프실 앞'], ['2', '지점 2 · 압력 G-14'], ['3', '지점 3 · 관제실']]);   // 시안 r2 열: # · 지점 · 예행 도착 · 실제 도착 · 차이 · 까닭
     expect(trs.map((x) => x[3])).toEqual(['4 분 00 초', '12 분 00 초', '20 분 00 초']);   // 출발 뒤 도착(예행 도착과 같은 잣대)
     expect(trs[0][5]).toBe('');
     expect(trs[1][5]).toBe('단계 2 개 중 1 개 실패 · 카메라 새 화면이 없습니다.');
@@ -517,8 +517,8 @@ describe('실행 기록 보기 = 승인 시안 r2 실제 임무 보고서(예행
     await openRun({ [`GET /runs/${RUN}/history`]: { status: 200, body: { ...HIST, status: 'PAUSED', ended_at: null } } });
     expect($('[data-run-status]', report()!)!.textContent).toBe('일시정지');
     expect(report()!.textContent).toContain('끝나지 않음');
-    expect($('[data-run-took]', report()!)!.textContent).toBe('가는 중');   // 걸린 시간 수 없음
-    expect($('[data-rep-kp="took"]', report()!)!.textContent).toContain('끝나면 여기서 맞댐');
+    expect($('[data-run-took]', report()!)!.textContent).toBe('진행 중');   // 걸린 시간 수 없음
+    expect($('[data-rep-kp="took"]', report()!)!.textContent).toContain('임무가 끝나면 예행과 비교');
   });
   it('실행을 못 받으면 서버 문장, 사건만 못 받으면 머리는 그대로 + 까닭 · 다시 시도', async () => {
     await openRun({ [`GET /runs/${RUN}/history`]: { status: 404, body: { error: { code: 'NOT_FOUND', message: '실행을 찾을 수 없습니다.', detail: {} } } } });

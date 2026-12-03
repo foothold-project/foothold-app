@@ -29,6 +29,9 @@ const TRAIL_MS = 2500, TRAIL_SCANS = 5, TRAIL_POINTS = 800;
  *  frame lidar_link(pose 없음)면 점을 몸 좌표로 바꾼 뒤라 몸(base_link) 원점 0. agent 지도 만들기의 floor_z(첫 pose z − 0.3, SLAM-MAPPING.md)와 같은 값. 엎드리면 몸통이 내려가 바닥 색이 위로 밀린다.
  *  ponytail: 상수 하나 — 실기에서 바닥 색이 바닥 띠(heightcolor BANDS 첫 줄)에 안 들어오면 이 값을 고친다 */
 export const FLOOR_DZ = -0.3;
+/** 그린 바닥(격자)보다 이만큼(m) 더 아래 점은 라이다 칸에 그리지 않는다(팀장 12/03 23:10 「바닥 아래로 산란」). 실기 Go2 X 판(lidar_link)에서 바닥 면 아래로
+ *  흩어진 점 = 바닥 · 반사면 다중 반사 잡음과 몸 기울기 몫(lidar-floor-2311 기록). 그리기에서만 빼고 받은 판 · 지도 · 스캔 자료는 그대로 */
+export const BELOW_FLOOR_M = 0.1;
 /** 높이 단계별 색(three 선형 RGB) — 점·상자 같은 표(heightcolor.ts) */
 export const LUT = (() => { const t = new Float32Array(N * 3), c = new THREE.Color(); HEX.forEach((h, i) => c.set(h).toArray(t, i * 3)); return t; })();
 /** 그 단계 색(sRGB 0..255) — 위에서 본 그림(2D 화소)용 */
@@ -51,13 +54,16 @@ export function fillRange(mat: Float32Array, col: Float32Array, xyz: Float32Arra
   const step = Math.max(1, Math.ceil(n / cap)), end = Math.min(to, cap, Math.ceil(n / step)), w = box ? 16 : 3, at = box ? 12 : 0;
   const snap = (u: number) => (box ? cellOf(u) : u);   // 버퍼(f32)와 같은 값으로 비교
   let m = 0, diff = false;
-  for (let j = from; j < end; j++, m++) {
-    const i = j * step, z = xyz[i * 3 + 2], k = levelOf(floor + (z - floor) * zs, floor) * 3, o = m * w + at;
+  for (let j = from; j < end; j++) {
+    const i = j * step, z = xyz[i * 3 + 2];
+    if (z < floor - BELOW_FLOOR_M) continue;   // 바닥 아래 잡음은 그리지 않음
+    const k = levelOf(floor + (z - floor) * zs, floor) * 3, o = m * w + at;
     const x = snap(xyz[i * 3]), y = snap(xyz[i * 3 + 1]), h = snap(z);
     if (mat[o] !== x || mat[o + 1] !== y || mat[o + 2] !== h || col[m * 3] !== Math.fround(LUT[k] * (k ? 1 : fd)) || col[m * 3 + 1] !== Math.fround(LUT[k + 1] * (k ? 1 : fd)) || col[m * 3 + 2] !== Math.fround(LUT[k + 2] * (k ? 1 : fd))) diff = true;
     mat[o] = x; mat[o + 1] = y; mat[o + 2] = h;
     const d = k ? 1 : fd;
     col[m * 3] = LUT[k] * d; col[m * 3 + 1] = LUT[k + 1] * d; col[m * 3 + 2] = LUT[k + 2] * d;
+    m++;
   }
   return [m, diff];
 }
@@ -67,7 +73,7 @@ export function fillEdges(mat: Float32Array, col: Float32Array, xyz: Float32Arra
   const w = box ? 16 : 3, at = box ? 12 : 0;
   let m = 0;
   for (let i = 0; i < Math.min(n, edge.length) && m < BLOCK; i++) {
-    if (!edge[i]) continue;
+    if (!edge[i] || xyz[i * 3 + 2] < floor - BELOW_FLOOR_M) continue;
     const o = m * w + at, k = levelOf(xyz[i * 3 + 2], floor) * 3;
     for (let a = 0; a < 3; a++) { mat[o + a] = box ? cellOf(xyz[i * 3 + a]) : xyz[i * 3 + a]; col[m * 3 + a] = ring ? ring[a] : EDGE_LUT[k + a]; }
     m++;

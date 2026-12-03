@@ -84,7 +84,7 @@ function frame(b: Geo, a: Geo | null): Box {
 }
 
 /** 비교 그림 하나: 두 판 그림을 같은 지도 좌표로 겹치고 차이를 색으로(기록 비교 · 지도 탭 버전 기록 u7_9 가 같이 씀). hi = 강조할 차이 */
-export function DiffPic({ d, img = 'both', hi = -1, name, style, tint, at }: { d: MapDiff; img?: Img; hi?: number; name: (x: Pick<MapVersion, 'id' | 'number'>) => string; style?: CSSProperties; tint?: string; at?: CSSProperties }) {
+export function DiffPic({ d, img = 'both', hi = -1, name, style, tint, at, color, full, tops }: { d: MapDiff; img?: Img; hi?: number; name: (x: Pick<MapVersion, 'id' | 'number'>) => string; style?: CSSProperties; tint?: string; at?: CSSProperties; /** 판 목록의 온전한 판(비교 응답에는 모형 sha 가 없음 · 컬러 탑뷰 주소에 씀) */ full?: (id: string) => MapVersion | undefined; /** 판별 컬러 렌더 탑뷰(지도 탭 렌더 목록 renders.ts · 판 그림과 같은 틀) */ tops?: Record<string, string | undefined>; /** u7_9: 판의 컬러 탑뷰(지도 탭 층 줄 썸네일과 같은 그림 · 판 그림 좌표)를 밑에 깔고 점 지도는 흐리게(시안 u7_9 · 팀장 12/03 22:30 「회색 도면 말고 컬러 탑뷰」) */ color?: boolean }) {
   const [bad, setBad] = useState(false), [k, setK] = useState(0);
   const a = d.against ?? null, b = d.version;
   const shift = !!a && (a.resolution !== b.resolution || a.origin.some((o, i) => o !== b.origin[i])), two = !!a && (d.image_changed || shift);
@@ -97,11 +97,21 @@ export function DiffPic({ d, img = 'both', hi = -1, name, style, tint, at }: { d
   }, [d, wa, wb]);
   // 차이 표시는 응답이 올 때 한 번만 만든다 — 강조·그림 전환 때 수천 개를 다시 맞추지 않게(강조는 위에 한 벌 더, 나머지는 묶음째 흐리게)
   const layer = useMemo(() => d.changes.map((c, i) => <One key={i} g={d.version} c={c} />), [d]);
+  // 컬러 탑뷰: 겹쳐 보기 · 뒤 판 = 뒤 판 그림, 앞 판 = 앞 판 그림(앞 판 좌표 → 뒤 판). 그림이 없는 판(현장 스캔 · 모형 없음)은 지금처럼 점 지도만
+  // 그림 차례: 렌더 탑뷰(원본 → 작은 판) → 서버 3D 썸네일(모형 있는 판) → 없음(점 지도만). 못 받은 주소는 건너뜀
+  const [badUrls, setBadUrl] = useState<string[]>([]);
+  const pv = color ? (img === 'before' && two ? a : b) : null, cv = pv && (full?.(pv.id) ?? pv), r = cv && tops?.[cv.id];
+  const urls = !cv ? [] : [...(r ? [r.replace(/\.mini\.webp$/, '.webp'), r] : []), ...(cv.model_sha256 && cv.source !== 'SLAM' ? [api.mapThumbUrl(cv.id, cv.model_sha256)] : [])];
+  const topUrl = urls.find((u) => !badUrls.includes(u)), colorTop = topUrl ? cv : null;
   return <>
-    <MapFrame {...look} photo={b} at={at} role="img" aria-label={`${a ? name(a) : '빈 지도'}와 ${name(b)} 비교`} data-diff style={style}>
+    <MapFrame {...look} photo={colorTop ? null : b} at={at} role="img" aria-label={`${a ? name(a) : '빈 지도'}와 ${name(b)} 비교`} data-diff data-color-top={colorTop ? colorTop.id : undefined} style={style}>
+      {colorTop && <image key={topUrl} href={topUrl} width={colorTop.width} height={colorTop.height} preserveAspectRatio="none" transform={colorTop.id === b.id ? undefined : onto(a!, b)}
+        style={{ pointerEvents: 'none' }} opacity={0.7} data-image="color" onError={() => setBadUrl((l) => [...l, topUrl!])} />}
+      <g opacity={colorTop ? 0.35 : undefined}>
       {two && img !== 'after' && <MapImage key={`a${k}`} data-image="before" id={a!.id} width={a!.width} height={a!.height} transform={onto(a!, b)} tint={tint} onError={onErr} />}
       {/* 겹쳐 보기 반투명은 묶음(g)에 — 그림 자체 투명도(사진 모드 --fh-map-a, MapImage)에 곱해진다. 그림 style 로 덮으면 «실제 모습» 사진이 가려진다 */}
       {(!two || img !== 'before') && <g opacity={two && img === 'both' ? 0.5 : undefined}><MapImage key={`b${k}`} data-image="after" id={b.id} width={b.width} height={b.height} tint={tint} onError={onErr} /></g>}
+      </g>
       <g opacity={0.3} aria-hidden="true"><Shapes v={b} f={b.features} /></g>
       <g opacity={hi >= 0 ? 0.35 : 1}>{layer}</g>
       {d.changes[hi] && <One g={b} c={d.changes[hi]} hi />}
@@ -120,6 +130,8 @@ export function diffFail(e: ApiFail) {
 
 const PAGE = 200;   // 차이 목록은 이만큼씩 그린다(큰 차이에서 화면이 멈추지 않게) — 지도 위 표시는 모두
 export type Img = 'both' | 'before' | 'after';
+/** 두 판 그림을 겹쳐 봐야 하는가(그림이 바뀌었거나 원점 · 해상도가 바뀜) */
+export const twoOf = (d: MapDiff) => { const a = d.against, b = d.version; return !!a && (d.image_changed || a.resolution !== b.resolution || a.origin.some((o, i) => o !== b.origin[i])); };
 
 /** 두 판 비교(모두 볼 수 있음). v = 고른 판(뒤), list = 같은 층 판 목록(번호만 쓴다 — 결재 칸은 기준 판 하나만 넘긴다). 기본 비교 대상 = v 의 기준 판(첫 판이면 빈 지도).
  *  gone = 판·층을 찾을 수 없음(부른 쪽이 비교를 닫고 알린 뒤 목록·나무 다시 받기 — 다시 받는 동안 이 칸은 내려간다).
@@ -197,8 +209,8 @@ export function Rollback({ v, now, name, cancel, done, reload, close }: { v: Map
 /** 비교 내용(그림 겹쳐 보기 · 전/후 · 차이 수 · 차이 목록 200줄씩): 옛 기록 비교와 지도 탭 시안 u7_9 가 같이 씀.
  *  u7 = 시안 칸을 그림으로 꽉 채우고, 그림 고르기 · 차이 수 · 목록은 그림 위 유리 칸으로 띄운다 */
 /** list = u7_9 차이 목록 펼침(단추는 부른 쪽 「바뀐 것」 줄 · u7 일 때만 씀) */
-export function DiffDetail({ d, name, u7, list }: { d: MapDiff; name: (x: Pick<MapVersion, 'id' | 'number'> & Partial<MapVersion>) => string; u7?: boolean; list?: boolean }) {
-  const [hi, setHi] = useState(-1), [show, setShow] = useState(PAGE), [img, setImg] = useState<Img>('both'), open = u7 ? !!list : true;
+export function DiffDetail({ d, name, u7, list, img: shown, full, tops }: { d: MapDiff; full?: (id: string) => MapVersion | undefined; tops?: Record<string, string | undefined>; name: (x: Pick<MapVersion, 'id' | 'number'> & Partial<MapVersion>) => string; u7?: boolean; list?: boolean; /** u7_9: 그림 고르기는 부른 쪽 머리줄 오른쪽(2D · 3D 자리) */ img?: Img }) {
+  const [hi, setHi] = useState(-1), [show, setShow] = useState(PAGE), [own, setImg] = useState<Img>('both'), img = shown ?? own, open = u7 ? !!list : true;
   const a = d?.against ?? null, b = d?.version;
   // image_changed 는 그림 파일만 본다. 같은 그림이라도 원점·해상도가 바뀌면 요소 자리가 달라지니 두 판 좌표로 겹친다
   const shift = !!a && !!b && (a.resolution !== b.resolution || a.origin.some((o, i) => o !== b.origin[i])), two = !!a && (!!d?.image_changed || shift);
@@ -220,10 +232,10 @@ export function DiffDetail({ d, name, u7, list }: { d: MapDiff; name: (x: Pick<M
     {/* 시안 u7_9: 바뀌지 않은 벽은 「같음」 회색 한 가지(판 글자색으로 칠하면 어둠 판 흰 덩어리 · 밝은 판 남색 덩어리로 뒤집혀 보임) */}
     {/* 지도는 칸 안: 위 띠(왼쪽 판 꼬리표 · 오른쪽 그림 고르기/알림) 70 px 아래에 칸 높이로 맞춤 · 확대 단추는 오른쪽 아래(at).
         차이 목록을 펼치면 오른쪽 340 px 세로 칸에 두고 지도는 그만큼 좁아진다(지도 위에 얹지 않음) */}
-    <DiffPic d={d} img={img} hi={hi} name={name} tint="var(--u7-same)" style={{ display: 'block', width: open ? 'calc(100% - 360px)' : '100%', height: 'calc(100% - 70px)', marginTop: '70px' }} at={{ right: open ? '360px' : '20px', bottom: '20px', alignItems: 'flex-end' }} />
-    {pick}
-    {/* 첫 저장 · 같은 그림 알림 = 오른쪽 위 꼬리표(그림 고르기와 같은 자리 · 둘은 함께 나오지 않음) · 지도 위 상자 아님 */}
-    {(!a || !two) && <p className="g dk tl" style={{ right: '20px', top: '20px', margin: 0, padding: '9px 14px', borderRadius: '12px', fontSize: '12.5px', fontWeight: 600, maxWidth: '60%', height: 'auto' }} data-diff-note>
+    <DiffPic d={d} img={img} hi={hi} name={name} tint="var(--u7-same)" color full={full} tops={tops} style={{ display: 'block', width: open ? 'calc(100% - 360px)' : '100%', height: 'calc(100% - 70px)', marginTop: '70px' }} at={{ right: open ? '360px' : '20px', bottom: '20px', alignItems: 'flex-end' }} />
+    {/* 그림 고르기(겹쳐 보기 · 앞 · 뒤)는 머리줄 오른쪽 2D · 3D 자리(history.tsx) · 그림 위 상자 없음(팀장 12/03 22:30 260.png) */}
+    {/* 첫 저장 · 같은 그림 알림 = 지도 칸 위 가운데 한 줄(22:30 「안내 글은 위 가운데 · 아래 가운데」) */}
+    {(!a || !two) && <p className="g dk tl" style={{ left: '50%', transform: 'translateX(-50%)', top: '20px', margin: 0, padding: '9px 14px', borderRadius: '12px', fontSize: '12.5px', fontWeight: 600, maxWidth: '50%', height: 'auto' }} data-diff-note>
       {!a ? '첫 저장이라 빈 지도와 비교합니다. 모든 요소가 추가로 보입니다.' : '지도 그림은 같습니다.'}</p>}
     {/* 시안 밖 · 새로 그림: 차이 수 · 차이 목록(누르면 그 요소 강조) = 기능 있음 → 펼쳤을 때만 오른쪽 세로 칸(단추는 「바뀐 것」 줄 · 처음엔 접힘) */}
     {open && d.changes.length > 0 && <div className="g dk tl" style={{ right: '20px', top: '70px', bottom: '20px', width: '320px', overflow: 'auto', padding: '12px 14px', borderRadius: '12px', display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12.5px' }} aria-label="차이" data-diff-side data-off-proto>

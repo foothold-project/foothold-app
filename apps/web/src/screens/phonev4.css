@@ -499,3 +499,16 @@
 .p5-recv{display:inline-flex;align-items:center;gap:7px;color:var(--mu);font-weight:700}
 .p5-recv .p4-spin{width:13px;height:13px}
 .p4 .p5-none-b{padding:0 20px!important}
+/* 감사 23:14 59 줄 · 22:30 공통 「스크롤바 금지」: 폰 가로 설정은 바 없이 넘김(왼쪽 목록 · 오른쪽 본문 둘 다).
+   가로 390 높이에서 비밀번호 바꾸기 단추까지 한 화면에 들어오게 본문 여백 · 칸 높이를 줄인다 */
+.p4-set .st-side,.p4-set .st-body{scrollbar-width:none;-ms-overflow-style:none}
+.p4-set .st-side::-webkit-scrollbar,.p4-set .st-body::-webkit-scrollbar{display:none;width:0;height:0}
+@media (max-height:430px){
+  .p4-set .st-body{padding:12px 20px 14px;gap:10px}
+  .p4-set .st-side button{height:34px;min-height:34px!important}
+  .p4-set .lv-card h2{margin:0 0 6px;font-size:15px}
+  .p4-set .lv-card+.lv-card{padding-top:10px!important}
+  .p4-set .fh-form{gap:8px}
+  .p4-set .inp{height:38px}
+  .p4-set .btn.pri{min-height:38px}
+}

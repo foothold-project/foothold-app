@@ -2,9 +2,9 @@
   "wake": {
     "ko": "헤이 풋홀드",
     "en": "Hey Foothold",
-    "replyKo": "네, 알겠습니다.",
-    "replyEn": "Yes, Sir",
-    "seconds": 5
+    "replyKo": "네, 말씀하세요.",
+    "replyEn": "Yes, go ahead",
+    "seconds": 6
   },
   "commands": [
     {
@@ -240,8 +240,8 @@
     },
     {
       "event": "부르는 말 들음",
-      "ko": "네, 알겠습니다.",
-      "en": "Yes, Sir",
+      "ko": "네, 말씀하세요.",
+      "en": "Yes, go ahead",
       "eventEn": "Wake phrase heard"
     },
     {
@@ -249,6 +249,12 @@
       "ko": "네, 알겠습니다.",
       "en": "Yes, Sir",
       "eventEn": "Action command received"
+    },
+    {
+      "event": "명령을 마침 · 정지",
+      "ko": "앞으로 이동하였습니다 · 정지하였습니다",
+      "en": "Moved forward · Stopped",
+      "eventEn": "Command done · stopped"
     },
     {
       "event": "못 알아들음",
@@ -263,10 +269,76 @@
       "eventEn": "Control unavailable"
     },
     {
+      "event": "조종 중인 화면 없음",
+      "ko": "조종 중인 화면이 없습니다. 앱에서 조종을 시작해 주세요",
+      "en": "No screen has control. Start control in the app",
+      "eventEn": "No screen in control"
+    },
+    {
+      "event": "상태 알려줘",
+      "ko": "조종할 수 있습니다 · 임무 수행 중입니다",
+      "en": "Ready for control · On a mission",
+      "eventEn": "Status asked"
+    },
+    {
+      "event": "걸음 모드 바뀜 (클래식 · 스포츠 · 스타트 · AME-2)",
+      "ko": "스포츠 모드, 준비 완료했습니다 · 모드 전환을 실패했습니다. 현재 모드를 유지합니다",
+      "en": "Sport mode is ready · Mode change failed. Keeping the current mode",
+      "eventEn": "Walking mode changed (Classic · Sport · START · AME-2)"
+    },
+    {
+      "event": "앉기 · 엎드리기",
+      "ko": "앉아서 대기하겠습니다 · 엎드려 잠시 대기하겠습니다",
+      "en": "Sitting and waiting · Lying down for a moment",
+      "eventEn": "Sit · lie down"
+    },
+    {
+      "event": "기지개 · 악수",
+      "ko": "(하품) 잠시 몸을 풀고 다시 준비하겠습니다 · 만나서 반갑습니다",
+      "en": "(Yawn) Stretching before getting ready · Nice to meet you",
+      "eventEn": "Stretch · shake hands"
+    },
+    {
+      "event": "하트 · 인사",
+      "ko": "사랑합니다. 제 하트를 받아주세요 · 놀라지 마세요. 반가움의 표현이에요",
+      "en": "Here is my heart · Don't be surprised, I'm saying hello",
+      "eventEn": "Heart · greet"
+    },
+    {
+      "event": "동작을 못 함",
+      "ko": "지금은 동작을 할 수 없습니다. 현재 움직이는 중입니다",
+      "en": "I can't do that now. I'm moving",
+      "eventEn": "Action not possible"
+    },
+    {
+      "event": "조종 · 리모컨 · 정지 잠금",
+      "ko": "조종을 시작하겠습니다 · 리모컨을 사용하여 조종 중입니다 · 정지 잠금을 해제했습니다",
+      "en": "Control started · Driven by the remote · Stop lock released",
+      "eventEn": "Control · remote · stop lock"
+    },
+    {
       "event": "임무 시작 · 끝",
-      "ko": "임무를 시작합니다 · 임무를 마쳤습니다",
-      "en": "Starting the mission · Mission complete",
+      "ko": "임무를 시작하겠습니다 · 임무를 완료했습니다 · 임무를 중단했습니다",
+      "en": "Starting the mission · Mission complete · Mission stopped",
       "eventEn": "Mission start · end"
+    },
+    {
+      "event": "임무 진행",
+      "ko": "임무를 재개하겠습니다 · 다음 임무를 시작하겠습니다 · 충전 위치로 복귀하겠습니다",
+      "en": "Resuming the mission · Starting the next task · Returning to the charger",
+      "eventEn": "Mission progress"
+    },
+    {
+      "event": "지도 스캔",
+      "ko": "지도 스캔을 시작하세요 · 지도 스캔을 완료했습니다",
+      "en": "Start the map scan · Map scan complete",
+      "eventEn": "Map scan"
+    },
+    {
+      "event": "등록 · 서버 · 배터리",
+      "ko": "로봇이 풋홀드에 등록되었습니다 · 서버에 연결되었습니다 · 배터리가 부족합니다. 충전이 필요합니다",
+      "en": "Robot registered · Connected to the server · Battery low, needs charging",
+      "eventEn": "Registration · server · battery"
     }
   ]
 }

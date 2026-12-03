@@ -168,18 +168,19 @@ describe('기록 탭 — 서버 목록 그대로', () => {
     expect(evs().map((r) => r.children[0].textContent)).toEqual(['주의', '주의']);
     expect(card('사건').textContent).not.toContain('정상');
   });
-  it('쪽 넘김 = 서버 offset 으로 그 쪽만 · 쪽수 = total ÷ 한 쪽 · 마지막 쪽이면 › 꺼짐(「더 보기」 단추 없음 · 조정 12/03 19:15)', async () => {
+  it('쪽 넘김 = 서버 offset 으로 그 쪽만 · 한 쪽 = 줄 칸에 드는 줄(받기는 서버 한도 100 건 · 묶기 뒤 앞 줄만) · 다음 쪽은 쓴 사건 뒤부터 · 마지막 쪽이면 › 꺼짐 (팀장 22:30 그림 242)', async () => {
     const all = (n: number) => Array.from({ length: n }, (_, i) => ev(String(100 - i)));
     let per = 0;
-    serve(signedIn(KIM, { 'GET /events': (q) => { per = Number(q.get('limit')); const off = Number(q.get('offset') ?? 0), xs = all(per + 1);
-      return { status: 200, body: { items: xs.slice(off, off + per), next_cursor: off + per < xs.length ? 'c' : null, total: xs.length } }; } }));
+    serve(signedIn(KIM, { 'GET /events': (q) => { const lim = Number(q.get('limit')); per = Number($('[data-rows]')?.getAttribute('data-rows-fit') ?? 6); const off = Number(q.get('offset') ?? 0), xs = all(per * 2);
+      return { status: 200, body: { items: xs.slice(off, off + lim), next_cursor: off + lim < xs.length ? 'c' : null, total: xs.length } }; } }));
     await open('#/history');
+    expect(per).toBeGreaterThan(1);
     expect(rows()).toHaveLength(per);
     expect(btn('더 보기')).toBeUndefined();
     expect($('[data-page]')!.textContent).toBe('1 / 2');
     await click(btn('›'));
     expect(lastQuery()).toEqual({ offset: String(per) });
-    expect(rows().map((r) => r!.match(/사건 (\d+)/)![1])).toEqual([String(100 - per)]);
+    expect(rows().map((r) => r!.match(/사건 (\d+)/)![1])[0]).toEqual(String(100 - per));
     expect($('[data-page]')!.textContent).toBe('2 / 2');
     expect(btn('›')!.disabled).toBe(true);
   });
@@ -372,9 +373,9 @@ describe('기록 탭 — 오류', () => {
   });
   it('다음 쪽 실패 → 오류 한 줄 · 쪽 번호 그대로, 다시 시도하면 같은 offset', async () => {
     let down = false, per = 0;
-    serve(signedIn(KIM, { 'GET /events': (q) => { per = Number(q.get('limit')); const off = Number(q.get('offset') ?? 0);
+    serve(signedIn(KIM, { 'GET /events': (q) => { per = Number($('[data-rows]')?.getAttribute('data-rows-fit') ?? 6); const off = Number(q.get('offset') ?? 0);
       if (off && down) throw new TypeError('x');
-      return { status: 200, body: { items: Array.from({ length: off ? 1 : per }, (_, i) => ev(String(off + i + 1))), next_cursor: off ? null : 'c', total: per + 1 } }; } }));
+      return { status: 200, body: { items: Array.from({ length: off ? 1 : per + 1 }, (_, i) => ev(String(off + i + 1))), next_cursor: null, total: per + 1 } }; } }));
     await open('#/history');
     down = true;
     await click(btn('›'));

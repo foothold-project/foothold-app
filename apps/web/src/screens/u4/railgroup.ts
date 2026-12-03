@@ -15,7 +15,7 @@ export const RAIL_CUT = '연결 끊김';
 /** 배지 하나 → 묶음. 임무(멈춤 · 조종 중 포함) · 충전(배터리 교체 포함) · 점검, 그 밖은 모두 대기 */
 export function railGroup(b: Badge | null): RailGroup {
   switch (b?.key) {
-    case 'run': case 'paused': case 'driving': return 'run';
+    case 'run': case 'paused': case 'scan': case 'driving': return 'run';
     case 'charging': case 'swap': return 'charge';
     case 'maint': return 'maint';
     default: return 'idle';

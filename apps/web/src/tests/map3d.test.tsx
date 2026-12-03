@@ -244,10 +244,10 @@ describe('3D 모형 받기 · 실패 경로', () => {
     serve(signedIn(KIM, 'v2', { 'GET /map-versions/v2/model': { status: 200, body: {} } })); await open(false);
     const pv = box.querySelector('[aria-label="미리 보기"]')!;
     expect(pv.querySelector('[data-map3d]')).not.toBeNull(); expect(pv.querySelector('canvas')).not.toBeNull();
-    expect([pv.querySelector('.vx-tools'), pv.querySelector('[data-map3d-legend]')]).toEqual([null, null]);
+    expect([pv.querySelector('[data-home]'), pv.querySelector('[data-map3d-legend]')]).toEqual([null, null]);
     expect(pv.querySelector('[data-tag3d]')!.textContent).toBe('3D 보기 · 미리 보기');
     await click($('[data-open-map]')); await click(pick('3D'));
-    expect($('[data-map3d] .vx-tools')).not.toBeNull(); expect($('[data-map3d-legend]')).not.toBeNull();
+    expect($('[data-map3d] [data-home]')).not.toBeNull(); expect($('[data-map3d]')!.textContent).not.toContain('비스듬히'); expect($('[data-map3d-legend]')).not.toBeNull();   // 시점 단추 = 관제와 같은 「전체 보기」 칩 하나(팀장 12/03 22:30)
   });
   it('미리 보기 서버 모형이 404 면 그 판은 2D 그림', async () => {
     serve(signedIn(KIM, 'v2', { 'GET /map-versions/v2/model': err(404, 'MODEL_NOT_FOUND', '모형이 없습니다.') })); await open(false);

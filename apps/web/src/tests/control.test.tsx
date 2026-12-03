@@ -93,7 +93,10 @@ describe('관제 탭', () => {
     mount('u-kim', EIGHT); feed(EIGHT, runs(['k1', 'k2', 'k3', 'k4', 'k5', 'k6']));
     await act(async () => {});
     const u5 = $('.proto > main.u5');
-    expect([...u5.children].map((e) => e.className)).toEqual(['tb', 'wall-window', 'side']);
+    expect([...u5.children].map((e) => e.className)).toEqual(['tb', 'wall-window', 'wall-turn', 'side']);
+    // 조 넘김 = 타일 칸 아래 가운데(22:30 공통 지시 · Codex 반려 1): 머리 줄(.tb)에는 없고 .wall-turn 안에
+    expect($('.u5 .tb .page-controls')).toBeNull();
+    expect($('.u5 > .wall-turn > .page-controls [aria-label="다음 조"]')).toBeTruthy();
     expect($$('.u5 .tb .seg2 [data-v]').map((e) => e.textContent)).toEqual(['타일 보기', '지도 보기']);
     expect($('.u5 .tb [data-home]')).toBeNull();   // 「첫 화면으로」 는 머리 줄에서 뺌 · 지도 보기 안 「전체 보기」(팀장 02:21)
     expect($$('.u5 .tb .cnt').map((e) => e.dataset.sum)).toEqual(['임무 중', '충전', '점검', '연결 중', '대기', '시뮬', '경고', '주의']);

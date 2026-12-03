@@ -310,7 +310,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
 
   it('조종하는 사람 칩 = 나 · 동작 단추는 조종 중에만 보냄(그 전엔 까닭)', () => {
     mount('u-park'); serve('r7');
-    act(() => push('r7', { posture: { state: 'STANDING', mode: 1 }, battery: { soc: 64, updated_at: '2026-11-19T00:00:00Z' }, applied: [1.5, 0, 0.5] }));
+    act(() => push('r7', { posture: { state: 'STANDING', mode: 1 }, battery: { soc: 64, updated_at: '2026-11-19T00:00:00Z' }, applied: [1.5, 0, 0.5], latched: false }));   // 잠김 · 움직임이면 섬이 잠금 줄 + 「조종 시작」(팀장 12/03 22:19) · 이 시험은 풀린 조종의 키 안내
     expect($('[data-cell="battery"] [data-bat]')!.getAttribute('data-bat')).toBe('64');
     click($('[data-u4-act="StandDown"]')!); expect(w.of('action').length).toBe(0);
     click(begin());
@@ -759,6 +759,8 @@ describe('고정 속도 측정 단추', () => {
     expect($('[data-u4-meas-open]')!.getAttribute('aria-expanded')).toBe('false');   // 처음엔 닫힘
     expect($('[data-u4-meas="0.1"]')).toBeNull();
     click($('[data-u4-meas-open]')!);
+    // 팀장 12/03 22:30 261: 측정은 표 위에 뜨는 판이 아니라 점검 칸 안 보기(순서 점검 표 대신 · 겹침 없음)
+    expect($('.chk .measpop')).toBeNull(); expect($('.chk [data-u4-meas-pane]')).not.toBeNull(); expect($('.chk [data-readycheck-list]')).toBeNull();
     const n = w.of('cmd').length;
     click($(`[data-u4-meas="${vy}"]`)!);
     return () => w.of('cmd').slice(n).map((m) => m.axes as number[]);
@@ -876,10 +878,10 @@ describe('고정 속도 측정 단추', () => {
   };
   // 실기 = 세션 measure_vy · 로봇 칸 · 실기 잠금 셋을 차례로(먼저 막는 까닭 하나)
   for (const [k, sess, robotOk, why] of [
-    ['세션 칸 없음', null, true, '서버가 측정 값을 아직 받지 않습니다'],
-    ['세션 measure_vy:false (G4)', false, true, '서버가 측정 값을 아직 받지 않습니다'],
-    ['세션 참 · 로봇 칸 없음(지금 앱)', true, false, '이 로봇은 측정 값을 아직 받지 않습니다'],
-    ['세션 참 · 로봇 참 · 실기 잠금', true, true, '실기는 서버가 측정 값을 아직 받지 않습니다'],
+    ['세션 칸 없음', null, true, '이 서버에서는 측정을 쓸 수 없습니다'],
+    ['세션 measure_vy:false (G4)', false, true, '이 서버에서는 측정을 쓸 수 없습니다'],
+    ['세션 참 · 로봇 칸 없음(지금 앱)', true, false, '이 로봇은 측정을 쓸 수 없습니다'],
+    ['세션 참 · 로봇 참 · 실기 잠금', true, true, '실제 로봇은 측정을 쓸 수 없습니다 · 시뮬 로봇에서 재세요'],
   ] as const) {
     it(`실기 · ${k}: 단추 꺼짐 「${why}」 · 억지로 눌러도 0 아닌 cmd 없음`, () => {
       featuresOf({ features: (sess == null ? { voice: false } : { voice: false, measure_vy: sess }) as never });
@@ -901,7 +903,7 @@ describe('고정 속도 측정 단추', () => {
     click(begin()); unlock(); tick(200);
     toCheck();
     const b = $('[data-u4-meas="0.1"]') as HTMLButtonElement;
-    expect(b.disabled).toBe(true); expect(b.title).toBe('이 로봇은 측정 값을 아직 받지 않습니다');
+    expect(b.disabled).toBe(true); expect(b.title).toBe('이 로봇은 측정을 쓸 수 없습니다');
     const n = w.of('cmd').length;
     force(b); tick(500);
     expect(w.of('cmd').slice(n).every((m) => (m.axes as number[]).every((v) => v === 0))).toBe(true);

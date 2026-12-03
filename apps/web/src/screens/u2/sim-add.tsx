@@ -16,9 +16,12 @@ import { KindIcon } from '../u4/kindicon';
 import { mapName, placeLabel } from '../u7/map-names';
 import { renderList, useRender } from '../u7/renders';
 import { LidarMap } from '../../lidarmap';
+import { Turn } from '../pageturn';
 import type { DriveFeed } from '../../drivemedia';
 
 type Catalogue = { catalog: SimCatalog; robots: SimRobotList };
+/** 지도 카드 한 쪽 = 3 열 한 줄(칸 높이에 온전히 들어가는 수 · 1920×1080 실측 172 px 칸에 카드 한 줄 + 쪽 넘김) */
+const MAP_PER = 3;
 type Spawn = NonNullable<SimStartRequest['spawn_floor_id']>;
 /** 출발점(서버 단위 1 · 3a320b07): 기본(start 를 보내지 않음) · 띄울 층 승인 지도의 지점 · 지도에서 찍은 x · y(그 층 지도 좌표 m) */
 export type StartChoice = { kind: 'default' } | { kind: 'waypoint'; id: string } | { kind: 'xy'; x: string; y: string };
@@ -58,7 +61,10 @@ export const WORLD_BUSY = '다른 세계의 시뮬 로봇이 돌고 있어 지�
 /** 세계의 환경(계약 생성물에 env 칸이 오기 전이라 선택 칸으로 읽음 · 없으면 site) */
 export const worldEnv = (w: SimWorld): SimEnv | 'site' => { const e = (w as { env?: unknown }).env; return e === 'empty' || e === 'obstacles' ? e : 'site'; };
 /** 그 환경의 세계. 같은 환경이 둘이면 지도 탭 렌더가 있는 우리 세계 먼저(장애물 = 장애물 경기장 · 팀장 12/03 12:07) */
-export const envWorld = (env: SimEnv, worlds: SimWorld[]) => { const all = worlds.filter((w) => worldEnv(w) === env); return all.find((w) => SIM_RENDER[w.id.split('/')[0]]) ?? all[0]; };
+/** 장애물 = 우리 장애물 경기장만(팀장 12/04 00:23 「우리가 새로 만든 장애물 지도가 아님」): 옛 sim_obstacles(흰 상자 「장애물 · 바닥」)로 넘어가지 않고, 경기장이 목록에 없으면 칩이 꺼지고 까닭 한 줄 */
+export const envWorld = (env: SimEnv, worlds: SimWorld[]) => { const all = worlds.filter((w) => worldEnv(w) === env); const ours = all.find((w) => SIM_RENDER[w.id.split('/')[0]]); return env === 'obstacles' ? ours : ours ?? all[0]; };
+/** 지도 칩에 안 보일 세계: 환경 칩 세계(빈 공간 · 장애물 · 경기장) */
+const ENV_WORLDS = new Set(['sim_empty', 'sim_obstacles', 'obstacle_arena']);
 export const NAME_MAX = 128;
 /** 이름을 비우면 붙는 이름(팀장 11/30 20:50 · 12/02 14:30 A2): 서버 auto_name(조직의 다음 K-번호). 칸의 흐린 글은 지금 보이는 이름으로 짐작한 다음 번호 */
 export const nextK = (names: string[]) => `K-${String(Math.max(0, ...names.map((n) => /^K-(\d+)$/.exec(n.trim())?.[1]).filter(Boolean).map(Number)) + 1).padStart(2, '0')}`;
@@ -138,6 +144,7 @@ export function SimAdd({ close, done, cancel, names = [], tidy }: {
   const [limited, setLimited] = useState('');
   const [startPick, setStartPick] = useState(''), [xs, setXs] = useState(''), [ys, setYs] = useState('');
   const [env, setEnv] = useState<SimEnv | ''>('');
+  const [mapPage, setMapPage] = useState(0);   // 지도 카드 쪽(한 쪽 = 칸에 온전히 들어가는 한 줄 MAP_PER 장)
   const envWhy = useId(), makeWhy = useId(), mapLockedWhy = useId();
   const [board, setBoard] = useState<{ id: string; v?: MapVersion; why?: string } | null>(null);
   const [image, setImage] = useState<{ id: string; loaded: boolean } | null>(null);
@@ -177,13 +184,16 @@ export function SimAdd({ close, done, cancel, names = [], tidy }: {
   }, [read, cancel]);
 
   const worlds = data?.catalog.worlds ?? [];
-  const sites = worlds.filter((w) => worldEnv(w) === 'site');
+  // 지도 칩 = 휴지통 밖 지도 탭 세계만(팀장 12/04 00:23 「예전 지도들 휴지통에」): 지도 나무를 받은 뒤, 살아 있는 시뮬 건물이 있는 세계만
+  const live = new Set(places.flatMap(({ building }) => [building.id, building.sim_world_id ?? '']).filter(Boolean));
+  const sites = worlds.filter((w) => worldEnv(w) === 'site' && !ENV_WORLDS.has(w.id.split('/')[0])
+    && (!places.length || live.has(w.id.split('/')[0]) || live.has(w.map_id ?? '')));
   const environments = { empty: envWorld('empty', worlds), obstacles: envWorld('obstacles', worlds) };
   const site = sites.find((w) => w.id === siteId) ?? sites[0];
   // 지도 탭에 등록된 시뮬 세계(빈 공간 · 장애물은 위 칩) 가운데 서버 목록(sites)에 없는 것 = 회색 잠금 카드(기존 .addf-map:disabled)
   const served = new Set(sites.flatMap((w) => [w.id.split('/')[0], w.map_id ?? '']));
   const lockedMaps = data ? places.filter(({ site: s, building: b, floor: f }) => (s as { purpose?: string }).purpose !== 'REAL' && b.sim_world_id
-    && b.sim_world_id !== 'sim_empty' && b.sim_world_id !== 'sim_obstacles' && f.approved_version_id && !served.has(b.sim_world_id) && !served.has(b.id))
+    && !ENV_WORLDS.has(b.sim_world_id) && f.approved_version_id && !served.has(b.sim_world_id) && !served.has(b.id))
     .filter((p, i, all) => all.findIndex((q) => q.building.id === p.building.id) === i) : [];   // 세계(건물)마다 카드 하나 · 그림은 첫 층
   const world = env ? environments[env] : site;
   const spawns = world?.spawn_floor_ids ?? [];
@@ -353,16 +363,21 @@ export function SimAdd({ close, done, cancel, names = [], tidy }: {
             {env === 'empty' ? <span className="addf-map-lidar" aria-hidden="true" data-sim-empty-lidar><LidarMap feed={NO_POINTS} empty="" small /></span> : <SimMapThumb id={floor?.map_version_id} load={loadVersion} world={world.id} />}
             <span>{env === 'empty' ? ENVS[0].label : titleOf(world, floor)}</span></button></div></div>}
         {!env && (sites.length > 0 || lockedMaps.length > 0) && <div className="addf-field" data-sim-maps><span className="addf-lab">지도</span>
-          <div className="addf-maps" role="group" aria-label="지도">{sites.map((w) => {
+          {(() => { const cards = [...sites.map((w) => {
             const thumb = previewFloor(w)?.map_version_id;
             const label = titleOf(w, site?.id === w.id ? floor : undefined);
             return <button key={w.id} type="button" className="addf-map" title={label} aria-pressed={site?.id === w.id} disabled={locked} data-sim-map={w.id} onClick={() => pickSite(w.id)}>
               <SimMapThumb id={thumb} load={loadVersion} />
               <span>{label}</span></button>;
-          })}{lockedMaps.map((p) => { const label = shown(p.building.name);
+          }), ...lockedMaps.map((p) => { const label = shown(p.building.name);
             return <button key={p.building.id} type="button" className="addf-map" title={label} aria-pressed={false} disabled aria-describedby={mapLockedWhy} data-sim-map-locked={p.building.sim_world_id ?? ''}>
               <SimMapThumb id={p.floor.approved_version_id ?? undefined} load={loadVersion} />
-              <span>{label}</span></button>; })}</div>
+              <span>{label}</span></button>; })];
+            // 스크롤바 금지(22:30 공통 지시): 한 쪽에 한 줄(MAP_PER 장)만, 넘김은 목록 아래 가운데 · 앱 공통 쪽 넘김(Turn)
+            const pages = Math.max(1, Math.ceil(cards.length / MAP_PER)), at = Math.min(mapPage, pages - 1);
+            return <div className={pages > 1 ? 'addf-maps-pg turn-box' : 'addf-maps-pg'} data-sim-map-pages={pages}>
+              <div className="addf-maps" role="group" aria-label="지도">{cards.slice(at * MAP_PER, at * MAP_PER + MAP_PER)}</div>
+              {pages > 1 && <Turn at={at} pages={pages} go={setMapPage} label="지도 목록" box />}</div>; })()}
           {lockedMaps.length > 0 && <small id={mapLockedWhy} data-sim-map-locked-why>{MAP_LOCKED}</small>}</div>}
         <label className="addf-field" data-sim-name><span className="addf-lab">이름</span>
           <input className="addf-inp addf-name" name="name" maxLength={NAME_MAX} value={name} placeholder={nextK(names)} autoComplete="off" disabled={locked} onChange={(e) => { setName(e.target.value); setMessage(''); }} />

@@ -320,6 +320,7 @@ describe('W132 실시간 · 저장 · GLIM · 실패', () => {
     gait = { gait: 'classic', available: ['classic'] };
     serve(() => prog('RUNNING'));
     await open();
+    act(() => $<HTMLElement>('[data-scan-ch="rgb"]')!.click());   // 기본 = 라이다(팀장 12/03 22:30 그림 252 1)
     const cam = $('[data-scan-cam]')!;
     expect(cam.textContent).not.toContain(NO_SIGNAL.rgb); expect(cam.querySelector('[data-feed-none="rgb"]')!.getAttribute('aria-label')).toBe(NO_SIGNAL.rgb);   // W172
     expect(cam.textContent).not.toContain('라이다만');

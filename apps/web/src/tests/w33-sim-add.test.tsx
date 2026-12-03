@@ -18,7 +18,7 @@ const world = (id: string, map?: string) => ({
 const SITE = world('factory', 'mv-factory');
 const OTHER = world('other', 'mv-other');
 const EMPTY = { ...world('empty'), env: 'empty' };
-const OBSTACLES = { ...world('obstacles', 'mv-obstacles'), env: 'obstacles' };
+const OBSTACLES = { ...world('obstacle_arena/f1', 'mv-obstacles'), env: 'obstacles' };   // 장애물 = 우리 경기장(팀장 12/04 00:23)
 const flush = () => act(async () => {});
 const find = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T>(selector);
 const click = async (selector: string) => { act(() => find(selector)!.click()); await flush(); };
@@ -116,6 +116,27 @@ describe('W33 시뮬 로봇 만들기', () => {
     expect(reason?.textContent).toMatch(/장애물/);
     expect(find('[data-sim-map-why]')).toBeNull();
     expect(find<HTMLButtonElement>(make)?.disabled).toBe(false);
+  });
+
+  it('장애물 칩은 우리 경기장만 · 옛 흰 상자 세계는 쓰지 않고 휴지통에 넣은 지도 세계는 카드에서 빠진다(팀장 12/04 00:23)', async () => {
+    const old = { ...world('sim_obstacles/f1', 'mv-old'), env: 'obstacles' as const };
+    const trashed = { ...world('warehouse/f1', 'mv-wh'), map_id: 'wh-building' };
+    await open([{ ...SITE, map_id: 'building' }, trashed, old], [], ['s1'], { items: [{ id: 'site', name: '시뮬 월드', buildings: [
+      { id: 'building', name: '큰 공장', floors: [{ id: 'factory', name: '1층', approved_version_id: 'mv-factory' }] },
+    ] }] } as SiteTree);
+    expect(find<HTMLButtonElement>('[data-sim-env-chip="obstacles"]')?.disabled).toBe(true);
+    expect(document.querySelectorAll('[data-sim-map]').length).toBe(1);
+  });
+
+  it('지도 카드는 스크롤 없이 한 쪽 한 줄(3 장) · 넘김은 목록 아래 가운데 앱 공통 쪽 넘김(22:30 공통 지시 · mai 01:30 반려)', async () => {
+    await open(['w1', 'w2', 'w3', 'w4', 'w5'].map((id) => world(id, `mv-${id}`)));
+    const ids = () => [...document.querySelectorAll('[data-sim-map]')].map((card) => card.getAttribute('data-sim-map'));
+    expect(ids()).toEqual(['w1', 'w2', 'w3']);
+    const pg = find('[data-sim-map-pages]')!;
+    expect(pg.querySelector('.turn.box [data-page]')?.textContent).toBe('1 / 2');
+    await click('[aria-label="지도 목록 다음 쪽"]');
+    expect(ids()).toEqual(['w4', 'w5']);
+    expect(find('[data-sim-map-pages] .turn.box [data-page]')?.textContent).toBe('2 / 2');
   });
 
   it('등록된 이름을 카드에 표시하고 승인 지도만으로 시작 가능한 세계를 늘리지 않는다', async () => {

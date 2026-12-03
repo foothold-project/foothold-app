@@ -15,7 +15,8 @@ export type Box = [number, number, number, number];   // x y 폭 높이(그림 �
 type P = [number, number];
 
 /** 그림 값(빨강 0~1) → 토큰. ROS 3값 지도: 0 = 벽, 205 = 미확인, 254 = 빈 곳. 경계 0.4·0.9(10칸 계단) — WALL 은 벽 찾기(bounds)와 같다 */
-const TINT: [string, string][] = [['1 1 1 1 0 0 0 0 0 0', 'var(--text)'], ['0 0 0 0 1 1 1 1 1 0', 'var(--bg)'], ['0 0 0 0 0 0 0 0 0 1', 'var(--panel)']];
+/** 벽 · 빈 곳 · 미확인 색은 부르는 화면이 --fh-map-wall · --fh-map-free · --fh-map-unk 로 바꿀 수 있다(지도 탭 = 어두운 회색 벽 · 팀장 12/03 22:30 「우리 앱 톤」). 없으면 그대로 */
+const TINT: [string, string][] = [['1 1 1 1 0 0 0 0 0 0', 'var(--fh-map-wall, var(--text))'], ['0 0 0 0 1 1 1 1 1 0', 'var(--fh-map-free, var(--bg))'], ['0 0 0 0 0 0 0 0 0 1', 'var(--fh-map-unk, var(--panel))']];
 const WALL = 102;   // 255 × 0.4
 
 /** 판 그림(<image>, 쿠키로 따로 받음)을 앱 색으로. 나머지 속성(onLoad·onError·transform·style…)은 <image> 그대로.

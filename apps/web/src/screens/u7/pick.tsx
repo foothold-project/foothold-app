@@ -96,12 +96,11 @@ const press = (go: () => void) => ({ onClick: go, onKeyDown: (e: { key: string; 
   if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); go(); }
 } });
 /** 층 줄 썸네일: 컬러 렌더 위 그림이 있으면 그것(renders.ts), 없으면 판 썸네일 */
-// 층 줄 썸네일 = 오른쪽 큰 칸과 같은 각도의 질감 컬러 퍼스펙(팀장 M1 「썸네일도 컬러 3D 탑뷰」 · 12/03 20:15). 정수직 탑(top.mini)은 작게 보면 붉은 선 평면도처럼 보여 뺌.
-// 퍼스펙이 없는 판은 탑 → 판 썸네일 차례
+// 층 줄 썸네일 = 위에서 내려다본 컬러 탑(top.mini · 팀장 12/03 22:30 owner-2230/257 · 258 「모든 현장 · 층 컬러 탑뷰」). 탑이 없을 때만 퍼스펙 → 판 썸네일.
 export function RenderThumb({ id, v }: { id: string; v?: MapVersion }) {
-  const persp = useRender(id, 'persp'), top = useRender(id, 'top');
-  return persp === null || top === null ? null : persp ? <img className="u7-render" src={persp} alt="" data-render="persp" />
-    : top ? <img className="u7-render" src={top} alt="" data-render="top" /> : <Thumb id={id} v={v} />;
+  const persp = useRender(id, 'persp', v?.copied_from_id), top = useRender(id, 'top', v?.copied_from_id);   // 되돌린 판 = 되돌린 대상 판 렌더
+  return persp === null || top === null ? null : top ? <img className="u7-render" src={top} alt="" data-render="top" />
+    : persp ? <img className="u7-render" src={persp} alt="" data-render="persp" /> : <Thumb id={id} v={v} />;
 }
 /** 판 없는 층 썸네일 = 같은 그림 작게(.empty .art 밝은 판 색 규칙을 그대로 받음) */
 const ThArt = () => <div className="th empty" data-th-art><EmptyArt className="art" /></div>;
@@ -319,11 +318,16 @@ function GetMap({ got, cancel }: { got?: { where: string; v: MapVersion }; cance
 function TrashPane({ t, cancel, onRestore }: { t: ReturnType<typeof useTree>; cancel?: AbortSignal; onRestore: () => void }) {
   const lang = useLang();
   const [l, setL] = useState<TrashItem[] | null>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(''), [n, setN] = useState(0);
+  /** 시험 지형 짝 층(floor id → 지형 이름): 휴지통 줄에 「합성 지형 · 1층」 대신 「시험 지형 · 이름」(팀장 12/03 22:30 그림 250 · 무엇을 지웠는지 보이게). 못 받으면 층 이름 그대로 */
+  const [terr, setTerr] = useState<Record<string, string>>({});
   useEffect(() => {
     const s = new AbortController();
     api.trash(s.signal).then((x) => {
       if (!s.signal.aborted) { setL(x.items.filter((i) => i.kind !== 'scenario')); setErr(''); }
     }, (e: ApiFail) => { if (!s.signal.aborted && e.code !== 'CANCELED') setErr(e.message); });
+    api.terrains(s.signal).then((rows) => {
+      if (!s.signal.aborted) setTerr(Object.fromEntries(rows.filter((r) => r.floor_id).map((r) => [r.floor_id as string, r.spec.name])));
+    }, () => {});
     return () => s.abort();
   }, [n, t.tree]);
   const back = (i: TrashItem) => {
@@ -342,11 +346,11 @@ function TrashPane({ t, cancel, onRestore }: { t: ReturnType<typeof useTree>; ca
     {/* 빈 휴지통 = 「없음」 글 대신 개수(머리 「0 개」) · 지운 것이 어디로 오는지 한 줄(R39 · 팀장 빈 칸 규칙) */}
     {l?.length === 0 && <p className="mu2" style={{ fontSize: '13px', marginTop: '12px' }} data-trash-empty>지운 현장 · 층은 여기서 복원합니다.</p>}
     {l?.map((i) => {
-      const parent = i.parent_name;
+      const parent = i.parent_name, tn = i.kind === 'floor' ? terr[i.id] : undefined;
       const showParent = parent && i.name !== parent && !i.name.startsWith(`${parent} · `);
       const name = mapName(i.name, lang);
       return <div key={`${i.kind}-${i.id}`} className="row" style={{ height: '44px', gap: '10px', borderBottom: '1px solid var(--line)', fontSize: '13.5px', fontWeight: 600 }} data-trash-row={i.id}>
-        {showParent ? `${mapName(parent, lang)} · ${name}` : name}<span className="mu2" style={{ fontSize: '12px' }}>{md(i.archived_at)} {i.deleted_by ? `${i.deleted_by.display_name} 지움` : '지움'}</span>
+        {tn ? <>{tn}<span className="tag" data-trash-terrain>시험 지형</span></> : showParent ? `${mapName(parent, lang)} · ${name}` : name}<span className="mu2" style={{ fontSize: '12px' }}>{md(i.archived_at)} {i.deleted_by ? `${i.deleted_by.display_name} 지움` : '지움'}</span>
         <button type="button" disabled={!!busy} style={{ marginLeft: 'auto', color: 'var(--pr3)', fontWeight: 700, fontSize: '13px' }} data-trash-restore
           onClick={() => back(i)}>{busy === i.id ? '복원 중' : '복원'}</button></div>;
     })}
@@ -386,7 +390,9 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
   // 머리 「지도 N 개」(시안 u7_1 「지도 8 개」 = 왼쪽 줄 오른쪽 수의 합) = 지도 탭에 보이는 현장들의 판(승인 판)이 있는 층 수
   const maps = rail.reduce((a, g) => a + g.rows.reduce((b, x) => b + x.n, 0), 0);
   const [no3, setNo3] = useState(''), [why, setWhy] = useState('');
-  const persp = useRender(v?.id, 'persp');   // 컬러 렌더 그림(renders.ts) · 없으면 지금 3D 자산
+  // 큰 칸 = 고르기 칸 꼴 렌더(pick · 1층 비스듬 카메라 그대로 판 전체 · 판 윗선이 칸 위 · 공동구는 걷는 길 로봇 눈높이, 팀장 12/03 22:30) · 없으면 퍼스펙 · 없으면 지금 3D 자산
+  // 되돌린 판(copied_from_id)은 되돌린 대상 판 렌더를 이어 씀(map-version 35cf588fe)
+  const pick = useRender(v?.id, 'pick', v?.copied_from_id), pers = useRender(v?.id, 'persp', v?.copied_from_id), persp = pick === null || pers === null ? null : pick ?? pers;
   const none = !!t.tree && !blds.length;
   // D13: 머리 「새 지도 만들기」 없음 · 지도 없는 층을 고르면 오른쪽 「지도 스캔」(그 층의 u7_6) · 층이 없으면 현장 목록 위 「추가」 로 먼저 등록
   // 「추가」 는 영어 사전에서 기록 비교 뜻(Added)이라 이 단추만 Add
@@ -535,7 +541,8 @@ function Manage({ t, lang, vers, ed, cancel, onRestore, sel, pick }: { t: Return
   const inline = (k: PK) => edit && <form className="row u7-inline" onSubmit={save} noValidate aria-label="이름 바꾸기" data-inline-edit={edit.id}
     onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setEdit(null); setWhy(null); } }}>
     <input className="inp" aria-label="이름" maxLength={128} value={edit.name} autoFocus disabled={busy} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
-    {k === 'floors' && <input className="inp u7-inline-level" aria-label="층 번호" inputMode="numeric" maxLength={6} value={edit.level} disabled={busy} onChange={(e) => setEdit({ ...edit, level: e.target.value })} />}
+    {/* 숫자만 두지 않고 단위(팀장 12/03 22:30 그림 250 「1 → 1 층」) */}
+    {k === 'floors' && <label className="u7-inline-level" data-inline-level><input className="inp" aria-label="층 번호" inputMode="numeric" maxLength={6} value={edit.level} disabled={busy} onChange={(e) => setEdit({ ...edit, level: e.target.value })} /><span>{lang === 'en' ? 'F' : '층'}</span></label>}
     <button type="submit" className="btnp" disabled={busy} data-inline-save>{busy ? '저장 중' : '저장'}</button>
     <button type="button" className="btns" disabled={busy} onClick={() => { setEdit(null); setWhy(null); }}>취소</button></form>;
   /** 그 줄의 휴지통 확인 · 안쪽까지 함께 지움을 알림 */

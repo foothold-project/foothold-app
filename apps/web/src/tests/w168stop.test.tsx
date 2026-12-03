@@ -99,24 +99,15 @@ async function openScan() {
 }
 
 describe('W168 (1) 서버 끊김 동안 정지 단추 = 회색 아님 · 누르면 정지 시도', () => {
-  it('PC 스캔 「정지」 · 머리 「모두 정지」: data-dim 없음 · 투명도 · grayscale 규칙 없음 · 누름 길 그대로', async () => {
+  it('머리 「모두 정지」: data-dim 없음 · 투명도 · grayscale 규칙 없음 · 스캔 화면 큰 「정지」 는 없음(팀장 12/03 22:30 그림 252 1)', async () => {
     await openScan();
-    const s = $('[data-scan-stop]')!, b = $<HTMLButtonElement>('.proto .bar button.allstop')!;
-    expect(s).toBeTruthy(); expect(b).toBeTruthy();
-    for (const [el, css] of [[s, u7Css], [b, framePvCss]] as const) {
-      expect(el.hasAttribute('data-dim')).toBe(false);
-      expect(applied(el, css, 'opacity')).toEqual([]);
-      expect(applied(el, css, 'filter')).toEqual([]);
-    }
-    // 같은 셀렉터에 data-dim 이 붙어도 회색 규칙이 남아 있지 않음(규칙 자체를 지움)
-    s.setAttribute('data-dim', ''); b.setAttribute('data-dim', '');
-    expect(applied(s, u7Css, 'filter')).toEqual([]);
+    const b = $<HTMLButtonElement>('.proto .bar button.allstop')!;
+    expect($('[data-scan-stop]')).toBeNull(); expect(b).toBeTruthy();
+    expect(b.hasAttribute('data-dim')).toBe(false);
+    expect(applied(b, framePvCss, 'opacity')).toEqual([]);
     expect(applied(b, framePvCss, 'filter')).toEqual([]);
-    s.removeAttribute('data-dim'); b.removeAttribute('data-dim');
-    const stop = vi.spyOn((await import('../rt')).rt, 'stop');
-    const pe = Object.assign(new MouseEvent('pointerdown', { bubbles: true, button: 0 }), { pointerId: 7 });
-    act(() => { s.dispatchEvent(pe); }); await flush();
-    expect(stop).toHaveBeenCalled();
+    b.setAttribute('data-dim', '');
+    expect(applied(b, framePvCss, 'filter')).toEqual([]);
   }, 15000);
 });
 

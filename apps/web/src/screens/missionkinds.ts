@@ -7,18 +7,26 @@ export const KINDS = [
   { k: 'GAUGE_READ', label: '게이지 사진' },
   { k: 'PHOTO', label: '사진' },
   { k: 'OPERATOR_CONFIRM', label: '운영자 확인' },
+  // 가스 측정(팀장 12/02 14:52 「'상위' 로 체크 · 데이터는 가상으로 실제처럼」 · 서버 GAS_MEASURE 6a3c4fd43): 센서 없이 실행기가 장소별 가상 값
+  { k: 'GAS_MEASURE', label: '가스 측정' },
 ] as const;
 
-const KNOWN_KINDS = [...KINDS, { k: 'SENSOR_LOG', label: '기록' }] as const;
+/** 상위 장비 할 일(장비 등급 UPPER · 12/02 14:52): 이름 옆 「상위」 표지 */
+export const UPPER_KINDS: readonly Kind[] = ['GAS_MEASURE'];
+export const UPPER_TAG = '상위';
+export const isUpper = (k: Kind) => UPPER_KINDS.includes(k);
+
+// 걷기 모드 바꾸기(GAIT_SWITCH)는 할 일 앞 준비 단계라 고르는 종류에는 없음 · 그 단계가 든 임무도 고를 수 있게 앎
+const KNOWN_KINDS = [...KINDS, { k: 'SENSOR_LOG', label: '기록' }, { k: 'GAIT_SWITCH', label: '걷기 모드 바꾸기' }] as const;
 export type Kind = (typeof KNOWN_KINDS)[number]['k'] | 'UNKNOWN';
 export const UNKNOWN_KIND = '알 수 없는 일';
 
 export const kindForAction = (action: string): Kind => KNOWN_KINDS.find((x) => x.k === action)?.k ?? 'UNKNOWN';
 
-/** 임무 첫 단계의 종류. 단계가 없는 임무는 이동으로 본다. */
+/** 임무 첫 단계의 종류. 단계가 없는 임무는 이동으로 본다. 앞의 걷기 모드 바꾸기는 준비라 건너뛰고 첫 일로(바꾸기만 있으면 그것) */
 export const missionKind = (m?: Mission | null): Kind => {
   if (!m) return 'UNKNOWN';
-  const action = m.steps[0]?.action;
+  const action = (m.steps.find((s) => String(s.action) !== 'GAIT_SWITCH') ?? m.steps[0])?.action;
   return action ? kindForAction(action) : 'MOVE';
 };
 
@@ -46,6 +54,7 @@ export function jobTitle(m?: Mission | null): string {
   if (k === 'MOVE') return '지나가기';
   const q = m.steps[0]?.params ?? {}, d = String(q.device ?? q.camera ?? q.sensor ?? '');
   const bare = plainName(m.name).replace(/(^|\s)[A-Za-z]*[a-z][A-Za-z]*(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+  if (k === 'GAS_MEASURE' && (!bare || bare === '가스')) return kindLabel(k);   // 「v3 가스 normal · c1bea8」 → 「가스」 한 낱말 대신 종류 이름
   if (/[가-힣]/.test(bare) && bare !== '경유' && !bare.endsWith(' 경유')) return bare;
   if (k === 'SENSOR_LOG' && DEV[d]) return `${DEV[d]} 기록`;
   return k !== 'UNKNOWN' ? kindLabel(k) : '할 일';

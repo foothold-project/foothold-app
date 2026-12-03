@@ -5,7 +5,8 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import * as THREE from 'three';
 import type { Go2RobotInfo } from '../../contracts/ts';
 import type { Live } from './rt';
-import { stageRect, sx, sy } from './stage';
+import { stageRect } from './stage';
+import { dragOrbit } from './orbit3';
 
 /** Go2 관절 이름 순서(mobile/sim/go2-replay.js GO2_JOINTS 와 같음) · 서 있는 기본 자세(보고 없을 때 그림) */
 export const JOINTS = ['FR', 'FL', 'RR', 'RL'].flatMap((leg) => ['hip', 'thigh', 'calf'].map((part) => `${leg}_${part}_joint`));
@@ -25,7 +26,7 @@ export type View = { az: number; el: number; zoom: number };
 export const HOME: View = { az: Math.atan2(VIEW.x, VIEW.z), el: Math.asin(VIEW.y), zoom: 1 };
 /** 로봇 머리(+x)가 화면 왼쪽 아래를 보는 시점(승인 화면 u8_2_fall 관절 재현 · 팀장 12/03): 카메라를 로봇 오른쪽 앞(x+, z−)에 둠 */
 export const FACE_LOWER_LEFT: View = { az: Math.atan2(0.7, -0.7), el: HOME.el, zoom: 1 };
-const EL = [0.05, 1.45] as const, ZOOM = [0.5, 2.5] as const, DRAG = 0.01;   // DRAG = 끈 px 당 rad
+const EL = [0.05, 1.45] as const, ZOOM = [0.5, 2.5] as const;   // 끄는 빠르기는 orbit3 ORBIT_DRAG 한 곳
 const clamp = (x: number, [a, b]: readonly [number, number]) => Math.min(Math.max(x, a), b);
 /** «처음 보기» 단추 자리(그림 칸 왼쪽 위 px) — 관절 값 글자가 이 자리를 피한다 */
 const RESET = { x: 6, y: 6, w: 80, h: 26 };
@@ -146,7 +147,7 @@ function makeRig(css: CSSStyleDeclaration | null) {
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(35, 1, 0.05, 20);
   scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 2.2)); const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(1, 2, 1); scene.add(sun);
   const world = new THREE.Group(); world.rotation.x = -Math.PI / 2; scene.add(world);   // 로봇 좌표(z 위) → three(y 위)
-  const floor = -0.33, grid = new THREE.GridHelper(1.6, 8, tok('--line2', '#556'), tok('--line', '#334')); grid.rotation.x = Math.PI / 2; grid.position.z = floor; world.add(grid);
+  const floor = FIGURE_FLOOR, grid = new THREE.GridHelper(1.6, 8, tok('--line2', '#556'), tok('--line', '#334')); grid.rotation.x = Math.PI / 2; grid.position.z = floor; world.add(grid);
   const body = new THREE.Group(), trunk = new THREE.Group(); world.add(body); body.add(trunk);
   const legs: Leg[] = ['FR', 'FL', 'RR', 'RL'].map((n) => {
     const sx = n[0] === 'F' ? 1 : -1, sy = n[1] === 'L' ? 1 : -1;
@@ -209,6 +210,16 @@ function dress(r: Rig, m: Map<string, Part> | null) {
 export function tiltOf([qw, qx, qy, qz]: readonly number[]): THREE.Quaternion {
   return new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -yawOf([qw, qx, qy, qz])).multiply(new THREE.Quaternion(qx, qy, qz, qw));
 }
+/** 바닥 격자 높이(로봇 좌표 z · m). 몸은 이 위에 놓인다 */
+export const FIGURE_FLOOR = -0.33;
+/** 몸(world 아래 · 로봇 좌표 z 위)을 올리거나 내려 가장 낮은 점이 바닥(FIGURE_FLOOR)에 닿게. world 는 x 축 -90° 라 world 의 세계 y = 로봇 z */
+export function groundBody(body: THREE.Object3D) {
+  body.position.z = 0; body.updateWorldMatrix(true, true);
+  const box = new THREE.Box3().setFromObject(body, true);
+  if (box.isEmpty()) return;
+  const floorY = new THREE.Vector3(0, 0, FIGURE_FLOOR).applyMatrix4(body.parent?.matrixWorld ?? new THREE.Matrix4()).y;
+  body.position.z = floorY - box.min.y; body.updateWorldMatrix(false, true);
+}
 function lean(legs: Leg[], body: THREE.Object3D, pose: Pose) {
   const q = pose?.q ?? STAND;
   legs.forEach((l, i) => { l.hip.rotation.x = q[i * 3]; l.thigh.rotation.y = q[i * 3 + 1]; l.calf.rotation.y = q[i * 3 + 2]; });
@@ -255,6 +266,7 @@ export const jointName = (n: string) => `${LEG[n.slice(0, 2)]} ${PART[n.split('_
 /** 자세를 놓고, 관절·화살표 끝을 화면 px 로. 관절 화살표 = 각속도 부호 × (돌림축이 카메라 쪽이면 +) — 오른손 법칙대로 + 는 보는 사람에게 반시계(↺) */
 function place(r: Rig, pose: Pose, mo: Motion, w: number, h: number, view: View = HOME) {
   lean(r.legs, r.body, pose);   // 몸은 기울기(앞뒤·옆)만 — 방향(yaw)은 빼서 늘 같은 쪽에서 본다(회전은 굽은 화살표로)
+  groundBody(r.body);   // 관절 · 기울기로 정한 몸의 가장 낮은 점(발 · 몸통)을 바닥 격자에(팀장 12/03 21:19 237 「왜 로봇 떠 있지?」 · 엎드림 · 넘어짐도 바닥에 닿게)
   const v = mo.v && Math.hypot(...mo.v) >= MOVE_MIN ? mo.v : null, wz = mo.wz != null && Math.abs(mo.wz) >= TURN_MIN ? mo.wz : null;
   r.move.visible = !!v; if (v) r.move.rotation.z = Math.atan2(v[1], v[0]);
   r.turn.visible = wz != null; r.turn.scale.y = wz != null && wz < 0 ? -1 : 1;
@@ -296,13 +308,13 @@ export function Go2Figure({ pose, motion = NONE, showJoints = true, showTemps = 
   const box = useRef<HTMLDivElement>(null), gl = useRef<THREE.WebGLRenderer | null>(null);
   const [rig] = useState(() => { const r = makeRig(typeof document === 'undefined' ? null : getComputedStyle(document.documentElement)); dress(r, null); return r; });
   const [tip, setTip] = useState(-1), [fail, setFail] = useState(false), [size, setSize] = useState({ w: 300, h: 260 }), [kind, setKind] = useState(rig.kind);
-  const [view, setView] = useState(home), drag = useRef<{ x: number; y: number } | null>(null), moved = view !== home;
+  const [view, setView] = useState(home), moved = view !== home;
   // 탭 숨김·칸이 화면 밖이면 그리지 않는다(RV-437 2). 장면은 매 갱신 place 로 최신이라 다시 보일 때 한 번 그리면 최신
   const out = useRef(false), draw = () => { if (!out.current && !document.hidden) gl.current?.render(rig.scene, rig.cam); };
-  useEffect(() => {   // 휠 = 확대/축소 — React 휠은 passive 라 페이지 스크롤을 못 막아 직접 단다
-    const el = box.current!, wheel = (e: WheelEvent) => { e.preventDefault(); setView((v) => ({ ...v, zoom: clamp(v.zoom * Math.exp(e.deltaY * 0.001), ZOOM) })); };
-    el.addEventListener('wheel', wheel, { passive: false });
-    return () => el.removeEventListener('wheel', wheel);
+  const viewR = useRef(view); viewR.current = view;
+  useEffect(() => {   // 끌기 = 돌려 보기 · 휠 · 두 손가락 = 확대: 앱 3D 조작 한 곳(orbit3 dragOrbit · 로봇 탭 · 라이다 3D 와 같은 손 · 팀장 12/03 21:19)
+    const hand = dragOrbit(box.current!, () => viewR.current, (u) => setView((v) => ({ az: u.az ?? v.az, el: clamp(u.el ?? v.el, EL), zoom: clamp(u.zoom ?? v.zoom, ZOOM) })));
+    return () => hand.dispose();
   }, []);
   useEffect(() => {
     const el = box.current!;
@@ -356,19 +368,12 @@ export function Go2Figure({ pose, motion = NONE, showJoints = true, showTemps = 
     setCover({ x: a.left - o.left, y: a.top - o.top, w: a.width, h: a.height });
   }, [tip, at]);
   const under = (b: Box) => !!cover && b.x < cover.x + cover.w && cover.x < b.x + b.w && b.y < cover.y + cover.h && cover.y < b.y + b.h;
-  const end = () => { drag.current = null; };
   const k = at.sketch, line = (p: readonly (readonly [number, number])[]) => p.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
   return <div className="pd-go2" data-go2-model={kind}>
     {/* 끌기 = 돌려 보기 · 휠 = 확대 · 두 번 누름 = 처음 보기. 눌러도 초점을 옮기지 않는다(mousedown 기본 막음 — 조종 키 입력 그대로, serverdrive 11-11 과 같은 이유). 그림만 — 명령 0 */}
     <div ref={box} className="pd-go2-view" role="img" aria-label={poseLabel ?? (pose ? 'Go2 · 로봇이 보낸 관절·자세 (끌어서 돌려 보기)' : 'Go2 · 기본 자세(로봇 보고 없음)')}
       data-go2-orbit={moved ? 'moved' : 'home'} style={{ touchAction: 'none', cursor: 'grab' }}
-      onMouseDown={(e) => e.preventDefault()} onDoubleClick={() => setView(home)}
-      onPointerDown={(e) => { if (e.button) return; drag.current = { x: sx(e), y: sy(e) }; e.currentTarget.setPointerCapture?.(e.pointerId); }}
-      onPointerMove={(e) => {
-        const d = drag.current; if (!d) return;
-        const dx = sx(e) - d.x, dy = sy(e) - d.y; d.x = sx(e); d.y = sy(e);
-        if (dx || dy) setView((v) => ({ ...v, az: v.az - dx * DRAG, el: clamp(v.el + dy * DRAG, EL) }));
-      }} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}>
+      onMouseDown={(e) => e.preventDefault()} onDoubleClick={() => setView(home)}>
       {fail && <svg className="pd-go2-sketch" data-go2-sketch viewBox={`0 0 ${size.w} ${size.h}`} aria-hidden="true">
         {[[0, 1, 2, 3, 0], [4, 5, 6, 7, 4], [0, 4], [1, 5], [2, 6], [3, 7]].map((e, i) => <polyline key={i} points={line(e.map((n) => k.body[n]))} fill="none" stroke={TONE.mid} strokeWidth={2} />)}
         <polygon points={line([4, 5, 6, 7].map((n) => k.body[n]))} fill={TONE.light} fillOpacity={0.25} />

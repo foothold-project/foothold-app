@@ -214,6 +214,8 @@
 /* 지점 이름 · 진행 = 지도 위 가운데 빈 자리(팀장 12/03 20:32 사진 230 화살표 · 「전체 보기」 칩과 같은 줄). 아래 가운데는 왼쪽 아래 요약 칸을 덮었음 */
 .u6 .u6-follow{position:absolute;left:50%;top:58px;transform:translateX(-50%);z-index:3;height:42px;padding:0 16px;border-radius:14px;display:flex;align-items:center;gap:10px;font-size:13.5px;font-weight:700;white-space:nowrap;max-width:62%}
 .u6 .u6-follow>span[translate]{overflow:hidden;text-overflow:ellipsis}
+/* 따라가기 안내 상자 폭 고정(팀장 12/03 22:30 「글씨를 감싼 상자 크기가 왔다갔다」): 지점 이름 · 멈춤 글 길이와 상관없이 같은 폭 · 이름은 남는 폭에서 줄임 */
+.u6 .u6-follow{width:600px;justify-content:flex-start}.u6 .u6-follow>span[translate]{flex:1 1 auto;min-width:0}.u6 .u6-follow>.lab{flex:none;width:168px;text-align:right}
 .u6 .u6-dots{display:flex;gap:5px;align-items:center}
 .u6 .u6-dots button{width:8px;height:8px;border-radius:4px;background:rgba(255,255,255,.35);padding:0}
 .u6 .u6-dots button.on{width:22px;background:#00c389}
@@ -282,3 +284,6 @@
 .u6 [data-plan][data-full] [data-map-full] [data-home]{top:266px!important;right:24px!important}
 .u6 [data-plan][data-full] [data-map-full] [data-site-hint]{display:none}
 .u6 [data-plan][data-full] [data-mini] [data-home],.u6 [data-plan][data-full] [data-mini] [data-site-hint]{display:none}
+.u6 .u6-nobar{scrollbar-width:none}.u6 .u6-nobar::-webkit-scrollbar{display:none}
+/* 지도 보기(목록 · 노드와 같은 틀, 팀장 12/03 22:30): 2D 확대 · 축척은 오른쪽 이 임무 판 왼쪽으로 비킴 */
+.u6 [data-plan][data-full] [data-map-full]>.stage [data-map-ctl]{right:420px!important;left:auto!important}

@@ -1,5 +1,6 @@
 // 관제 탭 = 시안 u5_1 타일 · u5_2 고름 · u5_3 지도 보기 · u5_4 뒤집기 · u5_5 경보 · u5_6 운영자. 여섯 장의 body 를 JSX 로 옮기고(태그 · 클래스 · 순서 · 글 그대로)
 // 고정 글 자리만 서버 값으로 바꿨다. 서버에 없는 값은 칸을 두고 그 글만 비운다. 명령은 기존 모듈(STOP = App 의 정지 처리, 고름 = controlPick)만 부른다.
+import { SCAN_BADGE, scanBusy } from '../scanbusy';
 import { driveFeedText, useDriveFeed } from '../drivemedia';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Event, Location, MapSite, MapVersion, RobotAvailability, RobotSummary, ScreenState, SiteTree } from '../../../contracts/ts';
@@ -130,25 +131,30 @@ export type Job = { kind: 'maint' | 'swap'; text: string };
 export const NONE_VAL = '–', NO_PLACE = '위치 없음';
 export type Avail = { demo: boolean; label: string | null; charging: boolean; job: Job | null };
 const two = (v: number) => String(v).padStart(2, '0');
-/** 10 초마다 GET /robots/availability(지금 ~ 1 분 뒤) + GET /schedule(오늘). 받지 못하면 null(충전 수는 빈 칸 · 위치는 층 이름 또는 좌표) */
+/** 10 초마다 GET /robots/availability(지금 ~ 1 분 뒤) + GET /schedule(오늘). 받지 못하면 null(충전 수는 빈 칸 · 위치는 층 이름 또는 좌표).
+ *  한 화면에 여러 칸이 이 훅을 써도(로봇 탭 목록 + 고른 로봇 칸) 받기는 한 벌만 돈다 (감사 23:14 36 줄 · 같은 두 GET 을 10 초마다 겹쳐 보내 서버 DB 자리를 두 배로 잡던 것) */
+type AvailSub = (v: Map<string, Avail> | null) => void;
+const availHub: { subs: Set<AvailSub>; last: Map<string, Avail> | null; timer: ReturnType<typeof setInterval> | undefined; cancel?: AbortSignal } = { subs: new Set(), last: null, timer: undefined };
+const availPut = (v: Map<string, Avail> | null) => { availHub.last = v; availHub.subs.forEach((f) => f(v)); };
+const availLoad = () => {
+  const now = new Date(), d = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+  Promise.all([api.availability(now.toISOString(), new Date(now.getTime() + 60_000).toISOString(), availHub.cancel),
+    api.schedule(d, Intl.DateTimeFormat().resolvedOptions().timeZone, availHub.cancel).catch(() => null)]).then(([a, day]) => {
+    if (!availHub.subs.size) return;
+    const kind = new Map((day?.slots ?? []).map((s) => [s.id, s.kind]));
+    availPut(new Map(a.items.map((r: RobotAvailability) => [r.robot_id, {
+      demo: r.demo, label: r.location_label, charging: r.state === 'CHARGING',
+      job: (r.state as string) === 'MAINTENANCE' ? { kind: 'maint', text: r.busy_label || '점검 중' }
+        : r.busy_slot_id && kind.get(r.busy_slot_id) === 'BATTERY_SWAP' ? { kind: 'swap', text: r.busy_label || '배터리 교체' } : null } as Avail])));
+  }, () => { if (availHub.subs.size) availPut(null); });
+};
 export function useAvail(cancel?: AbortSignal) {
-  const [got, setGot] = useState<Map<string, Avail> | null>(null);
+  const [got, setGot] = useState<Map<string, Avail> | null>(() => availHub.last);
   useEffect(() => {
-    let live = true;
-    const load = () => {
-      const now = new Date(), d = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
-      Promise.all([api.availability(now.toISOString(), new Date(now.getTime() + 60_000).toISOString(), cancel),
-        api.schedule(d, Intl.DateTimeFormat().resolvedOptions().timeZone, cancel).catch(() => null)]).then(([a, day]) => {
-        if (!live) return;
-        const kind = new Map((day?.slots ?? []).map((s) => [s.id, s.kind]));
-        setGot(new Map(a.items.map((r: RobotAvailability) => [r.robot_id, {
-          demo: r.demo, label: r.location_label, charging: r.state === 'CHARGING',
-          job: (r.state as string) === 'MAINTENANCE' ? { kind: 'maint', text: r.busy_label || '점검 중' }
-            : r.busy_slot_id && kind.get(r.busy_slot_id) === 'BATTERY_SWAP' ? { kind: 'swap', text: r.busy_label || '배터리 교체' } : null } as Avail])));
-      }, () => { if (live) setGot(null); });
-    };
-    load(); const h = setInterval(load, 10_000);
-    return () => { live = false; clearInterval(h); };
+    availHub.subs.add(setGot);
+    if (availHub.subs.size === 1) { availHub.cancel = cancel; availLoad(); availHub.timer = setInterval(availLoad, 10_000); }
+    else setGot(availHub.last);
+    return () => { availHub.subs.delete(setGot); if (!availHub.subs.size) { clearInterval(availHub.timer); availHub.timer = undefined; availHub.last = null; } };
   }, []);
   return got;
 }
@@ -423,7 +429,7 @@ function RealCam({ id }: { id: string }) {
  *  1 끊김(다시 붙는 중 = «다시 연결 중», 꺼짐 = «연결 끊김») 2 정지 잠금 3 넘어짐(robot_info.fallen) 4 점검(가용 MAINTENANCE)
  *  5 충전(가용 CHARGING) · 그 둘이 아닐 때 일정 칸 배터리 교체 6 임무(실기 · 데모 · 시뮬 모두 «임무 중», 멈춤 = «임무 멈춤» · 팀장 12/03 03:46) 7 그 밖 «대기 · 임무 전».
  *  «조종 중»은 서버가 조종권 안에 실제 입력 여부를 줄 때까지 내지 않는다(값 없으면 7). 상태를 아직 모르면(요약 · 받는 중) null */
-export type Badge = { key: 'relink' | 'lost' | 'pre' | 'latched' | 'fallen' | 'maint' | 'swap' | 'charging' | 'paused' | 'run' | 'driving' | 'idle'; text: string; icon: keyof typeof IC; col: string; pulse: boolean; dim?: boolean; why?: string };
+export type Badge = { key: 'relink' | 'lost' | 'pre' | 'latched' | 'fallen' | 'maint' | 'swap' | 'charging' | 'paused' | 'run' | 'scan' | 'driving' | 'idle'; text: string; icon: keyof typeof IC; col: string; pulse: boolean; dim?: boolean; why?: string };
 const GREY = 'var(--u5-grey)';   // 어둠 #a9b8c6 · 밝음 on-surface-muted #5E6662(u5.css · 팀장 03:14 밝은 판 전용)
 /** «연결 전» 점(팀장 02:14 두 안): 'still' = B 하얀 점 멈춤 · 흐리게(기본), 'pulse' = A 하얀 점 펄스. 주소 ?preDot=pulse(또는 #… ?preDot=pulse)로 A 를 볼 수 있음 */
 export const PRE_DOT: 'still' | 'pulse' = 'still';
@@ -466,6 +472,8 @@ export function tileBadge(f: TileFacts): Badge | null {
   if (f.job) return { key: 'swap', text: '배터리 교체', icon: 'bat', col: GREY, pulse: false };
   // 실기 = 데모 = 시뮬(팀장 12/03 03:46): 시뮬의 진행 중 run 도 «임무 중» 하나. 시뮬인 것은 이름 옆 «시뮬» 칩이 이미 말함(같은 정보 두 번 금지)
   if (f.onRun) return f.paused ? { key: 'paused', text: '임무 멈춤', icon: 'warn', col: 'var(--u5-amb)', pulse: true, why: f.paused } : { key: 'run', text: '임무 중', icon: 'flag', col: 'var(--u5-ok)', pulse: true };
+  // 지도 스캔 화면에서 고른 로봇(팀장 12/03 22:30 · scanbusy.ts · 이 창 안의 표) = 임무 다음 · 조종 중 앞(스캔 중 조종은 스캔의 일부)
+  if (scanBusy.has(x.id)) return { key: 'scan', text: SCAN_BADGE, icon: 'map', col: 'var(--u5-ok)', pulse: true };
   // 조종 중: 서버 lease.driving === true 일 때만(팀장 01:4x) · 임무 다음 · 대기 앞. 틀은 임무 중과 같게(글 초록 · 점 빨강 · 펄스)
   if (f.driving) return { key: 'driving', text: '조종 중', icon: 'mode', col: 'var(--u5-ok)', pulse: true };
   return { key: 'idle', text: '대기 · 임무 전', icon: 'home', col: GREY, pulse: false };
@@ -480,7 +488,7 @@ export const lightBadge = (): 'a' | 'b' | 'c' => { const v = urlParam('lightBadg
 export const runDot = (): 1 | 2 => (urlParam('runDot') === '2' ? 2 : 1);
 /** 배지 점 색은 여기 한 곳(팀장 02:14 · 03:14 임무 = 초록): 임무 중 = 빨강(--u5-dot-red) · 충전 = 초록 · 연결 전 = 하양(--u5-on), 나머지 = 배지 글 색 */
 export const badgeDot = (b: Badge): string =>
-  b.key === 'run' || b.key === 'driving' ? 'var(--u5-dot-run)' : b.key === 'charging' ? 'var(--u5-dot-ok)' : b.key === 'pre' ? 'var(--u5-on)' : b.col;
+  b.key === 'run' || b.key === 'scan' || b.key === 'driving' ? 'var(--u5-dot-run)' : b.key === 'charging' ? 'var(--u5-dot-ok)' : b.key === 'pre' ? 'var(--u5-on)' : b.col;
 /** 머리 줄 수 칸 = 필터 갈래(팀장 02:21 · 조정 02:29). 수와 필터 모두 tileBadge 의 key 에서 센다(배지와 어긋나지 않음).
  *  임무 중 = 임무 중 · 임무 멈춤 배지(실기 · 데모 · 시뮬 · 팀장 12/03 03:46), 시뮬 = 임무 · 충전 · 점검이 아닌 시뮬 로봇, 경고만 배지가 아닌 경고 테두리 축(겹쳐 셈) */
 export type Group = '임무 중' | '충전' | '점검' | '연결 중' | '대기' | '시뮬' | '경고' | '주의';
@@ -949,12 +957,6 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
         <button type="button" className="size-toggle" onClick={() => { finishTurn(); clearNotice(); setSmall((wasSmall) => !wasSmall); }}>
           <span aria-hidden="true">{I(19, small ? IC.tiles : IC.dense)}</span>{small ? '크게' : '작게'}
         </button>
-        <div className="page-controls" role="group" aria-label="조 넘기기">
-          <button type="button" aria-label="이전 조" aria-controls="control-wall" aria-disabled={page === 0} onClick={() => turnBy(-1, true)}>{I(18, IC.up)}</button>
-          <span aria-live="polite">{page + 1} / {pageTotal}</span>
-          <button type="button" aria-label="다음 조" aria-controls="control-wall" aria-disabled={page + 1 >= pageTotal} onClick={() => turnBy(1, true)}>{I(18, IC.down)}</button>
-          {notice && <p className="g dk turn-notice" role="status">{notice}</p>}
-        </div>
       </div>}
       {/* 오른쪽 묶음(.tbr) = 오른쪽 칸과 같은 열(--u5-side · W25): 첫 칸 「전면 보기」 왼쪽 끝이 작은 지도 왼쪽 선 */}
       <div className="tbr">
@@ -971,9 +973,17 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
     {none ? <div className="wall mu2" data-filter-empty style={{ placeItems: 'center', fontSize: '14px' }}>고른 상태의 로봇이 없습니다 · 머리 줄 칸을 다시 누르면 풀립니다</div>
       : view === 'tiles' && !wall.length ? <div className="wall" data-wall-empty={scope}><EmptyPane kind="robots" control title={scope === 'mine' ? admin ? '내 로봇이 없습니다' : '담당 로봇이 없습니다' : every.length ? '보이는 로봇이 없습니다' : '등록된 로봇이 없습니다'}
         why={<>{'폰에 뜬 QR 을 로봇 카메라에 보여 주세요'}{scope === 'mine' && robots.length > list.length ? <>{'. '}{'모두를 누르면 다른 로봇도 봅니다.'}</> : null}</>} act={{ label: '로봇 연결', href: '#/fleet' }} /></div>   // 시안 u11_6: 보일 로봇 0 대 = 빈 그림 · 까닭 · 로봇 연결(검은 빈 벽 금지 · W6 1130)
-      : view === 'tiles' ? <div ref={wallWindow} id="control-wall" className="wall-window" data-direction={moving ? direction : undefined}>
+      : view === 'tiles' ? <><div ref={wallWindow} id="control-wall" className="wall-window" data-direction={moving ? direction : undefined}>
         {[...(leaving === null ? [] : [leaving]), page].map(layer)}
       </div>
+      {/* 조 넘김 = 칸 아래 가운데(팀장 12/03 22:30 공통 지시 · 다른 목록 쪽 넘김과 같은 자리) */}
+      {hasTiles && <div className="wall-turn"><div className="page-controls" role="group" aria-label="조 넘기기">
+        <button type="button" aria-label="이전 조" aria-controls="control-wall" aria-disabled={page === 0} onClick={() => turnBy(-1, true)}>{I(18, IC.up)}</button>
+        <span aria-live="polite">{page + 1} / {pageTotal}</span>
+        <button type="button" aria-label="다음 조" aria-controls="control-wall" aria-disabled={page + 1 >= pageTotal} onClick={() => turnBy(1, true)}>{I(18, IC.down)}</button>
+        {notice && <p className="g dk turn-notice" role="status">{notice}</p>}
+      </div></div>}
+      </>
       : <SiteView key={home} all={shown} sel={sel} open={open} from={from} focus={focus} home={toHome} homeTick={homeTick} lines={lines} show={lineOn} />}
     <div className="side">
       {view === 'tiles' ? <>

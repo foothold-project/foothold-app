@@ -41,3 +41,26 @@ describe('음성 명령 표 합집합', () => {
     expect(box.textContent).toContain('Steps 0.6 m to the left');
   });
 });
+
+// 12/04 팀장 00:32 「음성 명령 페이지 → 우리가 추가한 것들 모두」: 에이전트가 본체 스피커로 하는 말(runner.py CUES · ACT · WHY,
+// make.py 글귀)을 「로봇이 하는 말」 에 묶어 더함. 걸음 모드 · 동작 일곱 · 임무 · 스캔 · 등록 · 서버 · 배터리
+describe('로봇이 하는 말', () => {
+  it('걸음 모드 · 동작 · 임무 · 스캔 · 등록 말이 표에 있고 줄 이름이 겹치지 않음 · 18 줄', () => {
+    const rows = guide.replies;
+    expect(rows).toHaveLength(18);
+    expect(new Set(rows.map((r) => r.event)).size).toBe(rows.length);
+    show();
+    const text = box.querySelector('.voice-reply-panel')!.textContent!;
+    for (const said of ['스포츠 모드, 준비 완료했습니다', '모드 전환을 실패했습니다', '앉아서 대기하겠습니다', '만나서 반갑습니다',
+      '사랑합니다. 제 하트를 받아주세요', '지금은 동작을 할 수 없습니다', '임무를 재개하겠습니다', '충전 위치로 복귀하겠습니다',
+      '지도 스캔을 완료했습니다', '로봇이 풋홀드에 등록되었습니다', '배터리가 부족합니다']) expect(text).toContain(said);
+    act(() => setLang('en'));
+    expect(box.querySelector('.voice-reply-panel')!.textContent).toContain('Walking mode changed');
+  });
+});
+// 12/04 00:49: 부르는 말 대답 = 에이전트 소리 wake.wav 「네, 말씀하세요.」 · 듣는 창 = 대답이 끝난 뒤 wake.py Flow listen_s 6 초 (앱 WAKE_LISTEN_MS 도 6 초)
+it('부르는 말 대답 「네, 말씀하세요.」 · 6초 동안 듣기', () => {
+  show();
+  expect(box.querySelector('.voice-wake')!.textContent).toContain('로봇이 「네, 말씀하세요.」라고 답하고 6초 동안 명령을 듣습니다.');
+  expect(box.querySelector('.voice-reply-panel')!.textContent).toContain('네, 말씀하세요.');
+});
