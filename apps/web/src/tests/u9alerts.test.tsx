@@ -554,6 +554,12 @@ describe('시뮬 추가 환경(W101 · 빈 공간 · 장애물 = 서버 세계 e
     expect(api.saveRobot).not.toHaveBeenCalled();
     expect(done).toHaveBeenCalledWith('s1');
   });
+  it('FIX-LIST 23: 빈 이름 제안은 보관(지운) 로봇 이름까지 센 번호 = 서버가 붙일 번호', async () => {
+    vi.spyOn(api, 'archivedRobots').mockResolvedValue({ items: [{ id: 'g', name: 'K-17', model: 'go2', simulation: true, demo: false, robot_serial: null, owner: null, archived_at: '2026-12-03T00:00:00Z' }] });
+    await openSim();
+    act(() => { root!.render(<SimAdd close={() => {}} done={() => {}} names={['K-01', 'K-16']} />); }); await flush();
+    expect($<HTMLInputElement>('input[name="name"]', document)!.placeholder).toBe('K-18');
+  });
   it('세계 목록이 비면 고르기 꺼짐 + 까닭 한 줄', async () => {
     await openSim({ worlds: [], slots: ['s1'] });
     expect($<HTMLButtonElement>('[data-sim-site-chip]', document)!.disabled).toBe(true);   // W26: 「지도」 칩

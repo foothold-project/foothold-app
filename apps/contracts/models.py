@@ -990,7 +990,7 @@ class OrgSettings(Contract):
     networks: SiteNetworks = Field(default_factory=list, description="현장 네트워크 (Wi-Fi · LTE · 유선). PATCH 는 목록 전체를 바꾼다. 비밀번호 없음.")
     dup_inspect_min: int = Field(default=240, ge=30, le=1440, strict=True, description="같은 지점을 이 분 안에 다시 점검하면 겹침으로 알린다.")
     clip_retention_days: int = Field(default=30, ge=1, le=365, strict=True, description="클립을 보이는 날 수 1~365. 저장한 조직만 10 분마다 사건 시각이 이보다 오래된 영상을 기록에서 지운 것으로 표시한다 (사건 기록은 남음). 서버 파일은 지우지 않는다 (clip_retention.DELETE_FILES 꺼 둠, 12/02). 값을 저장하지 않았으면 표시하지 않는다.")
-    sim_default_gait: GaitName = Field(default='ame2', description="시뮬 기본 보행 정책. 시뮬 로봇에 기본 걷기가 없고 임무가 걷기를 비우면 이 값으로 걷는다. 실기 로봇에는 쓰지 않는다.")
+    sim_default_gait: GaitName = Field(default='start', description="시뮬 기본 보행 정책 (기본 start, 팀장 12/02 기본 운행 모드 START). 시뮬 로봇에 기본 걷기가 없고 임무가 걷기를 비우면 이 값으로 걷는다. 실기 로봇에는 쓰지 않고 START 로 걷는다.")
     voice_reply_output: VoiceReplyOutput = 'body'
 
     @classmethod
@@ -2386,7 +2386,7 @@ class ScreenLeaseUpdate(Contract):
     # robot's assignee taking it back (owner_takeover, 11/29), to the same person's other device
     # (same_user_handover, 11/29 20:09), or when the requested period (H1 · TODAY) ended
     # (lease_period_end, A4 11/29). holder.client_kind: 'web' | 'app' (None for a RUN holder).
-    cause: Literal['admin_takeover', 'owner_takeover', 'same_user_handover', 'lease_period_end'] | None = Field(default=None, exclude_if=lambda v: v is None)
+    cause: Literal['admin_takeover', 'owner_takeover', 'same_user_handover', 'lease_period_end', 'voice_takeover'] | None = Field(default=None, exclude_if=lambda v: v is None)
     # 이 화면 사용자가 누를 조종권 단추 (11/29 D11). 서버가 받는 사람마다 넣는다.
     lease_actions: LeaseAction | None = Field(default=None, exclude_if=lambda v: v is None)
 
@@ -4775,6 +4775,73 @@ class SystemInfo(Contract):
 class AppLink(Contract):
     url: str
     expires_at: UTCDateTime
+
+
+
+
+# 임무 넘기기 (팀장 21:32 승인): 조종 끝내기의 셋째 고름. 지금 조종권을 쥔 화면이 남은 지점을 다른 로봇에 넘긴다.
+# 받는 로봇: 연결됨 · 대기 (조종 · 요청 · 임무 · 잠김 · 안전 정지 없음) · 배터리 HANDOVER_MIN_BATTERY % 초과 ·
+#   지금 위치가 임무의 층 · 지도 판과 같음. 받는 로봇은 예약 실행과 같은 RUN 조종권 길로 같은 시나리오 판을
+#   start_from 부터 시작한다. 시작이 확인되면 서버가 넘긴 로봇에 run.control return (충전 자리로) 을 보낸다.
+#   그 사건 (RUN_HANDOVER) 이 화면에 오면 화면은 return 때와 같이 lease.release 를 보낸다.
+# 사진 자리 (실행 · 지점 · 단계에 하나) 는 받는 쪽이 새 실행이라 걸리지 않는다.
+HANDOVER_MIN_BATTERY = 30
+HandoverRejectCode = Literal['HANDOVER_SELF', 'HANDOVER_FORBIDDEN', 'HANDOVER_NOT_CONTROLLER', 'HANDOVER_NO_MISSION',
+                             'HANDOVER_TARGET_OFFLINE', 'HANDOVER_TARGET_BUSY', 'HANDOVER_TARGET_BATTERY',
+                             'HANDOVER_TARGET_MAP']
+
+
+class MissionHandoverRequest(Contract):
+    """POST /robots/{robot_id}/mission/handover. lease_id: 그 로봇의 지금 USER 조종권 (쥔 화면에만 오는 값).
+    거절 (HTTP · code): 422 HANDOVER_SELF · 404 NOT_FOUND · 403 HANDOVER_FORBIDDEN (두 로봇의 담당 또는 총괄이 아님) ·
+    409 HANDOVER_NOT_CONTROLLER · 409 HANDOVER_NO_MISSION (돌고 있는 임무 · 남은 지점 없음, 여러 층 임무,
+    detail.reason HANDOVER_PENDING: 이 로봇의 넘기기가 이미 진행 중) ·
+    409 HANDOVER_TARGET_OFFLINE · 409 HANDOVER_TARGET_BUSY (detail.reason: LEASE_HELD · RUN_ACTIVE · STOP_LATCHED ·
+    SAFETY_STOP · REAL_ROBOT_DISABLED) · 409 HANDOVER_TARGET_BATTERY (detail.battery_pct, 모름이면 null) ·
+    409 HANDOVER_TARGET_MAP (지금 층 · 지도 판이 다르거나 모름). 넘긴 로봇의 return 관문 (RUN_MOVING 등) 은 그 코드 그대로."""
+    to_robot_id: UUID
+    lease_id: UUID
+
+
+class MissionHandover(Contract):
+    """202 본문이자 사건 RUN_HANDOVER (넘긴 로봇) · RUN_HANDOVER_RECEIVED (받은 로봇) 의 data. 실패는
+    RUN_HANDOVER_FAILED (넘긴 로봇) data 에 이것과 reason (받는 로봇의 시작 거절 코드). points: 넘긴 지점 수.
+    RUN_HANDOVER · RUN_HANDOVER_RECEIVED data 에는 return_code 도 있다: null = 넘긴 로봇에 return 을 보냄,
+    아니면 보내지 못한 까닭 (LEASE_MISMATCH · RUN_MOVING 등, 그 사이 사람이 조종권을 놓았거나 움직임)."""
+    handover_id: UUID
+    from_robot_id: UUID
+    to_robot_id: UUID
+    from_run_id: UUID
+    to_run_id: UUID
+    scenario_id: UUID
+    scenario_version: int = Field(ge=1)
+    scenario_name: str
+    start_idx: int = Field(ge=0, le=199)
+    points: int = Field(ge=1, le=200)
+    wait_start: bool = Field(default=False, exclude_if=lambda value: not value, description=(
+        '받는 로봇이 실기면 true (MS51 · 팀장 12/02 04:43): 서버는 받는 로봇을 움직이지 않고 사람이 '
+        'POST .../mission/handover/{handover_id}/start 를 누를 때까지 기다린다 (상태 WAITING_START, 넘긴 로봇은 PAUSED 인 채 사람이 쥠). '
+        '시뮬 · 데모 로봇이 받으면 지금처럼 바로 시작하고 이 칸은 오지 않는다.'))
+
+
+class MissionHandoverStart(Contract):
+    """POST /robots/{robot_id}/mission/handover/{handover_id}/start (MS51): 실기 예비 로봇이 넘겨받은 남은 임무를 사람이 「시작」.
+    lease_id: 넘긴 로봇의 지금 USER 조종권 (넘기기 요청과 같은 값). 202 본문은 MissionHandover, 그 뒤는 PENDING 과 같다.
+    거절: 404 HANDOVER_UNKNOWN · 403 HANDOVER_FORBIDDEN · 409 HANDOVER_NOT_WAITING (시작 대기가 아님, detail.state) ·
+    409 HANDOVER_NOT_CONTROLLER · 받는 로봇 관문은 넘기기 요청과 같은 코드 (HANDOVER_TARGET_OFFLINE · _BUSY · _BATTERY · _MAP)."""
+    lease_id: UUID
+
+
+class MissionHandoverStatus(MissionHandover):
+    """GET /robots/{robot_id}/mission/handover/{handover_id} (app-design 21:59): 사건이 오지 않았을 때 다시 묻는다. 권한은 POST
+    와 같다 (403 HANDOVER_FORBIDDEN). PENDING: 받는 로봇이 아직 시작 중. DONE: 받는 로봇이 시작했고 return_code 는 사건과 같다
+    (null = 넘긴 로봇에 return 을 보냄). FAILED: reason 은 받는 로봇의 시작 거절 코드. 서버는 끝난 넘기기를 10 분 동안만
+    둔다. 모르는 id · 서버 재시작 · 10 분 지남 · 다른 로봇 길이면 404 HANDOVER_UNKNOWN: 웹은 「결과 모름」 으로 읽고
+    조종권을 놓지 않는다. WAITING_START (MS51): 실기 받는 로봇이 사람의 「시작」 을 기다림. 10 분 안에 누르지 않으면
+    FAILED reason START_TIMEOUT."""
+    state: Literal['WAITING_START', 'PENDING', 'DONE', 'FAILED']
+    return_code: str | None
+    reason: str | None
 
 
 TOP = {name: value for name, value in list(globals().items())

@@ -15,7 +15,7 @@ import { api, voiceFeature } from '../api';
 import { applyVoice, heard, startVoiceDrive, voiceAxes, VOICE_MIN_MS, VOICE_NAME, VOICE_NO_SERVER, VOICE_REAL_NO, VOICE_REAL_S, VOICE_STALE, VOICE_WHY, VOICE_ROUTE_GONE, VOICE_NOT_READY } from '../voice';
 import { shows } from '../screens/missionrun';
 import { ACT_NEED_LEASE } from '../robotact';
-import { rt } from '../rt';
+import { rt, VOICE_BACK, VOICE_TAKE } from '../rt';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -197,6 +197,28 @@ describe('말하기 (A6 · 폰 상한)', () => {
 });
 
 describe('말하기 (A6 · 로봇 탭)', () => {
+  it('덤 (서버 6d2a1eb51): 음성 자세 명령이 조종권을 잠깐 가져가면(cause voice_takeover) 「잠시 넘어갔습니다」 · 돌려받으면 「돌아왔습니다」', async () => {
+    readyPc();
+    const w = rtSock(), had = rt.get('r7').lease;
+    expect(had).not.toBeNull();
+    act(() => { w.recv({ ...lease('r7', null), cause: 'voice_takeover' } as never); });
+    expect(rt.get('r7').lease).toBeNull(); expect(rt.get('r7').notice).toBe(VOICE_TAKE);
+    act(() => { w.recv(lease('r7', PARK, 'L-back')); });
+    expect(rt.get('r7').lease).toBe('L-back'); expect(rt.get('r7').notice).toBe(VOICE_BACK);
+  });
+
+  it('FIX-LIST 9 (R101): 「음성 명령 보기」 = 말하기 바로 다음(오른쪽) · 누르면 설정과 같은 음성 명령 창 · Esc 로 닫힘', async () => {
+    readyPc();
+    const help = $('[data-u4-voice-guide]')!;
+    expect(help.textContent).toBe('음성 명령 보기');
+    expect(talkBtn().nextElementSibling).toBe(help);
+    click(help); await flush();
+    const modal = $('[data-u9-voice-modal]')!;
+    expect(modal.querySelector('[data-voice-guide]')).not.toBeNull();
+    await act(async () => { modal.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    expect($('[data-u9-voice-modal]')).toBeNull();
+  });
+
   it('누르는 동안 듣고 떼면 녹음 조각을 POST /robots/r7/voice 로 (형식 그대로) · 모르는 말은 「들린 말」', async () => {
     readyPc();
     expect(talkBtn().getAttribute('data-voice')).toBe('idle');

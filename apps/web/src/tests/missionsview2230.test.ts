@@ -30,3 +30,14 @@ describe('3D 따라가기', () => {
     for (let i = 1; i < d.length - 1; i++) expect(d[i]).toBeLessThan(Math.max(d[i - 1], d[i + 1]) * 2 + 0.05);
   });
 });
+
+// FIX-LIST 10 (MS16 · MS18 · MS19): 왼쪽에서 임무를 고르거나 지도를 다시 고르면 자동으로 3D(따라가기) · 공개판과 같은 동작
+import u6src from '../screens/missionsu6.tsx?raw';
+describe('임무 고르면 자동 3D', () => {
+  it('select · 옆 칸 pickScen · 지도 고르기 = tilt 따라가기 시작(멈춤 아님)', () => {
+    expect(u6src).toContain("const pick3 = { view: 'tilt', follow: null, stopped: false } as const;");
+    expect(u6src).toMatch(/const select = \(id: string\) => \{[^\n]*setCam\(pick3\); \};/);
+    expect(u6src).toContain('pickScen={(id) => { m.setSel(id); setCam(pick3); }}');
+    expect(u6src).toContain('pick={(f) => { mi.pick(f); setPicking(false); setCam(pick3); }}');
+  });
+});

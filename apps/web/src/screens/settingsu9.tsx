@@ -18,7 +18,7 @@ import { NotificationPreferences } from './notification-preferences';
 import { setThemePref, useTheme, type ThemePref } from '../theme';
 import { setLang, useLang, type Lang } from '../lang';
 import { usePad } from '../gamepad';
-import { VoiceGuide, VOICE_DIRECT } from './voice-guide';
+import { VoiceModal, VOICE_DIRECT } from './voice-guide';
 import { useMicTest, useVoicePref, voicePref, VOICE_NO_SERVER } from '../voice';
 import { Crowd, Network, System, ONLY_ADMIN, LOG_LOADING, Pager, Why, accountEvents, grow, md, more, useLoad, useOrgSettings, when } from './field-settings';
 import { perWith } from './pageturn';
@@ -662,7 +662,6 @@ function VoicePane({ openVoiceGuide }: { openVoiceGuide: () => void }) {
   // 카드 꼴은 옆 조이스틱 · 폰 터치 칸과 같게(W54 · 팀장 11:32): 머리 줄 오른쪽 = 「음성 명령」 쪽으로 가는 단추 + 스위치, 몸 = 왼쪽 글 · 오른쪽 220 px 그림(파형)
   return <>
     <div className="ph"><span className="ttl">음성</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}>
-      <button type="button" className="btns sb" data-open-voice-guide onClick={openVoiceGuide}>음성 명령 보기</button>
       <span className={`sw${on ? ' on' : ''}`} role="switch" tabIndex={0} aria-checked={on} aria-label="이 기기에서 음성 쓰기" data-u9-voice-sw
         onClick={flip} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); flip(); } }} /></span></div>
     {/* 몸 = 옆 조이스틱 · 폰 터치 칸과 같은 꼴: 왼쪽 아이콘 · 글, 오른쪽 220 px 그림 자리 = 파형 + 「누르는 동안 듣기」(12/02 A4 · 팀장 「오른쪽」) */}
@@ -677,22 +676,9 @@ function VoicePane({ openVoiceGuide }: { openVoiceGuide: () => void }) {
         <button type="button" className="btns u9-ptt" disabled={!on} aria-pressed={mic.on} data-u9-ptt={mic.on ? 'listen' : 'idle'}
           onPointerDown={(e) => { e.preventDefault(); void mic.down(); }} onPointerUp={mic.up} onPointerLeave={mic.up} onPointerCancel={mic.up}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) void mic.down(); }} onKeyUp={(e) => { if (e.key === 'Enter') mic.up(); }} onBlur={mic.up}>
-          <svg className="ic" viewBox="0 0 24 24" style={{width:"22px",height:"22px"}}><path d="M12 19v3m7-12v2a7 7 0 0 1-14 0v-2" /><rect x="9" y="2" width="6" height="13" rx="3" /></svg>{mic.on ? '듣는 중 · 떼면 멈춤' : '누르는 동안 듣기'}</button></div></div>
-  </>;
-}
-
-/** 음성 명령 보기 창: 조작 화면 위에 앱의 다른 창(혼잡 시간 추가 · 걷기 모드 바꾸기)과 같은 꼴(가림막 + 밝은 유리 .g.modal · 아래 .mbtn).
- *  옛 판은 설정 화면 자리를 바꿔 「조작으로 돌아가기」 를 띄웠다(12/02 A4 검증 부분 통과). 닫기 = 단추 · Esc · 가림막 */
-function VoiceModal({ close }: { close: () => void }) {
-  return <>
-    <div className="scrim u9-voice-scrim" onClick={close} />
-    <div className="g modal u9-voice-modal" style={{ width: '1840px' }} role="dialog" aria-modal="true" aria-label="음성 명령"
-      onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }} data-u9-voice-modal>
-      <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">음성 명령</span></div>
-      <div style={{ marginTop: '18px' }}><VoiceGuide /></div>
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '20px' }}>
-        <button type="button" className="mbtn sec" style={{ width: 'calc(50% - 5px)' }} autoFocus data-close-voice-guide onClick={close}>닫기</button></div>
-    </div>
+          <svg className="ic" viewBox="0 0 24 24" style={{width:"22px",height:"22px"}}><path d="M12 19v3m7-12v2a7 7 0 0 1-14 0v-2" /><rect x="9" y="2" width="6" height="13" rx="3" /></svg>{mic.on ? '듣는 중 · 떼면 멈춤' : '누르는 동안 듣기'}</button>
+        {/* 「음성 명령 보기」 = 「누르는 동안 듣기」 오른쪽 같은 줄(S26 · 팀장 12/02 14:30 · FIX-LIST 9) */}
+        <button type="button" className="btns u9-guide" data-open-voice-guide onClick={openVoiceGuide}>음성 명령 보기</button></div></div>
   </>;
 }
 

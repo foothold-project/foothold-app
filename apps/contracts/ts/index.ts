@@ -3019,6 +3019,48 @@ export interface Mission {
   archived_at: string | null;
 }
 
+export interface MissionHandover {
+  handover_id: string;
+  from_robot_id: string;
+  to_robot_id: string;
+  from_run_id: string;
+  to_run_id: string;
+  scenario_id: string;
+  scenario_version: number;
+  scenario_name: string;
+  start_idx: number;
+  points: number;
+  /** 받는 로봇이 실기면 true (MS51 · 팀장 12/02 04:43): 서버는 받는 로봇을 움직이지 않고 사람이 POST .../mission/handover/{handover_id}/start 를 누를 때까지 기다린다 (상태 WAITING_START, 넘긴 로봇은 PAUSED 인 채 사람이 쥠). 시뮬 · 데모 로봇이 받으면 지금처럼 바로 시작하고 이 칸은 오지 않는다. */
+  wait_start?: boolean;
+}
+
+export interface MissionHandoverRequest {
+  to_robot_id: string;
+  lease_id: string;
+}
+
+export interface MissionHandoverStart {
+  lease_id: string;
+}
+
+export interface MissionHandoverStatus {
+  handover_id: string;
+  from_robot_id: string;
+  to_robot_id: string;
+  from_run_id: string;
+  to_run_id: string;
+  scenario_id: string;
+  scenario_version: number;
+  scenario_name: string;
+  start_idx: number;
+  points: number;
+  /** 받는 로봇이 실기면 true (MS51 · 팀장 12/02 04:43): 서버는 받는 로봇을 움직이지 않고 사람이 POST .../mission/handover/{handover_id}/start 를 누를 때까지 기다린다 (상태 WAITING_START, 넘긴 로봇은 PAUSED 인 채 사람이 쥠). 시뮬 · 데모 로봇이 받으면 지금처럼 바로 시작하고 이 칸은 오지 않는다. */
+  wait_start?: boolean;
+  state: "WAITING_START" | "PENDING" | "DONE" | "FAILED";
+  return_code: string | null;
+  reason: string | null;
+}
+
 export interface MissionList {
   items: Mission[];
   next_cursor: string | null;
@@ -3125,7 +3167,7 @@ export interface OrgSettings {
   dup_inspect_min?: number;
   /** 클립을 보이는 날 수 1~365. 저장한 조직만 10 분마다 사건 시각이 이보다 오래된 영상을 기록에서 지운 것으로 표시한다 (사건 기록은 남음). 서버 파일은 지우지 않는다 (clip_retention.DELETE_FILES 꺼 둠, 12/02). 값을 저장하지 않았으면 표시하지 않는다. */
   clip_retention_days?: number;
-  /** 시뮬 기본 보행 정책. 시뮬 로봇에 기본 걷기가 없고 임무가 걷기를 비우면 이 값으로 걷는다. 실기 로봇에는 쓰지 않는다. */
+  /** 시뮬 기본 보행 정책 (기본 start, 팀장 12/02 기본 운행 모드 START). 시뮬 로봇에 기본 걷기가 없고 임무가 걷기를 비우면 이 값으로 걷는다. 실기 로봇에는 쓰지 않고 START 로 걷는다. */
   sim_default_gait?: "classic" | "sport" | "start" | "ame2";
   voice_reply_output?: "body" | "app";
   /** 최고 관절 온도 주의 단계 시작 °C. 주의 < 경고 < 위험. */
@@ -4350,7 +4392,7 @@ export interface ScreenLeaseUpdate {
   holder: Record<string, unknown> | null;
   lease_id?: string | null;
   since: string | null;
-  cause?: "admin_takeover" | "owner_takeover" | "same_user_handover" | "lease_period_end" | null;
+  cause?: "admin_takeover" | "owner_takeover" | "same_user_handover" | "lease_period_end" | "voice_takeover" | null;
   lease_actions?: "none" | "take" | "request" | "cancel" | "recall" | "return" | null;
 }
 

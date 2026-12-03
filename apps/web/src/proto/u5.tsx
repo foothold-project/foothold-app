@@ -245,7 +245,7 @@ export function facts(x: Robot, me: string, places: Map<string, string>, av?: Av
   // 팀장 21:26: 정지 잠금이면 머리표 = 잠금(+ 서버가 준 까닭). 관절 온도는 위험(70 °C ~)일 때만 잠금보다 앞서고, 그 아래 온도는 온도 칩에만 단계 색
   const latched = !gone && x.online && x.status === 'STOP_LATCHED';
   // 관제 요약의 online은 false로 내려오므로, 끊김이 없는 요약의 0%도 경고로 표시한다.
-  const criticalBat = !gone && !x.attention?.includes('OFFLINE') && (x.attention?.includes('BATTERY_CRITICAL')
+  const criticalBat = !gone && !listOffline(x) && (x.attention?.includes('BATTERY_CRITICAL')
     || st.text === '배터리 매우 낮음' || (x.battery === 0 && (x.online || x.unknown === 'summary')));
   const lk: Level = gone ? null : criticalBat ? 'bad' : !needs(x) ? null : st.tone === 'bad' ? 'bad' : 'warn';
   const level: Level = lvTemp === 'crit' ? 'crit' : lk === 'bad' || incident?.severity === 'ERROR' ? 'bad'
@@ -267,7 +267,7 @@ export function facts(x: Robot, me: string, places: Map<string, string>, av?: Av
   // 걷기: speed 가 오면 speed(0 = 서 있음). 요약만 받는 로봇은 speed 칸 자체가 없어 임무 중 + RUNNING(일시정지 · 잠금 · 끊김 아님)이면 걷기(D1 · 조정 21:27)
   const noSpeed = s ? s.speed === undefined : x.unknown === 'summary';   // 첫 state 전(wait)은 모름 = 걷지 않음
   // 요약 로봇은 rt 가 online 을 false 로 덮어 끊김을 모름 → 서버 목록 attention OFFLINE 으로 끊김을 봄
-  const walk = noSpeed ? onRun && x.status === 'RUNNING' && rs?.status !== 'PAUSED' && !gone && !x.attention?.includes('OFFLINE') : walking(act, paused, s?.speed);
+  const walk = noSpeed ? onRun && x.status === 'RUNNING' && rs?.status !== 'PAUSED' && !gone && !listOffline(x) : walking(act, paused, s?.speed);
   const holder = x.holder ?? rt.get(x.id).holder;
   // 사람 칸(팀장 02:21 · 조정 02:38): RUN = «임무», USER + driving = «조종»(배지 «조종 중» 과 같은 판정), USER 이고 driving 아님 = «조종권»
   const driving = holder?.type === 'USER' && x.holder?.driving === true;
@@ -456,13 +456,16 @@ export function fakeRobots(n: number, have: Robot[]): Robot[] {
       mission: going ? `가짜 순찰 ${k % 6}/6` : undefined, run: going ? { run_id: `${FAKE_PREFIX}run-${k}`, status: 'MOVING', scenario_name: '가짜 순찰', step: 0, wait_reason: null, fail_code: null, progress: { done: k % 6, total: 6 } } : null } as unknown as Robot;
   });
 }
+/** 목록 요약의 끊김(attention OFFLINE)은 실시간 state 가 없을 때만(요약만 받는 로봇 · 첫 state 전). 실시간을 받는 로봇은 rt 의 연결값 하나로 —
+ *  주기로 받는 목록이 늦어 「연결 끊김」 배지와 「연결 58 ms」 칸이 한 카드에 함께 뜨던 것(FIX-LIST 6 · C18 · R80) */
+export const listOffline = (x: Robot) => (x.unknown === 'summary' || x.unknown === 'wait') && !!x.attention?.includes('OFFLINE');
 /** 모든 배지는 같은 틀(아이콘 · 글 · 점). 글 색 = col, 점 색 = badgeDot, 펄스 = pulse(움직임 줄이기면 멈춤) */
 export function tileBadge(f: TileFacts): Badge | null {
   const x = f.x;
   if (f.lostNow) return { key: 'relink', text: '다시 연결 중', icon: 'wifi', col: 'var(--u5-amb)', pulse: true };
   // 한 번도 붙은 적 없는 로봇(seenAt 없음)은 끊김 경고가 아니라 «연결 전»(관제 끊김 규칙과 같음)
   if (!x.unknown && !x.online && !x.seenAt) { const a = preDot() === 'pulse'; return { key: 'pre', text: '연결 전', icon: 'wifi', col: GREY, pulse: a, dim: !a }; }
-  if (x.unknown === 'link' || (!x.unknown && !x.online) || x.attention?.includes('OFFLINE')) return { key: 'lost', text: '연결 끊김', icon: 'wifi', col: 'var(--u5-amb)', pulse: false };
+  if (x.unknown === 'link' || (!x.unknown && !x.online) || listOffline(x)) return { key: 'lost', text: '연결 끊김', icon: 'wifi', col: 'var(--u5-amb)', pulse: false };
   if (x.unknown) return null;
   if (x.status === 'STOP_LATCHED') return { key: 'latched', text: '정지 잠금', icon: 'stop', col: 'var(--u5-red)', pulse: false };
   if (pickInfo(x)?.v?.fallen) return { key: 'fallen', text: '넘어짐', icon: 'warn', col: 'var(--u5-red)', pulse: false };

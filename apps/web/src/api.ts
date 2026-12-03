@@ -236,6 +236,8 @@ export const api = {
    *  202 = MissionHandover(받음 · screens/u4/handover.tsx) · 끝은 사건 또는 handoverState(app-lx 21:59) */
   handover: (id: string, p: { to_robot_id: string; lease_id: string | null }, ms: number, cancel?: AbortSignal) => call<unknown>('POST', `/robots/${encodeURIComponent(id)}/mission/handover`, p, { ms, cancel }),
   /** 넘기기 상태 묻기(PENDING · DONE · FAILED · 서버가 다시 켜졌으면 404 HANDOVER_UNKNOWN) */
+  /** 실기 받는 로봇이 시작을 기다림(WAITING_START · 서버 0293ef60d MS51) → 사람의 「시작」. 202 = MissionHandover(그 뒤 PENDING 과 같음) */
+  handoverStart: (id: string, hid: string, p: { lease_id: string | null }, cancel?: AbortSignal) => call<unknown>('POST', `/robots/${encodeURIComponent(id)}/mission/handover/${encodeURIComponent(hid)}/start`, p, { cancel }),
   handoverState: (id: string, hid: string, cancel?: AbortSignal) => call<unknown>('GET', `/robots/${encodeURIComponent(id)}/mission/handover/${encodeURIComponent(hid)}`, undefined, { cancel }),
   // 설정 탭 요청은 cancel(로그인 세션의 취소 신호)을 받는다 — 세션이 끝난 뒤 온 답은 CANCELED 로 버려 다음 세션의 인증을 건드리지 않음
   /** 내 이름(05 §2 PATCH /me) */

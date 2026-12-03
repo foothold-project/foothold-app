@@ -137,6 +137,9 @@ export function SimAdd({ close, done, cancel, names = [], tidy }: {
   /** 상한에 걸렸을 때 할 일: 내 시뮬 로봇으로 가기(창을 닫고 로봇 목록) */ tidy?: () => void;
 }) {
   const [name, setName] = useState('');
+  // 빈 이름 칸의 제안 K-## 는 서버가 실제로 붙일 번호와 같아야 한다(FIX-LIST 23 · RB42): 서버는 보관(지운) 로봇 이름까지 세므로 그 이름도 함께 센다. 못 읽으면 보이는 이름만
+  const [gone, setGone] = useState<string[]>([]);
+  useEffect(() => { let live = true; api.archivedRobots(cancel).then((r) => { if (live) setGone(r.items.map((x) => x.name)); }, () => {}); return () => { live = false; }; }, [cancel]);
   const [data, setData] = useState<Catalogue | null>(null), [read, setRead] = useState(0);
   const [siteId, setSiteId] = useState(''), [spawn, setSpawn] = useState<Spawn | ''>('');
   const [busy, setBusy] = useState(false), [message, setMessage] = useState('');
@@ -380,7 +383,7 @@ export function SimAdd({ close, done, cancel, names = [], tidy }: {
               {pages > 1 && <Turn at={at} pages={pages} go={setMapPage} label="지도 목록" box />}</div>; })()}
           {lockedMaps.length > 0 && <small id={mapLockedWhy} data-sim-map-locked-why>{MAP_LOCKED}</small>}</div>}
         <label className="addf-field" data-sim-name><span className="addf-lab">이름</span>
-          <input className="addf-inp addf-name" name="name" maxLength={NAME_MAX} value={name} placeholder={nextK(names)} autoComplete="off" disabled={locked} onChange={(e) => { setName(e.target.value); setMessage(''); }} />
+          <input className="addf-inp addf-name" name="name" maxLength={NAME_MAX} value={name} placeholder={nextK([...names, ...gone])} autoComplete="off" disabled={locked} onChange={(e) => { setName(e.target.value); setMessage(''); }} />
         </label>
         <span className="addf-fill" />
         {message && !reason && !busy && <p className="addf-msg" role="alert">{message}</p>}

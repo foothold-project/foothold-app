@@ -50,7 +50,9 @@ it('opens the bilingual voice reference from the 조작 voice card (no left-pane
   await open(OP, 'controls');
   expect(box.querySelector('#nav-voice')).toBeNull();
   expect(texts('.nav .ni')).not.toContain('음성 명령');
-  expect(pane('음성').querySelector('.ph [data-open-voice-guide]')).not.toBeNull();   // 단추 자리 = 머리 줄(다른 카드와 같게)
+  // 단추 자리 = 「누르는 동안 듣기」 오른쪽 같은 줄(S26 · FIX-LIST 9 · 머리 줄 아님)
+  expect(pane('음성').querySelector('.ph [data-open-voice-guide]')).toBeNull();
+  expect(pane('음성').querySelector('[data-u9-ptt]')!.nextElementSibling!.matches('[data-open-voice-guide]')).toBe(true);
   await click($('button[data-open-voice-guide]'));
   expect($('.proto.u9').getAttribute('data-u9')).toBe('voice');
   expect($('#nav-controls').getAttribute('aria-selected')).toBe('true');
@@ -797,6 +799,18 @@ describe('W125 설정 로봇 · 안전 · 기록과 클립 · 조작', () => {
       act(() => root?.unmount()); root = null; box.remove();
     }
     expect(en('기본 걷기')).toBe('Default walk');
+  });
+  // FIX-LIST 5 (S22 · S23): 로봇 「기본값으로 되돌리기」 는 걷기 정책을 START 로(계약 기본값 = 승인 기본 START) · 확인 창은 화면 이름(START · AME-2)
+  it('FIX-LIST 5: 로봇 되돌리기 확인 창 = AME-2 → START · START 면 걷기 줄 없음', async () => {
+    for (const [cur, want] of [['ame2', '기본 보행 정책 AME-2 → START'], ['start', null]] as const) {
+      serve({ 'GET /org/settings': { status: 200, body: { sim_default_gait: cur } }, 'GET /users': list([]), 'GET /robots': list([]), 'GET /events': list([]) });
+      await open(ADMIN, 'robot');
+      act(() => ($('[data-u9-reset]') as HTMLButtonElement).click());
+      const txt = $('[data-u9-reset-list]')!.textContent!;
+      if (want) expect(txt).toContain(want); else expect(txt).not.toContain('기본 보행 정책');
+      expect(txt).not.toMatch(/start|ame2/);
+      act(() => root?.unmount()); root = null; box.remove();
+    }
   });
 });
 

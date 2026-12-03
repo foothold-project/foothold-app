@@ -443,6 +443,15 @@ describe('관제 탭', () => {
     expect(all({}, { charging: true, job: { kind: 'swap', text: '배터리 교체' } })).toEqual(['충전 중', '충전 중', '충전 중']);   // 지금 상태가 일정 칸보다 먼저(01:31 K-04)
     expect(all({}, { job: { kind: 'swap', text: '배터리 교체' } })).toEqual(['배터리 교체', '배터리 교체', '배터리 교체']);
   });
+  it('FIX-LIST 6 (C18 · R80): 실시간 ONLINE 로봇은 목록 요약의 OFFLINE 이 늦게 남아도 「연결 끊김」 이 아님 · 연결 칸과 한 값', () => {
+    const base = { owner: 'u-kim', ownerName: '김OO', battery: 70, online: true, seenAt: '14:05:20', status: 'IDLE', attention: ['OFFLINE'] };
+    const F = (r: Partial<Robot>) => facts({ id: 'b6', name: 'B', ...base, ...r } as Robot, 'u-kim', new Map(), { demo: false, label: null, charging: false, job: null });
+    const live = F({});
+    expect(tileBadge(live)!.key).not.toBe('lost'); expect(live.link[0]).toBe('연결');
+    const off = F({ online: false });   // 실시간도 끊김이면 배지 · 칸 둘 다 끊김 쪽
+    expect(['lost', 'relink']).toContain(tileBadge(off)!.key); expect(off.link[0]).not.toBe('연결');
+    expect(tileBadge(F({ online: false, unknown: 'summary' }))!.key).toBe('lost');   // 실시간이 없는 로봇은 목록 요약대로
+  });
   it('배지 통일(팀장 02:14): 종류마다 글 색 · 점 색 · 펄스 · 같은 틀(아이콘 · 글 · 점)', () => {
     const base = { owner: 'u-kim', ownerName: '김OO', battery: 70, online: true, seenAt: '14:05:20', status: 'IDLE' };
     const RUNX = (status: string) => ({ id: 'r1', run_id: 'r1', scenario_name: '순찰', status, step: 0, wait_reason: null, fail_code: null, progress: { done: 1, total: 4 } }) as unknown as Robot['run'];
