@@ -148,8 +148,8 @@ function dayOf(iso: string) {
 }
 const clock = (iso: string) => new Date(iso).toTimeString().slice(0, 8);
 const hm = (iso: string) => new Date(iso).toTimeString().slice(0, 5);
-/** 실제 · 모의 실행 표지(로봇 목록의 sim 값, 모르면 없음) */
-const simName = (sim: boolean | undefined) => (sim === undefined ? '' : sim ? '모의 실행' : '실제');
+/** 실제 · 데모 · 모의 실행 표지(로봇 목록의 sim · demo 값, 모르면 없음). 데모는 로봇 탭 · 임무 탭과 같은 「데모」(fleetorder KIND_NAME · 다듬기 36 H26) */
+const simName = (sim: boolean | undefined, demo = false) => (sim === undefined ? '' : demo ? '데모' : sim ? '모의 실행' : '실제');
 const photoOf = (e: Ev) => (e.code === 'PHOTO_STORED' && typeof e.data?.photo_id === 'string' && e.data.photo_id ? e.data.photo_id : '');
 /** 클립 자리 글(u8_1 .noclip · .cl.no): 클립을 원한 사건(data.clip 참)만 클립 칸. 영상 장면 그림은 posterOf(data.poster_url).
  *  정보 등급은 등급 칸 「정보」 와 같은 말(시안 「정보 단계」)을 클립 칸에 다시 쓰지 않고 「기록만」 한 번(클립 길이 칸은 비움 · W182 · 5195 흐름 13) */
@@ -524,7 +524,7 @@ function Row({ e, more, n, open }: { e: Ev; more: number; n: Names; open: () => 
         : <div className="noclip" data-clip-cell="no"><Ic d={IC.info} s={18} />{cell}</div>}
     <div className="t2">{title(e)}{hb && <span className={`u8-hb ${hb}`} data-handback={hb}><Ic d={hb === 'manual' ? IC.user : IC.repeat} s={12} />{HANDBACK[hb]}</span>}{more > 0 && <span className="u8-hb" data-folded={more} title={`이날 같은 ${FOLD_NAME[NOISE[e.code ?? '']]}를 이 줄에 묶었습니다`}><Ic d={IC.repeat} s={12} />외 {more} 건</span>}{who && <small data-who>{who}</small>}</div>
     <span className="catx"><Ic d={g?.ic ?? IC.info} s={16} />{g?.name ?? '기타'}</span>
-    <div className="rb">{r || '서버'}{r && simName(sim) && <span className={`rt2${sim ? ' sim' : ''}`}>{simName(sim)}</span>}</div>
+    <div className="rb">{r || '서버'}{r && simName(sim, n.demo(e)) && <span className={`rt2${sim ? ' sim' : ''}`}>{simName(sim, n.demo(e))}</span>}</div>
     <div className="tm">{clock(stamp(e))}</div>
     <span className={seconds == null ? 'cl no' : 'cl'} data-len>{length}</span>
   </div>;
@@ -560,7 +560,7 @@ function EventView({ e, list, n, c, f, quick, back: leave, pick, fromBell }: { e
       <div className="u8-sevs">{items.map((x) => <SevRow key={x.id} e={x} n={n} on={x.id === e.id} pick={() => pick(x)} />)}</div>
     </div>
     <div className="eh" aria-label={fromBell ? '알림에서 연 기록' : '사건'} data-eh><span className="ttl" style={{ fontSize: '26px' }} title={title(e)} data-title>{shortTitle(e)}</span><span className={`lv ${l}`}><Ic d={LV[l][1]} s={16} />{LV[l][0]}</span>
-      {r && <span className="g dk st" style={sim ? { borderStyle: 'dashed' } : undefined}><Ic d={IC.robot} s={17} />{r}{simName(sim) && <small>{simName(sim)}</small>}</span>}
+      {r && <span className="g dk st" style={sim ? { borderStyle: 'dashed' } : undefined}><Ic d={IC.robot} s={17} />{r}{simName(sim, n.demo(e)) && <small>{simName(sim, n.demo(e))}</small>}</span>}
       <span className="g dk st"><Ic d={IC.cal} s={17} />{clock(stamp(e))}<small>{d.md}</small></span>
       {move ? <span className="g dk st" data-mode><Ic d={IC.mount} s={17} />{move.to.name.replace(/ Mode$/, '')}<small>바뀐 모드</small></span>
         : gait ? <span className="g dk st" data-mode={gait}><Ic d={IC.mount} s={17} />{modeName(gait).name.replace(/ Mode$/, '')}<small>그때 모드</small></span>
@@ -580,7 +580,7 @@ function EventView({ e, list, n, c, f, quick, back: leave, pick, fromBell }: { e
 }
 /** 왼쪽 사건 줄(u8_2 .sev) */
 function SevRow({ e, n, on, pick }: { e: Ev; n: Names; on: boolean; pick: () => void }) {
-  const l = lvOf(e), r = n.robot(e), sim = simName(n.sim(e));
+  const l = lvOf(e), r = n.robot(e), sim = simName(n.sim(e), n.demo(e));
   return <button type="button" className={`sev${on ? ' sel' : ''}`} aria-current={on || undefined} data-sev={e.id} onClick={pick}><span className={`dt ${l}`}><Ic d={LV[l][1]} s={18} /></span>
     <div style={{ minWidth: '0', flex: '1' }}>{title(e)}<small>{[r || '서버', sim, hm(stamp(e))].filter(Boolean).join(' · ')}</small></div>
     {clipEvent(e) && <Ic d={IC.film} s={16} style={{ color: '#9aa19d' }} />}</button>;

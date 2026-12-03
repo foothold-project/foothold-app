@@ -131,12 +131,14 @@ const Row = ({ e, n = 1, lo, hi, code = false }: { e: Ev; n?: number; lo?: Ev; h
     {code && (e.code || told(e.message)?.code) && <> · <span className="mono" data-ev-code>{e.code || told(e.message)?.code}</span></>}</span></li>;
 /** 사건의 로봇·사람 이름 · 화면이 아는 것만(로봇 목록·나·담당자). id 는 있는데 이름을 모르면 «이름 모름», 둘 다 없으면 빈 글 */
 export const NAMELESS = '이름 모름';
-export type Names = { who: (e: Ev) => string; robot: (e: Ev) => string; user: (e: Ev) => string; sim: (e: Ev) => boolean | undefined };
+export type Names = { who: (e: Ev) => string; robot: (e: Ev) => string; user: (e: Ev) => string; sim: (e: Ev) => boolean | undefined; demo: (e: Ev) => boolean };
 export const namesOf = (c: Pick<Ctx, 'user' | 'robots'>): Names => {
   const find = (e: Ev) => c.robots.find((x) => x.id === e.robot_id);
   const robot = (e: Ev) => (!e.robot_id ? '' : find(e)?.name || NAMELESS);
   const user = (e: Ev) => (!e.user_id ? '' : (e.user_id === c.user.id ? c.user.name : c.robots.find((x) => x.owner === e.user_id)?.ownerName) || NAMELESS);
-  return { robot, user, sim: (e) => find(e)?.sim, who: (e) => [...new Set([robot(e), user(e)].filter(Boolean))].join(' · ') };
+  // 데모 로봇은 실기와 같은 꼴(데모 = 실기 · 다듬기 36 H26): 「모의 실행」 표지는 데모가 아닌 시뮬 로봇에만
+  const sim = (e: Ev) => { const r = find(e); return r ? !!r.sim && r.demo !== true : undefined; };
+  return { robot, user, sim, demo: (e) => find(e)?.demo === true, who: (e) => [...new Set([robot(e), user(e)].filter(Boolean))].join(' · ') };
 };
 /** 한 번에 한 줄만 펼침(u8_4). 줄 어디를 눌러도 펼치고 접되, 줄 안 단추 · 링크 · 접힌 상세 · 사진 · 클립 영상 · 재생기 · 펼친 칸 안을 누른 것은 그 자리 일 */
 function useOpen() {
