@@ -7,7 +7,7 @@ import { api, type ApiFail } from '../api';
 import { RUN } from '../screens';
 import { realDash } from '../fleetorder';
 import { stopLine } from '../serverdrive';
-import { ownerName, robotStatus, runOn, type Robot, batPct } from '../fake';
+import { ownerName, robotStatus, runOn, returningOf, type Robot, batPct } from '../fake';
 import { GAITS } from '../gait';
 import { pickInfo } from '../go2status';
 import { JOINTS, REPORT_STALE_MS, go2Pose } from '../go2model';
@@ -146,6 +146,7 @@ export type TileFacts = {
   /** 그 로봇에 진행 중인 임무(state.run · 끝남 · 실패 · 취소 아님)가 있음 = 임무 중 보기(뒤 1 m + 현장). 팀장 21:16 */ onRun: boolean;
   /** 정지 한 줄(serverdrive stopLine 과 같은 판정 · 미전달 · 현장 관문 포함). 정지를 보낸 적 없으면 null */ stop: { tone: string; text: string } | null;
   mode: string; mission: { name: string; done: number; total: number } | null; place: string;
+  /** 복귀 중(서버 current_run.returning) · 배지 «복귀 중» · 임무 진척 없음 */ returning: boolean;
   incident?: Event;
   bat: [string, string]; temp: [string, string, '' | ' w' | ' r']; link: [string, string, '' | ' w']; who: [string, string]; hot: { t: number; j: string } | null;
 };
@@ -161,7 +162,8 @@ export function facts(x: Robot, me: string, places: Map<string, string>, av?: Av
   const why = byTemp ? `${jointName(h!.j)} ${Math.round(h!.t)} °C` : latched ? (lw ? `${st.text} · ${lw}` : st.text) : flagNote(x) || st.text;
   const run = s?.run ?? null, pr = s ? run : x.run ?? null, paused = pr?.status === 'PAUSED' ? (('wait_reason' in pr ? pr.wait_reason : null) === 'LINK_LOST' ? '일시정지 · 연결 끊김' : '일시정지') : null;
   // 진행 막대: 목록 current_run(x.mission), 없으면 화면 state.run 이 아직 도는 임무일 때만(01:02 K-07: 끝난 run 이 state 에 남아 «할 일 34/36» 이 남던 것)
-  const m = missionOf(x.mission) ?? (run && runOn(x, s) && run.progress.total ? { name: '', done: run.progress.done, total: run.progress.total } : null);
+  const returning = returningOf(x, s);   // 복귀 중: 진행 막대 없음(넘긴 지점은 완료가 아님 · 조정 12/04 04:30)
+  const m = returning ? null : missionOf(x.mission) ?? (run && runOn(x, s) && run.progress.total ? { name: '', done: run.progress.done, total: run.progress.total } : null);
   const loc = s?.location ?? (x.unknown === 'summary' ? null : x.location ?? null);
   const fl = loc?.floor_id ? places.get(loc.floor_id) : undefined;
   const at = av?.label ?? (loc ? fl ?? (loc.x != null && loc.y != null ? `위치 ${loc.x.toFixed(1)}, ${loc.y.toFixed(1)} m` : null) : null);
@@ -185,7 +187,7 @@ export function facts(x: Robot, me: string, places: Map<string, string>, av?: Av
     x, byTemp, demo, charging, job: av?.job ?? null, level, why, alert: needs(x) || !!lvTemp || !!incident,
     flag: incident ? incidentText(incident) : level ? `${LEVEL_TEXT[level]} · ${why}` : null,
     incident, sim, lostNow: gone, lostAt: gone ? hm(x.seenAt) ?? '' : null, paused,
-    act, walk, onRun, driving, mode: s?.gait?.gait ? GAIT_NAME[s.gait.gait] ?? s.gait.gait : '', mission: m, place, hot: h,
+    act, walk, onRun, driving, returning, mode: s?.gait?.gait ? GAIT_NAME[s.gait.gait] ?? s.gait.gait : '', mission: m, place, hot: h,
     // 시뮬도 서버가 배터리 · 관절 온도를 보낸다(조정 02:30 · K-08): 데모와 같은 칸 규칙, 값이 정말 없을 때만 «없음»
     bat: sim && bat == null ? ['없음', ''] : [bat ?? '', charging ? '충전 중' : av?.job ? (av.job.kind === 'maint' ? '점검 중' : '배터리 교체') : left != null ? `약 ${left} 분` : ''],
     temp: sim && !tv ? ['없음', '', ''] : tv ? [tv, lvTemp ? LEVEL_TEXT[lvTemp] : '보통', lvTemp === 'bad' || lvTemp === 'crit' ? ' r' : lvTemp === 'warn' ? ' w' : ''] : ['', '', ''],
@@ -297,7 +299,7 @@ function RealCam({ id }: { id: string }) {
  *  1 끊김(다시 붙는 중 = «다시 연결 중», 꺼짐 = «연결 끊김») 2 정지 잠금 3 넘어짐(robot_info.fallen) 4 점검(가용 MAINTENANCE)
  *  5 충전(가용 CHARGING) · 그 둘이 아닐 때 일정 칸 배터리 교체 6 임무(사용자 시뮬 = «시뮬 중», 데모 · 실기 = «임무 중», 멈춤 = «임무 멈춤») 7 그 밖 «대기 · 임무 전».
  *  «조종 중»은 서버가 조종권 안에 실제 입력 여부를 줄 때까지 내지 않는다(값 없으면 7). 상태를 아직 모르면(요약 · 받는 중) null */
-export type Badge = { key: 'relink' | 'lost' | 'pre' | 'latched' | 'fallen' | 'maint' | 'swap' | 'charging' | 'paused' | 'run' | 'simrun' | 'driving' | 'idle'; text: string; icon: keyof typeof IC; col: string; pulse: boolean; dim?: boolean; why?: string };
+export type Badge = { key: 'relink' | 'lost' | 'pre' | 'latched' | 'fallen' | 'maint' | 'swap' | 'charging' | 'paused' | 'ret' | 'run' | 'simrun' | 'driving' | 'idle'; text: string; icon: keyof typeof IC; col: string; pulse: boolean; dim?: boolean; why?: string };
 const GREY = 'var(--u5-grey)';   // 어둠 #a9b8c6 · 밝음 on-surface-muted #5E6662(u5.css · 팀장 03:14 밝은 판 전용)
 /** «연결 전» 점(팀장 02:14 두 안): 'still' = B 하얀 점 멈춤 · 흐리게(기본), 'pulse' = A 하얀 점 펄스. 주소 ?preDot=pulse(또는 #… ?preDot=pulse)로 A 를 볼 수 있음 */
 export const PRE_DOT: 'still' | 'pulse' = 'still';
@@ -338,6 +340,7 @@ export function tileBadge(f: TileFacts): Badge | null {
   if (f.job?.kind === 'maint') return { key: 'maint', text: '점검 중', icon: 'wrench', col: GREY, pulse: true };
   if (f.charging) return { key: 'charging', text: '충전 중', icon: 'bolt', col: 'var(--u5-on)', pulse: true };   // 글 하양(밝은 판 그라파이트) · 점 초록(팀장 02:14)
   if (f.job) return { key: 'swap', text: '배터리 교체', icon: 'bat', col: GREY, pulse: false };
+  if (f.returning) return { key: 'ret', text: '복귀 중', icon: 'home', col: GREY, pulse: true };   // 인계 · 복귀 실행은 임무 중이 아님(조정 12/04 04:30)
   if (f.onRun) return f.paused ? { key: 'paused', text: '임무 멈춤', icon: 'warn', col: 'var(--u5-amb)', pulse: true, why: f.paused }
     : f.sim ? { key: 'simrun', text: '시뮬 중', icon: 'box', col: 'var(--u5-sim)', pulse: true } : { key: 'run', text: '임무 중', icon: 'flag', col: 'var(--u5-ok)', pulse: true };
   // 조종 중: 서버 lease.driving === true 일 때만(팀장 01:4x) · 임무 다음 · 대기 앞. 틀은 임무 중과 같게(글 초록 · 점 빨강 · 펄스)
@@ -389,8 +392,8 @@ function Tile({ f, sel, front, open, boards, cells = true, drop = 0 }: { f: Tile
     <Cv f={f} front={front} hotMap={hotMap} boards={boards} />
     <div className="inf"><div className="nm"><b style={red ? { color: 'var(--u5-red)' } : undefined} translate="no">{f.x.name}</b>{f.sim && <span className="chip sim">시뮬</span>}{f.demo && <span className="chip" data-demo>데모</span>}<span className="md">{f.mode && I(15, IC.mode)}{f.mode}</span></div>
       {drop < 3 && <div className="ln">{(() => { // 임무 없는 타일도 늘 상태 줄(팀장 01:08 · 시안 K-08): 데모 · 실기 대기 = «임무 전 · 대기», 시뮬 대기 = «임무 전 · 시뮬 등록»
-        const txt = f.mission?.name || (f.charging ? '충전 중' : f.job ? f.job.text : f.sim ? '임무 전 · 시뮬 등록' : idleNow(f.x) ? '임무 전 · 대기' : '');
-        return <>{I(16, f.mission ? IC.flag : f.charging ? IC.bolt : f.job ? (f.job.kind === 'maint' ? IC.wrench : IC.bat) : f.sim || txt ? IC.home : IC.flag, undefined, !txt)}<span>{txt}</span></>; })()}{drop < 2 && f.mission && f.mission.total > 0 && <em>할 일 {f.mission.done} / {f.mission.total}</em>}</div>}
+        const txt = f.mission?.name || (f.returning ? '복귀 중' : f.charging ? '충전 중' : f.job ? f.job.text : f.sim ? '임무 전 · 시뮬 등록' : idleNow(f.x) ? '임무 전 · 대기' : '');
+        return <>{I(16, f.mission ? IC.flag : f.returning ? IC.home : f.charging ? IC.bolt : f.job ? (f.job.kind === 'maint' ? IC.wrench : IC.bat) : f.sim || txt ? IC.home : IC.flag, undefined, !txt)}<span>{txt}</span></>; })()}{drop < 2 && f.mission && f.mission.total > 0 && <em>할 일 {f.mission.done} / {f.mission.total}</em>}</div>}
       {drop < 2 && f.mission && f.mission.total > 0 && <div className="pg"><i style={{ width: `${Math.round((f.mission.done / f.mission.total) * 100)}%` }}></i></div>}
       {drop < 1 && <div className="ln">{I(16, IC.pin)}<span>{f.place}</span></div>}
       {cells && <Sts f={f} />}</div>
@@ -509,7 +512,7 @@ function Picked({ f, open, me, cancel, refresh, cells = false }: { f: TileFacts;
   useRt();
   const { got, err } = useDetail(f.x.id, f.x.owner, cancel, refresh), hidden = f.x.unknown === 'summary';
   const s = hidden ? null : rt.get(f.x.id).state, loc = s ? s.location : got?.location ?? null;
-  const run = got?.current_run, runText = run ? `${run.scenario_name} · ${RUN[run.status] ?? run.status} · 할 일 ${run.progress.done} / ${run.progress.total}` : f.mission ? `${f.mission.name}${f.mission.total ? ` · 할 일 ${f.mission.done} / ${f.mission.total}` : ''}` : '진행 중인 임무가 없습니다';
+  const run = got?.current_run, runText = run?.returning ? `${run.scenario_name} · 복귀 중` : run ? `${run.scenario_name} · ${RUN[run.status] ?? run.status} · 할 일 ${run.progress.done} / ${run.progress.total}` : f.mission ? `${f.mission.name}${f.mission.total ? ` · 할 일 ${f.mission.done} / ${f.mission.total}` : ''}` : '진행 중인 임무가 없습니다';
   const lease = got?.lease, held = rt.get(f.x.id).holder;
   const who = held ? (held.id === me ? '나' : held.name) : lease ? (lease.holder_type === 'RUN' ? '임무' : lease.user ? (lease.user.id === me ? '나' : lease.user.display_name) : '') : '없음';
   return <div className="pane" style={{ padding: '18px 18px 18px' }} data-picked><div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl" translate="no">{f.x.name}</span></div>

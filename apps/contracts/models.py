@@ -350,6 +350,9 @@ class CurrentRun(Contract):
     # 그 판의 경유점은 GET /scenarios/{scenario_id}?version={scenario_version} 로 읽는다.
     scenario_id: UUID | None = None
     scenario_version: int | None = None
+    # 인계 · 복귀 실행 (조정 12/04 04:30): 남은 지점을 복귀 (OPERATOR_RETURN) 로 넘기고 충전 자리로 가는 중이면 true.
+    # 화면은 「임무 중」 이 아니라 「복귀 중」 으로 그리고, progress.done 은 그때 넘긴 지점을 세지 않는다. 아니면 칸 없음.
+    returning: bool | None = Field(default=None, strict=True, exclude_if=lambda v: v is None)
 
 
 class DeviceStatusCode(Contract):
@@ -4725,6 +4728,9 @@ class RunSnapshot(Contract):
         '지금 위치 → 다음 경유점 (progress.done 번째) → … → 끝 경유점 꺾은선 길이다 (장애물을 돌아가는 실제 길보다 짧을 수 있다). '
         '끝난 뒤 돌아가기 (finish) 는 넣지 않는다. COMPLETED 는 0. 위치를 모르거나 다른 층 · 지도판이거나 경로 · 진행이 어긋나거나 '
         'FAILED · CANCELED 면 null. 에이전트가 보낸 값은 쓰지 않는다.'))
+    # 복귀 중 (조정 12/04 04:30): 서버가 화면 상태 (ScreenState.run) 에만 싣는다. 남은 지점을 복귀 (OPERATOR_RETURN) 로 넘기고
+    # 충전 자리로 가는 실행이면 true 이고, 그때 progress.done 은 넘긴 지점을 세지 않는다. 아니면 칸 없음.
+    returning: bool | None = Field(default=None, strict=True, exclude_if=lambda v: v is None)
 
     @model_validator(mode='after')
     def paused_reason(self):

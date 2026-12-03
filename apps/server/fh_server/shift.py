@@ -258,24 +258,39 @@ def _refuse(*_args, **_kwargs):
 
 
 def confirmed_done(db, org_id, run_id):
-    """서버가 기록한 원래 실행의 끝낸 지점 수: run.update 의 progress.done 과 앞에서부터 이어진 DONE · SKIPPED 단계 중 큰 것.
+    """(서버가 기록한 원래 실행의 끝낸 지점 수, 복귀로 넘긴 지점이 있는가). 끝낸 지점 = 앞에서부터 이어진 DONE · 건너뜀
+    단계와 run.progress.done 중 큰 것. 복귀로 넘긴 지점이 있으면 단계만.
 
     Codex 1203p 7 차: 원본 연결이 끝난 뒤 (NO_LINK) 관문이 원본 프레임을 하나도 보지 못하면 진행도가 0 이라 대기조가
-    첫 지점부터 갔다 (1/4 · 2/12 완료 뒤 start_from=0). 끊기기 전에 서버가 받은 기록은 DB 에 남아 있다."""
+    첫 지점부터 갔다 (1/4 · 2/12 완료 뒤 start_from=0). 끊기기 전에 서버가 받은 기록은 DB 에 남아 있다.
+    복귀 (OPERATOR_RETURN) 로 넘긴 지점은 끝낸 것이 아니다: 복귀한 실행은 progress.done 이 전체 지점 수가 되므로
+    (executor/scenario_run.py) 그때는 단계만 센다 (04:30 인계 뒤 원 로봇 「13/13」)."""
     if run_id is None:
-        return 0
+        return 0, False
     run = db.scalar(select(Run).where(Run.org_id == org_id, Run.id == run_id))
     if run is None:
-        return 0
+        return 0, False
+    steps = db.execute(select(RunStep.idx, RunStep.status, RunStep.results).where(RunStep.run_id == run.id)
+                       .order_by(RunStep.idx)).all()
     done = (run.progress or {}).get('done')
     done = done if type(done) is int and done >= 0 else 0
     lead = 0
-    for idx, status in db.execute(select(RunStep.idx, RunStep.status).where(RunStep.run_id == run.id)
-                                  .order_by(RunStep.idx)):
-        if idx != lead or status not in ('DONE', 'SKIPPED'):
+    for idx, status, results in steps:
+        if idx != lead or not finished_step(status, results):
             break
         lead += 1
-    return max(done, lead)
+    if any(returned_step(status, results) for _, status, results in steps):
+        return lead, True  # progress.done 은 넘긴 지점까지 셌다
+    return max(done, lead), False
+
+
+def returned_step(status, results):
+    return status == 'SKIPPED' and (results or {}).get('reason') == 'OPERATOR_RETURN'
+
+
+def finished_step(status, results):
+    """끝낸 지점: DONE, 또는 복귀가 아닌 까닭으로 건너뜀 (재개 때 넘긴 지점, 11/28 19:24)."""
+    return status == 'DONE' or (status == 'SKIPPED' and not returned_step(status, results))
 
 
 def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery, source_stop=None):
@@ -298,7 +313,9 @@ def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery, 
                 or len(version.map_version_ids) != 1):
             return None
         where = (str(version.floor_ids[0]), str(version.map_version_ids[0]))
-        start_from = max(start_from or 0, confirmed_done(db, org_id, slot.run_id))
+        confirmed, returned = confirmed_done(db, org_id, slot.run_id)
+        # 복귀한 원본이 보고한 progress.done 은 넘긴 지점까지 센다: 그때는 서버가 기록한 끝낸 지점만 쓴다
+        start_from = confirmed if returned else max(start_from or 0, confirmed)
         candidates = []
         for robot in db.scalars(select(Robot).where(Robot.org_id == org_id, Robot.archived_at.is_(None),
                 Robot.simulation.is_(True), Robot.shift_group.in_(('STANDBY', 'ON_DUTY')),

@@ -655,6 +655,7 @@ export interface CurrentRun {
   scenario_version_id?: string | null;
   scenario_id?: string | null;
   scenario_version?: number | null;
+  returning?: boolean | null;
 }
 
 export interface Dashboard {
@@ -4156,6 +4157,7 @@ export interface PhoneRunUpdate {
   fail_code: string | null;
   /** 남은 경로 거리 (m). 서버가 화면 상태 (ScreenState.run) 에 싣는다. 에이전트 · 서버에 계획 경로 점이 없어 지금 위치 → 다음 경유점 (progress.done 번째) → … → 끝 경유점 꺾은선 길이다 (장애물을 돌아가는 실제 길보다 짧을 수 있다). 끝난 뒤 돌아가기 (finish) 는 넣지 않는다. COMPLETED 는 0. 위치를 모르거나 다른 층 · 지도판이거나 경로 · 진행이 어긋나거나 FAILED · CANCELED 면 null. 에이전트가 보낸 값은 쓰지 않는다. */
   remaining_m?: number | null;
+  returning?: boolean | null;
   t: "run.update";
 }
 
@@ -4834,6 +4836,7 @@ export interface RunSnapshot {
   fail_code: string | null;
   /** 남은 경로 거리 (m). 서버가 화면 상태 (ScreenState.run) 에 싣는다. 에이전트 · 서버에 계획 경로 점이 없어 지금 위치 → 다음 경유점 (progress.done 번째) → … → 끝 경유점 꺾은선 길이다 (장애물을 돌아가는 실제 길보다 짧을 수 있다). 끝난 뒤 돌아가기 (finish) 는 넣지 않는다. COMPLETED 는 0. 위치를 모르거나 다른 층 · 지도판이거나 경로 · 진행이 어긋나거나 FAILED · CANCELED 면 null. 에이전트가 보낸 값은 쓰지 않는다. */
   remaining_m?: number | null;
+  returning?: boolean | null;
 }
 
 export interface RunStarted {

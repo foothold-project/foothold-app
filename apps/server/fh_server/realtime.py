@@ -2506,7 +2506,7 @@ class Realtime:
             robot_info=state.get('robot_info'), policy_map=state.get('policy_map'),
             qr_wait=state.get('qr_wait') if online else None,
             posture=state.get('posture'), posture_result=state.get('posture_result'),
-            run=Realtime.run_with_remaining(state.get('reported_run'), state.get('location'), peer),
+            run=Realtime.returning_view(self, Realtime.run_with_remaining(state.get('reported_run'), state.get('location'), peer)),
             run_result=state.get('run_result'),
             real_run_ready=(bool(peer.server_drive and state.get('field_gate') == 'OPEN'
                                 and Realtime.real_run_capable(peer))
@@ -2526,6 +2526,27 @@ class Realtime:
                         if online and state.get('body_age_s') is not None else None),
             stop_applied=stop_applied, unlock_refused=state.get('unlock_refused'), stop_gen=state.get('stop_gen'),
             applied=state.get('applied')).model_dump(mode='json')
+
+    @staticmethod
+    def note_return(rt, payload):
+        """기록된 RUN_WAYPOINT_SKIPPED (OPERATOR_RETURN) 로 그 실행이 복귀 중임을 적는다 (조정 12/04 04:30): run_id → 넘긴 첫 지점.
+        화면 state.run 이 목록 갱신을 기다리지 않고 「복귀 중」 이 되게 (returning_view). 서버 목록은 DB 단계로 따로 판정한다."""
+        if payload.t != 'event' or payload.code != 'RUN_WAYPOINT_SKIPPED' or payload.data.get('reason') != 'OPERATOR_RETURN':
+            return
+        run, idx = payload.data.get('run_id'), payload.data.get('idx')
+        if run is None or type(idx) is not int:
+            return
+        marks = rt.__dict__.setdefault('returning_runs', {})
+        marks[str(run)] = min(marks.get(str(run), idx), idx)
+
+    @staticmethod
+    def returning_view(rt, run):
+        """복귀 중인 실행의 화면 run: returning = true, progress.done = 넘긴 첫 지점 (그 앞 지점만 끝낸 것)."""
+        first = rt.__dict__.get('returning_runs', {}).get(str((run or {}).get('run_id')))
+        if first is None or run.get('status') in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'):
+            return run
+        progress = run.get('progress') or {}
+        return {**run, 'returning': True, 'progress': {**progress, 'done': min(first, progress.get('done', first))}}
 
     @staticmethod
     def run_with_remaining(run, location, peer):
@@ -3428,6 +3449,7 @@ class Realtime:
                         continue
                     if isinstance(payload, dict):
                         payload = AGENT.validate_python(payload)
+                    Realtime.note_return(self, payload)
                     identifier = payload.run_id if payload.t == 'run.update' else payload.data.get('run_id')
                     try:
                         current = await self.read(snapshot, self.factory, self.settings.org_id, rid, identifier)

@@ -83,6 +83,13 @@ export const eunNeun = (name: string) => {
 export const RUN_END = new Set<string>(['COMPLETED', 'FAILED', 'CANCELED', 'ABORTED']);
 /** 임무 중 = 받은 state 가 있으면 그 run, 없으면(요약만 · 첫 state 전) 목록 current_run. 끝난 상태만 임무 없음(PAUSED 는 임무 중).
  *  관제 걷기(D1) · 정지 대상 · 끝낸 시뮬 슬롯이 같은 판정을 쓴다(서버 스케줄러는 담당 없는 로봇으로도 임무를 돌린다 · app-lx 22:06) */
+/** 복귀 중 = 서버가 준 returning(인계 · 복귀로 남은 지점을 넘기고 충전 자리로 가는 실행 · 조정 12/04 04:30 · 04:36).
+ *  받은 state.run 이 있으면 그것(목록 갱신을 기다리지 않음), 없으면 목록 current_run. 같은 실행의 목록 표시도 함께 본다 */
+export const returningOf = (r: Pick<Robot, 'run'>, s?: { run?: { run_id: string; status: string; returning?: boolean | null } | null } | null) => {
+  const live = s?.run ?? null;
+  if (live) return !RUN_END.has(live.status) && (live.returning === true || (r.run?.returning === true && r.run.id === live.run_id));
+  return r.run?.returning === true && !RUN_END.has(r.run.status);
+};
 export const runOn = (r: Pick<Robot, 'run'>, s?: { run?: { status: string } | null } | null) => { const rs = s ? s.run ?? null : r.run ?? null; return !!rs && !RUN_END.has(rs.status); };
 /** 끝낸 시뮬 슬롯 = 담당 없는 사용자 시뮬 · 데모 아님 · 임무 없음. s = 받은 state(있으면) */
 export const idleSim = (r: Pick<Robot, 'sim' | 'owner' | 'demo' | 'run'>, s?: { run?: { status: string } | null } | null) => !!r.sim && !r.owner && !r.demo && !runOn(r, s);
@@ -118,7 +125,7 @@ export const toRobot = (r: RobotSummary, sims: string[] = []): Robot => ({
   defaultGait: (r as { default_gait?: GaitName | null }).default_gait,
   disconnectedAt: r.disconnected_at,
   battery: r.battery?.soc ?? null, online: r.connection === 'ONLINE', seenAt: clock(r.location?.updated_at ?? r.battery?.updated_at), status: r.status,
-  mission: r.current_run ? `${r.current_run.scenario_name} ${r.current_run.progress.done}/${r.current_run.progress.total}` : undefined, run: r.current_run ?? null,
+  mission: r.current_run && !r.current_run.returning ? `${r.current_run.scenario_name} ${r.current_run.progress.done}/${r.current_run.progress.total}` : undefined, run: r.current_run ?? null,   // 복귀 실행(returning)은 임무 진척이 아님(조정 12/04 04:30)
   holder: r.lease && { type: r.lease.holder_type === 'RUN' ? 'RUN' : 'USER', id: r.lease.user?.id ?? null, name: r.lease.user?.display_name ?? '', driving: (r.lease as { driving?: boolean }).driving === true },   // driving: 계약 생성물에 오기 전이라 선택 칸으로 읽음
   listedAt: clock(new Date().toISOString()), location: r.location, devices: r.devices, sim: r.simulation,
   phoneRelay: r.phone_relay ?? null, phoneRelayAt: performance.now(), robotInfo: r.robot_info ?? null,

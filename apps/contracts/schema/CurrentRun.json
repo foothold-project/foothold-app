@@ -47,6 +47,18 @@
     "progress": {
       "$ref": "#/$defs/Progress"
     },
+    "returning": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Returning"
+    },
     "scenario_id": {
       "anyOf": [
         {
