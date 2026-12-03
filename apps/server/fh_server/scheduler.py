@@ -819,6 +819,15 @@ class Scheduler:
             marks.pop(rid, None)
             rt.__dict__.get('relink_resumed', set()).discard(str(item['run_id']))
             rt.__dict__.setdefault('relink_refused', set()).add(str(item['run_id']))
+            # Codex 1203p 4 차: 대기조가 출발하기 전 (같은 틱의 shift.tick 앞) 원본에 내준 RUN 조종권 · 0 확인 예약을 거둔다.
+            # 에이전트에는 lease null 다음 stop 이 가서, 이미 보낸 resume 이 늦게 닿아도 옛 lease_id 라 NOT_CONTROLLER 다.
+            # 사람이 쥔 조종권 · 사람의 예약은 건드리지 않는다.
+            r = rt.arbiter.robot(rid)
+            if ((r.holder is not None and r.holder.holder_type == 'RUN' and r.holder.actor is None)
+                    or (r.holder is None and r.transfer is not None and r.transfer.actor is None)):
+                rt.apply(rt.arbiter.revoke(rid, op=None, cause='run_paused'))  # 잠그지 않고 0 으로 세움
+            if (rt.scheduled_runs.get(rid) or {}).get('run_id') == item['run_id']:
+                rt.scheduled_runs.pop(rid, None)
             return
         r = rt.arbiter.robot(rid)
         holder = r.holder
