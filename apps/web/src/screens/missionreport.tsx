@@ -103,7 +103,7 @@ export function useCompare(id: string, robotId: string | null, cancel?: AbortSig
     if (!day) return;
     let live = true;
     // 새벽 실행(06:00 전)은 하루 모의 실행 · 일정의 전날 하루(06:00 ~ 다음 날 06:00)에 든다: 전날 · 그날 둘 다 받아 맞댐(납품 14 · H31 · 04:11 K-14 가 12/03 예행과 못 맞대던 것)
-    const prev = localDay(Date.parse(`${day}T12:00:00`) - 24 * 3600_000), days = [prev, day];
+    const days = [day, localDay(Date.parse(r!.started_at) - 864e5)];   // 통합 1204b: 임무 가지(db085e285)의 두 날 + 기준(a3360da77)의 id 겹침 없애기
     Promise.all(days.map((d) => api.schedule(d, 'Asia/Seoul', cancel).then((x) => x.slots, () => [] as ScheduleSlot[])))
       .then((l) => live && setSlots([...new Map(l.flat().map((x) => [x.id, x])).values()]));
     Promise.all(days.map((d) => findReports(d, (q) => api.missionReports(q, cancel))))
