@@ -103,17 +103,28 @@ class DriveSession(Session):
         onboard = getattr(getattr(self, 'mapping', None), 'onboard', None)
         return self.scan_start is not None or bool(onboard is not None and onboard.scanning())
 
-    def _scan_classic_seen(self):
-        """신선한 표본이 Classic 이고 이미 잡힌 다른 걷기 요청이 없다 (SDK 접수 · 옛 표본만으로는 아님, Codex 12/03 반려 2)."""
+    def _scan_classic_seen(self, after=None):
+        """지금 받은 표본 (0.2 초 안) 이 순정 Classic (2010) 이고 이미 잡힌 다른 걷기 요청이 없다. after: 이 SportModeState
+        순번보다 뒤에 받은 표본만 (SDK 접수 · 실행기 인계 뒤, Codex 12/03 반려 1 · 2차 1). 칩의 「마지막 모드 기억」 은 쓰지 않는다."""
         gait = self.posture_sink.gait
-        return gait.pending is None and gait.mode() == 'classic'
+        if gait.pending is not None or gait.mode() != 'classic':
+            return False
+        return after is None or self.posture_sink._posture_sample().get('sequence', -1) > after
 
     def _settle_scan_start(self):
         """기다리는 start 를 끝낼 수 있으면 끝낸다. 지도 길 start 는 Classic 을 실제로 본 뒤에만 (Codex 12/03 반려 1 · 2).
-        바꾸기 거절 · 실패 · 덮임이면 녹화 없이 세션을 닫게 하고, 접수 뒤 SCAN_CONFIRM_S 안에 Classic 이 안 보여도 닫게 한다."""
+        바꾸기 거절 · 실패 · 덮임 · 접수 뒤 STOP 이면 녹화 없이 세션을 닫게 하고, 접수 뒤 SCAN_CONFIRM_S 안에 Classic 이
+        안 보여도 닫게 한다. 인정하는 표본은 요청 뒤 · 실행기가 순정으로 돌려준 뒤에 받은 것만 (held['after'] 순번 뒤)."""
+        from .sink import start_active
         held = self.scan_start
+        if held is None:
+            return
+        low = start_active()
+        if low or held['low']:
+            # 실행기가 쥔 동안 · 돌려받은 것을 처음 본 순간까지 받은 표본은 인정하지 않는다 (인계 전 2010, Codex 2차 1)
+            held['after'], held['low'] = self.feedback.latest_sport_sequence(), low
         gait = self.posture_sink.gait
-        if held is None or gait.pending is not None:
+        if gait.pending is not None:
             return
         result = gait.result
         ours = result is not None and result['request_id'] == held['request_id']
@@ -122,15 +133,18 @@ class DriveSession(Session):
         elif not ours or result['status'] in ('REJECTED', 'FAILED'):
             code = result['code'] if ours else None
             self._refuse_scan_start((SCAN_GAIT_FAILED, SCAN_TODO.get(code, '다시 누르기')))
-        elif self._scan_classic_seen():
-            self.scan_start = None
-            self.mapping.command(held['frame'])
-            for queued in held['queued']:
-                self.mapping.command(queued)
-        elif held['deadline'] is None:
-            held['deadline'] = self.now() + SCAN_CONFIRM_S   # SDK 접수 (SUCCEEDED) 부터 잰다
-        elif self.now() >= held['deadline']:
-            self._refuse_scan_start((SCAN_GAIT_FAILED, '다시 누르기'))
+        elif self.operator_stop:
+            self._refuse_scan_start(SCAN_LATCHED)   # 접수 뒤 확인을 기다리는 중 STOP (Codex 2차 2)
+        else:
+            if held['deadline'] is None:
+                held['deadline'] = self.now() + SCAN_CONFIRM_S   # SDK 접수 · 실행기 인계 (SUCCEEDED) 부터 잰다
+            if self.now() >= held['deadline']:
+                self._refuse_scan_start((SCAN_GAIT_FAILED, '다시 누르기'))   # 기한을 확인보다 먼저 본다 (2차 3)
+            elif self._scan_classic_seen(after=held['after']):
+                held, self.scan_start = self.scan_start, None
+                self.mapping.command(held['frame'])
+                for queued in held['queued']:
+                    self.mapping.command(queued)
 
     def _refuse_scan_start(self, refuse):
         """기다리던 start 를 녹화 · Point-LIO 없이 닫게 넘긴다. 뒤에 쌓인 pause · resume · save 는 버린다 (세션이 FAILED)."""
@@ -158,7 +172,8 @@ class DriveSession(Session):
                 and not self._scan_classic_seen()):   # 이미 Classic (신선한 표본 · 다른 요청 없음) 이면 몸 명령 없이 바로 녹화
             request_id = 'scan:' + str(frame.get('command_id') or frame.get('session_id'))[:120]
             self.scan_start = dict(frame={key: value for key, value in frame.items() if key != 'gait'},
-                                   request_id=request_id, deadline=None, queued=[])
+                                   request_id=request_id, deadline=None, queued=[],
+                                   after=self.feedback.latest_sport_sequence(), low=False)   # 요청 뒤 받은 표본만
             moving = self.core.intent != (0., 0., 0.) or self.core.out != (0., 0., 0.)
             if self.posture_sink.gait.request(request_id, 'classic', SCAN_START, moving=moving, latched=self.core.latch):
                 self.core.stop('gait requested')
