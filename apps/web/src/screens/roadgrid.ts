@@ -8,7 +8,11 @@ import { toPixel } from './mapbase';
 
 type V = Pick<MapVersion, 'id' | 'origin' | 'resolution' | 'height' | 'width'>;
 export type Roads = { w: number; h: number; k: number; road: Uint8Array };
-const cache = new Map<string, Roads | null | 'loading'>();
+const cache0 = new Map<string, Roads | null | 'loading'>(), subs = new Set<() => void>();
+// 읽기가 끝나면(성공 · 실패 모두) 기다리던 쪽에 알림 · 그림이 오기 전에 찍은 지점은 그때 동선을 계산(Codex 23:14 감사 38 줄)
+const cache = { has: (id: string) => cache0.has(id), get: (id: string) => cache0.get(id), set: (id: string, r: Roads | null | 'loading') => { cache0.set(id, r); if (r !== 'loading') subs.forEach((f) => f()); } };
+export const onRoads = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
+export const roadsLoading = (id: string) => cache0.get(id) === 'loading';
 
 /** 그림 → 도로 칸(칸 한 변 k 픽셀). 도로 칸이 너무 적거나 많으면(그림 꼴이 다름) null */
 export function roadsFrom(px: Uint8ClampedArray, W: number, H: number): Roads | null {
@@ -54,7 +58,7 @@ export function ensureRoads(v: V) {
 }
 export const roadsOf = (id: string) => { const r = cache.get(id); return r && r !== 'loading' ? r : null; };
 /** 시험용: 판 id 에 도로 칸을 바로 둠 */
-export const setRoads = (id: string, r: Roads | null) => { cache.set(id, r); };
+export const setRoads = (id: string, r: Roads | null | 'loading') => { cache.set(id, r); };
 
 const toWorld = (v: V, px: number, py: number): [number, number] => {
   const [ox, oy, yaw] = v.origin, c = Math.cos(yaw), s = Math.sin(yaw), u = px * v.resolution, w = (v.height - py) * v.resolution;
@@ -119,5 +123,16 @@ export function roadVia(v: V, a: { x: number; y: number }, b: { x: number; y: nu
   // 꺾는 점끼리도 가로 · 세로가 되게 이웃 값 맞춤
   for (let i = 1; i < pts.length; i++) { const p = pts[i - 1], q = pts[i]; if (Math.abs(p[0] - q[0]) < Math.abs(p[1] - q[1])) q[0] = p[0]; else q[1] = p[1]; }
   const out = pts.filter((p, i) => Math.hypot(p[0] - (i ? pts[i - 1][0] : a.x), p[1] - (i ? pts[i - 1][1] : a.y)) > 0.5 && Math.hypot(p[0] - b.x, p[1] - b.y) > 0.5);
-  return out.map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100]);
+  return orth([a.x, a.y], out.map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100]), [b.x, b.y]);
+}
+
+/** a → 사이 점들 → b 가 어떤 경우에도 가로 · 세로 조각만이 되게: 비스듬한 조각마다 모서리 한 점(먼저 가로)을 끼움 · 같은 자리 점은 뺌. 사이 점만 돌려줌 */
+export function orth(a: [number, number], mid: [number, number][], b: [number, number]): [number, number][] {
+  const out: [number, number][] = [];
+  let p = a;
+  for (const q of [...mid, b]) {
+    if (Math.abs(p[0] - q[0]) > 0.01 && Math.abs(p[1] - q[1]) > 0.01) { const c: [number, number] = [q[0], p[1]]; out.push(c); p = c; }
+    if (q !== b && (Math.abs(p[0] - q[0]) > 0.01 || Math.abs(p[1] - q[1]) > 0.01)) { out.push(q); p = q; }
+  }
+  return out;
 }

@@ -12,7 +12,7 @@ import { floorName, type Place } from './maps';
 import type { Rehearse as AtMap } from './keep';
 import type { Cam3 } from './missionsu6map3d';
 import { TOAST_MS, useToast } from '../proto/toasts';
-import { ensureRoads, roadVia } from './roadgrid';
+import { ensureRoads, onRoads, roadVia, roadsLoading } from './roadgrid';
 import { KINDS, UNKNOWN_KIND, jobTitle, kindForAction, kindLabel, kindOf, missionKind, plainName, type Kind } from './missionkinds';
 
 export { KINDS, UNKNOWN_KIND, kindLabel, kindOf, missionKind, type Kind } from './missionkinds';
@@ -182,17 +182,25 @@ export function elbow(route: Route, a: ScenarioWaypoint | undefined, b: Scenario
   // 도로 칸이 있는 판: 도로 · 통로를 따라 꺾는 점들(팀장 12/03 22:30 그림 248 · 건물 위 동선 금지)
   const via = route.v ? roadVia(route.v, a, b) : null;
   if (via) return via.map((q) => point(route, q, mv)).filter((q): q is ScenarioWaypoint => !!q);
-  if (Math.abs(a.x - b.x) < 0.5 || Math.abs(a.y - b.y) < 0.5) return [];
+  if (Math.abs(a.x - b.x) < 0.01 || Math.abs(a.y - b.y) < 0.01) return [];   // 조금이라도 비스듬하면 모서리(대각선 0)
   const c = ([[b.x, a.y], [a.x, b.y]] as [number, number][]).map((q) => point(route, q, mv)).filter((q): q is ScenarioWaypoint => !!q);
   const ok = c.find((q) => !route.inNoGo(q)) ?? c[0];
   return ok ? [ok] : [];
 }
 /** k 자리에 새 지점 w 를 끼우며 앞 · 뒤 지점과 직각으로 잇는다. 새 지점의 차례를 돌려줌 */
-export function insertSquare(e: Edit, route: Route, k: number, w: ScenarioWaypoint) {
-  const l = e.body.waypoints, mv = ofKind(Object.values(e.jobs), 'MOVE');
-  const before = elbow(route, l[k - 1], w, mv), pts = [...before, w, ...elbow(route, w, l[k], mv)];
+export function insertSquare(e: Edit, route: Route, k: number, w: ScenarioWaypoint, auto?: Set<ScenarioWaypoint>, base?: ScenarioWaypoint[]) {
+  const l = base ?? e.body.waypoints, mv = ofKind(Object.values(e.jobs), 'MOVE');
+  const before = elbow(route, l[k - 1], w, mv), after = elbow(route, w, l[k], mv), pts = [...before, w, ...after];
+  [...before, ...after].forEach((q) => auto?.add(q));
   const nl = [...l]; nl.splice(Math.max(0, Math.min(k, l.length)), 0, ...pts); e.put({ ...e.body, waypoints: nl });
   return k + before.length;
+}
+/** 지도 그림(도로 칸)이 늦게 오면: 그 전에 넣은 지점 w 의 앞 · 뒤 모서리 점(auto)을 빼고 도로 길로 다시 잇는다(Codex 23:14 감사 38 줄). w 가 지워졌으면 아무것도 안 함 */
+export function reroute(e: Edit, route: Route, w: ScenarioWaypoint, auto: Set<ScenarioWaypoint>) {
+  const l = e.body.waypoints.filter((q) => !auto.has(q)), k = l.indexOf(w);
+  if (k < 0) return -1;
+  l.splice(k, 1); auto.clear();
+  return insertSquare(e, route, k, w, auto, l);
 }
 
 /** 지도 칸 공통: 누름 · 우클릭 → 둥근 차림(고르는 임무가 정해져 있으면 바로 그 자리) · 지점 누름 → 고름 */
@@ -201,7 +209,15 @@ export function EditMap({ e, x, route, sel, setSel, pending, setPending, robot, 
   /** 새 지점을 끼울 자리(목록 «이 뒤에 넣기») · 없으면 끝 */ at?: number | null; /** 위에서 본 2D 로만(목록 보기) */ top?: boolean }) {
   const [menu, setMenu] = useState<{ m: [number, number]; at: [number, number]; i?: number } | null>(null);
   useEffect(() => { if (route.v) ensureRoads(route.v); }, [route.v?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const add = (m: Mission, at: [number, number]) => { const w = point(route, at, m); if (!w || e.ro) return; setSel(insertSquare(e, route, ins ?? e.body.waypoints.length, w)); setPending(null); setMenu(null); };
+  // 지도 그림(도로 칸)을 읽는 중에 찍은 지점은 줄에 두었다가 다 읽으면 그때 동선(도로 · 꺾은선)을 계산해 넣음
+  // 그림을 읽는 중에 찍은 지점은 우선 직각 모서리로 넣고, 다 읽으면 그 지점 앞 · 뒤 동선을 도로 길로 다시 계산
+  const wait = useRef<{ w: ScenarioWaypoint; auto: Set<ScenarioWaypoint> }[]>([]), [, setTick] = useState(0);
+  useEffect(() => onRoads(() => setTick((t) => t + 1)), []);
+  useEffect(() => { if (!wait.current.length || !route.v || roadsLoading(route.v.id)) return;
+    const x = wait.current.shift()!; const k = reroute(e, route, x.w, x.auto); if (k >= 0) setSel(k); });   // 하나씩(다시 잇고 새 초안으로 그린 뒤 다음)
+  const place1 = (w: ScenarioWaypoint) => { const late = !!route.v && roadsLoading(route.v.id), auto = new Set<ScenarioWaypoint>();
+    setSel(insertSquare(e, route, ins ?? e.body.waypoints.length, w, auto)); if (late) wait.current = [...wait.current.slice(-19), { w, auto }]; };
+  const add = (m: Mission, at: [number, number]) => { const w = point(route, at, m); if (!w || e.ro) return; place1(w); setPending(null); setMenu(null); };
   // 지점의 종류 바꾸기 = 그 종류 임무로 바꿈(자리 · 머무는 시간은 그대로)
   const swap = (i: number, m: Mission) => { if (e.ro) return; e.put({ ...e.body, waypoints: e.body.waypoints.map((y, k) => (k === i ? { ...y, mission_id: m.id, mission_version: m.version } : y)) }); setMenu(null); };
   return <>
@@ -214,7 +230,7 @@ export function EditMap({ e, x, route, sel, setSel, pending, setPending, robot, 
         }}>{robot && <RobotPill robot={robot} route={route} label={`${robot.name} ${KIND_NAME[robotKind(robot)]} · 지금 자리`} />}</RouteStage></div>
     {menu && <Radial at={menu.at} jobs={Object.values(e.jobs)} cur={menu.i != null && e.body.waypoints[menu.i] ? kindOf(e.body.waypoints[menu.i], e.jobs) : undefined}
       pick={(m) => (menu.i != null ? swap(menu.i, m) : add(m, menu.m))} close={() => setMenu(null)}
-      again={menu.i != null && !e.ro ? () => { const w0 = e.body.waypoints[menu.i!]; if (w0) setSel(insertSquare(e, route, ins ?? e.body.waypoints.length, { ...w0 })); setMenu(null); } : undefined}
+      again={menu.i != null && !e.ro ? () => { const w0 = e.body.waypoints[menu.i!]; if (w0) place1({ ...w0 }); setMenu(null); } : undefined}
       drop={menu.i != null && !e.ro ? () => { drop1(e, menu.i!); setSel(null); setMenu(null); } : undefined} />}
     {children}
   </>;
