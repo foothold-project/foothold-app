@@ -3811,7 +3811,9 @@ class Realtime:
                     if msg.probe is not None:   # 에이전트 왕복 측정 (Codex 6차): 받자마자 되돌린다
                         # 왕복을 재는 에이전트 (262dfe921 뒤) 는 goal.auth 맥박 TTL 을 스스로 집행한다: 인증 늦은 목표는
                         # 잠그지 않는 STOP 으로 세우고 목표를 남긴다 (stop_stale_goal). 순번이 없으면 옛 에이전트로 본다.
-                        peer.goal_auth_agent = True
+                        # 서버가 보낸 ping 에 짝이 맞는 (3 초 안) 답일 때만 표시한다 (3 차 관문 · Codex 10 차 회귀).
+                        if sent is not None and 0 <= self.clock() - sent < 3:
+                            peer.goal_auth_agent = True
                         # echo 나이는 이 답을 부른 서버 ping 을 만든 시각부터 (Codex 8 차: 서버에 닿기 전 520 ms 지연은
                         # 큐 나이에 안 보인다). 짝 없는 답이면 지금부터 (더 젊게 보이지만 그런 probe 는 goal_gate 에 안 쓴다).
                         peer.echo_origin = {msg.probe: sent} if sent is not None else {}
