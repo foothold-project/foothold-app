@@ -3,6 +3,7 @@
 // 몸 좌표 판(lidar_link · 시뮬 body)은 자리가 없어 쌓지 않고 받은 그대로. 칸이 ACC_CAP 를 넘으면 가장 오래된 칸부터 비운다. 그림만 · 명령 0.
 import { useMemo } from 'react';
 import type { DriveFeed } from './drivemedia';
+import { inBase } from './lidarmount';
 
 /** 쌓는 칸 한 변(m) · 칸 수 상한(lidar3d CAP_BIG 200 000 아래) */
 export const ACC_CELL = 0.1, ACC_CAP = 150_000;
@@ -54,7 +55,7 @@ export const stackable = (f: Pick<DriveFeed, 'frame' | 'pose' | 'body'>) => !f.b
  *  같은 로봇의 같은 흐름이면 쌓은 점을 그대로 쓴다. 비우는 때는 흐름(lidarStream · epoch)이나 기준(frame)이 바뀔 때뿐.
  *  최근에 본 로봇 ACC_ROBOTS 대까지 둔다(한 대 약 3 MB · 다른 로봇을 골랐다 돌아와도 이어짐) */
 export const ACC_ROBOTS = 4;
-const STORE = new Map<string, { acc: Accum; key: string; ver: number }>();
+const STORE = new Map<string, { acc: Accum; key: string; ver: number; pose?: DriveFeed['pose'] }>();
 export function robotAccum(robot: string) {
   let s = STORE.get(robot);
   if (s) STORE.delete(robot);
@@ -70,11 +71,28 @@ export const dropAccums = () => STORE.clear();
  *  흐름(lidarStream · epoch)이나 기준이 바뀌면 비우고 다시. 쌓을 수 없는 판은 받은 그대로 */
 export function useLidarAccum(f: DriveFeed, robot: string): DriveFeed {
   return useMemo(() => {
+    if (f.frame === 'lidar_link' && !f.body && f.n > 0) return overlay(f, STORE.get(robot));
     if (!stackable(f) || f.n <= 0) return f;
     const key = `${robot}\n${f.lidarStream ?? ''}\n${f.frame}`;
     const s = robotAccum(robot);
     if (s.key !== key) { s.acc.clear(); s.key = key; s.ver = -1; }
     if (f.ver !== s.ver) { s.acc.add(f.xyz, Math.min(f.n, Math.floor(f.xyz.length / 3))); s.ver = f.ver; }
+    s.pose = f.pose;
     return { ...f, xyz: s.acc.xyz, n: s.acc.n, ver: s.acc.ver, edge: undefined, lidarStream: undefined };
   }, [f, robot]);
+}
+
+/** 원시 lidar_link 판(조정 12/03 18:22 · LIDAR-REGRESS 9 절: 순정에서 일어서면 에이전트가 odom 판 사이에 원시 판으로 떨어질 수 있음):
+ *  쌓은 odom 누적은 지우지 않고, 그 판은 마지막 odom 자세로 옮겨 지금 판으로만 겹쳐 그린다(누적에 넣지 않음). 누적이 없으면 받은 그대로 */
+function overlay(f: DriveFeed, s: { acc: Accum; pose?: DriveFeed['pose'] } | undefined): DriveFeed {
+  const p = s?.pose;
+  if (!s || !p || s.acc.n <= 0) return f;
+  const b = inBase(f), m = Math.min(b.n, Math.floor(b.xyz.length / 3)), n0 = s.acc.n;
+  const xyz = new Float32Array((n0 + m) * 3), c = Math.cos(p.yaw), sn = Math.sin(p.yaw);
+  xyz.set(s.acc.xyz.subarray(0, n0 * 3));
+  for (let i = 0; i < m; i++) {
+    const x = b.xyz[i * 3], y = b.xyz[i * 3 + 1];
+    xyz[(n0 + i) * 3] = p.x + c * x - sn * y; xyz[(n0 + i) * 3 + 1] = p.y + sn * x + c * y; xyz[(n0 + i) * 3 + 2] = p.z + b.xyz[i * 3 + 2];
+  }
+  return { ...f, frame: 'odom', pose: p, xyz, n: n0 + m, ver: ++VER, edge: undefined, lidarStream: undefined };
 }

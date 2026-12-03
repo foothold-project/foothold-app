@@ -77,6 +77,17 @@ describe('로봇 단위 누적(팀장 12/03 17:55 「라이다 전체 뷰도 서
     h.rerender({ f: scan(3, [[0, 4, 0.3]], 'r7/2'), r: 'r7' });
     expect(h.result.current.n).toBe(1);   // 에이전트가 다시 켜짐(새 epoch) = 비우고 다시
   });
+  it('[조정 18:22] odom 판 사이에 원시 lidar_link 판이 와도 누적을 지우지 않고 그 판은 지금 판으로만 겹침', () => {
+    dropAccums();
+    const raw = (ver: number, p: number[][]): DriveFeed => ({ ...scan(ver, p), frame: 'lidar_link', pose: null, body: false });
+    const h = renderHook(({ f }) => useLidarAccum(f, 'r7'), { initialProps: { f: scan(1, [[0, 2, 0.3], [1, 1, 0.3]]) } });
+    h.rerender({ f: raw(2, [[5, 0, 0]]) });
+    expect(h.result.current.frame).toBe('odom'); expect(h.result.current.n).toBe(3);   // 쌓은 2 + 지금 판 1
+    h.rerender({ f: raw(3, [[6, 0, 0]]) });
+    expect(h.result.current.n).toBe(3);   // 원시 판은 쌓지 않음
+    h.rerender({ f: scan(4, [[0, 3, 0.3]]) });
+    expect(h.result.current.n).toBe(3);   // odom 누적은 그대로 이어짐(2 + 새 1)
+  });
   it(`최근 로봇 ${ACC_ROBOTS} 대까지만 둠`, () => {
     dropAccums();
     const first = robotAccum('a');
