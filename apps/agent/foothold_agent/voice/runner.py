@@ -264,6 +264,8 @@ class Runner:
                 if self.play_failed:  # 켜질 때 audiohub 가 아직 안 받음: 몇 초 뒤 다시 (내지 못한 인사를 했다고 치지 않음)
                     self.ready_next = self.now() + READY_RETRY_S
                 else:
+                    # 켜짐 인사를 낸 것도 남긴다 (12/03 12:12 켜짐에 안 들렸는데 기록에 실패 · 성공 어느 줄도 없어 가를 수 없었음)
+                    log.warning('voice ready cue %s', 'played' if 'ready' not in self.missing else 'no sound file')
                     self.ready_said = True
                     self.periodic_at = self.now()  # 주기는 켜질 때 인사부터 센다
             return  # 준비 전의 바뀜은 알리지 않음
@@ -638,5 +640,5 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None):
         pin(cpus, nice)  # 받아쓰기 · 말 자르기 스레드만 (명령 스레드는 여기서 생겨 같은 묶음을 물려받음)
         runner.run()
     threading.Thread(target=run, name='fh-voice', daemon=True).start()
-    log.info('voice listening for %d name(s) via %s', len(names), env.get('FOOTHOLD_VOICE_IO', 'go2'))
+    log.warning('voice listening for %d name(s) via %s', len(names), env.get('FOOTHOLD_VOICE_IO', 'go2'))  # 켜짐 기록에 남게
     return runner

@@ -457,6 +457,19 @@ def test_ready_retries_until_the_speaker_takes_it(h, tmp_path):
     assert all(b - a >= READY_RETRY_S - 1e-9 for a, b in zip(tries, tries[1:]))
 
 
+def test_ready_cue_leaves_one_log_line(h, tmp_path, caplog):
+    """12/03 12:12 켜짐: 인사가 안 들렸는데 기록에 아무 줄이 없어 냈는지 못 냈는지 가를 수 없었다. 낸 것도 한 줄."""
+    import logging
+    folder, sizes = cue_folder(tmp_path)
+    io, clock, box = runner_io(h, quiet(6))
+    flow = Flow(scripted_local([]), NAMES, now=clock)
+    with caplog.at_level(logging.WARNING, logger='foothold_agent.voice.runner'), LoopThread() as loop:
+        r = box['r'] = Runner(io, flow, fake_relay([]), actor(h), loop, now=clock, replies=sound.Replies(folder))
+        r.run()
+    assert said_cues(io, sizes) == ['ready']
+    assert [m for m in caplog.messages if m.startswith('voice ready cue')] == ['voice ready cue played']
+
+
 def test_ready_without_a_sound_file_is_not_retried(h):
     r, io, _ = run_voice(h, [], [], pcm=quiet(6))
     assert io.played == [] and r.ready_said
