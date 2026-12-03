@@ -840,7 +840,8 @@ describe('임무 탭(W2)', () => {
     expect(b.title).toMatch(/^야간 순찰 · \d{2}:\d{2}~\d{2}:\d{2} · 진행 중$/);
     expect(Number(b.dataset.w)).toBeGreaterThan(0);   // 30 분 전 시작 · 절반 → 약 1 시간 막대
     expect($$('[data-run]').length).toBe(1);
-    expect($('[data-day-count]')!.textContent).toBe(`임무 ${$$('[data-slot]').length + $$('[data-run]').length} 건`);
+    // 임무 건수 = 이 지도 임무 칸 + 실행(배터리 교체 · 점검 칸은 임무가 아니라 세지 않음 · 지도 카드 「오늘 N 번」 과 같은 셈, MS45)
+    expect($('[data-day-count]')!.textContent).toBe(`임무 ${$$('[data-slot]:not([data-kind="BATTERY_SWAP"])').length + $$('[data-run]').length} 건`);
     expect(en(b.title)).toMatch(/ · Running$/);
   });
   describe('3D 지도 칸 (판에 모형)', () => {
@@ -1070,11 +1071,24 @@ describe('임무 탭(W2)', () => {
     expect(bar('sl1').querySelector('[data-bk-out]')!.textContent).toBe('가스 점검');
   });
 
+  it('MS45 · FIX-LIST 다듬기 21: 오늘 일정 「로봇 N 대 · 임무 N 건」 = 이 지도 임무 칸만(다른 지도 임무 · 임무 없는 칸은 세지 않음)', async () => {
+    fresh();
+    ALL.push({ ...ALL[0], id: 'sX', name: '다른 층 순찰', floor_ids: ['f-other'] });
+    try {
+      srv.slots = [...srv.slots, slot('other', 'r3', 'CONFIRMED', 11, 0, 11, 30, 'sX'), slot('swap3', 'r3', 'BATTERY_SWAP', 12, 0, 12, 20, null)];
+      await mount('#/missions'); await click($('[data-span="day"]'));
+      expect($('[data-slot="other"]')).toBeNull();   // 다른 지도 임무 칸은 이 지도 일정에 없음
+      expect($('[data-slot="swap3"]')).toBeNull();   // 이 지도 일정이 없는 로봇의 배터리 교체도 없음
+      const n = $$('[data-slot]:not([data-kind="BATTERY_SWAP"])').length;
+      expect($('[data-day-count]')!.textContent).toBe(`임무 ${n} 건`);
+      expect($('[data-day-robots]')!.textContent).toBe(`로봇 ${new Set($$('[data-slot]:not([data-kind="BATTERY_SWAP"])').map((b) => b.closest('[data-day-robot]')!.getAttribute('data-day-robot'))).size} 대`);
+    } finally { ALL.pop(); }
+  });
   it('오늘 일정 칸 밖: 08~20 밖 일정이 있으면 눈금을 그 일정까지 넓혀 일정 N건 과 그린 막대 수가 같다', async () => {
     fresh();
     srv.slots = [...srv.slots, slot('late', 'r1', 'CONFIRMED', 21, 0, 21, 40), slot('early', 'r2', 'DRAFT', 6, 30, 7, 0)];
     await mount('#/missions'); await click($('[data-span="day"]'));
-    expect($('[data-day-count]')!.textContent).toBe('임무 5 건');
+    expect($('[data-day-count]')!.textContent).toBe('임무 4 건');   // 배터리 교체(sl3)는 그리되 임무로 세지 않음(MS45)
     expect($$('[data-slot]').length).toBe(5);
     for (const b of $$('[data-slot]')) { const l = Number(b.dataset.x) * 100, w = Number(b.dataset.w) * 100; expect(l).toBeGreaterThanOrEqual(0); expect(l + w).toBeLessThanOrEqual(100.001); }
     const ticks = $$('.u6-hour').map((x) => x.textContent);

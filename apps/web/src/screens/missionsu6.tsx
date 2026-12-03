@@ -725,9 +725,14 @@ function Day({ robots, p, names, fix, made, pick, ins, insert, blank, busy, floo
   useEffect(() => { const el = grid.current; if (!el || typeof ResizeObserver === 'undefined') return; const ro = new ResizeObserver(() => setGw(el.clientWidth || 1500)); ro.observe(el); return () => ro.disconnect(); }, []);
   const slots = p.slots ?? [];
   // 이 지도 일정만. 임무를 못 찾는 칸(지워짐 · 목록 밖)은 어느 지도인지 모르므로 숨기지 않고 보임(누르면 까닭 한 줄)
-  const onMap = (s: ScheduleSlot) => { const x = s.scenario_id ? scens.find((y) => y.id === s.scenario_id) : undefined; return !x || x.floor_ids[0] === floor; };
+  // 지도 카드 「오늘 N 번 · 로봇 N」 과 같은 셈(MS45 · FIX-LIST 다듬기 21): 이 지도 임무 칸만 센다. 임무가 없는 칸(배터리 교체 · 점검)과 임무를 못 찾는 칸은
+  // 어느 지도인지 모르므로 세지 않고, 이 지도 일정이 있는 로봇 줄에서만 그 로봇의 칸으로 보인다(누르면 까닭 한 줄)
+  const scenOf = (id?: string | null) => (id ? scens.find((y) => y.id === id) : undefined);
+  const onMap = (s: ScheduleSlot) => scenOf(s.scenario_id)?.floor_ids[0] === floor;
   // 진행 중 임무(u6_1): 일정 칸 없이 도는 실행(데모 하루 일과 · 바로 실행)은 로봇 목록 current_run 으로 알고, 시작 시각은 GET /runs/{id}/history.started_at.
-  const going = !p.slots ? [] : robots.filter((r) => r.run && runOn(r) && !slots.some((x) => x.run_id === r.run!.id)), goKey = going.map((r) => r.run!.id).join(',');
+  // 다른 지도 임무를 도는 실행은 이 지도 일정에 넣지 않음(임무를 못 찾는 실행은 그대로)
+  const runHere = (r: Robot) => { const x = scenOf(r.run?.scenario_id); return !r.run?.scenario_id || !x || x.floor_ids[0] === floor; };
+  const going = !p.slots ? [] : robots.filter((r) => r.run && runOn(r) && runHere(r) && !slots.some((x) => x.run_id === r.run!.id)), goKey = going.map((r) => r.run!.id).join(',');
   const [starts, setStarts] = useState<Record<string, string | null>>({});
   useEffect(() => {
     for (const r of going) { const id = r.run!.id; if (id in starts) continue;
@@ -742,7 +747,8 @@ function Day({ robots, p, names, fix, made, pick, ins, insert, blank, busy, floo
   const HOURS = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i), span = hi - lo;
   const f = (iso: string) => (hourOf(iso) - lo) / span, at = f(now.toISOString());
   const X = (k: number) => `calc(78px + (100% - 112px) * ${k})`, W = (k: number) => `calc((100% - 112px) * ${k})`;
-  const mapSlots = slots.filter(onMap), ids = new Set([...mapSlots.map((x) => x.robot_id), ...runs.map((x) => x.robot_id)]);
+  const here = slots.filter(onMap), ids = new Set([...here.map((x) => x.robot_id), ...runs.map((x) => x.robot_id)]);
+  const mapSlots = slots.filter((x) => onMap(x) || (ids.has(x.robot_id) && !scenOf(x.scenario_id)));
   const all = [...robots.filter((r) => !ids.size || ids.has(r.id)).map((r) => ({ id: r.id, name: r.name, bad: r.status === 'ERROR' })), ...[...ids].filter((id) => !robots.some((r) => r.id === id))
     .map((id) => ({ id, name: p.avail?.find((a) => a.robot_id === id)?.robot_name ?? '다른 로봇', bad: false }))].sort((a, b) => a.name.localeCompare(b.name));
   // 줄 높이 = 칸 높이에 맞춤(줄 32 ~ 46 px) · 다 안 들어가면 쪽으로
@@ -785,7 +791,7 @@ function Day({ robots, p, names, fix, made, pick, ins, insert, blank, busy, floo
   return <div ref={box} className="pane tl" style={{ left: '388px' }} aria-label="오늘 일정">
     <div className="row" style={{ justifyContent: 'space-between' }}>
       <span className="row" style={{ gap: '12px' }}><span className="ttl" style={{ fontSize: '18px' }}>오늘 일정</span>
-        <span className="lab">로봇 {all.length} 대 · <span data-day-count>임무 {mapSlots.length + runs.length} 건</span></span></span>
+        <span className="lab"><span data-day-robots>로봇 {ids.size} 대</span> · <span data-day-count>임무 {here.length + runs.length} 건</span></span></span>
       <span className="row lab" style={{ gap: '16px' }} data-legend>{LEGEND.map(([t, s]) => <span key={t} className="leg"><i style={s} data-leg={t === '점검' ? 'k5' : undefined} />{t}</span>)}
         {today.length > 0 && <span className="leg"><i className="u6-busyleg" />혼잡 시간</span>}
         {plans.length > 0 && <span className="leg"><i style={{ border: '1.5px dashed #4c9bff' }} />재배정안</span>}
