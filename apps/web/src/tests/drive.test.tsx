@@ -605,7 +605,7 @@ describe('조종 화면', () => {
     act(() => push('r7', { latched: true, stop_gen: 2, applied: [] }));
     // W59 · 팀장 12:01: 이 줄은 띠 안 카드(이름 · 제목 · 설명)로 그림 · 글은 마디 이은 것
     expect(document.querySelector('[data-stop-band] [data-stop-card-title]')?.textContent).toBe('Go2-7 멈춤 확인 안 됨');
-    expect(document.querySelector('[data-stop-band] [data-stop-card-text]')?.textContent).toBe('정지는 잠겼지만 로봇이 멈춤 출력을 알리지 않았습니다.현장 승인이 꺼져 있을 수 있으니 리모컨이나 현장에서 멈추세요.');
+    expect(document.querySelector('[data-stop-band] [data-stop-card-text]')?.textContent).toBe('정지는 잠겼지만 로봇이 멈춤 출력을 알리지 않았습니다. 현장 승인이 꺼져 있을 수 있으니 리모컨이나 현장에서 멈추세요.');
     expect(band()).not.toContain('알렸습니다');
     act(() => push('r7', { applied: [0, 0, 0] }));
     expect(band()).toContain('정지 잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.');   // W133

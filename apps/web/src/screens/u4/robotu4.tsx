@@ -11,8 +11,9 @@ import type { GaitName, MapVersion, RunSnapshot, ScreenAction } from '../../../.
 import { api, fallbackText, voiceFeature } from '../../api';
 import { VOICE_NO_SERVER, useVoice, useVoicePref } from '../../voice';
 import { keptMission } from '../keep';
-import { GATE_STOP_PARTS, GATE_STOP_TITLE, StopCard } from '../../stopcard';
-import { PEEK_START, PEEK_TAKE, ANSWER_FAIL, ANSWER_LOST, ASK_APPROVAL, CHIEF_NO_TAKE, DRIVE_CUT, GATE_STOP_TEXT, HIDDEN_BACK, HIDDEN_RUN_WHY, HIDDEN_STOP, HIDDEN_WHY, LEASE_NEXT, REMOTE_TEXT, USE_RECALL, holdWhy, holderOf, inUse, leaseNow, leaseParty, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
+import { GATE_STOP_TITLE, StopCard } from '../../stopcard';
+import { gatePartsOf, gateStopText, isGateStopText } from '../../stopcopy';
+import { PEEK_START, PEEK_TAKE, ANSWER_FAIL, ANSWER_LOST, ASK_APPROVAL, CHIEF_NO_TAKE, DRIVE_CUT, HIDDEN_BACK, HIDDEN_RUN_WHY, HIDDEN_STOP, HIDDEN_WHY, LEASE_NEXT, REMOTE_TEXT, USE_RECALL, holdWhy, holderOf, inUse, leaseNow, leaseParty, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
 import { typing, useStopPress } from '../../App';
 import { RUN_END, idleSim, lost, ownerName, robotStatus, type Robot, batPct } from '../../fake';
 import { KIND_NAME, fleetOrder, robotKind, stageOf, type Stage, type Urgent } from '../../fleetorder';
@@ -60,7 +61,7 @@ export const ALIGN_FIRST = '위치 맞추기';
 import { Pick } from './pick';
 import { seqLines, type SeqLine, type SeqState } from '../readycheck';
 import { robotFail } from '../settings';
-import { DRIVE_BLOCKED } from '../fleet';
+import { DRIVE_BLOCKED, driveBlockedText } from '../fleet';
 import { Empty as EmptyCard } from '../../empty';
 import { attOf, legMode, mapPose, mount, type Go2Api, type MapPose, type Odom, type PadKind, type StageView } from './go2view';
 import { WALK_MIN_SPEED, poseLast, poseNow } from '../../proto/u5';
@@ -812,12 +813,23 @@ export function stopIsle(row: ReturnType<typeof stopLine>, l: Pick<Live, 'stop' 
 }
 type D = Pick<ReturnType<typeof useServerDrive>, 'l' | 's' | 'mine' | 'off' | 'why' | 'ready' | 'voiceGate' | 'zero' | 'stick' | 'stopPress' | 'unlockAsk' | 'unlockState' | 'refused' | 'notes' | 'stopLine' | 'gait' | 'take' | 'takeWhy'> & Partial<Pick<ReturnType<typeof useServerDrive>, 'gaitAsk' | 'on' | 'sim' | 'measure'>>;
 /** 로봇 탭 STOP 뒤 입력 0 안내: 정지 확인 줄은 로봇 그림 왼쪽 위(SD_NOTE.stop 의 «STOP 옆» 은 서버 조종 판 자리 · lead 09:14 Q2) */
+/** 본체 끊김(팀장 12/03 16:11): 에이전트가 알린 Go2 본체 상태 나이(서버 body_age_s)가 이 초를 넘으면 연결 칩이 본체 끊김을 보인다.
+ *  에이전트 화면 값 수명(2 초)과 같음. 옛 에이전트 · 본체 상태를 한 번도 못 받음(null)은 지금 칩 그대로 */
+export const BODY_STALE_S = 2;
+export const BODY_LOST = '본체 끊김';
+const BODY_LOST_STYLE: CSSProperties = { color: '#f2b705' };
+export const bodyLostAge = (s: { body_age_s?: number | null } | null | undefined) => {
+  const a = s?.body_age_s;
+  return a != null && Number.isFinite(a) && a > BODY_STALE_S ? a : null;
+};
+/** 「본체 상태 없음 N 초」 · 2 분부터는 분 · 1 시간부터는 시간(칸이 넘치지 않게) */
+export const bodyLostLine = (a: number) => `본체 상태 없음 ${a < 120 ? `${Math.floor(a)} 초` : a < 3600 ? `${Math.floor(a / 60)} 분` : `${Math.floor(a / 3600)} 시간`}`;
 const COL_TAG: CSSProperties = { position: 'static', whiteSpace: 'normal', fontSize: '14px', fontWeight: '800', lineHeight: 1.35 };
 export const LENT_BLOCKED = '서버가 이 로봇의 실기 조종을 아직 허용하지 않았습니다 · 입력이 로봇에 가지 않을 수 있습니다';
 /** 허가로 조종권을 받은 사람에게 보이는 기체 관문 까닭(서버 server_drive_blocked 그대로 · 목록이 없으면 일반 한 줄) */
 const lentBlocked = (r: Robot) => {
   const b = shownDriveBlocked(r.serverDrive, r.serverDriveBlocked)?.filter((x) => DRIVE_BLOCKED[x]);
-  return b?.length ? b.map((x) => DRIVE_BLOCKED[x]).join(' · ') : r.serverDrive ? '' : LENT_BLOCKED;
+  return b?.length ? b.map((x) => driveBlockedText(x, r)).join(' · ') : r.serverDrive ? '' : LENT_BLOCKED;
 };
 /** 보기(고른 칸 · 받는 영상)는 Robot1 이 쥔다: 조종권이 바뀌어 Driven ↔ Viewed 가 바뀌어도 고른 칸 · 소켓이 그대로(Codex D11 P2) */
 type DriveOpen = 'take' | 'recall' | null;
@@ -894,7 +906,7 @@ export const continueShown = (s: { run?: { status?: string | null } | null } | n
 const FIELD_PHONE = '현장 폰에서 정지 · 잠금 풀기';
 export const REAL_UNAPPLIED = `정지 적용 확인 못 함 · ${FIELD_PHONE}`;   // false · null = 최근 STOP 미확인일 뿐 · 연결 꼴을 단정하지 않음(조정 15:46 · Codex 44df44ae P2)
 export const heldGap = (s: Live['state'], sim: boolean) => s?.connection !== 'ONLINE' || s.latched !== true || stopConfirmed(s) ? ''
-  : stopReach(s) === 'gate' ? GATE_STOP_TEXT : s.applied == null ? '출력 확인 못 함' : s.speed == null ? (sim ? '속도 확인 못 함' : `속도 확인 못 함 · ${FIELD_PHONE}`) : !sim && (stopReach(s) === 'other' || stopReach(s) === 'unknown') ? REAL_UNAPPLIED : stopReach(s) !== 'applied' ? '정지 적용 확인 못 함' : '';
+  : stopReach(s) === 'gate' ? gateStopText(s.field_gate_reason) : s.applied == null ? '출력 확인 못 함' : s.speed == null ? (sim ? '속도 확인 못 함' : `속도 확인 못 함 · ${FIELD_PHONE}`) : !sim && (stopReach(s) === 'other' || stopReach(s) === 'unknown') ? REAL_UNAPPLIED : stopReach(s) !== 'applied' ? '정지 적용 확인 못 함' : '';
 /** 조종권 없이 정지 잠금을 본 사람에게: 무엇을 하면 풀 수 있는지(서버 lease_actions 단추와 같은 판정 → 쥔 사람 → 조종 허용) */
 /** 멈춘 임무 단추 이름(팀장 11/30 01:13 「이거 뭐야?」 → 한눈에). 이름은 팀장 말 「충전 자리로 복귀」 하나(팀장 11/30 02:48 · 충전 자리가 없으면 서버가 임무 출발점으로 보냄 · 로봇 설정 「충전 자리」 글) */
 /** 목록에 아직 없는 실시간 임무(이름은 목록이 따라오면 채움) */
@@ -969,7 +981,7 @@ export const noDrive = (c: Pick<Ctx, 'user'>, r: Robot, demo = false) => r.sim =
   : r.sim === true ? (r.owner !== c.user.id ? CHIEF_NO_TAKE : '로봇이 서버에 연결되어 있지 않습니다.')   // 데모: 총괄 = 서버가 take 를 주지 않음 · 담당 = 연결 끊김(server_drive 는 데모에 늘 거짓이라 「웹 조종 허용」 은 틀린 까닭)
   : !r.online ? '로봇 연결 안 됨' : driveBlockText(r) || '웹 조종 꺼짐';   // B2(12/02): 옛 점검 「조종 준비 3」 에만 있던 서버 막힘 까닭(server_drive_blocked)을 섬 한 줄로   // W133(mai 04:17 · app-lx 04:18): 연결 안 된 실기(에이전트 없음)에 「서버가 허용 안 함」 은 틀린 까닭 · 연결됐을 때만 서버가 막은 것
 /** 서버가 알린 실기 조종 막힘 까닭(server_drive_blocked · 쉬운 말). 없으면 빈 글 */
-export const driveBlockText = (r: Robot) => (shownDriveBlocked(r.serverDrive, r.serverDriveBlocked)?.filter((x) => DRIVE_BLOCKED[x]) ?? []).map((x) => DRIVE_BLOCKED[x]).join(' · ');
+export const driveBlockText = (r: Robot) => (shownDriveBlocked(r.serverDrive, r.serverDriveBlocked)?.filter((x) => DRIVE_BLOCKED[x]) ?? []).map((x) => driveBlockedText(x, r)).join(' · ');
 /** 풀린 뒤 키를 누른 채면 재개 못 함 */
 /** 「재개」 한 번 누름이 풀림 보고 뒤 resume 까지 이어 가는 상한 */
 export const AUTO_RESUME_MS = 10_000;
@@ -1473,10 +1485,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 한 번 허용된 로봇이 끊김(keepDrive): 화면은 그대로 두고 조종 시작만 꺼 둔다(누른 것 버림 · 0 · 조종권 반납은 useServerDrive)
   // 옛 내 STOP 의 실패 · 접수 확인 못함 뒤(이 소켓에서 새 세대 잠금 = stop.latched) 관문 닫힘이면 지금 잠금 줄(「리모컨으로」)이 이김(Codex P2).
   // 그 밖의 빈칸(출력 · 속도 확인 못 함)은 실패 줄의 「현장 확인」 을 정지 확인까지 남기고 빈칸은 꼬리로(Codex 31e82e66 P2)
-  const gap = gapNow, oldGate = gap === GATE_STOP_TEXT && !!l.stop?.latched && l.stop.g0 >= 0 && (l.stop.phase === 'failed' || l.stop.phase === 'unsure');   // g0 ≥ 0 = 누를 때 세대를 앎(첫 상태 전 STOP 의 실패는 첫 잠김 상태가 덮지 않음 · Codex 00a68908 P2)
+  const gap = gapNow, oldGate = isGateStopText(gap) && !!l.stop?.latched && l.stop.g0 >= 0 && (l.stop.phase === 'failed' || l.stop.phase === 'unsure');   // g0 ≥ 0 = 누를 때 세대를 앎(첫 상태 전 STOP 의 실패는 첫 잠김 상태가 덮지 않음 · Codex 00a68908 P2)
   const gapTag = gap && (!d.stopLine || oldGate) ? latchGapLine(gap) : null;
   // 정지 줄이 이미 말하는 것(관문 · 적용 미확인)은 겹쳐 붙이지 않음 · 출력 · 속도 · 실기 현장 폰 길만 꼬리로(Codex b77e858c P3)
-  const gapTail = gap && gap !== GATE_STOP_TEXT && gap !== '정지 적용 확인 못 함' ? gap : '';
+  const gapTail = gap && !isGateStopText(gap) && gap !== '정지 적용 확인 못 함' ? gap : '';
   // 내 STOP 이 닿지 않았다는 경고(관문 · 실패 · 미전달)는 옛 잠금의 풀 길 줄보다 이김(Codex 99003c5a P1)
   const lockTag = !mine && held && d.stopLine?.tone !== 'bad' ? lockHow(c, r, holderOf(r), can) : null;
   const latchIn = !!latchText && (stopTag ? (stopTag === LATCH_LINE || stopTag === LATCH_HEAD) : lockTag === LATCH_LINE), feedRest = latchIn ? feedRest0.filter((e) => e !== latchFeed) : feedRest0;   // 정지 잠금 알림이 잠금 줄 자리로(W184)
@@ -1490,7 +1502,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     : lockTag ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-lock-how><IsleText t={latchIn ? latchText : lockTag} /></div>   // 옛 로봇 탭 머리 줄 칩(lockCell) · 큰 보기 알림 칸 → 섬(W111)
     : resumeWhy && !stopNewer && s?.latched === false ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-resume-why><IsleText t={resumeWhy} /></div>
     // 관문 닫힘은 알림 카드(제목 · 설명 · 뜻 마디에서만 줄바꿈 · W59 팀장 12:01). 그 밖의 빈칸은 옛 줄(앞말 · 글을 따로 번역 · Codex 00a68908 P2)
-    : gapTag ? gap === GATE_STOP_TEXT ? <StopCard className="g dk" title={GATE_STOP_TITLE} parts={GATE_STOP_PARTS} data-u4-held-gap data-a23="stop-line" />
+    : gapTag ? isGateStopText(gap) ? <StopCard className="g dk" title={GATE_STOP_TITLE} parts={gatePartsOf(gap)!} data-u4-held-gap data-a23="stop-line" />
       : <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-held-gap data-a23="stop-line"><IsleText t={latchGapLine(gap)} sent /></div>   // 정지 잠금 = 한 색(빨강 · 팀장 12/03 07:25 그림 181 노랑 ↔ 180 빨강)
     : resumeWhy && !d.stopLine ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-resume-why><IsleText t={resumeWhy} /></div> : null;
   // STOP 직후 섬 한 줄(W128 · mai 02:43): 보내는 중 · 접수 뒤 확인 대기 = 「정지 확인 중」 → 확인되면 같은 자리에 아래 잠금 줄(정지 확인 줄은 뺌 · 두 줄 동시 없음).
@@ -1620,7 +1632,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const front = canStream ? <WebRtcCamera key={r.id} robot={r.id} fallback={camera} onLive={setCameraLive} /> : camera;
   // STOP 상태 줄 · 잠금 안내(보통 = 3D 칸 왼쪽 위 줄 칸 · 큰 보기 = 키 줄 아래 위 가운데 알림 한 칸 ztoast · 팀장 11/30 02:43 29.png: 임무 카드 · 실시간 정보 위에 겹쳤음)
   const notes = offTag ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-offline><IsleText t={offTag} one /></div>
-          : <>{stopRow && stopRow.text === GATE_STOP_TEXT && !gapTail ? <StopCard className="g dk" tone={stopRow.tone === 'bad' ? 'bad' : 'warn'} title={GATE_STOP_TITLE} parts={GATE_STOP_PARTS} data-a23="stop-line" data-sd-stop-phase />
+          : <>{stopRow && isGateStopText(stopRow.text) && !gapTail ? <StopCard className="g dk" tone={stopRow.tone === 'bad' ? 'bad' : 'warn'} title={GATE_STOP_TITLE} parts={gatePartsOf(stopRow.text)!} data-a23="stop-line" data-sd-stop-phase />
             : stopRow && <div className="g dk tag" style={{ ...COL_TAG, color: stopRow.tone === 'bad' ? '#ff4d4f' : stopRow.tone === 'ok' ? '#00c389' : '#f2b705' }} role="status" data-a23="stop-line" data-sd-stop-phase data-tone={stopRow.tone}><IsleText t={stopRow.text} one={stopRow.text === STOP_CONFIRMING || stopRow.text === STOP_NOT_LATCHED} more={gapTail && <span data-u4-gap-tail>{gapTail}</span>} /></div>}
             {below}</>;
   // 조종 중 임무 흐름(팀장 11/30 18:59 · W100 · 서버 계약 BUTTONS-SERVER-1130): 이전 · 다음 = 조종권을 쥔 채 run.control resume + resume_from(지금 지점 run.step ∓ 1 · 0 부터).
@@ -1648,7 +1660,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     <button type="button" className="btns" onClick={goMission} data-u4-go-mission>{IDLE_MISSION}</button></div> : null;
   const jobCard = run ? <div className="g dk job" data-u4-job><b>{job.name}</b><span>{job.line}</span><i><em style={{ width: `${job.pct}%` }} /></i>{flow}{runCtl}</div> : idleBar;
   // 머리 칩 값 한 벌(연결 · 모드 · 배터리 · 온도 · 조종자): 머리 줄과 큰 보기 로봇 카드가 같은 값 · 같은 색(W67 · 팀장 12:53)
-  const linkMain = cut ? '' : sim && online ? '시뮬' : online ? '연결' : r.online ? '연결 중' : '끊김', linkSub = cut ? '' : sim && online ? '서버 계산' : ms;
+  // 본체 끊김(팀장 12/03 16:11): 로봇 컴퓨터 ↔ 서버는 살아 있어도 Go2 본체 상태가 끊기면 같은 칩 자리에 「본체 끊김 · 본체 상태 없음 N 초」(노랑)
+  const bodyAge = live && !sim ? bodyLostAge(s) : null, bodyLost = bodyAge != null;
+  const linkMain = cut ? '' : sim && online ? '시뮬' : bodyLost ? BODY_LOST : online ? '연결' : r.online ? '연결 중' : '끊김', linkSub = cut ? '' : sim && online ? '서버 계산' : bodyLost ? bodyLostLine(bodyAge) : ms;
   // W124(mai 01:39): 값이 없으면 값 자리 회색 「없음」(모드 = 「모름」) 하나 · 둘째 줄(덧말)은 비움. 「없음 배터리」 · 「없음 최고 관절 온도」 처럼 두 말이 되지 않게
   const modeNone = !modeName, modeSub = modeNone ? '' : noGait ? '바꿀 수 있는 모드 없음' : ctlNote.includes(mode) ? '' : ctlNote;   // W181: 「START · 저수준 (START)」 = 모드 이름 두 번 → 한 번
   // W186: 배터리 주의 · 경고 = 서버 attention(BATTERY_LOW · BATTERY_CRITICAL · 조직 문턱 규칙). 옛 화면은 이 칸에서 attention 을 읽지 않았고 상태 글(robotStatus)은 정지 잠금이 먼저라 0 % 도 말이 없었음
@@ -1671,7 +1685,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       <div className="zc-gait" role="group" aria-label="걷기 모드" data-u4-zgait aria-disabled={noGait || d.gait.scan || undefined}>
         {GAITS.map((x) => <button key={x.g} type="button" className="zc-chip" data-u4-zgait-pick={x.g} aria-pressed={gaitNow === x.g} aria-disabled={(!!d.gait.avail && !d.gait.avail.includes(x.g)) || d.gait.scan || undefined}
           onClick={() => gaitChip(x.g)}>{x.name}<small>Shift+{x.n}</small></button>)}</div>
-      <div className="r" data-zc="link" aria-label={cut ? LINK_CUT : undefined}>{cut ? <span style={{ color: '#f2b705', display: 'inline-flex' }}>{IC_LINK}</span> : IC_LINK}<span className="k">연결</span><b>{linkMain}</b><small>{linkSub}</small></div>
+      <div className="r" data-zc="link" data-body-lost={bodyLost || undefined} aria-label={cut ? LINK_CUT : undefined}>{cut || bodyLost ? <span style={{ color: '#f2b705', display: 'inline-flex' }}>{IC_LINK}</span> : IC_LINK}<span className="k">연결</span><b style={bodyLost ? BODY_LOST_STYLE : undefined}>{linkMain}</b><small>{linkSub}</small></div>
       <div className="r" data-zc="battery" data-empty={!batOn || undefined} data-tone={(batOn && batTone) || undefined}>{BAT_IC}<span className="k">배터리</span><b style={batStyle}>{batMain}</b><small style={batStyle}>{batSub}</small></div>
       <div className={`r${tempCls ? heatRed(heat) ? ' bad' : ' warn' : ''}`} data-zc="temp" data-heat={heat ?? undefined} data-empty={hotJ == null || undefined}>{IC_TEMP}<span className="k">관절</span><b>{tempMain}</b><small>{tempSub}</small></div>
     </div>
@@ -1906,7 +1920,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   return <>
     <div className="hdr" data-robot-head={r.id}><span className="ttl" style={{ fontSize: '26px', marginRight: '6px', display: 'inline-flex', alignItems: 'center', minWidth: 0, maxWidth: '300px', flexShrink: 1 }}>
       <span translate="no" title={r.name} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }} data-robot-name>{r.name}</span>{tab !== 'settings' && kindTag}</span>
-      <span className="g dk st" data-cell="link" data-cut={cut || undefined} aria-label={cut ? LINK_CUT : undefined} title={cut ? LINK_CUT : undefined}>{cut ? <span style={{ color: '#f2b705', display: 'inline-flex' }}>{IC_LINK}</span> : IC_LINK}{linkMain}<small>{linkSub}</small></span>
+      <span className="g dk st" data-cell="link" data-cut={cut || undefined} data-body-lost={bodyLost || undefined} aria-label={cut ? LINK_CUT : undefined} title={cut ? LINK_CUT : undefined}>{cut || bodyLost ? <span style={{ color: '#f2b705', display: 'inline-flex' }}>{IC_LINK}</span> : IC_LINK}{bodyLost ? <span style={BODY_LOST_STYLE}>{linkMain}</span> : linkMain}<small>{linkSub}</small></span>
       <span data-go="u4_7_mode" className="g dk st" data-cell="mode" data-a23="mode" aria-disabled={noGait || d.gait.scan || undefined} data-scan-lock={d.gait.scan || undefined} title={noGait ? NO_GAIT : 'Shift + 1 ~ 4'} role="button" tabIndex={0} data-empty={modeNone || undefined}
         onClick={modeTap} onKeyDown={(e) => { if (e.key === 'Enter') modeTap(); }}>{IC_MODE}{mode}<small data-control={s?.control ?? ''} {...(noGait ? { 'data-gait-none': '' } : {})}>{modeSub}</small></span>
       <span className="g dk st" data-cell="battery" data-empty={!batOn || undefined} data-tone={(batOn && batTone) || undefined}>{BAT_IC}{batOn ? <span data-bat={batPct(soc!)} data-charging={av?.charging || undefined} style={batStyle}>{batMain}</span> : batMain}<small style={batStyle}>{batSub}</small></span>

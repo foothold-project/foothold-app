@@ -11,7 +11,7 @@ import { holdReload } from './chunkreload';
 import { openSock, type RtSock } from './rtsock';
 import { handleVoiceReply } from './voice-reply';
 import { CmdPump } from './cmdpump';
-import { LATCH_LINE } from './stopcopy';
+import { LATCH_LINE, gateStopText } from './stopcopy';
 import type { CmdSource } from './padkeys';
 
 
@@ -227,7 +227,7 @@ export const now = () => performance.now();
 let screen = '';
 const screenId = () => (screen ||= crypto.randomUUID());   // 이 창의 화면 id(실행 명령 screen_id)
 /** 관문 닫힘 동안 STOP 한 줄(#602 G1). 이때는 «정지 확인»을 쓰지 않는다 */
-export const GATE_STOP_TEXT = '현장 승인이 꺼져 있어 앱 정지가 로봇에 닿지 않습니다. 멈출 때는 리모컨을 쓰세요.';   // stopcard GATE_STOP_PARTS 를 이은 글(W59 · 팀장 12:01)
+export const GATE_STOP_TEXT = gateStopText('APPROVAL_OFF');   // 승인 꺼짐 글(옛 이름 · 시험 호환). 화면은 까닭별 gateStopText(state.field_gate_reason) · 비교는 isGateStopText(팀장 12/03 15:54)
 /** 서버가 stop_applied 를 알리지 않아 잠금이 이 STOP 때문인지 모를 때 한 줄. «로봇 정지 확인» 을 쓰지 않는다(app-lx 08:23) */
 export const STOP_UNKNOWN_TEXT = '정지 요청 받음 · 로봇 정지 미확인 (서버 보고 없음)';   // «로봇 정지 확인» 글귀를 넣지 않는다(훑어 읽다 확인으로 오해 · Codex 97309640)
 /** 이 상태에서 사람 STOP 을 어떻게 읽나(#602): gate = field_gate CLOSED 라 STOP 이 로봇에 가지 않음, other = 잠금이 사람 STOP 이 아닌 다른 까닭(stop_applied false),
@@ -623,6 +623,8 @@ export const mountMetrics = (id: string) => {
 };
 const mins = (s: ScreenState) => (s.battery as { minutes_left?: unknown } | null | undefined)?.minutes_left ?? null;
 const qrShown = (x: ScreenState) => { const q = (x as { qr_wait?: { state?: unknown; left_s?: unknown } | null }).qr_wait; return q ? `${q.state}:${typeof q.left_s === 'number' ? Math.ceil(q.left_s) : ''}` : ''; };
+/** 연결 칩 본체 끊김 글이 바뀌는 단위(robotu4 bodyLostLine 과 같은 꼴 · 2 초 아래는 끊김 아님) */
+const bodyShown = (x: ScreenState) => { const a = x.body_age_s; return a == null || !(a > 2) ? '' : a < 120 ? `s${Math.floor(a)}` : a < 3600 ? `m${Math.floor(a / 60)}` : `h${Math.floor(a / 3600)}`; };
 function onState(s: ScreenState) {
   const l0 = get(s.robot);
   if (l0.lease && s.latched === false && granted(l0.notice)) set(s.robot, { notice: undefined });   // 「잠금 해제 후 조종하세요」 는 풀린 보고에서 지움(잠기지 않은 채 받음 포함 · 2 단계 조정 21:18 나)
@@ -633,6 +635,7 @@ function onState(s: ScreenState) {
   // 화면에 보이는 값이 바뀔 때만 다시 그림(10 Hz 그대로 그리지 않음)
   const same = p && p.remote_held === s.remote_held && p.connection === s.connection && p.status === s.status && p.battery?.soc === s.battery?.soc && p.latched === s.latched
     && (p.safety_reason ?? null) === (s.safety_reason ?? null) && (p.stop_applied ?? null) === (s.stop_applied ?? null) && (p.field_gate ?? null) === (s.field_gate ?? null)
+    && (p.field_gate_reason ?? null) === (s.field_gate_reason ?? null) && bodyShown(p) === bodyShown(s)   // 관문 닫힌 까닭 · 본체 끊김 칩(보이는 초 · 분이 바뀔 때만 · 팀장 12/03 15:54 · 16:11)
     && (p.control ?? null) === (s.control ?? null)   // 순정 · 저수준 (단추 끄기 · contracts ControlMode)
     && p.latency_ms === s.latency_ms
     // 실시간 정보(S5 metrics · 대체 본체 온도): 화면에 보이는 글 · 색이 바뀔 때만(4.8 → 4.9 fps 는 둘 다 「5 fps」 라 그리지 않음 · Codex). 보이는 칸이 없으면 보지 않음
@@ -1093,7 +1096,7 @@ export function stopLine({ stop: p, state: s }: Pick<Live, 'stop' | 'state'>): {
   if (p.phase === 'failed') return { tone: 'bad', text: `정지 요청 실패 · 현장 확인${why}` };
   if (p.phase === 'unsure') return { tone: 'bad', text: `정지 접수 확인 못함 · 현장 확인${why}` };
   if (p.phase === 'sending') return { tone: 'warn', text: '입력 0 보냄 · 정지 요청 보내는 중' };
-  if (stopReach(s) === 'gate') return { tone: 'bad', text: GATE_STOP_TEXT };
+  if (stopReach(s) === 'gate') return { tone: 'bad', text: gateStopText(s?.field_gate_reason) };
   const no = undelivered(p, s); if (no) return { tone: 'bad', text: no };
   const reach = stopReach(s);
   if (p.latched && (reach === 'applied' || reach === 'unknown') && s?.connection === 'ONLINE' && s.latched === true && !!s.applied?.length && s.applied.every((v) => v === 0) && s.speed != null && s.speed < 0.05)

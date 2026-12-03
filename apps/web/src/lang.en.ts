@@ -621,6 +621,15 @@ export const EN: Record<string, string> = {
   '정지 요청 뒤 로봇 연결이 끊겼습니다. 지금 상태는 알 수 없습니다. 현장을 확인하세요.': 'Robot disconnected after the stop request. Current state unknown. Check on site.',
   // 정지 알림 카드(stopcopy.ts · W59 · 팀장 12:01): 제목 · 뜻 마디 · 이은 글
   '정지 잠김': 'Stop locked', '현장 승인이 꺼져 있어 앱 정지가 로봇에 닿지 않습니다. 멈출 때는 리모컨을 쓰세요.': 'Site approval is off, so the app stop can\'t reach the robot. Use the remote to stop it.',
+  '로봇 본체와 연결이 끊겨 앱 정지가 로봇에 닿지 않습니다. 멈출 때는 리모컨을 쓰세요.': "The robot body is disconnected, so the app stop can't reach the robot. Use the remote to stop it.", '로봇 본체와 연결이 끊겨': 'The robot body is disconnected,',
+  '기체 확인이 되지 않아 앱 정지가 로봇에 닿지 않습니다. 멈출 때는 리모컨을 쓰세요.': "The robot body could not be verified, so the app stop can't reach the robot. Use the remote to stop it.", '기체 확인이 되지 않아': 'The robot body could not be verified,',
+  '현장 승인이 만료되어 앱 정지가 로봇에 닿지 않습니다. 멈출 때는 리모컨을 쓰세요.': "Site approval has expired, so the app stop can't reach the robot. Use the remote to stop it.", '현장 승인이 만료되어': 'Site approval has expired,',
+  '현장 승인 뒤 준비 중이라 앱 정지가 로봇에 닿지 않습니다. 멈출 때는 리모컨을 쓰세요.': "Getting ready after site approval, so the app stop can't reach the robot. Use the remote to stop it.", '현장 승인 뒤 준비 중이라': 'Getting ready after site approval,',
+  '로봇 사전 점검이 끝나지 않아 앱 정지가 로봇에 닿지 않습니다. 멈출 때는 리모컨을 쓰세요.': "The robot preflight check is not done, so the app stop can't reach the robot. Use the remote to stop it.", '로봇 사전 점검이 끝나지 않아': 'The robot preflight check is not done,',
+  '로봇 네트워크 카드가 맞지 않아 앱 정지가 로봇에 닿지 않습니다. 멈출 때는 리모컨을 쓰세요.': "The robot network card does not match, so the app stop can't reach the robot. Use the remote to stop it.", '로봇 네트워크 카드가 맞지 않아': 'The robot network card does not match,',
+  '로봇 컴퓨터 연결이 바뀌어 앱 정지가 로봇에 닿지 않습니다. 멈출 때는 리모컨을 쓰세요.': "The robot computer connection changed, so the app stop can't reach the robot. Use the remote to stop it.", '로봇 컴퓨터 연결이 바뀌어': 'The robot computer connection changed,',
+  '현장 관문이 닫혀 있어 앱 정지가 로봇에 닿지 않습니다. 멈출 때는 리모컨을 쓰세요.': "The site gate is closed, so the app stop can't reach the robot. Use the remote to stop it.", '현장 관문이 닫혀 있어': 'The site gate is closed,',
+  '본체 끊김': 'Body offline',   // 연결 칩 본체 끊김(팀장 12/03 16:11)
   '현장 승인이 꺼져 있어': 'Site approval is off,', '앱 정지가 로봇에 닿지 않습니다.': 'so the app stop can\'t reach the robot.', '멈출 때는 리모컨을 쓰세요.': 'Use the remote to stop it.',
   '멈춤 확인 안 됨': 'Stop not confirmed', '정지는 잠겼지만': 'Stop is latched,', '로봇이 멈춤 출력을 알리지 않았습니다.': 'but the robot has not reported zero output.',
   '현장 승인이 꺼져 있을 수 있으니': 'Site approval may be off,', '리모컨이나 현장에서 멈추세요.': 'so stop it with the remote or on site.',
@@ -1884,6 +1893,7 @@ const P4_VIEW: Record<string, string> = { 카메라: 'Camera', 라이다: 'Lidar
 const P4_STREAM: Record<string, string> = { '앞 카메라': 'Front camera', 라이다: 'Lidar', 깊이: 'Depth', IMU: 'IMU' };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   // 폰 4 판 값 섞인 글(12/03 mai 반려 · 영어판 문구)
+  [/^본체 상태 없음 (\d+) (초|분|시간)$/, (m) => `No body state for ${m[1]} ${({ 초: 's', 분: 'min', 시간: 'h' } as Record<string, string>)[m[2]]}`],   // 연결 칩 본체 끊김(팀장 12/03 16:11)
   [/^내 로봇 (\d+) 대$/, (m) => `My robots: ${m[1]}`],
   [/^오늘 사건 (\d+)$/, (m) => `Today's events: ${m[1]}`],
   [/^위험 (\d+) · 주의 (\d+) · 정보 (\d+)$/, (m) => `Danger ${m[1]} · Caution ${m[2]} · Info ${m[3]}`],

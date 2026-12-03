@@ -3,9 +3,26 @@
 export type Parts = readonly (readonly string[])[];
 export const joinParts = (p: Parts) => p.map((s) => s.join(' ')).join(' ');
 
-/** 관문 닫힘: 앱 정지가 로봇에 닿지 않음(rt GATE_STOP_TEXT · fleet FIELD_GATE_CLOSED 와 같은 글) */
+/** 관문 닫힘: 앱 정지가 로봇에 닿지 않음(rt stopLine · fleet FIELD_GATE_CLOSED 와 같은 글) */
 export const GATE_STOP_TITLE = '정지 잠김';
-export const GATE_STOP_PARTS: Parts = [['현장 승인이 꺼져 있어', '앱 정지가 로봇에 닿지 않습니다.'], ['멈출 때는 리모컨을 쓰세요.']];
+/** 관문이 닫힌 까닭 묶음(서버 field_gate_reason · 팀장 12/03 15:54). 첫 마디만 까닭마다 다르고 뒤는 같다.
+ *  승인 꺼짐일 때만 「현장 승인이 꺼져 있어」. 까닭을 보내지 않는 옛 에이전트 · 모르는 까닭(OTHER)은 중립 문구 */
+export type GateReason = 'BODY_LINK' | 'IDENTITY' | 'APPROVAL_OFF' | 'APPROVAL_EXPIRED' | 'APPROVAL_PENDING' | 'PREFLIGHT' | 'NIC' | 'SESSION' | 'OTHER';
+const GATE_HEAD: Partial<Record<GateReason, string>> = {
+  BODY_LINK: '로봇 본체와 연결이 끊겨', IDENTITY: '기체 확인이 되지 않아', APPROVAL_OFF: '현장 승인이 꺼져 있어',
+  APPROVAL_EXPIRED: '현장 승인이 만료되어', APPROVAL_PENDING: '현장 승인 뒤 준비 중이라', PREFLIGHT: '로봇 사전 점검이 끝나지 않아',
+  NIC: '로봇 네트워크 카드가 맞지 않아', SESSION: '로봇 컴퓨터 연결이 바뀌어',
+};
+export const GATE_NEUTRAL_HEAD = '현장 관문이 닫혀 있어';
+const GATE_TAIL = '앱 정지가 로봇에 닿지 않습니다.', GATE_REMOTE = '멈출 때는 리모컨을 쓰세요.';
+export const gateStopParts = (reason?: string | null): Parts => [[GATE_HEAD[reason as GateReason] ?? GATE_NEUTRAL_HEAD, GATE_TAIL], [GATE_REMOTE]];
+export const gateStopText = (reason?: string | null) => joinParts(gateStopParts(reason));
+/** 관문 닫힘 글 모두(까닭마다 하나 · 중립 하나) → 그 글의 마디. 다른 글이면 null (섬 · 띠가 글로 카드를 고를 때) */
+const GATE_TEXTS = new Map<string, Parts>([...Object.keys(GATE_HEAD), null].map((k) => [gateStopText(k), gateStopParts(k)]));
+export const gatePartsOf = (text: string | null | undefined): Parts | null => (text ? GATE_TEXTS.get(text) ?? null : null);
+export const isGateStopText = (text: string | null | undefined) => !!gatePartsOf(text);
+/** 옛 이름(승인 꺼짐 글) · 시험 · 다른 가지 호환 */
+export const GATE_STOP_PARTS: Parts = gateStopParts('APPROVAL_OFF');
 /** 잠겼지만 멈춤 출력 보고 없음: 현장 승인이 꺼졌을 «수도» 있음(drive · phone 정지 줄 · 뜻이 달라 제목도 다름) */
 export const UNSURE_STOP_TITLE = '멈춤 확인 안 됨';
 export const UNSURE_STOP_PARTS: Parts = [['정지는 잠겼지만', '로봇이 멈춤 출력을 알리지 않았습니다.'], ['현장 승인이 꺼져 있을 수 있으니', '리모컨이나 현장에서 멈추세요.']];

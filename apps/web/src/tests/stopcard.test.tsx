@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { GATE_STOP_TEXT } from '../rt';
+import { gateStopText } from '../stopcopy';
 import { DRIVE_BLOCKED } from '../screens/fleet';
 import { GATE_STOP_PARTS, GATE_STOP_TITLE, StopCard, StopNote, UNSURE_STOP_PARTS, UNSURE_STOP_TEXT, joinParts, unsureStopLine } from '../stopcard';
 import { setLang, syncLang } from '../lang';
@@ -15,7 +16,7 @@ afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); act(()
 describe('정지 알림 카드', () => {
   it('글 하나로 묶음: 관문 닫힘 글 = 카드 마디 · 조종 준비 까닭도 같은 글', () => {
     expect(joinParts(GATE_STOP_PARTS)).toBe(GATE_STOP_TEXT);
-    expect(DRIVE_BLOCKED.FIELD_GATE_CLOSED).toBe(GATE_STOP_TEXT);
+    expect(DRIVE_BLOCKED.FIELD_GATE_CLOSED).toBe(gateStopText(null));   // 까닭 모름 = 중립 글(팀장 12/03 15:54)
     expect(joinParts(UNSURE_STOP_PARTS)).toBe(UNSURE_STOP_TEXT);
   });
   it('제목 한 요소 · 설명은 문장 줄 · 마디(줄을 바꾸지 않는 칸)', () => {
