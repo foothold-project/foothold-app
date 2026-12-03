@@ -7,6 +7,7 @@ import { mapName, placeLabel } from './u7/map-names';
 import { keptMission } from './missiontab';
 import { Map3D, modelOf } from './map3d';
 import { DemoSite3D } from './u7/site3d';
+import { factoryFrame } from './u4/simcam';
 import { Thumb } from './mapthumb';
 import { Empty } from '../empty';
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -31,7 +32,7 @@ import { FloorScan, ScanScreen } from './u7/scan';
 import { CUBE, EDIT as PEN, HIST, LAYERS, FloorPick, PickU7, framesText, ic, light, pointsText, tagOf } from './u7/pick';
 import { SlamSavedView } from './slammap';
 import { MapSplat, splatKey } from './u4/mapsplat';
-import { EDIT, KIND, Shapes, ZONE, aim, featPx, fillOf, floorName, floorsOf, isUpload, isVersion, pixelTo, reasonBad, shape, str, toPixel, useFit, useTree, keptVersion, keepVersion, versionFresh, type Place, purposeOf, demoOf, inMapTab, mapTabSite, demoBoard, Note, canon, type Purpose, type Msg } from './mapbase';
+import { EDIT, KIND, Shapes, ZONE, aim, featPx, fillOf, floorName, floorsOf, isUpload, isVersion, pixelTo, reasonBad, shape, str, toPixel, useFit, useTree, keptVersion, keepVersion, versionFresh, type Place, purposeOf, demoOf, inMapTab, mapTabSite, demoBoard, factoryDemo, Note, canon, type Purpose, type Msg } from './mapbase';
 export { EDIT, KIND, Shapes, ZONE, aim, featPx, fillOf, floorName, floorsOf, isVersion, pixelTo, reasonBad, shape, toPixel, useFit, useTree, type Place, purposeOf, demoOf, inMapTab, mapTabSite, demoBoard, Note, canon, type Purpose, type Msg } from './mapbase';
 
 /** 시뮬 탭 «짝 없는 층»(SIM-PAIR 11-09): 지도가 없거나 시뮬 세계·지형과 이어지지 않은 층(simAt 실패). v = 승인 판(못 받았으면 undefined → 모름 = false) */
@@ -546,7 +547,7 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
         {v && cmp ? <div className="mx-scroll"><Compare key={v.id} v={v} list={list!} name={savedAs} cancel={cancel} gone={() => { setCmp(false); setDone({ text: '비교할 기록을 찾을 수 없습니다. 지워졌을 수 있어 저장 기록을 다시 받았습니다.' }); reload(); }} />
             <div className="fh-row"><button type="button" className="btn" onClick={() => setCmp(false)}>비교 닫기</button></div></div>
           : v && show3 && !on3d && demo3 ? <DemoSite3D key={v.id} nogo={lay.zones} robots={robots} floor={p.floor.id} vid={v.id} />
-          : v && show3 && !on3d ? <Map3D key={v.id} v={v} robots={robots} missing={(why) => { setM3(false); setDone({ text: `${why || '이 층은 3D 모형이 없습니다.'} 2D 지도로 봅니다.` }); }} />
+          : v && show3 && !on3d ? <Map3D key={v.id} v={v} robots={robots} factory={factoryDemo(p) || factoryFrame(v)} missing={(why) => { setM3(false); setDone({ text: `${why || '이 층은 3D 모형이 없습니다.'} 2D 지도로 봅니다.` }); }} />
           : v && on3d ? (vox ? <VoxelView key={v.id} v={v} cancel={cancel} /> : <SlamSavedView key={v.id} robot={sb!.robot_id} session={sb!.session_id} cancel={cancel} />)
           : v ? <>
             <MapView key={v.id} v={v} fill terrain={!!p.floor.terrain_id} show={left ? lay : undefined}>{hov && <Route v={v} x={hov} floor={p.floor.id} />}</MapView>
