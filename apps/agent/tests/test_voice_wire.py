@@ -6,6 +6,7 @@
 - 페어링 코드를 받음 → pair-code 뒤 digit-N 한 자씩
 - 파일 · 폴더가 없으면 한 줄 기록 · 멈추지 않음
 """
+import pytest
 import asyncio
 import logging
 from pathlib import Path
@@ -15,6 +16,16 @@ from foothold_agent.voice import runner as voice_runner
 from foothold_agent.voice import sound
 from foothold_agent.voice.runner import CUES, REPLY, READY_RETRY_S, Runner
 from foothold_agent.voice.wake import Flow
+
+
+@pytest.fixture(autouse=True)
+def _no_voice_clock():
+    """attach 가 켜는 voice 줄 시각 (runner.clock) 을 시험마다 걷는다: 다른 시험의 줄 맞춤이 순서에 따라 깨지지 않게."""
+    import logging
+    from foothold_agent.voice.runner import _Clock
+    yield
+    log = logging.getLogger('foothold.voice')
+    log.filters[:] = [f for f in log.filters if not isinstance(f, _Clock)]
 
 REPLIES = Path(__file__).resolve().parents[1] / 'voice-replies'
 COMMANDS = ('forward', 'back', 'left', 'right', 'turn_left', 'turn_right', 'turn_around', 'sit', 'stand', 'lie_down')
@@ -103,13 +114,21 @@ def test_bundle_is_loud_and_not_clipped():
 
 def test_stand_done_says_done_stand():
     r, io = run(['헤이 풋홀드', '일어서'], [{'transcript': '일어서', 'command': 'stand'}], StubActor('done'))
-    # 알아들음 (자세는 「알아들었습니다.」 만, 팀장 12/03 12:45) 뒤 한 일
-    assert io.pcms == [real('wake'), real('ack'), real('done-stand')]
+    # 로봇이 직접 한 일 (화면으로 보냄이 아님): 알아들음 말 없이 한 일만 (받아들여 실행될 때만 알아들음 · 12/04)
+    assert io.pcms == [real('wake'), real('done-stand')]
+
+
+def test_latched_refusal_says_only_the_latch_reason():
+    """팀장 12/04 00:4x 「일어나」: 「알아들었습니다」 뒤 정지 잠금 거절. 막힌 명령은 알아들음 말을 내지 않는다."""
+    for command, said in (('stand', '일어나'), ('forward', '앞으로 가')):
+        r, io = run(['헤이 풋홀드', said], [{'transcript': said, 'command': command}], StubActor('latched'))
+        assert real('ack') not in io.pcms and real('ack-forward') not in io.pcms
+        assert len(io.pcms) == 2  # 깨움 · 까닭
 
 
 def test_run_active_refusal_says_run_active_once_not_mission_active():
     r, io = run(['헤이 풋홀드', '앞으로 가'], [{'transcript': '앞으로 가', 'command': 'forward'}], StubActor('run_active'))
-    assert io.pcms == [real('wake'), real('ack-forward'), real('run_active')]
+    assert io.pcms == [real('wake'), real('run_active')]  # 거절: 알아들음 없이 까닭만
     assert real('mission-active') not in io.pcms
 
 

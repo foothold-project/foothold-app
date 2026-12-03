@@ -26,6 +26,16 @@ from test_setup_pairing import (credentials, rig, low, sport, NIC_VALUE, Offline
                                 no_real_sdk)
 from test_voice_wake import FORWARD, Clock, LoopThread, NAMES, fake_relay, h, quiet, scripted_local, tone  # noqa: F401 (h 는 fixture)
 
+
+@pytest.fixture(autouse=True)
+def _no_voice_clock():
+    """attach 가 켜는 voice 줄 시각 (runner.clock) 을 시험마다 걷는다: 다른 시험의 줄 맞춤이 순서에 따라 깨지지 않게."""
+    import logging
+    from foothold_agent.voice.runner import _Clock
+    yield
+    log = logging.getLogger('foothold.voice')
+    log.filters[:] = [f for f in log.filters if not isinstance(f, _Clock)]
+
 DRIVES = {'forward': [0.5, 0, 0], 'back': [-0.3, 0, 0], 'left': [0, 0.3, 0], 'right': [0, -0.3, 0],
           'turn_left': [0, 0, 0.8], 'turn_right': [0, 0, -0.8], 'turn_around': [0, 0, 0.8]}
 # 서버 voice.WORDS 의 정지 밖 낱말 전부 (go2_direct Actor 와 같은 VoiceResult 꼴)

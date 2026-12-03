@@ -1070,3 +1070,53 @@ def test_robot_own_sound_is_checked_last_so_the_next_call_is_not_blocked():
         assert order == [3840, 1920] and stops == ['멈춰'] and r.deferred is None
     finally:
         loop.close()
+
+
+def test_ignore_reason_is_logged_without_the_text():
+    """팀장 12/04 00:35: 첫째 · 둘째 부름이 ignore 로 떨어졌는데 까닭을 알 수 없었다. 글 없이 길이 · 이름 점수 · 헤이 · 이유만."""
+    cases = {'': 'empty', '풋홀드': 'no_hey', '폿홀드 와봐': 'no_hey', '오늘 날씨 좋다': 'far', '헤이 바나나': 'far'}
+    for text, why in cases.items():
+        flow = Flow(lambda u, t=text: t, NAMES, now=lambda: 0.)
+        assert flow.step(b'x') == ('ignore', None), text
+        assert flow.miss['why'] == why, (text, flow.miss)
+        assert text == '' or text not in str(flow.miss)
+    flow = Flow(lambda u: '헤이 풋홀드', NAMES, now=lambda: 0.)
+    assert flow.step(b'x')[0] == 'wake'
+    assert flow.miss is None
+
+
+def test_ignore_line_has_length_score_and_second_pass_but_no_text(caplog):
+    import logging
+    import re
+    from types import SimpleNamespace
+    stt = SimpleNamespace(redo=True)
+    flow = Flow(lambda u: '풋홀드', NAMES, now=lambda: 0.)
+    flow.local = lambda u: (stt.__setattr__('redo', True), '풋홀드')[1]
+    flow.local.redo = True
+    r = Runner(SimpleNamespace(play=lambda pcm: None, close=lambda: None, chunks=lambda: iter(()), backlog_s=lambda: 0.4),
+               flow, lambda _: None, SimpleNamespace(execute=None), None, now=lambda: 0.)
+    assert flow.step(b'x') == ('ignore', None)
+    with caplog.at_level(logging.WARNING):
+        r._trace('ignore', 0., (), r._miss())
+    lines = [re.sub(r'^[\d:.]+ ', '', rec.getMessage()) for rec in caplog.records if 'voice ignore' in rec.getMessage()]
+    assert lines == ['voice ignore len=3 near=1.0 hey=0 redo=1 why=no_hey'], lines
+
+
+def test_voice_lines_carry_wall_clock_only_when_attached(caplog):
+    import logging
+    import re
+    from foothold_agent.voice import runner
+    log = logging.getLogger('foothold.voice')
+    saved = [f for f in log.filters if not isinstance(f, runner._Clock)]
+    log.filters[:] = saved
+    try:
+        runner.clock({'FOOTHOLD_VOICE_LOG_CLOCK': '0'})
+        assert not any(isinstance(f, runner._Clock) for f in log.filters)
+        runner.clock({})
+        runner.clock({})   # 두 번 불러도 하나
+        assert sum(isinstance(f, runner._Clock) for f in log.filters) == 1
+        with caplog.at_level(logging.WARNING):
+            log.warning('voice wake heard (%d ms)', 3100)
+        assert re.fullmatch(r'\d\d:\d\d:\d\d\.\d{3} voice wake heard \(3100 ms\)', caplog.records[-1].getMessage())
+    finally:
+        log.filters[:] = saved

@@ -21,6 +21,18 @@ from .relay import Relay, RelayError, origin_from_ws
 from .wake import STOP_WORDS, Flow, Segmenter, flat, match, stop_said
 
 log = logging.getLogger('foothold.voice')
+
+
+class _Clock(logging.Filter):
+    """voice 줄 앞에 벽시계 시각 (HH:MM:SS.mmm). 에이전트 기록 줄에 시각이 없어 깨움 지연을 따로 재야 했다 (12/03 23:46)."""
+
+    def filter(self, record):
+        if not getattr(record, 'voice_clock', False):
+            record.voice_clock = True
+            stamp = time.strftime('%H:%M:%S', time.localtime(record.created)) + f'.{int(record.msecs):03d}'
+            record.msg = f'{stamp} {record.msg}'
+        return True
+
 REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupported': 'refused',
          'held': 'refused', 'run_active': 'refused', 'latched': 'refused', 'interrupted': 'stopped',
          'refused': 'refused', 'stale': 'refused', 'gate_closed': 'refused',
@@ -302,9 +314,11 @@ class Local:
         with self.run_lock:
             WINDOW[0] = self.decide_frames if self.short else 3000
             try:
+                self.redo = False  # 30 초 창으로 다시 받아썼는지 (ignore 기록용)
                 text = self._transcribe(samples)
                 if WINDOW[0] < 3000 and doubtful(text, self.names):
                     WINDOW[0] = 3000
+                    self.redo = True
                     text = self._transcribe(samples)
                 return text
             finally:
@@ -922,11 +936,11 @@ class Runner:
         command = result.get('command')
         # 알아들음 (팀장 12/03 12:45 「알아들었습니다, 앞으로 가겠습니다」): 명령을 받은 순간 줄에 넣고, 실행은 기다리지 않고 바로.
         # 소리는 따로 실 (attach) 이라 실행을 늦추지 않는다. 파일이 없으면 소리 없음 (삑으로 대신하지 않음).
-        acked = command in ACK and self.say(f'ack-{command}', 'ack', worker=True, chime=False)
+        # 받아들여 실행할 때만 (팀장 12/04 00:4x 「일어나」: 알아들음 말 뒤 정지 잠금 거절이 이어졌다). 막히면 까닭 말만.
         outcome = self._on_loop(self.actor.execute(result, mark=mark, server_ms=round((self.now() - t0) * 1000)))
         self.log.append(('command', outcome))
-        if acked and outcome == 'sent':  # 화면으로 보냄: 알아들음 말이 이미 했다 (동작 말은 그 동작이 시작될 때 따로)
-            return outcome
+        if command in ACK and outcome == 'sent' and self.say(f'ack-{command}', 'ack', worker=True, chime=False):
+            return outcome  # 화면으로 보냄: 알아들음 말로 (동작 말은 그 동작이 시작될 때 따로)
         # 대답 소리: <한 일>-<명령>.wav → <한 일>.wav → 묶음 소리 (sound.Replies)
         self.say(f'{outcome}-{command}', outcome, REPLY.get(outcome, 'error'), worker=True)
         return outcome
@@ -1047,7 +1061,7 @@ class Runner:
             kind, audio = self._unlocked(self.flow.step, utterance)
             self.wake_ms = round((self.now() - t0) * 1000)  # 로봇 안 받아쓰기 시간 (기록용)
             if kind != 'wake':
-                self._trace(kind, t0, ())
+                self._trace(kind, t0, (), self._miss() if kind == 'ignore' else None)
             if kind == 'wake':
                 log.warning('voice wake heard (%d ms)', self.wake_ms)  # 실기 확인용 한 줄 (말 글은 남기지 않음 · mai 22:36)
                 self.log.append(('wake', self.flow.last))
@@ -1086,7 +1100,14 @@ class Runner:
         until = self.flow.until
         return 'closed' if until is None else 'ack' if until == float('inf') else f'{max(0., until - self.now()):.1f}s'
 
-    def _trace(self, kind, t0, why):
+    def _miss(self):
+        """ignore 까닭 한 덩어리 (글 없음): len=<글자 수> near=<이름 비슷함> hey=<0|1> redo=<0|1|-> why=<empty|no_hey|far>."""
+        m = getattr(self.flow, 'miss', None) or {}
+        redo = getattr(getattr(self.flow, 'local', None), 'redo', None)
+        return (f"len={m.get('len', '-')} near={m.get('near', '-')} hey={int(bool(m.get('hey')))} "
+                f"redo={'-' if redo is None else int(redo)} why={m.get('why', '-')}")
+
+    def _trace(self, kind, t0, why, miss=None):
         """말 하나마다 한 줄 (말 글은 남기지 않음 · mai 22:36): 받아쓰기 시간 · 쌓인 마이크 소리 · 정지만 까닭 · 깨운 창.
         Go2 X 12/03 21:19 팀장: 깨움 대답이 3 초 · 5~7 초 · 무반응으로 섞이는데 기록에 깨움 줄만 있어 까닭을 잴 수 없었다."""
         backlog = getattr(self.io, 'backlog_s', None)
@@ -1096,6 +1117,8 @@ class Runner:
             lag = '-'
         log.warning('voice utterance kind=%s stt_ms=%d backlog_s=%s stop_only=%s window=%s',
                     kind, round((self.now() - t0) * 1000), lag, ','.join(why) or '-', self._window())
+        if miss:
+            log.warning('voice ignore %s', miss)
 
     def _stop_now(self, heard):
         outcome = self._on_loop(self.actor.execute({'transcript': heard, 'command': 'stop'}))  # 정지가 먼저, 소리는 그 뒤
@@ -1248,6 +1271,12 @@ class ServerSTT:
         return result
 
 
+def clock(env):
+    """실기에서 voice 줄에 시각을 붙인다 (FOOTHOLD_VOICE_LOG_CLOCK=0 이면 끔). 두 번 불러도 하나만."""
+    if env.get('FOOTHOLD_VOICE_LOG_CLOCK', '1') != '0' and not any(isinstance(f, _Clock) for f in log.filters):
+        log.addFilter(_Clock())
+
+
 def attach(hub, env, *, token, ws_url, loop=None, actor=None):
     """FOOTHOLD_VOICE_NAME 이 있으면 음성 스레드를 띄우고 Runner 를 돌려준다. 없으면 None.
     actor: 설치 길 (setup runtime) 은 SessionActor (Hub 없음 · 서버가 조종권 주인). 없으면 Hub 의 Actor."""
@@ -1300,6 +1329,7 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None):
     def run():
         pin(cpus, nice)  # 받아쓰기 · 말 자르기 스레드만 (명령 스레드는 여기서 생겨 같은 묶음을 물려받음)
         runner.run()
+    clock(env)
     threading.Thread(target=run, name='fh-voice', daemon=True).start()
     log.warning('voice listening for %d name(s) via %s', len(names), env.get('FOOTHOLD_VOICE_IO', 'go2'))  # 켜짐 기록에 남게
     return runner
