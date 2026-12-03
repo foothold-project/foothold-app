@@ -499,4 +499,16 @@ def test_voice_owner_unlock_never_releases_a_human_stop():
     out = s._unlock({'t': 'unlock', 'lease_id': 'L', 'stop_gen': s.core.stop_gen, 'user_id': VOICE_USER_ID})
     assert not any(getattr(c, 'kind', None) == 'unlock' for c in out or ())
     assert s.core.latch and s.unlock_refused['reason'] == 'GENERATION_MISMATCH'
+
+
+def test_named_user_stop_on_a_startup_latch_reports_user_stop():
+    # 이미 잠긴 로봇 (startup) 에 사람 STOP: 잠금 원인을 user_stop 으로 알린다 (서버 음성 주인이 시스템 잠금과 가름).
+    # 이름 없는 옛 STOP 은 지금처럼 첫 원인 (test_lock_causes · test_latch_cause_report).
+    from test_pointlio_live_pose import session as gated
+    s = gated()
+    s.connect()
+    assert s.core.latch and s._latch_cause() != 'user_stop'
+    s.receive({'t': 'stop', 'stop_ref': 3, 'cause': 'user_stop'})
+    assert s.core.latch and s.operator_stop and s._latch_cause() == 'user_stop'
+    s.voice_stop()
     assert s._latch_cause() == 'user_stop'

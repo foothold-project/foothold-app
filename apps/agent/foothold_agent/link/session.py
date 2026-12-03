@@ -337,7 +337,7 @@ class Session:
         Reads Core.latch_cause; no gate reads this value. Only fixed lock_log names leave the robot."""
         if not self.core.latch:
             return None
-        cause = 'user_stop' if self.operator_stop else self.core.latch_cause  # 사람 STOP 은 첫 원인이 무엇이든 알린다 (서버 음성 우선)
+        cause = self.core.latch_cause
         return cause if isinstance(cause, str) and cause in AGENT_CAUSES | SERVER_CAUSES else "unknown"
 
     def _output_replaced(self):
@@ -763,6 +763,9 @@ class Session:
                 self.core.stop("server STOP")  # legacy frame; no lease or user check
             else:
                 self.core.stop("server STOP", cause=server_cause(frame), source="server")
+            if server_cause(frame) == 'user_stop' and self.core.latch:
+                # 이름 붙은 사람 STOP 은 이미 잠긴 로봇 (startup 등) 에서도 잠금 원인을 user_stop 으로 (서버 음성 주인이 가름)
+                self.core.latch_cause = 'user_stop'
             # This Session entry is also used by Hub.stop(); do not claim it
             # proves that a cloud server or a particular peer originated STOP.
             self.core._safety_log.emit('stop_received', 'session_stop_frame', _log_source(), stop_gen=self.core.stop_gen)

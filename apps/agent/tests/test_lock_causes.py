@@ -32,6 +32,12 @@ def test_server_stop_code_is_preserved_and_behavior_matches_legacy(cause, caplog
     old = sessions[0].receive(dict(t='stop', stop_ref=12))
     caplog.clear()
     new = sessions[1].receive(dict(t='stop', stop_ref=12, cause=cause))
+    if cause == 'user_stop':
+        # 이름 붙은 사람 STOP 만: 이미 잠긴 (startup) 로봇에서도 잠금 원인을 user_stop 으로 알린다 (서버 음성 주인이
+        # 시스템 잠금과 가름, 12/04). 옛 이름 없는 STOP 은 첫 원인 그대로. 나머지 보고 · 출력은 같다.
+        assert [m.get('latch_cause') for m in new.messages] == ['user_stop'] * len(new.messages)
+        new = type(new)(**{**new.__dict__, 'messages': tuple(
+            {**m, 'latch_cause': o.get('latch_cause')} for m, o in zip(new.messages, old.messages))})
     assert new == old
     assert sessions[1].core.stop_gen == sessions[0].core.stop_gen
     assert sessions[1].core.latch and sessions[1].lease_confirmed

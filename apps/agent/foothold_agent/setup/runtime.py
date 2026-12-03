@@ -339,6 +339,8 @@ class GatedSession(DriveSession):
             if (self.connected and not self.reconnect_required and isinstance(frame, dict)
                     and frame.get('t') == 'stop' and server_cause(frame) in ('unknown', 'user_stop')):
                 self.operator_stop = True  # retain priority without creating output or a STOP acknowledgement
+                if server_cause(frame) == 'user_stop' and self.core.latch:
+                    self.core.latch_cause = 'user_stop'  # 이미 잠긴 로봇에서도 사람 STOP 으로 알림 (서버 음성 주인이 가름)
             return super().receive(frame) if isinstance(frame, dict) and (
                 frame.get('t') == 'ping' or frame.get('t') == 'slam' and frame.get('source') in SOURCES) else self.tick()
         if mission is None:
@@ -379,6 +381,7 @@ class GatedSession(DriveSession):
         self.core.st = None  # 옛 측정이 이 STOP 세대를 확인하지 않게 (DriveSession stop 과 같음)
         self.operator_stop = True
         self.core.stop('voice STOP', cause='user_stop')
+        self.core.latch_cause = 'user_stop'  # 이미 잠긴 로봇에서도 사람 STOP 으로 알림 (서버 음성 주인이 가름)
         if self.mission is not None:
             if self.before_history is not None:
                 self.before_history()
