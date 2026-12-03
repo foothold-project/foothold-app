@@ -143,6 +143,8 @@
 /* 사용자 표 아래 접힌 줄 「잠긴 계정 N」(W57 · 시안 밖 · 새로 그림): 판 바닥에 붙인 한 줄 · 키보드 칸 「입력이 겹치면」 상자와 같은 옅은 바탕 · 선 */
 .u9 .u9-locked-row{position:absolute;left:28px;right:28px;bottom:22px;height:48px;padding:0 16px;border-radius:14px;display:flex;align-items:center;gap:10px;
   font-size:14px;font-weight:700;color:inherit;background:rgba(255,255,255,.04);border:1px solid var(--line);cursor:pointer;text-align:left}
+/* 쪽 넘김은 칸 아래 가운데(12/03 22:30) · 「잠긴 계정」 줄이 있는 사용자 칸에서는 그 줄 바로 위(겹치던 것 · FIX-LIST 다듬기 41 · S52) */
+.u9 .pane:has(> .u9-locked-row) .turn{bottom:82px}
 .u9 .u9-locked-row:hover{background:rgba(255,255,255,.07)}
 .u9 .u9-locked-row:focus-visible{outline:2px solid var(--pr3);outline-offset:2px}
 .proto.light.u9 .u9-locked-row{background:rgba(31,36,33,.03)}
