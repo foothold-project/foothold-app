@@ -7,6 +7,7 @@ import type { Event, Location, MapSite, MapVersion, RobotAvailability, RobotSumm
 import { api, onAuthEnd, type ApiFail } from '../api';
 import { RUN } from '../screens';
 import { realDash } from '../fleetorder';
+import { useWallFlip } from './wallflip';
 import { refusedText, stopLine } from '../serverdrive';
 import { latchLine } from '../stopcopy';
 /** 타일 정지 한 줄(W181): 로봇 정지 확인(잠금 · 멈춤)이면 로봇 탭 섬과 같은 함수 · 같은 서버 값(거절 까닭 · 자세)으로 사람 말 한 줄. 옛 「로봇 정지 확인 · 잠금·출력 0·수평 속도 0」 은 개발자 말이고,
@@ -877,6 +878,8 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   const leaving = turn.from !== null && turn.from < pageTotal && turn.from !== page ? turn.from : null;
   const moving = leaving !== null;
   const direction = leaving !== null && leaving > page ? 'up' : 'down';
+  // 교대 · 인수인계(서버 shift_group 바뀜) 때 타일이 순간 바뀌지 않고 자리를 옮겨 간다(팀장 12/04 04:23 · wallflip)
+  useWallFlip(wallWindow, `${view}|${small ? 1 : 0}|${page}|${scope}|${pick.join(',')}`, new Map(wall.map((f) => [f.x.id, f.x.shiftGroup])), !moving);
   useEffect(() => {
     if (turn.start !== start || (turn.from !== null && !moving)) setTurn({ start, from: null });
   }, [turn, start, moving]);

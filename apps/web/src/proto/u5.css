@@ -94,6 +94,7 @@
 .u5 .wall-window[data-direction="up"]{--u5-enter:-103%;--u5-exit:103%}
 .u5 .wall-layer.entering,.u5 .wall-layer.leaving{animation-duration:490ms;animation-timing-function:cubic-bezier(.26,.78,.22,1);animation-fill-mode:both;pointer-events:none}
 .u5 .wall-layer.entering{animation-name:u5-layer-enter}
+.u5 .wall-layer.flip-ghost{pointer-events:none;z-index:1}
 .u5 .wall-layer.leaving{animation-name:u5-layer-leave}
 @keyframes u5-layer-enter{from{transform:translateY(var(--u5-enter))}to{transform:translateY(0)}}
 @keyframes u5-layer-leave{from{transform:translateY(0)}to{transform:translateY(var(--u5-exit))}}
