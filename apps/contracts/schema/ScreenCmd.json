@@ -114,6 +114,23 @@
       "title": "Seq",
       "type": "integer"
     },
+    "source": {
+      "anyOf": [
+        {
+          "enum": [
+            "keyboard",
+            "joystick",
+            "mobile"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Source"
+    },
     "t": {
       "const": "cmd",
       "title": "T",

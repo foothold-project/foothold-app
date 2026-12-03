@@ -28,13 +28,13 @@ export type SlamManifest = Pick<MappingBundleLink, 'session_id' | 'source' | 're
 
 const BASE = '/api/v1';
 type PairingOfferWire = import('../../contracts/ts').PairingOffered;
-// Wi-Fi QR 계약이 웹 기준 가지의 생성 타입에 합쳐지기 전까지 쓰는 REST 필드.
-export type PairingSetup = { v: 1; scheme: 'foothold-setup:'; code: string; ssid: string; wifi_only?: true };
-export type PairingOffered = PairingOfferWire & { setup?: PairingSetup };
-export type PairingWifiReason = 'NETWORK_NOT_FOUND' | 'AUTH_FAILED' | 'TIMEOUT' | 'SERVER_UNREACHABLE'
-  | 'QR_EXPIRED' | 'QR_REUSED' | 'QR_INVALID' | 'WIFI_TOOL_FAILED';
-export type PairingOfferStatus = import('../../contracts/ts').PairingOfferStatus & {
-  wifi_stage?: 'SWITCHING' | 'JOINED' | 'RETURNED' | null;
+type PairingStatusWire = import('../../contracts/ts').PairingOfferStatus;
+// Wi-Fi QR 계약(PairingSetupQr · wifi_stage …)은 계약 생성물 그대로. 서버가 None 칸을 빼고 보낼 수 있어(exclude_none) 그 칸만 선택 칸으로 읽는다.
+export type PairingSetup = Omit<import('../../contracts/ts').PairingSetupQr, 'wifi_only'> & { wifi_only?: true | null };
+export type PairingOffered = Omit<PairingOfferWire, 'setup'> & { setup?: PairingSetup | null };
+export type PairingWifiReason = NonNullable<PairingStatusWire['wifi_reason']>;
+export type PairingOfferStatus = Omit<PairingStatusWire, 'wifi_stage' | 'wifi_reason' | 'wifi_only'> & {
+  wifi_stage?: PairingStatusWire['wifi_stage'];
   wifi_reason?: PairingWifiReason | null;
   wifi_only?: boolean;
 };

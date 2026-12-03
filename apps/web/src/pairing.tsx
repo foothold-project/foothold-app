@@ -2,8 +2,8 @@
 // 총괄도 로봇을 붙인다(11/28 · 서버 #544) · 담당 없는 실기의 담당 지정(AssignOwner). 남 담당 실기의 관리는 서버 2 차 전. 연결 키는 화면에 오지 않는다(노트북 연결 프로그램이 poll 로 한 번 받음).
 // 담당 넘기기(TransferOwner): 내 로봇 관리 안 — 넘길 대상 목록(owner-candidates) → 같은 화면 확인 → PATCH owner_user_id.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { PairingClaimed, PairingOffered, RobotInstallerInfo, RobotOwnerCandidate, RobotSummary, User as ApiUser } from '../../contracts/ts';
-import { api, type ApiFail } from './api';
+import type { PairingClaimed, RobotInstallerInfo, RobotOwnerCandidate, RobotSummary, User as ApiUser } from '../../contracts/ts';
+import { api, type ApiFail, type PairingOffered } from './api';
 import { PHONE_Q } from './App';
 import { toRobot, type Robot, type User } from './fake';
 import { ScanPanel, ScanStart } from './screens/scanentry';

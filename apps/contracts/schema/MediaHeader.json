@@ -62,7 +62,8 @@
         "go2_front",
         "gazebo_external",
         "l1",
-        "go2_depth"
+        "go2_depth",
+        "depth_anything_v2_small"
       ],
       "title": "Source",
       "type": "string"

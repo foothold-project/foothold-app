@@ -17,7 +17,8 @@ code + params to its own ko / en string; older builds keep reading the sentence.
 - `approval_kind`: MAP_REVISION · MAP_ROLLBACK · SCENARIO_ASSIGNMENT · LEASE_REQUEST · null, the stable approval type.
   `kind` is null whenever the label is approval_kind's own Korean label; it carries text only for
   rows whose label does not come from approval_kind.
-- Fixed sentences (SIM_PAIR_REPAIRED, SIM_MAP_REGISTERED, SIM_MODEL_REJECTED, SIM_MODEL_REJECTED_DETACHED)
+- Fixed sentences (SIM_PAIR_REPAIRED, SIM_MAP_REGISTERED, SIM_MODEL_REJECTED, SIM_MODEL_REJECTED_DETACHED,
+  SIM_LOW_BATTERY_RETURN, SIM_LOW_BATTERY_HANDOVER)
   have no params and no time prefix.
 - Notice title codes (NOTICE_*) have no params; their Korean titles live in fh_server/notifications.py.
 - Rows written before migration 0046 carry null codes and params.
@@ -26,14 +27,15 @@ apps/server/tests/test_message_codes.py keeps this file, the server sentences an
 
 # param name -> kind (models.py turns the kind into a JSON type).
 PARAM_TYPES = {
-    'time': 'time', 'robot': 'text', 'person': 'text', 'other': 'text', 'action': 'text', 'place': 'text',
+    'time': 'time', 'robot': 'text', 'person': 'text', 'actor': 'text', 'other': 'text', 'action': 'text', 'place': 'text',
     'code': 'text', 'status': 'text', 'scenario': 'text', 'reason': 'text', 'kind': 'text',
     'copied_from_number': 'number', 'number': 'number', 'count': 'number', 'points': 'number',
     'minutes': 'number', 'step': 'number', 'distance': 'number', 'battery': 'number',
-    'temperature': 'number',
+    'temperature': 'number', 'joint': 'text', 'delta': 'number', 'seconds': 'number',
     'compensation': 'compensation', 'approved': 'bool', 'approval_kind': 'approval_kind',
     **{name + '_text': 'number_text' for name in (
-        'copied_from_number', 'number', 'count', 'points', 'minutes', 'step', 'distance', 'battery', 'temperature')},
+        'copied_from_number', 'number', 'count', 'points', 'minutes', 'step', 'distance', 'battery', 'temperature',
+        'delta', 'seconds')},
 }
 
 DEMO_INCIDENT_CODES = frozenset(('DEMO_TEMP_CAUTION', 'DEMO_TEMP_WARNING', 'DEMO_PERSON_STOP'))
@@ -43,6 +45,10 @@ EVENT_MESSAGE_PARAMS = {
     'DEMO_TEMP_CAUTION': ('time', 'robot', 'temperature', 'temperature_text'),
     'DEMO_TEMP_WARNING': ('time', 'robot', 'temperature', 'temperature_text'),
     'DEMO_PERSON_STOP': ('time', 'robot'),
+    # Server-detected from AgentState robot_info.temperature (fh_server/joint_temp.py). joint = Korean leg · part label.
+    'JOINT_TEMP_SPIKE': ('time', 'robot', 'joint', 'seconds', 'seconds_text', 'delta', 'delta_text',
+                         'temperature', 'temperature_text'),
+    'JOINT_TEMP_OUTLIER': ('time', 'robot', 'joint', 'temperature', 'temperature_text', 'delta', 'delta_text'),
     'REMOTE_HELD': ('time', 'robot'),
     'REMOTE_CONTROL_CHANGED': ('time', 'robot'),
     'GO2_ACTION': ('time', 'action', 'person', 'robot'),
@@ -85,11 +91,19 @@ EVENT_MESSAGE_PARAMS = {
     'STOP_REQUESTED': ('time', 'person', 'robot'),
     'STOP_REQUEST_CONFIRMED': ('time', 'robot'),
     'RECORD_MARKED': ('time', 'person', 'robot'),
+    'ROBOT_FALL_OBSERVED': ('time', 'robot'),
+    'ROBOT_FALL_RECOVERED': ('time', 'robot'),
+    'GAIT_CHANGED': ('time', 'person', 'robot', 'action'),
+    'MODE_CHANGED': ('time', 'robot', 'action'),
+    'CLIP_EXPIRED': ('time', 'count', 'count_text', 'robot'),
+    'CLIP_EXPIRE_REFUSED': ('time', 'count', 'count_text', 'reason', 'robot'),
     'PHOTO_STORED': ('time', 'robot'),
     'PHOTO_STORE_FAILED': ('time', 'reason', 'robot'),
+    'SENSOR_LOG_STORED': ('time', 'robot', 'action'),
     'ASSIGNMENT_CREATED': ('time', 'number', 'number_text', 'person', 'robot', 'scenario'),
     'ASSIGNMENT_REMOVED': ('time', 'number', 'number_text', 'person', 'robot', 'scenario'),
     'SCHEDULE_SLOT_CREATED': ('time', 'person', 'robot'),
+    'SCHEDULE_DUTY_SLOT_CREATED': ('time', 'person', 'robot'),
     'SCHEDULE_SLOT_UPDATED': ('time', 'person', 'robot'),
     'SCHEDULE_SLOT_DELETED': ('time', 'person', 'robot'),
     'SCHEDULE_RUN_STARTED': ('time', 'person', 'robot'),
@@ -97,9 +111,23 @@ EVENT_MESSAGE_PARAMS = {
     'SCHEDULE_RUN_FAILED': ('time', 'person', 'reason', 'robot'),
     'SCHEDULE_RUN_SKIPPED': ('time', 'person', 'reason', 'robot'),
     'SCHEDULE_RUN_MISSED': ('time', 'person', 'reason', 'robot'),
+    'SCHEDULE_RUN_DUPLICATE': ('time', 'person', 'robot'),
+    'SCHEDULE_RUN_DUPLICATE_BUSY': ('time', 'person', 'reason', 'robot'),
+    'PRECHECK_SKIPPED': ('time', 'person', 'reason', 'robot'),
     'SCHEDULE_BATTERY_SWAP_NEXT': ('time', 'robot'),
     'SCHEDULE_PRE_UNLOCK': ('time', 'person', 'robot'),
     'SCHEDULE_RUN_LATE_REPORT': ('time', 'person', 'reason'),
+    'SHIFT_CHANGED': ('time', 'action', 'count', 'count_text'),
+    'SHIFT_HANDOVER': ('time', 'action', 'count', 'count_text', 'minutes', 'minutes_text'),
+    'SHIFT_SUBSTITUTED': ('time', 'action', 'reason', 'robot'),
+    'SHIFT_SUBSTITUTE_FAILED': ('time', 'reason', 'robot'),
+    'SHIFT_SUBSTITUTE_NONE': ('time', 'reason', 'robot'),
+    'SHIFT_SENT_HOME': ('time', 'reason', 'robot'),  # 서버가 남김: 근무조 실행이 배터리 낮음 · 과열이라 충전 자리로 돌려보냄
+    'SHIFT_CHARGE_STARTED': ('time', 'reason', 'robot'),  # 서버가 남김: 쉬는 조 로봇이 배터리 낮아 충전 칸을 시작함
+    'SHIFT_RESTING': ('time', 'minutes', 'minutes_text', 'reason', 'robot'),  # 서버가 남김: 과열 · 넘어짐 뒤 쉬는 칸 (정비)
+    'SHIFT_SOURCE_STILL_MOVING': ('time', 'reason', 'robot'),  # 서버가 남김: 인계할 원본이 회수 뒤에도 서지 않아 STOP 을 다시 보내며 대기조 출발을 미룸 (Codex 1203p 6 차)
+    'SIM_EVENT_INJECTED': ('time', 'action', 'reason', 'robot'),  # 서버가 남김: 현실 사건 모의를 시뮬 순찰에 넣음 (sim_events.py)
+    'SIM_EVENT_LINK_RESTORED': ('time', 'robot', 'seconds', 'seconds_text'),  # 서버가 남김: 모의 통신 끊김 뒤 다시 붙음
     'SIM_ROBOT_START_STALE': ('time', 'compensation', 'person'),
     'SIM_ROBOT_START_REJECTED': ('time', 'person'),
     'SIM_ROBOT_REMOVE_STALE': ('time', 'person'),
@@ -162,6 +190,10 @@ EVENT_MESSAGE_PARAMS = {
     'LEASE_OWNER_CHANGED': ('time', 'person', 'robot'),
     'RUN_TAKE': ('time', 'robot'),
     'RUN_PAUSE_TAKEOVER': ('time', 'person', 'robot'),
+    'RUN_HANDBACK': ('time', 'person', 'robot'),
+    'RUN_HANDOVER': ('time', 'person', 'points', 'points_text', 'robot', 'scenario'),
+    'RUN_HANDOVER_RECEIVED': ('time', 'points', 'points_text', 'robot', 'scenario'),
+    'RUN_HANDOVER_FAILED': ('time', 'reason', 'robot', 'scenario'),
     'STOP': ('time', 'person', 'robot'),
     'STOP_CONFIRM_FAILED': ('time', 'robot'),
     'AUDIT_DROPPED': ('time', 'count', 'count_text', 'robot'),
@@ -171,6 +203,7 @@ EVENT_MESSAGE_PARAMS = {
     'AGENT_INVENTORY_FAILED': ('time', 'robot'),
     'AGENT_INVALID_HELLO': ('time', 'robot'),
     'AGENT_CONNECTED': ('time', 'robot'),
+    'AGENT_RELINK_KEPT': ('time', 'person', 'robot'),
     'AGENT_DISCONNECTED': ('time', 'robot', 'status'),
     'AGENT_PROTOCOL_MISMATCH': ('time', 'robot'),
     'AGENT_INVALID_FRAME': ('time', 'robot'),
@@ -198,6 +231,7 @@ EVENT_MESSAGE_PARAMS = {
     'CMD_RATE_LIMIT': ('time', 'robot'),
     'CMD_DROPPED': ('time', 'robot'),
     'SERVER_DRIVE_COMMAND': ('time', 'robot'),
+    'INPUT_SOURCE_DISABLED': ('time', 'robot'),
     'STOP_GEN_MISMATCH': ('time', 'robot'),
     'SERVER_LINK_LOST': ('time', 'robot'),
     'LINK_LOSS_TIMEOUT': ('time', 'robot'),
@@ -210,8 +244,13 @@ EVENT_MESSAGE_PARAMS = {
     'LINK_BUFFER_DROPPED': ('time', 'count', 'count_text', 'robot'),
     'SERVER_CLOSED': ('time', 'robot'),
     'SERVER_RETRY': ('time', 'robot'),
+    'RUN_SENSOR_LOG_RECORDED': ('time', 'robot'),
+    'RUN_CONFIRMATION_REQUESTED': ('time', 'robot'),
+    'RUN_GAS_ALERT': ('time', 'robot', 'reason'),  # 가스 측정 (상위 · 가상 값) 주의 · 위험. reason = 「폐수 처리 황화수소 30 초 평균 5.7 ppm 주의」 꼴
+    'RUN_CONFIRMATION_ANSWERED': ('time', 'person', 'robot'),
+    'RUN_CONFIRMATION_UNANSWERED': ('time', 'robot'),  # 서버가 남김: 근무조 실행의 운영자 확인 120 초 무응답 (승인 아님)
     'RUN_SERVER_CMD_IGNORED': ('time', 'robot'),
-    'VOICE_COMMAND': ('time', 'robot', 'reason'),  # A24 로봇 마이크 음성: reason = 「들린 글」 → 한 일
+    'VOICE_COMMAND': ('time', 'robot', 'reason'),  # A24 로봇 마이크 음성: reason = 무엇 · 까닭 한 줄 (음성으로 전진함 · 들은 말 X / 음성 못 알아들음 · 들은 말 X / 음성 명령 거절 · 까닭), 틀 '{robot} {reason}'
     'VOICE_SOURCE': ('time', 'robot', 'reason'),  # A25 소리 길: 본체 마이크 · 스피커 / 못 쓰면 까닭 · 앱 소리로
     'RUN_COMPLETED': ('time', 'minutes', 'minutes_text', 'points', 'points_text', 'robot', 'scenario'),
     'RUN_FAILED': ('time', 'reason', 'robot', 'scenario', 'step', 'step_text'),
@@ -228,20 +267,34 @@ EVENT_MESSAGE_PARAMS = {
     'SCENARIO_VERSION_AUTO_MAP': ('time', 'number', 'number_text', 'person', 'place'),
     'APPROVAL_STALE_ASSIGNMENT': ('time', 'number', 'number_text', 'other'),
     'ROBOT_DISCONNECTED_SIM': ('time', 'robot'),
+    'RUN_HANDBACK_AUTO': ('time', 'robot'),
+    'RUN_HANDBACK_PERIOD_END': ('time', 'robot'),
     'SIM_PAIR_REPAIRED': (),
     'SIM_MAP_REGISTERED': (),
     'SIM_MODEL_REJECTED': (),
     'SIM_MODEL_REJECTED_DETACHED': (),
+    'SIM_LOW_BATTERY_RETURN': (),
+    'SIM_LOW_BATTERY_HANDOVER': (),
+    'LOW_BATTERY_RETURN_REQUIRED': ('time', 'robot'),
+    'LOW_BATTERY_HANDOVER_WAITING': ('time', 'robot'),
+    'SIM_LOW_BATTERY_HANDOVER_STARTED': ('time',),
+    'SIM_LOW_BATTERY_HANDOVER_FAILED': ('time', 'reason', 'robot'),
 }
 
 # notification title codes (no params).
 NOTICE_TITLE_CODES = (
     'NOTICE_DEMO_TEMP_CAUTION', 'NOTICE_DEMO_TEMP_WARNING', 'NOTICE_DEMO_PERSON_STOP',
-    'NOTICE_STOP_REQUESTED', 'NOTICE_STOP_CONFIRMED', 'NOTICE_APPROVAL_REQUESTED', 'NOTICE_APPROVAL_DECIDED',
+    'NOTICE_JOINT_TEMP_SPIKE', 'NOTICE_JOINT_TEMP_OUTLIER',
+    'NOTICE_STOP_REQUESTED', 'NOTICE_STOP_CONFIRMED', 'NOTICE_STOP_LATCHED', 'NOTICE_APPROVAL_REQUESTED', 'NOTICE_APPROVAL_DECIDED',
     'NOTICE_APPROVAL_CANCELED', 'NOTICE_APPROVAL_STALE', 'NOTICE_ASSIGNMENT_STALE', 'NOTICE_LEASE_REQUESTED',
     'NOTICE_LEASE_PERIOD_END', 'NOTICE_LEASE_OWNER_CHANGED',
     'NOTICE_LINK_LOST', 'NOTICE_BATTERY_LOW', 'NOTICE_ROUTE_DEVIATION', 'NOTICE_RUN_FAILED', 'NOTICE_RUN_COMPLETED',
+    'NOTICE_ROBOT_FALL_OBSERVED',
 )
 
+# notification body codes: values only, the screen writes the sentence (no server KO template, not an event code).
+# STOP_LATCHED (조정 12/01): actor 는 STOP 을 누른 사람 · 모르면 null.
+NOTICE_BODY_PARAMS = {'STOP_LATCHED': ('robot', 'actor')}
+
 # The one registry: every message code -> its params.
-MESSAGE_PARAMS = {**EVENT_MESSAGE_PARAMS, **{code: () for code in NOTICE_TITLE_CODES}}
+MESSAGE_PARAMS = {**EVENT_MESSAGE_PARAMS, **NOTICE_BODY_PARAMS, **{code: () for code in NOTICE_TITLE_CODES}}

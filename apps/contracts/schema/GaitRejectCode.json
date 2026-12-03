@@ -12,7 +12,8 @@
     "GAIT_LEASE_LOST",
     "GAIT_TIMEOUT",
     "GAIT_SDK_ERROR",
-    "GAIT_NOT_ALLOWED"
+    "GAIT_NOT_ALLOWED",
+    "GAIT_SCANNING"
   ],
   "type": "string"
 }

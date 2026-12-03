@@ -1,6 +1,7 @@
 // K-10(지형 코스) 뒤 2 m 3D · 관제 타일이 공장 현장 위에 그려지던 것(팀장 12/04 03:13): 서버 /sites 의 현장 demo 는 시뮬 월드 현장 전체에 붙는다.
 // 공장 현장 glb 를 깔 판은 데모 건물(building.demo) 층의 승인 판만(운영 12/04: 큰 공장 factory_site 만 데모 로봇 세계 · 지형 코스는 아님)
 import { describe, expect, it } from 'vitest';
+import type { LineSegments, Mesh, MeshStandardMaterial } from 'three';   // 형만(동적 import 의 THREE 는 값이라 형 자리에 못 씀 · tsc)
 import type { SiteTree } from '../../../contracts/ts';
 import { demoBoards } from '../proto/u5';
 import robotu4Src from '../screens/u4/robotu4.tsx?raw';
@@ -78,9 +79,9 @@ describe('판 모형 재질(dressModel · toneSite)', () => {
     const mk = (name: string, color: number) => new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), Object.assign(new THREE.MeshStandardMaterial({ color }), { name }));
     const g = new THREE.Group(), fl = mk('tc_floor', 0xd8dad3), st = mk('tc_stairs', 0x6f8aa8); g.add(fl, st);
     dressModel(g);
-    const col = (m: THREE.Mesh) => (m.material as THREE.MeshStandardMaterial).color.getHex();
+    const col = (m: Mesh) => (m.material as MeshStandardMaterial).color.getHex();
     expect(col(fl)).toBe(0x161b21); expect(col(st)).toBe(0x222a33);
-    const edge = st.children[0] as THREE.LineSegments;
+    const edge = st.children[0] as LineSegments;
     expect(edge.userData.edge).toBe(true);
     const hits: unknown[] = []; edge.raycast(new THREE.Raycaster(), hits as never); expect(hits).toHaveLength(0);
     toneSite(g, true); expect(col(fl)).toBe(0xe3e7e4);

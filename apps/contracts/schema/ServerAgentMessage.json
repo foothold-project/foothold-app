@@ -286,6 +286,238 @@
       "title": "AgentGait",
       "type": "object"
     },
+    "AgentGoal": {
+      "additionalProperties": false,
+      "description": "서버 -> 에이전트: 확인한 ScreenGoal (request_id = 화면 id).",
+      "properties": {
+        "append": {
+          "default": false,
+          "title": "Append",
+          "type": "boolean"
+        },
+        "floor_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Floor Id"
+        },
+        "frame": {
+          "enum": [
+            "map",
+            "odom"
+          ],
+          "title": "Frame",
+          "type": "string"
+        },
+        "goal_auth": {
+          "default": false,
+          "title": "Goal Auth",
+          "type": "boolean"
+        },
+        "goal_id": {
+          "format": "uuid",
+          "title": "Goal Id",
+          "type": "string"
+        },
+        "lease_id": {
+          "format": "uuid",
+          "title": "Lease Id",
+          "type": "string"
+        },
+        "map_version_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Map Version Id"
+        },
+        "request_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Request Id",
+          "type": "string"
+        },
+        "t": {
+          "const": "goal",
+          "default": "goal",
+          "title": "T",
+          "type": "string"
+        },
+        "t_server": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "T Server"
+        },
+        "ttl_ms": {
+          "anyOf": [
+            {
+              "maximum": 500,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ttl Ms"
+        },
+        "x": {
+          "maximum": 10000,
+          "minimum": -10000,
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "maximum": 10000,
+          "minimum": -10000,
+          "title": "Y",
+          "type": "number"
+        },
+        "yaw": {
+          "anyOf": [
+            {
+              "maximum": 6.283185307179586,
+              "minimum": -6.283185307179586,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Yaw"
+        },
+        "z": {
+          "anyOf": [
+            {
+              "maximum": 10000,
+              "minimum": -10000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Z"
+        }
+      },
+      "required": [
+        "goal_id",
+        "frame",
+        "map_version_id",
+        "floor_id",
+        "x",
+        "y",
+        "yaw",
+        "append",
+        "t",
+        "request_id",
+        "lease_id"
+      ],
+      "title": "AgentGoal",
+      "type": "object"
+    },
+    "AgentGoalAuth": {
+      "additionalProperties": false,
+      "description": "서버 -> 에이전트: 목표 주행 맥박 (12/04 · Codex 3차). 에이전트 인증 · 쥔 화면 권한 · 현장 승인이 신선할 때만\n최종 송신 직전에 확인해 보낸다. ttl_ms = 그 순간 남은 유효 시간 (최대 500), seq = 연결마다 늘어나는 순번 (묵은 것 버림).",
+      "properties": {
+        "goal_id": {
+          "format": "uuid",
+          "title": "Goal Id",
+          "type": "string"
+        },
+        "seq": {
+          "minimum": 0,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "t": {
+          "const": "goal.auth",
+          "default": "goal.auth",
+          "title": "T",
+          "type": "string"
+        },
+        "t_server": {
+          "format": "date-time",
+          "title": "T Server",
+          "type": "string"
+        },
+        "ttl_ms": {
+          "maximum": 500,
+          "minimum": 0,
+          "title": "Ttl Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "t",
+        "goal_id",
+        "seq",
+        "ttl_ms",
+        "t_server"
+      ],
+      "title": "AgentGoalAuth",
+      "type": "object"
+    },
+    "AgentGoalCancel": {
+      "additionalProperties": false,
+      "description": "서버 -> 에이전트: 목표 취소. HAND 는 막대 입력 (잠그지 않음), CANCELLED 는 화면 goal.cancel.",
+      "properties": {
+        "goal_id": {
+          "format": "uuid",
+          "title": "Goal Id",
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "HAND",
+            "STOP",
+            "REMOTE",
+            "LEASE_LOST",
+            "REPLACED",
+            "CANCELLED"
+          ],
+          "title": "Reason",
+          "type": "string"
+        },
+        "t": {
+          "const": "goal.cancel",
+          "default": "goal.cancel",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "goal_id",
+        "reason"
+      ],
+      "title": "AgentGoalCancel",
+      "type": "object"
+    },
     "AgentLease": {
       "additionalProperties": false,
       "properties": {
@@ -408,6 +640,148 @@
       "title": "AgentLimits",
       "type": "object"
     },
+    "AgentMapAlignment": {
+      "additionalProperties": false,
+      "description": "서버 → 실기 에이전트 지도 위치 맞추기. anchor=true: 운영자가 방금 찍었다 (로봇이 지금 그 자리), 에이전트는 받는 순간의\nPoint-LIO odom 과 짝지어 odom → 지도 변환을 만든다. anchor=false: 다시 붙을 때 다시 보냄, 에이전트가 같은 alignment_id 를\n이미 쥐고 있을 때만 그대로 두고 아니면 지운다 (로봇이 그 사이 움직였을 수 있어 새로 짝짓지 않는다). alignment=null: 지움.\n에이전트는 odom 끊김 · 튐 · 관측 멈춤 때 스스로 지운다. 옛 에이전트는 모르는 t 를 버린다.",
+      "properties": {
+        "alignment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentMapAlignmentPose"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "anchor": {
+          "title": "Anchor",
+          "type": "boolean"
+        },
+        "t": {
+          "const": "map.align",
+          "default": "map.align",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "anchor",
+        "alignment"
+      ],
+      "title": "AgentMapAlignment",
+      "type": "object"
+    },
+    "AgentMapAlignmentPose": {
+      "additionalProperties": false,
+      "properties": {
+        "alignment_id": {
+          "format": "uuid",
+          "title": "Alignment Id",
+          "type": "string"
+        },
+        "floor_id": {
+          "format": "uuid",
+          "title": "Floor Id",
+          "type": "string"
+        },
+        "map_version_id": {
+          "format": "uuid",
+          "title": "Map Version Id",
+          "type": "string"
+        },
+        "raster": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentMapRaster"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "x": {
+          "maximum": 10000,
+          "minimum": -10000,
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "maximum": 10000,
+          "minimum": -10000,
+          "title": "Y",
+          "type": "number"
+        },
+        "yaw": {
+          "maximum": 3.141592653589793,
+          "minimum": -3.141592653589793,
+          "title": "Yaw",
+          "type": "number"
+        }
+      },
+      "required": [
+        "alignment_id",
+        "floor_id",
+        "map_version_id",
+        "x",
+        "y",
+        "yaw"
+      ],
+      "title": "AgentMapAlignmentPose",
+      "type": "object"
+    },
+    "AgentMapRaster": {
+      "additionalProperties": false,
+      "description": "재위치 추정 2 단계: 그 지도 판 격자의 정체 (MapVersion 의 image_sha256 · resolution · origin · 크기).\n에이전트는 GET /api/v1/agent/map-alignment/image?map_version_id= 로 받아 sha256 을 맞춰 본 뒤 점군과 대 본다.",
+      "properties": {
+        "height": {
+          "minimum": 1,
+          "title": "Height",
+          "type": "integer"
+        },
+        "image_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Image Sha256",
+          "type": "string"
+        },
+        "origin_x": {
+          "title": "Origin X",
+          "type": "number"
+        },
+        "origin_y": {
+          "title": "Origin Y",
+          "type": "number"
+        },
+        "origin_yaw": {
+          "title": "Origin Yaw",
+          "type": "number"
+        },
+        "resolution": {
+          "exclusiveMinimum": 0,
+          "maximum": 10,
+          "title": "Resolution",
+          "type": "number"
+        },
+        "width": {
+          "minimum": 1,
+          "title": "Width",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "image_sha256",
+        "resolution",
+        "origin_x",
+        "origin_y",
+        "origin_yaw",
+        "width",
+        "height"
+      ],
+      "title": "AgentMapRaster",
+      "type": "object"
+    },
     "AgentMappingCommand": {
       "additionalProperties": false,
       "properties": {
@@ -441,6 +815,19 @@
           "format": "uuid",
           "title": "Floor Id",
           "type": "string"
+        },
+        "gait": {
+          "anyOf": [
+            {
+              "const": "classic",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gait"
         },
         "op": {
           "enum": [
@@ -603,6 +990,30 @@
       "title": "AgentPosture",
       "type": "object"
     },
+    "AgentRttEcho": {
+      "additionalProperties": false,
+      "description": "서버 -> 에이전트: AgentPing.probe 를 받자마자 되돌린다 (12/04 Codex 6차). 에이전트가 자기 monotonic 으로\n왕복 시간을 재어 목표 맥박의 ttl_ms 에서 뺀다. 서버 시각은 싣지 않는다.",
+      "properties": {
+        "probe": {
+          "maximum": 2147483647,
+          "minimum": 0,
+          "title": "Probe",
+          "type": "integer"
+        },
+        "t": {
+          "const": "rtt.echo",
+          "default": "rtt.echo",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "probe"
+      ],
+      "title": "AgentRttEcho",
+      "type": "object"
+    },
     "AgentRunControl": {
       "additionalProperties": false,
       "properties": {
@@ -725,11 +1136,51 @@
           "title": "Screen Id",
           "type": "string"
         },
+        "start_from": {
+          "anyOf": [
+            {
+              "maximum": 200,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start From"
+        },
+        "start_reason": {
+          "anyOf": [
+            {
+              "const": "ROUTE_RECOVERY",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Reason"
+        },
         "t": {
           "const": "run.start",
           "default": "run.start",
           "title": "T",
           "type": "string"
+        },
+        "unattended": {
+          "anyOf": [
+            {
+              "const": true,
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unattended"
         },
         "user_id": {
           "format": "uuid",
@@ -760,7 +1211,10 @@
           "anyOf": [
             {
               "items": {
-                "const": "metrics",
+                "enum": [
+                  "metrics",
+                  "gait_message"
+                ],
                 "type": "string"
               },
               "maxItems": 8,
@@ -839,6 +1293,82 @@
         "until"
       ],
       "title": "AgentSimCharge",
+      "type": "object"
+    },
+    "AgentSimEvent": {
+      "additionalProperties": false,
+      "description": "현실 사건 모의 (팀장 12/02 14:52 · 04:20 「방전 · 과열 같은 사건 약 10 %」, fh_server/sim_events.py). 서버가 씨앗 고정으로\n고른 시뮬 · 데모 로봇의 순찰 도중 한 번 보낸다. 실기에는 보내지 않는다 (서버가 simulation 연결만 고른다).\nMuJoCo 에이전트가 몸으로 일으킨다: BATTERY_DRAIN 배터리가 soc_pct 로 떨어짐 (셀 이상), OVERHEAT 가장 뜨거운 관절이\ntemp_c 로 (식는 것은 열 모형 그대로), LINK_DROP 서버 연결이 seconds 동안 끊김, FALL 몸이 옆으로 밀려 넘어짐.\nkind 에 맞는 값 하나만 있고 나머지는 null. 다른 에이전트는 모르는 t 를 버린다.",
+      "properties": {
+        "event_id": {
+          "format": "uuid",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "BATTERY_DRAIN",
+            "OVERHEAT",
+            "LINK_DROP",
+            "FALL"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "seconds": {
+          "anyOf": [
+            {
+              "maximum": 120,
+              "minimum": 1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Seconds"
+        },
+        "soc_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Soc Pct"
+        },
+        "t": {
+          "const": "sim.event",
+          "default": "sim.event",
+          "title": "T",
+          "type": "string"
+        },
+        "temp_c": {
+          "anyOf": [
+            {
+              "maximum": 150,
+              "minimum": 1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Temp C"
+        }
+      },
+      "required": [
+        "t",
+        "event_id",
+        "kind",
+        "soc_pct",
+        "temp_c",
+        "seconds"
+      ],
+      "title": "AgentSimEvent",
       "type": "object"
     },
     "AgentStop": {
@@ -1317,16 +1847,22 @@
       "cmd": "#/$defs/AgentCommand",
       "field_approval": "#/$defs/AgentFieldApproval",
       "gait": "#/$defs/AgentGait",
+      "goal": "#/$defs/AgentGoal",
+      "goal.auth": "#/$defs/AgentGoalAuth",
+      "goal.cancel": "#/$defs/AgentGoalCancel",
       "lease": "#/$defs/AgentLease",
       "limits": "#/$defs/AgentLimits",
+      "map.align": "#/$defs/AgentMapAlignment",
       "phone.revoke": "#/$defs/AgentPhoneRevoke",
       "ping": "#/$defs/AgentServerPing",
       "posture": "#/$defs/AgentPosture",
+      "rtt.echo": "#/$defs/AgentRttEcho",
       "run.control": "#/$defs/AgentRunControl",
       "run.recorded": "#/$defs/RunRecorded",
       "run.report_rejected": "#/$defs/RunReportRejected",
       "run.start": "#/$defs/AgentRunStart",
       "sim.charge": "#/$defs/AgentSimCharge",
+      "sim.event": "#/$defs/AgentSimEvent",
       "slam": "#/$defs/AgentMappingCommand",
       "stop": "#/$defs/AgentStop",
       "streams": "#/$defs/AgentStreams",
@@ -1391,7 +1927,25 @@
       "$ref": "#/$defs/AgentSimCharge"
     },
     {
+      "$ref": "#/$defs/AgentSimEvent"
+    },
+    {
       "$ref": "#/$defs/AgentVoiceRouting"
+    },
+    {
+      "$ref": "#/$defs/AgentMapAlignment"
+    },
+    {
+      "$ref": "#/$defs/AgentGoal"
+    },
+    {
+      "$ref": "#/$defs/AgentGoalCancel"
+    },
+    {
+      "$ref": "#/$defs/AgentGoalAuth"
+    },
+    {
+      "$ref": "#/$defs/AgentRttEcho"
     }
   ]
 }

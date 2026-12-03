@@ -59,7 +59,8 @@
       "enum": [
         "site",
         "empty",
-        "obstacles"
+        "obstacles",
+        "course"
       ],
       "title": "Env",
       "type": "string"

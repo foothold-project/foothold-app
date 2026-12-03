@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, ApiFail, voiceFeature } from './api';
 import { rt } from './rt';
 import { ACT_NEED_LEASE } from './robotact';
+import { ACTION_NAMES } from './actioncopy';
 import { command, type Tok } from './serverdrive';
 import type { VoiceCommand, VoiceResult } from '../../contracts/ts';
 
@@ -15,7 +16,8 @@ export const VOICE_MAX_MS = 10_000;
 export const VOICE_NAME: Record<VoiceCommand, string> = {
   forward: '앞으로', back: '뒤로', left: '왼쪽 옆걸음', right: '오른쪽 옆걸음', turn_left: '왼쪽으로 돌기', turn_right: '오른쪽으로 돌기',
   turn_around: '뒤로 돌기', stop: '정지', resume: '재개', return: '복귀', sit: '앉기', stand: '일어서기',
-  lie_down: '엎드리기', status: '상태 알려줘',   // lie_down 의 자세는 posture stand_down 으로 온다
+  lie_down: '엎드리기', status: '상태 알려줘',
+  Greet: ACTION_NAMES.Greet, Heart: ACTION_NAMES.Heart, Hello: ACTION_NAMES.Hello, Stretch: ACTION_NAMES.Stretch, pair_qr: 'QR 등록',   // 몸 동작은 robotact 단추 이름 · pair_qr 은 로봇 탭 「QR 등록」   // lie_down 의 자세는 posture stand_down 으로 온다
 };
 /** 오류 코드 · 상태 → 쉬운 말 한 줄 (lead 17:08) */
 export const VOICE_WHY = {

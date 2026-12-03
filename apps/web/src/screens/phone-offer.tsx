@@ -3,8 +3,8 @@
  *  Wi-Fi 설정은 입력 기기에서 직접 QR 로 조립한다. Wi-Fi 없이 연결할 때는 기존 QR 과 6 자리 흐름을 쓴다.
  *  30 초 안내(u14_1) = 오른쪽 칸 자리를 바꾼다. 서버 무응답 10 초 = u2_4 꼴(폰은 연결 표시 · 서버 응답 없음), 폰 오프라인 = u2_5 꼴 */
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { PairingClaimed, PairingOffered, RobotSummary } from '../../../contracts/ts';
-import { api, ApiFail } from '../api';
+import type { PairingClaimed, RobotSummary } from '../../../contracts/ts';
+import { api, ApiFail, type PairingOffered } from '../api';
 import { useTheme } from '../theme';
 import { BACK, CheckScreen, Chk, Steps, type ChkRow } from './phonepair';
 import { qrGraphic, WifiStep } from './u2/wifi-step';

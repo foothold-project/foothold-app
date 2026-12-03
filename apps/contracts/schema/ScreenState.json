@@ -394,7 +394,11 @@
             "v5_building",
             "plant_a",
             "warehouse",
-            "factory_site"
+            "factory_site",
+            "sim_empty",
+            "sim_obstacles",
+            "terrain_course",
+            "obstacle_arena"
           ],
           "title": "World Id",
           "type": "string"
@@ -440,6 +444,19 @@
           "title": "Gait",
           "type": "string"
         },
+        "message": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Message"
+        },
         "request_id": {
           "maxLength": 128,
           "minLength": 1,
@@ -482,6 +499,7 @@
       "additionalProperties": false,
       "properties": {
         "available": {
+          "description": "지금 고를 수 있는 모드. 겹치지 않고 GAIT_ORDER 순서. ame2 는 로봇에 student 모델이 있고 꼴이 맞을 때만 들어 있다. 없으면 골라도 GAIT_NOT_READY 로 거절되고 문구는 「AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.」",
           "items": {
             "enum": [
               "classic",
@@ -1164,6 +1182,29 @@
       "title": "MediaPose",
       "type": "object"
     },
+    "PairingQrWait": {
+      "additionalProperties": false,
+      "description": "음성 「QR 등록」 (OWNER-1859): QR 등록 대기를 켠 상태. left_s 는 남은 초 (끝나면 칸이 null).\nQR 은 앱의 로봇 추가 화면에서 읽는다: 화면은 대기를 켰다고만 알리고 로봇 추가 화면으로 보낸다.",
+      "properties": {
+        "left_s": {
+          "maximum": 600,
+          "minimum": 0,
+          "title": "Left S",
+          "type": "number"
+        },
+        "state": {
+          "const": "WAITING",
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "left_s"
+      ],
+      "title": "PairingQrWait",
+      "type": "object"
+    },
     "PhoneRelayState": {
       "additionalProperties": false,
       "description": "Display only: never a direct connection, device inventory or capability.",
@@ -1311,7 +1352,8 @@
             "UNKNOWN",
             "LYING",
             "STANDING",
-            "TRANSITIONING"
+            "TRANSITIONING",
+            "SITTING"
           ],
           "title": "State",
           "type": "string"
@@ -1488,6 +1530,32 @@
         },
         "progress": {
           "$ref": "#/$defs/Progress"
+        },
+        "remaining_m": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "남은 경로 거리 (m). 서버가 화면 상태 (ScreenState.run) 에 싣는다. 에이전트 · 서버에 계획 경로 점이 없어 지금 위치 → 다음 경유점 (progress.done 번째) → … → 끝 경유점 꺾은선 길이다 (장애물을 돌아가는 실제 길보다 짧을 수 있다). 끝난 뒤 돌아가기 (finish) 는 넣지 않는다. COMPLETED 는 0. 위치를 모르거나 다른 층 · 지도판이거나 경로 · 진행이 어긋나거나 FAILED · CANCELED 면 null. 에이전트가 보낸 값은 쓰지 않는다.",
+          "title": "Remaining M"
+        },
+        "returning": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Returning"
         },
         "run_id": {
           "format": "uuid",
@@ -1830,6 +1898,20 @@
         }
       ]
     },
+    "body_age_s": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Go2 본체 상태를 마지막으로 받은 뒤 지난 초 (에이전트 보고 + 서버가 받은 뒤 지난 시간). 상태 없음 · 옛 에이전트 · 본체 상태를 한 번도 못 받음은 null. 표시 전용 (「본체 상태 없음 N 초」).",
+      "title": "Body Age S"
+    },
     "connection": {
       "enum": [
         "ONLINE",
@@ -1877,6 +1959,30 @@
       "default": null,
       "description": "CLOSED면 앱 정지가 로봇에 가지 않는다. latched에 applied 0만으로 정지 출력을 뜻하지 않는다. 옛 에이전트는 null.",
       "title": "Field Gate"
+    },
+    "field_gate_reason": {
+      "anyOf": [
+        {
+          "enum": [
+            "BODY_LINK",
+            "IDENTITY",
+            "APPROVAL_OFF",
+            "APPROVAL_EXPIRED",
+            "APPROVAL_PENDING",
+            "PREFLIGHT",
+            "NIC",
+            "SESSION",
+            "OTHER"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "field_gate 가 CLOSED 일 때 닫힌 까닭 묶음 (에이전트 field_gate_cause 를 서버가 바꾼 값). 열림 · 상태 없음 · 까닭을 보내지 않는 옛 에이전트는 null (화면은 중립 문구). 표시 전용.",
+      "title": "Field Gate Reason"
     },
     "gait": {
       "anyOf": [
@@ -2010,6 +2116,29 @@
         }
       ],
       "default": null
+    },
+    "qr_wait": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PairingQrWait"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "real_run_ready": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Real Run Ready"
     },
     "remote_held": {
       "anyOf": [

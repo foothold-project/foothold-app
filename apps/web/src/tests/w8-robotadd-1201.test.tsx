@@ -2,8 +2,8 @@ import { chooseWired, fakeLink, pcWifi, withSetup, last } from './pairing-helper
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { PairingOffered, PairingOfferStatus, RobotSummary, SimCatalog } from '../../../contracts/ts';
-import { api, ApiFail } from '../api';
+import type { RobotSummary, SimCatalog } from '../../../contracts/ts';
+import { api, ApiFail, type PairingOffered, type PairingOfferStatus } from '../api';
 import type { User } from '../fake';
 import { en } from '../lang';
 import { AddRobot } from '../pairing';

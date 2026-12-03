@@ -372,6 +372,45 @@
       "title": "MessageParamsAgentProtocolMismatch",
       "type": "object"
     },
+    "MessageParamsAgentRelinkKept": {
+      "additionalProperties": false,
+      "properties": {
+        "person": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Person"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "person",
+        "robot"
+      ],
+      "title": "MessageParamsAgentRelinkKept",
+      "type": "object"
+    },
     "MessageParamsAgentTokenRotated": {
       "additionalProperties": false,
       "properties": {
@@ -1311,6 +1350,126 @@
       "title": "MessageParamsBuildingUpdated",
       "type": "object"
     },
+    "MessageParamsClipExpireRefused": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Count"
+        },
+        "count_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Count Text"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "count",
+        "count_text",
+        "reason",
+        "robot"
+      ],
+      "title": "MessageParamsClipExpireRefused",
+      "type": "object"
+    },
+    "MessageParamsClipExpired": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Count"
+        },
+        "count_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Count Text"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "count",
+        "count_text",
+        "robot"
+      ],
+      "title": "MessageParamsClipExpired",
+      "type": "object"
+    },
     "MessageParamsCmdDropped": {
       "additionalProperties": false,
       "properties": {
@@ -2001,6 +2160,57 @@
       "title": "MessageParamsFloorUpdated",
       "type": "object"
     },
+    "MessageParamsGaitChanged": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Action"
+        },
+        "person": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Person"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "person",
+        "robot",
+        "action"
+      ],
+      "title": "MessageParamsGaitChanged",
+      "type": "object"
+    },
     "MessageParamsGaitLatched": {
       "additionalProperties": false,
       "properties": {
@@ -2236,6 +2446,246 @@
         "robot"
       ],
       "title": "MessageParamsHistoryStorageBlocked",
+      "type": "object"
+    },
+    "MessageParamsInputSourceDisabled": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsInputSourceDisabled",
+      "type": "object"
+    },
+    "MessageParamsJointTempOutlier": {
+      "additionalProperties": false,
+      "properties": {
+        "delta": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Delta"
+        },
+        "delta_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Delta Text"
+        },
+        "joint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Joint"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "temperature": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Temperature"
+        },
+        "temperature_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Temperature Text"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot",
+        "joint",
+        "temperature",
+        "temperature_text",
+        "delta",
+        "delta_text"
+      ],
+      "title": "MessageParamsJointTempOutlier",
+      "type": "object"
+    },
+    "MessageParamsJointTempSpike": {
+      "additionalProperties": false,
+      "properties": {
+        "delta": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Delta"
+        },
+        "delta_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Delta Text"
+        },
+        "joint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Joint"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Seconds"
+        },
+        "seconds_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Seconds Text"
+        },
+        "temperature": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Temperature"
+        },
+        "temperature_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Temperature Text"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot",
+        "joint",
+        "seconds",
+        "seconds_text",
+        "delta",
+        "delta_text",
+        "temperature",
+        "temperature_text"
+      ],
+      "title": "MessageParamsJointTempSpike",
       "type": "object"
     },
     "MessageParamsLeaseAdminOnly": {
@@ -2910,6 +3360,60 @@
       "title": "MessageParamsLogout",
       "type": "object"
     },
+    "MessageParamsLowBatteryHandoverWaiting": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsLowBatteryHandoverWaiting",
+      "type": "object"
+    },
+    "MessageParamsLowBatteryReturnRequired": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsLowBatteryReturnRequired",
+      "type": "object"
+    },
     "MessageParamsLowlevelUnsupported": {
       "additionalProperties": false,
       "properties": {
@@ -3363,6 +3867,45 @@
       "title": "MessageParamsMissionVersionCreated",
       "type": "object"
     },
+    "MessageParamsModeChanged": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Action"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot",
+        "action"
+      ],
+      "title": "MessageParamsModeChanged",
+      "type": "object"
+    },
     "MessageParamsNotFound": {
       "additionalProperties": false,
       "properties": {
@@ -3444,6 +3987,18 @@
       "title": "MessageParamsNoticeDemoTempWarning",
       "type": "object"
     },
+    "MessageParamsNoticeJointTempOutlier": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "MessageParamsNoticeJointTempOutlier",
+      "type": "object"
+    },
+    "MessageParamsNoticeJointTempSpike": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "MessageParamsNoticeJointTempSpike",
+      "type": "object"
+    },
     "MessageParamsNoticeLeaseOwnerChanged": {
       "additionalProperties": false,
       "properties": {},
@@ -3468,6 +4023,12 @@
       "title": "MessageParamsNoticeLinkLost",
       "type": "object"
     },
+    "MessageParamsNoticeRobotFallObserved": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "MessageParamsNoticeRobotFallObserved",
+      "type": "object"
+    },
     "MessageParamsNoticeRouteDeviation": {
       "additionalProperties": false,
       "properties": {},
@@ -3490,6 +4051,12 @@
       "additionalProperties": false,
       "properties": {},
       "title": "MessageParamsNoticeStopConfirmed",
+      "type": "object"
+    },
+    "MessageParamsNoticeStopLatched": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "MessageParamsNoticeStopLatched",
       "type": "object"
     },
     "MessageParamsNoticeStopRequested": {
@@ -3823,6 +4390,57 @@
         "robot"
       ],
       "title": "MessageParamsPostureNotAllowed",
+      "type": "object"
+    },
+    "MessageParamsPrecheckSkipped": {
+      "additionalProperties": false,
+      "properties": {
+        "person": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Person"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "person",
+        "reason",
+        "robot"
+      ],
+      "title": "MessageParamsPrecheckSkipped",
       "type": "object"
     },
     "MessageParamsProtocolMismatch": {
@@ -4209,6 +4827,60 @@
       "title": "MessageParamsRobotDisconnectedSim",
       "type": "object"
     },
+    "MessageParamsRobotFallObserved": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsRobotFallObserved",
+      "type": "object"
+    },
+    "MessageParamsRobotFallRecovered": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsRobotFallRecovered",
+      "type": "object"
+    },
     "MessageParamsRobotOffline": {
       "additionalProperties": false,
       "properties": {
@@ -4554,6 +5226,99 @@
       "title": "MessageParamsRunCompleted",
       "type": "object"
     },
+    "MessageParamsRunConfirmationAnswered": {
+      "additionalProperties": false,
+      "properties": {
+        "person": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Person"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "person",
+        "robot"
+      ],
+      "title": "MessageParamsRunConfirmationAnswered",
+      "type": "object"
+    },
+    "MessageParamsRunConfirmationRequested": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsRunConfirmationRequested",
+      "type": "object"
+    },
+    "MessageParamsRunConfirmationUnanswered": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsRunConfirmationUnanswered",
+      "type": "object"
+    },
     "MessageParamsRunFailed": {
       "additionalProperties": false,
       "properties": {
@@ -4630,6 +5395,333 @@
         "step_text"
       ],
       "title": "MessageParamsRunFailed",
+      "type": "object"
+    },
+    "MessageParamsRunGasAlert": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot",
+        "reason"
+      ],
+      "title": "MessageParamsRunGasAlert",
+      "type": "object"
+    },
+    "MessageParamsRunHandback": {
+      "additionalProperties": false,
+      "properties": {
+        "person": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Person"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "person",
+        "robot"
+      ],
+      "title": "MessageParamsRunHandback",
+      "type": "object"
+    },
+    "MessageParamsRunHandbackAuto": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsRunHandbackAuto",
+      "type": "object"
+    },
+    "MessageParamsRunHandbackPeriodEnd": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsRunHandbackPeriodEnd",
+      "type": "object"
+    },
+    "MessageParamsRunHandover": {
+      "additionalProperties": false,
+      "properties": {
+        "person": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Person"
+        },
+        "points": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Points"
+        },
+        "points_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Points Text"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "scenario": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Scenario"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "person",
+        "points",
+        "points_text",
+        "robot",
+        "scenario"
+      ],
+      "title": "MessageParamsRunHandover",
+      "type": "object"
+    },
+    "MessageParamsRunHandoverFailed": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "scenario": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Scenario"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "reason",
+        "robot",
+        "scenario"
+      ],
+      "title": "MessageParamsRunHandoverFailed",
+      "type": "object"
+    },
+    "MessageParamsRunHandoverReceived": {
+      "additionalProperties": false,
+      "properties": {
+        "points": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Points"
+        },
+        "points_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Points Text"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "scenario": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Scenario"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "points",
+        "points_text",
+        "robot",
+        "scenario"
+      ],
+      "title": "MessageParamsRunHandoverReceived",
       "type": "object"
     },
     "MessageParamsRunMoving": {
@@ -4762,6 +5854,33 @@
         "robot"
       ],
       "title": "MessageParamsRunPauseTakeover",
+      "type": "object"
+    },
+    "MessageParamsRunSensorLogRecorded": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsRunSensorLogRecorded",
       "type": "object"
     },
     "MessageParamsRunServerCmdIgnored": {
@@ -5187,6 +6306,45 @@
       "title": "MessageParamsScheduleBatterySwapNext",
       "type": "object"
     },
+    "MessageParamsScheduleDutySlotCreated": {
+      "additionalProperties": false,
+      "properties": {
+        "person": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Person"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "person",
+        "robot"
+      ],
+      "title": "MessageParamsScheduleDutySlotCreated",
+      "type": "object"
+    },
     "MessageParamsSchedulePreUnlock": {
       "additionalProperties": false,
       "properties": {
@@ -5263,6 +6421,96 @@
         "robot"
       ],
       "title": "MessageParamsScheduleRunDone",
+      "type": "object"
+    },
+    "MessageParamsScheduleRunDuplicate": {
+      "additionalProperties": false,
+      "properties": {
+        "person": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Person"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "person",
+        "robot"
+      ],
+      "title": "MessageParamsScheduleRunDuplicate",
+      "type": "object"
+    },
+    "MessageParamsScheduleRunDuplicateBusy": {
+      "additionalProperties": false,
+      "properties": {
+        "person": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Person"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "person",
+        "reason",
+        "robot"
+      ],
+      "title": "MessageParamsScheduleRunDuplicateBusy",
       "type": "object"
     },
     "MessageParamsScheduleRunFailed": {
@@ -5613,6 +6861,45 @@
       "title": "MessageParamsScheduleSlotUpdated",
       "type": "object"
     },
+    "MessageParamsSensorLogStored": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Action"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot",
+        "action"
+      ],
+      "title": "MessageParamsSensorLogStored",
+      "type": "object"
+    },
     "MessageParamsServerBusy": {
       "additionalProperties": false,
       "properties": {
@@ -5763,6 +7050,453 @@
       "title": "MessageParamsSessionRevoked",
       "type": "object"
     },
+    "MessageParamsShiftChanged": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Action"
+        },
+        "count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Count"
+        },
+        "count_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Count Text"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "action",
+        "count",
+        "count_text"
+      ],
+      "title": "MessageParamsShiftChanged",
+      "type": "object"
+    },
+    "MessageParamsShiftChargeStarted": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "reason",
+        "robot"
+      ],
+      "title": "MessageParamsShiftChargeStarted",
+      "type": "object"
+    },
+    "MessageParamsShiftHandover": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Action"
+        },
+        "count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Count"
+        },
+        "count_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Count Text"
+        },
+        "minutes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Minutes"
+        },
+        "minutes_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Minutes Text"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "action",
+        "count",
+        "count_text",
+        "minutes",
+        "minutes_text"
+      ],
+      "title": "MessageParamsShiftHandover",
+      "type": "object"
+    },
+    "MessageParamsShiftResting": {
+      "additionalProperties": false,
+      "properties": {
+        "minutes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Minutes"
+        },
+        "minutes_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Minutes Text"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "minutes",
+        "minutes_text",
+        "reason",
+        "robot"
+      ],
+      "title": "MessageParamsShiftResting",
+      "type": "object"
+    },
+    "MessageParamsShiftSentHome": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "reason",
+        "robot"
+      ],
+      "title": "MessageParamsShiftSentHome",
+      "type": "object"
+    },
+    "MessageParamsShiftSourceStillMoving": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "reason",
+        "robot"
+      ],
+      "title": "MessageParamsShiftSourceStillMoving",
+      "type": "object"
+    },
+    "MessageParamsShiftSubstituteFailed": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "reason",
+        "robot"
+      ],
+      "title": "MessageParamsShiftSubstituteFailed",
+      "type": "object"
+    },
+    "MessageParamsShiftSubstituteNone": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "reason",
+        "robot"
+      ],
+      "title": "MessageParamsShiftSubstituteNone",
+      "type": "object"
+    },
+    "MessageParamsShiftSubstituted": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Action"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "action",
+        "reason",
+        "robot"
+      ],
+      "title": "MessageParamsShiftSubstituted",
+      "type": "object"
+    },
     "MessageParamsSimActionUnsupported": {
       "additionalProperties": false,
       "properties": {
@@ -5788,6 +7522,111 @@
         "robot"
       ],
       "title": "MessageParamsSimActionUnsupported",
+      "type": "object"
+    },
+    "MessageParamsSimEventInjected": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Action"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "action",
+        "reason",
+        "robot"
+      ],
+      "title": "MessageParamsSimEventInjected",
+      "type": "object"
+    },
+    "MessageParamsSimEventLinkRestored": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Seconds"
+        },
+        "seconds_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Seconds Text"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot",
+        "seconds",
+        "seconds_text"
+      ],
+      "title": "MessageParamsSimEventLinkRestored",
       "type": "object"
     },
     "MessageParamsSimJointHot": {
@@ -5827,6 +7666,72 @@
         "robot"
       ],
       "title": "MessageParamsSimJointHot",
+      "type": "object"
+    },
+    "MessageParamsSimLowBatteryHandover": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "MessageParamsSimLowBatteryHandover",
+      "type": "object"
+    },
+    "MessageParamsSimLowBatteryHandoverFailed": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "reason",
+        "robot"
+      ],
+      "title": "MessageParamsSimLowBatteryHandoverFailed",
+      "type": "object"
+    },
+    "MessageParamsSimLowBatteryHandoverStarted": {
+      "additionalProperties": false,
+      "properties": {
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time"
+      ],
+      "title": "MessageParamsSimLowBatteryHandoverStarted",
+      "type": "object"
+    },
+    "MessageParamsSimLowBatteryReturn": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "MessageParamsSimLowBatteryReturn",
       "type": "object"
     },
     "MessageParamsSimMapRegistered": {
@@ -6481,6 +8386,39 @@
       "title": "MessageParamsStopGenMismatch",
       "type": "object"
     },
+    "MessageParamsStopLatched": {
+      "additionalProperties": false,
+      "properties": {
+        "actor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Actor"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        }
+      },
+      "required": [
+        "robot",
+        "actor"
+      ],
+      "title": "MessageParamsStopLatched",
+      "type": "object"
+    },
     "MessageParamsStopPressed": {
       "additionalProperties": false,
       "properties": {
@@ -7066,6 +9004,9 @@
     "AGENT_PROTOCOL_MISMATCH": {
       "$ref": "#/$defs/MessageParamsAgentProtocolMismatch"
     },
+    "AGENT_RELINK_KEPT": {
+      "$ref": "#/$defs/MessageParamsAgentRelinkKept"
+    },
     "AGENT_TOKEN_ROTATED": {
       "$ref": "#/$defs/MessageParamsAgentTokenRotated"
     },
@@ -7116,6 +9057,12 @@
     },
     "BUILDING_UPDATED": {
       "$ref": "#/$defs/MessageParamsBuildingUpdated"
+    },
+    "CLIP_EXPIRED": {
+      "$ref": "#/$defs/MessageParamsClipExpired"
+    },
+    "CLIP_EXPIRE_REFUSED": {
+      "$ref": "#/$defs/MessageParamsClipExpireRefused"
     },
     "CMD_DROPPED": {
       "$ref": "#/$defs/MessageParamsCmdDropped"
@@ -7177,6 +9124,9 @@
     "FLOOR_UPDATED": {
       "$ref": "#/$defs/MessageParamsFloorUpdated"
     },
+    "GAIT_CHANGED": {
+      "$ref": "#/$defs/MessageParamsGaitChanged"
+    },
     "GAIT_LATCHED": {
       "$ref": "#/$defs/MessageParamsGaitLatched"
     },
@@ -7197,6 +9147,15 @@
     },
     "HISTORY_STORAGE_BLOCKED": {
       "$ref": "#/$defs/MessageParamsHistoryStorageBlocked"
+    },
+    "INPUT_SOURCE_DISABLED": {
+      "$ref": "#/$defs/MessageParamsInputSourceDisabled"
+    },
+    "JOINT_TEMP_OUTLIER": {
+      "$ref": "#/$defs/MessageParamsJointTempOutlier"
+    },
+    "JOINT_TEMP_SPIKE": {
+      "$ref": "#/$defs/MessageParamsJointTempSpike"
     },
     "LEASE_ADMIN_ONLY": {
       "$ref": "#/$defs/MessageParamsLeaseAdminOnly"
@@ -7267,6 +9226,12 @@
     "LOWLEVEL_UNSUPPORTED": {
       "$ref": "#/$defs/MessageParamsLowlevelUnsupported"
     },
+    "LOW_BATTERY_HANDOVER_WAITING": {
+      "$ref": "#/$defs/MessageParamsLowBatteryHandoverWaiting"
+    },
+    "LOW_BATTERY_RETURN_REQUIRED": {
+      "$ref": "#/$defs/MessageParamsLowBatteryReturnRequired"
+    },
     "MAP_VERSION_APPROVED": {
       "$ref": "#/$defs/MessageParamsMapVersionApproved"
     },
@@ -7287,6 +9252,9 @@
     },
     "MISSION_VERSION_CREATED": {
       "$ref": "#/$defs/MessageParamsMissionVersionCreated"
+    },
+    "MODE_CHANGED": {
+      "$ref": "#/$defs/MessageParamsModeChanged"
     },
     "NOTICE_APPROVAL_CANCELED": {
       "$ref": "#/$defs/MessageParamsNoticeApprovalCanceled"
@@ -7315,6 +9283,12 @@
     "NOTICE_DEMO_TEMP_WARNING": {
       "$ref": "#/$defs/MessageParamsNoticeDemoTempWarning"
     },
+    "NOTICE_JOINT_TEMP_OUTLIER": {
+      "$ref": "#/$defs/MessageParamsNoticeJointTempOutlier"
+    },
+    "NOTICE_JOINT_TEMP_SPIKE": {
+      "$ref": "#/$defs/MessageParamsNoticeJointTempSpike"
+    },
     "NOTICE_LEASE_OWNER_CHANGED": {
       "$ref": "#/$defs/MessageParamsNoticeLeaseOwnerChanged"
     },
@@ -7327,6 +9301,9 @@
     "NOTICE_LINK_LOST": {
       "$ref": "#/$defs/MessageParamsNoticeLinkLost"
     },
+    "NOTICE_ROBOT_FALL_OBSERVED": {
+      "$ref": "#/$defs/MessageParamsNoticeRobotFallObserved"
+    },
     "NOTICE_ROUTE_DEVIATION": {
       "$ref": "#/$defs/MessageParamsNoticeRouteDeviation"
     },
@@ -7338,6 +9315,9 @@
     },
     "NOTICE_STOP_CONFIRMED": {
       "$ref": "#/$defs/MessageParamsNoticeStopConfirmed"
+    },
+    "NOTICE_STOP_LATCHED": {
+      "$ref": "#/$defs/MessageParamsNoticeStopLatched"
     },
     "NOTICE_STOP_REQUESTED": {
       "$ref": "#/$defs/MessageParamsNoticeStopRequested"
@@ -7381,6 +9361,9 @@
     "POSTURE_NOT_ALLOWED": {
       "$ref": "#/$defs/MessageParamsPostureNotAllowed"
     },
+    "PRECHECK_SKIPPED": {
+      "$ref": "#/$defs/MessageParamsPrecheckSkipped"
+    },
     "PROTOCOL_MISMATCH": {
       "$ref": "#/$defs/MessageParamsProtocolMismatch"
     },
@@ -7417,6 +9400,12 @@
     "ROBOT_DISCONNECTED_SIM": {
       "$ref": "#/$defs/MessageParamsRobotDisconnectedSim"
     },
+    "ROBOT_FALL_OBSERVED": {
+      "$ref": "#/$defs/MessageParamsRobotFallObserved"
+    },
+    "ROBOT_FALL_RECOVERED": {
+      "$ref": "#/$defs/MessageParamsRobotFallRecovered"
+    },
     "ROBOT_OFFLINE": {
       "$ref": "#/$defs/MessageParamsRobotOffline"
     },
@@ -7441,8 +9430,38 @@
     "RUN_COMPLETED": {
       "$ref": "#/$defs/MessageParamsRunCompleted"
     },
+    "RUN_CONFIRMATION_ANSWERED": {
+      "$ref": "#/$defs/MessageParamsRunConfirmationAnswered"
+    },
+    "RUN_CONFIRMATION_REQUESTED": {
+      "$ref": "#/$defs/MessageParamsRunConfirmationRequested"
+    },
+    "RUN_CONFIRMATION_UNANSWERED": {
+      "$ref": "#/$defs/MessageParamsRunConfirmationUnanswered"
+    },
     "RUN_FAILED": {
       "$ref": "#/$defs/MessageParamsRunFailed"
+    },
+    "RUN_GAS_ALERT": {
+      "$ref": "#/$defs/MessageParamsRunGasAlert"
+    },
+    "RUN_HANDBACK": {
+      "$ref": "#/$defs/MessageParamsRunHandback"
+    },
+    "RUN_HANDBACK_AUTO": {
+      "$ref": "#/$defs/MessageParamsRunHandbackAuto"
+    },
+    "RUN_HANDBACK_PERIOD_END": {
+      "$ref": "#/$defs/MessageParamsRunHandbackPeriodEnd"
+    },
+    "RUN_HANDOVER": {
+      "$ref": "#/$defs/MessageParamsRunHandover"
+    },
+    "RUN_HANDOVER_FAILED": {
+      "$ref": "#/$defs/MessageParamsRunHandoverFailed"
+    },
+    "RUN_HANDOVER_RECEIVED": {
+      "$ref": "#/$defs/MessageParamsRunHandoverReceived"
     },
     "RUN_MOVING": {
       "$ref": "#/$defs/MessageParamsRunMoving"
@@ -7455,6 +9474,9 @@
     },
     "RUN_PAUSE_TAKEOVER": {
       "$ref": "#/$defs/MessageParamsRunPauseTakeover"
+    },
+    "RUN_SENSOR_LOG_RECORDED": {
+      "$ref": "#/$defs/MessageParamsRunSensorLogRecorded"
     },
     "RUN_SERVER_CMD_IGNORED": {
       "$ref": "#/$defs/MessageParamsRunServerCmdIgnored"
@@ -7486,11 +9508,20 @@
     "SCHEDULE_BATTERY_SWAP_NEXT": {
       "$ref": "#/$defs/MessageParamsScheduleBatterySwapNext"
     },
+    "SCHEDULE_DUTY_SLOT_CREATED": {
+      "$ref": "#/$defs/MessageParamsScheduleDutySlotCreated"
+    },
     "SCHEDULE_PRE_UNLOCK": {
       "$ref": "#/$defs/MessageParamsSchedulePreUnlock"
     },
     "SCHEDULE_RUN_DONE": {
       "$ref": "#/$defs/MessageParamsScheduleRunDone"
+    },
+    "SCHEDULE_RUN_DUPLICATE": {
+      "$ref": "#/$defs/MessageParamsScheduleRunDuplicate"
+    },
+    "SCHEDULE_RUN_DUPLICATE_BUSY": {
+      "$ref": "#/$defs/MessageParamsScheduleRunDuplicateBusy"
     },
     "SCHEDULE_RUN_FAILED": {
       "$ref": "#/$defs/MessageParamsScheduleRunFailed"
@@ -7516,6 +9547,9 @@
     "SCHEDULE_SLOT_UPDATED": {
       "$ref": "#/$defs/MessageParamsScheduleSlotUpdated"
     },
+    "SENSOR_LOG_STORED": {
+      "$ref": "#/$defs/MessageParamsSensorLogStored"
+    },
     "SERVER_BUSY": {
       "$ref": "#/$defs/MessageParamsServerBusy"
     },
@@ -7534,11 +9568,56 @@
     "SESSION_REVOKED": {
       "$ref": "#/$defs/MessageParamsSessionRevoked"
     },
+    "SHIFT_CHANGED": {
+      "$ref": "#/$defs/MessageParamsShiftChanged"
+    },
+    "SHIFT_CHARGE_STARTED": {
+      "$ref": "#/$defs/MessageParamsShiftChargeStarted"
+    },
+    "SHIFT_HANDOVER": {
+      "$ref": "#/$defs/MessageParamsShiftHandover"
+    },
+    "SHIFT_RESTING": {
+      "$ref": "#/$defs/MessageParamsShiftResting"
+    },
+    "SHIFT_SENT_HOME": {
+      "$ref": "#/$defs/MessageParamsShiftSentHome"
+    },
+    "SHIFT_SOURCE_STILL_MOVING": {
+      "$ref": "#/$defs/MessageParamsShiftSourceStillMoving"
+    },
+    "SHIFT_SUBSTITUTED": {
+      "$ref": "#/$defs/MessageParamsShiftSubstituted"
+    },
+    "SHIFT_SUBSTITUTE_FAILED": {
+      "$ref": "#/$defs/MessageParamsShiftSubstituteFailed"
+    },
+    "SHIFT_SUBSTITUTE_NONE": {
+      "$ref": "#/$defs/MessageParamsShiftSubstituteNone"
+    },
     "SIM_ACTION_UNSUPPORTED": {
       "$ref": "#/$defs/MessageParamsSimActionUnsupported"
     },
+    "SIM_EVENT_INJECTED": {
+      "$ref": "#/$defs/MessageParamsSimEventInjected"
+    },
+    "SIM_EVENT_LINK_RESTORED": {
+      "$ref": "#/$defs/MessageParamsSimEventLinkRestored"
+    },
     "SIM_JOINT_HOT": {
       "$ref": "#/$defs/MessageParamsSimJointHot"
+    },
+    "SIM_LOW_BATTERY_HANDOVER": {
+      "$ref": "#/$defs/MessageParamsSimLowBatteryHandover"
+    },
+    "SIM_LOW_BATTERY_HANDOVER_FAILED": {
+      "$ref": "#/$defs/MessageParamsSimLowBatteryHandoverFailed"
+    },
+    "SIM_LOW_BATTERY_HANDOVER_STARTED": {
+      "$ref": "#/$defs/MessageParamsSimLowBatteryHandoverStarted"
+    },
+    "SIM_LOW_BATTERY_RETURN": {
+      "$ref": "#/$defs/MessageParamsSimLowBatteryReturn"
     },
     "SIM_MAP_REGISTERED": {
       "$ref": "#/$defs/MessageParamsSimMapRegistered"
@@ -7609,6 +9688,9 @@
     "STOP_GEN_MISMATCH": {
       "$ref": "#/$defs/MessageParamsStopGenMismatch"
     },
+    "STOP_LATCHED": {
+      "$ref": "#/$defs/MessageParamsStopLatched"
+    },
     "STOP_PRESSED": {
       "$ref": "#/$defs/MessageParamsStopPressed"
     },
@@ -7665,6 +9747,8 @@
     "DEMO_TEMP_CAUTION",
     "DEMO_TEMP_WARNING",
     "DEMO_PERSON_STOP",
+    "JOINT_TEMP_SPIKE",
+    "JOINT_TEMP_OUTLIER",
     "REMOTE_HELD",
     "REMOTE_CONTROL_CHANGED",
     "GO2_ACTION",
@@ -7707,11 +9791,19 @@
     "STOP_REQUESTED",
     "STOP_REQUEST_CONFIRMED",
     "RECORD_MARKED",
+    "ROBOT_FALL_OBSERVED",
+    "ROBOT_FALL_RECOVERED",
+    "GAIT_CHANGED",
+    "MODE_CHANGED",
+    "CLIP_EXPIRED",
+    "CLIP_EXPIRE_REFUSED",
     "PHOTO_STORED",
     "PHOTO_STORE_FAILED",
+    "SENSOR_LOG_STORED",
     "ASSIGNMENT_CREATED",
     "ASSIGNMENT_REMOVED",
     "SCHEDULE_SLOT_CREATED",
+    "SCHEDULE_DUTY_SLOT_CREATED",
     "SCHEDULE_SLOT_UPDATED",
     "SCHEDULE_SLOT_DELETED",
     "SCHEDULE_RUN_STARTED",
@@ -7719,9 +9811,23 @@
     "SCHEDULE_RUN_FAILED",
     "SCHEDULE_RUN_SKIPPED",
     "SCHEDULE_RUN_MISSED",
+    "SCHEDULE_RUN_DUPLICATE",
+    "SCHEDULE_RUN_DUPLICATE_BUSY",
+    "PRECHECK_SKIPPED",
     "SCHEDULE_BATTERY_SWAP_NEXT",
     "SCHEDULE_PRE_UNLOCK",
     "SCHEDULE_RUN_LATE_REPORT",
+    "SHIFT_CHANGED",
+    "SHIFT_HANDOVER",
+    "SHIFT_SUBSTITUTED",
+    "SHIFT_SUBSTITUTE_FAILED",
+    "SHIFT_SUBSTITUTE_NONE",
+    "SHIFT_SENT_HOME",
+    "SHIFT_CHARGE_STARTED",
+    "SHIFT_RESTING",
+    "SHIFT_SOURCE_STILL_MOVING",
+    "SIM_EVENT_INJECTED",
+    "SIM_EVENT_LINK_RESTORED",
     "SIM_ROBOT_START_STALE",
     "SIM_ROBOT_START_REJECTED",
     "SIM_ROBOT_REMOVE_STALE",
@@ -7784,6 +9890,10 @@
     "LEASE_OWNER_CHANGED",
     "RUN_TAKE",
     "RUN_PAUSE_TAKEOVER",
+    "RUN_HANDBACK",
+    "RUN_HANDOVER",
+    "RUN_HANDOVER_RECEIVED",
+    "RUN_HANDOVER_FAILED",
     "STOP",
     "STOP_CONFIRM_FAILED",
     "AUDIT_DROPPED",
@@ -7793,6 +9903,7 @@
     "AGENT_INVENTORY_FAILED",
     "AGENT_INVALID_HELLO",
     "AGENT_CONNECTED",
+    "AGENT_RELINK_KEPT",
     "AGENT_DISCONNECTED",
     "AGENT_PROTOCOL_MISMATCH",
     "AGENT_INVALID_FRAME",
@@ -7820,6 +9931,7 @@
     "CMD_RATE_LIMIT",
     "CMD_DROPPED",
     "SERVER_DRIVE_COMMAND",
+    "INPUT_SOURCE_DISABLED",
     "STOP_GEN_MISMATCH",
     "SERVER_LINK_LOST",
     "LINK_LOSS_TIMEOUT",
@@ -7832,6 +9944,11 @@
     "LINK_BUFFER_DROPPED",
     "SERVER_CLOSED",
     "SERVER_RETRY",
+    "RUN_SENSOR_LOG_RECORDED",
+    "RUN_CONFIRMATION_REQUESTED",
+    "RUN_GAS_ALERT",
+    "RUN_CONFIRMATION_ANSWERED",
+    "RUN_CONFIRMATION_UNANSWERED",
     "RUN_SERVER_CMD_IGNORED",
     "VOICE_COMMAND",
     "VOICE_SOURCE",
@@ -7850,15 +9967,27 @@
     "SCENARIO_VERSION_AUTO_MAP",
     "APPROVAL_STALE_ASSIGNMENT",
     "ROBOT_DISCONNECTED_SIM",
+    "RUN_HANDBACK_AUTO",
+    "RUN_HANDBACK_PERIOD_END",
     "SIM_PAIR_REPAIRED",
     "SIM_MAP_REGISTERED",
     "SIM_MODEL_REJECTED",
     "SIM_MODEL_REJECTED_DETACHED",
+    "SIM_LOW_BATTERY_RETURN",
+    "SIM_LOW_BATTERY_HANDOVER",
+    "LOW_BATTERY_RETURN_REQUIRED",
+    "LOW_BATTERY_HANDOVER_WAITING",
+    "SIM_LOW_BATTERY_HANDOVER_STARTED",
+    "SIM_LOW_BATTERY_HANDOVER_FAILED",
+    "STOP_LATCHED",
     "NOTICE_DEMO_TEMP_CAUTION",
     "NOTICE_DEMO_TEMP_WARNING",
     "NOTICE_DEMO_PERSON_STOP",
+    "NOTICE_JOINT_TEMP_SPIKE",
+    "NOTICE_JOINT_TEMP_OUTLIER",
     "NOTICE_STOP_REQUESTED",
     "NOTICE_STOP_CONFIRMED",
+    "NOTICE_STOP_LATCHED",
     "NOTICE_APPROVAL_REQUESTED",
     "NOTICE_APPROVAL_DECIDED",
     "NOTICE_APPROVAL_CANCELED",
@@ -7871,7 +10000,8 @@
     "NOTICE_BATTERY_LOW",
     "NOTICE_ROUTE_DEVIATION",
     "NOTICE_RUN_FAILED",
-    "NOTICE_RUN_COMPLETED"
+    "NOTICE_RUN_COMPLETED",
+    "NOTICE_ROBOT_FALL_OBSERVED"
   ],
   "title": "MessageParamsByCode",
   "type": "object"

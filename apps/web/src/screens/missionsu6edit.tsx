@@ -64,7 +64,7 @@ const JOB_IC = {
 } as const;
 const jobIc = (m?: Mission) => {
   const k = missionKind(m), action = m?.steps.find((s) => kindForAction(s.action) === k)?.action;
-  return action ? JOB_IC[action] ?? kindIc(k) : IC.arrow;
+  return action ? (JOB_IC as Partial<Record<string, ReactNode>>)[action] ?? kindIc(k) : IC.arrow;   // 가스 측정 · 걷기 모드 바꾸기는 종류 그림
 };
 /** 상위 장비 할 일 표지(가스 측정 · 팀장 12/02 14:52 「'상위' 로 체크」): 임무 표지 칩(.u6-code) 꼴 그대로 */
 export const UpperTag = ({ k }: { k: Kind }) => (isUpper(k) ? <span className="u6-code" data-upper={k}>{UPPER_TAG}</span> : null);
