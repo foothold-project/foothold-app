@@ -26,7 +26,7 @@ SAY = {
     # 12/03 12:48 팀장 (12:45 「앞으로 가 라고 하면 대답 멘트가 안 들린다」): 삑 · 소리 없음으로 남았던 대답을 07:25 말투로.
     # 글귀는 voice-list-0732.md 2 절 「07:25 말투 안」. 같은 MMS 남자 목소리.
     # 알림 말 (runner.CUES)
-    'ready': '풋홀드 준비됐습니다',  # 11/30 판 그대로 (씨앗 7)
+    'ready': '풋홀드 준비됐습니다',  # 12/03 14:20 스피커 길 흉내로 다시 고름 (11/30 씨앗 7 판은 본체 녹음에서 「도쿄올림픽」)
     'cue-policy': '정책을 실행하겠습니다.',
     'cue-stop': '정지하였습니다.',
     'cue-mission': '임무를 시작하겠습니다.',
@@ -86,6 +86,9 @@ SAY = {
     'wifi-connecting': '무선 네트워크에 연결하고 있습니다.',
     'wifi-ok': '무선 네트워크에 연결되었습니다.',
     'wifi-failed': '무선 네트워크 연결을 실패했습니다. 설정을 확인해 주세요.',
+    # 12/03 14:20: 로봇 쪽에서 알 수 있는 등록 실패 (setup connect 의 페어링 거절 · 만료 · 이미 쓰임, runner.announce_pair_failed).
+    # QR 은 폰이 읽고 Go2 앞 카메라 읽기는 없어 qr-failed 「QR 코드를 다시 보여 주세요」 는 맞지 않음.
+    'pair-failed': '등록을 실패했습니다. 다시 시도해 주세요.',
     'server-ok': '서버에 연결되었습니다.',
     'server-lost': '서버 연결이 끊어졌습니다. 다시 연결하겠습니다.',
     'battery-low': '배터리가 부족합니다. 충전이 필요합니다.',
@@ -129,7 +132,6 @@ SPELL = {
     # 「하아아아암」 (하품): 글자만 늘이면 MMS 가 모음을 줄여 0.5 s 안팎. 띄어 늘이고 이 말만 느리게 (MMS_RATE) 2.57 s (12/03 06:53, 씨앗 2)
     # 12/03 07:25 팀장 「사람 하품처럼」: 깐 것은 「하아아아암, 으음」 (k3) 씨앗 1. 06:53 판은 k1 씨앗 2. CC0 효과음 후보는 따로 (README)
     'act-stretch': ['하아 아아 아아 아아 아아 아아 아아암', '하아아암', '하아아아암, 으음', '하아 아암'],
-    'gait-failed': ['모드 전환을 실패했습니다, 현재 모드를 유지합니다.'],
     # 12/03 13:00 ~ 14:10 본체 스피커 길 흉내 (아래 README 「고르기」) 로 고른 적기. 쉼표 · 마침표는 MMS 가 버려 띄어쓰기만 듣는다.
     # 「앉아서 대기하겠습니다」 는 깔린 판 (k0 씨앗 1) 이 본체 마이크 녹음에서 「반좌선 일기야겠습니다」 로 읽혔다 (팀장 「테이크케어」).
     'act-sit': ['앉아서 대기 하겠습니다.'],
@@ -138,6 +140,10 @@ SPELL = {
     'mission-done': ['임 무를 완료했습니다.'], 'refused': ['지금은 명녕을 수행할 수 없습니다.'],
     'sent': ['화면으로 명녕을 보냈습니다.'], 'status_ready': ['조종 할 수 있습니다.'], 'wake': ['네. 말씀 하세요.'],
     'server-ok': ['서버에 연결 되었습니다.'],
+    # 12/03 14:20 음성 2 차: 12:22 녹음 · 흉내에서 틀리게 읽힌 것을 act-sit 와 같은 방법 (흉내 SNR 9.2 · 5 dB × 잡음 자리 셋 = 6 번
+    # large-v3 받아쓰기) 으로 다시 고름. 씨앗 · 결과는 STT.md 「음성 2 차」 표.
+    'act-lie': ['엎드려 잠시 대기 하겠습니다.'], 'act-shake': ['만나서 반갑 습니다.'],
+    'gait-failed': ['모드 전환을 실패했습니다, 현재 모드를 유지합니다.', '모드 저놘을 실패했습니다. 현재 모드를 유지합니다.'],
 }
 SPEEDS = (1.0, 0.85)
 # 말마다 다른 합성 값 (기본: SPEEDS · noise_scale 0.6). 「빨」 은 느리게 · 흔들림 크게 해야 「8」 로 들림 (23:58 시험 4 중 3).
@@ -241,10 +247,11 @@ def main_melo(out, seeds=SEEDS, only=()):
 MMS_CACHE = '/home/jay/data/models/hf'
 MMS_SEEDS = range(1, 9)
 MMS_RATE = {'act-stretch': 0.35,  # 말마다 speaking_rate (기본 1.3). 아래 1.15 는 12/03 스피커 길 흉내로 고름
-            **dict.fromkeys(('ack-back', 'interrupted', 'mission-active', 'registered', 'run_active', 'server_error', 'wake'), 1.15)}
+            **dict.fromkeys(('ack-back', 'interrupted', 'mission-active', 'registered', 'run_active', 'server_error', 'wake',
+                             'act-shake', 'why-remote', 'ready'), 1.15)}
 # 계산 스레드 수 (torch) 에 따라 표본이 몇 LSB 달라진다 (더하는 차례). 깔린 판을 만든 값: 대부분 2, 아래 셋은 32 (이 PC 기본).
 # 이 값으로 06:53 판 28 개를 다시 만들면 Jetson 파일과 바이트까지 같았다 (12/03 07:27 확인, 글귀를 바꾸기 전).
-MMS_THREADS = {'ready': 32, 'act-stretch': 32}
+MMS_THREADS = {'act-stretch': 32}  # ready 는 12/03 14:20 부터 2 (다시 고름)
 
 # 본체 스피커 (audiohub) 는 올리기를 마친 뒤 실제 소리가 나기까지 71 ~ 435 ms 늦다 (12/03 06:53 본체 마이크 실측).
 # 앞뒤에 무음을 붙여 첫 소리 · 끝 소리가 나오기 (4002) 전에 들어가게 한다 (재생기 쪽 여유는 go2_dds.Hub.margin_s).
@@ -264,7 +271,7 @@ def pad(a):
 
 
 def main(out, seeds=MMS_SEEDS, only=()):
-    """11/30 판과 같은 MMS 남자 목소리. 후보 <이름>~k<적기>s<씨앗>.wav (ready 는 씨앗 7 하나)."""
+    """11/30 판과 같은 MMS 남자 목소리. 후보 <이름>~k<적기>s<씨앗>.wav."""
     from transformers import AutoTokenizer, VitsModel
     os.makedirs(out, exist_ok=True)
     m = VitsModel.from_pretrained('facebook/mms-tts-kor', cache_dir=MMS_CACHE, local_files_only=True)
@@ -274,7 +281,7 @@ def main(out, seeds=MMS_SEEDS, only=()):
         if only and name not in only:
             continue
         for k, spell in enumerate(dict.fromkeys([text] + SPELL.get(name, []))):  # 말 그대로 + MeloTTS 때 고른 적기
-            for seed in ([7] if name == 'ready' else seeds):
+            for seed in seeds:
                 m.speaking_rate = MMS_RATE.get(name, 1.3)
                 torch.set_num_threads(MMS_THREADS.get(name, 2))
                 torch.manual_seed(seed)
