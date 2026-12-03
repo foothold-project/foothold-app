@@ -42,7 +42,7 @@ import { KIND_NAME, robotKind } from '../fleetorder';
 import { Pick as FieldPick } from './u4/pick';
 import { Hint, KeyLine } from './u4/robotu4';
 import './mission-history-pick.css';
-import { Pager, perWith } from './pageturn';
+import { Pager } from './pageturn';
 
 function usesMap(scenario: Scenario, { floor, version }: AtMap) {
   return scenario.floor_ids[0] === floor && (!version || scenario.map_version_ids?.[0] === version);
@@ -595,7 +595,10 @@ export function stateText(a: RobotAvailability, robots: Robot[]) {
   const r = robots.find((y) => y.id === a.robot_id);
   return r && !r.online ? robotStatus(r).text : STATE.OFFLINE;
 }
-const ROBOTS_PER = 3;   // B4 s1: 쓸 수 있는 로봇 칸은 세 줄 · 넘길 것이 있으면 두 대 + 맨 아래 쪽 넘김(Pager box)
+const ROBOTS_PER = 2;   // MS43(11/29 05:24): 쓸 수 있는 로봇 칸은 최대 두 대 · 나머지는 맨 아래 쪽 넘김(Pager box)
+/** 일정에 추가 로봇 목록(MS42 「그 시간에 쓸 수 있는 로봇만」 · FIX-LIST 다듬기 19): 연결 끊김 · 연결 전(OFFLINE) · 점검(MAINTENANCE) 은 뺌.
+ *  바쁜 로봇은 시간표처럼 잠근 채 둠(바쁨을 숨기라는 지시는 없음). 이미 고른 로봇(로봇 탭 「임무 추가」 로 온 로봇 · MS50)은 상태와 상관없이 남김 */
+export const shown = (avail: RobotAvailability[], rid?: string | null) => avail.filter((a) => a.robot_id === rid || (a.state !== 'OFFLINE' && a.state !== 'MAINTENANCE'));
 
 /** 오른쪽 일정에 추가(u6_1 · B4 s1 · s3 · s4): 시작 · 마감(누르면 10 분 칸) · 쓸 수 있는 로봇 · 걷기 모드 · 예상 끝 · 여유 · 끝 배터리 · 모의 실행 · 일정에 추가.
  *  새로 넣기(ins)면 그 로봇 · 빈 시간에 들어가는 임무 목록과 「K-02 일정에 넣기」 */
@@ -606,12 +609,12 @@ function Side({ x, robots, p, slot, ins, insRobot, m, pickScen, cancelIns, rehea
   const [page, setPage] = useState(0), [grid, setGrid] = useState(false);
   const english = useLang() === 'en';
   const can = !!x && !x.archived_at && !!p.rid && !!p.gait && p.ok && !!p.est && !p.late && !p.busy;
-  const e = slot ? null : p.est, avail = p.avail ?? [], sims = rehearsalSims(robots);
   const rid = slot ? slot.robot_id : p.rid, gait = slot ? slot.gait ?? '' : p.gait;
+  const e = slot ? null : p.est, avail = shown(p.avail ?? [], rid), sims = rehearsalSims(robots);
   const scheduledRobot = slot ? robots.find((r) => r.id === slot.robot_id) : undefined;
   const selectedIndex = avail.findIndex((a) => a.robot_id === p.rid);
-  // 세 대 칸: 넘길 것이 있으면 두 대 + 맨 아래 쪽 넘김(칸 높이 그대로 · 단추가 움직이지 않음)
-  const robotsPer = perWith(avail.length, ROBOTS_PER);
+  // 두 대 칸(MS43 「최대 2 대, 나머지는 옆으로 넘겨」): 넘길 것이 있으면 맨 아래 쪽 넘김(칸 높이 그대로 · 단추가 움직이지 않음)
+  const robotsPer = ROBOTS_PER;
   useEffect(() => { if (selectedIndex >= 0) setPage(Math.floor(selectedIndex / robotsPer)); }, [selectedIndex, robotsPer]);
   useEffect(() => setGrid(false), [ins?.robot, ins?.at, slot?.id]);
   const availabilityPage = Math.min(page, Math.max(0, Math.ceil(avail.length / robotsPer) - 1));
@@ -650,11 +653,15 @@ function Side({ x, robots, p, slot, ins, insRobot, m, pickScen, cancelIns, rehea
         {!fit.length && <Why>더 긴 빈 곳을 누르면 들어가는 임무가 보입니다.</Why>}</div>
       {m.list.length > fit.length && fit.length > 0 && <div className="lab" style={{ marginTop: '6px' }}>더 긴 임무 {m.list.length - fit.length} 개는 목록에서 끌어 놓으면 들어가는지 봅니다</div>}
     </> : grid && !slot ? <TimeGrid p={p} robotName={robots.find((r) => r.id === p.rid)?.name} busy={(p.slots ?? []).filter((y) => y.robot_id === p.rid)} close={() => setGrid(false)} /> : <>
+      {/* 걷기 모드는 로봇 칸 위(MS43 「걷기 모드를 위로 올리고」) */}
+      <div className="lab" style={{ margin: '14px 0 8px' }}>걷기 모드</div>
+      {/* AME-2 도 고른다(lead 16:10 · W87). 모델 준비 전이면 서버가 확정 일정을 GAIT_NOT_READY 로 거절하고 그 글이 「일정에 넣지 못했습니다. …」 로 보인다 */}
+      <div className="mseg" role="group" aria-label="걷기 모드">{MODES.map(([t, g]) => <button key={g} type="button" className={gait === g ? 'on' : ''} aria-pressed={gait === g} disabled={!!slot} data-mode={t} onClick={() => p.setGait(g)}>{t}</button>)}</div>
       <div className="row" style={{ margin: '14px 0 8px', justifyContent: 'space-between' }}><div className="lab">{slot ? (english ? 'Scheduled robot' : '일정의 로봇') : '이 시간에 쓸 수 있는 로봇'}</div>
 </div>
       {slot ? <div className="rob on" data-scheduled-robot={slot.robot_id}><Ic d={IC.robot} /><span translate={scheduledRobot ? 'no' : undefined}>{scheduledRobot?.name ?? (english ? 'Unavailable' : '확인 불가')}</span>
         {scheduledRobot && <small>{KIND_NAME[robotKind(scheduledRobot)]}</small>}</div> :
-      <div className={robotsPer < ROBOTS_PER ? 'turn-box' : undefined} style={{ display: 'flex', flexDirection: 'column', gap: '5px', height: robotsPer < ROBOTS_PER ? `${ROBOTS_PER * 44 + (ROBOTS_PER - 1) * 5}px` : undefined }} aria-label="로봇">
+      <div className={avail.length > ROBOTS_PER ? 'turn-box' : undefined} style={{ display: 'flex', flexDirection: 'column', gap: '5px', height: avail.length > ROBOTS_PER ? `${(ROBOTS_PER + 1) * 44 + ROBOTS_PER * 5}px` : undefined }} aria-label="로봇">
         {avail.slice(availabilityPage * robotsPer, availabilityPage * robotsPer + robotsPer).map((a) => { const free = pickable(a), on = rid === a.robot_id;
           return <button key={a.robot_id} type="button" className={`rob ${on ? 'on' : free ? '' : 'off'}`} aria-pressed={on} data-robot={a.robot_id} data-state={a.state} disabled={!free || !!slot}
             title={a.state === 'BUSY' && a.busy_label ? a.busy_label : undefined} onClick={() => p.setRid(a.robot_id)}>
@@ -663,13 +670,10 @@ function Side({ x, robots, p, slot, ins, insRobot, m, pickScen, cancelIns, rehea
             {free ? <span className="r num">{a.battery_pct == null ? '받는 중' : `${Math.round(a.battery_pct)} %`}</span>
               : <span className="r mu2"><Ic d={IC.clock} /></span>}</button>; })}
         <Pager n={avail.length} per={robotsPer} at={availabilityPage} go={setPage} label="로봇" box />
-        {p.avail && !p.avail.length && <Why>이 조직에 보이는 로봇이 없습니다.</Why>}
+        {p.avail && !avail.length && <Why>{p.avail.length ? '이 시간에 쓸 수 있는 로봇이 없습니다. 시간을 바꿔 보세요.' : '이 조직에 보이는 로봇이 없습니다.'}</Why>}
         {!p.avail && !p.availErr && p.ok && <Why>로봇 일정을 불러오는 중…</Why>}
         {p.availErr && <p className="lab u6-why" role="alert">로봇 일정을 받지 못했습니다. {p.availErr} <button type="button" className="btns" onClick={p.again}>다시 시도</button></p>}
       </div>}
-      <div className="lab" style={{ margin: '14px 0 8px' }}>걷기 모드</div>
-      {/* AME-2 도 고른다(lead 16:10 · W87). 모델 준비 전이면 서버가 확정 일정을 GAIT_NOT_READY 로 거절하고 그 글이 「일정에 넣지 못했습니다. …」 로 보인다 */}
-      <div className="mseg" role="group" aria-label="걷기 모드">{MODES.map(([t, g]) => <button key={g} type="button" className={gait === g ? 'on' : ''} aria-pressed={gait === g} disabled={!!slot} data-mode={t} onClick={() => p.setGait(g)}>{t}</button>)}</div>
     </>}
     {!slot &&
     <div className={`row u6-est${e ? '' : ' none'}`} style={{ marginTop: '12px', padding: '10px 4px', gap: '12px', justifyContent: 'space-between', borderTop: '1px solid var(--line)', whiteSpace: 'nowrap' }} aria-label="예상">
