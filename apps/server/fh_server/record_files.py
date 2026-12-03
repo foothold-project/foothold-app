@@ -1,5 +1,6 @@
 """Locations and provenance checks for server-owned incident media."""
 from hashlib import file_digest
+import json
 from pathlib import Path
 from shutil import copyfile, rmtree
 from tempfile import NamedTemporaryFile, mkdtemp
@@ -131,6 +132,23 @@ def retained_poster(root, event):
         return None
     path = retained_dir(root, event) / 'poster.jpg'
     return path if path.is_file() and not path.is_symlink() else None
+
+
+SCENE_KEYS = {'gait': str, 'position_m': list, 'floor_id': str, 'floor_name': str, 'prior_speed_mps': (int, float),
+              'measured': bool, 'notified_users': int}
+
+
+def retained_scene(root, event):
+    """data.scene of a kept live clip (incident_capture.keep_scene), only known keys of the right type, or None."""
+    if 'clip.mp4' not in retained_assets(root, event):
+        return None
+    path = retained_dir(root, event) / 'scene.json'
+    if not path.is_file() or path.is_symlink() or path.stat().st_size > 4096:
+        return None
+    body = json.loads(path.read_bytes())
+    if not isinstance(body, dict):
+        return None
+    return {k: v for k, v in body.items() if k in SCENE_KEYS and (v is None or isinstance(v, SCENE_KEYS[k]))}
 
 
 def retained_clip(root, event):
