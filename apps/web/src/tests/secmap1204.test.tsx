@@ -95,8 +95,8 @@ it('다듬기 27 편집 화면 3D 보기는 켜지고 모형을 보이며, 도�
   expect($('[data-u7="u7_5_edit"]')).toBeTruthy();
   const head = [...box.querySelectorAll('[data-u7="u7_5_edit"] .head form > *')].map((e) => e.getAttribute('data-model-toggle') ?? (e as HTMLElement).dataset.edit3d ?? e.tagName + (e.textContent ?? '').slice(0, 9));
   // 오른쪽 끝 = 새 버전으로 저장(보기의 «편집» 자리) · 그 바로 왼쪽 = 2D · 3D
-  expect(head.at(-1)).toBe('BUTTON새 버전으로 저장');
-  expect(head.at(-2)).toBe('DIV2D 보기3D 보');
+  expect(head[head.length - 1]).toBe('BUTTON새 버전으로 저장');
+  expect(head[head.length - 2]).toBe('DIV2D 보기3D 보');
   const b3 = $<HTMLButtonElement>('[data-model-toggle="3D"]')!;
   expect(b3.disabled).toBe(false);
   await click('[data-model-toggle="3D"]');
