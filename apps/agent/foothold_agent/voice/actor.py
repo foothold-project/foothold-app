@@ -31,7 +31,8 @@ OUTCOME_KO = {'done': '했습니다', 'stopped': '했습니다', 'held': '안 �
               # 상태 알려줘 (11/30 mai 11:58): 몸 명령 없음 · 이 글이 곧 알림 말 (소리 파일 status_<무엇>.wav 가 있으면 그것)
               'status_ready': '조종할 수 있습니다', 'status_latched': '정지 잠김입니다 (앱에서 정지 풀기)',
               'status_gate_closed': '현장 승인이 없습니다 (앱에서 현장 확인)', 'status_run_active': '임무 중입니다',
-              'status_held': '다른 사람이 조종 중입니다', 'status_waiting': '로봇 상태를 아직 받지 못했습니다', 'server_error': '서버에 닿지 못해 안 함', 'refused': '안 함', 'error': '오류'}
+              'status_held': '다른 사람이 조종 중입니다', 'status_waiting': '로봇 상태를 아직 받지 못했습니다', 'server_error': '서버에 닿지 못해 안 함',
+             'remote_active': '안 함 (리모컨으로 조종 중)', 'status_remote_active': '리모컨으로 조종 중입니다', 'refused': '안 함', 'error': '오류'}
 # 소리 길 (A25): 본체 마이크 · 스피커를 쓰는지, 못 쓰면 까닭. 화면 문장 「{robot} 음성: {reason}」.
 APP_SOUND = ' · 앱의 부르기 (앱 마이크 · 앱 스피커) 를 쓰세요'
 SOURCE_KO = {'go2': '본체 마이크 · 스피커로 듣습니다', 'busy': '순정 앱 연결 중이라 본체 소리를 못 씀' + APP_SOUND,
@@ -319,6 +320,9 @@ class SessionActor(Actor):
             return 'gate_closed'
         if self.session.holder_type == 'RUN' or getattr(self.session, 'mission_active', False):
             return 'run_active'
+        # 리모컨 > 사람 STOP > 음성 (팀장 12/04 01:20): 손 리모컨을 쓰는 중이면 음성 움직임은 하지 않고 까닭만 (정지는 늘 먹음)
+        if self.session.remote_held or getattr(self.session, 'remote_control', False):
+            return 'remote_active'
         if self.session.core.latch:
             return 'latched'
         return None

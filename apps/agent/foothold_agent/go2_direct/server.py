@@ -42,6 +42,8 @@ def project_velocity(vx, vy, wz):
 
 # 손 리모컨 조종 중 표시: 막대 · 키를 놓은 뒤 이만큼 지나면 거둔다 (팀장 12/03 18:19)
 from .remote import REMOTE_SHOW_S  # noqa: E402 (옛 가져오기 자리 유지)
+
+
 def server_seconds(t_server):
     """서버가 적은 t_server (ISO, 시간대 필수) 를 초로. 형식이 틀리면 None. 에이전트 벽시계와는 견주지 않는다."""
     try:
@@ -313,9 +315,9 @@ class DriveSession(Session):
 
     @property
     def remote_control(self):
-        """손 리모컨이 몸을 조종 중 (막대 · 키 활동, 놓은 뒤 REMOTE_SHOW_S 까지). 앱 조종권 · 잠금 · 관문과 상관없이."""
+        """손 리모컨이 몸을 조종 중 (막대를 움직임, 놓은 뒤 REMOTE_SHOW_S 까지 · 키만 누른 것은 아님). 앱 조종권 · 잠금 · 관문과 상관없이."""
         remote = getattr(self.feedback, 'remote', None)
-        return remote is not None and remote.hand_recent(REMOTE_SHOW_S)
+        return remote is not None and remote.stick_recent(REMOTE_SHOW_S)
 
     def goal_tick(self):
         """서버 루프 (.02 s) 마다: 찍은 목표의 축을 서버 손 조종과 같은 관문 (movement_gate · Core) 으로 넣는다."""

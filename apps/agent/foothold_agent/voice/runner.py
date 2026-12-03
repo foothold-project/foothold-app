@@ -35,7 +35,7 @@ class _Clock(logging.Filter):
 
 REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupported': 'refused',
          'held': 'refused', 'run_active': 'refused', 'latched': 'refused', 'interrupted': 'stopped',
-         'refused': 'refused', 'stale': 'refused', 'gate_closed': 'refused',
+         'refused': 'refused', 'stale': 'refused', 'gate_closed': 'refused', 'remote_active': 'remote_active',  # = why-remote.wav 같은 말
          'sent': 'sent', 'no_lease': 'no_lease',  # sent.wav 「네, 화면으로 보냈어요」 · no_lease.wav (없으면 묶음 소리)
          # 상태 알려줘: status_<무엇>.wav (없으면 status.wav · 그것도 없으면 묶음 소리). 「했습니다」 로 대신하지 않는다.
          **{'status_' + k: 'status' for k in ('ready', 'latched', 'gate_closed', 'run_active', 'held', 'waiting')}}
@@ -93,6 +93,9 @@ BATTERY_LOW, BATTERY_CRITICAL, BATTERY_REARM = 20.0, 10.0, 5.0  # %, 다시 알�
 BATTERY_CHARGE_RISE = 2.0
 # 스캔 시작 말과 걸음 말 (gait-classic) 은 이 안에서 하나만 (8 초 겹침, STAND_GAP_S 와 같은 값)
 SCAN_CLASSIC_S = 8.0
+# 「리모컨을 사용하여 조종 중입니다」 말은 잡을 때 한 번: 막대를 이만큼 쉰 뒤 다시 잡아야 또 말한다 (팀장 12/04 01:22 ·
+# go2x-test-0110 REPORT 2 절 고칠 안 (가), 00:54 ~ 00:57 사이 7 번 되풀이). 화면 표시는 그대로 놓고 3 s 뒤 사라짐.
+REMOTE_REARM_S = 30.0
 CUE_GAP_S = 10.0  # 같은 알림 말은 이만큼 안에 다시 내지 않는다 (정책 깜빡임)
 # 걸음 모드 말 묶기: 칩이 이만큼 그대로여야 말한다. 잇따라 바꾸면 마지막에 머문 모드 하나만, 실패 뒤 곧 성공하면 성공 말만.
 GAIT_SETTLE_S = 0.5  # 팀장 12/03 15:54: 1.5 → 0.5 초
@@ -564,6 +567,10 @@ class Runner:
         except Exception:
             return
         prev, self.cue_prev = self.cue_prev, now
+        remote_on, remote_at = now.get('remote') is True, getattr(self, 'remote_on_at', float('-inf'))
+        remote_edge = remote_on and self.now() - remote_at >= REMOTE_REARM_S
+        if remote_on:
+            self.remote_on_at = self.now()
         self._gait_track(now)
         self._act_track(now)
         self._stand_track(now)
@@ -620,7 +627,7 @@ class Runner:
                               ('control-start', now.get('lease') is True and not now['latch']
                                and not (prev.get('lease') is True and not prev['latch'])),
                               # 손 리모컨 조종 시작 (팀장 12/03 18:19): 켜짐 가장자리만 · 놓아 거둔 뒤 다시 잡으면 CUE_GAP_S 뒤
-                              ('remote', now.get('remote') is True and prev.get('remote') is not True),
+                              ('remote', remote_edge and prev.get('remote') is not True),
                               ('control-end', now.get('lease') is False and prev.get('lease') is True),
                               # 정책: 상태가 신선한 채로 꺼짐 → 켜짐만 (상태가 끊겼다 이어진 것은 켬이 아님)
                               # 순정 걸음 바뀜 (1002 → 2010 · 100) 도 policy_running (walkable) 을 켠다: 그때는 걸음 말 하나만.

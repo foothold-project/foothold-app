@@ -61,7 +61,12 @@ def test_why_remote_spoken_once_on_start_not_repeated_while_held_and_again_after
     for _ in range(5):
         assert step(remote=True) == []            # 계속 만짐: 추가 0
     assert step(remote=False) == []                # 놓아 거둠: 말 없음
-    r.cue_at.clear()                               # 막음 시간 (CUE_GAP_S) 이 지난 뒤
+    r.cue_at.clear()                               # 막음 시간 (CUE_GAP_S) 이 지나도
+    assert step(remote=True) == []                 # 놓고 곧 (30 s 안) 다시 잡으면 말 없음 (팀장 12/04 01:22 · 되풀이 금지)
+    assert step(remote=False) == []
+    from foothold_agent.voice.runner import REMOTE_REARM_S
+    r.cue_at.clear()
+    r.remote_on_at -= REMOTE_REARM_S               # 막대를 30 s 쉰 뒤
     assert step(remote=True) == ['why-remote']     # 다시 잡으면 한 번
     r.close()
 
@@ -89,3 +94,28 @@ def test_session_actor_reports_remote_cue():
     assert a.cues()['remote'] is False
     touch(now, session, 100, stick=True)
     assert a.cues()['remote'] is True
+
+
+def test_keys_without_stick_do_not_show_the_remote_notice():
+    # 팀장 12/04 00:44 실기: 막대를 안 건드리고 걸음 전환 · L2+A 키만 눌렀는데 「리모컨을 사용하여 조종 중입니다」 가 떴다.
+    # 표시 · 말은 막대를 실제로 움직일 때만. 키 활동은 리모컨 우선 (안전) 에는 그대로 쓴다
+    now, sink, normal, emergency, session, client, _, frame = drive_rig()
+    now.value += .1
+    msg = low(100)
+    msg.wireless_remote = packet(keys=0x0100)   # 키 하나만 (막대 0)
+    session.feedback.lowstate(msg)
+    session.feedback.sportmodestate(sport(100))
+    assert rows(session) == [] and not session.remote_control
+    touch(now, session, 101, stick=True)
+    assert len(rows(session)) == 1 and session.remote_control
+
+
+def test_voice_move_while_remote_is_refused_with_reason_but_stop_still_works():
+    # 리모컨 > 사람 STOP > 음성 (팀장 12/04 01:20): 리모컨을 쓰는 중이면 음성 움직임은 하지 않고 까닭 (remote_active)
+    from types import SimpleNamespace as NS
+    from foothold_agent.voice.actor import SessionActor
+    from foothold_agent.voice.runner import REPLY
+    now, sink, normal, emergency, session, client, _, frame = drive_rig()
+    a = SessionActor(session, NS(_emit=lambda _: None), NS(allowed=lambda: True, epoch=0), ready=lambda: True)
+    touch(now, session, 100, stick=True)
+    assert a.busy_reason() == 'remote_active' and REPLY['remote_active'] == 'remote_active'

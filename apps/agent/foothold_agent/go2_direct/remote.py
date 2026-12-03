@@ -21,7 +21,7 @@ class RemoteActivity:
             raise ValueError('invalid Go2 remote deadband or hold duration')
         self.now, self.deadband, self.hold_s = now, deadband, hold_s
         self._lock = threading.Lock()
-        self._last_sample = self._last_activity = float('-inf')
+        self._last_sample = self._last_activity = self._last_stick = float('-inf')
         self._state_received = float('-inf')
         self._last_state_activity = float('-inf')
         self._state_active = False
@@ -52,8 +52,11 @@ class RemoteActivity:
             return
         with self._lock:
             self._last_sample = received
-            if packet[2] or packet[3] or any(abs(axis) > self.deadband for axis in axes):
+            stick = any(abs(axis) > self.deadband for axis in axes)
+            if packet[2] or packet[3] or stick:
                 self._last_activity = received
+            if stick:
+                self._last_stick = received
 
     def snapshot(self, *, include_state=True):
         """Unknown/active/idle and the most recent activity, even across a slow RPC."""
@@ -70,6 +73,12 @@ class RemoteActivity:
         """막대 · 키 활동이 linger_s 안에 있었다 (보이기 · 알림 말용, 앱 조종권 · 잠금과 상관없이)."""
         with self._lock:
             return 0 <= self.now() - self._last_activity < linger_s
+
+    def stick_recent(self, linger_s):
+        """막대를 실제로 움직인 지 linger_s 안 (화면 「리모컨을 사용하여 조종 중입니다」 · 그 말). 키만 누른 것 (걸음 전환 ·
+        L2+A · START) 은 넣지 않는다 (팀장 12/04 00:44 실기: 막대를 안 건드렸는데 뜸 · 01:22 결정)."""
+        with self._lock:
+            return 0 <= self.now() - self._last_stick < linger_s
 
     def state_active(self):
         with self._lock:
