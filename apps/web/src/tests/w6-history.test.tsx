@@ -110,7 +110,7 @@ it('H1 · 저장된 사건을 열면 같은 사건의 시뮬 영상과 관절 �
     video.dispatchEvent(new Event('timeupdate'));
   });
   expect(box.querySelector('#now')?.textContent).toBe('+1.0 초');
-  expect(box.querySelector('[data-joint-replay]')?.textContent).toContain('10 Hz');
+  expect(box.querySelector('[data-joint-pane]')?.textContent).toContain('10 Hz');
 });
 
 it('H2 · 실제·모의 목록과 서울 기준 지난 7·14·30일의 결과를 각각 고른다', async () => {

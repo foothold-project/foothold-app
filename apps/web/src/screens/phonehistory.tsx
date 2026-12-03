@@ -17,7 +17,7 @@ import './u33.app.css';
 import { api, records, type ApiFail } from '../api';
 import { useTheme } from '../theme';
 import { KIND_NAME, NONE, isEvent, namesOf, evText, sevOf, shape, stamp, useEvents, why, type Filter, type HistoryCtx } from './history';
-import { CLIP_EXPIRED, clipEvent, fail, mediaExpired, reason } from './records';
+import { CLIP_EXPIRED, clipEvent, fail, mediaExpired, playable, reason } from './records';
 import { RunReport } from './runreport';
 import { JointReplay } from './simhistory';
 import { GAITS } from '../gait';
@@ -155,7 +155,7 @@ function Picked({ e, who, by, to, cancel, run, map }: { e: Ev; who: string; by: 
   const load = () => {
     if (!e.robot_id) return;
     setAsked(true); setClip(null);
-    records.clips(e.robot_id, cancel, history ? e.id : undefined).then((r) => live.current && setClip({ ok: r.items.find((x) => x.event_id === e.id) }), (x) => live.current && setClip({ why: fail(x) }));
+    records.clips(e.robot_id, cancel, history || playable(e) ? e.id : undefined).then((r) => live.current && setClip({ ok: r.items.find((x) => x.event_id === e.id) }), (x) => live.current && setClip({ why: fail(x) }));
     if (history) records.jointLog(e.robot_id, e.id, cancel).then((r) => live.current && setJoint(r), (x) => live.current && setJoint({ why: fail(x) }));
   };
   const [gone, setGone] = useState(false);   // READY 인데 영상 GET 이 410 CLIP_EXPIRED(보관 기간 지나 지움)

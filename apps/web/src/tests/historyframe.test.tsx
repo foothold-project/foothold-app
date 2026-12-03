@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Event as Ev, RobotSummary, User } from '../../../contracts/ts';
 import { Root } from '../session';
 import { setLang, syncLang } from '../lang';
-import { CLIPS_EMPTY, CLIPS_EMPTY_LOADED, pageStarts } from '../screens/historyu8';
+import { CLIPS_EMPTY, CLIPS_EMPTY_LOADED, pageStarts, sceneOf } from '../screens/historyu8';
 import { Clip } from '../screens/records';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 
@@ -277,12 +277,38 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
     expect(asked[asked.length - 1].has('source')).toBe(false);
     ITEMS_OFF = false;
   });
-  it('서버에서 관절 기록을 받으면 3D 재현과 탐색 조작을 제공한다', async () => {
+  it('서버에서 관절 기록을 받으면 3D 재현이 아래 재생 막대 하나(시안 u8_2)를 따른다', async () => {
     serve(); await open(false);
     act(() => { $('[data-ev="1"]')!.click(); }); await flush();
     await vi.waitFor(() => expect($('[data-joint-replay] [data-go2-model]')).not.toBeNull());
-    expect(($('[aria-label="관절 재현 시각"]') as HTMLInputElement).max).toBe('1');
-    expect($('[data-joint-replay]')!.textContent).toContain('10 Hz');
+    expect($('[aria-label="관절 재현 시각"]')).toBeNull();   // 따로 도는 재생 막대 없음
+    expect($('[data-joint-pane]')!.textContent).toContain('10 Hz');
+    expect($('[data-joint-tilt]')!.textContent).toContain('0°');
+    expect($('#tl[data-seek]')).not.toBeNull();
+    // 영상이 없으면 같은 막대가 관절 기록을 재생: 막대 끝을 누르면 재현이 그 시각(1 초) 자세로
+    act(() => { $('#tl')!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 900, buttons: 1 })); });
+    expect($('[data-joint-replay]')!.getAttribute('data-joint-t')).toBe('1.00');
+    expect(($('#pp') as HTMLButtonElement).disabled).toBe(false);
+  });
+  it('실시간 사건에 서버가 남긴 클립(data.retained_video)은 ▶ 칸 · 길이 · 그 사건 클립 조회 · 출처 이름', async () => {
+    const KV = { id: 'c-k1', start_at: new Date(Date.parse(AT) - 10_000).toISOString(), end_at: new Date(Date.parse(AT) + 5_000).toISOString(), source: 'joint_replay' };
+    const K = ev('k1', { severity: 'WARN', code: 'SIM_JOINT_HOT', data: { retained_clip: true, retained_video: KV } });
+    serve();
+    const clipsAsked: string[] = [];
+    const base = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+      const [path, qs = ''] = url.replace(/^\/api\/v1/, '').split('?');
+      if (path === '/events') return new Response(JSON.stringify({ items: [K], next_cursor: null }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (path === '/robots/r-a/records/clips') { clipsAsked.push(qs); return new Response(JSON.stringify({ items: [{ clip_id: 'c-k1', event_id: 'k1', robot_id: 'r-a', start_at: KV.start_at, end_at: KV.end_at, status: 'READY', url: '/api/v1/robots/r-a/records/clips/c-k1/media', reason: null, source: 'joint_replay' }], next_cursor: null }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
+      return base(url, init);
+    });
+    await open(false);
+    expect($('[data-ev="k1"] [data-len]')!.textContent).toBe('15.0 초');
+    act(() => { $('[data-ev="k1"]')!.click(); }); await flush();
+    await vi.waitFor(() => expect($('[data-clip-pane] video')).not.toBeNull());
+    expect(clipsAsked).toEqual(['event_id=k1']);
+    expect($('[data-clip-pane]')!.textContent).toContain('관절 기록 영상');
+    expect(document.body.textContent).toContain('카메라 없음 · 관절 기록으로 그림');
   });
 });
 
@@ -335,3 +361,17 @@ describe('표 쪽 넘김(1920x1080 스크롤 0 · 시안 밖 · 새로 그림)',
   });
 });
 
+
+describe('사건 그때 값(단위 5 3 차 · data.scene)', () => {
+  const ev = (data: Record<string, unknown>) => ({ id: '1', at: '2026-12-03T05:00:00Z', category: 'SAFETY', code: 'X', severity: 'WARN', message: '', data }) as never;
+  it('서버 data.scene 의 모드 · 좌표 · 층 · 속도 · 알린 사람 수를 그대로', () => {
+    expect(sceneOf(ev({ scene: { gait: 'start', position_m: [1, 2], floor_name: '1 층', prior_speed_mps: .4, notified_users: 2 } })))
+      .toEqual({ gait: 'start', pos: [1, 2], floor: '1 층', speed: .4, notified: 2 });
+  });
+  it('넘어짐은 data.fall 로 채우고, 값이 없거나 틀리면 null', () => {
+    expect(sceneOf(ev({ fall: { position_m: [3, 4], floor_name: null, prior_speed_mps: .2, notification_recipients: ['a'] } })))
+      .toEqual({ gait: null, pos: [3, 4], floor: null, speed: .2, notified: 1 });
+    expect(sceneOf(ev({ scene: { measured: false, position_m: ['x', 1], notified_users: 0 } })))
+      .toEqual({ gait: null, pos: null, floor: null, speed: null, notified: 0 });
+  });
+});
