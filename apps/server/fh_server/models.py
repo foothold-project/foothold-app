@@ -83,6 +83,7 @@ class Robot(Tenant, Base):
     shift_crew: Mapped[str | None] = mapped_column(Text)  # 'DAY' | 'NIGHT' | null, 교대에 드는 조 (12/03, shift.py)
     default_gait: Mapped[str | None] = mapped_column(Text)  # GaitName | null, robot settings default (0043)
     disconnected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # sim 「연결 끊기」 (0044)
+    sim_rehearsal_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 임시 예행 로봇의 마지막 화면 신호 · null = 보통 로봇 (sim_rehearsal_1203)
     max_speed_mps: Mapped[float | None] = mapped_column(Float)  # per-robot planar speed cap, simulation only (0047)
     charge_pose: Mapped[dict | None] = mapped_column(JSONB)  # ChargePose {floor_id, x, y, yaw} | null, 복귀 끝 자리 (0048)
     map_alignment: Mapped[dict | None] = mapped_column(JSONB)  # operator placement on an approved map version
@@ -112,6 +113,7 @@ class Robot(Tenant, Base):
         CheckConstraint("equipment_tier IS NULL OR equipment_tier IN ('STANDARD','UPPER')", name='robot_equipment_tier'),
         CheckConstraint("shift_group IN ('ON_DUTY','STANDBY')", name='robot_shift_group'),
         CheckConstraint("shift_crew IS NULL OR shift_crew IN ('DAY','NIGHT')", name='robot_shift_crew'),
+        CheckConstraint('sim_rehearsal_at IS NULL OR simulation', name='robot_rehearsal_sim'),
         CheckConstraint("default_gait IS NULL OR default_gait IN ('classic','sport','start','ame2')", name='robot_default_gait'),
         CheckConstraint('max_speed_mps IS NULL OR (simulation AND max_speed_mps > 0 AND max_speed_mps <= 1.5)', name='robot_max_speed'),
     )

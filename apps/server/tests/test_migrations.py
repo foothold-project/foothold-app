@@ -334,3 +334,64 @@ def test_wifi_only_downgrade_keeps_rows_and_closes_wifi_only_offers(monkeypatch)
             command.upgrade(config, 'head')
         finally:
             engine.dispose()
+
+
+def test_sim_rehearsal_column_round_trip_archives_rehearsal_rows_on_downgrade(monkeypatch):
+    """임시 예행 로봇 열 (sim_rehearsal_1203): 올리면 시뮬만 가질 수 있음 · 되돌리면 남은 예행 줄은 보관돼 옛 판 목록에 안 보임."""
+    with temporary_postgres() as urls:
+        monkeypatch.setenv('FH_MIGRATE_DATABASE_URL', urls['migrate'])
+        config = Config(str(CONFIG))
+        engine = create_engine(urls['migrate'])
+        try:
+            command.upgrade(config, 'sim_rehearsal_1203')
+            with engine.begin() as conn:
+                org = conn.scalar(text("INSERT INTO organizations(name) VALUES ('rehearsal migration') RETURNING id"))
+                add = text("""INSERT INTO robots(org_id,name,model,agent_token_hash,simulation,sim_rehearsal_at)
+                    VALUES (:org,:name,'unitree_go2',decode('00','hex'),:sim,:at) RETURNING id""")
+                rehearsal = conn.scalar(add, {'org': org, 'name': '예행 1', 'sim': True, 'at': '2026-12-03T08:00:00Z'})
+                normal = conn.scalar(add, {'org': org, 'name': 'K-08', 'sim': True, 'at': None})
+            with pytest.raises(IntegrityError), engine.begin() as conn:
+                conn.execute(add, {'org': org, 'name': '실기', 'sim': False, 'at': '2026-12-03T08:00:00Z'})
+            command.downgrade(config, 'shift_crew_1203')
+            with engine.connect() as conn:
+                assert 'sim_rehearsal_at' not in {c['name'] for c in inspect(conn).get_columns('robots')}
+                archived = dict(conn.execute(text('SELECT id, archived_at IS NOT NULL FROM robots WHERE id = ANY(:ids)'),
+                                             {'ids': [rehearsal, normal]}).all())
+                assert archived == {rehearsal: True, normal: False}
+            command.upgrade(config, 'head')
+            with engine.connect() as conn:
+                assert conn.scalar(text('SELECT sim_rehearsal_at FROM robots WHERE id=:id'), {'id': normal}) is None
+        finally:
+            engine.dispose()
+
+
+def test_duty_and_rehearsal_heads_merge_into_one_and_round_trip(monkeypatch):
+    """운영 head slot_duty_1203 에서 upgrade head 가 예행 열까지 올리고 하나의 head 로 끝남 · 병합 아래로 내렸다 다시 올림 (Codex 21:00)."""
+    from alembic.script import ScriptDirectory
+    config = Config(str(CONFIG))
+    assert ScriptDirectory.from_config(config).get_heads() == ['merge_duty_rehearsal_1203']
+    with temporary_postgres() as urls:
+        monkeypatch.setenv('FH_MIGRATE_DATABASE_URL', urls['migrate'])
+        engine = create_engine(urls['migrate'])
+        cols = lambda conn, table: {c['name'] for c in inspect(conn).get_columns(table)}
+        try:
+            command.upgrade(config, 'slot_duty_1203')   # 운영 합본 1203k 의 head
+            with engine.connect() as conn:
+                assert 'duty' in cols(conn, 'schedule_slots') and 'sim_rehearsal_at' not in cols(conn, 'robots')
+            command.upgrade(config, 'head')
+            with engine.connect() as conn:
+                assert conn.scalar(text('SELECT version_num FROM alembic_version')) == 'merge_duty_rehearsal_1203'
+                assert 'duty' in cols(conn, 'schedule_slots') and 'sim_rehearsal_at' in cols(conn, 'robots')
+            command.downgrade(config, 'sim_rehearsal_1203')   # 병합만 내려가고 두 head 로 돌아감 (스키마 그대로)
+            with engine.connect() as conn:
+                assert set(conn.scalars(text('SELECT version_num FROM alembic_version'))) == {'slot_duty_1203', 'sim_rehearsal_1203'}
+                assert 'duty' in cols(conn, 'schedule_slots') and 'sim_rehearsal_at' in cols(conn, 'robots')
+            command.downgrade(config, 'shift_crew_1203')   # 두 갈래 다 내림
+            with engine.connect() as conn:
+                assert 'duty' not in cols(conn, 'schedule_slots') and 'sim_rehearsal_at' not in cols(conn, 'robots')
+            command.upgrade(config, 'head')
+            with engine.connect() as conn:
+                assert conn.scalar(text('SELECT version_num FROM alembic_version')) == 'merge_duty_rehearsal_1203'
+                assert 'duty' in cols(conn, 'schedule_slots')
+        finally:
+            engine.dispose()
