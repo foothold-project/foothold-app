@@ -910,7 +910,7 @@ export const EN: Record<string, string> = {
   '남은 일 다시 배정': 'Reassign remaining work', '고장': 'fault', '남은 일': 'Remaining work', '건 다시 배정': 'to reassign',
   '상태로 멈췄습니다. 오늘 남은 일을 그 시간에 비어 있는 로봇에게 나눠 맡깁니다.': 'and stopped. Today’s remaining work is shared among robots free at those times.', '받을 로봇': 'Receiving robot', '모든 로봇이 바쁨': 'All robots busy', '그 밖': 'Other',
   '건은 바꾸기를 누르면 같은 방식으로 함께 바뀝니다.': 'change the same way when you press Change.', '직접 고르기': 'Pick manually', '이 배정으로 모의 실행': 'Simulate this assignment',
-  '모의 실행이 통과해야 일정에 들어갑니다.': 'It is scheduled only after the simulation passes.', '나중에': 'Later', '기본 걷기. 평평한 바닥에서 가장 조용하고 매끄럽습니다.': 'Default walk. Quietest and smoothest on flat floors.',
+  '모의 실행이 통과해야 일정에 들어갑니다.': 'It is scheduled only after the simulation passes.', '나중에': 'Later', '건너뛴 기록을 남기지 못해 넘어가지 않았습니다. 연결을 확인하고 다시 누르세요.': 'The skip was not recorded, so the app stayed here. Check the connection and try again.', '기본 걷기. 평평한 바닥에서 가장 조용하고 매끄럽습니다.': 'Default walk. Quietest and smoothest on flat floors.',
   '빠른 걷기. 넓은 통로에서 걸리는 시간을 줄입니다.': 'Fast walk. Saves time in wide corridors.', '이 시간에 맞춰 고릅니다': 'Picked for this time',
   '지도 탭에서 지도를 올리고 승인하면 여기서 고릅니다.': 'Upload and approve a map in the Maps tab to pick it here.', '에 비어 있는 로봇만 고를 수 있습니다': 'only robots free in this window can be picked',
   '실제 로봇 없이 화면 속에서만': 'On screen only, no real robot',
