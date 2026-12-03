@@ -41,12 +41,13 @@ function serve(more: Record<string, { status: number; body?: unknown }> = {}) {
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? 'GET', [path, qs = ''] = url.replace(/^\/api\/v1/, '').split('?');
     calls.push({ method, path, q: new URLSearchParams(qs), body: init.body ? JSON.parse(String(init.body)) : undefined });
-    const rep = routes[`${method} ${path}`] ?? { status: 404, body: { error: { code: 'NOT_FOUND', message: '찾을 수 없습니다.', detail: {} } } };
+    // 이어 받기(cursor · H2 줄 채우기)는 빈 쪽 + 같은 cursor: 같은 사건이 두 번 붙지 않음
+    const rep = path === '/events' && new URLSearchParams(qs).get('cursor') ? { status: 200, body: { items: [], next_cursor: new URLSearchParams(qs).get('cursor') } } : routes[`${method} ${path}`] ?? { status: 404, body: { error: { code: 'NOT_FOUND', message: '찾을 수 없습니다.', detail: {} } } };
     return new Response(JSON.stringify(rep.body), { status: rep.status, headers: { 'Content-Type': 'application/json' } });
   });
 }
 const sent = (method: string, path: string) => calls.filter((c) => c.method === method && c.path === path);
-const lastQuery = (path = '/events') => { const all = sent('GET', path), q = new URLSearchParams(all[all.length - 1].q); q.delete('limit'); return Object.fromEntries(q); };
+const lastQuery = (path = '/events') => { const all = sent('GET', path).filter((c) => !c.q.get('cursor')), q = new URLSearchParams(all[all.length - 1].q); q.delete('limit'); return Object.fromEntries(q); };
 
 let root: ReactRoot | null = null, box: HTMLDivElement;
 const flush = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });

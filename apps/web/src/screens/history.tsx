@@ -131,12 +131,14 @@ const Row = ({ e, n = 1, lo, hi, code = false }: { e: Ev; n?: number; lo?: Ev; h
     {code && (e.code || told(e.message)?.code) && <> · <span className="mono" data-ev-code>{e.code || told(e.message)?.code}</span></>}</span></li>;
 /** 사건의 로봇·사람 이름 · 화면이 아는 것만(로봇 목록·나·담당자). id 는 있는데 이름을 모르면 «이름 모름», 둘 다 없으면 빈 글 */
 export const NAMELESS = '이름 모름';
-export type Names = { who: (e: Ev) => string; robot: (e: Ev) => string; user: (e: Ev) => string; sim: (e: Ev) => boolean | undefined };
+export type Names = { who: (e: Ev) => string; robot: (e: Ev) => string; user: (e: Ev) => string; sim: (e: Ev) => boolean | undefined; demo: (e: Ev) => boolean };
 export const namesOf = (c: Pick<Ctx, 'user' | 'robots'>): Names => {
   const find = (e: Ev) => c.robots.find((x) => x.id === e.robot_id);
   const robot = (e: Ev) => (!e.robot_id ? '' : find(e)?.name || NAMELESS);
   const user = (e: Ev) => (!e.user_id ? '' : (e.user_id === c.user.id ? c.user.name : c.robots.find((x) => x.owner === e.user_id)?.ownerName) || NAMELESS);
-  return { robot, user, sim: (e) => find(e)?.sim, who: (e) => [...new Set([robot(e), user(e)].filter(Boolean))].join(' · ') };
+  // 데모 로봇은 실기와 같은 꼴(데모 = 실기 · 다듬기 36 H26): 「모의 실행」 표지는 데모가 아닌 시뮬 로봇에만
+  const sim = (e: Ev) => { const r = find(e); return r ? !!r.sim && r.demo !== true : undefined; };
+  return { robot, user, sim, demo: (e) => find(e)?.demo === true, who: (e) => [...new Set([robot(e), user(e)].filter(Boolean))].join(' · ') };
 };
 /** 한 번에 한 줄만 펼침(u8_4). 줄 어디를 눌러도 펼치고 접되, 줄 안 단추 · 링크 · 접힌 상세 · 사진 · 클립 영상 · 재생기 · 펼친 칸 안을 누른 것은 그 자리 일 */
 function useOpen() {
@@ -233,7 +235,7 @@ export function useEvents(f: Filter, cancel: AbortSignal | undefined, limit: num
     if (!cursor) { setItems([]); setNext(null); if (counted.current !== fkey) setTotal(null); }   // 다른 필터의 목록 · 수를 이 필터 결과처럼 보이지 않게(같은 필터 다른 쪽이면 수는 그대로)
     if (off) { setErr(null); setBusy(false); return; }
     if (!q) { setErr(BAD_DAY); setBusy(false); return; }
-    if (cursor) q.set('cursor', cursor);
+    if (cursor) { q.set('cursor', cursor); q.delete('offset'); }   // cursor 뒤에서 이어 받음(쪽 offset 을 다시 빼면 그만큼 건너뜀)
     setBusy(true); setErr(null);
     api.events(q, cancel).then(shape(isEvents)).then((r) => {
       if (n !== seq.current) return;
@@ -248,6 +250,7 @@ export function useEvents(f: Filter, cancel: AbortSignal | undefined, limit: num
     if (off || !q) return;
     api.events(q, cancel).then(shape(isEvents)).then((r) => {
       if (n !== seq.current) return;
+      setErr(null);   // 조용한 다시 읽기가 성공하면 앞서 실패한 안내도 걷음(납품 25: 성공 뒤에도 「받지 못했습니다」 가 남았음)
       if (page !== undefined) { setItems(r.items); setNext(r.next_cursor); if (typeof r.total === 'number') setTotal(r.total); return; }
       const got = new Map(r.items.map((x) => [x.id, x]));
       setItems((old) => { const have = new Set(old.map((x) => x.id)); return [...r.items.filter((x) => !have.has(x.id)), ...old.map((x) => got.get(x.id) ?? x)]; });
