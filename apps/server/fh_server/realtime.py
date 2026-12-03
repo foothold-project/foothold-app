@@ -4020,7 +4020,12 @@ class Realtime:
         lease_record = self.arbiter.robot(rid)
         pending = lease_record.transfer
         # 서버 음성 주인 (agent_voice.voice_actor, 화면 없음 · 팀장 12/04 01:20) 은 화면 권한 확인이 없다
-        if pending and pending.actor and not pending.actor.connection.startswith('voice:'):
+        voice_return = self.__dict__.get('voice_returns', {}).get(rid)
+        if voice_return is not None and pending and pending.actor == voice_return[0]:
+            # 음성 주인이 돌려주는 넘김: 원래 받은 권한 그대로 (빌린 조종권은 O_OWN 이 없음 · Codex 02:00 반려 2)
+            if not self.can_receive(pending.actor, rid, voice_return[1]):
+                self.apply(self.arbiter.revoke(rid, pending.actor, cause='transfer_access_lost'))
+        elif pending and pending.actor and not pending.actor.connection.startswith('voice:'):
             try:
                 target = self.screens.get(pending.actor.connection)
                 if target is None:
