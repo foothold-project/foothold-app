@@ -163,6 +163,11 @@ export const stopHold = (r: Robot, l: Live) => stopLine(r, l).hold;
 /** 서버가 받았고 그 뒤 state 도 왔는데 로봇이 아직 잠금을 알리지 않음 = 시안 u1_7 「명령이 닿지 않았습니다」 */
 export const stopWaiting = (r: Robot, l: Live) => !!stopLine(r, l).wait;
 /** 정지 잠금 확인됨(폰 섬 = PC 와 같은 LATCH_LINE 한 줄 · W133 mai 03:56) */
+/** 서버 PHONE_DIRECT_REQUIRED 글(실기 서버 경유 조종이 꺼짐). 이 화면이 곧 폰이라 폰 4 판은 「현장 폰에서」 대신 지금 할 일(mai 12/03 판정 2 · 3) */
+/** 폰 4 판 장애물 섬 문장(거리 · 방향 자료 없음 · 계약 밖 값을 지어내지 않음) */
+export const OBSTACLE_LINE = '앞에 장애물이 있어 경로가 막혔습니다. 조종해서 돌아가 주세요.';
+export const SERVER_PHONE_DIRECT = '실기 조종·STOP은 현장 폰에서 직접 하세요.';
+export const PHONE_DIRECT_V4 = '이 로봇은 서버를 거친 조종이 꺼져 있습니다. 리모컨으로 조종하세요.';
 export const stopLatched = (r: Robot, l: Live) => !!stopLine(r, l).latched;
 
 /** 끝내기(머리줄·조종 판 같은 길): 입력 0 → 조종권 반납(확인은 rt releasing, 확인되면 App 이 로봇 연결로). 조종권이 없으면 바로 로봇 연결 */
@@ -750,7 +755,12 @@ function Screen(c: Ctx) {
     {PHONE_V4.on && modeOpen && !(gaitCur == null && (scanOn || down)) && <ModeList cur={gaitCur} avail={gait.avail} light={light} close={() => setModeOpen(false)} pick={(g) => gaitRef.current(g)} />}
     {/* 「다시 시작」(시안 u1_3 자리 · 정지 위 92 × 48) = 잠금 해제. PC 로봇 탭처럼 확인 창(u4_10 글)을 거친다. 엎드림(u1_5)이면 정지 자리의 큰 초록 단추가 대신 */}
     {/* 4 판 정지 잠금 섬(시안 d4 .isle.full.warn.cs): 자물쇠 · 잠금 문장(PC 섬 · 관제 타일과 같은 latchLine) · 섬 안 「조종 시작」(= 옛 오른쪽 「다시 시작」 과 같은 확인 창) */}
-    {PHONE_V4.on && stopLatched(r, l) && <div className="p4-isle warn" role="status" data-stop-band data-u1-latch={r.name}>
+    {/* 폰 4 판 d5 장애물 섬(시안 d5 · mai 12/03 판정 2 · 5): 계약에 장애물 거리 · 방향이 없어 거리 없는 완전한 문장. 자료 = 임무 길 막힘(NAV_GOAL_REJECTED) · 목표점 막힘(BLOCKED · STALL) */}
+    {PHONE_V4.on && !stopLatched(r, l) && l.state?.latched !== true && (blockedRun && routeShut !== blockedRun.run_id || (goalNow?.reason === 'BLOCKED' || goalNow?.reason === 'STALL') && !!goalRow) && <div className="p4-isle caution" role="status" data-u1-route data-p4-obstacle>
+      <span className="iic"><Ic s={15}><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4M12 17h.01" /></Ic></span>
+      <span className="tx">{OBSTACLE_LINE}</span>
+      {blockedRun && routeShut !== blockedRun.run_id && <button type="button" className="ib" onClick={() => setRouteShut(blockedRun.run_id)}>닫기</button>}</div>}
+    {PHONE_V4.on && (stopLatched(r, l) || (mine && l.state?.latched === true && !lying)) && <div className="p4-isle warn" role="status" data-stop-band data-u1-latch={r.name}>
       <span className="iic"><Ic s={15}><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></Ic></span>
       <span className="tx">{latchLine({ why: refusedText(l.state?.unlock_refused) })}</span>
       {mine && !lying && <button type="button" className="ib u1-unlock" onClick={restart.open}>조종 시작</button>}</div>}
@@ -783,7 +793,7 @@ function Screen(c: Ctx) {
           {damped && mine && !restart.live && <p className="ban amb" role="status" data-damped><Ic s={17}><path d="M4 17h16" /><path d="M7 17c0-3 2-5 5-5s5 2 5 5" /><path d="M12 4v5M9.5 6.5L12 9l2.5-2.5" /></Ic>{DAMPED_TEXT}</p>}
           {modeNo && <p className="ban amb" role="status" data-u1-mode-no><Ic s={17}><circle cx="12" cy="12" r="9" /><path d="M5.6 5.6l12.8 12.8" /></Ic>{modeNo}</p>}{/* 조종권 없이 고른 모드 · 조종권 못 받음(mai 17:22 결정 3) */}
           {remote && <p className="ban amb" role="status" data-u1-remote><Ic s={17}>{PAD}</Ic>{REMOTE_BACK}</p>}
-          {blockedRun && routeShut !== blockedRun.run_id && <div className="g dk al" role="status" data-u1-route><span className="ico" style={{ background: 'rgba(217,162,31,.16)', color: '#d9a21f' }}><Ic s={17}><circle cx="6" cy="19" r="3" /><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15" /><circle cx="18" cy="5" r="3" /></Ic></span>
+          {blockedRun && routeShut !== blockedRun.run_id && !PHONE_V4.on && <div className="g dk al" role="status" data-u1-route><span className="ico" style={{ background: 'rgba(217,162,31,.16)', color: '#d9a21f' }}><Ic s={17}><circle cx="6" cy="19" r="3" /><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15" /><circle cx="18" cy="5" r="3" /></Ic></span>
             <div style={{ flex: 1, minWidth: 0 }}><b>{ROUTE_TITLE}</b><p>{routeWhere(blockedRun, mis, routeAt)}</p></div>
             <button type="button" className="bt sbtn" onClick={() => setRouteShut(blockedRun.run_id)}>닫기</button></div>}{/* 시안 u3_1 · 「다시 시도 · 건너뛰기」 는 끝난 실행을 잇는 서버 길이 없어 뺌(W177) */}
           {hotBand && hot && <div className="g dk al" role="status" data-temp-band={hotBand}><span className="ico" style={heatRed(hotBand) ? { background: 'rgba(224,74,47,.12)', color: '#b8361f' } : { background: 'rgba(217,162,31,.14)', color: '#a86a00' }}><Ic s={17}>{THERMO}</Ic></span>
@@ -802,12 +812,12 @@ function Screen(c: Ctx) {
           {l.outgoing && <button type="button" className="banbt" disabled={l.outgoing.canceling} onClick={() => rt.cancel(r.id)}>요청 취소</button>}</p>}
         {stalled && ban('red', STALLED, { 'data-stalled': true })}
         {!remote && <DriveInputNote devices={rt.now() - l.stateAt < 3000 ? l.state?.devices : null} cls="ban amb" />}
-        {l.notice && l.notice !== GRANT_TEXT && ban('u1-info', l.notice)}   {/* 「조종권을 받았습니다 · 잠금 해제 후 조종하세요」 는 시안에 없음: 「다시 시작」 단추가 같은 일(W88) */}
+        {l.notice && l.notice !== GRANT_TEXT && ban('u1-info', PHONE_V4.on && l.notice === SERVER_PHONE_DIRECT ? PHONE_DIRECT_V4 : l.notice)}   {/* 「조종권을 받았습니다 · 잠금 해제 후 조종하세요」 는 시안에 없음: 「다시 시작」 단추가 같은 일(W88) */}
         {ready && !(real && ok) && long && ban('u1-info', REAL_WAIT, { 'data-real-wait': true })}   {/* 실기 손잡이 안내(REAL_STICK) 두 줄은 시안에 없어 뺌(W88) */}
         {batNow && batNow.text !== chipNow.text && ban(batNow.tone === 'bad' ? 'red' : 'amb', `${batNow.text} · 배터리를 확인하세요`, { 'data-u1-bat-warn': batNow.tone })}   {/* W187: 정지 잠금 등 다른 상태가 칩을 차지해도 배터리 주의 · 경고는 한 줄(칩이 이미 같은 글이면 없음) */}
         {actMsg && ban('u1-info', actMsg, { 'data-act-msg': true })}
         {!actMsg && unlockNote && ban(unlockNote.includes(UNLOCK_WAIT_LINE) ? 'u1-info' : 'amb', unlockNote, { 'data-u1-unlock': true })}   {/* W181 풀기 누름 결과 한 줄 */}
-        {goalRow && !actMsg && ban(goalRow.tone === 'caution' ? 'amb' : 'u1-info', goalRow.text, { 'data-u1-goal-line': true })}   {/* 목표점 한 줄(W119) */}
+        {goalRow && !actMsg && !(PHONE_V4.on && (goalNow?.reason === 'BLOCKED' || goalNow?.reason === 'STALL')) && ban(goalRow.tone === 'caution' ? 'amb' : 'u1-info', goalRow.text, { 'data-u1-goal-line': true })}   {/* 목표점 한 줄(W119) */}
         {sheet !== 'policy' && gait.msg && ban('u1-info', gait.msg, { 'data-gait-out': true })}   {/* 걷기 모드 결과 · 거절: 확인 창이 정책 시트를 닫으므로 시트 밖 띠에도(시트가 열리면 그 안 한 줄) */}
         {padWhy && mine && ban('amb', padWhy, { 'data-stick-why': true })}
         {back && mine && real && ok && !combo && !padWhy && !allow(cmdOf(['down'])) && ban('amb', CAP_BLOCK, { 'data-back-block': true })}

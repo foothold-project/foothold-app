@@ -305,6 +305,7 @@
 /* 정지 잠금 섬(시안 .isle.full.warn.cs 값 그대로) */
 .p4-isle{--c:#ff4d4f;position:absolute;left:334px;right:168px;top:12px;z-index:30;display:flex;align-items:center;gap:12px;padding:10px;border-radius:26px;background:rgba(10,12,16,.98);border:1px solid color-mix(in srgb,var(--c) 55%,transparent);box-shadow:0 14px 34px rgba(0,0,0,.45);color:#fff;font-size:13.5px;font-weight:800}
 .p4-isle.ok{--c:#1fc28f}
+.p4-isle.caution{--c:#e0a526}
 .p4-isle .iic{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:var(--c);background:color-mix(in srgb,var(--c) 16%,transparent);flex:none}
 .p4-isle .iic svg{fill:none;stroke:currentColor;stroke-width:1.9}
 .p4-isle .tx{flex:1;min-width:0;word-break:keep-all;line-height:1.35}
@@ -321,3 +322,9 @@
 .p4-set section[aria-label="내 정보"] .fh-field>span{font-size:12px;font-weight:700;color:var(--mu)}
 .p4-set .lbl{font-size:12px;color:var(--mu)}
 .u1d.p4d .u1-chip{max-width:none}.u1d.p4d .u1-chip .chipnum{flex:none;overflow:visible}
+/* 폰 4 판 sc1 층 칩(시안 sc1 · mai 12/03 판정 2 · 4) */
+.p4-floors{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;max-height:88px;overflow-y:auto}
+.p4-floors button{flex:1 1 auto;height:40px;padding:0 14px;border-radius:11px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.04);color:inherit;font:inherit;font-size:13px;font-weight:700;white-space:nowrap;cursor:pointer}
+.p4-floors button.on{border-color:#1fc28f;background:rgba(31,194,143,.14);color:#7ee0bd}
+.proto.light .p4-floors button{border-color:rgba(0,0,0,.12);background:rgba(0,0,0,.03)}
+.proto.light .p4-floors button.on{border-color:#13a374;background:rgba(19,163,116,.12);color:#0b7a55}

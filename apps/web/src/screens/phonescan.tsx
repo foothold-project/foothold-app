@@ -205,10 +205,12 @@ export function PhoneScan({ user, robot, places, cancel, close, choose, over }: 
       {close && <button type="button" className="ib" onClick={close} data-scan-close>닫기</button>}</div>}
     {prog !== undefined && !p && !picking && !savedIsle && <div className="g dk dlg" aria-label="스캔 시작">{/* 유리 = 고르기 칸과 같은 .g.dk(W155) */}
       <div className="h">지도 스캔 · {robot.name}</div>
-      {!over && <div className="s">{SCAN_HINT}</div>}
-      <label className="u142-field"><span>층</span>
+      {(!over || PHONE_V4.on) && <div className="s">{SCAN_HINT}</div>}
+      {PHONE_V4.on && over ? <div className="p4-floors" role="radiogroup" aria-label="층">{/* 폰 4 판 sc1: 층 칩(시안) · 새 층 만들기는 PC 지도 탭(폰 범위 밖) */}
+        {places.map((x) => <button key={x.floor.id} type="button" role="radio" aria-checked={floor === x.floor.id} className={floor === x.floor.id ? 'on' : undefined} disabled={busy} onClick={() => setFloor(x.floor.id)} data-scan-floor-chip={x.floor.id}>{placeName(x, lang)}</button>)}</div>
+      : <label className="u142-field"><span>층</span>
         <select data-scan-floor value={floor} disabled={busy} onChange={(e) => setFloor(e.target.value)}>
-          {places.map((x) => <option key={x.floor.id} value={x.floor.id}>{placeName(x, lang)}</option>)}</select></label>
+          {places.map((x) => <option key={x.floor.id} value={x.floor.id}>{placeName(x, lang)}</option>)}</select></label>}
       {scanOff(robot) && <p className="u142-line" role="alert">로봇이 연결되어 있지 않습니다.</p>}
       <div className="bts">{over && close && <button type="button" className="dsec" onClick={close} data-scan-close>닫기</button>}
         <button type="button" className="dpri" disabled={busy || scanOff(robot) || !floor} aria-disabled={down || undefined} onClick={() => act('start')}>스캔 시작</button></div>

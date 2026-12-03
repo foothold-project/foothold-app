@@ -75,3 +75,15 @@ describe('폰 4 판 영어 글(mai 12/03 반려 「영어판 문구는 이번에
     expect(en('로봇 등록')).toBe('Register robot');
   });
 });
+
+describe('폰 4 판 판정 2(mai 12/03): 장애물 섬 · 폰 직결 안내 글', () => {
+  it('거리 없는 완전한 문장 · 「현장 폰에서」 대신 지금 할 일 · 영어', async () => {
+    const { OBSTACLE_LINE, PHONE_DIRECT_V4, SERVER_PHONE_DIRECT } = await import('../drive');
+    const { en } = await import('../lang');
+    expect(OBSTACLE_LINE).not.toMatch(/\d/);
+    expect(PHONE_DIRECT_V4).not.toContain('현장 폰');
+    expect(SERVER_PHONE_DIRECT).toBe('실기 조종·STOP은 현장 폰에서 직접 하세요.');
+    expect(en(OBSTACLE_LINE)).toBe('An obstacle ahead is blocking the route. Drive around it.');
+    expect(en(PHONE_DIRECT_V4)).toBe('Driving through the server is off for this robot. Use the remote.');
+  });
+});

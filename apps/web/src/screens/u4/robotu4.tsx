@@ -441,7 +441,7 @@ export function PhoneCam({ c, r, none }: { c: Ctx; r: Robot; none: ReactNode }) 
 /** 폰 4 판 작은 칸 · 큰 칸 「3D」(시안 d1 · mai 09:05 「지도 없는 로봇이라도 3D」): PC 로봇 탭 큰 보기 뒤 2.0 m 3D(RearCam) 그대로.
  *  현장 판이 없으면 RearCam 이 점 바닥 위 로봇을 그린다(빈 칸 없음). 걷기 = 받은 속도가 관제 문턱 이상 */
 export function Phone3D({ c, r }: { c: Ctx; r: Robot }) {
-  const b = useBoard(c, r), [, demoSite] = usePlace(c, b), sim = useSimLook()(r), s = rt.get(r.id).state, sp = s?.speed;
+  const b = useBoard(c, r), [, demoSite] = usePlace(c, b), demo = useDemo(c.cancel), sim = robotKind(r, demo.has(r.id)) === 'sim', s = rt.get(r.id).state, sp = s?.speed;   // 데모 = PC 로봇 탭과 같은 Demo 판정(폰에는 Demo 틀이 없어 직접 받음 · 데모 = 회색 · 시뮬 = 파란 결 · mai 12/03 판정 2 · 2)
   return <RearCam r={r} b={b} site={demoSite} cyber={sim} down={s?.posture?.state === 'LYING'} walk={sp != null && sp >= WALK_MIN_SPEED} />;
 }
 export function SiteMini(p: MiniP) {
