@@ -410,6 +410,8 @@ class PolicyBatch(dict):
     agents = None
 
 
+SCREEN_STATE_SHARE_S = .09  # 화면 state 공유 주기: 화면 보내기 주기 0.1 초보다 조금 짧게 (같은 차례의 화면들만 나눔)
+
 class Realtime:
     def __init__(self, settings, factory, authorize, api_error, clock=time.monotonic):
         self.settings = settings
@@ -2545,6 +2547,19 @@ class Realtime:
                 finally:
                     self.streams()
 
+    def shared_screen_state(self, rid):
+        """FIX-LIST 25: 0.1 초 주기 화면 state 는 로봇마다 한 번만 만들어 모든 화면이 나눠 쓴다. 화면 소켓 28 개 ×
+        로봇 16 대가 각자 만들던 것이 루프를 늦춰 (격리 운영 사본: 404 길 p50 5 → 71 ms, 조종권 읽기 max 330 ms)
+        8830 에서 화면 수만큼 503 이 늘었다. 화면과 무관한 값이라 주기 (SCREEN_STATE_SHARE_S) 안에서는 같다."""
+        cache = self.__dict__.setdefault('screen_state_cache', {})
+        stamp = self.clock()
+        hit = cache.get(rid)
+        if hit is not None and 0 <= stamp - hit[0] < SCREEN_STATE_SHARE_S:
+            return hit[1]
+        state = self.screen_state(rid)
+        cache[rid] = (stamp, state)
+        return state
+
     def screen_state(self, rid):
         online, state = live_state(self, rid)
         peer = self.agents.get(rid)
@@ -3133,7 +3148,7 @@ class Realtime:
                 peer.state_sent = self.clock()
                 for rid, streams in peer.subscriptions.items():
                     if 'state' in streams:
-                        self.put(peer, self.screen_state(rid))
+                        self.put(peer, self.shared_screen_state(rid))
         except (WebSocketDisconnect, RuntimeError):
             return
         except Exception:
