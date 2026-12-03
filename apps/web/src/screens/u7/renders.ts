@@ -22,14 +22,15 @@ export const resetRenders = () => { list = null; };
 
 /** 목록의 파일 이름 → 주소(절대 주소는 그대로) */
 export const renderUrl = (f: string) => (/^(https?:)?\//.test(f) ? f : DIR + f);
-/** 판의 렌더 그림 주소 · undefined = 렌더 없음(지금 자산) · null = 목록 확인 중(한 번 받은 뒤로는 바로 답함) */
-export function useRender(vid: string | undefined, kind: keyof Render): string | null | undefined {
+/** 판의 렌더 그림 주소 · undefined = 렌더 없음(지금 자산) · null = 목록 확인 중(한 번 받은 뒤로는 바로 답함).
+ *  from = 그 판이 그림을 그대로 가져온 판(copied_from_id · 되돌리기 = 되돌린 대상 판). 새 판 id 는 목록에 없으니 그 판 렌더를 이어 씀 */
+export function useRender(vid: string | undefined, kind: keyof Render, from?: string | null): string | null | undefined {
   const [got, setGot] = useState<{ vid?: string; url?: string } | null>(null);
   useEffect(() => {
     let live = true;
-    void renderList().then((m) => { const f = vid ? m[vid]?.[kind] : undefined;
+    void renderList().then((m) => { const f = vid ? m[vid]?.[kind] ?? (from ? m[from]?.[kind] : undefined) : undefined;
       if (live) setGot({ vid, url: typeof f === 'string' && f ? renderUrl(f) : undefined }); });
     return () => { live = false; };
-  }, [vid, kind]);
+  }, [vid, kind, from]);
   return got && got.vid === vid ? got.url : null;
 }

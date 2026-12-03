@@ -99,7 +99,7 @@ const press = (go: () => void) => ({ onClick: go, onKeyDown: (e: { key: string; 
 // 층 줄 썸네일 = 오른쪽 큰 칸과 같은 각도의 질감 컬러 퍼스펙(팀장 M1 「썸네일도 컬러 3D 탑뷰」 · 12/03 20:15). 정수직 탑(top.mini)은 작게 보면 붉은 선 평면도처럼 보여 뺌.
 // 퍼스펙이 없는 판은 탑 → 판 썸네일 차례
 export function RenderThumb({ id, v }: { id: string; v?: MapVersion }) {
-  const persp = useRender(id, 'persp'), top = useRender(id, 'top');
+  const persp = useRender(id, 'persp', v?.copied_from_id), top = useRender(id, 'top', v?.copied_from_id);   // 되돌린 판 = 되돌린 대상 판 렌더
   return persp === null || top === null ? null : persp ? <img className="u7-render" src={persp} alt="" data-render="persp" />
     : top ? <img className="u7-render" src={top} alt="" data-render="top" /> : <Thumb id={id} v={v} />;
 }
@@ -386,7 +386,7 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
   // 머리 「지도 N 개」(시안 u7_1 「지도 8 개」 = 왼쪽 줄 오른쪽 수의 합) = 지도 탭에 보이는 현장들의 판(승인 판)이 있는 층 수
   const maps = rail.reduce((a, g) => a + g.rows.reduce((b, x) => b + x.n, 0), 0);
   const [no3, setNo3] = useState(''), [why, setWhy] = useState('');
-  const persp = useRender(v?.id, 'persp');   // 컬러 렌더 그림(renders.ts) · 없으면 지금 3D 자산
+  const persp = useRender(v?.id, 'persp', v?.copied_from_id);   // 컬러 렌더 그림(renders.ts) · 없으면 지금 3D 자산
   const none = !!t.tree && !blds.length;
   // D13: 머리 「새 지도 만들기」 없음 · 지도 없는 층을 고르면 오른쪽 「지도 스캔」(그 층의 u7_6) · 층이 없으면 현장 목록 위 「추가」 로 먼저 등록
   // 「추가」 는 영어 사전에서 기록 비교 뜻(Added)이라 이 단추만 Add
