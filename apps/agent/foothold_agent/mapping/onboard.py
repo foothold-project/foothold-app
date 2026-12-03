@@ -192,7 +192,7 @@ class OnboardRuntime(MappingRuntime):
         """스캔 중: start 를 받은 세션이 아직 save · cancel 전이다 (잠시 멈춤 포함). 이 동안 걸음 바꾸기는 무시한다."""
         return (self.core.session_id is not None and not self.remote_terminal and self.save_requested is None
                 and self.frozen is None and self.core.status not in ('SAVED', 'CANCELLED')
-                and self.core.error_code != 'SCAN_LATCHED')
+                and self.core.error_code not in ('SCAN_LATCHED', 'SCAN_GAIT_FAILED'))
 
     def local_recording_allowed(self):
         return (not self.stopping.is_set() and self.local_enabled()

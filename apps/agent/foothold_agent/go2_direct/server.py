@@ -26,6 +26,10 @@ def axes(value, *, local=False):
 SCAN_START = object()
 # Classic 이 정지 잠금으로 거절되면 스캔을 시작하지 않는다 (mai 12/01 03:19). 지도 길이 이 까닭으로 세션을 닫게 보고한다.
 SCAN_LATCHED = ('SCAN_LATCHED', '정지 잠금 · 조종 시작으로 풀기')
+# 잠금이 아닌 거절 · 실패도 스캔을 시작하지 않는다 (mai 12/01 03:26). reason 은 까닭이 아니라 할 일.
+SCAN_GAIT_FAILED = 'SCAN_GAIT_FAILED'
+SCAN_TODO = {'GAIT_NOT_STANDING': '일어선 뒤 다시 누르기', 'GAIT_LEASE_LOST': '리모컨에서 손 떼고 다시 누르기',
+             'GAIT_MOVING': '멈춘 뒤 다시 누르기'}   # 시간 초과 · SDK 오류 · 그 밖은 '다시 누르기'
 
 
 def project_velocity(vx, vy, wz):
@@ -86,7 +90,7 @@ class DriveSession(Session):
         if self.scan_start is not None and self.posture_sink is not None:
             self.posture_sink.gait_result   # 걷기 결과를 지금 값으로 (순정 일감 · 실행기 넘김 끝)
             if self.posture_sink.gait.pending is None:
-                self._forward_scan_start()
+                self._forward_scan_start(finished=True)
         effects = super()._finish(actions, state=state)
         if self.goal is not None and self.goal.outgoing and self.connected:
             effects, self.goal.outgoing = Effects(effects.motion, effects.messages + tuple(self.goal.outgoing)), []
@@ -97,22 +101,28 @@ class DriveSession(Session):
         onboard = getattr(getattr(self, 'mapping', None), 'onboard', None)
         return self.scan_start is not None or bool(onboard is not None and onboard.scanning())
 
-    def _forward_scan_start(self):
+    def _forward_scan_start(self, finished=False):
+        """finished: 걷기 요청이 끝났다 (이 요청의 결과가 없으면 덮인 것이라 실패로 본다). 아니면 다른 slam 프레임이
+        오기 전에 넘기는 것이라 끝난 실패 결과만 본다."""
         held, self.scan_start = self.scan_start, None
         if held is None:
             return
         frame, request_id = held
         result = self.posture_sink.gait.result
-        if result is not None and result['request_id'] == request_id and result['code'] == 'GAIT_LATCHED':
+        ours = result is not None and result['request_id'] == request_id
+        if ours and result['code'] == 'GAIT_LATCHED':
             self.mapping.command(frame, refuse=SCAN_LATCHED)   # 녹화 · Point-LIO 없이 세션만 닫는다
+        elif (ours and result['status'] in ('REJECTED', 'FAILED')) or (finished and not ours):
+            code = result['code'] if ours else None
+            self.mapping.command(frame, refuse=(SCAN_GAIT_FAILED, SCAN_TODO.get(code, '다시 누르기')))
         else:
             self.mapping.command(frame)
 
     def _scan_frame(self, frame):
         """slam 프레임. start 에 gait='classic' 이 있으면 (새 서버) Classic 바꾸기를 먼저 내고 끝난 뒤 지도 길에 넘긴다.
         바꾸기는 조종권 대신 SCAN_START 로 묻고, 정지 잠김 · 움직임 · 서 있음 관문은 화면 바꾸기와 같다.
-        정지 잠금 거절 (GAIT_LATCHED) 이면 스캔을 시작하지 않는다 (SCAN_LATCHED). 다른 거절 · 실패는 Classic 없이 시작한다
-        (결과는 gait_result). 이미 Classic 이면 바꾸기 없이 바로 넘긴다. 다른 slam 프레임은 기다리는 start 를 먼저 넘긴다."""
+        정지 잠금 거절 (GAIT_LATCHED) 이면 SCAN_LATCHED, 그 밖의 거절 · 실패면 SCAN_GAIT_FAILED (할 일 한 줄) 로
+        스캔을 시작하지 않는다 (녹화 · Point-LIO 없음, 서버가 세션을 닫음). 이미 Classic 이면 바꾸기 없이 바로 넘긴다. 다른 slam 프레임은 기다리는 start 를 먼저 넘긴다."""
         self._forward_scan_start()
         if (frame.get('op') == 'start' and frame.get('gait') == 'classic' and self.posture_sink is not None
                 and self.posture_sink.gait.state()['gait'] != 'classic'):   # 이미 Classic 이면 몸 명령 없이 바로 녹화
@@ -123,7 +133,7 @@ class DriveSession(Session):
                 self.core.stop('gait requested')
                 self.posture_sink.actions.core_hold(self.core.stop_gen)
             if self.posture_sink.gait.pending is None:
-                self._forward_scan_start()
+                self._forward_scan_start(finished=True)
             return self._finish(state=True)
         self.mapping.command(frame)
         return Effects((), self.tick().messages)
