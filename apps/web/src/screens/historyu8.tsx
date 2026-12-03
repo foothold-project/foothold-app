@@ -123,6 +123,20 @@ export function modeMove(e: Ev) {
   const from = e.data?.from, to = e.data?.to;
   return typeof from === 'string' && from && typeof to === 'string' && to && from !== to ? { from: modeName(from), to: modeName(to) } : null;
 }
+/** 사건 그때 값(단위 5 3 차): 서버가 클립을 쓸 때 상태 기록에서 채운 data.scene(걸음 모드 · 지도 좌표 · 층 · 사건 전 속도 · 알린 사람 수).
+ *  넘어짐은 data.fall 의 같은 값. 서버가 값을 안 준 칸은 null */
+export function sceneOf(e: Ev) {
+  const obj = (x: unknown) => (x && typeof x === 'object' ? x as Record<string, unknown> : {});
+  const s = obj(e.data?.scene), f = obj(e.data?.fall);
+  const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
+  const str = (x: unknown) => (typeof x === 'string' && x ? x : null);
+  const xy = (x: unknown) => (Array.isArray(x) && x.length === 2 && x.every((v) => num(v) !== null) ? x as [number, number] : null);
+  return {
+    gait: str(s.gait), pos: xy(s.position_m) ?? xy(f.position_m), floor: str(s.floor_name) ?? str(f.floor_name),
+    speed: num(s.prior_speed_mps) ?? num(f.prior_speed_mps),
+    notified: num(s.notified_users) ?? (Array.isArray(f.notification_recipients) ? f.notification_recipients.length : null),
+  };
+}
 const DISABLED = { 'aria-disabled': true, tabIndex: -1 } as const;
 
 /** 내려받기(F-LG-05): 서버 CSV 그대로 파일로. 10,000 행 넘으면 서버가 거절(EXPORT_LIMIT) · 동시 내보내기 429 RATE_LIMITED. 만든 URL 은 정리 */
@@ -375,7 +389,7 @@ function Row({ e, n, open }: { e: Ev; n: Names; open: () => void }) {
 
 /** 사건 자세히(u8_2 · u8_5 = 클립 있는 사건, u8_4 = 기록만). 왼쪽 = 지금 목록, 위 = 등급 · 로봇 · 시각 · 모드 · 묶음 · 로봇 보기 · 이 사건 내보내기 */
 function EventView({ e, list, n, c, f, quick, back: leave, pick, fromBell }: { e: Ev; list: Ev[]; n: Names; c: HistoryCtx; f: Filter; quick: number; back: () => void; pick: (e: Ev) => void; fromBell: boolean }) {
-  const l = lvOf(e), g = groupOf(e.category), r = n.robot(e), sim = n.sim(e), robot = c.robots.find((x) => x.id === e.robot_id), move = modeMove(e);
+  const l = lvOf(e), g = groupOf(e.category), r = n.robot(e), sim = n.sim(e), robot = c.robots.find((x) => x.id === e.robot_id), move = modeMove(e), gait = sceneOf(e).gait;
   const items = list.some((x) => x.id === e.id) ? list : [e, ...list];
   const [run, setRun] = useState(false), [got, setGot] = useState<Got | null>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   const scope = `${quick >= 0 ? QUICK[quick][0] : f.from || f.to ? '고른 기간' : '모든 기간'} · ${f.category ? groupOf(f.category)?.name ?? '고른 묶음' : '모든 묶음'}`;
@@ -406,6 +420,7 @@ function EventView({ e, list, n, c, f, quick, back: leave, pick, fromBell }: { e
       {r && <span className="g dk st" style={sim ? { borderStyle: 'dashed' } : undefined}><Ic d={IC.robot} s={17} />{r}{simName(sim) && <small>{simName(sim)}</small>}</span>}
       <span className="g dk st"><Ic d={IC.cal} s={17} />{clock(stamp(e))}<small>{d.md}</small></span>
       {move ? <span className="g dk st" data-mode><Ic d={IC.mount} s={17} />{move.to.name.replace(/ Mode$/, '')}<small>바뀐 모드</small></span>
+        : gait ? <span className="g dk st" data-mode={gait}><Ic d={IC.mount} s={17} />{modeName(gait).name.replace(/ Mode$/, '')}<small>그때 모드</small></span>
         : <span className="g dk st" data-missing="mode" title="서버에 당시 모드 값이 없습니다"><Ic d={IC.mount} s={17} />모드<small>{NONE_TEXT}</small></span>}
       <span className="g dk st"><Ic d={g?.ic ?? IC.info} s={17} />{g?.name ?? '기타'}<small>묶음</small></span>
       {e.run_id && <button type="button" className="btns" style={{ marginLeft: 'auto' }} aria-expanded={run} onClick={() => setRun(!run)} ref={runBtn} data-run><Ic d={IC.task} s={17} />실행 기록 보기</button>}
@@ -433,7 +448,7 @@ type Load<T> = { ok: T } | { why: string } | null;
  *  시간축 하나(시안 u8_2 아래 재생 막대 하나): 영상이 있으면 영상 시각이 시계, 3D 재현은 그 시각의 관절 프레임을 그린다. 영상이 없고 관절 기록만 있으면 같은 막대가 관절 기록을 재생한다 */
 function ClipView({ e, n, c }: { e: Ev; n: Names; c: HistoryCtx }) {
   const english = useLang() === 'en';
-  const history = !!e.data?.sim_history, sim = history || !!n.sim(e), l = lvOf(e), robot = e.robot_id;
+  const history = !!e.data?.sim_history, sim = history || !!n.sim(e), l = lvOf(e), robot = e.robot_id, scene = sceneOf(e), poster = posterOf(e);
   const [clip, setClip] = useState<Load<EventClip | undefined>>(null), [joint, setJoint] = useState<Load<JointLogReplay>>(null);
   useEffect(() => {
     if (!robot) { setClip({ why: '로봇이 없는 사건이라 클립을 찾을 수 없습니다.' }); setJoint({ why: '로봇이 없는 사건입니다.' }); return; }
@@ -530,16 +545,23 @@ function ClipView({ e, n, c }: { e: Ev; n: Names; c: HistoryCtx }) {
       <button type="button" className={`rp${loop ? ' on' : ''}`} id="rp" aria-pressed={loop} disabled={off} onClick={() => setLoop(!loop)}><Ic d={IC.repeat} s={18} />반복</button>
     </div>
     <div className="pane inf">
-      <div className="mm"><div className="im" /><div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}><span><Ic d={IC.pin} s={15} /> 일어난 곳</span><b className="u8-none" style={{ fontSize: '17px' }}>{NONE_TEXT}</b><span>위치 기록 없음</span></div></div>
+      <div className="mm"><div className="im" data-scene-shot={poster ? 'poster' : ready && !mediaError ? 'frame' : 'none'} style={poster ? { backgroundImage: `url(${poster})`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined}>
+        {!poster && ready && !mediaError && <video src={`${ready.url}#t=0.1`} preload="metadata" muted playsInline aria-hidden tabIndex={-1} />}</div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0 }}><span><Ic d={IC.pin} s={15} /> 일어난 곳</span>
+          {scene.floor || scene.pos ? <><b style={{ fontSize: '17px' }} data-scene-place>{scene.floor ?? `x ${scene.pos![0].toFixed(1)} · y ${scene.pos![1].toFixed(1)}`}</b>
+            <span>{scene.floor && scene.pos ? `지도 x ${scene.pos[0].toFixed(1)} · y ${scene.pos[1].toFixed(1)} m` : scene.pos ? '지도 좌표 (m)' : '좌표 기록 없음'}</span></>
+            : <><b className="u8-none" style={{ fontSize: '17px' }}>{NONE_TEXT}</b><span>위치 기록 없음</span></>}</div></div>
       <div style={{ flex: '1.1' }}><span>몸 기울기 최대</span>{peak !== null ? <><b data-peak-tilt><Ic d={IC.angle} s={20} />{Math.round(peak)}°</b><span>{english ? 'From the joint record' : '관절 기록에서 셈'}</span></>
         : <><b className="u8-none"><Ic d={IC.angle} s={20} />{NONE_TEXT}</b><span>{english ? 'No peak tilt recorded' : '최대 기울기 기록 없음'}</span></>}</div>
-      <div style={{ flex: '1' }}><span>사건 전 속도</span><b className="u8-none"><Ic d={IC.gauge} s={20} />{NONE_TEXT}</b><span>속도 기록 없음</span></div>
+      <div style={{ flex: '1' }}><span>사건 전 속도</span>{scene.speed !== null ? <><b data-scene-speed><Ic d={IC.gauge} s={20} />{scene.speed.toFixed(1)} m/s</b><span>사건 전 3 초 평균</span></>
+        : <><b className="u8-none"><Ic d={IC.gauge} s={20} />{NONE_TEXT}</b><span>속도 기록 없음</span></>}</div>
       <div style={{ flex: '1.3' }}><span>클립 범위</span>{ready ? <b><Ic d={IC.film} s={20} />{(E - S).toFixed(1)} {unit}</b> : <b className="u8-none"><Ic d={IC.film} s={20} />{NONE_TEXT}</b>}
         <span>{history || kept ? (ready ? `${sign(S)} ~ ${sign(E)}` : english ? 'Recorded frame range' : '측정 프레임 범위')
           : english ? (end === null && got ? '10 s before until recovery' : '10 s before to 5 s after')
             : `10 초 전부터 ${end === null && got ? '일어설 때까지' : '5 초 뒤까지'}`}</span></div>
       <div style={{ flex: '1.2' }}><span>만든 곳</span><b><Ic d={IC.server} s={20} />서버</b><span>{sim ? '시뮬 기록으로 만듦' : got?.source === 'joint_replay' ? '카메라 없음 · 관절 기록으로 그림' : '로봇은 기록만 보냄'}</span></div>
-      <div style={{ flex: '1.2' }}><span>알림</span><b className="u8-none"><Ic d={IC.bell} s={20} />{NONE_TEXT}</b><span>사건별 알림 기록 없음</span></div>
+      <div style={{ flex: '1.2' }}><span>알림</span>{scene.notified ? <><b data-scene-alert><Ic d={IC.bell} s={20} />{scene.notified} 명에게</b><span>이 사건에 묶인 알림</span></>
+        : <b className="u8-none" data-scene-alert="none"><Ic d={IC.bell} s={20} />알림 없음</b>}</div>
     </div>
   </>;
 }
@@ -572,7 +594,7 @@ function InfoView({ e, n, c, pick }: { e: Ev; n: Names; c: HistoryCtx; pick: (e:
     background: now ? 'rgba(0,195,137,.12)' : 'rgba(255,255,255,.04)', boxShadow: `inset 0 0 0 1px ${now ? 'rgba(0,195,137,.45)' : 'rgba(255,255,255,.12)'}`, color: now ? '#fff' : '#cfd5de' }}>
     <Ic d={IC.mount} s={30} style={{ color: now ? '#00c389' : '#9aa19d' }} /><span style={{ fontSize: '22px', fontWeight: '800' }} translate="no">{m.name}</span>{m.note && <span className="mu2" style={{ fontSize: '13px', fontWeight: '600' }}>{m.note}</span>}</div>;
   return <>
-    <div className="pane" style={{ left: '388px', top: '160px', width: '1000px', bottom: '24px', padding: '28px 30px' }} data-info-pane>
+    <div className="pane" style={{ left: '388px', top: '200px', width: '1000px', bottom: '24px', padding: '28px 30px' }} data-info-pane>
       <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">{move ? '무엇이 바뀌었나' : '무엇이 있었나'}</span>
         <span className="row mu2" style={{ gap: '8px', fontSize: '13.5px', fontWeight: '600' }}><Ic d={IC.info} s={17} />{e.severity === 'INFO' ? '정보 단계 사건은 영상 없이 기록만 남깁니다' : '이 사건은 영상 없이 기록만 남았습니다'}</span></div>
       <div className="row" style={{ gap: '26px', marginTop: '30px', justifyContent: 'center' }}>
@@ -598,7 +620,7 @@ function InfoView({ e, n, c, pick }: { e: Ev; n: Names; c: HistoryCtx; pick: (e:
         <div><div className="mu2" style={{ fontSize: '13px', fontWeight: '600' }}>서버가 받은 시각</div><div style={{ fontSize: '18px', fontWeight: '800', marginTop: '6px' }} data-fact="at">{full(e.at)}</div></div>
       </div>
     </div>
-    <div className="pane" style={{ left: '1412px', top: '160px', right: '24px', bottom: '24px', padding: '28px 24px' }} data-near>
+    <div className="pane" style={{ left: '1412px', top: '200px', right: '24px', bottom: '24px', padding: '28px 24px' }} data-near>
       <div className="ttl">같은 시간대{r ? ` ${r}` : ''}</div>
       <div className="mu2" style={{ fontSize: '13px', fontWeight: '600', marginTop: '6px' }}>그날 사건</div>
       <div className="u8-near" style={{ marginTop: '16px' }}>

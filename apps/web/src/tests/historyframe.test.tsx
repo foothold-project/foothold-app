@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Event as Ev, RobotSummary, User } from '../../../contracts/ts';
 import { Root } from '../session';
 import { setLang, syncLang } from '../lang';
-import { CLIPS_EMPTY, CLIPS_EMPTY_LOADED, pageStarts } from '../screens/historyu8';
+import { CLIPS_EMPTY, CLIPS_EMPTY_LOADED, pageStarts, sceneOf } from '../screens/historyu8';
 import { Clip } from '../screens/records';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 
@@ -361,3 +361,17 @@ describe('표 쪽 넘김(1920x1080 스크롤 0 · 시안 밖 · 새로 그림)',
   });
 });
 
+
+describe('사건 그때 값(단위 5 3 차 · data.scene)', () => {
+  const ev = (data: Record<string, unknown>) => ({ id: '1', at: '2026-12-03T05:00:00Z', category: 'SAFETY', code: 'X', severity: 'WARN', message: '', data }) as never;
+  it('서버 data.scene 의 모드 · 좌표 · 층 · 속도 · 알린 사람 수를 그대로', () => {
+    expect(sceneOf(ev({ scene: { gait: 'start', position_m: [1, 2], floor_name: '1 층', prior_speed_mps: .4, notified_users: 2 } })))
+      .toEqual({ gait: 'start', pos: [1, 2], floor: '1 층', speed: .4, notified: 2 });
+  });
+  it('넘어짐은 data.fall 로 채우고, 값이 없거나 틀리면 null', () => {
+    expect(sceneOf(ev({ fall: { position_m: [3, 4], floor_name: null, prior_speed_mps: .2, notification_recipients: ['a'] } })))
+      .toEqual({ gait: null, pos: [3, 4], floor: null, speed: .2, notified: 1 });
+    expect(sceneOf(ev({ scene: { measured: false, position_m: ['x', 1], notified_users: 0 } })))
+      .toEqual({ gait: null, pos: null, floor: null, speed: null, notified: 0 });
+  });
+});
