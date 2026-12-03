@@ -351,13 +351,14 @@ class Scheduler:
         self.warn(await asyncio.to_thread(upcoming, self.factory, self.org_id, at, hold=hold_soon))
         # 사람 조종권을 쥔 로봇의 충전 칸은 실행을 잡기 전에 끝낸다 (12/03 6 차 반려 1): OFF 를 보냈어도 칸 행이 남으면
         # 이번 틱 claim_due 가 그 로봇의 예정 순찰을 SKIPPED / CHARGING 으로 닫는다.
+        # 사람 명령으로 끈 충전 (charge_end_wanted) 은 칸을 끝낼 때까지 남긴다: 잠금 중 조종권을 돌려줘도 다음 틱에
+        # 충전이 다시 켜지지 않게 (12/03 10 차 반려 1).
         held = {rid for rid, until in (await asyncio.to_thread(charging, self.factory, self.org_id, at)).items()
-                if until is not None and self.user_holds(rid)}
-        if held:
-            await asyncio.to_thread(shift.end_charge, self.factory, self.org_id, held, at)
+                if until is not None and self.charge_off(rid)} | set(self.charge_end_wanted)
+        await self.end_charges(held, at)
         charging_skips = []
         claimed = await asyncio.to_thread(claim_due, self.factory, self.org_id, at, real_enabled=self.real_enabled,
-                                          hold=hold, skipped=charging_skips, user_holds=self.user_holds,
+                                          hold=hold, skipped=charging_skips, user_holds=self.charge_off,
                                           not_yet=self.not_yet_connected(at))
         for slot_id, run_id in charging_skips:  # 대기조가 이 순찰을 맡는다 (shift.tick)
             self.failed_runs[slot_id] = (run_id, 0, 'BATTERY_LOW')
@@ -382,13 +383,27 @@ class Scheduler:
                 charge_slots.setdefault(str(rid), None)
         # 사람 조종권 · 정비 중에는 충전하지 않는다 (12/03 4 차 반려 a · 정비): 충전 중이면 몸이 움직이지 않는다.
         # 사람이 조종권을 쥔 로봇의 지금 충전 칸 (자동 · 예약) 은 지금 끝낸다 (가용성도 CHARGING 이 아니게).
-        held = {rid for rid, until in charge_slots.items() if until is not None and self.user_holds(rid)}
-        if held:
-            await asyncio.to_thread(shift.end_charge, self.factory, self.org_id, held, at)
+        held = {rid for rid, until in charge_slots.items() if until is not None and self.charge_off(rid)}
+        await self.end_charges(held, at)
         fixing = await asyncio.to_thread(in_maintenance, self.factory, self.org_id, at)
-        self.charge(charge_slots, docks, at, blocked=fixing)
+        self.charge(charge_slots, docks, at, blocked=set(fixing) | self.charge_end_wanted)
         if self.low_battery_pairs:
             await sim_low_battery.tick(self, at)
+
+    @property
+    def charge_end_wanted(self):
+        """사람 명령으로 충전을 끈 뒤 아직 칸 (BATTERY_SWAP) 을 끝내지 못한 로봇 id 들."""
+        return self.__dict__.setdefault('_charge_end_wanted', set())
+
+    def charge_off(self, rid):
+        """충전을 끄고 칸을 끝내야 하는 로봇인가: 사람 조종권이거나, 사람 명령으로 끈 뒤 칸이 아직 남았다."""
+        return self.user_holds(rid) or rid in self.charge_end_wanted
+
+    async def end_charges(self, rids, at):
+        if not rids:
+            return
+        left = await asyncio.to_thread(shift.end_charge, self.factory, self.org_id, rids, at)
+        self.charge_end_wanted.difference_update(set(rids) - set(left or ()))
 
     def not_yet_connected(self, at):
         """시작 직후 (첫 틱부터 STARTUP_GRACE) 아직 한 번도 붙지 않은 로봇이면 참인 함수. 그 뒤에는 None."""
@@ -396,7 +411,9 @@ class Scheduler:
         if self.__dict__.get('first_tick_at') is None:
             self.first_tick_at = at
         seen = self.__dict__.setdefault('seen_agents', set())
-        seen.update(rid for rid, peer in list(rt.agents.items()) if not peer.closing)
+        # 붙음 = 첫 state 를 받음 (hello 만으로는 아님, 12/03 10 차 반려 2: 첫 state 전 unready 가 STOP_LATCHED 로 닫았다)
+        seen.update(rid for rid, peer in list(rt.agents.items())
+                    if not peer.closing and getattr(peer, 'state_received_at', float('-inf')) != float('-inf'))
         if at - self.first_tick_at >= STARTUP_GRACE:
             return None
         return lambda rid: rid not in seen
@@ -446,12 +463,13 @@ class Scheduler:
         if self.rt.put(peer, frame):
             self.charge_sent[rid] = (peer, frame)
         # 칸 행도 지금 끝낸다 (가용성이 다음 틱까지 CHARGING 으로 남지 않게, 6 차 반려 1). 틱 첫머리에서도 다시 끝낸다.
+        self.charge_end_wanted.add(rid)  # 끝낼 때까지 남긴다 (틱이 다시 부른다, 10 차 반려 1)
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return
         at = self.clock()
-        task = loop.create_task(asyncio.to_thread(shift.end_charge, self.factory, self.org_id, {rid}, at))
+        task = loop.create_task(self.end_charges({rid}, at))
         self.__dict__.setdefault('charge_end_tasks', set()).add(task)
         task.add_done_callback(self.charge_end_tasks.discard)
 
