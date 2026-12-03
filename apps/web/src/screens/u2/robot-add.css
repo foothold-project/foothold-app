@@ -214,7 +214,8 @@
 .u4 .addf-sim .addf-field>small{margin-top:8px}
 .u4 .addf-sim [data-sim-maps]{min-height:0}
 .u4 .addf-sim [data-sim-name]{margin:12px 0 14px}   /* 이름 칸(12/02 A2 되살림): 지도 칸 · 만들기 단추와 띄움 */
-.u4 .addf-maps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:max-content;gap:10px;overflow-y:auto;scrollbar-color:var(--af-lab) transparent;scrollbar-width:thin}
+.u4 .addf-maps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:max-content;gap:10px;overflow-y:auto;scrollbar-width:none}
+.u4 .addf-maps::-webkit-scrollbar{display:none}   /* 22:30 공통 지시 「스크롤바 금지」: 휠 · 끌기로 넘기되 바는 보이지 않게(관제 16 대와 같음) */
 .u4 .addf-map{display:flex;flex-direction:column;padding:0;border-radius:14px;overflow:hidden;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.04);color:var(--af-ink);font:inherit;font-size:12.5px;font-weight:700;text-align:left;cursor:pointer}
 .u4.light .addf-map{border-color:rgba(0,0,0,.1);background:rgba(255,255,255,.7)}
 .u4 .addf-map svg{display:block;width:100%;height:78px;opacity:.85}

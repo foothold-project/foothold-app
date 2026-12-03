@@ -73,7 +73,10 @@ function Body({ id, floor, user, robots, cancel, places, p: p0, jobs, at, scens,
   const full = look === 'map' && !!body;   // v3k: 지도 보기는 머리줄 아래 전부 3D · 단추 · 칸은 그 위에 뜸(mai 12/03 12:27) · 머리줄(이름 · 단추)은 목록 · 노드와 같은 자리(팀장 12/03 22:30 그림 248)
   const map = (top: boolean, cam?: Cam3, guide?: boolean) => ed && <EditMap e={ed} x={x} route={route} sel={typeof sel === 'number' ? sel : null} setSel={pick} pending={pending ?? null} top={top} at={ins} cam={cam} guide={guide}
     setPending={(m) => { setPending(m); if (!m) setAdding(false); }} robot={r} />;
-  const back = (esc: boolean) => <button type="button" className="btns" style={{ height: '44px', padding: '0 16px', fontSize: '14.5px', whiteSpace: 'nowrap' }} onClick={close} data-back-list>‹ 임무 목록{esc && <small className="lab" style={{ marginLeft: '6px', fontSize: '11px' }}>Esc</small>}</button>;
+  // 목록으로 = 기록 사건 자세히(#n-back)와 같은 단추 · 같은 자리(왼쪽 위 첫 칸 · 22:30 공통 지시 「목록으로는 같은 자리」). Esc 도 같음.
+  //   자리 = 기록 사건 자세히 #n-back 의 화면 좌표(왼쪽 45 · 위 107 px, 1920×1080 Codex 실측): .hdr(왼쪽 24 · 위 84)에서 왼쪽 21 · 위 23 띄움
+  const back = <button type="button" className="btns" aria-label="목록으로" title="임무 목록 (Esc)" style={{ height: '38px', width: '38px', minWidth: '38px', padding: 0, borderRadius: '12px', flex: 'none', alignSelf: 'flex-start', margin: '23px 4px 0 21px' }} onClick={close} data-back-list>
+    <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }} aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg></button>;
   const save = !ro && body && <button type="button" className="btnp" style={{ height: '44px', padding: '0 18px', fontSize: '14.5px', whiteSpace: 'nowrap' }} disabled={e.lock || !!block || (!e.dirty && !!id)}
     aria-describedby={block ? (pointHint ? 'plan-waypoints-required' : 'plan-block') : undefined} title={block ?? undefined} onClick={() => e.save()} data-save>
     <Ic d={IC.check} />{e.busy ? '저장하는 중…' : id && !e.dirty ? '저장됨' : '저장'}</button>;
@@ -86,6 +89,7 @@ function Body({ id, floor, user, robots, cancel, places, p: p0, jobs, at, scens,
     len={route.pr?.r?.est_distance_m ?? null} task={body ? taskSeconds(body.waypoints, jobs) : null} />;
   return <section aria-label="임무 편집" data-plan data-full={full || undefined}>
     {<div className="hdr">
+      {back}
       <input className="ttl" data-name aria-label="임무 이름" placeholder="새 임무" maxLength={128} readOnly={ro} aria-invalid={!!nameBad} value={body?.name ?? ''}
         onChange={(ev) => body && put({ ...body, name: ev.target.value })} style={{ fontSize: '26px', marginRight: '6px', background: 'none', border: '0', color: 'inherit', outline: 'none', width: `${Math.max(4, (body?.name ?? '').length + 1)}em`, maxWidth: '420px', padding: 0 }} />
       <span className="lab" style={{ marginRight: '8px' }}>{e.view ? `${e.view.number}번째 저장 · 보기만` : e.archived ? '휴지통' : !id ? '작성 중' : e.dirty ? '고치는 중' : '저장됨'}</span>
@@ -94,7 +98,7 @@ function Body({ id, floor, user, robots, cancel, places, p: p0, jobs, at, scens,
       <span className="g dk chip"><Ic d={IC.mount} />{gName ?? '걷기 모드 고르기'}<small>{g ? GAIT_NOTE[g] : ''}</small></span>
       <span className="g dk chip"><Ic d={IC.clock} />{p.start} ~ {p.end}<small /></span>
       <div className="row" style={{ marginLeft: 'auto', gap: '10px' }}>
-        {/* 시안 밖 · 새로 그림: 목록으로 돌아가기(시안 u6_3 에는 없음) */}{back(false)}{undoBtn}{save}{segs}</div>
+        {undoBtn}{save}{segs}</div>
     </div>}
     {!body ? <div className="pane" style={{ left: '24px', top: '156px', width: '1500px', bottom: '24px', padding: '22px' }}>
       {e.err ? <p className="lab u6-why" role="alert">{e.err.text} <button type="button" className="btns" onClick={() => { e.setErr(null); e.load(e.err!.adopt); }}>다시 받기</button></p> : <Why>불러오는 중…</Why>}</div>

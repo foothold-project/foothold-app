@@ -117,6 +117,9 @@ describe('관제 조 넘기기', () => {
     const window = board();
     const top = window.getBoundingClientRect().top;
     expect(css).toMatch(/\.u5 \.wall-window\{[^}]*top:156px/);
+    // 조 넘김 줄(.wall-turn)은 칸 아래 가운데 · 칸은 그 줄만큼 위에서 끝남(22:30 공통 지시)
+    expect(css).toMatch(/\.u5 \.wall-window\{[^}]*bottom:84px/);
+    expect(css).toMatch(/\.u5 \.wall-turn\{[^}]*bottom:24px[^}]*justify-content:center/);
     expect(css).toMatch(/\.u5 \.wall-layer \.wall\{[^}]*top:48px/);
     expect(css.match(/\.u5 \.wall-layer \.wall\.small\{([^}]+)\}/)?.[1]).not.toMatch(/top|margin|padding/);
     click(size());
