@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DriveFeed } from '../drivemedia';
-import { BLOCK, BLOCK_UP, CAP_BIG, CAP_PHONE, CAP_SMALL, EDGE_LUT, EDGE_PX, EDGE_SCALE, LUT, Lidar3D, capFor, floorPick, BACK, UP, AHEAD, fillBoxes, fillEdges, fillRange, likeView, rgbOf } from '../lidar3d';
+import { BELOW_FLOOR_M, BLOCK, BLOCK_UP, CAP_BIG, CAP_PHONE, CAP_SMALL, EDGE_LUT, EDGE_PX, EDGE_SCALE, LUT, Lidar3D, capFor, floorPick, BACK, UP, AHEAD, fillBoxes, fillEdges, fillRange, likeView, rgbOf } from '../lidar3d';
 import { BANDS, HEX, LEGEND_BG, TOP_M, levelOf } from '../heightcolor';
 import { JOINTS, type Pose } from '../go2model';
 import { CEIL_M } from '../drivemedia';
@@ -295,6 +295,16 @@ describe('라이다 칸 3D', () => {
     expect(gl.pts).toBeGreaterThan(0); expect(gl.drawn).toBe(5);
     act(() => root!.render(<LidarMap feed={feed(9, 2)} empty="" pick bare />)); act(() => { vi.advanceTimersByTime(600); });
     expect($('[data-lidar3d]')!.dataset.lidar3d).toBe('9'); expect(gl.drawn).toBe(9);   // 새 판이 오면 그 판으로
+  });
+
+  it('바닥 아래 산란(팀장 12/03 23:10): 그린 바닥보다 BELOW_FLOOR_M 넘게 아래 점은 점 · 상자 · 모서리 층에 그리지 않고, 바닥 띠 안 점은 남김', () => {
+    const floor = -0.3, zs = [floor + 0.5, floor - 0.05, floor - BELOW_FLOOR_M - 0.01, floor - 0.8, floor + 0.2];
+    const xyz = new Float32Array(zs.flatMap((z, i) => [i, 0, z]));
+    const pts = [new Float32Array(15), new Float32Array(15)], box = [new Float32Array(80), new Float32Array(15)];
+    expect(fillRange(pts[0], pts[1], xyz, 5, 10, floor, 0, 5, false)[0]).toBe(3);
+    expect([pts[0][0], pts[0][3], pts[0][6]]).toEqual([0, 1, 4]);   // 아래 두 점만 빠지고 순서는 그대로
+    expect(fillRange(box[0], box[1], xyz, 5, 10, floor, 0, 5, true)[0]).toBe(3);
+    expect(fillEdges(new Float32Array(15), new Float32Array(15), xyz, 5, Uint8Array.of(1, 1, 1, 1, 1), floor, false)).toBe(3);
   });
 
   it('RB-LIDAR-COLOR: 바닥·0.3·0.75·1.2 m 가 서로 다른 색, 점·상자·위에서 본 그림·범례가 같은 표, 자리는 받은 그대로(점은 5 cm 맞춤 없음)', () => {

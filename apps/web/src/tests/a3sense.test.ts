@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ACC_CELL, ACC_ROBOTS, Accum, cellKey, dropAccums, robotAccum, stackable, useLidarAccum } from '../lidaracc';
+import { ACC_CELL, ACC_ROBOTS, Accum, cellKey, dropAccums, robotAccum, stackable, tiltMatrix, useLidarAccum } from '../lidaracc';
+import { lidarToBase } from '../lidarmount';
 import type { DriveFeed } from '../drivemedia';
 import { SHOT_MAX, SHOT_PIECE, SPECTRAL, depthRgba, shotPieces, spectralR } from '../screens/u4/simsense';
 
@@ -87,6 +88,23 @@ describe('로봇 단위 누적(팀장 12/03 17:55 「라이다 전체 뷰도 서
     expect(h.result.current.n).toBe(3);   // 원시 판은 쌓지 않음
     h.rerender({ f: scan(4, [[0, 3, 0.3]]) });
     expect(h.result.current.n).toBe(3);   // odom 누적은 그대로 이어짐(2 + 새 1)
+  });
+  it('[팀장 12/03 23:10 바닥 아래 산란] 원시 판을 겹칠 때 몸 기울기(앞뒤 · 옆)로 세움 · 방향만 다른 자세는 그대로 · 자세 없으면 옛 셈', () => {
+    const pitch = 15 * Math.PI / 180, q = [Math.cos(pitch / 2), 0, Math.sin(pitch / 2), 0];   // y 축 15° (앞 숙임)
+    const t = tiltMatrix(q);
+    expect(t[2]).toBeCloseTo(Math.sin(pitch), 6); expect(t[8]).toBeCloseTo(Math.cos(pitch), 6);
+    const yawOnly = tiltMatrix([Math.cos(0.4), 0, 0, Math.sin(0.4)]);
+    [1, 0, 0, 0, 1, 0, 0, 0, 1].forEach((v, i) => expect(yawOnly[i]).toBeCloseTo(v, 6));   // 방향은 odom pose 몫
+    expect(tiltMatrix(null)).toEqual([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+    const rawP = [[2, 0.5, -0.3]], b = lidarToBase(pts(...rawP), 1);
+    const raw = (ver: number): DriveFeed => ({ ...scan(ver, rawP), frame: 'lidar_link', pose: null, body: false });
+    for (const [w, want] of [[null, b[2]], [q, t[6] * b[0] + t[7] * b[1] + t[8] * b[2]]] as const) {
+      dropAccums();
+      const h = renderHook(({ f }) => useLidarAccum(f, 'r7', w), { initialProps: { f: scan(1, [[0, 2, 0.3]]) } });
+      h.rerender({ f: raw(2) });
+      expect(h.result.current.n).toBe(2);
+      expect(h.result.current.xyz[5]).toBeCloseTo(pose.z + want, 5);
+    }
   });
   it('[Codex 18:27] 새 epoch 의 원시 판은 옛 누적 · 옛 자세를 끌고 오지 않음 · 저장한 기준(map)을 그대로 냄', () => {
     dropAccums();
