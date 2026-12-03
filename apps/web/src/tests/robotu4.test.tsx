@@ -709,9 +709,11 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
   it('[팀장 11:55] 작은 칸 규칙: 임무 전 큰 칸 카메라 = 작은 칸 라이다 (깊이가 와도) · 큰 칸 깊이 · 라이다 = 작은 칸 앞 카메라 (카메라 늘 보임)', () => {
     // 옛 기대(23:10 ① · 조정 23:26): 깊이 그림이 오면 작은 칸 = 깊이. 팀장 11:55 「메인 카메라 → 작은 칸 라이다 · 메인 깊이 · 라이다 → 작은 칸 카메라」 로 바뀜
     mount('u-park'); serve('r7');
-    expect(sockOf('depth_v2')).toBeFalsy(); expect(sockOf('lidar')!.readyState).not.toBe(3);
+    // 팀장 12/03 17:50: 고른 칸과 상관없이 깊이 · 라이다를 늘 둘 다 받음(옛: 깊이 소켓은 깊이 칸일 때만 · 큰 칸 깊이면 라이다 닫음)
+    expect(sockOf('depth_v2')!.readyState).not.toBe(3); expect(sockOf('lidar')!.readyState).not.toBe(3);
     expect(text(inset().querySelector('.cl'))).toBe('라이다');
     toMain('depth');
+    expect(sockOf('lidar')!.readyState).not.toBe(3);
     const d = sockOf('depth_v2')!;
     act(() => { d.open(); d.recv({ t: 'media.video', version: 'media/1', channel: 'depth_v2', robot: 'r7', epoch: 1, episode_id: null, seq: 1, mime: 'image/jpeg', jpeg: 'BBBB', width: 160, height: 90 }); });
     expect($('[data-u4-big="depth"] [data-sd-depth]')).not.toBeNull();
@@ -787,7 +789,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     toMain('depth');
     expect(sock('depth')).toBeUndefined();   // 옛 깊이 소켓 없음(팀장 12/03 04:42 「이전껀 에러 같으니 버려」)
     const d = sock('depth_v2')!;
-    expect(d).toBeTruthy(); expect(sock('lidar')!.readyState).toBe(3);   // 팀장 11:55: 큰 칸 깊이면 작은 칸 = 앞 카메라라 라이다는 닫음
+    expect(d).toBeTruthy(); expect(sock('lidar')!.readyState).not.toBe(3);   // 팀장 12/03 17:50: 큰 칸 깊이여도 라이다는 계속 받음(옛 11:55 규칙: 닫음)
     act(() => { d.open(); d.recv({ t: 'media.video', version: 'media/1', channel: 'depth_v2', robot: 'r7', epoch: 1, episode_id: null, seq: 1, mime: 'image/jpeg', jpeg: 'BBBB', width: 480, height: 270, depth_points: [{ u: 0.5, v: 0.5, m: 0.4 }] }); });
     const pic = $('[data-u4-big="depth"] [data-sd-depth]')!;
     expect(pic.tagName).toBe('IMG'); expect(pic.getAttribute('src')).toBe('data:image/jpeg;base64,BBBB');

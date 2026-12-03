@@ -1,6 +1,9 @@
 // A3 라이다 · 깊이(팀장 12/02 14:30): 누적 고리(lidaracc) · 시뮬 깊이 색(simsense) 순수 셈만 본다. 그림 확인은 격리 5293 사진(pcapp-1430/A3/shots)
 import { describe, expect, it } from 'vitest';
-import { ACC_CELL, Accum, cellKey, stackable } from '../lidaracc';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { ACC_CELL, ACC_ROBOTS, Accum, cellKey, dropAccums, robotAccum, stackable, useLidarAccum } from '../lidaracc';
+import type { DriveFeed } from '../drivemedia';
 import { SHOT_MAX, SHOT_PIECE, SPECTRAL, depthRgba, shotPieces, spectralR } from '../screens/u4/simsense';
 
 const pts = (...p: number[][]) => Float32Array.from(p.flat());
@@ -36,6 +39,49 @@ describe('라이다 누적 고리', () => {
     expect(stackable({ frame: 'odom', pose, body: false })).toBe(true);
     expect(stackable({ frame: 'odom', pose: null, body: false })).toBe(false);
     expect(stackable({ frame: 'lidar_link', pose: null, body: true })).toBe(false);
+  });
+});
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+/** 칸 하나(useLidarAccum 을 부르는 컴포넌트)를 띄우고 다시 그리기 · 내리기 */
+function renderHook<P>(use: (p: P) => DriveFeed, { initialProps }: { initialProps: P }) {
+  const result = { current: null as unknown as DriveFeed };
+  const H = (p: P) => { result.current = use(p); return null; };
+  const root = createRoot(document.createElement('div'));
+  const draw = (p: P) => act(() => root.render(createElement(H as never, p as never)));
+  draw(initialProps);
+  return { result, rerender: draw, unmount: () => act(() => root.unmount()) };
+}
+
+describe('로봇 단위 누적(팀장 12/03 17:55 「라이다 전체 뷰도 서브 뷰처럼 똑같이」)', () => {
+  const pose = { x: 0, y: 0, z: 0.3, yaw: 0 };
+  const scan = (ver: number, p: number[][], stream = 'r7/1'): DriveFeed => ({ state: 'live', why: '', at: 0, seq: ver, img: '', xyz: pts(...p), n: p.length, frame: 'odom', truncated: false, ver, range: null, pose, lidarStream: stream });
+  it('칸 컴포넌트가 다시 마운트돼도(작은 칸 ↔ 큰 칸 맞바꿈) 같은 로봇 · 같은 흐름이면 쌓은 점이 그대로', () => {
+    dropAccums();
+    const small = renderHook(({ f }) => useLidarAccum(f, 'r7'), { initialProps: { f: scan(1, [[0, 2, 0.3]]) } });
+    small.rerender({ f: scan(2, [[-2, 0, 0.3], [0, -2, 0.3]]) });
+    expect(small.result.current.n).toBe(3);
+    small.unmount();   // 맞바꿈 · 조종 조각 Driven ↔ Viewed 로 칸이 내려감
+    const big = renderHook(({ f }) => useLidarAccum(f, 'r7'), { initialProps: { f: scan(2, [[-2, 0, 0.3], [0, -2, 0.3]]) } });
+    expect(big.result.current.n).toBe(3);   // 옛 useRef: 1 판 몫(2)부터 다시
+    big.rerender({ f: scan(3, [[1, 1, 0.3]]) });
+    expect(big.result.current.n).toBe(4);
+  });
+  it('흐름(epoch)이 바뀔 때만 비움 · 다른 로봇은 따로', () => {
+    dropAccums();
+    const h = renderHook(({ f, r }) => useLidarAccum(f, r), { initialProps: { f: scan(1, [[0, 2, 0.3], [1, 1, 0.3]]), r: 'r7' } });
+    h.rerender({ f: scan(1, [[5, 5, 0.3]], 'r8/1'), r: 'r8' });
+    expect(h.result.current.n).toBe(1);
+    h.rerender({ f: scan(2, [[0, 3, 0.3]]), r: 'r7' });
+    expect(h.result.current.n).toBe(3);   // 다른 로봇을 보고 돌아와도 이어짐
+    h.rerender({ f: scan(3, [[0, 4, 0.3]], 'r7/2'), r: 'r7' });
+    expect(h.result.current.n).toBe(1);   // 에이전트가 다시 켜짐(새 epoch) = 비우고 다시
+  });
+  it(`최근 로봇 ${ACC_ROBOTS} 대까지만 둠`, () => {
+    dropAccums();
+    const first = robotAccum('a');
+    for (let i = 0; i < ACC_ROBOTS; i++) robotAccum(`b${i}`);
+    expect(robotAccum('a')).not.toBe(first);
   });
 });
 
