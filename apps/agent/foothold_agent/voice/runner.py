@@ -72,7 +72,8 @@ GAIT_SETTLE_S = 0.5  # 팀장 12/03 15:54: 1.5 → 0.5 초
 # 일어섬 한 번 = 말 한 번 (Codex 18:27 반려: 5 초 틈은 늦게 선 같은 일어섬을 두 번, 빠른 두 일어섬을 한 번 냈다).
 # 말을 내면 잠그고, 그 뒤 '위' 를 본 다음 '아래' 가 STAND_REARM_S 머물러야 다시 연다. 서지 못하고 (취소 · 거절) STAND_WAIT_UP_S
 # 가 지나면 '아래' 머묾만으로 연다. 자세를 못 읽는 길 (시뮬 · 데모, stand 칸 None) 은 옛 STAND_GAP_S 틈만.
-STAND_REARM_S = 1.0  # 1001 <-> 1002 흔들림 (0.1 s) 보다 길고 엎드림 (약 3 s) 보다 짧게
+# 잇단 '아래' 표본만 센다: 표본 없음 · 사이 단계 (None) 가 끼면 처음부터 (Codex 19:06: 표본 없는 2 초가 두 0.1 s 아래 사이에 들어가 열림).
+STAND_REARM_S = 0.4  # 1001 <-> 1002 흔들림 (0.1 s) 의 네 배 · 실측 0.6 s 아래 뒤 일어섬도 셈 (Codex 19:06: 1.0 s 면 빠짐)
 STAND_WAIT_UP_S = 20.0
 STAND_GAP_S = 5.0
 STAND_HANDOVER_S = 20.0  # 실행기가 순정으로 넘긴 뒤 (go2_direct.gait.DEADLINE_S 와 같음) 순정이 다시 세우는 것은 일어섬 말이 아님
@@ -253,23 +254,24 @@ class Speaker:
         self.q = queue.Queue()
         self.lock = threading.Lock()
         self.pending = 0  # 줄에 있거나 내는 중인 소리 수 (꺼내고 내기 시작하기 전 틈에도 바쁨으로 보이게)
-        self.playing_keep = False  # 지금 내는 소리가 사람 STOP 말 (urgent 말이 끊지 않음)
+        self.playing = None  # 지금 내는 소리: None (쉼) · True (사람 STOP, urgent 말이 끊지 않음) · False (그 밖)
         threading.Thread(target=self._run, name='fh-voice-say', daemon=True).start()
 
     def put(self, pcm, worker, done, urgent=False, keep=False):
         """urgent (동작 시작 말 · 앱 STOP): 줄에 선 말을 버리고, 지금 내는 소리의 끝 기다림을 끊어 곧바로 낸다.
-        keep (사람 STOP 말): 뒤에 온 urgent 말이 버리거나 끊지 못한다. STOP 은 그 앞에 그대로 남는다 (Codex 18:27 반려 STOP 우선순위)."""
+        keep (사람 STOP 말): 뒤에 온 urgent 말이 버리거나 끊지 못한다. STOP 은 그 앞에 그대로 남는다 (Codex 18:27 반려 STOP 우선순위).
+        끊기는 줄에 넣는 것과 같은 잠금 안에서, 그때 내던 (이 말보다 앞선) 소리에만 건다. 실이 이 말을 꺼내 내기 시작하려면 같은 잠금을
+        거쳐야 하므로 끊기가 새 말 자신 (특히 STOP) 에 닿지 않는다 (Codex 19:06 P1: 쉬던 실이 새 STOP 을 집은 뒤 그 STOP 이 끊김)."""
         if urgent:
             self.clear()
         with self.lock:
             self.pending += 1
-            cut = urgent and not self.playing_keep
-        self.q.put((pcm, worker, done, keep))
-        if cut and self.interrupt is not None:
-            try:
-                self.interrupt()
-            except Exception as error:
-                log.warning('voice interrupt failed: %s', type(error).__name__)
+            self.q.put((pcm, worker, done, keep))
+            if urgent and self.playing is False and self.interrupt is not None:
+                try:
+                    self.interrupt()
+                except Exception as error:
+                    log.warning('voice interrupt failed: %s', type(error).__name__)
 
     def busy(self):
         return self.pending > 0
@@ -308,7 +310,7 @@ class Speaker:
                 return
             pcm, worker, done, keep = item
             with self.lock:
-                self.playing_keep = keep
+                self.playing = keep
             ok = True
             try:
                 self.play(pcm)
@@ -316,6 +318,8 @@ class Speaker:
                 ok = False
                 log.warning('voice reply failed: %s %s', type(error).__name__, str(error)[:80])
             finally:
+                with self.lock:
+                    self.playing = None  # 다 낸 소리에는 더 끊기를 걸지 않는다
                 self.end(worker, ok)
             if done is not None:
                 try:
@@ -324,7 +328,6 @@ class Speaker:
                     log.exception('voice reply callback failed')
             with self.lock:
                 self.pending -= 1
-                self.playing_keep = False
 
 
 class Runner:
@@ -382,6 +385,7 @@ class Runner:
         self.stand_side = None  # 마지막으로 본 자세 쪽 'down' · 'up' (Gait.stand_side, 사이 단계는 앞 값을 둠)
         self.stand_quiet_until = float('-inf')  # 실행기 순정 넘김 뒤 이때까지는 다시 섬을 일어섬 말로 치지 않음
         self.stand_start = False  # 낼 일어섬 말 (리모컨 L2+A · 앱 일어서기 단추)
+        self.stand_app = False  # 그 말이 앱 일어서기 결과에서 옴 (_stand_cue app)
         self.stand_armed = False  # 다음 일어섬 말을 낼 수 있음 ('아래' 가 STAND_REARM_S 머묾)
         self.stand_down_at = None  # 지금 '아래' 가 시작된 때 (아니면 None)
         self.stand_cued_at = None  # 마지막 일어섬 말 때
@@ -459,7 +463,7 @@ class Runner:
         self._stand_track(now)
         if not speak:
             self.act_start = None
-            self.stand_start = False
+            self.stand_start = self.stand_app = False
             return
         # 사람 STOP 과 동작 시작 말은 다른 무엇 (명령 처리 · 등록 · 켜짐 인사 · 앞 소리) 도 기다리지 않는다 (Codex 14:33 반려 1 · 2).
         # 사람 STOP: 새로 잠김 (원인 user_stop) 또는 이미 잠긴 채 (부팅 잠금 등, 원인이 startup 으로 남음) 사람 STOP 이 들어옴.
@@ -473,7 +477,7 @@ class Runner:
                  and (now['cause'] == 'user_stop' or bool(now.get('operator_stop'))))
         if stop or retry:
             self.act_start = self.act_next = None  # 정지 전에 시작한 동작 말은 정지 뒤에 내지 않는다
-            self.stand_start = False
+            self.stand_start = self.stand_app = False
             if retry or self.now() - self.cue_at.get('stop', float('-inf')) >= CUE_GAP_S:
                 self.stop_retry_at = None
                 self._cue('stop', urgent=True, done=self._stop_done)
@@ -483,8 +487,8 @@ class Runner:
             if self.now() - self.cue_at.get(name, float('-inf')) >= ACT_GAP_S:
                 self._cue(name, parts, text, urgent=True)
         if self.stand_start:
-            self.stand_start = False
-            self._stand_cue()
+            app, self.stand_start, self.stand_app = self.stand_app, False, False
+            self._stand_cue(app)
         if self._busy():  # 명령 스레드가 도는 중: 그 대답이 말함 (바뀜은 흘려보냄)
             return
         if self.registered_pending:  # 등록 알림이 먼저 (낼 때까지 다른 알림 말은 기다림)
@@ -615,7 +619,7 @@ class Runner:
                 if act == 'stand':  # 앱 일어서기: 리모컨 일어섬과 같은 말 하나 (겹치면 _stand_cue 가 묶음)
                     # 저수준 실행기 접수 (RUNNER_STARTED) 는 쥐기 시도일 뿐: 실제로 서기 시작하면 (standing_up) _stand_track 이 말한다
                     if code != 'RUNNER_STARTED':
-                        self.stand_start = True
+                        self.stand_start = self.stand_app = True
                 else:
                     self.act_start = (f'act-{act}', ACT[act], ACT_PARTS.get(act, (f'act-{act}',)))
 
@@ -628,6 +632,7 @@ class Runner:
             self.stand_quiet_until = t + STAND_HANDOVER_S
             return
         if side not in ('down', 'up'):
+            self.stand_down_at = None  # 앞 쪽 (stand_side) 은 그대로 두되 '아래' 머묾은 끊김
             return  # 사이 단계 · 모름: 앞 쪽을 그대로 둔다 (1001 → 1006 → 1007 같은 흔들림)
         prev, self.stand_side = self.stand_side, side
         if prev == 'down' and side == 'up' and t >= self.stand_quiet_until:
@@ -645,11 +650,13 @@ class Runner:
                 and (self.stand_up_seen or t - self.stand_cued_at >= STAND_WAIT_UP_S)):
             self.stand_armed = True
 
-    def _stand_cue(self):
-        """일어섬 말 하나 (일어섬 한 번에 한 번, _stand_track). 켜짐 인사 전이면 이 말이 켜짐 인사를 대신한다 (같은 소리)."""
+    def _stand_cue(self, app=False):
+        """일어섬 말 하나 (일어섬 한 번에 한 번, _stand_track). 켜짐 인사 전이면 이 말이 켜짐 인사를 대신한다 (같은 소리).
+        app (앱 일어서기 단추 접수 · 성공): 아래 표본이 없어도 말한다 (팀장 17:50 · Codex 19:06 P2: 이미 서서 잠긴 기체의 성공한 일어서기).
+        다만 앞 일어섬 말 뒤 아직 서지 않았거나 (같은 일어서기) STAND_GAP_S 안이면 (단추 두 번) 내지 않는다."""
         t = self.now()
-        if self.stand_side is None:  # 자세를 못 읽는 길: 앱 결과만 · 옛 틈
-            if t - self.cue_at.get('stand', float('-inf')) < STAND_GAP_S:
+        if app or self.stand_side is None:  # 앱 결과 · 자세를 못 읽는 길
+            if t - self.cue_at.get('stand', float('-inf')) < STAND_GAP_S or not self.stand_up_seen:
                 return
         elif not self.stand_armed:
             return

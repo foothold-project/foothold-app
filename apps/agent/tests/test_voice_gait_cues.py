@@ -600,3 +600,35 @@ def test_stop_line_is_kept_against_a_following_stand(tmp_path):
     r.actor.now_frame = frame(stand='up', latch=True, cause='user_stop', operator_stop=True)
     r._watch()
     assert r.cue_log[-2:] == ['stop', 'stand'] and puts[-2:] == [(True, True), (True, False)]
+
+
+# ---- Codex 19:06 재현 (7113fa4ea 실패 · 새 판 통과) ----
+
+def test_app_stand_on_an_already_standing_locked_robot_says_ready(tmp_path):
+    # 서서 잠긴 기체 (아래 표본 없음) 에서 앱 일어서기가 성공: 9715a7f3e 1 번, 7113fa4ea 0 번 (팀장 17:50 「앱 단추도 준비됐습니다」)
+    r, played, run = rig(tmp_path)
+    run(7, None, stand='up')
+    run(0.5, None, stand='up', posture=('p1', 'stand_up', 'SUCCEEDED', 'SDK_ACCEPTED'))
+    assert stands(r) == 1
+
+
+def test_short_measured_down_before_a_stand_still_counts(tmp_path):
+    # 실측 아래 0.6 s 뒤 일어섬: 1.0 s 창이면 빠짐
+    r, played, run = rig(tmp_path)
+    run(7, None, stand='up')
+    run(0.6, None, stand='down')
+    run(1, None, stand='up')
+    assert stands(r) == 1
+
+
+def test_missing_samples_do_not_join_two_short_downs(tmp_path):
+    # 말한 뒤 아래 0.1 s → 표본 없음 2 s → 아래 0.1 s → 위: 한 일어섬의 흔들림 (옛 판 다시 말함)
+    r, played, run = rig(tmp_path)
+    run(7, None, stand='down')
+    run(1, None, stand='up')
+    assert stands(r) == 1
+    run(0.1, None, stand='down')
+    run(2, None, stand=None)
+    run(0.1, None, stand='down')
+    run(1, None, stand='up')
+    assert stands(r) == 1
