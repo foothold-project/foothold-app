@@ -90,7 +90,7 @@ describe('4) 실기 앞 카메라 = 서버가 보낸 그림만', () => {
     expect(driveSrc).not.toMatch(/cam\.jpg|proto-assets|SimCam|simcam/);
     // 폰 4 판 시뮬 · 데모 카메라(PhoneCam = PC 로봇 탭 시뮬 시점)는 시뮬 로봇이고 받은 영상이 없을 때만 · 실기는 서버 영상만
     expect(driveSrc).toContain('want = PHONE_V4.on && !!fs && !!r.sim && !hasPicture(fs.rgb)');
-    expect(driveSrc).toContain('{view === \'map\' ? null : view === \'lidar\' ? <MapView fs={real ? fs : null} big /> : view === \'rgb\' ? <CamView fs={real ? fs : null} c={c} r={r} bright={down} /> : <Video fs={real ? fs : null} depth bright={down} />}');   // 라이다 큰 칸 = 작은 칸 맞바꿈(팀장 12/03 06:44)   // 지도 큰 보기는 u1 바탕 층(W80) · 깊이 보기는 ⋯ 메뉴(mai 17:22 결정 7)
+    expect(driveSrc).toContain('view === \'lidar\' ? PHONE_V4.on && real ? <Lidar4 fs={fs} sim={!!r.sim} /> : <MapView fs={real ? fs : null} big /> : view === \'rgb\' ? <CamView fs={real ? fs : null} c={c} r={r} bright={down} /> : <Video fs={real ? fs : null} depth bright={down} />}');   // 폰 4 판 라이다 큰 칸 = 라이다 3D(PC 로봇 탭 결 · mai 12/03 반려 3 · 4) · 카메라 큰 칸은 그대로 서버 영상만   // 라이다 큰 칸 = 작은 칸 맞바꿈(팀장 12/03 06:44)   // 지도 큰 보기는 u1 바탕 층(W80) · 깊이 보기는 ⋯ 메뉴(mai 17:22 결정 7)
   });
 });
 

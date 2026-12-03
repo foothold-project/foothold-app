@@ -4,8 +4,8 @@ import { GAITS, GAIT_NOTE } from '../gait';
 import type { GaitName } from '../../../contracts/ts';
 import './phonev4.css';
 
-export type P4Sub = 'lidar' | 'depth' | 'map';
-export const P4_SUBS: Record<P4Sub, string> = { lidar: '라이다', depth: '깊이', map: '지도' };
+export type P4Sub = 'lidar' | 'depth' | 'map' | '3d';
+export const P4_SUBS: Record<P4Sub, string> = { lidar: '라이다', depth: '깊이', map: '지도', '3d': '3D' };
 
 /** 작은 칸 아래 고르개(시안 .vsel). has = 지금 쓸 수 있는 보기만 */
 export function SubPick({ cur, has, pick, light }: { cur: P4Sub; has: P4Sub[]; pick: (v: P4Sub) => void; light: boolean }) {

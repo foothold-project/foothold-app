@@ -63,3 +63,15 @@ describe('폰 4 판 설정', () => {
     expect(home).toHaveBeenCalledOnce();
   });
 });
+
+describe('폰 4 판 영어 글(mai 12/03 반려 「영어판 문구는 이번에 같이」)', () => {
+  it('값 섞인 글 · 작은 칸 이름 · 센서 막힘 문장', async () => {
+    const { en } = await import('../lang');
+    expect(en('내 로봇 17 대')).toBe('My robots: 17');
+    expect(en('위험 0 · 주의 13 · 정보 37')).toBe('Danger 0 · Caution 13 · Info 37');
+    expect(en('3D · 누르면 크게')).toBe('3D · tap to enlarge');
+    expect(en('K-08 출발 전 점검')).toBe('K-08 pre-start check');
+    expect(en('시뮬 앞 카메라 연결을 확인한 뒤 점검 하기를 누르세요.')).toBe('Check the sim front camera connection, then press Check again.');
+    expect(en('로봇 등록')).toBe('Register robot');
+  });
+});

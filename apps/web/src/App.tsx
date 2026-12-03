@@ -33,7 +33,7 @@ import { media } from './media';
 import { Bell, History } from './screens/history';
 import { kept, keptMission } from './screens/keep';
 import { EmptyControl, useControlPick } from './screens/control';
-import { ScanOver, ScanPanel, ScanStart, takeScanAfter } from './screens/scanentry';
+import { ScanOver, ScanPanel, ScanStart, scanAfterOpen, takeScanAfter } from './screens/scanentry';
 import { ThemeNav, ThemePick, useTheme } from './theme';
 import { BellFace, PcBar, stopAria, stopFace, stopLabel } from './proto/bar';
 import { PHONE_Q, STAGE_H, STAGE_W, setStage, stageFit, usePhone, useStage, watchQ } from './stage';
@@ -548,7 +548,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   // 겹이 열린 동안 주소 = #/drive/<로봇>/scan(PC #/map/scan/<층> 과 같은 길 · 새로고침 · 다시 로그인 뒤 같은 스캔 화면 · W148 S2-4)
   const scanAt = open ? `#/drive/${sub}/scan` : '';
   const [scan, setScan] = useState<false | 'pick' | 'go'>(() => (!!scanAt && want === scanAt ? 'pick' : false)), more = useRef<HTMLDetailsElement>(null);
-  const [scanBot, setScanBot] = useState(''), checkBot = v4 && tab === 'check' ? pool.find((r) => r.id === sub) : undefined;   // 폰 4 판: 대시보드 「지도 스캔」 로봇 · 출발 전 점검 로봇
+  const checkBot = v4 && tab === 'check' ? pool.find((r) => r.id === sub) : undefined;   // 폰 4 판: 출발 전 점검 로봇
   useEffect(() => setScan(!open ? false : takeScanAfter(robot?.id) ? 'go' : location.hash === scanAt ? 'pick' : false), [open, open && robot?.id]);   // 스캔 칸 「조종하며 스캔」 으로 연 조종 화면이면 스캔 겹을 바로(W70)   // 조종 화면을 열거나 닫으면 스캔 칸 · 겹은 내려간다(서버 스캔은 그대로 · 다시 열면 진행이 보임)
   useEffect(() => { if (!open) return; const h = scan ? scanAt : `#/drive/${sub}`; if (want !== h && (want === scanAt || want === `#/drive/${sub}`)) { history.replaceState(null, '', h); setWant(h); } }, [scan, open, sub]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [bye, setBye] = useState(false);   // 폰 ⋯ 로그아웃 확인 창(W182)
@@ -647,7 +647,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
           : u1 && s?.phase === 'failed' ? <span key={`stop-${r.id}`} data-stop-band data-persist data-stop-failed-phone>▲ <span translate="no">{r.name}</span> 정지 요청을 보내지 못했습니다.{' '}
             {s.code === 'PHONE_DIRECT_REQUIRED' ? PHONE_DIRECT_PHONE : s.why}{' '}{PHONE_STOP_NOW}</span>   // 폰 조종 화면: 실패는 그대로, 서버 「현장 폰에서 직접」 대신 지금 할 일(W1 점검 문제 5)
           : u1 && stopWaiting(r, rt.get(r.id)) ? <span key={`stop-${r.id}`} data-stop-band data-persist data-stop-wait><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4M12 17h.01" /></svg>명령이 닿지 않았습니다<small><Ago at={s!.at} /> 초 지남</small></span>   // 시안 u1_7: 경고 아이콘 + 굵은 글 + 옅은 「2 초 지남」
-          : u1 && stopLatched(r, rt.get(r.id)) ? r.id !== robot?.id ? null : <span key={`stop-${r.id}`} data-stop-band data-u1-latch={r.name}>{latchLine({ why: refusedText(rt.get(r.id).state?.unlock_refused) })}</span>   // 폰 정지 잠금 = PC 섬 · 관제 타일과 같은 함수 · 같은 서버 값(W181 · W133 mai 03:56) · 이름 없는 줄이라 지금 고른 로봇 것만(다른 로봇은 이름 붙은 알림 섬 · 종 · W187)
+          : u1 && stopLatched(r, rt.get(r.id)) ? r.id !== robot?.id || PHONE_V4.on ? null :   // 4 판은 조종 화면 섬(drive p4-isle)이 단추와 함께 그림
+            <span key={`stop-${r.id}`} data-stop-band data-u1-latch={r.name}>{latchLine({ why: refusedText(rt.get(r.id).state?.unlock_refused) })}</span>   // 폰 정지 잠금 = PC 섬 · 관제 타일과 같은 함수 · 같은 서버 값(W181 · W133 mai 03:56) · 이름 없는 줄이라 지금 고른 로봇 것만(다른 로봇은 이름 붙은 알림 섬 · 종 · W187)
           : !phone && stopLatched(r, rt.get(r.id)) ? null   // W181: PC 의 확인된 정지 잠금은 그 로봇 화면(섬 · 관제 타일)에서만 · 다른 로봇 화면 섬 · 지도 탭 알림으로 따라오지 않음
           : !stopText(r, rt.get(r.id)) ? null   // W190: 풀린 뒤 글 없는 정지 기록은 띠를 그리지 않음(C5 폰 빈 분홍 띠 G-40b · G-42)
           : <span key={`stop-${r.id}`} data-stop-band data-persist={stopHold(r, rt.get(r.id)) || undefined}><StopNote>{stopText(r, rt.get(r.id))}</StopNote></span>; }),
@@ -704,8 +705,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const mainEl = <main className="fh-main" aria-label={title} style={bare ? { display: 'contents' } : undefined}><Guard key={`${tab}${simOpen ? '-sim' : ''}`} exit={simOpen ? sim.leave : undefined}>{simOpen ? sv.real ? <RealDrive /> : <SimDrive shrink={setSmall} />
         : v4 && tab === 'home' ? <PhoneHome user={user} roleName={ROLE_NAME[user.role]} robots={pool} robot={robot} go={go} logout={logout} cancel={cancel} light={light} />   // 폰 4 판 홈(로그인 뒤 첫 화면)
         : v4 && tab === 'fleet' && sub === 'add' ? <AddRobot user={user} mine={pool.map((r) => r.id)} names={pool.map((r) => r.name)} close={() => go('fleet')} refresh={refresh} cancel={cancel} />   // 「+ 로봇 등록」 = 기존 QR 등록 흐름
-        : v4 && tab === 'fleet' && scan ? <ScanPanel key={user.id} user={user} robots={pool.filter((r) => r.id === scanBot)} close={() => setScan(false)} cancel={cancel} />   // 대시보드 「지도 스캔」(실기 · 기존 스캔 호출)
-        : v4 && tab === 'fleet' ? <PhoneRobots user={user} robots={pool} picked={robot?.id} pick={setRid} go={go} refresh={refresh} scan={(r) => { setScanBot(r.id); setScan('pick'); }} light={light} canAdd />
+        : v4 && tab === 'fleet' ? <PhoneRobots user={user} robots={pool} picked={robot?.id} pick={setRid} go={go} refresh={refresh} scan={(r) => { setRid(r.id); scanAfterOpen(r.id); }} light={light} canAdd />
         : v4 && tab === 'check' ? (checkBot ? <PhonePre key={checkBot.id} robot={checkBot} server={net.at === 'open'} go={go} again={refresh} light={light} /> : none)   // 출발 전 점검 → 조종
         : phone && scan && tab === 'drive' && !open ? <ScanPanel key={user.id} user={user} robots={robotsFor(user, robots)} close={() => setScan(false)} cancel={cancel} />   // ⋯ 지도 스캔(u14_2) · 스캔은 담당 무관 실기 전부(서버 2348eab9)
         : borrow && !open ? <BorrowRequest robot={borrow} back={() => go('drive')} />

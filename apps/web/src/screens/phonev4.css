@@ -87,18 +87,6 @@
 .p4-ck.blocked .p4-ckv{color:var(--redt)}
 .p4-binfo{min-width:0}
 .p4-bact{display:flex;align-items:center;gap:6px;margin-top:auto}
-.p4-grid.dense{overflow:auto}
-.p4-grid.dense .p4-bot{padding:8px 12px;align-items:center;gap:10px}
-.p4-grid.dense .p4-botpick{align-self:center}
-.p4-grid.dense .p4-botpick img{width:40px;height:40px}
-.p4-grid.dense .p4-botmain{flex-direction:row;align-items:center;gap:8px}
-.p4-grid.dense .p4-binfo{flex:1}
-.p4-grid.dense .p4-bname{font-size:14px}
-.p4-grid.dense .p4-bline{margin-top:2px;font-size:12px}
-.p4-grid.dense .p4-bsub{display:none}
-.p4-grid.dense .p4-bact{margin-top:0;flex-direction:column;align-items:stretch;gap:4px}
-.p4-grid.dense .p4-bb{height:28px!important;padding:0 10px!important;flex:none;font-size:12px!important}
-.p4-grid.dense .p4-bscan-t{display:none}
 .p4-bell details{position:relative}
 .p4-bell summary{list-style:none;border:0;background:none;color:inherit;min-width:40px;min-height:36px;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer}
 .p4-bell summary::-webkit-details-marker{display:none}
@@ -123,13 +111,6 @@
 /* 동작 일곱 글 밑 반투명 판(mai 08:12 · 밝음 흰 판 · 어둠 검은 판) */
 .u1d .act button em{font-style:normal;padding:1px 6px;border-radius:6px;background:rgba(8,11,14,.66);color:#fff;white-space:nowrap;text-shadow:none}
 .proto.light.u1d .act button em{background:rgba(255,255,255,.9);color:#1F2421;box-shadow:0 1px 3px rgba(20,30,50,.12);text-shadow:none}
-.p4-grid.dense .p4-bname,.p4-grid.dense .p4-bline{white-space:nowrap}
-.p4-grid.dense .p4-binfo>.p4-row{flex-wrap:nowrap;min-width:0}
-.p4-grid.dense .p4-bname{overflow:hidden;text-overflow:ellipsis;min-width:0}
-.p4-grid.dense .p4-bline .p4-bat{display:none}
-.p4-grid.dense .p4-tag{height:18px;padding:0 5px;font-size:10.5px}
-.p4-grid.dense .p4-bb{width:84px}
-.p4-grid.dense .p4-bact .p4-ic{display:none}
 /* 로봇 등록(시안 reg1~reg4): 머리 단계 막대 · 왼쪽 내용 · 오른쪽 「순서」 236 px */
 .p4-rbars{display:flex;gap:4px;margin-left:6px}
 .p4-rbars i{width:26px;height:4px;border-radius:2px;background:var(--line)}
@@ -314,3 +295,29 @@
 .p4-set .btn{min-height:42px;padding:0 16px;border-radius:12px;font-size:14px;font-weight:800;white-space:nowrap}
 .p4-rwifi .wifi-form[data-wifi-phase=form]>h3{display:none}
 .p4-btnp,.p4-btns,.p4-btnl{font-weight:800!important;white-space:nowrap}
+.p4-3d [data-u4-simtag]{display:none!important}
+/* 동작 일곱 글(시안 .act em · mai 09:05 5 항): 글 밑 반투명 판 · 못 쓰는 동작도 글은 또렷이(동그라미만 흐림) */
+.u1d.p4d .act button{font-size:10.5px!important;font-weight:700!important;text-shadow:none!important}
+.u1d.p4d .act button.na{opacity:1!important;filter:none!important}
+.u1d.p4d .act button.na span{opacity:.45;filter:grayscale(1)}
+.u1d.p4d .act button em{opacity:1!important;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:6px;background:rgba(8,11,14,.66);color:#fff}
+.proto.light.u1d.p4d .act button em{background:rgba(255,255,255,.9);color:#1F2421;box-shadow:0 1px 3px rgba(20,30,50,.12)}
+/* 정지 잠금 섬(시안 .isle.full.warn.cs 값 그대로) */
+.p4-isle{--c:#ff4d4f;position:absolute;left:334px;right:168px;top:12px;z-index:30;display:flex;align-items:center;gap:12px;padding:10px;border-radius:26px;background:rgba(10,12,16,.98);border:1px solid color-mix(in srgb,var(--c) 55%,transparent);box-shadow:0 14px 34px rgba(0,0,0,.45);color:#fff;font-size:13.5px;font-weight:800}
+.p4-isle.ok{--c:#1fc28f}
+.p4-isle .iic{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:var(--c);background:color-mix(in srgb,var(--c) 16%,transparent);flex:none}
+.p4-isle .iic svg{fill:none;stroke:currentColor;stroke-width:1.9}
+.p4-isle .tx{flex:1;min-width:0;word-break:keep-all;line-height:1.35}
+.p4-isle .ib{flex:none;white-space:nowrap;height:36px;padding:0 15px;border-radius:12px;background:#fff;color:#111;font:inherit;font-size:13.5px;font-weight:800;border:0;cursor:pointer;margin-left:8px}
+.proto.light .p4-isle{background:rgba(255,255,255,.96);color:#1F2421;box-shadow:0 10px 26px rgba(31,36,33,.16)}
+.proto.light .p4-isle .ib{background:#1F2421;color:#fff}
+
+.p4-grid.more{overflow-y:auto;grid-auto-rows:calc((100dvh - 52px) / 2)}
+/* 설정 계정(시안 set1): 이름 칸 + 「이름 저장」 한 줄 · 비밀번호 칸 셋 한 줄 */
+.p4-set section[aria-label="내 정보"]>form:first-of-type{display:grid;grid-template-columns:1fr auto;align-items:end;gap:12px}
+.p4-set section[aria-label="내 정보"]>form:first-of-type .fh-row{margin:0}
+.p4-set section[aria-label="내 정보"]>form[aria-label="비밀번호 바꾸기"]{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 10px;margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
+.p4-set section[aria-label="내 정보"]>form[aria-label="비밀번호 바꾸기"]>:not(.fh-field){grid-column:1/-1}
+.p4-set section[aria-label="내 정보"] .fh-field>span{font-size:12px;font-weight:700;color:var(--mu)}
+.p4-set .lbl{font-size:12px;color:var(--mu)}
+.u1d.p4d .u1-chip{max-width:none}.u1d.p4d .u1-chip .chipnum{flex:none;overflow:visible}

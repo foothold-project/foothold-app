@@ -438,6 +438,12 @@ export function PhoneCam({ c, r, none }: { c: Ctx; r: Robot; none: ReactNode }) 
   const b = useBoard(c, r), l = b.loc;
   return b.v && l && l.x != null && l.y != null && l.yaw != null && siteKey(b.v) ? <SimCam v={b.v} pose={{ x: l.x, y: l.y, yaw: l.yaw }} sim={r.demo !== true} robot={r.id} /> : <>{none}</>;
 }
+/** 폰 4 판 작은 칸 · 큰 칸 「3D」(시안 d1 · mai 09:05 「지도 없는 로봇이라도 3D」): PC 로봇 탭 큰 보기 뒤 2.0 m 3D(RearCam) 그대로.
+ *  현장 판이 없으면 RearCam 이 점 바닥 위 로봇을 그린다(빈 칸 없음). 걷기 = 받은 속도가 관제 문턱 이상 */
+export function Phone3D({ c, r }: { c: Ctx; r: Robot }) {
+  const b = useBoard(c, r), [, demoSite] = usePlace(c, b), sim = useSimLook()(r), s = rt.get(r.id).state, sp = s?.speed;
+  return <RearCam r={r} b={b} site={demoSite} cyber={sim} down={s?.posture?.state === 'LYING'} walk={sp != null && sp >= WALK_MIN_SPEED} />;
+}
 export function SiteMini(p: MiniP) {
   const b = useBoard(p.c, p.r);   // 판이 없는 로봇은 현장 목록(/sites)도 받지 않음
   return b.v && b.loc && b.loc.x != null && b.loc.y != null ? <SiteMiniOn {...p} b={b} /> : <>{p.none}</>;

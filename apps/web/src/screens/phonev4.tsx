@@ -115,13 +115,13 @@ export function PhoneHome({ user, roleName, robots, robot, go, logout, cancel, l
 export function PhoneRobots({ user, robots, picked, pick, go, refresh, scan, light, canAdd }: { user: User; robots: Robot[]; picked?: string; pick: (id: string) => void;
   go: (t: TabId, id?: string) => void; refresh: () => void; scan: (r: Robot) => void; light: boolean; canAdd: boolean }) {
   useRt();
-  // 시안은 여섯 대(3 × 2). 그보다 많으면 한 줄 꼴 4 열로 줄여 한 화면에(다섯 줄 = 20 대까지 스크롤 없음 · 넘으면 칸 안 스크롤)
-  const dense = robots.length > 6, on = robots.filter((r) => r.online).length, cols = dense ? 4 : robots.length <= 4 ? 2 : 3, rows = Math.max(1, Math.ceil(robots.length / cols));
+  // 시안은 여섯 대(3 × 2). 그보다 많아도 칸 크기는 시안 그대로(한 줄 3 대 · 한 화면 두 줄) 두고 아래로 넘김(mai 09:05 2 항: 이름 · 상태 · 배터리 · 설명이 다 보이게)
+  const more = robots.length > 6, on = robots.filter((r) => r.online).length, cols = robots.length <= 4 ? 2 : 3, rows = Math.max(1, Math.ceil(robots.length / cols));
   return <section className={`p4 p4-robots${light ? ' L' : ' D'}`} aria-label="내 로봇" data-p4="robots">
     <P4Head back={() => go('home')} title={<><h1>내 로봇</h1><span className="p4-mu p4-cnt">{robots.length}</span></>}
       right={<><span className="p4-row p4-mu p4-legend"><span className="p4-row"><span className="p4-dot" />연결 {on}</span>{robots.length > on && <span className="p4-row"><span className="p4-dot off" />연결 전 {robots.length - on}</span>}</span>
         {canAdd && <button type="button" className="p4-btnp p4-hbp" onClick={() => go('fleet', 'add')} data-pair-start data-robot-connect><Ic s={16}>{P4I.plus}</Ic>로봇 등록</button>}</>} />
-    <div className={`p4-body p4-grid${dense ? ' dense' : ''}`} style={{ gridTemplateColumns: `repeat(${cols},1fr)`, gridTemplateRows: `repeat(${rows},minmax(${dense ? 64 : 120}px,1fr))` }}>
+    <div className={`p4-body p4-grid${more ? ' more' : ''}`} style={{ gridTemplateColumns: `repeat(${cols},1fr)`, gridTemplateRows: more ? undefined : `repeat(${rows},minmax(120px,1fr))` }}>
       {robots.map((r, i) => {
         const st = botState(r, user.id), off = !r.online, sel = r.id === picked, real = robotKind(r) === 'real';
         return <div key={r.id} className={`p4-bot${sel ? ' sel' : ''}${i % cols < cols - 1 ? ' br' : ''}${i < (rows - 1) * cols ? ' bb' : ''}`} data-p4-bot={r.id}>
