@@ -37,3 +37,19 @@ describe('시뮬 보기 로봇 = 이 지도의 시뮬 로봇 · 담당 상한 �
     expect(simBotOf([bot('a', { online: false })], me, 'f1')).toBeNull();
   });
 });
+
+// 팀장 15:54 e2e: 데모 · 실기 로봇으로 임무 추가 → 일정 추가가 끝까지 가야 함
+import { rehearsalSims } from '../screens/missionsu6run';
+import { pickable } from '../screens/missionsu6';
+describe('모의 실행 로봇 · 일정에 고를 수 있는 로봇', () => {
+  const r = (id: string, o: Partial<Robot>): Robot => ({ id, name: id, ...o } as unknown as Robot);
+  it('데모(sim 이어도)는 모의 실행 로봇이 아님 · 켜진 시뮬 먼저', () => {
+    const got = rehearsalSims([r('demo', { sim: true, demo: true, online: false }), r('off', { sim: true, online: false }), r('real', { sim: false, online: true }), r('on', { sim: true, online: true })]);
+    expect(got.map((x) => x.id)).toEqual(['on', 'off']);
+  });
+  it('연결 전 로봇도 일정에 고름 · 바쁨 · 점검은 못 고름', () => {
+    const a = (state: string) => ({ robot_id: 'x', state }) as never;
+    expect(['FREE', 'CHARGING', 'OFFLINE'].map((s) => pickable(a(s)))).toEqual([true, true, true]);
+    expect(['BUSY', 'MAINTENANCE'].map((s) => pickable(a(s)))).toEqual([false, false]);
+  });
+});

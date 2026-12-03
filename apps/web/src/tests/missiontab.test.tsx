@@ -472,7 +472,7 @@ describe('임무 탭(W2)', () => {
     expect(row('r2').disabled).toBe(true); expect(row('r2').textContent).toContain('가스 점검'); expect(row('r2').textContent).toContain('14:30까지');
     await click($('[aria-label="로봇 다음 쪽"]'));
     expect($$('[data-robot]').map((b) => b.dataset.robot)).toEqual(['r3', 'r4']);
-    expect(row('r3').disabled).toBe(true); expect(row('r3').textContent).toContain('연결 전');   // 한 번도 연결된 적 없는 로봇(관제 칩과 같은 robotStatus)
+    expect(row('r3').disabled).toBe(false); expect(row('r3').textContent).toContain('연결 전');   // 연결 전도 일정엔 고름(팀장 15:54 「어떤 로봇이든 끝까지」 · 시작 때 끊겨 있으면 서버 MISSED) · 한 번도 연결된 적 없는 로봇(관제 칩과 같은 robotStatus)
     expect(row('r4').disabled).toBe(false); expect(row('r4').textContent).toContain('충전 중');
     // 시각을 바꾸면 그 시각으로 다시 묻는다
     await setTime('end', '23:50'); await setTime('start', '09:30');

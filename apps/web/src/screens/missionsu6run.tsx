@@ -12,6 +12,7 @@ import type { Ctx } from '../screens';
 import { useLang } from '../lang';
 import { DAY_KEYS, busyDuring, busyOverlap, busyText, durText, useOrgBusy } from '../orgbusy';
 import { floorName } from './maps';
+import { robotKind } from '../fleetorder';
 import { hm, MODES, type Plan, type Route } from './missiontab';
 import { IC, Ic, Pager, RouteStage, Why, type Fix } from './missionsu6';
 import { DupAsk, REHEARSE_MAP_MISMATCH, useRunGate } from './missionsu6pre';
@@ -31,11 +32,12 @@ export function ticks(start: string, end: string): string[] {
   return [0, 1, 2, 3].map((k) => { const t = Math.round(a + (len * k) / 3) % 1440; return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; });
 }
 
-/** 지금 이 화면의 모의 실행 로봇: 시뮬 로봇 중 실행이 도는 것, 없으면 첫 시뮬 로봇 */
-function useSimRobot(robots: Robot[]) {
-  const sims = robots.filter((r) => r.sim);
-  return sims;
+/** 모의 실행에 쓸 수 있는 로봇: 데모가 아닌 시뮬(simmgr 로 띄운 것)만 · 켜진 것 먼저. 데모 로봇은 sim 이어도 조종 길이 없어 「시작」 이 막혔음(팀장 15:54 e2e · K-02) */
+export function rehearsalSims(robots: Robot[]): Robot[] {
+  const sims = robots.filter((r) => robotKind(r) === 'sim');
+  return [...sims.filter((r) => r.online), ...sims.filter((r) => !r.online)];
 }
+function useSimRobot(robots: Robot[]) { return rehearsalSims(robots); }
 
 /** 시뮬 로봇 한 대의 위치 점(그 층 · 그 지도 판일 때만) */
 function Dot({ robot, route }: { robot: Robot; route: Route }) {
@@ -80,7 +82,8 @@ export function Rehearse({ x, route, robots, chosenMap, savedMapMismatch, user, 
           <span className="lab">혼잡</span><span className="mu2">{todayBusy ? (todayBusy.length ? `오늘 ${todayBusy.length} 번 · ${todayBusy.map(busyText).join(' · ')}` : '오늘 0 번') : NO}</span></div></div>
       {mapMismatch && <Why alert data-rehearse-map-mismatch>{REHEARSE_MAP_MISMATCH}</Why>}
       {!sim && <Why alert>이 조직에 시뮬 로봇이 없어 모의 실행을 돌릴 수 없습니다.</Why>}
-      {sim && !mapMismatch && !g.on && (g.why || g.say) && <div className="u6-whyslot" style={{ bottom: '92px' }}>
+      {/* 이 화면이 띄운 실행이 아니면(다른 실행 중 포함) 까닭을 보임: 전엔 !g.on 이라 시뮬이 다른 실행 중일 때 「시작」 만 꺼지고 까닭이 없었음(팀장 15:54 e2e · Go2 X) */}
+      {sim && !mapMismatch && !g.ownOn && (g.why || g.say) && <div className="u6-whyslot" style={{ bottom: '92px' }}>
         <p className={`lab u6-why${g.say ? ' bad' : ''}`} role={g.say ? 'alert' : 'status'} data-rehearse-gate>{g.say || g.why}</p>
         {g.act && <button type="button" className="btns" style={{ height: '40px', padding: '0 14px', borderColor: 'rgba(242,183,5,.5)', color: '#f2b705' }} disabled={g.act.busy} onClick={g.act.run} data-rehearse-act><Ic d={IC.warn} />{g.act.label}</button>}</div>}
       <div className="row" style={{ position: 'absolute', left: '22px', right: '22px', bottom: '22px', gap: '8px' }}>

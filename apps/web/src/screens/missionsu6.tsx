@@ -30,7 +30,7 @@ import { FINISH } from './missions';
 import { GAIT_MEASURED, GAIT_TABLE, Guess, SimMeasured, busyOverlaps, roughEst, taskSeconds, KIND, MODES, STATE, slotLabel, hm, hourOf, isoAt, keptMission, mins, two, useMissionList, usePlan, useRoute, routeCheck, segPts, type Gait, type Plan, type Route } from './missiontab';
 import type { Rehearse as AtMap } from './keep';
 import { MissionPlan } from './missionsu6plan';
-import { Rehearse, Result } from './missionsu6run';
+import { Rehearse, Result, rehearsalSims } from './missionsu6run';
 import { Code, DayRehearse, FollowChip, MapCard, MapPick, PreSide, RobotTags, TimeGrid, codeOf, gapAt, groupSame, nameIn, minOf, minText, roughMin, spotOf, tailOf, textPx, fitText, unstack, withSpot, type MapCount } from './missionsu6b4';
 import { has3D, MissionMap3D, route3, RouteView, useRouteView, viewPx, type Cam3, type Proj } from './missionsu6map3d';
 import { useTheme } from '../theme';
@@ -535,6 +535,8 @@ function List({ x, m, p, mi, picking, togglePick, select, edit, add }: { x?: Sce
 }
 
 /** 가용 한 줄 글: 바쁨 = 까닭 · 언제까지, 연결 전 · 끊김 = 관제 칩과 같은 판정(robotStatus) */
+/** 일정에 고를 수 있는 로봇: 비었거나 충전 중 · 연결 전도 고름(일정은 앞으로의 일 · 시작 때 끊겨 있으면 서버가 MISSED ROBOT_OFFLINE 으로 남김, 팀장 15:54 「어떤 로봇이든 끝까지」) */
+export const pickable = (a: RobotAvailability) => a.state === 'FREE' || a.state === 'CHARGING' || a.state === 'OFFLINE';
 /** 로봇 줄 이름: 일정 응답의 robot_name · 비면 로봇 목록(GET /robots) 이름 (12/03 검증 A2.1: 이름 칸이 비어 상태 글만 보임) */
 export const availName = (a: RobotAvailability, robots: Robot[]) => a.robot_name || robots.find((y) => y.id === a.robot_id)?.name || '';
 export function stateText(a: RobotAvailability, robots: Robot[]) {
@@ -555,7 +557,7 @@ function Side({ x, robots, p, slot, ins, insRobot, m, pickScen, cancelIns, rehea
   const [page, setPage] = useState(0), [grid, setGrid] = useState(false);
   const english = useLang() === 'en';
   const can = !!x && !x.archived_at && !!p.rid && !!p.gait && p.ok && !!p.est && !p.late && !p.busy;
-  const e = slot ? null : p.est, avail = p.avail ?? [], sims = robots.filter((r) => r.sim);
+  const e = slot ? null : p.est, avail = p.avail ?? [], sims = rehearsalSims(robots);
   const rid = slot ? slot.robot_id : p.rid, gait = slot ? slot.gait ?? '' : p.gait;
   const scheduledRobot = slot ? robots.find((r) => r.id === slot.robot_id) : undefined;
   const selectedIndex = avail.findIndex((a) => a.robot_id === p.rid);
@@ -604,7 +606,7 @@ function Side({ x, robots, p, slot, ins, insRobot, m, pickScen, cancelIns, rehea
       {slot ? <div className="rob on" data-scheduled-robot={slot.robot_id}><Ic d={IC.robot} /><span translate={scheduledRobot ? 'no' : undefined}>{scheduledRobot?.name ?? (english ? 'Unavailable' : '확인 불가')}</span>
         {scheduledRobot && <small>{KIND_NAME[robotKind(scheduledRobot)]}</small>}</div> :
       <div className={robotsPer < ROBOTS_PER ? 'turn-box' : undefined} style={{ display: 'flex', flexDirection: 'column', gap: '5px', height: robotsPer < ROBOTS_PER ? `${ROBOTS_PER * 44 + (ROBOTS_PER - 1) * 5}px` : undefined }} aria-label="로봇">
-        {avail.slice(availabilityPage * robotsPer, availabilityPage * robotsPer + robotsPer).map((a) => { const free = a.state === 'FREE' || a.state === 'CHARGING', on = rid === a.robot_id;
+        {avail.slice(availabilityPage * robotsPer, availabilityPage * robotsPer + robotsPer).map((a) => { const free = pickable(a), on = rid === a.robot_id;
           return <button key={a.robot_id} type="button" className={`rob ${on ? 'on' : free ? '' : 'off'}`} aria-pressed={on} data-robot={a.robot_id} data-state={a.state} disabled={!free || !!slot}
             title={a.state === 'BUSY' && a.busy_label ? a.busy_label : undefined} onClick={() => p.setRid(a.robot_id)}>
             <i style={{ width: '8px', height: '8px', borderRadius: '50%', background: on ? '#00c389' : '#5e6662' }} /><span translate="no">{availName(a, robots)}</span>
@@ -856,7 +858,7 @@ function Setup({ robots, maps, cancel, p, initialRobot, close, make }: { robots:
   const factoryOf = (x: Place) => { const v = vers[x.floor.approved_version_id!]; return factoryDemo(x) || (!!v && factoryFrame(v)); };
   const f = floor || (maps.find(factoryOf) ?? maps[0])?.floor.id || '', avail = p.avail ?? [];
   const [no3, setNo3] = useState<string[]>([]);
-  const isFree = (a: RobotAvailability) => a.state === 'FREE' || a.state === 'CHARGING';
+  const isFree = pickable;
   // 로봇 탭에서 고른 로봇(initialRobot)은 지금 시간에 비어 있지 않아도 고른 채로 둔다 · 바쁘면 usePlan 이 비는 시간으로 옮긴다(12/02 A2 검증)
   const kept = (a: RobotAvailability) => !!initialRobot && a.robot_id === initialRobot;
   const r = avail.find((a) => a.robot_id === robot && (isFree(a) || kept(a)));
