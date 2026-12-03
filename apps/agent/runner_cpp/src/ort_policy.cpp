@@ -81,8 +81,9 @@ constexpr Canon debug_models[] = {
      "1b9718d3558a5c2d8f2383546e3ac82e56a55164b2b5aa50b1e816e64438b31a"},
 };
 
+// label: "file@sha256[:12]" of the verified model, for the trace.
 std::filesystem::path verified_model(const std::filesystem::path& bundle, MapMode mode,
-                                     const std::filesystem::path& debug_est) {
+                                     const std::filesystem::path& debug_est, std::string* label = nullptr) {
     const bool off = mode == MapMode::off;
     const bool debug = !debug_est.empty();
     const auto suffix = std::string(off ? "_map_off" : "_map_on") + (debug ? "_debug_est.onnx" : ".onnx");
@@ -99,7 +100,9 @@ std::filesystem::path verified_model(const std::filesystem::path& bundle, MapMod
     const auto* model = debug ? pick(debug_models) : pick(canon_models);
     if (!model) throw std::runtime_error("model SHA-256 differs from contract: no canonical model in " + folder.string());
     const auto path = folder / (model->stem + suffix);
-    if (sha256(path) != (off ? model->off : model->on)) throw std::runtime_error("model SHA-256 differs from contract");
+    const std::string sum = sha256(path);
+    if (sum != (off ? model->off : model->on)) throw std::runtime_error("model SHA-256 differs from contract");
+    if (label) *label = path.filename().string() + "@" + sum.substr(0, 12);
     return path;
 }
 
@@ -178,9 +181,11 @@ struct OrtPolicy::Impl {
 
 OrtPolicy::OrtPolicy(const std::filesystem::path& bundle, MapMode mode, const std::filesystem::path& debug_est,
                      bool both)
-    : impl_(std::make_unique<Impl>(verified_model(bundle, both ? MapMode::reconstruction : mode, debug_est),
+    : impl_(std::make_unique<Impl>(verified_model(bundle, both ? MapMode::reconstruction : mode, debug_est,
+                                                  both || mode != MapMode::off ? &on_label_ : &off_label_),
                                    !debug_est.empty())),
-      off_(both ? std::make_unique<Impl>(verified_model(bundle, MapMode::off, debug_est), !debug_est.empty())
+      off_(both ? std::make_unique<Impl>(verified_model(bundle, MapMode::off, debug_est, &off_label_),
+                                         !debug_est.empty())
                 : nullptr) {}
 OrtPolicy::~OrtPolicy() = default;
 
