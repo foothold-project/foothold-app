@@ -172,7 +172,7 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     mount('u-park'); serve('r7');
     click(begin()); tick(100);
     for (const [p, t] of [[{ stop_applied: false }, '정지 잠금 중입니다. 정지 적용을 확인하지 못했습니다. 현장 폰에서 정지하고 잠금을 풀어 주세요.'], [{ stop_applied: null }, '정지 잠금 중입니다. 정지 적용을 확인하지 못했습니다. 현장 폰에서 정지하고 잠금을 풀어 주세요.'],
-      [{ stop_applied: true, field_gate: 'CLOSED', field_gate_reason: 'APPROVAL_OFF' }, '정지 잠김현장 승인이 꺼져 있어 앱 정지가 로봇에 닿지 않습니다.멈출 때는 리모컨을 쓰세요.']] as const) {   // 관문 닫힘 = 정지 잠김 카드(제목 · 문장 줄 · W59 팀장 12:01)
+      [{ stop_applied: true, field_gate: 'CLOSED', field_gate_reason: 'APPROVAL_OFF' }, '정지 잠김현장 승인이 꺼져 있어 앱 정지가 로봇에 닿지 않습니다. 멈출 때는 리모컨을 쓰세요.']] as const) {   // 관문 닫힘 = 정지 잠김 카드(제목 · 문장 줄 · W59 팀장 12:01)
       act(() => { push('r7', p as Partial<ScreenState>); });
       tick(LATCH_STEADY_MS);   // 같은 잠금 안 확인 끊김은 LATCH_STEADY_MS 뒤에 보임(팀장 12/03 07:25 그림 180~183)
       expect($('[data-u4-drive-unlock]')).toBeNull(); expect(gap()).toBe(t);
