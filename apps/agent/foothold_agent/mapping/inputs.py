@@ -26,6 +26,7 @@ class CloudBus:
         self.lock = threading.RLock()
         self.topics = {}
         self.types = {}
+        self.closing = {}  # topic -> 옛 읽기를 닫는 스레드 (reopen)
 
     def subscribe(self, topic, callback, *, odometry=False, pose_type=None):
         kind=pose_type or ('Odometry' if odometry else 'PointCloud2')
@@ -54,6 +55,9 @@ class CloudBus:
         sub.message_type = message_type
         def dispatch(message):
             with self.lock:
+                entry = self.topics.get(topic)
+                if entry is not None and entry[0] is not sub:
+                    return  # reopen 으로 물러난 읽기: 새 읽기와 겹쳐 같은 판을 두 번 주지 않는다
                 listeners = tuple(callbacks)
             for listener in listeners:
                 try:
@@ -68,15 +72,25 @@ class CloudBus:
         return sub
 
     def reopen(self, topic):
-        """조용히 멎은 DDS 읽기 하나를 새로 연다 (같은 콜백들). 옛 읽기는 막혀 있어도 기다리지 않게 다른 스레드에서 닫는다."""
+        """조용히 멎은 DDS 읽기 하나를 새로 연다 (같은 콜백들). 새 읽기의 Init 은 잠금 밖에서 (막혀도 다른 토픽 콜백을 붙잡지 않게),
+        옛 읽기는 다른 스레드에서 닫는다. 앞서 닫던 것이 아직 안 끝났으면 다시 열지 않는다 (닫기 스레드는 토픽마다 하나까지)."""
         with self.lock:
             entry = self.topics.get(topic)
-            if not entry:
+            closing = self.closing.get(topic)
+            if not entry or closing is not None and closing.is_alive():
                 return False
             old, callbacks = entry
-            self.topics[topic] = self.reader(topic, old.message_type, callbacks), callbacks
-        threading.Thread(target=old.Close, daemon=True, name='cloud-bus-close').start()
-        return True
+        new = self.reader(topic, old.message_type, callbacks)
+        with self.lock:
+            if self.topics.get(topic) is not entry:
+                stale, new = new, None  # 그 사이 구독이 모두 닫혔거나 바뀜
+            else:
+                self.topics[topic] = new, callbacks
+                stale = old
+            closer = threading.Thread(target=stale.Close, daemon=True, name='cloud-bus-close')
+            self.closing[topic] = closer
+        closer.start()
+        return new is not None
 
     def remove(self, topic, callback):
         sub = None

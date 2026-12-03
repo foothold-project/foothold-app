@@ -38,6 +38,9 @@ LIDAR_MIN_GAP = .085  # 늦은 판 뒤 따라잡을 때도 이보다 붙여 보�
 # 다시 열어도 새 판이 없으면 감시 간격을 두 배씩 (최대 60 초) 늘려 기록 줄이 쌓이지 않게 한다.
 MEDIA_IDLE_S = 5.
 MEDIA_IDLE_MAX_S = 60.
+# 고정 SDK 에 VideoClient 닫기가 없어, 새로 열 때마다 읽기 · 쓰기 (막혔으면 그 호출 스레드까지) 가 남는다.
+# 한 Source (승인 하나) 에서 카메라를 새로 여는 것은 이 횟수까지만 (Codex 5 차: 회수할 수 없는 자원의 상한).
+CAMERA_REOPEN_MAX = 4
 MAX_POINTS = 4000
 MAX_DRIVE_POINTS = 20_000
 MAX_DRIVE_BODY = 4*((MAX_DRIVE_POINTS*12+2)//3) + 4*((MAX_DRIVE_POINTS+2)//3) + 8192
@@ -182,6 +185,7 @@ BODY_BOX = ((-.5, .5), (-.22, .22), (-.25, .2))
 # 순정 cloud_deskewed 한 판 10,557 점 (11/19 기록 중앙값 · 12/03 화면 3,498 ~ 3,509 점 = 그 1/3 솎음) 에 맞춘다:
 # 원시 4,143 점 - 몸 상자 약 36 % = 2,650 점 x 4 판 = 약 10,600 점 (센서 15.4 Hz 로 0.26 초).
 POSED_SCANS = 4
+STAMP_RESET_NS = 1_000_000_000  # 판 stamp 가 이보다 크게 되돌아가면 시계가 바뀐 것으로 보고 새로 받는다
 POSED_WINDOW_S = .35   # 이보다 옛 판은 쌓지 않는다 (판이 끊긴 뒤 옛 점이 남지 않게)
 LIO_STALE_S = .5  # Point-LIO 가 이만큼 끊기면 멎은 것으로 보고 IMU 추정 판을 따로 (새 epoch) 보낸다
 POSED_FALLBACK_S = .25  # cloud_deskewed (15.4 Hz) 가 이만큼 없으면 자세 붙은 원시 판으로 (자세가 없으면 지금처럼 3 초 뒤 원시 한 판)
@@ -259,8 +263,9 @@ class Source:
         self.cloud_heard = self.now()     # 마지막 원시 · deskew 판을 받은 때 (무수신 감시)
         self.deskew_heard = None          # 마지막 deskew 판 (한 번도 없으면 None: 저수준처럼 펌웨어가 안 내는 때는 감시하지 않음)
         self.camera_generation = 0        # 막힌 GetImageSample 을 버리고 새로 연 횟수 (옛 일꾼은 돌아오면 끝남)
-        self.camera_call = None           # 지금 걸려 있는 GetImageSample 의 (시작 시각, 세대)
+        self.camera_call = None           # 지금 걸려 있는 GetImageSample 의 (시작 시각, 세대, VideoClient)
         self.camera_stuck = False         # 버린 일꾼이 video_lock 을 쥔 채 막혀 있음
+        self.camera_limit_logged = False
         self.reopens = Counter()
         self.counts = Counter()           # 라이다 받은 판 · 보낸 판 길별 수 (GO2_MEDIA_WS results 에 30 초마다)
         self.camera_ok = float('-inf')    # 마지막 GetImageSample 성공
@@ -328,6 +333,19 @@ class Source:
         with self.lock:
             self.start_failures.pop(channel, None)
 
+    def camera_reopen_allowed(self):
+        if self.reopens['rgb'] < CAMERA_REOPEN_MAX:
+            return True
+        if not self.camera_limit_logged:
+            self.camera_limit_logged = True
+            logging.getLogger(__name__).warning('GO2_MEDIA reopen_limit channel=rgb count=%d', self.reopens['rgb'])
+        return False
+
+    def retire_camera_client(self, client):
+        """승인 경로는 VideoClient 를 채널에 두고 다시 준다. 멎은 것이면 비워 다음 일꾼이 새 VideoClient 를 만들게 한다."""
+        if client is not None and getattr(self.channel, 'video_client', None) is client:
+            self.channel.video_client = None
+
     def reopened(self, channel, idle, how):
         self.reopens[channel] += 1
         logging.getLogger(__name__).warning('GO2_MEDIA reopen channel=%s idle_s=%.1f count=%d how=%s',
@@ -342,6 +360,9 @@ class Source:
             call = self.camera_call
             if call is None or call[1] != self.camera_generation or self.now()-call[0] < idle:
                 continue
+            if not self.camera_reopen_allowed():
+                continue
+            self.retire_camera_client(call[2])
             self.camera_generation += 1
             self.camera_stuck = True
             self.reopened('rgb', self.now()-call[0], 'blocked_call')
@@ -378,13 +399,14 @@ class Source:
             last_ok, idle = self.now(), self.camera_idle
             while not self.closing.is_set() and self.enabled() and generation == self.camera_generation:
                 started = self.now()
-                if started-last_ok >= idle:
+                if started-last_ok >= idle and self.camera_reopen_allowed():
                     # 같은 VideoClient 가 예외 없이 계속 실패 (코드 != 0) 하면 버리고 새로 연다.
                     # 고정 SDK 에 닫기가 없어 읽기 · 쓰기 하나가 남지만, 멎은 채로 두는 것보다 낫다.
                     self.camera_idle = min(idle*2, MEDIA_IDLE_MAX_S)
                     self.reopened('rgb', started-last_ok, 'no_sample')
+                    self.retire_camera_client(client)
                     return
-                self.camera_call = started, generation
+                self.camera_call = started, generation, client
                 try:
                     code, data = client.GetImageSample()
                 except Exception as error:
@@ -394,7 +416,7 @@ class Source:
                     self.closing.wait(1.)
                     continue
                 finally:
-                    if self.camera_call == (started, generation):
+                    if self.camera_call is not None and self.camera_call[:2] == (started, generation):
                         self.camera_call = None
                 if generation != self.camera_generation:
                     return  # 막혔다가 늦게 돌아온 버린 일꾼
@@ -454,10 +476,7 @@ class Source:
 
     def cloud(self, message, *, deskewed=False):
         received = self.now()
-        self.cloud_heard = received
         self.counts['rx_deskew' if deskewed else 'rx_raw'] += 1
-        if deskewed:
-            self.deskew_heard = received
         if not deskewed:
             RATES.tick('lidar')  # D6 보기 전용 · LIDAR_PERIOD 로 줄이기 전 센서 도착
         # No time gate here: keep the newest scan; publish_clouds owns the 10 Hz schedule.
@@ -472,6 +491,10 @@ class Source:
                 return
             marker = stamp.sec*1_000_000_000+stamp.nanosec
             previous = self.last_deskew_stamp if deskewed else self.last_cloud_stamp
+            if 0 < marker < previous - STAMP_RESET_NS:
+                # 로봇 시계가 1 초 넘게 되돌아감 (재시작 · 시계 맞춤): 새 시계로 받는다. 옛 stamp 에 막혀 화면이 멎지 않게
+                self.counts['rx_stamp_reset'] += 1
+                previous = -1
             if (not 0 < marker or marker <= previous or len(message.data)>MAX_INPUT_BYTES
                     or len(fields)>32 or message.width*message.height>MAX_INPUT_POINTS):
                 return
@@ -484,11 +507,15 @@ class Source:
                         return
                     self.deskew_cloud = received, raw, marker
                     self.last_deskew_stamp = marker
+                    self.deskew_heard = received
                 else:
                     self.raw_cloud = received, raw
                     self.raw_epoch = epoch
                     self.last_cloud_stamp = marker
                     self.raw_scans.append((received, marker, raw))
+                    if self.raw_scans and any(m >= marker for _, m, _ in list(self.raw_scans)[:-1]):
+                        self.raw_scans = deque([self.raw_scans[-1]], maxlen=POSED_SCANS)  # 시계가 되돌아가면 옛 판과 섞지 않는다
+                self.cloud_heard = received  # 무수신 감시는 받아들인 판만 센다 (stamp 가 막혀 버리는 판은 무수신과 같다)
         except (AttributeError, TypeError, ValueError, OverflowError):
             return
 
@@ -701,8 +728,7 @@ class Source:
                         self.deskew_idle = MEDIA_IDLE_S
                     if now-max(self.deskew_heard, deskew_opened) >= self.deskew_idle:
                         quiet, self.deskew_idle = now-self.deskew_heard, min(self.deskew_idle*2, MEDIA_IDLE_MAX_S)
-                        reopen(DEFAULT_TOPIC)
-                        self.reopened('deskew', quiet, 'reopen_reader')
+                        self.reopened('deskew', quiet, 'reopen_reader' if reopen(DEFAULT_TOPIC) else 'close_pending')
                         deskew_opened = now
                 if self.cloud_heard > opened:
                     self.lidar_idle = MEDIA_IDLE_S  # 연 뒤 판이 왔다
@@ -712,9 +738,8 @@ class Source:
                     if reopen is None:
                         self.reopened('lidar', quiet, 'resubscribe')
                         return  # finally 가 구독을 닫고 observe 가 1 초 뒤 새로 연다
-                    for topic in (RAW_TOPIC, DEFAULT_TOPIC):
-                        reopen(topic)
-                    self.reopened('lidar', quiet, 'reopen_reader')
+                    done = [reopen(topic) for topic in (RAW_TOPIC, DEFAULT_TOPIC)]
+                    self.reopened('lidar', quiet, 'reopen_reader' if any(done) else 'close_pending')
                     opened = now
         except Exception as error:
             self.start_failed('lidar', error)

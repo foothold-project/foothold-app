@@ -210,3 +210,65 @@ def test_deskew_alone_going_quiet_reopens_only_the_deskew_reader(caplog):
         assert 'GO2_MEDIA reopen channel=deskew' in caplog.text
     finally:
         src.close()
+
+
+def test_raw_stamp_going_back_keeps_frames_flowing():
+    """Codex 5 차 3: 6 초부터 원시 stamp 의 초만 낮추자 콜백은 18 초까지 오는데 화면 판은 5.96 초에 멎고 재열기도 없었다."""
+    clock = NS(t=0.)
+    src = Source(NS(robot=str(uuid4()), approval=NS(robot_serial='fake')), {}, object(), now=lambda: clock.t,
+                 include_depth=False, recorder=NS(lidar=lambda raw: None))
+    sent = []
+    for i in range(int(18*15.4)):
+        clock.t = i/15.4
+        message = sensor_message([FAR], stamp=i)
+        message.header.stamp.sec = 1000 if clock.t < 6 else 900          # 로봇 시계가 100 초 되돌아감
+        message.header.stamp.nanosec = i*1000
+        src.cloud(message)
+        src.publish_clouds()
+        item = src.sample('lidar')
+        if item is not None and (not sent or item[1]['seq'] != sent[-1][1]):
+            sent.append((clock.t, item[1]['seq']))
+    assert sent and sent[-1][0] > 17.5, f'last frame at {sent[-1][0] if sent else None:.2f} s'
+
+
+def test_cloud_bus_reopen_keeps_one_close_thread_per_topic_and_ignores_the_retired_reader(monkeypatch):
+    """Codex 5 차 2: 닫기가 막히면 교체 8 회에 닫기 스레드 8 개가 남고, 물러난 첫 읽기 콜백도 계속 전달됐다.
+    또 새 읽기의 Init 이 버스 잠금 안이라, 막히면 같은 버스의 odom 콜백도 기다렸다."""
+    import sys
+    from foothold_agent.mapping.inputs import CloudBus
+    made, block, init_block = [], threading.Event(), threading.Event()
+    class Subscriber:
+        def __init__(self, topic, kind):
+            self.topic = topic
+            made.append(self)
+        def Init(self, callback, queue):
+            self.callback = callback
+            if self.topic == media.RAW_TOPIC and len([m for m in made if m.topic == media.RAW_TOPIC]) == 3:
+                init_block.wait(2.)                                 # 세 번째 RAW 읽기의 Init 이 막힘
+        def Close(self):
+            block.wait(5.)
+    monkeypatch.setitem(sys.modules, 'unitree_sdk2py.core.channel', NS(ChannelSubscriber=Subscriber))
+    monkeypatch.setitem(sys.modules, 'unitree_sdk2py.idl.sensor_msgs.msg.dds_', NS(PointCloud2_=object))
+    monkeypatch.setitem(sys.modules, 'unitree_sdk2py.idl.nav_msgs.msg.dds_', NS(Odometry_=object))
+    bus, got, odom = CloudBus(), [], []
+    bus.subscribe(media.RAW_TOPIC, got.append)
+    bus.subscribe('rt/utlidar/robot_odom', odom.append, odometry=True)
+    before = threading.active_count()
+    results = [bus.reopen(media.RAW_TOPIC) for _ in range(8)]
+    assert results[0] is True and not any(results[1:])               # 앞 닫기가 안 끝났으면 다시 열지 않음
+    assert threading.active_count()-before <= 1
+    raw = [m for m in made if m.topic == media.RAW_TOPIC]
+    raw[0].callback('old')                                           # 물러난 읽기
+    raw[1].callback('new')
+    assert got == ['new']
+    block.set()
+    assert wait_for(lambda: not bus.closing[media.RAW_TOPIC].is_alive())
+    block.clear()
+    reopening = threading.Thread(target=bus.reopen, args=(media.RAW_TOPIC,), daemon=True)
+    reopening.start()                                                # 세 번째 RAW 읽기 Init 이 막힌 동안
+    assert wait_for(lambda: len([m for m in made if m.topic == media.RAW_TOPIC]) == 3)
+    odom_reader = [m for m in made if m.topic == 'rt/utlidar/robot_odom'][0]
+    done = threading.Event()
+    threading.Thread(target=lambda: (odom_reader.callback('pose'), done.set()), daemon=True).start()
+    assert done.wait(.5) and odom == ['pose']                        # 다른 토픽 콜백은 기다리지 않는다
+    init_block.set(); block.set()
