@@ -96,9 +96,12 @@ const press = (go: () => void) => ({ onClick: go, onKeyDown: (e: { key: string; 
   if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); go(); }
 } });
 /** 층 줄 썸네일: 컬러 렌더 위 그림이 있으면 그것(renders.ts), 없으면 판 썸네일 */
-function RenderThumb({ id, v }: { id: string; v?: MapVersion }) {
-  const top = useRender(id, 'top');
-  return top === null ? null : top ? <img className="u7-render" src={top} alt="" data-render="top" /> : <Thumb id={id} v={v} />;
+// 층 줄 썸네일 = 오른쪽 큰 칸과 같은 각도의 질감 컬러 퍼스펙(팀장 M1 「썸네일도 컬러 3D 탑뷰」 · 12/03 20:15). 정수직 탑(top.mini)은 작게 보면 붉은 선 평면도처럼 보여 뺌.
+// 퍼스펙이 없는 판은 탑 → 판 썸네일 차례
+export function RenderThumb({ id, v }: { id: string; v?: MapVersion }) {
+  const persp = useRender(id, 'persp'), top = useRender(id, 'top');
+  return persp === null || top === null ? null : persp ? <img className="u7-render" src={persp} alt="" data-render="persp" />
+    : top ? <img className="u7-render" src={top} alt="" data-render="top" /> : <Thumb id={id} v={v} />;
 }
 /** 판 없는 층 썸네일 = 같은 그림 작게(.empty .art 밝은 판 색 규칙을 그대로 받음) */
 const ThArt = () => <div className="th empty" data-th-art><EmptyArt className="art" /></div>;
