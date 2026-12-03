@@ -262,7 +262,8 @@ def test_direct_phone_uses_the_same_quiet_release_and_explicit_stop_policy(physi
     assert not sink.client.calls and not sink.emergency_client.calls
     assert h.send(peer, 'stop')['ok']
     sink.check_watchdog()
-    assert ('StopMove', ()) in sink.emergency_client.calls
+    # 리모컨 동작 상태 (1002) 로 몸이 움직이는 중: 앱 STOP 도 리모컨에 양보 (12/01 00:09 「앱에서 온 움직임만 앱 STOP 으로 0」)
+    assert ('StopMove', ()) not in sink.emergency_client.calls and sink.latched
 
 
 def test_phone_runtime_remote_state_is_healthy_but_unknown_and_stale_feedback_still_stop(monkeypatch, physical_h):

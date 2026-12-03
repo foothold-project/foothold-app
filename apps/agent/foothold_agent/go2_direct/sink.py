@@ -22,6 +22,7 @@ FEEDBACK_MAX_AGE_S = .20
 STOP_RETRY_S = .20
 STOP_BACKOFF_AFTER = 5     # StopMove 가 이만큼 잇달아 실패 (3104 등) 하면 그 길의 재시도를 늦추고 기록을 줄인다 (L5)
 STOP_BACKOFF_S = 1.0
+REMOTE_BODY_S = 2.0  # 막대 · 키를 놓은 뒤에도 이만큼은 리모컨이 남긴 몸 움직임 (걸음 끝 · 멈칫) 으로 본다
 QUIET_STOP_MAX_S = 1.0  # receipt-to-dispatch bound; an already running SDK RPC cannot be cancelled
 RUNNER_RELATCHED = ('START 실행기가 정지 잠금 상태입니다 (연결 프로그램이나 실행기가 다시 켜졌거나 해제가 닿지 않음) · '
                     '조종권자가 잠금을 풀어야 합니다')
@@ -180,6 +181,15 @@ class Go2Sink:
         self._hold_reason = None
         self.remote = None
         self._last_remote_activity = float('-inf')
+        self._last_app_motion = float('-inf')   # 앱 · 정책의 0 아닌 Move 를 마지막으로 보낸 때 (리모컨 양보 판정)
+        # 사람 STOP (앱 · 서버 user_stop · 음성) 으로 건 잠금. 스스로 건 잠금 (켜짐 · 연결 · 출력 끊김 · 닫힘 · 실행기 잠김)
+        # 은 앱 쪽 출력만 막고, 순정 몸에는 앱에서 온 움직임을 멈출 때만 정지 RPC 를 낸다 (팀장 12/03 18:28).
+        self._human_stop = False
+        self._self_latch = False   # 실행기 잠김 · 링크 끊김 닫힘이 올린 _operator_stop (사람 STOP 아님)
+        self._link_closing = False   # setup Gate 가 링크 끊김 (link_lost · transport_closed · connection_changed) 으로 거둠
+        self._app_motion_count = 0   # 앱 · 정책의 0 아닌 움직임 (받은 목표 · 보낸 Move) 순번
+        self._app_settled_count = 0   # 정지 확인 (held) · 쉬는 자세를 본 때의 위 순번
+        self._yield_at = None   # 정지를 리모컨에 마지막으로 양보한 때: 그 뒤 앱 움직임이 없으면 리모컨이 끝낸 몸에 정지하지 않음
         self._wait_operator_neutral = False
         self._operator_stop = False
         self._ordinary_hold = True
@@ -283,6 +293,7 @@ class Go2Sink:
         hold 거짓 (링크 아닌 사유) 이면 앞선 입력 끊김의 걸음 유지도 지워 지금처럼 StopMove 까지 낸다."""
         with self._lock:
             self._gait_hold = bool(hold and not self._operator_stop and not self._special_busy())
+            self._link_closing = bool(hold)
 
     def _zero_only(self):
         # Caller owns the memory lock.
@@ -313,6 +324,30 @@ class Go2Sink:
                 or self._closed.is_set() or self.error is not None):
             return False
         return self.remote.snapshot(include_state=False)[0] is True
+
+    def _hand_yield(self):
+        # Caller owns the memory lock. 손 리모컨이 몸을 쥐고 있으면 어느 정지 길 (일반 · 비상 · 풀어 주기 · 닫힘) 도
+        # StopMove · Move(0) 를 내지 않는다 (팀장 11/30 23:15 · 12/01 00:09 · Go2 X 12/03 18:13 링크 끊김 뒤 되풀이).
+        # ① 막대 · 키 활동 중 ② 리모컨 활동 (막대 · 순정 동작 상태) 이 앱의 마지막 움직임보다 뒤이고 그 뒤 REMOTE_BODY_S
+        # 안에 몸이 움직이는 중 (리모컨이 남긴 움직임). 출력 고장 (_fail) 정지만 지금처럼 리모컨도 덮는다.
+        if self.remote is None or self.error is not None:
+            return False
+        if self.remote.snapshot(include_state=False)[0] is True:
+            return True
+        last = self.remote.snapshot()[1]
+        if last <= self._last_app_motion or self.now()-last >= REMOTE_BODY_S or self._special_busy():
+            return False
+        sample = self._posture_sample()
+        return sample.get('sequence', -1) >= 0 and not sample['still']
+
+    def _body_stop_needed(self):
+        # Caller owns the memory lock. 스스로 _operator_stop 을 올린 잠금 (실행기 잠김 · 출력 닫힘, Go2 X 12/03 18:11 · 18:13)
+        # 은 끝나지 않은 앱 움직임 (받은 목표 · 보낸 Move · 특수 동작) 이 있을 때만 순정 몸에 정지 RPC 를 낸다. 앱 움직임은
+        # 그 뒤 정지 길이 「정지 확인 (held) · 쉬는 자세」 를 볼 때까지 끝나지 않은 것으로 본다. 사람 STOP · 출력 고장 ·
+        # 그 밖의 정지 (켜짐 · 승인 회수 · 신원 · 입력 끊김 등) 는 지금 규칙 그대로 (넓히는 것은 따로 결정).
+        self_lock = not self._human_stop and self.error is None and self._self_latch
+        return (not self_lock or self._special_busy() or self._special_recent or self._posture_stop_only
+                or self._motion_inflight or self._app_motion_count > self._app_settled_count)
 
     def movement_reason(self, *, neutral=False):
         with self._lock:
@@ -727,7 +762,7 @@ class Go2Sink:
             # STOP dominates every source; source arbitration is not an auth gate.
             if command.kind == 'stop':
                 if operator_stop:
-                    self._operator_stop = True
+                    self._operator_stop = self._human_stop = True
                     self._wait_operator_neutral = True
                     self._gait_hold = False   # 사람 STOP 은 StopMove
                 if self._app_control is False and not self._operator_stop:
@@ -763,7 +798,7 @@ class Go2Sink:
                     return
                 if (self._confirmed_generation == self.generation and
                         0 <= self.now()-self._feedback_received <= FEEDBACK_MAX_AGE_S):
-                    self._operator_stop = False
+                    self._operator_stop = self._human_stop = self._self_latch = False
                     self._runner_relatched = False
                     self._session_latch_due = False
                     if self.runner is not None and not self._runner_stopping:
@@ -835,6 +870,7 @@ class Go2Sink:
                 self._ramp_at = (*self._ramp_at[:2], stamp)
             self.pending = target
             if target != ZERO:
+                self._app_motion_count += 1
                 # 손 조종으로 다시 걸으면 지난 끊김의 걸음 유지 정지 · 특수 동작 기억은 끝
                 self._gait_hold = self._special_recent = False
             if not self.latched and self._neutral_required and velocity == ZERO:
@@ -1021,8 +1057,8 @@ class Go2Sink:
                 return
             if not emergency and active and not release:
                 return
-            if emergency and not release and self._hand_overrides_stop():
-                return
+            if not motion and self._hand_yield():
+                return   # 정지 RPC (StopMove · Move(0)) 는 어느 길이든 리모컨에 양보
             if not emergency and not release and self._app_control is False:
                 return
             if movement_epoch is not None and (self.latched or self._closed.is_set()
@@ -1030,6 +1066,8 @@ class Go2Sink:
                 return
             if motion:
                 self._motion_inflight = True
+                self._last_app_motion = self.now()
+                self._app_motion_count += 1
         try:
             self._call(client, method, *args)
         except (OSError, RuntimeError) as error:
@@ -1066,6 +1104,10 @@ class Go2Sink:
                 self._release_until = None  # sticky completion: #479 cannot restart it
                 return
             if self.now()-self._release_last.get(lane, float('-inf')) < STOP_RETRY_S:
+                return
+            if self._remote_active() or self._hand_yield() or not self._body_stop_needed():
+                # 조종권 하강 (링크 끊김 · 넘김) 의 풀어 주기 정지도 리모컨 조종 중이면 내지 않는다 (재시도 창은 그대로 끝남)
+                self._release_last[lane] = self.now()
                 return
             if self._resting_for_stop(sample):
                 # 쉬는 자세 (엎드림 · 앉음 정지) 는 정지 길 (_stop_output) 과 같이 SDK 호출을 생략한다. Go2 X 12/03
@@ -1143,6 +1185,7 @@ class Go2Sink:
                 # 화면도 잠금으로 맞추고 조종권자의 명시적 잠금 풀기를 기다린다 (SF-02).
                 relatched = self._runner_relatched = True
                 self._hold(preserve=self.latched)
+                self._self_latch = not self._operator_stop or self._self_latch
                 self._operator_stop = True
                 self._wait_operator_neutral = True
                 self._runner_release_until = None
@@ -1189,11 +1232,24 @@ class Go2Sink:
         with self._lock:
             if self._remote_active() and not self._operator_stop:
                 return
-            if self._hand_overrides_stop():
-                # 리모컨에 양보한 앱 STOP: 손을 떼면 두 길 모두 새로 한 번 보낸다 (서 있어도 생략 안 함).
-                self._stop_attempts.clear()
+            if self._hand_yield():
+                # 리모컨에 양보한 STOP (앱 STOP · 링크 끊김 · 닫힘).
+                self._yield_at = self.now()
                 self._held_stop_generation = None
                 return
+            if self._yield_at is not None and self._last_app_motion <= self._yield_at:
+                # 양보 뒤 앱 움직임이 없다: 리모컨이 끝내고 선 몸에는 새 정지 세대 (조종권 하강 · 링크 끊김 · 앱 STOP)
+                # 에도 StopMove · Move(0) 를 내지 않는다 (StopMove 는 Classic 을 100 으로 푼다 · 12/01 00:09 「앱에서 온
+                # 움직임만 앱 STOP 으로 0」). 리모컨 탓으로 볼 수 없는 움직임이나 표본 없음이면 지금처럼 낸다.
+                current = self._posture_sample()
+                if current.get('sequence', -1) >= 0 and current['still']:
+                    self._held_stop_generation = None
+                    return
+            else:
+                self._yield_at = None
+            if not self._body_stop_needed():
+                self._held_stop_generation = None
+                return   # 스스로 건 잠금 · 앱 움직임 없음: 앱 쪽 출력만 막고 순정 몸에는 아무것도 보내지 않는다
             self.actions.poll()
             if not force and not self._operator_stop and self.actions.executing is not None:
                 return  # only the accepted action's own held STOP generation
@@ -1224,6 +1280,8 @@ class Go2Sink:
                 held_notice = self._held_stop_notice(sample, generation, ready, force, held)
             if resting or held:
                 self._resting_lanes.add(lane)
+                if not self._motion_inflight:
+                    self._app_settled_count = self._app_motion_count   # 앱 움직임은 정지 확인 · 쉬는 자세로 끝남
             else:
                 resume = lane in self._resting_lanes
                 self._resting_lanes.discard(lane)
@@ -1236,7 +1294,10 @@ class Go2Sink:
         previous = self._stop_attempts.get(lane)
         # 같은 세대의 재시도: StopMove 가 잇달아 실패 (3104 순정 시간 초과 등) 하면 STOP_BACKOFF_AFTER 번 뒤부터 1 s 간격
         retry_s = STOP_BACKOFF_S if self._stop_failures(lane) >= STOP_BACKOFF_AFTER else STOP_RETRY_S
-        send_stop = (force or resume or previous is None or previous[0] != generation or
+        backoff = (previous is not None and previous[0] == generation
+                   and self._stop_failures(lane) >= STOP_BACKOFF_AFTER and self.now()-previous[1] < retry_s)
+        # 잇단 거절 (3104) 뒤에는 「움직임 — 다시 보냄」 (resume) 도 같은 간격을 지킨다 (12/03 18:13 0.1 s 마다)
+        send_stop = (force or (resume and not backoff) or previous is None or previous[0] != generation or
                      (not measured and self.now()-previous[1] >= retry_s))
         if quiet and measured and not send_stop:
             return
@@ -1478,6 +1539,10 @@ class Go2Sink:
     def close(self):
         self.lock_log.emit("stop", "output_closed")
         self.lock_log.emit("lock", "output_closed")
+        with self._lock:
+            # 링크 끊김의 닫힘 정지는 사람 STOP 이 아니다: 앞서 사람 STOP 이 없었으면 스스로 건 잠금 (앱 움직임만 멈춤).
+            # 승인 만료 · 신원 · 네트워크 카드 같은 그 밖의 닫힘은 지금 규칙 그대로.
+            self._self_latch = self._self_latch or (self._link_closing and not self._operator_stop)
         self._closed.set()
         self.cancel_posture('CLOSED')
         self._stop_requested.set()

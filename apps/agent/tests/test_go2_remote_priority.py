@@ -170,7 +170,8 @@ def test_remote_arrives_during_ordinary_stop_rejection_keeps_output_workers_heal
 
 def test_emergency_remote_failure_reported_and_retried_on_independent_lane(caplog):
     # 11/30 23:15 이후 막대가 이미 움직이는 동안에는 앱 STOP 이 보내지 않는다. 여기서는 리모컨이 비상 StopMove
-    # 호출 도중에 잡혀 거절과 겹치는 경우: 연결은 살고, 손이 떨어진 뒤 비상 길이 다시 보낸다 (3 회).
+    # 호출 도중에 잡혀 거절과 겹치는 경우: 연결은 살고, 리모컨 탓으로 볼 수 없는 움직임 (활동 뒤 2 s 넘음) 이면
+    # 비상 길이 다시 보낸다 (3 회). 12/03: 활동 뒤 2 s 안의 몸 움직임은 리모컨 몫이라 보내지 않는다.
     now, sink, _, emergency, session, client, _, frame = drive_rig()
     frame('stop', cause='user_stop')
     emergency.calls.clear()
@@ -182,7 +183,7 @@ def test_emergency_remote_failure_reported_and_retried_on_independent_lane(caplo
         return -1
     emergency.StopMove = reject
     for _ in range(3):
-        now.value += .6   # 앞 회의 리모컨 활동이 hold (0.5 s) 를 넘어 끝남
+        now.value += 2.1   # 앞 회의 리모컨 활동이 REMOTE_BODY_S (2 s) 를 넘어 끝남
         sample(session.feedback, next(seq), packet(), moving=True)
         session.feedback.consume(client)
         assert sink.check_watchdog()
@@ -224,7 +225,8 @@ def test_app_stop_yields_to_held_remote_until_release_then_stops_again():
     reason = sink.movement_reason()
     assert reason and '리모컨 조종 중' in reason
     assert any('리모컨 조종 중' in d['label'] for d in session._state()['devices_changed'])
-    # 손 뗌: hold (0.5 s) 가 지나면 두 길 모두 정지 출력을 다시 낸다 (로봇이 멈춰 있어도).
+    # 손 뗌 (12/03 고침): 리모컨이 끝내고 선 몸에는 정지 출력을 다시 내지 않는다 (StopMove 는 Classic 을 100 으로 푼다).
+    # 잠금은 그대로라 앱 속도는 버려진다.
     for tick in range(115, 130):
         now.value += .05
         sample(session.feedback, tick, packet())
@@ -233,9 +235,7 @@ def test_app_stop_yields_to_held_remote_until_release_then_stops_again():
         seq += 1
         sink.drain()
         sink.check_watchdog()
-    for lane in (normal, emergency):
-        assert ('Move', ZERO) in lane.calls and ('StopMove', ()) in lane.calls
-        assert all(args == ZERO for method, args in lane.calls if method == 'Move')
+    assert not normal.calls and not emergency.calls
     assert sink.latched and sink._operator_stop and session.operator_stop and session.core.latch
     assert sink.pending == ZERO and sink.movement_reason() == '비상정지가 걸려 있습니다'
 
@@ -246,17 +246,16 @@ def _remote_moving(now, session, seq):
     sample(session.feedback, seq, packet(ly=.8), moving=True)
 
 
-def test_close_stop_still_overrides_held_remote():
+def test_close_stop_yields_to_held_remote():
+    # 12/03 고침: 연결 프로그램 닫힘 (runtime revoke · link_lost) 도 손에 쥔 리모컨을 덮지 않는다.
     now, sink, _, emergency, session, client, _, _ = drive_rig()
     _remote_moving(now, session, 100)
     emergency.calls.clear()
     sink.close()
-    assert emergency.calls == [('Move', ZERO), ('StopMove', ())]
     for seq in range(101, 104):
         _remote_moving(now, session, seq)
         sink.check_watchdog()
-    assert emergency.calls.count(('StopMove', ())) == 4
-    assert all(args == ZERO for method, args in emergency.calls if method == 'Move')
+    assert emergency.calls == []
 
 
 def test_output_fault_stop_still_overrides_held_remote():

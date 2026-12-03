@@ -258,10 +258,11 @@ def test_automatic_renewal_past_thirty_minutes_keeps_sink_lease_and_latch():
         assert session.lease_id == lease and session.core.latch == latch
         assert gate.epoch == epoch and len(made) == 1
     assert len(saved) == 63  # Every fresh expiry is durable, including renewals.
+    before = len(made[0][1].calls)
     session.transport_closed(1006, retry=True)
     assert gate.active is None and session.lease_id is None and session.core.latch
-    # 소켓 닫힘은 Move(0) 만 (걸음 모드 유지 · mai 12/01 03:30)
-    assert made[0][1].calls[-1:] == [('Move',(0,0,0))] and ('StopMove',()) not in made[0][1].calls
+    # 소켓 닫힘은 스스로 건 잠금: 앱 움직임이 없었으니 순정 몸에 아무것도 보내지 않는다 (12/03 18:28 · 걸음 모드 유지)
+    assert made[0][1].calls[before:] == [] and ('StopMove',()) not in made[0][1].calls[before:]
 
 
 @pytest.mark.parametrize('failure', ['nic', 'serial', 'too_far', 'expired', 'feedback', 'disconnect'])
@@ -286,6 +287,7 @@ def test_revocation_stops_locks_and_cannot_rearm_same_approval(reason):
     session.receive({'t':'field_approval', 'expires_at':1100})
     activate()
     old_sink = gate.active.sink
+    before = len(made[0][1].calls)
     if reason == 'expiry': wall.value = 1100
     elif reason == 'monotonic-expiry': now.value += 101
     elif reason == 'revoke': session.receive({'t':'field_approval', 'expires_at':None})
@@ -297,8 +299,9 @@ def test_revocation_stops_locks_and_cannot_rearm_same_approval(reason):
     gate.apply(MotionCommand(velocity=(1.5,0,0)))
     assert gate.active is None and old_sink.latched and session.core.latch
     if reason in ('disconnect', 'transport', 'link-lost'):
-        # 링크 끊김은 Move(0) 만 (걸음 모드 유지 · mai 12/01 03:30)
-        assert made[0][1].calls[-1:] == [('Move',(0,0,0))] and ('StopMove',()) not in made[0][1].calls
+        # 링크 끊김은 스스로 건 잠금: 앱 움직임이 없었으니 순정 몸에 아무것도 보내지 않는다 (12/03 18:28).
+        # 앱 움직임이 있었을 때의 Move(0) 만 (걸음 모드 유지) 은 test_go2_remote_yield 와 link_loss_gait 시험이 본다
+        assert made[0][1].calls[before:] == []
     else:
         assert made[0][1].calls[-2:] == [('Move',(0,0,0)), ('StopMove',())]
     assert not session.lease_confirmed and session.lease_id is None
