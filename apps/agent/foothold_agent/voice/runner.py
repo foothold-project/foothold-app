@@ -138,7 +138,7 @@ WHY_OF = {**dict.fromkeys(('NOT_AUTHORIZED', 'AUTHORITY_LOST', 'LEASE_CHANGED', 
           **dict.fromkeys(('START_ACTIVE', 'LOWLEVEL_UNSUPPORTED', 'FACTORY_UNSUPPORTED', 'UNSUPPORTED', 'RUNNER_NOT_CONNECTED',
                            'MODE_READ_ONLY'), 'mode'),
           'RUNNER_IGNORED_REMOTE': 'remote', 'RUNNER_IGNORED_BUSY': 'busy'}
-# 알아들음 말을 내는 명령 (ack-<명령>.wav → ack.wav). 정지는 정지 길이 바로 대답, 상태는 그 답이 곧 대답.
+# 알아들음 말을 내는 명령: 명령과 상관없이 ack.wav 하나 「네, 알겠습니다.」 (R103 · 12/04). 깔린 옛 ack-<명령>.wav 는 부르지 않는다. 정지는 정지 길이 바로 대답, 상태는 그 답이 곧 대답.
 ACK = ('forward', 'back', 'left', 'right', 'turn_left', 'turn_right', 'turn_around', 'resume', 'return', 'sit', 'stand',
        'lie_down')
 ACT_QUIET = {'STOPPED'}  # 정지로 끊김: 「정지했습니다」 가 말한다
@@ -941,7 +941,7 @@ class Runner:
         # 받아들여 실행할 때만 (팀장 12/04 00:4x 「일어나」: 알아들음 말 뒤 정지 잠금 거절이 이어졌다). 막히면 까닭 말만.
         outcome = self._on_loop(self.actor.execute(result, mark=mark, server_ms=round((self.now() - t0) * 1000)))
         self.log.append(('command', outcome))
-        if command in ACK and outcome == 'sent' and self.say(f'ack-{command}', 'ack', worker=True, chime=False):
+        if command in ACK and outcome == 'sent' and self.say('ack', worker=True, chime=False):
             return outcome  # 화면으로 보냄: 알아들음 말로 (동작 말은 그 동작이 시작될 때 따로)
         # 대답 소리: <한 일>-<명령>.wav → <한 일>.wav → 묶음 소리 (sound.Replies)
         self.say(f'{outcome}-{command}', outcome, REPLY.get(outcome, 'error'), worker=True)

@@ -122,7 +122,7 @@ def test_latched_refusal_says_only_the_latch_reason():
     """팀장 12/04 00:4x 「일어나」: 「알아들었습니다」 뒤 정지 잠금 거절. 막힌 명령은 알아들음 말을 내지 않는다."""
     for command, said in (('stand', '일어나'), ('forward', '앞으로 가')):
         r, io = run(['헤이 풋홀드', said], [{'transcript': said, 'command': command}], StubActor('latched'))
-        assert real('ack') not in io.pcms and real('ack-forward') not in io.pcms
+        assert real('ack') not in io.pcms
         assert len(io.pcms) == 2  # 깨움 · 까닭
 
 
@@ -311,3 +311,21 @@ def test_announce_setup_plays_each_setup_cue_and_refuses_unknown_names():
         pass
     else:
         raise AssertionError('unknown cue must be refused')
+
+
+def test_r103_ack_and_r107_held_lines():
+    """팀장 R103: 행동 명령 대답은 「네, 알겠습니다.」 하나 (명령마다 다른 「알아들었습니다 …」 아님). R107: 조종권 거절 글귀."""
+    import ast
+    src = (REPLIES / 'make.py').read_text(encoding='utf-8')
+    start = src.index('SAY = {') + 6
+    say = ast.literal_eval(src[start:src.index('\n}\n', start) + 2])
+    assert say['ack'] == '네, 알겠습니다.'
+    assert say['held'] == '현재 조종권이 없습니다. 조종권 요청을 진행하세요.' == say['why-held']
+    assert not [name for name in say if name.startswith('ack-')]
+    assert not list(REPLIES.glob('ack-*.wav')) and (REPLIES / 'ack.wav').is_file()
+
+
+def test_every_action_command_says_the_one_r103_ack():
+    for command, said in (('forward', '앞으로 가'), ('turn_left', '왼쪽으로 돌아'), ('sit', '앉아'), ('return', '충전해')):
+        r, io = run(['헤이 풋홀드', said], [{'transcript': said, 'command': command}], StubActor('sent'))
+        assert io.pcms == [real('wake'), real('ack')], command

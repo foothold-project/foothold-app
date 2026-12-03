@@ -148,13 +148,13 @@ def test_greeting_refused_by_speaker_is_retried(tmp_path):
 
 def test_command_starts_without_waiting_for_the_acknowledgement(tmp_path):
     """팀장 12/03 12:45: 「알아들었습니다, 앞으로 가겠습니다」 는 받은 순간, 동작은 그 소리를 기다리지 않고 바로."""
-    r, io, actor = rig(tmp_path, ['ack-forward', 'ack', 'sent', 'no_lease'],
+    r, io, actor = rig(tmp_path, ['ack-forward', 'ack', 'sent', 'no_lease'],  # 옛 ack-forward 가 깔려 있어도
                        relay=lambda wav: {'command': 'forward', 'transcript': '앞으로 가'})
     assert r.handle(b'\0\0') == 'sent'
     assert actor.executed == ['forward']            # 알아들음 소리가 아직 막혀 있는데 실행됨
     io.gate.set()
     wait_for(lambda: not r._speaking())
-    assert io.played == ['ack-forward']             # 화면으로 보냄은 알아들음이 대신 (겹쳐 말하지 않음)
+    assert io.played == ['ack']                     # R103 「네, 알겠습니다.」 하나 (옛 ack-<명령> 은 부르지 않음 · 겹쳐 말하지 않음)
     r.close()
 
 
