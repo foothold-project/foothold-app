@@ -242,8 +242,8 @@ def simulator_world(world_id, spawn_floor_id):
     (simmgr/worlds/worlds.json, read by mujoco_launcher.spawn_arg) has its floor map."""
     key = world_id + '/' + spawn_floor_id if spawn_floor_id else world_id
     try:
-        entries = json.loads((sim_maps.WORLD_FOLDER / 'worlds.json').read_text())['worlds']
-        return key in entries or any(e.get('world_id') == key for e in entries.values())
+        entries = sim_maps.catalogue_entries()
+        return key in entries or any(e.get('world_id') == key for _, e in entries.values())
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False
 

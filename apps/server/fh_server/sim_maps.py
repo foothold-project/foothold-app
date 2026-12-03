@@ -272,15 +272,42 @@ def check_clearance(png, metadata, scenarios, clearance=.5):
                         raise ValueError('Preset waypoint lacks 0.5 m clearance')
 
 
-def load_worlds(folder):
+def site_folder():
+    """The outside catalogue of field-map worlds: FH_SIM_MAPS_DIR (the MuJoCo world folder simmgr already reads)
+    with a worlds.json of simmgr_static_worlds/1. Their boards stay outside the public repository. None = absent."""
+    value = os.environ.get('FH_SIM_MAPS_DIR', '').strip()
+    return Path(value) if value and (Path(value) / 'worlds.json').is_file() else None
+
+
+def catalogue_parts(folder):
+    """[(root, catalogue)]: the folder's worlds.json, plus the outside site_* catalogue for the packaged folder."""
     root = Path(folder).resolve(strict=True)
-    catalog = json.loads((root / 'worlds.json').read_text())
+    parts = [(root, json.loads((root / 'worlds.json').read_text()))]
+    extra = site_folder() if root == WORLD_FOLDER.resolve() else None
+    if extra is not None:
+        catalog = json.loads((extra / 'worlds.json').read_text())
+        if catalog.get('schema') != 'simmgr_static_worlds/1' or any(
+                e.get('world_id') not in C.SIM_SITE_WORLDS for e in catalog['worlds'].values()):
+            raise ValueError('Outside world catalogue may only add field-map (site_*) worlds')
+        parts.append((extra.resolve(strict=True), catalog))
+    return parts
+
+
+def catalogue_entries(folder=None):
+    """{key: (root, entry)} over the packaged and outside catalogues (simulation.simulator_world, simmgr spawn_arg)."""
+    return {key: (root, entry) for root, catalog in catalogue_parts(folder or WORLD_FOLDER)
+            for key, entry in catalog['worlds'].items()}
+
+
+def load_worlds(folder):
+    parts = catalogue_parts(folder)
+    root, catalog = parts[0]
     if catalog['schema'] == 'v2_map_worlds/1':
         return load_connected_worlds(root, catalog)
     if catalog['schema'] != 'simmgr_static_worlds/1':
         raise ValueError('Unsupported static catalogue')
     result, seen = [], set()
-    for entry in catalog['worlds'].values():
+    for root, entry in ((root, entry) for root, catalog in parts for entry in catalog['worlds'].values()):
         key = (entry['world_id'], entry['floor_id'])
         if any(not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', part) for part in key):
             raise ValueError('Static world/floor IDs must be simple stable identifiers')

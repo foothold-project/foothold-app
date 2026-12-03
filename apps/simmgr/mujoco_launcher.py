@@ -84,9 +84,10 @@ def spawn_arg(world, xyyaw):
     if not all(math.isfinite(v) for v in (x, y, yaw)):
         raise WorldValidationError('시작 자리 (spawn_xyyaw) 는 유한한 숫자', 'SIM_SPAWN_INVALID')
     try:
-        entries = json.loads((WORLDS / 'worlds.json').read_text())['worlds']
-        entry = entries.get(world.id) or next(e for e in entries.values() if e.get('world_id') == world.id)
-        map_file = WORLDS / entry['gt_map']
+        from apps.server.fh_server.sim_maps import catalogue_entries
+        entries = catalogue_entries(WORLDS)  # packaged + outside site_* catalogue (FH_SIM_MAPS_DIR)
+        root, entry = entries.get(world.id) or next(v for v in entries.values() if v[1].get('world_id') == world.id)
+        map_file = root / entry['gt_map']
         meta = map_yaml(map_file.read_bytes())
         width, height, pixels = gray_pixels((map_file.parent / meta['image']).read_bytes())
     except (OSError, ValueError, KeyError, TypeError, StopIteration):
