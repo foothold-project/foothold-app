@@ -114,6 +114,12 @@ export function judgePick(o: PickIn): PickOut {
   }
   return { kind: 'goal', x, y, z };
 }
+/** 라이다 3D 우클릭 자리(로봇 기준 앞 · 왼쪽 m · lidar3d floorPick) → 지도 좌표: 서버 위치(loc)에 얹음. 위치 · 방향이 없으면 null(judgePick 이 조종권 먼저 보고 무시) */
+export const lidarGoalAt = (loc: { x?: number | null; y?: number | null; yaw?: number | null } | null | undefined, p: { fwd: number; left: number } | null) => {
+  if (!p || loc?.x == null || loc.y == null || loc.yaw == null) return null;
+  const c = Math.cos(loc.yaw), s = Math.sin(loc.yaw);
+  return { x: loc.x + c * p.fwd - s * p.left, y: loc.y + s * p.fwd + c * p.left };
+};
 const inGrid = (g: Grid, x: number, y: number) => { const [c, r] = cellOf(g, x, y); return c >= 0 && r >= 0 && c < g.w && r < g.h; };
 
 /** 누름 판정(옛 tap: 한 손가락 · 8 px · 0.5 s). PC 마우스 = 오른쪽 단추를 뗄 때(8 px 안 · 0.5 s 안), 폰 · 펜 = 0.5 s 동안 8 px 안에 머물면 그때 바로.

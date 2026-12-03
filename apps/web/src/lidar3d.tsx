@@ -11,6 +11,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import * as THREE from 'three';
 import { ORBIT0, ORBIT_PHI, dragOrbit, orbitBack, orbitCam, type Orbit3 } from './orbit3';
 import { RearBack } from './rearback';
+import { bindGoalPress } from './screens/u4/goalview';
 import { rollPitch, steadyPose, tiltWxyz } from './steady';
 import { CELL_M, type DriveFeed, type Pose } from './drivemedia';
 import { go2Body, loadGo2, tiltOf, type Pose as Go2Pose } from './go2model';
@@ -108,6 +109,15 @@ export function likeView(like: readonly [number, number], w: number, h: number) 
   const half = Math.atan(Math.tan((FOV / 2) * Math.PI / 180) * (like[0] / like[1]));   // 작은 칸의 가로 반화각
   return { fov: (2 * Math.atan(Math.tan(half) / (w / h)) * 180) / Math.PI, k: w / like[0] };
 }
+/** 우클릭 목표점(팀장 12/03 18:56 「라이다 칸도 다른 3D 칸과 같은 조작」): 칸 안 비율 자리(nx · ny 0~1)의 광선이 바닥(floorZ · 그린 격자 높이)에
+ *  닿는 곳을 로봇 기준 앞(fwd) · 왼쪽(left) m 로. 라이다 판 틀(odom · map · lidar_link)과 상관없이 로봇 자리에서 잰 몫이라 부르는 쪽이 지도 위치에 얹는다. 바닥에 닿지 않으면 null */
+export function floorPick(cam: THREE.PerspectiveCamera, nx: number, ny: number, floorZ: number, r: Pose) {
+  cam.updateMatrixWorld();
+  const o = cam.position.clone(), d = new THREE.Vector3(nx * 2 - 1, 1 - ny * 2, 0.5).unproject(cam).sub(o).normalize();
+  if (d.z > -1e-6) return null;
+  const t = (floorZ - o.z) / d.z, dx = o.x + d.x * t - r.x, dy = o.y + d.y * t - r.y, c = Math.cos(r.yaw), s = Math.sin(r.yaw);
+  return t > 0 ? { fwd: c * dx + s * dy, left: -s * dx + c * dy } : null;
+}
 /** «위» 높이 · «3D» 비스듬히 보는 거리(m) */
 const TOP_H = 12, ISO = 5;
 
@@ -145,9 +155,11 @@ type Blk = { o: THREE.Object3D; pos: Float32Array; col: Float32Array; k: number;
 /** ratio = 그리는 픽셀 비율 상한(기본 2 — 그대로). 실기 직결 조종은 1: 큰 화면 교환 때 다시 그리는 비용이 조종 명령 주기를 막지 않게(RV-455 1).
  *  legend = 칸 안 색 범례(작은 칸이 아니면 기본으로). views = 시점 단추 셋(따라 · 위 · 3D, U1-08). 「보기」 줄이 따로 있는 LidarMap · 저장 지도는 끄고 옛 «로봇 뒤에서 보기» 하나 */
 /** compact = 로봇 탭 작은 칸: 점을 가리는 «센서 잔상» 단추 · «자세 정보 없음» · 높이 범례를 빼고 점만(조정 23:39). 끌기 · 상한 등 나머지는 small 과 따로 */
-export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like, legend = !small && !compact, look = 'points', go2 = null, views = true, real = false, rear = true, wide = false }: { feed: DriveFeed; small: boolean; onFail: () => void; ratio?: number; compact?: boolean; legend?: boolean; look?: Look; go2?: Go2Pose; views?: boolean; /** 실기 = 자세 떨림 거르기(steady · W71) */ real?: boolean; /** 「뒤 2 m」(RearBack) 되돌림 단추. 로봇 탭은 false(시점 = 앞 / 뒤 한 단추 · APPROVED-SIAN 15 · W180) */ rear?: boolean; /** 넓게 보기(WIDE_* · A3) */ wide?: boolean; /** 작은 칸 크기 — 이 칸을 그 칸과 같은 그림으로(likeView) */ like?: readonly [number, number] }) {
+export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like, legend = !small && !compact, look = 'points', go2 = null, views = true, real = false, rear = true, wide = false, goal }: { feed: DriveFeed; small: boolean; onFail: () => void; ratio?: number; compact?: boolean; legend?: boolean; look?: Look; go2?: Go2Pose; views?: boolean; /** 실기 = 자세 떨림 거르기(steady · W71) */ real?: boolean; /** 「뒤 2 m」(RearBack) 되돌림 단추. 로봇 탭은 false(시점 = 앞 / 뒤 한 단추 · APPROVED-SIAN 15 · W180) */ rear?: boolean; /** 넓게 보기(WIDE_* · A3) */ wide?: boolean; /** 작은 칸 크기 — 이 칸을 그 칸과 같은 그림으로(likeView) */ like?: readonly [number, number]; /** 우클릭(PC) · 길게 누름(폰) 목표점: 로봇 기준 앞 · 왼쪽 m(floorPick · 바닥 밖 null). 로봇 탭 큰 3D 칸과 같은 goalview bindGoalPress */ goal?: (p: { fwd: number; left: number } | null) => void }) {
   const host = useRef<HTMLDivElement>(null), cur = useRef(feed), joints = useRef(go2), [mode, setMode] = useState<Mode>('chase'), again = useRef(() => {}), aim = useRef((_: 'top' | 'free') => {}), [narrow, setNarrow] = useState(false), first = useRef(look), relook = useRef((_: Look) => {}), stance = useRef(() => {}), home = useRef(() => {}), [moved, setMoved] = useState(false), realR = useRef(real);
   realR.current = real;
+  const goalR = useRef(goal);
+  goalR.current = goal;
   const [sensorTrail, setSensorTrail] = useState<string | null>(null);
   const sensorTrailRef = useRef(sensorTrail);
   sensorTrailRef.current = sensorTrail;
@@ -370,6 +382,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
     };
     const turn = (u: Partial<Orbit3>) => { v.back = false; v.user = { ...v.user, ...u }; setMoved(true); place(); draw(); };
     const hand = small ? null : dragOrbit(canvas, () => v.user, turn);
+    const unpick = small || !goalR.current ? null : bindGoalPress(canvas, (x, y, w, h) => goalR.current?.(w && h ? floorPick(cam, x / w, y / h, grid.position.z, v.r ?? { x: 0, y: 0, z: 0, yaw: 0 }) : null));   // 끌기 · 휠 = dragOrbit, 우클릭 = 목표(로봇 탭 큰 3D 칸 RearCam 과 같은 두 줄)
     home.current = () => {
       hand?.clear(); setMoved(false);
       if (v.user === ORBIT0) return;
@@ -432,7 +445,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
     const next = () => { st = 0; if (!live) return; steps[si++](); if (si < steps.length) st = window.setTimeout(next, 0); };
     st = window.setTimeout(next, 0);
     return () => {
-      live = false; clearTimeout(st); if (p.raf) cancelAnimationFrame(p.raf); clearInterval(t); ro?.disconnect(); io?.disconnect(); document.removeEventListener('visibilitychange', vis); hand?.dispose(); if (v.raf) cancelAnimationFrame(v.raf);
+      live = false; clearTimeout(st); if (p.raf) cancelAnimationFrame(p.raf); clearInterval(t); ro?.disconnect(); io?.disconnect(); document.removeEventListener('visibilitychange', vis); hand?.dispose(); unpick?.(); if (v.raf) cancelAnimationFrame(v.raf);
       for (const { o } of layers) { o.geometry.dispose(); o.material.dispose(); }
       cube.dispose(); bigCube.dispose(); blocks.forEach((b) => b.free()); unrim(); mat.map?.dispose(); mat.dispose(); dot.dispose(); bigDot.dispose(); skin.dispose(); bot.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
       grid.dispose(); g.dispose(); g.forceContextLoss(); canvas.remove();

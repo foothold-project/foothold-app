@@ -1,9 +1,10 @@
 // RB-LIDAR-3D · RB-UNITREE-LOOK-WEB: 라이다 칸 3D/위에서 바꾸기, 상자 상한·색, 시점 되돌림, 천장 숨김은 위에서만, 안 보이면 그리기 멈춤. jsdom 엔 WebGL 이 없어 three 의 WebGLRenderer 만 그리기 횟수를 세는 가짜로 바꾼다(그림은 headless Chrome 캡처 runs/rb-lidar-3d).
 import { act } from 'react';
+import * as THREE from 'three';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DriveFeed } from '../drivemedia';
-import { BLOCK, BLOCK_UP, CAP_BIG, CAP_PHONE, CAP_SMALL, EDGE_LUT, EDGE_PX, EDGE_SCALE, LUT, Lidar3D, capFor, fillBoxes, fillEdges, fillRange, likeView, rgbOf } from '../lidar3d';
+import { BLOCK, BLOCK_UP, CAP_BIG, CAP_PHONE, CAP_SMALL, EDGE_LUT, EDGE_PX, EDGE_SCALE, LUT, Lidar3D, capFor, floorPick, fillBoxes, fillEdges, fillRange, likeView, rgbOf } from '../lidar3d';
 import { BANDS, HEX, LEGEND_BG, TOP_M, levelOf } from '../heightcolor';
 import { JOINTS, type Pose } from '../go2model';
 import { CEIL_M } from '../drivemedia';
@@ -635,5 +636,46 @@ describe('큰 칸 = 작은 칸 그림(likeView · mai 18:27 반려)', () => {
     expect(hHalf(v.fov, 816, 928)).toBeCloseTo(hHalf(55, 248, 150), 9);
     expect(v.k).toBeCloseTo(816 / 248, 9);
     expect(v.fov).toBeGreaterThan(55);
+  });
+});
+
+describe('라이다 칸 기본 시점 · 3D 조작 = 다른 3D 칸(팀장 12/03 04:40 · 17:55 · 18:56)', () => {
+  const at = (x: number, ver: number, yaw = 0) => ({ ...feed(3, ver), pose: { x, y: 2, z: 0, yaw } }) as DriveFeed;
+  const nums = (k: string) => $('[data-lidar3d]')!.dataset[k]!.split(',').map(Number);
+  const frames: FrameRequestCallback[] = [];
+  const run = (n: number) => { let t = 0; for (let i = 0; i < n && frames.length; i++) act(() => { frames.shift()!(t += 16); }); };
+  beforeEach(() => { frames.length = 0; vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => { frames.push(f); return frames.length; }); vi.stubGlobal('cancelAnimationFrame', () => {}); });
+  const mount = (o: { compact?: boolean; wide?: boolean; like?: readonly [number, number]; goal?: (p: { fwd: number; left: number } | null) => void }) => {
+    act(() => { root!.render(<LidarMap feed={at(1, 1)} empty="" bare rear={false} real {...o} />); }); act(() => { vi.advanceTimersByTime(5); }); run(50);
+    return { cam: nums('l3Cam'), at: nums('l3At') };
+  };
+  it('작은 칸(compact) · 큰 칸(same = like) · 넓게(wide) 셋 다 기본 카메라 = 로봇 뒤 2 m · 위 1.6 m 에서 앞 1.5 m (옛 wide 뒤 12 m · 위 18 m 아님)', () => {
+    const small = mount({ compact: true }), big = mount({ like: [248, 150] }), wide = mount({ wide: true });
+    const a = small.at, c = small.cam;   // l3At = 보는 곳 · l3Cam = 보는 곳에서 카메라까지
+    expect(a[0]).toBeCloseTo(1 + 1.5, 5); expect(a[1]).toBeCloseTo(2, 5);
+    expect(a[0] + c[0]).toBeCloseTo(1 - 2, 5); expect(a[1] + c[1]).toBeCloseTo(2, 5); expect(a[2] + c[2]).toBeCloseTo(1.6, 5);
+    expect(big).toEqual(small); expect(wide).toEqual(small);   // 칸을 바꿔도 시점이 튀지 않음
+  });
+  it('floorPick: 기본 시점 가운데 아래 = 로봇 앞 바닥 · 오른쪽 = 오른쪽(left < 0) · 하늘 = null', () => {
+    const cam = new THREE.PerspectiveCamera(55, 248 / 150, 0.05, 400), r = { x: 1, y: 2, z: 0, yaw: 0 };
+    cam.up.set(0, 0, 1); cam.position.set(-1, 2, 1.6); cam.lookAt(2.5, 2, 0); cam.updateProjectionMatrix();
+    const mid = floorPick(cam, 0.5, 0.5, -0.3, r)!;
+    expect(mid.fwd).toBeGreaterThan(1.5); expect(mid.left).toBeCloseTo(0, 6);
+    expect(floorPick(cam, 0.8, 0.7, -0.3, r)!.left).toBeLessThan(0);
+    expect(floorPick(cam, 0.5, 0.01, -0.3, r)).toBeNull();
+    const turned = floorPick(cam, 0.5, 0.5, -0.3, { ...r, yaw: Math.PI / 2 })!;   // 같은 바닥점을 북쪽 보는 로봇 기준으로: 앞 0 · 오른쪽
+    expect(turned.fwd).toBeCloseTo(0, 6); expect(turned.left).toBeLessThan(0);
+  });
+  const mouse = (type: string, x: number, y: number, button: number, t: number) => { const e = new Event(type, { bubbles: true, cancelable: true }); Object.assign(e, { pointerId: 1, clientX: x, clientY: y, button, pointerType: 'mouse' }); Object.defineProperty(e, 'timeStamp', { value: t }); act(() => { $('canvas')!.dispatchEvent(e); }); };
+  it('큰 칸 우클릭 = 목표점(goal 에 로봇 기준 앞 · 왼쪽) · 우클릭 끌기 · 왼쪽 누름은 목표 없음', () => {
+    const got: ({ fwd: number; left: number } | null)[] = [];
+    mount({ like: [248, 150], goal: (p) => got.push(p) });
+    vi.spyOn($('canvas')!, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 248, height: 150, right: 248, bottom: 150, x: 0, y: 0, toJSON: () => ({}) } as DOMRect);
+    mouse('pointerdown', 124, 100, 2, 0); mouse('pointerup', 124, 100, 2, 100);
+    expect(got).toHaveLength(1); expect(got[0]!.fwd).toBeGreaterThan(0); expect(Math.abs(got[0]!.left)).toBeLessThan(0.01);
+    mouse('pointerdown', 124, 100, 2, 200); mouse('pointermove', 160, 100, 2, 250); mouse('pointerup', 160, 100, 2, 300);   // 끌기(8 px 넘음)
+    mouse('pointerdown', 124, 100, 0, 400); mouse('pointerup', 124, 100, 0, 450);   // 왼쪽 단추
+    expect(got).toHaveLength(1);
+    const menu = new Event('contextmenu', { bubbles: true, cancelable: true }); act(() => { $('canvas')!.dispatchEvent(menu); }); expect(menu.defaultPrevented).toBe(true);   // 브라우저 메뉴 대신 목표
   });
 });

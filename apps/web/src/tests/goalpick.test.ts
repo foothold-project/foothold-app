@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { LONG_MS, MIN_UP, PICK_NOTE, TAP_MS, TAP_PX, cellOf, createPress, judgePick, pickSurface, worldOf, type Grid, type Hit, type PickIn } from '../goalpick';
+import { LONG_MS, MIN_UP, PICK_NOTE, TAP_MS, TAP_PX, cellOf, createPress, judgePick, lidarGoalAt, pickSurface, worldOf, type Grid, type Hit, type PickIn } from '../goalpick';
 
 const HOUSE = resolve(__dirname, '../../../../mobile/sim/assets/collapsed-house-v2');
 const scene = JSON.parse(readFileSync(`${HOUSE}/scene.json`, 'utf8')) as { models: { name: string; mesh: string; pos: number[]; quat: number[] }[]; meshes: Record<string, { p: number[]; i: number[] }> };
@@ -147,3 +147,19 @@ describe('W119 3D 목표점 크기 · 경로 시작(mai 01:13)', () => {
   });
 });
 
+
+describe('라이다 3D 우클릭 → 지도 좌표(lidarGoalAt · 팀장 12/03 18:56)', () => {
+  it('로봇 기준 앞 · 왼쪽 m 를 서버 위치 · 방향에 얹음', () => {
+    expect(lidarGoalAt({ x: 10, y: 5, yaw: 0 }, { fwd: 2, left: 1 })).toEqual({ x: 12, y: 6 });
+    const q = lidarGoalAt({ x: 10, y: 5, yaw: Math.PI / 2 }, { fwd: 2, left: 1 })!;
+    expect(q.x).toBeCloseTo(9, 9); expect(q.y).toBeCloseTo(7, 9);   // 북쪽을 보는 로봇: 앞 = +y · 왼쪽 = −x
+  });
+  it('위치 · 방향이 없거나 바닥 밖이면 null → judgePick 은 조종권 먼저(없으면 lease · 있으면 무시)', () => {
+    expect(lidarGoalAt({ x: 1, y: 2, yaw: null }, { fwd: 1, left: 0 })).toBeNull();
+    expect(lidarGoalAt({ x: 1, y: 2, yaw: 0 }, null)).toBeNull();
+    const g: Grid = { w: 100, h: 100, res: 0.1, origin: [0, 0, 0], free: null };
+    const base: PickIn = { inView: true, mine: false, latched: false, remote: false, busy: false, grid: g, at: lidarGoalAt({ x: 2, y: 2, yaw: 0 }, { fwd: 1, left: 0 }) };
+    expect(judgePick(base)).toEqual({ kind: 'lease' });   // 조종권 없으면 다른 3D 칸과 같이 막힘
+    expect(judgePick({ ...base, mine: true })).toEqual({ kind: 'goal', x: 3, y: 2, z: NaN });
+  });
+});
