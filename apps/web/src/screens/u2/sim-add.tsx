@@ -58,7 +58,10 @@ export const WORLD_BUSY = '다른 세계의 시뮬 로봇이 돌고 있어 지�
 /** 세계의 환경(계약 생성물에 env 칸이 오기 전이라 선택 칸으로 읽음 · 없으면 site) */
 export const worldEnv = (w: SimWorld): SimEnv | 'site' => { const e = (w as { env?: unknown }).env; return e === 'empty' || e === 'obstacles' ? e : 'site'; };
 /** 그 환경의 세계. 같은 환경이 둘이면 지도 탭 렌더가 있는 우리 세계 먼저(장애물 = 장애물 경기장 · 팀장 12/03 12:07) */
-export const envWorld = (env: SimEnv, worlds: SimWorld[]) => { const all = worlds.filter((w) => worldEnv(w) === env); return all.find((w) => SIM_RENDER[w.id.split('/')[0]]) ?? all[0]; };
+/** 장애물 = 우리 장애물 경기장만(팀장 12/04 00:23 「우리가 새로 만든 장애물 지도가 아님」): 옛 sim_obstacles(흰 상자 「장애물 · 바닥」)로 넘어가지 않고, 경기장이 목록에 없으면 칩이 꺼지고 까닭 한 줄 */
+export const envWorld = (env: SimEnv, worlds: SimWorld[]) => { const all = worlds.filter((w) => worldEnv(w) === env); const ours = all.find((w) => SIM_RENDER[w.id.split('/')[0]]); return env === 'obstacles' ? ours : ours ?? all[0]; };
+/** 지도 칩에 안 보일 세계: 환경 칩 세계(빈 공간 · 장애물 · 경기장) */
+const ENV_WORLDS = new Set(['sim_empty', 'sim_obstacles', 'obstacle_arena']);
 export const NAME_MAX = 128;
 /** 이름을 비우면 붙는 이름(팀장 11/30 20:50 · 12/02 14:30 A2): 서버 auto_name(조직의 다음 K-번호). 칸의 흐린 글은 지금 보이는 이름으로 짐작한 다음 번호 */
 export const nextK = (names: string[]) => `K-${String(Math.max(0, ...names.map((n) => /^K-(\d+)$/.exec(n.trim())?.[1]).filter(Boolean).map(Number)) + 1).padStart(2, '0')}`;
@@ -177,13 +180,16 @@ export function SimAdd({ close, done, cancel, names = [], tidy }: {
   }, [read, cancel]);
 
   const worlds = data?.catalog.worlds ?? [];
-  const sites = worlds.filter((w) => worldEnv(w) === 'site');
+  // 지도 칩 = 휴지통 밖 지도 탭 세계만(팀장 12/04 00:23 「예전 지도들 휴지통에」): 지도 나무를 받은 뒤, 살아 있는 시뮬 건물이 있는 세계만
+  const live = new Set(places.flatMap(({ building }) => [building.id, building.sim_world_id ?? '']).filter(Boolean));
+  const sites = worlds.filter((w) => worldEnv(w) === 'site' && !ENV_WORLDS.has(w.id.split('/')[0])
+    && (!places.length || live.has(w.id.split('/')[0]) || live.has(w.map_id ?? '')));
   const environments = { empty: envWorld('empty', worlds), obstacles: envWorld('obstacles', worlds) };
   const site = sites.find((w) => w.id === siteId) ?? sites[0];
   // 지도 탭에 등록된 시뮬 세계(빈 공간 · 장애물은 위 칩) 가운데 서버 목록(sites)에 없는 것 = 회색 잠금 카드(기존 .addf-map:disabled)
   const served = new Set(sites.flatMap((w) => [w.id.split('/')[0], w.map_id ?? '']));
   const lockedMaps = data ? places.filter(({ site: s, building: b, floor: f }) => (s as { purpose?: string }).purpose !== 'REAL' && b.sim_world_id
-    && b.sim_world_id !== 'sim_empty' && b.sim_world_id !== 'sim_obstacles' && f.approved_version_id && !served.has(b.sim_world_id) && !served.has(b.id))
+    && !ENV_WORLDS.has(b.sim_world_id) && f.approved_version_id && !served.has(b.sim_world_id) && !served.has(b.id))
     .filter((p, i, all) => all.findIndex((q) => q.building.id === p.building.id) === i) : [];   // 세계(건물)마다 카드 하나 · 그림은 첫 층
   const world = env ? environments[env] : site;
   const spawns = world?.spawn_floor_ids ?? [];
