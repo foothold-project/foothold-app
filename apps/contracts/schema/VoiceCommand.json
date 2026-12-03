@@ -9,18 +9,13 @@
     "turn_left",
     "turn_right",
     "turn_around",
+    "stop",
     "resume",
     "return",
     "sit",
     "stand",
     "lie_down",
-    "Stretch",
-    "Hello",
-    "Heart",
-    "Greet",
-    "stop",
-    "status",
-    "pair_qr"
+    "status"
   ],
   "type": "string"
 }

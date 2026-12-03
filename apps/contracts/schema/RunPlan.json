@@ -9,9 +9,7 @@
             "PHOTO",
             "WAIT",
             "OPERATOR_CONFIRM",
-            "SENSOR_LOG",
-            "GAIT_SWITCH",
-            "GAS_MEASURE"
+            "SENSOR_LOG"
           ],
           "title": "Action",
           "type": "string"
@@ -71,12 +69,7 @@
               "sensor_log.rgb",
               "sensor_log.depth",
               "sensor_log.lidar",
-              "sensor_log.battery",
-              "gait.classic",
-              "gait.sport",
-              "gait.start",
-              "gait.ame2",
-              "gas.virtual"
+              "sensor_log.battery"
             ],
             "type": "string"
           },

@@ -95,11 +95,7 @@
             "v5_building",
             "plant_a",
             "warehouse",
-            "factory_site",
-            "sim_empty",
-            "sim_obstacles",
-            "terrain_course",
-            "obstacle_arena"
+            "factory_site"
           ],
           "title": "World Id",
           "type": "string"
@@ -300,12 +296,6 @@
       "format": "uuid",
       "title": "Owner Id",
       "type": "string"
-    },
-    "rehearsal": {
-      "default": false,
-      "description": "임시 예행 로봇으로 띄운다 (팀장 12/03 17:27). 서버에서는 robot_id 없이 새 몸 · 목록 · 일정 · 기록에서 숨김 · 지우면 보관 · 화면 신호가 끊기면 서버가 지움. 담당자당 상한에 세지 않고 동시 실행 수에는 센다. demo 와 함께 쓸 수 없다.",
-      "title": "Rehearsal",
-      "type": "boolean"
     },
     "robot_id": {
       "format": "uuid",

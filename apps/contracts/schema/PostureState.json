@@ -21,8 +21,7 @@
         "UNKNOWN",
         "LYING",
         "STANDING",
-        "TRANSITIONING",
-        "SITTING"
+        "TRANSITIONING"
       ],
       "title": "State",
       "type": "string"

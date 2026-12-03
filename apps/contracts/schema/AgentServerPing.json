@@ -7,10 +7,7 @@
       "anyOf": [
         {
           "items": {
-            "enum": [
-              "metrics",
-              "gait_message"
-            ],
+            "const": "metrics",
             "type": "string"
           },
           "maxItems": 8,

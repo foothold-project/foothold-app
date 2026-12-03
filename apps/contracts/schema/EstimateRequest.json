@@ -32,7 +32,7 @@
         }
       ],
       "default": null,
-      "description": "생략하면 로봇 default_gait, 그것도 없으면 start.",
+      "description": "생략하면 로봇 default_gait. 둘 다 없으면 400.",
       "title": "Gait"
     },
     "robot_id": {

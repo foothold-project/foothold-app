@@ -2,8 +2,8 @@
   "$id": "fh-app/1/EstimateSource",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "enum": [
-    "MEASURED",
-    "TABLE_UNMEASURED"
+    "SIM_MEASURED",
+    "REAL_MEASURED"
   ],
   "type": "string"
 }

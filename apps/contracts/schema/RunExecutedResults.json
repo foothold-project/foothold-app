@@ -1,185 +1,5 @@
 {
   "$defs": {
-    "GasChannelReading": {
-      "additionalProperties": false,
-      "properties": {
-        "avg": {
-          "title": "Avg",
-          "type": "number"
-        },
-        "gas": {
-          "enum": [
-            "O2",
-            "CO2",
-            "H2S",
-            "CO",
-            "LEL"
-          ],
-          "title": "Gas",
-          "type": "string"
-        },
-        "hi": {
-          "title": "Hi",
-          "type": "number"
-        },
-        "lo": {
-          "title": "Lo",
-          "type": "number"
-        },
-        "samples": {
-          "items": {
-            "type": "number"
-          },
-          "maxItems": 20,
-          "minItems": 1,
-          "title": "Samples",
-          "type": "array"
-        },
-        "unit": {
-          "enum": [
-            "%",
-            "ppm",
-            "% LEL"
-          ],
-          "title": "Unit",
-          "type": "string"
-        }
-      },
-      "required": [
-        "gas",
-        "unit",
-        "avg",
-        "lo",
-        "hi",
-        "samples"
-      ],
-      "title": "GasChannelReading",
-      "type": "object"
-    },
-    "GasReading": {
-      "additionalProperties": false,
-      "description": "GAS_MEASURE 결과. virtual 은 늘 true (상위 · 가상 값). level 은 마지막 창 판정, first_level 은 처음 창",
-      "properties": {
-        "channels": {
-          "items": {
-            "$ref": "#/$defs/GasChannelReading"
-          },
-          "maxItems": 5,
-          "minItems": 5,
-          "title": "Channels",
-          "type": "array"
-        },
-        "first_level": {
-          "enum": [
-            "NORMAL",
-            "WARN",
-            "DANGER"
-          ],
-          "title": "First Level",
-          "type": "string"
-        },
-        "hz": {
-          "const": 1,
-          "title": "Hz",
-          "type": "integer"
-        },
-        "level": {
-          "enum": [
-            "NORMAL",
-            "WARN",
-            "DANGER"
-          ],
-          "title": "Level",
-          "type": "string"
-        },
-        "remeasured": {
-          "title": "Remeasured",
-          "type": "boolean"
-        },
-        "sample_s": {
-          "maximum": 30,
-          "minimum": 1,
-          "title": "Sample S",
-          "type": "integer"
-        },
-        "spot": {
-          "enum": [
-            "normal",
-            "wastewater",
-            "loading",
-            "underground"
-          ],
-          "title": "Spot",
-          "type": "string"
-        },
-        "trigger": {
-          "anyOf": [
-            {
-              "enum": [
-                "O2",
-                "CO2",
-                "H2S",
-                "CO",
-                "LEL"
-              ],
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Trigger"
-        },
-        "virtual": {
-          "const": true,
-          "title": "Virtual",
-          "type": "boolean"
-        },
-        "window_s": {
-          "maximum": 600,
-          "minimum": 30,
-          "title": "Window S",
-          "type": "integer"
-        }
-      },
-      "required": [
-        "virtual",
-        "spot",
-        "level",
-        "first_level",
-        "trigger",
-        "remeasured",
-        "hz",
-        "window_s",
-        "sample_s",
-        "channels"
-      ],
-      "title": "GasReading",
-      "type": "object"
-    },
-    "RunBatterySample": {
-      "additionalProperties": false,
-      "properties": {
-        "elapsed_s": {
-          "maximum": 3600,
-          "minimum": 0,
-          "title": "Elapsed S",
-          "type": "number"
-        },
-        "soc": {
-          "maximum": 100,
-          "minimum": 0,
-          "title": "Soc",
-          "type": "number"
-        }
-      },
-      "required": [
-        "elapsed_s",
-        "soc"
-      ],
-      "title": "RunBatterySample",
-      "type": "object"
-    },
     "RunPhotoReference": {
       "additionalProperties": false,
       "description": "Only server-committed JPEG references; never image bytes or arbitrary URLs.",
@@ -222,16 +42,9 @@
             "PHOTO",
             "WAIT",
             "OPERATOR_CONFIRM",
-            "SENSOR_LOG",
-            "GAIT_SWITCH",
-            "GAS_MEASURE"
+            "SENSOR_LOG"
           ],
           "title": "Action",
-          "type": "string"
-        },
-        "confirmation_id": {
-          "format": "uuid",
-          "title": "Confirmation Id",
           "type": "string"
         },
         "failure_code": {
@@ -246,8 +59,7 @@
                 "UPLOAD_FAILED",
                 "STORAGE_UNAVAILABLE",
                 "INTERRUPTED",
-                "ACTION_FAILED",
-                "CONFIRM_UNANSWERED"
+                "ACTION_FAILED"
               ],
               "type": "string"
             },
@@ -269,19 +81,6 @@
           ],
           "title": "Failure Reason"
         },
-        "gait": {
-          "enum": [
-            "classic",
-            "sport",
-            "start",
-            "ame2"
-          ],
-          "title": "Gait",
-          "type": "string"
-        },
-        "gas": {
-          "$ref": "#/$defs/GasReading"
-        },
         "photo": {
           "anyOf": [
             {
@@ -291,20 +90,6 @@
               "type": "null"
             }
           ]
-        },
-        "sensor_log": {
-          "items": {
-            "$ref": "#/$defs/RunBatterySample"
-          },
-          "maxItems": 60,
-          "minItems": 1,
-          "title": "Sensor Log",
-          "type": "array"
-        },
-        "sensor_log_id": {
-          "format": "uuid",
-          "title": "Sensor Log Id",
-          "type": "string"
         },
         "source": {
           "anyOf": [

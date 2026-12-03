@@ -182,20 +182,6 @@
         }
       ],
       "title": "Next Cursor"
-    },
-    "total": {
-      "anyOf": [
-        {
-          "minimum": 0,
-          "type": "integer"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "첫 쪽(cursor 없음)에만: 이 필터에 맞는 사건 전체 수. 다음 쪽은 없음",
-      "title": "Total"
     }
   },
   "required": [

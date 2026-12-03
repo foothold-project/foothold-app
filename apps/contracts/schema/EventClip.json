@@ -46,40 +46,10 @@
       "description": "NOT_BUILT · FAILED 의 까닭 코드 (예: CLIP_PIPELINE_NOT_BUILT)",
       "title": "Reason"
     },
-    "recovered_at": {
-      "anyOf": [
-        {
-          "format": "date-time",
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Recovered At"
-    },
     "robot_id": {
       "format": "uuid",
       "title": "Robot Id",
       "type": "string"
-    },
-    "source": {
-      "anyOf": [
-        {
-          "enum": [
-            "go2_front",
-            "simulation_camera",
-            "joint_replay"
-          ],
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Source"
     },
     "start_at": {
       "description": "사건 10 초 전",

@@ -146,11 +146,7 @@
         "v5_building",
         "plant_a",
         "warehouse",
-        "factory_site",
-        "sim_empty",
-        "sim_obstacles",
-        "terrain_course",
-        "obstacle_arena"
+        "factory_site"
       ],
       "title": "World Id",
       "type": "string"

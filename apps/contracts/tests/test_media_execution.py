@@ -303,17 +303,3 @@ def test_phone_media_update_reuses_welcome_and_is_never_a_control_message():
         PhoneMediaUpdate.model_validate({**update, 'robot': '00000000-0000-0000-0000-000000000002'})
     with pytest.raises(ValidationError):
         TypeAdapter(PhoneMessage).validate_python(update)
-
-
-def test_depth_v2_source_rule_agent_or_depth_tile_session_never_episode():
-    """depth_v2 source: hardware front camera via the agent (D435i points) or the simulated front render sent by
-    the session that opened the depth tile (no points, the screen measures 3D). Never an episode frame."""
-    v2 = dict(VIDEO, channel='depth_v2', source='depth_anything_v2_small', episode_id=None)
-    hardware = C.MediaVideoFrame(**{**v2, 'depth_points': [dict(u=.5, v=.5, m=1.8)]})
-    assert hardware.depth_points[0].m == 1.8
-    simulated = C.MediaVideoFrame(**{**v2, 'frame': 'sim_front_camera', 'depth_points': []})
-    assert simulated.depth_points == []
-    for bad in ({'depth_points': None}, {'depth_points': [], 'episode_id': U},
-                {'depth_points': [], 'source': 'go2_front'}, {'depth_points': [], 'width': 641}):
-        with pytest.raises(ValidationError):
-            C.MediaVideoFrame(**{**v2, **bad})

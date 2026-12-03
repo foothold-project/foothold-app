@@ -31,24 +31,6 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
-    "action": {
-      "anyOf": [
-        {
-          "enum": [
-            "Stretch",
-            "Hello",
-            "Heart",
-            "Greet"
-          ],
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Action"
-    },
     "command": {
       "anyOf": [
         {
@@ -60,18 +42,13 @@
             "turn_left",
             "turn_right",
             "turn_around",
+            "stop",
             "resume",
             "return",
             "sit",
             "stand",
             "lie_down",
-            "Stretch",
-            "Hello",
-            "Heart",
-            "Greet",
-            "stop",
-            "status",
-            "pair_qr"
+            "status"
           ],
           "type": "string"
         },

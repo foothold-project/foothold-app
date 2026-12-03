@@ -8,11 +8,6 @@
       "title": "Assignment Id",
       "type": "string"
     },
-    "confirm_duplicate": {
-      "default": false,
-      "title": "Confirm Duplicate",
-      "type": "boolean"
-    },
     "floor_id": {
       "format": "uuid",
       "title": "Floor Id",
@@ -64,11 +59,6 @@
       "format": "uuid",
       "title": "Screen Id",
       "type": "string"
-    },
-    "start_from_beginning": {
-      "default": false,
-      "title": "Start From Beginning",
-      "type": "boolean"
     },
     "t": {
       "const": "run.start",

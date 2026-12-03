@@ -29,24 +29,6 @@
     "VoiceResult": {
       "additionalProperties": false,
       "properties": {
-        "action": {
-          "anyOf": [
-            {
-              "enum": [
-                "Stretch",
-                "Hello",
-                "Heart",
-                "Greet"
-              ],
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Action"
-        },
         "command": {
           "anyOf": [
             {
@@ -58,18 +40,13 @@
                 "turn_left",
                 "turn_right",
                 "turn_around",
+                "stop",
                 "resume",
                 "return",
                 "sit",
                 "stand",
                 "lie_down",
-                "Stretch",
-                "Hello",
-                "Heart",
-                "Greet",
-                "stop",
-                "status",
-                "pair_qr"
+                "status"
               ],
               "type": "string"
             },
@@ -155,7 +132,7 @@
   "$id": "fh-app/1/ScreenVoiceCommand",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "서버 → 그 로봇의 lease_id 를 지금 쥔 화면 연결 하나 (fh-rt/1). 그 lease 가 끝났으면 보내지 않는다.\n화면은 result 를 앱 마이크 /voice 결과와 같이 실행한다 (drive · posture · action · run_op).",
+  "description": "서버 → 그 로봇의 lease_id 를 지금 쥔 화면 연결 하나 (fh-rt/1). 그 lease 가 끝났으면 보내지 않는다.\n화면은 result 를 앱 마이크 /voice 결과와 같이 실행한다 (drive · posture · run_op).",
   "properties": {
     "lease_id": {
       "maxLength": 128,

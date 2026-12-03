@@ -15,20 +15,6 @@
       "default": null,
       "title": "Ping Id"
     },
-    "probe": {
-      "anyOf": [
-        {
-          "maximum": 2147483647,
-          "minimum": 0,
-          "type": "integer"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Probe"
-    },
     "t": {
       "const": "ping",
       "title": "T",

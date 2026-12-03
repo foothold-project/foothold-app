@@ -11,13 +11,7 @@
     "reason": {
       "anyOf": [
         {
-          "enum": [
-            "no_lease",
-            "latched",
-            "remote_active",
-            "voice",
-            "refused"
-          ],
+          "const": "no_lease",
           "type": "string"
         },
         {

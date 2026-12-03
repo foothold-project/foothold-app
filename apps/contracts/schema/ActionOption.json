@@ -10,9 +10,7 @@
     "param": {
       "enum": [
         "camera",
-        "device",
-        "gait",
-        "spot"
+        "device"
       ],
       "title": "Param",
       "type": "string"
@@ -29,15 +27,7 @@
         "rgb",
         "depth",
         "lidar",
-        "battery",
-        "classic",
-        "sport",
-        "start",
-        "ame2",
-        "normal",
-        "wastewater",
-        "loading",
-        "underground"
+        "battery"
       ],
       "title": "Value",
       "type": "string"

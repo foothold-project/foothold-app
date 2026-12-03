@@ -112,16 +112,6 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
-    "alert_sound": {
-      "title": "Alert Sound",
-      "type": "boolean"
-    },
-    "battery_critical_pct": {
-      "maximum": 30,
-      "minimum": 3,
-      "title": "Battery Critical Pct",
-      "type": "integer"
-    },
     "battery_low_pct": {
       "maximum": 50,
       "minimum": 5,
@@ -150,62 +140,6 @@
       "maximum": 1440,
       "minimum": 30,
       "title": "Dup Inspect Min",
-      "type": "integer"
-    },
-    "input_joystick_enabled": {
-      "title": "Input Joystick Enabled",
-      "type": "boolean"
-    },
-    "input_keyboard_enabled": {
-      "title": "Input Keyboard Enabled",
-      "type": "boolean"
-    },
-    "input_mobile_enabled": {
-      "title": "Input Mobile Enabled",
-      "type": "boolean"
-    },
-    "joint_temp_caution_c": {
-      "maximum": 100,
-      "minimum": 30,
-      "title": "Joint Temp Caution C",
-      "type": "integer"
-    },
-    "joint_temp_danger_c": {
-      "maximum": 110,
-      "minimum": 30,
-      "title": "Joint Temp Danger C",
-      "type": "integer"
-    },
-    "joint_temp_outlier_alert": {
-      "title": "Joint Temp Outlier Alert",
-      "type": "boolean"
-    },
-    "joint_temp_outlier_c": {
-      "maximum": 50,
-      "minimum": 5,
-      "title": "Joint Temp Outlier C",
-      "type": "integer"
-    },
-    "joint_temp_spike_alert": {
-      "title": "Joint Temp Spike Alert",
-      "type": "boolean"
-    },
-    "joint_temp_spike_c": {
-      "maximum": 50,
-      "minimum": 3,
-      "title": "Joint Temp Spike C",
-      "type": "integer"
-    },
-    "joint_temp_spike_window_s": {
-      "maximum": 600,
-      "minimum": 30,
-      "title": "Joint Temp Spike Window S",
-      "type": "integer"
-    },
-    "joint_temp_warning_c": {
-      "maximum": 100,
-      "minimum": 30,
-      "title": "Joint Temp Warning C",
       "type": "integer"
     },
     "lease_request_timeout_s": {
@@ -289,21 +223,6 @@
       "maximum": 90,
       "minimum": 10,
       "title": "Run Min Battery Pct",
-      "type": "integer"
-    },
-    "shift_change_times": {
-      "items": {
-        "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
-        "type": "string"
-      },
-      "maxItems": 2,
-      "title": "Shift Change Times",
-      "type": "array"
-    },
-    "shift_handover_min": {
-      "maximum": 120,
-      "minimum": 0,
-      "title": "Shift Handover Min",
       "type": "integer"
     },
     "show_demo_label": {

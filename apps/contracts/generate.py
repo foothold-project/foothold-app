@@ -70,8 +70,7 @@ def build():
             register(name, body)
         else:
             tops.append(f'export type {name} = {ts(body)};')
-    out = [HEAD, f'export const CONTRACT_VERSION = {json.dumps('fh-api/1')};',
-           f'export const VOICE_ACTIONS = {json.dumps(models.VOICE_ACTIONS)} as const;\n']
+    out = [HEAD, f'export const CONTRACT_VERSION = {json.dumps('fh-api/1')};\n']
     for n in sorted(defs):
         d = defs[n]
         out.append(iface(n, d) if d.get('type') == 'object' and 'properties' in d else f'export type {n} = {ts(d)};')
