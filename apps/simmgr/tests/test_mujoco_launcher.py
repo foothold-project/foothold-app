@@ -712,3 +712,10 @@ def test_terrain_course_body_starts_full_not_from_saved_vitals(tmp_path, monkeyp
     assert seen['FH_SIM_BATTERY_START'] == '100.0'
     monkeypatch.undo()
     assert L.FULL_START_WORLDS == frozenset({'terrain_course'})
+
+
+def test_terrain_course_full_start_matches_the_catalogue_world_with_its_floor():
+    """카탈로그 · 운영 FH_SIM_WORLD 의 월드 id 는 'terrain_course/f1' (층 붙음). 785ffcf22 는 'terrain_course' 만 보아 K-10 이 30 % 로 떴다."""
+    from apps.simmgr.mujoco_launcher import full_start
+    assert full_start('terrain_course/f1') and full_start('terrain_course')
+    assert not full_start('factory_site/f1') and not full_start('terrain')

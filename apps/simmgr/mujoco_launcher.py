@@ -68,6 +68,11 @@ def extra_maps(folder):
         return set()
 
 
+def full_start(world_id):
+    """지형 코스처럼 늘 가득 찬 배터리로 뜨는 월드인지. 카탈로그 월드 id 는 층이 붙는다 ('terrain_course/f1')."""
+    return world_id.partition('/')[0] in FULL_START_WORLDS
+
+
 def mujoco_map(world_id):
     # plant_a/l1: the spawn floor is not a separate MuJoCo map.
     return world_id.partition('/')[0].replace('_', '-')
@@ -287,7 +292,7 @@ class MujocoLauncher:
             if vitals.get('joint_temp_c') is not None:
                 env['FH_SIM_JOINT_TEMP_START'] = ','.join('' if c is None else str(int(c)) for c in vitals['joint_temp_c'])
             env['FH_SIM_REST_S'] = repr(float(vitals.get('rest_s') or 0))
-        if world.id in FULL_START_WORLDS:
+        if full_start(world.id):
             # 지형 코스 시험 몸 (FIX-LIST 13 · 01:44 조정): 충전 일정 · 충전 자리가 없어 저장된 배터리 0 이면 영영 눕는다.
             # 뜰 때마다 가득 찬 배터리로 시작 (다른 시뮬은 위 vitals · 설정 그대로).
             env['FH_SIM_BATTERY_START'] = '100.0'
