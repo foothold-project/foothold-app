@@ -647,18 +647,18 @@ def test_factory_chip_pose_codes_without_a_seen_walk_mode_stay_unknown():
     assert chip(session) == 'sport'   # 기억은 칩을 읽을 때 (상태 보고 · 알림 실 0.2 s 마다)
     measured(0, error_code=1007)
     assert chip(session) == 'sport'
-    measured(0, error_code=0)   # 표에 없는 값은 기억이 있어도 모름 · 기억도 지움
+    measured(0, error_code=0)   # 표에 없는 값은 기억이 있어도 칩은 모름 · 기억은 둔다 (12/04)
     assert chip(session) is None
     measured(0, error_code=1007)
-    assert chip(session) is None, '모르는 값 뒤에는 옛 모드를 다시 쓰지 않는다'
+    assert chip(session) == 'sport'
     measured(0, error_code=100)
     assert chip(session) == 'sport'
     clock.value += 1.   # 끊김 (신선한 표본 없음) 도 모름 · 기억도 지움
     assert chip(session) is None
 
 
-def test_unknown_code_clears_the_chip_memory_but_a_link_gap_keeps_it():
-    # Codex 12/03: 표에 없는 값 (1009) 뒤에는 옛 모드를 다시 쓰지 않는다.
+def test_unknown_code_and_a_link_gap_keep_the_chip_memory():
+    # 팀장 12/04 00:09: 표에 없는 값 (1009) 동안 칩만 모름, 뒤 자세 코드에서는 기억한 모드.
     # 팀장 12/03 18:06: 끊김 · 에이전트 재시작 동안에도 순정 걸음 설정은 그대로라 끊김은 기억을 지우지 않는다 (칩은 그동안 모름)
     clock, _, _, _, session, _, measured, _ = rig(0)
     measured(0, error_code=2010)
@@ -666,7 +666,7 @@ def test_unknown_code_clears_the_chip_memory_but_a_link_gap_keeps_it():
     measured(0, error_code=1009)
     assert chip(session) is None
     measured(0, error_code=1002)
-    assert chip(session) is None
+    assert chip(session) == 'classic'
     measured(0, error_code=2010)
     assert chip(session) == 'classic'
     clock.value += 1.
@@ -697,8 +697,26 @@ def test_last_factory_mode_survives_an_agent_restart(tmp_path, monkeypatch):
     assert again.posture_sink.gait.mode() is None, '스캔 Classic 확인은 파일 값으로 통과하지 않는다'
     measured2(0, error_code=100)   # 전원 켬 스스로 일어섬 등: 실제 100 이 오면 바로 그 값 · 파일도
     assert chip(again) == 'sport' and path.read_text().split()[1] == 'sport'
-    measured2(0, error_code=1009)   # 표에 없는 값: 파일도 지운다
-    assert chip(again) is None and not path.exists()
+    measured2(0, error_code=1009)   # 표에 없는 값: 칩만 모름, 파일은 둔다 (12/04)
+    assert chip(again) is None and path.read_text().split()[1] == 'sport'
+
+
+def test_sports_lie_down_through_2009_keeps_the_mode_on_disk(tmp_path, monkeypatch):
+    # 12/03 22:44 Jetson 기록 그대로: Sports 로 서 있다 엎드림 100 -> 2009 (0.32 m, 표에 없음) -> 1002 -> 2006 -> 1001.
+    # 고치기 전에는 2009 가 파일을 지워 엎드린 뒤 칩이 모름이었다 (팀장 12/04 00:09). 재시작 뒤 엎드린 채로도 sport.
+    path = tmp_path / 'mem' / 'last-factory-gait'
+    monkeypatch.setenv('FH_GAIT_MEMORY_FILE', str(path))
+    _, _, _, _, session, _, measured, _ = rig(0)
+    seen = []
+    for c in (1002, 100, 2009, 1002, 2006, 1001):
+        measured(0, error_code=c)
+        seen.append(chip(session))
+    assert seen == [None, 'sport', None, 'sport', 'sport', 'sport']
+    assert path.read_text().split()[1] == 'sport'
+    from foothold_agent.go2_direct.gait import Gait
+    session.posture_sink.gait = Gait(session.posture_sink)   # 에이전트 재시작 (깔기 뒤 등): 파일에서 읽음
+    measured(0, error_code=1001)
+    assert chip(session) == 'sport'
 
 
 def test_memory_file_older_than_the_limit_or_from_the_future_is_unknown(tmp_path):
@@ -708,34 +726,6 @@ def test_memory_file_older_than_the_limit_or_from_the_future_is_unknown(tmp_path
     assert read_memory(str(path), now=1000000 + 5) == 'classic'
     assert read_memory(str(path), now=1000000 + MEMORY_MAX_AGE_S + 1) is None
     assert read_memory(str(path), now=1000000 - 120) is None
-
-
-def test_failed_write_is_retried_after_permissions_come_back(tmp_path, monkeypatch):
-    # Codex 12/03: 교체 · 삭제가 한 번 실패하면 권한 복구 뒤에도 옛 Classic 이 남아 재시작 때 살아남았다
-    import os as _os
-    from foothold_agent.go2_direct import gait as G
-    path = tmp_path / 'last-factory-gait'
-    monkeypatch.setenv('FH_GAIT_MEMORY_FILE', str(path))
-    clock, _, _, _, session, _, measured, _ = rig(0)
-    measured(0, error_code=2010)
-    assert chip(session) == 'classic' and path.read_text().split()[1] == 'classic'
-    real_remove = _os.remove
-    broken = [True]
-    def remove(p):
-        if broken[0]:
-            raise PermissionError(p)
-        return real_remove(p)
-    monkeypatch.setattr(_os, 'remove', remove)
-    real_open = open
-    monkeypatch.setattr('builtins.open', lambda f, m='r', **k: (_ for _ in ()).throw(PermissionError(f)) if broken[0] and 'w' in m else real_open(f, m, **k))
-    measured(0, error_code=1009)   # 표에 없는 값: 지워야 하는데 막힘
-    assert chip(session) is None and path.read_text().split()[1] == 'classic'
-    g = session.posture_sink.gait
-    assert g._disk_ok is False
-    broken[0] = False   # 권한 복구
-    g._disk_try -= G.MEMORY_RETRY_S   # 다시 쓰기 간격이 지남
-    measured(0, error_code=1009)
-    assert chip(session) is None and not path.exists(), '복구 뒤 다음 상태 보고에서 지운다'
 
 
 def test_failed_write_is_retried_during_pose_codes_too(tmp_path, monkeypatch):
@@ -759,7 +749,7 @@ def test_failed_write_is_retried_during_pose_codes_too(tmp_path, monkeypatch):
     assert chip(session) == 'sport' and path.read_text().split()[1] == 'sport'
 
 
-def test_lowlevel_clears_the_memory_file(tmp_path, monkeypatch, runner):
+def test_lowlevel_keeps_the_memory_file(tmp_path, monkeypatch, runner):
     flag, (_, sink, _, _, session, _, measured, _) = start_rig(tmp_path, monkeypatch, runner.port, runner)
     path = tmp_path / 'last-factory-gait'
     monkeypatch.setenv('FH_GAIT_MEMORY_FILE', str(path))
@@ -769,7 +759,7 @@ def test_lowlevel_clears_the_memory_file(tmp_path, monkeypatch, runner):
     assert chip(session) == 'sport' and path.exists()
     flag.touch()
     sink.drain(); runner.serve(phase='policy'); sink.drain()
-    assert chip(session) == 'start' and not path.exists()
+    assert chip(session) == 'start' and path.read_text().split()[1] == 'sport'   # 칩은 정책 이름, 순정 기억은 둠 (12/04)
 
 
 @pytest.mark.parametrize('content', ['', 'start\n', 'garbage', 'classic-ish', 'classic\n', 'v1 start 0', 'none\n'])
@@ -794,8 +784,8 @@ def test_mode_is_the_measured_2010_only_for_the_scan_classic_check():
     assert gait.mode() == 'classic'
 
 
-def test_start_clears_the_remembered_factory_mode(tmp_path, monkeypatch, runner):
-    # 저수준에서 돌려받을 때는 고른 모드로 새로 선다: 앞 순정 모드 (Sports) 를 앉음 코드 동안 다시 쓰지 않는다
+def test_start_keeps_the_remembered_factory_mode_until_a_new_one_arrives(tmp_path, monkeypatch, runner):
+    # 12/04: 저수준 동안 칩은 정책 이름, 돌려받은 뒤 자세 코드에서는 앞 순정 모드, 새 2010 이 오면 그 값
     flag, (_, sink, _, _, session, _, measured, _) = start_rig(tmp_path, monkeypatch, runner.port, runner)
     flag.unlink()
     measured(0, error_code=100)
@@ -805,7 +795,7 @@ def test_start_clears_the_remembered_factory_mode(tmp_path, monkeypatch, runner)
     assert chip(session) == 'start'
     flag.unlink()
     measured(0, error_code=1002)
-    assert chip(session) is None
+    assert chip(session) == 'sport'
     measured(0, error_code=2010)
     assert chip(session) == 'classic'
 
