@@ -5,7 +5,7 @@ import threading
 import time
 from types import SimpleNamespace
 
-from foothold_agent.voice import sound
+from foothold_agent.voice import runner, sound
 from foothold_agent.voice.runner import ACT, Runner
 from foothold_agent.voice.wake import Flow
 
@@ -213,8 +213,87 @@ def test_state_cues_on_the_real_install_path(tmp_path):
     assert step(battery=19.0) == ['battery-low']
     assert step(battery=18.0) == []                                        # 한 번만
     assert step(battery=9.0) == ['battery-critical']
-    assert step(battery=12.0) == [] and step(battery=9.5) == []
+    # 팀장 12/03 19:55: 충전 시작 (알림 뒤 가장 낮은 값보다 2 % 오름) 뒤 다시 내려가면 다시. 충전 중에는 말 없음
+    assert step(battery=12.0) == [] and step(battery=9.5) == ['battery-critical']
+    assert step(battery=9.0) == []                                          # 한 번만
     assert step(battery=30.0) == [] and step(battery=19.0) == ['battery-low']  # 문턱 + 5 % 위로 올라간 뒤 다시
+    r.close()
+
+
+def real_rig(tmp_path, names):
+    r, io, actor = rig(tmp_path, names)
+    io.gate.set()
+    r.ready_said, r.periodic_at = True, r.now()
+    actor.state.update(lease=True, server=True, battery=80.0, run_status=None, run_step=None, run_ending=None, scan=None)
+    r.feed(sound.CUE_TICK)
+    wait_for(lambda: not r._speaking())
+
+    def step(clear=True, **change):
+        actor.state.update(change)
+        if clear:
+            r.cue_at.clear()  # CUE_GAP_S 묶음은 보지 않음
+        r.feed(sound.CUE_TICK)
+        wait_for(lambda: not r._speaking())
+        out, io.played[:] = list(io.played), []
+        return out
+    return r, io, actor, step
+
+
+def test_mission_situations_follow_the_run_status(tmp_path):
+    """팀장 12/03 19:55: 임무 시작 · 다음 임무 · 중단 (멈춤) · 재개 · 복귀 · 완료를 실행 상태로 가른다. 같은 말은 한 번."""
+    r, io, actor, step = real_rig(tmp_path, ['cue-mission', 'mission-next', 'mission-resume', 'mission-stopped',
+                                             'mission-done', 'return-start', 'cue-stop'])
+    assert step(run=True, run_status='MOVING', run_step=0, run_ending=False) == ['cue-mission']
+    assert step(run_step=1) == ['mission-next']
+    assert step() == []                                                      # 되풀이 없음
+    assert step(run=False, run_status='PAUSED') == ['mission-stopped']        # 잠김 없는 멈춤은 「완료」 가 아님
+    assert step(run=True, run_status='MOVING') == ['mission-resume']
+    assert step(run_step=2) == ['mission-next']
+    assert step(run_ending=True) == ['return-start']                         # 마지막 뒤 끝 자리로
+    assert step(run=False, run_status='COMPLETED') == ['mission-done']
+    r.close()
+
+
+def test_return_from_pause_says_only_return(tmp_path):
+    r, io, actor, step = real_rig(tmp_path, ['cue-mission', 'mission-resume', 'mission-stopped', 'return-start'])
+    assert step(run=True, run_status='MOVING', run_step=0, run_ending=False) == ['cue-mission']
+    assert step(run=False, run_status='PAUSED') == ['mission-stopped']
+    assert step(run=True, run_status='MOVING', run_ending=True) == ['return-start']
+    assert step(run=False, run_status='CANCELED', run_ending=True) == ['mission-stopped']
+    r.close()
+
+
+def test_scan_start_and_done_replace_the_classic_gait_cue(tmp_path):
+    """팀장 12/03 19:55: Classic 강제 전환 · 2010 확인 뒤 지도 길이 start 를 받으면 「클래식 모드, 준비 완료했습니다. 지도 스캔을
+    시작하세요.」 하나 (그 Classic 걸음 말은 따로 내지 않음), 저장 요청 때 「지도 스캔을 완료했습니다. …」."""
+    r, io, actor, step = real_rig(tmp_path, ['scan-start', 'scan-go', 'scan-done', 'gait-classic', 'gait-sport'])
+    actor.state.update(gait='sport')
+    r.gait_mode = 'sport'
+    assert step(scan='wait') == []                                           # Classic 확인 전에는 말 없음
+    assert step(scan='on', gait='classic') == ['scan-start']
+    time.sleep(runner.GAIT_SETTLE_S + 0.05)
+    assert step(clear=False) == []                                           # gait-classic 되풀이 없음
+    assert step(scan='saving') == ['scan-done']
+    assert step(scan=None) == []
+    r.close()
+
+
+def test_scan_start_after_a_classic_cue_says_only_the_scan_part(tmp_path):
+    r, io, actor, step = real_rig(tmp_path, ['scan-start', 'scan-go', 'gait-classic'])
+    r.cue_at['gait-classic'] = r.now()
+    assert step(clear=False, scan='on') == ['scan-go']
+    r.close()
+
+
+def test_scan_cues_are_silent_off_the_real_install_path(tmp_path):
+    r, io, actor = rig(tmp_path, ['scan-start', 'scan-done'])
+    io.gate.set()
+    r.ready_said, r.periodic_at = True, r.now()
+    r.feed(sound.CUE_TICK)
+    actor.state.update(scan='on')
+    r.feed(sound.CUE_TICK)
+    wait_for(lambda: not r._speaking())
+    assert io.played == []
     r.close()
 
 

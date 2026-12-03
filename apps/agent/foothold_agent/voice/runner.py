@@ -65,8 +65,21 @@ CUES = {
     'server-ok': ('서버에 연결되었습니다.', ('server-ok',)),            # 끊김을 말한 뒤 다시 붙음
     'battery-low': ('배터리가 부족합니다. 충전이 필요합니다.', ('battery-low',)),
     'battery-critical': ('배터리가 매우 부족합니다. 바로 충전해 주세요.', ('battery-critical',)),
+    # 팀장 12/03 19:55: 임무 재개 · 다음 임무 · 복귀 · 스캔 시작 · 마침 (실기 설치 길 칸 run_status · run_step · run_ending · scan).
+    'mission-resume': ('임무를 재개하겠습니다.', ('mission-resume',)),          # 멈춘 (PAUSED) 실행이 다시 감
+    'mission-next': ('다음 임무를 시작하겠습니다.', ('mission-next',)),        # 웨이포인트 하나를 마치고 다음으로
+    'return-start': ('충전 위치로 복귀하겠습니다.', ('return-start',)),        # 끝 자리로 감 (마지막 뒤 · 화면 복귀)
+    # 스캔 시작: 에이전트가 Classic 으로 바꾸고 2010 을 본 뒤 지도 길이 start 를 받은 때. 그 Classic 의 걸음 말은 이 말이 대신한다.
+    'scan-start': ('클래식 모드, 준비 완료했습니다. 지도 스캔을 시작하세요.', ('scan-start',)),
+    'scan-go': ('지도 스캔을 시작하세요.', ('scan-go',)),  # 바로 앞 SCAN_CLASSIC_S 안에 gait-classic 을 이미 말함
+    'scan-done': ('지도 스캔을 완료했습니다. 후처리를 통해서 지도를 보정하여 업데이트 하겠습니다.', ('scan-done',)),  # 저장 요청
 }
-BATTERY_LOW, BATTERY_CRITICAL, BATTERY_REARM = 20.0, 10.0, 5.0  # %, 다시 알리려면 문턱 + 5 % 위로 올라와야
+BATTERY_LOW, BATTERY_CRITICAL, BATTERY_REARM = 20.0, 10.0, 5.0  # %, 다시 알리려면 문턱 + 5 % 위로 올라오거나
+# 충전 시작 (팀장 12/03 19:55 「충전 시작 뒤 다시 내려가면 다시」): Go2 X 는 충전 중 표시가 없어 (켠 채 충전 안 됨 · 배터리 교체)
+# 마지막 알림 뒤 가장 낮았던 값보다 이만큼 오르면 충전으로 보고 다시 연다. 1 % 흔들림으로는 열리지 않게 2 %.
+BATTERY_CHARGE_RISE = 2.0
+# 스캔 시작 말과 걸음 말 (gait-classic) 은 이 안에서 하나만 (8 초 겹침, STAND_GAP_S 와 같은 값)
+SCAN_CLASSIC_S = 8.0
 CUE_GAP_S = 10.0  # 같은 알림 말은 이만큼 안에 다시 내지 않는다 (정책 깜빡임)
 # 걸음 모드 말 묶기: 칩이 이만큼 그대로여야 말한다. 잇따라 바꾸면 마지막에 머문 모드 하나만, 실패 뒤 곧 성공하면 성공 말만.
 GAIT_SETTLE_S = 0.5  # 팀장 12/03 15:54: 1.5 → 0.5 초
@@ -375,6 +388,9 @@ class Runner:
         self.stop_retry_at = None  # 사람 STOP 말을 스피커가 거절함: 이때부터 잠긴 동안 다시 (Codex 15:28 반려 1)
         self.server_lost_said = False
         self.battery_said = set()
+        self.battery_min = None  # 마지막 배터리 알림 뒤 가장 낮았던 % (충전 시작을 가름)
+        self.battery_peak = None  # 충전 중 가장 높았던 % (충전 중이 아니면 None)
+        self.scan_started_at = None  # 마지막 스캔 시작 말 때 (그 Classic 걸음 말은 내지 않음)
         # 실기 (attach): 소리는 따로 실. 시험의 기본은 같은 실 (소리 차례를 바로 본다).
         self.speaker = Speaker(io.play, self._played, getattr(io, 'interrupt', None)) if speaker_thread else None
         # 알림 말은 받아쓰기를 기다리지 않는다 (Go2 X 12/03 14:45: 로봇 안 받아쓰기 13.4 s 동안 마이크 실이 막혀 Sport 말이
@@ -509,9 +525,8 @@ class Runner:
             return
         said = False
         real = 'lease' in now and 'lease' in prev  # 상태 알림 말은 실기 설치 길 (SessionActor) 만
-        for name, changed in (('mission', now['run'] and not prev['run']),
-                              ('mission-stopped', real and prev['run'] and not now['run'] and now['latch']),
-                              ('mission-done', real and prev['run'] and not now['run'] and not now['latch']),
+        for name, changed in (*self._mission_edges(now, prev, real),
+                              *self._scan_edges(now, prev, real),
                               ('unlatched', real and prev['latch'] and not now['latch'] and prev['ready']),
                               ('control-start', now.get('lease') is True and prev.get('lease') is False),
                               # 손 리모컨 조종 시작 (팀장 12/03 18:19): 켜짐 가장자리만 · 놓아 거둔 뒤 다시 잡으면 CUE_GAP_S 뒤
@@ -541,6 +556,35 @@ class Runner:
         if self.ready_said:  # 주기는 켜짐 인사부터 센다
             self._periodic(now)
 
+    @staticmethod
+    def _mission_edges(now, prev, real):
+        """임무 알림 (이름, 낼까). 실행 상태 칸 (run_status) 이 있는 실기 설치 길은 재개 · 다음 · 복귀 · 완료 · 중단을 상태로 가른다
+        (멈춤 PAUSED 도 run 이 꺼져 옛 규칙은 잠김 없는 멈춤을 「완료」 로 말했다). 칸이 없으면 옛 규칙 그대로."""
+        started, ended = now['run'] and not prev['run'], prev['run'] and not now['run']
+        st, pst = now.get('run_status'), prev.get('run_status')
+        if not real or (st is None and pst is None):
+            return (('mission', started), ('mission-stopped', real and ended and now['latch']),
+                    ('mission-done', real and ended and not now['latch']))
+        going_home = bool(now['run'] and now.get('run_ending') and not prev.get('run_ending'))
+        resumed = started and pst == 'PAUSED' and not going_home  # 멈춘 채 복귀를 누름: 복귀 말 하나
+        step, pstep = now.get('run_step'), prev.get('run_step')
+        nxt = (now['run'] and prev['run'] and isinstance(step, int) and isinstance(pstep, int) and step > pstep
+               and not now.get('run_ending'))
+        return (('mission', started and pst != 'PAUSED' and not going_home), ('mission-resume', resumed),
+                ('mission-next', nxt), ('return-start', going_home),
+                ('mission-done', ended and st == 'COMPLETED'), ('mission-stopped', ended and st != 'COMPLETED'))
+
+    def _scan_edges(self, now, prev, real):
+        """스캔 시작 · 마침 (이름, 낼까). 시작은 Classic 확인 뒤 지도 길이 start 를 받은 때 ('wait' → 'on'), 마침은 저장 요청."""
+        if not real:
+            return ()
+        start = now.get('scan') == 'on' and prev.get('scan') != 'on'
+        recent = self.now() - self.cue_at.get('gait-classic', float('-inf')) < SCAN_CLASSIC_S
+        if start:
+            self.scan_started_at = self.now()
+        return (('scan-start', start and not recent), ('scan-go', start and recent),
+                ('scan-done', prev.get('scan') == 'on' and now.get('scan') == 'saving'))
+
     def _link_battery(self, now, prev):
         """서버 연결 · 배터리 알림 (이름, 낼까). 서버 붙음은 끊김을 말한 뒤에만, 배터리는 문턱을 내려갈 때 한 번."""
         lost = now.get('server') is False and prev.get('server') is True
@@ -550,7 +594,7 @@ class Runner:
         if back:
             self.server_lost_said = False
         soc, out = now.get('battery'), []
-        if isinstance(soc, (int, float)):
+        if isinstance(soc, (int, float)) and not self._battery_charging(soc):
             for name, edge in (('battery-critical', BATTERY_CRITICAL), ('battery-low', BATTERY_LOW)):
                 if soc >= edge + BATTERY_REARM:
                     self.battery_said.discard(name)
@@ -559,6 +603,25 @@ class Runner:
                 self.battery_said.update({name, 'battery-low'})  # 매우 부족을 말했으면 부족은 다시 말하지 않음
                 out.append((name, True))
         return [('server-lost', lost), ('server-ok', back), *out]
+
+    def _battery_charging(self, soc):
+        """충전 중이면 True (그동안 배터리 말 없음). 알림 뒤 가장 낮은 값보다 BATTERY_CHARGE_RISE 오르면 충전 시작: 알린 것을
+        지우고, 충전 중 가장 높은 값보다 1 % 내려가면 충전 끝으로 보고 그때 문턱 아래면 다시 알린다."""
+        if self.battery_peak is not None:
+            if soc > self.battery_peak - 1.0:
+                self.battery_peak = max(self.battery_peak, soc)
+                return True
+            self.battery_peak = self.battery_min = None  # 다시 내려감
+            return False
+        if not self.battery_said:
+            self.battery_min = None
+        else:
+            self.battery_min = soc if self.battery_min is None else min(self.battery_min, soc)
+            if soc >= self.battery_min + BATTERY_CHARGE_RISE:
+                self.battery_said.clear()
+                self.battery_peak, self.battery_min = soc, None
+                return True
+        return False
 
     def _ready_step(self):
         """켜짐 인사 (로봇 상태가 신선할 때만 부름). 이번 조각에 인사를 줄에 넣었으면 True."""
@@ -705,6 +768,9 @@ class Runner:
             return None
         if self.gait_cand != self.gait_mode:
             self.gait_mode, self.gait_fail_at = self.gait_cand, None  # 바뀐 모드를 말하면 그 사이 실패는 묻는다
+            if (self.gait_cand == 'classic' and self.scan_started_at is not None
+                    and t - self.scan_started_at < SCAN_CLASSIC_S):
+                return None  # 스캔 시작 말이 「클래식 모드, 준비 완료했습니다.」 까지 이미 말함
             name = 'gait-' + self.gait_cand
             return name if name in CUES else None  # 실행기가 모르는 정책 이름을 말함: 짐작해 읽지 않는다
         if self.gait_fail_at is not None and t - self.gait_fail_at >= GAIT_SETTLE_S:
