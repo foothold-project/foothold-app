@@ -128,6 +128,7 @@ class ReadAhead:
         self.limit = min(self.INFLIGHT_CAP, executor._max_workers)
         self.max_inflight = 0  # per summary window (window() resets it)
         self._window_mark, self._window_max = 0, 0.0
+        self._split_max = [0.0, 0.0, 0.0]
         self.pending = {}
         self.latest = None
         self.stamp = float('-inf')
@@ -146,7 +147,10 @@ class ReadAhead:
                     if task.done():
                         self.pending.pop(task)
                         try:
-                            result = task.result()
+                            result, ran, ended = task.result()
+                            # 조종권 읽기 지연 나누기 (FIX-LIST 25 후속): 실행기 칸 기다림 · 스레드 안 읽기 · 루프가 알아챔
+                            self._split_max = [max(self._split_max[0], ran - started), max(self._split_max[1], ended - ran),
+                                               max(self._split_max[2], self.clock() - ended)]
                         except Exception as exc:
                             result = exc
                         duration = max(0, self.clock() - started)
@@ -162,7 +166,7 @@ class ReadAhead:
                     await self.capacity.acquire()
                     started = self.clock()
                     try:
-                        future = asyncio.get_running_loop().run_in_executor(self.executor, self.read)
+                        future = asyncio.get_running_loop().run_in_executor(self.executor, self.timed_read)
                     except BaseException:
                         self.capacity.release()
                         raise
@@ -176,6 +180,10 @@ class ReadAhead:
             # Observe late thread results without creating replacement work.
             for task in self.pending:
                 task.add_done_callback(lambda t: t.exception() if not t.cancelled() else None)
+
+    def timed_read(self):
+        ran = self.clock()
+        return self.read(), ran, self.clock()
 
     async def next(self, after=None):
         async with asyncio.timeout(DB_READ_TIMEOUT):
@@ -194,8 +202,10 @@ class ReadAhead:
         """Counts since the previous call, for the 10 s read summary; resets the window maxima."""
         submitted = self.submitted - self._window_mark
         row = dict(submitted=submitted, inflight_max=self.max_inflight, now=len(self.pending),
-                   last_ms=round(self.last_latency * 1000), max_ms=round(self._window_max * 1000))
+                   last_ms=round(self.last_latency * 1000), max_ms=round(self._window_max * 1000),
+                   split_ms='/'.join(str(round(x * 1000)) for x in self._split_max))
         self._window_mark, self.max_inflight, self._window_max = self.submitted, len(self.pending), 0.0
+        self._split_max = [0.0, 0.0, 0.0]
         return row
 
     async def close(self):
@@ -416,6 +426,8 @@ class PolicyBatch(dict):
     agents = None
 
 
+SCREEN_STATE_SHARE_S = .09  # 화면 state 공유 주기: 화면 보내기 주기 0.1 초보다 조금 짧게 (같은 차례의 화면들만 나눔)
+
 class Realtime:
     def __init__(self, settings, factory, authorize, api_error, clock=time.monotonic):
         self.settings = settings
@@ -605,7 +617,7 @@ class Realtime:
         if self.agent_pipeline is not None:
             lanes['agent'] = self.agent_pipeline
         parts = [f"{name}:sub={w['submitted']} inflight_max={w['inflight_max']} now={w['now']} "
-                 f"last_ms={w['last_ms']} max_ms={w['max_ms']}"
+                 f"last_ms={w['last_ms']} max_ms={w['max_ms']} wait/read/seen_ms={w.get('split_ms', '-')}"
                  for name, w in ((name, p.window()) for name, p in sorted(lanes.items()))]
         media = getattr(self, 'drive_media', None)
         if media is not None:
@@ -2206,10 +2218,14 @@ class Realtime:
                 if rid in peer.revoked_robots or epoch != peer.delivery_epochs.get(rid, 0):
                     return False
                 self.cached_access(peer, [body['robot']], 'ROBOT_READ')
+            text = self.shared_state_text(body) if delivery is not None and body.get('t') == 'state' else None
             peer.sending_at = self.clock()
             try:
                 async with asyncio.timeout(0.25):
-                    await peer.socket.send_json(body)
+                    if text is None:
+                        await peer.socket.send_json(body)
+                    else:
+                        await peer.socket.send_text(text)
             finally:
                 peer.sending_at = None
             if start is not None:
@@ -2626,6 +2642,29 @@ class Realtime:
                     await self.release_policy(peer)
                 finally:
                     self.streams()
+
+    def shared_screen_state(self, rid):
+        """FIX-LIST 25: 0.1 초 주기 화면 state 는 로봇마다 한 번만 만들어 모든 화면이 나눠 쓴다. 화면 소켓 28 개 ×
+        로봇 16 대가 각자 만들던 것이 루프를 늦춰 (격리 운영 사본: 404 길 p50 5 → 71 ms, 조종권 읽기 max 330 ms)
+        8830 에서 화면 수만큼 503 이 늘었다. 화면과 무관한 값이라 주기 (SCREEN_STATE_SHARE_S) 안에서는 같다."""
+        cache = self.__dict__.setdefault('screen_state_cache', {})
+        stamp = self.clock()
+        hit = cache.get(rid)
+        if hit is not None and 0 <= stamp - hit[0] < SCREEN_STATE_SHARE_S:
+            return hit[1]
+        state = self.screen_state(rid)
+        cache[rid] = (stamp, state, [])
+        return state
+
+    def shared_state_text(self, body):
+        """FIX-LIST 25 2 단계: shared_screen_state 가 나눠 준 바로 그 dict 면 JSON 글자도 로봇마다 한 번만 만든다.
+        starlette send_json 과 같은 json.dumps 인자라 화면이 받는 글자는 같다. 다른 dict 면 None (보통 send_json)."""
+        hit = self.__dict__.get('screen_state_cache', {}).get(str(body.get('robot')))
+        if hit is None or hit[1] is not body:
+            return None
+        if not hit[2]:
+            hit[2].append(json.dumps(body, separators=(',', ':'), ensure_ascii=False))
+        return hit[2][0]
 
     def screen_state(self, rid):
         online, state = live_state(self, rid)
@@ -3236,7 +3275,7 @@ class Realtime:
                 peer.state_sent = self.clock()
                 for rid, streams in peer.subscriptions.items():
                     if 'state' in streams:
-                        self.put(peer, self.screen_state(rid))
+                        self.put(peer, self.shared_screen_state(rid))
         except (WebSocketDisconnect, RuntimeError):
             return
         except Exception:
@@ -4322,6 +4361,10 @@ class Realtime:
                 xy = pose.get('x'), pose.get('y')
                 speed = ev.data['prior_speed_mps']
                 floor = floor_name(db, ev.org_id, pose.get('floor_id'))
+                # 넘어짐 때 돌던 실행에 묶음(실기 24 · H28): 로봇당 하나뿐인 진행 중 실행(one_active_run). 없으면 비움(지어내지 않음)
+                from .models import Run
+                ev.run_id = db.scalar(select(Run.id).where(Run.org_id == ev.org_id, Run.robot_id == rid,
+                    Run.status.not_in(('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'))).limit(1))
                 def prepare(recipients):
                     ev.data = {'incident': ev.data['incident'], 'clip': ev.data['clip'], 'fall': C.RecordFallFacts(
                         floor_name=floor, position_m=xy if None not in xy else None,
@@ -4339,7 +4382,7 @@ class Realtime:
             return C.Event(
                 id=str(ev.id), at=ev.at, robot_at=ev.robot_at, category=ev.category, code=ev.code,
                 severity=ev.severity, message=ev.message, robot_id=rid, user_id=user,
-                run_id=None, data=ev.data, message_code=ev.message_code,
+                run_id=str(ev.run_id) if ev.run_id else None, data=ev.data, message_code=ev.message_code,
                 message_params=ev.message_params).model_dump(mode='json')
 
     @staticmethod

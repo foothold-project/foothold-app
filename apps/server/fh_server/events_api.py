@@ -303,8 +303,10 @@ def install(app, DB, Identity, fail):
         if values['q']:
             query = query.where(search(user, values['q']))
         if values['simulation'] is not None:
+            # 데모 로봇은 실기와 같은 쪽(데모 = 실기 · 다듬기 36 H26): 「실제」 = 실기 + 데모, 「모의 실행」 = 데모 아닌 시뮬
+            sim_only = Robot.simulation.is_(True) & Robot.demo.is_not(True)
             query = query.where(Event.robot_id.in_(select(Robot.id).where(
-                Robot.org_id == user.org_id, Robot.simulation.is_(values['simulation']))))
+                Robot.org_id == user.org_id, sim_only if values['simulation'] else ~sim_only)))
         if values['start']:
             query = query.where(Event.at >= values['start'])
         if values['end']:
