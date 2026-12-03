@@ -69,7 +69,9 @@ def write(api, todo, taken, ours, ledger, tz):
         body = dict(robot_id=r['id'], start=s.isoformat(), end=e.isoformat(), kind=kind, memo=memo)
         if item:
             body.update(scenario_id=item['scenario_id'], scenario_version=item['scenario_version'],
-                        assignment_id=item['assignment_id'], gait='start')
+                        assignment_id=item['assignment_id'])
+            # gait 는 보내지 않는다: 서버가 로봇 설정 기본 걷기 모드(robots.default_gait · schedule.robot_gait)를 쓴다.
+            # 예전에 'start' 를 박아 K-10 을 로봇 설정에서 AME-2 로 바꿔도 칸마다 START 로 돌았다(팀장 12/04 03:13 · 03:38)
         ledger['plan'].append(dict(robot=r['name'], kind=kind, start=s.astimezone(tz).strftime('%m-%d %H:%M'),
                                    end=e.astimezone(tz).strftime('%H:%M'), what=item['name'] if item else '충전'))
         # 순찰 칸은 관리자 전용 근무조 길 (서버가 duty 표지를 둔다 · 12/03 재검토 1), 충전 칸은 일반 길
