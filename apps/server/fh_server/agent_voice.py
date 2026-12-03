@@ -193,6 +193,7 @@ async def take_voice(realtime, rid, peer, previous):
     if not (r.holder and r.holder.actor == voice):
         realtime.apply(arbiter.begin(rid, voice, cause='lease_transfer', notice='voice_takeover' if previous else None))
         realtime.__dict__.setdefault('voice_returns', {}).pop(rid, None)
+        r.voice_for = (voice, previous)
     if not await wait_for(lambda: r.holder is not None and r.holder.actor == voice, GRANT_WAIT_S):
         return C.AgentVoiceCommandResult(delivered=False, reason='refused')
     lease_id = r.holder.lease_id
@@ -309,9 +310,10 @@ async def drive_loop(realtime, rid, peer, job):
         if applied is None or any(applied):
             zero_since = None
             return False
-        if zero_since is None:
-            zero_since = loop.time()
-        return loop.time() - zero_since >= DRIVE_REARM_S
+        now = realtime.clock()
+        # 송신 주기 사이에 받은 비영 보고 (accept_state 가 적은 때) 도 연속 시간을 처음부터 (Codex 합친 판 2 차 반려 2)
+        zero_since = max(now if zero_since is None else zero_since, peer.applied_moved_at)
+        return now - zero_since >= DRIVE_REARM_S
     try:
         if mine():
             realtime.apply(arbiter.cmd(rid, voice, lease_id, seq, [0, 0, 0]))  # 첫 0 (에이전트 need_neutral)
@@ -376,6 +378,8 @@ def give_back(realtime, rid, voice, previous):
     """음성 주인이 아직 쥐었을 때만: 원래 화면이 아직 붙어 있으면 그 사람에게 (평소 넘김 · 잠그지 않음), 아니면 비운다."""
     arbiter = realtime.arbiter
     r = arbiter.robot(rid)
+    if r.voice_for and r.voice_for[0] == voice and not (r.transfer and r.transfer.actor == voice):
+        r.voice_for = None   # 음성이 더는 쥐지 않음 (돌려줌 · 사람이 인수함)
     if not (r.holder and r.holder.actor == voice) or r.transfer:
         return
     back = previous if previous is not None and realtime.can_receive(previous[0], rid, previous[1]) else None

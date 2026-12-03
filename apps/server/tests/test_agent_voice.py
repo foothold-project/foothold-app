@@ -681,6 +681,71 @@ def test_stand_voice_on_a_screen_held_lying_go2_stands_through_the_voice_lease(c
         assert rt.arbiter.robot(rid).holder.actor == person
 
 
+def test_admin_recall_during_voice_stand_returns_to_the_original_screen(client, seeded, rt):
+    # Codex 합친 판 2 차 반려 1: 음성 자세 중에도 사람의 인수 (총괄 회수) 는 음성보다 앞선다 (자세는 멈춤). 총괄의
+    # 「돌려주기」 는 음성 주인이 아니라 음성이 잠깐 쥐기 전의 원래 화면 사람에게 간다
+    from .test_realtime import reply, screen, send
+    rid = str(seeded['robots']['mine'])
+    idle = _state(4, 0, False, stop_seen=0)
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as ws, \
+            screen(client, app_token(client, 'admin')) as boss:
+        ag.send_json(idle)
+        assert reply(ws, send(ws, 'lease.take', rid))['ok']
+        first = _pump(ag, idle, 'lease', lambda x: x.get('lease_id') is not None, total=3)['lease_id']
+        person = rt.arbiter.robot(rid).holder.actor
+        thread, box = _post_in_thread(client, seeded, STAND)
+        posture = _pump(ag, idle, 'posture', total=6)
+        assert rt.arbiter.robot(rid).holder.actor.display_name == '음성'
+        assert reply(boss, send(boss, 'lease.recall', rid))['ok']
+        taken = _pump(ag, idle, 'lease', lambda x: x.get('lease_id') not in (None, first, posture['lease_id']), total=6)
+        admin = rt.arbiter.robot(rid).holder.actor
+        assert admin.role == 'ORG_ADMIN' and taken['lease_id'] == rt.arbiter.robot(rid).holder.lease_id
+        failed = dict(idle, posture_result={'request_id': posture['request_id'], 'action': 'stand_up',
+                                            'status': 'FAILED', 'code': 'LEASE_CHANGED', 'sdk_code': None})
+        thread.join(10)
+        assert box['r'].json() == {'delivered': True, 'reason': 'voice'}
+        ag.send_json(failed)
+        assert rt.arbiter.robot(rid).holder.actor == admin   # 음성이 끝나도 총괄 것을 건드리지 않음
+        assert reply(boss, send(boss, 'lease.return', rid))['ok']
+        back = _pump(ag, failed, 'lease', lambda x: x.get('lease_id') not in (None, first, posture['lease_id'], taken['lease_id']), total=6)
+        r = rt.arbiter.robot(rid)
+        assert r.holder is not None and r.holder.actor == person and r.holder.lease_id == back['lease_id']
+
+
+def test_brief_nonzero_report_between_send_ticks_restarts_the_neutral_timer(client, seeded, rt):
+    # Codex 합친 판 2 차 반려 2: 두 송신 주기 사이에 받은 비영 보고도 applied 0 연속 시간을 처음부터 다시 잰다
+    import time
+    from apps.server.fh_server import agent_voice as A
+    idle = _state(4, 0, False, stop_seen=0)
+    with agent(client, seeded) as ag:
+        ag.send_json(idle)
+        thread, box = _post_in_thread(client, seeded, FORWARD)
+        _pump(ag, idle, 'cmd', lambda x: any(x['axes']))
+        for _ in range(8):
+            _pump(ag, idle, 'cmd', total=0.5)   # 따르는 에이전트: applied 비영
+        idle['applied'] = [0, 0, 0]
+        zero_at, blip_at, neutrals = time.monotonic(), None, []
+        while True:
+            now = time.monotonic()
+            if blip_at is None and now - zero_at >= 0.35:
+                ag.send_json(dict(idle, applied=list(A.DRIVES['forward'][0])))   # 주기 사이 비영 한 번
+                ag.send_json(idle)
+                blip_at = time.monotonic()
+            try:
+                frame = _pump(ag, idle, 'cmd', total=0.06, follow=False)
+            except AssertionError:
+                if now - zero_at > 2.5:
+                    break
+                continue
+            if not any(frame['axes']):
+                neutrals.append(time.monotonic())
+                if len(neutrals) >= 1:
+                    break
+        thread.join(10)
+        assert blip_at is not None and neutrals, neutrals
+        assert neutrals[0] - blip_at >= A.DRIVE_REARM_S - 0.06, (neutrals[0] - zero_at, blip_at - zero_at)
+
+
 def test_remote_stick_drops_a_queued_voice_frame_at_the_last_send_gate(client, seeded, rt):
     # Codex 12/04 4 차 반려 2: 큐에 든 음성 이동 틀은 remote_stick 처리 뒤 송신 직전 관문에서 버린다 (화면 틀은 그대로)
     rid = str(seeded['robots']['mine'])

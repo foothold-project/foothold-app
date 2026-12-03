@@ -131,6 +131,9 @@ class RobotLease:
     # actor's lease was granted, that actor's A4 (duration, until) or None). lease.return hands the lease
     # back through the same safe handover, with the same period end (the remaining time goes on).
     recall: tuple[Actor, Actor | None, bool, tuple | None] | None = None
+    # 음성 주인이 명령 동안만 쥔 때 (agent_voice.take_voice): (음성 actor, 그 전에 쥐었던 사람 (actor, granted, period)
+    # 또는 None). 총괄 회수의 「돌려줄 사람」 은 음성이 아니라 이 사람 (Codex 합친 판 2 차 반려 1).
+    voice_for: tuple | None = None
 
     @property
     def director_controls(self):
@@ -333,7 +336,9 @@ class Arbiter:
             # Recalling from another recalling admin keeps that admin's original.
             previous = r.recall
             held = r.holder.actor if r.holder else None
-            if previous and other == previous[0]:
+            if r.voice_for and other == r.voice_for[0]:
+                original, granted, period = r.voice_for[1] or (None, False, None)
+            elif previous and other == previous[0]:
                 original, granted, period = previous[1:]
             elif held is not None and held.user != actor.user:
                 h = r.holder

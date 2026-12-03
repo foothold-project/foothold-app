@@ -327,6 +327,7 @@ class Peer:
     link_rtt_ms: float | None = None
     link_rtt_at: float = float('-inf')
     state: dict = field(default_factory=dict)
+    applied_moved_at: float = float('-inf')  # 마지막 비영 applied 보고를 받은 때 (agent_voice 중립 다시 보내기 타이머)
     run: dict | None = None
     route: dict | None = None  # runs.run_route of the reported run, for run.remaining_m
     closing: bool = False
@@ -4020,6 +4021,8 @@ class Realtime:
             return False
         data = msg.model_dump(mode='json')
         peer.state.update({k: data[k] for k in ('speed', 'latched', 'safety_reason', 'field_gate', 'unlock_refused', 'stop_gen', 'stop_ref', 'applied')})
+        if any(data.get('applied') or ()):
+            peer.applied_moved_at = self.clock()  # 송신 주기 사이에 온 비영 보고도 중립 타이머가 본다 (Codex 합친 판 2 차 반려 2)
         peer.state['robot_info'] = data.get('robot_info')
         Realtime.watch_joint_temps(self, rid, peer, data.get('robot_info'))
         peer.state['policy_map'] = data.get('policy_map')
