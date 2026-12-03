@@ -460,6 +460,9 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     act(() => { st.r7 = { ...st.r7, speed: null }; w.recv(st.r7); });
     click($('[data-u4-restart-go]')!); tick(50);
     expect(w.of('unlock').length).toBe(0);
+    // 팀장 12/03 14:34 6 · 10 · 12 d: 조용히 닫지 않음 · 창은 열린 채 까닭 한 줄(다시 누를 수 있음)
+    expect($('[data-u4-restart-ask]')).not.toBeNull();
+    expect($('[data-u4-restart-why]')!.textContent).toContain('속도 확인 못 함');
   });
   // Codex b77e858c P2: 재개 결과가 오지 않아도 새 lease(다시 연결 · 넘김)면 「보내는 중」 을 풂
   it('재개 답이 안 오다 새 lease 가 오면 눌림이 풀림', () => {

@@ -91,8 +91,8 @@ export function edgeTexture(line = 'rgba(0,0,0,0.55)') {
 export const robotOf = (f: DriveFeed): Pose | null => f.pose ?? (f.frame === 'lidar_link' ? { x: 0, y: 0, z: 0, yaw: 0 } : null);
 /** 3인칭 시점: 로봇 뒤 BACK m(「뒤 2 m」 · W73) · 위 UP m 에서 로봇 앞 AHEAD m 를 본다 */
 const BACK = 2, UP = 1.6, AHEAD = 1.5;
-/** 넓게(wide · A3 로봇 탭 큰 라이다 칸): 쌓은 점(lidaracc · Point-LIO 결)이 둘레 · 높은 곳까지 보이게 뒤 · 위로 물러나 로봇 조금 앞을 본다 · 점은 조금 크게 */
-const WIDE_BACK = 12, WIDE_UP = 18, WIDE_AHEAD = 10, WIDE_DOT = 2.2, WIDE_FLOOR = 0.3;
+/** 넓게(wide · A3 로봇 탭 큰 라이다 칸): 점은 조금 크게 · 바닥 띠 어둡게. 기본 시점은 작은 칸과 같은 뒤 2 m(팀장 12/03 14:34 5 · 옛 뒤 12 m 위 18 m) */
+const WIDE_DOT = 2.2, WIDE_FLOOR = 0.3;
 /** wide 높이 색 눈금: 바닥 위 점 높이 95 % 를 색표 끝(TOP_M)에 맞춤(공장 배관 · 탱크 10 m 넘어도 층마다 색이 갈림 · 실내는 그대로) */
 export function heightSpan(xyz: Float32Array, n: number, floor: number) {
   const h: number[] = [], step = Math.max(1, Math.floor(n / 4000));
@@ -343,8 +343,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, legen
       const r = v.r ?? { x: 0, y: 0, z: 0, yaw: 0 }, c = Math.cos(r.yaw), s = Math.sin(r.yaw);
       if (v.mode === 'top') return { look: new THREE.Vector3(r.x, r.y, r.z), cam: new THREE.Vector3(r.x - c * 0.01, r.y - s * 0.01, r.z + TOP_H) };
       if (v.mode === 'free') return v.fixed = { look: new THREE.Vector3(r.x, r.y, r.z), cam: new THREE.Vector3(r.x - (c - s) * ISO * 0.7, r.y - (s + c) * ISO * 0.7, r.z + ISO) };
-      const [bk, up, ah] = wide ? [WIDE_BACK, WIDE_UP, WIDE_AHEAD] : [BACK, UP, AHEAD];
-      return { look: new THREE.Vector3(r.x + c * ah, r.y + s * ah, r.z), cam: new THREE.Vector3(r.x - c * bk, r.y - s * bk, r.z + up) };
+      return { look: new THREE.Vector3(r.x + c * AHEAD, r.y + s * AHEAD, r.z), cam: new THREE.Vector3(r.x - c * BACK, r.y - s * BACK, r.z + UP) };   // 큰 칸 · 작은 칸 같은 뒤 2 m(팀장 14:34 5)
     };
     /** 카메라 = 기본 시점 + 손댄 몫(orbit3 orbitCam · 자세가 바뀌어도 몫은 그대로) */
     const place = () => {

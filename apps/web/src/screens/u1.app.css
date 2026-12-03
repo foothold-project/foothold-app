@@ -453,3 +453,9 @@
 /* 임무 칩(꺾쇠)은 틈 4 로 줄였으나 아이콘 ↔ 이름은 닫힌 칩과 같은 9(mai 05:27) */
 .u1d .u1-chip:has(>[data-u1-chip-fold])>.u1-ico{margin-right:5px}
 
+/* 말하기 듣는 중 파동(팀장 12/03 14:34 8 · PC u4 .btn.talk 와 같은 결): 막대가 조용히 오르내림 */
+@keyframes u1talkbar{0%,100%{transform:scaleY(.55)}50%{transform:scaleY(1)}}
+.u1d .u1-talk[data-voice="listen"] .u1-bars i{animation:u1talkbar 1.1s ease-in-out infinite;transform-origin:center}
+.u1d .u1-talk[data-voice="listen"] .u1-bars i:nth-child(2n){animation-delay:.18s}
+.u1d .u1-talk[data-voice="listen"] .u1-bars i:nth-child(3n){animation-delay:.36s}
+@media (prefers-reduced-motion:reduce){.u1d .u1-talk[data-voice="listen"] .u1-bars i{animation:none}}

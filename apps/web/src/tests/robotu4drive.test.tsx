@@ -374,7 +374,8 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
   it('D7 시뮬 깊이 칸: 서버가 보내지 않으니 「깊이 · 서버가 아직 보내지 않음」(「신호 없음」 아님) · 소켓 없음', () => {
     mount('u-park', SIMR); serve('r7'); view('depth');
     const big = $('[data-u4-big="depth"]')!;
-    expect(big.textContent).toBe(''); expect(big.querySelector('[data-feed-none="depth"]')!.getAttribute('aria-label')).toBe(SIM_DEPTH_NONE);   // W172: 이름 붙은 빈칸도 글 없이 그림만(읽기 도구에만)
+    expect(big.textContent).toBe('깊이'); expect(big.querySelector('[data-u4-srctag="depth"]')!.textContent).toBe('깊이');   // 팀장 12/03 14:34 7: 글은 큰 칸 위 가운데 보기 이름표 「● 깊이」 하나뿐
+    expect(big.querySelector('[data-feed-none="depth"]')!.getAttribute('aria-label')).toBe(SIM_DEPTH_NONE);   // W172: 이름 붙은 빈칸도 글 없이 그림만(읽기 도구에만)
     expect(SIM_DEPTH_NONE).toBe('깊이 · 서버가 아직 보내지 않음');
     expect(big.textContent).not.toContain(NO_SIGNAL.depth);
     expect(FakeWS.all.some((x) => x.url.endsWith('/drive-media/depth'))).toBe(false);

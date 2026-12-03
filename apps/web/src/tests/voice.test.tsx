@@ -110,14 +110,14 @@ function readyReal() {
 }
 const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve(); }); };
 const talkBtn = () => $('[data-a23="talk"]')!;
-/** 누르고(듣기) 떼면(보냄) 서버 답 r */
+/** 한 번 눌러(듣기 켬) 다시 누르면(끔 · 보냄) 서버 답 r (팀장 12/03 14:34 8 · 옛 누르고 떼기) */
 async function speak(r: Reply) {
   reply = r;
-  await act(async () => { talkBtn().dispatchEvent(new Event('pointerdown', { bubbles: true, cancelable: true })); });
+  await act(async () => { talkBtn().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); });
   await flush();
   expect(talkBtn().getAttribute('data-voice')).toBe('listen');
   tick(400);   // VOICE_MIN_MS 보다 길게 말함
-  await act(async () => { talkBtn().dispatchEvent(new Event('pointerup', { bubbles: true })); });
+  await act(async () => { talkBtn().dispatchEvent(new MouseEvent('click', { bubbles: true })); });
   await flush();
 }
 // W98 시안 u4_3: 알아들은 명령은 꼬리표 「「말」 알아들음」 + 말풍선으로 · 시험은 옛 한 줄 꼴로 되짚어 봄
@@ -211,11 +211,11 @@ describe('말하기 (A6 · 로봇 탭)', () => {
     readyPc();
     let resolve!: (r: Response) => void;
     vi.stubGlobal('fetch', (url: string) => (String(url).endsWith('/voice') ? new Promise<Response>((k) => { resolve = k; }) : Promise.resolve(new Response('{}', { status: 404 }))));
-    await act(async () => { talkBtn().dispatchEvent(new Event('pointerdown', { bubbles: true, cancelable: true })); });
+    await act(async () => { talkBtn().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); });
     await flush();
     let n = w.of('cmd').length; tick(500);
     expect(w.of('cmd').length - n).toBeGreaterThanOrEqual(9); expect(lastCmd()).toEqual([0, 0, 0]);   // 듣는 중
-    await act(async () => { talkBtn().dispatchEvent(new Event('pointerup', { bubbles: true })); });
+    await act(async () => { talkBtn().dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await flush();
     expect(talkBtn().getAttribute('data-voice')).toBe('send');
     n = w.of('cmd').length; tick(500);
@@ -234,8 +234,8 @@ describe('말하기 (A6 · 로봇 탭)', () => {
     }) } });
     return { waits, grant: async (i: number) => { const w = waits[i] as unknown as { ok: (m: MediaStream) => void; stream: MediaStream }; await act(async () => { w.ok(w.stream); }); await flush(); } };
   };
-  const pd = async () => { await act(async () => { talkBtn().dispatchEvent(new Event('pointerdown', { bubbles: true, cancelable: true })); }); await flush(); };
-  const pu = async () => { await act(async () => { talkBtn().dispatchEvent(new Event('pointerup', { bubbles: true })); }); await flush(); };
+  const pd = async () => { await act(async () => { talkBtn().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); }); await flush(); };
+  const pu = async () => { await act(async () => { talkBtn().dispatchEvent(new MouseEvent('click', { bubbles: true })); }); await flush(); };
 
   it('마이크 허락 전에 떼면 그 누름은 끝: 허락이 와도 녹음 0 · 보냄 0 · 트랙 바로 끔 · idle (reviewer 17:48)', async () => {
     readyPc(); reply = ok(FWD);
@@ -580,7 +580,7 @@ describe('말하기 (A6 · 로봇 탭)', () => {
     expect(voiceAxes('r7')).toBeNull(); expect(lastCmd()).toEqual([0, 0, 0]);
     await speak(ok(FWD));
     tick(200); expect(lastCmd()).toEqual([0.5, 0, 0]);
-    await act(async () => { talkBtn().dispatchEvent(new Event('pointerdown', { bubbles: true, cancelable: true })); });
+    await act(async () => { talkBtn().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); });
     await flush();
     expect(voiceAxes('r7')).toBeNull();
     tick(100); expect(lastCmd()).toEqual([0, 0, 0]);
