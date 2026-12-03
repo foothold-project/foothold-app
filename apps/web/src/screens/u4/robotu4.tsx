@@ -1733,7 +1733,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 내 조종권인데 정지 확인 전(속도 · 출력 남음 · 확인 못 함)이면 옛 꼴 그대로 「조종 끝내기」(풀 수 없음 · 정지 줄이 까닭) · 확인되면 「조종 시작」 = 풀기
   // 팀장 12/03 21:19(239 · 240): 「조종 시작」 → 확인 창 한 번 → 「풀고 조종 시작」 한 번에 조종권 · 잠금 풀기 끝. 받기 뒤 창은 조종권이 오면 바로(옛: 정지 확인까지 기다려 안 뜨기도 함),
   //  창은 그 자리에서 거절하지 않는다(옛 unlockNo 붉은 줄 · 다시 누르기 = 창 두 번). 누른 뒤 AUTO_RESUME_MS 안에 조종권 · 정지 확인(날값)이 오는 첫 순간 unlock 을 한 번 보낸다
-  const relatch = online && s?.latched === true && (!mine || (held && releaseShown(s))), goAt = useRef<number | null>(null), unlockGo = goAt.current;
+  // 팀장 12/03 22:13 「무조건 막힘 없이」: 내 조종권이어도 정지 확인 전에 「조종 시작」 을 숨기지 않는다. 누르면 창 → 「풀고 조종 시작」 → 정지 확인이 서는 첫 순간 unlock(아래 goPhase unlock 대기 · STOP_UNCONFIRMED 조용한 재시도 그대로)
+  const relatch = online && s?.latched === true, goAt = useRef<number | null>(null), unlockGo = goAt.current;
   // 내 조종권이면 옛 「정지 풀기」 와 같은 openRestart(실기 = 확인 창 하나 · 시뮬 · 데모 = 바로) · 풀기만(none). 아니면 받기 → 정지 확인 뒤 같은 길
   // 정지 확인은 흔들림을 거른 값(held · useStickyHeld)으로 본다(팀장 14:34 6 · 10 · 12: 옛 날값 stopHeld 는 실기에서 30 초에 8 번 꺼져 누를 때마다 창이 뜨거나 안 뜸)
   // 차례(팀장 12/03 21:19): 조종권이 없으면 받기(take) → 내 조종권이 오면 확인 창 한 번(실기) → 「풀고 조종 시작」 → 정지 확인(날값)이 처음 선 순간 unlock 한 번.
