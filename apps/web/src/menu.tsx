@@ -89,5 +89,8 @@ export function oldScenario(hash: string): string | null {
 /** 떠나기 전에 물어볼 화면(저장하지 않은 지도 편집). ask(go) = 그 화면이 확인을 띄우고, 나가기를 고르면 go().
  *  App 은 탭 이동(메뉴·주소 바꿈)을 이것으로 막고, 지도 탭은 층 바꾸기·보기 전환에 쓴다 */
 export const leaving: { ask: ((go: () => void) => void) | null } = { ask: null };
-/** 위쪽 탭 「지도」 를 눌러 들어옴 = 지도 탭은 기억한 층 화면 대신 고르기(맨 위) 화면으로 연다(팀장 12/03 20:32). Maps 가 첫 그림에서 읽고 끈다 */
-export const mapTop = { fresh: false };
+/** 위쪽 탭을 눌러 들어옴 = 그 탭 맨 위 화면(팀장 12/03 20:32). 지도 = 기억한 층 대신 고르기, 임무 = 남은 임무 준비 화면 대신 첫 화면.
+ *  App 이 탭 누름에서 켜고, 그 탭 화면이 첫 그림에서 읽고 끈다 */
+export const tabTop = { map: false, missions: false };
+export type TopTab = keyof typeof tabTop;
+export const isTopTab = (id: string): id is TopTab => id in tabTop;
