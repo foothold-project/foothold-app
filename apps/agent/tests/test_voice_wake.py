@@ -689,16 +689,20 @@ def test_each_utterance_leaves_one_line_with_stt_time_backlog_and_window(caplog)
     assert not [line for line in lines for text in texts if text in line]
 
 
-def test_ack_that_never_played_does_not_open_the_window():
-    # 「네」 를 못 냈으면 (정지가 줄을 비움 · 스피커 거절) 사람은 못 들었으니 깨운 창을 열지 않는다. 그새 닫힌 창도 다시 열지 않는다
+def test_wake_window_opens_even_when_the_ack_did_not_play():
+    # 팀장 12/04 「헤이 풋홀드」 는 첫 부름에 한 번에 (Codex 01:06 반려): 깨움 판정이 나면 「네」 성공과 상관없이 창을 연다.
+    # 못 냈으면 같은 대답을 앱으로. 그새 닫힌 창 (정지 · 조종권 바뀜) 은 다시 열지 않는다
     from foothold_agent.voice import runner as R
     flow = Flow(lambda u: '', NAMES, now=Clock())
     r = object.__new__(R.Runner)
-    r.flow, r.now, r.lock = flow, lambda: 50.0, threading.RLock()
+    r.flow, r.now, r.lock, r.loop, r.actor, r.app_replies = flow, lambda: 50.0, threading.RLock(), None, None, []
     flow.until = float('inf')
     r._wake_done(False)
-    assert flow.until is None
+    assert flow.until == 50.0 + flow.listen_s
+    flow.until = None
     r._wake_done(True)
+    assert flow.until is None
+    r._wake_done(False)
     assert flow.until is None
     flow.until = float('inf')
     r._wake_done(True)

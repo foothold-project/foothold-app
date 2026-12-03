@@ -33,6 +33,7 @@ class _Clock(logging.Filter):
             record.msg = f'{stamp} {record.msg}'
         return True
 
+APP_REPLY = {'wake': '네, 말씀하세요.'}  # 본체 스피커가 못 낸 대답의 앱 글 (wake.wav 와 같은 말)
 REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupported': 'refused',
          'held': 'refused', 'run_active': 'refused', 'latched': 'refused', 'interrupted': 'stopped',
          'refused': 'refused', 'stale': 'refused', 'gate_closed': 'refused',
@@ -449,6 +450,7 @@ class Runner:
         self.echo_until = 0.0  # 마이크 스레드 대답 직후: 그 메아리는 정지만 보고 깨운 창은 쓰지 않음 (Codex 8 차 P2)
         self.defer_self = defer_self
         self.deferred = None  # 로봇 자기 소리 구간 (speaking · echo 만): 맨 뒤로 미뤄 마이크가 조용할 때 정지만 본다 (마지막 하나)
+        self.app_replies = []  # 앱으로 보낸 대답 이름 (시험 · 기록용)
         self.log = []  # (할 일, 결과) 시험 · 기록용. 글은 깨운 뒤 것만.
         self.cue_prev = None  # 알림 말: 앞 조각에서 본 로봇 상태 (Actor.cues)
         self.ready_next = 0.0  # 인사를 스피커가 안 받았으면 이 시각 뒤 다시 (READY_RETRY_S · 22:35 실기)
@@ -1082,11 +1084,29 @@ class Runner:
 
     def _wake_done(self, ok):
         """「네」 가 끝남 (_played 뒤 · 스피커 실일 수 있음). 그새 창이 닫혔으면 (정지 · 조종권 바뀜) 열지 않는다.
-        내지 못했으면 (스피커 거절 · 정지가 줄을 비움) 사람은 「네」 를 못 들었으니 창을 닫는다."""
+        깨움 판정이 났으면 소리 성공과 상관없이 창을 연다 (팀장 12/04: 첫 부름에 한 번에 · Codex 01:06 반려). 본체 스피커가
+        끝내 받지 않았으면 같은 대답을 앱 말주머니 · 앱 스피커로 (팀장 R105)."""
         with self.lock:
-            if self.flow.until is not None:
-                self.flow.until = self.now() + self.flow.listen_s if ok else None
+            opened = self.flow.until is not None
+            if opened:
+                self.flow.until = self.now() + self.flow.listen_s
             log.warning('voice wake ack played=%s window=%s', ok, self._window())
+        if opened and not ok:
+            self._app_reply('wake')
+
+    def _app_reply(self, name):
+        """본체 스피커가 못 낸 대답을 앱으로 (사건 VOICE_COMMAND: 앱 말주머니 · 앱 스피커). 기다리지 않는다."""
+        text = APP_REPLY.get(name)
+        event = getattr(self.actor, '_event', None)
+        if text is None or event is None or self.loop is None:
+            return
+        self.app_replies.append(name)
+        try:
+            self.loop.call_soon_threadsafe(lambda: event(
+                'VOICE_COMMAND', transcript='', command=name, outcome='app_reply', source='robot_mic', say=text,
+                reason=f'{text} (본체 스피커가 받지 않아 앱으로)'))
+        except RuntimeError:  # 루프가 닫힘 (끝나는 중)
+            pass
 
     def _waiting(self):
         """마이크 줄에 아직 안 본 소리가 있는가 (다음 부름일 수 있음). 모르면 없다고 본다."""
@@ -1123,6 +1143,7 @@ class Runner:
     def _stop_now(self, heard):
         outcome = self._on_loop(self.actor.execute({'transcript': heard, 'command': 'stop'}))  # 정지가 먼저, 소리는 그 뒤
         self.log.append(('command', outcome))
+        self.flow.until = None  # 「네」 도중의 정지: 그 「네」 가 줄에서 지워져도 창을 열지 않는다 (_wake_done)
         if self.speaker is not None:
             self.speaker.clear()  # 정지 전에 줄 선 말 (동작 말 · 알아들음 등) 은 정지 뒤에 내지 않는다
         self.say(outcome, REPLY.get(outcome, 'error'))

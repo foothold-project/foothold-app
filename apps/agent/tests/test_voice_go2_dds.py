@@ -53,30 +53,52 @@ def test_hub_default_waits_past_measured_playback_delay():
 
 
 def test_hub_upload_failure_still_exits_megaphone():
-    # 올리기 3104 는 다시 하지 않는다 (본체가 받았을 수 있음 · Codex 12/04 00:57 반려 2). EXIT 는 늘
+    # 올리기 3104 가 이어지면: 마이크로 본체 소리를 못 들었으니 한 번만 다시 (짧은 한도), 그 뒤 실패. EXIT 는 늘
     client, slept = FakeClient({4003: 3104}), []
     with pytest.raises(ConnectionError):
-        Hub(client, sleep=slept.append).play(pcm_of(0.5))
-    assert [a for a, _ in client.sent] == [4001, 4003, 4002]
-    assert slept == []
+        Hub(client, sleep=slept.append, playing=lambda t0: False).play(pcm_of(0.5))
+    assert [a for a, _ in client.sent] == [4001, 4003, 4002, 4001, 4003, 4002]
+    assert slept == [go2_dds.PLAY_CHECK_S, go2_dds.PLAY_CHECK_S]
+
+
+class LostReply(FakeClient):
+    """올리기가 본체에 들어가고 응답만 3104 (5 s 시간 초과). 다 받으면 본체 마이크에 그 소리가 들림 (heard)."""
+    def __init__(self, lose=1, applied=True):
+        super().__init__()
+        self.lose, self.apply_lost, self.got, self.complete, self.heard_at = lose, applied, [], 0, None
+
+    def _Call(self, api, parameter):
+        p = json.loads(parameter)
+        self.sent.append((api, p))
+        if api == 4001:
+            self.got = []
+        if api != 4003:
+            return 0, ''
+        lost = self.lose is not None and p['current_block_index'] == self.lose
+        if not lost or self.apply_lost:
+            self.got.append(p['current_block_index'])
+            if self.got == list(range(1, p['total_block_number'] + 1)):
+                self.complete += 1
+                self.heard_at = len(self.sent)
+        if lost:
+            self.lose = None   # 한 번만 잃음
+            return 3104, ''
+        return 0, ''
 
 
 def test_hub_upload_applied_but_reply_lost_is_not_uploaded_again():
-    # Codex 12/04 00:57 재현: 한 블록 올리기는 본체에 적용되고 응답만 3104 (5 s 시간 초과). 다시 ENTER · 올리기를 하면
-    # 같은 소리가 두 번 날 수 있다. 본체가 받은 전체 올리기는 한 번이어야 한다.
-    class LostReply(FakeClient):
-        applied = 0
-
-        def _Call(self, api, parameter):
-            self.sent.append((api, json.loads(parameter)))
-            if api == 4003:
-                self.applied += 1   # 본체에는 들어감
-                return 3104, ''     # 응답만 잃음
-            return 0, ''
+    # Codex 12/04 00:57 재현: 한 블록 올리기가 본체에 적용되고 응답만 3104. 본체 마이크에 그 소리가 들리면 다시 보내지 않는다
     client, slept = LostReply(), []
-    with pytest.raises(ConnectionError):
-        Hub(client, sleep=slept.append).play(pcm_of(0.2))
-    assert client.applied == 1 and [a for a, _ in client.sent].count(4001) == 1 and slept == []
+    hub = Hub(client, sleep=slept.append, playing=lambda t0: client.heard_at is not None)
+    hub.play(pcm_of(0.2))
+    assert client.complete == 1 and [a for a, _ in client.sent].count(4001) == 1
+
+
+def test_hub_upload_lost_and_not_heard_is_resent_once():
+    # 본체 마이크에 소리가 안 들림 (못 받음): 한 번만 다시. 같은 소리가 두 번 나지 않고 한 번 완성
+    client = LostReply(lose=1, applied=False)
+    Hub(client, sleep=lambda s: None, playing=lambda t0: client.heard_at is not None).play(pcm_of(0.5))
+    assert client.complete == 1 and [a for a, _ in client.sent].count(4001) == 2
 
 
 class FlakyClient(FakeClient):
@@ -516,3 +538,87 @@ def test_hub_enter_uses_a_short_timeout_then_restores_the_call_timeout():
     enter = [t for api, t in seen if api == go2_dds.ENTER]
     assert enter == [1.5] and client.timeout == go2_dds.CALL_TIMEOUT_S
     assert all(t == go2_dds.CALL_TIMEOUT_S for api, t in seen if api != go2_dds.ENTER), names
+
+
+WAKE_WAV = __import__('pathlib').Path(__file__).resolve().parents[1] / 'voice-replies'
+
+
+@pytest.mark.parametrize('block', [1, 3, 5])
+@pytest.mark.parametrize('applied', [False, True])
+def test_first_wake_with_upload_3104_answers_once_and_opens_the_window(block, applied):
+    # Codex 12/04 01:06 반려 재현: 실제 wake.wav (5 블록) 를 Runner._wake_done → Speaker → Go2Dds → Hub 로. UPLOAD 의
+    # 1 · 3 · 5 번째 블록에서 3104 (못 받음 · 받고 응답만 잃음). 옛 판은 6 건 중 5 건 완성 없음 · 6 건 모두 창 닫힘.
+    # 지금: 6 건 모두 가짜 본체에 완성된 대답이 꼭 한 번, 명령 창 (6 s) 열림, 앱 대답은 보내지 않음.
+    from foothold_agent.voice.wake import Flow
+    pcm = sound.Replies(str(WAKE_WAV)).pcm('wake', chime=False)
+    assert pcm is not None
+    r, dds, client, events = wake_rig(LostReply(lose=block, applied=applied))
+    assert len(base64.b64encode(sound.to_wav(pcm))) > 4 * B64_BLOCK   # 실제 묶음 wake.wav 는 5 블록
+    ok = play_wake(r, dds, pcm)
+    assert client.complete == 1, (block, applied, client.sent and [a for a, _ in client.sent])
+    assert ok is True and r.flow.until == 50.0 + r.flow.listen_s and events == []
+
+
+def test_first_wake_when_the_body_speaker_never_answers_opens_the_window_and_answers_in_the_app():
+    # 다시 보낸 것도 3104: 본체 소리 없음. 그래도 창은 열고, 같은 대답을 앱 말주머니 · 앱 스피커로 (팀장 R105)
+    class Dead(LostReply):
+        def _Call(self, api, parameter):
+            self.sent.append((api, json.loads(parameter)))
+            return (3104 if api == 4003 else 0), ''
+    pcm = sound.Replies(str(WAKE_WAV)).pcm('wake', chime=False)
+    r, dds, client, events = wake_rig(Dead())
+    assert play_wake(r, dds, pcm) is False
+    assert [a for a, _ in client.sent].count(4001) == 2 and client.complete == 0
+    assert r.flow.until == 50.0 + r.flow.listen_s
+    assert [e['data']['say'] for e in events] == ['네, 말씀하세요.'] and r.app_replies == ['wake']
+
+
+def wake_rig(client):
+    import asyncio
+    from foothold_agent.voice.wake import Flow
+    box = {}
+
+    def open_dds(nic):
+        def subscribe(cb):
+            box['cb'] = cb
+            return object()
+        return client, subscribe
+    dds = Go2Dds(open_dds=open_dds, decoder=lambda: type('D', (), {'decode': lambda self, p: bytes(p)})())
+    dds.hub.sleep = lambda s: None
+    call = client._Call
+
+    def heard(api, parameter):   # 본체가 대답을 다 받으면 본체 마이크에 큰 소리 (본체 스피커)
+        before = client.complete
+        out = call(api, parameter)
+        if client.complete > before:
+            box['cb'](pcm_of(0.02, amp=8000))
+        return out
+    client._Call = heard
+    events = []
+    loop = asyncio.new_event_loop()
+    threading.Thread(target=loop.run_forever, daemon=True).start()
+    r = object.__new__(runner.Runner)
+    r.flow, r.now, r.lock, r.loop, r.app_replies = Flow(lambda u: '', ['풋홀드'], now=lambda: 50.0), lambda: 50.0, threading.RLock(), loop, []
+    r.actor = type('A', (), {'_event': lambda self, code, **data: events.append({'code': code, 'data': data})})()
+    r.flow.until = float('inf')
+    r._loop_for_test = loop
+    return r, dds, client, events
+
+
+def play_wake(r, dds, pcm):
+    result, done = [], threading.Event()
+
+    def wake_done(ok):
+        r._wake_done(ok)
+        result.append(ok)
+        done.set()
+    speaker = runner.Speaker(dds.play, lambda worker, ok: None)
+    speaker.put(pcm, False, wake_done)
+    assert done.wait(10)
+    speaker.close()
+    flushed = threading.Event()
+    r._loop_for_test.call_soon_threadsafe(flushed.set)
+    assert flushed.wait(2)
+    r._loop_for_test.call_soon_threadsafe(r._loop_for_test.stop)
+    dds.close()
+    return result[0]
