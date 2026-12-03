@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Event as Ev, RobotSummary, User } from '../../../contracts/ts';
 import { Root } from '../session';
 import { setLang, syncLang } from '../lang';
-import { CLIPS_EMPTY, CLIPS_EMPTY_LOADED } from '../screens/historyu8';
+import { CLIPS_EMPTY, CLIPS_EMPTY_LOADED, pageStarts } from '../screens/historyu8';
 import { Clip } from '../screens/records';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 
@@ -126,11 +126,11 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
     expect($('[data-empty-rows="clips"]')!.textContent).toBe(CLIPS_EMPTY);
   });
 
-  it('[검토 stage 3 · 4] 클립만 · 받은 쪽에 클립이 없는데 다음 쪽이 남음 = 「불러온 기록 중에는」 글 + 더 보기 (「클립이 없습니다」 를 단정하지 않음)', async () => {
+  it('[검토 stage 3 · 4] 클립만 · 받은 쪽에 클립이 없는데 다음 쪽이 남음 = 「불러온 기록 중에는」 글 + 다음 묶음 › (「클립이 없습니다」 를 단정하지 않음)', async () => {
     NOCLIP = true; serve(true); await open(false);
     await act(async () => { ($('[role="switch"][aria-checked="false"]') as HTMLButtonElement).click(); }); await flush();
     expect(box.querySelectorAll('[data-rows] .ev').length).toBe(0);
-    expect(btn('더 보기')).toBeDefined();
+    expect(btn('›')!.disabled).toBe(false);
     expect($('[data-empty-rows="clips"]')!.textContent).toBe(CLIPS_EMPTY_LOADED);
     expect(box.textContent).not.toContain(CLIPS_EMPTY);
   });
@@ -287,13 +287,29 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
 });
 
 describe('표 쪽 넘김(1920x1080 스크롤 0 · 시안 밖 · 새로 그림)', () => {
-  it('한 쪽 7 줄 · ‹ › 로 넘김 · 마지막 쪽에서만 더 보기', async () => {
+  it('한 쪽 7 줄(날짜 줄이 더 끼면 덜) · ‹ › 로 넘김 · 「더 보기」 없이 쪽 넘김 하나 · 판 맨 아래(줄 칸 밖)에 고정 · 마지막 쪽 › 는 서버 다음 묶음', async () => {
     MANY = true; serve(true); await open(false);
     const rows = () => box.querySelectorAll('[data-rows] .ev').length;
-    expect(rows()).toBe(7); expect($('[data-page]')!.textContent).toBe('1 / 2');
-    expect(btn('더 보기')).toBeUndefined();
+    const pager = () => $('[data-pager]')!;
+    // 28 일 4 건 · 27 일 1 건 · 28 일 4 건 · 27 일 1 건: 날짜 줄 셋이 끼는 첫 쪽은 6 줄
+    expect(rows()).toBe(6); expect($('[data-page]')!.textContent).toBe('1 / 2');
+    expect(pager().parentElement).toBe($('[data-hs-main]'));            // 줄 칸(data-rows) 안이 아님 = 줄 수에 따라 움직이지 않음
+    expect(pager().previousElementSibling).toBe($('[data-rows]'));
     await act(async () => { ($('[aria-label="다음 쪽"]') as HTMLButtonElement).click(); }); await flush();
-    expect(rows()).toBe(3); expect($('[data-page]')!.textContent).toBe('2 / 2'); expect(btn('더 보기')).toBeTruthy();
+    expect(rows()).toBe(4); expect($('[data-page]')!.textContent).toBe('2 / 2');
+    expect(btn('더 보기')).toBeUndefined();
+    expect(pager().previousElementSibling).toBe($('[data-rows]'));
+    expect(($('[aria-label="다음 쪽"]') as HTMLButtonElement).disabled).toBe(false);   // 서버에 더 있음(next_cursor)
+  });
+  it('쪽 나누기 = 줄 높이 + 날짜 줄 높이: 한 날짜면 7 줄씩, 날짜가 바뀌어 날짜 줄이 더 끼면 그 쪽은 덜 담음(마지막 줄이 쪽 넘김 뒤로 잘리지 않게)', () => {
+    const at = (day: number, i: number) => ev(`${day}-${i}`, { at: new Date(2026, 11, day, 12, 59 - i).toISOString() });
+    const one = Array.from({ length: 15 }, (_, i) => at(3, i));
+    expect(pageStarts(one, 7)).toEqual([0, 7, 14]);
+    // 3 일 2 건 · 2 일 2 건 · 1 일 5 건: 날짜 줄 셋(120 px) = 날짜 줄 하나(40) + 80 px 더 → 한 줄(96)을 덜 담아 첫 쪽 6 줄
+    const mixed = [at(3, 0), at(3, 1), at(2, 0), at(2, 1), ...Array.from({ length: 5 }, (_, i) => at(1, i))];
+    const s = pageStarts(mixed, 7);
+    expect(s[1]).toBe(6);
+    expect(pageStarts([], 7)).toEqual([0]);
   });
   it('[A20 · S8] 영어 기록 줄 = message_code + params 로 지은 영어 글 · 한국어는 서버 문장 · 코드 없는 옛 행은 서버 문장 그대로', async () => {
     S8 = true; serve(); await open(false);

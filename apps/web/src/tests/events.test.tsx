@@ -168,14 +168,15 @@ describe('기록 탭 — 서버 목록 그대로', () => {
     expect(evs().map((r) => r.children[0].textContent)).toEqual(['주의', '주의']);
     expect(card('사건').textContent).not.toContain('정상');
   });
-  it('cursor 로 더 보기 — 다음 쪽을 이어 붙이고 끝이면 단추가 없어짐', async () => {
+  it('cursor 로 다음 묶음 — 마지막 쪽 › 가 이어 붙이고 끝이면 쪽 넘김이 없어짐(「더 보기」 단추 없음 · 팀장 12/03 12:07)', async () => {
     serve(signedIn(KIM, { 'GET /events': (q) => (q.get('cursor') === 'c1' ? list([ev('1')]) : list([ev('3'), ev('2')], 'c1')) }));
     await open('#/history');
     expect(rows()).toHaveLength(2);
-    await click(btn('더 보기'));
+    expect(btn('더 보기')).toBeUndefined();
+    await click(btn('›'));
     expect(lastQuery()).toEqual({ cursor: 'c1' });
     expect(rows().map((r) => r!.match(/사건 (\d)/)![1])).toEqual(['3', '2', '1']);
-    expect(btn('더 보기')).toBeUndefined();
+    expect(btn('›')).toBeUndefined();
   });
   it('묶음(서버 분류)·로봇·기간 → 요청 매개변수(화면이 따로 거르지 않음)', async () => {
     // 서버가 무엇을 돌려주든 그대로 그린다 — 필터와 다른 분류·로봇의 행도 화면이 지우지 않는다
@@ -364,12 +365,12 @@ describe('기록 탭 — 오류', () => {
     expect(rows()).toHaveLength(1);
     expect(alertText()).toBe('');
   });
-  it('더 보기 실패 → 받은 목록 그대로, 다시 시도하면 같은 cursor', async () => {
+  it('다음 묶음 실패 → 받은 목록 그대로, 다시 시도하면 같은 cursor', async () => {
     let down = false;
     serve(signedIn(KIM, { 'GET /events': (q) => { if (q.get('cursor') && down) throw new TypeError('x'); return q.get('cursor') ? list([ev('1')]) : list([ev('2')], 'c1'); } }));
     await open('#/history');
     down = true;
-    await click(btn('더 보기'));
+    await click(btn('›'));
     expect(rows()).toHaveLength(1);
     expect(alertText()).toContain('서버에 연결하지 못했습니다');
     down = false;

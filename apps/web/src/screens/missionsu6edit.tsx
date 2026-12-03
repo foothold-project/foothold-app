@@ -113,8 +113,11 @@ function CandButton({ c, on, ro, pick }: { c: Cand; on: boolean; ro: boolean; pi
 export function CandList({ cands, on, ro, pick, per }: { cands: Cand[]; on: string | null; ro: boolean; pick: (c: Cand) => void; per: number }) {
   const [page, setPage] = useState(0), at = Math.min(page, Math.max(0, Math.ceil(cands.length / per) - 1));
   if (!cands.length) return <Why data-cand-none>지도를 눌러 점검 자리를 찍으세요.</Why>;
-  return <div data-cands>{cands.slice(at * per, at * per + per).map((c) => <CandButton key={c.key} c={c} on={on === c.key} ro={ro} pick={pick} />)}
-    <Pager n={cands.length} per={per} at={at} go={setPage} label="후보" /></div>;
+  // 넘길 것이 있으면 상자 높이를 한 쪽 줄 수(두 줄 이름 줄 72 px) + 맨 아래 쪽 넘김(52 px)으로 정해 둠: 마지막 쪽 줄이 적어도 단추가 그 자리
+  const paged = cands.length > per;
+  return <div data-cands className={paged ? 'turn-box' : undefined} style={paged ? { minHeight: `${per * 72 + 52}px`, paddingBottom: '52px' } : undefined}>
+    {cands.slice(at * per, at * per + per).map((c) => <CandButton key={c.key} c={c} on={on === c.key} ro={ro} pick={pick} />)}
+    <Pager n={cands.length} per={per} at={at} go={setPage} label="후보" box /></div>;
 }
 
 /** 할 일 종류 단추(시안 u6_4 「노드 고르기」 · 우클릭 부채와 같은 다섯 · 같은 그림). 그 종류 임무가 없으면 잠그고 까닭은 title */
@@ -236,9 +239,11 @@ export function ListPane({ e, route, sel, setSel, adding, setAdding, at: ins, ca
   const ql = q.trim().toLowerCase(), found = !ql ? cands : cands.filter((c) => `${jobTitle(c.m)} ${c.at} ${kindLabel(missionKind(c.m))}`.toLowerCase().includes(ql));
   return <div className="pane u6-plan-pane" style={{ left: '24px', top: '156px', width: '500px', bottom: '24px', padding: '22px' }} aria-label="할 일 순서">
     <div className="row" style={{ justifyContent: 'space-between', marginBottom: '14px' }}><span className="ttl">할 일 순서</span>
-      <span className="row" style={{ gap: '10px' }}><span className="lab" title="줄을 끌거나 Alt + 위 · 아래">끌어서 순서 바꾸기</span><Pager n={routeRows} per={PER} at={at} go={setPage} label="할 일" /></span></div>
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>{shown.map((r, k) => row(r, at * PER + k))}</div>
-    <button type="button" className="btns" style={{ marginTop: '12px', height: '52px', fontSize: '14.5px', borderStyle: 'dashed', width: '100%' }} disabled={e.ro} aria-pressed={adding}
+      <span className="row" style={{ gap: '10px' }}><span className="lab" title="줄을 끌거나 Alt + 위 · 아래">끌어서 순서 바꾸기</span></span></div>
+    {/* 넘길 것이 있으면 줄 상자 높이 = 한 쪽(줄 62 + 8) + 맨 아래 쪽 넘김: 마지막 쪽에서도 쪽 넘김 · 「할 일 추가」 가 그 자리 */}
+    <div className={routeRows > PER ? 'turn-box' : undefined} style={{ display: 'flex', flexDirection: 'column', gap: '8px', height: routeRows > PER ? `${PER * 70 - 8 + 52}px` : undefined }}>{shown.map((r, k) => row(r, at * PER + k))}
+      <Pager n={routeRows} per={PER} at={at} go={setPage} label="할 일" box /></div>
+    <button type="button" className="btns" style={{ marginTop: '12px', height: '52px', fontSize: '14.5px', borderStyle: 'dashed', width: '100%', borderColor: needsPoint ? 'var(--bad)' : undefined }} disabled={e.ro} aria-pressed={adding}
       aria-describedby={needsPoint ? 'plan-waypoints-required' : undefined} onClick={() => { setAdding(!adding); setPending(null); }} data-add-step>
       <Ic d={IC.plus} />{adding ? '할 일 고르기 그만' : '할 일 추가'}</button>
     {(adding || needsPoint) && <div style={{ marginTop: '14px', overflow: 'auto', maxHeight: 'calc(100% - 330px)' }} data-add-cands>
@@ -333,10 +338,16 @@ export function NodePane({ e, x, route, p, sel, setSel, mini }: { e: Edit; x?: S
         title={armed ? `「${jobTitle(armed)}」 을 여기 넣기` : '왼쪽에서 노드를 고르거나 끌어 오세요'} {...gapDrop(e, l.to, put)} onClick={() => { if (armed) put(armed, l.to); }}
         style={{ left: `${l.mid[0] - 14}px`, top: `${l.mid[1] - 14}px`, width: '28px', height: '28px', padding: 0, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2,
           ...(armed ? { background: '#00c389', color: '#06231a', borderColor: 'rgba(0,195,137,.9)' } : { opacity: 0.85 }) }}><Ic d={IC.plus} s={14} /></button>)}
-      {pages > 1 && <div style={{ position: 'absolute', left: '60px', top: '20px' }}><Pager n={items.length} per={PER} at={at} go={setPage} label="노드" /></div>}
+      {/* 쪽 넘김: 노드 셋째 줄(610 + 76) 아래 한 자리(아래 안내 · 작은 지도와 겹치지 않게) */}
+      {pages > 1 && <div className="turn-box" style={{ position: 'absolute', left: 0, right: 0, top: '700px', height: '52px' }}><Pager n={items.length} per={PER} at={at} go={setPage} label="노드" box /></div>}
     </div>
     <div style={{ position: 'absolute', left: '22px', top: '22px', width: '230px' }}><div className="ttl" style={{ fontSize: '17px', marginBottom: '4px' }}>노드 고르기</div>
+<<<<<<< HEAD
       <KindPick jobs={e.jobs} on={armed ? missionKind(armed) : null} ro={e.ro} pick={(_, m) => setArmed(armed?.id === m.id ? null : m)} /></div>
+=======
+      <div className="lab" style={{ marginBottom: '10px', fontSize: '12.5px' }}>{route.place ? `${floorName(route.place.floor.name)} 점검 자리` : '이 지도 점검 자리'}</div>
+      <CandList cands={cands} on={armed?.key ?? null} ro={e.ro} per={10} pick={(c) => setArmed(armed?.key === c.key ? null : c)} /></div>
+>>>>>>> abba636ce
     <div className="g dk" style={{ position: 'absolute', left: '300px', bottom: '22px', height: '46px', padding: '0 16px', borderRadius: '13px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13.5px', fontWeight: '600', whiteSpace: 'nowrap' }} data-node-hint>
       <Ic d={IC.node} />{why ?? (armed ? `「${jobTitle(armed)}」 고름 · 선 위 + 를 누르면 그 사이에 들어갑니다` : '노드를 선 위 + 에 끌어 놓거나, 골라서 + 를 누르세요 · 목록과 같은 순서')}</div>
     <div className="g dk" style={{ position: 'absolute', right: '22px', bottom: '22px', width: '380px', height: '220px', borderRadius: '16px', overflow: 'hidden', padding: '0' }} aria-label="작은 지도">{x ? mini : null}</div>
@@ -346,6 +357,7 @@ export function NodePane({ e, x, route, p, sel, setSel, mini }: { e: Edit; x?: S
 /** u6_5 · v3k 지도 위 «할 일 순서» 상자: 「n 곳」 · 줄 = 번호 · 할 일 · 자리 · 저장 전 새 지점은 점선 번호 · 「새로」 · 고르는 중인 할 일도 점선 */
 export function MapSteps({ e, route, pending, sel, setSel, style }: { e: Edit; route: Route; pending: Mission | null; sel?: number | null; setSel?: (i: number) => void; style?: React.CSSProperties }) {
   const PER = 8, [page, setPage] = useState(0), n = e.body.waypoints.length, at = Math.min(page, Math.max(0, Math.ceil(n / PER) - 1));
+<<<<<<< HEAD
   return <div className="g dk" style={{ left: '20px', top: '20px', width: '320px', padding: '18px', borderRadius: '18px', zIndex: 3, ...style }} data-map-steps>
     <div className="row" style={{ justifyContent: 'space-between', marginBottom: '10px' }}><span className="lab" style={{ fontSize: '13.5px', fontWeight: '700' }}>할 일 순서</span>
       {n > PER ? <Pager n={n} per={PER} at={at} go={setPage} label="할 일" /> : <span className="lab num" data-steps-n>{n} 곳</span>}</div>
@@ -356,5 +368,14 @@ export function MapSteps({ e, route, pending, sel, setSel, style }: { e: Edit; r
         <span style={{ minWidth: 0, flex: '1', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={`${place(w, route, i)} · ${jobName(e, w)}`}>{place(w, route, i)} · {jobName(e, w)}</span>
         {fresh && <span className="lab" style={{ flex: 'none', fontSize: '12px' }}>새로</span>}</div>; })}
     {pending && <div className="row u6-pend" style={{ height: '42px', gap: '10px', fontSize: '14px', fontWeight: '800', marginTop: '6px' }} data-pending>{badge(n + 1, true)}{jobTitle(pending)} · 지도에서 우클릭</div>}
+=======
+  return <div className="g dk" style={{ left: '20px', top: '20px', width: '320px', padding: '18px', borderRadius: '18px', zIndex: 3 }} data-map-steps>
+    <div className="row" style={{ justifyContent: 'space-between', marginBottom: '10px' }}><span style={{ fontSize: '15px', fontWeight: '800' }}>할 일 순서</span></div>
+    <div className={n > PER ? 'turn-box' : undefined} style={n > PER ? { height: `${PER * 38 + 52}px` } : undefined}>
+    {e.body.waypoints.slice(at * PER, at * PER + PER).map((w, k) => <div key={at * PER + k} className="row" style={{ height: '38px', gap: '10px', fontSize: '14px', fontWeight: '700' }}>{badge(at * PER + k + 1)}<span style={{ minWidth: 0, flex: '1', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={jobName(e, w)}>{jobName(e, w)}</span>
+      <span className="u6-at" style={{ flex: 'none', fontSize: '12.5px', maxWidth: '96px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{place(w, route)}</span></div>)}
+    <Pager n={n} per={PER} at={at} go={setPage} label="할 일" box /></div>
+    {pending && <div className="row u6-pend" style={{ height: '42px', gap: '10px', fontSize: '14px', fontWeight: '800', marginTop: '6px' }} data-pending>{badge(n + 1, true)}{pending.name} 고르는 중</div>}
+>>>>>>> abba636ce
   </div>;
 }
