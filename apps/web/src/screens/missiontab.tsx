@@ -13,7 +13,7 @@ import { MapFrame, MapImage } from '../mapframe';
 import { Note, floorName, floorsOf, isVersion, shape, toPixel, useFit, useTree, type Msg, type Place } from './maps';
 import { mapTabSite } from './mapbase';
 import { FINISH, ScenarioEdit, bodyOf, isPlan, keptPlan } from './missions';
-import { crosses, inPolygon, loadNoGo, loadWalls, noGoAt, routeSoon, type Cells } from './zoneroute';
+import { crosses, inPolygon, loadNoGo, noGoAt, routeSoon, type Cells } from './zoneroute';
 import { RunCtl } from './missionrun';
 import './missiontab.css';
 
@@ -182,15 +182,8 @@ export function useRoute(x: Scenario | undefined, places: Place[], cancel?: Abor
     loadNoGo(v, cancel).then((no) => { if (live) setZg({ id: v.id, no }); }, () => { if (live) setZg({ id: v.id, no: null }); });
     return () => { live = false; };
   }, [v?.id, hasNoGo]);
-  // 막힌 칸(지도 그림 · 건물 · 벽) — 돌아가는 길이 건물 위로 지나지 않게(옛 편집 지도 missions.tsx 와 같음). 못 읽으면 금지 칸만으로 찾는다
-  const [walls, setWalls] = useState<{ id: string; wall: Uint8Array | null } | null>(null);
-  useEffect(() => {
-    if (!v || !hasNoGo || walls?.id === v.id) return;
-    let live = true;
-    loadWalls(api.imageUrl(v.id), v.width, v.height).then((wall) => { if (live) setWalls({ id: v.id, wall }); });
-    return () => { live = false; };
-  }, [v?.id, hasNoGo]);
-  const cells = useMemo<Cells | null>(() => (v && zg?.id === v.id && zg.no ? { w: v.width, h: v.height, res: v.resolution, no: zg.no, wall: walls?.id === v.id ? walls.wall : null } : null), [v, zg, walls]);
+  // 돌아가는 길은 금지 칸만으로 찾는다(wall null). 임무 지도 판 그림은 컬러 탑뷰라 「254 아닌 칸 = 막힘」 이 거의 모든 칸을 막아 길이 없어짐(격리 1층 판 2 확인)
+  const cells = useMemo<Cells | null>(() => (v && zg?.id === v.id && zg.no ? { w: v.width, h: v.height, res: v.resolution, no: zg.no, wall: null } : null), [v, zg]);
   // 미리 확인(저장 없이 POST /scenarios/preview · 편집 칸 «✓ 모두 갈 수 있음» 과 같은 판정)
   // 이름 없는 새 임무도 경로는 잰다(missions.tsx 편집 칸과 같게 이름 자리에 '-'). 이름은 저장 때만 묻는다
   const [pv, setPv] = useState<{ id: string; r: ScenarioPreview | null; err: string } | null>(null);
@@ -207,7 +200,7 @@ export function useRoute(x: Scenario | undefined, places: Place[], cancel?: Abor
   const px = (w: { x: number; y: number }): P => toPixel(v!, w.x, w.y);
   const inNoGo = (w: ScenarioWaypoint) => !!v && (cells ? noGoAt(cells, px(w)) : v.features.zones.some((z) => z.type === 'NO_GO' && inPolygon(z.polygon, w.x, w.y)));
   // 동선 = 지점 사이 곧은 선분 하나(기울어도 됨 · 통로를 따라감). 직각 모서리 · 작은 계단 없음(팀장 12/03 20:32 「지그재그 없이 직선 · 꺾은선」 · 조정 20:57)
-  // 곧은 선분이 접근 금지 칸을 지나면 돌아가는 꺾은선(zoneroute A* · 보이는 구간끼리 줄임 = 시뮬 astar.js 와 같은 길). 금지 구역을 가로지르는 선은 그리지 않는다(FIX-LIST 18 · MS24)
+  // 곧은 선분이 접근 금지 칸을 지나면 돌아가는 꺾은선(zoneroute A* · 보이는 구간끼리 줄임 · 금지 칸을 몸체 여유만큼 부풀려 피함). 금지 구역을 가로지르는 선은 그리지 않는다(FIX-LIST 18 · MS24)
   // path = 그림 픽셀 꺾은선(양 끝 포함) · hit = 돌아가는 길도 없음(또는 아직 계산 중) → 선 없이 겹침으로만 센다
   const ends = on.slice(1).flatMap((b, k) => { const a = on[k]; return b.i !== a.i + 1 ? [] : [[px(a.w), px(b.w)] as [P, P]]; });
   const segKey = ([a, b]: [P, P]) => `${a}|${b}`, endsKey = ends.map(segKey).join(';');

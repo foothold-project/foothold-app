@@ -114,7 +114,7 @@ afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); kept.d
 const R = (id: string, name: string, p: Partial<RobotSummary> = {}) => ({ ...robot(), id, name, ...p } as RobotSummary);
 async function openRoot(list: RobotSummary[], extra: Record<string, unknown> = {}) {
   now = null;
-  serve({ ...extra as never, 'GET /robots': { status: 200, body: { items: list, next_cursor: null } }, ...Object.fromEntries(list.map((r) => [`GET /robots/${r.id}/slam`, { status: 200, body: null }])),
+  serve({ ...(extra as Record<string, never>), 'GET /robots': { status: 200, body: { items: list, next_cursor: null } }, ...Object.fromEntries(list.map((r) => [`GET /robots/${r.id}/slam`, { status: 200, body: null }])),
     ...Object.fromEntries(list.map((r) => [`POST /robots/${r.id}/slam/start`, { status: 202, body: { session_id: SID, floor_id: 'f1', status: 'STARTING', source: 'point_lio' } }])) });
   media(); location.hash = '#/map';
   box = document.createElement('div'); document.body.append(box);
