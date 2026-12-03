@@ -414,7 +414,13 @@ def install(app, DB, Identity, fail):
                 ScheduleSlot.robot_id.in_([r.id for r in robots]), ScheduleSlot.start_at < end,
                 ScheduleSlot.end_at > start).order_by(ScheduleSlot.end_at, ScheduleSlot.id)))
             names = labels(db, user.org_id, rows)
+            # 팀장 12/04 03:14: 실행 (순찰 · 임무 · 복귀) 이 도는 로봇의 충전 · 점검 칸은 실행이 끝난 뒤에 선다
+            # (8830 K-15 순찰 13/13 이동 중 「점검 중」). 실행이 끝나면 다음 읽기에서 바로 그 칸이 보인다.
+            is_running = getattr(app.state.scheduler, 'running', None)
+            running = {r.id for r in robots if is_running is not None and is_running(str(r.id))}
             for row in rows:  # 끝이 가장 늦은 칸이 남는다
+                if row.robot_id in running and row.kind in ('BATTERY_SWAP', 'MAINTENANCE'):
+                    continue
                 busy[row.robot_id] = (row, names[row.id])
         places = floor_labels(db, user.org_id, {s.location.floor_id for s in summaries.values()
                                                 if s.location and s.location.floor_id})
@@ -448,7 +454,7 @@ def install(app, DB, Identity, fail):
             state = (('MAINTENANCE' if slot.kind == 'MAINTENANCE' else 'CHARGING' if charging else 'BUSY') if slot
                      else 'OFFLINE' if summary.connection == 'OFFLINE' else 'FREE')
             live_until = None
-            if robot.simulation and state not in ('MAINTENANCE', 'OFFLINE') and (
+            if robot.simulation and state not in ('MAINTENANCE', 'OFFLINE') and robot.id not in running and (
                     start - timedelta(seconds=5) <= charge_now < end):
                 live_until = sched.live_charge_until(robot.id)
             if live_until and not charging:
