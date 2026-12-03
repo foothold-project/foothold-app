@@ -928,6 +928,8 @@ export const heldGap = (s: Live['state'], sim: boolean) => s?.connection !== 'ON
 export const RUN_NAME_WAIT = '임무 이름 받는 중';
 const liveRun = (x: RunSnapshot | null | undefined): Run | null =>
   x && !RUN_END.has(x.status) ? { name: RUN_NAME_WAIT, status: x.status, progress: x.progress } : null;
+/** 「풀고 조종 시작」 으로 풀린 뒤 몸이 엎드림 · 앉음이면 섬 한 줄(팀장 12/03 21:19 239 「일어서기 를 눌러 진행」) */
+export const STAND_NEXT = (p: 'LYING' | 'SITTING') => `조종을 시작했습니다 · ${p === 'LYING' ? '엎드려' : '앉아'} 있으니 「일어서기」 를 누르세요`;
 /** 정지 잠김 로봇의 「조종 시작」 확인 창(실기만 · 옛 「다시 시작」 창 · 같은 stop_gen 묶음 · W95) */
 export const UNLOCK_GO_ASK = (name: string) => `${name} 정지 잠금을 풀고 조종을 시작할까요?`, UNLOCK_GO_TEXT = '그 자리에서 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.', UNLOCK_GO_BTN = '풀고 조종 시작';
 /** 정지 잠김 중 조종권만 놓는 작은 단추(mai 18:18) */
@@ -1723,22 +1725,41 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 「조종 시작」 = 정지 잠금 풀기 + 조종(팀장 11/30 17:24 2 · GUARD 208d5a68 2 · W95 · 옛 「정지 풀기」 단추 없앰). 로봇이 정지 잠김이면 실기는 확인 창 하나(옛 「다시 시작」 창 restart) · 시뮬 · 데모는 바로(noAsk · 옛 규칙).
   //  풀기 길 · 차례는 옛 「정지 풀기」 그대로: 내 조종권 + 로봇 정지 확인(stopHeld) 뒤 unlockAsk. 조종권이 없으면 받기(take · 넘김 STOP) → 내 조종권 · 정지 확인이 오면 풀기(AUTO_RESUME_MS 안 · fleetunlock 과 같은 차례)
   // 내 조종권인데 정지 확인 전(속도 · 출력 남음 · 확인 못 함)이면 옛 꼴 그대로 「조종 끝내기」(풀 수 없음 · 정지 줄이 까닭) · 확인되면 「조종 시작」 = 풀기
+  // 팀장 12/03 21:19(239 · 240): 「조종 시작」 → 확인 창 한 번 → 「풀고 조종 시작」 한 번에 조종권 · 잠금 풀기 끝. 받기 뒤 창은 조종권이 오면 바로(옛: 정지 확인까지 기다려 안 뜨기도 함),
+  //  창은 그 자리에서 거절하지 않는다(옛 unlockNo 붉은 줄 · 다시 누르기 = 창 두 번). 누른 뒤 AUTO_RESUME_MS 안에 조종권 · 정지 확인(날값)이 오는 첫 순간 unlock 을 한 번 보낸다
   const relatch = online && s?.latched === true && (!mine || (held && releaseShown(s))), goAt = useRef<number | null>(null), unlockGo = goAt.current;
+  const goSent = useRef(false), goGen = useRef<number | null | undefined>(null);
   // 내 조종권이면 옛 「정지 풀기」 와 같은 openRestart(실기 = 확인 창 하나 · 시뮬 · 데모 = 바로) · 풀기만(none). 아니면 받기 → 정지 확인 뒤 같은 길
   // 정지 확인은 흔들림을 거른 값(held · useStickyHeld)으로 본다(팀장 14:34 6 · 10 · 12: 옛 날값 stopHeld 는 실기에서 30 초에 8 번 꺼져 누를 때마다 창이 뜨거나 안 뜸)
+  // 차례(팀장 12/03 21:19): 조종권이 없으면 받기(take) → 내 조종권이 오면 확인 창 한 번(실기) → 「풀고 조종 시작」 → 정지 확인(날값)이 처음 선 순간 unlock 한 번.
+  //  goPhase: take = 받는 중(창 열기 전) · unlock = 창에서 눌렀음(보낼 때를 기다림) · 시뮬 · 데모는 창 없이 바로 unlock
+  const goPhase = useRef<'take' | 'unlock' | null>(null);
+  /** 창의 「풀고 조종 시작」(restart.go 가 연 때의 stop_gen · 조종권이 같을 때만 부름): 풀기 차례로 · 그 세대에만 보냄 · 다시 창을 열지 않음 */
+  const goNow = () => { goSent.current = false; goGen.current = rt.get(r.id).state?.stop_gen; goPhase.current = 'unlock'; goAt.current = rt.now(); kick((k) => k + 1); };
+  const openGo = () => { askOp.current = 'none'; restart.open(); };
   const startGo = () => {
     if (lentWhy) return say(lentWhy);
-    if (mine) return held ? openRestart('none') : say(gap || UNLOCK_WAIT);
-    goAt.current = rt.now(); d.take(); kick((k) => k + 1);
+    if (mine) return noAsk ? goNow() : openGo();
+    goPhase.current = 'take'; goAt.current = rt.now(); d.take(); kick((k) => k + 1);
   };
   useEffect(() => {
     const at = goAt.current; if (at == null) return undefined;
-    const x = rt.get(r.id).state;
-    if (x?.latched === false) { goAt.current = null; kick((k) => k + 1); return undefined; }
+    const x = rt.get(r.id), xs = x.state, end = () => { goAt.current = null; goPhase.current = null; kick((k) => k + 1); };
+    if (x.lease && xs?.latched === false) {
+      end();
+      // 엎드림 · 앉음에서 풀렸으면 다음 할 일 한 줄(풀기는 그대로 · 몸은 그 자세)
+      const p = xs.posture?.state; if (goSent.current && (p === 'LYING' || p === 'SITTING')) say(STAND_NEXT(p));
+      return undefined;
+    }
     // 시간 안에 조종권 · 정지 확인이 안 오면 까닭 한 줄(옛: 조용히 끝 = 「눌렀는데 아무 일도 없음」)
-    if (rt.now() - at > AUTO_RESUME_MS) { goAt.current = null; say(!mine ? (d.takeWhy || TAKE_LATE) : gap || UNLOCK_WAIT); kick((k) => k + 1); return undefined; }
-    if (mine && held) { goAt.current = null; openRestart('none'); return undefined; }
-    const t = window.setTimeout(() => kick((k) => k + 1), 250); return () => clearTimeout(t);
+    if (rt.now() - at > AUTO_RESUME_MS) { end(); if (!goSent.current) say(!x.lease ? (d.takeWhy || TAKE_LATE) : heldGap(xs, r.sim === true) || UNLOCK_WAIT); return undefined; }
+    // 받기가 끝났으면 창 한 번(실기) · 시뮬 · 데모는 곧장 풀기 차례
+    if (goPhase.current === 'take' && x.lease) { if (noAsk) goNow(); else { end(); openGo(); } return undefined; }
+    // 창에서 누른 뒤 새 STOP(세대 바뀜)이면 그 STOP 은 풀지 않음(검토 H1 · 다시 「조종 시작」)
+    if (goPhase.current === 'unlock' && !goSent.current && xs?.latched === true && xs.stop_gen !== goGen.current) { end(); say(UNLOCK_WAIT); return undefined; }
+    // 한 번만 보낸다: 조종권(lease) + 잠김 + 정지 확인(날값 · 에이전트도 같은 값으로 다시 봄) 이 처음 함께 선 순간
+    if (goPhase.current === 'unlock' && !goSent.current && x.lease && xs?.latched === true && stopHeld(xs) && !lentWhy) { goSent.current = true; resumeNow('none'); }
+    const t = window.setTimeout(() => kick((k) => k + 1), 100); return () => clearTimeout(t);
   });
   // 임무 단추 자리(W100 · 팀장 18:59): 임무 취소 하나(이어 하기 = 임무 칸 재생 · 충전 자리로 = 조종 끝내기 고르기 창 · 일시정지 없음). 직접 조종 중 멈춘 임무면 접힘(RUN_FOLDED)
   const vgos = vgosOn ? <div className="vgos" data-u4-vgos data-u4-vgos-n={1} data-u4-vgos-fold={paused && driving ? '' : undefined}>
@@ -2081,7 +2102,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         <div style={{ display: 'flex', gap: '10px', marginTop: '22px' }}>
           <button type="button" className="fld xclose" style={{ flex: 'none', width: 'calc(50% - 5px)', boxSizing: 'border-box', justifyContent: 'center', height: '52px', fontFamily: 'inherit', fontSize: 'inherit', color: 'inherit', cursor: 'pointer' }} data-u4-restart-cancel onClick={restart.close}>취소</button>
           <button type="button" className="btnp" style={{ flex: 'none', width: 'calc(50% - 5px)', boxSizing: 'border-box', height: '52px', fontSize: '15px', fontFamily: 'inherit', border: '0', cursor: 'pointer' }} data-u4-restart-go
-            onClick={() => { const no = unlockNo(); if (rt.get(r.id).state?.latched !== true && rt.get(r.id).lease) restart.close(); else if (!no) restart.go(() => resumeNow(askOp.current)); else { setAskWhy(no); say(no); } }}>{askOp.current === 'none' ? UNLOCK_GO_BTN : '일어서기'}</button>
+            onClick={() => { if (askOp.current === 'none') return restart.go(goNow); const no = unlockNo(); if (rt.get(r.id).state?.latched !== true && rt.get(r.id).lease) restart.close(); else if (!no) restart.go(() => resumeNow(askOp.current)); else { setAskWhy(no); say(no); } }}>{askOp.current === 'none' ? UNLOCK_GO_BTN : '일어서기'}</button>
         </div>
       </div></>}
   </>;

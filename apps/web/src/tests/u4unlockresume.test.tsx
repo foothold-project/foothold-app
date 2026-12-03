@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScreenState } from '../../../contracts/ts';
 import { App } from '../App';
 import { SELF_LOCK_LINE, latchGapLine } from '../stopcopy';
-import { LATCH_STEADY_MS, NOTHING_HELD, RUN_ABORT, RUN_RESUME, heldGap, lockHow, returnText } from '../screens/u4/robotu4';
+import { LATCH_STEADY_MS, NOTHING_HELD, RUN_ABORT, RUN_RESUME, STAND_NEXT, heldGap, lockHow, returnText } from '../screens/u4/robotu4';
 import { en, setLang, syncLang } from '../lang';
 import { rt as rt0 } from '../rt';
 import { DRIVE_BLOCKED } from '../screens/fleet';
@@ -468,16 +468,44 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     expect($('[data-sd-stop-phase]')).not.toBeNull(); expect($('[data-u4-resume-why]')).toBeNull();
   });
   // Codex b77e858c P2: 확인 창 「일어서기」 를 누르는 순간 최신 프레임으로 다시 봄(speed 0 → null 은 반올림이 같아 다시 그리지 않을 수 있음)
-  it('창을 연 뒤 최신 프레임이 정지 확인을 잃으면(speed null) 「일어서기」 가 unlock 을 보내지 않음', () => {
+  // 팀장 12/03 21:19(240): 창 안 붉은 줄 · 다시 누르기(창 두 번) 없음. 「풀고 조종 시작」 한 번 = 창 닫힘 · 정지 확인이 다시 서는 첫 순간 unlock 하나
+  it('창을 연 뒤 최신 프레임이 정지 확인을 잃으면(speed null) 바로 보내지 않고 창을 닫음 · 확인이 돌아오면 unlock 한 번 · 두 번째 창 없음', () => {
+    mount('u-park'); serve('r7');
+    click(begin()); tick(100);
+    click($('[data-u4-drive-unlock]')!);
+    const back = st.r7.speed;
+    act(() => { st.r7 = { ...st.r7, speed: null }; w.recv(st.r7); });
+    click($('[data-u4-restart-go]')!); tick(50);
+    expect(w.of('unlock').length).toBe(0);
+    expect($('[data-u4-restart-ask]')).toBeNull();
+    expect($('[data-u4-restart-why]')).toBeNull();
+    act(() => { st.r7 = { ...st.r7, speed: back }; w.recv(st.r7); }); tick(300);
+    expect(w.of('unlock').length).toBe(1);
+    expect($('[data-u4-restart-ask]')).toBeNull();
+    tick(2000);
+    expect(w.of('unlock').length).toBe(1);
+  });
+  it('창에서 누른 뒤 정지 확인이 AUTO_RESUME_MS 안에 안 오면 unlock 0 · 섬에 까닭 한 줄', () => {
     mount('u-park'); serve('r7');
     click(begin()); tick(100);
     click($('[data-u4-drive-unlock]')!);
     act(() => { st.r7 = { ...st.r7, speed: null }; w.recv(st.r7); });
-    click($('[data-u4-restart-go]')!); tick(50);
+    click($('[data-u4-restart-go]')!); tick(10_500);
     expect(w.of('unlock').length).toBe(0);
-    // 팀장 12/03 14:34 6 · 10 · 12 d: 조용히 닫지 않음 · 창은 열린 채 까닭 한 줄(다시 누를 수 있음)
-    expect($('[data-u4-restart-ask]')).not.toBeNull();
-    expect($('[data-u4-restart-why]')!.textContent).toContain('속도 확인 못 함');
+    expect(box.textContent).toContain('속도 확인 못 함');
+  });
+  // 팀장 12/03 21:19(239): 엎드림 · 앉음에서 「풀고 조종 시작」 → 풀린 뒤 「일어서기」 를 안내 · 조종권은 그대로
+  it.each([['LYING'], ['SITTING']] as const)('%s 로봇: 조종 시작 → 창 한 번 → unlock 한 번 · 풀린 뒤 「일어서기」 안내', (p) => {
+    mount('u-park'); serve('r7');
+    act(() => { push('r7', { posture: { ...(st.r7.posture ?? {}), state: p } } as never); });
+    click(begin()); tick(100);
+    click($('[data-u4-drive-unlock]')!);
+    expect(box.querySelectorAll('[data-u4-restart-ask]').length).toBe(1);
+    click($('[data-u4-restart-go]')!); tick(300);
+    expect(w.of('unlock').length).toBe(1);
+    expect($('[data-u4-restart-ask]')).toBeNull();
+    expect(box.textContent).toContain(STAND_NEXT(p));
+    expect(begin().getAttribute('data-u4-drive')).toBe('mine');
   });
   // Codex b77e858c P2: 재개 결과가 오지 않아도 새 lease(다시 연결 · 넘김)면 「보내는 중」 을 풂
   it('재개 답이 안 오다 새 lease 가 오면 눌림이 풀림', () => {
