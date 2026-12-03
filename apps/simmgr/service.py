@@ -177,16 +177,23 @@ class Manager:
         async with self.lock:
             return await self._world(world_id, spawn_floor_id)
 
+    def catalogue_world(self, key):
+        """The provisioned world, or a launcher's own world for this key (local MuJoCo: a server-written
+        terrain spec, mujoco_launcher.terrain_world). None = SIM_WORLD_NOT_FOUND."""
+        world = self.settings.worlds.get(key)
+        dynamic = getattr(self.launcher, 'terrain_world', None)
+        return world if world is not None or dynamic is None else dynamic(key)
+
     async def _world(self, world_id, spawn_floor_id=None, map_bindings=()):
         await self.healthy()
         world_id, spawn_floor_id, key = self.selection(world_id, spawn_floor_id)
-        if key not in self.settings.worlds:
+        world = self.catalogue_world(key)
+        if world is None:
             raise SimError('SIM_WORLD_NOT_FOUND', 404)
         if key in self.runs:
             return key
         if self.runs and not self.multi_world:
             raise SimError('SIM_WORLD_BUSY')
-        world = self.settings.worlds[key]
         if world_id == 'v5_building':
             if self.launcher.real and (len(map_bindings) != 2
                     or {b['ros_floor_id'] for b in map_bindings} != {'l1', 'l2'}):
@@ -334,10 +341,11 @@ class Manager:
                 check = getattr(self.launcher, 'check_spawn', None)
                 if check is None:
                     raise SimError('SIM_SPAWN_UNSUPPORTED')
-                if key not in self.settings.worlds:
+                world = self.catalogue_world(key)
+                if world is None:
                     raise SimError('SIM_WORLD_NOT_FOUND', 404)
                 try:
-                    check(self.settings.worlds[key], spawn)
+                    check(world, spawn)
                 except WorldValidationError as error:
                     raise SimError(error.code, 400) from None
                 spawn = [float(v) for v in spawn]
