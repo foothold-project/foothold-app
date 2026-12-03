@@ -335,7 +335,7 @@ def test_app_holder_latched_voice_wins_notifies_and_gives_back(client, seeded, r
 
 
 def test_system_latch_forward_voice_drives_then_gives_back(client, seeded, rt):
-    # 팀장 12/04 01:59: 「앞으로 가」 도 시스템 잠금이면 풀고 음성 이동 기본값 (0.5 m/s · 2 s) 으로 cmd, 끝나면 비움
+    # 팀장 12/04 01:59: 「앞으로 가」 도 시스템 잠금이면 풀고 첫 0 뒤 허용표 값 (1.5 m/s · 1.5 s) 으로 cmd, 끝나면 비움
     rid = str(seeded['robots']['mine'])
     with agent(client, seeded) as ag:
         thread, box = _post_in_thread(client, seeded, FORWARD)
@@ -343,8 +343,10 @@ def test_system_latch_forward_voice_drives_then_gives_back(client, seeded, rt):
         unlock = _pump(ag, _state(4, 3), 'unlock')
         assert unlock['lease_id'] == lease
         moving = _state(4, 3, False)
+        first = _pump(ag, moving, 'cmd')
+        assert first['lease_id'] == lease and first['axes'] == [0, 0, 0]   # 첫 0 (에이전트 need_neutral)
         cmd = _pump(ag, moving, 'cmd', lambda x: any(x['axes']))
-        assert cmd['lease_id'] == lease and cmd['axes'] == [0.5, 0.0, 0.0]
+        assert cmd['lease_id'] == lease and cmd['axes'] == [1.5, 0.0, 0.0] and cmd['seq'] > first['seq']
         thread.join(10)
         assert box['r'].json() == {'delivered': True, 'reason': 'voice'}
         _pump(ag, moving, 'cmd', lambda x: x['axes'] == [0, 0, 0], total=5)
@@ -372,3 +374,40 @@ def test_voice_stop_while_driving_sends_no_more_motion(client, seeded, rt):
             except AssertionError:
                 pass
         assert not any(any(c['axes']) for c in seen), seen
+
+
+# 에이전트 서버 조종 허용표 (foothold_agent/go2_direct/sink.py SERVER_ALLOWED, MAX_TURN_RATE 2.5) 의 사본.
+AGENT_ALLOWED = ({(0., 0., 0.), (1.5, 0., 0.), (-1.5, 0., 0.), (0., 1., 0.), (0., -1., 0.)}
+                 | {(vx, 0., wz) for vx in (0., 1.5) for wz in (-2.5, -.5, .5, 2.5)})
+
+
+def test_voice_drives_stay_inside_the_agent_table():
+    # Codex 12/04 2 차 반려 1: 0.5 · 0.3 · 0.8 은 첫 틀에서 command_outside_table 로 잠김
+    from apps.server.fh_server import agent_voice as A
+    assert set(A.DRIVES) == set(V.DRIVES)
+    for command, (axes, seconds) in A.DRIVES.items():
+        assert tuple(float(x) for x in axes) in AGENT_ALLOWED and any(axes) and 1 <= seconds <= 7, command
+
+
+def test_user_stop_cuts_voice_drive_even_if_agent_latch_report_is_late(client, seeded, rt):
+    # Codex 12/04 2 차 반려 2: 앱 STOP 뒤 에이전트 잠금 보고가 늦어도 (여기서는 계속 latched False) 0 아닌 틀 없음
+    import time
+    from .test_realtime import reply, screen, send
+    rid = str(seeded['robots']['mine'])
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as ws:
+        thread, box = _post_in_thread(client, seeded, {'command': 'turn_around', 'transcript': '뒤로 돌아'})
+        _confirm_handover(ag, 3)
+        _pump(ag, _state(4, 3), 'unlock')
+        moving = _state(4, 3, False)
+        _pump(ag, moving, 'cmd', lambda x: any(x['axes']))
+        thread.join(10)
+        assert reply(ws, send(ws, 'stop', rid))['ok']
+        _pump(ag, moving, 'stop', lambda x: x.get('cause') == 'user_stop', total=2)
+        seen, end = [], time.monotonic() + 1.0
+        while time.monotonic() < end:
+            try:
+                seen.append(_pump(ag, moving, 'cmd', total=0.3))
+            except AssertionError:
+                pass
+        assert not any(any(c['axes']) for c in seen), seen
+        assert not rt.__dict__.get('voice_stops', {}).get(rid)
