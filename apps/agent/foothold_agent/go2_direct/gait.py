@@ -28,8 +28,10 @@
   (앉거나 엎드려도 순정의 걸음 설정은 그대로, 다시 서면 그 값이 다시 나온다). 본 적이 없으면 None. 그 밖의 값은 None (모름) 이고
   값이 바뀔 때 한 번 GO2_GAIT_UNKNOWN error_code=<n>. 순정 일어서기는 앞 모드를 그대로 잇는다 (팀장 12/03 18:06: Classic 엎드림 →
   L2+A = Classic). 기억은 파일 (memory_path) 에도 남겨 에이전트 재시작 · 재부팅 뒤에도 쓴다. 끊김 동안은 칩만 모름이고 기억은 둔다.
-  표에 없는 값 · 저수준 (START 표시 파일) 에서는 기억 (파일 포함) 을 지운다: 실행기가
-  돌려줄 때는 고른 모드로 새로 서므로 그 앞 순정 모드를 다시 쓰지 않는다. mode() (스캔 Classic 확인 · 알림 말) 는 기억을 쓰지 않는다.
+  표에 없는 값 · 저수준 (START 표시 파일) 동안에도 칩만 모름 · 정책 이름이고 기억 (파일 포함) 은 지우지 않는다
+  (팀장 12/04 00:09 「엎드렸는데 이전 모드 기록한다 하지 않았냐」: 12/03 22:44 Sports 에서 엎드리는 길 100 -> 2009 -> 1002 -> 2006 -> 1001 의
+  2009 가 표에 없어 파일을 지웠다, owner-0124/mode-mem-0021). 기억은 다음 2010 · 100 이 고친다 (실행기가 돌려줄 때도 고른 모드로 서며 온다).
+  mode() (스캔 Classic 확인 · 알림 말) 는 기억을 쓰지 않는다.
   전원을 켜 스스로 일어서면 실제 100 이 와서 바로 고쳐진다 (그 전 엎드린 동안은 파일 값). 앉았다 R1+B = Sports 는 실측 대기.
   자세 · 동작 코드 표 (Go2 X 1.1.15 · Jetson r6 기록 GO2_POSTURE, 12/03 14:05 ~ 15:22. Unitree 공식 정의는 못 찾음: 문서 사이트는
   스크립트로만 그려져 내려받지 못했고 순정 앱 2.0.0 묶음에도 표가 없음. 이름은 기록 장면에서 붙인 것):
@@ -348,7 +350,7 @@ class Gait:
 
     def _factory(self, state):
         """칩 (state) 전용 순정 error_code -> 칩. 2010 · 100 은 그대로 (기억), 자세 · 동작 코드는 기억한 모드.
-        표에 없는 값은 None 이고 기억도 지운다 (모르는 구간을 지나 옛 모드를 다시 쓰지 않음, Codex 12/03).
+        표에 없는 값은 None 이지만 기억은 둔다 (12/04 2009 가 엎드리는 길에서 기억을 지운 일, 머리 「걸음 칩」).
         표본 없음 (끊김) 은 None 이지만 기억은 둔다: 순정의 걸음 설정은 끊긴 동안에도 그대로이고, 에이전트 재시작도 같은 구간이다
         (팀장 12/03 18:06 「엎드린 채 에이전트가 켜져도 앞서 Classic 이었다면 L2+A 뒤 Classic」).
         기억은 상태 보고마다 칩을 만들 때 한다: 그 사이만 잠깐 지난 100 · 2010 은 못 볼 수 있다."""
@@ -358,11 +360,8 @@ class Gait:
         if gait is not None:
             self._remember(gait)
             return gait
-        if state not in POSE_CODES:
-            self._remember(None)
-            return None
         self._remember(self._last_factory)   # 자세 코드 동안에도 앞 쓰기 실패를 다시 · 시각 갱신 (Codex 12/03)
-        return self._last_factory
+        return self._last_factory if state in POSE_CODES else None
 
     def _remember(self, gait):
         """메모리 값을 바꾸고 디스크를 따라 맞춘다. 디스크가 다르면 (앞 쓰기 실패) MEMORY_RETRY_S 마다 다시,
@@ -391,8 +390,7 @@ class Gait:
             if s.runner is not None:
                 available += ['start', 'ame2'] if self.ame2_enabled else ['start']
             return dict(gait=gait, available=available)
-        self._note_unknown(None)
-        self._remember(None)   # 저수준: 돌려받을 때는 고른 모드로 새로 선다
+        self._note_unknown(None)   # 저수준: 칩은 정책 이름, 순정 기억은 그대로 둔다 (돌려받으면 새 2010 · 100 이 고침)
         running = self.policy
         available = []
         if s.runner is not None:
