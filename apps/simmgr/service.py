@@ -14,7 +14,7 @@ import os
 import socket
 from uuid import UUID
 
-from apps.contracts.models import SIM_WORLD_ENVS, SimWorldStart
+from apps.contracts.models import SIM_SITE_WORLDS, SIM_WORLD_ENVS, SimWorldStart
 
 from .config import Slot
 from .launcher import FakeLauncher, NativeLauncher
@@ -201,7 +201,8 @@ class Manager:
                 raise SimError('SIM_VALIDATION', 400)
             world = replace(world, map_bindings=tuple(map_bindings))
         if world_id == 'warehouse/f1' or (not self.launcher.real and (world_id in ('plant_a', 'factory_site/f1')
-                                                       or world_id.partition('/')[0] in SIM_WORLD_ENVS)):
+                                                       or world_id.partition('/')[0] in SIM_WORLD_ENVS
+                                                       or world_id.partition('/')[0] in SIM_SITE_WORLDS)):
             # plant_a · factory_site/f1 on the local MuJoCo backend: the agent's pose and server run.start need
             # these bindings (factory_site 11/28 15:35: without them every robot's location was null).
             world = replace(world, map_bindings=tuple(map_bindings))

@@ -41,7 +41,9 @@ def connected_source(meta, version, world_id):
 FLOOR_Z = {('warehouse', 'f1'): .034226, ('v5_building', 'l1'): 0.0, ('v5_building', 'l2'): 2.4,
            ('plant_a', 'l1'): 0.0, ('plant_a', 'l2'): 3.375, ('plant_a', 'l3'): 6.75, ('factory_site', 'f1'): 0.0,
            ('sim_empty', 'f1'): 0.0, ('sim_obstacles', 'f1'): 0.0,
-           ('terrain_course', 'f1'): 0.0, ('obstacle_arena', 'f1'): 0.0}
+           ('terrain_course', 'f1'): 0.0, ('obstacle_arena', 'f1'): 0.0,
+           ('site_factory_f2', 'f1'): 0.0, ('site_factory_roof', 'f1'): 0.0, ('site_tunnel_a', 'f1'): 0.0,
+           ('site_tunnel_b', 'f1'): 0.0, ('site_overseas_ground', 'f1'): 0.0, ('site_overseas_pipes', 'f1'): 7.0}
 
 
 def approved_bindings(db, org_id, world_id='v5_building'):

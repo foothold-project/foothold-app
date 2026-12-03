@@ -305,7 +305,7 @@ def load_worlds(folder):
             raise ValueError('Static map metadata does not match image/YAML/floor')
         if key in (('warehouse', 'f1'), ('plant_a', 'l1'), ('plant_a', 'l2'), ('plant_a', 'l3'), ('factory_site', 'f1'),
                    ('sim_empty', 'f1'), ('sim_obstacles', 'f1'), ('terrain_course', 'f1'),
-                   ('obstacle_arena', 'f1')):
+                   ('obstacle_arena', 'f1')) or key[0] in C.SIM_SITE_WORLDS:
             _, _, pixels = gray_pixels(png)
             pgm = f'P5\n{width} {height}\n255\n'.encode() + pixels
             metadata['connected_gt'] = dict(world_id=entry['world_id'], ros_building_id=entry['building_id'],
