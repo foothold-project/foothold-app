@@ -468,6 +468,7 @@ class Realtime:
         self.deleted_at = {}
         self.runs: dict[str, dict] = {}  # executor persistence is a later task
         self.scheduled_runs: dict[str, dict] = {}  # robot -> {'run_id', 'slot_id'} while a schedule slot holds RUN
+        self.relinked_runs: dict[str, tuple] = {}  # sim robot -> (run_id, at): RUN re-reserved on a reconnect
         self.audit = FairAuditQueue(self)
         self.audit_engine = create_engine(settings.database_url, pool_size=1, max_overflow=0,
                                          connect_args={'options': '-c lock_timeout=1000 -c statement_timeout=2000'})
@@ -1772,8 +1773,10 @@ class Realtime:
 
     def deliver_voice_reply(self, rid, agent, cue):
         # A short reply is dispensable and must not fill a control connection's queue.
+        # Output 'body' too: the agent sends voice.reply in body mode only when the body speaker could not
+        # play it (audiohub 3104, 팀장 12/04 01:20 · R105 본체 · 앱 둘 다), so the app speaks it instead.
         at = self.clock()
-        if agent.voice_reply_output != 'app' or at - agent.voice_reply_at < .15:
+        if at - agent.voice_reply_at < .15:
             return
         agent.voice_reply_at = at
         body = C.ScreenVoiceReply(robot=rid, cue=cue).model_dump(mode='json')
@@ -1849,6 +1852,8 @@ class Realtime:
                             body['user_id'] = record.holder.actor.user  # names the server-path relay
                             if record.holder.actor.display_name:
                                 body['display_name'] = record.holder.actor.display_name[:64]  # display only
+                    if body['t'] == 'stop' and rid in self.__dict__.get('voice_stops', {}):
+                        self.voice_stops[rid].set()  # 서버 음성 이동 고리를 바로 끊는다 (agent_voice.drive_loop)
                     if body['t'] == 'lease' and body.get('lease_id') is None:
                         self.__dict__.get('scheduled_runs', {}).pop(rid, None)  # a released RUN lease never comes back
                     peer = self.agents.get(rid)
@@ -2041,6 +2046,14 @@ class Realtime:
                 self.note_audit(next((key for key, value in self.agents.items() if value is peer), None),
                                 {'op': 'CMD_DROPPED', 'data': {'reason': 'POLICY_STALE'}})
             return True
+        if (peer.state.get('remote_stick') is True and body.get('t') == 'cmd'
+                and any(body.get('axes') or ())):
+            # 설치 go2 막대를 움직이는 중 (Codex 12/04 4 차 반려 2): 큐에 들어간 서버 음성 이동 틀도 송신 직전에 버린다.
+            # 화면 손 조종 틀은 지금처럼 에이전트가 막는다 (이 칸으로 화면 조종권 · 송신을 바꾸지 않음).
+            record = self.arbiter.robots.get(next((key for key, value in self.agents.items() if value is peer), None))
+            holder = record.holder if record else None
+            if holder is not None and holder.actor is not None and str(holder.actor.connection).startswith('voice:'):
+                return True
         if peer.state.get('remote_held') is True and (
                 body.get('t') in ('cmd', 'unlock', 'posture', 'action', 'gait', 'goal')
                 or (body.get('t') == 'lease' and body.get('holder_type') == 'USER')):
@@ -2074,6 +2087,13 @@ class Realtime:
                     return True
                 lease = managed_lease(self, rid, peer, run_id)
                 return lease is None or body.get('lease_id') != lease
+            if body.get('t') == 'run.control' and body.get('op') == 'resume' and holder and holder.holder_type == 'RUN':
+                # 시뮬 · 데모 재접속 이어 가기 (scheduler.relink): 그 칸의 run, 그 요청 id, 지금 RUN lease 만.
+                from .scheduler import relink_request_id
+                return not (peer.simulation and same_run and holder.actor is None
+                            and body.get('request_id') == relink_request_id(run_id)
+                            and holder.lease_id == body.get('lease_id') and rid not in self.robot_changes
+                            and not self.owner_uncertain and self.clock() - peer.auth_checked <= .5)
             return not (peer.actor is None and rid not in self.robot_changes
                 and not self.owner_uncertain and self.clock()-peer.auth_checked <= .5
                 and (peer.simulation or (peer.server_drive and self.field_approved(rid)))
@@ -3723,6 +3743,16 @@ class Realtime:
                 # Direct-agent runs are observations, never server-owned RUN leases.
                 # Server reconnection alone must not fabricate a PAUSED transition.
                 self.runs[rid] = persisted
+                # Codex 1203p 반려 2: 사람이 쥔 조종권 (keep) 을 RUN 으로 덮지 않는다 · 조종권이 비어 있을 때만 다시 잡는다
+                if (fresh_reference and peer.simulation and not keep and r.holder is None and r.transfer is None
+                        and run and run['run_id'] == persisted['run_id']
+                        and run['status'] not in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED')
+                        and persisted['status'] not in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED')):
+                    # 시뮬 · 데모 순찰이 끊겼다 다시 붙음 (12/03 K-14 PAUSE_TIMEOUT): 같은 run 의 RUN 조종권을 같은 0 확인
+                    # 뒤 다시 잡아 둔다. 이어 가기 (run.control resume) 는 그 run 의 예약 칸이 한다 (scheduler.relink).
+                    # 실기 (peer.simulation 아님) · 사람 조종권 · 사람 STOP 잠금은 지금 그대로다.
+                    r.transfer = Transfer(None, self.clock() + 2, r.stop_ref, hold=True)
+                    self.relinked_runs[rid] = (persisted['run_id'], self.clock())
             elif run and run['status'] not in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'):
                 run['status'] = 'PAUSED'
                 run['wait_reason'] = 'RECONNECTED'
@@ -3732,6 +3762,7 @@ class Realtime:
                     # A simulation agent stands on this reconnect revoke without a latch (owner 11/28 20:45):
                     # the zero-output confirm grants it, as for a handover. A person's latch stays latched.
                     r.transfer = Transfer(None, self.clock() + 2, r.stop_ref, hold=True)
+                    self.relinked_runs[rid] = (run['run_id'], self.clock())
             else:
                 self.runs.pop(rid, None)
             self.apply([Effect('audit', rid, {'op': 'AGENT_CONNECTED'})])
@@ -4006,6 +4037,7 @@ class Realtime:
         peer.state['metrics'] = data.get('metrics')  # D6 보기 전용 · 관문은 읽지 않는다
         # Display only: the latch decision is the agent's latched bit, not this name.
         peer.state['latch_reason'] = latch_reason(msg.latch_cause) if msg.latched else None
+        peer.state['latch_cause'] = msg.latch_cause if msg.latched else None  # 음성 우선: 사람 STOP 과 시스템 잠금 가름 (agent_voice.human_stop)
         peer.state['field_gate_reason'] = field_gate_reason(msg.field_gate, msg.field_gate_cause)
         peer.state['body_age_s'] = msg.body_age_s
         peer.state['battery'] = C.Battery(soc=msg.battery.soc, updated_at=now(), minutes_left=msg.battery.minutes_left).model_dump(mode='json') if msg.battery.soc is not None else None
@@ -4072,9 +4104,17 @@ class Realtime:
         self.last_state_received[rid] = received
         if msg.remote_held is not None:
             self.set_remote_control(rid, peer, msg.remote_held)
+        peer.state['remote_stick'] = msg.remote_stick  # 설치 go2 막대: 음성 이동만 끝냄 (agent_voice.remote_active)
+        peer.state['stop_seen'] = msg.stop_seen  # 없으면 옛 에이전트 (agent_voice.legacy_agent: 음성은 옛 길)
         lease_record = self.arbiter.robot(rid)
         pending = lease_record.transfer
-        if pending and pending.actor:
+        # 서버 음성 주인 (agent_voice.voice_actor, 화면 없음 · 팀장 12/04 01:20) 은 화면 권한 확인이 없다
+        voice_return = self.__dict__.get('voice_returns', {}).get(rid)
+        if voice_return is not None and pending and pending.actor == voice_return[0]:
+            # 음성 주인이 돌려주는 넘김: 원래 받은 권한 그대로 (빌린 조종권은 O_OWN 이 없음 · Codex 02:00 반려 2)
+            if not self.can_receive(pending.actor, rid, voice_return[1]):
+                self.apply(self.arbiter.revoke(rid, pending.actor, cause='transfer_access_lost'))
+        elif pending and pending.actor and not pending.actor.connection.startswith('voice:'):
             try:
                 target = self.screens.get(pending.actor.connection)
                 if target is None:
@@ -4085,7 +4125,7 @@ class Realtime:
         if (not peer.simulation and msg.stop_ref > 0 and data['applied'] == [0, 0, 0]
                 and msg.stop_ref == getattr(lease_record, 'stop_ref', None)):
             peer.observed_stop_ref = msg.stop_ref
-        self.apply(self.arbiter.state(rid, msg.latched, msg.applied, msg.stop_gen, msg.stop_ref))
+        self.apply(self.arbiter.state(rid, msg.latched, msg.applied, msg.stop_gen, msg.stop_ref, msg.stop_seen))
         return True
 
     def watch_joint_temps(self, rid, peer, info):

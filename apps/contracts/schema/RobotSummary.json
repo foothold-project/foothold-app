@@ -1417,6 +1417,12 @@
       ],
       "default": null
     },
+    "rehearsal": {
+      "default": false,
+      "description": "임시 예행 로봇 (팀장 12/03 17:27). 시뮬 보기에서만 쓰고 나가면 지운다. 목록 응답에는 띄운 사람 본인 것만 오고 이 값이 true.",
+      "title": "Rehearsal",
+      "type": "boolean"
+    },
     "robot_info": {
       "anyOf": [
         {

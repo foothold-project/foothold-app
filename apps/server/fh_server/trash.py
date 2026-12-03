@@ -177,6 +177,9 @@ def install(app, DB, Identity, fail, authorize, event):
             fail(404, 'NOT_FOUND', '임무 기록을 찾을 수 없습니다.')
         version = db.get(ScenarioVersion, run.scenario_version_id) if run.scenario_version_id else None
         floor = db.get(Floor, run.floor_id) if run.floor_id else None
-        return C.RunHistory(**{k: getattr(run, k) for k in C.RunHistory.model_fields if k not in ('scenario_name', 'floor_name')},
+        from .run_checks import run_checks
+        checks = run_checks(db, run, app.state.realtime.settings.files_root)
+        return C.RunHistory(**{k: getattr(run, k) for k in C.RunHistory.model_fields if k not in ('scenario_name', 'floor_name', 'checks')},
+            **({'checks': checks} if checks is not None else {}),
             scenario_name=version.name if version else '삭제된 시나리오: ' + (run.scenario_name_snapshot or ''),
             floor_name=floor.name if floor else '삭제된 층: ' + (run.floor_name_snapshot or ''))

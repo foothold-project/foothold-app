@@ -364,9 +364,20 @@ export interface AgentSimCharge {
   until: string | null;
 }
 
+export interface AgentSimEvent {
+  t: "sim.event";
+  event_id: string;
+  kind: "BATTERY_DRAIN" | "OVERHEAT" | "LINK_DROP" | "FALL";
+  soc_pct: number | null;
+  temp_c: number | null;
+  seconds: number | null;
+}
+
 export interface AgentState {
   qr_wait?: PairingQrWait | null;
   remote_held?: boolean;
+  remote_stick?: boolean | null;
+  stop_seen?: number | null;
   response_health?: RobotResponseHealth | null;
   policy_map?: StartMapState | null;
   posture?: PostureState | null;
@@ -438,7 +449,7 @@ export interface AgentVoiceCommand {
 
 export interface AgentVoiceCommandResult {
   delivered: boolean;
-  reason: "no_lease" | null;
+  reason: "no_lease" | "latched" | "remote_active" | "voice" | "refused" | null;
 }
 
 export interface AgentVoiceReply {
@@ -2023,6 +2034,8 @@ export interface MessageParamsByCode {
   SCHEDULE_RUN_SKIPPED: MessageParamsScheduleRunSkipped;
   SCHEDULE_RUN_MISSED: MessageParamsScheduleRunMissed;
   SCHEDULE_RUN_DUPLICATE: MessageParamsScheduleRunDuplicate;
+  SCHEDULE_RUN_DUPLICATE_BUSY: MessageParamsScheduleRunDuplicateBusy;
+  PRECHECK_SKIPPED: MessageParamsPrecheckSkipped;
   SCHEDULE_BATTERY_SWAP_NEXT: MessageParamsScheduleBatterySwapNext;
   SCHEDULE_PRE_UNLOCK: MessageParamsSchedulePreUnlock;
   SCHEDULE_RUN_LATE_REPORT: MessageParamsScheduleRunLateReport;
@@ -2033,6 +2046,9 @@ export interface MessageParamsByCode {
   SHIFT_SUBSTITUTE_NONE: MessageParamsShiftSubstituteNone;
   SHIFT_SENT_HOME: MessageParamsShiftSentHome;
   SHIFT_CHARGE_STARTED: MessageParamsShiftChargeStarted;
+  SHIFT_RESTING: MessageParamsShiftResting;
+  SIM_EVENT_INJECTED: MessageParamsSimEventInjected;
+  SIM_EVENT_LINK_RESTORED: MessageParamsSimEventLinkRestored;
   SIM_ROBOT_START_STALE: MessageParamsSimRobotStartStale;
   SIM_ROBOT_START_REJECTED: MessageParamsSimRobotStartRejected;
   SIM_ROBOT_REMOVE_STALE: MessageParamsSimRobotRemoveStale;
@@ -2730,6 +2746,13 @@ export interface MessageParamsPostureNotAllowed {
   robot: string | null;
 }
 
+export interface MessageParamsPrecheckSkipped {
+  time: string;
+  person: string | null;
+  reason: string | null;
+  robot: string | null;
+}
+
 export interface MessageParamsProtocolMismatch {
   time: string;
   robot: string | null;
@@ -3039,6 +3062,13 @@ export interface MessageParamsScheduleRunDuplicate {
   robot: string | null;
 }
 
+export interface MessageParamsScheduleRunDuplicateBusy {
+  time: string;
+  person: string | null;
+  reason: string | null;
+  robot: string | null;
+}
+
 export interface MessageParamsScheduleRunFailed {
   time: string;
   person: string | null;
@@ -3147,6 +3177,14 @@ export interface MessageParamsShiftHandover {
   minutes_text: string | null;
 }
 
+export interface MessageParamsShiftResting {
+  time: string;
+  minutes: number | null;
+  minutes_text: string | null;
+  reason: string | null;
+  robot: string | null;
+}
+
 export interface MessageParamsShiftSentHome {
   time: string;
   reason: string | null;
@@ -3175,6 +3213,20 @@ export interface MessageParamsShiftSubstituted {
 export interface MessageParamsSimActionUnsupported {
   time: string;
   robot: string | null;
+}
+
+export interface MessageParamsSimEventInjected {
+  time: string;
+  action: string | null;
+  reason: string | null;
+  robot: string | null;
+}
+
+export interface MessageParamsSimEventLinkRestored {
+  time: string;
+  robot: string | null;
+  seconds: number | null;
+  seconds_text: string | null;
 }
 
 export interface MessageParamsSimJointHot {
@@ -4122,6 +4174,8 @@ export interface PhoneRunUpdate {
 export interface PhoneState {
   qr_wait?: PairingQrWait | null;
   remote_held?: boolean;
+  remote_stick?: boolean | null;
+  stop_seen?: number | null;
   response_health?: RobotResponseHealth | null;
   policy_map?: StartMapState | null;
   posture: PhonePosture;
@@ -4530,6 +4584,8 @@ export interface RobotSummary {
   simulation: boolean;
   /** 하루 일과를 계속 도는 시연 로봇. 시뮬 로봇만 true 일 수 있고 실기는 늘 false. */
   demo?: boolean;
+  /** 임시 예행 로봇 (팀장 12/03 17:27). 시뮬 보기에서만 쓰고 나가면 지운다. 목록 응답에는 띄운 사람 본인 것만 오고 이 값이 true. */
+  rehearsal?: boolean;
   /** 장비 등급 (11/28 15:04). 정하지 않으면 null. */
   equipment_tier?: "STANDARD" | "UPPER" | null;
   /** 운용 조 (12/02). ON_DUTY = 근무조, STANDBY = 대기조. 관제 조 넘기기의 1/2 · 2/2 가 이 값을 따른다. 새 로봇은 ON_DUTY. 예비 인계 때 저절로 바뀌지 않는다. shift_crew 가 있는 시뮬 로봇은 조 교대 시각마다 서버가 바꾼다. */
@@ -4608,6 +4664,22 @@ export interface RunBatterySample {
   soc: number;
 }
 
+export interface RunChecks {
+  path_samples: number;
+  peers_checked: number;
+  overlap_m: number;
+  contact_m: number;
+  closest_m: number | null;
+  closest_robot: string | null;
+  closest_at: string | null;
+  overlaps: number;
+  contacts: number;
+  wall_hits: number | null;
+  dup_inspect_min: number;
+  dup_last_ended_at: string | null;
+  falls: number;
+}
+
 export interface RunCommandResult {
   request_id: string;
   op: "start" | "pause" | "resume" | "abort" | "return";
@@ -4678,6 +4750,7 @@ export interface RunGoal {
 }
 
 export interface RunHistory {
+  checks?: RunChecks;
   id: string;
   scenario_version_id: string | null;
   floor_id: string | null;
@@ -5114,7 +5187,7 @@ export interface ScreenLeaseUpdate {
   holder: Record<string, unknown> | null;
   lease_id?: string | null;
   since: string | null;
-  cause?: "admin_takeover" | "owner_takeover" | "same_user_handover" | "lease_period_end" | "scheduled_run_soon" | "scheduled_run" | null;
+  cause?: "admin_takeover" | "owner_takeover" | "same_user_handover" | "lease_period_end" | "scheduled_run_soon" | "scheduled_run" | "voice_takeover" | null;
   lease_actions?: "none" | "take" | "request" | "cancel" | "recall" | "return" | null;
 }
 
@@ -5439,6 +5512,8 @@ export interface SimProvision {
   robot_id: string;
   /** 새로 여는 세대를 데모 로봇으로 둔다. 이미 같은 사람이 쓰는 슬롯이면 바꾸지 않는다. */
   demo?: boolean;
+  /** 임시 예행 로봇으로 띄운다 (팀장 12/03 17:27). 서버에서는 robot_id 없이 새 몸 · 목록 · 일정 · 기록에서 숨김 · 지우면 보관 · 화면 신호가 끊기면 서버가 지움. 담당자당 상한에 세지 않고 동시 실행 수에는 센다. demo 와 함께 쓸 수 없다. */
+  rehearsal?: boolean;
   /** 로봇 이름 (로봇 설정 이름과 같은 규칙 · 앞뒤 공백 제거, 조직 안 같은 이름이면 409 ROBOT_NAME_TAKEN). 없으면 지금 이름 그대로. */
   name?: string | null;
   /** 새로 시작하는 로봇에 조직의 다음 K-번호를 부여한다. name과 함께 쓸 수 없다. */
@@ -5509,6 +5584,8 @@ export interface SimStartRequest {
   robot_id?: string | null;
   /** 새로 여는 세대를 데모 로봇으로 둔다. 이미 같은 사람이 쓰는 슬롯이면 바꾸지 않는다. */
   demo?: boolean;
+  /** 임시 예행 로봇으로 띄운다 (팀장 12/03 17:27). 서버에서는 robot_id 없이 새 몸 · 목록 · 일정 · 기록에서 숨김 · 지우면 보관 · 화면 신호가 끊기면 서버가 지움. 담당자당 상한에 세지 않고 동시 실행 수에는 센다. demo 와 함께 쓸 수 없다. */
+  rehearsal?: boolean;
   /** 로봇 이름 (로봇 설정 이름과 같은 규칙 · 앞뒤 공백 제거, 조직 안 같은 이름이면 409 ROBOT_NAME_TAKEN). 없으면 지금 이름 그대로. */
   name?: string | null;
   /** 새로 시작하는 로봇에 조직의 다음 K-번호를 부여한다. name과 함께 쓸 수 없다. */
@@ -5923,7 +6000,7 @@ export interface ZoneOverlaps {
 }
 
 export type RobotDemoErrorCode = "DEMO_REQUIRES_SIMULATION";
-export type MessageCode = "DEMO_TEMP_CAUTION" | "DEMO_TEMP_WARNING" | "DEMO_PERSON_STOP" | "JOINT_TEMP_SPIKE" | "JOINT_TEMP_OUTLIER" | "REMOTE_HELD" | "REMOTE_CONTROL_CHANGED" | "GO2_ACTION" | "ACTION_NOT_ALLOWED" | "SIM_ACTION_UNSUPPORTED" | "ACTION_MOVING" | "POSTURE_NOT_ALLOWED" | "POSTURE_MOVING" | "FACTORY_UNSUPPORTED" | "GAIT_UNSUPPORTED" | "RUN_NOT_ALLOWED" | "RUN_MOVING" | "RUN_ASSIGNMENT_INVALID" | "RUN_PAUSE_REQUESTED" | "RUN_STOPPED" | "GO2_GAIT" | "GAIT_NOT_ALLOWED" | "GAIT_LATCHED" | "GAIT_MOVING" | "LOWLEVEL_UNSUPPORTED" | "TERRAIN_ARCHIVED" | "TERRAIN_RESTORED" | "SITE_RESTORED" | "SITE_PURGED" | "BUILDING_RESTORED" | "BUILDING_PURGED" | "FLOOR_RESTORED" | "FLOOR_PURGED" | "SCENARIO_RESTORED" | "SCENARIO_PURGED" | "FIELD_APPROVAL_GRANTED" | "FIELD_APPROVAL_REVOKED" | "FIELD_APPROVAL_EXPIRED" | "ROBOT_DISCONNECTED" | "ROBOT_RECONNECTED" | "ROBOT_REPAIRED" | "FIELD_APPROVAL_REQUIRED" | "STOP_REQUEST_RECEIVED" | "STOP_REQUEST_ACKNOWLEDGED" | "STOP_REQUESTED" | "STOP_REQUEST_CONFIRMED" | "RECORD_MARKED" | "ROBOT_FALL_OBSERVED" | "ROBOT_FALL_RECOVERED" | "GAIT_CHANGED" | "MODE_CHANGED" | "CLIP_EXPIRED" | "CLIP_EXPIRE_REFUSED" | "PHOTO_STORED" | "PHOTO_STORE_FAILED" | "SENSOR_LOG_STORED" | "ASSIGNMENT_CREATED" | "ASSIGNMENT_REMOVED" | "SCHEDULE_SLOT_CREATED" | "SCHEDULE_DUTY_SLOT_CREATED" | "SCHEDULE_SLOT_UPDATED" | "SCHEDULE_SLOT_DELETED" | "SCHEDULE_RUN_STARTED" | "SCHEDULE_RUN_DONE" | "SCHEDULE_RUN_FAILED" | "SCHEDULE_RUN_SKIPPED" | "SCHEDULE_RUN_MISSED" | "SCHEDULE_RUN_DUPLICATE" | "SCHEDULE_BATTERY_SWAP_NEXT" | "SCHEDULE_PRE_UNLOCK" | "SCHEDULE_RUN_LATE_REPORT" | "SHIFT_CHANGED" | "SHIFT_HANDOVER" | "SHIFT_SUBSTITUTED" | "SHIFT_SUBSTITUTE_FAILED" | "SHIFT_SUBSTITUTE_NONE" | "SHIFT_SENT_HOME" | "SHIFT_CHARGE_STARTED" | "SIM_ROBOT_START_STALE" | "SIM_ROBOT_START_REJECTED" | "SIM_ROBOT_REMOVE_STALE" | "SIM_ROBOT_REMOVE_FAILED" | "SIM_ROBOT_REQUESTED" | "SIM_ROBOT_REGISTERED" | "SIM_ROBOT_RESUMED" | "SIM_ROBOT_REMOVED" | "SIM_VITALS_ADJUSTED" | "PHONE_PASS_ISSUED" | "PHONE_PASS_DENIED" | "MISSION_CREATED" | "MISSION_VERSION_CREATED" | "MISSION_ARCHIVED" | "SCENARIO_CREATED" | "SCENARIO_VERSION_CREATED" | "SCENARIO_ARCHIVED" | "APPROVAL_REQUESTED" | "APPROVAL_CANCELED" | "APPROVAL_STALE" | "SITE_CREATED" | "SITE_UPDATED" | "SITE_DELETED" | "BUILDING_CREATED" | "BUILDING_UPDATED" | "BUILDING_DELETED" | "FLOOR_CREATED" | "FLOOR_UPDATED" | "FLOOR_DELETED" | "MAP_VERSION_ROLLED_BACK" | "MAP_VERSION_APPROVED" | "MAP_VERSION_UPDATED" | "MAP_VERSION_MODEL_ATTACHED" | "LOGIN" | "LOGIN_FAILED" | "LOGOUT" | "TOKEN_REFRESHED" | "SESSION_REVOKED" | "PASSWORD_CHANGE_FAILED" | "PASSWORD_CHANGED" | "LOGIN_RATE_LIMITED" | "PASSWORD_CHANGE_RATE_LIMITED" | "USER_CREATED" | "USER_UPDATED" | "USER_ARCHIVED" | "ORG_SETTINGS_UPDATED" | "ROBOT_CREATED" | "ROBOT_UPDATED" | "ROBOT_ARCHIVED" | "ROBOT_RESTORED" | "AGENT_TOKEN_ROTATED" | "TAKE" | "RELEASE" | "REQUEST" | "ACCEPT" | "DECLINE" | "TIMEOUT" | "EXPIRE" | "LEASE_PERIOD_END" | "LEASE_OWNER_CHANGED" | "RUN_TAKE" | "RUN_PAUSE_TAKEOVER" | "RUN_HANDBACK" | "RUN_HANDOVER" | "RUN_HANDOVER_RECEIVED" | "RUN_HANDOVER_FAILED" | "STOP" | "STOP_CONFIRM_FAILED" | "AUDIT_DROPPED" | "AUDIT_QUARANTINED" | "HISTORY_STORAGE_BLOCKED" | "AGENT_HISTORY_STORAGE_BLOCKED" | "AGENT_INVENTORY_FAILED" | "AGENT_INVALID_HELLO" | "AGENT_CONNECTED" | "AGENT_RELINK_KEPT" | "AGENT_DISCONNECTED" | "AGENT_PROTOCOL_MISMATCH" | "AGENT_INVALID_FRAME" | "AGENT_BACKLOG_OVERFLOW" | "AGENT_EVENT" | "LEASE_MISMATCH" | "LEASE_REQUEST_STALE" | "LEASE_HELD" | "LEASE_REQUEST_COOLDOWN" | "LEASE_FREE" | "LEASE_REQUEST_PENDING" | "LEASE_REQUEST_REQUIRED" | "LEASE_NOT_APPROVER" | "LEASE_NO_APPROVER" | "LEASE_ADMIN_ONLY" | "LEASE_NOT_RECALLED" | "NOT_FOUND" | "POLICY_STALE" | "ROBOT_ARCHIVE_BUSY" | "ROBOT_AUTH_PENDING" | "ROBOT_OFFLINE" | "SERVER_BUSY" | "SUBSCRIPTION_REQUIRED" | "CMD_SEQ" | "CMD_RATE_LIMIT" | "CMD_DROPPED" | "SERVER_DRIVE_COMMAND" | "INPUT_SOURCE_DISABLED" | "STOP_GEN_MISMATCH" | "SERVER_LINK_LOST" | "LINK_LOSS_TIMEOUT" | "EXECUTOR_STALLED" | "PROTOCOL_MISMATCH" | "TRANSPORT_BACKPRESSURE" | "STOP_GEN_EXHAUSTED" | "LEASE_INVALID" | "BRIDGE_STATE_INVALID" | "LINK_BUFFER_DROPPED" | "SERVER_CLOSED" | "SERVER_RETRY" | "RUN_SENSOR_LOG_RECORDED" | "RUN_CONFIRMATION_REQUESTED" | "RUN_GAS_ALERT" | "RUN_CONFIRMATION_ANSWERED" | "RUN_CONFIRMATION_UNANSWERED" | "RUN_SERVER_CMD_IGNORED" | "VOICE_COMMAND" | "VOICE_SOURCE" | "RUN_COMPLETED" | "RUN_FAILED" | "ROUTE_DEVIATION" | "LINK_LOST" | "OPERATOR_DISCONNECTED" | "LEASE_HANDOVER" | "STOP_PRESSED" | "APPROVAL_DECIDED" | "EMERGENCY_RUN" | "BATTERY_LOW" | "SIM_JOINT_HOT" | "SIM_ROUTE_CONFLICT" | "SCENARIO_VERSION_AUTO_MAP" | "APPROVAL_STALE_ASSIGNMENT" | "ROBOT_DISCONNECTED_SIM" | "RUN_HANDBACK_AUTO" | "RUN_HANDBACK_PERIOD_END" | "SIM_PAIR_REPAIRED" | "SIM_MAP_REGISTERED" | "SIM_MODEL_REJECTED" | "SIM_MODEL_REJECTED_DETACHED" | "SIM_LOW_BATTERY_RETURN" | "SIM_LOW_BATTERY_HANDOVER" | "LOW_BATTERY_RETURN_REQUIRED" | "LOW_BATTERY_HANDOVER_WAITING" | "SIM_LOW_BATTERY_HANDOVER_STARTED" | "SIM_LOW_BATTERY_HANDOVER_FAILED" | "STOP_LATCHED" | "NOTICE_DEMO_TEMP_CAUTION" | "NOTICE_DEMO_TEMP_WARNING" | "NOTICE_DEMO_PERSON_STOP" | "NOTICE_JOINT_TEMP_SPIKE" | "NOTICE_JOINT_TEMP_OUTLIER" | "NOTICE_STOP_REQUESTED" | "NOTICE_STOP_CONFIRMED" | "NOTICE_STOP_LATCHED" | "NOTICE_APPROVAL_REQUESTED" | "NOTICE_APPROVAL_DECIDED" | "NOTICE_APPROVAL_CANCELED" | "NOTICE_APPROVAL_STALE" | "NOTICE_ASSIGNMENT_STALE" | "NOTICE_LEASE_REQUESTED" | "NOTICE_LEASE_PERIOD_END" | "NOTICE_LEASE_OWNER_CHANGED" | "NOTICE_LINK_LOST" | "NOTICE_BATTERY_LOW" | "NOTICE_ROUTE_DEVIATION" | "NOTICE_RUN_FAILED" | "NOTICE_RUN_COMPLETED" | "NOTICE_ROBOT_FALL_OBSERVED";
+export type MessageCode = "DEMO_TEMP_CAUTION" | "DEMO_TEMP_WARNING" | "DEMO_PERSON_STOP" | "JOINT_TEMP_SPIKE" | "JOINT_TEMP_OUTLIER" | "REMOTE_HELD" | "REMOTE_CONTROL_CHANGED" | "GO2_ACTION" | "ACTION_NOT_ALLOWED" | "SIM_ACTION_UNSUPPORTED" | "ACTION_MOVING" | "POSTURE_NOT_ALLOWED" | "POSTURE_MOVING" | "FACTORY_UNSUPPORTED" | "GAIT_UNSUPPORTED" | "RUN_NOT_ALLOWED" | "RUN_MOVING" | "RUN_ASSIGNMENT_INVALID" | "RUN_PAUSE_REQUESTED" | "RUN_STOPPED" | "GO2_GAIT" | "GAIT_NOT_ALLOWED" | "GAIT_LATCHED" | "GAIT_MOVING" | "LOWLEVEL_UNSUPPORTED" | "TERRAIN_ARCHIVED" | "TERRAIN_RESTORED" | "SITE_RESTORED" | "SITE_PURGED" | "BUILDING_RESTORED" | "BUILDING_PURGED" | "FLOOR_RESTORED" | "FLOOR_PURGED" | "SCENARIO_RESTORED" | "SCENARIO_PURGED" | "FIELD_APPROVAL_GRANTED" | "FIELD_APPROVAL_REVOKED" | "FIELD_APPROVAL_EXPIRED" | "ROBOT_DISCONNECTED" | "ROBOT_RECONNECTED" | "ROBOT_REPAIRED" | "FIELD_APPROVAL_REQUIRED" | "STOP_REQUEST_RECEIVED" | "STOP_REQUEST_ACKNOWLEDGED" | "STOP_REQUESTED" | "STOP_REQUEST_CONFIRMED" | "RECORD_MARKED" | "ROBOT_FALL_OBSERVED" | "ROBOT_FALL_RECOVERED" | "GAIT_CHANGED" | "MODE_CHANGED" | "CLIP_EXPIRED" | "CLIP_EXPIRE_REFUSED" | "PHOTO_STORED" | "PHOTO_STORE_FAILED" | "SENSOR_LOG_STORED" | "ASSIGNMENT_CREATED" | "ASSIGNMENT_REMOVED" | "SCHEDULE_SLOT_CREATED" | "SCHEDULE_DUTY_SLOT_CREATED" | "SCHEDULE_SLOT_UPDATED" | "SCHEDULE_SLOT_DELETED" | "SCHEDULE_RUN_STARTED" | "SCHEDULE_RUN_DONE" | "SCHEDULE_RUN_FAILED" | "SCHEDULE_RUN_SKIPPED" | "SCHEDULE_RUN_MISSED" | "SCHEDULE_RUN_DUPLICATE" | "SCHEDULE_RUN_DUPLICATE_BUSY" | "PRECHECK_SKIPPED" | "SCHEDULE_BATTERY_SWAP_NEXT" | "SCHEDULE_PRE_UNLOCK" | "SCHEDULE_RUN_LATE_REPORT" | "SHIFT_CHANGED" | "SHIFT_HANDOVER" | "SHIFT_SUBSTITUTED" | "SHIFT_SUBSTITUTE_FAILED" | "SHIFT_SUBSTITUTE_NONE" | "SHIFT_SENT_HOME" | "SHIFT_CHARGE_STARTED" | "SHIFT_RESTING" | "SIM_EVENT_INJECTED" | "SIM_EVENT_LINK_RESTORED" | "SIM_ROBOT_START_STALE" | "SIM_ROBOT_START_REJECTED" | "SIM_ROBOT_REMOVE_STALE" | "SIM_ROBOT_REMOVE_FAILED" | "SIM_ROBOT_REQUESTED" | "SIM_ROBOT_REGISTERED" | "SIM_ROBOT_RESUMED" | "SIM_ROBOT_REMOVED" | "SIM_VITALS_ADJUSTED" | "PHONE_PASS_ISSUED" | "PHONE_PASS_DENIED" | "MISSION_CREATED" | "MISSION_VERSION_CREATED" | "MISSION_ARCHIVED" | "SCENARIO_CREATED" | "SCENARIO_VERSION_CREATED" | "SCENARIO_ARCHIVED" | "APPROVAL_REQUESTED" | "APPROVAL_CANCELED" | "APPROVAL_STALE" | "SITE_CREATED" | "SITE_UPDATED" | "SITE_DELETED" | "BUILDING_CREATED" | "BUILDING_UPDATED" | "BUILDING_DELETED" | "FLOOR_CREATED" | "FLOOR_UPDATED" | "FLOOR_DELETED" | "MAP_VERSION_ROLLED_BACK" | "MAP_VERSION_APPROVED" | "MAP_VERSION_UPDATED" | "MAP_VERSION_MODEL_ATTACHED" | "LOGIN" | "LOGIN_FAILED" | "LOGOUT" | "TOKEN_REFRESHED" | "SESSION_REVOKED" | "PASSWORD_CHANGE_FAILED" | "PASSWORD_CHANGED" | "LOGIN_RATE_LIMITED" | "PASSWORD_CHANGE_RATE_LIMITED" | "USER_CREATED" | "USER_UPDATED" | "USER_ARCHIVED" | "ORG_SETTINGS_UPDATED" | "ROBOT_CREATED" | "ROBOT_UPDATED" | "ROBOT_ARCHIVED" | "ROBOT_RESTORED" | "AGENT_TOKEN_ROTATED" | "TAKE" | "RELEASE" | "REQUEST" | "ACCEPT" | "DECLINE" | "TIMEOUT" | "EXPIRE" | "LEASE_PERIOD_END" | "LEASE_OWNER_CHANGED" | "RUN_TAKE" | "RUN_PAUSE_TAKEOVER" | "RUN_HANDBACK" | "RUN_HANDOVER" | "RUN_HANDOVER_RECEIVED" | "RUN_HANDOVER_FAILED" | "STOP" | "STOP_CONFIRM_FAILED" | "AUDIT_DROPPED" | "AUDIT_QUARANTINED" | "HISTORY_STORAGE_BLOCKED" | "AGENT_HISTORY_STORAGE_BLOCKED" | "AGENT_INVENTORY_FAILED" | "AGENT_INVALID_HELLO" | "AGENT_CONNECTED" | "AGENT_RELINK_KEPT" | "AGENT_DISCONNECTED" | "AGENT_PROTOCOL_MISMATCH" | "AGENT_INVALID_FRAME" | "AGENT_BACKLOG_OVERFLOW" | "AGENT_EVENT" | "LEASE_MISMATCH" | "LEASE_REQUEST_STALE" | "LEASE_HELD" | "LEASE_REQUEST_COOLDOWN" | "LEASE_FREE" | "LEASE_REQUEST_PENDING" | "LEASE_REQUEST_REQUIRED" | "LEASE_NOT_APPROVER" | "LEASE_NO_APPROVER" | "LEASE_ADMIN_ONLY" | "LEASE_NOT_RECALLED" | "NOT_FOUND" | "POLICY_STALE" | "ROBOT_ARCHIVE_BUSY" | "ROBOT_AUTH_PENDING" | "ROBOT_OFFLINE" | "SERVER_BUSY" | "SUBSCRIPTION_REQUIRED" | "CMD_SEQ" | "CMD_RATE_LIMIT" | "CMD_DROPPED" | "SERVER_DRIVE_COMMAND" | "INPUT_SOURCE_DISABLED" | "STOP_GEN_MISMATCH" | "SERVER_LINK_LOST" | "LINK_LOSS_TIMEOUT" | "EXECUTOR_STALLED" | "PROTOCOL_MISMATCH" | "TRANSPORT_BACKPRESSURE" | "STOP_GEN_EXHAUSTED" | "LEASE_INVALID" | "BRIDGE_STATE_INVALID" | "LINK_BUFFER_DROPPED" | "SERVER_CLOSED" | "SERVER_RETRY" | "RUN_SENSOR_LOG_RECORDED" | "RUN_CONFIRMATION_REQUESTED" | "RUN_GAS_ALERT" | "RUN_CONFIRMATION_ANSWERED" | "RUN_CONFIRMATION_UNANSWERED" | "RUN_SERVER_CMD_IGNORED" | "VOICE_COMMAND" | "VOICE_SOURCE" | "RUN_COMPLETED" | "RUN_FAILED" | "ROUTE_DEVIATION" | "LINK_LOST" | "OPERATOR_DISCONNECTED" | "LEASE_HANDOVER" | "STOP_PRESSED" | "APPROVAL_DECIDED" | "EMERGENCY_RUN" | "BATTERY_LOW" | "SIM_JOINT_HOT" | "SIM_ROUTE_CONFLICT" | "SCENARIO_VERSION_AUTO_MAP" | "APPROVAL_STALE_ASSIGNMENT" | "ROBOT_DISCONNECTED_SIM" | "RUN_HANDBACK_AUTO" | "RUN_HANDBACK_PERIOD_END" | "SIM_PAIR_REPAIRED" | "SIM_MAP_REGISTERED" | "SIM_MODEL_REJECTED" | "SIM_MODEL_REJECTED_DETACHED" | "SIM_LOW_BATTERY_RETURN" | "SIM_LOW_BATTERY_HANDOVER" | "LOW_BATTERY_RETURN_REQUIRED" | "LOW_BATTERY_HANDOVER_WAITING" | "SIM_LOW_BATTERY_HANDOVER_STARTED" | "SIM_LOW_BATTERY_HANDOVER_FAILED" | "STOP_LATCHED" | "NOTICE_DEMO_TEMP_CAUTION" | "NOTICE_DEMO_TEMP_WARNING" | "NOTICE_DEMO_PERSON_STOP" | "NOTICE_JOINT_TEMP_SPIKE" | "NOTICE_JOINT_TEMP_OUTLIER" | "NOTICE_STOP_REQUESTED" | "NOTICE_STOP_CONFIRMED" | "NOTICE_STOP_LATCHED" | "NOTICE_APPROVAL_REQUESTED" | "NOTICE_APPROVAL_DECIDED" | "NOTICE_APPROVAL_CANCELED" | "NOTICE_APPROVAL_STALE" | "NOTICE_ASSIGNMENT_STALE" | "NOTICE_LEASE_REQUESTED" | "NOTICE_LEASE_PERIOD_END" | "NOTICE_LEASE_OWNER_CHANGED" | "NOTICE_LINK_LOST" | "NOTICE_BATTERY_LOW" | "NOTICE_ROUTE_DEVIATION" | "NOTICE_RUN_FAILED" | "NOTICE_RUN_COMPLETED" | "NOTICE_ROBOT_FALL_OBSERVED";
 export type ScenarioTargetErrorCode = "SIM_MAP_REQUIRES_SIM_ROBOT" | "SIM_SCENARIO_NO_ASSIGN" | "SCENARIO_MIXED_PURPOSE";
 export type RunHandbackReason = "manual" | "hidden" | "disconnect" | "heartbeat" | "period_end";
 export type RunStatus = "QUEUED" | "PREPARING" | "MOVING" | "AT_WAYPOINT" | "PERFORMING" | "WAIT_CONFIRM" | "PAUSED" | "COMPLETED" | "FAILED" | "CANCELED";
@@ -5936,7 +6013,7 @@ export type RunReportPermanentCode = "RUN_REPORT_OWNER" | "RUN_REPORT_MAP" | "RU
 export type ScreenMessage = ScreenSub | ScreenLease | ScreenRespond | ScreenCmd | ScreenUnlock | ScreenPing | ScreenPosture | ScreenAction | ScreenGait | ScreenRunStart | ScreenRunControl | ScreenGoal | ScreenGoalCancel;
 export type AgentMessage = AgentHello | AgentState | AgentPing | AgentEvent | AgentRunUpdate | AgentCmdAck | AgentMedia | AgentPhoneRevokeAck | AgentMappingUpdate | AgentVoiceReply | AgentGoalState;
 export type PhoneMessage = PhoneHello | PhoneLease | PhoneStop | PhoneRespond | PhoneCommand | PhoneUnlock | PhonePing | PhoneRunStart | PhoneRunStartV2 | PhoneRunControl | PhoneRunConfirm;
-export type ServerAgentMessage = AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentVoiceRouting | AgentMapAlignment | AgentGoal | AgentGoalCancel | AgentGoalAuth | AgentRttEcho;
+export type ServerAgentMessage = AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentSimEvent | AgentVoiceRouting | AgentMapAlignment | AgentGoal | AgentGoalCancel | AgentGoalAuth | AgentRttEcho;
 export type VoiceCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down" | "Stretch" | "Hello" | "Heart" | "Greet" | "stop" | "status" | "pair_qr";
 export type VoiceErrorCode = "VOICE_AUDIO_INVALID" | "VOICE_UNAVAILABLE" | "VOICE_BUSY";
 export type VoiceBodyCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down" | "Stretch" | "Hello" | "Heart" | "Greet";

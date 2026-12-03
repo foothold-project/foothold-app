@@ -5,6 +5,7 @@ Absent ports never create motion. All methods are serialized on the Hub loop.
 """
 from copy import deepcopy
 import sys
+import threading
 import hashlib
 import hmac
 import math
@@ -622,14 +623,11 @@ class ScenarioRun:
                         raise ValueError('PLAN_UNAVAILABLE')  # 임무 넘기기: no point left to take over
                 except Exception as exc:
                     code = str(exc) if str(exc) in ('FLOOR_TRANSITION_UNSUPPORTED', 'MAP_VERSION_MISMATCH', 'EXECUTION_UNAVAILABLE', 'NAV_UNAVAILABLE') else 'PLAN_UNAVAILABLE'
-                    # 원래 예외를 한 줄 남긴다 (12/03 21:12 PLAN_UNAVAILABLE 이 OSError 를 감췄다). 값 · 토큰은 없음.
-                    diag = getattr(self.context, 'failure_diagnostics', None)
-                    print(f"RUN_PREPARE_FAILED run={c['run_id']} code={code} exc={type(exc).__name__}: {str(exc)[:200]}"
-                          f" nav_ready={self.nav.actions.ready() if self.nav is not None else None}"
-                          f" context={diag() if callable(diag) else None}", file=sys.stderr, flush=True)
                     if code == 'EXECUTION_UNAVAILABLE':
                         self._event(code, dict(requested_run_id=c['run_id'], reason=getattr(exc, 'reason', code)))
                     self._halt('FAILED', code)
+                    # Only after _halt: a full stderr pipe must never hold PREPARING or the RUN lease.
+                    prepare_failed_log(c['run_id'], code, exc, self.nav, self.context)
                     return
                 if 'start_data' in c:
                     negotiation = {k: c['plan'][k] for k in ('run_contract', 'execution_capability_revision') if k in c['plan']}
@@ -841,3 +839,41 @@ class ScenarioRun:
             self._goal()
         else:
             self._halt('COMPLETED', hold=True)
+
+
+_PREPARE_LOG_SLOTS = threading.BoundedSemaphore(4)
+
+
+def prepare_failed_log(run_id, code, exc, nav, context):
+    """PREPARING 실패의 원래 예외를 agent.log 에 한 줄 (12/03 21:12 PLAN_UNAVAILABLE 이 OSError 9 를 감췄다).
+    예외 문구는 찍지 않는다: HTTP 오류 문구에 인증값이 담길 수 있다. 이름 · HTTP 상태 · errno 만.
+    줄은 여기서 만들고 쓰기는 데몬 스레드가 한다: stderr 파이프가 가득 차도 허브 루프를 막지 않는다.
+    앞선 쓰기 4 개가 아직 막혀 있으면 이 줄은 버린다. 예외는 삼킨다. 쓰는 스레드를 돌려준다 (없으면 None)."""
+    try:
+        status = getattr(exc, 'code', None) if type(getattr(exc, 'code', None)) is int else None
+        errno = getattr(exc, 'errno', None) if type(getattr(exc, 'errno', None)) is int else None
+        diag = getattr(context, 'failure_diagnostics', None)
+        line = (f"RUN_PREPARE_FAILED run={run_id} code={code} exc={type(exc).__name__} status={status} errno={errno}"
+                f" nav_ready={nav.actions.ready() if nav is not None else None}"
+                f" context={diag() if callable(diag) else None}\n")
+        stream = sys.stderr
+    except Exception:
+        return None
+    if not _PREPARE_LOG_SLOTS.acquire(blocking=False):
+        return None
+
+    def write():
+        try:
+            stream.write(line)
+            stream.flush()
+        except Exception:
+            pass
+        finally:
+            _PREPARE_LOG_SLOTS.release()
+    try:
+        writer = threading.Thread(target=write, name='prepare-failed-log', daemon=True)
+        writer.start()
+        return writer
+    except Exception:
+        _PREPARE_LOG_SLOTS.release()
+        return None

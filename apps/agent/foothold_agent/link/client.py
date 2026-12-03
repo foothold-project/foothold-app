@@ -266,9 +266,14 @@ class Client:
         finally:
             self.session.restore(messages[index:])
 
+    def drop_link(self, seconds):
+        """현실 사건 모의 LINK_DROP (시뮬 에이전트만, mujoco_bridge): 지금 연결을 닫고 seconds 동안 다시 붙지 않는다.
+        닫힘은 평소 끊김과 같은 길 (session.disconnect) 이라 실행 · 조종권은 실제 끊김처럼 처리된다."""
+        self.drop_until = self.session.now() + float(seconds)
+
     async def _reader(self, websocket):
         while True:
-            if self.storage_blocked:
+            if self.storage_blocked or self.__dict__.get('drop_until') is not None:
                 return
             try:
                 frame = await asyncio.wait_for(websocket.recv(), TICK_S)
@@ -279,7 +284,7 @@ class Client:
             if self.storage_blocked:
                 return
             self._emit(self.session.receive(frame))
-            if self.session.reconnect_required:
+            if self.session.reconnect_required or self.__dict__.get('drop_until') is not None:
                 return
 
     async def _network(self):
@@ -289,6 +294,9 @@ class Client:
 
         delay = self.settings.retry_initial_s
         while True:
+            until = self.__dict__.pop('drop_until', None)
+            if until is not None:  # 현실 사건 모의 LINK_DROP: 끊긴 채 기다린다
+                await asyncio.sleep(max(0.0, until - self.session.now()))
             await self.session._messages.writable()
             self.storage_blocked = False  # Core stays latched, old lease cleared
             connected_for = 0.0

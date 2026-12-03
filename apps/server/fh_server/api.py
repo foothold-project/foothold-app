@@ -1030,7 +1030,9 @@ def create_app(settings: Settings | None = None):
         authorize(user, 'O')
         if scope is None:  # 운영 결정 2026-11-28: 총괄 기본은 조직 전체, 운영자는 mine.
             scope = 'all' if user.role == 'ORG_ADMIN' else 'mine'
-        query = select(Robot).where(Robot.org_id == user.org_id, Robot.archived_at.is_(None))
+        query = select(Robot).where(Robot.org_id == user.org_id, Robot.archived_at.is_(None),
+            # 임시 예행 로봇은 띄운 사람 본인 목록에만(시뮬 보기가 그 몸 상태를 씀 · 웹은 rehearsal 로 목록 · 관제 · 근무조에서 뺌, 팀장 12/03 17:27)
+            or_(Robot.sim_rehearsal_at.is_(None), Robot.owner_user_id == user.id))
         if scope == 'mine':
             query = query.where(Robot.owner_user_id == user.id)
         return page(db, query, Robot, limit, cursor, None,
@@ -1342,7 +1344,7 @@ def create_app(settings: Settings | None = None):
     @app.get(prefix + '/dashboard', response_model=C.Dashboard)
     def dashboard(auth: Identity, db: DB):
         user = auth[0]
-        query = select(Robot).where(Robot.org_id == user.org_id, Robot.archived_at.is_(None))
+        query = select(Robot).where(Robot.org_id == user.org_id, Robot.archived_at.is_(None), Robot.sim_rehearsal_at.is_(None))
         if user.role != 'ORG_ADMIN':
             query = query.where(Robot.owner_user_id == user.id)
         rows = list(db.scalars(query))

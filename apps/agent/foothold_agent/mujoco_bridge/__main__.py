@@ -31,7 +31,7 @@ import signal
 from foothold_agent.link.client import Client, Settings
 from foothold_agent.link.session import Session
 from . import media as sim_media
-from .node import MujocoNode, sim_charge
+from .node import MujocoNode, sim_charge, sim_event
 from .gait import RunGait, SimGait, initial_gait
 from .posture import SimPosture
 from .actions import SimActions
@@ -282,14 +282,28 @@ class ReadySession(Session):
         return effects
 
 
-def charge_receiver(receive, charge):
-    """Session.receive that first passes a server sim.charge frame to the child (S16); the session still gets it."""
+def charge_receiver(receive, charge, event=None):
+    """Session.receive that first passes a server sim.charge frame to the child (S16) and a sim.event frame
+    (현실 사건 모의) to event({kind, value}); the session still gets both."""
     def wrapped(frame):
         got = sim_charge(frame)
         if got is not None:
             charge(*got)
+        happened = sim_event(frame) if event is not None else None
+        if happened is not None:
+            event(happened)
         return receive(frame)
     return wrapped
+
+
+def event_handler(bridge, client):
+    """sim.event: LINK_DROP drops the server link for value seconds (Client.drop_link), the rest go to the child."""
+    def handle(happened):
+        if happened['kind'] == 'LINK_DROP':
+            client.drop_link(happened['value'])
+        else:
+            bridge.event(happened['kind'], happened['value'])
+    return handle
 
 
 def install_battery_gate(observer, posture, bridge):
@@ -372,7 +386,8 @@ async def run(settings, command, cfg=None):
                 if hub is not None else None)
         driver.action_handler = SimActions(bridge.action, battery=bridge.battery_refusal)
         install_battery_gate(session, posture, bridge)  # S16: Observer (hub) or the plain Session
-        session.receive = charge_receiver(session.receive, bridge.charge)  # the session the Client reads into
+        session.receive = charge_receiver(session.receive, bridge.charge,  # the session the Client reads into
+                                          event_handler(bridge, client))
         client.update_telemetry(bridge.inputs.telemetry.snapshot())
         client.update_devices(bridge.inputs.device_observations())
         tasks = [asyncio.create_task(client.run()), asyncio.create_task(bridge.wait_failure()),

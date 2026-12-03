@@ -32,6 +32,9 @@ from .security import digest, token
 
 
 # Exact pre-creation rejections only. Unknown codes/statuses remain uncertain.
+# 임시 예행 로봇 (팀장 12/03 17:27): 시뮬 보기 화면이 이 간격 안에 다시 알리지 않으면 서버가 지운다 (웹은 60 초마다 알림).
+REHEARSAL_TTL = timedelta(seconds=int(os.environ.get('FH_SIM_REHEARSAL_TTL_S', '300')))
+
 START_REJECTIONS = frozenset({
     (400, 'SIM_VALIDATION'), (400, 'SIM_IDENTITY_INVALID'), (400, 'SIM_CREDENTIAL_INVALID'),
     (400, 'SIM_WORLD_UNKNOWN'), (400, 'SIM_WORLD_INVALID'),
@@ -419,6 +422,18 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
         lock_organization(db, user.org_id)
         dynamic = catalogue.dynamic_slots and issuer.sim_key is not None
         robot_id = body.robot_id
+        rehearsal = bool(getattr(body, 'rehearsal', False))
+        if rehearsal:
+            # 예행 로봇은 늘 새 몸(동적 슬롯) · 한 사람에 하나 · 같은 몸 다시 알림(robot_id)은 아래 「이미 떠 있음」 길에서 신호만 갱신
+            if not dynamic:
+                fail(409, 'SIM_REHEARSAL_UNSUPPORTED', '이 시뮬 관리자는 예행 로봇을 띄울 수 없습니다. 시뮬 로봇을 띄워 쓰세요.')
+            if robot_id is None:
+                busy = db.scalar(select(Robot.id).where(Robot.org_id == user.org_id, Robot.owner_user_id == user.id,
+                    Robot.simulation.is_(True), Robot.archived_at.is_(None), Robot.sim_rehearsal_at.is_not(None),
+                    Robot.sim_state != 'IDLE').limit(1))
+                if busy is not None:
+                    fail(409, 'SIM_REHEARSAL_BUSY', '이미 띄운 예행 로봇이 있습니다. 그 로봇을 쓰거나 내린 뒤 다시 띄우세요.',
+                         {'robot_id': str(busy)})
         if robot_id is None:
             if not dynamic:
                 fail(400, 'VALIDATION', '이 시뮬 관리자에는 로봇 슬롯을 지정해야 합니다.')
@@ -426,7 +441,8 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
                 Robot.org_id == user.org_id, Robot.simulation.is_(True), Robot.archived_at.is_(None),
                 Robot.sim_state.in_(('ACTIVE', 'STARTING', 'STOPPING'))))
             if running >= catalogue.max_robots:
-                fail(409, 'SIM_ROBOT_LIMIT', '동시에 실행할 수 있는 시뮬 로봇 수에 도달했습니다.')
+                fail(409, 'SIM_ROBOT_LIMIT', '동시에 실행할 수 있는 시뮬 로봇 수에 도달했습니다.'
+                     + (' 예행 로봇도 시뮬 한 대 자리를 씁니다. 다른 시뮬이 끝나면 다시 띄우세요.' if rehearsal else ''))
             robot_id = uuid4()
         rid = str(robot_id)
         row = db.get(Robot, robot_id, populate_existing=expected_generation is not None)
@@ -435,6 +451,9 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
                 or row.disconnected_at is not None):
             return None  # The user changed this robot while startup was checking it.
         if row is not None and (row.org_id != user.org_id or not row.simulation or row.archived_at):
+            fail(404, 'NOT_FOUND', '시뮬 로봇을 찾을 수 없습니다.')
+        # 예행 몸은 예행으로만 · 보통 몸은 예행으로 쓰지 않음(목록에 숨겨지거나 남은 몸이 예행으로 바뀌지 않게)
+        if row is not None and (row.sim_rehearsal_at is not None) != rehearsal:
             fail(404, 'NOT_FOUND', '시뮬 로봇을 찾을 수 없습니다.')
         dynamic_robot = dynamic and robot_id.version == 4 and (body.robot_id is None or row is not None)
         if robot_id not in catalogue.slots and not dynamic_robot:
@@ -500,6 +519,9 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
                         != started_at(db, user.org_id, rid, generation))):
                     fail(409, 'SIM_SLOT_ALREADY_RUNNING', '이 시뮬 로봇은 이미 떠 있습니다. 이름 · 시작 자리를 바꾸려면 내린 뒤 다시 띄우세요.',
                          {'reason': 'slot_busy'})
+                if rehearsal:
+                    row.sim_rehearsal_at = now()   # 시뮬 보기 화면의 알림: 이 시각부터 REHEARSAL_TTL 동안 지우지 않음
+                    db.commit()
                 return found
         building = db.scalar(select(Building).where(Building.org_id == user.org_id,
             Building.sim_world_id == world_key))
@@ -508,6 +530,8 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
                 Floor.archived_at.is_not(None)).limit(1))):
             fail(409, 'RESOURCE_ARCHIVED', '삭제된 층이 포함된 시뮬 지도는 새로 시작할 수 없습니다.')
         # Name and start point are checked under the organization lock, before the slot or manager changes.
+        if rehearsal and not resumed:
+            name = '예행 ' + rid[:8]   # 목록에 안 보이는 몸 · 조직 이름 칸과 겹치지 않게 몸 id 로
         if body.auto_name and not resumed:
             names = db.scalars(select(Robot.name).where(Robot.org_id == user.org_id, Robot.name.like('K-%')))
             numbers = (int(match[1]) for existing in names if (match := re.fullmatch(r'K-([0-9]+)', existing)))
@@ -544,6 +568,8 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
         row.owner_user_id = user.id
         if not resumed:  # contract: an owned slot keeps its demo flag
             row.demo = body.demo
+            if rehearsal:
+                row.sim_rehearsal_at = now()
             # 새 몸은 옛 몸의 「연결 끊기」 를 물려받지 않는다. 같은 몸 재개는 그대로 둔다 (Codex f3b7e8c4 P2).
             row.disconnected_at = None
         row.sim_generation += 1
@@ -585,6 +611,7 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
                 result = app.state.simmgr.request('POST', '/v1/robots', dict(world_id=body.world_id,
                     robot_id=rid, owner_id=str(user.id), org_id=str(user.org_id), agent_token=raw, generation=generation,
                     spawn_floor_id=body.spawn_floor_id, map_bindings=bindings, **({'demo': True} if demo else {}),
+                    **({'rehearsal': True} if rehearsal else {}),   # 관리자 담당자당 상한에 세지 않음 · 동시 실행 수에는 셈
                     # an older simmgr forbids these keys: only sent when present
                     **({'vitals': vitals} if vitals is not None else {}),
                     **({'start': dict(x=spawn[0], y=spawn[1], yaw=spawn[2])} if spawn is not None else {})))
@@ -711,6 +738,9 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
         row.disconnected_at = None  # 세대를 놓으면 끊기 표시도 놓는다
         row.agent_token_hash = digest(token())
         # Keep identity, provenance and pass/revocation history; no archive/reuse shortcut.
+        # 예외: 임시 예행 몸은 다시 쓰지 않고 보관해 목록 · 다음 시작 셈에서 사라지게 한다 (팀장 12/03 17:27).
+        if row.sim_rehearsal_at is not None:
+            row.archived_at = now()
         event(db, org_id, 'SIM_ROBOT_REMOVED', actor_id, {'robot_id': str(robot_id),
               'generation': generation, 'manager_instance_id': str(result.manager_instance_id),
               'recovered_absent': recovered_absent, 'reason': 'time_limit' if expired else 'requested'}, category='LINK')
@@ -808,6 +838,28 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
                 db.rollback()
                 logging.getLogger(__name__).warning('simulation expiration release unconfirmed')
 
+    def reap_rehearsal(db, org_id):
+        """시뮬 보기 화면이 REHEARSAL_TTL 동안 알리지 않은 예행 몸을 보통 DELETE 증명 길로 내리고 보관한다."""
+        stale = list(db.scalars(select(Robot.id).where(Robot.org_id == org_id, Robot.simulation.is_(True),
+            Robot.archived_at.is_(None), Robot.sim_rehearsal_at < now() - REHEARSAL_TTL,
+            Robot.sim_state.in_(('ACTIVE', 'STOPPING')))))
+        db.commit()
+        for robot_id in stale:
+            lock_organization(db, org_id)
+            row = db.get(Robot, robot_id, populate_existing=True)
+            if (row is None or row.archived_at is not None or row.sim_rehearsal_at is None
+                    or row.sim_rehearsal_at >= now() - REHEARSAL_TTL or row.sim_state not in ('ACTIVE', 'STOPPING')):
+                db.commit()
+                continue
+            try:
+                remove_slot(row, row.owner_user_id, db)
+                db.commit()
+            except Exception:
+                db.rollback()   # 증명이 없으면 STOPPING · 담당 그대로 · 다음 바퀴에 다시
+                logging.getLogger(__name__).warning('simulation rehearsal release unconfirmed')
+
+    app.state.simulation_reap_rehearsal = reap_rehearsal
+
     def reconcile():
         from sqlalchemy.orm import Session
         with Session(app.state.engine, expire_on_commit=False) as db:
@@ -821,6 +873,11 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
                 except Exception:
                     db.rollback()
                     logging.getLogger(__name__).warning('simulation expiration check unavailable')
+                try:
+                    reap_rehearsal(db, org_id)
+                except Exception:
+                    db.rollback()
+                    logging.getLogger(__name__).warning('simulation rehearsal check unavailable')
 
     def restore_active():
         from sqlalchemy.orm import Session
@@ -833,7 +890,7 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
         with Session(app.state.engine, expire_on_commit=False) as db:
             pending = list(db.execute(select(Robot.id, Robot.owner_user_id).where(
                 Robot.org_id == org_id, Robot.simulation.is_(True), Robot.sim_state == 'ACTIVE',
-                Robot.archived_at.is_(None), Robot.disconnected_at.is_(None),
+                Robot.archived_at.is_(None), Robot.disconnected_at.is_(None), Robot.sim_rehearsal_at.is_(None),   # 예행 몸은 다시 붙이지 않음 · 아래 reap 가 지움
                 Robot.sim_manager_instance_id != catalogue.manager_instance_id).order_by(Robot.created_at, Robot.id)))
             db.commit()
             for robot_id, owner_id in pending:

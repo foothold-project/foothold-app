@@ -134,6 +134,17 @@ export function createVitals({ socStart = 100, ambientC = AMBIENT_C, heatScale =
     /** 충전기에 꽂음 · 뺌 (child.mjs 충전 줄). 충전 중에는 몸 전력을 빼지 않고 충전기 전류만큼 채운다 */
     setCharging(on) { if (typeof on !== 'boolean') throw new Error('setCharging(bool)'); charging = on; },
     charging() { return charging; },
+    /** 현실 사건 모의 BATTERY_DRAIN (서버 sim.event, 셀 이상 흉내): 남은 에너지를 soc % 로 (이미 아래면 그대로) */
+    drainTo(soc) {
+      if (!(Number.isFinite(soc) && soc >= 0 && soc <= 100)) throw new Error('drainTo 0~100');
+      energyWh = Math.min(energyWh, BATTERY.capacityWh * soc / 100);
+    },
+    /** 현실 사건 모의 OVERHEAT: 지금 가장 뜨거운 관절을 c °C 로 (이미 위면 그대로). 식는 것은 열 모형 (tauS) 그대로 */
+    heatTo(c) {
+      if (!(Number.isFinite(c) && c >= TEMP_MIN_C && c <= TEMP_MAX_C)) throw new Error('heatTo 1~150');
+      const i = temp.indexOf(Math.max(...temp));
+      temp[i] = Math.max(temp[i], c);
+    },
     /** 남은 에너지 0: 움직일 수 없다 (child.mjs 가 명령 0 · 엎드림) */
     empty() { return energyWh <= 0; },
     /** 남은 충전량 % (0~100) */

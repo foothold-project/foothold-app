@@ -175,6 +175,41 @@ def test_media_uplink_returns_acceptance_stamp_only_when_asked(trial, seeded):
         assert send(socket, frame(rid, 'rgb', 3)) == '202'
 
 
+def test_media_uplink_spaces_lidar_on_capture_time_only_when_asked(trial, seeded):
+    # 12/03 Go2 X: one lidar frame per ack halved 15.4 Hz to 7.7 Hz past a 65 ms trip. An agent that asks keeps
+    # two lidar frames in flight; the second may arrive right behind the first, so this relay spaces lidar on the
+    # frames' captured_at (65 ms apart) instead of their arrival. rgb keeps the arrival spacing, and an agent
+    # that does not ask keeps the arrival spacing for lidar too (and gets no answer header).
+    from datetime import timedelta
+    from apps.server.fh_server.drive_media import SPACING_HEADER, SPACING_VALUE
+
+    rid = seeded['robots']['mine']
+    headers = {'Authorization': 'Bearer fake-test-' + str(rid)}
+    path = '/api/v1/agent/media-ws'
+    base = datetime.now(timezone.utc)
+
+    def lidar(seq, offset):
+        return {**frame(rid, 'lidar', seq), 'captured_at': (base + timedelta(seconds=offset)).isoformat()}
+
+    payload = struct.pack('<fff', 1., 2., 3.)
+    with trial.websocket_connect(path, headers={**headers, SPACING_HEADER: SPACING_VALUE}) as socket:
+        assert (SPACING_HEADER.encode(), SPACING_VALUE.encode()) in (socket.extra_headers or [])
+        assert _ws_send(socket, lidar(1, 0), payload)[0] == '202'
+        assert _ws_send(socket, lidar(2, .065), payload)[0] == '202'    # back to back, a sensor period apart
+        assert _ws_send(socket, lidar(3, .095), payload)[0] == '429'    # captured 30 ms after the last accepted
+        assert _ws_send(socket, lidar(4, .13), payload)[0] == '202'
+        assert _ws_send(socket, lidar(5, -.5), payload)[0] == '429'     # an earlier capture: arrival spacing
+        for seq, code in ((1, '202'), (2, '429')):
+            rgb = frame(rid, 'rgb', seq)
+            assert _ws_send(socket, rgb, base64.b64decode(rgb.pop('jpeg')))[0] == code
+    time.sleep(.06)
+    base = datetime.now(timezone.utc)
+    with trial.websocket_connect(path, headers=headers) as socket:
+        assert not any(key == SPACING_HEADER.encode() for key, _ in (socket.extra_headers or []))
+        assert _ws_send(socket, lidar(11, 0), payload)[0] == '202'
+        assert _ws_send(socket, lidar(12, .065), payload)[0] == '429'
+
+
 def test_media_uplink_limits_duplicate_senders_and_discards_partial_frames(trial, seeded):
     rid = seeded['robots']['mine']
     headers = {'Authorization': 'Bearer fake-test-' + str(rid)}

@@ -116,7 +116,43 @@ def rollback(api, led):
             if e.status != 404:
                 raise
             gone += 1
-    return dict(deleted=n, already_gone=gone)
+    unmarked = 0
+    for sid in led.get('marked', []) + led.get('mark_pending', []):  # 표지만 되돌린다 (이 요청이 바꾼 것만, register_v3 와 같음)
+        body = dict(duty=False, **({'undo': led['mark_requests'][sid]} if sid in led.get('mark_requests', {}) else {}))
+        try:
+            out = api.call('POST', f'/api/v1/schedule/duty-slots/{sid}/duty', body, write=True)
+        except ApiError as e:
+            if e.status not in (404, 409):
+                raise
+            continue
+        unmarked += bool((out or {}).get('changed', True))
+    return dict(deleted=n, already_gone=gone, unmarked=unmarked)
+
+
+def mark_existing(api, slots, ledger):
+    """앞 편성이 duty 표지 길이 생기기 전에 만든 순찰 칸 (duty false) 에 근무조 표지를 붙인다 (8830 12/03 22:0x:
+    06:52 에 만든 duty-fill 칸 66 개가 duty false 라 운영자 확인 무응답 120 초에 순찰이 ACTION_FAILED 로 끝났다).
+    관리자 표지 길 (register_v3 와 같은 길 · 같은 장부 키). 시작 전 · 배정 있는 확정 칸만, 이미 true 면 보내지 않는다."""
+    for s in slots:
+        if s.get('kind') != 'CONFIRMED' or s.get('run_state') is not None or not s.get('assignment_id'):
+            continue
+        if (api.call('GET', f"/api/v1/schedule/duty-slots/{s['id']}/duty") or {}).get('duty') is not False:
+            continue
+        pending = ledger.setdefault('mark_pending', [])
+        pending.append(s['id'])  # 보내기 전에 적는다: 응답만 잃어도 --rollback 이 되돌린다
+        req = ledger.setdefault('mark_requests', {})[s['id']] = str(uuid4())
+        try:
+            out = api.call('POST', f"/api/v1/schedule/duty-slots/{s['id']}/duty", dict(duty=True, request_id=req), write=True)
+        except ApiError as e:
+            if e.status not in (409, 422):
+                raise
+            pending.remove(s['id'])
+            ledger.setdefault('mark_refused', []).append(dict(memo=s.get('memo'), code=e.code))
+            continue
+        if out is not None or getattr(api, 'dry', False):
+            pending.remove(s['id'])
+        if out and out.get('changed'):
+            ledger.setdefault('marked', []).append(out['id'])
 
 
 def approach_min(here, there):
@@ -292,7 +328,7 @@ def main():
     want = set(args.robots.split(',')) if args.robots else None
     robots = [r for r in rb if r.get('simulation') and r.get('shift_crew') and (want is None or r['name'] in want)]
     # 메뉴: 로봇마다 그 로봇의 v3 CONFIRMED 칸 (시나리오 · 판 · 배정 · 길이), 시나리오마다 하나
-    menus, seen, taken, others, ours, mine = {}, set(), {}, [], set(), {}
+    menus, seen, taken, others, ours, mine, fills = {}, set(), {}, [], set(), {}, []
     iso = lambda v: datetime.fromisoformat(v.replace('Z', '+00:00'))
     d0 = (start - timedelta(days=1)).date()
     for k in range(3):
@@ -301,6 +337,8 @@ def main():
             if (s.get('memo') or '').startswith(FILL + ' '):
                 # 앞 편성이 만든 칸: 계획은 그 칸이 없는 것처럼 짜서 (같은 입력 = 같은 계획) 자연 키로 맞춘다
                 ours.add(natural(s['robot_id'], s['kind'], iso(s['start']), iso(s['end'])))
+                if s.get('id') not in {x.get('id') for x in fills}:
+                    fills.append(s)
                 mine.setdefault(s['robot_id'], set()).add((iso(s['start']), iso(s['end'])))
             elif s.get('run_state') not in ('SKIPPED', 'MISSED'):
                 taken.setdefault(s['robot_id'], []).append((iso(s['start']), iso(s['end'])))
@@ -338,6 +376,7 @@ def main():
     for rid, spans_ in mine.items():  # 쓸 때는 앞 편성 칸도 겹침으로 본다 (자연 키가 같은 칸만 existing)
         taken.setdefault(rid, []).extend(spans_)
     try:
+        mark_existing(api, [f for f in fills if iso(f['start']) >= start], ledger)
         write(api, todo, taken, ours, ledger, tz)
     finally:  # 중간에 멈춰도 (요청 오류 · 중단) 그때까지 만든 칸은 ledger 에 남아 --rollback 으로 지운다 (12/03 재검토 3 차 4)
         if args.ledger:
@@ -347,7 +386,7 @@ def main():
     for x in ledger['plan']:
         kinds[x['kind']] = kinds.get(x['kind'], 0) + 1
     print(json.dumps(dict(dry_run=args.dry_run, spans=[(c, s.astimezone(tz).strftime('%m-%d %H:%M'), e.astimezone(tz).strftime('%m-%d %H:%M')) for c, s, e in spans],
-                          planned=kinds, made=len(ledger['slots']), existing=ledger['existing'], pending=len(ledger['pending']), conflicts=len(ledger['conflicts']), robots=len(ledger['by_robot']),
+                          planned=kinds, made=len(ledger['slots']), existing=ledger['existing'], marked=len(ledger.get('marked', [])), pending=len(ledger['pending']), conflicts=len(ledger['conflicts']), robots=len(ledger['by_robot']),
                           menus={r['name']: len(menus.get(r['id'], [])) for r in robots}), ensure_ascii=False))
 
 

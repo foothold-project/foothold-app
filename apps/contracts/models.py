@@ -456,7 +456,9 @@ class AgentVoiceCommand(Contract):
 class AgentVoiceCommandResult(Contract):
     """delivered: 조종권을 쥔 화면 연결의 보낼 줄에 들어갔다 (화면이 실행했다는 뜻은 아님)."""
     delivered: bool
-    reason: Literal['no_lease'] | None = None
+    # latched: 사람이 누른 STOP 잠금 · remote_active: 손 리모컨 사용 중 (팀장 12/04 01:20 리모컨 > 사람 STOP > 음성).
+    # voice: 서버 음성 주인이 조종권을 잠깐 쥐고 실행함 (시스템 잠금은 풀고). 그 밖 거절은 refused.
+    reason: Literal['no_lease', 'latched', 'remote_active', 'voice', 'refused'] | None = None
 
 
 class ScreenVoiceCommand(Contract):
@@ -650,7 +652,7 @@ class RobotSummary(Contract):
         'last_state_received_at', 'status_since', 'latch_reason', 'field_gate_reason', 'state_stale', 'controller', 'controller_device', 'controller_connected', 'phone_relay',
         'robot_serial', 'field_approval_expires_at', 'robot_info', 'server_drive_blocked', 'demo', 'equipment_tier',
         'shift_group', 'shift_crew', 'lease_actions', 'default_gait', 'disconnected_at', 'max_speed_mps', 'charge_pose', 'measure_vy',
-        'agent_version', 'agent_seen_at', 'last_ssid'))
+        'agent_version', 'agent_seen_at', 'last_ssid', 'rehearsal'))
     robot_info: Go2RobotInfo | None = None
     agent_version: str | None = Field(default=None, max_length=128, description=(
         '실기 로봇 연결 프로그램 (foothold-robot 에이전트) 이 이 서버가 켜진 뒤 마지막 hello 에 알린 판 (B2.3 로봇 설정 「연결」). '
@@ -677,6 +679,7 @@ class RobotSummary(Contract):
     controller_connected: bool | None = None
     simulation: bool = False
     demo: bool = Field(default=False, description='하루 일과를 계속 도는 시연 로봇. 시뮬 로봇만 true 일 수 있고 실기는 늘 false.')
+    rehearsal: bool = Field(default=False, description='임시 예행 로봇 (팀장 12/03 17:27). 시뮬 보기에서만 쓰고 나가면 지운다. 목록 응답에는 띄운 사람 본인 것만 오고 이 값이 true.')
     equipment_tier: EquipmentTier | None = Field(default=None, description='장비 등급 (11/28 15:04). 정하지 않으면 null.')
     shift_group: ShiftGroup = Field(default='ON_DUTY', description=(
         '운용 조 (12/02). ON_DUTY = 근무조, STANDBY = 대기조. 관제 조 넘기기의 1/2 · 2/2 가 이 값을 따른다. '
@@ -1892,6 +1895,12 @@ class PairingQrWait(Contract):
 class AgentState(AgentInput):
     qr_wait: PairingQrWait | None = Field(default=None, exclude_if=lambda value: value is None)
     remote_held: StrictBool = omitted(exclude_if=lambda value: value is None)
+    # 설치 go2 (12/04 Codex 3 차 반려 3): 손 리모컨 막대를 움직이는 중 (놓은 뒤 잠깐까지, 리모컨 안내와 같은 기준).
+    # 서버 음성 주인은 이것을 보면 음성 이동을 끝내고 조종권을 내놓는다. 화면 조종권은 건드리지 않는다. 옛 에이전트는 없음.
+    remote_stick: StrictBool | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 넘김 STOP 을 출력 0 으로 받은 그 stop_ref (Codex 3 차 반려 1): 잠기지 않은 go2 는 정지 확인 전이라 stop_ref 를 0 으로
+    # 보고하므로 서버는 이 값이 넘김의 stop_ref 와 같을 때만 넘긴다 (STOP 전의 0 보고로는 안 넘김). 옛 에이전트는 없음.
+    stop_seen: Sequence | None = Field(default=None, exclude_if=lambda value: value is None)
     response_health: RobotResponseHealth | None = None
     policy_map: StartMapState | None = Field(default=None, exclude_if=lambda value: value is None)
     posture: PostureState | None = None
@@ -2811,10 +2820,36 @@ class ScreenGoalState(Contract):
     index: int | None = None
 
 
+SimEventKind = Literal['BATTERY_DRAIN', 'OVERHEAT', 'LINK_DROP', 'FALL']
+SIM_EVENT_PARAM = {'BATTERY_DRAIN': 'soc_pct', 'OVERHEAT': 'temp_c', 'LINK_DROP': 'seconds', 'FALL': None}
+
+
+class AgentSimEvent(Contract):
+    """현실 사건 모의 (팀장 12/02 14:52 · 04:20 「방전 · 과열 같은 사건 약 10 %」, fh_server/sim_events.py). 서버가 씨앗 고정으로
+    고른 시뮬 · 데모 로봇의 순찰 도중 한 번 보낸다. 실기에는 보내지 않는다 (서버가 simulation 연결만 고른다).
+    MuJoCo 에이전트가 몸으로 일으킨다: BATTERY_DRAIN 배터리가 soc_pct 로 떨어짐 (셀 이상), OVERHEAT 가장 뜨거운 관절이
+    temp_c 로 (식는 것은 열 모형 그대로), LINK_DROP 서버 연결이 seconds 동안 끊김, FALL 몸이 옆으로 밀려 넘어짐.
+    kind 에 맞는 값 하나만 있고 나머지는 null. 다른 에이전트는 모르는 t 를 버린다."""
+    t: Literal['sim.event'] = 'sim.event'
+    event_id: UUID
+    kind: SimEventKind
+    soc_pct: float | None = Field(ge=1, le=100)
+    temp_c: float | None = Field(ge=1, le=150)
+    seconds: float | None = Field(ge=1, le=120)
+
+    @model_validator(mode='after')
+    def one_value_for_the_kind(self):
+        want = SIM_EVENT_PARAM[self.kind]
+        for name in ('soc_pct', 'temp_c', 'seconds'):
+            if (getattr(self, name) is not None) != (name == want):
+                raise ValueError(f'{self.kind}: {want or "no value"} only')
+        return self
+
+
 ServerAgentMessage = Annotated[
     AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams
     | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait
-    | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentVoiceRouting | AgentMapAlignment | AgentGoal | AgentGoalCancel | AgentGoalAuth | AgentRttEcho, Field(discriminator='t')]
+    | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentSimEvent | AgentVoiceRouting | AgentMapAlignment | AgentGoal | AgentGoalCancel | AgentGoalAuth | AgentRttEcho, Field(discriminator='t')]
 
 
 class ScreenServerPing(Contract):
@@ -2847,8 +2882,9 @@ class ScreenLeaseUpdate(Contract):
     # (lease_period_end, A4 11/29). holder.client_kind: 'web' | 'app' (None for a RUN holder).
     # 시뮬 · 데모 로봇의 예약 칸 (팀장 12/03 04:20): 시작 60 초 전 쥔 화면에 scheduled_run_soon (조종권은 그대로),
     # 시각이 되어 서버가 거두면 scheduled_run.
+    # voice_takeover (팀장 12/04 01:20): 로봇이 들은 음성 자세 명령이 잠깐 조종권을 가져감 (끝나면 돌려줌).
     cause: Literal['admin_takeover', 'owner_takeover', 'same_user_handover', 'lease_period_end',
-                   'scheduled_run_soon', 'scheduled_run'] | None = Field(default=None, exclude_if=lambda v: v is None)
+                   'scheduled_run_soon', 'scheduled_run', 'voice_takeover'] | None = Field(default=None, exclude_if=lambda v: v is None)
     # 이 화면 사용자가 누를 조종권 단추 (11/29 D11). 서버가 받는 사람마다 넣는다.
     lease_actions: LeaseAction | None = Field(default=None, exclude_if=lambda v: v is None)
 
@@ -5296,6 +5332,8 @@ class SimStartPoint(Contract):
 class SimStartRequest(SimWorldStart):
     robot_id: UUID | None = Field(default=None, description="Omit to allocate a new local simulation robot.")
     demo: bool = Field(default=False, description='새로 여는 세대를 데모 로봇으로 둔다. 이미 같은 사람이 쓰는 슬롯이면 바꾸지 않는다.')
+    rehearsal: bool = Field(default=False, exclude_if=lambda value: not value,
+        description='임시 예행 로봇으로 띄운다 (팀장 12/03 17:27). 서버에서는 robot_id 없이 새 몸 · 목록 · 일정 · 기록에서 숨김 · 지우면 보관 · 화면 신호가 끊기면 서버가 지움. 담당자당 상한에 세지 않고 동시 실행 수에는 센다. demo 와 함께 쓸 수 없다.')
     name: str | None = Field(default=None, min_length=1, max_length=128, exclude_if=lambda value: value is None,
         description='로봇 이름 (로봇 설정 이름과 같은 규칙 · 앞뒤 공백 제거, 조직 안 같은 이름이면 409 ROBOT_NAME_TAKEN). 없으면 지금 이름 그대로.')
     auto_name: bool = Field(default=False, exclude_if=lambda value: not value,
@@ -5307,6 +5345,8 @@ class SimStartRequest(SimWorldStart):
     def exclusive_name(self):
         if self.auto_name and self.name is not None:
             raise ValueError('name or auto_name, not both')
+        if self.rehearsal and self.demo:
+            raise ValueError('rehearsal or demo, not both')
         return self
 
 
@@ -5454,7 +5494,31 @@ class TrashList(Contract):
     items: list[TrashItem]
 
 
+class RunChecks(Contract):
+    """끝난 실행의 모의 실행 점검 (u6_7 · 팀장 12/03 18:28 「끝났는데 값이 없으면 계산이 안 붙은 것」).
+    서버가 runs.path_actual (시각 붙은 자취) · 승인 지도 막힌 칸 · 넘어짐 사건 · 중복 기준으로 읽을 때 계산한다.
+    겹침 = 같은 층 같은 시간대 다른 실행과 같은 순간 overlap_m 안 (tools/sim_daily_history SIM_ROUTE_CONFLICT 와 같은 규칙).
+    충돌 = 같은 순간 몸 중심이 contact_m 안 (로봇) · 자취 점이 지도 막힌 칸 (벽 · 배관). wall_hits null = 지도를 못 읽음.
+    중복 = 같은 시나리오 · 시뮬 여부가 같은 COMPLETED 실행이 이 실행 시작 전 dup_inspect_min 분 안에 끝났으면 그 끝 시각.
+    물리 = 실행 시간 안 그 로봇의 ROBOT_FALL_OBSERVED 수 (+ ROBOT_FALLEN 실패). 미끄러짐 · 헛디딤은 재는 장치가 없다."""
+    path_samples: int = Field(ge=0)
+    peers_checked: int = Field(ge=0)
+    overlap_m: float
+    contact_m: float
+    closest_m: float | None
+    closest_robot: str | None
+    closest_at: UTCDateTime | None
+    overlaps: int = Field(ge=0)
+    contacts: int = Field(ge=0)
+    wall_hits: int | None
+    dup_inspect_min: int
+    dup_last_ended_at: UTCDateTime | None
+    falls: int = Field(ge=0)
+
+
 class RunHistory(Contract):
+    # 끝난 실행만 (ended_at 있음). 진행 중이면 빠진다.
+    checks: RunChecks = omitted(exclude_if=lambda value: value is None)
     id: UUID
     scenario_version_id: UUID | None
     floor_id: UUID | None

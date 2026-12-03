@@ -563,7 +563,7 @@ class Arbiter:
             effects += [self.effect(tr.actor.connection, robot, t='lease.result', request_id=None, result='CANCELED')]
         return effects + [self.audit(robot, 'STOP', actor)]
 
-    def state(self, robot, latched, applied, stop_gen, stop_ref=0):
+    def state(self, robot, latched, applied, stop_gen, stop_ref=0, stop_seen=None):
         r = self.robot(robot)
         if (type(stop_gen) is not int or not 0 <= stop_gen <= MAX_SAFE_INTEGER
                 or type(stop_ref) is not int or not 0 <= stop_ref <= MAX_SAFE_INTEGER):
@@ -572,11 +572,21 @@ class Arbiter:
         if latched is False:
             r.user_stop = False
         tr = r.transfer
+        # 잠기지 않은 로봇으로의 평소 넘김 (화면 · 음성 · 음성의 돌려주기, 팀장 12/04 03:09 「조종 시작해도 바로 연결 해제」):
+        # go2 에이전트는 정지 확인을 잠금 세대에서만 세워 넘김 STOP 의 stop_ref 를 0 으로 보고한다. 대신 그 STOP 을 출력 0 으로
+        # 받은 stop_ref (stop_seen) 가 넘김의 것과 같고 잠기지 않음 · 출력 0 이면 넘긴다. STOP 을 받기 전의 0 보고는 stop_seen
+        # 이 옛 값이라 넘기지 않는다 (Codex 12/04 3 차 반려 1). stop_seen 없는 옛 에이전트 · 잠긴 로봇 · 사람 STOP 은 지금처럼.
+        unlatched = (tr is not None and tr.hold and latched is False and type(stop_seen) is int
+                     and stop_seen == tr.stop_ref)
         if (not tr or self.clock() >= tr.deadline or not (latched or tr.hold) or applied != [0, 0, 0]
-                or stop_ref != tr.stop_ref):
+                or (stop_ref != tr.stop_ref and not unlatched)):
             return []
-        at = self.clock()
         r.transfer = None
+        return self.grant(robot, tr)
+
+    def grant(self, robot, tr):
+        r = self.robot(robot)
+        at = self.clock()
         req = tr.request
         r.holder = Holder(tr.actor, self.ids(), at, at, 'USER' if tr.actor else 'RUN', granted=tr.granted,
                           duration=req.duration if req else tr.period[0] if tr.period else None,
@@ -596,7 +606,13 @@ class Arbiter:
     def tick(self):
         effects, at = [], self.clock()
         for robot, r in self.robots.items():
-            if r.transfer and at >= r.transfer.deadline:
+            if r.transfer and at >= r.transfer.deadline and r.transfer.actor and r.latched:
+                # 팀장 12/03 22:43 「사용자가 조종권을 가져가면 무조건 가져가게」: 잠긴 로봇이 아직 움직여 정지 확인
+                # (stop_ref) 이 2 초 안에 안 와도 조종권은 사람에게 준다. 잠금은 그대로라 앱 출력은 0 이고, 풀기는 에이전트가
+                # 정지를 확인한 뒤에만 받는다 (그 전 unlock 은 STOP_UNCONFIRMED). 잠기지 않은 넘김 · RUN 은 옛 취소 그대로.
+                tr, r.transfer = r.transfer, None
+                effects += self.grant(robot, tr)
+            elif r.transfer and at >= r.transfer.deadline:
                 tr, r.transfer = r.transfer, None
                 if r.recall and tr.actor == r.recall[0]:
                     r.recall = None
