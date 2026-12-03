@@ -397,7 +397,7 @@ export function Terrain() {
                 if (!admin) throw new Error('저장한 지형만 모의 실행할 수 있습니다. 저장은 총괄 계정만 할 수 있습니다.');
                 await pushServer(now);
               }
-              try { setNotice('모의 실행 로봇을 띄우는 중입니다…'); const r = await api.simTerrain(id, cancel.current?.signal); location.hash = `#/drive/${encodeURIComponent(r.robot_id)}`; }
+              try { setNotice('모의 실행 로봇을 띄우는 중입니다…'); const r = await api.simTerrain(id, cancel.current?.signal); location.hash = `#/fleet/${encodeURIComponent(r.robot_id)}`; }   /* PC 옛 #/drive 는 로봇 탭 첫 로봇으로 가서 새 시뮬 로봇이 안 골라졌다(지도 납품 21) — 그 로봇 화면으로 */
               catch (x) { const c = (x as ApiFail).code; throw new Error(c === 'NOT_FOUND' ? '저장한 지형만 모의 실행할 수 있습니다. 「저장」 을 먼저 누르세요.'
                 : SIM_FULL[c] ? `${SIM_FULL[c]} 지형은 저장돼 있습니다. 로봇 탭에서 쓰지 않는 시뮬 로봇을 정리한 뒤 다시 누르세요.` : `모의 실행을 시작하지 못했습니다. ${(x as Error).message}`); } }); return; }
             if (!save(spec, bases.current[spec.id])) { e.preventDefault(); setFailed(true); return; }   // /sim/ 창은 이 브라우저 임시본을 읽는다

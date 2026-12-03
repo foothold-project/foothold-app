@@ -201,7 +201,7 @@ describe('지형 만들기 화면', () => {
     expect(saveT.mock.calls[0][0].spec.id).toBe(id);
     expect(start).toHaveBeenCalledWith(id, expect.any(AbortSignal));
     expect(order).toEqual(['save', 'sim']);
-    expect(location.hash).toBe('#/drive/r-9');
+    expect(location.hash).toBe('#/fleet/r-9');
     expect(document.querySelector('[data-sim-win]')).toBeNull();
   });
   it('열기 주소·열 때 저장: 약속의 주소, 빈 지형도 누르는 순간 저장돼 시뮬이 읽을 수 있다', () => {
