@@ -3125,7 +3125,7 @@ export interface OrgSettings {
   dup_inspect_min?: number;
   /** 클립을 보이는 날 수 1~365. 저장한 조직만 10 분마다 사건 시각이 이보다 오래된 영상을 기록에서 지운 것으로 표시한다 (사건 기록은 남음). 서버 파일은 지우지 않는다 (clip_retention.DELETE_FILES 꺼 둠, 12/02). 값을 저장하지 않았으면 표시하지 않는다. */
   clip_retention_days?: number;
-  /** 시뮬 기본 보행 정책. 시뮬 로봇에 기본 걷기가 없고 임무가 걷기를 비우면 이 값으로 걷는다. 실기 로봇에는 쓰지 않는다. */
+  /** 시뮬 기본 보행 정책 (기본 start, 팀장 12/02 기본 운행 모드 START). 시뮬 로봇에 기본 걷기가 없고 임무가 걷기를 비우면 이 값으로 걷는다. 실기 로봇에는 쓰지 않고 START 로 걷는다. */
   sim_default_gait?: "classic" | "sport" | "start" | "ame2";
   voice_reply_output?: "body" | "app";
   /** 최고 관절 온도 주의 단계 시작 °C. 주의 < 경고 < 위험. */

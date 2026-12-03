@@ -798,6 +798,20 @@ describe('W125 설정 로봇 · 안전 · 기록과 클립 · 조작', () => {
     }
     expect(en('기본 걷기')).toBe('Default walk');
   });
+  // FIX-LIST 5 · 팀장 12/04 04:23 「로봇 주행의 기본은 START」: 로봇 쪽 「기본값으로 되돌리기」 가 기본 보행 정책을 AME-2 로 바꾸던 것(웹 계약 기본값 ame2)
+  it('로봇 「기본값으로 되돌리기」: 기본 보행 정책 AME-2 → START (화면 이름으로) · 보내는 값 start', async () => {
+    serve({ 'GET /org/settings': { status: 200, body: { sim_default_gait: 'ame2' } }, 'GET /robots': list([]), 'GET /events': list([]),
+      'PATCH /org/settings': (_u: URL, init?: RequestInit) => ({ status: 200, body: { ...JSON.parse(String(init!.body)) } }) } as typeof routes);
+    await open(ADMIN, 'robot');
+    await click($('[data-u9-reset]'));
+    const listed = document.querySelector('[data-u9-reset-list]')!.textContent!;
+    expect(listed).toContain('기본 보행 정책 AME-2 → START');
+    expect(listed).not.toMatch(/start|ame2/);
+    await click(document.querySelector('[data-u9-reset-go]')!);
+    const sent = calls.filter((c) => c.method === 'PATCH').map((c) => (c.body as Record<string, unknown>).sim_default_gait);
+    expect(sent).toEqual(['start']);
+    expect([...box.querySelectorAll('[data-gait][aria-checked="true"]')].map((b) => b.getAttribute('data-gait'))).toEqual(['start']);
+  });
 });
 
 // 조정 12/02 17:55: 운영 8830(3e21ea2f)에는 B5 서버 몫(8112fb65: /system/info · /org/clip-storage · /system/apps/*)이 없다.
