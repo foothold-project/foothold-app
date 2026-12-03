@@ -278,3 +278,11 @@ def test_robot_side_gait_change_is_recorded_once_and_user_change_is_not():
     peer.pending_gait_records = {'q': {'target': 'sport'}}
     Realtime.record_robot_gait(host, 'r', peer, msg('sport'))
     assert len(sent) == 1
+
+
+def test_sim_world_id_with_underscore_maps_to_its_world_folder():
+    from apps.server.fh_server import incident_capture as I
+    robot = lambda w, sim=True: SimpleNamespace(sim_world_id=w, simulation=sim)
+    assert I.world_of(robot('factory_site')) == 'factory-site'
+    assert I.world_of(robot('terrain_course/f1')) == 'terrain-course'
+    assert I.world_of(robot('factory_site', sim=False)) is None and I.world_of(robot('../x')) is None

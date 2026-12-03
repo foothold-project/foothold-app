@@ -3,7 +3,8 @@
 입력 = 묶음 폴더 (Jetson 기록에서 만든 out/<key>/bundle.json · clip.mp4 · poster.jpg) 와 현장 배정 표 (assign.json).
 - 관절 · 몸 자세 · 시각은 Jetson 기록 그대로 (bundle 의 frames · at). 사건 시각 = 실기 기록의 사건 시각.
 - 현장 (지도 층 · 시나리오 · 지점) 만 배정한 것. data.real_trace.site_assigned 와 data.scene.assigned 에 그렇게 적는다.
-- 사건 행: ROBOT_FALL_OBSERVED (ERROR, 실시간 넘어짐과 같은 코드). 알림은 보내지 않는다 (지난 일).
+- 사건 행: 넘어짐 = ROBOT_FALL_OBSERVED (ERROR, 실시간 넘어짐과 같은 코드) · 걷기 모드 전환 = MODE_CHANGED
+  (INFO · 클립 없음 · 그때 값과 장면 그림 한 장, 실시간 로봇 쪽 전환과 같은 모양). 알림은 보내지 않는다 (지난 일).
 - 매체: incident-records/<org>/<robot>/<event>/ 에 clip.mp4 (joint_replay) · joints.json · poster.jpg · scene.json
   (실시간 사건 클립과 같은 자리 · 같은 읽기 길 · 보관 30 일 규칙 같음).
 - 같은 묶음을 두 번 넣지 않는다: data.real_trace.key 가 같은 사건이 있으면 건너뜀.
@@ -67,8 +68,43 @@ def joint_log(bundle, event, start, site):
                             rate_hz=round(1 / (bundle['frames'][1]['t'] - bundle['frames'][0]['t'])), frames=frames)
 
 
+def plan_mode(bundle, site):
+    at = at_of(bundle['at'])
+    _, _, data, scene = plan({**bundle, 'peak_tilt_deg': None}, site)
+    data = dict(action=bundle['to'], **{'from': bundle['from'], 'to': bundle['to']}, source='robot', clip=False,
+                real_trace=data['real_trace'], mission_name=site['mission_name'], scenario_name=site['scenario_name'])
+    return at, data, scene
+
+
+def apply_mode(factory, root, robot, folder, bundle, site, write, db):
+    at, data, scene = plan_mode(bundle, site)
+    if not write:
+        return dict(key=bundle['key'], status='DRY', at=at.isoformat(), floor=site['floor_name'],
+                    change=f"{bundle['from']} -> {bundle['to']}")
+    ev = Event(org_id=robot.org_id, robot_id=robot.id, at=at, category='RUN', code='MODE_CHANGED', severity='INFO', data=data)
+    render(db, ev)
+    db.add(ev)
+    db.commit()
+    directory = retained_dir(root, ev)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / 'scene.json').write_text(json.dumps(scene, ensure_ascii=False))
+    if (folder / 'poster.jpg').is_file():
+        copyfile(folder / 'poster.jpg', directory / 'poster.jpg')
+    return dict(key=bundle['key'], status='WRITTEN', event_id=ev.id, at=at.isoformat())
+
+
 def apply_one(factory, root, robot_id, folder, site, write):
     bundle = json.loads((folder / 'bundle.json').read_text())
+    if bundle.get('kind') == 'mode':
+        with factory() as db:
+            robot = db.get(Robot, robot_id)
+            if robot is None or robot.simulation:
+                raise SystemExit('Go2 X 실기 로봇이 아님')
+            done = db.scalar(select(Event.id).where(Event.robot_id == robot.id, Event.code == 'MODE_CHANGED',
+                                                    Event.data['real_trace']['key'].as_string() == bundle['key']))
+            if done is not None:
+                return dict(key=bundle['key'], status='EXISTS', event_id=done)
+            return apply_mode(factory, root, robot, folder, bundle, site, write, db)
     at, start, data, scene = plan(bundle, site)
     with factory() as db:
         robot = db.get(Robot, robot_id)

@@ -156,6 +156,7 @@ def render_joints(render, ffmpeg, world, frames, directory):
 def world_of(robot):
     """The robot's sim world folder name when it is a plain catalogue name (renderer checks its assets)."""
     name = (robot.sim_world_id or '').split('/')[0] if robot.simulation else ''
+    name = name.replace('_', '-')   # DB 의 factory_site = 세계 폴더 factory-site (밑줄이면 체크 바닥으로 빠졌음 · 12/03 16:20)
     return name if re.fullmatch(r'[a-z0-9-]+', name) else None
 
 
