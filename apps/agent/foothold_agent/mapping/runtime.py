@@ -323,9 +323,9 @@ class MappingRouter:
             enabled=enabled or (lambda: False), local_enabled=local_enabled, command_allowed=command_allowed)
         self.legacy_task = None
 
-    def command(self, frame):
+    def command(self, frame, refuse=None):
         if frame.get('source') in SOURCES:
-            self.onboard.command(frame)
+            self.onboard.command(frame, refuse=refuse)
         elif frame.get('source') in (None, 'legacy'):
             if self.legacy_task is None:
                 self.legacy_task = asyncio.create_task(self.legacy.run())
