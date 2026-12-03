@@ -318,11 +318,16 @@ function GetMap({ got, cancel }: { got?: { where: string; v: MapVersion }; cance
 function TrashPane({ t, cancel, onRestore }: { t: ReturnType<typeof useTree>; cancel?: AbortSignal; onRestore: () => void }) {
   const lang = useLang();
   const [l, setL] = useState<TrashItem[] | null>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(''), [n, setN] = useState(0);
+  /** 시험 지형 짝 층(floor id → 지형 이름): 휴지통 줄에 「합성 지형 · 1층」 대신 「시험 지형 · 이름」(팀장 12/03 22:30 그림 250 · 무엇을 지웠는지 보이게). 못 받으면 층 이름 그대로 */
+  const [terr, setTerr] = useState<Record<string, string>>({});
   useEffect(() => {
     const s = new AbortController();
     api.trash(s.signal).then((x) => {
       if (!s.signal.aborted) { setL(x.items.filter((i) => i.kind !== 'scenario')); setErr(''); }
     }, (e: ApiFail) => { if (!s.signal.aborted && e.code !== 'CANCELED') setErr(e.message); });
+    api.terrains(s.signal).then((rows) => {
+      if (!s.signal.aborted) setTerr(Object.fromEntries(rows.filter((r) => r.floor_id).map((r) => [r.floor_id as string, r.spec.name])));
+    }, () => {});
     return () => s.abort();
   }, [n, t.tree]);
   const back = (i: TrashItem) => {
@@ -341,11 +346,11 @@ function TrashPane({ t, cancel, onRestore }: { t: ReturnType<typeof useTree>; ca
     {/* 빈 휴지통 = 「없음」 글 대신 개수(머리 「0 개」) · 지운 것이 어디로 오는지 한 줄(R39 · 팀장 빈 칸 규칙) */}
     {l?.length === 0 && <p className="mu2" style={{ fontSize: '13px', marginTop: '12px' }} data-trash-empty>지운 현장 · 층은 여기서 복원합니다.</p>}
     {l?.map((i) => {
-      const parent = i.parent_name;
+      const parent = i.parent_name, tn = i.kind === 'floor' ? terr[i.id] : undefined;
       const showParent = parent && i.name !== parent && !i.name.startsWith(`${parent} · `);
       const name = mapName(i.name, lang);
       return <div key={`${i.kind}-${i.id}`} className="row" style={{ height: '44px', gap: '10px', borderBottom: '1px solid var(--line)', fontSize: '13.5px', fontWeight: 600 }} data-trash-row={i.id}>
-        {showParent ? `${mapName(parent, lang)} · ${name}` : name}<span className="mu2" style={{ fontSize: '12px' }}>{md(i.archived_at)} {i.deleted_by ? `${i.deleted_by.display_name} 지움` : '지움'}</span>
+        {tn ? <>{tn}<span className="tag" data-trash-terrain>시험 지형</span></> : showParent ? `${mapName(parent, lang)} · ${name}` : name}<span className="mu2" style={{ fontSize: '12px' }}>{md(i.archived_at)} {i.deleted_by ? `${i.deleted_by.display_name} 지움` : '지움'}</span>
         <button type="button" disabled={!!busy} style={{ marginLeft: 'auto', color: 'var(--pr3)', fontWeight: 700, fontSize: '13px' }} data-trash-restore
           onClick={() => back(i)}>{busy === i.id ? '복원 중' : '복원'}</button></div>;
     })}
@@ -535,7 +540,8 @@ function Manage({ t, lang, vers, ed, cancel, onRestore, sel, pick }: { t: Return
   const inline = (k: PK) => edit && <form className="row u7-inline" onSubmit={save} noValidate aria-label="이름 바꾸기" data-inline-edit={edit.id}
     onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setEdit(null); setWhy(null); } }}>
     <input className="inp" aria-label="이름" maxLength={128} value={edit.name} autoFocus disabled={busy} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
-    {k === 'floors' && <input className="inp u7-inline-level" aria-label="층 번호" inputMode="numeric" maxLength={6} value={edit.level} disabled={busy} onChange={(e) => setEdit({ ...edit, level: e.target.value })} />}
+    {/* 숫자만 두지 않고 단위(팀장 12/03 22:30 그림 250 「1 → 1 층」) */}
+    {k === 'floors' && <label className="u7-inline-level" data-inline-level><input className="inp" aria-label="층 번호" inputMode="numeric" maxLength={6} value={edit.level} disabled={busy} onChange={(e) => setEdit({ ...edit, level: e.target.value })} /><span>{lang === 'en' ? 'F' : '층'}</span></label>}
     <button type="submit" className="btnp" disabled={busy} data-inline-save>{busy ? '저장 중' : '저장'}</button>
     <button type="button" className="btns" disabled={busy} onClick={() => { setEdit(null); setWhy(null); }}>취소</button></form>;
   /** 그 줄의 휴지통 확인 · 안쪽까지 함께 지움을 알림 */
