@@ -60,6 +60,7 @@ class Feedback:
         self._low = self._sport = None
         self._sequence = 0
         self._consumed = -1
+        self.stop_confirm = None   # 마지막 정지 확인 계산 (DriveSession 이 stop_ref 와 함께 기록 · 보고)
         self._consumed_low = None
         self._last_ready = False
         self._drops = Counter()
@@ -384,8 +385,12 @@ class Feedback:
         with self._lock:
             self._sequence += 1
             sequence = self._sequence
-        confirmed = (ready and still and low['generation'] == generation and self.sink.confirm_stopped(
+        block = self._stop_block()
+        same = low['generation'] == generation
+        confirmed = (block is None and still and same and self.sink.confirm_stopped(
             generation=generation, sequence=sequence, received_at=low['received'], stationary=True))
+        self._note_stop_confirm(latched, confirmed, block, still, same, posture['state'],
+                                'start_' + str(status['phase']), None, None, None)
         self._last_ready = ready
         angles = low['attitude']
         tilt = None if any(x is None for x in angles.values()) else max(abs(x) for x in angles.values())
@@ -399,6 +404,17 @@ class Feedback:
             body_still=still, fallen=None if tilt is None else tilt >= math.pi/3,
             tilt_deg=None if tilt is None else math.degrees(tilt), z=None, vx=None, vy=None, wz=None))
         return ready
+
+    def _stop_block(self):
+        check = getattr(self.sink, 'stop_confirm_block', None)
+        return check() if check is not None else None
+
+    def _note_stop_confirm(self, latched, confirmed, block, still, same, posture, motion_state, vx, vy, wz):
+        reason = ('none' if confirmed else block or ('body_moving' if not still else
+                  'generation' if not same else 'sample_old'))
+        self.stop_confirm = dict(confirmed=bool(confirmed), reason=reason, posture=posture,
+                                 motion_state=motion_state, still=bool(still), remote=block == 'remote_active',
+                                 vx=vx, vy=vy, wz=wz)
 
     def posture_snapshot(self):
         """Fresh identity-bound posture, never inferred from an RPC return code.
@@ -478,11 +494,15 @@ class Feedback:
                  and abs(sport['velocity'][2]) <= STILL_VZ_MAX_M_S and abs(sport['yaw']) <= .03)
         generation, latched = self.sink.feedback_context()
         posture = self._posture(sample)
-        posture_stopped = (posture['state'] == 'LYING' or posture['standing_locked']
-                           or posture['sitting_settled'])
-        confirmed = ((ready or posture_stopped) and still and low['generation'] == sport['generation'] and self.sink.confirm_stopped(
+        # 정지 확인은 자세 · 상태값을 보지 않는다 (12/03 20:36 Go2 X 리모컨으로 세운 1002 · 2006 에서 「조종 시작」
+        # STOP_CONFIRM_FAILED). 앱 움직임 0 · 몸 정지 · 리모컨 손 안 씀이면 서 있든 엎드려 있든 확인이다.
+        block = self._stop_block()
+        same = low['generation'] == sport['generation']
+        confirmed = (block is None and still and same and self.sink.confirm_stopped(
             generation=sport['generation'], sequence=sport['sequence'],
             received_at=sport['received'], stationary=True))
+        self._note_stop_confirm(latched, confirmed, block, still, same, posture['state'], sport['error'],
+                                sport['velocity'][0], sport['velocity'][1], sport['yaw'])
         self._last_ready = ready
         checks = [(axis, value, limit, 'm/s') for axis, value, limit in
                   zip(('vx', 'vy', 'vz'), sport['velocity'], (.02, .02, STILL_VZ_MAX_M_S))]

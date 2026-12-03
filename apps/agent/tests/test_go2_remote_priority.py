@@ -350,19 +350,22 @@ def test_direct_phone_and_cloud_stop_keep_the_same_operator_and_observations(phy
     assert '리모컨 조종 중' in h.cmd(peer)['reason']
     assert hub.owner is peer and hub.session.lease_id == lease and hub.session.connected
     assert hub.state(peer)['battery']['soc'] == 75
-    # Unlock during handset activity still yields to the handset. The later
-    # neutral must be received from this phone after the activity tail.
+    # 12/03 20:45: 리모컨 막대 · 키가 쓰이는 중에는 정지 확인을 미루고 까닭을 돌려준다 (풀기 거절).
     sample(feedback, 2, packet(keys=1))
     feedback.consume(hub)
-    assert h.send(peer, 'unlock', lease_id=lease, stop_gen=hub.session.core.stop_gen)['ok']
-    sample(feedback, 3, packet(keys=1))
-    feedback.consume(hub)
-    assert h.cmd(peer, 0)['applied'] == list(ZERO)
-    for seq in range(4, 16):
+    assert hub.session.core.st['stop_requested'] is False
+    assert feedback.stop_confirm['reason'] == 'remote_active' and feedback.stop_confirm['remote']
+    assert not h.send(peer, 'unlock', lease_id=lease, stop_gen=hub.session.core.stop_gen)['ok']
+    # 손을 뗀 뒤 (hold 0.5 s) 같은 「조종 시작」 이 풀린다. 그 뒤 손 뗌 0 을 이 폰에서 받아야 움직인다.
+    for seq in range(3, 16):
         h.clock.t += .05
         sample(feedback, seq, packet())
         feedback.consume(hub)
-        assert h.cmd(peer)['applied'] == list(ZERO)
         sink.drain()
+    assert hub.session.core.st['stop_requested'] is True
+    assert h.send(peer, 'unlock', lease_id=lease, stop_gen=hub.session.core.stop_gen)['ok']
+    sample(feedback, 16, packet())
+    feedback.consume(hub)
+    sink.drain()
     assert not sink.latched and h.cmd(peer, 0)['applied'] == list(ZERO)
     assert h.cmd(peer)['applied'] == [1.5, 0., 0.]
