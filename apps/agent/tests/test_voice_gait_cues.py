@@ -143,7 +143,7 @@ def test_old_result_at_startup_is_not_spoken(tmp_path):
 def test_sim_and_demo_sessions_have_no_gait_cue():
     # 시뮬 · 데모 Session 은 posture_sink (go2_direct 실기 출력) 가 없다: 칸이 비어 말 없음 (소리는 실기 스피커만)
     from types import SimpleNamespace as NS
-    empty = {'gait': None, 'gait_result': None, 'action_result': None, 'posture_result': None, 'stand': None}
+    empty = {'gait': None, 'gait_result': None, 'action_result': None, 'posture_result': None, 'stand': None, 'lowlevel': None}
     assert gait_cues(NS()) == empty and gait_cues(NS(posture_sink=None)) == empty
 
 
@@ -473,3 +473,24 @@ def test_lowlevel_remote_l2a_recorded_sequence(tmp_path, monkeypatch):
     assert stands(r) == 0
     _drive(r, session, box, ['acquiring', 'standing_up', 'policy'], 'phase', seconds=1)
     assert stands(r) == 1
+
+
+def test_policy_cue_only_when_our_lowlevel_policy_starts(tmp_path):
+    # 조정 12/03 18:28: 순정 1002 → 2010 · 100 도 policy_running (walkable) 을 켠다. 그때는 걸음 말 하나만, 「정책을 실행하겠습니다」 없음
+    r, played, run = rig(tmp_path)
+    act = r.actor
+
+    def step(seconds, **kw):
+        for _ in range(round(seconds / 0.1)):
+            r.now.t = round(r.now.t + 0.1, 6)
+            act.now_frame = frame(**kw)
+            r.feed(quiet(0.1))
+    step(7, gait=None, policy=False, lowlevel=False)
+    step(3, gait='classic', policy=True, lowlevel=False)
+    assert said(played) == ['gait-classic'] and 'policy' not in r.cue_log
+    step(3, gait=None, policy=False, lowlevel=True)               # START 서는 중
+    step(3, gait='start', policy=True, lowlevel=True)             # 실행기 정책 시작
+    assert r.cue_log.count('policy') == 1
+    step(12, gait=None, policy=False, lowlevel=None)              # 시뮬 · 데모 (칸 없음) 는 옛대로
+    step(3, gait=None, policy=True, lowlevel=None)
+    assert r.cue_log.count('policy') == 2

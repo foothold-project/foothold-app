@@ -60,7 +60,8 @@ def gait_cues(session):
     sink = getattr(session, 'posture_sink', None)
     gait = getattr(sink, 'gait', None)
     if gait is None:
-        return {'gait': None, 'gait_result': None, 'action_result': None, 'posture_result': None, 'stand': None}
+        return {'gait': None, 'gait_result': None, 'action_result': None, 'posture_result': None, 'stand': None,
+                'lowlevel': None}
     try:
         mode = gait.mode()
     except Exception:  # 읽기 실패는 「모름」 (알림 말은 짐작하지 않는다)
@@ -69,8 +70,13 @@ def gait_cues(session):
         stand = gait.stand_side()
     except Exception:
         stand = None
+    try:
+        from foothold_agent.go2_direct.sink import start_active
+        lowlevel = bool(start_active())  # 우리 저수준 실행기 (START · AME2) 가 쥠. 순정이면 False
+    except Exception:
+        lowlevel = None
     r = gait.result
-    return {'gait': mode, 'stand': stand, 'gait_result': (r['request_id'], r['status'], r['code']) if r else None,
+    return {'gait': mode, 'stand': stand, 'lowlevel': lowlevel, 'gait_result': (r['request_id'], r['status'], r['code']) if r else None,
             'action_result': _result(getattr(getattr(sink, 'actions', None), 'result', None)),
             'posture_result': _result(getattr(sink, 'posture_result', None))}
 

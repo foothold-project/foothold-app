@@ -53,10 +53,44 @@ def test_hub_default_waits_past_measured_playback_delay():
 
 
 def test_hub_upload_failure_still_exits_megaphone():
-    client = FakeClient({4003: 3104})
+    # 3104 (RPC 시간 초과) 는 세 번까지 다시 (조정 12/03 18:28). 시도마다 EXIT
+    client, slept = FakeClient({4003: 3104}), []
     with pytest.raises(ConnectionError):
+        Hub(client, sleep=slept.append).play(pcm_of(0.5))
+    assert [a for a, _ in client.sent] == [4001, 4003, 4002] * 3
+    assert slept == [0.5, 1.0]
+
+
+class FlakyClient(FakeClient):
+    """처음 n 번의 ENTER 를 3104 로 거절."""
+    def __init__(self, n):
+        super().__init__()
+        self.left = n
+
+    def _Call(self, api, parameter):
+        self.sent.append((api, json.loads(parameter)))
+        if api == 4001 and self.left:
+            self.left -= 1
+            return 3104, ''
+        return 0, ''
+
+
+def test_hub_3104_then_ok_plays_once(caplog):
+    client = FlakyClient(1)
+    with caplog.at_level('WARNING', logger='foothold.voice'):
         Hub(client, sleep=lambda s: None).play(pcm_of(0.5))
-    assert [a for a, _ in client.sent] == [4001, 4003, 4002]
+    assert [a for a, _ in client.sent] == [4001, 4001, 4003, 4003, 4002]   # 거절된 ENTER 뒤에는 EXIT 없음 (옛 규칙) · 0.5 s 는 조각 둘
+    assert 'voice play busy code=3104 tries=1' in caplog.text and 'voice play ok tries=2' in caplog.text
+
+
+def test_hub_3104_retry_stops_on_interrupt():
+    # urgent 말 · 앱 STOP (interrupt) 이 오면 다시 하지 않고 곧 실패: 다음 소리 차례를 깨지 않는다
+    client = FlakyClient(5)
+    hub = Hub(client)
+    hub.cut.wait = lambda timeout=None: True   # 쉬는 동안 interrupt 가 옴
+    with pytest.raises(ConnectionError):
+        hub.play(pcm_of(0.5))
+    assert [a for a, _ in client.sent] == [4001]
 
 
 def test_hub_enter_refused_sends_nothing_more():

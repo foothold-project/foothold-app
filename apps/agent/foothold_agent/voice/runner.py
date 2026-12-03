@@ -365,6 +365,7 @@ class Runner:
             pcm = b''.join(p for p in (self.replies.pcm(f, chime=False) for f in parts) if p is not None) or None
         self.cue_at[name] = self.now()
         self.cue_log.append(name)
+        log.warning('voice cue %s queued', name)  # 낸 말도 한 줄 (결과는 go2_dds 「voice play ok · failed · busy」 줄, 조정 12/03 18:28)
         if not self._play(pcm, done=done, urgent=urgent):
             if name not in self.missing:  # 주기 알림이 같은 줄을 되풀이하지 않게 이름마다 한 번
                 self.missing.add(name)
@@ -434,7 +435,9 @@ class Runner:
                               ('control-start', now.get('lease') is True and prev.get('lease') is False),
                               ('control-end', now.get('lease') is False and prev.get('lease') is True),
                               # 정책: 상태가 신선한 채로 꺼짐 → 켜짐만 (상태가 끊겼다 이어진 것은 켬이 아님)
-                              ('policy', now['policy'] and not prev['policy'] and prev['ready']),
+                              # 순정 걸음 바뀜 (1002 → 2010 · 100) 도 policy_running (walkable) 을 켠다: 그때는 걸음 말 하나만.
+                              # 실기 Go2 는 우리 저수준 실행기가 쥘 때만 (lowlevel False = 순정). 시뮬 · 데모는 칸이 없어 (None) 옛대로
+                              ('policy', now['policy'] and not prev['policy'] and prev['ready'] and now.get('lowlevel') is not False),
                               *self._link_battery(now, prev)):
             # 같은 조각에 바뀐 것은 모두 차례대로 (다음 조각에서는 바뀜이 안 보여 놓친다)
             if changed and self.now() - self.cue_at.get(name, float('-inf')) >= CUE_GAP_S:
