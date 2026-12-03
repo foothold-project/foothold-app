@@ -4,8 +4,10 @@
 events and media like before, but the .mp4 stays on disk while DELETE_FILES is False. The delete path
 (remove) is kept and tested so it can be switched back on for a demo by setting DELETE_FILES = True.
 
-- A clip is a sim history event video (Event.data.joint_log.video, file <files_root>/sim-history/<robot>/*.mp4).
-  It is expired once its event time (Event.at) is older than clip_retention_days at sweep time.
+- A clip is a sim history event video (Event.data.joint_log.video, file <files_root>/sim-history/<robot>/*.mp4)
+  or a kept live incident clip (incident_capture, <files_root>/incident-records/<org>/<robot>/<event>/clip.mp4,
+  clip id UUID(int=event id)). It is expired once its event time (Event.at) is older than clip_retention_days
+  at sweep time.
 - Only the .mp4 is removed. The event row, its joint log replay (.json) and the run stay: events are
   append-only, so the expiry is one appended CLIP_EXPIRED event per robot and sweep (data.clip_ids),
   written by the server (user_id NULL, message_code CLIP_EXPIRED; an agent event never carries that code).
@@ -21,6 +23,7 @@ events and media like before, but the .mp4 stays on disk while DELETE_FILES is F
 import logging
 from datetime import timedelta
 from pathlib import Path
+from uuid import UUID
 
 from sqlalchemy import Text, select
 from sqlalchemy.dialects.postgresql import array
@@ -43,7 +46,8 @@ last_sweep_at = None  # set by every sweep call; GET /org/clip-storage derives t
 
 
 def clip_id(event):
-    return event.data['joint_log']['video']['id']
+    video = (event.data.get('joint_log') or {}).get('video') if isinstance(event.data, dict) else None
+    return video['id'] if isinstance(video, dict) and 'id' in video else str(UUID(int=int(event.id)))
 
 
 def scene_mark():
@@ -66,11 +70,11 @@ def marked(org_id, code=CODE):
         Event.data['joint_log']['video']['id'])).exists()
 
 
-def expired_ids(db, org_id, robot_id, ids):
+def expired_ids(db, org_id, robot_id, ids, code=CODE):
     ids = [str(i) for i in ids]
     if not ids:
         return set()
-    mark, query = markers(org_id)
+    mark, query = markers(org_id, code)
     rows = db.scalars(query.where(mark.robot_id == robot_id, mark.data['clip_ids'].has_any(array(ids, type_=Text))))
     return {i for row in rows for i in row.data.get('clip_ids', []) if i in ids}
 
@@ -83,6 +87,45 @@ def due(db, org_id, cutoff, limit):
         .where(Event.org_id == org_id, Event.run_id.in_(runs) | scene_mark(), video.is_not(None),
                Event.at < cutoff, ~marked(org_id), ~marked(org_id, REFUSED))
         .order_by(Event.at, Event.id).limit(limit)).all()
+
+
+def due_kept(db, root, org_id, cutoff, limit):
+    """Kept live incident clips older than cutoff that no marker lists yet (files are the index)."""
+    from .record_files import retained_ids
+    parent = root / 'incident-records' / str(org_id)
+    if parent.is_symlink() or not parent.is_dir():
+        return []
+    found = []
+    for folder in parent.iterdir():
+        try:
+            robot_id = UUID(folder.name)
+        except ValueError:
+            continue
+        ids = retained_ids(root, org_id, robot_id)
+        if not ids:
+            continue
+        rows = db.scalars(select(Event).where(Event.org_id == org_id, Event.robot_id == robot_id,
+                                              Event.id.in_(ids), Event.at < cutoff)).all()
+        listed = [clip_id(r) for r in rows]
+        skip = expired_ids(db, org_id, robot_id, listed) | expired_ids(db, org_id, robot_id, listed, REFUSED)
+        found += [r for r in rows if clip_id(r) not in skip]
+    return sorted(found, key=lambda r: (r.at, r.id))[:limit]
+
+
+def remove_kept(root, event):
+    """Delete a kept live clip's video and list picture; the event, its manifest and joints stay."""
+    from .record_files import retained_dir
+    try:
+        directory = retained_dir(root, event)
+        for name in ('clip.mp4', 'poster.jpg'):
+            path = directory / name
+            if path.is_symlink():
+                return 'OUTSIDE'
+            path.unlink(missing_ok=True)
+        return CODE
+    except (OSError, ValueError):
+        log.warning('Clip expiry failed, kept and not retried: event=%s', event.id)
+        return 'ERROR'
 
 
 def remove(root, event):
@@ -116,11 +159,13 @@ def sweep(factory, root, org_id, *, at=None, limit=BATCH):
     last_sweep_at = at or now()
     with factory() as db:
         days = retention_days(db, org_id)
-        rows = due(db, org_id, (at or now()) - timedelta(days=days), limit)
+        cutoff = (at or now()) - timedelta(days=days)
+        rows = due(db, org_id, cutoff, limit)
+        kept = due_kept(db, root, org_id, cutoff, limit - len(rows)) if len(rows) < limit else []
         done = {}
-        for row in rows:
+        for row in [*rows, *kept]:
             # file first: a lost marker is retried, the file is already missing then
-            outcome = remove(root, row) if DELETE_FILES else CODE
+            outcome = (remove_kept(root, row) if row in kept else remove(root, row)) if DELETE_FILES else CODE
             done.setdefault((outcome, row.robot_id), []).append(row)
         for (outcome, robot_id), items in done.items():
             code = CODE if outcome == CODE else REFUSED

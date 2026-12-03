@@ -69,7 +69,8 @@
         {
           "enum": [
             "go2_front",
-            "simulation_camera"
+            "simulation_camera",
+            "joint_replay"
           ],
           "type": "string"
         },

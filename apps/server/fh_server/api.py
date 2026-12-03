@@ -133,6 +133,20 @@ class DatabaseLifetimeRoute(APIRoute):
             raise
 
 
+def incident_ffmpeg(env):
+    """Live incident clips are on when an encoder is found (FH_INCIDENT_FFMPEG, FH_FFMPEG or ffmpeg on PATH)."""
+    import shutil
+    if env.get('FH_INCIDENT_CLIPS', '1') == '0':
+        return None
+    return shutil.which(env.get('FH_INCIDENT_FFMPEG') or env.get('FH_FFMPEG') or 'ffmpeg')
+
+
+def incident_render(env):
+    """(python with mujoco, Go2 asset folder) for joint rendered clips, or None (camera clips only)."""
+    python, sim_src = env.get('FH_INCIDENT_RENDER_PYTHON') or env.get('FH_VIDEO_PYTHON'), env.get('FH_SIM_SRC')
+    return (python, sim_src) if python and sim_src else None
+
+
 def parse_origins(value):
     """'a, b' · ['a'] · None → ('a', 'b') · ('a',) · (). A string is never matched as a substring."""
     items = value.split(',') if isinstance(value, str) else (value or ())
@@ -160,7 +174,10 @@ class Settings:
     robot_installer_enabled: bool = True
     schedule_runner_enabled: bool = False  # 일정 칸 예약 실행 (from_env 기본 켬, 시험은 직접 tick)
     sim_low_battery_pairs: tuple[tuple[UUID, UUID], ...] = ()
+    # 단위 5 (12/03): 실시간 사건 클립 (incident_capture). ffmpeg 가 있으면 켠다 (FH_INCIDENT_CLIPS=0 으로 끔).
+    # incident_render = (MuJoCo 가 깔린 python, Go2 자산 FH_SIM_SRC): 카메라 없는 사건을 관절로 그린다. 없으면 카메라 클립만.
     incident_ffmpeg: str | None = None
+    incident_render: tuple[str, str] | None = None
     schedule_real_robots: bool = False  # 실기 예약 실행 (①) 을 여는 한 곳. 실기 STOP 확인 뒤에만 켠다 (11/28 10:58)
     push_vapid_key_file: str | None = None
     push_vapid_subject: str | None = None
@@ -196,7 +213,8 @@ class Settings:
                    depth_v2_ckpt=os.environ.get('FH_DEPTH_V2_CKPT'),
                    robot_installer_enabled=os.environ.get('FH_ROBOT_INSTALLER_ENABLED', '1') == '1',
                    schedule_runner_enabled=os.environ.get('FH_SCHEDULE_RUNNER', '1') == '1',
-                   incident_ffmpeg=os.environ.get('FH_INCIDENT_FFMPEG'),
+                   incident_ffmpeg=incident_ffmpeg(os.environ),
+                   incident_render=incident_render(os.environ),
                    schedule_real_robots=os.environ.get('FH_SCHEDULE_REAL_ROBOTS', '0') == '1',
                    sim_low_battery_pairs=parse_pairs(os.environ.get('FH_SIM_LOW_BATTERY_PAIRS', '')),
                    simmgr_url=os.environ.get('FH_SIM_MANAGER_URL'), simmgr_auth_file=os.environ.get('FH_SIM_AUTH_FILE'),
