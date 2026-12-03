@@ -847,9 +847,11 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
 /** 실기 17: 끊긴 로봇 띠. PC = 로봇마다 한 줄. 폰 = 고른 로봇 긴 글 하나 + 나머지는 「K-08 외 N 대 연결 끊김」 한 줄 */
 export function lostLines(phone: boolean, problems: Robot[], picked?: string) {
   const one = (r: Robot) => <span key={r.id} data-tone="warn" data-persist data-lost={r.id}>▲ {lostText(r)} 현장에서 로봇 전원과 통신을 확인하세요.</span>;
-  if (!phone || problems.length < 2) return problems.map(one);
+  if (!phone || !problems.length) return problems.map(one);
+  // 폰 = 조종 중(고른) 로봇만 긴 줄, 다른 끊긴 로봇은 한 대여도 한 줄(통합 1204b: fix/sec-map-1204 0fc89c512 의 뜻을 이 함수로 합침)
   const cur = problems.find((r) => r.id === picked), rest = problems.filter((r) => r !== cur);
-  const many = rest.length === 1 ? one(rest[0]) : <span key="lost-many" data-tone="warn" data-persist data-lost-many={rest.length}>▲ <span translate="no">{rest[0].name}</span> {LOST_MANY(rest.length - 1)}</span>;
-  return cur ? [one(cur), many] : [many];
+  const many = rest.length ? <span key="lost-many" data-tone="warn" data-persist data-lost-many={rest.length}>▲ <span translate="no">{rest[0].name}</span> {rest.length === 1 ? LOST_ONE : LOST_MANY(rest.length - 1)}</span> : null;
+  return [cur && one(cur), many].filter(Boolean);
 }
+export const LOST_ONE = '연결 끊김 · 현장에서 전원과 통신을 확인하세요.';
 export const LOST_MANY = (n: number) => `외 ${n} 대 연결 끊김 · 현장에서 전원과 통신을 확인하세요.`;

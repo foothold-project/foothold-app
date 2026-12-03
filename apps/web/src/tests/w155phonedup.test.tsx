@@ -51,12 +51,12 @@ const click = async (el: Element | null) => { act(() => { (el as HTMLElement).cl
 const push = (r: string, p: Partial<ScreenState> = {}) => act(() => { st[r] = { ...(st[r] ?? state(r)), ...p }; w.recv(st[r]); });
 
 /** 폰 가로 · 박OO(r7 담당) 조종 화면 */
-async function phone(hash = '#/drive/r7') {
+async function phone(hash = '#/drive/r7', who = 'u-park') {
   vi.spyOn(api, 'sites').mockResolvedValue(TREE as never);
   window.matchMedia = ((q: string) => ({ matches: true, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
   location.hash = hash;
   box = document.createElement('div'); document.body.append(box);
-  act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-park')!} robots={ROBOTS_SD} />); });
+  act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === who)!} robots={ROBOTS_SD} />); });
   w = FakeWS.last; st = {};
   w.auto = (m) => {
     w.recv({ t: 'reply', id: m.id, ok: true });
@@ -251,5 +251,19 @@ describe('W155 (6) 조종 화면 확인 창(걷기 모드 · 다시 시작) = g 
     expect(prop(dsec, 'color')).toBe('#fff');
     expect(prop(rule(u1AppCss, '.proto.u1d:not(.light) .dlg.dk .s'), 'color')).toBe('rgba(255,255,255,.6)');
     expect(u1AppCss).not.toMatch(/\.proto\.light\.u1d \.dlg\.dk/);
+  });
+});
+
+describe('실기 17 (P3 · P64) 폰 조종 화면 = 다른 로봇 끊김은 한 줄로 묶음', () => {
+  it('총괄 폰 · r7 조종 중: 끊긴 다른 로봇(r1 · r3)은 로봇마다 긴 줄 대신 「로봇 2대 연결 끊김 · 이름」 한 줄', async () => {
+    vi.spyOn(api, 'slam').mockResolvedValue(null as never);
+    await phone('#/drive/r7', 'u-kim');
+    push('r3', { connection: 'OFFLINE' } as Partial<ScreenState>); await flush();
+    // 통합 1204b: 같은 고침이 fix/sec-settings-mobile-1204 (App.tsx lostLines · data-lost / data-lost-many) 로 먼저 들어와 그 표지로 본다
+    expect(box.querySelectorAll('[data-lost]')).toHaveLength(0);   // 조종 중 r7 은 끊기지 않음 · 끊긴 둘 이상은 낱 긴 줄 없음
+    const rest = $('[data-lost-many]');
+    expect(rest?.textContent).toMatch(/Go2-3 연결 끊김/);
+    expect(box.textContent).not.toMatch(/Go2-1 연결이 끊겼습니다/);
+    expect(box.querySelectorAll('[data-lost-many]')).toHaveLength(1);
   });
 });

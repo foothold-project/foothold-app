@@ -12,7 +12,7 @@ import { ClayMap } from './clay';
 import { areaText, byLevel, purposeOf, howMade, isVersion, md, meters, nogo, picFloor, placeFail, floorTaken, type Kind, type Msg, type Place, type useTree } from '../maps';
 import { Thumb } from '../mapthumb';
 import { voxelOf } from '../voxelmap';
-import { CloudPreview, readCloud, type CloudFile } from './cloud-preview';
+import { CloudPreview, CloudTop, readCloud, useVoxelCloud, type CloudFile } from './cloud-preview';
 import { mapName, mapText } from './map-names';
 import { EmptyArt as Art } from '../../emptyart';
 import { AddFloor, FloorFlow } from './floorflow';
@@ -99,8 +99,10 @@ const press = (go: () => void) => ({ onClick: go, onKeyDown: (e: { key: string; 
 // 층 줄 썸네일 = 위에서 내려다본 컬러 탑(top.mini · 팀장 12/03 22:30 owner-2230/257 · 258 「모든 현장 · 층 컬러 탑뷰」). 탑이 없을 때만 퍼스펙 → 판 썸네일.
 export function RenderThumb({ id, v }: { id: string; v?: MapVersion }) {
   const persp = useRender(id, 'persp', v?.copied_from_id), top = useRender(id, 'top', v?.copied_from_id);   // 되돌린 판 = 되돌린 대상 판 렌더
+  // 렌더가 없는 3D 지도 파일 판(voxel_map) = 서버 칸으로 위에서 본 높이색 점(지도 다듬기 29 · 평면 점유 그림 대신) · 받는 동안 · 실패면 판 썸네일
+  const cells = useVoxelCloud(persp === undefined && top === undefined && v && voxelOf(v) ? v.id : undefined);
   return persp === null || top === null ? null : top ? <img className="u7-render" src={top} alt="" data-render="top" />
-    : persp ? <img className="u7-render" src={persp} alt="" data-render="persp" /> : <Thumb id={id} v={v} />;
+    : persp ? <img className="u7-render" src={persp} alt="" data-render="persp" /> : cells ? <CloudTop cloud={cells} /> : <Thumb id={id} v={v} />;
 }
 /** 판 없는 층 썸네일 = 같은 그림 작게(.empty .art 밝은 판 색 규칙을 그대로 받음) */
 const ThArt = () => <div className="th empty" data-th-art><EmptyArt className="art" /></div>;
@@ -314,6 +316,29 @@ function GetMap({ got, cancel }: { got?: { where: string; v: MapVersion }; cance
   </div>;
 }
 
+/** 휴지통 묶음: 관리 화면의 현장 · 건물 지우기는 층 → 건물 → 현장 순서로 따로 지운다(서버 규칙). 그 셋을 한 줄로 묶는다.
+ *  묶는 기준 = 위 항목 이름(parent_name) 이 같고 지운 시각이 2 분 안. 따로따로 지운 것은 그대로 따로 */
+export type TrashGroup = { head: TrashItem; kids: TrashItem[] };
+const NEAR_MS = 120_000;
+export function trashGroups(items: TrashItem[]): TrashGroup[] {
+  const at = (i: TrashItem) => Date.parse(i.archived_at), used = new Set<TrashItem>();
+  const near = (a: TrashItem, b: TrashItem) => Math.abs(at(a) - at(b)) <= NEAR_MS;
+  const under = (top: TrashItem, kind: TrashItem['kind']) => items.filter((x) => !used.has(x) && x.kind === kind && x.parent_name === top.name && near(x, top));
+  const out: TrashGroup[] = [];
+  for (const i of items) {
+    if (used.has(i) || (i.kind !== 'site' && i.kind !== 'building')) continue;
+    const blds = i.kind === 'site' ? under(i, 'building') : [i];
+    blds.forEach((b) => used.add(b));
+    const floors = blds.flatMap((b) => { const f = under(b, 'floor'); f.forEach((x) => used.add(x)); return f; });
+    used.add(i);
+    out.push({ head: i, kids: [...(i.kind === 'site' ? blds : []), ...floors] });
+  }
+  for (const i of items) if (!used.has(i)) out.push({ head: i, kids: [] });
+  // 목록 순서 = 서버 순서(최근 먼저) · 묶음은 머리 자리
+  const pos = new Map(items.map((x, k) => [x, k]));
+  return out.sort((a, b) => Math.min(pos.get(a.head)!, ...a.kids.map((k) => pos.get(k)!)) - Math.min(pos.get(b.head)!, ...b.kids.map((k) => pos.get(k)!)));
+}
+
 /** 관리 칸 휴지통(시안 u7_2 오른쪽 아래): 서버 휴지통 목록 그대로 · 「복원」 = 서버 복원. 「30 일 뒤 지움」 은 서버 값이 없어 뺌 */
 function TrashPane({ t, cancel, onRestore }: { t: ReturnType<typeof useTree>; cancel?: AbortSignal; onRestore: () => void }) {
   const lang = useLang();
@@ -330,29 +355,36 @@ function TrashPane({ t, cancel, onRestore }: { t: ReturnType<typeof useTree>; ca
     }, () => {});
     return () => s.abort();
   }, [n, t.tree]);
-  const back = (i: TrashItem) => {
-    setBusy(i.id);
-    api.restore(i.kind, i.id, cancel).then(() => {
-      setL((items) => items?.filter((x) => x.id !== i.id || x.kind !== i.kind) ?? null);
-      setN((x) => x + 1); t.again(); onRestore();
-    }, (e: ApiFail) => { if (e.code !== 'CANCELED') setErr(e.message); }).finally(() => setBusy(''));
+  /** 한 번에 지운 묶음 복원 = 서버 규칙 순서(장소 → 건물 → 층) 로 하나씩 */
+  const back = (g: TrashGroup) => {
+    setBusy(g.head.id);
+    const all = [g.head, ...g.kids];
+    all.reduce<Promise<unknown>>((p, i) => p.then(() => api.restore(i.kind, i.id, cancel)), Promise.resolve()).then(() => {
+      setL((items) => items?.filter((x) => !all.some((i) => i.id === x.id && i.kind === x.kind)) ?? null);
+      setErr('');
+    }, (e: ApiFail) => { if (e.code !== 'CANCELED') setErr(e.message); })
+      .finally(() => { setBusy(''); setN((x) => x + 1); t.again(); onRestore(); });
   };
   return <div className="pane" style={{ left: '1132px', top: '720px', right: '24px', bottom: '24px', padding: '20px 22px', overflowY: 'auto' }} data-manage-trash>
     <div className="row" style={{ gap: '10px' }}><span style={{ color: 'var(--mu2)', display: 'flex' }}>{ic(18, TRASH)}</span><span className="ttl" style={{ fontSize: '18px' }}>휴지통</span>
-      {l && <span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }} data-trash-count>{l.length} 개</span>}
+      {l && <span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }} data-trash-count>{trashGroups(l).length} 개</span>}
       <a className="mu2" style={{ fontSize: '12.5px', marginLeft: 'auto', color: 'var(--mu2)' }} href="#/trash" data-trash-link>모두 보기</a></div>
     {err && <p className="mu2" role="alert" style={{ fontSize: '13px', marginTop: '12px' }}>휴지통을 받지 못했습니다. {err}</p>}
     {!l && !err && <p className="mu2" role="status" style={{ fontSize: '13px', marginTop: '12px' }}>불러오는 중</p>}
     {/* 빈 휴지통 = 「없음」 글 대신 개수(머리 「0 개」) · 지운 것이 어디로 오는지 한 줄(R39 · 팀장 빈 칸 규칙) */}
     {l?.length === 0 && <p className="mu2" style={{ fontSize: '13px', marginTop: '12px' }} data-trash-empty>지운 현장 · 층은 여기서 복원합니다.</p>}
-    {l?.map((i) => {
-      const parent = i.parent_name, tn = i.kind === 'floor' ? terr[i.id] : undefined;
+    {l && trashGroups(l).map((g) => {
+      const i = g.head, parent = i.parent_name, tn = i.kind === 'floor' ? terr[i.id] : undefined;
       const showParent = parent && i.name !== parent && !i.name.startsWith(`${parent} · `);
       const name = mapName(i.name, lang);
-      return <div key={`${i.kind}-${i.id}`} className="row" style={{ height: '44px', gap: '10px', borderBottom: '1px solid var(--line)', fontSize: '13.5px', fontWeight: 600 }} data-trash-row={i.id}>
-        {tn ? <>{tn}<span className="tag" data-trash-terrain>시험 지형</span></> : showParent ? `${mapName(parent, lang)} · ${name}` : name}<span className="mu2" style={{ fontSize: '12px' }}>{md(i.archived_at)} {i.deleted_by ? `${i.deleted_by.display_name} 지움` : '지움'}</span>
+      const nb = g.kids.filter((k) => k.kind === 'building').length, nf = g.kids.filter((k) => k.kind === 'floor').length;
+      // 한 번에 지운 현장 · 건물 · 층 = 한 줄(현장과 건물이 같은 이름이면 «테스트» 가 겹쳐 보이던 것 · 다듬기 31 · P42)
+      const what = i.kind === 'site' ? ['현장', nb && nb > 1 ? `건물 ${nb}` : '', nf ? `${nf} 층` : ''].filter(Boolean).join(' · ')
+        : i.kind === 'building' && nf ? `건물 · ${nf} 층` : '';
+      return <div key={`${i.kind}-${i.id}`} className="row" style={{ height: '44px', gap: '10px', borderBottom: '1px solid var(--line)', fontSize: '13.5px', fontWeight: 600 }} data-trash-row={i.id} data-trash-kids={g.kids.length || undefined}>
+        {tn ? <>{tn}<span className="tag" data-trash-terrain>시험 지형</span></> : showParent ? `${mapName(parent, lang)} · ${name}` : name}<span className="mu2" style={{ fontSize: '12px' }}>{what ? `${what} · ` : ''}{md(i.archived_at)} {i.deleted_by ? `${i.deleted_by.display_name} 지움` : '지움'}</span>
         <button type="button" disabled={!!busy} style={{ marginLeft: 'auto', color: 'var(--pr3)', fontWeight: 700, fontSize: '13px' }} data-trash-restore
-          onClick={() => back(i)}>{busy === i.id ? '복원 중' : '복원'}</button></div>;
+          onClick={() => back(g)}>{busy === i.id ? '복원 중' : '복원'}</button></div>;
     })}
   </div>;
 }
@@ -393,6 +425,7 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
   // 큰 칸 = 고르기 칸 꼴 렌더(pick · 1층 비스듬 카메라 그대로 판 전체 · 판 윗선이 칸 위 · 공동구는 걷는 길 로봇 눈높이, 팀장 12/03 22:30) · 없으면 퍼스펙 · 없으면 지금 3D 자산
   // 되돌린 판(copied_from_id)은 되돌린 대상 판 렌더를 이어 씀(map-version 35cf588fe)
   const pick = useRender(v?.id, 'pick', v?.copied_from_id), pers = useRender(v?.id, 'persp', v?.copied_from_id), persp = pick === null || pers === null ? null : pick ?? pers;
+  const cells = useVoxelCloud(v && voxelOf(v) && persp === undefined ? v.id : undefined);   // 렌더 없는 3D 지도 파일 판 = 서버 칸 점(지도 다듬기 28)
   const none = !!t.tree && !blds.length;
   // D13: 머리 「새 지도 만들기」 없음 · 지도 없는 층을 고르면 오른쪽 「지도 스캔」(그 층의 u7_6) · 층이 없으면 현장 목록 위 「추가」 로 먼저 등록
   // 「추가」 는 영어 사전에서 기록 비교 뜻(Added)이라 이 단추만 Add
@@ -439,8 +472,9 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
         <button type="button" disabled={registering} className={manage ? 'on' : ''} aria-pressed={manage} data-seg="관리" onClick={() => mode(true)}>관리</button></div>
 
 </div>
-    {/* 서버 끊김(t.down) = 앱 섬 하나만 · 오류 칸 · 불러오는 중 글 없음(빈 자리 또는 이전 목록 그대로 · W152 mai 08:30) */}
-    {t.err && !t.down && <div className="pane" style={{ left: '348px', top: '160px', right: '24px', height: '120px', padding: '22px' }} role="alert"><p className="ttl" style={{ fontSize: '16px', marginRight: '150px', lineHeight: '1.5' }}>장소 목록을 받지 못했습니다. {t.err}</p>
+    {/* 서버 끊김(t.down) = 앱 섬 하나만 · 오류 칸 · 불러오는 중 글 없음(빈 자리 또는 이전 목록 그대로 · W152 mai 08:30)
+        받아 둔 목록이 이미 보이면(t.tree · 지도 탭 kept) 오류 칸이 「현장 · 층」 제목 위로 겹쳐 글이 포개졌다(납품 25 격리 그림 d25-busy-error) = 목록 그대로 두고 칸 없음(503 은 useTree 가 다시 받음) */}
+    {t.err && !t.down && !t.tree && <div className="pane" style={{ left: '348px', top: '160px', right: '24px', height: '120px', padding: '22px' }} role="alert"><p className="ttl" style={{ fontSize: '16px', marginRight: '150px', lineHeight: '1.5' }}>장소 목록을 받지 못했습니다. {t.err}</p>
       <div className="btns" role="button" tabIndex={0} style={{ position: 'absolute', right: '22px', top: '30px', height: '44px', width: '120px' }} data-retry onClick={t.again}>다시 시도</div></div>}
     {!t.tree && !t.err && !t.down && <p className="mu2" role="status" style={{ position: 'absolute', left: '372px', top: '176px', fontSize: '14px' }}>장소 목록을 불러오는 중</p>}
     {/* 지도 0 개 = 시안 u11_7 그림 · 제목 · 글 · 칠한 단추 「로봇 탭으로」 하나(.pane.empty · 자리는 고르기 칸 그대로라 머리줄을 덮지 않음).
@@ -479,6 +513,7 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
             판이 없는 층 = 시안 u11_7 꼴 빈 칸(그림 · 제목 · 글), 숫자 없음 */}
         <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' }} data-u7-preview>{v && persp === null ? null
           : v && persp ? <img className="u7-render" src={persp} alt="" data-render="persp" />
+          : v && voxelOf(v) && cells ? <CloudPreview cloud={{ file: new File([], v.label || fl.name), format: 'ply', ...cells }} bare />   // 지도 다듬기 28: 3D 지도 파일 판 = 등록 때 본 높이색 점 미리 보기 그대로(회색 지형 대신)
           : v && modelOf(v) && no3 !== v.id ? <Map3D key={v.id} v={v} factory={factoryDemo(cur && { ...cur, floor: fl })} robots={[]} still missing={() => setNo3(v.id)} />
           : v ? <ClayMap key={v.id} v={v} light={light()} />
           : fl.approved_version_id ? <p className="mu2" role="status" style={{ position: 'absolute', left: '28px', top: '90px', right: '28px', fontSize: '14px' }}>지도를 불러오는 중</p>

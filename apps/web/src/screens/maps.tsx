@@ -20,7 +20,7 @@ import { leaving, tabTop, scanFloorOf, scanHash } from '../menu';
 import { Chip, inApp, type Ctx, type Dash } from '../screens';
 import { Compare, Rollback } from './mapdiff';
 import { History } from './u7/history';
-import { Editor, Glyph, featKeys, featName, featSub, kept } from './mapedit';
+import { Editor, Glyph, SAVE_W, featKeys, featName, featSub, kept } from './mapedit';
 import { Hint, Locked, Menu, Pane, Pop, SideTitle, shut } from './mapscen';
 import { MissionAdmin, ScenList, ScenarioEdit, SimOpen, keptPlan, useScenarios } from './missions';
 import { simAt, twinOf } from '../simstart';
@@ -539,7 +539,11 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
       </Menu>}
       <span ref={setSlot} style={{ display: 'contents' }} />
     </div>;
-  const main = editing ? <Editor v={editing} p={p} cancel={cancel} slot={slot} pick={(m) => <SideTitle n={m} />} name={name} toScen={toScen} quit={() => setEditing(null)} recheck={reload} moved={!!back && editing === back && !!list && now?.id !== back.id}
+  // 편집 머리줄 3D 보기 = 보기 화면 3D 와 같은 모형(보기만) · 보기 머리줄의 «3D 로 보기» 자리도 같이 넘겨 2D·3D 가 같은 x 에 선다
+  const edit3 = editing && has3D ? (demo3 ? <DemoSite3D key={`e${editing.id}`} nogo robots={robots} floor={p.floor.id} vid={editing.id} />
+    : <Map3D key={`e${editing.id}`} v={editing} robots={robots} factory={factoryDemo(p) || factoryFrame(editing)} missing={() => undefined} />) : undefined;
+  const voxBtn = (vox || sb) ? <button type="button" className="btns" tabIndex={-1} style={{ height: '46px', padding: '0 18px', fontSize: '14px' }}>{ic(16, CUBE)}3D 로 보기</button> : undefined;
+  const main = editing ? <Editor v={editing} p={p} cancel={cancel} slot={slot} pick={(m) => <SideTitle n={m} />} name={name} view3={edit3} extra={left ? voxBtn : undefined} toScen={toScen} quit={() => setEditing(null)} recheck={reload} moved={!!back && editing === back && !!list && now?.id !== back.id}
         saved={(x) => { setEditing(null); if (x.status === 'PENDING') { setSel(''); setDone(asked); told(); }
           else { setSel(x.id); setDone({ ...SAVED, text: `v${x.number} 로 저장됨 · ${SAVED!.text}` }); } reload(); }} />
     : <div className="mx-body">
@@ -639,7 +643,7 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
       <button type="button" className={show3 ? 'on' : ''} aria-pressed={show3} data-model-toggle="3D" onClick={() => { setM3(true); setCmp(false); setDone(null); }}>3D 보기</button></div>}
     {/* 시안 밖 · 새로 그림: 3D 지도 파일 · 로봇 저장 묶음 보기(기능 있음) */}
     {(vox || sb) && <button type="button" className="btns" style={{ height: '46px', padding: '0 18px', fontSize: '14px' }} aria-pressed={on3d} data-voxel-toggle data-off-proto onClick={() => { setD3(!on3d); setCmp(false); setM3(false); }}>{ic(16, CUBE)}{on3d ? '지도 보기' : '3D 로 보기'}</button>}
-    {now && real && <div role="group" aria-label="보기·편집" style={{ display: 'contents' }}><button type="button" className="btns" style={{ height: '46px', padding: '0 18px', fontSize: '14px' }} onClick={start}>{ic(16, PEN)}편집</button></div>}
+    {now && real && <div role="group" aria-label="보기·편집" style={{ display: 'contents' }}><button type="button" className="btns" style={{ height: '46px', width: SAVE_W, padding: 0, fontSize: '14px', flex: 'none' }} onClick={start}>{ic(16, PEN)}편집</button></div>}
     {/* 「더 보기」 뺌(팀장 12/03 01:24 B1 확정): 올리기는 「현장 추가」 · 지도 없는 층 두 곳, 스캔은 지도 없는 층, 휴지통은 관리. 「이름 · 메모」 는 뺌(팀장 OWNER-PCAPP-1430 B1 「이름 메모 필요 없음」) */}
     </div>;
   const lnote = left && (drop ? <div className="g dk u7-note" role="group" aria-label="확인" data-drop>다른 층에 저장하지 않은 지도 편집이 남아 있습니다. 이 지도를 편집하면 그 편집을 잃습니다(그 층을 열면 이어 씁니다).

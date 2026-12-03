@@ -116,20 +116,28 @@ const linkAt = () => rt.link().at;
  *  (조정 12/03 08:00 · 팀장 「지도가 5 초 불러오는 중이면 안 됨」 · 옛 W156 은 끊김 중엔 쓰지 않았음) */
 export function useTree(cancel?: AbortSignal, kept = false) {
   const [tree, setTree] = useState<SiteTree | null>(() => (kept ? memoNow().tree : null)), [err, setErr] = useState(''), [n, setN] = useState(0);
+  // 납품 25(P10 · P66): 서버가 바쁨(503)이면 실시간 연결은 열린 채라 W151 복귀 받기가 오지 않아, 서버가 풀린 뒤에도 오류 칸이 남았다.
+  // 503 만 2 · 4 · 8 · 16 · 30 s 뒤 저절로 다시 받는다(다섯 번까지 · 받으면 0 으로). 네트워크 실패는 그대로 W151(복귀 때 한 번) · 「다시 시도」
+  const [busy, setBusy] = useState(-1), tries = useRef(0);
   useEffect(() => {
     let live = true;   // 다시 받기가 겹치면 지난 요청의 늦은 답은 버린다
     api.sites(cancel).then(shape(isTree)).then((t) => {
       // 받아 둔 나무와 내용이 같으면 그 객체 그대로(층 · 판 목록을 다시 셈하거나 다시 받지 않게)
       const m = memoNow(), raw = JSON.stringify(t), x = m.tree && m.raw === raw ? m.tree : named(t);
       m.tree = x; m.raw = raw;
-      if (live) { setTree(x); setErr(''); }
-    }, (e: ApiFail) => { if (live && e.code !== 'CANCELED') setErr(e.message); });
+      if (live) { setTree(x); setErr(''); tries.current = 0; setBusy(-1); }
+    }, (e: ApiFail) => { if (live && e.code !== 'CANCELED') { setErr(e.message); setBusy(e.status === 503 && tries.current < 5 ? n : -1); } });
     return () => { live = false; };
   }, [n]);
+  useEffect(() => {
+    if (busy < 0) return;
+    const k = setTimeout(() => { tries.current += 1; setN((x) => x + 1); }, Math.min(30_000, 2000 * 2 ** tries.current));
+    return () => clearTimeout(k);
+  }, [busy]);
   const at = useSyncExternalStore(rt.subscribe, linkAt), was = useRef(at);
   useEffect(() => { const back = at === 'open' && was.current !== 'open'; was.current = at; if (back && err) setN((x) => x + 1); }, [at]);   // err = 이 그림의 값(열림으로 바뀐 그 그림)
   // down = 서버 실시간 연결 끊김 · 거부(앱 섬 「서버 연결 끊김」 이 떠 있음) · 지도 탭은 그 동안 오류 칸을 쓰지 않음(W152)
-  return { tree, err, down: at === 'lost' || at === 'denied', again: () => setN((x) => x + 1) };
+  return { tree, err, down: at === 'lost' || at === 'denied', again: () => { setBusy(-1); setN((x) => x + 1); } };
 }
 
 /** 장소 쓰임(SIM-REAL-SPLIT 11-09): 지도 탭 = REAL(실기 SLAM 지도), 시뮬 탭 = SIM. 서버가 purpose 를 아직 안 주면 SIM — 이관 뒤 옛 장소는 모두 SIM */
