@@ -1,5 +1,5 @@
 """Bounded read-only pose history shared by mapping and scan publication."""
-from collections import deque
+from collections import Counter, deque
 import math
 import threading
 import time
@@ -28,6 +28,7 @@ class Poses:
         self.imus = deque(maxlen=64)
         # Point-LIO 몸 자세 (pointlio_odom 틀, 받은 시각). 원시 cloud + L2 IMU 만 쓰므로 저수준에서도 선다.
         self.lio = deque(maxlen=64)
+        self.received = Counter()  # 받은 자세 수 (odom · sport · lio), 미디어 기록 보기 전용
 
     def append(self, history, stamp, position, quaternion):
         p, q = tuple(position), tuple(quaternion)
@@ -41,6 +42,7 @@ class Poses:
         with self.lock:
             if not history or stamp > history[-1][1]:
                 history.append((self.now(), stamp, p, tuple(v/norm for v in q)))
+                self.received['odom' if history is self.odometry else 'sport' if history is self.sports else 'lio'] += 1
 
     def sport(self, message):
         try:

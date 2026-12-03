@@ -468,3 +468,41 @@ def test_short_point_lio_gaps_keep_odom_frames_and_never_switch_to_sensor_frames
             source.publish_clouds()
     assert frames and {f for _, f, _ in frames} == {'odom'}
     assert len({e for _, _, e in frames}) == 1
+
+
+@pytest.mark.parametrize('pose_source', ['robot_odom', 'sport'])
+def test_factory_standing_without_deskew_still_sends_posed_odom_frames(pose_source, caplog):
+    """12/03 18:0x 순정 · 서 있음: deskew 판이 빠지면 3 초 뒤 원시 lidar_link 판 (웹이 쌓지 않음) 으로 떨어졌다.
+    이 가지는 저수준 전용이 아니라 순정에서도 원시 판을 robot_odom (없으면 sport) 자세로 odom 에 옮겨 보낸다."""
+    from test_l1_odom import sport_pose
+    from foothold_agent.media.uplink import Uplink
+    clock = NS(t=0.)
+    source = source_at(clock)
+    frames = []
+    for i in range(30):                                           # 순정 low · 서 있음 · deskew 없음 · 원시 15 Hz
+        clock.t = .5 + i/15
+        if pose_source == 'robot_odom':
+            source.poses.odom(odom(x=1., z=.3, yaw=0., stamp=10+i))
+        else:
+            source.poses.sport(NS(stamp=NS(sec=999, nanosec=1+i), position=[1., 0., .3],
+                                  imu_state=NS(quaternion=[1., 0., 0., 0.])))
+        source.poses.low(low(0.))
+        source.cloud(sensor_message([FAR], stamp=10+i))
+        source.publish_clouds()
+        item = source.sample('lidar')
+        if item is not None:
+            frames.append(item[1]['frame'])
+    assert frames and set(frames) == {'odom'}
+    header, xyz = published(source)
+    assert header['pose']['x'] == pytest.approx(1.) and xyz[0][0] == pytest.approx(3., abs=1e-3)   # 몸 1 m + 앞 2 m
+    uplink = Uplink(NS())
+    uplink.attach(('lidar',), source)
+    caplog.clear()
+    uplink.report()
+    line = caplog.records[-1].getMessage()
+    assert line.startswith('GO2_MEDIA_WS results={} lidar=')
+    rx = 'rx_odom' if pose_source == 'robot_odom' else 'rx_sport'
+    assert "'sent_raw_pose'" in line and "'rx_raw': 30" in line and f"'{rx}': 30" in line
+    assert 'sent_lidar_link' not in line and 'sent_deskew' not in line
+    uplink.report()
+    assert caplog.records[-1].getMessage() == 'GO2_MEDIA_WS results={}'   # 30 초마다 비움

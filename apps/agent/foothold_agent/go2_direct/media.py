@@ -257,12 +257,14 @@ class Source:
         self.lidar_epoch = self.epoch  # 라이다 판 틀이 이을 수 없게 바뀌면 새로 뽑아 웹 누적 (robot/epoch/frame) 을 새로 시작
         self.threads = []
         self.cloud_heard = self.now()     # 마지막 원시 · deskew 판을 받은 때 (무수신 감시)
+        self.deskew_heard = None          # 마지막 deskew 판 (한 번도 없으면 None: 저수준처럼 펌웨어가 안 내는 때는 감시하지 않음)
         self.camera_generation = 0        # 막힌 GetImageSample 을 버리고 새로 연 횟수 (옛 일꾼은 돌아오면 끝남)
         self.camera_call = None           # 지금 걸려 있는 GetImageSample 의 (시작 시각, 세대)
         self.camera_stuck = False         # 버린 일꾼이 video_lock 을 쥔 채 막혀 있음
         self.reopens = Counter()
+        self.counts = Counter()           # 라이다 받은 판 · 보낸 판 길별 수 (GO2_MEDIA_WS results 에 30 초마다)
         self.camera_ok = float('-inf')    # 마지막 GetImageSample 성공
-        self.camera_idle = self.lidar_idle = MEDIA_IDLE_S  # 다시 열어도 판이 없으면 두 배씩
+        self.camera_idle = self.lidar_idle = self.deskew_idle = MEDIA_IDLE_S  # 다시 열어도 판이 없으면 두 배씩
         from foothold_agent.depth.source import Source as DepthSource
         self.depth_source = DepthSource(config, env, recorder=self.recorder,
                                         recording_allowed=enabled) if include_depth else None
@@ -453,6 +455,9 @@ class Source:
     def cloud(self, message, *, deskewed=False):
         received = self.now()
         self.cloud_heard = received
+        self.counts['rx_deskew' if deskewed else 'rx_raw'] += 1
+        if deskewed:
+            self.deskew_heard = received
         if not deskewed:
             RATES.tick('lidar')  # D6 보기 전용 · LIDAR_PERIOD 로 줄이기 전 센서 도착
         # No time gate here: keep the newest scan; publish_clouds owns the 10 Hz schedule.
@@ -517,6 +522,7 @@ class Source:
                     header.update(frame='odom', pose=media_pose(pose))
                     self.enter('odom')
                     self.publish('lidar', received, (header, payload))
+                    self.counts['sent_deskew'] += 1
                     self.last_odom_points = self.now()
                     self.next_lidar_publish = self.next_lidar_deadline(started)
                     return
@@ -528,12 +534,13 @@ class Source:
                 if posed is not None and posed[3] == self.last_posed:
                     return  # 새 원시 판이 없으면 같은 묶음을 새 판으로 세지 않는다
                 if posed is not None:
-                    xyz, received, pose, self.last_posed, lineage = posed
+                    xyz, received, pose, self.last_posed, lineage, rank = posed
                     self.enter(lineage)
                     stride = max(1, math.ceil(len(xyz)/self.max_points))
                     self.publish('lidar', received, packed(xyz[::stride], truncated=stride > 1,
                         edge_enabled=edges_enabled(self.env), frame='odom', pose=media_pose((None, None, *pose))))
                     self.last_posed_points = self.now()
+                    self.counts['sent_raw_' + ('pose', 'lio', 'imu')[rank]] += 1  # 원시 판을 odom 으로: 순정 odom · sport / Point-LIO / 몸 IMU
                     self.next_lidar_publish = self.next_lidar_deadline(started)
                     return
         except (ValueError, TypeError, OverflowError):
@@ -542,6 +549,7 @@ class Source:
             # 센서 좌표 판은 odom 판 (순정 · 자세 붙은 원시) 이 3 초 없을 때만. 짧은 Point-LIO 공백에 화면이 센서 판으로 바뀌지 않게
             if raw is not None and self.now()-max(self.last_odom_points, self.last_posed_points) >= 3:
                 self.publish('lidar', raw[0], points(raw[1], max_points=self.max_points, edge_enabled=edges_enabled(self.env)))
+                self.counts['sent_lidar_link'] += 1
                 self.next_lidar_publish = self.next_lidar_deadline(started)
         except (ValueError, TypeError, OverflowError):
             pass
@@ -614,7 +622,7 @@ class Source:
         return position, quaternion if offset is None else multiply(yaw_quaternion(offset), attitude), 2, lineage
 
     def posed_cloud(self):
-        """최근 POSED_WINDOW_S 안 원시 판들을 odom 에 옮겨 합친 (xyz, 가장 새 판 받은 시각, 그 자세, 그 stamp, 틀)
+        """최근 POSED_WINDOW_S 안 원시 판들을 odom 에 옮겨 합친 (xyz, 가장 새 판 받은 시각, 그 자세, 그 stamp, 틀, 자세 순위)
         또는 None. IMU 대체로 옮긴 판은 늦게 온 순정 · Point-LIO 자세가 있으면 다시 옮기고, 가장 새 판과 틀이 다른 판은 뺀다."""
         import numpy as np
         with self.lock:
@@ -641,13 +649,13 @@ class Source:
                 continue  # Point-LIO 가 쓰이는 중의 IMU 추정 판은 보내지 않는다 (웹은 같은 epoch 의 옛 칸을 지우지 않으므로)
             if item is not None:
                 parts.append((item[0], item[3]))
-                newest = received, item[1], stamp, item[3]
+                newest = received, item[1], stamp, item[3], item[2]
         kept = {stamp for _, stamp, _ in scans}
         self.posed = {k: v for k, v in self.posed.items() if k in kept}
         if newest is None:
             return None
         return (np.concatenate([xyz for xyz, lineage in parts if lineage == newest[3]]),
-                newest[0], newest[1], newest[2], newest[3])
+                newest[0], newest[1], newest[2], newest[3], newest[4])
 
     def lidar(self):
         subscribers = []
@@ -682,11 +690,20 @@ class Source:
                             pose_type='Odometry'))
                 except Exception:
                     pass  # Point-LIO 가 없으면 몸 IMU 자세로
-            opened = self.now()
+            opened = deskew_opened = self.now()
             reopen = getattr(getattr(self.channel, 'cloud_bus', None), 'reopen', None)
             while not self.closing.wait(.02) and self.enabled():
                 self.publish_clouds()
                 now = self.now()
+                if reopen is not None and self.deskew_heard is not None and now-self.cloud_heard < 1:
+                    # 원시 판은 오는데 deskew 만 멎음 (12/03 일어선 뒤 추정): deskew 읽기만 새로 연다
+                    if self.deskew_heard > deskew_opened:
+                        self.deskew_idle = MEDIA_IDLE_S
+                    if now-max(self.deskew_heard, deskew_opened) >= self.deskew_idle:
+                        quiet, self.deskew_idle = now-self.deskew_heard, min(self.deskew_idle*2, MEDIA_IDLE_MAX_S)
+                        reopen(DEFAULT_TOPIC)
+                        self.reopened('deskew', quiet, 'reopen_reader')
+                        deskew_opened = now
                 if self.cloud_heard > opened:
                     self.lidar_idle = MEDIA_IDLE_S  # 연 뒤 판이 왔다
                 if now-max(self.cloud_heard, opened) >= self.lidar_idle:
@@ -711,6 +728,13 @@ class Source:
                     subscriber.Close()
                 except Exception:
                     pass
+
+    def take_counts(self):
+        """라이다 길별 수를 넘기고 비운다: 받은 원시 · deskew · robot_odom · sport · Point-LIO, 보낸 deskew · 원시→odom (자세 출처) · lidar_link."""
+        counts, self.counts = self.counts, Counter()  # 바꾸는 사이 다른 실에서 더한 한두 개는 잃어도 된다 (보기 전용)
+        received, self.poses.received = self.poses.received, Counter()
+        counts.update({'rx_' + k: v for k, v in received.items()})
+        return {k: v for k, v in counts.items() if v}
 
     def sample(self, channel):
         if self.closing.is_set() or not self.enabled():

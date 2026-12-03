@@ -173,3 +173,40 @@ def test_cloud_bus_reopen_swaps_the_reader_keeps_callbacks_and_closes_the_old_on
     block.set()
     assert wait_for(lambda: closed == [made[0]])
     assert bus.reopen('rt/not-subscribed') is False
+
+
+def test_deskew_alone_going_quiet_reopens_only_the_deskew_reader(caplog):
+    """12/03 일어선 뒤 (추정): 원시 판은 오는데 deskew 만 멎었다. deskew 읽기만 새로 연다."""
+    from test_l1_odom import scan
+    bus = Bus()
+    callbacks = {}
+    def factory(env, channel, serial, callback=None):
+        callbacks['raw'] = callback
+        return NS(Close=lambda: None)
+    def cloud(topic, callback):
+        callbacks['deskew'] = callback
+        return NS(Close=lambda: None)
+    src = source(factory, NS(cloud_bus=bus, cloud=cloud))
+    deskew = {'alive': True}
+    bus.reopen = lambda topic: (bus.reopened.append(topic), deskew.update(alive=True))
+    started = time.monotonic()
+    def feed():
+        n = 0
+        while not src.closing.is_set():
+            n += 1
+            if time.monotonic()-started > STALL_AT and not bus.reopened:
+                deskew['alive'] = False
+            if 'raw' in callbacks:
+                callbacks['raw'](sensor_message([FAR], stamp=n))
+            if deskew['alive'] and 'deskew' in callbacks:
+                callbacks['deskew'](scan([[2., 0., 0.]], stamp=n))
+            time.sleep(1/15.4)
+    threading.Thread(target=src.observe, args=('lidar', src.lidar), daemon=True).start()
+    threading.Thread(target=feed, daemon=True).start()
+    try:
+        assert wait_for(lambda: bus.reopened), 'deskew reader was never reopened'
+        assert wait_for(lambda: src.counts['rx_deskew'] > 0 and src.deskew_heard > started+STALL_AT+.3)
+        assert bus.reopened == [media.DEFAULT_TOPIC] and src.reopens['lidar'] == 0
+        assert 'GO2_MEDIA reopen channel=deskew' in caplog.text
+    finally:
+        src.close()
