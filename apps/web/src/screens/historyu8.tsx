@@ -251,11 +251,11 @@ export function HistoryU8(c: HistoryCtx) {
   const [f, setF] = useState<Filter>(NONE), [quick, setQuick] = useState(-1);
   const [search, setSearch] = useState('');
   // 1920x1080 스크롤 0: 한 쪽 = 화면에 드는 줄만큼(시안 줄 96 px · PAGE 줄 + 날짜 줄 하나). 그 쪽 사건만 서버 offset 으로 받고 쪽수는 서버 total 로(조정 12/03 19:15).
-  // 한 줄을 덜 받아(PER) 쪽 안에서 날짜가 바뀌어 날짜 줄이 둘 더 끼어도 마지막 줄이 쪽 넘김 뒤로 잘리지 않게. 「외 N 건」 묶기는 그 쪽 안에서만
+  // 한 쪽 사건 수(PER) = 줄마다 날짜가 바뀌어도(줄 96 + 날짜 줄 40) 줄 칸(PAGE 줄 + 날짜 줄 하나)에 드는 만큼: 마지막 줄이 쪽 넘김 뒤로 잘리지 않게(Codex 19:37 · 날짜 6 개 80 px 가림). 「외 N 건」 묶기는 그 쪽 안에서만
   // 승인 시안 r3: 임무 묶음이면 사건 목록 아래에 임무 보고서 칸(예행 | 실제). 임무 탭 예행 창의 「기록 탭에서 보기」 로 오면 임무 묶음으로 열고 그 예행을 보임
   const rep = f.category === 'RUN' && !f.source;
   const PAGE = rep ? (stageGrow() >= 96 ? 3 : 2) : pageRows();   // 무대가 세로로 늘면(16:10 · 4:3) 늘어난 높이에 드는 줄만큼 더 · 보고서 칸이 있으면 위 세 줄
-  const PER = PAGE >= 4 ? PAGE - 1 : PAGE;
+  const PER = perPage(PAGE);
   const fk = params(f)?.toString() ?? 'bad', [pgAt, setPgAt] = useState({ k: fk, pg: 0 }), pg = pgAt.k === fk ? pgAt.pg : 0, setPg = (i: number) => setPgAt({ k: fk, pg: i });
   const ev = useEvents(f, c.cancel, PER, false, pg);
   // 「재생 가능한 클립만」(#26): 서버가 has_clip 을 모르면(8830 · 전부 돌려줌) 영상이 있는 사건만 화면이 거른다(서버 has_clip 과 같은 표지)
@@ -430,6 +430,8 @@ function Chips({ c, f, quick, set, period, clear, clearSearch, filtered, count, 
 }
 
 /** 표(u8_1): 날짜 머리(.day) + 96 px 줄(.ev). 줄을 누르면 그 사건 자세히(u8_2 · u8_4 · u8_5) */
+/** 한 쪽에 받는 사건 수: 줄 칸 높이(per 줄 96 px + 날짜 줄 40 px) ÷ 날짜 줄을 낀 한 줄(136 px). 16:9 7 줄 칸 = 5 건 */
+export const perPage = (rows: number) => Math.max(1, Math.floor((rows * 96 + 40) / (96 + 40)));
 /** 한 쪽 줄 수: 시안 7 줄(줄 96 px) + 무대가 1080 보다 늘어난 높이에 드는 줄(stage.ts stageGrow). 16:9 는 7 그대로 */
 export const pageRows = () => 7 + Math.floor(stageGrow() / 96);
 function Rows({ items, more, n, open }: { items: Ev[]; more: Map<string, number>; n: Names; open: (e: Ev) => void }) {
@@ -663,6 +665,8 @@ export function fileStep(e: Ev) {
 function InfoView({ e, n, c, pick }: { e: Ev; n: Names; c: HistoryCtx; pick: (e: Ev) => void }) {
   const g = groupOf(e.category), r = n.robot(e), day = new Date(stamp(e)).toLocaleDateString('sv'), photo = photoOf(e), step = fileStep(e);
   const near = useEvents({ ...NONE, robot: e.robot_id ?? '', from: day, to: day }, c.cancel, 20), [bad, setBad] = useState(false), move = modeMove(e);
+  // 「그날 모드 바뀜」 은 그날 사건 20 건(near)이 아니라 모드 전환만 따로 받음: 사이에 다른 사건이 많아도 빠지지 않게(Codex 19:37)
+  const moves = useEvents({ ...NONE, category: MODE_SWITCHES, robot: e.robot_id ?? '', from: day, to: day }, c.cancel, 100, !move);
   const scene = sceneOf(e), poster = posterOf(e), [shotBad, setShotBad] = useState(false);
   // 아래 사실 칸 첫째: 사람이 한 사건이면 「사람」, 로봇이 스스로 모드를 바꾼 사건(data.source robot)이면 「바꾼 곳」(임무 중이면 임무 단계). 모르면 칸을 뺌 (조정 12/03 18:48 ②)
   const who: [string, string] | null = n.user(e) ? ['사람', n.user(e)!] : e.data?.source === 'robot' ? ['바꾼 곳', e.run_id || e.data?.run_id ? '임무 단계 (로봇)' : '로봇 쪽 · 앱 요청 아님'] : null;
@@ -697,7 +701,7 @@ function InfoView({ e, n, c, pick }: { e: Ev; n: Names; c: HistoryCtx; pick: (e:
           <AlertCell scene={scene} />
         </div>
         {/* 그날 이 로봇의 모드 바뀜(조정 12/03 18:48 ②): 같은 로봇 그날 사건(GET /events) 중 모드 전환만 · 시각 순 · 이 사건 표시. 하나뿐이면 줄을 그리지 않음 */}
-        {(() => { const days = near.items.filter((x) => modeMove(x)).sort((a, b) => stamp(a).localeCompare(stamp(b)));
+        {(() => { const days = moves.items.filter((x) => modeMove(x)).sort((a, b) => stamp(a).localeCompare(stamp(b)));
           return days.length > 1 && <>
             <div style={{ marginTop: '32px', fontSize: '15px', fontWeight: '800', marginBottom: '8px' }}>그날 모드 바뀜</div>
             <div className="u8-modeday" data-mode-day>{days.map((x) => { const m = modeMove(x)!;

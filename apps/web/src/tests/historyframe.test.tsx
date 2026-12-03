@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Event as Ev, RobotSummary, User } from '../../../contracts/ts';
 import { Root } from '../session';
 import { setLang, syncLang } from '../lang';
-import { CLIPS_EMPTY, CLIPS_EMPTY_LOADED, sceneOf } from '../screens/historyu8';
+import { CLIPS_EMPTY, CLIPS_EMPTY_LOADED, perPage, sceneOf } from '../screens/historyu8';
 import { Clip } from '../screens/records';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 
@@ -34,7 +34,15 @@ const VIDEO_EV = [ev('v1', { data: { sim_history: { source: 'sim_history' }, joi
 let asked: URLSearchParams[] = [], more = false, ITEMS_OFF = false, MANY = false, S8 = false;
 // PAGED: 서버 offset 쪽 받기 + total(조정 12/03 19:15). 같은 날 20 건 · 4 건마다 주의(WARN) · 등급 거르기는 서버가 함
 const PAGED_EV = Array.from({ length: 20 }, (_, i) => ev(`p${i}`, { at: new Date(2026, 10, 28, 14, 59 - i).toISOString(), category: 'ROUTE', code: 'ROUTE_LOST', severity: i % 4 ? 'INFO' : 'WARN' }));
-let PAGED = false;
+let PAGED = false, MODEDAY = false;
+// MODEDAY: 같은 로봇 그날 모드 전환 3 건 사이에 다른 사건 20 건(Codex 19:37 재현). 그날 사건(robot_id · limit 20)에는 첫 전환만 들고, 모드 전환(code)으로 물으면 3 건
+const mv = (id: string, h: number, from: string, to: string) => ev(id, { at: new Date(2026, 10, 27, h).toISOString(), category: 'RUN', code: 'MODE_CHANGED', severity: 'INFO', data: { source: 'robot', from, to } });
+const MOVES = [mv('m1', 11, 'START', 'CLASSIC'), mv('m2', 10, 'CLASSIC', 'START'), mv('m3', 9, 'START', 'CLASSIC')];
+function modeDay(q: URLSearchParams) {
+  if (q.getAll('code').includes('MODE_CHANGED')) return { items: MOVES, next_cursor: null, total: 3 };
+  if (q.get('robot_id')) return { items: [MOVES[0], ...Array.from({ length: 19 }, (_, i) => ev(`n${i}`, { at: new Date(2026, 10, 27, 10, 59 - i).toISOString() }))], next_cursor: 'c2', total: 23 };
+  return { items: [MOVES[0]], next_cursor: null, total: 1 };
+}
 function paged(q: URLSearchParams) {
   const all = PAGED_EV.filter((e) => !q.get('severity') || e.severity === q.get('severity')), lim = Number(q.get('limit')), off = Number(q.get('offset') ?? 0);
   return { items: all.slice(off, off + lim), next_cursor: off + lim < all.length ? 'c2' : null, total: all.length };
@@ -56,7 +64,7 @@ function serve(next = false) {
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const [path, qs = ''] = url.replace(/^\/api\/v1/, '').split('?'), key = `${init.method ?? 'GET'} ${path}`;
     if (path === '/events') asked.push(new URLSearchParams(qs));
-    const body = path === '/events' && PAGED ? paged(new URLSearchParams(qs)) : path === '/events' ? { items: new URLSearchParams(qs).get('run_id') || ITEMS_OFF ? [] : S8 ? S8EV : VIDEO ? VIDEO_EV : ACCT ? [ev('a1', { category: 'ACCOUNT', code: 'LOGIN', severity: 'INFO', robot_id: null, user_id: 'o1' })] : NOCLIP ? ITEMS.map((x) => ({ ...x, data: {} })) : MANY ? [...ITEMS, ...ITEMS.map((x) => ({ ...x, id: `${x.id}b` }))] : ITEMS, next_cursor: more ? 'c2' : null } : routes[key];
+    const body = path === '/events' && MODEDAY ? modeDay(new URLSearchParams(qs)) : path === '/events' && PAGED ? paged(new URLSearchParams(qs)) : path === '/events' ? { items: new URLSearchParams(qs).get('run_id') || ITEMS_OFF ? [] : S8 ? S8EV : VIDEO ? VIDEO_EV : ACCT ? [ev('a1', { category: 'ACCOUNT', code: 'LOGIN', severity: 'INFO', robot_id: null, user_id: 'o1' })] : NOCLIP ? ITEMS.map((x) => ({ ...x, data: {} })) : MANY ? [...ITEMS, ...ITEMS.map((x) => ({ ...x, id: `${x.id}b` }))] : ITEMS, next_cursor: more ? 'c2' : null } : routes[key];
     return new Response(JSON.stringify(body ?? { error: { code: 'NOT_FOUND', message: '없음', detail: {} } }), { status: body ? 200 : 404, headers: { 'Content-Type': 'application/json' } });
   });
 }
@@ -74,7 +82,7 @@ const win = (w: number, h: number) => { Object.defineProperty(window, 'innerWidt
 const WIN0 = [innerWidth, innerHeight] as const;
 beforeEach(() => win(1920, 1080));
 afterEach(() => win(...WIN0));
-afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); ITEMS_OFF = false; MANY = false; PAGED = false; S8 = false; NOCLIP = false; ACCT = false; VIDEO = false; });
+afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); ITEMS_OFF = false; MANY = false; PAGED = false; MODEDAY = false; S8 = false; NOCLIP = false; ACCT = false; VIDEO = false; });
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
 const tiles = () => [...box.querySelectorAll<HTMLElement>('[aria-label="사건"] [data-tile]')];
 const btn = (t: string, from: ParentNode = box) => [...from.querySelectorAll('button')].find((b) => b.textContent === t) as HTMLButtonElement | undefined;
@@ -320,22 +328,33 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
 });
 
 describe('표 쪽 넘김(1920x1080 스크롤 0 · 시안 밖 · 새로 그림)', () => {
-  it('한 쪽 = 화면에 드는 줄(16:9 7 줄 · 날짜 줄 자리로 한 줄 덜 받아 6 건) · 쪽수 = 서버 total ÷ 6 · › 는 서버 offset 으로 그 쪽 · 판 맨 아래 고정 (조정 12/03 19:15)', async () => {
+  it('한 쪽 = 줄마다 날짜가 바뀌어도 줄 칸에 드는 사건 수(16:9 5 건) · 쪽수 = 서버 total ÷ 5 · › 는 서버 offset 으로 그 쪽 · 판 맨 아래 고정 (조정 12/03 19:15 · Codex 19:37)', async () => {
     PAGED = true; serve(); await open(false);
     const rows = () => box.querySelectorAll('[data-rows] .ev').length, page = () => $('[data-page]')!.textContent, pager = () => $('[data-pager]')!;
-    expect(rows()).toBe(6); expect(page()).toBe('1 / 4');
-    expect(asked[asked.length - 1].get('limit')).toBe('6'); expect(asked[asked.length - 1].get('offset')).toBeNull();
+    expect(rows()).toBe(5); expect(page()).toBe('1 / 4');
+    expect(asked[asked.length - 1].get('limit')).toBe('5'); expect(asked[asked.length - 1].get('offset')).toBeNull();
     expect($('[data-hs-sum]')!.textContent).toContain('사건 20 건'); expect($('[data-hs-sum]')!.textContent).not.toContain('이상');
     expect(pager().parentElement).toBe($('[data-hs-main]'));            // 줄 칸(data-rows) 안이 아님 = 줄 수에 따라 움직이지 않음
     expect(pager().previousElementSibling).toBe($('[data-rows]'));
     expect(box.textContent).not.toContain('받은 사건');
     await act(async () => { ($('[aria-label="다음 쪽"]') as HTMLButtonElement).click(); }); await flush();
-    expect(asked[asked.length - 1].get('offset')).toBe('6'); expect(page()).toBe('2 / 4'); expect(rows()).toBe(6);
-    expect(box.querySelector('[data-rows] .ev')!.textContent).toContain('14:53');
+    expect(asked[asked.length - 1].get('offset')).toBe('5'); expect(page()).toBe('2 / 4'); expect(rows()).toBe(5);
+    expect(box.querySelector('[data-rows] .ev')!.textContent).toContain('14:54');
     for (let i = 0; i < 2; i++) { await act(async () => { ($('[aria-label="다음 쪽"]') as HTMLButtonElement).click(); }); await flush(); }
-    expect(asked[asked.length - 1].get('offset')).toBe('18'); expect(page()).toBe('4 / 4'); expect(rows()).toBe(2);
+    expect(asked[asked.length - 1].get('offset')).toBe('15'); expect(page()).toBe('4 / 4'); expect(rows()).toBe(5);
     expect(($('[aria-label="다음 쪽"]') as HTMLButtonElement).disabled).toBe(true);
     expect($('[data-hs-sum]')!.textContent).toContain('사건 20 건');
+  });
+  it('한 쪽 사건 수 = 줄마다 날짜 줄이 끼어도 줄 칸 안(마지막 줄이 쪽 넘김에 가리지 않음 · Codex 19:37 날짜 6 개 80 px 가림)', () => {
+    expect(perPage(7)).toBe(5);
+    for (let r = 2; r <= 14; r++) { const per = perPage(r); expect(per * (96 + 40)).toBeLessThanOrEqual(r * 96 + 40); expect(per).toBeGreaterThanOrEqual(1); }
+  });
+  it('모드 전환 자세히 「그날 모드 바뀜」 = 모드 전환만 따로 받음: 그날 다른 사건 20 건 사이에 있어도 셋 다 (Codex 19:37)', async () => {
+    MODEDAY = true; serve(); await open(false);
+    await act(async () => { (box.querySelector('[data-rows] .ev') as HTMLElement).click(); }); await flush();
+    expect(asked.some((q) => q.getAll('code').includes('MODE_CHANGED') && q.get('robot_id') === 'r-a')).toBe(true);
+    expect([...box.querySelectorAll('[data-mode-day-item]')].map((x) => x.getAttribute('data-mode-day-item'))).toEqual(['m3', 'm2', 'm1']);
+    expect($('[data-mode-day-item="m1"]')!.getAttribute('aria-current')).toBe('true');
   });
   it('필터를 걸면 수와 쪽수가 같이 바뀌고 첫 쪽부터 (주의 5 건 = 1 / 1 · 쪽 넘김 없음)', async () => {
     PAGED = true; serve(); await open(false);
