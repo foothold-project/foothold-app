@@ -156,7 +156,7 @@ it('폰을 열기 전에 도착한 PC QR을 새로 발급하지 않고 표시하
 });
 
 it.each(['empty', 'obstacles'] as const)('시뮬 환경 %s의 세계를 자동 이름으로 띄우고 로봇을 연다', async (env) => {
-  const worlds = (['empty', 'obstacles'] as const).map((kind) => ({ id: `sim-${kind}`, name: kind, description: '', env: kind }));
+  const worlds = (['empty', 'obstacles'] as const).map((kind) => ({ id: kind === 'obstacles' ? 'obstacle_arena/f1' : `sim-${kind}`, name: kind, description: '', env: kind }));
   simCatalog(worlds);
   const start = vi.spyOn(api, 'simStart').mockResolvedValue({ robot_id: 'slot' } as never);
   const save = vi.spyOn(api, 'saveRobot').mockResolvedValue(robot);
@@ -167,7 +167,7 @@ it.each(['empty', 'obstacles'] as const)('시뮬 환경 %s의 세계를 자동 �
   expect(box.querySelector<HTMLInputElement>('input[name="name"]')!.value).toBe('');
   await click(`[data-sim-env-chip="${env}"]`);
   await click('[data-sim-make]');
-  expect(start.mock.calls).toEqual([[{ world_id: `sim-${env}`, robot_id: 'slot', auto_name: true }, undefined]]);
+  expect(start.mock.calls).toEqual([[{ world_id: env === 'obstacles' ? 'obstacle_arena/f1' : `sim-${env}`, robot_id: 'slot', auto_name: true }, undefined]]);
   expect(save).not.toHaveBeenCalled();
   expect(done).toHaveBeenCalledWith('slot');
 });
