@@ -149,7 +149,7 @@ function ScenePlace({ scene, shot, children }: { scene: Scene; shot: string; chi
     <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0 }}><span><Ic d={IC.pin} s={15} /> 일어난 곳</span>
       {scene.floor || scene.pos ? <><b style={{ fontSize: '17px' }} data-scene-place>{scene.floor ?? `x ${scene.pos![0].toFixed(1)} · y ${scene.pos![1].toFixed(1)}`}</b>
         <span>{scene.floor && scene.pos ? `지도 x ${scene.pos[0].toFixed(1)} · y ${scene.pos[1].toFixed(1)} m` : scene.pos ? '지도 좌표 (m)' : '좌표 기록 없음'}</span>
-        {scene.assigned && <span data-scene-assigned title="관절 · 몸 자세 · 시각은 Go2 X 실기 Jetson 기록 그대로">현장 배정 · 관절은 실기 기록</span>}</>
+        {scene.assigned && <span data-scene-assigned title="현장만 배정 · 관절 · 몸 자세 · 시각은 Go2 X 실기 Jetson 기록 그대로">현장 배정</span>}</>
         : <><b className="u8-none" style={{ fontSize: '17px' }}>{NONE_TEXT}</b><span>위치 기록 없음</span></>}</div></div>;
 }
 const SpeedCell = ({ scene }: { scene: Scene }) => <div style={{ flex: '1' }}><span>사건 전 속도</span>{scene.speed !== null ? <><b data-scene-speed><Ic d={IC.gauge} s={20} />{scene.speed.toFixed(1)} m/s</b><span>사건 전 3 초 평균</span></>

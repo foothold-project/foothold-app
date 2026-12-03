@@ -978,7 +978,7 @@ describe('사건 자세히(u8_4)', () => {
     expect(f.querySelector('[data-scene-alert]')!.getAttribute('data-scene-alert')).toBe('none');
     expect(f.querySelector('[data-scene-shot]')!.getAttribute('data-scene-shot')).toBe('poster');
     expect(f.querySelector('img')!.getAttribute('src')).toBe(poster);
-    expect(f.querySelector('[data-scene-assigned]')!.textContent).toBe('현장 배정 · 관절은 실기 기록');
+    expect(f.querySelector('[data-scene-assigned]')!.textContent).toBe('현장 배정');
   });
   it('로봇 시각 없음 · 로봇 없음 · 이름 모르는 사람 · 로봇 보기 없음', async () => {
     two(); await open('#/history');
