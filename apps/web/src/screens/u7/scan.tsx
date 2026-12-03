@@ -5,7 +5,7 @@ import { useLang } from '../../lang';
 import { mapName, placeLabel } from './map-names';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { batPct, lost as robotLost } from '../../fake';
-import type { MapVersion, MappingPostJob, MappingProgress } from '../../../../contracts/ts';
+import type { MapVersion, MappingPostJob, MappingProgress, SimStartRequest } from '../../../../contracts/ts';
 import type { Robot, User } from '../../fake';
 import { DriveView, FeedNone, SD_NOTE, canDrive, useServerDrive } from '../../serverdrive';
 import { quietFeed, useDriveFeed, type DriveCh, type DriveFeed } from '../../drivemedia';
@@ -16,12 +16,11 @@ import { TOAST_MS, useToast } from '../../proto/toasts';
 import { leaseNow, rt, useLive } from '../../rt';
 import { SimCam, Stick } from '../u4/robotu4';
 import { useSimLidar } from '../u4/simsense';
-import { scanNext, scanOff, scanRobotTags, scanRobots } from '../scanentry';
+import { busyRun, scanNext, scanOff, scanRobotTags, scanRobots } from '../scanentry';
+import { scanBusy } from '../../scanbusy';
 import { CANCEL_LABEL, CANCEL_YES, devPlain, makers, POST_DONE, NOT_STARTED, notStarted, notStartedLine, ROBOT_CUT, KEEPS_REC, LINK_LOST } from '../mapmake';
 import { demoSlamApi } from '../demoscan';
-import { scanHash } from '../../menu';
-import { inMapTab } from '../mapbase';
-import { api } from '../../api';
+import { api, ApiFail } from '../../api';
 import { GLIM_STAGE, MapBox, POST_STAGE, SPLAT_NONE, postFail, postUnpublished, postLine, postPct, splatNone, Sources, LIO_RESTART, LIO_WHY, RECEIVED_TEXT, SLOW_TEXT, STALE_TEXT, clock, failText, meters, points, useLioRestart, useMakeMap } from '../mapmake';
 import type { Place } from '../maps';
 import { SlamGrid, SlamView, useSlamLive } from '../slammap';
@@ -38,6 +37,9 @@ const PAUSABLE = new Set(['STARTING', 'RUNNING', 'UNKNOWN']);
 /** rbtn 열쇠 → 기다리는 동작(회전 표시) */
 const ACT_OF: Record<string, string> = { start: 'start', restart: 'start', finish: 'save', 'cancel-yes': 'cancel', cancel: 'cancel', pause: 'pause', resume: 'resume' };
 export const OFF_PICK = '로봇 연결 안 됨', NO_PICK = '스캔할 로봇 0 대';
+export const MOVE_NO_WORLD = '이 층은 시뮬 월드가 없어 시뮬 로봇을 옮길 수 없습니다. 실기 로봇으로 스캔하세요.', MOVE_FAIL = '이 층으로 옮기지 못했습니다.';
+/** 실기가 다른 층에 있을 때 안내(팀장 22:30 3 · 막지 않음) */
+export const REAL_ELSEWHERE = (name: string) => `${name} 은 다른 층에 있습니다. 로봇을 이 층으로 옮긴 뒤 스캔을 시작하세요.`;
 export const PAUSED_TEXT = '잠시 멈춤 · 점을 더하지 않습니다(위치 · 녹화는 이어 감). 「이어 하기」 를 누르면 다시 모읍니다.';
 const light = () => typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light';
 const fin = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && x >= 0;
@@ -129,30 +131,57 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const leave = () => back(!!p || !!m.saved);   // 그 층 스캔 세션이 있으면 층의 스캔 상태로, 없으면 지도 탭 고르기로(maps.tsx · 팀장 12/07 img19)
   // 로봇 고르기(필요할 때만 · 팀장 11/30 13:15): 실기 전부 · 연결되고 임무 없는 로봇 위. 실기가 하나거나 내 담당이 하나면 고르기 없이 그 로봇.
   // 스캔은 총괄 · 운영자 누구나 어느 실기로든(서버 2348eab9) · 조종이 안 되면 조종 칸 「조종권 요청」. 실기가 없으면 다음 일 단추(로봇 연결)
-  const phone = usePhone(), pool = useMemo(() => scanRobots(a.user, a.robots, a.demo, !phone), [a.user, a.robots, a.demo, phone]);   // PC 고르기 = 시뮬 로봇도(파랑 배지 · B1 확정)
+  // PC 고르기 = 지금 비어 있는 로봇 전부(팀장 12/03 22:30 그림 253 「내 담당만이 아니라」): 실기 + 시뮬(데모 시뮬 · 남의 담당 포함) 중 임무가 없는 것.
+  // 임무 중인 로봇은 줄에서 빼고 수만 한 줄(busyN). 폰은 그대로 실기만
+  const phone = usePhone(), all = useMemo(() => (phone || a.demo ? scanRobots(a.user, a.robots, a.demo, false) : scanRobots(a.user, a.robots.map((r) => (r.sim && r.demo ? { ...r, demo: false } : r)), false, true)), [a.user, a.robots, a.demo, phone]);
+  const pool = useMemo(() => (phone || a.demo ? all : all.filter((r) => !busyRun(r))), [all, phone, a.demo]), busyN = all.length - pool.length;
   const [picking, setPicking] = useState(true);   // 실기가 0 · 1 대여도 고르기가 첫 단계 · 누른 뒤에야 스캔 시작(mai 04:08)
   const [pickWhy, setPickWhy] = useState('');
   const leaseSeen = useRef(false);
   const seen = !!m.p; useEffect(() => { if (seen) setPicking(false); }, [seen]);   // 세션이 있던 화면은 끝나도 고르기로 되돌리지 않음(W135)   // 연결 안 된 줄을 누름 = 섬 한 줄
   const [chPick, setCh] = useState<DriveCh | null>(null), [say, setSay] = useState('');
   // 모의 스캔(팀장 12/03 01:51): 고른 로봇이 시뮬(파랑 배지)이면 서버 스캔 작업 없이 이 화면이 시뮬 라이다로 쌓는다(mockscan.ts). makers 는 실기만이라 시뮬은 고르기 목록에서 찾음
-  const simR = !a.demo && !phone ? pool.find((r) => r.id === m.rid && r.sim === true) ?? null : null, mock = !!simR;
+  const simR = !a.demo && !phone ? all.find((r) => r.id === m.rid && r.sim === true) ?? null : null, mock = !!simR;
   const mk = useMockScan(m.rid, a.floor, a.list, mock && !!place), mp = mock ? mk.phase : null;
   const covPct = mk.stat.cov == null ? null : Math.round(mk.stat.cov * 1000) / 10;
   const [mockAsk, setMockAsk] = useState(false), [cloudV, setCloudV] = useState<'top' | '3d'>('top');
   const cur = robot ?? simR ?? null, canPick = pool.length > 1 && !busy && !(m.here && !m.stuck);
   // 오른쪽 아래 칸 기본: 시뮬(모의 스캔) · 고르기 전 = 라이다(빈 판 = 점 없는 3D 격자 · 팀장 12/07 13:30 「빈 카메라 금지」) · 실기 = 카메라(시안 u7_6)
-  const ch: DriveCh = chPick ?? (mock || !cur ? 'lidar' : 'rgb');
-  const pickShown = picking && !m.open && !p;   // 실기 0 대 = 빈 목록 · 섬 「스캔할 로봇 없음」(mai 04:11 · 격리 스택)
+  const ch: DriveCh = chPick ?? 'lidar';   // 오른쪽 아래 칸 기본 = 라이다(팀장 12/03 22:30 그림 252 1 · 실기도)
+  const pickShown = picking && !m.open && !p;
+  const locked = pickShown || !(robot ?? simR);   // 로봇을 고르기 전 = 조종 시작 · 스캔 시작 회색(팀장 22:30 4)   // 실기 0 대 = 빈 목록 · 섬 「스캔할 로봇 없음」(mai 04:11 · 격리 스택)
   const nextFor = !pickShown && !m.open && !m.mine.length && !mock ? scanNext(null) : null;
-  const noLive = pool.every((r) => scanOff(r));   // 실기 0 대 · 다 연결 안 됨 = 할 일 단추 「로봇 연결」(mai 04:44 (나))
+  const noLive = pool.every((r) => scanOff(r) && !r.sim);   // 꺼진 시뮬은 고르면 이 층에 띄우므로 「로봇 연결」 까닭이 아님   // 실기 0 대 · 다 연결 안 됨 = 할 일 단추 「로봇 연결」(mai 04:44 (나))
   // 세션 없음(취소 · 끝난 뒤 포함) + 고른 로봇 연결 안 됨 = 처음 열 때와 같은 고르기 칸 · 섬 「로봇 연결 안 됨」 풀릴 때까지 · 「로봇 연결」(W141 · run4 남는 점 2 · C4)
   const offIdle = !p && !m.open && m.prog !== undefined && !!robot && scanOff(robot);
   useEffect(() => { if (offIdle) setPicking(true); }, [offIdle]);
   const choose = (r: Robot) => {
-    if (scanOff(r)) return setPickWhy(OFF_PICK);   // 회색 줄 = 고르지 않음
+    if (scanOff(r) && !r.sim) return setPickWhy(OFF_PICK);   // 회색 줄 = 고르지 않음(실기만 · 시뮬은 「이 층으로 옮기기」 로 띄움 · 팀장 22:30 3)
     setPicking(false); setSay(''); setPickWhy('');
     if (r.id !== m.rid) { m.setRid(r.id); m.setProg(undefined); m.setMsg(null); m.setStale(false); }
+    // 시뮬 로봇이 이 층에 없음(다른 층 · 꺼짐) = 고른 것이 곧 「이 층으로 옮겨 모의 스캔」(팀장 22:30 3 · 막는 칸 없음)
+    if (r.sim && !phone && !a.demo && (scanOff(r) || rt.get(r.id).state?.location?.floor_id !== a.floor)) void moveHere(r);
+  };
+  // 고른 로봇 = 관제 · 로봇 화면 배지 「지도 스캔 중」(팀장 22:30 2 · scanbusy.ts · 이 창 안). 고르기 칸이 떠 있는 동안 · 화면을 떠나면 뺌
+  const chosen = !pickShown && cur ? cur.id : '';
+  useEffect(() => { if (!chosen) return undefined; scanBusy.set(chosen, true); return () => scanBusy.set(chosen, false); }, [chosen]);
+  // 시뮬 로봇이 다른 층 · 꺼짐 = 이 층 시뮬 월드로 다시 띄움(팀장 22:30 3 「막지 말고 이 층으로 옮겨 모의 스캔」). 서버 길 = 내리기(DELETE /simulation/robots/{id}) + 이 층 월드로 띄우기(POST · 같은 robot_id).
+  // 이 층이 어느 시뮬 월드의 층인지는 GET /simulation/worlds 의 floors[].floor_id. 월드가 없는 층 · 남의 슬롯 · 실패는 서버 글 그대로 한 줄
+  const [moving, setMoving] = useState(false), [moveWhy, setMoveWhy] = useState('');
+  useEffect(() => { setMoveWhy(''); }, [m.rid]);
+  const moveHere = async (r: Robot) => {
+    if (moving) return;
+    setMoving(true); setMoveWhy('');
+    try {
+      const w = (await api.simWorlds()).worlds.find((x) => x.floors?.some((f) => f.floor_id === a.floor));
+      const f = w?.floors?.find((x) => x.floor_id === a.floor);
+      if (!w || !f) { setMoveWhy(MOVE_NO_WORLD); return; }
+      // 먼저 내림(떠 있으면 다른 층 몸 · 꺼져 있으면 정리 기다리는 슬롯 · 서버 「내린 뒤 다시 띄우세요」). 이미 없으면 실패를 무시하고 띄우기의 답을 씀
+      await api.simEnd(r.id).catch(() => undefined);
+      const sp = w.spawn_floor_ids?.length && f.ros_floor_id ? { spawn_floor_id: f.ros_floor_id as NonNullable<SimStartRequest['spawn_floor_id']> } : {};
+      await api.simStart({ world_id: w.id, robot_id: r.id, ...sp });
+    } catch (e) { setMoveWhy(e instanceof ApiFail ? `${MOVE_FAIL} ${e.message}` : MOVE_FAIL); }
+    finally { setMoving(false); }
   };
   const dr = cur && !phone ? (canDrive({ user: a.user, phone }, cur) ? 'drive' : 'view') : null;
   const liveSt = useLive(m.rid).state, pic = useSlamLive(m.rid, p, m.link, m.src), gait = gaitShown(liveSt, m.rid);
@@ -160,6 +189,8 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const mode = GAITS.find((x) => x.g === gait)?.name ?? NOPE;
   const nost = notStarted(p);
   const st = p?.status ?? null, saving = st === 'SAVING' || st === 'FINALIZING', lio = lioOf(p), lost = st === 'RUNNING' && lio === 'bad';
+  // 실기가 다른 층에 있음 = 막지 않고 안내 한 줄(팀장 22:30 3)
+  const realAt = !mock && robot ? rt.get(robot.id).state?.location ?? null : null, realAway = !!realAt?.floor_id && realAt.floor_id !== a.floor && !st;
   // 걷기 안내 = 스캔 중 · 저장 전 · 연결됨만 · 칩 점 = 상태 색(W135 둘째 판)
   const walking = mock ? mp === 'run' : st === 'RUNNING' && !p?.times?.save_requested_at && !!robot && !scanOff(robot);
   const dotTone = mock ? (mp === 'run' ? 'ok' : mp === 'paused' ? 'warn' : 'off') : st === 'RUNNING' && !lost && !p?.paused ? 'ok' : !st || nost ? 'off' : 'warn';
@@ -205,6 +236,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   ] as [boolean, string, string, boolean][]).flatMap(([on, k, t, bad]) => (on && t ? [[k, t, bad] as [string, string, boolean]] : []));
   const realNotes: [string, string, boolean][] = ([
     [m.open && !m.here, 'elsewhere', `이 로봇은 ${m.elsewhere ? `${m.elsewhere.building.name} ${m.elsewhere.floor.name}` : '다른 층'}에서 지도를 만드는 중입니다. 그 층에서 저장하거나 취소하세요.`, true],
+    [realAway && !pickShown, 'real-away', REAL_ELSEWHERE(robot?.name ?? ''), false],
     [!!m.got, 'received', RECEIVED_TEXT, false],
     [!!gait && gait !== 'classic' && (!st || st === 'STARTING' || st === 'RUNNING'), 'notclassic', NOT_CLASSIC(mode), false],
     [!place, 'nofloor', '머리줄에서 지도 만들 층을 고르세요.', false],
@@ -295,16 +327,23 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const linkIsle = serverDown || failIsle || appCut || (!!robot && robotLost(robot));
   // 시뮬 로봇을 골랐는데 이 층에서 모의 스캔을 못 함 = 무엇이 막혔는지 + 할 일(팀장 12/07 img18 「되는지 안 되는지 알 수 없다」)
   const simAt = simR ? rt.get(simR.id).state?.location ?? null : null, simPlace = simAt?.floor_id ? a.places.find((x) => x.floor.id === simAt.floor_id) : undefined;
-  const block = mock && !pickShown && simR && (mk.why === 'elsewhere' || mk.why === 'nosite' || mk.why === 'noloc') ? (
-    mk.why === 'elsewhere' ? { title: `${simR.name} 은 다른 층에 있습니다`, why: `${simPlace ? `지금 ${placeLabel(simPlace, lang)} 에 있습니다` : '지금 지도 탭에 없는 시뮬 층에 있습니다'}. 시뮬 로봇은 있는 층에서만 모의 스캔합니다. 이 층은 실기 로봇으로 스캔합니다.`,
-        act: simPlace && inMapTab(simPlace.site) ? { label: `${placeLabel(simPlace, lang)} 에서 모의 스캔`, href: scanHash(simPlace.floor.id) } : null }
+  const away = mk.why === 'elsewhere' || (mk.why === 'noloc' && !!simR && scanOff(simR));   // 이 층에 없음(다른 층 · 꺼짐)
+  const block = mock && !pickShown && simR && (away || moving || !!moveWhy || mk.why === 'nosite' || mk.why === 'noloc') ? (
+    moving ? { title: `${simR.name} 을 이 층으로 옮기는 중`, why: '시뮬 로봇을 이 층 시뮬 월드에 다시 띄웁니다. 자리를 받으면 바로 시작할 수 있습니다.', act: null, wait: true }
+    : moveWhy ? { title: `${simR.name} 을 이 층으로 옮기지 못했습니다`, why: moveWhy, act: { label: '다시 옮기기', go: () => void moveHere(simR) } }
+    : away ? { title: `${simR.name} 은 이 층에 없습니다`, why: `${simPlace ? `지금 ${placeLabel(simPlace, lang)} 에 있습니다. ` : ''}이 층 시뮬 월드로 옮겨 모의 스캔합니다.`, act: { label: '이 층으로 옮기기', go: () => void moveHere(simR) } }
     : mk.why === 'nosite' ? { title: '이 층에는 현장 3D 가 없습니다', why: '시뮬 라이다는 현장 3D 가 있는 층에서만 잽니다. 지도 파일을 올리거나 실기 로봇으로 스캔합니다.', act: { label: '지도 올리기', go: back } }
-    : { title: `${simR.name} 위치를 기다리는 중`, why: '시뮬 로봇 위치를 받으면 바로 시작할 수 있습니다.', act: null }) : null;
+    : { title: `${simR.name} 위치를 기다리는 중`, why: '시뮬 로봇 위치를 받으면 바로 시작할 수 있습니다.', act: null, wait: true }) : null;
   const backdrop = pickShown || !!block || (mock ? mp === 'idle' && mk.pic.n === 0 : !p || nost);
   // 조종권 없이 서버 끊김 = 앱 섬 「서버 연결 끊김 · 다시 연결 중」 이 말함 · 보낸 입력이 없어 「입력 0 전달 모름」 은 뜻 없음(W160 · 로봇 탭 R-11 과 같은 규칙)
   const dWhy = (d: Drv) => (serverDown && !d.mine && d.why === SD_NOTE.link ? '' : d.why);
   const body = (d: Drv) => <div className={`proto${light() ? ' light' : ''} u7`} aria-label="지도 만들기" data-u7={lost ? 'u7_7_lost' : 'u7_6_scan'} data-mock={mp ?? undefined}>
     <div className="pane side"><span className="ttl">지도 만들기</span>
+      {/* 고른 로봇 정보(팀장 22:30 4): 로봇 · 모드 · 배터리 · 단계. 고르기 전에는 칸째 없음 */}
+      {!locked && cur && <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', columnGap: '14px', rowGap: '8px', margin: '14px 6px 2px', fontSize: '13px' }} data-scan-info>
+        {([['robot', '로봇', `${cur.name} · ${cur.sim ? '시뮬' : '실제'}`], ['mode', '모드', gait ? `${mode} Mode` : NOPE],
+          ['bat', '배터리', mock ? (simBat == null ? '-' : `${batPct(simBat)} %`) : cur.battery != null ? `${batPct(cur.battery)} %` : '-'], ['stage', '단계', moving ? '이 층으로 옮기는 중' : tlText]] as const).map(([k, n, v]) =>
+          <div key={k} style={{ display: 'contents' }} data-scan-info-row={k}><span className="mu2" style={{ fontWeight: 600 }}>{n}</span><b style={{ fontWeight: 700 }}>{v}</b></div>)}</div>}
       <div style={{ marginTop: '10px' }}>
         {mock ? <>
           {step('start', mp !== 'idle' ? 'done' : '', '스캔 시작', '시뮬 로봇 · 모의 스캔')}
@@ -365,22 +404,23 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
           <span className="u7-scan-guide-icon"><Ic d={I.flag} s={18} /></span>빗금은 아직 빔이 닿지 않은 곳입니다</div>
         : st === 'RUNNING' && !m.asked && <div className="g dk tl u7-scan-guide" data-scan-return>
           <span className="u7-scan-guide-icon"><Ic d={I.flag} s={18} /></span>출발점으로 돌아와 끝내면 더 정확합니다</div>}
-      {pickShown && <div className="g dk u7-scanpick" role="group" aria-label="로봇 고르기" data-scan-pick>
+      {pickShown && <div className="g dk u7-scanpick" role="group" aria-label="로봇 고르기" data-scan-pick style={pool.length > 6 ? { width: '780px', overflow: 'hidden' } : undefined}>
         <span className="ttl" style={{ fontSize: '18px' }}>어떤 로봇으로 스캔할까요</span>
         {title && <span className="mu2" style={{ fontSize: '13px', fontWeight: 600 }} data-scan-pick-where translate="no">{title}</span>}
-        {pool.map((r) => { const [own, link] = scanRobotTags(a.user, r), gone = scanOff(r);   // 연결 안 됨 = 회색 줄 · 줄에 따로 글 없음(까닭은 누르면 섬)
+        <div style={pool.length > 6 ? { display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: '8px' } : { display: 'contents' }} data-scan-pick-rows>
+        {pool.map((r) => { const [own, link0] = scanRobotTags(a.user, r), gone = scanOff(r) && !r.sim, link = r.sim && scanOff(r) ? '꺼짐' : link0;   // 꺼진 시뮬 = 고르면 이 층에 띄움   // 연결 안 됨 = 회색 줄 · 줄에 따로 글 없음(까닭은 누르면 섬)
           return <div key={r.id} className="frow" role="button" tabIndex={0} aria-pressed={!picking && cur?.id === r.id} aria-disabled={gone || undefined} data-scan-robot={r.id} data-scan-link={link}
             onClick={() => choose(r)} onKeyDown={(e) => { if (e.key === 'Enter') choose(r); }}>
-            <Ic d={I.robot} s={18} /><b>{r.name}</b>{!a.demo && <span className={`tag ${r.sim ? 'rehearse' : 'm'}`} data-scan-kind={r.sim ? 'sim' : 'real'}>{r.sim ? '시뮬' : '실제'}</span>}{link && !gone && <span className={`tag${link === '비어 있음' ? ' m' : link === '임무 중' ? ' w' : ''}`}>{link}</span>}<span className="tag">{own}</span></div>; })}
+            <Ic d={I.robot} s={18} /><b>{r.name}</b>{!a.demo && <span className={`tag ${r.sim ? 'rehearse' : 'm'}`} data-scan-kind={r.sim ? 'sim' : 'real'}>{r.sim ? '시뮬' : '실제'}</span>}{link && !gone && <span className={`tag${link === '비어 있음' ? ' m' : link === '임무 중' ? ' w' : ''}`}>{link}</span>}<span className="tag">{own}</span></div>; })}</div>
+        {busyN > 0 && <span className="mu2" style={{ fontSize: '12.5px', textAlign: 'center' }} data-scan-pick-busy>임무 중인 로봇 {busyN} 대는 뺐습니다</span>}
         {noLive && scanNext(null).acts.map((x) => <a key={x.k} className="btnp" href={x.href} data-scan-act={x.k}>{x.label}</a>)}
       </div>}
-      {block && <div className="g dk u7-scanpick" role="group" aria-label="막힌 까닭" data-scan-block={mk.why}>
-        <span className="ttl" style={{ fontSize: '18px' }}>{block.title}</span>
+      {block && <div className="g dk u7-scanpick" role="group" aria-label="막힌 까닭" data-scan-block={moving ? 'moving' : moveWhy ? 'move-fail' : away ? 'away' : mk.why}>
+        <span className="ttl" style={{ fontSize: '18px', display: 'flex', alignItems: 'center', gap: '10px' }}>{'wait' in block && block.wait && <span className="u7-spin" aria-hidden="true" />}{block.title}</span>
         <span className="mu2" style={{ fontSize: '13.5px', fontWeight: 600, lineHeight: 1.55 }} data-scan-block-why>{block.why}</span>
         <div className="row u7-scanpick-acts">
-          <button type="button" className="btnp" data-scan-block-act="repick" onClick={() => { setPicking(true); setPickWhy(''); }}>다른 로봇 고르기</button>
-          {block.act && (block.act.href ? <a className="btns" href={block.act.href} data-scan-block-act="go">{block.act.label}</a>
-            : <button type="button" className="btns" data-scan-block-act="go" onClick={() => block.act?.go?.()}>{block.act.label}</button>)}</div>
+          {block.act && <button type="button" className="btnp" data-scan-block-act="go" onClick={() => block.act?.go?.()}>{block.act.label}</button>}
+          <button type="button" className="btns" data-scan-block-act="repick" onClick={() => { setPicking(true); setPickWhy(''); }}>다른 로봇 고르기</button></div>
       </div>}
       {nextFor && <div className="g dk u7-scanpick" role="group" aria-label="다음 할 일" data-scan-next>
         <span className="ttl" style={{ fontSize: '18px' }}>지도 스캔</span>
@@ -411,15 +451,19 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       {d.can && <><Stick side="L" put={d.stick} sim={d.sim} /><Stick side="R" put={d.stick} sim={d.sim} /></>}
     </div>
     <div className="rcol">
+      {/* 순서 = 사용 흐름(팀장 22:30 그림 252 1 · 4): 로봇 고르기 → 조종 시작 → 스캔 시작. 고르기 전에는 둘 다 회색 잠금 */}
+      {cur && d.can && !locked ? <div className={`g dk btn${d.mine ? ' drv' : ''}`} role="button" tabIndex={0} data-scan-drive={d.mine ? 'mine' : 'take'} aria-disabled={(!d.mine && !!d.takeWhy) || moving || undefined} title={d.mine ? undefined : d.takeWhy || undefined}
+        onClick={() => { if (moving) return; if (d.mine) { d.zero(); rt.release(cur.id); } else if (d.takeWhy) setSay(d.takeWhy); else { setSay(''); d.take(); } }}><Ic d={I.joy} s={18} />{d.mine ? '조종 끝내기' : '조종 시작'}</div>
+        : locked && <div className="g dk btn" role="button" tabIndex={0} aria-disabled data-scan-drive="locked" title={locked ? '로봇을 먼저 고르세요' : undefined}><Ic d={I.joy} s={18} />조종 시작</div>}
       {/* 진행 상황을 한 번도 못 받음 = 취소는 살아 있음(누르면 한 번 더 읽고 열린 세션을 취소 · app-lx 04:41) */}
-      {mock ? (mp === 'idle' ? rbtn('start', I.ok, '스캔 시작', mk.start, { pri: true, off: !!mk.why || pickShown })
+      {mock ? (mp === 'idle' ? rbtn('start', I.ok, '스캔 시작', mk.start, { pri: true, off: !!mk.why || locked || moving })
         : mp === 'done' ? <>{rbtn('mock-list', I.ok, '지도 목록으로', toList, { pri: true })}{rbtn('mock-ply', I.box, '점구름 받기', mk.download)}{rbtn('mock-again', I.play, '다시 스캔', mk.reset)}</>
         : <>{mp === 'paused' ? rbtn('resume', I.play, '이어 하기', mk.resume, { pri: true }) : rbtn('pause', I.pause, '잠시 멈춤', mk.pause)}
           {rbtn('finish', I.ok, '스캔 끝내기', () => { setMockAsk(false); mk.finish(); }, { pri: true, off: !mk.stat.pts })}
           {mockAsk ? rbtn('cancel-yes', I.x, CANCEL_YES, () => { setMockAsk(false); mk.reset(); }) : rbtn('cancel', I.x, CANCEL_LABEL, () => setMockAsk(true))}</>) : <>
       {m.prog === undefined && !!m.poll && (m.ask ? rbtn('cancel-yes', I.x, CANCEL_YES, () => act('cancel'), { free: true }) : rbtn('cancel', I.x, CANCEL_LABEL, () => m.setAsk(true), { free: true }))}
       {m.open && !m.here ? null : !st
-        ? rbtn('start', I.ok, '스캔 시작', () => act('start'), { pri: true, off: !place || !robot || scanOff(robot) || m.prog === undefined || pickShown })
+        ? rbtn('start', I.ok, '스캔 시작', () => act('start'), { pri: true, off: !place || !robot || scanOff(robot) || m.prog === undefined || locked })
         : <>{/* A1 잠시 멈춤 · 이어 하기(POST slam/pause · resume · 진행 paused) · 스캔 중(STARTING · RUNNING · UNKNOWN)만 */}
           {p?.paused ? rbtn('resume', I.play, '이어 하기', () => act('resume'), { pri: true, off: !PAUSABLE.has(st ?? '') })
             : rbtn('pause', I.pause, '잠시 멈춤', () => act('pause'), { off: !PAUSABLE.has(st ?? '') })}
@@ -427,13 +471,8 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
           {nost ? rbtn('restart', I.play, '다시 시작', () => act('start'), { pri: true, off: !place || !robot || scanOff(robot) })
             : !m.isStale && rbtn('finish', I.ok, m.stuck ? (m.asked || st === 'FAILED' ? '다시 저장' : '스캔 끝내기') : '스캔 끝내기', () => act('save'), { pri: true, off: !(st === 'RUNNING' || m.stuck) })}
           {m.ask ? rbtn('cancel-yes', I.x, CANCEL_YES, () => act('cancel'), { free: true }) : rbtn('cancel', I.x, CANCEL_LABEL, () => m.setAsk(true), { free: true })}</>}</>}
-      {cur && d.can && <div className={`g dk btn${d.mine ? ' drv' : ''}`} role="button" tabIndex={0} data-scan-drive={d.mine ? 'mine' : 'take'} aria-disabled={(!d.mine && !!d.takeWhy) || undefined} title={d.mine ? undefined : d.takeWhy || undefined}
-        onClick={() => { if (d.mine) { d.zero(); rt.release(cur.id); } else if (d.takeWhy) setSay(d.takeWhy); else { setSay(''); d.take(); } }}><Ic d={I.joy} s={18} />{d.mine ? '조종 끝내기' : '조종 시작'}</div>}
       {lease(d)}
-      {/* 모의 스캔(시뮬 로봇) = 큰 정지 없음(팀장 12/07 13:30 「K-10 고른 뒤 아래 정지 줄 없앰」 · 시안 u7_6 rcol 은 잠시 멈춤 · 스캔 끝내기뿐 · 정지는 머리줄 「모두 정지」).
-          실기 = 큰 정지 늘 그대로(W70 · W164 · W168 · 실기 안전) */}
-      {!mock && cur && d.stopPress && <div className="stop" role="button" tabIndex={0} aria-label="비상 정지 · 이 로봇" data-scan-stop {...d.stopPress}
-        style={{ position: 'relative', marginTop: 'auto', height: '96px', flex: 'none', fontSize: '15px' }}><Ic d={I.stop} s={24} />정지</div>}
+      {/* 이 화면의 큰 「정지」 는 뺌(팀장 12/03 22:30 그림 252 1 · 정지는 머리줄 「모두 정지」 · 키보드 Space 는 useServerDrive 그대로) */}
     </div>
   </div>;
   return !cur ? <NoDrive>{body}</NoDrive> : dr === 'drive' ? <Driven key={cur.id} user={a.user} r={cur}>{body}</Driven> : <Viewed key={cur.id} r={cur}>{body}</Viewed>;
