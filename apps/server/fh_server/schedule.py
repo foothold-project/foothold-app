@@ -242,6 +242,16 @@ def install(app, DB, Identity, fail):
             fail(422, 'DUTY_NO_CREW', '근무조가 없는 로봇입니다.')
         return add_slot(body, user, db, idempotency_key, duty=True)
 
+    @app.get('/api/v1/schedule/duty-slots/{slot_id}/duty')
+    def read_duty(slot_id: UUID, auth: Identity, db: DB):
+        # 표지를 바꾸기 전에 지금 값을 읽는다 (12/03 6 차 반려 2): 편성 도구가 이미 true 인 칸에 표지 요청을 보내지 않게.
+        # 일반 일정 응답 (ScheduleSlot) 에는 duty 를 넣지 않는다 (재검토 1). 표지 길과 같은 관리자 전용.
+        user = auth[0]
+        if user.role != 'ORG_ADMIN':
+            fail(403, 'FORBIDDEN', '근무조 순찰 칸은 관리자만 볼 수 있습니다.')
+        row = find(db, user, slot_id)
+        return dict(id=str(row.id), duty=row.duty)
+
     @app.post('/api/v1/schedule/duty-slots/{slot_id}/duty')
     def mark_duty(slot_id: UUID, auth: Identity, db: DB, duty: Annotated[bool, Body(embed=True)] = True):
         # 이미 있는 칸의 근무조 표지 (12/03 4 차 반려 d): 이주 전에 만든 v3 칸 (duty false) 을 편성 도구가 제자리에서

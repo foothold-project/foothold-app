@@ -509,8 +509,10 @@ def _register(api, args, plan, ledger):
                 # 이주 전에 만든 칸 (duty false) 은 관리자 전용 표지 길로 제자리에서 근무조 순찰로 고친다 (12/03 4 차 반려 d).
                 # 서버가 조건 (조 있는 시뮬 · 시나리오 · 배정 · 시작 전) 을 다시 보고, 이미 true 면 바꾸지 않는다.
                 s0 = mine[0]
+                # 이미 true 인 칸은 보내지 않는다 (6 차 반려 2): 응답을 잃으면 mark_pending 롤백이 원래 true 를 false 로 바꾼다.
                 if (not args.single_crew and s0.get('kind') == 'CONFIRMED' and s0.get('run_state') is None
-                        and s0.get('assignment_id')):
+                        and s0.get('assignment_id')
+                        and (api.call('GET', f'/api/v1/schedule/duty-slots/{s0["id"]}/duty') or {}).get('duty') is False):
                     # 보내기 전에 ledger 에 적는다: 서버가 바꾸고 응답만 잃어도 되돌릴 수 있게 (12/03 5 차 반려 4)
                     pending = ledger.setdefault('mark_pending', [])
                     pending.append(s0['id'])

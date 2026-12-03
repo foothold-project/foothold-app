@@ -322,6 +322,12 @@ class Scheduler:
                                                 self.settings.shift_handover_min) is not None or bool(
             self.settings.shift_change_times and shift.busy(soon, self.settings.busy_hours))
         self.warn(await asyncio.to_thread(upcoming, self.factory, self.org_id, at, hold=hold_soon))
+        # 사람 조종권을 쥔 로봇의 충전 칸은 실행을 잡기 전에 끝낸다 (12/03 6 차 반려 1): OFF 를 보냈어도 칸 행이 남으면
+        # 이번 틱 claim_due 가 그 로봇의 예정 순찰을 SKIPPED / CHARGING 으로 닫는다.
+        held = {rid for rid, until in (await asyncio.to_thread(charging, self.factory, self.org_id, at)).items()
+                if until is not None and self.user_holds(rid)}
+        if held:
+            await asyncio.to_thread(shift.end_charge, self.factory, self.org_id, held, at)
         charging_skips = []
         claimed = await asyncio.to_thread(claim_due, self.factory, self.org_id, at, real_enabled=self.real_enabled,
                                           hold=hold, skipped=charging_skips)
@@ -400,6 +406,15 @@ class Scheduler:
         self.charge_held.discard(rid)
         if self.rt.put(peer, frame):
             self.charge_sent[rid] = (peer, frame)
+        # 칸 행도 지금 끝낸다 (가용성이 다음 틱까지 CHARGING 으로 남지 않게, 6 차 반려 1). 틱 첫머리에서도 다시 끝낸다.
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        at = self.clock()
+        task = loop.create_task(asyncio.to_thread(shift.end_charge, self.factory, self.org_id, {rid}, at))
+        self.__dict__.setdefault('charge_end_tasks', set()).add(task)
+        task.add_done_callback(self.charge_end_tasks.discard)
 
     def live_charge_until(self, robot_id):
         """Availability for the configured fleet's existing pose-based charging."""
