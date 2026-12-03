@@ -222,11 +222,12 @@ export const why = (e: ApiFail) => (e.status === 404 ? `${e.message} 로봇 담�
 /** 서버 목록(최신순) + cursor 로 더 받기. 필터가 바뀌면 처음부터 · 앞 요청의 늦은 답은 버린다 */
 /** off = 받지 않음(빈 목록 · 요청 0) · 폰 알림 목록(phonehistory.tsx)이 등급 칸을 고르지 않았을 때 */
 /** page 를 주면 그 쪽만 서버 offset 으로 받는다(기록 탭 쪽 넘김 · 쪽수 = total ÷ limit · 조정 12/03 19:15). 안 주면 cursor 로 이어 받기 */
-export function useEvents(f: Filter, cancel: AbortSignal | undefined, limit: number, off = false, page?: number) {
+/** at = page 대신 서버 offset 을 그대로(기록 탭 묶기 쪽 넘김: 한 쪽에 실제로 쓴 원래 사건 수만큼 다음 쪽이 시작 · 팀장 22:30) */
+export function useEvents(f: Filter, cancel: AbortSignal | undefined, limit: number, off = false, page?: number, at?: number) {
   const [items, setItems] = useState<Ev[]>([]), [next, setNext] = useState<string | null>(null), [busy, setBusy] = useState(true), [err, setErr] = useState<ApiFail | null>(null);
   const [total, setTotal] = useState<number | null>(null);   // 서버가 센 이 필터의 전체 수(cursor 없이 받을 때 · 옛 서버는 없음)
-  const seq = useRef(0), fkey = off ? 'off' : `${params(f)?.toString() ?? 'bad'}|${limit}`, key = page === undefined ? fkey : `${fkey}#${page}`, counted = useRef('');
-  const ask = () => { const q = params(f); if (q) { q.set('limit', String(limit)); if (page) q.set('offset', String(page * limit)); } return q; };
+  const seq = useRef(0), fkey = off ? 'off' : `${params(f)?.toString() ?? 'bad'}|${limit}`, key = page === undefined ? fkey : `${fkey}#${page}@${at ?? ''}`, counted = useRef('');
+  const ask = () => { const q = params(f); if (q) { q.set('limit', String(limit)); const o = at ?? (page ? page * limit : 0); if (o) q.set('offset', String(o)); } return q; };
   const load = (cursor?: string) => {
     const n = ++seq.current, q = ask();
     if (!cursor) { setItems([]); setNext(null); if (counted.current !== fkey) setTotal(null); }   // 다른 필터의 목록 · 수를 이 필터 결과처럼 보이지 않게(같은 필터 다른 쪽이면 수는 그대로)

@@ -331,20 +331,19 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
 });
 
 describe('표 쪽 넘김(1920x1080 스크롤 0 · 시안 밖 · 새로 그림)', () => {
-  it('한 쪽 = 줄마다 날짜가 바뀌어도 줄 칸에 드는 사건 수(16:9 5 건) · 쪽수 = 서버 total ÷ 5 · › 는 서버 offset 으로 그 쪽 · 판 맨 아래 고정 (조정 12/03 19:15 · Codex 19:37)', async () => {
+  it('한 쪽 = 줄 칸에 드는 줄(재지 못하면 7 - 1 = 6 줄 · 받기는 서버 한도 100 건) · 쪽수 = 남은 사건 ÷ 6 · › 는 쓴 사건 뒤 offset · 판 맨 아래 고정 (팀장 22:30 그림 242 · 조정 12/03 19:15)', async () => {
     PAGED = true; serve(); await open(false);
     const rows = () => box.querySelectorAll('[data-rows] .ev').length, page = () => $('[data-page]')!.textContent, pager = () => $('[data-pager]')!;
-    expect(rows()).toBe(5); expect(page()).toBe('1 / 4');
-    expect(asked[asked.length - 1].get('limit')).toBe('5'); expect(asked[asked.length - 1].get('offset')).toBeNull();
+    expect(rows()).toBe(6); expect(page()).toBe('1 / 4');
+    expect(asked[asked.length - 1].get('limit')).toBe('100'); expect(asked[asked.length - 1].get('offset')).toBeNull();
     expect($('[data-hs-sum]')!.textContent).toContain('사건 20 건'); expect($('[data-hs-sum]')!.textContent).not.toContain('이상');
     expect(pager().parentElement).toBe($('[data-hs-main]'));            // 줄 칸(data-rows) 안이 아님 = 줄 수에 따라 움직이지 않음
     expect(pager().previousElementSibling).toBe($('[data-rows]'));
     expect(box.textContent).not.toContain('받은 사건');
     await act(async () => { ($('[aria-label="다음 쪽"]') as HTMLButtonElement).click(); }); await flush();
-    expect(asked[asked.length - 1].get('offset')).toBe('5'); expect(page()).toBe('2 / 4'); expect(rows()).toBe(5);
-    expect(box.querySelector('[data-rows] .ev')!.textContent).toContain('14:54');
+    expect(asked[asked.length - 1].get('offset')).toBe('6'); expect(page()).toBe('2 / 4'); expect(rows()).toBe(6);
     for (let i = 0; i < 2; i++) { await act(async () => { ($('[aria-label="다음 쪽"]') as HTMLButtonElement).click(); }); await flush(); }
-    expect(asked[asked.length - 1].get('offset')).toBe('15'); expect(page()).toBe('4 / 4'); expect(rows()).toBe(5);
+    expect(asked[asked.length - 1].get('offset')).toBe('18'); expect(page()).toBe('4 / 4'); expect(rows()).toBe(2);
     expect(($('[aria-label="다음 쪽"]') as HTMLButtonElement).disabled).toBe(true);
     expect($('[data-hs-sum]')!.textContent).toContain('사건 20 건');
   });

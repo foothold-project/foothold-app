@@ -162,3 +162,7 @@
 .u8 .u8-modeday button.on{border-color:rgba(0,195,137,.6);background:rgba(0,195,137,.1)}
 .proto.light.u8 .u8-modeday button{background:#F6F7F6;border-color:#DCE0DE}
 .proto.light.u8 .u8-modeday button.on{border-color:#18a07e;background:rgba(24,160,126,.08)}
+/* 예행 보고서 쪽(팀장 22:30 그림 244): 목록 칸 자리(왼쪽 거르기 판 오른쪽)를 위아래로 다 씀 */
+.u8 .u8-report .mrep.mrep-panel{top:88px;height:auto}
+/* 보고서 쪽 지점 표는 줄 높이 그대로(칸 높이만큼 늘이지 않음) · 지점 12 줄까지 */
+.u8 .u8-report .mrep-grid>table{align-self:start}
