@@ -1,16 +1,24 @@
 """jbundle-link 검토 JL1 · JL2 (app-reviewer f9e79aea 판정 12/01 22:12).
 
-JL1: 같은 조종권자 재연결 대기 (link_hold) 로 승인을 남겨도 disconnect 는 임무를 CANCELED · LEASE_LOST 로 끊고
-     움직임은 0 이다 (임무 이어 가기는 L2 범위 밖).
+JL1: 같은 조종권자 재연결 대기 (link_hold) 로 승인을 남겨도 disconnect 의 움직임은 0 이다. Codex 10차 반려 2 뒤로
+     임무는 이어 갈 수 있으면 PAUSED (link_pause) 로 두고, 이어 갈 수 없으면 지금처럼 CANCELED · LEASE_LOST 로 끊는다.
 JL2: link_hold 중이라도 재시도 없는 마지막 닫힘 (retry=False) 은 그 자리에서 transport_closed 사유로 승인을 거두고 StopMove 까지 간다.
 """
+import pytest
+
 from foothold_agent.go2_direct.sink import ZERO
 from test_go2_reconnect_resume import GatedRig
 
 
 class FakeMission:
-    def __init__(self):
+    def __init__(self, pausable=False):
         self.interrupts = []
+        self.pausable = pausable
+        self.paused = 0
+
+    def link_pause(self):
+        self.paused += 1
+        return self.pausable
 
     def interrupt(self, state, reason):
         self.interrupts.append((state, reason))
@@ -19,14 +27,16 @@ class FakeMission:
         return effects
 
 
-def test_disconnect_under_link_hold_cancels_mission_and_stands(monkeypatch):
+@pytest.mark.parametrize('pausable', [False, True])
+def test_disconnect_under_link_hold_pauses_or_cancels_mission_and_stands(monkeypatch, pausable):
     rig = GatedRig(monkeypatch)
-    rig.session.mission = mission = FakeMission()
+    rig.session.mission = mission = FakeMission(pausable)
     old = rig.gate.active
     rig.client._emit(rig.session.disconnect())
     assert rig.session.link_hold()            # 같은 조종권자: 승인 · 출력은 남는다
     assert rig.gate.active is old
-    assert mission.interrupts == [('CANCELED', 'LEASE_LOST')]
+    assert mission.paused == 1
+    assert mission.interrupts == ([] if pausable else [('CANCELED', 'LEASE_LOST')])
     old.sink.drain()
     assert old.sink.pending == ZERO           # 움직임 0
 
