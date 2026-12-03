@@ -300,7 +300,7 @@ export function HistoryU8(c: HistoryCtx) {
   // 예행 보고서는 따로 쪽(팀장 22:30 그림 244 · 승인 u15 흐름): 목록 오른쪽 위 「예행 보고서」 → 보고서 쪽 · 「목록으로」 로 돌아옴. 임무 탭 「기록 탭에서 보기」 로 오면 바로 그 쪽
   const [want] = useState(takeOpen);
   useEffect(() => { if (want) setView({ at: 'report' }); }, [want]);
-  const runs = useEvents({ ...NONE, category: 'RUN' }, c.cancel, 20, view.at !== 'report');
+  const runs = useEvents({ ...NONE, category: 'RUN' }, c.cancel, 100, view.at !== 'report');   // 지점 도착 · 일정 사건 사이에서 run_id 있는 가장 최근 실행을 찾음(20 건이면 못 찾아 빈 보고서였음 · 22:53 격리 스택)
   const runEv = runs.items.find((x) => x.run_id) ?? null;
   const [repBusy, setRepBusy] = useState(false), [repNote, setRepNote] = useState('');
   const repCsv = async () => {
