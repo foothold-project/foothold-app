@@ -16,8 +16,8 @@ from foothold_agent.go2_direct.loader import INHERITED_LOADER_OVERRIDE
 from foothold_agent.link.client import ReconnectForbidden
 from foothold_agent.go2_readonly.sdk import Subscriptions
 from .discovery import candidates, select
-from .pairing import (Pairing, front_camera_frame, nmcli_runner, origin, read_offer_qr_from_front_camera,
-                      server_online, setup_with_qr, ws_origin)
+from .pairing import (Pairing, WifiSwitchFailed, front_camera_frame, nmcli_runner, origin,
+                      read_offer_qr_from_front_camera, server_online, setup_with_qr, ws_origin)
 from .runtime import Inputs, SerialUnavailable, run
 from .storage import default_path, load, save
 from .view import Status, make_server, qr_svg
@@ -27,6 +27,69 @@ from types import SimpleNamespace
 
 
 PAIR_FAILED_WAIT_S = 8.0  # 등록 실패 말 (약 3 s) + 본체 스피커 늦음 여유
+QR_PROMPT_S = 60.0  # --wait-qr: 「QR 을 보여 주세요」 간격 (팀장 12/04 16:24 「1 분마다」)
+
+
+def wait_for_setup_qr(read_qr, say, stop, *, every=QR_PROMPT_S):
+    """--wait-qr (12/04): 아직 등록 안 된 로봇은 켜져 있는 동안 앞 카메라로 설치 QR 을 계속 기다린다 (30 초 한 번이 아님).
+    every 초마다 「QR 을 보여 주세요」 한 번. 멈춤 (stop) 이면 None. 읽은 글은 setup_with_qr 가 확인한다."""
+    while not stop.is_set():
+        say('qr-show')
+        text = read_qr(timeout=every)
+        if text:
+            return text
+    return None
+
+
+QR_READ_MAX_S = 900.0  # 서버 t='qr.read' 의 seconds 상한
+
+
+class QrReadWindow:
+    """등록된 로봇의 「QR 읽기 켜기」 (12/04 16:31 팀장, 서버 t='qr.read'). 켜진 동안 따로 실에서 1 분마다 「QR 코드를
+    보여 주세요」 를 말하며 앞 카메라로 QR 을 기다리고, 읽으면 setup_with_qr (저장된 연결이 있으니 wifi_only QR 만 받음) 로
+    Wi-Fi 만 옮긴다. 시간이 지나거나 on=false 면 끈다. 몸 · 조종권 · 연결 토큰은 건드리지 않는다."""
+
+    def __init__(self, setup, read_qr, say, *, clock=time.monotonic, thread=threading.Thread):
+        self.setup, self.read_qr, self.say, self.clock, self.thread = setup, read_qr, say, clock, thread
+        self.lock, self.until, self.cancel, self.worker = threading.Lock(), 0.0, threading.Event(), None
+
+    def __call__(self, frame):
+        seconds = frame.get('seconds')
+        on = frame.get('on') is True and type(seconds) in (int, float) and seconds > 0
+        with self.lock:
+            if not on:
+                self.until = 0.0
+                self.cancel.set()
+                return
+            self.until = self.clock() + min(float(seconds), QR_READ_MAX_S)
+            if self.worker is None or not self.worker.is_alive():
+                self.cancel = threading.Event()
+                self.worker = self.thread(target=self.loop, args=(self.cancel,), name='qr-read', daemon=True)
+                self.worker.start()
+
+    def loop(self, cancel):
+        def read(timeout):
+            left = self.until - self.clock()
+            if left <= 0:
+                cancel.set()
+                return None
+            return self.read_qr(timeout=min(timeout, left))
+        log = logging.getLogger(__name__)
+        while not cancel.is_set():
+            text = wait_for_setup_qr(read, self.say, cancel, every=QR_PROMPT_S)
+            if text is None:
+                return
+            try:
+                self.setup(lambda: text, say=self.say)
+                log.warning('QR 읽기: Wi-Fi 를 옮겼습니다')
+                return
+            except WifiSwitchFailed as error:
+                log.warning('QR 읽기 실패 (%s)', error.reason)
+                if not error.returned:
+                    return
+            except Exception as error:  # 이 실이 죽어도 에이전트 본 실은 그대로
+                log.warning('QR 읽기 오류: %s', type(error).__name__)
+                return
 
 
 class SetupVoice:
@@ -59,7 +122,9 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
     status.update(preflight={'installation_ready': report['installation_ready'], 'issues': report['issues']})
     saved_credentials = credentials = load(args.config)
     server = origin(args.server) if args.server else ws_origin(credentials.agent_ws_url) if credentials else None
-    setup_qr = getattr(args, 'setup_qr', False)
+    # --wait-qr 는 저장된 연결 (private/agent.json) 이 없을 때만 설치 QR 기다림이 된다. 등록된 기체는 그대로 (Go2 X).
+    wait_qr = getattr(args, 'wait_qr', False) and credentials is None
+    setup_qr = getattr(args, 'setup_qr', False) or wait_qr
     if server is None and not setup_qr:
         raise ValueError('first connection requires --server HTTPS origin')
     if credentials is not None and server != ws_origin(credentials.agent_ws_url):
@@ -111,15 +176,25 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
             if announce_setup is None:
                 from foothold_agent.voice.runner import announce_setup
             say = SetupVoice(announce_setup)
-            try:
-                pairing = await asyncio.to_thread(
-                    setup_with_qr, setup_qr_reader, serial=serial, runner=wifi_runner, online_for=online_for,
-                    pairing_factory=pairing_factory, credentials=None if repair else credentials, server=server,
-                    say=say)
-            except Exception:
-                # 실패 말 (qr-failed · wifi-failed · pair-failed) 이 끝나도록 잠깐 기다린 뒤 실패를 그대로 올린다.
-                await asyncio.to_thread(say.wait)
-                raise
+            reader = partial(wait_for_setup_qr, setup_qr_reader, say, stop, every=QR_PROMPT_S) if wait_qr else setup_qr_reader
+            while True:
+                try:
+                    pairing = await asyncio.to_thread(
+                        setup_with_qr, reader, serial=serial, runner=wifi_runner, online_for=online_for,
+                        pairing_factory=pairing_factory, credentials=None if repair else credentials, server=server,
+                        say=lambda cue: None if stop.is_set() else say(cue))  # 끌 때 「실패」 말 없이
+                    break
+                except WifiSwitchFailed as error:
+                    # 실패 말 (qr-failed · wifi-failed · pair-failed) 이 끝나도록 잠깐 기다린다.
+                    await asyncio.to_thread(say.wait)
+                    if stop.is_set():
+                        return
+                    # --wait-qr: 맞지 않는 QR · 와이파이 실패 · 등록 거절은 원래 와이파이로 돌아온 뒤 다시 기다린다.
+                    if not wait_qr or not error.returned:
+                        raise
+                except Exception:
+                    await asyncio.to_thread(say.wait)
+                    raise
             server = server or (pairing.server if pairing is not None else None)
         if credentials is None or repair:
             if pairing is None:
@@ -215,6 +290,15 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
         if runtime is run:
             config = Path(args.config or default_path())
             media_args['run_journal_path'] = config.with_name('run-' + credentials.robot_id + '.sqlite3')
+        if announce_setup is None:
+            from foothold_agent.voice.runner import announce_setup
+        # 등록된 로봇의 「QR 읽기 켜기」 (서버 t='qr.read'): 저장된 연결로 wifi_only QR 만 받는다.
+        media_args['qr_read'] = QrReadWindow(
+            partial(setup_with_qr, serial=serial, runner=wifi_runner, online_for=online_for,
+                    pairing_factory=pairing_factory, credentials=credentials, server=None),
+            setup_qr_reader or partial(read_offer_qr_from_front_camera,
+                                       frame_source=partial(front_camera_frame, subscriptions)),
+            SetupVoice(announce_setup))
         await runtime(credentials, nic, inputs, subscriptions, remember=remember, ready=report['installation_ready'],
                       check_nic=check_nic, status=status, stop=stop, depth_source=depth,
                       registered=pairing is not None, **media_args)
@@ -304,6 +388,8 @@ def main(argv=None):
                         help='explicitly pair again; replace the saved token only after phone confirmation succeeds')
     parser.add_argument('--setup-qr', action='store_true',
                         help='read the phone setup QR (field Wi-Fi + server); a paired robot only moves its Wi-Fi')
+    parser.add_argument('--wait-qr', action='store_true',
+                        help='no saved connection: keep waiting for the setup QR on the front camera (say every minute)')
     parser.add_argument('--onboard', action='store_true', help='fixed robot computer installation; bind directly observed body without operator confirmation')
     parser.add_argument('--nic', help='choose one detected dedicated wired NIC when there are multiple')
     parser.add_argument('--port', type=int, default=9611)

@@ -316,6 +316,12 @@ class GatedSession(DriveSession):
                 if refused is not None:
                     logging.getLogger(__name__).warning('지도 위치 맞추기 거절: %s', refused)
             return self.tick()
+        if isinstance(frame, dict) and frame.get('t') == 'qr.read':
+            # 12/04 등록된 로봇의 「QR 읽기 켜기」: 몸 · 조종권과 무관 (앞 카메라 · 말 · Wi-Fi 만). 현장 승인이 닫혀 있어도 받는다.
+            hook = getattr(self, 'qr_read', None)
+            if hook is not None and self.connected and not self.reconnect_required:
+                hook(frame)
+            return self.tick()
         if isinstance(frame, dict) and frame.get('t') == 'voice.settings':
             if self.connected and not self.reconnect_required:
                 self.voice_settings_frame(frame)  # 몸 · 조종권과 무관한 설정: 현장 승인이 닫혀 있어도 받는다
@@ -731,7 +737,7 @@ class Gate:
 async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, status, stop,
               client_factory=Client, connect=connect_approved, sink_factory=Go2Sink, remember=None,
               depth_source=None, media_factory=approved_publisher, recorder_factory=Recorder,
-              mapping_factory=None, media_uplink=None, registered=False, run_journal_path=None):
+              mapping_factory=None, media_uplink=None, registered=False, run_journal_path=None, qr_read=None):
     builtin_mapping = mapping_factory is None
     if mapping_factory is None:
         from foothold_agent.mapping.runtime import attach as mapping_factory
@@ -753,6 +759,7 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
                 last_expiry=credentials.last_field_approval_expires_at, remember=remember,
                 nic_cause=lambda: nic_cause)
     session = GatedSession(inputs.feedback, gate)
+    session.qr_read = qr_read
     if run_journal_path is not None:
         from pathlib import Path
         from foothold_agent.executor.run_outbox import RunOutbox

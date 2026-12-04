@@ -1145,7 +1145,9 @@ def announce_pair_failed(env, *, speaker_factory=speaker):
 
 
 # 설치 QR (폰 화면 → 앞 카메라) 순간의 말. 등록 마침 (registered) 은 Runner.registered() 가 낸다.
-SETUP_CUES = ('qr-seen', 'qr-failed', 'wifi-connecting', 'wifi-ok', 'wifi-failed', 'pair-failed')
+# qr-show.wav 가 없는 옛 소리 묶음은 qr-failed 「… QR 코드를 다시 보여 주세요」 로 (새 목소리를 만들지 않음).
+SETUP_FALLBACK = {'qr-show': ('qr-show', 'qr-failed')}
+SETUP_CUES = ('qr-show', 'qr-seen', 'qr-failed', 'wifi-connecting', 'wifi-ok', 'wifi-failed', 'pair-failed')
 
 
 def announce_setup(env, name, *, speaker_factory=speaker):
@@ -1154,7 +1156,7 @@ def announce_setup(env, name, *, speaker_factory=speaker):
         raise ValueError('unknown setup cue')
     if not _voice_on(env):
         return None
-    pcm = sound.Replies(env.get('FOOTHOLD_VOICE_REPLIES')).pcm(name, chime=False)
+    pcm = sound.Replies(env.get('FOOTHOLD_VOICE_REPLIES')).pcm(*SETUP_FALLBACK.get(name, (name,)), chime=False)
     return _announce(env, pcm, name, speaker_factory)
 
 

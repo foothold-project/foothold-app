@@ -38,7 +38,8 @@ os.environ['FH_MAPPING_CACHE_DIR'] = str(root/'cache/mapping')
 os.environ['FH_RECORD'] = '0'
 args = [python, '-I', '-m', 'foothold_agent.setup', '--headless', '--onboard',
         '--config', str(root/'private/agent.json'), '--wheel-dir', str(root/'bundle/wheels'),
-        '--server', config['server'], '--nic', config['nic'], '--port', str(config['port'])]
+        '--server', config['server'], '--nic', config['nic'], '--port', str(config['port']),
+        '--wait-qr']  # 12/04: 아직 등록 안 됐으면 앞 카메라로 등록 QR 을 계속 기다림 (등록된 뒤에는 아무 일 없음)
 os.execv(python, args)
 '''
 PROTECTED = {8453, 8792, *range(5180, 5184), 5190, 5191, 5195,
