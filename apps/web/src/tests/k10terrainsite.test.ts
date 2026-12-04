@@ -52,10 +52,11 @@ describe('관제 타일 뒤 2 m 도 지형 코스 판 모형 위(팀장 12/04 03
     expect(u5.tileView(f, null, loc, new Set()).pose).toBeNull();   // 아직 판을 모름
     u5.seeBoard('v-terrain', v as never);
     expect(u5.boardModel(loc)?.key).toBe('m:v-terrain:abc');
-    expect(u5.tileView(f, null, loc, new Set()).pose).toEqual({ x: 48.5, z: -8, rot: Math.PI / 2 });
-    // 팀장 12/04 18:43: 정면 · 임무 전도 지형 코스 판 위(작은 칸 · 큰 칸 · 전체 화면 모두)
-    expect(u5.tileView(f, 'front', loc, new Set())).toEqual({ front: true, pose: { x: 48.5, z: -8, rot: Math.PI / 2 } });
-    expect(u5.tileView({ onRun: false } as never, null, loc, new Set())).toEqual({ front: true, pose: { x: 48.5, z: -8, rot: Math.PI / 2 } });
+    const P = { x: 48.5, z: -8, rot: Math.PI / 2 };
+    // 팀장 12/04 19:06: 모형 판은 임무 중이든 아니든 기본 뒤 2 m(코스가 앞에) · 「전면 보기」 는 3.2 m 물린 정면 · 모두 판 위
+    expect(u5.tileView(f, null, loc, new Set())).toEqual({ front: false, pose: P, frontDist: u5.MODEL_FRONT_DIST });
+    expect(u5.tileView({ onRun: false } as never, null, loc, new Set())).toEqual({ front: false, pose: P, frontDist: u5.MODEL_FRONT_DIST });
+    expect(u5.tileView(f, 'front', loc, new Set())).toEqual({ front: true, pose: P, frontDist: u5.MODEL_FRONT_DIST });
     expect(u5.tileView({ onRun: false } as never, null, { ...(loc as object), map_version_id: 'v-factory' } as never, new Set(['v-factory'])).pose).toBeNull();   // 공장 현장 판 정면은 예전대로 점 바닥
     u5.resetSiteBoards();
     expect(u5.boardModel(loc)).toBeNull();

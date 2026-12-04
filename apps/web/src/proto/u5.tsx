@@ -382,9 +382,13 @@ export const tilePose = (l: Location | null | undefined, boards: Set<string>) =>
 /** 머리줄 시점 단추(팀장 12/02 14:30 A1): null = 기본(위 규칙) · 'front' = 모두 정면 · 'rear' = 모두 뒤 2 m(임무 전 로봇도 · 현장은 임무 중일 때만) */
 export type Face = 'front' | 'rear' | null;
 /** 모형 판(K-10 지형 코스) 위 로봇은 정면 · 임무 전에도 그 판 위(팀장 12/04 18:43 「작은 칸 · 큰 칸 · 전체 화면 모두 지형 코스 지도 위」 · 옛: 정면 = 파란 점 바닥) */
+/** 모형 판 기본 시점은 뒤 2 m(코스가 로봇 앞에 펼쳐짐 · 정면 1.25 m 는 발밑 바닥만 보여 코스로 읽히지 않음 · 팀장 19:06), 「전면 보기」 면 정면을 MODEL_FRONT_DIST 로 물려 코스가 보이게 */
+export const MODEL_FRONT_DIST = 3.2;
 export const tileView = (f: TileFacts, face: Face, l: Location | null | undefined, boards: Set<string>) => {
+  const mp = modelPose(l);
+  if (mp) return { front: face === 'front', pose: mp, frontDist: MODEL_FRONT_DIST };
   const front = face === 'front' || (face !== 'rear' && !f.onRun);
-  return { front, pose: f.onRun && !front ? tilePose(l, boards) ?? modelPose(l) : modelPose(l) };
+  return { front, pose: f.onRun && !front ? tilePose(l, boards) : null };
 };
 /** 단추 글 = 누르면 될 시점. 기본에서 보이는 타일이 이미 모두 정면이면(임무 중 0 대) 「뒤 보기」 를 내어 누를 때마다 실제로 바뀜(옛: 「전면 보기」 를 눌러도 그대로라 「기능이 안 된다」) */
 export const faceNext = (face: Face, anyRun: boolean): 'front' | 'rear' => (face === 'front' || (face === null && !anyRun) ? 'rear' : 'front');
@@ -410,7 +414,7 @@ function Cv({ f, front, hotMap, boards, lockInFlag, compact = false }: { f: Tile
   // 시뮬도 실기 · 데모와 같은 규칙(팀장 20:49 · 21:16). 파란 결은 로봇 재질 · 테두리 · 이름표로만
   const v = tileView(f, front, locOf(f), boards);
   const down = lying(f), pad = tilePad(f);
-  look.current = { pose: v.pose, front: v.front, cyber: f.sim, walk: f.walk, down, hot: hotMap, pad, breathe: tileBreathe(f, down), model: v.pose && !tilePose(locOf(f), boards) ? boardModel(locOf(f)) : null };
+  look.current = { pose: v.pose, front: v.front, frontDist: 'frontDist' in v ? v.frontDist : undefined, cyber: f.sim, walk: f.walk, down, hot: hotMap, pad, breathe: tileBreathe(f, down), model: v.pose && !tilePose(locOf(f), boards) ? boardModel(locOf(f)) : null };
   const id = f.x.id;
   // 서버 관절은 그릴 때마다 새로 읽어 보간한다(같은 화면 값이면 다시 그리지 않아도 관절은 바뀜 · 1 초 넘게 묵으면 버림).
   // 구독하지 않는 로봇(unknown 'summary')은 state 가 오지 않아 jointsNow 가 null = 걷기 기록. 관절값이 오면 그 갈래와 상관없이 관절이 먼저
@@ -711,9 +715,10 @@ function Mini({ all, sel, boards, toMap, routes }: { all: TileFacts[]; sel: stri
   // 등록 판 그림(현장 꼴 아닌 판)은 실기 로봇 위치일 때만(mai 20:45 · GATE 3d2468c3). 데모 · 시뮬은 현장 판(boards) 위치만 판 고르기에 넣음 = 그 밖 판이면 3D Top 바탕 · 그 점은 그리지 않음(Top 에 자리가 없음).
   // 단, 고른 시뮬 로봇이 3D 모형 세계 판(지형 코스처럼 점유 그림이 거의 빈 판)에 있으면 그 판의 위에서 본 그림(thumbnail · 판 px 그대로 · 로봇 탭 지도 칸과 같은 그림) 위에 점(12/03 K-10 「작은 지도에 없음」 · 조정 04:39)
   const real = (f: TileFacts) => !f.demo && !f.sim, simSel = all.find((f) => f.sim && f.x.id === sel);
-  const vid0 = miniBoard(all.map((f) => { const b = onMap(locOf(f))?.map_version_id; return { id: f.x.id, v: b && (real(f) || boards.has(b) || f === simSel) ? b : null }; }), sel), v0 = useMiniVersion(vid0), [miss, setMiss] = useState('');
+  const onModel = (f: TileFacts) => f.sim && !!boardModel(locOf(f)), solo = all.length > 0 && all.every((f) => onModel(f) || !onMap(locOf(f)));   // 보이는 로봇이 모형 판(K-10 지형 코스) 뿐이면 그 판(팀장 19:06)
+  const vid0 = miniBoard(all.map((f) => { const b = onMap(locOf(f))?.map_version_id; return { id: f.x.id, v: b && (real(f) || boards.has(b) || f === simSel || (solo && onModel(f))) ? b : null }; }), sel), v0 = useMiniVersion(vid0), [miss, setMiss] = useState('');
   const model = !!v0 && !!v0.model_sha256 && v0.source !== 'SLAM' && !factoryFrame(v0) && !isSiteBoard(v0);
-  const simOnly = !!vid0 && !!simSel && !all.some((f) => real(f) && onMap(locOf(f))?.map_version_id === vid0);   // 고른 시뮬 때문에만 고른 판
+  const simOnly = !!vid0 && (!!simSel || solo) && !all.some((f) => real(f) && onMap(locOf(f))?.map_version_id === vid0);   // 고른 시뮬 때문에만 고른 판
   const vid = simOnly && !!v0 && !model && !boards.has(vid0!) && !isSiteBoard(v0) ? null : vid0;   // 모형 없는 판의 시뮬은 예전처럼 판 없음(3D Top · 점 · 경로 없음)
   // 작은 지도 판이 현장 판(boards · 공장 꼴)이거나 판이 없으면 원래 3D Top 그림(u5.css .mini 바탕 · 점 · 경로 = 시안 변환 · W103 팀장 20:18). 다른 등록 판만 W52 판 그림. 점 · 경로는 두 쪽 다 그 판 위 것만
   // 3D Top 그림 위에 그릴 판. 데모 현장(시뮬 월드)의 층이어도 3D 모형 세계 판(지형 코스 · 판 꼴이 공장과 다름)은 Top 그림에 자리가 없어 제 그림으로(12/04 실측: K-10 판이 demoBoards 에 들어 점이 칸 밖으로 빠짐)
