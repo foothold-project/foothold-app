@@ -493,8 +493,9 @@ def test_disconnect_closes_readers_then_stops_owned_services_without_restart(tmp
     start=command();rt.command(start)
     wait_for(lambda:rt.services.status=='STARTED')
     enabled.value=False
+    time.sleep(.05);clock.t=6   # 몸 확인 유예 (LOCAL_DISABLE_GRACE_S 5 초) 가 지난 뒤에 끝낸다
     wait_for(lambda:bool(closed))
-    clock.t=11
+    clock.t=17
     wait_for(lambda:not rt.services.owned)
     enabled.value=True;rt.online=True;rt.command(start)
     time.sleep(.08)
