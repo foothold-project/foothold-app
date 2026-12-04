@@ -37,11 +37,13 @@ describe('사전 · 규칙', () => {
       ['무엇을 왜 바꿨는지', 'What changed and why'], ['3D 는 보기만 · 편집 도구를 고르면 2D 로 돌아갑니다', '3D is view only · picking an edit tool returns to 2D'],
       ['빈 곳에 떠 있는 작은 점을 지웁니다', 'Removes small points floating in empty space'], ['시뮬에만 있는 상자를 지도에 놓습니다 · 실측 그림은 그대로', 'Places a sim-only box on the map · the measured map stays as is'],
       ['새 펌프 · 시뮬에만 있는 물체', '새 펌프 · sim-only object'],
+      ['시뮬 물체 새 펌프', 'Sim object 새 펌프'], ['시뮬 물체 새 펌프 지우기', 'Remove sim object 새 펌프'], ['가로(m)', 'Width (m)'], ['돌림(도, 반시계 +)', 'Rotation (deg, counterclockwise +)'], ['이 요소 지우기', 'Remove this element'],
+      ['지도를 누르면 시뮬 상자를 놓습니다', 'Tap the map to place a sim box'], ['점선은 시뮬에만 있는 것 · 실측 점은 그대로 둡니다', 'Dashed boxes exist only in sim · measured points stay as they are'],
       // 로봇 점검 · 설정
       ['시뮬 세계', 'Sim world'], ['운용', 'Operation'], ['판 받기 전', 'Version not received yet'], ['시뮬 L1 라이다', 'Sim L1 LiDAR'],
       ['큰 공장 1층 · 마당과 배관 · x 184.00 m · y -266.00 m · 방향 0°', 'Large Factory Floor 1 · Yard and Piping · x 184.00 m · y -266.00 m · heading 0°'],
       // 임무 지도 · 새 임무
-      ['계산 중', 'Calculating'], ['지나가기', 'Pass through'], ['1 지점', '1 point'], ['5 지점 · 1.2 km', '5 points · 1.2 km'], ['F-A 임무', 'F-A mission'],
+      ['계산 중', 'Calculating'], ['지나가기', 'Pass through'], ['1 지점', '1 point'], ['5 지점 · 1.2 km', '5 points · 1.2 km'], ['F-A 임무', 'F-A mission'], ['F-A 임무 · 04:36까지 · 72 %', 'F-A mission · until 04:36 · 72 %'],
       // 예행 · 임무 보고서
       ['12월 4일 하루', '12/4 day'], ['예행 보고서 · 12월 3일 하루', 'Rehearsal report · 12/3 day'], ['123 번', '123 runs'], ['74.4 시간', '74.4 h'], ['62 곳', '62 spots'],
       ['35 % 아래 0 번', '0 below 35 %'], ['K-03 · K-12 엇갈림 · 간격 1.6 m', 'K-03 · K-12 crossing · gap 1.6 m'], ['K-07 · K-05 1 분 안 같은 입구', 'K-07 · K-05 same entrance within 1 min'],
@@ -50,7 +52,7 @@ describe('사전 · 규칙', () => {
       ['다음 임무 안내 · 오늘 Verify-0234 near-aisle run 0 번 남음', 'Next mission guide · 0 Verify-0234 near-aisle run runs left today'],
       ['오늘 Verify-0234 near-aisle run 남은 출동 0 번', '0 Verify-0234 near-aisle run runs left today'],
       // 설정 → System
-      ['로봇 에이전트 · Jetson', 'Robot agent · Jetson'], ['설치 명령 복사', 'Copy install command'], ['묶음 받기', 'Download bundle'], ['설치 안내', 'Install guide'],
+      ['로봇 에이전트 · Jetson', 'Robot agent · Jetson'], ['설치 명령 복사', 'Copy install command'], ['묶음 받기', 'Bundle'], ['설치 안내', 'Guide'],
     ];
     expect(want.map(([k]) => [k, en(k)])).toEqual(want);
     expect(en('물체 1')).toBeNull();   // 저장된 물체 이름(서버 값)은 그대로
