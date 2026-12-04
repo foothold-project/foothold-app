@@ -133,3 +133,17 @@ def test_seat_plan_keeps_four_patrols_one_charge_one_check_across_both_changes()
     late = D.seat_plan(night, menu, day, kst(4, 19), kst(5, 7), kst(4, 19, 9), kst(5, 6, 30), hours, [], 15)
     first = [(r.name, k) for r, k, a, e, _ in late if a == kst(4, 19, 9)]
     assert first and all(name in {r.name for r in night} for name, _ in first)   # 교대 뒤 늦게 채우면 이 조 로봇이 맡음
+
+
+def test_superseded_old_duty_fill_slot_does_not_block(seeded):
+    """duty_fill_supersede.py 가 취소한 옛 칸 (SKIPPED · DUTY_FILL_SUPERSEDED) 은 자동 편성이 겹침으로 세지 않는다."""
+    engine, factory = setup(seeded)
+    with DBSession(engine) as db:
+        robot = db.get(Robot, seeded['robots']['mine'])
+        db.add(ScheduleSlot(org_id=seeded['org'], robot_id=robot.id, kind='BATTERY_SWAP', start_at=kst(4, 7), end_at=kst(4, 19),
+                            memo='duty-fill 12-04 07:00 옛 칸', created_by=robot.owner_user_id, run_state='SKIPPED',
+                            run_at=kst(4, 6), run_code=D.SUPERSEDED))
+        db.commit()
+    [data] = D.tick(factory, seeded['org'], kst(4, 6), C.OrgSettings(busy_hours=[]))
+    assert data['count'] > 0 and data['checks'] >= 1
+    engine.dispose()

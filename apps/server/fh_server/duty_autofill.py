@@ -35,6 +35,7 @@ CODE = 'SHIFT_DUTY_FILLED'
 MEMO = 'duty-fill 자동'   # duty_fill.py 의 「duty-fill 」 칸으로 읽혀 그 도구도 남의 칸으로 겹치지 않는다
 V3_TAG = 'mission-v3 '   # tools/mission_seed/register_v3.TAG
 LOOKAHEAD = timedelta(hours=24)
+SUPERSEDED = 'DUTY_FILL_SUPERSEDED'   # duty_fill_supersede.py 가 취소한 옛 칸: 겹침으로 세지 않는다
 LEAD = timedelta(minutes=2)       # 지금보다 앞선 칸은 만들지 않는다
 MENU_BACK = timedelta(days=14)    # v3 칸을 찾는 지난 기간
 EVERY = timedelta(minutes=5)      # 틱마다 보지 않는다
@@ -186,7 +187,8 @@ def fill_span(factory, org_id, at, crew, boundary, end, settings):
         after = end + timedelta(minutes=settings.shift_handover_min)
         taken, others = {}, []
         for s in db.scalars(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id,
-                ScheduleSlot.start_at < after, ScheduleSlot.end_at > start)):
+                ScheduleSlot.start_at < after, ScheduleSlot.end_at > start,
+                ScheduleSlot.run_code.is_distinct_from(SUPERSEDED))):   # 옛 duty-fill 취소 칸 (tools/mission_seed/duty_fill_supersede.py)
             taken.setdefault(s.robot_id, []).append((s.start_at, s.end_at))
             if s.kind == 'CONFIRMED' and s.scenario_id is not None:
                 others.append((s.start_at, s.end_at, s.scenario_id))
