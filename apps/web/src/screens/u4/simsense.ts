@@ -194,8 +194,9 @@ export function lidarScan(s: Site, q: At, cam: THREE.PerspectiveCamera, rnd = Ma
 
 /** 시뮬 · 데모 라이다 칸: 잰 점을 쌓은 frame odom 판(자리 z = 바닥 + 0.3 · lidar3d FLOOR_DZ 와 짝). 현장 3D 가 없으면 null */
 export function useSimLidar(v: MapVersion | null | undefined, at: At | null, on: boolean, robot: string): DriveFeed | null {
-  const [f, setF] = useState<DriveFeed | null>(null), last = useRef<At | null>(null), cam = useRef<THREE.PerspectiveCamera | null>(null), acc = useRef<Accum | null>(null), still = useRef(0);
+  const [f, setF] = useState<DriveFeed | null>(null), last = useRef<At | null>(null), cam = useRef<THREE.PerspectiveCamera | null>(null), acc = useRef<Accum | null>(null), still = useRef(0), n = useRef(0);
   const has = useSiteTick(v, at, on, LIDAR_MS, (s, q) => {
+    if (robot) noteRx(robot, 'lidar', `sim:${++n.current}`);   // 센서 흐름 「받는 값」: 시뮬이 재는 라이다 주기(깊이와 같은 꼴 · 옛: 칸은 점을 그리는데 흐름 칸은 「–」)
     // 서 있어도 STILL_SCANS 판(약 몇 초)까지는 흔든 빔으로 더 쏴 쌓는다(Mid-360 비반복 결) · 그 뒤엔 움직일 때만
     if (moved(last.current, q)) still.current = 0; else if (++still.current > STILL_SCANS) { setF((o) => (o && performance.now() - o.at > 1000 ? { ...o, at: performance.now() } : o)); return; }
     const r = lidarScan(s, q, cam.current ??= new THREE.PerspectiveCamera());
