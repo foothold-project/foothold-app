@@ -28,6 +28,7 @@ from pathlib import Path
 DEFAULT_PORT = 2368
 DEFAULT_TOPIC = 'rt/lidar_points'
 DEFAULT_MOUNT = (0., 0., .15, 0., 0., -90.)
+DRIVER_CHECK_S = 5.  # 구동기가 포트를 쥐었는지 보는 간격
 STALE_S = 1.          # 이만큼 HESAI 판이 없으면 끊긴 것으로 보고 L1 로 돌아간다
 MIN_RANGE_M = .3      # 몸 · 장착대 반사
 MAX_RANGE_M = 120.
@@ -48,8 +49,27 @@ def capture_into(folder):
     with h.capture_lock:
         h.close_capture()
         h.capture_path = Path(folder) / CAPTURE_NAME
-    via = h.via or ''
-    return via[len('dds:rt'):] if via.startswith('dds:rt/') else None
+    # 현민 실기 20:45: 구동기 (hesai_ros_driver) 가 192.168.123.18:2368 을 쥐면 UDP 는 구동기로만 가서 pcap 이 빈다.
+    # 그때는 구동기 점 구름 토픽을 bag 에 함께 담는다 (본 적이 있거나 구동기가 포트를 쥐고 있으면).
+    if (h.dds_seen or h.sock_state == 'driver_bound') and h.topic.startswith('rt/'):
+        return h.topic[2:]
+    return None
+
+
+def port_holders(port, paths=('/proc/net/udp', '/proc/net/udp6')):
+    """이 기계에서 UDP port 를 쥔 소켓 수 (/proc/net/udp, sudo 없이). 읽지 못하면 0."""
+    count = 0
+    for path in paths:
+        try:
+            with open(path, encoding='ascii') as handle:
+                next(handle, None)
+                for line in handle:
+                    fields = line.split()
+                    if len(fields) > 1 and fields[1].rsplit(':', 1)[-1].upper() == f'{port:04X}':
+                        count += 1
+        except OSError:
+            continue
+    return count
 
 
 def stop_capture():
@@ -199,6 +219,8 @@ class Hesai:
         self.via = None         # 'udp:<port>' · 'dds:<topic>'
         self.model = None       # 'lasers=32 proto=6.1' 처럼 패킷에서 읽은 것
         self.sock_state = 'off'
+        self.dds_seen = False   # 구동기 PointCloud2 토픽을 한 번이라도 받음
+        self.holders = port_holders
         self.scan = []
         self.scan_points = 0
         self.last_azimuth = None
@@ -254,9 +276,26 @@ class Hesai:
         sock.settimeout(.5)
         return sock
 
+    def driver_bound(self, own):
+        """다른 프로세스 (HESAI 구동기) 가 이 포트를 쥐었나. 그러면 우리는 0.0.0.0 으로 붙지 않는다 (패킷은 더 구체적인
+        bind 인 구동기로 가고, 우리는 그 토픽을 본다)."""
+        return self.holders(self.port) > (1 if own else 0)
+
     def listen(self):
-        sock, waited = None, 0.
+        sock, waited, checked = None, 0., float('-inf')
         while not self.closing.is_set():
+            if time.monotonic() - checked >= DRIVER_CHECK_S:
+                checked = time.monotonic()
+                if self.driver_bound(sock is not None):
+                    if sock is not None:
+                        sock.close()
+                        sock = None
+                    if self.sock_state != 'driver_bound':
+                        LOG.warning('GO2_MEDIA hesai udp_port=%d state=driver_bound (driver topic %s used)',
+                                    self.port, self.topic)
+                    self.sock_state = 'driver_bound'
+                    self.closing.wait(DRIVER_CHECK_S)
+                    continue
             if sock is None:
                 try:
                     sock = self.open_socket()
@@ -361,6 +400,7 @@ class Hesai:
         if self.model is None:
             self.model = f'frame={raw[-1]}'
             LOG.warning('GO2_MEDIA hesai topic_seen topic=%s %s', self.topic, self.model)
+        self.dds_seen = True
         self.deliver(xyz, f'dds:{self.topic}')
 
     def close(self):

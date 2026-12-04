@@ -190,7 +190,7 @@ def test_udp_listener_receives_packets_and_does_not_steal_a_busy_port():
             deadline = time.monotonic() + 3
             while busy.sock_state == 'off' and time.monotonic() < deadline:
                 time.sleep(.02)
-            assert busy.sock_state == 'port_busy'
+            assert busy.sock_state == 'driver_bound'   # 다른 프로세스가 쥔 포트는 빼앗지 않는다
         finally:
             busy.close()
 
@@ -261,4 +261,42 @@ def test_go2x_scan_recording_without_hesai_has_no_capture(tmp_path):
     hesai.stop_capture()
     assert not (tmp_path / 'hesai.pcap').exists()
     h.via = 'dds:rt/lidar_points'
+    assert hesai.capture_into(tmp_path) is None     # 구동기 토픽을 받은 적이 없으면 bag 에 더하지 않는다
+    msg = cloud(1, frame='hesai_lidar')
+    msg.data = np.array([[0., 5., 0.]], '<f4').tobytes()
+    h.dds(msg)
     assert hesai.capture_into(tmp_path) == '/lidar_points'
+
+
+def test_driver_specific_bind_keeps_agent_off_the_port_and_records_its_topic(tmp_path):
+    """현민 실기 20:45: hesai_ros_driver 가 192.168.123.18:2368, 에이전트가 0.0.0.0:2368 → 패킷은 구동기로만.
+    구동기가 포트를 쥐면 에이전트는 붙지 않고 (있던 소켓도 닫음), 스캔 bag 에 /lidar_points 를 담는다."""
+    port = free_port()
+    holders = {'n': 0}
+    h = hesai.Hesai({'FH_HESAI_PORT': str(port)})
+    h.holders = lambda p: holders['n'] + (1 if h.sock_state == 'listening' else 0)
+    hesai.DRIVER_CHECK_S, old = .05, hesai.DRIVER_CHECK_S
+    h.start()
+    try:
+        deadline = time.monotonic() + 3
+        while h.sock_state != 'listening' and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert h.sock_state == 'listening'
+        holders['n'] = 1   # 구동기가 뒤에 떠서 192.168.123.18:2368 을 쥔다
+        while h.sock_state != 'driver_bound' and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert h.sock_state == 'driver_bound'
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as again:
+            again.bind(('0.0.0.0', port))   # 에이전트가 0.0.0.0:port 를 놓았다
+        assert hesai.capture_into(tmp_path) == '/lidar_points'
+    finally:
+        hesai.DRIVER_CHECK_S = old
+        h.close()
+        h.thread.join(2)
+
+
+def test_port_holders_reads_proc_net_udp(tmp_path):
+    table = tmp_path / 'udp'
+    table.write_text('  sl  local_address rem_address   st\n'
+                     '   0: 127B000A:0940 00000000:0000 07\n   1: 00000000:0941 00000000:0000 07\n')
+    assert hesai.port_holders(2368, (str(table),)) == 1 and hesai.port_holders(9, (str(table), '/nope')) == 0
