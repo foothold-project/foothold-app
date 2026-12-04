@@ -87,7 +87,8 @@ def test_feedback_lock_retains_failed_decision_even_if_next_sample_is_ready(monk
     caplog.clear()
     session.feedback_lost()
     row = fields(caplog, 'feedback_lost')
-    assert set(row['feedback_failed'].split(',')) == {'mode', 'error', 'progress', 'height', 'tilt'}
+    # 1002 는 걷기 판정의 상태값 실패가 아니다 (팀장 12/04 13:08 · 막대 · 키만 리모컨)
+    assert set(row['feedback_failed'].split(',')) == {'mode', 'progress', 'height', 'tilt'}
     assert row['feedback_latest'] == 'none'
 
 
