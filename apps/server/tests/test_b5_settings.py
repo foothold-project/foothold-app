@@ -220,3 +220,39 @@ def test_install_is_registration_ticket_claim_once_and_expiry(maps, seeded, monk
     now = system_info.time.time()
     monkeypatch.setattr(system_info.time, 'time', lambda: now + system_info.TICKET_S + 1)
     assert claim(old, '4321-1111').status_code == 404
+
+
+def test_install_claim_mac_placeholder_serial_twin_becomes_new_robot(maps, seeded):
+    """12/04 19:48 실기: 조선대 EDU 와 Go2 X 가 같은 MAC 대체 serial (0xFFFF7F1D-…). 표로 등록하면 기존 로봇 이름을
+    가져와 이름 겹침 409 가 났다. 새 로봇으로 등록되고 기존 로봇의 이름 · 토큰은 그대로여야 한다."""
+    http, admin, _ = maps
+    root = Path(http.app.state.realtime.settings.files_root)
+    folder = root / 'apps' / 'agent'
+    folder.mkdir(parents=True, exist_ok=True)
+    name = 'foothold-jetson-aarch64-cp310.tar.gz'
+    (folder / name).write_bytes(b'bundle bytes')
+    (folder / 'SHA256SUMS').write_text(f'{hashlib.sha256(b"bundle bytes").hexdigest()}  {name}\n')
+    serial = '4294934045-1969288585'
+
+    def enroll():
+        url = http.post(P + '/system/apps/agent/install', headers=admin).json()['url']
+        ticket = http.post(url + '/ticket').text
+        got = http.post(P + '/pairing/install/claim', json={'ticket': ticket, 'robot_serial': serial})
+        assert got.status_code == 200, got.text
+        body = got.json()
+        return http.post(P + f"/pairing/{body['pairing_id']}/poll", json={'poll_secret': body['poll_secret']}).json()
+    first = enroll()
+    engine = create_engine(seeded['urls']['migrate'])
+    with Session(engine) as db:
+        db.execute(update(Robot).where(Robot.id == first['robot_id']).values(name='Go2 X'))
+        db.commit()
+        before = db.get(Robot, first['robot_id']).agent_token_hash
+    second = enroll()
+    third = enroll()
+    assert len({first['robot_id'], second['robot_id'], third['robot_id']}) == 3
+    with Session(engine) as db:
+        kept = db.get(Robot, first['robot_id'])
+        assert kept.name == 'Go2 X' and kept.agent_token_hash == before
+        names = {db.get(Robot, r['robot_id']).name for r in (second, third)}
+        assert 'Go2-8585' in names and len(names) == 2
+    engine.dispose()

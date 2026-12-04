@@ -477,9 +477,16 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
                 robot_serial=body.robot_serial, expires_at=now() + TTL, consumed=False, claimed_by=user.id)
             db.add(row)
             db.flush()
-            same = db.scalar(select(Robot.name).where(Robot.serial == body.robot_serial, Robot.org_id == settings.org_id,
-                Robot.archived_at.is_(None)))
-            return user, row, poll_secret, same or 'Go2-' + body.robot_serial.replace('-', '')[-4:]
+            # MAC 대체값 serial (0xFFFF0000..) 은 몸을 가리지 않는다 (12/04 19:48 조선대 EDU 가 Go2 X 와 같은 값).
+            # 그 serial 로 기존 로봇 이름을 가져오면 같은 이름이 겹쳐 robots_active_org_name 409 가 났다.
+            mac_placeholder = 0xFFFF0000 <= int(body.robot_serial.split('-')[0]) <= 0xFFFFFFFF
+            same = None if mac_placeholder else db.scalar(select(Robot.name).where(
+                Robot.serial == body.robot_serial, Robot.org_id == settings.org_id, Robot.archived_at.is_(None)))
+            name = same or 'Go2-' + body.robot_serial.replace('-', '')[-4:]
+            if same is None and db.scalar(select(Robot.id).where(Robot.org_id == settings.org_id, Robot.name == name,
+                    Robot.archived_at.is_(None))) is not None:
+                name += '-' + identifier.hex[:4]  # 새 로봇 이름이 기존 로봇과 겹치지 않게 (나중에 웹에서 바꿈)
+            return user, row, poll_secret, name
         user, row, poll_secret, name = await asyncio.to_thread(prepare)
         await settle(user, row, None, C.PairingConfirm(name=name), response, db, via='INSTALL')
         await asyncio.to_thread(db.commit)
