@@ -38,6 +38,7 @@ export const EN_MSG: Record<string, string> = {
   SHIFT_SUBSTITUTED: 'A standby robot took over the {robot} scheduled mission · taken by {action} · reason {reason}.',
   SHIFT_SUBSTITUTE_FAILED: 'Standby {robot} could not start the scheduled mission it took over ({reason}).',
   SHIFT_SUBSTITUTE_NONE: 'No standby robot can take over the {robot} scheduled mission ({reason}).',
+  SHIFT_SEAT_TAKEN: '{robot} took over the on-duty seat · handed over by {action}.',
   SHIFT_SENT_HOME: '{robot} stopped its mission and is returning to the charging spot ({reason}).',
   SHIFT_CHARGE_STARTED: '{robot} started charging because the battery is low ({reason}).',
   SHIFT_RESTING: '{robot} rests {minutes} min after {reason}. Other robots take the patrol meanwhile.',
