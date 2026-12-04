@@ -5612,6 +5612,7 @@ class NearbyWifiNetworks(Contract):
 # receives a poll secret or robot key. The robot claims with the code it read and
 # its serial, then uses the existing poll path; the phone confirms the read serial.
 PAIRING_OFFER_CODE = r'^[A-Za-z0-9_-]{24}$'
+PAIRING_INSTALL_TICKET = r'^[A-Za-z0-9_-]{32}$'
 PairingOfferState = Literal['WAITING', 'READ', 'PAIRED', 'EXPIRED', 'FAILED']
 
 
@@ -5899,6 +5900,19 @@ class PairingLinkUpdate(Contract):
         return self
 
 
+class PairingInstallClaim(Contract):
+    """설치 = 등록 (팀장 12/04 19:10): 「설치 명령 복사」 로 받은 설치 열쇠가 넘긴 1 회용 등록 표와 serial.
+    서버가 열쇠를 낸 사람 이름으로 로봇을 등록하고, 답은 PairingOfferClaimed (poll_secret) 로 같다."""
+    ticket: str = Field(pattern=PAIRING_INSTALL_TICKET)
+    robot_serial: str = Field(pattern=r'^(0|[1-9][0-9]{0,9})-(0|[1-9][0-9]{0,9})$')
+
+    @model_validator(mode='after')
+    def valid_serial(self):
+        if any(int(part) > 0xFFFFFFFF for part in self.robot_serial.split('-')):
+            raise ValueError('serial components must be uint32')
+        return self
+
+
 class PairingOfferClaimed(Contract):
     pairing_id: UUID
     expires_at: UTCDateTime
@@ -6038,6 +6052,7 @@ REQUEST_MODELS.add(PhoneStateUpload)
 REQUEST_MODELS.update({PairingStart, PairingClaim, PairingConfirm, PairingPoll, FieldApprovalRequest})
 TOP['PairingPollResult'] = PairingWaiting | PairingPaired
 REQUEST_MODELS.add(PairingOfferClaim)
+REQUEST_MODELS.add(PairingInstallClaim)
 REQUEST_MODELS.update({PairingOfferRequest, PairingNetwork, PairingOfferWifi})
 TOP.update(PairingWifiStage=PairingWifiStage, PairingWifiReason=PairingWifiReason)
 TOP['PairingOfferState'] = PairingOfferState

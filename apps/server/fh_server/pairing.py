@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from apps.contracts import models as C
 from . import phone_pass
-from .models import Event, Floor, Pairing, PairingOffer, PairingRate, Robot, now
+from .models import Event, Floor, Pairing, PairingOffer, PairingRate, Robot, User, now
 from .event_messages import render
 from .robots import robot_object
 from .scenario_targets import site_purposes
@@ -365,6 +365,11 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
         offer = await asyncio.to_thread(linked_offer, db, row)
         if not body.name.strip():
             fail(400, 'VALIDATION', '로봇 이름을 입력하세요.')
+        return await settle(user, row, offer, body, response, db)
+
+    async def settle(user, row, offer, body, response, db, via=None):
+        """확인 (사람) 과 설치 = 등록 (via='INSTALL') 이 같이 쓰는 등록 · 재연결. 기록의 사람은 user."""
+        tag = {'via': via} if via else {}
         def check_floor():
             # 층 없음은 404 FLOOR_NOT_FOUND (웹이 맨 404 를 「코드 만료」 로 읽어 따로 둔다). 장소 용도 (Site.purpose) 가 SIM 이면 실기를 두지 않는다.
             if body.floor_id is None:
@@ -422,7 +427,7 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
                     row.robot_id = existing.id
                     settle_offer(offer, existing.id)
                     moved = {'old_owner_user_id': str(old_owner) if old_owner else None} if owner != old_owner else {}
-                    robot_event(db, user, existing, 'ROBOT_REPAIRED', {'name': existing.name, **moved, **floor})
+                    robot_event(db, user, existing, 'ROBOT_REPAIRED', {'name': existing.name, **moved, **floor, **tag})
                     db.commit()
                 await asyncio.to_thread(reconnect)
                 rt.set_field_approval(rid, None)
@@ -441,10 +446,45 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
             db.flush()
             row.robot_id = robot.id
             settle_offer(offer, robot.id)
-            robot_event(db, user, robot, 'ROBOT_CREATED', {'name': robot.name, 'paired': True, **floor})
+            robot_event(db, user, robot, 'ROBOT_CREATED', {'name': robot.name, 'paired': True, **floor, **tag})
             return robot_object(db, robot, user, app.state.realtime)
         response.headers['Cache-Control'] = 'no-store'
         return await asyncio.to_thread(create)
+
+    @app.post(prefix + '/pairing/install/claim', response_model=C.PairingOfferClaimed)
+    async def install_claim(body: C.PairingInstallClaim, request: Request, response: Response, db: DB):
+        """Robot side (설치 = 등록 · 팀장 12/04 19:10): 「설치 명령 복사」 를 누른 사람이 이미 권한 확인을 거쳤으므로
+        그 열쇠가 넘긴 1 회용 표로 바로 등록한다. 이름은 Go2-<serial 끝 4> (재연결이면 지금 이름). 답만 poll_secret 을 담는다."""
+        from .system_info import take_enroll_ticket
+        await asyncio.to_thread(rate, db, request, 'install-claim')
+        held = take_enroll_ticket(body.ticket)
+        if held is None or held[0] != settings.org_id:
+            missing()
+        def prepare():
+            user = db.scalar(select(User).where(User.id == held[1], User.org_id == settings.org_id,
+                User.archived_at.is_(None), User.locked.is_(False)))
+            if user is None or user.role not in ('OPERATOR', 'ORG_ADMIN'):
+                missing()
+            if db.scalar(select(func.count()).select_from(Pairing).where(
+                    Pairing.org_id == settings.org_id, Pairing.robot_id.is_(None),
+                    Pairing.expires_at > now())) >= MAX_PENDING:
+                fail(429, 'PAIRING_CAPACITY', '연결 대기가 많습니다. 잠시 뒤 다시 시도하세요.')
+            poll_secret, raw, identifier = token(), token(), uuid4()
+            nonce = secrets.token_bytes(12)
+            ciphertext = nonce + AESGCM(digest('pairing-token:' + poll_secret)).encrypt(nonce, raw.encode(), identifier.bytes)
+            row = Pairing(id=identifier, org_id=settings.org_id, code_hash=digest('install:' + token()),
+                poll_hash=digest(poll_secret), token_hash=digest(raw), token_ciphertext=ciphertext,
+                robot_serial=body.robot_serial, expires_at=now() + TTL, consumed=False, claimed_by=user.id)
+            db.add(row)
+            db.flush()
+            same = db.scalar(select(Robot.name).where(Robot.serial == body.robot_serial, Robot.org_id == settings.org_id,
+                Robot.archived_at.is_(None)))
+            return user, row, poll_secret, same or 'Go2-' + body.robot_serial.replace('-', '')[-4:]
+        user, row, poll_secret, name = await asyncio.to_thread(prepare)
+        await settle(user, row, None, C.PairingConfirm(name=name), response, db, via='INSTALL')
+        await asyncio.to_thread(db.commit)
+        response.headers['Cache-Control'] = 'no-store'
+        return C.PairingOfferClaimed(pairing_id=row.id, expires_at=row.expires_at, poll_secret=poll_secret)
 
     @app.post(prefix + '/pairing/{pairing_id}/poll', response_model=C.PairingWaiting | C.PairingPaired)
     def poll(pairing_id: UUID, body: C.PairingPoll, request: Request, response: Response, db: DB):

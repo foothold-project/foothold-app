@@ -125,29 +125,56 @@ def app_info(root, kind):
 
 
 INSTALL_S = 600
-_install_keys = {}  # sha256(key) -> [expires (epoch s), used]
+TICKET_S = 1800  # 등록 표: 설치 (C 빌드 몇 분) 뒤 첫 연결까지
+_install_keys = {}  # sha256(key) -> {exp, used, org, user, ticketed}
+_enroll_tickets = {}  # sha256(ticket) -> {exp, org, user}
 
 
-def new_install_key(at=None):
+def new_install_key(at=None, *, org_id=None, user_id=None):
     at = time.time() if at is None else at
-    for k in [k for k, (exp, used) in _install_keys.items() if used or exp < at]:
+    for k in [k for k, row in _install_keys.items() if row['used'] or row['exp'] < at]:
         _install_keys.pop(k, None)
     key = secrets.token_urlsafe(24)
-    _install_keys[hashlib.sha256(key.encode()).hexdigest()] = [at + INSTALL_S, False]
+    _install_keys[hashlib.sha256(key.encode()).hexdigest()] = {
+        'exp': at + INSTALL_S, 'used': False, 'org': org_id, 'user': user_id, 'ticketed': False}
     return key, at + INSTALL_S
 
 
 def install_key_ok(key, *, use=False):
     row = _install_keys.get(hashlib.sha256(key.encode()).hexdigest())
-    if row is None or row[1] or row[0] < time.time():
+    if row is None or row['used'] or row['exp'] < time.time():
         return False
-    row[1] = row[1] or use
+    row['used'] = row['used'] or use
     return True
+
+
+def new_enroll_ticket(key):
+    """설치 = 등록: 살아 있는 설치 열쇠 하나에 등록 표 하나 (두 번째 요청은 None). 표 원문은 저장하지 않는다."""
+    at = time.time()
+    for k in [k for k, row in _enroll_tickets.items() if row['exp'] < at]:
+        _enroll_tickets.pop(k, None)
+    row = _install_keys.get(hashlib.sha256(key.encode()).hexdigest())
+    if row is None or row['used'] or row['exp'] < at or row['ticketed'] or row['user'] is None:
+        return None
+    row['ticketed'] = True
+    ticket = secrets.token_urlsafe(24)
+    _enroll_tickets[hashlib.sha256(ticket.encode()).hexdigest()] = {
+        'exp': at + TICKET_S, 'org': row['org'], 'user': row['user']}
+    return ticket
+
+
+def take_enroll_ticket(ticket):
+    """한 번 쓰면 끝: 맞든 틀리든 꺼내면 지운다. 살아 있으면 (org_id, user_id)."""
+    row = _enroll_tickets.pop(hashlib.sha256(ticket.encode()).hexdigest(), None)
+    if row is None or row['exp'] < time.time():
+        return None
+    return row['org'], row['user']
 
 
 INSTALL_SCRIPT = r'''#!/bin/bash
 # FOOTHOLD 로봇 에이전트 한 줄 설치 (설정 > 시스템 > 로봇 에이전트 · Jetson 「설치 명령 복사」). 이 주소는 10 분 · 한 번만.
-# 받기 → sha256 확인 → 풀기 → 설치 → 자동 시작 켜기 (켜지면 등록 전까지 앞 카메라로 등록 QR 을 기다린다).
+# 받기 → sha256 확인 → 풀기 → 설치 → 자동 시작 켜기. 설치 = 등록: 이 열쇠로 받은 1 회용 등록 표로 첫 연결 때
+# 바로 등록한다 (표가 없거나 실패하면 앞 카메라로 등록 QR 을 기다린다). 표는 화면 · 로그에 찍지 않는다.
 set -euo pipefail
 ORIGIN="${1:?서버 주소가 없습니다}"
 URL="$ORIGIN/api/v1/system/apps/agent/i/__KEY__/bundle"
@@ -159,6 +186,7 @@ HOME_DIR="${FH_HOME:-$HOME}"
 DL="$HOME_DIR/Downloads"
 UNPACK="$HOME_DIR/foothold-jetson-unpack"
 mkdir -p "$DL"
+TICKET="$(curl -fsS -X POST "$ORIGIN/api/v1/system/apps/agent/i/__KEY__/ticket" 2>/dev/null || true)"
 echo "[1/5] 묶음 받기"
 curl -fsSL "$URL" -o "$DL/$NAME"
 echo "[2/5] sha256 확인"
@@ -172,9 +200,16 @@ fi
 echo "[4/5] 설치 (C 빌드로 몇 분 걸림)"
 cd "$UNPACK/foothold-jetson"
 sh ./install.sh --server "$ORIGIN" --nic "$NIC" --port "$PORT" --install
-echo "[5/5] 자동 시작 켜기 · 등록 대기 시작"
+echo "[5/5] 자동 시작 켜기 · 등록"
+if [ -n "$TICKET" ]; then
+  (umask 077 && mkdir -p "$HOME_DIR/.config/foothold" && printf '%s' "$TICKET" > "$HOME_DIR/.config/foothold/enroll-ticket")
+fi
 sh "$HOME_DIR/foothold-robot/enable-autostart.sh"
-echo "끝. 로봇이 「QR 코드를 보여 주세요」 라고 하면 앱 «실기 로봇 추가» 의 QR 을 앞 카메라에 비춥니다."
+if [ -n "$TICKET" ]; then
+  echo "끝. 로봇이 곧 풋홀드에 등록됩니다 (웹 로봇 목록 · 알림). 안 되면 QR 을 기다립니다."
+else
+  echo "끝. 로봇이 「QR 코드를 보여 주세요」 라고 하면 앱 «실기 로봇 추가» 의 QR 을 앞 카메라에 비춥니다."
+fi
 '''
 
 
@@ -231,7 +266,7 @@ def install(app, DB, Identity, fail, authorize, settings):
         if app_file(root, 'agent') is None:
             fail(404, 'NOT_FOUND', '설치 파일이 서버에 없습니다.')
         response.headers['Cache-Control'] = 'private, no-store'
-        key, exp = new_install_key()
+        key, exp = new_install_key(org_id=auth[0].org_id, user_id=auth[0].id)
         return C.AppLink(url=f'/api/v1/system/apps/agent/i/{key}', expires_at=datetime.fromtimestamp(exp, timezone.utc))
 
     def install_key(key, use=False):
@@ -253,6 +288,14 @@ def install(app, DB, Identity, fail, authorize, settings):
         text = (INSTALL_SCRIPT.replace('__KEY__', key).replace('__NAME__', found[0].name)
                 .replace('__SHA__', digest))
         return Response(text, media_type='text/x-shellscript; charset=utf-8',
+                        headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
+
+    @app.post('/api/v1/system/apps/agent/i/{key}/ticket')
+    def agent_install_ticket(key: str):
+        ticket = new_enroll_ticket(key)
+        if ticket is None:
+            fail(401, 'AUTH_REQUIRED', '설치 열쇠가 지났거나 등록 표를 이미 받았습니다.')
+        return Response(ticket, media_type='text/plain; charset=utf-8',
                         headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
 
     @app.get('/api/v1/system/apps/agent/i/{key}/bundle')

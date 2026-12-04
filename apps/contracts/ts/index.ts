@@ -3746,6 +3746,11 @@ export interface PairingConfirm {
   owner_user_id?: string | null;
 }
 
+export interface PairingInstallClaim {
+  ticket: string;
+  robot_serial: string;
+}
+
 export interface PairingLink {
   link_id: string;
   expires_at: string;

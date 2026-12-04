@@ -170,3 +170,53 @@ def test_agent_install_one_line_key_is_ten_minutes_and_one_use(maps, seeded, mon
     now = system_info.time.time()
     monkeypatch.setattr(system_info.time, 'time', lambda: now + system_info.INSTALL_S + 1)
     assert http.get(late).status_code == 401 and http.get(late + '/bundle').status_code == 401  # 지난 열쇠
+
+
+def test_install_is_registration_ticket_claim_once_and_expiry(maps, seeded, monkeypatch):
+    """팀장 12/04 19:10 「설치 = 등록」: 설치 열쇠 → 1 회용 등록 표 → 로봇 claim → 낸 사람 이름으로 등록 · poll 로 토큰.
+    표는 열쇠당 하나, 한 번 쓰면 끝, 지나면 거절, 원문은 서버에 남지 않는다."""
+    from fh_server import system_info
+    from fh_server.models import Event
+    http, admin, _ = maps
+    root = Path(http.app.state.realtime.settings.files_root)
+    folder = root / 'apps' / 'agent'
+    folder.mkdir(parents=True, exist_ok=True)
+    name = 'foothold-jetson-aarch64-cp310.tar.gz'
+    (folder / name).write_bytes(b'bundle bytes')
+    (folder / 'SHA256SUMS').write_text(f'{hashlib.sha256(b"bundle bytes").hexdigest()}  {name}\n')
+    url = http.post(P + '/system/apps/agent/install', headers=admin).json()['url']
+    script = http.get(url).text
+    assert '/ticket' in script and 'enroll-ticket' in script and 'echo "$TICKET"' not in script
+    got = http.post(url + '/ticket')
+    assert got.status_code == 200 and got.headers['cache-control'] == 'no-store'
+    ticket = got.text
+    assert len(ticket) == 32
+    assert http.post(url + '/ticket').status_code == 401  # 열쇠당 표 하나
+    assert ticket not in repr(system_info._enroll_tickets)  # 원문 저장 안 함
+    assert http.get(url + '/bundle').status_code == 200  # 표를 받아도 설치 묶음은 그대로
+
+    claim = lambda t, serial='4321-9876': http.post(P + '/pairing/install/claim', json={'ticket': t, 'robot_serial': serial})
+    bad = claim('x' * 32)
+    assert bad.status_code == 404
+    done = claim(ticket)
+    assert done.status_code == 200, done.text
+    body = done.json()
+    assert set(body) == {'pairing_id', 'expires_at', 'poll_secret'}
+    assert claim(ticket).status_code == 404  # 재사용 거절
+    paired = http.post(P + f"/pairing/{body['pairing_id']}/poll", json={'poll_secret': body['poll_secret']}).json()
+    assert paired['agent_token'] and paired['robot_id']
+    robot = http.get(P + '/robots/' + paired['robot_id'], headers=admin).json()
+    assert robot['name'] == 'Go2-9876'
+    engine = create_engine(seeded['urls']['migrate'])
+    with Session(engine) as db:
+        ev = db.query(Event).filter(Event.robot_id == paired['robot_id'], Event.code == 'ROBOT_CREATED').one()
+        assert ev.data['via'] == 'INSTALL' and ev.user_id is not None
+        assert ticket not in json.dumps(ev.data)
+    engine.dispose()
+
+    # 만료: 표를 받고 TICKET_S 가 지나면 거절
+    late = http.post(P + '/system/apps/agent/install', headers=admin).json()['url']
+    old = http.post(late + '/ticket').text
+    now = system_info.time.time()
+    monkeypatch.setattr(system_info.time, 'time', lambda: now + system_info.TICKET_S + 1)
+    assert claim(old, '4321-1111').status_code == 404
