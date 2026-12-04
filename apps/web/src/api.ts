@@ -314,6 +314,8 @@ export const api = {
   model: (id: string, cancel?: AbortSignal) => call<ArrayBuffer>('GET', `/map-versions/${encodeURIComponent(id)}/model`, undefined, { cancel, bin: true, ms: MAP_READ_MS }),
   splat: (id: string, cancel?: AbortSignal) => call<ArrayBuffer>('GET', `/map-versions/${encodeURIComponent(id)}/splat`, undefined, { cancel, bin: true, ms: MAP_READ_MS }),
   /** 원시 본문 올리기 두 단계: 그림(type = image/png·image/x-portable-graymap) → 그 ID 로 yaml(text/yaml). 둘째 응답 ID 가 판 저장의 image */
+  /** 점 정리(23): 다듬은 그림 업로드에 이 판의 지도 YAML 을 이음 → 새 판에 쓸 업로드 */
+  derivedUpload: (version: string, image: string, cancel?: AbortSignal) => call<MapUpload>('POST', `/map-versions/${encodeURIComponent(version)}/derived-upload`, { image }, { cancel, ms: MAP_WRITE_MS }),
   upload: (body: Blob, type: string, image?: string, cancel?: AbortSignal) => call<MapUpload>('POST', `/uploads${image ? `?image=${encodeURIComponent(image)}` : ''}`, body, { cancel, raw: type, ms: MAP_WRITE_MS }),
   /** 3D 지도 파일(.pcd·.ply) 하나 → 승인 지도 판 + 연결된 시뮬 지형(총괄, REAL 장소 HUMAN 층 — apps/server/VOXEL-MAPS.md). 본문 = 파일 바이트(이름·경로는 보내지 않음).
    *  base = 지금 승인 판(새 층이면 null — 다르면 409 STALE) */

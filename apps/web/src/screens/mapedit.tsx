@@ -14,6 +14,7 @@ import { EDIT, KIND, Note, Shapes, ZONE, canon, fillOf, isVersion, reasonBad, sh
 import { Hint, Pane } from './mapscen';
 import { Pick } from './u4/pick';
 import { TERRAIN_KINDS } from './terrain';
+import { cleanStrays } from './u7/strays';
 
 type P = [number, number];
 type Drawing = { pts: P[]; tool: Tool; dots: boolean; width: number };
@@ -181,6 +182,9 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
   const lang = useLang();
   const [k] = useState(() => (kept.d?.floor === p.floor.id && kept.d.base.id === v.id ? kept.d : null));
   const [f, setF] = useState<MapFeatures>(() => k?.f ?? JSON.parse(JSON.stringify({ ...v.features, edits: v.features.edits ?? [] })));
+  // 점 정리(시안 u7_5 「다듬기 · 떠 있는 점 N 지움」): 다듬은 판 그림 · 미리 보기 주소 · 지운 화소 수. 저장 때 이 그림으로 새 판(서버 derived-upload · 같은 틀이라 시뮬 짝 이어받음)
+  const [tidy, setTidy] = useState<{ blob: Blob; url: string; removed: number } | null>(null), [tidying, setTidying] = useState(false);
+  useEffect(() => () => { if (tidy) URL.revokeObjectURL(tidy.url); }, [tidy]);
   const [dirty, setDirty] = useState(k?.dirty ?? false), [tool, setTool] = useState<Tool>(k?.tool ?? 'pick'), [pts, setPts] = useState<P[]>(k?.pts ?? []), [sel, setSel] = useState(''), [width, setWidth] = useState(k?.width ?? 0.1);
   // 구역 도구: 기본은 끌어서 사각형(box = 끄는 중인 두 화면 좌표), dots = «점으로 그리기»(둘레를 찍고 «닫기»)
   const [dots, setDots] = useState(k?.dots ?? false), [box, setBox] = useState<[P, P] | null>(null), rect = useRef<P | null>(null);
@@ -204,7 +208,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
   const fit = useFit(v);   // 처음 화면은 편집 시작 때 판 요소 기준(그리는 동안 다시 맞추지 않음)
 
   // 저장하지 않은 편집(그리던 점 포함): 탭 이동·층 바꾸기·보기 전환은 이 칸의 확인으로, 새로고침·창 닫기는 브라우저 확인으로
-  const unsaved = dirty || pts.length > 0;
+  const unsaved = dirty || pts.length > 0 || !!tidy;
   // 내려갈 때 남긴다 — 나가기 확인·저장·새로 불러오기로 내려가면(left) 비운다
   const snap = useRef<Draft | null>(null), left = useRef(false);
   snap.current = unsaved ? { floor: p.floor.id, base: v, f, dirty, pts, tool, dots, width, reason } : null;
@@ -388,7 +392,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
     e.preventDefault();
     if (lock || mine(kept.job) || !v.upload_id) return;   // 다른 층·기준 판의 옛 요청은 막지 않음(새 요청이 그 자리를 차지)
     if (pts.length) return setMsg({ text: '그리던 구역·선을 먼저 닫거나 지우세요.' });
-    if (!dirty) return setMsg({ text: '바꾼 것이 없습니다. 도구로 지도를 고친 뒤 저장하세요.' });
+    if (!dirty && !tidy) return setMsg({ text: '바꾼 것이 없습니다. 도구로 지도를 고친 뒤 저장하세요.' });
     const b = check(f, v, others.map((x) => x.id));
     if (b) return toBad(b);
     const why = reasonBad(reason, '바꾼 이유');
@@ -408,7 +412,8 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
   const send = (go?: string) => {
     setBusy(true); setMsg(null); setBad(null); setStale(false); setOver(null);
     const j: Job = { floor: p.floor.id, base: v.id, go, wait: Promise.resolve() };
-    j.wait = api.saveVersion(p.floor.id, { base_version_id: v.id, image: v.upload_id, features: clean(f), reason: reason.trim() }, cancel).then(shape(isVersion))   // 빈·어긋난 201 = 저장 불확실(status 0)
+    const image = tidy ? api.upload(tidy.blob, 'image/png', undefined, cancel).then((u) => api.derivedUpload(v.id, u.upload_id, cancel)).then((u) => u.upload_id) : Promise.resolve(v.upload_id!);
+    j.wait = image.then((id) => api.saveVersion(p.floor.id, { base_version_id: v.id, image: id, features: clean(f), reason: reason.trim() }, cancel)).then(shape(isVersion))   // 빈·어긋난 201 = 저장 불확실(status 0)
       .then((x) => { j.done = { ok: x }; }, (y) => { j.done = { fail: y as ApiFail }; });
     kept.job = j;
     follow(j);
@@ -451,6 +456,28 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
       leaving.ask = null; left.current = true; go();
     } }); else go();
   };
+  // 점 정리: 판 그림을 받아 떠 있는 점(작은 벽 덩어리 · 둘레가 모두 빈 곳)을 둘레 색으로 채운 PNG. 없으면 한 줄로 알림
+  const tidyUp = async () => {
+    if (tidy || tidying) return;
+    setTidying(true); setMsg(null);
+    try {
+      const got = await fetch(api.imageUrl(v.id), { credentials: 'include', signal: cancel });
+      if (!got.ok) throw new Error(String(got.status));
+      const bmp = await createImageBitmap(await got.blob()), c = document.createElement('canvas');
+      c.width = v.width; c.height = v.height;
+      const g = c.getContext('2d', { willReadFrequently: true })!;
+      g.drawImage(bmp, 0, 0);
+      const d = g.getImageData(0, 0, v.width, v.height), removed = cleanStrays(d.data, v.width, v.height);
+      if (!alive.current) return;
+      if (!removed) { setMsg({ text: '빈 곳에 떠 있는 점이 없습니다. 지도는 그대로입니다.' }); return; }
+      g.putImageData(d, 0, 0);
+      const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/png'));
+      if (!blob) throw new Error('png');
+      if (alive.current) setTidy({ blob, url: URL.createObjectURL(blob), removed });
+    } catch {
+      if (alive.current) setMsg({ text: '지도 그림을 받지 못해 점 정리를 하지 못했습니다. 다시 누르세요.' });
+    } finally { if (alive.current) setTidying(false); }
+  };
   const ic = (d: string, w = 17) => <svg className="ic" aria-hidden="true" viewBox="0 0 24 24" style={{ width: `${w}px`, height: `${w}px` }} dangerouslySetInnerHTML={{ __html: d }} />;
   const nNoGo = f.zones.filter((z) => z.type === 'NO_GO').length, nSlow = f.zones.filter((z) => z.type === 'SLOW').length;
   // 시안 u7_5_edit: 머리줄 = ‹ · 층 이름 · 편집 중 · 2D/3D · 취소 · 바꾼 이유 + 새 버전으로 저장(옛 «지도 저장» 창 없음). 지형 추가는 시뮬 지형 편집기를 연다
@@ -469,7 +496,9 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
       <div className="esum" data-edit-sum>
         <div className="row" style={{ gap: '8px' }} data-changed><i className="sw2 e-new" />바뀐 요소 {changed}</div>
         <div className="row" style={{ gap: '8px' }}><i className="sw2 e-nogo" />{tool === 'NO_GO' ? '금지 구역 그리는 중' : `금지 구역 ${nNoGo} · 감속 구역 ${nSlow}`}</div>
-        <div className="row" style={{ gap: '8px' }}><i className="sw2 e-line" />벽 · 지우개 선 {f.edits.length}</div></div>
+        <div className="row" style={{ gap: '8px' }}><i className="sw2 e-line" />벽 · 지우개 선 {f.edits.length}</div>
+        {tidy && <div className="row" style={{ gap: '8px' }} data-tidy={tidy.removed}><i className="sw2 e-line" />다듬기 · 떠 있는 점 {tidy.removed.toLocaleString('ko-KR')} 지움
+          <button type="button" className="mx-x" aria-label="점 정리 되돌리기" title="되돌리기" disabled={lock} onClick={() => setTidy(null)} style={{ marginLeft: 'auto' }}>✕</button></div>}</div>
       <div role="group" aria-label="겹" data-edit-layers><div className="h3" style={{ marginTop: '18px' }}>겹</div>
         {LAYS.map(([k, t]) => <label key={k} className="lay" data-edit-layer={k}><i className="sw2" style={{ background: k === 'zones' ? 'var(--bad)' : k === 'waypoints' ? 'var(--accent)' : k === 'connectors' ? 'var(--warn)' : k === 'edits' ? 'var(--muted)' : 'var(--mu2)' }} aria-hidden="true" />{t}
           <input type="checkbox" role="switch" className="u7-hide" checked={lay[k]} onChange={() => showLay(k)} /><span className={`sw${lay[k] ? ' on' : ''}`} aria-hidden="true" /></label>)}</div>
@@ -524,14 +553,14 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
         <button type="button" className="btn" title="되돌리기 (Ctrl+Z)" disabled={lock || !hist.past.length} data-step="back" onClick={() => step1(true)}>{ICON2.back}<span className="mx-sr">되돌리기</span></button>
         <button type="button" className="btn" title="다시 실행 (Ctrl+Shift+Z)" disabled={lock || !hist.future.length} data-step="fwd" onClick={() => step1(false)}>{ICON2.fwd}<span className="mx-sr">다시 실행</span></button>
         <button type="button" className="btn" title="원본으로 되돌리기" disabled={lock || !unsaved} data-reset onClick={() => setAsk({ text: `편집한 내용을 모두 버리고 원본(v${v.number})으로 되돌릴까요? 되돌린 뒤에도 Ctrl+Z 로 돌아옵니다.`, yes: '원본으로 되돌리기',
-          go: () => { put(JSON.parse(base0) as MapFeatures, true, { pts, tool, dots, width }); setPts([]); setSel(''); } })}>{ICON2.reset}<span className="mx-sr">원본으로</span></button>
+          go: () => { put(JSON.parse(base0) as MapFeatures, true, { pts, tool, dots, width }); setPts([]); setSel(''); setTidy(null); } })}>{ICON2.reset}<span className="mx-sr">원본으로</span></button>
         <button type="button" className="btn" title={`격자 맞춤 (${step} m)`} aria-pressed={grid} data-snap onClick={() => setGrid(!grid)}>{ICON2.grid}<span className="mx-sr">격자 맞춤</span></button>
       </div>
       <div className="mx-map">
         {see3 && view3 && <div data-edit-3d style={{ position: 'absolute', inset: 0, zIndex: 3, display: 'flex', flexDirection: 'column', background: 'var(--panel, #0E1013)' }}>{view3}</div>}
         <MapFrame ref={svg} {...fit} photo={v} edit at={{ right: 8, bottom: 8, alignItems: 'flex-end' }} role="img" aria-label="편집 중인 지도" data-map data-edit onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
           style={{ display: 'block', width: '100%', height: '100%', userSelect: 'none', WebkitUserSelect: 'none', cursor: tool === 'pick' ? 'default' : 'crosshair' }}>
-          {lay.terrain && <><MapImage id={v.id} width={v.width} height={v.height} onError={() => setMsg({ text: '지도 그림을 불러오지 못했습니다. 보기로 돌아가 다시 불러오세요.' })} /></>}
+          {lay.terrain && <><MapImage id={v.id} src={tidy?.url} width={v.width} height={v.height} onError={() => setMsg({ text: '지도 그림을 불러오지 못했습니다. 보기로 돌아가 다시 불러오세요.' })} /></>}
           {grid && <Grid v={v} step={step} />}
           <Shapes v={v} f={fv} sel={sel} bad={bad ? keyOf(bad.path) : undefined} />
           {vxs && <g data-vertices>{vxs.map(([x, y], j) => { const [a, b] = toPixel(v, x, y); return <circle key={j} data-vertex={`${sel}:${j}`} cx={a} cy={b} r={r * 0.55} style={{ fill: 'var(--paper)', stroke: 'var(--accent)', strokeWidth: 2, cursor: 'move' }} vectorEffect="non-scaling-stroke"><title>꼭짓점 끌기</title></circle>; })}</g>}
@@ -625,7 +654,8 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
     <div className="tl" style={{ left: '56px', bottom: '48px', display: 'flex', flexDirection: 'column', gap: '8px', zIndex: 6 }} data-u7-tools>
       <button type="button" className="g dk tool" data-u7-tool="terrain" disabled={lock} onClick={() => addTerrain('select')}>{ic('<path d="m8 3 4 8 5-5 5 15H2L8 3z"/>', 20)}지형 추가</button>
       <button type="button" className="g dk tool" data-u7-tool="object" disabled={lock} onClick={() => addTerrain('box')}>{ic('<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>', 20)}물체 추가</button>
-      <div className="g dk tool" role="button" tabIndex={-1} aria-disabled="true" title="점 정리 · 서버에 아직 없음" style={{ opacity: 0.5 }} data-u7-tool="points">{ic('<circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/>', 20)}점 정리</div>
+      <button type="button" className={`g dk tool${tidy ? ' on' : ''}`} aria-pressed={!!tidy} disabled={lock || tidying || !v.upload_id} data-u7-tool="points" onClick={tidyUp}
+        title={tidy ? `떠 있는 점 ${tidy.removed} 지움 · 저장하면 새 버전` : '빈 곳에 떠 있는 작은 점을 지웁니다'}>{ic('<circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/>', 20)}{tidying ? '점 찾는 중' : '점 정리'}</button>
       <div className={`g dk tool${tool === 'NO_GO' ? ' on' : ''}`} role="button" tabIndex={0} aria-pressed={tool === 'NO_GO'} data-u7-tool="nogo" onClick={() => pick(tool === 'NO_GO' ? 'pick' : 'NO_GO')}>{ic('<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>', 20)}금지 구역</div>
     </div>
     </div>

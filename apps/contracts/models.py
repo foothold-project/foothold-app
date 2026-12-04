@@ -3403,6 +3403,12 @@ class MapVersionCreate(Contract):
     captured_on: date | None = None
 
 
+class MapDerivedUpload(Contract):
+    """23 점 정리 (12/05): 웹이 이 판 그림을 다듬어 올린 그림 업로드에 이 판의 지도 YAML(해상도 · 원점 · 반전 · 문턱)을 잇는다.
+    그림 크기가 판과 같아야 한다. 돌려주는 업로드 ID 로 새 판을 저장하면 같은 틀이라 시뮬 짝 · 지나온 경로를 이어받는다."""
+    image: UUID
+
+
 class MapVersionMetaPatch(Contract):
     # Omitted keeps, null clears.
     point_count: MapPointCount | None = omitted()

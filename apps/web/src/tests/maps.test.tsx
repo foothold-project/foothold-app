@@ -591,12 +591,38 @@ describe('지도 편집 — 보기/편집 토글·권한', () => {
     expect(card('요소 창')).toBeTruthy();                                                                  // 같은 화면 요소 창에서 구역 속성
     expect(writes()).toEqual([]);
   });
+  it('시안 u7_5 점 정리: 떠 있는 점을 지워 미리 보이고 「다듬기 · 떠 있는 점 N 지움」 · 저장 = 다듬은 그림 올림 → 판 YAML 잇기 → 그 업로드로 새 판(조정 12/05 00:27)', async () => {
+    const png = new Blob(['png'], { type: 'image/png' });
+    vi.stubGlobal('createImageBitmap', async () => ({}));
+    const U = URL as unknown as { createObjectURL?: unknown; revokeObjectURL?: unknown }, had = [U.createObjectURL, U.revokeObjectURL];
+    U.createObjectURL = () => 'blob:tidy'; U.revokeObjectURL = () => {};
+    const ctx = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
+      const w = this.width, h = this.height;
+      return { drawImage() {}, putImageData() {}, getImageData: () => { const d = new Uint8ClampedArray(w * h * 4).fill(180); const c = ((h >> 1) * w + (w >> 1)) * 4; d[c] = 0; return { data: d }; } } as never;
+    });
+    const blob = vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb) => cb(png));
+    serve(editSrv({ ...saved201, 'GET /map-versions/v2/image': { status: 200, body: null },
+      'POST /uploads': { status: 201, body: { upload_id: 'up-raw', sha256: 'cd'.repeat(32) } },
+      'POST /map-versions/v2/derived-upload': { status: 201, body: { upload_id: 'up-tidy', sha256: 'cd'.repeat(32) } } }));
+    await startEdit();
+    await click($('[data-u7-tool="points"]')); await flush();
+    expect($('[data-tidy]')?.textContent).toContain('다듬기 · 떠 있는 점 1 지움');
+    expect($('[data-u7-tool="points"]')!.getAttribute('aria-pressed')).toBe('true');
+    expect($('[data-editing]')!.textContent).toBe('편집 중 · 저장 안 됨');
+    expect(canvas().querySelector('image')!.getAttribute('href')).toBe('blob:tidy');   // 미리 보기 = 다듬은 그림
+    await save('떠 있는 점 정리');
+    expect(writes()).toEqual(['POST /uploads', 'POST /map-versions/v2/derived-upload', 'POST /floors/f1/map-versions']);
+    expect(sent('POST', '/uploads')[0].body).toBe(png);
+    expect(sent('POST', '/map-versions/v2/derived-upload')[0].body).toEqual({ image: 'up-raw' });
+    expect(body().image).toBe('up-tidy'); expect(body().base_version_id).toBe('v2');
+    [U.createObjectURL, U.revokeObjectURL] = had; ctx.mockRestore(); blob.mockRestore();
+  });
   it('시안 u7_5: 금지 구역 = 접근 금지 그리기 · 바꾸면 편집 중 · 저장 안 됨', async () => {
     serve(editSrv());
     await startEdit();
     const t = (k: string) => $(`[data-u7-tool="${k}"]`)!;
     expect(t('object').hasAttribute('disabled')).toBe(false);                  // 물체 추가 = 지형 편집기 상자(LIST 23)
-    expect(t('points').getAttribute('aria-disabled')).toBe('true');              // 점 정리 = 서버 기능 없음
+    expect(t('points').hasAttribute('disabled')).toBe(false);                   // 점 정리 = 떠 있는 점 지운 새 판(조정 12/05 00:27)
     expect($('[data-editing]')!.textContent).toBe('편집 중');
     await click(t('nogo'));
     expect(btn('접근 금지', card('편집 도구'))!.getAttribute('aria-pressed')).toBe('true');
