@@ -169,9 +169,9 @@ describe('W62 로봇 마이크 몸 명령 · 실기 로봇 탭', () => {
     const old = rt.get('r7').lease!;
     act(() => { w.recv(lease('r7', null)); });
     expect(rt.get('r7').lease).toBeNull();
-    const p0 = w.of('posture').length;
+    const p0 = w.of('posture').length, a0 = w.of('action').length;
     hear(res({ transcript: '앉아', command: 'sit', posture: 'stand_down' }), old);
-    expect(w.of('posture').length).toBe(p0); expect(line()).toBe('');
+    expect(w.of('posture').length).toBe(p0); expect(w.of('action').length).toBe(a0); expect(line()).toBe('');
   });
 });
 

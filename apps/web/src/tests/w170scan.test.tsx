@@ -16,6 +16,7 @@ import { clearPlans } from '../screens/missions';
 import { kept } from '../screens/mapedit';
 import { demoReset } from '../screens/demoscan';
 import { POST_WAIT } from '../screens/u7/scan';
+import { NOT_STARTED, SETTLING, SETTLING_LINE } from '../screens/mapmake';
 import { EN } from '../lang.en';
 import { en } from '../lang';
 import type { Robot, User as FakeUser } from '../fake';
@@ -117,8 +118,36 @@ const tl = () => $('[data-scan-dot]')!.parentElement!.textContent;
 const notes = () => $('[data-scan-notes]')?.textContent ?? '';
 
 describe('W170 PC 스캔 · 상태는 한 자리(단계) · 칩은 이름만 · 안내는 할 일만', () => {
-  it('STARTING: 칩 「시작하는 중」 · 단계 부제 하나 · 왼쪽 아래 시작 안내 없음', async () => {
-    serve(() => prog('STARTING', { times: {} } as Partial<MappingProgress>));
+  it('STARTING 처음 30 초: 칩 · 단계 부제 「위치 맞추는 중」 · 안내 = 움직이지 마세요 · 빨간 줄 없음(LIST 07)', async () => {
+    serve(() => prog('STARTING', { times: {}, elapsed_s: 3 } as Partial<MappingProgress>));
+    await open(false); await flush();
+    expect(tl()).toBe(SETTLING);
+    expect($('[data-step="start"]')!.dataset.state).toBe('now');
+    expect($('[data-step="start"] small')!.textContent).toBe(SETTLING);
+    expect(notes()).toContain(SETTLING_LINE);
+    expect($('[data-scan-notes] [role="alert"]')).toBeNull();
+  });
+
+  it('시작 직후 위치 기다림(UNKNOWN · MAPPING_INPUT_WAITING) · 까닭 없는 UNKNOWN = 「스캔이 시작되지 않음」 · 「확인하지 못했습니다」 · 빨간 줄 대신 위치 맞추는 중 · 30 초 뒤에는 그대로 알림', async () => {
+    let now = prog('UNKNOWN', { times: {}, elapsed_s: 4, error_code: 'MAPPING_INPUT_WAITING', reason: '위치 자료를 기다리는 중' } as Partial<MappingProgress>);
+    serve(() => now);
+    await open(false); await flush();
+    expect(tl()).toBe(SETTLING);
+    expect(box.textContent).not.toContain(NOT_STARTED);
+    expect(box.textContent).not.toContain('확인하지 못했습니다');
+    expect($('[data-scan-notes] [role="alert"]')).toBeNull();
+    now = prog('UNKNOWN', { times: {}, elapsed_s: 6 } as Partial<MappingProgress>);
+    await wait(400); await flush();
+    expect(tl()).toBe(SETTLING);
+    expect(box.textContent).not.toContain('확인하지 못했습니다');
+    now = prog('UNKNOWN', { times: {}, elapsed_s: 31, error_code: 'MAPPING_INPUT_WAITING', reason: '위치 자료를 기다리는 중' } as Partial<MappingProgress>);
+    await wait(400); await flush();
+    expect($('[data-settling]')).toBeNull();
+    expect(box.textContent).toContain(NOT_STARTED);
+  });
+
+  it('STARTING 30 초 뒤: 칩 「시작하는 중」 · 단계 부제 하나 · 왼쪽 아래 시작 안내 없음', async () => {
+    serve(() => prog('STARTING', { times: {}, elapsed_s: 31 } as Partial<MappingProgress>));
     await open(false); await flush();
     expect(tl()).toBe('시작하는 중');
     expect($('[data-step="start"]')!.dataset.state).toBe('now');
@@ -186,10 +215,10 @@ const chipText = () => $('[data-scan-chip]')!.textContent;
 const said = () => $('[data-scan-state]')?.textContent ?? null;
 
 describe('W170 폰 스캔 · 칩과 가운데 글이 같은 말 두 번 아님', () => {
-  it('STARTING: 칩 「지도 스캔」(스캔 중 아님) · 가운데 시작 안내 하나', async () => {
+  it('STARTING: 칩 「지도 스캔」(스캔 중 아님) · 처음 30 초 가운데 = 위치 맞추는 중(LIST 07)', async () => {
     await phone('STARTING');
     expect(chipText()).toBe('지도 스캔');
-    expect(said()).toBe(NOTE);
+    expect(said()).toBe(`${SETTLING} · 로봇을 움직이지 마세요`);
   });
   it('RUNNING: 칩 「지도 스캔 중」 · 가운데 = 할 일만', async () => {
     await phone('RUNNING');

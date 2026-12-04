@@ -14,7 +14,7 @@ import { ServerDrive, TABLE } from '../serverdrive';
 import { api, voiceFeature } from '../api';
 import { applyVoice, heard, startVoiceDrive, voiceAxes, VOICE_MIN_MS, VOICE_NAME, VOICE_NO_SERVER, VOICE_REAL_NO, VOICE_REAL_S, VOICE_STALE, VOICE_WHY, VOICE_ROUTE_GONE, VOICE_NOT_READY } from '../voice';
 import { shows } from '../screens/missionrun';
-import { ACT_NEED_LEASE } from '../robotact';
+import { ACT_NEED_LEASE, writeRest } from '../robotact';
 import { rt, VOICE_BACK, VOICE_TAKE } from '../rt';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -620,11 +620,23 @@ describe('말하기 (A6 · 로봇 탭)', () => {
     expect(w.of('run.control').slice(-1)[0]).toMatchObject({ op: 'resume', run_id: 'run-1' });
   });
 
-  it('앉기 · 일어서기 = posture', async () => {
+  it('앉기 = 「앉기」 단추와 같은 Sit 동작(엎드리기 stand_down 아님 · LIST 06) · 앉은 뒤 일어서기 = RiseSit · 엎드리기 · 일어서기 = posture', async () => {
     readyPc();
-    await speak(ok({ transcript: '앉아', command: 'sit', posture: 'stand_down' }));
-    expect(w.of('posture').slice(-1)[0]).toMatchObject({ action: 'stand_down', robot: 'r7' });
+    const p0 = w.of('posture').length;
+    await speak(ok({ transcript: '앉아', command: 'sit' }));
+    expect(w.of('action').slice(-1)[0]).toMatchObject({ action: 'Sit', robot: 'r7' });
     expect(line()).toBe(`${heard('앉아')} · 앉기를 보냈습니다`);
+    await speak(ok({ transcript: '앉아', command: 'sit', posture: 'stand_down' }));   // 옛 서버(sit 에 stand_down)도 Sit
+    expect(w.of('action').slice(-1)[0]).toMatchObject({ action: 'Sit' });
+    expect(w.of('posture').length).toBe(p0);
+    writeRest('r7', 'Sit');   // 앉기 접수 뒤(서버 답 ok 에서 기억)
+    await speak(ok({ transcript: '일어나', command: 'stand', posture: 'stand_up' }));
+    expect(w.of('action').slice(-1)[0]).toMatchObject({ action: 'RiseSit' });
+    writeRest('r7', null);
+    await speak(ok({ transcript: '엎드려', command: 'lie_down', posture: 'stand_down' }));
+    expect(w.of('posture').slice(-1)[0]).toMatchObject({ action: 'stand_down', robot: 'r7' });
+    await speak(ok({ transcript: '일어나', command: 'stand', posture: 'stand_up' }));
+    expect(w.of('posture').slice(-1)[0]).toMatchObject({ action: 'stand_up', robot: 'r7' });
   });
 
   it.each([

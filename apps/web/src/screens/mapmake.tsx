@@ -1,7 +1,7 @@
 // 지도 탭 «지도 만들기»(RB-SLAM-WEB 11-12 → RB-SLAM-WEB2 11-25, 계약 apps/server/SLAM-CONTRACT.md): 담당 운영자가 실기 로봇을 움직이며 이 층 지도를 그린다.
 // 지도는 전부 우리 앱 — 걷는 동안 Point-LIO(실시간 위치·칸), 저장은 GLIM. 시작 때 source=point_lio 를 꼭 보낸다(빼면 서버가 옛 길로 보냄).
 // 11-13 RB-MAP-VIEW-WEB: 그리는 동안(RUNNING) 서버가 이 PC 조종을 허용한 로봇이면(fleet 와 같은 canDrive) 창 안에 같은 조종 패널(ServerDrive — STOP 포함)을 붙인다. 아니면 폰 조종 화면.
-// 시작·저장·취소는 POST /robots/{id}/slam/{start|save|cancel}, 진행은 1초마다 GET /robots/{id}/slam(창이 열려 있는 동안만 — 닫거나 층을 바꿔도 서버 세션은 계속).
+// 시작·저장·취소는 POST /robots/{id}/slam/{start|save|cancel}, 진행은 진행 중 0.3 초마다(SCAN_POLL_MS) GET /robots/{id}/slam(창이 열려 있는 동안만 — 닫거나 층을 바꿔도 서버 세션은 계속).
 // 그림은 screens/slammap.tsx — Jetson 이 보낸 2D 조각·3D 칸을 놓기만(브라우저 계산 없음). 화면 글에 «SLAM» 을 쓰지 않는다. 이 파일은 주행 명령을 만들지 않는다.
 // 11-27 RB-MAP-LIVE-WEB: 지도 위에 Point-LIO·GLIM 상태 두 줄(progress.sources), GLIM 미리보기(glim_preview 0.25 m)는 Point-LIO 그림과 같은 기준일 때만 겹침 — 저장 완료 표시 아님.
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -20,7 +20,10 @@ const told = new Set<string>();
 /** 조회를 이어가는 상태 · 창에 진행 화면을 여는 상태(그 밖 = 끝남 — 새로 시작) */
 const LIVE = new Set(['STARTING', 'RUNNING', 'SAVING', 'FINALIZING', 'UNKNOWN']), OPEN = new Set([...LIVE, 'FAILED']);
 /** 이보다 오래 «시작하는 중»이면 로봇 프로그램이 새 지도 만들기를 아직 모를 수 있다고 알린다(초). ponytail: 실기 시작 시간을 재고 맞춘다 */
-export const SLOW_START_S = 20;
+/** 진행 중 조회 간격(응답 뒤 다음 조회까지): 1 초면 에이전트가 1 초 2~4 번 보내도 화면은 1 번 넘게 못 쌓음(LIST 09) */
+export const SCAN_POLL_MS = 300;
+/** 시작하는 중이 이보다 길면 「프로그램이 오래됨」 줄. 에이전트가 스캔마다 Point-LIO 를 다시 켜고 IMU 초기화를 기다리는 한도(40 초 · LIST 08) 뒤로 */
+export const SLOW_START_S = 45;
 const OFF = '로봇이 연결되어 있지 않습니다.';
 export const STALE_TEXT = '다른 사람이 이 층 지도를 바꿨습니다. 취소하고 다시 시작하세요.';
 /** 로봇 연결 끊김(LINK_LOST): 어느 연결인지 밝힘 · 세션이 열려 있을 때만 「지도 기록은 로봇에서 계속」 꼬리(W154 · run9 같은 뜻 알림 1) */
@@ -45,6 +48,23 @@ export function useLioRestart(p: MappingProgress | null | undefined) {
   else if (p?.error_code === 'POINTLIO_RESTARTING') seen.current = p.session_id;
   else if (p && seen.current !== null && seen.current !== p.session_id) seen.current = null;
   return !!p && seen.current === p.session_id;
+}
+/** 시작 뒤 위치 맞추는 동안(팀장 12/04 21:46 · LIST 07): 처음 30 초는 실패처럼 보이는 글 · 빨간 띠 · 「스캔이 시작되지 않음」 대신 진행 한 줄.
+ *  에이전트가 스캔마다 Point-LIO 를 다시 켜 IMU 초기화를 기다리고(08), 그사이 「위치 자료를 기다리는 중」(MAPPING_INPUT_WAITING · UNKNOWN) 을 보낼 수 있다.
+ *  저장 요청 전 · 까닭이 위치 기다림이거나 아무 까닭 없음(코드 · 글 둘 다 없음)일 때만(연결 끊김 · 서비스 실패 같은 까닭은 그대로 보임). 시각 = 에이전트 경과(elapsed_s)와 이 화면이 처음 본 뒤 중 큰 쪽(서버 · PC 시계를 섞지 않음) */
+export const SETTLE_S = 30, SETTLING = '위치 맞추는 중', SETTLING_LINE = '위치를 맞추는 동안 로봇을 움직이지 마세요.';
+const SETTLE_CODES = new Set(['MAPPING_INPUT_WAITING']);
+export const settleAge = (p: MappingProgress, seenAt: number, now: number) => Math.max(typeof p.elapsed_s === 'number' && Number.isFinite(p.elapsed_s) ? p.elapsed_s : 0, (now - seenAt) / 1000);
+export const settlingNow = (p: MappingProgress | null | undefined, age: number) => !!p && (p.status === 'STARTING' || p.status === 'UNKNOWN')
+  && !p.times?.save_requested_at && (p.error_code ? SETTLE_CODES.has(p.error_code) : !p.reason?.trim()) && age < SETTLE_S;
+/** 위치 맞추는 중이면 참. 30 초가 지나면 다시 그리도록 한 번 깨운다 */
+export function useSettling(p: MappingProgress | null | undefined) {
+  const seen = useRef<{ sid: string; t: number } | null>(null), [, wake] = useState(0);
+  if (p && seen.current?.sid !== p.session_id) seen.current = { sid: p.session_id, t: Date.now() };
+  const age = p && seen.current ? settleAge(p, seen.current.t, Date.now()) : SETTLE_S, on = settlingNow(p, age);
+  const left = Math.max(0, (SETTLE_S - age) * 1000) + 50, sid = p?.session_id;
+  useEffect(() => { if (!on) return undefined; const t = setTimeout(() => wake((k) => k + 1), left); return () => clearTimeout(t); }, [on, sid]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return on;
 }
 /** 스캔이 시작되지 않음(mai 03:30 · app-lx 03:48 scanclassic 7dc41b99): 서버가 start_ack 전에 막히면 세션을 CANCELLED 로 닫고 error_code 셋 중 하나 · 할 일 글은 reason 그대로.
  *  옛 서버(8830)는 UNKNOWN · FAILED 로 남으므로 대체 길: 시작 확인(times.start_ack_at) 없음 · 저장 요청 전 · 끊김 · Point-LIO 재시작이 아님 */
@@ -258,7 +278,7 @@ export function useMakeMap({ floor, user, robots, places, cancel, made, approved
   const src: SlamApi = useMemo(() => (demo && rid ? demoSlamApi(rid, () => verRef.current) : api), [demo, rid]);
   const startAt = useRef({ sid: '', t: 0 });   // 이 화면이 그 세션의 «시작하는 중»을 처음 본 때(서버·이 PC 시계 차이를 섞지 않게 이 PC 시계만)
   const phone = usePhone(), drive = !!robot && canDrive({ user, phone }, robot), how = drive ? '이 창의 조종 단추나 키보드로' : '폰 조종 화면으로';
-  // 1초마다 조회(진행 중인 동안만). 언마운트·로봇 바꿈은 AbortSignal 로 진행 중 요청까지 거둔다
+  // 진행 중인 동안 SCAN_POLL_MS 마다 조회. 언마운트·로봇 바꿈은 AbortSignal 로 진행 중 요청까지 거둔다
   useEffect(() => {
     if (!rid) return;
     const ac = new AbortController(), off = () => ac.abort();
@@ -270,7 +290,7 @@ export function useMakeMap({ floor, user, robots, places, cancel, made, approved
         if (ac.signal.aborted) return;
         setProg(x); setPoll(''); setScanning(rid, !!x && SCAN_LIVE.has(x.status));   // 걷기 모드 잠금(W132 · gait.tsx)
         if (lost.current) { lost.current = false; setLink((k) => k + 1); }
-        if (x && LIVE.has(x.status)) t = setTimeout(go, 1000);
+        if (x && LIVE.has(x.status)) t = setTimeout(go, SCAN_POLL_MS);
       } catch (e) {
         const f = e as ApiFail;
         if (f.code === 'CANCELED' || ac.signal.aborted) return;

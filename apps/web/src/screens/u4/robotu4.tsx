@@ -33,7 +33,7 @@ import { ZERO_HOLD_MS } from '../../fleetunlock';
 import { DriveView, FeedNone, KEY as DRIVE_KEY, MEAS_VY, POSE_WAIT_MS, POSTURE_HALTED, SD_NOTE, canDrive, keepDrive, measLine, measLog, postureHalted, refusedText, stopConfirmed, stopLine, tokStick, useServerDrive, type Tok } from '../../serverdrive';
 import { useTuneSettings } from '../../phone';
 import { teleopCaps } from '../../../../contracts/teleop';
-import { GAITS, GAIT_UNKNOWN, NO_GAIT, gaitShown, gaitEntering, GAIT_ENTERING, controlText, gaitKey } from '../../gait';
+import { GAITS, GAIT_UNKNOWN, NO_GAIT, SCAN_GAIT_LOCK, gaitShown, gaitEntering, GAIT_ENTERING, controlText, gaitKey } from '../../gait';
 import { keyCode } from '../../padkeys';
 import { field } from '../../simdrive';
 import { FeedDot, LidarMap } from '../../lidarmap';
@@ -1532,11 +1532,11 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   useEffect(() => { if (!askNow) setAskWhy(''); }, [askNow]);
   useEffect(() => { if (modeAsk && !modeBind.live) setModeAsk(null); }, [modeAsk, modeBind.live]);
   const [modeKey, setModeKey] = useState<number | null>(null);   // Shift + N 으로 연 창(시안 u4_7 「Shift + 3 을 눌렀습니다.」) · 칩으로 열면 null
-  /** 조종 뷰 칩 한 길(폰 gaitRef · askMode 와 같은 차례): 스캔 = 무시 · 모드 없음 · 조종권 없음 · 빌린 막음 = 까닭 한 줄 · 쓸 수 있으면 확인 창 · 아니면 press 가 까닭 */
-  const gaitChip = (g: GaitName) => (d.gait.scan ? undefined : noGait ? say(NO_GAIT) : !mine ? say(MODE_NEED_DRIVE) : lentWhy ? say(lentWhy) : !d.gait.avail || d.gait.avail.includes(g) ? openMode(g, GAITS.findIndex((x) => x.g === g) + 1 || null) : d.gait.press(g));
+  /** 조종 뷰 칩 한 길(폰 gaitRef · askMode 와 같은 차례): 스캔 = 까닭 한 줄(LIST 03) · 모드 없음 · 조종권 없음 · 빌린 막음 = 까닭 한 줄 · 쓸 수 있으면 확인 창 · 아니면 press 가 까닭 */
+  const gaitChip = (g: GaitName) => (d.gait.scan ? say(SCAN_GAIT_LOCK) : noGait ? say(NO_GAIT) : !mine ? say(MODE_NEED_DRIVE) : lentWhy ? say(lentWhy) : !d.gait.avail || d.gait.avail.includes(g) ? openMode(g, GAITS.findIndex((x) => x.g === g) + 1 || null) : d.gait.press(g));
   const openMode = (g?: GaitName, key: number | null = null) => { setModeAsk(g ?? d.gait.cur ?? GAITS[0].g); setModeKey(key); modeBind.open(); }, closeMode = () => { setModeAsk(null); modeBind.close(); };
   // 시안 u4_7: Shift+N 도 칩과 같은 확인 창을 그 모드를 고른 채 연다(창 없이 보내지 않음). 못 여는 때(조종권 없음 · 그 모드를 못 씀)는 원래 길(press)이 까닭을 알림
-  if (d.gaitAsk) d.gaitAsk.current = (g) => (d.gait.scan || !mine ? undefined : lentWhy ? say(lentWhy) : mine && !noGait && (!d.gait.avail || d.gait.avail.includes(g)) ? openMode(g, GAITS.findIndex((x) => x.g === g) + 1 || null) : d.gait.press(g));   // 조종권 없음 = 섬 펼침 하나만(W109 · 아래 키 처리기)
+  if (d.gaitAsk) d.gaitAsk.current = (g) => (d.gait.scan ? say(SCAN_GAIT_LOCK) : !mine ? (tab === 'drive' ? undefined : say(MODE_NEED_DRIVE)) : lentWhy ? say(lentWhy) : mine && !noGait && (!d.gait.avail || d.gait.avail.includes(g)) ? openMode(g, GAITS.findIndex((x) => x.g === g) + 1 || null) : d.gait.press(g));   // 조종권 없음 = 조종 칸이면 섬 펼침 하나만(W109 · 위 키 처리기) · 다른 칸이면 까닭 한 줄(LIST 03 · 조용히 버리던 것)
   const [arm, setArm] = useState(-Infinity);   // 처음 = 아직 안 누름(0 이면 페이지 연 뒤 3 초 안 첫 누름이 바로 Damp · 폰 drive 와 같게)
   // Damping 단추가 보이는 조건 하나(정지 잠금 = 내 조종 · 연결 · latched, 그리고 엎드리지 않음). 이 값이 바뀌거나 칸을 바꾸면 한 번 누른 것을 버림 —
   // 다시 나타난 뒤 첫 누름은 안내만(검토 00:41 · 00:47: 정지 풀림 · 엎드림 · 조종권 잃음 · 끊김 모두 이 한 조건으로)

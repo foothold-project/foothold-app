@@ -11,7 +11,7 @@ import { Root } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 import { clearPlans } from '../screens/missions';
 import { kept } from '../screens/mapedit';
-import { BEFORE, GLIM_STAGE, LIO_RESTART, LIO_WHY, failText, MAKE_FAIL, POST_BACKOFF_MS, POST_DONE, POST_GAVE_UP, postFail, postStop, SPLAT_NONE, MapBox, RECEIVED_TEXT, SLOW_START_S, SLOW_TEXT, STALE_TEXT, Sources, actFail } from '../screens/mapmake';
+import { BEFORE, GLIM_STAGE, LIO_RESTART, LIO_WHY, failText, MAKE_FAIL, POST_BACKOFF_MS, POST_DONE, POST_GAVE_UP, postFail, postStop, SPLAT_NONE, MapBox, RECEIVED_TEXT, SCAN_POLL_MS, SLOW_START_S, SLOW_TEXT, STALE_TEXT, Sources, actFail } from '../screens/mapmake';
 import { PAUSED_TEXT } from '../screens/u7/scan';
 import { OVER_MAX, SlamView } from '../screens/slammap';
 import { COL_DARK as COL } from '../occmap';   // 시험 기본 테마 = 어둠 칸 색(w93 u7_6)
@@ -135,7 +135,7 @@ describe('지도 만들기 — 보이는 조건', () => {
 });
 
 describe('지도 만들기 — 진행', () => {
-  it('지도 만들기 = POST start {floor_id, source: point_lio}, 뒤로 1초마다 조회 + 받은 3D 칸·2D 조각·로봇, 화면 글에 SLAM 없음', async () => {
+  it('지도 만들기 = POST start {floor_id, source: point_lio}, 뒤로 0.3 초마다 조회 + 받은 3D 칸·2D 조각·로봇, 화면 글에 SLAM 없음', async () => {
     let now: MappingProgress | null = null;
     serve(signedIn(LEE, true, () => now, { 'POST /robots/r-a/slam/start': () => { now = prog('RUNNING'); return { status: 202, body: now }; } }));
     await open(); await live(true); await openMake();
@@ -150,10 +150,10 @@ describe('지도 만들기 — 진행', () => {
     expect($('[data-progress]')!.textContent).toContain('1받은 2D 조각');
     expect($('[data-gap]')).toBeNull();
     expect(dlg().textContent).toContain('폰 조종 화면으로 로봇을 천천히 움직이세요');
-    const n = gets().length;
-    await wait(1100); await flush();
+    const n = gets().length;   // 진행 중 조회 = 응답 뒤 SCAN_POLL_MS(0.3 초 · LIST 09 · 1 초면 화면이 1 초 1 번을 못 넘음)
+    await wait(SCAN_POLL_MS + 100); await flush();
     expect(gets().length).toBe(n + 1);
-    await wait(1100); await flush();
+    await wait(SCAN_POLL_MS + 100); await flush();
     expect(gets().length).toBe(n + 2);
     expect(box.textContent).not.toMatch(/SLAM/);
   });

@@ -19,7 +19,7 @@ import { leaving, scanHash } from '../../menu';
 import { useSimLidar } from '../u4/simsense';
 import { busyRun, scanNext, scanOff, scanRobotTags, scanRobots } from '../scanentry';
 import { SCAN_BUSY_BEAT, scanBusy, scanTrip } from '../../scanbusy';
-import { CANCEL_LABEL, CANCEL_YES, devPlain, makers, POST_DONE, NOT_STARTED, notStarted, notStartedLine, ROBOT_CUT, KEEPS_REC, LINK_LOST } from '../mapmake';
+import { CANCEL_LABEL, CANCEL_YES, devPlain, makers, POST_DONE, NOT_STARTED, notStarted, notStartedLine, ROBOT_CUT, KEEPS_REC, LINK_LOST, SETTLING, SETTLING_LINE, useSettling } from '../mapmake';
 import { demoSlamApi } from '../demoscan';
 import { api, ApiFail } from '../../api';
 import { GLIM_STAGE, MapBox, POST_STAGE, SPLAT_NONE, postFail, postDiverged, POST_DIVERGED, postUnpublished, postLine, postPct, upPct, splatNone, Sources, LIO_RESTART, LIO_WHY, RECEIVED_TEXT, SLOW_TEXT, STALE_TEXT, clock, failText, meters, points, useLioRestart, useMakeMap } from '../mapmake';
@@ -233,7 +233,8 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const liveSt = useLive(m.rid).state, pic = useSlamLive(m.rid, p, m.link, m.src), gait = gaitShown(liveSt, m.rid);
   const simBat = mock ? simBattery(liveSt?.battery) : null;   // 모의 스캔 배터리 = 시뮬 로봇 실시간 soc · 없거나 묵으면 회색 「배터리 -」(mai 14:16)
   const mode = GAITS.find((x) => x.g === gait)?.name ?? NOPE;
-  const nost = notStarted(p);
+  const settle = useSettling(p);   // 시작 뒤 30 초 위치 맞추는 중 = 실패 글 · 빨간 띠 없음(LIST 07)
+  const nost = notStarted(p) && !settle;
   const st = p?.status ?? null, saving = st === 'SAVING' || st === 'FINALIZING', lio = lioOf(p), lost = st === 'RUNNING' && lio === 'bad';
   // 실기가 다른 층에 있음 = 막지 않고 안내 한 줄(팀장 22:30 3)
   const realAt = !mock && robot ? rt.get(robot.id).state?.location ?? null : null, realAway = !!realAt?.floor_id && realAt.floor_id !== a.floor && !st;
@@ -271,7 +272,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const g = (p?.sources?.glim ?? null) as { stage?: string; processed_chunks?: number; gpu?: boolean | null } | null;
   // 앱 끊김 경고(상태를 받은 뒤 끊긴 로봇 · 「K 연결이 끊겼습니다」)가 떠 있는 동안 LINK_LOST 섬은 쉼 · 옆 칸 안내 줄에 「지도 기록은 로봇에서 계속」 만(W154 둘째 · W145 와 같은 길)
   const appCut = st === 'UNKNOWN' && !lioRe && p?.error_code === 'LINK_LOST' && !!robot && robotLost(robot);
-  const failIsle = !!p && !appCut && (st === 'FAILED' || (st === 'UNKNOWN' && !lioRe && (p.error_code === 'LINK_LOST' || !!p.reason)));   // 섬에 까닭이 나가면 옆 칸 글은 뺌(W135)
+  const failIsle = !!p && !appCut && !settle && (st === 'FAILED' || (st === 'UNKNOWN' && !lioRe && (p.error_code === 'LINK_LOST' || !!p.reason)));   // 섬에 까닭이 나가면 옆 칸 글은 뺌(W135)
   const step = (k: string, state: 'done' | 'now' | 'fail' | '', name: string, small: string) => <div key={k} className={`step ${state}`} data-step={k} data-state={state || 'wait'}>
     <i style={state === 'fail' ? { borderColor: '#ff4d4f', background: 'rgba(255,77,79,.18)', color: '#ff4d4f' } : undefined}>{state === 'done' ? <Ic d={I.ok} s={15} /> : state === 'now' ? <Ic d={I.now} s={15} /> : state === 'fail' ? <Ic d={I.x} s={15} /> : null}</i><div>{name}{small && <small>{small}</small>}</div></div>;
   // 서버가 아직 안 준 값은 칸째 뺌(「확인 안 됨」 대신 · 팀장 13:15)
@@ -317,9 +318,10 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     [m.prog === undefined && !m.poll, 'checking', '진행 상황을 확인하는 중…', false],
     [m.slow, 'slow', SLOW_TEXT, true],
     [!!p?.paused, 'paused', PAUSED_TEXT, false],
+    [settle, 'settling', SETTLING_LINE, false],
     [st === 'RUNNING' && !lost && !p?.paused && !m.asked, 'running', `${m.how} 로봇을 천천히 움직이세요.`, false],
     [appCut, 'keeps-rec', KEEPS_REC, false],
-    [!nost && !failIsle && !appCut && ((st === 'UNKNOWN' && !lioRe) || st === 'FAILED'), st === 'FAILED' ? 'failed' : 'unknown', p ? (st === 'UNKNOWN' && p.error_code !== 'LINK_LOST' && !p.reason ? '로봇 상태를 확인하지 못했습니다. 저장하거나 취소하세요.' : failText(p)) : '', true],
+    [!nost && !failIsle && !appCut && !settle && ((st === 'UNKNOWN' && !lioRe) || st === 'FAILED'), st === 'FAILED' ? 'failed' : 'unknown', p ? (st === 'UNKNOWN' && p.error_code !== 'LINK_LOST' && !p.reason ? '로봇 상태를 확인하지 못했습니다. 저장하거나 취소하세요.' : failText(p)) : '', true],
     [m.isStale && !m.msg && st !== 'FAILED', 'stale', STALE_TEXT, true],
     [!!m.rej, 'rejected', `로봇이 보낸 자료 일부를 서버가 받지 않았습니다: ${devPlain(m.rej?.reason ?? '')}`, false],
     [!m.postOn && !!m.postMsg, 'post-stop', m.postMsg, true],
@@ -397,7 +399,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     return <div key="lease" className="g dk btn" role="button" tabIndex={0} data-scan-lease={la} onClick={go} onKeyDown={(e) => { if (e.key === 'Enter') go(); }}><Ic d={I.joy} s={18} />{t}</div>;
   };
   // 지도 칸 왼쪽 위 상태 칩. 「연결 끊김」 은 섬(이 화면 「로봇 연결 끊김 · …」 · 앱 「서버 연결 끊김」 · 앱 「… 연결이 끊겼습니다」)이 말하는 동안 숨김(W152 · 같은 말 두 번 없음)
-  const tlText = mock ? (mp === 'run' ? '모의 스캔 중' : mp === 'paused' ? '잠시 멈춤' : mp === 'done' ? '모의 스캔 끝' : '모의 스캔 전') : p?.paused ? '잠시 멈춤' : lioRe ? <span data-lio-restart>{LIO_RESTART}</span> : st === 'RUNNING' ? '실시간 스캔 중' : st === 'STARTING' ? '시작하는 중' : nost ? NOT_STARTED : st === 'FAILED' ? '저장 실패' : p?.error_code === 'LINK_LOST' ? LINK_CHIP : st === 'UNKNOWN' ? '상태 확인 필요' : st ? '저장 중' : '스캔 전';
+  const tlText = mock ? (mp === 'run' ? '모의 스캔 중' : mp === 'paused' ? '잠시 멈춤' : mp === 'done' ? '모의 스캔 끝' : '모의 스캔 전') : p?.paused ? '잠시 멈춤' : lioRe ? <span data-lio-restart>{LIO_RESTART}</span> : settle ? <span data-settling>{SETTLING}</span> : st === 'RUNNING' ? '실시간 스캔 중' : st === 'STARTING' ? '시작하는 중' : nost ? NOT_STARTED : st === 'FAILED' ? '저장 실패' : p?.error_code === 'LINK_LOST' ? LINK_CHIP : st === 'UNKNOWN' ? '상태 확인 필요' : st ? '저장 중' : '스캔 전';
   const linkIsle = serverDown || failIsle || appCut || (!!robot && robotLost(robot));
   // 시뮬 로봇을 골랐는데 이 층에서 모의 스캔을 못 함 = 무엇이 막혔는지 + 할 일(팀장 12/07 img18 「되는지 안 되는지 알 수 없다」)
   const simAt = simR ? rt.get(simR.id).state?.location ?? null : null, simPlace = simAt?.floor_id ? a.places.find((x) => x.floor.id === simAt.floor_id) : undefined;
@@ -429,7 +431,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
           {step('cover', mp === 'done' ? 'done' : '', '빈 곳 확인', '빗금이 남은 곳을 다시 걷기')}
           {step('keep', mp === 'done' ? (mk.stat.kept === 'ok' ? 'done' : mk.stat.kept === 'fail' ? 'fail' : 'now') : '', '지도 후보로 남기기', '실제 지도는 그대로')}
         </> : <>
-        {step('start', nost ? 'fail' : st === 'RUNNING' || saving ? 'done' : st === 'STARTING' ? 'now' : '', '스캔 시작', nost ? '' : st === 'STARTING' ? '로봇이 지도 만들 준비를 하는 중' : st ? (gait === 'classic' ? 'Classic Mode 로 바뀜' : '로봇이 지도 만들기를 시작함') : '')}
+        {step('start', nost ? 'fail' : st === 'RUNNING' || saving ? 'done' : st === 'STARTING' || settle ? 'now' : '', '스캔 시작', nost ? '' : settle ? SETTLING : st === 'STARTING' ? '로봇이 지도 만들 준비를 하는 중' : st ? (gait === 'classic' ? 'Classic Mode 로 바뀜' : '로봇이 지도 만들기를 시작함') : '')}
         {step('scan', st === 'RUNNING' ? 'now' : saving ? 'done' : '', '지도 스캔', '실시간 지도')}
         {step('glim', saving ? 'now' : '', '지도 다듬기', '저장할 때 서버가 다듬음')}
         {step('save', '', '실측 지도로 저장', '지도 목록에 추가')}
