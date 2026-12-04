@@ -3490,6 +3490,20 @@ class MapDiff(Contract):
     changes: list[MapFeatureChange]
 
 
+class MapTrail(Contract):
+    """지나온 경로 한 줄 (LIST 24 · 시안 u7_3 「보이기 · 지나온 경로」): 그 지도 판에서 돈 실행 하나의 runs.path_actual 을
+    고르게 솎은 지도 좌표 (m). 읽기 전용, 서버가 읽을 때 계산."""
+    run_id: UUID
+    robot_id: UUID
+    robot_name: str = Field(max_length=200)
+    started_at: UTCDateTime
+    points: list[tuple[MapCoordinate, MapCoordinate]] = Field(max_length=400)
+
+
+class MapTrailList(Contract):
+    items: list[MapTrail] = Field(max_length=20)
+
+
 class VoxelMapImport(Contract):
     map: MapVersion
     terrain: Terrain

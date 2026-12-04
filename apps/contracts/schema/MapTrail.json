@@ -1,0 +1,55 @@
+{
+  "$id": "fh-app/1/MapTrail",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "지나온 경로 한 줄 (LIST 24 · 시안 u7_3 「보이기 · 지나온 경로」): 그 지도 판에서 돈 실행 하나의 runs.path_actual 을\n고르게 솎은 지도 좌표 (m). 읽기 전용, 서버가 읽을 때 계산.",
+  "properties": {
+    "points": {
+      "items": {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "number"
+          }
+        ],
+        "type": "array"
+      },
+      "maxItems": 400,
+      "title": "Points",
+      "type": "array"
+    },
+    "robot_id": {
+      "format": "uuid",
+      "title": "Robot Id",
+      "type": "string"
+    },
+    "robot_name": {
+      "maxLength": 200,
+      "title": "Robot Name",
+      "type": "string"
+    },
+    "run_id": {
+      "format": "uuid",
+      "title": "Run Id",
+      "type": "string"
+    },
+    "started_at": {
+      "format": "date-time",
+      "title": "Started At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "run_id",
+    "robot_id",
+    "robot_name",
+    "started_at",
+    "points"
+  ],
+  "title": "MapTrail",
+  "type": "object"
+}

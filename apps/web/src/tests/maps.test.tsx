@@ -10,7 +10,7 @@ import { pcBoard } from '../pcboard';
 import type { MapDiff, MapFeatures, MapSite, MapVersion, RobotSummary, SiteTree, User } from '../../../contracts/ts';
 import { Root } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
-import { FLOOR_EXISTS, SIM_SAVE, floorTaken, Shapes, TRAIL_WHY, areaText, floorName, meters, pixelTo, toPixel, NO_APPROVED_SIM } from '../screens/maps';
+import { FLOOR_EXISTS, SIM_SAVE, floorTaken, Shapes, areaText, floorName, meters, pixelTo, toPixel, NO_APPROVED_SIM } from '../screens/maps';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { featSub, kept } from '../screens/mapedit';
 import { FactoryImage } from '../mapframe';
@@ -2441,7 +2441,8 @@ describe('지도 탭 · 시안 u7', () => {
   });
 
   it('u7_3 층 화면 왼쪽 칸: 이 지도(넓이 · 해상도 · 만든 방법 · 3D 모형) · 보이기(구역 · 지점 · 연결점 · 벽 선) 끄면 지도에서 빠짐', async () => {
-    serve(signedIn(KIM));
+    const TR = { items: [{ run_id: 'r1', robot_id: 'k1', robot_name: 'K-11', started_at: '2026-12-04T12:00:00Z', points: [[0, 0], [1, 1], [2, 1]] }] };
+    serve(signedIn(KIM, { 'GET /map-versions/v2/trails': { status: 200, body: TR } }));
     await open('#/map');
     const side = card('지도 정보');
     const kv = side.querySelector('[aria-label="이 지도"]')!.textContent!;
@@ -2454,8 +2455,14 @@ describe('지도 탭 · 시안 u7', () => {
     expect($$('[data-map] [data-waypoint]')).toHaveLength(1);
     await click(tog('waypoints'));
     expect($$('[data-map] [data-waypoint]')).toHaveLength(0);
-    expect(side.textContent).not.toContain('충전소');   // 지나온 경로는 시안대로 두되 서버 기록이 없어 꺼 둔 채(까닭 한 줄)
-    expect(tog('trail').disabled).toBe(true); expect(side.querySelector('[data-trail-why]')!.textContent).toBe(TRAIL_WHY);
+    expect(side.textContent).not.toContain('충전소');
+    expect($$('[data-map] [data-trail]')).toHaveLength(0);                       // 지나온 경로(LIST 24): 켜면 서버 자취를 받아 그림
+    await click(tog('trail')); await flush();
+    expect(sent('GET', '/map-versions/v2/trails')).toHaveLength(1);
+    expect($$('[data-map] [data-trail="r1"] polyline')).toHaveLength(1);
+    expect(side.querySelector('[data-trail-why]')!.textContent).toBe('최근 24 시간 실행 1 건');
+    await click(tog('trail'));
+    expect($$('[data-map] [data-trail]')).toHaveLength(0);
   });
 
 

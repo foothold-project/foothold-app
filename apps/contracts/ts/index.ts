@@ -1285,6 +1285,18 @@ export interface MapSite {
   demo: boolean;
 }
 
+export interface MapTrail {
+  run_id: string;
+  robot_id: string;
+  robot_name: string;
+  started_at: string;
+  points: [number, number][];
+}
+
+export interface MapTrailList {
+  items: MapTrail[];
+}
+
 export interface MapUpdateReason {
   element: string;
   reason: string;
