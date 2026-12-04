@@ -4,7 +4,7 @@ from typing import Annotated, get_args
 from uuid import UUID
 
 from fastapi import Header, Query, Response
-from sqlalchemy import any_, select, tuple_
+from sqlalchemy import any_, or_, select, tuple_
 
 from apps.contracts import models as C
 from .maps import bounded_features, within_map
@@ -161,7 +161,7 @@ def install(app, DB, Identity, fail, authorize, event, page):
             fail(404, 'NOT_FOUND', '판을 찾을 수 없습니다.')
         return serialize(db, row, snapshot)
 
-    def serialize(db, row, snapshot):
+    def serialize(db, row, snapshot, alias=None):
         common = dict(id=row.id, name=snapshot.name, number=snapshot.number, latest_version=row.latest_version,
             version=row.version, required_devices=snapshot.required_devices, created_by=row.created_by,
             created_at=row.created_at, version_created_by=snapshot.created_by,
@@ -169,8 +169,14 @@ def install(app, DB, Identity, fail, authorize, event, page):
         if isinstance(row, Mission):
             return C.Mission(**common, steps=snapshot.steps)
         from .scenario_maps import map_update
-        return C.Scenario(**common, map_update=map_update(db, snapshot)[0], waypoints=snapshot.waypoints, finish=snapshot.finish, notes=snapshot.notes,
-            floor_ids=snapshot.floor_ids, map_version_ids=snapshot.map_version_ids, est_distance_m=snapshot.est_distance_m)
+        from .ui1_factory import as_field, field_aliases, field_point, field_waypoints
+        # Read-side: a scenario saved on a paired simulator board shows (preview · map · run) on its approved field board.
+        alias = field_aliases(db, row.org_id) if alias is None else alias
+        return C.Scenario(**common, map_update=map_update(db, snapshot)[0], waypoints=field_waypoints(snapshot.waypoints, alias),
+            finish={**snapshot.finish, **({'target': field_point(snapshot.finish['target'], alias)}
+                                          if snapshot.finish.get('target') else {})},
+            notes=snapshot.notes, floor_ids=as_field(snapshot.floor_ids, alias),
+            map_version_ids=as_field(snapshot.map_version_ids, alias), est_distance_m=snapshot.est_distance_m)
 
     def batch(db, rows):
         if not rows:
@@ -183,7 +189,11 @@ def install(app, DB, Identity, fail, authorize, event, page):
         snapshots = {getattr(s, 'mission_id' if model is MissionVersion else 'scenario_id'): s
             for s in db.scalars(select(model).join(owner, (parent == owner.id) & (model.org_id == owner.org_id) &
                 (model.number == owner.latest_version)).where(owner.org_id == rows[0].org_id, owner.id.in_(parents)))}
-        return [serialize(db, row, snapshots[row.id]) for row in rows]
+        alias = None
+        if model is ScenarioVersion:
+            from .ui1_factory import field_aliases
+            alias = field_aliases(db, rows[0].org_id)
+        return [serialize(db, row, snapshots[row.id], alias) for row in rows]
 
     def save(db, user, body, model, row=None):
         is_mission = model is Mission
@@ -365,7 +375,10 @@ def install(app, DB, Identity, fail, authorize, event, page):
         if floor_id is not None:
             if db.scalar(select(Floor.id).where(Floor.org_id == auth[0].org_id, Floor.id == floor_id)) is None:
                 fail(404, 'NOT_FOUND', '층을 찾을 수 없습니다.')
-            query = query.join(ScenarioVersion, (ScenarioVersion.scenario_id == Scenario.id) & (ScenarioVersion.number == Scenario.latest_version)).where(floor_id == any_(ScenarioVersion.floor_ids))
+            from .ui1_factory import field_aliases
+            floors = [floor_id] + [k for k, v in field_aliases(db, auth[0].org_id).items() if v == floor_id]
+            query = query.join(ScenarioVersion, (ScenarioVersion.scenario_id == Scenario.id) & (ScenarioVersion.number == Scenario.latest_version)).where(
+                or_(*(f == any_(ScenarioVersion.floor_ids) for f in floors)))
         return page(db, query, Scenario, limit, cursor, None, serialize_many=batch)
 
     @app.post('/api/v1/scenarios', response_model=C.Scenario, status_code=201)

@@ -76,9 +76,18 @@ def assigned_version(db, org_id, robot_id, msg, *, match_map=True):
     version = db.scalar(select(ScenarioVersion).where(ScenarioVersion.org_id == org_id,
                                                       ScenarioVersion.id == row.scenario_version_id))
     if (version is not None and version.scenario_id == msg.scenario_id and version.number == msg.scenario_version
-            and (not match_map or (msg.floor_id in version.floor_ids and msg.map_version_id in version.map_version_ids))):
+            and (not match_map or ((msg.floor_id in version.floor_ids and msg.map_version_id in version.map_version_ids)
+                                   or field_match(db, org_id, version, msg)))):
         return version
     return None
+
+
+def field_match(db, org_id, version, msg):
+    """The run names the approved field board that a paired simulator board of this scenario reads as."""
+    from .ui1_factory import as_field, field_aliases
+    alias = field_aliases(db, org_id)
+    return (msg.floor_id in as_field(version.floor_ids, alias)
+            and msg.map_version_id in as_field(version.map_version_ids, alias))
 
 
 def map_proof(db, robot, floor_id, version_id, fail, *, offline_static=False):

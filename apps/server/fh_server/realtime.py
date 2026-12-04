@@ -248,10 +248,18 @@ def stored_voice_output(factory, org_id):
 
 
 def run_assignment_valid(factory, org_id, rid, msg):
-    """실행 시작은 이 로봇 · 이 시나리오 판 · 이 층 · 지도 판의 ACTIVE 배정만 (실기 · 데모 같음)."""
+    """실행 시작은 이 로봇 · 이 시나리오 판 · 이 층 · 지도 판의 ACTIVE 배정만 (실기 · 데모 같음).
+    맞으면 보낼 run.start (짝 SIM 판에 저장된 임무를 승인 현장 판 id 로 고르면 저장된 판 id 로 되돌린 것), 아니면 None."""
     from .runs import assigned_version
+    from .ui1_factory import field_aliases
     with factory() as db:
-        return assigned_version(db, org_id, rid, msg) is not None
+        version = assigned_version(db, org_id, rid, msg)
+        if version is None or msg.floor_id in version.floor_ids:
+            return None if version is None else msg
+        alias = field_aliases(db, org_id)
+        return msg.model_copy(update={
+            'floor_id': next(f for f in version.floor_ids if alias.get(f, f) == msg.floor_id),
+            'map_version_id': next(v for v in version.map_version_ids if alias.get(v, v) == msg.map_version_id)})
 
 
 def run_rehearsal_start_blocker(factory, org_id, rid, msg):
@@ -2808,6 +2816,7 @@ class Realtime:
     async def start_run(self, peer, rid, actor, msg, mark):
         try:
             valid = await self.read(run_assignment_valid, self.factory, self.settings.org_id, rid, msg)
+            msg = valid or msg  # the stored board ids of a field-board choice (ui1_factory.field_aliases)
             repeat = valid and await self.read(duplicate_inspection, self.factory, self.settings.org_id, rid, msg)
             record = self.arbiter.robot(rid)
             if (record.stop_ref, record.stop_gen) != mark:
