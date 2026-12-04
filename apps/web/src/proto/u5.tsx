@@ -127,7 +127,7 @@ const GAIT_NAME = Object.fromEntries(GAITS.map((g) => [g.g, g.name])) as Record<
 const stateOf = (x: Robot): ScreenState | null => (x.unknown === 'summary' ? null : rt.get(x.id).state);
 /** 지금 시각의 가용 한 줄: 데모(RobotAvailability.demo) · 구역 이름(location_label) · 충전(state CHARGING 만)
  *  · 하는 일(job): 점검 = state MAINTENANCE, 배터리 교체 = 지금 걸친 일정 칸 kind BATTERY_SWAP. 글은 서버 busy_label 그대로(없으면 «점검 중» · «배터리 교체») */
-export type Job = { kind: 'maint' | 'swap'; text: string };
+export type Job = { kind: 'maint' | 'swap' | 'checking'; text: string };   // checking: 서버가 판정하지 못함(가용 BUSY 「확인 중」, Codex SLOT 8 · 9 차)
 /** 값 없음 = 줄표 하나(규칙 C3 · 로봇 탭 robotu4 EMPTY · metrics NONE 과 같은 '–' · em dash 아님 · W139) */
 export const NONE_VAL = '–', NO_PLACE = '위치 없음';
 export type Avail = { demo: boolean; label: string | null; charging: boolean; job: Job | null };
@@ -146,6 +146,7 @@ const availLoad = () => {
     availPut(new Map(a.items.map((r: RobotAvailability) => [r.robot_id, {
       demo: r.demo, label: r.location_label, charging: r.state === 'CHARGING',
       job: (r.state as string) === 'MAINTENANCE' ? { kind: 'maint', text: r.busy_label || '점검 중' }
+        : r.state === 'BUSY' && r.busy_label === '확인 중' ? { kind: 'checking', text: '확인 중' }
         : r.busy_slot_id && kind.get(r.busy_slot_id) === 'BATTERY_SWAP' ? { kind: 'swap', text: r.busy_label || '배터리 교체' } : null } as Avail])));
   }, () => { if (availHub.subs.size) availPut(null); });
 };
@@ -289,7 +290,7 @@ export function facts(x: Robot, me: string, places: Map<string, string>, av?: Av
     act, walk, onRun, driving, mode: s?.gait?.gait ? GAIT_NAME[s.gait.gait] ?? s.gait.gait : '', mission: m, place, hot: h, hots,
     // 시뮬도 서버가 배터리 · 관절 온도를 보낸다(조정 02:30 · K-08). 값이 없으면 실기 · 데모 · 시뮬 모두 줄표(로봇 탭 EMPTY 와 한 규칙 · 팀장 11:32 W50 실기 Go2 X 빈칸)
     // W189: 배터리 주의 · 경고 = 서버 attention(로봇 탭 W186 과 한 규칙). 정지 잠금 배지가 있어도 배터리 칸 덧말 · 색으로 남음
-    bat: bat == null ? [NONE_VAL, charging ? '충전 중' : av?.job ? (av.job.kind === 'maint' ? '점검 중' : '배터리 교체') : '', ''] : batTone ? [bat, batTone === 'r' ? '배터리 매우 낮음' : '배터리 낮음', ` ${batTone}` as ' w' | ' r'] : [bat, charging ? '충전 중' : av?.job ? (av.job.kind === 'maint' ? '점검 중' : '배터리 교체') : left != null ? `약 ${left} 분` : '', ''],
+    bat: bat == null ? [NONE_VAL, charging ? '충전 중' : av?.job ? (av.job.kind === 'maint' ? '점검 중' : av.job.kind === 'checking' ? '확인 중' : '배터리 교체') : '', ''] : batTone ? [bat, batTone === 'r' ? '배터리 매우 낮음' : '배터리 낮음', ` ${batTone}` as ' w' | ' r'] : [bat, charging ? '충전 중' : av?.job ? (av.job.kind === 'maint' ? '점검 중' : av.job.kind === 'checking' ? '확인 중' : '배터리 교체') : left != null ? `약 ${left} 분` : '', ''],
     temp: tv ? [tv, hs ? HEAT_WORD[hs] : '보통', heatRed(hs) ? ' r' : hs ? ' w' : ''] : [NONE_VAL, '', ''],
     link: sim ? ['서버', '시뮬 계산', ''] : gone ? ['연결 중', hm(x.seenAt) ? `${hm(x.seenAt)} 끊김` : '', ' w'] : x.online ? ['연결', lat != null ? `${Math.round(lat)} ms` : '', ''] : [st.text, '', ''],
     who,
@@ -437,7 +438,7 @@ function RealCam({ id }: { id: string }) {
  *  1 끊김(다시 붙는 중 = «다시 연결 중», 꺼짐 = «연결 끊김») 2 정지 잠금 3 넘어짐(robot_info.fallen) 4 점검(가용 MAINTENANCE)
  *  5 충전(가용 CHARGING) · 그 둘이 아닐 때 일정 칸 배터리 교체 6 임무(실기 · 데모 · 시뮬 모두 «임무 중», 멈춤 = «임무 멈춤» · 팀장 12/03 03:46) 7 그 밖 «대기 · 임무 전».
  *  «조종 중»은 서버가 조종권 안에 실제 입력 여부를 줄 때까지 내지 않는다(값 없으면 7). 상태를 아직 모르면(요약 · 받는 중) null */
-export type Badge = { key: 'relink' | 'lost' | 'pre' | 'latched' | 'fallen' | 'maint' | 'swap' | 'charging' | 'paused' | 'run' | 'scan' | 'driving' | 'idle'; text: string; icon: keyof typeof IC; col: string; pulse: boolean; dim?: boolean; why?: string };
+export type Badge = { key: 'relink' | 'lost' | 'pre' | 'latched' | 'fallen' | 'maint' | 'checking' | 'swap' | 'charging' | 'paused' | 'run' | 'scan' | 'driving' | 'idle'; text: string; icon: keyof typeof IC; col: string; pulse: boolean; dim?: boolean; why?: string };
 const GREY = 'var(--u5-grey)';   // 어둠 #a9b8c6 · 밝음 on-surface-muted #5E6662(u5.css · 팀장 03:14 밝은 판 전용)
 /** «연결 전» 점(팀장 11/29 02:14 「연결 전은? 하얀 색 점 펄스?」): 'pulse' = 하얀 점 펄스(기본 · FIX-LIST 다듬기 9 · C40), 'still' = 하얀 점 멈춤 · 흐리게. 주소 ?preDot=still 로 옛 안을 볼 수 있음 */
 export const PRE_DOT: 'still' | 'pulse' = 'pulse';
@@ -479,6 +480,8 @@ export function tileBadge(f: TileFacts): Badge | null {
   if (pickInfo(x)?.v?.fallen) return { key: 'fallen', text: '넘어짐', icon: 'warn', col: 'var(--u5-red)', pulse: false };
   // 지금 상태(가용 MAINTENANCE · CHARGING)가 일정 칸(BATTERY_SWAP)보다 먼저(01:31 K-04: 충전 중인데 «배터리 교체»)
   if (f.job?.kind === 'maint') return { key: 'maint', text: '점검 중', icon: 'wrench', col: GREY, pulse: true };
+  // 판정 불가(가용 BUSY 「확인 중」): 대기 배지와 같은 틀 · 톤으로 글만 「확인 중」. 충전 · 대기로 보이지 않게
+  if (f.job?.kind === 'checking') return { key: 'checking', text: '확인 중', icon: 'home', col: GREY, pulse: false };
   if (f.charging) return { key: 'charging', text: '충전 중', icon: 'bolt', col: 'var(--u5-on)', pulse: true };   // 글 하양(밝은 판 그라파이트) · 점 초록(팀장 02:14)
   if (f.job) return { key: 'swap', text: '배터리 교체', icon: 'bat', col: GREY, pulse: false };
   // 실기 = 데모 = 시뮬(팀장 12/03 03:46): 시뮬의 진행 중 run 도 «임무 중» 하나. 시뮬인 것은 이름 옆 «시뮬» 칩이 이미 말함(같은 정보 두 번 금지)
@@ -568,7 +571,7 @@ function Tile({ f, sel, front, open, boards, cells = true, drop = 0, label = tru
     <div className="inf">{nm}
       {drop < 3 && <div className="ln">{(() => { // 임무 없는 타일도 늘 상태 줄(팀장 01:08 · 시안 K-08): 데모 · 실기 대기 = «임무 전 · 대기», 시뮬 대기 = «임무 전 · 시뮬 등록»(임무 중 시뮬은 실기 · 데모와 같게 · 12/03)
         const txt = f.mission?.name || (f.charging ? '충전 중' : f.job ? f.job.text : f.sim && !f.onRun ? '임무 전 · 시뮬 등록' : idleNow(f.x) ? '임무 전 · 대기' : '');
-        return <>{I(16, f.mission ? IC.flag : f.charging ? IC.bolt : f.job ? (f.job.kind === 'maint' ? IC.wrench : IC.bat) : f.sim || txt ? IC.home : IC.flag, undefined, !txt)}<span>{txt}</span></>; })()}{drop < 2 && f.mission && f.mission.total > 0 && <em>할 일 {f.mission.done} / {f.mission.total}</em>}</div>}
+        return <>{I(16, f.mission ? IC.flag : f.charging ? IC.bolt : f.job ? (f.job.kind === 'maint' ? IC.wrench : f.job.kind === 'checking' ? IC.home : IC.bat) : f.sim || txt ? IC.home : IC.flag, undefined, !txt)}<span>{txt}</span></>; })()}{drop < 2 && f.mission && f.mission.total > 0 && <em>할 일 {f.mission.done} / {f.mission.total}</em>}</div>}
       {drop < 2 && f.mission && f.mission.total > 0 && <div className="pg"><i style={{ width: `${Math.round((f.mission.done / f.mission.total) * 100)}%` }}></i></div>}
       {drop < 1 && <div className="ln">{I(16, IC.pin, undefined, !f.place)}<span data-tile-place>{f.place}</span></div>}{/* 위치 없음 = 빈 줄(자리 · 높이는 그대로 · 아이콘 숨김 · 빈 상태 글 없음 W133) */}
       {cells && <Sts f={f} />}</div>

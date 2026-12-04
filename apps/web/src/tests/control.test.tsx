@@ -2152,6 +2152,27 @@ describe('관제 탭', () => {
     act(() => { home().click(); });
     expect(big().querySelector('canvas')).toBe(cv);   // 컷 전환 없음: 같은 캔버스에서 카메라가 날아감(proto/u5map flight · mapfull 시험)
   });
+  it.each(['changing', 'write-held', 'write-pending'] as const)('가용 「확인 중」(재읽기 소진 %s): 타일 배지 · 상태 줄 「확인 중」 · 충전 · 대기로 세지 않음 (Codex SLOT 9 차)', async () => {
+    const item = { robot_id: 'k8', robot_name: 'K-08', state: 'BUSY', busy_until: null, busy_slot_id: null, busy_label: '확인 중',
+      battery_pct: 18, demo: true, sim: false, location_label: null };
+    const av = vi.spyOn(api, 'availability').mockResolvedValue({ items: [item] } as never);
+    const sc = vi.spyOn(api, 'schedule').mockResolvedValue({ day: '2026-12-03', tz: 'Asia/Seoul', slots: [] } as never);
+    try {
+      const robots: Robot[] = EIGHT.map((r) => r.id === 'k8' ? { ...r, online: true, status: 'IDLE', mission: undefined } : r);
+      mount('u-kim', robots);
+      feed(robots);
+      await act(async () => {});
+      const badge = tile('k8').querySelector('[data-badge]');
+      expect(badge?.getAttribute('data-badge')).toBe('checking');
+      expect(badge?.textContent).toContain('확인 중');
+      expect(tile('k8').querySelector('.ln span')?.textContent).toBe('확인 중');
+      expect(tile('k8').querySelector('[data-charging]')).toBeNull();
+      expect($('[data-sum="충전"] b').textContent).toBe('0');
+    } finally {
+      av.mockRestore();
+      sc.mockRestore();
+    }
+  });
   it('가용(GET /robots/availability) · 오늘 일정(GET /schedule): 구역 이름 = location_label · 데모 칩 · 충전 = state CHARGING 만 · 지금 걸친 BATTERY_SWAP 칸 = 배터리 교체 · MAINTENANCE = 점검 중 칩 + busy_label 줄 · 실패면 수를 비움', async () => {
     const item = (id: string, o: object = {}) => ({ robot_id: id, robot_name: id, state: 'FREE', busy_until: null, busy_slot_id: null, busy_label: null, battery_pct: 70, demo: false, sim: false, location_label: null, ...o });
     const av = vi.spyOn(api, 'availability').mockResolvedValue({ items: [

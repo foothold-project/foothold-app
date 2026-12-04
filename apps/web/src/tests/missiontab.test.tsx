@@ -506,6 +506,18 @@ describe('임무 탭(W2)', () => {
     expect(small('k6')).toBe('데모 · 점검');
     expect(small('r2')).toBe('시뮬 · 비어 있음');
   });
+  it('가용 점검: 실행 뒤로 미뤄 다시 열기 전 (「점검 재개 대기」) 과 이미 열린 점검 (「점검」) 을 다른 글로 · 둘 다 못 고름 (Codex SLOT 7 차)', async () => {
+    fresh();
+    srv.avail = [AV('r1', 'K-01', 'MAINTENANCE', 86, { busy_label: '정비', busy_until: at(14, 30) }),
+      AV('r2', '시뮬 Go2', 'MAINTENANCE', 74, { sim: true, busy_label: '점검 재개 대기', busy_until: at(14, 30) })];
+    await mount('#/missions');
+    act(() => { FakeWS.last.open(); FakeWS.last.recv(state('r1')); FakeWS.last.recv(state('r2')); });
+    await flush();
+    const row = (id: string) => $<HTMLButtonElement>(`[data-robot="${id}"]`)!;
+    expect(row('r1').disabled).toBe(true); expect(row('r1').textContent).toContain('점검'); expect(row('r1').textContent).not.toContain('재개');
+    expect(row('r2').disabled).toBe(true); expect(row('r2').textContent).toContain('점검 재개 대기');
+  });
+
   it('예상(POST /estimates): 쓸 수 있는 첫 로봇 · START 를 미리 골라 바로 예상 끝 · 여유 · 끝 배터리 · 걷기 + 할 일, 시뮬 실측이면 「시뮬에서 잰 값」, 여유 null = 다음 일정 없음', async () => {
     await mount('#/missions');
     // 팀장 12/02: 빈 칸에 「없음」 글 금지 · 기본 운행 모드 START → 첫 FREE 로봇(r1) · START 가 눌린 채로 예상을 받음
@@ -636,32 +648,30 @@ describe('임무 탭(W2)', () => {
     }
   });
 
-  it('지형 코스는 임무 지도 고르기 · 새 임무 · 목록 · 일정에서 빠진다(리얼투심 점검 자리 · 팀장 12/02 12:42)', async () => {
+  it('지형 코스는 임무 지도다: 지도 고르기 · 새 임무에 나오고 그 층 임무가 보인다(팀장 12/03 03:50 · 시뮬 1 대 상시)', async () => {
     course = true;
     try {
       fresh();
-      srv.slots.push(slot('tc-slot', 'r1', 'DRAFT', 10, 0, 10, 30, 's-tc'));
       await mount('#/missions'); await flush();
-      expect($('[aria-label="임무 목록"]')!.textContent).not.toContain('지형 코스');
-      expect($('[data-slot="tc-slot"]')).toBeNull();
       await click($('[data-map-card]')); await flush();
       expect($('[data-pick-map="f1"]')).toBeTruthy();
-      expect($('[data-pick-map="tc-floor"]')).toBeNull();
+      expect($('[data-pick-map="tc-floor"]')).toBeTruthy();
+      await click($('[data-pick-map="tc-floor"]')); await flush();
+      expect($('[aria-label="임무 목록"]')!.textContent).toContain('지형 코스 걷기');
       await click($('[data-new-mission]')); await flush();
       expect($('[data-setup-map="f1"]')).toBeTruthy();
-      expect($('[data-setup-map="tc-floor"]')).toBeNull();
+      expect($('[data-setup-map="tc-floor"]')).toBeTruthy();
     } finally {
       course = false;
     }
   });
 
-  it('지도 탭에서 지형 코스 판으로 넘어와도 임무 모의 실행 · 새 임무를 열지 않는다', async () => {
+  it('지도 탭에서 지형 코스 판으로 넘어오면 그 층 임무로 모의 실행을 연다', async () => {
     course = true;
     try {
       keptMission.rehearse = { floor: 'tc-floor', version: 'v-tc' };
       await mount('#/missions'); await flush();
-      expect($('[aria-label="임무 편집"]')).toBeNull();
-      expect($('[data-side-name]')!.textContent).toBe('공정 순찰 A');
+      expect($('[data-u6]')!.getAttribute('data-u6')).toBe('rehearse');
     } finally {
       course = false; keptMission.rehearse = null;
     }

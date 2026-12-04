@@ -203,7 +203,8 @@ describe('W133b (2) 빈 상태 글 없음(로봇 탭 · 큰 보기)', () => {
   it('끊긴 뒤: 머리 칩 · 센서 표 · 아래 줄 · 큰 보기 카드에 「없음」 없음 · 모드 칸 「모름」 은 둠', () => {
     mount('u-park'); serve('r7');
     act(() => { w.drop(1006); }); tick(100);
-    for (const q of ['[data-cell="battery"]', '[data-cell="temp"]', '[data-u4-metrics]', '.foot']) expect($(q)!.textContent ?? '', q).not.toMatch(/없음|모름/);
+    expect($('.hdr [data-cell="battery"]')).toBeNull();   // 머리줄 배터리 칸 없음(다듬기 10 · R13)
+    for (const q of ['[data-cell="temp"]', '[data-u4-metrics]', '.foot']) expect($(q)!.textContent ?? '', q).not.toMatch(/없음|모름/);
     expect($('[data-u4-walk]')!.textContent).toBe('–');
     expect($('[data-cell="mode"]')!.textContent).toContain('모름');
     act(() => { $('.right .views')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); }); tick(100);
