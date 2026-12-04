@@ -286,16 +286,24 @@ def setup_with_qr(read_qr, *, serial, runner, online_for, pairing_factory=None, 
     with the reason (`returned` False when the previous Wi-Fi did not come back). Reports are best effort and never carry the password.
     `say(cue)` speaks one fixed line (voice.runner.SETUP_CUES) at each moment; it never gets QR contents."""
     try:
-        qr = parse_setup_qr(read_qr())
+        text = read_qr()
+        if (isinstance(text, str) and text.startswith(OFFER_PREFIX) and credentials is None
+                and server is not None):
+            return _claim_offer_qr(text, server, serial, pairing_factory or Pairing, say)
+        qr = parse_setup_qr(text)
     except ValueError:
         say('qr-failed')
+        log.warning('읽은 QR 을 쓰지 못함 (FOOTHOLD 설치 · 등록 QR 형식 아님)')
         raise WifiSwitchFailed('setup QR unreadable', 'QR_INVALID') from None
     expected = server or (ws_origin(credentials.agent_ws_url) if credentials is not None else None)
     if expected is not None and expected != qr.server:
         say('qr-failed')
+        # 서버 주소는 비밀이 아니다. 폰 웹 주소 (QR 안) 와 로봇 --server 가 다르면 여기서 막힌다 (12/04 진단).
+        log.warning('설치 QR 의 서버 %s 가 이 로봇의 서버 %s 와 다름: 같은 주소로 연 웹에서 QR 을 만드세요', qr.server, expected)
         raise WifiSwitchFailed('setup QR is for another server', 'QR_INVALID')
     if qr.wifi_only != (credentials is not None):
         # Review W4: a registered robot takes only a Wi-Fi-only QR, a new robot only a registration QR.
+        log.warning('설치 QR 종류가 맞지 않음 (등록 QR 은 새 로봇만 · Wi-Fi 옮기기 QR 은 등록된 로봇만)')
         say('qr-failed')
         raise WifiSwitchFailed('setup QR is for the other kind of robot', 'QR_INVALID')
     if not qr.wifi_only:
@@ -331,6 +339,27 @@ def setup_with_qr(read_qr, *, serial, runner, online_for, pairing_factory=None, 
     return pairing
 
 
+def _claim_offer_qr(text, server, serial, factory, say):
+    """12/04 18:45 (조선대 Go2 EDU): 폰 등록 QR `foothold-offer:<code>` (와이파이 건너뛰기 · PC 가 보낸 QR) 은 Wi-Fi 를
+    옮기지 않고 이미 닿는 서버 (--server) 에 바로 claim 한다. 앞 판은 foothold-setup: 만 받아 이 QR 을 말없이 버렸다.
+    거절 · 끊김은 returned=True 로 올려 --wait-qr 가 다시 기다리게 한다 (Wi-Fi 는 그대로)."""
+    offer_code(text)  # ValueError -> qr-failed
+    say('qr-seen')
+    pairing = factory(server)
+    try:
+        pairing.claim_offer(text, serial)
+    except HTTPError as error:
+        say('pair-failed')
+        log.warning('등록 QR claim 거절 (HTTP %s)', error.code)
+        raise WifiSwitchFailed('offer claim refused', 'QR_EXPIRED' if error.code == 404 else 'SERVER_UNREACHABLE') from None
+    except (OSError, ValueError, KeyError) as error:
+        say('pair-failed')
+        log.warning('등록 QR claim 실패 (%s)', type(error).__name__)
+        raise WifiSwitchFailed('offer claim failed', 'SERVER_UNREACHABLE') from None
+    log.warning('등록 QR 을 읽고 서버에 claim 했습니다 (등록 확정 기다림)')
+    return pairing
+
+
 def _undone(undo, pairing, code, what, reason):
     """Return to the previous Wi-Fi, then report RETURNED only when that return was confirmed (Codex 15:45:
     it used to be reported before the return, so a failed return was still reported as returned)."""
@@ -338,6 +367,9 @@ def _undone(undo, pairing, code, what, reason):
         pairing.report_wifi(code, 'RETURNED', reason)
         return WifiSwitchFailed(what + '; returned to the previous Wi-Fi', reason)
     return WifiSwitchFailed(what + '; the previous Wi-Fi did not come back', reason, returned=False)
+
+
+VIDEO_RECREATE_S = 10.0
 
 
 def front_camera_frame(subscriptions, *, timeout):
@@ -365,13 +397,52 @@ def front_camera_frame(subscriptions, *, timeout):
             code, data = client.GetImageSample()
         finally:
             client.SetTimeout(SDK_TIMEOUT_S)
-        return bytes(data) if code == 0 and data is not None else None
+        if code == 0 and data is not None:
+            subscriptions.video_failed_since = None
+            return bytes(data)
+        # 12/04 조선대 EDU: 프레임을 몇 장 준 뒤 「[ClientStub] send request error」 만 이어짐. unitree_sdk2py 는 요청 토픽의
+        # 받는 쪽 (본체 videohub) 이 안 보이면 (publication_matched_count 0) 0.1 s 기다린 뒤 이 줄을 찍는다. 이어지면 손님을
+        # 새로 만들어 다시 맞춰 본다 (VIDEO_RECREATE_S 마다 한 번). DDS 공장은 프로세스에 하나라 다시 만들지 못한다.
+        now = time.monotonic()
+        since = getattr(subscriptions, 'video_failed_since', None)
+        if since is None:
+            subscriptions.video_failed_since = now
+        elif now - since >= VIDEO_RECREATE_S:
+            subscriptions.video_client = None
+            subscriptions.video_failed_since = None
+            log.warning('앞 카메라 요청이 %.0f 초 동안 실패 (마지막 코드 %s): 카메라 손님을 다시 만듭니다. 이어지면 본체 '
+                        'videohub · 랜선 (DDS) 을 의심하고 에이전트를 다시 켜세요', VIDEO_RECREATE_S, code)
+        return None
     finally:
         lock.release()
 
 
-def read_offer_qr_from_front_camera(*, frame_source, timeout=30):
-    """Read a setup QR from encoded images supplied as frame_source(timeout=seconds)."""
+QR_DIAG_S = 15.0  # 이만큼마다 앞 카메라 QR 읽기 형편을 한 줄로 (현민 12/04: 왜 안 읽히는지 기록 · 상태 화면에서 바로)
+QR_PREFIXES = (SETUP_PREFIX, OFFER_PREFIX)
+
+
+def _qr_diag(frames, none, bad, noqr, other, size, mean):
+    """QR 내용은 적지 않는다 (1 회용 코드 · Wi-Fi 비밀번호). 셈 · 그림 크기 · 밝기 평균만."""
+    if frames == 0:
+        why = '앞 카메라 프레임 없음 (VideoClient 응답 없음: DDS NIC · 본체 videohub 확인)'
+    elif other:
+        why = 'QR 은 보이나 FOOTHOLD QR 이 아님'
+    elif bad == frames:
+        why = '프레임을 그림으로 풀지 못함'
+    elif mean is not None and mean < 40:
+        why = '그림이 너무 어두움 (폰 밝기 최대)'
+    elif mean is not None and mean > 215:
+        why = '그림이 너무 밝음 (폰 화면 반사 · 각도)'
+    else:
+        why = 'QR 을 찾지 못함 (폰을 30~50 cm · 정면 · 화면 밝기 최대)'
+    return (f'앞 카메라 QR: {why} · 프레임 {frames} · 빈 응답 {none} · 풀기 실패 {bad} · QR 없음 {noqr} · 다른 QR {other}'
+            + (f' · {size[0]}x{size[1]} 밝기 {mean:.0f}' if size else ''))
+
+
+def read_offer_qr_from_front_camera(*, frame_source, timeout=30, report=None, clock=time.monotonic):
+    """Read a setup (foothold-setup:) or phone offer (foothold-offer:) QR from encoded images supplied as
+    frame_source(timeout=seconds). report(line) gets a one-line reading summary every QR_DIAG_S (default: log)."""
+    report = report or (lambda line: log.warning('%s', line))
     if not math.isfinite(timeout) or timeout < 0:
         raise ValueError('invalid front camera QR timeout')
     if timeout == 0:
@@ -386,27 +457,65 @@ def read_offer_qr_from_front_camera(*, frame_source, timeout=30):
         # The classic detector misses an upright, front-on phone QR (measured 12/03 with the web-made QR);
         # the ArUco-based one (OpenCV >= 4.8) reads it, so try it first and keep the classic one as fallback.
         detectors = [d() for d in (getattr(cv2, 'QRCodeDetectorAruco', None), cv2.QRCodeDetector) if d]
+        counts = dict(frames=0, none=0, bad=0, noqr=0, other=0)
+        shape, errors = [None, None], [None]
+        next_diag = clock() + QR_DIAG_S
+
+        def diag(force=False):
+            nonlocal next_diag
+            if force or clock() >= next_diag:
+                next_diag = clock() + QR_DIAG_S
+                try:
+                    report(_qr_diag(counts['frames'], counts['none'], counts['bad'], counts['noqr'], counts['other'],
+                                    shape[0], shape[1]) + (f' · 오류 {errors[0]}' if errors[0] else ''))
+                except Exception:
+                    pass
+                for k in counts:
+                    counts[k] = 0
+                errors[0] = None
         while (remaining := deadline - time.monotonic()) > 0:
-            data = frame_source(timeout=remaining)
+            try:
+                data = frame_source(timeout=remaining)
+            except Exception as error:  # SDK 예외 내용은 적지 않고 종류만 (diag 줄 끝에)
+                errors[0] = type(error).__name__
+                data = None
+                time.sleep(max(0, min(1.0, deadline - time.monotonic())))
+                time.sleep(max(0, min(1.0, deadline - time.monotonic())))
             if time.monotonic() >= deadline:
+                diag(force=counts['frames'] + counts['none'] > 0 and clock() >= next_diag)
                 return None
-            if data:
+            if not data:
+                counts['none'] += 1
+            else:
+                counts['frames'] += 1
                 image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
-                for detector in detectors if image is not None else ():
-                    try:
-                        decoded, _, _ = detector.detectAndDecode(image)
-                    except (UnicodeDecodeError, cv2.error):
-                        decoded = ''
-                    if decoded.startswith(SETUP_PREFIX):
-                        return decoded if time.monotonic() < deadline else None
+                if image is None:
+                    counts['bad'] += 1
+                else:
+                    shape[0], shape[1] = (image.shape[1], image.shape[0]), float(image.mean())
+                    seen = False
+                    for detector in detectors:
+                        try:
+                            decoded, _, _ = detector.detectAndDecode(image)
+                        except (UnicodeDecodeError, cv2.error):
+                            decoded = ''
+                        if decoded.startswith(QR_PREFIXES):
+                            return decoded if time.monotonic() < deadline else None
+                        seen = seen or bool(decoded)
+                    counts['other' if seen else 'noqr'] += 1
+            diag()
             time.sleep(max(0, min(.05, deadline - time.monotonic())))
         return None
 
     def read():
         try:
             result.set_result(scan())
-        except Exception:
-            # Neither image contents nor SDK exception details belong in setup status.
+        except Exception as error:
+            # Neither image contents nor SDK exception details belong in setup status; the kind does (12/04).
+            try:
+                report(f'앞 카메라 QR 읽기 못 씀: {type(error).__name__} (cv2 · unitree_sdk2py VideoClient)')
+            except Exception:
+                pass
             result.set_exception(ValueError('front camera QR reader unavailable'))
 
     # Bound the caller even if native camera initialization or decoding stalls.

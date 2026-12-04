@@ -41,6 +41,11 @@ python = str(root/'venv/bin/python')
 os.environ['XDG_CACHE_HOME'] = str(root/'cache')
 os.environ['FH_MAPPING_CACHE_DIR'] = str(root/'cache/mapping')
 os.environ['FH_RECORD'] = '0'
+# 12/04 18:45: 등록 전 QR 기다림 · 읽음 · 등록 마침을 본체 스피커 (DDS audiohub, 키 · WebRTC 없음) 로 말한다.
+# 서비스 덧붙임 설정 (Go2 X 의 zz-voice-*.conf) 이 이미 준 값은 그대로 둔다.
+os.environ.setdefault('FOOTHOLD_SETUP_VOICE', '1')
+os.environ.setdefault('FOOTHOLD_VOICE_REPLIES', str(root/'bundle/apps/agent/voice-replies'))
+os.environ.setdefault('FOOTHOLD_VOICE_NIC', config['nic'])
 args = [python, '-I', '-m', 'foothold_agent.setup', '--headless', '--onboard',
         '--config', str(root/'private/agent.json'), '--wheel-dir', str(root/'bundle/wheels'),
         '--server', config['server'], '--nic', config['nic'], '--port', str(config['port']),

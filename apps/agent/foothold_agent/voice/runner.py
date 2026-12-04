@@ -1132,7 +1132,7 @@ def _voice_on(env):
 def announce_pair_code(env, code, *, speaker_factory=speaker):
     """setup connect 가 페어링 코드를 받으면 본체 스피커로 「등록 코드, 3, 0, 5 …」 한 번 (화면 없는 Jetson).
     파일이 없거나 스피커가 안 되면 한 줄만 남기고 페어링은 그대로. 코드 값은 기록에 남기지 않는다."""
-    if not _voice_on(env):
+    if not setup_voice_on(env):
         return None
     pcm = pair_code_pcm(sound.Replies(env.get('FOOTHOLD_VOICE_REPLIES')), code)
     return _announce(env, pcm, 'pair-code', speaker_factory)
@@ -1146,15 +1146,23 @@ def announce_pair_failed(env, *, speaker_factory=speaker):
 
 # 설치 QR (폰 화면 → 앞 카메라) 순간의 말. 등록 마침 (registered) 은 Runner.registered() 가 낸다.
 # qr-show.wav 가 없는 옛 소리 묶음은 qr-failed 「… QR 코드를 다시 보여 주세요」 로 (새 목소리를 만들지 않음).
-SETUP_FALLBACK = {'qr-show': ('qr-show', 'qr-failed')}
-SETUP_CUES = ('qr-show', 'qr-seen', 'qr-failed', 'wifi-connecting', 'wifi-ok', 'wifi-failed', 'pair-failed')
+# 12/04 18:45 팀장: 등록 전 기다림은 「QR 등록 대기 중입니다. 카메라에 QR 을 보여 주세요.」 (qr-wait), 읽음은 「QR 을 읽었습니다.
+# 등록 중입니다.」 (qr-read), 끝은 「로봇이 풋홀드에 등록되었습니다」 (registered). 새 파일이 없는 옛 묶음은 앞 말로.
+SETUP_FALLBACK = {'qr-show': ('qr-wait', 'qr-show', 'qr-failed'), 'qr-seen': ('qr-read', 'qr-seen')}
+SETUP_CUES = ('qr-show', 'qr-seen', 'qr-failed', 'wifi-connecting', 'wifi-ok', 'wifi-failed', 'pair-failed', 'registered')
+
+
+def setup_voice_on(env):
+    """설치 · 등록 말: 음성 (FOOTHOLD_VOICE_NAME) 이 켜졌거나, 묶음 launch.py 가 FOOTHOLD_SETUP_VOICE=1 을 준 때 (12/04:
+    조선대 EDU 는 음성 덧붙임 설정 없이 깔려 등록 전 말을 하나도 내지 않았다). 본체 스피커 길은 DDS audiohub (키 · WebRTC 없음)."""
+    return _voice_on(env) or env.get('FOOTHOLD_SETUP_VOICE') == '1'
 
 
 def announce_setup(env, name, *, speaker_factory=speaker):
     """설치 · 등록 중 (음성 Runner 가 아직 없음) 정해진 말 하나를 본체 스피커로 한 번. 음성이 꺼져 있으면 None."""
     if name not in SETUP_CUES:
         raise ValueError('unknown setup cue')
-    if not _voice_on(env):
+    if not setup_voice_on(env):
         return None
     pcm = sound.Replies(env.get('FOOTHOLD_VOICE_REPLIES')).pcm(*SETUP_FALLBACK.get(name, (name,)), chime=False)
     return _announce(env, pcm, name, speaker_factory)

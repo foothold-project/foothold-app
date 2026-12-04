@@ -173,7 +173,12 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
             # wifiqr-1202 N3: one QR moves the robot to the field Wi-Fi, then claims (or, already paired, only moves).
             status.update(mode='폰 앱의 설치 QR 을 로봇 앞 카메라에 보여 주세요')
             if setup_qr_reader is None:
-                setup_qr_reader = partial(read_offer_qr_from_front_camera,
+                wait_mode = 'QR 등록 대기 중 · 폰 등록 QR 을 로봇 앞 카메라에 보여 주세요'
+
+                def qr_report(line):  # 12/04: 왜 안 읽히는지 기록 (~/foothold-robot-run.log) 과 상태 화면에 한 줄
+                    logging.getLogger(__name__).warning('%s', line)
+                    status.update(mode=wait_mode + ' · ' + line)
+                setup_qr_reader = partial(read_offer_qr_from_front_camera, report=qr_report,
                                           frame_source=partial(front_camera_frame, subscriptions))
             if announce_setup is None:
                 from foothold_agent.voice.runner import announce_setup
@@ -240,6 +245,10 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
                                                   saved_credentials.last_field_approval_expires_at)
                         save(credentials, args.config)
                         paired = True
+                        if setup_qr and not os.environ.get('FOOTHOLD_VOICE_NAME', '').strip():
+                            # 음성 Runner 가 없으면 (EDU 묶음) Runner.registered() 대신 여기서 한 번 (12/04 18:45 팀장)
+                            say('registered')
+                        logging.getLogger(__name__).warning('로봇이 풋홀드에 등록되었습니다')
                         break
                     await asyncio.sleep(2)
                 else:

@@ -84,7 +84,8 @@ def test_unregistered_robot_keeps_waiting_for_the_setup_qr_then_registers(tmp_pa
     first = voice.cues.index('qr-failed')
     assert voice.cues[:first].count('qr-show') >= 3  # 빈 화면 동안 간격마다 다시 말함
     assert voice.cues[first + 1] == 'qr-show'  # 잘못된 QR 뒤에도 다시 기다림
-    assert voice.cues[-3:] == ['qr-seen', 'wifi-connecting', 'wifi-ok']  # 등록되면 멈춤 (등록 말은 Runner 몫)
+    # 등록되면 멈춤. 음성 Runner 가 없는 묶음 (FOOTHOLD_VOICE_NAME 없음) 은 등록 말을 여기서 (12/04 18:45)
+    assert voice.cues[-4:] == ['qr-seen', 'wifi-connecting', 'wifi-ok', 'registered']
     assert len(reads) >= 28
 
 
