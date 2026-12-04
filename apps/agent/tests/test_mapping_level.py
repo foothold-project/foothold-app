@@ -79,8 +79,9 @@ def test_first_chunks_wait_then_land_in_order_and_later_chunks_follow():
     acc = WorldAccumulator(frame='odom', max_points=500000, cap=100000, level=True)
     parts = np.array_split(cloud, 8)
     results = [acc.add_world(p, (0., 0., 0.), IDENTITY, stamp=i, frame='odom', complete_chunk=True)
-               for i, p in enumerate(parts[:4], start=1)]
-    assert [r['added_count'] for r in results[:3]] == [0, 0, 0] and not acc.cells   # 6,000 점 전에는 모으기만
+               for i, p in enumerate(parts[:3], start=1)]
+    assert [r['added_count'] for r in results] == [0, 0, 0] and not acc.cells   # 6,000 점 전에는 모으기만
+    results.append(acc.add_world(parts[3], (0., 0., 0.), IDENTITY, stamp=4, frame='odom', complete_chunk=True))
     assert acc.leveler.state == 'LEVELED' and results[3]['added_count'] > 0          # 넷째 장에서 정하고 네 장을 차례로
     assert acc.last_cloud_stamp == 4
     with pytest.raises(ValueError):
