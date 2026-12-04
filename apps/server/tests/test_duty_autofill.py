@@ -63,18 +63,21 @@ def test_empty_day_is_filled_once_and_deleted_slots_stay_deleted(seeded):
     engine, factory = setup(seeded, extra=[(kst(4, 14), kst(4, 15))])
     at = kst(4, 6)
     [data] = D.tick(factory, seeded['org'], at, SETTINGS)   # NIGHT 구간 둘은 조 로봇이 없어 건너뜀
-    assert data['crew'] == 'DAY' and data['count'] > 0 and data['charges'] >= 1
+    assert data['crew'] == 'DAY' and data['count'] > 0 and data['charges'] >= 1 and data['checks'] >= 1
     made = [s for s in slots(engine, seeded) if s[4].startswith(D.MEMO)]
     assert len(made) == len(data['slot_ids'])
     patrols = [s for s in made if s[1] == 'CONFIRMED']
     assert patrols and all(s[5] is True for s in patrols)            # 근무조 표지
     assert all(s[2] >= at + D.LEAD for s in made)                    # 지금보다 앞선 칸 없음
-    assert min(s[2] for s in patrols) >= kst(4, 8, 30)               # 출근 집중 07:00–08:30 에는 새 순찰 없음
-    assert all(not (s[2] < kst(4, 13) and kst(4, 11, 45) < s[3]) for s in patrols)   # 점심 집중
-    assert all(s[3] <= kst(4, 18, 30) for s in patrols)              # 인계 보류 전에 끝
+    assert min(s[2] for s in patrols) >= kst(4, 8, 30)               # 출근 집중 07:00–08:30 에 시작하는 순찰 없음
+    assert all(not kst(4, 11, 45) <= s[2] < kst(4, 13) for s in patrols)   # 점심 집중에 시작하는 순찰 없음
+    assert all(s[2] < kst(4, 18, 30) for s in patrols)               # 인계 보류에 시작하는 순찰 없음
+    # 자리 0 (로봇 하나) 의 자리 돌림: 48 분 마디 · 순찰 · 순찰 · 충전 · 순찰 · 순찰 · 점검, 07:00 부터 19:00 까지
+    jobs = {s[2]: s[1] for s in made}
+    assert jobs[kst(4, 8, 36)] == 'BATTERY_SWAP' and jobs[kst(4, 11)] == 'MAINTENANCE'
+    assert all((s[3] - s[2]) == D.PHASE for s in made) and max(s[3] for s in made) == kst(4, 19)
     every = sorted(slots(engine, seeded), key=lambda s: s[2])
     assert all(a[3] <= b[2] for a, b in zip(every, every[1:]))       # 겹침 0 (정비 칸 포함)
-    assert any(s[1] == 'BATTERY_SWAP' and s[2] == kst(4, 19) for s in made)   # 교대 뒤 충전
 
     # 두 번 돌려도 같다
     assert D.tick(factory, seeded['org'], at + timedelta(minutes=5), SETTINGS) == []
@@ -107,3 +110,23 @@ def test_scheduler_fills_on_tick_and_a_restart_does_not_fill_twice(demo, seeded)
     off = S.Scheduler(client.app.state.realtime, factory, seeded['org'], clock=lambda: clock[0])
     assert off.duty_autofill is False   # 시험 · 직접 만든 스케줄러는 기본 꺼짐 (서버는 Settings.from_env 기본 켬)
     engine.dispose()
+
+
+def test_seat_plan_keeps_four_patrols_one_charge_one_check_across_both_changes():
+    """6 자리 · 두 조: 07:00 · 19:00 교대를 지나도 어느 마디든 순찰 4 · 충전 1 · 점검 1, 교대 시각 충전 · 점검 칸은 나가는 조 로봇 것."""
+    from types import SimpleNamespace as NS
+    times, hold, hours = ['07:00', '19:00'], 30, []
+    day = [NS(id=f'd{i}', name=f'K-0{i + 2}') for i in range(6)]
+    night = [NS(id=f'n{i}', name=f'K-1{i + 1}') for i in range(6)]
+    menu = {r.id: [dict(scenario_id=f's{j}', name=f'F-{j}') for j in range(7)] for r in day + night}
+    rows = []
+    for crew, b, nxt, mine, old in (('DAY', kst(4, 7), kst(4, 19), day, night), ('NIGHT', kst(4, 19), kst(5, 7), night, day)):
+        rows += D.seat_plan(mine, menu, old, b, nxt, b, nxt - timedelta(minutes=hold), hours, [], D.phase_base(b, times))
+    t = kst(4, 7)
+    while t < kst(5, 6, 30):   # 인계 보류 (06:30) 전까지
+        now = [k for r, k, a, e, _ in rows if a <= t < e]
+        assert (now.count('CONFIRMED'), now.count('BATTERY_SWAP'), now.count('MAINTENANCE')) == (4, 1, 1), t
+        t += timedelta(minutes=12)
+    held = [(r.name, k) for r, k, a, e, _ in rows if a == kst(4, 19) and k != 'CONFIRMED']
+    assert held and all(name in {r.name for r in day} for name, _ in held)   # 19:00 충전 · 점검 칸 = 나가는 주간 조
+    assert D.phase_base(kst(4, 19), times) == 15 and D.phase_base(kst(5, 7), times) == 0

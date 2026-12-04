@@ -7,9 +7,13 @@
 - 로봇: 그 구간 조 (shift_crew) 의 시뮬 로봇 중 담당이 있고 보관 · 임시 예행이 아닌 것. 실기 · 조 없는 로봇은 건드리지 않는다.
 - 메뉴: 그 로봇의 v3 순찰 칸 (memo 「mission-v3 」, 확정 · 배정 있음) 중 배정이 ACTIVE 이고 시나리오가 보관되지 않은 것,
   시나리오 · 판마다 하나. 칸 길이 = v3 칸 길이 + 시작점까지 걷기 (duty_fill.approach_min 과 같은 셈).
-- 차례: 순찰 묶음 (PATROL_MIN) → 배터리 교체 (SWAP_MIN), 첫 묶음은 로봇 순번으로 짧게 (다 같이 충전하지 않게).
-  같은 시각에 같은 순찰을 두 대가 돌지 않게 고른다. 혼잡 시간 (busy_hours) 에는 새 순찰을 두지 않는다
-  (서버도 BUSY_HOUR_HOLD 로 건너뛴다). 구간 끝 (교대) 뒤 나가는 조는 AFTER_SHIFT_MIN 충전 칸.
+- 차례 (팀장 12/04 「메인 8 칸 = Go2 X · 지형 시뮬 · 근무조 6 자리 = 충전 1 · 점검 1 · 나머지 임무, 07 · 19 교대 뒤에도」):
+  tools/mission_seed/duty_plan30.py 의 자리 돌림과 같다. 조 로봇 (이름 순) 앞 SEATS 대가 자리 0..5, 48 분 마디 (PHASE,
+  주간 시작 시각에서 셈 · 12 시간 = 15 마디) 마다 자리 s 의 일 = PATTERN[(마디 + s) % 6] = 순찰 · 순찰 · 충전 · 순찰 · 순찰 · 점검.
+  그래서 어느 마디든 순찰 4 · 충전 (BATTERY_SWAP) 1 · 점검 (MAINTENANCE) 1. 교대 시각 마디가 충전 · 점검인 자리는 그 칸을
+  나가는 조의 같은 자리 로봇 것으로 둔다 (바로 앞 마디에 순찰한 로봇, shift.seat_holds 가 그 칸 끝까지 근무조로 남김).
+  같은 시각에 같은 순찰을 두 대가 돌지 않게 고른다. 혼잡 시간 (busy_hours) 에 시작하는 순찰 마디는 두지 않는다
+  (서버도 BUSY_HOUR_HOLD 로 건너뛴다). 인계 보류 (교대 전 shift_handover_min) 에 시작하는 순찰도 두지 않는다.
 - 겹침 0: 로봇 행을 잠근 채 그 로봇의 모든 칸 (끝난 칸 포함, schedule.require_free 와 같은 규칙) 과 겹치지 않는 칸만 넣는다.
 - 한 구간에 한 번: 채운 구간마다 사건 SHIFT_DUTY_FILLED (data.boundary = 구간 시작) 하나. 사건이 있는 구간은 다시 채우지
   않는다. 그래서 서버를 다시 띄워도 두 번 넣지 않고, 사람이 지운 칸도 다시 만들지 않는다. 같은 구간을 두 프로세스가
@@ -34,7 +38,9 @@ LOOKAHEAD = timedelta(hours=24)
 LEAD = timedelta(minutes=2)       # 지금보다 앞선 칸은 만들지 않는다
 MENU_BACK = timedelta(days=14)    # v3 칸을 찾는 지난 기간
 EVERY = timedelta(minutes=5)      # 틱마다 보지 않는다
-GAP_MIN, PATROL_MIN, SWAP_MIN, AFTER_SHIFT_MIN = 3, 80, 60, 90   # duty_fill.py 와 같은 값
+PHASE = timedelta(minutes=48)                    # duty_plan30.PHASE (순찰 실측 최대 43 분 + 여유 5 분)
+PATTERN = ('P', 'P', 'C', 'P', 'P', 'M')          # duty_plan30.PATTERN
+SEATS = 6                                         # duty_plan30.SEATS: 1 쪽 8 칸 = Go2 X + 지형 시뮬 + 자리 6
 WALK_MPS, DETOUR, APPROACH_UNKNOWN_MIN = 0.5, 1.5, 10
 
 
@@ -115,53 +121,47 @@ def menus(db, org_id, robots, at):
     return out
 
 
-def plan(robots, menu, start, end, hours, taken, others):
-    """[(robot, kind, start, end, item)] duty_fill.plan 과 같은 차례 (한 구간)."""
+def phase_base(boundary, times, tz=SITE_TZ):
+    """boundary (교대 시각) 의 마디 번호: 그날 주간 시작 시각에서 몇 마디 지났나 (주간 시작 = 0 · 12 시간 뒤 야간 시작 = 15)."""
+    local = boundary.astimezone(tz)
+    hh, mm = (int(x) for x in times[0].split(':'))
+    day = datetime(local.year, local.month, local.day, hh, mm, tzinfo=tz)
+    if day > local:
+        day -= timedelta(days=1)
+    return int((local - day) / PHASE)
+
+
+def seat_plan(robots, menu, outgoing, boundary, nxt, start, end, hours, others, base):
+    """[(robot, kind, start, end, item)] 한 근무 구간의 자리 돌림 (머리말 「차례」). robots = 이 조 (이름 순),
+    outgoing = 나가는 조 (이름 순, 교대 시각 충전 · 점검 칸 주인), base = boundary 의 마디 번호."""
     out, rounds = [], list(others)
-    crew = sorted((r for r in robots if menu.get(r.id)), key=lambda r: r.name)
-    order = {r.id: i for i, r in enumerate(crew)}
-    for r in sorted(crew, key=lambda r: (len(menu[r.id]), r.name)):
-        i, items = order[r.id], menu[r.id]
-        t, k = start, i % len(items)
-        here = home = dock(r)
-        block_end = t + timedelta(minutes=max(20, round(PATROL_MIN * (1 - i / len(crew)))))
-        mine = taken.get(r.id, [])
-        while t < end:
-            best = None
+    seats = [r for r in sorted(robots, key=lambda r: r.name) if menu.get(r.id)][:SEATS]
+    old = sorted(outgoing, key=lambda r: r.name)[:SEATS]
+    k = 0
+    while boundary + PHASE * k < nxt:
+        t0 = boundary + PHASE * k
+        t1 = min(t0 + PHASE, nxt)
+        for s, r in enumerate(seats):
+            job = PATTERN[(base + k + s) % len(PATTERN)]
+            if job != 'P':
+                a = max(t0, start)
+                if a < t1:
+                    owner = old[s] if k == 0 and s < len(old) else r
+                    out.append((owner, 'BATTERY_SWAP' if job == 'C' else 'MAINTENANCE', a, t1, None))
+                continue
+            if t0 < start or t0 >= end or busy(t0, hours):
+                continue
+            items = menu[r.id]
+            pick = None
             for j in range(len(items)):
-                cand = items[(k + j) % len(items)]
-                cand_end = t + timedelta(minutes=approach_min(here, cand['first']) + cand['dur'])
-                if cand_end > end:
-                    continue
-                crowd = sum(cand['scenario_id'] == s and a < cand_end and t < b for a, b, s in rounds)
-                if best is None or crowd < best[0]:
-                    best = (crowd, cand, cand_end, (k + j) % len(items))
-                if crowd == 0:
+                cand = items[(k + s + j) % len(items)]
+                if not any(cand['scenario_id'] == sid and a < t1 and t0 < b for a, b, sid in rounds):
+                    pick = cand
                     break
-            if best is None:
-                break
-            _, item, stop, k = best
-            if t >= block_end:
-                swap_end = min(t + timedelta(minutes=SWAP_MIN), end)
-                clash = [b for a, b in mine if a < swap_end and t < b]
-                if clash:
-                    t = max(clash) + timedelta(minutes=GAP_MIN)
-                    continue
-                out.append((r, 'BATTERY_SWAP', t, swap_end, None))
-                t, here = swap_end, home or here
-                block_end = t + timedelta(minutes=PATROL_MIN)
-                continue
-            clash = [b for a, b in mine if a < stop and t < b]
-            if clash:
-                t, here = max(clash) + timedelta(minutes=GAP_MIN), None
-                continue
-            if busy(t, hours) or busy(stop - timedelta(minutes=1), hours):
-                t += timedelta(minutes=5)
-                continue
-            out.append((r, 'CONFIRMED', t, stop, item))
-            rounds.append((t, stop, item['scenario_id']))
-            here, k = item['last'], k + 1
-            t = stop + timedelta(minutes=GAP_MIN)
+            pick = pick or items[(k + s) % len(items)]
+            out.append((r, 'CONFIRMED', t0, t1, pick))
+            rounds.append((t0, t1, pick['scenario_id']))
+        k += 1
     return out
 
 
@@ -183,17 +183,17 @@ def fill_span(factory, org_id, at, crew, boundary, end, settings):
         start = max(boundary, at + LEAD)
         start = start.replace(second=0, microsecond=0) + (timedelta(minutes=1) if start.second or start.microsecond else timedelta())
         after = end + timedelta(minutes=settings.shift_handover_min)
-        window_end = after + timedelta(minutes=AFTER_SHIFT_MIN)
         taken, others = {}, []
         for s in db.scalars(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id,
-                ScheduleSlot.start_at < window_end, ScheduleSlot.end_at > start)):
+                ScheduleSlot.start_at < after, ScheduleSlot.end_at > start)):
             taken.setdefault(s.robot_id, []).append((s.start_at, s.end_at))
             if s.kind == 'CONFIRMED' and s.scenario_id is not None:
                 others.append((s.start_at, s.end_at, s.scenario_id))
-        todo = plan(robots, menu, start, end, settings.busy_hours, taken, others) if start < end else []
-        for r in robots:
-            if menu.get(r.id) and after >= start:
-                todo.append((r, 'BATTERY_SWAP', after, window_end, None))
+        other = 'NIGHT' if crew == 'DAY' else 'DAY'
+        outgoing = list(db.scalars(select(Robot).where(Robot.org_id == org_id, Robot.archived_at.is_(None),
+            Robot.simulation.is_(True), Robot.shift_crew == other, Robot.sim_rehearsal_at.is_(None))))
+        todo = seat_plan(robots, menu, outgoing, boundary, after, start, end, settings.busy_hours, others,
+                         phase_base(boundary, settings.shift_change_times))
         made = []
         for r, kind, a, b, item in sorted(todo, key=lambda x: (x[2], x[0].name)):
             mine = taken.setdefault(r.id, [])
@@ -202,14 +202,16 @@ def fill_span(factory, org_id, at, crew, boundary, end, settings):
             mine.append((a, b))
             local = a.astimezone(SITE_TZ).strftime('%m-%d %H:%M')
             row = ScheduleSlot(org_id=org_id, robot_id=r.id, kind=kind, start_at=a, end_at=b,
-                memo=f"{MEMO} {local} {r.name} {item['name'] if item else '충전'}", created_by=r.owner_user_id,
+                memo=f"{MEMO} {local} {r.name} {item['name'] if item else '충전' if kind == 'BATTERY_SWAP' else '점검'}", created_by=r.owner_user_id,
                 **(dict(scenario_id=item['scenario_id'], scenario_version=item['scenario_version'],
                         assignment_id=item['assignment_id'], confirmed_by=r.owner_user_id, duty=True) if item else {}))
             db.add(row)
             made.append(row)
         db.flush()
         patrols = sum(row.kind == 'CONFIRMED' for row in made)
-        data = dict(boundary=stamp, crew=crew, action=CREW_LABEL[crew], count=patrols, charges=len(made) - patrols,
+        data = dict(boundary=stamp, crew=crew, action=CREW_LABEL[crew], count=patrols,
+                    charges=sum(row.kind == 'BATTERY_SWAP' for row in made),
+                    checks=sum(row.kind == 'MAINTENANCE' for row in made),
                     start=start.isoformat(), end=end.isoformat(), robots=sorted({r.name for r, *_ in todo}),
                     slot_ids=[str(row.id) for row in made])
         db.add(render(db, Event(org_id=org_id, category='RUN', code=CODE, at=at, data=data)))

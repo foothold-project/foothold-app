@@ -33,6 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools/mission_seed
 import duty_plan30 as D  # noqa: E402
 
 DAYS = float(os.environ.get('FH_FLEET_DAYS', '0'))
+AUTOFILL = os.environ.get('FH_FLEET_AUTOFILL') == '1'   # 계획 칸 대신 서버 duty_autofill 이 근무조 칸을 채움
 STEP = timedelta(seconds=float(os.environ.get('FH_FLEET_STEP', '120')))
 
 
@@ -79,6 +80,20 @@ def load(seeded, good, made, plan):
             db.add(ScheduleSlot(org_id=seeded['org'], robot_id=rid, kind=z['kind'], start_at=z['start'], end_at=z['end'],
                                 memo=f"duty30 {z['what'] or z['kind']} {z['start'].astimezone(D.TZ):%m-%d %H:%M}"[:200],
                                 created_by=seeded['users']['admin'], confirmed_by=owner, **extra))
+        db.commit()
+    engine.dispose()
+
+
+def menu(seeded, good, made, at):
+    """조 로봇마다 지난 v3 순찰 칸 하나 (duty_autofill.menus 가 읽는 메뉴, 8830 의 register_v3 칸과 같은 꼴)."""
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        for name in D.DAY + D.NIGHT:
+            rid, aid, owner = made[name]
+            db.add(ScheduleSlot(org_id=seeded['org'], robot_id=rid, kind='CONFIRMED', start_at=at, end_at=at + timedelta(minutes=35),
+                                scenario_id=UUID(good['scenario_id']), scenario_version=1, assignment_id=aid,
+                                memo=f'mission-v3 F-T {name} 메뉴', created_by=seeded['users']['admin'], confirmed_by=owner,
+                                run_state='DONE', run_at=at))
         db.commit()
     engine.dispose()
 
@@ -131,7 +146,12 @@ def test_fleet_days(demo, seeded, monkeypatch):
     start = datetime(2026, 12, 3, 7, 0, tzinfo=D.TZ)
     plan = D.plan(start, max(1, int(DAYS + 0.999)), seed)
     made = fleet(seeded, good, 'NIGHT')
-    load(seeded, good, made, plan)
+    if AUTOFILL:   # 서버 자동 편성 (duty_autofill 자리 돌림) 이 근무조 칸을 만든다. 계획 칸은 K-10 것만, 조 로봇마다 v3 메뉴 칸 하나
+        load(seeded, good, made, dict(plan, db_slots=[z for z in plan['db_slots'] if z['robot'] == D.TERRAIN]))
+        menu(seeded, good, made, start - timedelta(days=1))
+        sched.duty_autofill = True
+    else:
+        load(seeded, good, made, plan)
     where = (good['floor_id'], good['map_version_id'])
     end = start + timedelta(days=DAYS)
     changes = [start + timedelta(hours=12 * i) for i in range(1, int(DAYS * 2) + 1)]   # 19:00 · 07:00
@@ -206,7 +226,7 @@ def test_fleet_days(demo, seeded, monkeypatch):
                 ScheduleSlot.org_id == seeded['org'], ScheduleSlot.kind == 'CONFIRMED', ScheduleSlot.start_at < end)):
             slots[f'{state}:{code}'] = slots.get(f'{state}:{code}', 0) + 1
     engine.dispose()
-    result = dict(walking_patrols_avg=round(walk_sum / max(1, minutes), 2), days=DAYS, seed=seed, rate=rate, variable=variable, patrol_min=F.PATROL.total_seconds() / 60,
+    result = dict(autofill=AUTOFILL, walking_patrols_avg=round(walk_sum / max(1, minutes), 2), days=DAYS, seed=seed, rate=rate, variable=variable, patrol_min=F.PATROL.total_seconds() / 60,
                   minutes=minutes, page1_ok=minutes - len(bad), page1_ok_pct=round(100 * (minutes - len(bad)) / max(1, minutes), 2),
                   bad=bad, low={k: round(v, 1) for k, v in sorted(low.items())}, events=dict(sorted(codes.items())),
                   slots=dict(sorted(slots.items())), k10_swaps=swapped, near_change=near, low_at=low_at)
