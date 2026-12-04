@@ -5,8 +5,12 @@
 - 근무 구간: 조직 설정 shift_change_times (정본 SCENARIO-MISSIONS-1202 주간 07:00–19:00 · 야간 19:00–07:00) 에서
   교대 전 shift_handover_min (인계 보류) 을 뺀 구간. 시작이 지금부터 LOOKAHEAD (24 시간) 안이고 아직 끝나지 않은 구간만.
 - 로봇: 그 구간 조 (shift_crew) 의 시뮬 로봇 중 담당이 있고 보관 · 임시 예행이 아닌 것. 실기 · 조 없는 로봇은 건드리지 않는다.
+- 지금 진행 중인 구간은 그 조라도 지금 대기조 (shift_group STANDBY) 로 내려간 로봇을 빼고 짠다 (교대 자리 내주기 ·
+  예비 투입 뒤, Codex 1204d 반려 2). 그 구간의 교대 (SHIFT_CHANGED) 가 아직 안 돌았으면 조 상태가 옛 조라 기다린다.
+  교대 자리 넘기기로 기다리는 들어오는 로봇 (held to_robot_id) 은 STANDBY 라도 넣는다.
 - 메뉴: 그 로봇의 v3 순찰 칸 (memo 「mission-v3 」, 확정 · 배정 있음) 중 배정이 ACTIVE 이고 시나리오가 보관되지 않은 것,
-  시나리오 · 판마다 하나. 칸 길이 = v3 칸 길이 + 시작점까지 걷기 (duty_fill.approach_min 과 같은 셈).
+  시나리오 · 판마다 하나 (가장 오래된 v3 칸). 원본 칸의 나이는 보지 않는다: 배정이 살아 있으면 계속 채운다 (반려 3).
+  자동 칸 (「duty-fill 자동」) 은 걷기 시간이 더해져 메뉴로 쓰지 않는다. 칸 길이 = v3 칸 길이 + 시작점까지 걷기 (duty_fill.approach_min 과 같은 셈).
 - 차례: 순찰 묶음 (PATROL_MIN) → 배터리 교체 (SWAP_MIN), 첫 묶음은 로봇 순번으로 짧게 (다 같이 충전하지 않게).
   같은 시각에 같은 순찰을 두 대가 돌지 않게 고른다. 혼잡 시간 (busy_hours) 에는 새 순찰을 두지 않는다
   (서버도 BUSY_HOUR_HOLD 로 건너뛴다). 구간 끝 (교대) 뒤 나가는 조는 AFTER_SHIFT_MIN 충전 칸.
@@ -20,6 +24,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import distinct_on
 
 from .event_messages import render
 from .models import Assignment, Event, Robot, Scenario, ScenarioVersion, ScheduleSlot
@@ -32,7 +37,6 @@ MEMO = 'duty-fill 자동'   # duty_fill.py 의 「duty-fill 」 칸으로 읽혀
 V3_TAG = 'mission-v3 '   # tools/mission_seed/register_v3.TAG
 LOOKAHEAD = timedelta(hours=24)
 LEAD = timedelta(minutes=2)       # 지금보다 앞선 칸은 만들지 않는다
-MENU_BACK = timedelta(days=14)    # v3 칸을 찾는 지난 기간
 EVERY = timedelta(minutes=5)      # 틱마다 보지 않는다
 GAP_MIN, PATROL_MIN, SWAP_MIN, AFTER_SHIFT_MIN = 3, 80, 60, 90   # duty_fill.py 와 같은 값
 WALK_MPS, DETOUR, APPROACH_UNKNOWN_MIN = 0.5, 1.5, 10
@@ -89,12 +93,13 @@ def menus(db, org_id, robots, at):
     if not ids:
         return {}
     rows = db.execute(select(ScheduleSlot, Assignment.status, Scenario.archived_at)
+        .ext(distinct_on(ScheduleSlot.robot_id, ScheduleSlot.scenario_id, ScheduleSlot.scenario_version))
         .join(Assignment, (Assignment.org_id == ScheduleSlot.org_id) & (Assignment.id == ScheduleSlot.assignment_id))
         .join(Scenario, (Scenario.org_id == ScheduleSlot.org_id) & (Scenario.id == ScheduleSlot.scenario_id))
         .where(ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id.in_(ids), ScheduleSlot.kind == 'CONFIRMED',
-               ScheduleSlot.sim_history.is_(False), ScheduleSlot.memo.startswith(V3_TAG),
-               ScheduleSlot.start_at >= at - MENU_BACK)
-        .order_by(ScheduleSlot.start_at, ScheduleSlot.id)).all()
+               ScheduleSlot.sim_history.is_(False), ScheduleSlot.memo.startswith(V3_TAG))
+        .order_by(ScheduleSlot.robot_id, ScheduleSlot.scenario_id, ScheduleSlot.scenario_version,
+                  ScheduleSlot.start_at, ScheduleSlot.id)).all()
     out, seen, points = {}, set(), {}
     for slot, status, archived in rows:
         key = (slot.robot_id, slot.scenario_id, slot.scenario_version)
@@ -177,6 +182,15 @@ def fill_span(factory, org_id, at, crew, boundary, end, settings):
         if db.scalar(select(Event.id).where(Event.org_id == org_id, Event.code == CODE,
                                             Event.data['boundary'].astext == stamp).limit(1)) is not None:
             return None
+        if boundary <= at:   # 진행 중인 구간: 교대 뒤 대기조로 내려간 로봇은 빼고 짠다
+            changed = db.scalar(select(Event.data).where(Event.org_id == org_id, Event.code == 'SHIFT_CHANGED',
+                                                         Event.data['boundary'].astext == stamp).limit(1))
+            if changed is None:
+                return None   # 이 구간 교대 (shift.rotate) 가 아직: 조 상태가 맞춰진 뒤 다음 EVERY 에 채운다
+            waiting = {h.get('to_robot_id') for h in changed.get('held') or []}
+            robots = [r for r in robots if r.shift_group != 'STANDBY' or str(r.id) in waiting]
+            if not robots:
+                return None
         menu = menus(db, org_id, robots, at)
         if not any(menu.get(r.id) for r in robots):
             return None   # 메뉴가 생기면 다음에 채운다 (표시를 남기지 않음)
