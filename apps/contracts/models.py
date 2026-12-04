@@ -3326,6 +3326,11 @@ class MapSimObject(Contract):
     h: float = Field(strict=True, gt=0, le=5)
 
 
+class SimPlacedObject(MapSimObject):
+    """시뮬 월드에 놓는 MapSimObject: 지도 좌표 = 시뮬 월드 좌표 (start_pose 와 같은 뜻), z = 그 층 floor_z."""
+    z: float = Field(strict=True, ge=-100, le=100)
+
+
 class MapFeatures(Contract):
     zones: list[MapZone] = Field(max_length=256)
     waypoints: list[MapWaypoint] = Field(max_length=1000)
@@ -5462,6 +5467,8 @@ class SimProvision(SimStartRequest):
     owner_id: UUID
     org_id: UUID
     agent_token: str = Field(min_length=32, max_length=256, repr=False)
+    objects: list[SimPlacedObject] | None = Field(default=None, max_length=64, exclude_if=lambda value: value is None,
+        description='23 시뮬 물체: 시작 층 승인 판의 features.objects. 없으면 보내지 않음 (옛 simmgr 은 모르는 키 거절).')
 
 
 class SimCatalog(Contract):

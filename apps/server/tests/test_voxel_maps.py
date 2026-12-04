@@ -78,7 +78,8 @@ def test_ui1_factory_companion_proof_and_plain_yard_twin_lookup(maps, seeded, mo
             source.width, source.height = 3200, 2000
             source.origin_x, source.origin_y, source.origin_yaw, source.resolution = -25 / 3.5, -1980 / 3.5, 0., 1 / 3.5
             source.features = {**source.features, 'waypoints': [
-                dict(id='field-dock', name='Dock', x=10.0, y=-10.0, yaw=0.5)]}
+                dict(id='field-dock', name='Dock', x=10.0, y=-10.0, yaw=0.5)],
+                'objects': [dict(id='pump', name='새 펌프', x=12.0, y=-9.0, yaw=0.3, sx=1.2, sy=0.8, h=1.5)]}
             target.provenance, target.image_sha256 = 'SIMULATION', ui1_factory.SIMULATOR_SHA
             target.width, target.height = 1800, 1120
             target.origin_x, target.origin_y, target.origin_yaw, target.resolution = 0., -560., 0., .5
@@ -96,6 +97,10 @@ def test_ui1_factory_companion_proof_and_plain_yard_twin_lookup(maps, seeded, mo
             point = C.SimStartPoint(waypoint_id='field-dock')
             assert simulation.start_pose(db, source.org_id, 'factory_site/f1', None, point, files, fail) == [
                 10.0, -10.0, 0.5]
+            # 23 시뮬 물체: 현장 판의 상자가 그 층 바닥 높이로 시뮬 매니저에 가는 값 (조정 12/05 00:27 (나))
+            assert simulation.sim_objects(db, source.org_id, 'factory_site/f1', None) == [dict(
+                id='pump', name='새 펌프', x=12.0, y=-9.0, yaw=0.3, sx=1.2, sy=0.8, h=1.5, z=float(db.get(Floor, target.floor_id).floor_z or 0.0))]
+            assert simulation.sim_objects(db, source.org_id, 'plant_a', None) is None
 
             for operation in (
                     lambda: ui1_factory.simulation_companion(db, other, source, target_id, fail),
