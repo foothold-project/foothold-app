@@ -178,10 +178,8 @@ def test_body_command_goes_only_to_the_lease_holder_screen(client, seeded, rt, m
                 break
             time.sleep(0.05)
         before = rt.arbiter.robot(str(rid)).stop_ref
-        # 이동 (앞으로 가 등) 은 12/04 01:59 부터 서버 음성 주인이 실행 (아래 음성 우선 시험). 자세 · 동작만 쥔 화면으로
-        for said, cmd, posture in (('엎드려', 'lie_down', 'stand_down'), ('일어나', 'stand', 'stand_up')):
-            assert command(client, bearer(seeded), {'command': cmd, 'transcript': said}).json()['delivered']
-            assert receive(holder, 'voice_command')['result']['posture'] == posture
+        # 이동 (앞으로 가 등) 은 12/04 01:59 부터, 자세 (앉아 · 엎드려 · 일어나) 는 12/04 LIST 06 부터 서버 음성 주인이
+        # 실행 (아래 음성 우선 시험). 동작 (기지개 등) 만 쥔 화면으로
         for said, action in (('기지개', 'Stretch'), ('악수', 'Hello'), ('하트', 'Heart'), ('인사', 'Greet')):
             rt.voice = Fake(said)
             spoken = C.VoiceResult.model_validate(post(client, bearer(seeded)).json())
@@ -190,7 +188,7 @@ def test_body_command_goes_only_to_the_lease_holder_screen(client, seeded, rt, m
             assert C.VoiceResult.model_validate(receive(holder, 'voice_command')['result']) == spoken
         # 화면 하나에만 (같은 사람의 다른 화면 연결에도 안 감) · 서버는 로봇에 보내지 않음 (STOP 도 없음)
         holder_peer = rt.screens[rt.arbiter.robots[str(rid)].holder.actor.connection]
-        assert len(sent) == 6 and all(peer is holder_peer and body['_lease'] == lease for peer, body in sent)
+        assert len(sent) == 4 and all(peer is holder_peer and body['_lease'] == lease for peer, body in sent)
         assert len(rt.screens) == 2  # 다른 화면 연결은 열려 있으나 받지 않음
         assert rt.arbiter.robot(str(rid)).stop_ref == before
 
@@ -479,5 +477,62 @@ def test_voice_gives_the_lease_back_to_the_screen_on_an_unlatched_go2(client, se
         thread.join(10)
         assert box['r'].json() == {'delivered': True, 'reason': 'voice'}
         back = _pump(ag, idle, 'lease', lambda x: x.get('lease_id') not in (None, first, voice_lease), total=10)['lease_id']
+        assert receive(ws, 'lease', predicate=lambda x: x.get('lease_id') == back, timeout=3)['lease_id'] == back
+        assert rt.arbiter.robot(rid).holder.actor == person
+
+
+# ---------------------------------------------------------------- 앉아 ≠ 엎드려 (팀장 12/04 21:46 · LIST 06)
+
+def _voice_posture(ag, rid, rt, client, seeded, body, idle, kind):
+    """잠기지 않은 go2: 음성 주인이 받아 kind 틀 (action · posture) 하나를 보내고, 끝 보고 뒤 돌려준다."""
+    thread, box = _post_in_thread(client, seeded, body)
+    lease = _pump(ag, idle, 'lease', lambda x: x.get('lease_id') is not None)['lease_id']
+    frame = _pump(ag, idle, kind)
+    assert frame['lease_id'] == lease
+    thread.join(10)
+    assert box['r'].json() == {'delivered': True, 'reason': 'voice'}, body
+    key = 'action_result' if kind == 'action' else 'posture_result'
+    done = dict(idle, **{key: {'request_id': frame['request_id'], 'action': frame['action'], 'status': 'SUCCEEDED',
+                               'code': 'OK', 'sdk_code': None, **({'mode': None, 'enabled': None} if kind == 'action' else {})}})
+    assert _pump(ag, done, 'lease', lambda x: x.get('lease_id') is None, total=5)['lease_id'] is None
+    assert rt.arbiter.robot(rid).holder is None
+    return frame
+
+
+def test_voice_sit_is_the_sit_action_and_lie_down_is_stand_down(client, seeded, rt):
+    rid = str(seeded['robots']['mine'])
+    idle = _state(4, 0, False)
+    with agent(client, seeded) as ag:
+        ag.send_json(idle)
+        sit = _voice_posture(ag, rid, rt, client, seeded, {'command': 'sit', 'transcript': '앉아'}, idle, 'action')
+        assert sit['action'] == 'Sit'   # 화면 「앉기」 단추 (R1+B) 와 같은 길 · 엎드리기 (stand_down) 아님
+        # 앉은 뒤 「일어나」 는 RiseSit (실기 순정 앉음은 측정 자세 UNKNOWN: 서버의 마지막 자세 동작으로)
+        rise = _voice_posture(ag, rid, rt, client, seeded, {'command': 'stand', 'transcript': '일어나'}, idle, 'action')
+        assert rise['action'] == 'RiseSit'
+        lie = _voice_posture(ag, rid, rt, client, seeded, {'command': 'lie_down', 'transcript': '엎드려'}, idle, 'posture')
+        assert lie['action'] == 'stand_down'
+        up = _voice_posture(ag, rid, rt, client, seeded, {'command': 'stand', 'transcript': '일어나'}, idle, 'posture')
+        assert up['action'] == 'stand_up'
+
+
+def test_voice_sit_borrows_the_screen_lease_and_gives_it_back(client, seeded, rt):
+    # 화면이 쥔 잠기지 않은 go2 에 「앉아」: 쥔 화면에 posture stand_down 을 넘기지 않고 음성 주인이 Sit 뒤 같은 화면에 돌려준다
+    from .test_realtime import receive, reply, screen, send
+    rid = str(seeded['robots']['mine'])
+    idle = _state(4, 0, False)
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as ws:
+        ag.send_json(idle)
+        assert reply(ws, send(ws, 'lease.take', rid))['ok']
+        first = _pump(ag, idle, 'lease', lambda x: x.get('lease_id') is not None, total=3)['lease_id']
+        person = rt.arbiter.robot(rid).holder.actor
+        thread, box = _post_in_thread(client, seeded, {'command': 'sit', 'transcript': '앉아'})
+        voice_lease = _pump(ag, idle, 'lease', lambda x: x.get('lease_id') not in (None, first), total=4)['lease_id']
+        sit = _pump(ag, idle, 'action', lambda x: x['lease_id'] == voice_lease)
+        assert sit['action'] == 'Sit'
+        thread.join(10)
+        assert box['r'].json() == {'delivered': True, 'reason': 'voice'}
+        done = dict(idle, action_result={'request_id': sit['request_id'], 'action': 'Sit', 'status': 'SUCCEEDED',
+                                         'code': 'OK', 'sdk_code': None, 'mode': None, 'enabled': None})
+        back = _pump(ag, done, 'lease', lambda x: x.get('lease_id') not in (None, first, voice_lease), total=10)['lease_id']
         assert receive(ws, 'lease', predicate=lambda x: x.get('lease_id') == back, timeout=3)['lease_id'] == back
         assert rt.arbiter.robot(rid).holder.actor == person

@@ -120,7 +120,11 @@ def forward(realtime, robot_id, msg):
 # 사람 STOP 잠금 · 리모컨 사용 중에는 아무것도 바꾸지 않고 까닭만 돌려준다 (에이전트가 말함). 정지는 이 길이 아님 (늘 먹음).
 # 전체 VOICE 주인 (계약 holder_type VOICE · 걷기도 서버가) 은 납품 뒤 일.
 VOICE_USER_ID = 'b3346b00-d070-5bcc-9973-d1e3700825b0'  # uuid5(NAMESPACE_URL, 'fh-robot-voice')
-VOICE_POSTURE = {'stand': 'stand_up', 'sit': 'stand_down', 'lie_down': 'stand_down'}
+VOICE_POSTURE = {'stand': 'stand_up', 'lie_down': 'stand_down'}
+# 앉아 는 엎드려 (stand_down) 와 다른 자세 (팀장 12/04 21:46 · LIST 06): 화면 「앉기」 단추 (robotact Sit · R1+B) 와 같은
+# 동작 길. 앉은 뒤 「일어나」 는 화면 standCmd 처럼 RiseSit (서버가 본 앉음 = 측정 SITTING 또는 마지막 자세 동작 Sit).
+VOICE_SIT = 'Sit'
+VOICE_POSTURES = ('sit', *VOICE_POSTURE)
 GRANT_WAIT_S = 3.0     # 넘김 (0 확인) · tick 의 잠긴 로봇 넘김 (2 s) 을 기다리는 한도
 UNLOCK_WAIT_S = 2.0    # 풀기 뒤 에이전트가 latched False 를 알리기까지
 POSTURE_WAIT_S = 12.0  # 자세 끝 (SUCCEEDED · REJECTED · FAILED) 을 기다린 뒤 조종권을 돌려준다 (심장 박동 만료 15 s 전)
@@ -164,7 +168,7 @@ async def obey(realtime, robot_id, msg):
     holder = r.holder if r.holder and r.holder.actor and r.holder.holder_type == 'USER' else None
     # 돌려줄 사람과 그 사람이 받은 권한 (승인 granted · 기간 A4) 그대로 (Codex 02:00 반려 2)
     previous = (holder.actor, holder.granted, (holder.duration, holder.until) if holder.duration else None) if holder else None
-    if msg.command in VOICE_POSTURE and (latched or holder is None):
+    if msg.command in VOICE_POSTURES:  # 자세도 이동처럼 그 명령 동안만 음성 주인 (쥔 화면에 넘기면 앉아 가 엎드려로 감)
         return await posture(realtime, rid, peer, msg, previous)
     if msg.command in DRIVES:  # 이동 (팀장 12/04 01:59 「앞으로 가 · 돌아 도 반드시」): 그 명령 동안만 음성 주인
         return await drive(realtime, rid, peer, msg, previous)
@@ -289,7 +293,12 @@ async def posture(realtime, rid, peer, msg, previous):
         return lease_id
     try:
         request_id = 'voice-' + uuid4().hex
-        realtime.send_posture(rid, voice, SimpleNamespace(id=request_id, lease_id=lease_id, action=VOICE_POSTURE[msg.command]))
+        kind, name = body_move(realtime, rid, peer, msg.command)
+        if kind == 'action':
+            realtime.send_action(rid, voice, SimpleNamespace(id=request_id, lease_id=lease_id, action=name,
+                                                             params=C.Go2ActionParams(), confirmed=False))
+        else:
+            realtime.send_posture(rid, voice, SimpleNamespace(id=request_id, lease_id=lease_id, action=name))
     except LeaseError:
         give_back(realtime, rid, voice, previous)
         return C.AgentVoiceCommandResult(delivered=False, reason='latched' if human_stop(realtime, rid) else 'refused')
@@ -297,10 +306,19 @@ async def posture(realtime, rid, peer, msg, previous):
     return C.AgentVoiceCommandResult(delivered=True, reason='voice')
 
 
+def body_move(realtime, rid, peer, command):
+    """('action' | 'posture', 이름): 화면 자세 단추와 같은 길 (앉기 Sit · 앉은 뒤 일어서기 RiseSit · 엎드리기 · 일어서기)."""
+    if command == 'sit':
+        return 'action', VOICE_SIT
+    if command == 'stand' and (realtime.sitting(peer) or realtime.__dict__.get('rest_pose', {}).get(rid) == VOICE_SIT):
+        return 'action', 'RiseSit'
+    return 'posture', VOICE_POSTURE[command]
+
+
 async def finish(realtime, rid, peer, voice, previous, request_id):
     def done():
-        result = peer.state.get('posture_result') or {}
-        return result.get('request_id') == request_id and result.get('status') != 'RUNNING'
+        return any((peer.state.get(key) or {}).get('request_id') == request_id
+                   and (peer.state.get(key) or {}).get('status') != 'RUNNING' for key in ('posture_result', 'action_result'))
     await wait_for(done, POSTURE_WAIT_S)
     give_back(realtime, rid, voice, previous)
 

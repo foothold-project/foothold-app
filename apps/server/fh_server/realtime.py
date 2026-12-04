@@ -91,6 +91,16 @@ class BoundAgentHeaders(dict):
         self.bound_robot = robot
 
 
+REST_ACTIONS = ('Sit', 'RiseSit', 'StandUp', 'StandDown')
+
+
+def rest_pose(rt, rid, action):
+    """보낸 마지막 자세 동작 (화면 단추 · 음성 같이). 실기 순정 앉음은 측정 자세가 UNKNOWN 이라 음성 「일어나」 가
+    RiseSit 를 고를 때만 쓴다 (agent_voice.body_move · 화면 robotact 의 쉬는 자세 기억과 같은 몫)."""
+    if action in REST_ACTIONS:
+        rt.__dict__.setdefault('rest_pose', {})[rid] = action
+
+
 def count_refusal(rt, key):
     """Refusal tally for the 10 s read summary; partial runtimes in unit tests have none."""
     counts = getattr(rt, 'refusals', None)
@@ -2832,6 +2842,7 @@ class Realtime:
         if self.blocked_agent_control(peer, body):
             raise LeaseError('ACTION_NOT_ALLOWED', '실기 조종 승인과 조종권을 확인하세요.', 403)
         self.put(peer, body)
+        rest_pose(self, rid, msg.action)
 
     def send_run(self, rid, actor, msg, *, enqueue=True, reply_to=None, settings=None, start_from=None):
         if msg.lease_id is None:  # only a RUN holder's pause goes without a lease id (schedule_pause)
@@ -3126,6 +3137,7 @@ class Realtime:
                 or peer.server_drive_axes != (0, 0, 0)):
             raise LeaseError('POSTURE_MOVING', '이동 입력을 놓고 완전히 멈춘 뒤 다시 누르세요.')
         self.put(peer, body)
+        rest_pose(self, rid, 'StandDown' if msg.action == 'stand_down' else 'StandUp')
 
     def send_goal(self, rid, actor, msg):
         """찍은 목표점 (약속 판 1.2): posture · action 과 같은 관문 (조종권 · 실기 승인 · 리모컨 · 인증), 정지 잠김이면

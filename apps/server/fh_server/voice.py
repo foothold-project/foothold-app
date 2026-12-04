@@ -52,7 +52,7 @@ WORDS = {
     'forward': ('전진', '앞으로', '앞으로가', '앞으로가세요', '직진'),
     'sit': ('앉아', '앉으세요'),
     # 엎드려 는 sit 에서 뗌 (11/30 mai 11:58): 계약에 lie_down 이 따로 있고, Go2 의 stand_down 은 «엎드림» 그대로라
-    # 이 말이 정확히 그 자세다. 앉아 는 지금처럼 stand_down (Go2 Sit 동작은 아직 잇지 않음) · 몸에 닿는 길은 둘이 같다.
+    # 이 말이 정확히 그 자세다. 앉아 는 Go2 Sit 동작 (화면 「앉기」 단추와 같은 길 · 12/04 LIST 06).
     'lie_down': ('엎드려', '엎드리세요', '엎드리'),
     'stand': ('일어나', '일어나세요', '일어서', '일어서세요'),
     'Stretch': ('기지개', '기지개켜', '기지개펴'),
@@ -84,7 +84,8 @@ def result(transcript, command, stop_delivered=None):
         stop_delivered=stop_delivered if command == 'stop' else None,
         drive=C.VoiceDrive(axes=drive[0], duration_s=drive[1]) if drive else None,
         run_op=command if command in ('resume', 'return') else None,
-        posture={'sit': 'stand_down', 'lie_down': 'stand_down', 'stand': 'stand_up'}.get(command),
+        # 앉아 는 엎드려 (stand_down) 가 아니다 (LIST 06): 화면이 command sit 을 「앉기」 단추 (Sit 동작) 길로 보낸다.
+        posture={'lie_down': 'stand_down', 'stand': 'stand_up'}.get(command),
         action=command if command in C.VOICE_ACTIONS else None)
 
 
