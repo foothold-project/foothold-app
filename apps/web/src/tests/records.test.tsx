@@ -534,11 +534,11 @@ describe('실행 기록 보기 = 승인 시안 r2 실제 임무 보고서(예행
   });
   it('실제 끝 배터리 · 걸은 거리 · 인계 = 서버 checks(실행 자취) · 예행이 없으면 「같은 일정 칸의 예행 없음」 · 옛 서버(값 없음)는 「재지 않음」', async () => {
     const checks = { path_samples: 9, peers_checked: 0, overlap_m: .85, contact_m: .5, closest_m: null, closest_robot: null, closest_at: null, overlaps: 0, contacts: 0, wall_hits: 0,
-      dup_inspect_min: 240, dup_last_ended_at: null, falls: 0, walk_m: 412.6, start_battery_pct: 88, end_battery_pct: 71.4, handovers: 1 };
+      dup_inspect_min: 240, dup_last_ended_at: null, falls: 0, walk_m: 412.6, start_battery_pct: 88, end_battery_pct: 71.4, end_battery_from: 'SENSOR_LOG', handovers: 1 };
     await openRun({ [`GET /runs/${RUN}/history`]: { status: 200, body: { ...HIST, checks } } });
     expect($('[data-rep-kp="battery"]', report()!)!.textContent).toContain('71 %');
     const basis = $('[data-rep-note="basis"]', report()!)!.textContent!;
-    expect(basis).toContain('걸은 거리 실제 413 m'); expect(basis).toContain('인계 1 번'); expect(basis).toContain('예행 = 없음');
+    expect(basis).toContain('끝 배터리 배터리 기록 마지막 표본'); expect(basis).toContain('걸은 거리 실제 413 m'); expect(basis).toContain('인계 1 번'); expect(basis).toContain('예행 = 없음');
     act(() => root?.unmount()); root = null; box.remove();
     await openRun();
     expect($('[data-rep-kp="battery"]', report()!)!.textContent).toContain('재지 않음');

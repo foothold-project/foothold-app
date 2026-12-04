@@ -5527,6 +5527,8 @@ class RunChecks(Contract):
     walk_m: float = omitted(exclude_if=lambda value: value is None)
     start_battery_pct: float = omitted(exclude_if=lambda value: value is None)
     end_battery_pct: float = omitted(exclude_if=lambda value: value is None)
+    # 끝 배터리를 어디서 읽었나: PATH = 자취 표본 soc · SENSOR_LOG = 실행 안 마지막 배터리 기록(RUN_SENSOR_LOG_RECORDED) 마지막 표본 (자취에 soc 가 없던 실행)
+    end_battery_from: Literal['PATH', 'SENSOR_LOG'] = omitted(exclude_if=lambda value: value is None)
     # 이 실행을 넘기거나 받은 인계 수 (RUN_HANDOVER · RUN_HANDOVER_RECEIVED · 저전력 이어받기). 옛 서버는 빠짐
     handovers: int = omitted(ge=0, exclude_if=lambda value: value is None)
     # 이 실행 임무 판의 층 (scenario_versions.floor_ids[0] · 승인 현장 층). 시뮬은 짝 SIM 층(runs.floor_id)에서 돌아도 예행과 같은 층으로 맞댄다

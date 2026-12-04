@@ -127,7 +127,7 @@ export function useCompare(id: string, robotId: string | null, cancel?: AbortSig
     const later = slot?.scenario_id ? (slots ?? []).filter((s) => s.scenario_id === slot.scenario_id && s.start > r.started_at && s.id !== slot.id).sort((x, y) => x.start.localeCompare(y.start)) : [];
     // 인계 수: 서버가 실행 id 로 센 값(감사 사건은 run_id 칸이 비어 이 실행 사건 목록에 없음). 옛 서버면 이 실행 사건에서
     const handover = r.checks?.handovers ?? items.filter((e) => /HANDOVER/.test(e.code) && !/FAILED$/.test(e.code)).length;
-    return { list, slot, real, a, plan, rows, diff, later, events: runEvents(items), status: r.status, handover, floor: r.floor_name };
+    return { list, slot, real, a, plan, rows, diff, later, events: runEvents(items), status: r.status, handover, floor: r.floor_name, batFrom: r.checks?.end_battery_from ?? null };
   }, [r, items, slots, reports, id, robotId]);
   // 끝난 실행: 실제 보고서를 한 번 저장(서버 · 이 브라우저). 같은 id 가 이미 있으면 서버가 409 로 막음
   const kept = useRef(false);
@@ -177,7 +177,7 @@ export function compareNumbers(c: NonNullable<Compare['v']>, running: boolean) {
     : rm != null ? { v: `${Math.round(rm)} 분`, s: '모의 실행을 돌리면 예행과 비교', up: false } : { v: pm != null ? `${Math.round(pm)} 분 →` : '진행 중', s: running ? '임무가 끝나면 예행과 비교' : '', up: false };
   const bat = pb != null && rb != null ? { v: `${batPct(pb)} → ${batPct(rb)} %`, s: sign(batPct(rb) - batPct(pb), '%'), up: rb < pb - 1 }
     : rb != null ? { v: `${batPct(rb)} %`, s: c.plan ? '예행에 끝 배터리 값 없음' : '모의 실행을 돌리면 예행과 비교', up: false }
-    : { v: pb != null ? `${batPct(pb)} % →` : running ? '임무 끝난 뒤' : '재지 않음', s: running ? '끝 배터리는 임무가 끝나면 나옴' : '이 실행 자취에 배터리 값이 없음', up: false };
+    : { v: pb != null ? `${batPct(pb)} % →` : running ? '임무 끝난 뒤' : '재지 않음', s: running ? '끝 배터리는 임무가 끝나면 나옴' : '이 실행은 배터리 값을 남기지 않음', up: false };
   const pts = { v: `${ok} / ${c.a.points.length || c.plan?.run.points.filter((p) => p.name).length || 0}`, s: late ? `${late} 번 지점부터 늦어짐` : c.plan ? '예행과 1 분 안' : '', up: !!late };
   const ev = { v: String(c.events.length), s: c.events.length ? [warn && `주의 ${warn}`, info && `정보 ${info}`].filter(Boolean).join(' · ') : '주의 0 · 위험 0' };
   const m = (x: number) => `${Math.round(x).toLocaleString('en-US')} m`, pw = c.plan?.run.walk_m ?? null, rw = c.a.walk_m;
@@ -197,7 +197,7 @@ export function basisParts(c: NonNullable<Compare['v']>, running: boolean) {
   return [
     `예행 = ${c.plan ? `${hmOf(c.plan.report.made_at)} 저장 · ${SOURCE_TEXT[c.plan.report.basis.source] ?? c.plan.report.basis.source}` : '없음'}`,
     `맞댐 = ${matchText(c)}`,
-    `실제 = 실행 기록 지점 도착 · 자취 배터리 · 걸은 거리 ${n.walk}`,
+    `실제 = 실행 기록 지점 도착 · 끝 배터리 ${c.batFrom === 'SENSOR_LOG' ? '배터리 기록 마지막 표본' : c.batFrom === 'PATH' ? '자취 표본' : running ? '임무 끝난 뒤' : '재지 않음'} · 걸은 거리 ${n.walk}`,
     ...(c.status === 'FAILED' || c.status === 'CANCELED' ? [`실행 ${RUN_STATUS[c.status] ?? c.status}`] : []),
     ...(c.handover ? [`인계 ${c.handover} 번`] : []),
   ];
