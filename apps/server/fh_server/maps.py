@@ -1,5 +1,6 @@
 """Tenant-scoped immutable map snapshots, bounded files, diff and rollback."""
 import asyncio
+from datetime import timedelta
 import copy
 import json
 import logging
@@ -19,7 +20,7 @@ from .map_files import MAX_IMAGE, MAX_MODEL, MAX_YAML, image_bytes, map_yaml, sh
 from . import idempotency
 from .map_thumbnails import ThumbnailUnavailable, find_thumbnail
 from .resource_archive import require_unused
-from .models import Approval, Building, Floor, FloorConnector, MapVersion, Organization, Robot, Site, Terrain, Upload, now
+from .models import Approval, Building, Floor, FloorConnector, MapVersion, Organization, Robot, Run, Site, Terrain, Upload, now
 
 
 UPLOAD_BODY_SECONDS = 30
@@ -276,6 +277,17 @@ def feature_index(items, kind):
             key = f'sha256:{digest}:{occurrence}'
         result[key] = item
     return result
+
+
+def trail_points(path, version_id, most=400):
+    """runs.path_actual 에서 이 지도 판 좌표만 (다른 판 · 층으로 넘어간 자세는 뺌), 고르게 솎아 most 개 이하."""
+    pts = [(float(p['x']), float(p['y'])) for p in path if isinstance(p, dict)
+           and p.get('map_version_id') in (None, version_id)
+           and all(type(p.get(k)) in (int, float) and math.isfinite(p[k]) for k in ('x', 'y'))]
+    if len(pts) <= most:
+        return pts
+    step = (len(pts) - 1) / (most - 1)
+    return [pts[round(i * step)] for i in range(most)]
 
 
 def install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity, upload_write):
@@ -680,6 +692,20 @@ def install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity,
             LOG.warning('Map thumbnail failed for %s: %s', version_id, exc)
             fail(503, 'THUMBNAIL_UNAVAILABLE', '위에서 본 3D 지도 그림을 준비하지 못했습니다.')
         return FileResponse(path, media_type='image/png', headers={'Cache-Control': 'private, no-store'})
+
+    @app.get('/api/v1/map-versions/{version_id}/trails', response_model=C.MapTrailList)
+    def trails(version_id: UUID, auth: Identity, db: DB,
+               limit: Annotated[int, Query(ge=1, le=20)] = 8, hours: Annotated[int, Query(ge=1, le=168)] = 24):
+        """지나온 경로 (LIST 24): 이 지도 판에서 최근 hours 시간 안에 시작한 실행의 runs.path_actual, 최근 것부터 limit 개."""
+        row = own(db, MapVersion, version_id, auth[0])
+        since = now() - timedelta(hours=hours)
+        runs = db.execute(select(Run.id, Run.robot_id, Robot.name, Run.started_at, Run.path_actual)
+            .join(Robot, (Robot.org_id == Run.org_id) & (Robot.id == Run.robot_id))
+            .where(Run.org_id == auth[0].org_id, Run.map_version_id == row.id, Run.started_at >= since,
+                   func.jsonb_array_length(Run.path_actual) >= 2)
+            .order_by(Run.started_at.desc()).limit(limit)).all()
+        return C.MapTrailList(items=[C.MapTrail(run_id=r.id, robot_id=r.robot_id, robot_name=r.name, started_at=r.started_at,
+            points=trail_points(r.path_actual, str(row.id))) for r in runs])
 
     @app.get('/api/v1/map-versions/{version_id}/image', response_class=FileResponse)
     def image(version_id: UUID, auth: Identity, db: DB):
