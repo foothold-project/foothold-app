@@ -465,7 +465,7 @@ export function System({ cancel }: { cancel?: AbortSignal }) {
     {bundle && <div className="b5-app" data-app="agent">
       <span className="av2 b5-ic">{CHIP(46)}</span>
       <div className="t"><b>{CHIP(22)}로봇 에이전트 · Jetson</b>
-        <small>{cmd === 'ok' ? '복사했습니다. 10 분 안에 Jetson 터미널에 붙여 넣으세요 (한 번만 쓰임)' : cmd === 'err' ? '복사하지 못했습니다. 다시 누르세요' : 'Go2 EDU Jetson 용. 「설치 명령 복사」 한 줄을 Jetson 터미널에 붙여 넣으면 설치 · 자동 시작까지 합니다'}</small>
+        <small>{cmd === 'ok' ? '복사했습니다. 10 분 안에 Jetson 터미널에 붙여 넣으세요. 설치가 끝나면 로봇이 이 조직에 등록되어 로봇 목록에 뜹니다 (한 번만 쓰임)' : cmd === 'err' ? '복사하지 못했습니다. 다시 누르세요' : 'Go2 EDU Jetson 용. 붙여 넣으면 설치와 등록이 한 번에 됩니다 (QR 없이)'}</small>
         <small data-why={!bundle.available || undefined}>{bundle.available ? <span translate="no">{[appLine(bundle), bundle.sha256 && `sha256 ${bundle.sha256.slice(0, 12)}`].filter(Boolean).join(' · ')}</span> : NO_FILE}</small></div>
       <span className="act"><button type="button" className="btnp sb" disabled={!bundle.available || !bundle.sha256 || cmd === 'busy'} onClick={() => void copyInstall()} data-u9-install="agent" data-done={cmd === 'ok' || undefined}>{COPY_IC}{cmd === 'ok' ? '복사됨 · 10 분' : '설치 명령 복사'}</button>
         {bundle.available ? <a className="btns sb" href="/api/v1/system/apps/agent" download={bundle.filename ?? undefined} data-u9-dl="agent">{DL_IC}묶음 받기</a>
