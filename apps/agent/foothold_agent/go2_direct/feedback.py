@@ -406,7 +406,7 @@ class Feedback:
         from .sink import start_active
         return getattr(self.sink, 'runner', None) is not None and start_active()
 
-    def _start_posture(self, sample):
+    def _start_posture(self, sample, *, locked=False):
         result = dict(state='UNKNOWN', mode=None, still=False, sequence=-1, sitting_settled=False,
                       standing_locked=False, walkable=False, motion_state=None, height=None)
         if sample is None:
@@ -416,8 +416,11 @@ class Feedback:
         tilt = None if any(x is None for x in angles.values()) else max(abs(x) for x in angles.values())
         upright = tilt is not None and tilt < math.pi/3
         phase = status['phase']
-        with self._lock:
+        if locked:   # 호출자가 표본 잠금을 쥠 (posture_snapshot_locked): 다시 잡지 않는다 (Codex 12/04 11 차 가 교착)
             result['sequence'] = self._sequence
+        else:
+            with self._lock:
+                result['sequence'] = self._sequence
         result['still'] = low['still']
         # 실행기 phase 가 자세의 근거: policy = 서서 걷기 가능 · damping = 엎드려 힘 뺌 · 그 밖은 바뀌는 중
         result['state'] = ('STANDING' if phase == 'policy' and upright else
@@ -499,7 +502,7 @@ class Feedback:
         엎드림 대조와 SDK 진입 사이에 표본 수신이 끼지 못하게 sink 가 이 잠금을 진입 순간까지 쥔다."""
         if self._start_mode():
             runner = getattr(self.sink, 'runner', None)
-            return self._start_posture(None if runner is None else self._start_sample_unlocked(runner.status()))
+            return self._start_posture(None if runner is None else self._start_sample_unlocked(runner.status()), locked=True)
         return self._posture(self._sample_unlocked())
 
     def _posture(self, sample):

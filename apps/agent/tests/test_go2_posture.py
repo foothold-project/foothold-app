@@ -618,3 +618,30 @@ def test_lying_sample_cannot_slip_between_stopmove_check_and_sdk_entry(lane):
         resume.set(); worker.result(3); writer.result(3)
     sink.check_watchdog(); sink.drain()
     assert order[0] == 'StopMove' and 'StopMove' not in order[order.index('lying_stored'):], order
+
+
+@pytest.mark.parametrize('start', [False, True], ids=['stock', 'start'])
+def test_stopmove_sample_lock_is_never_reacquired_on_one_thread(monkeypatch, start):
+    # Codex 12/04 11 차 가: 순정 정지 길을 고른 뒤 START 로 바뀌어도 표본 잠금을 같은 실에서 다시 잡지 않는다 (교착 감시)
+    from foothold_agent.go2_direct import sink as sink_module
+    _, sink, normal, emergency, _, _, measured, frame = rig(1)
+    measured(1, body_height=.30)
+    feedback = sink.posture_feedback.__self__
+    inner = feedback._lock
+
+    class Guard:
+        owner = None
+        def __enter__(self):
+            assert self.owner != threading.get_ident(), 'Feedback._lock re-acquired on the same thread'
+            inner.acquire(); self.owner = threading.get_ident()
+        def __exit__(self, *a):
+            self.owner = None; inner.release()
+    feedback._lock = Guard()
+    if start:
+        monkeypatch.setattr(sink_module, 'start_active', lambda: True)
+        sink.runner = NS(status=lambda: dict(phase='policy'))
+    lock, sample = sink._hold_sample_lock()
+    assert lock is feedback._lock and sample['state'] in ('STANDING', 'UNKNOWN', 'TRANSITIONING')
+    lock.__exit__(None, None, None)
+    for client in (normal, emergency):
+        sink._call(client, 'StopMove')   # 두 길 모두 끝까지 (교착 없이) 돈다
