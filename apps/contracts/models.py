@@ -5513,7 +5513,8 @@ class RunChecks(Contract):
     겹침 = 같은 층 같은 시간대 다른 실행과 같은 순간 overlap_m 안 (tools/sim_daily_history SIM_ROUTE_CONFLICT 와 같은 규칙).
     충돌 = 같은 순간 몸 중심이 contact_m 안 (로봇) · 자취 점이 지도 막힌 칸 (벽 · 배관). wall_hits null = 지도를 못 읽음.
     중복 = 같은 시나리오 · 시뮬 여부가 같은 COMPLETED 실행이 이 실행 시작 전 dup_inspect_min 분 안에 끝났으면 그 끝 시각.
-    물리 = 실행 시간 안 그 로봇의 ROBOT_FALL_OBSERVED 수 (+ ROBOT_FALLEN 실패). 미끄러짐 · 헛디딤은 재는 장치가 없다."""
+    물리 = 실행 시간 안 그 로봇의 ROBOT_FALL_OBSERVED 수 (+ ROBOT_FALLEN 실패). 미끄러짐 · 헛디딤은 재는 장치가 없다.
+    걸은 거리 · 시작/끝 배터리 = 같은 자취에서 (예행 → 실제 보고서 비교 값)."""
     path_samples: int = Field(ge=0)
     peers_checked: int = Field(ge=0)
     overlap_m: float
@@ -5527,6 +5528,11 @@ class RunChecks(Contract):
     dup_inspect_min: int
     dup_last_ended_at: UTCDateTime | None
     falls: int = Field(ge=0)
+    # 예행 → 실제 비교 값 (고칠 일 5): 걸은 거리 = 같은 지도 판 자취 점 사이 거리 합 (점 사이 5 m 넘는 뜀은 위치 다시 잡기로 보고 뺌).
+    # 배터리 = 자취 표본에 함께 적은 soc 의 처음 · 끝. 자취에 soc 가 없던 옛 실행 · 표본 없음은 None (「재지 않음」, 0 과 다름).
+    walk_m: float | None = None
+    start_battery_pct: float | None = None
+    end_battery_pct: float | None = None
 
 
 class RunHistory(Contract):

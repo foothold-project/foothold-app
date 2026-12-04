@@ -6,7 +6,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 from apps.server.fh_server.models import Run
-from apps.server.fh_server.run_checks import blocked, nearest, samples
+from apps.server.fh_server.run_checks import blocked, nearest, samples, walked
 from .test_maps import P, auth, maps  # noqa: F401
 from .test_runs import scenario, save, update  # noqa: F401
 from .test_photos import start
@@ -24,6 +24,19 @@ def test_nearest_and_blocked_grid():
     assert not blocked(g, .5, .5) and blocked(g, 1.5, 1.5) and blocked(g, -1, 0)
 
 
+def test_walked_distance_and_battery():
+    at = lambda s: f'2026-12-04T09:00:{s:02d}+00:00'
+    path = [{'at': at(0), 'x': 0, 'y': 0, 'map_version_id': 'm', 'soc': 80},
+            {'at': at(2), 'x': 3, 'y': 4, 'map_version_id': 'm', 'soc': 79.96},
+            {'at': at(1), 'x': 0, 'y': 1, 'map_version_id': 'm'},          # 시각 순으로 다시 놓임 · soc 없는 표본
+            {'at': at(3), 'x': 30, 'y': 4, 'map_version_id': 'm', 'soc': 79},  # 26 m 뜀 = 위치 다시 잡기, 빼기
+            {'at': at(4), 'x': 30, 'y': 5, 'map_version_id': 'other'},        # 다른 지도 판 사이는 빼기
+            {'x': 'bad'}]
+    walk, socs = walked(path)
+    assert walk == round(1 + (3 ** 2 + 3 ** 2) ** .5, 1) and socs == [80., 80., 79.]
+    assert walked([]) == (None, []) and walked([{'at': at(0), 'x': 0, 'y': 0, 'soc': True}]) == (None, [])
+
+
 def test_history_checks_overlap_contact_dup_and_falls(scenario):
     s = scenario; http = s['client']; headers = auth(http)
     start(s)
@@ -34,8 +47,8 @@ def test_history_checks_overlap_contact_dup_and_falls(scenario):
         run = db.get(Run, rid)
         mv = s['started']['map_version_id']
         t0 = run.started_at
-        point = lambda dt, x: {'at': (t0 + timedelta(seconds=dt)).isoformat(), 'x': x, 'y': 0., 'map_version_id': mv}
-        run.path_actual = [point(0, 0.), point(1, 1.), point(2, 2.)]
+        point = lambda dt, x, **k: {'at': (t0 + timedelta(seconds=dt)).isoformat(), 'x': x, 'y': 0., 'map_version_id': mv, **k}
+        run.path_actual = [point(0, 0., soc=81.0), point(1, 1.), point(2, 2., soc=80.5)]
         run.ended_at = t0 + timedelta(seconds=3)
         db.flush()
         other = uuid4()
@@ -57,6 +70,7 @@ def test_history_checks_overlap_contact_dup_and_falls(scenario):
     assert c['closest_m'] == 0.3 and c['closest_robot'] == 'theirs' and c['overlaps'] == 1 and c['contacts'] == 1
     assert c['falls'] == 1 and c['dup_last_ended_at'] is None and c['dup_inspect_min'] == 240
     assert c['wall_hits'] is None or isinstance(c['wall_hits'], int)
+    assert c['walk_m'] == 2.0 and c['start_battery_pct'] == 81.0 and c['end_battery_pct'] == 80.5
 
 
 def test_rehearsal_run_events_only_in_its_report(scenario):

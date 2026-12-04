@@ -72,6 +72,31 @@ def blocked(g, x, y):
     return not cell_free(pixels, width, height, col, row, negate, free_thresh)
 
 
+JUMP_M = 5.   # 1 Hz 자취에서 한 칸에 이보다 멀면 걸은 것이 아니라 위치를 다시 잡은 것 (Go2 최고 속도 약 3.7 m/s)
+
+
+def walked(path):
+    """(걸은 m | None, 시각 순 soc 목록). 같은 지도 판 연속 점 사이 거리 합. 점이 둘 아래면 거리 None"""
+    rows = []
+    for p in path or []:
+        try:
+            rows.append((datetime.fromisoformat(p['at']).timestamp(), float(p['x']), float(p['y']),
+                         str(p.get('map_version_id') or ''), p.get('soc')))
+        except (KeyError, TypeError, ValueError):
+            continue
+    rows.sort(key=lambda r: r[0])
+    socs = [round(float(r[4]), 1) for r in rows if isinstance(r[4], (int, float)) and not isinstance(r[4], bool) and 0 <= r[4] <= 100]
+    if len(rows) < 2:
+        return None, socs
+    total = 0.
+    for a, b in zip(rows, rows[1:]):
+        if a[3] == b[3]:
+            d = math.dist(a[1:3], b[1:3])
+            if d <= JUMP_M:
+                total += d
+    return round(total, 1), socs
+
+
 def run_checks(db, run, files_root):
     """C.RunChecks of a finished run, or None while it runs."""
     if run.ended_at is None:
@@ -124,7 +149,9 @@ def run_checks(db, run, files_root):
         Event.code == 'ROBOT_FALL_OBSERVED', Event.at >= start, Event.at <= end + timedelta(seconds=5))).all())
     if run.fail_code == 'ROBOT_FALLEN' and not falls:
         falls = 1
-    return C.RunChecks(path_samples=len(mine), peers_checked=peers, overlap_m=OVERLAP_M, contact_m=CONTACT_M,
+    walk, socs = walked(run.path_actual)
+    return C.RunChecks(walk_m=walk, start_battery_pct=socs[0] if socs else None, end_battery_pct=socs[-1] if socs else None,
+        path_samples=len(mine), peers_checked=peers, overlap_m=OVERLAP_M, contact_m=CONTACT_M,
         closest_m=round(closest[0], 2) if closest else None, closest_robot=closest[1] if closest else None,
         closest_at=datetime.fromtimestamp(closest[2], start.tzinfo) if closest else None,
         overlaps=overlaps, contacts=contacts, wall_hits=wall, dup_inspect_min=minutes, dup_last_ended_at=last, falls=falls)

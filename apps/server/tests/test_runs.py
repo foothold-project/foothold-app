@@ -202,11 +202,12 @@ def test_legacy_optional_identity_and_secret_scrubbing(scenario):
 
 def test_path_sampling_one_hz_map_binding(scenario):
     s = scenario; save(s, event(s))
-    pose = dict(floor_id=s['started']['floor_id'], map_version_id=s['started']['map_version_id'], x=.1,y=.2,yaw=0)
+    pose = dict(floor_id=s['started']['floor_id'], map_version_id=s['started']['map_version_id'], x=.1,y=.2,yaw=0, soc=77.5)
     at = now()
     for offset in (0, .1, .9, 1.01):
         sample_path(s['factory'], s['seeded']['org'], str(s['seeded']['robots']['mine']), pose, at+timedelta(seconds=offset))
     assert len(stored(s)[0].path_actual) == 2
+    assert stored(s)[0].path_actual[-1]['soc'] == 77.5   # 끝 배터리는 자취 표본의 soc (run_checks.walked)
     sample_path(s['factory'], s['seeded']['org'], str(s['seeded']['robots']['mine']),
         dict(pose, map_version_id=str(uuid4())), at+timedelta(seconds=2))
     assert len(stored(s)[0].path_actual) == 2
