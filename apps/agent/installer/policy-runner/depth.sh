@@ -71,6 +71,10 @@ seen=0; zero=0; t=0
 while kill -0 $HEALTH 2>/dev/null && kill -0 $CAM 2>/dev/null; do
   sleep 1; t=$((t + 1))
   read -r n badlat < <(depth_status)
+  # 12/04 팀장: 스캔 중에는 건강 기록이 깊이를 받지 않는다 (/tmp/foothold-scan-active, 에이전트가 5 초마다 새로 찍음).
+  # 그동안 0 장 · 첫 장 기다림 · 지연을 카메라 고장으로 세지 않는다. 30 초 넘은 파일은 무시 (에이전트가 죽은 경우).
+  scan_at=$(stat -c %Y /tmp/foothold-scan-active 2>/dev/null || echo 0); scan_age=$(( $(date +%s) - scan_at ))
+  if [ "$scan_age" -ge -5 ] && [ "$scan_age" -le 30 ]; then zero=0; badn=0; t=0; continue; fi
   if [ "$n" -gt 0 ]; then seen=1; zero=0; else zero=$((zero + 1)); fi
   # 11/24 팀장: 시계가 카메라보다 늦게 맞춰져 지연이 터무니없으면 (음수 · 0.5 초 넘음) 5 초 이어질 때 카메라를 다시 켬.
   # START (우리 모드) 중에는 다시 켜지 않음 (걷는 중 깊이가 몇 초 끊기지 않게 · 기록만 남음).

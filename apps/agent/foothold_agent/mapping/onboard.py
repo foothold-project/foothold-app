@@ -24,6 +24,7 @@ from .services import Services
 from .health import PointLioHealth, FRESH_SECONDS, MAX_POSITION_JUMP_M
 from .live import GlimLive
 from .glim_preview import GlimPreviewProcess
+from .background import Background
 from .raw_recording import RawRecorder
 from .world import WorldAccumulator
 from .tiles import Tiles
@@ -82,6 +83,7 @@ class OnboardRuntime(MappingRuntime):
         self.services_requested=False
         self.raw=RawRecorder(self.env,self.local_recording_allowed,self.services,uploader=(self.upload_raw
             if self.env.get('FH_MAPPING_RAW_UPLOAD_ENABLED','').lower()=='true' else None))
+        self.background=Background(self.env)  # 스캔 동안 배경 기록 쉼 (팀장 12/04 17:54)
         self.seen=set()
         self.phase='UNKNOWN'
         self.command_id=None
@@ -195,6 +197,10 @@ class OnboardRuntime(MappingRuntime):
         return (self.core.session_id is not None and not self.remote_terminal and self.save_requested is None
                 and self.frozen is None and self.core.status not in ('SAVED', 'CANCELLED')
                 and self.core.error_code not in ('SCAN_LATCHED', 'SCAN_GAIT_FAILED'))
+
+    def scan_recording(self):
+        """배경 기록을 쉬는 동안: 스캔 중이고 스스로 멈추지 않았다 (실패 · 관측 끊김이면 다시 켠다)."""
+        return self.scanning() and self.core.status!='FAILED' and not self.services_disconnected
 
     def local_recording_allowed(self):
         return (not self.stopping.is_set() and self.local_enabled()
@@ -963,6 +969,7 @@ class OnboardRuntime(MappingRuntime):
         try:
             while not self.stopping.wait(.02):
                 enabled = self.local_enabled()
+                self.background.update(enabled and self.scan_recording())
                 if not enabled:
                     # 몸 확인 (.20 s 신선도) 이 부하로 한 번 늦은 것만으로 녹화를 끝내지 않는다 (조선대 12/04 17:21:32,
                     # body_check_stale 231 ms 로 760 MB 녹화 STOPPED). LOCAL_DISABLE_GRACE_S 동안 이어서 꺼져 있을 때만 끝낸다.
@@ -993,6 +1000,7 @@ class OnboardRuntime(MappingRuntime):
                     self.dropped('worker', 'mapping_failed')
         finally:
             self.raw.close()
+            self.background.close()
             self.release_readers()
             self.services.close()
 

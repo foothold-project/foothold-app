@@ -13,6 +13,17 @@ import time
 from pathlib import Path
 
 TOPIC = '/camera/camera/depth/image_rect_raw'
+# 스캔하는 동안 에이전트가 두는 파일 (mapping/background.py). 30 초 안에 새로 찍힌 것만 믿는다 (에이전트가 죽어도 다시 기록).
+SCAN_FLAG = Path('/tmp/foothold-scan-active')
+SCAN_FLAG_FRESH_S = 30.
+
+
+def scan_paused(flag=SCAN_FLAG, now=None):
+    try:
+        age = (time.time() if now is None else now) - flag.stat().st_mtime
+    except OSError:
+        return False
+    return -5. <= age <= SCAN_FLAG_FRESH_S
 
 
 def summarize(stamps, sizes, zero_fracs, now, carried=0, lat_ms=()):
@@ -52,12 +63,24 @@ def main(argv=None):
         if len(stamps) % 5 == 1 and msg.encoding == '16UC1':   # 5 장에 한 번만 0 값 비율 (CPU)
             d = np.frombuffer(msg.data, np.uint16)
             zeros.append(float((d == 0).mean()))
-    node.create_subscription(Image, a.topic, on_img, qos_profile_sensor_data)
+    subscription = node.create_subscription(Image, a.topic, on_img, qos_profile_sensor_data)
     last, carried = time.monotonic(), 0
     try:
         while rclpy.ok():
             rclpy.spin_once(node, timeout_sec=.1)
             if time.monotonic() - last >= 1.:
+                paused = scan_paused()
+                # 스캔 중에는 깊이 영상을 받지 않는다 (팀장 12/04 17:54 · CPU 를 원본 녹화에). 카메라는 켠 채.
+                if paused and subscription is not None:
+                    node.destroy_subscription(subscription); subscription = None
+                elif not paused and subscription is None:
+                    subscription = node.create_subscription(Image, a.topic, on_img, qos_profile_sensor_data)
+                    stamps.clear(); sizes.clear(); zeros.clear(); lats.clear(); carried = 0
+                if paused:
+                    row = {'wall': round(time.time(), 3), 'frames': None, 'paused': 'scan'}
+                    status.write_text(json.dumps(row))
+                    last = time.monotonic()
+                    continue
                 row = summarize(stamps, sizes, zeros, time.time(), carried=carried, lat_ms=lats)
                 log.write(json.dumps(row) + '\n'); log.flush()
                 status.write_text(json.dumps(row))
