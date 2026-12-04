@@ -53,6 +53,17 @@ describe('하루 모의 실행', () => {
     expect(new Set(eight.dock.map((d) => d.t)).size).toBe(2);
   });
 
+  it('같은 로봇 A 0 초 · 50 초, B 100 초 = A 50 초와 B 의 50 초 차이를 몰림 1 로 셈(A 혼자 표본이 B 짝을 먹지 않음 · Codex 검증 30)', () => {
+    // 0 → 11.75 m → 0 = 23.5 m · START 0.47 m/s = 50 초 왕복. 출발 · 들어옴이 같은 자리
+    const loop = scen('L', [[0, 0], [11.75, 0], [0, 0]]), L = new Map([['L', loop]]);
+    const at = (s: number) => new Date(Date.parse(T('10:00')) + s * 1000).toISOString();
+    const sl = (id: string, robot: string, a: number) => ({ ...slot(id, robot, 'L', '10:00', '10:01'), start: at(a), end: at(a + 50) });
+    const r = rehearseDay([sl('a', 'KA', 0), sl('b', 'KB', 100)], (id) => L.get(id));
+    expect(r.dock.length).toBe(1);
+    expect([r.dock[0].a, r.dock[0].b]).toEqual(['KA', 'KB']);
+    expect(r.dock[0].t).toBe(Date.parse(at(100)));
+  });
+
   it('끝 배터리 · 35 % 아래 수 · 로봇별 맡은 양', () => {
     const r = rehearseDay([slot('a', 'K1', 'E', '10:00', '10:30'), slot('b', 'K1', 'E', '12:00', '13:50', 'ame2'), slot('c', 'K2', 'W', '11:00', '11:20'),
       { ...slot('d', 'K2', 'W', '14:00', '14:30'), kind: 'BATTERY_SWAP' }], (id) => S.get(id));

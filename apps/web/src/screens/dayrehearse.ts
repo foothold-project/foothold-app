@@ -92,14 +92,15 @@ export function rehearseDay(slots: ScheduleSlot[], scen: (id: string) => Scenari
   const dock: DockCrowd[] = [], used = new Set<number>();
   for (let i = 0; i < ends.length; i++) {
     if (used.has(i)) continue;
-    const A = ends[i]; let B: typeof A | null = null;
+    const A = ends[i]; let B: typeof A | null = null; const near: number[] = [];
     for (let j = i + 1; j < ends.length && ends[j].t - A.t <= DOCK_S * 1000; j++) {
       const C = ends[j];
       if (C.l.floor !== A.l.floor || d2(A.at, C.at) > DOCK_M) continue;
-      used.add(j);
+      near.push(j);
       if (!B && C.l.robot !== A.l.robot) B = C;
     }
-    if (B) dock.push({ t: B.t, a: A.l.robot, b: B.l.robot, at: A.at, floor: A.l.floor });
+    // 다른 로봇이 없으면 표본을 먹지 않음: A 0 초 · A 50 초 · B 100 초 = A 50 초부터 다시 보아 A/B 한 번(Codex 검증 30)
+    if (B) { near.forEach((j) => used.add(j)); dock.push({ t: B.t, a: A.l.robot, b: B.l.robot, at: A.at, floor: A.l.floor }); }
   }
   // 배터리: 출동마다 가득(충전소에서 나감 · 설계 규칙) · 끝 = 100 - 모드 분당 소모 × 칸 분
   const runs: DayRun[] = legs.map((l) => { const min = (l.t1 - l.t0) / 60000;
