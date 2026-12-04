@@ -595,7 +595,8 @@ describe('지도 편집 — 보기/편집 토글·권한', () => {
     serve(editSrv());
     await startEdit();
     const t = (k: string) => $(`[data-u7-tool="${k}"]`)!;
-    expect(['object', 'points'].map((k) => t(k).getAttribute('aria-disabled'))).toEqual(['true', 'true']);
+    expect(t('object').hasAttribute('disabled')).toBe(false);                  // 물체 추가 = 지형 편집기 상자(LIST 23)
+    expect(t('points').getAttribute('aria-disabled')).toBe('true');              // 점 정리 = 서버 기능 없음
     expect($('[data-editing]')!.textContent).toBe('편집 중');
     await click(t('nogo'));
     expect(btn('접근 금지', card('편집 도구'))!.getAttribute('aria-pressed')).toBe('true');
@@ -603,6 +604,10 @@ describe('지도 편집 — 보기/편집 토글·권한', () => {
     await drag(0, 0, 1, 1);
     expect($('[data-editing]')!.textContent).toBe('편집 중 · 저장 안 됨');
     expect(writes()).toEqual([]);
+    await click(t('object'));                                                     // 저장 안 한 편집 → 묻고 지형 편집기 상자
+    await click(btn('지형 만들기로', card('확인')));
+    await hashed(); await flush();
+    expect(location.hash).toBe('#/terrain?add=box');
   });
   it('운영 관리자도 새 판으로 저장(10-27) — 옛 서버가 201 PENDING 이면 대기로 받았다고 안내(내 요청 보기 없음), 승인 판을 그대로 보임·배지 다시 받기 / 총괄도 승인 판 없는 층은 토글 없음', async () => {
     const P3 = ver('v3', 3, { base_version_id: 'v2', source: 'EDIT', status: 'PENDING', created_by: LEE.id });
