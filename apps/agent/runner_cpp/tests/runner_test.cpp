@@ -1014,8 +1014,9 @@ int main() {
                 "app L2+B must damp even under a physical stick");
     }
     {
-        // App STOP beats the physical stick (11/28): want 0 under a deflected stick, the policy keeps
-        // standing (no damping), and it holds until the app release, not until the stick is released.
+        // 손에 쥔 리모컨은 앱 STOP 잠금 중에도 이긴다 (팀장 11/30 23:15 가 11/28 「앱 STOP 이 막대를 이김」 을 대체):
+        // 앱 STOP 은 앱에서 온 움직임만 0 으로 묶는다. 막대가 움직이면 몸이 움직이고, 놓으면 0 으로 서 있으며, 앱 STOP 은
+        // 막대를 놓아도 · 앱 속도로도 풀리지 않고 앱 해제 (조종 시작) 로만 풀린다.
         Rig live(true);
         AppInput app(live.events, token);
         live.open(app);
@@ -1025,13 +1026,17 @@ int main() {
         const auto acks = live.app_tick(app, {live.stop(true)}, 0, .5f);
         require(acked(acks, "ACCEPTED") && acks[0].remote, "app stop under a physical stick must be accepted");
         for (int i = 0; i < 400; ++i) live.app_tick(app, {}, 0, .5f);
-        require(live.events.last_want[0] == 0 && live.events.last_command[0] == 0 && live.runner.phase() == Phase::policy,
-                "app stop must hold zero under a deflected stick and keep the policy standing");
+        require(live.events.last_want[0] == .375 && live.runner.phase() == Phase::policy,
+                "a held physical stick must still drive during an app stop");
         for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, 0);
-        for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, .5f);
-        require(live.events.last_want[0] == 0, "releasing and moving the stick again must not lift the app stop");
+        require(live.events.last_want[0] == 0 && live.runner.phase() == Phase::policy,
+                "releasing the stick during an app stop must hold zero and keep the policy standing");
         for (int i = 0; i < 20; ++i) live.app_tick(app, {live.velocity(.6)});
         require(live.events.last_want[0] == 0, "app velocity must not lift the app stop");
+        for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, .5f);
+        require(live.events.last_want[0] == .375, "the stick drives again while the app stop still holds");
+        for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, 0);
+        require(live.events.last_want[0] == 0, "the app stop still holds after the stick is released again");
         require(acked(live.app_tick(app, {live.stop(false)}, 0, .5f), "ACCEPTED"), "app release must be accepted");
         for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, .5f);
         require(live.events.last_want[0] == .375, "after the app release the physical stick drives again");
@@ -1041,13 +1046,18 @@ int main() {
         require(live.runner.phase() == Phase::damping, "physical L2+B must still damp during an app stop");
     }
     {
-        // Codex pr550 H4: a (re)started runner holds the app STOP until the connector releases it,
-        // even under a deflected physical stick (SF-02). Velocity is ignored "stopped" and the ack says so.
+        // Codex pr550 H4: a (re)started runner holds the app STOP until the connector releases it (SF-02).
+        // Velocity is ignored "stopped" and the ack says so. 팀장 11/30 23:15: 막대는 그 잠금 중에도 몸을 움직이고,
+        // 놓으면 0 (잠금은 해제 전까지 유지).
         Rig live(true);
         AppInput app(live.events, token);
         live.enter();
-        for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, .5f);
+        for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, 0);
         require(live.events.last_want[0] == 0, "a fresh runner must start with the app stop held");
+        for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, .5f);
+        require(live.events.last_want[0] == .375, "a held stick drives under the fresh runner's app stop");
+        for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, 0);
+        require(live.events.last_want[0] == 0, "releasing the stick returns to the held app stop");
         const auto acks = live.app_tick(app, {live.velocity(.6)});
         require(acked(acks, "IGNORED", "stopped") && acks[0].stopped, "velocity before the release must be ignored");
         const auto released = live.app_tick(app, {live.stop(false, 7)}, 0, .5f);
@@ -1077,12 +1087,13 @@ int main() {
         live.open(app);
         live.enter();
         live.app_tick(app, {live.stop(true, 9)});
-        require(acked(live.app_tick(app, {live.stop(false, 8)}, 0, .5f), "IGNORED", "stale"), "stale release ignored");
-        for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, .5f);
+        // 막대는 앱 STOP 중에도 움직이므로 (팀장 11/30 23:15) 잠금 여부는 막대를 놓고 앱 속도로 본다.
+        require(acked(live.app_tick(app, {live.stop(false, 8)}), "IGNORED", "stale"), "stale release ignored");
+        for (int i = 0; i < 20; ++i) live.app_tick(app, {live.velocity(.6)});
         require(live.events.last_want[0] == 0, "a stale release must leave the newer stop held");
-        require(acked(live.app_tick(app, {live.stop(false, 9)}, 0, .5f), "ACCEPTED"), "release of the newest stop");
-        for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, .5f);
-        require(live.events.last_want[0] == .375, "the newest stop's release unlocks");
+        require(acked(live.app_tick(app, {live.stop(false, 9)}), "ACCEPTED"), "release of the newest stop");
+        for (int i = 0; i < 20; ++i) live.app_tick(app, {live.velocity(.6)});
+        require(live.events.last_want[0] > 0, "the newest stop's release unlocks");
     }
     {
         // Codex pr550 H3: a same-host sender without the session token cannot release the STOP,
@@ -1093,8 +1104,9 @@ int main() {
         const auto real = live.stop(false);
         const std::string forged = live.stop(false, 99, "ffffffffffffffffffffffffffffffff");
         const std::string bare = "{\"seq\":" + std::to_string(live.seq()) + ",\"stop\":0,\"id\":99}";
-        require(live.app_tick(app, {forged, bare}, 0, .5f).empty() && app.dropped() == 2, "untokened packets dropped");
-        for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, .5f);
+        require(live.app_tick(app, {forged, bare}).empty() && app.dropped() == 2, "untokened packets dropped");
+        // 막대는 앱 STOP 중에도 움직이므로 (팀장 11/30 23:15) 잠금 여부는 막대를 놓은 채 본다.
+        for (int i = 0; i < 20; ++i) live.app_tick(app);
         require(live.events.last_want[0] == 0, "a forged release must not unlock");
         AppInput empty(live.events, "");
         require(empty.receive(live.time, real, 40000) != nullptr, "a runner without a token accepts nothing");

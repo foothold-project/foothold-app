@@ -659,9 +659,14 @@ void Runner::infer(Tick now, Tick scheduled, const LowState& state, const Vec3& 
     next_policy_ += 20ms;
     if (next_policy_ <= scheduled) next_policy_ = scheduled + 20ms;
     if (inference_pending_) return;
-    const auto want = state.app_stop ? Wanted{}
-                      : state.app_want && !remote_active(state.remote) ? *state.app_want
-                                                                       : remote_want(state.remote, options_.fwd_max);
+    // 손에 쥔 리모컨은 앱 STOP 잠금 중에도 이긴다 (팀장 11/30 23:15, 순정 · START 같음): 앱 STOP 은 앱에서 온 움직임
+    // (단추 · 키보드 · 폰 · 음성 · 임무 · 정책 목표) 만 0 으로 묶고, 리모컨 막대가 움직이면 그대로 몸을 움직인다.
+    // 리모컨을 놓으면 다시 0 (앱 STOP 은 「조종 시작」 으로만 풀림).
+    const bool remote = remote_active(state.remote);
+    const auto want = remote ? remote_want(state.remote, options_.fwd_max)
+                      : state.app_stop ? Wanted{}
+                      : state.app_want ? *state.app_want
+                                       : remote_want(state.remote, options_.fwd_max);
     const auto shaped = shape_command(want, options_.fwd_max);
     slew_command(command_, shaped.command);
     const auto dq = to_policy(state.dq);
