@@ -63,6 +63,14 @@
           ],
           "title": "Dup Last Ended At"
         },
+        "end_battery_from": {
+          "enum": [
+            "PATH",
+            "SENSOR_LOG"
+          ],
+          "title": "End Battery From",
+          "type": "string"
+        },
         "end_battery_pct": {
           "title": "End Battery Pct",
           "type": "number"

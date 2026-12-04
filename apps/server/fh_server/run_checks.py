@@ -160,6 +160,18 @@ def run_checks(db, run, files_root):
     walk, socs = walked(run.path_actual)
     measured = {k: v for k, v in (('walk_m', walk), ('start_battery_pct', socs[0] if socs else None),
                                   ('end_battery_pct', socs[-1] if socs else None)) if v is not None}  # 재지 못한 값은 빠짐
+    if socs:
+        measured['end_battery_from'] = 'PATH'
+    else:
+        # 자취에 soc 가 없던 실행: 이 실행의 마지막 배터리 기록 사건의 마지막 표본 (예행 배터리 표본 · 실측)
+        log = db.scalar(select(Event.data).where(Event.org_id == run.org_id, Event.run_id == run.id,
+            Event.code == 'RUN_SENSOR_LOG_RECORDED').order_by(Event.at.desc()).limit(1))
+        try:
+            soc = float(log['samples'][-1]['soc'])
+            if 0 <= soc <= 100:
+                measured.update(end_battery_pct=round(soc, 1), end_battery_from='SENSOR_LOG')
+        except (TypeError, KeyError, IndexError, ValueError):
+            pass
     if floors:
         measured['scenario_floor_id'] = floors[0]
     return C.RunChecks(**measured, handovers=handovers, path_samples=len(mine), peers_checked=peers, overlap_m=OVERLAP_M, contact_m=CONTACT_M,

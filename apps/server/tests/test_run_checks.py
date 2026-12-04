@@ -78,6 +78,21 @@ def test_history_checks_overlap_contact_dup_and_falls(scenario):
     assert c['wall_hits'] is None or isinstance(c['wall_hits'], int)
     assert c['walk_m'] == 2.0 and c['start_battery_pct'] == 81.0 and c['end_battery_pct'] == 80.5
     assert c['handovers'] == 1
+    assert c['end_battery_from'] == 'PATH'
+    # 자취에 soc 가 없으면 이 실행의 마지막 배터리 기록 표본 (다른 실행 것은 안 읽음)
+    engine = create_engine(s['seeded']['urls']['migrate'])
+    with Session(engine) as db:
+        run = db.get(Run, rid)
+        run.path_actual = [{k: v for k, v in p.items() if k != 'soc'} for p in run.path_actual]
+        for at, who, soc in ((1, rid, 64.04), (2, rid, 63.96), (2.5, other, 10.)):
+            db.execute(text("INSERT INTO events (org_id, at, category, code, severity, message, robot_id, run_id, data) "
+                            "VALUES (:org, :at, 'RUN', 'RUN_SENSOR_LOG_RECORDED', 'INFO', 'log', :robot, :run, CAST(:data AS jsonb))"),
+                       {'org': s['seeded']['org'], 'at': t0 + timedelta(seconds=at), 'robot': s['seeded']['robots']['mine'], 'run': who,
+                        'data': __import__('json').dumps({'samples': [{'soc': 70.0, 'elapsed_s': 0.0}, {'soc': soc, 'elapsed_s': 1.0}]})})
+        db.commit()
+    engine.dispose()
+    c = http.get(P + f'/runs/{rid}/history', headers=headers).json()['checks']
+    assert c['end_battery_pct'] == 64.0 and c['end_battery_from'] == 'SENSOR_LOG' and 'start_battery_pct' not in c
     assert c['scenario_floor_id'] == s['started']['floor_id']   # 임무 판의 층 (시뮬 짝 층이 아니라)
 
 

@@ -4699,6 +4699,7 @@ export interface RunChecks {
   walk_m?: number;
   start_battery_pct?: number;
   end_battery_pct?: number;
+  end_battery_from?: "PATH" | "SENSOR_LOG";
   handovers?: number;
   scenario_floor_id?: string;
 }
