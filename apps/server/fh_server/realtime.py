@@ -3854,6 +3854,7 @@ class Realtime:
             r.stop_gen = hello.stop_gen
             r.latched = hello.latched
             r.user_stop_release_gen = None   # 끊기기 전 풀림 허락은 새 연결의 세대와 맞지 않는다: 사람이 다시 푼다
+            r.user_stop_gen = hello.stop_gen - 1   # 새 연결은 세대를 다시 센다. 옛 연결 보고는 더 오지 않으니 이 세대의 unlock 부터
             if keep:
                 # 같은 사람 재연결: 속도 0 STOP (연결 원인, 잠금 아님) 뒤 같은 lease 를 바로 다시 알린다.
                 self.apply([*self.arbiter.relink(rid, 'agent_connected'),

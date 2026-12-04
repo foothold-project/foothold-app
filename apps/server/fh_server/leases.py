@@ -133,6 +133,10 @@ class RobotLease:
     # 에이전트는 STOP 마다 stop_gen 을 올리고 unlock 은 그 세대에만 먹으므로 STOP 전 옛 보고 (낮은 세대) 는 못 지운다.
     # 거절된 unlock 은 잠금을 남겨 그 세대의 풀림 보고가 없다. 없으면 None (재연결 hello 도 None 으로 돌림).
     user_stop_release_gen: int | None = None
+    # 서버가 사람 STOP 을 보낸 때 본 세대. 에이전트는 그 STOP 으로 세대를 올려 잠그고 같은 세대 unlock 은
+    # GENERATION_MISMATCH 로 거절한다. 그러니 이 세대보다 큰 세대의 unlock 만 에이전트가 승인할 수 있는 해제다
+    # (Codex 01:04 재검증: STOP 확인 전 같은 세대 unlock 을 서버가 받고 옛 비잠금 보고로 STOP 을 지움).
+    user_stop_gen: int = 0
     # ORG_ADMIN recall (11/29): (admin who recalled, USER actor it was taken from or None, whether that
     # actor's lease was granted, that actor's A4 (duration, until) or None). lease.return hands the lease
     # back through the same safe handover, with the same period end (the remaining time goes on).
@@ -553,7 +557,7 @@ class Arbiter:
         self.owned(r, actor, lease_id)
         if type(stop_gen) is not int or not 0 <= stop_gen <= MAX_SAFE_INTEGER or stop_gen != r.stop_gen:
             raise LeaseError('STOP_GEN_MISMATCH', '정지 상태가 바뀌었습니다.')
-        if r.user_stop:
+        if r.user_stop and stop_gen > r.user_stop_gen:
             # 사람 STOP 위의 unlock 은 사람의 「조종 시작」 뿐이다 (음성은 사람 STOP 이면 unlock 하지 않음 · agent_voice.human_stop)
             r.user_stop_release_gen = stop_gen   # 이 세대의 unlock 이 받아들여진 뒤에만 그 세대 풀림 보고가 생긴다
         return [self.effect('agent', robot, t='unlock', lease_id=lease_id, stop_gen=stop_gen)]
@@ -564,7 +568,7 @@ class Arbiter:
         tr, r.transfer = r.transfer, None
         r.stop_ref = min(MAX_SAFE_INTEGER, r.stop_ref + 1)
         if cause == 'user_stop':
-            r.user_stop, r.user_stop_release_gen = True, None
+            r.user_stop, r.user_stop_release_gen, r.user_stop_gen = True, None, r.stop_gen
         effects = [self.effect('agent', robot, t='stop', by_user_id=actor.user, stop_ref=r.stop_ref, cause=cause)]
         if tr and tr.request:
             effects += self.result(robot, tr.request, 'CANCELED')

@@ -450,3 +450,19 @@ def test_refused_unlock_then_stale_unlatched_report_keeps_user_stop(rig):
     assert a.robot('r').user_stop
     a.state('r', False, [0, 0, 0], 5, stop_ref=0)   # 받아들여진 unlock 뒤 새로 생긴 풀림
     assert not a.robot('r').user_stop
+
+
+def test_same_generation_unlock_before_stop_ack_does_not_release(rig):
+    # Codex 01:04 재검증: 앱 STOP 을 보낸 뒤 에이전트 잠금 보고 (새 세대) 전에 화면이 같은 세대 8 로 unlock 하면 서버가
+    # 받아 두고 STOP 전 세대 8 의 비잠금 보고로 STOP 을 지웠다. 에이전트는 같은 세대 unlock 을 거절하므로 STOP 의 세대보다
+    # 큰 unlock 만 해제 근거다.
+    c, a, owner, other = held(rig)
+    a.state('r', False, [0, 0, 0], 8, stop_ref=0)
+    a.stop('r', owner)
+    a.unlock('r', owner, a.robot('r').holder.lease_id, 8)   # 화면 요청은 받되 해제 근거는 아님
+    a.state('r', False, [0, 0, 0], 8, stop_ref=0)           # STOP 전 세대 8 의 옛 비잠금 보고
+    assert a.robot('r').user_stop
+    a.state('r', True, [0, 0, 0], 9, stop_ref=0)            # 에이전트가 STOP 으로 세대 9 잠금
+    a.unlock('r', owner, a.robot('r').holder.lease_id, 9)   # 「조종 시작」 · 에이전트 승인
+    a.state('r', False, [0, 0, 0], 9, stop_ref=0)
+    assert not a.robot('r').user_stop
