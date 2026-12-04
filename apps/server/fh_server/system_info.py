@@ -7,11 +7,15 @@
   GET /system/apps/<kind> = 로그인한 사용자 내려받기. POST /system/apps/<kind>/link = 10 분짜리 링크 (폰 QR 용, 로그인 없이 받음).
 - agent (12/04) = Jetson 로봇 에이전트 묶음 .tar.gz. 같은 폴더의 SHA256SUMS 로 sha256, INSTALL-KO.md 는 GET /system/apps/agent/guide.
   agent 는 로그인 없는 링크를 주지 않는다 (NO_LINK).
+- agent 설치 한 줄 (12/04 16:24 팀장): POST /system/apps/agent/install = 로그인한 사람에게 10 분 · 한 번용 열쇠가 든 주소.
+  웹이 `curl -fsSL '<원점><주소>' | bash -s -- '<원점>'` 한 줄로 복사한다. GET .../i/<열쇠> = 설치 스크립트 (열쇠는 아직 살아 있음),
+  GET .../i/<열쇠>/bundle = 묶음 (이때 열쇠를 씀). 열쇠 없이 · 지난 열쇠 · 쓴 열쇠는 401. 열쇠는 이 서버 프로세스 안에만 (재시작이면 무효).
 """
 import hashlib
 import hmac
 import json
 import os
+import secrets
 import shutil
 import time
 from datetime import datetime, timedelta, timezone
@@ -120,6 +124,60 @@ def app_info(root, kind):
                          filename=path.name, sha256=sha256_of(path), guide=guide_file(root, kind) is not None)
 
 
+INSTALL_S = 600
+_install_keys = {}  # sha256(key) -> [expires (epoch s), used]
+
+
+def new_install_key(at=None):
+    at = time.time() if at is None else at
+    for k in [k for k, (exp, used) in _install_keys.items() if used or exp < at]:
+        _install_keys.pop(k, None)
+    key = secrets.token_urlsafe(24)
+    _install_keys[hashlib.sha256(key.encode()).hexdigest()] = [at + INSTALL_S, False]
+    return key, at + INSTALL_S
+
+
+def install_key_ok(key, *, use=False):
+    row = _install_keys.get(hashlib.sha256(key.encode()).hexdigest())
+    if row is None or row[1] or row[0] < time.time():
+        return False
+    row[1] = row[1] or use
+    return True
+
+
+INSTALL_SCRIPT = r'''#!/bin/bash
+# FOOTHOLD 로봇 에이전트 한 줄 설치 (설정 > 시스템 > 로봇 에이전트 · Jetson 「설치 명령 복사」). 이 주소는 10 분 · 한 번만.
+# 받기 → sha256 확인 → 풀기 → 설치 → 자동 시작 켜기 (켜지면 등록 전까지 앞 카메라로 등록 QR 을 기다린다).
+set -euo pipefail
+ORIGIN="${1:?서버 주소가 없습니다}"
+URL="$ORIGIN/api/v1/system/apps/agent/i/__KEY__/bundle"
+NAME='__NAME__'
+SHA='__SHA__'
+NIC="${FH_NIC:-enP8p1s0}"
+PORT="${FH_PORT:-9539}"
+HOME_DIR="${FH_HOME:-$HOME}"
+DL="$HOME_DIR/Downloads"
+UNPACK="$HOME_DIR/foothold-jetson-unpack"
+mkdir -p "$DL"
+echo "[1/5] 묶음 받기"
+curl -fsSL "$URL" -o "$DL/$NAME"
+echo "[2/5] sha256 확인"
+echo "$SHA  $DL/$NAME" | sha256sum -c -
+echo "[3/5] 풀기"
+rm -rf "$UNPACK" && mkdir -p "$UNPACK" && tar -xzf "$DL/$NAME" -C "$UNPACK"
+if [ "$(uname -m)" != aarch64 ]; then
+  echo "이 컴퓨터는 Jetson (aarch64) 이 아닙니다. 받기 · 확인 · 풀기까지만 했습니다: $UNPACK" >&2
+  exit 3
+fi
+echo "[4/5] 설치 (C 빌드로 몇 분 걸림)"
+cd "$UNPACK/foothold-jetson"
+sh ./install.sh --server "$ORIGIN" --nic "$NIC" --port "$PORT" --install
+echo "[5/5] 자동 시작 켜기 · 등록 대기 시작"
+sh "$HOME_DIR/foothold-robot/enable-autostart.sh"
+echo "끝. 로봇이 「QR 코드를 보여 주세요」 라고 하면 앱 «실기 로봇 추가» 의 QR 을 앞 카메라에 비춥니다."
+'''
+
+
 def sign(kind, exp):
     return hmac.new(_KEY, f'{kind}:{exp}'.encode(), hashlib.sha256).hexdigest()
 
@@ -166,6 +224,41 @@ def install(app, DB, Identity, fail, authorize, settings):
             fail(404, 'NOT_FOUND', '설치 안내가 서버에 없습니다.')
         return FileResponse(path, media_type='text/markdown; charset=utf-8', filename=path.name,
                             headers={'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'})
+
+    @app.post('/api/v1/system/apps/agent/install', response_model=C.AppLink)
+    def agent_install(request: Request, response: Response, auth: Identity):
+        authorize(auth[0], 'O')
+        if app_file(root, 'agent') is None:
+            fail(404, 'NOT_FOUND', '설치 파일이 서버에 없습니다.')
+        response.headers['Cache-Control'] = 'private, no-store'
+        key, exp = new_install_key()
+        return C.AppLink(url=f'/api/v1/system/apps/agent/i/{key}', expires_at=datetime.fromtimestamp(exp, timezone.utc))
+
+    def install_key(key, use=False):
+        if not install_key_ok(key, use=use):
+            fail(401, 'AUTH_REQUIRED', '설치 열쇠가 지났거나 이미 쓰였습니다. 설정에서 「설치 명령 복사」 를 다시 누르세요.')
+
+    @app.get('/api/v1/system/apps/agent/i')
+    @app.get('/api/v1/system/apps/agent/i/')
+    def agent_install_no_key():
+        install_key('')
+
+    @app.get('/api/v1/system/apps/agent/i/{key}')
+    def agent_install_script(key: str):
+        install_key(key)
+        found = app_file(root, 'agent')
+        digest = sha256_of(found[0]) if found else None
+        if digest is None:
+            fail(404, 'NOT_FOUND', '설치 파일 또는 SHA256SUMS 가 서버에 없습니다.')
+        text = (INSTALL_SCRIPT.replace('__KEY__', key).replace('__NAME__', found[0].name)
+                .replace('__SHA__', digest))
+        return Response(text, media_type='text/x-shellscript; charset=utf-8',
+                        headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
+
+    @app.get('/api/v1/system/apps/agent/i/{key}/bundle')
+    def agent_install_bundle(key: str):
+        install_key(key, use=True)
+        return send('agent')
 
     @app.post('/api/v1/system/apps/{kind}/link', response_model=C.AppLink)
     def app_link(kind: str, request: Request, auth: Identity):

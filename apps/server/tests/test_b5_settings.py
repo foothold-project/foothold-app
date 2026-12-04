@@ -137,3 +137,36 @@ def test_robot_link_fields_real_only_from_hello_then_stored_seen(maps, seeded):
     assert pick() == want and listed() == want
     set_sim(seeded, rid)  # 시뮬 · 데모는 이 칸을 쓰지 않음
     assert pick() == {'agent_version': None, 'agent_seen_at': None, 'last_ssid': None}
+
+
+def test_agent_install_one_line_key_is_ten_minutes_and_one_use(maps, seeded, monkeypatch):
+    """12/04 16:24 팀장 「설치 명령 복사」: 로그인한 사람만 열쇠를 받고, 열쇠 없이 · 지난 열쇠 · 쓴 열쇠는 401."""
+    from fh_server import system_info
+    http, admin, _ = maps
+    root = Path(http.app.state.realtime.settings.files_root)
+    assert http.post(P + '/system/apps/agent/install', headers=admin).status_code == 404  # 묶음이 없으면 열쇠도 없음
+    folder = root / 'apps' / 'agent'
+    folder.mkdir(parents=True, exist_ok=True)
+    name = 'foothold-jetson-aarch64-cp310.tar.gz'
+    (folder / name).write_bytes(b'bundle bytes')
+    digest = hashlib.sha256(b'bundle bytes').hexdigest()
+    (folder / 'SHA256SUMS').write_text(f'{digest}  {name}\n')
+    assert http.post(P + '/system/apps/agent/install').status_code == 401  # 로그인 없이
+    got = http.post(P + '/system/apps/agent/install', headers=admin)
+    assert got.status_code == 200 and got.headers['cache-control'] == 'private, no-store'
+    url = got.json()['url']
+    assert url.startswith(P + '/system/apps/agent/i/')
+    script = http.get(url)
+    assert script.status_code == 200 and f"SHA='{digest}'" in script.text and f"NAME='{name}'" in script.text
+    assert http.get(url).status_code == 200  # 스크립트를 다시 받아도 열쇠는 아직 살아 있음
+    bundle = http.get(url + '/bundle')
+    assert bundle.status_code == 200 and bundle.content == b'bundle bytes'
+    assert http.get(url + '/bundle').status_code == 401  # 쓴 열쇠
+    assert http.get(url).status_code == 401
+    assert http.get(P + '/system/apps/agent/i/').status_code == 401  # 열쇠 없이
+    assert http.get(P + '/system/apps/agent/i').status_code == 401
+    assert http.get(P + '/system/apps/agent/i/made-up-key/bundle').status_code == 401
+    late = http.post(P + '/system/apps/agent/install', headers=admin).json()['url']
+    now = system_info.time.time()
+    monkeypatch.setattr(system_info.time, 'time', lambda: now + system_info.INSTALL_S + 1)
+    assert http.get(late).status_code == 401 and http.get(late + '/bundle').status_code == 401  # 지난 열쇠

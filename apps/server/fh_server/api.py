@@ -1478,8 +1478,9 @@ def create_app(settings: Settings | None = None):
     from . import run_confirmations
     run_confirmations.install(app, DB, Identity, fail)
     precheck.install(app, DB, Identity, fail)
-    from . import map_alignment
+    from . import map_alignment, qr_read
     map_alignment.install(app, DB, Identity, fail, authorize, find_robot, robot_event)
+    qr_read.install(app, DB, Identity, fail, authorize, find_robot)
     photos.install(app, DB, Identity, fail, authorize)
     from . import sensor_logs
     sensor_logs.install(app, DB, Identity, fail, authorize)
