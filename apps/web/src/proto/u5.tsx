@@ -665,7 +665,18 @@ export function labelSpots(items: { id: string; x: number; y: number; w: number;
     const over = ([dx, dy]: [number, number]) => put.filter((o) => Math.abs(o.x - it.x - dx) < (o.w + it.w) / 2 + GAP && Math.abs(o.y - it.y - dy) < H + GAP).length;
     // 칸 안 빈자리가 없으면: 칸 밖 빈자리보다 칸 안(가장 덜 겹치는 자리)을 고름 = 이름표가 잘리지 않음. 칸을 주지 않으면 옛 차례 그대로
     const inBox = box ? cand.filter(inside) : [];
-    const [dx, dy] = cand.find((c) => inside(c) && free(c)) ?? (inBox.length ? inBox.reduce((a, c) => (over(c) < over(a) ? c : a)) : cand.find(free) ?? cand[0]);
+    // 정해 둔 자리가 다 차면 칸 안을 3 px 간격으로 훑어 점에서 가장 가까운 빈자리(Codex 재검증 07:41 밀집 표본 K-06 · K-09 세로 4.5 · 6 px 겹침).
+    // 그래도 없을 때만 가장 덜 겹치는 칸 안 자리
+    const scan = (): [number, number] | undefined => {
+      if (!box) return undefined;
+      let best: [number, number] | undefined, bd = Infinity;
+      for (let y = EDGE + H / 2; y <= box.h - EDGE - H / 2; y += 3) for (let x = -lim; x <= lim; x += 3) {
+        const c: [number, number] = [x - it.x, y - it.y], d = c[0] * c[0] + c[1] * c[1];
+        if (d < bd && free(c)) { best = c; bd = d; }
+      }
+      return best;
+    };
+    const [dx, dy] = cand.find((c) => inside(c) && free(c)) ?? scan() ?? (inBox.length ? inBox.reduce((a, c) => (over(c) < over(a) ? c : a)) : cand.find(free) ?? cand[0]);
     put.push({ x: it.x + dx, y: it.y + dy, w: it.w }); out.set(it.id, { dx, dy, dn: dy > 0 });
   }
   return out;
