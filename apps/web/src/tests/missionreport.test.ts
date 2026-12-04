@@ -5,7 +5,7 @@
 //  4 저장: 서버가 없으면(404) 이 브라우저에만 · 같은 id 409 는 서버에 있음 · 읽기는 서버 먼저, 이 브라우저 것과 id 로 합침
 import { beforeEach, describe, expect, it } from 'vitest';
 import { REPORT_FORMAT, dayRows, findReports, firstLate, planFor, sideRows, storeReport, type MissionReport, type ReportRun } from '../screens/rehearsereport';
-import { diffText, minSec } from '../screens/missionreport';
+import { diffText, measured, minSec } from '../screens/missionreport';
 
 const run = (p: Partial<ReportRun>): ReportRun => ({ slot_id: null, run_id: null, scenario_id: 'A', robot_id: 'K1', start: '2026-12-02T06:50:00.000Z', end: null, minutes: null, end_battery_pct: null, walk_m: null, points: [], tasks: [], ...p });
 const rep = (id: string, runs: ReportRun[], made_at = '2026-12-02T06:00:00.000Z', kind: MissionReport['kind'] = 'REHEARSAL'): MissionReport =>
@@ -76,5 +76,13 @@ describe('보고서 저장 · 읽기', () => {
     expect(got.map((x) => [x.id, x.runs[0].minutes])).toEqual([[r.id, 1], [other.id, 9]]);
     expect((await findReports('2026-12-02', async () => { throw new Error('404'); })).map((x) => x.id)).toEqual([r.id]);
     expect(await findReports('2026-12-03', async () => { throw new Error('404'); })).toEqual([]);
+  });
+});
+
+describe('실제 보고서 끝 배터리 · 걸은 거리(LIST 31)', () => {
+  it('서버 점검 값을 그대로 · 점검 없는 실행은 null(0 을 짓지 않음)', () => {
+    expect(measured({ checks: { walk_m: 412.3, end_battery_pct: 61.5 } as never })).toEqual({ end_battery_pct: 61.5, walk_m: 412.3 });
+    expect(measured({ checks: { walk_m: null, end_battery_pct: null } as never })).toEqual({ end_battery_pct: null, walk_m: null });
+    expect(measured({} as never)).toEqual({ end_battery_pct: null, walk_m: null });
   });
 });

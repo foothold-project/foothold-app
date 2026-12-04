@@ -5522,6 +5522,9 @@ class RunChecks(Contract):
     중복 = 같은 시나리오 · 시뮬 여부가 같은 COMPLETED 실행이 이 실행 시작 전 dup_inspect_min 분 안에 끝났으면 그 끝 시각.
     물리 = 실행 시간 안 그 로봇의 ROBOT_FALL_OBSERVED 수 (+ ROBOT_FALLEN 실패). 미끄러짐 · 헛디딤은 재는 장치가 없다."""
     path_samples: int = Field(ge=0)
+    # 실제 보고서 (LIST 31): 걸은 거리 = 같은 지도 판 자취 점 사이 거리 합 (점 2 개 미만 null) · 끝 배터리 = 자취 마지막 soc (안 적힌 옛 실행 null)
+    walk_m: float | None = Field(ge=0)
+    end_battery_pct: float | None = Field(ge=0, le=100)
     peers_checked: int = Field(ge=0)
     overlap_m: float
     contact_m: float

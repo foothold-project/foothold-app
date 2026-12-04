@@ -92,6 +92,8 @@ export const takeOpen = () => { try { const v = sessionStorage.getItem(OPEN_KEY)
 const QUIET = new Set(['RUN_STARTED', 'RUN_COMPLETED', 'SCHEDULE_RUN_STARTED', 'SCHEDULE_RUN_DONE']);
 export const runEvents = (items: Ev[]) => items.filter((e) => !/^RUN_WAYPOINT_/.test(e.code) && !QUIET.has(e.code)).sort((a, b) => a.at.localeCompare(b.at));
 
+/** 실제 보고서 끝 배터리 · 걸은 거리 = 서버 끝난 실행 점검(RunChecks · LIST 31). 옛 실행 · 진행 중은 null 그대로(짓지 않음) */
+export const measured = (r: Pick<RunHistory, 'checks'>) => ({ end_battery_pct: r.checks?.end_battery_pct ?? null, walk_m: r.checks?.walk_m ?? null });
 export type Compare = ReturnType<typeof useCompare>;
 /** 한 실행의 실제 보고서를 만들고 같은 날 예행 보고서에서 맞댈 출동을 찾는다. 끝난 실행이면 실제 보고서를 한 번 저장 */
 export function useCompare(id: string, robotId: string | null, cancel?: AbortSignal) {
@@ -114,7 +116,7 @@ export function useCompare(id: string, robotId: string | null, cancel?: AbortSig
   const v = useMemo(() => {
     if (!r || !items) return null;
     const list = stops(items), slot = slots?.find((s) => s.run_id === id) ?? null, robot = robotId ?? slot?.robot_id ?? null;
-    const real = actualReport(r, { id: `act-${id}`, slot_id: slot?.id ?? null, scenario_id: slot?.scenario_id ?? r.scenario_version_id ?? '', robot_id: robot ?? '', end_battery_pct: null, walk_m: null,
+    const real = actualReport(r, { id: `act-${id}`, slot_id: slot?.id ?? null, scenario_id: slot?.scenario_id ?? r.scenario_version_id ?? '', robot_id: robot ?? '', ...measured(r),
       stops: list.map((s) => ({ idx: s.idx, name: s.name || null, arrived: s.arrived ?? null, failed: !!s.results?.steps?.some((x) => x.status === 'FAILED') })), planned_end: slot?.end ?? null });
     const plan = reports ? planFor(reports, { slot_id: slot?.id ?? null, robot_id: robot, start: r.started_at, scenario_id: slot?.scenario_id ?? null }) : null;
     const fails = Object.fromEntries(list.filter((s) => s.results?.steps?.some((x) => x.status === 'FAILED')).map((s) => [s.idx, result(s.results)]));

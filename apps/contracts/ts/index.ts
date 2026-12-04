@@ -4696,6 +4696,8 @@ export interface RunBatterySample {
 
 export interface RunChecks {
   path_samples: number;
+  walk_m: number | null;
+  end_battery_pct: number | null;
   peers_checked: number;
   overlap_m: number;
   contact_m: number;

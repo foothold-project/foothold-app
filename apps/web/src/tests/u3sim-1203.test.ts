@@ -62,7 +62,7 @@ describe('예행 로봇은 목록에서 떼어 시뮬 보기만 씀', () => {
 });
 
 describe('모의 실행 점검 글 · 할 일 안 한 지점 (팀장 12/03 18:28 반려)', () => {
-  const base = { path_samples: 13, peers_checked: 0, overlap_m: 0.85, contact_m: 0.5, closest_m: null, closest_robot: null, closest_at: null,
+  const base = { path_samples: 13, walk_m: null, end_battery_pct: null, peers_checked: 0, overlap_m: 0.85, contact_m: 0.5, closest_m: null, closest_robot: null, closest_at: null,
     overlaps: 0, contacts: 0, wall_hits: 0, dup_inspect_min: 240, dup_last_ended_at: null, falls: 0 };
   it('끝난 실행 값으로 시안 글 · 값 없음 글 없음', () => {
     expect(checkText('겹침', base)).toEqual({ text: '같은 시간 다른 실행 0 건 · 겹침 없음' });
