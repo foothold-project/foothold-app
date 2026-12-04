@@ -333,9 +333,10 @@ def install(app, DB, Identity, factory, settings, fail, lock_organization, event
                     fail(409, 'MAPPING_SESSION_MISMATCH', '지도 만들기 작업을 확인해 주세요.')
                 if not builtin(row):
                     fail(409, 'SLAM_POST_PIPELINE_ONLY', 'Point-LIO 로 만든 지도만 후처리합니다.')
-                saved = ((row.progress or {}).get('times') or {}).get('save_requested_at')
-                if row.status not in UPLOADABLE or not saved:
-                    fail(409, 'MAPPING_STATE_CONFLICT', '지도 저장을 먼저 요청해 주세요.')
+                # 저장 없이 스스로 멈춘 스캔 (관측 끊김 · 실패) 의 원본도 GLIM 후처리를 받는다 (팀장 12/04 17:54).
+                # 취소한 세션만 거절한다. 게시는 publish_job 의 관문 (취소 · 담당자 · 새 판) 을 그대로 지난다.
+                if row.status == 'CANCELLED':
+                    fail(409, 'MAPPING_STATE_CONFLICT', '취소한 지도 작업은 후처리하지 않습니다.')
                 return row
         return await app.state.realtime.read(check)
 
