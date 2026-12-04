@@ -266,6 +266,7 @@ class RawRecorder:
             # Comma separated, at most 4; an empty value records LiDAR/IMU/odom only.
             extra = self.env.get('FH_MAPPING_RAW_EXTRA_TOPICS', CAMERA_TOPICS)
             topics += tuple(t.strip() for t in extra.split(',') if t.strip())[:4]
+            hesai_topic = None
             if any(not re.fullmatch(r'/[A-Za-z0-9_/]{1,199}', topic) for topic in topics):
                 self.publish(job, 'SKIPPED', 'invalid_topics')
                 return
@@ -282,6 +283,12 @@ class RawRecorder:
                 self.publish(job, 'SKIPPED', 'session_path_exists', path=folder)
                 return
             path = folder / 'raw'
+            # EDU HESAI XT16 (팀장 12/04 20:14): 원본 UDP 패킷을 같은 폴더 hesai.pcap 에, 떠 있는 구동기 토픽이면 bag 에도.
+            # HESAI 가 없으면 (Go2 X) 파일도 토픽도 더하지 않는다.
+            from foothold_agent.go2_direct import hesai
+            hesai_topic = hesai.capture_into(folder)
+            if hesai_topic and re.fullmatch(r'/[A-Za-z0-9_/]{1,199}', hesai_topic) and hesai_topic not in topics:
+                topics += (hesai_topic,)
             if not self.wanted(job) or not self.allowed():
                 status, cause = 'STOPPED', 'observation_unavailable'
                 return
@@ -330,6 +337,8 @@ class RawRecorder:
             if path is None:
                 self.publish(job, status, cause)
         finally:
+            from foothold_agent.go2_direct import hesai
+            hesai.stop_capture()  # HESAI 없으면 아무것도 안 함
             if process is not None:
                 if process.poll() is None:
                     self.publish(job, 'STOPPING', cause, size, path.parent)

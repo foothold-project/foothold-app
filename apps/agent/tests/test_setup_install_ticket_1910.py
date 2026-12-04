@@ -157,18 +157,25 @@ def test_ticket_written_while_waiting_for_qr_is_claimed(tmp_path, monkeypatch):
     assert not (path.parent / 'enroll-ticket').exists()
 
 
-def test_ticket_beats_saved_registration(tmp_path):
-    """현민 실기 19:35: private/ 에 예전 등록이 있어도 표가 있으면 표로 새로 등록한다."""
-    from foothold_agent.setup import __main__ as setup
+def saved_old(path):
     from foothold_agent.setup.storage import save
     from test_setup_pairing import credentials
+    old = credentials('wss://app.example.invalid/api/v1/agent/ws').__class__(
+        '00000000-0000-4000-8000-0000000000aa', SERIAL, 'old-token-' + 'x' * 33,
+        'wss://app.example.invalid/api/v1/agent/ws')
+    save(old, path)
+    return old
+
+
+def test_reinstall_keeps_saved_registration_and_deletes_ticket(tmp_path):
+    """팀장 · 현민 12/04 20:10: 이미 등록된 기체에 「설치 명령 복사」 로 다시 깔아도 저장된 등록으로 먼저 붙는다
+    (표로 새로 등록하면 MAC 대체 serial 로 새 로봇이 하나 더 생김). 표는 읽고 지운다."""
+    from foothold_agent.setup import __main__ as setup
     subscriptions, reads = camera(lambda n: None)
 
     async def scenario():
         path = tmp_path / 'private' / 'agent.json'
-        save(credentials('wss://app.example.invalid/api/v1/agent/ws').__class__(
-            '00000000-0000-4000-8000-0000000000aa', SERIAL, 'old-token-' + 'x' * 33,
-            'wss://app.example.invalid/api/v1/agent/ws'), path)
+        old = saved_old(path)
         (path.parent / 'enroll-ticket').write_text(TICKET)
         calls, used = [], []
 
@@ -178,34 +185,59 @@ def test_ticket_beats_saved_registration(tmp_path):
                             **{**setup_dependencies(), 'subscriptions_factory': subscriptions},
                             pairing_factory=lambda server: Pairing(server, post=ticket_post(calls)),
                             runtime=runtime, announce_setup=Voice())
-        assert calls[0][0] == '/api/v1/pairing/install/claim'
-        assert used == [TOKEN] and load(path).agent_token == TOKEN
+        assert calls == [] and used == [old.agent_token] and load(path) == old
+        assert not (path.parent / 'enroll-ticket').exists()
     asyncio.run(scenario())
     assert reads == []
 
 
-def test_refused_ticket_keeps_saved_registration(tmp_path):
+def test_ticket_used_only_when_server_rejects_saved_registration(tmp_path):
+    from foothold_agent.link.client import ReconnectForbidden
     from foothold_agent.setup import __main__ as setup
-    from foothold_agent.setup.storage import save
-    from test_setup_pairing import credentials
     subscriptions, reads = camera(lambda n: None)
 
     async def scenario():
         path = tmp_path / 'private' / 'agent.json'
-        old = credentials('wss://app.example.invalid/api/v1/agent/ws')
-        save(old, path)
+        old = saved_old(path)
         (path.parent / 'enroll-ticket').write_text(TICKET)
         calls, used = [], []
 
         async def runtime(value, *args, **kwargs):
             used.append(value.agent_token)
+            if value.agent_token == old.agent_token:
+                raise ReconnectForbidden(4401)   # 서버에서 지워진 등록
         await setup.connect(ticket_args(path), Status(), asyncio.Event(),
                             **{**setup_dependencies(), 'subscriptions_factory': subscriptions},
-                            pairing_factory=lambda server: Pairing(server, post=ticket_post(calls, refuse=True)),
+                            pairing_factory=lambda server: Pairing(server, post=ticket_post(calls)),
                             runtime=runtime, announce_setup=Voice())
-        assert [c[0] for c in calls] == ['/api/v1/pairing/install/claim'] and used == [TOKEN] and load(path) == old
+        assert used == [old.agent_token, TOKEN] and load(path).agent_token == TOKEN
+        assert [c[0] for c in calls] == ['/api/v1/pairing/install/claim', f'/api/v1/pairing/{PID}/poll']
+        assert calls[0][1] == {'ticket': TICKET, 'robot_serial': SERIAL}
+        assert not (path.parent / 'enroll-ticket').exists()
     asyncio.run(scenario())
     assert reads == []
+
+
+def test_rejected_saved_registration_without_ticket_stays_rejected(tmp_path):
+    import pytest
+    from foothold_agent.link.client import ReconnectForbidden
+    from foothold_agent.setup import __main__ as setup
+    subscriptions, _ = camera(lambda n: None)
+
+    async def scenario():
+        path = tmp_path / 'private' / 'agent.json'
+        saved_old(path)
+        calls = []
+
+        async def runtime(value, *args, **kwargs):
+            raise ReconnectForbidden(4403)
+        with pytest.raises(ReconnectForbidden):
+            await setup.connect(ticket_args(path), Status(), asyncio.Event(),
+                                **{**setup_dependencies(), 'subscriptions_factory': subscriptions},
+                                pairing_factory=lambda server: Pairing(server, post=ticket_post(calls)),
+                                runtime=runtime, announce_setup=Voice())
+        assert calls == []
+    asyncio.run(scenario())
 
 
 def test_pairing_http_sends_foothold_user_agent():

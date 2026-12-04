@@ -23,7 +23,7 @@ from urllib.request import Request, build_opener, ProxyHandler
 from urllib.error import HTTPError, URLError
 from concurrent.futures import ThreadPoolExecutor
 
-from . import sdk, uslam
+from . import hesai, sdk, uslam
 from .identity import expected_serial
 from .record import Recorder
 from foothold_agent.link.metrics import RATES
@@ -288,9 +288,12 @@ class Source:
                                         recording_allowed=enabled) if include_depth else None
         if self.depth_source is not None:
             self.depth_source.epoch = self.epoch
+        self.hesai = hesai.Hesai(env, now=self.now)  # HESAI 360 이 보이면 화면 라이다는 그것, 아니면 L1
+        self.lidar_source = None          # 지금 화면에 보내는 라이다 ('hesai' · 'l1'), 바뀔 때 상태 줄 한 번
 
     def start(self):
         self.recorder.start()
+        self.hesai.start()
         if self.depth_source is not None:
             self.depth_source.start()
         self.threads = [threading.Thread(target=self.observe, args=('rgb', self.camera, self.camera_current(0)),
@@ -604,6 +607,11 @@ class Source:
                 self.recorder.lidar(raw[1])  # recorder retains original sensor coordinates
             except Exception:
                 pass
+        if self.hesai.active():
+            self.use_lidar('hesai')
+            self.publish_hesai(started)
+            return
+        self.use_lidar('l1')
         try:
             if deskew is not None:
                 received, data, stamp = deskew
@@ -642,6 +650,43 @@ class Source:
                 self.publish('lidar', raw[0], points(raw[1], max_points=self.max_points, edge_enabled=edges_enabled(self.env)))
                 self.counts['sent_lidar_link'] += 1
                 self.next_lidar_publish = self.next_lidar_deadline(started)
+        except (ValueError, TypeError, OverflowError):
+            pass
+
+    def use_lidar(self, name):
+        if name != self.lidar_source:
+            self.lidar_source = name
+            logging.getLogger(__name__).warning('GO2_MEDIA lidar_source=%s %s', name,
+                                                self.hesai.describe() if name == 'hesai' else 'via=rt/utlidar')
+
+    def publish_hesai(self, started):
+        """HESAI 한 바퀴 (몸 틀) 를 L1 과 같은 drive-media lidar 로. 몸 자세 (순정 odom · sport, 없으면 Point-LIO) 가 있으면
+        odom 틀, 없으면 L1 센서 틀로 되돌려 lidar_link (웹 lidarmount 가 같은 장착으로 몸 틀에 놓는다)."""
+        item = self.hesai.take()
+        if item is None:
+            return
+        received, base = item
+        import numpy as np
+        try:
+            pose = self.poses.latest()
+            if pose is not None and abs(pose[0]-received) <= .25:
+                position, quaternion = pose[2], pose[3]
+            else:
+                position, quaternion = self.lio_pose(received) or (None, None)
+            stride = max(1, math.ceil(len(base)/self.max_points))
+            edge = edges_enabled(self.env)
+            if position is not None:
+                xyz = (base[::stride].astype('<f8') @ np.array(rotation(quaternion)).T + np.array(position)).astype('<f4')
+                self.enter('hesai')  # L1 판과 섞지 않게 바꿀 때 웹 누적을 새로
+                frame = packed(xyz, truncated=stride > 1, edge_enabled=edge, frame='odom',
+                               pose=media_pose((None, None, position, quaternion)))
+                self.last_odom_points = self.now()
+            else:
+                xyz = ((base[::stride].astype('<f8') - np.array(T_BASE_LIDAR)) @ np.array(R_BASE_LIDAR)).astype('<f4')
+                frame = packed(xyz, truncated=stride > 1, edge_enabled=edge)
+            self.publish('lidar', received, frame)
+            self.counts['sent_hesai'] += 1
+            self.next_lidar_publish = self.next_lidar_deadline(started)
         except (ValueError, TypeError, OverflowError):
             pass
 
@@ -784,6 +829,11 @@ class Source:
                     subscribers.append(self.channel.cloud(DEFAULT_TOPIC, self.deskewed))
                 except Exception:
                     pass  # raw fallback remains available without deskewed DDS
+                if self.hesai.enabled:
+                    try:
+                        subscribers.append(self.channel.cloud(self.hesai.topic, self.hesai.dds))
+                    except Exception:
+                        pass  # HESAI 구동기 토픽이 없으면 UDP 만 본다
             else:
                 self.last_odom_points = float('-inf')  # raw-only observation adapters
             if hasattr(self.channel, 'odometry'):
@@ -853,7 +903,10 @@ class Source:
         counts, self.counts = self.counts, Counter()  # 바꾸는 사이 다른 실에서 더한 한두 개는 잃어도 된다 (보기 전용)
         received, self.poses.received = self.poses.received, Counter()
         counts.update({'rx_' + k: v for k, v in received.items()})
-        return {k: v for k, v in counts.items() if v}
+        counts = {k: v for k, v in counts.items() if v}
+        if counts and self.lidar_source is not None:
+            counts['source_' + self.lidar_source] = 1  # 어느 라이다로 보내는지 (HESAI · L1) 30 초 상태 줄에
+        return counts
 
     def sample(self, channel):
         if self.closing.is_set() or not self.enabled():
@@ -866,6 +919,7 @@ class Source:
 
     def close(self):
         self.closing.set()  # never await a stalled SDK/video worker on safety's loop
+        self.hesai.close()
         self.camera_ready.set()
         if self.depth_source is not None:
             self.depth_source.close()

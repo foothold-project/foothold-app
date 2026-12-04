@@ -245,7 +245,30 @@ class SetupVoice:
             self.last = None
 
 
-async def connect(args, status, stop, *, discover=candidates, subscriptions_factory=Subscriptions,
+async def connect(args, status, stop, **kwargs):
+    """재설치 (팀장 · 현민 12/04 20:10): 「설치 명령 복사」 로 다시 깔면 등록 표가 또 생긴다. 저장된 등록 (private/agent.json) 이
+    있으면 먼저 그것으로 붙고, 서버가 그 등록을 거절할 때 (4401 · 4403) 만 표로 새로 등록한다. 그렇지 않으면 MAC 대체
+    serial 때문에 같은 기체가 새 로봇 (Go2-8585-xxxx) 으로 하나 더 생긴다. 표 파일은 어느 쪽이든 여기서 읽고 지운다.
+    저장된 등록이 다른 서버 것이면 쓸 수 없으니 표로 바로 등록한다 (전과 같음)."""
+    saved = load(args.config)
+    spare = None
+    if saved is not None and args.server and any(p.exists() for p in ticket_places(args.config)):
+        spare = take_ticket(args.config)
+        if spare is not None and origin(args.server) != ws_origin(saved.agent_ws_url):
+            logging.getLogger(__name__).warning('저장된 등록이 다른 서버 것이라 설치 등록 표로 등록합니다')
+            return await connect_once(args, status, stop, ticket=spare, saved_rejected=True, **kwargs)
+        if spare is not None:
+            logging.getLogger(__name__).warning('저장된 등록으로 먼저 붙습니다 (설치 등록 표는 서버가 거절할 때만 씁니다)')
+    try:
+        return await connect_once(args, status, stop, **kwargs)
+    except ReconnectForbidden:
+        if spare is None:
+            raise
+        logging.getLogger(__name__).warning('서버가 저장된 등록을 거절해 설치 등록 표로 새로 등록합니다')
+        return await connect_once(args, status, stop, ticket=spare, saved_rejected=True, **kwargs)
+
+
+async def connect_once(args, status, stop, *, ticket=None, saved_rejected=False, discover=candidates, subscriptions_factory=Subscriptions,
                   preflight=inspect, pairing_factory=Pairing, runtime=run, depth_factory=DepthSource,
                   announce_code=None, announce_failed=None, announce_setup=None,
                   setup_qr_reader=None, wifi_runner=nmcli_runner, online_for=server_online):
@@ -256,10 +279,8 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
     report = await asyncio.to_thread(preflight, args.wheel_dir)
     status.update(preflight={'installation_ready': report['installation_ready'], 'issues': report['issues']})
     saved_credentials = credentials = load(args.config)
-    if credentials is not None and args.server and any(p.exists() for p in ticket_places(args.config)):
-        # 현민 실기 19:35: 등록 표가 있으면 예전 등록 정보 (private/) 보다 표가 먼저. 표가 실패하면 예전 것으로 돌아간다.
-        logging.getLogger(__name__).warning('설치 등록 표가 있어 예전 등록 정보 대신 표로 등록합니다')
-        credentials = None
+    if saved_rejected:
+        credentials = None  # 서버가 거절한 (또는 다른 서버의) 저장 등록: connect 가 넘긴 표로 새로 등록한다
     server = origin(args.server) if args.server else ws_origin(credentials.agent_ws_url) if credentials else None
     # --wait-qr 는 저장된 연결 (private/agent.json) 이 없을 때만 설치 QR 기다림이 된다. 등록된 기체는 그대로 (Go2 X).
     wait_qr = getattr(args, 'wait_qr', False) and credentials is None
@@ -314,7 +335,7 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
             # 표가 없거나 거절 · 실패면 지금처럼 QR 을 기다린다 (뒤로 물림).
             # 설치 스크립트 (서버 8d2f3970a) 는 ~/.config/foothold/ 에 둔다. 묶음 launch.py 의 --config 는
             # ~/foothold-robot/private/ 라 둘 다 본다 (먼저 찾은 것을 쓰고, 읽은 표는 모두 지운다).
-            ticket = take_ticket(args.config)
+            ticket = take_ticket(args.config) or ticket
             if ticket is not None:
                 attempt = pairing_factory(server)
                 try:
@@ -325,10 +346,6 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
                 except (OSError, ValueError, KeyError) as error:
                     logging.getLogger(__name__).warning('설치 등록 표를 쓰지 못함 (%s): QR 등록을 기다립니다',
                                                         getattr(error, 'code', None) or type(error).__name__)
-                    if saved_credentials is not None and saved_credentials.robot_serial == serial:
-                        # 표가 우선이었지만 실패: 예전 등록 정보로 그대로 붙는다 (QR 기다림 아님).
-                        credentials, wait_qr = saved_credentials, False
-                        setup_qr = getattr(args, 'setup_qr', False)
         if setup_qr:
             # wifiqr-1202 N3: one QR moves the robot to the field Wi-Fi, then claims (or, already paired, only moves).
             status.update(mode='폰 앱의 설치 QR 을 로봇 앞 카메라에 보여 주세요')
