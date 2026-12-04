@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { simBoxes } from '../clay3d';
 import { Shapes, boxCorners } from '../screens/mapbase';
+import { withObjects } from '../screens/zoneroute';
 
 const O = { id: 'o1', name: '새 펌프', x: 10, y: 4, yaw: Math.PI / 6, sx: 14, sy: 9, h: 1.6 };
 const near = (a: THREE.Vector3, b: [number, number, number]) => expect(a.toArray().map((x) => +x.toFixed(4))).toEqual(b.map((x) => +x.toFixed(4)));
@@ -47,5 +48,15 @@ describe('시뮬 물체 3D · 2D', () => {
     pts.forEach((p, i) => { expect(p[0]).toBeCloseTo(want[i][0], 3); expect(p[1]).toBeCloseTo(want[i][1], 3); });
     // 물체 없는 판은 그대로(승인 화면 기준선)
     expect(renderToStaticMarkup(<svg><Shapes v={v as never} f={{ zones: [], waypoints: [], connectors: [], edits: [] }} /></svg>)).not.toContain('data-object');
+  });
+
+  it('우클릭 막힌 칸: 물체 상자 안 칸 = 1 · 밖은 그림 그대로 · 그림 못 읽으면 물체 칸만', () => {
+    const wall = new Uint8Array(10 * 10); wall[0] = 1;
+    const box: [number, number][] = [[2, 2], [5, 2], [5, 4], [2, 4]];
+    const out = withObjects(wall, 10, 10, [box])!;
+    expect(out[3 * 10 + 3]).toBe(1); expect(out[2 * 10 + 2]).toBe(1); expect(out[5 * 10 + 5]).toBe(0); expect(out[0]).toBe(1);
+    expect(wall[3 * 10 + 3]).toBe(0);   // 받은 그림은 고치지 않음
+    expect(withObjects(null, 10, 10, [box])![3 * 10 + 4]).toBe(1);
+    expect(withObjects(wall, 10, 10, [])).toBe(wall);
   });
 });
