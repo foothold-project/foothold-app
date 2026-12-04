@@ -2,7 +2,7 @@
   "$defs": {
     "SimMapBinding": {
       "additionalProperties": false,
-      "description": "Server-verified canonical GT registration; PNG and PGM hashes are distinct.",
+      "description": "Server-verified canonical GT registration; PNG and PGM hashes are distinct.\ncustom/<terrain id>: the one-floor map of a saved terrain (terrains.publish_terrain_map, same frame as its MuJoCo world).",
       "properties": {
         "building_id": {
           "format": "uuid",
@@ -91,24 +91,32 @@
           "type": "integer"
         },
         "world_id": {
-          "enum": [
-            "v5_building",
-            "plant_a",
-            "warehouse",
-            "factory_site",
-            "sim_empty",
-            "sim_obstacles",
-            "terrain_course",
-            "obstacle_arena",
-            "site_factory_f2",
-            "site_factory_roof",
-            "site_tunnel_a",
-            "site_tunnel_b",
-            "site_overseas_ground",
-            "site_overseas_pipes"
+          "anyOf": [
+            {
+              "enum": [
+                "v5_building",
+                "plant_a",
+                "warehouse",
+                "factory_site",
+                "sim_empty",
+                "sim_obstacles",
+                "terrain_course",
+                "obstacle_arena",
+                "site_factory_f2",
+                "site_factory_roof",
+                "site_tunnel_a",
+                "site_tunnel_b",
+                "site_overseas_ground",
+                "site_overseas_pipes"
+              ],
+              "type": "string"
+            },
+            {
+              "pattern": "^custom/[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
           ],
-          "title": "World Id",
-          "type": "string"
+          "title": "World Id"
         }
       },
       "required": [

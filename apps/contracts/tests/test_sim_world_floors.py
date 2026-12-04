@@ -73,3 +73,11 @@ def test_map_binding_and_robot_accept_plant_a_l3_only():
         world_id='plant_a', simulation=True, state='RUNNING', agent_address='ws://x', namespace='n',
         tf_prefix='t', command_topic='c', launcher='fake')
     assert C.SimRobot.model_validate(robot).spawn_floor_id == 'l3'
+
+
+def test_saved_terrain_binding_is_one_floor_custom_world():
+    """납품 21: a saved terrain's map binds as custom/<terrain id> f1; other names and floors are refused."""
+    assert C.SimMapBinding.model_validate(binding('custom/my-course', 'f1')).world_id == 'custom/my-course'
+    for world, floor in (('custom/../x', 'f1'), ('terrain-' + 'a' * 32, 'f1'), ('custom/a', 'l2')):
+        with pytest.raises(ValidationError):
+            C.SimMapBinding.model_validate(binding(world, floor))

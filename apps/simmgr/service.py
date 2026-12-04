@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 import logging
 import math
 import os
+import re
 import socket
 from uuid import UUID
 
@@ -202,7 +203,8 @@ class Manager:
             world = replace(world, map_bindings=tuple(map_bindings))
         if world_id == 'warehouse/f1' or (not self.launcher.real and (world_id in ('plant_a', 'factory_site/f1')
                                                        or world_id.partition('/')[0] in SIM_WORLD_ENVS
-                                                       or world_id.partition('/')[0] in SIM_SITE_WORLDS)):
+                                                       or world_id.partition('/')[0] in SIM_SITE_WORLDS
+                                                       or re.fullmatch(r'terrain-[0-9a-f]{32}', world_id))):
             # plant_a · factory_site/f1 on the local MuJoCo backend: the agent's pose and server run.start need
             # these bindings (factory_site 11/28 15:35: without them every robot's location was null).
             world = replace(world, map_bindings=tuple(map_bindings))

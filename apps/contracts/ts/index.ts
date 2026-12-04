@@ -5394,7 +5394,7 @@ export interface SimFailureDetail {
 }
 
 export interface SimMapBinding {
-  world_id: "v5_building" | "plant_a" | "warehouse" | "factory_site" | "sim_empty" | "sim_obstacles" | "terrain_course" | "obstacle_arena" | "site_factory_f2" | "site_factory_roof" | "site_tunnel_a" | "site_tunnel_b" | "site_overseas_ground" | "site_overseas_pipes";
+  world_id: "v5_building" | "plant_a" | "warehouse" | "factory_site" | "sim_empty" | "sim_obstacles" | "terrain_course" | "obstacle_arena" | "site_factory_f2" | "site_factory_roof" | "site_tunnel_a" | "site_tunnel_b" | "site_overseas_ground" | "site_overseas_pipes" | string;
   building_id: string;
   ros_building_id: string;
   ros_floor_id: "l1" | "l2" | "l3" | "f1";

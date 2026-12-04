@@ -5303,9 +5303,11 @@ class SimRemove(Contract):
 
 
 class SimMapBinding(Contract):
-    """Server-verified canonical GT registration; PNG and PGM hashes are distinct."""
+    """Server-verified canonical GT registration; PNG and PGM hashes are distinct.
+    custom/<terrain id>: the one-floor map of a saved terrain (terrains.publish_terrain_map, same frame as its MuJoCo world)."""
     world_id: Literal['v5_building', 'plant_a', 'warehouse', 'factory_site', 'sim_empty', 'sim_obstacles', 'terrain_course', 'obstacle_arena',
-                      'site_factory_f2', 'site_factory_roof', 'site_tunnel_a', 'site_tunnel_b', 'site_overseas_ground', 'site_overseas_pipes']
+                      'site_factory_f2', 'site_factory_roof', 'site_tunnel_a', 'site_tunnel_b', 'site_overseas_ground', 'site_overseas_pipes'] | Annotated[
+                          str, Field(pattern=r'^custom/[a-z0-9-]{1,32}$')]
     building_id: UUID
     ros_building_id: str = Field(min_length=1, max_length=64)
     ros_floor_id: Literal['l1', 'l2', 'l3', 'f1']
@@ -5322,7 +5324,7 @@ class SimMapBinding(Contract):
 
     @model_validator(mode='after')
     def world_floor(self):
-        if self.ros_floor_id not in SIM_WORLD_FLOORS[self.world_id]:
+        if self.ros_floor_id not in SIM_WORLD_FLOORS.get(self.world_id, ('f1',)):
             raise ValueError('floor does not belong to world')
         return self
 
