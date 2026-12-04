@@ -151,7 +151,6 @@ def test_why_remote_once_per_grab_shared_by_cue_refusal_and_voice_reply(tmp_path
     # 놓고 REMOTE_REARM_S 쉰 뒤 다시 잡으면 한 번 더 (그 뒤 거절 까닭은 다시 빠짐)
     assert step(remote=False) == []
     r.remote_on_at -= REMOTE_REARM_S
-    r.remote_said_at -= REMOTE_REARM_S
     r.cue_at.clear()
     assert step(remote=True) == ['why-remote']
     assert step(action_result=('req-2', 'Sit', 'REJECTED', 'REMOTE_ACTIVE')) == ['act-no']
@@ -171,4 +170,98 @@ def test_voice_reply_says_remote_when_not_yet_said_this_grab(tmp_path):
     r.handle(b'\1\0' * 1600)
     wait_for(lambda: not r._busy() and not r._speaking())
     assert io.played == ['refused']                      # 곧 다시: 되풀이하지 않음
+    r.close()
+
+
+def test_voice_refusal_first_then_samples_same_grab_says_once(tmp_path):
+    # Codex 12/04 12:24 반려 1: 음성 거절 (remote_active) 이 첫 리모컨 표본보다 먼저 오면 그 뒤 표본이 새 잡음으로 보고
+    # why-remote 를 또 냈다 (remote_active → why-remote → act-no). 같은 잡음에서는 처음 한 번뿐
+    relay = lambda wav: {'command': 'forward', 'outcome': 'remote_active'}
+    r, io, actor = voice_rig(tmp_path, ['why-remote', 'act-no', 'remote_active', 'refused'], relay=relay)
+    io.gate.set()
+    r.ready_said, r.periodic_at = True, r.now()
+    actor.state.update(remote=False, action_result=None)
+    r.feed(sound.CUE_TICK)
+    r.handle(b'\1\0' * 1600)
+    wait_for(lambda: not r._busy() and not r._speaking())
+    assert io.played == ['remote_active']
+    io.played[:] = []
+    r.busy_until = 0
+    for _ in range(5):
+        actor.state.update(remote=True)
+        r.feed(sound.CUE_TICK)
+        wait_for(lambda: not r._speaking())
+    actor.state.update(action_result=('req-1', 'Sit', 'REJECTED', 'REMOTE_ACTIVE'))
+    r.feed(sound.CUE_TICK)
+    wait_for(lambda: not r._speaking())
+    assert io.played == ['act-no']
+    r.close()
+
+
+def _linger_regrab(tmp_path, after_release):
+    """가짜 시계로 실제 표시 유예 (손을 뗀 뒤 REMOTE_SHOW_S 동안 remote True) 를 흉내: 잡고 10 s 조종 → 뗌 → after_release 뒤 다시 잡음."""
+    from foothold_agent.voice.runner import REMOTE_LINGER_S
+    clock = [1000.0]
+    r, io, actor = voice_rig(tmp_path, ['why-remote'], now=lambda: clock[0])
+    io.gate.set()
+    r.ready_said, r.periodic_at = True, r.now()
+
+    def at(t, remote):
+        clock[0] = t
+        actor.state.update(remote=remote)
+        r.feed(sound.CUE_TICK)
+        wait_for(lambda: not r._speaking())
+    at(999.8, False)
+    t = 1000.0
+    while t <= 1010.0 + REMOTE_LINGER_S - 0.2 + 1e-9:  # 1010 에 손을 뗌, 표시는 유예 끝까지 켜짐
+        at(t, True)
+        t = round(t + 0.2, 3)
+    while t < 1010.0 + after_release - 1e-9:
+        at(t, False)
+        t = round(t + 0.2, 3)
+    at(1010.0 + after_release, True)
+    played = list(io.played)
+    r.close()
+    return played
+
+
+def test_regrab_30_2_s_after_release_speaks_again(tmp_path):
+    # Codex 12/04 12:24 반려 2: 쉼을 마지막 표시 표본 (뗀 뒤 3 s) 부터 재서 30.2 s 뒤 다시 잡은 말이 빠졌다
+    assert _linger_regrab(tmp_path, 30.2) == ['why-remote', 'why-remote']
+
+
+def test_regrab_before_rearm_stays_quiet(tmp_path):
+    assert _linger_regrab(tmp_path, 29.6) == ['why-remote']
+
+
+def test_runner_linger_matches_remote_show():
+    from foothold_agent.go2_direct.remote import REMOTE_SHOW_S
+    from foothold_agent.voice.runner import REMOTE_LINGER_S
+    assert REMOTE_LINGER_S == REMOTE_SHOW_S
+
+
+def test_remote_notice_dropped_by_stop_is_said_later_in_same_grab(tmp_path):
+    # Codex 12/04 12:24 (STOP 겹침): 앞 소리 뒤에 줄 선 리모컨 말을 사람 STOP 이 지웠는데 낸 것으로 쳐서 그 잡음에 끝내 안 들렸다
+    clock = [1000.0]
+    r, io, actor = voice_rig(tmp_path, ['ready', 'why-remote', 'cue-stop'], now=lambda: clock[0])
+    r.ready_said, r.periodic_at = True, r.now()
+    actor.state['remote'] = False
+    r.feed(sound.CUE_TICK)
+    r.say('ready', chime=False)
+    assert io.started.wait(2)
+    actor.state['remote'] = True
+    r.feed(sound.CUE_TICK)                                   # 리모컨 말이 줄에 섬
+    actor.state.update(latch=True, cause='user_stop', operator_stop=True)
+    r.feed(sound.CUE_TICK)                                   # 사람 STOP: 줄을 비우고 정지 말
+    io.gate.set()
+    wait_for(lambda: not r._speaking())
+    assert io.played == ['ready', 'cue-stop']
+    clock[0] += 9
+    r.feed(sound.CUE_TICK)
+    wait_for(lambda: not r._speaking())
+    assert io.played == ['ready', 'cue-stop', 'why-remote']  # 같은 잡음에서 한 번은 들림
+    clock[0] += 9
+    r.feed(sound.CUE_TICK)
+    wait_for(lambda: not r._speaking())
+    assert io.played == ['ready', 'cue-stop', 'why-remote']  # 그 뒤로는 없음
     r.close()

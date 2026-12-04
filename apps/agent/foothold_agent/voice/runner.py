@@ -95,7 +95,9 @@ BATTERY_CHARGE_RISE = 2.0
 SCAN_CLASSIC_S = 8.0
 # 「리모컨을 사용하여 조종 중입니다」 말은 잡을 때 한 번: 막대를 이만큼 쉰 뒤 다시 잡아야 또 말한다 (팀장 12/04 01:22 ·
 # go2x-test-0110 REPORT 2 절 고칠 안 (가), 00:54 ~ 00:57 사이 7 번 되풀이). 화면 표시는 그대로 놓고 3 s 뒤 사라짐.
+# 쉼은 손을 뗀 때부터 잰다 (Codex 12/04 12:24 반려 2: 표시 유예 3 s 를 넣어 재서 30.2 s 뒤 다시 잡은 말이 빠짐).
 REMOTE_REARM_S = 30.0
+REMOTE_LINGER_S = 3.0  # 리모컨 표시 (cues 'remote') 가 손을 뗀 뒤 켜져 있는 시간 = go2_direct.remote.REMOTE_SHOW_S
 CUE_GAP_S = 10.0  # 같은 알림 말은 이만큼 안에 다시 내지 않는다 (정책 깜빡임)
 # 걸음 모드 말 묶기: 칩이 이만큼 그대로여야 말한다. 잇따라 바꾸면 마지막에 머문 모드 하나만, 실패 뒤 곧 성공하면 성공 말만.
 GAIT_SETTLE_S = 0.5  # 팀장 12/03 15:54: 1.5 → 0.5 초
@@ -500,8 +502,10 @@ class Runner:
         self.stand_down_at = None  # 지금 '아래' 가 시작된 때 (아니면 None)
         self.stand_cued_at = None  # 마지막 일어섬 말 때
         self.stand_up_seen = True  # 마지막 일어섬 말 뒤 '위' 를 봄 (말이 없었으면 True)
-        # 「리모컨을 사용하여 조종 중입니다」 한 잡음에 한 번 (_remote_due): 마지막 리모컨 표본 · 이번 잡음 시작 · 마지막으로 그 말을 낸 때
+        # 「리모컨을 사용하여 조종 중입니다」 한 잡음에 한 번 (_remote_seen · _remote_claim): 마지막 손 조작 · 이번 잡음 시작 · 마지막으로 그 말을 낸 때
+        # 마지막 손 조작 (추정) 은 표시 유예를 뺀 값. 세 길 (알림 실 · 명령 실) 이 함께 쓰므로 잠금 하나로 보고 · 차지한다
         self.remote_on_at = self.remote_grab_at = self.remote_said_at = float('-inf')
+        self.remote_lock = threading.Lock()
 
     def registered(self):
         """등록 (QR · 코드 페어링) 을 이 프로세스에서 막 마침: 로봇 상태가 신선해지면 한 번 알린다 (조용한 시간에도)."""
@@ -546,18 +550,25 @@ class Runner:
     def _cue(self, name, parts=None, text=None, done=None, urgent=False):
         """알림 말 하나. parts: 이어 붙일 소리 이름 차례 (있는 것만 잇는다, 하나도 없으면 말하지 않음).
         done(ok): 끝난 뒤 (스피커가 거절하면 False). 파일이 없으면 곧 done(True) (낸 것으로 친다)."""
+        claimed = None  # 이 말로 차지한 리모컨 한 번 (못 내고 버려지면 돌려놓음)
         if parts is None:
             text, files = CUES[name]
             pcm = self.replies.pcm(*files, chime=False)
+            if name == 'remote':
+                claimed = self.remote_said_at
         else:
-            if 'why-remote' in parts and not self._remote_due():  # 동작 거절 까닭: 이번 잡음에 이미 했으면 「못 함」 만
-                parts = tuple(p for p in parts if p != 'why-remote')
+            if 'why-remote' in parts:  # 동작 거절 (REMOTE_ACTIVE) = 리모컨을 쥠. 이번 잡음에 이미 했으면 「못 함」 만
+                self._remote_seen(self.now())
+                if self._remote_claim():
+                    claimed = self.remote_said_at
+                else:
+                    parts = tuple(p for p in parts if p != 'why-remote')
             files = parts
             pcm = b''.join(p for p in (self.replies.pcm(f, chime=False) for f in parts) if p is not None) or None
         self.cue_at[name] = self.now()
         self.cue_log.append(name)
-        if 'why-remote' in files:
-            self.remote_said_at = self.now()
+        if claimed is not None:
+            done = self._remote_done(claimed, done)
         log.warning('voice cue %s queued', name)  # 낸 말도 한 줄 (결과는 go2_dds 「voice play ok · failed · busy」 줄, 조정 12/03 18:28)
         if not self._play(pcm, done=done, urgent=urgent, keep=name == 'stop'):
             if name not in self.missing:  # 주기 알림이 같은 줄을 되풀이하지 않게 이름마다 한 번
@@ -574,10 +585,8 @@ class Runner:
             return
         prev, self.cue_prev = self.cue_prev, now
         remote_on = now.get('remote') is True
-        if remote_on:
-            if self.now() - self.remote_on_at >= REMOTE_REARM_S:
-                self.remote_grab_at = self.now()  # REMOTE_REARM_S 넘게 쉰 뒤 다시 잡음: 새 잡음 (말 한 번 다시 열림)
-            self.remote_on_at = self.now()
+        if remote_on:  # 켜지는 표본은 지금 잡은 것, 계속 켜진 표본은 손 조작이 늦어도 유예만큼 앞
+            self._remote_seen(self.now() if (prev or {}).get('remote') is not True else self.now() - REMOTE_LINGER_S)
         self._gait_track(now)
         self._act_track(now)
         self._stand_track(now)
@@ -633,8 +642,8 @@ class Runner:
                               # (「조종 시작」 → 「풀고 조종 시작」 팝업 전) 는 말하지 않는다
                               ('control-start', now.get('lease') is True and not now['latch']
                                and not (prev.get('lease') is True and not prev['latch'])),
-                              # 손 리모컨 조종 (팀장 12/03 18:19 · 12/04 12:05): 한 잡음에 처음 한 번 (_remote_due)
-                              ('remote', remote_on and self._remote_due()),
+                              # 손 리모컨 조종 (팀장 12/03 18:19 · 12/04 12:05): 한 잡음에 처음 한 번 (_remote_claim)
+                              ('remote', remote_on and self._remote_open()),
                               ('control-end', now.get('lease') is False and prev.get('lease') is True),
                               # 정책: 상태가 신선한 채로 꺼짐 → 켜짐만 (상태가 끊겼다 이어진 것은 켬이 아님)
                               # 순정 걸음 바뀜 (1002 → 2010 · 100) 도 policy_running (walkable) 을 켠다: 그때는 걸음 말 하나만.
@@ -643,6 +652,8 @@ class Runner:
                               *self._link_battery(now, prev)):
             # 같은 조각에 바뀐 것은 모두 차례대로 (다음 조각에서는 바뀜이 안 보여 놓친다)
             if changed and self.now() - self.cue_at.get(name, float('-inf')) >= CUE_GAP_S:
+                if name == 'remote' and not self._remote_claim():  # 명령 실이 그 사이 먼저 함
+                    continue
                 self._cue(name)
                 said = True
         if said:
@@ -660,12 +671,39 @@ class Runner:
         if self.ready_said:  # 주기는 켜짐 인사부터 센다
             self._periodic(now)
 
-    def _remote_due(self):
-        """「리모컨을 사용하여 조종 중입니다」 를 낼 차례: 이번 잡음 (REMOTE_REARM_S 넘게 쉰 뒤 잡은 때부터) 에 아직 안 했다.
-        알림 말 · 동작 거절 까닭 · 음성 거절 대답이 한 번을 나눠 쓴다 (팀장 12/04 12:05 「계속 반복」). 잡음 밖 (키만 · 막대 표본
-        없음) 의 거절은 마지막 그 말 · 리모컨 표본에서 REMOTE_REARM_S 가 지나야 다시."""
-        return (self.remote_said_at < self.remote_grab_at
-                or self.now() - max(self.remote_said_at, self.remote_on_at) >= REMOTE_REARM_S)
+    def _remote_seen(self, at):
+        """손 리모컨 조작을 at (추정 시각) 에 봄: 표시 표본 · 동작 거절 · 음성 거절 (REMOTE_ACTIVE) 어느 것이든.
+        앞 조작에서 REMOTE_REARM_S 넘게 쉬었으면 새 잡음 (Codex 12/04 12:24 반려 1: 음성 거절이 먼저 와도 같은 잡음)."""
+        with self.remote_lock:
+            if at - self.remote_on_at >= REMOTE_REARM_S:
+                self.remote_grab_at = self.now()
+            self.remote_on_at = max(self.remote_on_at, at)
+
+    def _remote_open(self):
+        with self.remote_lock:
+            return self.remote_said_at < self.remote_grab_at
+
+    def _remote_done(self, claimed, done):
+        """리모컨 말이 못 나가고 버려지면 (사람 STOP 이 줄을 비움 · 스피커 거절) 이번 잡음의 한 번을 돌려놓는다:
+        듣지 못한 말은 낸 것이 아니다 (Codex 12/04 12:24 · STOP 겹침). 다시 내는 것은 READY_RETRY_S 뒤."""
+        def wrapped(ok):
+            if not ok:
+                with self.remote_lock:
+                    if self.remote_said_at == claimed:
+                        self.remote_said_at = float('-inf')
+                self.cue_at['remote'] = self.now() - CUE_GAP_S + READY_RETRY_S
+            if done is not None:
+                done(ok)
+        return wrapped
+
+    def _remote_claim(self):
+        """「리모컨을 사용하여 조종 중입니다」 를 이번 잡음에서 처음 낼 차례면 True 를 주고 낸 것으로 적는다 (팀장 12/04 12:05
+        「처음에 한 번만」). 알림 말 · 동작 거절 까닭 · 음성 거절 대답이 한 번을 나눠 쓴다."""
+        with self.remote_lock:
+            if self.remote_said_at >= self.remote_grab_at:
+                return False
+            self.remote_said_at = self.now()
+            return True
 
     @staticmethod
     def _mission_edges(now, prev, real):
@@ -965,10 +1003,10 @@ class Runner:
             return outcome  # 화면으로 보냄: 알아들음 말로 (동작 말은 그 동작이 시작될 때 따로)
         # 대답 소리: <한 일>-<명령>.wav → <한 일>.wav → 묶음 소리 (sound.Replies)
         if outcome == 'remote_active':
-            if not self._remote_due():  # 이번 잡음에 리모컨 말을 이미 함: 「지금은 명령을 수행할 수 없습니다」 만
+            self._remote_seen(self.now())
+            if not self._remote_claim():  # 이번 잡음에 리모컨 말을 이미 함: 「지금은 명령을 수행할 수 없습니다」 만
                 self.say('refused', worker=True)
                 return outcome
-            self.remote_said_at = self.now()
         self.say(f'{outcome}-{command}', outcome, REPLY.get(outcome, 'error'), worker=True)
         return outcome
 
