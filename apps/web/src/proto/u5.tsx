@@ -335,6 +335,20 @@ export function wallBlocks(wall: readonly TileFacts[], size = WALL_MAX, seats?: 
   for (const k of ['duty', 'rest'] as const) for (let i = 0; i < sh[k].length; i += size) out.push({ shift: k, robots: sh[k].slice(i, i + size) });
   return out;
 }
+/** 대신 맡은 대기조 자리(mai 12/04 10:12 · task_4b380fc57dc5 [3]): 서버는 대신 맡기(충전 교대 · 과열 · 넘어짐) 때 shift_group 을 바꾸지 않는다(계약 「예비 인계 때 저절로 바뀌지 않는다」).
+ *  그래서 대기조 로봇이 근무조 순찰을 이어 도는 동안 관제 1 쪽 근무조 줄에는 임무 없는 근무조 로봇이 서 있고 순찰하는 로봇은 2 쪽에 있었다.
+ *  타일 벽에서만: 임무 중인 대기조 시뮬 로봇(교대 조 DAY · NIGHT) 을 임무 없는 근무조 시뮬 로봇(교대 조 있음 · 쉬는 칸 → 충전 → 그 밖 차례) 과 짝지어 조를 맞바꿔 보인다.
+ *  짝마다 받은 로봇은 내준 로봇 자리로 들어간다(useSeats · planFlip 이 조가 바뀐 그림으로 보고 그대로 옮김). 임무가 끝나면 서버 조로 돌아간다. 실기 · 교대 조 없는 로봇(지형 코스 · 예비)은 건드리지 않는다 */
+export function coverSeats(wall: readonly TileFacts[]): TileFacts[] {
+  const crew = (f: TileFacts) => (f.sim || f.demo) && !!f.x.shiftCrew;   // 실기(sim · demo 둘 다 아님)는 빼기
+  // 복귀 중(current_run.returning · 인계 뒤 충전 자리로)은 순찰이 아님: 내준 근무조 로봇은 복귀하는 동안에도 자리를 내준다
+  const run = (f: TileFacts) => railGroup(tileBadge(f)) === 'run' && f.x.run?.returning !== true, rank = (f: TileFacts) => ({ maint: 0, charge: 1 } as Record<string, number>)[railGroup(tileBadge(f))] ?? 2;
+  const cover = wall.filter((f) => crew(f) && f.x.shiftGroup === 'STANDBY' && run(f));
+  const vacant = wall.filter((f) => crew(f) && f.x.shiftGroup === 'ON_DUTY' && !run(f)).map((f, i) => [rank(f), i, f] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, , f]) => f);
+  const swap = new Map<TileFacts, 'ON_DUTY' | 'STANDBY'>();
+  cover.slice(0, vacant.length).forEach((f, i) => { swap.set(f, 'ON_DUTY'); swap.set(vacant[i], 'STANDBY'); });
+  return swap.size ? wall.map((f) => (swap.has(f) ? { ...f, x: { ...f.x, shiftGroup: swap.get(f) } } : f)) : [...wall];
+}
 const wallBuckets = (wall: readonly TileFacts[]) => shiftBuckets(wall, () => 'idle', (f) => f.x.shiftGroup, (f) => !f.sim && !f.demo);
 /** 조마다 정렬 차례(로봇 id) = 자리 고정의 바탕 */
 export const wallLines = (wall: readonly TileFacts[]): Lines => { const sh = wallBuckets(wall); return { duty: sh.duty.map((f) => f.x.id), rest: sh.rest.map((f) => f.x.id) }; };
@@ -887,7 +901,7 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   // 지도 보기 동선(u5_3 재검): 보이는 로봇 가운데 지금 임무 중인 로봇의 배정 시나리오 경로 · 타일 보기 작은 지도도 같은 자료(팀장 11:32 · W52). 지도 보기 스위치 = 「동선 겹쳐 보기」
   const [lineOn, setLineOn] = useState(true), runRoutes = useRunRoutes(shown, c.cancel);   // 지도 보기 · 작은 지도 경로선(팀장 11:32) 같은 자료
   const lines = [...runRoutes].flatMap(([id, r]) => routeLines(id, r, boards));   // 지도 보기 현장 판 위 지점만(로봇 점 mapPose 와 같은 판 규칙)
-  const wall = wallOrder(shown), pageSize = small ? SMALL_WALL_MAX : WALL_MAX;
+  const wall = coverSeats(wallOrder(shown)), pageSize = small ? SMALL_WALL_MAX : WALL_MAX;
   // 장 = 조 묶음(wallBlocks). 크게 = 한 장에 한 묶음, 작게 = 한 장에 두 묶음
   // 교대 · 인수인계 때 받은 로봇은 내준 로봇 자리로, 나머지는 제자리(useSeats · mai 12/04 05:01)
   const shiftOf = new Map(wall.map((f) => [f.x.id, f.x.shiftGroup])), seats = useSeats(wallLines(wall), shiftOf);
@@ -901,7 +915,7 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   const direction = leaving !== null && leaving > page ? 'up' : 'down';
   // 필터 수 = 지금 쪽(조) 로봇(FIX-LIST 다듬기 3 · C53): 타일 보기는 지금 장의 타일 수와 합이 같게. 필터를 고른 동안은 지금 장의 조 전체(고르지 않은 칩도 수가 남게) · 지도 보기는 모두
   const onPage = blocks.slice(page * per, page * per + per).flatMap((b) => b.robots);
-  const whole = wallBlocks(wallOrder(all)), wholePages = Array.from({ length: Math.ceil(whole.length / per) }, (_, i) => whole.slice(i * per, i * per + per).flatMap((b) => b.robots));
+  const whole = wallBlocks(coverSeats(wallOrder(all))), wholePages = Array.from({ length: Math.ceil(whole.length / per) }, (_, i) => whole.slice(i * per, i * per + per).flatMap((b) => b.robots));
   const base = view !== 'tiles' || !wall.length ? all : !pick.length ? onPage
     : wholePages.filter((g) => g.some((f) => onPage.includes(f))).flat();   // 고른 동안: 지금 보이는 타일이 든 (거르기 전) 장의 로봇
   const n = (f: (x: TileFacts) => boolean) => base.filter(f).length;

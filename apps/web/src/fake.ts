@@ -19,6 +19,7 @@ export type Robot = { id: string; name: string; owner: string; ownerName?: strin
   /** 이름을 앱이 붙임(서버 기본 이름 「시뮬 <id 8>」 → simName) · 사람이 붙인 이름은 없음. 영어판에서 이 이름만 옮김(Codex 31e82e66 P3) */ autoName?: true;
   /** 서버 RobotSummary.default_gait(일정 · 임무에서 걷기 모드를 안 고르면 쓰는 값) · 옛 서버면 칸 없음 = undefined */ defaultGait?: GaitName | null;
   /** 서버 RobotSummary.shift_group(운용 조 · 12/02): ON_DUTY 근무조 · STANDBY 대기조 · 옛 서버면 칸 없음 = undefined(관제는 근무조로) */ shiftGroup?: 'ON_DUTY' | 'STANDBY';
+  /** 서버 RobotSummary.shift_crew(주간 · 야간 조 · 12/03): 교대에 드는 시뮬 로봇만 DAY · NIGHT · 지형 코스 전용 · 실기 = null · 옛 서버면 undefined */ shiftCrew?: 'DAY' | 'NIGHT' | null;
   /** 서버 RobotSummary.max_speed_mps(로봇별 속도 상한 m/s · S19) · null = 기본 · 옛 서버면 칸 없음 = undefined */ maxSpeed?: number | null;
   /** 서버 RobotSummary.charge_pose(충전 자리 · 복귀가 가는 곳) · null = 정하지 않음 · 옛 서버면 칸 없음 = undefined */ chargePose?: ChargePose | null;
   /** 서버 RobotSummary.disconnected_at(시뮬 · 데모 「연결 끊기」 뒤 · 서버 f3b7e8c4) · 끊지 않았으면 null · 옛 서버면 undefined */ disconnectedAt?: string | null;
@@ -135,6 +136,7 @@ export const toRobot = (r: RobotSummary, sims: string[] = []): Robot => ({
   defaultGait: (r as { default_gait?: GaitName | null }).default_gait,
   maxSpeed: r.max_speed_mps,
   shiftGroup: r.shift_group,
+  shiftCrew: r.shift_crew,
   chargePose: r.charge_pose,
   disconnectedAt: r.disconnected_at,
   battery: r.battery?.soc ?? null, online: r.connection === 'ONLINE', seenAt: clock(r.location?.updated_at ?? r.battery?.updated_at), status: r.status,
