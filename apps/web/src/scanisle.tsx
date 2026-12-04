@@ -1,6 +1,7 @@
 // 스캔 둔 채 다른 탭에 있을 때 위쪽 가운데 알림(팀장 12/04 18:21 · 시안 scan-ux-1808 2 · 3).
 // 초록 = 「● 지도 스캔 중 · 로봇 · 층 · 경과 · 돌아가기」, 5 분 넘게 걸은 거리 · 점 수가 그대로이거나 스캔이 스스로 멈추면 같은 자리 노랑.
 // 값은 서버 지도 만들기 진행(GET /robots/{id}/slam)만. 스캔이 끝나면(진행 상태가 스캔 중이 아님) 화면 밖에서 쥐던 조종권을 놓는다(scanTrip.unhold).
+// 자리 = 머리줄(64) 가운데 빈 칸 · 모든 탭 같은 자리 · 아래 탭 내용(관제 거르기 줄 등)과 겹치지 않음(팀장 검토 18:49).
 // 모양은 앱의 한 줄 알림(.line1 ok · amb · proto/u11.css) 그대로.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { MappingProgress } from '../../contracts/ts';
@@ -48,7 +49,7 @@ export function ScanIsle({ away }: { away: boolean }) {
   const el = p && typeof p.elapsed_s === 'number' ? clock(p.elapsed_s) : clock((Date.now() - t.at) / 1000);
   const back = () => { if (ended) scanTrip.set(null); location.hash = t.href; };
   return <div className={`line1 ${s.tone === 'warn' ? 'amb' : 'ok'}`} role="status" data-scan-isle={s.tone === 'warn' ? (ended ? 'ended' : 'still') : 'on'}
-    style={{ position: 'absolute', left: '50%', top: '76px', transform: 'translateX(-50%)', zIndex: 9, height: '44px', borderRadius: '999px', padding: '0 6px 0 16px', gap: '10px', whiteSpace: 'nowrap', cursor: 'pointer', backdropFilter: 'blur(12px)' }}
+    style={{ position: 'absolute', left: '50%', top: '12px', transform: 'translateX(-50%)', zIndex: 46, height: '40px', borderRadius: '999px', padding: '0 6px 0 16px', gap: '10px', whiteSpace: 'nowrap', cursor: 'pointer', backdropFilter: 'blur(12px)' }}
     onClick={back}>
     <span aria-hidden="true" style={{ width: '8px', height: '8px', borderRadius: '50%', background: s.tone === 'warn' ? '#f2b705' : '#00c389', boxShadow: `0 0 0 4px ${s.tone === 'warn' ? 'rgba(242,183,5,.2)' : 'rgba(0,195,137,.2)'}` }} />
     <b>{s.text}</b>

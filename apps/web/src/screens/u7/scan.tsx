@@ -551,13 +551,13 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       {/* 이 화면의 큰 「정지」 는 뺌(팀장 12/03 22:30 그림 252 1 · 정지는 머리줄 「모두 정지」 · 키보드 Space 는 useServerDrive 그대로) */}
     </div>
       {leaveAsk && <><div className="veil" style={{ inset: 0 }} onClick={() => setLeaveAsk(null)} />
-        <div className="g modal" style={{ width: '440px' }} role="alertdialog" aria-modal="true" aria-label={LEAVE_TITLE} data-scan-leave-ask onKeyDown={(e) => { if (e.key === 'Escape') setLeaveAsk(null); }}>
-          <span className="ttl" style={{ fontSize: '18px', fontWeight: 800 }}>{LEAVE_TITLE}</span>
-          <p style={{ fontSize: '14px', fontWeight: 600, color: '#3b4440', marginTop: '10px', lineHeight: 1.6 }} translate="no">{[cur?.name, title, mock ? (mk.stat.pts ? `${points(mk.stat.pts)} 점` : '') : p && fin(p.elapsed_s) ? [clock(p.elapsed_s), fin(p.point_count) && `${points(p.point_count)} 점`].filter(Boolean).join(' · ') : ''].filter(Boolean).join(' · ')}<br />{mock ? LEAVE_MOCK : LEAVE_KEEPS}</p>
+        <div className="g dk modal" style={{ width: '440px', background: 'rgba(23,27,32,.96)', border: '1px solid rgba(255,255,255,.1)', boxShadow: '0 20px 50px rgba(0,0,0,.5)' }} role="alertdialog" aria-modal="true" aria-label={LEAVE_TITLE} data-scan-leave-ask onKeyDown={(e) => { if (e.key === 'Escape') setLeaveAsk(null); }}>
+          <span className="ttl" style={{ fontSize: '18px', fontWeight: 800, color: '#e8eaed' }}>{LEAVE_TITLE}</span>
+          <p className="mu2" style={{ fontSize: '14px', fontWeight: 600, marginTop: '10px', lineHeight: 1.6 }} translate="no">{[cur?.name, title, mock ? (mk.stat.pts ? `${points(mk.stat.pts)} 점` : '') : p && fin(p.elapsed_s) ? [clock(p.elapsed_s), fin(p.point_count) && `${points(p.point_count)} 점`].filter(Boolean).join(' · ') : ''].filter(Boolean).join(' · ')}<br />{mock ? LEAVE_MOCK : LEAVE_KEEPS}</p>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '18px' }}>
             <button type="button" className="btnp mbtn" autoFocus onClick={() => setLeaveAsk(null)} data-scan-leave="stay">스캔 화면에 머무르기</button>
-            <button type="button" className="mbtn sec" onClick={() => leaveGo(true)} data-scan-leave="save">스캔 끝내고 저장</button>
-            {!mock && <button type="button" className="mbtn" style={{ background: 'transparent', color: '#3b4440' }} onClick={() => leaveGo(false)} data-scan-leave="keep">스캔 둔 채 이동</button>}</div></div></>}
+            <button type="button" className="mbtn" style={{ background: 'rgba(255,255,255,.07)', border: '1px solid rgba(255,255,255,.12)', color: '#e8eaed' }} onClick={() => leaveGo(true)} data-scan-leave="save">스캔 끝내고 저장</button>
+            {!mock && <button type="button" className="mbtn" style={{ background: 'transparent', color: 'var(--mu2)', height: '40px' }} onClick={() => leaveGo(false)} data-scan-leave="keep">스캔 둔 채 이동</button>}</div></div></>}
   </div>;
   return !cur ? <NoDrive>{body}</NoDrive> : dr === 'drive' ? <Driven key={cur.id} user={a.user} r={cur}>{body}</Driven> : <Viewed key={cur.id} r={cur}>{body}</Viewed>;
 }
