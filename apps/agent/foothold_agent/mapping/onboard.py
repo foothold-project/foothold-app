@@ -78,11 +78,11 @@ class OnboardRuntime(MappingRuntime):
         self.legacy_report_sessions=set()
         self.sample_receipts={topic:deque(maxlen=4096) for topic in (self.live.odom_topic,self.live.cloud_topic)}
         self.next_glim_report=float('-inf')
-        self.services=Services(self.env,self.local_recording_allowed,run=service_run,
+        self.services=Services(self.env,self.observation_allowed,run=service_run,
             now=self.now,fresh=self.pointlio.fresh)
         self.services_fault=None
         self.services_requested=False
-        self.raw=RawRecorder(self.env,self.local_recording_allowed,self.services,uploader=(self.upload_raw
+        self.raw=RawRecorder(self.env,self.observation_allowed,self.services,uploader=(self.upload_raw
             if self.env.get('FH_MAPPING_RAW_UPLOAD_ENABLED','').lower()=='true' else None))
         self.background=Background(self.env)  # 스캔 동안 배경 기록 쉼 (팀장 12/04 17:54)
         self.seen=set()
@@ -209,6 +209,22 @@ class OnboardRuntime(MappingRuntime):
 
     def local_recording_allowed(self):
         return (not self.stopping.is_set() and self.local_enabled()
+            and (self.online or self.core.session_id is not None
+                and self.disconnected_since is not None and not self.services_disconnected
+                and self.now()-self.disconnected_since<DISCONNECT_GRACE_SECONDS))
+
+    def observation_allowed(self):
+        """원본 녹화 · SLAM 서비스가 보는 허용: 몸 확인이 잠깐 늦어도 LOCAL_DISABLE_GRACE_S 동안은 이어 간다.
+        worker 의 5 초 유예 (8a57a03bc) 가 녹화기 · 서비스 쪽엔 없어서, .25 s 마다 보는 녹화기가
+        한 번의 늦음으로 observation_unavailable 로 끝나고 서비스도 멈췄다 (Go2 X 12/04 20:29~20:31, 16 · 16 · 42 초).
+        끝내는 일은 유예가 지난 뒤 worker 의 stop_observation 이 한다."""
+        if self.local_enabled():
+            self.observation_seen=self.now()
+            body=True
+        else:
+            body=(not self.services_disconnected
+                and self.now()-getattr(self,'observation_seen',float('-inf'))<LOCAL_DISABLE_GRACE_S)
+        return (not self.stopping.is_set() and body
             and (self.online or self.core.session_id is not None
                 and self.disconnected_since is not None and not self.services_disconnected
                 and self.now()-self.disconnected_since<DISCONNECT_GRACE_SECONDS))
