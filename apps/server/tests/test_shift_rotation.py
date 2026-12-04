@@ -180,11 +180,13 @@ def test_a_day_two_changes_and_one_substitute(demo, seeded, why):
             a.soc = 18.0
         else:
             a.joints = [45] * 11 + [63]
+        sub = shift.substitute_slot_id(slot_id)
         for _ in range(40):
             tick(client, sched, a, b)
-            if any(f.get('t') == 'run.control' and f.get('op') == 'return' for f in a.seen):
+            if (any(f.get('t') == 'run.control' and f.get('op') == 'return' for f in a.seen)
+                    and slot_row(seeded, sub)['state'] == 'STARTED'):
                 break
-        sub = shift.substitute_slot_id(slot_id)
+        # 배터리 낮음은 받은 로봇 시작 (STARTED) 을 기다리지 않고 복귀를 먼저 보낸다 (격리 2 일 실측 12/04), 과열은 시작 뒤
         assert slot_row(seeded, sub)['state'] == 'STARTED'
         begun = next(f for f in b.seen if f.get('t') == 'run.start')
         assert begun['start_from'] == 1 and begun['run_id'] == str(S.run_id_for(sub))

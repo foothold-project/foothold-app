@@ -391,3 +391,42 @@ def test_without_a_waiting_robot_the_charge_slot_goes_to_the_incoming_robot_on_d
         assert [(g['action'], g['to'], g['slot_id']) for g in changed['given']] == [('mine', 'theirs', str(charge))]
     assert owners(seeded, [charge]) == [seeded['robots']['theirs']]
     assert groups(seeded)['mine'] == 'STANDBY' and groups(seeded)['theirs'] == 'ON_DUTY'
+
+
+def test_a_low_robot_resting_in_maintenance_still_gets_a_charge_slot(demo, seeded):
+    """격리 2 일 실측 12/04 K-09: 과열 · 고장 뒤 4 시간 쉬는 칸 (MAINTENANCE) 내내 서 있다 1.8 %. 배터리 낮음 + 여유 아래면
+    점검 칸 안에서도 자동 충전 칸을 연다 (그 위면 전처럼 열지 않음)."""
+    client, sched, clock = demo
+    set_robots(seeded, mine=dict(simulation=True, demo=True, shift_crew='DAY', shift_group='STANDBY'))
+    good = synthetic_assignment(seeded)
+    seat_slots(seeded, good, 'mine', [('MAINTENANCE', 13, 0, 240)])
+    at, rid = kst(3, 14, 0), seeded['robots']['mine']
+    assert shift.open_charge(sched.factory, seeded['org'], rid, 28.0, at, 'BATTERY_LOW', 30, 25) is None
+    assert shift.open_charge(sched.factory, seeded['org'], rid, 22.0, at, 'BATTERY_LOW', 30, 25) is not None
+
+
+def test_a_robot_nobody_can_cover_walks_home_on_low_battery(demo, seeded):
+    """격리 2 일 실측 12/04 K-10: 조 없는 지형 코스 로봇은 대신 맡기 (working) 밖이라 방전 사건 뒤에도 0.8 % 까지 걸었다.
+    배터리 낮음이면 받을 로봇 없이 복귀시킨다."""
+    client, sched, clock = demo
+    set_robots(seeded, mine=dict(simulation=True, demo=False, shift_crew=None))
+    good = synthetic_assignment(seeded)
+    [patrol] = seat_slots(seeded, good, 'mine', [('CONFIRMED', 10, 0, 42)])
+    where = (good['floor_id'], good['map_version_id'])
+    clock[0] = kst(3, 10, 0, 1)
+    with agent_ws(client, seeded, 'mine') as wa:
+        wa.send_json(hello())
+        a = Worker(wa, soc=90.0, floor=where)
+        for _ in range(40):
+            tick(client, sched, a)
+            if started(seeded, patrol):
+                break
+        assert slot_row(seeded, patrol)['state'] == 'STARTED'
+        a.soc = 15.0
+        for _ in range(10):
+            tick(client, sched, a)
+            if any(f.get('t') == 'run.control' and f.get('op') == 'return' for f in a.seen):
+                break
+        assert any(f.get('t') == 'run.control' and f.get('op') == 'return' for f in a.seen)
+    [(_, robot, data, _)] = events(seeded, 'SHIFT_SENT_HOME')
+    assert robot == seeded['robots']['mine'] and data['reason'] == 'BATTERY_LOW'

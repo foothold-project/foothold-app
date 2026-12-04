@@ -818,6 +818,19 @@ def failed(factory, org_id, item, code):
             data={'slot_id': str(item['slot_id']), 'from_slot_id': str(item['from_slot_id']), 'reason': code})))
 
 
+async def go_home(sched, slot_id, item, why, at):
+    """배터리 낮음 · 과열인 실행을 충전 자리로 돌려보낸다 (한 칸에 한 번, SHIFT_SENT_HOME)."""
+    import asyncio
+    if slot_id in sched.sent_home:
+        return
+    user = await asyncio.to_thread(slot_user, sched.factory, sched.org_id, slot_id)
+    source = dict(robot_id=item['robot_id'], run_id=item['run_id'], slot_id=slot_id, user_id=user)
+    if user is not None and send_home(sched, source):
+        sched.sent_home.add(slot_id)
+        await asyncio.to_thread(log, sched.factory, sched.org_id, 'SHIFT_SENT_HOME', item['robot_id'], user,
+                                at, slot_id=str(slot_id), run_id=item['run_id'], reason=why)
+
+
 def send_home(sched, source):
     """run.control return to the robot that handed over, under the scheduler's own RUN lease. False if not sent."""
     from .scheduler import screen_id_for
@@ -916,6 +929,11 @@ async def tick(sched, at, started_items, failed_slots):
     if not want:
         return []
     live = await asyncio.to_thread(working, sched.factory, sched.org_id, set(want))
+    for slot_id, (why, _, item) in want.items():
+        if slot_id not in live and why in ('BATTERY_LOW', 'OVERHEAT') and item is not None:
+            # 대신 맡을 자리가 없는 로봇 (지형 코스 K-10 · 조 없음 · 대기조 순찰): 배터리 낮음 · 과열이면 그냥 복귀시킨다.
+            # 이전에는 working 밖이라 아무 일도 없어 K-10 이 방전 사건 뒤 0.8 % 까지 걸었다 (격리 2 일 실측 12/04)
+            await go_home(sched, slot_id, item, why, at)
     want = {k: v for k, v in want.items() if k in live}
     if not want:
         return []
@@ -948,15 +966,10 @@ async def tick(sched, at, started_items, failed_slots):
                                           stops.get(slot_id), settings,
                                           {h['to_robot_id'] for h in sched.__dict__.get('seat_holds') or ()})
         if claimed is None:
-            if why in ('BATTERY_LOW', 'OVERHEAT') and item is not None and slot_id not in sched.sent_home:
+            if why in ('BATTERY_LOW', 'OVERHEAT') and item is not None:
                 # 받을 로봇이 없어도 배터리 낮은 근무조는 걷기를 멈추고 충전 자리로 (8830 12/03 12:07 「배터리 0 으로 서 있다」:
                 # 이전에는 원래 로봇이 계속 걸어 0 % 까지 갔다). 남은 지점은 다음 시도에서 받을 로봇이 생기면 넘어간다.
-                user = await asyncio.to_thread(slot_user, sched.factory, sched.org_id, slot_id)
-                source = dict(robot_id=item['robot_id'], run_id=item['run_id'], slot_id=slot_id, user_id=user)
-                if user is not None and send_home(sched, source):
-                    sched.sent_home.add(slot_id)
-                    await asyncio.to_thread(log, sched.factory, sched.org_id, 'SHIFT_SENT_HOME', item['robot_id'], user,
-                                            at, slot_id=str(slot_id), run_id=item['run_id'], reason=why)
+                await go_home(sched, slot_id, item, why, at)
             continue
         fallen.pop(slot_id, None)
         ready.pop(claimed['robot_id'], None)
@@ -978,6 +991,10 @@ async def tick(sched, at, started_items, failed_slots):
             sched.substitute_items[new_id] = claimed
             if item is not None:  # 시작 중에도 원래 실행 resume 을 거절한다 (STARTED 전 경합, 12/03 5 차 반려 1)
                 rt.__dict__.setdefault('handed_over_runs', set()).add(str(item['run_id']))
+            if item is not None and why == 'BATTERY_LOW':
+                # 배터리 낮음 (방전 사건 포함) 은 받은 로봇이 출발할 때까지 기다리지 않고 지금 복귀 (격리 2 일 실측 12/04:
+                # 받는 로봇 시작을 기다리는 동안 더 걸어 8 % 까지). 남은 지점은 받은 로봇이 이어 간다 (start_from)
+                await go_home(sched, slot_id, item, why, at)
         outcomes.append((new_id, state, code))
     return outcomes
 
@@ -1094,7 +1111,7 @@ def charge_minutes(soc):
     return max(timedelta(minutes=10), CHARGE_STEP * -(-need // CHARGE_STEP))
 
 
-def open_charge(factory, org_id, robot_id, soc, at, reason, min_pct=None):
+def open_charge(factory, org_id, robot_id, soc, at, reason, min_pct=None, low_pct=None):
     """쉬는 조 로봇의 충전 칸 (BATTERY_SWAP, 지금부터 다 찰 때까지) 하나를 만든다. 이미 충전 칸 안이면 None.
 
     시뮬의 배터리 교체 칸은 자리와 상관없이 충전한다 (scheduler.charging). 칸 안의 그 로봇 순찰은 claim_due 가
@@ -1109,10 +1126,13 @@ def open_charge(factory, org_id, robot_id, soc, at, reason, min_pct=None):
                 ScheduleSlot.kind == 'BATTERY_SWAP', ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at).limit(1)):
             return None
         end = at + charge_minutes(soc)
-        # 정비 중이면 열지 않고, 곧 정비가 잡혀 있으면 그 앞에서 끝낸다 (12/03 재검토 3 차 1: 정비 중 충전 ON)
-        end = min([end] + list(db.scalars(select(ScheduleSlot.start_at).where(ScheduleSlot.org_id == org_id,
-            ScheduleSlot.robot_id == robot.id, ScheduleSlot.kind == 'MAINTENANCE', ScheduleSlot.start_at < end,
-            ScheduleSlot.end_at > at))))
+        # 정비 중이면 열지 않고, 곧 정비가 잡혀 있으면 그 앞에서 끝낸다 (12/03 재검토 3 차 1: 정비 중 충전 ON).
+        # 다만 low_pct (배터리 낮음 + 여유) 아래면 정비 · 쉬는 칸 안에서도 연다 (scheduler 가 점검 칸 중 그 아래면 충전을 켬):
+        # 과열 · 고장 뒤 4 시간 쉬는 칸 내내 서 있다 1.8 % 까지 (격리 2 일 실측 12/04 K-09).
+        if low_pct is None or soc >= low_pct:
+            end = min([end] + list(db.scalars(select(ScheduleSlot.start_at).where(ScheduleSlot.org_id == org_id,
+                ScheduleSlot.robot_id == robot.id, ScheduleSlot.kind == 'MAINTENANCE', ScheduleSlot.start_at < end,
+                ScheduleSlot.end_at > at))))
         # 편성 순찰 칸 (CONFIRMED) 을 덮지 않는다 (8830 12/03 K-11: 22:19 자동 충전이 23:59 까지라 편성 충전 뒤
         # 23:42 순찰이 CHARGING 으로 건너뛰어짐). 순찰 시작 기준 (min_pct) 까지 찰 수 있는 첫 순찰 칸 앞에서 끝낸다.
         # 그보다 이른 칸은 막지 않는다: 덜 찬 채 나갔다 다시 바닥나는 되풀이를 막는 칸 안 규칙 (test_shift_rotation
@@ -1192,7 +1212,7 @@ async def recharge(sched, at):
             continue
         sched.recharged[rid] = at  # 1 분에 한 번만 본다 (칸이 있으면 open_charge 가 아무것도 하지 않는다)
         await asyncio.to_thread(open_charge, sched.factory, sched.org_id, rid, soc, at, 'BATTERY_LOW',
-                                settings.run_min_battery_pct)
+                                settings.run_min_battery_pct, settings.battery_low_pct + SWAP_MARGIN)
 
 
 ACTIVE_DONE = {'COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'}
@@ -1222,7 +1242,8 @@ async def settled(sched, outcomes):
                 # 받은 로봇이 돌기 시작했으면 원래 실행은 다시 걷지 않는다: 복귀를 못 보냈어도 (사람 조종권 등)
                 # 그 실행의 resume 을 서버가 거절한다 (realtime.send_run · 12/03 4 차 반려 b).
                 sched.rt.__dict__.setdefault('handed_over_runs', set()).add(str(source['run_id']))
-                if source.get('why') not in ('FALLEN', 'LINK_LOST') + tuple(CLOSE):  # 넘어진 몸은 사람이 회수 · 멈춘 실행은 조종권이 없다
+                if (source.get('why') not in ('FALLEN', 'LINK_LOST') + tuple(CLOSE)  # 넘어진 몸은 사람이 회수 · 멈춘 실행은 조종권이 없다
+                        and source['slot_id'] not in sched.sent_home):  # 배터리 낮음은 시작 중에 이미 보냄 (go_home)
                     send_home(sched, source)
         else:
             if source is not None:  # 대체가 물렸다: 원래 실행은 다시 재개할 수 있다

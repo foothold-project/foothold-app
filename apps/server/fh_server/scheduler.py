@@ -444,8 +444,14 @@ class Scheduler:
         fixing = await asyncio.to_thread(in_maintenance, self.factory, self.org_id, at)
         # 점검 칸이어도 배터리가 낮음 + 여유 (25 %) 아래면 충전은 켠다 (칸 종류는 점검 그대로, 조정 12/04 05:14: 차선으로
         # 자리를 받은 로봇이 바로 뒤 점검 칸에서 서 있다 15.9 % 까지 내려간 30 일 계획 경우)
-        fixing = {rid for rid in fixing if (self.agent_soc(rid) is None
-                  or self.agent_soc(rid) >= self.settings.battery_low_pct + shift.SWAP_MARGIN)}
+        # 켠 뒤에는 순찰 시작 최소 (run_min_battery_pct) 까지 이어 간다 (25 % 문턱에서 켜고 끄기를 되풀이하며 25 % 아래로 처지지 않게)
+        def low_in_fix(rid):
+            soc = self.agent_soc(rid)
+            sent = self.charge_sent.get(rid)
+            on = sent is not None and sent[1].get('on') is True
+            return soc is not None and (soc < self.settings.battery_low_pct + shift.SWAP_MARGIN
+                                        or (on and soc < self.settings.run_min_battery_pct))
+        fixing = {rid for rid in fixing if not low_in_fix(rid)}
         # held: 이번 틱에 끝낸 충전 칸의 로봇도 이 틱에는 켜지 않는다. charge_slots 는 끝내기 전에 읽은 값이라
         # 끝내기가 성공해 charge_end_wanted 에서 빠지면 옛 칸으로 ON 이 한 틱 나갔다 (12/03 11 차 반려 1).
         self.charge(charge_slots, docks, at, blocked=set(fixing) | self.charge_end_wanted | held)
