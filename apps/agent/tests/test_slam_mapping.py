@@ -68,6 +68,8 @@ def runtime(tmp_path, **kwargs):
     env=kwargs.pop('env',{'FH_MAPPING_POINT_LIO_FRAME':'map','FH_MAPPING_GLIM_FRAME':'map',
         'FH_MAPPING_GLIM_CLOUD_TOPIC':'/glim/final_cloud','FH_MAPPING_GLIM_ODOM_TOPIC':'/glim/final_odom'})
     env['FH_MAPPING_CACHE_DIR']=str(tmp_path)
+    # 바닥 +Z 맞춤은 처음 장들을 모았다가 쌓는다 (test_mapping_level.py). 여기 생애 시험은 한 장마다 쌓이는 것을 본다.
+    env.setdefault('FH_MAPPING_LEVEL','false')
     rt=OnboardRuntime(NS(connected=True, link_lost=False, reconnect_required=False), NS(),
         Settings('wss://example.invalid/api/v1/agent/ws', 'fake'), str(uuid4()),
         env, request=lambda *args: {'accepted':True}, **kwargs)

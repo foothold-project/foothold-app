@@ -777,3 +777,41 @@ def test_cancel_after_recorder_stopped_itself_does_not_upload_twice(recorder):
     wait_for(lambda: rec.snapshot()['status'] == 'STOPPED')
     time.sleep(.05)
     assert not seen and sid not in rec.uploads
+
+
+# ---------- 팀장 12/04 17:54 · 스캔하는 동안만 배경 기록 쉼 ----------
+
+def test_background_pauses_only_active_units_while_scanning_and_restarts_them(tmp_path):
+    from foothold_agent.mapping.background import Background
+    calls = []
+    active = {'foothold-factory-record.service'}
+    def run(action, unit):
+        calls.append((action, unit))
+        return 0 if action != 'is-active' or unit in active else 3
+    flag = tmp_path / 'scan-active'
+    bg = Background({'FH_SCAN_ACTIVE_FLAG': str(flag),
+                     'FH_SCAN_PAUSE_UNITS': 'foothold-factory-record,foothold-off,foothold-depth,foothold-robot'}, run=run)
+    assert bg.units == ('foothold-factory-record', 'foothold-off')   # 카메라 · 에이전트 단위는 멈추지 않는다
+    assert bg.update(False) is None
+    bg.update(True).result(2)
+    assert flag.exists() and ('stop', 'foothold-factory-record.service') in calls
+    assert ('stop', 'foothold-off.service') not in calls             # 꺼져 있던 단위는 건드리지 않음
+    assert bg.update(True) is None                                     # 5 초 안 되풀이: 일 없음
+    bg.update(False).result(2)
+    assert not flag.exists() and calls[-1] == ('start', 'foothold-factory-record.service')
+    assert [c for c in calls if c[0] == 'start'] == [('start', 'foothold-factory-record.service')]
+    bg.update(True).result(2)
+    bg.close()                                                         # 에이전트가 끝나도 다시 켠다
+    assert not flag.exists() and calls[-1] == ('start', 'foothold-factory-record.service')
+
+
+def test_depth_health_pause_reads_only_a_fresh_flag(tmp_path):
+    import os
+    from foothold_agent.policy.depth_health import scan_paused
+    flag = tmp_path / 'scan-active'
+    assert not scan_paused(flag)
+    flag.write_text('1')
+    assert scan_paused(flag)
+    old = time.time() - 60
+    os.utime(flag, (old, old))
+    assert not scan_paused(flag)                                       # 에이전트가 죽어 남은 파일은 무시

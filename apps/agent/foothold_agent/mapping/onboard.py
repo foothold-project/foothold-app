@@ -66,7 +66,7 @@ class OnboardRuntime(MappingRuntime):
         self.source=self.live
         self.frame=self.live.frame or 'unconfigured'
         self.mode=self.live.input_mode
-        self.core=WorldAccumulator(mode=self.mode,frame=self.frame,max_points=500000,now=self.now)
+        self.core=WorldAccumulator(mode=self.mode,frame=self.frame,max_points=500000,now=self.now,level=self.level_enabled())
         self.pending_samples={}
         self.pose_histories={key:deque(maxlen=64) for key in SOURCES}
         self.input_stamps={}
@@ -198,6 +198,10 @@ class OnboardRuntime(MappingRuntime):
                 and self.frozen is None and self.core.status not in ('SAVED', 'CANCELLED')
                 and self.core.error_code not in ('SCAN_LATCHED', 'SCAN_GAIT_FAILED'))
 
+    def level_enabled(self):
+        # 바닥 +Z 맞춤 (팀장 12/04 18:02). FH_MAPPING_LEVEL=false 로 끈다.
+        return getattr(self,'env',{}).get('FH_MAPPING_LEVEL','true').strip().lower()!='false'
+
     def scan_recording(self):
         """배경 기록을 쉬는 동안: 스캔 중이고 스스로 멈추지 않았다 (실패 · 관측 끊김이면 다시 켠다)."""
         return self.scanning() and self.core.status!='FAILED' and not self.services_disconnected
@@ -271,7 +275,7 @@ class OnboardRuntime(MappingRuntime):
             self.core.status='CANCELLED'
             self.source=self.live
             self.frame=self.live.frame or 'unconfigured'
-            self.core=WorldAccumulator(mode=self.live.input_mode,frame=self.frame,max_points=500000,now=self.now)
+            self.core=WorldAccumulator(mode=self.live.input_mode,frame=self.frame,max_points=500000,now=self.now,level=self.level_enabled())
             self.not_before=frame['_received_monotonic']
             self.pointlio.reset_session()
             with self.lock:
@@ -377,7 +381,11 @@ class OnboardRuntime(MappingRuntime):
             self.live_sample=None
             self.reloc.clear('ODOM_REJECTED')
             return
-        self.live_sample=received,body['x'],body['y'],body['yaw']
+        x,y,yaw=body['x'],body['y'],body['yaw']
+        leveler=getattr(self.core,'leveler',None)
+        if leveler is not None and self.core.session_id is not None and leveler.r is not None:
+            x,y,yaw=leveler.apply_pose(x,y,body['z'],yaw)   # 스캔 지도와 같은 바닥 좌표 (level.py)
+        self.live_sample=received,x,y,yaw
         self.live_z=body['z']
         self.reloc.observe(*self.live_sample)
 

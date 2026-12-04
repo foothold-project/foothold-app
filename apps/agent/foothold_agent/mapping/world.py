@@ -4,11 +4,15 @@ import time
 
 from .core import Accumulator, rotation
 from .grid import OccGrid
+from .level import Leveler
 
 
 class WorldAccumulator(Accumulator):
-    def __init__(self, *, frame, mode='projection', budget_ms=30, cap=8000, **kwargs):
+    def __init__(self, *, frame, mode='projection', budget_ms=30, cap=8000, level=False, **kwargs):
         super().__init__(**kwargs)
+        # level: 세션 처음 장들로 바닥을 +Z 로 맞춘 뒤 점 · 위치 · 자세를 같은 회전으로 쌓는다 (level.py)
+        self.level = level
+        self.leveler = Leveler() if level else None
         if not 1 <= cap <= 100000 or not 1 <= budget_ms <= 100:
             raise ValueError('invalid calculation limit')
         self.mode, self.frame, self.budget_ms, self.cap = mode, frame, budget_ms, cap
@@ -27,9 +31,34 @@ class WorldAccumulator(Accumulator):
             self.added, self.removed = set(), set()
             self.truncated = False
             self.floor_z = None
+            self.leveler = Leveler() if self.level else None
         return accepted
 
     def add_world(self, xyz, position, quaternion, *, stamp, frame, replace=False, complete_chunk=False):
+        if self.leveler is None or replace:
+            if self.leveler is not None:
+                xyz, position, quaternion = self.leveler.apply(xyz, position, quaternion)
+            return self._add_world(xyz, position, quaternion, stamp=stamp, frame=frame,
+                                   replace=replace, complete_chunk=complete_chunk)
+        if frame != self.frame or type(stamp) is not int or stamp <= 0:
+            raise ValueError('invalid world frame or stamp')
+        if stamp <= max(self.last_cloud_stamp, self.leveler.buffer[-1][3] if self.leveler.buffer else 0):
+            raise ValueError('non_increasing_stamp')
+        started = self.now()
+        chunks = self.leveler.add(xyz, position, quaternion, stamp)
+        added, result = set(), None
+        for cloud, pos, quat, at in chunks:
+            result = self._add_world(cloud, pos, quat, stamp=at, frame=frame, complete_chunk=complete_chunk)
+            added |= self.added
+        self.added = added
+        if result is None:   # 바닥을 정하는 동안 (처음 2 초 안): 쌓지 않고 모은다
+            self.removed = set()
+            return dict(version=self.version, added_count=0, removed_count=0,
+                        truncated=self.truncated, elapsed_ms=(self.now()-started)*1000)
+        result.update(added_count=len(added), elapsed_ms=(self.now()-started)*1000)
+        return result
+
+    def _add_world(self, xyz, position, quaternion, *, stamp, frame, replace=False, complete_chunk=False):
         import numpy as np
         if frame != self.frame or type(stamp) is not int or stamp <= 0:
             raise ValueError('invalid world frame or stamp')
