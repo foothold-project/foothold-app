@@ -9,7 +9,7 @@ import { RecordedRouteRecovery } from './missionrun';
 import { PAGES, PER, clock, result, span, stops, useRun } from './runreport';
 import { RUN_STATUS } from '../run';
 import { codeOf, nameIn } from './missionname';
-import { LOW_BAT, SAME_S, actualReport, compare, dayRows, findReports, firstLate, localDay, planFor, sideRows, storeReport, type MissionReport, type ReportRun, type SideRow } from './rehearsereport';
+import { LOW_BAT, SAME_S, actualReport, compare, dayRows, findReports, firstLate, localDay, planFor, sideRows, storeReport, REPORT_MAX_BYTES, type MissionReport, type ReportRun, type SavedAt, type SideRow } from './rehearsereport';
 import './missionreport.css';
 
 const two = (n: number) => String(n).padStart(2, '0');
@@ -64,7 +64,7 @@ export function DayBody({ report, scen, robot, draft = 0, max = 12, notes = true
 }
 /** r1 창: 하루 모의 실행이 끝나면(임무 탭). 「기록 탭에서 보기」 = 기록 탭 임무 묶음 · 아래 칸에 이 예행 */
 export function RehearsalWin({ report, mapName, scen, robot, draft, saved, close, toHistory }: { report: MissionReport; mapName: string; scen: (id: string) => string; robot: (id: string) => string; draft: number;
-  /** 저장된 곳: 서버 · 이 브라우저만 · 못 함 */ saved: 'server' | 'local' | 'none' | null; close: () => void; toHistory: () => void }) {
+  /** 저장된 곳: 서버 · 이 브라우저만 · 한도 넘어 이 브라우저만 · 못 함 */ saved: SavedAt | null; close: () => void; toHistory: () => void }) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => { title.current?.focus(); }, []);
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [close]);
@@ -75,7 +75,7 @@ export function RehearsalWin({ report, mapName, scen, robot, draft, saved, close
     <div className="md" role="dialog" aria-label="예행 보고서" style={{ left: '270px', top: '150px', width: '1380px', padding: '30px 36px 32px' }}>
       <div className="mrep-head"><div><h2 tabIndex={-1} ref={title}>예행 보고서 · <span translate="no">{mapName}</span> · {d.getMonth() + 1}월 {d.getDate()}일 하루</h2>
         <div className="sb">오늘 하루 모의 실행 · 로봇 {robots} 대 · 출동 {report.runs.length} 번{draft ? ` (넣으려는 임무 ${draft} 건 포함)` : ''}{first ? ` · ${hmOf(first)} ~ ${nextDay ? '다음 날 ' : ''}${last ? hmOf(last) : ''}` : ''} · 실제 임무 보고서와 같은 양식</div>
-        {saved && saved !== 'server' && <div className="sb up" role="status" data-report-where>{saved === 'local' ? '서버에 저장 자리가 아직 없어 이 브라우저에만 두었습니다. 같은 브라우저 기록 탭에서 봅니다.' : '저장하지 못했습니다. 브라우저 저장 공간을 확인하세요.'}</div>}</div>
+        {saved && saved !== 'server' && <div className="sb up" role="status" data-report-where>{saved === 'local' ? '서버에 저장 자리가 아직 없어 이 브라우저에만 두었습니다. 같은 브라우저 기록 탭에서 봅니다.' : saved === 'big' ? `보고서가 서버 저장 한도(${REPORT_MAX_BYTES / 1024 / 1024} MB)를 넘어 이 브라우저에만 두었습니다. 같은 브라우저 기록 탭에서 봅니다.` : '저장하지 못했습니다. 브라우저 저장 공간을 확인하세요.'}</div>}</div>
         <div className="mrep-btns"><button type="button" className="btns mrep-btn" onClick={toHistory} data-report-history>기록 탭에서 보기</button>
           <button type="button" aria-label="닫기" className="mrep-x" onClick={close} data-report-close>{X}</button></div></div>
       <DayBody report={report} scen={scen} robot={robot} draft={draft} />

@@ -21,7 +21,7 @@ import { DupAsk, useRunGate } from './missionsu6pre';
 import { useRouteView } from './missionsu6map3d';
 import { LOW_BAT, fleetAt, idleSpans, opsDay, rehearseDay, type DayResult, type FleetState } from './dayrehearse';
 import { Pager } from './pageturn';
-import { rehearsalReport, storeReport, type MissionReport } from './rehearsereport';
+import { rehearsalReport, storeReport, type MissionReport, type SavedAt } from './rehearsereport';
 import { RehearsalWin, openInHistory } from './missionreport';
 import { api } from '../api';
 import { useToast } from '../proto/toasts';
@@ -230,7 +230,7 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
   const [t, setT] = useState(t0), tAt = useRef(t0), [speed, setSpeed] = useState<number>(60), [run, setRun] = useState(true), [pg, setPg] = useState(0);
   const put = (y: number) => { tAt.current = y; setT(y); };
   // 끝나면 예행 보고서(r1): 이 브라우저 · 서버(POST /mission-reports)에 저장하고 창으로 보임. saved = 저장된 곳
-  const [report, setReport] = useState<MissionReport | null>(null), [saved, setSaved] = useState<'server' | 'local' | 'none' | null>(null), [win, setWin] = useState(false);
+  const [report, setReport] = useState<MissionReport | null>(null), [saved, setSaved] = useState<SavedAt | null>(null), [win, setWin] = useState(false);
   useEffect(() => { put(t0); }, [t0]);
   useEffect(() => {
     if (!can || !run || tAt.current >= end) return;
