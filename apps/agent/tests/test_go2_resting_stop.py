@@ -42,9 +42,10 @@ def test_start_reconnect_operator_stop_and_remote_retries_at_rest(mode, height):
     assert len(clients) == 2
 
 
+# 엎드린 몸은 움직임 표본이어도 StopMove 0 (Codex 12/04 8 차 3 · Go2 X 12/03 엎드린 몸의 StopMove 뒤 일어섬)
 @pytest.mark.parametrize('mode,height,expected', [
-    (0, .07, [('StopMove', ())]),
-    (5, .10, [('StopMove', ())]),
+    (0, .07, []),
+    (5, .10, []),
     (10, .24, [('StopMove', ())]),
     (0, .32, [('Move', ZERO), ('StopMove', ())]),
 ])
@@ -200,11 +201,12 @@ def test_resting_notice_shared_across_lanes_epochs_and_repeated_only_on_transiti
 
     measured(0, body_height=.07, velocity=(.3, 0., 0.))
     sink.check_watchdog()
-    assert emergency.calls == [('StopMove', ())]
+    assert emergency.calls == []   # 엎드린 채 움직이는 표본도 StopMove 0 (8 차 3) · 같은 엎드림이라 생략 줄도 새로 없음
     measured(0, body_height=.07)
     sink.drain()
     sink.check_watchdog()
-    assert sum('엎드림이라 정지 명령 생략' in r.message for r in caplog.records) == 2
+    assert not normal.calls and not emergency.calls
+    assert sum('엎드림이라 정지 명령 생략' in r.message for r in caplog.records) == 1
 
     measured(10, body_height=.24)
     sink.drain()

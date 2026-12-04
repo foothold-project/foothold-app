@@ -211,7 +211,10 @@ def test_posture_requests_keep_their_original_stop_retry_behavior(action, mode):
     sink.drain()
     sink.check_watchdog()
     assert sink.actions.executing is None
-    assert stops(normal) and stops(emergency)
+    if mode == 5:   # 엎드린 몸 (mode 5 · 0.10 m) 은 움직임 표본이어도 StopMove 0 (Codex 12/04 8 차 3)
+        assert not stops(normal) and not stops(emergency)
+    else:
+        assert stops(normal) and stops(emergency)
 
 
 @pytest.mark.parametrize('action', ['StandUp', 'StandDown', 'StopMove', 'CheckMode', 'SpeedLevel'])

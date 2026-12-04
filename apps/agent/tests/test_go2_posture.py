@@ -447,3 +447,129 @@ def test_posture_sdk_exception_on_lying_body_sends_no_stopmove():
         sink.drain(); measured(0, body_height=.07); sink.check_watchdog()
     assert sink.posture_result['code'] == 'SDK_REJECTED' and not sink._posture_stop_owed
     assert ('StopMove', ()) not in normal.calls and ('StopMove', ()) not in emergency.calls
+
+
+# Codex 12/04 8 차: 마지막 대조와 SDK 진입은 한 원자 구간 (sdk_entry 관문). 아래는 Codex 재현 (final-call-gap ·
+# lying-paths) 을 옮긴 것이다.
+def _paused_drain(sink, where, barrier, resume):
+    import inspect, sys
+    lines, start = inspect.getsourcelines(Go2Sink._posture_step)
+    target = start + next(i for i, line in enumerate(lines) if line.strip() == where)
+
+    def trace(frame, event, arg):
+        if event == 'line' and frame.f_lineno == target and frame.f_code.co_filename == Go2Sink._posture_step.__code__.co_filename:
+            barrier.set()
+            assert resume.wait(4)
+        return trace
+    sys.settrace(trace)
+    try:
+        sink.drain()
+    finally:
+        sys.settrace(None)
+
+
+def _record(normal, emergency):
+    calls = []
+    for name, client in (('StandUp', normal),):
+        original = client.StandUp
+        client.StandUp = lambda original=original: (calls.append('StandUp'), original())[1]
+    for lane, client in (('normal', normal), ('emergency', emergency)):
+        original = client.StopMove
+        client.StopMove = lambda original=original, lane=lane: (calls.append('StopMove:' + lane), original())[1]
+    return calls
+
+
+@pytest.mark.parametrize('inject', ['user_stop', 'hand', 'recall'])
+def test_cancel_before_the_atomic_check_never_reaches_sdk(inject):
+    # Codex final-call-gap: 「result = call()」 줄 (원자 대조 앞) 에서 멈춘 사이 사람 STOP · 손 리모컨 · 회수가 오면 수신 실은
+    # 기다리지 않고, 풀린 뒤 원자 대조가 버려 StandUp 0 · 엎드린 몸 StopMove 0.
+    from test_go2_remote_priority import packet
+    _, sink, normal, emergency, session, _, measured, frame = rig(0)
+    measured(0, body_height=.07)
+    calls = _record(normal, emergency)
+    request(frame)
+    barrier, resume = threading.Event(), threading.Event()
+    worker = threading.Thread(target=_paused_drain, args=(sink, 'result = call()', barrier, resume))
+    worker.start()
+    try:
+        assert barrier.wait(2)
+        before = time.monotonic()
+        if inject == 'user_stop':
+            frame('stop', cause='user_stop', stop_ref=71)
+        elif inject == 'hand':
+            sink.remote.observe(packet(ly=.8), sink.now())
+        else:
+            frame('lease', lease_id=None); frame('stop', cause='lease_transfer')
+            frame('lease', lease_id='new-lease', holder_type='USER')
+        assert time.monotonic() - before < .1   # 수신 실은 원자 구간 밖 장벽을 기다리지 않는다
+    finally:
+        resume.set(); worker.join(2)
+    assert not worker.is_alive()
+    for _ in range(3):
+        measured(0, body_height=.07); sink.check_watchdog(); sink.drain()
+    assert calls == [], calls
+
+
+def test_cancel_inside_the_atomic_window_waits_for_sdk_entry():
+    # 원자 구간 안 (대조 · 표시 뒤, SDK 함수 앞) 에서 멈추면 회수 적용 (cancel_posture) 은 SDK 함수가 열릴 때까지 기다린다:
+    # StandUp 진입이 회수 적용보다 앞서고, 적용 뒤에는 어떤 자세도 진입하지 않는다. 회수 확인 (stop_seen) 은 반환까지 미룬다.
+    _, sink, normal, emergency, session, _, measured, frame = rig(0)
+    measured(0, body_height=.07)
+    calls = _record(normal, emergency)
+    order = []
+    stand = normal.StandUp
+    normal.StandUp = lambda: (order.append('entered'), stand())[1]
+    request(frame)
+    barrier, resume = threading.Event(), threading.Event()
+    worker = threading.Thread(target=_paused_drain, args=(sink, 'return self._enter_sdk(raw)', barrier, resume))
+    worker.start()
+    try:
+        assert barrier.wait(2)
+        assert sink.posture_in_sdk and sink.sdk_entry.locked()
+        def change():
+            frame('lease', lease_id=None); frame('stop', cause='lease_transfer')
+            order.append('cancel_applied')
+        changer = threading.Thread(target=change); changer.start()
+        changer.join(.1)
+        assert changer.is_alive() and order == []   # 진입 순간까지 기다림
+    finally:
+        resume.set(); worker.join(2)
+    changer.join(2)
+    assert not changer.is_alive() and order == ['entered', 'cancel_applied']
+    assert not sink.sdk_entry.locked() and not sink.posture_in_sdk
+    assert calls == ['StandUp']
+
+
+@pytest.mark.parametrize('velocity', [0., .3], ids=['still', 'moving'])
+def test_lying_body_gets_no_stopmove_on_any_lane(velocity):
+    # Codex lying-paths 1: 엎드린 몸 (mode 0 · 0.07 m) 은 움직임 표본이어도 사람 STOP 에 StopMove 0
+    _, sink, normal, emergency, _, _, measured, frame = rig(0)
+    calls = _record(normal, emergency)
+    measured(0, body_height=.07, velocity=(velocity, 0., 0.))
+    assert sink._posture_sample()['state'] == 'LYING'
+    frame('stop', cause='user_stop', stop_ref=71)
+    sink.check_watchdog(); sink.drain()
+    assert calls == [], calls
+
+
+def test_fresh_lying_sample_before_standdown_prestop_sends_no_stopmove():
+    # Codex lying-paths 2: 서 있을 때 고른 StandDown 의 앞 정지 직전에 엎드림 표본이 오면 StopMove 0 · StandDown 0
+    _, sink, normal, emergency, _, _, measured, frame = rig(1)
+    measured(1, body_height=.30)
+    calls = _record(normal, emergency)
+    request(frame, 'stand_down')
+    barrier, resume = threading.Event(), threading.Event()
+    worker = threading.Thread(target=_paused_drain,
+                              args=(sink, "code = self._call(self.client, 'StopMove')", barrier, resume))
+    worker.start()
+    try:
+        assert barrier.wait(2)
+        before = list(calls)   # 서 있을 때 이미 나간 정지 (자세 요청 잠금) 는 서 있는 몸이라 허용
+        calls.clear()
+        measured(0, body_height=.07)
+        assert sink._posture_sample()['state'] == 'LYING'
+    finally:
+        resume.set(); worker.join(2)
+    print(f'before barrier (standing): {before}', flush=True)
+    assert not [c for c in calls if c.startswith('StopMove')], calls
+    assert ('StandDown', ()) not in normal.calls

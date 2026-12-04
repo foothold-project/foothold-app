@@ -152,6 +152,12 @@ class Go2Sink:
         self._lock = threading.RLock()
         self._output = threading.RLock()
         self._emergency = threading.Lock()
+        # SDK 진입 관문 (Codex 12/04 8 차): 자세 호출 · StopMove 의 마지막 대조와 SDK 함수 진입을 한 원자 구간으로 묶는다.
+        # 대조는 _lock 안에서 이 관문을 쥔 채 하고, SDK 함수의 첫 프레임이 열리는 순간 (_enter_sdk 의 profile 갈고리) 놓는다.
+        # 취소 (cancel_posture: STOP · 회수 · 인수 · 끊김 · 닫힘 · watchdog) 는 이 관문을 거치므로 대조와 진입 사이에 끼지
+        # 못한다. RPC 가 도는 동안에는 쥐지 않으므로 수신 실은 진입 순간 (마이크로초) 만 기다린다. 순서는 늘 _lock → 관문.
+        # 몸 표본 · 리모컨은 관문 안에서 최신 값을 읽는다 (DDS 콜백은 관문을 쥐지 않음: 느린 콜백이 STOP 을 막지 않게).
+        self.sdk_entry = threading.Lock()
         self._closed = threading.Event()
         self._stop_requested = threading.Event()
         self._emergency_force_pending = False
@@ -565,11 +571,31 @@ class Go2Sink:
         # 수신 실 (STOP · 회수 · 인수 · 끊김 · 닫힘) 은 기다리지 않는다: 메모리 자물쇠 (_lock, SDK 호출 동안 쥐지 않음) 안에서
         # 자세 작업을 끝낼 뿐이다 (Codex 12/04 7 차 1). SDK 에 아직 안 들어간 자세는 _posture_step 의 sdk() 가 호출 바로
         # 앞에서 다시 대조해 버리고, 이미 들어간 것 (SDK 가 0) 은 그 뒤 몸이 일어서는 표본이 보일 때 정지를 낸다.
-        with self._lock:
+        with self._lock, self.sdk_entry:
+            # 관문: 자세 작업의 마지막 대조와 SDK 진입 사이에는 끼지 않는다 (진입 전이면 버림, 진입 뒤면 나간 자세)
             self.actions.cancel(reason)
             self._cancel_runner_gait()
             if self._posture is not None:
                 self._posture_finish('FAILED', reason, None)
+
+    def _enter_sdk(self, fn, *args):
+        """호출자가 sdk_entry 를 쥔 채 부른다. fn 의 첫 프레임이 열리는 순간 (이 실의 profile 'call') 관문을 놓는다:
+        대조와 SDK 진입 사이에 취소 · 리모컨 · 표본이 끼지 못하고, RPC 가 도는 동안에는 아무도 기다리지 않는다."""
+        gate, previous, opened = self.sdk_entry, sys.getprofile(), []
+
+        def entered(frame, event, arg):
+            if not opened and event in ('call', 'c_call'):
+                opened.append(True)
+                sys.setprofile(previous)
+                gate.release()
+        sys.setprofile(entered)
+        try:
+            return fn(*args)
+        finally:
+            if not opened:
+                opened.append(True)
+                sys.setprofile(previous)
+                gate.release()
 
     def _cancel_runner_gait(self):
         # 실행기에 넘긴 보행 전환은 STOP · 조종권 회수에 끊는다 (Codex pr550 H1 · 계약 GAIT_CANCELLED):
@@ -669,22 +695,31 @@ class Go2Sink:
                         self._posture_finish('FAILED', 'SDK_REJECTED', getattr(error, 'sdk_code', None))
                 raise  # standing stop rejection remains a fatal output fault
         try:
-            call = getattr(self.client, method)
+            raw = getattr(self.client, method)
 
-            def sdk():
-                # SDK 진입 바로 앞의 마지막 대조 (Codex 12/04 7 차 2 · 4): 그새 STOP · 회수 · 인수 · 끊김 · 닫힘으로 끝난 작업,
-                # 조종권이 바뀐 작업, 손 리모컨이 쥔 몸에는 호출하지 않는다. 메모리 자물쇠 안에서 「들어감」 을 표시하므로
-                # 취소는 이 표시 전 (버림 · 정지 없음) 아니면 뒤 (자세가 나감) 둘 중 하나다. 수신 실은 기다리지 않는다.
+            def call():
+                # 마지막 대조와 SDK 진입을 한 원자 구간으로 (Codex 12/04 7 차 2 · 4, 8 차): 그새 STOP · 회수 · 인수 · 끊김 ·
+                # 닫힘으로 끝난 작업, 조종권이 바뀐 작업, 손 리모컨이 쥔 몸에는 호출하지 않는다. 관문 (sdk_entry) 을 쥔 채
+                # 대조 · 표시하고 SDK 함수가 열리는 순간 놓으므로, 취소는 대조 전 (버림 · 정지 없음) 아니면 진입 뒤 (자세가
+                # 나감 · 회수 확인은 반환까지 미룸) 둘 중 하나다. 수신 실은 진입 순간만 기다린다.
                 with self._lock:
-                    if (self._posture is not job or self._closed.is_set()
-                            or not self.posture_authorized(job['lease'])):
-                        raise PostureCancelled(method)
-                    if self._hand_holds():
-                        self._posture_finish('FAILED', 'REMOTE_ACTIVE', None)   # 들어가지 않았으니 정지도 없음
-                        raise PostureCancelled(method)
+                    self.sdk_entry.acquire()
+                    try:
+                        if (self._posture is not job or self._closed.is_set()
+                                or not self.posture_authorized(job['lease'])):
+                            raise PostureCancelled(method)
+                        if self._hand_holds():
+                            self._posture_finish('FAILED', 'REMOTE_ACTIVE', None)   # 들어가지 않았으니 정지도 없음
+                            raise PostureCancelled(method)
+                    except BaseException:
+                        self.sdk_entry.release()
+                        raise
                     self._motion_inflight = True
                     self.posture_in_sdk = True
                     job['moved'] = True
+                return self._enter_sdk(raw)
+
+            def sdk():
                 result = call()
                 # SDK 가 받아들인 (0) 자세만 취소 뒤 정지를 빚진다. 예외 · 거절은 몸에 닿았는지 모르므로 쉬는 자세 생략에 맡긴다.
                 job['accepted'] = type(result) is int and result == 0
@@ -1034,9 +1069,22 @@ class Go2Sink:
         return failures <= STOP_BACKOFF_AFTER or failures % 10 == 0
 
     def _call(self, client, method, *args):
+        fn = getattr(client, method)
+        if method == 'StopMove':
+            # 엎드린 몸에는 어느 길로도 StopMove 를 내지 않는다 (Codex 12/04 8 차 3 · Go2 X 12/03 엎드린 몸의 StopMove 뒤
+            # 일어섬). 이미 고른 정지 (StandDown 앞 정지 · 사람 STOP) 라도 SDK 진입 바로 앞 최신 표본이 엎드림이면 생략한다.
+            # 관문을 쥔 채 최신 표본을 보고 SDK 함수가 열리는 순간 놓는다.
+            with self._lock:
+                self.sdk_entry.acquire()
+                lying = self._posture_sample().get('state') == 'LYING'
+                if lying:
+                    self.sdk_entry.release()
+            if lying:
+                logging.getLogger('foothold_agent.go2_direct.stop_rpc').warning('GO2_STOP_SKIPPED 엎드림이라 정지 명령 생략 (SDK 앞)')
+                return 0   # 빚진 정지 (_posture_stop_owed) 는 지우지 않는다: 몸이 일어서기 시작하면 다시 낸다
         started = time.monotonic()
         try:
-            code = getattr(client, method)(*args)
+            code = self._enter_sdk(fn, *args) if method == 'StopMove' else fn(*args)
         except BaseException as error:
             # SDK exception text (and arbitrary class names) can contain private
             # values. Keep the diagnostic vocabulary fixed and never print args.
@@ -1089,8 +1137,8 @@ class Go2Sink:
         return sample['state'] in ('LYING', 'SITTING') or sample['mode'] == 10
 
     def _resting_for_stop(self, sample):
-        if sample['still'] and sample['state'] == 'LYING':
-            # 엎드린 채 가만한 표본에는 어떤 길로도 StopMove 를 내지 않는다 (Codex 12/04 7 차 3 · Go2 X 12/03 엎드린 몸의
+        if sample['state'] == 'LYING':
+            # 엎드린 표본에는 (움직임 표본이어도, 8 차 3) 어떤 길로도 StopMove 를 내지 않는다 (Codex 12/04 7 차 3 · Go2 X 12/03 엎드린 몸의
             # StopMove 뒤 일어섬). 받아들인 자세 뒤 빚진 정지 (_posture_stop_owed) 는 몸이 일어서기 시작한 표본에서 나간다.
             return True
         return (sample['still'] and sample.get('sitting_settled', False)

@@ -318,7 +318,8 @@ def test_cleanup_emergency_failure_is_not_hidden_by_original_link_error(monkeypa
 def test_send_failure_stays_fatal_when_low_robot_is_moving(lane):
     from test_go2_posture import rig as posture_rig
     _, sink, normal, emergency, _, _, measured, _ = posture_rig(5)
-    measured(5, velocity=(.3, 0., 0.))
+    # 서 있는 채 움직이는 몸 (엎드린 몸에는 StopMove 를 아예 내지 않는다 · 8 차 3)
+    measured(1, body_height=.30, velocity=(.3, 0., 0.))
     stop_code(normal if lane == 'normal' else emergency, 3102)
     sink.apply(MotionCommand('stop', stop_generation=99), source='server')
     with pytest.raises(OutputError):
