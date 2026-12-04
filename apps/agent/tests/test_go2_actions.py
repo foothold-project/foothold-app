@@ -2,7 +2,7 @@
 import threading
 import time
 import pytest
-from foothold_agent.go2_direct.actions import ACTIONS, FLAGS, DANGEROUS, LOWLEVEL, LOWLEVEL_QUERY, NO_FACTORY, arguments
+from foothold_agent.go2_direct.actions import ACTIONS, FLAGS, DANGEROUS, LOWLEVEL, LOWLEVEL_QUERY, NO_FACTORY, TRACKED, arguments
 from foothold_agent.go2_direct.sdk import SportBoundary
 from foothold_agent.go2_direct.approval import Approval
 from test_go2_posture import rig
@@ -33,7 +33,8 @@ def test_each_mapping_is_exactly_one_call_and_never_repeated(action):
     else:
         # STOP has one additional existing safety pre-stop, not an action retry.
         assert calls == [(action, arguments(action, params(action)))] * (2 if action == 'StopMove' else 1)
-        assert sink.actions.result['status'] == 'SUCCEEDED'
+        # 보여 주는 동작은 수락 뒤 몸 추적이 끝날 때까지 RUNNING (서버 음성 주인이 그 뒤에 돌려줌 · Codex 12/04 반려 2)
+        assert sink.actions.result['status'] == ('RUNNING' if action in TRACKED else 'SUCCEEDED')
         assert sink.actions.result['sdk_code'] == 0
     assert session._state()['action_result'] == sink.actions.result
 
@@ -211,7 +212,7 @@ def test_routine_held_stop_is_published_without_cancelling_own_action():
         assert sink.actions.result['status'] == 'RUNNING'
     finally:
         release.set(); worker.join(2)
-    assert sink.actions.result['status'] == 'SUCCEEDED'
+    assert sink.actions.result['code'] == 'SDK_ACCEPTED'
 
 
 @pytest.mark.parametrize('source,offset', [('server', 1), ('phone', 0), ('nav2', 0)])
@@ -238,7 +239,7 @@ def test_request_ids_are_scoped_to_the_lease_not_a_previous_browser_connection()
     send(frame, lease_id='new-lease')
     sink.drain()
     assert calls == ['Hello','Hello']
-    assert sink.actions.result['status'] == 'SUCCEEDED'
+    assert sink.actions.result['code'] == 'SDK_ACCEPTED'
 
 
 
@@ -355,14 +356,95 @@ def test_start_posture_lie_down_and_stand_up_go_to_runner(tmp_path, monkeypatch)
 
 
 
-def test_greet_has_no_factory_sdk_call(tmp_path, monkeypatch):
-    # 팀장 11/26 10:17: 인사 (Greet) 는 순정 SDK 번호가 없다. 순정에서는 번호를 지어내지 않고 거부한다.
+def test_factory_greet_calls_factory_hello(tmp_path, monkeypatch):
+    # 인사 (Greet) 는 순정 SDK 번호가 없다 (팀장 11/26 10:17): 번호를 지어내지 않는다. 그래도 순정에서 거절하지 않고 순정
+    # Hello 로 부른다 (팀장 최상위 규칙 12/01 00:09 「모드 때문에 안 됨 금지」 · 12/04 Sports 에서 「인사해」 거절 · Codex 반려 1)
     from foothold_agent.policy import trace
     monkeypatch.setattr(trace, 'START_FLAG', tmp_path / 'foothold-start-active')
-    clock, sink, normal, _, _, _, _, frame = rig(0)
+    clock, sink, normal, _, _, _, measured, frame = rig(0)
     normal.Greet = lambda: pytest.fail('no factory Greet')
+    calls = []
+    normal.Hello = lambda: calls.append('Hello') or 0
     send(frame, 'Greet'); sink.drain(); sink.drain()
-    assert (sink.actions.result['status'], sink.actions.result['code']) == ('REJECTED', 'FACTORY_UNSUPPORTED')
+    assert calls == ['Hello']
+    assert (sink.actions.result['action'], sink.actions.result['code']) == ('Greet', 'SDK_ACCEPTED')
+    assert sink.actions.result['status'] == 'RUNNING' and sink.actions.executing is not None
     assert sink.actions.job is None
     boundary = SportBoundary(normal, Approval('fake', 'fake-serial', 1100), now=clock, wall=clock)
     with pytest.raises(AttributeError): boundary.Greet
+
+
+def test_tracked_action_result_ends_only_when_the_body_stops():
+    # Codex 12/04 음성 인사 반려 2: SDK 수락 (0) 은 몸 동작 끝이 아니다. 보여 주는 동작은 executing 추적이 끝날 때
+    # (새 측정 정지 표본 · 상한) 결과가 RUNNING -> SUCCEEDED. 서버 음성 주인은 그 뒤에 조종권을 돌려준다.
+    clock, sink, normal, _, session, _, measured, frame = rig(0)
+    normal.Heart = lambda: 0
+    send(frame, 'Heart'); sink.drain()
+    assert sink.actions.executing is not None
+    assert (sink.actions.result['status'], sink.actions.result['code']) == ('RUNNING', 'SDK_ACCEPTED')
+    assert session._state()['action_result']['status'] == 'RUNNING'
+    sink.actions.poll()
+    assert sink.actions.result['status'] == 'RUNNING'   # 새 측정 정지 표본 전에는 끝나지 않음
+    sink.actions.executing['deadline'] = clock()        # 추적 상한 (펌웨어는 끝을 알리지 않음)
+    sink.actions.poll()
+    assert sink.actions.executing is None
+    assert (sink.actions.result['status'], sink.actions.result['code']) == ('SUCCEEDED', 'SDK_ACCEPTED')
+
+
+def test_interrupted_tracked_action_reports_a_quiet_end():
+    _, sink, normal, _, _, _, _, frame = rig(0)
+    normal.Stretch = lambda: 0
+    send(frame, 'Stretch'); sink.drain()
+    assert sink.actions.result['status'] == 'RUNNING'
+    sink.actions.cancel()
+    assert (sink.actions.result['status'], sink.actions.result['code']) == ('FAILED', 'STOPPED')
+
+
+def test_stop_cannot_slip_between_final_action_check_and_sdk_entry():
+    # Codex 12/04 음성 인사 반려 4 (reproduce final_check_before_sdk): 마지막 권한 대조 직후 · SDK 진입 전에 실행기를 세우고
+    # 사람 STOP 을 넣으면 STOP 뒤에 Hello 가 들어갔다. 이제 대조와 진입이 한 원자 구간: 그 자리에서 STOP 은 기다렸다가
+    # SDK 진입 뒤에 적용된다 (나간 동작은 executing 취소 · 비상 StopMove). STOP 뒤 진입 0.
+    import inspect, sys
+    from concurrent.futures import ThreadPoolExecutor
+    from foothold_agent.go2_direct.actions import Actions
+    _, sink, normal, emergency, session, _, _, frame = rig(0)
+    order = []
+    normal.Hello = lambda: (order.append('Hello'), 0)[1]
+    emergency.StopMove = lambda: (order.append('StopMove'), 0)[1]
+    method = Actions.step
+    lines, start = inspect.getsourcelines(method)
+    marks = [i for i, line in enumerate(lines) if 's._enter_sdk(rpc' in line] or \
+        [i for i, line in enumerate(lines) if 'value = rpc(*' in line]
+    target = start + marks[0]
+    paused, resume = threading.Event(), threading.Event()
+
+    def trace(f, event, arg):
+        if event == 'line' and f.f_code is method.__code__ and f.f_lineno == target and not paused.is_set():
+            paused.set()
+            assert resume.wait(3)
+        return trace
+
+    def drain():
+        sys.settrace(trace)
+        try:
+            sink.drain()
+        finally:
+            sys.settrace(None)
+
+    def stop():
+        frame('stop', stop_ref=25, cause='user_stop')
+        order.append('stop-applied')
+
+    send(frame, 'Hello')
+    with ThreadPoolExecutor(2) as pool:
+        worker = pool.submit(drain)
+        assert paused.wait(2)
+        stopping = pool.submit(stop)
+        time.sleep(.2)
+        applied_before_entry = 'stop-applied' in order
+        resume.set()
+        worker.result(timeout=3)
+        stopping.result(timeout=3)
+    sink.check_watchdog()
+    assert not applied_before_entry
+    assert order.index('Hello') < order.index('stop-applied')

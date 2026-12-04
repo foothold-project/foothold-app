@@ -10,6 +10,15 @@ from collections import deque
 ACTIONS = frozenset('Damp BalanceStand StopMove StandUp StandDown RecoveryStand Euler Sit RiseSit SpeedLevel Hello Stretch Content Dance1 Dance2 SwitchJoystick Pose Scrape FrontFlip FrontJump FrontPounce Heart StaticWalk TrotRun EconomicGait LeftFlip BackFlip HandStand FreeWalk FreeBound FreeJump FreeAvoid ClassicWalk WalkUpright CrossStep AutoRecoverySet AutoRecoveryGet SwitchAvoidMode CheckMode SelectMode Greet'.split())
 # 순정 SDK 번호가 없는 동작: START 실행기에서만 (순정에서는 FACTORY_UNSUPPORTED · 번호를 지어내지 않음)
 NO_FACTORY = frozenset({'Greet'})
+# 순정에서는 같은 이름의 SDK 가 없는 앱 동작을 순정 SportClient 동작으로 부른다 (팀장 최상위 규칙 12/01 00:09 「어떤 모드든
+# 앱 동작 · 음성 명령 모두 가능, 모드 때문에 안 됨 금지」 · 12/04 순정 Sports 에서 「인사해」 가 FACTORY_UNSUPPORTED).
+# 인사 (Greet) = 순정 Hello (1016, 앞발 들어 인사). 번호를 지어내지 않는다: SportBoundary 는 여전히 Greet 이름을 만들지 않는다.
+# 결과의 action 이름은 앱 이름 (Greet) 그대로. START · AME2 는 실행기 키 (LOWLEVEL Greet L1+A) 그대로.
+FACTORY_SDK = {'Greet': 'Hello'}
+FACTORY_REJECT = NO_FACTORY - set(FACTORY_SDK)
+# SDK 수락 뒤 몸이 실제로 끝날 때까지 (아래 executing 추적) 결과를 RUNNING 으로 두는 보여 주는 동작 (Codex 12/04 음성 인사 반려 2):
+# 서버 음성 주인은 RUNNING 이 끝나야 조종권을 돌려준다. 걷기 설정 · 자세 · 조회는 지금처럼 수락이 곧 결과.
+TRACKED = frozenset({'Hello', 'Heart', 'Stretch', 'Greet', 'Scrape', 'Content', 'Dance1', 'Dance2'})
 FLAGS = frozenset('SwitchJoystick Pose HandStand FreeBound FreeJump FreeAvoid ClassicWalk WalkUpright CrossStep AutoRecoverySet'.split())
 DANGEROUS = frozenset('FrontFlip LeftFlip BackFlip FrontJump FrontPounce HandStand WalkUpright FreeJump FreeBound Damp'.split())
 # 저수준 (START) 제어 중 받는 동작 → START 실행기 리모컨 키. apps/contracts LowlevelAction 과 같아야 한다
@@ -22,7 +31,7 @@ TIMEOUT_S = 2.
 # Firmware does not report action completion. Bound the accepted-motion wait
 # generously, then resume ordinary STOP retries. StandUp/StandDown retain their
 # existing posture/STOP behavior; configuration/read-only RPCs never defer STOP.
-EXECUTION_MAX_S = {action: 60. for action in ACTIONS - NO_FACTORY - frozenset(
+EXECUTION_MAX_S = {action: 60. for action in ACTIONS - FACTORY_REJECT - frozenset(
     'StandUp StandDown StopMove SpeedLevel SwitchJoystick AutoRecoverySet AutoRecoveryGet SwitchAvoidMode CheckMode SelectMode'.split())}
 # Unitree SDK pinned rpc/internal.py; unknown firmware codes stay SDK_REJECTED.
 SDK_REASONS = {
@@ -80,7 +89,7 @@ class Actions:
         from .sink import start_active
         # START 중 순정 SDK 로는 읽기 전용 조회만. 나머지 새 요청은 request() 의 실행기 길로 간다.
         return ('START_ACTIVE' if start_active() and action not in LOWLEVEL_QUERY else
-                'FACTORY_UNSUPPORTED' if action in NO_FACTORY else
+                'FACTORY_UNSUPPORTED' if action in FACTORY_REJECT else
                 'NOT_AUTHORIZED' if not s.posture_authorized(lease) else
                 'STALE_STATE' if sample.get('sequence', -1) < 0 else
                 'MOVING' if s.pending != (0., 0., 0.) or s._ramp_velocity != (0., 0., 0.) or not sample['still'] else
@@ -160,7 +169,7 @@ class Actions:
                         return s._chain_request('action', request_id, action, lease, steps, params=params, confirmed=confirmed)
                     self.report(request_id, action, *self.runner(request_id, action, lease, confirmed))
                     return False
-                reason = ('FACTORY_UNSUPPORTED' if action in NO_FACTORY else
+                reason = ('FACTORY_UNSUPPORTED' if action in FACTORY_REJECT else
                           'BUSY' if self.job is not None or self.inflight or s._posture is not None else
                           'DUPLICATE' if (lease, request_id) in self.seen else
                           'BUSY' if self.executing is not None else
@@ -211,6 +220,7 @@ class Actions:
             if self.executing is not None:
                 active = self.executing
                 self.executing = None
+                self._tracked_end(active, 'FAILED', reason if reason == 'STOPPED' else 'MOTION_INTERRUPTED')
                 # Safety interruption must send immediately on BOTH lanes even
                 # if their last same-generation STOP was less than .20 s ago.
                 hold_reason = self.sink._hold_reason
@@ -229,6 +239,12 @@ class Actions:
             # 정지 · 취소는 이어 하는 일 (chain.py) 의 남은 단계도 지운다
             self.sink.chain.cancel(reason)
 
+    def _tracked_end(self, active, status, code):
+        # 수락 뒤 추적이 끝남: RUNNING 이던 같은 요청의 결과만 끝 상태로 (다른 요청 결과를 덮지 않음)
+        r = self.result
+        if active.get('action') in TRACKED and r is not None and r['request_id'] == active['request_id'] and r['status'] == 'RUNNING':
+            self.report(active['request_id'], active['action'], status, code, r.get('sdk_code'))
+
     def poll(self):
         with self.sink._lock:
             active = self.executing
@@ -239,6 +255,7 @@ class Actions:
                     self.cancel('AUTHORITY_LOST')
                 elif s.now() >= active['deadline']:
                     self.executing = None
+                    self._tracked_end(active, 'SUCCEEDED', 'SDK_ACCEPTED')
                     # Wake even a lane that had no pre-action STOP attempt.
                     s._stop_requested.set()
                 elif (s._measured_stop(active['generation']) and
@@ -246,6 +263,7 @@ class Actions:
                     # Acceptance is not completion. Only a newer measured stop
                     # (existing identity/generation/freshness gates) ends early.
                     self.executing = None
+                    self._tracked_end(active, 'SUCCEEDED', 'SDK_ACCEPTED')
             if self.job is not None:
                 if self.sink.now() >= self.job['deadline']:
                     self.cancel('TIMEOUT')
@@ -272,19 +290,36 @@ class Actions:
         code, mode, enabled, failure = None, None, None, None
         motion = False
         try:
-            rpc = getattr(s.client, job['action'])
+            rpc = getattr(s.client, FACTORY_SDK.get(job['action'], job['action']))
             # Lookup may initialize an SDK wrapper; STOP during it cancels the call.
-            with s._lock:
+            # 마지막 대조와 SDK 진입을 한 원자 구간으로 (Codex 12/04 음성 인사 반려 4: 대조 직후 · 진입 전 사람 STOP 이 끼면
+            # STOP 뒤에 옛 동작이 SDK 에 들어감). _lock 과 진입 관문 (sdk_entry) 을 쥔 채 대조하고, SDK 함수의 첫 프레임이
+            # 열리는 순간 (_enter_sdk) 둘 다 놓는다. STOP · 취소 (actions.stop · cancel, 모두 _lock) 는 대조 전 (버림) 아니면
+            # 진입 뒤 (나간 동작은 executing 취소 · 비상 StopMove) 둘 중 하나다. RPC 가 도는 동안에는 쥐지 않는다.
+            s._lock.acquire()
+            try:
                 if self.job is not job:
+                    s._lock.release()
                     return
                 reason = self.reason(job['lease'], job['action'], job['confirmed'])
                 if reason:
                     self.cancel(reason)
+                    s._lock.release()
                     return
                 motion = job['action'] in EXECUTION_MAX_S or job['action'] in ('StandUp', 'StandDown')
                 if motion:
                     s._motion_inflight = True
-            value = rpc(*job['args'])
+                gate = getattr(s, 'sdk_entry', None)
+                if gate is not None:
+                    gate.acquire()
+            except BaseException:
+                s._lock.release()
+                raise
+            if gate is not None:
+                value = s._enter_sdk(rpc, *job['args'], also=s._lock)
+            else:
+                s._lock.release()
+                value = rpc(*job['args'])
             if job['action'] in ('CheckMode', 'AutoRecoveryGet'):
                 code, data = value
                 if job['action'] == 'CheckMode' and isinstance(data, dict):
@@ -319,6 +354,8 @@ class Actions:
                         self.executing = dict(job, generation=s.generation,
                             deadline=s.now()+EXECUTION_MAX_S[job['action']],
                             sequence=s._posture_sample().get('sequence', -1))
-                    self.report(job['request_id'], job['action'], 'SUCCEEDED' if ok else 'FAILED',
+                    tracking = ok and self.executing is not None and self.executing['request_id'] == job['request_id'] \
+                        and job['action'] in TRACKED
+                    self.report(job['request_id'], job['action'], 'RUNNING' if tracking else 'SUCCEEDED' if ok else 'FAILED',
                                 'SDK_ACCEPTED' if ok else failure or (SDK_REASONS.get(code, 'SDK_REJECTED') if valid else 'SDK_REJECTED'),
                                 code if valid else None, mode=mode, enabled=enabled)

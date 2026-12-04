@@ -252,7 +252,7 @@ def test_factory_buttons_still_go_to_firmware(kind, name, sdk):
     send(frame, name)
     sink.drain(); sink.drain()
     assert names(normal) == [sdk]
-    assert sink.actions.result['status'] == 'SUCCEEDED'
+    assert sink.actions.result['code'] == 'SDK_ACCEPTED'
 
 
 # ---- 단계 도중 멈춤 · 시간 초과 · 순정 정지 (reviewer 12/01 01:04 지적: 지키는 시험이 없던 것) ----
