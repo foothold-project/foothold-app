@@ -31,7 +31,7 @@ QR_CUE_GAP_S = 12.0  # 위치 안내 말 (qr-none 등, 4 초마다) 의 같은 �
 QR_PROMPT_S = 60.0  # --wait-qr: 「QR 을 보여 주세요」 간격 (팀장 12/04 16:24 「1 분마다」)
 
 
-def wait_for_setup_qr(read_qr, say, stop, *, every=QR_PROMPT_S, tick=None, chunk=5.0):
+def wait_for_setup_qr(read_qr, say, stop, *, every=QR_PROMPT_S, tick=None, chunk=3.0):
     """--wait-qr (12/04): 아직 등록 안 된 로봇은 켜져 있는 동안 앞 카메라로 설치 QR 을 계속 기다린다 (30 초 한 번이 아님).
     every 초마다 「QR 을 보여 주세요」 한 번. 멈춤 (stop) 이면 None. 읽은 글은 setup_with_qr 가 확인한다.
     tick 이 있으면 chunk 초마다 부른다 (음성 6 자리 번호 · SpokenCode, 번호로 등록되면 CodePaired 를 올린다)."""
@@ -47,6 +47,56 @@ def wait_for_setup_qr(read_qr, say, stop, *, every=QR_PROMPT_S, tick=None, chunk
             if tick is not None:
                 tick()
     return None
+
+
+TICKET_CHECK_S = 3.0  # QR 기다리는 동안 등록 표가 생겼는지 보는 간격 (현민 실기 19:35)
+
+
+def ticket_places(config):
+    """등록 표 자리: --config 옆과 설치 스크립트가 두는 ~/.config/foothold/ (묶음 launch.py 는 ~/foothold-robot/private/)."""
+    return (credential_path(config).with_name('enroll-ticket'), Path.home()/'.config'/'foothold'/'enroll-ticket')
+
+
+def take_ticket(config):
+    ticket = None
+    for place in ticket_places(config):
+        ticket = take_install_ticket(place) or ticket  # 읽은 표는 모두 지운다
+    return ticket
+
+
+class TicketClaimed(Exception):
+    """QR 기다리는 중 생긴 등록 표로 claim 했다: 이 pairing 으로 poll 하러 간다."""
+    def __init__(self, pairing):
+        super().__init__('claimed by install ticket')
+        self.pairing = pairing
+
+
+class TicketWatch:
+    """현민 실기 19:35: 설치 스크립트가 install.sh (자동 시작 켬) 뒤에 표를 써서, 먼저 뜬 에이전트가 표 없이 QR 기다림에
+    들어갔다. QR 을 기다리는 동안 every 초마다 표를 보고, 생기면 바로 claim 해 TicketClaimed 를 올린다."""
+
+    def __init__(self, config, factory, server, serial, *, clock=time.monotonic, every=None):
+        self.config, self.factory, self.server, self.serial, self.clock = config, factory, server, serial, clock
+        self.every = TICKET_CHECK_S if every is None else every
+        self.last = None
+
+    def __call__(self):
+        now = self.clock()
+        if self.last is not None and now - self.last < self.every:
+            return
+        self.last = now
+        ticket = take_ticket(self.config)
+        if ticket is None:
+            return
+        attempt = self.factory(self.server)
+        try:
+            attempt.claim_install(ticket, self.serial)
+        except (OSError, ValueError, KeyError) as error:
+            logging.getLogger(__name__).warning('설치 등록 표를 쓰지 못함 (%s): QR 등록을 계속 기다립니다',
+                                                getattr(error, 'code', None) or type(error).__name__)
+            return
+        logging.getLogger(__name__).warning('QR 기다리는 중 설치 등록 표로 서버에 등록했습니다')
+        raise TicketClaimed(attempt)
 
 
 CODE_AFTER_S = 30.0  # QR 을 이만큼 못 읽으면 6 자리 음성 번호 (팀장 12/04 19:13)
@@ -206,6 +256,10 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
     report = await asyncio.to_thread(preflight, args.wheel_dir)
     status.update(preflight={'installation_ready': report['installation_ready'], 'issues': report['issues']})
     saved_credentials = credentials = load(args.config)
+    if credentials is not None and args.server and any(p.exists() for p in ticket_places(args.config)):
+        # 현민 실기 19:35: 등록 표가 있으면 예전 등록 정보 (private/) 보다 표가 먼저. 표가 실패하면 예전 것으로 돌아간다.
+        logging.getLogger(__name__).warning('설치 등록 표가 있어 예전 등록 정보 대신 표로 등록합니다')
+        credentials = None
     server = origin(args.server) if args.server else ws_origin(credentials.agent_ws_url) if credentials else None
     # --wait-qr 는 저장된 연결 (private/agent.json) 이 없을 때만 설치 QR 기다림이 된다. 등록된 기체는 그대로 (Go2 X).
     wait_qr = getattr(args, 'wait_qr', False) and credentials is None
@@ -260,10 +314,7 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
             # 표가 없거나 거절 · 실패면 지금처럼 QR 을 기다린다 (뒤로 물림).
             # 설치 스크립트 (서버 8d2f3970a) 는 ~/.config/foothold/ 에 둔다. 묶음 launch.py 의 --config 는
             # ~/foothold-robot/private/ 라 둘 다 본다 (먼저 찾은 것을 쓰고, 읽은 표는 모두 지운다).
-            ticket = None
-            for place in (credential_path(args.config).with_name('enroll-ticket'),
-                          Path.home()/'.config'/'foothold'/'enroll-ticket'):
-                ticket = take_install_ticket(place) or ticket
+            ticket = take_ticket(args.config)
             if ticket is not None:
                 attempt = pairing_factory(server)
                 try:
@@ -274,6 +325,10 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
                 except (OSError, ValueError, KeyError) as error:
                     logging.getLogger(__name__).warning('설치 등록 표를 쓰지 못함 (%s): QR 등록을 기다립니다',
                                                         getattr(error, 'code', None) or type(error).__name__)
+                    if saved_credentials is not None and saved_credentials.robot_serial == serial:
+                        # 표가 우선이었지만 실패: 예전 등록 정보로 그대로 붙는다 (QR 기다림 아님).
+                        credentials, wait_qr = saved_credentials, False
+                        setup_qr = getattr(args, 'setup_qr', False)
         if setup_qr:
             # wifiqr-1202 N3: one QR moves the robot to the field Wi-Fi, then claims (or, already paired, only moves).
             status.update(mode='폰 앱의 설치 QR 을 로봇 앞 카메라에 보여 주세요')
@@ -303,7 +358,12 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
             if wait_qr and server is not None:
                 if announce_code is None:
                     from foothold_agent.voice.runner import announce_pair_code as announce_code
-                tick = SpokenCode(pairing_factory, server, serial, announce_code)
+                ticks = (TicketWatch(args.config, pairing_factory, server, serial),
+                         SpokenCode(pairing_factory, server, serial, announce_code))
+
+                def tick():
+                    for each in ticks:
+                        each()
             reader = (partial(wait_for_setup_qr, setup_qr_reader, say, stop, every=QR_PROMPT_S, tick=tick)
                       if wait_qr else setup_qr_reader)
             while True:
@@ -321,6 +381,10 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
                     # --wait-qr: 맞지 않는 QR · 와이파이 실패 · 등록 거절은 원래 와이파이로 돌아온 뒤 다시 기다린다.
                     if not wait_qr or not error.returned:
                         raise
+                except TicketClaimed as claimed:
+                    pairing, by_ticket = claimed.pairing, True
+                    status.update(mode='설치 명령으로 등록 중')
+                    break
                 except CodePaired as by_code:
                     pairing = CodeResult(server, by_code.credentials)
                     logging.getLogger(__name__).warning('음성 등록 번호로 등록이 확정됐습니다')

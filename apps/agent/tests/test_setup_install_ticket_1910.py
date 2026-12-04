@@ -121,3 +121,88 @@ def test_ticket_from_install_script_place_when_config_is_elsewhere(tmp_path, mon
         assert load(path).agent_token == TOKEN
     asyncio.run(scenario())
     assert reads == [] and not (home / '.config' / 'foothold' / 'enroll-ticket').exists()
+
+
+def test_ticket_written_while_waiting_for_qr_is_claimed(tmp_path, monkeypatch):
+    """현민 실기 19:35: 에이전트가 먼저 떠서 QR 을 기다리는 중에 설치 스크립트가 표를 쓴다 → 몇 초 안에 읽어 claim."""
+    from foothold_agent.setup import __main__ as setup
+    monkeypatch.setattr(setup, 'QR_PROMPT_S', .2)
+    monkeypatch.setattr(setup, 'TICKET_CHECK_S', 0)
+    monkeypatch.setattr(setup, 'CODE_AFTER_S', 3600)
+    real = setup.wait_for_setup_qr
+    monkeypatch.setattr(setup, 'wait_for_setup_qr', lambda *a, **k: real(*a, **{**k, 'chunk': .05}))
+    path = tmp_path / 'private' / 'agent.json'
+    path.parent.mkdir(mode=0o700, parents=True)
+
+    def frames(n):
+        if n == 5:
+            (path.parent / 'enroll-ticket').write_text(TICKET)
+        return None
+    subscriptions, reads = camera(frames)
+    voice = Voice()
+
+    async def scenario():
+        calls, used = [], []
+
+        async def runtime(value, *args, **kwargs):
+            used.append(value.agent_token)
+        await setup.connect(ticket_args(path), Status(), asyncio.Event(),
+                            **{**setup_dependencies(), 'subscriptions_factory': subscriptions},
+                            pairing_factory=lambda server: Pairing(server, post=ticket_post(calls)),
+                            runtime=runtime, announce_setup=voice)
+        assert used == [TOKEN] and load(path).agent_token == TOKEN
+        assert [c[0] for c in calls] == ['/api/v1/pairing/install/claim', f'/api/v1/pairing/{PID}/poll']
+    asyncio.run(scenario())
+    assert len(reads) >= 5 and voice.cues[0] == 'qr-show' and voice.cues[-1] == 'registered'
+    assert not (path.parent / 'enroll-ticket').exists()
+
+
+def test_ticket_beats_saved_registration(tmp_path):
+    """현민 실기 19:35: private/ 에 예전 등록이 있어도 표가 있으면 표로 새로 등록한다."""
+    from foothold_agent.setup import __main__ as setup
+    from foothold_agent.setup.storage import save
+    from test_setup_pairing import credentials
+    subscriptions, reads = camera(lambda n: None)
+
+    async def scenario():
+        path = tmp_path / 'private' / 'agent.json'
+        save(credentials('wss://app.example.invalid/api/v1/agent/ws').__class__(
+            '00000000-0000-4000-8000-0000000000aa', SERIAL, 'old-token-' + 'x' * 33,
+            'wss://app.example.invalid/api/v1/agent/ws'), path)
+        (path.parent / 'enroll-ticket').write_text(TICKET)
+        calls, used = [], []
+
+        async def runtime(value, *args, **kwargs):
+            used.append(value.agent_token)
+        await setup.connect(ticket_args(path), Status(), asyncio.Event(),
+                            **{**setup_dependencies(), 'subscriptions_factory': subscriptions},
+                            pairing_factory=lambda server: Pairing(server, post=ticket_post(calls)),
+                            runtime=runtime, announce_setup=Voice())
+        assert calls[0][0] == '/api/v1/pairing/install/claim'
+        assert used == [TOKEN] and load(path).agent_token == TOKEN
+    asyncio.run(scenario())
+    assert reads == []
+
+
+def test_refused_ticket_keeps_saved_registration(tmp_path):
+    from foothold_agent.setup import __main__ as setup
+    from foothold_agent.setup.storage import save
+    from test_setup_pairing import credentials
+    subscriptions, reads = camera(lambda n: None)
+
+    async def scenario():
+        path = tmp_path / 'private' / 'agent.json'
+        old = credentials('wss://app.example.invalid/api/v1/agent/ws')
+        save(old, path)
+        (path.parent / 'enroll-ticket').write_text(TICKET)
+        calls, used = [], []
+
+        async def runtime(value, *args, **kwargs):
+            used.append(value.agent_token)
+        await setup.connect(ticket_args(path), Status(), asyncio.Event(),
+                            **{**setup_dependencies(), 'subscriptions_factory': subscriptions},
+                            pairing_factory=lambda server: Pairing(server, post=ticket_post(calls, refuse=True)),
+                            runtime=runtime, announce_setup=Voice())
+        assert [c[0] for c in calls] == ['/api/v1/pairing/install/claim'] and used == [TOKEN] and load(path) == old
+    asyncio.run(scenario())
+    assert reads == []
