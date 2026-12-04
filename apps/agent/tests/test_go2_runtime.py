@@ -182,6 +182,13 @@ def test_authenticated_ws_move_stop_feedback_resume_and_outages(env, monkeypatch
                     dds.enabled = False
                 # No more phone commands. Ticks and feedback must NOT feed the
                 # original input's independent 0.30 s watchdog.
+                if outage == 'input':
+                    # Owner 12/04: a late operator input stands the robot at zero, never a latch.
+                    await until(lambda: sink.pending == (0., 0., 0.) and sink._input_paused, task, timeout=1.)
+                    await asyncio.sleep(.2)
+                    assert not sink.latched and not hub.session.core.latch
+                    assert sink.pending == (0., 0., 0.)
+                    return
                 await until(lambda: sink.latched and hub.session.core.latch, task, timeout=1.)
                 assert sink.pending == (0., 0., 0.)
                 assert dds.initializations == [(0, 'fake0')]

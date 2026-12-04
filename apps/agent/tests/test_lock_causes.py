@@ -141,7 +141,7 @@ def test_revoke_distinguishes_failed_operand(failure, expected, caplog):
 
 
 @pytest.mark.parametrize('failure,expected', [('apply','output_apply_stalled'),
-    ('drain','output_drain_stalled'), ('input','output_input_stale')])
+    ('drain','output_drain_stalled')])
 def test_output_watchdog_subcause_does_not_change_hold(failure, expected, caplog):
     clock = Clock()
     sink = Go2Sink(FakeSport(), FakeSport(), now=clock, offline_test_mode=True, phone_watchdog=True)
@@ -155,6 +155,28 @@ def test_output_watchdog_subcause_does_not_change_hold(failure, expected, caplog
     assert sink.check_watchdog()
     assert sink.latched and sink.pending == Z
     assert any(f'kind=lock cause={expected} source=agent ' in x for x in records(caplog))
+
+
+def test_late_operator_input_zeroes_without_latch_and_resumes(caplog):
+    """Owner 12/01 00:09 · 12/04: only app STOP and voice STOP latch. Input older than 0.30 s while
+    apply and drain are alive: zero (stand), one stop record, no lock, no stall sequence; next input moves."""
+    clock = Clock()
+    sink = Go2Sink(FakeSport(), FakeSport(), now=clock, offline_test_mode=True, phone_watchdog=True)
+    sink.select_source('phone')
+    unlock(sink, clock)
+    sink.apply(command(), source='phone', input_received_at=clock())
+    sink.apply(command(velocity=(1., 0., 0.)), source='phone', input_received_at=clock())
+    sequence = sink.output_safety()[0]
+    caplog.clear()
+    clock.value += .31
+    sink._last_apply = sink._last_drain = clock()
+    sink.check_watchdog()
+    sink.drain()
+    assert not sink.latched and sink.pending == Z and sink.output_safety() == (sequence, False)
+    assert [x for x in records(caplog) if 'output_input_stale' in x and 'kind=stop' in x]
+    assert not [x for x in records(caplog) if 'kind=lock' in x]
+    sink.apply(command(velocity=(1., 0., 0.)), source='phone', input_received_at=clock())
+    assert sink.pending == (1., 0., 0.) and not sink.latched
 
 
 def test_deadman_zero_does_not_latch_or_release(caplog):

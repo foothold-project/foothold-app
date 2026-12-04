@@ -166,8 +166,11 @@ def test_periodic_core_outputs_do_not_refresh_original_phone_input_deadline():
         sink.apply(command(velocity=(1.5, 0., 0.)), source='phone', input_received_at=original_input)
         sink.drain()
         sink.check_watchdog()
-    assert sink.latched and sink.pending == (0., 0., 0.)
-    assert sink.emergency_client.calls[-1][0] == 'StopMove'
+    # Owner 12/04: the stale original input stands the robot at zero without a latch.
+    assert not sink.latched and sink.pending == (0., 0., 0.)
+    assert sink.client.calls[-1][0] == 'StopMove'
+    sink.apply(command(velocity=(1.5, 0., 0.)), source='phone', input_received_at=now())
+    assert sink.pending == (1.5, 0., 0.)  # a fresh input moves again, no unlock
 
 
 def test_phone_watchdog_requires_original_input_time_for_nonzero():
@@ -191,8 +194,8 @@ def test_input_deadline_boundary_holds_without_failing_service():
     sink.apply(command('unlock'), source='phone')
     sink.apply(command(), source='phone')
     sink.apply(command(velocity=(1.5, 0., 0.)), source='phone', input_received_at=0.)
-    assert sink.latched and sink.error is None and sink.pending == (0., 0., 0.)
-    assert sink._stop_requested.is_set()
+    assert not sink.latched and sink.error is None and sink.pending == (0., 0., 0.)
+    assert not sink._stop_requested.is_set()
 
 
 class CallbackGate:
