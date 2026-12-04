@@ -100,13 +100,16 @@ TEMPLATES = {
     # 근무조 · 대기조 교대 (팀장 12/03 03:46, shift.py)
     'SHIFT_CHANGED': '조 교대 · {action}가 근무조가 됐습니다 (로봇 {count}대).',
     'SHIFT_HANDOVER': '교대 {minutes}분 전 · 새 순찰 시작을 보류하고 {action}에 인계합니다 (로봇 {count}대).',
+    'SHIFT_DUTY_FILLED': '근무조 칸 채움 · {action} 순찰 칸 {count}개를 넣었습니다.',
     'SHIFT_SUBSTITUTED': '{robot} 일정 임무를 대기조 로봇이 대신 맡았습니다 · 받은 로봇 {action} · 까닭 {reason}.',
     'SHIFT_SUBSTITUTE_FAILED': '대기조 {robot}{subject} 대신 맡은 일정 임무를 시작하지 못했습니다 ({reason}).',
     'SHIFT_SUBSTITUTE_NONE': '{robot} 일정 임무를 대신 맡을 대기조 로봇이 없습니다 ({reason}).',
+    'SHIFT_SEAT_TAKEN': '{robot} 근무조 자리를 이어 받았습니다 · 내준 로봇 {action}.',
     'SHIFT_SENT_HOME': '{robot} 임무를 멈추고 충전 자리로 돌아갑니다 ({reason}).',
     'SHIFT_CHARGE_STARTED': '{robot} 배터리가 낮아 충전을 시작했습니다 ({reason}).',
     'SHIFT_RESTING': '{robot} {reason} 뒤 {minutes}분 쉽니다. 그동안 순찰은 다른 로봇이 맡습니다.',
     'SHIFT_SOURCE_STILL_MOVING': '{robot}이 아직 서지 않아 정지를 다시 보냅니다 ({reason}). 선 것을 확인한 뒤 대기조가 넘겨받습니다.',
+    'SLOT_DEFERRED_BY_RUN': '{robot} 실행 중이라 {reason} 칸을 실행이 끝난 뒤 시작합니다.',
     # 현실 사건 모의 (팀장 12/02 14:52 · 04:20, sim_events.py)
     'SIM_EVENT_INJECTED': '{robot} 순찰 중 현실 사건 모의 · {action} ({reason}).',
     'SIM_EVENT_LINK_RESTORED': '{robot} 통신이 다시 이어졌습니다. 끊긴 {seconds}초 동안의 상태 · 영상은 미확보입니다.',

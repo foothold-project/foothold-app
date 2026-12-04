@@ -169,7 +169,7 @@ def test_availability_demo_follows_robot_summary(simulation_context, seeded):
 
 
 def test_demo_robot_battery_swap_slot_is_charging(simulation_context, seeded):
-    """11/29 팀장 00:33: 데모 로봇 (시뮬 · demo) 의 배터리 교체 칸 동안만 CHARGING. demo 를 끄면 BUSY, 칸 밖은 FREE."""
+    """11/29 팀장 00:33: 시뮬 로봇의 배터리 교체 칸 동안 CHARGING (12/04 부터 demo 를 꺼도), 칸 밖은 FREE."""
     client, sim, cfg, rid, launcher = simulation_context
     headers = csrf(client, 'one')
     assert client.post(P + '/simulation/robots', headers=headers,
@@ -185,7 +185,8 @@ def test_demo_robot_battery_swap_slot_is_charging(simulation_context, seeded):
     assert item('2026-12-05T02:00:00Z', '2026-12-05T02:30:00Z')['state'] != 'CHARGING'
     assert client.patch(P + '/robots/' + rid, headers=csrf(client, 'admin'), json={'demo': False}).status_code == 200
     headers = csrf(client, 'one')
-    assert item('2026-12-05T01:10:00Z', '2026-12-05T01:11:00Z')['state'] == 'BUSY'
+    # 조정 12/04 07:35: 데모가 아닌 시뮬 로봇도 교체 칸에서 충전한다 (scheduler.charging 과 같은 규칙)
+    assert item('2026-12-05T01:10:00Z', '2026-12-05T01:11:00Z')['state'] == 'CHARGING'
 
 
 def test_demo_robot_run_slot_is_busy_not_charging(maps, seeded):

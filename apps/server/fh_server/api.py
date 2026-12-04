@@ -179,6 +179,7 @@ class Settings:
     incident_ffmpeg: str | None = None
     incident_render: tuple[str, str] | None = None
     schedule_real_robots: bool = False  # 실기 예약 실행 (①) 을 여는 한 곳. 실기 STOP 확인 뒤에만 켠다 (11/28 10:58)
+    duty_autofill: bool = False  # 근무조 칸 자동 채우기 (duty_autofill.py, from_env 기본 켬 · FH_DUTY_AUTOFILL=0 으로 끔, 시험은 직접)
     push_vapid_key_file: str | None = None
     push_vapid_subject: str | None = None
     camera_turn_url: str | None = None
@@ -216,6 +217,7 @@ class Settings:
                    incident_ffmpeg=incident_ffmpeg(os.environ),
                    incident_render=incident_render(os.environ),
                    schedule_real_robots=os.environ.get('FH_SCHEDULE_REAL_ROBOTS', '0') == '1',
+                   duty_autofill=os.environ.get('FH_DUTY_AUTOFILL', '1') == '1',
                    sim_low_battery_pairs=parse_pairs(os.environ.get('FH_SIM_LOW_BATTERY_PAIRS', '')),
                    simmgr_url=os.environ.get('FH_SIM_MANAGER_URL'), simmgr_auth_file=os.environ.get('FH_SIM_AUTH_FILE'),
                    sim_terrain_dir=os.environ.get('FH_SIM_TERRAIN_DIR') or None,
@@ -1466,7 +1468,8 @@ def create_app(settings: Settings | None = None):
     from . import scheduler
     app.state.scheduler = scheduler.Scheduler(app.state.realtime, factory, settings.org_id,
                                               real_enabled=settings.schedule_real_robots,
-                                              low_battery_pairs=settings.sim_low_battery_pairs)
+                                              low_battery_pairs=settings.sim_low_battery_pairs,
+                                              duty_autofill=settings.duty_autofill)
     from . import handover
     handover.install(app, DB, Identity, fail)
     from . import route_recovery

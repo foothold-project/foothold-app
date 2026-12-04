@@ -97,6 +97,8 @@ class Body(Worker):
             self.hot_c = f['temp_c']
         elif kind == 'FALL':
             self.fall_now, self.fell_at = True, now
+        elif kind == 'PATH_BLOCKED':
+            pass  # 길 막힘: 몸이 seconds 동안 선다 (child.mjs). 가짜 몸은 순찰 길이 (PATROL) 안에서 기다린 셈으로 둔다
         elif kind == 'LINK_DROP':
             if self.run is not None and self.run['status'] == 'MOVING':  # execution_disconnected: PAUSED LINK_LOST
                 self.run = {**self.run, 'status': 'PAUSED', 'wait_reason': 'LINK_LOST'}
@@ -188,10 +190,10 @@ def patrols(seeded, good, robot, windows):
     engine.dispose()
 
 
-def run_day(demo, seeded, *, rate=0.0, seed='1203', out=None):
+def run_day(demo, seeded, *, rate=0.0, seed='1203', out=None, variable=0.0):
     """정본 하루 틀 (06:00 → FH_DAYFRAME_UNTIL_H:30 KST) 을 돌리고 {low, trace, events, slots} 를 돌려준다."""
     client, sched, clock = demo
-    sched.sim_event_config = (rate, seed)  # 현실 사건 모의 (0 = 끔, 기존 하루 틀)
+    sched.sim_event_config = (rate, seed, variable) if variable else (rate, seed)  # 현실 사건 모의 (0 = 끔, 기존 하루 틀)
     dock = lambda: dict(x=DOCK[0], y=DOCK[1], yaw=0.0, floor_id=good['floor_id'], map_version_id=good['map_version_id'])
     good = synthetic_assignment(seeded)
     set_robots(seeded, mine=dict(simulation=True, demo=True, shift_crew='DAY', charge_pose=dock()),
@@ -292,12 +294,13 @@ def test_a_crew_day_with_real_world_incidents_about_ten_percent(demo, seeded):
     FH_SIM_EVENT_SEED 로 바꿀 수 있다 (기본 0.1 · '1203')."""
     rate = float(os.environ.get('FH_SIM_EVENT_RATE', '0.1'))
     seed = os.environ.get('FH_SIM_EVENT_SEED', '1203')
-    day = run_day(demo, seeded, rate=rate, seed=seed, out=os.environ.get('FH_SIM_EVENTS_OUT'))
+    variable = float(os.environ.get('FH_SIM_VARIABLE_RATE', '0'))  # 변수 (넘어짐 · 임무 실패 · 고장), 12/04
+    day = run_day(demo, seeded, rate=rate, seed=seed, out=os.environ.get('FH_SIM_EVENTS_OUT'), variable=variable)
     events, slots = day['events'], day['slots']
     missions = [s for s in slots if s['kind'] == 'CONFIRMED' and not s['memo'].startswith('대신 맡기')]
     start = sim_events.op_day(kst(3, 12, 0), ['07:00', '19:00'])
-    planned = sim_events.pick(seed, start.date(), [UUID(s['id']) for s in missions], rate)
-    assert len(planned) == int(len(missions) * rate + 0.5)  # 그날 임무의 약 10 % (재현: 같은 씨앗 · 같은 칸)
+    planned = sim_events.pick(seed, start.date(), [UUID(s['id']) for s in missions], rate, variable)
+    assert len(planned) == int(len(missions) * rate + 0.5) + int(len(missions) * variable + 0.5)  # 그날 임무의 약 10 % (재현: 같은 씨앗 · 같은 칸)
     injected = [e for e in events if e['code'] == 'SIM_EVENT_INJECTED']
     assert {e['data']['slot_id'] for e in injected} <= {str(s) for s in planned}
     assert [e['data']['kind'] for e in injected] == [planned[UUID(e['data']['slot_id'])]['kind'] for e in injected]
@@ -305,7 +308,8 @@ def test_a_crew_day_with_real_world_incidents_about_ten_percent(demo, seeded):
     assert len(injected) == len(started), (injected, started)  # 시작한 고른 칸마다 한 번
     assert all(e['robot'] in ('mine', 'theirs') for e in injected)  # 실기 칸은 없다 (시뮬 둘만)
     got = [k for name in ('mine', 'theirs') for k, _ in day['got'][name]]
-    assert sorted(got) == sorted(e['data']['kind'] for e in injected)  # 몸이 받은 사건 = 서버가 남긴 사건
+    assert sorted(got) == sorted(e['data']['kind'] for e in injected  # 몸이 받은 사건 = 서버가 남긴 사건 (서버만 다루는 변수 빼고)
+                                 if e['data']['kind'] not in sim_events.SERVER_ONLY)
     for e in injected:
         result = handled(day, e)
         e['handled'] = result
@@ -320,6 +324,12 @@ def test_a_crew_day_with_real_world_incidents_about_ten_percent(demo, seeded):
             # 넘어진 칸은 끝냄 상태로 닫힌다 (이전: STARTED 로 남아 다음 순찰이 RUN_ACTIVE 로 넘어가고 배터리 0 %)
             source = next(x for x in slots if x['id'] == e['data']['slot_id'])
             assert (source['state'], source['code']) == ('FAILED', 'ROBOT_FALLEN'), source
+            assert result['took'][:1] == ['SHIFT_SUBSTITUTED'] or 'SHIFT_SUBSTITUTE_NONE' in result['took'], result
+        elif kind == 'PATH_BLOCKED':
+            assert result['took'] == [], result  # 길 막힘은 자리를 비우지 않는다
+        elif kind in sim_events.SERVER_ONLY:
+            source = next(x for x in slots if x['id'] == e['data']['slot_id'])
+            assert source['state'] == 'FAILED' and source['code'] in ('SIM_MISSION_FAILED', 'ROBOT_BREAKDOWN'), source
             assert result['took'][:1] == ['SHIFT_SUBSTITUTED'] or 'SHIFT_SUBSTITUTE_NONE' in result['took'], result
         else:
             assert result['restored'] == 1 and result['unsecured_s'][0] > 0, result
