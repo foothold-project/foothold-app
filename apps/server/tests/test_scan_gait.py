@@ -25,6 +25,16 @@ def test_point_lio_start_frame_carries_classic_and_save_ends_scan(setup):
     assert save and 'gait' not in save[0]
 
 
+def test_scan_gait_off_env_drops_gait_from_start(setup, monkeypatch):
+    # mai 12/04 16:36: 몸 걸음 확인을 못 받는 현장 우회. FH_SCAN_GAIT=off 면 start 에 gait 가 없다 (그 밖은 기본 그대로)
+    monkeypatch.setenv('FH_SCAN_GAIT', 'off')
+    http, headers, floor, rid, rt, peer, _ = setup
+    start(setup)
+    frame = next(x for x in peer.queue._queue if x.get('t') == 'slam')
+    assert frame['op'] == 'start' and 'gait' not in frame
+    assert rt.mapping.scanning(rid)
+
+
 def test_cancel_ends_scan(setup):
     http, headers, floor, rid, rt, peer, _ = setup
     initial = start(setup)
