@@ -32,6 +32,9 @@ SCAN_LATCHED = ('SCAN_LATCHED', '정지 잠금 · 조종 시작으로 풀기')
 SCAN_GAIT_FAILED = 'SCAN_GAIT_FAILED'
 # 바꾸기가 SUCCEEDED 된 뒤 신선한 표본에서 Classic (2010) 을 기다리는 상한. 넘으면 SCAN_GAIT_FAILED (다시 누르기).
 SCAN_CONFIRM_S = 3.
+# 바꾸기 요청이 접수 (SUCCEEDED · REJECTED · FAILED) 되지 않은 채 머무는 상한. 몸 표본이 끊기면 pending 이 끝나지 않아
+# start 를 영영 붙잡았다 (조선대 12/04 16:17). 넘으면 SCAN_GAIT_FAILED (다시 누르기) 로 닫는다.
+SCAN_PENDING_S = 8.
 SCAN_TODO = {'GAIT_NOT_STANDING': '일어선 뒤 다시 누르기', 'GAIT_LEASE_LOST': '리모컨에서 손 떼고 다시 누르기',
              'GAIT_MOVING': '멈춘 뒤 다시 누르기'}   # 시간 초과 · SDK 오류 · 그 밖은 '다시 누르기'
 
@@ -139,6 +142,8 @@ class DriveSession(Session):
             held['after'], held['low'] = self.feedback.latest_sport_sequence(), low
         gait = self.posture_sink.gait
         if gait.pending is not None:
+            if self.now() - held['held_at'] >= SCAN_PENDING_S:
+                self._refuse_scan_start((SCAN_GAIT_FAILED, '다시 누르기'))
             return
         result = gait.result
         ours = result is not None and result['request_id'] == held['request_id']
@@ -187,7 +192,8 @@ class DriveSession(Session):
             request_id = 'scan:' + str(frame.get('command_id') or frame.get('session_id'))[:120]
             self.scan_start = dict(frame={key: value for key, value in frame.items() if key != 'gait'},
                                    request_id=request_id, deadline=None, queued=[],
-                                   after=self.feedback.latest_sport_sequence(), low=False)   # 요청 뒤 받은 표본만
+                                   after=self.feedback.latest_sport_sequence(), low=False,
+                                   held_at=self.now())   # 요청 뒤 받은 표본만
             moving = self.core.intent != (0., 0., 0.) or self.core.out != (0., 0., 0.)
             if self.posture_sink.gait.request(request_id, 'classic', SCAN_START, moving=moving, latched=self.core.latch):
                 self.core.stop('gait requested')
