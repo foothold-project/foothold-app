@@ -224,6 +224,8 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
   const mine = useMemo(() => [...(ops.slots ?? []), ...(draft ? [draft] : [])].filter((s) => s.scenario_id && byId.get(s.scenario_id)?.floor_ids[0] === floor), [ops.slots, draft, byId, floor]);
   const res = useMemo(() => rehearseDay(mine, (id) => byId.get(id)), [mine, byId]);
   const name = (id: string) => robots.find((r) => r.id === id)?.name ?? '로봇';
+  /** 이름은 그대로(translate=no) · 목록에 없는 로봇의 대신 글 「로봇」 은 화면 언어로(Codex 재검증 05:02 · 격리 영어 화면 실측) */
+  const nameNo = (id: string) => (robots.some((r) => r.id === id) ? 'no' : undefined);
   const can = ready && res.runs.length > 0;
   // 재생은 첫 출동 5 분 전부터 마지막 칸 끝까지(빈 새벽 · 빈 밤을 돌리지 않음) · 시각 줄은 운영일 그대로
   const t0 = res.from ? Math.max(day0, res.from - 5 * 60_000) : day0, end = res.to ? Math.min(day1, res.to) : day1;
@@ -298,7 +300,7 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
       <div className="row" style={{ justifyContent: 'space-between', margin: '12px 0 6px' }}><span className="lab">로봇마다 맡은 양</span><span className="lab num" style={{ color: '#f2b705' }}>{loadRange}</span></div>
       <div className="turn-box u6-loadbox" data-day-loads>
         <div className="u6-loads">{rows.slice(pg * LOAD_PER, pg * LOAD_PER + LOAD_PER).map((id) => { const l = res.loads.find((x) => x.robot === id)!, st = stOf(id);
-          return <div key={id} className="row" data-load={id} data-load-state={st}><i className="u6-loaddot" style={{ opacity: STATE_OP[st] }} title={STATE_NAME[st]} /><b translate="no">{name(id)}</b><span className="u6-loadbar"><i style={{ width: `${(l.hours / max) * 100}%` }} /></span><span className="lab num">{`${l.runs} 회 · ${l.hours} 시간`}</span></div>; })}</div>
+          return <div key={id} className="row" data-load={id} data-load-state={st}><i className="u6-loaddot" style={{ opacity: STATE_OP[st] }} title={STATE_NAME[st]} /><b translate={nameNo(id)}>{name(id)}</b><span className="u6-loadbar"><i style={{ width: `${(l.hours / max) * 100}%` }} /></span><span className="lab num">{`${l.runs} 회 · ${l.hours} 시간`}</span></div>; })}</div>
         <Pager n={rows.length} per={LOAD_PER} at={pg} go={setPg} label="로봇마다 맡은 양" box /></div>
       <div className="row" style={{ gap: '8px', marginTop: 'auto' }}>
         <button type="button" className="btns" style={{ width: '120px', height: '52px', fontSize: '14.5px' }} disabled={!can || done} onClick={() => setRun((r) => !r)} aria-pressed={!run} data-day-pause><Ic d={run ? IC.pause : IC.play} />{run ? '일시정지' : '이어 가기'}</button>
@@ -313,7 +315,7 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
         {Array.from({ length: 13 }, (_, i) => <span key={i} className={`u6-dtl-h num${i === 12 ? ' end' : ''}`} style={{ left: `calc(64px + (100% - 64px) * ${i / 12})` }}>{clock(day0 + i * 2 * 3600_000)}</span>)}
         <span className="u6-dtl-mid num" style={{ left: `calc(64px + (100% - 64px) * ${fx(mid.getTime())})` }} data-day-midnight>{`${mid.getMonth() + 1}/${mid.getDate()} 0시`}</span>
         {rows.map((id, k) => <div key={id} className="u6-dtl-row" style={{ top: `calc(22px + (100% - 22px) * ${k / Math.max(1, rows.length)})`, height: `calc((100% - 22px) / ${Math.max(1, rows.length)} - 1px)`, fontSize: `${rowFont}px` }}>
-          <b translate="no">{name(id)}</b>
+          <b translate={nameNo(id)}>{name(id)}</b>
           {res.runs.filter((r) => r.robot === id).map((r) => { const bad = res.conflicts.some((c) => c.t >= r.start && c.t <= r.end && (c.a === id || c.b === id)), sc = byId.get(r.scenario);
             const ph = r.end <= t ? 'past' : r.start <= t ? 'now' : 'next';
             return <i key={r.slot} className={`u6-dbk ${ph}${bad ? ' bad' : ''}${draft && r.slot === draft.id ? ' draft' : ''}`} style={{ left: `calc(64px + (100% - 64px) * ${fx(r.start)})`, width: `calc((100% - 64px) * ${Math.max(0.004, fx(r.end) - fx(r.start))})` }}

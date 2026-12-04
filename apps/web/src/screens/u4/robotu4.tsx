@@ -389,9 +389,9 @@ function MapView({ c, r, b, run, route, avs, mid = false, inset = false, pick, w
       {/* 시뮬 물체(23) = 지도 탭과 같은 점선 상자 · 같은 자리 · 같은 크기(물리로 막히는 곳) */}
       {(r.sim ? v?.features.objects ?? [] : []).map((o) => <polygon key={o.id} data-u4-object={o.name} points={pts(boxCorners(o).map(([x, y]) => at(x, y)))}
         style={{ fill: 'var(--accent)', fillOpacity: 0.08, stroke: 'var(--accent)', strokeWidth: 1.8, strokeDasharray: '6 4', pointerEvents: 'none' }} vectorEffect="non-scaling-stroke"><title>{`${o.name} · 시뮬에만 있는 물체`}</title></polygon>)}
-      {/* 시뮬 고정물(Codex 재검증 05:02 23) = 위 시뮬 물체와 같은 점선 상자. 막혀서 멈춘 자리는 같은 상자를 알림 색(주의)으로 */}
-      {r.sim && fixed.map((q, i) => <polygon key={`f${i}`} data-u4-fixed={i} data-u4-blocked-at={i === blockedAt || undefined} points={pts(q.map(([x, y]) => at(x, y)))}
-        style={{ fill: i === blockedAt ? 'var(--warn)' : 'var(--accent)', fillOpacity: i === blockedAt ? 0.25 : 0.08, stroke: i === blockedAt ? 'var(--warn)' : 'var(--accent)', strokeWidth: i === blockedAt ? 3 : 1.8, strokeDasharray: '6 4', pointerEvents: 'none' }} vectorEffect="non-scaling-stroke"><title>{FIXED_TITLE}</title></polygon>)}
+      {/* 시뮬 고정물(Codex 재검증 05:02 23) = 위 시뮬 물체와 같은 점선 상자. 막혀서 멈춘 자리는 맨 아래(로봇 점 위)에 알림 색(주의)으로 다시 그림 */}
+      {r.sim && fixed.map((q, i) => <polygon key={`f${i}`} data-u4-fixed={i} points={pts(q.map(([x, y]) => at(x, y)))}
+        style={{ fill: 'var(--accent)', fillOpacity: 0.08, stroke: 'var(--accent)', strokeWidth: 1.8, strokeDasharray: '6 4', pointerEvents: 'none' }} vectorEffect="non-scaling-stroke"><title>{FIXED_TITLE}</title></polygon>)}
       {left.length > 1 && <polyline points={pts(left)} fill="none" stroke="rgba(255,255,255,.75)" strokeWidth="4" strokeDasharray="2 12" strokeLinecap="round" data-u4-route="left" />}
       {done.length > 1 && <polyline id="done" points={pts(done)} fill="none" stroke="#00c389" strokeWidth="6" strokeLinejoin="round" strokeLinecap="round" data-u4-route="done" />}
       {wps.map(({ w, i }) => { const p = at(w.x, w.y), ok = nx != null && i < nx; return <g key={i} transform={`translate(${p[0].toFixed(0)},${p[1].toFixed(0)})`} data-u4-wp={i + 1} data-done={ok || undefined}>
@@ -405,6 +405,9 @@ function MapView({ c, r, b, run, route, avs, mid = false, inset = false, pick, w
         <circle r="46" fill="rgba(0,195,137,.10)" />
         {yaw != null && <path id="cone" d="M0 0 L60 -26 A66 66 0 0 1 60 26 Z" fill="rgba(0,195,137,.30)" />}
         <circle r="13" fill="#fff" stroke="#00c389" strokeWidth="5" /></g>}
+      {/* 막힌 자리 상자: 고정물이 몇 칸(4 px)뿐이면 로봇 점(지름 36 px)에 가려 안 보임(격리 실측 07:06) → 로봇 점 위에, 점보다 큰 칸으로 */}
+      {r.sim && fixed[blockedAt] && <polygon data-u4-blocked-at={blockedAt} points={pts(seenBox(fixed[blockedAt].map(([x, y]) => at(x, y)), BLOCKED_MIN_PX))}
+        style={{ fill: 'var(--warn)', fillOpacity: 0.25, stroke: 'var(--warn)', strokeWidth: 3, strokeDasharray: '6 4', pointerEvents: 'none' }} vectorEffect="non-scaling-stroke"><title>{BLOCKED_FIXED}</title></polygon>}
     </svg></div></div>;
 }
 /** 폰 조종 화면 작은 지도(시안 u1_2 .mm · 현장 판 위 라이다 · 로봇 점 가운데 · W31): 이 탭 지도 칸(MapView)을 반 크기(MINI)로 그대로 쓰고,
@@ -853,6 +856,14 @@ const NO_FIXED: [number, number][][] = [];
 export const FIXED_TITLE = '시뮬에만 있는 고정물';
 export const BLOCKED_FIXED = '지도 점선 칸 · 시뮬에만 있는 고정물';
 /** 몸(지도 m)에서 maxM 안의 가장 가까운 상자 번호(상자 변까지 거리) · 없으면 -1 */
+/** 막힌 자리 상자 최소 한 변(px · 로봇 점 바깥 고리 지름 36 px 보다 크게) */
+export const BLOCKED_MIN_PX = 44;
+/** 그림 px 상자를 가운데는 그대로 두고 한 변이 min 보다 작으면 min 으로 넓힌 네 귀 */
+export function seenBox(q: readonly (readonly [number, number])[], min: number): [number, number][] {
+  const xs = q.map((p) => p[0]), ys = q.map((p) => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, hw = Math.max(x1 - x0, min) / 2, hh = Math.max(y1 - y0, min) / 2;
+  return [[cx - hw, cy - hh], [cx + hw, cy - hh], [cx + hw, cy + hh], [cx - hw, cy + hh]];
+}
 export function nearBox(boxes: [number, number][][], at: { x?: number | null; y?: number | null } | null | undefined, maxM: number) {
   if (!at || typeof at.x !== 'number' || typeof at.y !== 'number') return -1;
   let best = -1, bd = maxM;

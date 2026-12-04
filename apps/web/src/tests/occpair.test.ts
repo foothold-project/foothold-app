@@ -4,7 +4,7 @@
 // 서버 판정: 짝 시뮬 점유판(registered_yards)의 회색 값이 .196 문턱(206 이상) = 빈 칸. 짝이 없으면 판 그림 .196(map_files.cell_free).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api';
-import { nearBox } from '../screens/u4/robotu4';
+import { BLOCKED_MIN_PX, nearBox, seenBox } from '../screens/u4/robotu4';
 import { FIELD_WORLD, FREE_MIN, fixedBlobs, loadOccParts, luma, pairWalls, wallsOf } from '../screens/zoneroute';
 import S from './occsamples.fixture.json';
 
@@ -119,5 +119,15 @@ describe('막혀서 멈춘 자리 가리키기 (nearBox)', () => {
     expect(nearBox(boxes, { x: 449.049, y: -276.51 }, 2)).toBe(1);   // Codex 05:02 가운데 기둥 앞에서 멈춘 자리
     expect(nearBox(boxes, { x: 454, y: -276.5 }, 2)).toBe(-1);
     expect(nearBox(boxes, null, 2)).toBe(-1);
+  });
+});
+
+describe('막힌 자리 상자가 로봇 점에 가리지 않게 (seenBox)', () => {
+  it('4 px 상자는 가운데 그대로 한 변 44 px · 큰 상자는 그대로', () => {
+    const small = seenBox([[1488, 486], [1492, 486], [1492, 490], [1488, 490]], BLOCKED_MIN_PX);   // 격리 07:06 실측 칸
+    expect(small).toEqual([[1468, 466], [1512, 466], [1512, 510], [1468, 510]]);
+    expect(BLOCKED_MIN_PX).toBeGreaterThan(36);   // 로봇 점 바깥 고리(r 13 + 선 5) 지름보다 커야 보임
+    const big: [number, number][] = [[0, 0], [100, 0], [100, 60], [0, 60]];
+    expect(seenBox(big, BLOCKED_MIN_PX)).toEqual(big);
   });
 });
