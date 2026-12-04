@@ -556,3 +556,20 @@ function Day({ robots, p, names }: { robots: Robot[]; p: Plan; names: (id: strin
 
 /** 미리 확인 본문: 이름이 비면 '-' (서버는 이름 필수 · 경로 판정과 무관) */
 export const previewBody = (b: ScenarioWrite): ScenarioWrite => (b.name.trim() ? b : { ...b, name: '-' });
+
+/** 하루 모의 실행용 운영일 일정(07:00 → 다음 07:00). 서버 GET /schedule 은 하루(자정 → 자정)라 운영일이 걸친 두 날을 받아 합침(같은 칸 한 번).
+ *  slots = null 이면 받는 중 · err 가 있으면 받지 못함(빈 일정과 구별) */
+export function useOpsDay(from: number, to: number) {
+  const [slots, setSlots] = useState<ScheduleSlot[] | null>(null), [err, setErr] = useState(''), [n, setN] = useState(0);
+  useEffect(() => {
+    const ab = new AbortController(), key = (ms: number) => { const d = new Date(ms); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
+    setSlots(null); setErr('');
+    const days = [...new Set([key(from), key(to - 1)])];
+    Promise.all(days.map((d) => api.schedule(d, zone(), ab.signal))).then((rs) => {
+      const seen = new Set<string>();
+      setSlots(rs.flatMap((r) => r.slots).filter((s) => { if (seen.has(s.id)) return false; seen.add(s.id); return Date.parse(s.end) > from && Date.parse(s.start) < to; }));
+    }, (e: ApiFail) => { if (e.code !== 'CANCELED') setErr(e.message || '연결 실패'); });
+    return () => ab.abort();
+  }, [from, to, n]);
+  return { slots, err, again: () => setN((k) => k + 1) };
+}

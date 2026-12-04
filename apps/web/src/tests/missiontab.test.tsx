@@ -3,7 +3,7 @@ import { PRE_NO_ROBOT, PRE_NO_SCEN, cardMeta, chosenGait } from '../screens/miss
 import { act } from 'react';
 import u6css from '../screens/missionsu6.css?raw';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Estimate, MapVersion, Mission, RobotAvailability, Scenario, ScheduleSlot } from '../../../contracts/ts';
 import { App } from '../App';
 import { MissionTab } from '../screens/missiontab';
@@ -75,6 +75,8 @@ let arena = false;
 let course = false;
 /** 경기장 층(f-ar)에 걸린 옛 임무 s7 을 임무 목록에 더함(검증 b0db0ef9 · 운영 DB 의 옛 링크) */
 let arenaScen = false;
+/** 하루 모의 실행 운영일 일정(GET /schedule) 실패 흉내 */
+let schedFail = false;
 const S7 = scen('s7', '장애물 경기장 검수 임무', [], { floor_ids: ['f-ar'], map_version_ids: ['v1'] });
 let legacyMap = false;
 let effective: Scenario | null = null;
@@ -110,6 +112,7 @@ function serve() {
     calls.push({ method, path, q: new URLSearchParams(qs), body, key: new Headers(init.headers).get('Idempotency-Key') });
     if (method === 'POST' && path === '/assignments') return assignReply(body!);
     const fail = (status: number, code: string, detail = {}) => new Response(JSON.stringify({ error: { code, message: code === 'SCHEDULE_CONFLICT' ? '같은 로봇의 다른 일정과 겹칩니다.' : '오류', detail } }), { status });
+    if (path === '/schedule' && schedFail) return fail(503, 'UNAVAILABLE');
     if (path === '/schedule') return ok({ day: new URLSearchParams(qs).get('day'), tz: new URLSearchParams(qs).get('tz'), slots: srv.slots });
     if (path === '/robots/availability') return ok({ items: srv.avail });
     if (method === 'POST' && path === '/estimates') return srv.est ? ok(srv.est) : fail(503, 'UNAVAILABLE');
@@ -219,12 +222,52 @@ describe('임무 탭(W2)', () => {
     expect($('[data-preflight-box]')).toBeNull(); expect($('[data-schedule-add]')).toBeTruthy();
   });
   it('B4 s6: 하루 모의 실행 「결과 바로 보기」 뒤 위 띠는 「모의 실행 끝」(진행 중 글이 남지 않음 · 검증 3857a1f8)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] }); { const d = new Date(); d.setHours(12, 0, 0, 0); vi.setSystemTime(d); }
+    onTestFinished(() => { vi.useRealTimers(); });
     await mount('#/missions');
     await click([...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '하루 모의 실행')!);
     expect($('[data-band]')!.getAttribute('data-band')).toBe('run'); expect($('[data-band]')!.textContent).toContain('모의 실행 중');
     await click($('[data-day-result]'));
     expect($('[data-band]')!.getAttribute('data-band')).toBe('done');
     expect($('[data-band]')!.textContent).toContain('모의 실행 끝'); expect($('[data-band]')!.textContent).not.toContain('모의 실행 중');
+  });
+  // 12/04 팀장 그림: 「멈춤」 이 상태처럼 읽힘 · 진행 바 없음 · 일정 실패가 빈 일정처럼 보임
+  const openDay = async () => { await click([...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '하루 모의 실행')!); await flush(); };
+  const noon = () => { vi.useFakeTimers({ toFake: ['Date'] }); const d = new Date(); d.setHours(12, 0, 0, 0); vi.setSystemTime(d); };   // 운영일(07:00 → 다음 07:00) 안 · 새벽에 돌려도 같게
+  it('하루 모의 실행: 진행률 · 끝난/전체 횟수 · 남은 시간, 일시정지하면 띠가 「일시정지됨」 · 단추 「이어 가기」 · 모든 로봇이 지도 칩 수에', async () => {
+    noon();
+    try {
+      await mount('#/missions'); await openDay();
+      const band = $('[data-band]')!;
+      expect(band.getAttribute('data-band')).toBe('run');
+      expect($('[data-day-runs]')!.textContent).toMatch(/^0\/\d+ 회 끝 · 남은 \d+ (분|초)/);
+      const total = Number($('[data-day-runs]')!.textContent!.split('/')[1].split(' ')[0]);
+      expect(band.querySelector('[role="progressbar"]')).toBeTruthy();
+      expect($('[data-day-pause]')!.textContent).toBe('일시정지');
+      await click($('[data-day-pause]'));
+      expect(band.getAttribute('data-band')).toBe('pause');
+      expect(band.textContent).toContain('일시정지됨'); expect(band.textContent).not.toContain('모의 실행 중');
+      expect($('[data-day-pause]')!.textContent).toBe('이어 가기');
+      const n = (s: string) => Number($(`[data-day-count="${s}"]`)!.textContent!.replace(/\D/g, ''));
+      expect(n('on') + n('wait') + n('done')).toBe($$('.u6-dtl-row').length);   // 일정 있는 로봇 모두 셈(칸 밖이어도)
+      expect($$('.u6-dtl-row').length).toBeGreaterThanOrEqual(2);
+      await click($('[data-day-result]'));
+      expect(band.getAttribute('data-band')).toBe('done'); expect($('[data-day-runs]')).toBeNull();
+      expect($$('[data-dbk-phase="past"]').length).toBe(total);
+    } finally { vi.useRealTimers(); }
+  });
+  it('하루 모의 실행: 운영일 일정을 못 받으면 「받지 못함」 + 다시 시도(빈 일정과 다름) · 다시 받으면 돈다', async () => {
+    noon();
+    schedFail = true;
+    try {
+      await mount('#/missions'); schedFail = true; await openDay();
+      expect($('[data-band]')!.getAttribute('data-band')).toBe('fail');
+      expect($('[data-band]')!.textContent).toContain('받지 못했습니다'); expect($('[data-band]')!.textContent).not.toContain('일정이 없습니다');
+      expect($<HTMLButtonElement>('[data-day-result]')!.disabled).toBe(true);
+      schedFail = false;
+      await click($('[data-day-again]')); await flush();
+      expect($('[data-band]')!.getAttribute('data-band')).toBe('run');
+    } finally { schedFail = false; vi.useRealTimers(); }
   });
   it('다른 임무를 고르면 오늘 일정 상세를 닫고 새 임무를 일정에 넣는 칸을 보인다', async () => {
     await mount('#/missions');
