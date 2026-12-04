@@ -54,6 +54,7 @@ DB_RETRY_GRACE = 5.0
 # 실기 에이전트 인증 읽기가 이만큼 이어서 늦을 때만 조종권을 뺏는다 (Go2 X 12/03 22:58: 0.5 초는 이벤트 루프 버벅임 한 번에 넘었다).
 # 그동안 cmd 는 지금처럼 0.5 초 문턱에서 POLICY_STALE · ROBOT_AUTH_PENDING 으로 막히고 STOP 은 지나간다.
 REAL_AUTH_STALE_S = 3.0
+RECALL_ACK_S = .30   # 총괄 회수 성공 응답이 에이전트의 자세 끊음 확인을 기다리는 상한 (판정 12/04 09:00)
 HELLO_TIMEOUT = 3.0
 # 안전 전환 (STOP · lease) 이 큐를 정리할 때 rtt.echo 는 이만큼 안에 든 것만 STOP 뒤로 다시 넣는다 (Codex 12/04 7 · 8 차):
 # 더 묵은 echo 는 에이전트에 큰 왕복 표본 (549 · 577 ms) 으로 남아 다음 출발을 9.6 초 묶는다. 나이는 그 echo 를 부른 서버
@@ -1126,6 +1127,31 @@ class Realtime:
         if supervisors and duration != 'PERMANENT':
             return supervisors, 'SITE'
         return directors, 'ADMIN'
+
+    def reply_after_recall_ack(self, peer, rid, msg):
+        """총괄 회수의 성공 응답은 에이전트가 회수 STOP (그 stop_ref) 을 받아 옛 자세 호출을 끊었다는 확인 (stop_seen, 자세 SDK
+        호출 중이면 에이전트가 올리지 않음) 뒤에 보낸다 (Codex 12/04 7 차 · 판정 09:00 선택지 a). 상한 RECALL_ACK_S 안에 안
+        오면 그대로 성공을 보낸다 (에이전트는 회수 lease 를 받은 뒤의 자세 호출을 이미 거절함). 기다림은 수신 고리 밖이라
+        같은 화면의 STOP 은 기다리지 않는다. 연결된 에이전트가 없거나 stop_seen 을 모르는 옛 에이전트면 바로 답한다."""
+        from .agent_voice import legacy_agent
+        agent = self.agents.get(rid)
+        if agent is None or getattr(agent, 'simulation', False) or legacy_agent(agent):
+            return False
+        stop_ref = self.arbiter.robot(rid).stop_ref
+
+        async def wait_and_reply():
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + RECALL_ACK_S
+            while loop.time() < deadline:
+                current = self.agents.get(rid)
+                seen = None if current is None else current.state.get('stop_seen')
+                if current is None or (type(seen) is int and seen >= stop_ref):
+                    break
+                await asyncio.sleep(.005)
+            self.put(peer, C.ScreenReply(id=msg.id, ok=True).model_dump(mode='json'))
+        peer.run_tasks.add(task := asyncio.create_task(wait_and_reply()))
+        task.add_done_callback(peer.run_tasks.discard)
+        return True
 
     async def start_request(self, peer, rid, actor, msg):
         """lease.request from a non-assignee (11/29 18:04): read the assignee's and robot's names off the
@@ -2495,6 +2521,8 @@ class Realtime:
                             raise LeaseError('LEASE_ADMIN_ONLY', '총괄 또는 해당 현장 책임자만 회수 · 돌려주기를 합니다.', 403)
                         elif msg.t == 'lease.recall':
                             self.apply(self.arbiter.recall(rid, actor, scoped=scoped))
+                            if self.reply_after_recall_ack(peer, rid, msg):
+                                continue
                         elif msg.t == 'lease.return':
                             self.apply(self.arbiter.return_(rid, actor, reachable=lambda a, granted: self.can_receive(a, rid, granted)))
                         elif msg.t == 'lease.request' and (admin or owner):
@@ -2503,6 +2531,8 @@ class Realtime:
                             # (현장 승인 · 폰 직결 · 신선도) 을 지난다 (3447b19b 검토 P2).
                             self.cached_access(peer, robots, 'O_OWN')
                             self.apply(self.arbiter.recall(rid, actor) if admin else self.arbiter.take(rid, actor, owner=True))
+                            if admin and self.reply_after_recall_ack(peer, rid, msg):
+                                continue
                         elif msg.t == 'lease.request':
                             # 요청할 이름은 따로 읽고 끝나면 스스로 답한다.
                             peer.run_tasks.add(task := asyncio.create_task(self.start_request(peer, rid, actor, msg)))
