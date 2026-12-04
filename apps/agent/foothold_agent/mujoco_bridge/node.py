@@ -97,7 +97,7 @@ def sim_charge(frame, now=None):
 
 
 SIM_EVENT_VALUE = {'BATTERY_DRAIN': ('soc_pct', 1, 100), 'OVERHEAT': ('temp_c', 1, 150), 'LINK_DROP': ('seconds', 1, 120),
-                   'FALL': (None, None, None)}
+                   'FALL': (None, None, None), 'PATH_BLOCKED': ('seconds', 1, 120)}
 
 
 def sim_event(frame):

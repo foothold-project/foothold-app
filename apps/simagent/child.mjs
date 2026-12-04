@@ -96,10 +96,13 @@ const validCmd = (v) => Array.isArray(v) && v.length === 3 && v.every((x, i) => 
 //   BATTERY_DRAIN: 배터리를 value % 로 · OVERHEAT: 가장 뜨거운 관절을 value °C 로 · FALL: 몸통을 옆으로 FALL_ROLL_RAD 굴린 자세로
 //   놓고 속도를 0 으로 (옆으로 밀려 쓰러진 순간). 속도만 더하면 (25 rad/s) 정책이 버텨 넘어지지 않았다 (12/03 잰 값 up 0.98).
 //   넘어짐 판정 · 일어서기는 평소 길 (world.upright · posture) 그대로.
+//   PATH_BLOCKED: value 초 동안 길이 막혀 제자리에 선다 (걷기 명령을 0 으로, 정지 · 잠금 아님). 실행기는 그대로 기다린다.
 const FALL_ROLL_RAD = 1.75;
+let blockedUntil = -Infinity;
 function simEvent(m) {
   if (m.kind === 'BATTERY_DRAIN' && Number.isFinite(m.value) && m.value >= 0 && m.value <= 100) vitals.drainTo(m.value);
   else if (m.kind === 'OVERHEAT' && Number.isFinite(m.value) && m.value >= 1 && m.value <= 150) vitals.heatTo(m.value);
+  else if (m.kind === 'PATH_BLOCKED' && Number.isFinite(m.value) && m.value >= 1 && m.value <= 120) blockedUntil = now() + m.value;
   else if (m.kind === 'FALL') {
     const q = sim.d.qpos, [w, x, y, z] = [q[3], q[4], q[5], q[6]], c = Math.cos(FALL_ROLL_RAD / 2), s = Math.sin(FALL_ROLL_RAD / 2);
     q[3] = w * c - x * s; q[4] = x * c + w * s; q[5] = y * c + z * s; q[6] = z * c - y * s; // q ⊗ (몸통 x 축 굴림)
@@ -153,7 +156,7 @@ function emit() {
   if (!stopRequested && !resetting && !posture.ready && t === lastStateT) return;
   lastStateT = t;
   // 물리에 넣는 명령 (posture.mjs reportedCmd): 받은 cmd · 이번 걸음이 짧은 누름을 되풀이했으면 그 값 · 아니면 0
-  const applied = reportedCmd({ blocked: stopRequested || resetting || ttlExpired || powerless(), policy: posture.policy, replayed: posture.replayed, cmd, lastApplied });
+  const applied = reportedCmd({ blocked: stopRequested || resetting || ttlExpired || powerless() || now() < blockedUntil, policy: posture.policy, replayed: posture.replayed, cmd, lastApplied });
   const s = {
     schema: SCHEMA, episode, sim_t: +t.toFixed(4), stop_requested: stopRequested, reset_in_progress: resetting, policy_running: posture.ready,
     // 자세: 계약 PostureState.state 와 같은 낱말 (posture.mjs wirePosture). 넘어졌으면 모름 · 앉아 유지는 SITTING.
@@ -251,7 +254,7 @@ const loop = setInterval(async () => {
       }
       if (!off && poweredDown && !stopRequested && !resetting && posture.state === 'LYING') { posture.request('stand_up'); poweredDown = false; autoRising = true; }
       if (autoRising && posture.state === 'STANDING') autoRising = false;
-      const live = !(off || stopRequested || resetting || now() - cmdAt > CMD_TTL_S), applied = live ? cmd : Z;
+      const live = !(off || stopRequested || resetting || now() - cmdAt > CMD_TTL_S || now() < blockedUntil), applied = live ? cmd : Z;
       // 서서 0 이 이어지면 반듯이 서기 · 0 이 아니면 걷기로. 넘겨받는 동안 눌린 짧은 누름은 넘겨받은 뒤 그만큼 걷는다
       const use = posture.command(applied, world.upright(), live);
       if (!posture.policy) { sim.cmd = world.command(Z); lastApplied = Z; posture.tick(); continue; } // 반듯이 서기 · 옮기는 중 · 엎드림

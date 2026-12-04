@@ -109,3 +109,27 @@ def test_day_slots_leave_out_real_robots_substitutes_and_history(seeded):
     factory = sessionmaker(engine, expire_on_commit=False)
     assert sim_events.day_slots(factory, seeded['org'], start, start + timedelta(days=1)) == [sim_id]
     engine.dispose()
+
+
+def test_variables_follow_incidents_with_their_own_kinds():
+    """12/04 item 7: 사고 10 % (방전 · 과열 · 길 막힘 · 끊김) 다음 순위에서 변수 2.5 % (넘어짐 · 임무 실패 · 고장)."""
+    ids = [uuid5(NS, f'v{i}') for i in range(120)]
+    day = date(2026, 12, 3)
+    incidents = sim_events.pick('1203', day, ids, 0.1)
+    both = sim_events.pick('1203', day, ids, 0.1, 0.025)
+    assert len(incidents) == 12 and len(both) == 15
+    assert {k: v for k, v in both.items() if k in incidents} == incidents  # 사고는 그대로
+    assert {p['kind'] for k, p in both.items() if k not in incidents} <= dict(sim_events.VARIABLES).keys()
+    assert {p['kind'] for p in incidents.values()} <= dict(sim_events.KINDS).keys()
+    assert sim_events.config({'FH_SIM_EVENT_RATE': '0.1', 'FH_SIM_VARIABLE_RATE': '0.025'}) == (0.1, '1203', 0.025)
+    assert sim_events.config({'FH_SIM_EVENT_RATE': '0.1', 'FH_SIM_VARIABLE_RATE': '0.5'}) == (0.1, '1203')  # 범위 밖 = 끔
+    s = C.OrgSettings()
+    assert {sim_events.params('PATH_BLOCKED', n, s)['seconds'] for n in range(256)} == set(map(float, range(30, 91)))
+    adapter = TypeAdapter(C.ServerAgentMessage)
+    ok = adapter.validate_python(dict(t='sim.event', event_id=str(uuid5(NS, 'p')), kind='PATH_BLOCKED', soc_pct=None,
+                                      temp_c=None, seconds=45))
+    assert ok.kind == 'PATH_BLOCKED' and ok.seconds == 45
+    for kind in ('MISSION_FAIL', 'BREAKDOWN'):  # 서버만 다루는 변수: 몸에 보내는 계약에는 없다
+        with pytest.raises(ValidationError):
+            adapter.validate_python(dict(t='sim.event', event_id=str(uuid5(NS, 'q')), kind=kind, soc_pct=None,
+                                         temp_c=None, seconds=None))

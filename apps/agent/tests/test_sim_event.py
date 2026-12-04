@@ -20,6 +20,8 @@ def test_sim_event_reads_the_value_of_its_kind_only():
     assert sim_event(frame('OVERHEAT', temp_c=63)) == {'kind': 'OVERHEAT', 'value': 63.0}
     assert sim_event(frame('LINK_DROP', seconds=12)) == {'kind': 'LINK_DROP', 'value': 12.0}
     assert sim_event(frame('FALL')) == {'kind': 'FALL', 'value': None}
+    assert sim_event(frame('PATH_BLOCKED', seconds=45)) == {'kind': 'PATH_BLOCKED', 'value': 45.0}
+    assert sim_event(frame('PATH_BLOCKED')) is None and sim_event(frame('MISSION_FAIL')) is None  # 몸에 오지 않는 변수
     for bad in (frame('LINK_DROP'), frame('OVERHEAT', temp_c=900), frame('EXPLODE'), {'t': 'sim.charge'}, 'x', b'\xff'):
         assert sim_event(bad) is None
 

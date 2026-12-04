@@ -525,7 +525,7 @@ def install(app, DB, Identity, fail):
                 # CHARGING 은 데모 로봇 (시뮬 · Robot.demo) 의 배터리 교체 칸에만 낸다 (팀장 11/29 00:33 「데모 1 대 충전 중」):
                 # 데모 하루 일과의 충전 구간을 일정 칸으로 정한 것이다. 같은 규칙으로 scheduler.py 가 그 로봇 에이전트에 sim.charge 를
                 # 보내 시뮬 배터리가 충전기 속도로 오른다 (S16). 실기 · 사용자 시뮬은 그대로 BUSY (실기 충전 신호는 서버에 없다, 11/28 15:03).
-                charging = slot is not None and slot.kind == 'BATTERY_SWAP' and robot.simulation is True and robot.demo is True
+                charging = slot is not None and slot.kind == 'BATTERY_SWAP' and robot.simulation is True   # 12/04 조정: 데모가 아닌 시뮬 (지형 코스 K-10) 도 (scheduler.charging, 454b1874a)
                 state = (('MAINTENANCE' if slot.kind == 'MAINTENANCE' else 'CHARGING' if charging else 'BUSY') if slot
                          else 'OFFLINE' if summary.connection == 'OFFLINE' else 'FREE')
                 live_until = None

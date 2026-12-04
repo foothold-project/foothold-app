@@ -50,3 +50,22 @@ test('방전 · 과열 · 넘어짐 줄은 몸으로 일어나고 잘못된 값�
     assert.equal(c.p.exitCode, null);  // 잘못된 줄로 자식이 죽지 않는다
   } finally { c.p.kill(); }
 });
+
+test('길 막힘 줄은 그 초 동안 걷기 명령을 0 으로 두고 (보고도 0) 지나면 다시 걷는다', { skip, timeout: 90000 }, async () => {
+  const c = startChild();
+  try {
+    await c.until(() => true, 30000);
+    c.send({ t: 'resume' });
+    await c.until((s) => !s.stop_requested && s.sim_t > 2 && s.posture === 'STANDING', 20000);
+    const walk = setInterval(() => c.send({ t: 'cmd', v: [0.4, 0, 0] }), 50);
+    try {
+      await c.until((s) => s.cmd_applied.some((v) => v !== 0), 10000);
+      c.send({ t: 'event', kind: 'PATH_BLOCKED', value: 3 });
+      const held = await c.until((s) => s.cmd_applied.every((v) => v === 0), 5000);
+      const t0 = performance.now();
+      const again = await c.until((s) => s.cmd_applied.some((v) => v !== 0), 10000);
+      const waited = (performance.now() - t0) / 1000;
+      assert.ok(held && again && waited > 2 && waited < 6, `막힘 ${waited.toFixed(1)} 초`);
+    } finally { clearInterval(walk); }
+  } finally { c.p.kill(); }
+});

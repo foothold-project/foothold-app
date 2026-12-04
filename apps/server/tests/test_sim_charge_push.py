@@ -3,7 +3,7 @@
 Same rule as GET /robots/availability state CHARGING (schedule.py): a BATTERY_SWAP slot covering now, on a
 robot with simulation and demo. The agent passes {'t': 'sim.charge', 'on': bool} to the MuJoCo child,
 whose battery then rises at the charger rate (apps/simagent/vitals.mjs CHARGER). Sent on change and once
-per new connection. A real robot or a non-demo simulation robot never gets it.
+per new connection. A real robot never gets it (12/04: every simulation robot does, demo or not).
 """
 from datetime import datetime, timedelta
 
@@ -71,9 +71,27 @@ def test_reconnect_gets_the_current_charging_state_again(demo, seeded):
             assert charges(agent) == [True]
 
 
-def test_non_demo_simulation_robot_never_gets_charging(demo, seeded):
+def test_non_demo_simulation_robot_gets_charging_too(demo, seeded):
+    """조정 12/04 07:35: 데모가 아닌 시뮬 로봇 (지형 코스 K-10 · demo false · 조 없음) 도 교체 칸 동안 충전한다.
+    이전에는 데모만 받아 K-10 이 격리 2 일 실측 12/03 21:55 에 0 %."""
     client, sched, clock = demo
     set_demo(seeded, False)
+    add_slot(seeded, kind='BATTERY_SWAP', start=T0 - timedelta(minutes=1), minutes=30)
+    with agent_ws(client, seeded) as ws:
+        ws.send_json(hello())
+        agent = FakeAgent(ws)
+        agent.pump()
+        run_ticks(client, sched, agent, 3)
+        assert charges(agent) == [True]
+
+
+def test_real_robot_never_gets_charging(demo, seeded):
+    client, sched, clock = demo
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        db.get(Robot, seeded['robots']['mine']).simulation = False
+        db.commit()
+    engine.dispose()
     add_slot(seeded, kind='BATTERY_SWAP', start=T0 - timedelta(minutes=1), minutes=30)
     with agent_ws(client, seeded) as ws:
         ws.send_json(hello())
