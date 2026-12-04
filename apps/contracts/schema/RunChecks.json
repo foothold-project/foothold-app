@@ -64,20 +64,17 @@
       "title": "Dup Last Ended At"
     },
     "end_battery_pct": {
-      "anyOf": [
-        {
-          "type": "number"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "End Battery Pct"
+      "title": "End Battery Pct",
+      "type": "number"
     },
     "falls": {
       "minimum": 0,
       "title": "Falls",
+      "type": "integer"
+    },
+    "handovers": {
+      "minimum": 0,
+      "title": "Handovers",
       "type": "integer"
     },
     "overlap_m": {
@@ -100,28 +97,12 @@
       "type": "integer"
     },
     "start_battery_pct": {
-      "anyOf": [
-        {
-          "type": "number"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Start Battery Pct"
+      "title": "Start Battery Pct",
+      "type": "number"
     },
     "walk_m": {
-      "anyOf": [
-        {
-          "type": "number"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Walk M"
+      "title": "Walk M",
+      "type": "number"
     },
     "wall_hits": {
       "anyOf": [
@@ -148,10 +129,7 @@
     "wall_hits",
     "dup_inspect_min",
     "dup_last_ended_at",
-    "falls",
-    "walk_m",
-    "start_battery_pct",
-    "end_battery_pct"
+    "falls"
   ],
   "title": "RunChecks",
   "type": "object"

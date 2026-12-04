@@ -62,6 +62,12 @@ def test_history_checks_overlap_contact_dup_and_falls(scenario):
         db.execute(text("INSERT INTO events (org_id, at, category, code, severity, message, robot_id, data) "
                         "VALUES (:org, :at, 'SAFETY', 'ROBOT_FALL_OBSERVED', 'ERROR', 'fall', :robot, '{}'::jsonb)"),
                    {'org': s['seeded']['org'], 'at': t0 + timedelta(seconds=1), 'robot': s['seeded']['robots']['mine']})
+        # 인계 감사 사건은 run_id 칸이 비고 data.from_run_id 에 실행 id (handover.finish). 다른 실행 것은 세지 않음
+        for data in ({'from_run_id': str(rid)}, {'from_run_id': str(other)}):
+            db.execute(text("INSERT INTO events (org_id, at, category, code, severity, message, robot_id, data) "
+                            "VALUES (:org, :at, 'RUN', 'RUN_HANDOVER', 'INFO', 'handover', :robot, CAST(:data AS jsonb))"),
+                       {'org': s['seeded']['org'], 'at': t0 + timedelta(seconds=2), 'robot': s['seeded']['robots']['mine'],
+                        'data': __import__('json').dumps(data)})
         db.commit()
     engine.dispose()
     body = http.get(P + f'/runs/{rid}/history', headers=headers).json()
@@ -71,6 +77,7 @@ def test_history_checks_overlap_contact_dup_and_falls(scenario):
     assert c['falls'] == 1 and c['dup_last_ended_at'] is None and c['dup_inspect_min'] == 240
     assert c['wall_hits'] is None or isinstance(c['wall_hits'], int)
     assert c['walk_m'] == 2.0 and c['start_battery_pct'] == 81.0 and c['end_battery_pct'] == 80.5
+    assert c['handovers'] == 1
 
 
 def test_rehearsal_run_events_only_in_its_report(scenario):

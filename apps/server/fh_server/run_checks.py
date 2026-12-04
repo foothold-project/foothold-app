@@ -72,6 +72,7 @@ def blocked(g, x, y):
     return not cell_free(pixels, width, height, col, row, negate, free_thresh)
 
 
+HANDOVER_CODES = ('RUN_HANDOVER', 'RUN_HANDOVER_RECEIVED', 'SIM_LOW_BATTERY_HANDOVER', 'SIM_LOW_BATTERY_HANDOVER_STARTED')
 JUMP_M = 5.   # 1 Hz 자취에서 한 칸에 이보다 멀면 걸은 것이 아니라 위치를 다시 잡은 것 (Go2 최고 속도 약 3.7 m/s)
 
 
@@ -147,11 +148,17 @@ def run_checks(db, run, files_root):
             Run.ended_at > start - timedelta(minutes=minutes)).order_by(Run.ended_at.desc()).limit(1))
     falls = len(db.scalars(select(Event.id).where(Event.org_id == run.org_id, Event.robot_id == run.robot_id,
         Event.code == 'ROBOT_FALL_OBSERVED', Event.at >= start, Event.at <= end + timedelta(seconds=5))).all())
+    # 인계: 이 실행을 넘기거나(from_run_id) 받은(to_run_id) 사건 · 저전력 이어받기(run_id). 감사 사건은 run_id 칸이 비어 data 로 찾는다
+    rid = str(run.id)
+    handovers = len(db.scalars(select(Event.id).where(Event.org_id == run.org_id, Event.code.in_(HANDOVER_CODES),
+        Event.at >= start, Event.at <= end + timedelta(seconds=5),
+        or_(Event.run_id == run.id, Event.data['from_run_id'].astext == rid, Event.data['to_run_id'].astext == rid))).all())
     if run.fail_code == 'ROBOT_FALLEN' and not falls:
         falls = 1
     walk, socs = walked(run.path_actual)
-    return C.RunChecks(walk_m=walk, start_battery_pct=socs[0] if socs else None, end_battery_pct=socs[-1] if socs else None,
-        path_samples=len(mine), peers_checked=peers, overlap_m=OVERLAP_M, contact_m=CONTACT_M,
+    measured = {k: v for k, v in (('walk_m', walk), ('start_battery_pct', socs[0] if socs else None),
+                                  ('end_battery_pct', socs[-1] if socs else None)) if v is not None}  # 재지 못한 값은 빠짐
+    return C.RunChecks(**measured, handovers=handovers, path_samples=len(mine), peers_checked=peers, overlap_m=OVERLAP_M, contact_m=CONTACT_M,
         closest_m=round(closest[0], 2) if closest else None, closest_robot=closest[1] if closest else None,
         closest_at=datetime.fromtimestamp(closest[2], start.tzinfo) if closest else None,
         overlaps=overlaps, contacts=contacts, wall_hits=wall, dup_inspect_min=minutes, dup_last_ended_at=last, falls=falls)

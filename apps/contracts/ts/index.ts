@@ -4696,9 +4696,10 @@ export interface RunChecks {
   dup_inspect_min: number;
   dup_last_ended_at: string | null;
   falls: number;
-  walk_m: number | null;
-  start_battery_pct: number | null;
-  end_battery_pct: number | null;
+  walk_m?: number;
+  start_battery_pct?: number;
+  end_battery_pct?: number;
+  handovers?: number;
 }
 
 export interface RunCommandResult {

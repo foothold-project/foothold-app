@@ -5529,10 +5529,12 @@ class RunChecks(Contract):
     dup_last_ended_at: UTCDateTime | None
     falls: int = Field(ge=0)
     # 예행 → 실제 비교 값 (고칠 일 5): 걸은 거리 = 같은 지도 판 자취 점 사이 거리 합 (점 사이 5 m 넘는 뜀은 위치 다시 잡기로 보고 뺌).
-    # 배터리 = 자취 표본에 함께 적은 soc 의 처음 · 끝. 자취에 soc 가 없던 옛 실행 · 표본 없음은 None (「재지 않음」, 0 과 다름).
-    walk_m: float | None = None
-    start_battery_pct: float | None = None
-    end_battery_pct: float | None = None
+    # 배터리 = 자취 표본에 함께 적은 soc 의 처음 · 끝. 자취에 soc 가 없던 옛 실행 · 표본 없음은 빠짐 (「재지 않음」, 0 과 다름).
+    walk_m: float = omitted(exclude_if=lambda value: value is None)
+    start_battery_pct: float = omitted(exclude_if=lambda value: value is None)
+    end_battery_pct: float = omitted(exclude_if=lambda value: value is None)
+    # 이 실행을 넘기거나 받은 인계 수 (RUN_HANDOVER · RUN_HANDOVER_RECEIVED · 저전력 이어받기). 옛 서버는 빠짐
+    handovers: int = omitted(ge=0, exclude_if=lambda value: value is None)
 
 
 class RunHistory(Contract):
