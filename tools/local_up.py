@@ -359,6 +359,11 @@ def server_env(values, passwords, data, sim=None):
     if listed:
         env.pop('FH_SERVER_DRIVE_ENABLED')
         env['FH_SERVER_DRIVE_ROBOTS'] = ','.join(str(UUID(value)) for value in listed)
+    # 설치 등록 (MAC 대체 serial) 은 다시 깔 때마다 새 로봇 id 라 목록에서 빠진다 (Go2-8585 12/04 20:00).
+    # FH_LOCAL_DRIVE_ALL_REAL=1 이면 담당 · serial 이 있는 모든 실기에 관문을 켠다: 조종 시작 뒤 앱 STOP 이 로봇에 닿는 것이 기본 (팀장 12/04).
+    if os.environ.get('FH_LOCAL_DRIVE_ALL_REAL') == '1':
+        env.pop('FH_SERVER_DRIVE_ROBOTS', None)
+        env['FH_SERVER_DRIVE_ENABLED'] = '1'
     if sim:
         env.update({'FH_SIM_MANAGER_URL': f"http://127.0.0.1:{values['FH_SIM_PORT']}",
                     'FH_SIM_AUTH_FILE': sim['FH_SIM_AUTH_FILE'], 'FH_PHONE_PASS_KEYS': sim['FH_PHONE_PASS_KEYS'],

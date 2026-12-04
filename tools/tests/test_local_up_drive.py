@@ -40,3 +40,20 @@ def test_local_drive_robots_rejects_non_uuid(monkeypatch):
     except ValueError:
         return
     raise AssertionError('non-UUID must be refused, not turn every robot on')
+
+
+def test_drive_all_real_turns_on_new_install_ids(monkeypatch):
+    # 설치 등록이 만든 새 id (목록에 없음) 도 켜진다. 시뮬은 field_approved 가 따로 거르므로 관문 값만 본다.
+    monkeypatch.setenv('FH_LOCAL_DRIVE_ROBOTS', GO2)
+    monkeypatch.setenv('FH_LOCAL_DRIVE_ALL_REAL', '1')
+    env = local_up.server_env(VALUES, {}, '/tmp')
+    assert 'FH_SERVER_DRIVE_ROBOTS' not in env
+    assert gate(env).drive_enabled(GO2)
+    assert gate(env).drive_enabled('ed5c5727-dc17-41f1-9b06-69d7afd0605d')
+
+
+def test_drive_all_real_needs_exact_one(monkeypatch):
+    monkeypatch.delenv('FH_LOCAL_DRIVE_ROBOTS', raising=False)
+    monkeypatch.setenv('FH_LOCAL_DRIVE_ALL_REAL', 'yes')
+    env = local_up.server_env(VALUES, {}, '/tmp')
+    assert not gate(env).drive_enabled(GO2)
