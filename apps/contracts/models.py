@@ -982,7 +982,8 @@ class RecordMarkSource(Contract):
 # 서버는 형식 이름 · 종류 · 크기만 보고, 날 · 층 · 실행으로 다시 찾게 한다. 지우기 · 고치기 없음 (같은 id 를 다시 보내면 409).
 MissionReportKind = Literal['REHEARSAL', 'ACTUAL']
 MISSION_REPORT_FORMAT = 'fh.mission-report/1'
-MISSION_REPORT_MAX_BYTES = 256 * 1024
+# 하루 예행 = 로봇 15 대 · 출동 185 번 · 겹침 줄까지 약 300 KB (12/04 격리 실측: 163 번 244 KB 가 256 KB 상한에 걸려 서버 저장 실패)
+MISSION_REPORT_MAX_BYTES = 1024 * 1024
 
 
 class MissionReportWrite(Contract):
@@ -998,7 +999,7 @@ class MissionReportWrite(Contract):
         import json
         if self.body.get('format') != MISSION_REPORT_FORMAT or self.body.get('kind') != self.kind or self.body.get('id') != self.id:
             raise ValueError('보고서 형식 · 종류 · id 가 머리와 맞지 않습니다.')
-        if len(json.dumps(self.body, ensure_ascii=False).encode()) > MISSION_REPORT_MAX_BYTES:
+        if len(json.dumps(self.body, ensure_ascii=False, separators=(',', ':')).encode()) > MISSION_REPORT_MAX_BYTES:   # 웹 JSON.stringify 와 같은 셈
             raise ValueError('보고서가 너무 큽니다.')
         return self
 
