@@ -259,7 +259,6 @@ class Feedback:
                                generation=generation, velocity=velocity, yaw=float(yaw),
                                mode=mode, error=error, progress=progress, height=height)
             self.lock_evidence['sport'] = self._sport
-            self.remote.observe_state(error, received)
             self.state.sportmodestate(message)
 
     def take_drops(self):
@@ -514,7 +513,7 @@ class Feedback:
         elif (safe and sport['mode'] in (0, 1, 3) and number(sport['height'], .20, .50)
                 and legs_upright(low)):
             result['state'] = 'STANDING'
-            result['walkable'] = self.error_allowed(sport['error']) and sport['error'] not in REMOTE_MOTION_STATES
+            result['walkable'] = self.error_allowed(sport['error'])
         elif (sport['mode'] == 8 or
                 (sport['mode'] in (0, 1, 3, 5) and number(sport['progress']) and sport['progress'] != 0)):
             result['state'] = 'TRANSITIONING'
@@ -539,7 +538,7 @@ class Feedback:
         tilt = None if any(x is None for x in angles.values()) else max(abs(x) for x in angles.values())
         # Unitree's documented ordinary stand/balance/locomotion modes only.
         # No mode switch or stand-up is issued. Unknown modes/errors stay closed.
-        motion_error_ok = self.error_allowed(sport['error']) and sport['error'] not in REMOTE_MOTION_STATES
+        motion_error_ok = self.error_allowed(sport['error'])
         ready = (sport['mode'] in (0, 1, 3) and motion_error_ok and
                  number(sport['progress']) and sport['progress'] == 0 and
                  number(sport['height'], .20, .50) and tilt is not None and tilt < math.pi/3

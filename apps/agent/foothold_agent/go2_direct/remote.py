@@ -7,6 +7,8 @@ import threading
 # 공식 정의 없음, 실측 근거: RS-REMOTE-STOP / RS-REMOTE-STATES.
 # 1002 followed L2+A; 1001/2006 followed handset use.
 # These are SportModeState.error_code values, NOT sport RPC API identifiers.
+# 표시 · 기록 이름표일 뿐이다. 리모컨 사용 판정은 막대 · 키 활동 (observe) 만 본다 (팀장 12/04 13:08:
+# L2+A 로 선 뒤 1002 가 남아도 손을 안 대면 앱 조종 · 동작을 막지 않는다).
 REMOTE_MOTION_STATES = frozenset((1001, 1002, 2006))
 # 2010 = 순정 Classic 상태값 (Go2 X 1.1.15, 11/30 trace 조사): Classic 에 있는 동안 내내 나온다.
 # 리모컨 동작 중이 아니라 건강한 상태값이고, 앱 조종 (walkable) 을 막지 않는다.
@@ -22,16 +24,6 @@ class RemoteActivity:
         self.now, self.deadband, self.hold_s = now, deadband, hold_s
         self._lock = threading.Lock()
         self._last_sample = self._last_activity = float('-inf')
-        self._state_received = float('-inf')
-        self._last_state_activity = float('-inf')
-        self._state_active = False
-
-    def observe_state(self, motion_state, received):
-        with self._lock:
-            self._state_received = received
-            self._state_active = motion_state in REMOTE_MOTION_STATES
-            if self._state_active:
-                self._last_state_activity = received
 
     @classmethod
     def configured(cls, now):
@@ -55,22 +47,15 @@ class RemoteActivity:
             if packet[2] or packet[3] or any(abs(axis) > self.deadband for axis in axes):
                 self._last_activity = received
 
-    def snapshot(self, *, include_state=True):
-        """Unknown/active/idle and the most recent activity, even across a slow RPC."""
+    def snapshot(self):
+        """Unknown/active/idle stick · key activity and its latest time, even across a slow RPC."""
         with self._lock:
             stamp = self.now()
             active = (stamp - self._last_activity < self.hold_s
                       if 0 <= stamp - self._last_sample < self.hold_s else None)
-            if include_state and self._state_active and 0 <= stamp-self._state_received < self.hold_s:
-                active = True
-            return active, (max(self._last_activity, self._last_state_activity)
-                            if include_state else self._last_activity)
+            return active, self._last_activity
 
     def hand_recent(self, linger_s):
         """막대 · 키 활동이 linger_s 안에 있었다 (보이기 · 알림 말용, 앱 조종권 · 잠금과 상관없이)."""
         with self._lock:
             return 0 <= self.now() - self._last_activity < linger_s
-
-    def state_active(self):
-        with self._lock:
-            return self._state_active and 0 <= self.now()-self._state_received < self.hold_s

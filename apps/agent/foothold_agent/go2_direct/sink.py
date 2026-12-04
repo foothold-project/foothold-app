@@ -11,7 +11,6 @@ import threading
 import time
 from foothold_agent.safety.core import MAX_TURN_RATE
 from foothold_agent.safety.lock_log import LockLog
-from .remote import REMOTE_SHOW_S
 from dataclasses import dataclass
 from collections import deque
 from datetime import datetime, timezone
@@ -290,7 +289,7 @@ class Go2Sink:
         서 있든 엎드려 있든 확인이다. 리모컨 막대 · 키가 지금 쓰이는 중일 때만 미룬다 (리모컨은 늘 이긴다).
         """
         with self._lock:
-            if self.remote is not None and self.remote.snapshot(include_state=False)[0] is True:
+            if self.remote is not None and self.remote.snapshot()[0] is True:
                 return 'remote_active'
             # 앱 걸음 속도 명령만 본다. 잠긴 채 허락된 자세 회복 (StandUp · BalanceStand) 은 지금처럼 확인을 막지 않는다.
             if self._ramp_velocity != ZERO or self.pending != ZERO:
@@ -337,7 +336,7 @@ class Go2Sink:
         if (not self._operator_stop or self.remote is None
                 or self._closed.is_set() or self.error is not None):
             return False
-        return self.remote.snapshot(include_state=False)[0] is True
+        return self.remote.snapshot()[0] is True
 
     def _hand_yield(self):
         # Caller owns the memory lock. 손 리모컨이 몸을 쥐고 있으면 어느 정지 길 (일반 · 비상 · 풀어 주기 · 닫힘) 도
@@ -349,9 +348,9 @@ class Go2Sink:
         # (Codex 12/03 반려 P1). 앱이 Move 를 보낸 뒤의 몸 움직임은 앱 것이다.
         if self.remote is None:
             return False
-        if self.remote.snapshot(include_state=False)[0] is True:
+        if self.remote.snapshot()[0] is True:
             return True
-        last = self.remote.snapshot(include_state=False)[1]
+        last = self.remote.snapshot()[1]
         if last <= self._last_app_motion or self.now()-last >= self.remote.hold_s or self._special_busy():
             return False
         sample = self._posture_sample()
@@ -384,15 +383,6 @@ class Go2Sink:
                 # Codex r3 P1 #3: 앱 START 넘김 중에는 화면 조종을 붙잡고, 끝난 뒤 손 뗌 한 번을 받는다
                 return 'START 로 바꾸는 중이라 화면 조종은 멈춰 있습니다'
             if active:
-                if self.remote.state_active():
-                    # 엎드려 쉬는 1001 은 손 리모컨이 아니다 (Go2 X 12/03 22:52~23:05: 막대 0 인데 웹이 「리모컨으로 조종 중」).
-                    # 쉬는 1001 (LYING · still) 이고 막대 · 키를 놓은 지 REMOTE_SHOW_S 가 지났을 때만. 리모컨으로 일어나는 중
-                    # (1002 · 움직임) 이나 막 놓은 뒤는 리모컨 줄 그대로 (Codex 23:17). 움직임 막음은 어느 쪽이든 그대로.
-                    posture = self._posture_sample()
-                    if (not self.remote.hand_recent(REMOTE_SHOW_S) and posture.get('state') == 'LYING'
-                            and posture.get('still') is True and posture.get('motion_state') == 1001):
-                        return '엎드린 자세라 화면 조종은 멈춰 있습니다 (일어서기로 시작)'
-                    return '리모컨 동작 중이라 화면 조종은 멈춰 있습니다'
                 return '리모컨으로 조종 중이라 화면 조종은 멈춰 있습니다'
             if self._wait_operator_neutral:
                 if not neutral or self.latched:
@@ -409,7 +399,7 @@ class Go2Sink:
                 # actual handset activity and explicit emergency STOP priority.
                 if (sample.get('sitting_settled', False) and sample['still']
                         and not self._operator_stop and not start_active()
-                        and (self.remote is None or self.remote.snapshot(include_state=False)[0] is not True)):
+                        and (self.remote is None or self.remote.snapshot()[0] is not True)):
                     return False
         moves = isinstance(action, str) and (action in EXECUTION_MAX_S or
                                               action in ('StopMove', 'StandDown', 'StandUp'))

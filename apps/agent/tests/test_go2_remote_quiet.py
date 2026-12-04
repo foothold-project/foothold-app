@@ -52,7 +52,9 @@ def test_no_lease_never_outputs_or_relatches_on_feedback(code, caplog):
 
 
 @pytest.mark.parametrize('code', sorted(REMOTE_MOTION_STATES))
-def test_owned_remote_state_blocks_motion_without_stop_or_feedback_loss(code):
+def test_remote_state_alone_is_not_handset_use(code):
+    # 팀장 12/04 13:08: 상태값 1001 · 1002 · 2006 만으로는 리모컨 조종이라 하지 않는다 (막대 · 키 활동만).
+    # 걷기 자세가 아닌 표본 (mode 2 · progress) 이라 비영 Move 는 여전히 없고, 잠금 · 표본 손실도 없다.
     now, sink, normal, emergency, session, client, _, frame = rig()
     normal.calls.clear()
     emergency.calls.clear()
@@ -64,10 +66,10 @@ def test_owned_remote_state_blocks_motion_without_stop_or_feedback_loss(code):
         frame('cmd', seq=seq, lease_id='fake-lease', axes=[1.5, 0., 0.])
         sink.drain()
         sink.check_watchdog()
-    assert not normal.calls and not emergency.calls
+    assert not [v for name, v in normal.calls if name == 'Move' and v != ZERO] and not emergency.calls
     assert not sink.latched and not session.core.latch
     assert session.core.stop_gen == generation and session.lease_confirmed
-    assert any('리모컨 동작 중' in d['label'] for d in session._state()['devices_changed'])
+    assert not any(d['label'].startswith('리모컨') for d in session._state()['devices_changed'])
     assert session.feedback.telemetry()['status_code'] == dict(
         raw=code, level='ACCEPTED', reason='REMOTE_MOTION_STATE')
 
@@ -325,7 +327,6 @@ def test_phone_runtime_remote_state_is_healthy_but_unknown_and_stale_feedback_st
                 channel.emit()
                 await asyncio.sleep(.02)
             assert not stop_calls and channel.feedback.healthy()
-            assert not channel.feedback._last_ready
             channel.code = 9999
             await until(lambda: len(stop_calls) == 1)
             channel.code = 0
@@ -485,10 +486,10 @@ def test_remote_tilt_failure_reaches_live_runtime_stop_with_or_without_lease(
 
 # ---- 2010 = 순정 Classic 상태값 (11/30 trace 조사): 리모컨 동작이 아니다 (mai 11/30 23:45) ----
 # Go2 X 1.1.15 는 Classic 에 있는 동안 error_code 2010 을 낸다 (리모컨 START+RIGHT · 실행기 넘김 직후 100 -> 2010).
-# 그 동안 앱 조종이 늘 막히면 안 된다. 1001 · 1002 · 2006 (리모컨 조작 뒤 관측) 은 그대로 막는다.
+# 그 동안 앱 조종이 늘 막히면 안 된다. 1001 · 1002 · 2006 도 막대 · 키를 안 잡으면 막지 않는다 (팀장 12/04 13:08).
 
-@pytest.mark.parametrize('code,blocked', [(2010, False), (1001, True), (1002, True), (2006, True)])
-def test_classic_state_2010_does_not_block_app_drive_but_remote_states_do(code, blocked):
+@pytest.mark.parametrize('code,blocked', [(2010, False), (1001, False), (1002, False), (2006, False)])
+def test_factory_and_remote_states_do_not_block_app_drive_without_handset(code, blocked):
     now, sink, normal, emergency, session, client, _, frame = rig()
     normal.calls.clear()
     emergency.calls.clear()
@@ -504,9 +505,8 @@ def test_classic_state_2010_does_not_block_app_drive_but_remote_states_do(code, 
     moved = [v for name, v in normal.calls if name == 'Move' and v != ZERO]
     assert bool(moved) is not blocked, normal.calls
     assert not sink.latched and not session.core.latch
-    assert sink.remote.state_active() is blocked
     assert session.feedback.telemetry()['status_code'] == dict(
-        raw=code, level='ACCEPTED', reason='REMOTE_MOTION_STATE' if blocked else None)
+        raw=code, level='ACCEPTED', reason='REMOTE_MOTION_STATE' if code in REMOTE_MOTION_STATES else None)
 
 
 def test_lease_release_never_sends_stopmove_to_a_settled_lying_robot():
@@ -544,7 +544,7 @@ def test_settled_lying_1001_is_not_reported_as_handset_use():
     assert sink._posture_sample()['state'] == 'LYING'
     assert not [v for name, v in normal.calls if name == 'Move' and v != ZERO]
     labels = [d['label'] for d in session._state()['devices_changed'] if d['key'] == 'go2-drive-input']
-    assert labels and not any(label.startswith('리모컨') for label in labels), labels
+    assert not any(label.startswith('리모컨') for label in labels), labels
     message = low(125)
     message.wireless_remote = bytes(4) + __import__('struct').pack('<f', .8) + bytes(32)
     now.value += .05
@@ -574,5 +574,49 @@ def test_remote_line_stays_while_rising_after_keys_released():
         sample(session.feedback, client, seq, dq=.6, error_code=1002, mode=0, body_height=.12)
     posture = sink._posture_sample()
     assert posture['state'] == 'LYING' and not posture['still'], posture
-    labels = [d['label'] for d in session._state()['devices_changed'] if d['key'] == 'go2-drive-input']
-    assert any(label.startswith('리모컨') for label in labels), labels
+    # 키를 놓은 뒤 REMOTE_SHOW_S (3 초) 안은 「리모컨으로 조종 중」 줄이 남는다 (12/04: 막대 · 키 활동 기준)
+    assert any(d['key'] == 'go2-remote-control' for d in session._state()['devices_changed'])
+
+
+def test_1002_without_handset_keeps_app_keys_and_standup_open_until_sticks_move():
+    """팀장 12/04 13:08: L2+A 로 선 뒤 1002 가 남아도 막대 · 키를 안 잡으면 앱 키보드 · 일어서기를 막지 않고
+    「리모컨 조종 중」 도 안 띄운다. 막대를 움직이면 리모컨이 이기고 표시가 뜨며, 놓고 3 초 뒤 꺼진다."""
+    import struct
+    from foothold_agent.go2_direct.remote import REMOTE_SHOW_S
+    now, sink, normal, emergency, session, client, _, frame = rig()
+    normal.calls.clear()
+    for seq in range(100, 125):
+        now.value += .05
+        sample(session.feedback, client, seq, error_code=1002)
+        frame('cmd', seq=seq, lease_id='fake-lease', axes=[1.5, 0., 0.])
+        sink.drain()
+        sink.check_watchdog()
+    assert [v for name, v in normal.calls if name == 'Move' and v != ZERO]
+    assert sink.movement_reason() is None
+    assert not sink.movement_trial_blocked('StandUp')
+    rows = session._state()['devices_changed']
+    assert not any(d['key'] == 'go2-remote-control' or d['label'].startswith('리모컨') for d in rows)
+    # 막대를 움직이면 리모컨이 이긴다
+    message = low(125)
+    message.wireless_remote = bytes(4) + struct.pack('<f', .8) + bytes(32)
+    now.value += .05
+    session.feedback.lowstate(message)
+    session.feedback.sportmodestate(sport(125, error_code=1002))
+    session.feedback.consume(client)
+    assert sink.movement_reason().startswith('리모컨')
+    assert sink.movement_trial_blocked('StandUp')
+    assert any(d['key'] == 'go2-remote-control' for d in session._state()['devices_changed'])
+    # 놓은 뒤: 3 초 안은 표시가 남고, 지나면 꺼진다
+    seq = 126
+    def idle(dt):
+        nonlocal seq
+        end = now.value + dt
+        while now.value < end:
+            now.value += .05
+            sample(session.feedback, client, seq, error_code=1002)
+            seq += 1
+    idle(REMOTE_SHOW_S - .3)
+    assert any(d['key'] == 'go2-remote-control' for d in session._state()['devices_changed'])
+    idle(.5)
+    assert not any(d['key'] == 'go2-remote-control' for d in session._state()['devices_changed'])
+    assert not (sink.movement_reason() or '').startswith('리모컨')

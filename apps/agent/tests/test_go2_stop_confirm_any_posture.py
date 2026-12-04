@@ -22,14 +22,14 @@ def handset(session, tick, data, **values):
 
 @pytest.mark.parametrize('motion_state', [1002, 2006])
 def test_remote_raised_standing_confirms_and_unlocks(motion_state):
-    # 리모컨으로 세운 뒤 남은 상태값: 걷기 (walkable) 는 그대로 닫히고, 정지 확인 · 풀기는 된다.
+    # 리모컨으로 세운 뒤 남은 상태값: 막대 · 키를 안 잡으면 걷기 (walkable) 도 열리고 (팀장 12/04 13:08), 정지 확인 · 풀기는 된다.
     clock, sink, _, _, session, client, measured, frame = rig(0)
     frame('stop', stop_ref=42)
     assert session._state()['stop_ref'] == 0  # 새 STOP 뒤 새 표본 전
-    assert not measured(0, body_height=.32, error_code=motion_state)
+    measured(0, body_height=.32, error_code=motion_state)
     posture = session.feedback.posture_snapshot()
-    assert posture['state'] == 'STANDING' and not posture['walkable']
-    assert session.core.st['stop_requested'] is True and session.core.st['policy_running'] is False
+    assert posture['state'] == 'STANDING' and posture['walkable']
+    assert session.core.st['stop_requested'] is True
     state = session._state()
     assert state['stop_ref'] == 42
     assert state['stop_confirm']['confirmed'] is True and state['stop_confirm']['reason'] == 'none'
@@ -37,10 +37,10 @@ def test_remote_raised_standing_confirms_and_unlocks(motion_state):
     frame('unlock', lease_id='fake-lease', stop_gen=session.core.stop_gen)
     measured(0, body_height=.32, error_code=motion_state)
     assert not session.core.latch and not sink.latched
-    # 풀린 뒤 걸음은 여전히 걸을 수 있는 자세 (policy_running) 만 연다: 손 뗌 뒤 비영도 0
+    # 풀린 뒤 손 뗌 한 번이면 앱 걸음이 열린다 (선 자세 · 리모컨 막대 · 키 활동 없음, 팀장 12/04 13:08)
     frame('cmd', lease_id='fake-lease', seq=1, axes=[0., 0., 0.])
     frame('cmd', lease_id='fake-lease', seq=2, axes=[1.5, 0., 0.])
-    assert session.core.intent == (0., 0., 0.)
+    assert session.core.intent == (1.5, 0., 0.)
 
 
 def test_lying_1001_confirms_and_returns_server_stop_ref():
