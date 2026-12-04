@@ -285,7 +285,9 @@ def test_announce_setup_plays_each_setup_cue_and_refuses_unknown_names():
     for name in voice_runner.SETUP_CUES:
         speaker = Speaker()
         voice_runner.announce_setup(env(), name, speaker_factory=lambda e: speaker).join(5)
-        assert speaker.played == [sound.Replies(str(REPLIES)).pcm(name, chime=False)] and speaker.played[0]
+        # qr-show · qr-seen 은 새 말 (qr-wait · qr-read) 이 먼저 (SETUP_FALLBACK, 12/04 18:45)
+        names = voice_runner.SETUP_FALLBACK.get(name, (name,))
+        assert speaker.played == [sound.Replies(str(REPLIES)).pcm(*names, chime=False)] and speaker.played[0]
     try:
         voice_runner.announce_setup(env(), '../secret', speaker_factory=lambda e: Speaker())
     except ValueError:

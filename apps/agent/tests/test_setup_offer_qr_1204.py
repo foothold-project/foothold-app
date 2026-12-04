@@ -62,9 +62,12 @@ def test_camera_reads_offer_qr_and_reports_why_not(tmp_path):
 
 
 def test_diag_lines():
-    assert '프레임 없음' in _qr_diag(0, 5, 0, 0, 0, None, None)
-    assert 'FOOTHOLD QR 이 아님' in _qr_diag(3, 0, 0, 0, 3, (640, 480), 120.0)
-    assert '찾지 못함' in _qr_diag(3, 0, 0, 3, 0, (640, 480), 120.0)
+    assert _qr_diag(0, 5, 0, 0, 0, None, None)[1] == 'camera-retry'
+    line, cue = _qr_diag(3, 0, 0, 0, 3, (640, 480), 120.0)
+    assert 'FOOTHOLD QR 이 아님' in line and cue == 'qr-other'
+    assert _qr_diag(3, 0, 0, 3, 0, (640, 480), 120.0)[1] == 'qr-none'
+    assert _qr_diag(3, 0, 0, 0, 0, (640, 480), 120.0, seen=3)[1] == 'qr-unread'
+    assert _qr_diag(3, 0, 0, 0, 0, (640, 480), 120.0, seen=3, small=True)[1] == 'qr-closer'
 
 
 def test_camera_source_error_is_reported_not_fatal(tmp_path):
@@ -140,3 +143,51 @@ def test_front_camera_recreates_client_after_failures(monkeypatch):
     assert subscriptions.video_client is None
     assert pairing.front_camera_frame(subscriptions, timeout=.2) is None
     assert len(made) == 2
+
+
+def test_synthetic_phone_frames_detection_and_cues(tmp_path):
+    """1920x1080 합성 폰 프레임 (QR 변 = 높이의 17~25 %, 기울기 · 원근 · 모아레 · 밝기 · 흐림 · JPEG). 앞 판 검출기 (원본에
+    두 검출기) 보다 많이 읽고, 못 읽은 장면은 말 이름을 내며 마지막 프레임을 디버그 그림으로 남긴다."""
+    import cv2
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from qr_synth import make
+    from foothold_agent.setup.pairing import decode_qr_frame, _qr_variants
+
+    frames = make(16, seed=3, frac=(.17, .25))
+    dets = [cv2.QRCodeDetectorAruco(), cv2.QRCodeDetector()]
+    import numpy as np
+    old = new = 0
+    for text, data in frames:
+        g = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_GRAYSCALE)
+        old += any(d.detectAndDecode(g)[0] == text for d in dets)
+        new += any(decode_qr_frame(g, step, dets, cv2, _qr_variants(cv2))[0] == text for step in range(4))
+    assert new > old and new >= len(frames) * .6
+
+    blank = cv2.imencode('.jpg', np.full((1080, 1920, 3), 110, np.uint8))[1].tobytes()
+    cues, lines, ticks = [], [], iter(range(0, 10_000, 20))
+    debug = tmp_path/'qr-debug.jpg'
+    assert read_offer_qr_from_front_camera(frame_source=lambda **_: blank, timeout=.6, report=lines.append,
+                                           cue=cues.append, debug_path=str(debug), clock=lambda: next(ticks)) is None
+    assert 'qr-none' in cues and debug.read_bytes() == blank
+
+
+def test_position_hints_from_quad_and_screen_box():
+    import cv2
+    import numpy as np
+    from foothold_agent.setup.pairing import qr_hint
+
+    img = np.full((1080, 1920), 100, np.uint8)
+    q = lambda x0, y0, s: np.float32([[x0, y0], [x0 + s, y0], [x0 + s, y0 + s], [x0, y0 + s]])
+    assert qr_hint(img, None, cv2) == 'qr-none'
+    assert qr_hint(img, q(910, 490, 100), cv2) == 'qr-closer'
+    assert qr_hint(img, q(660, 240, 700), cv2) == 'qr-farther'
+    assert qr_hint(img, q(800, 60, 300), cv2) == 'qr-down'      # 그림 위쪽
+    assert qr_hint(img, q(800, 700, 300), cv2) == 'qr-up'
+    assert qr_hint(img, q(100, 400, 300), cv2) == 'qr-left'     # 그림 왼쪽 = 사람 쪽 오른쪽 → 왼쪽으로
+    assert qr_hint(img, q(1500, 400, 300), cv2) == 'qr-right'
+    assert qr_hint(img, q(810, 390, 300), cv2) == 'qr-blur'     # 가운데 · 알맞은 크기인데 못 읽음
+    # 꼭짓점 없이도 밝은 폰 화면 네모로 위치를 잡는다
+    cv2.rectangle(img, (150, 380), (450, 700), 240, -1)
+    assert qr_hint(img, None, cv2) == 'qr-left'
