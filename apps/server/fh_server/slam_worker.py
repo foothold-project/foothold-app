@@ -596,13 +596,35 @@ def glim_input(folder, job):
         return full
     cut = standup_cut(rows, settle)
     if cut is None:
-        job['glim_input'] = dict(skip_s=0.0, reason='no_standup')
+        job['glim_input'] = dict(skip_s=0.0, reason='no_standup', odom_path_m=odom_path(rows))
         return full
     with sqlite3.connect(f'file:{db}?mode=ro', uri=True) as con:
         (start,) = con.execute('SELECT MIN(timestamp) FROM messages').fetchone()
     trim_bag(full, work / 'glim_input', cut)
-    job['glim_input'] = dict(skip_s=round((cut - start) / 1e9, 3), reason='standup')
+    job['glim_input'] = dict(skip_s=round((cut - start) / 1e9, 3), reason='standup',
+                             odom_path_m=odom_path([r for r in rows if r[0] >= cut]))
     return work / 'glim_input'
+
+
+def odom_path(rows):
+    """Go2 odom XY path length (m) of the same span GLIM reads: the yardstick for a diverged GLIM."""
+    return round(sum(math.hypot(b[1] - a[1], b[2] - a[2]) for a, b in zip(rows, rows[1:])), 3)
+
+
+# GLIM 이 발산하면 (83ad986e: odom 64.3 m · GLIM 3,625 m, 12/04) 그 판을 올리지 않고 실시간(Point-LIO) 지도를 층 지도로 둔다.
+DIVERGE_RATIO = 3.0     # GLIM 경로가 odom 경로의 이 배 + 여유보다 길면 발산
+DIVERGE_SLACK_M = 10.0
+
+
+def check_diverged(job, traj):
+    odom = (job.get('glim_input') or {}).get('odom_path_m')
+    if not odom or len(traj) < 2:
+        return  # odom 이 없으면 판정하지 않는다 (glim_dump 입력 · odom 없는 bag)
+    glim = float(np.linalg.norm(np.diff(traj[:, 1:4], axis=0), axis=1).sum())
+    ratio = float(os.environ.get('FH_SLAM_GLIM_DIVERGE_RATIO', DIVERGE_RATIO))
+    if glim > ratio * odom + DIVERGE_SLACK_M:
+        job['glim_diverged'] = dict(glim_path_m=round(glim, 1), odom_path_m=round(odom, 1))
+        raise StageError('GLIM_DIVERGED', '다듬기 실패 · 실시간 지도로 저장했습니다')
 
 
 def stage_glim(folder, job):
@@ -766,8 +788,10 @@ def process(folder):
     try:
         step('GLIM')
         dump, result = stage_glim(folder, job)
-        step('GLIM', result)
         points, traj = load_dump(dump)
+        if result == 'DONE':
+            check_diverged(job, traj)
+        step('GLIM', result)
 
         step('TOPVIEW')
         points, traj, tilt, leveling = level(points, traj)

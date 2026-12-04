@@ -387,7 +387,7 @@ def test_glim_starts_after_standup_settle(tmp_path, monkeypatch):
     job = {}
     bag = W.glim_input(folder, job)
     # z first reaches 90 % of the rise at sample 69 (6.9 s); + 1.5 s settle = 8.4 s.
-    assert job['glim_input'] == {'skip_s': 8.4, 'reason': 'standup'}
+    assert job['glim_input'] == {'skip_s': 8.4, 'reason': 'standup', 'odom_path_m': 0.0}
     assert bag == folder / 'work' / 'glim_input'
     with sqlite3.connect(bag / 'bag_0.db3') as con:
         first, = con.execute('SELECT MIN(timestamp) FROM messages').fetchone()
@@ -405,7 +405,7 @@ def test_glim_starts_after_standup_settle(tmp_path, monkeypatch):
     monkeypatch.setenv('FH_SLAM_GLIM_SETTLE_S', '1.0')
     job = {}
     W.glim_input(folder, job)  # reprocess replaces the old trimmed copy
-    assert job['glim_input'] == {'skip_s': 7.9, 'reason': 'standup'}
+    assert job['glim_input'] == {'skip_s': 7.9, 'reason': 'standup', 'odom_path_m': 0.0}
 
     sitting = tmp_path / 'sit'
     _sqlite_bag(sitting / 'raw', [0.05] * 100)
@@ -414,7 +414,7 @@ def test_glim_starts_after_standup_settle(tmp_path, monkeypatch):
     walking = tmp_path / 'walk'
     _sqlite_bag(walking / 'raw', [0.31 + 0.01 * np.sin(k) for k in range(100)])
     job = {}
-    assert W.glim_input(walking, job) == walking / 'work' / 'bag' and job['glim_input'] == {'skip_s': 0.0, 'reason': 'no_standup'}
+    assert W.glim_input(walking, job) == walking / 'work' / 'bag' and {k: v for k, v in job['glim_input'].items() if k != 'odom_path_m'} == {'skip_s': 0.0, 'reason': 'no_standup'}
 
 
 # ---------- Codex review 37d11237 (P1 · P2) ----------
@@ -1426,3 +1426,21 @@ def test_merging_parts_twice_never_touches_the_uploaded_first_part(tmp_path):
     assert hashlib.sha256(first.read_bytes()).hexdigest() == before
     with sqlite3.connect(first) as con:
         assert con.execute('SELECT COUNT(*) FROM messages').fetchone()[0] == own
+
+
+def test_diverged_glim_is_not_published_and_the_live_map_stays(tmp_path):
+    """83ad986e (12/04): Go2 odom 64.3 m 인데 GLIM 경로 3,625 m → GLIM 판 대신 실시간 지도 (GLIM_DIVERGED)."""
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    rows = [(i, float(i), 0.0, 0.3) for i in range(65)]          # 64 m straight walk
+    assert W.odom_path(rows) == 64.0
+    job = {'glim_input': {'odom_path_m': 64.3}}
+    fine = np.array([[i, i * 1.1, 0, 0] for i in range(60)], dtype=float)
+    W.check_diverged(job, fine)                                  # 64.9 m: kept
+    assert 'glim_diverged' not in job
+    wild = np.array([[i, i * 60.0, 0, 0] for i in range(61)], dtype=float)
+    with pytest.raises(W.StageError) as err:
+        W.check_diverged(job, wild)
+    assert err.value.code == 'GLIM_DIVERGED' and '실시간 지도' in err.value.reason
+    assert job['glim_diverged'] == {'glim_path_m': 3600.0, 'odom_path_m': 64.3}
+    W.check_diverged({'glim_input': {'reason': 'no_odom'}}, wild)  # no yardstick: not judged
