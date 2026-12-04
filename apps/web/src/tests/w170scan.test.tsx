@@ -136,6 +136,7 @@ describe('W170 PC 스캔 · 상태는 한 자리(단계) · 칩은 이름만 · 
     expect(box.textContent).not.toContain(NOT_STARTED);
     expect(box.textContent).not.toContain('확인하지 못했습니다');
     expect($('[data-scan-notes] [role="alert"]')).toBeNull();
+    expect($('[data-scan-act="finish"]')?.getAttribute('aria-disabled')).toBe('true');   // 위치 맞추는 중 = 저장할 것 없음(Codex 22:37)
     now = prog('UNKNOWN', { times: {}, elapsed_s: 6 } as Partial<MappingProgress>);
     await wait(400); await flush();
     expect(tl()).toBe(SETTLING);

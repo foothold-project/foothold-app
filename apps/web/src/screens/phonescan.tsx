@@ -175,7 +175,7 @@ export function PhoneScan({ user, robot, places, cancel, close, choose, over }: 
   const walk = p && !nost ? WALK.filter(([k]) => ok(p[k])) : [];
   const lioRe = lioSeen && (p!.status === 'RUNNING' || p!.status === 'UNKNOWN' || p!.status === 'STARTING');   // Point-LIO 재시작: 그 스캔이 끝날 때까지 이 한 줄(W123)
   const said = lioRe ? LIO_RESTART : settle ? `${SETTLING} · 로봇을 움직이지 마세요` : nost ? notStartedLine(prog!) : prog ? (prog.status === 'FAILED' ? failText(prog) : prog.status === 'UNKNOWN' ? plainReason(prog.reason ?? '') || '로봇 상태를 확인하지 못했습니다. 끝내거나 취소하세요.' : prog.status === 'SAVED' && PHONE_V4.on ? savedLine(placeName(places.find((x) => x.floor.id === prog.floor_id), lang)) : STATE_TEXT[prog.status]) : null;
-  const end = p && !nost && (p.status === 'RUNNING' || p.status === 'UNKNOWN' || p.status === 'FAILED');
+  const end = p && !nost && !settle && (p.status === 'RUNNING' || p.status === 'UNKNOWN' || p.status === 'FAILED');   // 위치 맞추는 중 = 저장할 것이 없음(Codex 22:37 07)
   const bad = nost || (!lioRe && !settle && !!prog && (prog.status === 'FAILED' || prog.status === 'UNKNOWN'));
   const shown = msg || (down ? '' : poll);   // 서버 끊김 중 조회 실패 글은 앱 한 줄이 말함
   // 알림 한 자리 · 한 줄(W150 · C1 · 차례 = 서버 끊김 > 로봇 연결 끊김 > 나머지): 서버 끊김 = 앱 띠 한 줄 · 상태를 받은 뒤 끊긴 로봇 = 앱 「K-01 연결이 끊겼습니다 …」 한 줄 →

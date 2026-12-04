@@ -177,7 +177,7 @@ export function applyVoice(id: string, v: VoiceResult, late: (m: string) => void
   if (v.posture) {
     if (!l.lease) return `${h} · ${name}: ${ACT_NEED_LEASE}`;
     let sent = false, why: string | null = null;
-    rt.posture(id, v.posture, (w) => { if (sent) { if (w) late(`${h} · ${name}: ${w}`); } else why = w; });   // 서버 답은 보통 늦게 온다
+    rt.posture(id, v.posture, (w) => { if (!w) writeRest(id, v.posture === 'stand_down' ? 'StandDown' : null); if (sent) { if (w) late(`${h} · ${name}: ${w}`); } else why = w; });   // 서버 답은 보통 늦게 온다
     sent = true;
     return why ? `${h} · ${name}: ${why}` : `${h} · ${name}${eulReul(name)} 보냈습니다`;
   }
