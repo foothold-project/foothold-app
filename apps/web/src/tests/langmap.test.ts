@@ -23,4 +23,12 @@ describe('지도 이름 영어', () => {
     for (const [k, v] of Object.entries(EN_MAP)) expect(mapName(k, 'en')).toBe(v);
     expect(mapName('큰 공장', 'ko')).toBe('큰 공장');
   });
+  it('이은 이름은 조각마다 · 앞 「N층 」 은 Floor N (LIST 25 · 8830 사본 시뮬 월드 건물 이름)', () => {
+    expect(mapName('큰 공장 · 지붕 배관층', 'en')).toBe('Large Factory · Roof Piping Level');
+    expect(mapName('해외 플랜트 · 1층 공정 구역', 'en')).toBe('Overseas Plant · Floor 1 · Process Area');
+    expect(mapName('큰 공장 · 2층 공정동 안', 'en')).toBe('Large Factory · Floor 2 · Process Building Interior');
+    expect(mapName('2층 공정동 안', 'en')).toBe('Floor 2 · Process Building Interior');
+    expect(mapName('지하 공동구 · 구간 A', 'en')).toBe('Utility Tunnel · Section A');
+    expect(mapName('출하장 옆', 'en')).toBe('출하장 옆');   // 사용자가 지은 이름은 그대로
+  });
 });

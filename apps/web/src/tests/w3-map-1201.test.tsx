@@ -102,7 +102,7 @@ it('M1 · M10 네 현장 미리 보기는 등록 3D 모형을 쓰고, 층 썸네
 it('관리 휴지통은 이미 이름에 붙은 부모만 생략하고 영어 번역과 원래 이름을 보존한다', async () => {
   const parent = '큰 공장';
   const cases = [
-    ['큰 공장 · 사용자 명칭', parent, '큰 공장 · 사용자 명칭'],
+    ['큰 공장 · 사용자 명칭', parent, 'Large Factory · 사용자 명칭'],   // 이은 이름은 아는 조각만 영어(LIST 25 · 「사용자 명칭」 조각 그대로)
     ['큰 공장', parent, 'Large Factory'],
     ['큰 공장동', parent, 'Large Factory · 큰 공장동'],
     ['사용자 명칭', parent, 'Large Factory · 사용자 명칭'],

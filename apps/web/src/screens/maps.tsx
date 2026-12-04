@@ -2,7 +2,7 @@
 // 나무·판·그림·요소는 서버 값 그대로 그린다. 편집 도구는 screens/mapedit.tsx(W4b), 판 비교·되돌리기는 screens/mapdiff.tsx(W4c), 로봇 점은 위치-판 묶기(D5) 뒤.
 // 편집 저장·되돌리기·올리기는 누구나 바로 새 승인 판(10-27 결재 없음). 옛 PENDING 판은 «저장 기록»에 «적용 안 됨»으로 보인다. 화면 글에는 «판»을 쓰지 않는다(11-04 — 저장 시각·만든 사람으로 부름).
 // 큰 그림은 <image> 가 쿠키로 따로 받는다 — 불러오기·실패는 이 칸 안 글로만, 머리줄·STOP 은 경계(App Guard) 밖.
-import { useLang } from '../lang';
+import { useLang, type Lang } from '../lang';
 import { mapName, placeLabel } from './u7/map-names';
 import { keptMission } from './missiontab';
 import { Map3D, modelOf } from './map3d';
@@ -107,7 +107,7 @@ const IN_USE: Partial<Record<Kind, string>> = {
 /** 장소 바꾸기 실패 = 무엇이 + 어떻게(U8). 403 은 서버 문구 그대로 */
 /** 데모(SIM) 현장의 지도 · 장소 저장은 서버가 409 SIM_PLACE_BY_TERRAIN 로 막는다 · 날것 대신 이 한 줄 */
 /** 「지나온 경로」 켰을 때 한 줄(받는 중 · 줄 수 · 없음 · 실패) */
-export const trailNote = (t: { list: MapTrail[] | null; bad?: boolean }) => t.bad ? '지나온 경로를 받지 못했습니다.' : !t.list ? '지나온 경로를 받는 중' : t.list.length ? `최근 24 시간 실행 ${t.list.length} 건` : '최근 24 시간 이 지도에서 돈 실행이 없습니다.';
+export const trailNote = (t: { list: MapTrail[] | null; bad?: boolean }, lang: Lang = 'ko') => t.bad ? '지나온 경로를 받지 못했습니다.' : !t.list ? '지나온 경로를 받는 중' : t.list.length ? (lang === 'en' ? `${t.list.length} runs in the last 24 hours` : `최근 24 시간 실행 ${t.list.length} 건`) : '최근 24 시간 이 지도에서 돈 실행이 없습니다.';
 export const SIM_SAVE = '데모 현장 지도 판은 서버에서 아직 바꿀 수 없습니다. 판 편집 · 올리기 · 되돌리기는 실제 현장만 됩니다.';
 /** 같은 층 번호가 이미 있음(현장 층 추가 409 · A1) */
 export const FLOOR_EXISTS = '이 현장에 같은 층 번호가 이미 있습니다. 다른 층 번호를 넣으세요.';
@@ -649,7 +649,7 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
       {/* 「지나온 경로」(LIST 24): 서버 GET /map-versions/{id}/trails · 최근 24 시간 실행 자취 */}
       {!show3 && <label className="lay" data-map-layer="trail"><i className="sw2" style={{ background: 'var(--pr)' }} aria-hidden="true" />지나온 경로
         <input type="checkbox" role="switch" className="u7-hide" checked={trail} onChange={() => setTrail(!trail)} aria-describedby="mp-trail-why" /><span className={`sw${trail ? ' on' : ''}`} aria-hidden="true" /></label>}
-      {trail && !show3 && v && trails?.id === v.id && <p className="mu2" id="mp-trail-why" style={{ fontSize: '11.5px', margin: '2px 8px 0' }} data-trail-why>{trailNote(trails)}</p>}</div>}
+      {trail && !show3 && v && trails?.id === v.id && <p className="mu2" id="mp-trail-why" style={{ fontSize: '11.5px', margin: '2px 8px 0' }} data-trail-why>{trailNote(trails, lang)}</p>}</div>}
     {v && <div aria-label="이 지도"><div className="h3" style={{ marginTop: '22px' }}>이 지도</div><div className="kv">{kv.map(([k, x]) => <Fragment key={k}><span>{k}</span><b className={x === NA ? 'mu2' : undefined}>{x}</b></Fragment>)}</div></div>}
     {/* 3D 지도 파일 판: 지도 요소 칸(편집 때만 · B1)에 있던 「시뮬 지형 수정하기」 길을 이 칸으로 */}
     {v && vox && <div data-voxel-summary style={{ marginTop: '16px', fontSize: '12.5px', lineHeight: '1.55' }}><p className="mu2" style={{ margin: 0 }}>3D 지도 파일에서 만든 지도입니다. 연결된 시뮬 지형이 함께 만들어졌습니다.</p>

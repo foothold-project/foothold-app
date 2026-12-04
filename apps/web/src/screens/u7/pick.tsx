@@ -379,8 +379,9 @@ function TrashPane({ t, cancel, onRestore }: { t: ReturnType<typeof useTree>; ca
       const name = mapName(i.name, lang);
       const nb = g.kids.filter((k) => k.kind === 'building').length, nf = g.kids.filter((k) => k.kind === 'floor').length;
       // 한 번에 지운 현장 · 건물 · 층 = 한 줄(현장과 건물이 같은 이름이면 «테스트» 가 겹쳐 보이던 것 · 다듬기 31 · P42)
-      const what = i.kind === 'site' ? ['현장', nb && nb > 1 ? `건물 ${nb}` : '', nf ? `${nf} 층` : ''].filter(Boolean).join(' · ')
-        : i.kind === 'building' && nf ? `건물 · ${nf} 층` : '';
+      const en = lang === 'en';   // 영어 판 휴지통 줄(LIST 25 · 「건물 · 1 층」 이 한글로 남던 것)
+      const what = i.kind === 'site' ? [en ? 'Site' : '현장', nb && nb > 1 ? (en ? placeCount(nb, '건물', lang) : `건물 ${nb}`) : '', nf ? placeCount(nf, '층', lang) : ''].filter(Boolean).join(' · ')
+        : i.kind === 'building' && nf ? `${en ? 'Building' : '건물'} · ${placeCount(nf, '층', lang)}` : '';
       return <div key={`${i.kind}-${i.id}`} className="row" style={{ height: '44px', gap: '10px', borderBottom: '1px solid var(--line)', fontSize: '13.5px', fontWeight: 600 }} data-trash-row={i.id} data-trash-kids={g.kids.length || undefined}>
         {tn ? <>{tn}<span className="tag" data-trash-terrain>시험 지형</span></> : showParent ? `${mapName(parent, lang)} · ${name}` : name}<span className="mu2" style={{ fontSize: '12px' }}>{what ? `${what} · ` : ''}{md(i.archived_at)} {i.deleted_by ? `${i.deleted_by.display_name} 지움` : '지움'}</span>
         <button type="button" disabled={!!busy} style={{ marginLeft: 'auto', color: 'var(--pr3)', fontWeight: 700, fontSize: '13px' }} data-trash-restore
