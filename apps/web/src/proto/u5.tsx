@@ -35,7 +35,7 @@ import { useTheme } from '../theme';
 import { FRONT_DIST, REAR_DIST, REAR_LABEL, heatName, tiles as tileGl, type TileLook, type TileModel, type TilePad } from './tileview';
 import { SiteView, mapDots, routeLines, useRunRoutes, type RouteLine } from './u5map';
 import type { Route } from '../screens/u4/route';
-import { SHIFTS, SHIFT_HEAD, foldPeek, foldShift, railGroup, shiftBuckets, type Shift } from '../screens/u4/railgroup';
+import { SHIFTS, SHIFT_HEAD, dutyFirst, foldPeek, foldShift, railGroup, shiftBuckets, type Shift } from '../screens/u4/railgroup';
 import { DemoIncidents, incidentLink, incidentText } from '../demoIncidents';
 import './u5.css';
 
@@ -333,6 +333,7 @@ export function wallBlocks(wall: readonly TileFacts[], size = WALL_MAX, seats?: 
   const sh = wallBuckets(wall), out: { shift: 'duty' | 'rest'; robots: TileFacts[] }[] = [];
   // 자리 고정(useSeats): 조 안 차례를 자리 차례로. 자리에 없는 로봇은 정렬 차례 그대로 뒤에
   if (seats) for (const k of ['duty', 'rest'] as const) { const at = new Map(seats[k].map((id, i) => [id, i])); sh[k] = sh[k].map((f, i) => [at.get(f.x.id) ?? seats[k].length + i, f] as const).sort((a, b) => a[0] - b[0]).map(([, f]) => f); }
+  sh.duty = dutyFirst(sh.duty, size, (f) => !f.demo || railGroup(tileBadge(f)) !== 'idle');   // 1 쪽 = 일하는 근무조(dutyFirst)
   for (const k of ['duty', 'rest'] as const) for (let i = 0; i < sh[k].length; i += size) out.push({ shift: k, robots: sh[k].slice(i, i + size) });
   return out;
 }
