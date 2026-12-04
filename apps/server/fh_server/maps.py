@@ -696,16 +696,28 @@ def install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity,
     @app.get('/api/v1/map-versions/{version_id}/trails', response_model=C.MapTrailList)
     def trails(version_id: UUID, auth: Identity, db: DB,
                limit: Annotated[int, Query(ge=1, le=20)] = 8, hours: Annotated[int, Query(ge=1, le=168)] = 24):
-        """지나온 경로 (LIST 24): 이 지도 판에서 최근 hours 시간 안에 시작한 실행의 runs.path_actual, 최근 것부터 limit 개."""
-        row = own(db, MapVersion, version_id, auth[0])
+        """지나온 경로 (LIST 24): 이 층에서 최근 hours 시간 안에 시작한 실행의 runs.path_actual, 최근 것부터 limit 개.
+        실기 층과 이름 · 층 번호 · 건물 이름이 같은 시뮬 층 (데모 큰 공장 1층: 실기 「큰 공장 / 1층 · 마당과 배관」 ↔ 시뮬 월드
+        factory_site 같은 이름) 의 실행도 넣는다. 두 판은 같은 월드 좌표 (m) 라 판이 달라도 그대로 겹친다."""
+        user = auth[0]
+        row = own(db, MapVersion, version_id, user)
+        floor = own(db, Floor, row.floor_id, user)
+        building = own(db, Building, floor.building_id, user)
+        floors = {floor.id}
+        if floor.provenance == 'HUMAN':
+            twin = Building.__table__.alias('twin_building')
+            floors |= set(db.scalars(select(Floor.id).join(twin, (twin.c.id == Floor.building_id) & (twin.c.org_id == Floor.org_id))
+                .where(Floor.org_id == user.org_id, Floor.provenance == 'SIMULATION', Floor.archived_at.is_(None),
+                       Floor.level == floor.level, Floor.name == floor.name, twin.c.name == building.name)))
         since = now() - timedelta(hours=hours)
-        runs = db.execute(select(Run.id, Run.robot_id, Robot.name, Run.started_at, Run.path_actual)
+        runs = db.execute(select(Run.id, Run.robot_id, Robot.name, Run.started_at, Run.path_actual, Run.map_version_id)
             .join(Robot, (Robot.org_id == Run.org_id) & (Robot.id == Run.robot_id))
-            .where(Run.org_id == auth[0].org_id, Run.map_version_id == row.id, Run.started_at >= since,
+            .where(Run.org_id == user.org_id, Run.floor_id.in_(floors), Run.started_at >= since,
                    func.jsonb_array_length(Run.path_actual) >= 2)
             .order_by(Run.started_at.desc()).limit(limit)).all()
-        return C.MapTrailList(items=[C.MapTrail(run_id=r.id, robot_id=r.robot_id, robot_name=r.name, started_at=r.started_at,
-            points=trail_points(r.path_actual, str(row.id))) for r in runs])
+        items = [C.MapTrail(run_id=r.id, robot_id=r.robot_id, robot_name=r.name, started_at=r.started_at,
+            points=trail_points(r.path_actual, str(r.map_version_id))) for r in runs]
+        return C.MapTrailList(items=[t for t in items if len(t.points) >= 2])
 
     @app.get('/api/v1/map-versions/{version_id}/image', response_class=FileResponse)
     def image(version_id: UUID, auth: Identity, db: DB):
