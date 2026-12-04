@@ -141,14 +141,16 @@ def test_stop_mid_route_latches_and_nothing_moves_after(r):
     assert all(v == Z for t, *_, v in sim.trace if t > r.clock() - 2.9)
 
 
-def test_no_pose_means_no_intent_and_the_goal_times_out(r):
+def test_no_pose_means_zero_intent_and_the_run_waits(r):
+    # Owner 12/04: a pose gap is a zero wait, not a failure; the source stays alive on zero intents only.
     sim, local = rig(r, [(8., 3.)])
     start(r)
     advance(r, sim, local, .5)
     assert sim.x > 1.05  # moving on fresh poses
     sim.blind = True
     advance(r, sim, local, 2)
-    assert r.runs.snapshot()['status'] == 'FAILED' and r.runs.snapshot()['fail_code'] == 'NAV_TIMEOUT'
+    assert r.runs.snapshot()['status'] == 'MOVING' and not r.runs.nav.source_expired()
+    assert r.runs.nav.last_velocity == (0., 0., 0.)
     assert r.hub.session.core.out == Z
 
 
