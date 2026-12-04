@@ -54,7 +54,7 @@ DB_RETRY_GRACE = 5.0
 # 실기 에이전트 인증 읽기가 이만큼 이어서 늦을 때만 조종권을 뺏는다 (Go2 X 12/03 22:58: 0.5 초는 이벤트 루프 버벅임 한 번에 넘었다).
 # 그동안 cmd 는 지금처럼 0.5 초 문턱에서 POLICY_STALE · ROBOT_AUTH_PENDING 으로 막히고 STOP 은 지나간다.
 REAL_AUTH_STALE_S = 3.0
-RECALL_ACK_S = .30   # 총괄 회수 성공 응답이 에이전트의 자세 끊음 확인을 기다리는 상한 (판정 12/04 09:00)
+RECALL_ACK_S = .30   # 총괄 회수 확인이 이만큼 늦으면 「회수 중」 으로 적는다 (성공은 확인 뒤에만, 판정 12/04 10:56)
 HELLO_TIMEOUT = 3.0
 # 안전 전환 (STOP · lease) 이 큐를 정리할 때 rtt.echo 는 이만큼 안에 든 것만 STOP 뒤로 다시 넣는다 (Codex 12/04 7 · 8 차):
 # 더 묵은 echo 는 에이전트에 큰 왕복 표본 (549 · 577 ms) 으로 남아 다음 출발을 9.6 초 묶는다. 나이는 그 echo 를 부른 서버
@@ -1130,9 +1130,10 @@ class Realtime:
 
     def reply_after_recall_ack(self, peer, rid, msg):
         """총괄 회수의 성공 응답은 에이전트가 회수 STOP (그 stop_ref) 을 받아 옛 자세 호출을 끊었다는 확인 (stop_seen, 자세 SDK
-        호출 중이면 에이전트가 올리지 않음) 뒤에 보낸다 (Codex 12/04 7 차 · 판정 09:00 선택지 a). 상한 RECALL_ACK_S 안에 안
-        오면 그대로 성공을 보낸다 (에이전트는 회수 lease 를 받은 뒤의 자세 호출을 이미 거절함). 기다림은 수신 고리 밖이라
-        같은 화면의 STOP 은 기다리지 않는다. 연결된 에이전트가 없거나 stop_seen 을 모르는 옛 에이전트면 바로 답한다."""
+        호출 중이면 에이전트가 올리지 않음) 뒤에만 보낸다 (Codex 12/04 9 차 · 판정 10:56: 상한이 지나도 확인 전에는 성공을
+        보내지 않고 「회수 중」 으로 기다린다). 확인 전에 그 에이전트 연결이 닫히거나 바뀌면 연결 닫힘 처리로 끝내고 답한다.
+        기다림은 수신 고리 밖이라 같은 화면의 STOP 은 기다리지 않는다. 연결된 에이전트가 없거나 stop_seen 을 모르는 옛
+        에이전트면 바로 답한다."""
         from .agent_voice import legacy_agent
         agent = self.agents.get(rid)
         if agent is None or getattr(agent, 'simulation', False) or legacy_agent(agent):
@@ -1141,12 +1142,17 @@ class Realtime:
 
         async def wait_and_reply():
             loop = asyncio.get_running_loop()
-            deadline = loop.time() + RECALL_ACK_S
-            while loop.time() < deadline:
+            slow_at, noted = loop.time() + RECALL_ACK_S, False
+            while True:
                 current = self.agents.get(rid)
-                seen = None if current is None else current.state.get('stop_seen')
-                if current is None or (type(seen) is int and seen >= stop_ref):
+                if current is not agent:
+                    break   # 확인 전에 에이전트 연결이 닫힘 · 바뀜: 연결 닫힘 처리 (그 연결의 출력은 끝남) 로 끝낸다
+                seen = current.state.get('stop_seen')
+                if type(seen) is int and seen >= stop_ref:
                     break
+                if not noted and loop.time() >= slow_at:
+                    noted = True
+                    log.warning('LEASE_RECALL_PENDING rid=%s stop_ref=%s stop_seen=%s', rid, stop_ref, seen)
                 await asyncio.sleep(.005)
             self.put(peer, C.ScreenReply(id=msg.id, ok=True).model_dump(mode='json'))
         peer.run_tasks.add(task := asyncio.create_task(wait_and_reply()))
