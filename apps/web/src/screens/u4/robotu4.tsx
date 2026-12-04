@@ -24,7 +24,7 @@ import { mapDots } from '../../proto/u5map';
 import { KindIcon } from './kindicon';
 import { LiveMetrics, rttOf } from './metrics';
 import { heatCss, heatPaint, jointHeat } from './jointheat';
-import { RAIL_CHIP, RAIL_CUT, RAIL_GROUPS, RAIL_HEAD, SHIFTS, SHIFT_HEAD, foldPeek, foldShift, foldTap, railBuckets, railGroup, shiftBuckets, type RailPick, type Shift } from './railgroup';
+import { RAIL_CHIP, RAIL_CUT, RAIL_GROUPS, RAIL_HEAD, SHIFTS, SHIFT_HEAD, foldPeekParts, foldShift, foldTap, railBuckets, railGroup, shiftBuckets, type RailPick, type Shift } from './railgroup';
 import { actOf, isLost, needs } from '../control';
 import type { ApiFail } from '../../api';
 import { BODY_FAULT, MEDIA_FAULT, SIM_DEPTH_NONE, type DriveFeed, depthIsle, driveFeedHeld, driveFeedText, driveMediaGate, hasPicture, noteRx, simMedia, useDepthFeed, useDriveFeed } from '../../drivemedia';
@@ -210,7 +210,7 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
             {head}<span className="rchev">{ic(14, IC.down)}</span></div> : <div className="rhead">{head}</div>)}
           {f.show.map(card)}
           {f.hid.length > 0 && <div className="rpeek" role="button" tabIndex={0} data-rail-peek={k} onClick={() => setFold(k)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(k); } }}>
-            <span translate="no">{foldPeek(f.hid.map((x) => x.name))}</span></div>}</div>;
+            {(([who, more]) => <span><span translate="no">{who}</span>{more}</span>)(foldPeekParts(f.hid.map((x) => x.name)))}</div>}</div>;
       }) : shown.map((k) => <div key={k} className="rgrp" data-rail-group={k}>
         {!down && <div className="rhead"><span>{RAIL_HEAD[k]}</span>{' '}<b>{by[k].length - (k === 'idle' ? cutN : 0)}</b>{k === 'idle' && cutN > 0 && <>{' · '}<span>{RAIL_CUT}</span>{' '}<b data-rail-cut>{cutN}</b></>}</div>}
         {by[k].length ? by[k].map(card) : <p className="rnone">이 상태인 로봇이 없습니다</p>}</div>)}

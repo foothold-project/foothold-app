@@ -422,6 +422,6 @@ export function MapSteps({ e, route, pending, sel, setSel, style }: { e: Edit; r
         {on && setSel && !e.ro && <button type="button" className="btns" style={{ width: '28px', height: '28px', padding: 0, flex: 'none', color: '#ff4d4f' }} aria-label={`${i + 1}번 지점 빼기`} data-map-step-drop={i + 1}
           onClick={(ev) => { ev.stopPropagation(); drop1(e, i); }}><Ic d={IC.x} s={14} /></button>}</div>; })}
     <Pager n={n} per={PER} at={at} go={setPage} label="할 일" box /></div>
-    {pending && <div className="row u6-pend" style={{ height: '42px', gap: '10px', fontSize: '14px', fontWeight: '800', marginTop: '6px' }} data-pending>{badge(n + 1, true)}{jobTitle(pending)} · 지도에서 우클릭</div>}
+    {pending && <div className="row u6-pend" style={{ height: '42px', gap: '10px', fontSize: '14px', fontWeight: '800', marginTop: '6px' }} data-pending>{badge(n + 1, true)}{`${jobTitle(pending)} · 지도에서 우클릭`}</div>}
   </div>;
 }

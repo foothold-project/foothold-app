@@ -139,7 +139,7 @@ export function RouteRecovery({ robotId, runId, step, robot, user, watch = false
   const failed = error || (rejected && reply ? routeRecoverySay(reply.code, name) : '');
   return <div data-route-recovery>
     <div className="fh-row" role="group" aria-label={`경로 복구 · 지점 ${step + 1}`}>
-      <span>경로 실패 · 지점 {step + 1}</span>
+      <span>{`경로 실패 · 지점 ${step + 1}`}</span>
       {/* 같은 꼴 단추 넷. 지금 누를 단추 하나만 primary (못 누르면 다시 시도도 plain · 꺼짐) · mai 12/04 05:48 */}
       <button type="button" className={disabled ? plain : primary} onClick={() => void go('retry')} disabled={disabled} data-rr-retry>다시 시도</button>
       <button type="button" className={plain} onClick={() => void go('skip')} disabled={disabled || last}

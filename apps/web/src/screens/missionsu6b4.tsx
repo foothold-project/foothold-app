@@ -148,7 +148,7 @@ export function TimeGrid({ p, robotName, busy, close }: { p: Plan; robotName?: s
   };
   const day = new Date(), date = `${two(day.getMonth() + 1)}/${two(day.getDate())}`;
   return <div data-time-grid>
-    <div className="row" style={{ justifyContent: 'space-between', margin: '14px 0 8px' }}><span className="lab">오늘 {date} · 10 분 칸</span>
+    <div className="row" style={{ justifyContent: 'space-between', margin: '14px 0 8px' }}><span className="lab">{`오늘 ${date} · 10 분 칸`}</span>
       <span className="row u6-pager" style={{ gap: '6px' }}><button type="button" className="btns" aria-label="앞 시간" disabled={from <= 0} onClick={() => setFrom((f) => Math.max(0, f - 160))}>‹</button>
         <span className="lab num">{T(from)} ~ {T(from + 160)}</span>
         <button type="button" className="btns" aria-label="다음 시간" disabled={from >= 24 * 60 - 160} onClick={() => setFrom((f) => Math.min(24 * 60 - 160, f + 160))}>›</button></span></div>
@@ -242,7 +242,7 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
     raf = requestAnimationFrame(step); return () => cancelAnimationFrame(raf);
   }, [can, run, speed, end, t0]);
   const done = can && t >= end;
-  useToast('day-rehearse-saved', saved && saved !== 'none' && !win ? <span data-tone="ok" data-report-saved><Ic d={IC.doc} s={18} />예행 보고서 저장 · 운영일 일정 {res.runs.length} 회
+  useToast('day-rehearse-saved', saved && saved !== 'none' && !win ? <span data-tone="ok" data-report-saved><Ic d={IC.doc} s={18} />{`예행 보고서 저장 · 운영일 일정 ${res.runs.length} 회`}
     <button type="button" className="btn" onClick={() => setWin(true)} data-report-open>보고서 보기</button></span> : null);
   useEffect(() => {
     if (!done || report) return;
@@ -365,7 +365,7 @@ function DayLayer({ res, fleet, name, last, clock, route }: { res: DayResult; fl
         <rect x={x} y={y} width={w} height={h} rx={r * 0.5} style={{ fill: 'rgba(14,18,24,.82)', stroke: 'rgba(159,182,255,.6)' }} />
         <text x={x + w / 2} y={y + r * 1.32} fontSize={fs} fontWeight={700} textAnchor="middle" style={{ fill: '#fff' }}>{t}</text></g>; })}
     {last && (() => { const [a, b] = rv.px(last.at);
-      return <foreignObject x={a - 110} y={b + r * 1.5} width={220} height={64} data-day-conflict><div className="u6-callout"><b><Ic d={IC.warn} s={13} /> 겹침 · {name(last.a)} 과 {name(last.b)}</b><span>{clock(last.t)} · {({ FOLLOW: '따라붙음', HEAD_ON: '마주침', CROSS: '엇갈림' } as Record<string, string>)[last.kind]} · 간격 {last.gap_m} m</span></div></foreignObject>; })()}
+      return <foreignObject x={a - 110} y={b + r * 1.5} width={220} height={64} data-day-conflict><div className="u6-callout"><b><Ic d={IC.warn} s={13} />{` 겹침 · ${name(last.a)} 과 ${name(last.b)}`}</b><span>{clock(last.t)} · {({ FOLLOW: '따라붙음', HEAD_ON: '마주침', CROSS: '엇갈림' } as Record<string, string>)[last.kind]} · 간격 {last.gap_m} m</span></div></foreignObject>; })()}
   </g>;
 }
 type Box = { x: number; y: number; w: number; h: number };

@@ -519,7 +519,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
         <div className="row" style={{ gap: '8px' }}><i className="sw2 e-nogo" />{tool === 'NO_GO' ? '금지 구역 그리는 중' : `금지 구역 ${nNoGo} · 감속 구역 ${nSlow}`}</div>
         <div className="row" style={{ gap: '8px' }}><i className="sw2 e-line" />벽 · 지우개 선 {f.edits.length}</div>
         {objs(f).length > 0 && <div className="row" style={{ gap: '8px' }} data-edit-objects={objs(f).length}><i className="sw2 e-line" style={{ background: 'none', border: '1.5px dashed var(--accent)' }} />{tool === 'object' ? '시뮬 물체 놓는 중' : `시뮬 물체 ${objs(f).length}`}</div>}
-        {tidy && <div className="row" style={{ gap: '8px' }} data-tidy={tidy.removed}><i className="sw2 e-line" />다듬기 · 떠 있는 점 {tidy.removed.toLocaleString('ko-KR')} 지움
+        {tidy && <div className="row" style={{ gap: '8px' }} data-tidy={tidy.removed}><i className="sw2 e-line" />{`다듬기 · 떠 있는 점 ${tidy.removed.toLocaleString('ko-KR')} 지움`}
           <button type="button" className="mx-x" aria-label="점 정리 되돌리기" title="되돌리기" disabled={lock} onClick={() => setTidy(null)} style={{ marginLeft: 'auto' }}>✕</button></div>}</div>
       <div role="group" aria-label="겹" data-edit-layers><div className="h3" style={{ marginTop: '18px' }}>겹</div>
         {LAYS.map(([k, t]) => <label key={k} className="lay" data-edit-layer={k}><i className="sw2" style={{ background: k === 'zones' ? 'var(--bad)' : k === 'waypoints' ? 'var(--accent)' : k === 'connectors' ? 'var(--warn)' : k === 'edits' ? 'var(--muted)' : 'var(--mu2)' }} aria-hidden="true" />{t}
@@ -615,7 +615,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
             {line && <label className="fh-row"><span>굵기(m)</span><input className="inp" type="number" min={0.01} max={100} step={0.05} style={{ width: 96 }} value={Number.isFinite(width) ? width : ''} onChange={(e) => lock || setWidth(num(e.target.value))} /></label>}
           </div>}
           {(tool === 'object' || sg === 'objects') && <p className="lv-note" data-object-note>점선은 시뮬에만 있는 것 · 실측 점은 그대로 둡니다</p>}
-          {grid && <p className="lv-note" data-grid-step>격자 {step} m</p>}
+          {grid && <p className="lv-note" data-grid-step>{`격자 ${step} m`}</p>}
           {back && <div className="fh-row" role="status" data-undo><span>{back.text}</span>
             <button type="button" className="btn" onClick={() => step1(true)}>되돌리기</button></div>}
         </div>

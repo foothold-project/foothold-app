@@ -653,7 +653,7 @@ function Side({ x, robots, p, slot, ins, insRobot, m, pickScen, cancelIns, rehea
   return <div className="pane u6-schedule-side" style={{ left: '1524px', top: '80px', width: '372px', height: '608px', padding: '20px' }} aria-label={heading} data-ins={ins ? ins.robot : undefined}>
     <div className="row" style={{ justifyContent: 'space-between' }}><div className="lab">{heading}</div>
       {slot && <button type="button" className="lab u6-link" data-unpick onClick={unpick}>새로 넣기 ›</button>}</div>
-    <div className="ttl u6-schedule-name row" style={{ marginTop: '4px', gap: '8px' }} title={x?.name} data-side-name>{ins ? <span className="num" translate="no">{insRobot?.name ?? '로봇'} · {minText(Math.max(ins.at, minOf(p.start)))} 부터</span>
+    <div className="ttl u6-schedule-name row" style={{ marginTop: '4px', gap: '8px' }} title={x?.name} data-side-name>{ins ? <span className="num"><span translate={insRobot ? 'no' : undefined}>{insRobot?.name ?? '로봇'}</span>{` · ${minText(Math.max(ins.at, minOf(p.start)))} 부터`}</span>
       : x ? <><Code c={cd!.code} /><span translate="no" className="u6-ellip">{cd!.title}</span></> : slot ? (english ? 'Mission unavailable' : '임무 확인 불가') : '임무를 고르세요'}</div>
     {flds}
     {ins ? <>
@@ -661,7 +661,7 @@ function Side({ x, robots, p, slot, ins, insRobot, m, pickScen, cancelIns, rehea
       <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }} aria-label="들어가는 임무">{fit.map(({ y, d }) => { const c2 = nameIn(m.nm(y), m.list.map(m.nm)), on = y.id === x?.id;
         return <button key={y.id} type="button" className={`rob${on ? ' on' : ''}`} aria-pressed={on} onClick={() => pickScen(y.id)} data-fit={y.id}><Code c={c2.code} /><span translate="no" className="u6-ellip">{c2.title}{c2.area && !c2.title.includes(' · ') ? ` · ${c2.area.split(' · ')[0]}` : ''}</span><span className="r num">{d} 분</span></button>; })}
         {!fit.length && <Why>더 긴 빈 곳을 누르면 들어가는 임무가 보입니다.</Why>}</div>
-      {m.list.length > fit.length && fit.length > 0 && <div className="lab" style={{ marginTop: '6px' }}>더 긴 임무 {m.list.length - fit.length} 개는 목록에서 끌어 놓으면 들어가는지 봅니다</div>}
+      {m.list.length > fit.length && fit.length > 0 && <div className="lab" style={{ marginTop: '6px' }}>{`더 긴 임무 ${m.list.length - fit.length} 개는 목록에서 끌어 놓으면 들어가는지 봅니다`}</div>}
     </> : grid && !slot ? <TimeGrid p={p} robotName={robots.find((r) => r.id === p.rid)?.name} busy={(p.slots ?? []).filter((y) => y.robot_id === p.rid)} close={() => setGrid(false)} /> : <>
       {/* 걷기 모드는 로봇 칸 위(MS43 「걷기 모드를 위로 올리고」) */}
       <div className="lab" style={{ margin: '14px 0 8px' }}>걷기 모드</div>

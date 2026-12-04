@@ -54,7 +54,7 @@ export function DayBody({ report, scen, robot, draft = 0, max = 12, notes = true
         return <tr key={r.scenario_id} data-rep-day={r.scenario_id}><td><Code c={c.code} /><span translate="no">{t}</span></td><td className="n">{r.count} 번</td><td className="n">{r.minutes != null ? `${r.minutes} 분` : '계산 전'}</td>
           <td className="n">{r.walk_m != null ? `${Math.round(r.walk_m).toLocaleString('en-US')} m` : '계산 전'}</td><td className={`n${r.low_battery != null && r.low_battery < LOW_BAT ? ' up' : ''}`}>{r.low_battery != null ? `${batPct(r.low_battery)} %` : '계산 전'}</td>
           <td className="mu" translate="no">{r.robots.map(robot).sort().join(' · ')}</td><td className="n mu">{hmOf(r.first)} ~ {r.last ? hmOf(r.last) : '끝 모름'}</td></tr>; })}
-        {rows.length > max && <tr><td colSpan={7} className="mu" data-rep-more>나머지 임무 {rows.length - max} 개는 임무 탭 예행 보고서 창에서 봅니다.</td></tr>}
+        {rows.length > max && <tr><td colSpan={7} className="mu" data-rep-more>{`나머지 임무 ${rows.length - max} 개는 임무 탭 예행 보고서 창에서 봅니다.`}</td></tr>}
         {!rows.length && <tr><td colSpan={7} className="mu">이 지도에 오늘 일정이 없어 돌린 출동이 없습니다. 임무 탭에서 일정을 넣고 다시 돌리세요.</td></tr>}</tbody></table></div>
     {notes && <div className="mrep-notes">
       <Note k="after" label="실제 임무가 끝나면">같은 양식으로 실제 임무 보고서가 생기고, 지점마다 이 예행과 맞대어 기록 탭에서 봅니다.</Note>
@@ -216,10 +216,10 @@ export function CompareBody({ c, running, name, robot, tag = '' }: { c: NonNulla
     <div className="mrep-sec">이 임무 동안의 사건</div>
     {c.events.slice(0, 2).map((e) => <EvRow key={e.id} e={e} robot={robot} tag={tag} />)}
     {!c.events.length && <p className="mrep-none mu">이 임무 동안 지점 도착 말고 남은 사건이 없습니다.</p>}
-    {c.events.length > 2 && <p className="mrep-none mu">나머지 {c.events.length - 2} 건은 내보내기 CSV 에 있습니다.</p>}
+    {c.events.length > 2 && <p className="mrep-none mu">{`나머지 ${c.events.length - 2} 건은 내보내기 CSV 에 있습니다.`}</p>}
     <div className="mrep-notes">
       <Note k="next" label="다음 모의 실행에 반영">{g.next}</Note>
-      <Note k="basis" label="비교의 근거">예행 = {c.plan ? `${hmOf(c.plan.report.made_at)} 에 저장한 모의 실행 보고서` : '저장 전'} · 실제 = 실행 기록의 지점 도착 시각{c.a.end_battery_pct != null ? '과 끝 배터리' : ''}</Note>
+      <Note k="basis" label="비교의 근거">{`예행 = ${c.plan ? `${hmOf(c.plan.report.made_at)} 에 저장한 모의 실행 보고서` : '저장 전'} · 실제 = 실행 기록의 지점 도착 시각${c.a.end_battery_pct != null ? '과 끝 배터리' : ''}`}</Note>
     </div>
   </>;
 }

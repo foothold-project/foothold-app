@@ -35,7 +35,7 @@ import { useTheme } from '../theme';
 import { FRONT_DIST, REAR_DIST, REAR_LABEL, heatName, tiles as tileGl, type TileLook, type TileModel, type TilePad } from './tileview';
 import { SiteView, mapDots, routeLines, useRunRoutes, type RouteLine } from './u5map';
 import type { Route } from '../screens/u4/route';
-import { SHIFTS, SHIFT_HEAD, dutyFirst, foldPeek, foldShift, railGroup, shiftBuckets, type Shift } from '../screens/u4/railgroup';
+import { SHIFTS, SHIFT_HEAD, dutyFirst, foldPeekParts, foldShift, railGroup, shiftBuckets, type Shift } from '../screens/u4/railgroup';
 import { DemoIncidents, incidentLink, incidentText } from '../demoIncidents';
 import './u5.css';
 
@@ -656,11 +656,16 @@ export function labelSpots(items: { id: string; x: number; y: number; w: number;
   for (const it of order) {
     const side = it.w / 2 + 10, tries: [number, number][] = [[0, -28], [0, 17], [side, 0], [-side, 0]];
     for (let k = 1; k <= 8; k++) tries.push([0, -28 - k * (H + GAP)], [0, 17 + k * (H + GAP)]);
+    // 점이 몰려 위 · 아래 줄이 다 차면 옆 줄(오른쪽 · 왼쪽)로 한 칸씩 위아래(Codex 재검증 06:51 아래 가장자리 K-09 가 칸 밖으로 밀려 잘림)
+    for (let k = 1; k <= 8; k++) tries.push([side, -k * (H + GAP)], [side, k * (H + GAP)], [-side, -k * (H + GAP)], [-side, k * (H + GAP)]);
     const lim = box ? box.w / 2 - EDGE - it.w / 2 : Infinity;
     const cand = tries.map(([dx, dy]): [number, number] => (dy !== 0 && box ? [Math.max(-lim, Math.min(lim, it.x + dx)) - it.x, dy] : [dx, dy]));   // 위 · 아래 이름표만 옆으로 밀어 넣음
     const inside = ([dx, dy]: [number, number]) => !box || (Math.abs(it.x + dx) + it.w / 2 <= box.w / 2 - EDGE + 0.5 && it.y + dy - H / 2 >= EDGE && it.y + dy + H / 2 <= box.h - EDGE);
     const free = ([dx, dy]: [number, number]) => !hit({ x: it.x + dx, y: it.y + dy, w: it.w });
-    const [dx, dy] = cand.find((c) => inside(c) && free(c)) ?? cand.find(free) ?? cand[0];
+    const over = ([dx, dy]: [number, number]) => put.filter((o) => Math.abs(o.x - it.x - dx) < (o.w + it.w) / 2 + GAP && Math.abs(o.y - it.y - dy) < H + GAP).length;
+    // 칸 안 빈자리가 없으면: 칸 밖 빈자리보다 칸 안(가장 덜 겹치는 자리)을 고름 = 이름표가 잘리지 않음. 칸을 주지 않으면 옛 차례 그대로
+    const inBox = box ? cand.filter(inside) : [];
+    const [dx, dy] = cand.find((c) => inside(c) && free(c)) ?? (inBox.length ? inBox.reduce((a, c) => (over(c) < over(a) ? c : a)) : cand.find(free) ?? cand[0]);
     put.push({ x: it.x + dx, y: it.y + dy, w: it.w }); out.set(it.id, { dx, dy, dn: dy > 0 });
   }
   return out;
@@ -1105,6 +1110,6 @@ function MapSide({ all, sel, open, lines, on, flip }: { all: TileFacts[]; sel: s
       return <div key={k} className={`mgrp${k === 'run' && tight ? ' tight' : ''}`} data-map-shift={k} data-open={open || undefined}>
         {can ? <div className="mhead mfold" role="button" tabIndex={0} aria-expanded={open} onClick={() => setFold(k)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(k); } }}>{head}</div> : <div className="mhead">{head}</div>}
         {f2.show.map(row)}
-        {f2.hid.length > 0 && <div className="mpeek" role="button" tabIndex={0} data-map-peek={k} onClick={() => setFold(k)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(k); } }}><span translate="no">{foldPeek(f2.hid.map((f) => f.x.name))}</span></div>}</div>;
+        {f2.hid.length > 0 && <div className="mpeek" role="button" tabIndex={0} data-map-peek={k} onClick={() => setFold(k)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(k); } }}>{(([who, more]) => <span><span translate="no">{who}</span>{more}</span>)(foldPeekParts(f2.hid.map((f) => f.x.name)))}</div>}</div>;
     })}</div></>;
 }

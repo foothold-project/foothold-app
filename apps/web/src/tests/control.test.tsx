@@ -523,6 +523,18 @@ describe('관제 탭', () => {
     expect(sp.get('top')!.dn).toBe(true);
     expect(labelSpots(items).get('top')!.dy).toBe(-28);   // 칸을 안 주면 옛 자리 그대로(시험 · 다른 부르는 곳)
   });
+  it('[Codex 재검증 06:51] 점이 한곳에 몰려도 아래 가장자리 이름표가 칸 밖으로 잘리지 않음(1440 · 1920 근무 타일 K-09)', () => {
+    const B = { w: 358, h: 250 };
+    // post-mini-crop.png 꼴: 가운데 한 무리(K-06 · K-08 · K-11~16) + 아래 가장자리 K-09
+    const items = [...['K-06', 'K-08', 'K-11', 'K-12', 'K-13', 'K-14', 'K-15', 'K-16'].map((id, i) => ({ id, x: -4 + (i % 3) * 3, y: 132 + i, w: id.length * 7 + 12 })),
+      { id: 'K-09', x: 0, y: 236, w: 4 * 7 + 12 }];
+    const sp = labelSpots(items, B);
+    for (const it of items) {
+      const s0 = sp.get(it.id)!, x = it.x + s0.dx, y = it.y + s0.dy;
+      expect(Math.abs(x) + it.w / 2 <= B.w / 2, `${it.id} x`).toBe(true);
+      expect(y - 19 / 2 >= 0 && y + 19 / 2 <= B.h, `${it.id} y ${y}`).toBe(true);
+    }
+  });
   it('[조정 20:46 · W103] 작은 지도 축척: 칸이 400 px 보다 좁으면 3D Top 바탕 그림 · 점이 같은 비율로 줄어듦 · 칸 너비만 바뀌어도(창 크기 그대로) 다시 잼 · 칸 밖 점은 점 · 이름표 둘 다 없음', async () => {
     const floor = (id: string, v: string | null) => ({ id, building_id: 'b', name: '1층', level: 1, approved_version_id: v });
     const sites = vi.spyOn(api, 'sites').mockResolvedValue({ next_cursor: null, items: [

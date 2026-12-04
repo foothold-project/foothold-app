@@ -169,7 +169,7 @@ function Progress({ sims, lead, x, own, at, checks }: { sims: Robot[]; lead: str
   return <div className="pane" style={{ left: '24px', top: '844px', width: '1476px', bottom: '24px', padding: '18px 24px', border: '1.5px dashed rgba(159,182,255,.4)' }} aria-label="모의 실행 진행">
     <div className="row" style={{ gap: '16px', marginBottom: '10px' }}><span className="row num" style={{ gap: '8px', fontSize: '24px', fontWeight: '800', color: '#4c9bff' }}><Ic d={IC.clock} s={22} />{hm(now.toISOString())}</span>
       <span className="lab">지금 시각 · 지점 진행은 로봇이 보낸 실행 상태</span>
-      <span className="row" style={{ marginLeft: 'auto', gap: '10px', fontSize: '13.5px', fontWeight: '600', color: '#c9cfd8' }}><Ic d={IC.cube} />물리 점검 · MuJoCo · {checks ? checkText('물리 점검', checks).text : AFTER}</span></div>
+      <span className="row" style={{ marginLeft: 'auto', gap: '10px', fontSize: '13.5px', fontWeight: '600', color: '#c9cfd8' }}><Ic d={IC.cube} />{`물리 점검 · MuJoCo · ${checks ? checkText('물리 점검', checks).text : AFTER}`}</span></div>
     <div style={{ position: 'relative' }}>{sims.map((r, k) => <Row key={r.id} r={r} label={k === 0 && lead ? lead : r.name} lead={k === 0} est={est} now={now.getTime()} own={k === 0 ? own : ''} />)}</div>
     {sims.length > 0 && at.length > 0 && <div className="row lab num" style={{ gap: '14px', fontSize: '11.5px', marginTop: '4px' }} data-ticks>
       <span style={{ width: '120px' }} /><span style={{ flex: '1', display: 'flex', justifyContent: 'space-between' }}>{at.map((t, k) => <span key={k}>{t}</span>)}</span><span style={{ width: '300px' }} /></div>}

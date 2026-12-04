@@ -223,7 +223,7 @@ function AddPlace({ cloud: cloud0, cancel, done, close, again, onBusy }: { cloud
           onDrop={(e) => { e.preventDefault(); setOver(false); const file = e.dataTransfer.files?.[0]; if (file && !busy) void pickFile(file); }}
           {...press(() => { if (!busy) fileInput.current?.click(); })}>
           {cloud ? <><span className="u7-drop-ic">{ic(26, CUBE)}</span><span className="u7-drop-copy"><b translate="no">{cloud.file.name}</b>
-            <small>{(cloud.file.size / 1048576).toFixed(cloud.file.size < 10485760 ? 1 : 0)} MB · 3D 지도 · {cloud.count.toLocaleString('ko-KR')} 점</small>
+            <small>{`${(cloud.file.size / 1048576).toFixed(cloud.file.size < 10485760 ? 1 : 0)} MB · 3D 지도 · ${cloud.count.toLocaleString('ko-KR')} 점`}</small>
             <small className="u7-drop-ok">등록하면 이 층의 지도가 됩니다</small></span><span className="u7-drop-swap">바꾸기</span></>
             : <><b>{reading ? '파일을 읽는 중' : '지도 파일을 여기에 놓기'}</b><small>.pcd · .ply · 파일이 없어도 등록할 수 있습니다</small></>}
         </div></div>

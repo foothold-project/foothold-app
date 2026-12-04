@@ -242,7 +242,7 @@ function useSiteCrop(scene: Scene): ReactNode {
   </svg>;
 }
 const SpeedCell = ({ scene }: { scene: Scene }) => scene.speed === null ? null : <div style={{ flex: '1' }}><span>사건 전 속도</span><b data-scene-speed><Ic d={IC.gauge} s={20} />{scene.speed.toFixed(1)} m/s</b><span>사건 전 3 초 평균</span></div>;
-const AlertCell = ({ scene }: { scene: Scene }) => <div style={{ flex: '1.2' }}><span>알림</span>{scene.notified ? <><b data-scene-alert><Ic d={IC.bell} s={20} />{scene.notified} 명에게</b><span>이 사건에 묶인 알림</span></>
+const AlertCell = ({ scene }: { scene: Scene }) => <div style={{ flex: '1.2' }}><span>알림</span>{scene.notified ? <><b data-scene-alert><Ic d={IC.bell} s={20} />{`${scene.notified} 명에게`}</b><span>이 사건에 묶인 알림</span></>
   : <b className="u8-none" data-scene-alert="none"><Ic d={IC.bell} s={20} />알림 없음</b>}</div>;
 const DISABLED = { 'aria-disabled': true, tabIndex: -1 } as const;
 
@@ -723,7 +723,7 @@ function SensorLog({ e }: { e: Ev }) {
   const said = [`${what} 기록`, frames, kb].filter(Boolean).join(' · ');
   return id ? <a className="u8-photo u8-nophoto" data-sensor-log={d.device} href={api.sensorLogUrl(id)} download style={{ flexDirection: 'column', gap: '8px', textDecoration: 'none' }}>
     <Ic d={IC.film} s={26} style={{ color: '#00c389' }} /><span>{said}</span><span className="mu2" style={{ fontSize: '12.5px' }}>눌러서 기록 파일 받기</span></a>
-    : <span className="u8-photo u8-nophoto" data-sensor-log="bad">{said} · 파일 주소 없음</span>;
+    : <span className="u8-photo u8-nophoto" data-sensor-log="bad">{`${said} · 파일 주소 없음`}</span>;
 }
 
 /** 실행 단계가 남긴 파일 사건(사진 저장 · 라이다 · RGB 기록 저장)의 진행 순서 한 줄: 사건 이름 · 임무 · 몇 번째 지점 · 몇 번째 단계.

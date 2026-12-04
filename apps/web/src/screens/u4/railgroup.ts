@@ -65,3 +65,5 @@ export function foldShift<T>(rows: readonly T[], open: boolean, keep: (x: T) => 
 }
 /** 접힌 줄 미리 보기: 앞 셋 이름 · 「외 n」 */
 export const foldPeek = (names: readonly string[], max = 3) => (names.length > max ? `${names.slice(0, max).join(' · ')} 외 ${names.length - max}` : names.join(' · '));
+/** 화면용 둘로: 이름(translate=no 로 그대로) · 「외 n」(화면 언어로 바뀌게 따로 · Codex 재검증 06:51 「K-02 · K-03 · K-04 외 4」) */
+export const foldPeekParts = (names: readonly string[], max = 3): [string, string] => [names.slice(0, max).join(' · '), names.length > max ? ` 외 ${names.length - max}` : ''];

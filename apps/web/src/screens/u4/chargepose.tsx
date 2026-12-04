@@ -88,7 +88,7 @@ export function ChargePoseField({ pose, may, why, busy, cancel, save }: Props) {
   if (pose === undefined) return <div className="fld mu2" data-charge-pose>기본값</div>;
   // 다듬기 15 (R131): 층 id 를 사람에게 보이지 않음. 나무를 받는 중이면 「불러오는 중」, 받았는데 층이 없으면 「지운 층」
   const nm = pose ? name(pose.floor_id) ?? (t.tree ? CHARGE_GONE_FLOOR : CHARGE_LOADING) : undefined;
-  const now = <span className="cname" data-charge-now title={chargeText(pose, nm)}>{pose ? <>{nm}<small>방향 {deg(pose.yaw)}°{name(pose.floor_id) ? '' : ' · 지도 모름'}</small></> : CHARGE_NONE}</span>;
+  const now = <span className="cname" data-charge-now title={chargeText(pose, nm)}>{pose ? <>{nm}<small>{`방향 ${deg(pose.yaw)}°${name(pose.floor_id) ? '' : ' · 지도 모름'}`}</small></> : CHARGE_NONE}</span>;
   if (!may) return <div className="cpose" aria-disabled="true" title={why} data-charge-pose>{pose && <ChargeThumb pose={pose} cancel={cancel} />}{now}</div>;
   const at = v && pt ? toPixel(v, pt[0], pt[1]) : null, r = v ? Math.max(4, 0.25 / v.resolution) : 4, a = (Number(yaw) || 0) * Math.PI / 180;
   const tip = v && pt ? toPixel(v, pt[0] + Math.cos(a) * 0.6, pt[1] + Math.sin(a) * 0.6) : null;   // 방향 = 지도 좌표 0.6 m 앞(지도 origin 회전 포함)

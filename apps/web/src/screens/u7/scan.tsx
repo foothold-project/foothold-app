@@ -509,7 +509,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
           return <div key={r.id} className="frow" role="button" tabIndex={0} aria-pressed={!picking && cur?.id === r.id} aria-disabled={gone || undefined} data-scan-robot={r.id} data-scan-link={link}
             onClick={() => choose(r)} onKeyDown={(e) => { if (e.key === 'Enter') choose(r); }}>
             <Ic d={I.robot} s={18} /><b>{r.name}</b>{!a.demo && <span className={`tag ${r.sim ? 'rehearse' : 'm'}`} data-scan-kind={r.sim ? 'sim' : 'real'}>{r.sim ? '시뮬' : '실제'}</span>}{simShut(r) && <span className="tag" data-scan-noworld={worldNow?.has === false ? 'none' : worldNow?.err ? 'error' : 'wait'}>{simTag}</span>}{link && !gone && <span className={`tag${link === '비어 있음' ? ' m' : link === '임무 중' ? ' w' : ''}`}>{link}</span>}<span className="tag">{own}</span></div>; })}</div>
-        {busyN > 0 && <span className="mu2" style={{ fontSize: '12.5px', textAlign: 'center' }} data-scan-pick-busy>임무 중인 로봇 {busyN} 대는 뺐습니다</span>}
+        {busyN > 0 && <span className="mu2" style={{ fontSize: '12.5px', textAlign: 'center' }} data-scan-pick-busy>{`임무 중인 로봇 ${busyN} 대는 뺐습니다`}</span>}
         {noLive && scanNext(null).acts.map((x) => <a key={x.k} className="btnp" href={x.href} data-scan-act={x.k}>{x.label}</a>)}
       </div>}
       {block && <div className="g dk u7-scanpick" role="group" aria-label="막힌 까닭" data-scan-block={moving ? 'moving' : moveWhy ? 'move-fail' : timeUp ? 'time-up' : away ? 'away' : mk.why}>
@@ -642,7 +642,7 @@ export function FloorScan({ floor, user, robots, demo = false, scan, upload, ope
   return box(<>
     {ttl(k === 'failed' ? '스캔한 지도를 만들지 못했습니다' : '스캔한 지도를 만드는 중', k === 'failed' ? why : j ? postLine(j) + (j.state === 'WAITING_UPLOAD' && fin(j.received_bytes) && j.received_bytes > 0 ? ` · ${mb(j.received_bytes)}` : '') : p!.status === 'SAVED' ? POST_WAIT : '저장하는 중')}
     <div className="row" style={{ gap: '8px', flexWrap: 'wrap' }} data-floor-scan-steps>{POST_STAGES.map((s) => { const x = step(s);
-      return <span key={s} className={`tag${x === 'done' ? ' m' : x === 'now' ? ' d' : x === 'fail' ? ' r' : ''}`} data-stage={s} data-state={x}>{STAGE_NAME[s]}{x === 'skip' ? ' · 건너뜀' : ''}</span>; })}</div>
+      return <span key={s} className={`tag${x === 'done' ? ' m' : x === 'now' ? ' d' : x === 'fail' ? ' r' : ''}`} data-stage={s} data-state={x}>{`${STAGE_NAME[s]}${x === 'skip' ? ' · 건너뜀' : ''}`}</span>; })}</div>
     {k === 'failed' && scan && pri('다시 스캔', scan, 'rescan')}</>);
 }
 function kindOf(p: MappingProgress, j: MappingPostJob | null | undefined): FloorScanKind {
