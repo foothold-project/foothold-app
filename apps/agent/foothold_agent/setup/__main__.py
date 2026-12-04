@@ -27,6 +27,7 @@ from types import SimpleNamespace
 
 
 PAIR_FAILED_WAIT_S = 8.0  # 등록 실패 말 (약 3 s) + 본체 스피커 늦음 여유
+QR_CUE_GAP_S = 12.0  # 위치 안내 말 (qr-none 등, 4 초마다) 의 같은 말 쉼 (팀장 19:13 「같은 말 반복은 줄여」)
 QR_PROMPT_S = 60.0  # --wait-qr: 「QR 을 보여 주세요」 간격 (팀장 12/04 16:24 「1 분마다」)
 
 
@@ -198,8 +199,19 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
                 def qr_report(line):  # 12/04: 왜 안 읽히는지 기록 (~/foothold-robot-run.log) 과 상태 화면에 한 줄
                     logging.getLogger(__name__).warning('%s', line)
                     status.update(mode=wait_mode + ' · ' + line)
-                setup_qr_reader = partial(read_offer_qr_from_front_camera, report=qr_report,
-                                          frame_source=partial(front_camera_frame, subscriptions))
+                spoken = {}
+
+                def qr_cue(name):  # 12/04 19:08 팀장: 같은 까닭을 소리로도 · 같은 말은 QR_CUE_GAP_S 안에 다시 하지 않음
+                    now = time.monotonic()
+                    if name and not stop.is_set() and now - spoken.get(name, -QR_CUE_GAP_S) >= QR_CUE_GAP_S:
+                        spoken[name] = now
+                        # 읽는 실이 앞 말 끝을 기다리며 멈추지 않게 따로 실에서
+                        threading.Thread(target=say, args=(name,), name='qr-cue', daemon=True).start()
+                setup_qr_reader = partial(read_offer_qr_from_front_camera, report=qr_report, cue=qr_cue,
+                                          frame_source=partial(front_camera_frame, subscriptions),
+                                          # 등록 전만: 확인용 마지막 프레임 (~/foothold-robot/qr-debug.jpg, 15 초마다 덮어씀)
+                                          debug_path=(str(Path(args.config).resolve().parent.parent/'qr-debug.jpg')
+                                                      if wait_qr else None))
             if announce_setup is None:
                 from foothold_agent.voice.runner import announce_setup
             say = SetupVoice(announce_setup)

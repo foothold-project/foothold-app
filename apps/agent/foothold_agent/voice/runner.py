@@ -1149,7 +1149,11 @@ def announce_pair_failed(env, *, speaker_factory=speaker):
 # 12/04 18:45 팀장: 등록 전 기다림은 「QR 등록 대기 중입니다. 카메라에 QR 을 보여 주세요.」 (qr-wait), 읽음은 「QR 을 읽었습니다.
 # 등록 중입니다.」 (qr-read), 끝은 「로봇이 풋홀드에 등록되었습니다」 (registered). 새 파일이 없는 옛 묶음은 앞 말로.
 SETUP_FALLBACK = {'qr-show': ('qr-wait', 'qr-show', 'qr-failed'), 'qr-seen': ('qr-read', 'qr-seen')}
-SETUP_CUES = ('qr-show', 'qr-seen', 'qr-failed', 'wifi-connecting', 'wifi-ok', 'wifi-failed', 'pair-failed', 'registered')
+SETUP_CUES = ('qr-show', 'qr-seen', 'qr-failed', 'wifi-connecting', 'wifi-ok', 'wifi-failed', 'pair-failed', 'registered',
+              # 12/04 19:08 팀장: 앞 카메라 QR 읽기 형편 (setup.pairing._qr_diag). 파일이 없으면 말 없이 기록만
+              'qr-none', 'qr-closer', 'qr-unread', 'qr-other', 'camera-retry',
+              # 19:13 팀장: 위치 안내 (setup.pairing.qr_hint)
+              'qr-farther', 'qr-up', 'qr-down', 'qr-left', 'qr-right', 'qr-blur')
 
 
 def setup_voice_on(env):

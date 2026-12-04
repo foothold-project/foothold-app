@@ -141,3 +141,8 @@
 - qr-wait 「QR 등록 대기 중입니다. 카메라에 QR 을 보여 주세요.」 → 받아쓰기 「QR 등록, 대기 중입니다. 카메라 QR을 보여주세요.」 0.98
 - qr-read 「QR 을 읽었습니다. 등록 중입니다.」 → 「QR을 읽었습니다. 등록 중입니다.」 1.0
 - 같은 MMS 남자 목소리 (make.py 기본 길, 씨앗 1~8 후보), 크기 다른 말과 같음 (봉우리 27570 · RMS 6.1 k). 본체 스피커 청취 미확인
+
+## 12/04 19:20 추가 (QR 읽기 형편 · 위치 안내, 팀장 19:08 · 19:13)
+
+- qr-none 0.98 (「에」 빠짐) · qr-closer · qr-farther · qr-up · qr-down · qr-left · qr-right · qr-blur 1.0 · qr-other 1.0 · camera-retry 1.0 · qr-unread 0.92 (받아쓰기가 앞 「QR」 를 빠뜨림)
+- 같은 MMS 남자 목소리 · make.py 기본 길. 본체 스피커 청취 미확인

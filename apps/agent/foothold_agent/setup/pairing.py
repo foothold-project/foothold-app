@@ -436,27 +436,204 @@ QR_DIAG_S = 15.0  # 이만큼마다 앞 카메라 QR 읽기 형편을 한 줄로
 QR_PREFIXES = (SETUP_PREFIX, OFFER_PREFIX)
 
 
-def _qr_diag(frames, none, bad, noqr, other, size, mean):
-    """QR 내용은 적지 않는다 (1 회용 코드 · Wi-Fi 비밀번호). 셈 · 그림 크기 · 밝기 평균만."""
+QR_SMALL_AREA = .015  # 보인 QR 넓이가 프레임의 이만큼 아래면 「조금 더 가까이」 (1920x1080 에서 변 약 175 픽셀)
+
+
+def _qr_diag(frames, none, bad, noqr, other, size, mean, seen=0, small=False):
+    """(한 줄, 말 이름 또는 None). QR 내용은 적지 않는다 (1 회용 코드 · Wi-Fi 비밀번호). 셈 · 그림 크기 · 밝기만."""
     if frames == 0:
-        why = '앞 카메라 프레임 없음 (VideoClient 응답 없음: DDS NIC · 본체 videohub 확인)'
+        why, cue = '앞 카메라 프레임 없음 (VideoClient 응답 없음: DDS NIC · 본체 videohub 확인)', 'camera-retry'
     elif other:
-        why = 'QR 은 보이나 FOOTHOLD QR 이 아님'
+        why, cue = 'QR 은 보이나 FOOTHOLD QR 이 아님', 'qr-other'
     elif bad == frames:
-        why = '프레임을 그림으로 풀지 못함'
+        why, cue = '프레임을 그림으로 풀지 못함', 'camera-retry'
+    elif seen and small:
+        why, cue = 'QR 이 보이나 작아서 못 읽음 (폰을 더 가까이)', 'qr-closer'
+    elif seen:
+        why, cue = 'QR 이 보이나 읽지 못함 (흔들림 · 반사 · 폰 밝기 최대 · Wi-Fi 없는 등록 QR 이 덜 빽빽함)', 'qr-unread'
     elif mean is not None and mean < 40:
-        why = '그림이 너무 어두움 (폰 밝기 최대)'
+        why, cue = '그림이 너무 어두움 (폰 밝기 최대)', 'qr-none'
     elif mean is not None and mean > 215:
-        why = '그림이 너무 밝음 (폰 화면 반사 · 각도)'
+        why, cue = '그림이 너무 밝음 (폰 화면 반사 · 각도)', 'qr-none'
     else:
-        why = 'QR 을 찾지 못함 (폰을 30~50 cm · 정면 · 화면 밝기 최대)'
-    return (f'앞 카메라 QR: {why} · 프레임 {frames} · 빈 응답 {none} · 풀기 실패 {bad} · QR 없음 {noqr} · 다른 QR {other}'
-            + (f' · {size[0]}x{size[1]} 밝기 {mean:.0f}' if size else ''))
+        why, cue = 'QR 을 찾지 못함 (폰을 30~50 cm · 정면 · 화면 밝기 최대)', 'qr-none'
+    return (f'앞 카메라 QR: {why} · 프레임 {frames} · 빈 응답 {none} · 풀기 실패 {bad} · QR 없음 {noqr} · 보이나 못 읽음 {seen}'
+            f' · 다른 QR {other}' + (f' · {size[0]}x{size[1]} 밝기 {mean:.0f}' if size else '')), cue
 
 
-def read_offer_qr_from_front_camera(*, frame_source, timeout=30, report=None, clock=time.monotonic):
+def _crop(image, part):
+    h, w = image.shape[:2]
+    ch, cw = int(h * part), int(w * part)
+    y, x = (h - ch) // 2, (w - cw) // 2
+    return image[y:y + ch, x:x + cw]
+
+
+def _qr_variants(cv2):
+    """원본에서 못 찾으면 프레임마다 QR_EXTRA_PER_FRAME 개씩 돌아가며 해 보는 손질 (12/04 19:08 현민 EDU: 1920x1080 ·
+    밝기 95~115 · 프레임은 오는데 QR 없음 전부). 폰 화면 모아레는 살짝 흐리기로, 작은 QR 은 가운데 자르기 · 확대로."""
+    def resize(width):
+        return lambda g: cv2.resize(g, (width, int(g.shape[0] * width / g.shape[1])), interpolation=cv2.INTER_AREA)
+
+    def clahe(g):
+        return cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8)).apply(g)
+
+    def adaptive(g):
+        return cv2.adaptiveThreshold(cv2.GaussianBlur(g, (5, 5), 0), 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+                                     cv2.THRESH_BINARY, 51, 5)
+
+    def up(g, part):
+        c = _crop(g, part)
+        return cv2.resize(c, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+    return [
+        ('1280', resize(1280)),
+        ('crop1/2', lambda g: _crop(g, .5)),
+        ('960', resize(960)),
+        ('blur', lambda g: cv2.GaussianBlur(g, (5, 5), 1.2)),
+        ('crop1/3x2', lambda g: up(g, 1 / 3)),
+        ('clahe', lambda g: clahe(cv2.GaussianBlur(resize(1280)(g), (3, 3), 0))),
+        ('adaptive', lambda g: adaptive(resize(1280)(g))),
+        ('crop1/2x2', lambda g: up(g, .5)),
+        ('invert', lambda g: 255 - resize(1280)(g)),
+        ('crop1/2clahe', lambda g: clahe(_crop(g, .5))),
+    ]
+
+
+QR_EXTRA_PER_FRAME = 3  # 원본 다음에 한 프레임에서 해 보는 손질 수 (Jetson 부하 · 15 fps 로 1 초에 손질 전부 한 번 넘게)
+
+
+def decode_qr_frame(image, step, detectors, cv2, variants=None, extra=QR_EXTRA_PER_FRAME):
+    """회색 프레임 하나 → (FOOTHOLD QR 글 또는 None, 'other' | 'seen' | None, 보인 QR 넓이 비율 또는 None).
+    seen: 꼭짓점은 찾았는데 풀지 못함. step 이 바뀌면 다른 손질을 해 본다."""
+    variants = variants if variants is not None else _qr_variants(cv2)
+    tries = [('orig', lambda g: g)] + [variants[(step * extra + i) % len(variants)] for i in range(min(extra, len(variants)))]
+    kind, area, quad = None, None, None
+    for label, make in tries:
+        try:
+            img = make(image)
+        except cv2.error:
+            continue
+        for detector in detectors:
+            try:
+                text, points, _ = detector.detectAndDecode(img)
+            except (UnicodeDecodeError, cv2.error):
+                text, points = '', None
+            if text and text.startswith(QR_PREFIXES):
+                return text, None, None, None
+            if text:
+                kind = 'other'
+            elif points is not None and len(points) and kind is None:
+                kind = 'seen'
+                found_quad = points.reshape(-1, 2).astype('float32')
+                if label == 'orig':
+                    quad = found_quad  # 원본 좌표일 때만 위치 안내에 쓴다
+                try:
+                    area = float(abs(cv2.contourArea(found_quad))) / (img.shape[0] * img.shape[1])
+                except cv2.error:
+                    area = None
+                found = _decode_around(img, found_quad, detectors, cv2)
+                if found:
+                    return found, None, None, None
+    return None, kind, area, quad
+
+
+def _screen_box(image, cv2):
+    """QR 을 못 찾았을 때 폰 화면 · QR 후보 네모 (밝은 볼록 사각형) 를 윤곽으로 찾는다. 원본 좌표 4 점 또는 None."""
+    import numpy as np
+    h, w = image.shape[:2]
+    k = 640 / w
+    small = cv2.resize(image, (640, int(h * k)), interpolation=cv2.INTER_AREA)
+    edges = cv2.Canny(cv2.GaussianBlur(small, (5, 5), 0), 40, 120)
+    edges = cv2.dilate(edges, None)
+    contours, _ = cv2.findContours(edges, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+    best, best_area = None, small.shape[0] * small.shape[1] * .004
+    base = float(small.mean())
+    for c in contours:
+        area = cv2.contourArea(c)
+        if area < best_area:
+            continue
+        approx = cv2.approxPolyDP(c, .04 * cv2.arcLength(c, True), True)
+        if len(approx) != 4 or not cv2.isContourConvex(approx):
+            continue
+        x, y, bw, bh = cv2.boundingRect(approx)
+        if not .5 < bw / max(bh, 1) < 2.0:
+            continue
+        mask = np.zeros(small.shape, np.uint8)
+        cv2.drawContours(mask, [approx], -1, 255, -1)
+        inside = cv2.mean(small, mask=mask)[0]
+        std = cv2.meanStdDev(small, mask=mask)[1][0][0]
+        if inside < base + 15 and std < 50:  # 밝은 화면이거나 흑백 무늬 (QR) 가 센 곳만
+            continue
+        best, best_area = approx.reshape(-1, 2).astype('float32') / k, area
+    return best
+
+
+QR_HINT_S = 4.0  # 위치 안내 말 간격 (팀장 19:13 「3~5 초」). 같은 말 쉼은 setup.__main__.QR_CUE_GAP_S
+
+
+def qr_hint(image, quad, cv2):
+    """못 읽은 프레임에서 사람에게 할 말 하나 (팀장 12/04 19:13). quad: 찾은 QR 꼭짓점 (원본 좌표) 또는 None.
+    왼쪽 · 오른쪽은 로봇을 마주 본 사람 쪽 (카메라 그림이 거울상이 아니라는 가정, 실기 미확인)."""
+    if quad is None:
+        quad = _screen_box(image, cv2)
+    if quad is None:
+        return 'qr-none'
+    h, w = image.shape[:2]
+    x0, y0 = quad.min(axis=0)
+    x1, y1 = quad.max(axis=0)
+    side = max(x1 - x0, y1 - y0) / h
+    edge = .02 * h
+    cut = x0 < edge or y0 < edge or x1 > w - edge or y1 > h - edge
+    if side > .6 or cut and side > .3:
+        return 'qr-farther'
+    dx, dy = ((x0 + x1) / 2 - w / 2) / w, ((y0 + y1) / 2 - h / 2) / h
+    if cut or max(abs(dx), abs(dy)) > .2:
+        if abs(dy) >= abs(dx):
+            return 'qr-down' if dy < 0 else 'qr-up'  # 그림 위쪽 = 너무 높음 → 내려 주세요
+        return 'qr-left' if dx < 0 else 'qr-right'  # 그림 왼쪽 = 로봇 왼쪽 = 마주 본 사람의 오른쪽 → 왼쪽으로
+    if side < .12:
+        return 'qr-closer'
+    return 'qr-blur'
+
+
+def _decode_around(img, quad, detectors, cv2):
+    """꼭짓점은 찾았는데 못 푼 QR: 그 둘레만 잘라 2 · 3 배로 키우고 (모듈이 2 픽셀 아래인 작은 QR) 다시 푼다."""
+    x0, y0 = quad.min(axis=0)
+    x1, y1 = quad.max(axis=0)
+    m = max(x1 - x0, y1 - y0) * .25
+    h, w = img.shape[:2]
+    box = img[max(0, int(y0 - m)):min(h, int(y1 + m)), max(0, int(x0 - m)):min(w, int(x1 + m))]
+    if box.size == 0:
+        return None
+    for fx in (2, 3):
+        big = cv2.resize(box, None, fx=fx, fy=fx, interpolation=cv2.INTER_CUBIC)
+        for candidate in (big, cv2.GaussianBlur(big, (0, 0), fx * .5)):
+            for detector in detectors:
+                try:
+                    text, _, _ = detector.detectAndDecode(candidate)
+                except (UnicodeDecodeError, cv2.error):
+                    text = ''
+                if text.startswith(QR_PREFIXES):
+                    return text
+    return None
+
+
+def _write_debug(path, data):
+    """등록 전 확인용 마지막 프레임 (현민 scp 용). 비밀 없음: 카메라 그림만. 쓰다 끊겨도 반쪽 파일이 남지 않게."""
+    try:
+        tmp = f'{path}.tmp'
+        with open(tmp, 'wb') as f:
+            f.write(data)
+        import os
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def read_offer_qr_from_front_camera(*, frame_source, timeout=30, report=None, clock=time.monotonic, cue=None,
+                                    debug_path=None):
     """Read a setup (foothold-setup:) or phone offer (foothold-offer:) QR from encoded images supplied as
-    frame_source(timeout=seconds). report(line) gets a one-line reading summary every QR_DIAG_S (default: log)."""
+    frame_source(timeout=seconds). Every QR_DIAG_S: report(line) gets a one-line reading summary (default: log),
+    cue(name) the matching short spoken line, and debug_path (if any) the latest frame as JPEG."""
     report = report or (lambda line: log.warning('%s', line))
     if not math.isfinite(timeout) or timeout < 0:
         raise ValueError('invalid front camera QR timeout')
@@ -472,8 +649,11 @@ def read_offer_qr_from_front_camera(*, frame_source, timeout=30, report=None, cl
         # The classic detector misses an upright, front-on phone QR (measured 12/03 with the web-made QR);
         # the ArUco-based one (OpenCV >= 4.8) reads it, so try it first and keep the classic one as fallback.
         detectors = [d() for d in (getattr(cv2, 'QRCodeDetectorAruco', None), cv2.QRCodeDetector) if d]
-        counts = dict(frames=0, none=0, bad=0, noqr=0, other=0)
-        shape, errors = [None, None], [None]
+        counts = dict(frames=0, none=0, bad=0, noqr=0, other=0, seen=0)
+        shape, errors, last = [None, None], [None], [None, None]  # last: 최근 프레임 · 가장 큰 보인 QR 넓이
+        variants = _qr_variants(cv2)
+        step = [int(time.monotonic() * 7) % 97]  # 다음 부름도 다른 손질부터
+        next_hint = [clock() + QR_HINT_S]
         next_diag = clock() + QR_DIAG_S
 
         def diag(force=False):
@@ -481,20 +661,25 @@ def read_offer_qr_from_front_camera(*, frame_source, timeout=30, report=None, cl
             if force or clock() >= next_diag:
                 next_diag = clock() + QR_DIAG_S
                 try:
-                    report(_qr_diag(counts['frames'], counts['none'], counts['bad'], counts['noqr'], counts['other'],
-                                    shape[0], shape[1]) + (f' · 오류 {errors[0]}' if errors[0] else ''))
+                    line, name = _qr_diag(counts['frames'], counts['none'], counts['bad'], counts['noqr'],
+                                          counts['other'], shape[0], shape[1], counts['seen'],
+                                          last[1] is not None and last[1] < QR_SMALL_AREA)
+                    report(line + (f' · 오류 {errors[0]}' if errors[0] else ''))
+                    if cue is not None and name == 'camera-retry':  # 프레임이 올 때의 말은 위치 안내 (qr_hint) 몫
+                        cue(name)
+                    if debug_path is not None and last[0]:
+                        _write_debug(debug_path, last[0])
                 except Exception:
                     pass
                 for k in counts:
                     counts[k] = 0
-                errors[0] = None
+                errors[0] = last[1] = None
         while (remaining := deadline - time.monotonic()) > 0:
             try:
                 data = frame_source(timeout=remaining)
             except Exception as error:  # SDK 예외 내용은 적지 않고 종류만 (diag 줄 끝에)
                 errors[0] = type(error).__name__
                 data = None
-                time.sleep(max(0, min(1.0, deadline - time.monotonic())))
                 time.sleep(max(0, min(1.0, deadline - time.monotonic())))
             if time.monotonic() >= deadline:
                 diag(force=counts['frames'] + counts['none'] > 0 and clock() >= next_diag)
@@ -508,16 +693,20 @@ def read_offer_qr_from_front_camera(*, frame_source, timeout=30, report=None, cl
                     counts['bad'] += 1
                 else:
                     shape[0], shape[1] = (image.shape[1], image.shape[0]), float(image.mean())
-                    seen = False
-                    for detector in detectors:
+                    last[0] = data
+                    decoded, kind, area, quad = decode_qr_frame(image, counts['frames'] + step[0], detectors, cv2,
+                                                                variants)
+                    if decoded:
+                        return decoded if time.monotonic() < deadline else None
+                    counts[kind or 'noqr'] += 1
+                    if area is not None:
+                        last[1] = max(last[1] or 0, area)
+                    if cue is not None and clock() >= next_hint[0]:
+                        next_hint[0] = clock() + QR_HINT_S
                         try:
-                            decoded, _, _ = detector.detectAndDecode(image)
-                        except (UnicodeDecodeError, cv2.error):
-                            decoded = ''
-                        if decoded.startswith(QR_PREFIXES):
-                            return decoded if time.monotonic() < deadline else None
-                        seen = seen or bool(decoded)
-                    counts['other' if seen else 'noqr'] += 1
+                            cue('qr-other' if kind == 'other' else qr_hint(image, quad, cv2))
+                        except Exception:
+                            pass
             diag()
             time.sleep(max(0, min(.05, deadline - time.monotonic())))
         return None
