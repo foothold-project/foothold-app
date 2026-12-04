@@ -175,14 +175,24 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   // 오른쪽 아래 칸 기본: 시뮬(모의 스캔) · 고르기 전 = 라이다(빈 판 = 점 없는 3D 격자 · 팀장 12/07 13:30 「빈 카메라 금지」) · 실기 = 카메라(시안 u7_6)
   const ch: DriveCh = chPick ?? 'lidar';   // 오른쪽 아래 칸 기본 = 라이다(팀장 12/03 22:30 그림 252 1 · 실기도)
   const pickShown = picking && !m.open && !p;
+  // 이 층에 시뮬 월드가 없음 = 시뮬 줄은 고르기 전에 회색 · 「이 층 시뮬 없음」(LIST 27 · 고른 뒤에야 「옮기지 못했습니다」 가 뜨던 것)
+  const [noWorld, setNoWorld] = useState(false);
+  useEffect(() => {
+    if (phone || a.demo || !pickShown) return undefined;
+    let live = true;
+    api.simWorlds().then((c) => { if (live) setNoWorld(!c.worlds.some((w) => w.floors?.some((f) => f.floor_id === a.floor))); }, () => undefined);
+    return () => { live = false; };
+  }, [a.floor, phone, a.demo, pickShown]);
+  const simShut = (r: Robot) => !!r.sim && noWorld && !phone && !a.demo;
   const locked = pickShown || !(robot ?? simR);   // 로봇을 고르기 전 = 조종 시작 · 스캔 시작 회색(팀장 22:30 4)   // 실기 0 대 = 빈 목록 · 섬 「스캔할 로봇 없음」(mai 04:11 · 격리 스택)
   const nextFor = !pickShown && !m.open && !m.mine.length && !mock ? scanNext(null) : null;
-  const noLive = pool.every((r) => scanOff(r) && !r.sim);   // 꺼진 시뮬은 고르면 이 층에 띄우므로 「로봇 연결」 까닭이 아님   // 실기 0 대 · 다 연결 안 됨 = 할 일 단추 「로봇 연결」(mai 04:44 (나))
+  const noLive = pool.every((r) => (scanOff(r) && !r.sim) || simShut(r));   // 꺼진 시뮬은 고르면 이 층에 띄우므로 「로봇 연결」 까닭이 아님   // 실기 0 대 · 다 연결 안 됨 = 할 일 단추 「로봇 연결」(mai 04:44 (나))
   // 세션 없음(취소 · 끝난 뒤 포함) + 고른 로봇 연결 안 됨 = 처음 열 때와 같은 고르기 칸 · 섬 「로봇 연결 안 됨」 풀릴 때까지 · 「로봇 연결」(W141 · run4 남는 점 2 · C4)
   const offIdle = !p && !m.open && m.prog !== undefined && !!robot && scanOff(robot);
   useEffect(() => { if (offIdle) setPicking(true); }, [offIdle]);
   const choose = (r: Robot) => {
-    if (scanOff(r) && !r.sim) return setPickWhy(OFF_PICK);   // 회색 줄 = 고르지 않음(실기만 · 시뮬은 「이 층으로 옮기기」 로 띄움 · 팀장 22:30 3)
+    if (scanOff(r) && !r.sim) return setPickWhy(OFF_PICK);
+    if (simShut(r)) return setPickWhy(MOVE_NO_WORLD);   // 회색 줄 = 고르지 않음(실기만 · 시뮬은 「이 층으로 옮기기」 로 띄움 · 팀장 22:30 3)
     setPicking(false); setSay(''); setPickWhy('');
     if (r.id !== m.rid) { m.setRid(r.id); m.setProg(undefined); m.setMsg(null); m.setStale(false); }
     // 시뮬 로봇이 이 층에 없음(다른 층 · 꺼짐) = 고른 것이 곧 「이 층으로 옮겨 모의 스캔」(팀장 22:30 3 · 막는 칸 없음)
@@ -408,7 +418,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const away = mk.why === 'elsewhere' || (mk.why === 'noloc' && !!simR && scanOff(simR)) || otherWorld || timeUp;   // 이 층에 없음(다른 층 · 꺼짐 · 다른 지형)
   const block = mock && !pickShown && simR && (away || moving || !!moveWhy || mk.why === 'nosite' || mk.why === 'noloc') ? (
     moving ? { title: `${simR.name} 을 이 층으로 옮기는 중`, why: '시뮬 로봇을 이 층 시뮬 월드에 다시 띄웁니다. 자리를 받으면 바로 시작할 수 있습니다.', act: null, wait: true }
-    : moveWhy ? { title: `${simR.name} 을 이 층으로 옮기지 못했습니다`, why: moveWhy, act: { label: '다시 옮기기', go: () => void moveHere(simR) } }
+    : moveWhy ? { title: `${simR.name} 을 이 층으로 옮기지 못했습니다`, why: moveWhy, act: moveWhy === MOVE_NO_WORLD ? null : { label: '다시 옮기기', go: () => void moveHere(simR) } }
     : timeUp ? { title: `${simR.name} 시뮬 시간이 다 되었습니다`, why: '시간이 다 되어 서버가 시뮬을 끝냈습니다. 이 층 시뮬 월드로 다시 띄워 모의 스캔합니다.', act: { label: '이 층으로 다시 띄우기', go: () => void moveHere(simR) } }
     : away ? { title: `${simR.name} 은 이 층에 없습니다`, why: `${simPlace ? `지금 ${placeLabel(simPlace, lang)} 에 있습니다. ` : otherWorld && simWorld?.other ? `지금 다른 지형 「${simWorld.other}」 에 있습니다. ` : ''}이 층 시뮬 월드로 옮겨 모의 스캔합니다.`, act: { label: '이 층으로 옮기기', go: () => void moveHere(simR) } }
     : mk.why === 'nosite' ? { title: '이 층에는 현장 3D 가 없습니다', why: '시뮬 라이다는 현장 3D 가 있는 층에서만 잽니다. 지도 파일을 올리거나 실기 로봇으로 스캔합니다.', act: { label: '지도 올리기', go: back } }
@@ -485,10 +495,10 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
         <span className="ttl" style={{ fontSize: '18px' }}>어떤 로봇으로 스캔할까요</span>
         {title && <span className="mu2" style={{ fontSize: '13px', fontWeight: 600 }} data-scan-pick-where translate="no">{title}</span>}
         <div style={pool.length > 6 ? { display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: '8px' } : { display: 'contents' }} data-scan-pick-rows>
-        {pool.map((r) => { const [own, link0] = scanRobotTags(a.user, r), gone = scanOff(r) && !r.sim, link = r.sim && scanOff(r) ? '꺼짐' : link0;   // 꺼진 시뮬 = 고르면 이 층에 띄움   // 연결 안 됨 = 회색 줄 · 줄에 따로 글 없음(까닭은 누르면 섬)
+        {pool.map((r) => { const [own, link0] = scanRobotTags(a.user, r), gone = (scanOff(r) && !r.sim) || simShut(r), link = simShut(r) ? '' : r.sim && scanOff(r) ? '꺼짐' : link0;   // 꺼진 시뮬 = 고르면 이 층에 띄움   // 연결 안 됨 = 회색 줄 · 줄에 따로 글 없음(까닭은 누르면 섬)
           return <div key={r.id} className="frow" role="button" tabIndex={0} aria-pressed={!picking && cur?.id === r.id} aria-disabled={gone || undefined} data-scan-robot={r.id} data-scan-link={link}
             onClick={() => choose(r)} onKeyDown={(e) => { if (e.key === 'Enter') choose(r); }}>
-            <Ic d={I.robot} s={18} /><b>{r.name}</b>{!a.demo && <span className={`tag ${r.sim ? 'rehearse' : 'm'}`} data-scan-kind={r.sim ? 'sim' : 'real'}>{r.sim ? '시뮬' : '실제'}</span>}{link && !gone && <span className={`tag${link === '비어 있음' ? ' m' : link === '임무 중' ? ' w' : ''}`}>{link}</span>}<span className="tag">{own}</span></div>; })}</div>
+            <Ic d={I.robot} s={18} /><b>{r.name}</b>{!a.demo && <span className={`tag ${r.sim ? 'rehearse' : 'm'}`} data-scan-kind={r.sim ? 'sim' : 'real'}>{r.sim ? '시뮬' : '실제'}</span>}{simShut(r) && <span className="tag" data-scan-noworld>이 층 시뮬 없음</span>}{link && !gone && <span className={`tag${link === '비어 있음' ? ' m' : link === '임무 중' ? ' w' : ''}`}>{link}</span>}<span className="tag">{own}</span></div>; })}</div>
         {busyN > 0 && <span className="mu2" style={{ fontSize: '12.5px', textAlign: 'center' }} data-scan-pick-busy>임무 중인 로봇 {busyN} 대는 뺐습니다</span>}
         {noLive && scanNext(null).acts.map((x) => <a key={x.k} className="btnp" href={x.href} data-scan-act={x.k}>{x.label}</a>)}
       </div>}
