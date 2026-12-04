@@ -282,7 +282,7 @@ def feature_index(items, kind):
 def trail_points(path, version_id, most=400):
     """runs.path_actual 에서 이 지도 판 좌표만 (다른 판 · 층으로 넘어간 자세는 뺌), 고르게 솎아 most 개 이하."""
     pts = [(float(p['x']), float(p['y'])) for p in path if isinstance(p, dict)
-           and p.get('map_version_id') in (None, version_id)
+           and p.get('map_version_id') == version_id
            and all(type(p.get(k)) in (int, float) and math.isfinite(p[k]) for k in ('x', 'y'))]
     if len(pts) <= most:
         return pts
@@ -696,23 +696,21 @@ def install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity,
     @app.get('/api/v1/map-versions/{version_id}/trails', response_model=C.MapTrailList)
     def trails(version_id: UUID, auth: Identity, db: DB,
                limit: Annotated[int, Query(ge=1, le=20)] = 8, hours: Annotated[int, Query(ge=1, le=168)] = 24):
-        """지나온 경로 (LIST 24): 이 층에서 최근 hours 시간 안에 시작한 실행의 runs.path_actual, 최근 것부터 limit 개.
-        실기 층과 이름 · 층 번호 · 건물 이름이 같은 시뮬 층 (데모 큰 공장 1층: 실기 「큰 공장 / 1층 · 마당과 배관」 ↔ 시뮬 월드
-        factory_site 같은 이름) 의 실행도 넣는다. 두 판은 같은 월드 좌표 (m) 라 판이 달라도 그대로 겹친다."""
+        """지나온 경로 (LIST 24): 이 지도 판에서 최근 hours 시간 안에 시작한 실행의 runs.path_actual, 최근 것부터 limit 개.
+        시뮬 실행은 서버가 확인한 현장 ↔ 시뮬 지도 연결 (registered_yards: 승인 현장 판과 시뮬 판이 같은 월드 m) 의
+        시뮬 판일 때만 넣는다. 이름이 같은 다른 현장 · 원점이 바뀐 판은 섞지 않는다 (Codex 검증 23:56 24)."""
+        from .ui1_factory import FIELD, registered_yards
         user = auth[0]
         row = own(db, MapVersion, version_id, user)
-        floor = own(db, Floor, row.floor_id, user)
-        building = own(db, Building, floor.building_id, user)
-        floors = {floor.id}
-        if floor.provenance == 'HUMAN':
-            twin = Building.__table__.alias('twin_building')
-            floors |= set(db.scalars(select(Floor.id).join(twin, (twin.c.id == Floor.building_id) & (twin.c.org_id == Floor.org_id))
-                .where(Floor.org_id == user.org_id, Floor.provenance == 'SIMULATION', Floor.archived_at.is_(None),
-                       Floor.level == floor.level, Floor.name == floor.name, twin.c.name == building.name)))
+        versions = {row.id}
+        for world in FIELD:
+            pair = registered_yards(db, user.org_id, world)
+            if pair is not None and pair[0].id == row.id:
+                versions.add(pair[1].id)
         since = now() - timedelta(hours=hours)
         runs = db.execute(select(Run.id, Run.robot_id, Robot.name, Run.started_at, Run.path_actual, Run.map_version_id)
             .join(Robot, (Robot.org_id == Run.org_id) & (Robot.id == Run.robot_id))
-            .where(Run.org_id == user.org_id, Run.floor_id.in_(floors), Run.started_at >= since,
+            .where(Run.org_id == user.org_id, Run.map_version_id.in_(versions), Run.started_at >= since,
                    func.jsonb_array_length(Run.path_actual) >= 2)
             .order_by(Run.started_at.desc()).limit(limit)).all()
         items = [C.MapTrail(run_id=r.id, robot_id=r.robot_id, robot_name=r.name, started_at=r.started_at,
