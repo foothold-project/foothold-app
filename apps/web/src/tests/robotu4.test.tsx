@@ -148,13 +148,13 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(open()).toEqual(['duty']);
   });
 
-  it('머리: 이름 · 칩 넷(연결 · 모드 · 배터리 · 온도) 순서 · 조종자는 알림 섬 알약(W111) · 오른쪽 탭 조종 · 점검 · 로봇 설정', () => {
+  it('머리: 이름 · 칩 셋(연결 · 모드 · 온도) 순서 · 배터리 칸 없음(다듬기 10 · R13) · 조종자는 알림 섬 알약(W111) · 오른쪽 탭 조종 · 점검 · 로봇 설정', () => {
     mount('u-park'); serve('r7');
     const hdr = $('.hdr')!;
     expect(text(hdr.querySelector('[data-robot-name]'))).toBe('Go2-7');
     expect(hdr.querySelector('[data-robot-kind]')!.getAttribute('data-robot-kind')).toBe('real');   // A1: 아무도 안 쥔 로봇의 섬 한 줄(조종 가능할 때) expect(text(hdr.querySelector('[data-robot-kind]'))).toBe('실제');   // A1: 실기 「· 실제」 초록 · 시뮬 「· 시뮬」 파랑 · 데모 = 관제 데모 칩
-    expect($$('.hdr .st').map((s) => s.getAttribute('data-cell'))).toEqual(['link', 'mode', 'battery', 'temp']);
-    expect($$('.hdr .st small').map(text)).toEqual(['', '', '', '']);   // W124: 값이 없는 칸은 덧말 없음(왕복 없음 · 모드 모름 · 온도 없음)   // 모드 칸 둘째 줄 = 순정 · 저수준(보고 전 모름 = 비움 · 「모름 · 모드 확인 못 함」 같은 말 두 번 없음 · GUARD bf53a6ee W120)   // 왕복 ms · 남은 시간은 서버 값이 없어 비움
+    expect($$('.hdr .st').map((s) => s.getAttribute('data-cell'))).toEqual(['link', 'mode', 'temp']);   // 머리줄 배터리 그림 · % 없음(다듬기 10 · R13 팀장 「쓰지 말자」)
+    expect($$('.hdr .st small').map(text)).toEqual(['', '', '']);   // W124: 값이 없는 칸은 덧말 없음(왕복 없음 · 모드 모름 · 온도 없음)   // 모드 칸 둘째 줄 = 순정 · 저수준(보고 전 모름 = 비움 · 「모름 · 모드 확인 못 함」 같은 말 두 번 없음 · GUARD bf53a6ee W120)   // 왕복 ms · 남은 시간은 서버 값이 없어 비움
     expect(text($('[data-cell="mode"]'))).toMatch(/^모름/);   // 걷기 모드 보고(state.gait) 전 = 모름(W115 · 옛 「없음」)
     act(() => { push('r7', { control: 'FACTORY' } as Partial<ScreenState>); });
     expect(text($('[data-cell="mode"] small'))).toBe('');   // W124: 모드 모름 = 덧말 없음(「모름 · 순정」 두 말 없음)
@@ -171,9 +171,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect($$('[data-a23="mode"]')).toEqual([$('[data-cell="mode"]')]);   // A23 시험표 이름(모드 칩 하나)
     act(() => { push('r7', { gait: { gait: 'sport', available: ['classic', 'sport', 'start', 'ame2'] } } as Partial<ScreenState>); });
     expect(text($('[data-cell="mode"]'))).toMatch(/^Sports/);
-    expect(text($('[data-cell="battery"]'))).toMatch(/^80/);
-    expect($('[data-cell="battery"] [data-bat]')!.getAttribute('data-bat')).toBe('80');
-    expect($('[data-cell="battery"] .bat')).toBeNull();   // 팀장 20:03 · 14: 머리 칸은 아이폰식 그림 말고 옆 칸처럼 글(「80 %」)
+    expect($('[data-cell="battery"]')).toBeNull();   // 다듬기 10 · R13: 머리줄 배터리 칸 없음(목록 · 큰 보기 카드에는 그대로)
     expect($('[data-cell="holder"]')).toBeNull(); expect($('[data-u4-isle-lease]')).toBeNull();   // 아무도 안 쥠 = 조종권 알약 없음(W111)
     expect($$('.hdr .seg2 span').map(text)).toEqual(['조종', '점검', '로봇 설정']);
     act(() => { push('r7', { gait: { gait: 'start', available: ['classic', 'sport', 'start', 'ame2'] } } as Partial<ScreenState>); });
@@ -672,8 +670,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     const card = $('.rail .rcard[data-r="Go2-7"]')!, rb = card.querySelector('[data-rail-bat]')!;
     expect(rb.classList.contains('rbat')).toBe(true); expect(rb.querySelector('.bat')).not.toBeNull();   // 목록은 아이폰식 그림 그대로
     expect(flat).toContain('.u4 .rcard .rbat{position:absolute;right:12px;top:11px;');   // 아래 줄 글이 배터리 밑으로 들어가지 않게
-    expect(text($('[data-cell="battery"]'))).toBe('79 %약 292 분');
-    expect($('[data-cell="battery"] .bat')).toBeNull();
+    expect($('[data-cell="battery"]')).toBeNull();   // 다듬기 10 · R13: 머리 칸 배터리 없음 · 목록 그림은 위에서 그대로
   });
 
   it('기본 화면 글 · 읽어 주는 이름에 em dash 없음', () => {
@@ -915,7 +912,8 @@ describe('시뮬 로봇 = 시안 u4_8', () => {
     click($$('.rail .rcard').find((x) => x.getAttribute('data-r') === 'K-02')!);
     expect($$('.rail .rcard.on.rehearse').length).toBe(1);
     expect(text($('[data-cell="link"]'))).toBe('시뮬서버 계산');
-    expect(text($('[data-cell="battery"]'))).toMatch(/시뮬$/);
+    act(() => { $('.right .views')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });   // 머리줄 배터리 칸 없음(다듬기 10 · R13) → 같은 값은 큰 보기 카드 칸
+    expect(text($('[data-zc="battery"]'))).toMatch(/시뮬$/);
     expect(text($('[data-u4-simplace]'))).toBe('현장 모름');
     expect($('[data-u4-simplace]')!.hasAttribute('data-u4-loc')).toBe(true);
     expect(text($('[data-u4-simfoot]'))).not.toContain('시뮬 로봇');
@@ -943,7 +941,7 @@ describe('데모 = 실기 꼴 · 서버 값(11-28)', () => {
     expect(text($('.rail .rcard.on small'))).toMatch(/^데모 · /);
     expect(text($('[data-robot-head] .ttl [data-demo]'))).toBe('데모');
     expect(text($('[data-cell="link"]'))).toMatch(/^연결/);
-    expect(text($('[data-cell="battery"]'))).not.toMatch(/시뮬/);
+    expect($('[data-cell="battery"]')).toBeNull();   // 다듬기 10 · R13
     expect($('[data-u4-simfoot]')).toBeNull(); expect($('[data-u4-walk]')).not.toBeNull();
     a.mockRestore(); again();
     const b = avail(false);
@@ -979,12 +977,13 @@ describe('데모 = 실기 꼴 · 서버 값(11-28)', () => {
 
   it('배터리 작은 글 = battery.minutes_left 「약 N 분」, null · 범위 밖이면 비움(지어내지 않음)', () => {
     mount('u-park'); serve('r7');
+    act(() => { $('.right .views')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });   // 머리줄 배터리 칸 없음(다듬기 10 · R13) → 같은 값은 큰 보기 카드 칸
     act(() => { push('r7', { battery: { soc: 66, minutes_left: 47 } } as unknown as Partial<ScreenState>); });
-    expect(text($('[data-cell="battery"] small'))).toBe('약 47 분');
+    expect(text($('[data-zc="battery"] small'))).toBe('약 47 분');
     act(() => { push('r7', { battery: { soc: 66, minutes_left: null } } as unknown as Partial<ScreenState>); });
-    expect(text($('[data-cell="battery"] small'))).toBe('');
+    expect(text($('[data-zc="battery"] small'))).toBe('');
     act(() => { push('r7', { battery: { soc: 66, minutes_left: 2000 } } as unknown as Partial<ScreenState>); });
-    expect(text($('[data-cell="battery"] small'))).toBe('');
+    expect(text($('[data-zc="battery"] small'))).toBe('');
   });
 
   it('gait.available 이 빈 목록이면 모드 칸은 꺼지고 까닭 · Shift+3 도 보내지 않고 까닭', () => {
@@ -1831,12 +1830,12 @@ describe('W48 임무 전 = 지도 보기 없음(PC 로봇 탭)', () => {
 
 describe('W121 끊긴 뒤 실시간 칸(팀장 12/01 01:06 · 끊긴 뒤 배터리 29 % 가 살아 있는 값처럼 보임)', () => {
   const TEMP = { temperature: { joints: [33, 35, 36, 34, 37, 38, 52, 40, 41, 39, 39, 36], battery: [30], imu: 36, body: [38], age_s: 0.2 } };
-  const cells = () => ({ bat: text($('[data-cell="battery"]')), mode: text($('[data-cell="mode"]')), temp: text($('[data-cell="temp"]')), link: text($('[data-cell="link"]')),
+  const cells = () => ({ bat: $('[data-cell="battery"]') ? 'head' : 'none', mode: text($('[data-cell="mode"]')), temp: text($('[data-cell="temp"]')), link: text($('[data-cell="link"]')),
     rail: text($('.rail .rcard[data-robot-row="r7"] [data-rail-bat]')), cam: $('[data-metric-row="cam_fps"]')?.getAttribute('data-dot') ?? null,
     remote: ($('[data-u4-isle-lease]')?.textContent ?? '').includes('리모컨으로 조종 중입니다.'), chip: document.querySelector('[data-bar-chip]')?.getAttribute('data-bar-chip') ?? null });
   const livePush = (p: Partial<ScreenState> = {}) => push('r7', { connection: 'ONLINE', battery: { soc: 29, updated_at: '2026-12-01T00:00:00Z' }, gait: { gait: 'sport', available: ['classic', 'sport', 'start', 'ame2'] },
     control: 'FACTORY', devices: [{ key: 'go2-drive-input', kind: 'OTHER', label: '리모컨 조종 중', state: 'OK' }], latency_ms: 40, metrics: { rtt_ms: 40, cam_fps: 15, lidar_hz: 10, imu_hz: 250 }, robot_info: TEMP, ...p } as unknown as Partial<ScreenState>);
-  const LIVE = { bat: '29 %', mode: 'Sports순정', temp: '52 °C최고 관절 온도', link: '연결40 ms', rail: '29', remote: true, chip: null };   // W123: 리모컨은 섬 한 곳 · 로봇 탭 머리줄 「리모컨 우선」 칩 없음
+  const LIVE = { bat: 'none', mode: 'Sports순정', temp: '52 °C최고 관절 온도', link: '연결40 ms', rail: '29', remote: true, chip: null };   // W123: 리모컨은 섬 한 곳 · 로봇 탭 머리줄 「리모컨 우선」 칩 없음
 
   it('로봇 연결: 연결 → OFFLINE(배터리 · 모드 · 관절 · 왕복 · 목록 배터리 · 센서 점이 마지막 값 대신 「없음」 · 「모름」) → 다시 연결(값 돌아옴)', () => {
     mount('u-park'); serve('r7');
@@ -1844,9 +1843,9 @@ describe('W121 끊긴 뒤 실시간 칸(팀장 12/01 01:06 · 끊긴 뒤 배터�
     expect(cells()).toMatchObject(LIVE);
     expect(cells().cam).toBe('ok');
     act(() => { livePush({ connection: 'OFFLINE' }); });   // 서버는 끊긴 로봇의 마지막 state(배터리 29)를 그대로 줌
-    expect(cells()).toEqual({ bat: '–', mode: '모름', temp: '–', link: '끊김', rail: '–', cam: 'none', remote: false, chip: null });   // 리모컨 우선 줄 · 머리 칩도 마지막 장치 줄로 남지 않음
+    expect(cells()).toEqual({ bat: 'none', mode: '모름', temp: '–', link: '끊김', rail: '–', cam: 'none', remote: false, chip: null });   // 리모컨 우선 줄 · 머리 칩도 마지막 장치 줄로 남지 않음
     act(() => { livePush({ battery: { soc: 16, updated_at: '2026-12-01T00:01:00Z' } } as Partial<ScreenState>); });
-    expect(cells()).toMatchObject({ ...LIVE, bat: '16 %', rail: '16' });
+    expect(cells()).toMatchObject({ ...LIVE, rail: '16' });   // 배터리 값은 목록(rail)에서 · 머리줄 칸 없음(다듬기 10 · R13)
   });
 
   it('서버 실시간 끊김(1006): 로봇 state 는 ONLINE 그대로 남아도 칸은 「없음」 · 「모름」 · 다시 붙으면 값', () => {
@@ -1855,7 +1854,7 @@ describe('W121 끊긴 뒤 실시간 칸(팀장 12/01 01:06 · 끊긴 뒤 배터�
     expect(cells()).toMatchObject(LIVE);
     act(() => { w.drop(1006); });
     expect(rt.link().at).toBe('lost');
-    expect(cells()).toMatchObject({ bat: '–', mode: '모름', temp: '–', link: '', rail: '–' });
+    expect(cells()).toMatchObject({ bat: 'none', mode: '모름', temp: '–', link: '', rail: '–' });
     tick(1500);
     serve('r7');
     act(() => { livePush(); });
