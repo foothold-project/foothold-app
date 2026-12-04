@@ -11,6 +11,7 @@ LOG=logging.getLogger(__name__)
 # 새 위치 · 점이 들어올 때까지 기다린 뒤 지도 · 녹화를 연다. 스캔 밖 (상시 위치) 은 건드리지 않는다.
 STILL_WAIT_S=10.   # 다시 켜기 전 몸이 멈추기를 기다리는 한도
 INIT_WAIT_S=20.    # 다시 켠 뒤 첫 새 위치 · 점 (IMU 초기화 끝) 을 기다리는 한도
+SETTLE_S=1.        # 다시 켠 뒤 새 표본이 이만큼 이어서 정지여야 시작 (한 건 · 공백으로는 시작하지 않음)
 POLL_S=.1
 
 
@@ -98,17 +99,23 @@ class Services:
             self.run('start',self.pointlio)   # 상시 위치가 꺼진 채 남지 않게 (이미 켜져 있으면 그대로)
             raise OSError('Point-LIO restart failed')
         at=self.now()   # restart 가 돌아온 뒤: 옛 실행이 늦게 보낸 표본을 새 실행 것으로 세지 않음
-        moved=[]
+        moved,settled=[],[None]
         def ready():
-            # 다시 켜는 동안 표본 공백 (still() None) 은 예상된 것: 움직임이 실제로 보일 때 (False) 만 움직임 (Codex 23:34 재검증)
-            if self.still() is False:
+            # 다시 켜는 동안 표본 공백 (still() None) 은 예상된 것: 움직임이 실제로 보일 때 (False) 만 움직임 (Codex 23:34 재검증).
+            # 시작은 새 위치 · 점이 오고 새 표본이 SETTLE_S 동안 끊김 없이 정지일 때만 (Codex 23:56 재검증: 새 위치 한 건으로 시작함)
+            still=self.still()
+            if still is False:
                 moved.append(True)
-            return bool(moved) or self.fresh_since(at)
+            settled[0]=(settled[0] or self.now()) if still is True else None
+            return bool(moved) or (self.fresh_since(at) and settled[0] is not None and self.now()-settled[0]>=SETTLE_S)
         self.restart_at=at
         try:
             waited=self.wait(ready,INIT_WAIT_S,job)
         finally:
             self.restart_at=None
+        if not waited and self.fresh_since(at):
+            self.start_error='위치 계산이 다시 켜진 뒤 로봇이 멈춘 것을 확인하지 못했습니다. 멈춘 뒤 다시 시작해 주세요.'
+            raise OSError('Point-LIO still not confirmed after restart')
         if not waited:
             self.start_error='위치 계산이 다시 켜진 뒤 위치와 점 자료가 오지 않습니다. 센서 상태를 확인해 주세요.'
             raise OSError('Point-LIO init timeout')
