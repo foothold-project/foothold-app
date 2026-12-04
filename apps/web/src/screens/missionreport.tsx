@@ -118,8 +118,8 @@ export function useCompare(id: string, robotId: string | null, cancel?: AbortSig
     const real = actualReport(r, { id: `act-${id}`, slot_id: slot?.id ?? null, scenario_id: slot?.scenario_id ?? r.scenario_version_id ?? '', robot_id: robot ?? '',
       end_battery_pct: r.checks?.end_battery_pct ?? null, walk_m: r.checks?.walk_m ?? null,
       stops: list.map((s) => ({ idx: s.idx, name: s.name || null, arrived: s.arrived ?? null, failed: !!s.results?.steps?.some((x) => x.status === 'FAILED') })), planned_end: slot?.end ?? null });
-    // 지점 수 맞대기는 끝까지 간 실행만(멈춘 실행은 도착 기록이 적은 것이 정상)
-    const plan = reports ? planFor(reports, { slot_id: slot?.id ?? null, robot_id: robot, start: r.started_at, scenario_id: slot?.scenario_id ?? null, floor_id: r.floor_id,
+    // 지점 수 맞대기는 끝까지 간 실행만(멈춘 실행은 도착 기록이 적은 것이 정상). 층은 임무 판의 층(시뮬은 짝 SIM 층에서 돌아도 같은 층)
+    const plan = reports ? planFor(reports, { slot_id: slot?.id ?? null, robot_id: robot, start: r.started_at, scenario_id: slot?.scenario_id ?? null, floor_id: r.checks?.scenario_floor_id ?? r.floor_id,
       points: r.status === 'COMPLETED' ? list.length || null : null }) : null;
     const fails = Object.fromEntries(list.filter((s) => s.results?.steps?.some((x) => x.status === 'FAILED')).map((s) => [s.idx, result(s.results)]));
     const a = real.runs[0], rows = sideRows(plan?.run ?? null, a, fails);

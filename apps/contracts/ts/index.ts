@@ -4700,6 +4700,7 @@ export interface RunChecks {
   start_battery_pct?: number;
   end_battery_pct?: number;
   handovers?: number;
+  scenario_floor_id?: string;
 }
 
 export interface RunCommandResult {
