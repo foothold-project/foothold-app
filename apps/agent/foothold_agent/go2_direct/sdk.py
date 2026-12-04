@@ -109,6 +109,20 @@ class SportBoundary:
             return getattr(self.client, name)(*args)
         return call
 
+    def resolve(self, name):
+        """이 래퍼가 부를 드라이버 함수 그 자체 (권한 확인 뒤) 또는 None (래퍼를 그대로 부를 것: CheckMode · 모르는 이름).
+        SDK 진입 관문 (sink._enter_sdk) 은 첫 프레임에서 열리므로, 래퍼를 넘기면 래퍼 안 · 드라이버 앞에서 STOP 이 끼었다
+        (Codex 12/04 13 차 · 사람 STOP 과 비상 StopMove 뒤 취소된 Hello 가 드라이버에 들어감). 호출자는 마지막 대조와 같은
+        잠금 안에서 이것을 부르고 드라이버 함수를 관문에 넘긴다."""
+        from .actions import ACTIONS, NO_FACTORY
+        if name in ('StandUp', 'StandDown', 'BalanceStand'):
+            self._authorized()
+            return getattr(self.client, name)
+        if name not in ACTIONS or name in NO_FACTORY or name in ('SelectMode', 'CheckMode', 'StopMove', 'Move'):
+            return None
+        self._authorized()
+        return getattr(self.client, name)
+
     def renew(self, approval, *, deadline):
         if (approval.nic, approval.robot_serial) != self.identity:
             raise PermissionError('approval identity changed')

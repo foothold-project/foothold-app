@@ -715,6 +715,7 @@ class Go2Sink:
             raw = getattr(self.client, method)
 
             def call():
+                nonlocal raw
                 # 마지막 대조와 SDK 진입을 한 원자 구간으로 (Codex 12/04 7 차 2 · 4, 8 차): 그새 STOP · 회수 · 인수 · 끊김 ·
                 # 닫힘으로 끝난 작업, 조종권이 바뀐 작업, 손 리모컨이 쥔 몸에는 호출하지 않는다. 관문 (sdk_entry) 을 쥔 채
                 # 대조 · 표시하고 SDK 함수가 열리는 순간 놓으므로, 취소는 대조 전 (버림 · 정지 없음) 아니면 진입 뒤 (자세가
@@ -731,6 +732,15 @@ class Go2Sink:
                     except BaseException:
                         self.sdk_entry.release()
                         raise
+                    # 래퍼가 아니라 드라이버 함수에 관문 (Codex 12/04 13 차 · actions.step 과 같은 틈). 관문을 쥔 채 권한 확인
+                    resolve = getattr(type(self.client), 'resolve', None)
+                    try:
+                        driver = resolve(self.client, method) if resolve is not None else None
+                    except BaseException:
+                        self.sdk_entry.release()
+                        raise
+                    if driver is not None:
+                        raw = driver
                     self._motion_inflight = True
                     self.posture_in_sdk = True
                     job['moved'] = True

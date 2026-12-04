@@ -309,6 +309,12 @@ class Actions:
                 motion = job['action'] in EXECUTION_MAX_S or job['action'] in ('StandUp', 'StandDown')
                 if motion:
                     s._motion_inflight = True
+                # 래퍼 (SportBoundary) 가 아니라 드라이버 함수에 관문을 건다 (Codex 12/04 13 차: 래퍼 첫 프레임에서 잠금을 놓으면
+                # 래퍼 안 · 드라이버 앞에서 사람 STOP 이 끼어 취소된 동작이 드라이버에 들어감). 권한 만료는 여기서 PermissionError.
+                resolve = getattr(type(s.client), 'resolve', None)
+                driver = resolve(s.client, FACTORY_SDK.get(job['action'], job['action'])) if resolve is not None else None
+                if driver is not None:
+                    rpc = driver
                 gate = getattr(s, 'sdk_entry', None)
                 if gate is not None:
                     gate.acquire()

@@ -448,3 +448,55 @@ def test_stop_cannot_slip_between_final_action_check_and_sdk_entry():
     sink.check_watchdog()
     assert not applied_before_entry
     assert order.index('Hello') < order.index('stop-applied')
+
+
+def test_no_driver_entry_after_human_stop_inside_sdk_wrapper():
+    # Codex 12/04 13 차 재현 (test_codex_greet2_boundary): SportBoundary.Hello 래퍼 첫 줄에서 실행을 세우고 사람 STOP 을
+    # 넣으면, 고치기 전에는 STOP 적용 · 비상 StopMove 뒤에 취소된 Hello 가 드라이버에 들어갔다. 이제 관문은 드라이버
+    # 함수에 걸려 래퍼는 잠금 안에서 확인만 한다: STOP 은 드라이버 진입 뒤에야 적용되거나 (나간 동작 · 비상 정지), 진입 전
+    # 이면 드라이버 호출 0. 어느 쪽이든 「STOP 적용 → driver.Hello」 순서는 없다.
+    import sys
+    from types import SimpleNamespace
+    from concurrent.futures import ThreadPoolExecutor
+    _, sink, normal, emergency, session, _, _, frame = rig(0)
+    approval = SimpleNamespace(nic='fake', robot_serial='fake', expires_at=60)
+    sink.client = SportBoundary(normal, approval, now=lambda: 0, wall=lambda: 0)
+    sink.emergency_client = SportBoundary(emergency, approval, now=lambda: 0, wall=lambda: 0)
+    codes = {SportBoundary.resolve.__code__, sink.client.Hello.__code__}
+    order, paused, resume = [], threading.Event(), threading.Event()
+    normal.Hello = lambda: (order.append('driver.Hello'), 0)[1]
+    emergency.StopMove = lambda: (order.append('emergency.StopMove'), 0)[1]
+
+    def trace(current, event, arg):
+        if current.f_code in codes and event == 'line' and not paused.is_set():
+            order.append('wrapper entered')
+            paused.set()
+            assert resume.wait(3)
+        return trace
+
+    def execute():
+        sys.settrace(trace)
+        try:
+            sink.drain()
+        finally:
+            sys.settrace(None)
+
+    def stop():
+        frame('stop', stop_ref=25, cause='user_stop')
+        order.append('human STOP applied')
+        sink.check_watchdog()
+
+    send(frame, 'Hello')
+    with ThreadPoolExecutor(2) as pool:
+        worker = pool.submit(execute)
+        assert paused.wait(2)
+        stopping = pool.submit(stop)
+        time.sleep(.2)
+        early = 'human STOP applied' in order
+        resume.set()
+        worker.result(timeout=4)
+        stopping.result(timeout=4)
+    assert not early, order   # 래퍼 안 (드라이버 앞) 에서는 STOP 이 끼지 못함
+    assert session.operator_stop
+    stop_at = order.index('human STOP applied')
+    assert 'driver.Hello' not in order[stop_at:], order
