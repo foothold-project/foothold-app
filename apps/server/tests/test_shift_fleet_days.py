@@ -188,7 +188,16 @@ def test_fleet_days(demo, seeded, monkeypatch):
             for b in bodies:
                 low[b.name] = min(low.get(b.name, 100.0), b.soc)
                 if b.soc < 25 and clock[0] >= start and (b.name not in low_at or low_at[b.name][-1][1] > b.soc + 5):
-                    low_at.setdefault(b.name, []).append((clock[0].astimezone(D.TZ).strftime('%m-%d %H:%M'), round(b.soc, 1)))
+                    with DBSession(engine) as db:   # 그때 조 · 걸친 칸 (종류 · 상태 · 까닭) · 몸 실행 · 충전 끝 (바닥 원인 진단)
+                        row = db.scalar(select(Robot).where(Robot.org_id == seeded['org'], Robot.name == b.name))
+                        here = [f'{k}:{st}:{cd}:{memo[:12]}' for k, st, cd, memo in db.execute(select(ScheduleSlot.kind,
+                            ScheduleSlot.run_state, ScheduleSlot.run_code, ScheduleSlot.memo).where(
+                            ScheduleSlot.robot_id == row.id, ScheduleSlot.start_at <= clock[0],
+                            ScheduleSlot.end_at > clock[0]))]
+                    low_at.setdefault(b.name, []).append((clock[0].astimezone(D.TZ).strftime('%m-%d %H:%M'), round(b.soc, 1),
+                        row.shift_group, here, (b.run or {}).get('status'), (b.run or {}).get('fail_code'),
+                        b.charge_until.astimezone(D.TZ).strftime('%H:%M') if b.charge_until else None,
+                        [k for k, at in b.got if clock[0] - at < timedelta(hours=1)]))
                 if b.name == D.TERRAIN and k10_swaps and clock[0] >= k10_swaps[0]:
                     swapped.append((k10_swaps.pop(0).isoformat(), round(b.soc, 1)))
                     b.soc = 100.0   # 가짜 몸 배터리 교체 (서버가 하지 않음, 머리말)
