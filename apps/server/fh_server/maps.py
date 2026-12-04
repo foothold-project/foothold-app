@@ -141,9 +141,9 @@ def validate_features(db, floor, upload, features, fail):
     def point(x, y, path):
         if not within_map(x, y, (ox, oy, yaw), width, height):
             bad(path, '지도 범위 안의 좌표를 입력하세요.')
-    for group in ('zones', 'waypoints', 'connectors'):
+    for group in ('zones', 'waypoints', 'connectors', 'objects'):
         identifiers = set()
-        for index, item in enumerate(getattr(features, group)):
+        for index, item in enumerate(getattr(features, group) or []):
             path = f'features.{group}.{index}'
             if item.id in identifiers:
                 bad(path + '.id', '같은 종류의 지도 요소 ID가 중복됩니다.')
@@ -247,7 +247,7 @@ def version_object(row, floor, upload, db):
 def bounded_features(row, fail):
     # Stored snapshots also pass the same vertex budget before any comparison.
     features = row.features
-    vertices = sum(len(z['polygon']) for z in features['zones']) + sum(len(e['polyline']) for e in features['edits']) + len(features['waypoints']) + len(features['connectors'])
+    vertices = sum(len(z['polygon']) for z in features['zones']) + sum(len(e['polyline']) for e in features['edits']) + len(features['waypoints']) + len(features['connectors']) + len(features.get('objects') or [])
     if MAX_FEATURE_VERTICES < vertices:
         fail(422, 'INVALID_FEATURES', '지도 요소의 전체 꼭짓점은 4096개 이하여야 합니다.', {'element': 'features'})
     return features
@@ -587,8 +587,8 @@ def install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity,
         current = bounded_features(row, fail)
         previous = bounded_features(baseline, fail) if baseline else dict.fromkeys(current, [])
         changes = []
-        for kind in ('zones', 'waypoints', 'connectors', 'edits'):
-            before, after = feature_index(previous[kind], kind), feature_index(current[kind], kind)
+        for kind in ('zones', 'waypoints', 'connectors', 'edits', 'objects'):
+            before, after = feature_index(previous.get(kind) or [], kind), feature_index(current.get(kind) or [], kind)
             before_positions = {key: i for i, key in enumerate(before)} if kind == 'edits' else {}
             after_positions = {key: i for i, key in enumerate(after)} if kind == 'edits' else {}
             for key in sorted(before.keys() | after.keys()):
