@@ -114,7 +114,9 @@ afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); kept.d
 const R = (id: string, name: string, p: Partial<RobotSummary> = {}) => ({ ...robot(), id, name, ...p } as RobotSummary);
 async function openRoot(list: RobotSummary[], extra: Record<string, unknown> = {}) {
   now = null;
-  serve({ ...(extra as Record<string, never>), 'GET /robots': { status: 200, body: { items: list, next_cursor: null } }, ...Object.fromEntries(list.map((r) => [`GET /robots/${r.id}/slam`, { status: 200, body: null }])),
+  // 이 층(f1)에 시뮬 월드가 있는 기본 답. 월드 확인 전 · 실패 때는 시뮬 줄을 잠그므로(Codex 검증 27) 시험마다 이 답이 있어야 시뮬을 고름
+  serve({ 'GET /simulation/worlds': { status: 200, body: { worlds: [{ id: 'factory_site', name: '큰 공장', description: '', floors: [{ floor_id: 'f1', name: '1층', floor_z: 0, map_version_id: 'v2' }] }], slots: [], max_robots: 4 } },
+    ...(extra as Record<string, never>), 'GET /robots': { status: 200, body: { items: list, next_cursor: null } }, ...Object.fromEntries(list.map((r) => [`GET /robots/${r.id}/slam`, { status: 200, body: null }])),
     ...Object.fromEntries(list.map((r) => [`POST /robots/${r.id}/slam/start`, { status: 202, body: { session_id: SID, floor_id: 'f1', status: 'STARTING', source: 'point_lio' } }])) });
   media(); location.hash = '#/map';
   box = document.createElement('div'); document.body.append(box);
@@ -229,6 +231,43 @@ describe('모의 스캔 · 화면', () => {
     expect($('[data-scan-block]')?.getAttribute('data-scan-block')).toBe('away');
     expect($('[data-scan-block-why]')!.textContent).toContain('다른 지형 「시험 지형」');
     expect($('[data-scan-block-why]')!.textContent).not.toContain('e1390ef5');
+  });
+
+  it('(2d) 이 층에 시뮬 월드가 없음 = 고르기 전부터 시뮬 줄 회색 · 「이 층 시뮬 없음」 · 누르면 까닭 한 줄 · 옮기기 요청 0(LIST 27)', async () => {
+    const worlds = { status: 200, body: { worlds: [{ id: 'factory_site', name: '큰 공장', description: '', floors: [{ floor_id: 'f-other', name: '1층', floor_z: 0, map_version_id: 'v9' }] }], slots: [], max_robots: 4 } };
+    await openRoot([R('r-a', 'Go2-A'), R('r-s', 'Sim-1', { simulation: true })], { 'GET /simulation/worlds': worlds }); await flush();
+    const sim = rows().find((x) => x.dataset.scanRobot === 'r-s')!;
+    expect(off(sim)).toBe(true);
+    expect(sim.querySelector('[data-scan-noworld]')?.textContent).toBe('이 층 시뮬 없음');
+    expect(off(rows().find((x) => x.dataset.scanRobot === 'r-a')!)).toBe(false);
+    await click(sim);
+    expect($('[data-scan-pick]')).toBeTruthy();   // 고르기 창 그대로
+    expect(isle()).toContain('시뮬 월드가 없어');
+    expect(calls.filter((c) => c.path.startsWith('/simulation/robots') && c.method !== 'GET')).toEqual([]);
+  });
+
+  it('(2e) 시뮬 월드 확인 전 · 확인 실패 = 시뮬 줄만 잠금(누르면 창 그대로 · 옮기기 0) · 실패 줄을 누르면 다시 확인 · 실기 줄은 그대로(Codex 검증 27)', async () => {
+    const wait = hold(), ok = { status: 200, body: { worlds: [{ id: 'factory_site', name: '큰 공장', description: '', floors: [{ floor_id: 'f1', name: '1층', floor_z: 0, map_version_id: 'v2' }] }], slots: [], max_robots: 4 } };
+    let n = 0;
+    await openRoot([R('r-a', 'Go2-A'), R('r-s', 'Sim-1', { simulation: true })], { 'GET /simulation/worlds': () => (++n === 1 ? wait.route() : n === 2 ? err(503, 'UNAVAILABLE', '잠시') : ok) });
+    const sim = () => rows().find((x) => x.dataset.scanRobot === 'r-s')!;
+    expect(off(sim())).toBe(true);
+    expect(sim().querySelector('[data-scan-noworld]')?.getAttribute('data-scan-noworld')).toBe('wait');
+    expect(off(rows().find((x) => x.dataset.scanRobot === 'r-a')!)).toBe(false);
+    await click(sim());
+    expect($('[data-scan-pick]')).toBeTruthy();   // 옛 코드: 조회 전 noWorld=false 라 여기서 창이 닫히고 시뮬이 골라짐
+    expect(isle()).toContain('확인하는 중');
+    await wait.go(err(503, 'UNAVAILABLE', '잠시')); await flush();
+    expect(off(sim())).toBe(true);
+    expect(sim().querySelector('[data-scan-noworld]')?.textContent).toBe('확인 못 함 · 다시');
+    await click(sim()); await flush();   // 다시 확인(2 번째도 실패)
+    expect(n).toBe(2);
+    expect($('[data-scan-pick]')).toBeTruthy();
+    await click(sim()); await flush();   // 3 번째 = 이 층 월드 있음
+    expect(n).toBe(3);
+    expect(off(sim())).toBe(false);
+    expect(sim().querySelector('[data-scan-noworld]')).toBeNull();
+    expect(calls.filter((c) => c.path.startsWith('/simulation/robots') && c.method !== 'GET')).toEqual([]);
   });
 
   it('(2c) 옮긴 시뮬이 시간 한도로 내려짐(목록에 없음 · expired time_limit) = 옛 「다른 지형」 글 대신 「시뮬 시간이 다 되었습니다 · 다시 띄우기」(납품 22 격리 06:00)', async () => {

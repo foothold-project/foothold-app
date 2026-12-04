@@ -1,7 +1,7 @@
 // 서버 REST 클라이언트 하나(05 API §1·§2·§3·§8). 웹은 쿠키 fh_s(HttpOnly) + 변경 요청마다 X-FH-CSRF.
 // CSRF 값은 로그인 응답 또는 새로고침 뒤 GET /auth/session 에서 받는다(apps/server/README). 타입은 계약 생성물만 쓴다.
 import type { MapAlignment, MapAlignmentSet, MappingPostJob } from '../../contracts/ts';
-import type { Action, Assignment, AssignmentCreate, ApiError, Approval, ApprovalDetail, ApprovalList, Dashboard, Event, EventList, ExternalCameraViewRequest, FloorCreate, FloorPatch, LoginResponse, MapBuilding, MapDiff, MapFeatures, MapFloor, MapRollback, MapSite, MapUpload, MapVersion, MapVersionCreate, MapVersionMetaPatch, Me, MePatch, Mission, MissionWrite, NotificationList, NotificationsRead, OrgSettings, OrgSettingsPatch, PairingClaimed, PasswordChange, RobotInstallerInfo, PhonePassRequest, PhonePassResponse, RobotOwnerCandidate, RobotPatch, RobotSummary, RunHistory, RunPrecheckResult, Scenario, ScenarioPreview, ScenarioWrite, Session, SessionInfo, SimCatalog, SimRobot, SimRobotList, SimStartRequest, SiteTree, Terrain, TerrainWrite, TrashItem, TrashList, User, UserCreate, UserListItem, UserPasswordReset, UserPatch, VoxelCells, VoxelMapImport, MappingProgress, MappingStart, MappingTilePage, MappingVoxelPage, MappingBundleLink, MappingGrid, MappingOdom } from '../../contracts/ts';
+import type { Action, Assignment, AssignmentCreate, ApiError, Approval, ApprovalDetail, ApprovalList, Dashboard, Event, EventList, ExternalCameraViewRequest, FloorCreate, FloorPatch, LoginResponse, MapBuilding, MapDiff, MapFeatures, MapFloor, MapRollback, MapSite, MapUpload, MapVersion, MapVersionCreate, MapVersionMetaPatch, Me, MePatch, Mission, MissionWrite, NotificationList, NotificationsRead, OrgSettings, OrgSettingsPatch, PairingClaimed, PasswordChange, RobotInstallerInfo, PhonePassRequest, PhonePassResponse, RobotOwnerCandidate, RobotPatch, RobotSummary, RunHistory, RunPrecheckResult, Scenario, ScenarioPreview, ScenarioWrite, Session, SessionInfo, SimCatalog, SimRobot, SimRobotList, SimStartRequest, SiteTree, Terrain, TerrainWrite, TrashItem, TrashList, User, UserCreate, UserListItem, UserPasswordReset, UserPatch, VoxelCells, VoxelMapImport, MappingProgress, MappingStart, MappingTilePage, MappingVoxelPage, MappingBundleLink, MappingGrid, MappingOdom, MapTrailList } from '../../contracts/ts';
 
 // 구역 지키기 1차(RB-ZONE-WEB 11-12) — 타입은 계약 생성물 그대로(정본 apps/server/ZONES.md)
 export type { ScenarioMapUpdate as MapUpdate, ZoneGrid, MapSimulationTwin as SimTwin, ZoneOverlaps } from '../../contracts/ts';
@@ -314,6 +314,8 @@ export const api = {
   model: (id: string, cancel?: AbortSignal) => call<ArrayBuffer>('GET', `/map-versions/${encodeURIComponent(id)}/model`, undefined, { cancel, bin: true, ms: MAP_READ_MS }),
   splat: (id: string, cancel?: AbortSignal) => call<ArrayBuffer>('GET', `/map-versions/${encodeURIComponent(id)}/splat`, undefined, { cancel, bin: true, ms: MAP_READ_MS }),
   /** 원시 본문 올리기 두 단계: 그림(type = image/png·image/x-portable-graymap) → 그 ID 로 yaml(text/yaml). 둘째 응답 ID 가 판 저장의 image */
+  /** 점 정리(23): 다듬은 그림 업로드에 이 판의 지도 YAML 을 이음 → 새 판에 쓸 업로드 */
+  derivedUpload: (version: string, image: string, cancel?: AbortSignal) => call<MapUpload>('POST', `/map-versions/${encodeURIComponent(version)}/derived-upload`, { image }, { cancel, ms: MAP_WRITE_MS }),
   upload: (body: Blob, type: string, image?: string, cancel?: AbortSignal) => call<MapUpload>('POST', `/uploads${image ? `?image=${encodeURIComponent(image)}` : ''}`, body, { cancel, raw: type, ms: MAP_WRITE_MS }),
   /** 3D 지도 파일(.pcd·.ply) 하나 → 승인 지도 판 + 연결된 시뮬 지형(총괄, REAL 장소 HUMAN 층 — apps/server/VOXEL-MAPS.md). 본문 = 파일 바이트(이름·경로는 보내지 않음).
    *  base = 지금 승인 판(새 층이면 null — 다르면 409 STALE) */
@@ -353,6 +355,8 @@ export const api = {
   /** 총괄 = 바로 승인 판, 운영 관리자 = PENDING 판 + 지도 수정 결재(S4a — 승인 판은 그대로). base_version_id 가 지금 승인 판과 다르면 409 STALE */
   saveVersion: (floor: string, p: MapVersionCreate, cancel?: AbortSignal) => call<MapVersion>('POST', `/floors/${encodeURIComponent(floor)}/map-versions`, p, { cancel, ms: MAP_WRITE_MS }).then(told),
   /** 두 판 차이(S3b). against 없으면 그 판의 기준 판(첫 판이면 빈 지도)과. 방향은 against → id. 그림 비교는 화면이 두 /image 를 겹쳐 그린다 */
+  /** 지나온 경로(LIST 24): 이 지도 판에서 최근 24 시간 실행의 자취(runs.path_actual 솎음) */
+  trails: (id: string, cancel?: AbortSignal) => call<MapTrailList>('GET', `/map-versions/${encodeURIComponent(id)}/trails`, undefined, { cancel, ms: MAP_READ_MS }),
   diff: (id: string, against: string | null, cancel?: AbortSignal) => call<MapDiff>('GET', `/map-versions/${encodeURIComponent(id)}/diff${against ? `?against=${encodeURIComponent(against)}` : ''}`, undefined, { cancel, ms: MAP_READ_MS }),
   /** 한때 승인된 판(SUPERSEDED)을 복사한 새 판. 총괄 = 바로 승인 판, 운영 관리자 = PENDING 판 + 지도 되돌리기 결재(S4a). base_version_id 가 지금 승인 판과 다르면 409 STALE */
   rollback: (id: string, p: MapRollback, cancel?: AbortSignal) => call<MapVersion>('POST', `/map-versions/${encodeURIComponent(id)}/rollback`, p, { cancel, ms: MAP_WRITE_MS }).then(told),

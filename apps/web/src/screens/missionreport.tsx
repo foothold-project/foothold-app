@@ -9,7 +9,7 @@ import { RecordedRouteRecovery } from './missionrun';
 import { PAGES, PER, clock, result, span, stops, useRun } from './runreport';
 import { RUN_STATUS } from '../run';
 import { codeOf, nameIn } from './missionname';
-import { LOW_BAT, SAME_S, actualReport, compare, dayRows, findReports, firstLate, localDay, planFor, sideRows, storeReport, type MissionReport, type ReportRun, type SideRow } from './rehearsereport';
+import { LOW_BAT, SAME_S, actualReport, compare, dayRows, findReports, firstLate, localDay, planFor, sideRows, storeReport, REPORT_MAX_BYTES, type MissionReport, type ReportRun, type SavedAt, type SideRow } from './rehearsereport';
 import './missionreport.css';
 
 const two = (n: number) => String(n).padStart(2, '0');
@@ -54,17 +54,17 @@ export function DayBody({ report, scen, robot, draft = 0, max = 12, notes = true
         return <tr key={r.scenario_id} data-rep-day={r.scenario_id}><td><Code c={c.code} /><span translate="no">{t}</span></td><td className="n">{r.count} 번</td><td className="n">{r.minutes != null ? `${r.minutes} 분` : '계산 전'}</td>
           <td className="n">{r.walk_m != null ? `${Math.round(r.walk_m).toLocaleString('en-US')} m` : '계산 전'}</td><td className={`n${r.low_battery != null && r.low_battery < LOW_BAT ? ' up' : ''}`}>{r.low_battery != null ? `${batPct(r.low_battery)} %` : '계산 전'}</td>
           <td className="mu" translate="no">{r.robots.map(robot).sort().join(' · ')}</td><td className="n mu">{hmOf(r.first)} ~ {r.last ? hmOf(r.last) : '끝 모름'}</td></tr>; })}
-        {rows.length > max && <tr><td colSpan={7} className="mu" data-rep-more>나머지 임무 {rows.length - max} 개는 임무 탭 예행 보고서 창에서 봅니다.</td></tr>}
+        {rows.length > max && <tr><td colSpan={7} className="mu" data-rep-more>{`나머지 임무 ${rows.length - max} 개는 임무 탭 예행 보고서 창에서 봅니다.`}</td></tr>}
         {!rows.length && <tr><td colSpan={7} className="mu">이 지도에 오늘 일정이 없어 돌린 출동이 없습니다. 임무 탭에서 일정을 넣고 다시 돌리세요.</td></tr>}</tbody></table></div>
     {notes && <div className="mrep-notes">
       <Note k="after" label="실제 임무가 끝나면">같은 양식으로 실제 임무 보고서가 생기고, 지점마다 이 예행과 맞대어 기록 탭에서 봅니다.</Note>
-      <Note k="basis" label="이 예행의 근거">오늘 일정 {report.runs.length - draft} 건{draft ? `과 넣으려는 ${draft} 건` : ''} · 임무 지점 · 걷기 모드 속도 (시뮬에서 잰 값). 넘어짐 같은 물리 점검과 지점별 늦어짐은 재지 않았습니다.</Note>
+      <Note k="basis" label="이 예행의 근거">{`오늘 일정 ${report.runs.length - draft} 건${draft ? `과 넣으려는 ${draft} 건` : ''} · 임무 지점 · 걷기 모드 속도 (시뮬에서 잰 값). 넘어짐 같은 물리 점검과 지점별 늦어짐은 재지 않았습니다.`}</Note>
     </div>}
   </>;
 }
 /** r1 창: 하루 모의 실행이 끝나면(임무 탭). 「기록 탭에서 보기」 = 기록 탭 임무 묶음 · 아래 칸에 이 예행 */
 export function RehearsalWin({ report, mapName, scen, robot, draft, saved, close, toHistory }: { report: MissionReport; mapName: string; scen: (id: string) => string; robot: (id: string) => string; draft: number;
-  /** 저장된 곳: 서버 · 이 브라우저만 · 못 함 */ saved: 'server' | 'local' | 'none' | null; close: () => void; toHistory: () => void }) {
+  /** 저장된 곳: 서버 · 이 브라우저만 · 한도 넘어 이 브라우저만 · 못 함 */ saved: SavedAt | null; close: () => void; toHistory: () => void }) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => { title.current?.focus(); }, []);
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [close]);
@@ -73,9 +73,9 @@ export function RehearsalWin({ report, mapName, scen, robot, draft, saved, close
   const nextDay = first && last && localDay(Date.parse(last)) !== localDay(Date.parse(first));
   return <div className="mrep" data-rehearsal-report={report.id}><div className="dim" onClick={close} />
     <div className="md" role="dialog" aria-label="예행 보고서" style={{ left: '270px', top: '150px', width: '1380px', padding: '30px 36px 32px' }}>
-      <div className="mrep-head"><div><h2 tabIndex={-1} ref={title}>예행 보고서 · <span translate="no">{mapName}</span> · {d.getMonth() + 1}월 {d.getDate()}일 하루</h2>
-        <div className="sb">오늘 하루 모의 실행 · 로봇 {robots} 대 · 출동 {report.runs.length} 번{draft ? ` (넣으려는 임무 ${draft} 건 포함)` : ''}{first ? ` · ${hmOf(first)} ~ ${nextDay ? '다음 날 ' : ''}${last ? hmOf(last) : ''}` : ''} · 실제 임무 보고서와 같은 양식</div>
-        {saved && saved !== 'server' && <div className="sb up" role="status" data-report-where>{saved === 'local' ? '서버에 저장 자리가 아직 없어 이 브라우저에만 두었습니다. 같은 브라우저 기록 탭에서 봅니다.' : '저장하지 못했습니다. 브라우저 저장 공간을 확인하세요.'}</div>}</div>
+      <div className="mrep-head"><div><h2 tabIndex={-1} ref={title}>예행 보고서 · <span translate="no">{mapName}</span> · {`${d.getMonth() + 1}월 ${d.getDate()}일 하루`}</h2>
+        <div className="sb">{`오늘 하루 모의 실행 · 로봇 ${robots} 대 · 출동 ${report.runs.length} 번${draft ? ` (넣으려는 임무 ${draft} 건 포함)` : ''}${first ? ` · ${hmOf(first)} ~ ${nextDay ? '다음 날 ' : ''}${last ? hmOf(last) : ''}` : ''} · 실제 임무 보고서와 같은 양식`}</div>
+        {saved && saved !== 'server' && <div className="sb up" role="status" data-report-where>{saved === 'local' ? '서버에 저장 자리가 아직 없어 이 브라우저에만 두었습니다. 같은 브라우저 기록 탭에서 봅니다.' : saved === 'big' ? `보고서가 서버 저장 한도(${REPORT_MAX_BYTES / 1024 / 1024} MB)를 넘어 이 브라우저에만 두었습니다. 같은 브라우저 기록 탭에서 봅니다.` : '저장하지 못했습니다. 브라우저 저장 공간을 확인하세요.'}</div>}</div>
         <div className="mrep-btns"><button type="button" className="btns mrep-btn" onClick={toHistory} data-report-history>기록 탭에서 보기</button>
           <button type="button" aria-label="닫기" className="mrep-x" onClick={close} data-report-close>{X}</button></div></div>
       <DayBody report={report} scen={scen} robot={robot} draft={draft} />
@@ -92,6 +92,8 @@ export const takeOpen = () => { try { const v = sessionStorage.getItem(OPEN_KEY)
 const QUIET = new Set(['RUN_STARTED', 'RUN_COMPLETED', 'SCHEDULE_RUN_STARTED', 'SCHEDULE_RUN_DONE']);
 export const runEvents = (items: Ev[]) => items.filter((e) => !/^RUN_WAYPOINT_/.test(e.code) && !QUIET.has(e.code)).sort((a, b) => a.at.localeCompare(b.at));
 
+/** 실제 보고서 끝 배터리 · 걸은 거리 = 서버 끝난 실행 점검(RunChecks · LIST 31). 옛 실행 · 진행 중은 null 그대로(짓지 않음) */
+export const measured = (r: Pick<RunHistory, 'checks'>) => ({ end_battery_pct: r.checks?.end_battery_pct ?? null, walk_m: r.checks?.walk_m ?? null });
 export type Compare = ReturnType<typeof useCompare>;
 /** 한 실행의 실제 보고서를 만들고 같은 날 예행 보고서에서 맞댈 출동을 찾는다. 끝난 실행이면 실제 보고서를 한 번 저장 */
 export function useCompare(id: string, robotId: string | null, cancel?: AbortSignal) {
@@ -114,7 +116,7 @@ export function useCompare(id: string, robotId: string | null, cancel?: AbortSig
   const v = useMemo(() => {
     if (!r || !items) return null;
     const list = stops(items), slot = slots?.find((s) => s.run_id === id) ?? null, robot = robotId ?? slot?.robot_id ?? null;
-    const real = actualReport(r, { id: `act-${id}`, slot_id: slot?.id ?? null, scenario_id: slot?.scenario_id ?? r.scenario_version_id ?? '', robot_id: robot ?? '', end_battery_pct: null, walk_m: null,
+    const real = actualReport(r, { id: `act-${id}`, slot_id: slot?.id ?? null, scenario_id: slot?.scenario_id ?? r.scenario_version_id ?? '', robot_id: robot ?? '', ...measured(r),
       stops: list.map((s) => ({ idx: s.idx, name: s.name || null, arrived: s.arrived ?? null, failed: !!s.results?.steps?.some((x) => x.status === 'FAILED') })), planned_end: slot?.end ?? null });
     const plan = reports ? planFor(reports, { slot_id: slot?.id ?? null, robot_id: robot, start: r.started_at, scenario_id: slot?.scenario_id ?? null }) : null;
     const fails = Object.fromEntries(list.filter((s) => s.results?.steps?.some((x) => x.status === 'FAILED')).map((s) => [s.idx, result(s.results)]));
@@ -167,9 +169,12 @@ export function compareNumbers(c: NonNullable<Compare['v']>, running: boolean) {
   const pm = c.plan?.run.minutes ?? null, rm = c.a.minutes, pb = c.plan?.run.end_battery_pct ?? null, rb = c.a.end_battery_pct;
   const ok = c.a.points.filter((p) => p.result === 'OK').length, late = firstLate(c.rows);
   const warn = c.events.filter((e) => e.severity !== 'INFO').length, info = c.events.length - warn;
-  const took = pm != null && rm != null ? { v: `${Math.round(pm)} → ${Math.round(rm)} 분`, s: sign(Math.round(rm) - Math.round(pm), '분'), up: rm - pm >= 1 }
-    : rm != null ? { v: `${Math.round(rm)} 분`, s: '모의 실행을 돌리면 예행과 비교', up: false } : { v: pm != null ? `${Math.round(pm)} 분 →` : '진행 중', s: running ? '임무가 끝나면 예행과 비교' : '', up: false };
+  // 걸은 거리 = 서버 끝난 실행 점검(walk_m) · 네 칸 배치는 그대로 두고 걸린 시간 아래 줄에(Codex 검증 31)
+  const walk = c.a.walk_m != null ? `걸은 거리 ${Math.round(c.a.walk_m).toLocaleString('ko-KR')} m` : '';
+  const took = pm != null && rm != null ? { v: `${Math.round(pm)} → ${Math.round(rm)} 분`, s: [sign(Math.round(rm) - Math.round(pm), '분'), walk].filter(Boolean).join(' · '), up: rm - pm >= 1 }
+    : rm != null ? { v: `${Math.round(rm)} 분`, s: walk || '모의 실행을 돌리면 예행과 비교', up: false } : { v: pm != null ? `${Math.round(pm)} 분 →` : '진행 중', s: running ? '임무가 끝나면 예행과 비교' : '', up: false };
   const bat = pb != null && rb != null ? { v: `${batPct(pb)} → ${batPct(rb)} %`, s: sign(batPct(rb) - batPct(pb), '%'), up: rb < pb - 1 }
+    : rb != null ? { v: `${batPct(rb)} %`, s: '예행이 없어 실제 값만', up: false }   // 짝 예행 없음 = 실제 값을 「기록 없음」 으로 가리지 않음(Codex 검증 31)
     : { v: pb != null ? `${batPct(pb)} %` : running ? '임무 끝난 뒤' : '기록 없음', s: running ? '끝 배터리는 임무가 끝나면 나옴' : '이 실행은 배터리 값을 남기지 않음', up: false };
   const pts = { v: `${ok} / ${c.a.points.length || c.plan?.run.points.filter((p) => p.name).length || 0}`, s: late ? `${late} 번 지점부터 늦어짐` : c.plan ? '예행과 1 분 안' : '', up: !!late };
   const ev = { v: String(c.events.length), s: c.events.length ? [warn && `주의 ${warn}`, info && `정보 ${info}`].filter(Boolean).join(' · ') : '주의 0 · 위험 0' };
@@ -211,10 +216,10 @@ export function CompareBody({ c, running, name, robot, tag = '' }: { c: NonNulla
     <div className="mrep-sec">이 임무 동안의 사건</div>
     {c.events.slice(0, 2).map((e) => <EvRow key={e.id} e={e} robot={robot} tag={tag} />)}
     {!c.events.length && <p className="mrep-none mu">이 임무 동안 지점 도착 말고 남은 사건이 없습니다.</p>}
-    {c.events.length > 2 && <p className="mrep-none mu">나머지 {c.events.length - 2} 건은 내보내기 CSV 에 있습니다.</p>}
+    {c.events.length > 2 && <p className="mrep-none mu">{`나머지 ${c.events.length - 2} 건은 내보내기 CSV 에 있습니다.`}</p>}
     <div className="mrep-notes">
       <Note k="next" label="다음 모의 실행에 반영">{g.next}</Note>
-      <Note k="basis" label="비교의 근거">예행 = {c.plan ? `${hmOf(c.plan.report.made_at)} 에 저장한 모의 실행 보고서` : '저장 전'} · 실제 = 실행 기록의 지점 도착 시각{c.a.end_battery_pct != null ? '과 끝 배터리' : ''}</Note>
+      <Note k="basis" label="비교의 근거">{`예행 = ${c.plan ? `${hmOf(c.plan.report.made_at)} 에 저장한 모의 실행 보고서` : '저장 전'} · 실제 = 실행 기록의 지점 도착 시각${c.a.end_battery_pct != null ? '과 끝 배터리' : ''}`}</Note>
     </div>
   </>;
 }

@@ -14,7 +14,7 @@ import { rt, useRt } from '../rt';
 import { MapFrame, MapImage } from '../mapframe';
 import { Note, RUN, Shapes, canon, floorsOf, isVersion, purposeOf, reasonBad, shape, toPixel, useFit, useTree, type Msg, type Place, type Run } from './maps';
 import { DelX, fromScreen, inside, nameBad } from './mapedit';
-import { crosses, inPolygon, loadNoGo, loadWalls, noGoAt, routeSoon, type Cells } from './zoneroute';
+import { crosses, inPolygon, loadNoGo, loadOcc, noGoAt, routeSoon, type Cells } from './zoneroute';
 import { TrashLink, trashFail } from './trash';
 import { Float, Hint, Menu, Pane, shut } from './mapscen';
 import { ScenNodes, useBig, type StepKind } from './scennode';
@@ -666,7 +666,8 @@ function ScenarioForm({ value, set, lock, bad, places, treeAgain, cancel, setBlo
     if (!v || !hasNoGo) return;
     let live = true;
     loadNoGo(v, cancel).then((no) => { if (live) setZg({ id: v.id, no }); }, (e: ApiFail) => { if (live && e?.code !== 'CANCELED') setZgErr(v.id); });
-    loadWalls(api.imageUrl(v.id), v.width, v.height).then((wall) => { if (live) setWalls({ id: v.id, wall }); });
+    // 막힌 칸 = 목표점과 같은 서버 판정(loadOcc: 짝 시뮬 점유판, 없으면 그림 .196 · Codex 재검증 02:34 20)
+    loadOcc(v, places, cancel).then((wall) => { if (live) setWalls({ id: v.id, wall }); });
     return () => { live = false; };
   }, [v?.id, hasNoGo, zgN]);
   /** 구역 칸을 못 받음 — 알리고(다시 시도) 지점 사이 길을 그리지 않는다. 지점 거절은 구역 모양으로 계속 */

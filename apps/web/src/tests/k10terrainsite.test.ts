@@ -43,7 +43,7 @@ describe('K-10 뒤 2 m 3D 는 지형 코스 판 모형 위', () => {
 });
 
 describe('관제 타일 뒤 2 m 도 지형 코스 판 모형 위(팀장 12/04 03:44)', () => {
-  it('임무 중 · 모형 판 위치면 pose 가 나오고(boards 밖) · 모르는 판 · 정면은 null', async () => {
+  it('모형 판 위치면 임무 중 · 정면 · 임무 전 모두 pose(boards 밖) · 모르는 판은 null', async () => {
     const u5 = await import('../proto/u5');
     const v = { id: 'v-terrain', width: 672, height: 572, resolution: 0.1, origin: [-0.1, -0.1, 0], model_sha256: 'abc', model_floor_z: 0 };
     const loc = { map_version_id: 'v-terrain', floor_id: 'f2', x: 48.5, y: 8, yaw: 0 } as never;
@@ -53,7 +53,10 @@ describe('관제 타일 뒤 2 m 도 지형 코스 판 모형 위(팀장 12/04 03
     u5.seeBoard('v-terrain', v as never);
     expect(u5.boardModel(loc)?.key).toBe('m:v-terrain:abc');
     expect(u5.tileView(f, null, loc, new Set()).pose).toEqual({ x: 48.5, z: -8, rot: Math.PI / 2 });
-    expect(u5.tileView(f, 'front', loc, new Set()).pose).toBeNull();
+    // 팀장 12/04 18:43: 정면 · 임무 전도 지형 코스 판 위(작은 칸 · 큰 칸 · 전체 화면 모두)
+    expect(u5.tileView(f, 'front', loc, new Set())).toEqual({ front: true, pose: { x: 48.5, z: -8, rot: Math.PI / 2 } });
+    expect(u5.tileView({ onRun: false } as never, null, loc, new Set())).toEqual({ front: true, pose: { x: 48.5, z: -8, rot: Math.PI / 2 } });
+    expect(u5.tileView({ onRun: false } as never, null, { ...(loc as object), map_version_id: 'v-factory' } as never, new Set(['v-factory'])).pose).toBeNull();   // 공장 현장 판 정면은 예전대로 점 바닥
     u5.resetSiteBoards();
     expect(u5.boardModel(loc)).toBeNull();
   });

@@ -523,6 +523,31 @@ describe('관제 탭', () => {
     expect(sp.get('top')!.dn).toBe(true);
     expect(labelSpots(items).get('top')!.dy).toBe(-28);   // 칸을 안 주면 옛 자리 그대로(시험 · 다른 부르는 곳)
   });
+  it('[Codex 재검증 06:51] 점이 한곳에 몰려도 아래 가장자리 이름표가 칸 밖으로 잘리지 않음(1440 · 1920 근무 타일 K-09)', () => {
+    const B = { w: 358, h: 250 };
+    // post-mini-crop.png 꼴: 가운데 한 무리(K-06 · K-08 · K-11~16) + 아래 가장자리 K-09
+    const items = [...['K-06', 'K-08', 'K-11', 'K-12', 'K-13', 'K-14', 'K-15', 'K-16'].map((id, i) => ({ id, x: -4 + (i % 3) * 3, y: 132 + i, w: id.length * 7 + 12 })),
+      { id: 'K-09', x: 0, y: 236, w: 4 * 7 + 12 }];
+    const sp = labelSpots(items, B);
+    for (const it of items) {
+      const s0 = sp.get(it.id)!, x = it.x + s0.dx, y = it.y + s0.dy;
+      expect(Math.abs(x) + it.w / 2 <= B.w / 2, `${it.id} x`).toBe(true);
+      expect(y - 19 / 2 >= 0 && y + 19 / 2 <= B.h, `${it.id} y ${y}`).toBe(true);
+    }
+  });
+  it('[Codex 재검증 07:41] 밀집 표본(보조 시뮬 포함 15 대)에서도 이름표끼리 겹치지 않고 모두 칸 안', () => {
+    const B = { w: 358, h: 250 }, w = (id: string) => id.length * 7 + 12;
+    // 몰린 점 무리 + 둘레 점(정해 둔 자리가 다 차는 꼴 · 옛 자리 고르기는 이 배치에서 이름표가 겹침)
+    const dots: [string, number, number][] = [['K-00', -22, 180], ['K-01', 14, 98], ['K-02', 13, 124], ['K-03', 14, 113], ['K-04', 19, 122],
+      ['K-05', 14, 123], ['K-06', 22, 122], ['K-07', 37, 19], ['K-08', 13, 114], ['K-09', 27, 123], ['K-10', -33, 126], ['K-11', 19, 108], ['K-12', 14, 122]];
+    const items = dots.map(([id, x, y]) => ({ id, x, y, w: w(id) })), sp = labelSpots(items, B);
+    const at = items.map((it) => { const s0 = sp.get(it.id)!; return { id: it.id, x: it.x + s0.dx, y: it.y + s0.dy, w: it.w }; });
+    for (const a of at) {
+      expect(Math.abs(a.x) + a.w / 2 <= B.w / 2, `${a.id} x`).toBe(true);
+      expect(a.y - 19 / 2 >= 0 && a.y + 19 / 2 <= B.h, `${a.id} y`).toBe(true);
+      for (const b of at) if (a.id < b.id) expect(Math.abs(a.x - b.x) >= (a.w + b.w) / 2 || Math.abs(a.y - b.y) >= 19, `${a.id}-${b.id}`).toBe(true);
+    }
+  });
   it('[조정 20:46 · W103] 작은 지도 축척: 칸이 400 px 보다 좁으면 3D Top 바탕 그림 · 점이 같은 비율로 줄어듦 · 칸 너비만 바뀌어도(창 크기 그대로) 다시 잼 · 칸 밖 점은 점 · 이름표 둘 다 없음', async () => {
     const floor = (id: string, v: string | null) => ({ id, building_id: 'b', name: '1층', level: 1, approved_version_id: v });
     const sites = vi.spyOn(api, 'sites').mockResolvedValue({ next_cursor: null, items: [

@@ -2,7 +2,8 @@
 // 로봇은 서버 위치가 온 것만 그 자리 · 방향에 둔다. 동선 = 지금 임무 중인 로봇의 배정 시나리오 지점(로봇 탭 경로와 같은 routeOf) · 겹치는 곳은 그 동선끼리 잼.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import * as THREE from 'three';
-import type { Location } from '../../../contracts/ts';
+import type { Location, MapSimObject } from '../../../contracts/ts';
+import { accentOf, dropSimBoxes, simBoxes, tintSimBoxes } from '../clay3d';
 import { sceneOrbit } from '../orbit3';
 import { STATUS_NAME } from '../fake';
 import { rt } from '../rt';
@@ -261,7 +262,8 @@ export const SiteHint = ({ at = { left: '14px', bottom: '14px' } }: { at?: CSSPr
 export const SiteHome = ({ go, at = { right: '14px', top: '14px' } }: { go: () => void; at?: CSSProperties }) => <span className="g dk ov" style={{ ...at, cursor: 'pointer' }} role="button" tabIndex={0} data-home onClick={go}
   onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }}>{ic(14, IC.undo)}전체 보기</span>;
 /** from = 작은 지도 칸 자리(화면 px). 있으면 그 자리에서 큰 지도 자리로 자람(320 ms). focus = 작은 지도 더블클릭 때 고른 로봇: 첫 시점에서 그 로봇으로 다가감. 움직임 줄이기면 바로 */
-export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, lines = [], show = true, boards }: { all: TileFacts[]; sel: string; open: (id: string) => void; from?: DOMRect | null; focus?: string; home?: () => void; homeTick?: number;
+export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, lines = [], show = true, boards, objects = [] }: {
+  /** 현장 판의 시뮬 물체(23 · 지도 탭과 같은 점선 상자 · 같은 자리) */ objects?: readonly MapSimObject[]; all: TileFacts[]; sel: string; open: (id: string) => void; from?: DOMRect | null; focus?: string; home?: () => void; homeTick?: number;
   /** 현장 판 id 묶음(관제 타일 · 작은 지도와 같은 것). 이 판 위 로봇만 그림 */ boards: Set<string>;
   /** 기존 동선(지금 임무 중인 로봇의 경로) · show = 「동선 겹쳐 보기」 스위치 */ lines?: RouteLine[]; show?: boolean }) {
   const box = useRef<HTMLDivElement>(null), fromTop = useRef(!!from && !calm());
@@ -287,6 +289,8 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, line
   lineNow.current = lines; showNow.current = show;
   const marksAt = useMemo(() => overlapMarks(lines), [lineKey]);   // eslint-disable-line react-hooks/exhaustive-deps
   const marksNow = useRef(marksAt); marksNow.current = marksAt;
+  const objKey = JSON.stringify(objects), objNow = useRef(objects), putObjs = useRef<((o: readonly MapSimObject[]) => void) | null>(null);
+  objNow.current = objects;
   useEffect(() => {
     const canvas = cv.current!; let r: THREE.WebGLRenderer;
     try { r = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true }); } catch { return; }
@@ -328,6 +332,9 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, line
       if (routes) { scene.remove(routes); routes.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose(); }); }
       routes = routeGroup(ls, ms); routes.visible = showNow.current; scene.add(routes);
     };
+    let sims: THREE.Group | null = null;
+    putObjs.current = (list) => { if (sims) dropSimBoxes(sims); sims = list.length ? simBoxes(list, 0, accentOf(canvas), 'y') : null; if (sims) scene.add(sims); canvas.dataset.simObjects = String(list.length); };
+    putObjs.current(objNow.current);
     const robots = new Map<string, R>(), tagHead = new Map<string, string>(); let proto: Body | null = null, walk: Walk | null = null, live = true;
     let light: boolean | null = null;
     loadSite().then((s) => {
@@ -392,7 +399,7 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, line
     r.autoClear = false;
     const frame = () => {
       const raw = clock.getDelta(), dt = Math.min(0.05, raw);   // 카메라 움직임(raw)은 벽시계대로 · 걸음 · 따라가기(dt)는 한 판 0.05 s 까지
-      const l = lightNow(); if (l !== light) { light = l; shade(l); }
+      const l = lightNow(); if (l !== light) { light = l; shade(l); if (sims) tintSimBoxes(sims, accentOf(canvas)); }
       if (routes) routes.visible = showNow.current;
       const cw = canvas.clientWidth, ch = canvas.clientHeight;
       if (cw && ch && (cw !== w || ch !== h)) { w = cw; h = ch; r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
@@ -459,9 +466,10 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, line
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
-    return () => { live = false; putLines.current = null; goHome.current = null; flyTo.current = null; zoomTo.current = null; canvas.removeEventListener('pointerdown', grab, true); canvas.removeEventListener('wheel', grab, true); cancelAnimationFrame(raf); ctl.dispose(); r.dispose(); };
+    return () => { live = false; putLines.current = null; putObjs.current = null; if (sims) dropSimBoxes(sims); goHome.current = null; flyTo.current = null; zoomTo.current = null; canvas.removeEventListener('pointerdown', grab, true); canvas.removeEventListener('wheel', grab, true); cancelAnimationFrame(raf); ctl.dispose(); r.dispose(); };
   }, []);
   useEffect(() => { putLines.current?.(lineNow.current, marksNow.current); }, [lineKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { putObjs.current?.(objNow.current); }, [objKey]);   // eslint-disable-line react-hooks/exhaustive-deps
   const icon = (f: TileFacts): ReactNode => (GROUP['경고'](f) ? ic(13, IC.warn, '#ff4d4f') : f.sim ? ic(13, IC.box, '#4c9bff') : f.lostNow ? ic(13, IC.wifi, '#f2b705') : f.charging ? ic(13, IC.bolt, 'var(--u5-ok)') : null);   // 시안 K-04 충전 = 번개
   // 이름표 덧말 = 관제 타일 배지와 같은 상태 낱말(stateWord · W15 11/30 K-04 «사람 조종» · K-06 «대기» 가 타일과 달랐음) · 임무 이름은 그 뒤
   // 낱말 · 임무 이름은 글 마디를 나눔(영어판은 마디마다 사전으로 바꿈 · 한 마디로 붙으면 번역이 빠짐 · GATE d279366c C14)

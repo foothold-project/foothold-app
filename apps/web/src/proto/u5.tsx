@@ -3,7 +3,7 @@
 import { SCAN_BADGE, scanBusy } from '../scanbusy';
 import { driveFeedText, useDriveFeed } from '../drivemedia';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Event, Location, MapSite, MapVersion, RobotAvailability, RobotSummary, ScreenState, SiteTree } from '../../../contracts/ts';
+import type { Event, Location, MapSimObject, MapSite, MapVersion, RobotAvailability, RobotSummary, ScreenState, SiteTree } from '../../../contracts/ts';
 import { api, onAuthEnd, type ApiFail } from '../api';
 import { RUN } from '../screens';
 import { realDash } from '../fleetorder';
@@ -35,7 +35,7 @@ import { useTheme } from '../theme';
 import { FRONT_DIST, REAR_DIST, REAR_LABEL, heatName, tiles as tileGl, type TileLook, type TileModel, type TilePad } from './tileview';
 import { SiteView, mapDots, routeLines, useRunRoutes, type RouteLine } from './u5map';
 import type { Route } from '../screens/u4/route';
-import { SHIFTS, SHIFT_HEAD, foldPeek, foldShift, railGroup, shiftBuckets, type Shift } from '../screens/u4/railgroup';
+import { SHIFTS, SHIFT_HEAD, dutyFirst, foldPeekParts, foldShift, railGroup, shiftBuckets, type Shift } from '../screens/u4/railgroup';
 import { DemoIncidents, incidentLink, incidentText } from '../demoIncidents';
 import './u5.css';
 
@@ -131,6 +131,8 @@ export type Job = { kind: 'maint' | 'swap'; text: string };
 /** 값 없음 = 줄표 하나(규칙 C3 · 로봇 탭 robotu4 EMPTY · metrics NONE 과 같은 '–' · em dash 아님 · W139) */
 export const NONE_VAL = '–', NO_PLACE = '위치 없음';
 export type Avail = { demo: boolean; label: string | null; charging: boolean; job: Job | null };
+/** 진행 중 실행이 가용보다 먼저(팀장 12/04 18:43 K-15 · 서버 schedule.active_slot 과 같은 규칙): 임무 중이면 충전 · 점검 · 교체를 지운 가용. 관제 타일 · 로봇 탭 패드 · 목록 배터리가 이 하나 */
+export const availOnRun = (av: Avail | undefined, running: boolean): Avail | undefined => (av && running ? { ...av, charging: false, job: null } : av);
 const two = (v: number) => String(v).padStart(2, '0');
 /** 10 초마다 GET /robots/availability(지금 ~ 1 분 뒤) + GET /schedule(오늘). 받지 못하면 null(충전 수는 빈 칸 · 위치는 층 이름 또는 좌표).
  *  한 화면에 여러 칸이 이 훅을 써도(로봇 탭 목록 + 고른 로봇 칸) 받기는 한 벌만 돈다 (감사 23:14 36 줄 · 같은 두 GET 을 10 초마다 겹쳐 보내 서버 DB 자리를 두 배로 잡던 것) */
@@ -265,10 +267,12 @@ export function facts(x: Robot, me: string, places: Map<string, string>, av?: Av
   const at = av?.label ?? (loc ? fl ?? (loc.x != null && loc.y != null ? (loc.floor_id ? `위치 ${loc.x.toFixed(1)}, ${loc.y.toFixed(1)} m` : NOT_ALIGNED) : null) : null);
   // 충전 = 가용 CHARGING 이면서 지금 붙어 있는 로봇만. 연결 전 · 끊김 로봇에 「연결 전」 배지와 「충전 중」 글 · 엎드린 모형이 함께 뜨던 것(FIX-LIST 다듬기 8 · C27 · C35 · C44 · 배지와 한 규칙)
   const unlinked = gone || x.unknown === 'link' || (!x.unknown && !x.online) || listOffline(x);
-  const place = at ? `${at}${gone ? ' (마지막 위치)' : ''}` : '', charging = !!av?.charging && !unlinked;
+  // 진행 중 실행이 가용(점검 · 충전 · 배터리 교체)보다 먼저(팀장 12/04 18:43 K-15 · 서버 schedule.active_slot 과 같은 규칙): 임무 중이면 충전 · 하는 일 없음
+  const runNow = runOn(x, s), avn = availOnRun(av, runNow), job = avn?.job ?? null;
+  const place = at ? `${at}${gone ? ' (마지막 위치)' : ''}` : '', charging = !!avn?.charging && !unlinked;
   const lat = s?.latency_ms, act = actOf(x, false);
   // 임무 중 = state.run, state 를 받지 않는 로봇(요약만)은 목록 current_run
-  const rs = s ? run : x.run ?? null, onRun = runOn(x, s);
+  const rs = s ? run : x.run ?? null, onRun = runNow;
   // 걷기: speed 가 오면 speed(0 = 서 있음). 요약만 받는 로봇은 speed 칸 자체가 없어 임무 중 + RUNNING(일시정지 · 잠금 · 끊김 아님)이면 걷기(D1 · 조정 21:27)
   const noSpeed = s ? s.speed === undefined : x.unknown === 'summary';   // 첫 state 전(wait)은 모름 = 걷지 않음
   // 요약 로봇은 rt 가 online 을 false 로 덮어 끊김을 모름 → 서버 목록 attention OFFLINE 으로 끊김을 봄
@@ -285,13 +289,13 @@ export function facts(x: Robot, me: string, places: Map<string, string>, av?: Av
   const bat = x.battery != null ? `${batPct(x.battery)} %` : null, tv = h ? lastly(x, `${Math.round(h.t)} °C`, x.seenAt) : null;
   return {
     stop: x.unknown === 'summary' ? null : tileStop(rt.get(x.id)),
-    x, byTemp, demo, charging, job: av?.job ?? null, level, why, alert: criticalBat || needs(x) || !!lvTemp || !!incident,
+    x, byTemp, demo, charging, job, level, why, alert: criticalBat || needs(x) || !!lvTemp || !!incident,
     flag: incident ? incidentText(incident) : byTemp && hs ? `${HEAT_WORD[hs]} · ${why}` : level ? `${LEVEL_TEXT[level]} · ${why}` : null,
     incident, sim, lostNow: gone, lostAt: gone ? hm(x.seenAt) ?? '' : null, paused,
     act, walk, onRun, driving, returning, mode: s?.gait?.gait ? GAIT_NAME[s.gait.gait] ?? s.gait.gait : '', mission: m, place, hot: h, hots,
     // 시뮬도 서버가 배터리 · 관절 온도를 보낸다(조정 02:30 · K-08). 값이 없으면 실기 · 데모 · 시뮬 모두 줄표(로봇 탭 EMPTY 와 한 규칙 · 팀장 11:32 W50 실기 Go2 X 빈칸)
     // W189: 배터리 주의 · 경고 = 서버 attention(로봇 탭 W186 과 한 규칙). 정지 잠금 배지가 있어도 배터리 칸 덧말 · 색으로 남음
-    bat: bat == null ? [NONE_VAL, charging ? '충전 중' : av?.job ? (av.job.kind === 'maint' ? '점검 중' : '배터리 교체') : '', ''] : batTone ? [bat, batTone === 'r' ? '배터리 매우 낮음' : '배터리 낮음', ` ${batTone}` as ' w' | ' r'] : [bat, charging ? '충전 중' : av?.job ? (av.job.kind === 'maint' ? '점검 중' : '배터리 교체') : left != null ? `약 ${left} 분` : '', ''],
+    bat: bat == null ? [NONE_VAL, charging ? '충전 중' : job ? (job.kind === 'maint' ? '점검 중' : '배터리 교체') : '', ''] : batTone ? [bat, batTone === 'r' ? '배터리 매우 낮음' : '배터리 낮음', ` ${batTone}` as ' w' | ' r'] : [bat, charging ? '충전 중' : job ? (job.kind === 'maint' ? '점검 중' : '배터리 교체') : left != null ? `약 ${left} 분` : '', ''],
     temp: tv ? [tv, hs ? HEAT_WORD[hs] : '보통', heatRed(hs) ? ' r' : hs ? ' w' : ''] : [NONE_VAL, '', ''],
     link: sim ? ['서버', '시뮬 계산', ''] : gone ? ['연결 중', hm(x.seenAt) ? `${hm(x.seenAt)} 끊김` : '', ' w'] : x.online ? ['연결', lat != null ? `${Math.round(lat)} ms` : '', ''] : [st.text, '', ''],
     who,
@@ -334,6 +338,7 @@ export function wallBlocks(wall: readonly TileFacts[], size = WALL_MAX, seats?: 
   const sh = wallBuckets(wall), out: { shift: 'duty' | 'rest'; robots: TileFacts[] }[] = [];
   // 자리 고정(useSeats): 조 안 차례를 자리 차례로. 자리에 없는 로봇은 정렬 차례 그대로 뒤에
   if (seats) for (const k of ['duty', 'rest'] as const) { const at = new Map(seats[k].map((id, i) => [id, i])); sh[k] = sh[k].map((f, i) => [at.get(f.x.id) ?? seats[k].length + i, f] as const).sort((a, b) => a[0] - b[0]).map(([, f]) => f); }
+  sh.duty = dutyFirst(sh.duty, size, (f) => !f.demo || railGroup(tileBadge(f)) !== 'idle');   // 1 쪽 = 일하는 근무조(dutyFirst)
   for (const k of ['duty', 'rest'] as const) for (let i = 0; i < sh[k].length; i += size) out.push({ shift: k, robots: sh[k].slice(i, i + size) });
   return out;
 }
@@ -379,9 +384,10 @@ export const tilePose = (l: Location | null | undefined, boards: Set<string>) =>
  *  뒤집기(정면)는 임무 중이어도 시안 u5_4 대로 현장 없이 어두운 바탕(조정 22:03) */
 /** 머리줄 시점 단추(팀장 12/02 14:30 A1): null = 기본(위 규칙) · 'front' = 모두 정면 · 'rear' = 모두 뒤 2 m(임무 전 로봇도 · 현장은 임무 중일 때만) */
 export type Face = 'front' | 'rear' | null;
+/** 모형 판(K-10 지형 코스) 위 로봇은 정면 · 임무 전에도 그 판 위(팀장 12/04 18:43 「작은 칸 · 큰 칸 · 전체 화면 모두 지형 코스 지도 위」 · 옛: 정면 = 파란 점 바닥) */
 export const tileView = (f: TileFacts, face: Face, l: Location | null | undefined, boards: Set<string>) => {
   const front = face === 'front' || (face !== 'rear' && !f.onRun);
-  return { front, pose: f.onRun && !front ? tilePose(l, boards) ?? modelPose(l) : null };
+  return { front, pose: f.onRun && !front ? tilePose(l, boards) ?? modelPose(l) : modelPose(l) };
 };
 /** 단추 글 = 누르면 될 시점. 기본에서 보이는 타일이 이미 모두 정면이면(임무 중 0 대) 「뒤 보기」 를 내어 누를 때마다 실제로 바뀜(옛: 「전면 보기」 를 눌러도 그대로라 「기능이 안 된다」) */
 export const faceNext = (face: Face, anyRun: boolean): 'front' | 'rear' => (face === 'front' || (face === null && !anyRun) ? 'rear' : 'front');
@@ -608,7 +614,28 @@ function useSiteBoards(ids: string[]) {
   }, [key]);
   return key.split(',').filter((id) => boardSeen.get(id) === true);
 }
-export const resetSiteBoards = () => { boardSeen.clear(); boardModels.clear(); };
+export const resetSiteBoards = () => { boardSeen.clear(); boardModels.clear(); objSeen.clear(); };
+const objSeen = new Map<string, MapVersion | null>();   // 판 id → 받은 판(시뮬 물체 · null = 묻는 중)
+/** 현장 판(boards)의 시뮬 물체(23): 그 건물 맨 아래 층(관제 현장 그림 = 1 층 땅) 판만 · 같은 물체(id)는 앞 판(승인 판이 먼저) 하나.
+ *  위층 물체를 땅에 그리지 않는다. 못 받은 판은 빼고 다음에 다시 묻는다 */
+function useSiteObjects(boards: Set<string>, tree: SiteTree | null | undefined): MapSimObject[] {
+  const [, bump] = useState(0), ids = [...boards], key = ids.join(',');
+  useEffect(() => {
+    let live = true;
+    for (const id of ids) {
+      if (objSeen.has(id)) continue;
+      objSeen.set(id, null);
+      api.version(id).then((v) => { objSeen.set(id, v); if (live) bump((n) => n + 1); }, () => { objSeen.delete(id); });
+    }
+    return () => { live = false; };
+  }, [key]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // 맨 아래 층: 데모 건물 층(demoBoards)과 실기 현장 판(로봇 위치가 가리키는 공장 꼴 판 · useSiteBoards) 모두 그 건물 맨 아래 층만
+  const ground = new Set((tree?.items ?? []).flatMap((s) => s.buildings.flatMap((b) => {
+    const low = Math.min(...b.floors.map((f) => f.level)); return b.floors.filter((f) => f.level === low).map((f) => f.id); })));
+  const seen = new Set<string>();
+  return ids.flatMap((id) => { const v = objSeen.get(id); return v && ground.has(v.floor_id) ? v.features.objects ?? [] : []; })
+    .filter((o) => !seen.has(o.id) && !!seen.add(o.id));
+}
 /** 데모 건물(building.demo: 그 세계에 데모 로봇이 있음)만. 현장 demo 는 시뮬 월드 현장 전체에 붙어 지형 코스 같은 다른 세계 층까지 들어가
  *  K-10(지형 코스) 뒤 2 m 3D · 관제 타일이 공장 현장을 지형 좌표에 그렸음(팀장 12/04 03:13) */
 export const demoBoards = (tree: SiteTree | null | undefined) => new Set((tree?.items ?? []).filter((s) => (s as MapSite & { demo?: boolean }).demo === true)
@@ -632,11 +659,27 @@ export function labelSpots(items: { id: string; x: number; y: number; w: number;
   for (const it of order) {
     const side = it.w / 2 + 10, tries: [number, number][] = [[0, -28], [0, 17], [side, 0], [-side, 0]];
     for (let k = 1; k <= 8; k++) tries.push([0, -28 - k * (H + GAP)], [0, 17 + k * (H + GAP)]);
+    // 점이 몰려 위 · 아래 줄이 다 차면 옆 줄(오른쪽 · 왼쪽)로 한 칸씩 위아래(Codex 재검증 06:51 아래 가장자리 K-09 가 칸 밖으로 밀려 잘림)
+    for (let k = 1; k <= 8; k++) tries.push([side, -k * (H + GAP)], [side, k * (H + GAP)], [-side, -k * (H + GAP)], [-side, k * (H + GAP)]);
     const lim = box ? box.w / 2 - EDGE - it.w / 2 : Infinity;
     const cand = tries.map(([dx, dy]): [number, number] => (dy !== 0 && box ? [Math.max(-lim, Math.min(lim, it.x + dx)) - it.x, dy] : [dx, dy]));   // 위 · 아래 이름표만 옆으로 밀어 넣음
     const inside = ([dx, dy]: [number, number]) => !box || (Math.abs(it.x + dx) + it.w / 2 <= box.w / 2 - EDGE + 0.5 && it.y + dy - H / 2 >= EDGE && it.y + dy + H / 2 <= box.h - EDGE);
     const free = ([dx, dy]: [number, number]) => !hit({ x: it.x + dx, y: it.y + dy, w: it.w });
-    const [dx, dy] = cand.find((c) => inside(c) && free(c)) ?? cand.find(free) ?? cand[0];
+    const over = ([dx, dy]: [number, number]) => put.filter((o) => Math.abs(o.x - it.x - dx) < (o.w + it.w) / 2 + GAP && Math.abs(o.y - it.y - dy) < H + GAP).length;
+    // 칸 안 빈자리가 없으면: 칸 밖 빈자리보다 칸 안(가장 덜 겹치는 자리)을 고름 = 이름표가 잘리지 않음. 칸을 주지 않으면 옛 차례 그대로
+    const inBox = box ? cand.filter(inside) : [];
+    // 정해 둔 자리가 다 차면 칸 안을 3 px 간격으로 훑어 점에서 가장 가까운 빈자리(Codex 재검증 07:41 밀집 표본 K-06 · K-09 세로 4.5 · 6 px 겹침).
+    // 그래도 없을 때만 가장 덜 겹치는 칸 안 자리
+    const scan = (): [number, number] | undefined => {
+      if (!box) return undefined;
+      let best: [number, number] | undefined, bd = Infinity;
+      for (let y = EDGE + H / 2; y <= box.h - EDGE - H / 2; y += 3) for (let x = -lim; x <= lim; x += 3) {
+        const c: [number, number] = [x - it.x, y - it.y], d = c[0] * c[0] + c[1] * c[1];
+        if (d < bd && free(c)) { best = c; bd = d; }
+      }
+      return best;
+    };
+    const [dx, dy] = cand.find((c) => inside(c) && free(c)) ?? scan() ?? (inBox.length ? inBox.reduce((a, c) => (over(c) < over(a) ? c : a)) : cand.find(free) ?? cand[0]);
     put.push({ x: it.x + dx, y: it.y + dy, w: it.w }); out.set(it.id, { dx, dy, dn: dy > 0 });
   }
   return out;
@@ -878,6 +921,8 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   const fake = fakeCount(), robots = fake ? [...c.robots, ...fakeRobots(fake, c.robots)] : c.robots;
   const site = useSiteBoards(robots.flatMap((x) => { const v = locOf({ x } as TileFacts)?.map_version_id; return v ? [v] : []; }));
   const boards = useMemo(() => new Set([...demoBoards(t.tree), ...site]), [t.tree, site.join(',')]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const objects = useSiteObjects(boards, t.tree);   // 현장 판 시뮬 물체(23): 지도 보기 · 타일 뒤 2 m 현장에 같은 점선 상자
+  useEffect(() => { tileGl().setObjects(objects); }, [JSON.stringify(objects)]);   // eslint-disable-line react-hooks/exhaustive-deps
   const places = useMemo(() => new Map(floorsOf(t.tree).map((p) => [p.floor.id, `${p.building.name} ${floorName(p.floor.name)}`])), [t.tree]);
   const list = scope === 'mine' ? robots.filter((x) => x.owner === me) : robots;
   const every = order(list.map((x) => facts(x, me, places, av?.get(x.id), incidents.find((event) => event.robot_id === x.id))));
@@ -1024,7 +1069,7 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
         {notice && <p className="g dk turn-notice" role="status">{notice}</p>}
       </div></div>}
       </>
-      : <SiteView key={home} all={shown} sel={sel} open={open} from={from} focus={focus} home={toHome} homeTick={homeTick} lines={lines} show={lineOn} boards={boards} />}
+      : <SiteView key={home} all={shown} sel={sel} open={open} from={from} focus={focus} home={toHome} homeTick={homeTick} lines={lines} show={lineOn} boards={boards} objects={objects} />}
     <div className="side">
       {view === 'tiles' ? <>
         <Mini all={shown} sel={sel} boards={boards} routes={runRoutes} toMap={(r, id) => { setFrom(r); setFocus(id); setView('map'); }} />
@@ -1079,6 +1124,6 @@ function MapSide({ all, sel, open, lines, on, flip }: { all: TileFacts[]; sel: s
       return <div key={k} className={`mgrp${k === 'run' && tight ? ' tight' : ''}`} data-map-shift={k} data-open={open || undefined}>
         {can ? <div className="mhead mfold" role="button" tabIndex={0} aria-expanded={open} onClick={() => setFold(k)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(k); } }}>{head}</div> : <div className="mhead">{head}</div>}
         {f2.show.map(row)}
-        {f2.hid.length > 0 && <div className="mpeek" role="button" tabIndex={0} data-map-peek={k} onClick={() => setFold(k)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(k); } }}><span translate="no">{foldPeek(f2.hid.map((f) => f.x.name))}</span></div>}</div>;
+        {f2.hid.length > 0 && <div className="mpeek" role="button" tabIndex={0} data-map-peek={k} onClick={() => setFold(k)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(k); } }}>{(([who, more]) => <span><span translate="no">{who}</span>{more}</span>)(foldPeekParts(f2.hid.map((f) => f.x.name)))}</div>}</div>;
     })}</div></>;
 }

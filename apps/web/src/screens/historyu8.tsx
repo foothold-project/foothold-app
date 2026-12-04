@@ -139,7 +139,8 @@ export function rawUsed(raw: Ev[], kept: Ev[], used: number) {
   const i = raw.indexOf(kept[used]);
   return i < 0 ? raw.length : i;
 }
-const FOLD_NAME: Record<string, string> = { link: '연결 사건', login: '로그인 사건' };
+/** 묶음 도움말(온 글 그대로 = 영어판 사전 키 · 조사 「을」 · LIST 56 Codex 재검증 01:48) */
+const FOLD_TITLE: Record<string, string> = { link: '이날 같은 연결 사건을 이 줄에 묶었습니다', login: '이날 같은 로그인 사건을 이 줄에 묶었습니다' };
 /** 날짜 묶음 머리(u8_1 「오늘 · 11월 26일」): 현지 날짜 */
 function dayOf(iso: string) {
   const d = new Date(iso), t = new Date(), y = new Date(); y.setDate(t.getDate() - 1);
@@ -241,7 +242,7 @@ function useSiteCrop(scene: Scene): ReactNode {
   </svg>;
 }
 const SpeedCell = ({ scene }: { scene: Scene }) => scene.speed === null ? null : <div style={{ flex: '1' }}><span>사건 전 속도</span><b data-scene-speed><Ic d={IC.gauge} s={20} />{scene.speed.toFixed(1)} m/s</b><span>사건 전 3 초 평균</span></div>;
-const AlertCell = ({ scene }: { scene: Scene }) => <div style={{ flex: '1.2' }}><span>알림</span>{scene.notified ? <><b data-scene-alert><Ic d={IC.bell} s={20} />{scene.notified} 명에게</b><span>이 사건에 묶인 알림</span></>
+const AlertCell = ({ scene }: { scene: Scene }) => <div style={{ flex: '1.2' }}><span>알림</span>{scene.notified ? <><b data-scene-alert><Ic d={IC.bell} s={20} />{`${scene.notified} 명에게`}</b><span>이 사건에 묶인 알림</span></>
   : <b className="u8-none" data-scene-alert="none"><Ic d={IC.bell} s={20} />알림 없음</b>}</div>;
 const DISABLED = { 'aria-disabled': true, tabIndex: -1 } as const;
 
@@ -524,7 +525,7 @@ function Row({ e, more, n, open }: { e: Ev; more: number; n: Names; open: () => 
     {photo ? <div className="th" data-clip-cell="photo" style={{ backgroundImage: `url(${api.photoUrl(photo, true)})` }}><span className="du">사진</span></div>
       : seconds != null ? <div className={`th${sim ? ' sim' : ''}`} data-clip-cell={poster ? 'poster' : 'yes'} style={poster ? { backgroundImage: `url(${poster})` } : undefined}><span className="pl"><Ic d={IC.play} s={14} style={{ color: '#fff' }} /></span></div>
         : <div className="noclip" data-clip-cell="no"><Ic d={IC.info} s={18} />{cell}</div>}
-    <div className="t2">{title(e)}{hb && <span className={`u8-hb ${hb}`} data-handback={hb}><Ic d={hb === 'manual' ? IC.user : IC.repeat} s={12} />{HANDBACK[hb]}</span>}{more > 0 && <span className="u8-hb" data-folded={more} title={`이날 같은 ${FOLD_NAME[NOISE[e.code ?? '']]}를 이 줄에 묶었습니다`}><Ic d={IC.repeat} s={12} />외 {more} 건</span>}{who && <small data-who>{who}</small>}</div>
+    <div className="t2">{title(e)}{hb && <span className={`u8-hb ${hb}`} data-handback={hb}><Ic d={hb === 'manual' ? IC.user : IC.repeat} s={12} />{HANDBACK[hb]}</span>}{more > 0 && <span className="u8-hb" data-folded={more} title={FOLD_TITLE[NOISE[e.code ?? '']]}><Ic d={IC.repeat} s={12} />{`외 ${more} 건`}</span>}{who && <small data-who>{who}</small>}</div>
     <span className="catx"><Ic d={g?.ic ?? IC.info} s={16} />{g?.name ?? '기타'}</span>
     <div className="rb">{r || '서버'}{r && simName(sim, n.demo(e)) && <span className={`rt2${sim ? ' sim' : ''}`}>{simName(sim, n.demo(e))}</span>}</div>
     <div className="tm">{clock(stamp(e))}</div>
@@ -722,7 +723,7 @@ function SensorLog({ e }: { e: Ev }) {
   const said = [`${what} 기록`, frames, kb].filter(Boolean).join(' · ');
   return id ? <a className="u8-photo u8-nophoto" data-sensor-log={d.device} href={api.sensorLogUrl(id)} download style={{ flexDirection: 'column', gap: '8px', textDecoration: 'none' }}>
     <Ic d={IC.film} s={26} style={{ color: '#00c389' }} /><span>{said}</span><span className="mu2" style={{ fontSize: '12.5px' }}>눌러서 기록 파일 받기</span></a>
-    : <span className="u8-photo u8-nophoto" data-sensor-log="bad">{said} · 파일 주소 없음</span>;
+    : <span className="u8-photo u8-nophoto" data-sensor-log="bad">{`${said} · 파일 주소 없음`}</span>;
 }
 
 /** 실행 단계가 남긴 파일 사건(사진 저장 · 라이다 · RGB 기록 저장)의 진행 순서 한 줄: 사건 이름 · 임무 · 몇 번째 지점 · 몇 번째 단계.

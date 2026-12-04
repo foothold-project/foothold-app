@@ -113,7 +113,11 @@ export function keptReports(): MissionReport[] {
 }
 export function keepReport(r: MissionReport) {
   const l = [r, ...keptReports().filter((x) => x.id !== r.id)].slice(0, KEEP);
-  try { localStorage.setItem(KEY, JSON.stringify(l)); return true; } catch { return false; }
+  // 하루 예행 한 장이 0.8 MB 까지 감 = 저장 공간이 차면 오래된 것부터 덜어 새 것을 둠(Codex 검증 30)
+  for (let k = l.length; k >= 1; k = Math.floor(k / 2)) {
+    try { localStorage.setItem(KEY, JSON.stringify(l.slice(0, k))); return true; } catch { /* 덜어서 다시 */ }
+  }
+  return false;
 }
 
 /* ── 보고서 화면(팀장 12/02 19:16 승인 시안 r1 · r2 · r3) 이 쓰는 계산 ── */
@@ -163,8 +167,13 @@ export function sideRows(plan: ReportRun | null, real: ReportRun | null, fails: 
 export const firstLate = (rows: SideRow[]) => { const i = rows.findIndex((x) => x.diff_s != null && x.diff_s > SAME_S); return i >= 0 ? i + 1 : null; };
 
 /** 저장: 이 브라우저에 먼저 두고 서버(POST /mission-reports)에도 올림. 서버에 칸이 없거나(404) 못 닿으면 이 브라우저에만 */
-export async function storeReport(r: MissionReport, post: (w: { id: string; kind: ReportKind; day: string; floor_id: string | null; run_id: string | null; body: Record<string, unknown> }) => Promise<unknown>): Promise<'server' | 'local' | 'none'> {
+/** 서버 저장 한도(apps/contracts/models.py MISSION_REPORT_MAX_BYTES 와 같은 값 · 빈칸 없는 JSON 의 UTF-8 바이트) */
+export const REPORT_MAX_BYTES = 2 * 1024 * 1024;
+/** 저장된 곳. big = 서버 한도를 넘어 이 브라우저에만(까닭을 따로 보임 · Codex 검증 30) */
+export type SavedAt = 'server' | 'local' | 'big' | 'none';
+export async function storeReport(r: MissionReport, post: (w: { id: string; kind: ReportKind; day: string; floor_id: string | null; run_id: string | null; body: Record<string, unknown> }) => Promise<unknown>): Promise<SavedAt> {
   const local = keepReport(r);
+  if (new TextEncoder().encode(JSON.stringify(r)).length > REPORT_MAX_BYTES) return local ? 'big' : 'none';
   try {
     await post({ id: r.id, kind: r.kind, day: r.scope.day, floor_id: uuidOr(r.scope.floor_id), run_id: uuidOr(r.scope.run_ids[0] ?? null), body: r as unknown as Record<string, unknown> });
     return 'server';

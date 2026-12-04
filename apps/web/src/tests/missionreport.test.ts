@@ -3,9 +3,9 @@
 //  2 맞댈 예행 출동: 같은 일정 칸 먼저 · 없으면 같은 로봇 30 분 안 · 최근 보고서 먼저
 //  3 지점 줄: 차이 · 30 초 안은 같음 · 이 지점에서 늘어남 / 앞 지점 지연이 이어짐 · 실패 까닭이 먼저
 //  4 저장: 서버가 없으면(404) 이 브라우저에만 · 같은 id 409 는 서버에 있음 · 읽기는 서버 먼저, 이 브라우저 것과 id 로 합침
-import { beforeEach, describe, expect, it } from 'vitest';
-import { REPORT_FORMAT, dayRows, findReports, firstLate, planFor, sideRows, storeReport, type MissionReport, type ReportRun } from '../screens/rehearsereport';
-import { diffText, minSec } from '../screens/missionreport';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { REPORT_FORMAT, REPORT_MAX_BYTES, dayRows, keptReports, findReports, firstLate, planFor, sideRows, storeReport, type MissionReport, type ReportRun } from '../screens/rehearsereport';
+import { compareNumbers, diffText, measured, minSec } from '../screens/missionreport';
 
 const run = (p: Partial<ReportRun>): ReportRun => ({ slot_id: null, run_id: null, scenario_id: 'A', robot_id: 'K1', start: '2026-12-02T06:50:00.000Z', end: null, minutes: null, end_battery_pct: null, walk_m: null, points: [], tasks: [], ...p });
 const rep = (id: string, runs: ReportRun[], made_at = '2026-12-02T06:00:00.000Z', kind: MissionReport['kind'] = 'REHEARSAL'): MissionReport =>
@@ -69,6 +69,24 @@ describe('보고서 저장 · 읽기', () => {
     expect(sent[0]).toMatchObject({ id: r.id, kind: 'REHEARSAL', day: '2026-12-02', floor_id: null, run_id: null });   // f1 은 uuid 가 아니라 null
     expect(await storeReport(r, async () => { throw Object.assign(new Error('있음'), { code: 'MISSION_REPORT_EXISTS' }); })).toBe('server');
   });
+  it('하루 예행 크기(Codex 검증 30): 651 회는 한도 안이라 서버로 · 한도를 넘으면 보내지 않고 「big」 · 브라우저 저장이 차면 오래된 것부터 덜어 새 것을 둠', async () => {
+    const many = (id: string, n: number, k: number) => rep(id, Array.from({ length: n }, () => run({ points: pts(Array.from({ length: k }, (_, i) => [i % 2 ? '가스 측정' : null, 60 * i] as [string | null, number])) })));
+    const day = many('reh-day-651', 651, 14), bytes = new TextEncoder().encode(JSON.stringify(day)).length;
+    expect(bytes).toBeGreaterThan(256 * 1024); expect(bytes).toBeLessThan(REPORT_MAX_BYTES);   // 0.64 MB
+    const sent: unknown[] = [];
+    expect(await storeReport(day, async (w) => { sent.push(w); })).toBe('server');
+    const huge = many('reh-day-huge', 3000, 14);   // 2.8 MB
+    expect(await storeReport(huge, async (w) => { sent.push(w); })).toBe('big');
+    expect(sent.length).toBe(1);   // 한도 넘는 것은 보내지 않음(서버는 VALIDATION 한 마디만 줌)
+    // 저장 공간 3 MB 꼴: 넘으면 던짐. 새 것(huge)은 남고 오래된 것은 덜어짐
+    localStorage.clear();
+    const real = Storage.prototype.setItem;
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) { if (v.length > 3_000_000) throw new DOMException('full', 'QuotaExceededError'); real.call(this, k, v); });
+    expect(await storeReport(day, async () => undefined)).toBe('server');
+    expect(await storeReport(huge, async () => undefined)).toBe('big');
+    expect(keptReports().map((x) => x.id)).toEqual(['reh-day-huge']);
+    spy.mockRestore();
+  });
   it('읽기: 서버 것이 먼저 · 이 브라우저 것과 id 로 합침 · 서버를 못 읽으면 이 브라우저 것만 · 형식이 다른 서버 본문은 버림', async () => {
     await storeReport(r, async () => { throw new Error('끊김'); });
     const other = rep('reh-f1-2026-12-02-2', [run({ minutes: 9 })]);
@@ -76,5 +94,28 @@ describe('보고서 저장 · 읽기', () => {
     expect(got.map((x) => [x.id, x.runs[0].minutes])).toEqual([[r.id, 1], [other.id, 9]]);
     expect((await findReports('2026-12-02', async () => { throw new Error('404'); })).map((x) => x.id)).toEqual([r.id]);
     expect(await findReports('2026-12-03', async () => { throw new Error('404'); })).toEqual([]);
+  });
+});
+
+describe('실제 보고서 끝 배터리 · 걸은 거리(LIST 31)', () => {
+  it('서버 점검 값을 그대로 · 점검 없는 실행은 null(0 을 짓지 않음)', () => {
+    expect(measured({ checks: { walk_m: 412.3, end_battery_pct: 61.5 } as never })).toEqual({ end_battery_pct: 61.5, walk_m: 412.3 });
+    expect(measured({ checks: { walk_m: null, end_battery_pct: null } as never })).toEqual({ end_battery_pct: null, walk_m: null });
+    expect(measured({} as never)).toEqual({ end_battery_pct: null, walk_m: null });
+  });
+});
+
+describe('실제 보고서 네 수치 · 짝 예행 없음(Codex 검증 31)', () => {
+  const run = (p: Partial<ReportRun>) => ({ slot_id: null, run_id: 'r', scenario_id: 's', robot_id: 'k', start: '2026-12-04T10:00:00Z', end: '2026-12-04T10:20:00Z', minutes: 20, end_battery_pct: 78, walk_m: 412.4, points: [], tasks: [], ...p }) as ReportRun;
+  const c = (a: ReportRun) => ({ a, plan: null, rows: [], events: [] }) as never;
+  it('끝 배터리 실제 78 % 는 「기록 없음」 이 아니라 78 % · 걸은 거리 412 m 가 걸린 시간 아래 줄', () => {
+    const n = compareNumbers(c(run({})), false);
+    expect(n.bat.v).toBe('78 %');
+    expect(n.took.s).toBe('걸은 거리 412 m');
+  });
+  it('값이 없는 옛 실행은 그대로 「기록 없음」 · 거리 줄 없음', () => {
+    const n = compareNumbers(c(run({ end_battery_pct: null, walk_m: null })), false);
+    expect(n.bat.v).toBe('기록 없음');
+    expect(n.took.s).toBe('모의 실행을 돌리면 예행과 비교');
   });
 });

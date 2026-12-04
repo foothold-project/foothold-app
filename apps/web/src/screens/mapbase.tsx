@@ -1,7 +1,7 @@
 // 지도 바탕 도우미(11-29 가볍게): 관제 · 로봇 탭이 쓰는 층 이름 · 장소 나무 · 판 검사 · 좌표 · 요소 그리기 · 처음 화면.
 // 지도 탭 화면(maps.tsx)과 그 편집 · 임무 화면을 관제 묶음에 끌어오지 않게 여기로 옮겼다. 값과 동작은 maps.tsx 때 그대로이고 maps.tsx 가 다시 내보낸다
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { MapBuilding, MapFeatures, MapFloor, MapSite, MapUpload, MapVersion, MapZone, SiteTree } from '../../../contracts/ts';
+import type { MapBuilding, MapFeatures, MapFloor, MapSimObject, MapSite, MapUpload, MapVersion, MapZone, SiteTree } from '../../../contracts/ts';
 import { ApiFail, api, authMark, onAuthEnd } from '../api';
 import { around, useWalls, type Box } from '../mapframe';
 import { rt } from '../rt';
@@ -60,6 +60,10 @@ export const reasonBad = (s: string, what: string) => (!s.replace(/[\p{Cc}\p{Cf}
 export const aim = (v: Pick<MapVersion, 'origin' | 'resolution' | 'height'>, w: { x: number; y: number; yaw: number }, r: number) =>
   toPixel(v, w.x + Math.cos(w.yaw) * r * 2.2 * v.resolution, w.y + Math.sin(w.yaw) * r * 2.2 * v.resolution);
 
+/** 시뮬 물체(23) 상자의 네 모서리(지도 m · 돌림 yaw) */
+export const boxCorners = (o: Pick<MapSimObject, 'x' | 'y' | 'yaw' | 'sx' | 'sy'>): [number, number][] => { const c = Math.cos(o.yaw), s = Math.sin(o.yaw);
+  return ([[1, 1], [-1, 1], [-1, -1], [1, -1]] as [number, number][]).map(([a, b]) => [o.x + (a * o.sx / 2) * c - (b * o.sy / 2) * s, o.y + (a * o.sx / 2) * s + (b * o.sy / 2) * c]); };
+
 const SEL = { stroke: 'var(--accent)', strokeWidth: 4 }, BAD = { stroke: 'var(--bad)', strokeWidth: 4, strokeDasharray: '6 4' };
 
 /** 요소 그리기(보기·편집 같이). 선 굵기는 지도 m 그대로(그림 픽셀), 지점은 방향 선 하나.
@@ -80,12 +84,14 @@ export function Shapes({ v, f, sel, bad, red }: { v: Pick<MapVersion, 'origin' |
         <circle cx={x} cy={y} r={r} style={{ fill: 'var(--accent)', ...mark(`waypoints.${i}`) }} vectorEffect="non-scaling-stroke" /><text x={x} y={y - r * 1.6} fontSize={r * 1.4} textAnchor="middle" style={{ fill: 'var(--text)', stroke: 'var(--bg)', strokeWidth: r * 0.4, paintOrder: 'stroke' }}>{w.name}</text></g>; })}
     {f.connectors.map((k, i) => { const [x, y] = p(k.x, k.y); return <rect key={`c${i}`} data-key={`connectors.${i}`} data-connector={k.kind} x={x - r} y={y - r} width={r * 2} height={r * 2}
       style={{ fill: 'var(--warn)', ...mark(`connectors.${i}`) }} vectorEffect="non-scaling-stroke"><title>{`${KIND[k.kind] ?? ''} 연결점`}</title></rect>; })}
+    {(f.objects ?? []).map((o, i) => <polygon key={`o${i}`} data-key={`objects.${i}`} data-object={o.name} points={boxCorners(o).map(([x, y]) => p(x, y).join(',')).join(' ')}
+      style={{ fill: 'var(--accent)', fillOpacity: 0.08, stroke: 'var(--accent)', strokeWidth: 1.8, strokeDasharray: '6 4', pointerEvents: 'none' }} vectorEffect="non-scaling-stroke"><title>{`${o.name} · 시뮬에만 있는 물체`}</title></polygon>)}{/* 시뮬 물체(23) = 지도 편집과 같은 점선 상자 */}
   </>;
 }
 
 /** 요소 자리(그림 픽셀) — 처음 화면(자르기)이 요소를 잘라 내지 않게 */
 export const featPx = (v: Pick<MapVersion, 'origin' | 'resolution' | 'height'>, f: MapFeatures): [number, number][] =>
-  [...f.zones.flatMap((z) => z.polygon), ...f.edits.flatMap((e) => e.polyline), ...[...f.waypoints, ...f.connectors].map((w) => [w.x, w.y])].map(([x, y]) => toPixel(v, x, y));
+  [...f.zones.flatMap((z) => z.polygon), ...f.edits.flatMap((e) => e.polyline), ...(f.objects ?? []).flatMap(boxCorners), ...[...f.waypoints, ...f.connectors].map((w) => [w.x, w.y])].map(([x, y]) => toPixel(v, x, y));
 /** 판 그림 전체·처음 화면(벽 범위 + 판 요소 + 여백, 못 재면 전체). 판이 아직 없으면(받는 중) 빈 틀 */
 export function useFit(v?: MapVersion) {
   const walls = useWalls(v?.id), full: Box = v ? [0, 0, v.width, v.height] : [0, 0, 1, 1];

@@ -844,15 +844,16 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect(text($('[data-u4-big="rgb"] [data-sd-cam]'))).toBe(''); expect($('[data-u4-big="rgb"] [data-sd-cam]')!.getAttribute('aria-label')).toBe('카메라 신호 없음');   // W171: 칸은 흐린 카메라 꼴 · 글 없음(읽기 도구에만 「카메라 신호 없음」)   // W133(mai 03:28): 로봇 탭 · 큰 보기 카메라 · 라이다 칸은 까닭과 상관없이 「… 신호 없음」 한 줄
   });
 
-  it('큰 무대(팀장 23:48) = 늘 정면 · 임무 중에도 현장 꼴 없음 · 바닥 표시는 가용 판정(충전 · 점검) 그대로', async () => {
+  it('큰 무대(팀장 23:48) = 늘 정면 · 임무 중에도 현장 꼴 없음 · 진행 중 실행이 가용 충전 · 점검보다 먼저(팀장 12/04 18:43 K-15)', async () => {
     board([ASG('a1')], [WP(10, -60, '밸브 확인')]);
     vi.spyOn(api, 'availability').mockResolvedValue({ items: [{ robot_id: 'r7', state: 'CHARGING', demo: false, location_label: null, busy_label: null, busy_slot_id: null }] } as never);
     mount('u-park', withRun()); serve('r7');
     act(() => { push('r7', { location: LOC, run: { ...RUN, status: 'MOVING' } } as unknown as Partial<ScreenState>); });
     await flush();
     const st = $('.stage3d')!;
-    expect(st.hasAttribute('data-u4-stage')).toBe(false); expect(st.getAttribute('data-u4-pad')).toBe('charge');
-    expect(st.getAttribute('data-u4-legs')).toBe('down');   // 충전 = 엎드림(관절값 없을 때)
+    // 옛: 임무 중에도 가용 CHARGING 이면 충전 바닥 · 엎드림. 지금: 실행이 돌면 충전 · 점검 바닥 없음(관제 타일 facts · 서버 active_slot 과 한 규칙)
+    expect(st.hasAttribute('data-u4-stage')).toBe(false); expect(st.getAttribute('data-u4-pad') ?? '').toBe('');
+    expect(st.getAttribute('data-u4-legs')).not.toBe('down');
   });
 
   it('충전 중이면 모형 · 아래 두 글이 관제 타일과 같은 판단(proto/u5 lying)으로 엎드림 · 자세 보고가 STANDING 이어도', async () => {

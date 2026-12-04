@@ -7,6 +7,8 @@ import { tiltOf } from '../go2model';
 import { ORBIT0, orbitCam, type Orbit3 } from '../orbit3';
 import { PAD_LINE_PX, calmMotion, padFlow, padGroup, padRes } from './padanim';
 import { TEX_LOOK, LEGS, lightNow, loadGo2, loadSite, loadWalk, toneSite, type Body, type Walk } from './site';
+import { accentOf, dropSimBoxes, simBoxes, tintSimBoxes } from '../clay3d';
+import type { MapSimObject } from '../../../contracts/ts';
 
 export type TileLook = {
   /** 현장 좌표(site.ts sitePose) · 없으면 현장 없이 */ pose: { x: number; z: number; rot: number } | null;
@@ -338,6 +340,13 @@ class Tiles {
   /** 바닥 표시 [어두운 판, 밝은 판](밝은 판 = 밝음 1 색 · padanim PAD_LIGHT) */ pads: Record<'charge' | 'check', THREE.Group>[] | null = null;
   grid!: THREE.Points; gm!: THREE.ShaderMaterial; site: THREE.Group | null = null;
   private siteRequested = false;
+  /** 공장 현장 판의 시뮬 물체(23 · 관제 지도 보기와 같은 점선 상자). 현장 무리 안에 두어 현장과 함께 움직임 · 비치는 면이라 바닥 재기 · 가림 당김에 안 걸림 */
+  private sims: THREE.Group | null = null; private simKey = ''; private simLit: boolean | null = null;
+  setObjects(list: readonly MapSimObject[]) {
+    const k = JSON.stringify(list); if (k === this.simKey) return; this.simKey = k;
+    if (this.sims) dropSimBoxes(this.sims);
+    this.sims = list.length ? simBoxes(list, 0, accentOf(), 'y') : null; this.simLit = null;
+  }
   /** 판 모형(TileModel.key → 받은 무리 · null = 받는 중) */ private models = new Map<string, THREE.Object3D | null>();
   /** 칸이 쓸 현장: 모형이 있으면 그 판 모형, 없으면 공장 현장(처음 부를 때 받음) */
   private siteFor(m: TileModel | null | undefined): THREE.Object3D | null {
@@ -551,6 +560,8 @@ class Tiles {
       for (const [l, k, c] of this.rims) { l.color.setHex(light ? 0xffffff : c); l.intensity = light ? k * 0.7 : k; } };
     // 밝은 판: 민트 · 파랑 테두리 빛은 흰 빛으로 바꿔(벽이 물들지 않게) 카메라 쪽 면을 밝히고, 하늘 빛을 올려 흰 점토가 검게 죽지 않게
     if (this.site) toneSite(this.site, light);
+    if (this.sims && this.site && this.sims.parent !== this.site) this.site.add(this.sims);
+    if (this.sims && this.simLit !== light) { this.simLit = light; tintSimBoxes(this.sims, accentOf()); }
     const big = this.fitAll(r);
     for (const v of this.views) {
       const w = v.c.clientWidth, h = v.c.clientHeight;

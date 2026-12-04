@@ -36,6 +36,7 @@ import { ChipBoxes, Code, DayRehearse, dotBoxes, FollowChip, MapCard, MapPick, P
 import { has3D, MissionMap3D, route3, RouteView, useRouteView, viewPx, type Cam3, type Proj } from './missionsu6map3d';
 import { useTheme } from '../theme';
 import { en as toEnglish, useLang } from '../lang';
+import { mapName } from './u7/map-names';
 import { useToast } from '../proto/toasts';
 import { DAY_KEYS, busyTags, busyText, useOrgBusy } from '../orgbusy';
 import { KIND_NAME, robotKind } from '../fleetorder';
@@ -83,6 +84,7 @@ type MissionProps = Pick<Ctx, 'user' | 'robots' | 'cancel'> & {
 };
 
 export function MissionsU6(c: MissionProps & { initial?: View }) {
+  const lang = useLang();   // 하루 모의 띠 · 예행 보고서의 층 이름도 폰 홈 · 지도 고르기와 같은 mapName 길로(Codex 재검증 07:41 M17)
   const light = useTheme()[1];
   const tree = useTree(c.cancel), catalogPlaces = useMemo(() => floorsOf(tree.tree), [tree.tree]);
   const places = useMemo(() => catalogPlaces.filter(({ site, building }) => !isFactorySimulator(site, building)), [catalogPlaces]);
@@ -164,7 +166,7 @@ export function MissionsU6(c: MissionProps & { initial?: View }) {
   const making = view.at === 'plan' && !view.id && view.floor === noScen, noScenFloor = floorName(places.find((p) => p.floor.id === noScen)?.floor.name ?? '그 층');
   useToast('mission-no-scen', noneYet && (view.at === 'main' || making) ? <span data-no-scen data-tone="info">{making ? `${noScenFloor} 첫 임무 · 할 일을 넣고 저장하면 모의 실행할 수 있습니다` : `${noScenFloor} 첫 임무를 만든 뒤 모의 실행하세요`}</span> : null);
   return <div className={`proto u6${light ? ' light' : ''}`} data-u6={view.at}>
-    {view.at === 'day' && <DayRehearse scens={m.all ?? []} robots={c.robots} route={route} floor={floor0} mapName={mi.place ? floorName(mi.place.floor.name) : '지도'} close={main}
+    {view.at === 'day' && <DayRehearse scens={m.all ?? []} robots={c.robots} route={route} floor={floor0} mapName={mi.place ? mapName(floorName(mi.place.floor.name), lang) : '지도'} close={main}
       draft={m.cur && plan.rid && plan.ok && plan.gait ? { id: 'draft', robot_id: plan.rid, scenario_id: m.cur.id, scenario_version: m.cur.number, gait: plan.gait, gait_chosen: true, start: isoAt(plan.start), end: isoAt(plan.end), kind: 'DRAFT', assignment_id: null, memo: '', created_by: c.user.id, created_at: new Date().toISOString(), run_state: null, run_id: null, run_code: null, confirmed_by: null } : null} />}
     {view.at === 'main' && <Main c={c} m={m} mi={mi} plan={plan} route={route} go={setView} fix={fix} fixOff={fixOff} setFixOff={setFixOff}
       rehearseFix={(sid) => { m.setSel(sid); setPend(true); setView({ at: 'rehearse' }); }} />}
@@ -510,7 +512,7 @@ function FleetPill({ robots, floor }: { robots: Robot[]; floor: string }) {
   const here = robots.filter((r) => r.location?.floor_id === floor);
   if (!here.length) return null;
   const by = new Map<string, number>(); for (const r of here) { const t = robotStatus(r).text; by.set(t, (by.get(t) ?? 0) + 1); }
-  return <span className="g pill" data-fleet-pill><i style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#00c389' }} />{[...by].map(([t, k]) => `${t} ${k}`).join(' · ')}</span>;
+  return <span className="g pill" data-fleet-pill><i style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#00c389' }} />{[...by].map(([t, k], i) => <span key={t}>{i ? ' · ' : ''}<span>{t}</span> {k}</span>)}</span>;   // 상태 낱말은 제 글 마디(영어판 사전이 낱말을 바꿈 · 「대기 7」 이 한글로 남았음 · LIST 56)
 }
 
 /** 지도 칩으로 끈 층: 경로 · 구역(지도) · 혼잡 시간(아래 오늘 일정의 빗금 · 범례) */
@@ -667,7 +669,7 @@ function Side({ x, robots, p, slot, ins, insRobot, m, pickScen, cancelIns, rehea
   return <div className="pane u6-schedule-side" style={{ left: '1524px', top: '80px', width: '372px', height: '608px', padding: '20px' }} aria-label={heading} data-ins={ins ? ins.robot : undefined}>
     <div className="row" style={{ justifyContent: 'space-between' }}><div className="lab">{heading}</div>
       {slot && <button type="button" className="lab u6-link" data-unpick onClick={unpick}>새로 넣기 ›</button>}</div>
-    <div className="ttl u6-schedule-name row" style={{ marginTop: '4px', gap: '8px' }} title={x?.name} data-side-name>{ins ? <span className="num" translate="no">{insRobot?.name ?? '로봇'} · {minText(Math.max(ins.at, minOf(p.start)))} 부터</span>
+    <div className="ttl u6-schedule-name row" style={{ marginTop: '4px', gap: '8px' }} title={x?.name} data-side-name>{ins ? <span className="num"><span translate={insRobot ? 'no' : undefined}>{insRobot?.name ?? '로봇'}</span>{` · ${minText(Math.max(ins.at, minOf(p.start)))} 부터`}</span>
       : x ? <><Code c={cd!.code} /><span translate="no" className="u6-ellip">{cd!.title}</span></> : slot ? (english ? 'Mission unavailable' : '임무 확인 불가') : '임무를 고르세요'}</div>
     {flds}
     {ins ? <>
@@ -675,7 +677,7 @@ function Side({ x, robots, p, slot, ins, insRobot, m, pickScen, cancelIns, rehea
       <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }} aria-label="들어가는 임무">{fit.map(({ y, d }) => { const c2 = nameIn(m.nm(y), m.list.map(m.nm)), on = y.id === x?.id;
         return <button key={y.id} type="button" className={`rob${on ? ' on' : ''}`} aria-pressed={on} onClick={() => pickScen(y.id)} data-fit={y.id}><Code c={c2.code} /><span translate="no" className="u6-ellip">{c2.title}{c2.area && !c2.title.includes(' · ') ? ` · ${c2.area.split(' · ')[0]}` : ''}</span><span className="r num">{d} 분</span></button>; })}
         {!fit.length && <Why>더 긴 빈 곳을 누르면 들어가는 임무가 보입니다.</Why>}</div>
-      {m.list.length > fit.length && fit.length > 0 && <div className="lab" style={{ marginTop: '6px' }}>더 긴 임무 {m.list.length - fit.length} 개는 목록에서 끌어 놓으면 들어가는지 봅니다</div>}
+      {m.list.length > fit.length && fit.length > 0 && <div className="lab" style={{ marginTop: '6px' }}>{`더 긴 임무 ${m.list.length - fit.length} 개는 목록에서 끌어 놓으면 들어가는지 봅니다`}</div>}
     </> : grid && !slot ? <TimeGrid p={p} robotName={robots.find((r) => r.id === p.rid)?.name} busy={(p.slots ?? []).filter((y) => y.robot_id === p.rid)} close={() => setGrid(false)} /> : <>
       {/* 걷기 모드는 로봇 칸 위(MS43 「걷기 모드를 위로 올리고」) */}
       <div className="lab" style={{ margin: '14px 0 8px' }}>걷기 모드</div>

@@ -46,6 +46,13 @@ export function shiftBuckets<T>(rows: readonly T[], g: (x: T) => RailGroup, grou
   out.run = rows.filter((x) => g(x) === 'run');   // 임무 중은 배열 우선순위 그대로
   return out;
 }
+/** 관제 1 쪽 8 칸(팀장 12/04 「메인 8 칸 = 근무조(Go2 X 포함) 중 충전 1 · 점검 1 · 지형 시뮬 1 · 나머지 임무, 07 · 19 교대 뒤에도」):
+ *  서버가 자리 6 칸을 돌려(duty_autofill 자리 돌림 · shift.seat_holds · take_seat) 근무조는 늘 일하는 6 대다. 교대 자리 넘기기 ·
+ *  대신 맡기 사이에 근무조가 한 장(size)을 넘으면 일하는 로봇(busy: 임무 · 충전 · 점검, 실기 · 지형 시뮬은 늘)을 앞 장에,
+ *  일 없는 근무조를 뒤로 보낸다. 넘지 않으면 차례 그대로 */
+export function dutyFirst<T>(rows: readonly T[], size: number, busy: (x: T) => boolean): T[] {
+  return rows.length <= size ? [...rows] : [...rows.filter(busy), ...rows.filter((x) => !busy(x))];
+}
 /** 조 머리 누름(팀장 12/03 18:33 「대기조 클릭해서 펼쳐지고 다시 누르면 근무조 나오고」): 접힌 조 = 그 조를 펼침 · 이미 펼친 조 = 접고 다른 조(근무조 ↔ 대기조)를 펼침. 다른 조에 로봇이 없으면 그대로 */
 export function foldTap(fold: Shift, k: Shift, has: (s: Shift) => boolean): Shift {
   if (fold !== k) return k;
@@ -58,3 +65,5 @@ export function foldShift<T>(rows: readonly T[], open: boolean, keep: (x: T) => 
 }
 /** 접힌 줄 미리 보기: 앞 셋 이름 · 「외 n」 */
 export const foldPeek = (names: readonly string[], max = 3) => (names.length > max ? `${names.slice(0, max).join(' · ')} 외 ${names.length - max}` : names.join(' · '));
+/** 화면용 둘로: 이름(translate=no 로 그대로) · 「외 n」(화면 언어로 바뀌게 따로 · Codex 재검증 06:51 「K-02 · K-03 · K-04 외 4」) */
+export const foldPeekParts = (names: readonly string[], max = 3): [string, string] => [names.slice(0, max).join(' · '), names.length > max ? ` 외 ${names.length - max}` : ''];

@@ -9,7 +9,7 @@ import { USERS, type Robot } from './fixtures';
 import { FakeWS, state } from './fakeWs';
 import { api } from '../api';
 import { pcBoard } from '../pcboard';
-import { fleetView, GROUP, facts, stateWord, tileBadge } from '../proto/u5';
+import { fleetView, GROUP, facts, stateWord, tileBadge, tilePad } from '../proto/u5';
 import { railLine, otherLabels } from '../screens/u4/robotu4';
 import { EN, EN_RULES } from '../lang.en';
 import { setLang, syncLang } from '../lang';
@@ -97,6 +97,17 @@ describe('[W15] 같은 로봇 = 세 화면 같은 상태 낱말', () => {
     expect(stateWord(f)).toBe(tileBadge(f)!.text);
     const g = facts({ ...ROB[2] }, 'u-kim', new Map(), { demo: false, label: null, charging: false, job: null });
     expect([tileBadge(g)!.text, stateWord(g)]).toEqual(['대기 · 임무 전', '대기']);
+  });
+  it('K-15(팀장 12/04 18:43): 진행 중 실행이 점검 · 충전 · 교체보다 먼저(배지 · 바닥 · 낱말 한 규칙)', () => {
+    const run = { run_id: 'run-15', status: 'MOVING', scenario_name: '순찰', step: 0, wait_reason: null, fail_code: null, progress: { done: 1, total: 4 } };
+    const k15 = { ...base, id: 'k15', name: 'K-15', status: 'RUNNING', run } as unknown as Robot;
+    for (const av of [{ demo: true, label: null, charging: false, job: { kind: 'maint' as const, text: '정비' } },
+      { demo: true, label: null, charging: true, job: null }, { demo: true, label: null, charging: false, job: { kind: 'swap' as const, text: '배터리 교체' } }]) {
+      const f = facts(k15, 'u-kim', new Map(), av);
+      expect([tileBadge(f)!.key, stateWord(f), f.charging, f.job, tilePad(f)]).toEqual(['run', '임무 중', false, null, null]);
+    }
+    const idle = facts({ ...k15, status: 'IDLE', run: null } as unknown as Robot, 'u-kim', new Map(), { demo: true, label: null, charging: false, job: { kind: 'maint', text: '정비' } });
+    expect([tileBadge(idle)!.key, tilePad(idle)]).toEqual(['maint', 'check']);   // 실행이 없으면 예전대로 점검
   });
   it('영어: 새 낱말 · 덧말도 한글이 남지 않음', () => {
     const en = (t: string) => { for (const [re, f] of EN_RULES) { const g = re.exec(t); if (g) return f(g); } return t; };

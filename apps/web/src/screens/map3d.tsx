@@ -1,14 +1,14 @@
 // 지도 탭 실내 3D (W3 · MAP3D 11-28): 층 지도판에 3D 모형(MapVersion.model_sha256)이 있으면 «3D» 로 그 층 GLB 를 돌려 본다.
 // 좌표 = 지도 world 좌표(m, x 동 · y 북 · z 위). GLB 는 glTF 규약(+Y 위)이라 (x, y, z)gltf → (x, −z, y) 로 한 번 바꾼다.
 // 로봇 자리(실시간 위치, 2D 와 같은 값 · 같은 색 규칙)와 점검 지점(지도 요소 waypoints)을 같은 좌표로 얹는다. 3D 파일엔 조명이 없어 환경광 + 위 방향광.
-import { clayBox, withDraco } from '../clay3d';
+import { clayBox, dropSimBoxes, simBoxes, withDraco } from '../clay3d';
 import { mapLook, framePreview } from '../maplook';
 import { lightNow, SITE_TEX_GLB } from '../proto/site';
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { sceneOrbit } from '../orbit3';
 import { FULL_EL, SITE_FOV, SiteHome, fullShot } from '../proto/u5map';
-import type { Location, MapVersion } from '../../../contracts/ts';
+import type { Location, MapSimObject, MapVersion } from '../../../contracts/ts';
 import { ApiFail, api, authMark, onAuthEnd } from '../api';
 import { rt, useRt } from '../rt';
 import { robotStatus, type Robot, type Tone } from '../fake';
@@ -115,7 +115,8 @@ export function northShot(box: THREE.Box3, floor: number, aspect: number) {
 
 /** missing(까닭) = 404: 모형 없음 · 판 없음. 부르는 쪽이 2D 로 돌아가 그 까닭을 한 줄로.
  *  still = 미리 보기(시안 u7_1): 시점 단추 · 범례 없음(기본 = 있음) */
-export function Map3D({ v, robots, missing, still, factory = false, top = false, bright = false }: { v: MapVersion; robots: Robot[]; missing: (why: string) => void; still?: boolean; factory?: boolean; /** 처음 시점 = 위에서 내려다봄(새 임무 지도 카드 · 팀장 12/02 「3D Top 뷰」) */ top?: boolean;
+export function Map3D({ v, robots, missing, still, factory = false, top = false, bright = false, objects }: { v: MapVersion; robots: Robot[]; missing: (why: string) => void; still?: boolean; factory?: boolean;
+  /** 시뮬 물체(23 · 기본 = 판 features.objects). 지도 편집 3D 칸은 저장 전 고친 값을 넘긴다 */ objects?: MapSimObject[] | null; /** 처음 시점 = 위에서 내려다봄(새 임무 지도 카드 · 팀장 12/02 「3D Top 뷰」) */ top?: boolean;
   /** 테마와 상관없이 밝은 판 빛(새 임무 지도 카드 · 팀장 「컬러풀하던 탑뷰」 · 승인 u6_5 밝은 톤) */ bright?: boolean }) {
   const host = useRef<HTMLDivElement>(null), rig = useRef<Rig | null>(null);
   const [at, setAt] = useState<'wait' | 'ok' | 'bad' | 'nogl'>('wait'), [n, setN] = useState(0), [why, setWhy] = useState('');
@@ -222,10 +223,12 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
   // 얹기: 점검 지점(작은 기둥) · 로봇(둥근 표식, 2D 점과 같은 색). 위치가 바뀌거나 테마가 바뀌면 다시
   const here = onBoard(robots, v.id, whereOf);
   const key = here.map(({ x, l }) => `${x.id}:${l.x.toFixed(2)},${l.y.toFixed(2)},${l.yaw?.toFixed(2)}:${x.online ? robotStatus(x).tone : 'off'}`).join('|');
+  const objs = objects !== undefined ? objects ?? [] : v.features.objects ?? [], objKey = JSON.stringify(objs);
   useEffect(() => {
     const r = rig.current; if (!r || at !== 'ok') return;
     r.look?.(bright || lightNow());   // 미리 보기 판 빛(밝음 · 어둠)
-    r.marks.children.slice().forEach((o) => { r.marks.remove(o); const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material)?.dispose(); });
+    r.marks.children.slice().forEach((o) => { if (o.name === 'sim-objects') return dropSimBoxes(o); r.marks.remove(o); const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material)?.dispose(); });
+    if (objs.length) r.marks.add(simBoxes(objs, r.z, color('--accent', '#38C6D9')));   // 시뮬 물체 = 2D 와 같은 점선 상자(23)
     const wp = color('--warn', '#E0A23A');
     for (const w of still ? [] : v.features.waypoints) {   // 미리 보기(시안 u7_1)는 점검 지점 기둥 없음
       const m = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.2, 16), new THREE.MeshBasicMaterial({ color: wp }));
@@ -246,9 +249,9 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
       ring.position.set(l.x, l.y, r.z + 0.02); ring.renderOrder = 1; r.marks.add(ring);
     }
     r.draw();
-  }, [at, key, light, v.id]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [at, key, light, v.id, objKey]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  return <div className="vx" data-map3d data-floor-z={at === 'ok' && rig.current ? rig.current.z : undefined}>
+  return <div className="vx" data-map3d data-sim-objects={objs.length || undefined} data-floor-z={at === 'ok' && rig.current ? rig.current.z : undefined}>
     <div ref={host} className="vx-3d" tabIndex={0} role="application" aria-label="3D 실내 · 끌어 돌리기, 오른쪽 끌기 이동, 휠 확대, 칸을 누른 뒤 화살표로 옮기기">
       {at === 'ok' && !still && <SiteHome go={() => rig.current?.home()} at={{ right: '20px', top: '20px' }} />}{/* 관제 지도 보기와 같은 칩 · 같은 자리(「위에서 보기 · 비스듬히」 뺌 · 팀장 12/03 22:30) */}
     </div>

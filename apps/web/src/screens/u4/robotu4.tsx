@@ -16,15 +16,15 @@ import { GATE_STOP_TITLE, StopCard } from '../../stopcard';
 import { gatePartsOf, gateStopText, isGateStopText } from '../../stopcopy';
 import { PEEK_START, PEEK_TAKE, ANSWER_FAIL, ANSWER_LOST, ASK_APPROVAL, CHIEF_NO_TAKE, DRIVE_CUT, HIDDEN_BACK, HIDDEN_RUN_WHY, HIDDEN_STOP, HIDDEN_WHY, LEASE_NEXT, REMOTE_TEXT, USE_RECALL, holdWhy, holderOf, inUse, leaseNow, leaseParty, movingNow, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
 import { typing, useStopPress } from '../../App';
-import { RUN_END, idleSim, lost, ownerName, robotStatus, type Robot, batPct } from '../../fake';
+import { RUN_END, idleSim, runOn, lost, ownerName, robotStatus, type Robot, batPct } from '../../fake';
 import { KIND_NAME, fleetOrder, robotKind, stageOf, type Stage, type Urgent } from '../../fleetorder';
-import { HEAT_SAY, HEAT_WORD, IC, ic, heatGroup, hotOver, PLAN_DARK, facts, heatRed, heatStage, onMap, hotJoint as hotOf, lying as tileLying, stateWord, tempLevel, tileBadge, useAvail, type Avail, type HeatStage } from '../../proto/u5';
+import { HEAT_SAY, HEAT_WORD, IC, ic, heatGroup, hotOver, PLAN_DARK, facts, heatRed, heatStage, onMap, hotJoint as hotOf, lying as tileLying, stateWord, tempLevel, tileBadge, useAvail, availOnRun, type Avail, type HeatStage } from '../../proto/u5';
 import { Battery } from './battery';
 import { mapDots } from '../../proto/u5map';
 import { KindIcon } from './kindicon';
 import { LiveMetrics, rttOf } from './metrics';
 import { heatCss, heatPaint, jointHeat } from './jointheat';
-import { RAIL_CHIP, RAIL_CUT, RAIL_GROUPS, RAIL_HEAD, SHIFTS, SHIFT_HEAD, foldPeek, foldShift, foldTap, railBuckets, railGroup, shiftBuckets, type RailPick, type Shift } from './railgroup';
+import { RAIL_CHIP, RAIL_CUT, RAIL_GROUPS, RAIL_HEAD, SHIFTS, SHIFT_HEAD, foldPeekParts, foldShift, foldTap, railBuckets, railGroup, shiftBuckets, type RailPick, type Shift } from './railgroup';
 import { actOf, isLost, needs } from '../control';
 import type { ApiFail } from '../../api';
 import { BODY_FAULT, MEDIA_FAULT, SIM_DEPTH_NONE, type DriveFeed, depthIsle, driveFeedHeld, driveFeedText, driveMediaGate, hasPicture, noteRx, simMedia, useDepthFeed, useDriveFeed } from '../../drivemedia';
@@ -41,7 +41,7 @@ import { MapSplat, splatKey } from './mapsplat';
 import { GoalMarks, bindGoalPress, shownGoal, useGoalClock } from './goalview';
 import { judgePick, lidarGoalAt, lidarGoalWhy, worldOf, type Grid } from '../../goalpick';
 import { activeGoal, cancelGoal, drawMarks, goalBusy, goalLine, sendGoal, useGoal } from '../../goal';
-import { loadWalls } from '../zoneroute';
+import { loadOccParts, withObjects } from '../zoneroute';
 import { REPORT_STALE_MS, go2Pose, go2Temps, JOINTS, type Pose as Go2Pose } from '../../go2model';
 /** 로봇 탭 관절 이름은 시안 u4_2 꼴 「오른쪽 앞다리 고관절」(W98 · 관제 · 폰의 짧은 이름 「앞 오른 고관절」 은 그대로) */
 import { FACE_LABEL, jointName } from '../../proto/u5';
@@ -49,7 +49,7 @@ import { ACT_ALREADY_LYING, useActionSay } from '../actiontrial';
 import { ACT_WAIT, actionTimeoutText } from '../../actioncopy';
 import { LATCH_HEAD, LATCH_LINE, LATCH_MOVING, REMOTE_LINE, SELF_LOCK_LINE, latchGapLine, latchLine, latchWith, sentence } from '../../stopcopy';
 import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, requestLine, stickTok, usePoseActs, useRestartAsk, RESTART_ASK } from '../../robotact';
-import { approvedMapPlaces, floorName, floorsOf, isVersion, shape, toPixel, useTree } from '../mapbase';
+import { approvedMapPlaces, boxCorners, floorName, floorsOf, isVersion, shape, toPixel, useTree } from '../mapbase';
 import type { Ctx } from '../../screens';
 import { AssignOwner, TransferOwner } from '../../pairing';
 import { PairFlow } from '../u2/pairflow';
@@ -183,7 +183,7 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
     aria-current={x.id === sel || undefined} onClick={() => c.pick(x.id)}>
     <span className="av"><KindIcon kind={robotKind(x, demo.has(x.id))} /></span>
     <div style={{ flex: '1', minWidth: 0 }}><span translate="no" title={x.name} style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} data-rail-name>{x.name}</span><small>{railLine(x, c.user.id, demo.has(x.id), stateWord(facts(x, c.user.id, NOPLACE, av?.get(x.id))))}</small></div>
-    <span className="mu2 rbat" data-rail-bat>{look(x) ? '시뮬' : bat(x, !!av?.get(x.id)?.charging)}</span></div>;
+    <span className="mu2 rbat" data-rail-bat>{look(x) ? '시뮬' : bat(x, facts(x, c.user.id, NOPLACE, av?.get(x.id)).charging)}</span></div>;
   const shown = want === 'all' ? RAIL_GROUPS.filter((k) => by[k].length) : [want], sh = shiftBuckets(rows, (x) => railGroup(tileBadge(facts(x, c.user.id, NOPLACE, av?.get(x.id)))), (x) => x.shiftGroup, (x) => robotKind(x, demo.has(x.id)) === 'real');
   // W181: 대기 묶음 머리는 연결된 대기와 끊긴 로봇을 따로 셈(옛 「대기 · 연결 끊김 8」 이 연결 1 ms 로봇까지 셌음) · 끊김 = 관제 배지 lost · relink
   //  배지를 아직 모르면(상태 받기 전) 줄 글(railLine 「연결 끊김」)과 같은 규칙
@@ -212,7 +212,7 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
             {head}<span className="rchev">{ic(14, IC.down)}</span></div> : <div className="rhead">{head}</div>)}
           {f.show.map(card)}
           {f.hid.length > 0 && <div className="rpeek" role="button" tabIndex={0} data-rail-peek={k} onClick={() => setFold(k)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(k); } }}>
-            <span translate="no">{foldPeek(f.hid.map((x) => x.name))}</span></div>}</div>;
+            {(([who, more]) => <span><span translate="no">{who}</span>{more}</span>)(foldPeekParts(f.hid.map((x) => x.name)))}</div>}</div>;
       }) : shown.map((k) => <div key={k} className="rgrp" data-rail-group={k}>
         {!down && <div className="rhead"><span>{RAIL_HEAD[k]}</span>{' '}<b>{by[k].length - (k === 'idle' ? cutN : 0)}</b>{k === 'idle' && cutN > 0 && <>{' · '}<span>{RAIL_CUT}</span>{' '}<b data-rail-cut>{cutN}</b></>}</div>}
         {by[k].length ? by[k].map(card) : <p className="rnone">이 상태인 로봇이 없습니다</p>}</div>)}
@@ -329,7 +329,8 @@ const INSET_CAP = [104, 30] as const;
 export type GoalSrc = { ray: TileRay | null } | { at: { x: number; y: number } | null; /** at 이 없을 때 까닭(라이다 3D) */ why?: string };
 /** 맞춤 약함 위치(W127 · RELOC-WEB-NOTE): 실기 · confidence < WEAK_BELOW(0 = 다듬기 상한). 지도 칸의 로봇 표지를 흐리게 · 로봇 탭 섬 줄(weak)과 같은 문턱 */
 export const weakFix = (r: Pick<Robot, 'sim'>, l: { confidence?: number | null } | null | undefined) => !r.sim && typeof l?.confidence === 'number' && l.confidence < WEAK_BELOW;
-function MapView({ c, r, b, run, route, avs, mid = false, inset = false, pick, weak = false }: { c: Ctx; r: Robot; b: Board; run: Run | null; route: Route | null; avs?: Map<string, Avail> | null; mid?: boolean; inset?: boolean; /** 우클릭 · 길게 누름 목표점(지도 큰 칸만) */ pick?: (s: GoalSrc) => void; /** 이 로봇 위치 맞춤 약함 = 내 표지 흐림(robotu4 weak) */ weak?: boolean }) {
+function MapView({ c, r, b, run, route, avs, mid = false, inset = false, pick, weak = false, fixed = NO_FIXED, blockedAt = -1 }: { c: Ctx; r: Robot; b: Board; run: Run | null; route: Route | null; avs?: Map<string, Avail> | null; mid?: boolean; inset?: boolean; /** 우클릭 · 길게 누름 목표점(지도 큰 칸만) */ pick?: (s: GoalSrc) => void; /** 이 로봇 위치 맞춤 약함 = 내 표지 흐림(robotu4 weak) */ weak?: boolean;
+  /** 시뮬 고정물 상자(지도 m · 시뮬 로봇만) · 막혀서 멈춘 자리의 상자 번호(-1 없음) */ fixed?: [number, number][][]; blockedAt?: number }) {
   useRt();
   const { loc, v } = b, view = useRef<HTMLDivElement>(null), [box, setBox] = useState({ w: 816, h: 600 });
   // 목표점(W119): 이 판 위 목표 · 경로 그림, 우클릭 · 길게 누름 = 누른 판 그림 px → 지도 좌표
@@ -341,8 +342,9 @@ function MapView({ c, r, b, run, route, avs, mid = false, inset = false, pick, w
     return bindGoalPress(el, (x, y) => {
       const vv = vR.current, m = inner.current;
       if (!vv || !m) return pickR.current?.({ at: null });
-      const a = m.getBoundingClientRect(), e = el.getBoundingClientRect(), k = 3200 / vv.width;
-      const [wx, wy] = worldOf({ h: vv.height, res: vv.resolution, origin: vv.origin }, (x + e.left - a.left) / k, (y + e.top - a.top) / k);
+      // 화면 맞춤으로 앱 전체가 줄면(1289 px 창 · 3200 → 2148 px) 화면 px ≠ 지도 칸 px: 그려진 폭 ÷ 놓인 폭(3200)으로 되돌린 뒤 판 칸으로
+      const a = m.getBoundingClientRect(), e = el.getBoundingClientRect(), k = 3200 / vv.width, z = m.offsetWidth ? a.width / m.offsetWidth : 1;
+      const [wx, wy] = worldOf({ h: vv.height, res: vv.resolution, origin: vv.origin }, (x + e.left - a.left) / z / k, (y + e.top - a.top) / z / k);
       pickR.current?.({ at: { x: wx, y: wy } });
     });
   }, [!!pick]);
@@ -386,6 +388,12 @@ function MapView({ c, r, b, run, route, avs, mid = false, inset = false, pick, w
     {src && <img src={src} alt="" style={{ width: `${W}px`, height: `${H}px`, filter: dark ? 'url(#u4-plan-d)' : undefined }} data-u4-mapimg={src === thumb ? 'model' : miss === 'server' ? 'factory' : 'server'} data-u4-plan={dark ? 'dark' : undefined}
       onError={() => setMiss((m) => (thumb && !m ? 'thumb' : m && m !== 'thumb' ? 'none' : 'server'))} />}
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', left: '0', top: '0' }}>
+      {/* 시뮬 물체(23) = 지도 탭과 같은 점선 상자 · 같은 자리 · 같은 크기(물리로 막히는 곳) */}
+      {(r.sim ? v?.features.objects ?? [] : []).map((o) => <polygon key={o.id} data-u4-object={o.name} points={pts(boxCorners(o).map(([x, y]) => at(x, y)))}
+        style={{ fill: 'var(--accent)', fillOpacity: 0.08, stroke: 'var(--accent)', strokeWidth: 1.8, strokeDasharray: '6 4', pointerEvents: 'none' }} vectorEffect="non-scaling-stroke"><title>{`${o.name} · 시뮬에만 있는 물체`}</title></polygon>)}
+      {/* 시뮬 고정물(Codex 재검증 05:02 23) = 위 시뮬 물체와 같은 점선 상자. 막혀서 멈춘 자리는 맨 아래(로봇 점 위)에 알림 색(주의)으로 다시 그림 */}
+      {r.sim && fixed.map((q, i) => <polygon key={`f${i}`} data-u4-fixed={i} points={pts(q.map(([x, y]) => at(x, y)))}
+        style={{ fill: 'var(--accent)', fillOpacity: 0.08, stroke: 'var(--accent)', strokeWidth: 1.8, strokeDasharray: '6 4', pointerEvents: 'none' }} vectorEffect="non-scaling-stroke"><title>{FIXED_TITLE}</title></polygon>)}
       {left.length > 1 && <polyline points={pts(left)} fill="none" stroke="rgba(255,255,255,.75)" strokeWidth="4" strokeDasharray="2 12" strokeLinecap="round" data-u4-route="left" />}
       {done.length > 1 && <polyline id="done" points={pts(done)} fill="none" stroke="#00c389" strokeWidth="6" strokeLinejoin="round" strokeLinecap="round" data-u4-route="done" />}
       {wps.map(({ w, i }) => { const p = at(w.x, w.y), ok = nx != null && i < nx; return <g key={i} transform={`translate(${p[0].toFixed(0)},${p[1].toFixed(0)})`} data-u4-wp={i + 1} data-done={ok || undefined}>
@@ -399,6 +407,9 @@ function MapView({ c, r, b, run, route, avs, mid = false, inset = false, pick, w
         <circle r="46" fill="rgba(0,195,137,.10)" />
         {yaw != null && <path id="cone" d="M0 0 L60 -26 A66 66 0 0 1 60 26 Z" fill="rgba(0,195,137,.30)" />}
         <circle r="13" fill="#fff" stroke="#00c389" strokeWidth="5" /></g>}
+      {/* 막힌 자리 상자: 고정물이 몇 칸(4 px)뿐이면 로봇 점(지름 36 px)에 가려 안 보임(격리 실측 07:06) → 로봇 점 위에, 점보다 큰 칸으로 */}
+      {r.sim && fixed[blockedAt] && <polygon data-u4-blocked-at={blockedAt} points={pts(seenBox(fixed[blockedAt].map(([x, y]) => at(x, y)), BLOCKED_MIN_PX))}
+        style={{ fill: 'var(--warn)', fillOpacity: 0.25, stroke: 'var(--warn)', strokeWidth: 3, strokeDasharray: '6 4', pointerEvents: 'none' }} vectorEffect="non-scaling-stroke"><title>{BLOCKED_FIXED}</title></polygon>}
     </svg></div></div>;
 }
 /** 폰 조종 화면 작은 지도(시안 u1_2 .mm · 현장 판 위 라이다 · 로봇 점 가운데 · W31): 이 탭 지도 칸(MapView)을 반 크기(MINI)로 그대로 쓰고,
@@ -843,6 +854,28 @@ export const bodyLostAge = (s: { body_age_s?: number | null } | null | undefined
 /** 「본체 상태 없음 N 초」 · 2 분부터는 분 · 1 시간부터는 시간(칸이 넘치지 않게) */
 export const bodyLostLine = (a: number) => `본체 상태 없음 ${a < 120 ? `${Math.floor(a)} 초` : a < 3600 ? `${Math.floor(a / 60)} 분` : `${Math.floor(a / 3600)} 시간`}`;
 const COL_TAG: CSSProperties = { position: 'static', whiteSpace: 'normal', fontSize: '14px', fontWeight: '800', lineHeight: 1.35 };
+const NO_FIXED: [number, number][][] = [];
+export const FIXED_TITLE = '시뮬에만 있는 고정물';
+export const BLOCKED_FIXED = '지도 점선 칸 · 시뮬에만 있는 고정물';
+/** 몸(지도 m)에서 maxM 안의 가장 가까운 상자 번호(상자 변까지 거리) · 없으면 -1 */
+/** 막힌 자리 상자 최소 한 변(px · 로봇 점 바깥 고리 지름 36 px 보다 크게) */
+export const BLOCKED_MIN_PX = 44;
+/** 그림 px 상자를 가운데는 그대로 두고 한 변이 min 보다 작으면 min 으로 넓힌 네 귀 */
+export function seenBox(q: readonly (readonly [number, number])[], min: number): [number, number][] {
+  const xs = q.map((p) => p[0]), ys = q.map((p) => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, hw = Math.max(x1 - x0, min) / 2, hh = Math.max(y1 - y0, min) / 2;
+  return [[cx - hw, cy - hh], [cx + hw, cy - hh], [cx + hw, cy + hh], [cx - hw, cy + hh]];
+}
+export function nearBox(boxes: [number, number][][], at: { x?: number | null; y?: number | null } | null | undefined, maxM: number) {
+  if (!at || typeof at.x !== 'number' || typeof at.y !== 'number') return -1;
+  let best = -1, bd = maxM;
+  boxes.forEach((q, i) => {
+    const xs = q.map((p) => p[0]), ys = q.map((p) => p[1]);
+    const dx = Math.max(Math.min(...xs) - at.x!, 0, at.x! - Math.max(...xs)), dy = Math.max(Math.min(...ys) - at.y!, 0, at.y! - Math.max(...ys)), d = Math.hypot(dx, dy);
+    if (d <= bd) { bd = d; best = i; }
+  });
+  return best;
+}
 export const LENT_BLOCKED = '서버가 이 로봇의 실기 조종을 아직 허용하지 않았습니다 · 입력이 로봇에 가지 않을 수 있습니다';
 /** 허가로 조종권을 받은 사람에게 보이는 기체 관문 까닭(서버 server_drive_blocked 그대로 · 목록이 없으면 일반 한 줄) */
 const lentBlocked = (r: Robot) => {
@@ -1173,7 +1206,7 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
         value={name} disabled={busy} onChange={(e) => setName(e.target.value)} onBlur={rename} onKeyDown={(e) => { if (e.key === 'Enter') rename(); }} data-u4-name />
         : <div className="fld" style={{ fontWeight: 800 }} translate="no">{r.name}</div>)}
       {/* 기체번호: 값이 있으면 네 자씩 · 없으면 회색 할 일 「연결 때 받음」(빈 칸 없음 · mai 12/03 B2.3) */}
-      {row('기체번호', <b className={simLook || r.serial ? 'sval' : 'sval mu2'} translate="no" data-u4-serial>{simLook ? <>시뮬 로봇<small>시뮬 서버</small></> : r.serial ? serialGroups(r.serial) : '연결 때 받음'}</b>)}
+      {row('기체번호', <b className={simLook || r.serial ? 'sval' : 'sval mu2'} translate={simLook || r.serial ? 'no' : undefined} data-u4-serial>{simLook ? <>시뮬 로봇<small>시뮬 서버</small></> : r.serial ? serialGroups(r.serial) : '연결 때 받음'}</b>)}
       {/* 다듬기 16 (R132 · 팀장 11/29 18:31 「로봇 관리 누르면 담당 바꾸기」): 총괄의 담당 바꾸기 · 지정은 관리 묶음으로. 총괄이 아니면 정보 묶음에 읽기 줄 */}
       {!admin && row('담당', <div className={r.owner ? 'fld' : 'fld mu2'} data-u4-owner>{own ? '나' : r.owner ? ownerName(r) : '총괄이 지정합니다'}</div>)}
     </div>
@@ -1443,7 +1476,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 바닥 점 흐름 = 서버 state.applied [0] vx(앞 m/s) · [1] vy(왼 m/s) · [2] wz(왼쪽 돎 rad/s) · 연결(ONLINE)일 때만(측정 속도 칸은 아직 계약에 없음 · 조정 23:56)
   const drive = a && live ? { v: a[0] ?? 0, side: a[1] ?? 0, turn: a[2] ?? 0 } : null;
   // 바닥 표시: 관제 타일과 같은 판정(proto/u5 useAvail · GET /robots/availability state CHARGING / MAINTENANCE). 충전이면 관절값이 없을 때 엎드림
-  const avs = useAvail(c.cancel), av = avs?.get(r.id), pad: PadKind | null = av?.charging ? 'charge' : av?.job?.kind === 'maint' ? 'maint' : null;
+  const avs = useAvail(c.cancel), av = availOnRun(avs?.get(r.id), runOn(r, s)), pad: PadKind | null = av?.charging ? 'charge' : av?.job?.kind === 'maint' ? 'maint' : null;
   // 관절값이 없을 때 엎드림으로 그릴지 = 관제 타일과 같은 함수(proto/u5 lying: 충전 > 자세 보고 > 상태). 모형 · 아래 두 글이 이 하나를 따른다
   const down = tileLying({ x: r, act: actOf(r, false), charging: !!av?.charging });
   // 글도 모형과 같은 차례: 관절값이 오면 모형은 그 값대로라 자세 보고(LYING)만, 없으면 관제 타일 판단(down)
@@ -1666,12 +1699,22 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const alignBtn = realBot && located && mayAlign && hasMaps && !aligning, alignText = placed || stale ? ALIGN_AGAIN : ALIGN_FIRST;   // 맞춤 약함은 섬 한 줄(W118 round 2b) · 단추는 할 일만
   // 목표점 찍기(W119 · 팀장 00:37): 큰 보기 3D · 지도 칸에서 우클릭(PC) · 길게 누름(폰). 규칙 = goalpick(옛 앱 goTo) · 보내기 = goal.ts.
   //  조종권이 없으면 찍지 않고 섬에 조종권 글(peek) · 못 고르는 자리는 섬 주의 한 줄(옛 안내 글)
-  const gv = b.v && b.loc?.map_version_id === b.v.id ? b.v : null, [walls, setWalls] = useState<{ id: string; w: Uint8Array | null } | null>(null);
+  const pairTree = useTree(c.cancel, true), gv = b.v && b.loc?.map_version_id === b.v.id ? b.v : null, [walls, setWalls] = useState<{ id: string; w: Uint8Array | null; fixed: [number, number][][] } | null>(null);
   useEffect(() => {
     if (!gv) return undefined;
-    let live = true; loadWalls(api.imageUrl(gv.id), gv.width, gv.height).then((w) => { if (live) setWalls({ id: gv.id, w }); });
-    return () => { live = false; };
-  }, [gv?.id]);
+    // 막힌 칸 = 서버 판정과 같게(loadOccParts: 짝 시뮬 점유판, 없으면 그림 .196 · Codex 재검증 02:34 20). 판 나무가 오면 짝을 찾아 한 번 더
+    // 실기는 짝 시뮬 점유판을 쓰지 않는다: 이 판 그림 서버 규칙만(Codex 재검증 05:02 23 · 이 가지 전 웹이 허용한 칸은 그대로 허용)
+    // 시뮬 물체(23)는 시뮬 로봇에만 막힌 칸(시뮬 물리로 막힘 · 실기에는 없는 물체 · 지도 칸 점선 상자와 같은 모서리)
+    const objs = r.sim ? (gv.features.objects ?? []).map((o) => boxCorners(o).map(([x, y]) => toPixel(gv, x, y))) : [];
+    const stop = new AbortController();
+    loadOccParts(gv, r.sim ? floorsOf(pairTree.tree) : [], stop.signal).then(({ wall, fixed }) => { if (!stop.signal.aborted) setWalls({ id: gv.id, w: withObjects(wall, gv.width, gv.height, objs), fixed: r.sim ? fixed : [] }); });
+    return () => stop.abort();
+  }, [gv?.id, !!pairTree.tree, r.sim]);
+  // 시뮬 고정물(짝 시뮬 점유판의 작은 막힌 덩어리 · 배관 기둥 등): 조종 지도에 시뮬 물체와 같은 점선 상자. 「막혀서 멈췄습니다」면 몸에서 가장 가까운 상자(2 m 안)를 가리킨다
+  const fixed = walls && gv && walls.id === gv.id ? walls.fixed : NO_FIXED;
+  const goalNow = useGoal(r.id), goalRow0 = goalLine(goalNow);
+  const blockedAt = goalRow0 && goalNow?.state === 'failed' && goalNow.reason === 'BLOCKED' ? nearBox(fixed, b.loc, 2) : -1;
+  const goalRow = goalRow0 && blockedAt >= 0 ? { ...goalRow0, text: `${goalRow0.text} · ${BLOCKED_FIXED}` } : goalRow0;
   const goalPick = (src: GoalSrc) => {
     const st = rt.get(r.id).state, wall = walls?.id === gv?.id ? walls?.w ?? null : null;
     const grid: Grid | null = gv ? { w: gv.width, h: gv.height, res: gv.resolution, origin: gv.origin, free: wall ? (cx, ry) => !wall[ry * gv.width + cx] : null } : null;
@@ -1683,14 +1726,13 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   };
   /** 라이다 3D(큰 칸 · 작은 칸) 우클릭 = 가운데 3D 와 같은 규칙 · 못 가는 까닭은 말로(바닥 밖 · 지도 위치 없음 · 팀장 12/03 21:19 241) */
   const lidarPick = (p: { fwd: number; left: number } | null) => goalPick({ at: lidarGoalAt(b.loc, p), why: lidarGoalWhy(b.loc, p) });
-  const goalNow = useGoal(r.id), goalRow = goalLine(goalNow);
   useGoalClock(goalNow);
   // Esc = 목표 취소(옛 앱 Esc 취소). 목표가 있는 동안은 Esc 한 번이 목표만 지우고 큰 보기는 그대로(다음 Esc 가 돌아가기)
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if ((e.key === 'Escape' || e.code === 'Escape') && !field(e.target) && activeGoal(r.id) && cancelGoal(r.id)) { e.stopImmediatePropagation(); e.preventDefault(); } };
     addEventListener('keydown', k, true); return () => removeEventListener('keydown', k, true);
   }, [r.id]);
-  const map = mapOk ? <MapView c={c} r={r} b={b} run={run} route={route} avs={avs} inset={view !== 'map'} pick={vw === 'map' && !aligning ? goalPick : undefined} weak={weak} /> : <NoMap />;
+  const map = mapOk ? <MapView c={c} r={r} b={b} run={run} route={route} avs={avs} inset={view !== 'map'} pick={vw === 'map' && !aligning ? goalPick : undefined} weak={weak} fixed={fixed} blockedAt={blockedAt} /> : <NoMap />;
   // 작은 칸: 임무 전 = 깊이(없으면 라이다) · 큰 칸이 이미 그것이면 앞 카메라(지도 칸 없음 · W48 팀장 11:02). 임무 중 = 지도(지도가 크면 앞 카메라)
   // 작은 칸 규칙(팀장 11/30 11:55): 큰 칸이 깊이 · 라이다 · 지도면 작은 칸은 앞 카메라(안전 · 카메라는 늘 보임).
   // 큰 칸이 카메라면 임무 전은 라이다, 임무 중은 지도(W48 · 임무 중은 지도를 씀)

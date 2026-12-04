@@ -21,7 +21,7 @@ const WALL = 102;   // 255 × 0.4
 
 /** 판 그림(<image>, 쿠키로 따로 받음)을 앱 색으로. 나머지 속성(onLoad·onError·transform·style…)은 <image> 그대로.
  *  tint = 벽만 그 색으로(빈 곳·미확인은 투명) — 층 겹쳐 보기 */
-export function MapImage({ id, style, tint, ...rest }: { id: string; width: number; height: number; tint?: string } & Omit<SVGProps<SVGImageElement>, 'href' | 'filter'>) {
+export function MapImage({ id, src, style, tint, ...rest }: { id: string; width: number; height: number; tint?: string; /** 고친 그림 미리 보기(점 정리 blob 주소) */ src?: string } & Omit<SVGProps<SVGImageElement>, 'href' | 'filter'>) {
   const f = `fh-tint${useId().replace(/:/g, '')}`, tones = tint ? [[TINT[0][0], tint]] : TINT;
   return <>
     <filter id={f} x="0" y="0" width="1" height="1" colorInterpolationFilters="sRGB">
@@ -33,7 +33,7 @@ export function MapImage({ id, style, tint, ...rest }: { id: string; width: numb
       <feMerge result="all">{tones.map((_, i) => <feMergeNode key={i} in={`c${i}`} />)}</feMerge>
       <feComposite in="all" in2="SourceAlpha" operator="in" />
     </filter>
-    <image href={api.imageUrl(id)} filter={`url(#${f})`} style={{ imageRendering: 'pixelated', opacity: 'var(--fh-map-a, 1)', ...style }} {...rest} />
+    <image href={src ?? api.imageUrl(id)} filter={`url(#${f})`} style={{ imageRendering: 'pixelated', opacity: 'var(--fh-map-a, 1)', ...style }} {...rest} />
   </>;
 }
 

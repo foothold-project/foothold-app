@@ -12,7 +12,7 @@ import { Accum } from '../../lidaracc';
 import { DEPTH_V2_CH, RETRY_MS, closedText, driveMediaUrl, noteRx } from '../../drivemedia';
 import { CAM_FOV, camPose, probe, shot, site, siteKey, type Site } from './simcam';
 
-type At = { x: number; y: number; yaw: number };
+export type At = { x: number; y: number; yaw: number };
 const live = (p: Partial<DriveFeed>): DriveFeed => ({ state: 'live', why: '', at: performance.now(), seq: 0, img: '', xyz: new Float32Array(0), n: 0, frame: '', truncated: false, ver: 0, range: null, pose: null, ...p });
 
 /** matplotlib Spectral 11 칸(Depth Anything V2 그림 색표). Spectral_r 로 쓴다: t = 1(가까움) → 첫 칸 진한 빨강 */
@@ -192,19 +192,29 @@ export function lidarScan(s: Site, q: At, cam: THREE.PerspectiveCamera, rnd = Ma
   return { xyz: Float32Array.from(out), n: out.length / 3 };
 }
 
+/** 라이다 한 틱의 상태(훅 밖에서 시험하려고 따로 둠) */
+export type LidarTick = { last: At | null; still: number; acc: Accum | null; n: number };
+/** 한 틱: 움직였거나 서 있은 지 STILL_SCANS 판 안이면 새로 재어 쌓음 → 쌓은 판. 서 있어 재지 않음 · 못 잼 = null.
+ *  센서 흐름 「받는 값」 은 실제로 만든 새 판만 셈(drivemedia 「그린 새 판」 · Codex 재검증 21: 서 있을 때 빈 틱도 2 Hz 로 셌음) */
+export function lidarStep(st: LidarTick, s: Site, q: At, scan: (s: Site, q: At) => { xyz: Float32Array; n: number } | null, note?: (k: string) => void) {
+  // 서 있어도 STILL_SCANS 판(약 몇 초)까지는 흔든 빔으로 더 쏴 쌓는다(Mid-360 비반복 결) · 그 뒤엔 움직일 때만
+  if (moved(st.last, q)) st.still = 0; else if (++st.still > STILL_SCANS) return null;
+  const r = scan(s, q);
+  if (!r) return null;
+  st.last = q;
+  const a = st.acc ??= new Accum();
+  a.add(r.xyz, r.n);
+  note?.(`sim:${++st.n}`);
+  return a;
+}
 /** 시뮬 · 데모 라이다 칸: 잰 점을 쌓은 frame odom 판(자리 z = 바닥 + 0.3 · lidar3d FLOOR_DZ 와 짝). 현장 3D 가 없으면 null */
 export function useSimLidar(v: MapVersion | null | undefined, at: At | null, on: boolean, robot: string): DriveFeed | null {
-  const [f, setF] = useState<DriveFeed | null>(null), last = useRef<At | null>(null), cam = useRef<THREE.PerspectiveCamera | null>(null), acc = useRef<Accum | null>(null), still = useRef(0);
+  const [f, setF] = useState<DriveFeed | null>(null), cam = useRef<THREE.PerspectiveCamera | null>(null), st = useRef<LidarTick>({ last: null, still: 0, acc: null, n: 0 });
   const has = useSiteTick(v, at, on, LIDAR_MS, (s, q) => {
-    // 서 있어도 STILL_SCANS 판(약 몇 초)까지는 흔든 빔으로 더 쏴 쌓는다(Mid-360 비반복 결) · 그 뒤엔 움직일 때만
-    if (moved(last.current, q)) still.current = 0; else if (++still.current > STILL_SCANS) { setF((o) => (o && performance.now() - o.at > 1000 ? { ...o, at: performance.now() } : o)); return; }
-    const r = lidarScan(s, q, cam.current ??= new THREE.PerspectiveCamera());
-    if (!r) return;
-    last.current = q;
-    const a = acc.current ??= new Accum();
-    a.add(r.xyz, r.n);
+    const a = lidarStep(st.current, s, q, (s2, q2) => lidarScan(s2, q2, cam.current ??= new THREE.PerspectiveCamera()), robot ? (k) => noteRx(robot, 'lidar', k) : undefined);
+    if (!a) { if (st.current.still > STILL_SCANS) setF((o) => (o && performance.now() - o.at > 1000 ? { ...o, at: performance.now() } : o)); return; }   // 서 있음 = 판 그대로 · 못 잼 = 그대로
     setF(live({ xyz: a.xyz, n: a.n, ver: a.ver, frame: 'odom', pose: { x: q.x, y: q.y, z: s.z + 0.3, yaw: q.yaw } }));
   });
-  useEffect(() => { acc.current?.clear(); last.current = null; setF(null); }, [robot, v?.id]);   // 로봇 · 지도판이 바뀌면 새로 쌓음
+  useEffect(() => { st.current.acc?.clear(); st.current.last = null; setF(null); }, [robot, v?.id]);   // 로봇 · 지도판이 바뀌면 새로 쌓음
   return on && has ? f : null;
 }

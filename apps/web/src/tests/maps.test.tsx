@@ -10,7 +10,7 @@ import { pcBoard } from '../pcboard';
 import type { MapDiff, MapFeatures, MapSite, MapVersion, RobotSummary, SiteTree, User } from '../../../contracts/ts';
 import { Root } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
-import { FLOOR_EXISTS, SIM_SAVE, floorTaken, Shapes, TRAIL_WHY, areaText, floorName, meters, pixelTo, toPixel, NO_APPROVED_SIM } from '../screens/maps';
+import { FLOOR_EXISTS, SIM_SAVE, floorTaken, Shapes, areaText, floorName, meters, pixelTo, toPixel, NO_APPROVED_SIM } from '../screens/maps';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { featSub, kept } from '../screens/mapedit';
 import { FactoryImage } from '../mapframe';
@@ -591,11 +591,38 @@ describe('지도 편집 — 보기/편집 토글·권한', () => {
     expect(card('요소 창')).toBeTruthy();                                                                  // 같은 화면 요소 창에서 구역 속성
     expect(writes()).toEqual([]);
   });
+  it('시안 u7_5 점 정리: 떠 있는 점을 지워 미리 보이고 「다듬기 · 떠 있는 점 N 지움」 · 저장 = 다듬은 그림 올림 → 판 YAML 잇기 → 그 업로드로 새 판(조정 12/05 00:27)', async () => {
+    const png = new Blob(['png'], { type: 'image/png' });
+    vi.stubGlobal('createImageBitmap', async () => ({}));
+    const U = URL as unknown as { createObjectURL?: unknown; revokeObjectURL?: unknown }, had = [U.createObjectURL, U.revokeObjectURL];
+    U.createObjectURL = () => 'blob:tidy'; U.revokeObjectURL = () => {};
+    const ctx = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
+      const w = this.width, h = this.height;
+      return { drawImage() {}, putImageData() {}, getImageData: () => { const d = new Uint8ClampedArray(w * h * 4).fill(180); const c = ((h >> 1) * w + (w >> 1)) * 4; d[c] = 0; return { data: d }; } } as never;
+    });
+    const blob = vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb) => cb(png));
+    serve(editSrv({ ...saved201, 'GET /map-versions/v2/image': { status: 200, body: null },
+      'POST /uploads': { status: 201, body: { upload_id: 'up-raw', sha256: 'cd'.repeat(32) } },
+      'POST /map-versions/v2/derived-upload': { status: 201, body: { upload_id: 'up-tidy', sha256: 'cd'.repeat(32) } } }));
+    await startEdit();
+    await click($('[data-u7-tool="points"]')); await flush();
+    expect($('[data-tidy]')?.textContent).toContain('다듬기 · 떠 있는 점 1 지움');
+    expect($('[data-u7-tool="points"]')!.getAttribute('aria-pressed')).toBe('true');
+    expect($('[data-editing]')!.textContent).toBe('편집 중 · 저장 안 됨');
+    expect(canvas().querySelector('image')!.getAttribute('href')).toBe('blob:tidy');   // 미리 보기 = 다듬은 그림
+    await save('떠 있는 점 정리');
+    expect(writes()).toEqual(['POST /uploads', 'POST /map-versions/v2/derived-upload', 'POST /floors/f1/map-versions']);
+    expect(sent('POST', '/uploads')[0].body).toBe(png);
+    expect(sent('POST', '/map-versions/v2/derived-upload')[0].body).toEqual({ image: 'up-raw' });
+    expect(body().image).toBe('up-tidy'); expect(body().base_version_id).toBe('v2');
+    [U.createObjectURL, U.revokeObjectURL] = had; ctx.mockRestore(); blob.mockRestore();
+  });
   it('시안 u7_5: 금지 구역 = 접근 금지 그리기 · 바꾸면 편집 중 · 저장 안 됨', async () => {
     serve(editSrv());
     await startEdit();
     const t = (k: string) => $(`[data-u7-tool="${k}"]`)!;
-    expect(['object', 'points'].map((k) => t(k).getAttribute('aria-disabled'))).toEqual(['true', 'true']);
+    expect(t('object').hasAttribute('disabled')).toBe(false);                  // 물체 추가 = 이 판의 시뮬 물체(조정 12/05 00:27 (나))
+    expect(t('points').hasAttribute('disabled')).toBe(false);                   // 점 정리 = 떠 있는 점 지운 새 판(조정 12/05 00:27)
     expect($('[data-editing]')!.textContent).toBe('편집 중');
     await click(t('nogo'));
     expect(btn('접근 금지', card('편집 도구'))!.getAttribute('aria-pressed')).toBe('true');
@@ -603,6 +630,41 @@ describe('지도 편집 — 보기/편집 토글·권한', () => {
     await drag(0, 0, 1, 1);
     expect($('[data-editing]')!.textContent).toBe('편집 중 · 저장 안 됨');
     expect(writes()).toEqual([]);
+  });
+  it('23 시뮬 물체: 물체 추가 → 지도를 누르면 점선 상자 · 가로 · 세로 · 높이 · 돌림 고침 · 저장에 features.objects (조정 12/05 00:27 (나))', async () => {
+    serve(editSrv(saved201));
+    await startEdit();
+    const t = $('[data-u7-tool="object"]')!;
+    await click(t);
+    expect(t.getAttribute('aria-pressed')).toBe('true');
+    expect($('[data-object-note]')!.textContent).toBe('점선은 시뮬에만 있는 것 · 실측 점은 그대로 둡니다');
+    await tap(1, 0);
+    const box = canvas().querySelector('[data-objects] polygon')!;
+    expect(box.getAttribute('data-object')).toBe('물체 1');
+    expect((box as SVGElement).style.strokeDasharray).toBe('6 4');                // 점선 = 시뮬에만
+    expect($('[data-edit-objects]')!.textContent).toBe('시뮬 물체 놓는 중');
+    expect($('[data-editing]')!.textContent).toBe('편집 중 · 저장 안 됨');
+    const size = (k: string) => $(`[data-object-size="${k}"]`) as HTMLInputElement;
+    await setVal(size('sx'), '1.4'); await setVal(size('sy'), '0.9'); await setVal(size('h'), '1.6'); await setVal(size('yaw'), '90');
+    expect($('[data-size-card="높이 m"]')!.textContent).toBe('1.6높이 m');
+    expect($('[data-size-card="돌림"]')!.textContent).toBe('90°돌림');
+    await setVal(size('h'), '9');                                                    // 계약 높이 5 m 넘음 → 저장 전 화면 검사
+    await save('펌프 설치 예정');
+    expect(writes()).toEqual([]);
+    expect($('[data-bad]')!.textContent).toContain('높이는 0보다 크고 5 m 이하로 입력하세요.');
+    await setVal(size('h'), '1.6');
+    await save('펌프 설치 예정');
+    expect(writes()).toEqual(['POST /floors/f1/map-versions']);
+    const o = (body().features as unknown as { objects: { name: string; x: number; y: number; yaw: number; sx: number; sy: number; h: number }[] }).objects;
+    expect(o.map((b) => [b.name, near([[b.x, b.y]])[0], b.sx, b.sy, b.h, Math.round(b.yaw * 1000) / 1000])).toEqual([['물체 1', [1, 0], 1.4, 0.9, 1.6, 1.571]]);
+  });
+  it('23 시뮬 물체가 없는 판은 저장에 objects 키를 보내지 않음(옛 서버 · 같은 판 비교)', async () => {
+    serve(editSrv(saved201));
+    await startEdit();
+    await dotTool('접근 금지'); await tap(0, 0); await tap(1, 0); await tap(1, 1);
+    await click(btn('닫기', card('그리기')));
+    await save();
+    expect('objects' in body().features).toBe(false);
   });
   it('운영 관리자도 새 판으로 저장(10-27) — 옛 서버가 201 PENDING 이면 대기로 받았다고 안내(내 요청 보기 없음), 승인 판을 그대로 보임·배지 다시 받기 / 총괄도 승인 판 없는 층은 토글 없음', async () => {
     const P3 = ver('v3', 3, { base_version_id: 'v2', source: 'EDIT', status: 'PENDING', created_by: LEE.id });
@@ -2436,7 +2498,8 @@ describe('지도 탭 · 시안 u7', () => {
   });
 
   it('u7_3 층 화면 왼쪽 칸: 이 지도(넓이 · 해상도 · 만든 방법 · 3D 모형) · 보이기(구역 · 지점 · 연결점 · 벽 선) 끄면 지도에서 빠짐', async () => {
-    serve(signedIn(KIM));
+    const TR = { items: [{ run_id: 'r1', robot_id: 'k1', robot_name: 'K-11', started_at: '2026-12-04T12:00:00Z', points: [[0, 0], [1, 1], [2, 1]] }] };
+    serve(signedIn(KIM, { 'GET /map-versions/v2/trails': { status: 200, body: TR } }));
     await open('#/map');
     const side = card('지도 정보');
     const kv = side.querySelector('[aria-label="이 지도"]')!.textContent!;
@@ -2449,8 +2512,14 @@ describe('지도 탭 · 시안 u7', () => {
     expect($$('[data-map] [data-waypoint]')).toHaveLength(1);
     await click(tog('waypoints'));
     expect($$('[data-map] [data-waypoint]')).toHaveLength(0);
-    expect(side.textContent).not.toContain('충전소');   // 지나온 경로는 시안대로 두되 서버 기록이 없어 꺼 둔 채(까닭 한 줄)
-    expect(tog('trail').disabled).toBe(true); expect(side.querySelector('[data-trail-why]')!.textContent).toBe(TRAIL_WHY);
+    expect(side.textContent).not.toContain('충전소');
+    expect($$('[data-map] [data-trail]')).toHaveLength(0);                       // 지나온 경로(LIST 24): 켜면 서버 자취를 받아 그림
+    await click(tog('trail')); await flush();
+    expect(sent('GET', '/map-versions/v2/trails')).toHaveLength(1);
+    expect($$('[data-map] [data-trail="r1"] polyline')).toHaveLength(1);
+    expect(side.querySelector('[data-trail-why]')!.textContent).toBe('최근 24 시간 실행 1 건');
+    await click(tog('trail'));
+    expect($$('[data-map] [data-trail]')).toHaveLength(0);
   });
 
 

@@ -2,7 +2,7 @@
 // 나무·판·그림·요소는 서버 값 그대로 그린다. 편집 도구는 screens/mapedit.tsx(W4b), 판 비교·되돌리기는 screens/mapdiff.tsx(W4c), 로봇 점은 위치-판 묶기(D5) 뒤.
 // 편집 저장·되돌리기·올리기는 누구나 바로 새 승인 판(10-27 결재 없음). 옛 PENDING 판은 «저장 기록»에 «적용 안 됨»으로 보인다. 화면 글에는 «판»을 쓰지 않는다(11-04 — 저장 시각·만든 사람으로 부름).
 // 큰 그림은 <image> 가 쿠키로 따로 받는다 — 불러오기·실패는 이 칸 안 글로만, 머리줄·STOP 은 경계(App Guard) 밖.
-import { useLang } from '../lang';
+import { useLang, type Lang } from '../lang';
 import { mapName, placeLabel } from './u7/map-names';
 import { keptMission } from './missiontab';
 import { Map3D, modelOf } from './map3d';
@@ -12,7 +12,7 @@ import { Thumb } from './mapthumb';
 import { Empty } from '../empty';
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import type { MapBuilding, MapFeatures, MapFloor, MapSite, MapUpload, MapVersion, MapZone, Scenario, SiteTree } from '../../../contracts/ts';
+import type { MapBuilding, MapFeatures, MapFloor, MapSimObject, MapSite, MapTrail, MapUpload, MapVersion, MapZone, Scenario, SiteTree } from '../../../contracts/ts';
 import { ApiFail, api } from '../api';
 import type { Robot, Tone, User } from '../fake';
 import { MapFrame, MapImage } from '../mapframe';
@@ -52,7 +52,7 @@ const scenRun = (x: Scenario, places: Place[], vers: Record<string, MapVersion>)
 /** 판 그림 + 저장된 요소(구역·지점·연결점·지우개·벽 선). 그림을 못 받으면 칸 안 글 + 다시 불러오기 */
 export type Layers = Record<'zones' | 'waypoints' | 'connectors' | 'edits', boolean>;
 export function MapView({ v, fill, terrain, show, children }: { v: MapVersion; fill?: boolean; terrain?: boolean; show?: Layers; children?: ReactNode }) {
-  const framing = useFit(v), f = show ? { zones: show.zones ? v.features.zones : [], waypoints: show.waypoints ? v.features.waypoints : [], connectors: show.connectors ? v.features.connectors : [], edits: show.edits ? v.features.edits : [] } : v.features;
+  const framing = useFit(v), f = show ? { zones: show.zones ? v.features.zones : [], waypoints: show.waypoints ? v.features.waypoints : [], connectors: show.connectors ? v.features.connectors : [], edits: show.edits ? v.features.edits : [], objects: v.features.objects } : v.features;   // 시뮬 물체(23)는 이 판에 있으면 늘(보이기 줄 없음 · 승인 화면 그대로)
   // 지형은 바닥 전체가 작업 공간이다. 물체 하나의 벽 범위로 잘라 시작하지 않는다.
   if (terrain) framing.fit = framing.full;
   const [at, setAt] = useState<'wait' | 'ok' | 'bad'>('wait'), [n, setN] = useState(0);
@@ -106,8 +106,8 @@ const IN_USE: Partial<Record<Kind, string>> = {
 };
 /** 장소 바꾸기 실패 = 무엇이 + 어떻게(U8). 403 은 서버 문구 그대로 */
 /** 데모(SIM) 현장의 지도 · 장소 저장은 서버가 409 SIM_PLACE_BY_TERRAIN 로 막는다 · 날것 대신 이 한 줄 */
-/** 「지나온 경로」 켜기를 막는 까닭(서버가 로봇이 지나온 길 기록을 아직 주지 않음) */
-export const TRAIL_WHY = '지나온 경로는 서버가 아직 기록을 주지 않아 켤 수 없습니다.';
+/** 「지나온 경로」 켰을 때 한 줄(받는 중 · 줄 수 · 없음 · 실패) */
+export const trailNote = (t: { list: MapTrail[] | null; bad?: boolean }, lang: Lang = 'ko') => t.bad ? '지나온 경로를 받지 못했습니다.' : !t.list ? '지나온 경로를 받는 중' : t.list.length ? (lang === 'en' ? `${t.list.length} runs in the last 24 hours` : `최근 24 시간 실행 ${t.list.length} 건`) : '최근 24 시간 이 지도에서 돈 실행이 없습니다.';
 export const SIM_SAVE = '데모 현장 지도 판은 서버에서 아직 바꿀 수 없습니다. 판 편집 · 올리기 · 되돌리기는 실제 현장만 됩니다.';
 /** 같은 층 번호가 이미 있음(현장 층 추가 409 · A1) */
 export const FLOOR_EXISTS = '이 현장에 같은 층 번호가 이미 있습니다. 다른 층 번호를 넣으세요.';
@@ -416,6 +416,25 @@ function Floor({ p, sel, setSel, toAdmin, run, user, robots, places, cancel, top
 }
 
 /** 지도 위 시나리오 경로 미리보기(목록에서 마우스를 올린 시나리오 — 이 층 지점만, 번호 + 점선) */
+/** 지나온 경로 겹(LIST 24 · 시안 u7_3 「보이기 · 지나온 경로」): 실행마다 한 줄, 최근 것이 진하게. 5 m 넘게 건너뛴 자세(다시 띄움 · 순간 이동)는
+ *  줄을 끊는다. 로봇 이름은 로봇마다 가장 최근 실행 끝 한 번만 */
+export const trailRuns = (pts: readonly (readonly [number, number])[], gap = 5) => {
+  const out: [number, number][][] = [];
+  pts.forEach(([x, y], i) => { const q = pts[i - 1]; if (!q || Math.hypot(x - q[0], y - q[1]) > gap) out.push([]); out[out.length - 1].push([x, y]); });
+  return out.filter((r) => r.length > 1);
+};
+function Trails({ v, list }: { v: Pick<MapVersion, 'origin' | 'resolution' | 'height' | 'width'>; list: MapTrail[] }) {
+  const rr = Math.max(v.width, v.height) / 160, named = new Set<string>();
+  return <g data-trails style={{ pointerEvents: 'none' }}>{list.map((t, i) => {
+    const runs = trailRuns(t.points), last = runs[runs.length - 1]?.[runs[runs.length - 1].length - 1], first = !named.has(t.robot_id);
+    named.add(t.robot_id);
+    const [ex, ey] = last ? toPixel(v, last[0], last[1]) : [0, 0];
+    return <g key={t.run_id} data-trail={t.run_id} style={{ opacity: Math.max(0.35, 1 - i * 0.1) }}>
+      {runs.map((r, k) => <polyline key={k} points={r.map(([x, y]) => toPixel(v, x, y).join(',')).join(' ')} style={{ fill: 'none', stroke: 'var(--pr)', strokeWidth: 2, strokeLinejoin: 'round' }} vectorEffect="non-scaling-stroke" />)}
+      {last && first && <><circle cx={ex} cy={ey} r={rr * 0.5} style={{ fill: 'var(--pr)' }} />
+        <text x={ex + rr * 0.8} y={ey - rr * 0.6} fontSize={rr * 1.6} style={{ fill: 'var(--pr)', fontWeight: 700, paintOrder: 'stroke', stroke: 'var(--bg)', strokeWidth: rr * 0.3 }}>{t.robot_name}</text></>}</g>; })}</g>;
+}
+
 function Route({ v, x, floor }: { v: Pick<MapVersion, 'origin' | 'resolution' | 'height' | 'width'>; x: Scenario; floor: string }) {
   const on = x.waypoints.filter((w) => w.floor_id === floor), rr = Math.max(v.width, v.height) / 60;
   return <g data-route={x.id} style={{ pointerEvents: 'none' }}>
@@ -514,6 +533,14 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
   const mkBtn = (e?: { currentTarget: Element }) => { if (e) shut(e as never); setMk(true); };
   // 지도 탭 층 화면 왼쪽 칸(시안 u7_3 · u7_4): 층 단추 · 보이기 · 이 지도 · 저장 기록. 받은 값만(보정 · 충전소 · 지나온 경로는 값 없음 · 점 · 카메라는 서버 값이 있을 때)
   const [lay, setLay] = useState<Layers>({ zones: true, waypoints: true, connectors: true, edits: true }), left = !sim && !editing;
+  const [trail, setTrail] = useState(false), [trails, setTrails] = useState<{ id: string; list: MapTrail[] | null; bad?: boolean } | null>(null);   // 지나온 경로(LIST 24)
+  useEffect(() => {
+    if (!trail || !v) return;
+    let live = true;
+    setTrails({ id: v.id, list: null });
+    api.trails(v.id, cancel).then((r) => { if (live) setTrails({ id: v.id, list: r.items }); }, () => { if (live) setTrails({ id: v.id, list: [], bad: true }); });
+    return () => { live = false; };
+  }, [trail, v?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   const bar = <div className="mx-bar">
       {top}{editing && side}
       {left && <b className="mp-ftitle">{mapName(p.building.name, lang)} · {mapName(p.floor.name, lang)}{now && <span className="lv-chip ok">{howMade(now)} · v{now.number}</span>}</b>}{/* 편집 중 층 바꾸기·나가기는 기존 «저장 안 한 편집» 확인으로(잠그지 않음) */}
@@ -540,8 +567,8 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
       <span ref={setSlot} style={{ display: 'contents' }} />
     </div>;
   // 편집 머리줄 3D 보기 = 보기 화면 3D 와 같은 모형(보기만) · 보기 머리줄의 «3D 로 보기» 자리도 같이 넘겨 2D·3D 가 같은 x 에 선다
-  const edit3 = editing && has3D ? (demo3 ? <DemoSite3D key={`e${editing.id}`} nogo robots={robots} floor={p.floor.id} vid={editing.id} />
-    : <Map3D key={`e${editing.id}`} v={editing} robots={robots} factory={factoryDemo(p) || factoryFrame(editing)} missing={() => undefined} />) : undefined;
+  const edit3 = editing && has3D ? (objects: MapSimObject[]) => (demo3 ? <DemoSite3D key={`e${editing.id}`} nogo robots={robots} floor={p.floor.id} vid={editing.id} objects={objects} />
+    : <Map3D key={`e${editing.id}`} v={editing} robots={robots} factory={factoryDemo(p) || factoryFrame(editing)} missing={() => undefined} objects={objects} />) : undefined;
   const voxBtn = (vox || sb) ? <button type="button" className="btns" tabIndex={-1} style={{ height: '46px', padding: '0 18px', fontSize: '14px' }}>{ic(16, CUBE)}3D 로 보기</button> : undefined;
   const main = editing ? <Editor v={editing} p={p} cancel={cancel} slot={slot} pick={(m) => <SideTitle n={m} />} name={name} view3={edit3} extra={left ? voxBtn : undefined} toScen={toScen} quit={() => setEditing(null)} recheck={reload} moved={!!back && editing === back && !!list && now?.id !== back.id}
         saved={(x) => { setEditing(null); if (x.status === 'PENDING') { setSel(''); setDone(asked); told(); }
@@ -550,11 +577,11 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
       <div className="mx-map">
         {v && cmp ? <div className="mx-scroll"><Compare key={v.id} v={v} list={list!} name={savedAs} cancel={cancel} gone={() => { setCmp(false); setDone({ text: '비교할 기록을 찾을 수 없습니다. 지워졌을 수 있어 저장 기록을 다시 받았습니다.' }); reload(); }} />
             <div className="fh-row"><button type="button" className="btn" onClick={() => setCmp(false)}>비교 닫기</button></div></div>
-          : v && show3 && !on3d && demo3 ? <DemoSite3D key={v.id} nogo={lay.zones} robots={robots} floor={p.floor.id} vid={v.id} />
+          : v && show3 && !on3d && demo3 ? <DemoSite3D key={v.id} nogo={lay.zones} robots={robots} floor={p.floor.id} vid={v.id} objects={v.features.objects} />
           : v && show3 && !on3d ? <Map3D key={v.id} v={v} robots={robots} factory={factoryDemo(p) || factoryFrame(v)} missing={(why) => { setM3(false); setDone({ text: `${why || '이 층은 3D 모형이 없습니다.'} 2D 지도로 봅니다.` }); }} />
           : v && on3d ? (vox ? <VoxelView key={v.id} v={v} cancel={cancel} /> : <SlamSavedView key={v.id} robot={sb!.robot_id} session={sb!.session_id} cancel={cancel} />)
           : v ? <>
-            <MapView key={v.id} v={v} fill terrain={!!p.floor.terrain_id} show={left ? lay : undefined}>{hov && <Route v={v} x={hov} floor={p.floor.id} />}</MapView>
+            <MapView key={v.id} v={v} fill terrain={!!p.floor.terrain_id} show={left ? lay : undefined}>{left && trail && trails?.id === v.id && trails.list && <Trails v={v} list={trails.list} />}{hov && <Route v={v} x={hov} floor={p.floor.id} />}</MapView>
             {left && splat && <MapSplat key={splat} version={v.id} />}
           </>
           : list && !err && left && !sim ? <FloorScan floor={p.floor.id} user={user} robots={robots} demo={demoOf(p.site)} scan={own ? () => mkBtn() : null}
@@ -619,10 +646,10 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
     {lays && <div role="group" aria-label="보이기" data-map-layers><div className="h3">보이기</div>
       {LAY.filter(([k]) => !show3 || k === 'zones').map(([k, t, c]) => <label key={k} className="lay" data-map-layer={k}><i className="sw2" style={{ background: c }} aria-hidden="true" />{show3 ? '금지 구역' : t}
         <input type="checkbox" role="switch" className="u7-hide" checked={lay[k]} onChange={() => setLay({ ...lay, [k]: !lay[k] })} /><span className={`sw${lay[k] ? ' on' : ''}`} aria-hidden="true" /></label>)}
-      {/* 「지나온 경로」: 서버에 로봇이 지나온 길 기록(계약 · API)이 아직 없다 → 꺼 둔 채 까닭 한 줄 */}
-      <label className="lay" data-map-layer="trail" aria-disabled="true" style={{ opacity: 0.55 }} title={TRAIL_WHY}><i className="sw2" style={{ background: 'var(--pr)' }} aria-hidden="true" />지나온 경로
-        <input type="checkbox" role="switch" className="u7-hide" checked={false} disabled aria-describedby="mp-trail-why" /><span className="sw" aria-hidden="true" /></label>
-      <p className="mu2" id="mp-trail-why" style={{ fontSize: '11.5px', margin: '2px 8px 0' }} data-trail-why>{TRAIL_WHY}</p></div>}
+      {/* 「지나온 경로」(LIST 24): 서버 GET /map-versions/{id}/trails · 최근 24 시간 실행 자취 */}
+      {!show3 && <label className="lay" data-map-layer="trail"><i className="sw2" style={{ background: 'var(--pr)' }} aria-hidden="true" />지나온 경로
+        <input type="checkbox" role="switch" className="u7-hide" checked={trail} onChange={() => setTrail(!trail)} aria-describedby="mp-trail-why" /><span className={`sw${trail ? ' on' : ''}`} aria-hidden="true" /></label>}
+      {trail && !show3 && v && trails?.id === v.id && <p className="mu2" id="mp-trail-why" style={{ fontSize: '11.5px', margin: '2px 8px 0' }} data-trail-why>{trailNote(trails, lang)}</p>}</div>}
     {v && <div aria-label="이 지도"><div className="h3" style={{ marginTop: '22px' }}>이 지도</div><div className="kv">{kv.map(([k, x]) => <Fragment key={k}><span>{k}</span><b className={x === NA ? 'mu2' : undefined}>{x}</b></Fragment>)}</div></div>}
     {/* 3D 지도 파일 판: 지도 요소 칸(편집 때만 · B1)에 있던 「시뮬 지형 수정하기」 길을 이 칸으로 */}
     {v && vox && <div data-voxel-summary style={{ marginTop: '16px', fontSize: '12.5px', lineHeight: '1.55' }}><p className="mu2" style={{ margin: 0 }}>3D 지도 파일에서 만든 지도입니다. 연결된 시뮬 지형이 함께 만들어졌습니다.</p>

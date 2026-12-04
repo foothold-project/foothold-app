@@ -165,7 +165,7 @@ function MapLook({ ed, route, x, r, robots, user, p, name, sel, setSel, pending,
     {!sim && <div className="g dk" style={{ left: '24px', top: '24px', width: '380px', padding: '18px', borderRadius: '18px', zIndex: 3 }} data-map-robot>
       <div className="row" style={{ gap: '12px' }}><span style={{ width: '40px', height: '40px', borderRadius: '12px', background: 'rgba(0,195,137,.18)', color: '#00c389', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IC.robot} /></span>
         <b style={{ fontSize: '22px' }} translate="no">{card ? card.name : '로봇 고르지 않음'}</b>
-        {card && <span className="g dk pill" style={{ position: 'static', marginLeft: 'auto', height: '26px', fontSize: '12px' }} data-map-robot-kind>{KIND_NAME[robotKind(card)]}{card.location?.floor_id === route.floor ? ' · 이 층' : ''}</span>}</div>
+        {card && <span className="g dk pill" style={{ position: 'static', marginLeft: 'auto', height: '26px', fontSize: '12px' }} data-map-robot-kind>{`${KIND_NAME[robotKind(card)]}${card.location?.floor_id === route.floor ? ' · 이 층' : ''}`}</span>}</div>
       <div style={{ fontSize: '16px', fontWeight: '800', margin: '12px 0 8px' }} className="u6-ellip" data-map-name>{name || '새 임무'}</div>
       <div style={{ height: '4px', borderRadius: '2px', background: 'rgba(255,255,255,.08)' }}><i style={{ display: 'block', width: '0%', height: '4px', borderRadius: '2px', background: '#00c389' }} /></div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px', marginTop: '14px' }}>

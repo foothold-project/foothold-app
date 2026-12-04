@@ -161,3 +161,20 @@ describe('시뮬 깊이 V2 올림 틀(12/03 · server drive_media.sim_input)', (
     expect(shotPieces(Uint8Array.of(0xff, 0xd8, 0xff, 0xd9)).length).toBe(1);
   });
 });
+
+describe('시뮬 라이다 받는 값(Codex 재검증 21)', () => {
+  it('새 판을 만든 틱만 셈 · 서 있어 재지 않음 · 못 잼은 세지 않음', async () => {
+    const { lidarStep, STILL_SCANS } = await import('../screens/u4/simsense');
+    const st = { last: null, still: 0, acc: null, n: 0 }, notes: string[] = [], note = (k: string) => notes.push(k);
+    const site = {} as never, q = { x: 1, y: 2, yaw: 0 };
+    let ok = true; const scan = () => (ok ? { xyz: pts([1, 0, 0], [0, 1, 0]), n: 2 } : null);
+    for (let i = 0; i < STILL_SCANS + 10; i++) lidarStep(st, site, q, scan, note);   // 한 자리에 서 있음
+    expect(notes.length).toBe(STILL_SCANS + 1);   // 첫 판 + 서 있은 STILL_SCANS 판까지만 · 그 뒤 틱은 새 판 없음
+    ok = false;
+    expect(lidarStep(st, site, { x: 5, y: 2, yaw: 0 }, scan, note)).toBeNull();   // 움직였지만 못 잼 = 세지 않음
+    expect(notes.length).toBe(STILL_SCANS + 1);
+    ok = true;
+    expect(lidarStep(st, site, { x: 6, y: 2, yaw: 0 }, scan, note)).not.toBeNull();
+    expect(notes.length).toBe(STILL_SCANS + 2);
+  });
+});

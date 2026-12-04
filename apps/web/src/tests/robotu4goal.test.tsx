@@ -10,6 +10,7 @@ import { simTune } from '../phone';
 import { api } from '../api';
 import { resetGoals } from '../goal';
 import { PICK_NOTE } from '../goalpick';
+import { forgetBoards } from '../screens/u4/robotu4';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock('../screens/u4/splatview', () => ({ mountSplat: vi.fn().mockResolvedValue(undefined) }));
@@ -24,11 +25,11 @@ const RUN = { id: 'run1', status: 'MOVING' as const, scenario_name: '공정 순�
 const LOC = { floor_id: 'f1', map_version_id: 'v1', x: 30, y: -60, yaw: 0, confidence: 1, updated_at: '2026-11-28T00:00:00Z' };
 const ROBOTS_ON = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true, run: RUN } : r)) as Robot[];
 const spies: { mockRestore(): void }[] = [];
-function mount() {
+function mount(robots = ROBOTS_ON) {
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
   location.hash = '#/fleet';
   box = document.createElement('div'); document.body.append(box);
-  act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-park')} robots={ROBOTS_ON} />); });
+  act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-park')} robots={robots} />); });
 }
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
@@ -61,8 +62,8 @@ const ptr = (el: Element, type: string, x: number, y: number, button = 2, pointe
   el.dispatchEvent(e);
 });
 const rightClick = (el: Element, x: number, y: number) => { ptr(el, 'pointerdown', x, y); ptr(el, 'pointerup', x, y); };
-async function openMap(drive: boolean) {
-  mount(); serve(); await flush();
+async function openMap(drive: boolean, robots?: Robot[]) {
+  mount(robots); serve(); await flush();
   if (drive) {
     click($('[data-u4-drive="take"]')!); act(() => { push('r7', { latched: false }); }); tick(100);
     if ($('.right')?.hasAttribute('data-u4-zoom')) { act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })); }); tick(50); }
@@ -161,5 +162,36 @@ describe('W119 목표점 · 지도 칸', () => {
     act(() => { window.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowUp', code: 'ArrowUp', bubbles: true })); });
     expect($('[data-u4-peek]')).toBeNull();
   });
+  it('작은 창(무대가 줄어 지도 3200 → 2148.33 px): 우클릭 화면 px 을 그려진 배율로 되돌려 같은 지도 좌표(Codex 재검증 02:34 · 1289 px 창)', async () => {
+    const map = await openMap(true), inner = map.querySelector<HTMLElement>('.mapin')!, z = 2148.333 / 3200;
+    // 무대 transform scale: 놓인 폭 3200 · 그려진 폭 2148.33 · 왼쪽 위가 (−545, −37)
+    Object.defineProperty(inner, 'offsetWidth', { configurable: true, value: 3200 });
+    inner.getBoundingClientRect = () => ({ left: -545.14, top: -37.4, width: 3200 * z, height: 2000 * z, right: 0, bottom: 0, x: -545.14, y: -37.4, toJSON() {} });
+    map.getBoundingClientRect = () => ({ left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600, x: 0, y: 0, toJSON() {} });
+    rightClick(map, 500, 600);
+    const [g] = w.of('goal'), px = (500 + 545.14) / z, py = (600 + 37.4) / z;
+    expect(g.x as number).toBeCloseTo(-25 / 3.5 + px / 3.5, 3); expect(g.y as number).toBeCloseTo(-1980 / 3.5 + (2000 - py) / 3.5, 3);
+  });
 });
 
+describe('시뮬 물체(23)는 시뮬 로봇에만(Codex 재검증 02:34)', () => {
+  // 물체 상자: (x 136, y −370) 둘레 20 × 20 m = 화면 (500, 600) 우클릭 자리(판 px 500 → x = −25/3.5 + 500/3.5 ≈ 135.7)
+  const OBJ = { id: 'o1', name: '새 펌프', x: 135.7, y: -1980 / 3.5 + 1400 / 3.5, yaw: 0, sx: 20, sy: 20, h: 1.6 };
+  beforeEach(() => {
+    // jsdom 은 그림을 읽지 않음 → 판 그림 못 읽음(null) = 물체 칸만 막힌 칸(시뮬) · 막힌 칸 없음(실기)
+    vi.stubGlobal('Image', class { onerror: (() => void) | null = null; onload: (() => void) | null = null; set src(_: string) { queueMicrotask(() => this.onerror?.()); } });
+    forgetBoards(); spies.push(vi.spyOn(api, 'version').mockResolvedValue({ ...V, features: { ...V.features, objects: [OBJ] } } as never)); });
+  afterEach(() => { forgetBoards(); vi.unstubAllGlobals(); });
+  it('실기: 조종 지도에 그리지 않고 우클릭도 막지 않음 · 목표 보냄', async () => {
+    const map = await openMap(true);
+    expect(box.querySelectorAll('[data-u4-object]')).toHaveLength(0);
+    rightClick(map, 500, 600); await flush();
+    expect(w.of('goal')).toHaveLength(1);
+  });
+  it('시뮬: 같은 판에서 점선 상자를 그리고 상자 안 우클릭은 막음(보내지 않음)', async () => {
+    const map = await openMap(true, ROBOTS_ON.map((r) => (r.id === 'r7' ? { ...r, sim: true } : r)) as Robot[]);
+    expect(box.querySelectorAll('[data-u4-object]')).toHaveLength(1);
+    rightClick(map, 500, 600); await flush();
+    expect(w.of('goal')).toEqual([]);
+  });
+});
