@@ -50,8 +50,8 @@ export const standCmd = (posture: string | null | undefined, rest: RestPose): Sc
 /** 자세 단추 규칙 한 벌(PC 로봇 탭 robotu4 · 폰 조종 drive 같이 씀): 쉬는 자세 기억 · 엎드리기 ↔ 일어서기 토글 · 앉은 뒤 RiseSit. 막음 없음 */
 /** 쉬는 자세 기억 자리(로봇마다 · 탭 안에서 새로 고침해도 남음 · app-lx 03:15 「앉은 채 새로 고침하면 일어서기가 UNKNOWN 에 막힘」). 저장소가 막히면 기억 없이 동작 */
 export const REST_KEY = (id: string) => `foothold.rest.${id}`;
-const readRest = (id?: string): RestPose => { if (!id) return null; try { const v = sessionStorage.getItem(REST_KEY(id)); return v === 'Sit' || v === 'StandDown' ? v : null; } catch { return null; } };
-const writeRest = (id: string | undefined, v: RestPose) => { if (!id) return; try { if (v) sessionStorage.setItem(REST_KEY(id), v); else sessionStorage.removeItem(REST_KEY(id)); } catch { /* 막힘: 화면 기억만 */ } };
+export const readRest = (id?: string): RestPose => { if (!id) return null; try { const v = sessionStorage.getItem(REST_KEY(id)); return v === 'Sit' || v === 'StandDown' ? v : null; } catch { return null; } };
+export const writeRest = (id: string | undefined, v: RestPose) => { if (!id) return; try { if (v) sessionStorage.setItem(REST_KEY(id), v); else sessionStorage.removeItem(REST_KEY(id)); } catch { /* 막힘: 화면 기억만 */ } };
 export function usePoseActs(posture: string | null | undefined, robotId?: string) {
   const [held, setHeld] = useState<{ id?: string; rest: RestPose }>(() => ({ id: robotId, rest: readRest(robotId) }));
   // 로봇을 바꾸면 그 로봇의 기억으로(앞 로봇의 앉음을 옮기지 않음)

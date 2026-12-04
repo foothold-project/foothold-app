@@ -70,6 +70,8 @@ export const gaitText = (s: Parameters<typeof gaitEntering>[0], id?: string) => 
 };
 /** 시험용: 기억한 마지막 모드를 지움 */
 export const forgetGaits = () => { lastGait.clear(); lastCtl.clear(); };
+/** 스캔 중 걷기 모드 단추 · Shift+1~4 를 누르면(보내지 않음 · W132 잠금) 보이는 까닭(LIST 03) */
+export const SCAN_GAIT_LOCK = '스캔하는 동안에는 걷기 모드를 바꾸지 않습니다. 스캔을 끝낸 뒤 바꾸세요.';
 export const GAIT_KEYS = 'Shift+1~4 걷기 모드 (Classic · Sports · START · AME-2)';
 /** 보낸 뒤 이 시간 안에 로봇 결과가 없으면 «결과를 받지 못함». 모든 로봇 · 모드 같음: 에이전트가 30 초 뒤 FAILED GAIT_TIMEOUT 을 보내므로
  *  그 경계에서 결과를 놓치지 않게 35 초 (A7 3 판 fff42c96 25 초 → app-lx 11/30 19:15 ame2sim c4ce1c1f 30 초) */
@@ -136,7 +138,7 @@ export function useGait(id: string, moving: () => boolean, real: boolean, confir
     : off(g) ? `${NAME[g]}: 이 로봇에서 지금 쓸 수 없는 모드입니다.`
     : cur === g ? `이미 ${NAME[g]} 모드입니다.` : '';
   const press = (g: GaitName) => {
-    if (scan) return;   // 스캔 중 = 아무것도 안 보냄 · 글 없음
+    if (scan) return setMsg(SCAN_GAIT_LOCK);   // 스캔 중 = 아무것도 안 보냄 · 까닭 한 줄(LIST 03 · 조용히 버리던 것)
     const no = block(g);
     if (no) return setMsg(no);
     setMsg('');
@@ -159,7 +161,7 @@ export function useGait(id: string, moving: () => boolean, real: boolean, confir
   const row = mine && <div className="fh-row gait-row" role="group" aria-label="걷기 모드" data-gait-row>
     <span className="lbl">걷기 모드 · 지금 {gaitText(s, id)}</span>
     {GAITS.map((x) => <button key={x.g} type="button" className="btn" data-gait={x.g} aria-pressed={cur === x.g} aria-disabled={off(x.g) || !!ask || scan}
-      onClick={() => (scan ? undefined : confirm ? confirm(x.g) : press(x.g))}>{x.name}<small className="mono">Shift+{x.n}</small></button>)}
+      onClick={() => (scan ? setMsg(SCAN_GAIT_LOCK) : confirm ? confirm(x.g) : press(x.g))}>{x.name}<small className="mono">Shift+{x.n}</small></button>)}
     {offs.length > 0 && <span className="lbl" data-gait-off style={{ flexBasis: '100%' }}>{offs.join(' · ')}: 이 로봇에서 지금 쓸 수 없음</span>}
     {(ask || msg) && <span role="status" className="lbl" style={{ flexBasis: '100%' }} data-gait-msg>{ask ? busy : msg}</span>}
   </div>;

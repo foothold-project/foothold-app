@@ -2,12 +2,12 @@
 // 누르는 동안 녹음(MediaRecorder · 10 초 상한) → 뗀 순간 서버로 → 들린 글과 결과 한 줄.
 // 정지: 서버가 이미 STOP 을 걸었다. 화면도 기존 rt.stop 을 한 번 더 보낸다(정지는 겹쳐도 안전 · 정지 줄이 기존 길로 뜸).
 // 이동: 기존 조종 틱(serverdrive · drive 의 rt.cmd 50 ms)이 duration_s 동안 이 축을 쓰고 그 뒤 0. STOP · 새 말 · 손 입력이 오면 버린다.
-// 임무 재개 · 복귀 = ScreenRunControl(rt.run) · 앉기 · 일어서기 = ScreenPosture(rt.posture). 조종권이 없으면 기존 안내 글.
+// 임무 재개 · 복귀 = ScreenRunControl(rt.run) · 엎드리기 · 일어서기 = ScreenPosture(rt.posture) · 앉기 · 앉은 뒤 일어서기 = 자세 단추와 같은 ScreenAction(Sit · RiseSit, LIST 06). 조종권이 없으면 기존 안내 글.
 import { eulReul } from './fake';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, ApiFail, voiceFeature } from './api';
 import { rt } from './rt';
-import { ACT_NEED_LEASE } from './robotact';
+import { ACT_NEED_LEASE, readRest, restOf, writeRest } from './robotact';
 import { ACTION_NAMES } from './actioncopy';
 import { command, type Tok } from './serverdrive';
 import type { VoiceCommand, VoiceResult } from '../../contracts/ts';
@@ -165,10 +165,19 @@ export function applyVoice(id: string, v: VoiceResult, late: (m: string) => void
     if (!run) return `${h} · ${name}: 진행 중인 임무가 없습니다`;
     return rt.run(id, v.run_op, { run_id: run.run_id }) === false ? `${h} · ${name}: 서버 연결을 확인하세요` : `${h} · ${name}${eulReul(name)} 보냈습니다`;
   }
+  // 앉아 는 엎드리기(stand_down)가 아님(LIST 06): 「앉기」 단추와 같은 Sit 동작. 앉은 뒤 일어나 = RiseSit(단추 standCmd 와 같은 판정). 옛 서버가 sit 에 stand_down 을 실어 와도 이 길
+  const seat = v.command === 'sit' ? 'Sit' : v.command === 'stand' && restOf(l.state?.posture?.state, readRest(id)).sitting ? 'RiseSit' : null;
+  if (seat) {
+    if (!l.lease) return `${h} · ${name}: ${ACT_NEED_LEASE}`;
+    let sent = false, why: string | null = null;
+    rt.action(id, seat, {}, false, (w) => { if (!w) writeRest(id, seat === 'Sit' ? 'Sit' : null); if (sent) { if (w) late(`${h} · ${name}: ${w}`); } else why = w; });
+    sent = true;
+    return why ? `${h} · ${name}: ${why}` : `${h} · ${name}${eulReul(name)} 보냈습니다`;
+  }
   if (v.posture) {
     if (!l.lease) return `${h} · ${name}: ${ACT_NEED_LEASE}`;
     let sent = false, why: string | null = null;
-    rt.posture(id, v.posture, (w) => { if (sent) { if (w) late(`${h} · ${name}: ${w}`); } else why = w; });   // 서버 답은 보통 늦게 온다
+    rt.posture(id, v.posture, (w) => { if (!w) writeRest(id, v.posture === 'stand_down' ? 'StandDown' : null); if (sent) { if (w) late(`${h} · ${name}: ${w}`); } else why = w; });   // 서버 답은 보통 늦게 온다
     sent = true;
     return why ? `${h} · ${name}: ${why}` : `${h} · ${name}${eulReul(name)} 보냈습니다`;
   }

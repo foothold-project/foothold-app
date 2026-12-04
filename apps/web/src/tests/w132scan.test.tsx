@@ -10,7 +10,7 @@ import { clearPlans, keptPlan } from '../screens/missions';
 import { kept } from '../screens/mapedit';
 import { DEMO_DONE, NOT_CLASSIC, POST_WAIT } from '../screens/u7/scan';
 import { NOT_STARTED, plainReason } from '../screens/mapmake';
-import { gaitWhy } from '../gait';
+import { SCAN_GAIT_LOCK, gaitWhy } from '../gait';
 import { NO_SIGNAL } from '../drivemedia';
 import { DEMO, demoReset } from '../screens/demoscan';
 import { api } from '../api';
@@ -138,7 +138,7 @@ describe('W132 스캔 시작 · 걸음 (mai 03:06: Classic 은 서버가 slam/st
 });
 
 describe('W132 스캔 중 걸음 모드 잠금 (녹화 · 잠시 멈춤 · app-lx 03:08)', () => {
-  it('스캔 중(GET slam RUNNING · paused 포함) = 모드 단추 aria-disabled · 누름 · Shift+3 → 요청 없음 · 글 없음 / 저장으로 끝나면 다시 켜짐', async () => {
+  it('스캔 중(GET slam RUNNING · paused 포함) = 모드 단추 aria-disabled · 누름 · Shift+3 → 요청 없음 · 까닭 한 줄(LIST 03) / 저장으로 끝나면 다시 켜짐', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
     vi.spyOn(api, 'settings').mockImplementation(() => ({ then: (ok: (o: object) => void) => { ok({ battery_low_pct: 20, run_min_battery_pct: 30, deviation_m: 1.5, lease_request_timeout_s: 10, link_loss_wait_s: 30 }); } }) as never);
     let now: MappingProgress | null = prog('RUNNING', { paused: true });
@@ -166,7 +166,7 @@ describe('W132 스캔 중 걸음 모드 잠금 (녹화 · 잠시 멈춤 · app-l
     act(() => { gb('start').click(); });
     act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit3', shiftKey: true, bubbles: true })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Digit3', shiftKey: true, bubbles: true })); });
     expect(w.of('gait')).toEqual([]);
-    expect(box.querySelector('[data-gait-msg]')).toBeNull();
+    expect(box.querySelector('[data-gait-msg]')?.textContent).toBe(SCAN_GAIT_LOCK);
     now = prog('SAVING');
     await act(async () => { vi.advanceTimersByTime(3100); for (let i = 0; i < 5; i++) await Promise.resolve(); });
     expect(gb('start').getAttribute('aria-disabled')).toBe('false');

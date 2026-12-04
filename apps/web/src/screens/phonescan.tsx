@@ -20,7 +20,7 @@ import type { Robot, User } from '../fake';
 import { useTheme } from '../theme';
 import { ISLE_IC, TOAST_MS, useToast } from '../proto/toasts';
 import type { Place } from './maps';
-import { CANCELED_TEXT, CANCEL_LABEL, CANCEL_YES, CUT, LIO_RESTART, actFail, liveSig, clock, failText, makers, meters, notStarted, notStartedLine, plainReason, points, useLioRestart } from './mapmake';
+import { CANCELED_TEXT, CANCEL_LABEL, CANCEL_YES, CUT, LIO_RESTART, SETTLING, actFail, liveSig, clock, failText, makers, meters, notStarted, notStartedLine, plainReason, points, SCAN_POLL_MS, useLioRestart, useSettling } from './mapmake';
 import { rt, useRt } from '../rt';
 import { SlamGrid, addTrail, useSlamLive } from './slammap';
 import type { Pose } from '../drivemedia';
@@ -121,7 +121,7 @@ export function PhoneScan({ user, robot, places, cancel, close, choose, over }: 
         const x = (await api.slam(robot.id, ac.signal)) ?? null;
         if (ac.signal.aborted) return;
         setProg(x); setPoll('');
-        if (x && LIVE.has(x.status)) t = setTimeout(go, 1000);
+        if (x && LIVE.has(x.status)) t = setTimeout(go, SCAN_POLL_MS);
         else if (picks.current) t = setTimeout(go, PICK_POLL_MS);   // 고르기 칸이 떠 있는 동안 다른 기기가 연 세션을 받으면 고르기 대신 그 세션(W150 · run7 「저절로 안 바뀜」)
       } catch (e) {
         const f = e as ApiFail;
@@ -153,7 +153,8 @@ export function PhoneScan({ user, robot, places, cancel, close, choose, over }: 
   };
 
   // 스캔이 시작되지 않음(서버가 시작을 막고 CANCELLED · error_code) = PC 와 같이 열린 화면 · 한 줄 「스캔이 시작되지 않음 · 할 일」 · 다시 시작 · 취소(GATE 34194de4 · mai 03:45)
-  const nost = mine && notStarted(prog) && prog!.session_id !== dropped.current;
+  const settle = useSettling(mine ? prog : null);   // 시작 뒤 30 초 위치 맞추는 중 = 실패 글 · 빨간 줄 없음(LIST 07 · PC u7 과 같은 판정)
+  const nost = mine && notStarted(prog) && prog!.session_id !== dropped.current && !settle;
   const p = mine && prog && (OPEN.has(prog.status) || nost) ? prog : null, conf = robot.location?.confidence;
   const live = !!over && !!p && !nost && LIVE.has(p.status);
   const lioSeen = useLioRestart(p);   // 아래 이른 return 앞(훅 차례)
@@ -173,9 +174,9 @@ export function PhoneScan({ user, robot, places, cancel, close, choose, over }: 
   if (!mine) return <ScanFrame robot={robot} side={side} over={over}><ScanNextDlg robot={robot} close={over ? close : undefined} /></ScanFrame>;
   const walk = p && !nost ? WALK.filter(([k]) => ok(p[k])) : [];
   const lioRe = lioSeen && (p!.status === 'RUNNING' || p!.status === 'UNKNOWN' || p!.status === 'STARTING');   // Point-LIO 재시작: 그 스캔이 끝날 때까지 이 한 줄(W123)
-  const said = lioRe ? LIO_RESTART : nost ? notStartedLine(prog!) : prog ? (prog.status === 'FAILED' ? failText(prog) : prog.status === 'UNKNOWN' ? plainReason(prog.reason ?? '') || '로봇 상태를 확인하지 못했습니다. 끝내거나 취소하세요.' : prog.status === 'SAVED' && PHONE_V4.on ? savedLine(placeName(places.find((x) => x.floor.id === prog.floor_id), lang)) : STATE_TEXT[prog.status]) : null;
-  const end = p && !nost && (p.status === 'RUNNING' || p.status === 'UNKNOWN' || p.status === 'FAILED');
-  const bad = nost || (!lioRe && !!prog && (prog.status === 'FAILED' || prog.status === 'UNKNOWN'));
+  const said = lioRe ? LIO_RESTART : settle ? `${SETTLING} · 로봇을 움직이지 마세요` : nost ? notStartedLine(prog!) : prog ? (prog.status === 'FAILED' ? failText(prog) : prog.status === 'UNKNOWN' ? plainReason(prog.reason ?? '') || '로봇 상태를 확인하지 못했습니다. 끝내거나 취소하세요.' : prog.status === 'SAVED' && PHONE_V4.on ? savedLine(placeName(places.find((x) => x.floor.id === prog.floor_id), lang)) : STATE_TEXT[prog.status]) : null;
+  const end = p && !nost && !settle && (p.status === 'RUNNING' || p.status === 'UNKNOWN' || p.status === 'FAILED');   // 위치 맞추는 중 = 저장할 것이 없음(Codex 22:37 07)
+  const bad = nost || (!lioRe && !settle && !!prog && (prog.status === 'FAILED' || prog.status === 'UNKNOWN'));
   const shown = msg || (down ? '' : poll);   // 서버 끊김 중 조회 실패 글은 앱 한 줄이 말함
   // 알림 한 자리 · 한 줄(W150 · C1 · 차례 = 서버 끊김 > 로봇 연결 끊김 > 나머지): 서버 끊김 = 앱 띠 한 줄 · 상태를 받은 뒤 끊긴 로봇 = 앱 「K-01 연결이 끊겼습니다 …」 한 줄 →
   // 이 화면 글은 쉼. 그 밖에는 동작 답 · 조회 실패 > 상태 글 > 확인 중 가운데 하나만
