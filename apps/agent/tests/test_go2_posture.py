@@ -573,3 +573,48 @@ def test_fresh_lying_sample_before_standdown_prestop_sends_no_stopmove():
     print(f'before barrier (standing): {before}', flush=True)
     assert not [c for c in calls if c.startswith('StopMove')], calls
     assert ('StandDown', ()) not in normal.calls
+
+
+@pytest.mark.parametrize('lane', ['prestop', 'normal', 'emergency'])
+def test_lying_sample_cannot_slip_between_stopmove_check_and_sdk_entry(lane):
+    # Codex 12/04 10 차 가: StopMove 의 엎드림 대조와 SDK 진입은 표본 수신 잠금 안 한 원자 구간. 그 사이 장벽에서 엎드림
+    # 표본을 쓰려는 실은 진입 순간까지 기다리고, 저장된 뒤에는 StopMove 가 없다.
+    import inspect, sys
+    from concurrent.futures import ThreadPoolExecutor
+    _, sink, normal, emergency, _, _, measured, frame = rig(1)
+    measured(1, body_height=.30)
+    order = []
+    for client in (normal, emergency):
+        inner = client.StopMove
+        client.StopMove = lambda inner=inner: (order.append('StopMove'), inner())[1]
+    if lane == 'prestop':
+        request(frame, 'stand_down'); operation = sink.drain
+    else:
+        frame('stop', cause='user_stop', stop_ref=71)
+        operation = sink.drain if lane == 'normal' else sink.check_watchdog
+    lines, start = inspect.getsourcelines(Go2Sink._call)
+    line = start + next(i for i, s in enumerate(lines) if s.strip() == 'started = time.monotonic()')
+    paused, resume = threading.Event(), threading.Event()
+
+    def run():
+        def trace(f, event, arg):
+            if event == 'line' and f.f_code is Go2Sink._call.__code__ and f.f_lineno == line and f.f_locals['method'] == 'StopMove':
+                paused.set(); assert resume.wait(3)
+            return trace
+        sys.settrace(trace)
+        try:
+            operation()
+        finally:
+            sys.settrace(None)
+
+    def write():
+        measured(0, body_height=.07); order.append('lying_stored')
+    with ThreadPoolExecutor(2) as pool:
+        worker = pool.submit(run)
+        assert paused.wait(3)
+        writer = pool.submit(write)
+        time.sleep(.1)
+        assert not writer.done()
+        resume.set(); worker.result(3); writer.result(3)
+    sink.check_watchdog(); sink.drain()
+    assert order[0] == 'StopMove' and 'StopMove' not in order[order.index('lying_stored'):], order

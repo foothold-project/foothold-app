@@ -302,6 +302,11 @@ class Feedback:
 
     def sample(self, *, record_failure=False):
         with self._lock:
+            return self._sample_unlocked(record_failure)
+
+    def _sample_unlocked(self, record_failure=False):
+        # 호출자가 self._lock 을 쥔다
+        if True:
             now = self.now()
             if (self._fault or self._low is None or self._sport is None or
                     any(not 0 <= now-s['received'] <= FEEDBACK_MAX_AGE_S for s in (self._low, self._sport))):
@@ -386,6 +391,11 @@ class Feedback:
             return None
         status = runner.status()
         with self._lock:
+            return self._start_sample_unlocked(status)
+
+    def _start_sample_unlocked(self, status):
+        # 호출자가 self._lock 을 쥔다
+        if True:
             low = self._low
             if (status is None or self._fault or low is None
                     or not 0 <= self.now()-low['received'] <= FEEDBACK_MAX_AGE_S):
@@ -483,6 +493,14 @@ class Feedback:
         if self._start_mode():
             return self._start_posture(self._start_sample())
         return self._posture(self.sample())
+
+    def posture_snapshot_locked(self):
+        """posture_snapshot 과 같은 값, 호출자가 표본 잠금 (self._lock) 을 쥔 채 부른다 (Codex 12/04 10 차 가): StopMove 의
+        엎드림 대조와 SDK 진입 사이에 표본 수신이 끼지 못하게 sink 가 이 잠금을 진입 순간까지 쥔다."""
+        if self._start_mode():
+            runner = getattr(self.sink, 'runner', None)
+            return self._start_posture(None if runner is None else self._start_sample_unlocked(runner.status()))
+        return self._posture(self._sample_unlocked())
 
     def _posture(self, sample):
         result = dict(state='UNKNOWN', mode=None, still=False, sequence=-1, sitting_settled=False,

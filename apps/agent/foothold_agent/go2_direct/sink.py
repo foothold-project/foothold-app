@@ -578,7 +578,20 @@ class Go2Sink:
             if self._posture is not None:
                 self._posture_finish('FAILED', reason, None)
 
-    def _enter_sdk(self, fn, *args):
+    def _hold_sample_lock(self):
+        """(잡은 표본 잠금 또는 None, 그 잠금 안에서 읽은 자세). 측정 표본 공급자가 Feedback 이 아니면 지금처럼 읽기만."""
+        feedback = getattr(self.posture_feedback, '__self__', None)
+        if feedback is None or not hasattr(feedback, 'posture_snapshot_locked'):
+            return None, self._posture_sample()
+        lock = feedback._lock
+        lock.__enter__()
+        try:
+            return lock, feedback.posture_snapshot_locked()
+        except BaseException:
+            lock.__exit__(None, None, None)
+            raise
+
+    def _enter_sdk(self, fn, *args, also=None):
         """호출자가 sdk_entry 를 쥔 채 부른다. fn 의 첫 프레임이 열리는 순간 (이 실의 profile 'call') 관문을 놓는다:
         대조와 SDK 진입 사이에 취소 · 리모컨 · 표본이 끼지 못하고, RPC 가 도는 동안에는 아무도 기다리지 않는다."""
         gate, previous, opened = self.sdk_entry, sys.getprofile(), []
@@ -587,6 +600,8 @@ class Go2Sink:
             if not opened and event in ('call', 'c_call'):
                 opened.append(True)
                 sys.setprofile(previous)
+                if also is not None:
+                    also.__exit__(None, None, None)
                 gate.release()
         sys.setprofile(entered)
         try:
@@ -595,6 +610,8 @@ class Go2Sink:
             if not opened:
                 opened.append(True)
                 sys.setprofile(previous)
+                if also is not None:
+                    also.__exit__(None, None, None)
                 gate.release()
 
     def _cancel_runner_gait(self):
@@ -1074,17 +1091,26 @@ class Go2Sink:
             # 엎드린 몸에는 어느 길로도 StopMove 를 내지 않는다 (Codex 12/04 8 차 3 · Go2 X 12/03 엎드린 몸의 StopMove 뒤
             # 일어섬). 이미 고른 정지 (StandDown 앞 정지 · 사람 STOP) 라도 SDK 진입 바로 앞 최신 표본이 엎드림이면 생략한다.
             # 관문을 쥔 채 최신 표본을 보고 SDK 함수가 열리는 순간 놓는다.
+            # 10 차 가: 표본 수신 잠금 (feedback._lock) 도 대조부터 SDK 진입 순간까지 쥔다. 대조 → 진입 사이에 새 표본
+            # (엎드림) 이 끼지 못한다. 순서는 _lock → 관문 → 표본 잠금 (표본 쓰기는 표본 잠금만 잡음)
             with self._lock:
                 self.sdk_entry.acquire()
-                lying = self._posture_sample().get('state') == 'LYING'
+                try:
+                    sample_lock, sample = self._hold_sample_lock()
+                except BaseException:
+                    self.sdk_entry.release()
+                    raise
+                lying = sample.get('state') == 'LYING'
                 if lying:
+                    if sample_lock is not None:
+                        sample_lock.__exit__(None, None, None)
                     self.sdk_entry.release()
             if lying:
                 logging.getLogger('foothold_agent.go2_direct.stop_rpc').warning('GO2_STOP_SKIPPED 엎드림이라 정지 명령 생략 (SDK 앞)')
                 return 0   # 빚진 정지 (_posture_stop_owed) 는 지우지 않는다: 몸이 일어서기 시작하면 다시 낸다
         started = time.monotonic()
         try:
-            code = self._enter_sdk(fn, *args) if method == 'StopMove' else fn(*args)
+            code = self._enter_sdk(fn, *args, also=sample_lock) if method == 'StopMove' else fn(*args)
         except BaseException as error:
             # SDK exception text (and arbitrary class names) can contain private
             # values. Keep the diagnostic vocabulary fixed and never print args.
