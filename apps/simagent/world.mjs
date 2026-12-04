@@ -13,6 +13,7 @@ import { loadOnnxPolicy, withPolicyState } from '../../mobile/sim/policy-onnx.js
 import { ame2Joystick, ame2WorldGoal } from '../../mobile/sim/ame2-adapter.js';
 import { MapSwitch, MAP_SWITCH_LIMITS_S } from './map-switch.mjs';
 import { peerXml } from './peers.mjs';
+import { objectsXml, parseObjects } from './objects.mjs';
 
 // 결과 서버 시뮬은 START 정책만 쓴다. policy_v2 (nvidia-demo) 는 쓰지 않는다.
 // 입력 · 출력 계약은 m13000 과 같다 (contract.json 대조): start-demo-adapter.js 의 관측 조립을 그대로 쓰고 파일만 바꾼다.
@@ -104,7 +105,7 @@ function rng(seed) {
 export async function loadWorld({ simSrc, mapId, seed = 0, policyDir = process.env.FH_SIM_POLICY_DIR ?? simSrc,
   startMap = process.env.FH_SIM_START_MAP ?? 'off', ortNode = process.env.FH_SIM_ORT_NODE, spawnXyYaw = null, peerBodies = 0,
   spawnFloorZ = null, resolveSpawnFloor = false, onMapSwitch = null, policy: kind = 'start', ame2Model = ame2ModelPath(),
-  mapsDir = process.env.FH_SIM_MAPS_DIR }) {
+  mapsDir = process.env.FH_SIM_MAPS_DIR, objects = parseObjects(process.env.FH_SIM_OBJECTS) }) {
   if (!simSrc) throw new Error('simSrc (FH_SIM_SRC) 필요');
   if (kind !== 'start' && kind !== 'ame2') throw new Error(`policy 는 start · ame2 중 하나: ${kind}`);
   const ame2 = kind === 'ame2' ? readAme2Model(ame2Model) : null; // 무거운 것을 열기 전에 파일부터
@@ -129,7 +130,7 @@ export async function loadWorld({ simSrc, mapId, seed = 0, policyDir = process.e
   for (const f of map.physics_assets ?? []) { const b = mapFile(f); mj.FS.writeFile(`/go2/${f}`, b); mj.FS.writeFile(`/go2/assets/${f}`, b); }
   mj.FS.writeFile('/go2/world.xml', mapFile(`${mapId}.xml`));
   // peerBodies: 같은 세계 다른 로봇을 보이기만 하는 mocap 몸 (peers.mjs). Go2 · 월드 뒤에 붙어 기존 몸 · geom 번호는 그대로
-  mj.FS.writeFile('/go2/scene.xml', `<mujoco><include file="go2.xml"/><include file="world.xml"/>${peerXml(peerBodies)}</mujoco>`);
+  mj.FS.writeFile('/go2/scene.xml', `<mujoco><include file="go2.xml"/><include file="world.xml"/>${peerXml(peerBodies)}${objectsXml(objects)}</mujoco>`);   // 시뮬 물체(objects.mjs)는 맨 뒤
 
   ort ??= await import(pathToFileURL(resolve(ortNode)));
   const adapter = ame2 ? POLICY_MODES.ame2 : POLICY_MODES.start, runs = {}, shas = {};
