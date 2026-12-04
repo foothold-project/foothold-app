@@ -174,6 +174,10 @@ async def obey(realtime, robot_id, msg):
         return await posture(realtime, rid, peer, msg, previous)
     if msg.command in DRIVES:  # 이동 (팀장 12/04 01:59 「앞으로 가 · 돌아 도 반드시」): 그 명령 동안만 음성 주인
         return await drive(realtime, rid, peer, msg, previous)
+    if msg.command in C.VOICE_ACTIONS:
+        # 인사 · 악수 · 하트 · 기지개 (팀장 12/04 11:57 「인사해 했는데 안 하잖아」): 웹에 voice_command 처리기가 없어
+        # 화면에 넘기면 몸이 안 움직인다. 자세와 같은 음성 주인 길 (쥐기 → 시스템 잠금 풀기 → 동작 → 돌려주기).
+        return await gesture(realtime, rid, peer, msg, previous)
     if latched and holder is not None and not r.transfer:
         # 걷기 · 돌기: 조종권 쥔 화면이 움직이므로 시스템 잠금만 그 lease 로 먼저 푼다 (다음 명령이 막히지 않게)
         try:
@@ -366,9 +370,31 @@ async def posture(realtime, rid, peer, msg, previous):
     return C.AgentVoiceCommandResult(delivered=True, reason='voice')
 
 
-async def finish(realtime, rid, peer, voice, previous, request_id):
+async def gesture(realtime, rid, peer, msg, previous):
+    """앱 동작 단추와 같은 send_action (Greet 는 순정이면 에이전트가 Scrape 로). 엎드림 · 앉음 · 바뀌는 중이면 잠금을
+    풀지 않고 거절 (엎드린 로봇을 음성으로 풀지 않음). 동작 관문 (멈춤 · 저수준 · 승인) 은 send_action 그대로."""
+    from .leases import LeaseError
+    posture = peer.state.get('posture')
+    if isinstance(posture, dict) and posture.get('state') in ('SITTING', 'LYING', 'TRANSITIONING'):
+        return C.AgentVoiceCommandResult(delivered=False, reason='refused')
+    voice = voice_actor(rid)
+    lease_id = await take_voice(realtime, rid, peer, previous)
+    if not isinstance(lease_id, str):
+        return lease_id
+    request_id = 'voice-' + uuid4().hex
+    try:
+        realtime.send_action(rid, voice, SimpleNamespace(id=request_id, lease_id=lease_id, action=msg.command,
+                                                         params=C.Go2ActionParams(), confirmed=False))
+    except LeaseError:
+        give_back(realtime, rid, voice, previous)
+        return C.AgentVoiceCommandResult(delivered=False, reason='latched' if human_stop(realtime, rid) else 'refused')
+    background(realtime, finish(realtime, rid, peer, voice, previous, request_id, key='action_result'))
+    return C.AgentVoiceCommandResult(delivered=True, reason='voice')
+
+
+async def finish(realtime, rid, peer, voice, previous, request_id, key='posture_result'):
     def done():
-        result = peer.state.get('posture_result') or {}
+        result = peer.state.get(key) or {}
         return result.get('request_id') == request_id and result.get('status') != 'RUNNING'
     await wait_for(done, POSTURE_WAIT_S)
     give_back(realtime, rid, voice, previous)

@@ -152,8 +152,8 @@ def test_body_command_without_a_lease_holder_is_refused_no_lease(client, seeded,
     from .test_realtime import screen
     sent = spy_notices(rt, monkeypatch)
     with agent(client, seeded), screen(client, app_token(client)):
-        # 이동 · 자세는 서버 음성 주인 길 (12/04). 동작 (기지개 등) 은 쥔 화면이 없으면 no_lease 그대로
-        response = command(client, bearer(seeded), {'command': 'Stretch', 'transcript': '기지개'})
+        # 이동 · 자세 · 동작 (인사 · 기지개 등, 12/04 11:57) 은 서버 음성 주인 길. 재개 · 복귀는 쥔 화면이 없으면 no_lease 그대로
+        response = command(client, bearer(seeded), {'command': 'resume', 'transcript': '재개'})
         assert response.status_code == 200, response.text
         assert C.AgentVoiceCommandResult.model_validate(response.json()) == C.AgentVoiceCommandResult(
             delivered=False, reason='no_lease')
