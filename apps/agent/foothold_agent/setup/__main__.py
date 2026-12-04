@@ -16,10 +16,10 @@ from foothold_agent.go2_direct.loader import INHERITED_LOADER_OVERRIDE
 from foothold_agent.link.client import ReconnectForbidden
 from foothold_agent.go2_readonly.sdk import Subscriptions
 from .discovery import candidates, select
-from .pairing import (Pairing, WifiSwitchFailed, front_camera_frame, nmcli_runner, origin,
+from .pairing import (Pairing, WifiSwitchFailed, front_camera_frame, nmcli_runner, origin, take_install_ticket,
                       read_offer_qr_from_front_camera, server_online, setup_with_qr, ws_origin)
 from .runtime import Inputs, SerialUnavailable, run
-from .storage import default_path, load, save
+from .storage import credential_path, default_path, load, save
 from .view import Status, make_server, qr_svg
 from .identity import confirm_zero_identity, IdentityUnavailable
 from foothold_agent.depth.source import Source as DepthSource, Publisher as DepthPublisher
@@ -169,6 +169,21 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
                                         (inputs.mac_identity is not None)):
             raise PermissionError('saved identity source differs')
         repair = getattr(args, 'repair', False)
+        by_ticket = False
+        if credentials is None and server is not None:
+            # 설치 = 등록 (팀장 12/04 19:10): 「설치 명령 복사」 로 받은 설치가 남긴 1 회용 표가 있으면 QR 없이 바로 등록.
+            # 표가 없거나 거절 · 실패면 지금처럼 QR 을 기다린다 (뒤로 물림).
+            ticket = take_install_ticket(credential_path(args.config).with_name('enroll-ticket'))
+            if ticket is not None:
+                attempt = pairing_factory(server)
+                try:
+                    await asyncio.to_thread(attempt.claim_install, ticket, serial)
+                    pairing, setup_qr, by_ticket = attempt, False, True
+                    status.update(mode='설치 명령으로 등록 중')
+                    logging.getLogger(__name__).warning('설치 등록 표로 서버에 등록했습니다 (QR 없이)')
+                except (OSError, ValueError, KeyError) as error:
+                    logging.getLogger(__name__).warning('설치 등록 표를 쓰지 못함 (%s): QR 등록을 기다립니다',
+                                                        getattr(error, 'code', None) or type(error).__name__)
         if setup_qr:
             # wifiqr-1202 N3: one QR moves the robot to the field Wi-Fi, then claims (or, already paired, only moves).
             status.update(mode='폰 앱의 설치 QR 을 로봇 앞 카메라에 보여 주세요')
@@ -245,8 +260,12 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
                                                   saved_credentials.last_field_approval_expires_at)
                         save(credentials, args.config)
                         paired = True
-                        if setup_qr and not os.environ.get('FOOTHOLD_VOICE_NAME', '').strip():
+                        if (setup_qr or by_ticket) and not os.environ.get('FOOTHOLD_VOICE_NAME', '').strip():
                             # 음성 Runner 가 없으면 (EDU 묶음) Runner.registered() 대신 여기서 한 번 (12/04 18:45 팀장)
+                            if by_ticket:
+                                if announce_setup is None:
+                                    from foothold_agent.voice.runner import announce_setup
+                                say = SetupVoice(announce_setup)
                             say('registered')
                         logging.getLogger(__name__).warning('로봇이 풋홀드에 등록되었습니다')
                         break

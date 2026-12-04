@@ -57,6 +57,21 @@ class NoRedirect(HTTPRedirectHandler):
 
 OFFER_PREFIX = 'foothold-offer:'
 OFFER_CODE = re.compile(r'[A-Za-z0-9_-]{24}')
+INSTALL_TICKET = re.compile(r'[A-Za-z0-9_-]{32}')
+
+
+def take_install_ticket(path):
+    """설치 = 등록 (팀장 12/04 19:10): 설치 스크립트가 남긴 1 회용 등록 표. 읽으면 바로 지운다 (서버도 한 번만 받음).
+    없거나 형식이 틀리면 None. 표 원문은 로그에 찍지 않는다."""
+    try:
+        text = path.read_text().strip()
+    except OSError:
+        return None
+    try:
+        path.unlink()
+    except OSError:
+        pass
+    return text if INSTALL_TICKET.fullmatch(text) else None
 
 
 def offer_code(text):
@@ -576,6 +591,20 @@ class Pairing:
         if (not isinstance(secret, str) or not 32 <= len(secret) <= 256
                 or not now < expires <= now+600+SERVER_CLOCK_SKEW_S):
             raise ValueError('invalid offer claim response')
+        self._id, self._secret, self.code, self.expires_at = pairing_id, secret, None, expires
+
+    def claim_install(self, ticket, serial):
+        """설치 = 등록: 설치 열쇠가 넘긴 1 회용 표로 claim. 서버가 열쇠를 낸 사람 이름으로 이미 등록했으므로 poll 만 남는다."""
+        if not INSTALL_TICKET.fullmatch(ticket):
+            raise ValueError('invalid install ticket')
+        value = self._post('/api/v1/pairing/install/claim', {'ticket': ticket, 'robot_serial': serial})
+        pairing_id = str(UUID(value['pairing_id']))
+        secret = value['poll_secret']
+        expires = timestamp(value['expires_at'])
+        now = self.wall()
+        if (not isinstance(secret, str) or not 32 <= len(secret) <= 256
+                or not now < expires <= now+600+SERVER_CLOCK_SKEW_S):
+            raise ValueError('invalid install claim response')
         self._id, self._secret, self.code, self.expires_at = pairing_id, secret, None, expires
 
     def report_wifi(self, code, stage, reason=None, *, token=None):

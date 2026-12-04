@@ -1,0 +1,97 @@
+"""팀장 12/04 19:10 「설치 = 등록」: 설치 스크립트가 남긴 1 회용 등록 표가 있으면 QR 기다림 없이 바로 claim 하고
+「로봇이 풋홀드에 등록되었습니다」. 표가 없거나 거절되면 지금처럼 QR 을 기다린다. 가짜 카메라 · 가짜 서버만."""
+import asyncio
+import io
+from urllib.error import HTTPError
+
+from foothold_agent.setup.pairing import Pairing, take_install_ticket
+from foothold_agent.setup.storage import load
+from foothold_agent.setup.view import Status
+from test_setup_pairing import PID, SERIAL, TOKEN, setup_dependencies, setup_qr_post
+from test_setup_wait_qr import Voice, camera, jpeg, wait_args
+
+TICKET = 'T' * 32
+SERVER = 'https://app.example.invalid'
+
+
+def ticket_args(path):
+    args = wait_args(path)
+    args.server = SERVER
+    return args
+
+
+def ticket_post(calls, refuse=False):
+    base = setup_qr_post(calls)
+
+    def post(endpoint, body, token=None):
+        if endpoint.endswith('/install/claim'):
+            calls.append((endpoint, body))
+            if refuse:
+                raise HTTPError(SERVER + endpoint, 404, 'gone', {}, io.BytesIO(b''))
+            return dict(pairing_id=PID, poll_secret='p' * 43, expires_at=__import__('time').time() + 300)
+        return base(endpoint, body, token)
+    return post
+
+
+def test_take_install_ticket_reads_once_and_checks_shape(tmp_path):
+    path = tmp_path / 'enroll-ticket'
+    assert take_install_ticket(path) is None
+    path.write_text(TICKET + '\n')
+    assert take_install_ticket(path) == TICKET and not path.exists()
+    path.write_text('short')
+    assert take_install_ticket(path) is None and not path.exists()
+
+
+def test_ticket_registers_without_qr_and_says_registered(tmp_path):
+    subscriptions, reads = camera(lambda n: None)
+    voice = Voice()
+
+    async def scenario():
+        path = tmp_path / 'private' / 'agent.json'
+        path.parent.mkdir(mode=0o700, parents=True)
+        (path.parent / 'enroll-ticket').write_text(TICKET)
+        calls, used = [], []
+
+        async def runtime(value, *args, **kwargs):
+            used.append(value.agent_token)
+        await setup.connect(ticket_args(path), Status(), asyncio.Event(),
+                            **{**setup_dependencies(), 'subscriptions_factory': subscriptions},
+                            pairing_factory=lambda server: Pairing(server, post=ticket_post(calls)),
+                            runtime=runtime, announce_setup=voice)
+        assert used == [TOKEN] and load(path).agent_token == TOKEN
+        assert [c[0] for c in calls] == ['/api/v1/pairing/install/claim', f'/api/v1/pairing/{PID}/poll']
+        assert calls[0][1] == {'ticket': TICKET, 'robot_serial': SERIAL}
+        assert not (path.parent / 'enroll-ticket').exists()  # 한 번 쓰면 지움
+    from foothold_agent.setup import __main__ as setup
+    asyncio.run(scenario())
+    assert reads == [] and voice.cues == ['registered']  # 카메라 안 봄 · QR 말 없음
+
+
+def test_refused_ticket_falls_back_to_qr(tmp_path, monkeypatch):
+    from foothold_agent.setup import __main__ as setup
+    from test_setup_wifi_qr import CODE, Fake, qr, qr_png
+
+    monkeypatch.setattr(setup, 'QR_PROMPT_S', .3)
+    good = jpeg(qr_png(tmp_path / 'setup.png', qr()))
+    subscriptions, reads = camera(lambda n: good)
+    voice = Voice()
+
+    async def scenario():
+        path = tmp_path / 'private' / 'agent.json'
+        path.parent.mkdir(mode=0o700, parents=True)
+        (path.parent / 'enroll-ticket').write_text(TICKET)
+        calls, used, fake = [], [], Fake()
+
+        async def runtime(value, *args, **kwargs):
+            used.append(value.agent_token)
+        await setup.connect(ticket_args(path), Status(), asyncio.Event(),
+                            **{**setup_dependencies(), 'subscriptions_factory': subscriptions},
+                            pairing_factory=lambda server: Pairing(server, post=ticket_post(calls, refuse=True)),
+                            runtime=runtime, announce_setup=voice, wifi_runner=fake.run,
+                            online_for=lambda server: fake.online)
+        assert used == [TOKEN]
+        assert [c[0] for c in calls][0] == '/api/v1/pairing/install/claim'
+        assert [c[0] for c in calls][-2:] == ['/api/v1/pairing/offer/claim', f'/api/v1/pairing/{PID}/poll']
+        assert calls[-2][1] == dict(code=CODE, robot_serial=SERIAL)
+    asyncio.run(scenario())
+    assert reads and voice.cues[-1] == 'registered'
