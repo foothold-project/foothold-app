@@ -30,7 +30,7 @@ def query(*args):
     return json.loads(result.stdout)
 
 
-def candidates(*, query_fn=query, sysfs=Path('/sys/class/net')):
+def candidates(*, onboard=False, query_fn=query, sysfs=Path('/sys/class/net')):
     if os.name == 'nt':
         from foothold_agent.desktop.windows import candidates as windows_candidates
         return windows_candidates()
@@ -48,8 +48,10 @@ def candidates(*, query_fn=query, sysfs=Path('/sys/class/net')):
             continue
         addresses = tuple(sorted((a['local'], a['prefixlen']) for a in row.get('addr_info', [])
                                  if a.get('family') == 'inet'))
+        # .18 is the mounted Jetson's own address; laptops must leave it free.
         if not addresses or any(IPv4Interface(f'{a}/{p}').network != ROBOT_NETWORK
-                                or a in ('192.168.123.161', '192.168.123.18') for a, p in addresses):
+                                or a == '192.168.123.161'
+                                or (a == '192.168.123.18' and not onboard) for a, p in addresses):
             continue
         index, mac = row.get('ifindex'), row.get('address')
         if type(index) is not int or not isinstance(mac, str):

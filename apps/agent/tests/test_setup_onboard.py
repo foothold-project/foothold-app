@@ -20,6 +20,47 @@ from test_go2_feedback import low
 COMPUTER = 'a'*64
 
 
+@pytest.mark.parametrize('onboard,injected', [(True, False), (False, False), (True, True)])
+def test_connect_uses_onboard_discovery_for_initial_and_runtime_checks(tmp_path, monkeypatch, onboard, injected):
+    from foothold_agent.setup import discovery
+    from test_setup_pairing import RepairSubscriptions
+    nic = replace(NIC_VALUE, addresses=(('192.168.123.18', 24),))
+    (tmp_path/'robot0/device').mkdir(parents=True)
+    row = dict(ifname=nic.name, ifindex=nic.index, address=nic.mac, operstate='UP', link_type='ether',
+               addr_info=[dict(family='inet', local='192.168.123.18', prefixlen=24)])
+    queries = []
+    def query(*args):
+        queries.append(args)
+        return [row] if args[0] == 'address' else []
+    # Keep connect's real default candidates function; replace only its metadata inputs.
+    monkeypatch.setitem(discovery.candidates.__kwdefaults__, 'query_fn', query)
+    monkeypatch.setitem(discovery.candidates.__kwdefaults__, 'sysfs', tmp_path)
+    config = tmp_path/'private/agent.json'
+    save(credentials(), config)
+    args = NS(config=config, server=None, nic=None, wheel_dir='fake', onboard=onboard)
+    found, calls = [nic], []
+    async def runtime(creds, selected, *args, check_nic, **kwargs):
+        calls.append('runtime')
+        assert selected == nic and check_nic() is True
+        row['operstate'] = 'DOWN'
+        found.clear()
+        assert check_nic() is False
+    async def scenario():
+        kwargs = dict(discover=lambda:found) if injected else {}
+        await setup.connect(args, Status(onboard=onboard), asyncio.Event(), **kwargs,
+            subscriptions_factory=RepairSubscriptions, runtime=runtime,
+            preflight=lambda _:dict(installation_ready=True, issues=[]),
+            depth_factory=lambda **_:NS(start=lambda:None, close=lambda:None, bind=lambda _:None))
+    if onboard:
+        asyncio.run(scenario())
+        assert calls == ['runtime']
+        assert len(queries) == (0 if injected else 6)
+    else:
+        with pytest.raises(PermissionError, match='one dedicated wired robot NIC required'):
+            asyncio.run(scenario())
+        assert not calls and len(queries) == 2
+
+
 def saved():
     binding = mounted_binding(NIC_VALUE, MAC, computer=lambda:COMPUTER)
     return replace(credentials(), robot_serial=mac_serial(MAC), robot_mac=MAC,
@@ -171,6 +212,7 @@ def test_onboard_page_has_robot_computer_wording_and_hidden_controls():
 @pytest.mark.parametrize('previous', ['new', 'matching', 'missing', 'computer', 'different', 'serial-source'])
 def test_onboard_connect_binds_same_body_and_never_repairs_a_different_body(tmp_path, monkeypatch, capsys, previous):
     from foothold_agent.setup import identity as identity_module
+    nic = replace(NIC_VALUE, addresses=(('192.168.123.18', 24),))
     monkeypatch.setattr('foothold_agent.go2_direct.identity.neighbors', lambda _: [
         dict(dst='192.168.123.161', dev=NIC_VALUE.name, lladdr=MAC, state=['STALE'])])
     monkeypatch.setattr(identity_module, 'computer_identity', lambda:COMPUTER)
@@ -219,7 +261,7 @@ def test_onboard_connect_binds_same_body_and_never_repairs_a_different_body(tmp_
               wheel_dir='fake', repair=previous in ('different', 'serial-source'), onboard=True, no_browser=True, headless=True)
     async def scenario():
         async def connect(status, run=runtime):
-            return await setup.connect(args, status, asyncio.Event(), discover=lambda:[NIC_VALUE],
+            return await setup.connect(args, status, asyncio.Event(), discover=lambda:[nic],
                 subscriptions_factory=Subscriptions, preflight=lambda _:dict(installation_ready=True, issues=[]),
                 pairing_factory=Pairing, runtime=run, announce_code=lambda env, code: calls.append(('announce', code)),
                 depth_factory=lambda **_:NS(start=lambda:None, close=lambda:calls.append('depth-closed'), bind=lambda _:None))

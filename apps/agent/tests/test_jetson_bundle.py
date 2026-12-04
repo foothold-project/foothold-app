@@ -240,7 +240,8 @@ def test_wheel_audit_ignores_vendored_distribution_metadata(tmp_path):
     assert builder.audit_wheels(tmp_path, dict(wheels=[row]), tmp_path/'scratch.so') == []
 
 
-def test_autostart_enable_disable_via_fake_systemctl(tmp_path):
+@pytest.mark.parametrize('reset_failed', [False, True])
+def test_autostart_enable_disable_via_fake_systemctl(tmp_path, reset_failed):
     home = tmp_path/'fake-home'
     root = home/'foothold-robot'; root.mkdir(parents=True)
     (root/'launch.py').write_text('# fake launch; never invoked\n')
@@ -248,7 +249,8 @@ def test_autostart_enable_disable_via_fake_systemctl(tmp_path):
     binary = tmp_path/'bin'; binary.mkdir()
     log = tmp_path/'systemctl-calls'
     fake = binary/'systemctl'
-    fake.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALL_LOG"\n')
+    fake.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALL_LOG"\n'
+                    + ('if [ "$2" = reset-failed ]; then exit 1; fi\n' if reset_failed else ''))
     fake.chmod(0o700)
     env = dict(os.environ, HOME=str(home), PATH=str(binary)+':/usr/bin:/bin', CALL_LOG=str(log))
     script = root/'autostart.py'
@@ -267,6 +269,28 @@ def test_autostart_enable_disable_via_fake_systemctl(tmp_path):
     assert result.returncode == 0 and not unit.exists() and key.read_text() == 'fake key'
     assert log.read_text().splitlines()[-2:] == ['--user disable --now foothold-robot.service', '--user daemon-reload']
     assert 'sudo' not in value and 'linger' not in value
+
+
+@pytest.mark.parametrize('failure', ['daemon-reload', 'enable'])
+def test_autostart_enable_still_reports_required_systemctl_failures(tmp_path, monkeypatch, failure):
+    import jetson_autostart as auto
+    home = tmp_path/'fake-home'; root = home/'foothold-robot'; root.mkdir(parents=True)
+    (root/'launch.py').touch()
+    monkeypatch.setenv('HOME', str(home))
+    calls = []
+    def systemctl(argv, *, check):
+        calls.append((argv[2], check))
+        code = 1 if argv[2] in ('reset-failed', failure) else 0
+        if check and code:
+            raise subprocess.CalledProcessError(code, argv)
+        return subprocess.CompletedProcess(argv, code)
+    monkeypatch.setattr(auto.subprocess, 'run', systemctl)
+    with pytest.raises(subprocess.CalledProcessError):
+        auto.configure('enable', root)
+    if failure == 'enable':
+        assert calls == [('daemon-reload', True), ('reset-failed', False), ('enable', True)]
+    else:
+        assert calls == [('daemon-reload', True)]
 
 
 def test_autostart_failure_and_symlink_do_not_delete_unit(tmp_path, monkeypatch):

@@ -50,7 +50,8 @@ def credentials(url='ws://127.0.0.1/api/v1/agent/ws'):
     return Credentials(RID, SERIAL, TOKEN, url)
 
 
-def test_detects_only_dedicated_physical_wired_nic_and_never_changes_network(tmp_path):
+@pytest.mark.parametrize('onboard', [False, True])
+def test_detects_only_dedicated_physical_wired_nic_and_never_changes_network(tmp_path, onboard):
     names = ('robot0', 'wifi0', 'internet0', 'virtual0', 'other0')
     rows = []
     for i, name in enumerate(names):
@@ -67,7 +68,7 @@ def test_detects_only_dedicated_physical_wired_nic_and_never_changes_network(tmp
     def query(*args):
         calls.append(args)
         return rows if args[0] == 'address' else [dict(dst='default', dev='internet0')]
-    found = candidates(query_fn=query, sysfs=tmp_path)
+    found = candidates(onboard=onboard, query_fn=query, sysfs=tmp_path)
     assert [nic.name for nic in found] == ['robot0']
     assert select(found).name == 'robot0'
     assert calls == [('address', 'show'), ('route', 'show', 'table', 'all')]
@@ -76,7 +77,35 @@ def test_detects_only_dedicated_physical_wired_nic_and_never_changes_network(tmp
     with pytest.raises(PermissionError):
         select(found, 'wifi0')
     rows[0]['addr_info'].append(dict(family='inet', local='10.0.0.2', prefixlen=24))
-    assert candidates(query_fn=query, sysfs=tmp_path) == []
+    assert candidates(onboard=onboard, query_fn=query, sysfs=tmp_path) == []
+
+
+@pytest.mark.parametrize('onboard', [False, True])
+@pytest.mark.parametrize('address', ['192.168.123.18', '192.168.123.161', '192.168.123.99'])
+def test_only_onboard_allows_the_jetson_address_and_never_the_body(tmp_path, onboard, address):
+    (tmp_path/'robot0/device').mkdir(parents=True)
+    row = dict(ifname='robot0', ifindex=7, address=NIC_VALUE.mac, operstate='UP', link_type='ether',
+               addr_info=[dict(family='inet', local=address, prefixlen=24)])
+    def query(*args):
+        return [row] if args[0] == 'address' else []
+    found = candidates(onboard=onboard, query_fn=query, sysfs=tmp_path)
+    if address == '192.168.123.161' or address == '192.168.123.18' and not onboard:
+        assert found == []
+    else:
+        assert found == [replace(NIC_VALUE, addresses=((address, 24),))]
+    # An allowed .18 must not hide a forbidden body alias on the same NIC.
+    row['addr_info'].append(dict(family='inet', local='192.168.123.161', prefixlen=24))
+    assert candidates(onboard=onboard, query_fn=query, sysfs=tmp_path) == []
+
+
+@pytest.mark.parametrize('onboard', [False, True])
+def test_onboard_flag_preserves_windows_candidate_delegation(monkeypatch, onboard):
+    from foothold_agent.setup import discovery
+    from foothold_agent.desktop import windows
+    monkeypatch.setattr(discovery, 'os', NS(name='nt'))
+    monkeypatch.setattr(windows, 'candidates', lambda:[NIC_VALUE])
+    def forbidden(*_): pytest.fail('Windows discovery must not query Linux metadata')
+    assert candidates(onboard=onboard, query_fn=forbidden) == [NIC_VALUE]
 
 
 def test_private_atomic_storage_and_legacy_file_untouched(tmp_path):

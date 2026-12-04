@@ -129,7 +129,9 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
         raise ValueError('first connection requires --server HTTPS origin')
     if credentials is not None and server != ws_origin(credentials.agent_ws_url):
         raise PermissionError('saved connection belongs to another server')
-    nic = select(await asyncio.to_thread(discover), args.nic)
+    discover_nics = (partial(discover, onboard=True)
+                     if getattr(args, 'onboard', False) and discover is candidates else discover)
+    nic = select(await asyncio.to_thread(discover_nics), args.nic)
     inputs = Inputs()
     if os.name == 'nt' and subscriptions_factory is Subscriptions:
         subscriptions = subscriptions_factory(inputs, nic.name, dds_name=nic.dds_name)
@@ -269,7 +271,7 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
                 from .windows_nic import matches
                 return matches(nic)
             try:
-                return select(discover(), nic.name) == nic
+                return select(discover_nics(), nic.name) == nic
             except (ValueError, PermissionError):
                 return False
         def remember(expiry):
