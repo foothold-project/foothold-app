@@ -232,7 +232,7 @@
 /* 하루 모의 실행(s6) */
 .u6 .u6-chk2{height:auto;min-height:54px;padding:8px 4px;align-items:flex-start}
 .u6 .u6-chk2>span{margin-top:2px}
-.u6 .u6-loads{display:flex;flex-direction:column;gap:5px}
+.u6 .u6-loads{display:flex;flex-direction:column;gap:9px}
 .u6 .u6-loads .row{gap:10px;font-size:12.5px}
 .u6 .u6-loads b{width:44px;font-size:12.5px}
 .u6 .u6-loadbar{flex:1;height:8px;border-radius:4px;background:rgba(255,255,255,.06);overflow:hidden}
@@ -240,9 +240,34 @@
 .u6 .u6-dtl{position:absolute;left:22px;right:22px;top:58px;bottom:14px}
 .u6 .u6-dtl-h{position:absolute;top:0;font-size:12px;color:#9aa19d;padding-left:4px;border-left:1px solid rgba(255,255,255,.06);height:100%}
 .u6 .u6-dtl-row{position:absolute;left:0;right:0}
-.u6 .u6-dtl-row>b{position:absolute;left:0;top:50%;transform:translateY(-50%);font-size:13px}
-.u6 .u6-dbk{position:absolute;top:0;bottom:0;border-radius:6px;border:1.5px dashed rgba(76,155,255,.55);background:rgba(159,182,255,.06);font-style:normal;font-size:11px;font-weight:800;color:rgba(159,182,255,.9);overflow:hidden;white-space:nowrap;padding:0 3px;display:flex;align-items:center}
-.u6 .u6-dbk.seen{background:rgba(159,182,255,.18)}
+.u6 .u6-dtl-row>b{position:absolute;left:0;top:50%;transform:translateY(-50%);font-size:inherit;line-height:1}
+.u6 .u6-dbk{position:absolute;top:0;bottom:0;border-radius:3px;border:1.5px dashed rgba(76,155,255,.55);background:rgba(159,182,255,.06);font-style:normal;font-size:inherit;line-height:1;font-weight:800;color:rgba(159,182,255,.9);overflow:hidden;white-space:nowrap;padding:0 3px;display:flex;align-items:center}
+/* 하루 모의 실행 칸 세 단계(12/04 팀장 「23:32 앞 칸이 비고」): 끝난 칸 = 채운 옅은 칸 · 도는 칸 = 또렷한 파랑 · 남은 칸 = 점선(기본) */
+.u6 .u6-dbk.past{border-style:solid;border-color:rgba(159,182,255,.28);background:rgba(159,182,255,.2);color:rgba(159,182,255,.55)}
+.u6 .u6-dbk.now{border-style:solid;border-color:#4c9bff;background:rgba(76,155,255,.55);color:#fff}
+/* 모든 로봇이 쉬는 시간 = 빗금(오늘 일정 혼잡 빗금과 같은 결) */
+.u6 .u6-didle{position:absolute;top:22px;bottom:0;background:repeating-linear-gradient(135deg,rgba(255,255,255,.05) 0 6px,transparent 6px 12px);color:#6f7772;font-size:11.5px;font-style:normal;display:flex;align-items:flex-end;justify-content:center;padding-bottom:2px;pointer-events:none}
+.u6 .u6-dtl-key{gap:14px}
+.u6 .u6-dtl-key>span{display:inline-flex;align-items:center;gap:6px}
+.u6 .u6-dtl-key .u6-dbk,.u6 .u6-dtl-key .u6-didle{position:static;display:inline-block;width:22px;height:12px;padding:0;border-radius:3px}
+.u6 .u6-dtl-key .u6-didle{border:1px solid rgba(255,255,255,.12)}
+.u6 .u6-dtl-h.end{transform:translateX(-100%);padding-left:0;padding-right:4px;border-left:0;border-right:1px solid rgba(255,255,255,.06)}
+.u6 .u6-dtl-mid{position:absolute;top:0;bottom:0;font-size:11.5px;font-weight:700;color:#f2b705;padding-left:4px;border-left:1px dashed rgba(242,183,5,.55);white-space:nowrap}
+/* 진행 막대: 띠 안 작은 것 · 오른쪽 칸 넓은 것 */
+.u6 .u6-dayprog{display:inline-block;width:160px;height:8px;border-radius:4px;background:rgba(159,182,255,.18);overflow:hidden;flex:none}
+.u6 .u6-dayprog>i{display:block;height:100%;border-radius:4px;background:#4c9bff}
+.u6 .u6-dayprog.wide{display:block;width:100%;margin:6px 0 6px}
+.u6 .u6-dayside-prog{margin-top:12px}
+.u6 .band[data-band=pause]{color:#f2b705}
+.u6 .band[data-band=pause] .u6-dayprog>i{background:#f2b705}
+.u6 .band[data-band=fail]{color:#ff6b6b}
+.u6 .band .btn{height:30px;padding:0 12px;font-size:13px}
+/* 지도 칩: 임무 중 · 대기 · 끝남 수(점 흐림 = 지도 로봇 흐림) */
+.u6 .u6-daystates{gap:14px}
+.u6 .u6-daystates>span{display:inline-flex;align-items:center;gap:6px}
+.u6 .u6-daystates i,.u6 .u6-loaddot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#4c9bff;border:2px solid #9fb6ff;flex:none}
+/* 맡은 양: 한 쪽 LOAD_PER 줄 + 아래 가운데 쪽 넘김 한 줄(스크롤 없음) */
+.u6 .u6-loadbox{height:172px}
 .u6 .u6-dbk.bad{border-color:#e5383b;background:rgba(229,56,59,.18);color:#fff}
 .u6 .u6-dbk.draft{border-color:#12b886;color:#5ef0bf}
 .u6 .u6-dtl-now{position:absolute;top:18px;bottom:0;width:2px;background:#fff}

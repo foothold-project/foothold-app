@@ -105,3 +105,33 @@ export function rehearseDay(slots: ScheduleSlot[], scen: (id: string) => Scenari
 export function robotsAt(r: DayResult, t: number) {
   return r.legs.flatMap((l) => { const p = posAt(l, t); return p ? [{ robot: l.robot, floor: l.floor, at: p.at, moving: p.moving, slot: l.slot }] : []; });
 }
+
+/** 승인 운영일 시작 시(07:00 → 다음 07:00 · 일정 정본 07–19 · 19–07) */
+export const OPS_HOUR = 7;
+/** 그 시각이 든 운영일 [시작, 끝) ms · 07 시 앞이면 어제 07:00 부터 */
+export function opsDay(now = Date.now()): [number, number] {
+  const a = new Date(now); if (a.getHours() < OPS_HOUR) a.setDate(a.getDate() - 1); a.setHours(OPS_HOUR, 0, 0, 0);
+  const b = new Date(a); b.setDate(b.getDate() + 1);
+  return [a.getTime(), b.getTime()];
+}
+
+export type FleetState = 'on' | 'wait' | 'done';
+/** 그 시각 모든 로봇(하루에 칸이 있는 로봇)의 자리와 상태: on = 칸 안(이동 · 작업) · wait = 다음 칸을 기다림(지난 칸 끝 자리, 처음이면 첫 칸 출발 자리) · done = 오늘 칸을 다 끝냄(마지막 칸 끝 자리) */
+export function fleetAt(r: DayResult, t: number) {
+  const by = new Map<string, Leg[]>(); for (const l of r.legs) by.set(l.robot, [...(by.get(l.robot) ?? []), l]);
+  return [...by].map(([robot, ls]) => {
+    const cur = ls.find((l) => t >= l.t0 && t < l.t1);   // 칸 끝 시각 = 끝난 것(마지막 칸 끝에서 「임무 중」 으로 남지 않게)
+    if (cur) { const p = posAt(cur, t)!; return { robot, floor: cur.floor, at: p.at, moving: p.moving, state: 'on' as FleetState, slot: cur.slot }; }
+    const prev = ls.filter((l) => l.t1 <= t).pop(), next = ls.find((l) => l.t0 > t), l = prev ?? next!;
+    return { robot, floor: l.floor, at: prev ? prev.pts[prev.pts.length - 1] : next!.pts[0], moving: false, state: (next ? 'wait' : 'done') as FleetState, slot: l.slot };
+  });
+}
+
+/** 모든 로봇이 쉬는 시간(어느 칸도 돌지 않음) [시작, 끝] · min 분보다 짧은 틈은 뺌 */
+export function idleSpans(r: DayResult, from: number, to: number, minMin = 30): [number, number][] {
+  const iv = r.runs.map((x) => [Math.max(from, x.start), Math.min(to, x.end)] as [number, number]).filter(([a, b]) => b > a).sort((a, b) => a[0] - b[0]);
+  const out: [number, number][] = []; let at = from;
+  for (const [a, b] of iv) { if (a > at) out.push([at, a]); at = Math.max(at, b); }
+  if (to > at) out.push([at, to]);
+  return out.filter(([a, b]) => b - a >= minMin * 60_000);
+}

@@ -7,7 +7,8 @@
 //  6 저장 형식 읽기 검사 · 형식이 다르면 null
 import { describe, expect, it } from 'vitest';
 import type { RunHistory, Scenario, ScheduleSlot } from '../../../contracts/ts';
-import { legOf, posAt, rehearseDay, robotsAt } from '../screens/dayrehearse';
+import { fleetAt, idleSpans, legOf, opsDay, posAt, rehearseDay, robotsAt } from '../screens/dayrehearse';
+import { leftText } from '../screens/missionsu6b4';
 import { GAIT_TABLE } from '../screens/missiontab';
 import { actualReport, compare, parseReport, rehearsalReport } from '../screens/rehearsereport';
 import { groupSame, nameIn, placeOf, spotOf, tailOf, withSpot } from '../screens/missionsu6b4';
@@ -57,6 +58,28 @@ describe('하루 모의 실행', () => {
     expect(r.loads.find((x) => x.robot === 'K1')).toMatchObject({ runs: 2, hours: 2.3 });
     expect(r.runs.some((x) => x.slot === 'd')).toBe(false);   // 배터리 교체 칸은 셈 밖
     expect(robotsAt(r, Date.parse(T('10:10'))).map((x) => x.robot)).toEqual(['K1']);
+  });
+
+  it('12/04 지도 읽기: 그 시각 모든 로봇 상태(임무 중 · 대기 · 끝남) · 모두 쉬는 빈 시간', () => {
+    const r = rehearseDay([slot('a', 'K1', 'E', '10:00', '10:30'), slot('b', 'K1', 'E', '12:00', '12:30'), slot('c', 'K2', 'W', '10:00', '10:20'), slot('d', 'K3', 'E', '13:00', '13:20')], (id) => S.get(id));
+    const at = (hm: string) => Object.fromEntries(fleetAt(r, Date.parse(T(hm))).map((f) => [f.robot, f.state]));
+    expect(at('10:10')).toEqual({ K1: 'on', K2: 'on', K3: 'wait' });
+    expect(at('11:00')).toEqual({ K1: 'wait', K2: 'done', K3: 'wait' });   // K1 은 12:00 칸을 기다림 · K2 는 오늘 칸 끝
+    expect(at('14:00')).toEqual({ K1: 'done', K2: 'done', K3: 'done' });
+    const k1 = fleetAt(r, Date.parse(T('11:00'))).find((f) => f.robot === 'K1')!;
+    expect(k1.at.x).toBe(470);   // 지난 칸 끝 자리에서 기다림
+    expect(fleetAt(r, Date.parse(T('09:00'))).find((f) => f.robot === 'K3')!.at.x).toBe(0);   // 첫 칸 전 = 출발 자리
+    const day = [Date.parse(T('07:00')), Date.parse(T('07:00')) + 24 * 3600_000] as const;
+    expect(idleSpans(r, day[0], day[1]).map(([a, b]) => [new Date(a).toISOString().slice(11, 16), new Date(b).toISOString().slice(11, 16)]))
+      .toEqual([['07:00', '10:00'], ['10:30', '12:00'], ['12:30', '13:00'], ['13:20', '07:00']]);
+  });
+
+  it('운영일 = 07:00 → 다음 07:00 (07 시 앞이면 어제 07:00 부터) · 남은 시간 글', () => {
+    const at = (y: number, mo: number, d: number, h: number, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime();
+    expect(opsDay(at(2026, 12, 4, 23, 32))).toEqual([at(2026, 12, 4, 7), at(2026, 12, 5, 7)]);
+    expect(opsDay(at(2026, 12, 5, 3, 0))).toEqual([at(2026, 12, 4, 7), at(2026, 12, 5, 7)]);
+    expect(opsDay(at(2026, 12, 5, 7, 0))).toEqual([at(2026, 12, 5, 7), at(2026, 12, 6, 7)]);
+    expect(leftText(125_000)).toBe('2 분 5 초'); expect(leftText(120_000)).toBe('2 분'); expect(leftText(400)).toBe('1 초');
   });
 
   it('임무 없는 칸은 까닭과 함께 뺌', () => {
