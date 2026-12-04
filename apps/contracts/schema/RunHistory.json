@@ -72,6 +72,11 @@
           "title": "Falls",
           "type": "integer"
         },
+        "handovers": {
+          "minimum": 0,
+          "title": "Handovers",
+          "type": "integer"
+        },
         "overlap_m": {
           "title": "Overlap M",
           "type": "number"

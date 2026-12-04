@@ -125,8 +125,8 @@ export function useCompare(id: string, robotId: string | null, cancel?: AbortSig
     const a = real.runs[0], rows = sideRows(plan?.run ?? null, a, fails);
     const diff = plan ? compare({ ...plan.report, runs: [plan.run] }, { ...real, runs: [{ ...a, slot_id: plan.run.slot_id, scenario_id: plan.run.scenario_id }] })[0] : null;
     const later = slot?.scenario_id ? (slots ?? []).filter((s) => s.scenario_id === slot.scenario_id && s.start > r.started_at && s.id !== slot.id).sort((x, y) => x.start.localeCompare(y.start)) : [];
-    // 인계: 배터리 · 교대로 임무를 다른 로봇에 넘기거나 받은 사건
-    const handover = items.filter((e) => /HANDOVER/.test(e.code) && !/FAILED$/.test(e.code));
+    // 인계 수: 서버가 실행 id 로 센 값(감사 사건은 run_id 칸이 비어 이 실행 사건 목록에 없음). 옛 서버면 이 실행 사건에서
+    const handover = r.checks?.handovers ?? items.filter((e) => /HANDOVER/.test(e.code) && !/FAILED$/.test(e.code)).length;
     return { list, slot, real, a, plan, rows, diff, later, events: runEvents(items), status: r.status, handover, floor: r.floor_name };
   }, [r, items, slots, reports, id, robotId]);
   // 끝난 실행: 실제 보고서를 한 번 저장(서버 · 이 브라우저). 같은 id 가 이미 있으면 서버가 409 로 막음
@@ -199,7 +199,7 @@ export function basisParts(c: NonNullable<Compare['v']>, running: boolean) {
     `맞댐 = ${matchText(c)}`,
     `실제 = 실행 기록 지점 도착 · 자취 배터리 · 걸은 거리 ${n.walk}`,
     ...(c.status === 'FAILED' || c.status === 'CANCELED' ? [`실행 ${RUN_STATUS[c.status] ?? c.status}`] : []),
-    ...(c.handover.length ? [`인계 ${c.handover.length} 번`] : []),
+    ...(c.handover ? [`인계 ${c.handover} 번`] : []),
   ];
 }
 
@@ -219,7 +219,7 @@ export function compareCsv(c: NonNullable<Compare['v']>, running: boolean, o: { 
     line('끝 배터리 (%)', P?.end_battery_pct ?? '', c.a.end_battery_pct ?? '', n.bat.v, n.bat.s),
     line('걸은 거리 (m)', P?.walk_m ?? '', c.a.walk_m ?? '', n.walk, ''),
     line('점검 지점', P?.points.length ?? '', c.a.points.length, n.pts.v, n.pts.s),
-    line('인계', '', c.handover.length, c.handover.map((e) => e.code).join(' '), ''),
+    line('인계', '', c.handover, c.handover ? `인계 ${c.handover} 번` : '없음', ''),
     line('사건', '', c.events.length, n.ev.v, n.ev.s),
     line('비교의 근거', '', '', basisParts(c, running).join(' · '), ''),
     '', line('#', '지점', '예행 도착 (초)', '실제 도착 (초)', '차이 (초)', '까닭'),

@@ -5526,6 +5526,8 @@ class RunChecks(Contract):
     walk_m: float = omitted(exclude_if=lambda value: value is None)
     start_battery_pct: float = omitted(exclude_if=lambda value: value is None)
     end_battery_pct: float = omitted(exclude_if=lambda value: value is None)
+    # 이 실행을 넘기거나 받은 인계 수 (RUN_HANDOVER · RUN_HANDOVER_RECEIVED · 저전력 이어받기). 옛 서버는 빠짐
+    handovers: int = omitted(ge=0, exclude_if=lambda value: value is None)
 
 
 class RunHistory(Contract):
