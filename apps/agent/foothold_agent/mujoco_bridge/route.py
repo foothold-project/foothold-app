@@ -15,6 +15,7 @@ This layer only turns "go to (x, y)" into body velocity intents (vx, 0, wz):
 Velocity values stay inside SIMULATION_LIMITS (vx <= .6, |wz| <= .5). No pose
 -> no intent: NavExecutor's own .3 s source deadline then fails the goal.
 """
+from foothold_agent import USER_AGENT
 import heapq
 import math
 import time
@@ -315,7 +316,7 @@ class GridSource:
         if len(proofs) == 1 and proofs[0].get('image_sha256') not in self.grids:
             proof = proofs[0]
             url = self.origin + '/api/v1/agent/map-versions/' + str(proof['map_version_id']) + '/image'
-            with build_opener(NoRedirect).open(Request(url, headers={'Authorization': 'Bearer ' + self.token}), timeout=5) as reply:
+            with build_opener(NoRedirect).open(Request(url, headers={'User-Agent': USER_AGENT, 'Authorization': 'Bearer ' + self.token}), timeout=5) as reply:
                 png = reply.read(8 * 1024 * 1024 + 1)
             if hashlib.sha256(png).hexdigest() != proof['image_sha256']:
                 raise ValueError('MAP_VERSION_MISMATCH')

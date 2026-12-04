@@ -13,6 +13,7 @@ FOOTHOLD_AGENT_TOKEN (validated by link.client.Settings) and FOOTHOLD_ROBOT_ID, 
 Jetson registration file ($FOOTHOLD_AGENT_CONFIG, default ~/foothold-robot/private/agent.json).
 Only reads files; never touches ROS, services or the robot.
 """
+from foothold_agent import USER_AGENT
 import hashlib
 import json
 import os
@@ -69,7 +70,7 @@ class Client:
 
     def call(self, method, suffix='', data=None, kind='application/json', timeout=120):
         request = Request(self.base + suffix, data=data, method=method,
-                          headers={'Authorization': 'Bearer ' + self.token, 'Content-Type': kind})
+                          headers={'User-Agent': USER_AGENT, 'Authorization': 'Bearer ' + self.token, 'Content-Type': kind})
         try:
             with self.opener.open(request, timeout=timeout) as response:
                 return json.loads(response.read(1_000_000) or b'null')

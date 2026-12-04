@@ -1,5 +1,6 @@
 """Thin asyncio transport. No connection is made on import or construction."""
 
+from foothold_agent import USER_AGENT
 import asyncio
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -318,7 +319,7 @@ class Client:
                 async with connect(
                     self.settings.url,
                     additional_headers={"Authorization": "Bearer " + self.settings.token},
-                    proxy=None, ping_interval=None,
+                    proxy=None, ping_interval=None, user_agent_header=USER_AGENT,
                     open_timeout=2, close_timeout=0.2, max_size=4096,
                     compression=None,
                 ) as websocket:

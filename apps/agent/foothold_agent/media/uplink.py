@@ -1,4 +1,5 @@
 """One opt-in hardware observation sender, with one in-flight frame per channel on one socket (lidar: two)."""
+from foothold_agent import USER_AGENT
 import asyncio
 import base64
 from collections import Counter, deque
@@ -290,7 +291,7 @@ class Uplink:
         while True:
             opened = time.monotonic()
             try:
-                async with connect(self.url(), additional_headers={
+                async with connect(self.url(), user_agent_header=USER_AGENT, additional_headers={
                     'Authorization': 'Bearer '+self.config.link.token, STAMP_HEADER[0]: STAMP_HEADER[1],
                     SPACING_HEADER[0]: SPACING_HEADER[1],
                 }, proxy=None, compression=None, max_size=128, max_queue=1,

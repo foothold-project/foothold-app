@@ -1,4 +1,5 @@
 """깨운 뒤 한 마디 → 서버 POST /api/v1/agent/voice (에이전트 토큰). 서버가 A6 과 같은 받아쓰기 · 낱말표로 VoiceResult 를 준다."""
+from foothold_agent import USER_AGENT
 import json
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -32,7 +33,7 @@ class Relay:
 
     def __call__(self, wav):
         request = Request(self.origin + '/api/v1/agent/voice', data=wav, method='POST',
-                          headers={'Authorization': 'Bearer ' + self.token, 'Content-Type': 'audio/wav',
+                          headers={'User-Agent': USER_AGENT, 'Authorization': 'Bearer ' + self.token, 'Content-Type': 'audio/wav',
                                    **({'X-FH-Voice-Names': self.names} if self.names else {})})
         body = self._send(request, self.timeout)
         if not isinstance(body, dict) or not isinstance(body.get('transcript'), str):
@@ -43,7 +44,7 @@ class Relay:
         """설치 길 몸 명령 (contracts AgentVoiceCommand): 서버가 조종권 쥔 화면에만 보낸다. {'delivered', 'reason'}."""
         request = Request(self.origin + '/api/v1/agent/voice/command', method='POST',
                           data=json.dumps({'command': command, 'transcript': str(transcript)[:200]}).encode(),
-                          headers={'Authorization': 'Bearer ' + self.token, 'Content-Type': 'application/json'})
+                          headers={'User-Agent': USER_AGENT, 'Authorization': 'Bearer ' + self.token, 'Content-Type': 'application/json'})
         body = self._send(request, min(self.timeout, 5.0))
         if not isinstance(body, dict) or not isinstance(body.get('delivered'), bool):
             raise RelayError('BAD_REPLY')

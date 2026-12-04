@@ -1,4 +1,5 @@
 """Bounded pairing HTTP transport; secrets never enter URLs, reprs or errors."""
+from foothold_agent import USER_AGENT
 import base64
 import binascii
 from concurrent.futures import Future
@@ -741,7 +742,7 @@ class Pairing:
         self.expires_at = None
 
     def _http(self, path, body, token=None):
-        headers = {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}
+        headers = {'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'User-Agent': USER_AGENT}
         if token is not None:
             headers['Authorization'] = 'Bearer ' + token
         request = Request(self.server+path, json.dumps(body).encode(), headers, method='POST')

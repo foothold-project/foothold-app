@@ -206,3 +206,30 @@ def test_refused_ticket_keeps_saved_registration(tmp_path):
         assert [c[0] for c in calls] == ['/api/v1/pairing/install/claim'] and used == [TOKEN] and load(path) == old
     asyncio.run(scenario())
     assert reads == []
+
+
+def test_pairing_http_sends_foothold_user_agent():
+    """현민 실기 19:41: Cloudflare 가 Python-urllib UA 를 1010 · 403 으로 막는다 → FootholdAgent/<판>."""
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    seen = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            seen.append(self.headers.get('User-Agent'))
+            body = json.dumps({'state': 'waiting'}).encode()
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+    server = HTTPServer(('127.0.0.1', 0), Handler)
+    threading.Thread(target=server.handle_request, daemon=True).start()
+    try:
+        Pairing(f'http://127.0.0.1:{server.server_port}')._http('/x', {})
+    finally:
+        server.server_close()
+    assert seen == ['FootholdAgent/0.2.0']

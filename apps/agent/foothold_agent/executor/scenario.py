@@ -1,4 +1,5 @@
 """Fixed-version scenario data and fail-closed single-floor plan validation."""
+from foothold_agent import USER_AGENT
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 import math
@@ -149,7 +150,7 @@ class ScenarioSource:
             if caps is not None:
                 url += '&run_contract=scenario/2&execution_capability_revision=' + str(caps['revision'])
             try:
-                with build_opener(NoRedirect).open(Request(url, headers={'Authorization': 'Bearer ' + self.token}), timeout=3) as reply:
+                with build_opener(NoRedirect).open(Request(url, headers={'User-Agent': USER_AGENT, 'Authorization': 'Bearer ' + self.token}), timeout=3) as reply:
                     raw = reply.read(1048577)
             except HTTPError as error:
                 if error.code == 422:

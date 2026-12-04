@@ -3,6 +3,7 @@
 All decoding, DDS subscription, service lifecycle, grid work and HTTP occur off the
 control event loop. No SportClient or output sink is constructed here.
 """
+from foothold_agent import USER_AGENT
 import asyncio
 from collections import deque, OrderedDict
 from datetime import datetime, timezone
@@ -444,7 +445,7 @@ class OnboardRuntime(MappingRuntime):
     def fetch_raster(self,url):
         from urllib.request import ProxyHandler,Request,build_opener
         from .reloc_scan import MAX_IMAGE_BYTES
-        request=Request(url,headers={'Authorization':'Bearer '+self.settings.token})
+        request=Request(url,headers={'User-Agent': USER_AGENT, 'Authorization':'Bearer '+self.settings.token})
         with build_opener(ProxyHandler({})).open(request,timeout=5) as response:
             return response.read(MAX_IMAGE_BYTES+1)
 

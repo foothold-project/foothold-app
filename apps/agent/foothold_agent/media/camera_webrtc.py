@@ -1,4 +1,5 @@
 """Relay a Go2 front-camera track to authenticated viewers."""
+from foothold_agent import USER_AGENT
 import asyncio
 from contextlib import suppress
 import json
@@ -59,7 +60,7 @@ class CameraRelay:
             opened = asyncio.get_running_loop().time()
             try:
                 async with NoRedirect(self.url, additional_headers={'Authorization': 'Bearer ' + self.link.token},
-                                      proxy=None, compression=None, max_size=52_000, max_queue=8,
+                                      proxy=None, compression=None, max_size=52_000, max_queue=8, user_agent_header=USER_AGENT,
                                       open_timeout=3, close_timeout=.3, ping_interval=15, ping_timeout=5) as ws:
                     await self.viewers(ws, source)
             except (OSError, asyncio.TimeoutError, TimeoutError, WebSocketException, ValueError) as error:

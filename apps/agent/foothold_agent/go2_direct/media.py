@@ -3,6 +3,7 @@
 No control/Core methods or safety locks are reachable from these workers.
 JPEG acquisition/encoding and point conversion never run on the control loop.
 """
+from foothold_agent import USER_AGENT
 import asyncio
 import base64
 from collections import Counter, deque
@@ -942,7 +943,7 @@ class Publisher:
         if len(body) > (MAX_DRIVE_BODY if channel == 'lidar' else 100_000):
             raise ValueError('observation body exceeds bound')
         request = Request(self.url(channel), data=body, method='POST', headers={
-            'Authorization':'Bearer '+self.config.link.token,'Content-Type':'application/json',
+            'User-Agent': USER_AGENT, 'Authorization':'Bearer '+self.config.link.token,'Content-Type':'application/json',
             'Connection':'close'})
         response = None
         if attempt is not None:
