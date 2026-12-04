@@ -34,7 +34,7 @@ from apps.contracts import models as C
 from .leases import Actor, Arbiter, Effect, LeaseError, Transfer, period_seconds
 from .inventory import InventoryWriter
 from .robots import battery_blocks_run, field_gate_reason, latch_reason, live_state, phone_relay, presented_location, screen_metrics
-from .ui1_factory import WORLD as FACTORY_WORLD, registered_yards
+from .ui1_factory import FIELD, field_world, registered_yards
 from .event_messages import render, CATEGORIES, AGENT_CODES
 from .approvals import close_lease_request, open_lease_request, record_lease_decision
 from .notifications import append_for_event
@@ -506,7 +506,7 @@ class Realtime:
         self.control_executor = ThreadPoolExecutor(max_workers=32, thread_name_prefix='fh-control')
         self.agent_executor = ThreadPoolExecutor(max_workers=24, thread_name_prefix='fh-agent-auth')
         self.loop_lag_last = 0.0  # seconds the event loop woke late on its last tick (loop_lag_watch)
-        self.map_authority_cache = None  # (fingerprint, yard projection, approved bindings)
+        self.map_authority_cache = None  # (fingerprint, {world: yard projection}, approved bindings)
         def reserved_engine(slots):
             return create_engine(settings.database_url, pool_size=slots, max_overflow=0, pool_timeout=2,
                 connect_args={'options': '-c default_transaction_read_only=on -c statement_timeout=2000',
@@ -3361,12 +3361,11 @@ class Realtime:
                 Robot.archived_at.is_(None)))}
             batch = self.verify_agents(peers, robots)
             batch.floor_authority = {}
-            factory = [rid for rid, r in robots.items()
-                       if r.simulation and r.sim_generation > 0 and r.sim_world_id == FACTORY_WORLD]
-            if factory or any(r.simulation and r.sim_generation > 0 for r in robots.values()):
-                projection, bindings = self.map_authority(db)
-                if factory and projection is not None:
-                    batch.yard_projection = dict.fromkeys(factory, projection)
+            if any(r.simulation and r.sim_generation > 0 for r in robots.values()):
+                projections, bindings = self.map_authority(db)
+                # Each field-map world's robots are shown on that world's approved field map.
+                batch.yard_projection = {rid: projections[field_world(r.sim_world_id)] for rid, r in robots.items()
+                    if r.simulation and r.sim_generation > 0 and field_world(r.sim_world_id) in projections}
                 batch.floor_authority = {rid: (r.sim_generation, bindings)
                     for rid, r in robots.items() if r.simulation and r.sim_generation > 0}
             return batch
@@ -3383,11 +3382,12 @@ class Realtime:
         cached = self.map_authority_cache
         if cached is not None and cached[0] == fingerprint:
             return cached[1], cached[2]
-        projection = None
-        pair = registered_yards(db, self.settings.org_id)
-        if pair is not None:
-            field, grid = pair
-            projection = ((str(grid.floor_id), str(grid.id)), (str(field.floor_id), str(field.id)))
+        projection = {}
+        for world in FIELD:
+            pair = registered_yards(db, self.settings.org_id, world)
+            if pair is not None:
+                field, grid = pair
+                projection[world] = ((str(grid.floor_id), str(grid.id)), (str(field.floor_id), str(field.id)))
         # A legacy sim peer without a manager generation has no floor
         # authority. Do not delay its one-query auth snapshot with map I/O.
         bindings = []

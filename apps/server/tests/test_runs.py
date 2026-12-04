@@ -607,11 +607,11 @@ def test_view_model_is_the_map_operators_see_for_a_planned_sim_map(scenario, mon
         grid = db.get(MapVersion, UUID(planned))
         field = SimpleNamespace(id=uuid4(), org_id=grid.org_id, floor_id=grid.floor_id, model_sha256=None, model_path=None,
                                 width=760, height=440, resolution=.05, origin_x=-1., origin_y=-1., origin_yaw=0.)
-    monkeypatch.setattr(runs_module, 'registered_yards', lambda db, org: (field, grid))
+    monkeypatch.setattr(runs_module, 'registered_yards', lambda db, org, world: (field, grid))
     engine = create_engine(s['seeded']['urls']['migrate'])
     try:
         with Session(engine) as db, db.begin():
-            db.get(Robot, s['seeded']['robots']['mine']).sim_world_id = runs_module.FACTORY_WORLD
+            db.get(Robot, s['seeded']['robots']['mine']).sim_world_id = 'factory_site'
     finally:
         engine.dispose()
     assert client.get(path, headers=token()).json()['error']['code'] == 'MODEL_NOT_FOUND'  # field yard has no model

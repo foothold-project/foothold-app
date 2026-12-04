@@ -422,3 +422,46 @@ def test_connected_height_stops_at_gap_and_never_adds_free_cell_obstacles():
     assert len(result['spec'].items) == 1
     assert result['spec'].items[0].h == pytest.approx(.4)
     assert_terrain_only_on_blocked_cells(result['png'], result['spec'])
+
+
+def test_site_world_companion_pairs_each_field_map_with_its_own_world(maps, seeded, monkeypatch):
+    """sim-worlds-0451: a site_* robot is projected onto that world's approved field map only."""
+    http, headers, _ = maps
+    # The packaged simulator board of the world (simmgr/worlds/site_tunnel_a/maps): same grid as the field board.
+    board = ({'sha256': '7' * 64}, [0.0, 0.0, 0.0], .1, 2100, 310)
+    monkeypatch.setattr('apps.server.fh_server.sim_maps.history_registrations',
+                        lambda: {('site_tunnel_a', 'f1'): board})
+    _, _, source_floor = tree(http, headers)
+    _, building, target_floor = tree(http, headers)
+    source_id = UUID(save(http, headers, source_floor, upload(http, headers)).json()['id'])
+    target_id = UUID(save(http, headers, target_floor, upload(http, headers)).json()['id'])
+    sha, field_geometry = ui1_factory.FIELD['site_tunnel_a']
+    grid_sha, grid_geometry = ui1_factory.simulator_grid('site_tunnel_a')
+    assert grid_geometry == field_geometry  # the tunnel world is baked on the approved board's grid
+    names = ('width', 'height', 'origin_x', 'origin_y', 'origin_yaw', 'resolution')
+    engine = create_engine(seeded['urls']['migrate'])
+    try:
+        with Session(engine) as db, db.begin():
+            source, target = db.get(MapVersion, source_id), db.get(MapVersion, target_id)
+            source.image_sha256 = sha
+            target.provenance, target.image_sha256 = 'SIMULATION', grid_sha
+            for name, a, b in zip(names, field_geometry, grid_geometry):
+                setattr(source, name, a)
+                setattr(target, name, b)
+            floor = db.get(Floor, target.floor_id)
+            floor.provenance, floor.sim_floor_id = 'SIMULATION', 'f1'
+            db.get(Building, UUID(building)).sim_world_id = 'site_tunnel_a'
+        with Session(engine) as db:
+            source = db.get(MapVersion, source_id)
+            robot = SimpleNamespace(org_id=source.org_id, sim_world_id='site_tunnel_a')
+            expected = db.get(MapVersion, target_id).floor_id, target_id
+            assert ui1_factory.simulation_companion(db, robot, source, target_id, fail) == expected
+            assert simulation_twin(db, robot, source.floor_id, source_id, fail) == expected
+            assert ui1_factory.registered_yards(db, source.org_id, 'site_tunnel_b') is None
+            for world in ('site_tunnel_b', ui1_factory.WORLD):  # another field map's world never borrows this pair
+                with pytest.raises(Rejected) as error:
+                    ui1_factory.simulation_companion(db, SimpleNamespace(org_id=source.org_id, sim_world_id=world),
+                                                     source, target_id, fail)
+                assert error.value.args[:2] == (422, 'MAP_PROOF_UNAVAILABLE')
+    finally:
+        engine.dispose()

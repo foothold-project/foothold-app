@@ -22,7 +22,7 @@ from .event_messages import render, CATEGORIES, AGENT_CODES, HISTORY_ONLY_CODES
 from .notifications import append_for_event
 from .floor_maps import connected_source
 from .resource_archive import require_live_floors
-from .ui1_factory import WORLD as FACTORY_WORLD, registered_yards
+from .ui1_factory import field_world, registered_yards
 from .models import (AgentPlanMap, Assignment, Building, Event, Floor, MapVersion, MissionVersion, Organization,
                      Robot, Scenario, Run, RunReport, RunReportRejection, RunStep, ScenarioVersion, Upload, User, Photo, now)
 
@@ -388,7 +388,8 @@ def install(app, DB, fail):
             rid, row = planned_map(identifier, request, db)
         if robot is None or not robot.simulation:
             fail(403, 'FORBIDDEN', '시뮬 로봇만 시점 모형을 받습니다.')
-        pair = registered_yards(db, row.org_id) if robot.sim_world_id == FACTORY_WORLD else None
+        world = field_world(robot.sim_world_id)
+        pair = registered_yards(db, row.org_id, world) if world is not None else None
         shown = pair[0] if pair is not None and pair[1].id == row.id else row
         site = factory_site(shown)
         if site is not None:  # the coloured factory board the app's map view and robot-tab view draw (proto/site.ts)

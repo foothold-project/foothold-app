@@ -2007,7 +2007,13 @@
             "sim_empty",
             "sim_obstacles",
             "terrain_course",
-            "obstacle_arena"
+            "obstacle_arena",
+            "site_factory_f2",
+            "site_factory_roof",
+            "site_tunnel_a",
+            "site_tunnel_b",
+            "site_overseas_ground",
+            "site_overseas_pipes"
           ],
           "title": "World Id",
           "type": "string"

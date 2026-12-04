@@ -19,7 +19,7 @@ from fastapi import Response
 from sqlalchemy import func, select
 
 from .floor_maps import approved_bindings
-from .ui1_factory import WORLD as FACTORY_WORLD, registered_yards
+from .ui1_factory import field_world, registered_yards
 from . import sim_maps
 from apps.contracts import models as C
 from apps.contracts.simulation_ports import allowed_ports, extra_ports_from_env
@@ -204,8 +204,8 @@ def start_pose(db, org_id, world_id, spawn_floor_id, point, files_root, fail):
         MapVersion.org_id == org_id, MapVersion.id == floor.approved_version_id, MapVersion.floor_id == floor.id,
         MapVersion.status == 'APPROVED'))
     field_map = version
-    if world_id == FACTORY_WORLD + '/f1' and version is not None:
-        pair = registered_yards(db, org_id)
+    if field_world(world_id) is not None and version is not None:
+        pair = registered_yards(db, org_id, field_world(world_id))
         if pair is not None and pair[1].id == version.id:
             field_map = pair[0]
     upload = None if version is None else db.get(Upload, version.upload_id)
@@ -245,8 +245,8 @@ def simulator_world(world_id, spawn_floor_id):
     (simmgr/worlds/worlds.json, read by mujoco_launcher.spawn_arg) has its floor map."""
     key = world_id + '/' + spawn_floor_id if spawn_floor_id else world_id
     try:
-        entries = json.loads((sim_maps.WORLD_FOLDER / 'worlds.json').read_text())['worlds']
-        return key in entries or any(e.get('world_id') == key for e in entries.values())
+        entries = sim_maps.catalogue_entries()
+        return key in entries or any(e.get('world_id') == key for _, e in entries.values())
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False
 
@@ -337,13 +337,13 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
         catalogue.available_slots = [slot for slot in catalogue.slots if slot not in unavailable and str(slot) in issuer.keys]
         catalogue.dynamic_slots = catalogue.dynamic_slots and issuer.sim_key is not None
         for world in catalogue.worlds:
-            if world.id == FACTORY_WORLD + '/f1':
-                pair = registered_yards(db, user.org_id)
+            if field_world(world.id) is not None:
+                pair = registered_yards(db, user.org_id, field_world(world.id))
                 if pair is not None:
                     field = pair[0]
                     floor = db.get(Floor, field.floor_id)
                     world.map_id = floor.building_id
-                    world.floors = [C.SimWorldFloor(floor_id=floor.id, name=floor.name, floor_z=0.0,
+                    world.floors = [C.SimWorldFloor(floor_id=floor.id, name=floor.name, floor_z=float(floor.floor_z or 0.0),
                         map_version_id=field.id, ros_floor_id='f1')]
                     continue
             for building in buildings:
@@ -545,7 +545,7 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
                                                            body.start, settings.files_root, fail)
         bindings = []
         if (body.world_id in ('v5_building', 'plant_a', 'warehouse/f1', 'factory_site/f1')
-                or body.world_id.split('/')[0] in C.SIM_WORLD_ENVS):
+                or body.world_id.split('/')[0] in C.SIM_WORLD_ENVS or body.world_id.split('/')[0] in C.SIM_SITE_WORLDS):
             try:
                 bindings = [b.model_dump(mode='json') for b in approved_bindings(
                     db, user.org_id, body.world_id.split('/')[0])]

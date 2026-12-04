@@ -26,7 +26,9 @@ def test_world_floor_table_is_the_single_source():
     assert C.SIM_WORLD_FLOORS == {'v5_building': ('l1', 'l2'), 'plant_a': ('l1', 'l2', 'l3'),
                                   'warehouse': ('f1',), 'factory_site': ('f1',),
                                   'sim_empty': ('f1',), 'sim_obstacles': ('f1',), 'terrain_course': ('f1',),
-                                  'obstacle_arena': ('f1',)}
+                                  'obstacle_arena': ('f1',), **dict.fromkeys(C.SIM_SITE_WORLDS, ('f1',))}
+    assert C.SIM_SITE_WORLDS == ('site_factory_f2', 'site_factory_roof', 'site_tunnel_a', 'site_tunnel_b',
+                                 'site_overseas_ground', 'site_overseas_pipes')
 
 
 @pytest.mark.parametrize('spawn,current', [('l1', 'l1'), ('l1', 'l3'), ('l3', 'l2'), ('l2', None)])
