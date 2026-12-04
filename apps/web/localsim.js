@@ -99,14 +99,15 @@ export function localAssets(dir) {
   return { name: 'fh-local-assets', apply: 'serve', configureServer(server) { server.middlewares.use(handler); } };
 }
 
-/** 지도 컬러 렌더 그림 폴더(webp · index.json, 저장소 밖 · 지도 그림은 커밋하지 않음). FH_MAP_RENDERS 이 상대 경로면 apps/web 기준 */
-export const MAP_RENDERS_DEFAULT = '/home/jay/data/foothold/owner-0124/renders/web';
+/** 지도 컬러 렌더 그림 폴더(webp · index.json · 컬러 모형 glb, 저장소 밖 · 지도 그림은 커밋하지 않음). FH_MAP_RENDERS 이 상대 경로면 apps/web 기준.
+ *  12/04 renders-1204r/web = renders/web 위에 2 층 · 지붕 컬러 다시 렌더 + glb (팀장 18:2x 「둘 다 넣음」) */
+export const MAP_RENDERS_DEFAULT = '/home/jay/data/foothold/owner-0124/renders-1204r/web';
 export function mapRendersDir(env) {
   const value = env.FH_MAP_RENDERS?.trim() || MAP_RENDERS_DEFAULT;
   return isAbsolute(value) ? value : join(WEB, value);
 }
 
-const RENDER_EXT = new Set(['.webp', '.json', '.png', '.jpg', '.jpeg']);
+const RENDER_EXT = new Set(['.webp', '.json', '.png', '.jpg', '.jpeg', '.glb']);
 /** 폴더 맨 위의 렌더 파일 이름(하위 폴더 · 다른 갈래 · 바깥 링크 뺌). 폴더가 없으면 null */
 function renderFiles(dir) {
   let names;

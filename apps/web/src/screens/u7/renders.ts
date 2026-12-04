@@ -5,7 +5,7 @@
 // 목록이 없거나 그 판이 없으면 지금 자산(3D 모형 · 판 썸네일) 그대로.
 import { useEffect, useState } from 'react';
 
-export type Render = { persp?: string; top?: string; pick?: string };
+export type Render = { persp?: string; top?: string; pick?: string; /** 컬러 3D 모형(서버 판이 점토인 층 · 지도 탭 · 임무 탭 3D 와 층 썸네일이 씀) */ glb?: string };
 const DIR = `${import.meta.env.BASE_URL ?? '/'}map-renders/`;
 let list: Promise<Record<string, Render>> | null = null;
 

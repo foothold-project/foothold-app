@@ -2,7 +2,7 @@
 //   node scripts/public-assets.mjs <dist> --from <proto-assets 가 든 폴더> [--renders <map-renders 폴더>]   채운 뒤 대조
 //   node scripts/public-assets.mjs <dist>                                                                대조만
 // proto-assets = public-assets.sha256 에 적은 파일만 (공개 허용 10 개 · 해시가 같아야 함). 사진 · 모형 원본은 저장소에 넣지 않는다(src/proto/README.md).
-// map-renders = 지도 컬러 그림 (owner-0124/renders/web). index.json 이 가리키는 그림이 다 있어야 함.
+// map-renders = 지도 컬러 그림 (owner-0124/renders/web · 12/04 부터 renders-1204r/web: 2 층 · 지붕 컬러 glb 포함). index.json 이 가리키는 그림 · 모형이 다 있어야 함.
 // 하나라도 어긋나면 이유를 적고 1 로 끝난다. 빌드 뒤 · SHA256SUMS 쓰기 전에 돌린다.
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
@@ -27,10 +27,10 @@ export function fillAssets(dist, from, list = readManifest()) {
   }
 }
 
-/** 지도 그림 폴더(index.json · *.webp)를 dist/map-renders 로 */
+/** 지도 그림 폴더(index.json · *.webp · 컬러 모형 *.glb)를 dist/map-renders 로 */
 export function fillRenders(dist, renders) {
   const out = join(dist, 'map-renders'); mkdirSync(out, { recursive: true });
-  for (const f of readdirSync(renders)) if (f === 'index.json' || f.endsWith('.webp')) copyFileSync(join(renders, f), join(out, f));
+  for (const f of readdirSync(renders)) if (f === 'index.json' || f.endsWith('.webp') || f.endsWith('.glb')) copyFileSync(join(renders, f), join(out, f));
 }
 
 /** 어긋난 것 목록(빈 배열 = 통과) */
@@ -46,7 +46,7 @@ export function check(dist, list = readManifest()) {
   else {
     let m = {};
     try { m = JSON.parse(readFileSync(idx, 'utf8')); } catch { bad.push('깨짐 map-renders/index.json'); }
-    const files = Object.values(m).flatMap((v) => [v?.persp, v?.top]).filter((x) => typeof x === 'string');
+    const files = Object.values(m).flatMap((v) => [v?.persp, v?.top, v?.glb]).filter((x) => typeof x === 'string');
     if (!files.length) bad.push('빈 목록 map-renders/index.json');
     for (const f of files) if (!existsSync(join(dist, 'map-renders', f))) bad.push(`없음 map-renders/${f}`);
   }
