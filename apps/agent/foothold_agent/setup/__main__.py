@@ -31,15 +31,99 @@ QR_CUE_GAP_S = 12.0  # 위치 안내 말 (qr-none 등, 4 초마다) 의 같은 �
 QR_PROMPT_S = 60.0  # --wait-qr: 「QR 을 보여 주세요」 간격 (팀장 12/04 16:24 「1 분마다」)
 
 
-def wait_for_setup_qr(read_qr, say, stop, *, every=QR_PROMPT_S):
+def wait_for_setup_qr(read_qr, say, stop, *, every=QR_PROMPT_S, tick=None, chunk=5.0):
     """--wait-qr (12/04): 아직 등록 안 된 로봇은 켜져 있는 동안 앞 카메라로 설치 QR 을 계속 기다린다 (30 초 한 번이 아님).
-    every 초마다 「QR 을 보여 주세요」 한 번. 멈춤 (stop) 이면 None. 읽은 글은 setup_with_qr 가 확인한다."""
+    every 초마다 「QR 을 보여 주세요」 한 번. 멈춤 (stop) 이면 None. 읽은 글은 setup_with_qr 가 확인한다.
+    tick 이 있으면 chunk 초마다 부른다 (음성 6 자리 번호 · SpokenCode, 번호로 등록되면 CodePaired 를 올린다)."""
     while not stop.is_set():
         say('qr-show')
-        text = read_qr(timeout=every)
-        if text:
-            return text
+        left = every
+        while left > 0 and not stop.is_set():
+            step = min(left, chunk) if tick is not None else left
+            text = read_qr(timeout=step)
+            if text:
+                return text
+            left -= step
+            if tick is not None:
+                tick()
     return None
+
+
+CODE_AFTER_S = 30.0  # QR 을 이만큼 못 읽으면 6 자리 음성 번호 (팀장 12/04 19:13)
+CODE_REPEAT_S = 30.0  # 번호 두 번 말하기를 되풀이하는 간격
+
+
+class CodePaired(Exception):
+    """음성 6 자리 번호로 등록이 끝났다: QR 기다림을 끝내고 이 자격으로 간다."""
+    def __init__(self, credentials):
+        super().__init__('paired by spoken code')
+        self.credentials = credentials
+
+
+class CodeResult:
+    """번호 길에서 이미 받은 자격을 등록 마무리 (저장 · 등록 말) 길에 한 번 넘긴다."""
+    def __init__(self, server, credentials):
+        self.server, self._credentials, self.expires_at, self.code = server, credentials, float('inf'), None
+
+    def poll(self, serial):
+        credentials, self._credentials = self._credentials, None
+        if credentials is None:
+            raise PermissionError('spoken-code pairing already used')
+        return credentials
+
+    def clear(self):
+        self._credentials = None
+
+
+class SpokenCode:
+    """팀장 12/04 19:13: 등록 대기 중 QR 을 CODE_AFTER_S 동안 못 읽으면 서버 /pairing/start 로 1 회용 6 자리 번호
+    (10 분 · 시도 횟수 제한은 서버) 를 받아 본체 스피커로 천천히 두 번, CODE_REPEAT_S 마다 되풀이한다. 사람이 폰 «로봇이 말한
+    번호 입력» 에 넣고 확인하면 poll 이 토큰을 주고 CodePaired 로 QR 기다림을 끝낸다. QR 은 그동안에도 계속 읽는다.
+    번호 값은 기록에 남기지 않는다."""
+
+    def __init__(self, factory, server, serial, announce, *, clock=time.monotonic, wall=time.time,
+                 after=None, every=None, env=os.environ):
+        self.factory, self.server, self.serial, self.announce = factory, server, serial, announce
+        self.after = CODE_AFTER_S if after is None else after
+        self.every = CODE_REPEAT_S if every is None else every
+        self.clock, self.wall, self.env = clock, wall, env
+        self.since, self.pairing, self.spoke, self.voice = clock(), None, None, None
+
+    def __call__(self):
+        now = self.clock()
+        if now - self.since < self.after:
+            return
+        try:
+            if self.pairing is None or self.wall() >= self.pairing.expires_at:
+                pairing = self.factory(self.server)
+                pairing.start(self.serial)
+                self.pairing, self.spoke = pairing, None
+                logging.getLogger(__name__).warning('QR 을 %d 초 못 읽어 6 자리 음성 등록 번호를 냅니다', int(self.after))
+            credentials = self.pairing.poll(self.serial)
+        except PermissionError:
+            self.pairing = None  # 지났거나 거절: 다음 차례에 새 번호
+            return
+        except (OSError, ValueError, KeyError):
+            if self.pairing is None:
+                self.since = now  # 번호를 못 받음 (서버 · 시도 제한): 한 차례 쉬고 다시
+            return
+        if credentials is not None:
+            raise CodePaired(credentials)
+        if (self.spoke is None or now - self.spoke >= self.every) and (self.voice is None or not self.voice.is_alive()):
+            self.spoke = now
+            self.voice = threading.Thread(target=self._say, args=(self.pairing.code,), daemon=True)
+            self.voice.start()
+
+    def _say(self, code):
+        for _ in range(2):
+            try:
+                thread = self.announce(self.env, code)
+                if thread is None:
+                    return
+                thread.join(20)
+            except Exception:
+                return
+            time.sleep(1.5)
 
 
 QR_READ_MAX_S = 900.0  # 서버 t='qr.read' 의 seconds 상한
@@ -215,7 +299,13 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
             if announce_setup is None:
                 from foothold_agent.voice.runner import announce_setup
             say = SetupVoice(announce_setup)
-            reader = partial(wait_for_setup_qr, setup_qr_reader, say, stop, every=QR_PROMPT_S) if wait_qr else setup_qr_reader
+            tick = None
+            if wait_qr and server is not None:
+                if announce_code is None:
+                    from foothold_agent.voice.runner import announce_pair_code as announce_code
+                tick = SpokenCode(pairing_factory, server, serial, announce_code)
+            reader = (partial(wait_for_setup_qr, setup_qr_reader, say, stop, every=QR_PROMPT_S, tick=tick)
+                      if wait_qr else setup_qr_reader)
             while True:
                 try:
                     pairing = await asyncio.to_thread(
@@ -231,6 +321,10 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
                     # --wait-qr: 맞지 않는 QR · 와이파이 실패 · 등록 거절은 원래 와이파이로 돌아온 뒤 다시 기다린다.
                     if not wait_qr or not error.returned:
                         raise
+                except CodePaired as by_code:
+                    pairing = CodeResult(server, by_code.credentials)
+                    logging.getLogger(__name__).warning('음성 등록 번호로 등록이 확정됐습니다')
+                    break
                 except Exception:
                     await asyncio.to_thread(say.wait)
                     raise
