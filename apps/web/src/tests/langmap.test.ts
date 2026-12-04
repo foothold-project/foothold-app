@@ -15,6 +15,11 @@ describe('지도 이름 영어', () => {
     expect(en('지형 코스 코스 전체 · 다시 연결 중')).toBe('Terrain Course Entire Course · Reconnecting');
     expect(en('큰 공장 1층 · 마당과 배관')).toBe('Large Factory Floor 1 · Yard and Piping');
   });
+  it('[Codex 재검증 07:41] 하루 모의 띠 층 이름 · 경로 접근성 이름의 층 조각도 폰 홈과 같은 영어', () => {
+    expect(mapName('1층 · 마당과 배관', 'en')).toBe('Floor 1 · Yard and Piping');
+    expect(en('F-H 가스 측정 · 공정 E · 변전소 둘레 경로 · 1층 · 마당과 배관 · 3D')).toBe('F-H 가스 측정 · 공정 E · 변전소 둘레 route · Floor 1 · Yard and Piping · 3D');
+    expect(en('F-H 가스 측정 · 공정 E · 변전소 둘레 경로 · 1층 · 마당과 배관')).toBe('F-H 가스 측정 · 공정 E · 변전소 둘레 route · Floor 1 · Yard and Piping');
+  });
   it('모르는 자리 이름(사용자가 지은 이름)은 그대로', () => {
     expect(en('출하장 옆 (마지막 위치)')).toBe('출하장 옆 (last known)');
     expect(en('큰 공장 새 구역')).toBeNull();

@@ -2534,7 +2534,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(.+) ~ 끝나지 않음$/, (m) => `${m[1]} ~ not finished`],
   [/^시나리오를 마쳤습니다 · 지점 (\d+)\/(\d+)$/, (m) => `Scenario finished · point ${m[1]}/${m[2]}`],
   [/^시작 전 준비 단계에서 끝나 서버 기록에 남지 않았습니다\(기록되지 않은 (실패|실행)\) · 기록 탭에서 찾을 수 없습니다\.$/, (m) => `It ended in preparation before starting, so the server has no record (unrecorded ${m[1] === '실패' ? 'failure' : 'run'}) · it cannot be found in the History tab.`],
-  [/^(.+) 경로 · (.+)$/, (m) => `${part(m[1])} route · ${m[2]}`],
+  [/^(.+) 경로 · (.+)$/, (m) => `${part(m[1])} route · ${placeEn(m[2]) !== m[2] ? placeEn(m[2]) : m[2].split(' · ').map((x) => placeEn(x)).join(' · ')}`],   // 뒤 층 조각도 지도 이름 길로(Codex 재검증 07:41 · M17)
   [/^(.+) (시뮬|실제) · 지금 자리$/, (m) => `${m[1]} ${m[2] === '시뮬' ? 'sim' : 'real'} · current position`],
   [/^서버 · 로봇(?: (\d+) ms)?$/, (m) => `Server · robot${m[1] ? ' ' + m[1] + ' ms' : ''}`],
   [/^오늘 (\d+) 번 · (.+)$/, (m) => `${m[1]} today · ${m[2]}`],

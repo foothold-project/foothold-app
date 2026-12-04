@@ -36,6 +36,7 @@ import { ChipBoxes, Code, DayRehearse, dotBoxes, FollowChip, MapCard, MapPick, P
 import { has3D, MissionMap3D, route3, RouteView, useRouteView, viewPx, type Cam3, type Proj } from './missionsu6map3d';
 import { useTheme } from '../theme';
 import { en as toEnglish, useLang } from '../lang';
+import { mapName } from './u7/map-names';
 import { useToast } from '../proto/toasts';
 import { DAY_KEYS, busyTags, busyText, useOrgBusy } from '../orgbusy';
 import { KIND_NAME, robotKind } from '../fleetorder';
@@ -77,6 +78,7 @@ export function siteOrdered<P extends Pick<Place, 'site' | 'building' | 'floor'>
     || bFirst.get(a.building.id)! - bFirst.get(b.building.id)! || (a.floor.level ?? 0) - (b.floor.level ?? 0));
 }
 export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initial?: View }) {
+  const lang = useLang();   // 하루 모의 띠 · 예행 보고서의 층 이름도 폰 홈 · 지도 고르기와 같은 mapName 길로(Codex 재검증 07:41 M17)
   const light = useTheme()[1];
   const tree = useTree(c.cancel), catalogPlaces = useMemo(() => floorsOf(tree.tree), [tree.tree]);
   const places = useMemo(() => catalogPlaces.filter(({ site, building }) => !isFactorySimulator(site, building)), [catalogPlaces]);
@@ -158,7 +160,7 @@ export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initia
   const making = view.at === 'plan' && !view.id && view.floor === noScen, noScenFloor = floorName(places.find((p) => p.floor.id === noScen)?.floor.name ?? '그 층');
   useToast('mission-no-scen', noneYet && (view.at === 'main' || making) ? <span data-no-scen data-tone="info">{making ? `${noScenFloor} 첫 임무 · 할 일을 넣고 저장하면 모의 실행할 수 있습니다` : `${noScenFloor} 첫 임무를 만든 뒤 모의 실행하세요`}</span> : null);
   return <div className={`proto u6${light ? ' light' : ''}`} data-u6={view.at}>
-    {view.at === 'day' && <DayRehearse scens={m.all ?? []} robots={c.robots} route={route} floor={floor0} mapName={mi.place ? floorName(mi.place.floor.name) : '지도'} close={main}
+    {view.at === 'day' && <DayRehearse scens={m.all ?? []} robots={c.robots} route={route} floor={floor0} mapName={mi.place ? mapName(floorName(mi.place.floor.name), lang) : '지도'} close={main}
       draft={m.cur && plan.rid && plan.ok && plan.gait ? { id: 'draft', robot_id: plan.rid, scenario_id: m.cur.id, scenario_version: m.cur.number, gait: plan.gait, gait_chosen: true, start: isoAt(plan.start), end: isoAt(plan.end), kind: 'DRAFT', assignment_id: null, memo: '', created_by: c.user.id, created_at: new Date().toISOString(), run_state: null, run_id: null, run_code: null, confirmed_by: null } : null} />}
     {view.at === 'main' && <Main c={c} m={m} mi={mi} plan={plan} route={route} go={setView} fix={fix} fixOff={fixOff} setFixOff={setFixOff}
       rehearseFix={(sid) => { m.setSel(sid); setPend(true); setView({ at: 'rehearse' }); }} />}
