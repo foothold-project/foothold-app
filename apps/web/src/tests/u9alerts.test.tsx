@@ -7,7 +7,7 @@ import type { User } from '../fake';
 import { en } from '../lang';
 import { ADD_FAIL, START_400, pairFail } from '../pairing';
 import { failText } from '../screens/u2/pairflow';
-import { MAP_LOCKED, NO_MAPS, SimAdd, WORLD_BUSY, XY_WHY, startOf, worldEnv } from '../screens/u2/sim-add';
+import { LOCKED_TAG, MAP_LOCKED, NO_MAPS, SimAdd, WORLD_BUSY, XY_WHY, startOf, worldEnv } from '../screens/u2/sim-add';
 import { ONLY_ADMIN } from '../screens/field-settings';
 import { clipWarn } from '../screens/settings';
 import { CLIP_EXPIRED, fail as clipFail, reason as clipReason } from '../screens/records';
@@ -531,6 +531,8 @@ describe('시뮬 추가 환경(W101 · 빈 공간 · 장애물 = 서버 세계 e
     expect(cards[0].getAttribute('aria-describedby')).toBe($('[data-sim-map-locked-why]', document)!.id);
     expect($('[data-sim-map="w1"]', document)).toBeTruthy();
     expect(en(MAP_LOCKED)).toMatch(/^[^가-힣]+$/);
+    expect(cards[0].querySelector('[data-sim-map-locked-tag]')!.textContent).toBe(LOCKED_TAG);   // 까닭은 카드 안(LIST 28 · 카드 밖 줄이 「이름」 에 겹침)
+    expect(en(LOCKED_TAG)).toMatch(/^[^가-힣]+$/);
   });
   it('이름 칸에 넣은 이름은 앞뒤 공백을 빼고 name 으로 보낸다(auto_name 없음 · 12/02 A2)', async () => {
     const start = vi.spyOn(api, 'simStart').mockResolvedValue({ robot_id: 's1', world_id: 'w1' } as never);

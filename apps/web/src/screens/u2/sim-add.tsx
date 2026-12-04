@@ -69,6 +69,8 @@ export const NAME_MAX = 128;
 /** 이름을 비우면 붙는 이름(팀장 11/30 20:50 · 12/02 14:30 A2): 서버 auto_name(조직의 다음 K-번호). 칸의 흐린 글은 지금 보이는 이름으로 짐작한 다음 번호 */
 export const nextK = (names: string[]) => `K-${String(Math.max(0, ...names.map((n) => /^K-(\d+)$/.exec(n.trim())?.[1]).filter(Boolean).map(Number)) + 1).padStart(2, '0')}`;
 /** 서버 시뮬 목록에 없는 등록 지도(회색 잠금 카드) 아래 까닭 한 줄 */
+/** 회색 지도 카드 안 까닭(LIST 28 · 카드 밖 한 줄은 고정 높이 칸에서 「이름」 에 겹쳤다 · 긴 글은 읽기 도구용으로 남김) */
+export const LOCKED_TAG = '아직 못 띄움';
 export const MAP_LOCKED = '회색 지도는 서버 시뮬 목록에 아직 없어 띄울 수 없습니다.';
 export const XY_WHY = '지도를 눌러 자리를 찍거나 x · y 를 숫자(m)로 넣으세요.';
 /** 고른 출발점 → 요청에 더할 칸(꼴 하나만: 지점이면 waypoint_id 만, 좌표면 x · y 만) 또는 까닭 글. 기본은 빈 칸(start 키 없음) */
@@ -375,7 +377,7 @@ export function SimAdd({ close, done, cancel, names = [], tidy }: {
           }), ...lockedMaps.map((p) => { const label = shown(p.building.name);
             return <button key={p.building.id} type="button" className="addf-map" title={label} aria-pressed={false} disabled aria-describedby={mapLockedWhy} data-sim-map-locked={p.building.sim_world_id ?? ''}>
               <SimMapThumb id={p.floor.approved_version_id ?? undefined} load={loadVersion} />
-              <span>{label}</span></button>; })];
+              <span>{label}<small data-sim-map-locked-tag>{shown(LOCKED_TAG)}</small></span></button>; })];
             // 스크롤바 금지(22:30 공통 지시): 한 쪽에 한 줄(MAP_PER 장)만, 넘김은 목록 아래 가운데 · 앱 공통 쪽 넘김(Turn)
             const pages = Math.max(1, Math.ceil(cards.length / MAP_PER)), at = Math.min(mapPage, pages - 1);
             return <div className={pages > 1 ? 'addf-maps-pg turn-box' : 'addf-maps-pg'} data-sim-map-pages={pages}>
