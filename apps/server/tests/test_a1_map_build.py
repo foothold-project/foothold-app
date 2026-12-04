@@ -753,3 +753,44 @@ def test_publish_of_largest_outputs_finishes_inside_the_idle_transaction_limit(s
     assert job['state'] == 'DONE' and job['map_version_id'], job
     version = http.get(P + f"/map-versions/{job['map_version_id']}", headers=auth(http)).json()
     assert version['model_sha256'] and version['splat_sha256']
+
+
+def test_received_only_scan_is_listed_and_a_late_raw_upload_still_runs_glim(setup, tmp_path):
+    """팀장 12/04 17:54: 실측 지도는 결재 없이 목록에 · 받은 범위만 보관한 세션도 원본이 오면 GLIM 후처리 (세션 83ad986e)."""
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    from .test_slam_mapping import bundle, post_bundle, report
+    s = setup
+    http, headers, floor, rid, rt, peer, _ = s
+    http.app.state.slam_post_spawn = lambda root: W.run_all(root) or True
+    initial = start(s)
+    session = initial['session_id']
+    save = action(s, 'save', session).json()
+    assert report(s, save, status='UNKNOWN', phase='UNKNOWN', update_seq=1).status_code == 202
+    body = bundle(session)
+    body['slam_save'] = 'UNKNOWN'
+    kept = post_bundle(s, body).json()
+    assert kept['status'] == 'RECEIVED_ONLY'
+    listed = {v['id']: v for v in _versions(s)}
+    assert listed[kept['map_version_id']]['status'] == 'APPROVED'   # 결재 없이 목록에
+
+    agent = {'authorization': 'Bearer mapping-token'}
+    base = P + f'/agent/robots/{rid}/slam/{session}/raw'
+    files = dump_files(tmp_path, np)
+    total = sum(len(data) for data in files.values())
+    manifest = []
+    for i, (name, data) in enumerate(files.items()):
+        r = http.put(base, params={'name': name, 'offset': 0, 'total': total}, headers=agent, content=data)
+        assert r.status_code == 200, r.text
+        manifest.append(dict(name=name, size=len(data), sha256=hashlib.sha256(data).hexdigest()))
+        if i == 0:
+            waiting = _post(s, session)
+            assert waiting['state'] == 'WAITING_UPLOAD' and waiting['expected_bytes'] == total   # 올리는 중 %
+            assert waiting['received_bytes'] == len(data)
+    assert http.post(base + '/complete', headers=agent, json={'files': manifest}).status_code == 202
+    job = _post(s, session)
+    assert job['state'] == 'DONE' and job['map_version_id'] and job['expected_bytes'] is None, job
+    assert job['map_version_id'] != kept['map_version_id']
+    tree = http.get(P + '/sites', headers=auth(http)).json()['items']
+    floors = [f for site in tree for b in site['buildings'] for f in b['floors']]
+    assert next(f for f in floors if f['id'] == floor)['approved_version_id'] == job['map_version_id']

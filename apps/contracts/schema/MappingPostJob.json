@@ -349,6 +349,19 @@
       ],
       "title": "Error Code"
     },
+    "expected_bytes": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Expected Bytes"
+    },
     "input_kind": {
       "anyOf": [
         {
@@ -511,6 +524,7 @@
     "input_kind",
     "progress",
     "received_bytes",
+    "expected_bytes",
     "outputs",
     "summary",
     "splat",

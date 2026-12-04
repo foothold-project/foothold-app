@@ -2316,6 +2316,8 @@ class MappingPostJob(Contract):
     input_kind: Literal['rosbag', 'glim_dump'] | None
     progress: float = Field(ge=0, le=1)
     received_bytes: int | None = Field(ge=0)
+    # WAITING_UPLOAD only: the agent's whole upload size when it sends PUT ...raw?total=. null = unknown (older agent).
+    expected_bytes: int | None = Field(default=None, ge=0)
     outputs: dict[MappingPostOutput, str]
     summary: MappingPostSummary | None
     splat: MappingPostSplat | None

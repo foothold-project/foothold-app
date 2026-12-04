@@ -219,12 +219,10 @@ def test_pair_roundtrip_retries_hash_and_cancel(setup):
     with Session(engine) as db:
         version = db.get(MapVersion, saved['map_version_id'])
         assert version.resolution == .05 and version.origin_x == -2
-        assert version.status == 'PENDING'
-        assert db.get(Floor, s[2]).approved_version_id is None
+        assert version.status == 'APPROVED'  # 실측 지도는 결재 없이 (팀장 12/04 17:54)
+        assert db.get(Floor, s[2]).approved_version_id == version.id
         image = db.get(Upload, version.upload_id)
         assert image.metadata_json['slam_bundle']['frame_id'] == 'world_map'
-        from apps.server.fh_server.voxel_links import same_annotation_raster
-        assert not same_annotation_raster(version, version, image)  # execution/inheritance still requires approval
     # Late stop acknowledgement does not replace either saved artifact.
     report(s, save, status='FINALIZING', phase='SLAM_SAVED', update_seq=10)
     late = current(s)
@@ -437,7 +435,7 @@ def test_unknown_save_can_preserve_pair_and_accept_late_ack(setup):
 
 
 @pytest.mark.parametrize('outcome', ['UNKNOWN', 'FAILED'])
-def test_unconfirmed_pair_keeps_previous_approved_map_and_never_converts_terrain(setup, monkeypatch, outcome):
+def test_unconfirmed_pair_lists_without_approval_and_never_converts_terrain(setup, monkeypatch, outcome):
     from sqlalchemy import select
     from .test_mapping import start as legacy_start, upload as legacy_upload
     s = setup
@@ -459,11 +457,11 @@ def test_unconfirmed_pair_keeps_previous_approved_map_and_never_converts_terrain
     assert '받은 범위' in saved['reason']
     assert post_bundle(s, body).json() == saved
     with Session(s[-1]) as db:
-        assert str(db.get(Floor, s[2]).approved_version_id) == old_map
+        # 실측 지도는 결재 없이 바로 층의 지도가 된다 (팀장 12/04 17:54)
+        assert str(db.get(Floor, s[2]).approved_version_id) == saved['map_version_id']
         assert db.get(MapVersion, old_map).status == 'APPROVED'
-        assert db.get(MapVersion, saved['map_version_id']).status == 'PENDING'
-        approval = db.scalar(select(Approval).where(Approval.target_id == saved['map_version_id']))
-        assert approval.status == 'PENDING'
+        assert db.get(MapVersion, saved['map_version_id']).status == 'APPROVED'
+        assert db.scalar(select(Approval).where(Approval.target_id == saved['map_version_id'])) is None
     # Stored pairs remain terminal and immutable despite late reports/actions.
     assert action(s, 'save', initial['session_id']).json()['status'] == 'RECEIVED_ONLY'
     assert action(s, 'cancel', initial['session_id']).status_code == 409
@@ -492,8 +490,8 @@ def test_late_confirmed_bundle_retry_cannot_promote_received_geometry(setup, mon
     stored = http.get(P + f'/robots/{rid}/slam/{initial["session_id"]}/bundle', headers=headers).json()
     assert stored['bundle']['slam_save'] == 'UNKNOWN' and stored['bundle']['completeness'] == 'RECEIVED_ONLY'
     with Session(s[-1]) as db:
-        assert db.get(Floor, s[2]).approved_version_id is None
-        assert db.get(MapVersion, first['map_version_id']).status == 'PENDING'
+        assert str(db.get(Floor, s[2]).approved_version_id) == first['map_version_id']
+        assert db.get(MapVersion, first['map_version_id']).status == 'APPROVED'
 
 
 @pytest.mark.parametrize('source', [None, 'legacy', 'point_lio'])

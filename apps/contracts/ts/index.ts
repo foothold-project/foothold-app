@@ -1474,6 +1474,7 @@ export interface MappingPostJob {
   input_kind: "rosbag" | "glim_dump" | null;
   progress: number;
   received_bytes: number | null;
+  expected_bytes: number | null;
   outputs: Record<string, string>;
   summary: MappingPostSummary | null;
   splat: MappingPostSplat | null;

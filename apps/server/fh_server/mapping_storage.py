@@ -73,7 +73,7 @@ def publish(db, row, user, floor, bundle, encoded, root, fail, event, created):
     number = (db.scalar(select(func.max(MapVersion.number)).where(MapVersion.floor_id == floor.id)) or 0) + 1
     version = MapVersion(id=identifier, org_id=row.org_id, floor_id=floor.id, number=number,
         provenance='HUMAN', base_version_id=row.base_version_id, upload_id=image.id,
-        status='APPROVED' if confirmed else 'PENDING',
+        status='APPROVED',  # 실측 지도는 결재 없이 바로 지도 목록에 (팀장 12/04 17:54)
         image_path=image.image_path, image_sha256=image.png_sha256, width=grid.width, height=grid.height,
         resolution=.05, origin_x=grid.origin[0], origin_y=grid.origin[1], origin_yaw=0,
         features={'zones': [], 'waypoints': [], 'connectors': [], 'edits': []}, source='SLAM',
@@ -81,14 +81,12 @@ def publish(db, row, user, floor, bundle, encoded, root, fail, event, created):
             else 'SLAM 저장 미확인 · 받은 범위의 5 cm 3D·2D 지도 묶음 보관'), created_by=user.id)
     db.add(version)
     db.flush()
-    if confirmed:
-        floor.approved_version_id = identifier
-        refresh_connectors(db, floor)
-        event(db, row.org_id, 'MAP_VERSION_APPROVED', user.id,
-            {'floor_id': str(floor.id), 'map_version_id': str(identifier), 'number': number}, category='APPROVAL')
-    else:
-        from .approvals import request_map
-        request_map(db, user, version)
+    # 받은 범위만 (RECEIVED_ONLY) 이어도 실기로 잰 지도라 결재를 거치지 않는다 (팀장 12/04 17:54).
+    # 지형 변환은 SLAM 저장이 확인된 것만 하고, 원본이 오면 GLIM 후처리 판이 이 위에 올라간다.
+    floor.approved_version_id = identifier
+    refresh_connectors(db, floor)
+    event(db, row.org_id, 'MAP_VERSION_APPROVED', user.id,
+        {'floor_id': str(floor.id), 'map_version_id': str(identifier), 'number': number}, category='APPROVAL')
     row.status = 'SAVED' if confirmed else 'RECEIVED_ONLY'
     row.result = dict(bundle=manifest, map_version_id=str(identifier), terrain_id=None)
     times = dict(row.progress.get('times') or {})

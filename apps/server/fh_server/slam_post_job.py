@@ -118,8 +118,9 @@ def raw_sizes(folder):
     return sizes
 
 
-def append_chunk(folder, name, offset, data):
-    """Append-only resumable upload; offset must equal the bytes already stored."""
+def append_chunk(folder, name, offset, data, total=None):
+    """Append-only resumable upload; offset must equal the bytes already stored.
+    total: the agent's whole upload size (all files), kept so the web can show 올리는 중 %."""
     name = safe_name(name)
     job = read(folder)
     if job is None or job['state'] != 'WAITING_UPLOAD':
@@ -140,6 +141,9 @@ def append_chunk(folder, name, offset, data):
         raise JobError('SLAM_RAW_NAME_INVALID', '올릴 파일 이름이 올바르지 않습니다.')
     with path.open('ab') as handle:
         handle.write(data)
+    if total is not None and total != job.get('expected_bytes') and total >= sum(sizes.values()) + len(data):
+        job['expected_bytes'] = total
+        write_json(Path(folder) / 'job.json', job)
     return current + len(data)
 
 
@@ -283,6 +287,7 @@ def public(job, base_url, received=None):
         progress=round(len(done) / len(STAGES), 2) if job['state'] != 'DONE' else 1.0,
         received_bytes=(sum(f['size'] for f in job['files']) if job['files']
                         else received if job['state'] == 'WAITING_UPLOAD' else None),
+        expected_bytes=job.get('expected_bytes') if job['state'] == 'WAITING_UPLOAD' else None,
         outputs={name: f'{base_url}/{name}' for name in job.get('outputs', {}) if name in OUTPUTS},
         summary=job.get('summary'), splat=job.get('splat'),
         **_publish_problem(job), attempts=job['attempts'],

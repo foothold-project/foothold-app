@@ -7,7 +7,8 @@ Flow (Point-LIO live → GLIM offline → top view / points / 3DGS):
    to a rosbag, or the robot's GLIM has written a dump.
 2. Agent uploads it in resumable chunks:
        GET  /api/v1/agent/robots/{rid}/slam/{sid}/raw                  → {files:{name:size}}
-       PUT  /api/v1/agent/robots/{rid}/slam/{sid}/raw?name=N&offset=O  (≤ 16 MiB body)
+       PUT  /api/v1/agent/robots/{rid}/slam/{sid}/raw?name=N&offset=O[&total=T]  (≤ 16 MiB body;
+            T = whole upload size, optional, shown to the web as 올리는 중 %)
        POST /api/v1/agent/robots/{rid}/slam/{sid}/raw/complete         {files:[{name,size,sha256}]}
 3. The server queues the job and wakes ``slam_worker``. Production (FH_SLAM_WORKER=service):
    the API only touches ``slam-post/.queue``; deploy/foothold-slam-worker.path starts the
@@ -427,7 +428,8 @@ def install(app, DB, Identity, factory, settings, fail, lock_organization, event
     @app.put('/api/v1/agent/robots/{robot_id}/slam/{session_id}/raw', status_code=200)
     async def raw_chunk(robot_id: UUID, session_id: UUID, request: Request,
                         name: Annotated[str, Query(min_length=1, max_length=129)],
-                        offset: Annotated[int, Query(ge=0, le=J.MAX_RAW_BYTES)]):
+                        offset: Annotated[int, Query(ge=0, le=J.MAX_RAW_BYTES)],
+                        total: Annotated[int | None, Query(ge=0, le=J.MAX_RAW_BYTES)] = None):
         try:
             J.safe_name(name)
         except J.JobError as exc:
@@ -447,7 +449,7 @@ def install(app, DB, Identity, factory, settings, fail, lock_organization, event
         def write():
             ensure_space(root, len(data), fail)
             J.ensure(folder(session_id), session_id, robot_id)
-            return J.append_chunk(folder(session_id), name, offset, bytes(data))
+            return J.append_chunk(folder(session_id), name, offset, bytes(data), total)
         try:
             size = await locked_thread(lock, write)
         except J.JobError as exc:
