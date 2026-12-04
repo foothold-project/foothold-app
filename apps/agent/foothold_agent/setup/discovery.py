@@ -30,7 +30,15 @@ def query(*args):
     return json.loads(result.stdout)
 
 
-def candidates(*, query_fn=query, sysfs=Path('/sys/class/net')):
+def candidates(*, query_fn=query, sysfs=Path('/sys/class/net'), onboard=False):
+    """Wired NICs that hold a 192.168.123.0/24 address.
+
+    The robot body (.161) is never ours. A laptop must not be the robot computer (.18);
+    ``onboard`` is the robot computer itself, where .18 is its own address (조선대 12/04).
+    On the robot computer, addresses outside the robot network on the same NIC (e.g. a site LAN
+    192.168.0.31) and the default route are allowed; only its robot-network addresses identify
+    the NIC. A laptop NIC must still be dedicated to the robot network.
+    """
     if os.name == 'nt':
         from foothold_agent.desktop.windows import candidates as windows_candidates
         return windows_candidates()
@@ -39,18 +47,22 @@ def candidates(*, query_fn=query, sysfs=Path('/sys/class/net')):
     if not isinstance(rows, list) or not isinstance(routes, list):
         raise ValueError('invalid network metadata')
     defaults = {row.get('dev') for row in routes if row.get('dst') == 'default'}
+    refused = ('192.168.123.161',) if onboard else ('192.168.123.161', '192.168.123.18')
     found = []
     for row in rows:
         name = row.get('ifname', '')
-        if (not re.fullmatch(r'[A-Za-z0-9_.:-]{1,15}', name) or name in defaults
+        # On the robot computer the one wired NIC may also carry the site default route.
+        if (not re.fullmatch(r'[A-Za-z0-9_.:-]{1,15}', name) or (name in defaults and not onboard)
                 or row.get('link_type') != 'ether' or row.get('operstate') != 'UP'
                 or not (sysfs/name/'device').exists() or (sysfs/name/'wireless').exists()):
             continue
         addresses = tuple(sorted((a['local'], a['prefixlen']) for a in row.get('addr_info', [])
                                  if a.get('family') == 'inet'))
-        if not addresses or any(IPv4Interface(f'{a}/{p}').network != ROBOT_NETWORK
-                                or a in ('192.168.123.161', '192.168.123.18') for a, p in addresses):
+        robot = tuple(item for item in addresses if IPv4Interface('%s/%s' % item).network == ROBOT_NETWORK)
+        # A laptop NIC must be dedicated to the robot network; the robot computer keeps its robot addresses.
+        if not robot or (robot != addresses and not onboard) or any(a in refused for a, _ in robot):
             continue
+        addresses = robot
         index, mac = row.get('ifindex'), row.get('address')
         if type(index) is not int or not isinstance(mac, str):
             continue

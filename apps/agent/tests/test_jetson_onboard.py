@@ -238,3 +238,19 @@ def test_setup_wheelhouse_wrapper_adds_qrcode_without_executing_builder(tmp_path
     assert wrapper.main(['--output', str(tmp_path/'runs/bundle')]) == 0
     assert seen == [(['cyclonedds==0.10.2', 'qrcode==8.2'], ['--output', str(tmp_path/'runs/bundle')])]
     assert sys.path == previous
+
+
+def test_onboard_accepts_its_own_18_and_a_shared_site_address_laptop_does_not(tmp_path):
+    """조선대 Go2 EDU 12/04 (현민): Jetson eth0 = 192.168.123.18 + 192.168.0.31, default route 도 그 NIC."""
+    row = nic(host=18)
+    row['addr_info'].append(dict(family='inet', local='192.168.0.31', prefixlen=24))
+    (tmp_path/'enP8p1s0/device').mkdir(parents=True)
+    def query(*args):
+        return [row] if args[0] == 'address' else [dict(dst='default', dev='enP8p1s0')]
+    found = candidates(query_fn=query, sysfs=tmp_path, onboard=True)
+    assert [n.name for n in found] == ['enP8p1s0'] and found[0].addresses == (('192.168.123.18', 24),)
+    assert candidates(query_fn=query, sysfs=tmp_path) == []          # laptop rules unchanged
+    row['addr_info'] = [dict(family='inet', local='192.168.123.161', prefixlen=24)]
+    assert candidates(query_fn=query, sysfs=tmp_path, onboard=True) == []   # the body is never ours
+    row['addr_info'] = [dict(family='inet', local='192.168.0.31', prefixlen=24)]
+    assert candidates(query_fn=query, sysfs=tmp_path, onboard=True) == []   # no robot address at all

@@ -129,6 +129,8 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
         raise ValueError('first connection requires --server HTTPS origin')
     if credentials is not None and server != ws_origin(credentials.agent_ws_url):
         raise PermissionError('saved connection belongs to another server')
+    if getattr(args, 'onboard', False) and discover is candidates:
+        discover = partial(candidates, onboard=True)  # .18 is this computer's own address
     nic = select(await asyncio.to_thread(discover), args.nic)
     inputs = Inputs()
     if os.name == 'nt' and subscriptions_factory is Subscriptions:
