@@ -506,6 +506,18 @@ describe('임무 탭(W2)', () => {
     expect(small('k6')).toBe('데모 · 점검');
     expect(small('r2')).toBe('시뮬 · 비어 있음');
   });
+  it('가용 점검: 실행 뒤로 미뤄 다시 열기 전 (「점검 재개 대기」) 과 이미 열린 점검 (「점검」) 을 다른 글로 · 둘 다 못 고름 (Codex SLOT 7 차)', async () => {
+    fresh();
+    srv.avail = [AV('r1', 'K-01', 'MAINTENANCE', 86, { busy_label: '정비', busy_until: at(14, 30) }),
+      AV('r2', '시뮬 Go2', 'MAINTENANCE', 74, { sim: true, busy_label: '점검 재개 대기', busy_until: at(14, 30) })];
+    await mount('#/missions');
+    act(() => { FakeWS.last.open(); FakeWS.last.recv(state('r1')); FakeWS.last.recv(state('r2')); });
+    await flush();
+    const row = (id: string) => $<HTMLButtonElement>(`[data-robot="${id}"]`)!;
+    expect(row('r1').disabled).toBe(true); expect(row('r1').textContent).toContain('점검'); expect(row('r1').textContent).not.toContain('재개');
+    expect(row('r2').disabled).toBe(true); expect(row('r2').textContent).toContain('점검 재개 대기');
+  });
+
   it('예상(POST /estimates): 쓸 수 있는 첫 로봇 · START 를 미리 골라 바로 예상 끝 · 여유 · 끝 배터리 · 걷기 + 할 일, 시뮬 실측이면 「시뮬에서 잰 값」, 여유 null = 다음 일정 없음', async () => {
     await mount('#/missions');
     // 팀장 12/02: 빈 칸에 「없음」 글 금지 · 기본 운행 모드 START → 첫 FREE 로봇(r1) · START 가 눌린 채로 예상을 받음

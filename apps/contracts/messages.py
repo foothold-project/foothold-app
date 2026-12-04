@@ -119,6 +119,7 @@ EVENT_MESSAGE_PARAMS = {
     'SCHEDULE_RUN_LATE_REPORT': ('time', 'person', 'reason'),
     'SHIFT_CHANGED': ('time', 'action', 'count', 'count_text'),
     'SHIFT_HANDOVER': ('time', 'action', 'count', 'count_text', 'minutes', 'minutes_text'),
+    'SHIFT_DUTY_FILLED': ('time', 'action', 'count', 'count_text'),
     'SHIFT_SUBSTITUTED': ('time', 'action', 'reason', 'robot'),
     'SHIFT_SUBSTITUTE_FAILED': ('time', 'reason', 'robot'),
     'SHIFT_SUBSTITUTE_NONE': ('time', 'reason', 'robot'),
@@ -126,6 +127,7 @@ EVENT_MESSAGE_PARAMS = {
     'SHIFT_CHARGE_STARTED': ('time', 'reason', 'robot'),  # 서버가 남김: 쉬는 조 로봇이 배터리 낮아 충전 칸을 시작함
     'SHIFT_RESTING': ('time', 'minutes', 'minutes_text', 'reason', 'robot'),  # 서버가 남김: 과열 · 넘어짐 뒤 쉬는 칸 (정비)
     'SHIFT_SOURCE_STILL_MOVING': ('time', 'reason', 'robot'),  # 서버가 남김: 인계할 원본이 회수 뒤에도 서지 않아 STOP 을 다시 보내며 대기조 출발을 미룸 (Codex 1203p 6 차)
+    'SLOT_DEFERRED_BY_RUN': ('time', 'reason', 'robot'),  # 서버가 남김: 실행이 도는 동안 충전 · 점검 칸을 실행 뒤로 미룸 (팀장 12/04 03:14)
     'SIM_EVENT_INJECTED': ('time', 'action', 'reason', 'robot'),  # 서버가 남김: 현실 사건 모의를 시뮬 순찰에 넣음 (sim_events.py)
     'SIM_EVENT_LINK_RESTORED': ('time', 'robot', 'seconds', 'seconds_text'),  # 서버가 남김: 모의 통신 끊김 뒤 다시 붙음
     'SIM_ROBOT_START_STALE': ('time', 'compensation', 'person'),

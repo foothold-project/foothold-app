@@ -7143,6 +7143,60 @@
       "title": "MessageParamsShiftChargeStarted",
       "type": "object"
     },
+    "MessageParamsShiftDutyFilled": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Action"
+        },
+        "count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Count"
+        },
+        "count_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Count Text"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "action",
+        "count",
+        "count_text"
+      ],
+      "title": "MessageParamsShiftDutyFilled",
+      "type": "object"
+    },
     "MessageParamsShiftHandover": {
       "additionalProperties": false,
       "properties": {
@@ -8264,6 +8318,45 @@
         "place"
       ],
       "title": "MessageParamsSiteUpdated",
+      "type": "object"
+    },
+    "MessageParamsSlotDeferredByRun": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "reason",
+        "robot"
+      ],
+      "title": "MessageParamsSlotDeferredByRun",
       "type": "object"
     },
     "MessageParamsStop": {
@@ -9574,6 +9667,9 @@
     "SHIFT_CHARGE_STARTED": {
       "$ref": "#/$defs/MessageParamsShiftChargeStarted"
     },
+    "SHIFT_DUTY_FILLED": {
+      "$ref": "#/$defs/MessageParamsShiftDutyFilled"
+    },
     "SHIFT_HANDOVER": {
       "$ref": "#/$defs/MessageParamsShiftHandover"
     },
@@ -9675,6 +9771,9 @@
     },
     "SITE_UPDATED": {
       "$ref": "#/$defs/MessageParamsSiteUpdated"
+    },
+    "SLOT_DEFERRED_BY_RUN": {
+      "$ref": "#/$defs/MessageParamsSlotDeferredByRun"
     },
     "STOP": {
       "$ref": "#/$defs/MessageParamsStop"
@@ -9819,6 +9918,7 @@
     "SCHEDULE_RUN_LATE_REPORT",
     "SHIFT_CHANGED",
     "SHIFT_HANDOVER",
+    "SHIFT_DUTY_FILLED",
     "SHIFT_SUBSTITUTED",
     "SHIFT_SUBSTITUTE_FAILED",
     "SHIFT_SUBSTITUTE_NONE",
@@ -9826,6 +9926,7 @@
     "SHIFT_CHARGE_STARTED",
     "SHIFT_RESTING",
     "SHIFT_SOURCE_STILL_MOVING",
+    "SLOT_DEFERRED_BY_RUN",
     "SIM_EVENT_INJECTED",
     "SIM_EVENT_LINK_RESTORED",
     "SIM_ROBOT_START_STALE",

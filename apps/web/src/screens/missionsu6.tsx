@@ -596,6 +596,8 @@ export const availName = (a: RobotAvailability, robots: Robot[]) => a.robot_name
 export function stateText(a: RobotAvailability, robots: Robot[]) {
   // 바쁨 까닭이 임무 이름이면 표지만(「F-F 임무」 · 긴 자리 이름이 로봇 줄에서 잘리던 것 · 온 이름은 title)
   if (a.state === 'BUSY') { const c = a.busy_label ? codeOf(a.busy_label) : null; return `${c?.code ? `${c.code} 임무` : a.busy_label ?? STATE.BUSY}${a.busy_until ? ` · ${hm(a.busy_until)}까지` : ''}`; }
+  // 실행 뒤로 미룬 점검을 다시 열기 전 (서버 busy_label 「점검 재개 대기」) 은 이미 열린 점검 「점검」 과 나눠 보인다 (Codex SLOT 7 차)
+  if (a.state === 'MAINTENANCE' && a.busy_label === '점검 재개 대기') return a.busy_label;
   if (a.state !== 'OFFLINE') return STATE[a.state] ?? a.state;   // MAINTENANCE 「점검」 · 모르는 state 는 값 그대로
   const r = robots.find((y) => y.id === a.robot_id);
   return r && !r.online ? robotStatus(r).text : STATE.OFFLINE;
