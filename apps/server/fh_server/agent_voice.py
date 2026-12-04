@@ -168,6 +168,9 @@ async def obey(realtime, robot_id, msg):
     holder = r.holder if r.holder and r.holder.actor and r.holder.holder_type == 'USER' else None
     # 돌려줄 사람과 그 사람이 받은 권한 (승인 granted · 기간 A4) 그대로 (Codex 02:00 반려 2)
     previous = (holder.actor, holder.granted, (holder.duration, holder.until) if holder.duration else None) if holder else None
+    if holder is not None and holder.actor == voice_actor(rid):
+        # 음성이 쥔 채 겹쳐 온 요청: 돌려줄 사람은 음성이 아니라 처음 빌려 온 화면 (팀장 12/04 · Codex 23:34 재검증 (3))
+        previous = realtime.__dict__.get('voice_previous', {}).get(rid)
     if msg.command in VOICE_POSTURES:  # 자세도 이동처럼 그 명령 동안만 음성 주인 (쥔 화면에 넘기면 앉아 가 엎드려로 감)
         return await posture(realtime, rid, peer, msg, previous)
     if msg.command in DRIVES:  # 이동 (팀장 12/04 01:59 「앞으로 가 · 돌아 도 반드시」): 그 명령 동안만 음성 주인
@@ -195,6 +198,7 @@ async def take_voice(realtime, rid, peer, previous):
         # (늦게 온 latched False 가 user_stop 을 지워도 · Codex 22:37 06). 이미 음성이 쥔 채 겹쳐 온 후속 요청은 기준을
         # 새로 잡지 않고 이어받는다. 덮어쓰면 그 사이 앱 STOP 이 지워져 Sit 이 다시 나간다 (Codex 22:59 재검증 06).
         realtime.__dict__.setdefault('voice_stop_refs', {})[rid] = r.stop_ref
+        realtime.__dict__.setdefault('voice_previous', {})[rid] = previous
     elif rid not in realtime.__dict__.get('voice_stop_refs', {}):
         return C.AgentVoiceCommandResult(delivered=False, reason='refused')   # 기준 없는 음성 lease 로는 보내지 않는다
     if not await wait_for(lambda: r.holder is not None and r.holder.actor == voice, GRANT_WAIT_S):

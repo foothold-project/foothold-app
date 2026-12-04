@@ -127,6 +127,9 @@ class RobotLease:
     # 사람이 누른 STOP (cause user_stop) 뒤 아직 풀린 보고가 없음 (팀장 12/03 04:20). 이미 잠긴 로봇에 누른 STOP 은
     # 에이전트 latch_cause (처음 건 까닭) 를 바꾸지 않으므로 예약 실행 (scheduler.latch_kind) 이 이 값도 본다.
     user_stop: bool = False
+    # 사람 STOP 을 받은 때 서버가 본 잠금 세대 (Codex 23:34 재검증 (2)). 에이전트는 STOP 마다 stop_gen 을 올리므로
+    # 이 세대 이하의 latched False 는 STOP 전에 보낸 옛 보고다. 그것으로 user_stop 을 지우지 않는다.
+    user_stop_gen: int = 0
     # ORG_ADMIN recall (11/29): (admin who recalled, USER actor it was taken from or None, whether that
     # actor's lease was granted, that actor's A4 (duration, until) or None). lease.return hands the lease
     # back through the same safe handover, with the same period end (the remaining time goes on).
@@ -555,7 +558,7 @@ class Arbiter:
         tr, r.transfer = r.transfer, None
         r.stop_ref = min(MAX_SAFE_INTEGER, r.stop_ref + 1)
         if cause == 'user_stop':
-            r.user_stop = True
+            r.user_stop, r.user_stop_gen = True, r.stop_gen
         effects = [self.effect('agent', robot, t='stop', by_user_id=actor.user, stop_ref=r.stop_ref, cause=cause)]
         if tr and tr.request:
             effects += self.result(robot, tr.request, 'CANCELED')
@@ -569,7 +572,8 @@ class Arbiter:
                 or type(stop_ref) is not int or not 0 <= stop_ref <= MAX_SAFE_INTEGER):
             return []
         r.stop_gen, r.latched = max(r.stop_gen, stop_gen), latched
-        if latched is False:
+        if latched is False and stop_gen > r.user_stop_gen:
+            # 앱 STOP 은 사람이 「조종 시작」 으로 풀 때까지 이긴다 (MEMORY 11/30 23:15): STOP 뒤 세대의 풀린 보고만 지운다
             r.user_stop = False
         tr = r.transfer
         # 잠기지 않은 로봇으로의 평소 넘김 (화면 · 음성 · 음성의 돌려주기, 팀장 12/04 02:37 · 03:09 「조종 시작해도 바로

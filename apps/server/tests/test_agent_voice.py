@@ -612,3 +612,60 @@ def test_app_stop_then_overlapping_voice_request_sends_no_sit(client, seeded, rt
         assert frame is None
         assert box['second'].delivered is False and box['second'].reason == 'latched'
         assert out['r'].json() == {'delivered': False, 'reason': 'latched'}
+
+
+def test_app_stop_then_stale_unlatched_report_then_new_voice_lease_sends_no_sit(client, seeded, rt):
+    # Codex 23:34 재검증 (2): 앱 STOP 뒤 STOP 전 세대의 latched False 가 다시 와도 사람 STOP 은 남는다 (MEMORY 11/30 23:15).
+    # 지워지면 새 음성 lease 가 잡혀 Sit 이 나갔다.
+    import time
+    from .test_realtime import reply, screen, send
+    rid = str(seeded['robots']['mine'])
+    stale = _state(4, 0, False)
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as ws:
+        ag.send_json(stale)
+        assert reply(ws, send(ws, 'stop', rid))['ok']
+        _pump(ag, stale, 'stop', lambda x: x.get('cause') == 'user_stop', total=2)
+        for _ in range(5):   # STOP 을 받기 전에 보낸 옛 보고가 늦게 들어옴
+            ag.send_json(stale)
+            time.sleep(0.05)
+        thread, box = _post_in_thread(client, seeded, {'command': 'sit', 'transcript': '앉아'})
+        try:
+            frame = _pump(ag, stale, 'action', total=3)
+        except AssertionError:
+            frame = None
+        thread.join(10)
+        assert frame is None
+        assert box['r'].json() == {'delivered': False, 'reason': 'latched'}
+        assert rt.arbiter.robot(rid).user_stop is True
+        # 사람이 「조종 시작」 으로 풀면 (STOP 뒤 세대의 풀린 보고) 지워진다
+        ag.send_json(_state(5, 0, False))
+        for _ in range(40):
+            if not rt.arbiter.robot(rid).user_stop:
+                break
+            time.sleep(0.05)
+        assert rt.arbiter.robot(rid).user_stop is False
+
+
+def test_overlapping_voice_request_gives_lease_back_to_the_screen(client, seeded, rt):
+    # Codex 23:34 재검증 (3): 첫 Sit 이 도는 동안 두 번째 Sit 이 오고 에이전트가 BUSY 로 거절하면, 두 번째가 음성을
+    # 돌려줄 대상으로 기억해 lease 를 비웠다. 음성은 명령 동안만 빌리고 원래 화면에 돌려준다 (팀장 12/04).
+    from .test_realtime import receive, screen, take
+    rid = str(seeded['robots']['mine'])
+    idle = _state(4, 0, False)
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as holder:
+        take(holder, ag, rid)
+        person = rt.arbiter.robot(rid).holder.actor
+        ag.send_json(idle)
+        thread, box = _post_in_thread(client, seeded, {'command': 'sit', 'transcript': '앉아'})
+        first = _pump(ag, idle, 'action')
+        thread.join(10)
+        assert box['r'].json() == {'delivered': True, 'reason': 'voice'}
+        assert rt.arbiter.robot(rid).holder.actor != person
+        thread, box = _post_in_thread(client, seeded, {'command': 'sit', 'transcript': '앉아'})
+        second = _pump(ag, idle, 'action', lambda x: x['request_id'] != first['request_id'])
+        thread.join(10)
+        busy = dict(idle, action_result={'request_id': second['request_id'], 'action': 'Sit', 'status': 'REJECTED',
+                                         'code': 'BUSY', 'sdk_code': None, 'mode': None, 'enabled': None})
+        back = _pump(ag, busy, 'lease', lambda x: x.get('lease_id') is not None, total=5)   # 비움 (null) 뒤 넘김
+        assert back['lease_id'] is not None
+        assert rt.arbiter.robot(rid).holder.actor == person
