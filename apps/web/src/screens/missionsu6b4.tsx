@@ -173,11 +173,13 @@ export function PreSide({ robot, scen, slot, user, cancel, close, place, all = [
     if (g.act && !g.act.busy && tried.current !== g.act.label) { tried.current = g.act.label; g.act.run(); return; }
     if (!g.act && !g.sending && g.why && !/확인하는 중/.test(g.why)) setWant(false);
   }, [want, g.can, g.act?.label, g.act?.busy, g.why, g.sending, g.say]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const { code, title } = nameIn(name, all), started = !!g.own;
+  const { code, title } = nameIn(name, all), started = g.accepted;   // 실기 = 로봇이 받았다고 답한 뒤(5c84aec71) · 시뮬 · 데모 = 내 run 이 생긴 뒤
   const rows: { key: string; ok: boolean | null; label: string; text: string }[] = [
     ...g.rows.filter((r) => r.key === 'link'),
     { key: 'assign', ok: g.assigned && g.mapReady && !g.mapMismatch, label: '배정 · 지도 판', text: g.assigned ? `${robot.name} 에 배정됨${place ? ` · ${floorName(place.floor.name)}` : ''}` : g.why.includes('배정') ? '시작을 누르면 배정' : '배정을 확인하는 중' },
     ...g.rows.filter((r) => r.key === 'state' || r.key === 'start'),
+    // 실기 실행 전 점검(서버 precheck 넷 · 5c84aec71): 위 줄과 다른 key 는 서버 점검 항목 그대로
+    ...g.rows.filter((r) => !['link', 'state', 'start', 'lease'].includes(r.key)),
     ...(g.zone ? [{ key: 'route', ok: g.zone.ok, label: '경로 구역', text: g.zone.text }] : []),
     { key: 'lease', ok: g.lease ? true : null, label: '조종권', text: g.lease ? '나만 조종' : `${(g.rows.find((r) => r.key === 'lease')?.text ?? '').replace(' · 잡아야 시작', '')} · 시작을 누르면 이 실행이 잡음` },
   ];
@@ -193,9 +195,11 @@ export function PreSide({ robot, scen, slot, user, cancel, close, place, all = [
         {r.key === 'route' && r.ok === false && showMap ? <span className="row" style={{ justifyContent: 'space-between' }}><b>{r.label}</b>
           <button type="button" className="lab u6-link" onClick={showMap} data-preflight-map>지도에서 보기 ›</button></span> : <b>{r.label}</b>}
         <em className={r.ok === false ? 'up' : undefined} style={r.key === 'route' ? { whiteSpace: 'nowrap' } : undefined}>{r.text}</em></span></div>)}</div>
-    <div className="u6-whyslot"><p className={`lab u6-why${g.say ? ' bad' : ''}`} role={g.say ? 'alert' : 'status'} data-preflight-why>{g.say || (started ? `${robot.name} 임무를 시작했습니다. 오늘 일정에서 진행을 봅니다.` : want ? '시작하는 중…' : g.can ? '' : g.why)}</p></div>
+    <div className="u6-whyslot"><p className={`lab u6-why${g.say ? ' bad' : ''}`} role={g.say ? 'alert' : 'status'} data-preflight-why>{g.say || (started ? `${robot.name} 임무를 시작했습니다. 오늘 일정에서 진행을 봅니다.` : want ? '시작하는 중…' : g.delivery || (g.can ? '' : g.why))}</p></div>
     <div className="row u6-schedule-actions">
       <button type="button" className="btns" style={{ flex: 'none', width: '118px', height: '52px', fontSize: '14.5px' }} onClick={close} data-preflight-cancel>닫기</button>
+      {/* 실기: 넘긴 실행을 이어 가지 않고 첫 지점부터(cf76d580e) */}
+      {!robot.sim && g.can && !started && !want && <button type="button" className="btns" style={{ flex: 'none', height: '52px', padding: '0 14px', fontSize: '14px' }} onClick={g.goFromBeginning} data-preflight-begin>처음부터</button>}
       <button type="button" className="btnp" style={{ flex: '1', height: '52px', fontSize: '15.5px' }} disabled={started || want || g.sending || (!g.can && !g.act)} onClick={() => { tried.current = '';
         // 지난 실패 글(g.say)이 남아 있으면 효과가 바로 멈추므로, 막힌 관문 단추를 여기서 한 번 누름(같은 시도면 같은 key 로 다시 보냄)
         if (g.say && g.act && !g.act.busy) { tried.current = g.act.label; g.act.run(); }
