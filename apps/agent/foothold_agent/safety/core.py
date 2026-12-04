@@ -173,6 +173,7 @@ class Core:
         # 시뮬 기동 풀기 (팀장 11/28 20:45): 시뮬 Hub 만 켠다. 기동 잠금 (startup · 첫 연결) 말고 다른 잠금이
         # 한 번이라도 걸리면 꺼지고, 풀기가 확인돼도 꺼진다. 사람 STOP · 넘어짐 · 고장 · 리셋은 그대로 잠근다.
         self.boot_release = False
+        self.stale_resume = False   # 시뮬 Hub 만 True: 상태 끊김은 0 만, 입력 유지 (_gap_only)
         self.stop_gen = 0           # 잠금 세대(N1 10-15): 잠그는 모든 일(STOP — 이미 잠겼어도·조종권 해제·리셋·episode 변경·시뮬 STOP·시뮬 바쁨)마다 +1.
                                     # «조종 시작» 확인 때 본 값과 resume 의 stop_gen 이 다르면 거부 — 확인 뒤 끼어든 STOP 을 풀지 않는다(CAS)
         self.need_neutral = True    # 손 뗌(0) 한 번을 받아야 움직임
@@ -225,6 +226,11 @@ class Core:
         if not self.st['policy_running']:
             return '정책 미실행'
         return ''
+
+    def _gap_only(self, block):
+        """시뮬 끊김은 잠금도 입력 버림도 아니다 (팀장 12/01 00:09 · 12/04): 끊긴 동안 0, 돌아오면 하던 입력 그대로.
+        stale_resume 은 시뮬 Hub 만 켠다. 실기는 끊기면 지금처럼 입력을 버린다."""
+        return self.stale_resume and block == '시뮬 상태 끊김'
 
     def _unlock_block(self):
         """풀기 관문: sim_block 에서 «정책 미실행» 만 뺀다. 엎드림 · 빈 배터리는 움직임만 막고 (applied 가 0 으로 버림)
@@ -291,7 +297,8 @@ class Core:
             self.lock_log.emit('stop', 'input_invalid')
             self.bad_input = True; self._void(); return
         self.bad_input = False
-        if self.latch or self.reset_pending or self.resume_pending or self.sim_block():
+        block = self.sim_block()
+        if self.latch or self.reset_pending or self.resume_pending or (block and not self._gap_only(block)):
             self._void(); return                 # 잠금·대기·끊김 중 입력은 버린다 — 풀린 뒤 새 손 뗌부터
         self.intent = axes; self.intent_t = self.now()
         self.lock_log.healthy(self.intent_t)
@@ -392,7 +399,10 @@ class Core:
             if self.resume_pending and self._unlock_block():  # 엎드림 (정책 미실행) 은 풀기를 취소하지 않는다
                 self.resume_pending = None; self.ev('warn', '재개 요청 취소 · 시뮬 상태 이상')
                 self._safety_log.emit('resume', 'sim_block_cancelled', _log_source(), stop_gen=self.stop_gen)
-            self.sim_was_ok = False; self._void(); self.reason = block; return Z
+            self.sim_was_ok = False; self.reason = block
+            if not self._gap_only(block):
+                self._void()
+            return Z
         self.sim_was_ok = True
         if self.controller is None:
             self.reason = '조종권 없음'; return Z

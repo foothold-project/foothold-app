@@ -211,6 +211,17 @@ def busy_overlaps(busy_hours, start, end, zone):
     return sorted(result, key=lambda o: (o.start, o.end, o.label))
 
 
+def active_slot(rows, run):
+    """가용 한 줄의 칸: rows = 지금 겹치는 (칸, 이름) 을 끝 시각 순으로. 진행 중 실행 (run) 이 있으면 그 실행의 칸,
+    없으면 정비 · 배터리 교체가 아닌 칸 중 끝이 가장 늦은 것, 그것도 없으면 (None, 시나리오 이름).
+    실행이 없으면 예전처럼 끝이 가장 늦은 칸."""
+    if run is None:
+        return rows[-1] if rows else (None, None)
+    mine = [r for r in rows if r[0].run_id is not None and str(r[0].run_id) == str(run.id)]
+    plain = [r for r in rows if r[0].kind not in ('MAINTENANCE', 'BATTERY_SWAP')]
+    return (mine or plain or [(None, run.scenario_name)])[-1]
+
+
 def day_range(day, tz, fail):
     zone = zone_of(tz, fail)
     start = datetime(day.year, day.month, day.day, tzinfo=zone)
@@ -430,8 +441,8 @@ def install(app, DB, Identity, fail):
                 ScheduleSlot.robot_id.in_([r.id for r in robots]), ScheduleSlot.start_at < end,
                 ScheduleSlot.end_at > start).order_by(ScheduleSlot.end_at, ScheduleSlot.id)))
             names = labels(db, user.org_id, rows)
-            for row in rows:  # 끝이 가장 늦은 칸이 남는다
-                busy[row.robot_id] = (row, names[row.id])
+            for row in rows:  # 끝 시각 순: 마지막이 끝이 가장 늦은 칸
+                busy.setdefault(row.robot_id, []).append((row, names[row.id]))
         places = floor_labels(db, user.org_id, {s.location.floor_id for s in summaries.values()
                                                 if s.location and s.location.floor_id})
         # Named zone the robot stands in (smallest area, then id; any type), else building · floor.
@@ -455,16 +466,20 @@ def install(app, DB, Identity, fail):
         charge_now = sched.clock()
         for robot in robots:
             summary = summaries[robot.id]
-            slot, label = busy.get(robot.id, (None, None))
+            slot, label = active_slot(busy.get(robot.id, []), summary.current_run)
+            running = summary.current_run is not None
             # 겹치는 일정이 먼저다. 정비 칸은 MAINTENANCE, 그 밖의 칸 (배터리 교체 포함) 은 BUSY.
             # CHARGING 은 데모 로봇 (시뮬 · Robot.demo) 의 배터리 교체 칸에만 낸다 (팀장 11/29 00:33 「데모 1 대 충전 중」):
             # 데모 하루 일과의 충전 구간을 일정 칸으로 정한 것이다. 같은 규칙으로 scheduler.py 가 그 로봇 에이전트에 sim.charge 를
             # 보내 시뮬 배터리가 충전기 속도로 오른다 (S16). 실기 · 사용자 시뮬은 그대로 BUSY (실기 충전 신호는 서버에 없다, 11/28 15:03).
             charging = slot is not None and slot.kind == 'BATTERY_SWAP' and robot.simulation is True and robot.demo is True
-            state = (('MAINTENANCE' if slot.kind == 'MAINTENANCE' else 'CHARGING' if charging else 'BUSY') if slot
+            # 진행 중 실행이 일정 칸보다 먼저다 (팀장 12/04 18:43 K-15: 임무 중 로봇이 점검 · 충전으로 보이면 틀림).
+            # 실행이 돌면 state 는 BUSY 하나, 칸은 그 실행의 칸 (없으면 정비 · 교체가 아닌 칸, 그것도 없으면 칸 없이 시나리오 이름).
+            charging = not running and charging
+            state = ('BUSY' if running else ('MAINTENANCE' if slot.kind == 'MAINTENANCE' else 'CHARGING' if charging else 'BUSY') if slot
                      else 'OFFLINE' if summary.connection == 'OFFLINE' else 'FREE')
             live_until = None
-            if robot.simulation and state not in ('MAINTENANCE', 'OFFLINE') and (
+            if robot.simulation and not running and state not in ('MAINTENANCE', 'OFFLINE') and (
                     start - timedelta(seconds=5) <= charge_now < end):
                 live_until = sched.live_charge_until(robot.id)
             if live_until and not charging:

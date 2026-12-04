@@ -113,12 +113,17 @@ def test_ticks_cannot_refresh_point_three_second_input_deadline():
         client._emit(session.tick())
         sink.drain()
     now.value += .001
-    assert sink.check_watchdog()
-    assert sink.latched and sink.pending == (0,0,0)
-    assert emergency.calls[-2:] == [('Move',(0,0,0)), ('StopMove',())]
-    frame('cmd', lease_id='fake-lease', seq=2, axes=[1.5,0,0])
+    sink.check_watchdog()
     sink.drain()
-    assert sink.latched and normal.calls[-2:] == [('Move',(0,0,0)), ('StopMove',())]
+    # Owner 12/04: ticks still cannot refresh the deadline, but the stale input stands at zero, no latch.
+    assert not sink.latched and sink.pending == (0,0,0)
+    assert normal.calls[-1] == ('StopMove',())
+    # Core's own deadman (no latch) still wants one neutral after 0.3 s without input; then it moves
+    # again with no unlock.
+    measured()  # fresh body feedback, as in hold_for
+    frame('cmd', lease_id='fake-lease', seq=2, axes=[0,0,0])
+    frame('cmd', lease_id='fake-lease', seq=3, axes=[1.5,0,0])
+    assert not sink.latched and not session.core.latch and sink.pending != (0,0,0)
 
 
 @pytest.mark.parametrize('reason', ['disconnect', 'transport_closed', 'stop', 'lease'])
@@ -156,6 +161,7 @@ def test_stop_confirmation_requires_new_measurement_then_explicit_unlock_and_new
     measured()
     frame('cmd', lease_id='fake-lease', seq=1, axes=[1.5,0,0])
     assert sink.pending == (0,0,0)
+    measured()  # fresh body feedback, as in hold_for
     frame('cmd', lease_id='fake-lease', seq=2, axes=[0,0,0])
     frame('cmd', lease_id='fake-lease', seq=3, axes=[1.5,0,0])
     sink.drain()

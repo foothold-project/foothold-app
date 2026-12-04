@@ -272,6 +272,8 @@ class MujocoLauncher:
                'FH_SIM_MAP': mujoco_map(world.id), 'FH_SIM_READY_FILE': str(ready)}
         if spawn is not None:
             env['FH_SIM_SPAWN'] = spawn
+        if credentials.get('objects'):  # 23 시뮬 물체 (apps/simagent/objects.mjs)
+            env['FH_SIM_OBJECTS'] = json.dumps([{k: o[k] for k in ('x', 'y', 'z', 'yaw', 'sx', 'sy', 'h')} for o in credentials['objects']])
         if world.id in self.terrains:  # the built terrain folder: world.mjs mapSource and the media lidar grid
             env['FH_SIM_MAPS_DIR'] = str(self.terrains[world.id])
             env['FH_SIM_MEDIA_MAP_JSON'] = str(self.terrains[world.id] / world.id / 'map.json')
@@ -309,7 +311,6 @@ class MujocoLauncher:
         bindings = credentials.get('map_bindings') or ()
         if bindings and self.settings.agent_ws_url:
             # Server-approved SIMULATION map bindings enable server run.start (route.LocalNav).
-            import json
             from urllib.parse import urlsplit
             url = urlsplit(self.settings.agent_ws_url)
             env.update({'FH_SIM_ORG_ID': slot.org_id,

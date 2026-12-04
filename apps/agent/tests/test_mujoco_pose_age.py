@@ -97,13 +97,48 @@ def test_route_completes_on_half_second_late_poses(r):
     assert done and r.runs.snapshot()['status'] == 'COMPLETED', r.runs.snapshot()
 
 
-def test_route_still_halts_when_pose_age_passes_state_stale(r):
+def frozen_pose(sim, local):
+    """The sim pose stops arriving (Codex 07:41: physics child SIGSTOP 1.65 s): the last receipt only ages."""
+    gap = dict(last=None)
+
+    def pose():
+        if gap['last'] is None:
+            return sim.pose()[:4] + (sim.r.clock(),)
+        return gap['last']
+    local.pose = pose
+    return gap
+
+
+def test_run_waits_through_a_pose_gap_and_completes(r):
+    """Owner 12/04: a 1.65 s pose gap stands the run at zero (no FAILED, no latch) and the same run completes."""
     sim, local = rig(r, [(8., 3.)])
-    lag = dict(s=0.)
-    lagging(sim, local, lag)
+    gap = frozen_pose(sim, local)
+    r.runs.context = lambda request, plan: local.fresh_pose() is not None  # MuJoCo RunContext nav_ready
     start(r)
     assert advance(r, sim, local, 10, until=lambda: sim.x > 2.)
-    lag['s'] = STATE_STALE + .2
-    advance(r, sim, local, 3)
-    assert r.runs.snapshot()['status'] == 'FAILED', r.runs.snapshot()
+    stop_gen = r.hub.session.core.stop_gen
+    gap['last'] = sim.pose()[:4] + (r.clock(),)
+    advance(r, sim, local, 1.65)
+    assert r.runs.lost_at is not None, 'the gap passed STATE_STALE and was seen'
+    assert r.runs.snapshot()['status'] == 'MOVING', r.runs.snapshot()
+    assert r.hub.session.core.out == Z
+    gap['last'] = None
+    done = advance(r, sim, local, 40, until=lambda: r.runs.snapshot()['status'] in ('COMPLETED', 'FAILED'))
+    assert done and r.runs.snapshot()['status'] == 'COMPLETED', r.runs.snapshot()
+    assert not r.hub.session.core.latch and r.hub.session.core.stop_gen == stop_gen
+
+
+def test_run_fails_only_after_the_existing_nav_timeout(r):
+    sim, local = rig(r, [(8., 3.)])
+    gap = frozen_pose(sim, local)
+    r.runs.lost_limit = 2.  # default: the existing nav_timeout_s setting
+    r.runs.context = lambda request, plan: local.fresh_pose() is not None
+    start(r)
+    assert advance(r, sim, local, 10, until=lambda: sim.x > 2.)
+    gap['last'] = sim.pose()[:4] + (r.clock(),)
+    advance(r, sim, local, STATE_STALE + 1.5)
+    assert r.runs.snapshot()['status'] == 'MOVING'
+    advance(r, sim, local, 1.)
+    snap = r.runs.snapshot()
+    assert snap['status'] == 'FAILED' and snap['fail_code'] == 'LOCALIZATION_LOST', snap
     assert r.hub.session.core.out == Z

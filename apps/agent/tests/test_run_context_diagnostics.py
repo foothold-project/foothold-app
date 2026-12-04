@@ -18,6 +18,14 @@ from foothold_agent.ros_bridge.telemetry import Telemetry
 from foothold_agent.safety.core import Z
 
 
+@pytest.fixture(autouse=True)
+def no_gap_wait(request):
+    # These cases test the failure path itself (detail logged once, halt never delayed). A simulation
+    # run waits through a pose gap first (ScenarioRun._localized, owner 12/04); 0 = fail at once.
+    if 'r' in request.fixturenames:
+        request.getfixturevalue('r').runs.lost_limit = 0
+
+
 def context_fixture(tmp_path, clock, actions):
     maps, request, plan, _, grid = local_maps(tmp_path)
     registration = maps.floors.bindings['f1']

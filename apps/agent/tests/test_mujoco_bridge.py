@@ -41,6 +41,8 @@ while True:
     if mode == 'die' and age > .5: os._exit(3)
     if mode == 'silent' and age > .5:
         time.sleep(.05); continue
+    if mode == 'gap' and .8 < age < 2.2:
+        time.sleep(.05); continue
     if mode == 'garbage' and age > .5:
         print('not json', flush=True); time.sleep(.05); continue
     sim_t += .05
@@ -136,10 +138,31 @@ def test_silent_child_goes_stale_within_state_stale(tmp_path):
         try:
             sink = await started(bridge, [])
             await asyncio.sleep(1.8)  # 0.5 s output + STATE_STALE 1.0 s + margin
-            assert sink.output_safety()[1] is True
+            # Owner 12/04: a sim state gap zeroes motion but is not a STOP feedback hold.
+            assert sink.output_safety()[1] is False
             snap = bridge.inputs.telemetry.snapshot()
             assert snap['observation'] is None and snap['battery'] == {'soc': None}
             assert bridge.inputs.device_snapshot()[0]['state'] == 'MISSING'
+        finally:
+            bridge.close()
+    asyncio.run(run())
+
+
+def test_state_gap_sends_no_stop_and_resumes_without_hold(tmp_path):
+    """Owner 12/01 00:09 · 12/04: only app STOP and voice STOP latch. A 1.4 s state gap (past STATE_STALE)
+    must not send a STOP line to the child (which would come back as stop_requested and relatch Core)."""
+    async def run():
+        bridge, log = make(tmp_path, 'gap')
+        try:
+            sink = await started(bridge, [])
+            await asyncio.sleep(.7)  # initial STOP sent and confirmed by the child's stop_requested
+            stops_before = sum(1 for c in lines(log)[1:] if c['t'] == 'stop')
+            await asyncio.sleep(1.4)  # gap 0.8..2.2 s: stale after 1.8 s
+            assert bridge.inputs.telemetry.snapshot()['observation'] is None  # the gap is seen
+            await asyncio.sleep(.6)  # state is back
+            assert bridge.inputs.telemetry.snapshot()['observation'] is not None
+            assert sink.output_safety()[1] is False
+            assert sum(1 for c in lines(log)[1:] if c['t'] == 'stop') == stops_before  # before close's own STOP
         finally:
             bridge.close()
     asyncio.run(run())

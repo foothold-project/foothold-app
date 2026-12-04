@@ -392,7 +392,7 @@ def spawn_world(tmp_path, monkeypatch):
     return World('collapsed-house-v2', Path('/nonexistent/mujoco'), Path('/nonexistent/mujoco'))
 
 
-def spawn_env(tmp_path, monkeypatch, spawns):
+def spawn_env(tmp_path, monkeypatch, spawns, **add):
     async def run():
         cfg, launch = launcher(tmp_path, 'ready')
         slot = next(iter(cfg.slots.values()))
@@ -407,11 +407,20 @@ def spawn_env(tmp_path, monkeypatch, spawns):
         monkeypatch.setattr('apps.simmgr.mujoco_launcher.subprocess.Popen', spy)
         manager = Manager(cfg, launch)
         try:
-            await manager.add('collapsed-house-v2', slot.robot_id, str(uuid4()), slot.org_id, 'x' * 32, 1)
+            await manager.add('collapsed-house-v2', slot.robot_id, str(uuid4()), slot.org_id, 'x' * 32, 1, **add)
         finally:
             await manager.close()
         return seen
     return asyncio.run(run())
+
+
+def test_sim_objects_reach_the_child_as_boxes(tmp_path, monkeypatch):
+    """23 시뮬 물체: 서버가 보낸 상자 (SimPlacedObject) 는 FH_SIM_OBJECTS 로 (apps/simagent/objects.mjs), 없으면 키 없음."""
+    (tmp_path / 'a').mkdir(); (tmp_path / 'b').mkdir()
+    box = dict(id='pump', name='새 펌프', x=2.0, y=-1.0, yaw=0.3, sx=1.2, sy=0.8, h=1.5, z=0.0)
+    seen = spawn_env(tmp_path / 'a', monkeypatch, None, objects=[box])
+    assert json.loads(seen['FH_SIM_OBJECTS']) == [dict(x=2.0, y=-1.0, z=0.0, yaw=0.3, sx=1.2, sy=0.8, h=1.5)]
+    assert 'FH_SIM_OBJECTS' not in spawn_env(tmp_path / 'b', monkeypatch, None)
 
 
 def test_slot_without_spawn_keeps_the_world_spawn(tmp_path, monkeypatch):

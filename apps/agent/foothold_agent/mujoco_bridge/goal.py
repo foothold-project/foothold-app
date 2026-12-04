@@ -31,7 +31,7 @@ class SimGoal:
     """Observer 의 서버 goal · goal.cancel 을 받아 Hub loop 에서 (hub_loop 50 Hz) 돈다.
 
     observer: phone.observer.Observer (relay 로 Hub cmd 를 넣는다) · pose(): (episode, x, y, yaw, 받은 시각) 또는 None
-    occupancy: route.OccupancyMap 또는 None (없으면 frame=map 목표는 MAP_MISMATCH) · map_version: 몸이 선 층의 승인 지도 판
+    occupancy: route.OccupancyMap 또는 None (없으면 frame=map 목표는 NO_MAP) · map_version: 몸이 선 층의 승인 지도 판
     gait(): 'classic' | 'sport' | 'start' | 'ame2' · child_goal(point|None): 자식 'goal' 줄."""
 
     def __init__(self, observer, *, pose, occupancy, map_version, gait, child_goal, now, planner=None):
@@ -73,8 +73,9 @@ class SimGoal:
             return self._state(goal_id, 'failed', 'LATCHED', policy=policy)
         if h.runs.active and h.runs.current['status'] != 'PAUSED':
             return self._state(goal_id, 'failed', 'LEASE_LOST', policy=policy)  # 임무 실행이 움직임 주인
-        if frame.get('frame') == 'map' and (self.occupancy is None or self.map_version is None
-                                            or frame.get('map_version_id') != self.map_version):
+        if frame.get('frame') == 'map' and self.occupancy is None:
+            return self._state(goal_id, 'failed', 'NO_MAP', policy=policy)  # 이 층 점유판을 못 읽음 (판은 맞을 수 있다)
+        if frame.get('frame') == 'map' and (self.map_version is None or frame.get('map_version_id') != self.map_version):
             return self._state(goal_id, 'failed', 'MAP_MISMATCH', policy=policy)
         if self.fresh_pose() is None:
             return self._state(goal_id, 'failed', 'NO_POSE', policy=policy)
@@ -249,7 +250,7 @@ class SimGoal:
             return self._state(goal_id, 'failed', 'LEASE_LOST')
         if frame.get('frame') == 'map' and (self.occupancy is None or frame.get('map_version_id') != self.map_version):
             return self._state(g['id'], g['phase'] if g['phase'] in ('planning', 'moving') else 'moving',
-                               'MAP_MISMATCH')
+                               'NO_MAP' if self.occupancy is None else 'MAP_MISMATCH')
         tail = g['adding'][-1][0] if g['adding'] else len(g['marks']) - 1
         start = g['pending'][-1] if g.get('pending') else g['marks'][-1]
         g.setdefault('pending', []).append(point)

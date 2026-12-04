@@ -547,14 +547,14 @@ def rejection(raw, code, expected=None):
 HISTORY_KEYS = frozenset({'sim_history', 'joint_log'})
 
 
-def record(factory, org_id, rid, msg, capabilities=None, *, history_at=None, real_start=None, real_guard=None):
+def record(factory, org_id, rid, msg, capabilities=None, *, history_at=None, real_start=None, real_guard=None, end_soc=None):
     """ACK/quarantine only after commit; robot lock serializes all replay decisions.
 
     history_at: only sim_history.write_run (never the agent link) passes a past receive time.
     It keeps HISTORY_KEYS and appends no notifications (past runs do not ring today's bell)."""
     with factory.begin() as db:
         result = record_in(db, org_id, rid, msg, capabilities, history_at=history_at,
-                           real_start=real_start, real_guard=real_guard)
+                           real_start=real_start, real_guard=real_guard, end_soc=end_soc)
         if real_guard is not None and result and result['t'] == 'run.recorded':
             db.flush()
             if not real_guard():
@@ -567,7 +567,7 @@ def record(factory, org_id, rid, msg, capabilities=None, *, history_at=None, rea
     return record(factory, org_id, rid, msg, capabilities)
 
 
-def record_in(db, org_id, rid, msg, capabilities=None, *, history_at=None, real_start=None, real_guard=None):
+def record_in(db, org_id, rid, msg, capabilities=None, *, history_at=None, real_start=None, real_guard=None, end_soc=None):
     """record() inside the caller's transaction: sim_history.write_run commits a whole past run
     as one unit (an interrupted import leaves nothing behind, never an open run)."""
     raw = msg if isinstance(msg, dict) else msg.model_dump(mode='json', exclude_unset=True)
@@ -640,7 +640,7 @@ def record_in(db, org_id, rid, msg, capabilities=None, *, history_at=None, real_
                     raise ReportRejected('RUN_REPORT_CONFLICT')
             if real_guard is not None and not real_guard():
                 raise ReportRejected('RUN_REPORT_PROVENANCE')
-            apply_report(db, robot, parsed, received, capabilities, history=history_at is not None, real_start=real_start)
+            apply_report(db, robot, parsed, received, capabilities, history=history_at is not None, real_start=real_start, end_soc=end_soc)
             db.flush()
             if real_guard is not None and not real_guard():
                 raise ReportRejected('RUN_REPORT_PROVENANCE')  # STOP during the record work rolls it back
@@ -704,7 +704,7 @@ def battery_log_event(db, run, log_id):
         Event.code == 'RUN_SENSOR_LOG_RECORDED', Event.data['log_id'].astext == str(log_id)).limit(1))
 
 
-def apply_report(db, robot, msg, received, capabilities=None, *, history=False, real_start=None):
+def apply_report(db, robot, msg, received, capabilities=None, *, history=False, real_start=None, end_soc=None):
     offline_event = msg.t == 'event' and msg.code in HISTORY_ONLY_CODES
     if offline_event and not history:
         raise ReportRejected('RUN_REPORT_PROVENANCE')
@@ -742,6 +742,9 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False, 
         if msg.status in TERMINAL:
             run.ended_at = received
             run.wait_reason = None
+            if isinstance(end_soc, (int, float)) and math.isfinite(end_soc):
+                # 끝 배터리 = 끝 보고를 받은 그 순간 로봇 상태의 soc (위치 표본과 따로 · x 가 없어 경로에는 안 섞임 · Codex 재검증 31)
+                run.path_actual = [*(run.path_actual or []), {'at': received.isoformat(), 'received_s': received.timestamp(), 'soc': float(end_soc), 'end': True}]
     elif msg.t == 'event':
         from . import run_confirmations
         if msg.code == 'RUN_SENSOR_LOG_RECORDED':

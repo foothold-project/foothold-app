@@ -386,3 +386,19 @@ def test_shift_group_is_admin_only_defaults_to_on_duty_and_rejects_null(maps, se
     assert http.patch(P + '/robots/' + mine, headers=admin, json={'shift_group': 'NIGHT'}).status_code == 400
     assert http.patch(P + '/robots/' + mine, headers=admin, json={'shift_group': None}).status_code == 400
     assert http.patch(P + '/robots/' + mine, headers=admin, json={'shift_group': 'ON_DUTY'}).json()['shift_group'] == 'ON_DUTY'
+
+
+def test_availability_active_run_beats_maintenance_slot():
+    # 팀장 12/04 18:43 K-15: 임무 중 로봇이 겹친 정비 칸 때문에 「점검 중」 으로 보이면 틀림. 진행 중 실행의 칸이 먼저.
+    from types import SimpleNamespace as N
+    from uuid import uuid4
+    from fh_server.schedule import active_slot
+    run_id = uuid4()
+    duty = (N(kind='CONFIRMED', run_id=run_id), '순찰')
+    maint = (N(kind='MAINTENANCE', run_id=None), '정비')
+    swap = (N(kind='BATTERY_SWAP', run_id=None), '배터리 교체')
+    run = N(id=str(run_id), scenario_name='순찰 A')
+    assert active_slot([duty, maint], run) == duty      # 정비 칸이 끝이 더 늦어도 실행 칸
+    assert active_slot([maint, swap], run) == (None, '순찰 A')
+    assert active_slot([duty, maint], None) == maint    # 실행이 없으면 예전대로 끝이 가장 늦은 칸
+    assert active_slot([], None) == (None, None)

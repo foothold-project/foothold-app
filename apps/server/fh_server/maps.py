@@ -1,5 +1,6 @@
 """Tenant-scoped immutable map snapshots, bounded files, diff and rollback."""
 import asyncio
+from datetime import timedelta
 import copy
 import json
 import logging
@@ -19,7 +20,7 @@ from .map_files import MAX_IMAGE, MAX_MODEL, MAX_YAML, image_bytes, map_yaml, sh
 from . import idempotency
 from .map_thumbnails import ThumbnailUnavailable, find_thumbnail
 from .resource_archive import require_unused
-from .models import Approval, Building, Floor, FloorConnector, MapVersion, Organization, Robot, Site, Terrain, Upload, now
+from .models import Approval, Building, Floor, FloorConnector, MapVersion, Organization, Robot, Run, Site, Terrain, Upload, now
 
 
 UPLOAD_BODY_SECONDS = 30
@@ -140,9 +141,9 @@ def validate_features(db, floor, upload, features, fail):
     def point(x, y, path):
         if not within_map(x, y, (ox, oy, yaw), width, height):
             bad(path, '지도 범위 안의 좌표를 입력하세요.')
-    for group in ('zones', 'waypoints', 'connectors'):
+    for group in ('zones', 'waypoints', 'connectors', 'objects'):
         identifiers = set()
-        for index, item in enumerate(getattr(features, group)):
+        for index, item in enumerate(getattr(features, group) or []):
             path = f'features.{group}.{index}'
             if item.id in identifiers:
                 bad(path + '.id', '같은 종류의 지도 요소 ID가 중복됩니다.')
@@ -246,7 +247,7 @@ def version_object(row, floor, upload, db):
 def bounded_features(row, fail):
     # Stored snapshots also pass the same vertex budget before any comparison.
     features = row.features
-    vertices = sum(len(z['polygon']) for z in features['zones']) + sum(len(e['polyline']) for e in features['edits']) + len(features['waypoints']) + len(features['connectors'])
+    vertices = sum(len(z['polygon']) for z in features['zones']) + sum(len(e['polyline']) for e in features['edits']) + len(features['waypoints']) + len(features['connectors']) + len(features.get('objects') or [])
     if MAX_FEATURE_VERTICES < vertices:
         fail(422, 'INVALID_FEATURES', '지도 요소의 전체 꼭짓점은 4096개 이하여야 합니다.', {'element': 'features'})
     return features
@@ -276,6 +277,17 @@ def feature_index(items, kind):
             key = f'sha256:{digest}:{occurrence}'
         result[key] = item
     return result
+
+
+def trail_points(path, version_id, most=400):
+    """runs.path_actual 에서 이 지도 판 좌표만 (다른 판 · 층으로 넘어간 자세는 뺌), 고르게 솎아 most 개 이하."""
+    pts = [(float(p['x']), float(p['y'])) for p in path if isinstance(p, dict)
+           and p.get('map_version_id') == version_id
+           and all(type(p.get(k)) in (int, float) and math.isfinite(p[k]) for k in ('x', 'y'))]
+    if len(pts) <= most:
+        return pts
+    step = (len(pts) - 1) / (most - 1)
+    return [pts[round(i * step)] for i in range(most)]
 
 
 def install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity, upload_write):
@@ -575,8 +587,8 @@ def install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity,
         current = bounded_features(row, fail)
         previous = bounded_features(baseline, fail) if baseline else dict.fromkeys(current, [])
         changes = []
-        for kind in ('zones', 'waypoints', 'connectors', 'edits'):
-            before, after = feature_index(previous[kind], kind), feature_index(current[kind], kind)
+        for kind in ('zones', 'waypoints', 'connectors', 'edits', 'objects'):
+            before, after = feature_index(previous.get(kind) or [], kind), feature_index(current.get(kind) or [], kind)
             before_positions = {key: i for i, key in enumerate(before)} if kind == 'edits' else {}
             after_positions = {key: i for i, key in enumerate(after)} if kind == 'edits' else {}
             for key in sorted(before.keys() | after.keys()):
@@ -681,6 +693,30 @@ def install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity,
             fail(503, 'THUMBNAIL_UNAVAILABLE', '위에서 본 3D 지도 그림을 준비하지 못했습니다.')
         return FileResponse(path, media_type='image/png', headers={'Cache-Control': 'private, no-store'})
 
+    @app.get('/api/v1/map-versions/{version_id}/trails', response_model=C.MapTrailList)
+    def trails(version_id: UUID, auth: Identity, db: DB,
+               limit: Annotated[int, Query(ge=1, le=20)] = 8, hours: Annotated[int, Query(ge=1, le=168)] = 24):
+        """지나온 경로 (LIST 24): 이 지도 판에서 최근 hours 시간 안에 시작한 실행의 runs.path_actual, 최근 것부터 limit 개.
+        시뮬 실행은 서버가 확인한 현장 ↔ 시뮬 지도 연결 (registered_yards: 승인 현장 판과 시뮬 판이 같은 월드 m) 의
+        시뮬 판일 때만 넣는다. 이름이 같은 다른 현장 · 원점이 바뀐 판은 섞지 않는다 (Codex 검증 23:56 24)."""
+        from .ui1_factory import FIELD, lineage, registered_yards
+        user = auth[0]
+        row = own(db, MapVersion, version_id, user)
+        versions = {x.id for x in lineage(db, row)}   # 같은 틀로 고친 판(점 정리 · 구역 편집)은 원본 판 실행도 이어받음
+        for world in FIELD:
+            pair = registered_yards(db, user.org_id, world)
+            if pair is not None and pair[0].id == row.id:
+                versions.add(pair[1].id)
+        since = now() - timedelta(hours=hours)
+        runs = db.execute(select(Run.id, Run.robot_id, Robot.name, Run.started_at, Run.path_actual, Run.map_version_id)
+            .join(Robot, (Robot.org_id == Run.org_id) & (Robot.id == Run.robot_id))
+            .where(Run.org_id == user.org_id, Run.map_version_id.in_(versions), Run.started_at >= since,
+                   func.jsonb_array_length(Run.path_actual) >= 2)
+            .order_by(Run.started_at.desc()).limit(limit)).all()
+        items = [C.MapTrail(run_id=r.id, robot_id=r.robot_id, robot_name=r.name, started_at=r.started_at,
+            points=trail_points(r.path_actual, str(r.map_version_id))) for r in runs]
+        return C.MapTrailList(items=[t for t in items if len(t.points) >= 2])
+
     @app.get('/api/v1/map-versions/{version_id}/image', response_class=FileResponse)
     def image(version_id: UUID, auth: Identity, db: DB):
         row = own(db, MapVersion, version_id, auth[0])
@@ -710,6 +746,24 @@ def install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity,
         if root not in path.parents or not path.is_file():
             fail(503, 'FILE_STORAGE_ERROR', '3DGS 파일을 찾을 수 없습니다.')
         return FileResponse(path, media_type='application/octet-stream', headers={'Cache-Control': 'private, no-store', 'ETag': '"' + meta['sha256'] + '"'})
+
+    @app.post('/api/v1/map-versions/{version_id}/derived-upload', response_model=C.MapUpload, status_code=201)
+    def derived_upload(version_id: UUID, body: C.MapDerivedUpload, auth: Identity, db: DB):
+        """23 점 정리: 다듬은 그림 업로드 + 이 판의 지도 YAML = 새 판에 쓸 업로드 (그림 파일은 그대로 같이 씀)."""
+        user = auth[0]
+        row = own(db, MapVersion, version_id, user)
+        source, image = own(db, Upload, row.upload_id, user), own(db, Upload, body.image, user)
+        if image.metadata_json:
+            fail(422, 'INVALID_UPLOAD', '이미 지도 YAML이 연결된 업로드입니다.')
+        if (image.width, image.height) != (row.width, row.height) or not source.metadata_json:
+            fail(422, 'INVALID_UPLOAD', '원본 판과 같은 크기의 그림이어야 합니다.')
+        metadata = {**source.metadata_json, 'resolution': row.resolution, 'origin': [row.origin_x, row.origin_y, row.origin_yaw]}
+        new = Upload(provenance=source.provenance, org_id=user.org_id, image_path=image.image_path, image_sha256=image.image_sha256,
+            png_sha256=image.png_sha256, size_bytes=image.size_bytes, width=image.width, height=image.height,
+            metadata_json=metadata, created_by=user.id)
+        db.add(new)
+        db.flush()
+        return C.MapUpload(upload_id=new.id, sha256=new.image_sha256.hex())
 
     @app.patch('/api/v1/map-versions/{version_id}/meta', response_model=C.MapVersion)
     def version_meta(version_id: UUID, body: C.MapVersionMetaPatch, auth: Identity, db: DB):

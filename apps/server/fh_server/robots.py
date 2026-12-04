@@ -134,16 +134,32 @@ def live_state(realtime, rid):
     return online, state
 
 
+def yard_pair(realtime, rid):
+    """((grid floor, grid version), (field floor, field version)) of a sim robot on a registered yard, or None.
+    Both boards share the same world metres, so only the ids differ (ui1_factory.registered_yards)."""
+    pipeline = getattr(realtime, 'agent_pipeline', None)
+    if pipeline is None or realtime.clock() - pipeline.stamp > .5:
+        return None
+    return getattr(pipeline.latest, 'yard_projection', {}).get(rid)
+
+
 def presented_location(realtime, rid, location):
     """Expose the approved yard in operator views; the agent keeps its collision-grid proof."""
-    pipeline = getattr(realtime, 'agent_pipeline', None)
-    if not location or pipeline is None or realtime.clock() - pipeline.stamp > .5:
-        return location
-    pair = getattr(pipeline.latest, 'yard_projection', {}).get(rid)
+    pair = yard_pair(realtime, rid) if location else None
     if pair is None or (location.get('floor_id'), location.get('map_version_id')) != pair[0]:
         return location
     floor_id, map_version_id = pair[1]
     return {**location, 'floor_id': floor_id, 'map_version_id': map_version_id, 'floor_context': None}
+
+
+def agent_goal_frame(realtime, rid, location, map_version_id):
+    """presented_location backwards for a goal picked on the field board the screen was shown: the agent's
+    (grid floor, grid version) when the robot stands on that pair's grid, else None. x · y stay (same metres)."""
+    pair = yard_pair(realtime, rid) if location else None
+    if (pair is None or (location.get('floor_id'), location.get('map_version_id')) != pair[0]
+            or str(map_version_id) != pair[1][1]):
+        return None
+    return pair[0]
 
 
 def screen_metrics(reported, rtt_ms):

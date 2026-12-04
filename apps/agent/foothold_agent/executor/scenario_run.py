@@ -47,6 +47,8 @@ class ScenarioRun:
         self.hub, self.nav, self.source, self.journal = hub, nav, source, journal
         self.context, self.arrival = context, arrival
         self.pause_timeout, self.nav_timeout = run_pause_timeout_s, nav_timeout_s
+        self.lost_at = None  # simulation pose gap start (_localized)
+        self.lost_limit = nav_timeout_s  # simulation pose gap wait: the existing per-goal nav_timeout_s
         age = float(os.environ.get('FH_RUN_ARRIVAL_POSE_MAX_AGE_S', '1.0')) if arrival_pose_max_age_s is None else arrival_pose_max_age_s
         if any(type(v) not in (int, float) or not math.isfinite(v) or v <= 0 for v in (age, arrival_wait_s)):
             raise ValueError('invalid arrival timeout')
@@ -176,6 +178,7 @@ class ScenarioRun:
         if reason == 'NAV_GOAL_REJECTED' and self.nav is not None and self.nav.first_rejection is not None:
             self.current['failure_detail'] = deepcopy(self.nav.first_rejection)
         s = self.hub.session
+        self.lost_at = None
         # Simulation robot (owner 11/28 23:08): only a person's STOP latches. A lost owner, a failure,
         # a timeout or a recording fault stands the robot at zero; a latch already there stays.
         hold = hold or (getattr(self.hub, 'simulation', None) is True and reason != 'STOPPED_BY_USER')
@@ -206,6 +209,33 @@ class ScenarioRun:
             if c['status'] != 'PAUSED':
                 c['pause_deadline'] = self.hub.now() + self.pause_timeout
             c.update(status=status, wait_reason=reason, fail_code=None)
+
+    def _localized(self, c):
+        """Run context (pose · map binding) check. False: this tick stops here.
+
+        Simulation robot (owner 12/01 00:09 · 12/04): a pose gap is not a failure. The run stands at zero
+        and waits, logged once; when the pose is back the same run goes on. Only a gap longer than the
+        existing nav_timeout_s setting (lost_limit) fails LOCALIZATION_LOST. A real robot fails at once, as before."""
+        h = self.hub
+        log = logging.getLogger(__name__)
+        if self.context(c['request'], c['plan']):
+            if self.lost_at is not None:
+                log.warning('LOCALIZATION_BACK run_id=%s lost_s=%.3f', c['run_id'], h.now() - self.lost_at)
+                self.lost_at = None
+            return True
+        if getattr(h, 'simulation', None) is True:
+            first = self.lost_at is None
+            if first:
+                self.lost_at = h.now()
+            if h.now() - self.lost_at < self.lost_limit:
+                h._emit(h.session.executor_command(c['run_id'], Z))
+                if first:  # after the zero: a stalled log sink never delays it
+                    log.warning('LOCALIZATION_WAIT run_id=%s limit_s=%s', c['run_id'], self.lost_limit)
+                return False
+        self.lost_at = None
+        self._halt('FAILED', 'LOCALIZATION_LOST')
+        self._context_failure_diagnostics()
+        return False
 
     def _context_failure_diagnostics(self):
         # Called only after _halt: a stalled log sink must never delay STOP,
@@ -646,9 +676,7 @@ class ScenarioRun:
             if h.now() - self.cancel_wait_started >= self.arrival_wait_s:
                 self._halt('FAILED', 'NAV_TIMEOUT')
                 return
-            if not self.context(c['request'], c['plan']):
-                self._halt('FAILED', 'LOCALIZATION_LOST')
-                self._context_failure_diagnostics()
+            if not self._localized(c):
                 return
             h._emit(s.executor_command(c['run_id'], Z))
             if self.cancel_confirmed():
@@ -675,9 +703,7 @@ class ScenarioRun:
                 or h.now() - self.goal_started >= self.goal_timeout):
             self._halt('FAILED', 'NAV_TIMEOUT')
             return
-        if not self.context(c['request'], c['plan']):
-            self._halt('FAILED', 'LOCALIZATION_LOST')
-            self._context_failure_diagnostics()
+        if not self._localized(c):
             return
         if succeeded:
             # Local zero-only health state; never renew the Nav2 source receipt.
@@ -785,9 +811,7 @@ class ScenarioRun:
 
     def _execution_tick(self):
         h, c, s, e = self.hub, self.current, self.hub.session, self.execution
-        if not self.context(c['request'], c['plan']):
-            self._halt('FAILED', 'LOCALIZATION_LOST')
-            self._context_failure_diagnostics()
+        if not self._localized(c):
             return
         # Only ZERO health: the normal Session/Core/sink gates still decide it.
         h._emit(s.executor_command(c['run_id'], Z))

@@ -590,6 +590,9 @@ Upload/MapVersion 경로와 옛 판 관리 방식을 쓴다. 해상도 0.05 m·�
   PATCH 로 바꿀 수 있는 것은 로봇 · 시각 · 종류 · 걷기 모드뿐이다. 시나리오 · 메모 · 배정을 바꾸려면 칸을 지우고 새로 넣는다 (의도, 바뀐 시나리오가 같은 칸 id 로 남지 않게).
 - `ame2` 처럼 준비 안 된 걷기 모드는 `CONFIRMED` 칸이 될 수 없다 (409 `GAIT_NOT_READY`). 초안은 된다.
 - 일정 사건 (`SCHEDULE_SLOT_*`) 의 갈래는 `RUN` (임무).
+- 가용 `state` 는 진행 중 실행이 먼저다 (팀장 12/04 18:43 K-15). 로봇 요약에 `current_run` 이 있으면 겹친 정비 · 교체 칸이 있어도 `BUSY` 이고,
+  `busy_slot_id` 는 그 실행의 칸 (없으면 정비 · 교체가 아닌 칸, 그것도 없으면 null · `busy_label` 은 시나리오 이름). 실행이 없을 때만
+  끝이 가장 늦은 겹친 칸으로 `MAINTENANCE` · `CHARGING` · `BUSY` 를 정한다. 웹 관제 · 로봇 탭도 같은 규칙 (`proto/u5` `availOnRun`).
 - 예약 실행 (11/28): `CONFIRMED` 칸의 시작 시각에 서버가 칸 만든 사람 이름으로 #537 과 같은 `run.start` 를 보낸다.
   조종권은 기존 RUN holder lease (`holder_type` `RUN:<run_id>`, STOP 확인 뒤), 에이전트는 그 lease 로 그 run 하나만 시작한다.
   `run_state`: null → `STARTING` → `STARTED` (`run_id`) → `DONE` | `FAILED`, 또는 `SKIPPED` | `MISSED`, 까닭은 `run_code`.

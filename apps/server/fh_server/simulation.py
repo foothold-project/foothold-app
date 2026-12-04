@@ -191,9 +191,9 @@ def last_vitals(db, org_id, robot_id):
         return None  # never start from a value the server did not cleanly record
 
 
-def start_pose(db, org_id, world_id, spawn_floor_id, point, files_root, fail):
-    """SimStartPoint -> [x, y, yaw] on the approved map of the floor the body starts on (map frame = sim world
-    frame for imported GT floors). Unknown id, outside the map, NO_GO zone or a not-free cell is refused, never moved."""
+def start_map(db, org_id, world_id, spawn_floor_id):
+    """(floor, approved version, field map) of the floor a body starts on; field map = the paired approved field
+    version for FIELD worlds, else the approved version itself. Missing parts are None."""
     world, _, alias = world_id.partition('/')
     floors = list(db.scalars(select(Floor).join(Building, Building.id == Floor.building_id).where(
         Building.org_id == org_id, Building.sim_world_id == world, Building.archived_at.is_(None),
@@ -208,6 +208,23 @@ def start_pose(db, org_id, world_id, spawn_floor_id, point, files_root, fail):
         pair = registered_yards(db, org_id, field_world(world_id))
         if pair is not None and pair[1].id == version.id:
             field_map = pair[0]
+    return floor, version, field_map
+
+
+def sim_objects(db, org_id, world_id, spawn_floor_id):
+    """23 시뮬 물체: 시작 층 승인 판(현장 짝이면 현장 판)의 features.objects 를 그 층 바닥 높이로 (C.SimPlacedObject). 없으면 None."""
+    floor, _, field_map = start_map(db, org_id, world_id, spawn_floor_id)
+    items = ((field_map.features or {}).get('objects') or []) if field_map is not None else []
+    if not items:
+        return None
+    z = float(floor.floor_z or 0.0)
+    return [C.SimPlacedObject.model_validate({**item, 'z': z}).model_dump(mode='json') for item in items]
+
+
+def start_pose(db, org_id, world_id, spawn_floor_id, point, files_root, fail):
+    """SimStartPoint -> [x, y, yaw] on the approved map of the floor the body starts on (map frame = sim world
+    frame for imported GT floors). Unknown id, outside the map, NO_GO zone or a not-free cell is refused, never moved."""
+    floor, version, field_map = start_map(db, org_id, world_id, spawn_floor_id)
     upload = None if version is None else db.get(Upload, version.upload_id)
     try:
         meta = upload.metadata_json if upload is not None and upload.org_id == org_id else None
@@ -554,6 +571,7 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
         if resumed and spawn is None:
             spawn = started_at(db, user.org_id, rid, generation)
         vitals = last_vitals(db, user.org_id, robot_id)
+        objects = sim_objects(db, user.org_id, body.world_id, body.spawn_floor_id)
         raw = token()
         new_dynamic_robot = body.robot_id is None
         resume_values = ((row.sim_generation, row.sim_manager_instance_id, row.agent_token_hash)
@@ -614,6 +632,7 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
                     **({'rehearsal': True} if rehearsal else {}),   # 관리자 담당자당 상한에 세지 않음 · 동시 실행 수에는 셈
                     # an older simmgr forbids these keys: only sent when present
                     **({'vitals': vitals} if vitals is not None else {}),
+                    **({'objects': objects} if objects else {}),
                     **({'start': dict(x=spawn[0], y=spawn[1], yaw=spawn[2])} if spawn is not None else {})))
             except RelayError as error:
                 if (error.status, error.code) in START_REJECTIONS or start_not_created(error):

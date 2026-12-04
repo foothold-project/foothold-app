@@ -33,7 +33,7 @@ from sqlalchemy.exc import DBAPIError, DataError, IntegrityError, StatementError
 from apps.contracts import models as C
 from .leases import Actor, Arbiter, Effect, LeaseError, Transfer, period_seconds
 from .inventory import InventoryWriter
-from .robots import battery_blocks_run, field_gate_reason, latch_reason, live_state, phone_relay, presented_location, screen_metrics
+from .robots import agent_goal_frame, battery_blocks_run, field_gate_reason, latch_reason, live_state, phone_relay, presented_location, screen_metrics
 from .ui1_factory import FIELD, field_world, registered_yards
 from .event_messages import render, CATEGORIES, AGENT_CODES
 from .approvals import close_lease_request, open_lease_request, record_lease_decision
@@ -1631,6 +1631,16 @@ class Realtime:
         self.agent_link_kept[rid] = (record.holder.actor, record.holder.lease_id)
         return True
 
+    END_STATE_S = 5.
+
+    def end_soc(self, peer):
+        """끝 보고를 받은 순간의 로봇 soc: 상태를 END_STATE_S 초 안에 받았을 때만 (끊긴 로봇의 옛 값은 끝 값이 아님)."""
+        soc = ((getattr(peer, 'state', None) or {}).get('battery') or {}).get('soc')
+        received = getattr(peer, 'state_received_at', math.inf)
+        if not isinstance(soc, (int, float)) or not math.isfinite(received) or self.clock() - received > self.END_STATE_S:
+            return None
+        return float(soc)
+
     def retire_agent(self, rid, peer):
         # Terminal refusal takes effect before an awaitable close handshake.
         # Preserve safe outputs/audits first, then forbid new take/state input.
@@ -3150,8 +3160,17 @@ class Realtime:
             raise LeaseError('GOAL_NOT_ALLOWED', '실기 조종 승인과 조종권을 확인하세요.', 403)
         if peer.state.get('latched') is not False:
             raise LeaseError('GOAL_LATCHED', '정지 잠김을 푼 뒤 다시 찍으세요.')
-        seen = (peer.state.get('location') or {}).get('map_version_id')
-        if msg.frame == 'map' and seen is not None and str(seen) != str(msg.map_version_id):
+        location = peer.state.get('location') or {}
+        # A sim robot on a registered yard is shown on the field board (presented_location); its agent works on the
+        # paired grid board in the same metres, so a goal on that field board goes out with the grid ids. Real
+        # robots and any other board keep the plain check.
+        grid = agent_goal_frame(self, rid, location, msg.map_version_id) if peer.simulation and msg.frame == 'map' else None
+        if grid is not None:
+            body['map_version_id'] = grid[1]
+            if body.get('floor_id') is not None:
+                body['floor_id'] = grid[0]
+        seen = location.get('map_version_id')
+        if msg.frame == 'map' and seen is not None and str(seen) != str(body['map_version_id']):
             raise LeaseError('GOAL_MAP_MISMATCH', '로봇이 다른 지도 판에 있습니다. 지도를 다시 여세요.')
         goals = self.__dict__.setdefault('goals', {})
         self.put(peer, body)
@@ -3673,6 +3692,8 @@ class Realtime:
                                 return (not abandoned.is_set()
                                     and self.real_plan_proof(rid, identifier, phase='planned') is proof)
                             store = partial(record, real_start=proof, real_guard=still_valid)
+                    if at is not None:   # 'report' 의 셋째 칸 = 받은 순간 로봇 soc (끝 배터리 · Codex 재검증 31)
+                        store = partial(store, end_soc=at)
                     try:
                         receipt = await self.read(store, self.run_factory, self.settings.org_id, rid, payload,
                             execution_capabilities(self, rid, peer=peer))
@@ -3981,7 +4002,9 @@ class Realtime:
                     if accepted and self.clock() - peer.path_sample_at >= 1:
                         peer.path_sample_at = self.clock()
                         if peer.record_pose is not None and not peer.run_reports.full():
-                            peer.run_reports.put_nowait(('pose', peer.record_pose, now()))
+                            # 자취 점에 그때 배터리도 (LIST 31 · 실제 보고서 끝 배터리 = 마지막 점의 soc)
+                            soc = (peer.state.get('battery') or {}).get('soc')
+                            peer.run_reports.put_nowait(('pose', {**peer.record_pose, 'soc': soc} if soc is not None else peer.record_pose, now()))
                     if accepted and msg.devices_changed is not None:
                         self.inventory.submit(rid, [d.model_dump(mode='json') for d in msg.devices_changed],
                             None, digest(ws.headers.get('authorization', '')[7:]))
@@ -4017,7 +4040,7 @@ class Realtime:
                         self.retire_agent(rid, peer)
                         await ws.close(code=1013, reason='RUN_RECORDING_UNAVAILABLE')
                         return
-                    peer.run_reports.put_nowait(('report', raw, None))
+                    peer.run_reports.put_nowait(('report', raw, self.end_soc(peer) if msg.t == 'run.update' else None))
                 elif msg.t == 'event' and msg.code == 'STOP_REQUEST_APPLIED':
                     from .stop_requests import confirm
                     await self.read(confirm, self.run_factory, self.settings.org_id, rid, msg.data)

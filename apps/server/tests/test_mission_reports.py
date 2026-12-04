@@ -37,6 +37,18 @@ def test_shape_is_checked(client, seeded):
     assert client.post(f'{P}/mission-reports', json=body('a5')).status_code == 401
 
 
+def test_day_rehearsal_of_651_runs_fits(client, seeded):
+    """16 대 · 651 회 하루 예행 본문(약 0.8 MB)이 저장됨. 256 KiB 한도에서는 400 이었다 (Codex 검증 30)."""
+    run = {'slot_id': 's' * 36, 'run_id': None, 'scenario_id': 'c' * 36, 'robot_id': 'r' * 36, 'start': '2026-12-02T07:00:00.000Z', 'end': '2026-12-02T07:20:00.000Z',
+           'minutes': 20.0, 'end_battery_pct': 61.5, 'walk_m': 470,
+           'points': [{'idx': i, 'name': '가스 측정' if i % 2 else None, 'arrive_s': 60 * i, 'result': None} for i in range(14)], 'tasks': []}
+    big = body('reh-big', runs=[run] * 651)
+    import json
+    assert len(json.dumps(big['body'], ensure_ascii=False, separators=(',', ':')).encode()) > 700_000
+    saved = client.post(f'{P}/mission-reports', headers=auth(client, 'one'), json=big)
+    assert saved.status_code == 201, saved.text[:200]
+
+
 def test_list_by_day_range(client, seeded):
     """기록 탭 기간(오늘 · 7 일 · 30 일): from · to 두 날 포함, 거꾸로 된 기간은 400."""
     one = auth(client, 'one')

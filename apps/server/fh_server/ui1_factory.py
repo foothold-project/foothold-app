@@ -42,11 +42,32 @@ def simulator_grid(world):
                                              resolution)
 
 
+LINEAGE_MAX = 64
+
+
+def lineage(db, version):
+    """This version and the versions it was edited from (base_version_id) in the same frame: same org,
+    floor and geometry. A point cleanup or zone edit keeps the frame, so it keeps what its source was paired with."""
+    out, seen = [version], {version.id}
+    while out[-1].base_version_id is not None and len(out) < LINEAGE_MAX:
+        prev = db.get(MapVersion, out[-1].base_version_id)
+        if (prev is None or prev.id in seen or prev.org_id != version.org_id or prev.floor_id != version.floor_id
+                or prev.provenance != version.provenance or geometry(prev) != geometry(version)):
+            break
+        out.append(prev)
+        seen.add(prev.id)
+    return out
+
+
 def approved_yard(db, org_id, world=WORLD):
-    return db.scalar(select(MapVersion).join(Floor, Floor.approved_version_id == MapVersion.id)
-        .where(MapVersion.org_id == org_id, MapVersion.image_sha256 == FIELD[world][0],
-               MapVersion.provenance == 'HUMAN', MapVersion.status == 'APPROVED',
-               Floor.org_id == org_id, Floor.provenance == 'HUMAN', Floor.archived_at.is_(None)))
+    """The approved HUMAN field version of this world: the reviewed board itself, or a version edited from it
+    in the same frame (e.g. stray points cleaned), which inherits the simulator pairing."""
+    rows = db.scalars(select(MapVersion).join(Floor, Floor.approved_version_id == MapVersion.id)
+        .where(MapVersion.org_id == org_id, MapVersion.provenance == 'HUMAN', MapVersion.status == 'APPROVED',
+               MapVersion.width == FIELD[world][1][0], MapVersion.height == FIELD[world][1][1],
+               Floor.org_id == org_id, Floor.provenance == 'HUMAN', Floor.archived_at.is_(None))
+        .order_by(MapVersion.image_sha256 != FIELD[world][0], MapVersion.created_at)).all()
+    return next((v for v in rows if any(x.image_sha256 == FIELD[world][0] for x in lineage(db, v))), None)
 
 
 def simulator_yard(db, org_id, world=WORLD):

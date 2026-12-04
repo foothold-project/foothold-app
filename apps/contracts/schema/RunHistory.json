@@ -63,6 +63,19 @@
           ],
           "title": "Dup Last Ended At"
         },
+        "end_battery_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "End Battery Pct"
+        },
         "falls": {
           "minimum": 0,
           "title": "Falls",
@@ -87,6 +100,18 @@
           "title": "Peers Checked",
           "type": "integer"
         },
+        "walk_m": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Walk M"
+        },
         "wall_hits": {
           "anyOf": [
             {
@@ -101,6 +126,8 @@
       },
       "required": [
         "path_samples",
+        "walk_m",
+        "end_battery_pct",
         "peers_checked",
         "overlap_m",
         "contact_m",

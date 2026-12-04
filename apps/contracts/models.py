@@ -988,7 +988,8 @@ class RecordMarkSource(Contract):
 # 서버는 형식 이름 · 종류 · 크기만 보고, 날 · 층 · 실행으로 다시 찾게 한다. 지우기 · 고치기 없음 (같은 id 를 다시 보내면 409).
 MissionReportKind = Literal['REHEARSAL', 'ACTUAL']
 MISSION_REPORT_FORMAT = 'fh.mission-report/1'
-MISSION_REPORT_MAX_BYTES = 256 * 1024
+# 하루 예행 한 장 = 16 대 · 651 회에 약 0.8 MB (Codex 검증 30 · 256 KiB 에서 거절). 하루 상한 출동의 두 배 넘게 둠. 웹 rehearsereport.ts REPORT_MAX_BYTES 와 같은 값
+MISSION_REPORT_MAX_BYTES = 2 * 1024 * 1024
 
 
 class MissionReportWrite(Contract):
@@ -1004,7 +1005,8 @@ class MissionReportWrite(Contract):
         import json
         if self.body.get('format') != MISSION_REPORT_FORMAT or self.body.get('kind') != self.kind or self.body.get('id') != self.id:
             raise ValueError('보고서 형식 · 종류 · id 가 머리와 맞지 않습니다.')
-        if len(json.dumps(self.body, ensure_ascii=False).encode()) > MISSION_REPORT_MAX_BYTES:
+        # 웹 JSON.stringify 와 같은 꼴(빈칸 없음)으로 잼: 웹이 보내기 전에 같은 수로 한도를 미리 봄
+        if len(json.dumps(self.body, ensure_ascii=False, separators=(',', ':')).encode()) > MISSION_REPORT_MAX_BYTES:
             raise ValueError('보고서가 너무 큽니다.')
         return self
 
@@ -1592,12 +1594,13 @@ class ScreenRunControl(ScreenRobot):
 GoalFrame = Literal['map', 'odom']
 GoalStateName = Literal['planning', 'moving', 'arrived', 'cancelled', 'failed']
 # HAND 막대 · 키 · STOP · REMOTE 리모컨 · LEASE_LOST · REPLACED 새 목표 · CANCELLED goal.cancel · BLOCKED 앞 막힘 ·
-# STALL 나아가지 못함 · ZONE 금지 구역 · NO_PATH · NO_POSE · MAP_MISMATCH · LATCHED 정지 잠금 중 · POSTURE 먼저 세움 (거절 아님) ·
+# STALL 나아가지 못함 · ZONE 금지 구역 · NO_PATH · NO_POSE · MAP_MISMATCH 다른 판 · NO_MAP 이 층 점유판 없음 · LATCHED 정지 잠금 중 · POSTURE 먼저 세움 (거절 아님) ·
 # UNSUPPORTED 이 로봇 · 모드가 아직 목표를 받지 못함 (실기 AME-2 실행기 목표 칸 전)
 # BAD_GOAL_OUTPUT 목표가 낸 속도가 목표점 칸 상자 밖 · NaN: 그 목표만 버리고 섬, 잠그지 않음 (mai 01:36)
 # LINK_LOST 목표 중 서버 연결 · 목표 입력이 끊김: 그 목표를 끝내고 섬, 다시 이어져도 스스로 가지 않음 (mai 01:59)
 GoalReason = Literal['HAND', 'STOP', 'REMOTE', 'LEASE_LOST', 'REPLACED', 'CANCELLED', 'BLOCKED', 'STALL', 'ZONE',
-                     'NO_PATH', 'NO_POSE', 'MAP_MISMATCH', 'LATCHED', 'POSTURE', 'UNSUPPORTED', 'BAD_GOAL_OUTPUT', 'LINK_LOST']
+                     'NO_PATH', 'NO_POSE', 'MAP_MISMATCH', 'NO_MAP', 'LATCHED', 'POSTURE', 'UNSUPPORTED', 'BAD_GOAL_OUTPUT',
+                     'LINK_LOST']
 GoalCancelReason = Literal['HAND', 'STOP', 'REMOTE', 'LEASE_LOST', 'REPLACED', 'CANCELLED']
 GoalPolicy = Literal['factory', 'start', 'ame2']
 GoalCoordinate = Annotated[float, Field(ge=-10000, le=10000, allow_inf_nan=False)]
@@ -3311,11 +3314,31 @@ class MapEdit(Contract):
     width: MapCoordinate = Field(gt=0, le=100)
 
 
+class MapSimObject(Contract):
+    """23 3D 편집 (시안 u7_5 「새 펌프 · 가로 · 세로 · 높이 · 돌림」 · 조정 12/05 00:27): 시뮬에만 있는 상자 물체.
+    실기 지도 · 길찾기 · 구역에는 쓰지 않고, 이 판과 짝인 시뮬 월드를 띄울 때 바닥 위에 놓인다 (화면은 점선)."""
+    id: str = Field(min_length=1, max_length=128, pattern=r'\S')
+    name: MapNameText = Field(min_length=1, max_length=40, pattern=r'\S')
+    x: MapCoordinate
+    y: MapCoordinate
+    yaw: MapCoordinate
+    sx: float = Field(strict=True, gt=0, le=20)
+    sy: float = Field(strict=True, gt=0, le=20)
+    h: float = Field(strict=True, gt=0, le=5)
+
+
+class SimPlacedObject(MapSimObject):
+    """시뮬 월드에 놓는 MapSimObject: 지도 좌표 = 시뮬 월드 좌표 (start_pose 와 같은 뜻), z = 그 층 floor_z."""
+    z: float = Field(strict=True, ge=-100, le=100)
+
+
 class MapFeatures(Contract):
     zones: list[MapZone] = Field(max_length=256)
     waypoints: list[MapWaypoint] = Field(max_length=1000)
     connectors: list[MapConnector] = Field(max_length=256)
     edits: list[MapEdit] = Field(max_length=256)
+    # 없음 = 시뮬 물체 없음 (옛 판 · 옛 클라이언트는 이 키를 보내지 않는다)
+    objects: list[MapSimObject] | None = Field(default=None, max_length=64, exclude_if=lambda value: value is None)
 
 
 class ZoneGridCell(Contract):
@@ -3407,6 +3430,12 @@ class MapVersionCreate(Contract):
     captured_on: date | None = None
 
 
+class MapDerivedUpload(Contract):
+    """23 점 정리 (12/05): 웹이 이 판 그림을 다듬어 올린 그림 업로드에 이 판의 지도 YAML(해상도 · 원점 · 반전 · 문턱)을 잇는다.
+    그림 크기가 판과 같아야 한다. 돌려주는 업로드 ID 로 새 판을 저장하면 같은 틀이라 시뮬 짝 · 지나온 경로를 이어받는다."""
+    image: UUID
+
+
 class MapVersionMetaPatch(Contract):
     # Omitted keeps, null clears.
     point_count: MapPointCount | None = omitted()
@@ -3480,11 +3509,11 @@ class MapRollback(Contract):
 
 
 class MapFeatureChange(Contract):
-    kind: Literal['zones', 'waypoints', 'connectors', 'edits']
+    kind: Literal['zones', 'waypoints', 'connectors', 'edits', 'objects']
     key: str
     change: Literal['added', 'removed', 'changed']
-    before: MapZone | MapWaypoint | MapConnector | MapEdit | None
-    after: MapZone | MapWaypoint | MapConnector | MapEdit | None
+    before: MapZone | MapWaypoint | MapConnector | MapEdit | MapSimObject | None
+    after: MapZone | MapWaypoint | MapConnector | MapEdit | MapSimObject | None
     before_index: int | None = Field(default=None, ge=0, le=255)
     after_index: int | None = Field(default=None, ge=0, le=255)
 
@@ -3494,6 +3523,20 @@ class MapDiff(Contract):
     against: MapVersion | None
     image_changed: bool
     changes: list[MapFeatureChange]
+
+
+class MapTrail(Contract):
+    """지나온 경로 한 줄 (LIST 24 · 시안 u7_3 「보이기 · 지나온 경로」): 그 지도 판에서 돈 실행 하나의 runs.path_actual 을
+    고르게 솎은 지도 좌표 (m). 읽기 전용, 서버가 읽을 때 계산."""
+    run_id: UUID
+    robot_id: UUID
+    robot_name: str = Field(max_length=200)
+    started_at: UTCDateTime
+    points: list[tuple[MapCoordinate, MapCoordinate]] = Field(max_length=400)
+
+
+class MapTrailList(Contract):
+    items: list[MapTrail] = Field(max_length=20)
 
 
 class VoxelMapImport(Contract):
@@ -5425,6 +5468,8 @@ class SimProvision(SimStartRequest):
     owner_id: UUID
     org_id: UUID
     agent_token: str = Field(min_length=32, max_length=256, repr=False)
+    objects: list[SimPlacedObject] | None = Field(default=None, max_length=64, exclude_if=lambda value: value is None,
+        description='23 시뮬 물체: 시작 층 승인 판의 features.objects. 없으면 보내지 않음 (옛 simmgr 은 모르는 키 거절).')
 
 
 class SimCatalog(Contract):
@@ -5515,6 +5560,9 @@ class RunChecks(Contract):
     중복 = 같은 시나리오 · 시뮬 여부가 같은 COMPLETED 실행이 이 실행 시작 전 dup_inspect_min 분 안에 끝났으면 그 끝 시각.
     물리 = 실행 시간 안 그 로봇의 ROBOT_FALL_OBSERVED 수 (+ ROBOT_FALLEN 실패). 미끄러짐 · 헛디딤은 재는 장치가 없다."""
     path_samples: int = Field(ge=0)
+    # 실제 보고서 (LIST 31): 걸은 거리 = 같은 지도 판 자취 점 사이 거리 합 (점 2 개 미만 null) · 끝 배터리 = 자취 마지막 soc (안 적힌 옛 실행 null)
+    walk_m: float | None = Field(ge=0)
+    end_battery_pct: float | None = Field(ge=0, le=100)
     peers_checked: int = Field(ge=0)
     overlap_m: float
     contact_m: float

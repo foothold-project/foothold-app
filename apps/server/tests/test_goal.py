@@ -1,7 +1,7 @@
 """찍은 목표점 (약속 판 1.2): posture · action 과 같은 관문으로 에이전트에 넘기고, goal.state 를 화면에 낸다.
 막대 입력 (0 아닌 cmd) 은 진행 중 목표를 HAND 로 끊고, 화면 goal.cancel 은 CANCELLED 로 넘긴다."""
 from dataclasses import replace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -210,3 +210,62 @@ def test_wire_hand_cmd_and_screen_cancel_reach_agent(client, seeded, rt):
         ws.send_json({'t': 'goal.cancel', 'robot_id': str(rid), 'goal_id': gid})
         assert reply(ws, gid)['ok']
         assert receive(ag, 'goal.cancel') == dict(t='goal.cancel', goal_id=gid, reason='CANCELLED')
+
+
+def yard(realtime, rid, peer, simulation=True, stale=False):
+    """큰 공장처럼 등록 야드: 에이전트는 짝 시뮬 판에, 화면은 현장 판에 (robots.presented_location)."""
+    from types import SimpleNamespace
+    grid, field = (str(uuid4()), str(uuid4())), (str(uuid4()), str(uuid4()))
+    stamp = realtime.clock() - (1.0 if stale else 0.0)
+    realtime.agent_pipeline = SimpleNamespace(latest=SimpleNamespace(yard_projection={rid: (grid, field)}), stamp=stamp)
+    peer.simulation = simulation
+    if simulation:
+        peer.server_drive = False   # 시뮬은 실기 승인 관문 밖 (test_same_map_and_odom_pass_and_simulation_needs_no_field_approval)
+    peer.state['location'] = dict(floor_id=grid[0], map_version_id=grid[1], x=454.86, y=-280.0, yaw=0.0)
+    return grid, field
+
+
+def test_sim_goal_on_the_paired_field_board_goes_out_on_the_grid_board(relay):
+    """큰 공장 v3 (Codex 재검증 02:34 20): 화면이 본 현장 판 목표 → 에이전트에는 짝 시뮬 판 번호, 좌표는 같은 m."""
+    from apps.server.fh_server.robots import presented_location
+    realtime, rid, peer, actor, msg = prepare(relay)
+    grid, field = yard(realtime, rid, peer)
+    shown = presented_location(realtime, rid, peer.state['location'])
+    assert (shown['floor_id'], shown['map_version_id']) == field
+    msg = msg.model_copy(update=dict(map_version_id=UUID(field[1]), floor_id=UUID(field[0]), x=shown['x'], y=shown['y']))
+    realtime.send_goal(rid, actor, msg)
+    body = peer.queue.get_nowait()
+    assert (body['floor_id'], body['map_version_id']) == grid
+    # 왕복: 위치 표시 (grid → field) 와 목표 (field → grid) 가 같은 좌표 · 오차 0
+    assert (body['x'] - peer.state['location']['x'], body['y'] - peer.state['location']['y']) == (0.0, 0.0)
+    assert realtime.goals[rid] == str(msg.goal_id)
+
+
+@pytest.mark.parametrize('case', ['real', 'no_pair', 'stale', 'other_board', 'off_grid'])
+def test_goal_frame_translation_only_for_a_sim_robot_on_its_pair(relay, case):
+    realtime, rid, peer, actor, msg = prepare(relay)
+    grid, field = yard(realtime, rid, peer, simulation=case != 'real', stale=case == 'stale')
+    if case == 'real':
+        peer.server_drive = True
+    target = str(uuid4()) if case == 'other_board' else field[1]
+    if case == 'no_pair':
+        realtime.agent_pipeline.latest.yard_projection = {}
+    if case == 'off_grid':
+        peer.state['location'] = dict(peer.state['location'], map_version_id=str(uuid4()))
+    msg = msg.model_copy(update={'map_version_id': UUID(target), 'floor_id': UUID(field[0])})
+    if case == 'real':
+        realtime.field_approved = lambda rid: True
+    with pytest.raises(LeaseError) as error:
+        realtime.send_goal(rid, actor, msg)
+    assert error.value.code == 'GOAL_MAP_MISMATCH' and peer.queue.empty()
+
+
+def test_real_robot_goal_is_untouched(relay):
+    """실기 목표는 바꾸지 않는다: 같은 판이면 받은 번호 그대로."""
+    realtime, rid, peer, actor, msg = prepare(relay)
+    grid, field = yard(realtime, rid, peer, simulation=False)
+    peer.state['location'] = dict(peer.state['location'], floor_id=field[0], map_version_id=field[1])
+    msg = msg.model_copy(update={'map_version_id': UUID(field[1]), 'floor_id': UUID(field[0])})
+    realtime.send_goal(rid, actor, msg)
+    body = peer.queue.get_nowait()
+    assert (body['floor_id'], body['map_version_id']) == field

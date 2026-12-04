@@ -253,6 +253,11 @@ class SimInputs(Inputs):
             self.telemetry.action_sample = bundle.pop('action_sample')
         super()._consume(bundle)
 
+    def feedback_gap(self, reason):
+        # Owner 12/01 00:09 · 12/04: a sim or server hitch never latches STOP. Zero motion only (no STOP line
+        # to the child, so it never reports stop_requested and Core never relocks); motion goes on when state returns.
+        self.sink.pause('sim_' + reason)
+
     def device_snapshot(self):
         return [{"key": key, "kind": DEVICES[key][0], "label": DEVICES[key][1],
                  "state": "OK" if 0 <= self.now() - receipt <= STATE_STALE else "MISSING"}

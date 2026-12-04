@@ -313,7 +313,7 @@ class Manager:
         raise SimError('SIM_ROBOT_LIMIT')
 
     async def add(self, world_id, robot_id, owner_id, org_id, agent_token, generation, spawn_floor_id=None, map_bindings=(),
-                  vitals=None, spawn=None, demo=False, rehearsal=False):
+                  vitals=None, spawn=None, demo=False, rehearsal=False, objects=()):
         async with self.lock:
             await self.healthy()
             world_id, spawn_floor_id, key = self.selection(world_id, spawn_floor_id)
@@ -367,7 +367,7 @@ class Manager:
             try:
                 await self.launcher.add(slot, {'agent_token': agent_token, 'generation': generation,
                     'spawn_floor_id': spawn_floor_id, 'map_bindings': self.runs[key].bindings, 'vitals': vitals,
-                    'spawn_xyyaw': spawn, 'world_key': key})
+                    'spawn_xyyaw': spawn, 'world_key': key, 'objects': list(objects)})
             except BaseException:
                 row.state = 'ERROR'
                 # Retain ownership and capacity until confirmed cleanup; never reuse.

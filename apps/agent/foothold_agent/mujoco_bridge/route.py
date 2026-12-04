@@ -259,7 +259,12 @@ class LocalNav:
         if self.path is None:
             return
 
-        if pose is None or pose[0] != self.active.episode:
+        if pose is None:
+            # Pose gap (owner 12/04): stand at zero and keep the goal's source alive; the run waits
+            # (ScenarioRun._localized) and the route goes on when the pose is back. Never a cached command.
+            self.nav.intent(self.active, (0., 0., 0.))
+            return
+        if pose[0] != self.active.episode:
             return  # no intent: NavExecutor's source deadline decides, never a cached command
         if self.yaw_deadline is not None and self.now() >= self.yaw_deadline:
             self._finish(self.active, 'ABORTED', 'YAW_TIMEOUT')

@@ -121,6 +121,7 @@ class Go2Sink:
             raise ValueError('phone_watchdog must be a boolean')
         self._phone_watchdog = phone_watchdog
         self._source_received = None
+        self._input_paused = False  # _input_gap recorded for this gap; a fresh input clears it
         self.lock_evidence = {}
         self.limits, self.now = limits or Limits(), now
         self.lock_log = LockLog(now)
@@ -510,10 +511,27 @@ class Go2Sink:
                 and not self.gait.start_key_pending()):   # Codex r4 P1: 앱 START 넘김 중에는 감시를 켠 채
             # No lower-priority stream owns movement or needs a deadman STOP.
             return False
-        return (stamp-self._last_apply >= DEADLINE_S or
-                stamp-self._last_drain >= DEADLINE_S or
-                (self._phone_watchdog and self._source_received is not None and
-                 stamp-self._source_received >= DEADLINE_S))
+        # A late operator input is not an output outage: _input_gap zeroes it without a latch (owner 12/04).
+        return stamp-self._last_apply >= DEADLINE_S or stamp-self._last_drain >= DEADLINE_S
+
+    def _input_gap(self, stamp, emit):
+        """Owner 12/01 00:09 · 12/04: only app STOP and voice STOP latch. The operator's input stopped
+        arriving for DEADLINE_S while apply and drain stay alive: stand at zero (no latch, no stall
+        sequence, so Session never calls core.stop), record it once, and move again on the next fresh
+        input. Remote priority, app STOP and the apply/drain watchdog are unchanged. Call under the lock."""
+        if (not self._phone_watchdog or self.latched or self._source_received is None
+                or stamp-self._source_received < DEADLINE_S
+                or (self._app_control is False and not self._operator_stop)):
+            return False
+        self.pending = self._ramp_velocity = ZERO
+        self._ramp_at = (stamp,) * 3
+        self._source_received = None
+        self.lock_evidence['watchdog_input'] = None
+        self._urgent = True
+        if not self._input_paused:
+            self._input_paused = True
+            emit('stop', 'output_input_stale')
+        return True
 
     def _require_workers(self, emit):
         # Call under the memory lock. start_threads starts BOTH workers while
@@ -559,6 +577,7 @@ class Go2Sink:
                 self.actions.cancel('WATCHDOG')
                 self._stall(emit)
                 self._stop_requested.set()
+            self._input_gap(stamp, emit)
             if source != self.source or self.source is None:
                 emit('stop', 'output_source_invalid')
                 emit('lock', 'output_source_invalid')
@@ -612,16 +631,21 @@ class Go2Sink:
                 self.lock_evidence['output_input'] = (input_received_at
                     if type(input_received_at) in (int, float) and math.isfinite(input_received_at) else None)
                 if velocity != ZERO and not fresh_input:
-                    self._stall(emit)
-                    self._stop_requested.set()
-                    if (type(input_received_at) in (int, float) and math.isfinite(input_received_at)
+                    if not (type(input_received_at) in (int, float) and math.isfinite(input_received_at)
                             and input_received_at <= stamp):
-                        return  # ordinary input deadline: hold/STOP, keep the service alive
-                    raise ValueError('nonzero requires original fresh phone input time')
+                        self._stall(emit)
+                        self._stop_requested.set()
+                        raise ValueError('nonzero requires original fresh phone input time')
+                    # Ordinary input deadline (owner 12/04): this late packet moves nothing, no latch.
+                    velocity = ZERO
+                    if not self._input_paused:
+                        self._input_paused = True
+                        emit('stop', 'output_input_stale')
                 if (fresh_input
                         and (self._source_received is None or input_received_at > self._source_received)):
                     self._source_received = input_received_at
                     self.lock_evidence['watchdog_input'] = input_received_at
+                    self._input_paused = False
             # Expiry cannot be undone by continuing input; only explicit unlock.
             posture_held = not self._walkable()
             if posture_held and velocity != ZERO:
@@ -1057,6 +1081,7 @@ class Go2Sink:
                 if not self.latched and self._expired(stamp):
                     self._stall(emit)
                     self._stop_requested.set()
+                self._input_gap(stamp, emit)
                 generation, urgent = self.generation, self._urgent
                 movement_epoch = (generation, self._last_remote_activity)
                 velocity = ZERO if self.latched else self.pending
@@ -1160,6 +1185,7 @@ class Go2Sink:
             retry = retry or (self._app_control is False and self._release_until is not None
                              and self.now()-self._release_last.get('emergency', float('-inf')) >= STOP_RETRY_S)
             expired = self._expired(self.now())
+            self._input_gap(self.now(), emit)  # zero via the normal drain lane, never a latch
             if expired and self.actions.executing is not None:
                 self.actions.cancel('WATCHDOG')
             requested = self._stop_requested.is_set()
