@@ -41,7 +41,7 @@ import { MapSplat, splatKey } from './mapsplat';
 import { GoalMarks, bindGoalPress, shownGoal, useGoalClock } from './goalview';
 import { judgePick, lidarGoalAt, lidarGoalWhy, worldOf, type Grid } from '../../goalpick';
 import { activeGoal, cancelGoal, drawMarks, goalBusy, goalLine, sendGoal, useGoal } from '../../goal';
-import { loadWalls, withObjects } from '../zoneroute';
+import { loadOcc, withObjects } from '../zoneroute';
 import { REPORT_STALE_MS, go2Pose, go2Temps, JOINTS, type Pose as Go2Pose } from '../../go2model';
 /** 로봇 탭 관절 이름은 시안 u4_2 꼴 「오른쪽 앞다리 고관절」(W98 · 관제 · 폰의 짧은 이름 「앞 오른 고관절」 은 그대로) */
 import { FACE_LABEL, jointName } from '../../proto/u5';
@@ -339,8 +339,9 @@ function MapView({ c, r, b, run, route, avs, mid = false, inset = false, pick, w
     return bindGoalPress(el, (x, y) => {
       const vv = vR.current, m = inner.current;
       if (!vv || !m) return pickR.current?.({ at: null });
-      const a = m.getBoundingClientRect(), e = el.getBoundingClientRect(), k = 3200 / vv.width;
-      const [wx, wy] = worldOf({ h: vv.height, res: vv.resolution, origin: vv.origin }, (x + e.left - a.left) / k, (y + e.top - a.top) / k);
+      // 화면 맞춤으로 앱 전체가 줄면(1289 px 창 · 3200 → 2148 px) 화면 px ≠ 지도 칸 px: 그려진 폭 ÷ 놓인 폭(3200)으로 되돌린 뒤 판 칸으로
+      const a = m.getBoundingClientRect(), e = el.getBoundingClientRect(), k = 3200 / vv.width, z = m.offsetWidth ? a.width / m.offsetWidth : 1;
+      const [wx, wy] = worldOf({ h: vv.height, res: vv.resolution, origin: vv.origin }, (x + e.left - a.left) / z / k, (y + e.top - a.top) / z / k);
       pickR.current?.({ at: { x: wx, y: wy } });
     });
   }, [!!pick]);
@@ -385,7 +386,7 @@ function MapView({ c, r, b, run, route, avs, mid = false, inset = false, pick, w
       onError={() => setMiss((m) => (thumb && !m ? 'thumb' : m && m !== 'thumb' ? 'none' : 'server'))} />}
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', left: '0', top: '0' }}>
       {/* 시뮬 물체(23) = 지도 탭과 같은 점선 상자 · 같은 자리 · 같은 크기(물리로 막히는 곳) */}
-      {(v?.features.objects ?? []).map((o) => <polygon key={o.id} data-u4-object={o.name} points={pts(boxCorners(o).map(([x, y]) => at(x, y)))}
+      {(r.sim ? v?.features.objects ?? [] : []).map((o) => <polygon key={o.id} data-u4-object={o.name} points={pts(boxCorners(o).map(([x, y]) => at(x, y)))}
         style={{ fill: 'var(--accent)', fillOpacity: 0.08, stroke: 'var(--accent)', strokeWidth: 1.8, strokeDasharray: '6 4', pointerEvents: 'none' }} vectorEffect="non-scaling-stroke"><title>{`${o.name} · 시뮬에만 있는 물체`}</title></polygon>)}
       {left.length > 1 && <polyline points={pts(left)} fill="none" stroke="rgba(255,255,255,.75)" strokeWidth="4" strokeDasharray="2 12" strokeLinecap="round" data-u4-route="left" />}
       {done.length > 1 && <polyline id="done" points={pts(done)} fill="none" stroke="#00c389" strokeWidth="6" strokeLinejoin="round" strokeLinecap="round" data-u4-route="done" />}
@@ -1664,14 +1665,16 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const alignBtn = realBot && located && mayAlign && hasMaps && !aligning, alignText = placed || stale ? ALIGN_AGAIN : ALIGN_FIRST;   // 맞춤 약함은 섬 한 줄(W118 round 2b) · 단추는 할 일만
   // 목표점 찍기(W119 · 팀장 00:37): 큰 보기 3D · 지도 칸에서 우클릭(PC) · 길게 누름(폰). 규칙 = goalpick(옛 앱 goTo) · 보내기 = goal.ts.
   //  조종권이 없으면 찍지 않고 섬에 조종권 글(peek) · 못 고르는 자리는 섬 주의 한 줄(옛 안내 글)
-  const gv = b.v && b.loc?.map_version_id === b.v.id ? b.v : null, [walls, setWalls] = useState<{ id: string; w: Uint8Array | null } | null>(null);
+  const pairTree = useTree(c.cancel, true), gv = b.v && b.loc?.map_version_id === b.v.id ? b.v : null, [walls, setWalls] = useState<{ id: string; w: Uint8Array | null } | null>(null);
   useEffect(() => {
     if (!gv) return undefined;
-    // 시뮬 물체(23)도 막힌 칸: 시뮬 물리로 막히는 자리를 목표점으로 받지 않음(지도 칸 점선 상자와 같은 모서리)
-    const objs = (gv.features.objects ?? []).map((o) => boxCorners(o).map(([x, y]) => toPixel(gv, x, y)));
-    let live = true; loadWalls(api.imageUrl(gv.id), gv.width, gv.height).then((w) => { if (live) setWalls({ id: gv.id, w: withObjects(w, gv.width, gv.height, objs) }); });
-    return () => { live = false; };
-  }, [gv?.id]);
+    // 막힌 칸 = 서버 판정과 같게(loadOcc: 짝 시뮬 점유판, 없으면 그림 .196 · Codex 재검증 02:34 20). 판 나무가 오면 짝을 찾아 한 번 더
+    // 시뮬 물체(23)는 시뮬 로봇에만 막힌 칸(시뮬 물리로 막힘 · 실기에는 없는 물체 · 지도 칸 점선 상자와 같은 모서리)
+    const objs = r.sim ? (gv.features.objects ?? []).map((o) => boxCorners(o).map(([x, y]) => toPixel(gv, x, y))) : [];
+    const stop = new AbortController();
+    loadOcc(gv, floorsOf(pairTree.tree), stop.signal).then((w) => { if (!stop.signal.aborted) setWalls({ id: gv.id, w: withObjects(w, gv.width, gv.height, objs) }); });
+    return () => stop.abort();
+  }, [gv?.id, !!pairTree.tree, r.sim]);
   const goalPick = (src: GoalSrc) => {
     const st = rt.get(r.id).state, wall = walls?.id === gv?.id ? walls?.w ?? null : null;
     const grid: Grid | null = gv ? { w: gv.width, h: gv.height, res: gv.resolution, origin: gv.origin, free: wall ? (cx, ry) => !wall[ry * gv.width + cx] : null } : null;
