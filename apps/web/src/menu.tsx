@@ -2,7 +2,7 @@
 // 아이콘 선은 원본 화면(ui/src/screens/PcSettings.view.tsx 주 메뉴)에서 옮겼다. 결재 아이콘만 새로 그림.
 import type { Role } from './fake';
 
-export type TabId = 'control' | 'fleet' | 'missions' | 'drive' | 'sim' | 'terrain' | 'approval' | 'history' | 'map' | 'trash' | 'settings';
+export type TabId = 'control' | 'fleet' | 'missions' | 'drive' | 'sim' | 'terrain' | 'approval' | 'history' | 'map' | 'trash' | 'settings' | 'home' | 'check';
 export type Tab = { id: TabId; label: string | Record<Role, string>; icon: JSX.Element; hidden?: boolean };   // hidden = 메뉴에 안 보임(주소·알림 링크로는 열림)
 
 const I = (d: JSX.Element) => <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">{d}</svg>;
@@ -41,6 +41,9 @@ export const PHONE_TABS: Tab[] = [
   { id: 'drive', label: '조종', icon: ICON.drive },
   { id: 'history', label: '기록', icon: ICON.history },
 ];
+/** 폰 첫 화면 = 내 로봇 화면(시안 u1_1 · W78). on = #/drive 를 내 로봇 화면(#/drive/<로봇 id>)으로 바로 연다.
+ *  로봇 연결 목록은 메뉴 「로봇 연결」 로 열림(시험은 tests/fixtures.ts phoneList). 시험도 켠 채로 돈다(W84) · 옛 목록 흐름을 지키는 몇 시험만 그 안에서 끄고 되돌린다 */
+export const PHONE_HOME = { on: true };
 /** 폰 로봇 연결 화면 ⋯ 메뉴의 지도 스캔(App, screens/scanentry.tsx). 조종 중(#/drive/<로봇 id>)에는 없다 */
 export const PHONE_SCAN = '지도 스캔';
 /** 폰 조종 화면 아래 줄 — 화면을 바꾸지 않고 시트로 연다(ADR-002 §3.2) */
@@ -49,8 +52,25 @@ export const PHONE_SHEETS: { id: SheetId; label: string }[] = [
   { id: 'scenario', label: '시나리오' }, { id: 'goal', label: '지도·목표' }, { id: 'policy', label: '정책' },
 ];
 
-export const tabsFor = (phone: boolean) => (phone ? PHONE_TABS : [...PC_TABS, PC_BOTTOM]);
+/** 폰 흐름 4 판(팀장 12/03 07:48 승인 시안 phone-flow-v4): 로그인 뒤 첫 화면 = 홈(#/home · 로봇 · 조종 · 기록 · 설정).
+ *  로봇 대시보드 = #/fleet(등록 = #/fleet/add), 출발 전 점검 = #/check/<로봇 id> → 조종 #/drive/<로봇 id>. 기록 · 설정은 한 페이지.
+ *  on = 이 흐름. 옛 흐름(첫 화면 = 내 로봇 조종 화면 · 로봇 연결 목록)을 지키는 시험만 그 안에서 끄고 되돌린다 */
+export const PHONE_V4 = { on: true };
+const PHONE_V4_TABS: Tab[] = [
+  { id: 'home', label: '홈', icon: ICON.control },
+  { id: 'fleet', label: '로봇', icon: ICON.fleet, hidden: true },
+  { id: 'check', label: '출발 전 점검', icon: ICON.drive, hidden: true },
+  { id: 'map', label: '지도', icon: ICON.map, hidden: true },   // 5 판 지도 탭(팀장 12/03 12:07 3번 · 컬러 렌더)
+];
+export const tabsFor = (phone: boolean) => (phone ? [...(PHONE_V4.on ? PHONE_V4_TABS : []), ...PHONE_TABS, { ...PC_BOTTOM, hidden: true }] : [...PC_TABS, PC_BOTTOM]);
 export const labelOf = (t: Tab, role: Role) => (typeof t.label === 'string' ? t.label : t.label[role]);
+/** 지도 탭 스캔 화면 주소 #/map/scan/<층 id> · 새로고침 · 다시 로그인 뒤 같은 층 스캔 화면으로(W139 S2-4 · S2-5) */
+export const scanHash = (floor: string) => `#/map/scan/${encodeURIComponent(floor)}`;
+export function scanFloorOf(hash: string): string {
+  const m = /^#\/?map\/scan\/([^/?]+)/.exec(hash);
+  if (!m) return '';
+  try { return decodeURIComponent(m[1]); } catch { return ''; }
+}
 /** 주소(#/<id>[/<로봇 id>][?…])에서 탭 고르기. 이 틀에 없는 탭이면 첫 탭(PC 관제, 폰 조종). PC 옛 #/drive(·/<로봇 id>)는 로봇 탭, 폰의 #/map 은 조종 */
 export function tabFromHash(hash: string, phone: boolean): TabId {
   const id = hash.replace(/^#\/?/, '').split(/[/?]/)[0], all = tabsFor(phone);   // 폰 #/drive/<로봇 id> 도 조종, #/history?event_id=… 도 기록 탭
@@ -68,4 +88,12 @@ export function oldScenario(hash: string): string | null {
 
 /** 떠나기 전에 물어볼 화면(저장하지 않은 지도 편집). ask(go) = 그 화면이 확인을 띄우고, 나가기를 고르면 go().
  *  App 은 탭 이동(메뉴·주소 바꿈)을 이것으로 막고, 지도 탭은 층 바꾸기·보기 전환에 쓴다 */
-export const leaving: { ask: ((go: () => void) => void) | null } = { ask: null };
+/** tab = 위쪽 탭을 옮길 때만 물어볼 화면(지도 스캔 중 · 팀장 12/04 18:21). 지도 탭 안 이동(층 · 보기)은 묻지 않음. App 은 ask 가 없을 때 tab 을 씀 */
+export const leaving: { ask: ((go: () => void) => void) | null; tab: ((go: () => void) => void) | null } = { ask: null, tab: null };
+/** App 탭 이동이 물을 곳(저장 안 한 편집이 먼저) */
+export const leaveAsk = () => leaving.ask ?? leaving.tab;
+/** 위쪽 탭을 눌러 들어옴 = 그 탭 맨 위 화면(팀장 12/03 20:32). 지도 = 기억한 층 대신 고르기, 임무 = 남은 임무 준비 화면 대신 첫 화면.
+ *  App 이 탭 누름에서 켜고, 그 탭 화면이 첫 그림에서 읽고 끈다 */
+export const tabTop = { map: false, missions: false };
+export type TopTab = keyof typeof tabTop;
+export const isTopTab = (id: string): id is TopTab => id in tabTop;

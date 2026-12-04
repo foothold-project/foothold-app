@@ -31,7 +31,10 @@ describe('PC 시안 머리줄', () => {
     mount('u-lee');
     const bar = $('.proto > .bar');
     expect([...bar.children].map((e) => e.className)).toEqual(['logo', 'tabs', 'rt']);
-    expect($('.bar .logo').textContent).toBe('FOOTHOLD');
+    const logo = $('.bar .logo [data-brand-lit] svg[aria-label="FOOTHOLD"]');
+    expect(logo?.querySelector('image')?.getAttribute('href')).toMatch(/foothold-lockup-primary-dark\.svg$/);
+    expect(logo?.getAttribute('viewBox')).toBe('180 20 688.345 88');
+    expect(logo?.getAttribute('height')).toBe('14');
     expect($$('.bar .tabs > span').map((e) => e.textContent)).toEqual(['관제', '로봇', '지도', '임무', '기록', '설정']);
     expect($$('.bar .tabs > span').map((e) => e.className)).toEqual(['on', '', '', '', '', '']);
     const rt = [...$('.bar .rt').children];
@@ -43,15 +46,15 @@ describe('PC 시안 머리줄', () => {
     expect(rt[4].textContent).toBe('모두 정지');
     expect(rt).toHaveLength(5);
   });
-  it('시안 글: «로봇 8 대 연결» · «서버 정상» · 나 칸 «나 총괄» / 운영자 «A 운영자 A»', () => {
+  it('시안 글: 로봇 8 대 연결 · 서버 정상 · 나 칸 나 총괄 / 운영자 A 운영자 A', () => {
     expect(linkText('ORG_ADMIN', 8)).toBe('로봇 8 대 연결');
     expect(linkText('OPERATOR', 4)).toBe('내 로봇 4 대 연결');
-    expect(linkText('ORG_ADMIN', 0)).toBe('연결된 로봇 없음');
+    expect(linkText('ORG_ADMIN', 0)).toBe('연결된 로봇 0 대');
     expect(serverText('open')).toBe('서버 정상');
     expect(whoFace('ORG_ADMIN', '김총괄')).toEqual(['나', '총괄']);
     expect(whoFace('OPERATOR', '운영자 A')).toEqual(['A', '운영자 A']);
     mount('u-kim');
-    expect($('.bar .rt > .row').textContent).toBe('연결된 로봇 없음');   // 실시간 상태 전에는 연결로 세지 않음
+    expect($('.bar .rt > .row').textContent).toBe(''); expect($('.bar .rt > .row').getAttribute('aria-label')).toBe('연결된 로봇 0 대');   // W133(mai 04:24): 아이콘 + aria-label   // 실시간 상태 전에는 연결로 세지 않음
     expect($('.bar .who').textContent).toBe('나총괄');
     expect($('.bar .mu2').textContent).toBe('서버 연결 중');
     act(() => { FakeWS.last.open(); for (const r of EIGHT) if (r.online) FakeWS.last.recv(state(r.id, {})); });
@@ -73,7 +76,7 @@ describe('PC 시안 머리줄', () => {
     mount('u-lee');
     for (const id of ['control', 'fleet', 'map', 'missions', 'history', 'settings']) {
       act(() => { location.hash = `#/${id}`; window.dispatchEvent(new HashChangeEvent('hashchange')); });
-      const s = $$('[aria-label="비상 정지"]');
+      const s = $$('[data-stop]');
       expect(s, id).toHaveLength(1);
       expect($('.bar .rt').lastElementChild, id).toBe(s[0]);
       expect(parseInt(s[0].style.minHeight), id).toBeGreaterThanOrEqual(44);
@@ -89,8 +92,9 @@ describe('PC 시안 머리줄', () => {
     expect($('[role="menu"] .fh-me').textContent).toBe('김OO(총괄)');
     while (!$('.proto').classList.contains('light')) act(() => { $<HTMLButtonElement>('[role="menu"] [data-theme-pick]').click(); });
     expect($('.proto > .bar')).not.toBeNull();
+    expect($('.bar .logo [data-brand-lit] svg[aria-label="FOOTHOLD"] image').getAttribute('href')).toMatch(/foothold-lockup-primary-light\.svg$/);
   });
-  it('«K-01 조종 중» 칩 = 이 연결이 가진 조종권(rt lease · 서버 lease_id) 로봇 · 없으면 칩 없음 · STOP 은 늘 맨 끝', () => {
+  it('K-01 조종 중 칩 = 이 연결이 가진 조종권(rt lease · 서버 lease_id) 로봇 · 없으면 칩 없음 · STOP 은 늘 맨 끝', () => {
     mount('u-lee');
     act(() => { FakeWS.last.open(); for (const r of EIGHT) if (r.online) FakeWS.last.recv(state(r.id, {})); });
     expect($('.bar .livechip')).toBeNull();

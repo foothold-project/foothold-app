@@ -73,3 +73,6 @@
 .u9 .step{display:flex;align-items:center;gap:0;border-radius:14px;border:1px solid rgba(255,255,255,.14);overflow:hidden}
 .u9 .step span{width:52px;height:52px;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700;background:rgba(255,255,255,.05)}
 .u9 .step b{width:140px;text-align:center;font-size:22px;font-weight:800}
+/* C6(12/03): 이름보다 좁은 혼잡 칸은 이름을 칸 옆에 다 씀(줄임표 없음) */
+.u9 .tl2 .st-crowd-lab{position:absolute;top:0;bottom:0;display:flex;align-items:center;padding:0;border:0;background:none;color:inherit;font:inherit;font-size:12.5px;font-weight:700;white-space:nowrap;cursor:pointer}
+.u9 .tl2 span.st-crowd-lab{cursor:default}

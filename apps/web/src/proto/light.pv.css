@@ -20,6 +20,7 @@
 .proto.light .dot{background:#18A07E;box-shadow:0 0 0 3px rgba(24,160,126,.18)}
 .proto.light .livechip{color:#0E7F63;background:rgba(24,160,126,.10);border-color:#18A07E}
 .proto.light .livechip i{background:#18A07E}
+.proto.light .livechip.cut{color:#5E6662;background:rgba(94,102,98,.08);border-color:rgba(94,102,98,.35)}.proto.light .livechip.cut i{background:#5E6662}
 /* 유리: 밝은 판에서는 .g.dk 도 시안 ui.css 의 밝은 유리 .g 값 */
 .proto.light .g.dk{background:linear-gradient(180deg,rgba(255,255,255,.72),rgba(255,255,255,.48));border:1px solid rgba(255,255,255,.85);box-shadow:0 8px 24px rgba(20,30,50,.14),inset 0 1px 0 rgba(255,255,255,.95),inset 0 -1px 0 rgba(0,0,0,.04);color:#1F2421}
 /* 경고 칸(DESIGN.md 경고 칸): 경고색 12 % 로 옅게 물들이고 1 px 경고색 테두리, 칸 위 「과열」 표지 = #B8361F 바탕 흰 글자 */

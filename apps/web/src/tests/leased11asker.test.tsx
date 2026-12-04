@@ -33,7 +33,8 @@ function mount(_phone: boolean, user: string, hash: string, robots: Robot[]) {
 }
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => box.querySelector<T>(s)!;
 const text = () => box.textContent!;
-const click = (el: Element) => act(() => { (el as HTMLElement).click(); });
+// A4(조정 21:13): 「조종권 요청」 은 기간 창을 먼저 연다 → 이 파일의 요청 흐름 시험은 기간 1 시간을 고른 것으로 이어 감(기간 창 자체는 a4duration.test)
+const click = (el: Element) => { act(() => { (el as HTMLElement).click(); }); const d = document.querySelector<HTMLElement>('[data-duration-pick="H1"]'); if (d) act(() => { d.click(); }); };
 const tick = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 const push = (r: string, p: Partial<ScreenState> = {}) => { st[r] = { ...(st[r] ?? state(r)), ...p }; w.recv(st[r]); };
 const recv = (m: object) => act(() => { w.recv(m); });
@@ -69,10 +70,11 @@ describe('D11 요청자 = 담당 아닌 운영자 · PC 로봇 탭(drive.test �
     click(lb('조종권 요청')!);
     expect(w.of('lease.request')).toMatchObject([{ robot: 'r7' }]);   // 남이 조종 중이면 요청
     expect(w.of('lease.take')).toHaveLength(0);
-    expect(text()).toContain('박OO님에게 요청했습니다. (10초)');
+    expect(text()).toContain('조종권 요청 · 답 기다림 10 초');   // 섬 한 줄(W118 round 2b · 옛 위 한 줄 시안 u11_2) 하나만 · 키 줄에 같은 글을 되풀이하지 않음(W102)
+    expect(text()).not.toContain('조종권을 요청했습니다. (10초)');
     expect(lb('조종권 요청')).toBeUndefined();                          // 다시 요청할 단추 없음(요청 취소만)
     tick(3000);
-    expect(text()).toContain('(7초)');
+    expect(text()).toContain('답 기다림 7 초');
     tick(7000);
     recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'TIMEOUT' });
     expect(text()).toContain('응답이 없어 요청이 끝났습니다.');
@@ -119,10 +121,10 @@ describe('D11 요청자 = 담당 아닌 운영자 · PC 로봇 탭(drive.test �
     recv(lease('r7', PARK));
     w.auto = (m) => (m.t === 'lease.request' ? undefined : { ok: true });   // 요청의 답이 아직 안 옴
     click(lb('조종권 요청')!);
-    expect(text()).toContain('박OO님에게 요청했습니다.');
+    expect(text()).toContain('조종권 요청 · 답 기다림');
     click(lb('요청 취소')!);
     expect(w.of('lease.cancel')).toMatchObject([{ robot: 'r7' }]);
-    expect(text()).toContain('요청을 취소하는 중입니다.');
+    expect(text()).toContain('조종권 요청 · 취소 중');
     expect(off(lb('요청 취소')!)).toBe(true);
     stopOn();
     recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'CANCELED' });
@@ -149,7 +151,7 @@ describe('D11 요청자 = 담당 아닌 운영자 · PC 로봇 탭(drive.test �
     expect(off(lb('요청 취소')!)).toBe(false);
     stopOn();
   });
-  it('요청자(PC 로봇 탭 · 담당 아닌 운영자): 수락 뒤 정지 확인 중(lease null)에도 [요청 취소] → CANCELED 로 닫히고 «조종권이 비었습니다»', () => {
+  it('요청자(PC 로봇 탭 · 담당 아닌 운영자): 수락 뒤 정지 확인 중(lease null)에도 [요청 취소] → CANCELED 로 닫히고 조종권이 비었습니다', () => {
     mount(false, 'u-lee', '#/fleet', R7ASK);
     serve(LEE, 'r3', 'r1');
     pickR('Go2-7');
@@ -166,7 +168,7 @@ describe('D11 요청자 = 담당 아닌 운영자 · PC 로봇 탭(drive.test �
     expect(text()).not.toContain('정지를 확인한 뒤');
     stopOn();
   });
-  it('취소가 확정보다 늦음(PC 로봇 탭 · 담당 아닌 운영자): 내 lease 를 받은 뒤 STALE → «이미 받았습니다·조종 끝내기» 안내, 취소 단추 없음', () => {
+  it('취소가 확정보다 늦음(PC 로봇 탭 · 담당 아닌 운영자): 내 lease 를 받은 뒤 STALE → 이미 받았습니다·조종 끝내기 안내, 취소 단추 없음', () => {
     mount(false, 'u-lee', '#/fleet', R7ASK);
     serve(LEE, 'r3', 'r1');
     pickR('Go2-7');
@@ -178,7 +180,7 @@ describe('D11 요청자 = 담당 아닌 운영자 · PC 로봇 탭(drive.test �
     recv(lease('r7', LEE, 'L-lee'));
     recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'ACCEPTED' });
     recv({ t: 'reply', id: w.of('lease.cancel')[0].id, ok: false, error: { code: 'LEASE_REQUEST_STALE', message: '현재 연결의 요청이 끝났습니다.', detail: { status: 409 } } });
-    expect(text()).toContain('취소하기 전에 조종권을 받았습니다. 조종하지 않으려면 [조종 끝내기]를 누르세요.');
+    expect(text()).toContain('취소하기 전에 조종권을 받았습니다. 조종하지 않으려면 조종 끝내기를 누르세요.');
     expect(lb('요청 취소')).toBeUndefined();
     expect($('[data-u4-drive="mine"]')).not.toBeNull();     // PC 의 「조종 끝내기」 = 내 조종 단추(누르면 반납)
     stopOn();

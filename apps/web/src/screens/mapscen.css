@@ -45,6 +45,8 @@
 .mx-over>.fh-row{padding:4px 6px 4px 10px}
 /* 지도 왼쪽 아래 한 줄 안내 */
 .mx-hint{position:absolute;left:8px;bottom:8px;z-index:1;box-sizing:border-box;max-width:calc(100% - 220px);margin:0;padding:4px 10px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--muted);font-size:12px;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:help}
+/* GATE c2878d44 M04: 지도 편집은 왼쪽 아래 도구 줄(지형 · 물체 · 점 정리 · 금지 구역, 판 안으로 약 40 px 들어옴)과 겹치지 않게 도움말을 그 오른쪽으로 */
+[data-u7="u7_5_edit"] .mx-hint{left:56px;max-width:calc(100% - 268px)}
 .mx-legend{position:absolute;left:8px;bottom:44px;z-index:1;margin:0;padding:6px 10px;list-style:none;display:flex;flex-wrap:wrap;gap:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);font-size:13px}
 
 /* 오른쪽 작업 창 */

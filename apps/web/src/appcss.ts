@@ -3,6 +3,7 @@
 import './proto/u11.css';
 import './screens/missiontab.css';
 import './screens/mapscen.css';
+import './screens/mapthumb.css';
 import './screens/history.css';
 import './proto/ui.pv.css';
 import './proto/pc.pv.css';
@@ -11,6 +12,7 @@ import './proto/light.pv.css';
 import './screens/historyu8.css';
 import './screens/historyu8.app.css';
 import './screens/records.css';
+import './screens/missionreport.css';
 import './screens/u33.css';
 import './screens/u33.app.css';
 import '@xyflow/react/dist/style.css';
@@ -26,6 +28,7 @@ import './screens/u142.app.css';
 import './screens/u2.css';
 import './screens/u2.app.css';
 import './screens/settings.css';
+import './screens/phone-offer.css';
 import './screens/u13.css';
 import './screens/u13.app.css';
 import './drive.css';
@@ -37,11 +40,23 @@ import './pcdrive.css';
 import './screens/control.css';
 import './proto/u2.pv.css';
 import './screens/u2/u2.css';
+import './screens/u4/pick.css';
+import './screens/u2/robot-add.css';
+import './screens/u2/wifi.css';
+import './screens/u2/link.css';   // 실기 로봇 추가 · 폰 Wi-Fi 짝 맺기(시안 4차)
 import './screens/u4/u4.css';
 import './proto/u5.css';
 import './realdrive.css';
 import './screens/missionsu6.css';
 import './screens/missionsu6.app.css';
+import './screens/mission-history-pick.css';
 import './screens/settingsu9.css';
 import './screens/settingsu9.app.css';
+import './screens/voice-guide.css';
 import './proto/frame.pv.css';
+import './screens/simhistory.css';
+import './screens/pushSettings.css';
+import './screens/rotatehint.css';   // W45 폰 세로 덮개(폰 로그인 session.tsx 도 rotatehint.tsx 로 같은 css)
+import './stopcard.css';   // W59 정지 알림 카드(로봇 탭 · 머리 띠 · 폰 조종 안내 칸)
+import './screens/pageturn.css';
+import './screens/phonev4.css';   // 폰 흐름 4 판(홈 · 대시보드 · 점검 · 등록 · 기록 · 설정 · 조종 덧칠)

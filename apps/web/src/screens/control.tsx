@@ -155,7 +155,7 @@ function Tile({ x, sel, front, sim, pick, open, flip }: { x: Robot; sel: boolean
     </div>
     <div className="ct-line" data-mission>
       <span className="ct-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 21V4h11l-2 4 2 4H5" /></svg></span>
-      <span className="fh-grow">{m ? m.name : '임무 없음'}</span>{m && m.total > 0 && <span className="lbl mono">할 일 {m.done}/{m.total}</span>}
+      <span className="fh-grow">{m ? m.name : '대기 중'}</span>{m && m.total > 0 && <span className="lbl mono">할 일 {m.done}/{m.total}</span>}
     </div>
     <div className="ct-bar" aria-hidden="true"><i style={{ width: m && m.total ? `${Math.min(100, (m.done / m.total) * 100)}%` : 0 }} /></div>
     {place && <div className="ct-line" data-place>
@@ -263,7 +263,7 @@ export function Control(c: Ctx) {
     </div>
     <div className="ct-body">
       {view === 'tiles' ? <section className="ct-grid" aria-label="로봇 타일" data-count={tiles.length}>
-        {!tiles.length && <p className="lv-note">{scope === 'mine' ? '내 로봇이 없습니다. «모두»를 누르면 보이는 모든 로봇을 봅니다.' : '보이는 로봇이 없습니다.'}</p>}
+        {!tiles.length && <p className="lv-note">{scope === 'mine' ? '내 로봇이 없습니다. 모두를 누르면 보이는 모든 로봇을 봅니다.' : '보이는 로봇이 없습니다.'}</p>}
         {tiles.map((x) => <Tile key={x.id} x={x} sel={x.id === sel} front={front(x)} sim={!!x.sim} pick={() => setSel(x.id)} open={() => open(x.id)} flip={() => flip(x.id)} />)}
       </section>
         : <section className="lv-card ct-bigmap" aria-label="지도 보기"><Guard>{floors(<SmallMap robots={tiles} sel={sel} places={places} cancel={c.cancel} big />)}</Guard></section>}
@@ -276,7 +276,7 @@ export function Control(c: Ctx) {
         </section>
           : <section className="lv-card ct-list" aria-label="로봇 목록(지도 보기)"><ul className="fh-list">{tiles.map((x) => <li key={x.id}>
             <button type="button" aria-pressed={x.id === sel} onClick={() => setSel(x.id)} onDoubleClick={() => open(x.id)}>
-              <Chip {...robotStatus(x)} /><b translate="no">{x.name}</b><span className="fh-grow lbl">{x.mission ?? '임무 없음'}</span><span className="mono">{pct(x.battery)}</span></button></li>)}</ul></section>}
+              <Chip {...robotStatus(x)} /><b translate="no">{x.name}</b><span className="fh-grow lbl">{x.mission ?? '대기 중'}</span><span className="mono">{pct(x.battery)}</span></button></li>)}</ul></section>}
         {top && <section className="lv-card ct-alarm" aria-label="경보" data-tone={robotStatus(top).tone === 'bad' ? 'bad' : 'warn'}>
           <h2><Icon d={<path d="M12 4l9 16H3zM12 10v4M12 17v.5" />} />{robotStatus(top).tone === 'bad' ? '경고' : '주의'} · {top.name} {why(top)}</h2>
           <p className="lv-note">담당 {ownerName(top)}{alerts.length > 1 ? ` · 다른 경고 ${alerts.length - 1}건` : ''}</p>

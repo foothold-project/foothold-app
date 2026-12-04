@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { pcBoard } from '../pcboard';
 import { App } from '../App';
-import { ROBOTS, USERS, type Robot } from './fixtures';
+import { ROBOTS, USERS, phoneList, type Robot } from './fixtures';
 import { fleetNames, fleetRow } from './fleetRow';
 import { PC_BOTTOM, PC_TABS, PHONE_SHEETS, PHONE_TABS, labelOf, tabFromHash, tabsFor } from '../menu';
 import { FakeWS, state } from './fakeWs';
@@ -26,6 +26,7 @@ function mount(phone: boolean, user = 'u-kim', hash = '', robots: Robot[] = ROBO
   location.hash = hash;
   box = document.createElement('div'); document.body.append(box);
   act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === user)} robots={robots} />); });
+  if (phone && hash === '#/drive') phoneList(box);   // 폰 첫 화면 = 내 로봇 화면(W78) · 로봇 연결 목록은 메뉴 「로봇 연결」 로
 }
 /** 실시간 연결을 열고 목록 값과 같은 첫 state 를 보냄(서버는 에이전트 없는 로봇도 OFFLINE state 를 보낸다) */
 const feed = (robots: Robot[] = ROBOTS) => act(() => {
@@ -54,7 +55,10 @@ function eachPhoneScreen(user: string, f: (where: string) => void) {
     remount(true, user, h); f(h);
     if (h === '#/drive') continue;
     if (h === '#/history') continue;
-    for (const s of PHONE_SHEETS) { click($$('[aria-label="조종 메뉴"] button').find((b) => b.textContent === s.label)!); f(`${h} 시트 ${s.label}`); }
+    // W88: 시나리오 · 지도·목표 · 정책 시트 입구 줄은 시안 u1_2 에 없어 뺌(PHONE_SHEETS 정의는 그대로) · 조종권을 받으면 모드 단추가 정책 시트를 연다
+    // 여기서는 서버 상태를 주지 않아 조종권이 오지 않음 → 모드 단추는 모드 확인 창(시안 u1_14)을 연다. 그 겹 위에서도 STOP 은 하나
+    click($$('[data-a23="mode"]')[0]!);
+    f(`${h} 모드 단추`);
   }
 }
 const cardNames = () => $$('.dv-card b').map((b) => b.textContent);
@@ -67,7 +71,7 @@ describe('메뉴 정의(한 곳)', () => {
     expect(PHONE_TABS.map((t) => labelOf(t, 'OPERATOR'))).toEqual(['조종', '기록']);
     expect(PHONE_SHEETS.map((t) => t.label)).toEqual(['시나리오', '지도·목표', '정책']);   // 「자세」 는 조종 화면 동작 일곱이 대신
   });
-  it('운영자는 결재 탭 이름이 «내 요청»', () => {
+  it('운영자는 결재 탭 이름이 내 요청', () => {
     expect(labelOf(PC_TABS.find((t) => t.id === 'approval')!, 'OPERATOR')).toBe('내 요청');
   });
   it('주소의 탭이 이 틀에 없으면 첫 탭(PC 첫 화면 = 관제, 옛 #/drive → 로봇, 옛 #/mission → 임무 탭)', () => {
@@ -107,14 +111,18 @@ describe('탭 전환', () => {
     expect($('[aria-label="조종"]')).toBeNull();
     expect($('[aria-label="주 메뉴"] [aria-current="page"]').getAttribute('data-href')).toBe('#/fleet');
   });
-  it('PC 로봇 목록: 행마다 «마지막 수신» 시각, 상세에 조종 단추 없음', () => {
+  it('PC 로봇 목록: 행마다 마지막 수신 시각, 상세에 조종 단추 없음', () => {
     mount(false, 'u-kim', '#/fleet'); feed();
     expect($$('[aria-label="로봇 목록"] [data-seen]').map((e) => e.textContent)).toEqual(expect.arrayContaining(['마지막 수신 13:40:05']));
     expect($$('[aria-label="로봇 목록"] [data-seen]')).toHaveLength(3);
     expect($$('main button').filter((b) => /조종/.test(b.textContent!))).toEqual([]);
   });
-  it('폰 브라우저: 아래 탭 줄 없음, 처음은 «로봇 연결»(내 로봇 + MuJoCo «시뮬 열기» 만 — 같은 출처 /sim/, from=web)', () => {
+  it('폰 브라우저: 아래 탭 줄 없음, 처음은 내 로봇 화면(W78) · 메뉴 로봇 연결(내 로봇 + MuJoCo 시뮬 열기만 · 같은 출처 /sim/, from=web)', () => {
     mount(true, 'u-lee');
+    expect($('nav')).toBeNull();
+    expect(location.hash).toBe('#/drive/r3');   // 폰 첫 화면 = 내 로봇 화면(W78 · 옛: 로봇 연결)
+    expect($('[data-u1d]')).not.toBeNull();
+    phoneList(box);
     expect($('nav')).toBeNull();
     expect($('main').getAttribute('aria-label')).toBe('로봇 연결');
     expect(cardNames()).toEqual(['Go2-3', 'Go2-1']);
@@ -124,9 +132,10 @@ describe('탭 전환', () => {
     expect([...card.querySelectorAll('button')].filter((b) => b.textContent === '띄우기')).toEqual([]);
     expect($<HTMLAnchorElement>('[data-sim-app]').getAttribute('href')).toBe('/sim/index.html?from=web&map=warehouse');
   });
-  it('폰 앱(UA FootholdApp/): Gazebo 띄우기 대신 «시뮬 열기» → 앱 번들 시뮬(서버 화면에서 왔다고 표시)', () => {
+  it('폰 앱(UA FootholdApp/): Gazebo 띄우기 대신 시뮬 열기 → 앱 번들 시뮬(서버 화면에서 왔다고 표시)', () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14; wv) Chrome/140 Mobile Safari/537.36 FootholdApp/1.2.1-dev');
     mount(true, 'u-lee');
+    phoneList(box);   // 폰 첫 화면 = 내 로봇 화면(W78) · 로봇 연결 목록은 메뉴 「로봇 연결」 로
     expect($('[aria-label="시뮬 로봇 띄우기"]')).toBeNull();
     const card = $('[aria-label="시뮬(앱 안)"]'), open = $<HTMLAnchorElement>('[data-sim-app]');
     expect(card.querySelector('h2')!.textContent).toBe('시뮬(앱 안)');
@@ -141,6 +150,7 @@ describe('탭 전환', () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14; wv) FootholdApp/1.2.2-dev');
     localStorage.setItem('fh.simMap', old);
     mount(true, 'u-lee');
+    phoneList(box);   // 폰 첫 화면 = 내 로봇 화면(W78) · 로봇 연결 목록은 메뉴 「로봇 연결」 로
     expect($('[data-sim-card][aria-pressed="true"]').dataset.simCard).toBe('factory-zone');
     expect($<HTMLAnchorElement>('[data-sim-app]').getAttribute('href')).toBe('https://localhost/sim/index.html?from=server&map=factory-zone&floor=f1');   // 옛 f2 값이어도 첫 층
     expect($('[data-sim-top] image').getAttribute('href')).toContain('/factory-zone/top-f1.png');
@@ -149,6 +159,7 @@ describe('탭 전환', () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14; wv) FootholdApp/1.2.2-dev');
     localStorage.setItem('fh.simMap', 'nope');
     mount(true, 'u-lee');
+    phoneList(box);   // 폰 첫 화면 = 내 로봇 화면(W78) · 로봇 연결 목록은 메뉴 「로봇 연결」 로
     const cards = $$('[data-sim-card]');
     expect(cards.map((c) => [c.dataset.simCard, c.textContent])).toEqual(SIM_MAPS.map((m) => [m.id, m.name]));
     expect($('[data-sim-card][aria-pressed="true"]').dataset.simCard).toBe('warehouse');
@@ -161,6 +172,7 @@ describe('탭 전환', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('막힘'); });
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('막힘'); });
     mount(true, 'u-lee');
+    phoneList(box);
     expect($('[data-sim-card][aria-pressed="true"]').dataset.simCard).toBe('warehouse');
     click($('[data-sim-card="element-course"]'));
     expect($('[data-sim-card][aria-pressed="true"]').dataset.simCard).toBe('element-course');
@@ -169,7 +181,7 @@ describe('탭 전환', () => {
 });
 
 describe('역할 전환', () => {
-  it('운영자로 바꿔도 결재·«내 요청» 탭은 메뉴에 없고 남의 로봇은 보는 중, 폰에는 내 로봇만', () => {
+  it('운영자로 바꿔도 결재·내 요청 탭은 메뉴에 없고 남의 로봇은 보는 중, 폰에는 내 로봇만', () => {
     mount(false, 'u-kim', '#/fleet'); feed();
     pickUser('u-lee');
     expect(navLabels()).not.toContain('내 요청');
@@ -178,9 +190,10 @@ describe('역할 전환', () => {
     expect($('[aria-label="다른 로봇"] summary').textContent).toContain('다른 로봇 1대');
     expect(robotRow('Go2-7').textContent).toContain('보는 중');
     resize(true);
+    phoneList(box);   // 폰 첫 화면 = 내 로봇 화면(W78) · 로봇 연결 목록은 메뉴 「로봇 연결」 로
     expect(cardNames()).toEqual(['Go2-3', 'Go2-1']);
   });
-  it('운영자 결재 탭 = «내 요청»(목록은 서버가 본인 것만 — tests/approvals.test.tsx)', () => {
+  it('운영자 결재 탭 = 내 요청(목록은 서버가 본인 것만 — tests/approvals.test.tsx)', () => {
     mount(false, 'u-lee', '#/approval');
     expect($('h1').textContent).toBe('내 요청');
     expect($('main section[aria-label="내 요청"]')).not.toBeNull();
@@ -190,7 +203,7 @@ describe('역할 전환', () => {
 // 11/28: 총괄도 실기 STOP(서버 #544) · 모든 역할 모든 탭에 STOP 1개 + 상태 띠(예전 «총괄·실기만 0개» 예외 없음)
 describe('STOP 상시 표시', () => {
   const one = (phone: boolean, where: string) => {
-    const s = $$('[aria-label="비상 정지"]');
+    const s = $$('[data-stop]');
     expect(s, where).toHaveLength(1);
     expect(s[0].closest('header, .bar'), where).not.toBeNull();   // 폰 머리줄 · PC 시안 머리줄
     expect($('header, .bar .rt').lastElementChild, where).toBe(s[0]);
@@ -206,10 +219,10 @@ describe('STOP 상시 표시', () => {
     mount(true, u.id);
     eachPhoneScreen(u.id, (where) => one(true, where));
   });
-  it('STOP 을 누르면 실시간 연결로 보내고, 서버가 받으면 띠에 «정지 요청됨»', () => {
+  it('STOP 을 누르면 실시간 연결로 보내고, 서버가 받으면 띠에 정지 요청됨', () => {
     mount(false, 'u-lee', '#/fleet');   // 로봇 탭 = 고른 로봇이 STOP 대상(관제 탭은 다른 탭처럼 고르기)
     act(() => FakeWS.last.open());
-    click($('[aria-label="비상 정지"]'));
+    click($('[data-stop]'));
     expect(FakeWS.last.of('stop')).toMatchObject([{ robot: 'r3' }]);
     expect($('[data-band]').textContent).toContain('Go2-3 정지 요청됨');
   });
@@ -262,9 +275,9 @@ describe('B1 폭 전환', () => {
   it('양방향 전환: 본문·제목·현재 표시·주소가 지금 틀의 유효한 탭', () => {
     mount(false, 'u-lee', '#/map');
     resize(true);
-    expect($('main').getAttribute('aria-label')).toBe('로봇 연결');
+    expect($('[data-u1d]')).not.toBeNull();   // 폰에 없는 지도 탭 → 폰 첫 화면 = 내 로봇 화면(W78 · 옛: 로봇 연결 #/drive)
     expect($('nav')).toBeNull();
-    expect(location.hash).toBe('#/drive');
+    expect(location.hash).toBe('#/drive/r3');
     resize(false);   // 폰에 없던 지도 탭은 기억해 뒀다가 PC 로 돌아오면 되돌린다(11-28 조정 결정)
     expect($('h1').textContent).toBe('지도');
     expect(location.hash).toBe('#/map');
@@ -274,10 +287,11 @@ describe('B1 폭 전환', () => {
 
 // 창 줄였다 넓히기(태블릿 돌리기 · 창 나누기): 새 배치에 없는 탭은 첫 탭을 보이되 고른 탭을 기억해 돌아온다. 그 사이 직접 고르면 그 고름이 이김
 describe('폭 전환 뒤 고른 탭 기억', () => {
-  it('운영 관리자: 설정 → 폰 폭 → PC 폭이면 설정', () => {
+  it('운영 관리자: 폰 폭과 PC 폭에서 설정을 계속 볼 수 있다', () => {
     mount(false, 'u-lee', '#/settings');
     resize(true);
-    expect(location.hash).toBe('#/drive');
+    expect(location.hash).toBe('#/settings');
+    expect($('main').getAttribute('aria-label')).toBe('설정');
     resize(false);
     expect(location.hash).toBe('#/settings');
     expect($('main').getAttribute('aria-label')).toBe('설정');
@@ -293,6 +307,7 @@ describe('폭 전환 뒤 고른 탭 기억', () => {
   it('폰 폭에서 조종을 직접 고르면 PC 폭은 기본 탭(설정으로 안 감)', () => {
     mount(false, 'u-lee', '#/settings');
     resize(true);
+    click($$('header button').find((button) => button.textContent === '로봇 연결')!);
     click($$('.dv-card button')[0]);
     expect(location.hash).toBe('#/drive/r3');
     resize(false);
@@ -348,11 +363,11 @@ describe('B4 폰 로봇 범위', () => {
     mount(false, 'u-park', '#/fleet');
     click(robotRow('Go2-3'));
     resize(true);
+    phoneList(box);   // 폰 첫 화면 = 내 로봇 화면(W78) · 로봇 연결 목록은 메뉴 「로봇 연결」 로
     expect(cardNames()).toEqual(['Go2-7']);
     click($$('.dv-card button')[0]);
     expect(location.hash).toBe('#/drive/r7');
-    click($$('[aria-label="조종 메뉴"] button').find((b) => b.textContent === '시나리오')!);
-    expect($('[data-sheet]').textContent).toContain('시나리오 고르기');   // 이 로봇(r7)이 있는 층 것만 — scenpick.test
+    // W88: 「시나리오」 시트 입구는 폰에서 뺌(시안 u1_2) · 조종 화면에 남의 시나리오 글 없음만 본다
     expect($('main').textContent).not.toContain('2층 순찰');
     click($$('header details button').find((b) => b.textContent === '기록')!);
     expect(location.hash).toBe('#/history');
@@ -374,7 +389,7 @@ describe('R2·R3 보강', () => {
     mount(false);
   });
   it('탭마다 그 탭 본문 고유 내용이 보인다', () => {
-    const MARK: Record<string, string> = { fleet: '주의 필요', approval: '결재함', history: '내보내기', map: '로봇이 현장을 걸으며 스캔한 3D 지도입니다', settings: '내 계정' };   // 지도 = 시안 u7_1 · 설정 탭 처음 화면 = 시안 u9 계정(u9_1)
+    const MARK: Record<string, string> = { fleet: '주의 필요', approval: '결재함', history: '내보내기', map: '층마다 지도를 따로 등록합니다.', settings: '내 계정' };   // 지도 = 시안 u7_1 · 설정 탭 처음 화면 = 시안 u9 계정(u9_1)
     mount(false);
     for (const [id, m] of Object.entries(MARK)) {
       act(() => { location.hash = `#/${id}`; window.dispatchEvent(new HashChangeEvent('hashchange')); });   // 결재 탭은 메뉴에 없어 주소로

@@ -227,7 +227,7 @@ describe('RV-403 막는 결함', () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it('RV-409 5 WebGL 이 없을 때 «간단한 그림» 안내는 그림 칸 밖 아래 줄 — 범례(그림 칸 오른쪽 아래)와 겹치지 않는다', () => {
+  it('RV-409 5 WebGL 이 없을 때 간단한 그림 안내는 그림 칸 밖 아래 줄 — 범례(그림 칸 오른쪽 아래)와 겹치지 않는다', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404 })));
     show(<Go2Figure pose={POSE} temps={JOINTS.map(() => 40)} />);
     const note = $('.pd-go2-fail')!;
@@ -246,7 +246,10 @@ describe('RV-403 막는 결함', () => {
     const before = leg(), fl = svg.querySelector('[data-go2-leg="FL"] polyline')!.getAttribute('points');
     act(() => root!.render(<Go2Figure pose={{ q: qWith('RR_calf_joint', -0.8), wxyz: [1, 0, 0, 0] }} />));
     expect(leg()).not.toBe(before);                                                     // 뒤 오른 무릎만 바뀜
-    expect(svg.querySelector('[data-go2-leg="FL"] polyline')!.getAttribute('points')).toBe(fl);
+    // 몸은 가장 낮은 점을 바닥에 맞춰 위아래로만 옮겨짐(groundBody · 팀장 12/03 21:19 237): 앞 왼 다리 모양은 그대로 · 네 점이 함께 같은 만큼 옮겨짐
+    const pts = (a: string) => a.split(' ').map((p) => p.split(',').map(Number));
+    const d = pts(svg.querySelector('[data-go2-leg="FL"] polyline')!.getAttribute('points')!).map((p, i) => [p[0] - pts(fl!)[i][0], p[1] - pts(fl!)[i][1]]);
+    for (const [dx, dy] of d) { expect(Math.abs(dx - d[0][0])).toBeLessThan(4); expect(Math.abs(dy - d[0][1])).toBeLessThan(4); }   // 원근이라 몇 px 차
     expect(box.textContent).toContain('간단한 그림(3D 를 못 그리는 브라우저)');
   });
 
@@ -269,14 +272,14 @@ describe('RV-403 막는 결함', () => {
       if (more.length) expect($('[data-go2-more]')!.textContent).toMatch(/(앞|뒤) (오른|왼) (고관절|허벅지|종아리)/);
     } finally { delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth; delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight; }
   });
-  it('RB-GO2-ORBIT 끌면 시점이 바뀌고(관절 자리·선 그림이 따라 움직임) «처음 보기»·두 번 누름이면 돌아온다 · 휠 확대 · 위아래는 한계', () => {
+  it('RB-GO2-ORBIT 끌면 시점이 바뀌고(관절 자리·선 그림이 따라 움직임) 처음 보기·두 번 누름이면 돌아온다 · 휠 확대 · 위아래는 한계', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404 })));
     show(<Go2Figure pose={POSE} temps={JOINTS.map(() => 40)} />);
     const view = $('[data-go2-orbit]')!, dot = () => $('[data-go2-temp="FR_calf_joint"]')!.style.cssText, sk = () => $('[data-go2-leg="RR"] polyline')!.getAttribute('points');
     const fire = (type: string, x: number, y: number, el: Element = view) => act(() => { el.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x, clientY: y })); });
     const home = [dot(), sk()];
     expect(view.dataset.go2Orbit).toBe('home'); expect($('[data-go2-home]')).toBeNull();
-    fire('pointerdown', 100, 100); fire('pointermove', 160, 100); fire('pointerup', 160, 100);
+    fire('pointerdown', 100, 100); fire('pointermove', 95, -40); fire('pointerup', 95, -40);
     expect(view.dataset.go2Orbit).toBe('moved'); expect([dot(), sk()]).not.toEqual(home);
     fire('pointermove', 260, 100); const after = dot();   // 뗀 뒤 움직임은 무시
     expect(dot()).toBe(after);
@@ -292,7 +295,7 @@ describe('RV-403 막는 결함', () => {
     fire('pointermove', 0, -20000); const low = dot(); fire('pointermove', 0, -30000); expect(dot()).toBe(low); fire('pointerup', 0, 0);
   });
 
-  it('RB-GO2-ORBIT 그림·«처음 보기» 를 눌러도 초점을 옮기지 않고(mousedown 기본 막음) 끄는 중 조종 키 입력은 창까지 그대로 간다', () => {
+  it('RB-GO2-ORBIT 그림·처음 보기를 눌러도 초점을 옮기지 않고(mousedown 기본 막음) 끄는 중 조종 키 입력은 창까지 그대로 간다', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404 })));
     show(<Go2Figure pose={POSE} />);
     const view = $('[data-go2-orbit]')!, md = (el: Element) => { const e = new MouseEvent('mousedown', { bubbles: true, cancelable: true }); act(() => { el.dispatchEvent(e); }); return e.defaultPrevented; };
@@ -311,7 +314,7 @@ describe('RV-403 막는 결함', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404 })));
     show(<Go2Figure pose={POSE} temps={JOINTS.map((n) => (n === 'FR_hip_joint' ? 80 : n === 'RR_hip_joint' ? 20 : 40))} />);
     const view = $('[data-go2-orbit]')!, fire = (type: string, x: number, y: number) => act(() => { view.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x, clientY: y })); });
-    fire('pointerdown', 200, 0); fire('pointermove', 112, -50); fire('pointerup', 112, -50);   // 정면 가까이(az ≈ 1.55)·el ≈ 0.18 — 두 점 1.4 px 차
+    fire('pointerdown', 200, 0); fire('pointermove', 90, -56); fire('pointerup', 90, -56);   // 정면 가까이(az ≈ 1.55)·el ≈ 0.22 (몸을 바닥에 맞춘 뒤 겹치는 높이) — 두 점 1.4 px 차(끄는 빠르기 = orbit3 ORBIT_DRAG 0.008 rad/px · 앱 3D 조작 한 곳 12/03 21:19)
     const dot = (n: string) => $(`[data-go2-temp="${n}"]`)!, fr = dot('FR_hip_joint'), rr = dot('RR_hip_joint');
     expect(Math.hypot(parseFloat(fr.style.left) - parseFloat(rr.style.left), parseFloat(fr.style.top) - parseFloat(rr.style.top))).toBeLessThan(3);   // 겹침(점 지름 12 px)
     expect(Number(fr.style.zIndex)).toBeGreaterThan(Number(rr.style.zIndex));

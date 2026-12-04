@@ -1,9 +1,10 @@
 // 지도 바탕 도우미(11-29 가볍게): 관제 · 로봇 탭이 쓰는 층 이름 · 장소 나무 · 판 검사 · 좌표 · 요소 그리기 · 처음 화면.
 // 지도 탭 화면(maps.tsx)과 그 편집 · 임무 화면을 관제 묶음에 끌어오지 않게 여기로 옮겼다. 값과 동작은 maps.tsx 때 그대로이고 maps.tsx 가 다시 내보낸다
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { MapBuilding, MapFeatures, MapFloor, MapSite, MapUpload, MapVersion, MapZone, SiteTree } from '../../../contracts/ts';
-import { ApiFail, api } from '../api';
+import { ApiFail, api, authMark, onAuthEnd } from '../api';
 import { around, useWalls, type Box } from '../mapframe';
+import { rt } from '../rt';
 
 export type Place = { site: MapSite; building: MapBuilding; floor: MapFloor };
 /** 시뮬 층 이름이 ROS 층 ID 그대로(서버가 floor_name 없이 넣은 창고 «f1» 등)면 사람이 읽는 이름으로 */
@@ -64,7 +65,7 @@ const SEL = { stroke: 'var(--accent)', strokeWidth: 4 }, BAD = { stroke: 'var(--
 /** 요소 그리기(보기·편집 같이). 선 굵기는 지도 m 그대로(그림 픽셀), 지점은 방향 선 하나.
  *  data-key = «무리.번호»(편집에서 고르기), sel = 고른 요소, bad = 검사에 걸린 요소, red = 접근 금지 구역을 위험 색 줄로(시나리오 편집 — 감속 구역은 그대로) */
 export function Shapes({ v, f, sel, bad, red }: { v: Pick<MapVersion, 'origin' | 'resolution' | 'height' | 'width'>; f: MapFeatures; sel?: string; bad?: string; red?: boolean }) {
-  const p = (x: number, y: number) => toPixel(v, x, y), r = Math.max(v.width, v.height) / 100;
+  const p = (x: number, y: number) => toPixel(v, x, y), r = Math.min(Math.max(v.width, v.height) / 100, Math.min(v.width, v.height) / 25);   // 긴 띠 지도(공동구 210 × 31 m)는 짧은 쪽 기준 · 이름 글자가 띠보다 크게 겹치던 것(u7_9 · 12/07)
   const mark = (k: string): { stroke?: string; strokeWidth?: number; strokeDasharray?: string } => (k === bad ? BAD : k === sel ? SEL : {});
   return <>
     {f.edits.map((e, i) => <polyline key={`e${i}`} data-key={`edits.${i}`} data-edit={e.op} points={e.polyline.map(([x, y]) => p(x, y).join(',')).join(' ')}
@@ -76,7 +77,7 @@ export function Shapes({ v, f, sel, bad, red }: { v: Pick<MapVersion, 'origin' |
     {f.waypoints.map((w, i) => { const [x, y] = p(w.x, w.y), [hx, hy] = aim(v, w, r);
       return <g key={`w${i}`} data-key={`waypoints.${i}`} data-waypoint={w.name}>
         <line x1={x} y1={y} x2={hx} y2={hy} style={{ stroke: 'var(--accent)', strokeWidth: 2 }} vectorEffect="non-scaling-stroke" />
-        <circle cx={x} cy={y} r={r} style={{ fill: 'var(--accent)', ...mark(`waypoints.${i}`) }} vectorEffect="non-scaling-stroke" /><text x={x} y={y - r * 1.6} fontSize={r * 2.4} textAnchor="middle" style={{ fill: 'var(--text)', stroke: 'var(--bg)', strokeWidth: r * 0.6, paintOrder: 'stroke' }}>{w.name}</text></g>; })}
+        <circle cx={x} cy={y} r={r} style={{ fill: 'var(--accent)', ...mark(`waypoints.${i}`) }} vectorEffect="non-scaling-stroke" /><text x={x} y={y - r * 1.6} fontSize={r * 1.4} textAnchor="middle" style={{ fill: 'var(--text)', stroke: 'var(--bg)', strokeWidth: r * 0.4, paintOrder: 'stroke' }}>{w.name}</text></g>; })}
     {f.connectors.map((k, i) => { const [x, y] = p(k.x, k.y); return <rect key={`c${i}`} data-key={`connectors.${i}`} data-connector={k.kind} x={x - r} y={y - r} width={r * 2} height={r * 2}
       style={{ fill: 'var(--warn)', ...mark(`connectors.${i}`) }} vectorEffect="non-scaling-stroke"><title>{`${KIND[k.kind] ?? ''} 연결점`}</title></rect>; })}
   </>;
@@ -91,15 +92,52 @@ export function useFit(v?: MapVersion) {
   return { full, fit: useMemo(() => (v ? around(walls, featPx(v, v.features), full, v.resolution) : full), [walls, v]), res: v?.resolution ?? 1 };
 }
 
-/** 장소 나무(GET /sites). again = 다시 받기 */
-export function useTree(cancel?: AbortSignal) {
-  const [tree, setTree] = useState<SiteTree | null>(null), [err, setErr] = useState(''), [n, setN] = useState(0);
+/** 받아 둔 장소 나무 · 판(같은 로그인 세션 하나 · 팀장 12/03 06:44 「지도 탭 무거움」): 지도 탭을 다시 열거나 층을 다시 누르면 받아 둔 것을 바로 그린다.
+ *  나무 · 판 모두 열 때마다 뒤에서 한 번 다시 받아 내용이 바뀐 때만 바꾼다(서버 /sites · /map-versions/{id} 에 ETag 가 없고, 판 응답에도 업로드에서 오는 칸(voxel_map · terrain_spec)이 있어 id 만으로 고정이라 볼 수 없음).
+ *  세션이 바뀌면(로그아웃 · 만료 · 다른 계정) 다 버림 */
+const memo: { mark: string; tree: SiteTree | null; raw: string; vers: Map<string, MapVersion> } = { mark: '', tree: null, raw: '', vers: new Map() };
+const memoNow = () => { const m = authMark() ?? ''; if (memo.mark !== m) { memo.mark = m; memo.tree = null; memo.raw = ''; memo.vers.clear(); } return memo; };
+export const resetMapMemo = () => { memo.mark = ''; memo.tree = null; memo.raw = ''; memo.vers.clear(); };
+onAuthEnd(resetMapMemo);
+(globalThis as { __fhMapMemoReset?: () => void }).__fhMapMemoReset = resetMapMemo;   // 시험 setup 이 시험마다 비움(앞 시험의 나무 · 판이 넘어오지 않게 · 앱은 부르지 않음)
+/** 받아 둔 판(없으면 undefined) · 받은 판 넣기(이름을 고친 판도 같은 id 로 덮음) */
+export const keptVersion = (id: string) => memoNow().vers.get(id);
+export const keepVersion = (v: MapVersion) => { memoNow().vers.set(v.id, v); return v; };
+/** 판 한 장 다시 받기: 받아 둔 판과 내용이 같으면 그 객체 그대로(그림 · 목록이 다시 그려지지 않게) */
+export const versionFresh = (id: string, cancel?: AbortSignal): Promise<MapVersion> => api.version(id, cancel).then(shape(isVersion)).then((v) => {
+  const old = keptVersion(id);
+  return old && JSON.stringify(old) === JSON.stringify(v) ? old : keepVersion(v);
+});
+
+const linkAt = () => rt.link().at;
+/** 장소 나무(GET /sites). again = 다시 받기.
+ *  받지 못한 채(err) 서버가 돌아오면(실시간이 끊김 뒤 다시 열림 · REST 200 이면 W142 nudge 로 앞당김) 한 번 다시 받는다(W151 · 「다시 시도」 안 눌러도 풀림). 열림 한 번에 한 번 */
+/*  kept = 받아 둔 나무를 첫 그림부터 씀(지도 탭만 · 팀장 12/03 06:44). 실시간이 끊긴 동안(lost · denied)에도 먼저 보이고 뒤에서 다시 받아 바뀐 때만 바꿈
+ *  (조정 12/03 08:00 · 팀장 「지도가 5 초 불러오는 중이면 안 됨」 · 옛 W156 은 끊김 중엔 쓰지 않았음) */
+export function useTree(cancel?: AbortSignal, kept = false) {
+  const [tree, setTree] = useState<SiteTree | null>(() => (kept ? memoNow().tree : null)), [err, setErr] = useState(''), [n, setN] = useState(0);
+  // 납품 25(P10 · P66): 서버가 바쁨(503)이면 실시간 연결은 열린 채라 W151 복귀 받기가 오지 않아, 서버가 풀린 뒤에도 오류 칸이 남았다.
+  // 503 만 2 · 4 · 8 · 16 · 30 s 뒤 저절로 다시 받는다(다섯 번까지 · 받으면 0 으로). 네트워크 실패는 그대로 W151(복귀 때 한 번) · 「다시 시도」
+  const [busy, setBusy] = useState(-1), tries = useRef(0);
   useEffect(() => {
     let live = true;   // 다시 받기가 겹치면 지난 요청의 늦은 답은 버린다
-    api.sites(cancel).then(shape(isTree)).then((t) => { if (live) { setTree(named(t)); setErr(''); } }, (e: ApiFail) => { if (live && e.code !== 'CANCELED') setErr(e.message); });
+    api.sites(cancel).then(shape(isTree)).then((t) => {
+      // 받아 둔 나무와 내용이 같으면 그 객체 그대로(층 · 판 목록을 다시 셈하거나 다시 받지 않게)
+      const m = memoNow(), raw = JSON.stringify(t), x = m.tree && m.raw === raw ? m.tree : named(t);
+      m.tree = x; m.raw = raw;
+      if (live) { setTree(x); setErr(''); tries.current = 0; setBusy(-1); }
+    }, (e: ApiFail) => { if (live && e.code !== 'CANCELED') { setErr(e.message); setBusy(e.status === 503 && tries.current < 5 ? n : -1); } });
     return () => { live = false; };
   }, [n]);
-  return { tree, err, again: () => setN((x) => x + 1) };
+  useEffect(() => {
+    if (busy < 0) return;
+    const k = setTimeout(() => { tries.current += 1; setN((x) => x + 1); }, Math.min(30_000, 2000 * 2 ** tries.current));
+    return () => clearTimeout(k);
+  }, [busy]);
+  const at = useSyncExternalStore(rt.subscribe, linkAt), was = useRef(at);
+  useEffect(() => { const back = at === 'open' && was.current !== 'open'; was.current = at; if (back && err) setN((x) => x + 1); }, [at]);   // err = 이 그림의 값(열림으로 바뀐 그 그림)
+  // down = 서버 실시간 연결 끊김 · 거부(앱 섬 「서버 연결 끊김」 이 떠 있음) · 지도 탭은 그 동안 오류 칸을 쓰지 않음(W152)
+  return { tree, err, down: at === 'lost' || at === 'denied', again: () => { setBusy(-1); setN((x) => x + 1); } };
 }
 
 /** 장소 쓰임(SIM-REAL-SPLIT 11-09): 지도 탭 = REAL(실기 SLAM 지도), 시뮬 탭 = SIM. 서버가 purpose 를 아직 안 주면 SIM — 이관 뒤 옛 장소는 모두 SIM */
@@ -107,6 +145,8 @@ export type Purpose = 'SIM' | 'REAL';
 export const purposeOf = (s: MapSite): Purpose => ((s as { purpose?: string }).purpose === 'REAL' ? 'REAL' : 'SIM');
 /** 데모 현장(11-28): SIM 현장에 데모 로봇이 배정돼 있으면 서버가 sites[].demo = true. 값이 아직 없으면 false. 로봇 위치나 이름으로 가리지 않는다 */
 export const demoOf = (s: MapSite) => (s as { demo?: boolean }).demo === true;
+export const isFactorySimulator = (s: MapSite, b: MapBuilding) =>
+  purposeOf(s) === 'SIM' && b.sim_world_id === 'factory_site';
 /** 지도 탭에 보이는 현장 = purpose REAL 이거나 데모 현장. 다른 SIM 현장은 시뮬 탭에만 */
 export const inMapTab = (s: MapSite) => purposeOf(s) === 'REAL' || demoOf(s);
 /** 지도 탭에 보일 현장: 실기(REAL)는 그대로, 시뮬 현장은 site.demo 일 때만이고 그 안에서도 building.demo === true 인 건물만.
@@ -115,12 +155,28 @@ export const mapTabSite = (s: MapSite): MapSite | null => {
   if (purposeOf(s) === 'REAL') return s;
   if (!demoOf(s)) return null;
   const has = s.buildings.some((b) => typeof (b as { demo?: unknown }).demo === 'boolean');
-  if (!has) return s;
-  const bs = s.buildings.filter((b) => (b as { demo?: boolean }).demo === true);
+  const bs = s.buildings.filter((b) => !isFactorySimulator(s, b)
+    && (!has || (b as { demo?: boolean }).demo === true));
   return bs.length ? { ...s, buildings: bs } : null;
+};
+/** 새 작업에는 지도 탭의 승인된 층을 쓴다. 데모 현장도 실제 현장과 같은 규칙(서버 목록 순서 그대로 · 팀장 11/30 11:21).
+ *  같은 승인 판을 가리키는 층은 한 번만(먼저 나온 층 · 실패 47 충전 자리 층 목록에 같은 지도가 두 번) */
+export function approvedMapPlaces(places: Place[]) {
+  const seen = new Set<string>();
+  return places.filter(({ site, building, floor }) => floor.approved_version_id
+    && mapTabSite(site)?.buildings.some((b) => b.id === building.id))
+    .filter(({ floor }) => !seen.has(floor.approved_version_id!) && !!seen.add(floor.approved_version_id!));
+}
+/** 목록 이름: 이름이 겹치는 층만 앞에 현장 이름(같은 건물 · 층 이름이 다른 현장에 있을 때 가름 · 실패 47) */
+export const placeLabels = (list: readonly Place[], name: (p: Place) => string) => {
+  const base = list.map(name);
+  return base.map((t, i) => (base.indexOf(t) !== base.lastIndexOf(t) ? `${list[i].site.name} · ${t}` : t));
 };
 /** 지도 탭 데모 판(시안 공장 그림을 깐다): 데모 SIM 현장 안의 데모 건물(mapTabSite 와 같은 규칙). 실제 현장(REAL)은 서버 판 그대로 */
 export const demoBoard = (s: MapSite, b: MapBuilding) => purposeOf(s) !== 'REAL' && !!mapTabSite(s)?.buildings.some((x) => x.id === b.id);
+/** 관제 질감판과 좌표를 공유하는 데모 공장 1층. 다른 시뮬 세계의 데모 판은 자체 모형을 쓴다. */
+export const factoryDemo = (p?: Place) => p?.building.sim_world_id === 'factory_site'
+  && p.floor.level === 1 && demoBoard(p.site, p.building);
 /** act = 안내 옆 단추 하나(휴지통으로 옮긴 뒤 «되돌리기») */
 export type Msg = { text: string; ok?: boolean; act?: { label: string; run: () => void } } | null;
 export const Note = ({ m }: { m: Msg }) => (m ? <p className={`fh-msg${m.ok ? ' ok' : ''}`} role={m.ok ? 'status' : 'alert'}>{m.text}

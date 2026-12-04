@@ -7,14 +7,16 @@ import type { MapVersion } from '../../contracts/ts';
 import { api } from './api';
 import { terrainTop } from './terraintop';
 import { stageRect } from './stage';
-import { K, OX, OY, SITE_PX_H, SITE_PX_W, SITE_TOP } from './proto/site';
+import { K, OX, OY, SITE_PX_H, SITE_PX_W } from './proto/site';
+import { useSiteTop } from './proto/site-top';
 import { useTheme } from './theme';
 
 export type Box = [number, number, number, number];   // x y 폭 높이(그림 픽셀)
 type P = [number, number];
 
 /** 그림 값(빨강 0~1) → 토큰. ROS 3값 지도: 0 = 벽, 205 = 미확인, 254 = 빈 곳. 경계 0.4·0.9(10칸 계단) — WALL 은 벽 찾기(bounds)와 같다 */
-const TINT: [string, string][] = [['1 1 1 1 0 0 0 0 0 0', 'var(--text)'], ['0 0 0 0 1 1 1 1 1 0', 'var(--bg)'], ['0 0 0 0 0 0 0 0 0 1', 'var(--panel)']];
+/** 벽 · 빈 곳 · 미확인 색은 부르는 화면이 --fh-map-wall · --fh-map-free · --fh-map-unk 로 바꿀 수 있다(지도 탭 = 어두운 회색 벽 · 팀장 12/03 22:30 「우리 앱 톤」). 없으면 그대로 */
+const TINT: [string, string][] = [['1 1 1 1 0 0 0 0 0 0', 'var(--fh-map-wall, var(--text))'], ['0 0 0 0 1 1 1 1 1 0', 'var(--fh-map-free, var(--bg))'], ['0 0 0 0 0 0 0 0 0 1', 'var(--fh-map-unk, var(--panel))']];
 const WALL = 102;   // 255 × 0.4
 
 /** 판 그림(<image>, 쿠키로 따로 받음)을 앱 색으로. 나머지 속성(onLoad·onError·transform·style…)은 <image> 그대로.
@@ -39,12 +41,13 @@ export function MapImage({ id, style, tint, ...rest }: { id: string; width: numb
  *  좌표는 로봇 탭 · 관제 작은 지도와 같은 proto/site.ts(K · OX · OY, 지도 원점 = 현장 원점): 공장 px → 현장 m(x 오른쪽 · y 위) → 이 판 그림 px(toPixel 과 같은 식).
  *  그림은 불투명이라 서버 판 그림을 덮는다 — 못 받으면 서버 판이 그대로 보인다. 요소(구역 · 지점)는 그 위에 그린다.
  *  그림 = 공장 질감판 위에서 본 그림(proto/site.ts SITE_TOP · 판마다 하나 · 관제 작은 지도와 같은 파일) */
-export function FactoryImage({ v }: { v: Pick<MapVersion, 'origin' | 'resolution' | 'height'> }) {
+export function FactoryImage({ v, href }: { v: Pick<MapVersion, 'origin' | 'resolution' | 'height'>; /** 같은 공장 틀의 다른 그림(시뮬 만들기 = 지도 탭 컬러 렌더 · 팀장 12/07) */ href?: string }) {
   const [, light] = useTheme();
+  const site = useSiteTop(light, !href), photo = href ?? site;
   const [ox, oy, yaw] = v.origin, c = Math.cos(yaw), s = Math.sin(yaw);
   const at = (px: number, py: number) => { const dx = (px - OX) / K - ox, dy = (OY - py) / K - oy; return [(c * dx + s * dy) / v.resolution, v.height - (-s * dx + c * dy) / v.resolution]; };
   const [e, f] = at(0, 0), [x1, y1] = at(1, 0), [x2, y2] = at(0, 1);
-  return <image href={SITE_TOP[light ? 'light' : 'dark']} data-factory width={SITE_PX_W} height={SITE_PX_H} preserveAspectRatio="none" transform={`matrix(${[x1 - e, y1 - f, x2 - e, y2 - f, e, f].join(' ')})`} style={{ pointerEvents: 'none' }} />;
+  return <image href={photo} data-factory width={SITE_PX_W} height={SITE_PX_H} preserveAspectRatio="none" transform={`matrix(${[x1 - e, y1 - f, x2 - e, y2 - f, e, f].join(' ')})`} style={{ pointerEvents: 'none' }} />;
 }
 
 /** 시뮬 월드 «실제 모습»: mobile/scripts/make-top.mjs 가 구운 top.png 와 그 범위 top.json(사진이 덮는 지도 좌표 [x0, y0, x1, y1] m + 그 지도 판).
@@ -63,6 +66,11 @@ export const SIM_TOP = new Map([
   ['7f13f624d68b79f07491ce6f6552589a5344251cdd1179ccd912b1679edf79d5', 'plant-a'],   // plant_a/l2
   ['88416e9c507d85cedfc268c9768e52fba8db27f9fa7dab269cdb2a0faa1f2f42', 'plant-a'],   // plant_a/l3
 ]);
+/** 사진만 있는 시뮬 월드: 판 «실제 모습»(시뮬 로봇 만들기 카드 · 지도 칸)에는 깔지만 브라우저 시뮬(simstart simAt · SIM_TOP)에는 없는 세계.
+ *  지형 코스(terrain_course/f1 · 서버 apps/simmgr/worlds/terrain_course/maps/f1.png 의 sha256) · 팀장 12/02 「시뮬 만들기 썸네일은 3D 탑뷰」 */
+export const VIEW_TOP = new Map([
+  ['8e1a3891a40b361407c869bb321c9d1dc2741ffb9e96d4f484ac5401f0bce349', 'terrain-course'],   // terrain_course/f1
+]);
 type TopGrid = { origin: number[]; res: number; w: number; h: number };
 type TopMeta = { bounds: [number, number, number, number]; map: TopGrid; floors?: { image_sha256: string; top: string; map: TopGrid }[] };
 const TOP_PNG = import.meta.glob<string>('../../../mobile/sim/assets/*/top*.png', { eager: true, query: '?url', import: 'default' });
@@ -71,7 +79,7 @@ export type Top = { href: string; x: number; y: number; width: number; height: n
 type Ver = Pick<MapVersion, 'provenance' | 'image_sha256' | 'origin' | 'resolution' | 'width' | 'height'> & Pick<Partial<MapVersion>, 'terrain_spec'>;
 /** 판에 깔 사진 자리(그림 픽셀). 시뮬 등록 판이 아니거나 연결된 시뮬 그림이 아니거나 판 좌표(origin·해상도·크기)가 사진을 구운 지도와 다르면 null */
 export function topOf(v?: Ver | null): Top | null {
-  const id = v?.provenance === 'SIMULATION' && SIM_TOP.get(v.image_sha256), t = id && TOP_META[`../../../mobile/sim/assets/${id}/top.json`];
+  const id = v?.provenance === 'SIMULATION' && (SIM_TOP.get(v.image_sha256) ?? VIEW_TOP.get(v.image_sha256)), t = id && TOP_META[`../../../mobile/sim/assets/${id}/top.json`];
   const floor = t && t.floors?.find((f) => f.image_sha256 === v?.image_sha256);
   const href = id && TOP_PNG[`../../../mobile/sim/assets/${id}/${floor ? floor.top : 'top.png'}`];
   if (!v || !t || !href) return null;

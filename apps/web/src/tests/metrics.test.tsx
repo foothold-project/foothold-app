@@ -21,22 +21,19 @@ describe('3D 칸 실시간 정보(D6)', () => {
     expect(chips.map((r) => [r.k, r.v])).toEqual([['rtt', '42'], ['cam_fps', null], ['lidar_hz', null]]);
     expect(rest.every((r) => r.v == null)).toBe(true);
     expect(metricRows({ metrics: { link: 'wifi', gait_mode: 'trot' }, robot_info: { temperature: { body: [41, 63] } } }).rest.filter((r) => r.v).map((r) => [r.k, r.v, r.tone]))
-      .toEqual([['gait', 'trot', null], ['body', '63', 'bad'], ['link', 'Wi-Fi', null]]);
+      .toEqual([['gait', 'trot', null], ['body', '63', 'warn'], ['link', 'Wi-Fi', null]]);   // 옛: 'bad'. 공용 tempLevel 이 60 주의 · 70 위험으로(W67 · 팀장 11/30 12:54)
   });
-  it('평소 칩 한 줄 · 넘은 값만 색 · 누르면 표로 펼침', () => {
+  it('표 하나(칩 줄 없음 · GUARD 208d5a68 7 · W95) · 왕복은 머리에 있어 표에 없음 · W106 센서 네 줄 늘 · 넘은 값은 노랑 점', () => {
     const box = document.createElement('div'), r = createRoot(box);
-    act(() => r.render(<LiveMetrics s={{ latency_ms: 350, metrics: { cam_fps: 29.7 } }} top={24} />));
-    const chips = [...box.querySelectorAll('[data-metric]')];
-    expect(chips.map((c) => c.textContent)).toEqual(['왕복 350 ms', '카메라 30 fps', 'LiDAR 없음']);
-    expect(chips.map((c) => c.className)).toEqual(['lchip bad', 'lchip', 'lchip']);
-    expect(box.querySelector('table')).toBeNull();
-    act(() => (box.querySelector('.lmx-row') as HTMLButtonElement).click());
-    expect(box.querySelectorAll('[data-metric-row]').length).toBe(10);
-    expect(box.querySelector('[data-metric-row="link"]')!.textContent).toBe('링크없음');
+    act(() => r.render(<LiveMetrics s={{ latency_ms: 350, metrics: { cam_fps: 29.7, imu_hz: 10 } }} top={24} />));
+    expect(box.querySelectorAll('[data-metric]').length).toBe(0); expect(box.querySelector('.lmx-row')).toBeNull();
+    expect([...box.querySelectorAll('[data-metric-row]')].map((x) => [x.getAttribute('data-metric-row'), x.className])).toEqual([['cam_fps', ''], ['lidar_hz', ''], ['depth_fps', ''], ['imu_hz', 'bad']]);
+    expect([...box.querySelectorAll('[data-metric-row]')].map((x) => x.getAttribute('data-dot'))).toEqual(['ok', 'none', 'none', 'slow']);
+    expect(box.querySelector('[data-metric-row="cam_fps"] td')!.textContent).toBe('– / 30 fps');   // W133(mai 03:56): 빈 상태 글 대신 「–」   // 받는 값을 주지 않음(robot 없음) = 없음
     act(() => r.unmount());
   });
   it('로봇 탭 3D 칸에 붙음 · 끊긴 로봇은 값 없음', () => {
-    expect(u4src).toMatch(/<LiveMetrics s=\{online \? s : null\}/);
+    expect(u4src).toMatch(/<LiveMetrics s=\{live \? s : null\}/);   // W121: live = 로봇 연결 · 서버 실시간 열림
   });
   // S5 계약(app-lx a4dbd310 LiveMetrics): rtt_ms · body_temp_c 먼저, 없으면 latency_ms · robot_info.temperature.body. metrics 가 null 이면 모두 없음
   const vals = (s: Parameters<typeof metricRows>[0]) => { const { chips, rest } = metricRows(s); return [...chips, ...rest].map((r) => [r.k, r.v, r.tone]); };
@@ -51,7 +48,7 @@ describe('3D 칸 실시간 정보(D6)', () => {
     expect(vals({ metrics: { rtt_ms: 12, cam_latency_ms: null, cam_fps: null, lidar_hz: null, depth_fps: null, imu_hz: null, policy_hz: 50, gait_mode: 'sport', link: null, body_temp_c: null } }))
       .toEqual([['rtt', '12', null], ['cam_fps', null, null], ['lidar_hz', null, null],
         ['cam_lat', null, null], ['depth_fps', null, null], ['imu_hz', null, null], ['policy_hz', '50', null],
-        ['gait', 'Sport', null], ['body', null, null], ['link', null, null]]);
+        ['gait', 'Sports', null], ['body', null, null], ['link', null, null]]);
     expect(metricRows({ metrics: { policy_hz: 10, gait_mode: 'ame2' } }).rest.filter((r) => r.v).map((r) => [r.k, r.v, r.tone]))
       .toEqual([['policy_hz', '10', 'bad'], ['gait', 'AME-2', null]]);   // 부하로 10 Hz 는 실제 이상 · 색이 맞음
   });
@@ -60,7 +57,7 @@ describe('3D 칸 실시간 정보(D6)', () => {
   });
   it('rtt_ms · body_temp_c 가 없으면 latency_ms · robot_info 로(같은 값)', () => {
     expect(vals({ latency_ms: 160, metrics: { cam_fps: 30 }, robot_info: { temperature: { body: [41, 63] } } }).filter(([k]) => k === 'rtt' || k === 'body'))
-      .toEqual([['rtt', '160', 'warn'], ['body', '63', 'bad']]);
+      .toEqual([['rtt', '160', 'warn'], ['body', '63', 'warn']]);   // 옛: body 'bad'(W67 tempLevel 60 주의)
   });
 });
 
@@ -75,9 +72,9 @@ describe('[P3 9dde7358] 첫 그림과 칸 등록 사이에 온 metrics 만 바�
     const Late = () => { useLayoutEffect(() => { w.recv(state('r1', { metrics: { cam_fps: 1 } } as never)); }, []); return null; };   // 칸 useEffect 보다 먼저
     const box = document.createElement('div'), r = createRoot(box);
     act(() => r.render(<><View /><Late /></>));
-    const cam = box.querySelector('[data-metric="cam_fps"]')!;
-    expect(cam.textContent).toBe('카메라 1 fps');
-    expect(cam.className).toBe('lchip bad');
+    const cam = box.querySelector('[data-metric-row="cam_fps"]')!;
+    expect(cam.querySelector('td')!.textContent).toMatch(/ 1 fps$/);
+    expect(cam.className).toBe('bad');
     act(() => r.unmount());
   });
 });
@@ -94,7 +91,7 @@ describe('[reviewer V3] 같은 로봇 칸 둘 · 하나를 내려도 남은 칸�
     act(() => { a.render(<View />); b.render(<View />); });
     act(() => a.unmount());
     act(() => { w.recv(state('r1', { metrics: { cam_fps: 1 } } as never)); });
-    expect(bx.querySelector('[data-metric="cam_fps"]')!.textContent).toBe('카메라 1 fps');
+    expect(bx.querySelector('[data-metric-row="cam_fps"] td')!.textContent).toMatch(/ 1 fps$/);
     act(() => b.unmount());
   });
 });

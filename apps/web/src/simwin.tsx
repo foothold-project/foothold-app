@@ -24,6 +24,20 @@ export const simWin = {
   close: () => set(null),
 };
 
+/** /sim/ 이 이 판에 있나(공개 · 빌드 판에는 없음 = 옛 시뮬 창이 「열지 못했습니다」 작은 창으로 남던 것 · 팀장 12/07 img12 · 13).
+ *  /sim/index.html 이 시뮬 쪽 화면(#home)이면 있음. 한 번만 묻는다 · 시험은 바꿔 끼움 */
+let there: Promise<boolean> | null = null;
+export const simThere = {
+  ask: (): Promise<boolean> => (there ??= fetch('/sim/index.html', { cache: 'no-cache' }).then((r) => (r.ok ? r.text() : '')).then((t) => /id="home"/.test(t)).catch(() => false)),
+  reset: () => { there = null; },
+};
+/** 시뮬이 있으면 true · 묻는 중 · 없으면 false(단추를 숨긴다 · R-06) */
+export function useSimThere() {
+  const [ok, setOk] = useState<boolean | null>(null);   // null = 아직 모름(처음 한 번)
+  useEffect(() => { let live = true; void simThere.ask().then((x) => { if (live) setOk(x); }); return () => { live = false; }; }, []);
+  return ok;
+}
+
 export function SimWindow() {
   const w = useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => win);
   const frame = useRef<HTMLIFrameElement>(null), [at, setAt] = useState<[number, number] | null>(null), grab = useRef<[number, number] | null>(null);
@@ -67,7 +81,7 @@ export function SimWindow() {
   // 시뮬이 뜨지 못했으면(집 단추가 준비 안 됨 — 파일 없음·읽기 실패) 가득 화면에 갇히지 않게 작은 창 + 닫기만
   const loaded = () => { const f = frame.current; let ok = false;
     try { ok = !!f?.contentDocument?.querySelector('#home[data-small]'); } catch { /* 다른 출처로 나감 */ }
-    if (!ok) shrink(true); else if (!win?.small) f!.focus(); };
+    if (!ok) set(null); else if (!win?.small) f!.focus(); };   // 뜨지 못함 = 창을 닫는다(「열지 못했습니다」 작은 창이 다른 탭까지 떠 있던 것 · 팀장 12/07)
   const down = (e: PointerEvent<HTMLElement>) => { const b = stageRect(e.currentTarget.parentElement!); grab.current = [sx(e) - b.left, sy(e) - b.top]; e.currentTarget.setPointerCapture?.(e.pointerId); };
   const move = (e: PointerEvent<HTMLElement>) => {
     const g = grab.current, b = e.currentTarget.parentElement!; if (!g) return;

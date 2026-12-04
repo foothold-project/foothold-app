@@ -79,6 +79,20 @@ button.nav{border:0;background:none;font-family:inherit;white-space:nowrap;curso
 .fh.phone .fh-head h1{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .fh.phone .fh-head>.btn{flex:0 1 auto;min-width:44px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 8px}   /* 좁은 폰: 제목·왼쪽 단추가 줄고 STOP(flex:none)은 그대로 */
 /* 400 px 이하 폰: 연결 상태는 점만(글은 화면 읽기용) — 연결 끊김·거부 글이 STOP 을 밀어내지 않게. 360 px 이하는 왼쪽 단추가 있으면 제목도 숨김(한 글자만 남지 않게) */
+/* 서버 끊김 · 거부(W159 · GATE 9e80e0c7): 폰 머리는 폭과 상관없이 빨간 점만 · 글은 아래 띠 한 줄(「서버 연결 끊김 · 정지는 리모컨으로」)이 말함(같은 말 두 곳 금지) */
+.fh.phone .fh-head .fh-dot.bad .fh-dot-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* 폰 서버 끊김 띠: 글과 「다시 연결」 을 한 줄로(.btn 이 블록이라 두 줄로 내려가 아래 스캔 칸을 밀던 것 · W159) */
+.fh.phone .fh-band>[data-link-band]{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+/* 폰 정지 접수 확인 못 함 줄(W173): 끊김 띠(「다시 연결」 .btn 44 px)와 같은 최소 높이 · 서버가 돌아와 이 줄로 바뀌어도 아래 스캔 칸 자리가 움직이지 않게 */
+.fh.phone .fh-band>[data-stop-group="unsure"]{display:flex;align-items:center;min-height:44px}
+/* 그 줄은 한 줄 고정(W174 · GATE 38df2ff0 844 두 줄): 칸이 모자라면 로봇 이름만 말줄임 · 현장 정지 안내 글과 글자 크기는 그대로 */
+.fh.phone .fh-band>[data-stop-group="unsure"]>span{display:flex;align-items:baseline;gap:.3em;white-space:nowrap;min-width:0}
+.fh.phone .fh-band>[data-stop-group="unsure"]>span>[translate="no"]{min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* 폰 가로 알림 띠도 폰 알림처럼 위 밖에서 내려옴(팀장 11/29 02:41 · R35 · W180). 자리 잡는 transform(u1.app.css translateX(-50%))과 겹치지 않게 translate 로만 · 세로로만 움직여 옆 정지 · 로봇 칩과 겹침 없음.
+   비면 마지막 그림이 위로 올라가 사라짐(proto/toasts PhoneBand · isleLift) */
+.fh.phone .fh-band:not(:empty){animation:fh-band-drop .32s cubic-bezier(.32,.72,0,1) backwards}
+@keyframes fh-band-drop{from{opacity:0;translate:0 calc(-100% - 24px)}to{opacity:1;translate:none}}
+@media (prefers-reduced-motion:reduce){.fh.phone .fh-band:not(:empty){animation:none}}
 @media (max-width:400px){.fh.phone .fh-dot-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}
 @media (max-width:360px){.fh.phone .fh-head:has(>.btn) h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}
 .fh.phone .fh-main{padding:8px;gap:8px}
@@ -116,11 +130,21 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .fh-login h2{margin:0;font-size:26px;font-weight:700}
 .fh-login .btn.pri{height:52px;font-size:16px}
 .fh-more{position:relative}
-.fh-more>summary{list-style:none;display:grid;place-items:center;min-width:44px;min-height:44px;border:1px solid var(--line2);border-radius:8px;background:var(--panel2);font-size:20px;cursor:pointer}
+.fh-more>summary{list-style:none;display:grid;place-items:center;min-width:44px;min-height:44px;border:1px solid var(--line2);border-radius:8px;background:var(--panel2);font-size:14px;font-weight:700;padding:0 12px;cursor:pointer}
 .fh-more>summary::-webkit-details-marker{display:none}
 .fh-more>.card{position:absolute;right:0;top:calc(100% + 6px);z-index:20;padding:8px;white-space:nowrap}
 .fh-more>.card{display:flex;flex-direction:column;gap:6px}
 .fh-more [data-full-tip]{margin:0;max-width:200px;white-space:normal}   /* 아이폰 «홈 화면에 추가» 안내 — 메뉴 폭을 늘리지 않게 꺾음 */
+/* 가로 폰 메뉴(W78 · 시안 밖): 로봇 연결 · 기록 · 설정 · 로그아웃이 다 남아 한 줄씩이면 390 높이를 넘어 정지 단추에 가린다 → 두 칸으로 접고, 그래도 넘치면 메뉴 안에서만 굴림 */
+@media (orientation: landscape) and (max-height: 500px) {
+  .fh.phone .fh-more>.card {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(128px, max-content));
+    max-height: calc(100dvh - 72px);
+    overflow-y: auto;
+  }
+  .fh.phone .fh-more>.card>:is(select, label, p, div) { grid-column: 1 / -1; }
+}
 /* 고르기 목록(.fh-sel, 10-26): 닫힌 칸은 .fh-user 값, 펼친 목록은 패널·선·강조 토큰으로(Chromium 135+ base-select).
    다른 브라우저는 OS 목록 그대로 — 어두운 틀에서는 어두운 목록(color-scheme). 키보드(↑↓·Enter·Esc)·role(combobox/listbox)은 브라우저 기본 */
 .fh-sel,.fh-sel::picker(select){appearance:base-select}

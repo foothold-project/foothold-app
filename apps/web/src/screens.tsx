@@ -1,6 +1,6 @@
 // 탭 본문 — 03 UX §5 배치 뼈대 수준. 관제 요약·로봇 목록·상세는 서버 값(설정 탭은 screens/settings.tsx, 기록 탭은 screens/history.tsx, 지도 탭·관제 지도 칸은 screens/maps.tsx, 결재 탭은 screens/approvals.tsx, 임무 탭은 screens/missions.tsx), 폰 시나리오 시트는 이 층 시나리오 고르기(screens/missions.tsx ScenarioPick).
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ADMIN_LATER, driveBlock, ownerName, robotStatus, toRobot, type Robot, type Tone, type User, batPct } from './fake';
+import { driveBlock, ownerName, robotStatus, toRobot, type Robot, type Tone, type User, batPct } from './fake';
 import type { Dashboard, Device, RobotSummary, User as ApiUser } from '../../contracts/ts';
 import { api, type ApiFail } from './api';
 import { Drive, holderText } from './drive';
@@ -89,9 +89,9 @@ export function useDash(cancel?: AbortSignal): Dash {
 export function EmptyFleet({ user, cancel, dash, robots, refresh }: { user: User; cancel?: AbortSignal; dash: Dash; robots: Robot[]; refresh: () => void }) {
   const d = realDash(dash.d, robots), { err } = dash;
   if (user.role !== 'ORG_ADMIN') return <Pair user={user} mine={[]} refresh={refresh} cancel={cancel}>
-    {(add) => <Empty kind="robots" title="담당 로봇이 없습니다" why="연결 코드로 실기를 등록하거나 총괄에게 담당 지정을 요청하세요. 시뮬 로봇은 «시뮬 탭 열기»에서 띄웁니다.">{add}<a className="btn" href="#/sim">시뮬 탭 열기</a></Empty>}</Pair>;
+    {(add) => <Empty kind="robots" title="담당 로봇이 없습니다" why="연결 코드로 실기를 등록하거나 총괄에게 담당을 요청하세요">{add}<a className="btn" href="#/sim">시뮬 탭 열기</a></Empty>}</Pair>;
   return <><Kpi user={user} d={d} err={err} />
-    <Empty kind="robots" title="등록된 로봇이 없습니다" why="운영 관리자가 실기 로봇을 연결하거나 «시뮬 탭 열기»에서 띄우면 여기에 보입니다."><a className="btn pri" href="#/sim">시뮬 탭 열기</a></Empty>
+    <Empty kind="robots" title="등록된 로봇이 없습니다" why="실기를 연결하거나 시뮬을 띄우면 여기에 보입니다"><a className="btn pri" href="#/sim">시뮬 탭 열기</a></Empty>
     <MapCard cancel={cancel} /><Operators user={user} d={d} /></>;
 }
 
@@ -105,7 +105,7 @@ export function Pair({ user, mine, refresh, cancel, children }: { user: User; mi
 }
 
 /** 서버 주의 코드(05 §4 attention, 목록 값) → 짧은 글 */
-const ATTN: Record<string, string> = { OFFLINE: '연결 끊김', STATE_STALE: '상태 늦음', BATTERY_LOW: '배터리 낮음', ERROR: '오류', STOP_LATCHED: '정지 잠금', DEVICE_ERROR: '장치 오류' };
+const ATTN: Record<string, string> = { OFFLINE: '연결 끊김', STATE_STALE: '상태 늦음', BATTERY_LOW: '배터리 낮음', BATTERY_CRITICAL: '배터리 매우 낮음', ERROR: '오류', STOP_LATCHED: '정지 잠금', DEVICE_ERROR: '장치 오류' };
 /** status 없음은 «받은 적 없음»의 근거가 아니다(다시 로그인하면 서버 목록 status=null) — 끊김 경보는 지우지 않는다(11-11 #327 검토) */
 export const attn = (x: Robot, skip: string[] = []) => (x.attention ?? []).filter((a) => !skip.includes(a)).map((a) => ATTN[a] ?? a).join(' · ');
 /** 상세 «주의»: 연결·잠금은 바로 위 칸(상태 한 줄·연결·잠금 칩)이 이미 보여 뺀다 — «연결 전» 로봇이 «연결 끊김»으로 읽히지 않게(11-11 fleet polish) */
@@ -161,7 +161,7 @@ export function Operators({ user, d }: { user: User; d: Dashboard | null }) {
   </section>;
 }
 
-export const KIND: Record<Device['kind'], string> = { CAMERA_RGB: '카메라', CAMERA_DEPTH: '뎁스 카메라', LIDAR: '라이다', BATTERY: '배터리', OTHER: '기타' };
+export const KIND: Record<Device['kind'], string> = { CAMERA_RGB: '카메라', CAMERA_DEPTH: '깊이 카메라', LIDAR: '라이다', BATTERY: '배터리', OTHER: '기타' };
 /** 장치 상태 코드(contracts DeviceStatusCode, #213): OK 는 숨김, 명시 허용(ACCEPTED)은 «허용된 상태 코드 n», 그 밖(ERROR·모르는 level)은 오류로 원시 코드 */
 export const codeText = ({ status_code: c }: Device) => {
   if (c?.raw == null || c.level === 'OK') return null;
@@ -202,10 +202,9 @@ export function Detail({ close, solo, ...c }: Ctx & { close?: () => void; solo?:
     <Line k="담당"><span>{ownerName(r)}</span></Line>
     {!r.sim && r.serial && <Line k="기체번호"><span className="mono">{r.serial}</span></Line>}
     {!hidden && attn(c.robot, SHOWN) && <Line k="주의"><span>{attn(c.robot, SHOWN)}</span></Line>}
-    {/* 총괄: 담당 없는 실기에 담당 지정, 내가 담당인 실기는 관리(11/28). 남 담당 실기의 이름 · 지우기 · 끊기 · 담당 바꾸기는 서버 2 차 전이라 까닭 한 줄 */}
+    {/* 총괄: 담당 없는 실기에 담당 지정, 담당 있는 실기는 누가 담당이든 관리 · 담당 바꾸기(A9 · 서버 ROBOT_WRITE) */}
     {c.user.role === 'ORG_ADMIN' && !r.sim && !c.robot.owner && <AssignOwner r={c.robot} refresh={c.refresh} cancel={c.cancel} />}
-    {c.user.role === 'ORG_ADMIN' && !r.sim && c.robot.owner === c.user.id && <ManageRobot key={`${r.id}-${r.owner}`} r={c.robot} refresh={c.refresh} cancel={c.cancel} />}
-    {c.user.role === 'ORG_ADMIN' && !r.sim && !!c.robot.owner && c.robot.owner !== c.user.id && <p className="lbl" data-admin-later>{ADMIN_LATER}</p>}
+    {c.user.role === 'ORG_ADMIN' && !r.sim && !!c.robot.owner && <ManageRobot key={`${r.id}-${r.owner}`} r={c.robot} admin refresh={c.refresh} cancel={c.cancel} />}
   </>;
   useRelayExpiry(r.phoneRelay, r.phoneRelayAt);   // 폰 경유 값이 새 state 없이 낡아도 아래 묶음을 다시 고른다
   const info = pickInfo(r);   // 실기 Go2 자세·상태 번호·넘어짐 추정(표시만) — 배터리 옆, 시뮬은 숨김
@@ -241,4 +240,4 @@ export const RUN: Record<string, string> = { QUEUED: '대기열', PREPARING: '�
 /** 폰 조종 화면의 시나리오 시트 — 이 로봇이 있는 층의 실기 시나리오에서 고른다(배정 없음, RB-MAP-NO-SCEN 11-18) */
 export const Scenario = (c: Ctx) => <ScenarioPick robot={c.robot} cancel={c.cancel} user={c.user} />;
 
-export const BODY: Record<TabId, (c: Ctx) => JSX.Element> = { control: Control, fleet: Fleet, missions: MissionTab, drive: Drive, approval: Approvals, history: History, map: Maps, trash: Trash, sim: SimTab, terrain: Terrain, settings: Settings };
+export const BODY: Record<TabId, (c: Ctx) => JSX.Element> = { control: Control, fleet: Fleet, missions: MissionTab, drive: Drive, approval: Approvals, history: History, map: Maps, trash: Trash, sim: SimTab, terrain: Terrain, settings: Settings, home: Control, check: Drive };   // home · check 는 폰 4 판 화면(App 이 phonev4 로 그림) · 여기 오지 않음

@@ -63,4 +63,11 @@ describe('lidarmount', () => {
       expect(new Uint8Array(inBase(f).xyz.buffer)).toEqual(bytes);
     }
   });
+  it('시뮬 판(body · 이미 몸 좌표)은 lidar_link 여도 그대로(같은 객체) · 장착 회전을 씌우면 앞 4 m 점이 옆 · 위로 감', () => {
+    const f = { ...feed('lidar_link', [4, 0, 0]), body: true } as DriveFeed;
+    expect(inBase(f)).toBe(f);
+    const wrong = lidarToBase(new Float32Array([4, 0, 0]), 1);
+    expect(Math.abs(wrong[1])).toBeGreaterThan(3); expect(wrong[2]).toBeGreaterThan(0.5);
+  });
 });
+

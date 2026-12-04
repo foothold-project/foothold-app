@@ -2,7 +2,7 @@
 // 통과 기준: 키 떼면 0, 입력 끊김(초점 잃음·숨김·연결 끊김) → 0 ≤ 0.4 s, 시뮬 정지 뒤 재개 없음, 출입증 surface: 'pc', 서버 WEB_SIM_ONLY 는 문구만·재시도 0.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { SimCatalog, SimRobot } from '../../../contracts/ts';
 import { App } from '../App';
 import { allowed, sim, tuned, velocity } from '../phone';
@@ -10,6 +10,8 @@ import { KEYS, blockNote } from '../simdrive';
 import { ROBOTS, USERS } from './fixtures';
 import { FakeWS, type Msg } from './fakeWs';
 import frameCss from '../frame.css?raw';
+// 시뮬 직결 기계 시험(시뮬 = 실기 뒤 화면은 직결하지 않음 · 같은 기계를 실기 직결 sim.real 이 씀): 시험 전용 스위치로 옛 직결 길을 연다(phone.ts directLink)
+beforeAll(() => sim.directLink(true)); afterAll(() => sim.directLink(false));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -90,7 +92,7 @@ async function ready(w = welcome(), more: typeof routes = {}) {
   await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true }));
   await click(btn('다시 시작'));
   expect(a.of('unlock')).toHaveLength(0);                                // PC 시뮬 탭도 확인 창(u4_10)을 거쳐야 unlock(21:08 결정)
-  expect(box.querySelector('[data-restart-ask]')?.textContent).toContain('을 일으킬까요?');
+  expect(box.querySelector('[data-restart-ask]')?.textContent).toMatch(/[을를] 일으킬까요\?/);
   await click(box.querySelector('[data-restart-go]'));
   expect(a.of('unlock')).toHaveLength(1);
   expect(a.of('unlock')[0]).toMatchObject({ lease_id: LEASE, stop_gen: 1 });
@@ -98,7 +100,7 @@ async function ready(w = welcome(), more: typeof routes = {}) {
   return a;
 }
 
-describe('PC «시뮬» 탭 키보드 조종(ADR-003 §7 ④)', () => {
+describe('PC 시뮬 탭 키보드 조종(ADR-003 §7 ④)', () => {
   it('키(11-28 17:25): A/D = 제자리 회전(wz, 옆걸음 아님), ←/→ = 옆걸음(vy) · 로봇 한계가 vy 를 허락할 때 · Q · E 없음', async () => {
     await ready(welcome({ limits: { ...LIMITS, vy_min: -0.3, vy_max: 0.3, experimental: ['reverse', 'lateral', 'turn_in_place'] } }));
     expect($('[data-sim-keys]')!.textContent).toContain('← / → 옆걸음');
@@ -177,7 +179,7 @@ describe('PC «시뮬» 탭 키보드 조종(ADR-003 §7 ④)', () => {
     expect(calls.find((c) => c.path === `/robots/${S1}/phone-pass`)!.body).toEqual({ device: expect.any(String), purpose: 'control', surface: 'pc' });
   });
 
-  it('403 WEB_SIM_ONLY → 서버 문구만, «다시 연결» 없음, 출입증 재요청 0', async () => {
+  it('403 WEB_SIM_ONLY → 서버 문구만, 다시 연결 없음, 출입증 재요청 0', async () => {
     serve({ [`POST /robots/${S1}/phone-pass`]: { status: 403, body: { error: { code: 'WEB_SIM_ONLY', message: '웹 시뮬은 시뮬 로봇에만 연결합니다.', detail: {} } } } });
     await mount();
     await launch();
@@ -210,7 +212,7 @@ describe('PC «시뮬» 탭 키보드 조종(ADR-003 §7 ④)', () => {
     await key('keyup', 'KeyA'); await key('keydown', 'ArrowLeft');
     const side = await lastCmd(); expect(side).toMatchObject({ vx: 0, vy: 0 }); expect(Math.abs(side.wz as number)).toBeLessThan(0.01);   // NUDGE(문턱 아래) — 돌지 않음
     expect(box.textContent).toContain('옆걸음은 아직 지원하지 않습니다. 시뮬에서 아직 확인 안 됨');
-    expect($('[data-sim-keys]')!.textContent).toContain('MuJoCo(«시뮬 열기»)만 · 이 시뮬은 키 · 시나리오로');
+    expect($('[data-sim-keys]')!.textContent).toContain('MuJoCo(시뮬 열기)만 · 이 시뮬은 키 · 시나리오로');
     expect($('[data-sim-gait]')!.textContent).toBe('걷기 모드 바꾸기(Shift+1~4)는 실기 조종 화면만. 이 시뮬은 정책 go2-flat 하나로 걷습니다.');   // u03: 시뮬은 gait 경로 없음
     expect(box.textContent).not.toContain('\u2014');   // 시뮬 안내 글에 긴 줄표 없음
     const off = [...box.querySelectorAll('[data-sim-keys] [data-key-off]')].find((x) => x.textContent!.includes('옆걸음'))!;
@@ -240,7 +242,7 @@ describe('PC «시뮬» 탭 키보드 조종(ADR-003 §7 ④)', () => {
     if (how === '탭 숨김') expect(a.of('lease.release')).toHaveLength(0);
   });
 
-  it('연결 끊김 → cmd 멈춤(로봇 deadman), 키 무시, «다시 연결»', async () => {
+  it('연결 끊김 → cmd 멈춤(로봇 deadman), 키 무시, 다시 연결', async () => {
     const a = await ready();
     await key('keydown', 'KeyW');
     act(() => a.drop(1006)); await flush();
@@ -260,7 +262,7 @@ describe('PC «시뮬» 탭 키보드 조종(ADR-003 §7 ④)', () => {
     expect(a.of('cmd').every((m) => m.vx === 0)).toBe(true);
   });
 
-  it('«시뮬 정지»: STOP 과 다른 이름·모양, 에이전트에 직접 stop → 키 무시, 잠금 해제 뒤에도 누른 키로 재개 없음', async () => {
+  it('시뮬 정지: STOP 과 다른 이름·모양, 에이전트에 직접 stop → 키 무시, 잠금 해제 뒤에도 누른 키로 재개 없음', async () => {
     const a = await ready();
     const b = $('[data-sim-stop-btn]')!;
     expect(b.textContent).toBe('시뮬 정지');
@@ -312,14 +314,14 @@ describe('PC «시뮬» 탭 키보드 조종(ADR-003 §7 ④)', () => {
     expect(a.of('cmd').slice(n).every((m) => m.vx === 0 && m.wz === 0)).toBe(true);
   });
 
-  it('«시뮬 정지»는 연결 중에도 하나', async () => {
+  it('시뮬 정지는 연결 중에도 하나', async () => {
     serve(); await mount();
     await launch();
     expect(sim.get().step).toBe('linking');
     expect(box.querySelectorAll('[data-sim-stop-btn]')).toHaveLength(1);
   });
 
-  it('«시뮬 정지»는 끝내기 반납 대기(ending) 중에도 하나 — 누르면 stop 1회', async () => {
+  it('시뮬 정지는 끝내기 반납 대기(ending) 중에도 하나 — 누르면 stop 1회', async () => {
     const a = await ready();
     a.auto = null;   // 반납 응답 보류
     await click(btn('시뮬 종료·정리')); await click(btn('종료·정리'));

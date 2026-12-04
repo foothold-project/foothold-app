@@ -13,8 +13,10 @@ import './readycheck.css';
 
 type State = 'ok' | 'blocked' | 'none';
 type Step = { key: string; name: string; state: State; why: string };
-const STATE: Record<State, [string, string]> = { ok: ['✓', '확인됨'], blocked: ['!', '막힘'], none: ['·', '서버에 값 없음'] };
+const STATE: Record<State, [string, string]> = { ok: ['✓', '확인됨'], blocked: ['!', '막힘'], none: ['·', '받기 전'] };
 const SENSORS = new Set(['CAMERA_RGB', 'CAMERA_DEPTH', 'LIDAR']);
+/** 화면이 만드는 시뮬 센서(에이전트 장치 키 sim-* 의 카메라 · 깊이) */
+export const SCREEN_MADE = (d: { key?: string | null; kind: string }) => !!d.key?.startsWith('sim-') && d.kind !== 'LIDAR';
 const NOW_NONE = '로봇이 연결되어 있지 않아 지금 값이 없습니다.';
 
 /** 최고 관절 온도 한 마디(u4_4 가): 값 · 어느 관절만. 문턱이 정해지지 않아(#389 잠정) 단계 상태 · 색은 바꾸지 않는다.
@@ -32,11 +34,12 @@ export function checks(r: Robot, server: boolean): Step[] {
     : r.online ? ['ok', '로봇 상태를 받고 있습니다.'] : ['blocked', r.status ? '에이전트와 연결이 끊겼습니다.' : '에이전트가 아직 연결된 적이 없습니다.'];
   const v = live ? pickInfo(r)?.v ?? null : null;
   const body: [State, string] = !live ? ['none', NOW_NONE] : v?.fallen ? ['blocked', '넘어짐 의심 (기울기로 추정한 값)'] : v?.fallen === false ? ['ok', '넘어지지 않음 (기울기로 추정한 값)'] : ['none', '자세 값을 받지 못했습니다.'];
-  const dev = (r.devices ?? []).filter((d) => SENSORS.has(d.kind)), bad = dev.find((d) => d.state !== 'OK');
+  // 시뮬 앞 카메라 · 깊이(sim-camera …)는 PC · 폰 화면이 현장 3D 에서 직접 그리는 센서(metrics.tsx own · 12/03 04:14). 시뮬 에이전트가 알리는 MISSING 은 막힘이 아님(mai 15:23 · 폰 「시뮬 앞 카메라 없음」 vs PC 14 fps)
+  const dev = (r.devices ?? []).filter((d) => SENSORS.has(d.kind) && !SCREEN_MADE(d)), bad = dev.find((d) => d.state !== 'OK');
   const sensors: [State, string] = !live ? ['none', NOW_NONE] : !dev.length ? ['none', '카메라 · 라이다 목록을 받지 못했습니다.']
     : bad ? ['blocked', `${bad.label} ${bad.state === 'MISSING' ? '없음' : '오류'}`] : ['ok', dev.map((d) => d.label).join(' · ')];
   const bat = live && r.battery != null, joints = live && !!r.robotInfo?.joints;
-  const power: [State, string] = !live ? ['none', NOW_NONE] : [bat && joints ? 'ok' : 'none', `${bat ? `배터리 ${batPct(r.battery!)} %` : '배터리 값 없음'} · ${joints ? '관절 값 받음' : '관절 값 없음'} · ${hotJoint(r)}`];
+  const power: [State, string] = !live ? ['none', NOW_NONE] : [bat && joints ? 'ok' : 'none', `${bat ? `배터리 ${batPct(r.battery!)} %` : '배터리 받기 전'} · ${joints ? '관절 값 받음' : '관절 받기 전'} · ${hotJoint(r)}`];
   return ([
     ['wifi', '에이전트 Wi-Fi', ['none', '에이전트가 붙은 Wi-Fi 이름은 서버가 아직 보내지 않습니다.']],
     ['server', '서버', server ? ['ok', '이 화면이 관제 서버와 연결되어 있습니다.'] : ['blocked', '이 화면이 관제 서버와 연결되어 있지 않습니다.']],
@@ -61,8 +64,58 @@ export function ReadyCheck({ r, server, again }: { r: Robot; server: boolean; ag
         <span className="ck-state" data-check-state>{STATE[s.state][1]}</span>
         <span className="lbl ck-why" data-check-why>{s.why}</span>
       </li>)}</ol>
-      <div className="fh-row ck-foot"><p className="lv-note fh-grow">보기 전용입니다. 조종 가부는 조종 화면이 정합니다. «다시 점검» 은 서버 값을 다시 받기만 합니다.</p>
+      <div className="fh-row ck-foot"><p className="lv-note fh-grow">보기 전용입니다. 조종 가부는 조종 화면이 정합니다. 다시 점검은 서버 값을 다시 받기만 합니다.</p>
         <button type="button" className="btn" onClick={again}>다시 점검</button></div>
     </details>
   </div>;
+}
+
+/** 로봇 탭 「순서 점검」 한 줄(팀장 12/02 16:38 B2 가): 앞 줄이 뒤 줄의 조건이 되는 차례로 위에서부터 잰다.
+ *  ok = 통과 · blocked = 막힘(여기서 멈추고 그 아래에 까닭 · 할 일) · none = 서버가 값을 보내지 않음(회색 · 멈추지 않음) · skip = 이 종류는 재지 않음(시뮬 Wi-Fi · 회색) */
+export type SeqState = 'ok' | 'blocked' | 'none' | 'skip';
+export type SeqLine = { key: string; name: string; state: SeqState; value: string; /** 막혔을 때 그 줄 아래 한 줄(까닭 · 할 일) */ fix?: string; /** 마우스를 올리면 보일 긴 글 */ why: string };
+/** 점검이 읽는 실시간 값(rt state 의 일부 · 계약 LiveMetrics · gait · posture) */
+export type SeqLive = { metrics?: { link?: string | null; gait_mode?: string | null; policy_hz?: number | null; rtt_ms?: number | null; cam_fps?: number | null; lidar_hz?: number | null; depth_fps?: number | null; imu_hz?: number | null } | null;
+  latency_ms?: number | null; gait?: { gait?: string | null } | null; posture?: { state?: string | null } | null } | null | undefined;
+export const SEQ_NAME: Record<string, string> = { server: '서버', agent: 'foothold-robot', wifi: 'Wi-Fi', policy: '걷기 정책', body: '몸통', sensors: '센서', power: '배터리 · 관절' };
+export const SEQ_ORDER = ['server', 'agent', 'wifi', 'policy', 'body', 'sensors', 'power'] as const;
+export const SEQ_NO_VALUE = '받기 전', SEQ_SIM_WIFI = '시뮬 로봇은 재지 않음';
+const GAIT_NAME: Record<string, string> = { classic: 'Classic', sport: 'Sports', start: 'START', ame2: 'AME-2' };
+const LINK_NAME: Record<string, string> = { wifi: 'Wi-Fi 연결', lte: 'LTE 연결', wired: '유선 연결', ethernet: '유선 연결' };
+const POSE_NAME: Record<string, string> = { STANDING: '서 있음', SITTING: '앉아 있음', LYING: '엎드림', TRANSITIONING: '자세 바꾸는 중' };
+const STREAM_NAME: [keyof NonNullable<NonNullable<SeqLive>['metrics']>, string][] = [['cam_fps', '앞 카메라'], ['lidar_hz', '라이다'], ['depth_fps', '깊이'], ['imu_hz', 'IMU']];
+
+/** 일곱 줄 판정(보기 전용 · 조종 가부를 말하지 않음). sim = 순수 시뮬 꼴(데모는 실제와 같은 꼴 · 팀장 B2 「데모 = 실제」) */
+export function seqLines(r: Robot, server: boolean, s: SeqLive, sim: boolean): SeqLine[] {
+  const base = Object.fromEntries(checks(r, server).map((x) => [x.key, x]));
+  const live = r.online && !r.unknown, m = live && s?.metrics ? s.metrics : null;
+  const rtt = live ? m?.rtt_ms ?? s?.latency_ms ?? null : null;
+  const line = (key: string, state: SeqState, value: string, why: string, fix?: string): SeqLine => ({ key, name: SEQ_NAME[key], state, value, why, ...(fix && { fix }) });
+  const out: SeqLine[] = [];
+  out.push(server ? line('server', 'ok', '연결됨', base.server.why)
+    : line('server', 'blocked', '끊김', base.server.why, '이 화면이 관제 서버와 끊겼습니다. 이 컴퓨터의 네트워크를 확인한 뒤 점검 하기를 누르세요.'));
+  const ag = base.agent, on = ag.state === 'ok';
+  out.push(on ? line('agent', 'ok', [sim ? '시뮬 서버 · 켜짐' : '켜짐', rtt != null && Number.isFinite(rtt) ? `응답 ${Math.round(rtt)} ms` : ''].filter(Boolean).join(' · '), ag.why)
+    : line('agent', 'blocked', r.unknown === 'wait' ? '상태 기다리는 중' : r.unknown ? '상태 모름' : r.status ? '응답 없음' : '연결 전', ag.why,
+      r.unknown === 'wait' ? '서버가 이 로봇의 첫 상태를 기다리는 중입니다. 잠시 뒤 점검 하기를 누르세요.'
+      : sim ? '시뮬 로봇이 서버에 붙지 않았습니다. 설정의 시뮬 서버 상태를 확인한 뒤 점검 하기를 누르세요.'
+      : '로봇 쪽 프로그램이 서버에 붙지 않았습니다. 로봇 전원과 현장 Wi-Fi 를 확인한 뒤 점검 하기를 누르세요.'));
+  const link = m?.link ? LINK_NAME[m.link.toLowerCase()] ?? m.link : null;
+  out.push(sim ? line('wifi', 'skip', SEQ_SIM_WIFI, '시뮬 로봇은 망을 거치지 않고 시뮬 서버에서 붙습니다.')
+    : link ? line('wifi', 'ok', link, `로봇이 알린 연결 방식: ${link}`)
+    : line('wifi', 'none', SEQ_NO_VALUE, base.wifi.why));
+  const g = live ? m?.gait_mode ?? s?.gait?.gait ?? null : null, hz = m?.policy_hz;
+  out.push(g ? line('policy', 'ok', `${GAIT_NAME[g] ?? g} 실행 중${hz != null && Number.isFinite(hz) ? ` · ${Math.round(hz)} Hz` : ''}`, '로봇이 알린 지금 걷기 모드')
+    : line('policy', 'none', SEQ_NO_VALUE, base.policy.why));
+  const b = base.body, pose = live ? POSE_NAME[s?.posture?.state ?? ''] : undefined;
+  out.push(b.state === 'blocked' ? line('body', 'blocked', '넘어짐 의심', b.why, '로봇이 넘어진 것 같습니다. 주변을 확인하고 조종 탭에서 일어서기를 한 뒤 점검 하기를 누르세요.')
+    : b.state === 'ok' ? line('body', 'ok', pose ?? '넘어지지 않음', b.why)
+    : pose ? line('body', 'ok', pose, '로봇이 알린 자세') : line('body', 'none', live ? '자세 받기 전' : SEQ_NO_VALUE, b.why));
+  const sn = base.sensors, streams = STREAM_NAME.filter(([k]) => { const v = m?.[k]; return typeof v === 'number' && Number.isFinite(v) && v > 0; }).map(([, n]) => n);
+  out.push(sn.state === 'blocked' ? line('sensors', 'blocked', sn.why, sn.why, `${sn.why.replace(/ (없음|오류)$/, '')} 연결을 확인한 뒤 점검 하기를 누르세요.`)
+    : sn.state === 'ok' ? line('sensors', 'ok', sn.why, sn.why)
+    : streams.length ? line('sensors', 'ok', `${streams.join(' · ')} 받는 중`, '로봇이 보내는 센서 흐름') : line('sensors', 'none', live ? '목록 받기 전' : SEQ_NO_VALUE, sn.why));
+  const p = base.power, bat = live && r.battery != null ? `${batPct(r.battery)} %` : null, hot = hotJoint(r).replace(/ \(.*\)$/, '').replace(`최고 관절 온도 ${STATE.none[1]}`, '관절 온도 받기 전');
+  out.push(!live ? line('power', 'none', SEQ_NO_VALUE, p.why) : line('power', bat ? 'ok' : 'none', `${bat ?? '배터리 받기 전'} · ${hot}`, p.why));
+  return out;
 }

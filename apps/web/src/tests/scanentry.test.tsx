@@ -2,7 +2,9 @@
 // 권한은 PhoneScan 과 같은 makers()(운영자 · 자기 담당 실기). 권한이 없으면 단추 대신 까닭 한 줄.
 // 조종 중(#/drive/<id>) ⋯ «지도 스캔» = 시안 u14_2 그대로 조종 화면 위에 스캔 겹(조종 화면 · STOP 은 그대로).
 // fetch 는 가짜 서버(/api/v1 만), WebSocket 은 FakeWS · 8810 · 실기 없음.
+import { chooseWired } from './pairing-helpers';
 import { act } from 'react';
+import { phoneList } from './fixtures';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RobotSummary, User } from '../../../contracts/ts';
@@ -60,6 +62,7 @@ async function open(hash: string) {
   box = document.createElement('div'); document.body.append(box);
   act(() => { root = createRoot(box); root.render(<Root />); });
   await flush();
+  if (hash === '#/drive') { phoneList(box); await flush(); }   // 폰 첫 화면 = 내 로봇 화면(W78) · 옛 #/drive 목록은 메뉴 「로봇 연결」 로
 }
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); });
 
@@ -76,8 +79,9 @@ const more = () => $('details.fh-more')!, pair = () => $('[aria-label="새 로�
 /** 폰 브라우저: «로봇 연결»(로봇 0대 = 시안 u13_4) → 6자리 → 이름 → 등록(confirm 답 = done) */
 async function pairTo(done: RobotSummary) {
   await click($('[data-robot-connect]'));   // 로봇 0대 폰 = 시안 u13_4 «로봇 연결»
-  setVal($<HTMLInputElement>('[data-pair-code]')!, '123456');
-  await submit($('[data-pair-code]')!.closest('form')!);
+  chooseWired();
+  setVal($<HTMLInputElement>('[data-pair-digits]')!, '123456');   // 폰 QR(u2_1) 의 6 자리 칸(노트북 코드) · 다 채우면 바로 확인
+  await flush();
   routes['POST /pairing/p1/confirm'] = { status: 200, body: done };
   await submit($('[aria-label="새 로봇 추가"] input[name="name"]')!.closest('form')!);
   expect($('[data-pair-done]')).toBeTruthy();
@@ -96,9 +100,10 @@ describe('붙이기 끝 화면 · 이 현장 지도 스캔하기 (u2_3)', () => 
     const scan = $('[data-scan]')!;
     expect(scan).toBeTruthy();
     expect(slamGets('r-a').length).toBeGreaterThan(0);
-    expect(btn('스캔 시작', scan)).toBeTruthy();
-    expect(scan.textContent).toContain('본관');
-    expect(scan.textContent).not.toContain('가상동');   // 시뮬 현장 층은 고르지 않음
+    // 로봇 고르기가 첫 단계(mai 04:08 · W146): 연결 전 실기 = 회색 줄 · 「로봇 연결」 · 층 · 시작 칸은 고른 뒤
+    expect($('[data-scan-pick] [data-scan-robot="r-a"]', scan)!.getAttribute('aria-disabled')).toBe('true');
+    expect(btn('스캔 시작', scan)).toBeUndefined();
+    expect($('[data-scan-pick] [data-scan-act="add"]', scan)!.textContent).toBe('로봇 연결');
     expect($('[data-pair-done]')).toBeNull();
     expect($('[aria-label="새 로봇 추가"]')).toBeNull();   // 카드 안 카드 없이 스캔 칸으로 바뀜
     await click($('[data-scan-close]'));
@@ -106,12 +111,12 @@ describe('붙이기 끝 화면 · 이 현장 지도 스캔하기 (u2_3)', () => 
     expect($('[data-u13="no-robot"]')).toBeTruthy();   // 로봇 연결 화면으로 돌아옴(이 시험의 서버 목록은 아직 0대라 시안 u13_4)
   });
 
-  it('담당이 내가 아니게 돌아오면 단추 대신 까닭 한 줄', async () => {
+  it('담당이 내가 아니게 돌아와도 단추(W70 · 막는 글 없음) · 스캔 조회는 하지 않음', async () => {
     serve(signedIn(LEE, [], claim));
     await open('#/drive');
     await pairTo(robot('r-a', 'Go2-A', PARK));
-    expect(btn('이 현장 지도 스캔하기')).toBeUndefined();
-    expect($('[data-scan-no]', pair())!.textContent).toBe(SCAN_NO);
+    expect(btn('이 현장 지도 스캔하기')).toBeTruthy();
+    expect($('[data-scan-no]', pair())).toBeNull();
     expect(slamGets('r-a')).toHaveLength(0);
   });
 
@@ -125,7 +130,7 @@ describe('붙이기 끝 화면 · 이 현장 지도 스캔하기 (u2_3)', () => 
 });
 
 describe('폰 로봇 연결 화면 ⋯ · 지도 스캔 (u14_2 입구)', () => {
-  it('담당 실기가 있으면 ⋯ «지도 스캔» → PhoneScan, 닫기로 로봇 연결', async () => {
+  it('담당 실기가 있으면 ⋯ 지도 스캔 → PhoneScan, 닫기로 로봇 연결', async () => {
     serve(signedIn(LEE, [RA]));
     await open('#/drive');
     expect($('[data-scan]')).toBeNull();
@@ -139,26 +144,31 @@ describe('폰 로봇 연결 화면 ⋯ · 지도 스캔 (u14_2 입구)', () => {
     expect($('[aria-label="내 로봇"]')).toBeTruthy();
   });
 
-  it('담당 실기가 둘이면 고르기 → 고른 로봇으로 조회', async () => {
+  it('담당 실기가 둘이면 고르기 칸 두 줄 · 연결 안 된 줄은 눌러도 고르지 않음(W146 · PC 와 같은 규칙)', async () => {
     serve(signedIn(LEE, [RA, RB]));
     await open('#/drive');
     await click(btn('지도 스캔', more()));
-    const sel = $<HTMLSelectElement>('[data-scan-robot]')!;
-    expect([...sel.options].map((o) => o.textContent)).toEqual(['Go2-A', 'Go2-B']);
+    const rows = [...document.querySelectorAll<HTMLElement>('[data-scan-pick] [data-scan-robot]')];
+    expect(rows.map((r) => [r.getAttribute('data-scan-robot'), r.textContent, r.getAttribute('aria-disabled')])).toEqual([['r-a', 'Go2-A내 담당', 'true'], ['r-b', 'Go2-B내 담당', 'true']]);
+    await click(rows[1]);
     expect(slamGets('r-b')).toHaveLength(0);
-    act(() => { sel.value = 'r-b'; sel.dispatchEvent(new Event('change', { bubbles: true })); });
-    await flush();
-    expect(slamGets('r-b').length).toBeGreaterThan(0);
+    expect($('[data-scan-pick]')).toBeTruthy();
   });
 
-  it('담당 실기가 없으면(총괄 · 남의 로봇) ⋯ 에 단추 대신 까닭 한 줄', async () => {
-    for (const [me, list] of [[KIM, [RA]], [PARK, [RA]]] as const) {
-      serve(signedIn(me, [...list]));
+  it('담당이 아니어도(총괄 · 담당 없는 운영자) 실기면 스캔 칸이 바로 그 로봇으로(서버 2348eab9 · W70)', async () => {
+    for (const me of [KIM, PARK]) {
+      serve(signedIn(me, [RA]));
       await open('#/drive');
-      expect(btn('지도 스캔', more())).toBeUndefined();
-      expect($('[data-scan-no]', more())!.textContent).toBe(SCAN_NO);
+      expect($('[data-scan-no]', more())).toBeNull();
+      await click(btn('지도 스캔', more()));
+      expect($('[data-scan-next]')).toBeNull();
+      expect(slamGets('r-a').length).toBeGreaterThan(0);
       act(() => root?.unmount()); root = null; box.remove();
     }
+  });
+  it('다음 일: 실기가 없으면 로봇 연결 하나(막는 글 대신)', async () => {
+    const { scanNext } = await import('../screens/scanentry');
+    expect(scanNext(null)).toEqual({ why: '스캔할 실기 로봇이 없습니다', acts: [{ k: 'add', label: '로봇 연결', href: '#/drive' }] });
   });
 
   it('기록으로 가면 스캔 화면은 내려간다', async () => {
@@ -176,7 +186,7 @@ describe('조종 화면 위 지도 스캔 (시안 u14_2)', () => {
   const run = { 'GET /robots/r-a/slam': { status: 200, body: { session_id: SID, floor_id: 'f1', status: 'RUNNING', revision: 1, update_seq: 1, elapsed_s: 252, distance_m: 86.4, point_count: 12_400_000 } } };
   const stage = () => $('.dv.ph .dv-stage')!;
 
-  it('⋯ «지도 스캔» → 조종 화면(.dv.ph) 안 영상 칸 위에 스캔 겹, 조종 화면 · 조종 시작 · STOP 그대로 · 닫기로 겹만 내려감', async () => {
+  it('⋯ 지도 스캔 → 조종 화면(.dv.ph) 안 영상 칸 위에 스캔 겹, 조종 화면 · 조종 시작 · STOP 그대로 · 닫기로 겹만 내려감', async () => {
     serve(signedIn(LEE, [ON]));
     await open('#/drive/r-a');
     await click(btn('지도 스캔', more()));
@@ -185,7 +195,9 @@ describe('조종 화면 위 지도 스캔 (시안 u14_2)', () => {
     expect(scan).toBeTruthy();
     expect(scan.classList.contains('u142-over')).toBe(true);
     expect(slamGets('r-a').length).toBeGreaterThan(0);
-    expect(btn('스캔 시작', scan)).toBeTruthy();
+    expect($('[data-scan-pick]', scan)).toBeTruthy();   // W148: 열린 세션이 없으면 로봇 고르기가 첫 단계(로봇 하나여도)
+    expect($('[data-scan-robot="r-a"]', scan)!.getAttribute('aria-disabled')).toBe('true');   // 실시간 연결 전 = 연결 안 됨 회색 줄 · 「로봇 연결」
+    expect($('[data-scan-act="add"]', scan)!.textContent).toBe('로봇 연결');
     expect(btn('조종')).toBeTruthy();   // 조종 화면 그대로
     expect($('button[data-stop]')).toBeTruthy();   // 머리줄 STOP 그대로
     expect($('.tl', scan)).toBeNull();   // 로봇 칩은 조종 화면 상태 줄이 맡음(겹치지 않게)
@@ -194,7 +206,9 @@ describe('조종 화면 위 지도 스캔 (시안 u14_2)', () => {
     expect($('.dv.ph')).toBeTruthy();
   });
 
-  it('스캔 중: 아래 진행 줄(시간 · 거리 · 점) · 「스캔 끝내기」 · 멈춤 자리의 취소 → 확인 → 취소 요청', async () => {
+  // mai 17:22 결정 4: 서버에 멈춤 길이 없어 시안 .p1(멈춤) 자리는 숨김 · ✕ 아이콘 취소(멈춤처럼 보임)는 뺌.
+  // W148(run6 폰 취소 길 없음 · mai 결정): 겹에도 글 단추 「취소」(PC 와 같은 확인) · 누르기 전 보낸 것 0
+  it('스캔 중: 아래 진행 줄(시간 · 거리 · 점) · 「취소」 · 「스캔 끝내기」 · 멈춤 없음(보낸 것 0)', async () => {
     serve(signedIn(LEE, [ON], { ...run, 'POST /robots/r-a/slam/cancel': { status: 200, body: { session_id: SID, floor_id: 'f1', status: 'CANCELLED', revision: 1, update_seq: 2 } } }));
     await open('#/drive/r-a');
     await click(btn('지도 스캔', more()));
@@ -204,15 +218,24 @@ describe('조종 화면 위 지도 스캔 (시안 u14_2)', () => {
     expect([...sp.querySelectorAll('[data-walk]')].map((x) => x.getAttribute('data-walk'))).toEqual(['time', 'dist', 'points']);
     expect(btn('스캔 끝내기', sp)).toBeTruthy();
     expect(btn('조종')).toBeTruthy();
-    await click($('[data-scan-cancel]', sp));
-    await click(btn('취소하기', $('[data-scan-ask]')!));
-    expect(calls.filter((c) => c.method === 'POST').map((c) => [c.path, c.body])).toEqual([['/robots/r-a/slam/cancel', { session_id: SID }]]);
+    expect($('[data-scan-cancel]', sp)!.textContent).toBe('취소');
+    expect([...sp.querySelectorAll('.bb button')].map((b) => b.textContent)).toEqual(['취소', '스캔 끝내기']);
+    expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
   });
 
-  it('남의 로봇을 조종 중이면 ⋯ 에 단추 대신 까닭 한 줄', async () => {
+  it('남의 로봇을 조종 중이어도 ⋯ 지도 스캔 → 조종 화면 위 그 로봇 스캔 겹(담당 무관 · 서버 2348eab9)', async () => {
     serve(signedIn(KIM, [ON]));
     await open('#/drive/r-a');
-    expect(btn('지도 스캔', more())).toBeUndefined();
-    expect($('[data-scan-no]', more())!.textContent).toBe(SCAN_NO);
+    expect($('[data-scan-no]', more())).toBeNull();
+    await click(btn('지도 스캔', more()));
+    expect($('[data-scan-next]')).toBeNull();
+    expect($('[data-scan-pick] [data-scan-robot="r-a"]')).toBeTruthy();   // W148: 고르기 먼저 · 그 로봇 줄
   });
+});
+
+// mai 12:28 · MOB 14:20 사진: 폰 머리줄 더 보기 단추는 「⋯」 기호가 아니라 글 「메뉴」
+import appSrc from '../App.tsx?raw';
+it('폰 머리줄 더 보기 = 「메뉴」 글 · 「⋯」 단추 없음', () => {
+  expect(appSrc).not.toMatch(/>⋯<\/summary>/);
+  expect(appSrc).toMatch(/<summary aria-label="더 보기">메뉴<\/summary>/);
 });

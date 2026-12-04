@@ -13,8 +13,9 @@ import { simTune } from '../phone';
 import { ServerDrive, TABLE } from '../serverdrive';
 import { api, voiceFeature } from '../api';
 import { applyVoice, heard, startVoiceDrive, voiceAxes, VOICE_MIN_MS, VOICE_NAME, VOICE_NO_SERVER, VOICE_REAL_NO, VOICE_REAL_S, VOICE_STALE, VOICE_WHY, VOICE_ROUTE_GONE, VOICE_NOT_READY } from '../voice';
+import { shows } from '../screens/missionrun';
 import { ACT_NEED_LEASE } from '../robotact';
-import { rt } from '../rt';
+import { rt, VOICE_BACK, VOICE_TAKE } from '../rt';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -98,28 +99,29 @@ function readyPc() {
   click(btn('조종 시작')); click(btn('② 잠금 해제')); tick(100);
   expect($('[data-server-drive]')!.textContent).toContain('움직일 수 있음');
 }
-/** 실기(r7 = {}): 실제 앱처럼 로봇 탭 자신이 조종 조각 · 「조종 시작」(data-u4-drive) → 「다시 시작」 → 「일어서기」 → 키로 움직일 수 있음 */
+/** 실기(r7 = {}): 실제 앱처럼 로봇 탭 자신이 조종 조각 · 「조종 시작」(data-u4-drive · 받기) → 잠김이면 「조종 시작」(풀기 · W95) → 확인 창 → 키로 움직일 수 있음 */
 function readyReal() {
   mountPc(); serve(rtSock());
   push('r7', { stop_applied: true } as Partial<ScreenState>);   // 정지 확인 근거(robotu4drive 와 같음): 「다시 시작」 은 확인 뒤에만
   click(fleetRow(box, 'Go2-7'));
   click($('[data-u4-drive="take"]')!); tick(100);
-  click($('[data-u4-unlock]')!); click($('[data-u4-restart-go]')!); tick(100);
+  click($('[data-u4-drive-unlock]')!); click($('[data-u4-restart-go]')!); tick(100);
   key('keydown', 'ArrowUp'); tick(100); expect(lastCmd()).toEqual(TABLE.up); key('keyup', 'ArrowUp'); tick(100); expect(lastCmd()).toEqual([0, 0, 0]);
 }
 const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve(); }); };
-const talkBtn = () => $('[data-voice]')!;
-/** 누르고(듣기) 떼면(보냄) 서버 답 r */
+const talkBtn = () => $('[data-a23="talk"]')!;
+/** 한 번 눌러(듣기 켬) 다시 누르면(끔 · 보냄) 서버 답 r (팀장 12/03 14:34 8 · 옛 누르고 떼기) */
 async function speak(r: Reply) {
   reply = r;
-  await act(async () => { talkBtn().dispatchEvent(new Event('pointerdown', { bubbles: true, cancelable: true })); });
+  await act(async () => { talkBtn().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); });
   await flush();
   expect(talkBtn().getAttribute('data-voice')).toBe('listen');
   tick(400);   // VOICE_MIN_MS 보다 길게 말함
-  await act(async () => { talkBtn().dispatchEvent(new Event('pointerup', { bubbles: true })); });
+  await act(async () => { talkBtn().dispatchEvent(new MouseEvent('click', { bubbles: true })); });
   await flush();
 }
-const line = () => $('[data-u4-why]')?.textContent ?? '';
+// W98 시안 u4_3: 알아들은 명령은 꼬리표 「「말」 알아들음」 + 말풍선으로 · 시험은 옛 한 줄 꼴로 되짚어 봄
+const line = () => { const t = $('[data-u4-voice-tag]')?.textContent, b = $('[data-u4-voice-bub]')?.textContent; return t && b ? `들린 말: ${t.replace(/ 알아들음$/, '')} · ${b}` : $('[data-u4-why]')?.textContent ?? ''; };
 const lastCmd = () => w.of('cmd').slice(-1)[0]?.axes as number[] | undefined;
 const FWD = { transcript: '전진.', command: 'forward' as const, drive: { axes: [0.5, 0, 0], duration_s: 2 } };
 
@@ -133,8 +135,9 @@ function mountPhone() {
 describe('말하기 (A6 · 폰 조종 화면)', () => {
   it('같은 길: 들린 이동은 폰 cmd 틱이 그 시간 동안 싣고 뒤 0 · 손잡이 · 키가 오면 버림 · 정지는 rt.stop', async () => {
     mountPhone(); serve(FakeWS.last);
-    click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
+    click(btn('조종')); click(btn('조종 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
     expect(talkBtn()).not.toBeNull();
+    expect($('[data-a24="wake"]')).toBeNull();   // 「헤이 <이름> 듣기」 알약은 화면에서 뺌(팀장 00:50)
     await speak(ok(FWD));
     expect($('[data-act-msg]')!.textContent).toContain(`${heard('전진.')} · 앞으로 2 초`);
     tick(200); expect(lastCmd()).toEqual([0.5, 0, 0]);
@@ -150,9 +153,18 @@ describe('말하기 (A6 · 폰 조종 화면)', () => {
 });
 
 describe('말하기 (A6 · 폰 준비)', () => {
+  it('[MOB 6469fd58] 폰: 말 이동 중 걷기 모드 시트를 열면(입력 0) 말 이동도 버림 · 그 뒤 0', async () => {
+    mountPhone(); serve(FakeWS.last);
+    click(btn('조종')); click(btn('조종 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
+    await speak(ok(FWD));
+    tick(200); expect(lastCmd()).toEqual([0.5, 0, 0]);
+    click($('[data-a23="mode"]')!);
+    expect(voiceAxes('r7')).toBeNull();
+    tick(200); expect(lastCmd()).toEqual([0, 0, 0]);
+  });
   it('폰: 조종 준비 안 됨(연결 끊김)일 때 받은 이동은 받는 순간 버림 · 다시 준비돼도 그 말로 움직이지 않음 (Codex A6 2차 P2 · drive.tsx gate)', async () => {
     mountPhone(); serve(FakeWS.last);
-    click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
+    click(btn('조종')); click(btn('조종 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
     push('r7', { connection: 'OFFLINE' } as never); tick(100);   // 폰 준비 = 잠금 칩 「조종 중」 (엎드림은 폰 준비를 바꾸지 않음)
     const n0 = w.of('cmd').length;
     await speak(ok(FWD));
@@ -167,7 +179,7 @@ describe('말하기 (A6 · 폰 준비)', () => {
 describe('말하기 (A6 · 폰 실기)', () => {
   it('폰 실기: 들린 앞으로 = 키와 같은 표 값 [1.5, 0, 0] 을 2 초 · 그 뒤 0 (서버 축 값 0.5 는 쓰지 않음 · mai 19:02)', async () => {
     r7 = {}; mountPhone(); serve(FakeWS.last);
-    click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
+    click(btn('조종')); click(btn('조종 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
     await speak(ok(FWD));
     expect($('[data-act-msg]')!.textContent).toContain(`${heard('전진.')} · 앞으로 ${VOICE_REAL_S} 초`);
     tick(200); expect(lastCmd()).toEqual(TABLE.up);
@@ -178,13 +190,35 @@ describe('말하기 (A6 · 폰 실기)', () => {
 describe('말하기 (A6 · 폰 상한)', () => {
   it('폰도 들린 이동 축을 손 입력과 같은 허용 표로 검사 · 밖이면 0', async () => {
     mountPhone(); serve(FakeWS.last);
-    click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
+    click(btn('조종')); click(btn('조종 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
     await speak(ok({ ...FWD, drive: { axes: [9, 0, 0], duration_s: 2 } }));
     tick(200); expect(lastCmd()).toEqual([0, 0, 0]);
   });
 });
 
 describe('말하기 (A6 · 로봇 탭)', () => {
+  it('덤 (서버 6d2a1eb51): 음성 자세 명령이 조종권을 잠깐 가져가면(cause voice_takeover) 「잠시 넘어갔습니다」 · 돌려받으면 「돌아왔습니다」', async () => {
+    readyPc();
+    const w = rtSock(), had = rt.get('r7').lease;
+    expect(had).not.toBeNull();
+    act(() => { w.recv({ ...lease('r7', null), cause: 'voice_takeover' } as never); });
+    expect(rt.get('r7').lease).toBeNull(); expect(rt.get('r7').notice).toBe(VOICE_TAKE);
+    act(() => { w.recv(lease('r7', PARK, 'L-back')); });
+    expect(rt.get('r7').lease).toBe('L-back'); expect(rt.get('r7').notice).toBe(VOICE_BACK);
+  });
+
+  it('FIX-LIST 9 (R101): 「음성 명령 보기」 = 말하기 바로 다음(오른쪽) · 누르면 설정과 같은 음성 명령 창 · Esc 로 닫힘', async () => {
+    readyPc();
+    const help = $('[data-u4-voice-guide]')!;
+    expect(help.textContent).toBe('음성 명령 보기');
+    expect(talkBtn().nextElementSibling).toBe(help);
+    click(help); await flush();
+    const modal = $('[data-u9-voice-modal]')!;
+    expect(modal.querySelector('[data-voice-guide]')).not.toBeNull();
+    await act(async () => { modal.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    expect($('[data-u9-voice-modal]')).toBeNull();
+  });
+
   it('누르는 동안 듣고 떼면 녹음 조각을 POST /robots/r7/voice 로 (형식 그대로) · 모르는 말은 「들린 말」', async () => {
     readyPc();
     expect(talkBtn().getAttribute('data-voice')).toBe('idle');
@@ -199,11 +233,11 @@ describe('말하기 (A6 · 로봇 탭)', () => {
     readyPc();
     let resolve!: (r: Response) => void;
     vi.stubGlobal('fetch', (url: string) => (String(url).endsWith('/voice') ? new Promise<Response>((k) => { resolve = k; }) : Promise.resolve(new Response('{}', { status: 404 }))));
-    await act(async () => { talkBtn().dispatchEvent(new Event('pointerdown', { bubbles: true, cancelable: true })); });
+    await act(async () => { talkBtn().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); });
     await flush();
     let n = w.of('cmd').length; tick(500);
     expect(w.of('cmd').length - n).toBeGreaterThanOrEqual(9); expect(lastCmd()).toEqual([0, 0, 0]);   // 듣는 중
-    await act(async () => { talkBtn().dispatchEvent(new Event('pointerup', { bubbles: true })); });
+    await act(async () => { talkBtn().dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await flush();
     expect(talkBtn().getAttribute('data-voice')).toBe('send');
     n = w.of('cmd').length; tick(500);
@@ -222,8 +256,8 @@ describe('말하기 (A6 · 로봇 탭)', () => {
     }) } });
     return { waits, grant: async (i: number) => { const w = waits[i] as unknown as { ok: (m: MediaStream) => void; stream: MediaStream }; await act(async () => { w.ok(w.stream); }); await flush(); } };
   };
-  const pd = async () => { await act(async () => { talkBtn().dispatchEvent(new Event('pointerdown', { bubbles: true, cancelable: true })); }); await flush(); };
-  const pu = async () => { await act(async () => { talkBtn().dispatchEvent(new Event('pointerup', { bubbles: true })); }); await flush(); };
+  const pd = async () => { await act(async () => { talkBtn().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); }); await flush(); };
+  const pu = async () => { await act(async () => { talkBtn().dispatchEvent(new MouseEvent('click', { bubbles: true })); }); await flush(); };
 
   it('마이크 허락 전에 떼면 그 누름은 끝: 허락이 와도 녹음 0 · 보냄 0 · 트랙 바로 끔 · idle (reviewer 17:48)', async () => {
     readyPc(); reply = ok(FWD);
@@ -271,13 +305,17 @@ describe('말하기 (A6 · 로봇 탭)', () => {
     expect(talkBtn().getAttribute('data-voice')).toBe('idle');
   });
 
-  it('서버가 features.voice 를 주지 않으면 단추 없음(PC · 폰) · 주면 보임 (lead 17:51 (가))', async () => {
+  // W100(팀장 11/30 18:59 「조종 전체 화면에서 말하기가 왜 빠졌나」): PC 로봇 탭은 서버 features.voice 가 없어도 단추를 두고(꺼진 꼴) 누르면 까닭 한 줄 · 녹음 · 전송 0
+  it('PC: 서버가 features.voice 를 주지 않아도 말하기 단추는 남음(꺼진 꼴) · 누르면 「이 서버에는 음성 기능이 없습니다」 · 녹음 0 · 주면 켜짐', async () => {
     voiceOn = false; await act(async () => { await api.session(); });
-    readyPc(); expect(talkBtn()).toBeNull();
+    readyPc(); expect(talkBtn()).not.toBeNull(); expect(talkBtn().getAttribute('aria-disabled')).toBe('true'); expect($('[data-a24="wake"]')).toBeNull();
+    await pd(); tick(VOICE_MIN_MS + 100); await pu();
+    expect(FakeRec.made).toBe(0); expect(posts).toHaveLength(0); expect(line()).toBe(VOICE_NO_SERVER);
     voiceOn = true; await act(async () => { await api.session(); });
-    expect(talkBtn()).not.toBeNull();
+    expect(talkBtn().getAttribute('aria-disabled')).toBeNull();
+    expect($('[data-a24="wake"]')).toBeNull();   // 알약은 화면에서 뺌(팀장 00:50)
     feat = false; await act(async () => { await api.session(); });   // 칸이 아예 없는 서버 = false
-    expect(talkBtn()).toBeNull();
+    expect(talkBtn().getAttribute('aria-disabled')).toBe('true');
   });
 
   it('로그인 답에는 기능 칸이 없어 로그인 뒤 GET /auth/session 의 features.voice 를 읽음 (계약 SessionFeatures · 25846c07)', async () => {
@@ -294,7 +332,7 @@ describe('말하기 (A6 · 로봇 탭)', () => {
   it('폰도 features.voice 가 없으면 말하기 단추 없음', async () => {
     feat = false; await act(async () => { await api.session(); });
     mountPhone(); serve(FakeWS.last);
-    click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
+    click(btn('조종')); click(btn('조종 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
     expect($('[data-u1-talk]')).toBeNull();
     feat = true; await act(async () => { await api.session(); });
     expect($('[data-u1-talk]')).not.toBeNull();
@@ -322,7 +360,7 @@ describe('말하기 (A6 · 로봇 탭)', () => {
     readyPc();
     await speak({ status: 404, body: { error: { code: 'NOT_FOUND', message: VOICE_ROUTE_GONE, detail: {} } } });
     expect(line()).toBe(VOICE_NO_SERVER);
-    expect(talkBtn()).toBeNull();
+    expect(talkBtn().getAttribute('aria-disabled')).toBe('true');   // W100: 단추는 남고 꺼진 꼴
   });
 
   it('로봇을 못 찾은 404 는 그 로봇 일: 서버 글만 보이고 단추는 남음 (Codex A6 2차 P2)', async () => {
@@ -330,6 +368,19 @@ describe('말하기 (A6 · 로봇 탭)', () => {
     await speak({ status: 404, body: { error: { code: 'NOT_FOUND', message: '로봇을 찾을 수 없습니다.', detail: {} } } });
     expect(line()).toBe('로봇을 찾을 수 없습니다.');
     expect(talkBtn()).not.toBeNull(); expect(voiceFeature.get()).toBe(true);
+  });
+
+  it('W76 옛 서버: voice_command 가 끝내 오지 않아도 단추는 답을 받자마자 idle · 다시 누름 · 키 조종 · 정지 그대로', async () => {
+    r7 = {}; readyReal();
+    await speak(ok({ transcript: '안녕하세요' }));
+    expect(talkBtn().getAttribute('data-voice')).toBe('idle'); expect(line()).toBe('들린 말: 「안녕하세요」');
+    tick(10_000); await flush();   // 로봇 마이크 몸 명령(voice_command)이 오지 않는 서버
+    expect(talkBtn().getAttribute('data-voice')).toBe('idle');
+    await speak(ok({ transcript: '다시' }));
+    expect(posts.length).toBe(2); expect(talkBtn().getAttribute('data-voice')).toBe('idle');
+    key('keydown', 'ArrowUp'); tick(100); expect(lastCmd()).toEqual(TABLE.up); key('keyup', 'ArrowUp'); tick(100); expect(lastCmd()).toEqual([0, 0, 0]);
+    const n = w.of('stop').length; key('keydown', 'Space'); key('keyup', 'Space'); tick(50);
+    expect(w.of('stop').length).toBeGreaterThan(n);
   });
 
   it('답을 기다리는 사이 창 blur(입력 0) → 늦게 온 이동은 「그 사이 정지돼 버림」 · 이동 0 (Codex A6 2차 P1)', async () => {
@@ -470,11 +521,21 @@ describe('말하기 (A6 · 로봇 탭)', () => {
     }
   });
 
+  it('임무 표시: 복귀는 로봇 접수(같은 run)로 기다림 끝 · 도착(CANCELED) 을 기다리지 않음 (Codex A6 P2)', () => {
+    const r = (status: string) => ({ run_id: 'run-1', status }) as never;
+    expect(shows({ op: 'return', run_id: 'run-1' } as never, r('MOVING'))).toBe(true);
+    expect(shows({ op: 'return', run_id: 'run-2' } as never, r('MOVING'))).toBe(false);
+    expect(shows({ op: 'abort', run_id: 'run-1' } as never, r('MOVING'))).toBe(false);
+  });
+
   it('정지(실기): 서버가 이미 걸었고 화면도 기존 STOP 길(rt.stop)로 한 번 더', async () => {
     r7 = {}; readyReal();
     const n0 = w.of('stop').length;
     await speak(ok({ transcript: '정지', command: 'stop', stop_delivered: true }));
     expect(w.of('stop').length).toBe(n0 + 1);
+    // 실기 로봇 탭(조종 조각): STOP 뒤 입력 0 설명 글 없음 · 섬 정지 줄 하나가 말함(W128 · leased11codex 와 같은 규칙)
+    expect($('[data-u4-notes] [data-sd-why]')).toBeNull();
+    expect(document.body.textContent).not.toContain('위 가운데 알림');
   });
 
   it('이동: 기존 cmd 틱이 duration_s 동안 그 축 · 그 뒤 0', async () => {
@@ -500,16 +561,23 @@ describe('말하기 (A6 · 로봇 탭)', () => {
     tick(200); expect(lastCmd()).toEqual([0, 0, 0]);
   });
 
-  it('엎드린 동안(조종 준비 안 됨 · 잠금은 풀림) 들린 이동은 싣지 않음 · 서면 다음 말부터', async () => {
+  it('자세 바꾸는 중(조종 준비 안 됨 · 잠금은 풀림) 들린 이동은 싣지 않음', async () => {
     readyPc();
-    push('r7', { posture: { state: 'LYING', mode: null } } as never); tick(100);
+    push('r7', { posture: { state: 'TRANSITIONING', mode: null } } as never); tick(100);
     await speak(ok(FWD));
     tick(200); expect(lastCmd()).toEqual([0, 0, 0]);
   });
 
+  it.each(['LYING', 'SITTING', 'UNKNOWN'] as const)('W116 %s 자세에서도 말한 이동을 보냄(자세로 막지 않음 · 팀장 12/01 00:09)', async (p) => {
+    readyPc();
+    push('r7', { posture: { state: p, mode: null } } as never); tick(100);
+    await speak(ok(FWD));
+    tick(200); expect(lastCmd()).toEqual([0.5, 0, 0]);
+  });
+
   it('준비 안 된 때 받은 이동은 받는 순간 버림: 곧 일어서도 그 말로 움직이지 않음 (Codex A6 2차 P2)', async () => {
     readyPc();
-    push('r7', { posture: { state: 'LYING', mode: null } } as never); tick(100);
+    push('r7', { posture: { state: 'TRANSITIONING', mode: null } } as never); tick(100);
     await speak(ok(FWD));
     expect(line()).toBe(`${heard('전진.')} · 앞으로: ${VOICE_NOT_READY}`);
     expect(voiceAxes('r7')).toBeNull();
@@ -534,7 +602,7 @@ describe('말하기 (A6 · 로봇 탭)', () => {
     expect(voiceAxes('r7')).toBeNull(); expect(lastCmd()).toEqual([0, 0, 0]);
     await speak(ok(FWD));
     tick(200); expect(lastCmd()).toEqual([0.5, 0, 0]);
-    await act(async () => { talkBtn().dispatchEvent(new Event('pointerdown', { bubbles: true, cancelable: true })); });
+    await act(async () => { talkBtn().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); });
     await flush();
     expect(voiceAxes('r7')).toBeNull();
     tick(100); expect(lastCmd()).toEqual([0, 0, 0]);
@@ -556,7 +624,7 @@ describe('말하기 (A6 · 로봇 탭)', () => {
     readyPc();
     await speak(ok({ transcript: '앉아', command: 'sit', posture: 'stand_down' }));
     expect(w.of('posture').slice(-1)[0]).toMatchObject({ action: 'stand_down', robot: 'r7' });
-    expect(line()).toBe(`${heard('앉아')} · 앉기을 보냈습니다`);
+    expect(line()).toBe(`${heard('앉아')} · 앉기를 보냈습니다`);
   });
 
   it.each([

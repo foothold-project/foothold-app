@@ -3,9 +3,10 @@ import { useEffect, useRef, useState, type HTMLAttributes, type PointerEvent } f
 import { sx, sy, stageRect, vh, vw } from './stage';
 import type { PhoneWelcome, SimProvision, SimRobot } from '../../contracts/ts';
 type SpawnFloor = NonNullable<SimProvision['spawn_floor_id']>;
-import { feedText, media, needsRelink, reasonText, useFeed, type Feed, type MediaChannel } from './media';
+import { feedText, media, needsRelink, knownReason, reasonText, useFeed, type Feed, type MediaChannel } from './media';
 import { useOrbit, viewBlock } from './extview';
 import { DEAD, HELD_RUN, RESULT, RUN_END, SAFE_NOTICE, allowed, limitCaps, runHolds, runMoving, sim, simStopText, stopping, tuned, useSim, velocity, type Sim } from './phone';
+import { StopNote } from './stopcard';
 import { KEYMAP, keyStick, type TeleopKey } from '../../contracts/teleop';
 import { runView, startBlock, startFloor, useScenarios } from './run';
 import { Sheet, Stick } from './drive';
@@ -77,7 +78,8 @@ export const plain = (t: string) => t.replace(/\s*\([A-Za-z][^)]*\)/g, '').repla
 export const say = (t: string) => {
   t = t.normalize('NFKC');   // 전각 숫자·괄호·영문(«（５０４）»)도 같은 검사로(RV-457 4)
   const k = /^(.+?) \((.+)\)$/.exec(t);
-  if (k && reasonText(k[2]) === t) return k[1];
+  if (k && reasonText(k[2]) === k[1]) return k[1];   // 옛 꼴 «한국어 (원문)»
+  if (knownReason(t)) return t;   // 팀장 11/30 13:02 뒤 reasonText 는 한국어만
   const p = plain(t);
   return !t ? '' : /[가-힣]/.test(p) && !/[A-Za-z0-9()[\]]/.test(p) ? p : '로봇에서 영상을 받지 못하고 있습니다';
 };
@@ -88,8 +90,8 @@ export const More = ({ n, open, toggle }: { n: number; open: boolean; toggle: ()
   ? <button type="button" className="dv-more" aria-expanded={open} aria-label={open ? '알림 접기' : `알림 ${n}개 더 보기`} data-notes-more onClick={toggle}>{open ? '접기' : `+${n} 더 보기`}</button> : null;
 /** 알림 칸 줄들: 마지막 줄 오른쪽 끝에 «+N 더 보기»(같은 줄 · 카드가 한 줄 짧아짐) */
 export const Notes = ({ slot }: { slot: ReturnType<typeof useSlot> }) => <>{slot.show.map((t, i) => i === slot.show.length - 1 && slot.more > 0
-  ? <div key={t} className="dv-note-row" data-notes-row><p className="dv-note" role="status">{t}</p><More n={slot.more} open={slot.open} toggle={slot.toggle} /></div>
-  : <p key={t} className="dv-note" role="status">{t}</p>)}</>;
+  ? <div key={t} className="dv-note-row" data-notes-row><p className="dv-note" role="status"><StopNote>{t}</StopNote></p><More n={slot.more} open={slot.open} toggle={slot.toggle} /></div>
+  : <p key={t} className="dv-note" role="status"><StopNote>{t}</StopNote></p>)}</>;
 export function useTick(on: boolean) {
   const [, t] = useState(0);
   useEffect(() => { if (!on) return; const i = setInterval(() => t((n) => n + 1), 1000); return () => clearInterval(i); }, [on]);
@@ -142,7 +144,7 @@ const runText = (l: Link) => {
 export const stopText = simStopText;
 
 /** 잠금 사유 OUTPUT_STALLED(에이전트 출력 지연 → 0·STOP·잠금) 안내. 해제 판정은 에이전트 몫이라 단추 동작은 그대로 */
-export const STALLED = '출력이 늦어져 로봇을 멈췄습니다 · 다시 잠금 해제하면 이어집니다.';
+export const STALLED = '출력 늦어 멈춤 · 잠금 풀면 이어짐';
 
 /** MuJoCo 시뮬(mobile/sim) 열기 주소. 앱 안 = 앱 번들(앱 시작 화면과 같은 출처, from=server 면 «집» = 뒤로),
  *  웹 = 같은 출처 /sim/(배포가 싣는다, from=web 면 «집» = 웹 «시뮬» 화면) */
@@ -177,13 +179,15 @@ export function SimLaunch({ me, view }: { me: string; view?: boolean; admin?: bo
   const resume = s.mine.find((r) => r.state === 'RUNNING' && r.owner_id === me);
   let body;
   if (s.step === 'starting') body = <p className="lv-note" role="status" data-sim="starting">시뮬 로봇을 띄우는 중입니다 · {worldName(s, s.robot?.world_id ?? world)} ({Math.floor((performance.now() - s.since) / 1000)}초). 실제 시뮬은 2분 넘게 걸릴 수 있습니다.</p>;
-  else if (s.step === 'unsure') body = <><p className="fh-why" role="status" data-sim="unsure">확인 중 · {s.err} {s.slotBusy ? '남의 로봇일 수 있어 내 것으로 확인되기 전에는 정리하지 않습니다.' : '서버에는 «띄우는 중»으로 남았을 수 있습니다. 목록을 다시 확인하거나 정리하세요.'}</p>
+  else if (s.step === 'unsure') body = <><p className="fh-why" role="status" data-sim="unsure">확인 중 · {s.err} {s.slotBusy ? '남의 로봇일 수 있어 내 것으로 확인되기 전에는 정리하지 않습니다.' : '서버에는 띄우는 중으로 남았을 수 있습니다. 목록을 다시 확인하거나 정리하세요.'}</p>
     <div className="fh-row"><button type="button" className="btn" onClick={() => sim.recheck()}>다시 확인</button>{!s.slotBusy && <button type="button" className="btn" onClick={() => sim.end()}>정리</button>}</div></>;
   else if (s.step === 'linking') body = l?.at === 'closed'
     ? <><p className="fh-why" role="status" data-sim="link-fail">{l.why}</p>
         <div className="fh-row">{l.code !== 403 && <button type="button" className="btn pri" disabled={!!wait} onClick={() => sim.connect()}>{wait ? `다시 연결(${wait}초 뒤)` : '다시 연결'}</button>}<button type="button" className="btn" onClick={() => sim.end()}>끝내기</button></div></>
     : <p className="lv-note" role="status" data-sim="linking">출입증을 받아 {s.robot && short(s.robot.robot_id)} 에 직접 연결하는 중입니다…</p>;
-  else if (s.step === 'drive') body = <p className="lv-note" role="status" data-sim="small">시뮬이 작은 창에 떠 있습니다 · 작은 창의 «크게 보기»로 조종 화면에 돌아갑니다.</p>;   // 나가기 뒤 작은 창(App SimPip)
+  else if (s.step === 'drive') body = <p className="lv-note" role="status" data-sim="small">시뮬이 작은 창에 떠 있습니다 · 작은 창의 크게 보기로 조종 화면에 돌아갑니다.</p>;   // 나가기 뒤 작은 창(App SimPip)
+  else if (s.step === 'handoff') body = <><p className="lv-note" role="status" data-sim="handoff">조종 화면을 여는 중입니다 · 로봇 목록에 들어오면 엽니다.</p>   {/* 시뮬 = 실기: 서버 경유 조종 화면으로 넘기는 중 */}
+    <div className="fh-row"><button type="button" className="btn" data-sim-retry-open onClick={() => sim.retryOpen()}>다시 확인</button></div></>;
   else if (s.step === 'ending') body = <p className="lv-note" role="status" data-sim="ending">조종권을 반납하고 시뮬 로봇을 정리하는 중입니다…</p>;
   else if (s.step === 'checking') body = <><p className="fh-why" role="status" data-sim="checking">확인 중 · {s.err} {s.listed && s.robot && (s.mine.some((r) => r.robot_id === s.robot!.robot_id) ? '목록에 아직 있습니다.' : '목록에는 없지만 정리됐다고 단정할 수 없습니다.')}</p>
     <div className="fh-row"><button type="button" className="btn pri" onClick={() => sim.end()}>다시 끝내기</button><button type="button" className="btn" onClick={() => sim.load()}>다시 확인</button><button type="button" className="btn" onClick={() => sim.reset()}>처음으로</button></div></>;
@@ -195,14 +199,14 @@ export function SimLaunch({ me, view }: { me: string; view?: boolean; admin?: bo
       <button type="button" className="btn" onClick={() => sim.cleanupSlot(r)}>정리</button></li>)}</ul>}
     {s.mine.length > 0 && <ul className="dv-cards" aria-label="내 시뮬 로봇">{s.mine.map((r) => <li key={r.robot_id} className="card dv-card">
       <div className="fh-row"><b>{short(r.robot_id)}</b><Chip tone="off" text="시뮬" /><span className="lbl">{worldName(s, r.world_id)} · {STATE[r.state]}</span></div>
-      <div className="fh-row">{r !== resume && <button type="button" className="btn pri" onClick={() => sim.attach(r)}>{view ? '보기' : '직접 연결'}</button>}<button type="button" className="btn" onClick={() => sim.end(r)}>{r.state === 'ERROR' ? '정리' : '끝내기'}</button></div></li>)}</ul>}
+      <div className="fh-row">{r !== resume && <button type="button" className="btn pri" onClick={() => sim.attach(r)}>{view ? '보기' : '조종 화면 띄우기'}</button>}<button type="button" className="btn" onClick={() => sim.end(r)}>{r.state === 'ERROR' ? '정리' : '끝내기'}</button></div></li>)}</ul>}
     {!only && <fieldset className="fh-field" style={{ border: 0, padding: 0, margin: 0 }} data-sim-engine><legend>시뮬</legend>
       <ul className="fh-list" aria-label="시뮬 고르기">{([['mujoco', 'MuJoCo', '이 기기에서 계산'], ['gazebo', 'Gazebo', gz ? '서버에서 계산' : `서버에서 계산 · ${!s.worldsOk ? '월드 목록을 받지 못해' : s.managerError ? '시뮬 관리자에 닿지 않아' : '서버에 띄울 월드가 없어'} 지금 고를 수 없음`]] as const).map(([id, name, note]) =>
         <li key={id}><label className="fh-row">
           <input type="radio" name="sim-engine" value={id} checked={(app ? 'mujoco' : 'gazebo') === id} disabled={id === 'gazebo' && !gz} onChange={() => pickEngine(id)} />
           <span><b>{name}</b><br /><small className="lbl">{note}</small></span></label></li>)}</ul></fieldset>}
     {app ? only ? <><SimPick /><p className="lv-note">폰 안에서 도는 시뮬, 서버 필요 없음</p></>
-      : <p className="lv-note" data-sim-mujoco>MuJoCo 는 위 지도 고르기에서 지도를 연 뒤 «시뮬 열기»로 이 브라우저에서 엽니다.</p> : <>
+      : <p className="lv-note" data-sim-mujoco>MuJoCo 는 위 지도 고르기에서 지도를 연 뒤 시뮬 열기로 이 브라우저에서 엽니다.</p> : <>
     {s.catalog && (worlds.length ? <fieldset className="fh-field" style={{ border: 0, padding: 0, margin: 0 }}><legend>지도(월드)</legend>
       <ul className="fh-list" aria-label="월드 목록">{worlds.map((w) => <li key={w.id}><label className="fh-row">
         <input type="radio" name="sim-world" value={w.id} checked={w.id === world} onChange={() => setPick(w.id)} />
@@ -218,13 +222,13 @@ export function SimLaunch({ me, view }: { me: string; view?: boolean; admin?: bo
     <h2>{title}</h2>
     {body}
     {s.step !== 'unsure' && s.step !== 'checking' && msg}
-    {stop && <p className="fh-why" role="status" data-sim-stop>{stop}</p>}
+    {stop && <p className="fh-why" role="status" data-sim-stop><StopNote>{stop}</StopNote></p>}
   </section>;
 }
 
 export const CAM = { wait: '영상 기다리는 중', none: '영상 없음 · 로봇이 영상을 보내지 않습니다', lost: '영상 연결이 끊겼습니다. 조종·STOP 에는 영향이 없습니다', off: '이 로봇은 영상을 보내지 않습니다', frame: '' };
 export type Cam = 'rgb' | 'external';
-const CAM_NAME: Record<Cam, string> = { rgb: 'RGB 영상', external: '외부 카메라 영상' };
+const CAM_NAME: Record<Cam, string> = { rgb: '카메라 영상', external: '외부 카메라 영상' };
 /** 영상 한 칸: RGB 는 로봇이 media/1 로 알리면 그것, 아니면 옛 카메라 경로(§13.8). 외부 카메라는 media/1 만 — 없으면 이유 글(RGB 로 바꿔 끼우지 않음).
  *  보이는 동안만 그 채널을 받는다. 받는 중·새것이 아니면 그림 대신 이유(지난 그림을 지금 것처럼 두지 않음). quiet = 이유 글 숨김(안내 줄과 겹칠 때·작은 칸).
  *  clean = 폰 조종 화면: 실기와 같은 거르기(why · 내부 규약명 media/1 · 영문 원문 괄호를 뺌, 11-28). PC 시뮬 탭은 그대로 */
@@ -256,7 +260,7 @@ function ScenarioBar({ s, r, started }: { s: Sim; r: SimRobot; started: () => vo
   const { list, retry } = useScenarios(floors, !!world?.map_id), [pick, setPick] = useState('');
   const picked = Array.isArray(list) ? list.find((x) => x.id === pick) : undefined, block = startBlock(s, picked, floors);
   const note = !world?.map_id ? '이 월드에 묶인 지도가 없어 시나리오가 없습니다.' : list === 'wait' ? '시나리오를 불러오는 중…'
-    : list === 'fail' ? '시나리오 목록을 받지 못했습니다.' : !list.length ? '이 지도에 시나리오가 없습니다.' : picked ? block || '«실행»을 누르면 고른 시나리오를 시작합니다.' : '실행할 시나리오를 고르세요.';
+    : list === 'fail' ? '시나리오 목록을 받지 못했습니다.' : !list.length ? '이 지도에 시나리오가 없습니다.' : picked ? block || '실행을 누르면 고른 시나리오를 시작합니다.' : '실행할 시나리오를 고르세요.';
   return <div className="dv-strip" role="group" aria-label="시나리오 목록" data-sim-scn>
     <p className="dv-note" id="sim-scn-note" role="status">{note}</p>
     {(Array.isArray(list) && list.length > 0 || list === 'fail') && <div className="dv-strip-row">
@@ -363,9 +367,9 @@ export function SimDrive({ shrink = () => sim.reset() }: { shrink?: (cam: Cam) =
     stop,
     stalled && STALLED,
     leaving === 'wait' && '조종권을 반납하고 나가는 중입니다…',
-    leaving === 'fail' && '조종권 반납을 확인하지 못했습니다 · 입력은 0 입니다. 다시 반납하거나 STOP 을 누르세요.',
+    leaving === 'fail' && '조종권 반납을 확인하지 못했습니다 · 입력은 0 입니다. 다시 반납하거나 STOP 단추를 누르세요.',
     l.at === 'closed' && l.why,
-    open && left < 60 && (moving ? `출입증 ${Math.max(0, left)}초 남음 · 만료되면 실행이 일시정지됩니다. 다시 연결한 뒤 이 화면에서 «이어서»를 누르세요.`
+    open && left < 60 && (moving ? `출입증 ${Math.max(0, left)}초 남음 · 만료되면 실행이 일시정지됩니다. 다시 연결한 뒤 이 화면에서 이어서를 누르세요.`
       : `출입증 ${Math.max(0, left)}초 남음 · 만료되면 로봇이 멈추고 조종권이 비워집니다. 새 출입증으로 다시 연결하세요.`),
     // 영상 자리 글을 안내 줄로 옮긴 것(알림 아님) · 영상 칸처럼 늘 보임
     hideCam && (cam === 'rgb' && !media.has('rgb') ? (l.cam === 'lost' || l.cam === 'none') && CAM[l.cam] : relink(cam) && why(media.get()[cam], cam)),
@@ -409,7 +413,7 @@ export function SimDrive({ shrink = () => sim.reset() }: { shrink?: (cam: Cam) =
       {hasMap && mini && <button type="button" className="dv-mini" aria-label={big ? '영상 크게' : '지도 크게'} data-sim-mini onClick={() => setBig(!big)}>{big ? video(true) : <SimMap m={fm} />}</button>}
       <button type="button" className="dv-gear dv-leave" aria-label="나가기" disabled={leaving === 'wait'} data-sim-leave onClick={leave}>{ICON.back}</button>
       <div className="dv-cams" role="group" aria-label="영상 고르기">
-        {(['external', 'rgb'] as const).map((c) => <button key={c} type="button" aria-pressed={cam === c} data-cam-pick={c} onClick={() => setCam(c)}>{c === 'external' ? '외부' : 'RGB'}</button>)}
+        {(['external', 'rgb'] as const).map((c) => <button key={c} type="button" aria-pressed={cam === c} data-cam-pick={c} onClick={() => setCam(c)}>{c === 'external' ? '외부' : '카메라'}</button>)}
       </div>
       {cam === 'external' && (orbitWhy || orbitNote) && hint && !hideCam && !(big && hasMap && mini) && <p className="dv-orbit-why" data-orbit-why>{orbitWhy || orbitNote}</p>}
       <div className="dv-top" aria-label="상태" data-tone={r.state === 'RUNNING' ? lock.tone : 'off'} data-sim-pill>

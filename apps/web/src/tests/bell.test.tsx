@@ -68,3 +68,24 @@ describe('PC 머리줄 종 칸 스크롤 0', () => {
     expect(box.querySelector('[data-bell-all]')).toBeNull();
   });
 });
+
+// A4 #643 (894578c7): 새 알림 LEASE_OWNER_CHANGED · LEASE_PERIOD_END. 영어 = 코드로 지은 글(translate="no") · 한국어 = 서버 글 · 제목은 사전
+describe('[A4 #643] 알림 본문 영어(message_code)', () => {
+  it('담당 바뀜 · 조종권 기간 끝: 영어 본문 · 한국어 본문', async () => {
+    const items = [
+      { ...NOTE, id: 'n2', title: '담당 바뀜', body: '22:01 김총괄님의 결재로 Go2-7 담당이 바뀌었습니다.', title_code: 'NOTICE_LEASE_OWNER_CHANGED', message_code: 'LEASE_OWNER_CHANGED', message_params: { time: '22:01', person: '김총괄', robot: 'Go2-7' } },
+      { ...NOTE, id: 'n3', title: '조종권 기간 끝', body: '22:01 요청한 기간이 끝나 Go2-7 조종권이 담당자에게 돌아갔습니다.', title_code: 'NOTICE_LEASE_PERIOD_END', message_code: 'LEASE_PERIOD_END', message_params: { time: '22:01', robot: 'Go2-7' } },
+    ];
+    for (const [lang, a, b] of [['en', "Go2-7 owner changed on 김총괄's approval.", 'The requested period ended, so the Go2-7 lease went back to its owner.'],
+      ['ko', '김총괄님의 결재로 Go2-7 담당이 바뀌었습니다.', '요청한 기간이 끝나 Go2-7 조종권이 담당자에게 돌아갔습니다.']] as const) {
+      act(() => root?.unmount()); localStorage.setItem('fh.lang', lang);
+      vi.spyOn(api, 'notifications').mockResolvedValue({ items, unread_count: 2, next_cursor: null } as never);
+      await act(async () => { root = createRoot(box); root.render(<Bell />); });
+      openIt(); await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
+      const said = [...box.querySelectorAll<HTMLElement>('[data-bell-said]')].map((x) => x.textContent);
+      expect(said).toEqual([a, b]);
+      expect(box.querySelector('[data-bell-said]')!.getAttribute('translate')).toBe(lang === 'en' ? 'no' : null);
+    }
+    localStorage.removeItem('fh.lang');
+  });
+});

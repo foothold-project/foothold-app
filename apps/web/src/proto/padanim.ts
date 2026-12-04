@@ -15,12 +15,15 @@ export const PAD = { charge: { col: 0x00c389, rings: [[0.34, 0.85], [0.40, 0.3]]
  *  진하기는 첫 층 top.op[0] 에서 꼭대기 top.op[1] 까지 같은 비로 흐려진다. 안 A · B 는 꼭대기 0.25 m · 0.065(옛 값) */
 export const PAD_TOP = { dy: 0.25, scale: 0.9, op: [0.5, 0.065] } as const;
 /** 확정 안 C(팀장 03:14 «촘촘한 줄(B) · 위로 갈수록 연해져 덜 보임 → 층을 더 올려 로봇 몸까지 덮게»):
- *  꼭대기 0.40 m(Go2 서 있는 몸 위) · 11 층(층 간격 0.036 m = B 와 같은 촘촘함) · 꼭대기 진하기 0.18(전 0.065 · 위에서도 보이게) */
-export const PAD_TOP_C = { dy: 0.4, scale: 0.9, op: [0.5, 0.18] } as const;
+ *  꼭대기 0.40 m(Go2 서 있는 몸 위) · 11 층(층 간격 0.036 m = B 와 같은 촘촘함).
+ *  진하기는 옛 값(PAD_TOP.op · 아래 0.5 → 꼭대기 0.065)으로 되돌림(팀장 11/30 14:26 「고리가 모두 같은 진하기 · 예전처럼 위로 갈수록 옅어지게」 · 11:28 ~ 꼭대기 0.18 은 아래위 차가 안 보였음) */
+export const PAD_TOP_C = { dy: 0.4, scale: 0.9, op: PAD_TOP.op } as const;
 type PadTop = { dy: number; scale: number; op: readonly [number, number] };
+/** 오르는 고리 진하기 한 곳(관제 타일 padFlow · 로봇 탭 padTick 같이 씀): 높이 몫 h(바닥 0 → 꼭대기 1)에 따라 op[0] 에서 op[1] 까지 같은 비로 흐려짐 */
+export const padFade = (h: number, op: readonly [number, number] = PAD_TOP_C.op) => op[0] * (op[1] / op[0]) ** Math.min(1, Math.max(0, h));
 export function padRise(n: number, top: PadTop = PAD_TOP) {
   const k = Array.from({ length: n + 1 }, (_, i) => i), f = (i: number) => (n > 1 ? (i - 1) / (n - 1) : 0);
-  return { scale: k.map((i) => 1 - (1 - top.scale) * (i / n)), dy: top.dy / n, op: k.map((i) => (i === 0 ? 1 : top.op[0] * (top.op[1] / top.op[0]) ** f(i))) };
+  return { scale: k.map((i) => 1 - (1 - top.scale) * (i / n)), dy: top.dy / n, op: k.map((i) => (i === 0 ? 1 : padFade(f(i), top.op))) };
 }
 /** 안 A = 5 층 · 안 B = 7 층(꼭대기 0.25 m) · 안 C = 11 층(꼭대기 0.40 m · 확정). 이 한 줄로 고른다 */
 export const PAD_PLANS = { A: 5, B: 7, C: 11 } as const;
@@ -71,7 +74,7 @@ export function padGroup(kind: 'charge' | 'check', light = false, rise = PAD_RIS
   for (let k = 1; k < rise.scale.length; k++) {
     const layer = new THREE.Group(); layer.name = `rise-${k}`;
     layer.scale.set(rise.scale[k], 1, rise.scale[k]); layer.position.y = rise.dy * k; layer.visible = false;
-    for (const [pts, op] of shapes) layer.add(px > 0 ? thick(pts, soft, op * rise.op[k], px) : loop(pts, soft, op * rise.op[k]));
+    for (const [pts, op] of shapes) { const l = px > 0 ? thick(pts, soft, op * rise.op[k], px) : loop(pts, soft, op * rise.op[k]); l.userData.op0 = op; layer.add(l); }
     up.add(layer);
   }
   return g;
@@ -82,4 +85,53 @@ export function padTick(g: THREE.Object3D, t: number, calm = calmMotion()) {
   const rise = g.getObjectByName('rise'); if (!rise) return;
   const n = calm ? 0 : padStep(t, rise.children.length + 1);
   rise.children.forEach((l, i) => { l.visible = i < n; });
+}
+
+/** 관제 타일 가드 흐름(팀장 11/30 03:25 「탕탕탕 끊김 → 조금 느리게 · 시작과 끝을 부드럽게 · 고리가 이어서 흐르듯 · 이음새 · 점프 없이」).
+ *  박 계단(padTick) 대신 고리 n 개가 바닥에서 꼭대기(PAD_TOP_C)까지 이어서 오른다. 고리 i 의 자리 u = frac(t / period + i · lag) · 높이 · 크기 = curve(u),
+ *  진하기 = 꼭대기 진하기 × sin(πu)^fade(u 0 · 1 에서 0 → 고리가 돌아 바닥으로 갈 때 보이지 않아 이음새 · 점프 없음).
+ *  안 A ~ D 는 곡선 · 주기 · 위상차가 다르다(영상 비교 · verify-1130/w11/guard-anim/README.md). 고른 안 = GUARD_FLOW */
+export type GuardFlow = { n: number; period: number; curve: 'sine' | 'cubic' | 'quint' | 'quad' | 'lin'; lag: number; fade: number; peak: number; top?: number; edge?: number };
+export const GUARD_CURVES: Record<GuardFlow['curve'], (u: number) => number> = {
+  sine: (u) => (1 - Math.cos(Math.PI * u)) / 2,
+  quad: (u) => (u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2),
+  cubic: (u) => (u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2),
+  quint: (u) => u * u * u * (u * (u * 6 - 15) + 10),   // smootherstep
+  lin: (u) => u,   // 고른 속도 · 고리 사이 높이가 늘 같음(안 E)
+};
+/** 가드 흐름(안 E) 꼭대기 진하기 = 로봇 탭 고리 꼭대기(PAD_TOP_C.op[1] 0.065)의 0.75 배 = 0.04875.
+ *  팀장 11/30 16:13 「끝으로 갈수록 옅어지는 것도 좋은데 지금보다 25% 정도 더 옅게」(W87). 아래 0.5 와 로봇 탭 고리(PAD_TOP · PAD_TOP_C)는 그대로 */
+export const GUARD_TOP_OP = PAD_TOP_C.op[1] * 0.75;
+export const GUARD_FLOWS: Record<'A' | 'B' | 'C' | 'D' | 'E', GuardFlow> = {
+  A: { n: 4, period: 3.6, curve: 'sine', lag: 1 / 4, fade: 1, peak: 0.55 },
+  B: { n: 3, period: 4.2, curve: 'cubic', lag: 1 / 3, fade: 1.2, peak: 0.6 },
+  C: { n: 4, period: 3.2, curve: 'quad', lag: 0.11, fade: 1, peak: 0.55 },
+  D: { n: 6, period: 4.8, curve: 'quint', lag: 1 / 6, fade: 1.5, peak: 0.5 },
+  /** 안 E(팀장 11/30 11:26 「가드 간격이 왜 높아졌나 · 어제는 이렇게 안 높았다」): 어제 승인 안 C 의 촘촘함 그대로 흐름으로.
+   *  고리 11 개 · 위상차 1/11 · 고른 속도 = 고리 사이 0.40 / 11 = 0.036 m(안 C 층 간격과 같음 · 안 A 는 4 고리 · 1/4 이라 약 0.10 m, 가운데 0.16 m).
+   *  진하기는 padFade(아래 0.5 → 꼭대기 GUARD_TOP_OP)로 흐려지고, 바닥 · 꼭대기 edge 몫 안에서만 0 으로 부드럽게 들고 남(이음새 · 점프 없음) */
+  E: { n: 11, period: 3.6, curve: 'lin', lag: 1 / 11, fade: 1, peak: PAD_TOP_C.op[0], top: GUARD_TOP_OP, edge: 0.09 },
+};
+export const GUARD_FLOW: keyof typeof GUARD_FLOWS = 'E';
+/** 주소 ?guard=A|B|C|D 로 안을 덮어씀(영상 비교용). 다른 값 · 없음 = GUARD_FLOW */
+export const guardFlowOf = (): keyof typeof GUARD_FLOWS => {
+  try { const v = new URLSearchParams(location.search || location.hash.split('?')[1] || '').get('guard'); return v === 'A' || v === 'B' || v === 'C' || v === 'D' || v === 'E' ? v : GUARD_FLOW; } catch { return GUARD_FLOW; }
+};
+const GUARD_NOW = guardFlowOf();
+/** 고리 하나의 t 초 자리(높이 몫 y · 크기 · 진하기 몫 a). 같은 t 면 늘 같은 값(시계만 따름) */
+export function guardRing(f: GuardFlow, i: number, t: number, top: { dy: number; scale: number } = PAD_TOP_C) {
+  const x = t / f.period + i * f.lag, u = x - Math.floor(x), e = GUARD_CURVES[f.curve](u);
+  if (f.top == null) return { u, y: top.dy * e, scale: 1 - (1 - top.scale) * e, a: f.peak * Math.sin(Math.PI * u) ** f.fade };
+  const w = f.edge ?? 0.1, ramp = (x: number) => { const k = Math.min(1, Math.max(0, x / w)); return k * k * (3 - 2 * k); };
+  return { u, y: top.dy * e, scale: 1 - (1 - top.scale) * e, a: padFade(e, [f.peak, f.top]) * ramp(u) * ramp(1 - u) };
+}
+/** 오르는 층 무리(padGroup 'rise')를 흐름으로: 앞 n 층만 쓰고 자리 · 크기 · 진하기를 매 판 바꿈. 움직임 줄이기면 바닥만(padTick 과 같음) */
+export function padFlow(g: THREE.Object3D, t: number, f: GuardFlow = GUARD_FLOWS[GUARD_NOW], calm = calmMotion()) {
+  const rise = g.getObjectByName('rise'); if (!rise) return;
+  rise.children.forEach((l, i) => {
+    if (calm || i >= f.n) { l.visible = false; return; }
+    const r = guardRing(f, i, t); l.visible = r.a > 0.002;
+    l.position.y = r.y; l.scale.set(r.scale, 1, r.scale);
+    for (const c of l.children) { const m = (c as THREE.Line).material as THREE.Material & { opacity: number }; if (m && typeof c.userData.op0 === 'number') m.opacity = c.userData.op0 * r.a; }
+  });
 }

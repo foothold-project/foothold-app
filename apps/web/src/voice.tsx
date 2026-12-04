@@ -3,10 +3,12 @@
 // 정지: 서버가 이미 STOP 을 걸었다. 화면도 기존 rt.stop 을 한 번 더 보낸다(정지는 겹쳐도 안전 · 정지 줄이 기존 길로 뜸).
 // 이동: 기존 조종 틱(serverdrive · drive 의 rt.cmd 50 ms)이 duration_s 동안 이 축을 쓰고 그 뒤 0. STOP · 새 말 · 손 입력이 오면 버린다.
 // 임무 재개 · 복귀 = ScreenRunControl(rt.run) · 앉기 · 일어서기 = ScreenPosture(rt.posture). 조종권이 없으면 기존 안내 글.
+import { eulReul } from './fake';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, ApiFail, voiceFeature } from './api';
 import { rt } from './rt';
 import { ACT_NEED_LEASE } from './robotact';
+import { ACTION_NAMES } from './actioncopy';
 import { command, type Tok } from './serverdrive';
 import type { VoiceCommand, VoiceResult } from '../../contracts/ts';
 
@@ -14,6 +16,8 @@ export const VOICE_MAX_MS = 10_000;
 export const VOICE_NAME: Partial<Record<VoiceCommand, string>> = {
   forward: '앞으로', back: '뒤로', left: '왼쪽 옆걸음', right: '오른쪽 옆걸음', turn_left: '왼쪽으로 돌기', turn_right: '오른쪽으로 돌기',
   turn_around: '뒤로 돌기', stop: '정지', resume: '재개', return: '복귀', sit: '앉기', stand: '일어서기',
+  lie_down: '엎드리기', status: '상태 알려줘',
+  Greet: ACTION_NAMES.Greet, Heart: ACTION_NAMES.Heart, Hello: ACTION_NAMES.Hello, Stretch: ACTION_NAMES.Stretch, pair_qr: 'QR 등록',   // 몸 동작은 robotact 단추 이름 · pair_qr 은 로봇 탭 「QR 등록」   // lie_down 의 자세는 posture stand_down 으로 온다
 };
 /** 오류 코드 · 상태 → 쉬운 말 한 줄 (lead 17:08) */
 export const VOICE_WHY = {
@@ -28,8 +32,72 @@ export const VOICE_WHY = {
 } as const;
 export const heard = (t: string) => `들린 말: 「${t.trim() || '없음'}」`;
 
-/** 서버가 말하기를 지원할 때만 단추를 보인다(features.voice) */
-export const useVoiceOn = () => useSyncExternalStore(voiceFeature.sub, voiceFeature.get);
+/** 이 기기에서 말하기를 쓸지(설정 · 조작 · 음성 스위치 u9_7). 이 기기에만 기억(localStorage fh.voice · lang.tsx 와 같은 방식), 못 읽으면 켬 */
+const PREF_KEY = 'fh.voice';
+let pref = (() => { try { return localStorage.getItem(PREF_KEY) !== 'off'; } catch { return true; } })();
+const prefSubs = new Set<() => void>();
+export const voicePref = {
+  get: () => pref,
+  sub: (f: () => void) => { prefSubs.add(f); return () => { prefSubs.delete(f); }; },
+  set: (on: boolean) => { try { localStorage.setItem(PREF_KEY, on ? 'on' : 'off'); } catch { /* 기억 못 해도 이 탭에는 반영 */ } if (on !== pref) { pref = on; prefSubs.forEach((f) => f()); } },
+};
+export const useVoicePref = () => useSyncExternalStore(voicePref.sub, voicePref.get);
+/** 서버가 말하기를 지원하고(features.voice) 이 기기에서 켰을 때만 단추를 보인다 */
+export const useVoiceOn = () => { const server = useSyncExternalStore(voiceFeature.sub, voiceFeature.get), mine = useVoicePref(); return server && mine; };
+
+/** 파형 막대 수(시안 u9_7 열네 개) */
+export const MIC_BARS = 14;
+/** 소리 크기(시간 영역 바이트 0~255, 128 = 조용) → 0~1. 실효값을 키워 말소리가 막대를 채우게 */
+export function micLevel(buf: Uint8Array): number {
+  if (!buf.length) return 0;
+  let s = 0;
+  for (const b of buf) { const x = (b - 128) / 128; s += x * x; }
+  return Math.min(1, Math.sqrt(s / buf.length) * 4);
+}
+/** 설정 화면의 «누르는 동안 듣기»: 누르는 동안만 마이크를 열어(getUserMedia + AnalyserNode) 막대 MIC_BARS 개 크기를 보여 주고, 떼면 끈다.
+ *  로봇이 정해지지 않은 화면이라 서버로 보내지 않는다(명령은 로봇 탭 · 폰 조종의 useVoice). why = 못 들은 까닭 한 줄(VOICE_WHY) */
+export function useMicTest() {
+  const [bars, setBars] = useState<number[]>(() => Array(MIC_BARS).fill(0));
+  const [on, setOn] = useState(false), [why, setWhy] = useState('');
+  const cur = useRef<{ stream?: MediaStream; ctx?: AudioContext; raf?: number; held: boolean; n: number }>({ held: false, n: 0 });
+  const stop = () => {
+    const c = cur.current; c.held = false;
+    if (c.raf != null) cancelAnimationFrame(c.raf);
+    c.stream?.getTracks().forEach((t) => t.stop()); void c.ctx?.close().catch(() => {});
+    cur.current = { held: false, n: c.n };
+    setOn(false); setBars(Array(MIC_BARS).fill(0));
+  };
+  useEffect(() => {
+    let live = true;   // 들어올 때 이미 막힌 권한이면 누르기 전에 까닭을 보인다
+    const q = navigator.permissions?.query?.({ name: 'microphone' as PermissionName });
+    q?.then((p) => { if (live && p.state === 'denied') setWhy(VOICE_WHY.NO_MIC); }, () => {});
+    return () => { live = false; stop(); };
+  }, []);
+  const down = async () => {
+    const c = cur.current;
+    if (c.held) return;
+    const me = ++c.n; c.held = true; setWhy('');
+    if (!navigator.mediaDevices?.getUserMedia || typeof AudioContext === 'undefined') { c.held = false; setWhy(VOICE_WHY.NO_RECORDER); return; }
+    setOn(true);
+    let stream: MediaStream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch { if (cur.current.n === me) { cur.current.held = false; setOn(false); setWhy(VOICE_WHY.NO_MIC); } return; }
+    if (cur.current.n !== me || !cur.current.held) { stream.getTracks().forEach((t) => t.stop()); return; }   // 허락을 기다리는 사이 뗌
+    const ctx = new AudioContext(), an = ctx.createAnalyser();
+    an.fftSize = 512; ctx.createMediaStreamSource(stream).connect(an);
+    const buf = new Uint8Array(an.fftSize);
+    Object.assign(cur.current, { stream, ctx });
+    const tick = () => {
+      if (!cur.current.held) return;
+      an.getByteTimeDomainData(buf);
+      const v = micLevel(buf);
+      setBars((b) => [...b.slice(1), v]);
+      cur.current.raf = requestAnimationFrame(tick);
+    };
+    tick();
+  };
+  return { bars, on, why, down, up: stop };
+}
 /** 실기 말 이동(mai 19:02 · 팀장 17:41): 키와 같은 고정 명령표 값(serverdrive TABLE · 서버 ALLOWED)으로만, 짧게 VOICE_REAL_S 초 뒤 0 */
 export const VOICE_REAL_S = 2;
 /** 실기 말 → 키 낱말(키보드와 같은 표 칸). 뒤로 돌기는 표에 「반 바퀴」 가 없어 실기에서는 움직이지 않음 */
@@ -95,14 +163,14 @@ export function applyVoice(id: string, v: VoiceResult, late: (m: string) => void
     const run = l.state?.run;
     if (!l.lease) return `${h} · ${name}: ${ACT_NEED_LEASE}`;
     if (!run) return `${h} · ${name}: 진행 중인 임무가 없습니다`;
-    return rt.run(id, v.run_op, { run_id: run.run_id }) === false ? `${h} · ${name}: 서버 연결을 확인하세요` : `${h} · ${name}을 보냈습니다`;
+    return rt.run(id, v.run_op, { run_id: run.run_id }) === false ? `${h} · ${name}: 서버 연결을 확인하세요` : `${h} · ${name}${eulReul(name)} 보냈습니다`;
   }
   if (v.posture) {
     if (!l.lease) return `${h} · ${name}: ${ACT_NEED_LEASE}`;
     let sent = false, why: string | null = null;
     rt.posture(id, v.posture, (w) => { if (sent) { if (w) late(`${h} · ${name}: ${w}`); } else why = w; });   // 서버 답은 보통 늦게 온다
     sent = true;
-    return why ? `${h} · ${name}: ${why}` : `${h} · ${name}을 보냈습니다`;
+    return why ? `${h} · ${name}: ${why}` : `${h} · ${name}${eulReul(name)} 보냈습니다`;
   }
   return h;
 }
@@ -128,6 +196,7 @@ export const VOICE_MIN_MS = 300;
  *  누름마다 번호(press). 마이크 허락을 기다리는 사이 떼면(up) 그 누름은 끝: 허락이 와도 트랙을 바로 끄고 녹음 · 보냄 0 (reviewer 17:48 · 뗀 뒤 9.7 초 녹음 → 로봇 이동을 막음) */
 /** gate = 조종 화면의 지금 상태(답을 받는 순간 읽음) · 녹음을 뗀 뒤 브라우저가 끝을 알릴 때까지(onstop) 단추는 바쁨 (Codex A6 2차 P2) */
 export function useVoice(id: string, say: (m: string) => void, real: boolean, gate?: VoiceGate) {
+  useVoiceCommand(id, say, real, gate);   // 로봇 마이크가 들은 몸 명령도 이 조종 화면이 같은 길로(확인 창 없음 · lead 13:39)
   const [phase, setPhaseState] = useState<VoicePhase>('idle');
   const phaseRef = useRef<VoicePhase>('idle'), setPhase = (x: VoicePhase) => { phaseRef.current = x; setPhaseState(x); };
   const rec = useRef<{ r: MediaRecorder; stream: MediaStream; t: number; at: number; end?: number } | null>(null), live = useRef(true), sayRef = useRef(say), gateRef = useRef(gate);
@@ -166,7 +235,8 @@ export function useVoice(id: string, say: (m: string) => void, real: boolean, ga
     };
     const cur: { r: MediaRecorder; stream: MediaStream; t: number; at: number; end?: number } = { r, stream, at: performance.now(), t: window.setTimeout(() => up(), VOICE_MAX_MS - 300) };
     rec.current = cur;
-    try { r.start(); } catch { rec.current = null; clearTimeout(cur.t); r.onstop = null; stream.getTracks().forEach((k) => k.stop()); held.current = false; setPhase('idle'); say(VOICE_WHY.NO_RECORDER); }   // 시작이 던지면 트랙 · 타이머 정리 (Codex A6 P2)
+    try { r.start(); } catch { rec.current = null; clearTimeout(cur.t); r.onstop = null; stream.getTracks().forEach((k) => k.stop()); held.current = false; setPhase('idle'); say(VOICE_WHY.NO_RECORDER); return; }   // 시작이 던지면 트랙 · 타이머 정리 (Codex A6 P2)
+    hearEnd(stream, () => rec.current === cur, () => up());
   };
   const up = () => {
     held.current = false;
@@ -175,5 +245,43 @@ export function useVoice(id: string, say: (m: string) => void, real: boolean, ga
     rec.current = null; x.end = performance.now();   // 길이는 뗀 순간으로 잰다(onstop 이 늦게 와도 · Codex A6 2차 P2)
     if (x.r.state !== 'inactive') { fin.current = true; x.r.stop(); }
   };
-  return { phase, down, up };
+  /** 한 번 누르면 듣기 켬 · 다시 누르면 끔(팀장 12/03 14:34 8 · 옛 누르고 있기). 말이 끝나면(hearEnd) 저절로 끔 */
+  const toggle = () => { if (phaseRef.current === 'idle' && !rec.current) void down(); else if (phaseRef.current === 'listen') up(); };
+  return { phase, down, up, toggle };
+}
+/** 말 끝 알기(팀장 14:34 8): 한 번 말소리(VOICE_SPEAK 넘음)가 난 뒤 VOICE_QUIET_MS 동안 조용하면 end. live() 가 거짓이 되면(뗌 · 끝) 멈춤. AudioContext 없으면 VOICE_MAX_MS 끝까지 */
+export const VOICE_SPEAK = 0.12, VOICE_HUSH = 0.06, VOICE_QUIET_MS = 1200;
+export function hearEnd(stream: MediaStream, live: () => boolean, end: () => void) {
+  if (typeof AudioContext === 'undefined') return;
+  let ctx: AudioContext;
+  try { ctx = new AudioContext(); } catch { return; }
+  const an = ctx.createAnalyser(); an.fftSize = 512;
+  try { ctx.createMediaStreamSource(stream).connect(an); } catch { void ctx.close().catch(() => {}); return; }
+  const buf = new Uint8Array(an.fftSize);
+  let spoke = false, quiet = 0;   // quiet = 말소리 뒤 조용한 시간(ms · 틱 100 ms 씩)
+  const t = window.setInterval(() => {
+    if (!live()) { clearInterval(t); void ctx.close().catch(() => {}); return; }
+    an.getByteTimeDomainData(buf);
+    const v = micLevel(buf);
+    if (v > VOICE_SPEAK) { spoke = true; quiet = 0; } else if (spoke && v < VOICE_HUSH && (quiet += 100) >= VOICE_QUIET_MS) { clearInterval(t); void ctx.close().catch(() => {}); end(); }
+  }, 100);
+}
+
+/** 로봇 마이크 몸 명령(실기 설치 길 · 서버 → 조종권 쥔 화면 연결 하나 · contracts ScreenVoiceCommand · apps/server VOICE-ONB-WEB-NOTE).
+ *  lead 13:39: 확인 창 없이 바로 실행 · 정지는 언제나 바로. 실행은 앱 마이크와 같은 applyVoice(같은 조종 틱 · 같은 관문 · 같은 거절 글),
+ *  보일 글만 「로봇이 들은 말」 로. lease 가 다르면 rt 가 버린다(onVoiceCommand). 입력원 스위치(source='voice') 는 그 단위가 합쳐진 뒤 */
+export const robotHeard = (t: string) => `로봇이 들은 말: 「${t.trim() || '없음'}」`;
+export function runVoiceCommand(id: string, v: VoiceResult, say: (m: string) => void, real: boolean, gate?: VoiceGate) {
+  const h = heard(v.transcript), re = (m: string) => (m.startsWith(h) ? robotHeard(v.transcript) + m.slice(h.length) : m);
+  say(re(applyVoice(id, v, (m) => say(re(m)), real, undefined, gate)));
+}
+/** 조종 화면(useVoice 를 부르는 곳: PC 로봇 탭 · 폰 조종)이 붙는 동안 그 로봇의 로봇 마이크 명령을 받는다 */
+export function useVoiceCommand(id: string, say: (m: string) => void, real: boolean, gate?: VoiceGate) {
+  const cur = useRef({ say, real, gate });
+  cur.current = { say, real, gate };
+  useEffect(() => {
+    let live = true;
+    const off = rt.onVoiceCommand(id, (v) => { const c = cur.current; runVoiceCommand(id, v, (m) => { if (live) cur.current.say(m); }, c.real, c.gate); });
+    return () => { live = false; off(); };
+  }, [id]);
 }

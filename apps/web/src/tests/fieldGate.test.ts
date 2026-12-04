@@ -15,12 +15,16 @@ it('stopReach: CLOSED 는 gate, stop_applied true 만 applied, false 는 other, 
   expect(stopReach(state('r1'))).toBe('unknown');
   expect(stopReach(state('r1', { field_gate: 'OPEN', stop_applied: null }))).toBe('unknown');
   expect(stopReach(null)).toBe('unknown');
+  // app-lx 09:57: 풀린 동안의 stop_applied(앞 STOP 이 남긴 true)는 읽지 않음
+  expect(stopReach(state('r1', { latched: false, stop_applied: true }))).toBe('unknown');
+  expect(stopReach(state('r1', { latched: null, stop_applied: false }))).toBe('unknown');
+  expect(stopReach(state('r1', { latched: true, stop_applied: true }))).toBe('applied');
 });
 
 const stop = { phase: 'sent' as const, at: 0, n: 1, g0: 1, conn: 1, rev: 0, latched: true as const };
 
-it('stopLine: 관문 닫힘이면 리모컨 안내, «로봇 정지 확인» 아님 (G1 · H1)', () => {
-  const closed = state('r1', { stop_gen: 2, field_gate: 'CLOSED', stop_applied: false });
+it('stopLine: 관문 닫힘이면 리모컨 안내, 로봇 정지 확인 아님 (G1 · H1)', () => {
+  const closed = state('r1', { stop_gen: 2, field_gate: 'CLOSED', field_gate_reason: 'APPROVAL_OFF', stop_applied: false });
   expect(stopLine({ stop, state: closed })).toEqual({ tone: 'bad', text: GATE_STOP_TEXT });
   expect(stopLine({ stop: { ...stop, latched: undefined }, state: closed })?.text).toBe(GATE_STOP_TEXT);
 });
@@ -31,7 +35,7 @@ it('stopLine: 관문이 다시 열려도 사람 STOP 이 반영 안 된 잠금�
   expect(stopLine({ stop, state: { ...other, stop_applied: true } })?.tone).toBe('ok');
 });
 
-it('stopLine: stop_applied 가 없으면(지금 8830 처럼 안 보냄) 잠금 · 출력 0 · 속도 0 이어도 «로봇 정지 확인» 아님 · 미확인(서버 보고 없음) (app-lx 08:23)', () => {
+it('stopLine: stop_applied 가 없으면(옛 서버 · 오래된 상태 · 보낸 STOP 없음. 8830 시뮬은 잠김 때 true 를 채워 보냄 · app-lx 14:47 실측) 잠금 · 출력 0 · 속도 0 이어도 로봇 정지 확인 아님 · 미확인(서버 보고 없음) (app-lx 08:23)', () => {
   for (const st of [state('r1', { stop_gen: 2 }), state('r1', { stop_gen: 2, field_gate: 'OPEN', stop_applied: null })]) {
     const l = stopLine({ stop, state: st })!;
     expect(l.text).not.toContain('로봇 정지 확인');   // 확인 글귀가 아예 없음(훑어 읽어도 오해 없게)
@@ -42,7 +46,7 @@ it('stopLine: stop_applied 가 없으면(지금 8830 처럼 안 보냄) 잠금 �
   }
   expect(stopLine({ stop, state: state('r1', { stop_gen: 2, stop_applied: true }) })).toEqual({ tone: 'ok', text: '로봇 정지 확인 · 잠금·출력 0·수평 속도 0' });
   expect(stopLine({ stop, state: state('r1', { stop_gen: 2, stop_applied: false }) })).toEqual({ tone: 'warn', text: '정지 요청 접수 · 로봇 정지 확인 대기' });
-  expect(stopLine({ stop, state: state('r1', { stop_gen: 2, field_gate: 'CLOSED' }) })).toEqual({ tone: 'bad', text: GATE_STOP_TEXT });
+  expect(stopLine({ stop, state: state('r1', { stop_gen: 2, field_gate: 'CLOSED', field_gate_reason: 'APPROVAL_OFF' }) })).toEqual({ tone: 'bad', text: GATE_STOP_TEXT });
   // 아직 잠금 전(이 STOP 의 잠금을 못 받음)은 값이 없어도 원래대로 «확인 대기»
   expect(stopLine({ stop: { ...stop, latched: undefined }, state: state('r1', { stop_gen: 2 }) })?.text).toBe('정지 요청 접수 · 로봇 정지 확인 대기');
 });
@@ -66,4 +70,14 @@ it('미확인 글(한국어 · 영어 · 대체 경로)에는 「로봇 정지 �
     expect(e.toLowerCase()).not.toContain('stop confirmed');
     expect(e.toLowerCase()).not.toContain('confirmed');
   }
+});
+
+it('[reviewer 13:27 중] 풀린 뒤 남은 stop_applied true: stopReach unknown · STOP 줄은 「로봇 정지 확인」 · 「정지됨」 아님', () => {
+  const left = state('r1', { connection: 'ONLINE', latched: false, stop_gen: 2, stop_applied: true, applied: [0, 0, 0], speed: 0 });
+  expect(stopReach(left)).toBe('unknown');
+  const t = stopLine({ stop, state: left })?.text ?? '';
+  expect(t).not.toContain('로봇 정지 확인 ·');
+  expect(t).not.toContain('정지됨');
+  // 같은 값에 잠김만 true 면 확인(대조)
+  expect(stopLine({ stop, state: { ...left, latched: true } })?.text).toContain('로봇 정지 확인 ·');
 });

@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { SIM_TOP, topOf } from '../mapframe';
+import { SIM_TOP, VIEW_TOP, topOf } from '../mapframe';
 
 const repo = process.cwd() + '/../../', read = (p) => readFileSync(repo + p);
 const sha = (b) => createHash('sha256').update(b).digest('hex');
@@ -34,6 +34,19 @@ describe('연결 대조', () => {
       'factory_zone/f1': 'factory-zone', 'factory_zone/f2': 'factory-zone', 'element_course/f1': 'element-course', 'collapsed_house_v2/f1': 'collapsed-house-v2',
       'plant_a/l1': 'plant-a', 'plant_a/l2': 'plant-a', 'plant_a/l3': 'plant-a' });
 
+  });
+  it('지형 코스 사진(VIEW_TOP): 판 좌표 = 서버 f1.png 판 · 사진 크기 = make-top 범위 · 브라우저 시뮬 세계(SIM_TOP)에는 넣지 않음', () => {
+    const sha1 = '8e1a3891a40b361407c869bb321c9d1dc2741ffb9e96d4f484ac5401f0bce349';
+    expect(VIEW_TOP.get(sha1)).toBe('terrain-course');
+    expect(SIM_TOP.has(sha1)).toBe(false);
+    const top = JSON.parse(read('mobile/sim/assets/terrain-course/top.json').toString());
+    expect(top.map).toEqual({ origin: [-0.1, -0.1, 0], res: 0.1, w: 672, h: 572 });   // 서버 terrain_course/maps/f1.yaml · f1.png 672×572
+    const v = { provenance: 'SIMULATION', image_sha256: sha1, origin: [-0.1, -0.1, 0], resolution: 0.1, width: 672, height: 572 };
+    expect(topOf(v)?.href).toContain('/mobile/sim/assets/terrain-course/top.png');
+    expect(topOf({ ...v, provenance: 'HUMAN' })).toBeNull();
+    expect(topOf({ ...v, width: 671 })).toBeNull();
+    const [x0, y0, x1, y1] = top.bounds;
+    expect(pngSize(read('mobile/sim/assets/terrain-course/top.png'))).toEqual([Math.round((x1 - x0) * 24), Math.round((y1 - y0) * 24)]);
   });
   it('공장은 한 지도이며 층별 판·사진·시나리오를 보존한다', () => {
     const maps = JSON.parse(read('mobile/sim/maps.json').toString());

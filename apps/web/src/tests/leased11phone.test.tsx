@@ -22,11 +22,11 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); settingsMock.mockRestore(); simTune(null); vi.useRealTimers(); });
 
-function mount() {
+function mount(user = 'u-park', hash = '#/drive/r7') {
   window.matchMedia = ((q: string) => ({ matches: true, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
-  location.hash = '#/drive/r7';
+  location.hash = hash;
   box = document.createElement('div'); document.body.append(box);
-  act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-park')} robots={ROBOTS.map((r) => ({ ...r, serverDrive: true }))} />); });
+  act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === user)} robots={ROBOTS.map((r) => ({ ...r, serverDrive: true }))} />); });
 }
 const push = (r: string, p: Partial<ScreenState> = {}) => { st[r] = { ...(st[r] ?? state(r)), ...p }; w.recv(st[r]); };
 function serve() {
@@ -36,7 +36,8 @@ function serve() {
 }
 const leaseA = (holder: Parameters<typeof lease>[1], id: string | null, actions?: string) => ({ ...lease('r7', holder, id), ...(actions ? { lease_actions: actions } : {}) });
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
-const click = (el: Element) => act(() => { (el as HTMLElement).click(); });
+// A4(조정 21:13): 「조종권 요청」 은 기간 창을 먼저 연다 → 이 파일의 요청 흐름 시험은 기간 1 시간을 고른 것으로 이어 감(기간 창 자체는 a4duration.test)
+const click = (el: Element) => { act(() => { (el as HTMLElement).click(); }); const d = document.querySelector<HTMLElement>('[data-duration-pick="H1"]'); if (d) act(() => { d.click(); }); };
 const btn = () => $('[data-u1-lease]');
 
 describe('D11 폰 조종 화면 조종권 단추', () => {
@@ -85,7 +86,7 @@ describe('D11 폰 조종 화면 조종권 단추', () => {
 
 describe('폰 동작 일곱도 화면이 먼저 막음(lead 06:57 · PC 로봇 탭과 같은 규칙)', () => {
   const acts = () => [...box.querySelectorAll<HTMLButtonElement>('.act [data-act]')];
-  it('조종권 없음 = 모두 막힘 · 설명 · 눌러도 보내지 않음 · 순정 확인 전은 disabled', () => {
+  it('조종권 없음 = 모두 막힘 · 설명 · 눌러도 보내지 않음 · 인사도 같은 막음(순정 확인 전 없음 · W116)', () => {
     mount(); serve();
     act(() => { w.recv(leaseA(LEE, null)); });
     expect(acts().length).toBe(7);
@@ -95,14 +96,49 @@ describe('폰 동작 일곱도 화면이 먼저 막음(lead 06:57 · PC 로봇 �
     click(sit);
     expect(w.of('action')).toEqual([]);
     const greet = acts().find((a) => a.dataset.act === 'Greet')!;
-    expect(greet.disabled).toBe(true);
-    expect(greet.title).toContain('순정');
+    expect(greet.disabled).toBe(false);
+    expect(greet.title).toBe('조종 시작 후 사용할 수 있습니다.');
   });
-  it('내 조종 · 엎드림 = 일어서기만', () => {
+  it('내 조종 · 엎드림이어도 모두 열림(팀장 12/01 00:09) · 엎드리기 칸 = 일어서기', () => {
     mount(); serve();
-    act(() => { w.recv(leaseA(PARK, 'L1')); push('r7', { posture: { state: 'LYING' } as never }); });
+    act(() => { w.recv(leaseA(PARK, 'L1')); push('r7', { latched: false, posture: { state: 'LYING' } as never }); });   // 잠금 풀린 엎드림(잠금 중 동작은 보내지 않음 · Codex 12/03 P1)
     const by = (n: string) => acts().find((a) => a.dataset.act === n)!;
-    expect(by('Sit').title).toBe('엎드린 자세라 일어서기만 할 수 있습니다.');
-    expect(by('StandUp').getAttribute('aria-disabled')).toBeNull();
+    expect(by('Sit').getAttribute('aria-disabled')).toBeNull(); expect(by('Sit').title).toBe('');
+    expect(by('StandDown').textContent).toContain('일어서기');   // W44: 엎드림의 일어서기 = L2+A 칸 하나(같은 명령 StandUp 칸은 숨김)
+    expect(by('StandDown').getAttribute('aria-disabled')).toBeNull();
+    expect(acts().some((a) => a.dataset.act === 'StandUp')).toBe(false);
+  });
+});
+
+describe('[A4] 폰 조종 화면: 총괄 경로 요청은 총괄만', () => {
+  const askA4 = () => ({ t: 'lease.requested', robot: 'r7', request_id: 'qa', route: 'ADMIN', requester: { id: 'u-lee', display_name: '운영자 A', role: 'OPERATOR' },
+    assignee: { id: 'u-park', display_name: '운영자 B' }, robot_name: 'K-08', expires_at: new Date(Date.now() + 30_000).toISOString() });
+  it('운영자 폰 = 창 없음', () => {
+    mount(); serve();
+    act(() => { w.recv(leaseA(PARK, 'L1', 'return')); });
+    act(() => { w.recv(askA4()); });
+    expect($('[data-takeover]')).toBeNull();
+    expect(box.textContent).not.toContain('조종권을 요청했습니다');
+  });
+  it('총괄 폰 = 「운영자 A가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다」 · 수락 · 거절 · 거절 = accept false', () => {
+    mount('u-kim'); serve();
+    act(() => { w.recv(leaseA(LEE, null, 'recall')); });
+    act(() => { w.recv(askA4()); });
+    const ask = $('[data-takeover]')!;
+    expect(ask.textContent).toContain('운영자 A가 운영자 B 담당 로봇 K-08 조종권을 요청했습니다');
+    expect(ask.textContent).toContain('수락하시겠습니까? 30 초 안에 답하지 않으면 요청이 끝납니다');
+    expect($('[data-ask="give"]')!.textContent).toBe('수락');
+    const keep = $('[data-ask="keep"]')!;
+    expect(keep.textContent).toBe('거절');
+    act(() => { keep.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
+    expect(w.of('lease.respond').map((m) => [m.request_id, m.accept])).toEqual([['qa', false]]);
+  });
+  it('[L3b] 운영자 폰 앱 틀(조종 화면 밖 · App PcAsk) = 총괄 경로 요청 창 없음 · 담당자 경로는 뜸', () => {
+    mount('u-park', '#/history'); serve();
+    act(() => { w.recv(leaseA(PARK, 'L1', 'return')); });
+    act(() => { w.recv(askA4()); });
+    expect($('[data-takeover]')).toBeNull();
+    act(() => { w.recv({ ...askA4(), route: 'OWNER', request_id: 'qo' }); });
+    expect($('[data-takeover]')).not.toBeNull();   // 같은 틀에서 창 자체는 그려짐(시험이 헛돌지 않음)
   });
 });

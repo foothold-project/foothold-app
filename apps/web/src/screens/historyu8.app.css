@@ -17,10 +17,10 @@
 .u8 .cat{width:100%;text-align:left}
 .u8 .cat b:empty{display:none}
 .u8 .cat[aria-disabled="true"] b{font-size:11.5px}
-.u8 .u8-pick{cursor:pointer}
-.u8 .u8-pick select{flex:1;min-width:0;appearance:none;-webkit-appearance:none;background:none;border:0;color:inherit;font:inherit;outline:none;cursor:pointer;color-scheme:dark}
-.u8 .u8-pick select option{color:#1f2421}
-.u8 .flt .seg2{opacity:.5}
+.u8 .flt{overflow-y:auto}
+.u8 .flt .u8-history-scope{display:grid;grid-template-columns:repeat(3,1fr);gap:3px}
+.u8 .flt button.tg{width:100%;margin-top:6px}
+.u8 .u8-retention{display:flex;align-items:center;gap:8px;margin:16px 8px 0;padding-top:14px;border-top:1px solid var(--line);color:var(--mu2);font-size:13px}
 
 /* 오른쪽 목록 판: 머리(찾기 · 필터 줄 · 표 머리)는 고정, 줄만 판 안에서 넘김 */
 .u8 .lst{display:flex;flex-direction:column}
@@ -28,20 +28,42 @@
 .u8 .u8-rows{flex:1;min-height:0;overflow:hidden;padding-bottom:8px}
 .u8 .srch input{flex:1;min-width:0;background:none;border:0;color:inherit;font:inherit;outline:none}
 .u8 .srch input::placeholder{color:var(--mu2)}
+.u8 .srch button{display:grid;place-items:center;width:34px;height:34px;border-radius:8px}
+.u8 .srch button:hover{background:var(--line)}
 .u8 .u8-tag{margin:0;white-space:nowrap;font-size:11.5px}
 .u8 .seg2 button{height:36px;padding:0 18px;border-radius:10px;display:flex;align-items:center;font-size:14px;font-weight:700;color:var(--mu2)}
 .u8 .seg2 button.on{background:#ffffff;color:#000000}
 .u8 .chips button.chip{font-weight:700}
+.u8 .chips button.chip{max-width:210px;overflow:hidden}
 .u8 .ev{cursor:pointer}
 .u8 .ev .t2{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .u8 .ev .t2 small{-webkit-line-clamp:1}
+/* 조종권이 임무로 돌아간 사건: 사람이 돌려줌(민트) · 자동(회색) 작은 꼬리표 */
+.u8 .ev .t2 .u8-hb{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;margin-left:8px;border-radius:6px;font-size:11.5px;font-weight:700;vertical-align:2px;color:#c3cad5;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14)}
+.u8 .ev .t2 .u8-hb.manual{color:var(--pr3);background:rgba(0,195,137,.12);border-color:rgba(0,195,137,.35)}
+.proto.light.u8 .ev .t2 .u8-hb{color:#3A413D;background:#F6F7F6;border-color:#DCE0DE}
+.proto.light.u8 .ev .t2 .u8-hb.manual{color:#0E7F63;background:rgba(24,160,126,.10);border-color:#18A07E}
 .u8 .th{background-color:rgba(255,255,255,.06)}
 .u8 .u8-msg{font-size:13.5px;font-weight:600;line-height:1.5;padding:12px 14px;color:#ff8a8b}
 .u8 .u8-msg.mu2{color:var(--mu2)}
 .u8 .u8-focus{display:flex;align-items:center;gap:12px}
 .u8 .u8-focus .btns{height:36px;padding:0 14px;font-size:13.5px}
-.u8 .u8-more{display:flex;justify-content:center;align-items:center;gap:12px;padding:8px}
-.u8 .u8-more .btns{height:40px;padding:0 18px;font-size:14px}
+.u8 .u8-msg .btns{height:36px;padding:0 14px;font-size:13.5px;margin-left:8px}
+/* 경로 복구 줄 (실행 보고서 · 경로 실패): 보고서 단추와 같은 칸 (u8-msg 다시 시도와 같은 높이) */
+.u8 [data-route-recovery]{margin-top:14px;font-size:14px;font-weight:600}
+.u8 [data-route-recovery] :is(.btns,.btnp){height:36px;padding:0 14px;font-size:13.5px;border:1px solid transparent}
+.u8 [data-route-recovery] .btns{border-color:rgba(255,255,255,.12)}
+.u8 [data-route-recovery] :is(.btns,.btnp):disabled{background:rgba(255,255,255,.03);border-color:rgba(255,255,255,.08);color:var(--mu2);box-shadow:none;cursor:not-allowed}
+.u8 [data-route-recovery] .lv-note,.u8 [data-route-recovery] .fh-msg{font-size:13px;margin:6px 0 0}
+/* 다시 시작 확인 (RestartAskBox inline): 보고서 칸 (.kp) 과 같은 판 · 단추는 같은 btns · btnp (mai 12/04 05:48) */
+.u8 [data-route-recovery] .dv-ask{display:flex;flex-direction:column;gap:8px;margin-top:10px;max-width:560px;border-radius:16px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);padding:14px 16px}
+.u8 [data-route-recovery] .dv-ask>b{font-size:15px;font-weight:800}
+.u8 [data-route-recovery] .dv-ask p{margin:0;font-size:13.5px;font-weight:600;line-height:1.5;color:var(--mu2);word-break:keep-all}
+.u8 [data-route-recovery] .dv-ask .fh-row{gap:8px;margin-top:4px}
+/* 실행 보고서 (.md.mrep 한 칸) 제목: 열 때 초점만 옮기고 흰 테두리는 그리지 않음 (예행 보고서 .mrep .md h2 와 같음) */
+.md.mrep h2{outline:none}
+/* 쪽 넘김(pageturn.tsx Turn): 줄 칸(flex:1) 아래 64 px 자리 · 판 맨 아래 12 px 에 고정 · 줄 수와 무관하게 같은 자리 */
+.u8 .lst>.u8-more{flex:none;position:relative;height:64px}
 
 /* 사건 자세히 */
 .u8 .side{display:flex;flex-direction:column}
@@ -49,11 +71,13 @@
 .u8 .sev{width:100%;text-align:left}
 .u8 .sev>div{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .u8 .sev>div small{overflow:hidden;text-overflow:ellipsis}
+/* 머리 한 줄(승인 u8_2_fall · 조정 12/03 18:48 ①): 짧은 사건 이름 · 등급 · 칩 · 단추. 이름은 짧게(shortTitle) 두고 넘치면 말줄임 · 아래 칸은 시안 자리(top 160) */
 .u8 .eh .ttl{flex:0 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .u8 .eh>.lv,.u8 .eh>.st,.u8 .eh>.btns,.u8 .eh>.row{flex:none}
-.u8 .u8-ehmsg{position:absolute;left:388px;right:24px;top:140px;padding:0;font-size:12.5px}
+.u8 .u8-ehmsg{position:absolute;left:388px;right:24px;top:144px;padding:0;font-size:12.5px}
 .u8 .vid.c{background:radial-gradient(520px 360px at 50% 62%,#1d2833,#0d1116 75%);border:1px solid var(--line)}
-.u8 .vid video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
+.u8 .vid video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}   /* 시안 u8_2 · u8_5: 영상이 칸을 꽉 채움 */
+.u8 .u8-clip-download{right:18px;bottom:18px;text-decoration:none}
 .u8 .u8-vwhy{position:absolute;left:48px;right:48px;top:50%;transform:translateY(-50%);z-index:2;text-align:center;font-size:15px;font-weight:700;line-height:1.6;color:rgba(255,255,255,.75)}
 .u8 .u8-vwhy .btns{display:inline-flex;height:38px;padding:0 14px;margin-left:8px;font-size:13.5px;vertical-align:middle}
 .u8 .pp:disabled{opacity:.45;box-shadow:none}
@@ -61,6 +85,8 @@
 .u8 .spd button.on{background:#ffffff;color:#000000}
 .u8 .trp[aria-disabled="true"] .tl,.u8 .trp[aria-disabled="true"] .now,.u8 .trp[aria-disabled="true"] .spd{opacity:.5}
 .u8 .inf .mm .im{background:rgba(255,255,255,.04)}
+.u8 .inf .mm .im{overflow:hidden}
+.u8 .inf .mm .im video,.u8 .inf .mm .im img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
 .u8 .inf b.u8-none{font-size:15px;color:var(--mu2)}
 .u8 .u8-said{flex:1;padding:24px 32px;text-align:center}
 .u8 .u8-said [data-said]{line-height:1.4}
@@ -86,6 +112,11 @@
 .u8 .empty .art{width:560px;height:340px}
 .u8 .empty h2{font-size:26px;font-weight:800;letter-spacing:-.02em;margin-top:18px}
 .u8 .empty p{font-size:15px;font-weight:600;color:var(--mu2);margin-top:10px;line-height:1.6}
+.u8 .u8-empty-sim{position:absolute;top:108px;right:44px}
+.u8 .u8-history-scope button{flex:1;justify-content:center;white-space:nowrap}
+.u8 .u8-history-dates{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px;margin:8px 4px}
+.u8 .u8-history-dates label{color:var(--mu2);display:grid;gap:4px;font-size:12.5px}
+.u8 .u8-history-dates input{min-width:0;width:100%;font-size:14px}
 
 /* 밝은 판(시안은 어둠 판만): 화면 <style> 의 어둠 전용 흰 글자 · 흰 테두리를 DESIGN.md 밝음 1 값으로. 공통 유리 · 단추 · 판은 light.pv.css */
 .proto.light.u8 .cat,.proto.light.u8 .tg,.proto.light.u8 .catx,.proto.light.u8 .cl,.proto.light.u8 .ev .tm{color:#3A413D}
@@ -95,7 +126,6 @@
 .proto.light.u8 .sw{background:#DCE0DE}
 .proto.light.u8 .srch{background:#F6F7F6}
 .proto.light.u8 .seg2 button.on,.proto.light.u8 .spd button.on{background:#1F2421;color:#FFFFFF}
-.proto.light.u8 .u8-pick select{color-scheme:light}
 .proto.light.u8 .ev.sel,.proto.light.u8 .sev.sel{background:#F6F7F6;box-shadow:inset 0 0 0 1px #DCE0DE}
 .proto.light.u8 .lv.i,.proto.light.u8 .dt.i{color:#5E6662;background:#F6F7F6;box-shadow:inset 0 0 0 1px #DCE0DE}
 .proto.light.u8 .rt2{color:#3A413D;border-color:#C9CFCC}
@@ -108,6 +138,8 @@
 .proto.light.u8 .tl .tr{background:#DCE0DE}
 .proto.light.u8 .tl .done{background:rgba(31,36,33,.35)}
 .proto.light.u8 .u8-said{color:#1F2421!important;background:rgba(24,160,126,.10)!important;box-shadow:inset 0 0 0 1px #18A07E!important}
+.proto.light.u8 .u8-mode{color:#1F2421!important;background:#FFFFFF!important;box-shadow:inset 0 0 0 1px #DCE0DE!important}
+.proto.light.u8 .u8-mode[data-mode-card="to"]{background:rgba(24,160,126,.10)!important;box-shadow:inset 0 0 0 1px #18A07E!important}
 .proto.light.u8 [data-keep] .row{color:#3A413D!important}
 .proto.light.u8 .u8-msg{color:#B8361F}
 .proto.light.u8 .u8-msg.mu2{color:#5E6662}
@@ -129,3 +161,21 @@
 .proto.light .u8 .kp{background:rgba(31,36,33,.03);border-color:rgba(31,36,33,.08)}
 .proto.light .u8 .tbl th{border-bottom-color:rgba(31,36,33,.12)}
 .proto.light .u8 .tbl td{border-bottom-color:rgba(31,36,33,.07)}
+.u8 .tool .u8-got-where{font-size:12px;font-weight:600;white-space:nowrap}
+/* 그날 모드 바뀜(모드 전환 상세 · 조정 12/03 18:48 ②): 같은 로봇 그날 모드 전환을 시각 순 칩으로 · 이 사건은 초록 테두리 */
+.u8 .u8-modeday{display:flex;flex-wrap:nowrap;align-items:center;gap:10px;overflow:hidden}
+.u8 .u8-modeday button{display:flex;flex-direction:column;align-items:flex-start;gap:4px;flex:0 1 190px;min-width:0;padding:12px 16px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.03);color:inherit;font:inherit;cursor:pointer;text-align:left}
+.u8 .u8-modeday button span{font-size:12.5px;font-weight:600}
+.u8 .u8-modeday button b{font-size:16px;font-weight:800;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* ‹ › = 목록 쪽 넘김 단추(pageturn.css .turn>button.btns)와 같은 크기 · 모양 */
+.u8 .u8-modeday button.u8-modeday-turn{flex:none;width:40px;height:40px;min-width:40px;padding:0;display:inline-flex;flex-direction:row;justify-content:center;align-items:center;font-size:16px;border-radius:10px;background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.12)}
+.u8 .u8-modeday button.u8-modeday-turn:disabled{opacity:.4;cursor:default}
+.proto.light.u8 .u8-modeday button.u8-modeday-turn{background:#FFFFFF;border-color:#DCE0DE}
+.u8 .u8-modeday-num{flex:none;font-size:14px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--mu2,inherit);white-space:nowrap}
+.u8 .u8-modeday button.on{border-color:rgba(0,195,137,.6);background:rgba(0,195,137,.1)}
+.proto.light.u8 .u8-modeday button{background:#F6F7F6;border-color:#DCE0DE}
+.proto.light.u8 .u8-modeday button.on{border-color:#18a07e;background:rgba(24,160,126,.08)}
+/* 예행 보고서 쪽(팀장 22:30 그림 244): 목록 칸 자리(왼쪽 거르기 판 오른쪽)를 위아래로 다 씀 */
+.u8 .u8-report .mrep.mrep-panel{top:88px;height:auto}
+/* 보고서 쪽 지점 표는 줄 높이 그대로(칸 높이만큼 늘이지 않음) · 지점 12 줄까지 */
+.u8 .u8-report .mrep-grid>table{align-self:start}

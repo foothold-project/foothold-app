@@ -1,15 +1,17 @@
 // 폰 화면 시안 꼴(u13_1 로그인 · u13_4 로봇 없음 · u13_5 조종권 요청 창): 시안 DOM(.proto.pv + 시안 class)이 나오고 옛 부품(lv-card · fh-empty · .btn · dv-ask)이 없는지,
 // 동작(로그인 요청 본문 · 칸 표시 · 로봇 연결 입구 · 넘기기 / 계속 조종)은 그대로인지. 가짜 서버(fetch 가짜 · /api/v1 만) · FakeWS · 실기 없음.
-import { PW_RULE } from '../loginform';
+import { chooseWired } from './pairing-helpers';
 import { act } from 'react';
+import { PW_NOTE_PHONE } from '../screens/phonelogin';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Event as Ev, RobotSummary, User } from '../../../contracts/ts';
 import { Root } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 import { NO_ROBOT_WHY } from '../screens/norobot';
+import { en } from '../lang';
 import { TakeoverAsk } from '../screens/takeover';
-import { FakeWS } from './fakeWs';
+import { FakeWS, state } from './fakeWs';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -55,17 +57,24 @@ const type = (el: HTMLInputElement, v: string) => act(() => {
 const NO_LOGIN = { 'GET /auth/session': err(401, 'AUTH_REQUIRED', '로그인이 필요합니다.') };
 
 describe('폰 로그인 = 시안 u13_1', () => {
-  it('시안 DOM(.proto.pv.u13 · .bg · .g 카드 · 아이디 / 비밀번호 .inp · .prim 로그인 · .link 비밀번호 바꾸기), 옛 로그인 틀 없음', async () => {
+  it('폰 가로 = 시안 s6_login_ph(W120 · mai 00:55): 로고 · 칸 둘 · 로그인 단추 + 「비밀번호 바꾸기」 한 줄(mai 01:23 · 있던 기능) · 칸 이름은 자리표시 글 + aria-label · 「로그인」 제목 · 계정 안내 없음', async () => {
     serve(NO_LOGIN);
     await open(true);
     const main = $('main.proto.pv.u13[aria-label="로그인"]')!;
     expect(main).not.toBeNull();
     expect(main.querySelector('.bg')).not.toBeNull();
-    expect([...main.querySelectorAll('.lab')].map((x) => x.textContent)).toEqual(['아이디', '비밀번호']);
-    expect(main.querySelector('form.g button.prim[type="submit"]')!.textContent).toBe('로그인');
-    expect(main.querySelector('button.link[data-pw-link]')!.textContent).toBe('비밀번호 바꾸기');
-    expect(main.querySelector('[data-account-ask]')!.textContent).toBe('계정은 총괄에게 요청하세요');
+    const form = main.querySelector('form.g')!;
+    expect([...form.querySelectorAll('input.inp')].map((x) => [x.getAttribute('name'), x.getAttribute('placeholder'), x.getAttribute('aria-label')])).toEqual([['username', '아이디', '아이디'], ['password', '비밀번호', '비밀번호']]);
+    expect(form.querySelector('button.prim[type="submit"]')!.textContent).toBe('로그인');
+    expect(form.querySelectorAll('.lab, label, h1, [data-account-ask]')).toHaveLength(0);
+    const pw = form.querySelector('button.link.u13-pw[data-pw-link]')!;
+    expect([pw.textContent, pw.querySelector('svg')]).toEqual(['비밀번호 바꾸기', null]);   // PC 와 같은 글 · 앞 아이콘 없음
+    expect(form.querySelector('button.prim')!.nextElementSibling).toBe(pw);   // 로그인 단추 바로 아래 한 줄
+    expect(form.textContent).toBe('로그인비밀번호 바꾸기');
     expect(box.querySelector('.fh-login, .btn, .fh-field, [data-pw-eye]')).toBeNull();
+    // W110: FOOTHOLD = 공식 primary 로고 · 빛 받은 면 · .fh 가 없는 화면이라 테마를 tone 으로 직접(현장 폰 기본 밝음 · W182) · W120 높이 18(시안 글자 폭 84)
+    const logo = main.querySelector('.u13-logo [data-brand-box][data-brand-lit]')!;
+    expect([logo.getAttribute('data-tone'), logo.querySelector('img')!.getAttribute('src'), logo.querySelector('img')!.getAttribute('alt'), logo.querySelector('img')!.style.height]).toEqual(['light', '/brand/assets/logo/v1/foothold-lockup-primary-light.svg', 'FOOTHOLD', '18px']);   // 현장 폰 기본 = 밝음(W182 · 시안 u13_1 밝은 바탕)
   });
 
   it('동작 그대로: 같은 요청 본문 · 서버 401 은 두 칸 .bad + 오류 한 줄 .msg.err · 초점 아이디', async () => {
@@ -83,20 +92,25 @@ describe('폰 로그인 = 시안 u13_1', () => {
     serve({ ...NO_LOGIN, 'POST /auth/login': { status: 200, body: { client: 'web', csrf_token: 'c' } }, 'POST /me/password': { status: 204 }, 'POST /auth/logout': { status: 204 } });
     await open(true);
     act(() => { $<HTMLButtonElement>('[data-pw-link]')!.click(); });
-    const dlg = $('main.u13 form.g[role="dialog"][data-u13="password"]')!;
+    const dlg = $('main.u13 .g[role="dialog"][data-u13="password"]')!;
     expect(dlg).not.toBeNull();
     expect($('main.u13 > .veil')).not.toBeNull();
     expect([...dlg.querySelectorAll('.lab')].map((x) => x.textContent)).toEqual(['아이디', '현재 비밀번호', '새 비밀번호', '새 비밀번호 확인']);
     expect([...dlg.querySelectorAll('button.sec, button.prim')].map((x) => x.textContent)).toEqual(['취소', '바꾸기']);
     expect(box.querySelector('.lg-modal')).toBeNull();
-    // 안내 글 = 규칙 + 시안 「바꾸면 모든 기기에서 로그아웃됩니다」(서버 /me/password 는 그 사용자의 모든 세션을 끊는다 · revoke_user_sessions)
-    expect(dlg.querySelector('[data-pw-rule]')!.textContent).toBe(`${PW_RULE} 바꾸면 모든 기기에서 로그아웃됩니다.`);
+    // 안내 글 = 시안 u13_2 그대로(스페이스 금지 글 없음 · 스페이스는 보낼 때 막고 오류 줄로 · 서버 /me/password 는 그 사용자의 모든 세션을 끊는다 · revoke_user_sessions)
+    expect(dlg.querySelector('[data-pw-rule]')!.textContent).toBe(PW_NOTE_PHONE);
+    expect(PW_NOTE_PHONE).toBe('8 자 이상 입력하세요. 바꾸면 모든 기기에서 로그아웃됩니다.');
     const set = (n: string, v: string) => type(dlg.querySelector<HTMLInputElement>(`input[name="${n}"]`)!, v);
     set('pw-id', 'op-a'); set('pw-cur', 'old-pass-1'); set('pw-new', 'new-pass-1'); set('pw-again', 'new-pass-1');
-    act(() => { (dlg as HTMLFormElement).requestSubmit(); }); await flush();
+    act(() => { dlg.querySelector('form')!.requestSubmit(); }); await flush();
     expect(calls.find((c) => c.path === '/me/password')!.body).toMatchObject({ current_password: 'old-pass-1', new_password: 'new-pass-1' });
     expect($('[data-u13="password"]')).toBeNull();
     expect($('main.u13 > .msg.ok[data-pw-changed]')!.textContent).toBe('바꿨습니다. 새 비밀번호로 로그인하세요');
+    // 시안 u13_3: 아이디 칸 = 방금 바꾼 아이디 · 비밀번호 칸은 비우고 그 칸으로
+    expect($<HTMLInputElement>('input[name="username"]')!.value).toBe('op-a');
+    expect($<HTMLInputElement>('input[name="password"]')!.value).toBe('');
+    expect(document.activeElement).toBe($('input[name="password"]'));
   });
 
   it('PC 폭은 시안 u13 이 아님(PC 로그인 카드는 그대로)', async () => {
@@ -108,26 +122,60 @@ describe('폰 로그인 = 시안 u13_1', () => {
 });
 
 describe('폰 로봇 없음 = 시안 u13_4', () => {
-  it('운영자 0대: 시안 DOM · 옛 칸 없음 · «로봇 연결» = 새 로봇 추가(같은 길)', async () => {
+  it('운영자 0대: 시안 DOM · 옛 칸 없음 · 로봇 연결 = 새 로봇 추가(같은 길)', async () => {
     serve(signedIn(LEE, []));
     await open(true);
     const s = $('[data-u13="no-robot"]')!;
-    expect(s.className).toBe('proto pv u13 u134');
+    expect(s.className).toBe('proto pv u13 u134 light');   // 현장 폰 기본 = 밝음(W182)
     expect(s.querySelector('.bg')).not.toBeNull();
     expect(s.querySelector('h2')!.textContent).toBe('담당 로봇이 없습니다');
     expect(s.textContent).toContain(NO_ROBOT_WHY);
+    expect(NO_ROBOT_WHY).toBe('폰에 뜬 QR 을 로봇 앞 카메라에 보여 주면 연결됩니다. 처음 한 번만 합니다.');   // 시안 u13_4 글 그대로(노트북 6자리 글 없음)
+    expect(s.querySelectorAll('.g button')).toHaveLength(1);   // 시안 카드 단추 하나(「시뮬 로봇 띄우기」 없음)
+    // mai 17:22 결정 5: 머리줄이 없어 오른쪽 위 작은 ⋯ 하나 · 안에는 「로그아웃」 만
+    const more = s.querySelector('details[data-u134-more]')!;
+    expect([...more.querySelectorAll('button')].map((x) => x.textContent)).toEqual(['로그아웃']);
+    expect(more.querySelector('summary')!.getAttribute('aria-label')).toBe('더 보기');
+    expect(en(NO_ROBOT_WHY)).toMatch(/^Show the QR on your phone to the robot's front camera/);
     expect(box.querySelector('.fh-main .lv-card, .fh-main .fh-empty, .fh-main .btn')).toBeNull();
     act(() => { s.querySelector<HTMLButtonElement>('button.prim[data-robot-connect]')!.click(); }); await flush();
-    expect($('[aria-label="새 로봇 추가"]')).not.toBeNull();
+    expect($('[aria-label="로봇 연결"][data-pair]')).not.toBeNull();   // 폰 첫 단계 = 시안 u2_1 폰 QR
     expect($('[data-u13="no-robot"]')).toBeNull();
   });
 
-  it('총괄 0대: 제목 «등록된 로봇이 없습니다» · «시뮬 로봇 띄우기»는 시뮬 띄우기 칸을 연다', async () => {
+  it('총괄 0대: 제목 등록된 로봇이 없습니다 · 시안에 없는 시뮬 로봇 띄우기 없음', async () => {
     serve(signedIn(KIM, []));
     await open(true);
     expect($('[data-u13="no-robot"] h2')!.textContent).toBe('등록된 로봇이 없습니다');
-    act(() => { $<HTMLButtonElement>('[data-sim-open]')!.click(); }); await flush();
+    expect($('[data-sim-open]')).toBeNull();
+    expect($('[data-u13="no-robot"]')!.textContent).not.toContain('시뮬');
+  });
+
+  it('mai 17:22 결정 5: ⋯ 「로그아웃」 = 서버 로그아웃 한 번 → 로그인 화면', async () => {
+    serve({ ...signedIn(LEE, []), 'POST /auth/logout': { status: 204 } });
+    await open(true);
+    const more = $('[data-u13="no-robot"] details[data-u134-more]') as HTMLDetailsElement;
+    act(() => { more.querySelector('summary')!.click(); });
+    act(() => { more.querySelector<HTMLButtonElement>('[data-u134-logout]')!.click(); }); await flush();
+    expect(calls.filter((c) => c.path === '/auth/logout').map((c) => c.method)).toEqual(['POST']);
     expect($('[data-u13="no-robot"]')).toBeNull();
+  });
+
+  it('u13_4 재검(W25 1130): 담당 0 대 운영자에게 조종권을 요청할 로봇이 있어도 시안 카드가 먼저 · 요청 목록 · 시뮬은 카드 아래 한 줄로 연다', async () => {
+    const RB = { ...RA, id: 'r-b', name: 'K-08', owner: { id: KIM.id, display_name: KIM.display_name }, connection: 'ONLINE', lease_actions: 'request' } as RobotSummary;
+    serve(signedIn(LEE, [RB]));
+    await open(true);
+    const s = $('[data-u13="no-robot"]')!;
+    expect(s).not.toBeNull();
+    expect(s.querySelector('h2')!.textContent).toBe('담당 로봇이 없습니다');
+    expect($('#borrow-robots')).toBeNull();   // 목록 화면은 아직 아님
+    const more = s.querySelector<HTMLButtonElement>('button[data-borrow-open]')!;
+    expect(more.textContent).toBe('조종권을 요청할 수 있는 로봇 1');
+    expect(en('조종권을 요청할 수 있는 로봇')).not.toBeNull();
+    act(() => { more.click(); }); await flush();
+    expect($('[data-u13="no-robot"]')).toBeNull();
+    expect($('#borrow-robots')!.textContent).toBe('조종권을 요청할 수 있는 로봇');
+    expect($('[data-borrow-pick="r-b"]')).not.toBeNull();
     expect($('[aria-label="내 로봇"]')).not.toBeNull();
   });
 
@@ -159,7 +207,7 @@ describe('조종권 요청 창 = 시안 u13_5 요청 칸', () => {
     expect(d.querySelector('.btn, .dv-ask')).toBeNull();
   });
 
-  it('직결(시뮬 · 실기)은 요청에 만료 시각이 없어 남은 초 · 막대 없이 «넘겨주시겠습니까?»만', () => {
+  it('직결(시뮬 · 실기)은 요청에 만료 시각이 없어 남은 초 · 막대 없이 넘겨주시겠습니까?만', () => {
     box = document.createElement('div'); document.body.append(box);
     act(() => { root = createRoot(box); root.render(<TakeoverAsk id="t" title="다른 사람이 이 로봇의 조종권을 요청했습니다" give={() => {}} keep={() => {}} />); });
     expect($('[data-takeover-left]')!.textContent).toBe('넘겨주시겠습니까?');
@@ -196,23 +244,26 @@ describe('폰 알림 목록 = 시안 u3_3', () => {
     serve(routes());
     await open(true, '#/history');
     const s = $('[data-u33]')!;
-    expect(s.className).toBe('proto pv u33');
+    expect(s.className).toBe('proto pv u33 light');   // 현장 폰 기본 = 밝음(W182)
     expect(s.querySelector(':scope > .bg')).not.toBeNull();
     expect(s.querySelector('.g.top b')!.textContent).toBe('알림');
     expect(segs().map((b) => b.textContent)).toEqual(['전체3', '위험1', '주의1', '정보1']);
     expect(segs()[0].className).toBe('on');
     expect(tiles().map((t) => t.querySelector('b')!.textContent)).toEqual(['사건 1 문장', '길을 못 찾았습니다.', '순찰을 마쳤습니다.']);
-    expect(tiles()[0].querySelector('p')!.textContent).toBe('Go2-A · 안전');
+    expect(tiles()[0].querySelector('p')!.textContent).toBe('Go2-A');   // 시안 둘째 줄 = 로봇(· 사람 · 모드), 분류 이름 아님
     expect(tiles()[0].querySelector('.t')!.textContent).toBe('14:20');
     expect(tiles().map((t) => t.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false']);
     const det = s.querySelector('.g.det')!;
     expect(det.querySelector('.row span')!.textContent).toBe('위험');
     expect(det.querySelector('.row b')!.textContent).toBe('사건 1 문장');
-    expect(det.textContent).not.toContain('지도에서 보기');   // 폰에 지도 탭이 없어 갈 곳 없음
+    expect(det.querySelector<HTMLButtonElement>('button.act2[data-map="none"]')!.disabled).toBe(true);   // 지도 · 자리 값 없음 = 흐린 「지도에서 보기」(누를 수 없음)
+    expect(det.querySelector('[data-place]')).toBeNull();   // 값 없는 자리 · 받은 사람 줄은 뺌(빈 상태 글 금지 · W169)
+    expect(det.querySelector('[data-sent]')).toBeNull();
+    expect(det.querySelector('[data-clip-box]')).toBeNull();   // 영상 없는 알림은 영상 칸을 그리지 않음(W169)
     expect(box.querySelector('.fh-main .lv-card, .fh-main .fh-empty, .fh-main .btn, .fh-main table, .fh-main .hs-tile')).toBeNull();
   });
 
-  it('등급 칸 = 서버 등급(severity) 거르기 · 고른 칸 .on · 타일을 누르면 오른쪽 칸이 그 알림, run_id 있으면 «실행 기록 보기»', async () => {
+  it('등급 칸 = 서버 등급(severity) 거르기 · 고른 칸 .on · 타일을 누르면 오른쪽 칸이 그 알림, run_id 있으면 실행 기록 보기', async () => {
     serve(routes());
     await open(true, '#/history');
     act(() => { segs()[1].click(); }); await flush();
@@ -226,8 +277,40 @@ describe('폰 알림 목록 = 시안 u3_3', () => {
     const det = $('.u33 .g.det')!;
     expect(det.querySelector('.row b')!.textContent).toBe('순찰을 마쳤습니다.');
     expect(det.querySelector('.row span')!.textContent).toBe('정보');
-    act(() => { det.querySelector<HTMLButtonElement>('button.act2')!.click(); }); await flush();
+    expect(det.querySelector<HTMLButtonElement>('button.act2')!.disabled).toBe(true);   // 지도 · 자리 값 없는 사건 = 흐린 「지도에서 보기」
+    act(() => { det.querySelector<HTMLButtonElement>('button.sbtn.u33-run')!.click(); }); await flush();   // 실행 기록 = 둘째 단추(시안 밖)
     expect($('[role="region"][aria-label="실행 기록"]')!.textContent).toContain('공정 순찰 A');
+  });
+
+  it('W20 재검 u3_3 ②: 지도 · 자리 값이 있는 사건 = 시안 「지도에서 보기」 주 단추(.act2) → 그 로봇 조종 화면 #/drive/<로봇 id>, 실행 기록은 둘째 단추', async () => {
+    const RUN = ev('9', { category: 'RUN', code: 'RUN_WAYPOINT_ARRIVED', severity: 'INFO', run_id: 'run-1', message: '14:20 Go2-A에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.',
+      data: { run_id: 'run-1', idx: 2, floor_id: 'f1', map_version_id: 'm1' } });
+    serve({ ...routes(), 'GET /events': () => page([RUN]) });
+    await open(true, '#/history');
+    const det = $('.u33 .g.det')!;
+    expect(tiles()[0].querySelector('b')!.textContent).toBe('Go2-A: 임무 지점에 도착했습니다.');
+    const map = det.querySelector<HTMLButtonElement>('button.act2')!;
+    expect(map.textContent).toBe('지도에서 보기');
+    expect(det.querySelector('button.u33-run')!.textContent).toBe('실행 기록 보기');
+    act(() => { map.click(); }); await flush();
+    expect(location.hash).toBe('#/drive/r-a');
+  });
+
+  it('W90 시안 u3_3: 앱 머리줄(내 로봇 · 메뉴 · STOP)과 「기록 범위」 고르개 없음 · 칸 자리는 시안 값(위 12 · 목록 위 68 아래 12) · Space 정지는 그대로', async () => {
+    serve(routes());
+    await open(true, '#/history');
+    expect($('.u33 .u33-history-filter, .u33 select')).toBeNull();
+    expect(calls.filter((c) => c.path === '/events').every((c) => !c.q.get('source'))).toBe(true);   // 시뮬 이력 범위 요청 없음
+    const css = (await import('../screens/u33.app.css?raw')).default.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toContain('.fh.phone:has(.proto.pv.u33)>.fh-head{display:none}');   // 머리줄은 이 화면 동안 숨김(jsdom 은 css 를 그리지 않아 글로 본다)
+    expect(css).not.toMatch(/max-height:480px/);   // 머리줄이 없으니 시안 자리 그대로(옛 8 px 당김 없음)
+    // 머리줄 STOP 이 안 보여도 Space 는 정지 길 그대로
+    act(() => { FakeWS.last.open(); FakeWS.last.recv(state('r-a')); }); await flush();
+    expect($('header.fh-head [data-stop]')).not.toBeNull();   // 머리줄 STOP 은 DOM 에 그대로(보기만 숨김)
+    const down = new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true });
+    act(() => { tiles()[0].dispatchEvent(down); }); await flush();
+    expect(down.defaultPrevented).toBe(true);
+    expect(FakeWS.last.of('stop').map((m) => (m as { robot?: string }).robot)).toEqual(['r-a']);   // 폰 로봇 1 대 = 그 로봇 정지가 실시간 연결로 나감(머리줄 STOP 과 같은 길)
   });
 
   it('PC 기록 탭은 시안 u8 (u3_3 아님)', async () => {
@@ -247,8 +330,10 @@ describe('폰 로봇 붙이기 확인 · 완료 = 시안 u2_2 · u2_3', () => {
   async function toName(phone: boolean) {
     serve(pairRoutes());
     await open(phone, phone ? '#/drive' : '#/fleet');
-    if (phone) { act(() => { $<HTMLButtonElement>('[data-robot-connect]')!.click(); }); await flush(); }
-    else { act(() => { [...box.querySelectorAll('button')].find((b) => /로봇 (추가|연결하기)/.test(b.textContent ?? ''))!.click(); }); await flush(); }
+    if (phone) { act(() => { $<HTMLButtonElement>('[data-robot-connect]')!.click(); }); await flush();
+      chooseWired(); await flush();
+      type($<HTMLInputElement>('[data-pair-digits]')!, '123456'); await flush(); return; }   // 폰 QR(u2_1) 의 6 자리 칸(노트북 코드) · 다 채우면 바로 확인
+    act(() => { [...box.querySelectorAll('button')].find((b) => /로봇 (추가|연결하기)/.test(b.textContent ?? ''))!.click(); }); await flush();
     const code = $<HTMLInputElement>('[data-pair-code]')!;
     type(code, '123456');
     act(() => { code.form!.requestSubmit(); }); await flush();
@@ -257,7 +342,7 @@ describe('폰 로봇 붙이기 확인 · 완료 = 시안 u2_2 · u2_3', () => {
   it('확인(u2_2): 시안 DOM(.bgcam · .g.dk.top · .pill · 두 칸 · .kv · .field · .prim) · 받은 값만 · 옛 부품 없음', async () => {
     await toName(true);
     const s = card();
-    expect(s.className).toBe('proto pv u2 u22');
+    expect(s.className).toBe('proto pv u2 u22 light');   // 현장 폰 기본 = 밝음(W182)
     expect(s.dataset.pair).toBe('name');
     expect(s.querySelector(':scope > .bgcam')).not.toBeNull();
     expect(s.querySelector('.g.dk.top b')!.textContent).toBe('로봇 연결');
@@ -266,9 +351,12 @@ describe('폰 로봇 붙이기 확인 · 완료 = 시안 u2_2 · u2_3', () => {
     expect([...s.querySelectorAll('.h')].map((x) => x.textContent)).toEqual(['이 로봇이 맞나요?', '이름']);
     expect(s.querySelector('dl.kv [data-pair-serial]')!.textContent).toBe(SERIAL);
     expect(s.querySelector<HTMLInputElement>('input.field[name="name"]')!.value).toBe('Go2-0061');
-    expect([...s.querySelectorAll('form button')].map((b) => `${b.className}:${b.textContent}`)).toEqual(['sec:처음으로', 'prim:연결하기']);
+    expect([...s.querySelectorAll('form button')].map((b) => `${b.className}:${b.textContent}`)).toEqual(['prim:연결하기']);   // 시안 u2_2: 「처음으로」 없음(‹ 가 닫기)
     expect(s.querySelector('.lv-card, .btn, .fh-field, .fh-msg, .pair-check')).toBeNull();
-    expect(s.textContent).not.toContain('기종');   // claim 답에 없음
+    expect(s.querySelector('[data-pair-model]')!.textContent).toBe('미확인');   // 시안 기종 줄 · claim 답에 없음
+    expect(s.querySelector('.sub')!.textContent).toBe('로봇 몸통 아래 기체번호와 같은지 보세요.');
+    expect([...s.querySelectorAll('[data-chk-row]')].map((r) => `${r.getAttribute('data-state')}:${r.textContent}`)).toEqual([`ok:서버가 코드를 확인함${s.querySelector('[data-chk-row] small')!.textContent}`]);   // 노트북 코드 = 한 줄(폰 QR 은 셋)
+    expect(s.querySelector('img')!.getAttribute('src')).toBe('/proto-assets/assets/real/go2_34_tight.png');
     // 세로 폰 쌓기(u2.app.css)가 잡는 표지: 알약 · 확인 칸(기체번호가 든 칸) · 이름 칸(form 안 두 칸 순서 그대로)
     expect(s.querySelector('[data-pair-pill]')).toBe(s.querySelector('.g.pill'));
     expect([...s.querySelectorAll('form > .g')].map((g) => (g as HTMLElement).dataset.pairCard)).toEqual(['check', 'name']);
@@ -281,16 +369,15 @@ describe('폰 로봇 붙이기 확인 · 완료 = 시안 u2_2 · u2_3', () => {
     act(() => { card().querySelector('form')!.requestSubmit(); }); await flush();
     expect(calls.find((c) => c.path === '/pairing/p1/confirm')!.body).toEqual({ name: 'Go2-0061' });
     const s = card();
-    expect(s.className).toBe('proto pv u2 u23');
+    expect(s.className).toBe('proto pv u2 u23 light');   // 현장 폰 기본 = 밝음(W182)
     expect(s.dataset.pair).toBe('done');
     expect(s.querySelector(':scope > .bgmap')).not.toBeNull();
     expect(s.querySelector('[data-pair-steps]')!.textContent).toBe('3 / 3');
-    expect(s.querySelector('[data-pair-done] .h')!.textContent).toBe('Go2-A 로봇을 등록했습니다.');
+    expect(s.querySelector('[data-pair-done] .h')!.textContent).toBe('Go2-A를 연결했습니다');   // 시안 u2_3 제목
     expect(s.querySelector('button.scanb[data-scan-start]')!.textContent).toBe('이 현장 지도 스캔하기');
     expect(s.querySelector('button.prim')!.textContent).toBe('내 로봇 보기');
-    const rows = [...s.querySelectorAll('.g.kv2 > div')].map((d) => d.querySelector('span')!.textContent);
-    expect(rows).toEqual(['서버', '배터리', '담당']);
-    expect(s.querySelector('.g.kv2')!.textContent).toContain('71 %');
+    const rows = [...s.querySelectorAll('.g.kv2 > div')].map((d) => `${d.querySelector('span')!.textContent}=${d.textContent!.slice(d.querySelector('span')!.textContent!.length)}`);
+    expect(rows).toEqual(['현장=미확인', '서버=아직 연결 전로봇 연결 뒤', '로봇=미확인', '모드=미확인', '배터리=71 %', '담당=이운영연결한 사람']);   // 시안 여섯 줄 · 담당 = confirm 답(나)
     expect(s.querySelector('.lv-card, .btn, .fh-msg')).toBeNull();
     expect([...s.querySelectorAll(':scope > .g:not(.top)')].map((g) => (g as HTMLElement).dataset.pairCard)).toEqual(['done', 'robot']);
     expect(s.querySelector('[data-pair-card="done"] [data-pair-done]')).not.toBeNull();
@@ -321,17 +408,17 @@ describe('세로 폰 배치: 로봇 붙이기 칸 쌓기 · 조종 시트는 정
   });
   it('u2 세로: 칸 아래 단추(아래 22 · 높이 52)와 확인 줄(아래 14 · 높이 39) 자리를 칸 아래 여백으로 비워, 내용(이름 입력 · 긴 이름)과 12 px 이상 떨어짐', async () => {
     const p = await portraitU2(), base = (await import('../screens/u2.app.css?raw')).default;
-    const nameDone = rule(p, '.u2 :is([data-pair-card="name"],[data-pair-card="done"])')!, check = rule(p, '.u22 [data-pair-card="check"]')!;
+    const nameDone = rule(p, '.u2 [data-pair-card="name"]')!, done = rule(p, '.u2 [data-pair-card="done"]')!, check = rule(p, '.u22 [data-pair-card="check"]')!;
     // 단추 자리: 이름 칸 = tsx 인라인 bottom 22 · height 52, 완료 칸 = u2.app.css .u23 .scanb/.prim bottom 22 · height 52
     const src = (await import('../screens/phonepair.tsx?raw')).default;
-    expect(src).toContain("className=\"sec\" style={{ left: '22px', bottom: '22px', width: '112px', height: '52px' }}");
-    expect(src).toContain("className=\"prim\" style={{ left: '146px', right: '22px', bottom: '22px', height: '52px' }}");
-    expect(base).toContain('.u23 .scanb{bottom:22px!important;right:calc(50% + 4px)!important;height:52px!important}');
-    const btnTop = 22 + 52;
-    expect(px(nameDone, 'padding-bottom') - btnTop).toBeGreaterThanOrEqual(12);
-    // 확인 줄 .chk: 인라인 bottom 14 · paddingTop 8 + 줄 높이 31(u2.css .chk div height 31)
-    expect(src).toContain("className=\"chk\" style={{ position: 'absolute', left: '14px', right: '14px', bottom: '14px', paddingTop: '8px'");
-    expect(px(check, 'padding-bottom') - (14 + 8 + 31)).toBeGreaterThanOrEqual(8);
+    expect(src).toContain("className=\"prim\" style={{ left: '22px', right: '22px', bottom: '22px', height: '52px' }}");
+    expect(src).toContain("bottom: '84px', height: '44px'");   // 완료 칸 지도 스캔(시안 .scanb) · 그 아래 내 로봇 보기
+    expect(base).not.toMatch(/\.u23 \.scanb\{/);   // 시안대로 위아래(옛 좌우 나란히 없음)
+    expect(px(nameDone, 'padding-bottom') - (22 + 52)).toBeGreaterThanOrEqual(12);
+    expect(px(done, 'padding-bottom') - (84 + 44)).toBeGreaterThanOrEqual(12);
+    // 확인 줄 .chk: 인라인 bottom 14 · paddingTop 8 + 줄 31 × 3 + 틈 2 × 2(u2.css .chk)
+    expect(src).toContain("<Chk rows={rows} style={{ position: 'absolute', left: '14px', right: '14px', bottom: '14px', paddingTop: '8px'");
+    expect(px(check, 'padding-bottom') - (14 + 8 + 31 * 3 + 4)).toBeGreaterThanOrEqual(8);
   });
   it('u2 어둠 판: 사진 바탕이 없을 때 흰 바탕이 아니라 브랜드 바탕 토큰(--paper) · 밝은 판은 시안 흰 바탕 그대로', async () => {
     const css = (await import('../screens/u2.app.css?raw')).default;
@@ -396,7 +483,7 @@ describe('세로 폰 배치: 로봇 붙이기 칸 쌓기 · 조종 시트는 정
     const css = (await import('../screens/u1.app.css?raw')).default, base = (await import('../screens/u1d.css?raw')).default;
     expect(base).toContain('.u1d .act{position:absolute;bottom:18px;left:160px;right:250px;display:flex;justify-content:space-between}');   // 가로 = 시안 값 그대로
     expect(rule(portrait(css), '.proto.u1d .act')).toBe('left:12px;right:12px;bottom:var(--u1-act-b);flex-wrap:wrap;row-gap:18px');
-    expect(css).toMatch(/\.fh \.dv-stage \.proto\.u1d \.dv-stick\.stick\{width:118px;height:118px;bottom:calc\(14px/);
+    expect(css).toMatch(/\.fh \.dv-stage \.proto\.u1d \.dv-stick\.stick\{width:118px;height:118px;bottom:14px;/);   // 겹(.u1d)이 safe-area 안쪽 상자(W74)
     // 일곱 × 최소 폭 44 = 308 ≤ 360 - 24 → 한 줄, 더 좁으면 wrap
     expect(7 * 44).toBeLessThanOrEqual(360 - 24);
   });
@@ -409,8 +496,8 @@ describe('세로 폰 배치: 로봇 붙이기 칸 쌓기 · 조종 시트는 정
     expect(v('u1-stick-l')).toBe('clamp(8px,calc(8px + (var(--u1-w) - 320px) * 14 / 68),22px)');
     expect(v('u1-stick-r')).toBe('clamp(116px,calc(116px + (var(--u1-w) - 320px) * 2 / 68),118px)');
     expect(rule(p, '.fh .dv-stage .proto.u1d .dv-stick.stick')).toBe('width:var(--u1-stick);height:var(--u1-stick);bottom:var(--u1-stick-b)');
-    expect(rule(p, '.u1d .stick.v')).toBe('left:calc(var(--u1-stick-l) + env(safe-area-inset-left,0px))');
-    expect(rule(p, '.u1d .stick.h')).toBe('right:calc(var(--u1-stick-r) + env(safe-area-inset-right,0px))');
+    expect(rule(p, '.u1d .stick.v')).toBe('left:var(--u1-stick-l)');   // 겹이 safe-area 안쪽 상자(W74)
+    expect(rule(p, '.u1d .stick.h')).toBe('right:var(--u1-stick-r)');
     expect(css).not.toMatch(/max-width:343px/);   // 폭 구간 끊김(343 → 108 · 344 → 96) 없음
     // css 의 clamp 식을 그대로 읽어 폭마다 계산(정지: 오른 12 · 폭 92 → 왼끝 = 폭 - 104)
     const lin = (name: string) => { const m = new RegExp(`--${name}:clamp\\((\\d+)px,calc\\((\\d+)px \\+ \\(var\\(--u1-w\\) - 320px\\) \\* (\\d+) / 68\\),(\\d+)px\\)`).exec(vars)!;
@@ -431,8 +518,8 @@ describe('세로 폰 배치: 로봇 붙이기 칸 쌓기 · 조종 시트는 정
   it('u1 동작 줄(세로 · Codex P1): 손잡이 위끝(아래 안전 여백 포함)에서 한 변수로 띄움 · 320 · 360 · 390 · 430 × 여백 0 · 34 어디서도 동작 단추(아래로 처진 글 em 12 포함)가 손잡이 칸과 겹치지 않음', async () => {
     const css = (await import('../screens/u1.app.css?raw')).default, p = portrait(css), vars = rule(p, '.proto.u1d')!;
     const v = (n: string) => new RegExp(`(?:^|;)--${n}:([^;]*)`).exec(vars)?.[1];
-    expect(v('u1-stick-b')).toBe('calc(14px + env(safe-area-inset-bottom,0px))');   // 손잡이 아래끝 = 가로 규칙(.dv-stick.stick bottom)과 같은 값
-    expect(css).toMatch(/\.fh \.dv-stage \.proto\.u1d \.dv-stick\.stick\{width:118px;height:118px;bottom:calc\(14px \+ env\(safe-area-inset-bottom,0px\)\)/);
+    expect(v('u1-stick-b')).toBe('14px');   // 손잡이 아래끝 = 가로 규칙(.dv-stick.stick bottom)과 같은 값 · 겹이 safe-area 안쪽 상자라 여백은 겹이 받음(W74)
+    expect(css).toMatch(/\.fh \.dv-stage \.proto\.u1d \.dv-stick\.stick\{width:118px;height:118px;bottom:14px;/);
     expect(v('u1-act-b')).toBe('max(calc(var(--u1-stick-b) + var(--u1-stick) + 26px),146px)');
     expect(rule(p, '.fh .dv-stage .proto.u1d .dv-stick.stick')).toContain('bottom:var(--u1-stick-b)');
     expect(rule(p, '.proto.u1d .act')).toContain('bottom:var(--u1-act-b)');
@@ -466,6 +553,19 @@ describe('세로 폰 배치: 로봇 붙이기 칸 쌓기 · 조종 시트는 정
     const src = (await import('../screens/phonescan.tsx?raw')).default;
     expect(src).toContain("className={`proto pv u142${over ? ' u142-over' : ''}");
     expect(src).toMatch(/<select data-scan-floor/);
+  });
+  it('u1 칩 배터리(W21 재검 u1_1): 아이콘 꼭지(::after · 오른쪽 밖으로 튀어나옴)만큼 아이콘 칸 오른쪽을 비워 숫자 첫 자와 겹치지 않음 · 360 · 390 · 844 같은 규칙(폭 문턱 없음)', async () => {
+    const css = (await import('../screens/u1.app.css?raw')).default, pv = (await import('../proto/ui.pv.css?raw')).default;
+    const nub = Number(/right:-([\d.]+)px/.exec(rule(pv, '.proto .bat i::after')!)![1]);   // 꼭지가 아이콘 오른끝 밖으로 나온 길이(4)
+    const r = rule(css, '.u1d .bat i');
+    expect(r).not.toBeNull();
+    expect(r).toContain('flex:none');   // 좁은 칩에서 아이콘이 줄어 꼭지가 숫자 쪽으로 오지 않게
+    expect(nub).toBe(4);
+    expect(px(r!, 'margin-right')).toBeGreaterThanOrEqual(nub);
+    // 로봇 탭 u4.css 의 .proto .bat{gap:1px} 가 폰 칩까지 번짐(실제 잰 값 gap 1 · 숫자가 꼭지보다 3 px 앞) → 폰 칩은 시안 gap 5 를 제 규칙으로
+    const u4 = (await import('../screens/u4/u4.css?raw')).default;
+    expect(u4).toMatch(/\.proto \.bat\{[^}]*gap:1px/);
+    expect(px(rule(css, '.proto.u1d .bat')!, 'gap')).toBe(5);   // .proto.u1d = 세 겹 선택자라 실리는 차례와 상관없이 u4 의 두 겹 규칙보다 앞섬
   });
   it('u1 시트는 조종 무대(.dv-stage) 바로 아래 · 시안 겹 .u1d 와 형제(위 css 선택자가 잡는 자리)', async () => {
     const src = (await import('../drive.tsx?raw')).default;

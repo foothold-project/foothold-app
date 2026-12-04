@@ -32,11 +32,11 @@ describe('순서 점검 · 단계와 상태 셋', () => {
   it('일곱 단계 순서 · 다 받은 로봇: Wi-Fi · 걷기 정책만 서버에 값 없음, 나머지 확인됨', () => {
     render(robot());
     expect(steps()).toEqual([['wifi', 'none'], ['server', 'ok'], ['agent', 'ok'], ['policy', 'none'], ['body', 'ok'], ['sensors', 'ok'], ['power', 'ok']]);
-    expect([...box.querySelectorAll('[data-check] [data-check-state]')].map((x) => x.textContent)).toEqual(['서버에 값 없음', '확인됨', '확인됨', '서버에 값 없음', '확인됨', '확인됨', '확인됨']);
+    expect([...box.querySelectorAll('[data-check] [data-check-state]')].map((x) => x.textContent)).toEqual(['받기 전', '확인됨', '확인됨', '받기 전', '확인됨', '확인됨', '확인됨']);
     expect([...box.querySelectorAll('[data-check] .ck-name')].map((x) => x.textContent)).toEqual(['에이전트 Wi-Fi', '서버', '에이전트', '걷기 정책', '몸통', '센서', '배터리 · 관절']);   // 로봇 쪽 컴퓨터 프로그램은 다른 화면처럼 «에이전트» 한 말로
     expect(why('wifi')).toBe('에이전트가 붙은 Wi-Fi 이름은 서버가 아직 보내지 않습니다.');
     expect(why('policy')).toBe('걷기 정책 상태는 서버가 아직 보내지 않습니다.');
-    expect(why('power')).toBe('배터리 84 % · 관절 값 받음 · 최고 관절 온도 서버에 값 없음');
+    expect(why('power')).toBe('배터리 84 % · 관절 값 받음 · 최고 관절 온도 받기 전');
   });
 
   it('처음엔 접힘(「자세히 점검 (7 단계)」), 막힌 단계가 없으면 접힌 줄은 아무것도 · 조종을 허락하는 말 없음', () => {
@@ -97,14 +97,18 @@ describe('순서 점검 · 단계와 상태 셋', () => {
     expect(one({ devices: [{ ...OK_DEV![0], state: 'ERROR' }, OK_DEV![1]] })).toEqual(['blocked', '앞 카메라 오류']);
     expect(one({ devices: [...OK_DEV!, { key: 'b', kind: 'BATTERY', label: '배터리', state: 'ERROR' }] })[0]).toBe('ok');
     expect(one({ devices: [] })[0]).toBe('none');
+    // 시뮬 앞 카메라(sim-camera)는 화면이 그리는 센서: 에이전트가 MISSING 이라 해도 막힘 아님 · 시뮬 라이다 없음은 막힘(mai 15:23)
+    const SIMDEV = [{ key: 'sim-camera', kind: 'CAMERA_RGB', label: '시뮬 앞 카메라', state: 'MISSING' }, { key: 'sim-lidar', kind: 'LIDAR', label: '시뮬 L1 라이다', state: 'OK' }] as Robot['devices'];
+    expect(one({ devices: SIMDEV })).toEqual(['ok', '시뮬 L1 라이다']);
+    expect(one({ devices: [SIMDEV![0], { ...SIMDEV![1], state: 'MISSING' }] })).toEqual(['blocked', '시뮬 L1 라이다 없음']);
     expect(one({ unknown: 'summary' })[0]).toBe('none');   // 요약만 받은 로봇은 online 이어도 장치 값을 지금 값으로 쓰지 않음
   });
 
   it('배터리 · 관절: 둘 다 받으면 확인됨(값만, 기준 없이 막지 않음), 하나라도 없으면 서버에 값 없음', () => {
     const one = (p: Partial<Robot>) => { render(robot(p)); const x = [steps()[6][1], why('power')]; act(() => root?.unmount()); root = null; box.remove(); return x; };
-    expect(one({ battery: 9 })).toEqual(['ok', '배터리 9 % · 관절 값 받음 · 최고 관절 온도 서버에 값 없음']);
-    expect(one({ battery: null })).toEqual(['none', '배터리 값 없음 · 관절 값 받음 · 최고 관절 온도 서버에 값 없음']);
-    expect(one({ robotInfo: INFO({ joints: undefined }) })).toEqual(['none', '배터리 84 % · 관절 값 없음 · 최고 관절 온도 서버에 값 없음']);
+    expect(one({ battery: 9 })).toEqual(['ok', '배터리 9 % · 관절 값 받음 · 최고 관절 온도 받기 전']);
+    expect(one({ battery: null })).toEqual(['none', '배터리 받기 전 · 관절 값 받음 · 최고 관절 온도 받기 전']);
+    expect(one({ robotInfo: INFO({ joints: undefined }) })).toEqual(['none', '배터리 84 % · 관절 받기 전 · 최고 관절 온도 받기 전']);
   });
 
   // u4_4 (가): 최고 관절 온도 = 값 · 어느 관절. 문턱이 정해지지 않아(#389 잠정) 단계 상태 · 색을 바꾸지 않는다. 오래된 값(3 초 넘음) · 끊김은 서버에 값 없음
@@ -114,9 +118,9 @@ describe('순서 점검 · 단계와 상태 셋', () => {
     const one = (p: Partial<Robot>) => { render(robot(p)); const x = [steps()[6][1], why('power'), box.querySelector('[data-check="power"]')!.getAttribute('data-state')]; act(() => root?.unmount()); root = null; box.remove(); return x; };
     expect(one({ robotInfo: T(hot) })).toEqual(['ok', '배터리 84 % · 관절 값 받음 · 최고 관절 온도 61 °C (앞 왼 종아리)', 'ok']);   // 61 이어도 막힘 · 경고로 바꾸지 않음
     expect(one({ robotInfo: T([null, null, null, null, null, null, null, null, null, null, null, 48]) })[1]).toBe('배터리 84 % · 관절 값 받음 · 최고 관절 온도 48 °C (뒤 왼 종아리)');
-    expect(one({ robotInfo: T(hot.map(() => null)) })[1]).toBe('배터리 84 % · 관절 값 받음 · 최고 관절 온도 서버에 값 없음');
-    expect(one({ robotInfo: T(hot, 3.5) })[1]).toBe('배터리 84 % · 관절 값 받음 · 최고 관절 온도 서버에 값 없음');   // 오래된 값은 지금 값이 아님
-    expect(one({ robotInfo: T(hot.slice(0, 11)) })[1]).toBe('배터리 84 % · 관절 값 받음 · 최고 관절 온도 서버에 값 없음');   // 12 개가 아니면 어느 관절인지 모름
+    expect(one({ robotInfo: T(hot.map(() => null)) })[1]).toBe('배터리 84 % · 관절 값 받음 · 최고 관절 온도 받기 전');
+    expect(one({ robotInfo: T(hot, 3.5) })[1]).toBe('배터리 84 % · 관절 값 받음 · 최고 관절 온도 받기 전');   // 오래된 값은 지금 값이 아님
+    expect(one({ robotInfo: T(hot.slice(0, 11)) })[1]).toBe('배터리 84 % · 관절 값 받음 · 최고 관절 온도 받기 전');   // 12 개가 아니면 어느 관절인지 모름
     expect(one({ robotInfo: T(hot), online: false })[1]).toBe('로봇이 연결되어 있지 않아 지금 값이 없습니다.');
     render(robot({ robotInfo: T(hot) }));
     expect(box.querySelector('[data-check="power"]')!.getAttribute('style')).toBeNull();   // 색 판정 없음
@@ -147,8 +151,8 @@ describe('다시 점검', () => {
 });
 
 describe('운영 관리자 로봇 탭 자리', () => {
-  // PC 로봇 탭(시안 u4_4): «점검» 을 누르면 오른쪽 칸이 순서 점검 일곱 줄(이 checks 그대로) · 그 아래 조종 준비 세 단계. 남의 로봇(요약만)은 줄 없음
-  it('내 로봇이면 «점검» 칸에 순서 점검 일곱 줄 + 조종 준비, 남의 로봇(요약만)은 없음', async () => {
+  // PC 로봇 탭(시안 u4_4 · 팀장 12/02 B2): «점검» 을 누르면 오른쪽 칸이 순서 점검 일곱 줄(앞 줄이 뒤 줄의 조건인 차례). 옛 조종 준비 세 단계 · 실기 보기는 없음. 남의 로봇(요약만)은 줄 없음
+  it('내 로봇이면 점검 칸에 순서 점검 일곱 줄(조종 준비 · 실기 보기 없음), 남의 로봇(요약만)은 없음', async () => {
     const { App } = await import('../App');
     const { ROBOTS, USERS } = await import('./fixtures');
     window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
@@ -160,16 +164,45 @@ describe('운영 관리자 로봇 탭 자리', () => {
     act(() => { box.querySelector<HTMLElement>('.u4 .seg2 [data-seg="점검"]')!.click(); });
     const pane = box.querySelector('[aria-label="점검"]')!;
     expect(pane.querySelector('.ttl')!.textContent).toBe('순서 점검');
-    expect([...pane.querySelectorAll<HTMLElement>('[data-check]')].map((x) => x.firstChild!.nextSibling!.textContent)).toEqual(['Wi-Fi', '서버', 'foothold-robot', '걷기 정책', '몸통', '센서', '배터리 · 관절']);
-    // 서버 단계는 조종 준비 1 단계 «서버 연결» 과 같은 값(이 화면의 실시간 연결). 시험에는 실시간 연결이 없어 둘 다 끊김
+    expect([...pane.querySelectorAll<HTMLElement>('[data-check]')].map((x) => x.firstChild!.nextSibling!.textContent)).toEqual(['서버', 'foothold-robot', 'Wi-Fi', '걷기 정책', '몸통', '센서', '배터리 · 관절']);
+    // 서버 단계 = 이 화면의 실시간 연결. 시험에는 실시간 연결이 없어 첫 줄에서 막히고 그 아래 여섯 줄은 아직 안 잼(빈 동그라미) · 막힌 줄 아래 할 일 한 줄
     expect(pane.querySelector<HTMLElement>('[data-check="server"]')!.dataset.state).toBe('blocked');
-    const prep = pane.querySelector('[aria-label="조종 준비"]')!;
-    expect(prep.querySelector('[data-step="1"]')!.classList.contains('done')).toBe(false);
-    expect(pane.querySelector('[data-u4-check-head]')!.textContent).toMatch(/^\d\d:\d\d · \d 곳 막힘$/);
+    expect([...pane.querySelectorAll<HTMLElement>('[data-check]')].slice(1).every((x) => x.dataset.state === 'wait')).toBe(true);
+    expect(pane.querySelector('[data-check-fix="server"]')!.textContent).toContain('점검 하기를 누르세요');
+    expect(pane.querySelector('[aria-label="조종 준비"]')).toBeNull();
+    expect(pane.textContent).not.toContain('실기 보기');
+    expect(pane.textContent).not.toContain('로봇 연결 프로그램');
+    expect(pane.querySelector('[data-u4-check-head]')!.textContent).toMatch(/^\d\d:\d\d · 1 번째에서 멈춤$/);
     const other = [...box.querySelectorAll<HTMLElement>('.u4 .rail .rcard')].find((x) => ROBOTS.some((r) => r.name === x.dataset.r && r.owner !== 'u-park' && !r.sim))!;
     act(() => other.click());
     act(() => { box.querySelector<HTMLElement>('.u4 .seg2 [data-seg="점검"]')!.click(); });
     expect(box.querySelector('[aria-label="점검"] [data-u4-check-none]')).not.toBeNull();
     expect(box.querySelector('[data-check]')).toBeNull();
+  });
+});
+
+// A11 (W3 20:50 · 내 스택 8852 에서 봄): 총괄이 남(담당 박)의 시뮬 조종권을 받아 쥐고 있으면 점검 탭 「조종 준비 3 · 조종 가능」 도 완료.
+// 쥐기 전(서버 take 없음)은 그대로 막힘. 실기 규칙은 손대지 않음.
+describe('조종 준비 3 단계 · 시뮬 조종권을 쥐고 있음', () => {
+  it('총괄이 남의 시뮬 조종권을 쥐면 3 단계 완료 · 놓으면 다시 막힘', async () => {
+    const { prepSteps } = await import('../screens/fleet');
+    const { rt } = await import('../rt');
+    const { FakeWS, lease, state } = await import('./fakeWs');
+    vi.stubGlobal('WebSocket', FakeWS);
+    try {
+      const sim = robot({ id: 'r-s', sim: true, owner: 'u-park', leaseActions: 'none' });
+      const c = { user: { id: 'u-kim', role: 'ORG_ADMIN' }, phone: false } as never;
+      rt.connect(['r-s']); const w = FakeWS.last, un = rt.watch('r-s');   // 점검 탭이 열림(로봇 탭 = 조종 화면이 그 로봇을 봄)
+      w.open(); w.recv(state('r-s', { latched: false }));
+      const s3 = () => prepSteps(c, sim).steps.find((x) => x.n === 3)!;
+      expect(s3().done).toBe(false);
+      w.recv(lease('r-s', { id: 'u-kim', name: '김총괄' }, 'L-k'));
+      expect(prepSteps(c, sim).ok).toBe(true); expect(s3().done).toBe(true);
+      const op = { user: { id: 'u-kim', role: 'OPERATOR' }, phone: false } as never;
+      expect(prepSteps(op, { ...sim, sim: false }).ok).toBe(false);   // 실기는 이 길로 열지 않음(담당 아닌 운영자 · 실기 규칙 그대로)
+      w.recv(lease('r-s', null));
+      expect(s3().done).toBe(false);
+      un();
+    } finally { rt.disconnect(); vi.unstubAllGlobals(); }
   });
 });

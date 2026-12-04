@@ -19,6 +19,8 @@
 .proto .empty h2{font-size:26px;font-weight:800;letter-spacing:-.02em;margin-top:18px}
 .proto .empty p{font-size:15px;font-weight:600;color:var(--mu2);margin-top:10px;line-height:1.6}
 .proto .empty .btnp{height:52px;padding:0 24px;font-size:15px;margin-top:26px;text-decoration:none}
+/* 관제(u5) 타일 벽 자리의 빈 칸: 벽(.u5 .wall) 안을 꽉 채움 · 오른쪽 칸(작은 지도 · 최근 경고)은 그대로 */
+.proto .u5 .wall>.empty{inset:0}
 /* u4 조종 화면에 한 줄이 떠 있으면(data-line) 그 자리의 옛 글을 한 줄로 모음: 끌기 안내는 숨기고, 리모컨 줄과 같은 에이전트 글(data-drive-input)은 한 번만 */
 .proto .stage3d[data-line] .hint{display:none}
 .proto .stage3d[data-line="remote"] [data-drive-input]{display:none}
@@ -48,3 +50,6 @@
 .proto.light .empty .art [stroke="rgba(0,195,137,.6)"]{stroke:rgba(24,160,126,.6)}
 .proto.light .empty .art [fill="rgba(0,195,137,.08)"]{fill:rgba(24,160,126,.08)}
 .proto.light .empty .art [fill="rgba(0,195,137,.10)"]{fill:rgba(24,160,126,.10)}
+.fh-sheet.duration-win{position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);z-index:1000;width:min(420px,calc(100vw - 32px));padding:16px;border-radius:16px}
+.duration-choices{display:flex;flex-direction:column;gap:8px}
+.fh-sheet.duration-win .btn{flex:none;font-size:14px;background:var(--panel2);color:var(--text);border:1px solid var(--line2)}

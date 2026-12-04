@@ -13,9 +13,10 @@ describe('컴포넌트 글 사전', () => {
     for (const [k, v] of Object.entries(want)) expect(en(k), k).toBe(v);
   });
   it('값이 섞인 글(규칙)', () => {
-    expect(en('K-04 연결을 끊을까요? 연결 키가 폐기되고 진행 중인 조종은 정지·잠금됩니다. 다시 쓰려면 «새 로봇 추가»로 다시 연결합니다.')).toMatch(/^Disconnect K-04\?/);
+    expect(en('K-04 연결을 끊을까요? 연결 키가 폐기되고 진행 중인 조종은 정지·잠금됩니다. 다시 쓰려면 새 로봇 추가로 다시 연결합니다.')).toMatch(/^Disconnect K-04\?/);
     expect(en('K-04 로봇을 지울까요? 연결 키가 폐기되고 되돌릴 수 없습니다. 기록은 남습니다.')).toMatch(/^Delete robot K-04\?/);
-    expect(en('큰 공장 · 초안')).toBe('큰 공장 · draft');   // 지도 이름은 그대로
+    expect(en('큰 공장 · 초안')).toBe('Large Factory · Draft');   // 내장 지도 이름
+    expect(en('샘플 현장 · 초안')).toBe('샘플 현장 · draft');
     expect(en('창고 위에서 본 모습 · 눌러 시작 위치 고르기')).toBe('창고 top view · tap to pick a start point');
     expect(en('박OO(운영 관리자)')).toBe('박OO (Operator)');
     expect(en('큰 공장 1층 · 마당과 배관 · 지도 2026-11-28')).toBe('큰 공장 1층 · 마당과 배관 · map 2026-11-28');
@@ -34,7 +35,7 @@ describe('컴포넌트 글 사전', () => {
     expect(en('위치 12.5, -3.0 m (마지막 위치)')).toBe('Location 12.5, -3.0 m (last known)');
   });
   it('새 영어 글에 긴 줄표 없음', () => {
-    for (const k of ['조종 화면 열기 · 카메라·라이다·조작부', '뎁스 카메라 · 가까움 빨강, 멀리 파랑, 검정은 거리 모름']) { expect(en(k), k).not.toBeNull(); expect(en(k), k).not.toContain('—'); }
+    for (const k of ['조종 화면 열기 · 카메라·라이다·조작부', '깊이 카메라 · 가까움 빨강, 멀리 파랑, 검정은 거리 모름']) { expect(en(k), k).not.toBeNull(); expect(en(k), k).not.toContain('—'); }
   });
 });
 
@@ -45,7 +46,7 @@ describe('안전 글 사전(정지 · 조종권 · 임무 제어)', () => {
     expect(en('힘 빼기')).toBe('Damp · go limp');
     expect(en('한 번 더 누르면 엎드려 힘을 뺍니다')).toBe('Press again to lie down and damp (go limp)');
     expect(en('수평 속도')).toBe('Horizontal speed');
-    expect(en('먼저 «다시 시작»을 누르세요.')).toBe('Press «Resume» first.');
+    expect(en('먼저 다시 시작을 누르세요.')).toBe('Press Resume first.');
     expect(en('조종 → 다시 시작 뒤 키보드로 움직입니다')).not.toMatch(/Restart/);
   });
   it('정지 줄 완성 문장(stopLine · 사유 · 대체 경로)과 잠금 풀기 시간 초과 꼬리 둘(Codex P1 · P2)', () => {
@@ -53,12 +54,15 @@ describe('안전 글 사전(정지 · 조종권 · 임무 제어)', () => {
     expect(en('정지 접수 확인 못함 · 현장 확인 (시간 초과)')).toBe('Stop acceptance not confirmed · check on site (timed out)');
     expect(en('정지 요청 접수 · 로봇 정지 확인 대기')).toBe('Stop request accepted by server · waiting for robot stop confirmation');
     expect(en('정지 요청 접수(대체 경로) · 로봇 정지 확인 대기')).toBe('Stop request accepted by server (fallback path) · waiting for robot stop confirmation');
-    expect(en('현장 승인이 닫혀 정지가 로봇에 가지 않음 · 리모컨으로 멈추세요')).toBe('Site approval is closed, so the stop does not reach the robot · stop it with the remote');
+    // W59 · 팀장 12:01: 관문 닫힘 글을 정지 잠김 카드 글로 바꿈(이은 글 · 마디 모두 영어)
+    expect(en('현장 승인이 꺼져 있어 앱 정지가 로봇에 닿지 않습니다. 멈출 때는 리모컨을 쓰세요.')).toBe('Site approval is off, so the app stop can\'t reach the robot. Use the remote to stop it.');
     expect(en('지금 로봇으로 보낼 길이 없습니다. 리모컨이나 현장에서 멈추세요.')).toBe('No way to reach the robot right now. Stop it with the remote or on site.');
     expect(en('연결이 끊겨 정지를 보내지 못했습니다. 다시 연결되면 로봇은 잠긴 상태로 시작합니다. 지금 멈춰야 하면 리모컨이나 현장에서 멈추세요.')).toBe('Disconnected, so the stop was not sent. When it reconnects the robot starts latched. If it must stop now, stop it with the remote or on site.');
     expect(en('미확인 · 로봇이 정지 확인을 못 해 잠금이 그대로입니다. 로봇이 완전히 멈췄는지(수직 흔들림 포함) 현장에서 확인한 뒤 다시 누르세요.')).toBe('Unconfirmed · the robot could not confirm the stop, so the latch stays. Check on site that the robot has fully stopped (including vertical sway), then press again.');
-    expect(en('미확인 · 로봇이 정지 확인을 못 해 잠금이 그대로입니다. 거절 사유: moving · vx 0.2 m/s > 기준 0.05 m/s')).toBe('Unconfirmed · the robot could not confirm the stop, so the latch stays. Rejection reason: moving · vx 0.2 m/s > limit 0.05 m/s');
-    expect(en('해제 대기 · 로봇이 정지를 확인하면 풀립니다. 거절 사유: moving')).toBe('Waiting to release · unlocks once the robot confirms stop. Rejection reason: moving');
+    expect(en('미확인 · 로봇이 정지 확인을 못 해 잠금이 그대로입니다. 로봇이 아직 움직임 · vx 0.2 m/s > 기준 0.05 m/s')).toBe('Unconfirmed · the robot could not confirm the stop, so the latch stays. Robot still moving · vx 0.2 m/s > limit 0.05 m/s');
+    expect(en('해제 대기 · 로봇이 정지를 확인하면 풀립니다. 로봇이 아직 움직임')).toBe('Waiting to release · unlocks once the robot confirms stop. Robot still moving');
+    expect(en('해제 대기 · 로봇이 정지를 확인하면 풀립니다. 정지 잠금 · 조종 시작으로 풀기')).toBe('Waiting to release · unlocks once the robot confirms stop. Stop lock · start driving to release');
+    expect(en('미확인 · 로봇이 정지 확인을 못 해 잠금이 그대로입니다. 로봇이 잠금을 풀지 않음 · 현장에서 로봇 확인')).toBe('Unconfirmed · the robot could not confirm the stop, so the latch stays. Robot did not release the latch · check the robot on site');
   });
   it('정지 띠의 알려진 사유를 옮기고 이름 · 모르는 서버 글은 그대로 · 요청 뒤 끊김은 「stop request」(Codex 2 차)', () => {
     expect(en('▲ K-01 정지 요청을 보내지 못했습니다. 서버가 제시간에 답하지 않았습니다. 현장에서 직접 멈추세요.')).toBe('▲ Could not send stop to K-01. The server did not respond in time. Stop it on site directly.');
@@ -102,23 +106,25 @@ describe('안전 글 사전(정지 · 조종권 · 임무 제어)', () => {
   it('지도 가지 새 틀 글(차이 목록 단추 · 지하 층 이름 · 지도 탭 → 임무 없음 안내)', () => {
     expect(en('차이 목록 보기 (4)')).toBe('Show changes (4)');
     expect(en('지하 1층')).toBe('Basement 1'); expect(en('지하 12층')).toBe('Basement 12');
-    expect(en('1층 에는 임무가 없습니다 · 새 임무를 만든 뒤 모의 실행하세요')).toBe('Floor 1 has no missions · Make a mission, then simulate');
-    expect(en('지하 2층 에는 임무가 없습니다 · 새 임무를 만든 뒤 모의 실행하세요')).toBe('Basement 2 has no missions · Make a mission, then simulate');
+    expect(en('1층 첫 임무를 만든 뒤 모의 실행하세요')).toBe('Floor 1: make the first mission, then simulate');
+    expect(en('지하 2층 첫 임무를 만든 뒤 모의 실행하세요')).toBe('Basement 2: make the first mission, then simulate');
   });
   it('지도 탭 D13 · D15 틀 글(지도 가지 합치기 전 · 규칙만)', () => {
     expect(en('본동 에 층')).toBe('Floor in 본동');
-    expect(en('«새 공장 1층» 를 추가했습니다. 「지도 스캔」 으로 지도를 만듭니다.')).toBe('Added «새 공장 1층». Press [Map scan] to make its map.');
+    expect(en('새 공장 1층 를 추가했습니다. 「지도 스캔」 으로 지도를 만듭니다.')).toBe('Added 새 공장 1층. Press Map scan to make its map.');
     expect(en('격자 맞춤 (0.25 m)')).toBe('Snap to grid (0.25 m)'); expect(en('격자 0.1 m')).toBe('Grid 0.1 m');
     expect(en('넓이 1,234 m² · 둘레 3.4 m')).toBe('Area 1,234 m² · Perimeter 3.4 m'); expect(en('길이 2.0 m')).toBe('Length 2.0 m');
     expect(en('편집한 내용을 모두 버리고 원본(v2)으로 되돌릴까요? 되돌린 뒤에도 Ctrl+Z 로 돌아옵니다.')).toBe('Discard all edits and revert to the original (v2)? You can still undo it with Ctrl+Z.');
     expect(en('앞 카메라 · 멈춤')).toBe('Front camera · Paused');
   });
   it('조종 칸 D8 글(W2 9806f48c 합친 뒤)', () => {
-    expect(en('보기 칸 바꾸기 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이')).toBe('Switch view · 1 Camera · 2 Map · 3 LiDAR · 4 Depth');
+    expect(en('작은 칸 바꾸기 · 1 카메라 · 2 라이다 · 3 깊이 · 4 지도 · 작은 칸을 누르면 큰 칸과 맞바꿈')).toBe('Switch the small view · 1 Camera · 2 LiDAR · 3 Depth · 4 Map · click the small view to swap it with the main view');   // W114 지도 맨 끝
     expect(en('Shift + 1 ~ 4 걷기 모드')).toBe('Shift + 1 ~ 4 walking mode');
-    expect(en('↑ 와 A 또는 D 를 같이 누르면 앞으로 가며 돕니다')).toBe('Hold ↑ with A or D to turn while moving forward');
-    expect(en('↑↓←→ 이동 · A D 돌기 · Space 정지 · 1~4 화면 · Shift 1~4 모드')).toBe('↑↓←→ move · A D turn · Space stop · 1~4 view · Shift 1~4 mode');
-    expect(en('↑↓←→ 이동 · A D 회전 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이 · Shift 1~4 모드')).toBe('↑↓←→ move · A D turn · 1 Camera · 2 Map · 3 LiDAR · 4 Depth · Shift 1~4 mode');
+    expect(en('↑ 앞 · ↓ 뒤 · ← → 옆걸음 · 앞과 A 또는 D 를 같이 누르면 앞으로 가며 돕니다')).toBe('↑ forward · ↓ back · ← → strafe · hold forward with A or D to turn while moving forward');
+    expect(en('위 아래 좌 우 이동 · A D 돌기 · Space 정지 · 1~4 작은 칸 · Shift 1~4 모드')).toBe('Up Down Left Right move · A D turn · Space stop · 1~4 small view · Shift 1~4 mode');   // W95 GUARD 5: 두 곳 같은 글
+    expect(en('그 자리에서 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.')).toBe('Driving and actions turn back on where it stands. Check that no one is nearby.');
+    expect(en('Go2-7 정지 잠금을 풀고 조종을 시작할까요?')).toBe('Release the stop lock on Go2-7 and start driving?');
+    expect(en('풀고 조종 시작')).toBe('Release and drive');
     for (const k of ['이동', '회전', '앞 카메라', '제자리 돌기']) expect(en(k), k).not.toBeNull();
   });
   it('규칙 겹침 정리(reviewer · Codex 4 차): 구체 규칙 먼저 · 같은 뜻 한 낱말 · 이름 대소문자 그대로', () => {
@@ -126,7 +132,7 @@ describe('안전 글 사전(정지 · 조종권 · 임무 제어)', () => {
     expect(en('3번 지점 지우기')).toBe('Remove point 3');
     expect(en('2번 지점 편집')).toBe('Edit point 2');
     expect(en('장소 고치기')).toBe('Edit places');
-    expect(en('감속 구역 «A» → 접근 금지 구역 «A»')).toBe('Slow zone «A» → No-go zone «A»');
+    expect(en('감속 구역 A → 접근 금지 구역 A')).toBe('Slow zone A → No-go zone A');
     expect(en('판 3')).toBe('v3');
     expect(en('본관 2층 · 판 2 → 판 3')).toBe('본관 2층 · v2 → v3');
     expect(en('되돌리지 못했습니다. 서버가 바쁩니다. 잠시 뒤 다시 누르세요.')).toBe('Could not revert. The server is busy. Try again shortly.');

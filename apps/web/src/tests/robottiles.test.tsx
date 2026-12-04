@@ -170,7 +170,7 @@ describe('값 없음은 「서버에 값 없음」 · 보기 전용', () => {
     expect(fact('r3', 'mission')).toBe('임무2층 순찰 3/5');
     expect(fact('r3', 'battery')).toBe('배터리80%');
     expect(fact('r3', 'owner')).toBe('담당이OO');
-    expect(fact('r7', 'mission')).toBe('임무임무 없음');
+    expect(fact('r7', 'mission')).toBe('임무대기 중');
   });
 
   it('타일 단추는 「정면 상태 보기」 · 「자세히」 (서랍 열기) 둘이고 뒤집는 판 밖에 둠 · 로봇 명령 · 정지 없음', () => {

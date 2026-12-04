@@ -7,6 +7,17 @@ const BASE = { battery_low_pct: 20, run_min_battery_pct: 30, deviation_m: 1.5, l
 const BAND = { day: 'mon', start: '08:30', end: '09:15', label: '출근' };
 
 describe('isSettings: 서버 응답 전체 꼴(busy_hours 포함)', () => {
+  // 조정 22:43 · W1 K-06: bundle5g 재기동(f09825ca) 뒤 GET /org/settings 가 voice_reply_output:'body' 를 보냄 → 웹 계약에 없는 칸이라 isSettings false → 서버 경유 조종 입력 69 개 전부 0(REAL_WAIT)
+  it('[22:43] 8830 GET /org/settings 실제 칸 26 개(voice_reply_output 포함) 꼴을 받음', () => {
+    const live = { ...BASE, busy_hours: [], clip_retention_days: 30, dup_inspect_min: 240, lidar_view_m: 8, model_overrides: {}, networks: [], show_demo_label: true, voice_reply_output: 'body' };
+    expect(isSettings(live)).toBe(true);
+    expect(isSettings({ ...live, some_field_after_bundle6: { x: 1 } })).toBe(true);
+  });
+  it('[22:43] voice_reply_output(body · app) 을 받음 · 목록 밖 값은 못 받음', () => {
+    expect(isSettings({ ...BASE, voice_reply_output: 'body' })).toBe(true);
+    expect(isSettings({ ...BASE, voice_reply_output: 'app' })).toBe(true);
+    expect(isSettings({ ...BASE, voice_reply_output: 'phone' })).toBe(false);
+  });
   it('busy_hours 빈 목록 · 띠 하나 · 여럿이면 받음', () => {
     expect(isSettings({ ...BASE, busy_hours: [] })).toBe(true);
     expect(isSettings({ ...BASE, busy_hours: [BAND] })).toBe(true);
@@ -23,10 +34,11 @@ describe('isSettings: 서버 응답 전체 꼴(busy_hours 포함)', () => {
     expect(isSettings({ ...BASE, busy_hours: [{ ...BAND, extra: 1 }] })).toBe(false);              // 모르는 칸
     expect(isSettings({ ...BASE, busy_hours: Array.from({ length: 65 }, () => BAND) })).toBe(false);   // 64 개 넘음
   });
-  it('기존 거절 그대로: 필수 빠짐 · 모르는 칸 · 타입 틀림 · 범위 밖', () => {
+  it('기존 거절 그대로: 필수 빠짐 · 타입 틀림 · 범위 밖 (맨 위 모르는 칸만 받음)', () => {
     expect(isSettings(BASE)).toBe(true);
     expect(isSettings({ ...BASE, battery_low_pct: undefined })).toBe(false);
-    expect(isSettings({ ...BASE, nope: 1 })).toBe(false);
+    expect(isSettings({ ...BASE, nope: 1 })).toBe(true);   // 맨 위 모르는 칸 = 새 서버 칸 · 보지 않음(조정 22:43 #31 · 입력 0 이 풀리지 않던 것)
+    expect(isSettings({ ...BASE, nope: 1, real_max_vx: '0' })).toBe(false);   // 아는 칸이 틀리면 그대로 거절
     expect(isSettings({ ...BASE, real_max_vx: '0' })).toBe(false);
     expect(isSettings({ ...BASE, dup_inspect_min: 10 })).toBe(false);   // 범위 밖(30 ~ 1440)
     expect(isSettings([])).toBe(false);

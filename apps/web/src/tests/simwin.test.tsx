@@ -73,7 +73,7 @@ it('PC 웹: 시뮬 열기 = 페이지를 떠나지 않고 앱 안에 가득, 집
   expect(simWin.get()).toBeNull();
 });
 
-it('가득일 때 브라우저 «뒤로» = 작은 창, 시뮬이 뜨지 못하면 가득에 갇히지 않고 작은 창 + 닫기만', () => {
+it('가득일 때 브라우저 뒤로 = 작은 창, 시뮬이 뜨지 못하면 창을 닫는다(죽은 창 없음)', () => {
   mount();
   act(() => simNav.go(URL_)); ready();
   act(() => { dispatchEvent(new PopStateEvent('popstate')); });
@@ -82,11 +82,7 @@ it('가득일 때 브라우저 «뒤로» = 작은 창, 시뮬이 뜨지 못하�
 
   act(() => simNav.go(URL_));
   act(() => { frame().dispatchEvent(new Event('load')); });   // 집 단추 준비 표시 없음 = 시뮬이 못 뜸
-  expect($('[data-sim-win]')!.dataset.simWin).toBe('small');
-  expect($('[data-sim-win-bar]')!.textContent).toContain('열지 못했습니다');
-  expect($<HTMLButtonElement>('[data-sim-win-big]')!.disabled).toBe(true);
-  act(() => { $('[data-sim-win-close]')!.click(); });
-  expect($('[data-sim-win]')).toBeNull();
+  expect($('[data-sim-win]')).toBeNull();   // 팀장 12/07 3: 「열지 못했습니다」 죽은 작은 창을 남기지 않고 닫는다
 });
 
 it('로그아웃(앱 내림) 뒤 죽은 창이 남지 않는다', () => {
@@ -131,7 +127,7 @@ it('작은 창은 머리줄(STOP)·띄운 확인 칸보다 아래 층', () => {
   expect(z('.fl-sheet')).toBeLessThan(z('.fh-head'));
 });
 
-it('«지형 만들기»의 «시뮬로 열기»도 PC 웹에서는 같은 시뮬 창(링크로 떠나지 않음), 새 탭 열기(Ctrl)는 링크 그대로', () => {
+it('지형 만들기의 시뮬로 열기도 PC 웹에서는 같은 시뮬 창(링크로 떠나지 않음), 새 탭 열기(Ctrl)는 링크 그대로', () => {
   mount(false, '#/terrain');
   const a = $<HTMLAnchorElement>('a[data-terrain-open]')!, url = a.getAttribute('href')!;
   expect(url).toContain('/sim/index.html?from=web&map=custom&terrain=');

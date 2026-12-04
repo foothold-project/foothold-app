@@ -4,8 +4,9 @@
 // 캔버스는 마운트마다 새 렌더러가 만든 것을 쓰고 거둘 때 지운다(같은 캔버스에 렌더러를 다시 붙이면 forceContextLoss 뒤라 흰 칸이 된다 · 7c07a9b7).
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { K, OX, OY, SITE_PX_H, SITE_PX_W, SITE_TOP, TEX_LOOK, lightNow, loadGo2, loadSite, ringLine, sitePose, toneSite } from '../../proto/site';
+import { sceneOrbit } from '../../orbit3';
+import { K, OX, OY, SITE_PX_H, SITE_PX_W, TEX_LOOK, lightNow, loadGo2, loadSite, ringLine, sitePose, toneSite } from '../../proto/site';
+import { useSiteTop } from '../../proto/site-top';
 import { useRt } from '../../rt';
 import type { Robot } from '../../fake';
 import { whereOf } from '../map3d';
@@ -53,6 +54,7 @@ export function botsOn(robots: Robot[], floor: string, vid: string): Bot[] {
 /** preview = 미리 보기(시안 u7_1 · 단지 전체 · 돌리기만) · 아니면 층 화면 3D(시안 u7_4 · K-01 둘레 · 작은 지도 · 안내 줄 · 로봇 눈높이) */
 export function DemoSite3D({ preview, nogo = true, robots = [], floor = '', vid = '' }: { preview?: boolean; nogo?: boolean; robots?: Robot[]; floor?: string; vid?: string }) {
   useRt();
+  const top = useSiteTop(lightNow(), !preview, true);
   const bots = preview ? [] : botsOn(robots, floor, vid);
   const [tags, setTags] = useState<{ id: string; name: string; x: number; y: number }[]>([]);   // 로봇 이름표 화면 자리(px)
   const host = useRef<HTMLDivElement>(null), rig = useRef<Rig | null>(null);
@@ -90,8 +92,8 @@ export function DemoSite3D({ preview, nogo = true, robots = [], floor = '', vid 
       sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004;
       Object.assign(sun.shadow.camera, { left: -620, right: 620, top: 620, bottom: -620, near: 10, far: 4000 });
       scene.add(site, ground, hemi, sun, sun.target);
-      const orbit = new OrbitControls(cam, canvas);
-      orbit.maxPolarAngle = Math.PI / 2 - 0.01; orbit.minDistance = 1; orbit.maxDistance = 4000; orbit.enableRotate = true; orbit.enablePan = !preview; orbit.enableZoom = !preview;
+      const orbit = sceneOrbit(cam, canvas, 1, 4000);   // 앱 3D 조작 한 곳(orbit3 · 같은 끌기 · 휠 · 팀장 12/03 21:19)
+      orbit.enableDamping = false; orbit.maxPolarAngle = Math.PI / 2 - 0.01; orbit.enableRotate = true; orbit.enablePan = !preview; orbit.enableZoom = !preview;
       const ray = new THREE.Raycaster(), floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3();
       /** 화면 네 모서리 시선이 땅에 닿는 자리 → 작은 지도 칸(지평선 위 시선은 단지 끝으로) */
       const seen = () => {
@@ -172,11 +174,11 @@ export function DemoSite3D({ preview, nogo = true, robots = [], floor = '', vid 
       <div className="mp-hint3" role="group" aria-label="3D 다루기"><span>끌어서 회전</span><span>오른쪽 버튼 끌어 이동</span><span>휠로 확대</span>
         <button type="button" data-eye onClick={() => rig.current?.eye()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" /><circle cx="12" cy="12" r="2.8" /></svg>로봇 눈높이</button></div>
       {tags.map((t) => <span key={t.id} className="mp-bot3" data-bot3={t.id} style={{ left: t.x, top: t.y }}>{t.name}</span>)}
-      <div className="mp-mini3" aria-label="작은 지도 · 보이는 곳"><img src={SITE_TOP[lightNow() ? 'light' : 'dark']} alt="" data-site-top />
+      <div className="mp-mini3" aria-label="작은 지도 · 보이는 곳"><img src={top} alt="" data-site-top />
         {box && <i data-seen style={{ left: `${box[0] * 100}%`, top: `${box[1] * 100}%`, width: `${box[2] * 100}%`, height: `${box[3] * 100}%` }} />}</div></>}
     <div className="vx-over">
       {at === 'wait' && <p className="lv-note" role="status" data-site3d-wait>3D 모형을 불러오는 중…</p>}
-      {at === 'nogl' && <p className="lv-note" role="alert">이 브라우저에서는 3D 화면을 볼 수 없습니다. «2D 보기» 로 보세요.</p>}
+      {at === 'nogl' && <p className="lv-note" role="alert">이 브라우저에서는 3D 화면을 볼 수 없습니다. 2D 보기로 보세요.</p>}
       {at === 'bad' && <div className="fh-row" data-site3d-bad><p className="fh-msg" role="alert">3D 모형을 불러오지 못했습니다. 다시 불러오세요.</p>
         <button type="button" className="btn" onClick={() => setN(n + 1)}>다시 불러오기</button></div>}
     </div>

@@ -2,13 +2,15 @@
 // 통과 기준: 띄우기 → 위치·카메라·«시뮬» 표시 → 끝내기 → 목록에서 로봇 빠짐. 조종권 자동 취득 0(키보드 조종은 simkeys.test), 한 사람 한 대·SIM_SLOT_BUSY 는 폰과 같음, STOP 은 PR #94 규칙 그대로.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { SimCatalog, SimRobot } from '../../../contracts/ts';
 import { App } from '../App';
 import { sim } from '../phone';
 import { ROBOTS, USERS } from './fixtures';
 import { FakeWS, type Msg } from './fakeWs';
 import { fleetNames } from './fleetRow';
+// 시뮬 직결 기계 시험(시뮬 = 실기 뒤 화면은 직결하지 않음 · 같은 기계를 실기 직결 sim.real 이 씀): 시험 전용 스위치로 옛 직결 길을 연다(phone.ts directLink)
+beforeAll(() => sim.directLink(true)); afterAll(() => sim.directLink(false));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -73,10 +75,10 @@ const launch = async (from?: 'l1' | 'l2') => { act(() => { void sim.start('empty
 
 // SIM-TAB-CHOOSER(11-09): 첫 화면 = 지도 고르기(서버 SIM 장소, «+ 지형 만들기»는 11-19 지도 탭으로). TAB-SPLIT(11-10): 접힌 «서버 시뮬·실기 보기» 묶음 없음 — 시뮬은 장소 카드 한 길.
 // BUILTIN-DROP(11-09 «그냥 삭제해줘»): PC 에는 «내장 시뮬 지도» 묶음이 없다 — 폰 앱 안 SimPick 은 그대로(simstart.test)
-describe('PC «시뮬» 탭 첫 화면', () => {
+describe('PC 시뮬 탭 첫 화면', () => {
   const SITES = { items: [{ id: 's9', name: '시뮬 월드', purpose: 'SIM', buildings: [{ id: 'b9', site_id: 's9', name: '창고', sim_world_id: 'warehouse',
     floors: [{ id: 'f9', building_id: 'b9', name: '1층', level: 1, approved_version_id: null, pending_count: 0 }] }] }], next_cursor: null };
-  it('지도 고르기(«+ 지형 만들기» 없음 — 지도 탭), 서버 SIM 장소 카드만(내장 시뮬 지도 없음), 서버 시뮬 띄우기·Go2 실기 보기 없음', async () => {
+  it('지도 고르기(+ 지형 만들기 없음 — 지도 탭), 서버 SIM 장소 카드만(내장 시뮬 지도 없음), 서버 시뮬 띄우기·Go2 실기 보기 없음', async () => {
     serve({ 'GET /sites': { status: 200, body: SITES } }); await mount('u-lee', ROBOTS, '#/sim', null);
     const chooser = $('[aria-label="지도 고르기"]')!;
     expect(chooser.querySelector('h2')!.textContent).toBe('어느 지도로 시뮬할까요?');
@@ -94,25 +96,25 @@ describe('PC «시뮬» 탭 첫 화면', () => {
     expect(box.textContent).not.toContain('Go2 실기 보기');
     expect($('[data-sim-mine]')).toBeNull();   // 띄운 내 시뮬이 없으면 위 줄도 없음
   });
-  it('서버 SIM 장소가 없으면 지도 탭 «+ 지형 만들기» 안내만, 내장 지도 카드 없음', async () => {
+  it('서버 SIM 장소가 없으면 지도 탭 + 지형 만들기 안내만, 내장 지도 카드 없음', async () => {
     serve({ 'GET /sites': { status: 200, body: { items: [], next_cursor: null } } }); await mount('u-lee', ROBOTS, '#/sim', null);
     const chooser = $('[aria-label="지도 고르기"]')!;
-    expect(chooser.querySelector('[data-empty]')!.textContent).toContain('지도 탭의 «+ 지형 만들기»');
+    expect(chooser.querySelector('[data-empty]')!.textContent).toContain('지도 탭의 + 지형 만들기');
     expect(chooser.querySelector('[data-sim-card]')).toBeNull();
     expect($('[data-builtin]')).toBeNull();
   });
-  it('RV-394: 실기 장소(3D 지형 없음)만 있으면 실기 카드는 보이고 지도 탭 «+ 지형 만들기» 안내도 보임', async () => {
+  it('RV-394: 실기 장소(3D 지형 없음)만 있으면 실기 카드는 보이고 지도 탭 + 지형 만들기 안내도 보임', async () => {
     const REAL = { items: [{ id: 's1', name: '본관', purpose: 'REAL', buildings: [{ id: 'b1', site_id: 's1', name: '본동',
       floors: [{ id: 'f1', building_id: 'b1', name: '1층', level: 1, approved_version_id: null, pending_count: 0 }] }] }], next_cursor: null };
     serve({ 'GET /sites': { status: 200, body: REAL } }); await mount('u-lee', ROBOTS, '#/sim', null);
     const chooser = $('[aria-label="지도 고르기"]')!;
     expect(chooser.querySelector('[data-building="b1"]')!.textContent).toContain('본동');
-    expect(chooser.querySelector('[data-empty]')!.textContent).toContain('지도 탭의 «+ 지형 만들기»');
+    expect(chooser.querySelector('[data-empty]')!.textContent).toContain('지도 탭의 + 지형 만들기');
   });
 });
 
-describe('PC «시뮬» 탭', () => {
-  it('두 역할 모두 왼쪽 메뉴에 «시뮬» 없음(U0-01) · #/sim 주소로는 열림, 폰 틀에는 없음(#/sim → 조종)', async () => {
+describe('PC 시뮬 탭', () => {
+  it('두 역할 모두 왼쪽 메뉴에 시뮬 없음(U0-01) · #/sim 주소로는 열림, 폰 틀에는 없음(#/sim → 조종)', async () => {
     for (const uid of ['u-lee', 'u-kim']) {
       serve(); await mount(uid);
       const menu = [...box.querySelectorAll('[aria-label="주 메뉴"] [data-href]')].map((a) => a.textContent);   // PC 시안 머리줄 .tabs
@@ -123,7 +125,7 @@ describe('PC «시뮬» 탭', () => {
     }
   });
 
-  it('통과 기준: 시작 층으로 띄우기(sim.start) → «시뮬»·상태·좌표·영상 → 끝내기 → 목록에서 빠짐, 조종권 자동 취득 0', async () => {
+  it('통과 기준: 시작 층으로 띄우기(sim.start) → 시뮬·상태·좌표·영상 → 끝내기 → 목록에서 빠짐, 조종권 자동 취득 0', async () => {
     serve(); await mount();
     await launch('l2');
     expect(calls.find((c) => c.method === 'POST' && c.path === '/simulation/robots')!.body).toEqual({ world_id: 'empty', robot_id: S1, spawn_floor_id: 'l2' });
@@ -133,13 +135,13 @@ describe('PC «시뮬» 탭', () => {
     expect($('[data-sim-view]')).toBeTruthy();
     expect($('[data-sim-state]')!.textContent).toBe('실행 중');
     expect($('[data-sim-view] .lv-chip')!.textContent).toContain('시뮬');
-    expect($('[aria-label="RGB 영상"]')!.textContent).toBe('영상 기다리는 중');
+    expect($('[aria-label="카메라 영상"]')!.textContent).toBe('영상 기다리는 중');
     await recv(a, phoneState());
     expect($('[data-sim-pos]')!.textContent).toBe('x 2.50 m · y -1.25 m');
     act(() => cam().open()); await flush();
     expect(cam().sent[0]).toMatchObject({ t: 'camera.hello', robot: S1, token: 'cam-1' });
     await recv(cam(), { t: 'camera.frame', seq: 1, mime: 'image/jpeg', width: 2, height: 2, jpeg: 'AAAA' });
-    expect(box.querySelector<HTMLImageElement>('img[alt="RGB 영상"]')!.src).toBe('data:image/jpeg;base64,AAAA');
+    expect(box.querySelector<HTMLImageElement>('img[alt="카메라 영상"]')!.src).toBe('data:image/jpeg;base64,AAAA');
     // 조이스틱 없음(PC 는 키보드 — ④), 조종 시작을 누르기 전에는 에이전트로 조종권·명령을 보내지 않음
     expect(box.querySelector('[aria-label$="조이스틱"]')).toBeNull();
     expect(btn('조종')).toBeTruthy();
@@ -163,7 +165,7 @@ describe('PC «시뮬» 탭', () => {
     expect(refresh).toHaveBeenCalled();
   });
 
-  it('보기 4칸(10-26): RGB·외부·지도·L1 점군 — media/1 로 받고, 못 받는 칸은 이유만, 전체화면 안에도 «시뮬 정지»', async () => {
+  it('보기 4칸(10-26): RGB·외부·지도·L1 점군 — media/1 로 받고, 못 받는 칸은 이유만, 전체화면 안에도 시뮬 정지', async () => {
     serve(); await mount();
     await launch();
     const a = agent(); act(() => a.open()); await flush();
@@ -177,10 +179,10 @@ describe('PC «시뮬» 탭', () => {
     expect(socks).toHaveLength(2);
     act(() => socks.forEach((w) => { w.auto = null; w.open(); })); await flush();
     expect(socks.map((w) => w.sent[0].channel)).toEqual(['rgb', 'lidar']);
-    expect($('[aria-label="외부 카메라 영상"]')!.textContent).toBe('외부 카메라 연결 전 · 시뮬 외부 카메라 소스가 아직 연결되지 않았습니다 (External camera source is not connected)');
+    expect($('[aria-label="외부 카메라 영상"]')!.textContent).toBe('외부 카메라 연결 전 · 시뮬 외부 카메라 소스가 아직 연결되지 않았습니다');   // 팀장 11/30 13:02 영어 원문 안 내보냄(옛 기대: 끝에 « (External camera source is not connected)»)
     const bind = { version: 'media/1', robot: S1, epoch: 2, episode_id: S2 };
     await recv(socks[0], { t: 'media.video', ...bind, channel: 'rgb', source: 'gazebo_rgb', seq: 1, captured_at: '', frame: 'camera', mime: 'image/jpeg', width: 2, height: 2, jpeg: 'AAAA' });
-    expect(box.querySelector<HTMLImageElement>('img[alt="RGB 영상"]')!.src).toBe('data:image/jpeg;base64,AAAA');
+    expect(box.querySelector<HTMLImageElement>('img[alt="카메라 영상"]')!.src).toBe('data:image/jpeg;base64,AAAA');
     await recv(socks[1], { t: 'media.points', ...bind, channel: 'lidar', source: 'l1', seq: 1, captured_at: '', frame: 'lidar_link', map_version_id: null, pose: null, count: 1, truncated: false, encoding: 'xyz_f32le', byte_length: 12 });
     act(() => (socks[1].onmessage as (e: { data: unknown }) => void)({ data: new Float32Array([1, 2, 0]).buffer })); await flush();
     expect($('[data-cloud]')!.getAttribute('data-cloud')).toBe('1');
@@ -216,7 +218,7 @@ describe('PC «시뮬» 탭', () => {
     Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => null });
   });
 
-  it('보기 닫기 = 연결만 닫고 시뮬은 켠 채 → «보기 화면 띄우기»로 다시', async () => {
+  it('보기 닫기 = 연결만 닫고 시뮬은 켠 채 → 보기 화면 띄우기로 다시', async () => {
     serve(); await mount();
     await launch();
     act(() => agent().open()); await flush();
@@ -229,7 +231,7 @@ describe('PC «시뮬» 탭', () => {
     expect(FakeWS.all.filter((w) => w.url === 'ws://127.0.0.1:9481/phone/ws')).toHaveLength(2);
   });
 
-  it('이미 띄운 내 시뮬 → 위 작은 줄 «내 시뮬 로봇 N · 보기/끝내기», 끝내기 = DELETE → 줄 빠지고 «정리했습니다»', async () => {
+  it('이미 띄운 내 시뮬 → 위 작은 줄 내 시뮬 로봇 N · 보기/끝내기, 끝내기 = DELETE → 줄 빠지고 정리했습니다', async () => {
     serve(); mine = [{ ...simRobot(), state: 'STARTING' }]; await mount();
     const row = $('[data-sim-mine]')!;
     expect(row.textContent).toContain('내 시뮬 로봇 1');
@@ -242,14 +244,14 @@ describe('PC «시뮬» 탭', () => {
     expect($('[data-sim-mine-robot]')).toBeNull();
     expect($('[data-sim-msg]')!.textContent).toBe('시뮬 로봇을 정리했습니다.');
   });
-  it('정리할 내 시뮬 자리(cleanup) → 위 줄에 «정리», 누르면 DELETE', async () => {
+  it('정리할 내 시뮬 자리(cleanup) → 위 줄에 정리, 누르면 DELETE', async () => {
     serve({ 'GET /simulation/robots': () => ({ status: 200, body: { items: [], cleanup: [{ robot_id: S2, owner_id: 'u-lee', can_recover: true }] } }) }); await mount();
     expect($('[data-sim-mine]')!.textContent).toContain('이전 시뮬이 정리되지 않았습니다.');
     await click(btn('정리'));
     expect(calls.some((c) => c.method === 'DELETE' && c.path === `/simulation/robots/${S2}`)).toBe(true);
   });
 
-  it('SIM_SLOT_BUSY → 남의 것이면 «사용 중» 안내, 정리·연결 0', async () => {
+  it('SIM_SLOT_BUSY → 남의 것이면 사용 중 안내, 정리·연결 0', async () => {
     serve({ 'POST /simulation/robots': err(409, 'SIM_SLOT_BUSY', '사용 중인 슬롯입니다.') }); await mount();
     await launch();
     expect(sim.get().err).toContain('사용 중인 슬롯입니다.');
@@ -270,7 +272,12 @@ describe('PC «시뮬» 탭', () => {
   });
 
   // 10-25 f894b77 실관측: 시뮬 슬롯은 고정 로봇 행이라 IDLE(서버가 담당을 비움)이어도 /robots 에 남는다 — 총괄 STOP·Space 는 내가 띄운 시뮬만
-  for (const [how, owner] of [['IDLE 슬롯(담당 없음)', ''], ['남이 띄운 시뮬', 'u-lee']] as const) it(`총괄 + ${how}만 목록 → 머리줄 STOP·Space 없음`, async () => {
+  // 조정 17:18: 남이 띄운 시뮬은 총괄 STOP 대상(한 대 = 옛 규칙 ∪ 「모두」 범위) → 빈 슬롯만 STOP 없음
+  it('총괄 + 남이 띄운 시뮬만 목록 → 머리줄 STOP 있음(조정 17:18)', async () => {
+    serve(); await mount('u-kim', [{ ...ROBOTS[0], id: S2, name: '시뮬-2', owner: 'u-lee', sim: true, demo: false }]);
+    expect($('[data-stop]')).toBeTruthy();
+  });
+  for (const [how, owner] of [['IDLE 슬롯(담당 없음)', '']] as const) it(`총괄 + ${how}만 목록 → 머리줄 STOP·Space 없음`, async () => {
     // 11/28: 실기가 있으면 총괄도 STOP(그 실기) · 시뮬 판정만 보려고 목록에 실기를 두지 않는다
     serve(); await mount('u-kim', [{ ...ROBOTS[0], id: S2, name: '시뮬-2', owner, sim: true, demo: false }]);
     expect($('[data-stop]')).toBeNull();
@@ -301,17 +308,35 @@ describe('PC «시뮬» 탭', () => {
     expect(fleetNames(box)).toEqual(['Go2-7', '데모-1', '임무-1']);
     expect(box.textContent).not.toContain('시뮬-2');
   });
+  it('로봇 탭 머리 이름이 길면 말줄임 · title 에 전체 이름', async () => {
+    serve();
+    const LONG = '아주 긴 이름의 시뮬 로봇 창고 동쪽 2층 순찰 담당 번호 0001';
+    await mount('u-lee', [{ ...ROBOTS[0], id: S1, name: LONG, owner: 'u-lee', sim: true }], '#/fleet');
+    const n = $('[data-robot-head] [data-robot-name]') as HTMLElement, t = n.parentElement as HTMLElement;
+    expect(n.textContent).toBe(LONG); expect(n.title).toBe(LONG);
+    expect([n.style.overflow, n.style.textOverflow, n.style.whiteSpace]).toEqual(['hidden', 'ellipsis', 'nowrap']);
+    expect(t.style.maxWidth).toBe('300px'); expect(t.style.minWidth).toBe('0');
+  });
+  it('왼쪽 로봇 목록 줄도 긴 이름은 한 줄 말줄임 · title 에 전체 이름 · 칸이 줄어들 수 있음(minWidth 0)', async () => {
+    serve();
+    const LONG = '아주 긴 이름의 시뮬 로봇 창고 동쪽 2층 순찰 담당 번호 0001';
+    await mount('u-lee', [{ ...ROBOTS[0], id: S1, name: LONG, owner: 'u-lee', sim: true }], '#/fleet');
+    const n = $(`[data-robot-row="${S1}"] [data-rail-name]`) as HTMLElement;
+    expect(n.textContent).toBe(LONG); expect(n.title).toBe(LONG);
+    expect([n.style.display, n.style.overflow, n.style.textOverflow, n.style.whiteSpace]).toEqual(['block', 'hidden', 'ellipsis', 'nowrap']);
+    expect((n.parentElement as HTMLElement).style.minWidth).toBe('0');
+  });
   it('운영자 로봇 탭: 시뮬만 담당이면 그 시뮬 줄 하나(rehearse), 화면 = 고른 줄(= STOP 대상)', async () => {
     serve();
     await mount('u-lee', [{ ...ROBOTS[0], id: S1, name: '시뮬-1', owner: 'u-lee', sim: true }], '#/fleet');
     expect(fleetNames(box)).toEqual(['시뮬-1']);
-    expect($('[data-robot-head] .ttl')!.textContent).toBe('시뮬-1');
+    expect($('[data-robot-head] [data-robot-name]')!.textContent).toBe('시뮬-1'); expect($('[data-robot-head] [data-robot-kind]')!.textContent).toBe('시뮬');
     expect($('[aria-label="로봇 연결 상태"]')).toBeNull();
     act(() => root?.unmount()); root = null; box.remove(); sim.clear();
     serve();
     await mount('u-lee', [{ ...ROBOTS[0], id: S1, name: '시뮬-1', owner: 'u-lee', sim: true }, ...ROBOTS], '#/fleet');
     expect(fleetNames(box)).toContain('시뮬-1');
-    const shown = $('[data-robot-head] .ttl')!.textContent!;
+    const shown = $('[data-robot-head] [data-robot-name]')!.textContent!;
     expect($('.u4 .rail .rcard.on')!.getAttribute('data-r')).toBe(shown);
   });
 
@@ -360,7 +385,7 @@ describe('PC «시뮬» 탭', () => {
     expect([...box.querySelectorAll<HTMLOptionElement>('select[aria-label="정지할 로봇"] option')].map((o) => o.textContent)).toEqual(['로봇 고르기', ...ROBOTS.map((r) => r.name)]);
   });
 
-  it('운영자 STOP 그대로: 시뮬 없으면 «로봇 고르기», 로봇 탭에서 고른 로봇이 있으면 시뮬이 떠 있어도 그 로봇', async () => {
+  it('운영자 STOP 그대로: 시뮬 없으면 로봇 고르기, 로봇 탭에서 고른 로봇이 있으면 시뮬이 떠 있어도 그 로봇', async () => {
     serve(); await mount();
     await click($('[data-stop]'));
     expect(box.querySelector('[aria-label="정지할 로봇 고르기"]')).toBeTruthy();
@@ -370,14 +395,16 @@ describe('PC «시뮬» 탭', () => {
     await recv(agent(), welcome);
     act(() => { location.hash = '#/fleet'; }); await flush();
     await click($('[data-stop]'));
-    expect($('[data-stop-band]')).toBeTruthy();
+    // W118 round 2(mai): 로봇 탭은 정지 결과를 섬 한 곳에만(머리줄 카드 없음 · 같은 글 두 곳 없음)
+    expect($('[data-u4-alert]')!.textContent).toContain('정지 요청');
+    expect($('[data-band] [data-stop-band], [data-band] [data-isle-stops]')).toBeNull();
     expect(agent().sent.some((m) => m.t === 'stop')).toBe(false);
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
   });
 });
 
 describe('시뮬 탭 hello 의 내 이름 (#537 a8cac9f2 PhoneHello.display_name)', () => {
-  it('로그인한 사용자 이름을 hello.display_name 으로 보낸다(LEASE_HELD 를 받는 쪽이 «OO 님» 을 쓰게)', async () => {
+  it('로그인한 사용자 이름을 hello.display_name 으로 보낸다(LEASE_HELD 를 받는 쪽이 OO 님을 쓰게)', async () => {
     serve(); await mount();
     await launch();
     const a = agent(); a.auto = ((m: Msg) => (['hello', 'ping'].includes(m.t) ? undefined : {})) as FakeWS['auto'];
@@ -387,7 +414,7 @@ describe('시뮬 탭 hello 의 내 이름 (#537 a8cac9f2 PhoneHello.display_name
 });
 
 describe('시뮬 탭 RUN 이 쥐면 (#537 state.holder_type · 08:04)', () => {
-  it('«조종 시작» 회색 + 까닭 한 줄 · 일시정지 못 함은 실행 칸 한 곳 · 칠한 단추 없음 · RUN 이 놓으면 «조종 시작» 다시 켜짐', async () => {
+  it('조종 시작 회색 + 까닭 한 줄 · 일시정지 못 함은 실행 칸 한 곳 · 칠한 단추 없음 · RUN 이 놓으면 조종 시작 다시 켜짐', async () => {
     serve(); await mount();
     await launch();
     const a = agent(); a.auto = ((m: Msg) => (['hello', 'ping', 'lease.take'].includes(m.t) ? undefined : {})) as FakeWS['auto'];

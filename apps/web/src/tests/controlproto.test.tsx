@@ -44,7 +44,7 @@ describe('관제 타일 · 시안 u5_1', () => {
     expect(fact('a2', 'link')).toEqual(['연결', '']);   // 받은 ms 가 없으면 지어내지 않음
     expect(fact('a1', 'who')).toEqual(['박OO', '조종권']);   // WS lease 알림에는 driving 이 없음 = 조종권(조정 02:38 · 「조종」 은 목록 lease.driving 일 때만)
     expect(fact('a2', 'who')).toEqual(['나', '담당자']);   // 보는 사람(이OO)이 담당이면 「나」
-    expect(fact('a1', 'temp')[0]).toBe('');   // 관절 온도는 값이 있을 때만
+    expect(fact('a1', 'temp')[0]).toBe('–');   // W139 C3: 줄표   // 관절 온도는 값이 있을 때만 · 없으면 「없음」(W52 · 팀장 11:32 로봇 탭과 한 규칙 · 예전 기대 빈칸)
     expect([...tile('a1').querySelectorAll('[data-fact]')].map((e) => (e as HTMLElement).dataset.fact)).toEqual(['battery', 'temp', 'link', 'who']);   // 시안 칸 넷 순서
   });
 
@@ -65,7 +65,7 @@ describe('관제 타일 · 시안 u5_1', () => {
     const RUN = { run: { run_id: 'r1', status: 'MOVING', step: 0, wait_reason: null, fail_code: null, progress: { done: 1, total: 4 } } };   // 임무 중 배지 = 진행 중인 임무
     act(() => { FakeWS.last.open(); for (const r of R) FakeWS.last.recv(state(r.id, { status: r.status, ...(r.status === 'RUNNING' ? RUN : {}) } as never)); FakeWS.last.recv(state('a3', OFF)); });
     const sums = [...box.querySelectorAll<HTMLElement>('.u5 .tb [data-sum]')];
-    expect(sums.map((e) => e.dataset.sum)).toEqual(['임무 중', '충전', '점검', '연결 중', '시뮬', '경고', '주의']);
+    expect(sums.map((e) => e.dataset.sum)).toEqual(['임무 중', '충전', '점검', '연결 중', '대기', '시뮬', '경고', '주의']);
     const num = (k: string) => sums.find((e) => e.dataset.sum === k)!.querySelector('b')!.textContent;
     expect([num('임무 중'), num('연결 중'), num('시뮬')]).toEqual(['1', '1', '0']);
     expect([num('충전'), num('점검')]).toEqual(['', '']);   // 가용 없음 = 비움(0 을 지어내지 않음)

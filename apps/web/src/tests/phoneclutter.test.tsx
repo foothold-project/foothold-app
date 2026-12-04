@@ -3,13 +3,15 @@
 // 알림 한 칸(0~1)·조종·연결 4 초 접기·창이 뜨면 숨김은 안전 글을 늘 다 보이는 결정(RV-449 ①·PR117)과 부딪혀 결정 뒤에 넣는다.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { SimCatalog, SimRobot } from '../../../contracts/ts';
 import { App } from '../App';
-import { ROBOTS, USERS } from './fixtures';
+import { ROBOTS, USERS, phoneList } from './fixtures';
 import { FakeWS, type Msg } from './fakeWs';
 import { sim } from '../phone';
 import type { Found } from '../nearby';
+// 시뮬 직결 기계 시험(시뮬 = 실기 뒤 화면은 직결하지 않음 · 같은 기계를 실기 직결 sim.real 이 씀): 시험 전용 스위치로 옛 직결 길을 연다(phone.ts directLink)
+beforeAll(() => sim.directLink(true)); afterAll(() => sim.directLink(false));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -55,6 +57,7 @@ async function real({ exp = 600 } = {}) {
   phone();
   act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={ROBOTS} />); });
   await flush();
+  phoneList(box); await flush();   // 폰 첫 화면 = 내 로봇 화면(W78) · 직결은 메뉴 「로봇 연결」 목록에서
   await click(btn('+ 로봇 연결하기'));
   await click(btn('주변 로봇 찾기'));
   const seq = $('[data-nearby-scan]')!.getAttribute('data-nearby-scan');
@@ -153,6 +156,7 @@ async function simDrive(media?: unknown) {
   localStorage.setItem('fh.simEngine', 'gazebo');
   act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={ROBOTS} />); });
   await flush();
+  phoneList(box); await flush();   // 폰 첫 화면 = 내 로봇 화면(W78) · 직결은 메뉴 「로봇 연결」 목록에서
   act(() => { void sim.start(sim.get().catalog!.worlds[0].id, 'u-lee'); }); await flush();
   const a = FakeWS.all.filter((w) => w.url === AGENT).pop()!;
   a.auto = ((m: Msg) => (m.t === 'lease.take' ? { lease_id: LEASE } : ['hello', 'cmd', 'ping', 'stop'].includes(m.t) ? undefined : {})) as FakeWS['auto'];
@@ -171,7 +175,7 @@ describe('시뮬 조종 화면 · 한 사실은 한 곳 · 힌트', () => {
     expect(slot('[data-sim-card]').join(' ')).not.toMatch(/띄우는 중|정리하는 중/);
   });
 
-  it('임무 · 확인 · 힌트(등급 3~5)는 한 칸, 나머지는 «+N» 뒤 · 펼치면 모두', async () => {
+  it('임무 · 확인 · 힌트(등급 3~5)는 한 칸, 나머지는 +N 뒤 · 펼치면 모두', async () => {
     const a = await simDrive();
     act(() => a.recv({ t: 'run.update', run_id: 'r-1', status: 'FAILED', step: 0, progress: { done: 0, total: 3 }, wait_reason: null, fail_code: 'LOCALIZATION_LOST' })); await flush();
     expect(slot('[data-sim-card]')).toEqual(['시나리오 실패 · 로봇이 지도 위 자기 위치를 잃었습니다.']);
@@ -202,7 +206,7 @@ describe('시뮬 조종 화면 · 한 사실은 한 곳 · 힌트', () => {
 
   // 접힌 채(펼치지 않고) 보이는 글. 연결 끊김 · 정지 확인 실패 · 다른 사람 조종 중 = 등급 2(결정 1-4) → «+N» 뒤로 숨지 않는다(검수 #548 R1)
   const RUN = { t: 'run.update', run_id: 'r-1', status: 'RUNNING', step: 1, progress: { done: 1, total: 3 }, wait_reason: null, fail_code: null };
-  it('실행 중 화면 연결이 끊기면 «화면 연결이 끊겼습니다» 줄이 접힌 채 보인다(실행 안내 뒤 «+N» 에 숨지 않음)', async () => {
+  it('실행 중 화면 연결이 끊기면 화면 연결이 끊겼습니다 줄이 접힌 채 보인다(실행 안내 뒤 +N 에 숨지 않음)', async () => {
     const a = await simDrive();
     act(() => a.recv(RUN)); await flush();
     act(() => a.drop(1006)); await flush();

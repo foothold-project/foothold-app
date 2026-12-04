@@ -1,7 +1,8 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
-import { RunReport, RunReportU15 } from '../screens/runreport';
+import { RunReport } from '../screens/runreport';
+import { RunReportU15 } from '../screens/missionreport';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -20,7 +21,7 @@ it.each([RunReport, RunReportU15])('shows unanswered confirmation, completed ste
     ],
     next_cursor: null,
   };
-  vi.stubGlobal('fetch', async (url: string) => new Response(JSON.stringify(url.includes('/events') ? response : {
+  vi.stubGlobal('fetch', async (url: string) => new Response(JSON.stringify(url.includes('/events') ? response : /schedule|mission-reports/.test(url) ? { slots: [], items: [], next_cursor: null } : {
     id: 'run', scenario_name: '순찰', floor_name: '시험 층', status: 'FAILED', started_at: at, ended_at: at,
   }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
   const box = document.createElement('div');

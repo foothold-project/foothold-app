@@ -26,7 +26,7 @@ describe('보관한 로봇(W4 ③)', () => {
     act(() => btn('a').click()); await flush();
     expect(rest).toHaveBeenCalledWith('a', undefined);
     expect(refresh).toHaveBeenCalledTimes(1);
-    expect(box.querySelector('[role="status"]')!.textContent).toBe('«Go2-a» 로봇을 되살렸습니다. 연결 코드로 다시 붙여야 명령을 보낼 수 있습니다.');
+    expect(box.querySelector('[role="status"]')!.textContent).toBe('Go2-a 로봇을 되살렸습니다. 연결 코드로 다시 붙여야 명령을 보낼 수 있습니다.');
     expect(box.querySelectorAll('[data-archived]').length).toBe(1);
   });
   it('409 이름 · 기체번호 겹침은 쉬운 문구, 목록 갱신 안 함', async () => {

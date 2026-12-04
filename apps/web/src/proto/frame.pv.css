@@ -1,6 +1,12 @@
 /* 시안 틀(.proto)에 앱을 꽂는 자리만. 시안 값(ui.proto.css · pc.proto.css)은 건드리지 않고, 시안에 없던 것(단추 기본값 · 펼침 차림 · 옛 화면 자리)만 둔다 */
 /* 시안 «모두 정지» 는 span 이지만 앱은 눌러야 해서 button: 브라우저 기본 테두리 · 글꼴만 지운다(값은 .allstop 그대로) */
 .proto .bar button.allstop{border:0;font-family:inherit;letter-spacing:inherit;line-height:inherit;cursor:pointer;touch-action:manipulation}
+/* STOP 은 늘 눌려야 한다(F-COM-01 · Codex 46ae926e P1 · 62a9b905..194bce1f P2): 이름(128 자까지)이 길어도 단추가 가운데 알림 자리(머리줄 위 층 · 620 px) · 무대 밖까지 넓어지지 않게 폭 상한 · 이름은 말줄임 */
+/* 팀장 20:03: 「Go2 X」 처럼 짧은 이름도 「G… 정지」 로 잘리던 것 = 이름 칸 상한이 % (줄어드는 부모 폭 기준)였음. 이름 칸은 flex 로 남는 폭만큼 · 상한 340 px(한글 이름 18 자 안팎은 다 보임) · 넘는 이름만 말줄임 */
+.proto .bar button.allstop{max-width:340px;flex:none}
+/* 서버 끊김 동안에도 「모두 정지」 는 빨강 그대로(안전 정지는 늘 활성 · W168 · 옛 W164 회색 꼴 뺌) */
+.proto .bar button.allstop>.allstop-t{display:flex;align-items:center;gap:.3em;min-width:0;white-space:nowrap}
+.proto .bar button.allstop .allstop-n{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .proto .bar .tabs span,.proto .bar .who{cursor:pointer;user-select:none}
 .proto .bar .ap-whobox{position:relative;display:flex}
 .proto .bar .ap-menu{position:absolute;right:0;top:calc(100% + 12px);z-index:30;min-height:0;display:flex;flex-direction:column;gap:8px;padding:12px;min-width:220px;border-radius:12px;background:var(--panel);border:1px solid var(--line2);box-shadow:var(--shadow);color:var(--text)}
@@ -18,8 +24,14 @@
 .proto .bar .tabs .ap-appr[hidden]{display:none}
 /* 시안 화면 위의 정지 고르기 · 결과 띠 겹(.fh.ap-in, old 아님): 화면을 덮지 않음 · 띠와 고르기만 누를 수 있음 */
 .proto>.fh.ap-in:not(.old){min-height:0;height:auto;bottom:auto;background:transparent;pointer-events:none}
-.proto>.fh.ap-in:not(.old)>.fh-band>*,.proto>.fh.ap-in:not(.old)>.fh-pick{pointer-events:auto}
-.proto>.fh.ap-in:not(.old)>.fh-band:empty{display:none}
+.proto>.fh.ap-in:not(.old)>.fh-pick{pointer-events:auto}
+/* 정지 고르기가 열려 있으면 그 겹을 알림 층(.ap-top z 46) 위로: 키 큰 정지 결과 카드가 고르기 창의 선택 · 확인 단추를 덮어 누름을 가져가지 않게(Codex 91f86314 P1) */
+.proto>.fh.ap-in:has(>.fh-pick){z-index:47}
+/* 알림 자리(.fh.ap-top): 머리줄(.bar z 45)과 같은 층의 형제로 그 위(z 46). .ap-in(z 20 · old 1) 안에 두면 z 를 올려도 머리줄 밑에 깔려
+   가려지고 「다시 연결」 누름도 머리줄이 가로챈다(Codex P1). 크기 0 · 누름은 카드만 */
+.proto>.fh.ap-top{position:absolute;left:0;top:0;width:0;height:0;min-height:0;z-index:46;pointer-events:none}
+.proto>.fh.ap-top>.fh-band>*{pointer-events:auto}
+.proto>.fh.ap-top>.fh-band:empty{display:none}
 .proto .bar details.ap-bell>summary::marker{content:""}
 /* «모두 정지» → 정지할 로봇 고르기: 시안 창 꼴(u11 .g.modal 600 · 밝은 유리 · .mbtn 52) 로 무대 가운데. 내용 · 동작은 그대로(정지 · 닫기 · 까닭 줄) */
 .proto>.fh.ap-in>.fh-pick{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:40;width:600px;max-height:900px;overflow:auto;box-sizing:border-box;padding:30px;border-radius:24px;display:flex;flex-wrap:wrap;align-items:center;gap:12px;color:#1f2421;
@@ -32,32 +44,62 @@
 .proto>.fh.ap-in>.fh-pick>select{order:1;flex:1 0 100%;height:52px;border-radius:14px;background:rgba(255,255,255,.8);border:1px solid rgba(0,0,0,.08);padding:0 14px;font:inherit;font-size:15px;font-weight:700;color:#1f2421}
 .proto>.fh.ap-in>.fh-pick>.btn{order:2;flex:1 1 0;height:52px;border-radius:14px;font:inherit;font-weight:800;font-size:15px;background:rgba(255,255,255,.75);border:1px solid rgba(0,0,0,.08);color:#1f2421;cursor:pointer}
 .proto>.fh.ap-in>.fh-pick>.fh-stop{order:3;flex:1 1 0;height:52px;border-radius:14px;border:0;font:inherit;font-weight:800;font-size:15px;color:#fff;background:linear-gradient(180deg,#ff4d4f,#e04a2f);box-shadow:0 8px 20px rgba(214,47,51,.35),inset 0 1px 0 rgba(255,255,255,.35);cursor:pointer}
-/* STOP 결과 · 연결 · 권한 띠(proto/toasts.tsx): 폰 알림처럼 오른쪽 위에서 내려와 화면을 덮는 카드(data-from=bottom 이면 오른쪽 아래에서 올라옴).
-   안전 카드는 늘 펼쳐 둠 · 정보 · 경고 카드는 .ap-stack 에 겹쳐 쌓임(새것이 맨 앞, 뒤 카드는 가장자리만), 누르면 펼침.
-   카드 꼴은 시안 u11 화면 위 한 줄(.line1.err 56 · 16 둥근 · 빨강 유리) 그대로. 내용은 그대로 */
-.proto>.fh.ap-in>.fh-band{position:fixed;right:24px;top:80px;width:460px;z-index:35;display:flex;flex-direction:column;gap:8px;padding:0;border:0;background:none}
-.proto>.fh.ap-in>.fh-band[data-from="bottom"]{top:auto;bottom:24px;flex-direction:column-reverse}
-.proto>.fh.ap-in>.fh-band .ap-toast{display:flex;flex-wrap:wrap;align-items:center;gap:12px;min-height:56px;box-sizing:border-box;padding:10px 12px 10px 18px;border-radius:16px;font-size:15px;font-weight:700;line-height:1.45;color:#fff;
-  background:linear-gradient(180deg,rgba(255,77,79,.3),rgba(255,77,79,.2)),rgba(12,15,20,.82);border:1px solid rgba(255,77,79,.5);box-shadow:0 10px 26px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.12);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);animation:ap-toast-down .24s ease-out both}
-.proto>.fh.ap-in>.fh-band[data-from="bottom"] .ap-toast{animation-name:ap-toast-up}
-.proto>.fh.ap-in>.fh-band .ap-toast[data-toast="info"]{border-color:var(--pr)}
-.proto>.fh.ap-in>.fh-band .ap-toast>span{display:contents}
-.proto>.fh.ap-in>.fh-band>.ap-stack{display:grid;cursor:pointer}
-.proto>.fh.ap-in>.fh-band>.ap-stack>.ap-toast{grid-area:1/1;align-self:start;z-index:calc(20 - var(--i));transform-origin:50% 100%;transform:translateY(calc(min(var(--i),2) * 9px)) scale(calc(1 - min(var(--i),2) * .04));transition:transform .2s ease-out,opacity .2s ease-out}
-.proto>.fh.ap-in>.fh-band[data-from="bottom"]>.ap-stack>.ap-toast{grid-area:2/1;align-self:end;transform-origin:50% 0;transform:translateY(calc(min(var(--i),2) * -9px)) scale(calc(1 - min(var(--i),2) * .04))}
-.proto>.fh.ap-in>.fh-band>.ap-stack:not([data-open])>.ap-toast:not([data-depth="0"])>*{visibility:hidden}
-.proto>.fh.ap-in>.fh-band>.ap-stack:not([data-open])>.ap-toast[data-depth="3"],.proto>.fh.ap-in>.fh-band>.ap-stack:not([data-open])>.ap-toast[data-depth="3"]~.ap-toast{opacity:0}
-.proto>.fh.ap-in>.fh-band>.ap-stack[data-open]{display:flex;flex-direction:column;gap:8px;cursor:default}
-.proto>.fh.ap-in>.fh-band[data-from="bottom"]>.ap-stack[data-open]{flex-direction:column-reverse}
-.proto>.fh.ap-in>.fh-band>.ap-stack[data-open]>.ap-toast{transform:none}
-.proto>.fh.ap-in>.fh-band .ap-stack-t{grid-area:2/1;justify-self:end;align-self:flex-end;margin-top:26px;height:32px;padding:0 14px;border-radius:10px;font:inherit;font-size:13px;font-weight:800;cursor:pointer;background:rgba(12,15,20,.82);border:1px solid rgba(255,255,255,.12);color:#fff}
-.proto>.fh.ap-in>.fh-band>.ap-stack[data-open] .ap-stack-t{margin-top:0}
-.proto>.fh.ap-in>.fh-band[data-from="bottom"] .ap-stack-t{grid-area:1/1;order:-1;margin:0 0 26px}
-.proto.light>.fh.ap-in>.fh-band .ap-stack-t{background:#FFFFFF;border-color:#DCE0DE;color:#1F2421}
-@keyframes ap-toast-down{from{opacity:0;translate:0 -14px}to{opacity:1;translate:none}}
-@keyframes ap-toast-up{from{opacity:0;translate:0 14px}to{opacity:1;translate:none}}
-@media (prefers-reduced-motion:reduce){.proto>.fh.ap-in>.fh-band .ap-toast{animation:none;transition:none}}
-.proto>.fh.ap-in>.fh-band .btn{margin-left:auto;flex:none;height:36px;padding:0 14px;border-radius:10px;font:inherit;font-size:13px;font-weight:800;background:rgba(255,255,255,.75);border:1px solid rgba(0,0,0,.08);color:#1f2421;cursor:pointer}
+/* 알림 한 자리(W126 · mai 01:48 R35): 로봇 탭 밖은 작은 섬. 꼴은 로봇 탭 섬(u4.css .u4 .isle · .irow · .iic · .ibtn) 그대로 쓰고 여기서는 자리만 정한다.
+   W128(mai 02:43): 내용을 덮지 않게 머리줄(64) 가운데 빈 자리(메뉴 끝 ~ 상태 칸 앞) 안에 한 줄. left · width 는 PcToasts 가 머리줄을 재어 넣고, 못 재면 아래 값.
+   글이 넘치면 말줄임(한 줄) · 단추는 늘 보임. 남는 경고 여럿은 「경고 N · 펼치기」(펼치면 아래로) */
+.proto>.fh.ap-top>.fh-band{position:fixed;left:580px;top:10px;width:760px;z-index:35;display:flex;flex-direction:column;align-items:center;padding:0;border:0;background:none;pointer-events:none}
+.proto>.fh.ap-top>.fh-band>.isle{position:relative;left:auto;translate:none;max-width:100%;padding:5px 6px;border-radius:24px;pointer-events:auto;animation:ap-isle-in .28s cubic-bezier(.32,.72,0,1) both}
+.proto>.fh.ap-top>.fh-band .irows{gap:6px}
+.proto>.fh.ap-top>.fh-band .iheld{display:flex;flex-direction:column;gap:6px}
+.proto>.fh.ap-top>.fh-band .iheld:not([data-open])>.irow:not(:first-child){display:none}
+.proto>.fh.ap-top>.fh-band .irow{gap:10px}
+.proto>.fh.ap-top>.fh-band .irow[data-leave]{animation:ap-isle-away .28s ease-in both}
+.proto>.fh.ap-top>.fh-band .iic{width:32px;height:32px}
+.proto>.fh.ap-top>.fh-band .iic .ic{width:16px;height:16px}
+.proto>.fh.ap-top>.fh-band .ibtn{height:34px;padding:0 14px;border-radius:11px;font-size:13.5px}
+.proto>.fh.ap-top>.fh-band .irow>.ibtn{margin-left:8px}
+.proto>.fh.ap-top>.fh-band .irow>.itx{flex:1 1 auto;min-width:0;white-space:nowrap}
+.proto>.fh.ap-top>.fh-band [data-isle-line]{flex-wrap:nowrap;min-width:0}
+.proto>.fh.ap-top>.fh-band .itxt,
+.proto>.fh.ap-top>.fh-band .ifeed,
+.proto>.fh.ap-top>.fh-band .ap-note{
+  display:block;
+  flex:0 1 auto;
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.proto>.fh.ap-top>.fh-band .ap-note-t,.proto>.fh.ap-top>.fh-band .ap-note-b{display:inline;margin:0;font-size:inherit;font-weight:inherit;opacity:1}
+.proto>.fh.ap-top>.fh-band .ap-note-x[data-sep]{display:inline}
+/* W190: 정지 잠금 알림(data-latch-note)은 머리줄 섬에서도 제목 · 설명 두 줄(로봇 섬 W184 와 같게 · C5 G-W189-k03-late-header) */
+.proto>.fh.ap-top>.fh-band [data-latch-note] .ap-note{white-space:normal}
+.proto>.fh.ap-top>.fh-band [data-latch-note] .ap-note-t,.proto>.fh.ap-top>.fh-band [data-latch-note] .ap-note-b{display:block}
+.proto>.fh.ap-top>.fh-band [data-latch-note] .ap-note-x[data-sep]{display:none}
+/* 핫스팟 안내를 펼치면 그 줄만 여러 줄(누른 사람이 연 안내) */
+.proto>.fh.ap-top>.fh-band [data-isle-line]:has(.ihot){flex-wrap:wrap}
+.proto>.fh.ap-top>.fh-band .irow>.itx:has(.ihot){white-space:normal}
+/* 정지 결과 한 줄: 로봇마다 한 줄 · 로봇이 많아도 섬은 무대 안(줄만 스크롤 · Codex 46ae926e P2) */
+.proto>.fh.ap-top>.fh-band [data-isle-stops]{max-height:420px;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:4px}
+.proto>.fh.ap-top>.fh-band .irow:has([data-isle-stops])>.ibtn{align-self:flex-start}
+/* 폰 알림처럼(팀장 11/29 02:41 · 14:33 · R35 · W180): 머리줄 위 밖에서 내려와 덮고, 사라질 때 섬째 위로. 남는 경고가 있으면 지나가는 줄만 옅어지며 살짝 위로.
+   움직임은 세로만이라 옆의 메뉴 · 상태 칸(로봇 칩 · 정지)과 겹치지 않음(가로 자리는 barGap 그대로) */
+.proto>.fh.ap-top>.fh-band>.isle[data-leave]{animation:ap-isle-up .28s ease-in both}
+@keyframes ap-isle-in{from{opacity:0;transform:translateY(calc(-100% - 16px))}to{opacity:1;transform:none}}
+@keyframes ap-isle-up{to{opacity:0;transform:translateY(calc(-100% - 16px))}}
+@keyframes ap-isle-away{from{opacity:1}to{opacity:0;transform:translateY(-8px)}}
+@media (prefers-reduced-motion:reduce){
+  .proto>.fh.ap-top>.fh-band>.isle,
+  .proto>.fh.ap-top>.fh-band .irow[data-leave]{
+    animation:none;
+    transition:none;
+  }
+}
+@media (prefers-reduced-motion:reduce){
+  .proto>.fh.ap-top>.fh-band>.isle[data-leave]{
+    animation:none;
+  }
+}
 /* 총괄 차림(시안에 없는 펼침): 시안 창과 같은 밝은 유리 · 어두운 글 */
 .proto .bar .ap-menu{background:linear-gradient(180deg,rgba(255,255,255,.86),rgba(255,255,255,.7));backdrop-filter:blur(22px) saturate(1.8);-webkit-backdrop-filter:blur(22px) saturate(1.8);border:1px solid rgba(255,255,255,.85);border-radius:16px;box-shadow:0 8px 24px rgba(20,30,50,.24),inset 0 1px 0 rgba(255,255,255,.95);color:#1f2421}
 .proto .bar .ap-menu .fh-me{font-size:14px;font-weight:800;color:#1f2421}
@@ -72,6 +114,8 @@
 .proto .bar details.ap-bell>.card .fh-row{display:flex;align-items:center;justify-content:space-between;font-size:15px;font-weight:800}
 .proto .bar details.ap-bell>.card .fh-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .proto .bar details.ap-bell>.card li>button{display:grid;grid-template-columns:auto 1fr;grid-template-areas:"chip time" "text text";align-items:center;gap:6px 10px;width:100%;box-sizing:border-box;padding:12px 14px;border-radius:12px;text-align:left;font:inherit;background:rgba(255,255,255,.6);border:1px solid rgba(0,0,0,.06);cursor:pointer}
+/* 끊긴 동안 잠긴 「모두 읽음」 · 낱 알림(W169 · W173): 위 두 시안 값의 pointer 를 이겨 폰 종과 같은 not-allowed(W174 · GATE 38df2ff0) */
+.proto .bar details.ap-bell>.card .btn[disabled],.proto .bar details.ap-bell>.card li>button[disabled]{cursor:not-allowed}
 .proto .bar details.ap-bell>.card li>button>.lv-chip{grid-area:chip;justify-self:start}
 .proto .bar details.ap-bell>.card li>button>.fh-grow{grid-area:text;font-size:13.5px;font-weight:600;line-height:1.5}
 .proto .bar details.ap-bell>.card li>button>.fh-grow b{font-weight:800;margin-right:4px}
@@ -100,10 +144,14 @@
 .proto.light .bar details.ap-bell>.card li>button{background:#F6F7F6!important;border-color:#DCE0DE}
 .proto.light .bar details.ap-bell>.card li>button>.lbl{color:#5E6662}
 .proto.light .bar details.ap-bell>.card .ap-bell-all{color:#0E7F63}
-/* 결과 띠 밝은 판 = 시안 u11 .line1.err 밝은 값(light: rgba(224,74,47,.12) · #E04A2F 선 · 흑연 글자). 흰 바탕을 깔아 뒤 지도 위에서도 읽힘. 닫기 = .btns 밝은 값 */
-.proto.light>.fh.ap-in>.fh-band .ap-toast{color:#1F2421;background:linear-gradient(180deg,rgba(224,74,47,.12),rgba(224,74,47,.12)),#FFFFFF;border-color:#E04A2F;box-shadow:0 10px 26px rgba(31,36,33,.12)}
-.proto.light>.fh.ap-in>.fh-band .ap-toast[data-toast="info"]{border-color:var(--pr)}
-.proto>.fh.ap-in>.fh-band .btn{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:#fff;font-weight:700}
-.proto.light>.fh.ap-in>.fh-band .btn{background:#FFFFFF;border-color:#DCE0DE;color:#1F2421}
 .proto .bar details.ap-bell>.card .lv-chip{background:rgba(0,195,137,.14);border:0;color:#00c389;font-weight:800}
 .proto.light .bar details.ap-bell>.card .lv-chip{background:rgba(24,160,126,.12);color:#0E7F63}
+/* 무대 높이(조정 00:15): 16:10 · 4:3 창은 무대가 세로로 늘어남(stage.ts stageFit h · App .proto --stage-h). pc.pv.css 의 1080 은 시안 값 그대로 두고, 무대를 덮는 안쪽 화면(로봇 u4 · 지도 u7 · 설정 u9)만 그 높이를 따름. 16:9 는 1080 그대로 */
+.proto[data-layout=pc] .proto:where(.u4,.u7,.u9){height:var(--stage-h,1080px)}
+/* 로봇 u4: 늘어난 높이는 위 칸(보기 .views)에 · 키 줄 .ctl 과 아래 조종 판 .deck 은 16:9 높이 그대로 밑으로 내려감(시안 600 · 614 · 682 = 무대 1080 기준). 확대 보기는 무대 아래 끝까지 */
+.proto[data-layout=pc] .u4 .right:not([data-u4-zoom]) .views{height:calc(var(--stage-h,1080px) - 480px)}
+.proto[data-layout=pc] .u4 .right:not([data-u4-zoom]) .ctl{top:calc(var(--stage-h,1080px) - 466px)}
+.proto[data-layout=pc] .u4 .right:not([data-u4-zoom]) .deck{top:calc(var(--stage-h,1080px) - 398px)}
+.proto[data-layout=pc] .u4 .right[data-u4-zoom] .views{height:calc(var(--stage-h,1080px) - 64px)}
+/* W121(팀장 12/01 01:06 「Go2 X 리모컨 우선」 칩을 로봇 연결 표시 옆으로): 칩은 연결 줄 칸(.row) 첫 자리 · 흐름 배치. 시안 absolute(right:100%+22) 를 풀고 점과 15 px */
+.proto .bar .rt>.row>.livechip{position:static;transform:none;margin-right:8px}

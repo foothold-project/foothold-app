@@ -1,5 +1,6 @@
 // 화면 ↔ 서버 REST(05 API §1·§2·§3·§8) — fetch 를 가짜 서버로 바꿔 로그인·세션 복원·401·429·로봇 범위·조직 기준값을 본다.
 import { act } from 'react';
+import { phoneList } from './fixtures';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pcBoard } from '../pcboard';
@@ -7,6 +8,7 @@ import type { OrgSettings, RobotSummary, User } from '../../../contracts/ts';
 import { api } from '../api';
 import { ROBOTS as MEM_ROBOTS, USERS as MEM_USERS } from '../fake';
 import { rt } from '../rt';
+import { keptMission } from '../screens/keep';
 import { LIST_MS, Root } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 import { FakeWS, lease, state } from './fakeWs';
@@ -55,6 +57,7 @@ async function open(hash = '#/fleet', phone = false) {
   box = document.createElement('div'); document.body.append(box);
   act(() => { root = createRoot(box); root.render(<Root />); });
   await flush();
+  if (phone && hash === '#/drive') { phoneList(box); await flush(); }   // 폰 첫 화면 = 내 로봇 화면(W78) · 옛 #/drive 목록은 메뉴 「로봇 연결」 로
 }
 beforeEach(() => { calls = []; });
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); });
@@ -108,15 +111,31 @@ describe('로그인·세션', () => {
     expect($('[data-stop]')).toBeNull();
     expect($('[role="alert"]')).toBeNull();   // 첫 방문은 «끝났습니다» 안내 없음
   });
-  it('기기 이름: 브라우저 «웹 브라우저», 앱(UA FootholdApp/<판>) «FOOTHOLD 앱 <판>» — 둘 다 쿠키 세션이라 client 는 web', async () => {
+  it('기기 이름: 브라우저 PC 브라우저(실패 목록 11 · 화면 글에 「웹」 대신 PC), 앱(UA FootholdApp/<판>) FOOTHOLD 앱 <판> — 둘 다 쿠키 세션이라 client 는 web', async () => {
     const body = async () => {
       serve({ 'POST /auth/login': { status: 200, body: { ...KIM, csrf_token: 'c', access_token: null, refresh_token: null } } });
       await api.login('kim', 'pw');
       return calls.find((c) => c.path === '/auth/login')!.body;
     };
-    expect(await body()).toMatchObject({ client: 'web', device_label: '웹 브라우저' });
+    expect(await body()).toMatchObject({ client: 'web', device_label: 'PC 브라우저' });   // 계약 값 client 는 그대로 'web'
     const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14; wv) Chrome/140 Mobile Safari/537.36 FootholdApp/1.2.4-dev');
     try { expect(await body()).toMatchObject({ client: 'web', device_label: 'FOOTHOLD 앱 1.2.4-dev' }); } finally { ua.mockRestore(); }
+  });
+  it('[조정 23:53] 휴대폰 브라우저면 「휴대폰 브라우저」: userAgentData.mobile 먼저, 없으면 UA 의 Mobi · Android · iPhone', async () => {
+    const body = async () => {
+      serve({ 'POST /auth/login': { status: 200, body: { ...KIM, csrf_token: 'c', access_token: null, refresh_token: null } } });
+      await api.login('kim', 'pw');
+      return calls.filter((c) => c.path === '/auth/login').pop()!.body;
+    };
+    const ua = vi.spyOn(navigator, 'userAgent', 'get');
+    try {
+      for (const [u, want] of [['Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148', '휴대폰 브라우저'], ['Mozilla/5.0 (Linux; Android 14) Chrome/140 Mobile Safari/537.36', '휴대폰 브라우저'], ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140 Safari/537.36', 'PC 브라우저']] as const) {
+        ua.mockReturnValue(u); expect(await body()).toMatchObject({ client: 'web', device_label: want });
+      }
+      ua.mockReturnValue('Mozilla/5.0 (Linux; Android 14) Chrome/140 Mobile Safari/537.36');   // UA 는 휴대폰이어도 userAgentData.mobile false 가 먼저
+      vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { userAgentData: { mobile: false } }));
+      expect(await body()).toMatchObject({ device_label: 'PC 브라우저' });
+    } finally { ua.mockRestore(); vi.unstubAllGlobals(); }
   });
   it('로그인 → /me 역할·/robots → 관제. 로그인 응답의 CSRF 로 변경 요청', async () => {
     serve({ 'GET /auth/session': NO_LOGIN, 'POST /auth/login': { status: 200, body: { ...KIM, csrf_token: 'csrf-L', access_token: null, refresh_token: null } },
@@ -145,13 +164,31 @@ describe('로그인·세션', () => {
     await flush();
     expect(calls.find((c) => c.method === 'PATCH')!.headers['X-FH-CSRF']).toBe('csrf-1');
   });
-  it('쓰는 중 401 → 로그인 화면 + «다시 로그인» 안내', async () => {
+  it('쓰는 중 401 → 로그인 화면 + 다시 로그인 안내', async () => {
     serve(signedIn(KIM, [], { 'GET /org/settings': NO_LOGIN }));
     await open('#/settings');
-    await settingsPage('robot');   // 조직 기준값을 읽는 묶음
+    // 조직 설정은 앱이 처음에 한 번 읽는다(배터리 문턱 · mai 11/30). 그 401 로 이미 로그인 화면이면 묶음을 열 수 없다
+    if ($('#nav-robot')) await settingsPage('robot');   // 조직 기준값을 읽는 묶음
     expect($('main[aria-label="로그인"]')).not.toBeNull();
     expect($('[role="alert"]')!.textContent).toBe('로그인이 끝났습니다. 다시 로그인하세요.');
     expect([MEM_USERS.length, MEM_ROBOTS.length]).toEqual([0, 0]);   // 401 뒤 메모리에도 이전 자료 0
+  });
+  it('W105: 로그아웃으로 로그인 화면이 되면 임무 탭에 고른 로봇(keptMission.robot)을 비움', async () => {
+    serve(signedIn(KIM, [], { 'POST /auth/logout': { status: 204 } }));
+    await open();
+    keptMission.robot = 'r-k';
+    openWho(); act(() => btn('로그아웃')!.click());
+    await flush();
+    expect($('main[aria-label="로그인"]')).not.toBeNull();
+    expect(keptMission.robot).toBe('');
+  });
+  it('W105: 세션 끝남(401)으로 로그인 화면이 되어도 keptMission.robot 을 비움', async () => {
+    serve(signedIn(KIM, [], { 'GET /org/settings': NO_LOGIN }));
+    keptMission.robot = 'r-k';
+    await open('#/settings');
+    if ($('#nav-robot')) await settingsPage('robot');   // 앱이 처음 읽는 조직 설정(배터리 문턱 ae8b5b37) 401 로 이미 로그인 화면일 수 있음
+    expect($('main[aria-label="로그인"]')).not.toBeNull();
+    expect(keptMission.robot).toBe('');
   });
   it('B1 총괄 로그아웃 → 운영 관리자 로그인: 이전 사용자·로봇·조종 상태가 메모리·화면에 0', async () => {
     let me = KIM;
@@ -244,8 +281,10 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
       await login('kim', 'pw');
       expect($('.bar .who')!.getAttribute('aria-label')).toBe('김총괄(총괄)');
       expect(names()).toEqual(['Go2-B', 'Go2-A']);
-      act(() => { vi.advanceTimersByTime(LIST_MS * 2); }); await flush();   // 총괄은 주기 갱신 없음
+      const k = scopes().length;
+      act(() => { vi.advanceTimersByTime(LIST_MS * 2); }); await flush();   // 총괄도 주기 갱신(서버 자동 교대 shift_group 을 받음 · 팀장 12/03 07:25)
       const m = scopes().length;
+      expect(m).toBeGreaterThan(k);
       expect(new Set(scopes().slice(n))).toEqual(new Set(['all']));   // 상세 404 뒤 다시 받기도 같은 범위
 
       openWho(); act(() => btn('로그아웃')!.click()); await flush();
@@ -254,17 +293,19 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
       expect(new Set(scopes().slice(m))).toEqual(new Set(['all']));
     } finally { vi.useRealTimers(); }
   });
-  it('폰: 로봇 연결은 내 로봇만, 머리줄 ⋯ 에 기록·로그아웃, 기록 화면 ⋯ 에는 로그아웃 하나', async () => {
+  it('폰: 로봇 연결은 내 로봇만, 머리줄 ⋯ 에 기록·설정·로그아웃, 기록 화면 ⋯ 에는 설정 · 로그아웃', async () => {
     serve(signedIn(LEE, ROBOTS, { 'POST /auth/logout': { status: 204 } }));
     await open('#/fleet', true);
+    phoneList(box); await flush();   // 폰 첫 화면 = 내 로봇 화면(W78) · 로봇 연결 목록은 메뉴 「로봇 연결」 로
     expect([...box.querySelectorAll('.dv-card b')].map((b) => b.textContent)).toEqual(['Go2-A']);
-    expect([...$('header details')!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['지도 스캔', '기록', '로그아웃']);   // 지도 스캔 = 담당 실기 Go2-A(scanentry.test.tsx)
+    expect([...$('header details')!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['지도 스캔', '기록', '설정', '로그아웃']);   // 설정 = A12 폰 설정 길(0f13cd5d) · 지도 스캔 = 담당 실기 Go2-A(scanentry.test.tsx)
     click(btn('기록')!);
     expect(location.hash).toBe('#/history');
     expect($('header, .bar .rt')!.lastElementChild).toBe($('[data-stop]'));   // STOP 은 여전히 맨 오른쪽
     const more = $('header details')!;
-    expect([...more.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['로그아웃']);
-    click(more.querySelector('button')!);
+    expect([...more.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['로봇 연결', '설정', '로그아웃']);   // 설정 = A12 폰 설정 길 · 로봇 연결 = 로봇 목록(W78 · 머리줄 「내 로봇」 은 첫 화면)
+    click([...more.querySelectorAll('button')].find((b) => b.textContent === '로그아웃')!);
+    act(() => box.querySelector<HTMLElement>('[data-logout-go]')?.click());   // 폰 ⋯ 로그아웃 = 확인 창 하나(W182)
     await flush();
     expect(calls.some((c) => c.method === 'POST' && c.path === '/auth/logout')).toBe(true);
     expect($('main[aria-label="로그인"]')).not.toBeNull();
@@ -295,15 +336,20 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
       expect(detail()).not.toContain('조종하는 사람 없음');
     } finally { vi.useRealTimers(); }
   });
-  it('[B6] 총괄은 모두 실시간 구독이라 목록을 다시 받지 않음', async () => {
+  // 옛 [B6] 「총괄은 실시간 구독이라 목록을 다시 받지 않음」 을 바꿈(팀장 12/03 07:25): 운용 조(shift_group)는 실시간으로 오지 않고 서버가 06:30 · 18:30 에 스스로 교대하므로 총괄도 주기 갱신
+  it('[B6] 총괄도 주기 갱신(서버 교대 shift_group 을 받음)', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     try {
-      serve(signedIn(KIM, [robot('r-a', 'Go2-A', 'o1', '이운영')]));
+      let group: 'ON_DUTY' | 'STANDBY' = 'ON_DUTY';
+      const bots = () => [{ ...robot('r-a', 'Go2-A', 'o1', '이운영'), shift_group: group }, { ...robot('r-b', 'Go2-B', 'o1', '이운영'), shift_group: 'ON_DUTY' as const }];
+      serve(signedIn(KIM, bots(), { 'GET /robots': () => ({ status: 200, body: { items: bots(), next_cursor: null } }) }));
       await open();
-      const n = calls.length;
-      act(() => { vi.advanceTimersByTime(LIST_MS * 3); });
+      const n = calls.filter((c) => c.path.startsWith('/robots')).length;
+      group = 'STANDBY';   // 서버 교대(SHIFT_CHANGED) · 네 화면이 이 목록 값 하나를 같이 읽는 것은 shiftsync.test.ts
+      act(() => { vi.advanceTimersByTime(LIST_MS); });
       await flush();
-      expect(calls.filter((c) => c.path.startsWith('/robots')).length).toBe(calls.slice(0, n).filter((c) => c.path.startsWith('/robots')).length);
+      expect(calls.filter((c) => c.path.startsWith('/robots')).length).toBe(n + 1);
+      expect(new URLSearchParams(calls.filter((c) => c.path.startsWith('/robots')).pop()!.path.split('?')[1]).get('scope')).toBe('all');
     } finally { vi.useRealTimers(); }
   });
   it('[N4] 앞 사람의 늦은 목록 응답은 버림 — 로그아웃 뒤 다음 계정의 목록·화면을 덮지 않음', async () => {
@@ -352,12 +398,12 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
       expect(w.of('sub')).toMatchObject([{ robots: [] }, { robots: ['r-c'] }]);
       expect(FakeWS.all).toHaveLength(1);
       act(() => w.recv(state('r-c')));
-      act(() => btn('연결')!.click());
+      // 폰 첫 화면(W78): 내 담당이 된 로봇은 「연결」 을 누르지 않아도 내 로봇 화면으로 바로 열린다(옛: 목록 카드 「연결」)
       expect(location.hash).toBe('#/drive/r-c');
       expect(btn('조종')!.disabled).toBe(false);
     } finally { vi.useRealTimers(); }
   });
-  it('상태를 받은 적 없는 로봇은 «연결 전»(끊김 경보 아님) + 조종 불가 이유, 개발용 표시 없음', async () => {
+  it('상태를 받은 적 없는 로봇은 연결 전(끊김 경보 아님) + 조종 불가 이유, 개발용 표시 없음', async () => {
     serve(signedIn(LEE, [robot('r-a', 'Go2-A', 'o1', '이운영')]));
     await open();
     expect($('[aria-label="로봇 연결 상태"]')!.textContent).toContain('상태 확인 중');   // 첫 state 전(한 대 — 고르기 없이 상태 한 줄)
@@ -368,7 +414,7 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
     expect($('[aria-label="로봇 상세"] [data-why]')).toBeNull();   // 조종 단추·이유는 폰 로봇 연결 화면에(아래 시험)
     expect($('[data-dev]')).toBeNull();   // 오래된 개발용 표시 줄 없음(ROBOT-TAB-TIDY)
   });
-  it('폰 로봇 연결: 상태를 받은 적 없는 로봇은 «보기만» + 조종 불가 이유', async () => {
+  it('폰 로봇 연결: 상태를 받은 적 없는 로봇은 보기만 + 조종 불가 이유', async () => {
     serve(signedIn(LEE, [robot('r-a', 'Go2-A', 'o1', '이운영')]));
     await open('#/drive', true);
     act(() => { FakeWS.last.open(); FakeWS.last.recv(state('r-a', { connection: 'OFFLINE', status: null, battery: null, latched: null, stop_gen: null, applied: null })); });
@@ -381,8 +427,8 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
     await open();
     expect(calls.find((c) => c.path.startsWith('/robots'))!.path).toContain('scope=all');
     expect($('[data-empty="robots"]')!.textContent).toContain('담당 로봇이 없습니다');   // PC: 연결 코드 등록·총괄에게 담당 요청·시뮬 안내(ROBOT-TAB 11-02)
-    expect($('[data-empty="robots"]')!.textContent).toContain('총괄에게 담당 지정을 요청');
-    expect($('[data-empty="robots"]')!.textContent).toContain('«시뮬 탭 열기»');   // 칠한 다음 할 일은 하나(U11-04): «+ 새 로봇 추가» · 시뮬은 칠하지 않은 «시뮬 탭 열기»(08:27)
+    expect($('[data-empty="robots"]')!.textContent).toContain('총괄에게 담당을 요청');
+    expect($('[data-empty="robots"]')!.textContent).toContain('시뮬 탭 열기');   // 칠한 다음 할 일은 하나(U11-04): «+ 새 로봇 추가» · 시뮬은 칠하지 않은 «시뮬 탭 열기»(08:27)
     expect($('[data-empty="robots"] [data-pair-start]')).not.toBeNull();
     expect($('[data-pair-start]')).not.toBeNull();
     expect($('[data-stop]')).not.toBeNull();
@@ -406,7 +452,7 @@ describe('조종 화면에서 세션이 끝남(로그아웃·401·4401)', () => 
     };
     act(() => { w.open(); w.recv(state('r-k')); });
     act(() => btn('조종')!.click());
-    expect(box.textContent).toContain('조종 중(나)');
+    expect(box.querySelector('[data-pane-holder]')?.textContent).toBe('조종나폰');   // W88 시안 u1_10 조종 줄
     return w;
   }
   // 조종 화면은 폰에만 있다(ADR-002 §3) — 로그아웃은 머리줄 ⋯ 안
@@ -417,7 +463,7 @@ describe('조종 화면에서 세션이 끝남(로그아웃·401·4401)', () => 
     addEventListener('error', onErr);
     await open('#/drive/r-k', true);
     const w = hold();
-    if (how === 'logout') { openWho(); act(() => btn('로그아웃')!.click()); }
+    if (how === 'logout') { openWho(); act(() => btn('로그아웃')!.click()); act(() => box.querySelector<HTMLElement>('[data-logout-go]')?.click()); }   // 폰 ⋯ 로그아웃 = 확인 창 하나(W182)
     else if (how === '4401') act(() => w.drop(4401));
     else { routes['GET /me'] = NO_LOGIN; await act(async () => { await api.me().catch(() => {}); }); }
     await flush();
@@ -428,7 +474,7 @@ describe('조종 화면에서 세션이 끝남(로그아웃·401·4401)', () => 
     else expect(w.of('hidden')).toMatchObject([{ robot: 'r-k' }]);   // 닫기 전에 조종권 반납(정지·잠금)
     expect(w.readyState).toBe(3);
     expect(rt.get('r-k').lease).toBeNull();
-    expect(FakeWS.all).toHaveLength(1);                     // 로그인 화면에서는 다시 연결하지 않음
+    expect(FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws'))).toHaveLength(1);   // 로그인 화면에서는 실시간을 다시 연결하지 않음(보기 영상 소켓은 따로 · s20)
     expect([MEM_USERS.length, MEM_ROBOTS.length]).toEqual([0, 0]);
   });
   it('폰 조종 화면에서 조종하다 ⋯ 기록 → ⋯ 로그아웃', async () => {
@@ -437,7 +483,7 @@ describe('조종 화면에서 세션이 끝남(로그아웃·401·4401)', () => 
     const w = hold();
     act(() => btn('기록')!.click());
     expect(w.of('hidden')).toHaveLength(1);                 // 조종 화면을 떠나며 반납
-    openWho(); act(() => btn('로그아웃')!.click());
+    openWho(); act(() => btn('로그아웃')!.click()); act(() => box.querySelector<HTMLElement>('[data-logout-go]')?.click());   // 폰 ⋯ 로그아웃 = 확인 창 하나(W182)
     await flush();
     expect($('main[aria-label="로그인"]')).not.toBeNull();
     expect([MEM_USERS.length, MEM_ROBOTS.length, rt.get('r-k').lease]).toEqual([0, 0, null]);
@@ -456,7 +502,7 @@ describe('조직 기준값', () => {
     expect($<HTMLInputElement>('input[name="battery_low_pct"]')!.readOnly).toBe(true);
     const save = orgSave()!;
     expect(save.disabled).toBe(true);
-    expect(document.getElementById(save.getAttribute('aria-describedby')!)!.textContent).toBe('조직 기준값은 총괄 운영 관리자만 바꿀 수 있습니다.');
+    expect(document.getElementById(save.getAttribute('aria-describedby')!)!.textContent).toBe('총괄만 바꿀 수 있습니다');   // W179: 설정 u9 는 까닭을 머리 줄에 한 번(다른 설정 칸과 같은 말)
     expect(calls.some((c) => c.method === 'PATCH')).toBe(false);
   });
   it('총괄: 바뀐 칸만 PATCH, 범위 밖이면 서버 문구 + 어느 칸의 허용 범위', async () => {

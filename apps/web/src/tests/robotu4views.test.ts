@@ -18,8 +18,8 @@ describe('simcam · route', () => {
   });
   it('공장 좌표계 판은 모형이 있어도 질감판이 먼저(관제 · 지도 탭과 같은 색 현장) · 아니면 판 모형 · 둘 다 없으면 없음', () => {
     const v = (o: object) => ({ id: 'v1', model_sha256: null, ...F, ...o }) as unknown as MapVersion;
-    expect(siteKey(v({ model_sha256: 'c'.repeat(64) }))).toMatch(/^factory:/);
-    expect(siteKey(v({}))).toMatch(/^factory:/);
+    expect(siteKey(v({ model_sha256: 'c'.repeat(64) }))).toBe('factory');
+    expect(siteKey(v({}))).toBe('factory');
     expect(siteKey(v({ resolution: 0.05, model_sha256: 'c'.repeat(64) }))).toBe(`m:v1:${'c'.repeat(64)}`);
     expect(siteKey(v({ resolution: 0.05 }))).toBeNull();
   });
@@ -28,6 +28,14 @@ describe('simcam · route', () => {
     expect(p.at).toEqual([3, 4, 1.5 + CAM_H]);
     expect(p.look[0]).toBeCloseTo(3); expect(p.look[1]).toBeCloseTo(14); expect(p.look[2]).toBeLessThan(p.at[2]);
     expect(CAM_H).toBeGreaterThan(0.25); expect(CAM_H).toBeLessThan(0.45);
+  });
+  it('현장 판과 등록된 시뮬 격자의 조종 시점이 공장 질감 모형을 공유한다', () => {
+    const field = { ...F, id: 'field', model_sha256: 'a'.repeat(64) } as MapVersion;
+    const grid = { ...field, id: 'grid', width: 1800, height: 1120, resolution: 0.5, origin: [0, -560, 0],
+      image_sha256: '7b1fba00a0feca74888da6235553b331bef6f95024d5e6cdde2ff93b3a90f79f' } as MapVersion;
+    expect(siteKey(field)).toBe('factory');
+    expect(siteKey(grid)).toBe('factory');
+    expect(siteKey({ ...grid, image_sha256: 'b'.repeat(64) })).toBe(`m:grid:${grid.model_sha256}`);
   });
   it('남은 직선 거리: 지금 자리 → 다음 지점 → 끝(이 판만) · 다른 판 지점은 more', () => {
     expect(remaining({ x: 0, y: 0 }, [wp(-5, 0), wp(3, 4), wp(3, 10)], 1, 'v1')).toEqual({ m: 11, more: false });

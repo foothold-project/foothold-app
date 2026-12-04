@@ -1,198 +1,333 @@
-// 로봇 추가 흐름 = 시안 u2_1_scan → u2_2_confirm → u2_3_done (막힘 u2_4_check_blocked). 시안 body 를 그대로 옮기고 고정 글 자리만 서버 값.
-// 짝 맺기 API 는 기존 그대로: 6 자리 = POST /pairing/claim, 「연결하기」 = POST /pairing/{id}/confirm. 연결 키는 로봇 쪽 연결 프로그램만 받는다.
-// QR 칸: 폰이 QR 을 띄우는 offer 경로(#603)가 바탕에 들어오면 켠다. 그전에는 QR 그림을 꾸며 넣지 않는다.
-// u2_5_net_blocked(현장 Wi-Fi 로그인 필요)는 서버 · 로봇이 그 상태를 알려 주는 값이 없어 아직 들어갈 길이 없다(서버 값 요청).
-import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
-import type { PairingClaimed, RobotSummary } from '../../../../contracts/ts/index';
+// 로봇 추가 > 실기 (W101 · 팀장 11/30 18:59 · 시안 4차 팀장 12/02 14:52). 사용자는 PC · 폰에 앱을 이미 깔았다: 설치 안내 없이 우리 앱 창 안에서 끝난다.
+// 흐름: 연결(link-flow: 앱 열기 QR → 폰 합류 → 폰이 찾은 망 · 비밀번호 → 등록 QR → 로봇이 읽음) → 연결 점검 → 등록 정보(이름 · 담당자 · 임무) → 완료.
+// 서버: 짝 맺기 = /pairing/link · QR = POST /pairing/offer {network} · 읽음 = GET /pairing/offer/{id} (READ) · 등록 = POST /pairing/{id}/confirm(제안 이름 = 다음 K-번호)
+//  · 점검 = GET /robots/{id} · 이름 · 담당 = PATCH /robots/{id} · 임무 = POST /assignments.
+// 6 자리(W113 · 팀장 22:38): 로봇이 QR 을 못 읽으면 로봇이 말해 주는 6 자리 → POST /pairing/claim → 제안 이름으로 confirm → 연결 점검.
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import type { RobotSummary, Scenario, User as ApiUser } from '../../../../contracts/ts';
 import { api, ApiFail } from '../../api';
-import { ROLE_NAME, type User, batPct } from '../../fake';
-import { MAKING, OS_NAME, WHY, myOs, useInstallers } from '../../pairing';
-import '../../proto/u2.pv.css';
-import './u2.css';
+import { batPct, type User } from '../../fake';
+import { ADD_FAIL, CODE_NOT_FOUND, codeFail } from '../../pairing';
+export { CODE_NOT_FOUND };   // 한 줄(GUARD 5df321b4 nit · 까닭 셋 나열 뺌) · 폰 QR 화면과 같은 글
+import { CODE_LAB } from '../phone-offer';
+import { Pick } from '../u4/pick';
+import { keptMission } from '../keep';
+import { mount } from '../u4/go2view';
+import { WifiStep } from './wifi-step';
+import { nextName, PcLinkConnect, useLink } from './link-flow';
+export { nextName };
+import { newLinkKey } from '../../seal';
+import './robot-add.css';
 
-const ROBOT_IMG = '/proto-assets/assets/real/go2_34_tight.png';
-const NOPE = '확인 안 됨';
-const NOT_FOUND = '코드가 맞지 않거나, 10분이 지났거나, 이미 쓴 코드입니다. 노트북 화면의 새 코드로 다시 하세요.';
-const failText = (e: unknown) => {
-  const f = e as ApiFail;
+const NOT_FOUND = '등록 QR 이 맞지 않거나 시간이 지났습니다. 새 QR 로 다시 하세요.';
+export const failText = (f: ApiFail) => {
+  if (ADD_FAIL[f.code]) return ADD_FAIL[f.code];
   if (f.code === 'PAIRING_NOT_FOUND' || f.status === 404) return NOT_FOUND;
-  if (f.code === 'ROBOT_ALREADY_PAIRED') return '이 로봇은 다른 운영 관리자가 담당하고 있습니다. 담당 운영 관리자에게 넘겨받기 또는 삭제를 요청하세요.';
-  if (f.status === 403) return '운영 관리자 계정으로 로그인해야 로봇을 연결할 수 있습니다.';
+  if (f.code === 'ROBOT_ALREADY_PAIRED') return '다른 운영 관리자가 담당하는 로봇입니다. 담당자에게 넘겨받기를 요청하세요.';
+  if (f.status === 403) return '운영 관리자 계정으로 로그인해야 로봇을 등록할 수 있습니다.';
   return f.message;
 };
-/** 서버에 닿지 못함(망 끊김 · 시간 초과) = 시안 u2_4 「서버가 응답하지 않습니다」 */
-const lost = (e: unknown) => { const f = e as ApiFail; return f.status === 0 && (f.code === 'NETWORK' || f.code === 'TIMEOUT'); };
-
-type At = { at: 'scan' } | { at: 'confirm'; p: PairingClaimed } | { at: 'done'; r: RobotSummary } | { at: 'blocked'; back: At };
-
-const Ok = () => <svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px' }}><circle cx="12" cy="12" r="9" /><path d="M8 12.5l2.6 2.6L16 9.5" /></svg>;
-const Wait = () => <svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px' }}><circle cx="12" cy="12" r="9" /></svg>;
-const Bad = () => <svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px' }}><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.5M12 16.2v.01" /></svg>;
-const Wifi = ({ s = 16 }: { s?: number }) => <svg className="ic" viewBox="0 0 24 24" style={{ width: `${s}px`, height: `${s}px` }}><path d="M12 20h.01" /><path d="M2 8.82a15 15 0 0 1 20 0" /><path d="M5 12.859a10 10 0 0 1 14 0" /><path d="M8.5 16.429a5 5 0 0 1 7 0" /></svg>;
-
-function Top({ n, dark, back, title }: { n?: number; dark?: boolean; back: () => void; title?: string }) {
-  return <div className={`g${dark ? ' dk' : ''} top`}><span className="bk" role="button" tabIndex={0} aria-label="뒤로" data-u2-back onClick={back}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="M15 6l-6 6 6 6" /></svg></span>
-    <b>{title ?? '로봇 연결'}</b>
-    {n != null && <><span className="steps">{[1, 2, 3].map((i) => <i key={i} className={i <= n ? 'on' : ''} />)}</span><span style={{ fontSize: '11.5px', fontWeight: '700', opacity: '.6' }}>{n} / 3</span></>}</div>;
+const CHECK_MS = 2000, LOST_MS = 10_000;
+/** 로봇이 읽은 뒤 등록(confirm) 답을 LOST_MS 안에 못 받으면 끊고 까닭(옛 흐름과 같은 한도 · 글) */
+async function confirmWithin(id: string, name: string, signal: AbortSignal) {
+  const op = new AbortController(), stop = () => op.abort();
+  let t: ReturnType<typeof setTimeout> | undefined;
+  signal.addEventListener('abort', stop, { once: true });
+  const late = new Promise<never>((_, no) => { t = setTimeout(() => { op.abort(); no(new ApiFail(0, 'TIMEOUT', '로봇 연결 시간이 지났습니다.')); }, LOST_MS); });
+  try { return await Promise.race([api.confirmPairing(id, name, op.signal), late]); }
+  finally { clearTimeout(t); signal.removeEventListener('abort', stop); }
 }
-
-/** 폰 틀(844 × 390) 을 창 가운데에 맞춰 크게. 로봇 탭(.proto) 밖 body 로 띄워 시안 u4 css 가 섞이지 않게 한다 */
-function Frame({ children, close, at }: { children: ReactNode; close: () => void; at: string }) {
-  const [s, setS] = useState(1);
+const STEPS = ['연결', '연결 점검', '등록 정보'];
+/** 기종 표기(mai 12/03 05:02 「내부 id 그대로 금지」): 서버 기본 model = 'unitree_go2'(pairing.py · 에이전트 hello 가 오면 바뀜) → 사람 말.
+ *  모르는 값은 밑줄만 띄어 그대로. 빈 값 = '' */
+const MODEL_LABEL: Record<string, string> = { unitree_go2: 'Unitree Go2', unitree_go2x: 'Go2 X', go2x: 'Go2 X', go2_x: 'Go2 X', unitree_go2_edu: 'Go2 EDU' };
+export const modelLabel = (m?: string | null) => { const k = (m ?? '').trim(); return MODEL_LABEL[k.toLowerCase()] ?? k.replace(/_/g, ' '); };
+/** 등록 완료 왼쪽 그림 = 로봇 탭 실기 · 데모 무대와 같은 회색 Go2 3D 모형 · 같은 조명(mount pin · glow · cyber 없음 · mai 05:02 「파란 몸은 시뮬 표시」).
+ *  WebGL 이 없으면 캔버스를 숨겨 어두운 칸만(로봇 탭과 같은 처리) */
+function Go2Still() {
+  const cv = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    const fit = () => setS(Math.min((innerWidth * 0.86) / 844, (innerHeight * 0.86) / 390));
-    fit(); addEventListener('resize', fit); return () => removeEventListener('resize', fit);
+    if (typeof WebGLRenderingContext === 'undefined' || !cv.current) return;
+    const a = mount(cv.current, { pin: true, glow: true });
+    if (a.fallback) cv.current.style.visibility = 'hidden';
+    return () => a.dispose();
   }, []);
-  return createPortal(<div className="u2-veil" onClick={(e) => { if (e.target === e.currentTarget) close(); }} data-u2-veil>
-    <div className="u2-box" style={{ width: 844 * s, height: 390 * s }}>
-      <div className="u2" style={{ transform: `scale(${s})` }} role="dialog" aria-label="로봇 연결" data-u2={at}>{children}</div>
-    </div></div>, document.body);
+  return <canvas ref={cv} className="addf-done-3d" aria-hidden="true" data-u2-robot-3d />;
+}
+/** 로봇 탭 임무 칸 단추와 같은 글(robotu4 IDLE_MISSION · 서로 가져오면 고리가 생겨 글만 같게) */
+const IDLE_MISSION = '임무 추가';
+const ROBOT_ART = `${import.meta.env.BASE_URL}art/pair/go2_app.webp`;
+const clockTime = (t: Date) => `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+/** 등록 정보 임무 칩(시안 .fl): 이 수보다 많으면 칩 줄이 넘쳐 고르기 칸(Pick) 하나로 */
+const CHIP_MAX = 4;
+
+type At =
+  | { at: 'u2_connect' }
+  | { at: 'u2_check'; robot: RobotSummary }
+  | { at: 'u2_info'; robot: RobotSummary }
+  | { at: 'u2_3_done'; robot: RobotSummary; mission: string };
+
+type Props = { user: User; mine: string[]; /** 지금 보이는 로봇 이름(이름 제안 · 다음 K-번호) */ names?: string[]; close: () => void; done: (id: string) => void; cancel?: AbortSignal };
+
+const X = <svg className="ic" viewBox="0 0 24 24" style={{ width: '22px', height: '22px' }} aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>;
+const BACK = <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>;
+const PHONE = <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5" /><path d="M11 18.5h2" /></svg>;
+const OK = <><circle cx="12" cy="12" r="9" /><path d="M8 12.5l2.6 2.6L16 9.5" /></>;
+const BAD = <><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.5M12 16.2v.01" /></>;
+const WAIT = <circle cx="12" cy="12" r="9" />;
+type Row = { key: string; name: string; state: 'ok' | 'bad' | 'wait'; value: ReactNode };
+const Rows = ({ rows }: { rows: Row[] }) => <ul className="addf-rows" data-u2-kv>
+  {rows.map((r) => <li key={r.key} data-row={r.key} data-state={r.state}>
+    <svg className="ic" viewBox="0 0 24 24" aria-hidden="true">{r.state === 'ok' ? OK : r.state === 'bad' ? BAD : WAIT}</svg>
+    <span>{r.name}</span><b>{r.value}</b></li>)}</ul>;
+
+/** 로봇 추가 창(실기 · 시뮬 같은 판): 로봇 탭 「로봇 추가」 고르기 창과 같은 자리 · 같은 밝은 유리(.g.modal) · 머리 줄 · 닫기 X · 아래 넓은 단추 둘.
+ *  두 칸 · 아래 단추 줄이 같은 두 칸 격자에 맞는다. cls = 창에 더할 class(시뮬 = addf-sim · 왼쪽 칸 520) */
+export function AddModal({ at, title, steps, close, back, backDisabled, children, foot, cls }: { at: string; title: string; steps?: ReactNode; close: () => void; back?: () => void; backDisabled?: boolean; children: ReactNode; foot?: ReactNode; cls?: string }) {
+  const heading = useRef<HTMLSpanElement>(null);
+  useEffect(() => { heading.current?.focus(); }, [at]);
+  return <><div className="veil" onClick={close} /><div className={`g modal addf${back ? ' addf-r' : ''}${cls ? ` ${cls}` : ''}`} role="dialog" aria-labelledby="addf-title" data-u2={at}>
+    <div className="addf-head">{back && <button type="button" className="addf-back" aria-label="뒤로" onClick={back} disabled={backDisabled} data-u2-back>{BACK}</button>}
+      <span className="ttl" id="addf-title" tabIndex={-1} ref={heading}>{title}</span>
+      {steps ?? <span />}
+      <button type="button" className="xclose" aria-label="닫기" onClick={close} data-u2-close data-u2-back={back ? undefined : ''}>{X}</button></div>
+    <div className="addf-cols">{children}</div>
+    {foot && <div className="addf-foot">{foot}</div>}
+  </div></>;
 }
 
-export function PairFlow({ user, mine, close, done, cancel }: { user: User; mine: string[]; close: () => void; done: (id: string | null) => void; cancel?: AbortSignal }) {
-  const [st, setSt] = useState<At>({ at: 'scan' }), [code, setCode] = useState(''), [name, setName] = useState(''), [busy, setBusy] = useState(false), [msg, setMsg] = useState('');
-  const want = useRef(''), inp = useRef<HTMLInputElement>(null), inst = useInstallers(cancel), os = myOs();
-  const rows = [...(inst.items ?? [])].sort((a, b) => Number(b.platform === os) - Number(a.platform === os));
-  useEffect(() => () => { want.current = ''; }, []);
-  useEffect(() => { if (st.at === 'scan') inp.current?.focus(); }, [st.at]);
-  const me = user.role === 'ORG_ADMIN' ? '나 · 총괄' : `나 · ${ROLE_NAME[user.role]}`;
-  const claim = async (c: string) => {
-    if (busy || !/^\d{6}$/.test(c)) return;
-    want.current = c; setBusy(true); setMsg('');
-    try {
-      const p = await api.claimPairing(c, cancel);
-      if (want.current !== c) return;
-      setName(`Go2-${p.robot_serial.replace(/\D/g, '').slice(-4)}`);
-      setSt({ at: 'confirm', p });
-    } catch (e) {
-      if (want.current !== c || (e as ApiFail).code === 'CANCELED') return;
-      if (lost(e)) setSt({ at: 'blocked', back: { at: 'scan' } }); else setMsg(failText(e));
-    } finally { setBusy(false); }
+export function WifiMove({ robotId, close, done, cancel }: { robotId: string; close: () => void; done: () => void; cancel?: AbortSignal }) {
+  return <AddModal at="u4_wifi_move" title="현장 Wi-Fi로 옮기기" close={close} cls="addf-r addf-wifi-move">
+    <WifiStep robotId={robotId} cancel={cancel} finish={done} />
+  </AddModal>;
+}
+
+/** 실기 창(승인 시안 proposal-1130 s3 · W177): 머리 = 뒤로 · 제목 · 단계 막대 셋(.pg) · 지금 단계 이름(.pgn) · 닫기. 단추는 오른쪽 칸 안 큰 단추(.big) */
+function Frame({ at, step, close, back, backDisabled, children }: { at: string; step: number; close: () => void; back?: () => void; backDisabled?: boolean; children: ReactNode }) {
+  return <AddModal at={at} title="실기 로봇 추가" close={close} back={back ?? close} backDisabled={backDisabled}
+    steps={<span className="addf-pg"><ol className="addf-steps" aria-label="실기 등록 단계">{STEPS.map((s, i) => <li key={s} aria-label={s} aria-current={i === step ? 'step' : undefined} data-complete={i < step || undefined} />)}</ol>
+      <span className="addf-pgn" data-u2-pgn>{STEPS[Math.min(step, 2)]}</span></span>}>
+    {children}</AddModal>;
+}
+
+const EMPTY = ['', '', '', '', '', ''];
+/** 6 자리 넣는 칸: 빈 칸으로 시작 · 숫자만 · 넣으면 다음 칸 · 지우기는 앞 칸 · 붙여넣기는 한 번에. 6 칸이 차면 send 한 번. clear 가 바뀌면 비우고 첫 칸에 초점.
+ *  틀린 까닭은 칸 바로 아래 상태 줄(.addf-state)에 한 줄로(칸 높이 340 그대로) */
+function Code({ busy, clear, send }: { busy: boolean; clear: number; send: (code: string) => void }) {
+  const [d, setD] = useState(EMPTY);
+  const box = useRef<(HTMLInputElement | null)[]>([]);
+  const go = (i: number) => box.current[Math.max(0, Math.min(5, i))]?.focus();
+  useEffect(() => { if (clear) { setD(EMPTY); go(0); } }, [clear]);
+  const put = (i: number, text: string) => {
+    const got = text.replace(/\D/g, '');
+    if (!got) return;
+    const from = got.length >= 6 ? 0 : i, next = [...d];
+    for (let k = 0; k < got.length && from + k < 6; k++) next[from + k] = got[k];
+    setD(next);
+    const code = next.join('');
+    if (code.length === 6) send(code); else go(from + got.length);
   };
-  const confirm = async (e: FormEvent | null, p: PairingClaimed) => {
-    e?.preventDefault();
-    if (busy) return;
-    const n = name.trim();
-    if (!n) return setMsg('로봇 이름을 넣으세요.');
-    setBusy(true); setMsg('');
-    try { setSt({ at: 'done', r: await api.confirmPairing(p.pairing_id, n, cancel) }); }
-    catch (err) {
-      const f = err as ApiFail;
-      if (f.code === 'CANCELED') return;
-      if (lost(err)) return setSt({ at: 'blocked', back: st });
-      if (f.status === 404) { setSt({ at: 'scan' }); setCode(''); }
-      setMsg(failText(err));
-    } finally { setBusy(false); }
+  const key = (i: number, e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Backspace' && !d[i] && i > 0) { e.preventDefault(); setD(d.map((x, k) => (k === i - 1 ? '' : x))); go(i - 1); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); go(i - 1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); go(i + 1); }
+  };
+  const paste = (i: number, e: ClipboardEvent<HTMLInputElement>) => { e.preventDefault(); put(i, e.clipboardData.getData('text')); };
+  return <div className="addf-code" role="group" aria-labelledby="addf-code-lab">
+    <span className="addf-code-lab" id="addf-code-lab">{CODE_LAB}</span>
+    <div className="addf-code-row">{d.map((x, i) => <input key={i} ref={(el) => { box.current[i] = el; }} className="addf-code-box mono" value={x} readOnly={busy}
+      inputMode="numeric" autoComplete={i ? 'off' : 'one-time-code'} maxLength={i ? 1 : 6} aria-labelledby="addf-code-lab" data-u2-code={i}
+      onChange={(e) => {
+        let v = e.target.value.replace(/\D/g, '');
+        if (v.length === 2 && d[i]) v = v.startsWith(d[i]) ? v.slice(1) : v.slice(0, 1);   // 찬 칸에 덧쳐 넣음 = 새 숫자로 바꿈
+        if (v) put(i, v); else setD(d.map((y, k) => (k === i ? '' : y)));
+      }}
+      onKeyDown={(e) => key(i, e)} onPaste={(e) => paste(i, e)} onFocus={(e) => e.target.select()} />)}</div>
+  </div>;
+}
+
+/** 연결(시안 4차 PC 장면 · 팀장 14:52 · 조정 14:57): 짝 맺기 세션 · 앱 열기 QR · 폰이 찾은 망 · 등록 QR · 6 자리 = link-flow.
+ *  로봇이 QR 을 읽으면(READ) 제안 이름(다음 K-번호)으로 등록(confirm)하고 연결 점검으로. 6 자리도 같은 이름 */
+function LinkConnect({ name, cancel, linked }: { name: string; cancel?: AbortSignal; linked: (robot: RobotSummary, via: 'QR' | '6 자리', serial?: string) => void }) {
+  const keyText = useMemo(newLinkKey, []);
+  const [busy, setBusy] = useState(false), [clear, setClear] = useState(0), [why, setWhy] = useState('');
+  const s = useLink({ side: 'PC', keyText, cancel, name,
+    open: (signal) => api.newPairingLink(signal),
+    read: (st, signal) => confirmWithin(st.pairing_id!, name, signal),
+    paired: (robot, via, serial) => {
+      if (typeof robot !== 'string') { linked(robot, via, serial); return; }
+      void api.robot(robot, cancel).then((r) => linked(r, via, serial), () => setWhy('등록한 로봇을 읽지 못했습니다. 로봇 목록을 다시 확인하세요.'));
+    } });
+  const send = async (c: string) => {
+    setBusy(true); setWhy('');
+    const fail = await s.claim(c);
+    if (fail) { setWhy(fail); setClear((n) => n + 1); }
+    setBusy(false);
+  };
+  return <PcLinkConnect s={s} keyText={keyText} code={<>
+    <Code busy={busy} clear={clear} send={(c) => void send(c)} />
+    {why && <p className="addf-msg" role="alert" data-u2-code-why>{why}</p>}</>} />;
+}
+
+
+/** 등록 정보(시안 s3 3): 왼쪽 = 이름 · 담당자, 오른쪽 = 지역 · 임무 칩(.fl · 「나중에」 포함) · 아래 「등록」 큰 단추(foot).
+ *  지역은 서버에 정하는 길이 없어(RobotPatch 에 칸 없음) 「나중에」 하나만 · 칩 줄은 꺼 둠(첫 지도 위치로 정해짐) */
+function Info({ user, robot, name, setName, owner, setOwner, mission, setMission, busy, cancel, foot }: {
+  user: User; robot: RobotSummary; name: string; setName: (v: string) => void; owner: string; setOwner: (v: string) => void; mission: string; setMission: (v: string) => void; busy: boolean; cancel?: AbortSignal; foot: ReactNode;
+}) {
+  const [people, setPeople] = useState<ApiUser[]>([]), [plans, setPlans] = useState<Scenario[] | null>(null), [why, setWhy] = useState('');
+  const admin = user.role === 'ORG_ADMIN';
+  useEffect(() => {
+    let live = true;
+    if (admin) api.users(cancel).then((rows) => { if (live) setPeople(rows.filter((u) => u.role === 'OPERATOR' && !u.locked)); },
+      (e: ApiFail) => { if (live && e.code !== 'CANCELED') setWhy('담당자 목록을 받지 못했습니다.'); });
+    api.plans('scenarios', false, null, cancel).then((r) => { if (live) setPlans(r.items); },
+      (e: ApiFail) => { if (live && e.code !== 'CANCELED') { setPlans([]); setWhy('임무 목록을 받지 못했습니다.'); } });
+    return () => { live = false; };
+  }, [admin, cancel]);
+  const chip = (value: string, label: ReactNode, key: string) => <button key={key} type="button" className="addf-chip" aria-pressed={mission === value} disabled={busy} data-u2-mission-chip onClick={() => setMission(value)}>{label}</button>;
+  return <>
+    <section className="addf-card">
+      <label className="addf-field"><span className="addf-lab">이름</span>
+        <input className="addf-inp addf-name" name="name" value={name} maxLength={128} autoComplete="off" required disabled={busy} onChange={(e) => setName(e.target.value)} /></label>
+      <div className="addf-field"><span className="addf-lab">담당자</span>
+        {admin
+          ? <Pick label="담당자" value={owner} disabled={busy || !people.length}
+            items={[{ value: '', label: robot.owner ? `${robot.owner.display_name} (지금 담당)` : '나' }, ...people.filter((p) => p.id !== robot.owner?.id).map((p) => ({ value: p.id, label: <span translate="no">{p.display_name}</span>, text: p.display_name }))]} onChange={setOwner} />
+          : <b className="addf-plain" translate="no">{user.name}</b>}
+      </div>
+      {why && <p className="addf-small" role="status">{why}</p>}
+    </section>
+    <section className="addf-card">
+      <div className="addf-field"><span className="addf-lab">지역</span>
+        <fieldset className="addf-fl" aria-label="지역" disabled title="첫 지도 위치로 정해집니다"><span className="addf-chip" aria-pressed="true">나중에</span></fieldset></div>
+      <div className="addf-field"><span className="addf-lab">임무</span>
+        {plans && plans.length > CHIP_MAX
+          ? <Pick label="임무" value={mission} disabled={busy}
+            items={[{ value: '', label: '나중에' }, ...plans.map((p) => ({ value: p.id, label: <span translate="no">{p.name}</span>, text: p.name }))]} onChange={setMission} />
+          : <div className="addf-fl" role="group" aria-label="임무">{(plans ?? []).map((p) => chip(p.id, <span translate="no">{p.name}</span>, p.id))}{chip('', '나중에', 'later')}</div>}
+      </div>
+      {foot}
+    </section>
+  </>;
+}
+
+export function PairFlow({ user, mine: mineNow, names = [], close, done, cancel }: Props) {
+  const mine = useMemo(() => mineNow, []);   // eslint-disable-line react-hooks/exhaustive-deps -- 창을 연 때의 내 로봇(등록 뒤 목록이 새로 와도 새 로봇을 「다시 연결」 로 읽지 않게)
+  const [state, setState] = useState<At>({ at: 'u2_connect' });
+  const [name, setName] = useState(''), [owner, setOwner] = useState(''), [mission, setMission] = useState('');
+  const [busy, setBusy] = useState(false), [message, setMessage] = useState('');
+  const working = useRef(false), key = useRef('');
+  const proposed = useMemo(() => nextName(names), []);   // eslint-disable-line react-hooks/exhaustive-deps -- 창을 연 때의 목록으로 한 번
+  // 연결 점검 「읽은 곳」(시안 s3 2 「폰 · 11:52」): 어떻게 읽혔나(QR · 6 자리) · 그 시각. 「서버와 연결」 = 점검 받기 한 번의 왕복 ms
+  const [read, setRead] = useState(''), [ms, setMs] = useState<number | null>(null);
+  const start = () => { working.current = true; setBusy(true); setMessage(''); };
+  const settled = () => { working.current = false; setBusy(false); };
+  const finishLink = (robot: RobotSummary, via: 'QR' | '6 자리', serial?: string) => {
+    setRead(`${via} · ${clockTime(new Date())}`); setMs(null);
+    setName(robot.name);
+    setState({ at: 'u2_check', robot: !robot.robot_serial && serial ? { ...robot, robot_serial: serial } : robot });
   };
 
-  if (st.at === 'scan') return <Frame close={close} at="u2_1_scan">
-    <div className="bgcam" /><Top n={1} dark back={close} />
-    <div className="g" style={{ left: '12px', top: '68px', bottom: '12px', width: '404px', borderRadius: '22px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }} data-u2-qr>
-      {/* QR 자리: offer 가 들어오면 QR. 그전에는 6 자리 코드를 띄우는 로봇 연결 프로그램 받기(옛 추가 창의 설치 파일 받기를 이 칸으로) */}
-      <div style={{ background: '#fff', borderRadius: '14px', padding: '14px 16px', boxShadow: 'inset 0 0 0 1px rgba(0,0,0,.05)', width: '360px', textAlign: 'left' }} data-installer>
-        <div style={{ fontSize: '13px', fontWeight: '800' }}>노트북에 연결 프로그램이 없나요?</div>
-        {inst.fail ? <div className="u2-why" role="status" data-installer-fail>{inst.fail}</div>
-          : !inst.items ? <div className="u2-why" role="status">설치 파일을 확인하는 중</div>
-          : rows.map((i) => <div key={i.platform} className="u2-os" data-os={i.platform} data-mine={i.platform === os || undefined}>
-            <span>{OS_NAME[i.platform]}{i.platform === os ? ' (이 노트북)' : ''}
-              {i.platform === 'windows' && i.available && <small>처음 실행 때 「Windows의 PC 보호」 가 뜨면 「추가 정보 → 실행」</small>}</span>
-            {i.available ? <a href={`/api/v1/robot-installer/${i.platform}`} download={i.filename}>받기 ({(i.size / 1048576).toFixed(1)} MB)</a>
-              : <em data-why>{MAKING.has(i.reason) ? '만드는 중 · 잠시 뒤 다시' : WHY[i.reason] ?? '아직 받을 수 없습니다.'}</em>}</div>)}
-        <ol className="u2-why" data-installer-steps><li>받은 파일을 더블클릭해 설치</li><li>랜선을 로봇에 꽂기</li><li>노트북 화면의 6 자리 코드를 오른쪽 칸에 넣기</li></ol>
-        <div className="u2-why" data-agent-open><a href="foothold-robot://open">노트북 연결 프로그램 열기</a> · 안 열리면 아직 설치하지 않은 것입니다</div>
-      </div>
-      <div className="row" style={{ gap: '6px', justifyContent: 'center', fontSize: '11.5px', fontWeight: '700', color: 'var(--mu)', marginTop: '10px' }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px' }}><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></svg>코드는 10 분 · 1 회용</div>
-    </div>
-    <div className="g dk" style={{ left: '428px', right: '12px', top: '68px', bottom: '12px', padding: '16px 18px', borderRadius: '22px' }}>
-      <div className="stp"><i>1</i>현장 Wi-Fi 고르기</div>
-      <div className="field2" data-u2-wifi><Wifi />{NOPE}<span style={{ marginLeft: 'auto', fontSize: '11px', fontWeight: '600', opacity: '.6' }}>노트북 연결 프로그램에서</span></div>
-      <div className="stp" style={{ marginTop: '14px' }}><i>2</i>폰 화면을 로봇 얼굴 카메라에 비추기</div>
-      <div className="howto">
-        <svg className="ph" viewBox="0 0 84 46"><rect x="1.5" y="1.5" width="81" height="43" rx="8" fill="#e9edf1" stroke="rgba(255,255,255,.7)" strokeWidth="1.5" /><rect x="8" y="7" width="32" height="32" rx="3" fill="#fff" />
-          <g fill="#1b2027"><rect x="10" y="9" width="9" height="9" /><rect x="29" y="9" width="9" height="9" /><rect x="10" y="28" width="9" height="9" /><rect x="22" y="21" width="3" height="3" /><rect x="29" y="28" width="3" height="3" /><rect x="34" y="33" width="3" height="3" /><rect x="22" y="30" width="4" height="4" /></g>
-          <rect x="46" y="9" width="30" height="5" rx="2.5" fill="#c3cad1" /><rect x="46" y="19" width="22" height="5" rx="2.5" fill="#c3cad1" /></svg>
-        <div className="beam"><span>약 30 cm</span></div>
-        <div className="bot"><img src={ROBOT_IMG} alt="" /><b className="cam" /></div>
-        <div className="wait"><span style={{ width: '16px', height: '16px', borderRadius: '50%', border: '2.2px solid rgba(24,160,126,.25)', borderTopColor: 'var(--pr)', flex: 'none' }} /><span>{busy ? '확인 중' : 'QR 준비 중'}<small>{busy ? '코드를 서버에 묻는 중' : '아래 6 자리로 연결'}</small></span></div>
-      </div>
-      <form className="row" style={{ gap: '12px', marginTop: '12px', alignItems: 'flex-end' }} noValidate onSubmit={(e) => { e.preventDefault(); claim(code); }}>
-        <label style={{ position: 'relative', cursor: 'text' }}><div className="lab" style={{ marginTop: '0' }}>노트북 화면의 6 자리 코드</div>
-          <div className="digits" data-u2-digits>{[0, 1, 2, 3, 4, 5].map((i) => <Fragment key={i}><b className={i === code.length && !busy ? 'cur' : ''}>{code[i] ?? ''}</b>{i === 2 && <i />}</Fragment>)}</div>
-          <input ref={inp} className="u2-code" value={code} disabled={busy} inputMode="numeric" autoComplete="one-time-code" maxLength={6} aria-label="6 자리 코드" data-pair-code
-            onChange={(e) => { want.current = ''; setMsg(''); const v = e.target.value.replace(/\D/g, '').slice(0, 6); setCode(v); if (v.length === 6) claim(v); }} /></label>
-      </form>
-      {msg && <p className="u2-msg" role="alert">{msg}</p>}
-    </div>
+  // 연결 점검 줄은 바로 한 번 · 그 뒤 2 초마다 다시 받음(시안 s3 2 · 「다시 점검」 단추 없음). 받은 왕복 시간 = 「서버와 연결」 ms. 못 받으면 앞 값 그대로(점검 줄이 지워지지 않게)
+  const checking = state.at === 'u2_check' ? state.robot.id : '';
+  useEffect(() => {
+    if (!checking) return;
+    const op = new AbortController(), abort = () => op.abort();
+    cancel?.addEventListener('abort', abort, { once: true });
+    const once = () => {
+      const t0 = performance.now();
+      api.robot(checking, op.signal).then((r) => {
+        if (op.signal.aborted) return;
+        setMs(Math.max(1, Math.round(performance.now() - t0)));
+        setState((s) => (s.at === 'u2_check' && s.robot.id === r.id ? { at: 'u2_check', robot: { ...r, robot_serial: r.robot_serial ?? s.robot.robot_serial } } : s));
+      }, () => {});
+    };
+    once();
+    const id = setInterval(once, CHECK_MS);
+    return () => { clearInterval(id); abort(); cancel?.removeEventListener('abort', abort); };
+  }, [checking, cancel]);
+
+  // 등록 정보 저장: 이름 · 담당(PATCH) → 임무 배정(POST /assignments). 배정 다시 보내기는 같은 key(두 번 배정 안 됨)
+  const save = async (e: FormEvent, robot: RobotSummary) => {
+    e.preventDefault();
+    if (working.current || !name.trim()) return;
+    start();
+    let r = robot;
+    try {
+      const patch = { ...(name.trim() !== robot.name ? { name: name.trim() } : {}), ...(owner && owner !== robot.owner?.id ? { owner_user_id: owner } : {}) };
+      if (Object.keys(patch).length) r = await api.saveRobot(robot.id, patch, cancel);
+      let label = '';
+      if (mission) {
+        const plan = await api.plan('scenarios', mission, null, cancel);
+        key.current ||= crypto.randomUUID();
+        const a = await api.assign({ scenario_id: plan.id, scenario_version: plan.version, robot_id: robot.id }, key.current, cancel);
+        label = a.status === 'PENDING' ? `${plan.name} (결재 대기)` : plan.name;
+      }
+      setState({ at: 'u2_3_done', robot: r, mission: label });
+    } catch (err) {
+      const f = err as ApiFail;
+      if (f.code !== 'CANCELED') { setMessage(ADD_FAIL[f.code] ?? f.message); if (r !== robot) setState({ at: 'u2_info', robot: r }); }
+    } finally { settled(); }
+  };
+
+  const exit = () => {
+    if (state.at === 'u2_check' || state.at === 'u2_info' || state.at === 'u2_3_done') done(state.robot.id); else close();
+  };
+  const msg = message && <p className="addf-msg" role="alert">{message}</p>;
+  const big = (label: ReactNode, p: Record<string, unknown>) => <><span className="addf-fill" />{msg}<button className="addf-big" {...p}>{label}</button></>;
+
+  if (state.at === 'u2_connect') return <Frame at={state.at} step={0} close={close}>
+    <LinkConnect name={proposed} cancel={cancel} linked={finishLink} />
   </Frame>;
 
-  if (st.at === 'confirm') {
-    const p = st.p;
-    return <Frame close={close} at="u2_2_confirm">
-      <div className="bgcam" /><Top n={2} dark back={() => { setSt({ at: 'scan' }); setCode(''); setMsg(''); }} />
-      <div className="g pill" style={{ left: '50%', top: '17px', transform: 'translateX(-50%)', color: 'var(--ink)' }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px', color: 'var(--pr)' }}><circle cx="12" cy="12" r="9" /><path d="M8 12.5l2.6 2.6L16 9.5" /></svg>로봇이 코드를 확인했습니다</div>
-      <div className="g" style={{ left: '12px', top: '68px', bottom: '12px', width: '404px', padding: '20px 22px', borderRadius: '22px' }}>
-        <div style={{ display: 'flex', gap: '18px' }}>
-          <div style={{ width: '104px', height: '104px', borderRadius: '18px', background: 'linear-gradient(180deg,#f4f6f8,#e3e7ec)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--ink)', flex: 'none', boxShadow: 'inset 0 1px 0 #fff' }}>
-            <img src={ROBOT_IMG} alt="Go2" style={{ width: '96px', height: '96px', objectFit: 'contain', filter: 'drop-shadow(0 6px 8px rgba(20,30,50,.18))' }} /></div>
-          <div style={{ flex: '1' }}>
-            <div className="h">이 로봇이 맞나요?</div>
-            <div className="sub">로봇 몸통 아래 기체번호와 같은지 보세요.</div>
-            <dl className="kv" data-pair-check><dt>기종</dt><dd data-u2-model>{NOPE}</dd><dt>기체번호</dt><dd data-pair-serial>{p.robot_serial}</dd><dt>담당</dt><dd>{me}</dd></dl>
-          </div></div>
-        <div className="chk" style={{ position: 'absolute', left: '14px', right: '14px', bottom: '14px', paddingTop: '8px', borderTop: '1px solid rgba(20,30,50,.08)' }}>
-          <div className="ok"><Ok />로봇 연결 코드 확인<small /></div>
-          <div className="wait"><Wait />Wi-Fi 추가 로그인<small>{NOPE}</small></div>
-          <div className="ok"><Ok />서버 연결됨<small /></div>
-        </div>
-      </div>
-      <form className="g" style={{ right: '12px', top: '68px', bottom: '12px', width: '404px', padding: '20px 22px', borderRadius: '22px' }} noValidate onSubmit={(e) => confirm(e, p)}>
-        <div className="h">이름</div>
-        <div className="sub">관제 화면과 알림에 이 이름으로 보입니다. 연결한 사람이 담당자가 됩니다.</div>
-        <input className="field u2-name" style={{ marginTop: '14px', width: '100%' }} name="name" value={name} maxLength={128} autoComplete="off" aria-label="로봇 이름" onChange={(e) => setName(e.target.value)} />
-        {msg && <p className="u2-msg" role="alert" style={{ color: '#b3262a' }}>{msg}</p>}
-        <button type="submit" className="prim" style={{ left: '22px', right: '22px', bottom: '22px', height: '52px' }} disabled={busy} data-u2-connect>{busy ? '연결 중' : '연결하기'}</button>
-      </form>
-    </Frame>;
-  }
+  const robot = state.robot, online = robot.connection === 'ONLINE', again = mine.includes(robot.id);
+  const soc = robot.battery?.soc;
+  const sensors = (robot.devices ?? []).filter((d) => d.kind === 'CAMERA_RGB' || d.kind === 'CAMERA_DEPTH' || d.kind === 'LIDAR');
+  const down = sensors.filter((d) => d.state !== 'OK');
+  // 점검 줄 = 시안 s3 2 넷 그대로(서버와 연결 · 로봇 프로그램 · 카메라 · 라이다 · 배터리). 담당자는 등록 정보 · 완료 줄에만
+  const rows: Row[] = [
+    { key: 'server', name: '서버와 연결', state: ms != null ? 'ok' : 'wait', value: ms != null ? `${ms} ms` : '확인 중' },
+    { key: 'agent', name: '로봇 프로그램', state: online ? 'ok' : 'wait', value: online ? '켜짐' : '켜지기를 기다리는 중' },
+    { key: 'sensor', name: '카메라 · 라이다', state: !sensors.length ? 'wait' : down.length ? 'bad' : 'ok', value: !sensors.length ? '확인 중' : down.length ? '끊김' : '받는 중' },
+    { key: 'battery', name: '배터리', state: soc != null ? 'ok' : 'wait', value: soc != null ? `${batPct(soc)} %` : '확인 안 됨' },
+  ];
+  const ownerRow: Row = { key: 'owner', name: '담당자', state: robot.owner ? 'ok' : 'wait', value: robot.owner ? <span translate="no">{robot.owner.display_name}</span> : '확인 안 됨' };
 
-  if (st.at === 'done') {
-    const r = st.r, again = mine.includes(r.id), soc = r.battery?.soc;
-    return <Frame close={() => done(r.id)} at="u2_3_done">
-      <div className="bgmap" /><Top n={3} back={() => done(r.id)} />
-      <div className="g" style={{ left: '12px', top: '68px', bottom: '12px', width: '404px', padding: '22px', borderRadius: '22px' }}>
-        <div style={{ width: '46px', height: '46px', borderRadius: '50%', background: 'linear-gradient(180deg,#18a07e,#0e7f63)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', boxShadow: '0 8px 18px rgba(14,127,99,.35)' }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '24px', height: '24px', strokeWidth: '2.4' }}><path d="M6 12.5l4 4L18 8" /></svg></div>
-        <div className="h" style={{ marginTop: '14px' }} data-pair-done>{`${r.name} 을 연결했습니다`}</div>
-        <div className="sub">{again ? '같은 로봇에 다시 연결했습니다. 옛 연결 키는 폐기됐고, 진행 중이던 조종은 정지 · 잠금됐습니다.' : '관제 화면 로봇 목록에도 추가되었습니다. 문제가 생기면 단계별로 점검해 알려 드립니다.'}</div>
-        <div className="scanb" style={{ position: 'absolute', left: '22px', right: '22px', bottom: '84px', height: '44px', borderRadius: '14px', border: '1px solid rgba(14,127,99,.35)', background: 'rgba(14,127,99,.07)', color: '#0e7f63', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '7px', fontSize: '14px', fontWeight: '800' }}
-          role="button" tabIndex={0} data-u2-scanmap onClick={() => { done(r.id); location.hash = '#/map'; }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '17px', height: '17px' }}><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" /><path d="M7 12h10" /></svg>이 현장 지도 스캔하기</div>
-        <div className="prim" style={{ left: '22px', right: '22px', bottom: '22px', height: '52px' }} role="button" tabIndex={0} data-u2-mine onClick={() => done(r.id)}>내 로봇 보기</div>
-      </div>
-      <div className="g kv2" style={{ left: '428px', right: '12px', top: '68px', bottom: '12px', padding: '12px 18px', borderRadius: '22px' }} data-u2-kv>
-        <div><Wifi /><span>현장</span>{NOPE}<em /></div>
-        <div><svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px' }}><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" /></svg><span>서버</span>연결됨<em /></div>
-        <div><svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px' }}><path d="M12 20v2" /><path d="M12 2v2" /><path d="M17 20v2" /><path d="M17 2v2" /><path d="M2 12h2" /><path d="M2 17h2" /><path d="M2 7h2" /><path d="M20 12h2" /><path d="M20 17h2" /><path d="M20 7h2" /><path d="M7 20v2" /><path d="M7 2v2" /><rect x="4" y="4" width="16" height="16" rx="2" /><rect x="8" y="8" width="8" height="8" rx="1" /></svg><span>로봇</span>{r.connection === 'ONLINE' ? '로봇 프로그램 실행 중' : '로봇 프로그램 연결 기다리는 중'}<em /></div>
-        <div><svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px' }}><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" /><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" /><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" /></svg><span>모드</span>{NOPE}<em /></div>
-        <div><svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px' }}><rect x="3" y="7" width="16" height="10" rx="2" /><path d="M21 10.5v3" /></svg><span>배터리</span>{soc != null ? `${batPct(soc)} %` : NOPE}<em /></div>
-        <div><svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px' }}><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg><span>담당</span>{me}<em>연결한 사람</em></div>
-      </div>
-    </Frame>;
-  }
+  // 연결 점검(시안 s3 2): 왼쪽 = 로봇 그림 · 「<기종> 를 찾았습니다」 · 기체번호 · 읽은 곳, 오른쪽 = 점검 줄(2 초마다 다시 받음) · 「다음」
+  if (state.at === 'u2_check') return <Frame at={state.at} step={1} close={exit}>
+    <section className="addf-card">
+      <div className="addf-found"><span className="addf-art"><img src={ROBOT_ART} alt="" data-u2-robot-art /></span>
+        <div><h3>{modelLabel(robot.model) ? `${modelLabel(robot.model)} 를 찾았습니다` : '로봇을 찾았습니다'}</h3><p>{again ? '이미 등록한 로봇에 다시 연결했습니다.' : '몸통 아래 번호와 같은지 보세요.'}</p></div></div>
+      <dl className="addf-kv2"><dt>기체번호</dt><dd className="mono" data-pair-serial>{robot.robot_serial ?? '확인 안 됨'}</dd><dt>읽은 곳</dt><dd data-pair-read>{read || '확인 안 됨'}</dd></dl>
+    </section>
+    <section className="addf-card">
+      <h3>연결 점검</h3>
+      <Rows rows={rows} />
+      {down.length > 0 && <p className="addf-msg" role="status" data-u2-sensor-why><span translate="no">{down.map((d) => d.label).join(' · ')}</span> <span>신호를 받지 못했습니다. 케이블과 전원을 확인하세요.</span></p>}
+      {big('다음', { type: 'button', disabled: busy, 'data-pair-finish': '', onClick: () => { setMessage(''); setState({ at: 'u2_info', robot }); } })}
+    </section>
+  </Frame>;
 
-  // 막힘(u2_4): 서버에 닿지 못함. 「다시 점검」 = 막힌 단계로 돌아가 다시
-  const back = st.back;
-  return <Frame close={close} at="u2_4_check_blocked">
-    <div className="bgmap" /><Top back={() => setSt(back)} title="로봇 연결 순서 점검" />
-    <div className="g" style={{ left: '12px', top: '68px', bottom: '12px', width: '404px', padding: '22px', borderRadius: '22px' }}>
-      <div style={{ width: '46px', height: '46px', borderRadius: '50%', background: 'rgba(224,74,47,.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--red)' }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '24px', height: '24px' }}><path d="M12 7v6M12 16.5v.01" /></svg></div>
-      <div className="h" style={{ marginTop: '14px' }}>서버가 응답하지 않습니다</div>
-      <div className="sub">이 컴퓨터에서 서버에 닿지 못했습니다. 망 연결을 확인한 뒤 다시 점검하세요. 그동안 앱으로는 조종할 수 없고 리모컨은 쓸 수 있습니다.</div>
-      <div className="prim" style={{ left: '22px', right: '22px', bottom: '22px', height: '52px' }} role="button" tabIndex={0} data-u2-retry
-        onClick={() => { setSt(back); if (back.at === 'scan' && code.length === 6) claim(code); }}>다시 점검</div>
-    </div>
-    <div className="g" style={{ left: '428px', right: '12px', top: '68px', bottom: '12px', padding: '12px 10px', borderRadius: '22px' }}>
-      <div className="chk"><div className="wait"><Wait />Wi-Fi (Jetson)<small>{NOPE}</small></div><div className="bad"><Bad />서버<small>응답 없음</small></div>
-        {['foothold-robot', '걷기 정책', '몸통', '센서', '배터리 · 관절'].map((k) => <div key={k} className="wait"><Wait />{k}<small /></div>)}</div>
-    </div>
+  if (state.at === 'u2_info') return <form className="addf-form" noValidate onSubmit={(e) => void save(e, robot)}><Frame at={state.at} step={2} close={exit} back={() => setState({ at: 'u2_check', robot })}>
+    <Info user={user} robot={robot} name={name} setName={setName} owner={owner} setOwner={setOwner} mission={mission} setMission={setMission} busy={busy} cancel={cancel}
+      foot={big(busy ? '저장하는 중' : '등록', { type: 'submit', disabled: busy || !name.trim(), 'data-u2-save': '' })} />
+  </Frame></form>;
+
+  // 완료: 연결 완료 화면(팀장 11/27 「좋았어」 · 시안 u2_3 결). 왼쪽 = 초록 확인 · 제목 + 등록한 로봇 그림(로봇 탭과 같은 회색 3D 모형 · 크게) · 이름 · 기종 · 기체번호,
+  // 오른쪽 = 「등록 정보」 머리(연결 점검 칸과 같은 틀) · 받은 값 줄 · 「로봇 보기」. 임무를 안 정했으면 그 줄 끝 = 「임무 추가」(빈 상태 글 금지 · mai 12/03 04:49) → 임무 탭 이 로봇 배정
+  const goMission = () => { keptMission.robot = robot.id; keptMission.setupRobot = { user: user.id, id: robot.id }; done(robot.id); location.hash = '#/missions'; };
+  const missionRow: Row = { key: 'mission', name: '임무', state: state.mission ? 'ok' : 'wait',
+    value: state.mission ? <span translate="no">{state.mission}</span> : <button type="button" className="addf-rowbtn" onClick={goMission} data-u2-go-mission>{IDLE_MISSION}</button> };
+  return <Frame at={state.at} step={3} close={exit}>
+    <section className="addf-card addf-donecard" role="status" data-pair-done>
+      <span className="addf-ok" aria-hidden="true"><svg className="ic" viewBox="0 0 24 24"><path d="M6 12.5l4 4L18 8" /></svg></span>
+      <h3><span translate="no">{robot.name}</span> 등록 완료</h3>
+      <p>폰 앱과 관제 화면 로봇 목록에도 보입니다.</p>
+      <span className="addf-done-art"><Go2Still /></span>
+      <dl className="addf-kv2"><dt>이름</dt><dd translate="no" data-pair-name>{robot.name}</dd><dt>기종</dt><dd translate="no" data-pair-model>{modelLabel(robot.model) || '확인 안 됨'}</dd><dt>기체번호</dt><dd className="mono" data-pair-serial>{robot.robot_serial ?? '확인 안 됨'}</dd></dl>
+    </section>
+    <section className="addf-card"><h3>등록 정보</h3><Rows rows={[...rows, ownerRow, missionRow]} />
+      {big('로봇 보기', { type: 'button', 'data-u2-mine': '', onClick: () => done(robot.id) })}</section>
   </Frame>;
 }

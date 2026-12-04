@@ -30,3 +30,4 @@
 .proto .livechip{position:absolute;right:calc(100% + 22px);top:50%;transform:translateY(-50%);height:40px;padding:0 14px;border-radius:12px;display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:800;color:#00c389;background:rgba(0,195,137,.10);border:1px solid rgba(0,195,137,.35);white-space:nowrap}
 .proto .livechip.off{color:#f2b705;background:rgba(242,183,5,.10);border-color:rgba(242,183,5,.35)}.proto .livechip.off i{background:#f2b705;box-shadow:0 0 0 4px rgba(242,183,5,.18)}
 .proto .livechip i{width:8px;height:8px;border-radius:50%;background:#00c389;box-shadow:0 0 0 4px rgba(0,195,137,.18)}
+.proto .livechip.cut{color:var(--mu2);background:rgba(140,148,144,.10);border-color:rgba(140,148,144,.35)}.proto .livechip.cut i{background:var(--mu2);box-shadow:none}   /* W133: 끊긴 동안 조종 칩 회색(글 그대로) */

@@ -7,7 +7,7 @@ import { App } from '../App';
 import { Control } from '../screens/control';
 import { Fix } from '../screens/missionsu6';
 import { Hint, KEY_HINT, KEY_HINT_ZOOM, One, VIEWS } from '../screens/u4/robotu4';
-import { ROBOTS, USERS, type Robot } from './fixtures';
+import { ROBOTS, USERS, phoneList, type Robot } from './fixtures';
 import { FakeWS, lease, state } from './fakeWs';
 import { simTune } from '../phone';
 import { api } from '../api';
@@ -33,6 +33,7 @@ function mount(user: string, robots: Robot[], hash: string, phone = false) {
   box = document.createElement('div'); document.body.append(box);
   stop = syncLang(box); act(() => setLang('en'));
   act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === user)} robots={robots} />); });
+  if (phone && hash === '#/drive') phoneList(box);   // 폰 첫 화면 = 내 로봇 화면(W78) · 옛 #/drive 목록은 메뉴 「로봇 연결」 로
 }
 function serve(...ids: string[]) {
   w = FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).pop()!; st = {};
@@ -118,20 +119,21 @@ describe('영어판 화면에 남는 한글', () => {
     await act(async () => {});
     expect(box.querySelector('[data-fix-to]')!.textContent).toBe('고르지 않음');
     click(box.querySelector<HTMLElement>('[data-fix-hand]')!); await act(async () => {});
-    expect([...box.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['None selected', '고르지 않음']);
+    click(box.querySelector<HTMLElement>('[data-fix-picker] [data-pick-open]')!); await act(async () => {});   // 받을 로봇은 Pick 목록(AUDIT 6edddd09): 열어야 선택지가 있음
+    expect([...box.querySelectorAll('[data-fix-picker] [role="option"]')].map((o) => o.textContent)).toEqual(['None selected', '고르지 않음']);
   });
   it('조종 칸 단축키 줄(D8): 낱말마다 영어 · 확대 칸 「2 지도」 는 한 칸 표지라 Map(lead 06:12)', async () => {
     box = document.createElement('div'); document.body.append(box); stop = syncLang(box); act(() => setLang('en'));
     act(() => { root = createRoot(box); root.render(<><p data-k="s"><Hint h={KEY_HINT} /></p><p data-k="z"><Hint h={KEY_HINT_ZOOM} /></p></>); });
     await act(async () => {});
-    expect(box.querySelector('[data-k="s"]')!.textContent).toBe('↑↓←→MoveADTurnSpaceStop1~4ViewShift1~4Mode');
-    expect(box.querySelector('[data-k="z"]')!.textContent).toBe('↑↓←→MoveADTurn1Camera2Map3LiDAR4DepthShift1~4Mode');
+    expect(box.querySelector('[data-k="s"]')!.textContent).toBe('UpDownLeftRightMoveADTurnSpaceStop1~4Small viewShift1~4Mode');
+    expect(box.querySelector('[data-k="z"]')!.textContent).toBe('UpDownLeftRightMoveADTurnSpaceStop1~4Small viewShift1~4Mode');   // W95 GUARD 5: 큰 보기도 같은 글
   });
   it('조종 칸 보기 고르개 · 작은 칸 이름: 「지도」 단추도 한 칸 표지라 Map(W2 점검 06:57)', async () => {
     box = document.createElement('div'); document.body.append(box); stop = syncLang(box); act(() => setLang('en'));
     act(() => { root = createRoot(box); root.render(<p data-k="v">{VIEWS.map(([k, t]) => <span key={k}><One t={t} /></span>)}</p>); });
     await act(async () => {});
-    expect([...box.querySelectorAll('[data-k="v"] > span')].map((e) => e.textContent)).toEqual(['Camera', 'Map', 'LiDAR', 'Depth']);
+    expect([...box.querySelectorAll('[data-k="v"] > span')].map((e) => e.textContent)).toEqual(['Camera', 'LiDAR', 'Depth', 'Map']);   // W114 팀장 23:03 지도 맨 끝(옛 차례보다 이 결정이 이김)
   });
   it('폰 조종(조종 · 과열 · 임무 멈춤 · 정지 잠금 · 단추)', async () => {
     seen.clear();

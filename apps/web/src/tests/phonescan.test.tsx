@@ -51,11 +51,10 @@ const click = async (el: HTMLElement | null) => { act(() => { el!.click(); }); a
 const slamDo = () => calls.filter((c) => c.method === 'POST');
 
 describe('폰 지도 스캔 (u14_2 본체)', () => {
-  it('담당이 아니면 안내만 · 요청 없음', async () => {
+  it('담당이 아니어도(총괄) 실기면 바로 스캔 칸 · 다음 일 칸 없음(서버 2348eab9 · W70)', async () => {
     await open(KIM);
-    expect($('[data-scan]')!.textContent).toContain('지도 스캔은 로봇의 담당 운영자만 할 수 있습니다.');
-    expect(calls).toEqual([]);
-    expect(btn('스캔 시작')).toBeNull();
+    expect($('[data-scan-next]')).toBeNull();
+    expect(btn('스캔 시작')).toBeTruthy();
   });
 
   it('시작 전: 층 고르기 · 고른 층 + point_lio 로 시작 · 연결 안 되면 시작 막힘', async () => {
@@ -74,12 +73,27 @@ describe('폰 지도 스캔 (u14_2 본체)', () => {
     expect($('[data-scan]')!.textContent).toContain('로봇이 연결되어 있지 않습니다.');
   });
 
+  it('[W123] Point-LIO 재시작(error_code POINTLIO_RESTARTING): 「실시간 보기 멈춤 · 원본 녹화는 계속」 한 줄 · 빨간 글 아님 · code 가 빠져도 그 스캔 끝날 때까지', async () => {
+    let now = prog('UNKNOWN', { error_code: 'POINTLIO_RESTARTING', reason: '다른 글', phase: 'UNKNOWN' });
+    slam = () => now;
+    await open();
+    const say = () => $('[data-scan-state]');
+    expect(say()!.textContent).toBe('실시간 보기 멈춤 · 원본 녹화는 계속'); expect(say()!.className).not.toContain('bad'); expect(say()!.hasAttribute('data-lio-restart')).toBe(true);
+    expect($('[data-scan]')!.textContent).not.toContain('다른 글');
+    now = prog('RUNNING');
+    await act(async () => { await new Promise((r) => setTimeout(r, 1100)); }); await flush();
+    expect(say()!.textContent).toBe('실시간 보기 멈춤 · 원본 녹화는 계속');
+    now = prog('CANCELLED');
+    await act(async () => { await new Promise((r) => setTimeout(r, 1100)); }); await flush();
+    expect($('[data-lio-restart]')).toBeNull();
+  });
+
   it('층 고르기는 로봇이 지금 있는 층부터(목록 첫 층이 아니어도)', async () => {
     await open(LEE, K01({ location: { ...K01().location!, floor_id: 'f2' } }));
     expect($<HTMLSelectElement>('select[data-scan-floor]')!.value).toBe('f2');
   });
 
-  it('스캔 중: 시간 · 거리 · 점 수는 서버 값 그대로 · 작은 지도 · 위치 인식 수 · 멈춤 단추 없음', async () => {
+  it('스캔 중: 시간 · 거리 · 점 수는 서버 값 그대로 · 작은 지도 · 멈춤 단추 없음', async () => {
     slam = () => prog('RUNNING', { elapsed_s: 252, distance_m: 86.4, point_count: 12_400_000 });
     await open();
     expect($('[data-walk="time"]')!.textContent).toBe('04:12스캔 시간');
@@ -87,7 +101,6 @@ describe('폰 지도 스캔 (u14_2 본체)', () => {
     expect($('[data-walk="points"]')!.textContent).toBe('1,240 만모은 점');
     expect($('[data-scan-floor-name]')!.textContent).toBe('인공지능사관학교 본관 2층');   // 진행 중인 세션의 층
     expect($('[data-slam-view]')).not.toBeNull();
-    expect($('[data-scan-conf]')!.textContent).toBe('위치 인식 0.82');
     expect([...box.querySelectorAll('button')].some((x) => /멈춤|일시정지/.test(x.textContent ?? ''))).toBe(false);
     expect($('select[data-scan-floor]')).toBeNull();
     // 시안 u14_2 꼴: 왼쪽 위 로봇 칩 · 작은 지도 .sm · 아래 진행 줄 .sp · 스캔 끝내기 .p2, 옛 칸(lv-card · fh-msg · mx-sum · .btn 단추) 없음
@@ -98,6 +111,16 @@ describe('폰 지도 스캔 (u14_2 본체)', () => {
     expect([...box.querySelectorAll('.sp .k')].map((x) => x.textContent)).toEqual(['04:12스캔 시간', '86 m걸은 거리', '1,240 만모은 점']);
     expect($('.sp .bb button.p2')!.textContent).toBe('스캔 끝내기');
     expect(box.querySelector('.lv-card, .fh-msg, .mx-sum, button.btn:not(.g)')).toBeNull();
+  });
+
+  it('위치 인식은 점 색만 · 수나 「좋음」 같은 글은 숨김(app-lx 기준값 대기 · mai 11/30 17:58)', async () => {
+    slam = () => prog('RUNNING', { elapsed_s: 10 });
+    await open();
+    const row = $('[data-scan-conf]')!;
+    expect(row.textContent).toBe('');
+    expect(row.getAttribute('aria-label')).toBe('위치 인식');
+    expect(row.querySelector<HTMLElement>('[data-scan-conf-dot]')!.style.background).toBe('rgb(47, 211, 154)');
+    expect(box.textContent).not.toMatch(/0\.82|좋음|나쁨/);
   });
 
   it('이상한 진행 값(음수 · 수 아님)은 칸째 빼고 · 위치 인식 값이 없으면 줄째 뺀다', async () => {
@@ -119,9 +142,9 @@ describe('폰 지도 스캔 (u14_2 본체)', () => {
     await open();
     await click(btn('취소'));
     expect(slamDo()).toEqual([]);
-    expect($('[data-scan-ask]')!.textContent).toContain('지금까지 모은 것을 버리고 스캔을 취소할까요?');
+    expect($('[data-scan-cancel]')!.textContent).toBe('버리고 취소');   // W148: PC 스캔 화면과 같은 확인(한 번 더 누름)
     reply['POST /robots/r-a/slam/cancel'] = () => ({ status: 200, body: prog('CANCELLED') });
-    await click(btn('취소하기'));
+    await click(btn('버리고 취소'));
     expect(slamDo()).toEqual([{ method: 'POST', path: '/robots/r-a/slam/cancel', body: { session_id: SID } }]);
   });
 
@@ -131,7 +154,7 @@ describe('폰 지도 스캔 (u14_2 본체)', () => {
     expect($('[data-scan-state]')!.textContent).toBe('지도를 저장하는 중… 마무리까지 시간이 걸릴 수 있습니다.');
     expect(btn('스캔 끝내기')).toBeNull();
     act(() => root?.unmount()); root = null; box.remove();
-    slam = () => prog('FAILED', { reason: '라이다 자료가 끊겼습니다.' });
+    slam = () => prog('FAILED', { reason: '라이다 자료가 끊겼습니다.', times: { start_ack_at: '2026-12-01T03:00:00Z' } } as Partial<MappingProgress>);   // 시작 확인 뒤 실패(확인 전이면 「스캔이 시작되지 않음」 · W146)
     await open();
     expect($('[data-scan-state]')!.textContent).toBe('라이다 자료가 끊겼습니다.');
     act(() => root?.unmount()); root = null; box.remove();

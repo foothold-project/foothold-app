@@ -4,10 +4,13 @@ import { createRoot, type Root } from 'react-dom/client';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { pcBoard } from '../pcboard';
 import { App } from '../App';
+import frameCss from '../proto/frame.pv.css?raw';
+import { TOAST_LEAVE_MS, TOAST_MS } from '../proto/toasts';
+import { fleetView } from '../proto/u5';
 import { USERS, type Robot } from './fixtures';
 import { FakeWS, state } from './fakeWs';
 import { EmptyControl, UNPICK_MS, actOf, controlPick, lastly } from '../screens/control';
-import { CELLS_MAX, MIN_TEXT_PX, WALK_MIN_SPEED, badgeDot, dropLines, facts, fakeRobots, lightBadge, runDot, wallOrder, wallRank, jointLerp, jointsNow, lying, order, resetSiteBoards, labelsBelow, tempLevel, tileBadge, tileView, wallGrid, wallPick, walking } from '../proto/u5';
+import { CELLS_MAX, MIN_TEXT_PX, WALK_MIN_SPEED, badgeDot, dropLines, facts, fakeRobots, lightBadge, runDot, wallOrder, wallRank, jointLerp, jointsNow, lying, order, resetSiteBoards, resetMiniVersions, miniBoard, miniPx, miniTopPx, labelsBelow, labelSpots, tempLevel, tileBadge, tileView, faceNext, wallGrid, wallH, wallPick, walking } from '../proto/u5';
 import { JOINTS } from '../go2model';
 import { api } from '../api';
 import { sim } from '../phone';
@@ -16,12 +19,19 @@ import { oldScenario } from '../menu';
 import { stopLine } from '../serverdrive';
 import { eunNeun, idleSim, toRobot } from '../fake';
 import u5Css from '../proto/u5.css?raw';
+import u11Css from '../proto/u11.css?raw';
 import u5Src from '../proto/u5.tsx?raw';
+import u5MapSrc from '../proto/u5map.tsx?raw';
 import { fleetRow } from './fleetRow';
 import { en } from '../lang';
 // 옛 PC 관제 부품(관제 요약 · 상세 서랍 · 연결 상태 · 조종 준비) 시험: PC 로봇 탭은 시안 u4 라 부품을 앱 맥락 안에 직접 그린다 → W1 u5
-beforeEach(() => { pcBoard.on = true; });
-afterEach(() => { pcBoard.on = false; });
+/** 창 크기(jsdom 기본 1024 × 768 = 4:3 이면 무대가 1440 으로 늘어남 · stage.ts). 관제 시험은 시안 무대 16:9(1920 × 1080)에서, 늘어난 무대는 따로 */
+const win = (w: number, h: number) => { Object.defineProperty(window, 'innerWidth', { value: w, configurable: true }); Object.defineProperty(window, 'innerHeight', { value: h, configurable: true }); };
+const WIN0 = [innerWidth, innerHeight] as const;
+/** 작은 지도 판(W52): 서버 GET /map-versions/{id} 를 기본으로 공장 판 꼴(1800 × 1120 · 0.5 m/px · 원점 (0, -560))로 줌 · 시험마다 받은 판 기억을 비움 */
+const BOARD = (id: string) => ({ id, width: 1800, height: 1120, resolution: 0.5, origin: [0, -560, 0] as [number, number, number] });
+beforeEach(() => { pcBoard.on = true; fleetView.v = 'tiles'; win(1920, 1080); resetMiniVersions(); vi.spyOn(api, 'version').mockImplementation(async (id: string) => BOARD(id) as never); });
+afterEach(() => { pcBoard.on = false; win(...WIN0); });
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -45,6 +55,11 @@ const $ = <T extends Element = HTMLElement>(s: string) => box.querySelector<T>(s
 const $$ = (s: string) => [...box.querySelectorAll<HTMLElement>(s)];
 const tiles = () => $$('[aria-label="로봇 타일"] .tile');
 const tile = (id: string) => $(`.tile[data-robot="${id}"]`);
+const nextGroup = () => {
+  act(() => $('button[aria-label="다음 조"]').click());
+  act(() => $('.wall-layer.entering').dispatchEvent(new Event('animationend', { bubbles: true })));
+};
+const groupNumber = () => $('.page-controls span').textContent;
 /** 시안 .sts 칸의 큰 글(작은 글 빼고) */
 const fact = (id: string, k: string) => { const e = tile(id).querySelector(`[data-fact="${k}"]`); return e ? [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('') : null; };
 const small = (id: string, k: string) => tile(id).querySelector(`[data-fact="${k}"] small`)?.textContent ?? null;
@@ -78,21 +93,46 @@ describe('관제 탭', () => {
     mount('u-kim', EIGHT); feed(EIGHT, runs(['k1', 'k2', 'k3', 'k4', 'k5', 'k6']));
     await act(async () => {});
     const u5 = $('.proto > main.u5');
-    expect([...u5.children].map((e) => e.className)).toEqual(['tb', 'wall', 'side']);
+    expect([...u5.children].map((e) => e.className)).toEqual(['tb', 'wall-window', 'wall-turn', 'side']);
+    // 조 넘김 = 타일 칸 아래 가운데(22:30 공통 지시 · Codex 반려 1): 머리 줄(.tb)에는 없고 .wall-turn 안에
+    expect($('.u5 .tb .page-controls')).toBeNull();
+    expect($('.u5 > .wall-turn > .page-controls [aria-label="다음 조"]')).toBeTruthy();
     expect($$('.u5 .tb .seg2 [data-v]').map((e) => e.textContent)).toEqual(['타일 보기', '지도 보기']);
     expect($('.u5 .tb [data-home]')).toBeNull();   // 「첫 화면으로」 는 머리 줄에서 뺌 · 지도 보기 안 「전체 보기」(팀장 02:21)
-    expect($$('.u5 .tb .cnt').map((e) => e.dataset.sum)).toEqual(['임무 중', '충전', '점검', '연결 중', '시뮬', '경고', '주의']);
+    expect($$('.u5 .tb .cnt').map((e) => e.dataset.sum)).toEqual(['임무 중', '충전', '점검', '연결 중', '대기', '시뮬', '경고', '주의']);
     expect($('[data-sum="임무 중"] b').textContent).toBe('6');   // 임무 중 배지 = 진행 중인 임무가 있는 실기 · 데모(K-07 끊김 · K-08 시뮬 빼고)
     expect($('[data-sum="충전"] b').textContent).toBe('');   // 가용(GET /robots/availability)을 받지 못함 = 수를 비움(em dash 없음)
     expect($('[data-sum="충전"]').dataset.none).toBe('true');
     expect($('[data-sum="점검"] b').textContent).toBe('');   // 가용을 받지 못함 = 수를 비움
     expect($('[data-sum="점검"]').title).toBe('가용(GET /robots/availability)을 받지 못했습니다');
     expect($('[data-sum="시뮬"] b').textContent).toBe('1');
-    expect($('.u5 .tb .flipb').textContent).toBe('정면 상태로 뒤집기');
+    expect($('.u5 .tb .flipb').textContent).toBe('전면 보기');
     expect($$('.u5 .tb .flt [data-f]').map((e) => e.textContent)).toEqual(['모두', '내 로봇']);
-    expect(tiles().map((t) => t.dataset.t)).toEqual(['K-01', 'K-02', 'K-03', 'K-04', 'K-05', 'K-06', 'K-07', 'K-08']);
+    // 배열 우선순위(11/28 16:14 · 11/30 00:47): 끊김(K-07 실기 · K-08 시뮬) 먼저. 단 조 안에서는 실기가 맨 앞(wallBlocks = 지도 목록 shiftBuckets · 조정 12/02 17:47) → 시뮬 K-08 은 실기 뒤
+    expect(tiles().map((t) => t.dataset.t)).toEqual(['K-07', 'K-01', 'K-02', 'K-03', 'K-04', 'K-05', 'K-06', 'K-08']);
     expect($('.u5 .wall').style.gridTemplateColumns).toBe('repeat(4,1fr)');
     expect($$('.u5 .side > .pane').map((e) => e.querySelector('.ttl')!.textContent)).toEqual(['작은 지도', '최근 경고']);
+  });
+
+  it('u11_6(W6 1130): 담당 0 대 운영자 = 검은 빈 벽 대신 시안 빈 그림 · 까닭 · 로봇 연결 · 모두를 누르면 남의 로봇 타일', async () => {
+    const others = EIGHT.map((r) => ({ ...r, owner: 'u-park', ownerName: '박OO' }));
+    mount('u-lee', others); feed(others);
+    await act(async () => {});
+    expect(tiles().length).toBe(0);
+    const pane = $('.u5 .wall[data-wall-empty="mine"] > .pane.empty[data-empty="robots"]');
+    expect(pane).not.toBeNull();
+    expect(pane.querySelector('img.art')!.getAttribute('src')).toBe('/art/empty/robot_dark.webp');   // 생성 그림(W64 · 절대 주소 · 「../assets」 상대 주소 깨짐 W25 없음)
+    expect(pane.querySelector('svg.art')).toBeNull();
+    expect(pane.querySelector('h2')!.textContent).toBe('담당 로봇이 없습니다');
+    expect(pane.querySelector('p')!.textContent).toContain('모두를 누르면 다른 로봇도 봅니다.');
+    expect(pane.querySelector<HTMLAnchorElement>('a.btnp')!.textContent).toBe('로봇 연결');
+    expect(pane.querySelector<HTMLAnchorElement>('a.btnp')!.getAttribute('href')).toBe('#/fleet');
+    expect($$('.u5 .side > .pane').length).toBeGreaterThan(0);   // 오른쪽 칸은 그대로
+    act(() => { seg('범위', 0).click(); });
+    expect($('[data-wall-empty]')).toBeNull(); expect(tiles().length).toBe(8);
+    // W52: 「데모 표시를 켜면 데모 로봇도 봅니다.」 뺌 · 데모 표시 끔이 로봇을 숨기지 않아 이 글이 화면에 없음
+    for (const k of ['담당 로봇이 없습니다', '내 로봇이 없습니다', '보이는 로봇이 없습니다', '모두를 누르면 다른 로봇도 봅니다.']) expect([k, /[가-힣]/.test(en(k) ?? '가')]).toEqual([k, false]);
+    expect(u11Css).toContain('.proto .u5 .wall>.empty{inset:0}');   // 벽 안을 꽉 채움(top 88 밀림 없음)
   });
 
   it('머리 줄 필터(팀장 02:21): 수 칸을 누르면 그 상태만 타일 · 작은 지도에 · 여러 개 = 합 · 다시 누르면 풀림 · 수는 그대로 · 0 대면 빈 한 줄', async () => {
@@ -131,16 +171,18 @@ describe('관제 탭', () => {
     expect(tile('k2').querySelector('.nm .md')!.textContent).toBe('');   // 걷기 모드를 받기 전
   });
 
-  it('PC 첫 화면 = 관제(메뉴 첫 탭), 20대: 타일 20 칸 모두(팀장 02:41 · 스크롤 0) · 아래 네 칸 뺌 · 경고 타일이 맨 앞 + 테두리 · 머리표', async () => {
+  it('PC 첫 화면 = 관제, 20대: 첫 조 8대 · 아래 네 칸 유지 · 경고 타일이 맨 앞 + 테두리 · 머리표', async () => {
     dashOk({ robots_attention: 1 });
     mount('u-kim', TWENTY); feed(TWENTY);
     await act(async () => {});
     expect($('h1').textContent).toBe('관제');
     expect($('[aria-label="주 메뉴"] [aria-current="page"]').getAttribute('data-href')).toBe('#/control');
-    expect(tiles()).toHaveLength(20);
-    expect($('[aria-label="로봇 타일"]').dataset.count).toBe('20'); expect($('[aria-label="로봇 타일"]').dataset.all).toBe('20');
+    expect(tiles()).toHaveLength(8);
+    expect($('[aria-label="로봇 타일"]').dataset.count).toBe('8'); expect($('[aria-label="로봇 타일"]').dataset.all).toBe('20');
+    expect(groupNumber()).toBe('1 / 3');
     expect($('[data-wall-rest]')).toBeNull();   // 안내문 없음
-    expect($('main.u5').dataset.cells).toBe('off'); expect(tiles().every((t) => !t.querySelector('.sts'))).toBe(true);
+    expect($('main.u5').dataset.cells).toBe('on');
+    expect(tiles().every((t) => t.querySelectorAll('.sts [data-fact]').length === 4)).toBe(true);
     expect(tiles()[0].dataset.robot).toBe('g9');
     expect(tile('g9').dataset.tone).toBe('warn'); expect(tile('g9').classList.contains('lv-warn')).toBe(true); expect(tile('g9').classList.contains('warncell')).toBe(true);
     expect(tile('g9').querySelector('[data-warn-flag]')!.textContent).toBe('주의 · 배터리 낮음');
@@ -149,14 +191,57 @@ describe('관제 탭', () => {
     expect(wallGrid(8).zoom).toBe(1);   // 8 칸 = 시안 4×2 그대로(줄이지 않음)
   });
 
-  it('대수별 격자(팀장 02:41): 8 대 이하는 시안 그대로 · 10 · 20 대는 열 · 줄이 늘고 모두 보임', () => {
-    expect([4, 8].map((n) => wallGrid(n).cols)).toEqual([2, 4]);
-    const g10 = wallGrid(10), g20 = wallGrid(20);
-    expect(g10.cols).toBeGreaterThan(4); expect(g20.cols).toBeGreaterThanOrEqual(g10.cols);
-    expect(g10.cols * g10.rows).toBeGreaterThanOrEqual(10); expect(g20.cols * g20.rows).toBeGreaterThanOrEqual(20);
-    expect(g20.zoom).toBeLessThan(1);
+  it('20 대는 4 × 2 격자를 유지하며 8 · 8 · 4 대를 모두 보여 준다', () => {
     mount('u-kim', TWENTY); feed(TWENTY);
-    expect($('[aria-label="로봇 타일"]').style.gridTemplateColumns).toBe(`repeat(${g20.units ?? g20.cols},1fr)`);
+    const ids = tiles().map((t) => t.dataset.robot);
+    for (const count of [8, 4]) {
+      nextGroup();
+      expect(tiles()).toHaveLength(count);
+      expect($('[aria-label="로봇 타일"]').style.gridTemplateColumns).toBe('repeat(4,1fr)');
+      ids.push(...tiles().map((t) => t.dataset.robot));
+    }
+    expect(new Set(ids)).toEqual(new Set(TWENTY.map((r) => r.id)));
+  });
+  const wallCheck = () => {
+    const w = $('[aria-label="로봇 타일"]');
+    return { tiles: tiles().length, count: w.dataset.count, page: groupNumber(),
+      states: ['임무 중', '충전', '점검', '연결 중', '대기', '시뮬'].reduce((a, k) => a + Number($(`[data-sum="${k}"] b`).textContent || 0), 0) };
+  };
+  // 상태 칩 합 = 지금 쪽 타일 수(FIX-LIST 다듬기 3 · C53 「필터 숫자 합 = 보이는 타일 수」 · 조정 04:51 · 옛 GAP 81 은 전체 n 대 합)
+  const warnSum = () => Number($('[data-sum="경고"] b').textContent || 0) + Number($('[data-sum="주의"] b').textContent || 0);
+  for (const n of [9, 10, 20]) it(`[GAP 81 · C53] 실제 ${n} 대: 첫 조 8대 · 상태 칩 + 경고 · 주의 합 = 지금 쪽 8 · 누르면 고른 테두리 하나`, () => {
+    const R = TWENTY.slice(0, n);
+    mount('u-kim', R); feed(R);
+    const w = wallCheck();
+    expect({ ...w, states: w.states + warnSum() }).toEqual({ tiles: 8, count: '8', page: `1 / ${Math.ceil(n / 8)}`, states: 8 });
+    act(() => { tile('g5').click(); });
+    expect($$('.u5 .tile.sel').map((t) => t.dataset.robot)).toEqual(['g5']);
+  });
+  for (const n of [10, 20] as const) it(`[GAP 81 · C53] 가짜 ?fake=${n}: 첫 조 8대 · 칩 합 = 지금 쪽 · 쪽을 넘기면 그 쪽 수 · 필터를 바꾸면 첫 조`, async () => {
+    url(`?fake=${n}`); mount('u-kim', EIGHT); feed(EIGHT);
+    await act(async () => {});
+    const sum = () => wallCheck().states + warnSum();
+    expect({ ...wallCheck(), states: sum() }).toEqual({ tiles: 8, count: '8', page: `1 / ${Math.ceil(n / 8)}`, states: 8 });
+    nextGroup();
+    // 쪽을 넘기면 수도 그 쪽 타일 기준(조정 04:51 「쪽을 넘기면 숫자도 그 쪽 기준」)
+    expect(sum()).toBe(tiles().length);
+    const num = (k: string) => Number($(`[data-sum="${k}"] b`).textContent);
+    act(() => { $('[data-sum="임무 중"]').click(); }); act(() => { $('[data-sum="대기"]').click(); });
+    const want = tiles().length;   // 고른 뒤 첫 장 타일 = 임무 중 + 대기 중 첫 조
+    expect(wallCheck().page?.startsWith('1 / ')).toBe(true);
+    expect(num('임무 중') + num('대기')).toBeGreaterThanOrEqual(want);   // 고른 동안 수 = 지금 장의 조 전체(고르지 않은 칩도 수가 남음)
+  });
+  it('무대 높이(조정 00:15): 16:10 창(1440 × 1000 · 무대 1333)에서 벽은 세로로 늘고 조는 4 × 2를 유지한다', () => {
+    mount('u-kim', TWENTY); feed(TWENTY);
+    expect($('.proto[data-layout=pc]').dataset.stageH).toBe('1080'); expect(wallH()).toBe(900);
+    act(() => root!.unmount()); root = null; box.remove();
+    win(1440, 1000); mount('u-kim', TWENTY); feed(TWENTY);
+    const p = $('.proto[data-layout=pc]');
+    expect(p.dataset.stageH).toBe('1333'); expect(p.style.height).toBe('1333px'); expect(p.style.getPropertyValue('--stage-h')).toBe('1333px');
+    expect(frameCss).toContain('.proto[data-layout=pc] .proto:where(.u4,.u7,.u9){height:var(--stage-h,1080px)}');   // 무대를 덮는 안쪽 화면도 같은 높이(시안 pc.pv.css 1080 은 그대로)
+    expect(wallH()).toBe(1153);
+    expect($('[aria-label="로봇 타일"]').style.gridTemplateRows).toBe('repeat(2,1fr)');
+    expect($('[aria-label="로봇 타일"]').style.gridTemplateColumns).toBe('repeat(4,1fr)');
   });
   it('네 칸 문턱(CELLS_MAX): 문턱 이하 = 타일에 있음 · 넘으면 뺌 · ?cells=on|off 로 두 판', () => {
     expect(CELLS_MAX).toBe(8);
@@ -167,55 +252,74 @@ describe('관제 탭', () => {
     expect(tiles()).toHaveLength(8); expect(tiles().every((t) => !t.querySelector('.sts'))).toBe(true);
     act(() => root!.unmount()); root = null; box.remove();
     url('?cells=on'); mount('u-kim', TWENTY); feed(TWENTY);
-    expect(tiles()).toHaveLength(20); expect(tiles().every((t) => t.querySelectorAll('.sts [data-fact]').length === 4)).toBe(true);
+    expect(tiles()).toHaveLength(8); expect(tiles().every((t) => t.querySelectorAll('.sts [data-fact]').length === 4)).toBe(true);
   });
-  it('네 칸이 빠진 판: 로봇을 한 번 누르면 오른쪽 정보 칸에 배터리 · 온도 · 연결 · 담당자 · 고르지 않으면 최근 경고 그대로', () => {
+  it('선택된 로봇 칸 이름: 띄어쓰기 없는 긴 이름도 칸 안에서 줄바꿈(min-width 0 · overflow-wrap anywhere · 이름은 그대로)', () => {
+    const LONG = 'Go2X' + 'ABCDEFGHIJ'.repeat(5) + 'KLMNOP';
+    const R = TWENTY.map((r) => (r.id === 'g3' ? { ...r, name: LONG } : r));
+    mount('u-kim', R); feed(R);
+    act(() => { tile('g3').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
+    const n = $('[data-picked] [data-picked-name]');
+    expect(n.textContent).toBe(LONG);
+    expect(n.style.overflowWrap).toBe('anywhere');
+    expect(n.style.minWidth).toBe('0');
+  });
+  it('작게 16 칸(팀장 12/02 14:30 A1 · 시안 A): 칸마다 네 칩(값만) · 고르면 오른쪽 정보 칸에는 칩을 다시 두지 않음 · 고르지 않으면 최근 경고 그대로', () => {
     mount('u-kim', TWENTY); feed(TWENTY);
+    act(() => $('button.size-toggle').click());
+    expect(tiles()).toHaveLength(16);
+    expect(tiles().every((t) => [...t.querySelectorAll<HTMLElement>('.sts [data-fact]')].map((e) => e.dataset.fact).join() === 'battery,temp,link,who')).toBe(true);
+    expect(tiles().every((t) => !t.querySelector('.sts small'))).toBe(true);   // 덧말 없이 값만
     expect($('[data-picked]')).toBeNull(); expect($('[aria-label="최근 경고"]')).not.toBeNull();
     act(() => { tile('g3').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
-    const cells = $('[data-picked] [data-picked-cells]');
-    expect([...cells.querySelectorAll<HTMLElement>('[data-fact]')].map((e) => e.dataset.fact)).toEqual(['battery', 'temp', 'link', 'who']);
-    expect($('[aria-label="최근 경고"]')).not.toBeNull();
+    expect($('[data-picked]')).not.toBeNull(); expect($('[data-picked] [data-picked-cells]')).toBeNull();
   });
   it('가짜 모드(?fake=10|20): 서버 로봇에 가짜를 더해 그 대수 · 띠가 늘 보임 · 가짜는 서버에 묻지 않고 열기 · 쓰기 막음', async () => {
     const robot = vi.spyOn(api, 'robot');
     url('?fake=10'); mount('u-kim', EIGHT); feed(EIGHT);
     await act(async () => {});
-    expect(tiles()).toHaveLength(10); expect($('[data-fake]').textContent).toBe('화면 검토용 가짜 자료 · 로봇 10 대');
+    expect($('[data-fake]').textContent).toBe('화면 검토용 가짜 자료 · 로봇 10 대');
+    nextGroup();
+    expect(tiles()).toHaveLength(2);
     const f1 = tiles().find((t) => t.dataset.t === '가짜 1')!;
     act(() => { f1.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
     expect($('[data-picked] [data-fake-block]').getAttribute('aria-disabled')).toBe('true');
     const hash = location.hash;
     act(() => { f1.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
-    expect(location.hash).toBe(hash);   // 로봇 탭(쓰기 단추)으로 가지 않음
+    expect(location.hash).toBe(hash);   // 가짜 로봇은 로봇 탭(쓰기 단추)으로 가지 않음
     expect(robot.mock.calls.some(([id]) => String(id).startsWith('fake-'))).toBe(false);   // 상세 GET 도 묻지 않음
     expect(fakeRobots(20, EIGHT)).toHaveLength(12); expect(fakeRobots(10, TWENTY)).toHaveLength(0);
     act(() => root!.unmount()); root = null; box.remove();
     url(''); mount('u-kim', EIGHT); feed(EIGHT);
     expect($('[data-fake]')).toBeNull(); expect(tiles()).toHaveLength(8);
   });
-  it('글 바닥(MIN_TEXT_PX · 조정 03:00): zoom 에 따라 줄을 뺌(위치 → 진행 → 임무) · 이름 · 배지 · 경고 띠는 남김 · 글 칸은 --minpx 로 키움', () => {
+  it('작은 타일에서도 이름 · 배지 · 경고 띠와 임무 · 위치 줄의 순서를 유지하고 글 바닥을 지킨다', () => {
     expect(MIN_TEXT_PX).toBe(10);
     expect([1, 0.95, 0.85, 0.75, 0.555].map((z) => dropLines(z))).toEqual([0, 0, 1, 2, 3]);   // 11 px × zoom 이 바닥의 1 · 0.9 · 0.8 배
-    expect(dropLines(wallGrid(8).zoom)).toBe(0); expect(dropLines(wallGrid(20).zoom)).toBe(3);
     mount('u-kim', TWENTY); feed(TWENTY);
-    expect($('main.u5').dataset.drop).toBe('3');
+    expect($('main.u5').dataset.drop).toBe('0');
+    act(() => $('.size-toggle').click());
+    expect($('main.u5').dataset.drop).toBe('0');
     const t = tile('g9');
-    expect(t.querySelectorAll('.inf .ln, .inf .pg')).toHaveLength(0);   // 임무 · 진행 · 위치 줄 모두 뺌
+    expect(t.classList.contains('cp')).toBe(true);   // 작게 = 줄인 꼴(zoom 없이 같은 폭 · 반 높이)
+    expect(t.querySelectorAll('.cpln .ln')).toHaveLength(2);   // 임무 · 위치 줄은 뷰 안에 겹침(팀장 14:52)
+    expect(t.querySelector('.cpln .ln:last-child [data-tile-place]')).not.toBeNull();
     expect(t.querySelector('.nm b')!.textContent).toBe(t.dataset.t); expect(t.querySelector('[data-badge], [data-stop-line]')).not.toBeNull(); expect(t.querySelector('[data-warn-flag]')).not.toBeNull();
-    const z = t.closest<HTMLElement>('[data-tz]')!; expect(z.style.getPropertyValue('--minpx')).toBe(`${(10 / wallGrid(20).zoom).toFixed(2)}px`);
+    expect(t.closest('[data-tz]')).toBeNull();
+    expect(u5Css).toContain('.u5 .tile.cp .cv .ov{display:none}');   // 칸 안 「정면 보기」 · 「뒤 2 m」 꼬리표 없음
     expect(u5Css).toContain('.u5 .tile .chip,.u5 .tile .s small{font-size:max(11px,var(--minpx,0px))}');
     act(() => root!.unmount()); root = null; box.remove();
     url('?minpx=0'); mount('u-kim', TWENTY); feed(TWENTY);   // 바닥 끈 판(빠지기 전): 줄을 빼지 않고 글도 키우지 않음
-    expect($('main.u5').dataset.drop).toBe('0'); expect(tile('g9').querySelectorAll('.inf .ln').length).toBe(2);
-    expect(tile('g9').closest<HTMLElement>('[data-tz]')!.style.getPropertyValue('--minpx')).toBe('');
+    act(() => $('.size-toggle').click());
+    expect($('main.u5').dataset.drop).toBe('0'); expect(tile('g9').querySelectorAll('.cpln .ln').length).toBe(2);
   });
-  it('가짜 로봇(조정 03:00): 데모 꼴(카메라 칸 «신호 없음» 없음) · 줄은 진짜 로봇 뒤', async () => {
+  it('가짜 로봇(조정 03:00): 데모 꼴(카메라 칸 신호 없음 없음) · 줄은 진짜 로봇 뒤', async () => {
     url('?fake=20'); mount('u-kim', EIGHT); feed(EIGHT);
     await act(async () => {});
-    const ids = tiles().map((t) => t.dataset.robot!), firstFake = ids.findIndex((id) => id.startsWith('fake-'));
-    expect(firstFake).toBe(8); expect(ids.slice(firstFake).every((id) => id.startsWith('fake-'))).toBe(true);
+    expect(tiles().every((t) => !t.dataset.robot!.startsWith('fake-'))).toBe(true);
+    nextGroup();
     const fk = tiles().filter((t) => t.dataset.robot!.startsWith('fake-'));
+    expect(fk).toHaveLength(8);
     expect(fk.every((t) => t.querySelector('[data-demo]') && !t.querySelector('.chip.sim') && !t.classList.contains('sim'))).toBe(true);
     expect(fk.some((t) => t.textContent!.includes('신호 없음'))).toBe(false);
   });
@@ -234,17 +338,65 @@ describe('관제 탭', () => {
     expect(u5Css).toContain('.u5[data-rundot="2"] .stb[data-badge="run"] i,.u5[data-rundot="2"] .stb[data-badge="driving"] i{background:var(--u5-dot-ok)!important;outline:1.5px solid var(--u5-dot-ok)');
     expect(u5Css).toContain('@keyframes breathe');
   });
-  it('타일 벽 차례 wallOrder(팀장 03:14 · 조정 03:21): 점검 · 충전 · 연결 전 · 시뮬 중 · 실기 · 데모 · 그 밖 · 가짜 · 꺼진 실기 = 실기 칸', () => {
+  it('FIX-LIST 다듬기 2 · 6 (C58 · C59): 작게 보기에는 시점 단추 없음(자리만 두어 옆 칸이 그대로) · 두 묶음 사이 24 px', () => {
+    mount('u-kim', TWENTY); feed(TWENTY);
+    const x0 = $('.u5 .tb .tbr [data-demo-show]').getBoundingClientRect().x;
+    expect($('.u5 .tb .flipb[role=button]')).not.toBeNull();
+    act(() => $('button.size-toggle').click());
+    expect($('.u5 .tb .flipb[role=button]')).toBeNull();
+    const slot = $('.u5 .tb [data-face-slot]');
+    expect([slot.style.visibility, slot.getAttribute('aria-hidden')]).toEqual(['hidden', 'true']);
+    expect($('.u5 .tb .tbr [data-demo-show]').getBoundingClientRect().x).toBe(x0);
+    expect(u5Css).toContain('.u5 .wall-layer.halves .half{position:absolute;left:0;right:0;top:0;height:calc(50% - 12px)}');
+    expect(u5Css).toContain('.u5 .wall-layer.halves .half+.half{top:calc(50% + 12px)}');
+  });
+  it('FIX-LIST 다듬기 8 (C27 · C35 · C44): 연결 전 · 끊김 로봇은 가용 CHARGING 이어도 충전 중 · 엎드림이 아님(배지 「연결 전」 과 한 규칙) · 붙어 있으면 충전 중', () => {
+    const base = { owner: 'u-kim', ownerName: '김OO', battery: 70, online: true, seenAt: '14:05:20', status: 'IDLE' };
+    const F = (r: Partial<Robot>) => facts({ id: 'K-15', name: 'K-15', ...base, ...r } as Robot, 'u-kim', new Map(), { demo: true, label: null, charging: true, job: null });
+    const pre = F({ online: false, seenAt: '', status: null }), lost = F({ online: false }), on = F({});   // lost = 막 끊김(다시 연결 중)
+    expect([tileBadge(pre)?.key, pre.charging, lying(pre), pre.bat[1]]).toEqual(['pre', false, false, '']);
+    expect([tileBadge(lost)?.key, lost.charging]).toEqual(['relink', false]);
+    expect([tileBadge(on)?.key, on.charging, lying(on), on.bat[1]]).toEqual(['charging', true, true, '충전 중']);
+  });
+  it('배열 우선순위(팀장 11/28 16:14 · 11/30 00:47 다시): 위험 → 경고 → 주의 → 연결 끊김 → 그 밖 · 같은 단계는 실기 → 데모 → 시뮬 · 그다음 받은 순서 · 타일 벽 = 줄 차례', () => {
     const base = { owner: 'u-kim', ownerName: '김OO', battery: 70, online: true, seenAt: '14:05:20', status: 'IDLE' };
     const RUN = { id: 'r1', run_id: 'r1', scenario_name: '순찰', status: 'MOVING', step: 0, wait_reason: null, fail_code: null, progress: { done: 1, total: 4 } } as unknown as Robot['run'];
-    const F = (id: string, r: Partial<Robot>, a: object = {}, demo = false) => facts({ id, name: id, ...base, ...r } as Robot, 'u-kim', new Map(), { demo, label: null, charging: false, job: null, ...a });
+    const F = (id: string, r: Partial<Robot>, a: object = {}, demo = true) => facts({ id, name: id, ...base, ...r } as Robot, 'u-kim', new Map(), { demo, label: null, charging: false, job: null, ...a });
+    // 서버가 준 순서(이름 순)로 넣음
     const l = [
-      F('fake-1', {}), F('simidle', { sim: true }), F('demo', {}, {}, true), F('realoff', { online: false, seenAt: '', status: null }),
-      F('simrun', { sim: true, status: 'RUNNING', run: RUN }), F('demopre', { online: false, seenAt: '', status: null }, {}, true),
-      F('demochg', {}, { charging: true }, true), F('demomaint', {}, { job: { kind: 'maint', text: '점검' } }, true),
+      F('Go2 X', { online: false, seenAt: '', status: null }, {}, false),   // 연결 전(한 번도 안 붙음) = 끊김 단계 아님 · 그 밖 · 실기
+      F('K-02', {}), F('K-03', { status: 'ERROR' }), F('K-04', {}, { charging: true }), F('K-05', { battery: 15 }),
+      F('K-06', {}, { job: { kind: 'maint', text: '점검' } }), F('K-07', { status: 'RUNNING', run: RUN }), F('K-08', { sim: true }, {}, false),
+      F('fake-1', {}),
     ];
-    expect(wallOrder(l).map((f) => f.x.id)).toEqual(['demomaint', 'demochg', 'demopre', 'simrun', 'realoff', 'demo', 'simidle', 'fake-1']);
-    expect(tileBadge(l[3])!.key).toBe('pre'); expect(wallRank(l[3])).toBe(4);   // 꺼진 실기(연결 전 배지)도 실기 칸
+    expect(tileBadge(l[0])!.key).toBe('pre'); expect(l[2].level).toBe('bad'); expect(l[4].level).toBe('warn');
+    const want = ['K-03', 'K-05', 'K-07', 'K-04', 'K-06', 'K-02', 'K-08', 'Go2 X', 'fake-1'];   // 팀장 01:15: 그 밖도 상태 순(임무 → 충전 → 점검 → 대기 → 연결 전)
+    expect(order(l).map((f) => f.x.id)).toEqual(want);
+    expect(wallOrder(order(l)).map((f) => f.x.id)).toEqual(want);
+    expect(wallOrder(l).map((f) => f.x.id)).toEqual(want);   // 받은 순서 그대로 넣어도 같은 차례
+    // 연결 끊김(한 번 붙었다 끊김)은 주의 다음 · 그 밖 앞 · 끊긴 시뮬보다 끊긴 실기가 먼저
+    const lostSim = F('K-09', { sim: true, online: false }, {}, false), lostReal = F('Go2 Y', { online: false }, {}, false);
+    expect(['lost', 'relink']).toContain(tileBadge(lostReal)!.key);
+    expect(wallOrder(order([...l, lostSim, lostReal])).map((f) => f.x.id)).toEqual(['K-03', 'K-05', 'Go2 Y', 'K-09', 'K-07', 'K-04', 'K-06', 'K-02', 'K-08', 'Go2 X', 'fake-1']);
+    expect(wallRank(l[2], l)).toBeLessThan(wallRank(l[4], l)); expect(wallRank(l[8], l)).toBe(99);
+  });
+  it('팀장 01:15 그림(owner-0115-order): K-03 경고 · K-05 주의 · K-08 시뮬 일시정지(주의) · K-02 · K-07 임무 · K-04 충전 · K-06 점검 · Go2 X 연결 전 맨 뒤', () => {
+    const base = { owner: 'u-kim', ownerName: '김OO', battery: 84, online: true, seenAt: '14:05:20', status: 'RUNNING' };
+    const RUN = (paused = false) => ({ id: 'r', run_id: 'r', scenario_name: '순찰', status: paused ? 'PAUSED' : 'MOVING', step: 0, wait_reason: null, fail_code: null, progress: { done: 1, total: 4 } }) as unknown as Robot['run'];
+    const F = (id: string, r: Partial<Robot>, a: object = {}, demo = true) => facts({ id, name: id, ...base, ...r } as Robot, 'u-kim', new Map(), { demo, label: null, charging: false, job: null, ...a });
+    const l = [
+      F('Go2 X', { online: false, seenAt: '', status: null }, {}, false),
+      F('K-02', { run: RUN() }), F('K-03', { status: 'ERROR', run: RUN() }), F('K-04', { status: 'IDLE' }, { charging: true }), F('K-05', { battery: 15, run: RUN() }),
+      F('K-06', { status: 'IDLE' }, { job: { kind: 'maint', text: '점검' } }), F('K-07', { run: RUN() }), F('K-08', { sim: true, status: 'PAUSED', run: RUN(true) }, {}, false),
+    ];
+    const got = wallOrder(l).map((f) => f.x.id);
+    expect(got.slice(0, 2)).toEqual(['K-03', 'K-05']);
+    expect(got).toEqual(['K-03', 'K-05', 'K-08', 'K-02', 'K-07', 'K-04', 'K-06', 'Go2 X']);   // mai 01:19 이 적은 차례 그대로
+    expect(got.indexOf('K-02')).toBeLessThan(got.indexOf('K-04'));   // 임무 중 → 충전
+    expect(got.indexOf('K-07')).toBeLessThan(got.indexOf('K-04'));
+    expect(got.indexOf('K-04')).toBeLessThan(got.indexOf('K-06'));   // 충전 → 점검
+    expect(got[got.length - 1]).toBe('Go2 X');                        // 한 번도 안 붙은 실기는 맨 뒤
+    expect(got.indexOf('K-02')).toBeLessThan(got.indexOf('K-07'));   // 같은 단계 · 같은 종류는 이름 순
   });
   it('밝은 판 배지 후보(팀장 03:31 · ?lightBadge=a|b|c): 글 대비 4.5 이상 · 시뮬 맑은 파랑 · 경고 · 주의 테두리 굵게', async () => {
     expect(lightBadge()).toBe('a'); url('?lightBadge=c'); expect(lightBadge()).toBe('c');
@@ -260,7 +412,7 @@ describe('관제 탭', () => {
     for (const tx of ['#0E7F63', '#1F2421', '#2F6FE0', '#B8361F', '#5E6662']) expect(cr(tx, '#FFFFFF'), tx).toBeGreaterThanOrEqual(4.5);
     for (const f of ['#0E7F63', '#1F2421']) expect(cr('#FFFFFF', f), f).toBeGreaterThanOrEqual(4.5);
     expect(u5Css).toContain('.proto.light .u5[data-lb="a"] .stb{background:color-mix(in srgb,var(--acc) 12%,#FFFFFF)');
-    expect(u5Css).toMatch(/\.proto\.light \.u5\{[^}]*--u5-sim:#2F6FE0;--u5-sim-vivid:#4C9BFF/); expect(u5Css).toContain('.proto.light .u5 .tile.sim{border-color:var(--u5-sim-vivid)}');   // 글 파랑 그대로 · 비글자만 맑은 파랑
+    expect(u5Css).toMatch(/\.proto\.light \.u5\{[^}]*--u5-sim:#2F6FE0;--u5-sim-vivid:#4C9BFF/); expect(u5Css).toContain('.proto.light .u5 .tile.sim{color:#2F6FE0}');   // 글 파랑 그대로 · 테두리는 다른 카드와 같은 실선(11/30 03:25)
     expect(u5Css).toContain('.proto.light .u5 .cnt[data-sum="주의"],.proto.light .u5 .cnt[data-sum="주의"] b{color:#1F2421!important}');   // 주의 칩 글 = 글자 색(노랑 2.3 → 15.76)
     expect(u5Css).toContain('.proto.light .u5 .tile.lv-warn{border-width:2.5px}'); expect(u5Css).toContain('.u5 .tile.lv-warn{border:1.5px solid #f2b705');   // 어둠 그대로
   });
@@ -290,14 +442,14 @@ describe('관제 탭', () => {
     const D = (n: number, x: Partial<Robot> = {}, a: object = {}, run = false) => F({ id: `k0${n}`, name: `K-0${n}`, sim: true, status: run ? 'RUNNING' : 'IDLE', ...x }, av(true, a), run);
     const demos = [D(2, {}, {}, true), D(3, {}, {}, true), D(4, {}, { charging: true }), D(5, {}, {}, true), D(6, {}, { job: { kind: 'maint', text: '점검 중' } }), D(7)];
     const k01 = F({ id: 'k01', name: 'K-01', sim: true, status: 'IDLE' }, av(false)), k08 = F({ id: 'k08', name: 'K-08', sim: true, status: 'RUNNING' }, av(false), true);
-    expect(wallPick(order([k01, ...demos, k08, go2])).map((f) => f.x.name)).toEqual(['Go2 X', 'K-02', 'K-03', 'K-04', 'K-05', 'K-06', 'K-07', 'K-08']);
+    expect(wallPick(order([k01, ...demos, k08, go2])).map((f) => f.x.name)).toEqual(['K-02', 'K-03', 'K-05', 'K-08', 'K-04', 'K-06', 'Go2 X', 'K-07']);   // 상태 순(팀장 01:15)
     // 시뮬이 대기 하나뿐이면 그 대기 시뮬, 임무 중 시뮬이 둘이면 앞의 하나만
     const k09 = F({ id: 'k09', name: 'K-09', sim: true, status: 'RUNNING' }, av(false), true);
     expect(wallPick(order([k01, ...demos.slice(0, 5), go2, k08, k09])).map((f) => f.x.name).filter((n) => ['K-01', 'K-08', 'K-09'].includes(n))).toEqual(['K-08']);
     const k10 = F({ id: 'k10', name: 'K-10', sim: true, status: 'IDLE' }, av(false));
     expect(wallPick(order([k01, ...demos, go2, k10])).map((f) => f.x.name).filter((n) => ['K-01', 'K-10'].includes(n))).toEqual(['K-01']);
   });
-  it('상태 배지 tileBadge(팀장 01:17 · 01:19): 갈래마다 하나 · 같은 사실이면 실기 · 데모 · 시뮬 종류가 달라도 같은 배지(시뮬 임무만 «시뮬 중»)', () => {
+  it('상태 배지 tileBadge(팀장 01:17 · 01:19): 갈래마다 하나 · 같은 사실이면 실기 · 데모 · 시뮬 종류가 달라도 같은 배지(임무 중도 같음 · 12/03)', () => {
     const base = { owner: 'u-kim', ownerName: '김OO', battery: 70, online: true, seenAt: '14:05:20', status: 'IDLE' };
     const RUNX = (status: string) => ({ id: 'r1', run_id: 'r1', scenario_name: '순찰', status, step: 0, wait_reason: null, fail_code: null, progress: { done: 1, total: 4 } }) as unknown as Robot['run'];
     const kinds = { real: { sim: false, demo: false }, demo: { sim: true, demo: true }, sim: { sim: true, demo: false } } as const;
@@ -309,12 +461,21 @@ describe('관제 탭', () => {
     expect(B('real', { robotInfo: { fallen: true } as Robot['robotInfo'] })).toBe('넘어짐');
     expect(all({}, { job: { kind: 'maint', text: '정기 점검' } })).toEqual(['점검 중', '점검 중', '점검 중']);
     expect(all({}, { charging: true })).toEqual(['충전 중', '충전 중', '충전 중']);
-    expect(all({ status: 'RUNNING', run: RUNX('MOVING') })).toEqual(['임무 중', '임무 중', '시뮬 중']);
+    expect(all({ status: 'RUNNING', run: RUNX('MOVING') })).toEqual(['임무 중', '임무 중', '임무 중']);   // 팀장 12/03 03:46 실기 = 데모 = 시뮬
     expect(all({ status: 'RUNNING', run: RUNX('PAUSED') })).toEqual(['임무 멈춤', '임무 멈춤', '임무 멈춤']);
     expect(all()).toEqual(['대기 · 임무 전', '대기 · 임무 전', '대기 · 임무 전']);
     expect(all({ status: 'STOP_LATCHED' }, { charging: true })).toEqual(['정지 잠금', '정지 잠금', '정지 잠금']);   // 위에서 먼저 맞는 하나
     expect(all({}, { charging: true, job: { kind: 'swap', text: '배터리 교체' } })).toEqual(['충전 중', '충전 중', '충전 중']);   // 지금 상태가 일정 칸보다 먼저(01:31 K-04)
     expect(all({}, { job: { kind: 'swap', text: '배터리 교체' } })).toEqual(['배터리 교체', '배터리 교체', '배터리 교체']);
+  });
+  it('FIX-LIST 6 (C18 · R80): 실시간 ONLINE 로봇은 목록 요약의 OFFLINE 이 늦게 남아도 「연결 끊김」 이 아님 · 연결 칸과 한 값', () => {
+    const base = { owner: 'u-kim', ownerName: '김OO', battery: 70, online: true, seenAt: '14:05:20', status: 'IDLE', attention: ['OFFLINE'] };
+    const F = (r: Partial<Robot>) => facts({ id: 'b6', name: 'B', ...base, ...r } as Robot, 'u-kim', new Map(), { demo: false, label: null, charging: false, job: null });
+    const live = F({});
+    expect(tileBadge(live)!.key).not.toBe('lost'); expect(live.link[0]).toBe('연결');
+    const off = F({ online: false });   // 실시간도 끊김이면 배지 · 칸 둘 다 끊김 쪽
+    expect(['lost', 'relink']).toContain(tileBadge(off)!.key); expect(off.link[0]).not.toBe('연결');
+    expect(tileBadge(F({ online: false, unknown: 'summary' }))!.key).toBe('lost');   // 실시간이 없는 로봇은 목록 요약대로
   });
   it('배지 통일(팀장 02:14): 종류마다 글 색 · 점 색 · 펄스 · 같은 틀(아이콘 · 글 · 점)', () => {
     const base = { owner: 'u-kim', ownerName: '김OO', battery: 70, online: true, seenAt: '14:05:20', status: 'IDLE' };
@@ -324,14 +485,14 @@ describe('관제 탭', () => {
     expect(look(B({ status: 'RUNNING', run: RUNX('MOVING') }))).toEqual(['run', 'var(--u5-ok)', 'var(--u5-dot-run)', true]);   // 임무 중: 글 그대로 · 점 초록(팀장 03:14 · 안 1 다른 톤 / 안 2 같은 초록 테 두름)
     expect(look(B({ status: 'RUNNING', run: RUNX('MOVING') }, {}, true))).toEqual(['run', 'var(--u5-ok)', 'var(--u5-dot-run)', true]);   // 데모도 같음
     expect(look(B({}, { charging: true }))).toEqual(['charging', 'var(--u5-on)', 'var(--u5-dot-ok)', true]);   // 충전 중: 글 하양 · 점 초록
-    expect(look(B({ sim: true, status: 'RUNNING', run: RUNX('MOVING') }))).toEqual(['simrun', 'var(--u5-sim)', 'var(--u5-sim)', true]);   // 시뮬 중: 파랑 · 파랑
+    expect(look(B({ sim: true, status: 'RUNNING', run: RUNX('MOVING') }))).toEqual(['run', 'var(--u5-ok)', 'var(--u5-dot-run)', true]);   // 시뮬도 같음(팀장 12/03 03:46 실기 = 데모 = 시뮬)
     expect(look(B({}, { job: { kind: 'maint', text: '점검' } }))).toEqual(['maint', 'var(--u5-grey)', 'var(--u5-grey)', true]);   // 점검 중: 색 그대로
     expect(look(B({ status: 'RUNNING', run: RUNX('PAUSED') }))).toEqual(['paused', 'var(--u5-amb)', 'var(--u5-amb)', true]);
     expect(look(B({ online: false, status: null }))).toEqual(['lost', 'var(--u5-amb)', 'var(--u5-amb)', false]);
     expect(look(B({ status: 'STOP_LATCHED' }))).toEqual(['latched', 'var(--u5-red)', 'var(--u5-red)', false]);
     expect(look(B({}))).toEqual(['idle', 'var(--u5-grey)', 'var(--u5-grey)', false]);
-    const pre = B({ online: false, seenAt: '', status: null });   // 연결 전: 기본 B 안 = 하얀 점 멈춤 · 흐리게
-    expect([...look(pre), pre.dim]).toEqual(['pre', 'var(--u5-grey)', 'var(--u5-on)', false, true]);
+    const pre = B({ online: false, seenAt: '', status: null });   // 연결 전: 기본 = 하얀 점 펄스(팀장 11/29 02:14 · FIX-LIST 다듬기 9 · C40)
+    expect([...look(pre), pre.dim]).toEqual(['pre', 'var(--u5-grey)', 'var(--u5-on)', true, false]);
     // 같은 틀: 모든 배지가 점(i) 하나를 갖고, 펄스는 .chk 로만 · 움직임 줄이기면 멈춤
     mount('u-kim', EIGHT); feed(EIGHT);
     for (const t of tiles()) { const b = t.querySelector<HTMLElement>('[data-badge]'); if (!b) continue; expect(b.querySelectorAll(':scope > i').length, b.dataset.badge).toBe(1); expect(b.classList.contains('chk')).toBe(b.dataset.pulse === '1'); }
@@ -342,12 +503,65 @@ describe('관제 탭', () => {
     expect([...labelsBelow([{ id: 'k2', x: 100, y: 120, w: 40 }, { id: 'k4', x: 102, y: 108, w: 40 }])]).toEqual(['k2']);   // 위쪽 K-04 는 위 · 아래쪽 K-02 는 아래
     expect(labelsBelow([{ id: 'a', x: 0, y: 100, w: 40 }, { id: 'b', x: 80, y: 100, w: 40 }]).size).toBe(0);
   });
-  it('시뮬 파랑(팀장 02:07): 임무 중 시뮬 배지 글 · 점 = --u5-sim, 이름 옆 «시뮬» 태그도 --u5-sim(어둠 #4C9BFF · 밝음 #2F6FE0 = foothold-brand sim 토큰)', () => {
+  it('[팀장 20:03] 작은 지도 이름표 자리: 한 자리에 몰린 점 다섯도 이름표끼리 겹치지 않음 · 고른 로봇 이름표가 먼저 점 위', () => {
+    const items = ['k1', 'k2', 'k3', 'k4', 'k5'].map((id, i) => ({ id, x: 100 + i, y: 100 + i, w: 40, first: id === 'k4' }));
+    const sp = labelSpots(items), box = (id: string) => { const it = items.find((x) => x.id === id)!, s = sp.get(id)!; return { x: it.x + s.dx, y: it.y + s.dy, w: it.w }; };
+    expect(sp.get('k4')).toEqual({ dx: 0, dy: -28, dn: false });
+    for (const a of items) for (const b of items) if (a.id < b.id) {
+      const p = box(a.id), q = box(b.id);
+      expect(Math.abs(p.x - q.x) >= (p.w + q.w) / 2 || Math.abs(p.y - q.y) >= 19, `${a.id}-${b.id}`).toBe(true);
+    }
+  });
+  it('[reviewer 20:22] 이름표는 작은 지도 칸 안: 위 가장자리 점은 아래로 · 오른쪽 가장자리 점은 안쪽으로 밀림', () => {
+    const B = { w: 358, h: 250 }, items = [{ id: 'top', x: 0, y: 6, w: 40 }, { id: 'right', x: 176, y: 120, w: 40 }, { id: 'corner', x: -176, y: 246, w: 54 }];
+    const sp = labelSpots(items, B);
+    for (const it of items) {
+      const s0 = sp.get(it.id)!, x = it.x + s0.dx, y = it.y + s0.dy;
+      expect(Math.abs(x) + it.w / 2 <= B.w / 2, `${it.id} x`).toBe(true);
+      expect(y - 19 / 2 >= 0 && y + 19 / 2 <= B.h, `${it.id} y`).toBe(true);
+    }
+    expect(sp.get('top')!.dn).toBe(true);
+    expect(labelSpots(items).get('top')!.dy).toBe(-28);   // 칸을 안 주면 옛 자리 그대로(시험 · 다른 부르는 곳)
+  });
+  it('[조정 20:46 · W103] 작은 지도 축척: 칸이 400 px 보다 좁으면 3D Top 바탕 그림 · 점이 같은 비율로 줄어듦 · 칸 너비만 바뀌어도(창 크기 그대로) 다시 잼 · 칸 밖 점은 점 · 이름표 둘 다 없음', async () => {
+    const floor = (id: string, v: string | null) => ({ id, building_id: 'b', name: '1층', level: 1, approved_version_id: v });
+    const sites = vi.spyOn(api, 'sites').mockResolvedValue({ next_cursor: null, items: [
+      { id: 'demo', name: '공장 터', purpose: 'SIM', demo: true, buildings: [{ id: 'b', site_id: 'demo', name: '공장', floors: [floor('f1', 'fac')] }] }] } as never);
+    let width = 400, ro: (() => void) | null = null;
+    const cw = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get() { return (this as HTMLElement).classList?.contains('mini') ? width : 0; } });
+    const RO0 = (globalThis as { ResizeObserver?: unknown }).ResizeObserver;
+    const watched = new Set<Element>();   // observe 로 등록한 요소만 알림(Codex P3: 등록을 빼면 실패)
+    (globalThis as { ResizeObserver?: unknown }).ResizeObserver = class { cb: () => void; constructor(cb: () => void) { this.cb = cb; } observe(el: Element) { watched.add(el); const f = this.cb; ro = () => { if ([...watched].some((x) => x.classList.contains('mini'))) f(); }; } disconnect() { watched.clear(); } };
+    try {
+      const at = (x: number) => ({ location: { floor_id: 'f1', map_version_id: 'fac', x, y: -50, yaw: 0, confidence: 1, updated_at: '' } } as never);
+      const atY = (x: number, y: number) => ({ location: { floor_id: 'f1', map_version_id: 'fac', x, y, yaw: 0, confidence: 1, updated_at: '' } } as never);
+      mount('u-kim', EIGHT); feed(EIGHT, { k3: at(100), k4: at(140), k5: at(5000), k6: atY(100, 50) });
+      await act(async () => {});
+      const mini = () => $('.u5 .mini') as HTMLElement, dot = (id: string) => $(`.u5 .mini .dotm[data-dot="${id}"]`);
+      const px = (id: string) => { const m = /calc\(50% ([+-]) (-?[\d.]+)px\)/.exec(dot(id).style.left)!; return (m[1] === '-' ? -1 : 1) * Number(m[2]); };
+      const gap400 = px('k4') - px('k3');
+      // W103(팀장 20:18 「경로만 더하라」): 현장 판이면 바탕 = 원래 3D Top 그림(u5.css .mini · background-size) · 서버 판 그림 img 없음
+      expect(mini().dataset.miniTop).toBe('true'); expect(mini().style.backgroundImage).toBe(''); expect(mini().style.backgroundSize).toBe(''); expect($('.u5 .mini [data-mini-img]')).toBeNull();
+      expect(dot('k5')).toBeNull(); expect($('.u5 .mini [data-dot-label="k5"]')).toBeNull();   // 그림 밖(칸 밖) 점: 이름표도 없음
+      expect(dot('k6')).toBeNull();   // 그림 위쪽 밖 자리: 400 칸에서도 · 줄인 칸(여백 안으로 들어와도)에서도 그리지 않음
+      width = 200; act(() => { ro?.(); });   // 창 resize 없이 칸만 좁아짐
+      expect(mini().style.backgroundSize).toBe('200px 125px');   // 400 × 250 그림을 0.5 배
+      expect(dot('k6')).toBeNull(); expect($('.u5 .mini [data-dot-label="k6"]')).toBeNull();   // 그림 위쪽 밖: 그리지 않음(Codex P2 재현 x=100 · y=50)
+      expect(Math.abs((px('k4') - px('k3')) - gap400 / 2)).toBeLessThanOrEqual(1);   // 점 사이도 같은 0.5 배
+      expect(Math.abs(px('k3') - Math.round(px('k3')))).toBe(0);
+    } finally {
+      if (cw) Object.defineProperty(HTMLElement.prototype, 'clientWidth', cw); else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;   // jsdom 은 Element.prototype 에 둠
+      (globalThis as { ResizeObserver?: unknown }).ResizeObserver = RO0; sites.mockRestore();
+    }
+  });
+  it('임무 중 시뮬(팀장 12/03 03:46): 배지는 실기와 같은 «임무 중» · 머리줄 임무 중에 셈 · 시뮬 칩에서 빠짐, 시뮬인 것은 이름 옆 시뮬 태그(--u5-sim · 어둠 #4C9BFF · 밝음 #2F6FE0)', () => {
     const L: Robot[] = EIGHT.map((r) => (r.id === 'k8' ? { ...r, online: true, status: 'RUNNING' as const } : r));   // EIGHT 의 k8 은 꺼진 시뮬 · 붙은 임무 중 시뮬로
     mount('u-kim', L); feed(L, { k8: RUN() });
-    const b = tile('k8').querySelector<HTMLElement>('[data-badge="simrun"]')!;
-    expect(b.textContent).toBe('시뮬 중'); expect(b.style.color).toBe('var(--u5-sim)');
-    expect(b.querySelector<HTMLElement>(':scope > i')!.style.background).toBe('var(--u5-sim)');
+    const b = tile('k8').querySelector<HTMLElement>('[data-badge="run"]')!;
+    expect(b.textContent).toBe('임무 중'); expect(b.style.color).toBe('var(--u5-ok)');
+    expect(tile('k8').querySelector('[data-badge="simrun"]')).toBeNull(); expect(tile('k8').textContent).not.toContain('임무 전'); expect(tile('k8').querySelector('.chip.sim')!.textContent).toBe('시뮬');
+    expect(Number($('[data-sum="임무 중"] b')!.textContent)).toBe($$('.u5 .tile [data-badge="run"], .u5 .tile [data-badge="paused"]').length);   // k8 도 머리줄 임무 중에 듦
     expect(u5Css).toContain('.u5 .chip.sim{border-style:dashed;border-color:var(--u5-sim);color:var(--u5-sim)}');
     expect(u5Css).toMatch(/\.u5\{[^}]*--u5-sim:#4C9BFF/); expect(u5Css).toMatch(/\.proto\.light \.u5\{[^}]*--u5-sim:#2F6FE0/);
   });
@@ -365,16 +579,18 @@ describe('관제 탭', () => {
     }
   });
 
-  it('값이 없는 칸은 시안 칸을 두고 글을 비움(em dash 없음) · 온도 · 배터리 · 위치를 지어내지 않는다 · «미확인» 글자 없음', () => {
+  // W52(팀장 11:32 · W50 실기 Go2 X: 같은 battery null 을 로봇 탭은 「없음」 · 관제 타일은 빈칸): 예전 기대(빈칸)를 한 규칙 「없음」 으로 바꿈 · 위치는 「위치 없음」
+  it('값이 없는 칸은 시안 칸을 두고 「없음」(로봇 탭과 한 규칙 · em dash 없음) · 온도 · 배터리 · 위치를 지어내지 않는다 · 미확인 글자 없음', () => {
     const TW = SOME('g3', 'g4', 'g5', 'g15');   // 칸 값 · 줄 시험은 8 대 이하 판(20 대는 네 칸 · 둘째 줄을 뺌)
     mount('u-kim', TW); feed(TW);
-    expect(fact('g3', 'temp')).toBe('');
+    expect(fact('g3', 'temp')).toBe('–');   // W139 규칙 C3: 값 없음 = 줄표(「없음」 글 없음)
     expect(small('g3', 'temp')).toBe('');
     expect(fact('g3', 'battery')).toBe('70 %');
     expect(small('g3', 'battery')).toBe('');   // 남은 시간은 서버 값이 없음
-    expect(fact('g4', 'battery')).toBe('');
+    expect(fact('g4', 'battery')).toBe('–');
+    expect([...tiles()].flatMap((t) => [...t.querySelectorAll('[data-fact]')].map((c) => c.textContent ?? '')).some((x) => /없음|모름/.test(x))).toBe(false);   // 네 칸 어디에도 「없음 · 모름」 없음(W139)
     expect(tiles().some((t) => t.textContent!.includes('—'))).toBe(false);
-    expect(tile('g3').querySelectorAll('.ln')[1].textContent).toBe('');   // 위치 없음
+    expect(tile('g3').querySelectorAll('.ln')[1].textContent).toBe('');   // W133: 위치 없음 = 빈 줄(빈 상태 글 없음 · 자리는 그대로)
     expect(tiles().some((t) => t.textContent!.includes('미확인'))).toBe(false);
     expect(tile('g3').querySelector('.ln span')!.textContent).toBe('임무 전 · 대기');   // 임무 없음 = 서버 대기 상태 그대로(팀장 01:08)
     expect(tile('g5').querySelector('.ln em')!.textContent).toBe('할 일 1 / 4');
@@ -385,24 +601,24 @@ describe('관제 탭', () => {
     mount('u-kim', TW);
     feed(TW, { g3: { ...temp([40, 41, 42, 43, 61, 44, 45, 46, 47, 48, 49, null]), location: { floor_id: 'f1', map_version_id: 'v1', x: 1.25, y: 2, yaw: 0, confidence: 1, updated_at: '' } } });
     expect(fact('g3', 'temp')).toBe('61 °C');
-    expect(small('g3', 'temp')).toBe('경고');
-    expect(tile('g3').querySelector('[data-fact="temp"]')!.className).toBe('s r');
-    expect(tile('g3').dataset.tone).toBe('bad');
-    expect(tile('g3').querySelector('[data-warn-flag]')!.textContent).toBe('경고 · 왼쪽 앞다리 허벅지 61 °C');   // JOINTS 순서 FR · FL · RR · RL × hip · thigh · calf → 5 번째 = FL_thigh
+    // 팀장 11/30 12:54 단계 바꿈: 60 주의(노랑) · 70 위험(빨강) · 보호 동작. 옛: 61 = 경고 · 's r' · tone bad · 「경고 · …」
+    expect(small('g3', 'temp')).toBe('주의');
+    expect(tile('g3').querySelector('[data-fact="temp"]')!.className).toBe('s w');
+    expect(tile('g3').dataset.tone).toBe('warn');
+    expect(tile('g3').querySelector('[data-warn-flag]')!.textContent).toBe('주의 · 앞 왼 허벅지 61 °C');   // 관절 이름은 로봇 탭과 같은 heatGroup(옛: 왼쪽 앞다리 허벅지)   // JOINTS 순서 FR · FL · RR · RL × hip · thigh · calf → 5 번째 = FL_thigh
     expect(tile('g3').querySelectorAll('.ln')[1].textContent).toBe('위치 1.3, 2.0 m');
-    expect(JSON.parse(tile('g3').querySelector('canvas')!.dataset.go2!).hot).toEqual({ FL_thigh: 'hot' });   // 타일 카메라: 그 관절만 칠함(관절마다 자기 단계)
-    expect([tempLevel(48), tempLevel(51), tempLevel(61), tempLevel(72), tempLevel(null)]).toEqual([null, 'warn', 'bad', 'crit', null]);
+    expect(JSON.parse(tile('g3').querySelector('canvas')!.dataset.go2!).hot).toEqual({ FL_thigh: 'warn' });   // 옛: 'hot'(61 = 경고 빨강)   // 타일 카메라: 그 관절만 칠함(관절마다 자기 단계)
+    expect([tempLevel(48), tempLevel(51), tempLevel(61), tempLevel(72), tempLevel(null)]).toEqual([null, null, 'warn', 'crit', null]);   // 옛: [null, 'warn', 'bad', 'crit', null]
   });
 
   // 팀장 21:26: Go2 X 처럼 정지 잠금과 높지 않은 관절 온도(41 °C)가 붙어 온도가 잠금 원인처럼 읽혔다 → 머리표 = 잠금 까닭(서버 값만), 온도 칩은 온도 문턱(tempLevel)을 넘을 때만 경고색
-  it('정지 잠금 + 보통 온도: 머리표 «경고 · 정지 잠금 · 까닭»(서버 latch_reason · 없으면 까닭 미상), 정면 온도 칩은 회색 «최고 관절 온도 41 °C», 최근 경고 제목도 잠금', () => {
+  it('정지 잠금 + 보통 온도: 머리표 경고 · 정지 잠금 · 까닭(서버 latch_reason · 없으면 까닭 미상), 정면 온도 칩은 회색 최고 관절 온도 41 °C, 최근 경고 제목도 잠금', () => {
     url('?cells=on');   // 20 대 = 네 칸 없는 판이 기본 · 칸 값 시험은 네 칸을 켠 판으로
     mount('u-kim', TWENTY); feed(TWENTY, { g3: { status: 'STOP_LATCHED', ...temp([40, 41, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30]) } });
     const flag = () => tile('g3').querySelector('[data-warn-flag]')!.textContent;
     expect(flag()).toBe('경고 · 정지 잠금 · 까닭 미상');   // 칸 없음
     expect(tile('g3').dataset.tone).toBe('bad');
-    act(() => { $('.u5 .flipb').click(); });
-    const ov = tile('g3').querySelector<HTMLElement>('.cv .ov')!;
+    const ov = tile('g3').querySelector<HTMLElement>('.cv .ov')!;   // 임무 없는 로봇 = 기본이 정면(시점 단추를 누르면 오히려 뒤 보기 · A1)
     expect(ov.textContent).toBe('최고 관절 온도 41 °C'); expect(ov.style.color).toBe('');
     expect(small('g3', 'temp')).toBe('보통');
     const row = $('[aria-label="최근 경고"] [data-alert="g3"]');
@@ -431,7 +647,7 @@ describe('관제 탭', () => {
       { ...TWENTY[3], id: 'a2', name: 'A-2', status: 'STOP_LATCHED', mission: undefined },
       { ...TWENTY[3], id: 'a3', name: 'A-3', status: 'STOP_LATCHED', mission: '공정 순찰 A 2/4' },
     ];
-    mount('u-kim', R); feed(R, { a2: temp([40, 41, 42, 43, 52, 44, 45, 46, 47, 48, 49, null]) });
+    mount('u-kim', R); feed(R, { a2: temp([40, 41, 42, 43, 62, 44, 45, 46, 47, 48, 49, null]) });   // 옛: 52(주의 문턱 50 시절)
     const sub = (id: string) => $(`[aria-label="최근 경고"] [data-alert="${id}"] small`).textContent;
     const row = (id: string) => $(`[aria-label="최근 경고"] [data-alert="${id}"]`).textContent!;
     expect(sub('a1')).toBe(''); expect(sub('a2')).toBe('');
@@ -444,14 +660,14 @@ describe('관제 탭', () => {
   });
   it('정지 잠금 + 문턱 넘은 온도(61 °C): 머리표는 잠금(위험 70 °C 전까지), 온도 칩만 경고색 · 관절 이름, 잠금 없으면 전처럼 온도가 머리표', () => {
     url('?cells=on');   // 20 대 = 네 칸 없는 판이 기본 · 칸 값 시험은 네 칸을 켠 판으로
-    mount('u-kim', TWENTY); feed(TWENTY, { g3: { status: 'STOP_LATCHED', ...temp([40, 41, 42, 43, 61, 44, 45, 46, 47, 48, 49, null]) }, g5: temp([40, 41, 42, 43, 52, 44, 45, 46, 47, 48, 49, null]) });
+    // 팀장 11/30 12:54: 60 주의 · 70 위험. 옛: g3 61 = 경고('s r' · 빨강) · g5 52 = 주의
+    mount('u-kim', TWENTY); feed(TWENTY, { g3: { status: 'STOP_LATCHED', ...temp([40, 41, 42, 43, 61, 44, 45, 46, 47, 48, 49, null]) }, g5: temp([40, 41, 42, 43, 62, 44, 45, 46, 47, 48, 49, null]) });
     expect(tile('g3').querySelector('[data-warn-flag]')!.textContent).toBe('경고 · 정지 잠금 · 까닭 미상');
-    expect(tile('g3').querySelector('[data-fact="temp"]')!.className).toBe('s r');
-    expect(tile('g5').querySelector('[data-warn-flag]')!.textContent).toBe('주의 · 왼쪽 앞다리 허벅지 52 °C');
-    act(() => { $('.u5 .flipb').click(); });
+    expect(tile('g3').querySelector('[data-fact="temp"]')!.className).toBe('s w');
+    expect(tile('g5').querySelector('[data-warn-flag]')!.textContent).toBe('주의 · 앞 왼 허벅지 62 °C');
     const ov = tile('g3').querySelector<HTMLElement>('.cv .ov')!;
-    expect(ov.textContent).toBe('왼쪽 앞다리 허벅지 61 °C'); expect(ov.style.color).toBe('var(--u5-red)');
-    expect(tile('g5').querySelector<HTMLElement>('.cv .ov')!.style.color).toBe('var(--u5-amb)');   // 주의(50 °C ~) = 주황
+    expect(ov.textContent).toBe('앞 왼 허벅지 61 °C'); expect(ov.style.color).toBe('var(--u5-amb)');
+    expect(tile('g5').querySelector<HTMLElement>('.cv .ov')!.style.color).toBe('var(--u5-amb)');   // 주의(60 °C ~) = 주황
   });
 
   it('관절 위험(70 °C 이상) = 경보 칸(u5_5): 제목 · 그 로봇 정지 · 로봇 탭에서 보기, 정지는 기존 정지 길(rt.stop)로 그 로봇만', () => {
@@ -460,7 +676,8 @@ describe('관제 탭', () => {
     expect(tile('g4').dataset.tone).toBe('crit');
     const a = $('[data-alarm="g4"]');
     expect(a.querySelector('.ttl')!.textContent).toBe('경보 · K-05 관절 위험');
-    expect(a.textContent).toContain('왼쪽 뒷다리 무릎이 72 °C 입니다.');
+    expect(a.textContent).toContain('뒤 왼 종아리 72 °C · 곧 보호 동작으로 주저앉습니다 · 앉혀서 식히세요');   // 옛 「왼쪽 뒷다리 무릎이 72 °C 입니다. 로봇은 스스로 멈추지 않습니다.」
+    expect(a.textContent).not.toContain('스스로 멈추지');
     act(() => { a.querySelector<HTMLElement>('.rstop')!.click(); });
     expect(FakeWS.last.of('stop').map((m) => m.robot)).toEqual(['g4']);
     expect($$('[aria-label="최근 경고"] [data-alert]').some((e) => e.dataset.alert === 'g4')).toBe(false);   // 경보 칸에 나온 로봇은 최근 경고에서 뺌
@@ -486,7 +703,7 @@ describe('관제 탭', () => {
     expect(tile('g7').getAttribute('aria-pressed')).toBe('true');
     expect(tile('g7').classList.contains('sel')).toBe(true);
     expect($('[data-picked] .ttl').textContent).toBe('K-08');
-    expect($('[data-picked]').textContent).toContain('두 번 누르면 로봇 탭에서 열립니다. 한 번 더 누르면 고르기를 풉니다.');
+    expect($('[data-picked]').textContent).toContain('두 번 누르면 로봇 탭');
     click(tile('g7')); later();
     expect(tile('g7').dataset.sel).toBeUndefined(); expect(controlPick.get()).toBe('');
     expect(location.hash).toBe('#/control');
@@ -497,26 +714,26 @@ describe('관제 탭', () => {
     click(tile('g7')); click(tile('g6'));
     expect(tile('g6').dataset.sel).toBe('true'); expect(tile('g7').dataset.sel).toBeUndefined(); expect(controlPick.get()).toBe('g6');
   });
-  it('더블클릭 = 로봇 탭 · 넘어가기 전 고르기가 흔들리지 않음(안 고른 로봇 · 이미 고른 로봇 둘 다)', () => {
+  it('타일 더블클릭 = 로봇 탭(c35760c6 · 팀장 22:22 되돌림) · 넘어가기 전 고르기가 흔들리지 않음(안 고른 로봇 · 이미 고른 로봇 둘 다)', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     for (const already of [false, true]) {
-      mount('u-kim', TWENTY.slice(0, 8), '#/control'); feed(TWENTY.slice(0, 8));
+      fleetView.v = 'tiles'; mount('u-kim', TWENTY.slice(0, 8), '#/control'); feed(TWENTY.slice(0, 8));
       if (already) click(tile('g7'));
       const seen: string[] = []; const off = controlPick.sub(() => seen.push(controlPick.get()));
       click(tile('g7'), 1); click(tile('g7'), 2);
       expect(tile('g7').dataset.sel).toBe('true');   // dblclick 직전: 고른 채
       act(() => { tile('g7').dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 })); });
       later(); off();
-      expect(location.hash).toBe('#/fleet');
+      expect(location.hash).toBe('#/fleet'); expect($('main.u5')).toBeNull();   // 관제 지도 보기로 가지 않음
       expect(seen.slice(0, seen.indexOf('') < 0 ? seen.length : seen.indexOf(''))).toEqual(already ? [] : ['g7']);   // 넘어가기 전 «골랐다 → 풀렸다» 없음
       expect(seen.filter((x) => x === '').length).toBeLessThanOrEqual(1);   // 비움은 탭을 떠날 때 한 번뿐
       act(() => root?.unmount()); box.remove();
     }
     vi.useRealTimers();
   });
-  it('지도 보기 3D 표식 · 오른쪽 줄도 같은 규칙(고름 · 풂 · 더블클릭 로봇 탭)', () => {
+  it('지도 보기 오른쪽 줄도 같은 규칙(고름 · 풂 · 더블클릭 로봇 탭) · 떠다니는 이름표는 한 번에 로봇 탭(팀장 13:58)', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    for (const sel of ['.u5 .mks .mk3[data-r3="g7"]', '.u5 .side .rrow[data-r="K-08"]']) {
+    for (const sel of ['.u5 .side .rrow[data-r="K-08"]']) {
       mount('u-kim', TWENTY.slice(0, 8), '#/control'); feed(TWENTY.slice(0, 8));
       act(() => { seg('보기', 1).click(); });
       const el = () => $(sel) as HTMLElement;
@@ -528,12 +745,151 @@ describe('관제 탭', () => {
     vi.useRealTimers();
   });
 
-  it('두 번 누름(dblclick)도 로봇 탭 · 선택 칸 «로봇 탭에서 열기» 도 같음', () => {
+  // 팀장 13:58: 지도 보기 «선택된 로봇». 길 넷(타일 · 오른쪽 줄 · 지도 위 로봇 · 이름표) · 줄과 지도 강조가 같은 로봇 · 고르면 머리 줄 «로봇 탭에서 열기»
+  describe('W6 낮음 (app-lx 14:49)', () => {
+    it('지도 보기를 고른 뒤 로봇 탭에 갔다가 관제로 돌아오면 지도 보기 그대로', async () => {
+      mount('u-kim', TWENTY.slice(0, 8)); feed(TWENTY.slice(0, 8));
+      act(() => { seg('보기', 1).click(); });
+      expect(seg('보기', 1).getAttribute('aria-pressed')).toBe('true');
+      act(() => { location.hash = '#/fleet'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+      expect(document.querySelector('.u5')).toBeNull();
+      act(() => { location.hash = '#/control'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+      expect(seg('보기', 1).getAttribute('aria-pressed')).toBe('true');
+      act(() => { seg('보기', 0).click(); });
+      act(() => { location.hash = '#/fleet'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+      act(() => { location.hash = '#/control'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+      expect(seg('보기', 0).getAttribute('aria-pressed')).toBe('true');
+    });
+    it('고른 지도 보기는 계정이 바뀌거나 로그아웃 · 세션 끝이면 타일로 (reviewer af445168 낮음)', async () => {
+      const again = (who: string) => { act(() => root?.unmount()); root = null; box.remove(); mount(who, TWENTY.slice(0, 8)); feed(TWENTY.slice(0, 8)); };
+      mount('u-kim', TWENTY.slice(0, 8)); feed(TWENTY.slice(0, 8));
+      act(() => { seg('보기', 1).click(); });
+      again('u-kim');
+      expect(seg('보기', 1).getAttribute('aria-pressed')).toBe('true');   // 같은 계정 · 세션 그대로면 기억
+      again('u-lee');
+      expect(seg('보기', 0).getAttribute('aria-pressed')).toBe('true');   // 다른 계정은 타일
+      act(() => { seg('보기', 1).click(); });
+      const { expireAuth } = await import('../api');
+      expireAuth();   // 로그아웃(api.logout) · 401 세션 끝이 같이 부르는 endAuth
+      again('u-lee');
+      expect(seg('보기', 0).getAttribute('aria-pressed')).toBe('true');
+    });
+  });
+  describe('지도 보기 선택된 로봇', () => {
+    const S8 = () => TWENTY.slice(0, 8);
+    const toMap = () => act(() => { seg('보기', 1).click(); });
+    const row = (n: string) => $(`.u5 .side .rrow[data-r="${n}"]`) as HTMLElement;
+    const mk = (id: string) => $(`.u5 .mks .mk3[data-r3="${id}"]`) as HTMLElement;
+    const btn = () => box.querySelector<HTMLElement>('.u5 .tb [data-map-open]');
+    /** 고른 로봇: 오른쪽 줄 강조 · 이름표 강조 · 단추가 가리키는 로봇이 모두 같아야 함 */
+    const marked = () => ({ pick: controlPick.get(), rows: $$('.u5 .side .rrow[aria-pressed="true"]').map((e) => e.dataset.r), mks: $$('.u5 .mks .mk3.sel').map((e) => e.dataset.r3), btn: btn()?.dataset.mapOpen ?? null });
+    const one = (id: string, name: string) => ({ pick: id, rows: [name], mks: [id], btn: id });
+    const canvas = () => $('.u5 .big canvas#site') as HTMLElement;
+    const press = (ev: 'click' | 'dblclick', at: [number, number], to: [number, number] = at, detail = ev === 'dblclick' ? 2 : 1) => act(() => {
+      canvas().dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: at[0], clientY: at[1] }));
+      canvas().dispatchEvent(new MouseEvent(ev, { bubbles: true, detail, clientX: to[0], clientY: to[1] }));
+    });
+    /** 지도 위 로봇: 이름표 자리(transform)를 놓고 그 아래 몸통 자리를 누름(3D 투영 대신 · robotAt) */
+    const place = (id: string, x: number, y: number) => { const m = mk(id); m.style.display = ''; m.style.transform = `translate(${x}px,${y}px) translate(-50%,-100%)`; };
+    /** 로봇 탭(이 시험 파일은 옛 PC 판 · pcBoard)에서 골라진 줄의 로봇 이름 */
+    const fleetRobot = () => { const t = box.querySelector('.fl-row[aria-pressed="true"]')?.textContent ?? ''; return TWENTY.find((r) => t.includes(r.name))?.id ?? null; };
+    const unmount = () => { act(() => root?.unmount()); root = null; box.remove(); controlPick.set(''); };
+
+    it('기본 지도 보기 = 선택 없음 · 단추 없음 · 강조 없음', () => {
+      mount('u-kim', S8(), '#/control'); feed(S8()); toMap();
+      expect(marked()).toEqual({ pick: '', rows: [], mks: [], btn: null });
+    });
+    it('길 넷이 같은 선택: (a) 타일 (b) 오른쪽 줄 (c) 지도 위 로봇 (d) 이름표(로봇 탭으로)', () => {
+      // (a) 타일에서 골라 지도 보기로
+      mount('u-kim', S8(), '#/control'); feed(S8());
+      act(() => { tile('g7').click(); }); toMap();
+      expect(marked()).toEqual(one('g7', 'K-08'));
+      unmount();
+      // (b) 오른쪽 줄
+      mount('u-kim', S8(), '#/control'); feed(S8()); toMap();
+      act(() => { row('K-08').click(); });
+      expect(marked()).toEqual(one('g7', 'K-08'));
+      // (c) 지도 위 로봇 한 번 = 고름(다른 로봇으로 옮김)
+      place('g5', 300, 200); press('click', [300, 230]);
+      expect(marked()).toEqual(one('g5', 'K-06'));
+      // 끌어 돌린 뒤 떼는 click · 빈 자리 누름은 고르지 않음
+      place('g3', 600, 200); press('click', [900, 230], [600, 230]);
+      expect(controlPick.get()).toBe('g5');
+      press('click', [900, 900]);
+      expect(controlPick.get()).toBe('g5');
+      // (d) 이름표 = 바로 그 로봇의 로봇 탭(한 번 누름)
+      act(() => { mk('g3').click(); });
+      expect(location.hash).toBe('#/fleet'); expect(fleetRobot()).toBe('g3');
+    });
+    it('로봇 탭에서 열기는 선택이 있을 때만 · 누르면 그 로봇의 로봇 탭 · 지도 보기에서만', () => {
+      mount('u-kim', S8(), '#/control'); feed(S8());
+      act(() => { tile('g6').click(); });
+      expect(btn()).toBeNull();   // 타일 보기는 그대로(단추 없음)
+      toMap();
+      expect(btn()!.textContent).toBe('로봇 열기');   // 팀장 12/02 14:30 「'로봇 열기' 와 같은 형태」(FIX-LIST 다듬기 5 · C68)
+      expect(btn()!.nextElementSibling!.hasAttribute('data-demo-show')).toBe(true);   // 「데모 표시」 옆
+      act(() => { btn()!.click(); });
+      expect(location.hash).toBe('#/fleet'); expect(fleetRobot()).toBe('g6');
+    });
+    it('지도 위 로봇 두 번 누름 = 그 로봇의 로봇 탭', () => {
+      mount('u-kim', S8(), '#/control'); feed(S8()); toMap();
+      place('g4', 200, 150); press('dblclick', [200, 180]);
+      expect(location.hash).toBe('#/fleet'); expect(fleetRobot()).toBe('g4');
+    });
+    it('좁은 화면(무대를 줄여 그림)에서도 누른 자리 = 그 로봇: 화면 px 를 무대 배율로 나눠 이름표 자리와 맞춤(Chrome 390 폭)', () => {
+      mount('u-kim', S8(), '#/control'); feed(S8()); toMap();
+      const mks = $('.u5 .mks') as HTMLElement;
+      Object.defineProperty(mks, 'offsetWidth', { configurable: true, value: 1000 });
+      mks.getBoundingClientRect = () => ({ left: 0, top: 0, width: 500, height: 300, right: 500, bottom: 300, x: 0, y: 0, toJSON() {} });
+      place('g4', 400, 300); place('g2', 200, 150);   // 무대 px
+      press('click', [200, 165]);   // 화면 px = 무대 (400, 330) × 0.5
+      expect(controlPick.get()).toBe('g4');
+    });
+    it('두 번 누름 사이 카메라가 옮겨 다른 로봇이 그 자리에 와도 첫 누름의 로봇을 엶(Chrome 14:2x)', () => {
+      mount('u-kim', S8(), '#/control'); feed(S8()); toMap();
+      place('g4', 200, 150); press('click', [200, 180]);
+      expect(controlPick.get()).toBe('g4');
+      // 첫 누름 뒤 날기로 g4 는 떠나고 g2 가 그 자리로
+      place('g4', 700, 150); place('g2', 200, 150);
+      press('click', [200, 180], [200, 180], 2);
+      expect(controlPick.get()).toBe('g4');   // 두 번째 click(detail 2) 은 고르기를 바꾸지 않음
+      press('dblclick', [200, 180]);
+      expect(location.hash).toBe('#/fleet'); expect(fleetRobot()).toBe('g4');
+    });
+    it('W5: A 를 고른 뒤 빈 곳을 두 번 누르면 아무 로봇 탭도 열리지 않음(먼저 고른 A 도 아님 · app-lx 14:49)', () => {
+      mount('u-kim', S8(), '#/control'); feed(S8()); toMap();
+      place('g4', 200, 150); press('click', [200, 180]);
+      expect(controlPick.get()).toBe('g4');
+      press('click', [800, 700]); press('click', [800, 700], [800, 700], 2); press('dblclick', [800, 700]);
+      expect(location.hash).toBe('#/control');
+    });
+    it('남의 로봇(가린 요약)도 고르고 열림 · 로봇 탭은 그 화면 규칙대로', () => {
+      pcBoard.on = false;
+      const S = S8(); mount('u-lee', S, '#/control'); feed(S.filter((r) => r.owner === 'u-lee'));
+      act(() => { $('.u5 .flt [data-f="모두"]').click(); }); toMap();
+      act(() => { row('K-02').click(); });   // g1 = 박OO 담당
+      expect(marked()).toEqual(one('g1', 'K-02'));
+      act(() => { btn()!.click(); });
+      // 로봇 탭 = 지금 앱의 u4 판(pcBoard 끔): 그 로봇 카드가 골라진 채, 담당 아님 규칙(상태 볼 수 없음)대로
+      expect(location.hash).toBe('#/fleet');
+      expect(box.querySelector('.rcard.on')?.getAttribute('data-robot-row')).toBe('g1');
+    });
+    it('고르면 카메라는 지금 자리에서 그 로봇으로 날아감(컷 없음 · jsdom 에 WebGL 없음 → 글로 확인 · 사진은 Chrome)', () => {
+      expect(u5MapSrc).toContain('flyTo.current = (id) => {');
+      expect(u5MapSrc).toMatch(/flyTo\.current = \(id\) => \{[^\n]*trip = flight\(shotOf\(cam\.position, ctl\.target\), nearShot\(p\)\)/);
+      expect(u5MapSrc).toContain('useEffect(() => { if (sel) flyTo.current?.(sel); }, [sel]);');
+    });
+    it('영어판 단추 글', () => {
+      expect(en('로봇 열기')).toBe('Open robot');   // 선택 칸 단추와 같은 말
+    });
+  });
+
+  it('타일 dblclick = 로봇 탭 · 선택 칸 로봇 탭에서 열기 도 같음 (팀장 22:22)', () => {
     mount('u-kim', TWENTY.slice(0, 8)); feed(TWENTY.slice(0, 8));
     act(() => { tile('g7').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
     expect(location.hash).toBe('#/fleet');
     act(() => root?.unmount()); box.remove();
-    mount('u-kim', TWENTY.slice(0, 8), '#/control'); feed(TWENTY.slice(0, 8));
+    fleetView.v = 'tiles'; mount('u-kim', TWENTY.slice(0, 8), '#/control'); feed(TWENTY.slice(0, 8));
     act(() => { tile('g6').click(); });
     act(() => { $('[data-picked] .openb').click(); });
     expect(location.hash).toBe('#/fleet');
@@ -546,13 +902,20 @@ describe('관제 탭', () => {
     expect(tile('g2').querySelector('.cv')!.getAttribute('data-face')).toBe('live');
     expect(tile('g2').querySelector('.cv .ov')!.textContent).toBe('뒤 2 m');
     expect(tile('g2').querySelector('.chip.sim')!.textContent).toBe('시뮬');
-    expect(tile('g2').classList.contains('rehearse')).toBe(true);
+    expect(tile('g2').classList.contains('rehearse')).toBe(false);   // 팀장 11/30 03:25: 시뮬 타일도 점선(.rehearse) 없이 다른 카드와 같은 실선
     act(() => { $('.u5 .flipb').click(); });
     expect(tiles().every((t) => t.querySelector('.cv')!.getAttribute('data-face') === 'front')).toBe(true);
-    expect(tile('g3').querySelector('.cv .ov')!.textContent).toBe('최고 관절 온도');
+    expect(tile('g3').querySelector('.cv .ov')).toBeNull();   // W133: 값 없는 「최고 관절 온도」 빈 칩은 뺌
     expect(tile('g2').querySelector('.cv .ov')!.textContent).toBe('임무 중 · 정면 보기');
-    expect($('.u5 .flipb').textContent).toBe('뒤 2 m 시점으로');
+    expect($('.u5 .flipb').textContent).toBe('뒤 보기');
     expect(tile('g3').dataset.sel).toBeUndefined();
+    // A1(팀장 12/02 14:30): 「뒤 보기」 = 임무 전 로봇까지 모두 뒤 2 m · 다시 누르면 모두 정면. 글이 바뀌어도 단추 폭 고정(CSS min-width)
+    act(() => { $('.u5 .flipb').click(); });
+    expect(tiles().every((t) => t.querySelector('.cv')!.getAttribute('data-face') === 'live')).toBe(true);
+    expect(tile('g1').querySelector('.cv .ov')!.textContent).toBe('뒤 2 m');   // 임무 전 실기도 모형 뒤 2 m(카메라 흐름 새로 열지 않음)
+    expect($('.u5 .flipb').textContent).toBe('전면 보기');
+    act(() => { $('.u5 .flipb').click(); });
+    expect(tiles().every((t) => t.querySelector('.cv')!.getAttribute('data-face') === 'front')).toBe(true);
   });
 
   // 팀장 21:16: 임무 중(그 로봇에 진행 중인 run) = 뒤 1 m 따라가기 + 현장 glb · 임무 전(대기 · 정지 · 충전 · 임무 없음) = 초록 점 바닥 + 로봇을 정면에서 · 현장 없음. 시뮬 · Go2 X 도 같은 규칙
@@ -571,9 +934,13 @@ describe('관제 탭', () => {
     // 현장 판: 임무 중이면 서버 위치 그대로 현장 좌표, 임무 전이면 null(현장 glb · 가림 당김 없이 초록 바닥)
     const loc = { floor_id: 'f1', map_version_id: 'v1', x: 1, y: 2, yaw: 0, confidence: 1, updated_at: '' }, boards = new Set(['v1']);
     const on = { ...facts(TWENTY[1], 'u-kim', new Map()), onRun: true }, off = { ...on, onRun: false };
-    expect(tileView(on, false, loc, boards)).toEqual({ front: false, pose: { x: 1, z: -2, rot: Math.PI / 2 } });
-    expect(tileView(on, true, loc, boards)).toEqual({ front: true, pose: null });   // 뒤집기 = 임무 중이어도 정면 · 현장 없음(시안 u5_4 · 조정 22:03)
-    expect(tileView(off, false, loc, boards)).toEqual({ front: true, pose: null });
+    expect(tileView(on, null, loc, boards)).toEqual({ front: false, pose: { x: 1, z: -2, rot: Math.PI / 2 } });
+    expect(tileView(on, 'front', loc, boards)).toEqual({ front: true, pose: null });   // 뒤집기 = 임무 중이어도 정면 · 현장 없음(시안 u5_4 · 조정 22:03)
+    expect(tileView(off, null, loc, boards)).toEqual({ front: true, pose: null });
+    expect(tileView(off, 'rear', loc, boards)).toEqual({ front: false, pose: null });   // A1 뒤 보기: 임무 전도 뒤 · 현장은 임무 중일 때만
+    expect(tileView(on, 'rear', loc, boards)).toEqual({ front: false, pose: { x: 1, z: -2, rot: Math.PI / 2 } });
+    // 단추 글 = 누르면 될 시점: 기본에서 임무 중이 없으면(모두 이미 정면) 「뒤 보기」 · 있으면 「전면 보기」
+    expect([faceNext(null, false), faceNext(null, true), faceNext('front', true), faceNext('rear', false)]).toEqual(['rear', 'front', 'rear', 'front']);
     // Go2 X(관절 · 자세를 보내는 실기) 도 임무가 없으면 정면 · 서 있음 / 앉음은 관절 그대로
     expect(facts(TWENTY[3], 'u-kim', new Map()).onRun).toBe(false);
   });
@@ -625,7 +992,7 @@ describe('관제 탭', () => {
     expect(['c1', 'c2', 'c3', 'c4'].map((id) => tile(id).dataset.live ?? '-')).toEqual(['-', '-', '-', '1']);   // c4 = 세 조건 모두 맞는 대조군
   });
 
-  it('걷기 판정 문턱 0.05 m/s(rt 가 속도를 0.1 자리까지만 견주므로 그 반 · 가장 느린 시뮬 이동 0.2 보다 아래 · 로봇 탭 robotu4 «서 있음» 0.05 와 같음)', () => {
+  it('걷기 판정 문턱 0.05 m/s(rt 가 속도를 0.1 자리까지만 견주므로 그 반 · 가장 느린 시뮬 이동 0.2 보다 아래 · 로봇 탭 robotu4 서 있음 0.05 와 같음)', () => {
     expect(WALK_MIN_SPEED).toBe(0.05);
     expect(walking('walk', null, 0)).toBe(false);       // 조종권 쥔 채 0 축(K-04 · 06 · 08)
     expect(walking('walk', null, 0.049)).toBe(false);
@@ -670,7 +1037,7 @@ describe('관제 탭', () => {
   });
   it('구독하지 않는 로봇(summary)도 관절값이 오면 관절을 먼저 쓴다(갈래로 막지 않음)', () => {
     expect(u5Src).not.toMatch(/summary \? null : jointsNow/);
-    expect(u5Src).toMatch(/q: lerp\(jointsNow\(id\), rt\.now\(\)\)/);
+    expect(u5Src).toMatch(/\.\.\.poseNow\(id\)/);   // 큰 보기와 같은 poseNow(12/03)
   });
   // 팀장 20:55: Go2 X 가 일어섰는데 앉아 있게 그려졌다(잠금 상태 = 엎드림이 관절 · 자세 보고보다 앞섬) → 관절 > 자세 보고 > 상태 > 선 자세
   it('자세 순서: 서버 관절이 오면 관절 · 없으면 자세 보고(STANDING 이면 잠금이어도 서 있음) · 보고도 없을 때만 상태(잠금 = 엎드림)', () => {
@@ -695,24 +1062,63 @@ describe('관제 탭', () => {
     act(() => { seg('보기', 1).click(); });
     expect($('[aria-label="로봇 타일"]')).toBeNull();
     expect($('.u5 .big canvas#site')).not.toBeNull();
-    expect($$('.u5 .side .rrow')).toHaveLength(20);
+    // 오른쪽 목록 = 임무 중 · 근무조 · 대기조(팀장 12/02 15:20). 칸 머리 수 합 = 20 대 전부 · 처음은 근무조 펼침 · 대기조 접힘(이름 셋 외 n)
+    const heads = () => $$('.u5 .side .mhead b').map((b) => Number(b.textContent));
+    expect(heads().reduce((a, b) => a + b, 0)).toBe(20);
+    const shown = $$('.u5 .side .rrow').length, peek = $('[data-map-peek="rest"]');
+    expect(shown).toBeLessThan(20); expect(peek).not.toBeNull();
+    act(() => { (peek as HTMLElement).click(); });   // 대기조를 펼치면 근무조가 접힘
+    expect($('[data-map-shift="rest"]')!.querySelectorAll('.rrow')).toHaveLength(Number($('[data-map-shift="rest"] .mhead b')!.textContent));
+    expect($('[data-map-shift="duty"] [aria-expanded]')!.getAttribute('aria-expanded')).toBe('false');
     expect($$('.u5 .mks .mk3')).toHaveLength(20);
     expect($$('.u5 .mks .mk3').every((e) => e.style.display === 'none')).toBe(true);   // 위치가 오기 전에는 표지를 그리지 않음
     act(() => { seg('보기', 0).click(); });
-    expect(tiles()).toHaveLength(20);   // 타일도 지도 보기도 20 대 전부(팀장 02:41)
+    expect(tiles()).toHaveLength(8);
+    expect(groupNumber()).toBe('1 / 3');
   });
 
-  it('지도 보기 이름표: 시뮬 로봇은 경고가 있어도 시안 K-08 꼴(파란 점선 · 상자 아이콘)', () => {
+  it('지도 보기 목록 한 화면 맞춤(Codex 16:06 · 조정 16:07): 넘치면 펼친 칸도 접고 · 그래도 넘치면 임무 중 줄을 한 줄 꼴 · 스크롤로 풀지 않음', () => {
+    const sh = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollHeight'), ch = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+    let over = 0;   // 넘침 흉내: 단계(data-fit)가 over 보다 작으면 내용이 칸보다 큼
+    Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get() { return this.classList?.contains('mlist') && Number(this.dataset.fit) < over ? 900 : 834; } });
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get() { return this.classList?.contains('mlist') ? 834 : 0; } });
+    try {
+      over = 1; mount('u-kim', TWENTY); feed(TWENTY);
+      act(() => { seg('보기', 1).click(); });
+      expect($('.u5 .mlist')!.getAttribute('data-fit')).toBe('1');
+      expect($$('.u5 .mlist [aria-expanded="true"]')).toHaveLength(0);   // 근무조도 접힌 한 줄
+      expect($('[data-map-peek="duty"]')).not.toBeNull();
+      act(() => { root?.unmount(); }); root = null; box.remove();
+      over = 2; mount('u-kim', TWENTY); feed(TWENTY);
+      act(() => { seg('보기', 1).click(); });
+      expect($('.u5 .mlist')!.getAttribute('data-fit')).toBe('2');
+      // 사용자가 머리 줄을 눌러 펼친 칸은 지킴(조정 16:16): 임무 중 줄을 줄이고, 그래도 넘치면 펼친 칸 안 남는 로봇을 「외 N」 한 줄로
+      over = 3;
+      act(() => { $<HTMLElement>('[data-map-shift="duty"] .mhead')!.click(); });
+      expect($('[data-map-shift="duty"] .mhead')!.getAttribute('aria-expanded')).toBe('true');
+      expect($('.u5 .mlist')!.getAttribute('data-fit')).toBe('3');
+      expect($('[data-map-peek="duty"]')!.textContent).toMatch(/외 \d+$|^[^외]+$/);
+      over = 0;
+    } finally {
+      if (sh) Object.defineProperty(HTMLElement.prototype, 'scrollHeight', sh); else delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
+      if (ch) Object.defineProperty(HTMLElement.prototype, 'clientHeight', ch); else delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
+    }
+  });
+
+  // GATE d279366c(W15): 경고는 시뮬 색보다 먼저(머리 줄 경고 수 = 3D 빨간 이름표 수). 경고 없는 시뮬은 그대로 K-08 꼴
+  it('지도 보기 이름표: 경고 시뮬 로봇은 경고 빨강(시뮬 파랑보다 먼저) · 경고 없는 시뮬은 시안 K-08 꼴', () => {
     const R: Robot[] = [
       { id: 'a1', name: 'K-21', owner: 'u-kim', ownerName: '김OO', battery: 70, online: true, seenAt: '14:05:20', status: 'ERROR' },
       { id: 's1', name: 'S-01', owner: 'u-kim', ownerName: '김OO', battery: 70, online: true, seenAt: '14:05:20', status: 'ERROR', sim: true },
+      { id: 's2', name: 'S-02', owner: 'u-kim', ownerName: '김OO', battery: 70, online: true, seenAt: '14:05:20', status: 'IDLE', sim: true },
     ];
     mount('u-kim', R); feed(R);
     act(() => { seg('보기', 1).click(); });
     const mk = (id: string) => $(`.u5 .mks .mk3[data-r3="${id}"]`) as HTMLElement;
     expect(mk('a1').classList.contains('r')).toBe(true);
-    expect(mk('s1').classList.contains('sim')).toBe(true);
-    expect(mk('s1').classList.contains('r')).toBe(false);
+    expect(mk('s1').classList.contains('r')).toBe(true);
+    expect(mk('s1').classList.contains('sim')).toBe(false);
+    expect(mk('s2').classList.contains('sim')).toBe(true);
   });
   it('작은 지도를 두 번 누르면 지도 보기로(팀장 00:22 · 시안 밖): 한 번 누름으로는 넘어가지 않음 · 작은 지도 자리에서 자라 넘어감 · 위 단추로 가면 자라지 않음 · 고른 로봇 없으면 다가갈 대상 없음', () => {
     mount('u-kim', TWENTY); feed(TWENTY);
@@ -729,6 +1135,47 @@ describe('관제 탭', () => {
     act(() => { seg('보기', 1).click(); });
     expect($('.u5 .big')!.hasAttribute('data-from-mini')).toBe(false);
   });
+  it('[팀장 12/03 03:46] 작은 지도: 대기 = 점 · 임무 중 · 고름 · 마우스 올림만 이름 · 점이나 이름을 누르면 그 로봇을 고름(타일 · 오른쪽 칸 같은 로봇) · 고른 이름 다시 = 풂', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const floor = (id: string, v: string | null) => ({ id, building_id: 'b', name: '1층', level: 1, approved_version_id: v });
+    const sites = vi.spyOn(api, 'sites').mockResolvedValue({ next_cursor: null, items: [
+      { id: 'demo', name: '공장 터', purpose: 'SIM', demo: true, buildings: [{ id: 'b', site_id: 'demo', name: '공장', floors: [floor('f1', 'fac')] }] }] } as never);
+    try {
+      const at = (x: number) => ({ location: { floor_id: 'f1', map_version_id: 'fac', x, y: -50, yaw: 0, confidence: 1, updated_at: '' } } as never);
+      // 12/03 07:25 팀장 「교대하면 작은 지도도 같이」: 점 = 지도 보기 mapDots(대기조 대기) · k3 만 대기조
+      const SH = EIGHT.map((r) => ({ ...r, shiftGroup: r.id === 'k3' ? 'STANDBY' : 'ON_DUTY' }) as Robot);
+      mount('u-kim', SH); feed(SH, { k3: at(100), k4: { ...(at(101) as object), ...RUN() } });
+      await act(async () => {});
+      const name = (id: string) => EIGHT.find((r) => r.id === id)!.name;
+      const lab = (id: string) => $(`.u5 .mini [data-dot-label="${id}"]`);
+      const hover = (id: string, on: boolean) => act(() => { $(`.u5 .mini .dotm[data-dot="${id}"]`).dispatchEvent(new MouseEvent(on ? 'pointerover' : 'pointerout', { bubbles: true })); });
+      expect(lab('k3')).toBeNull(); expect(lab('k4')!.textContent).toBe(name('k4'));   // 대기 k3 = 이름 없는 점 · 임무 중 k4 = 이름표
+      hover('k3', true); expect(lab('k3')!.textContent).toBe(name('k3'));   // 마우스를 올리면 이름표
+      expect(lab('k3')!.style.top).not.toBe(lab('k4')!.style.top);   // 붙은 두 점 이름표가 같은 자리에 겹치지 않음
+      hover('k3', false); expect(lab('k3')).toBeNull();
+      act(() => { $('.u5 .mini .dotm[data-dot="k4"]').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
+      expect(controlPick.get()).toBe('k4');
+      expect(tile('k4').dataset.sel).toBe('true');
+      expect($('.u5 .side')!.textContent).toContain(name('k4'));
+      expect(lab('k3')).toBeNull(); hover('k3', true);
+      act(() => { lab('k3')!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
+      expect(controlPick.get()).toBe('k3'); expect($('.u5 .side')!.textContent).toContain(name('k3'))   /* 대기조 k3 는 벽 타일 밖(접힌 대기조) · 오른쪽 칸이 같은 로봇 */; expect(lab('k3')!.getAttribute('aria-pressed')).toBe('true');
+      hover('k3', false); expect(lab('k3')!.textContent).toBe(name('k3'));   // 고르면 마우스를 떼도 대기 로봇 이름표
+      act(() => { lab('k3')!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
+      act(() => { vi.advanceTimersByTime(UNPICK_MS + 10); });
+      expect(controlPick.get()).toBe('');
+      // K1: 키보드 Enter · Space 로도 고름 · K4: 이름표의 Enter 는 작은 지도(지도 보기 열기)로 올라가지 않음
+      const key = (el: Element, k: string) => act(() => { el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })); });
+      key(lab('k4')!, 'Enter');
+      expect(controlPick.get()).toBe('k4'); expect(tile('k4').dataset.sel).toBe('true'); expect(lab('k4')!.getAttribute('aria-pressed')).toBe('true');
+      expect($('.u5 .big')).toBeNull();
+      hover('k3', true); key(lab('k3')!, ' ');
+      expect(controlPick.get()).toBe('k3'); expect($('.u5 .side')!.textContent).toContain(name('k3'))   /* 대기조 k3 는 벽 타일 밖(접힌 대기조) · 오른쪽 칸이 같은 로봇 */;
+      expect($('.u5 .big')).toBeNull();
+      key($('.u5 .mini[data-to-map]')!, 'Enter');   // 대조: 작은 지도 칸 자체의 Enter 는 지도 보기
+      expect($('.u5 .big')).not.toBeNull();
+    } finally { sites.mockRestore(); vi.useRealTimers(); }
+  });
   it('고른 로봇: 작은 지도에서 그 점만 강조(나머지 흐림 · 이름표) · 작은 지도 더블클릭 = 지도 보기에서 그 로봇으로 다가감(data-focus)', async () => {
     const floor = (id: string, v: string | null) => ({ id, building_id: 'b', name: '1층', level: 1, approved_version_id: v });
     const sites = vi.spyOn(api, 'sites').mockResolvedValue({ next_cursor: null, items: [
@@ -741,17 +1188,17 @@ describe('관제 탭', () => {
       const dot = (id: string) => $(`.u5 .mini .dotm[data-dot="${id}"]`);
       expect(dot('k3').classList.contains('sel')).toBe(true); expect(dot('k4').classList.contains('dim')).toBe(true);
       expect($('.u5 .mini .dotl.sel')!.textContent).toBe(EIGHT.find((r) => r.id === 'k3')!.name);
-      // 고를 때도 확대 · 이동 없음(팀장 02:03): k4(20 m 동쪽 = 그림 70 px = 작은 지도 8.75 px) 는 k3 에서 1 배 그대로 9 px · 바탕 그림 크기 · 자리 그대로
+      // 고를 때도 확대 · 이동 없음(팀장 02:03): k4(20 m 동쪽 = 3D Top 그림 20 × 3.5 × 0.125 = 8.75 px · W103) 는 k3 에서 1 배 그대로 9 px · 바탕 그림 크기 · 자리 그대로
       expect($('.u5 .mini')!.dataset.zoom).toBeUndefined();
       const px = (id: string) => { const m = /calc\(50% ([+-]) (-?\d+)px\)/.exec(dot(id).style.left)!; return (m[1] === '-' ? -1 : 1) * Number(m[2]); };
       expect(Math.abs(px('k4') - px('k3') - 8.75)).toBeLessThanOrEqual(1);
-      expect(($('.u5 .mini') as HTMLElement).style.backgroundSize).toBe('');
+      expect(($('.u5 .mini') as HTMLElement).style.backgroundSize).toBe(''); expect($('.u5 .mini [data-mini-img]')).toBeNull();
       act(() => { $('.u5 .mini[data-to-map]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 })); });
       expect($('.u5 .big')!.getAttribute('data-focus')).toBe('k3');
     } finally { sites.mockRestore(); }
   });
 
-  it('운영 관리자도 같은 틀(u5_6) · 처음은 «내 로봇»만, «모두»로 받은 목록 전부', () => {
+  it('운영 관리자도 같은 틀(u5_6) · 처음은 내 로봇만, 모두로 받은 목록 전부', () => {
     const S8 = TWENTY.slice(0, 8);
     mount('u-lee', S8); feed(S8.filter((r) => r.owner === 'u-lee'));
     expect($('h1').textContent).toBe('관제');
@@ -776,7 +1223,7 @@ describe('관제 탭', () => {
     expect(order([G(sim), G(demo, true), G({ ...real, status: 'ERROR' as const }), G({ ...sim, id: 's2', status: 'ERROR' as const })]).map((f) => f.x.id)).toEqual(['x', 's2', 'd', 's']);
   });
 
-  it('끊긴 로봇(u5_1 K-07): 칸 위 «다시 연결 중 · 마지막 화면 HH:MM» · 배터리는 값만(시안 «49 %») · 끊긴 시각은 연결 칸 «연결 중 HH:MM 끊김»', () => {
+  it('끊긴 로봇(u5_1 K-07): 칸 위 다시 연결 중 · 마지막 화면 HH:MM · 배터리는 값만(시안 49 %) · 끊긴 시각은 연결 칸 연결 중 HH:MM 끊김', () => {
     const R = SOME('g0', 'g3', 'g15'); mount('u-kim', R); feed(R);
     expect(tile('g15').querySelector('.lk')!.textContent).toBe('다시 연결 중마지막 화면 14:05');
     expect(fact('g15', 'battery')).toBe('70 %');
@@ -854,13 +1301,13 @@ describe('관제 탭', () => {
     expect(location.hash).toBe('#/fleet');
   });
 
-  it('한 번도 연결된 적 없는 로봇(연결 전)은 경고가 아니다: 테두리 · 머리표 · 경고 수 · 경보 칸 · 최근 경고 없음, «연결 끊김» 글자 없음', () => {
+  it('한 번도 연결된 적 없는 로봇(연결 전)은 경고가 아니다: 테두리 · 머리표 · 경고 수 · 경보 칸 · 최근 경고 없음, 연결 끊김 글자 없음', () => {
     const pre: Robot[] = ['p1', 'p2'].map((id, i) => ({ id, name: `Go2-${i + 7}`, owner: 'u-park', ownerName: '박OO', battery: null, online: false, seenAt: '', status: null, attention: ['OFFLINE'] }));
     mount('u-park', pre); feed(pre);   // 운영 관리자 = 받은 로봇 상태로 센 경고 수(총괄은 서버 요약 값 · 아래 시험)
     expect(tiles()).toHaveLength(2);
     expect(tiles().every((t) => t.dataset.tone === undefined && !t.querySelector('[data-warn-flag]'))).toBe(true);
     expect($('[data-sum="경고"] b').textContent).toBe('0');
-    expect($$('.u5 .tb .cnt').map((e) => e.dataset.sum)).toEqual(['임무 중', '충전', '점검', '연결 중', '시뮬', '경고', '주의']);   // 시안 칸 줄 그대로 · 0 이면 0
+    expect($$('.u5 .tb .cnt').map((e) => e.dataset.sum)).toEqual(['임무 중', '충전', '점검', '연결 중', '대기', '시뮬', '경고', '주의']);   // 시안 칸 줄 그대로 · 0 이면 0
     expect(['연결 중', '시뮬'].map((k) => $(`[data-sum="${k}"] b`).textContent)).toEqual(['0', '0']);
     expect($('[data-alarm]')).toBeNull();
     expect($$('[aria-label="최근 경고"] [data-alert]')).toHaveLength(0);
@@ -877,14 +1324,14 @@ describe('관제 탭', () => {
     expect($('[aria-label="최근 경고"]').textContent).not.toContain('미확인');
   });
 
-  it('끝난 임무(state.run COMPLETED · 목록 current_run 없음)는 진행 막대 · «할 일» 을 남기지 않고 임무 전 꼴(01:02 K-07)', () => {
+  it('끝난 임무(state.run COMPLETED · 목록 current_run 없음)는 진행 막대 · 할 일을 남기지 않고 임무 전 꼴(01:02 K-07)', () => {
     const L: Robot[] = EIGHT.map((r) => (r.id === 'k7' ? { ...r, online: true, status: 'IDLE' as const, mission: undefined } : r));
     mount('u-kim', L); feed(L, { k7: { run: { run_id: 'r9', status: 'COMPLETED', step: 0, wait_reason: null, fail_code: null, progress: { done: 34, total: 36 } } }, k2: RUN() });
     expect(tile('k7').textContent).not.toContain('할 일'); expect(tile('k7').dataset.live).toBeUndefined();
     expect(tile('k7').querySelector('[data-face]')!.getAttribute('data-face')).toBe('front');
     expect(tile('k2').textContent).toContain('할 일 2 / 4');   // 도는 임무는 그대로
   });
-  it('서버가 임무를 PAUSED(LINK_LOST)로 두면 타일 칸에 시안 상태 표지 «일시정지 · 연결 끊김»', () => {
+  it('서버가 임무를 PAUSED(LINK_LOST)로 두면 타일 칸에 시안 상태 표지 일시정지 · 연결 끊김', () => {
     mount('u-kim', EIGHT); feed(EIGHT, { k2: { run: { run_id: 'r1', status: 'PAUSED', wait_reason: 'LINK_LOST', progress: { done: 1, total: 4 } } } });
     expect(tile('k2').querySelector('.stb[data-paused]')!.textContent).toBe('임무 멈춤');   // 배지 글(팀장 01:17) · 까닭은 title
     expect(tile('k2').querySelector<HTMLElement>('.stb[data-paused]')!.title).toBe('일시정지 · 연결 끊김');
@@ -892,37 +1339,103 @@ describe('관제 탭', () => {
     expect(tile('k1').querySelector('[data-paused]')).toBeNull();
   });
 
-  it('작은 지도 점(팀장 00:36 · 층 대조): demo 플래그가 없어도 위치 판이 작은 지도 그림의 층 꼴(1800 × 1120 · 0.5 m/px · 원점 (0, -560))이면 시뮬 · 데모 · 실기 모두 점 · 다른 꼴 판 · 판 못 받음은 뺌', async () => {
-    resetSiteBoards();
-    const ver = vi.spyOn(api, 'version').mockImplementation(async (id: string) => {
-      if (id === 'other') return { id, width: 3200, height: 2000, resolution: 0.2857, origin: [-7.1, -565.7, 0] } as never;
-      if (id === 'gone') throw new Error('404');
-      return { id, width: 1800, height: 1120, resolution: 0.5, origin: [0, -560, 0] } as never;
-    });
-    try {
-      const at = (v: string) => ({ location: { floor_id: 'f1', map_version_id: v, x: 100, y: -50, yaw: 0, confidence: 1, updated_at: '' } } as never);
-      const R = EIGHT.map((r, i) => (i === 1 ? { ...r, sim: true } : r));
-      mount('u-kim', R); feed(R, { k1: at('fac'), k2: at('fac'), k3: at('fac'), k4: at('other'), k5: at('gone') });
-      await act(async () => {}); await act(async () => {});
-      expect($$('.u5 .mini .dotm').map((e) => e.dataset.dot).sort()).toEqual(['k1', 'k2', 'k3']);
-      expect(ver.mock.calls.map((c) => c[0]).sort()).toEqual(['fac', 'gone', 'other']);   // 판마다 한 번
-    } finally { ver.mockRestore(); resetSiteBoards(); }
+  // W52(팀장 11:21 「등록한 지도는 실제 지도 · 데모도 실제 로봇」): 예전 두 시험(판 꼴 1800 × 1120 만 점 · 데모 현장 승인 판만 시안 변환 25 + u·3.5)을 뺌.
+  //  작은 지도 = 고른 로봇(없으면 가장 많은 로봇)의 위치 판 그림 · 판 좌표 · 축척 그대로 · 데모 현장 판 · 실기 판 같은 식
+  it('현장 1층 공장 판에서도 데모와 시뮬 로봇의 작은 지도 점을 실제 위치에 표시한다', async () => {
+    vi.spyOn(api, 'version').mockResolvedValue({
+      ...BOARD('field'), width: 3200, height: 2000, resolution: 1 / 3.5, origin: [-25 / 3.5, (20 - 2000) / 3.5, 0],
+    } as never);
+    const R = EIGHT.map((r, i) => i < 2 ? { ...r, sim: true, demo: i === 0 } : r);
+    const location = { floor_id: 'f1', map_version_id: 'field', x: 449.95, y: -284.51, yaw: 0, confidence: 1, updated_at: '' };
+    mount('u-kim', R); feed(R, { k1: { location }, k2: { location: { ...location, x: 100, y: -50 } } });
+    await act(async () => {});
+    const mini = $('.u5 .mini');
+    expect(mini.dataset.miniBoard).toBe('field');
+    expect(mini.dataset.miniTop).toBe('true');
+    const d = mini.querySelector<HTMLElement>('[data-dot="k1"]');
+    expect([d?.style.left, d?.style.top]).toEqual(['calc(50% + 0px)', '127px']);
+    expect(mini.querySelector('[data-dot="k2"].sim')).not.toBeNull();
   });
-  it('작은 지도 점: /sites 의 demo 현장 층 승인 판(approved_version_id)과 위치 판 id 가 같을 때만, 서버 m → 시안 그림 px(25 + u·3.5, 20 + v·3.5)', async () => {
-    // app-lx 공장 판: 1800 × 1120 · 0.5 m/px · origin (0, -560) — 크기는 보지 않고 판 id 로만 가름
+  it('작은 지도 판(W52): 가장 많은 로봇이 선 판 하나 · 판마다 한 번 받음 · 그 판 위 로봇만 점(데모 · 시뮬 · 실기 같음) · 판 못 받음은 그림 · 점 없음', async () => {
+    const ver = vi.spyOn(api, 'version').mockImplementation(async (id: string) => { if (id === 'gone') throw new Error('404'); return { ...BOARD(id), ...(id === 'other' ? { width: 1600, height: 1000, resolution: 0.5, origin: [0, -480, 0] } : {}) } as never; });
+    const at = (v: string) => ({ location: { floor_id: 'f1', map_version_id: v, x: 100, y: -50, yaw: 0, confidence: 1, updated_at: '' } } as never);
+    const R = EIGHT.map((r, i) => (i === 1 ? { ...r, sim: true } : r));
+    mount('u-kim', R); feed(R, { k1: at('fac'), k2: at('fac'), k3: at('fac'), k4: at('other'), k5: at('gone') });
+    await act(async () => {}); await act(async () => {});
+    expect($('.u5 .mini')!.getAttribute('data-mini-board')).toBe('fac');
+    expect($('.u5 .mini')!.dataset.miniTop).toBe('true'); expect($('.u5 .mini [data-mini-img]')).toBeNull();   // W103: 현장 판(공장 꼴) = 3D Top 그림
+    expect($$('.u5 .mini .dotm').map((e) => e.dataset.dot).sort()).toEqual(['k1', 'k2', 'k3']);
+    expect(ver.mock.calls.map((c) => c[0])).toContain('fac');   // 타일 3D 현장 판정(useSiteBoards)도 판을 받으므로 수는 세지 않음
+    act(() => { tile('k5').click(); }); await act(async () => {}); await act(async () => {});   // 고른 로봇 판을 못 받으면 그림 · 점 없음(엉뚱한 판 대신)
+    expect($('.u5 .mini [data-mini-img]')).toBeNull(); expect($$('.u5 .mini .dotm')).toHaveLength(0);
+    act(() => { tile('k4').click(); }); await act(async () => {}); await act(async () => {});   // 고른 로봇 판 = 그 판 그림 · 그 판 위 점만
+    expect($('.u5 .mini')!.getAttribute('data-mini-board')).toBe('other');
+    expect($('.u5 .mini')!.dataset.miniTop).toBeUndefined(); expect($('.u5 .mini [data-mini-img]')!.getAttribute('src')).toBe(api.imageUrl('other'));   // 현장 꼴이 아닌 등록 판만 W52 판 그림
+    expect($$('.u5 .mini .dotm').map((e) => e.dataset.dot)).toEqual(['k4']);
+  });
+  it.each(['real', 'demo', 'sim'] as const)('작은 지도 등록 판 그림 = 실기 로봇일 때만(mai 20:45 · GATE 3d2468c3): 같은 비현장 판 위 데모 · 시뮬 = 3D Top 바탕 · 그 점 · 경로 없음 (%s)', async (kind) => {
+    vi.spyOn(api, 'version').mockImplementation(async (id: string) => ({ ...BOARD(id), ...(id === 'other' ? { width: 1600, height: 1000, resolution: 0.5, origin: [0, -480, 0] } : {}) } as never));
+    const at = (v: string) => ({ location: { floor_id: 'f1', map_version_id: v, x: 100, y: -50, yaw: 0, confidence: 1, updated_at: '' } } as never);
+    const R = EIGHT.map((r) => (r.id === 'k1' ? { ...r, ...(kind === 'sim' ? { sim: true } : kind === 'demo' ? { demo: true } : {}) } : r));
+    mount('u-kim', R); feed(R, { k1: at('other') });
+    await act(async () => {}); await act(async () => {});
+    act(() => { tile('k1').click(); }); await act(async () => {}); await act(async () => {});
+    const mini = $('.u5 .mini');
+    if (kind === 'real') {
+      expect(mini.getAttribute('data-mini-board')).toBe('other'); expect(mini.dataset.miniTop).toBeUndefined();
+      expect($('.u5 .mini [data-mini-img]').getAttribute('src')).toBe(api.imageUrl('other')); expect($$('.u5 .mini .dotm').map((e) => e.dataset.dot)).toEqual(['k1']);
+    } else {
+      expect(mini.dataset.miniTop).toBe('true'); expect(box.querySelector('.u5 .mini [data-mini-img]')).toBeNull();
+      expect($$('.u5 .mini .dotm')).toHaveLength(0); expect($$('.u5 .mini [data-mini-route]')).toHaveLength(0);   // Top 에 자리가 없는 판 = 점 · 경로를 그리지 않음
+    }
+  });
+  it('작은 지도: 고른 시뮬이 3D 모형 세계 판(지형 코스)에 있으면 그 판 위에서 본 그림 위에 점 · 고르지 않으면 예전대로(12/03 K-10)', async () => {
+    vi.spyOn(api, 'version').mockImplementation(async (id: string) => ({ ...BOARD(id), ...(id === 'course' ? { width: 1600, height: 1000, resolution: 0.05, origin: [-40, -25, 0], model_sha256: 'abc', source: 'IMPORT' } : {}) } as never));
+    const at = (v: string) => ({ location: { floor_id: 'f1', map_version_id: v, x: 1, y: -2, yaw: 0, confidence: 1, updated_at: '' } } as never);
+    const R = EIGHT.map((r) => (r.id === 'k1' ? { ...r, sim: true } : r));
+    mount('u-kim', R); feed(R, { k1: at('course'), k2: at('fac') });
+    await act(async () => {}); await act(async () => {});
+    expect($('.u5 .mini')!.getAttribute('data-mini-board')).toBe('fac'); expect($$('.u5 .mini .dotm').map((e) => e.dataset.dot)).toEqual(['k2']);
+    act(() => { tile('k1').click(); }); await act(async () => {}); await act(async () => {});
+    const mini = $('.u5 .mini');
+    expect(mini.getAttribute('data-mini-board')).toBe('course'); expect(mini.dataset.miniTop).toBeUndefined();
+    expect($('.u5 .mini [data-mini-img]').getAttribute('src')).toBe(api.mapThumbUrl('course', 'abc')); expect($('.u5 .mini [data-mini-img]').style.filter).toBe('');
+    expect($$('.u5 .mini .dotm').map((e) => e.dataset.dot)).toEqual(['k1']);
+  });
+  it('작은 지도: 데모 현장(시뮬 월드) 층인 3D 모형 세계 판도 Top 그림이 아닌 제 그림 위에 점(12/04 운영 실측 K-10)', async () => {
+    vi.spyOn(api, 'version').mockImplementation(async (id: string) => ({ ...BOARD(id), ...(id === 'course' ? { width: 672, height: 572, resolution: 0.1, origin: [-0.1, -0.1, 0], model_sha256: 'abc', source: 'IMPORT' } : {}) } as never));
+    vi.spyOn(api, 'sites').mockResolvedValue({ next_cursor: null, items: [
+      { id: 'simw', name: '시뮬 월드', purpose: 'SIM', demo: true, buildings: [{ id: 'b', site_id: 'simw', name: '지형 코스', sim_world_id: 'terrain_course', floors: [{ id: 'f1', building_id: 'b', name: '1층', level: 1, approved_version_id: 'course' }] }] },
+    ] } as never);
+    const at = (v: string) => ({ location: { floor_id: 'f1', map_version_id: v, x: 30, y: 25, yaw: 0, confidence: 1, updated_at: '' } } as never);
+    const R = EIGHT.map((r) => (r.id === 'k1' ? { ...r, sim: true } : r));
+    mount('u-kim', R); feed(R, { k1: at('course') });
+    await act(async () => {}); await act(async () => {});
+    act(() => { tile('k1').click(); }); await act(async () => {}); await act(async () => {});
+    const mini = $('.u5 .mini');
+    expect(mini.getAttribute('data-mini-board')).toBe('course'); expect(mini.dataset.miniTop).toBeUndefined();
+    expect($('.u5 .mini [data-mini-img]').getAttribute('src')).toBe(api.mapThumbUrl('course', 'abc'));
+    expect($$('.u5 .mini .dotm').map((e) => e.dataset.dot)).toEqual(['k1']);
+  });
+  it('작은 지도 점(W52 · W103): 데모 현장 승인 판 · 실기 현장 판이 같은 꼴이면 같은 자리(3D Top 그림 위 · 시안 변환 25 + u·3.5 × 0.125)', async () => {
     const floor = (id: string, v: string | null) => ({ id, building_id: 'b', name: '1층', level: 1, approved_version_id: v });
     const sites = vi.spyOn(api, 'sites').mockResolvedValue({ next_cursor: null, items: [
-      { id: 'demo', name: '공장 터', purpose: 'SIM', demo: true, buildings: [{ id: 'b', site_id: 'demo', name: '공장', floors: [floor('f1', 'fac-1800x1120')] }] },
-      { id: 'other', name: '다른 시뮬', purpose: 'SIM', demo: false, buildings: [{ id: 'b2', site_id: 'other', name: '창고', floors: [floor('f2', 'sim-760x440')] }] },
+      { id: 'demo', name: '공장 터', purpose: 'SIM', demo: true, buildings: [{ id: 'b', site_id: 'demo', name: '공장', floors: [floor('f1', 'demo-v')] }] },
+      { id: 'real', name: '실기 현장', purpose: 'REAL', buildings: [{ id: 'b2', site_id: 'real', name: '창고', floors: [floor('f2', 'real-v')] }] },
     ] } as never);
     try {
-      const at = (v: string | null, x = 100, y = -50) => ({ location: { floor_id: 'f1', map_version_id: v, x, y, yaw: 0, confidence: 1, updated_at: '' } } as never);
-      mount('u-kim', EIGHT); feed(EIGHT, { k3: at('fac-1800x1120'), k4: at('sim-760x440'), k5: at(null) });
+      const at = (v: string) => ({ location: { floor_id: 'f1', map_version_id: v, x: 100, y: -50, yaw: 0, confidence: 1, updated_at: '' } } as never);
+      mount('u-kim', EIGHT); feed(EIGHT, { k3: at('demo-v'), k1: at('real-v') });
       await act(async () => {});
-      const d = $$('.u5 .mini .dotm');
-      expect(d.map((e) => e.dataset.dot)).toEqual(['k3']);
-      // x 100 m → 25 + 350 = 375 px, y -50 m(v = 50) → 20 + 175 = 195 px. 작은 지도 = 그림 1/8, 가운데 기준 -200
-      expect([d[0].style.left, d[0].style.top]).toEqual(['calc(50% - 153px)', '24px']);
+      const spot = async (id: string) => { act(() => { tile(id).click(); }); await act(async () => {}); await act(async () => {}); const d = $(`.u5 .mini .dotm[data-dot="${id}"]`); return [d.style.left, d.style.top]; };
+      // 그림 px (25 + 100 × 3.5, 20 + 50 × 3.5) × 0.125 = (46.9, 24.4) · 가운데 기준 (-153.1, -100.6) -> left 50% - 153 · top 125 - 101 = 24
+      const demo = await spot('k3'), real = await spot('k1');
+      expect(demo).toEqual(['calc(50% - 153px)', '24px']); expect(real).toEqual(demo);
+      const t = miniTopPx(100, -50, 1); expect([t.dx, t.dy].map((n) => Math.round(n * 10) / 10)).toEqual([-153.1, -100.6]);
+      const q = miniPx(BOARD('x'), 400, 250, 100, -50); expect([q.dx, q.dy].map((n) => Math.round(n * 10) / 10)).toEqual([-155.6, -102.2]);
+      expect(miniBoard([{ id: 'a', v: 'p' }, { id: 'b', v: 'q' }, { id: 'c', v: 'q' }], '')).toBe('q');
+      expect(miniBoard([{ id: 'a', v: 'p' }, { id: 'b', v: 'q' }, { id: 'c', v: 'q' }], 'a')).toBe('p');
+      expect(miniBoard([{ id: 'a', v: null }], '')).toBeNull();
     } finally { sites.mockRestore(); }
   });
 
@@ -933,7 +1446,9 @@ describe('관제 탭', () => {
     const going = TWENTY.filter((r) => r.status === 'RUNNING' && r.online && !r.sim).map((r) => r.id);
     mount('u-kim', TWENTY); feed(TWENTY, runs(going));
     await act(async () => {});
-    expect([$('[data-sum="임무 중"]').dataset.src, $('[data-sum="임무 중"] b').textContent]).toEqual([undefined, String(going.length)]);
+    // 수 칸 = 지금 쪽 타일(FIX-LIST 다듬기 3 · C53) · 경고 · 주의 테두리 타일은 그 칩에만
+    const onPage = tiles().filter((t) => ['run', 'paused'].includes(t.querySelector<HTMLElement>('[data-badge]')?.dataset.badge ?? '') && !/\blv-/.test(t.className)).length;
+    expect([$('[data-sum="임무 중"]').dataset.src, $('[data-sum="임무 중"] b').textContent]).toEqual([undefined, String(onPage)]);
     expect($('[data-sum="경고"]').dataset.src).toBeUndefined();
     expect($('[data-sum="경고"] b').textContent).toBe(String(document.querySelectorAll('.u5 .tile.lv-bad, .u5 .tile.lv-crit').length));
     expect($('[data-sum="주의"] b').textContent).toBe(String(document.querySelectorAll('.u5 .tile.lv-warn').length));
@@ -999,13 +1514,13 @@ describe('관제 탭', () => {
     await act(async () => { tile('g6').click(); });
     expect(kv('위치')).toBe('제어실 앞 주도로');
   });
-  it('선택 칸: 위치 null = «위치 없음», 임무 없음 = «진행 중인 임무가 없습니다», 조종권 없음 = «없음»', async () => {
+  it('선택 칸: 위치 null = 위치 없음, 임무 없음 = 진행 중인 임무가 없습니다, 조종권 없음 = 없음', async () => {
     vi.spyOn(api, 'robot').mockResolvedValue(ROBOT({ id: 'g3', location: null, current_run: null, lease: null }) as never);
     mount('u-kim', TWENTY);
     await act(async () => { tile('g3').click(); });
-    expect([kv('임무'), kv('위치'), kv('조종')]).toEqual(['진행 중인 임무가 없습니다', '위치 없음', '없음']);
+    expect([kv('임무'), kv('위치'), kv('조종')]).toEqual(['진행 중인 임무가 없습니다', '위치 없음', '0 명']);
   });
-  it('선택 칸: 운영 관리자가 남의 로봇(요약만) = «확인 안 됨» · 상세 실패 = 까닭 한 줄 · 404 = 목록 다시 받기', async () => {
+  it('선택 칸: 운영 관리자가 남의 로봇(요약만) = 확인 안 됨 · 상세 실패 = 까닭 한 줄 · 404 = 목록 다시 받기', async () => {
     vi.spyOn(api, 'robot').mockRejectedValue({ code: 'INTERNAL', status: 500, message: '서버 오류' });
     const hid = TWENTY.slice(0, 8).map((r) => (r.owner === 'u-park' ? { ...r, unknown: 'summary' as const } : r));
     mount('u-lee', hid); feed(hid.filter((r) => r.owner === 'u-lee'));
@@ -1014,7 +1529,7 @@ describe('관제 탭', () => {
     expect([kv('임무'), kv('위치'), kv('조종')]).toEqual(['확인 안 됨', '확인 안 됨', '확인 안 됨']);
     expect($('[data-detail-err]').textContent).toBe('상세를 받지 못했습니다. 서버 오류');
   });
-  it('선택 칸: 상세 404 = «찾을 수 없음» + 목록 다시 받기(refresh 한 번), 그 밖 실패는 까닭 · 다시 받지 않음', async () => {
+  it('선택 칸: 상세 404 = 찾을 수 없음 + 목록 다시 받기(refresh 한 번), 그 밖 실패는 까닭 · 다시 받지 않음', async () => {
     for (const [rep, says, n] of [[{ code: 'NOT_FOUND', status: 404, message: '로봇을 찾을 수 없습니다.' }, '이 로봇을 찾을 수 없습니다', 1], [{ code: 'NETWORK', message: '서버에 연결하지 못했습니다.' }, '상세를 받지 못했습니다. 서버에 연결하지 못했습니다', 0]] as const) {
       vi.spyOn(api, 'robot').mockRejectedValue(rep);
       const refresh = vi.fn();
@@ -1032,7 +1547,7 @@ describe('관제 탭', () => {
     vi.spyOn(api, 'robot').mockResolvedValue(ROBOT() as never);
     mount('u-kim', TWENTY.slice(0, 8)); feed(TWENTY.slice(0, 8));
     await act(async () => { tile('g6').click(); });
-    act(() => { FakeWS.last.recv(state('g6', { location: { floor_id: null, map_version_id: null, x: 9, y: 1, yaw: 0, confidence: 1, updated_at: '2026-11-28T05:06:07Z' } })); });
+    act(() => { FakeWS.last.recv(state('g6', { location: { floor_id: 'f-unknown', map_version_id: null, x: 9, y: 1, yaw: 0, confidence: 1, updated_at: '2026-11-28T05:06:07Z' } })); });   // mai 12:46: floor_id 없는 위치는 「지도 위치 맞추기 전」 이라 층 있는 위치로 (옛: floor_id null)
     expect(kv('위치')).toContain('x 9.0 m');
   });
   it('선택 칸: 담당이 바뀌면 다시 받고, 옛 요청의 늦은 답은 버린다', async () => {
@@ -1049,8 +1564,24 @@ describe('관제 탭', () => {
   });
 
   // C2 · D1(app-design-lx 05:12 결정): 관제 탭 STOP 은 고른 타일 로봇을 한 번에 · 고른 것이 없으면 첫 누름 = 고르기, 맨 위 «모두 정지 (N 대)»
-  const stopBtn = () => $('[aria-label="비상 정지"]');
+  const stopBtn = () => $('[data-stop]');
   const press = (b: HTMLElement) => act(() => { b.click(); });
+  it('긴 이름을 고른 STOP 도 가운데 알림 자리(620 px)까지 넓어지지 않음: 폭 상한 · 이름은 말줄임 · 누르면 그 로봇 정지 (F-COM-01 · Codex 46ae926e P1)', () => {
+    const LONG = '아주 긴 이름의 창고 순찰 로봇 일곱 번째 동쪽 구역 담당 기체';
+    const R = TWENTY.map((r) => (r.id === 'g6' ? { ...r, name: LONG } : r));
+    mount('u-lee', R); feed(R);
+    act(() => { tile('g6').click(); });
+    const t = stopBtn().querySelector('.allstop-t')!;
+    expect(t.textContent).toBe(`${LONG} 정지`);
+    const line = (sel: string) => frameCss.split('\n').filter((l) => l.startsWith(sel + '{')).join('');
+    const maxw = Number(/max-width:(\d+)px/.exec(line('.proto .bar button.allstop'))![1]);
+    expect(line('.proto .bar button.allstop')).toContain('flex:none');
+    expect(line('.proto .bar button.allstop .allstop-n')).toMatch(/overflow:hidden;text-overflow:ellipsis;white-space:nowrap/);   // 합침: 말줄임은 이름 칸만(stoplabel 00a68908)
+    const band = line('.proto>.fh.ap-top>.fh-band'), bw = Number(/width:(\d+)px/.exec(band)![1]);
+    expect(1920 - 24 - maxw).toBeGreaterThan(1920 / 2 + bw / 2);   // STOP 왼쪽 끝(오른쪽 여백 24) > 알림 자리 오른쪽 끝
+    press(stopBtn());
+    expect(FakeWS.last.of('stop').map((m) => m.robot)).toEqual(['g6']);
+  });
   it('관제 STOP: 타일에서 고른 로봇이 있으면 한 번 누름으로 그 로봇만 정지(로봇 탭의 ctx.robot 이 다른 로봇이어도)', () => {
     mount('u-lee', TWENTY); feed(TWENTY);
     expect(stopBtn().textContent).toBe('모두 정지');
@@ -1060,7 +1591,7 @@ describe('관제 탭', () => {
     expect(FakeWS.last.of('stop').map((m) => m.robot)).toEqual(['g6']);
     expect($('[aria-label="정지할 로봇 고르기"]')).toBeNull();
   });
-  it('관제 STOP: 고른 로봇이 없으면 첫 누름은 고르기(보냄 0) · 맨 위 «모두 정지 (N 대 · 끊김 M)» · 같은 자리 두 번째 누름이면 정지 가능 로봇 전부(끊긴 로봇 포함, R1)', () => {
+  it('관제 STOP: 고른 로봇이 없으면 첫 누름은 고르기(보냄 0) · 맨 위 모두 정지 (N 대 · 끊김 M) · 같은 자리 두 번째 누름이면 정지 가능 로봇 전부(끊긴 로봇 포함, R1)', () => {
     const T = TWENTY.map((r) => (r.id === 'g4' ? { ...r, online: false } : r));   // 이OO 로봇 10 대 중 g4(K-05 · 임무 중이던) 끊김
     mount('u-lee', T); feed(T);
     press(stopBtn());
@@ -1101,40 +1632,74 @@ describe('관제 탭', () => {
     act(() => { FakeWS.last.recv(state('g4', { status: 'STOP_LATCHED', latched: true, stop_gen: 2, applied: [0, 0, 0] })); });   // 새 세대 잠금
     expect(band().textContent).not.toContain(NOT_SENT);
   });
-  it('이 계정이 못 세우는 타일(총괄이 남의 시뮬)을 고르면 정지 단추 글은 «모두 정지» 그대로(reviewer G1)', () => {
+  // 조정 17:18: 한 대 STOP = 옛 규칙 ∪ 「모두」 범위 → 총괄은 남의 시뮬(임무 없음)도 한 대로 멈춤. 글 = 누르면 할 일(reviewer G1 의 같은 불변)
+  it('총괄이 남의 시뮬(임무 없음) 타일을 고르면 정지 단추 글 = 그 로봇 이름 · 누르면 그 한 대(reviewer G1 · 조정 17:18)', () => {
     const T = TWENTY.slice(0, 8).map((r) => (r.id === 'g6' ? { ...r, sim: true, owner: 'u-lee', demo: false } : r));   // 사용자 시뮬(데모 아님 · 22:04)
     mount('u-kim', T); feed(T);
     act(() => { tile('g6').click(); });
-    expect(stopBtn().textContent).toBe('모두 정지');
-    expect(stopBtn().textContent).not.toContain(T.find((r) => r.id === 'g6')!.name);
+    expect(stopBtn().textContent).toBe(`${T.find((r) => r.id === 'g6')!.name} 정지`);
   });
-  // Codex #535 M4: 서버 경유가 꺼진(SWITCH_OFF) 실기는 서버가 STOP 을 PHONE_DIRECT_REQUIRED 로 거절한다 → 모두 정지에 세지 않고 «현장 폰» 한 줄
-  it('M4: 서버 경유 정지가 꺼진 실기는 «모두 정지» 대수 · 보냄에서 빠지고 현장 폰 안내 한 줄', () => {
+  // bundle5e 서버 7b5a89eb: 서버 경유 조종이 꺼진(SWITCH_OFF) 실기도 user_stop STOP 은 에이전트로 넘김(WS · REST · 모두 정지) → 모두 정지에 다시 듦 · 현장 폰 줄 없음
+  it('SWITCH_OFF 실기도 모두 정지 대수 · 보냄에 듦(STOP 한 번) · 현장 폰 안내 없음', () => {
     const T = TWENTY.map((r) => (r.id === 'g6' ? { ...r, serverDriveBlocked: ['SWITCH_OFF'] as Robot['serverDriveBlocked'] } : r));
     mount('u-lee', T); feed(T);
     press(stopBtn());
     const pick = $('[aria-label="정지할 로봇 고르기"]');
-    expect(pick.querySelector('select')!.options[0].textContent).toBe('멈출 수 있는 로봇 모두 정지 (9 대)');
-    expect(pick.querySelector('[data-phone-only]')!.textContent).toBe('K-07 은 서버 경유 정지가 꺼져 있어 여기서 멈출 수 없습니다 · 현장 폰에서 멈추세요');
+    expect(pick.querySelector('select')!.options[0].textContent).toBe('모두 정지 (10 대)');   // 결정 76: 이름에 범위를 붙이지 않음
+    expect(pick.querySelector('[data-phone-only]')).toBeNull();
+    expect(pick.textContent).not.toContain('현장 폰');
     press(stopBtn());
     const sent = FakeWS.last.of('stop').map((m) => m.robot);
-    expect(sent).toHaveLength(9);
-    expect(sent).not.toContain('g6');
+    expect(sent).toHaveLength(10);
+    expect(sent.filter((x) => x === 'g6')).toHaveLength(1);
   });
   // reviewer 20:30 (SWITCH_OFF 한 대 고름): 글은 「K-07 정지」 그대로(누르면 가는 대상이 그 한 대) · 누르기 전에 현장 폰 안내 한 줄 · 거절은 실패 줄
   const OFF = () => TWENTY.map((r) => (r.id === 'g6' ? { ...r, serverDrive: false, serverDriveBlocked: ['SWITCH_OFF'] as Robot['serverDriveBlocked'] } : r));
-  it('SWITCH_OFF 실기 한 대를 고르면 단추 글 «K-07 정지» · 현장 폰에서만 멈출 수 있다는 안내 한 줄(누르기 전)', () => {
+  it('SWITCH_OFF 실기 한 대를 고르면 단추 글 K-07 정지 · 현장 폰 안내 없음 · 누르면 그 한 대 STOP', () => {
     const T = OFF();
     mount('u-lee', T); feed(T);
-    expect($('[data-phone-only-pick]')).toBeNull();
     act(() => { tile('g6').click(); });
     expect(stopBtn().textContent).toBe('K-07 정지');
-    expect($('[data-phone-only-pick]')!.textContent).toBe('K-07 은 현장 폰에서만 멈출 수 있습니다');
+    expect($('[data-phone-only-pick]')).toBeNull();
+    expect(document.body.textContent).not.toContain('현장 폰에서만');
     // 조사는 이름 끝 소리 받침대로(조정 22:34 · 「Go2 X 은」 이 틀렸던 것)
     expect(['Go2 X', 'K-01', 'K-02', 'K-05', 'K-10', '데모', '현장', 'Go2-L', 'Robot A'].map(eunNeun)).toEqual(['는', '은', '는', '는', '은', '는', '은', '은', '는']);
-    expect(en('Go2 X 는 현장 폰에서만 멈출 수 있습니다')).toBe('Go2 X can only be stopped from the field phone');
-    act(() => { tile('g4').click(); });   // 다른 로봇으로 바꾸면 안내가 사라짐
-    expect($('[data-phone-only-pick]')).toBeNull();
+    press(stopBtn());
+    expect(FakeWS.last.of('stop').map((m) => m.robot)).toEqual(['g6']);
+  });
+  it('알림 자리는 머리줄(.bar)과 같은 층의 형제 · z 가 머리줄보다 위(.ap-in 안이면 z 를 올려도 머리줄 밑 · Codex P1)', () => {
+    const T = OFF();
+    mount('u-lee', T); feed(T);
+    act(() => { tile('g6').click(); });
+    const band = $('[data-band]')!;
+    expect(band.parentElement!.matches('.fh.ap-top')).toBe(true);
+    expect(band.parentElement!.parentElement).toBe($('.proto > .bar')!.parentElement);
+    expect($('.ap-in [data-band]')).toBeNull();
+    const z = (sel: string) => Number(/z-index:(\d+)/.exec(frameCss.split('\n').find((l) => l.startsWith(sel + '{'))!)![1]);
+    expect(z('.proto>.fh.ap-top')).toBeGreaterThan(z('.proto>.bar'));
+  });
+  it('정지 고르기는 제 겹(.ap-pick)에만 · 옛 탭(지도 · .ap-in.old 불투명 본문)은 고르기를 열어도 알림 밑 그대로 (Codex a58b14f9 P2)', () => {
+    mount('u-lee', TWENTY, '#/map'); feed(TWENTY);
+    expect($('.proto > .fh.ap-in.old')).not.toBeNull();
+    press(stopBtn());
+    const pick = $('[aria-label="정지할 로봇 고르기"]');
+    expect(pick.parentElement!.matches('.proto > .fh.ap-pick')).toBe(true);
+    expect($('.proto > .fh.ap-in.old .fh-pick')).toBeNull();
+    expect($('.proto > .fh.ap-top [data-band]')).not.toBeNull();   // 알림 자리는 그대로
+    expect(document.querySelectorAll('.fh-pick')).toHaveLength(1);
+    // 읽는 차례: 고르기 겹은 머리줄 바로 뒤 · 화면 본문(.ap-in.old)보다 앞 (Codex P2)
+    const kids = [...$('.proto').children], at = kids.indexOf(pick.parentElement!);
+    expect(kids[at - 1].matches('.bar')).toBe(true);
+    expect(at).toBeLessThan(kids.indexOf($('.proto > .fh.ap-in.old')));
+  });
+  it('정지 고르기 창이 열려 있으면 그 겹(.ap-in)이 알림 층(.ap-top)보다 위 · 키 큰 정지 결과 카드가 고르기를 덮지 않게 (Codex 91f86314 P1)', () => {
+    mount('u-lee', TWENTY); feed(TWENTY);
+    press(stopBtn());
+    const pick = $('[aria-label="정지할 로봇 고르기"]');
+    expect(pick.parentElement!.matches('.proto > .fh.ap-in')).toBe(true);   // :has(>.fh-pick) 가 잡는 자리(바로 아래 자식)
+    const z = (sel: string) => Number(/z-index:(\d+)/.exec(frameCss.split('\n').find((l) => l.startsWith(sel + '{'))!)![1]);
+    expect(z('.proto>.fh.ap-in:has(>.fh-pick)')).toBeGreaterThan(z('.proto>.fh.ap-top'));
+    expect(z('.proto>.fh.ap-in')).toBeLessThan(z('.proto>.fh.ap-top'));   // 고르기가 없으면 알림이 위(평소)
   });
   it('SWITCH_OFF 실기 한 대 고름 → 누름 → 서버 PHONE_DIRECT_REQUIRED 거절이면 띠는 실패 줄 · 잠금 · 멈춤 같은 성공 줄 아님', () => {
     const T = OFF();
@@ -1146,19 +1711,20 @@ describe('관제 탭', () => {
     const b = $$('[data-stop-band]').find((x) => x.textContent!.includes('K-07'))!;
     expect(b.textContent).toMatch(/^▲ K-07 정지 요청을 보내지 못했습니다\. .*현장에서 로봇을 직접 멈추세요\.$/);
     expect(b.textContent).not.toMatch(/정지 잠금|멈춤 출력|잠김|멈췄습니다/);
+    expect(b.hasAttribute('data-persist')).toBe(true);   // 알림 자리에 풀릴 때까지 남김(속성으로 · lead 14:52)
   });
   // 조정 12:01 · reviewer: SWITCH_OFF 실기(#535 M4)는 서버 경유 조종도 꺼져 있다(serverDrive false). #529 H1 «보내고 안내» 줄이 같이 뜨면 「보낸다」 와 「못 멈춘다」 가 겹친다
-  it('M4 + H1: SWITCH_OFF 실기(serverDrive false)는 현장 폰 줄만 · 다른 serverDrive false 실기는 보내고 안내 줄', () => {
+  it('M4 + H1: SWITCH_OFF 실기(serverDrive false)도 다른 serverDrive false 실기와 같게 보내고 안내 줄 (bundle5e)', () => {
     const T = TWENTY.map((r) => (r.id === 'g6' ? { ...r, serverDrive: false, serverDriveBlocked: ['SWITCH_OFF'] as Robot['serverDriveBlocked'] } : r.id === 'g8' ? { ...r, serverDrive: false } : r));
     mount('u-lee', T); feed(T);
     press(stopBtn());
     const pick = $('[aria-label="정지할 로봇 고르기"]');
-    expect(pick.querySelector('[data-phone-only]')!.textContent).toContain('K-07');
-    expect(pick.querySelector('[data-stop-noserver="g6"]')).toBeNull();
+    expect(pick.querySelector('[data-phone-only]')).toBeNull();
+    expect(pick.querySelector('[data-stop-noserver="g6"]')).not.toBeNull();
     expect(pick.querySelector('[data-stop-noserver="g8"]')).not.toBeNull();
     press(stopBtn());
     const sent = FakeWS.last.of('stop').map((m) => m.robot);
-    expect(sent).not.toContain('g6');
+    expect(sent).toContain('g6');
     expect(sent).toContain('g8');
   });
   it('정지 한 줄: 타일 상태 표지 · 선택 칸에 serverdrive stopLine 과 같은 판정 · 정지 전에는 없음', () => {
@@ -1174,7 +1740,7 @@ describe('관제 탭', () => {
     act(() => { FakeWS.last.recv(state('g6', { status: 'STOP_LATCHED', latched: true, stop_gen: 2, applied: [0, 0, 0], speed: 0 })); });
     expect(tile('g6').querySelector('.stb[data-stop-line]')!.textContent).toBe(stopLine(rt.get('g6'))!.text);
   });
-  it('R3: «모두»에서 남의 로봇을 고른 뒤 «내 로봇»으로 되돌리면 고름이 비고, STOP 한 번은 숨은 로봇이 아니라 고르기', () => {
+  it('R3: 모두에서 남의 로봇을 고른 뒤 내 로봇으로 되돌리면 고름이 비고, STOP 한 번은 숨은 로봇이 아니라 고르기', () => {
     mount('u-lee', TWENTY.slice(0, 8)); feed(TWENTY.slice(0, 8));
     act(() => { seg('범위', 0).click(); });   // 모두
     act(() => { tile('g7').click(); });                           // 박OO 로봇
@@ -1235,7 +1801,7 @@ describe('관제 탭', () => {
   const NOSRV = '실기 K-05 는 서버 경유 조종이 꺼져 있을 수 있습니다 · 정지는 보내고 결과는 아래 띠에 보입니다. 닿지 않으면 현장 폰이나 현장에서 멈추세요';
   const LOST = '연결이 끊겨 정지를 보내지 못했습니다. 다시 연결되면 로봇은 잠긴 상태로 시작합니다. 지금 멈춰야 하면 리모컨이나 현장에서 멈추세요.';
   const SIM = { robot_id: 'sx', generation: 1, owner_id: 'u-lee', world_id: 'w', simulation: true, state: 'RUNNING', agent_address: '' } as never;
-  it('A1: 첫 state 전(wait)이어도 정지 가능 로봇은 모두 정지에 들고, 그 줄은 «상태 모름»으로 따로', () => {
+  it('A1: 첫 state 전(wait)이어도 정지 가능 로봇은 모두 정지에 들고, 그 줄은 상태 모름으로 따로', () => {
     mount('u-lee', TWENTY); act(() => { FakeWS.last.open(); });   // 구독은 됐지만 state 0
     const halt = vi.spyOn(rt, 'stop');
     press(stopBtn());
@@ -1263,8 +1829,9 @@ describe('관제 탭', () => {
     expect(simStop).toHaveBeenCalledTimes(1);
     expect(halt).toHaveBeenCalledTimes(10);
     expect($('[data-sim-stop-band]').textContent).toContain('정지 명령을 보낼 길이 없습니다');
+    expect($('[data-sim-stop-band]')!.hasAttribute('data-persist')).toBe(true); expect($('[data-sim-stop-band]')!.closest('.irow')).not.toBeNull(); expect($('[data-sim-stop-band]')!.closest('.irow')!.hasAttribute('data-hold')).toBe(true);   // 알림 자리에 풀릴 때까지 남김(App 이 단 data-persist · PC 면 카드 data-hold · reviewer 15:03)
   });
-  it('A2: 타일에서 끊긴 로봇 한 대를 골라 정지해도 «정지 요청됨»처럼 보이지 않는다', () => {
+  it('A2: 타일에서 끊긴 로봇 한 대를 골라 정지해도 정지 요청됨처럼 보이지 않는다', () => {
     const T = TWENTY.map((r) => (r.id === 'g4' ? { ...r, online: false } : r));
     mount('u-lee', T); feed(T);
     act(() => { tile('g4').click(); });
@@ -1274,7 +1841,7 @@ describe('관제 탭', () => {
     expect(b.dataset.stopLost).toBe('g4');
     expect(b.textContent).toContain(`K-05 ${LOST}`);
   });
-  it('A4 · 후속 2: 초점은 고르기 창이 처음 열릴 때만 정지 단추로 · 화살표로 «모두 정지»까지 내려도 초점은 고르기 칸에 그대로', () => {
+  it('A4 · 후속 2: 초점은 고르기 창이 처음 열릴 때만 정지 단추로 · 화살표로 모두 정지까지 내려도 초점은 고르기 칸에 그대로', () => {
     mount('u-lee', TWENTY); feed(TWENTY);
     press(stopBtn());
     const go = $('[aria-label="정지할 로봇 고르기"] button.fh-stop');
@@ -1287,7 +1854,7 @@ describe('관제 탭', () => {
     expect(document.activeElement).toBe(sel);
     expect(FakeWS.last.of('stop')).toHaveLength(0);
   });
-  it('후속 1: 정지 못 하는 실기가 화면에 없으면(운영 관리자 · 모두 내 로봇) «실기 N 대» 줄 없음 · 라벨 «모두 정지»', () => {
+  it('후속 1: 정지 못 하는 실기가 화면에 없으면(운영 관리자 · 모두 내 로봇) 실기 N 대 줄 없음 · 라벨 모두 정지', () => {
     mount('u-lee', TWENTY); feed(TWENTY);
     press(stopBtn());
     const pick = $('[aria-label="정지할 로봇 고르기"]');
@@ -1309,7 +1876,7 @@ describe('관제 탭', () => {
     press(stopBtn());
     expect(FakeWS.last.of('stop').map((m) => m.robot).sort()).toEqual(['a1', 'a2', 's1', 's2']);
   });
-  it('후속 3: 서버가 받기 전(sending)과 대체 경로(fallback)는 기존 정지 문구 그대로(«상태 모름»으로 덮지 않음)', () => {
+  it('후속 3: 서버가 받기 전(sending)과 대체 경로(fallback)는 기존 정지 문구 그대로(상태 모름으로 덮지 않음)', () => {
     const T = TWENTY.map((r) => (r.id === 'g4' ? { ...r, online: false } : r));
     mount('u-lee', T); feed(T);
     FakeWS.last.auto = null;   // 서버 답 없음 = sending 에 머묾
@@ -1318,8 +1885,11 @@ describe('관제 탭', () => {
     const b = $$('[data-stop-band]').find((x) => x.textContent!.includes('K-05'))!;
     expect(b.textContent).toContain('K-05 정지 요청을 보내는 중입니다');
     expect(b.dataset.stopLost).toBeUndefined();
+    expect(b.hasAttribute('data-persist')).toBe(false);   // 보내는 중은 지나가는 알림
+    const lostCards = $$('[data-band] .itx [data-tone="warn"]');   // 섬 줄(W126) 안의 알림 글(줄 틀 .irow 의 단계 표지는 뺌)   // 끊긴 K-05 카드는 남김
+    expect(lostCards.length).toBeGreaterThan(0); expect(lostCards.every((x) => x.hasAttribute('data-persist'))).toBe(true);
   });
-  it('후속 3: 붙어 있을 때 정지해 서버가 받은 뒤 끊긴 로봇은 기존 «정지 요청 뒤 로봇 연결이 끊겼습니다»', () => {
+  it('후속 3: 붙어 있을 때 정지해 서버가 받은 뒤 끊긴 로봇은 기존 정지 요청 뒤 로봇 연결이 끊겼습니다', () => {
     mount('u-lee', TWENTY); feed(TWENTY);
     act(() => { tile('g4').click(); });
     press(stopBtn());
@@ -1375,7 +1945,7 @@ describe('관제 탭', () => {
   // t21 (#529 재검 낮음 셋)
   // N4 → #529 H2(11:09): 다시 붙음만으로는 확인이 아니다. 서버는 끊긴 동안의 STOP 을 받아 두지 않는다. 확인 = 다시 붙은 뒤 latched=true · stop_gen 이 끊기기 전 값보다 오름
   // (서버가 hello 뒤 revoke(agent_connected) 로 연결 STOP 을 보내 stop_gen 을 올림 · leases.py 134~137, 에이전트도 잠긴 채 시작 · SF-02)
-  it('t21-1: 끊긴 채 보낸 정지가 다시 붙어 확인된 뒤 또 끊기면 «아직 닿지 않음» 줄을 다시 띄우지 않는다(다음 STOP 전까지)', () => {
+  it('t21-1: 끊긴 채 보낸 정지가 다시 붙어 확인된 뒤 또 끊기면 아직 닿지 않음 줄을 다시 띄우지 않는다(다음 STOP 전까지)', () => {
     mount('u-lee', TWENTY); feed(TWENTY);   // 끊기기 전 세대 1(기준 있음 · r2 M2)
     act(() => { FakeWS.last.recv(state('g4', { connection: 'OFFLINE', status: null, battery: null, latched: null, stop_gen: null, applied: null })); });
     act(() => { tile('g4').click(); });
@@ -1392,7 +1962,7 @@ describe('관제 탭', () => {
     press(stopBtn());   // 다음 STOP(끊긴 채) = 다시 «아직 닿지 않음»
     expect($('[data-stop-band][data-stop-lost="g4"]')).not.toBeNull();
   });
-  it('R2: 끊긴 두 대를 모두 정지 · 한 대만 다시 붙으면 다른 한 대는 «아직 닿지 않음» 그대로', () => {
+  it('R2: 끊긴 두 대를 모두 정지 · 한 대만 다시 붙으면 다른 한 대는 아직 닿지 않음 그대로', () => {
     mount('u-lee', TWENTY); feed(TWENTY);   // 끊기기 전 세대 1(기준 있음 · r2 M2)
     const off = { connection: 'OFFLINE', status: null, battery: null, latched: null, stop_gen: null, applied: null } as const;
     act(() => { FakeWS.last.recv(state('g4', off)); FakeWS.last.recv(state('g6', off)); });   // 이OO 로봇 K-05 · K-07 끊김
@@ -1404,7 +1974,7 @@ describe('관제 탭', () => {
     expect($('[data-stop-band][data-stop-lost="g4"]')).toBeNull();
     expect($('[data-stop-band][data-stop-lost="g6"]')!.textContent).toContain(`K-07 ${LOST}`);
   });
-  it('t21-2: 모두 정지 라벨 전체 · 총괄(실기 + 내 시뮬 · 11/28 모든 권한) = 일반과 같이 «모두 정지» · 셋째 라벨 «멈출 수 있는 로봇 모두 정지»는 두 계정 어느 쪽에서도 나오지 않음', () => {
+  it('t21-2: 모두 정지 라벨 전체 · 총괄(실기 + 내 시뮬 · 11/28 모든 권한) = 일반과 같이 모두 정지 · 셋째 라벨 멈출 수 있는 로봇 모두 정지는 두 계정 어느 쪽에서도 나오지 않음', () => {
     const R: Robot[] = [
       { id: 'a1', name: 'K-21', owner: 'u-lee', ownerName: '이OO', battery: 70, online: true, seenAt: '14:05:20', status: 'RUNNING', serverDrive: true },
       { id: 'a2', name: 'K-22', owner: 'u-park', ownerName: '박OO', battery: 70, online: true, seenAt: '14:05:20', status: 'RUNNING', serverDrive: true },
@@ -1527,7 +2097,8 @@ describe('관제 탭', () => {
     act(() => { go.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true })); });   // 새 Space 누름
     expect(FakeWS.last.of('stop')).toHaveLength(10);
   });
-  it('데모 표시 스위치(대조표 u5_1): 끄면 데모 로봇을 타일 · 지도 보기 · 수에서 숨기고, 이 브라우저에 기억(저장 API 없음) · 고른 데모 로봇은 풂', async () => {
+  // W52(팀장 11:21 · 설정 글 「끄면 표시만 사라지고」): 예전 기대(끄면 데모 로봇을 타일 · 지도 보기 · 수에서 숨기고 고른 데모 로봇은 풂)를 바꿈 = 「데모」 칩만 끔
+  it('데모 표시 스위치(대조표 u5_1 · W52): 끄면 「데모」 칩만 사라지고 데모 로봇은 타일 · 지도 보기 · 수에 그대로 · 고른 로봇도 그대로 · 이 브라우저에 기억', async () => {
     const item = (id: string, demo: boolean) => ({ robot_id: id, robot_name: id, state: 'FREE', busy_until: null, busy_slot_id: null, busy_label: null, battery_pct: 70, demo, sim: false, location_label: null });
     const av = vi.spyOn(api, 'availability').mockResolvedValue({ items: [item('k1', true), item('k2', true), item('k3', false)] } as never);
     try {
@@ -1539,16 +2110,18 @@ describe('관제 탭', () => {
       act(() => { tile('k1').click(); }); expect(controlPick.get()).toBe('k1');
       act(() => { sw().click(); });
       expect(sw().getAttribute('aria-checked')).toBe('false');
-      expect(tile('k1')).toBeNull(); expect(tile('k2')).toBeNull(); expect(tile('k3')).not.toBeNull();
-      expect(controlPick.get()).toBe('');
+      expect(tile('k1')).not.toBeNull(); expect(tile('k2')).not.toBeNull(); expect(tile('k3')).not.toBeNull();
+      expect(tile('k1').querySelector('[data-demo]')).toBeNull(); expect(tiles()).toHaveLength(EIGHT.length);
+      expect(controlPick.get()).toBe('k1');
       expect(localStorage.getItem('fh-control-demo')).toBe('0');
       act(() => { seg('보기', 1).click(); });
-      expect($$('.u5 .mks .mk3').map((e) => e.dataset.r3)).not.toContain('k1');
+      expect($$('.u5 .mks .mk3').map((e) => e.dataset.r3)).toContain('k1');
+      act(() => { seg('보기', 0).click(); });   // 고른 보기는 다시 열어도 남으므로(W6 낮음) 타일로 돌려 둠
       act(() => root?.unmount()); box.parentNode?.removeChild(box);
       mount('u-kim', EIGHT); feed(EIGHT); await act(async () => {});   // 다시 열어도 꺼진 채
-      expect(sw().getAttribute('aria-checked')).toBe('false'); expect(tile('k1')).toBeNull();
+      expect(sw().getAttribute('aria-checked')).toBe('false'); expect(tile('k1').querySelector('[data-demo]')).toBeNull();
       act(() => { sw().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
-      expect(tile('k1')).not.toBeNull(); expect(localStorage.getItem('fh-control-demo')).toBe('1');
+      expect(tile('k1').querySelector('[data-demo]')).not.toBeNull(); expect(localStorage.getItem('fh-control-demo')).toBe('1');
     } finally { av.mockRestore(); localStorage.setItem('fh-control-demo', '1'); }
   });
   it('데모 표시 = 조직 설정 show_demo_label(서버 값이 이 브라우저 기억보다 먼저) · 총괄이 바꾸면 PATCH show_demo_label', async () => {
@@ -1561,10 +2134,10 @@ describe('관제 탭', () => {
       mount('u-kim', EIGHT); feed(EIGHT);
       await act(async () => {}); await act(async () => {});
       const sw = () => $('[data-demo-show]') as HTMLElement;
-      expect(sw().getAttribute('aria-checked')).toBe('false'); expect(tile('k1')).toBeNull();
+      expect(sw().getAttribute('aria-checked')).toBe('false'); expect(tile('k1')).not.toBeNull(); expect(tile('k1').querySelector('[data-demo]')).toBeNull();   // W52: 숨기지 않고 칩만 끔
       await act(async () => { sw().click(); });
       expect(put.mock.calls.map((c) => c[0])).toEqual([{ show_demo_label: true }]);
-      expect(sw().getAttribute('aria-checked')).toBe('true'); expect(tile('k1')).not.toBeNull();
+      expect(sw().getAttribute('aria-checked')).toBe('true'); expect(tile('k1').querySelector('[data-demo]')).not.toBeNull();
     } finally { av.mockRestore(); get.mockRestore(); put.mockRestore(); localStorage.setItem('fh-control-demo', '1'); }
   });
   it('전체 보기(팀장 02:21 · 03:20): 지도 보기 안 단추 · 되돌리기 아이콘 · 누르면 같은 그림에서 전체 시점으로 날아감(컷 · 새로 그리기 없음)', () => {
@@ -1579,7 +2152,7 @@ describe('관제 탭', () => {
     act(() => { home().click(); });
     expect(big().querySelector('canvas')).toBe(cv);   // 컷 전환 없음: 같은 캔버스에서 카메라가 날아감(proto/u5map flight · mapfull 시험)
   });
-  it('가용(GET /robots/availability) · 오늘 일정(GET /schedule): 구역 이름 = location_label · 데모 칩 · 충전 = state CHARGING 만 · 지금 걸친 BATTERY_SWAP 칸 = «배터리 교체» · MAINTENANCE = «점검 중» 칩 + busy_label 줄 · 실패면 수를 비움', async () => {
+  it('가용(GET /robots/availability) · 오늘 일정(GET /schedule): 구역 이름 = location_label · 데모 칩 · 충전 = state CHARGING 만 · 지금 걸친 BATTERY_SWAP 칸 = 배터리 교체 · MAINTENANCE = 점검 중 칩 + busy_label 줄 · 실패면 수를 비움', async () => {
     const item = (id: string, o: object = {}) => ({ robot_id: id, robot_name: id, state: 'FREE', busy_until: null, busy_slot_id: null, busy_label: null, battery_pct: 70, demo: false, sim: false, location_label: null, ...o });
     const av = vi.spyOn(api, 'availability').mockResolvedValue({ items: [
       item('k1', { demo: true, location_label: '정비동 · 1 층' }),   // demo 플래그 PR 전: 시험 자료는 demo=true 고정
@@ -1620,33 +2193,33 @@ describe('관제 탭', () => {
     const ln = tile('g15').querySelector('.ln')!;   // 정지 잠금 · 꺼짐 = 임무 줄 글 없음(머리표가 상태)
     expect(ln.querySelector('span')!.textContent).toBe('');
     expect((ln.querySelector('svg') as SVGElement).style.visibility).toBe('hidden');
-    expect((tile('g3').querySelector('[data-fact="temp"] svg') as SVGElement).style.visibility).toBe('hidden');
+    expect((tile('g3').querySelector('[data-fact="temp"] svg') as SVGElement).style.visibility).toBe('');   // W52(팀장 11:32): 온도 칸은 값이 없어도 글 「없음」 이 있어 배터리 칸처럼 아이콘을 보임(예전 기대 hidden)
     expect((tile('g5').querySelector('.ln svg') as SVGElement).style.visibility).toBe('');
     expect(tile('g3').querySelector('.nm .md svg')).toBeNull();
   });
-  it('임무 없는 데모 · 실기 대기 타일 = 상태 줄 «임무 전 · 대기» · 바닥 꼬리표 «대기 중 · 정면 보기», 충전 · 점검은 그 글(팀장 01:08)', () => {
+  it('임무 없는 데모 · 실기 대기 타일 = 상태 줄 임무 전 · 대기 · 바닥 꼬리표 대기 중 · 정면 보기, 충전 · 점검은 그 글(팀장 01:08)', () => {
     const L: Robot[] = EIGHT.map((r) => (r.id === 'k4' ? { ...r, online: true, status: 'IDLE' as const, mission: undefined } : r));
     mount('u-kim', L); feed(L);
     expect(tile('k4').querySelector('.ln span')!.textContent).toBe('임무 전 · 대기');
     expect(tile('k4').querySelector('.cv .ov')!.textContent).toBe('대기 중 · 정면 보기');
     expect(tile('k2').querySelector('.ln span')!.textContent).toBe('공정 순찰 A');
   });
-  it('시뮬 임무 전 = 시안 고정 글 «임무 전 · 시뮬 등록» · 배터리 · 온도 칸은 데모와 같은 규칙(서버 값 · 정말 없을 때만 «없음»)', () => {
+  it('시뮬 임무 전 = 시안 고정 글 임무 전 · 시뮬 등록 · 배터리 · 온도 칸은 데모와 같은 규칙(서버 값 · 정말 없을 때만 없음)', () => {
     mount('u-kim', EIGHT); feed(EIGHT);
     expect(tile('k8').querySelector('.ln span')!.textContent).toBe('임무 전 · 시뮬 등록');
     expect(fact('k8', 'battery')).toBe('70 %'); expect(small('k8', 'battery')).not.toContain('해당 없음');   // 서버가 보낸 배터리
-    expect(fact('k8', 'temp')).toBe('없음');   // 관절 온도를 받지 않음
+    expect(fact('k8', 'temp')).toBe('–');   // 관절 온도를 받지 않음 = 줄표(W139)
     act(() => root!.unmount()); root = null; box.remove();
     const on8 = EIGHT.map((r) => (r.id === 'k8' ? { ...r, online: true } : r));   // 서버에 붙은 시뮬
     mount('u-kim', on8); feed(on8, { k8: temp([40, 41, 42, 43, 61, 44, 45, 46, 47, 48, 49, null]) });
-    expect([fact('k8', 'temp'), small('k8', 'temp')]).toEqual(['61 °C', '경고']);   // 머리띠 · 최근 경고의 관절 경고와 같은 값(60 °C 이상 = 경고)
-    expect(tile('k8').querySelector('[data-fact="temp"]')!.className).toBe('s r');
+    expect([fact('k8', 'temp'), small('k8', 'temp')]).toEqual(['61 °C', '주의']);   // 옛: '경고'(팀장 11/30 12:54 60 = 주의)   // 머리띠 · 최근 경고의 관절 경고와 같은 값(60 °C 이상 = 경고)
+    expect(tile('k8').querySelector('[data-fact="temp"]')!.className).toBe('s w');   // 옛: 's r'(61 = 경고 빨강) · 팀장 11/30 12:54 = 주의 노랑
     const noBat = EIGHT.map((r) => (r.id === 'k8' ? { ...r, battery: null } : r));
     act(() => root!.unmount()); root = null; box.remove();
     mount('u-kim', noBat); feed(noBat, { k8: { battery: null } });
-    expect(fact('k8', 'battery')).toBe('없음');
+    expect(fact('k8', 'battery')).toBe('–');
   });
-  it('데모 = 실기 꼴: 가용 demo = true 인 시뮬 로봇은 시뮬 점선 · 칩 · «배터리 해당 없음» 없이 실기 타일과 같고 «데모» 칩만 더함', async () => {
+  it('데모 = 실기 꼴: 가용 demo = true 인 시뮬 로봇은 시뮬 점선 · 칩 · 배터리 해당 없음 없이 실기 타일과 같고 데모 칩만 더함', async () => {
     const av = vi.spyOn(api, 'availability').mockResolvedValue({ items: [{ robot_id: 'k8', robot_name: 'K-08', state: 'FREE', busy_until: null, busy_slot_id: null, busy_label: null, battery_pct: 70, demo: true, sim: true, location_label: null }] } as never);
     const sc = vi.spyOn(api, 'schedule').mockResolvedValue({ day: '2026-11-28', tz: 'Asia/Seoul', slots: [] } as never);
     try {
@@ -1660,25 +2233,25 @@ describe('관제 탭', () => {
       expect(t.textContent).not.toContain('시뮬 등록');
     } finally { av.mockRestore(); sc.mockRestore(); }
   });
-  it('실기 타일 카메라: 받은 영상(drive-media rgb)이 있으면 그 그림, 없으면 «카메라 신호 없음 · 까닭» · 시뮬 · 데모는 열지 않음', () => {
+  it('실기 타일 카메라: 받은 영상(drive-media rgb)이 있으면 그 그림, 없으면 뒤 2 m 이름표만(W172 · 신호 글 없음) · 시뮬 · 데모는 열지 않음', () => {
     mount('u-kim', EIGHT); feed(EIGHT, runs(['k1', 'k8']));
     const sock = (id: string) => FakeWS.all.filter((w) => w.url.endsWith(`/api/v1/robots/${id}/drive-media/rgb`)).pop();
     expect(sock('k8')).toBeUndefined();   // 시뮬은 모형 그대로
     const k1 = sock('k1')!;
     expect(k1).toBeTruthy();
-    expect(tile('k1').querySelector('[data-cam="none"]')!.textContent).toContain('카메라 신호 없음');
+    expect(tile('k1').querySelector('[data-cam="none"]')!.textContent).toBe('뒤 2 m'); expect(tile('k1').textContent).not.toContain('카메라 신호 없음');   // W172(옛: 「카메라 신호 없음」 알약)
     act(() => { k1.open(); k1.recv({ t: 'media.status', version: 'media/1', channel: 'rgb', robot: 'k1', epoch: 0, reason: 'No fresh source sample within 1 second' }); });
-    expect(tile('k1').querySelector('[data-cam="none"]')!.textContent).toMatch(/^카메라 신호 없음 · ./);   // 까닭이 붙음
+    expect(tile('k1').textContent).not.toContain('카메라 신호 없음');   // W172: 까닭이 와도 글 없음(옛: 「카메라 신호 없음 · 까닭」)
     act(() => { k1.recv({ t: 'media.video', version: 'media/1', channel: 'rgb', robot: 'k1', epoch: 1, episode_id: null, seq: 1, mime: 'image/jpeg', jpeg: 'AAAA' }); });
     expect(tile('k1').querySelector<HTMLImageElement>('img[data-cam="live"]')!.getAttribute('src')).toBe('data:image/jpeg;base64,AAAA');
     expect(tile('k1').querySelector('[data-cam="none"]')).toBeNull();
   });
-  it('배터리 칸 남은 시간: battery.minutes_left 가 있으면 «약 N 분», null · 없음이면 % 만(지어내지 않음)', () => {
+  it('배터리 칸 남은 시간: battery.minutes_left 가 있으면 약 N 분, null · 없음이면 % 만(지어내지 않음)', () => {
     mount('u-kim', EIGHT); feed(EIGHT, { k1: { battery: { soc: 66, updated_at: '', minutes_left: 47 } } as never, k2: { battery: { soc: 64, updated_at: '', minutes_left: null } } as never });
     expect([fact('k1', 'battery'), small('k1', 'battery')]).toEqual(['66 %', '약 47 분']);
     expect([fact('k2', 'battery'), small('k2', 'battery')]).toEqual(['64 %', '']);
   });
-  it('최근 경고 제목은 경고 종류대로: 정지 잠금(관절 온도는 보통)이면 «정지 잠금», 관절 이름 · 온도 아이콘을 붙이지 않음', () => {
+  it('최근 경고 제목은 경고 종류대로: 정지 잠금(관절 온도는 보통)이면 정지 잠금, 관절 이름 · 온도 아이콘을 붙이지 않음', () => {
     mount('u-kim', EIGHT); feed(EIGHT, { k2: { ...temp([30, 31, 32, 30, 31, 32, 30, 31, 32, 30, 31, 32]), latched: true, status: 'STOP_LATCHED' } as never });
     const al = $('[data-alert="k2"]');
     expect(al).not.toBeNull();
@@ -1705,14 +2278,15 @@ describe('총괄 정지 대상: 데모 sim · 사용자 sim · demo 모름 · �
   const opts = () => [...box.querySelectorAll<HTMLOptionElement>('[aria-label="정지할 로봇 고르기"] option')];
   const allOpt = () => opts().map((o) => o.textContent).find((t) => t!.includes('모두 정지'));
   const pickIds = () => opts().map((o) => o.value).filter((v) => LIST.some((r) => r.id === v)).sort();
-  const CAN: [Robot, boolean][] = [[D, true], [X, true], [U, false], [UR, true], [UP, true], [D0, true], [M, true]];
+  const CAN: [Robot, boolean][] = [[D, true], [X, true], [U, true],   // U: 조정 17:18 뒤 총괄 한 대 STOP 도 듦
+    [UR, true], [UP, true], [D0, true], [M, true]];
   const close = () => { act(() => root?.unmount()); box.remove(); };
 
   it('총괄 관제: 데모 · demo 모름 · 임무 중(PAUSED 포함) 사용자 시뮬 · 담당 없는 데모 · 내 사용자 시뮬은 고르기 · 모두 정지 수에, 임무 없는 남의 사용자 시뮬만 빠짐', () => {
     mount('u-kim', LIST, '#/control'); feed(LIST, runState);
     space();
-    expect(pickIds()).toEqual(['d0', 'd1', 'm1', 'up', 'ur', 'x1']);
-    expect(allOpt()).toBe('모두 정지 (6 대)');
+    expect(pickIds()).toEqual(['d0', 'd1', 'm1', 'u1', 'up', 'ur', 'x1']);   // 조정 17:18: 한 대 고르기도 「모두」 범위와 같음
+    expect(allOpt()).toBe('모두 정지 (7 대)');   // 결정 76: 임무 없는 남의 사용자 시뮬(U)도 「모두」 에는 듦 · 한 대 고르기(pickIds)는 그대로
     close();
   });
   it('총괄 관제: 경보 칸 「정지」 와 고른 타일의 머리줄 이름이 같은 판정', () => {
@@ -1724,7 +2298,7 @@ describe('총괄 정지 대상: 데모 sim · 사용자 sim · demo 모름 · �
       close();
     }
   });
-  it('총괄 로봇 탭: 고른 로봇을 세울 수 있으면 머리줄 정지가 그 로봇으로, 임무 없는 남의 사용자 시뮬은 머리줄 정지 없음', () => {
+  it('총괄 로봇 탭: 고른 로봇을 세울 수 있으면 머리줄 정지가 그 로봇으로(조정 17:18 뒤 임무 없는 남의 사용자 시뮬도)', () => {
     pcBoard.on = false;
     for (const [r, can] of CAN.filter(([x]) => x.owner)) {   // 담당 없는 시뮬은 로봇 탭 목록(robotu4 · W2)이 따로 빼서 여기서는 보지 않음
       mount('u-kim', LIST, '#/fleet'); feed(LIST, runState);

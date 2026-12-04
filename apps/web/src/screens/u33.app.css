@@ -3,7 +3,10 @@
 .proto.pv.u33{--pr:#12b886;--pr2:#0ca678;--ink:#16191f;--mu:#5d6573;--red:#e5383b}
 /* 앱 껍데기가 읽는 PC 틀(proto/pc.pv.css .proto 1920×1080 · 어둠 바탕 · 흰 글)이 폰 화면에 번지지 않게: 시안 폰 body 값(#eceae6 · 기본 글색) */
 .proto.pv.u33{background:#eceae6;color:#000}
-/* 폰 틀 .fh 머리줄 아래 본문을 꽉 채운다(로봇 없음 u134 · 스캔 u142 와 같은 길) */
+/* 앱 머리줄(내 로봇 · 기록 · 연결 · 메뉴 · STOP)은 시안 u3_3 에 없다: 이 화면 동안 숨기고 본문이 390 높이를 다 쓴다(목록 다섯 줄이 시안처럼 칸 안에).
+   STOP 단추만 안 보일 뿐 Space 정지(App 문서 키)와 정지 띠는 그대로 */
+.fh.phone:has(.proto.pv.u33)>.fh-head{display:none}
+/* 폰 틀 .fh 본문을 꽉 채운다(로봇 없음 u134 · 스캔 u142 와 같은 길) */
 .fh:has(.u33){height:100dvh;min-height:0}
 .fh.phone:has(.u33) .fh-main{overflow:hidden;padding:0}
 .proto.pv.u33{flex:1 1 100%;width:100%;height:100%}
@@ -21,9 +24,20 @@
 .u33 .list::-webkit-scrollbar{display:none}
 /* 오른쪽 칸: 긴 문장은 줄바꿈, 아래 단추와 겹치지 않게 넘김 */
 .u33 .det{overflow-y:auto;scrollbar-width:none}
-.u33 .det:has(.act2){padding-bottom:62px}
 .u33 .det .row b{min-width:0;overflow-wrap:anywhere}
 .u33 .det button.act2{text-align:center}
+/* 칸이 줄면(가로 · 조종 종료 안내 뜸) 본문 위에 뜬 지도 단추가 실행 기록 단추를 덮음(absolute GATE a78f5504 · sticky GATE 2af11511 · 33~36px).
+   지도 단추를 본문 흐름에 두고 칸을 세로 flex 로: 본문이 짧으면 margin-top:auto 로 칸 바닥(시안 bottom 14 자리), 길면 실행 기록 아래 줄 · 칸 안 스크롤로 둘 다 닿음. 겹침 0 */
+.u33 .det:has(.act2){display:flex;flex-direction:column}
+.u33 .det:has(.act2)>*{flex:none}
+.u33 .det>:has(+button.act2){margin-bottom:10px}
+.u33 .det button.act2{position:static;width:100%;margin-top:auto}
+/* 「실행 기록 보기」(시안 밖 · 둘째 단추): 시안 .sbtn 결, 본문 끝 줄 */
+.u33 .det button.u33-run{margin-top:10px;width:100%;height:36px;border-radius:11px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:12px;font-weight:800;text-align:center}
+/* 지도에서 보기: 자리 값이 없으면 흐린 단추(누를 수 없음) */
+.u33 .det button.act2:disabled{opacity:.45;cursor:default;box-shadow:none}
+/* 영상 없는 알림: 시안 클립 칸 자리에 빈 칸 + 아래 오른쪽 글(시안 .clip small 자리) */
+.u33 .det .clip.u33-noclip{background:rgba(127,127,127,.18)}
 /* 클립 칸: 시안 사진(cam.jpg)은 견본이라 서버 클립 · 사진이 없을 때 쓰지 않는다. 받은 클립은 칸 안에서 튼다 */
 .u33 .det .clip{background:#2a3036}
 .u33 .det .clip.u33-photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
@@ -54,3 +68,4 @@
 .u33:has(>.det) .list{bottom:calc(42% + 6px)}
 .u33 .det{left:12px;right:12px;top:auto;height:calc(42% - 6px)}
 }
+

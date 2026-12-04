@@ -113,7 +113,7 @@ export function RealDrive() {
     <div className="dv-body"><div className="dv-stage rgb">
       <div className={`rd-view ${main === 'rgb' ? 'big' : 'pip'}`} data-real-view="rgb"><Video ch="rgb" fit="cover" quiet={!!rgbText} />{rgbText && <QEmpty text={rgbText} />}{swap('rgb')}</div>
       <div className={`rd-view ${lidarBig ? 'big' : 'pip'}`} data-real-view="lidar" data-off={!hasMedia || undefined}>
-        {lidarOn && (no3d ? <Cloud3D small={false} big={false} feed={lf} /> : <Lidar3D feed={lidarFeed} small={false} ratio={1} look={look} go2={go2} onFail={() => setNo3d(true)} />)}
+        {lidarOn && (no3d ? <Cloud3D small={false} big={false} feed={lf} /> : <Lidar3D feed={lidarFeed} small={false} ratio={1} look={look} go2={go2} real onFail={() => setNo3d(true)} />)}
         {lidarText && <QEmpty text={lidarText} />}
         {/* 큰 화면 고르기 «점 ↔ 상자»(11-20 RB-UNITREE-LOOK-FIX) — 같은 3D 그림에서 모양만 바꿈(WebGL 다시 만들지 않음). 작은 창 아래 */}
         {lidarBig && !no3d && <button type="button" className="btn" aria-pressed={look === 'boxes'} data-real-look={look} onClick={() => setLook(look === 'boxes' ? 'points' : 'boxes')}

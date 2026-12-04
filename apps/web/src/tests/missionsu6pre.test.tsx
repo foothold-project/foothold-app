@@ -7,7 +7,7 @@ import type { Assignment, RunSnapshot, Scenario } from '../../../contracts/ts';
 import { api } from '../api';
 import { rt } from '../rt';
 import type { Robot, User } from '../fake';
-import { Preflight } from '../screens/missionsu6pre';
+import { PRE_SITTING, Preflight } from '../screens/missionsu6pre';
 import { FakeWS, lease, state } from './fakeWs';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -40,7 +40,7 @@ async function mount(r: RunSnapshot | null, sim = true, fail?: string) {
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
 
 describe('u15_2 점검 창 · 내 실행만', () => {
-  it('로봇이 다른 실행 중이면 실행 막음 · 까닭 한 줄 · «시작함» 아님 · run 명령 0', async () => {
+  it('로봇이 다른 실행 중이면 실행 막음 · 까닭 한 줄 · 시작함 아님 · run 명령 0', async () => {
     const w = await mount(run('MOVING', 'run-other'));
     const go = $('[data-preflight-go]') as HTMLButtonElement;
     expect(go.disabled).toBe(true);
@@ -48,7 +48,7 @@ describe('u15_2 점검 창 · 내 실행만', () => {
     expect($('[data-preflight-why]')!.textContent).toContain('이미 임무를 실행 중');
     expect(w.sent.filter((m) => m.t.startsWith('run.'))).toEqual([]);
   });
-  it('«실행» = run.start(새 run_id) · 그 run_id 가 state.run 에 와야 «시작함» · 다른 run_id 면 아님', async () => {
+  it('실행 = run.start(새 run_id) · 그 run_id 가 state.run 에 와야 시작함 · 다른 run_id 면 아님', async () => {
     const w = await mount(null);
     expect($('[data-ck="lease"]')!.dataset.ok).toBe('true');
     act(() => { ($('[data-preflight-go]') as HTMLButtonElement).click(); });
@@ -60,6 +60,15 @@ describe('u15_2 점검 창 · 내 실행만', () => {
     act(() => { w.recv(state('r1', { latched: false, run: run('MOVING', m.run_id as string) })); });
     expect($('[data-preflight-go]')!.textContent).toBe('시작함');
     expect($('[data-preflight-why]')!.textContent).toContain('K-01 임무를 시작했습니다');
+  });
+  it('[F7 · app-lx 23:42] 시작 자리: 로봇 지금 자리와 첫 지점 사이 거리 = 「첫 지점에서 N m 떨어짐」 · 위치 오류처럼 적지 않음 · 실행은 막지 않음', async () => {
+    const w = await mount(null);
+    act(() => { w.recv(state('r1', { latched: false, run: null, location: { floor_id: 'f1', map_version_id: 'mv1', x: 3, y: 4, yaw: 0, updated_at: '2026-11-29T14:00:00Z' } as never })); });
+    const ck = $('[data-ck="start"]')!;
+    expect(ck.dataset.ok).toBe('false');
+    expect(ck.textContent).toContain('첫 지점에서 5.0 m 떨어짐');
+    expect(ck.textContent).not.toContain('어긋남');
+    expect(($('[data-preflight-go]') as HTMLButtonElement).disabled).toBe(false);
   });
   it.each(['BATTERY', 'LOCALIZATION', 'MAP_VERSION', 'DEVICES'])('SF-12 %s 실패가 표시되고 실행을 막는다', async (key) => {
     const w = await mount(null, false, key);
@@ -100,5 +109,17 @@ describe('u15_2 점검 창 · 내 실행만', () => {
     act(() => w.recv(state('r1', { latched: false, real_run_ready: true, run: run('MOVING', m.run_id as string),
       run_result: { request_id: m.id as string, run_id: m.run_id as string, op: 'start', status: 'SUCCEEDED', code: 'OK' } })));
     expect(go.textContent).toBe('시작함');
+  });
+});
+
+describe('u15_2 점검 창 · 서버 SITTING (043a4349)', () => {
+  it('앉아 있으면 로봇 상태 줄이 주의 · 「앉아 있음 · 걸으려면 먼저 앉은 자세에서 일어서기」', async () => {
+    const w = await mount(null);
+    expect($('[data-ck="state"]')!.dataset.ok).toBe('true');
+    act(() => { w.recv(state('r1', { latched: false, run: null, posture: { state: 'SITTING', mode: null } } as never)); });
+    const ck = $('[data-ck="state"]')!;
+    expect(ck.dataset.ok).toBe('false');
+    expect(ck.textContent).toContain(PRE_SITTING);
+    expect(PRE_SITTING).toContain('앉은 자세에서 일어서기');
   });
 });

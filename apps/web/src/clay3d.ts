@@ -110,12 +110,14 @@ export function clayCoat(root: THREE.Object3D) {
 }
 
 /** 부드러운 그림자(해 하나) · 금지 구역 붉은 빗금 + 테두리(바닥 z 바로 위) */
-export function clayShade(scene: THREE.Scene, sun: THREE.DirectionalLight, size: THREE.Vector3, z: number, v: Pick<MapVersion, 'features'>, c?: { x: number; y: number }) {
+export function clayShade(scene: THREE.Scene, sun: THREE.DirectionalLight, size: THREE.Vector3, z: number, v: Pick<MapVersion, 'features'>, c?: { x: number; y: number }, shadows = true) {
   // 해 = 초점 가운데 + (서 0.8S · 북 0.5S · 위 2.2S), 그림자 상자 = 초점 상자만(S = 0.9 · 긴 변) · hero.html 과 같음
   const S = 0.9 * Math.max(Math.min(size.x, CLAY_CAM.fsMax), Math.min(size.y, CLAY_CAM.fsMax), 1);
   if (c) { sun.position.set(c.x - 0.8 * S, c.y + 0.5 * S, z + 2.2 * S); sun.target.position.set(c.x, c.y, z); sun.target.updateMatrixWorld(); }
-  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 4; sun.shadow.bias = -0.0005;
-  Object.assign(sun.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: 1, far: S * 6 });
+  if (shadows) {
+    sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 4; sun.shadow.bias = -0.0005;
+    Object.assign(sun.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: 1, far: S * 6 });
+  }
   const tex = hatch();
   for (const zn of v.features.zones.filter((x) => x.type === 'NO_GO' && x.polygon.length >= 3)) {
     const t = tex?.clone() ?? null; if (t) { t.needsUpdate = true; t.repeat.set(0.5, 0.5); }

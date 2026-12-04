@@ -10,6 +10,7 @@ import { Root } from '../session';
 import { setLang, syncLang } from '../lang';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 import { MarkModal } from '../screens/historyu8';
+import { Clip } from '../screens/records';
 import type { HistoryCtx } from '../screens/history';
 import { took } from '../screens/runreport';
 import type { Robot } from '../fake';
@@ -40,12 +41,13 @@ function serve(more: Record<string, { status: number; body?: unknown }> = {}) {
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? 'GET', [path, qs = ''] = url.replace(/^\/api\/v1/, '').split('?');
     calls.push({ method, path, q: new URLSearchParams(qs), body: init.body ? JSON.parse(String(init.body)) : undefined });
-    const rep = routes[`${method} ${path}`] ?? { status: 404, body: { error: { code: 'NOT_FOUND', message: '찾을 수 없습니다.', detail: {} } } };
+    // 이어 받기(cursor · H2 줄 채우기)는 빈 쪽 + 같은 cursor: 같은 사건이 두 번 붙지 않음
+    const rep = path === '/events' && new URLSearchParams(qs).get('cursor') ? { status: 200, body: { items: [], next_cursor: new URLSearchParams(qs).get('cursor') } } : routes[`${method} ${path}`] ?? { status: 404, body: { error: { code: 'NOT_FOUND', message: '찾을 수 없습니다.', detail: {} } } };
     return new Response(JSON.stringify(rep.body), { status: rep.status, headers: { 'Content-Type': 'application/json' } });
   });
 }
 const sent = (method: string, path: string) => calls.filter((c) => c.method === method && c.path === path);
-const lastQuery = (path = '/events') => { const all = sent('GET', path), q = new URLSearchParams(all[all.length - 1].q); q.delete('limit'); return Object.fromEntries(q); };
+const lastQuery = (path = '/events') => { const all = sent('GET', path).filter((c) => !c.q.get('cursor')), q = new URLSearchParams(all[all.length - 1].q); q.delete('limit'); return Object.fromEntries(q); };
 
 let root: ReactRoot | null = null, box: HTMLDivElement;
 const flush = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
@@ -63,6 +65,26 @@ const btn = (t: string, from: ParentNode = box) => [...from.querySelectorAll('bu
 const card = (label: string) => $(`[aria-label="${label}"]`)!;
 const click = async (b: Element | undefined | null) => { expect(b).toBeTruthy(); act(() => (b as HTMLElement).click()); await flush(); };
 const rows = () => [...card('사건').querySelectorAll<HTMLElement>('.ev')];
+
+it('기록 전용 로봇은 기록 필터와 사건에서 읽고 장면 저장·로봇 탭에서는 고르지 못한다', async () => {
+  const offline = { ...RA, id: 'r-history', name: '공동구 기록 로봇', simulation: true };
+  serve({
+    'GET /robots/history': { status: 200, body: { items: [offline], next_cursor: null } },
+    'GET /events': list([ev('1', { robot_id: offline.id })]),
+  });
+  await open();
+  await click($('[data-history-robot] [data-pick-open]'));   // 기록 로봇 고르기는 Pick 목록(AUDIT 6edddd09): 열어야 선택지가 있음
+  const historyOption = $('[data-history-robot] [role="option"][data-pick="r-history"]');
+  expect(historyOption?.textContent).toBe(offline.name);
+  await click($('[data-history-robot] [data-pick-open]'));
+  await click(btn('지금 장면 저장'));
+  expect($('[role="dialog"]')?.textContent).not.toContain(offline.name);
+  expect($('[role="dialog"]')?.textContent).toContain(RA.name);
+  await click($('[role="dialog"] #n-cancel'));
+  await click(rows()[0]);
+  expect($('#n-robot')).toBeNull();
+  expect(box.textContent).toContain(offline.name);
+});
 
 describe('등급 거르기(U8-10 중 지금 자료로 되는 것)', () => {
   it('줄 등급 칸: ERROR = 위험 · WARN = 주의 · INFO = 정보(옅은 칸), INFO 로 저장된 실패 코드는 주의', async () => {
@@ -91,7 +113,7 @@ describe('등급 거르기(U8-10 중 지금 자료로 되는 것)', () => {
     expect(lastQuery()).toEqual({ category: 'SAFETY' });
     expect(btn('정보', g)!.getAttribute('aria-pressed')).toBe('false');
   });
-  it('등급을 고르면 빈 목록 문구는 «조건에 맞는 기록이 없습니다»', async () => {
+  it('등급을 고르면 빈 목록 문구는 조건에 맞는 기록이 없습니다', async () => {
     serve({ 'GET /events': list([ev('1')]) });
     await open();
     serve();
@@ -130,7 +152,7 @@ describe('기간 빠른 단추(오늘 · 7 일 · 30 일)', () => {
     serve({ 'GET /events': list([ev('1')]) });
     await open();
     const g = card('기간');
-    expect([...g.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['오늘', '7 일', '30 일']);
+    expect([...g.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['오늘', '7 일', '30 일']);   // 시안 u8_1 셋
     for (const [name, n] of [['오늘', 0], ['7 일', 6], ['30 일', 29]] as const) {
       await click(btn(name, g));
       expect(lastQuery()).toEqual(range(back(n), back(0)));
@@ -155,7 +177,7 @@ describe('필터 줄(u8_3): 칩 · 모두 풀기 · 건수', () => {
     serve({ 'GET /events': { status: 200, body: { items: [ev('2'), ev('1')], next_cursor: 'c1' } } });
     await open();
     const sum = () => $('[data-hs-sum]')!;
-    expect(sum().textContent).toContain('필터 없음');
+    expect(sum().textContent).toContain('전체');
     expect($('[data-count]')!.textContent).toBe('사건 2 건 이상');   // 전체 수는 서버가 주지 않음: 받은 수 + 더 있으면 «이상»
     await click(btn('안전', card('묶음')));
     await click(btn('위험', card('등급')));
@@ -168,22 +190,17 @@ describe('필터 줄(u8_3): 칩 · 모두 풀기 · 건수', () => {
     expect(lastQuery()).toHaveProperty('category', 'SAFETY');
     await click($('#n-clear'));
     expect(lastQuery()).toEqual({});
-    expect(sum().textContent).toContain('필터 없음');
+    expect(sum().textContent).toContain('전체');
     expect(card('기간').querySelector('[aria-pressed="true"]')).toBeNull();
-    expect($<HTMLSelectElement>('select[aria-label="로봇"]')!.value).toBe('');
+    expect($('[data-history-robot]')!.getAttribute('data-pick-value')).toBe('');
   });
-  it('서버에 없는 거르기는 잠근 칸 + 까닭(찾기 · 실제/모의 · 클립 있는 것만 · 모드 전환 · 보관 기간)', async () => {
+  it('보관 설정이 없는 서버에서는 보관값을 숨긴다', async () => {
     serve({ 'GET /events': list([ev('1')]) });
     await open();
-    expect($<HTMLInputElement>('[data-missing="search"] input')!.disabled).toBe(true);
-    for (const k of ['sim-filter', 'clip-filter', 'mode']) expect($(`[data-missing="${k}"]`)!.getAttribute('aria-disabled')).toBe('true');
-    expect($('[data-missing="mode"]')!.textContent).toContain('서버에 없음');
-    expect($('[data-keep]')!.textContent).toContain('서버가 보관 일수를 주지 않아');
+    expect($('[data-keep]')).toBeNull();
   });
 });
 
-/** 서버 거르기가 아직 없는 시험. 서버 매개변수가 생기면 it 로 바꾼다 */
-const WAIT = it.fails;
 const T0 = Date.parse(NOW), iso = (ms: number) => new Date(T0 + ms).toISOString();
 const MARK = ev('9', { category: 'RUN', code: 'RECORD_MARKED', severity: 'WARN', user_id: LEE.id, data: { note: '밸브 주변 물 고임', clip: true } });
 const clipOf = (p: Record<string, unknown> = {}) => ({ clip_id: 'c1', event_id: '1', robot_id: 'r-a', start_at: iso(-10_000), end_at: iso(5_000), status: 'READY', url: '/media/c1.mp4', reason: null, ...p });
@@ -195,7 +212,8 @@ const dialog = () => $('[role="dialog"][aria-label="지금 장면 저장"]')!;
 const type = (el: HTMLInputElement | HTMLTextAreaElement, v: string) => act(() => {
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')!.set!.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true }));
 });
-const setRobot = async (id: string) => { const s = $<HTMLSelectElement>('select[aria-label="로봇"]')!; act(() => { s.value = id; s.dispatchEvent(new Event('change', { bubbles: true })); }); await flush(); };
+/** 기록 로봇 고르기(AUDIT 6edddd09: select → Pick 목록) */
+const setRobot = async (id: string) => { await click($('[data-history-robot] [data-pick-open]')); await click($(`[data-history-robot] [data-pick="${id}"]`)); };
 const opener = () => btn('지금 장면 저장')!;
 const withRow = (more: Record<string, { status: number; body?: unknown }> = {}) => serve({ 'GET /events': list([ev('1')]), ...more });
 
@@ -227,7 +245,7 @@ describe('「지금 장면 저장」(u8_8 · U8-11 · 계약 RecordMarkRequest)'
     expect(calls.filter((c) => c.method === 'POST').map((c) => c.path)).toEqual([MARK_PATH]);
     expect(sent('POST', MARK_PATH)[0].body).toEqual({ severity: 'WARN', note: '밸브 주변 물 고임', clip: true });
   });
-  it('결과를 그대로: 클립 NOT_BUILT 면 까닭 한 줄(«클립 준비됨» 아님), 창은 닫히고 목록을 다시 받음', async () => {
+  it('결과를 그대로: 클립 NOT_BUILT 면 까닭 한 줄(클립 준비됨 아님), 창은 닫히고 목록을 다시 받음', async () => {
     withRow({ [`POST ${MARK_PATH}`]: { status: 201, body: { event: MARK, clip: clipOf({ clip_id: null, event_id: '9', status: 'NOT_BUILT', url: null, reason: 'CLIP_PIPELINE_NOT_BUILT' }) } } });
     await open();
     const before = sent('GET', '/events').length;
@@ -242,7 +260,7 @@ describe('「지금 장면 저장」(u8_8 · U8-11 · 계약 RecordMarkRequest)'
     await click(btn('닫기', out));
     expect($('[data-mark-out]')).toBeNull();
   });
-  it('클립 null → «영상 없이 기록만», 서버 거절(400)은 서버 문장 · 창은 그대로 · 다시 누를 수 있음', async () => {
+  it('클립 null → 영상 없이 기록만, 서버 거절(400)은 서버 문장 · 창은 그대로 · 다시 누를 수 있음', async () => {
     withRow({ [`POST ${MARK_PATH}`]: { status: 201, body: { event: { ...MARK, data: { note: null, clip: false } }, clip: null } } });
     await open();
     await click(opener());
@@ -311,11 +329,12 @@ describe('「지금 장면 저장」 초점 · 기본 로봇(reviewer N3 · V11)
 });
 
 describe('클립 칸(N1: data.clip 은 참 · 거짓, 영상은 EventClip 경로로)', () => {
-  it('data.clip === true 만 클립 칸(재생 표시), 아니면 까닭 글(정보 단계 · 안 남김), 누르기 전에는 /records 안 부름', async () => {
-    serve({ 'GET /events': list([ev('1', { data: { clip: true } }), ev('2', { severity: 'INFO', category: 'RUN', code: 'RUN_DONE' }), ev('3', { data: { clip: false } }), ev('4', { data: { clip: { url: '/x.mp4', duration_s: 19.6 } } })]) });
+  it('만들어진 영상만 재생 표시와 길이를 보이고 누르기 전에는 /records를 부르지 않는다', async () => {
+    serve({ 'GET /events': list([ev('1', { data: { clip: true, joint_log: { video: { id: 'c1', start_at: iso(-10_000), end_at: iso(5_000) } } } }), ev('2', { severity: 'INFO', category: 'RUN', code: 'RUN_DONE' }), ev('3', { data: { clip: false } }), ev('4', { data: { clip: true } })]) });
     await open();
     expect(rows().map((r) => r.querySelector('[data-clip-cell]')!.getAttribute('data-clip-cell'))).toEqual(['yes', 'no', 'no', 'no']);
-    expect(rows().map((r) => r.querySelector('[data-clip-cell]')!.textContent)).toEqual(['', '정보 단계', '안 남김', '클립 없음']);
+    expect(rows().map((r) => r.querySelector('[data-clip-cell]')!.textContent)).toEqual(['', '기록만', '안 남김', '클립 요청됨']);   // 정보 등급 클립 칸 = 「기록만」(W182)
+    expect(rows()[0].querySelector('[data-len]')!.textContent).toBe('15.0 초');
     expect(calls.some((c) => c.path.includes('/records/'))).toBe(false);
   });
   it('누르면 사건 자세히(u8_2): 클립 목록 · 관절 기록을 부르고, 501 이면 서버 까닭 한 줄씩 · 영상 · 재현은 없음 · 재생기 잠김', async () => {
@@ -341,7 +360,7 @@ describe('클립 칸(N1: data.clip 은 참 · 거짓, 영상은 EventClip 경로
       act(() => root?.unmount()); root = null; box.remove();
     }
   });
-  it('PENDING 이면 «만드는 중» + 다시 확인 = 그 clip_id 한 건을 다시 받음 → READY 면 영상', async () => {
+  it('PENDING 이면 만드는 중 + 다시 확인 = 그 clip_id 한 건을 다시 받음 → READY 면 영상', async () => {
     serve({ 'GET /events': list([ev('1', { data: { clip: true } })]), 'GET /robots/r-a/records/clips': { status: 200, body: { items: [clipOf({ status: 'PENDING', url: null })], next_cursor: null } },
       'GET /robots/r-a/records/clips/c1': { status: 200, body: clipOf() }, 'GET /robots/r-a/records/events/1/joint-log': JOINT_501 });
     await open();
@@ -351,16 +370,20 @@ describe('클립 칸(N1: data.clip 은 참 · 거짓, 영상은 EventClip 경로
     expect(sent('GET', '/robots/r-a/records/clips/c1')).toHaveLength(1);
     expect($('video')!.getAttribute('src')).toBe('/media/c1.mp4');
   });
-  WAIT('「클립 있는 것만」 거르기(서버 /events 매개변수 없음)', async () => {
+  it('클립 필터를 켜고 끌 때 실제 요청의 has_clip을 바꾼다', async () => {
     serve({ 'GET /events': list([ev('1')]) });
     await open();
-    expect($('[data-missing="clip-filter"]')!.getAttribute('aria-disabled')).toBeNull();
+    const toggle = $('[role="switch"]')!;
+    await click(toggle);
+    expect(lastQuery()).toHaveProperty('has_clip', 'true');
+    await click(toggle);
+    expect(lastQuery()).not.toHaveProperty('has_clip');
   });
 });
 
 describe('재현 재생기(u8_2 · U8-08 · U8-09: READY 클립)', () => {
-  const openClip = async (clip = clipOf(), joint: { status: number; body?: unknown } = JOINT_501) => {
-    serve({ 'GET /events': list([ev('1', { data: { clip: true } })]), 'GET /robots/r-a/records/clips': { status: 200, body: { items: [clipOf({ event_id: '0', clip_id: 'c0' }), clip], next_cursor: null } },
+  const openClip = async (clip = clipOf(), joint: { status: number; body?: unknown } = JOINT_501, simHistory = false) => {
+    serve({ 'GET /events': list([ev('1', { data: { clip: true, ...(simHistory ? { sim_history: { source: 'mujoco-lockstep/1' } } : {}) } })]), 'GET /robots/r-a/records/clips': { status: 200, body: { items: [clipOf({ event_id: '0', clip_id: 'c0' }), clip], next_cursor: null } },
       'GET /robots/r-a/records/events/1/joint-log': joint });
     await open();
     await click(rows()[0]);
@@ -391,7 +414,7 @@ describe('재현 재생기(u8_2 · U8-08 · U8-09: READY 클립)', () => {
     await click(rep);
     expect(v.loop).toBe(true);
   });
-  it('사건 기준 시각 막대: 5 초 눈금 −10 · −5 · 0 · +5, 넘어짐(end_at null)은 «일어설 때까지»', async () => {
+  it('사건 기준 시각 막대: 5 초 눈금 −10 · −5 · 0 · +5, 넘어짐(end_at null)은 일어설 때까지', async () => {
     await openClip();
     expect([...$('[data-trp]')!.querySelectorAll('[data-tick]')].map((x) => x.textContent)).toEqual(['−10 초', '−5 초', '0 초', '+5 초']);
     expect($('[data-trp]')!.textContent).toContain('사건');
@@ -401,15 +424,24 @@ describe('재현 재생기(u8_2 · U8-08 · U8-09: READY 클립)', () => {
     await click(rows()[0]);
     expect($('[data-trp]')!.textContent).toContain('일어설 때까지');
   });
-  it('관절 기록이 오면 받은 그대로(관절 수 · 프레임 · Hz), 501 이면 까닭만', async () => {
+  it('관절 기록이 오면 기록된 프레임과 주기로 재생기를 연다', async () => {
     const frame = { t: 0, q: Array(12).fill(0), base: { xyz: [0, 0, 0.3], wxyz: [1, 0, 0, 0] }, gait: null };
-    await openClip(clipOf(), { status: 200, body: { event_id: '1', robot_id: 'r-a', start_at: iso(-10_000), joint_names: Array(12).fill('FR_hip_joint'), rate_hz: 50, frames: [frame, { ...frame, t: 0.02 }] } });
-    expect($('[data-joint]')!.textContent).toContain('관절 12 개 · 2 프레임 · 50 Hz');
+    const joint_names = ['FR', 'FL', 'RR', 'RL'].flatMap((leg) => ['hip', 'thigh', 'calf'].map((part) => `${leg}_${part}_joint`));
+    await openClip(clipOf(), { status: 200, body: { event_id: '1', robot_id: 'r-a', start_at: iso(-10_000), joint_names, rate_hz: 50, frames: [frame, { ...frame, t: 0.02 }] } });
+    expect($('[data-joint-pane]')!.textContent).toContain('50 Hz');
+    expect($('[data-joint-replay]')).not.toBeNull();
     expect($('[data-joint-why]')).toBeNull();
+  });
+  it('짧은 시뮬 재현 영상은 사건 전후의 실제 범위와 출처를 표시한다', async () => {
+    await openClip(clipOf({ start_at: iso(-1000), end_at: iso(1100) }), JOINT_501, true);
+    expect($('[data-clip-pane]')!.textContent).toContain('시뮬 재현 영상');
+    expect($('[data-clip-pane]')!.textContent).toContain('시뮬 이력 시각');
+    expect($('[data-trp]')!.textContent).toContain('끝 +1.1 초');
+    expect($('[data-trp]')!.textContent).not.toContain('5 초 뒤');
   });
 });
 
-describe('실행 기록 보기(u15_3 중 실제 값만 · 예상은 서버에 없음)', () => {
+describe('실행 기록 보기 = 승인 시안 r2 실제 임무 보고서(예행 보고서가 없으면 예행 칸은 할 일 글)', () => {
   const RUN = 'run-1', S0 = T0 - 31 * 60_000;
   const t = (min: number) => new Date(S0 + min * 60_000).toISOString();
   const HIST = { id: RUN, scenario_version_id: 'sv1', floor_id: 'f1', map_version_id: 'm1', scenario_name: '공정 순찰 A', floor_name: '1층', scenario_name_snapshot: null, floor_name_snapshot: null,
@@ -442,50 +474,52 @@ describe('실행 기록 보기(u15_3 중 실제 값만 · 예상은 서버에 �
     expect($('[data-run]')).not.toBeNull();
     expect(calls.some((c) => c.path.startsWith('/runs/'))).toBe(false);
   });
-  it('누르면 실행 한 건 + 그 실행의 사건(run_id 거르기)을 받아 시나리오 · 층 · 상태 · 시작 ~ 끝 · 걸린 시간', async () => {
+  it('누르면 실행 한 건 + 그 실행의 사건(run_id 거르기)을 받아 시나리오 · 상태 · 시작 ~ 끝 · 걸린 시간', async () => {
     await openRun();
     expect(sent('GET', `/runs/${RUN}/history`)).toHaveLength(1);
     expect(lastQuery()).toEqual({ run_id: RUN });
     const r = report()!;
     expect(r.textContent).toContain('공정 순찰 A');
-    expect(r.textContent).toContain('1층');
     expect($('[data-run-status]', r)!.textContent).toBe('완료');
-    expect($('[data-run-took]', r)!.textContent).toBe('31 분예상 서버에 값 없음');   // 실제(예상은 서버 빈칸)
-    expect(r.querySelector('h2')!.textContent).toBe('임무 보고서 · 공정 순찰 A');
+    expect($('[data-run-took]', r)!.textContent).toBe('31 분');   // 실제(예행 보고서 없음)
+    expect($('[data-rep-kp="took"]', r)!.textContent).toContain('모의 실행을 돌리면 예행과 비교');
+    expect(r.querySelector('h2')!.textContent).toBe('실제 임무 보고서 · 공정 순찰 A');
   });
-  it('예상 칸은 수 없이 비움(「서버에 값 없음」 · 표의 예상 · 차이는 「없음」)', async () => {
+  it('예행 보고서가 없으면 예행 칸은 수 없이 할 일 글(「없음」 아님) · 차이는 비움 · 다음 모의 실행 안내', async () => {
     await openRun();
-    expect($('[data-run-took]', report()!)!.textContent).toContain('예상 서버에 값 없음');
     const trs = [...report()!.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((td) => td.textContent));
-    expect(trs.every((x) => x[2] === '없음' && x[4] === '없음')).toBe(true);
+    expect(trs.every((x) => x[2] === '예행 보고서 없음' && x[4] === '')).toBe(true);
+    expect($('[data-rep-note="next"]', report()!)!.textContent).toContain('임무 탭에서 하루 모의 실행을 돌리면');
+    expect(report()!.textContent).not.toContain('서버에 값 없음');
   });
   it('지점마다 도착 시각 순서 · 구간 걸린 시간(이전 도착 또는 시작부터) · 단계 결과(실패 까닭), 결과 기록이 없으면 그렇게', async () => {
     await openRun();
     const trs = [...report()!.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((td) => td.textContent));
-    expect(trs.map((x) => [x[0], x[1]])).toEqual([['펌프실 앞', '지점 1'], ['압력 G-14', '지점 2'], ['관제실', '지점 3']]);   // 시안 열: 작업 · 장소 · 예상 · 실제 · 차이 · 까닭
-    expect(trs.map((x) => x[3])).toEqual(['4 분 0 초', '8 분 0 초', '8 분 0 초']);
-    expect(trs[0][5]).toBe('단계 1 개 마침');
+    expect(trs.map((x) => [x[0], x[1]])).toEqual([['1', '지점 1 · 펌프실 앞'], ['2', '지점 2 · 압력 G-14'], ['3', '지점 3 · 관제실']]);   // 시안 r2 열: # · 지점 · 예행 도착 · 실제 도착 · 차이 · 까닭
+    expect(trs.map((x) => x[3])).toEqual(['4 분 00 초', '12 분 00 초', '20 분 00 초']);   // 출발 뒤 도착(예행 도착과 같은 잣대)
+    expect(trs[0][5]).toBe('');
     expect(trs[1][5]).toBe('단계 2 개 중 1 개 실패 · 카메라 새 화면이 없습니다.');
-    expect(trs[2][5]).toBe('결과 기록 없음');
+    expect(trs[2][5]).toBe('');
   });
-  it('걸린 시간 글: 한 시간 아래 «분 초», 넘으면 «시간 분»', () => {
+  it('걸린 시간 글: 한 시간 아래 분 초, 넘으면 시간 분', () => {
     expect([took(0), took(59_400), took(31 * 60_000), took(3_725_000), took(-5)]).toEqual(['0 분 0 초', '0 분 59 초', '31 분 0 초', '1 시간 2 분', '0 분 0 초']);
   });
   it('같은 지점 도착이 또 오면 먼저 온 시각 · 지점은 번호 순(늦게 온 앞 번호도 제자리), 머리 칸은 보임', async () => {
     const again = wp('36', 'RUN_WAYPOINT_ARRIVED', 6, { idx: 0, mission_name: '펌프실 앞' });
     await openRun({ 'GET /events': list([again, ...RUN_EVENTS]) });
     const first = [...report()!.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((td) => td.textContent))[0];
-    expect(first[3]).toBe('4 분 0 초');
+    expect(first[3]).toBe('4 분 00 초');
     expect($('[data-run-status]', report()!)!.closest('[hidden]')).toBeNull();
     act(() => root?.unmount()); root = null; box.remove();
     await openRun({ 'GET /events': list([wp('41', 'RUN_WAYPOINT_ARRIVED', 6, { idx: 0, mission_name: '가' }), wp('42', 'RUN_WAYPOINT_ARRIVED', 3, { idx: 1, mission_name: '나' })]) });
-    expect([...report()!.querySelectorAll('tbody tr')].map((tr) => tr.children[1].textContent)).toEqual(['지점 1', '지점 2']);
+    expect([...report()!.querySelectorAll('tbody tr')].map((tr) => tr.children[0].textContent)).toEqual(['1', '2']);
   });
-  it('끝나지 않은 실행은 «끝나지 않음», 걸린 시간 없음', async () => {
+  it('끝나지 않은 실행은 끝나지 않음, 걸린 시간 없음', async () => {
     await openRun({ [`GET /runs/${RUN}/history`]: { status: 200, body: { ...HIST, status: 'PAUSED', ended_at: null } } });
     expect($('[data-run-status]', report()!)!.textContent).toBe('일시정지');
     expect(report()!.textContent).toContain('끝나지 않음');
-    expect($('[data-run-took]', report()!)!.textContent).toBe('끝나지 않음예상 서버에 값 없음');   // 걸린 시간 수 없음
+    expect($('[data-run-took]', report()!)!.textContent).toBe('진행 중');   // 걸린 시간 수 없음
+    expect($('[data-rep-kp="took"]', report()!)!.textContent).toContain('임무가 끝나면 예행과 비교');
   });
   it('실행을 못 받으면 서버 문장, 사건만 못 받으면 머리는 그대로 + 까닭 · 다시 시도', async () => {
     await openRun({ [`GET /runs/${RUN}/history`]: { status: 404, body: { error: { code: 'NOT_FOUND', message: '실행을 찾을 수 없습니다.', detail: {} } } } });
@@ -524,5 +558,97 @@ describe('실행 기록 보기(u15_3 중 실제 값만 · 예상은 서버에 �
     await click($('#go-x', report()!));
     expect(report()).toBeNull();
     expect(document.activeElement).toBe($('[data-run]'));
+  });
+});
+
+// GATE 3bdfcf0e: 목록은 READY 인데 영상 GET 이 410 CLIP_EXPIRED(df5f78ed · 보관 기간이 지나 지움). <video> error 뒤 같은 주소를 1 바이트(Range) 받아 보고
+// 410 CLIP_EXPIRED 면 「보관 기간이 지나 삭제된 클립입니다.」 + MP4 다운로드 잠금 · 까닭. 500 · 망 오류는 예전 그대로(일반 재생 오류 · 다운로드 그대로).
+describe('READY 인데 영상이 410 CLIP_EXPIRED(GATE 3bdfcf0e)', () => {
+  type Media = 'expired' | 500 | 'net';
+  let probes: { url: string; range: string | null }[] = [];
+  const media = (how: Media) => {
+    const base = globalThis.fetch; probes = [];
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+      if (url !== '/media/c1.mp4') return base(url, init);
+      probes.push({ url, range: (init.headers as Record<string, string> | undefined)?.Range ?? null });
+      if (how === 'net') throw new TypeError('Failed to fetch');
+      const body = how === 'expired' ? { error: { code: 'CLIP_EXPIRED', message: '보관 기간이 지나 사건 영상을 지웠습니다. 사건 기록은 남아 있습니다.', detail: {} } }
+        : { error: { code: 'INTERNAL_ERROR', message: '서버 오류', detail: {} } };
+      return new Response(JSON.stringify(body), { status: how === 'expired' ? 410 : 500, headers: { 'Content-Type': 'application/json' } });
+    });
+  };
+  const routes = () => ({ 'GET /events': list([ev('1', { data: { clip: true } })]), 'GET /robots/r-a/records/clips': { status: 200, body: { items: [clipOf()], next_cursor: null } },
+    'GET /robots/r-a/records/events/1/joint-log': JOINT_501 });
+  const pc = async (how: Media, en = false) => {
+    serve(routes()); media(how); await open(); await click(rows()[0]);
+    if (en) { off = syncLang(box); act(() => setLang('en')); await flush(); }
+    const v = $<HTMLVideoElement>('[data-clip-pane] video')!;
+    await act(async () => { v.dispatchEvent(new Event('error')); }); await flush();
+    return $('[data-clip-pane]')!;
+  };
+  const phone = async (how: Media) => {
+    serve(routes()); media(how);
+    window.matchMedia = ((q: string) => ({ matches: true, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    location.hash = '#/history';
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<Root />); }); await flush();
+    await click($('[aria-label="사건"] [data-tile]'));
+    await click($('[data-clip-box] [data-clip]'));
+    const v = $<HTMLVideoElement>('[data-clip-box] video')!;
+    expect(v).toBeTruthy();
+    await act(async () => { v.dispatchEvent(new Event('error')); }); await flush();
+    return $('[data-clip-box]')!;
+  };
+  let off: (() => void) | null = null;
+  afterEach(() => { if (off) { act(() => setLang('ko')); off(); off = null; } });
+
+  it('PC: 영상 410 CLIP_EXPIRED → 만료 글(일반 재생 오류 아님) · MP4 다운로드 잠금 + 까닭 · 확인은 같은 주소 Range 1 바이트', async () => {
+    const pane = await pc('expired');
+    expect(probes).toEqual([{ url: '/media/c1.mp4', range: 'bytes=0-0' }]);
+    expect(pane.textContent).toContain('보관 기간이 지나 삭제된 클립입니다.');
+    expect(pane.textContent).not.toContain('이 영상을 재생할 수 없습니다.');
+    expect(pane.querySelector('a.u8-clip-download')).toBeNull();
+    const off = pane.querySelector('[data-download-off]')!;
+    expect(off.getAttribute('aria-disabled')).toBe('true');
+    expect(off.textContent).toContain('MP4 도 내려받을 수 없습니다.');
+  });
+  it.each([[500], ['net']] as const)('PC: 영상 %s → 예전 그대로(일반 재생 오류 · 다운로드 링크 그대로)', async (how) => {
+    const pane = await pc(how);
+    expect(pane.textContent).toContain('이 영상을 재생할 수 없습니다.');
+    expect(pane.textContent).not.toContain('보관 기간이 지나 삭제된 클립입니다.');
+    expect(pane.querySelector('a.u8-clip-download')?.getAttribute('href')).toBe('/media/c1.mp4');
+    expect(pane.querySelector('[data-download-off]')).toBeNull();
+  });
+  it('PC 영어판: 만료 글 · 다운로드 까닭도 영어', async () => {
+    const pane = await pc('expired', true);
+    expect(pane.textContent).toContain('This clip has passed its retention period and was deleted.');
+    expect(pane.textContent).not.toContain('Unable to play this video.');
+    expect(pane.querySelector('[data-download-off]')!.textContent).toContain('Download MP4');
+    expect(pane.querySelector('[data-download-off]')!.textContent).toContain('The MP4 can no longer be downloaded either.');
+    expect(pane.textContent).not.toMatch(/[가-힣]/);
+  });
+  it('기록 표 클립(records Clip · 같은 영상 경로): 410 CLIP_EXPIRED → 영상 대신 만료 글 · 500 은 영상 그대로', async () => {
+    for (const how of ['expired', 500] as const) {
+      serve(routes()); media(how);
+      box = document.createElement('div'); document.body.append(box);
+      act(() => { root = createRoot(box); root.render(<Clip e={ev('1', { data: { clip: true } })} />); });
+      await click($('[data-clip]'));
+      await act(async () => { $<HTMLVideoElement>('.rc-player video')!.dispatchEvent(new Event('error')); }); await flush();
+      expect(!!$('.rc-player video')).toBe(how !== 'expired');
+      expect($('[data-media-expired]')?.textContent ?? null).toBe(how === 'expired' ? '보관 기간이 지나 삭제된 클립입니다.' : null);
+      act(() => root?.unmount()); root = null; box.remove();
+    }
+  });
+  it('폰 기록: 영상 410 CLIP_EXPIRED → 영상 자리에 만료 글 · 500 · 망 오류는 그대로(영상 칸 유지)', async () => {
+    let b = await phone('expired');
+    expect(probes).toEqual([{ url: '/media/c1.mp4', range: 'bytes=0-0' }]);
+    expect(b.querySelector('video')).toBeNull();
+    expect(b.querySelector('[data-clip-note]')!.textContent).toBe('보관 기간이 지나 삭제된 클립입니다.');
+    for (const how of [500, 'net'] as const) {
+      act(() => root?.unmount()); box.remove();
+      b = await phone(how);
+      expect(b.querySelector('video')).not.toBeNull();
+      expect(b.querySelector('[data-clip-note]')!.textContent).not.toContain('보관 기간');
+    }
   });
 });

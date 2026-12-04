@@ -1,6 +1,7 @@
 // 화면 자료 모양 + 아직 가짜인 묶음. USERS·ROBOTS 는 처음 비어 있고 로그인하면 서버 값(/me·/robots)으로 채운다(setServerData).
 // 로봇 상태·조종권은 실시간 연결(rt.ts)이 얹는다. 폰 시나리오 카드는 아직 가짜(임무 탭 목록·편집은 /missions·/scenarios — screens/missions.tsx, 사건은 서버 /events — screens/history.tsx, 장소·지도는 /sites — screens/maps.tsx, 결재는 /approvals — screens/approvals.tsx).
-import type { CurrentRun, Device, Go2RobotInfo, Location, PhoneRelayState, RobotSummary, GaitName } from '../../contracts/ts';
+import { noteTake } from './rt';
+import type { ChargePose, CurrentRun, Device, Go2RobotInfo, Location, PhoneRelayState, RobotSummary, GaitName } from '../../contracts/ts';
 /** 배터리 화면 표시(정수 %): 서버 값은 그대로 두고 그릴 때만. 0 초과 1 미만은 0 이 아니라 1(남아 있음을 숨기지 않음), 나머지는 반올림 */
 export const batPct = (v: number) => (v > 0 && v < 1 ? 1 : Math.floor(v + 1e-6));   // 1 이상은 내림(높게 보이지 않게) · 소수 오차는 위 정수로
 export type Role = 'ORG_ADMIN' | 'OPERATOR';
@@ -13,13 +14,22 @@ export type Status = 'STOP_LATCHED' | 'ERROR' | 'TELEOP' | 'PAUSED' | 'RUNNING' 
  *  holder·listedAt = 목록 요약의 조종권자와 그 목록을 받은 시각(구독 안 하는 로봇의 조종권자 표시용).
  *  sim = 시뮬 로봇(서버 RobotSummary.simulation — «시뮬» 표시는 이 값만 쓴다, 05 §13.9) */
 /** driving = 서버 목록 · 상세의 lease.driving(조종권을 가진 사람이 0 아닌 입력을 보낸 지 2 초 안). 화면 WS lease 알림에는 없음 */
-export type Holder = { type: 'USER' | 'RUN'; id: string | null; name: string; driving?: boolean };
+export type Holder = { type: 'USER' | 'RUN'; id: string | null; name: string; driving?: boolean; /** 쥔 기기(서버 client_kind · 넘겨받기) */ kind?: 'web' | 'app' | 'phone' | 'none' };
 export type Robot = { id: string; name: string; owner: string; ownerName?: string;
   leaseSupervisor?: boolean;
+  /** 이름을 앱이 붙임(서버 기본 이름 「시뮬 <id 8>」 → simName) · 사람이 붙인 이름은 없음. 영어판에서 이 이름만 옮김(Codex 31e82e66 P3) */ autoName?: true;
   /** 서버 RobotSummary.default_gait(일정 · 임무에서 걷기 모드를 안 고르면 쓰는 값) · 옛 서버면 칸 없음 = undefined */ defaultGait?: GaitName | null;
+  /** 서버 RobotSummary.shift_group(운용 조 · 12/02): ON_DUTY 근무조 · STANDBY 대기조 · 옛 서버면 칸 없음 = undefined(관제는 근무조로) */ shiftGroup?: 'ON_DUTY' | 'STANDBY';
+  /** 서버 RobotSummary.max_speed_mps(로봇별 속도 상한 m/s · S19) · null = 기본 · 옛 서버면 칸 없음 = undefined */ maxSpeed?: number | null;
+  /** 서버 RobotSummary.charge_pose(충전 자리 · 복귀가 가는 곳) · null = 정하지 않음 · 옛 서버면 칸 없음 = undefined */ chargePose?: ChargePose | null;
   /** 서버 RobotSummary.disconnected_at(시뮬 · 데모 「연결 끊기」 뒤 · 서버 f3b7e8c4) · 끊지 않았으면 null · 옛 서버면 undefined */ disconnectedAt?: string | null;
   /** 서버 목록 RobotSummary.lease_actions(받는 사람마다 · D11). lease 프레임 전 첫 값 — 검사는 rt leaseAction */
-  leaseActions?: string | null; battery: number | null; online: boolean; seenAt: string; status: Status | null; mission?: string;
+  leaseActions?: string | null;
+  /** 서버 RobotSummary.measure_vy(선택 · 9d65e3ca): 붙은 에이전트가 hello drive_features 에 measure_vy 를 알림. 없으면 false */
+  measureVy?: boolean;
+  /** 서버 RobotSummary.agent_version · agent_seen_at · last_ssid(B2.3 로봇 설정 「연결」 · 실기만 · 서버 fix/b23-robot-link-1203). 받지 못하면 null · 옛 서버면 칸 없음 = null */
+  agentVersion?: string | null; agentSeenAt?: string | null; lastSsid?: string | null;
+  battery: number | null; online: boolean; seenAt: string; status: Status | null; mission?: string;
   /** 서버 요약 current_run 그대로(임무 이름 · 진행) · 없으면 null */
   run?: CurrentRun | null;
   /** 서버 status_since(그 status 를 서버가 처음 받은 시각 · ISO)와 그 값이 붙은 status. 서버가 안 주면(null · 칸 없음) null */
@@ -28,6 +38,8 @@ export type Robot = { id: string; name: string; owner: string; ownerName?: strin
   latchReason?: string | null;
   /** 서버 목록의 demo(데모 로봇 = 실기처럼 다룸 · 정지 대상). 서버가 안 주면 undefined = 모름 → 정지 쪽으로 */
   demo?: boolean;
+  /** 서버 목록의 rehearsal(임시 예행 로봇 · 팀장 12/03 17:27): 시뮬 보기만 쓰고 목록 · 관제 · 근무조에는 안 넣음(toRobots 가 REHEARSAL 로 뗌) */
+  rehearsal?: boolean;
   unknown?: 'link' | 'wait' | 'summary'; holder?: Holder | null; listedAt?: string; location?: Location | null; devices?: Device[]; sim?: boolean;
   phoneRelay?: PhoneRelayState | null; phoneRelayAt?: number;
   /** 실기 Go2 직접 값(서버 robot_info — 자세·상태 번호·넘어짐 추정, 표시만). 구독 로봇은 실시간 state 가 덮음 */
@@ -56,6 +68,19 @@ export const lostText = (r: Robot) => `${r.name} 연결이 끊겼습니다. 마�
 /** 띠에 올릴 끊김: 한 번이라도 상태를 받은 로봇만(받은 적 없으면 «연결 전» — 끊김 경보가 아님) */
 export const lost = (r: Robot) => !r.online && !r.unknown && r.status != null;
 
+/** 배터리 두 단계 문턱(mai 11/30 21:05): 서버 조직 설정 battery_low_pct(주의) · battery_critical_pct(경고). 받기 전 · 칸 없는 옛 서버는 서버 기본 20 · 10.
+ *  경고 문턱이 주의 이상으로 저장돼 있으면 주의 문턱까지만(서버 robots.attention 과 같은 규칙) */
+const BAT_DEFAULT = { low: 20, critical: 10 };
+let bat = BAT_DEFAULT;
+/** 임무 넘기기 받을 로봇의 배터리 문턱(W108 · mai 21:44): 조직 설정 run_min_battery_pct(실행 시작 최소 배터리) 초과만. 받기 전 · 칸 없는 옛 서버는 30(서버 넘기기 거절 값과 같음) */
+const HANDOVER_MIN_DEFAULT = 30;
+let handoverMin = HANDOVER_MIN_DEFAULT;
+export const handoverMinBat = () => handoverMin;
+export function setBatteryLevels(s: { battery_low_pct?: number; battery_critical_pct?: number; run_min_battery_pct?: number } | null) {
+  const low = s?.battery_low_pct ?? BAT_DEFAULT.low;
+  bat = { low, critical: Math.min(s?.battery_critical_pct ?? BAT_DEFAULT.critical, low) };
+  handoverMin = s?.run_min_battery_pct ?? HANDOVER_MIN_DEFAULT;
+}
 /** 상태 표시 하나(03 UX §4): 회색 = 꺼짐, 주황 = 나빠짐, 빨강 = 잠금·끊김 */
 export function robotStatus(r: Robot): { tone: Tone; text: string } {
   if (r.unknown === 'summary') return { tone: 'off', text: '확인 안 됨' };
@@ -64,21 +89,14 @@ export function robotStatus(r: Robot): { tone: Tone; text: string } {
   if (!r.online) return r.status ? { tone: 'bad', text: '끊김' } : { tone: 'off', text: '연결 전' };
   if (!r.status) return { tone: 'off', text: '상태 확인 중' };
   if (r.status === 'STOP_LATCHED' || r.status === 'ERROR') return { tone: 'bad', text: STATUS_NAME[r.status] };
-  if (r.battery != null && r.battery < 20) return { tone: 'warn', text: '배터리 낮음' };
+  if (r.battery != null && r.battery < bat.critical) return { tone: 'bad', text: '배터리 매우 낮음' };
+  if (r.battery != null && r.battery < bat.low) return { tone: 'warn', text: '배터리 낮음' };
   if (r.status === 'PAUSED') return { tone: 'warn', text: STATUS_NAME[r.status] };
   return { tone: r.status === 'IDLE' ? 'off' : 'ok', text: STATUS_NAME[r.status] };
 }
 
-/** 총괄 = 모든 권한(팀장 11/28 · 서버 #544 1 차): 실기 조종 · STOP · 조종권 · 자세 · 로봇 붙이기도 된다. 남 담당 실기의 이름 · 지우기 · 끊기 · 키 재발급 · 담당 바꾸기는
- *  서버 2 차 전이라 아직 담당 운영 관리자만 · 그 자리에 이 한 줄 */
-export const ADMIN_LATER = '남이 담당하는 실기 로봇의 이름 · 지우기 · 연결 끊기 · 키 재발급 · 담당 바꾸기는 아직 담당 운영 관리자만 합니다 (서버 준비 중).';
 /** 쉬는 시뮬 슬롯: 서버는 끝낸(IDLE) 슬롯을 담당을 비운 채 /robots 에 남긴다(설계). 화면의 로봇(PC·폰 목록, 그래서 STOP 후보도)에서 뺀다. 담당 없는 실기는 그대로(총괄이 봐야 함) */
-/** 이름 뒤 은/는: 끝 글자가 한글이면 받침, 숫자 · 영문이면 읽는 소리의 받침(1 일 · 3 삼 · 6 육 · 7 칠 · 8 팔 · 0 영 · L 엘 · M 엠 · N 엔 · R 알 = 은) */
-export const eunNeun = (name: string) => {
-  const ch = name.trim().slice(-1), c = ch.charCodeAt(0) - 0xac00;
-  if (c >= 0 && c <= 11171) return c % 28 ? '은' : '는';
-  return /[013678lmnr]/i.test(ch) ? '은' : '는';
-};
+export { eunNeun, iGa, eulReul } from './josa';
 /** 끝난 run 상태(서버 TERMINAL_RUNS 와 같음 · ABORTED 는 계약 열거 밖이지만 서버가 씀) */
 export const RUN_END = new Set<string>(['COMPLETED', 'FAILED', 'CANCELED', 'ABORTED']);
 /** 임무 중 = 받은 state 가 있으면 그 run, 없으면(요약만 · 첫 state 전) 목록 current_run. 끝난 상태만 임무 없음(PAUSED 는 임무 중).
@@ -121,8 +139,11 @@ export function simName(id: string, extra: string[] = []) {
 export const robotName = (r: Pick<RobotSummary, 'id' | 'name' | 'simulation'>, sims: string[] = []) => (r.simulation && r.name === `시뮬 ${r.id.slice(0, 8)}` ? simName(r.id, sims) : r.name);
 /** 서버 로봇 요약(05 §3) → 화면 값. 층은 이름을 줄 서버 자료가 아직 없어 쓰지 않는다. sims = 같은 목록의 시뮬 로봇 id(번호 매김) */
 export const toRobot = (r: RobotSummary, sims: string[] = []): Robot => ({
-  id: r.id, name: robotName(r, sims), owner: r.owner?.id ?? '', ownerName: r.owner?.display_name,
+  id: r.id, name: robotName(r, sims), ...(robotName(r, sims) !== r.name ? { autoName: true as const } : {}), owner: r.owner?.id ?? '', ownerName: r.owner?.display_name,
   defaultGait: (r as { default_gait?: GaitName | null }).default_gait,
+  maxSpeed: r.max_speed_mps,
+  shiftGroup: r.shift_group,
+  chargePose: r.charge_pose,
   disconnectedAt: r.disconnected_at,
   battery: r.battery?.soc ?? null, online: r.connection === 'ONLINE', seenAt: clock(r.location?.updated_at ?? r.battery?.updated_at), status: r.status,
   mission: r.current_run && !r.current_run.returning ? `${r.current_run.scenario_name} ${r.current_run.progress.done}/${r.current_run.progress.total}` : undefined, run: r.current_run ?? null,   // 복귀 실행(returning)은 임무 진척이 아님(조정 12/04 04:30)
@@ -134,12 +155,25 @@ export const toRobot = (r: RobotSummary, sims: string[] = []): Robot => ({
   approvalUntil: r.field_approval_expires_at ?? null, serial: r.robot_serial ?? null, attention: r.attention,
   statusSince: sinceOf(r), latchReason: (r as RobotSummary & { latch_reason?: string | null }).latch_reason ?? null,
   demo: (r as RobotSummary & { demo?: boolean }).demo,
-  leaseActions: (r as RobotSummary & { lease_actions?: string | null }).lease_actions ?? null,   // 계약 생성물에 오기 전이라 선택 칸으로 읽음(D11)
+  rehearsal: (r as { rehearsal?: boolean }).rehearsal === true || undefined,
+  measureVy: (r as { measure_vy?: boolean }).measure_vy === true,
+  ...linkOf(r),   // 계약 생성물에 칸이 오기 전 · 없으면 false
+  leaseActions: ((x) => (noteTake(x), x ?? null))((r as RobotSummary & { lease_actions?: string | null }).lease_actions),   // noteTake = s20 서버(take) 알아 둠   // 계약 생성물에 오기 전이라 선택 칸으로 읽음(D11)
   leaseSupervisor: r.lease_supervisor === true,
 });
+// B2.3 실기 연결 정보(계약 생성물에 오기 전이라 선택 칸으로 읽음 · 글자가 아니거나 비면 null)
+const str = (v: unknown) => (typeof v === 'string' && v ? v : null);
+const linkOf = (r: RobotSummary) => { const x = r as { agent_version?: unknown; agent_seen_at?: unknown; last_ssid?: unknown };
+  return { agentVersion: str(x.agent_version), agentSeenAt: str(x.agent_seen_at), lastSsid: str(x.last_ssid) }; };
 // status_since: 서버 RobotSummary 의 선택 칸(계약 생성물에 오기 전이라 여기서 선택 칸으로 읽음)
 const sinceOf = (r: RobotSummary & { status_since?: string | null }) => (typeof r.status_since === 'string' && r.status_since ? { status: r.status, at: r.status_since } : null);
-export const toRobots = (l: RobotSummary[]) => { const sims = l.filter((r) => r.simulation).map((r) => r.id); return l.map((r) => toRobot(r, sims)); };
+/** 임시 예행 로봇(내 것만 서버가 줌): 목록 · 관제 · 근무조 · 로봇 탭에 넣지 않고 시뮬 보기만 이 배열을 씀 */
+export const REHEARSAL: Robot[] = [];
+export const toRobots = (l: RobotSummary[]) => {
+  const sims = l.filter((r) => r.simulation).map((r) => r.id), all = l.map((r) => toRobot(r, sims));
+  REHEARSAL.splice(0, REHEARSAL.length, ...all.filter((r) => r.rehearsal));
+  return all.filter((r) => !r.rehearsal);
+};
 
 /** 로그인 뒤 서버 값으로 바꿔 끼움 */
 export function setServerData(me: User, robots: Robot[]) {
@@ -147,4 +181,4 @@ export function setServerData(me: User, robots: Robot[]) {
   ROBOTS.splice(0, ROBOTS.length, ...robots);
 }
 /** 세션이 끝나면(로그아웃·401) 이전 사용자·로봇을 메모리에서 지움 — 다음 사람에게 남지 않게 */
-export const clearServerData = () => { USERS.length = 0; ROBOTS.length = 0; };
+export const clearServerData = () => { USERS.length = 0; ROBOTS.length = 0; REHEARSAL.length = 0; };

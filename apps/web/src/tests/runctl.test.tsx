@@ -2,7 +2,7 @@
 // 판정(관문 · 배정 · 멈춤 확인)은 서버 몫. 여기는 화면이 무엇을 보내는지(sent), 조종권이 없으면 보내지 않는지, 결과 전에 성공이라 하지 않는지, 거절 코드를 보이는지를 본다.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Assignment, RunSnapshot, Scenario, SimRobot } from '../../../contracts/ts';
 import { api } from '../api';
 import { sim } from '../phone';
@@ -12,6 +12,8 @@ import { HeldRun, short } from '../simdrive';
 import { RunCtl } from '../screens/missionrun';
 import type { Robot } from '../fake';
 import { FakeWS, fail, lease, state, type Msg } from './fakeWs';
+// 시뮬 직결 기계 시험(시뮬 = 실기 뒤 화면은 직결하지 않음 · 같은 기계를 실기 직결 sim.real 이 씀): 시험 전용 스위치로 옛 직결 길을 연다(phone.ts directLink)
+beforeAll(() => sim.directLink(true)); afterAll(() => sim.directLink(false));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -44,8 +46,131 @@ const said = () => $('[data-run-say]')?.textContent ?? '';
 const last = <T,>(l: T[]) => l[l.length - 1];
 const runMsgs = (w: FakeWS) => w.sent.filter((m) => m.t === 'run.start' || m.t === 'run.control');
 
+describe('경로 복구', () => {
+  it.each([
+    ['다시 시도', 'retry', 409, 'RUN_STATE_CONFLICT', '현재 로봇의 경로 실패 지점이 바뀌었거나 이미 이어서 시작했습니다.'],
+    ['건너뛰기', 'skip', 403, 'LEASE_MISMATCH', '조종권이 바뀌었습니다. 조종 시작부터 다시 하세요.'],
+  ] as const)('%s 요청에 실패 지점과 조종권을 보내고 거절 까닭을 표시한다', async (label, action, status, code, message) => {
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify({
+      error: { code, message: 'fake server fallback', detail: {} },
+    }), { status }));
+    vi.stubGlobal('fetch', fetch);
+    const w = mount({ own: true });
+    click('실행');
+    const start = w.of('run.start')[0];
+    expect(btn('건너뛰기')).toBeUndefined();
+    act(() => w.recv(state('r1', { latched: false, run: { ...run('FAILED', start.run_id as string), fail_code: 'NAV_ROUTE_FAILED' },
+      run_result: { request_id: start.id, op: 'start', run_id: start.run_id as string, status: 'SUCCEEDED', code: 'OK' } })));
+    expect(btn('다시 시도')).toBeTruthy();
+    expect(btn('건너뛰기')).toBeTruthy();
+    await act(async () => click(label));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, request] = fetch.mock.calls[0];
+    expect(url).toBe(`/api/v1/runs/${start.run_id}/route-recovery`);
+    expect(request.method).toBe('POST');
+    expect(JSON.parse(String(request.body))).toEqual({
+      action, expected_step: 1, lease_id: LEASE, screen_id: start.screen_id,
+    });
+    expect(box.querySelector('[role="alert"]')?.textContent).toBe(message);
+  });
+});
+
+// reviewer WG1: 경로 복구 단추가 잠금 · 안전 · 조종권 · 실패 코드 · 마지막 지점 · 로봇 거절 · 202 응답을 보는지(R5 · R6 · R7 · R9 · R10 · R12)
+describe('경로 복구 · 막는 조건', () => {
+  const RF = 'run-f';
+  const failed = (p: Partial<RunSnapshot> = {}): RunSnapshot => ({ ...run('FAILED', RF), fail_code: 'NAV_ROUTE_FAILED', ...p });
+  const spyFetch = (body: unknown = null, status = 202) => {
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify(body), { status }));
+    vi.stubGlobal('fetch', fetch);
+    return fetch;
+  };
+  const alert = () => box.querySelector('[role="alert"]')?.textContent ?? '';
+  const status = () => box.querySelector('[data-route-recovery] [role="status"]')?.textContent ?? '';
+
+  it.each([
+    ['실행 ID', { run_id: 'run-new' }],
+    ['실패 지점', { step: 2 }],
+  ] as const)('R4 화면에 표시한 뒤 %s 변경이 있으면 이전 경로 복구 요청을 보내지 않는다', async (_name, changed) => {
+    const fetch = spyFetch();
+    const renderedRun = failed();
+    const w = mount({ own: true, r: renderedRun });
+    expect(btn('다시 시도')).toHaveProperty('disabled', false);
+
+    act(() => w.recv(state('r1', { latched: false, run: { ...renderedRun, ...changed } })));
+    // 갱신 전 화면이 잡아 둔 실행 ID와 지점으로 클릭 시점의 호출을 재현한다.
+    await expect(rt.recoverRoute('r1', renderedRun.run_id, renderedRun.step, 'retry'))
+      .rejects.toMatchObject({ status: 409, code: 'RUN_STATE_CONFLICT' });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('R5 경로 실패(NAV_ROUTE_FAILED)가 아닌 실패에는 복구 단추가 없다', () => {
+    mount({ own: true, r: failed({ fail_code: 'SAFETY_STOP' }) });
+    expect(btn('다시 시도')).toBeUndefined();
+    expect(btn('건너뛰기')).toBeUndefined();
+    expect($('[data-route-recovery]')).toBeNull();
+  });
+
+  it.each([
+    ['R6 정지 잠금 중', { latched: true }],
+    ['R6 안전 상태(중립 필요)', { safety_reason: 'NEED_NEUTRAL' as const }],
+  ])('%s 에는 다시 시도 · 건너뛰기를 막고 요청을 보내지 않는다', (_name, extra) => {
+    const fetch = spyFetch();
+    const w = mount({ own: true, r: failed() });
+    expect(btn('다시 시도')!.disabled).toBe(false);
+    act(() => w.recv(state('r1', { latched: false, run: failed(), ...extra })));
+    expect(btn('다시 시도')!.disabled).toBe(true);
+    expect(btn('건너뛰기')!.disabled).toBe(true);
+    click('다시 시도');
+    expect(fetch).not.toHaveBeenCalled();
+    expect(status()).toBe('정지 잠금과 안전 상태를 확인하세요.');
+  });
+
+  it('R7 조종권이 없으면 막고 조종권부터 안내한다', () => {
+    const fetch = spyFetch();
+    mount({ r: failed() });
+    expect(btn('다시 시도')!.disabled).toBe(true);
+    expect(btn('건너뛰기')!.disabled).toBe(true);
+    click('다시 시도');
+    expect(fetch).not.toHaveBeenCalled();
+    expect(status()).toBe('조종권을 잡은 뒤 복구할 수 있습니다.');
+  });
+
+  it('R9 마지막 지점에서 실패하면 건너뛰기만 막는다', () => {
+    mount({ own: true, r: failed({ step: 2, progress: { done: 2, total: 3 } as RunSnapshot['progress'] }) });
+    expect(btn('다시 시도')!.disabled).toBe(false);
+    expect(btn('건너뛰기')!.disabled).toBe(true);
+    expect(btn('건너뛰기')!.title).toBe('이어서 시작할 임무 지점이 없습니다.');
+  });
+
+  it('R12 · R10 서버가 넘겼다(202)고 해도 로봇이 거절하면 거절 문구를 보이고 다시 누를 수 있다', async () => {
+    spyFetch({ request_id: 'rq-1', source_run_id: RF, run_id: 'run-g', action: 'retry', start_step: 1, status: 'DELIVERED' });
+    const w = mount({ own: true, r: failed() });
+    await act(async () => click('다시 시도'));
+    expect(alert()).toBe('');
+    expect(status()).toBe('로봇에 경로 복구 요청을 보냈습니다.');
+    expect(btn('다시 시도')!.disabled).toBe(true);
+    act(() => w.recv(state('r1', { latched: false, run: failed(),
+      run_result: { request_id: 'rq-1', op: 'start', run_id: 'run-g', status: 'REJECTED', code: 'RUN_STATE_CONFLICT' } })));
+    expect(alert()).toBe('현재 로봇의 경로 실패 지점이 바뀌었거나 이미 이어서 시작했습니다.');
+    expect(btn('다시 시도')!.disabled).toBe(false);
+  });
+
+  it.each([
+    ['다른 실행의 답', { source_run_id: 'run-other' }],
+    ['다른 동작의 답', { action: 'skip' }],
+    ['DELIVERED 아님', { status: 'QUEUED' }],
+    ['새 실행 번호 없음', { run_id: '' }],
+  ])('R12 202 응답이 %s 이면 보냈다고 하지 않는다', async (_name, wrong) => {
+    spyFetch({ request_id: 'rq-1', source_run_id: RF, run_id: 'run-g', action: 'retry', start_step: 1, status: 'DELIVERED', ...wrong });
+    mount({ own: true, r: failed() });
+    await act(async () => click('다시 시도'));
+    expect(alert()).toBe('경로 복구 요청의 답을 확인하지 못했습니다. 현재 실행을 확인하세요.');
+    expect(status()).toBe('');
+  });
+});
+
 describe('임무 실행 단추', () => {
-  it('조종권이 없으면 실행 단추를 회색으로 두지 않고 «조종권 잡기»로 잇는다 · 실행 명령은 보내지 않는다', () => {
+  it('조종권이 없으면 실행 단추를 회색으로 두지 않고 조종권 잡기로 잇는다 · 실행 명령은 보내지 않는다', () => {
     const w = mount();
     expect(btns()).toContain('조종권 잡기');
     expect(btn('실행')).toBeUndefined();
@@ -53,14 +178,14 @@ describe('임무 실행 단추', () => {
     expect(w.of('lease.take').map((m) => m.robot)).toEqual(['r1']);
     expect(runMsgs(w)).toEqual([]);
   });
-  it('다른 사람이 조종 중이면 까닭 한 줄 + «조종권 요청»', () => {
+  it('다른 사람이 조종 중이면 까닭 한 줄 + 조종권 요청', () => {
     const w = mount({ holder: { id: 'u-park', name: '박OO' } });
     expect($('[data-run-gate]')!.textContent).toContain('박OO 님이 조종 중입니다');
     click('조종권 요청');
     expect(w.of('lease.request')).toHaveLength(1);
     expect(runMsgs(w)).toEqual([]);
   });
-  it('조종권은 있는데 잠겨 있으면 «다시 시작»이 먼저 · 확인 창(u4_10) 「일어서기」 뒤에만 unlock 한 번 · 취소면 0', () => {
+  it('조종권은 있는데 잠겨 있으면 다시 시작이 먼저 · 확인 창(u4_10) 「일어서기」 뒤에만 unlock 한 번 · 취소면 0', () => {
     const w = mount({ own: true, latched: true });
     expect(btn('실행')).toBeUndefined();
     click('다시 시작');
@@ -83,7 +208,7 @@ describe('임무 실행 단추', () => {
     expect(box.querySelector('[data-restart-ask]')).toBeNull();
     expect(w.of('unlock')).toHaveLength(0);
   });
-  it('대기 → «실행»: run.start 본문(배정 · 판 · 층 · 지도 판 · lease · 화면 id) · 결과 전엔 «보내는 중», 성공 문구는 state.run 이 실제로 바뀐 뒤에만', () => {
+  it('대기 → 실행: run.start 본문(배정 · 판 · 층 · 지도 판 · lease · 화면 id) · 결과 전엔 보내는 중, 성공 문구는 state.run 이 실제로 바뀐 뒤에만', () => {
     const w = mount({ own: true });
     expect(btns().filter((t) => ['실행', '일시정지', '이어 가기'].includes(t!))).toEqual(['실행']);
     click('실행');
@@ -98,14 +223,14 @@ describe('임무 실행 단추', () => {
     act(() => { w.recv(state('r1', { latched: false, run: run('MOVING', m.run_id as string), run_result: { request_id: m.id, op: 'start', run_id: m.run_id as string, status: 'SUCCEEDED', code: 'OK' } })); });
     expect(said()).toContain('임무를 시작했습니다');
   });
-  it('실행 중 → 주 단추는 «일시정지» 하나 · run.control pause(run_id · lease · 화면 id)', () => {
+  it('실행 중 → 주 단추는 일시정지 하나 · run.control pause(run_id · lease · 화면 id)', () => {
     const w = mount({ own: true, r: run('MOVING') });
     expect(btns().filter((t) => ['실행', '일시정지', '이어 가기'].includes(t!))).toEqual(['일시정지']);
     click('일시정지');
     expect(w.of('run.control')[0]).toMatchObject({ robot: 'r1', op: 'pause', run_id: 'run-x', lease_id: LEASE });
     expect(w.of('run.control')[0].screen_id).toMatch(/^[0-9a-f-]{36}$/);
   });
-  it('R3: 일시정지에 run_result SUCCEEDED 가 와도 state.run 이 PAUSED 가 아니면 «보내는 중…» 그대로 · 성공 문구 없음', () => {
+  it('R3: 일시정지에 run_result SUCCEEDED 가 와도 state.run 이 PAUSED 가 아니면 보내는 중… 그대로 · 성공 문구 없음', () => {
     const w = mount({ own: true, r: run('MOVING') });
     click('일시정지');
     const m = w.of('run.control')[0];
@@ -122,13 +247,13 @@ describe('임무 실행 단추', () => {
     expect($('[data-run-gate]')!.textContent).toBe('실기 실행기 연결과 현장 승인을 확인하세요.');
     expect(runMsgs(w)).toEqual([]);
   });
-  it('일시정지 → «이어 가기» · run.control resume', () => {
+  it('일시정지 → 이어 가기 · run.control resume', () => {
     const w = mount({ own: true, r: run('PAUSED') });
     expect(btns().filter((t) => ['실행', '일시정지', '이어 가기'].includes(t!))).toEqual(['이어 가기']);
     click('이어 가기');
     expect(w.of('run.control')[0]).toMatchObject({ op: 'resume', run_id: 'run-x', lease_id: LEASE });
   });
-  it('취소는 확인 한 번: 첫 누름은 묻기만, «취소 확정»에서 abort', () => {
+  it('취소는 확인 한 번: 첫 누름은 묻기만, 취소 확정에서 abort', () => {
     const w = mount({ own: true, r: run('PAUSED') });
     click('취소');
     expect(runMsgs(w)).toEqual([]);
@@ -203,7 +328,7 @@ describe('임무 실행 단추', () => {
     expect($('[data-run-gate]')!.textContent).toContain('이 로봇에 이 임무의 배정이 없습니다. PC 임무 탭에서 로봇에 배정하세요.');
     expect(runMsgs(w)).toEqual([]);
   });
-  it('조종권을 잃으면(다른 사람에게 넘어감) 보내지 않고 «조종권 요청»으로', () => {
+  it('조종권을 잃으면(다른 사람에게 넘어감) 보내지 않고 조종권 요청으로', () => {
     const w = mount({ own: true, r: run('MOVING') });
     act(() => { w.recv(lease('r1', { id: 'u-park', name: '박OO' })); });
     expect(btn('일시정지')).toBeUndefined();
@@ -213,7 +338,7 @@ describe('임무 실행 단추', () => {
 });
 
 describe('시뮬 탭과 lease 충돌 (#537: 서버 길이 데모 Hub 조종자)', () => {
-  it('재현: 서버 lease 의 중계가 Hub 를 잡고 있으면 시뮬 탭 «조종 시작»은 LEASE_HELD · 지금은 «다른 사람이 조종 중입니다.» 한 줄뿐(넘겨받기 길 없음)', async () => {
+  it('재현: 서버 lease 의 중계가 Hub 를 잡고 있으면 시뮬 탭 조종 시작은 LEASE_HELD · 지금은 다른 사람이 조종 중입니다. 한 줄뿐(넘겨받기 길 없음)', async () => {
     vi.spyOn(api, 'phonePass').mockResolvedValue({ token: 'fake', exp: 9999999999, kid: 'fake' });
     await sim.attach({ robot_id: 'r7', generation: 1, agent_address: 'ws://127.0.0.1:9481/phone/ws', remaining_s: null } as SimRobot);
     const a = FakeWS.last;
@@ -240,7 +365,7 @@ describe('시뮬 탭 LEASE_HELD 조종자 표시 (#537 a8cac9f2 holder_type · h
     expect(sim.get().link!.lease).toBeNull();
     return sim.get().link!.notice;
   };
-  it('USER + 이름: «OO 님이 다른 화면에서 조종 중입니다 · 거기서 조종을 놓으면 잡을 수 있습니다.» (어느 화면인지는 모름 · 07:09)', async () => {
+  it('USER + 이름: OO 님이 다른 화면에서 조종 중입니다 · 거기서 조종을 놓으면 잡을 수 있습니다. (어느 화면인지는 모름 · 07:09)', async () => {
     expect(await held({ holder_type: 'USER', holder_name: '박OO' })).toBe('박OO 님이 다른 화면에서 조종 중입니다 · 거기서 조종을 놓으면 잡을 수 있습니다.');
   });
   it('USER + 이름 모름(null · 빈 글): 이름 없이 한 줄', async () => {
@@ -248,12 +373,12 @@ describe('시뮬 탭 LEASE_HELD 조종자 표시 (#537 a8cac9f2 holder_type · h
     sim.clear();
     expect(await held({ holder_type: 'USER', holder_name: '  ' })).toBe('다른 사람이 다른 화면에서 조종 중입니다 · 거기서 조종을 놓으면 잡을 수 있습니다.');
   });
-  it('RUN: «예약 임무가 조종 중입니다 · 임무가 끝나거나 멈춘 뒤 조종할 수 있습니다.» (이름이 와도 쓰지 않음)', async () => {
+  it('RUN: 예약 임무가 조종 중입니다 · 임무가 끝나거나 멈춘 뒤 조종할 수 있습니다. (이름이 와도 쓰지 않음)', async () => {
     expect(await held({ holder_type: 'RUN', holder_name: null })).toBe('예약 임무가 조종 중입니다 · 임무가 끝나거나 멈춘 뒤 조종할 수 있습니다.');
     sim.clear();
     expect(await held({ holder_type: 'RUN', holder_name: '박OO' })).toBe('예약 임무가 조종 중입니다 · 임무가 끝나거나 멈춘 뒤 조종할 수 있습니다.');
   });
-  it('holder_type null · 칸 없음(옛 에이전트): 기존 한 줄 «다른 사람이 조종 중입니다.»', async () => {
+  it('holder_type null · 칸 없음(옛 에이전트): 기존 한 줄 다른 사람이 조종 중입니다.', async () => {
     expect(await held({ holder_type: null, holder_name: '박OO' })).toBe('다른 사람이 조종 중입니다.');
     sim.clear();
     expect(await held({})).toBe('다른 사람이 조종 중입니다.');
@@ -274,7 +399,7 @@ describe('시뮬 탭 LEASE_HELD 조종자 표시 (#537 a8cac9f2 holder_type · h
   });
 });
 
-describe('시뮬 탭 RUN 이 쥐면 «조종 시작» 회색의 까닭 한 줄 (08:14 · 일시정지 못 함은 실행 칸 한 곳에만)', () => {
+describe('시뮬 탭 RUN 이 쥐면 조종 시작 회색의 까닭 한 줄 (08:14 · 일시정지 못 함은 실행 칸 한 곳에만)', () => {
   const SIM_ID = 'r7';
   const WHY = '예약 임무가 조종 중입니다 · 임무가 끝나거나 멈춘 뒤 조종할 수 있습니다.';
   /** 서버 실시간(rt) 먼저 + 시뮬 직결. st = state.holder_type, take = LEASE_HELD 답의 holder_type(undefined 면 조종 시작을 누르지 않음) */
@@ -580,5 +705,66 @@ describe('[reviewer X2] 새 요청을 보내면 앞 조종권 실패를 점검 �
     w.auto = () => ({ ok: true });
     act(() => { rt.request('r1'); });
     expect(say).toBe('');
+  });
+});
+
+describe('[Codex P2 · A3] 탭을 숨겨 임무(RUN)로 조종권을 넘긴 뒤 돌아옴: 일시정지 단추 (서버 4f9580fa schedule_pause)', () => {
+  let hidden = false;
+  beforeEach(() => { hidden = false; vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => (hidden ? 'hidden' : 'visible')); });
+  const hide = () => act(() => { hidden = true; document.dispatchEvent(new Event('visibilitychange')); });
+  const show = () => act(() => { hidden = false; document.dispatchEvent(new Event('visibilitychange')); });
+  const RUNH = { id: null as unknown as string, name: '', type: 'RUN' as const };
+  /** 내 조종권 · 도는 임무 → 숨김(hidden) → 서버가 lease 를 RUN 으로 넘김 → 다시 보임 */
+  const away = (robot = R) => {
+    const w = mount({ own: true, r: run('MOVING'), robot });
+    hide();
+    expect(w.of('hidden').map((m) => m.robot)).toEqual(['r1']);
+    act(() => { w.recv(lease('r1', RUNH)); });
+    show();
+    return w;
+  };
+  it('돌아오면 「일시정지」 가 보이고 누르면 run.control pause (lease_id 없이 · 그 run_id) · 「취소」 는 없음', () => {
+    const w = away();
+    const b = box.querySelector<HTMLButtonElement>('[data-run-main="pause"]');
+    expect(b).not.toBeNull(); expect(b!.textContent).toBe('일시정지'); expect(b!.disabled).toBe(false);
+    expect(btn('취소')).toBeUndefined();   // 취소(abort)는 조종권이 있어야(서버 send_run LEASE_MISMATCH)
+    act(() => b!.click());
+    const m = runMsgs(w);
+    expect(m.map((x) => [x.t, x.op, x.run_id, x.robot])).toEqual([['run.control', 'pause', 'run-x', 'r1']]);
+    expect('lease_id' in m[0]).toBe(false);
+    expect(said()).toBe('보내는 중…');
+    // 서버: RUN lease 를 run_paused 로 거둠 · 임무는 PAUSED
+    act(() => { w.recv({ t: 'reply', id: m[0].id, ok: true }); w.recv({ ...lease('r1', null), cause: 'run_paused' }); w.recv(state('r1', { latched: true, run: run('PAUSED') })); });
+    expect($('[data-run-status]')!.textContent).toContain('일시정지');
+    expect(rt.get('r1').lease).toBeNull(); expect(rt.get('r1').holder).toBeNull();
+    expect(said()).toBe('임무를 일시정지했습니다.');
+    expect(box.querySelector('[data-run-main="pause"]')).toBeNull();
+    expect(btns()).toContain('조종권 잡기');   // 이어 가려면 조종권부터
+  });
+  it('[reviewer Q1] 실기(sim false)는 holder RUN · 도는 임무여도 일시정지 없음 · 보내지 않음(실기 까닭 줄 그대로)', () => {
+    const w = mount({ r: run('MOVING'), holder: RUNH, robot: { ...R, sim: false } });
+    expect(box.querySelector('[data-run-main]')).toBeNull();
+    expect(btn('일시정지')).toBeUndefined();
+    expect($('[data-run-gate]')!.textContent).toContain('실기는 아직 화면에서 임무를 실행할 수 없습니다');
+    expect(runMsgs(w)).toEqual([]);
+  });
+  it('남(USER)이 쥐고 있으면 일시정지 없음 · 까닭 줄만 (보내지 않음)', () => {
+    const w = mount({ r: run('MOVING'), holder: { id: 'u-park', name: '박OO' } });
+    expect(box.querySelector('[data-run-main]')).toBeNull();
+    expect($('[data-run-gate]')!.textContent).toContain('박OO 님이 조종 중입니다');
+    expect(rt.pauseRun('r1', 'run-x')).toBe(false);   // rt 도 RUN holder 가 아니면 보내지 않음
+    expect(runMsgs(w)).toEqual([]);
+  });
+  it('RUN 이 쥐어도 임무가 이미 PAUSED 거나 끝났거나, 담당 · 총괄이 아니면 일시정지 없음', () => {
+    for (const st of ['PAUSED', 'COMPLETED'] as const) {
+      const w = mount({ r: run(st), holder: RUNH });
+      expect(box.querySelector('[data-run-main]')).toBeNull(); expect(runMsgs(w)).toEqual([]);   // PAUSED 의 「이어 가기」 도 조종권부터
+      act(() => root?.unmount()); root = null; box.remove(); rt.disconnect();
+    }
+    const other = { ...R, owner: 'u-park' };
+    act(() => { rt.connect(['r1']); box = document.createElement('div'); document.body.append(box); root = createRoot(box);
+      root.render(<RunCtl robot={other} scen={SC} assign={AS} watch user={{ id: 'u-lee', name: '이OO', role: 'OPERATOR' } as never} />); });
+    act(() => { FakeWS.last.open(); FakeWS.last.recv(state('r1', { latched: false, run: run('MOVING') })); FakeWS.last.recv(lease('r1', RUNH)); });
+    expect(box.querySelector('[data-run-main="pause"]')).toBeNull();
   });
 });

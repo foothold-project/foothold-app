@@ -3,15 +3,21 @@
 // 캔버스는 자기 svg 의 포인터만 쓴다(창 전체 키·포인터를 잡지 않음) — STOP 단추·Space = STOP 은 App 그대로. 판 비교·되돌리기는 screens/mapdiff.tsx.
 // 틀(mapscen.tsx): 왼쪽 아이콘 도구줄 | 지도 | 오른쪽 요소 창(목록 ↔ 고른 요소 속성). 저장은 단추 줄 «저장» → 바꾼 이유 창(→ 시나리오 동선과 겹치면 물음, RB-ZONE-WEB 11-12).
 import { loginResets } from '../session';
-import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from 'react';
+import { useLang } from '../lang';
+import { mapName } from './u7/map-names';
+import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from 'react';
 import type { MapConnector, MapEdit, MapFeatures, MapVersion, MapWaypoint, MapZone } from '../../../contracts/ts';
 import { ApiFail, api, type ZoneOverlaps } from '../api';
-import { FactoryImage, MapFrame, MapImage, toView } from '../mapframe';
+import { MapFrame, MapImage, toView } from '../mapframe';
 import { leaving } from '../menu';
-import { EDIT, KIND, Note, Shapes, ZONE, canon, demoBoard, fillOf, isVersion, reasonBad, shape, toPixel, useFit, type Msg, type Place } from './maps';
+import { EDIT, KIND, Note, Shapes, ZONE, canon, fillOf, isVersion, reasonBad, shape, toPixel, useFit, type Msg, type Place } from './maps';
 import { Hint, Pane } from './mapscen';
+import { Pick } from './u4/pick';
+import { TERRAIN_KINDS } from './terrain';
 
 type P = [number, number];
+type Drawing = { pts: P[]; tool: Tool; dots: boolean; width: number };
+type EditStep = { features: MapFeatures; drawing?: Drawing };
 type Geo = Pick<MapVersion, 'origin' | 'resolution' | 'width' | 'height'>;
 /** 판 + 그 판의 업로드 ID(판 저장의 image). S3b 가 판 응답에 읽기 전용으로 더한다 — 지금 dev 계약에는 없어 선택 필드로 읽는다 */
 
@@ -109,8 +115,8 @@ function label(f: MapFeatures, k: string) {
   if (!k) return '';
   const [g, i] = split(k), x = f[g][i] as Item | undefined;
   if (!x) return '';
-  if (g === 'zones') return `${ZONE[(x as MapZone).type]?.text ?? ''} 구역 «${(x as MapZone).name}»: `;
-  if (g === 'waypoints') return `지점 «${(x as MapWaypoint).name}»: `;
+  if (g === 'zones') return `${ZONE[(x as MapZone).type]?.text ?? ''} 구역 ${(x as MapZone).name}: `;
+  if (g === 'waypoints') return `지점 ${(x as MapWaypoint).name}: `;
   if (g === 'connectors') return `${KIND[(x as MapConnector).kind] ?? ''} 연결점: `;
   return `${EDIT[(x as MapEdit).op]?.text ?? ''} 선: `;
 }
@@ -125,7 +131,7 @@ export function serverBad(e: ApiFail): Bad {
 /** 저장 실패(422 밖) = 무엇이 + 어떻게. 403 등은 서버 문구 그대로 */
 function saveFail(e: ApiFail) {
   if (e.status === 404) return '이 층이나 지도를 찾을 수 없습니다. 지워졌을 수 있어 새로 불러오세요.';
-  if (e.code === 'SIM_PLACE_BY_TERRAIN') return '데모 현장 지도는 보기만 합니다. 지형은 시뮬 탭 «지형 만들기» 에서 바꿉니다.';
+  if (e.code === 'SIM_PLACE_BY_TERRAIN') return '데모 현장 지도는 보기만 합니다. 지형은 시뮬 탭 지형 만들기에서 바꿉니다.';
   if (e.code === 'SERVER_BUSY') return '서버가 지금 다른 지도를 처리하고 있습니다. 잠시 뒤 다시 저장하세요.';
   if (e.code === 'TIMEOUT') return '서버가 제시간에 답하지 않았습니다. 네트워크를 확인한 뒤 다시 저장하세요.';
   return e.message;
@@ -159,13 +165,20 @@ import { kept } from './keep';   // 남겨 둔 편집(11-29 keep.ts 로 · App �
 export { kept };
 loginResets.push(() => { kept.d = null; kept.job = null; });   // 로그인 화면이 되면 비움(session.tsx)
 addEventListener('beforeunload', (e) => { if (kept.d) { e.preventDefault(); e.returnValue = ''; } });
-const STALE = '다른 사람이 먼저 이 층의 지도를 바꿨습니다. 편집 내용은 그대로 있습니다. «새로 불러오기»를 누르면 지금 편집 내용을 잃습니다.';
+const STALE = '다른 사람이 먼저 이 층의 지도를 바꿨습니다. 편집 내용은 그대로 있습니다. 새로 불러오기를 누르면 지금 편집 내용을 잃습니다.';
 
 /** 편집. v = 편집 시작 때 승인 판(저장 기준·그림), p = 그 층. saved = 새 판, quit = 보기로, recheck = 판 목록·나무 다시 받기
  *  toScen = 겹침 물음에 «예» → 저장한 뒤 시뮬 탭의 그 시나리오 편집으로
  *  moved = 남겨 둔 편집을 이어 쓰는데 그 사이 승인 판이 바뀜 → STALE 과 같은 안내 */
-export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot, pick: picker, name, foot }: { v: MapVersion; p: Place; cancel?: AbortSignal; saved: (v: MapVersion) => void; toScen?: (scenario: string) => void; quit: () => void; recheck: () => void; moved?: boolean; slot?: HTMLElement | null;
-  pick?: (n: number) => ReactNode; name?: string; foot?: ReactNode }) {
+/** 보기 머리줄 «편집» 과 편집 머리줄 «새 버전으로 저장» 의 같은 폭 — 두 화면의 2D·3D 보기가 같은 x 에 선다 */
+export const SAVE_W = '150px';
+
+export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot, pick: picker, name, foot, view3, extra }: { v: MapVersion; p: Place; cancel?: AbortSignal; saved: (v: MapVersion) => void; toScen?: (scenario: string) => void; quit: () => void; recheck: () => void; moved?: boolean; slot?: HTMLElement | null;
+  pick?: (n: number) => ReactNode; name?: string; foot?: ReactNode;
+  /** 보기 화면과 같은 3D 모형(있으면 편집 머리줄 «3D 보기» 가 켜진다 · 편집은 2D 에서) · extra = 보기 머리줄에 «3D 로 보기» 단추가 있는 층(같은 자리를 비워 2D·3D 가 안 움직이게) */
+  view3?: ReactNode; extra?: ReactNode }) {
+  const [see3, setSee3] = useState(false);
+  const lang = useLang();
   const [k] = useState(() => (kept.d?.floor === p.floor.id && kept.d.base.id === v.id ? kept.d : null));
   const [f, setF] = useState<MapFeatures>(() => k?.f ?? JSON.parse(JSON.stringify({ ...v.features, edits: v.features.edits ?? [] })));
   const [dirty, setDirty] = useState(k?.dirty ?? false), [tool, setTool] = useState<Tool>(k?.tool ?? 'pick'), [pts, setPts] = useState<P[]>(k?.pts ?? []), [sel, setSel] = useState(''), [width, setWidth] = useState(k?.width ?? 0.1);
@@ -174,10 +187,10 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
   const mine = (j: Job | null): j is Job => !!j && j.floor === p.floor.id && j.base === v.id;
   const [reason, setReason] = useState(k?.reason ?? ''), [busy, setBusy] = useState(() => mine(kept.job)), [msg, setMsg] = useState<Msg>(null), [bad, setBad] = useState<Bad | null>(null), [stale, setStale] = useState(false);
   const [ask, setAsk] = useState<{ text: string; yes: string; go: () => void } | null>(null);
-  // 지운 요소 되돌리기 한 번 — after = 지운 직후 요소(그 뒤 다른 편집이 생기면 사라진다), open = 오른쪽 요소 창 펼침
-  const [undo, setUndo] = useState<{ text: string; f: MapFeatures; after: MapFeatures } | null>(null), [open, setOpen] = useState(true);
+  // 지우기 알림은 마지막 단계인 동안 같은 되돌리기 동작을 제공한다.
+  const [undo, setUndo] = useState<{ text: string; after: MapFeatures } | null>(null), [open, setOpen] = useState(true);
   // D15: 편집 한 단계씩 되돌리기 · 다시(끌기 한 번 = 한 단계 · 최근 100) · 격자 맞춤 · 겹 · 원본(편집 시작 판 요소)
-  const [hist, setHist] = useState<{ past: MapFeatures[]; future: MapFeatures[] }>({ past: [], future: [] });
+  const [hist, setHist] = useState<{ past: EditStep[]; future: EditStep[] }>({ past: [], future: [] });
   const [grid, setGrid] = useState(false), step = gridStep(v), [lay, setLay] = useState<Lay>({ zones: true, waypoints: true, connectors: true, edits: true, terrain: true });
   const base0 = useMemo(() => JSON.stringify({ ...v.features, edits: v.features.edits ?? [] }), [v]);
   // 저장 중에는 편집을 모두 막는다 — 캔버스 누름·끌기·그리기와 모든 고치기(보낸 내용과 초안이 달라지지 않게). STOP 은 App 머리줄 그대로
@@ -234,6 +247,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
 
   // 연결점 짝: 짝 층 승인 판의 연결점 중 이 층을 짝으로 둔 것 — 같은 id·종류를 쓰면 서버가 두 층을 잇는다
   const [pairs, setPairs] = useState<Record<string, MapConnector[]>>({});
+  const [tk, setTk] = useState(TERRAIN_KINDS[1]);   // 왼쪽 학습 지형 고른 것(시안 u7_5 = 경사)
   const [sg, si] = sel ? split(sel) : ['', -1] as const, cur = sg ? (f[sg][si] as Item | undefined) : undefined;
   const pairFloor = sg === 'connectors' && cur ? (cur as MapConnector).pair_floor_id : '';
   useEffect(() => {
@@ -243,15 +257,21 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
   }, [pairFloor]);
 
   /** 편집 하나 · rec = 되돌리기 단계로 남김(끌기는 첫 움직임만) */
-  const put = (n: MapFeatures, rec = true) => { if (lock) return; if (rec) setHist((h) => ({ past: [...h.past, f].slice(-100), future: [] })); setF(n); setDirty(JSON.stringify(n) !== base0); setBad(null); setMsg(null); setStale(false); };
+  const put = (n: MapFeatures, rec = true, drawing?: Drawing) => {
+    if (lock) return;
+    if (rec) setHist((h) => ({ past: [...h.past, { features: f, drawing }].slice(-100), future: [] }));
+    setF(n); setDirty(JSON.stringify(n) !== base0); setUndo(null); setBad(null); setMsg(null); setStale(false);
+  };
   /** 되돌리기 · 다시: 그 단계의 요소로 · 없어진 요소를 고르고 있었으면 고르기 풂 */
   const step1 = (back: boolean) => {
     if (lock) return;
-    const from = back ? hist.past : hist.future, n = from[from.length - (back ? 1 : from.length)];
-    if (!n) return;
-    setHist(back ? { past: hist.past.slice(0, -1), future: [f, ...hist.future] } : { past: [...hist.past, f], future: hist.future.slice(1) });
-    setF(n); setDirty(JSON.stringify(n) !== base0); setUndo(null); setBad(null); setMsg(null);
-    if (sel && !itemOf(n, sel)) setSel('');
+    const step = back ? hist.past[hist.past.length - 1] : hist.future[0];
+    if (!step) return;
+    const current = { features: f, drawing: step.drawing && { pts, tool, dots, width } };
+    setHist(back ? { past: hist.past.slice(0, -1), future: [current, ...hist.future] } : { past: [...hist.past, current], future: hist.future.slice(1) });
+    setF(step.features); setDirty(JSON.stringify(step.features) !== base0); setUndo(null); setBad(null); setMsg(null);
+    if (step.drawing) { setPts(step.drawing.pts); setTool(step.drawing.tool); setDots(step.drawing.dots); setWidth(step.drawing.width); }
+    if (sel && !itemOf(step.features, sel)) setSel('');
   };
   const snapP = (q: P): P => (grid ? [onGrid(q[0], step), onGrid(q[1], step)] : q);
   const swap = (g: Group, i: number, x: Item) => put({ ...f, [g]: (f[g] as Item[]).map((o, k) => (k === i ? x : o)) });
@@ -260,10 +280,11 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
   const drop = (k: string) => {
     if (lock) return;
     const [g, i] = split(k), n = { ...f, [g]: (f[g] as Item[]).filter((_, j) => j !== i) };
-    put(n); setSel(''); setUndo({ text: `${label(f, k).replace(/: $/, '')} 지움`, f, after: n });
+    put(n); setSel(''); setUndo({ text: `${label(f, k).replace(/: $/, '')} 지움`, after: n });
   };
   // 같은 도구는 그대로, 같은 갈래(구역↔구역)는 그리던 점을 이어 쓰고, 그 밖은 점을 지울지 묻는다
   const pick = (t: Tool) => {
+    setSee3(false);   // 도구를 고르면 2D 편집으로(3D 는 보기만)
     if (lock) return;
     const same = t === tool || (zone && (t === 'NO_GO' || t === 'SLOW')), go =() => { setTool(t); if (!same) setPts([]); setMsg(null); rect.current = null; setBox(null); };
     if (pts.length && !same) setAsk({ text: `그리던 점 ${pts.length}개를 지우고 도구를 바꿀까요?`, yes: '바꾸기', go }); else go();
@@ -277,7 +298,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
   // D15 단축키: Ctrl(Cmd)+Z 되돌리기 · +Shift / Ctrl+Y 다시 · Delete · Backspace = 고른 요소 지우기. 입력 칸 · 고르기 칸 안에서는 그 칸 몫
   const keyRef = useRef((_: KeyboardEvent) => {});
   keyRef.current = (e) => {
-    if (lock || e.defaultPrevented) return;
+    if (lock || ask || e.defaultPrevented) return;
     const t = e.target instanceof Element ? e.target : null;
     if (t?.closest('input, textarea, select, [contenteditable="true"]')) return;
     const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
@@ -307,7 +328,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
     setMsg(null);
     if (zone && !dots) { rect.current = [e.clientX, e.clientY]; setBox([rect.current, rect.current]); svg.current!.setPointerCapture?.(e.pointerId); return; }
     if (tool === 'connector') {
-      if (!others.length) return setMsg({ text: '같은 건물에 다른 층이 없어 연결점을 놓을 수 없습니다. «장소 고치기»에서 층을 먼저 만드세요.' });
+      if (!others.length) return setMsg({ text: '같은 건물에 다른 층이 없어 연결점을 놓을 수 없습니다. 장소 고치기에서 층을 먼저 만드세요.' });
       const c = snapP(q); add('connectors', { id: newId(), kind: 'STAIRS', pair_floor_id: others[0].id, x: c[0], y: c[1], yaw: 0 });
     } else setPts([...pts, snapP(q)]);
   };
@@ -393,13 +414,13 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
     follow(j);
   };
 
-  const hint = zone && !dots ? '지도에서 누른 채 끌면 사각형 구역이 생깁니다. 연달아 여러 개 그릴 수 있고, 그린 구역을 누르고 끌면 옮깁니다. 다른 모양은 «점으로 그리기»를 누르세요.'
-    : zone ? `점 ${pts.length}개. 지도를 눌러 구역 둘레를 차례로 찍고, 3개 이상이면 «닫기»를 누르세요.`
-    : line ? `점 ${pts.length}개. 지도를 눌러 선을 찍고, 2개 이상이면 «끝내기»를 누르세요.`
-    : tool === 'connector' ? (others.length ? '지도를 누르면 계단·엘리베이터 연결점을 놓습니다. 놓은 뒤 짝 층을 고르세요.' : '같은 건물에 다른 층이 없어 연결점을 놓을 수 없습니다. «장소 고치기»에서 층을 먼저 만드세요.')
+  const hint = zone && !dots ? '지도에서 누른 채 끌면 사각형 구역이 생깁니다. 연달아 여러 개 그릴 수 있고, 그린 구역을 누르고 끌면 옮깁니다. 다른 모양은 점으로 그리기를 누르세요.'
+    : zone ? `점 ${pts.length}개. 지도를 눌러 구역 둘레를 차례로 찍고, 3개 이상이면 닫기를 누르세요.`
+    : line ? `점 ${pts.length}개. 지도를 눌러 선을 찍고, 2개 이상이면 끝내기를 누르세요.`
+    : tool === 'connector' ? (others.length ? '지도를 누르면 계단·엘리베이터 연결점을 놓습니다. 놓은 뒤 짝 층을 고르세요.' : '같은 건물에 다른 층이 없어 연결점을 놓을 수 없습니다. 장소 고치기에서 층을 먼저 만드세요.')
     : '요소를 눌러 고르고, 끌어서 옮기세요(구역은 통째로). 고른 구역은 오른쪽 위 X 로 지웁니다.';
   // 지도 왼쪽 아래 한 줄(긴 설명은 ⓘ 툴팁 — Hint)
-  const short = zone && !dots ? '끌어서 사각형 구역 그리기' : zone ? `점 ${pts.length}개 · 3개 이상이면 «닫기»` : line ? `점 ${pts.length}개 · 2개 이상이면 «끝내기»`
+  const short = zone && !dots ? '끌어서 사각형 구역 그리기' : zone ? `점 ${pts.length}개 · 3개 이상이면 닫기` : line ? `점 ${pts.length}개 · 2개 이상이면 끝내기`
     : tool === 'connector' ? (others.length ? '지도를 누르면 연결점을 놓습니다' : '다른 층이 없어 연결점을 놓을 수 없습니다') : '끌어서 옮기기 · 빨간 X 로 지우기';
   const color = zone ? fillOf(f.zones.length) : line ? EDIT[tool as 'WALL'].color : 'var(--accent)';
   const num = (s: string) => (s.trim() === '' ? NaN : Number(s));
@@ -413,18 +434,40 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
   const zx = sg === 'zones' && cur && !lock ? (cur as MapZone).polygon.map(([x, y]) => toPixel(v, x, y)) : null;   // 고른 구역의 X 자리 = 그림 오른쪽 위 모서리
   const note = <Note m={msg} />;
 
-  const terr = [['E2 계단', '<path d="M3 20h4v-4h4v-4h4V8h4V4"/>'], ['E3 경사', '<path d="M3 20 21 6v14z"/>'], ['E4 자갈 · 틈', '<circle cx="7" cy="15" r="2"/><circle cx="14" cy="13" r="2.5"/><circle cx="18" cy="18" r="1.5"/>'], ['E5 섞임', '<path d="M3 20h6l3-6 3 6h6"/>']];
-  const ic = (d: string, w = 17) => <svg className="ic" viewBox="0 0 24 24" style={{ width: `${w}px`, height: `${w}px` }} dangerouslySetInnerHTML={{ __html: d }} />;
+  // 시안 u7_5: 왼쪽 「학습 지형」 고른 것 · 오른쪽 크기 칸(고른 지도 요소가 있으면 그 요소 크기, 없으면 고른 학습 지형의 처음 크기). 값은 요소 좌표 · 편집기 처음 값에서만
+  const tkv: [string, string][] = [['크기', `${m1(tk.L)} × ${m1(tk.W)} m`], [tk.h < 0 ? '깊이' : '높이', `${m1(Math.abs(tk.h))} m`],
+    ...(tk.it.kind === 'ramp' ? [['기울기', `${deg(Math.atan2(tk.it.h, tk.it.length))}°`] as [string, string]] : tk.it.kind === 'stairs' ? [['단', `${tk.it.steps} 단 · 단 높이 ${tk.it.rise} m`] as [string, string]] : [])];
+  const size: { name: string; cells: [string, string][] } = (() => {
+    if (!cur) return { name: tk.name, cells: [[m1(tk.L), '가로 m'], [m1(tk.W), '세로 m'], [m1(Math.abs(tk.h)), tk.h < 0 ? '깊이 m' : '높이 m'], ['0°', '돌림']] };
+    const ps = pointsOf(cur), xs = ps.map((q) => q[0]), ys = ps.map((q) => q[1]), name = featName(f, sel) || label(f, sel).replace(/: $/, '');
+    if (sg === 'zones') return { name, cells: [[m1(Math.max(...xs) - Math.min(...xs)), '가로 m'], [m1(Math.max(...ys) - Math.min(...ys)), '세로 m'], [m1(areaOf(ps)), '넓이 m²']] };
+    if (sg === 'edits') return { name, cells: [[m1(lenOf(ps)), '길이 m'], [m1((cur as MapEdit).width), '굵기 m']] };
+    const w = cur as MapWaypoint;
+    return { name, cells: [[m1(w.x), 'X m'], [m1(w.y), 'Y m'], ...(sg === 'waypoints' && Number.isFinite(w.yaw) ? [[`${deg(w.yaw)}°`, '방향'] as [string, string]] : [])] };
+  })();
+  const addTerrain = (tool: typeof TERRAIN_KINDS[number]['kind'] | 'select') => {
+    const go = () => { location.hash = `#/terrain?add=${tool}`; };
+    if (unsaved) setAsk({ text: '저장하지 않은 지도 편집이 있습니다. 편집 내용을 버리고 지형 만들기로 갈까요?', yes: '지형 만들기로', go: () => {
+      leaving.ask = null; left.current = true; go();
+    } }); else go();
+  };
+  const ic = (d: string, w = 17) => <svg className="ic" aria-hidden="true" viewBox="0 0 24 24" style={{ width: `${w}px`, height: `${w}px` }} dangerouslySetInnerHTML={{ __html: d }} />;
   const nNoGo = f.zones.filter((z) => z.type === 'NO_GO').length, nSlow = f.zones.filter((z) => z.type === 'SLOW').length;
-  // 시안 u7_5_edit: 머리줄 = ‹ · 층 이름 · 편집 중 · 2D/3D · 취소 · 바꾼 이유 + 새 버전으로 저장(옛 «지도 저장» 창 없음). 지형 · 물체 · 점 정리 = 서버 기능 없음(확인 안 됨)
+  // 시안 u7_5_edit: 머리줄 = ‹ · 층 이름 · 편집 중 · 2D/3D · 취소 · 바꾼 이유 + 새 버전으로 저장(옛 «지도 저장» 창 없음). 지형 추가는 시뮬 지형 편집기를 연다
   return <div className={`proto${document.documentElement.dataset.theme === 'light' ? ' light' : ''} u7`} aria-label="지도 편집 화면" data-u7="u7_5_edit">
     <div className="pane side"><span className="ttl">지형 추가</span>
-      <p className="mu2" style={{ fontSize: '12.5px', margin: '8px 4px 0', lineHeight: '1.5' }}>학습 지형을 지도 위에 놓는 기능은 서버에 아직 없습니다.</p>
+      <p className="mu2" style={{ fontSize: '12.5px', margin: '8px 4px 0', lineHeight: '1.5' }}>학습 지형에서 골라 시뮬 지형 편집기에서 지도 위에 놓습니다.</p>
       <div className="h3">학습 지형</div>
-      {terr.map(([name, d]) => <div key={name} className="lay" style={{ opacity: 0.5 }} aria-disabled="true" data-terrain={name}>{ic(d)}{name}<span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}>확인 안 됨</span></div>)}
+      <div role="radiogroup" aria-label="학습 지형" data-u7-terrains>{TERRAIN_KINDS.map((t) =>
+        <button key={t.kind} type="button" role="radio" aria-checked={t.kind === tk.kind} className={`lay u7-tk${t.kind === tk.kind ? ' on' : ''}`} disabled={lock} data-terrain={t.kind} onClick={() => setTk(t)}>
+          <svg className="ic" aria-hidden="true" viewBox="0 0 24 24" style={{ width: '17px', height: '17px' }}>{t.icon}</svg>{t.name}
+          <span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}>{m1(t.L)} × {m1(t.W)} m</span></button>)}</div>
+      <div className="h3" style={{ marginTop: '22px' }}>고른 것 · {tk.name}</div>
+      <div className="kv" data-terrain-pick>{tkv.map(([k, x]) => <Fragment key={k}><span>{k}</span><b>{x}</b></Fragment>)}</div>
+      <button type="button" className="btns" style={{ width: '100%', height: '42px', marginTop: '12px', fontSize: '13.5px' }} disabled={lock} data-terrain-place onClick={() => addTerrain(tk.kind)}>{tk.name} 놓으러 가기</button>
       <div className="h3" style={{ marginTop: '22px' }}>이번 편집</div>
       <div className="esum" data-edit-sum>
-        <div className="row" style={{ gap: '8px' }}><i className="sw2 e-new" />바뀐 요소 {changed}</div>
+        <div className="row" style={{ gap: '8px' }} data-changed><i className="sw2 e-new" />바뀐 요소 {changed}</div>
         <div className="row" style={{ gap: '8px' }}><i className="sw2 e-nogo" />{tool === 'NO_GO' ? '금지 구역 그리는 중' : `금지 구역 ${nNoGo} · 감속 구역 ${nSlow}`}</div>
         <div className="row" style={{ gap: '8px' }}><i className="sw2 e-line" />벽 · 지우개 선 {f.edits.length}</div></div>
       <div role="group" aria-label="겹" data-edit-layers><div className="h3" style={{ marginTop: '18px' }}>겹</div>
@@ -434,35 +477,43 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
     </div>
     <div className="head">
       <span className="g dk" style={{ position: 'relative', width: '44px', height: '44px', borderRadius: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} role="button" tabIndex={0} aria-label="보기로" data-u7-back onClick={() => lock || out()}>{ic('<path d="m15 18-6-6 6-6"/>', 20)}</span>
-      <span className="ttl" style={{ fontSize: '26px' }}>{p.building.name} · {p.floor.name}</span>
+      <span className="ttl" style={{ fontSize: '26px' }}>{mapName(p.building.name, lang)} · {mapName(p.floor.name, lang)}</span>
       <span className="tag w" style={{ height: '30px', fontSize: '13px' }} data-editing>{unsaved ? '편집 중 · 저장 안 됨' : '편집 중'}</span>
-      <span className="tag" style={{ height: '30px', fontSize: '13px' }} data-changed>바뀐 요소 {changed}</span>
-      <div className="seg2" style={{ marginLeft: 'auto' }}><span className="on">2D 보기</span><span aria-disabled="true" title="3D 편집은 서버에 아직 없습니다" style={{ opacity: 0.5 }}>3D 보기</span></div>
-      <div className="btns" style={{ height: '46px', width: '110px', fontSize: '14px' }} role="button" tabIndex={0} aria-disabled={lock || undefined} data-edit-cancel onClick={() => lock || out()}>취소</div>
-      <form className="row" style={{ gap: '8px' }} onSubmit={save} noValidate aria-label="지도 저장">
-        <label className="row" style={{ gap: '6px', fontSize: '13px', fontWeight: '600' }}><span className="mu2">바꾼 이유</span>
-          <input className="g dk" style={{ position: 'relative', height: '46px', width: '220px', padding: '0 12px', borderRadius: '12px', color: 'inherit', font: 'inherit' }} maxLength={2000} value={reason} disabled={lock || !!over} onChange={(e) => lock || setReason(e.target.value)} /></label>
-        <button type="submit" className="btnp" style={{ height: '46px', padding: '0 20px', fontSize: '14.5px', border: 0 }} disabled={lock || !v.upload_id} hidden={!!over}
-          title={v.upload_id ? undefined : '이 지도는 아직 편집 저장을 지원하지 않습니다'}>새 버전으로 저장</button>
+      {/* 머리줄 오른쪽(팀장 12/03 22:27 그림 15 · 22:30 256): 2D · 3D 보기는 보기 화면과 같은 자리 · 보기의 «편집» 자리 = «새 버전으로 저장»(같은 폭).
+          그 왼쪽에 바꾼 이유 입력 → 취소 */}
+      <form className="row" style={{ gap: '12px', marginLeft: 'auto' }} onSubmit={save} noValidate aria-label="지도 저장">
+        <label className="row" style={{ gap: '8px', fontSize: '13px', fontWeight: '600' }}><span className="mu2">바꾼 이유</span>
+          <input className="g dk" style={{ position: 'relative', height: '46px', width: '240px', padding: '0 14px', borderRadius: '12px', color: 'inherit', font: 'inherit' }} maxLength={2000} value={reason} placeholder="무엇을 왜 바꿨는지" disabled={lock || !!over} onChange={(e) => lock || setReason(e.target.value)} data-edit-reason /></label>
+        <div className="btns" style={{ height: '46px', width: '110px', fontSize: '14px' }} role="button" tabIndex={0} aria-disabled={lock || undefined} data-edit-cancel onClick={() => lock || out()}
+          onKeyDown={(e) => { if (!lock && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); out(); } }}>취소</div>
+      <div className="seg2" role="group" aria-label="2D·3D"><button type="button" className={see3 ? '' : 'on'} aria-pressed={!see3} data-model-toggle="2D" onClick={() => setSee3(false)}>2D 보기</button>
+        <button type="button" className={see3 ? 'on' : ''} aria-pressed={see3} data-model-toggle="3D" disabled={!view3} title={view3 ? '3D 는 보기만 · 편집 도구를 고르면 2D 로 돌아갑니다' : '이 층은 3D 모형이 없습니다'}
+          style={view3 ? undefined : { opacity: 0.5, cursor: 'default' }} onClick={() => view3 && setSee3(true)}>3D 보기</button></div>
+      {extra && <span aria-hidden="true" data-edit-extra style={{ visibility: 'hidden', display: 'contents' }}>{extra}</span>}
+      <button type="submit" className="btnp" style={{ height: '46px', width: SAVE_W, padding: 0, fontSize: '14.5px', border: 0, flex: 'none' }} disabled={lock || !v.upload_id} hidden={!!over}
+        title={v.upload_id ? undefined : '이 지도는 아직 편집 저장을 지원하지 않습니다'}>새 버전으로 저장</button>
       </form>
     </div>
-    {(over || checking || busy || (saving && msg) || stale) && <div className="pane" style={{ right: '24px', top: '160px', width: '420px', padding: '16px 18px', zIndex: 8, display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '13px' }} aria-label="저장 확인" data-save-pane>
+    {(over || checking || busy || (saving && msg) || stale) && <div className="pane u7-meta-solid" style={{ right: '24px', top: '160px', width: '420px', padding: '16px 18px', zIndex: 8, display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '13px' }} aria-label="저장 확인" data-save-pane>
       {over && (over.list ? <div className="fh-form" role="group" aria-label="겹침 확인" data-overlap>
           <p className="fh-msg" role="alert">시나리오 동선과 겹칩니다. 시나리오를 수정하시겠습니까?</p>
           <ul className="fh-list" aria-label="겹치는 시나리오">{over.list.map((x) => <li key={x.scenario_id} className="lbl">{overlapText(x)}</li>)}</ul>
-          <p className="lv-note">예 = 지도를 저장하고 «{over.list[0].scenario_name}» 편집으로 갑니다{over.list.length > 1 ? '. 나머지는 시나리오 목록에 «수정 필요»로 보입니다' : ''}. 아니요 = 저장하지 않고 지도 편집을 이어 갑니다.</p>
+          <p className="lv-note">{`예 = 지도를 저장하고 ${over.list[0].scenario_name} 편집으로 갑니다${over.list.length > 1 ? '. 나머지는 시나리오 목록에 수정 필요라고 표시됩니다' : ''}. 아니요 = 저장하지 않고 지도 편집을 이어 갑니다.`}</p>
           <div className="fh-row"><button type="button" className="btn pri" data-overlap-yes onClick={() => send(over.list![0].scenario_id)}>예</button>
             <button type="button" className="btn" data-overlap-no onClick={() => { setOver(null); setSaving(false); }}>아니요</button></div></div>
         : <div className="fh-form" role="group" aria-label="겹침 확인" data-overlap="fail">
           <p className="fh-msg" role="alert">겹침을 확인하지 못했습니다. 시나리오 동선과 겹치는지 모르는 채로 저장할까요?</p>
           <div className="fh-row"><button type="button" className="btn pri" data-overlap-yes onClick={() => send()}>그래도 저장</button>
             <button type="button" className="btn" data-overlap-no onClick={() => { setOver(null); setSaving(false); }}>계속 편집</button></div></div>)}
-      {checking && <p className="lv-note" role="status">시나리오 동선과 겹치는지 확인하는 중…</p>}
+      {checking && <p className="lv-note" role="status">시나리오 동선과 겹치는지 확인하는 중</p>}
       {stale && !over && <div className="fh-row"><button type="button" className="btn" onClick={() => setAsk({ text: '새로 불러오면 지금 편집 내용을 잃습니다. 새로 불러올까요?', yes: '새로 불러오기', go: () => { leaving.ask = null; left.current = true; quit(); recheck(); } })}>새로 불러오기</button></div>}
-      {busy && <p className="lv-note" role="status">저장하는 중…</p>}
+      {busy && <p className="lv-note" role="status">저장하는 중</p>}
       {saving && note}
     </div>}
-    <div className="view" style={{ right: '24px', overflow: 'hidden' }}>
+    {/* 시안 u7_5 오른쪽 크기 칸(.rcol 120 px · 지도 칸은 .nr) */}
+    <div className="pane u7-size" aria-label="크기" data-u7-size><span className="u7-size-name" title={size.name}>{size.name}</span>
+      {size.cells.map(([x, k]) => <div key={k} className="u7-size-card" data-size-card={k}>{x}<small>{k}</small></div>)}</div>
+    <div className="view nr" style={{ overflow: 'hidden' }}>
     {/* 저장 중엔 편집 입력을 모두 막는다(요청 뒤 바꾼 것이 201 뒤 사라지지 않게) — STOP 은 App 머리줄이라 그대로 */}
     <fieldset disabled={lock} style={{ display: 'contents' }}>
     <div className="mx-body" aria-label="지도 편집">
@@ -472,14 +523,15 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
         <hr />
         <button type="button" className="btn" title="되돌리기 (Ctrl+Z)" disabled={lock || !hist.past.length} data-step="back" onClick={() => step1(true)}>{ICON2.back}<span className="mx-sr">되돌리기</span></button>
         <button type="button" className="btn" title="다시 실행 (Ctrl+Shift+Z)" disabled={lock || !hist.future.length} data-step="fwd" onClick={() => step1(false)}>{ICON2.fwd}<span className="mx-sr">다시 실행</span></button>
-        <button type="button" className="btn" title="원본으로 되돌리기" disabled={lock || JSON.stringify(f) === base0} data-reset onClick={() => setAsk({ text: `편집한 내용을 모두 버리고 원본(v${v.number})으로 되돌릴까요? 되돌린 뒤에도 Ctrl+Z 로 돌아옵니다.`, yes: '원본으로 되돌리기',
-          go: () => { put(JSON.parse(base0) as MapFeatures); setPts([]); setSel(''); setUndo(null); } })}>{ICON2.reset}<span className="mx-sr">원본으로</span></button>
+        <button type="button" className="btn" title="원본으로 되돌리기" disabled={lock || !unsaved} data-reset onClick={() => setAsk({ text: `편집한 내용을 모두 버리고 원본(v${v.number})으로 되돌릴까요? 되돌린 뒤에도 Ctrl+Z 로 돌아옵니다.`, yes: '원본으로 되돌리기',
+          go: () => { put(JSON.parse(base0) as MapFeatures, true, { pts, tool, dots, width }); setPts([]); setSel(''); } })}>{ICON2.reset}<span className="mx-sr">원본으로</span></button>
         <button type="button" className="btn" title={`격자 맞춤 (${step} m)`} aria-pressed={grid} data-snap onClick={() => setGrid(!grid)}>{ICON2.grid}<span className="mx-sr">격자 맞춤</span></button>
       </div>
       <div className="mx-map">
-        <MapFrame ref={svg} {...fit} photo={demoBoard(p.site, p.building) ? null : v} noScale={demoBoard(p.site, p.building)} edit at={{ right: 8, bottom: 8, alignItems: 'flex-end' }} role="img" aria-label="편집 중인 지도" data-map data-edit onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
+        {see3 && view3 && <div data-edit-3d style={{ position: 'absolute', inset: 0, zIndex: 3, display: 'flex', flexDirection: 'column', background: 'var(--panel, #0E1013)' }}>{view3}</div>}
+        <MapFrame ref={svg} {...fit} photo={v} edit at={{ right: 8, bottom: 8, alignItems: 'flex-end' }} role="img" aria-label="편집 중인 지도" data-map data-edit onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
           style={{ display: 'block', width: '100%', height: '100%', userSelect: 'none', WebkitUserSelect: 'none', cursor: tool === 'pick' ? 'default' : 'crosshair' }}>
-          {lay.terrain && <><MapImage id={v.id} width={v.width} height={v.height} onError={() => setMsg({ text: '지도 그림을 불러오지 못했습니다. 보기로 돌아가 다시 불러오세요.' })} />{demoBoard(p.site, p.building) && <FactoryImage v={v} />}</>}
+          {lay.terrain && <><MapImage id={v.id} width={v.width} height={v.height} onError={() => setMsg({ text: '지도 그림을 불러오지 못했습니다. 보기로 돌아가 다시 불러오세요.' })} /></>}
           {grid && <Grid v={v} step={step} />}
           <Shapes v={v} f={fv} sel={sel} bad={bad ? keyOf(bad.path) : undefined} />
           {vxs && <g data-vertices>{vxs.map(([x, y], j) => { const [a, b] = toPixel(v, x, y); return <circle key={j} data-vertex={`${sel}:${j}`} cx={a} cy={b} r={r * 0.55} style={{ fill: 'var(--paper)', stroke: 'var(--accent)', strokeWidth: 2, cursor: 'move' }} vectorEffect="non-scaling-stroke"><title>꼭짓점 끌기</title></circle>; })}</g>}
@@ -509,7 +561,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
           </div>}
           {grid && <p className="lv-note" data-grid-step>격자 {step} m</p>}
           {back && <div className="fh-row" role="status" data-undo><span>{back.text}</span>
-            <button type="button" className="btn" onClick={() => { put(back.f); setUndo(null); }}>되돌리기</button></div>}
+            <button type="button" className="btn" onClick={() => step1(true)}>되돌리기</button></div>}
         </div>
         <Hint text={short} more={hint} />
       </div>
@@ -517,22 +569,23 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
       <Pane open={open} setOpen={setOpen} bar={`요소 ${keys.length}`} label="요소 창" pick={picker?.(keys.length)} name={name}
         head={cur ? <><button type="button" className="btn" aria-label="요소 목록으로" title="목록으로" onClick={() => setSel('')}>‹</button>
           <span className="fh-grow"><Glyph f={f} k={sel} /><span className="mx-cut">{featName(f, sel)}</span><span className="mx-tag">{featSub(f, sel, p.building.floors)}</span></span></>
-          : <span className="fh-grow">요소 {keys.length}</span>}>
+          : picker ? undefined /* 머리 「지도 요소 N」(picker) 이 있으면 「요소 N」 줄은 뺌(같은 수 두 번 · mai 05:11) */ : <span className="fh-grow">요소 {keys.length}</span>}>
         {bad && <p className="fh-msg mx-in" role="alert" tabIndex={-1} data-bad>{label(f, keyOf(bad.path))}{bad.text}</p>}
         {cur ? <div className="fh-form mx-in" role="group" aria-label="고른 요소">
           <b className="mx-sr">{label(f, sel).replace(/: $/, '')}</b>
           {(sg === 'zones' || sg === 'edits') && <p className="lbl" data-measure>{measure(pointsOf(cur), sg === 'zones')}</p>}
           {sg === 'zones' && <>
             <label className="fh-field"><span>이름</span><input className="inp" maxLength={128} value={(cur as MapZone).name} onChange={(e) => swap('zones', si, { ...(cur as MapZone), name: e.target.value })} /></label>
-            <label className="fh-field"><span>종류</span><select className="inp" value={(cur as MapZone).type} onChange={(e) => { const { max_speed_mps: _, ...z } = cur as MapZone, t = e.target.value as MapZone['type'];
-                swap('zones', si, { ...z, type: t, ...(t === 'SLOW' && { max_speed_mps: SPEED.dflt }) }); }}>
-              <option value="NO_GO">접근 금지</option><option value="SLOW">감속</option></select></label>
+            {/* 펼침은 우리 Pick(브라우저 기본 select 아님 · 팀장 02:43 8 번) */}
+            <div className="fh-field"><span>종류</span><Pick label="종류" value={(cur as MapZone).type} items={[{ value: 'NO_GO', label: '접근 금지' }, { value: 'SLOW', label: '감속' }]}
+              onChange={(v) => { const { max_speed_mps: _, ...z } = cur as MapZone, t = v as MapZone['type'];
+                swap('zones', si, { ...z, type: t, ...(t === 'SLOW' && { max_speed_mps: SPEED.dflt }) }); }} /></div>
             {/* 감속 구역만: 비우면 «값 없음»(옛 구역 그대로 저장 가능). 접근 금지 구역에는 칸이 없다 */}
             {(cur as MapZone).type === 'SLOW' && <label className="fh-field"><span>최고 속도(m/s)</span>
-              <input className="inp" type="number" min={SPEED.min} max={SPEED.max} step={0.1} inputMode="decimal" placeholder="값 없음" data-zone-speed aria-invalid={bad?.path.endsWith('.max_speed_mps') || undefined}
+              <input className="inp" type="number" min={SPEED.min} max={SPEED.max} step={0.1} inputMode="decimal" placeholder="한도 안 둠" data-zone-speed aria-invalid={bad?.path.endsWith('.max_speed_mps') || undefined}
                 value={(cur as MapZone).max_speed_mps == null || Number.isNaN((cur as MapZone).max_speed_mps) ? '' : (cur as MapZone).max_speed_mps!}
                 onChange={(e) => swap('zones', si, { ...(cur as MapZone), max_speed_mps: e.target.value.trim() === '' ? null : Number(e.target.value) })} />
-              <span className="lbl">{SPEED.min}~{SPEED.max} m/s · 비우면 값 없음</span></label>}
+              <span className="lbl">{SPEED.min}~{SPEED.max} m/s · 비우면 한도 안 둠</span></label>}
           </>}
           {sg === 'waypoints' && <>
             <label className="fh-field"><span>이름</span><input className="inp" maxLength={128} value={(cur as MapWaypoint).name} onChange={(e) => swap('waypoints', si, { ...(cur as MapWaypoint), name: e.target.value })} /></label>
@@ -541,19 +594,18 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
           </>}
           {sg === 'connectors' && (() => { const c = cur as MapConnector;
             return <>
-              <label className="fh-field"><span>종류</span><select className="inp" value={c.kind} onChange={(e) => swap('connectors', si, { ...c, kind: e.target.value as MapConnector['kind'] })}>
-                <option value="STAIRS">계단</option><option value="ELEVATOR">엘리베이터</option></select></label>
-              <label className="fh-field"><span>짝 층(같은 건물)</span><select className="inp" value={c.pair_floor_id} onChange={(e) => swap('connectors', si, { ...c, pair_floor_id: e.target.value, id: newId() })}>
-                {others.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
+              <div className="fh-field"><span>종류</span><Pick label="종류" value={c.kind} items={[{ value: 'STAIRS', label: '계단' }, { value: 'ELEVATOR', label: '엘리베이터' }]}
+                onChange={(v) => swap('connectors', si, { ...c, kind: v as MapConnector['kind'] })} /></div>
+              <div className="fh-field"><span>짝 층(같은 건물)</span><Pick label="짝 층(같은 건물)" value={c.pair_floor_id} items={others.map((o) => ({ value: o.id, label: o.name }))}
+                onChange={(v) => swap('connectors', si, { ...c, pair_floor_id: v, id: newId() })} /></div>
             </>; })()}
           {sg === 'edits' && <label className="fh-field"><span>굵기(m)</span><input className="inp" type="number" min={0.01} max={100} step={0.05} value={Number.isFinite((cur as MapEdit).width) ? (cur as MapEdit).width : ''}
             onChange={(e) => swap('edits', si, { ...(cur as MapEdit), width: num(e.target.value) })} /></label>}
           <details className="fh-fold"><summary>더 보기</summary>
             {sg === 'connectors' && (() => { const c = cur as MapConnector, cands = (pairs[c.pair_floor_id] ?? []).filter((k) => k.id === c.id || !f.connectors.some((o) => o.id === k.id));
-              return <label className="fh-field"><span>짝 연결점</span><select className="inp" value={cands.some((k) => k.id === c.id) ? c.id : ''}
-                onChange={(e) => { const k = cands.find((x) => x.id === e.target.value); swap('connectors', si, k ? { ...c, id: k.id, kind: k.kind } : { ...c, id: newId() }); }}>
-                <option value="">새 연결점(짝 층에도 같은 짝을 놓아야 이어짐)</option>
-                {cands.map((k) => <option key={k.id} value={k.id}>{`짝 층의 ${KIND[k.kind] ?? ''} 연결점 (${k.x.toFixed(1)}, ${k.y.toFixed(1)})`}</option>)}</select></label>; })()}
+              return <div className="fh-field"><span>짝 연결점</span><Pick label="짝 연결점" value={cands.some((k) => k.id === c.id) ? c.id : ''}
+                items={[{ value: '', label: '새 연결점(짝 층에도 같은 짝을 놓아야 이어짐)' }, ...cands.map((k) => ({ value: k.id, label: `짝 층의 ${KIND[k.kind] ?? ''} 연결점 (${k.x.toFixed(1)}, ${k.y.toFixed(1)})` }))]}
+                onChange={(v) => { const k = cands.find((x) => x.id === v); swap('connectors', si, k ? { ...c, id: k.id, kind: k.kind } : { ...c, id: newId() }); }} /></div>; })()}
             <div className="fh-row"><button type="button" className="btn" disabled={lock} onClick={() => drop(sel)}>이 요소 지우기</button></div>
           </details>
         </div>
@@ -569,9 +621,10 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
       </Pane>
     </div>
     </fieldset>
-    {/* 금지 구역 = 지금의 접근 금지 그리기 · 지형 · 물체 · 점 정리 = 서버 기능 없음(꺼 둠) */}
-    <div className="tl" style={{ left: '20px', bottom: '72px', display: 'flex', flexDirection: 'column', gap: '8px', zIndex: 6 }} data-u7-tools>
-      {([['terrain', '지형 추가', '<path d="m8 3 4 8 5-5 5 15H2L8 3z"/>'], ['object', '물체 추가', '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>'], ['points', '점 정리', '<circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/>']] as const).map(([k, name, d]) =>
+    {/* 금지 구역 = 지금의 접근 금지 그리기 · 물체 · 점 정리 = 서버 기능 없음(꺼 둠) */}
+    <div className="tl" style={{ left: '56px', bottom: '48px', display: 'flex', flexDirection: 'column', gap: '8px', zIndex: 6 }} data-u7-tools>
+      <button type="button" className="g dk tool" data-u7-tool="terrain" disabled={lock} onClick={() => addTerrain('select')}>{ic('<path d="m8 3 4 8 5-5 5 15H2L8 3z"/>', 20)}지형 추가</button>
+      {([['object', '물체 추가', '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>'], ['points', '점 정리', '<circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/>']] as const).map(([k, name, d]) =>
         <div key={k} className="g dk tool" role="button" tabIndex={-1} aria-disabled="true" title={`${name} · 서버에 아직 없음`} style={{ opacity: 0.5 }} data-u7-tool={k}>{ic(d, 20)}{name}</div>)}
       <div className={`g dk tool${tool === 'NO_GO' ? ' on' : ''}`} role="button" tabIndex={0} aria-pressed={tool === 'NO_GO'} data-u7-tool="nogo" onClick={() => pick(tool === 'NO_GO' ? 'pick' : 'NO_GO')}>{ic('<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>', 20)}금지 구역</div>
     </div>
@@ -591,7 +644,7 @@ export function featName(f: MapFeatures, k: string) {
 export function featSub(f: MapFeatures, k: string, floors: { id: string; name: string }[] = []) {
   const [g, i] = split(k), x = f[g]?.[i] as Item | undefined;
   if (!x) return '';
-  if (g === 'zones') { const z = x as MapZone; return (ZONE[z.type]?.text ?? '') + (z.type === 'SLOW' ? ` · ${z.max_speed_mps == null || Number.isNaN(z.max_speed_mps) ? '속도 값 없음' : `${z.max_speed_mps} m/s`}` : ''); }
+  if (g === 'zones') { const z = x as MapZone; return (ZONE[z.type]?.text ?? '') + (z.type === 'SLOW' ? ` · ${z.max_speed_mps == null || Number.isNaN(z.max_speed_mps) ? '한도 안 둠' : `${z.max_speed_mps} m/s`}` : ''); }
   if (g === 'waypoints') return Number.isFinite((x as MapWaypoint).yaw) ? `지점 · ${deg((x as MapWaypoint).yaw)}°` : '지점';
   if (g === 'connectors') return `연결점 → ${floors.find((o) => o.id === (x as MapConnector).pair_floor_id)?.name ?? '?'}`;
   return Number.isFinite((x as MapEdit).width) ? `${(x as MapEdit).width} m` : '';
