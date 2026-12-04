@@ -191,8 +191,12 @@ async def take_voice(realtime, rid, peer, previous):
     if not (r.holder and r.holder.actor == voice):
         realtime.apply(arbiter.begin(rid, voice, cause='lease_transfer', notice='voice_takeover' if previous else None))
         realtime.__dict__.setdefault('voice_returns', {}).pop(rid, None)
-    # 넘김 자신의 STOP 뒤 세대. 이 뒤로 stop_ref 가 바뀌면 사람 STOP (늦게 온 latched False 가 user_stop 을 지워도 · Codex 22:37 06)
-    realtime.__dict__.setdefault('voice_stop_refs', {})[rid] = r.stop_ref
+        # 넘김 자신의 STOP 뒤 세대를 이 음성 lease 의 기준으로 한 번만 잡는다. 이 뒤로 stop_ref 가 바뀌면 사람 STOP
+        # (늦게 온 latched False 가 user_stop 을 지워도 · Codex 22:37 06). 이미 음성이 쥔 채 겹쳐 온 후속 요청은 기준을
+        # 새로 잡지 않고 이어받는다. 덮어쓰면 그 사이 앱 STOP 이 지워져 Sit 이 다시 나간다 (Codex 22:59 재검증 06).
+        realtime.__dict__.setdefault('voice_stop_refs', {})[rid] = r.stop_ref
+    elif rid not in realtime.__dict__.get('voice_stop_refs', {}):
+        return C.AgentVoiceCommandResult(delivered=False, reason='refused')   # 기준 없는 음성 lease 로는 보내지 않는다
     if not await wait_for(lambda: r.holder is not None and r.holder.actor == voice, GRANT_WAIT_S):
         return C.AgentVoiceCommandResult(delivered=False, reason='refused')
     lease_id = r.holder.lease_id

@@ -581,3 +581,34 @@ def test_app_stop_after_voice_takeover_sends_no_posture(client, seeded, rt, monk
         thread.join(10)
         assert box['r'].json() == {'delivered': False, 'reason': 'latched'}
         assert frame is None
+
+
+def test_app_stop_then_overlapping_voice_request_sends_no_sit(client, seeded, rt, monkeypatch):
+    # Codex 22:59 재검증 06: 음성 lease 승인 직후 앱 STOP · 늦게 온 latched False 가 user_stop 을 지움 · 그 사이 두 번째
+    # 음성 요청이 같은 음성 lease 위로 겹쳐 옴. 두 번째가 STOP 기준 세대를 덮어쓰면 Sit 이 다시 나갔다.
+    from types import SimpleNamespace
+    from apps.server.fh_server import agent_voice as A
+    rid = str(seeded['robots']['mine'])
+    idle = _state(4, 0, False)
+    original, box = A.take_voice, {}
+
+    async def take_then_stop(realtime, r, peer, previous):
+        lease = await original(realtime, r, peer, previous)
+        if 'second' not in box:
+            box['second'] = None
+            realtime.apply(realtime.arbiter.stop(r, A.voice_actor(r)))
+            realtime.arbiter.robot(r).user_stop = False
+            box['second'] = await A.posture(realtime, r, peer, SimpleNamespace(command='sit', transcript='앉아'), previous)
+        return lease
+    monkeypatch.setattr(A, 'take_voice', take_then_stop)
+    with agent(client, seeded) as ag:
+        ag.send_json(idle)
+        thread, out = _post_in_thread(client, seeded, {'command': 'sit', 'transcript': '앉아'})
+        try:
+            frame = _pump(ag, idle, 'action', total=3)
+        except AssertionError:
+            frame = None
+        thread.join(10)
+        assert frame is None
+        assert box['second'].delivered is False and box['second'].reason == 'latched'
+        assert out['r'].json() == {'delivered': False, 'reason': 'latched'}
