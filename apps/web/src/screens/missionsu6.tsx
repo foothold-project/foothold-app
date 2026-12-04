@@ -18,6 +18,7 @@ import { MapFrame, MapImage, toView } from '../mapframe';
 import { rt, useLive } from '../rt';
 import { toMap } from './mapedit';
 import { floorName, floorsOf, useTree, type Place } from './maps';
+import { missionPlace } from './mapbase';
 import { Thumb } from './mapthumb';
 import { FINISH } from './missions';
 import { DAY_FROM, DAY_TO, Guess, busyOverlaps, KIND, MODES, STATE, slotLabel, hm, hourOf, isoAt, keptMission, mins, two, useMissionList, usePlan, useRoute, type Plan, type Route } from './missiontab';
@@ -476,7 +477,7 @@ export const cardMeta = (v: MapVersion | null | undefined) => {
 };
 /** u6_2 새 임무: 지도(승인 판이 있는 층) · 로봇(고른 시간 가용) · 걷기 모드를 고르고 «임무 만들기» */
 function Setup({ robots, places, cancel, p, close, make }: { robots: Robot[]; places: Place[]; cancel?: AbortSignal; p: Plan; close: () => void; make: (floor: string, robot: string, gait: string) => void }) {
-  const maps = places.filter((x) => x.floor.approved_version_id);
+  const maps = places.filter((x) => x.floor.approved_version_id && missionPlace(x));
   const [floor, setFloor] = useState(''), [robot, setRobot] = useState(''), [gait, setGait] = useState<string>('start'), [mp, setMp] = useState(0), [rp, setRp] = useState(0);
   const f = floor || maps[0]?.floor.id || '', avail = p.avail ?? [];
   const r = avail.find((a) => a.robot_id === robot);

@@ -465,3 +465,19 @@ def test_site_world_companion_pairs_each_field_map_with_its_own_world(maps, seed
                 assert error.value.args[:2] == (422, 'MAP_PROOF_UNAVAILABLE')
     finally:
         engine.dispose()
+
+
+def test_site_tree_hides_paired_simulator_boards(maps, seeded):
+    """12/04 (팀장 12/02 11:24): one map per real place. A field-map world's simulator board is not listed."""
+    http, headers, _ = maps
+    _, building, _ = tree(http, headers)
+    _, other, _ = tree(http, headers)
+    engine = create_engine(seeded['urls']['migrate'])
+    try:
+        with Session(engine) as db, db.begin():
+            db.get(Building, UUID(building)).sim_world_id = 'site_tunnel_a'
+            db.get(Building, UUID(other)).sim_world_id = 'plant_a'
+    finally:
+        engine.dispose()
+    listed = {b['id'] for s in http.get(P + '/sites', headers=headers).json()['items'] for b in s['buildings']}
+    assert building not in listed and other in listed  # unpaired sim worlds stay (sim start · inspection)

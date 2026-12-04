@@ -109,6 +109,12 @@ export const purposeOf = (s: MapSite): Purpose => ((s as { purpose?: string }).p
 export const demoOf = (s: MapSite) => (s as { demo?: boolean }).demo === true;
 /** 지도 탭에 보이는 현장 = purpose REAL 이거나 데모 현장. 다른 SIM 현장은 시뮬 탭에만 */
 export const inMapTab = (s: MapSite) => purposeOf(s) === 'REAL' || demoOf(s);
+/** 임무를 만들 수 있는 층 (팀장 12/02 11:24 · 12/02 12:42 · 12/03 03:50): 실제 현장 (REAL, 시험 지역 · 장애물 경기장 빼고) 과 지형 코스.
+ *  옛 시뮬 월드 층 (plant_a · sim_empty · sim_obstacles · obstacle_arena) 은 지우지 않고 임무 고르기에만 안 보인다 */
+export const missionPlace = (p: Place) => p.building.sim_world_id === 'terrain_course'
+  || (purposeOf(p.site) === 'REAL' && regionKeyOf(p.site) !== 'TEST');
+/** 지역: 서버 region, 없으면 시안 u7_1 이름 표 (u7/pick PROTO_SITES 와 같은 값 · 장애물 경기장 = 시험) */
+const regionKeyOf = (s: MapSite) => (s as { region?: string | null }).region ?? (s.name === '장애물 경기장' ? 'TEST' : null);
 /** 지도 탭에 보일 현장: 실기(REAL)는 그대로, 시뮬 현장은 site.demo 일 때만이고 그 안에서도 building.demo === true 인 건물만.
  *  서버가 건물 칸(demo)을 아직 주지 않으면(그 현장 어느 건물에도 boolean 이 없으면) 현장 기준으로 다 둔다 */
 export const mapTabSite = (s: MapSite): MapSite | null => {

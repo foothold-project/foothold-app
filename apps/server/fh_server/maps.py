@@ -301,6 +301,9 @@ def install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity,
 
     @app.get('/api/v1/sites', response_model=C.SiteTree)
     def sites(auth: Identity, db: DB, archived: bool = False):
+        """Field-map worlds' simulator boards (ui1_factory.FIELD) are not listed: one map per real place, sim
+        robots and missions sit on the approved field map (팀장 12/02 11:24). Their rows stay for the pairing."""
+        from .ui1_factory import FIELD
         user = auth[0]
         floors = list(db.scalars(select(Floor).where(Floor.org_id == user.org_id, True if archived else Floor.archived_at.is_(None)).order_by(Floor.level, Floor.id)))
         buildings = list(db.scalars(select(Building).where(Building.org_id == user.org_id, True if archived else Building.archived_at.is_(None)).order_by(Building.name, Building.id)))
@@ -315,7 +318,7 @@ def install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity,
         demo = lambda s: s.purpose == 'SIM' and any(b.sim_world_id in demo_worlds for b in buildings if b.site_id == s.id)
         return C.SiteTree(items=[site_object(s, demo=demo(s), buildings=[C.MapBuilding(id=b.id,
             site_id=b.site_id, name=b.name, archived_at=b.archived_at, sim_world_id=b.sim_world_id, demo=s.purpose == 'SIM' and b.sim_world_id in demo_worlds, floors=[floor_object(f, counts.get(f.id, 0)) for f in floors if f.building_id == b.id])
-            for b in buildings if b.site_id == s.id]) for s in sites])
+            for b in buildings if b.site_id == s.id and b.sim_world_id not in FIELD]) for s in sites])
 
     @app.post('/api/v1/sites', response_model=C.MapSite, status_code=201)
     def site_create(body: C.SiteCreate, auth: Identity, db: DB):
