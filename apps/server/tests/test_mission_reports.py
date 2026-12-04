@@ -35,6 +35,11 @@ def test_shape_is_checked(client, seeded):
     huge = body('a4', blob='x' * (C.MISSION_REPORT_MAX_BYTES + 1))
     assert client.post(f'{P}/mission-reports', headers=one, json=huge).status_code == 400
     assert client.post(f'{P}/mission-reports', json=body('a5')).status_code == 401
+    # 하루 예행(15 대 · 185 번 · 겹침 줄) 크기 약 300 KB 는 받는다 (12/04 격리: 163 번 244 KB 가 옛 256 KB 상한 · 공백 셈에 걸림)
+    day = body('a6', runs=[{'slot_id': f's{i}', 'points': [{'idx': k, 'name': '지점', 'arrive_s': k * 60} for k in range(12)]} for i in range(185)],
+               blob='x' * 200_000)
+    assert 280_000 < len(__import__('json').dumps(day['body'], ensure_ascii=False, separators=(',', ':')).encode()) < C.MISSION_REPORT_MAX_BYTES
+    assert client.post(f'{P}/mission-reports', headers=one, json=day).status_code == 201
 
 
 def test_list_by_day_range(client, seeded):
