@@ -149,14 +149,15 @@ export const isFactorySimulator = (s: MapSite, b: MapBuilding) =>
   purposeOf(s) === 'SIM' && b.sim_world_id === 'factory_site';
 /** 지도 탭에 보이는 현장 = purpose REAL 이거나 데모 현장. 다른 SIM 현장은 시뮬 탭에만 */
 export const inMapTab = (s: MapSite) => purposeOf(s) === 'REAL' || demoOf(s);
-/** 지도 탭에 보일 현장: 실기(REAL)는 그대로, 시뮬 현장은 site.demo 일 때만이고 그 안에서도 building.demo === true 인 건물만.
+/** 지형 코스 시뮬 세계 (팀장 12/03 03:50): 데모 현장이 아니어도 지도 탭 · 임무 지도에 넣는다 */
+export const courseWorld = (b: MapBuilding) => b.sim_world_id === 'terrain_course';
+/** 지도 탭에 보일 현장: 실기(REAL)는 그대로, 시뮬 현장은 지형 코스 건물과, site.demo 일 때 building.demo === true 인 건물만.
  *  서버가 건물 칸(demo)을 아직 주지 않으면(그 현장 어느 건물에도 boolean 이 없으면) 현장 기준으로 다 둔다 */
 export const mapTabSite = (s: MapSite): MapSite | null => {
   if (purposeOf(s) === 'REAL') return s;
-  if (!demoOf(s)) return null;
   const has = s.buildings.some((b) => typeof (b as { demo?: unknown }).demo === 'boolean');
-  const bs = s.buildings.filter((b) => !isFactorySimulator(s, b)
-    && (!has || (b as { demo?: boolean }).demo === true));
+  const bs = s.buildings.filter((b) => courseWorld(b) || (demoOf(s) && !isFactorySimulator(s, b)
+    && (!has || (b as { demo?: boolean }).demo === true)));
   return bs.length ? { ...s, buildings: bs } : null;
 };
 /** 새 작업에는 지도 탭의 승인된 층을 쓴다. 데모 현장도 실제 현장과 같은 규칙(서버 목록 순서 그대로 · 팀장 11/30 11:21).

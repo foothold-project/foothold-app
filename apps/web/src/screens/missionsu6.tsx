@@ -61,10 +61,10 @@ export type View = { at: 'main' } | { at: 'setup'; robot?: string } | { at: 'pla
 
 /** 임무 목록 앞 칸 현장: 실기(REAL) · 데모 현장(서버 sites demo)이 같은 칸(W52 · 팀장 11:21 「등록한 지도는 실제 지도」) · 사용자 시뮬 현장만 뒤 */
 export const frontSite = (site: MapSite) => purposeOf(site) === 'REAL' || (site as { demo?: boolean }).demo === true;
-/** 리얼투심 점검 자리(팀장 12/02 12:42 · 임무 배정 공간이 아님): 시험 현장(region TEST · 장애물 경기장)과 지형 코스 시뮬 세계.
- *  둘 다 임무 지도 고르기 · 배정에서 빼고, 그 층에 이미 걸린 옛 임무도 목록 · 일정 · 지도 탭에서 넘어오는 모의 실행에서 뺀다(검증 b0db0ef9 · DB 의 링크는 지우지 않음). 시뮬 로봇 만들기에는 남음 */
-const courseWorld = (b: Place['building']) => b.sim_world_id === 'terrain_course';
-const provingGround = ({ site, building }: Pick<Place, 'site' | 'building'>) => regionKey(site) === 'TEST' || courseWorld(building);
+/** 리얼투심 점검 자리 (팀장 12/02 12:42 · 임무 배정 공간이 아님): 시험 현장 (region TEST · 장애물 경기장).
+ *  임무 지도 고르기 · 배정과 그 층의 옛 임무 목록 · 일정 · 지도 탭에서 넘어오는 모의 실행에서 뺀다 (DB 의 링크는 지우지 않음).
+ *  지도 탭 「시험」 묶음과 시뮬 로봇 만들기에는 남는다. 지형 코스는 점검 자리가 아니라 임무 지도다 (팀장 12/03 03:50 · 시뮬 1 대 상시) */
+export const provingGround = ({ site }: Pick<Place, 'site'> & Partial<Pick<Place, 'building'>>) => regionKey(site) === 'TEST';
 /** 지도 고르기 순서(팀장 12/03 22:30 「현장 단위로 묶어」): 실제 현장 먼저 · 현장은 SITE_ORDER(큰 공장 → 지하 공동구 → …) 다음 처음 나온 차례 ·
  *  한 현장 안은 건물 차례 → 층 높이(1 층 · 2 층 · 지붕 배관층). 섞여 나오지 않게 */
 export const SITE_ORDER = ['큰 공장', '지하 공동구', '해외 플랜트'];
@@ -81,7 +81,7 @@ export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initia
   const tree = useTree(c.cancel), catalogPlaces = useMemo(() => floorsOf(tree.tree), [tree.tree]);
   const places = useMemo(() => catalogPlaces.filter(({ site, building }) => !isFactorySimulator(site, building)), [catalogPlaces]);
   const maps = useMemo(() => approvedMapPlaces(places), [places]);
-  // 임무 지도 고르기(u6_2)에는 점검 자리(시험 현장 · 지형 코스 = real2sim 확인용, 팀장 12/02 12:42)를 뺀다. 시뮬 로봇 만들기에는 남음
+  // 임무 지도 고르기(u6_2)에는 점검 자리(시험 현장 · 장애물 경기장, 팀장 12/02 12:42)를 뺀다. 지형 코스는 넣는다(팀장 12/03 03:50). 시뮬 로봇 만들기에는 남음
   const missionMaps = useMemo(() => siteOrdered(maps.filter((p) => !provingGround(p))), [maps]);
   // D16: 지도 탭이 넘긴 층 · 판(at)으로 모의 실행 지도를 그린다 · 목록으로 돌아가면 다시 승인 판
   const [at, setAt] = useState<AtMap | null>(null);

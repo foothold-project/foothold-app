@@ -636,32 +636,30 @@ describe('임무 탭(W2)', () => {
     }
   });
 
-  it('지형 코스는 임무 지도 고르기 · 새 임무 · 목록 · 일정에서 빠진다(리얼투심 점검 자리 · 팀장 12/02 12:42)', async () => {
+  it('지형 코스는 임무 지도다: 지도 고르기 · 새 임무에 나오고 그 층 임무가 보인다(팀장 12/03 03:50 · 시뮬 1 대 상시)', async () => {
     course = true;
     try {
       fresh();
-      srv.slots.push(slot('tc-slot', 'r1', 'DRAFT', 10, 0, 10, 30, 's-tc'));
       await mount('#/missions'); await flush();
-      expect($('[aria-label="임무 목록"]')!.textContent).not.toContain('지형 코스');
-      expect($('[data-slot="tc-slot"]')).toBeNull();
       await click($('[data-map-card]')); await flush();
       expect($('[data-pick-map="f1"]')).toBeTruthy();
-      expect($('[data-pick-map="tc-floor"]')).toBeNull();
+      expect($('[data-pick-map="tc-floor"]')).toBeTruthy();
+      await click($('[data-pick-map="tc-floor"]')); await flush();
+      expect($('[aria-label="임무 목록"]')!.textContent).toContain('지형 코스 걷기');
       await click($('[data-new-mission]')); await flush();
       expect($('[data-setup-map="f1"]')).toBeTruthy();
-      expect($('[data-setup-map="tc-floor"]')).toBeNull();
+      expect($('[data-setup-map="tc-floor"]')).toBeTruthy();
     } finally {
       course = false;
     }
   });
 
-  it('지도 탭에서 지형 코스 판으로 넘어와도 임무 모의 실행 · 새 임무를 열지 않는다', async () => {
+  it('지도 탭에서 지형 코스 판으로 넘어오면 그 층 임무로 모의 실행을 연다', async () => {
     course = true;
     try {
       keptMission.rehearse = { floor: 'tc-floor', version: 'v-tc' };
       await mount('#/missions'); await flush();
-      expect($('[aria-label="임무 편집"]')).toBeNull();
-      expect($('[data-side-name]')!.textContent).toBe('공정 순찰 A');
+      expect($('[data-u6]')!.getAttribute('data-u6')).toBe('rehearse');
     } finally {
       course = false; keptMission.rehearse = null;
     }
