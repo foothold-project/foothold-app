@@ -373,15 +373,19 @@ def trouble(state, settings):
     return None
 
 
-def working(factory, org_id, slot_ids):
-    """Of these STARTED slots, the ones on an on-duty simulation robot that no substitute has taken yet."""
+def working(factory, org_id, slot_ids, unstarted=()):
+    """Of these STARTED slots, the ones on an on-duty simulation robot that no substitute has taken yet.
+    unstarted: 한 지점도 못 가고 실패한 칸. 그것이 대신 맡기 칸이면 다시 넘기지 않는다 (격리 12/04 19:00: 시작이 막힌 순찰이
+    「대신 맡기 · 대신 맡기 · …」 로 10 초마다 끝없이 다른 로봇에 넘어가며 자리 · 충전 칸을 흔들었다)."""
     if not slot_ids:
         return set()
     with factory() as db:
         rows = db.execute(select(ScheduleSlot.id).join(Robot, (Robot.org_id == ScheduleSlot.org_id)
             & (Robot.id == ScheduleSlot.robot_id)).where(ScheduleSlot.org_id == org_id, ScheduleSlot.id.in_(slot_ids),
             ScheduleSlot.kind == 'CONFIRMED', ScheduleSlot.sim_history.is_(False), Robot.simulation.is_(True),
-            Robot.shift_group == 'ON_DUTY', Robot.shift_crew.is_not(None) | Robot.demo.is_(True))).scalars().all()
+            Robot.shift_group == 'ON_DUTY', Robot.shift_crew.is_not(None) | Robot.demo.is_(True),
+            *([~(ScheduleSlot.id.in_(list(unstarted)) & func.coalesce(ScheduleSlot.memo, '').startswith('대신 맡기'))]
+              if unstarted else []))).scalars().all()
         taken = set(db.scalars(select(ScheduleSlot.id).where(ScheduleSlot.org_id == org_id,
             ScheduleSlot.id.in_([substitute_slot_id(r) for r in rows]))))
         return {r for r in rows if substitute_slot_id(r) not in taken}
@@ -955,7 +959,8 @@ async def tick(sched, at, started_items, failed_slots):
     want = {k: v for k, v in want.items() if sched.substitute_tried.get(k, at - RETRY) <= at - RETRY}
     if not want:
         return []
-    live = await asyncio.to_thread(working, sched.factory, sched.org_id, set(want))
+    unstarted = {k for k, (run_id, done, *why) in failed_slots.items() if not why and not done}
+    live = await asyncio.to_thread(working, sched.factory, sched.org_id, set(want), unstarted)
     want = {k: v for k, v in want.items() if k in live}
     if not want:
         return []
