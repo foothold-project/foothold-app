@@ -19,6 +19,10 @@ const hangul = (el: Element) => {
 };
 
 describe('사전 · 규칙', () => {
+  it('LIST 56: 기록 화면 「예행 보고서」 단추 · 사건 줄 묶음 「외 N 건」 도 영어로 (격리 5361 영어 화면에 한글로 남았음)', () => {
+    expect(en('예행 보고서')).toBe('Rehearsal report');
+    expect(en('외 12 건')).toBe('+12 more');
+  });
   it('그림 대체 글(alt)도 영어로 · 한국어로 되돌림', async () => {
     box = document.createElement('div'); document.body.append(box); stop = syncLang(box);
     act(() => { root = createRoot(box); root.render(<img alt="찍은 사진" />); });
