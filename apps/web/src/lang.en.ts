@@ -1899,6 +1899,17 @@ export const EN: Record<string, string> = {
   '로봇 에이전트 · Jetson': 'Robot agent · Jetson', '설치 명령 복사': 'Copy install command', '묶음 받기': 'Bundle', '설치 안내': 'Guide',
   'Go2 EDU Jetson 용. 「설치 명령 복사」 한 줄을 Jetson 터미널에 붙여 넣으면 설치 · 자동 시작까지 합니다': 'For Go2 EDU Jetson. Paste the line from "Copy install command" into the Jetson terminal to install and set up auto start',
   '복사했습니다. 10 분 안에 Jetson 터미널에 붙여 넣으세요 (한 번만 쓰임)': 'Copied. Paste it into the Jetson terminal within 10 min (single use)', '복사하지 못했습니다. 다시 누르세요': 'Could not copy. Press again', '복사됨 · 10 분': 'Copied · 10 min',
+  // Codex 재검증 05:02 영어 화면 남은 고정 글(로봇 설정 · 점검 · 임무 편집 · 하루 모의 실행 · 실제 보고서 빈 안내 · 시뮬 고정물)
+  'Wi-Fi 바꾸기': 'Change Wi-Fi', '임무 목록 (Esc)': 'Mission list (Esc)', '줄을 끌거나 Alt + 위 · 아래': 'Drag a row or press Alt + Up · Down', '할 일 종류': 'Task kind',
+  '끝까지': 'To the end', '끌면 멈춤': 'Drag to pause', '지점 차례': 'Point order', '모의 실행 시각': 'Simulation time', '끝난 칸': 'Done slots', '도는 칸': 'Running slots', '남은 칸': 'Remaining slots', '빈 시간': 'Idle time',
+  '물리 점검 MuJoCo · 이 재생 밖 (일정 · 경로 · 걷기 속도로 셈)': 'Physics check (MuJoCo) is outside this replay (computed from schedule · route · walking speed)',
+  '로봇마다 맡은 양': 'Load per robot', '로봇마다 맡은 양 앞 쪽': 'Load per robot, previous page', '로봇마다 맡은 양 다음 쪽': 'Load per robot, next page',
+  '같은 출발 자리 1 분 안 · 1 분씩 엇갈리기': 'Same start spot within 1 min · stagger by 1 min', '걷기 모드 분당 소모로 셈': 'From walking-mode drain per minute',
+  '로봇 쪽 프로그램이 서버에 붙지 않았습니다. 로봇 전원과 현장 Wi-Fi 를 확인한 뒤 점검 하기를 누르세요.': 'The robot-side program has not connected to the server. Check the robot power and site Wi-Fi, then press Run check.',
+  '아직 실제 임무 실행 기록이 없습니다. 임무가 돌면 가장 최근 실행을 예행과 같은 지점끼리 맞대어 여기 보입니다.': 'No real mission runs yet. When a mission runs, the latest run shows here, matched point by point with the rehearsal.',
+  '시뮬에만 있는 고정물': 'Fixed obstacle in the sim only', '지도 점선 칸 · 시뮬에만 있는 고정물': 'dashed box on the map · fixed obstacle in the sim only',
+  '관절 온도 주의': 'Joint temperature caution', '관절 온도 경고': 'Joint temperature warning', '홈 메뉴': 'Home menu',
+  '이 층 점유판 없음': 'No occupancy map for this floor', '모의 실행 · 운영일 일정 전체': 'Simulation · full operating-day schedule',
 };
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
 const en0 = (t: string) => EN[t.trim()] ?? t;
@@ -1944,7 +1955,36 @@ const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) retu
 const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)$/.exec(x); return m ? ` · last report (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}` : x; };
 const P4_VIEW: Record<string, string> = { 카메라: 'Camera', 라이다: 'Lidar', 깊이: 'Depth', 지도: 'Map', '3D': '3D' };
 const P4_STREAM: Record<string, string> = { '앞 카메라': 'Front camera', 라이다: 'Lidar', 깊이: 'Depth', IMU: 'IMU' };
+const durEn = (t: string) => t.replace(/(\d+) 시간/g, '$1 h').replace(/(\d+) 분/g, '$1 min').replace(/(\d+) 초/g, '$1 s');
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  // Codex 재검증 05:02 영어 화면 값 섞인 글(하루 모의 실행 · 점검 · 임무 편집 · 폰 홈 · 로봇 묶음). 앞 규칙(「(\\S+) 실행 중」 등)보다 먼저
+  [/^(모의 실행 중|일시정지됨) · 시뮬 · (\d+) 배$/, (m) => `${m[1] === '모의 실행 중' ? 'Simulating' : 'Paused'} · Sim · ${m[2]}×`],
+  [/^(\d+)\/(\d+) 회 끝 · (남은|이어 가면 남은) (.+)$/, (m) => `${m[1]}/${m[2]} runs done · ${m[3] === '남은' ? '' : 'if resumed, '}${durEn(m[4])} left`],
+  [/^(\d+)\/(\d+) 회 끝 · 지금 (\d+) 대 · (?:(다 돌았습니다)|남은 (.+))$/, (m) => `${m[1]}/${m[2]} runs done · ${m[3]} running now · ${m[4] ? 'all done' : `${durEn(m[5])} left`}`],
+  [/^· 로봇 (\d+) 대 · (\d+) 회$/, (m) => `· ${m[1]} robots · ${m[2]} runs`],
+  [/^(\d\d:\d\d) ~ 다음 날 (\d\d:\d\d) · (\d+) 대$/, (m) => `${m[1]} ~ next day ${m[2]} · ${m[3]} robots`],
+  [/^(임무 중|대기|끝남) (\d+)$/, (m) => `${({ '임무 중': 'On mission', 대기: 'Waiting', 끝남: 'Done' } as Record<string, string>)[m[1]]} ${m[2]}`],
+  [/^겹침 (\d+) 곳$/, (m) => `Overlaps: ${m[1]}`],
+  [/^같은 길 같은 시각 2 m 안 (\d+) 곳$/, (m) => `Same path, same time, within 2 m: ${m[1]}`],
+  [/^충전소 입구 몰림 (\d+) 번$/, (m) => `Dock entrance crowding: ${m[1]}`],
+  [/^1 분 안 같은 입구 (\d+) 번$/, (m) => `Same entrance within 1 min: ${m[1]}`],
+  [/^끝 배터리 (\d+) % 아래 (\d+)$/, (m) => `End battery below ${m[1]} %: ${m[2]}`],
+  [/^걷기 모드 분당 소모로 셈 · 못 그린 칸 (\d+)$/, (m) => `From walking-mode drain per minute · slots not drawn: ${m[1]}`],
+  [/^많게 ([\d.]+) · 적게 ([\d.]+) 시간$/, (m) => `Most ${m[1]} · least ${m[2]} h`],
+  [/^(\d+) 회 · ([\d.]+) 시간$/, (m) => `${m[1]} runs · ${m[2]} h`],
+  [/^(\d+)\/(\d+) 0시$/, (m) => `${m[1]}/${m[2]} 00:00`],
+  [/^투입 시간 (.+) 바꾸기$/, (m) => `Change start window ${m[1]}`],
+  [/^(\d\d:\d\d) · (?:(\d+) 번째에서 멈춤|(\d+) 곳 받기 전|(모두 통과))$/, (m) => `${m[1]} · ${m[2] ? `stopped at step ${m[2]}` : m[3] ? `${m[3]} not received yet` : 'all passed'}`],
+  [/^마지막 연결 (\d+\/\d+ \d\d:\d\d)$/, (m) => `Last connected ${m[1]}`],
+  [/^시뮬 L1 라이다 없음$/, () => 'No sim L1 LiDAR'],
+  [/^시뮬 L1 라이다 연결을 확인한 뒤 점검 하기를 누르세요\.$/, () => 'Check the sim L1 LiDAR connection, then press Run check.'],
+  [/^최고 (-?\d+) °C$/, (m) => `Max ${m[1]} °C`],
+  [/^혼잡 시간과 겹침 · (.+) · 그래도 넣을 수 있습니다$/, (m) => `Overlaps busy hours · ${m[1]} · You can still add it`],
+  [/^(.+) · 지금 경로 · 누르면 뒤 2m$/, (m) => `${m[1]} · current route · press for 2 m behind`],
+  [/^위험 (\d+) · 주의 (\d+)$/, (m) => `Danger ${m[1]} · Caution ${m[2]}`],
+  [/^오늘 사건 (\d+) · 위험 (\d+) · 주의 (\d+)$/, (m) => `Today's events ${m[1]} · Danger ${m[2]} · Caution ${m[3]}`],
+  [/^현장 (\d+) · 층 (\d+) · (.+)$/, (m) => `Sites ${m[1]} · Floors ${m[2]} · ${placeEn(m[3])}`],
+  [/^막혀서 멈췄습니다 · 지도 점선 칸 · 시뮬에만 있는 고정물$/, () => 'Stopped: blocked · dashed box on the map · fixed obstacle in the sim only'],
   // 폰 4 판 값 섞인 글(12/03 mai 반려 · 영어판 문구)
   [/^본체 상태 없음 (\d+) (초|분|시간)$/, (m) => `No body state for ${m[1]} ${({ 초: 's', 분: 'min', 시간: 'h' } as Record<string, string>)[m[2]]}`],   // 연결 칩 본체 끊김(팀장 12/03 16:11)
   [/^내 로봇 (\d+) 대$/, (m) => `My robots: ${m[1]}`],

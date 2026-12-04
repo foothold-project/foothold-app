@@ -268,26 +268,26 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
   const rowFont = Math.min(13, Math.max(7.5, Math.floor((122 / Math.max(1, rows.length)) * 10) / 10 - 0.5));
   return <>
     <div className="band" data-band={state}>{
-      state === 'load' ? <><Ic d={IC.clock} />운영일 일정을 불러오는 중 · {days}</>
+      state === 'load' ? <><Ic d={IC.clock} />{`운영일 일정을 불러오는 중 · ${days}`}</>
       : state === 'fail' ? <><Ic d={IC.warn} />운영일 일정을 받지 못했습니다<span className="u6-bandsub">{ops.err}</span><button type="button" className="btn" onClick={ops.again} data-day-again>다시 시도</button></>
-      : state === 'empty' ? <><Ic d={IC.map} />이 지도 운영일 일정이 없습니다 · {days}<span className="u6-bandsub">일정을 넣으면 하루를 돌려 봅니다</span></>
-      : state === 'done' ? <><Ic d={IC.check} />모의 실행 끝 · 시뮬 · {total}/{total} 회 · {days}<span className="u6-bandsub">실제 로봇은 움직이지 않았습니다</span></>
-      : <><Ic d={state === 'run' ? IC.play : IC.pause} />{state === 'run' ? '모의 실행 중' : '일시정지됨'} · 시뮬 · {speed} 배{bar}<b className="num" data-day-pct>{pct} %</b>
-        <span className="num" data-day-runs>{runsDone}/{total} 회 끝 · {state === 'run' ? '남은' : '이어 가면 남은'} {remain}</span><span className="u6-bandsub">실제 로봇은 움직이지 않습니다</span></>}</div>
+      : state === 'empty' ? <><Ic d={IC.map} />{`이 지도 운영일 일정이 없습니다 · ${days}`}<span className="u6-bandsub">일정을 넣으면 하루를 돌려 봅니다</span></>
+      : state === 'done' ? <><Ic d={IC.check} />{`모의 실행 끝 · 시뮬 · ${total}/${total} 회 · ${days}`}<span className="u6-bandsub">실제 로봇은 움직이지 않았습니다</span></>
+      : <><Ic d={state === 'run' ? IC.play : IC.pause} />{`${state === 'run' ? '모의 실행 중' : '일시정지됨'} · 시뮬 · ${speed} 배`}{bar}<b className="num" data-day-pct>{pct} %</b>
+        <span className="num" data-day-runs>{`${runsDone}/${total} 회 끝 · ${state === 'run' ? '남은' : '이어 가면 남은'} ${remain}`}</span><span className="u6-bandsub">실제 로봇은 움직이지 않습니다</span></>}</div>
     <div className="map" style={{ left: '24px', top: '124px', width: '1486px', height: '700px', border: '1.5px dashed rgba(159,182,255,.5)' }} aria-label="하루 모의 실행 지도" data-day-map>
       <div className="stage" style={{ inset: 0 }}><RouteStage x={scens.find((s) => s.floor_ids[0] === floor)} route={route} rehearse bare cam3={{ view: 'tilt', pts: res.legs.flatMap((l) => l.pts) }}>
         <DayLayer res={res} fleet={fleet} name={name} last={last && t - last.t < 20 * 60_000 ? last : null} clock={clock} route={route} /></RouteStage></div>
-      <div className="chips"><span className="g dk" style={{ gap: '8px' }}><Ic d={IC.map} />{mapName} · 로봇 {rows.length} 대 · {total} 회</span>
+      <div className="chips"><span className="g dk" style={{ gap: '8px' }}><Ic d={IC.map} /><span translate="no">{mapName}</span>{` · 로봇 ${rows.length} 대 · ${total} 회`}</span>
         <span className="g dk" style={{ gap: '10px' }}><i style={{ width: '22px', borderTop: '3px dashed #4c9bff' }} />모의 실행</span>
-        {can && <span className="g dk u6-daystates" data-day-states>{(['on', 'wait', 'done'] as const).map((s) => <span key={s} data-day-count={s}><i style={{ opacity: STATE_OP[s] }} />{STATE_NAME[s]} {count(s)}</span>)}</span>}</div>
+        {can && <span className="g dk u6-daystates" data-day-states>{(['on', 'wait', 'done'] as const).map((s) => <span key={s} data-day-count={s}><i style={{ opacity: STATE_OP[s] }} />{`${STATE_NAME[s]} ${count(s)}`}</span>)}</span>}</div>
     </div>
     <div className="pane" style={{ left: '1534px', top: '124px', right: '24px', height: '700px', padding: '22px', display: 'flex', flexDirection: 'column' }} aria-label="하루 모의 실행" data-day-side>
       <div className="lab">모의 실행 · 운영일 일정 전체</div>
-      <div className="ttl num" style={{ marginTop: '4px' }}>{clock(day0)} ~ 다음 {clock(day1)} · {rows.length} 대</div>
+      <div className="ttl num" style={{ marginTop: '4px' }}>{`${clock(day0)} ~ 다음 날 ${clock(day1)} · ${rows.length} 대`}</div>
       <div className="u6-dayside-prog" data-day-progress>
         <div className="row" style={{ justifyContent: 'space-between' }}><span className="lab">진행</span><b className="num">{pct} %</b></div>
         <span className="u6-dayprog wide"><i style={{ width: `${pct}%` }} /></span>
-        <div className="lab num">{runsDone}/{total} 회 끝 · 지금 {runsNow} 대 · {done ? '다 돌았습니다' : `남은 ${can ? remain : '0 초'}`}</div></div>
+        <div className="lab num">{`${runsDone}/${total} 회 끝 · 지금 ${runsNow} 대 · ${done ? '다 돌았습니다' : `남은 ${can ? remain : '0 초'}`}`}</div></div>
       <div className="lab" style={{ margin: '12px 0 8px' }}>배속</div>
       <div className="mseg" role="group" aria-label="배속">{DAY_SPEEDS.map((k) => <button key={k} type="button" className={speed === k && !done ? 'on' : ''} aria-pressed={speed === k} disabled={!can} onClick={() => { setSpeed(k); setRun(true); }} data-speed={k}>{k} 배</button>)}
         <button type="button" className={done ? 'on' : ''} aria-pressed={done} disabled={!can} onClick={() => { put(end); setRun(false); }} data-speed="end">끝까지</button></div>
@@ -298,7 +298,7 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
       <div className="row" style={{ justifyContent: 'space-between', margin: '12px 0 6px' }}><span className="lab">로봇마다 맡은 양</span><span className="lab num" style={{ color: '#f2b705' }}>{loadRange}</span></div>
       <div className="turn-box u6-loadbox" data-day-loads>
         <div className="u6-loads">{rows.slice(pg * LOAD_PER, pg * LOAD_PER + LOAD_PER).map((id) => { const l = res.loads.find((x) => x.robot === id)!, st = stOf(id);
-          return <div key={id} className="row" data-load={id} data-load-state={st}><i className="u6-loaddot" style={{ opacity: STATE_OP[st] }} title={STATE_NAME[st]} /><b translate="no">{name(id)}</b><span className="u6-loadbar"><i style={{ width: `${(l.hours / max) * 100}%` }} /></span><span className="lab num">{l.runs} 회 · {l.hours} 시간</span></div>; })}</div>
+          return <div key={id} className="row" data-load={id} data-load-state={st}><i className="u6-loaddot" style={{ opacity: STATE_OP[st] }} title={STATE_NAME[st]} /><b translate="no">{name(id)}</b><span className="u6-loadbar"><i style={{ width: `${(l.hours / max) * 100}%` }} /></span><span className="lab num">{`${l.runs} 회 · ${l.hours} 시간`}</span></div>; })}</div>
         <Pager n={rows.length} per={LOAD_PER} at={pg} go={setPg} label="로봇마다 맡은 양" box /></div>
       <div className="row" style={{ gap: '8px', marginTop: 'auto' }}>
         <button type="button" className="btns" style={{ width: '120px', height: '52px', fontSize: '14.5px' }} disabled={!can || done} onClick={() => setRun((r) => !r)} aria-pressed={!run} data-day-pause><Ic d={run ? IC.pause : IC.play} />{run ? '일시정지' : '이어 가기'}</button>
@@ -311,7 +311,7 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
       <div className="u6-dtl">
         {idle.map(([a, b]) => <i key={a} className="u6-didle" style={{ left: `calc(64px + (100% - 64px) * ${fx(a)})`, width: `calc((100% - 64px) * ${fx(b) - fx(a)})` }} data-day-idle>{fx(b) - fx(a) > 0.05 ? '빈 시간' : ''}</i>)}
         {Array.from({ length: 13 }, (_, i) => <span key={i} className={`u6-dtl-h num${i === 12 ? ' end' : ''}`} style={{ left: `calc(64px + (100% - 64px) * ${i / 12})` }}>{clock(day0 + i * 2 * 3600_000)}</span>)}
-        <span className="u6-dtl-mid num" style={{ left: `calc(64px + (100% - 64px) * ${fx(mid.getTime())})` }} data-day-midnight>{mid.getMonth() + 1}/{mid.getDate()} 0시</span>
+        <span className="u6-dtl-mid num" style={{ left: `calc(64px + (100% - 64px) * ${fx(mid.getTime())})` }} data-day-midnight>{`${mid.getMonth() + 1}/${mid.getDate()} 0시`}</span>
         {rows.map((id, k) => <div key={id} className="u6-dtl-row" style={{ top: `calc(22px + (100% - 22px) * ${k / Math.max(1, rows.length)})`, height: `calc((100% - 22px) / ${Math.max(1, rows.length)} - 1px)`, fontSize: `${rowFont}px` }}>
           <b translate="no">{name(id)}</b>
           {res.runs.filter((r) => r.robot === id).map((r) => { const bad = res.conflicts.some((c) => c.t >= r.start && c.t <= r.end && (c.a === id || c.b === id)), sc = byId.get(r.scenario);

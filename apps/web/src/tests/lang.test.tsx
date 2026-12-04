@@ -30,6 +30,30 @@ describe('사전 · 규칙', () => {
     expect(en('K-11 외 3')).toBe('K-11 +3');
     expect(en('지도가 바뀌었습니다. 지금 승인 판에서 다시 저장하세요.')).toBe('The map changed. Save again on the current approved version.');
   });
+  it('Codex 재검증 05:02 영어 화면 남은 고정 글 표: 로봇 설정 · 점검 · 임무 편집 · 하루 모의 실행 · 실제 보고서 빈 안내 · 폰 홈 · 시뮬 고정물', () => {
+    const table: [string, string][] = [
+      ['Wi-Fi 바꾸기', 'Change Wi-Fi'], ['연결 때 받음', 'Received on pairing'], ['마지막 연결 12/04 08:40', 'Last connected 12/04 08:40'],
+      ['05:55 · 2 번째에서 멈춤', '05:55 · stopped at step 2'], ['05:55 · 1 곳 받기 전', '05:55 · 1 not received yet'], ['05:55 · 모두 통과', '05:55 · all passed'],
+      ['시뮬 L1 라이다 없음', 'No sim L1 LiDAR'], ['최고 27 °C', 'Max 27 °C'], ['K-02 · K-03 · K-04 외 4', 'K-02 · K-03 · K-04 +4'],
+      ['임무 목록 (Esc)', 'Mission list (Esc)'], ['줄을 끌거나 Alt + 위 · 아래', 'Drag a row or press Alt + Up · Down'], ['할 일 종류', 'Task kind'],
+      ['투입 시간 06:30 ~ 07:10 바꾸기', 'Change start window 06:30 ~ 07:10'], ['끌면 멈춤', 'Drag to pause'],
+      ['모의 실행 중 · 시뮬 · 60 배', 'Simulating · Sim · 60×'], ['일시정지됨 · 시뮬 · 60 배', 'Paused · Sim · 60×'],
+      ['0/124 회 끝 · 남은 22 분 19 초', '0/124 runs done · 22 min 19 s left'], ['3/124 회 끝 · 이어 가면 남은 1 시간 2 분', '3/124 runs done · if resumed, 1 h 2 min left'],
+      ['0/124 회 끝 · 지금 4 대 · 남은 22 분 19 초', '0/124 runs done · 4 running now · 22 min 19 s left'], ['124/124 회 끝 · 지금 0 대 · 다 돌았습니다', '124/124 runs done · 0 running now · all done'],
+      ['07:00 ~ 다음 날 07:00 · 13 대', '07:00 ~ next day 07:00 · 13 robots'], ['임무 중 4', 'On mission 4'], ['끝남 0', 'Done 0'], ['끝까지', 'To the end'],
+      ['겹침 0 곳', 'Overlaps: 0'], ['같은 길 같은 시각 2 m 안 0 곳', 'Same path, same time, within 2 m: 0'], ['충전소 입구 몰림 1 번', 'Dock entrance crowding: 1'],
+      ['1 분 안 같은 입구 0 번', 'Same entrance within 1 min: 0'], ['끝 배터리 35 % 아래 0', 'End battery below 35 %: 0'], ['많게 8 · 적게 0.7 시간', 'Most 8 · least 0.7 h'],
+      ['11 회 · 4.8 시간', '11 runs · 4.8 h'], ['12/5 0시', '12/5 00:00'], ['모의 실행 시각', 'Simulation time'], ['빈 시간', 'Idle time'],
+      ['로봇마다 맡은 양 앞 쪽', 'Load per robot, previous page'],
+      ['아직 실제 임무 실행 기록이 없습니다. 임무가 돌면 가장 최근 실행을 예행과 같은 지점끼리 맞대어 여기 보입니다.', 'No real mission runs yet. When a mission runs, the latest run shows here, matched point by point with the rehearsal.'],
+      ['오늘 사건 50', "Today's events: 50"], ['위험 0 · 주의 0', 'Danger 0 · Caution 0'],
+      ['막혀서 멈췄습니다 · 지도 점선 칸 · 시뮬에만 있는 고정물', 'Stopped: blocked · dashed box on the map · fixed obstacle in the sim only'], ['시뮬에만 있는 고정물', 'Fixed obstacle in the sim only'],
+      ['이 층 점유판 없음', 'No occupancy map for this floor'], ['· 로봇 13 대 · 124 회', '· 13 robots · 124 runs'], ['모의 실행 · 운영일 일정 전체', 'Simulation · full operating-day schedule'],
+      ['오늘 사건 50 · 위험 0 · 주의 5', "Today's events 50 · Danger 0 · Caution 5"], ['관절 온도 주의', 'Joint temperature caution'], ['홈 메뉴', 'Home menu'],
+    ];
+    for (const [ko, want] of table) expect([ko, en(ko)]).toEqual([ko, want]);
+  });
+
   it('Codex 재검증 02:34 영어 화면 남은 앱 문구 표: 지도 편집 · 조종 지도 · 로봇 점검 · 설정 · 임무 지도 · 새 임무 · 예행 · 임무 보고서 · 설정 System', () => {
     const want: [string, string][] = [
       // 지도 편집 · 조종 지도
