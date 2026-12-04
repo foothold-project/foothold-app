@@ -47,6 +47,10 @@ describe('하루 모의 실행', () => {
     expect(near.dock.length).toBeGreaterThanOrEqual(1);
     const far = rehearseDay([slot('a', 'K1', 'E', '10:00', '10:20'), slot('b', 'K2', 'E', '10:02', '10:22')], (id) => S.get(id));
     expect(far.dock.length).toBe(0);
+    // 여덟 대가 같은 자리에서 같이 나가고 같이 들어옴 = 나감 한 번 · 들어옴 한 번(짝마다 세면 56 · LIST 30 격리 650 회 하루 25058 번)
+    const eight = rehearseDay(Array.from({ length: 8 }, (_, i) => slot(`s${i}`, `K${i}`, 'E', '10:00', '10:20')), (id) => S.get(id));
+    expect(eight.dock.length).toBe(2);
+    expect(new Set(eight.dock.map((d) => d.t)).size).toBe(2);
   });
 
   it('끝 배터리 · 35 % 아래 수 · 로봇별 맡은 양', () => {

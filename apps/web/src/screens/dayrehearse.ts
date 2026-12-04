@@ -88,10 +88,18 @@ export function rehearseDay(slots: ScheduleSlot[], scen: (id: string) => Scenari
   }
   // 충전소 입구: 출발(첫 지점 · t0) · 들어옴(마지막 지점 · t1)이 서로 다른 로봇끼리 DOCK_M · DOCK_S 안
   const ends = legs.flatMap((l) => [{ l, t: l.t0, at: l.pts[0] }, { l, t: l.t1, at: l.pts[l.pts.length - 1] }]).sort((a, b) => a.t - b.t);
-  const dock: DockCrowd[] = [];
-  for (let i = 0; i < ends.length; i++) for (let j = i + 1; j < ends.length && ends[j].t - ends[i].t <= DOCK_S * 1000; j++) {
-    const A = ends[i], B = ends[j];
-    if (A.l.robot !== B.l.robot && A.l.floor === B.l.floor && d2(A.at, B.at) <= DOCK_M) dock.push({ t: B.t, a: A.l.robot, b: B.l.robot, at: A.at, floor: A.l.floor });
+  // 한 자리 · 1 분 안에 모인 로봇 무리 = 한 번(두 로봇 짝마다 세면 16 대 · 650 회 하루에 2 만 번을 넘어 보고서가 저장되지 않았다 · LIST 30)
+  const dock: DockCrowd[] = [], used = new Set<number>();
+  for (let i = 0; i < ends.length; i++) {
+    if (used.has(i)) continue;
+    const A = ends[i]; let B: typeof A | null = null;
+    for (let j = i + 1; j < ends.length && ends[j].t - A.t <= DOCK_S * 1000; j++) {
+      const C = ends[j];
+      if (C.l.floor !== A.l.floor || d2(A.at, C.at) > DOCK_M) continue;
+      used.add(j);
+      if (!B && C.l.robot !== A.l.robot) B = C;
+    }
+    if (B) dock.push({ t: B.t, a: A.l.robot, b: B.l.robot, at: A.at, floor: A.l.floor });
   }
   // 배터리: 출동마다 가득(충전소에서 나감 · 설계 규칙) · 끝 = 100 - 모드 분당 소모 × 칸 분
   const runs: DayRun[] = legs.map((l) => { const min = (l.t1 - l.t0) / 60000;
