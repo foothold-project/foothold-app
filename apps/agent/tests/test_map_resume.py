@@ -276,6 +276,28 @@ def test_brief_local_permission_blip_keeps_recording(tmp_path, monkeypatch):
         close_runtime(rt)
 
 
+def test_recorder_and_services_permission_rides_brief_blip(tmp_path):
+    # Go2 X 12/04 20:29~20:31: 녹화기 · 서비스는 local_recording_allowed 를 바로 봐서 한 번 늦음에 observation_unavailable 로 끝났다
+    from foothold_agent.mapping import onboard
+    rt,clock,_,_=always_on_runtime(tmp_path)
+    allowed=NS(value=True)
+    rt.local_enabled=lambda:allowed.value
+    try:
+        begin(rt)
+        assert rt.raw.allowed() and rt.services.allowed()
+        allowed.value=False
+        clock.t+=onboard.LOCAL_DISABLE_GRACE_S-.5
+        assert rt.raw.allowed() and rt.services.allowed()   # 유예 안: 녹화 · 서비스 이어 감
+        clock.t+=1.
+        assert not rt.raw.allowed() and not rt.services.allowed()   # 유예 지남: 끝냄
+        allowed.value=True
+        assert rt.raw.allowed()
+        rt.services_disconnected=True;allowed.value=False
+        assert not rt.raw.allowed()   # worker 가 관측을 끝낸 뒤엔 유예 없음
+    finally:
+        close_runtime(rt)
+
+
 def test_local_permission_loss_stops_offline_mapping_after_grace(tmp_path, monkeypatch):
     from foothold_agent.mapping import onboard
     rt,clock,_,_=always_on_runtime(tmp_path)
