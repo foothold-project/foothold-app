@@ -4,6 +4,7 @@
  *  저장 자리: 서버 저장소가 생기기 전까지 이 브라우저(localStorage)에 판 번호와 함께 쌓는다. 서버 저장은 별도 가지 몫. */
 import type { RunHistory } from '../../../contracts/ts';
 import type { DayResult } from './dayrehearse';
+import { batPct } from '../fake';
 
 export const REPORT_FORMAT = 'fh.mission-report/1';
 export type ReportKind = 'REHEARSAL' | 'ACTUAL';
@@ -86,7 +87,7 @@ export function compare(plan: MissionReport, real: MissionReport): RunDiff[] {
     if (miss.length) reasons.push(`지점 ${miss.map((q) => q.idx + 1).join(' · ')} 에서 할 일을 마치지 못함`);
     if (late.length) reasons.push(`지점 ${late.map((q) => q.idx + 1).join(' · ')} 도착이 예상보다 늦음`);
     if (p?.minutes != null && a.minutes != null && a.minutes > p.minutes * SLOW) next.push(`이 임무 · 걷기 모드의 걸린 시간을 ${a.minutes} 분으로 잡기 (예상 ${p.minutes} 분)`);
-    if (p?.end_battery_pct != null && a.end_battery_pct != null && a.end_battery_pct < p.end_battery_pct - 5) next.push(`끝 배터리를 ${Math.round(a.end_battery_pct)} % 로 잡고 다음 출동 간격 다시 보기`);
+    if (p?.end_battery_pct != null && a.end_battery_pct != null && a.end_battery_pct < p.end_battery_pct - 5) next.push(`끝 배터리를 ${batPct(a.end_battery_pct)} % 로 잡고 다음 출동 간격 다시 보기`);   // 화면 수치(batPct 내림)와 같은 값
     if (late.length) next.push(`지점 ${late[0].idx + 1} 앞 구간에 ${Math.round((late[0].real_s - late[0].plan_s) / 60)} 분 여유 두기`);
     if (real.checks.find((c) => c.key === 'LATE')?.count) next.push('마감 넘김 · 다음 칸과 사이를 넓히기');
     return { slot_id: a.slot_id, scenario_id: a.scenario_id, robot_id: a.robot_id, minutes: [p?.minutes ?? null, a.minutes], battery: [p?.end_battery_pct ?? null, a.end_battery_pct],

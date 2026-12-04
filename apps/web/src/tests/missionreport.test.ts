@@ -4,7 +4,7 @@
 //  3 지점 줄: 차이 · 30 초 안은 같음 · 이 지점에서 늘어남 / 앞 지점 지연이 이어짐 · 실패 까닭이 먼저
 //  4 저장: 서버가 없으면(404) 이 브라우저에만 · 같은 id 409 는 서버에 있음 · 읽기는 서버 먼저, 이 브라우저 것과 id 로 합침
 import { beforeEach, describe, expect, it } from 'vitest';
-import { REPORT_FORMAT, dayRows, findReports, firstLate, planFor, sideRows, storeReport, type MissionReport, type ReportRun } from '../screens/rehearsereport';
+import { REPORT_FORMAT, compare, dayRows, findReports, firstLate, planFor, sideRows, storeReport, type MissionReport, type ReportRun } from '../screens/rehearsereport';
 import { diffText, minSec } from '../screens/missionreport';
 
 const run = (p: Partial<ReportRun>): ReportRun => ({ slot_id: null, run_id: null, scenario_id: 'A', robot_id: 'K1', start: '2026-12-02T06:50:00.000Z', end: null, minutes: null, end_battery_pct: null, walk_m: null, points: [], tasks: [], ...p });
@@ -52,6 +52,13 @@ describe('r2 · r3 맞댈 예행 출동', () => {
     expect(planFor([old, neu], { slot_id: null, robot_id: 'K2', start: '2026-12-02T10:20:00Z' })?.run.slot_id).toBe('s2');
     expect(planFor([old, neu], { slot_id: null, robot_id: 'K2', start: '2026-12-02T10:31:00Z' })).toBeNull();
     expect(planFor([rep('a', [run({ slot_id: 's1' })], undefined, 'ACTUAL')], { slot_id: 's1', robot_id: 'K1', start: '2026-12-02T06:50:00Z' })).toBeNull();
+  });
+});
+
+describe('다음 모의 실행 안내의 끝 배터리 = 화면 수치(내림)', () => {
+  it('50.8 % 는 화면 「50 %」 와 같게 50 %', () => {
+    const p = rep('p', [run({ slot_id: 's1', end_battery_pct: 76.6 })]), a = rep('a', [run({ slot_id: 's1', end_battery_pct: 50.8 })], undefined, 'ACTUAL');
+    expect(compare(p, a)[0].next).toContain('끝 배터리를 50 % 로 잡고 다음 출동 간격 다시 보기');
   });
 });
 
