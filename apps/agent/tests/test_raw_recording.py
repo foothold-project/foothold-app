@@ -738,3 +738,42 @@ def test_total_cap_stops_only_recorder_before_server_limit_with_reason(recorder)
     assert '전체 상한' in rec.reason(sid) and 'total_limit' in rec.reason(sid)
     time.sleep(.03)
     assert len(lane.calls)==1
+
+
+# ---------- 팀장 12/04 17:54 · 저장 없이 끝난 스캔도 원본을 서버 GLIM 으로 ----------
+
+@pytest.mark.parametrize('how', ['observation_lost', 'stop_observation', 'session_ended', 'free_space_low'])
+def test_scan_ended_without_save_still_uploads_once(recorder, how):
+    rec, lane, allowed = recorder
+    seen = []
+    rec.uploader = lambda session, folder: seen.append((session, folder)) or {'state': 'QUEUED'}
+    free = NS(value=MIN_FREE_BYTES)
+    rec.disk_usage = lambda _: NS(free=free.value)
+    sid = str(uuid4())
+    rec.start(sid)
+    wait_for(lambda: rec.snapshot()['status'] == 'RECORDING')
+    if how == 'observation_lost':
+        allowed.value = False            # recorder stops on its own, nobody calls stop()
+    elif how == 'free_space_low':
+        free.value = RUN_MIN_FREE_BYTES - 1
+    else:
+        rec.stop('observation_unavailable' if how == 'stop_observation' else 'session_ended')
+    wait_for(lambda: rec.uploads.get(sid) == 'UPLOADED')
+    assert seen[0][0] == sid and seen[0][1].name == 'raw' and (seen[0][1] / 'sample.db3').exists()
+    rec.stop('save_requested')           # a later save or end never uploads twice
+    rec.stop('observation_unavailable')
+    time.sleep(.05)
+    assert len(seen) == 1
+
+
+def test_cancel_after_recorder_stopped_itself_does_not_upload_twice(recorder):
+    rec, lane, allowed = recorder
+    seen = []
+    rec.uploader = lambda session, folder: seen.append(session) or {'state': 'QUEUED'}
+    sid = str(uuid4())
+    rec.start(sid)
+    wait_for(lambda: rec.snapshot()['status'] == 'RECORDING')
+    rec.stop('agent_closed')
+    wait_for(lambda: rec.snapshot()['status'] == 'STOPPED')
+    time.sleep(.05)
+    assert not seen and sid not in rec.uploads

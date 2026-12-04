@@ -1,7 +1,9 @@
 """Optional local rosbag lane. No discovery or recording deletion.
 
 Upload happens only when an uploader is given (FH_MAPPING_RAW_UPLOAD_ENABLED=true
-in onboard.py) and only after a save request, once the bag is flushed.
+in onboard.py), once the bag is flushed, whenever a recorded session ends for any
+reason except a cancel or agent shutdown (팀장 12/04 17:54: 스캔이 저장 없이 스스로 멈춰도
+원본은 서버 GLIM 후처리로 간다).
 
 Only the Popen handle created here owns a process group. All filesystem work,
 process launch, size polling and SIGINT finalization stay off the control loop.
@@ -57,6 +59,10 @@ def recording_size(folder):
                 time.sleep(0)
     return total
 
+
+# A cancelled scan is thrown away; on shutdown the daemon upload thread would die mid-way
+# (a manual `python -m foothold_agent.mapping.raw_upload <session>` resumes it).
+NO_UPLOAD_CAUSES = ('cancelled', 'agent_closed')
 
 CAMERA_TOPICS = '/camera/camera/color/image_raw/compressed,/camera/camera/color/camera_info'
 
@@ -119,21 +125,29 @@ class RawRecorder:
             if self.state['status'] == 'STARTING':
                 self.state.update(status='STOPPED', cause=cause)
             session = self.state['session_id']
-            upload = (cause == 'save_requested' and self.uploader is not None and session is not None
-                      and session not in self.uploads and self.state['status'] not in ('DISABLED', 'SKIPPED'))
-            if upload and session not in self.picked:
-                # Saved before the worker took this session (e.g. the previous bag still
-                # flushing): nothing was recorded, so there is nothing to wait for.
-                self.uploads[session] = 'NO_RECORDING'
-                upload = False
-                LOG.warning('SLAM_RAW_UPLOAD session_id=%s status=NO_RECORDING cause=not_started', session)
-            elif upload:
-                self.uploads[session] = 'WAITING'
-                self.finished.setdefault(session, threading.Event())
+            upload = self.claim_upload(session, cause, self.state['status'])
         self.wake.set()
         if upload:
-            threading.Thread(target=self.upload_when_flushed, args=(session,), daemon=True,
-                             name='slam-raw-upload').start()
+            self.start_upload(session)
+
+    def claim_upload(self, session, cause, status):
+        """Under self.lock: True once per session when its bag should go to the server."""
+        upload = (cause not in NO_UPLOAD_CAUSES and self.uploader is not None and session is not None
+                  and session not in self.uploads and status not in ('DISABLED', 'SKIPPED'))
+        if upload and session not in self.picked:
+            # Ended before the worker took this session (e.g. the previous bag still
+            # flushing): nothing was recorded, so there is nothing to wait for.
+            self.uploads[session] = 'NO_RECORDING'
+            LOG.warning('SLAM_RAW_UPLOAD session_id=%s status=NO_RECORDING cause=not_started', session)
+            return False
+        if upload:
+            self.uploads[session] = 'WAITING'
+            self.finished.setdefault(session, threading.Event())
+        return upload
+
+    def start_upload(self, session):
+        threading.Thread(target=self.upload_when_flushed, args=(session,), daemon=True,
+                         name='slam-raw-upload').start()
 
     def upload_when_flushed(self, session):
         """Wait until this session's recorder returned (bag closed, child reaped), then upload.
@@ -222,6 +236,13 @@ class RawRecorder:
             finally:
                 with self.lock:
                     self.finished.setdefault(job[0], threading.Event()).set()
+                    # The recorder ended on its own (lost observation, services ended, size limit)
+                    # while the scan itself was never saved or cancelled: send what was recorded.
+                    state = self.state
+                    upload = (self.desired == job and state['session_id'] == job[0]
+                              and self.claim_upload(job[0], state['cause'], state['status']))
+                if upload:
+                    self.start_upload(job[0])
 
     def record(self, job):
         while self.wanted(job) and self.allowed() and self.services.status == 'STARTING':
