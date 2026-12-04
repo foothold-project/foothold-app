@@ -101,6 +101,8 @@ class Hub:
         # Boot is not a latch reason on a simulation robot (owner 11/28 20:45): once the sim confirms its
         # STOP, the boot latch is released without a person (on_robot_state). A real robot keeps it.
         self.session.core.boot_release = simulation is True
+        # A sim state gap zeroes motion without discarding input; it resumes when state returns (owner 12/04).
+        self.session.core.stale_resume = simulation is True
 
     def _emit(self, effects):
         if self.runs.binding is not None and self.runs.nav.rejected:

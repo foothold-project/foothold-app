@@ -116,6 +116,14 @@ class RosSink:
             self._hold_locked()
             self._safety_log.emit('hold', 'bridge_feedback_hold', _log_source(2), sink_generation=self._generation)
 
+    def pause(self, reason):
+        """Simulation feedback gap: zero motion now, no STOP, no hold, no new generation (owner 12/04:
+        only app STOP and voice STOP latch). The next apply after state returns moves again."""
+        with self._lock:
+            self._pending = Z
+            self._urgent = True
+            self._safety_log.emit('pause', reason, _log_source(2), sink_generation=self._generation)
+
     def feedback_generation(self):
         with self._lock:
             return self._generation
