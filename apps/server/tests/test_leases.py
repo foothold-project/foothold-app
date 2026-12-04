@@ -436,3 +436,17 @@ def test_user_stop_is_released_only_by_a_person_unlock(rig):
     assert a.robot('r').user_stop   # unlock 을 보냈을 뿐 아직 풀린 보고 없음
     a.state('r', False, [0, 0, 0], 6, stop_ref=0)
     assert not a.robot('r').user_stop
+
+
+def test_refused_unlock_then_stale_unlatched_report_keeps_user_stop(rig):
+    # Codex 00:21 재검증 (1): 화면 unlock 을 에이전트가 STOP_UNCONFIRMED 로 거절 (잠금 그대로) 한 뒤 STOP 전 세대의 풀린
+    # 보고가 오면 사람 STOP 이 지워졌다. 받아들여진 unlock 세대 이상의 풀림만 지운다.
+    c, a, owner, other = held(rig)
+    a.state('r', False, [0, 0, 0], 4, stop_ref=0)   # STOP 전: 풀린 채 세대 4
+    a.stop('r', owner)
+    a.state('r', True, [0, 0, 0], 5, stop_ref=0)    # STOP 으로 세대 5 잠금
+    a.unlock('r', owner, a.robot('r').holder.lease_id, 5)   # 화면 「조종 시작」 (에이전트는 거절)
+    a.state('r', False, [0, 0, 0], 4, stop_ref=0)   # STOP 전에 보낸 옛 보고가 늦게 옴
+    assert a.robot('r').user_stop
+    a.state('r', False, [0, 0, 0], 5, stop_ref=0)   # 받아들여진 unlock 뒤 새로 생긴 풀림
+    assert not a.robot('r').user_stop

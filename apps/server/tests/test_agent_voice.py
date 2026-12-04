@@ -710,3 +710,38 @@ def test_app_stop_survives_unlatched_reconnect_hello_and_voice_sends_no_sit(clie
             assert frame is None
             assert box['r'].json() == {'delivered': False, 'reason': 'latched'}
             assert rt.arbiter.robot(rid).user_stop is True
+
+
+def test_remote_hold_releases_app_stop_only_with_a_newer_unlatched_report(client, seeded, rt):
+    # Codex 00:21 재검증 (1): 리모컨 쥠 · 놓음 뒤 이전 세대의 풀린 보고로 앱 STOP 이 지워지고 음성 Sit 이 나갔다. 리모컨을
+    # 쥔 사람도 STOP 을 풀 수 있지만 (MEMORY 11/30 23:15) 쥔 뒤 에이전트가 새로 올린 세대의 풀림 보고로만.
+    import time
+    from .test_realtime import reply, screen, send
+    rid = str(seeded['robots']['mine'])
+    old = _state(4, 0, False)
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as ws:
+        ag.send_json(old)
+        assert reply(ws, send(ws, 'stop', rid))['ok']
+        latched = _state(5, 0, True, latch_cause='user_stop')
+        _pump(ag, latched, 'stop', lambda x: x.get('cause') == 'user_stop', total=2)
+        for frame in (dict(latched, remote_held=True), dict(latched, remote_held=False)):   # 리모컨 쥠 · 놓음
+            for _ in range(4):
+                ag.send_json(frame)
+                time.sleep(0.05)
+        for _ in range(5):
+            ag.send_json(old)   # 이전 세대의 풀린 보고
+            time.sleep(0.05)
+        assert rt.arbiter.robot(rid).user_stop is True
+        thread, box = _post_in_thread(client, seeded, {'command': 'sit', 'transcript': '앉아'})
+        try:
+            frame = _pump(ag, old, 'action', total=3)
+        except AssertionError:
+            frame = None
+        thread.join(10)
+        assert frame is None and box['r'].json() == {'delivered': False, 'reason': 'latched'}
+        for _ in range(40):   # 쥔 뒤 새 세대 (6) 의 풀림 = 리모컨으로 푼 것
+            ag.send_json(_state(6, 0, False))
+            time.sleep(0.05)
+            if not rt.arbiter.robot(rid).user_stop:
+                break
+        assert rt.arbiter.robot(rid).user_stop is False
