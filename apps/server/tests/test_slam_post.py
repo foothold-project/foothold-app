@@ -298,8 +298,9 @@ def test_upload_api_flow_and_permissions(setup, tmp_path):
     base = P + f'/agent/robots/{rid}/slam/{sid}/raw'
 
     peer.last_rx = rt.clock()
-    early = http.put(base, params={'name': 'bag_0.db3', 'offset': 0}, headers=agent, content=b'x')
-    assert early.status_code == 409 and early.json()['error']['code'] == 'MAPPING_STATE_CONFLICT'
+    # 저장 전 (스캔이 스스로 멈춘 경우) 에도 받는다: 상태만 묻고 저장은 이어서
+    early = http.get(base, headers=agent)
+    assert early.status_code == 200 and early.json()['files'] == {}
     assert action(s, 'save', sid).status_code == 202
 
     bag, meta = tiny_bag(tmp_path), b'rosbag2_bagfile_information: {}\n'
@@ -1444,3 +1445,20 @@ def test_diverged_glim_is_not_published_and_the_live_map_stays(tmp_path):
     assert err.value.code == 'GLIM_DIVERGED' and '실시간 지도' in err.value.reason
     assert job['glim_diverged'] == {'glim_path_m': 3600.0, 'odom_path_m': 64.3}
     W.check_diverged({'glim_input': {'reason': 'no_odom'}}, wild)  # no yardstick: not judged
+
+
+def test_raw_upload_accepts_unsaved_scan_and_refuses_only_cancelled(setup):
+    """팀장 12/04 17:54: 저장 없이 멈춘 스캔 원본도 받는다. 취소한 스캔만 거절."""
+    from .test_slam_mapping import start
+    s = setup
+    http, headers, floor, rid, rt, peer, _ = s
+    agent = {'authorization': 'Bearer mapping-token'}
+    sid = start(s)['session_id']
+    base = P + f'/agent/robots/{rid}/slam/{sid}/raw'
+    peer.last_rx = rt.clock()
+    r = http.put(base, params={'name': 'raw_0.db3', 'offset': 0}, headers=agent, content=b'x')
+    assert r.status_code == 200 and r.json()['size'] == 1
+    assert action(s, 'cancel', sid).status_code in (200, 202)
+    peer.last_rx = rt.clock()
+    refused = http.put(base, params={'name': 'raw_0.db3', 'offset': 1}, headers=agent, content=b'y')
+    assert refused.status_code == 409 and refused.json()['error']['code'] == 'MAPPING_STATE_CONFLICT'
