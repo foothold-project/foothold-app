@@ -37,6 +37,7 @@ class PointLioHealth:
         self.reason_code = None
         self.receipts = [None, None]
         self.position = None
+        self.motion = deque(maxlen=64)   # (받은 시각, 위치, 방향) · 몸 멈춤 판정의 순정 상태 대신(START · LIST 08)
 
     @property
     def error(self):
@@ -99,7 +100,8 @@ class PointLioHealth:
                         self.position = tuple(round(v, 2) for v in xyz)
                         if any(v < -10000 or v >= 10000 for v in xyz):
                             raise ValueError('coordinate_out_of_range')
-                    position, _, _ = source.decode_pose(message)
+                    position, quaternion, _ = source.decode_pose(message)
+                    self.motion.append((received, position, quaternion))
                     if pose and math.dist(position, pose[2]) > MAX_POSITION_JUMP_M:
                         raise ValueError('position_jump')
                     pose = received, stamp, position

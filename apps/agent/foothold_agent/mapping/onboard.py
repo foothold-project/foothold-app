@@ -55,6 +55,16 @@ def encode(body):
 
 
 STILL_M=.05
+STILL_RAD=.05
+
+
+def still_poses(recent):
+    _,p0,q0=recent[0]
+    for _,p,q in recent[1:]:
+        dot=min(1.,abs(sum(a*b for a,b in zip(q0,q))))
+        if math.dist(p0,p)>STILL_M or 2*math.acos(dot)>STILL_RAD:
+            return False
+    return True
 
 
 class OnboardRuntime(MappingRuntime):
@@ -227,10 +237,16 @@ class OnboardRuntime(MappingRuntime):
                 self.glim_preview.reason='GLIM 미리보기 작업자를 시작하지 못했습니다.'
 
     def body_still(self):
-        """최근 1 초 몸 위치 (SportModeState) 가 5 cm 안. 순정 상태가 오지 않으면 (저수준 · 시뮬) 모름 = 멈춤으로 본다."""
+        """최근 1 초 몸이 5 cm · 0.05 rad 안에서 멈춤. 순정 상태 (SportModeState) 가 신선하면 그것, 아니면 (START 등)
+        Point-LIO 위치 · 방향. 신선한 표본 (최근 0.3 초 안 · 1 초에 둘 넘게) 이 없으면 멈춤을 확인하지 못한 것 (Codex 22:37 08)."""
+        at=self.now()
         with self.poses.lock:
-            recent=[p[2] for p in self.poses.sports if 0<=self.now()-p[0]<=1.]
-        return len(recent)<2 or max(math.dist(recent[0],p) for p in recent)<=STILL_M
+            sport=[(p[0],p[2],p[3]) for p in self.poses.sports if 0<=at-p[0]<=1.]
+        point=[p for p in tuple(self.pointlio.motion) if 0<=at-p[0]<=1.]
+        for recent in (sport,point):
+            if len(recent)>=2 and at-recent[-1][0]<=.3:
+                return still_poses(recent)
+        return False
 
     def release_readers(self):
         if hasattr(self.channel,'remove_sport_listener'):

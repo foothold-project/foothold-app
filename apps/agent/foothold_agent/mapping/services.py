@@ -83,13 +83,17 @@ class Services:
     def restart_pointlio(self,job):
         """멈춘 몸에서 Point-LIO 를 다시 켜고, 그 뒤 받은 위치 · 점이 맞을 때 (IMU 초기화 끝) 까지 기다린다."""
         if not self.wait(self.still,STILL_WAIT_S,job):
-            self.start_error='로봇이 움직이고 있어 위치 기준을 다시 잡지 못했습니다. 멈춘 뒤 다시 시작해 주세요.'
+            self.start_error='로봇이 멈춘 것을 확인하지 못해 위치 기준을 다시 잡지 않았습니다. 멈춘 뒤 다시 시작해 주세요.'
             raise OSError('robot moving before Point-LIO restart')
-        at=self.now()
+        with self.lock:   # 멈춤을 기다린 사이 취소 · 새 시작이면 다시 켜지 않는다 (Codex 22:37 08 경합)
+            if not self.wanted(job):
+                raise PermissionError('mapping service start canceled')
         LOG.warning('SLAM_SERVICE event=pointlio_restart monotonic=%.6f utc=%s',time.monotonic(),datetime.now(timezone.utc).isoformat())
         if self.run('restart',self.pointlio)!=0:
             self.start_error='위치 계산을 다시 켜지 못했습니다. 실행 상태를 확인해 주세요.'
+            self.run('start',self.pointlio)   # 상시 위치가 꺼진 채 남지 않게 (이미 켜져 있으면 그대로)
             raise OSError('Point-LIO restart failed')
+        at=self.now()   # restart 가 돌아온 뒤: 옛 실행이 늦게 보낸 표본을 새 실행 것으로 세지 않음
         moved=[]
         def ready():
             if not self.still():
