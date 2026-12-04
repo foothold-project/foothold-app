@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Offline, stopped installation in exactly ${HOME:?}/foothold-robot.
 
+Update (12/04 16:58): an existing ~/foothold-robot is stopped, moved whole to ~/foothold-robot.bak-<version>-<time>,
+the new version is installed fresh, and the old private/ (registration) is carried over; autostart is turned
+back on when it was on. Any failure moves the old folder back. VERSION records the installed version; the same
+version ends with "already this version".
+
 No service manager, network request, SDK import or robot discovery is performed.
 Failure preserves the new private INCOMPLETE directory for inspection.
 """
@@ -53,9 +58,69 @@ def destination():
         raise ValueError('HOME must be nonempty and absolute')
     home = Path(home_value)
     root = home/'foothold-robot'
-    if home != home.resolve() or not home.is_dir() or root.exists() or root.is_symlink():
-        raise ValueError('new real ${HOME:?}/foothold-robot directory required; preserve existing files')
+    if home != home.resolve() or not home.is_dir() or root.is_symlink() or (root.exists() and not root.is_dir()):
+        raise ValueError('real ${HOME:?}/foothold-robot directory (or none) required; preserve existing files')
     return root
+
+
+UNIT = 'foothold-robot.service'
+
+
+def bundle_version(bundle):
+    """{"commit", "bundle"}: agent commit from PROVENANCE.json and sha256 of the bundle SHA256SUMS."""
+    commit = json.loads((bundle/'PROVENANCE.json').read_text()).get('agent_commit')
+    return {'commit': commit, 'bundle': digest(bundle/'SHA256SUMS')}
+
+
+def installed_version(root):
+    try:
+        value = json.loads((root/'VERSION').read_text())
+        return value if isinstance(value, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def systemctl(*args):
+    """User service manager, best effort: no systemctl or no user bus is not an error here."""
+    try:
+        return subprocess.run(['systemctl', '--user', *args], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def autostart_enabled():
+    done = systemctl('is-enabled', UNIT)
+    return done is not None and done.returncode == 0 and done.stdout.strip() == 'enabled'
+
+
+def install_or_update(root, version, do_install, *, ctl=systemctl, enabled=autostart_enabled, clock=None):
+    """New install, or update keeping registration. Returns 'same', 'installed' or 'updated'."""
+    if root.exists() and installed_version(root) == version and not (root/'INCOMPLETE').exists():
+        return 'same'
+    backup, was_on = None, False
+    if root.exists():
+        was_on = enabled()
+        ctl('stop', UNIT)
+        old = installed_version(root) or {}
+        stamp = (clock or (lambda: datetime.now(timezone.utc)))().strftime('%Y%m%dT%H%M%SZ')
+        backup = root.with_name(f"foothold-robot.bak-{str(old.get('commit') or 'old')[:8]}-{stamp}")
+        root.rename(backup)
+    try:
+        do_install(root)
+        if backup is not None and (backup/'private').is_dir():
+            shutil.copytree(backup/'private', root/'private', symlinks=True, dirs_exist_ok=True)
+        (root/'VERSION').write_text(json.dumps(version, indent=2)+'\n')
+        if was_on:
+            subprocess.run(['/usr/bin/python3', '-I', str(root/'autostart.py'), 'enable'], check=True, timeout=120)
+    except BaseException:
+        if backup is not None:
+            if root.exists():
+                root.rename(root.with_name(backup.name.replace('.bak-', '.failed-', 1)))
+            backup.rename(root)
+            if was_on:
+                ctl('start', UNIT)
+        raise
+    return 'installed' if backup is None else 'updated'
 
 
 def configuration(server, nic, port):
@@ -243,13 +308,18 @@ def main(argv=None):
             raise ValueError('existing Python 3.10 development header missing; do not install system packages')
         previous = os.umask(0o077)
         try:
-            install(BUNDLE, root, lock, config)
+            done = install_or_update(root, bundle_version(BUNDLE), lambda r: install(BUNDLE, r, lock, config))
         finally:
             os.umask(previous)
-        print('설치·빌드·자동 점검 완료. 실행과 자동 시작은 꺼져 있습니다. Jetson 실기 검증은 별도입니다.')
+        if done == 'same':
+            print('이미 이 판입니다: '+json.dumps(installed_version(root), ensure_ascii=False))
+        elif done == 'updated':
+            print('업데이트 완료. 등록 정보 (private/) 를 옮겼고, 앞 판은 ~/foothold-robot.bak-* 에 두었습니다.')
+        else:
+            print('설치·빌드·자동 점검 완료. 실행과 자동 시작은 꺼져 있습니다. Jetson 실기 검증은 별도입니다.')
         return 0
     except (ValueError, OSError, KeyError, subprocess.SubprocessError) as error:
-        print('설치 중단: '+str(error)+'; 새 부분 설치 폴더는 보존했습니다. 실행하지 마세요.', file=sys.stderr)
+        print('설치 중단: '+str(error)+'; 앞 판이 있었으면 제자리로 되돌렸습니다 (새 부분 설치는 foothold-robot.failed-* 로 보존). 새 설치였다면 실행하지 마세요.', file=sys.stderr)
         return 2
 
 
