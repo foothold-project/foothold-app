@@ -16,7 +16,7 @@ POLL_S=.1
 
 
 class Services:
-    def __init__(self,env,allowed,*,run=None,now=time.monotonic,fresh=lambda:False,fresh_since=None,still=lambda:True,settled_since=None,sleep=time.sleep):
+    def __init__(self,env,allowed,*,run=None,now=time.monotonic,fresh=lambda:False,fresh_since=None,still=lambda:True,settled_for=None,sleep=time.sleep):
         self.env,self.allowed=env,allowed
         self.now,self.ready_at=now,None
         self.names=tuple(env.get(key,default).removesuffix('.service') for key,default in (
@@ -30,9 +30,9 @@ class Services:
         self.fresh=fresh
         self.fresh_since=fresh_since
         self.still,self.sleep=still,sleep
-        # 실제 표본 시각으로 센 「끊김 없이 정지한 표본이 이어진 첫 시각」 (since 뒤 표본만 · 공백이면 그 뒤부터 다시). 없으면
-        # 검사 때마다 본 still() 로 센다 (검사 사이 공백은 못 봄 · Codex 00:21 재검증)
-        self.settled_since=settled_since
+        # 실제 표본 시각으로 잰 「끊김 없이 이어진 정지 표본 구간의 길이」 (since 뒤 표본만 · 첫 ~ 마지막 표본). 없으면 검사
+        # 때마다 본 still() 로 센다 (검사 사이 공백 · 마지막 표본 뒤 시간을 못 가름 · Codex 00:21 · 00:42 재검증)
+        self.settled_for=settled_for
         self.pointlio_active=False
         self.pointlio_checked=False
         self.pointlio_was_down=False
@@ -109,10 +109,10 @@ class Services:
             still=self.still()
             if still is False:
                 moved.append(True)
-            if self.settled_since is not None:
-                settled[0]=self.settled_since(at) if still is True else None
-            else:
-                settled[0]=(settled[0] or self.now()) if still is True else None
+            if self.settled_for is not None:
+                span=self.settled_for(at) if still is True else None
+                return bool(moved) or (self.fresh_since(at) and span is not None and span>=SETTLE_S)
+            settled[0]=(settled[0] or self.now()) if still is True else None
             return bool(moved) or (self.fresh_since(at) and settled[0] is not None and self.now()-settled[0]>=SETTLE_S)
         self.restart_at=at
         try:

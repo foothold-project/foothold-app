@@ -1222,9 +1222,10 @@ def test_pointlio_restart_one_new_pose_without_confirmed_stillness_does_not_star
 
 
 
-def test_still_since_restarts_the_count_after_a_sample_gap(tmp_path):
-    # Codex 00:21 재검증 (2): 두 0.1 초 검사 사이에 0.34 초 표본 공백이 끼면 검사로는 못 보고 1 초를 계속 셌다 (재수신 0.65
-    # 초 만에 시작). 실제 표본 시각으로 공백 뒤부터 다시 센다.
+
+def test_still_for_restarts_the_count_after_a_sample_gap(tmp_path):
+    # Codex 00:21 재검증: 두 0.1 초 검사 사이 0.34 초 공백을 못 보고 1 초를 계속 셌다. 실제 표본 시각으로 공백 · 움직임 뒤부터
+    # 다시 재고, 길이는 첫 ~ 마지막 표본 (마지막 표본 뒤 시간은 넣지 않음)
     rt = runtime(tmp_path, real_health=True)
     try:
         q0 = (1., 0., 0., 0.)
@@ -1233,34 +1234,50 @@ def test_still_since_restarts_the_count_after_a_sample_gap(tmp_path):
         before = [(now - 1.6 + i * .1, (0., 0., 0.), q0) for i in range(6)]    # -1.6 ~ -1.1
         after = [(now - .65 + i * .05, (0., 0., 0.), q0) for i in range(14)]  # 0.45 초 공백 뒤 -0.65 ~ 0
         rt.pointlio.motion.extend(before + after)
-        assert rt.still_since(since) == after[0][0]
+        assert rt.still_for(since) == pytest.approx(after[-1][0] - after[0][0])
         rt.pointlio.motion.clear()
         rt.pointlio.motion.extend(before[:1] + [(now - .5, (.2, 0., 0.), q0)] + after[4:])   # 움직임 뒤부터 다시
-        assert rt.still_since(since) == after[4][0]
+        assert rt.still_for(since) == pytest.approx(after[-1][0] - after[4][0])
         rt.pointlio.motion.clear()
         rt.pointlio.motion.extend([(now, (0., 0., 0.), q0)])   # 한 건
-        assert rt.still_since(since) is None
+        assert rt.still_for(since) is None
     finally:
         rt.close()
 
 
-def test_pointlio_restart_counts_settle_from_real_samples_not_checks():
-    # 검사 때마다 still() 은 True 여도 실제 표본은 다시 켠 뒤 0.5 초에 공백이 끝났다: 그 뒤 1 초가 차야 GLIM 을 켠다
-    from foothold_agent.mapping.services import Services
-    calls, restarted, glim = [], [], []
+@pytest.mark.parametrize('last_sample_s, starts', [(.78, False), (.9, False), (1.3, True)])
+def test_scan_start_needs_a_full_second_of_real_still_samples(tmp_path, monkeypatch, last_sample_s, starts):
+    # Codex 00:42 재검증: 다시 켠 뒤 정지 표본이 0.78 초에서 끊겼는데 벽시계가 1.05 초에 이르자 GLIM 을 켰다. 실제 스캔
+    # 시작 진입점 (OnboardRuntime.services) 에 표본을 넣어, 정지 표본이 실제로 1 초 이상 이어졌을 때만 켜는지 본다.
+    import threading
+    from foothold_agent.mapping import services as S
+    monkeypatch.setattr(S, 'INIT_WAIT_S', 2.5)
+    calls, restarted = [], []
     def run(action, name):
         calls.append((action, name))
         if action == 'restart':
             restarted.append(time.monotonic())
-        if action == 'start' and name == 'foothold-glim':
-            glim.append(time.monotonic())
         return 3 if action == 'is-active' else 0
-    services = Services({'FH_MAPPING_SERVICE_CONTROL_ENABLED': 'true'}, lambda: True, run=service_fake(run),
-                        fresh=lambda: True, fresh_since=lambda at: bool(restarted), still=lambda: True,
-                        settled_since=lambda at: restarted[-1] + .5 if restarted else None)
+    rt = runtime(tmp_path, real_health=True, service_run=service_fake(run),
+                 env={'FH_MAPPING_SERVICE_CONTROL_ENABLED': 'true', 'FH_MAPPING_POINTLIO_RESTART': 'true',
+                      'FH_MAPPING_POINT_LIO_FRAME': 'map'})
+    rt.services.fresh_since = lambda at: bool(restarted)
+    rt.services.allowed = lambda: True   # 연결 · 녹화 허락은 이 시험 밖
+    rt.services.fresh = lambda: True   # 위치 · 점 신선도는 이 시험 밖 (정지 표본만 본다)
+    q0, done = (1., 0., 0., 0.), threading.Event()
+    def feed():   # 50 ms 마다 정지 표본 · 다시 켠 뒤 last_sample_s 에서 끊음
+        while not done.is_set():
+            if not restarted or rt.now() - restarted[-1] < last_sample_s:
+                rt.pointlio.motion.append((rt.now(), (0., 0., 0.), q0))
+            time.sleep(.05)
+    feeder = threading.Thread(target=feed, daemon=True)
+    feeder.start()
     try:
-        assert services.start()
-        wait_for(lambda: services.status == 'STARTED', timeout=5)
-        assert glim[0] - restarted[-1] >= 1.45
+        assert rt.services.start()
+        wait_for(lambda: not rt.services.starting and rt.services.status in ('STARTED', 'STOPPED'), timeout=6)
+        assert (('start', 'foothold-glim') in calls) is starts
+        if not starts:
+            assert '멈춘 것을 확인하지' in rt.services.start_error
     finally:
-        services.close(); services.thread.join(2)
+        done.set(); feeder.join(1)
+        rt.services.close(); rt.close()
