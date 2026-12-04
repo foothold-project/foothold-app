@@ -7143,6 +7143,60 @@
       "title": "MessageParamsShiftChargeStarted",
       "type": "object"
     },
+    "MessageParamsShiftDutyFilled": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Action"
+        },
+        "count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Count"
+        },
+        "count_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Count Text"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "action",
+        "count",
+        "count_text"
+      ],
+      "title": "MessageParamsShiftDutyFilled",
+      "type": "object"
+    },
     "MessageParamsShiftHandover": {
       "additionalProperties": false,
       "properties": {
@@ -9574,6 +9628,9 @@
     "SHIFT_CHARGE_STARTED": {
       "$ref": "#/$defs/MessageParamsShiftChargeStarted"
     },
+    "SHIFT_DUTY_FILLED": {
+      "$ref": "#/$defs/MessageParamsShiftDutyFilled"
+    },
     "SHIFT_HANDOVER": {
       "$ref": "#/$defs/MessageParamsShiftHandover"
     },
@@ -9819,6 +9876,7 @@
     "SCHEDULE_RUN_LATE_REPORT",
     "SHIFT_CHANGED",
     "SHIFT_HANDOVER",
+    "SHIFT_DUTY_FILLED",
     "SHIFT_SUBSTITUTED",
     "SHIFT_SUBSTITUTE_FAILED",
     "SHIFT_SUBSTITUTE_NONE",
