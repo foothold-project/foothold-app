@@ -32,4 +32,12 @@ describe('공개 자산 매니페스트', () => {
     put(renders, 't.webp', '2'); fillRenders(dist, renders);
     expect(check(dist, list)).toEqual([]);
   });
+  it('렌더 목록이 가리키는 컬러 모형(glb · 12/04 2 층 · 지붕)도 옮기고, 빠지면 잡음', () => {
+    const dist = tmp(), renders = tmp();
+    put(renders, 'index.json', JSON.stringify({ v1: { top: 't.webp', glb: 'm.color.glb' } })); put(renders, 't.webp', '1');
+    fillRenders(dist, renders);
+    expect(check(dist, [])).toEqual(['없음 map-renders/m.color.glb']);
+    put(renders, 'm.color.glb', 'glTF'); fillRenders(dist, renders);
+    expect(check(dist, [])).toEqual([]);
+  });
 });

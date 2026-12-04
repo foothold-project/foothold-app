@@ -3,6 +3,7 @@ import type { MapVersion } from '../../../contracts/ts';
 import { api } from '../api';
 import { FactoryImage } from '../mapframe';
 import { toPixel, useFit } from './mapbase';
+import { useRender } from './u7/renders';
 import './mapthumb.css';
 
 /** Pick the wall polarity for older occupancy rasters that use a dark background. */
@@ -80,7 +81,9 @@ export function Thumb({ id, v, demo, className, overview }: { id?: string | null
   }, [near]);
   const originKind = (v as (MapVersion & { origin_kind?: string | null }) | undefined)?.origin_kind;
   const fieldScan = v?.source === 'SLAM' || originKind === 'FIELD_SCAN';
-  const url = !fieldScan && v?.model_sha256 ? api.mapThumbUrl(v.id, v.model_sha256) : undefined;
+  // 컬러 모형(렌더 목록 glb)이 있는 층(2 층 · 지붕 · 팀장 12/04 18:2x)은 서버 점토 썸네일 대신 같은 틀의 컬러 탑뷰 렌더(임무 탭 2D 바탕과 같은 그림 · 판 가운데 · 짧은 쪽 맞춤)
+  const painted = useRender(id ?? undefined, 'glb'), paintedTop = useRender(painted ? id ?? undefined : undefined, 'top');
+  const url = painted && paintedTop ? paintedTop : !fieldScan && v?.model_sha256 ? api.mapThumbUrl(v.id, v.model_sha256) : undefined;
   const top = url && url !== failedTop ? url : undefined;
   const hasMap = Boolean(id && (top || id !== failedRaster));
   // Imported maps register the start as a spawn or start waypoint.
@@ -91,7 +94,7 @@ export function Thumb({ id, v, demo, className, overview }: { id?: string | null
   return <span ref={ref} className={`mx-thumb${className ? ` ${className}` : ''}`} data-thumb={hasMap ? id : ''}
     data-thumb3d={near && top ? '' : undefined} aria-hidden="true">
     {!hasMap ? <NoThumb /> : near && v && frame && <svg viewBox={frame.join(' ')} preserveAspectRatio="xMidYMid meet">
-      {top ? <image href={top} width={v.width} height={v.height} preserveAspectRatio="none" onError={() => setFailedTop(top)} />
+      {top ? <image href={top} width={v.width} height={v.height} preserveAspectRatio={top === paintedTop ? 'xMidYMid slice' : 'none'} data-thumb-render={top === paintedTop ? '' : undefined} onError={() => setFailedTop(top)} />
         : <><Occupancy key={v.id} v={v} error={() => setFailedRaster(v.id)} />{demo && !fieldScan && <FactoryImage v={v} />}</>}
       {v.features.zones.filter((z) => z.type === 'NO_GO').map((z) => <polygon key={z.id} data-thumb-zone
         points={z.polygon.map(([x, y]) => toPixel(v, x, y).join(',')).join(' ')} vectorEffect="non-scaling-stroke" />)}

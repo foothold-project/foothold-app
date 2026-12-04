@@ -11,9 +11,8 @@ import type { MapVersion } from '../../../contracts/ts';
 import { ApiFail } from '../api';
 import { useTheme } from '../theme';
 import { CLAY_CAM, clayCam, clayBox, clayCoat, clayFocus, claySpan } from '../clay3d';
-import { decodeMapModel, disposeMapScene, floorZ, modelBytes, modelOf, readFactoryModel, worldGroup } from './map3d';
+import { colorModel, decodeMapModel, disposeMapScene, floorZ, modelBytes, modelOf, readFactoryModel, worldGroup } from './map3d';
 import { mapLook } from '../maplook';
-import { renderList } from './u7/renders';
 import { pixelM, type Route } from './missiontab';
 import { MIN_UP, surfaceGoal, PICK_NOTE, type Hit } from '../goalpick';
 import { floorMeshes } from '../proto/tileview';
@@ -205,13 +204,6 @@ export function eyeStep(e: { x: number; y: number; yaw: number }, held: Readonly
   const f = (held.has('f') ? 1 : 0) - (held.has('b') ? 1 : 0), s = (held.has('r') ? 1 : 0) - (held.has('l') ? 1 : 0), t = (held.has('tl') ? 1 : 0) - (held.has('tr') ? 1 : 0);
   e.yaw += t * BOT_CAM.turn * dt;
   if (f || s) { const k = speed * dt / Math.hypot(f, s), c = Math.cos(e.yaw), n = Math.sin(e.yaw); e.x += (c * f + n * s) * k; e.y += (n * f - c * s) * k; }
-}
-/** 렌더 목록(/map-renders/index.json)의 그 판 "glb" 컬러 모형. 없음 · 못 받음 = null(점토 그대로) */
-export async function colorModel(vid: string, signal: AbortSignal): Promise<THREE.Object3D | null> {
-  const f = ((await renderList())[vid] as { glb?: string } | undefined)?.glb;
-  if (typeof f !== 'string' || !f) return null;
-  try { const r = await fetch(/^(https?:)?\//.test(f) ? f : `${import.meta.env.BASE_URL ?? '/'}map-renders/${f}`, { signal }); return r.ok ? await decodeMapModel(await r.arrayBuffer()) : null; }
-  catch (e) { if (signal.aborted) throw e; return null; }
 }
 /** 3D 따라가기 지점 시점(팀장 12/03 22:30 · 시안 mission_map_sian_v3* 처럼 3D 공간 안에서): 다가오는 방향 뒤 back m · 바닥 위 up m 에서 그 지점(aim m 높이)을 봄 */
 /** 반려 23:13: 땅 높이(2.2 m)는 벽 · 탱크를 정면으로 봐서, 지점과 다음 동선이 함께 보이게 다가오는 쪽 뒤 back m · 위 up m(약 40° 내려봄 · 칸 가로 약 50 m: 지점과 둘레 · 다음 동선이 한 장에) ·

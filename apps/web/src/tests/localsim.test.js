@@ -104,6 +104,7 @@ describe('지도 컬러 렌더 /map-renders/', () => {
     mkdirSync(join(dir, 'sub'), { recursive: true });
     writeFileSync(join(dir, 'index.json'), '{"v1":{"persp":"a.persp.webp","top":"a.top.webp"}}');
     writeFileSync(join(dir, 'a.persp.webp'), 'WEBP');
+    writeFileSync(join(dir, 'a.color.glb'), 'glTF');   // 12/04 2 층 · 지붕 컬러 모형
     writeFileSync(join(dir, 'note.txt'), 'NOTE');
     writeFileSync(join(dir, 'sub/b.webp'), 'SUB');
     writeFileSync(join(base, 'secret.webp'), 'SECRET');
@@ -117,6 +118,8 @@ describe('지도 컬러 렌더 /map-renders/', () => {
     expect(idx.status).toBe(200); expect(idx.type).toMatch(/json/); expect(idx.body).toContain('a.persp.webp');
     const img = await get('/map-renders/a.persp.webp');
     expect(img.status).toBe(200); expect(img.type).toBe('image/webp');
+    const glb = await get('/map-renders/a.color.glb');
+    expect(glb.status).toBe(200); expect(glb.type).toBe('model/gltf-binary');
     for (const p of ['/map-renders/note.txt', '/map-renders/sub/b.webp', '/map-renders/leak.webp', '/map-renders/%2e%2e/secret.webp', '/map-renders/none.webp'])
       expect((await get(p)).status).toBe(404);
     expect((await get('/map-renders/index.json', 'POST')).status).toBe(405);
@@ -136,6 +139,7 @@ describe('지도 컬러 렌더 /map-renders/', () => {
     expect(await run(dir, out)).toEqual([]);
     expect(readFileSync(join(out, 'map-renders/index.json'), 'utf8')).toContain('v1');
     expect(readFileSync(join(out, 'map-renders/a.persp.webp'), 'utf8')).toBe('WEBP');
+    expect(readFileSync(join(out, 'map-renders/a.color.glb'), 'utf8')).toBe('glTF');
     expect(existsSync(join(out, 'map-renders/note.txt'))).toBe(false);
     expect(existsSync(join(out, 'map-renders/leak.webp'))).toBe(false);
     const out2 = join(base, 'dist2');

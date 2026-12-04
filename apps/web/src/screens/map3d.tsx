@@ -13,6 +13,7 @@ import { ApiFail, api, authMark, onAuthEnd } from '../api';
 import { rt, useRt } from '../rt';
 import { robotStatus, type Robot, type Tone } from '../fake';
 import { useTheme } from '../theme';
+import { renderList, renderUrl } from './u7/renders';
 import './voxel3d.css';
 
 /** 판의 3D 모형 sha(계약 MapVersion.model_sha256). null = 모형 없음 · 거절됨 → 2D 만 */
@@ -64,6 +65,14 @@ export async function readFactoryModel(signal: AbortSignal) {
     if (signal.aborted) throw error;
     return null;
   }
+}
+
+/** 렌더 목록(/map-renders/index.json)의 그 판 "glb" 컬러 모형(2 층 · 지붕처럼 서버 판은 점토인 층 · 팀장 12/04 18:2x). 없음 · 못 받음 = null(점토 그대로) */
+export async function colorModel(vid: string, signal: AbortSignal): Promise<THREE.Group | null> {
+  const f = (await renderList())[vid]?.glb;
+  if (typeof f !== 'string' || !f) return null;
+  try { const r = await fetch(renderUrl(f), { signal }); return r.ok ? await decodeMapModel(await r.arrayBuffer()) : null; }
+  catch (e) { if (signal.aborted) throw e; return null; }
 }
 
 /** 각 화면에서 직접 읽은 3D 자산을 거둔다. */
@@ -123,7 +132,8 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
     (async () => {
       let root: THREE.Group;
       try {
-        root = (factory ? await readFactoryModel(stop.signal) : null)
+        // 컬러 모형: 큰 공장 1 층 = 관제 질감판 · 다른 층은 렌더 목록의 glb(임무 탭 3D 와 같은 것). 없으면 등록 판(점토)
+        root = (factory ? await readFactoryModel(stop.signal) : await colorModel(v.id, stop.signal))
           ?? await decodeMapModel(await modelBytes(v.id, sha, stop.signal));
       } catch (e) {
         if (!live) return;

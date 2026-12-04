@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderList, resetRenders } from '../screens/u7/renders';
 import type { MapVersion } from '../../../contracts/ts';
 import { thumbnailFrame } from '../mapthumbnail-frame';
 import { inkOf, Thumb } from '../screens/mapthumb';
@@ -67,5 +68,24 @@ describe('map thumbnails', () => {
     expect(container.querySelector('svg')?.getAttribute('viewBox')).toBe('150 0 180 100');
     expect(container.querySelector('image')?.getAttribute('width')).toBe('700');
     expect(container.querySelector('[data-thumb-point]')?.getAttribute('cx')).toBe('240');
+  });
+
+  // 팀장 12/04 18:2x 「둘 다 넣음」: 렌더 목록에 컬러 모형(glb)이 있는 층(2 층 · 지붕)은 서버 점토 썸네일 대신 같은 틀 컬러 탑뷰
+  it('uses the color top render for floors whose render entry carries a color model', async () => {
+    const reply = (body: unknown) => vi.fn(async () => ({ ok: true, headers: new Headers({ 'content-type': 'application/json' }), json: async () => body }));
+    try {
+      vi.stubGlobal('fetch', reply({ first: { top: 'roof.top.mini.webp', glb: 'roof.color.glb' }, second: { top: 'l1.top.mini.webp' } }));
+      resetRenders();
+      await act(async () => { root.render(<Thumb id="first" v={version} />); await renderList(); await new Promise((r) => setTimeout(r, 0)); });
+      const img = container.querySelector('image')!;
+      expect(img.getAttribute('href')).toMatch(/map-renders\/roof\.top\.mini\.webp$/);
+      expect(img.getAttribute('preserveAspectRatio')).toBe('xMidYMid slice');
+      expect(img.hasAttribute('data-thumb-render')).toBe(true);
+      expect(container.querySelector('[data-thumb-zone]')).not.toBeNull();   // 금지 구역 · 출발점은 같은 판 좌표 그대로
+      // glb 가 없는 층(1 층 등)은 지금처럼 서버 썸네일
+      await act(async () => { root.render(<Thumb id="second" v={{ ...version, id: 'second' }} />); await new Promise((r) => setTimeout(r, 0)); });
+      expect(container.querySelector('image')?.getAttribute('href')).toContain('/second/thumbnail?model=a1');
+      expect(container.querySelector('image')?.getAttribute('preserveAspectRatio')).toBe('none');
+    } finally { vi.unstubAllGlobals(); resetRenders(); }
   });
 });
