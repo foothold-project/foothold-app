@@ -101,7 +101,11 @@ export const postStop = (why: string) => `지도 다듬기 진행 상황을 받�
 const POST_WHY: [RegExp, string][] = [[/(^|\D)0 bytes|원본 녹화 0|bytes=0/i, '원본 녹화가 시작되지 않아 지도를 다듬지 못했습니다']];
 /** DONE 인데 서버가 판으로 올리지 않기로 끝냄(서버 _publish_problem · error_code SLAM_POST_NOT_PUBLISHED_*) = 더 기다려도 판이 안 나옴 → 조회 멈추고 실패 글(W6 S1-13) */
 export const postUnpublished = (j: MappingPostJob | null | undefined) => !!j && j.state === 'DONE' && !j.map_version_id && !!j.error_code?.startsWith('SLAM_POST_NOT_PUBLISHED_');
+/** GLIM 이 발산해 서버가 다듬은 판을 올리지 않음(서버 GLIM_DIVERGED · 12/04 83ad986e) = 실패가 아니라 실시간 지도로 끝남 */
+export const POST_DIVERGED = '다듬기 실패 · 실시간 지도로 저장했습니다.';
+export const postDiverged = (j: MappingPostJob | null | undefined) => !!j && j.state === 'FAILED' && j.error_code === 'GLIM_DIVERGED';
 export const postFail = (j: MappingPostJob) => {
+  if (postDiverged(j)) return POST_DIVERGED;
   const r = (j.reason ?? '').trim(), known = POST_WHY.find(([re]) => re.test(r))?.[1];
   const human = r && /[가-힣]/.test(r) && !/[_]|bytes|\(|\)/i.test(r) && !DEV_RE.test(r) ? r.slice(0, 200).replace(/[.。]\s*$/, '') : '';
   const why = known ?? (human ? `지도를 다듬지 못했습니다 · ${human}` : '지도를 다듬지 못했습니다');
@@ -110,7 +114,12 @@ export const postFail = (j: MappingPostJob) => {
 /** 한 줄 진행: 상태 · 단계 · 몇 % */
 export const postLine = (j: MappingPostJob) => [j.state === 'RUNNING' ? POST_STAGE[j.stage ?? ''] ?? '다듬는 중' : POST_STATE[j.state] ?? j.state, postPct(j)].filter(Boolean).join(' · ');
 /** 몇 %만(끝남 · 실패 · 값 없음 = 빈 글). PC 처리 화면 머리 줄은 이것만(단계 말은 단계 부제가 · W170) */
-export const postPct = (j: MappingPostJob) => (j.state !== 'DONE' && j.state !== 'FAILED' && Number.isFinite(j.progress) ? `${Math.round(Math.max(0, Math.min(1, j.progress)) * 100)}%` : '');
+export const postPct = (j: MappingPostJob) => (j.state === 'WAITING_UPLOAD' ? upPct(j) : j.state !== 'DONE' && j.state !== 'FAILED' && Number.isFinite(j.progress) ? `${Math.round(Math.max(0, Math.min(1, j.progress)) * 100)}%` : '');
+/** 원본 올리는 중 몇 %: 에이전트가 전체 크기(expected_bytes)를 알려 줄 때만. 모르면 빈 글(받은 MB 만 보임) */
+export const upPct = (j: MappingPostJob) => {
+  const all = j.expected_bytes ?? 0, got = j.received_bytes ?? 0;
+  return j.state === 'WAITING_UPLOAD' && all > 0 && Number.isFinite(got) ? `${Math.floor(Math.max(0, Math.min(1, got / all)) * 100)}%` : '';
+};
 export const splatNone = (j: MappingPostJob | null | undefined) => !!j && (j.splat?.status === '미구현' || (j.stages?.SPLAT === 'SKIPPED' && !j.splat));
 /** 동작 답을 받기 전에 로그인 세션 신호가 거둬짐(W134) — 화면이 남아 있으면 이 한 줄 */
 export const CUT = '요청이 끊김 · 다시 누르기';
@@ -275,7 +284,8 @@ export function useMakeMap({ floor, user, robots, places, cancel, made, approved
   // 완료는 서버 값만으로: 이 층·이 세션의 SAVED + map_version_id 이고, 그 판이 아직 화면에 반영되지 않았으면(승인 판이 아님·목록에 없거나 승인 상태) 알린다.
   // 저장 응답이 끊겼거나 창을 닫았다 다른 층을 거쳐 돌아와도 같은 판정. 다른 층 SAVED 는 소모하지 않는다. RECEIVED_ONLY 는 창 안 안내로(닫지 않음)
   // 저장 뒤 서버 후처리(A1): 이 층 SAVED 세션의 GET .../post 를 1초마다(끝남 · 실패 · 일 없음까지). undefined = 아직 모름
-  const saved = prog?.status === 'SAVED' && prog.floor_id === floor ? prog : null, sid = saved?.session_id ?? '';
+  // 받은 범위만 보관(RECEIVED_ONLY)도 원본이 뒤에 올라오면 서버가 GLIM 으로 다듬는다 → 같은 처리 화면으로 진행을 보인다(팀장 12/04 17:54 · 세션 83ad986e)
+  const saved = (prog?.status === 'SAVED' || prog?.status === 'RECEIVED_ONLY') && prog.floor_id === floor ? prog : null, sid = saved?.session_id ?? '';
   const [post, setPost] = useState<MappingPostJob | null | undefined>(), [pn, setPn] = useState(0), [postMsg, setPostMsg] = useState(''), [postWait, setPostWait] = useState(false);
   const glimRun = saved?.source === 'point_lio' || saved?.pipeline === 'point_lio+glim';   // 이 길만 후처리가 있음 · 그 밖(옛 길)은 null = 후처리 없음
   useEffect(() => {
@@ -312,11 +322,13 @@ export function useMakeMap({ floor, user, robots, places, cancel, made, approved
   };
   // 후처리 끝(DONE) = 서버가 만든 승인 판을 엶(u7_3 · u7_4 · A1-4)
   useEffect(() => {
+    // GLIM 발산 = 다듬은 판 없음 → 이 세션의 실시간 지도 판을 엶(결재 없이 층 지도 · 팀장 12/04)
+    if (postDiverged(post) && saved?.map_version_id && sid && !told.has(`${sid}:post`)) { told.add(`${sid}:post`); told.add(sid); madeRef.current(saved.map_version_id, POST_DIVERGED); return; }
     const id = post?.state === 'DONE' ? post.map_version_id ?? null : null;   // 등록 전 null 이면 스캔 묶음 판으로 넘어가지 않고 기다림(W6 S1-13)
     if (!id || !sid || told.has(`${sid}:post`)) return;
     told.add(`${sid}:post`); told.add(sid);
     madeRef.current(id, POST_DONE);
-  }, [post, sid]);
+  }, [post, sid, saved?.map_version_id]);
   useEffect(() => {
     const id = prog?.status === 'SAVED' && prog.floor_id === floor ? prog.map_version_id : null;
     if (post !== null) return;   // 후처리가 있으면(또는 아직 모르면) 그 결과로 엶

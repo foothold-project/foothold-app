@@ -96,7 +96,7 @@ function postJob(s: Sess): MappingPostJob | null {
   const stages: MappingPostJob['stages'] = { GLIM: 'PENDING', TOPVIEW: 'PENDING', POINTS: 'PENDING', SPLAT: 'SKIPPED' };
   for (; i < POST.length && t >= POST[i][2]; i++) { t -= POST[i][2]; if (POST[i][1]) stages[POST[i][1]!] = 'DONE'; }
   const done = i >= POST.length, [state, stage, len] = done ? ['DONE', null, 1] as const : POST[i];
-  return { session_id: s.sid, state, stage, stages, input_kind: 'rosbag', progress: done ? 1 : Math.min(0.99, (i + t / len) / POST.length), received_bytes: null, outputs: {}, summary: null,
+  return { session_id: s.sid, state, stage, stages, input_kind: 'rosbag', progress: done ? 1 : Math.min(0.99, (i + t / len) / POST.length), received_bytes: null, expected_bytes: null, outputs: {}, summary: null,
     splat: { status: '미구현', reason: null, code: null, gaussians: null, iterations: null, frames: null } as MappingPostJob['splat'], error_code: null, reason: null, attempts: 1, map_version_id: null, created_at: '', updated_at: '' };
 }
 

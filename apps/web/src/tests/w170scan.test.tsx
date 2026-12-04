@@ -44,7 +44,7 @@ const vox = (seq: number, added: [number, number, number][]) => ({ revision: 1, 
 const prog = (status: MappingProgress['status'], p: Partial<MappingProgress> = {}): MappingProgress => ({ session_id: SID, floor_id: 'f1', status, source: 'point_lio', pipeline: 'point_lio+glim',
   revision: 1, update_seq: 1, times: { start_ack_at: '2026-12-01T03:00:00Z' }, voxels: vox(1, [[0, 0, 0]]), odom: { provider: 'point_lio', source: '/x', frame_id: 'map', stamp: { sec: 1, nanosec: 0 }, x: 0, y: 0, z: 0, yaw: 0 }, ...p });
 const err = (status: number, code: string, message: string) => ({ status, body: { error: { code, message, detail: {} } } });
-const job = (p: Partial<MappingPostJob>): MappingPostJob => ({ session_id: SID, state: 'RUNNING', stage: 'GLIM', stages: { GLIM: 'PENDING', TOPVIEW: 'PENDING', POINTS: 'PENDING', SPLAT: 'PENDING' }, input_kind: 'rosbag', progress: 0.2,
+const job = (p: Partial<MappingPostJob>): MappingPostJob => ({ session_id: SID, expected_bytes: null, state: 'RUNNING', stage: 'GLIM', stages: { GLIM: 'PENDING', TOPVIEW: 'PENDING', POINTS: 'PENDING', SPLAT: 'PENDING' }, input_kind: 'rosbag', progress: 0.2,
   received_bytes: null, outputs: {}, summary: null, splat: null, error_code: null, reason: null, attempts: 1, map_version_id: null, created_at: '', updated_at: '', ...p });
 
 type Reply = { status: number; body?: unknown };

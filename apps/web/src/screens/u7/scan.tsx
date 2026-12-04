@@ -21,7 +21,7 @@ import { SCAN_BUSY_BEAT, scanBusy } from '../../scanbusy';
 import { CANCEL_LABEL, CANCEL_YES, devPlain, makers, POST_DONE, NOT_STARTED, notStarted, notStartedLine, ROBOT_CUT, KEEPS_REC, LINK_LOST } from '../mapmake';
 import { demoSlamApi } from '../demoscan';
 import { api, ApiFail } from '../../api';
-import { GLIM_STAGE, MapBox, POST_STAGE, SPLAT_NONE, postFail, postUnpublished, postLine, postPct, splatNone, Sources, LIO_RESTART, LIO_WHY, RECEIVED_TEXT, SLOW_TEXT, STALE_TEXT, clock, failText, meters, points, useLioRestart, useMakeMap } from '../mapmake';
+import { GLIM_STAGE, MapBox, POST_STAGE, SPLAT_NONE, postFail, postDiverged, POST_DIVERGED, postUnpublished, postLine, postPct, upPct, splatNone, Sources, LIO_RESTART, LIO_WHY, RECEIVED_TEXT, SLOW_TEXT, STALE_TEXT, clock, failText, meters, points, useLioRestart, useMakeMap } from '../mapmake';
 import type { Place } from '../maps';
 import { SlamGrid, SlamView, useSlamLive } from '../slammap';
 import { MOCK_WHY, simBattery, useMockScan } from './mockscan';
@@ -79,7 +79,7 @@ const postSteps = (j: MappingPostJob, at: Place) => {
   const glim: '' | 'done' | 'now' = st('GLIM') === 'DONE' ? 'done' : j.state === 'FAILED' ? '' : 'now';
   const none = splatNone(j), sp: '' | 'done' | 'now' = none ? '' : st('SPLAT') === 'DONE' ? 'done' : run('SPLAT') ? 'now' : '';
   const save: '' | 'done' | 'now' = j.state === 'DONE' ? 'done' : run('TOPVIEW') || run('POINTS') ? 'now' : '';
-  return [['glim', glim, '지도 다듬기', glim === 'now' ? (j.state === 'RUNNING' ? POST_STAGE.GLIM : j.state === 'WAITING_UPLOAD' ? `로봇 원본을 받는 중${fin(j.received_bytes) && j.received_bytes > 0 ? ` · ${mb(j.received_bytes)}` : ''}` : '차례를 기다리는 중') : glim === 'done' ? '다듬음' : '실패'],
+  return [['glim', glim, '지도 다듬기', glim === 'now' ? (j.state === 'RUNNING' ? POST_STAGE.GLIM : j.state === 'WAITING_UPLOAD' ? [`로봇 원본을 받는 중`, upPct(j), fin(j.received_bytes) && j.received_bytes > 0 && mb(j.received_bytes)].filter(Boolean).join(' · ') : '차례를 기다리는 중') : glim === 'done' ? '다듬음' : postDiverged(j) ? '다듬기 실패 · 실시간 지도로 저장' : '실패'],
     ['3dgs', sp, '실사 표면 만들기', none ? SPLAT_NONE : sp === 'done' ? (fin(j.splat?.frames) ? `카메라 사진 ${j.splat!.frames!.toLocaleString('ko-KR')} 장` : '만듦') : sp === 'now' ? POST_STAGE.SPLAT : st('SPLAT') === 'FAILED' ? '만들지 못함' : NOPE],
     ['save', save, '실측 지도로 저장', save === 'now' ? POST_STAGE[j.stage ?? ''] ?? '' : `${at.building.name} · ${at.floor.name}`]] as const;
 };
@@ -361,7 +361,6 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     : away ? { title: `${simR.name} 은 이 층에 없습니다`, why: `${simPlace ? `지금 ${placeLabel(simPlace, lang)} 에 있습니다. ` : otherWorld && simWorld?.other ? `지금 다른 지형 「${simWorld.other}」 에 있습니다. ` : ''}이 층 시뮬 월드로 옮겨 모의 스캔합니다.`, act: { label: '이 층으로 옮기기', go: () => void moveHere(simR) } }
     : mk.why === 'nosite' ? { title: '이 층에는 현장 3D 가 없습니다', why: '시뮬 라이다는 현장 3D 가 있는 층에서만 잽니다. 지도 파일을 올리거나 실기 로봇으로 스캔합니다.', act: { label: '지도 올리기', go: back } }
     : { title: `${simR.name} 위치를 기다리는 중`, why: '시뮬 로봇 위치를 받으면 바로 시작할 수 있습니다.', act: null, wait: true }) : null;
-  const backdrop = pickShown || !!block || (mock ? mp === 'idle' && mk.pic.n === 0 : !p || nost);
   // 조종권 없이 서버 끊김 = 앱 섬 「서버 연결 끊김 · 다시 연결 중」 이 말함 · 보낸 입력이 없어 「입력 0 전달 모름」 은 뜻 없음(W160 · 로봇 탭 R-11 과 같은 규칙)
   const dWhy = (d: Drv) => (serverDown && !d.mine && d.why === SD_NOTE.link ? '' : d.why);
   const body = (d: Drv) => <div className={`proto${light() ? ' light' : ''} u7`} aria-label="지도 만들기" data-u7={lost ? 'u7_7_lost' : 'u7_6_scan'} data-mock={mp ?? undefined}>
@@ -419,9 +418,8 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       {mock ? (simBat == null ? chip('bat', I.bat, '배터리 -', '', false, true) : chip('bat', I.bat, `${batPct(simBat)} %`, '배터리'))
         : cur?.battery != null && chip('bat', I.bat, `${batPct(cur.battery)} %`, '배터리')}</div>
     <div className="view nr u7-live-map" data-scan-view>
-      {/* 아직 그릴 점이 없을 때 = 시안 u7_6 스캔 그림을 흐리게 깐다(팀장 12/07 img16 · 17 「빈 화면은 에러처럼 보인다」). 점이 오면 사라짐 */}
+      {/* 받은 점만 그린다. 예전 시안 스캔 그림(더미 지도)을 뒤에 깔던 것은 뺌(팀장 12/04 17:29 · 17:54) · 새 층 스캔은 바탕 없이 */}
       {mock ? <SlamGrid pic={mk.pic} /> : p && !nost ? <MapBox robot={m.rid} p={p} link={m.link} given={pic} fill cells3d={false} quiet /> : <SlamView pic={pic} empty="" />}
-      {backdrop && /* 빗금 판 위 (아래면 불투명 빗금에 가림) */ <div className="u7-scan-backdrop" aria-hidden="true" data-scan-backdrop="map" />}
       {!nost && !(tlText === LINK_CHIP && linkIsle) && <div className="g dk tl" style={{ left: '20px', top: '20px', height: '38px', padding: '0 14px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '700' }}>
         <i className={`dot ${dotTone}`} data-scan-dot={dotTone} />{tlText}</div>}
       {lost ? <div className="g dk tl u7-scan-guide" data-lost>
@@ -459,7 +457,6 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       </div>}
     </div>
     <div className="pane u7-scan3d" style={{ right: '168px', top: '160px', width: '400px', height: '380px', overflow: 'hidden', padding: '0' }} aria-label="실시간 3D">
-      {(mock ? mk.pic.n === 0 : pic.n === 0) && <div className="u7-scan-backdrop vox" aria-hidden="true" data-scan-backdrop="3d" />}
       {mock ? <>{/* 모의 스캔 점구름 = 로봇 탭 라이다 보기와 같은 점 · 높이 색(LidarMap). 기본 = 위에서 본 층 전체(벽 윤곽) · 보기 고르기는 칸 머리 줄(점과 겹치지 않게) */}
         <div className="row" style={{ position: 'absolute', left: '18px', right: '10px', top: '8px', height: '36px', gap: '8px', fontSize: '13px', fontWeight: '700', zIndex: 2 }}>
           <Ic d={I.box} s={16} />쌓은 점{mk.pic.n > 0 && ` ${mk.pic.n.toLocaleString('ko-KR')}`}
@@ -529,7 +526,7 @@ export function useFloorScan(floor: string, user: User, robots: Robot[], demo = 
           if (ac.signal.aborted) return;
           if (!p || p.floor_id !== floor || (p.status === 'CANCELLED' && !notStarted(p))) continue;
           let j: MappingPostJob | null | undefined;
-          if (p.status === 'SAVED') { try { j = (await src.slamPost(rid, p.session_id, ac.signal)) ?? null; } catch { j = undefined; } }
+          if (p.status === 'SAVED' || p.status === 'RECEIVED_ONLY') { try { j = (await src.slamPost(rid, p.session_id, ac.signal)) ?? null; } catch { j = undefined; } }
           hit = { rid, p, j }; break;
         } catch { /* 이 로봇은 모름 · 다음 로봇 */ }
       }
@@ -558,7 +555,7 @@ export function FloorScan({ floor, user, robots, demo = false, scan, upload, ope
   if (k === 'none') return box(<>{scan ? pri('스캔 시작', scan, 'scan') : null}
     {upload && <span role="button" tabIndex={0} className="u7-link" style={{ fontSize: '13px' }} data-floor-scan-act="upload" onClick={upload}>지도 파일 올리기</span>}</>);
   if (k === 'live') return box(<>{ttl(SCAN_LIVE, liveLine(p!))}{scan && pri(SCAN_OPEN, scan, 'open')}</>);
-  if (k === 'done') { const id = j?.map_version_id ?? p!.map_version_id!; return box(<>{ttl('스캔한 지도가 완성되었습니다', POST_DONE)}{pri('지도 보기', () => open(id), 'view')}</>); }
+  if (k === 'done') { const id = j?.map_version_id ?? p!.map_version_id!; return box(<>{ttl('스캔한 지도가 완성되었습니다', postDiverged(j) ? POST_DIVERGED : POST_DONE)}{pri('지도 보기', () => open(id), 'view')}</>); }
   if (k === 'notstarted') return box(<>{ttl(NOT_STARTED, notStartedLine(p!).slice(NOT_STARTED.length + 3) || undefined)}{scan && pri('다시 스캔', scan, 'rescan')}</>);
   const why = k === 'failed' ? (j?.state === 'FAILED' ? postFail(j) : failText(p!)) : '';
   const step = (s: string) => { const r = j?.stages?.[s]; return r === 'DONE' ? 'done' : r === 'SKIPPED' ? 'skip' : r === 'FAILED' ? 'fail' : j?.state === 'RUNNING' && j.stage === s ? 'now' : 'wait'; };
@@ -574,7 +571,7 @@ function kindOf(p: MappingProgress, j: MappingPostJob | null | undefined): Floor
   if (p.status === 'UNKNOWN' && (p.error_code === 'LINK_LOST' || p.error_code === 'POINTLIO_RESTARTING')) return 'live';   // 로봇은 녹화를 이어 감
   if (p.status === 'FAILED' || p.status === 'UNKNOWN') return 'failed';
   if (p.status === 'SAVING' || p.status === 'FINALIZING') return 'processing';
-  if (j?.state === 'FAILED') return 'failed';
+  if (j?.state === 'FAILED') return postDiverged(j) && p.map_version_id ? 'done' : 'failed';   // 발산 = 실시간 지도로 끝남
   if (j?.state === 'DONE') return j.map_version_id || p.map_version_id ? 'done' : 'failed';
   if (j) return 'processing';
   if (p.status === 'RECEIVED_ONLY') return p.map_version_id ? 'done' : 'failed';

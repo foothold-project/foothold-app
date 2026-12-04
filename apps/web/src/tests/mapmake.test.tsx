@@ -389,7 +389,7 @@ describe('지도 만들기 — 받은 칸 놓기(11-25 RB-SLAM-WEB2, 브라우�
 
 describe('A1 저장 뒤 서버 후처리(GET .../post) · u7_8', () => {
   const S = (n: number) => `5555555${n}-5555-4555-8555-555555555555`;
-  const job = (sid: string, p: Partial<MappingPostJob> = {}): MappingPostJob => ({ session_id: sid, state: 'RUNNING', stage: 'GLIM', stages: { GLIM: 'PENDING', TOPVIEW: 'PENDING', POINTS: 'PENDING', SPLAT: 'PENDING' },
+  const job = (sid: string, p: Partial<MappingPostJob> = {}): MappingPostJob => ({ session_id: sid, expected_bytes: null, state: 'RUNNING', stage: 'GLIM', stages: { GLIM: 'PENDING', TOPVIEW: 'PENDING', POINTS: 'PENDING', SPLAT: 'PENDING' },
     input_kind: 'rosbag', progress: 0, received_bytes: null, outputs: {}, summary: null, splat: null, error_code: null, reason: null, attempts: 1, map_version_id: null,
     created_at: '2026-11-29T09:00:00Z', updated_at: '2026-11-29T09:00:00Z', ...p });
   const step = (k: string) => $(`[data-u7="u7_8_process"] [data-step="${k}"]`)!;

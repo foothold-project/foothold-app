@@ -434,14 +434,11 @@
 .proto.light .u7 .u7-manage-site{background:#F6F7F6}
 .proto.light .u7 .u7-manage-floor.pickable:hover{background:#F6F7F6}
 .proto.light .u7 .u7-manage-floor.on{background:rgba(24,160,126,.08)}
-/* 스캔 화면 빈 칸(팀장 12/07 img16 · 17): 남색 판 대신 앱 공통 검정 판 · 점이 오기 전에는 시안 u7_6 스캔 그림을 흐리게 깐다 */
+/* 스캔 화면 빈 칸(팀장 12/07 img16 · 17): 남색 판 대신 앱 공통 검정 판 · 더미 스캔 그림은 깔지 않음(팀장 12/04) */
 .u7 [data-scan-view],.u7 .u7-scan3d{--panel:transparent}
 .u7 .view.u7-live-map{background:radial-gradient(900px 600px at 50% 40%,#111417,#000000 75%)}
-.u7 .u7-scan-backdrop{position:absolute;inset:0;pointer-events:none;background:url(/art/scan/scan_f2_walk.webp) center/cover no-repeat;opacity:.32}
-.u7 .u7-scan-backdrop.vox{top:44px;background-image:url(/art/scan/vox_f2.webp);background-size:cover;opacity:.4}
 .u7 .u7-scanpick-acts{gap:10px;flex-wrap:wrap}
 .proto.light .u7 .view.u7-live-map{background:#F6F7F6}
-.proto.light .u7 .u7-scan-backdrop{filter:invert(1) hue-rotate(180deg);opacity:.22}
 /* 3D 보기 「전체 보기」 칩(proto/u5map SiteHome · 관제 지도 보기와 같은 칩): 지도 탭에서는 같은 줄 왼쪽 「3D 보기 · 현장 모형」 표와 같은 높이 · 둥글기 · 글 크기 */
 .u7 .vx .ov{position:absolute;z-index:3;display:flex;align-items:center;gap:8px;height:38px;padding:0 14px;border-radius:12px;font-size:13px;font-weight:700}
 /* 지도 보기 알림(저장됨 · 지난 기록 보는 중 등): 왼쪽 위 「위에서 본 지도」 표와 겹치던 것 → 칸 위 가운데(팀장 12/03 22:30 「안내 글은 위 가운데 · 아래 가운데」) */

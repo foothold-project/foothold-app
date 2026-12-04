@@ -42,7 +42,7 @@ const vox = (seq: number, added: [number, number, number][]) => ({ revision: 1, 
 const prog = (status: MappingProgress['status'], p: Partial<MappingProgress> = {}): MappingProgress => ({ session_id: SID, floor_id: 'f1', status, source: 'point_lio', pipeline: 'point_lio+glim',
   revision: 1, update_seq: 1, times: { start_ack_at: '2026-12-01T03:00:00Z' }, voxels: vox(1, [[0, 0, 0]]), odom: { provider: 'point_lio', source: '/x', frame_id: 'map', stamp: { sec: 1, nanosec: 0 }, x: 0, y: 0, z: 0, yaw: 0 }, ...p });
 const err = (status: number, code: string, message: string) => ({ status, body: { error: { code, message, detail: {} } } });
-const job = (p: Partial<MappingPostJob>): MappingPostJob => ({ session_id: SID, state: 'RUNNING', stage: 'GLIM', stages: { GLIM: 'PENDING', TOPVIEW: 'PENDING', POINTS: 'PENDING', SPLAT: 'PENDING' }, input_kind: 'rosbag', progress: 0.2,
+const job = (p: Partial<MappingPostJob>): MappingPostJob => ({ session_id: SID, expected_bytes: null, state: 'RUNNING', stage: 'GLIM', stages: { GLIM: 'PENDING', TOPVIEW: 'PENDING', POINTS: 'PENDING', SPLAT: 'PENDING' }, input_kind: 'rosbag', progress: 0.2,
   received_bytes: null, outputs: {}, summary: null, splat: null, error_code: null, reason: null, attempts: 1, map_version_id: null, created_at: '', updated_at: '', ...p });
 
 type Reply = { status: number; body?: unknown };
@@ -236,6 +236,48 @@ describe('W132 실시간 · 저장 · GLIM · 실패', () => {
     expect(calls.filter((c) => c.path.endsWith('/post')).length).toBeGreaterThan(n);
     expect($('[data-step="glim"] small')!.textContent).toBe('로봇 원본을 받는 중 · 12.4 MB');
     expect($('[data-u7="u7_8_process"]')).toBeTruthy();
+  });
+
+  it('받은 범위만 보관(RECEIVED_ONLY) 뒤에도 「스캔 전」 으로 돌아가지 않음: 원본 올리는 중 % → GLIM → DONE 이면 다듬은 판(팀장 12/04 17:54 · 83ad986e)', async () => {
+    gait = { gait: 'classic', available: ['classic'] };
+    let post: MappingPostJob | null = null, saved = false;
+    const S2 = '33333333-3333-4333-8333-333333333333';   // 앞 시험이 알린 세션(told)과 겹치지 않게
+    serve(() => prog('RECEIVED_ONLY', { map_version_id: 'v2r', session_id: S2 }), {
+      [`GET /robots/r-a/slam/${S2}/post`]: () => ({ status: 200, body: post }),
+      'GET /sites': () => ({ status: 200, body: tree(saved ? 'v3' : 'v2') }),
+      'GET /floors/f1/map-versions': () => ({ status: 200, body: { items: saved ? [V3, { ...V2, status: 'SUPERSEDED' }] : [V2], next_cursor: null } }),
+    });
+    await open(false); await flush();
+    expect($('[data-u7="u7_8_process"]')).toBeTruthy();   // 처리 화면(단계 칸)에 머묾
+    expect($('[data-step="glim"] small')!.textContent).toContain(POST_WAIT);
+    post = job({ session_id: S2, state: 'WAITING_UPLOAD', stage: null, progress: 0, received_bytes: 12_400_000, expected_bytes: 24_800_000 });
+    await wait(1100); await flush();
+    expect($('[data-step="glim"] small')!.textContent).toBe('로봇 원본을 받는 중 · 50% · 12.4 MB');
+    post = job({ session_id: S2 });
+    await wait(1100); await flush();
+    expect($('[data-step="glim"] small')!.textContent).toBe('지도 다듬는 중');
+    saved = true; post = job({ session_id: S2, state: 'DONE', stage: null, stages: { GLIM: 'DONE', TOPVIEW: 'DONE', POINTS: 'DONE', SPLAT: 'SKIPPED' }, progress: 1, map_version_id: 'v3' });
+    await wait(1100); await flush(); await flush(); await flush();
+    expect($('[data-u7="u7_8_process"]')).toBeNull();   // 끝 = 다듬은 지도(v3) 를 엶
+    expect(calls.filter((c) => c.path === '/floors/f1/map-versions').length).toBeGreaterThan(1);
+  });
+
+  it('GLIM 발산(GLIM_DIVERGED) = 「다듬기 실패 · 실시간 지도로 저장」 끝 · 실시간 지도 판을 엶', async () => {
+    gait = { gait: 'classic', available: ['classic'] };
+    const S3 = '44444444-4444-4444-8444-444444444444';
+    let post: MappingPostJob | null = null;
+    serve(() => prog('RECEIVED_ONLY', { map_version_id: 'v2', session_id: S3 }), { [`GET /robots/r-a/slam/${S3}/post`]: () => ({ status: 200, body: post }) });
+    await open(false); await flush();
+    expect($('[data-u7="u7_8_process"]')).toBeTruthy();
+    post = job({ session_id: S3, state: 'FAILED', stage: null, stages: { GLIM: 'FAILED', TOPVIEW: 'PENDING', POINTS: 'PENDING', SPLAT: 'PENDING' }, error_code: 'GLIM_DIVERGED', reason: '다듬기 실패 · 실시간 지도로 저장했습니다' });
+    await wait(1100); await flush(); await flush(); await flush();
+    expect($('[data-u7="u7_8_process"]')).toBeNull();   // 실시간 지도(v2) 를 엶 · 실패 섬에 머물지 않음
+  });
+
+  it('스캔 화면 뒤에 예전 시안 스캔 그림(더미 지도)을 깔지 않음(팀장 12/04)', async () => {
+    serve(() => null);
+    await open(false); await flush();
+    expect($('[data-scan-backdrop]')).toBeNull();
   });
 
   it('실패(FAILED) · 끊김(LINK_LOST) = 섬 한 줄', async () => {
