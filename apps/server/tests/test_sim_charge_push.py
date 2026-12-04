@@ -12,7 +12,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session as DBSession
 
 from apps.contracts import models as C
-from apps.server.fh_server.models import Robot
+from apps.server.fh_server.models import Robot, ScheduleSlot
 from .test_realtime import hello
 from .test_run_scheduler import T0, FakeAgent, add_slot, agent_ws, demo, run_ticks  # noqa: F401  (fixture)
 from .test_maps import maps  # noqa: F401  (fixture)
@@ -125,7 +125,7 @@ def test_battery_swap_slot_waits_for_the_patrol_running_into_it(demo, seeded):
     client, sched, clock = demo
     set_demo(seeded, True)
     patrol = add_slot(seeded, synthetic_assignment(seeded), start=T0 + timedelta(minutes=2), minutes=20)
-    add_slot(seeded, kind='BATTERY_SWAP', start=T0 + timedelta(minutes=25), minutes=30)
+    swap = add_slot(seeded, kind='BATTERY_SWAP', start=T0 + timedelta(minutes=25), minutes=30)
     with agent_ws(client, seeded) as ws:
         ws.send_json(hello())
         agent = FakeAgent(ws)
@@ -137,4 +137,12 @@ def test_battery_swap_slot_waits_for_the_patrol_running_into_it(demo, seeded):
         assert True not in charges(agent)
         agent.run = {**agent.run, 'status': 'COMPLETED', 'progress': {'done': 1, 'total': 1}}
         assert run_ticks(client, sched, agent, 20, until=lambda: True in charges(agent))
-        assert datetime.fromisoformat(untils(agent)[-1].replace('Z', '+00:00')) == T0 + timedelta(minutes=55)
+        # 실행 뒤로 미룬 충전 칸은 실행이 끝난 시각 (26 분) 부터 다시 연다 (scheduler.reopen_deferred, 팀장 12/04 03:14
+        # 「실행이 도는 동안 충전 ON 은 실행 뒤로」): 순찰이 먹은 만큼 충전이 짧아지지 않게. 배터리를 모르는 몸은 원래 길이
+        # (30 분) 그대로라 끝은 원래 칸 끝 55 분이 아니라 56 분. ON 의 until 은 옮긴 칸 행의 끝과 같다.
+        engine = create_engine(seeded['urls']['migrate'])
+        with DBSession(engine) as db:
+            row = db.get(ScheduleSlot, swap)
+            assert (row.start_at, row.end_at) == (T0 + timedelta(minutes=26), T0 + timedelta(minutes=56))
+        engine.dispose()
+        assert datetime.fromisoformat(untils(agent)[-1].replace('Z', '+00:00')) == T0 + timedelta(minutes=56)
