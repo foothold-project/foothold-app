@@ -1621,6 +1621,16 @@ class Realtime:
         self.agent_link_kept[rid] = (record.holder.actor, record.holder.lease_id)
         return True
 
+    END_STATE_S = 5.
+
+    def end_soc(self, peer):
+        """끝 보고를 받은 순간의 로봇 soc: 상태를 END_STATE_S 초 안에 받았을 때만 (끊긴 로봇의 옛 값은 끝 값이 아님)."""
+        soc = ((getattr(peer, 'state', None) or {}).get('battery') or {}).get('soc')
+        received = getattr(peer, 'state_received_at', math.inf)
+        if not isinstance(soc, (int, float)) or not math.isfinite(received) or self.clock() - received > self.END_STATE_S:
+            return None
+        return float(soc)
+
     def retire_agent(self, rid, peer):
         # Terminal refusal takes effect before an awaitable close handshake.
         # Preserve safe outputs/audits first, then forbid new take/state input.
@@ -3661,6 +3671,8 @@ class Realtime:
                                 return (not abandoned.is_set()
                                     and self.real_plan_proof(rid, identifier, phase='planned') is proof)
                             store = partial(record, real_start=proof, real_guard=still_valid)
+                    if at is not None:   # 'report' 의 셋째 칸 = 받은 순간 로봇 soc (끝 배터리 · Codex 재검증 31)
+                        store = partial(store, end_soc=at)
                     try:
                         receipt = await self.read(store, self.run_factory, self.settings.org_id, rid, payload,
                             execution_capabilities(self, rid, peer=peer))
@@ -4005,7 +4017,7 @@ class Realtime:
                         self.retire_agent(rid, peer)
                         await ws.close(code=1013, reason='RUN_RECORDING_UNAVAILABLE')
                         return
-                    peer.run_reports.put_nowait(('report', raw, None))
+                    peer.run_reports.put_nowait(('report', raw, self.end_soc(peer) if msg.t == 'run.update' else None))
                 elif msg.t == 'event' and msg.code == 'STOP_REQUEST_APPLIED':
                     from .stop_requests import confirm
                     await self.read(confirm, self.run_factory, self.settings.org_id, rid, msg.data)

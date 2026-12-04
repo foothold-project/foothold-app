@@ -57,14 +57,31 @@ def test_history_checks_overlap_contact_dup_and_falls(scenario):
     assert c['closest_m'] == 0.3 and c['closest_robot'] == 'theirs' and c['overlaps'] == 1 and c['contacts'] == 1
     assert c['falls'] == 1 and c['dup_last_ended_at'] is None and c['dup_inspect_min'] == 240
     assert c['wall_hits'] is None or isinstance(c['wall_hits'], int)
-    assert c['walk_m'] == 2.0 and c['end_battery_pct'] == 61.5   # LIST 31: 실제 보고서 걸은 거리 · 끝 배터리
-    # 마지막 soc 표본이 끝 시각보다 60 초 넘게 앞섬(위치를 잃어 표본이 끊김) = 옛 값을 끝 배터리로 쓰지 않음 (Codex 검증 31)
-    with Session(engine) as db:
-        db.get(Run, rid).ended_at = t0 + timedelta(seconds=600)
+    # 끝 앞 위치 표본의 soc(끝 1 초 전 61.5)는 끝 값이 아님 = 끝 표본이 없으면 null (Codex 재검증 31: 59 초 전 값을 끝으로 썼음)
+    assert c['walk_m'] == 2.0 and c['end_battery_pct'] is None
+    with Session(engine) as db:   # 끝 59 초 전 표본도 끝 값이 아님
+        r = db.get(Run, rid); r.ended_at = t0 + timedelta(seconds=61)
+        db.commit()
+    engine.dispose()
+    assert http.get(P + f'/runs/{rid}/history', headers=headers).json()['checks']['end_battery_pct'] is None
+    with Session(engine) as db:   # 서버가 끝 보고를 받은 순간 적은 끝 표본(x 없음) = 끝 배터리 · 걸은 거리에는 안 섞임
+        r = db.get(Run, rid); r.path_actual = [*r.path_actual, {'at': r.ended_at.isoformat(), 'soc': 58.0, 'end': True}]
         db.commit()
     engine.dispose()
     c = http.get(P + f'/runs/{rid}/history', headers=headers).json()['checks']
-    assert c['end_battery_pct'] is None and c['walk_m'] == 2.0
+    assert c['end_battery_pct'] == 58.0 and c['walk_m'] == 2.0 and c['path_samples'] == 3
+
+
+def test_terminal_report_writes_end_soc_sample(scenario):
+    """끝 보고(run.update 끝 상태)에 받은 순간의 soc 를 넘기면 실행 기록에 끝 표본이 붙고 보고서 끝 배터리가 그 값 (Codex 재검증 31)."""
+    from apps.server.fh_server.runs import record
+    s = scenario; http = s['client']; headers = auth(http)
+    start(s)
+    got = record(s['factory'], s['seeded']['org'], str(s['seeded']['robots']['mine']), update(s, seq=3, status='CANCELED'), end_soc=47.5)
+    assert got['t'] == 'run.recorded'
+    rid = s['started']['run_id']
+    c = http.get(P + f'/runs/{rid}/history', headers=headers).json()['checks']
+    assert c['end_battery_pct'] == 47.5
 
 
 def test_rehearsal_run_events_only_in_its_report(scenario):
@@ -85,3 +102,15 @@ def test_rehearsal_run_events_only_in_its_report(scenario):
         listed = http.get(P + '/events', headers=auth(http, who), params={'limit': 100}).json()['items']
         assert all(e.get('run_id') != rid for e in listed)
     assert http.get(P + '/events', headers=auth(http, 'two'), params={'run_id': rid}).status_code == 404
+
+
+def test_end_soc_only_from_fresh_state():
+    """끝 보고를 받은 순간의 soc: 상태를 5 초 안에 받았을 때만. 끊긴 로봇의 옛 상태 값은 끝 값이 아님."""
+    from types import SimpleNamespace
+    from apps.server.fh_server.realtime import Realtime
+    rt = SimpleNamespace(clock=lambda: 100., END_STATE_S=Realtime.END_STATE_S)
+    peer = lambda soc, at: SimpleNamespace(state={'battery': {'soc': soc}}, state_received_at=at)
+    assert Realtime.end_soc(rt, peer(63.0, 98.)) == 63.0
+    assert Realtime.end_soc(rt, peer(63.0, 90.)) is None
+    assert Realtime.end_soc(rt, peer(None, 99.)) is None
+    assert Realtime.end_soc(rt, SimpleNamespace(state={}, state_received_at=float('inf'))) is None
