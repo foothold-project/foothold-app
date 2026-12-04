@@ -35,6 +35,8 @@ SCAN_CONFIRM_S = 3.
 # 바꾸기 요청이 접수 (SUCCEEDED · REJECTED · FAILED) 되지 않은 채 머무는 상한. 몸 표본이 끊기면 pending 이 끝나지 않아
 # start 를 영영 붙잡았다 (조선대 12/04 16:17). 넘으면 SCAN_GAIT_FAILED (다시 누르기) 로 닫는다.
 SCAN_PENDING_S = 8.
+# 엎드림 · 앉음에서 스캔 시작: 일어서기 단계 (chain.STEP_S) 만큼 더 기다린다.
+SCAN_PREP_S = 20.
 SCAN_TODO = {'GAIT_NOT_STANDING': '일어선 뒤 다시 누르기', 'GAIT_LEASE_LOST': '리모컨에서 손 떼고 다시 누르기',
              'GAIT_MOVING': '멈춘 뒤 다시 누르기'}   # 시간 초과 · SDK 오류 · 그 밖은 '다시 누르기'
 
@@ -142,7 +144,7 @@ class DriveSession(Session):
             held['after'], held['low'] = self.feedback.latest_sport_sequence(), low
         gait = self.posture_sink.gait
         if gait.pending is not None:
-            if self.now() - held['held_at'] >= SCAN_PENDING_S:
+            if self.now() - held['held_at'] >= SCAN_PENDING_S + (SCAN_PREP_S if held.get('prep') else 0.):
                 self._refuse_scan_start((SCAN_GAIT_FAILED, '다시 누르기'))
             return
         result = gait.result
@@ -195,7 +197,11 @@ class DriveSession(Session):
                                    after=self.feedback.latest_sport_sequence(), low=False,
                                    held_at=self.now())   # 요청 뒤 받은 표본만
             moving = self.core.intent != (0., 0., 0.) or self.core.out != (0., 0., 0.)
-            if self.posture_sink.gait.request(request_id, 'classic', SCAN_START, moving=moving, latched=self.core.latch):
+            # 스캔 시작은 사람이 누른 것이라 연결 · 자세 · 이전 바꾸기가 건 잠금 (조종 시작 전) 으로 막지 않는다
+            # (팀장 12/04 17:54 · 17:13 실기 GAIT_LATCHED). 앱 STOP (사람 STOP) 잠금만 그대로 막는다 (SF-02).
+            if self.posture_sink.gait.request(request_id, 'classic', SCAN_START, moving=moving,
+                                              latched=self.core.latch and self.operator_stop, scan=True):
+                self.scan_start['prep'] = self.posture_sink.chain.active
                 self.core.stop('gait requested')
                 self.posture_sink.actions.core_hold(self.core.stop_gen)
             self._settle_scan_start()

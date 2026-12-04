@@ -156,9 +156,12 @@ class Gait:
     def _report(self, request_id, gait, status, code, sdk_code=None):
         self.result = dict(request_id=request_id, gait=gait, status=status, code=code, sdk_code=sdk_code)
 
-    def request(self, request_id, gait, lease, *, moving, latched):
+    def request(self, request_id, gait, lease, *, moving, latched, scan=False):
         """한 요청. 참이면 순정 동작 일감이 잡혔다 (부르는 쪽이 Core 를 정지로 묶는다, 동작 요청과 같음).
-        정지 잠김이면 어느 길이든 아무것도 시작하지 않는다 (SF-02: 넘김 키는 몸을 다시 세운다)."""
+        정지 잠김이면 어느 길이든 아무것도 시작하지 않는다 (SF-02: 넘김 키는 몸을 다시 세운다).
+        scan: 스캔 시작이 내는 순정 Classic 바꾸기 (팀장 12/04 17:54 「스캔 시작 누르면 바로 모드 전환」). 순정 길에서는
+        연결 · 자세 · 동작이 건 출력 잠금 (s.latched) 으로 막지 않고, 엎드림 · 앉음이면 먼저 일어선다 (chain.py).
+        앱 STOP (사람 STOP · 실행기 잠김, s._operator_stop) 과 부르는 쪽이 넘긴 latched 는 그대로 막는다."""
         from .sink import start_active
         s = self.sink
         with s._lock:
@@ -166,7 +169,8 @@ class Gait:
                 self.refresh()
             lowlevel = start_active()
             running = self.policy if lowlevel else None
-            code = ('GAIT_LATCHED' if latched or s.latched else
+            output_latch = s.latched and not (scan and not lowlevel and not s._operator_stop)
+            code = ('GAIT_LATCHED' if latched or output_latch else
                     'GAIT_NOT_READY' if gait == 'ame2' and running != 'ame2'
                     and (not self.ame2_enabled or s.runner is None) else
                     'GAIT_LEASE_LOST' if not s.posture_authorized(lease) else
@@ -188,7 +192,13 @@ class Gait:
                     return self._send_runner(request_id, gait, POLICY_KEYS[gait], 'start_key')
             elif code is None:
                 if not lowlevel:
-                    queued = s.actions.request(request_id, 'ClassicWalk', {'enabled': gait == 'classic'}, lease, False)
+                    steps = self._scan_prepare() if scan else None
+                    if steps is not None:
+                        # 엎드림 · 앉음: 일어서기 (RiseSit) 뒤 ClassicWalk. 마지막 단계가 이 요청 번호라 결과는 같은 칸
+                        queued = s._chain_request('action', request_id, 'ClassicWalk', lease, steps,
+                                                  params={'enabled': gait == 'classic'})
+                    else:
+                        queued = s.actions.request(request_id, 'ClassicWalk', {'enabled': gait == 'classic'}, lease, False)
                     self.pending = dict(request_id=request_id, gait=gait, route='factory', deadline=None)
                     self.refresh()
                     return queued
@@ -200,6 +210,16 @@ class Gait:
                     return self._send_runner(request_id, gait, RUNNER_KEYS[gait], 'runner')
             self._report(request_id, gait, 'REJECTED', code)
             return False
+
+    def _scan_prepare(self):
+        """스캔 시작 Classic 바꾸기의 앞 단계 (chain 단계 목록) 또는 None (서 있음: 바로)."""
+        from .chain import SITTING
+        sample = self.sink._posture_sample()
+        if sample.get('state') == 'LYING':
+            return [('posture', 'stand_up'), ('action', 'ClassicWalk')]
+        if sample.get('state') in SITTING or sample.get('mode') == 10:
+            return [('action', 'RiseSit'), ('action', 'ClassicWalk')]
+        return None
 
     def _still_standing(self):
         """순정 동작 일감 (Actions.reason) 과 같은 실측 관문: 명령 · 경사 속도 0, 몸 정지, 서 있음."""

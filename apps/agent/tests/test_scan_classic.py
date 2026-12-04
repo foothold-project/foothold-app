@@ -250,7 +250,6 @@ import pytest
 
 @pytest.mark.parametrize('cause,gait_code,reason', [
     ('moving', 'GAIT_MOVING', '멈춘 뒤 다시 누르기'),
-    ('lying', 'GAIT_NOT_STANDING', '일어선 뒤 다시 누르기'),
     ('sdk', 'GAIT_SDK_ERROR', '다시 누르기'),
     ('timeout', 'GAIT_TIMEOUT', '다시 누르기'),
     ('no_neutral', 'GAIT_LEASE_LOST', '리모컨에서 손 떼고 다시 누르기'),
@@ -260,8 +259,6 @@ def test_other_classic_failures_also_do_not_start_scan(cause, gait_code, reason)
     (_, sink, normal, _, session, _, measured, frame), calls = scan_rig()
     if cause == 'moving':
         session.core.intent = session.core.out = sink.pending = (.1, 0, 0)
-    if cause == 'lying':
-        measured(5, body_height=.1)
     if cause in ('sdk', 'timeout'):   # 순정 SDK 3102 보냄 실패 · 3104 시간 초과 (actions.SDK_REASONS)
         normal.ClassicWalk = lambda value: calls.append(value) or (3102 if cause == 'sdk' else 3104)
     if cause == 'no_neutral':   # 정지 · 풀기 뒤 손 뗌 전 (순정 일감이 조종 관문에서 멈춤)
@@ -287,3 +284,52 @@ def test_onboard_gait_failed_refusal_is_not_scanning(tmp_path):
         assert rt.raw.state['session_id'] != start['session_id']
     finally:
         rt.close(); rt.io.shutdown(wait=True)
+
+
+# ---------- 팀장 12/04 17:54 · 스캔 시작을 누르면 바로 Classic (엎드림 · 조종 시작 전 잠금에서도) ----------
+
+def lying_scan(r, calls):
+    from test_go2_chain import record, stand_up_measured, names
+    _, sink, normal, _, session, _, measured, frame = r
+    record(normal, 'StandUp', 'BalanceStand')
+    measured(5, body_height=.1)                 # 엎드림
+    slam(frame, 'start', gait='classic')
+    assert session.mapping.frames == [] and sink.gait_result['status'] == 'RUNNING'
+    stand_up_measured(measured, sink)           # 일어서기 (자세 일감) 끝을 표본으로 본 뒤
+    sink.drain(); sink.drain(); frame('ping')
+    assert names(normal)[:2] == ['StandUp', 'BalanceStand'] and calls == [True]   # 그 뒤 ClassicWalk 한 번
+    assert session.mapping.frames == []         # Classic 표본 전에는 녹화 없음
+    measured(0, error_code=2010); frame('ping')
+    assert session.mapping.frames == [('start', 1)]
+
+
+def test_lying_scan_start_stands_up_then_switches_to_classic_then_records():
+    r, calls = scan_rig()
+    lying_scan(r, calls)
+
+
+def test_scan_start_before_operator_unlock_still_switches_to_classic():
+    """17:13 실기: 조종권은 쥐었지만 「조종 시작」 전 (연결 잠금) · 엎드림 -> GAIT_LATCHED 였다. 사람 STOP 이 아니면 바꾼다."""
+    from test_go2_posture import rig as locked_rig
+    r = locked_rig(0)
+    _, sink, normal, _, session, _, _, _ = r
+    assert session.core.latch and sink.latched and not session.operator_stop
+    calls = []
+    normal.ClassicWalk = lambda value: calls.append(value) or 0
+    session.mapping = Mapping(calls)
+    lying_scan(r, calls)
+
+
+def test_human_stop_during_stand_up_prep_closes_the_scan_without_recording():
+    from test_go2_chain import record, stand_up_measured
+    (_, sink, normal, _, session, _, measured, frame), calls = scan_rig()
+    record(normal, 'StandUp', 'BalanceStand')
+    measured(5, body_height=.1)
+    slam(frame, 'start', gait='classic')
+    sink.drain()
+    frame('stop')                               # 앱 STOP: 이어 하기를 멈추고 스캔을 닫는다
+    for _ in range(3):
+        sink.drain(); frame('ping')
+    assert calls == []
+    assert session.mapping.frames and session.mapping.frames[-1][0] == 'refuse'
+    assert not session.scanning()
