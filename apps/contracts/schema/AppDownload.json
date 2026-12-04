@@ -30,13 +30,33 @@
       ],
       "title": "Filename"
     },
+    "guide": {
+      "default": false,
+      "description": "같은 폴더에 설치 안내 INSTALL-KO.md 가 있음 (GET /system/apps/<kind>/guide).",
+      "title": "Guide",
+      "type": "boolean"
+    },
     "kind": {
       "enum": [
         "mobile",
-        "pc"
+        "pc",
+        "agent"
       ],
       "title": "Kind",
       "type": "string"
+    },
+    "sha256": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "같은 폴더 SHA256SUMS 에 적힌 이 파일의 sha256. 없으면 null.",
+      "title": "Sha256"
     },
     "size": {
       "anyOf": [
@@ -67,7 +87,9 @@
     "version",
     "built_at",
     "size",
-    "filename"
+    "filename",
+    "sha256",
+    "guide"
   ],
   "title": "AppDownload",
   "type": "object"

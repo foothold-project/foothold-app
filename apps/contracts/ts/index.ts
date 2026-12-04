@@ -465,12 +465,16 @@ export interface ApiError {
 }
 
 export interface AppDownload {
-  kind: "mobile" | "pc";
+  kind: "mobile" | "pc" | "agent";
   available: boolean;
   version: string | null;
   built_at: string | null;
   size: number | null;
   filename: string | null;
+  /** 같은 폴더 SHA256SUMS 에 적힌 이 파일의 sha256. 없으면 null. */
+  sha256: string | null;
+  /** 같은 폴더에 설치 안내 INSTALL-KO.md 가 있음 (GET /system/apps/<kind>/guide). */
+  guide: boolean;
 }
 
 export interface AppLink {

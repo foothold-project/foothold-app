@@ -391,12 +391,13 @@ export function Crowd({ admin, cancel, mobile = false }: { admin: boolean; cance
   </div>;
 }
 
-/** 설정 > 시스템(B5 12/02 · 시안 m5). 앱 내려받기 = 서버 <files_root>/apps/<mobile|pc>/ 의 설치 파일(GET /system/info · 받기 GET /system/apps/<kind>).
+/** 설정 > 시스템(B5 12/02 · 시안 m5). 앱 내려받기 = 서버 <files_root>/apps/<mobile|pc|agent>/ 의 설치 파일(GET /system/info · 받기 GET /system/apps/<kind>).
  *  모바일 QR = 10 분짜리 링크(POST /system/apps/mobile/link · 폰은 로그인 없이 받음). 이 앱 = 웹 빌드 커밋 · 서버 COMMIT · 앱 판.
  *  실기 로봇 = 로봇 연결 프로그램 hello 의 기종 · 펌웨어 · 판(이 서버가 켜진 뒤 받은 것). 노트북 연결 프로그램 · 서버 주소 보기는 뺌(팀장 16:38) */
 const FW_PER = 6;
 const DL_IC = ic(<><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /><path d="M12 15V3" /></>, 17);
 const PHONE_IC = ic(<><rect width="14" height="20" x="5" y="2" rx="2" /><path d="M12 18h.01" /></>);
+const CHIP = (s: number) => ic(<><rect width="16" height="16" x="4" y="4" rx="2" /><rect width="6" height="6" x="9" y="9" rx="1" /><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2" /></>, s);
 const MON = (s: number) => ic(<><rect width="20" height="14" x="2" y="3" rx="2" /><path d="M8 21h8" /><path d="M12 17v4" /></>, s);
 const mb = (n: number) => `${(n / 1048576).toFixed(n >= 104857600 ? 0 : 1)} MB`;
 /** 시스템 쪽 날짜 = 시안 꼴 MM/DD(12/02) */
@@ -418,6 +419,7 @@ export function System({ cancel }: { cancel?: AbortSignal }) {
   // 읽는 중에는 서버 몫 칸(앱 내려받기 · 서버 판 · 펌웨어)을 그리지 않는다: 값 없는 빈 칸이 떴다가 서버가 이 몫이 없으면 칸째 접혀 틀이 튀었음(점검 M04c · S06)
   const gone = ('v' in info && !info.v) || (!('v' in info) && !info.err);
   const mobile = info.v?.apps.find((a) => a.kind === 'mobile'), pc = info.v?.apps.find((a) => a.kind === 'pc');
+  const bundle = info.v?.apps.find((a) => a.kind === 'agent');   // Jetson 로봇 에이전트 묶음(12/04 · 로그인한 사람만 받음, QR 링크 없음)
   const link = useLoad(() => (mobile?.available ? orAbsent(api.appLink('mobile', cancel)) : Promise.resolve(null)), [mobile?.available, mobile?.version]);
   const qr = typeof link.v?.url === 'string' && link.v.url ? qrGraphic(new URL(link.v.url, location.href).href) : null;
   const robots = info.v?.robots ?? [], [pg, setPg] = useState(0), at = Math.min(pg, Math.max(0, Math.ceil(robots.length / FW_PER) - 1));
@@ -439,13 +441,22 @@ export function System({ cancel }: { cancel?: AbortSignal }) {
       <span className="act">{mobile?.available ? <a className="btns sb" href="/api/v1/system/apps/mobile" download={mobile.filename ?? undefined} data-u9-dl="mobile">{DL_IC}APK 받기</a>
         : <button type="button" className="btns sb" disabled>{DL_IC}APK 받기</button>}</span></div>
     <div className="b5-app" data-app="pc">
-      <span className="av2" style={{width:"132px",height:"132px",borderRadius:"14px"}}>{MON(46)}</span>
+      <span className="av2 b5-ic">{MON(46)}</span>
       <div className="t"><b>{MON(22)}{pc?.available ? 'PC 앱 · 설치 파일' : 'PC 앱 · 이 PC 에 설치'}</b>
         <small>관제 PC 에 설치하면 브라우저 창 없이 앱 창 하나로 열립니다. 바탕화면 아이콘이 생기고 이 서버로 바로 들어옵니다</small>
         <small data-why={!pc?.available || undefined} data-pc-install={pc?.available ? undefined : pwa}>{pc?.available ? `${pc.filename} · ${appLine(pc)}` : PC_INSTALL[pwa]}</small></div>
       {/* 설치 파일(Windows · Ubuntu)은 앱 완성 뒤(팀장 12/03 12:22). 그 전에는 (가) 「이 PC 에 설치」 = 지금 웹을 앱 창으로(12/02 16:38 · FIX-LIST 다듬기 39) */}
       <span className="act">{pc?.available ? <a className="btnp sb" href="/api/v1/system/apps/pc" download={pc.filename ?? undefined} data-u9-dl="pc">{DL_IC}설치 파일 받기</a>
         : <button type="button" className="btnp sb" disabled={pwa !== 'ready'} onClick={() => void pcInstall()} data-u9-install="pc">{MON(16)}이 PC 에 설치</button>}</span></div>
+    {bundle && <div className="b5-app" data-app="agent">
+      <span className="av2 b5-ic">{CHIP(46)}</span>
+      <div className="t"><b>{CHIP(22)}로봇 에이전트 · Jetson</b>
+        <small>Go2 EDU Jetson 용. 안내 맨 앞 명령을 Jetson 터미널에 차례로 붙여 넣으면 됩니다</small>
+        <small data-why={!bundle.available || undefined}>{bundle.available ? <span translate="no">{[appLine(bundle), bundle.sha256 && `sha256 ${bundle.sha256.slice(0, 12)}`].filter(Boolean).join(' · ')}</span> : NO_FILE}</small></div>
+      <span className="act">{bundle.available ? <a className="btnp sb" href="/api/v1/system/apps/agent" download={bundle.filename ?? undefined} data-u9-dl="agent">{DL_IC}설치 묶음 받기</a>
+        : <button type="button" className="btnp sb" disabled>{DL_IC}설치 묶음 받기</button>}
+        {bundle.guide ? <a className="btns sb" href="/api/v1/system/apps/agent/guide" download="INSTALL-KO.md" data-u9-dl="agent-guide">{DL_IC}설치 안내</a>
+          : <button type="button" className="btns sb" disabled>{DL_IC}설치 안내</button>}</span></div>}
   </div>}
   <div className="pane" style={{left:gone ? "368px" : "1392px",top:"160px",width:"504px",height:gone ? "auto" : "440px"}} aria-label="이 앱" data-u9-versions>
     <div className="ph"><span className="ttl">이 앱</span></div>

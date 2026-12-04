@@ -387,7 +387,9 @@ describe('시안 그림이 없는 묶음', () => {
     act(() => root?.unmount()); root = null; box.remove();
     serve({ 'GET /system/info': { status: 200, body: { server_version: '4290977eb86ec7a3b1eb0e62966bc943244dafdd', apps: [
       { kind: 'mobile', available: true, version: '1.4.2', built_at: '2026-12-01T03:00:00Z', size: 38 * 1048576, filename: 'foothold-1.4.2.apk' },
-      { kind: 'pc', available: false, version: null, built_at: null, size: null, filename: null }],
+      { kind: 'pc', available: false, version: null, built_at: null, size: null, filename: null },
+      { kind: 'agent', available: true, version: '844f0e8f', built_at: '2026-12-04T07:09:00Z', size: 77491177,
+        filename: 'foothold-jetson-aarch64-cp310.tar.gz', sha256: '479699dbd57a301635c74b0e46adfb5245e49840bbb8da3d86c2eef15e5637ce', guide: true }],
       robots: [{ robot_id: 'r1', name: 'K-01', robot_model: 'Go2 EDU', firmware: '1.1.7', agent_version: '0.9.3', seen_at: '2026-12-02T06:20:00Z' },
         { robot_id: 'r2', name: 'K-11', robot_model: null, firmware: null, agent_version: null, seen_at: null }] } },
       'POST /system/apps/mobile/link': { status: 200, body: { url: '/api/v1/system/apps/mobile/t/1/abc', expires_at: '2026-12-02T07:00:00Z' } } });
@@ -402,6 +404,11 @@ describe('시안 그림이 없는 묶음', () => {
     expect(sys.querySelector('[data-app="pc"] [data-why]')!.textContent).toBe('이 브라우저가 설치를 주지 않습니다. 이미 설치했거나 Chrome · Edge 가 아닌 경우입니다');
     expect(sys.querySelector<HTMLButtonElement>('[data-app="pc"] button')!.disabled).toBe(true);
     expect(sys.querySelector('[data-app="pc"] button')!.textContent).toBe('이 PC 에 설치');
+    // 로봇 에이전트 · Jetson (12/04): 묶음 · 안내 둘 다 로그인 쿠키로 받는 링크, sha 앞 12 자리
+    expect(sys.querySelector('[data-app="agent"]')!.textContent).toContain('sha256 479699dbd57a');
+    expect(sys.querySelector('[data-app="agent"]')!.textContent).toContain('844f0e8f · 12/04 · 73.9 MB');
+    expect(sys.querySelector('[data-u9-dl="agent"]')!.getAttribute('href')).toBe('/api/v1/system/apps/agent');
+    expect(sys.querySelector('[data-u9-dl="agent-guide"]')!.getAttribute('href')).toBe('/api/v1/system/apps/agent/guide');
     expect($('[data-v="server"]').textContent).toBe('4290977e');
     expect($('[data-v="mobile"]').textContent).toBe('1.4.2 · 12/01');
     expect($('[data-v="agent"]').textContent).toBe('0.9.3');

@@ -282,6 +282,13 @@
 .u9 .b5-fw{table-layout:fixed}.u9 .b5-fw th:nth-child(1){width:34%}
 .u9 .b5-net{cursor:grab}.u9 .b5-net.drag{opacity:.4}.u9 .b5-net.over{box-shadow:inset 0 2px 0 var(--pr3)}
 .u9 .b5-net .act{display:flex;gap:8px;margin-left:14px}
+.u9 .b5-app .av2.b5-ic{flex:none;width:132px;height:132px;border-radius:14px}
+/* 칸 셋(모바일 · PC · 로봇 에이전트 12/04)이 판 440 px 안에: 그림 92 · 위아래 10 */
+.u9 [data-u9-system]:has([data-app="agent"]) .b5-app{padding:10px 0}
+.u9 [data-u9-system]:has([data-app="agent"]) .b5-app .qr,.u9 [data-u9-system]:has([data-app="agent"]) .b5-app .av2.b5-ic{width:92px;height:92px}
+.u9 [data-u9-system]:has([data-app="agent"]) .b5-app .qr{padding:8px}
+.u9 [data-u9-system]:has([data-app="agent"]) .b5-app .qr.off{white-space:nowrap;font-size:12px;padding:0}
+.u9 [data-u9-system]:has([data-app="agent"]) .b5-app .qr svg{width:76px;height:76px}
 .u9 .b5-app .qr.off{display:flex;align-items:center;justify-content:center;background:#2a3340;color:var(--mu2);font-size:13px;font-weight:700;text-align:center}
 .u9 .b5-pol button:disabled{opacity:1;cursor:default}
 .u9 .hd .u9-reset{margin-left:auto}
