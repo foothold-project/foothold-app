@@ -712,9 +712,12 @@ def test_app_stop_survives_unlatched_reconnect_hello_and_voice_sends_no_sit(clie
             assert rt.arbiter.robot(rid).user_stop is True
 
 
-def test_remote_hold_releases_app_stop_only_with_a_newer_unlatched_report(client, seeded, rt):
-    # Codex 00:21 재검증 (1): 리모컨 쥠 · 놓음 뒤 이전 세대의 풀린 보고로 앱 STOP 이 지워지고 음성 Sit 이 나갔다. 리모컨을
-    # 쥔 사람도 STOP 을 풀 수 있지만 (MEMORY 11/30 23:15) 쥔 뒤 에이전트가 새로 올린 세대의 풀림 보고로만.
+
+@pytest.mark.parametrize('remote_gen', [4, 5, 9])
+def test_remote_hold_never_releases_app_stop(client, seeded, rt, remote_gen):
+    # 팀장 11/30 23:15 「손에 쥔 리모컨은 앱 잠금 중에도 이긴다」 는 리모컨이 몸을 움직인다는 뜻이지 앱 STOP 을 푼다는 뜻이
+    # 아니다 (mai 00:47). Codex 00:21 · 00:42 재검증: 리모컨 쥠 뒤 옛 세대 (4) · 같은 세대 (5) · 서버가 모르는 새 세대 (9,
+    # STOP 확인 전) 의 비잠금 보고로 앱 STOP 이 지워져 음성 Sit 이 나갔다. 어떤 세대 보고로도 리모컨 쥠 · 놓음은 풀지 않는다.
     import time
     from .test_realtime import reply, screen, send
     rid = str(seeded['robots']['mine'])
@@ -722,26 +725,18 @@ def test_remote_hold_releases_app_stop_only_with_a_newer_unlatched_report(client
     with agent(client, seeded) as ag, screen(client, app_token(client)) as ws:
         ag.send_json(old)
         assert reply(ws, send(ws, 'stop', rid))['ok']
-        latched = _state(5, 0, True, latch_cause='user_stop')
-        _pump(ag, latched, 'stop', lambda x: x.get('cause') == 'user_stop', total=2)
-        for frame in (dict(latched, remote_held=True), dict(latched, remote_held=False)):   # 리모컨 쥠 · 놓음
-            for _ in range(4):
+        _pump(ag, old, 'stop', lambda x: x.get('cause') == 'user_stop', total=2)
+        unlatched = _state(remote_gen, 0, False)
+        for frame in (dict(unlatched, remote_held=True), dict(unlatched, remote_held=False), unlatched):
+            for _ in range(4):   # 리모컨 쥠 · 놓음 · 그 뒤 비잠금 보고
                 ag.send_json(frame)
                 time.sleep(0.05)
-        for _ in range(5):
-            ag.send_json(old)   # 이전 세대의 풀린 보고
-            time.sleep(0.05)
         assert rt.arbiter.robot(rid).user_stop is True
         thread, box = _post_in_thread(client, seeded, {'command': 'sit', 'transcript': '앉아'})
         try:
-            frame = _pump(ag, old, 'action', total=3)
+            frame = _pump(ag, unlatched, 'action', total=3)
         except AssertionError:
             frame = None
         thread.join(10)
         assert frame is None and box['r'].json() == {'delivered': False, 'reason': 'latched'}
-        for _ in range(40):   # 쥔 뒤 새 세대 (6) 의 풀림 = 리모컨으로 푼 것
-            ag.send_json(_state(6, 0, False))
-            time.sleep(0.05)
-            if not rt.arbiter.robot(rid).user_stop:
-                break
-        assert rt.arbiter.robot(rid).user_stop is False
+        assert rt.arbiter.robot(rid).user_stop is True

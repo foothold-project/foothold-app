@@ -4149,10 +4149,6 @@ class Realtime:
         if not held or previous is True:
             return
         robot = self.arbiter.robot(rid)
-        if robot.user_stop:
-            # 리모컨을 쥔 사람도 사람 STOP 을 푼다 (MEMORY 11/30 23:15). 다만 지금 세대의 보고는 쥐기 전 것과 가를 수 없으니
-            # 쥔 뒤 에이전트가 새로 올린 세대의 풀림 보고만 (Codex 00:21 재검증: 옛 세대 보고로 지워짐)
-            robot.user_stop_release_gen = robot.stop_gen + 1
         pending = robot.transfer
         if (robot.holder and robot.holder.actor) or (pending and pending.actor):
             # Reuse the lease-null / routine STOP ordering to clear queued app

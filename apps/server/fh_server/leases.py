@@ -127,8 +127,9 @@ class RobotLease:
     # 사람이 누른 STOP (cause user_stop) 뒤 아직 풀린 보고가 없음 (팀장 12/03 04:20). 이미 잠긴 로봇에 누른 STOP 은
     # 에이전트 latch_cause (처음 건 까닭) 를 바꾸지 않으므로 예약 실행 (scheduler.latch_kind) 이 이 값도 본다.
     user_stop: bool = False
-    # 사람 STOP 은 사람이 풀 때만 풀린다 (MEMORY 11/30 23:15 · Codex 23:34 · 23:56 · 00:21 재검증): 화면의 「조종 시작」
-    # unlock 또는 리모컨이 쥠. 그때 정한 세대 이상의 latched False (그 뒤에 새로 생긴 풀림) 만 user_stop 을 지운다.
+    # 앱 쪽 움직임의 사람 STOP 은 사람의 「조종 시작」 (받아들여진 화면 unlock) 으로만 풀린다 (MEMORY 11/30 23:15 ·
+    # Codex 23:34 ~ 00:42 재검증). 리모컨은 앱 STOP 중에도 몸을 움직이지만 앱 STOP 을 풀지 않는다. 그 unlock 세대 이상의
+    # latched False (unlock 이 받아들여진 뒤 새로 생긴 풀림) 만 user_stop 을 지운다.
     # 에이전트는 STOP 마다 stop_gen 을 올리고 unlock 은 그 세대에만 먹으므로 STOP 전 옛 보고 (낮은 세대) 는 못 지운다.
     # 거절된 unlock 은 잠금을 남겨 그 세대의 풀림 보고가 없다. 없으면 None (재연결 hello 도 None 으로 돌림).
     user_stop_release_gen: int | None = None
