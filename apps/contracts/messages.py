@@ -119,6 +119,7 @@ EVENT_MESSAGE_PARAMS = {
     'SCHEDULE_RUN_LATE_REPORT': ('time', 'person', 'reason'),
     'SHIFT_CHANGED': ('time', 'action', 'count', 'count_text'),
     'SHIFT_HANDOVER': ('time', 'action', 'count', 'count_text', 'minutes', 'minutes_text'),
+    'SHIFT_DUTY_FILLED': ('time', 'action', 'count', 'count_text'),
     'SHIFT_SUBSTITUTED': ('time', 'action', 'reason', 'robot'),
     'SHIFT_SUBSTITUTE_FAILED': ('time', 'reason', 'robot'),
     'SHIFT_SUBSTITUTE_NONE': ('time', 'reason', 'robot'),

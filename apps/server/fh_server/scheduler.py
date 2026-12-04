@@ -38,7 +38,7 @@ from sqlalchemy import and_, or_, select
 
 from apps.contracts import models as C
 from .event_messages import render
-from . import shift, sim_events, sim_low_battery
+from . import duty_autofill, shift, sim_events, sim_low_battery
 import math
 
 from .leases import Effect
@@ -334,8 +334,11 @@ def org_settings(factory, org_id):
 
 
 class Scheduler:
-    def __init__(self, realtime, factory, org_id, *, clock=None, real_enabled=False, low_battery_pairs=()):
+    def __init__(self, realtime, factory, org_id, *, clock=None, real_enabled=False, low_battery_pairs=(),
+                 duty_autofill=False):
         self.rt, self.factory, self.org_id = realtime, factory, org_id
+        self.duty_autofill = duty_autofill  # 근무조 칸 자동 채우기 (duty_autofill.py, Settings.duty_autofill)
+        self.autofilled_at = None           # 마지막으로 본 시각 (memory only: 다시 켜지면 첫 틱에 본다, 사건이 두 번을 막음)
         self.real_enabled = real_enabled  # the one switch for real robots (default off)
         self.clock = clock or (lambda: now().astimezone(timezone.utc))
         self.pending = {}   # slot_id -> start state machine (memory only; restart = MISSED)
@@ -361,6 +364,9 @@ class Scheduler:
     async def tick(self):
         at = self.clock()
         self.settings = await asyncio.to_thread(org_settings, self.factory, self.org_id)  # run_min_battery_pct (mai 11/30)
+        if self.duty_autofill and (self.autofilled_at is None or at - self.autofilled_at >= duty_autofill.EVERY):
+            self.autofilled_at = at
+            await asyncio.to_thread(duty_autofill.tick, self.factory, self.org_id, at, self.settings)
         hold = ('SHIFT_HANDOVER_HOLD' if shift.holding(at, self.settings.shift_change_times,
                                                        self.settings.shift_handover_min) is not None
                 else 'BUSY_HOUR_HOLD' if self.settings.shift_change_times and shift.busy(at, self.settings.busy_hours)
