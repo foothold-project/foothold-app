@@ -465,3 +465,74 @@ def test_site_world_companion_pairs_each_field_map_with_its_own_world(maps, seed
                 assert error.value.args[:2] == (422, 'MAP_PROOF_UNAVAILABLE')
     finally:
         engine.dispose()
+
+
+def test_site_tree_hides_paired_simulator_boards(maps, seeded):
+    """12/04 (팀장 12/02 11:24): one map per real place. A field-map world's simulator board is not listed."""
+    http, headers, _ = maps
+    _, building, _ = tree(http, headers)
+    _, other, _ = tree(http, headers)
+    engine = create_engine(seeded['urls']['migrate'])
+    try:
+        with Session(engine) as db, db.begin():
+            db.get(Building, UUID(building)).sim_world_id = 'site_tunnel_a'
+            db.get(Building, UUID(other)).sim_world_id = 'plant_a'
+    finally:
+        engine.dispose()
+    listed = {b['id'] for s in http.get(P + '/sites', headers=headers).json()['items'] for b in s['buildings']}
+    assert building not in listed and other in listed  # unpaired sim worlds stay (sim start · inspection)
+
+
+def test_scenario_saved_on_paired_simulator_board_reads_as_field_board(maps, seeded, monkeypatch):
+    """12/04 09:44: scenarios stored on a paired SIMULATION board stay stored as they are but list, preview and
+    start on the approved field board (same world metres)."""
+    from apps.server.fh_server.runs import field_match
+
+    http, headers, _ = maps
+    board = ({'sha256': '7' * 64}, [0.0, 0.0, 0.0], .1, 2100, 310)
+    monkeypatch.setattr('apps.server.fh_server.sim_maps.history_registrations',
+                        lambda: {('site_tunnel_a', 'f1'): board})
+    _, _, source_floor = tree(http, headers)
+    _, building, target_floor = tree(http, headers)
+    source_id = UUID(save(http, headers, source_floor, upload(http, headers)).json()['id'])
+    target_id = UUID(save(http, headers, target_floor, upload(http, headers)).json()['id'])
+    mission = http.post(P + '/missions', headers=headers, json={'name': '대기',
+        'steps': [{'action': 'WAIT', 'params': {'seconds': 1}}]}).json()
+    points = [dict(floor_id=target_floor, map_version_id=str(target_id), x=x, y=0.5, yaw=0.,
+                   mission_id=mission['id'], mission_version=1) for x in (.5, 1.)]
+    stored = http.post(P + '/scenarios', headers=headers, json=dict(name='짝 판 임무', waypoints=points,
+        finish={'mode': 'RETURN_TO_START'}, notes=''))  # saved on the (later) simulator board
+    assert stored.status_code == 201, stored.text
+    stored = stored.json()
+    sha, field_geometry = ui1_factory.FIELD['site_tunnel_a']
+    grid_sha, grid_geometry = ui1_factory.simulator_grid('site_tunnel_a')
+    names = ('width', 'height', 'origin_x', 'origin_y', 'origin_yaw', 'resolution')
+    engine = create_engine(seeded['urls']['migrate'])
+    try:
+        with Session(engine) as db, db.begin():
+            source, target = db.get(MapVersion, source_id), db.get(MapVersion, target_id)
+            source.image_sha256 = sha
+            target.provenance, target.image_sha256 = 'SIMULATION', grid_sha
+            for name, a, b in zip(names, field_geometry, grid_geometry):
+                setattr(source, name, a)
+                setattr(target, name, b)
+            floor = db.get(Floor, target.floor_id)
+            floor.provenance, floor.sim_floor_id = 'SIMULATION', 'f1'
+            db.get(Building, UUID(building)).sim_world_id = 'site_tunnel_a'
+        shown = http.get(P + f'/scenarios/{stored["id"]}', headers=headers).json()
+        assert shown['floor_ids'] == [source_floor] and shown['map_version_ids'] == [str(source_id)]
+        assert {(w['floor_id'], w['map_version_id']) for w in shown['waypoints']} == {(source_floor, str(source_id))}
+        preview = http.post(P + '/scenarios/preview', headers=headers, json={key: shown[key] for key in (
+            'name', 'waypoints', 'finish', 'notes')})
+        assert preview.status_code == 200 and preview.json()['reachable'], preview.text  # «미리 확인» on the field board
+        on_field = http.get(P + '/scenarios', headers=headers, params={'floor_id': source_floor}).json()['items']
+        assert [x['id'] for x in on_field] == [stored['id']] and on_field[0]['floor_ids'] == [source_floor]
+        with Session(engine) as db:
+            version = db.scalar(select(ScenarioVersion).where(ScenarioVersion.scenario_id == UUID(stored['id'])))
+            assert version.floor_ids == [UUID(target_floor)]  # the stored data did not move
+            run = SimpleNamespace(floor_id=UUID(source_floor), map_version_id=source_id)
+            assert field_match(db, version.org_id, version, run)
+            assert not field_match(db, version.org_id, version, SimpleNamespace(floor_id=UUID(source_floor),
+                                                                                map_version_id=target_id))
+    finally:
+        engine.dispose()
