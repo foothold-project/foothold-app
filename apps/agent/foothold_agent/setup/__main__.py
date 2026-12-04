@@ -250,6 +250,8 @@ async def connect(args, status, stop, **kwargs):
     있으면 먼저 그것으로 붙고, 서버가 그 등록을 거절할 때 (4401 · 4403) 만 표로 새로 등록한다. 그렇지 않으면 MAC 대체
     serial 때문에 같은 기체가 새 로봇 (Go2-8585-xxxx) 으로 하나 더 생긴다. 표 파일은 어느 쪽이든 여기서 읽고 지운다.
     저장된 등록이 다른 서버 것이면 쓸 수 없으니 표로 바로 등록한다 (전과 같음)."""
+    if INHERITED_LOADER_OVERRIDE or not getattr(args, 'server', None) or not hasattr(args, 'config'):
+        return await connect_once(args, status, stop, **kwargs)
     saved = load(args.config)
     spare = None
     if saved is not None and args.server and any(p.exists() for p in ticket_places(args.config)):

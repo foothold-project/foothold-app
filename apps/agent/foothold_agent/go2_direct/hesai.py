@@ -34,6 +34,7 @@ MAX_RANGE_M = 120.
 MAX_SCAN_POINTS = 100_000
 MAX_PACKET = 1600
 CAPTURE_NAME = 'hesai.pcap'
+L1_FRAMES = ('odom', 'utlidar_lidar', 'lidar_link')
 LOG = logging.getLogger(__name__)
 SHARED = None   # 이 프로세스의 HESAI (스캔 녹화가 같은 패킷을 세션 폴더에 남기도록)
 
@@ -126,32 +127,48 @@ def layout(packet):
     return None
 
 
-def packet_points(packet, correction=None):
-    """한 패킷 -> [(방위 도, x, y, z), ...] HESAI 틀 (m). 거리 0 (반사 없음) · 범위 밖은 뺀다."""
+def packet_blocks(packet, correction=None):
+    """한 패킷 -> (모양, 블록 방위 (B,) 도, xyz (B, 채널, 3) HESAI 틀 m, 쓸 점 (B, 채널) bool). numpy 로 한 번에
+    (XT16 은 초당 약 2,500 패킷 · 32 만 점이라 점마다 파이썬으로 돌면 Jetson 이 못 따라간다)."""
+    import numpy as np
     shape = layout(packet)
     if shape is None:
-        return None, []
+        return None, None, None, None
     lasers, blocks, unit, cell, _, _ = shape
-    table = correction or {}
-    elevations = default_elevations(lasers)
-    out = []
-    at = 12
-    for _ in range(blocks):
-        azimuth = struct.unpack_from('<H', packet, at)[0] / 100.
-        at += 2
-        if azimuth >= 360.:
-            at += lasers*cell
-            continue
-        for channel in range(lasers):
-            distance = struct.unpack_from('<H', packet, at)[0] * unit
-            at += cell
-            if not MIN_RANGE_M <= distance <= MAX_RANGE_M:
-                continue
-            elevation, offset = table.get(channel, (elevations[channel], 0.))
-            a, e = math.radians(azimuth + offset), math.radians(elevation)
-            flat = distance*math.cos(e)
-            out.append((azimuth, flat*math.sin(a), flat*math.cos(a), distance*math.sin(e)))
-    return shape, out
+    body = np.frombuffer(packet, np.uint8, count=blocks*(2+lasers*cell), offset=12).reshape(blocks, 2+lasers*cell)
+    azimuth = (body[:, 0].astype(np.uint16) | body[:, 1].astype(np.uint16) << 8) / 100.
+    cells = body[:, 2:].reshape(blocks, lasers, cell)
+    distance = (cells[:, :, 0].astype(np.uint16) | cells[:, :, 1].astype(np.uint16) << 8) * unit
+    elevation, offset = angles(lasers, correction)
+    a = np.radians(azimuth[:, None] + offset[None, :])
+    e = np.radians(elevation)[None, :]
+    flat = distance*np.cos(e)
+    xyz = np.stack((flat*np.sin(a), flat*np.cos(a), distance*np.sin(e)), axis=-1)
+    valid = (azimuth < 360.)[:, None] & (distance >= MIN_RANGE_M) & (distance <= MAX_RANGE_M)
+    return shape, azimuth, xyz, valid
+
+
+_ANGLES = {}
+
+
+def angles(lasers, correction):
+    import numpy as np
+    key = lasers, id(correction)
+    if key not in _ANGLES:
+        table = correction or {}
+        nominal = default_elevations(lasers)
+        rows = [table.get(c, (nominal[c], 0.)) for c in range(lasers)]
+        _ANGLES[key] = np.array([r[0] for r in rows]), np.array([r[1] for r in rows])
+    return _ANGLES[key]
+
+
+def packet_points(packet, correction=None):
+    """시험 · 확인용: 한 패킷 -> [(방위 도, x, y, z), ...] HESAI 틀 (m). 거리 0 (반사 없음) · 범위 밖은 뺀다."""
+    shape, azimuth, xyz, valid = packet_blocks(packet, correction)
+    if shape is None:
+        return None, []
+    return shape, [(float(azimuth[b]), *map(float, xyz[b, c])) for b in range(len(azimuth))
+                   for c in range(shape[0]) if valid[b, c]]
 
 
 class Hesai:
@@ -183,6 +200,7 @@ class Hesai:
         self.model = None       # 'lasers=32 proto=6.1' 처럼 패킷에서 읽은 것
         self.sock_state = 'off'
         self.scan = []
+        self.scan_points = 0
         self.last_azimuth = None
         self.thread = None
         self.capture_lock = threading.Lock()
@@ -204,7 +222,10 @@ class Hesai:
 
     def to_base(self, xyz):
         import numpy as np
-        return (xyz.astype('<f8') @ np.array(self.rotation).T + np.array(self.translation)).astype('<f4')
+        # 행렬곱 (@) 은 BLAS 여러 실이 돌아 한 바퀴 3 만 점에 CPU 를 크게 먹는다 (이 PC 10 배). 축마다 곱해 더한다.
+        x, y, z = (xyz[:, i].astype('<f4') for i in range(3))
+        return np.stack([r[0]*x + r[1]*y + r[2]*z + t for r, t in zip(self.rotation, self.translation)],
+                        axis=1).astype('<f4')
 
     def deliver(self, xyz, via):
         if not len(xyz):
@@ -264,9 +285,9 @@ class Hesai:
             sock.close()
 
     def feed(self, packet):
-        """패킷 하나. 방위가 되돌아가면 (한 바퀴 끝) 모은 판을 내보낸다."""
+        """패킷 하나. 블록 방위가 되돌아가면 (한 바퀴 끝) 모은 판을 내보낸다."""
         try:
-            shape, points = packet_points(packet, self.correction)
+            shape, azimuth, xyz, valid = self.parse(packet)
         except (struct.error, ValueError):
             return
         if shape is None:
@@ -274,12 +295,19 @@ class Hesai:
         if self.model is None:
             self.model = f'lasers={shape[0]} proto={shape[4]}.{shape[5]}'
             LOG.warning('GO2_MEDIA hesai packet_seen port=%d %s', self.port, self.model)
-        for azimuth, x, y, z in points:
-            if self.last_azimuth is not None and azimuth + 180. < self.last_azimuth:
+        for block in range(len(azimuth)):
+            if azimuth[block] >= 360.:
+                continue
+            if self.last_azimuth is not None and azimuth[block] + 180. < self.last_azimuth:
                 self.flush()
-            self.last_azimuth = azimuth
-            if len(self.scan) < MAX_SCAN_POINTS:
-                self.scan.append((x, y, z))
+            self.last_azimuth = azimuth[block]
+            if self.scan_points < MAX_SCAN_POINTS:
+                points = xyz[block][valid[block]]
+                self.scan.append(points)
+                self.scan_points += len(points)
+
+    def parse(self, packet):
+        return packet_blocks(packet, self.correction)
 
     def record(self, packet, source):
         with self.capture_lock:
@@ -307,9 +335,9 @@ class Hesai:
 
     def flush(self):
         import numpy as np
-        scan, self.scan = self.scan, []
+        scan, self.scan, self.scan_points = self.scan, [], 0
         if scan:
-            self.deliver(np.array(scan, dtype='<f4'), f'udp:{self.port}')
+            self.deliver(np.concatenate(scan).astype('<f4'), f'udp:{self.port}')
 
     # --- DDS (떠 있는 구동기) ---
     def dds(self, message):
@@ -322,6 +350,8 @@ class Hesai:
             raw = (bytes(message.data), message.width, message.height, message.point_step, message.row_step,
                    message.is_bigendian, tuple((f.name, f.offset, f.datatype, f.count) for f in fields),
                    message.header.frame_id)
+            if raw[-1] in L1_FRAMES:
+                return  # Go2 순정 L1 · L2 판은 HESAI 가 아니다 (토픽 이름이 겹쳐도 L1 을 HESAI 로 세지 않게)
             xyz, _ = sensor_xyz(raw, frames=(raw[-1],))
         except (AttributeError, TypeError, ValueError, OverflowError):
             return

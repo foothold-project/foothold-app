@@ -224,6 +224,9 @@ def odom_xyz(xyz, position, quaternion):
 
 
 class Source:
+    hesai = None          # 시험이 __init__ 없이 만든 Source 는 HESAI 없이 (L1 만)
+    lidar_source = None
+
     def __init__(self, config, env, channel, *, factory=sdk.observation, now=time.monotonic,
                  recorder=None, enabled=lambda: True, include_depth=True, authorize=sdk.authorize_observation,
                  recording_epoch=lambda: True):
@@ -293,7 +296,8 @@ class Source:
 
     def start(self):
         self.recorder.start()
-        self.hesai.start()
+        if self.hesai is not None:
+            self.hesai.start()
         if self.depth_source is not None:
             self.depth_source.start()
         self.threads = [threading.Thread(target=self.observe, args=('rgb', self.camera, self.camera_current(0)),
@@ -607,11 +611,12 @@ class Source:
                 self.recorder.lidar(raw[1])  # recorder retains original sensor coordinates
             except Exception:
                 pass
-        if self.hesai.active():
+        if self.hesai is not None and self.hesai.active():
             self.use_lidar('hesai')
             self.publish_hesai(started)
             return
-        self.use_lidar('l1')
+        if self.hesai is not None:
+            self.use_lidar('l1')
         try:
             if deskew is not None:
                 received, data, stamp = deskew
@@ -825,15 +830,15 @@ class Source:
             # Factory above validates approval/identity before any additional
             # read-only subscription on the very same participant.
             if hasattr(self.channel, 'cloud'):
-                try:
-                    subscribers.append(self.channel.cloud(DEFAULT_TOPIC, self.deskewed))
-                except Exception:
-                    pass  # raw fallback remains available without deskewed DDS
-                if self.hesai.enabled:
+                if self.hesai is not None and self.hesai.enabled:
                     try:
                         subscribers.append(self.channel.cloud(self.hesai.topic, self.hesai.dds))
                     except Exception:
                         pass  # HESAI 구동기 토픽이 없으면 UDP 만 본다
+                try:
+                    subscribers.append(self.channel.cloud(DEFAULT_TOPIC, self.deskewed))
+                except Exception:
+                    pass  # raw fallback remains available without deskewed DDS
             else:
                 self.last_odom_points = float('-inf')  # raw-only observation adapters
             if hasattr(self.channel, 'odometry'):
@@ -919,7 +924,8 @@ class Source:
 
     def close(self):
         self.closing.set()  # never await a stalled SDK/video worker on safety's loop
-        self.hesai.close()
+        if self.hesai is not None:
+            self.hesai.close()
         self.camera_ready.set()
         if self.depth_source is not None:
             self.depth_source.close()
