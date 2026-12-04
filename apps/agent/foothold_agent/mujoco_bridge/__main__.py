@@ -222,14 +222,28 @@ def build_hub(cfg, sink, settings, pose, now, *, bridge=None):
 
 
 def goal_map(env, floor):
-    """찍은 목표의 층 지도: 몸이 선 층의 mobile/sim/assets/<지도>/map-<층>.json, 없으면 map.json (시뮬 라이다와 같은 칸)."""
+    """찍은 목표의 층 지도: 시뮬 자식이 월드를 읽는 자리와 같다 (apps/simagent/world.mjs mapSource). 저장소
+    mobile/sim/maps.json 에 있으면 mobile/sim/assets/<지도>, 아니면 FH_SIM_MAPS_DIR/maps.json 에 있는 <지도> (현장
+    지도 월드 site-* 처럼 저장소 밖). 그 폴더의 map-<층>.json, 없으면 map.json (시뮬 라이다와 같은 칸)."""
     import json
     import re
     from .route import OccupancyMap
     map_id = env.get('FH_SIM_MAP', 'collapsed-house-v2')
     if not re.fullmatch(r'[a-z0-9-]+', map_id) or not re.fullmatch(r'[A-Za-z0-9_-]+', floor or ''):
         return None
-    folder = Path(__file__).resolve().parents[4] / 'mobile' / 'sim' / 'assets' / map_id
+    sim = Path(__file__).resolve().parents[4] / 'mobile' / 'sim'
+
+    def listed(root):
+        try:
+            return any(m.get('id') == map_id for m in json.loads((root / 'maps.json').read_text()))
+        except (OSError, ValueError, TypeError, AttributeError):
+            return False
+    outside = Path(env['FH_SIM_MAPS_DIR']) if env.get('FH_SIM_MAPS_DIR') else None
+    folder = (sim / 'assets' / map_id if listed(sim)
+              else outside / map_id if outside is not None and listed(outside) else None)
+    if folder is None:
+        log.info('GOAL map not listed: %s', map_id)
+        return None
     for name in ('map-%s.json' % floor, 'map.json'):
         if (folder / name).is_file():
             try:

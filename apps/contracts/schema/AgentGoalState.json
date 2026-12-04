@@ -157,6 +157,7 @@
             "NO_PATH",
             "NO_POSE",
             "MAP_MISMATCH",
+            "NO_MAP",
             "LATCHED",
             "POSTURE",
             "UNSUPPORTED",

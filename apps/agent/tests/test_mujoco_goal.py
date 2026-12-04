@@ -168,11 +168,13 @@ def test_screen_cancel_and_replace(h):
 
 
 @pytest.mark.parametrize('case, reason', [('map', 'MAP_MISMATCH'), ('wall', 'NO_PATH'), ('lease', 'LEASE_LOST'),
-                                          ('latched', 'LATCHED'), ('pose', 'NO_POSE')])
+                                          ('latched', 'LATCHED'), ('pose', 'NO_POSE'), ('no_board', 'NO_MAP')])
 def test_refusals(h, case, reason):
     over = {}
     if case == 'map':
         over['map_version_id'] = uid()
+    if case == 'no_board':
+        h.goal.occupancy = None  # 판은 맞고 이 층 점유판만 못 읽음 (Codex 05:02: 예전엔 MAP_MISMATCH)
     if case == 'wall':
         over.update(x=0.05, y=0.)  # 벽 칸
     if case == 'lease':
@@ -331,3 +333,54 @@ def test_blocked_retry_replans_the_remaining_points(h):
     h.goal.occupancy.front = lambda x, y, yaw, **_: (.5, [])
     run(h, 400, until=lambda: not h.goal.active)
     assert plans[:2] == [(-1.5, 0.), (-1.5, 2.)]
+
+
+# goal_map: 시뮬 자식 (apps/simagent/world.mjs mapSource) 과 같은 자리에서 점유판을 읽는다 (Codex 재검증 05:02 20).
+import json as _json
+from pathlib import Path as _Path
+from foothold_agent.mujoco_bridge.__main__ import goal_map
+
+SITE_MAPS = ['site-factory-f2', 'site-factory-roof', 'site-tunnel-a', 'site-tunnel-b', 'site-overseas-ground',
+             'site-overseas-pipes']
+
+
+def tiny_board(folder, name='map.json'):
+    import base64
+    folder.mkdir(parents=True)
+    (folder / name).write_text(_json.dumps(dict(origin=[0, 0, 0], res=.5, w=2, h=2, floor_id='f1', floor_z=0.,
+                                                px=base64.b64encode(bytes([254, 254, 0, 254])).decode())))
+
+
+def test_goal_map_reads_an_outside_listed_world(tmp_path):
+    tiny_board(tmp_path / 'site-tunnel-a')
+    (tmp_path / 'maps.json').write_text(_json.dumps([{'id': 'site-tunnel-a', 'name': 'A'}]))
+    env = {'FH_SIM_MAP': 'site-tunnel-a', 'FH_SIM_MAPS_DIR': str(tmp_path)}
+    board = goal_map(env, 'f1')
+    assert board is not None and (board.w, board.h) == (2, 2)
+    assert goal_map({'FH_SIM_MAP': 'site-tunnel-a'}, 'f1') is None              # 밖 폴더 없음
+    (tmp_path / 'maps.json').write_text(_json.dumps([{'id': 'other', 'name': 'B'}]))
+    assert goal_map(env, 'f1') is None                                          # 밖 목록에 없음 (world.mjs 와 같이)
+
+
+def test_goal_map_packaged_world_wins_over_outside_folder(tmp_path):
+    tiny_board(tmp_path / 'factory-site')
+    (tmp_path / 'maps.json').write_text(_json.dumps([{'id': 'factory-site', 'name': 'x'}]))
+    board = goal_map({'FH_SIM_MAP': 'factory-site', 'FH_SIM_MAPS_DIR': str(tmp_path)}, 'f1')
+    assert board is not None and board.w > 2                                    # 저장소 판 (밖 2 x 2 가 아님)
+
+
+@pytest.mark.parametrize('map_id', ['factory-site', 'terrain-course'])
+def test_goal_map_packaged_field_worlds(map_id):
+    assert goal_map({'FH_SIM_MAP': map_id}, 'f1') is not None
+
+
+import os as _os
+OUTSIDE = _Path(_os.environ.get('FH_SIM_MAPS_DIR') or '/nonexistent')   # 시뮬 관리자에 넘기는 그 폴더
+
+
+@pytest.mark.skipif(not (OUTSIDE / 'maps.json').is_file(), reason='FH_SIM_MAPS_DIR (Git 밖 현장 지도 월드 폴더) 가 없는 기기')
+@pytest.mark.parametrize('map_id', SITE_MAPS)
+def test_goal_map_outside_field_worlds(map_id):
+    """현장 시뮬 월드 6 곳 (큰 공장 1층 factory-site 는 저장소) 의 실제 점유판: 시뮬 자식이 읽는 그 폴더."""
+    board = goal_map({'FH_SIM_MAP': map_id, 'FH_SIM_MAPS_DIR': str(OUTSIDE)}, 'f1')
+    assert board is not None
