@@ -38,7 +38,7 @@ type Site = { scene: THREE.Scene; z: number; floor?: THREE.Object3D; look?: (lig
   /** 그 판 시뮬 물체(23 · 물리로 막히는 상자 = 지도 탭과 같은 점선 상자) · 칠한 판(밝음 · 어둠) */ sims?: THREE.Group; simLit?: boolean };
 /** 받은 현장(판 · 모형 sha 마다 하나, 최근 2개) */
 const SITES = new Map<string, Promise<Site>>();
-const objKey = (v: MapVersion) => (v.features.objects?.length ? `|o:${JSON.stringify(v.features.objects)}` : '');   // 물체가 다르면 다른 현장(같은 질감판에 그 판 물체만)
+const objKey = (v: MapVersion) => (v.features?.objects?.length ? `|o:${JSON.stringify(v.features.objects)}` : '');   // 물체가 다르면 다른 현장(같은 질감판에 그 판 물체만)
 export const siteKey = (v: MapVersion) => (factoryTexture(v) ? `factory${objKey(v)}` : modelOf(v) ? `m:${v.id}:${modelOf(v)}${objKey(v)}` : null);   // 공장 좌표계 판끼리는 질감판 하나를 함께 씀
 
 function wrap(root: THREE.Object3D, z: number): Site {
@@ -71,8 +71,8 @@ function wrap(root: THREE.Object3D, z: number): Site {
 }
 /** 시뮬 물체를 현장 장면(지도 world · z 위)에 얹는다. 깊이 그림(probe)에도 잡힌다 = 시뮬 물리와 같은 막힘 */
 function withSims(s: Site, v: MapVersion): Site {
-  if (!v.features.objects?.length) return s;
-  s.sims = simBoxes(v.features.objects, s.z, accentOf()); s.scene.add(s.sims);
+  if (!v.features?.objects?.length) return s;
+  s.sims = simBoxes(v.features?.objects, s.z, accentOf()); s.scene.add(s.sims);
   return s;
 }
 async function load(v: MapVersion, cancel?: AbortSignal): Promise<Site> {
