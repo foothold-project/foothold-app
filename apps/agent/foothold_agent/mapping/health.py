@@ -57,6 +57,11 @@ class PointLioHealth:
                 and 0 <= at-cloud[0] <= self.cloud_fresh_seconds
                 and cloud[2])
 
+    def fresh_since(self, since, at=None):
+        """fresh() 이고 위치 · 점이 둘 다 since 뒤에 받은 것 (Point-LIO 를 다시 켠 뒤 첫 맞는 짝)."""
+        pose, cloud, _ = self.state
+        return self.fresh(at) and pose[0] > since and cloud[0] > since
+
     def expires_at(self):
         pose, cloud, _ = self.state
         deadlines = [item[0]+limit for item, limit in

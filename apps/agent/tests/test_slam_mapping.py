@@ -68,6 +68,7 @@ def runtime(tmp_path, **kwargs):
     env=kwargs.pop('env',{'FH_MAPPING_POINT_LIO_FRAME':'map','FH_MAPPING_GLIM_FRAME':'map',
         'FH_MAPPING_GLIM_CLOUD_TOPIC':'/glim/final_cloud','FH_MAPPING_GLIM_ODOM_TOPIC':'/glim/final_odom'})
     env['FH_MAPPING_CACHE_DIR']=str(tmp_path)
+    env.setdefault('FH_MAPPING_POINTLIO_RESTART','false')  # 스캔마다 다시 켜기는 test_pointlio_restart_* 에서
     rt=OnboardRuntime(NS(connected=True, link_lost=False, reconnect_required=False), NS(),
         Settings('wss://example.invalid/api/v1/agent/ws', 'fake'), str(uuid4()),
         env, request=lambda *args: {'accepted':True}, **kwargs)
@@ -966,3 +967,102 @@ def test_onboard_glim_stays_required_by_default(tmp_path):
     services.owned={services.glim}
     assert services.receiving_ready()
     services.close()
+
+
+# ---------------------------------------------------------------- 스캔마다 Point-LIO 원점 새로 (팀장 12/04 위치 밀림 · LIST 08)
+
+def restart_services(*, still=lambda: True, init_after=.05, env=None):
+    """다시 켠 뒤 init_after 초가 지나야 새 위치 · 점 짝이 온다 (None 이면 끝내 안 옴)."""
+    from foothold_agent.mapping.services import Services
+    calls, restarted = [], []
+    def run(action, name):
+        calls.append((action, name))
+        if action == 'restart':
+            restarted.append(time.monotonic())
+        if action == 'is-active':
+            return 3   # service_fake: Point-LIO 늘 켜짐 · GLIM 은 start/stop 따라
+        return 0
+    def fresh_since(at):
+        return init_after is not None and bool(restarted) and time.monotonic() - restarted[-1] >= init_after and restarted[-1] >= at
+    services = Services({'FH_MAPPING_SERVICE_CONTROL_ENABLED': 'true', **(env or {})}, lambda: True, run=service_fake(run),
+                        fresh=lambda: True, fresh_since=fresh_since, still=still)
+    return services, calls
+
+
+def test_pointlio_restart_each_scan_start_waits_for_init_then_starts_glim():
+    services, calls = restart_services()
+    try:
+        assert services.start_budget() == 40.
+        assert services.start()
+        wait_for(lambda: services.status == 'STARTED')
+        names = [c for c in calls if c[0] != 'show']
+        assert names.index(('restart', 'foothold-pointlio')) < names.index(('start', 'foothold-glim'))
+        # 두 번째 스캔도 다시 켠다
+        services.stop(); wait_for(lambda: services.status == 'STOPPED')
+        assert services.start()
+        wait_for(lambda: services.status == 'STARTED')
+        assert calls.count(('restart', 'foothold-pointlio')) == 2
+    finally:
+        services.close(); services.thread.join(2)
+
+
+def test_pointlio_restart_waits_for_a_still_body_and_never_restarts_a_moving_one(monkeypatch):
+    from foothold_agent.mapping import services as S
+    monkeypatch.setattr(S, 'STILL_WAIT_S', .3)
+    services, calls = restart_services(still=lambda: False)
+    try:
+        assert services.start()
+        wait_for(lambda: services.status == 'STOPPED' and not services.starting)
+        assert ('restart', 'foothold-pointlio') not in calls and ('start', 'foothold-glim') not in calls
+        assert '움직이고 있어' in services.start_error
+    finally:
+        services.close(); services.thread.join(2)
+
+
+def test_pointlio_restart_without_new_data_fails_and_moving_during_init_fails(monkeypatch):
+    from foothold_agent.mapping import services as S
+    monkeypatch.setattr(S, 'INIT_WAIT_S', .3)
+    services, calls = restart_services(init_after=None)
+    try:
+        assert services.start()
+        wait_for(lambda: services.status == 'STOPPED' and not services.starting)
+        assert ('start', 'foothold-glim') not in calls and '오지 않습니다' in services.start_error
+    finally:
+        services.close(); services.thread.join(2)
+    moves = iter([True] + [False] * 1000)   # 다시 켜기 전에는 멈춤, 초기화 중 움직임
+    services, calls = restart_services(still=lambda: next(moves), init_after=.2)
+    try:
+        assert services.start()
+        wait_for(lambda: services.status == 'STOPPED' and not services.starting)
+        assert ('restart', 'foothold-pointlio') in calls and ('start', 'foothold-glim') not in calls
+        assert '움직였습니다' in services.start_error
+    finally:
+        services.close(); services.thread.join(2)
+
+
+def test_pointlio_restart_off_keeps_the_old_start():
+    services, calls = restart_services(env={'FH_MAPPING_POINTLIO_RESTART': 'false'})
+    try:
+        assert services.start_budget() == 10.
+        assert services.start()
+        wait_for(lambda: services.status == 'STARTED')
+        assert ('restart', 'foothold-pointlio') not in calls
+    finally:
+        services.close(); services.thread.join(2)
+
+
+def test_fresh_since_needs_a_pair_received_after_the_restart(tmp_path):
+    rt = runtime(tmp_path, real_health=True)
+    try:
+        pose, cloud = (5., 1, (0, 0, 0)), (5.2, 2, True)
+        rt.pointlio.state = pose, cloud, None
+        assert rt.pointlio.fresh_since(4.9, at=5.3)
+        assert not rt.pointlio.fresh_since(5.1, at=5.3)   # 위치가 다시 켜기 전 것
+        # 몸 멈춤: 순정 상태가 없으면 멈춤으로 · 1 초 안 5 cm 넘게 움직이면 아님
+        assert rt.body_still()
+        now = rt.now()
+        with rt.poses.lock:
+            rt.poses.sports.extend([(now - .5, 1, (0., 0., 0.), (1., 0., 0., 0.)), (now, 2, (.2, 0., 0.), (1., 0., 0., 0.))])
+        assert not rt.body_still()
+    finally:
+        rt.close()

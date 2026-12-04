@@ -54,6 +54,9 @@ def encode(body):
     return bytes(payload)
 
 
+STILL_M=.05
+
+
 class OnboardRuntime(MappingRuntime):
     def __init__(self,*args,command_allowed=lambda:False,source=None,service_run=None,local_enabled=None,**kwargs):
         super().__init__(*args,**kwargs)
@@ -75,7 +78,7 @@ class OnboardRuntime(MappingRuntime):
         self.sample_receipts={topic:deque(maxlen=4096) for topic in (self.live.odom_topic,self.live.cloud_topic)}
         self.next_glim_report=float('-inf')
         self.services=Services(self.env,self.local_recording_allowed,run=service_run,
-            now=self.now,fresh=self.pointlio.fresh)
+            now=self.now,fresh=self.pointlio.fresh,fresh_since=self.pointlio.fresh_since,still=self.body_still)
         self.services_fault=None
         self.services_requested=False
         self.raw=RawRecorder(self.env,self.local_recording_allowed,self.services,uploader=(self.upload_raw
@@ -212,6 +215,9 @@ class OnboardRuntime(MappingRuntime):
         except Exception:
             self.dropped('readers','reader_unavailable')
             self.release_readers()
+        if hasattr(self.channel,'add_sport_listener'):  # 몸 멈춤 판정 (Point-LIO 다시 켜기 · LIST 08)
+            self.channel.remove_sport_listener(self.sport)
+            self.channel.add_sport_listener(self.sport)
         if self.final.configured:
             nic=getattr(self.channel,'dds_name',None) or getattr(self.channel,'nic',None)
             nic=nic or getattr(getattr(self.channel,'approval',None),'nic',None)
@@ -220,7 +226,15 @@ class OnboardRuntime(MappingRuntime):
             except Exception:
                 self.glim_preview.reason='GLIM 미리보기 작업자를 시작하지 못했습니다.'
 
+    def body_still(self):
+        """최근 1 초 몸 위치 (SportModeState) 가 5 cm 안. 순정 상태가 오지 않으면 (저수준 · 시뮬) 모름 = 멈춤으로 본다."""
+        with self.poses.lock:
+            recent=[p[2] for p in self.poses.sports if 0<=self.now()-p[0]<=1.]
+        return len(recent)<2 or max(math.dist(recent[0],p) for p in recent)<=STILL_M
+
     def release_readers(self):
+        if hasattr(self.channel,'remove_sport_listener'):
+            self.channel.remove_sport_listener(self.sport)
         self.glim_preview.close()
         for handle in self.handles:
             try: handle.Close()
@@ -703,7 +717,7 @@ class OnboardRuntime(MappingRuntime):
         self.rebuild_step()
         if self.phase=='START_REQUESTED' and self.services.status in ('UNKNOWN','STOPPED'):
             self.problem('MAPPING_SERVICES_FAILED',self.services.start_error or '지도 서비스를 시작하지 못했습니다. 설치 설정을 확인해 주세요.')
-        if self.phase=='START_REQUESTED' and self.now()-self.core.started>10:
+        if self.phase=='START_REQUESTED' and self.now()-self.core.started>self.services.start_budget():
             if self.services.status=='STARTED':
                 self.problem('SLAM_DATA_UNAVAILABLE','지도 서비스는 시작됐지만 지도 점과 대응 위치를 받지 못했습니다.')
             else:
