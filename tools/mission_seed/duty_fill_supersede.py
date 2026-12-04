@@ -4,7 +4,7 @@
 8830 에는 tools/mission_seed/duty_fill.py 가 넣은 근무조 칸 (memo 「duty-fill 」 로 시작, 「duty-fill 자동」 아님) 이
 앞으로 하루치 남아 있다. 그대로 두면 자동 편성은 겹치지 않는 틈만 채워 1 쪽 8 칸 구성 (순찰 4 · 충전 1 · 점검 1) 이 안 된다.
 
-- 지우지 않는다: 시작 안 한 칸 (run_state 없음 · 시작이 --after 뒤) 을 SKIPPED · run_code DUTY_FILL_SUPERSEDED 로 둔다.
+- 지우지 않는다: 시작 안 한 칸 (run_state 없음 · 끝이 --after 뒤, 이미 시작한 충전 · 점검 칸 포함: 교대 자리 지키기를 붙잡지 않게) 을 SKIPPED · run_code DUTY_FILL_SUPERSEDED 로 둔다.
   서버는 시작하지 않고 (claim_due 는 run_state 없는 칸만), 자동 편성은 그 칸을 겹침으로 세지 않는다 (duty_autofill.SUPERSEDED).
 - 대상: 조 (shift_crew) 가 있는 시뮬 로봇의 칸만. K-10 (조 없음) · 사람이 만든 칸 · 이미 시작한 칸은 그대로.
 - 되돌리기: --revert <장부> 가 장부의 칸 중 아직 이 표시 그대로인 것만 run_state · run_at · run_code 를 비운다.
@@ -26,7 +26,7 @@ PICK = """
 select s.id::text, r.name, s.kind, s.start_at, s.end_at, s.memo from schedule_slots s join robots r on r.id = s.robot_id
  where s.org_id = :org and r.org_id = :org and r.simulation and r.shift_crew is not null and r.archived_at is null
    and s.memo like 'duty-fill %%' and s.memo not like 'duty-fill 자동%%'
-   and s.run_state is null and s.start_at > :after and not s.sim_history
+   and s.run_state is null and s.end_at > :after and not s.sim_history
  order by s.start_at, r.name"""
 
 
