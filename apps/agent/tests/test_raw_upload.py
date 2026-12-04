@@ -125,3 +125,20 @@ def test_manual_recovery_reads_the_jetson_registration_file_without_env(tmp_path
                     'token': 'file-token'}
     monkeypatch.setenv('FOOTHOLD_AGENT_CONFIG', str(private / 'missing.json'))
     assert U.main(['raw_upload', session, str(folder)]) == 2
+
+
+def test_every_put_carries_the_whole_upload_size(tmp_path):
+    """서버 (5731467ad) 는 ?total= 로 처리 화면에 올리는 중 % 를 보인다."""
+    from urllib.parse import parse_qs
+    folder = bag(tmp_path)
+    (folder / 'empty.yaml').write_bytes(b'')
+    whole = sum(p.stat().st_size for p in folder.rglob('*') if p.is_file())
+    server = FakeServer(tmp_path / 'server')
+    totals, call = [], server.call
+    def spy(method, suffix='', *args, **kwargs):
+        if method == 'PUT':
+            totals.append(int(parse_qs(suffix[1:])['total'][0]))
+        return call(method, suffix, *args, **kwargs)
+    server.call = spy
+    U.upload(server, folder, chunk=4096, log=lambda *_: None)
+    assert totals and set(totals) == {whole}

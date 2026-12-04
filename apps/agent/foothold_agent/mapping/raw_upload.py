@@ -86,18 +86,20 @@ class Client:
 def upload(client, folder, *, chunk=CHUNK, log=print):
     entries = files_of(folder)
     held = (client.call('GET') or {}).get('files', {})
+    # Whole upload size: the server shows upload progress (%) on the processing screen. Older servers ignore it.
+    total = sum(path.stat().st_size for _, path in entries)
     for name, path in entries:
         size, offset = path.stat().st_size, held.get(name, 0)
         if offset > size:
             raise UploadError(409, 'SLAM_RAW_OFFSET_CONFLICT', f'{name}: 서버가 더 큰 파일을 갖고 있습니다.')
         if size == 0 and name not in held:
             # An empty file in the manifest must exist on the server too.
-            client.call('PUT', f'?name={quote(name)}&offset=0', b'', 'application/octet-stream')
+            client.call('PUT', f'?name={quote(name)}&offset=0&total={total}', b'', 'application/octet-stream')
         with open(path, 'rb') as handle:
             handle.seek(offset)
             while offset < size:
                 data = handle.read(min(chunk, size - offset))
-                result = client.call('PUT', f'?name={quote(name)}&offset={offset}', data, 'application/octet-stream')
+                result = client.call('PUT', f'?name={quote(name)}&offset={offset}&total={total}', data, 'application/octet-stream')
                 offset = result['size']
                 handle.seek(offset)
         log(f'{name} {size} bytes')
