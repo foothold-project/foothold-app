@@ -88,3 +88,36 @@ def simulation_companion(db, robot, source, target_id, fail):
             or (target_id is not None and pair[1].id != target_id)):
         fail(422, 'MAP_PROOF_UNAVAILABLE', '승인된 현장 지도와 시뮬 지도 판의 연결을 확인할 수 없습니다.')
     return pair[1].floor_id, pair[1].id
+
+
+def field_aliases(db, org_id):
+    """{paired simulator floor/version id: approved field floor/version id}. Scenarios saved on a paired
+    simulator board read as the field board (same world metres); the stored ids stay as they are."""
+    alias = {}
+    for world in FIELD:
+        pair = registered_yards(db, org_id, world)
+        if pair is not None:
+            field, grid = pair
+            alias[grid.floor_id], alias[grid.id] = field.floor_id, field.id
+    return alias
+
+
+def as_field(ids, alias):
+    seen = []
+    for identifier in ids or []:
+        mapped = alias.get(identifier, identifier)
+        if mapped not in seen:
+            seen.append(mapped)
+    return seen
+
+
+def field_point(point, alias):
+    if not isinstance(point, dict):
+        return point
+    key = {str(k): str(v) for k, v in alias.items()}
+    return {**point, **{name: key.get(str(point[name]), point[name])
+                        for name in ('floor_id', 'map_version_id') if point.get(name) is not None}}
+
+
+def field_waypoints(waypoints, alias):
+    return [field_point(w, alias) for w in waypoints or []]
