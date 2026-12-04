@@ -197,7 +197,7 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
         };
         const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
         ro?.observe(el);
-        const fence = (on: boolean) => { for (const f of fences) f.visible = on; el.dataset.nogoFaces = String(on ? fences.length : 0); draw(); };
+        const fence = (on: boolean) => { for (const f of fences) f.visible = on; el.dataset.map3dNogo = String(on ? fences.length : 0); draw(); };   // 임무 지도 data-nogo-faces 와 이름을 나눔(같은 화면에 둘이 뜸)
         rig0 = { draw, marks, z, view, home, look: look.apply, fence, dispose: () => {
           cancelAnimationFrame(fly); ro?.disconnect(); orbit.stopListenToKeyEvents(); orbit.dispose();
           disposeMapScene(scene);

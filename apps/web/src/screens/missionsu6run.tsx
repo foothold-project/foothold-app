@@ -224,6 +224,12 @@ export function Result({ x, route, run, robot, user, cancel, close, again, edit,
     if (c?.dup_last_ended_at) recs.push(`${hm(c.dup_last_ended_at)} 에 같은 임무가 끝났습니다 → ${durText(c.dup_inspect_min)} 뒤로 일정`);
     if (r.status !== 'COMPLETED') recs.push(`${RUN_STATUS[r.status] ?? r.status}: ${failCode ? RUN_FAIL[failCode] ?? failCode : '까닭 받기 전'} → 다시 모의 실행`);
   }
+  // 주의할 곳(시안 u6_7 · 1204c 대조 4): 이 실행 기록에서 나온 자리만 = 실패 · 할 일 안 한 지점(시나리오 지점 이름) + 예행 겹침 사건(SIM_ROUTE_CONFLICT). 좌표가 없어 지도 위 표지는 그리지 않음
+  const spots: { k: string; bad: boolean; t: string; d: string; href?: string }[] = [
+    ...list.filter((st) => st.results?.steps?.some((t) => t.status === 'FAILED') || (st.skip != null && !st.arrived)).map((st) => { const bad = st.results?.steps?.find((t) => t.status === 'FAILED');
+      return { k: `s${st.idx}`, bad: !!bad, t: stopName(x, st.idx), d: bad ? bad.failure_reason || bad.failure_code || '단계 실패' : SKIP_WHY[st.skip!] ?? `가지 않음 · ${st.skip || '까닭 없음'}` }; }),
+    ...(evs && 'ok' in evs ? evs.ok.filter((e) => e.code === 'SIM_ROUTE_CONFLICT').map((e) => ({ k: e.id, bad: true, t: '겹침', d: evText(e, lang), href: `#/history?event_id=${encodeURIComponent(e.id)}` })) : []),
+  ].slice(0, 2);
   const shown = list.slice(page * 3, page * 3 + 3);
   const org = useOrgBusy(cancel), busyRun = org.busy && r ? busyDuring(org.busy, r.started_at, r.ended_at) : null;
   return <>
@@ -256,6 +262,10 @@ export function Result({ x, route, run, robot, user, cancel, close, again, edit,
           <span className={`lab${v.bad ? ' bad' : ''}`} style={{ fontSize: '13px', fontWeight: '700', maxWidth: '75%', overflowWrap: 'anywhere' }}>
             {t === '겹침' && crossing ? <a className="u6-link" translate="no" href={`#/history?event_id=${encodeURIComponent(crossing.id)}`}>{evText(crossing, lang)}</a> : v.text}
           </span></div>; })}
+        {!!spots.length && <><div className="lab" style={{ margin: '20px 0 10px' }}>주의할 곳</div>
+          {spots.map((c) => <div key={c.k} className="row" style={{ gap: '12px', padding: '12px 14px', borderRadius: '13px', background: 'rgba(255,255,255,.03)', border: '1px solid var(--line)', marginBottom: '8px' }} data-spot={c.k}>
+            <span className={c.bad ? 'bad' : 'wn'}><Ic d={IC.pin} /></span><div style={{ minWidth: 0 }}><div style={{ fontSize: '14px', fontWeight: 700 }}>{c.t}</div>
+              <div className="lab" style={{ marginTop: '2px', overflowWrap: 'anywhere' }}>{c.href ? <a className="u6-link" translate="no" href={c.href}>{c.d}</a> : c.d}</div></div></div>)}</>}
         <div className="lab" style={{ margin: '18px 0 6px' }}>지점</div>
         {shown.map((s) => { const bad = s.results?.steps?.some((t) => t.status === 'FAILED');
           return <div key={s.idx} className="row" style={{ gap: '14px', padding: '14px 0', borderBottom: '1px solid var(--line)' }} data-stop-row={s.idx + 1}>
@@ -273,12 +283,16 @@ export function Result({ x, route, run, robot, user, cancel, close, again, edit,
       {r && <RecordedRouteRecovery run={r} events={evs && 'ok' in evs ? evs.ok : []} robotId={robot?.id} robots={robot && [robot]}
         user={user} plain="btns" primary="btnp" />}
       {r && (pass ? <p className="lab" style={{ margin: '8px 0 18px', fontSize: '14px' }} data-rec-pass>통과 · 이대로 일정에 넣을 수 있습니다. 임무 목록에서 「일정에 추가」 를 누르세요.</p>
-        : <ul className="lab" style={{ margin: '10px 0 18px', paddingLeft: '18px', display: 'grid', gap: '8px', fontSize: '13.5px' }} data-rec-items>{recs.map((t, k) => <li key={k}>{t}</li>)}</ul>)}
+        : <><div className="lab" style={{ margin: '4px 0 16px' }}>통과 못 함 항목을 피하는 방법</div>
+          {/* 시안 u6_7 .rec 카드: 제목 = 할 일(「→」 뒤) · 설명 = 까닭(앞). 첫 카드만 초록 테(.rec.on). 오른쪽 「겹침 0」 같은 예상 값은 서버에 없어 뺌 */}
+          <div data-rec-items>{recs.map((t, k) => { const [why, todo] = t.includes(' → ') ? [t.slice(0, t.indexOf(' → ')), t.slice(t.indexOf(' → ') + 3)] : ['', t];
+            return <div key={k} className={k === 0 ? 'rec on' : 'rec'} style={{ padding: '16px', borderRadius: '16px', marginBottom: '10px', ...(k === 0 ? { border: '1px solid rgba(0,195,137,.55)', background: 'rgba(0,195,137,.08)' } : { border: '1px solid var(--line)', background: 'rgba(255,255,255,.03)' }) }} data-rec-item>
+              <b style={{ fontSize: '15.5px' }}>{todo}</b>{why && <div className="lab" style={{ marginTop: '5px', lineHeight: 1.5 }}>{why}</div>}</div>; })}</div></>)}
       {fix && <Why data-fix-note>{pass ? `고장 로봇의 남은 일 ${fix.items.length} 건을 이 배정으로 바꿀 수 있습니다.` : '모의 실행이 통과해야 재배정을 일정에 넣습니다.'}</Why>}
       {fix?.msg && !fix.msg.ok && <Why alert>{fix.msg.text}</Why>}
       <div style={{ display: 'grid', gap: '10px' }}>
         {fix && pass ? <button type="button" className="btnp again" style={{ height: '54px', fontSize: '15px' }} disabled={fix.busy} onClick={applyFix} data-fix-apply><Ic d={IC.check} />{fix.busy ? '바꾸는 중…' : '이 배정으로 일정 바꾸기'}</button>
-          : <button type="button" className={pass ? 'btns again' : 'btnp again'} style={{ height: '50px', fontSize: '15px' }} onClick={again} data-again><Ic d={IC.play} />다시 모의 실행</button>}
+          : <button type="button" className={pass ? 'btns again' : 'btnp again'} style={{ height: '50px', fontSize: '15px' }} onClick={again} data-again><Ic d={IC.play} />{pass ? '다시 모의 실행' : '이 방법으로 다시 모의 실행'}</button>}
         {!pass && <button type="button" className="btns fix" style={{ height: '50px', fontSize: '14.5px' }} onClick={edit} data-fix-route><Ic d={IC.pin} />경로 직접 고치기</button>}</div>
     </div>
     <button type="button" className="u6-close lab u6-link" onClick={close}>‹ 임무 목록</button>
