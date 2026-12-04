@@ -96,6 +96,11 @@
       "title": "Peers Checked",
       "type": "integer"
     },
+    "scenario_floor_id": {
+      "format": "uuid",
+      "title": "Scenario Floor Id",
+      "type": "string"
+    },
     "start_battery_pct": {
       "title": "Start Battery Pct",
       "type": "number"

@@ -137,8 +137,10 @@ def run_checks(db, run, files_root):
         wall += blocked(g, x, y)
     settings = C.OrgSettings.from_stored(db.get(Organization, run.org_id).settings or {})
     minutes = settings.dup_inspect_min
-    last = None
+    last = floors = None
     if run.scenario_version_id is not None:
+        floors = db.scalar(select(ScenarioVersion.floor_ids).where(ScenarioVersion.org_id == run.org_id,
+            ScenarioVersion.id == run.scenario_version_id))
         scenario = db.scalar(select(ScenarioVersion.scenario_id).where(ScenarioVersion.org_id == run.org_id,
             ScenarioVersion.id == run.scenario_version_id))
         last = db.scalar(select(Run.ended_at).join(ScenarioVersion, (ScenarioVersion.org_id == Run.org_id)
@@ -158,6 +160,8 @@ def run_checks(db, run, files_root):
     walk, socs = walked(run.path_actual)
     measured = {k: v for k, v in (('walk_m', walk), ('start_battery_pct', socs[0] if socs else None),
                                   ('end_battery_pct', socs[-1] if socs else None)) if v is not None}  # 재지 못한 값은 빠짐
+    if floors:
+        measured['scenario_floor_id'] = floors[0]
     return C.RunChecks(**measured, handovers=handovers, path_samples=len(mine), peers_checked=peers, overlap_m=OVERLAP_M, contact_m=CONTACT_M,
         closest_m=round(closest[0], 2) if closest else None, closest_robot=closest[1] if closest else None,
         closest_at=datetime.fromtimestamp(closest[2], start.tzinfo) if closest else None,

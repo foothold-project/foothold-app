@@ -78,6 +78,7 @@ def test_history_checks_overlap_contact_dup_and_falls(scenario):
     assert c['wall_hits'] is None or isinstance(c['wall_hits'], int)
     assert c['walk_m'] == 2.0 and c['start_battery_pct'] == 81.0 and c['end_battery_pct'] == 80.5
     assert c['handovers'] == 1
+    assert c['scenario_floor_id'] == s['started']['floor_id']   # 임무 판의 층 (시뮬 짝 층이 아니라)
 
 
 def test_rehearsal_run_events_only_in_its_report(scenario):
