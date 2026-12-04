@@ -3307,11 +3307,26 @@ class MapEdit(Contract):
     width: MapCoordinate = Field(gt=0, le=100)
 
 
+class MapSimObject(Contract):
+    """23 3D 편집 (시안 u7_5 「새 펌프 · 가로 · 세로 · 높이 · 돌림」 · 조정 12/05 00:27): 시뮬에만 있는 상자 물체.
+    실기 지도 · 길찾기 · 구역에는 쓰지 않고, 이 판과 짝인 시뮬 월드를 띄울 때 바닥 위에 놓인다 (화면은 점선)."""
+    id: str = Field(min_length=1, max_length=128, pattern=r'\S')
+    name: MapNameText = Field(min_length=1, max_length=40, pattern=r'\S')
+    x: MapCoordinate
+    y: MapCoordinate
+    yaw: MapCoordinate
+    sx: float = Field(strict=True, gt=0, le=20)
+    sy: float = Field(strict=True, gt=0, le=20)
+    h: float = Field(strict=True, gt=0, le=5)
+
+
 class MapFeatures(Contract):
     zones: list[MapZone] = Field(max_length=256)
     waypoints: list[MapWaypoint] = Field(max_length=1000)
     connectors: list[MapConnector] = Field(max_length=256)
     edits: list[MapEdit] = Field(max_length=256)
+    # 없음 = 시뮬 물체 없음 (옛 판 · 옛 클라이언트는 이 키를 보내지 않는다)
+    objects: list[MapSimObject] | None = Field(default=None, max_length=64, exclude_if=lambda value: value is None)
 
 
 class ZoneGridCell(Contract):
@@ -3482,11 +3497,11 @@ class MapRollback(Contract):
 
 
 class MapFeatureChange(Contract):
-    kind: Literal['zones', 'waypoints', 'connectors', 'edits']
+    kind: Literal['zones', 'waypoints', 'connectors', 'edits', 'objects']
     key: str
     change: Literal['added', 'removed', 'changed']
-    before: MapZone | MapWaypoint | MapConnector | MapEdit | None
-    after: MapZone | MapWaypoint | MapConnector | MapEdit | None
+    before: MapZone | MapWaypoint | MapConnector | MapEdit | MapSimObject | None
+    after: MapZone | MapWaypoint | MapConnector | MapEdit | MapSimObject | None
     before_index: int | None = Field(default=None, ge=0, le=255)
     after_index: int | None = Field(default=None, ge=0, le=255)
 

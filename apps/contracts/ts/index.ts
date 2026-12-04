@@ -1232,11 +1232,11 @@ export interface MapEdit {
 }
 
 export interface MapFeatureChange {
-  kind: "zones" | "waypoints" | "connectors" | "edits";
+  kind: "zones" | "waypoints" | "connectors" | "edits" | "objects";
   key: string;
   change: "added" | "removed" | "changed";
-  before: MapZone | MapWaypoint | MapConnector | MapEdit | null;
-  after: MapZone | MapWaypoint | MapConnector | MapEdit | null;
+  before: MapZone | MapWaypoint | MapConnector | MapEdit | MapSimObject | null;
+  after: MapZone | MapWaypoint | MapConnector | MapEdit | MapSimObject | null;
   before_index: number | null;
   after_index: number | null;
 }
@@ -1246,6 +1246,7 @@ export interface MapFeatures {
   waypoints: MapWaypoint[];
   connectors: MapConnector[];
   edits: MapEdit[];
+  objects?: MapSimObject[] | null;
 }
 
 export interface MapFloor {
@@ -1268,6 +1269,17 @@ export interface MapName {
 export interface MapRollback {
   base_version_id: string;
   reason: string;
+}
+
+export interface MapSimObject {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  yaw: number;
+  sx: number;
+  sy: number;
+  h: number;
 }
 
 export interface MapSimulationTwin {

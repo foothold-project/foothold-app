@@ -107,6 +107,68 @@
       "title": "MapEdit",
       "type": "object"
     },
+    "MapSimObject": {
+      "additionalProperties": false,
+      "description": "23 3D 편집 (시안 u7_5 「새 펌프 · 가로 · 세로 · 높이 · 돌림」 · 조정 12/05 00:27): 시뮬에만 있는 상자 물체.\n실기 지도 · 길찾기 · 구역에는 쓰지 않고, 이 판과 짝인 시뮬 월드를 띄울 때 바닥 위에 놓인다 (화면은 점선).",
+      "properties": {
+        "h": {
+          "exclusiveMinimum": 0,
+          "maximum": 5,
+          "title": "H",
+          "type": "number"
+        },
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 40,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Name",
+          "type": "string"
+        },
+        "sx": {
+          "exclusiveMinimum": 0,
+          "maximum": 20,
+          "title": "Sx",
+          "type": "number"
+        },
+        "sy": {
+          "exclusiveMinimum": 0,
+          "maximum": 20,
+          "title": "Sy",
+          "type": "number"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "yaw": {
+          "title": "Yaw",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "x",
+        "y",
+        "yaw",
+        "sx",
+        "sy",
+        "h"
+      ],
+      "title": "MapSimObject",
+      "type": "object"
+    },
     "MapWaypoint": {
       "additionalProperties": false,
       "properties": {
@@ -270,6 +332,9 @@
           "$ref": "#/$defs/MapEdit"
         },
         {
+          "$ref": "#/$defs/MapSimObject"
+        },
+        {
           "type": "null"
         }
       ],
@@ -302,6 +367,9 @@
         },
         {
           "$ref": "#/$defs/MapEdit"
+        },
+        {
+          "$ref": "#/$defs/MapSimObject"
         },
         {
           "type": "null"
@@ -341,7 +409,8 @@
         "zones",
         "waypoints",
         "connectors",
-        "edits"
+        "edits",
+        "objects"
       ],
       "title": "Kind",
       "type": "string"
