@@ -14,10 +14,11 @@ import { usePhone, useStopPress } from '../../App';
 import { GAITS, gaitShown } from '../../gait';
 import { TOAST_MS, useToast } from '../../proto/toasts';
 import { leaseNow, rt, useLive } from '../../rt';
-import { SimCam, Stick } from '../u4/robotu4';
+import { GO_RETRY_FOR_MS, GO_RETRY_MS, SimCam, Stick, stopHeld } from '../u4/robotu4';
+import { leaving, scanHash } from '../../menu';
 import { useSimLidar } from '../u4/simsense';
 import { busyRun, scanNext, scanOff, scanRobotTags, scanRobots } from '../scanentry';
-import { SCAN_BUSY_BEAT, scanBusy } from '../../scanbusy';
+import { SCAN_BUSY_BEAT, scanBusy, scanTrip } from '../../scanbusy';
 import { CANCEL_LABEL, CANCEL_YES, devPlain, makers, POST_DONE, NOT_STARTED, notStarted, notStartedLine, ROBOT_CUT, KEEPS_REC, LINK_LOST } from '../mapmake';
 import { demoSlamApi } from '../demoscan';
 import { api, ApiFail } from '../../api';
@@ -42,6 +43,8 @@ export const OFF_PICK = '로봇 연결 안 됨', NO_PICK = '스캔할 로봇 0 �
 export const MOVE_NO_WORLD = '이 층은 시뮬 월드가 없어 시뮬 로봇을 옮길 수 없습니다. 실기 로봇으로 스캔하세요.', MOVE_FAIL = '이 층으로 옮기지 못했습니다.';
 /** 실기가 다른 층에 있을 때 안내(팀장 22:30 3 · 막지 않음) */
 export const REAL_ELSEWHERE = (name: string) => `${name} 은 다른 층에 있습니다. 로봇을 이 층으로 옮긴 뒤 스캔을 시작하세요.`;
+/** 스캔 중 다른 탭 확인 창(시안 scan-ux-1808 1) */
+export const LEAVE_TITLE = '지도 스캔이 진행 중입니다', LEAVE_KEEPS = '나가도 로봇은 계속 스캔합니다. 조종권도 그대로 둡니다.', LEAVE_MOCK = '모의 스캔은 이 화면에서 쌓아 나가면 멈춥니다.';
 export const PAUSED_TEXT = '잠시 멈춤 · 점을 더하지 않습니다(위치 · 녹화는 이어 감). 「이어 하기」 를 누르면 다시 모읍니다.';
 const light = () => typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light';
 const fin = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && x >= 0;
@@ -85,9 +88,30 @@ const postSteps = (j: MappingPostJob, at: Place) => {
 };
 /** 스캔 화면 조종 조각: 조종할 수 있는 로봇(canDrive)만 useServerDrive(키 · 조이스틱 · 조종권 · 정지 = 로봇 탭과 같은 길 하나). 보기만이면 정지 요청만 */
 type Drv = { can: boolean; mine: boolean; sim: boolean; stick: Parameters<typeof Stick>[0]['put']; stopPress: ReturnType<typeof useStopPress>; take: () => void; takeWhy: string; zero: () => void; why: string };
+/** 「스캔 시작」 = 조종권 잡기 + 정지 잠금 풀기(팀장 12/04 18:21 「왜 조종하기도 눌러야 해?」). 누른 로봇 · 시각 · 그때의 STOP 차례.
+ *  풀기는 조종 시작과 같은 길(rt.unlock): 내 조종권 · 잠김 보고 · 로봇 정지 확인(stopHeld) 뒤 한 번, 정지 확인 전 거절(STOP_UNCONFIRMED)은 GO_RETRY_FOR_MS 안에서 조용히 다시.
+ *  사람이 그 뒤 STOP 을 누르면(차례가 바뀜) 풀지 않음 · 리모컨 우선 · 앉음 등 거절은 에이전트 규칙 그대로 */
+export const scanGo: { id: string; at: number; stopN: number | null; sent: number; done: boolean } = { id: '', at: 0, stopN: null, sent: 0, done: true };
+export const SCAN_GO_MS = 15_000;
+export function scanGoStep(id: string, now: number): 'wait' | 'unlock' | 'done' {
+  if (scanGo.done || scanGo.id !== id) return 'done';
+  const l = rt.get(id), s = l.state;
+  if (now - scanGo.at > SCAN_GO_MS || (l.stop?.n ?? null) !== scanGo.stopN) { scanGo.done = true; return 'done'; }
+  if (!l.lease) return 'wait';
+  if (s?.latched === false) { scanGo.done = true; return 'done'; }
+  if (s?.latched !== true || !stopHeld(s)) return 'wait';
+  if (scanGo.sent && now - scanGo.sent < GO_RETRY_MS) return 'wait';
+  if (scanGo.sent && now - scanGo.at > GO_RETRY_FOR_MS + SCAN_GO_MS) { scanGo.done = true; return 'done'; }
+  return 'unlock';
+}
 function Driven({ user, r, children }: { user: User; r: Robot; children: (d: Drv) => ReactNode }) {
   const d = useServerDrive({ user }, r), z = useRef(d.zero); z.current = d.zero;
   useEffect(() => () => z.current(), []);   // 화면을 떠나면 누르던 입력 0(조종권 반납은 useServerDrive)
+  useEffect(() => {   // 스캔 시작이 잡은 조종권의 잠금 풀기(scanGo) · 실시간 프레임마다 다시 봄 + 기다리는 동안 250 ms
+    if (scanGo.done || scanGo.id !== r.id) return undefined;
+    const go = () => { if (scanGoStep(r.id, rt.now()) === 'unlock') { scanGo.sent = rt.now(); d.unlockAsk((why) => { if (!why) return; if (rt.get(r.id).state?.unlock_refused?.reason !== 'STOP_UNCONFIRMED') scanGo.done = true; }); } };
+    go(); const t = setInterval(go, 250); return () => clearInterval(t);
+  });
   return <>{children({ can: true, mine: d.mine, sim: !!d.sim, stick: d.stick, stopPress: d.stopPress, take: d.take, takeWhy: d.takeWhy, zero: d.zero, why: d.why })}</>;
 }
 function Viewed({ r, children }: { r: Robot; children: (d: Drv) => ReactNode }) {
@@ -219,6 +243,26 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const lioRe = useLioRestart(p) && (st === 'RUNNING' || st === 'UNKNOWN' || st === 'STARTING');   // Point-LIO 재시작 한 줄: 그 스캔이 끝날 때까지 지도 칸 위 상태 한 자리(W123)
   const lang = useLang();
   const title = place ? `${mapName(place.building.name, lang)} ${mapName(place.floor.name, lang)}` : '';
+  // 스캔 둔 채 다른 탭(팀장 12/04 18:21 · 시안 scan-ux-1808): 실기 스캔이 도는 동안 위쪽 알림에 적고 · 조종권은 화면 밖에서도 쥠(rt.holdScan · 창 숨김에도 놓지 않음).
+  // 모의 스캔은 이 화면이 쌓으므로 떠나면 멈춤 = 「둔 채 이동」 없이 묻기만
+  const tripOn = !!chosen && !mock && !!cur;
+  useEffect(() => { scanTrip.setHere(true); return () => scanTrip.setHere(false); }, []);
+  const tripStart = useRef(0); if (!tripOn) tripStart.current = 0; else if (!tripStart.current) tripStart.current = Date.now() - (fin(p?.elapsed_s) ? p!.elapsed_s! * 1000 : 0);
+  const tripWas = useRef(false);   // 이 화면에서 스캔이 돌다가 끝남 = 알림 · 화면 밖 조종권을 놓음(열자마자 진행을 받기 전에는 놓지 않음 · 알림에서 돌아온 때)
+  useEffect(() => {
+    if (tripOn && cur) { tripWas.current = true; scanTrip.set({ robot: cur.id, name: cur.name, place: title, at: tripStart.current, href: scanHash(a.floor) }); scanTrip.hold(cur.id, () => rt.holdScan(cur.id)); return; }
+    if (tripWas.current) { tripWas.current = false; scanTrip.end(); }
+  }, [tripOn, cur?.id, title]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const [leaveAsk, setLeaveAsk] = useState<null | (() => void)>(null);
+  const asking = !!chosen;
+  useEffect(() => {
+    if (!asking) return undefined;
+    const ask = (go: () => void) => setLeaveAsk(() => go);
+    leaving.tab = ask;
+    return () => { if (leaving.tab === ask) leaving.tab = null; };
+  }, [asking]);
+  useEffect(() => { if (!asking) setLeaveAsk(null); }, [asking]);
+  const leaveGo = (end: boolean) => { const go = leaveAsk; setLeaveAsk(null); leaving.tab = null; if (end) { if (mock) mk.finish(); else void act('save'); } go?.(); };
   const at = place!;   // 처리 화면(u7_8)은 이 층 세션일 때만(p) = 층이 정해져 있음
   const code = (p?.sources?.point_lio as { reason_code?: string } | undefined)?.reason_code;
   const gpv = p?.glim_preview ?? null;   // GLIM 칸만(로봇 화살표 · Point-LIO 조각은 기준이 달라 뺌) · 칸 검사 · 상한은 SlamView
@@ -241,6 +285,14 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   // 서버 끊김 = 동작 단추 모두 회색 · 누름 없음(섬은 앱 「서버 연결 끊김」 하나 · W139 S2-2)
   const linkAt = rt.link().at, serverDown = linkAt === 'lost' || linkAt === 'denied';
   // free = 답을 기다리는 중에도 누름(취소 · W134: 저장 답이 늦어도 취소는 보냄)
+  /** 스캔 시작 = 그 로봇 조종권 잡기(조종 시작과 같은 d.take) + 잡은 뒤 잠금 풀기(scanGo) + 스캔. 조종할 수 없는 로봇(보기만) · 이미 쥔 조종권은 스캔만 */
+  const withDrive = (d: Drv, f: () => void) => () => {
+    if (cur && d.can && !moving) {
+      scanGo.id = cur.id; scanGo.at = rt.now(); scanGo.stopN = rt.get(cur.id).stop?.n ?? null; scanGo.sent = 0; scanGo.done = false;
+      if (!d.mine) { if (d.takeWhy) setSay(d.takeWhy); else { setSay(''); d.take(); } }
+    }
+    f();
+  };
   const rbtn = (k: string, d: string, text: string, on: () => void, opt: { pri?: boolean; off?: boolean; free?: boolean } = {}) => { const no = opt.off || (busy && !opt.free) || serverDown; return <div key={k} className="g dk btn" role="button" tabIndex={0} aria-disabled={no || undefined} data-scan-act={k}
     style={opt.pri && !no ? { background: 'linear-gradient(180deg,rgba(0,195,137,.55),rgba(0,195,137,.40))', borderColor: 'rgba(0,195,137,.5)' } : undefined}
     onClick={() => { if (!no) on(); }}
@@ -480,22 +532,30 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
         onClick={() => { if (moving) return; if (d.mine) { d.zero(); rt.release(cur.id); } else if (d.takeWhy) setSay(d.takeWhy); else { setSay(''); d.take(); } }}><Ic d={I.joy} s={18} />{d.mine ? '조종 끝내기' : '조종 시작'}</div>
         : (locked || moving) && <div className="g dk btn" role="button" tabIndex={0} aria-disabled data-scan-drive="locked" title={locked ? '로봇을 먼저 고르세요' : undefined}><Ic d={I.joy} s={18} />조종 시작</div>}
       {/* 진행 상황을 한 번도 못 받음 = 취소는 살아 있음(누르면 한 번 더 읽고 열린 세션을 취소 · app-lx 04:41) */}
-      {mock ? (mp === 'idle' ? rbtn('start', I.ok, '스캔 시작', mk.start, { pri: true, off: !!mk.why || locked || moving })
+      {mock ? (mp === 'idle' ? rbtn('start', I.ok, '스캔 시작', withDrive(d, mk.start), { pri: true, off: !!mk.why || locked || moving })
         : mp === 'done' ? <>{rbtn('mock-list', I.ok, '지도 목록으로', toList, { pri: true })}{rbtn('mock-ply', I.box, '점구름 받기', mk.download)}{rbtn('mock-again', I.play, '다시 스캔', mk.reset)}</>
         : <>{mp === 'paused' ? rbtn('resume', I.play, '이어 하기', mk.resume, { pri: true }) : rbtn('pause', I.pause, '잠시 멈춤', mk.pause)}
           {rbtn('finish', I.ok, '스캔 끝내기', () => { setMockAsk(false); mk.finish(); }, { pri: true, off: !mk.stat.pts })}
           {mockAsk ? rbtn('cancel-yes', I.x, CANCEL_YES, () => { setMockAsk(false); mk.reset(); }) : rbtn('cancel', I.x, CANCEL_LABEL, () => setMockAsk(true))}</>) : <>
       {m.prog === undefined && !!m.poll && (m.ask ? rbtn('cancel-yes', I.x, CANCEL_YES, () => act('cancel'), { free: true }) : rbtn('cancel', I.x, CANCEL_LABEL, () => m.setAsk(true), { free: true }))}
       {m.open && !m.here ? null : !st
-        ? rbtn('start', I.ok, '스캔 시작', () => act('start'), { pri: true, off: !place || !robot || scanOff(robot) || m.prog === undefined || locked })
+        ? rbtn('start', I.ok, '스캔 시작', withDrive(d, () => act('start')), { pri: true, off: !place || !robot || scanOff(robot) || m.prog === undefined || locked })
         : <>{/* A1 잠시 멈춤 · 이어 하기(POST slam/pause · resume · 진행 paused) · 스캔 중(STARTING · RUNNING · UNKNOWN)만 */}
           {p?.paused ? rbtn('resume', I.play, '이어 하기', () => act('resume'), { pri: true, off: !PAUSABLE.has(st ?? '') })
             : rbtn('pause', I.pause, '잠시 멈춤', () => act('pause'), { off: !PAUSABLE.has(st ?? '') })}
           {/* 시작 안 된 스캔: 끝낼 것이 없음 → 그 자리 = 다시 시작(새 slam/start · 새 session_id · mai 03:45) */}
-          {nost ? rbtn('restart', I.play, '다시 시작', () => act('start'), { pri: true, off: !place || !robot || scanOff(robot) })
+          {nost ? rbtn('restart', I.play, '다시 시작', withDrive(d, () => act('start')), { pri: true, off: !place || !robot || scanOff(robot) })
             : !m.isStale && rbtn('finish', I.ok, m.stuck ? (m.asked || st === 'FAILED' ? '다시 저장' : '스캔 끝내기') : '스캔 끝내기', () => act('save'), { pri: true, off: !(st === 'RUNNING' || m.stuck) })}
           {m.ask ? rbtn('cancel-yes', I.x, CANCEL_YES, () => act('cancel'), { free: true }) : rbtn('cancel', I.x, CANCEL_LABEL, () => m.setAsk(true), { free: true })}</>}</>}
       {lease(d)}
+      {leaveAsk && <><div className="veil" style={{ inset: 0 }} onClick={() => setLeaveAsk(null)} />
+        <div className="g modal" style={{ width: '440px' }} role="alertdialog" aria-modal="true" aria-label={LEAVE_TITLE} data-scan-leave-ask onKeyDown={(e) => { if (e.key === 'Escape') setLeaveAsk(null); }}>
+          <span className="ttl" style={{ fontSize: '18px', fontWeight: 800 }}>{LEAVE_TITLE}</span>
+          <p className="mu2" style={{ fontSize: '14px', fontWeight: 600, marginTop: '10px', lineHeight: 1.6 }} translate="no">{[cur?.name, title, mock ? (mk.stat.pts ? `${points(mk.stat.pts)} 점` : '') : p && fin(p.elapsed_s) ? [clock(p.elapsed_s), fin(p.point_count) && `${points(p.point_count)} 점`].filter(Boolean).join(' · ') : ''].filter(Boolean).join(' · ')}<br />{mock ? LEAVE_MOCK : LEAVE_KEEPS}</p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '18px' }}>
+            <button type="button" className="btnp mbtn" autoFocus onClick={() => setLeaveAsk(null)} data-scan-leave="stay">스캔 화면에 머무르기</button>
+            <button type="button" className="mbtn sec" onClick={() => leaveGo(true)} data-scan-leave="save">스캔 끝내고 저장</button>
+            {!mock && <button type="button" className="mbtn" style={{ background: 'transparent', color: 'var(--mu2)' }} onClick={() => leaveGo(false)} data-scan-leave="keep">스캔 둔 채 이동</button>}</div></div></>}
       {/* 이 화면의 큰 「정지」 는 뺌(팀장 12/03 22:30 그림 252 1 · 정지는 머리줄 「모두 정지」 · 키보드 Space 는 useServerDrive 그대로) */}
     </div>
   </div>;

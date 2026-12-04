@@ -12,7 +12,8 @@ import type { User as ApiUser } from '../../contracts/ts';
 import { BrandLogo } from './BrandLogo';
 import { api } from './api';
 import { ROBOTS, ROLE_NAME, RUN_END, USERS, idleSim, lost, lostText, myRobots, robotsFor, runOn, eunNeun, setBatteryLevels, type Robot, type User } from './fake';
-import { PC_BOTTOM, PC_TABS, PHONE_HOME, PHONE_SCAN, PHONE_V4, isTopTab, labelOf, leaving, oldScenario, tabTop, scanFloorOf, tabFromHash, tabsFor, type Tab, type TabId } from './menu';
+import { ScanIsle } from './scanisle';
+import { PC_BOTTOM, PC_TABS, PHONE_HOME, PHONE_SCAN, PHONE_V4, isTopTab, labelOf, leaveAsk, oldScenario, tabTop, scanFloorOf, tabFromHash, tabsFor, type Tab, type TabId } from './menu';
 import { linkInvite, onLinkInvite } from './linkinvite';
 import { ANSWER_FAIL, ANSWER_LOST, HIDDEN_RUN_WHY, HIDDEN_STOP, HIDDEN_WHY, holderOf, inUse, leaseNow, leaseParty, now, rt, useRt, withLive, type Live } from './rt';
 import { TAB_NOTE, isReal, resumeAll, resumePlan, type FleetNote } from './fleetunlock';
@@ -459,7 +460,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   // 지도 편집을 저장하지 않았으면 다른 탭으로 가는 주소 바꿈(메뉴·뒤로 가기)을 되돌리고 그 화면에 묻는다
   useEffect(() => {
     const f = (e: HashChangeEvent) => {
-      const h = location.hash, ask = leaving.ask;
+      const h = location.hash, ask = leaveAsk();
       // 편집 중인 탭 = 떠나는 주소의 탭(시뮬 탭도 지도·시나리오 편집 — SIM-REAL-SPLIT). 이전 주소를 모르면 지도 탭
       const back = (e.oldURL && new URL(e.oldURL).hash) || '#/map';
       // 옛 시나리오 주소도 지도 탭을 다시 그리고 층을 옮기므로 같은 확인을 거친다(REVIEW-260 B1) — 취소하면 지금 편집·선택 그대로
@@ -567,7 +568,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const link = (t: Tab, cls: string) => {
     const badge = t.id === 'approval' ? dash.d?.approvals_pending ?? 0 : 0;   // 서버 수 그대로: 총괄 = 조직 전체 대기, 운영 관리자 = 내 대기 요청
     return <a key={t.id} className={`${cls}${t.id === navTab ? ' cur' : ''}`} href={`#/${t.id}`} aria-current={t.id === navTab ? 'page' : undefined}
-      aria-label={badge ? `${labelOf(t, user.role)} ${badge}건` : undefined} onClick={(e) => { const tt = t.id; if (isTopTab(tt)) { const top = () => { tabTop[tt] = true; if (tab === tt) setMapN((x) => x + 1); }; if (tab === tt && leaving.ask) { e.preventDefault(); leaving.ask(() => { top(); location.hash = `#/${tt}`; }); return; } top(); } if (!leaving.ask) { away.current = null; setWant(`#/${t.id}`); } }}>
+      aria-label={badge ? `${labelOf(t, user.role)} ${badge}건` : undefined} onClick={(e) => { const tt = t.id; if (isTopTab(tt)) { const top = () => { tabTop[tt] = true; if (tab === tt) setMapN((x) => x + 1); }; if (tab === tt && leaveAsk()) { e.preventDefault(); leaveAsk()!(() => { top(); location.hash = `#/${tt}`; }); return; } top(); } if (!leaveAsk()) { away.current = null; setWant(`#/${t.id}`); } }}>
       {t.icon}{labelOf(t, user.role)}{badge > 0 && <span className="fh-badge" aria-hidden="true">{badge}</span>}</a>;
   };
 
@@ -738,7 +739,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     /** 경보 칸 «K-05 정지» = 그 로봇 한 대에 기존 정지(halt · rt.stop), STOP 단추가 대상 로봇에 하는 것과 같은 길 */
     const stopOne = (id: string) => { const r = stops.find((x) => x.id === id); if (r) halt([r]); };
     // 위쪽 탭 「지도」 · 「임무」 = 언제나 그 탭 맨 위 화면(팀장 12/03 20:32). 이미 지도 탭이면 주소가 같아 바뀜 알림이 없으므로 다시 그린다 · 저장 안 한 편집은 먼저 묻는다
-    const goTab = (id: string) => { const h = `#/${id}`; if (isTopTab(id)) { const top = () => { tabTop[id] = true; if (tab === id) setMapN((x) => x + 1); }; if (tab === id && leaving.ask) { leaving.ask(() => { top(); location.hash = h; }); return; } top(); } if (!leaving.ask) { away.current = null; setWant(h); } location.hash = h; };
+    const goTab = (id: string) => { const h = `#/${id}`; if (isTopTab(id)) { const top = () => { tabTop[id] = true; if (tab === id) setMapN((x) => x + 1); }; if (tab === id && leaveAsk()) { leaveAsk()!(() => { top(); location.hash = h; }); return; } top(); } if (!leaveAsk()) { away.current = null; setWant(h); } location.hash = h; };
     const u6 = tab === 'missions' && !simOpen;   // 임무 = 시안 u6
     const barTabs = [...PC_TABS.filter((t) => !t.hidden), PC_BOTTOM].map((t) => ({ id: t.id, label: labelOf(t, user.role) }));
     const u8 = tab === 'history' && !simOpen;   // 기록 = 시안 u8 화면을 .proto 바로 아래(screens/historyu8.tsx), 폰은 옛 판
@@ -781,6 +782,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       {/* 알림 자리: 머리줄과 같은 층(.proto 바로 아래) · 머리줄 위에 보이고 눌림(Codex P1) */}
       <div className={`fh ap-top${light ? ' light' : ''}`}>{bandEl}</div>
       {/* 시안 u11_1: 내가 조종 중인 로봇에 조종권 요청이 오면 어느 탭에서나 창(머리줄 STOP 은 창 위에 그대로) */}
+      {/* 스캔 둔 채 다른 탭: 위쪽 가운데 알림(팀장 12/04 18:21 · scanisle.tsx) */}
+      <Guard quiet><ScanIsle away={navTab !== 'map'} /></Guard>
       <Guard quiet><PcAsk robots={pool} admin={user.role === 'ORG_ADMIN'} /></Guard>
       <Guard quiet><HandoverWin robots={pool} me={user.id} /></Guard>
       <div className={`fh${light ? ' light' : ''}`}><Guard quiet><DurationWin robots={pool} /></Guard></div>

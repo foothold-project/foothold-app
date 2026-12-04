@@ -22,3 +22,19 @@ export const scanBusy = {
 export const SCAN_BUSY_BEAT = TTL_MS;
 /** 배지 글(관제 타일 · 로봇 탭 줄 · 상태 낱말이 같은 글) */
 export const SCAN_BADGE = '지도 스캔 중';
+
+/** 스캔 둔 채 다른 탭(팀장 12/04 18:21 · 시안 scan-ux-1808): 스캔 화면이 진행 중인 스캔을 적고(set), 화면에 있는 동안 here.
+ *  hold = 조종권을 화면 밖에서도 쥐는 풀기 함수(rt.holdScan) · 스캔이 끝나면 놓는다(unhold). 위쪽 알림(scanisle.tsx)이 이것만 읽는다 */
+export type ScanTrip = { robot: string; name: string; place: string; at: number; href: string };
+let trip: ScanTrip | null = null, here = false, holdId = '', unhold: (() => void) | null = null;
+export const scanTrip = {
+  get: () => trip,
+  here: () => here,
+  set: (t: ScanTrip | null) => { if (JSON.stringify(t) === JSON.stringify(trip)) return; trip = t; tell(); },
+  setHere: (v: boolean) => { if (here === v) return; here = v; tell(); },
+  hold: (id: string, take: () => () => void) => { if (holdId === id) return; scanTrip.unhold(); holdId = id; unhold = take(); },
+  held: () => holdId,
+  unhold: () => { const f = unhold; unhold = null; holdId = ''; f?.(); },
+  /** 끝: 조종권을 놓고 알림을 지움 */
+  end: () => { scanTrip.unhold(); scanTrip.set(null); },
+};

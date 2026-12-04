@@ -341,6 +341,8 @@ let retry: ReturnType<typeof setTimeout> | undefined, beat: ReturnType<typeof se
 /** 조종 화면 없이 조종권을 쥐는 곳(모두 재개 · keep) 수. 조종권은 cmd 로만 이어짐(마지막 cmd 뒤 15 s · app-lx 18:04) → 화면이 없으면 rt 가 KEEP_MS 마다 0 을 보냄.
  *  조종 화면 입력 고리(50 ms)가 보내는 동안은 그 고리만(마지막 cmd 뒤 KEEP_GAP_MS 안이면 쉼) = 로봇마다 보내는 곳 하나 · seq 하나(++seq).
  *  보기만 하는 화면(watch 만 · cmd 없음: 임무 실행 · 로봇 탭 보기 등)이 열려도 0 은 이어 감(reviewer 17d2c3d2) */
+/** 지도 스캔 중이라 화면 · 탭을 떠나도 쥐는 로봇(holdScan 수) */
+const scanHold = new Map<string, number>();
 const keepers = new Map<string, number>(), lastZero = new Map<string, boolean>();
 /** 화면을 숨겨 조종권을 돌려놓은 뒤(lease cause screen_hidden) 안내 */
 export const HIDDEN_BACK = '화면을 떠나 있어서 멈추고 조종권을 돌려놓았습니다';
@@ -717,7 +719,7 @@ function onLease(m: ScreenLeaseUpdate) {
   set(m.robot, p);
   if (lease && !robots.includes(m.robot)) { lent.add(m.robot); robots = [...robots, m.robot]; subscribe(); }   // 허가로 쥠 = 상태를 받음(서버가 ROBOT_READ 를 빌려줌)
   else if (!lease && lent.has(m.robot) && !leaseParty(m.robot)) { lent.delete(m.robot); robots = robots.filter((x) => x !== m.robot); leaseSeen.delete(m.robot); subscribe(); }
-  if (lease && (!active.get(m.robot) || hiddenPage())) leave(m.robot);   // 떠났거나 숨긴 화면은 조종권을 갖지 않는다
+  if (lease && (!active.get(m.robot) || (hiddenPage() && !scanHold.get(m.robot)))) leave(m.robot);   // 떠났거나 숨긴 화면은 조종권을 갖지 않는다
 }
 
 function onRequested(m: ScreenLeaseRequested) {
@@ -799,7 +801,7 @@ function leave(id: string, hidden = hiddenPage()) {
   if (l.lease) gone.add(l.lease);
   set(id, { lease: null, busy: null, neutral: false, incoming: kept(l), notice: undefined });   // «계속 조종합니다» 같은 앞 안내를 남기지 않음 · 담당자 · 총괄 경로 허가 창은 남김(A4 · 조정 19:31)
 }
-const onVisible = () => { if (hiddenPage()) for (const [id] of live) leave(id); };
+const onVisible = () => { if (hiddenPage()) for (const [id] of live) if (!scanHold.get(id)) leave(id); };   // 지도 스캔 중인 로봇은 창을 숨겨도 쥔 채(팀장 12/04 18:21 · holdScan) · 창을 닫는 pagehide 는 그대로 돌려줌
 const onPageHide = () => { for (const [id] of live) leave(id, true); };
 
 export const rt = {
@@ -843,7 +845,7 @@ export const rt = {
     document.removeEventListener('visibilitychange', onVisible); removeEventListener('pagehide', onPageHide);
     era.abort(); era = new AbortController(); drop(1000); inputOff.clear(); lastSrc.clear();   // 다음 사람에게 앞 사람의 장치 끔 기록을 넘기지 않음
     for (const id of [...cutWait.keys()]) cutDrop(id);
-    live.clear(); last.clear(); gens.clear(); active.clear(); keepers.clear(); lastZero.clear(); cmdAt.clear(); cmdKeep.clear(); drivers.clear(); gone.clear(); lent.clear(); waiting.clear(); revoked.clear(); lastRevoked = null; leaseSeen.clear(); lost.clear(); takeOn = false; leftStops = []; leftGoing.clear(); pairingQr = null;   // 로그아웃 · 다시 로그인: 옛 실시간 lease 기록을 남기지 않음(Codex ae6b4573 P2)
+    live.clear(); last.clear(); gens.clear(); active.clear(); keepers.clear(); scanHold.clear(); lastZero.clear(); cmdAt.clear(); cmdKeep.clear(); drivers.clear(); gone.clear(); lent.clear(); waiting.clear(); revoked.clear(); lastRevoked = null; leaseSeen.clear(); lost.clear(); takeOn = false; leftStops = []; leftGoing.clear(); pairingQr = null;   // 로그아웃 · 다시 로그인: 옛 실시간 lease 기록을 남기지 않음(Codex ae6b4573 P2)
     link = { at: 'idle' }; emit();
   },
   /** 상태를 받을 로봇이 바뀜(목록 갱신으로 담당이 바뀜 등): 빠진 로봇은 조종권을 돌려주고 상태를 지우며, 열려 있으면 sub 를 다시 보낸다.
@@ -868,6 +870,11 @@ export const rt = {
   driving(id: string) {
     drivers.set(id, (drivers.get(id) ?? 0) + 1);
     return () => { const k = (drivers.get(id) ?? 1) - 1; if (k > 0) drivers.set(id, k); else drivers.delete(id); };
+  },
+  /** 지도 스캔 중(팀장 12/04 18:21): keep 과 같고(화면 없이 0 심장 박동) + 창 숨김(screen_hidden)으로도 돌려주지 않음. 닫으면 keep 처럼 마지막이 돌려줌 */
+  holdScan(id: string) {
+    scanHold.set(id, (scanHold.get(id) ?? 0) + 1); const un = rt.keep(id);
+    return () => { const k = (scanHold.get(id) ?? 1) - 1; if (k > 0) scanHold.set(id, k); else scanHold.delete(id); un(); };
   },
   keep(id: string) {
     keepers.set(id, (keepers.get(id) ?? 0) + 1); const un = rt.watch(id);
@@ -1060,7 +1067,7 @@ export const rt = {
   cmd(id: string, [fx, fw]: [number, number], fy = 0, stale = false, source?: CmdSource) {   // 화면은 이번 입력 세대에 새로 누른 입력만 보낸다(inputGen). stale = 앞 세대 입력이 아직 눌림 → 0·«중립 확인 중»
     const l = get(id), s = l.stop;
     if (!l.lease) return;
-    if (hiddenPage()) return leave(id);
+    if (hiddenPage() && !scanHold.get(id)) return leave(id);
     let axes = [fx, fy, fw];
     // STOP 을 보낸 뒤 이 STOP 의 새 세대 보고(stop_gen > g0 — 잠김이든 해제든)가 오기 전에는 0(RV-426 ②). 거절된 STOP·그 뒤 새로 받은 조종권은 기다리지 않음
     const stopping = stopPending(l);

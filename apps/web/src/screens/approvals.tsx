@@ -130,6 +130,9 @@ export function Approvals(c: Pick<Ctx, 'user' | 'cancel' | 'focus' | 'dash'>) {
 const PRE = 4;
 /** 배정 결재 STALE(서버 transition_assignment): 요청 뒤 시나리오 보관·로봇 담당 바뀜·로봇 지움·시나리오 층 지도 바뀜·배정이 이미 끝남 */
 const STALE_ASSIGN = '요청 이후 배정 대상이 바뀌어(시나리오 보관, 로봇 담당 변경·삭제, 시나리오 층의 지도 변경 등) 이 배정 요청은 적용할 수 없습니다. 시나리오 화면에서 다시 배정을 요청하세요.';
+/** 총괄 자기 요청 바로 반영(팀장 12/04 18:21): 확인 창 글 · 기록 표시 */
+export const SELF_ASK = '바로 반영할까요? 다른 총괄의 결재 없이 지금 반영하고, 결재 기록에 자기 반영으로 남습니다.', SELF_DONE = '자기 반영';
+export const selfApplied = (a: Approval) => a.status === 'APPROVED' && !!a.decider && a.decider.id === a.requester.id;
 const DONE = { approve: '승인했습니다.', reject: '반려했습니다. 요청자가 반려 이유를 봅니다.', cancel: '요청을 취소했습니다.' };
 type Act = keyof typeof DONE;
 
@@ -139,7 +142,7 @@ type Act = keyof typeof DONE;
 function Detail({ id, me, admin, cancel, done, recheck, seen, first }: { id: string; me: string; admin: boolean; cancel?: AbortSignal; done: (id: string, m: Msg) => void; recheck: () => void; seen: (d: ApprovalDetail) => void; first?: Promise<ApprovalDetail> }) {
   const [d, setD] = useState<ApprovalDetail | null>(null), [err, setErr] = useState(''), [n, setN] = useState(0), [loading, setLoading] = useState(true), then = useRef('');
   const [v, setV] = useState<MapVersion | null>(null), [vErr, setVErr] = useState(''), [vn, setVn] = useState(0);
-  const [comment, setComment] = useState(''), [reason, setReason] = useState(''), [rejecting, setRejecting] = useState(false), [ask, setAsk] = useState(false);
+  const [comment, setComment] = useState(''), [reason, setReason] = useState(''), [rejecting, setRejecting] = useState(false), [ask, setAsk] = useState(false), [selfAsk, setSelfAsk] = useState(false);
   const [busy, setBusy] = useState(false), sending = useRef(false), [msg, setMsg] = useState<Msg>(null);
   useEffect(() => {
     let live = true;   // 다시 받기가 겹치면 지난 요청의 늦은 답은 버린다
@@ -176,8 +179,9 @@ function Detail({ id, me, admin, cancel, done, recheck, seen, first }: { id: str
     try {
       const body = comment.trim() || null;
       await (a === 'approve' ? api.approve(d.id, body, cancel) : a === 'reject' ? api.reject(d.id, reason.trim(), cancel) : api.cancelApproval(d.id, cancel)).then(fit(isWritten));   // 빈·어긋난 200 = 불확실(status 0)
-      done(d.id, { text: a === 'approve' && p ? `승인했습니다. 이제 ${p.floor_name}의 승인 판은 판 ${p.target_version_number}입니다. 다음 실행부터 이 판을 씁니다.`
-        : a === 'approve' && ap ? `승인했습니다. 이제 ${ap.robot_name}에 ${ap.scenario_name} 판 ${ap.scenario_version}이 배정됐습니다.` : DONE[a], ok: true });
+      const said = a === 'approve' && p ? `승인했습니다. 이제 ${p.floor_name}의 승인 판은 판 ${p.target_version_number}입니다. 다음 실행부터 이 판을 씁니다.`
+        : a === 'approve' && ap ? `승인했습니다. 이제 ${ap.robot_name}에 ${ap.scenario_name} 판 ${ap.scenario_version}이 배정됐습니다.` : DONE[a];
+      done(d.id, { text: a === 'approve' && mine ? said.replace('승인했습니다.', '바로 반영했습니다.') : said, ok: true });
     } catch (x) {
       const f = x as ApiFail;
       if (f.code === 'CANCELED') return;
@@ -220,9 +224,14 @@ function Detail({ id, me, admin, cancel, done, recheck, seen, first }: { id: str
       : vErr ? <div className="fh-row"><p className="fh-msg" role="alert">{vErr}</p><button type="button" className="btn" onClick={() => setVn(vn + 1)}>다시 시도</button></div>
       : <p className="lv-note" role="status">요청한 지도 판을 불러오는 중…</p>)}
     <Line k="요청 이유"><span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{d.reason?.trim() || '이유 없음'}</span></Line>
-    {d.decider && <Line k="처리"><span>{d.decider.display_name}{d.decided_at ? ` · ${when(d.decided_at)}` : ''}</span></Line>}
+    {d.decider && <Line k="처리"><span data-decider>{d.decider.display_name}{d.decided_at ? ` · ${when(d.decided_at)}` : ''}{selfApplied(d) ? ` · ${SELF_DONE}` : ''}</span></Line>}
     {d.decision_comment && <Line k={d.status === 'REJECTED' ? '반려 이유' : '의견'}><span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{d.decision_comment}</span></Line>}
-    {open && mine && !lp && <div className="fh-row"><button type="button" className="btn" disabled={lock} onClick={() => run('cancel')}>요청 취소</button></div>}
+    {/* 총괄의 자기 요청 = 「바로 반영」 확인 창 하나(팀장 12/04 18:21 · 서버가 결재 기록에 자기 반영 self_applied) · 취소는 그대로 */}
+    {open && mine && !lp && <div className="fh-row">{admin && (p || ap) && <button type="button" className="btn pri" disabled={lock || selfAsk} onClick={() => { setMsg(null); setSelfAsk(true); }} data-self-apply>바로 반영</button>}
+      <button type="button" className="btn" disabled={lock || selfAsk} onClick={() => run('cancel')}>요청 취소</button></div>}
+    {open && mine && selfAsk && <div className="fh-row" role="group" aria-label="확인" data-self-apply-ask><span>{SELF_ASK}</span>
+      <button type="button" className="btn pri" disabled={lock} onClick={() => { setSelfAsk(false); approve(); }}>반영</button>
+      <button type="button" className="btn" disabled={busy} onClick={() => setSelfAsk(false)}>닫기</button></div>}
     {open && admin && !mine && (p || ap) && <>
       <label className="fh-field"><span>의견(선택)</span><input className="inp" maxLength={2000} value={comment} disabled={lock} onChange={(e) => setComment(e.target.value)} /></label>
       <div className="fh-row"><button type="button" className="btn" disabled={lock || ask} aria-pressed={rejecting} onClick={() => { setRejecting(!rejecting); setAsk(false); setMsg(null); }}>반려</button>
