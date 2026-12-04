@@ -34,19 +34,41 @@ def test_approval_revalidates_deleted_connector_pair_and_preserves_pending(maps)
     assert http.get(P + '/notifications', headers=operator).json() == notices
 
 
-def test_promoted_requester_can_only_cancel_and_receives_no_own_decision_notice(maps, seeded):
+def test_promoted_requester_cannot_reject_own_and_cancel_still_works(maps, seeded):
     http, admin, operator, floor, image = setup(maps)
     _, row = request(http, operator, floor, image)
     response = http.patch(P + f'/users/{seeded["users"]["one"]}', headers=admin, json={'role': 'ORG_ADMIN'})
     assert response.status_code == 200
     path = P + f'/approvals/{row["id"]}'
-    for action, body in [('approve', {}), ('reject', {'reason': '본인 반려'})]:
-        response = http.post(path + '/' + action, headers=operator, json=body)
-        assert response.status_code == 403 and response.json()['error']['code'] == 'FORBIDDEN'
-        assert http.get(path, headers=admin).json()['status'] == 'PENDING'
-        assert current(http, admin)['approved_version_id'] is None
+    response = http.post(path + '/reject', headers=operator, json={'reason': '본인 반려'})
+    assert response.status_code == 403 and response.json()['error']['code'] == 'FORBIDDEN'
+    assert http.get(path, headers=admin).json()['status'] == 'PENDING'
+    assert current(http, admin)['approved_version_id'] is None
     assert http.post(path + '/cancel', headers=operator).status_code == 200
     assert http.get(P + '/notifications', headers=operator).json()['items'] == []
+
+
+def test_admin_self_apply_own_request_records_self_applied(maps, seeded):
+    """팀장 12/04 18:21: 총괄의 자기 요청은 확인 한 번으로 바로 반영 · 결재 기록에 자기 반영 표시."""
+    http, admin, operator, floor, image = setup(maps)
+    pending, row = request(http, admin, floor, image)
+    path = P + f'/approvals/{row["id"]}'
+    done = http.post(path + '/approve', headers=admin)
+    assert done.status_code == 200, done.text
+    value = done.json()
+    assert value['status'] == 'APPROVED' and value['decider']['id'] == value['requester']['id'] == str(seeded['users']['admin'])
+    assert value['decided_at'].endswith('Z')
+    assert current(http, admin)['approved_version_id'] == pending['id']
+    events = http.get(P + '/events?category=APPROVAL', headers=admin).json()['items']
+    decided = [e for e in events if e['code'] == 'APPROVAL_DECIDED']
+    assert len(decided) == 1 and decided[0]['data']['self_applied'] is True
+    # 남의 요청 승인은 그대로 self_applied 거짓, 운영자는 자기 요청을 반영할 수 없다
+    _, other = request(http, operator, floor, image, pending['id'])
+    assert http.post(P + f'/approvals/{other["id"]}/approve', headers=operator).status_code == 403
+    assert http.post(P + f'/approvals/{other["id"]}/approve', headers=admin).status_code == 200
+    events = http.get(P + '/events?category=APPROVAL', headers=admin).json()['items']
+    flags = sorted(e['data']['self_applied'] for e in events if e['code'] == 'APPROVAL_DECIDED')
+    assert flags == [False, True]
 
 
 def test_decision_kind_and_canonical_notification_preference(maps):

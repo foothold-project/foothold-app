@@ -44,7 +44,8 @@ def record(db, approval, actor, version, code, *, approved=None):
                 {'floor_id': str(version.floor_id), 'map_version_id': str(version.id)}),
             'base_version_id': str(approval.base_ref_id) if approval.base_ref_id else None,
             'number': db.get(ScenarioVersion, version.scenario_version_id).number if approval.kind == 'SCENARIO_ASSIGNMENT' else version.number, 'reason': approval.reason,
-            'decision_comment': approval.decision_comment, 'approved': approved})
+            'decision_comment': approval.decision_comment, 'approved': approved,
+            'self_applied': code == 'APPROVAL_DECIDED' and approved is True and actor.id == approval.requester_id})
     if approval.kind == 'SCENARIO_ASSIGNMENT':
         original = db.get(ScenarioVersion, version.scenario_version_id)
         effective = effective_version(db, original)
@@ -211,8 +212,10 @@ def transition(db, row, user, status, comment, fail):
     # Caller holds the approval row. All terminal transitions pass this guard.
     if row.status != 'PENDING':
         fail(409, 'ALREADY_DECIDED', '이미 끝난 요청입니다. 결재 목록을 새로 확인하세요.')
-    if status != 'CANCELED' and row.requester_id == user.id:
-        fail(403, 'FORBIDDEN', '본인이 요청한 결재는 취소만 할 수 있습니다. 다른 총괄에게 처리를 요청하세요.')
+    # 총괄이 올린 자기 요청은 확인 한 번으로 바로 반영 (팀장 12/04 18:21). 반려는 여전히 본인 불가 (취소를 씀),
+    # 승격 전에 올린 요청도 지금 총괄이면 반영. 기록에 self_applied 로 남는다 (record).
+    if status != 'CANCELED' and row.requester_id == user.id and not (status == 'APPROVED' and user.role == 'ORG_ADMIN'):
+        fail(403, 'FORBIDDEN', '본인이 요청한 결재는 취소 또는 바로 반영만 할 수 있습니다.')
     if row.kind == 'SCENARIO_ASSIGNMENT':
         version, stale = transition_assignment(db, row, user, status, fail)
         detail = {'assignment_id': str(version.id)}
