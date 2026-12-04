@@ -44,6 +44,22 @@ describe('Wi-Fi 바꾸기 흐름', () => {
   beforeEach(() => { box = document.body.appendChild(document.createElement('div')); root = createRoot(box); });
   afterEach(() => { act(() => root.unmount()); box.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
+  it('PC: 「QR 읽기 켜기」 = 서버에 on (5 분 남음 표시) · 다시 누르면 off · 로봇 추가 순서 글은 Wi-Fi 바꾸기에 없음 (12/04 16:31)', async () => {
+    fakeLink();
+    const flip = vi.spyOn(api, 'qrRead').mockImplementation(async (_id, on) => ({ on, seconds_left: on ? 300 : 0 }));
+    await act(async () => root.render(<WifiChange robot={ROBOT} name="K-02" close={vi.fn()} />)); await flush();
+    const btn = $<HTMLButtonElement>('[data-qr-read]')!;
+    expect(btn.textContent).toBe('QR 읽기 켜기');
+    await act(async () => { btn.click(); }); await flush();
+    expect(flip).toHaveBeenLastCalledWith(ROBOT, true);
+    expect(btn.getAttribute('data-qr-read')).toBe('on');
+    expect(btn.textContent).toMatch(/^QR 읽기 끄기 · [45]:\d\d$/);
+    await act(async () => { btn.click(); }); await flush();
+    expect(flip).toHaveBeenLastCalledWith(ROBOT, false);
+    expect(btn.textContent).toBe('QR 읽기 켜기');
+    expect($('[data-link-order]')).toBeNull();
+  });
+
   it('PC: 앱 열기 QR 에 로봇 id · 입력 완료 = robot_id 를 단 offer(wifi_only) · 봉한 덩어리만 · 6 자리 칸 없음 · 등록(confirm) 안 부름', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const issue = vi.spyOn(api, 'newPairingOffer').mockResolvedValue(offer);

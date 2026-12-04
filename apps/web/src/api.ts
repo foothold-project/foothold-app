@@ -265,6 +265,10 @@ export const api = {
   systemInfo: (cancel?: AbortSignal) => call<SystemInfo>('GET', '/system/info', undefined, { cancel }),
   /** 폰 QR 용 10 분짜리 내려받기 링크(로그인 없이 받음) */
   appLink: (kind: AppKind, cancel?: AbortSignal) => call<AppLink>('POST', `/system/apps/${kind}/link`, undefined, { cancel }),
+  /** 로봇 에이전트 설치 한 줄(12/04): 10 분 · 한 번용 열쇠가 든 설치 스크립트 주소 */
+  agentInstall: (cancel?: AbortSignal) => call<AppLink>('POST', '/system/apps/agent/install', undefined, { cancel }),
+  /** 등록된 실기 로봇의 「QR 읽기 켜기」(12/04 16:31): Wi-Fi 바꾸기 QR 을 앞 카메라로 5 분 읽음 */
+  qrRead: (id: string, on: boolean, cancel?: AbortSignal) => call<{ on: boolean; seconds_left: number }>('POST', `/robots/${encodeURIComponent(id)}/qr-read`, { on }, { cancel }),
   // 기록·알림(05 §8). q = 필터 매개변수(category·robot_id·from·to·cursor·limit) — 범위는 서버가 정한다(운영 관리자는 내 로봇 + 내 행동)
   events: (q: URLSearchParams, cancel?: AbortSignal) => call<EventList>('GET', `/events?${q}`, undefined, { cancel }),
   /** 알림이 가리키는 사건 하나. 범위 밖·없음 = 404 */

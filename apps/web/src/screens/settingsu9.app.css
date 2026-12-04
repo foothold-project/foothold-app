@@ -285,6 +285,10 @@
 .u9 .b5-app .av2.b5-ic{flex:none;width:132px;height:132px;border-radius:14px}
 /* 칸 셋(모바일 · PC · 로봇 에이전트 12/04)이 판 440 px 안에: 그림 92 · 위아래 10 */
 .u9 [data-u9-system]:has([data-app="agent"]) .b5-app{padding:10px 0}
+/* 로봇 에이전트 단추 셋(12/04 설치 한 줄): 「설치 명령 복사」 한 줄 · 아래 묶음 받기 · 설치 안내 나란히 (칸 높이 그대로) */
+.u9 .b5-app[data-app="agent"] .act{display:grid;grid-template-columns:96px 96px;gap:8px}
+.u9 .b5-app[data-app="agent"] .act>:first-child{grid-column:1/-1}
+.u9 .b5-app[data-app="agent"] .act .btns{width:96px;padding:0 6px;gap:5px}
 .u9 [data-u9-system]:has([data-app="agent"]) .b5-app .qr,.u9 [data-u9-system]:has([data-app="agent"]) .b5-app .av2.b5-ic{width:92px;height:92px}
 .u9 [data-u9-system]:has([data-app="agent"]) .b5-app .qr{padding:8px}
 .u9 [data-u9-system]:has([data-app="agent"]) .b5-app .qr.off{white-space:nowrap;font-size:12px;padding:0}

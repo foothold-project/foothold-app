@@ -396,6 +396,7 @@ export function Crowd({ admin, cancel, mobile = false }: { admin: boolean; cance
  *  실기 로봇 = 로봇 연결 프로그램 hello 의 기종 · 펌웨어 · 판(이 서버가 켜진 뒤 받은 것). 노트북 연결 프로그램 · 서버 주소 보기는 뺌(팀장 16:38) */
 const FW_PER = 6;
 const DL_IC = ic(<><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /><path d="M12 15V3" /></>, 17);
+const COPY_IC = ic(<><rect width="14" height="14" x="8" y="8" rx="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" /></>, 17);
 const PHONE_IC = ic(<><rect width="14" height="20" x="5" y="2" rx="2" /><path d="M12 18h.01" /></>);
 const CHIP = (s: number) => ic(<><rect width="16" height="16" x="4" y="4" rx="2" /><rect width="6" height="6" x="9" y="9" rx="1" /><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2" /></>, s);
 const MON = (s: number) => ic(<><rect width="20" height="14" x="2" y="3" rx="2" /><path d="M8 21h8" /><path d="M12 17v4" /></>, s);
@@ -426,6 +427,19 @@ export function System({ cancel }: { cancel?: AbortSignal }) {
   const web = import.meta.env.FH_WEB_COMMIT as string | undefined, built = import.meta.env.FH_WEB_BUILT as string | undefined;
   const agent = robots.map((r) => r.agent_version).filter((v): v is string => !!v).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))[0];
   const pwa = usePcInstall();
+  // 설치 한 줄(12/04 16:24 팀장): 누를 때마다 서버가 10 분 · 한 번용 열쇠를 새로 만든다. 알림은 단추 자리(「폰으로 보내기」 와 같은 꼴)
+  const [cmd, setCmd] = useState<'idle' | 'busy' | 'ok' | 'err'>('idle');
+  const copyInstall = async () => {
+    setCmd('busy');
+    try {
+      const l = await api.agentInstall(cancel);
+      const line = `curl -fsSL '${new URL(l.url, location.href).href}' | bash -s -- '${location.origin}'`;
+      if (!navigator.clipboard) throw new Error('clipboard');
+      await navigator.clipboard.writeText(line);
+      setCmd('ok');
+    } catch { setCmd('err'); }
+    window.setTimeout(() => setCmd('idle'), 6000);
+  };
   const none = <span className="mu2" data-none>받기 전</span>;   // 아직 알려 오지 않은 값 = 회색 「받기 전」(팀장 빈 칸 규칙 11/30 21:32 · 「없음」 금지). 값만 translate="no" 로 감싸 「받기 전」 은 영어 판에서 바뀜(FIX-LIST 다듬기 38)
   return <>
   <div className="hd"><span className="ttl">시스템</span><p>이 앱과 로봇의 판, 앱 설치 파일</p></div>
@@ -451,10 +465,11 @@ export function System({ cancel }: { cancel?: AbortSignal }) {
     {bundle && <div className="b5-app" data-app="agent">
       <span className="av2 b5-ic">{CHIP(46)}</span>
       <div className="t"><b>{CHIP(22)}로봇 에이전트 · Jetson</b>
-        <small>Go2 EDU Jetson 용. 안내 맨 앞 명령을 Jetson 터미널에 차례로 붙여 넣으면 됩니다</small>
+        <small>{cmd === 'ok' ? '복사했습니다. 10 분 안에 Jetson 터미널에 붙여 넣으세요 (한 번만 쓰임)' : cmd === 'err' ? '복사하지 못했습니다. 다시 누르세요' : 'Go2 EDU Jetson 용. 「설치 명령 복사」 한 줄을 Jetson 터미널에 붙여 넣으면 설치 · 자동 시작까지 합니다'}</small>
         <small data-why={!bundle.available || undefined}>{bundle.available ? <span translate="no">{[appLine(bundle), bundle.sha256 && `sha256 ${bundle.sha256.slice(0, 12)}`].filter(Boolean).join(' · ')}</span> : NO_FILE}</small></div>
-      <span className="act">{bundle.available ? <a className="btnp sb" href="/api/v1/system/apps/agent" download={bundle.filename ?? undefined} data-u9-dl="agent">{DL_IC}설치 묶음 받기</a>
-        : <button type="button" className="btnp sb" disabled>{DL_IC}설치 묶음 받기</button>}
+      <span className="act"><button type="button" className="btnp sb" disabled={!bundle.available || !bundle.sha256 || cmd === 'busy'} onClick={() => void copyInstall()} data-u9-install="agent" data-done={cmd === 'ok' || undefined}>{COPY_IC}{cmd === 'ok' ? '복사됨 · 10 분' : '설치 명령 복사'}</button>
+        {bundle.available ? <a className="btns sb" href="/api/v1/system/apps/agent" download={bundle.filename ?? undefined} data-u9-dl="agent">{DL_IC}묶음 받기</a>
+        : <button type="button" className="btns sb" disabled>{DL_IC}묶음 받기</button>}
         {bundle.guide ? <a className="btns sb" href="/api/v1/system/apps/agent/guide" download="INSTALL-KO.md" data-u9-dl="agent-guide">{DL_IC}설치 안내</a>
           : <button type="button" className="btns sb" disabled>{DL_IC}설치 안내</button>}</span></div>}
   </div>}

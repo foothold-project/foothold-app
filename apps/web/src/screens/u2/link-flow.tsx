@@ -6,7 +6,7 @@
 // 이 파일은 로봇에 몸 명령을 보내지 않는다(서버 짝 맺기 · offer · 등록 요청만).
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { RobotSummary } from '../../../../contracts/ts';
-import { api, type ApiFail, type NearbyWifiNetwork, type PairingLink, type PairingOfferStatus, type PairingSide } from '../../api';
+import { api, ApiFail, type NearbyWifiNetwork, type PairingLink, type PairingOfferStatus, type PairingSide } from '../../api';
 import { linkFromQr } from '../../linkinvite';
 import { codeFail } from '../../pairing';
 import { seal, unseal } from '../../seal';
@@ -41,6 +41,29 @@ export const T = {
 };
 /** 이름 제안(팀장 14:52 「시뮬 로봇 추가처럼 다음 번호 기본」): 지금 보이는 이름 가운데 가장 큰 K-번호 다음. 등록 정보 칸에서 바꿀 수 있다 */
 export const nextName = (names: string[]) => `K-${String(Math.max(0, ...names.map((n) => Number(/^K-(\d+)$/.exec(n.trim())?.[1] ?? 0))) + 1).padStart(2, '0')}`;
+/** 실기 로봇 추가 순서(12/04 16:24 팀장): 설치 한 줄 → 로봇이 말함 → 폰 QR 비추기 */
+export const ORDER = '처음 로봇: Jetson 에 설치 한 줄 (설정 › 시스템) → 로봇이 「QR\u00a0코드를\u00a0보여\u00a0주세요」 → 폰 QR 비추기';
+/** 등록된 로봇의 「QR 읽기 켜기」(12/04 16:31 팀장): 서버 → 에이전트, 5 분 동안 앞 카메라로 Wi-Fi QR 을 읽고 1 분마다 말함. 다시 누르면 끔. 몸 명령 없음 */
+function QrRead({ robot }: { robot: string }) {
+  const [left, setLeft] = useState(0), [busy, setBusy] = useState(false), [why, setWhy] = useState('');
+  useEffect(() => {
+    if (left <= 0) return;
+    const t = window.setTimeout(() => setLeft((n) => n - 1), 1000);
+    return () => window.clearTimeout(t);
+  }, [left]);
+  const flip = async () => {
+    setBusy(true); setWhy('');
+    try { setLeft((await api.qrRead(robot, left <= 0)).seconds_left); }
+    catch (e) {   // 알림은 단추 자리에 잠깐(팀장 12/02 「알림을 단추 자리에」) · 옆 글을 밀지 않게
+      setWhy(e instanceof ApiFail && e.status === 409 ? '로봇 연결 안 됨' : '다시 눌러 주세요');
+      window.setTimeout(() => setWhy(''), 4000);
+    }
+    setBusy(false);
+  };
+  return <button type="button" className="addf-rowbtn" style={{ whiteSpace: 'nowrap', flex: 'none', marginLeft: 'auto' }} disabled={busy} onClick={() => void flip()}
+      data-qr-read={why ? 'why' : left > 0 ? 'on' : 'off'} role={why ? 'alert' : undefined}>
+      {why ? why : left > 0 ? `QR 읽기 끄기 · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'QR 읽기 켜기'}</button>;
+}
 const left = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} 남음 · 한 번만 씀`;
 
 export type LinkFault = { kind: 'unread' | 'wrong' | 'expired' } | { kind: 'failed'; text: string } | null;
@@ -244,9 +267,10 @@ export function PcLinkConnect({ s, keyText, code }: { s: LinkState; keyText: str
       <div className="link-qr-slot">{!phone ? openArt ? <LinkQr art={openArt} label={T.openQr} /> : <Blank />
         : showQr && s.qr ? <LinkQr art={s.qr} label={s.robotId ? T.wifiQr : '로봇 등록 QR'} /> : <Blank />}</div>
       <p className="addf-small" data-u2-left={showQr || undefined}>{!phone ? T.openQr : showQr ? left(s.secs) : T.pickHint}</p>
+      {!s.robotId && <p className="addf-small" style={{ textAlign: 'center', marginTop: 8 }} data-link-order>{ORDER}</p>}
     </section>
     <section className="addf-card link-side" data-link-step={link?.step ?? 'PICK'}>
-      <div className="link-presence" data-link-phone={phone || undefined}>{PHONE_IC}{phone ? <span>폰 연결됨 · <span translate="no">{link!.phone!.label}</span></span> : T.openApp}</div>
+      <div className="link-presence" data-link-phone={phone || undefined}>{PHONE_IC}{phone ? <span>폰 연결됨 · <span translate="no">{link!.phone!.label}</span></span> : T.openApp}{s.robotId && <QrRead robot={s.robotId} />}</div>
       <div className="link-area"><div className="link-stp"><b>1</b>현장 Wi-Fi</div>
         <div className="link-fields" ref={field}>
           <div><span id="link-ssid-lab">망 이름</span>

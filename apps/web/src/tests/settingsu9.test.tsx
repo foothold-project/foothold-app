@@ -392,7 +392,10 @@ describe('시안 그림이 없는 묶음', () => {
         filename: 'foothold-jetson-aarch64-cp310.tar.gz', sha256: '479699dbd57a301635c74b0e46adfb5245e49840bbb8da3d86c2eef15e5637ce', guide: true }],
       robots: [{ robot_id: 'r1', name: 'K-01', robot_model: 'Go2 EDU', firmware: '1.1.7', agent_version: '0.9.3', seen_at: '2026-12-02T06:20:00Z' },
         { robot_id: 'r2', name: 'K-11', robot_model: null, firmware: null, agent_version: null, seen_at: null }] } },
-      'POST /system/apps/mobile/link': { status: 200, body: { url: '/api/v1/system/apps/mobile/t/1/abc', expires_at: '2026-12-02T07:00:00Z' } } });
+      'POST /system/apps/mobile/link': { status: 200, body: { url: '/api/v1/system/apps/mobile/t/1/abc', expires_at: '2026-12-02T07:00:00Z' } },
+      'POST /system/apps/agent/install': { status: 200, body: { url: '/api/v1/system/apps/agent/i/KEY1', expires_at: '2026-12-04T07:40:00Z' } } });
+    const copied: string[] = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (t: string) => { copied.push(t); return Promise.resolve(); } } });
     await open(ADMIN, 'system');
     const sys = $('[data-u9-system]');
     expect(box.textContent).not.toContain('노트북');   // 팀장 16:38: 노트북 연결 프로그램 · 서버 주소 보기 뺌
@@ -409,6 +412,13 @@ describe('시안 그림이 없는 묶음', () => {
     expect(sys.querySelector('[data-app="agent"]')!.textContent).toContain('844f0e8f · 12/04 · 73.9 MB');
     expect(sys.querySelector('[data-u9-dl="agent"]')!.getAttribute('href')).toBe('/api/v1/system/apps/agent');
     expect(sys.querySelector('[data-u9-dl="agent-guide"]')!.getAttribute('href')).toBe('/api/v1/system/apps/agent/guide');
+    // 설치 한 줄(12/04 16:24): 누르면 10 분 · 한 번용 열쇠가 든 curl | bash 한 줄이 복사되고, 알림은 단추 자리
+    const copyBtn = sys.querySelector<HTMLButtonElement>('[data-u9-install="agent"]')!;
+    expect(copyBtn.textContent).toBe('설치 명령 복사');
+    await act(async () => { copyBtn.click(); await new Promise((r) => setTimeout(r, 0)); });
+    expect(copied).toEqual([`curl -fsSL '${location.origin}/api/v1/system/apps/agent/i/KEY1' | bash -s -- '${location.origin}'`]);
+    expect(copyBtn.textContent).toBe('복사됨 · 10 분');
+    expect(sys.querySelector('[data-app="agent"]')!.textContent).toContain('10 분 안에 Jetson 터미널에 붙여 넣으세요');
     expect($('[data-v="server"]').textContent).toBe('4290977e');
     expect($('[data-v="mobile"]').textContent).toBe('1.4.2 · 12/01');
     expect($('[data-v="agent"]').textContent).toBe('0.9.3');
