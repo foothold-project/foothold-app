@@ -94,7 +94,7 @@ export function onBoard<R>(robots: R[], vid: string, where: (x: R) => Partial<Pi
 const TONE_VAR: Record<Tone, string> = { ok: '--accent', warn: '--warn', bad: '--bad', off: '--muted' };
 export const whereOf = (x: Robot) => (x.unknown === 'summary' ? null : rt.get(x.id).state?.location ?? x.location ?? null);
 
-type Rig = { draw: () => void; marks: THREE.Group; z: number; view: (top: boolean) => void; home: () => void; dispose: () => void; look?: (light: boolean) => void };
+type Rig = { draw: () => void; marks: THREE.Group; z: number; view: (top: boolean) => void; home: () => void; dispose: () => void; look?: (light: boolean) => void; fence?: (on: boolean) => void };
 
 /** 지도 탭 3D 첫 시점 = 관제 지도 보기 「전체 보기」 와 같은 시점(팀장 12/03 22:30 256): 정북 위 · 높이각 FULL_EL · 칸 꽉(fullShot 셈 그대로).
  *  box = 모형 둘레(world z 위 · x 동 · y 북) · floor = 바닥 높이. fullShot 은 y 위 · z 남 좌표라 (x, y) → (x, −y) 로 넘기고 돌려받는다 */
@@ -106,13 +106,15 @@ export function northShot(box: THREE.Box3, floor: number, aspect: number) {
 
 /** missing(까닭) = 404: 모형 없음 · 판 없음. 부르는 쪽이 2D 로 돌아가 그 까닭을 한 줄로.
  *  still = 미리 보기(시안 u7_1): 시점 단추 · 범례 없음(기본 = 있음) */
-export function Map3D({ v, robots, missing, still, factory = false, top = false, bright = false }: { v: MapVersion; robots: Robot[]; missing: (why: string) => void; still?: boolean; factory?: boolean; /** 처음 시점 = 위에서 내려다봄(새 임무 지도 카드 · 팀장 12/02 「3D Top 뷰」) */ top?: boolean;
+export function Map3D({ v, robots, missing, still, factory = false, top = false, bright = false, nogo = true }: { /** 모형에 구워진 금지 구역 면(nogo*) 보이기 · 지도 탭 3D 「보이기」 칸(1204c 대조 3 · 임무 지도 MissionMap3D 와 같은 규칙) */ nogo?: boolean; v: MapVersion; robots: Robot[]; missing: (why: string) => void; still?: boolean; factory?: boolean; /** 처음 시점 = 위에서 내려다봄(새 임무 지도 카드 · 팀장 12/02 「3D Top 뷰」) */ top?: boolean;
   /** 테마와 상관없이 밝은 판 빛(새 임무 지도 카드 · 팀장 「컬러풀하던 탑뷰」 · 승인 u6_5 밝은 톤) */ bright?: boolean }) {
   const host = useRef<HTMLDivElement>(null), rig = useRef<Rig | null>(null);
   const [at, setAt] = useState<'wait' | 'ok' | 'bad' | 'nogl'>('wait'), [n, setN] = useState(0), [why, setWhy] = useState('');
   const [, light] = useTheme();
   useRt();
   const sha = modelOf(v)!;
+  const nogoNow = useRef(nogo); nogoNow.current = nogo;
+  useEffect(() => { rig.current?.fence?.(nogo); }, [nogo]);
   const css = () => getComputedStyle(host.current ?? document.documentElement);
   const color = (k: string, fb: string) => new THREE.Color(css().getPropertyValue(k).trim() || fb);
 
@@ -151,6 +153,8 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
         const box = clayBox(model), c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
         const preview = still ? framePreview(box, z) : null;
         const marks = new THREE.Group(); scene.add(marks);
+        const fences: THREE.Object3D[] = [];   // 금지 구역 면(재질 · 이름 nogo* · MissionMap3D 와 같은 찾기)
+        root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && [(m.material as THREE.Material | undefined)?.name, m.name].some((x) => x?.replace(/^fk_/, '').startsWith('nogo'))) fences.push(m); });
         const orbit = sceneOrbit(cam, canvas, 2, Math.max(size.x, size.y, size.z) * 3);   // 앱 3D 조작 한 곳(orbit3 · 같은 끌기 · 휠 · 팀장 12/03 21:19)
         orbit.enableDamping = false; orbit.maxPolarAngle = Math.PI / 2 - 0.05;   // 그리기는 움직일 때만(change) · 바닥 아래로 못 감
         orbit.listenToKeyEvents(el);   // 칸에 초점이 있으면 화살표로 옮기기
@@ -193,13 +197,14 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
         };
         const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
         ro?.observe(el);
-        rig0 = { draw, marks, z, view, home, look: look.apply, dispose: () => {
+        const fence = (on: boolean) => { for (const f of fences) f.visible = on; el.dataset.nogoFaces = String(on ? fences.length : 0); draw(); };
+        rig0 = { draw, marks, z, view, home, look: look.apply, fence, dispose: () => {
           cancelAnimationFrame(fly); ro?.disconnect(); orbit.stopListenToKeyEvents(); orbit.dispose();
           disposeMapScene(scene);
           drop();
         } };
         rig.current = rig0;
-        look.apply(bright || lightNow()); view(top); fit(); setAt('ok');
+        look.apply(bright || lightNow()); view(top); fit(); fence(nogoNow.current); setAt('ok');
       } catch {
         if (rig0) rig0.dispose(); else drop();
         rig.current = null;

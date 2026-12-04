@@ -2267,6 +2267,11 @@ describe('지도 탭 · 시안 u7', () => {
     expect($('[data-factory]')).toBeNull(); expect($('[data-demo-ro]')!.textContent).toContain('서버에서 아직 바꿀 수 없습니다');   // A2 · A1: 등록 판 그림 · 사실대로 한 줄
     await click($('[data-model-toggle="3D"]'));
     expect($('[data-u7="u7_4_open3d"] [data-site3d="view"]')).toBeTruthy();
+    // 1204c 대조 3 · 시안 u7_4: 3D 보이기 = 실사 표면 · 점 지도(이 3D 칸이 못 그려 잠금) · 금지 구역(켜고 끔) · 지나온 경로(잠금) 차례
+    const lay = [...$$('[data-map-layers] [data-map-layer]')];
+    expect(lay.map((x) => x.getAttribute('data-map-layer'))).toEqual(['splat', 'cloud', 'zones', 'trail']);
+    expect(lay.map((x) => x.querySelector('input')!.disabled)).toEqual([true, true, false, true]);
+    expect($('[data-to-sim]')).toBeNull();   // W60(팀장 11/30): 「이 지도로 모의 실행」 은 되살리지 않음
   });
   it('데모 판 공장 그림 자리 = 로봇 탭과 같은 좌표(proto/site.ts): 서버 데모 판(0.5 m/px · 원점 (0,-560)) 위 공장 땅 (25,20)~(3175,1980) px 이 판 끝에서 끝', () => {
     const html = svgHtml(<svg><FactoryImage v={{ origin: [0, -560, 0], resolution: 0.5, height: 1120 }} /></svg>);

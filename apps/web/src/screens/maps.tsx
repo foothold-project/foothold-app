@@ -551,7 +551,7 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
         {v && cmp ? <div className="mx-scroll"><Compare key={v.id} v={v} list={list!} name={savedAs} cancel={cancel} gone={() => { setCmp(false); setDone({ text: '비교할 기록을 찾을 수 없습니다. 지워졌을 수 있어 저장 기록을 다시 받았습니다.' }); reload(); }} />
             <div className="fh-row"><button type="button" className="btn" onClick={() => setCmp(false)}>비교 닫기</button></div></div>
           : v && show3 && !on3d && demo3 ? <DemoSite3D key={v.id} nogo={lay.zones} robots={robots} floor={p.floor.id} vid={v.id} />
-          : v && show3 && !on3d ? <Map3D key={v.id} v={v} robots={robots} factory={factoryDemo(p) || factoryFrame(v)} missing={(why) => { setM3(false); setDone({ text: `${why || '이 층은 3D 모형이 없습니다.'} 2D 지도로 봅니다.` }); }} />
+          : v && show3 && !on3d ? <Map3D key={v.id} v={v} nogo={lay.zones} robots={robots} factory={factoryDemo(p) || factoryFrame(v)} missing={(why) => { setM3(false); setDone({ text: `${why || '이 층은 3D 모형이 없습니다.'} 2D 지도로 봅니다.` }); }} />
           : v && on3d ? (vox ? <VoxelView key={v.id} v={v} cancel={cancel} /> : <SlamSavedView key={v.id} robot={sb!.robot_id} session={sb!.session_id} cancel={cancel} />)
           : v ? <>
             <MapView key={v.id} v={v} fill terrain={!!p.floor.terrain_id} show={left ? lay : undefined}>{hov && <Route v={v} x={hov} floor={p.floor.id} />}</MapView>
@@ -604,12 +604,16 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
       </div>}
     </details>;
   const LAY: [keyof Layers, string, string][] = [['zones', '구역 (접근 금지 · 감속)', 'var(--bad)'], ['waypoints', '지점', 'var(--accent)'], ['connectors', '연결점 (계단 · 엘리베이터)', 'var(--warn)'], ['edits', '벽 · 지운 선', 'var(--muted)']];
+  // 3D 보기 잠금 줄(1204c 대조 3 · 시안 u7_4): 이 3D 칸(Map3D · DemoSite3D)은 현장 모형만 그림. 실사 표면은 2D 보기 위에 겹쳐(MapSplat), 점 지도는 「3D 로 보기」(점 지도 판)에서 봄
+  const LOCK3: [string, string, string, string][] = v ? [
+    ['splat', '실사 표면 (3DGS)', '#ffffff', splat ? '실사 표면은 2D 보기에서 지도 위에 겹쳐 봅니다.' : '이 지도에는 실사 표면이 없습니다.'],
+    ['cloud', '점 지도', '#9aa19d', vox || sb ? '점 지도는 「3D 로 보기」 에서 봅니다.' : '이 지도에는 점 지도가 없습니다.']] : [];
   const who = now && names(now.created_by);
   // 시안 u7_3 (2D) · u7_4 (3D) 층 화면 DOM 그대로. 받은 값만: 점 = point_count, 카메라 = 3DGS 컬러 프레임 수(splat_frames). 서버가 주지 않는 칸(보정 · 값 없는 판)은 「확인 안 됨」
   const NA = '확인 안 됨', kv: [string, ReactNode][] = v ? [...(v.label ? [['이름', <span key="l" translate="no" data-ver-label>{v.label}</span>] as [string, ReactNode]] : []), ['찍은 날', `${md(v.created_at)} · v${v.number}`], ['만든 방법', howMade(v)], ['넓이', `${meters(v).area} · ${meters(v).wh}`], ['해상도', `${+v.resolution.toFixed(2)} m / 칸`],
     ['점', pointsText(v) || NA], ['보정', NA], ['3D 모형', has3D ? '있음' : '만들기 전'], ...(splat ? [['실사 표면', '있음'] as [string, ReactNode]] : []),
     ['카메라', framesText(v) || NA], ...(who ? [['만든 사람', who] as [string, ReactNode]] : [])] : [];
-  const flz = byLevel(p.building.floors), lays = v && (!show3 || demo3) && !on3d && !cmp;
+  const flz = byLevel(p.building.floors), lays = v && !on3d && !cmp;
   // D14 글 잘림: 본문(층 · 보이기 · 이 지도)만 굴러가고 아래 한 줄 · 버전 기록 단추는 칸 아래에 그대로(옛 absolute 겹침 없음)
   const panel = left && <div className="pane side" aria-label="지도 정보" data-map-side><div data-side-body>
     {/* 층 단추 = 건물 층처럼 위층이 위로 쌓임(지붕 → 2층 → 1층 · D14 11/29 · 팀장 12/03 19:55 「가로 탭으로 되돌리지 않음」).
@@ -617,6 +621,9 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
     {flz.length >= 2 && pickFloor && <div className="u7-floor-stack" role="group" aria-label="층" aria-orientation="vertical" data-floors>{[...flz].reverse().map((f) =>
       <button key={f.id} type="button" className={f.id === p.floor.id ? 'on' : ''} aria-pressed={f.id === p.floor.id} data-floor={f.id} title={mapName(f.name, lang)} onClick={() => pickFloor(f.id)}>{mapName(f.name, lang).split(' · ')[0]}</button>)}</div>}
     {lays && <div role="group" aria-label="보이기" data-map-layers><div className="h3">보이기</div>
+      {/* 3D(시안 u7_4): 실사 표면 · 점 지도 · 금지 구역 · 지나온 경로. 이 3D 칸이 그리지 못하는 층은 회색 잠금 + 까닭(title) · 금지 구역만 켜고 끔(모형 nogo 면) */}
+      {show3 && LOCK3.map(([k, t, c, why]) => <label key={k} className="lay" data-map-layer={k} aria-disabled="true" style={{ opacity: 0.55 }} title={why}><i className="sw2" style={{ background: c }} aria-hidden="true" />{t}
+        <input type="checkbox" role="switch" className="u7-hide" checked={false} disabled /><span className="sw" aria-hidden="true" /></label>)}
       {LAY.filter(([k]) => !show3 || k === 'zones').map(([k, t, c]) => <label key={k} className="lay" data-map-layer={k}><i className="sw2" style={{ background: c }} aria-hidden="true" />{show3 ? '금지 구역' : t}
         <input type="checkbox" role="switch" className="u7-hide" checked={lay[k]} onChange={() => setLay({ ...lay, [k]: !lay[k] })} /><span className={`sw${lay[k] ? ' on' : ''}`} aria-hidden="true" /></label>)}
       {/* 「지나온 경로」: 서버에 로봇이 지나온 길 기록(계약 · API)이 아직 없다 → 꺼 둔 채 까닭 한 줄 */}
