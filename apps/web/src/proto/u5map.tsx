@@ -142,7 +142,7 @@ export function useRunRoutes(all: TileFacts[], cancel?: AbortSignal) {
   return new Map(want.map((w) => [w.id, got.current.get(k4(w))] as const));
 }
 /** 바닥에 눕힌 얇은 띠(시안 site3d.js ribbon) */
-function ribbon(pts: THREE.Vector3[], wd: number, col: number, op: number) {
+function ribbon(pts: THREE.Vector3[], wd: number, col: number, op: number, over = false) {
   const pos: number[] = [], idx: number[] = [];
   for (let i = 0; i < pts.length - 1; i++) {
     const a = pts[i], b = pts[i + 1], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, nx = (-dz / l) * wd / 2, nz = (dx / l) * wd / 2, k = pos.length / 3;
@@ -150,7 +150,15 @@ function ribbon(pts: THREE.Vector3[], wd: number, col: number, op: number) {
     idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
-  return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, side: THREE.DoubleSide, depthWrite: false }));
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, side: THREE.DoubleSide, depthWrite: false, depthTest: !over }));
+  if (over) m.renderOrder = 4;
+  return m;
+}
+/** 겹침 고리 굵은 판(바닥에 눕힌 고리 · 건물에 가려도 보임) */
+function ringBand(p: THREE.Vector3, rad: number, wd: number, col: number, op: number) {
+  const m = new THREE.Mesh(new THREE.RingGeometry(rad - wd / 2, rad + wd / 2, 64), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, side: THREE.DoubleSide, depthWrite: false, depthTest: false }));
+  m.rotation.x = -Math.PI / 2; m.position.copy(p); m.renderOrder = 6;
+  return m;
 }
 /** 동선 · 겹치는 곳 묶음(시안 site3d.js routes · marks 값: 바닥 위 0.4 · 기존 = 0x00c389 선 + 2.4 띠 · 겹침 = 0xf2b705 고리 9 · 12). 건물에 가려도 보이게 depthTest 끔 */
 export function routeGroup(lines: RouteLine[], marks: P2[]) {
@@ -158,9 +166,10 @@ export function routeGroup(lines: RouteLine[], marks: P2[]) {
   for (const l of lines) {
     const pts = l.pts.map((p) => new THREE.Vector3(p.x, lift, p.z));
     const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: ST_COL.walk, transparent: true, opacity: 0.85, depthTest: false }));
-    ln.renderOrder = 5; ln.userData.route = l.id; g.add(ln, ribbon(pts, 2.4, ST_COL.walk, 0.14));
+    // 1204c 대조 6: 선(1 px) 만으로는 밝은 판에서 안 보여 굵기 · 진하기만 올림(색 그대로): 가운데 진한 띠 1.2 m(가려도 보임) + 둘레 옅은 띠 3.2 m
+    ln.renderOrder = 5; ln.userData.route = l.id; g.add(ln, ribbon(pts, 1.2, ST_COL.walk, 0.9, true), ribbon(pts, 3.2, ST_COL.walk, 0.22));
   }
-  for (const m of marks) { const p = new THREE.Vector3(m.x, lift, m.z), a = ringLine(p, MARK_R, 0xf2b705, 0.95), b = ringLine(p, MARK_R2, 0xf2b705, 0.3); a.userData.mark = b.userData.mark = true; g.add(a, b); }
+  for (const m of marks) { const p = new THREE.Vector3(m.x, lift, m.z), a = ringLine(p, MARK_R, 0xf2b705, 0.95), b = ringLine(p, MARK_R2, 0xf2b705, 0.5); a.userData.mark = b.userData.mark = true; g.add(a, b, ringBand(p, MARK_R, 1.4, 0xf2b705, 0.9)); }
   return g;
 }
 

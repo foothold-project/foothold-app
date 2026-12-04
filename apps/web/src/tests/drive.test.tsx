@@ -247,13 +247,14 @@ describe('폰 칩 · 펼침 칸 · 관절 온도 띠 (시안 u1_7 · u1_9 · u1_
     act(() => push('r7', { devices: [{ key: 'go2-drive-input', kind: 'OTHER', label: '조종 막대에서 손을 한 번 뗀 뒤 다시 조종해 주세요', state: 'OK' }] }));
     expect(chipText()).toBe('조종 중');
   });
-  it('u1_10: 펼침 칸 머리 = 실제 · 기체번호, 관절 줄 = 최고 온도 · 단계(시안 네 줄 · 값이 없으면 「온도 받지 못함」 · W88). 속도 · 지연 · 걷기 · 제어 줄 · 시트 단추 없음', () => {
+  it('u1_10: 펼침 칸 머리 = 실제 · 기체번호, 줄 = 조종 · 모드 · 연결 · 관절(시안 다섯 줄 · 1204c 대조 1), 관절 줄 = 최고 온도 · 단계(값이 없으면 「온도 받지 못함」 · W88). 속도 · 걷기 · 제어 줄 · 시트 단추 없음', () => {
     mount(true, 'u-park', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serial: 'B42D40000P61' } : r)));
     serve(PARK, 'r7');
     click($('.u1-chip'));
     expect($('[data-pane-id]').textContent).toBe('실제B42D40000P61');
     expect($('[data-pane-temp]').textContent).toBe('관절온도 받지 못함');
-    expect([...box.querySelectorAll('#u1-pane .r')].map((x) => x.querySelector('.k')?.textContent)).toEqual(['조종', '관절']);   // 망 종류(metrics.link)를 모르면 연결 줄 없음(W182 · w182.test)
+    expect([...box.querySelectorAll('#u1-pane .r')].map((x) => x.querySelector('.k')?.textContent)).toEqual(['조종', '모드', '연결', '관절']);   // 모드 = 걷기 모드 칩 값 · 연결 = 망 · 지연(모르면 연결 여부 한 말 · w182.test)
+    expect($('[data-pane-mode]').textContent).toBe(`모드${$('.u1-mode b').textContent}${$('.u1-mode span').textContent}`);   // 오른쪽 모드 칩과 같은 값
     expect(box.querySelector('#u1-pane button')).toBeNull();
     act(() => push('r7', { robot_info: info(48) }));
     expect($('[data-pane-temp]').textContent).toBe('관절최고 48 °C정상');
@@ -262,12 +263,13 @@ describe('폰 칩 · 펼침 칸 · 관절 온도 띠 (시안 u1_7 · u1_9 · u1_
     act(() => push('r7', { robot_info: info(61) }));
     expect($('[data-pane-temp]').textContent).toBe('관절최고 61 °C주의');
   });
-  it('u1_10 재검(W21 → W182): 망 이름은 서버 값이 없어 지어내지 않음 · 옛 「Wi-Fi 없음 · 로봇 연결됨」(반대 말로 읽힘) 줄 없음 · 연결 상태는 오른쪽 위 아이콘 한 곳', () => {
+  it('u1_10 재검(W21 → W182 → 1204c): 망 이름은 서버 값이 없으면 지어내지 않음(연결 여부 한 말) · 옛 「Wi-Fi 없음 · 로봇 연결됨」(반대 말로 읽힘) 없음', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     click($('.u1-chip'));
-    expect($('[data-pane-link]')).toBeNull();
+    expect($('[data-pane-link]').textContent).toMatch(/^연결(연결됨|연결 안 됨)/);
     expect($('#u1-pane').textContent).not.toContain('없음로봇');
+    expect($('#u1-pane').textContent).not.toContain('Wi-Fi 없음');
   });
   it('u3_2: 관절이 60 °C 를 넘으면 띠 「관절 온도 N °C · 경고/위험」 + 관절 이름, 70 °C 부터 칩 「과열」. 닫으면 단계가 오를 때까지 숨김', () => {
     mount(true, 'u-park', '#/drive/r7');

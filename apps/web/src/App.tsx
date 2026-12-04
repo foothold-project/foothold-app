@@ -688,7 +688,13 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       // 폰은 지금 고른 로봇만 긴 글, 나머지 끊긴 로봇은 한 줄로 묶음(이름 · 대 수). 낱 로봇 까닭은 종과 로봇 목록에서 본다. PC 는 그대로
       ...lostLines(phone, problems, robot?.id),
       ...incidents.fresh.slice().reverse().map((event) =>
-        <span key={`demo-${event.id}`} data-tone="warn" data-demo-toast={event.id}>
+        // 폰(1204c 대조 덧붙임): 밑줄 글 + 「닫기」 상자 대신 조종 화면 경고 섬(.p4-isle caution · 장애물 섬과 같은 아이콘 · 글 · 닫기). PC 는 섬 줄 그대로
+        phone ? <span key={`demo-${event.id}`} data-tone="warn" data-demo-toast={event.id} className="p4-isle caution">
+          <span className="iic"><svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4M12 17h.01" /></svg></span>
+          <a className="tx" href={incidentLink(event)}>{incidentText(event)}</a>
+          <button type="button" className="ib" onClick={() => incidents.close(event.id)}>닫기</button>
+        </span>
+        : <span key={`demo-${event.id}`} data-tone="warn" data-demo-toast={event.id}>
           <a style={{ color: 'inherit' }} href={incidentLink(event)}>{incidentText(event)}</a>{' '}
           <button type="button" className="btn" onClick={() => incidents.close(event.id)}>닫기</button>
         </span>),

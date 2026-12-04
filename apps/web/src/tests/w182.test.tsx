@@ -142,15 +142,25 @@ describe('W182 3 · 5 · 폰 조종 화면(u1)', () => {
     expect($('[data-pane-holder]')!.textContent).toContain('조종하는 사람 없음');
     expect(count()).toBe(1);
   });
-  it('칩 판 연결 줄: 망 종류를 모르면 줄 없음(옛 「Wi-Fi 없음 · 로봇 연결됨」) · 알면 「연결 · Wi-Fi」', () => {
+  it('칩 판 연결 줄(1204c 대조 1 · 시안 u1_10 다섯 줄): 망 종류를 모르면 연결 여부 한 말 · 알면 「연결 · Wi-Fi」 · 옛 「Wi-Fi 없음 · 로봇 연결됨」 없음', () => {
     mount();
     click($('.u1-chip')!);
-    expect($('[data-pane-link]')).toBeNull();
+    expect($('[data-pane-link]')!.textContent).toMatch(/^연결(연결됨|연결 안 됨)$/);
     expect(box.textContent).not.toContain('로봇 연결됨');
+    expect(box.textContent).not.toContain('Wi-Fi 없음');
     click($('.u1-chip')!);
     push({ metrics: { link: 'wifi' } } as unknown as Partial<ScreenState>);
     click($('.u1-chip')!);   // 판을 여는 그림이 담아 둔 최신 state 의 망 종류를 읽음
-    expect($('[data-pane-link]')!.textContent).toBe('연결Wi-Fi');
+    expect($('[data-pane-link]')!.textContent).toMatch(/^연결Wi-Fi/);
+  });
+  it('칩 판 다섯 줄 차례 = 기체 · 조종 · 모드 · 연결 · 관절(시안 u1_10) · 연결 됨이면 덧말 지연 ms', () => {
+    mount();
+    push({ connection: 'ONLINE', metrics: { link: 'wifi', rtt_ms: 42.4 } } as unknown as Partial<ScreenState>);
+    click($('.u1-chip')!);
+    const rows = [...$('#u1-pane')!.children].map((x) => [...x.attributes].find((a) => a.name.startsWith('data-pane'))?.name);
+    expect(rows.filter((x) => x !== 'data-pane-mode')).toEqual(['data-pane-id', 'data-pane-holder', 'data-pane-link', 'data-pane-temp']);
+    expect(rows.indexOf('data-pane-mode') === -1 || rows.indexOf('data-pane-mode') === 2).toBe(true);
+    expect($('[data-pane-link]')!.textContent).toBe('연결Wi-Fi지연 42 ms');
   });
   void PARK;
 });

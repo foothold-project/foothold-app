@@ -59,7 +59,7 @@ export function SettingsU9(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'>
     {at === 'crowd' && <Crowd admin={admin} cancel={c.cancel} />}
     {(at === 'robot' || at === 'safety' || at === 'clip') && <OrgPage key={at} page={at} user={c.user} refresh={c.refresh} cancel={c.cancel} />}
     {at === 'system' && <System cancel={c.cancel} />}
-    {pw && <PwModal close={() => setPw(false)} cancel={c.cancel} />}
+    {pw && <PwModal light={light} close={() => setPw(false)} cancel={c.cancel} />}
   </div>;
 }
 
@@ -683,7 +683,9 @@ function VoicePane({ openVoiceGuide }: { openVoiceGuide: () => void }) {
 }
 
 /** 비밀번호 바꾸기 창(u9_2). 성공하면 서버가 모든 세션을 끝내므로 바로 로그인 화면(PW_DONE). 시안 글 「8 자 이상」 을 여기서 지킨다(서버는 1 자부터 받음) */
-function PwModal({ close, cancel }: { close: () => void; cancel?: AbortSignal }) {
+function PwModal({ close, cancel, light }: { close: () => void; cancel?: AbortSignal; light: boolean }) {
+  // 어둠 판이면 폰 u13_2 창(PhonePw)과 같이 어둠 유리 .g.dk · 안내 글 #c9d2db (78 · 1204c 대조)
+  const help = light ? '#5e6662' : '#c9d2db', errC = light ? '#b8361f' : '#ff8a80';
   const [msg, setMsg] = useState(''), [busy, setBusy] = useState(false), [foc, setFoc] = useState('current'), [bad, setBad] = useState('');
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -702,7 +704,7 @@ function PwModal({ close, cancel }: { close: () => void; cancel?: AbortSignal })
   const inp = (name: string, ac: string) => <div className={`inp ${foc === name ? 'foc' : ''}${bad === name ? ' bad' : ''}`}><input className="dots" name={name} type="password" autoComplete={ac} maxLength={1024} autoFocus={name === 'current'} onFocus={() => setFoc(name)} onBlur={() => setFoc('')} /></div>;
   return <>
   <div className="scrim" onClick={close} />
-  <form className="g modal" style={{width:"560px"}} role="dialog" aria-modal="true" aria-label="비밀번호 바꾸기" onSubmit={submit} onKeyDown={(e) => { if (e.key === 'Escape') close(); }} noValidate>
+  <form className={`g modal${light ? '' : ' dk'}`} data-pw-modal style={{width:"560px"}} role="dialog" aria-modal="true" aria-label="비밀번호 바꾸기" onSubmit={submit} onKeyDown={(e) => { if (e.key === 'Escape') close(); }} noValidate>
     <div className="row" style={{justifyContent:"space-between"}}><span className="ttl">비밀번호 바꾸기</span><button type="button" id="go-x" aria-label="닫기" onClick={close}><svg className="ic" viewBox="0 0 24 24" style={{width:"22px",height:"22px"}}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></button></div>
     <div style={{display:"flex",flexDirection:"column",gap:"16px",marginTop:"22px"}}>
       <label>
@@ -714,8 +716,8 @@ function PwModal({ close, cancel }: { close: () => void; cancel?: AbortSignal })
       <label>
         <div className="lab">새 비밀번호 다시</div>
         {inp('again', 'new-password')}</label></div>
-    {msg ? <p role="alert" style={{fontSize:"13px",color:"#b8361f",fontWeight:700,marginTop:"14px",lineHeight:1.6}}>{msg}</p>
-    : <p style={{fontSize:"13px",color:"#5e6662",fontWeight:600,marginTop:"14px",lineHeight:1.6}}>8 자 이상 입력하세요. 스페이스는 정지 키라서 쓸 수 없습니다.<br />바꾸면 모든 기기에서 로그아웃됩니다. 새 비밀번호로 다시 들어오세요.</p>}
+    {msg ? <p role="alert" style={{fontSize:"13px",color:errC,fontWeight:700,marginTop:"14px",lineHeight:1.6}}>{msg}</p>
+    : <p style={{fontSize:"13px",color:help,fontWeight:600,marginTop:"14px",lineHeight:1.6}}>8 자 이상 입력하세요. 스페이스는 정지 키라서 쓸 수 없습니다.<br />바꾸면 모든 기기에서 로그아웃됩니다. 새 비밀번호로 다시 들어오세요.</p>}
     <div style={{display:"flex",gap:"10px",marginTop:"22px"}}>
       <button type="button" className="mbtn sec" style={{flex:1}} id="go-cancel" onClick={close}>취소</button>
       <button type="submit" className="btnp mbtn" style={{flex:1}} id="go-change" disabled={busy}>바꾸기</button></div></form>

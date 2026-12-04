@@ -29,7 +29,7 @@ import type { GaitName, OrgSettings, ScreenAction } from '../../contracts/ts';
 import { beforeRun } from './screens/u4/route';
 import { goalLine, useGoal } from './goal';
 import { useGoalClock } from './screens/u4/goalview';
-import { LINK } from './screens/u4/metrics';
+import { LINK, rttOf } from './screens/u4/metrics';
 import { ADD_MISSION_PC, ADD_MISSION_PC_EN, HomeCard, MissionCards, MissionMap, ROUTE_TITLE, TILT_NO_DAMP_DEG, missionChip, missionOn, routeBlocked, routeWhere, tiltDeg, tiltText, useHomeMap, useMission, useRouteAt, type MapSight } from './screens/u1mission';
 import { useScanLive, useScanRunning } from './screens/phonescan';
 import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, BUSY_TEXT, RESTART_ASK, requestLine, RESTART_TEXT_PHONE, stickTok, usePoseActs, useRestartAsk } from './robotact';
@@ -660,6 +660,7 @@ function Screen(c: Ctx) {
   const lockFirst = mrun && lock.text !== '보는 중' ? lock : null, chipBase = mrun && !lockFirst ? missionChip(mrun) : lock;   // 안전 표시: 정지 잠금 · 확인 중 · 상태 모름이면 임무 글보다 그 글이 먼저(칩 · 카드 줄)
   // 칩 글만(조종 판정 lock · ready 는 그대로): 정지 뒤 잠금 보고 전 「안 멈춤」(u1_7) → 정지 잠금 · 확인 중 · 모름 → 리모컨 우선 「리모컨 조종」(u1_9) → 관절 위험 「과열」(u3_2) → 임무 · 조종 글
   const net = l.state?.metrics?.link, linkKind = net ? LINK[net.toLowerCase()] ?? net : '';   // 칩 판 연결 줄(W182)
+  const paneLive = online && !down, paneNet = (!r.sim && r.lastSsid) || linkKind || (paneLive ? '연결됨' : '연결 안 됨'), paneRtt = paneLive ? rttOf(l.state) : null;   // 칩 판 연결 줄(1204c 대조 1)
   const rInfo = l.state ? { ...r, robotInfo: l.state.robot_info ?? null } : r, hot = hotJoint(rInfo), hotG = heatGroup(hotJoints(rInfo)), lv = heatStage(hot?.t ?? null, l.state?.posture?.state === 'LYING'), remote = rt.now() - l.stateAt < 3000 ? remoteWhy(l.state?.devices) : null, calm = ['조종 중', '중립 확인 중', '보는 중'].includes(lock.text);
   const chipNow: { tone: Tone; text: string; keep?: boolean } = stopWaiting(r, l) ? { tone: 'bad', text: '안 멈춤' } : calm && remote ? { tone: 'warn', text: '리모컨 조종' } : calm && heatRed(lv) ? { tone: 'bad', text: '과열' } : calm && scanLive ? { tone: 'ok', text: scanRun ? '지도 스캔 중' : '지도 스캔' } : lock.text === '정지 잠금' && l.state?.latched === true && damped ? { tone: 'warn', text: '힘 뺌' } : calm && blockedRun ? { tone: 'warn', text: '길 막힘' } : chipBase;   // 시안 u14_2 칩 · 길 막힘(시안 u3_1 · W177)
   const batNow = (() => { const b = robotStatus({ ...r, online: true, unknown: undefined, status: 'IDLE' }); return b.text.startsWith('배터리') ? b : null; })();   // 배터리 주의 · 경고만(조직 문턱 · 다른 상태와 따로 · W187)
@@ -723,13 +724,15 @@ function Screen(c: Ctx) {
         {(chip || mapRun) && <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px', color: 'var(--mu)' }} aria-hidden="true" data-u1-chip-fold={chip ? 'up' : 'down'}><path d={chip ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'} /></svg>}{/* 시안: 임무 화면(u1_1 · u1_11) 닫힌 칩은 아래 꺾쇠 · 펼치면 위(u1_10) · 조종 화면(u1_2) 은 없음 */}
       </button>
     </div>
-    {/* 칩 펼침(시안 u1_10 .pane 네 줄): 기종 · 기체번호 / 조종 / Wi-Fi / 관절 최고 °C. 속도 · 지연 · 걷기 · 제어 줄과 시나리오 · 지도·목표 · 정책 단추는 시안에 없어 뺌(W88 · 폰 범위 lead 16:10) */}
+    {/* 칩 펼침(시안 u1_10 .pane 다섯 줄 · 1204c 대조 1): 기종 · 기체번호 / 조종 / 모드 / 연결 / 관절 최고 °C. 시나리오 · 지도·목표 · 정책 단추는 시안에 없어 뺌(W88 · 폰 범위 lead 16:10) */}
     <div className="g pane" id="u1-pane" aria-label="로봇 상태" hidden={!chip}>
       <div className="row" style={{ gap: '7px' }} data-pane-id><span className="tag">{KIND_NAME[robotKind(r)]}</span><span style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--mu)' }}>{r.serial || '연결 때 받음'}</span></div>
       <div className="r" data-pane-holder><Ic s={15}>{PERSON}</Ic><span className="k">조종</span>{mine ? '나' : holderText(l, me, r)}{mine && <span className="v">폰</span>}</div>
-      {/* 시안 u1_10 Wi-Fi 줄 자리: 로봇이 붙은 망 이름(SSID)은 서버가 주지 않음. 옛 「Wi-Fi 없음 · 로봇 연결됨」 은 「망 이름 모름」 과 「서버 연결됨」 을 한 줄에 붙여 반대 말로 읽혔다(W182 · 5195 흐름 48).
-          실시간 metrics.link(망 종류 · 로봇 탭 링크 칸과 같은 값)가 있을 때만 「연결 · Wi-Fi/LTE/유선」 한 줄 · 없으면 줄 없음. 로봇 연결 상태는 오른쪽 위 연결 아이콘 한 곳(시안 u1_10 「서버 · 로봇 연결됨은 겹쳐 뺌」) */}
-      {linkKind && <div className="r" data-pane-link><Ic s={15}><path d="M12 20h.01" /><path d="M2 8.82a15 15 0 0 1 20 0" /><path d="M5 12.859a10 10 0 0 1 14 0" /><path d="M8.5 16.429a5 5 0 0 1 7 0" /></Ic><span className="k">연결</span>{linkKind}</div>}
+      {/* 모드 줄 = 오른쪽 걷기 모드 칩과 같은 값(gaitNow · gaitSub). 칩을 숨기는 때(모름 + 스캔 겹 · 서버 끊김)는 줄도 뺌 */}
+      {!(gaitCur == null && (scanOn || down)) && <div className="r" data-pane-mode><Ic s={15}><path d="m12 2 10 5-10 5L2 7z" /><path d="m2 12 10 5 10-5" /><path d="m2 17 10 5 10-5" /></Ic><span className="k">모드</span>{gaitNow}{gaitSub && <span className="v">{gaitSub}</span>}</div>}
+      {/* 연결 줄: 값 = 망 이름(실기 서버 last_ssid) · 없으면 망 종류(metrics.link · 로봇 탭 링크 칸과 같은 값) · 그것도 없으면 연결 여부.
+          덧말 = 로봇 왕복 지연(로봇 탭 연결 칸과 같은 rttOf). 받지 않은 값은 비움(지어내지 않음 · W182) */}
+      <div className="r" data-pane-link><Ic s={15}><path d="M12 20h.01" /><path d="M2 8.82a15 15 0 0 1 20 0" /><path d="M5 12.859a10 10 0 0 1 14 0" /><path d="M8.5 16.429a5 5 0 0 1 7 0" /></Ic><span className="k">연결</span>{paneNet}{paneRtt != null && <span className="v">지연 {Math.round(paneRtt)} ms</span>}</div>
       <div className="r" data-pane-temp><Ic s={15}>{THERMO}</Ic><span className="k">관절</span>{hot ? `최고 ${Math.round(hot.t)} °C` : '온도 받지 못함'}{hot && <span className="v">{lv ? HEAT_WORD[lv] : '정상'}</span>}</div>
     </div>
     {/* 작은 지도(시안 .mm 자리 · 꼴). 누르면 큰 보기를 지도로. 반납 중에는 숨김(보기 단추로 같은 일) */}

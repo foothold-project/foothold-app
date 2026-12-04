@@ -464,3 +464,9 @@
 .u1d .u1-talk[data-voice="listen"] .u1-bars i:nth-child(2n){animation-delay:.18s}
 .u1d .u1-talk[data-voice="listen"] .u1-bars i:nth-child(3n){animation-delay:.36s}
 @media (prefers-reduced-motion:reduce){.u1d .u1-talk[data-voice="listen"] .u1-bars i{animation:none}}
+/* 1204c 대조 덧붙임: 폰 데모 사건 띠 = 조종 화면 경고 섬(.p4-isle caution · phonev4.css) 그대로. 띠 상자(분홍 판)는 그 한 줄뿐이면 비움 · 밝은 판은 .proto.light .p4-isle 과 같은 값 */
+.fh.phone .fh-band>[data-demo-toast].p4-isle{position:static;left:auto;right:auto;top:auto;padding:7px 8px 7px 7px}
+.fh.phone .fh-band>[data-demo-toast].p4-isle .tx{color:inherit;text-decoration:none}
+.fh.phone .fh-band:has(>[data-demo-toast]:only-child){background:none;border:0;padding:0;box-shadow:none}
+.fh.light .fh-band>[data-demo-toast].p4-isle{background:rgba(255,255,255,.96);color:#1F2421;box-shadow:0 10px 26px rgba(31,36,33,.16)}
+.fh.light .fh-band>[data-demo-toast].p4-isle .ib{background:#1F2421;color:#fff}

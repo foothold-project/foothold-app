@@ -76,3 +76,11 @@
 /* C6(12/03): 이름보다 좁은 혼잡 칸은 이름을 칸 옆에 다 씀(줄임표 없음) */
 .u9 .tl2 .st-crowd-lab{position:absolute;top:0;bottom:0;display:flex;align-items:center;padding:0;border:0;background:none;color:inherit;font:inherit;font-size:12.5px;font-weight:700;white-space:nowrap;cursor:pointer}
 .u9 .tl2 span.st-crowd-lab{cursor:default}
+/* 78 · 1204c 대조: 비밀번호 창은 어둠 판에서 어둠 유리(.g.dk · 폰 u13_2 창과 같은 방식). 글 · 칸은 DESIGN.md 어둠 값 */
+.u9:not(.light) .modal.dk{background:linear-gradient(180deg,rgba(28,32,40,.92),rgba(18,20,26,.9))}
+.u9:not(.light) .modal.dk .ttl,.u9:not(.light) .modal.dk #go-x{color:#fff}
+.u9:not(.light) .modal.dk .lab{color:#c9d2db}
+.u9:not(.light) .modal.dk .inp{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.18);color:#fff;box-shadow:none}
+.u9:not(.light) .modal.dk .inp.foc{border-color:#00c389;box-shadow:0 0 0 3px rgba(0,195,137,.25)}
+.u9:not(.light) .modal.dk .inp.bad{border-color:#ff4d4f;box-shadow:0 0 0 3px rgba(255,77,79,.2)}
+.u9:not(.light) .modal.dk .mbtn.sec{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);color:#fff}

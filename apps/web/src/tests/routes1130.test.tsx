@@ -48,7 +48,7 @@ describe('routeGroup: 3D 장면 묶음', () => {
     expect((lines[0].material as THREE.LineBasicMaterial).color.getHex()).toBe(0x00c389);
     expect((lines[0].material as THREE.LineBasicMaterial).depthTest).toBe(false);
     expect(rings).toHaveLength(2); expect((rings[0].material as THREE.LineBasicMaterial).color.getHex()).toBe(0xf2b705);
-    expect(g.children.filter((o) => (o as THREE.Mesh).isMesh)).toHaveLength(2);   // 띠 둘
+    expect(g.children.filter((o) => (o as THREE.Mesh).isMesh)).toHaveLength(5);   // 줄마다 띠 둘(가운데 진한 띠 · 둘레 옅은 띠 · 1204c 대조 6) + 겹침 고리 굵은 판 하나
   });
 });
 
