@@ -168,6 +168,10 @@ async def obey(realtime, robot_id, msg):
         # 옛 에이전트 (stop_seen 없음, Codex 12/04 4 차 반려 3 · Jetson 41073e3a1): 잠기지 않은 로봇의 넘김 STOP 을 확인하지
         # 못해 음성 주인이 조종권을 받지 못하고 화면 조종권까지 비운다. 서버만 먼저 올려도 지금처럼: 쥔 화면에 전달.
         return forward(realtime, robot_id, msg)
+    if rid in realtime.__dict__.get('voice_gestures', {}):
+        # 음성 동작 (인사 · 악수 · 하트 · 기지개) 이 몸에서 끝나기 전의 새 음성 명령은 거절만 (BUSY · Codex 12/04 음성 인사
+        # 반려 3): 지금 lease · 돌려줄 사람 (previous) · 끝 대기를 건드리지 않는다. 정지는 이 길이 아님 (늘 먹음).
+        return C.AgentVoiceCommandResult(delivered=False, reason='refused')
     if msg.command in VOICE_POSTURE:
         # 자세 (일어나 · 엎드려) 는 화면 조종권과 상관없이 서버 음성 주인이 명령 동안만 쥐고 실행한다 (팀장 02:38 ·
         # Codex 합친 판 반려 2: 화면이 쥔 잠기지 않은 로봇에 넘기면 웹에 voice_command 처리기가 없어 서지 않음)
@@ -187,8 +191,18 @@ async def obey(realtime, robot_id, msg):
     return forward(realtime, robot_id, msg)
 
 
-async def take_voice(realtime, rid, peer, previous):
-    """음성 주인에게 조종권 (평소 넘김) · 시스템 잠금이면 풀기. lease_id 또는 거절 결과."""
+RESTING = ('SITTING', 'LYING', 'TRANSITIONING')
+
+
+def resting(peer):
+    posture = peer.state.get('posture')
+    return isinstance(posture, dict) and posture.get('state') in RESTING
+
+
+async def take_voice(realtime, rid, peer, previous, standing=False):
+    """음성 주인에게 조종권 (평소 넘김) · 시스템 잠금이면 풀기. lease_id 또는 거절 결과.
+    standing: 서서 하는 동작. 넘김 뒤 잠금 풀기 직전에 자세를 다시 보고 쉬는 자세 (엎드림 · 앉음 · 바뀌는 중) 면 풀지 않고
+    돌려준다 (Codex 12/04 음성 인사 반려 5: 넘김 도중 엎드리면 순정 동작 계획이 stand_up 을 앞에 붙임)."""
     from .leases import LeaseError
     arbiter, voice = realtime.arbiter, voice_actor(rid)
     r = arbiter.robot(rid)
@@ -202,6 +216,8 @@ async def take_voice(realtime, rid, peer, previous):
         return C.AgentVoiceCommandResult(delivered=False, reason='refused')
     lease_id = r.holder.lease_id
     try:
+        if standing and resting(peer):
+            raise LeaseError('WRONG_POSTURE', '')
         if peer.state.get('latched') is not False:
             if human_stop(realtime, rid):  # 그새 사람이 STOP
                 raise LeaseError('LATCHED', '')
@@ -374,18 +390,35 @@ async def gesture(realtime, rid, peer, msg, previous):
     """앱 동작 단추와 같은 send_action (Greet 는 순정이면 에이전트가 Scrape 로). 엎드림 · 앉음 · 바뀌는 중이면 잠금을
     풀지 않고 거절 (엎드린 로봇을 음성으로 풀지 않음). 동작 관문 (멈춤 · 저수준 · 승인) 은 send_action 그대로."""
     from .leases import LeaseError
-    posture = peer.state.get('posture')
-    if isinstance(posture, dict) and posture.get('state') in ('SITTING', 'LYING', 'TRANSITIONING'):
+    if resting(peer):
         return C.AgentVoiceCommandResult(delivered=False, reason='refused')
     voice = voice_actor(rid)
-    lease_id = await take_voice(realtime, rid, peer, previous)
-    if not isinstance(lease_id, str):
-        return lease_id
+    r = realtime.arbiter.robot(rid)
+    if r.holder is not None and r.holder.actor == voice:
+        # 다른 음성 명령 (이동 · 자세) 이 아직 음성 주인으로 쥐고 있다: 돌려줄 사람을 잃지 않게 거절만 (반려 3)
+        return C.AgentVoiceCommandResult(delivered=False, reason='refused')
+    gestures = realtime.__dict__.setdefault('voice_gestures', {})
+    if rid in gestures:
+        return C.AgentVoiceCommandResult(delivered=False, reason='refused')
     request_id = 'voice-' + uuid4().hex
+    gestures[rid] = request_id   # 넘김 대기 중 들어온 두 번째 음성 명령도 거절 (await 전에 자리 잡음)
     try:
+        lease_id = await take_voice(realtime, rid, peer, previous, standing=True)
+    except BaseException:
+        gestures.pop(rid, None)
+        raise
+    if not isinstance(lease_id, str):
+        gestures.pop(rid, None)
+        return lease_id
+    try:
+        if resting(peer):   # 풀림 대기 사이에 자세가 바뀜 (반려 5): 동작을 보내지 않고 돌려준다
+            raise LeaseError('WRONG_POSTURE', '')
         realtime.send_action(rid, voice, SimpleNamespace(id=request_id, lease_id=lease_id, action=msg.command,
                                                          params=C.Go2ActionParams(), confirmed=False))
-    except LeaseError:
+    except BaseException as error:
+        gestures.pop(rid, None)
+        if not isinstance(error, LeaseError):
+            raise
         give_back(realtime, rid, voice, previous)
         return C.AgentVoiceCommandResult(delivered=False, reason='latched' if human_stop(realtime, rid) else 'refused')
     background(realtime, finish(realtime, rid, peer, voice, previous, request_id, key='action_result'))
@@ -393,11 +426,18 @@ async def gesture(realtime, rid, peer, msg, previous):
 
 
 async def finish(realtime, rid, peer, voice, previous, request_id, key='posture_result'):
+    # 동작 (action_result) 은 에이전트가 SDK 수락 뒤 몸 추적이 끝날 때까지 RUNNING 으로 둔다 (Codex 12/04 음성 인사 반려 2):
+    # 그 끝을 받은 뒤에만 돌려준다. 상한을 넘기면 돌려주고, 에이전트는 조종권이 바뀐 동작을 끊고 정지한다.
     def done():
         result = peer.state.get(key) or {}
         return result.get('request_id') == request_id and result.get('status') != 'RUNNING'
-    await wait_for(done, POSTURE_WAIT_S)
-    give_back(realtime, rid, voice, previous)
+    try:
+        await wait_for(done, POSTURE_WAIT_S)
+    finally:
+        gestures = realtime.__dict__.get('voice_gestures', {})
+        if gestures.get(rid) == request_id:
+            del gestures[rid]
+        give_back(realtime, rid, voice, previous)
 
 
 def give_back(realtime, rid, voice, previous):
