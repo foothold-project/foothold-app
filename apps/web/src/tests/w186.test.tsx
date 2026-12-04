@@ -149,7 +149,8 @@ describe('W186 8 · 배터리 경고', () => {
     const robots = ON.map((r) => (r.id === 'r7' ? { ...r, battery: 0, status: 'STOP_LATCHED' as const, attention: ['STOP_LATCHED', 'BATTERY_CRITICAL'] } : r));
     mount('#/fleet', robots); serve('r7');
     act(() => { push('r7', { latched: true, battery: { soc: 0 } } as unknown as Partial<ScreenState>); });
-    const cell = $('[data-cell="battery"]')!;
+    act(() => { $('.right .views')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });   // 머리줄 배터리 칸 없음(다듬기 10 · R13) → 같은 값은 큰 보기 카드 칸
+    const cell = $('[data-zc="battery"]')!;
     expect(text(cell)).toContain('배터리 매우 낮음');
     expect(cell.getAttribute('data-tone')).toBe('bad');
   });
@@ -157,7 +158,8 @@ describe('W186 8 · 배터리 경고', () => {
     const robots = ON.map((r) => (r.id === 'r7' ? { ...r, battery: 15, attention: ['BATTERY_LOW'] } : r));
     mount('#/fleet', robots); serve('r7');
     act(() => { push('r7', { battery: { soc: 15 } } as unknown as Partial<ScreenState>); });
-    const cell = $('[data-cell="battery"]')!;
+    act(() => { $('.right .views')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });   // 머리줄 배터리 칸 없음(다듬기 10 · R13) → 같은 값은 큰 보기 카드 칸
+    const cell = $('[data-zc="battery"]')!;
     expect(text(cell)).toContain('배터리 낮음');
     expect(cell.getAttribute('data-tone')).toBe('warn');
   });

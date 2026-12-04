@@ -311,7 +311,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
   it('조종하는 사람 칩 = 나 · 동작 단추는 조종 중에만 보냄(그 전엔 까닭)', () => {
     mount('u-park'); serve('r7');
     act(() => push('r7', { posture: { state: 'STANDING', mode: 1 }, battery: { soc: 64, updated_at: '2026-11-19T00:00:00Z' }, applied: [1.5, 0, 0.5], latched: false }));   // 잠김 · 움직임이면 섬이 잠금 줄 + 「조종 시작」(팀장 12/03 22:19) · 이 시험은 풀린 조종의 키 안내
-    expect($('[data-cell="battery"] [data-bat]')!.getAttribute('data-bat')).toBe('64');
+    expect($('[data-cell="battery"]')).toBeNull();   // 머리줄 배터리 칸 없음(다듬기 10 · R13)
     click($('[data-u4-act="StandDown"]')!); expect(w.of('action').length).toBe(0);
     click(begin());
     expect($('[data-zc="holder"]')).toBeNull();   // W181(5195 같은 말 셋): 내 조종은 머리줄 「Go2-7 조종 중」 칩 한 곳 · 카드 「조종 나」 · 가운데 「조종 중」 없음
@@ -1116,7 +1116,8 @@ describe('W67 큰 보기: 지도 이름표 · 로봇 카드 · 키 줄 · 재개
     expect($('[data-u4-zcard] [data-u4-zname]')!.textContent).toBe('Go2-7실제');
     expect($('[data-u4-zrun]')).toBeNull();
     expect($('[data-u4-zcard] .zc-bar')).toBeNull();   // 임무 없으면 막대 없음
-    for (const k of ['link', 'battery', 'temp']) expect(row(k), k).toEqual(cell(k));
+    for (const k of ['link', 'temp']) expect(row(k), k).toEqual(cell(k));
+    expect($('[data-cell="battery"]')).toBeNull(); expect($('[data-zc="battery"]')).not.toBeNull();   // 배터리는 큰 보기 카드에만(머리줄 없음 · 다듬기 10 · R13)
     expect(row('holder')[0]).toBe('–');   // W111: 머리 줄 조종자 칩은 없앰(카드 줄은 그대로)
   });
   it('W124 끊김: 머리 칸 · 큰 보기 카드 어디에도 덧말 없음(값 자리 회색 「없음」 · 「모름」 하나) · 걷기 알약 회색 「모름」 · 연결 중에는 값 + 덧말', () => {
@@ -1124,16 +1125,17 @@ describe('W67 큰 보기: 지도 이름표 · 로봇 카드 · 키 줄 · 재개
     const LIVE = { connection: 'ONLINE', battery: { soc: 29, updated_at: '2026-12-01T00:00:00Z' }, gait: { gait: 'sport', available: ['classic', 'sport', 'start', 'ame2'] }, control: 'FACTORY', latency_ms: 40,
       robot_info: { ...info(), temperature: { joints: [33, 35, 36, 34, 37, 38, 52, 40, 41, 39, 39, 36], battery: [30], imu: 36, body: [38], age_s: 0.2 } } } as unknown as Partial<ScreenState>;
     act(() => push('r7', LIVE));
-    expect(cell('mode')).toEqual(['Sports', '순정']); expect(cell('battery')[0]).toBe('29 %'); expect(cell('temp')).toEqual(['52 °C', '최고 관절 온도']); expect(cell('link')).toEqual(['연결', '40 ms']);
+    expect(cell('mode')).toEqual(['Sports', '순정']); expect($('[data-cell="battery"]')).toBeNull(); expect(cell('temp')).toEqual(['52 °C', '최고 관절 온도']); expect(cell('link')).toEqual(['연결', '40 ms']);
     act(() => push('r7', { connection: 'OFFLINE' }));
     const smalls = () => [...box.querySelectorAll('.hdr .st small')].map((x) => x.textContent);
-    expect(smalls()).toEqual(['', '', '', '']);
-    expect(cell('mode')[0]).toBe('모름'); expect(cell('battery')[0]).toBe('–'); expect(cell('temp')[0]).toBe('–');
-    for (const k of ['mode', 'battery', 'temp']) expect($(`[data-cell="${k}"]`)!.hasAttribute('data-empty'), k).toBe(true);
+    expect(smalls()).toEqual(['', '', '']);
+    expect(cell('mode')[0]).toBe('모름'); expect(cell('temp')[0]).toBe('–');
+    for (const k of ['mode', 'temp']) expect($(`[data-cell="${k}"]`)!.hasAttribute('data-empty'), k).toBe(true);
     expect(box.querySelector('.hdr')!.textContent).not.toMatch(/모드 확인 못 함|최고 관절 온도|배터리|끊김없음/);
     expect($('[data-u4-walk]')!.textContent).toBe('–'); expect($('[data-u4-walk]')!.getAttribute('data-u4-walk')).toBe('none');
     zoomIn();
     for (const k of ['mode', 'link', 'battery', 'temp']) expect(row(k)[1], k).toBe('');
+    expect(row('battery')[0]).toBe('–'); expect($('[data-zc="battery"]')!.hasAttribute('data-empty')).toBe(true);   // 끊김 배터리는 큰 보기 카드에서 「–」(머리줄 칸 없음 · R13)
     expect(row('mode')[0]).toBe('모름'); expect($('[data-zc="mode"]')!.hasAttribute('data-empty')).toBe(true);
     expect($('[data-u4-zcard]')!.textContent).not.toMatch(/모드 확인 못 함/);
   });

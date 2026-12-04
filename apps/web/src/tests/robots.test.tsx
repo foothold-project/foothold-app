@@ -512,7 +512,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect($('[data-detail-alert]')!.textContent).toBe('장치 문제: 라이다 연결 끊겨 확인 안 됨');
     expect($('[data-detail-links]')).toBeNull();   // B2: 서버 · 로봇 · 잠금 칩은 점검 줄 · 섬과 같은 정보라 뺌
     expect(card('로봇 상세').textContent).not.toMatch(/임무|층/);
-    expect($('.u4 [data-cell="battery"] [data-bat]')!.textContent).toBe('64 %');   // 머리 칸은 글(팀장 20:03 · 14) · 아이폰식 그림은 왼쪽 목록
+    expect($('.u4 [data-cell="battery"]')).toBeNull();   // 머리줄 배터리 칸 없음(다듬기 10 · R13 팀장 「쓰지 말자」) · 배터리는 왼쪽 목록 그림
     const s = await settings();
     expect(s.textContent).toContain('이운영 · 담당자 바꾸기');
     expect(s.textContent).toContain('B42D 4000 0P61');   // W98 시안 u4_5 네 자씩
@@ -1133,7 +1133,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     act(() => FakeWS.last.recv(state('r-n', { battery: null, location: null, devices: [] })));
     await detail('Go2-N');
     expect([dl('위치'), dl('장치')]).toEqual(['위치 받기 전', '장치 받기 전']);
-    expect($('.u4 [data-cell="battery"]')!.textContent).toBe('–');   // W133(mai 03:56): 빈 상태 글 대신 「–」   // W124: 값이 없으면 덧말 「배터리」 없음
+    expect($('.u4 [data-cell="battery"]')).toBeNull();   // 머리줄 배터리 칸 없음(다듬기 10 · R13)
     const s = await settings();
     expect(s.querySelector('[data-u4-owner]')!.textContent).toBe('담당 지정');   // 「없음」 글 없이 할 일만(mai 12/03)
     // mai 12/03 B2.3: 「담당」 은 정보 묶음 한 곳. 담당 지정은 그 줄을 눌러 같은 줄 값 칸 아래(관리 묶음 아래 따로 없음)
@@ -1153,7 +1153,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect(sent('GET', '/robots/r-b')).toHaveLength(1);
     expect([dl('위치'), dl('장치')]).toEqual(['확인 안 됨', '확인 안 됨']);
     expect($('[data-detail-links]')).toBeNull();
-    expect($('.u4 [data-cell="battery"]')!.textContent).toMatch(/^확인 안 됨/);
+    expect($('.u4 [data-cell="battery"]')).toBeNull();   // 머리줄 배터리 칸 없음(다듬기 10 · R13)
     await click($('.u4 [data-seg="조종"]'));
     expect($('[data-u4-drive]')!.getAttribute('aria-disabled')).toBe('true');
     const stop = $('[data-sd-stop="u4"]')!; expect(stop).not.toBeNull(); expect(stop.getAttribute('aria-disabled')).toBeNull();
