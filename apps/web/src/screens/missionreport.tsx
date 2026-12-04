@@ -58,7 +58,7 @@ export function DayBody({ report, scen, robot, draft = 0, max = 12, notes = true
         {!rows.length && <tr><td colSpan={7} className="mu">이 지도에 오늘 일정이 없어 돌린 출동이 없습니다. 임무 탭에서 일정을 넣고 다시 돌리세요.</td></tr>}</tbody></table></div>
     {notes && <div className="mrep-notes">
       <Note k="after" label="실제 임무가 끝나면">같은 양식으로 실제 임무 보고서가 생기고, 지점마다 이 예행과 맞대어 기록 탭에서 봅니다.</Note>
-      <Note k="basis" label="이 예행의 근거">오늘 일정 {report.runs.length - draft} 건{draft ? `과 넣으려는 ${draft} 건` : ''} · 임무 지점 · 걷기 모드 속도 (시뮬에서 잰 값). 넘어짐 같은 물리 점검과 지점별 늦어짐은 재지 않았습니다.</Note>
+      <Note k="basis" label="이 예행의 근거">{`오늘 일정 ${report.runs.length - draft} 건${draft ? `과 넣으려는 ${draft} 건` : ''} · 임무 지점 · 걷기 모드 속도 (시뮬에서 잰 값). 넘어짐 같은 물리 점검과 지점별 늦어짐은 재지 않았습니다.`}</Note>
     </div>}
   </>;
 }
@@ -73,8 +73,8 @@ export function RehearsalWin({ report, mapName, scen, robot, draft, saved, close
   const nextDay = first && last && localDay(Date.parse(last)) !== localDay(Date.parse(first));
   return <div className="mrep" data-rehearsal-report={report.id}><div className="dim" onClick={close} />
     <div className="md" role="dialog" aria-label="예행 보고서" style={{ left: '270px', top: '150px', width: '1380px', padding: '30px 36px 32px' }}>
-      <div className="mrep-head"><div><h2 tabIndex={-1} ref={title}>예행 보고서 · <span translate="no">{mapName}</span> · {d.getMonth() + 1}월 {d.getDate()}일 하루</h2>
-        <div className="sb">오늘 하루 모의 실행 · 로봇 {robots} 대 · 출동 {report.runs.length} 번{draft ? ` (넣으려는 임무 ${draft} 건 포함)` : ''}{first ? ` · ${hmOf(first)} ~ ${nextDay ? '다음 날 ' : ''}${last ? hmOf(last) : ''}` : ''} · 실제 임무 보고서와 같은 양식</div>
+      <div className="mrep-head"><div><h2 tabIndex={-1} ref={title}>예행 보고서 · <span translate="no">{mapName}</span> · {`${d.getMonth() + 1}월 ${d.getDate()}일 하루`}</h2>
+        <div className="sb">{`오늘 하루 모의 실행 · 로봇 ${robots} 대 · 출동 ${report.runs.length} 번${draft ? ` (넣으려는 임무 ${draft} 건 포함)` : ''}${first ? ` · ${hmOf(first)} ~ ${nextDay ? '다음 날 ' : ''}${last ? hmOf(last) : ''}` : ''} · 실제 임무 보고서와 같은 양식`}</div>
         {saved && saved !== 'server' && <div className="sb up" role="status" data-report-where>{saved === 'local' ? '서버에 저장 자리가 아직 없어 이 브라우저에만 두었습니다. 같은 브라우저 기록 탭에서 봅니다.' : saved === 'big' ? `보고서가 서버 저장 한도(${REPORT_MAX_BYTES / 1024 / 1024} MB)를 넘어 이 브라우저에만 두었습니다. 같은 브라우저 기록 탭에서 봅니다.` : '저장하지 못했습니다. 브라우저 저장 공간을 확인하세요.'}</div>}</div>
         <div className="mrep-btns"><button type="button" className="btns mrep-btn" onClick={toHistory} data-report-history>기록 탭에서 보기</button>
           <button type="button" aria-label="닫기" className="mrep-x" onClick={close} data-report-close>{X}</button></div></div>
