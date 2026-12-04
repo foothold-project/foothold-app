@@ -6,7 +6,7 @@ import { loginResets } from '../session';
 import { useLang } from '../lang';
 import { mapName } from './u7/map-names';
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from 'react';
-import type { MapConnector, MapEdit, MapFeatures, MapVersion, MapWaypoint, MapZone } from '../../../contracts/ts';
+import type { MapConnector, MapEdit, MapFeatures, MapSimObject, MapVersion, MapWaypoint, MapZone } from '../../../contracts/ts';
 import { ApiFail, api, type ZoneOverlaps } from '../api';
 import { MapFrame, MapImage, toView } from '../mapframe';
 import { leaving } from '../menu';
@@ -42,13 +42,19 @@ export const VERTEX_MAX = 4096;
 /** 감속 구역 최고 속도(m/s) 범위·새 감속 구역의 기본 제안 — 서버 MapZone.max_speed_mps 와 같게 */
 export const SPEED = { min: 0.3, max: 1.5, dflt: 0.3 } as const;
 /** 저장에 보낼 모양: 접근 금지 구역에는 속도 키를 보내지 않고, 감속 구역의 빈 값(null)도 키 없이(= 값 없음) */
-export const clean = (f: MapFeatures): MapFeatures => ({ ...f, zones: f.zones.map((z) => { if (z.type === 'SLOW' && z.max_speed_mps != null) return z; const { max_speed_mps: _, ...x } = z; return x; }) });
+export const clean = ({ objects, ...f }: MapFeatures): MapFeatures => ({ ...f, ...(objects?.length && { objects }), zones: f.zones.map((z) => { if (z.type === 'SLOW' && z.max_speed_mps != null) return z; const { max_speed_mps: _, ...x } = z; return x; }) });
 /** 겹침 한 줄: 시나리오 이름 — 지점이 구역 안 · 길이 구역을 지남 */
 export const overlapText = (x: ZoneOverlaps['scenarios'][number]) => `${x.scenario_name}, ${[x.hits.some((h) => h.kind === 'POINT') && '지점이 구역 안', x.hits.some((h) => h.kind === 'SEGMENT') && '길이 구역을 지남'].filter(Boolean).join(' · ')}`;
-const CAP = { zones: 256, waypoints: 1000, connectors: 256, edits: 256 } as const;   // 계약(apps/contracts MapFeatures) 상한
-const WHAT = { zones: '구역', waypoints: '지점', connectors: '연결점', edits: '지우개·벽 선' } as const;
+const CAP = { zones: 256, waypoints: 1000, connectors: 256, edits: 256, objects: 64 } as const;   // 계약(apps/contracts MapFeatures) 상한
+const WHAT = { zones: '구역', waypoints: '지점', connectors: '연결점', edits: '지우개·벽 선', objects: '시뮬 물체' } as const;
 type Group = keyof typeof CAP;
-type Item = MapZone | MapWaypoint | MapConnector | MapEdit;
+type Item = MapZone | MapWaypoint | MapConnector | MapEdit | MapSimObject;
+/** 23 시뮬 물체(시안 u7_5 「새 펌프 · 가로 · 세로 · 높이 · 돌림」): 계약 MapSimObject 범위 · 처음 크기 */
+export const BOX = { side: 20, h: 5, name: 40, first: { sx: 1, sy: 1, h: 1 } } as const;
+/** 물체 네 모서리(지도 m) — 가운데 x,y · 돌림 yaw · 가로 sx · 세로 sy */
+export const boxCorners = (o: Pick<MapSimObject, 'x' | 'y' | 'yaw' | 'sx' | 'sy'>): P[] => { const c = Math.cos(o.yaw), s = Math.sin(o.yaw);
+  return ([[1, 1], [-1, 1], [-1, -1], [1, -1]] as P[]).map(([a, b]) => [o.x + (a * o.sx / 2) * c - (b * o.sy / 2) * s, o.y + (a * o.sx / 2) * s + (b * o.sy / 2) * c]); };
+const objs = (f: MapFeatures) => f.objects ?? [];
 /** 검사에 걸린 요소: path 는 서버 detail.element 와 같은 모양(features.zones.0.polygon …) */
 export type Bad = { path: string; text: string };
 
@@ -67,9 +73,9 @@ const distinct = (pts: P[]) => new Set(pts.map((q) => q.join())).size;
 export function check(f: MapFeatures, v: Geo, pairs?: string[]): Bad | null {
   const n = f.zones.reduce((a, z) => a + z.polygon.length, 0) + f.edits.reduce((a, e) => a + e.polyline.length, 0) + f.waypoints.length + f.connectors.length;
   if (n > VERTEX_MAX) return { path: 'features', text: `구역·선의 점과 지점·연결점이 모두 ${n}개입니다. ${VERTEX_MAX}개 이하로 줄이세요.` };
-  for (const g of Object.keys(CAP) as Group[]) if (f[g].length > CAP[g]) return { path: `features.${g}`, text: `${WHAT[g]}은 ${CAP[g]}개까지 둘 수 있습니다. 몇 개를 지우세요.` };
+  for (const g of Object.keys(CAP) as Group[]) if ((f[g] ?? []).length > CAP[g]) return { path: `features.${g}`, text: `${WHAT[g]}은 ${CAP[g]}개까지 둘 수 있습니다. 몇 개를 지우세요.` };
   const out = (pts: P[], at: string): Bad | null => { const k = pts.findIndex(([x, y]) => !inside(v, x, y)); return k < 0 ? null : { path: `${at}.${k}`, text: OUT }; };
-  const dup = (g: Group) => { const k = f[g].findIndex((x, i) => x.id != null && f[g].findIndex((y) => y.id === x.id) !== i); return k < 0 ? null : { path: `features.${g}.${k}.id`, text: DUP }; };   // 지우개·벽은 id 없는 옛 선이 있을 수 있음
+  const dup = (g: Group) => { const l = (f[g] ?? []) as Item[], k = l.findIndex((x, i) => x.id != null && l.findIndex((y) => y.id === x.id) !== i); return k < 0 ? null : { path: `features.${g}.${k}.id`, text: DUP }; };   // 지우개·벽은 id 없는 옛 선이 있을 수 있음
   for (const [i, z] of f.zones.entries()) {
     const at = `features.zones.${i}`, pg = z.polygon as P[], nb = nameBad(z.name);
     if (nb) return { path: `${at}.name`, text: nb };
@@ -104,21 +110,31 @@ export function check(f: MapFeatures, v: Geo, pairs?: string[]): Bad | null {
     if (distinct(pl) < 2) return { path: `${at}.polyline`, text: '서로 다른 점이 2개 이상 있어야 선이 됩니다.' };
     const o = out(pl, `${at}.polyline`); if (o) return o;
   }
-  return dup('zones') ?? dup('waypoints') ?? dup('connectors') ?? dup('edits');
+  for (const [i, o] of objs(f).entries()) {
+    const at = `features.objects.${i}`, nb = nameBad(o.name);
+    if (nb) return { path: `${at}.name`, text: nb };
+    if ([...o.name].length > BOX.name) return { path: `${at}.name`, text: `물체 이름은 ${BOX.name}자까지 쓸 수 있습니다.` };
+    for (const [k, top, what] of [['sx', BOX.side, '가로'], ['sy', BOX.side, '세로'], ['h', BOX.h, '높이']] as const)
+      if (!(Number.isFinite(o[k]) && o[k] > 0 && o[k] <= top)) return { path: `${at}.${k}`, text: `${what}는 0보다 크고 ${top} m 이하로 입력하세요.` };
+    if (!Number.isFinite(o.yaw)) return { path: `${at}.yaw`, text: '돌림을 숫자(도)로 입력하세요.' };
+    if (!inside(v, o.x, o.y)) return { path: at, text: OUT };
+  }
+  return dup('zones') ?? dup('waypoints') ?? dup('connectors') ?? dup('edits') ?? dup('objects');
 }
 
 /** path → 고를 요소 키(«무리.번호»), 없으면 '' */
-const keyOf = (path: string) => /^features\.(zones|waypoints|connectors|edits)\.(\d+)/.exec(path)?.slice(1).join('.') ?? '';
+const keyOf = (path: string) => /^features\.(zones|waypoints|connectors|edits|objects)\.(\d+)/.exec(path)?.slice(1).join('.') ?? '';
 const split = (k: string) => { const [g, i] = k.split('.'); return [g as Group, Number(i)] as const; };
 const itemOf = (f: MapFeatures, k: string) => { const [g, i] = split(k); return f[g]?.[i] as Item | undefined; };
 /** 사람이 알아볼 요소 이름 — 오류 문구 앞에 */
 function label(f: MapFeatures, k: string) {
   if (!k) return '';
-  const [g, i] = split(k), x = f[g][i] as Item | undefined;
+  const [g, i] = split(k), x = f[g]?.[i] as Item | undefined;
   if (!x) return '';
   if (g === 'zones') return `${ZONE[(x as MapZone).type]?.text ?? ''} 구역 ${(x as MapZone).name}: `;
   if (g === 'waypoints') return `지점 ${(x as MapWaypoint).name}: `;
   if (g === 'connectors') return `${KIND[(x as MapConnector).kind] ?? ''} 연결점: `;
+  if (g === 'objects') return `시뮬 물체 ${(x as MapSimObject).name}: `;
   return `${EDIT[(x as MapEdit).op]?.text ?? ''} 선: `;
 }
 /** 서버 422 INVALID_FEATURES → 걸린 요소 + 쉬운 말. 서버 문구는 대부분 그대로 쓰되 ID·형식 같은 말은 바꾼다 */
@@ -139,9 +155,9 @@ function saveFail(e: ApiFail) {
 }
 
 // 지우개·지점 도구는 뺐다(11-04) — 이미 저장된 지우개 선·지점은 고르기 도구로 그대로 고치고 저장에도 남는다
-type Tool = 'pick' | 'NO_GO' | 'SLOW' | 'connector' | 'WALL';
+type Tool = 'pick' | 'NO_GO' | 'SLOW' | 'connector' | 'WALL' | 'object';
 const TOOLS: [Tool, string][] = [['pick', '고르기'], ['NO_GO', '접근 금지'], ['SLOW', '감속'], ['connector', '연결점'], ['WALL', '벽']];
-const EMPTY: MapFeatures = { zones: [], waypoints: [], connectors: [], edits: [] };
+const EMPTY: MapFeatures = { zones: [], waypoints: [], connectors: [], edits: [], objects: [] };
 const MIN_BOX = 8;   // 화면 px — 이보다 작은 끌기(그냥 누름 포함)는 구역을 만들지 않는다
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;   // 같은 무리 안에서만 달라야 함(서버 검사)
 const deg = (r: number) => Math.round((r * 180) / Math.PI), rad = (d: number) => (d * Math.PI) / 180;
@@ -181,7 +197,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
   const [see3, setSee3] = useState(false);
   const lang = useLang();
   const [k] = useState(() => (kept.d?.floor === p.floor.id && kept.d.base.id === v.id ? kept.d : null));
-  const [f, setF] = useState<MapFeatures>(() => k?.f ?? JSON.parse(JSON.stringify({ ...v.features, edits: v.features.edits ?? [] })));
+  const [f, setF] = useState<MapFeatures>(() => k?.f ?? JSON.parse(JSON.stringify({ ...v.features, edits: v.features.edits ?? [], objects: v.features.objects ?? [] })));
   // 점 정리(시안 u7_5 「다듬기 · 떠 있는 점 N 지움」): 다듬은 판 그림 · 미리 보기 주소 · 지운 화소 수. 저장 때 이 그림으로 새 판(서버 derived-upload · 같은 틀이라 시뮬 짝 이어받음)
   const [tidy, setTidy] = useState<{ blob: Blob; url: string; removed: number } | null>(null), [tidying, setTidying] = useState(false);
   useEffect(() => () => { if (tidy) URL.revokeObjectURL(tidy.url); }, [tidy]);
@@ -195,8 +211,8 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
   const [undo, setUndo] = useState<{ text: string; after: MapFeatures } | null>(null), [open, setOpen] = useState(true);
   // D15: 편집 한 단계씩 되돌리기 · 다시(끌기 한 번 = 한 단계 · 최근 100) · 격자 맞춤 · 겹 · 원본(편집 시작 판 요소)
   const [hist, setHist] = useState<{ past: EditStep[]; future: EditStep[] }>({ past: [], future: [] });
-  const [grid, setGrid] = useState(false), step = gridStep(v), [lay, setLay] = useState<Lay>({ zones: true, waypoints: true, connectors: true, edits: true, terrain: true });
-  const base0 = useMemo(() => JSON.stringify({ ...v.features, edits: v.features.edits ?? [] }), [v]);
+  const [grid, setGrid] = useState(false), step = gridStep(v), [lay, setLay] = useState<Lay>({ zones: true, waypoints: true, connectors: true, edits: true, objects: true, terrain: true });
+  const base0 = useMemo(() => JSON.stringify({ ...v.features, edits: v.features.edits ?? [], objects: v.features.objects ?? [] }), [v]);
   // 저장 중에는 편집을 모두 막는다 — 캔버스 누름·끌기·그리기와 모든 고치기(보낸 내용과 초안이 달라지지 않게). STOP 은 App 머리줄 그대로
   // over = 저장 직전 겹침 검사 결과(겹치는 시나리오 목록, null = 검사 실패) — 저장 창 안에서 묻는다. checking = 검사 중(편집 잠금)
   const [over, setOver] = useState<{ list: ZoneOverlaps['scenarios'] | null } | null>(null), [checking, setChecking] = useState(false);
@@ -252,7 +268,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
   // 연결점 짝: 짝 층 승인 판의 연결점 중 이 층을 짝으로 둔 것 — 같은 id·종류를 쓰면 서버가 두 층을 잇는다
   const [pairs, setPairs] = useState<Record<string, MapConnector[]>>({});
   const [tk, setTk] = useState(TERRAIN_KINDS[1]);   // 왼쪽 학습 지형 고른 것(시안 u7_5 = 경사)
-  const [sg, si] = sel ? split(sel) : ['', -1] as const, cur = sg ? (f[sg][si] as Item | undefined) : undefined;
+  const [sg, si] = sel ? split(sel) : ['', -1] as const, cur = sg ? (f[sg]?.[si] as Item | undefined) : undefined;
   const pairFloor = sg === 'connectors' && cur ? (cur as MapConnector).pair_floor_id : '';
   useEffect(() => {
     const fl = others.find((x) => x.id === pairFloor);
@@ -278,12 +294,12 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
     if (sel && !itemOf(step.features, sel)) setSel('');
   };
   const snapP = (q: P): P => (grid ? [onGrid(q[0], step), onGrid(q[1], step)] : q);
-  const swap = (g: Group, i: number, x: Item) => put({ ...f, [g]: (f[g] as Item[]).map((o, k) => (k === i ? x : o)) });
-  const add = (g: Group, x: Item) => { put({ ...f, [g]: [...f[g], x] }); setSel(`${g}.${f[g].length}`); };
+  const swap = (g: Group, i: number, x: Item) => put({ ...f, [g]: ((f[g] ?? []) as Item[]).map((o, k) => (k === i ? x : o)) });
+  const add = (g: Group, x: Item) => { const l = (f[g] ?? []) as Item[]; put({ ...f, [g]: [...l, x] }); setSel(`${g}.${l.length}`); };
   /** 지우기(목록 ✕·지도 X·«이 요소 지우기») — 확인창 없이 «되돌리기» 한 번 */
   const drop = (k: string) => {
     if (lock) return;
-    const [g, i] = split(k), n = { ...f, [g]: (f[g] as Item[]).filter((_, j) => j !== i) };
+    const [g, i] = split(k), n = { ...f, [g]: ((f[g] ?? []) as Item[]).filter((_, j) => j !== i) };
     put(n); setSel(''); setUndo({ text: `${label(f, k).replace(/: $/, '')} 지움`, after: n });
   };
   // 같은 도구는 그대로, 같은 갈래(구역↔구역)는 그리던 점을 이어 쓰고, 그 밖은 점을 지울지 묻는다
@@ -312,7 +328,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
   };
   useEffect(() => { const h = (e: KeyboardEvent) => keyRef.current(e); addEventListener('keydown', h); return () => removeEventListener('keydown', h); }, []);
   const showLay = (k: keyof Lay) => { setLay({ ...lay, [k]: !lay[k] }); if (lay[k] && k !== 'terrain' && sel.startsWith(`${k}.`)) setSel(''); };
-  const fv: MapFeatures = { zones: lay.zones ? f.zones : [], waypoints: lay.waypoints ? f.waypoints : [], connectors: lay.connectors ? f.connectors : [], edits: lay.edits ? f.edits : [] };
+  const fv: MapFeatures = { zones: lay.zones ? f.zones : [], waypoints: lay.waypoints ? f.waypoints : [], connectors: lay.connectors ? f.connectors : [], edits: lay.edits ? f.edits : [] };   // 시뮬 물체는 Shapes 밖(아래 data-objects 점선)
   const vxs = (sg === 'zones' || sg === 'edits') && cur && lay[sg] && !lock && !pts.length ? pointsOf(cur) : null;   // 고른 구역 · 선의 꼭짓점 손잡이
   const at = (e: PointerEvent): P => fromScreen(svg.current!, v, e.clientX, e.clientY);
   const down = (e: PointerEvent<SVGSVGElement>) => {
@@ -334,13 +350,16 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
     if (tool === 'connector') {
       if (!others.length) return setMsg({ text: '같은 건물에 다른 층이 없어 연결점을 놓을 수 없습니다. 장소 고치기에서 층을 먼저 만드세요.' });
       const c = snapP(q); add('connectors', { id: newId(), kind: 'STAIRS', pair_floor_id: others[0].id, x: c[0], y: c[1], yaw: 0 });
+    } else if (tool === 'object') {
+      if (objs(f).length >= CAP.objects) return setMsg({ text: `시뮬 물체는 ${CAP.objects}개까지 둘 수 있습니다. 몇 개를 지우세요.` });
+      const c = snapP(q); add('objects', { id: newId(), name: `물체 ${objs(f).length + 1}`, x: c[0], y: c[1], yaw: 0, ...BOX.first });
     } else setPts([...pts, snapP(q)]);
   };
   const move = (e: PointerEvent<SVGSVGElement>) => {
     if (rect.current) { if (!lock) setBox([rect.current, [e.clientX, e.clientY]]); return; }
     const d = drag.current;
     if (!d || lock) return;
-    const q = at(e), dx = grid ? onGrid(q[0] - d.from[0], step) : q[0] - d.from[0], dy = grid ? onGrid(q[1] - d.from[1], step) : q[1] - d.from[1], [g, i] = split(d.key), x = d.orig[g][i] as Item, sh = ([a, b]: P): P => [a + dx, b + dy];
+    const q = at(e), dx = grid ? onGrid(q[0] - d.from[0], step) : q[0] - d.from[0], dy = grid ? onGrid(q[1] - d.from[1], step) : q[1] - d.from[1], [g, i] = split(d.key), x = d.orig[g]![i] as Item, sh = ([a, b]: P): P => [a + dx, b + dy];
     if (d.vi != null) {   // 꼭짓점 하나만(D15)
       const c = snapP(q), set = (l: P[]) => l.map((o, j) => (j === d.vi ? c : o));
       if (!inside(v, c[0], c[1])) return;
@@ -422,11 +441,12 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
   const hint = zone && !dots ? '지도에서 누른 채 끌면 사각형 구역이 생깁니다. 연달아 여러 개 그릴 수 있고, 그린 구역을 누르고 끌면 옮깁니다. 다른 모양은 점으로 그리기를 누르세요.'
     : zone ? `점 ${pts.length}개. 지도를 눌러 구역 둘레를 차례로 찍고, 3개 이상이면 닫기를 누르세요.`
     : line ? `점 ${pts.length}개. 지도를 눌러 선을 찍고, 2개 이상이면 끝내기를 누르세요.`
+    : tool === 'object' ? '지도를 누르면 시뮬에만 있는 상자를 놓습니다. 오른쪽 칸에서 가로 · 세로 · 높이 · 돌림을 고치고, 끌어서 옮기세요. 실측 지도 그림은 그대로입니다.'
     : tool === 'connector' ? (others.length ? '지도를 누르면 계단·엘리베이터 연결점을 놓습니다. 놓은 뒤 짝 층을 고르세요.' : '같은 건물에 다른 층이 없어 연결점을 놓을 수 없습니다. 장소 고치기에서 층을 먼저 만드세요.')
     : '요소를 눌러 고르고, 끌어서 옮기세요(구역은 통째로). 고른 구역은 오른쪽 위 X 로 지웁니다.';
   // 지도 왼쪽 아래 한 줄(긴 설명은 ⓘ 툴팁 — Hint)
   const short = zone && !dots ? '끌어서 사각형 구역 그리기' : zone ? `점 ${pts.length}개 · 3개 이상이면 닫기` : line ? `점 ${pts.length}개 · 2개 이상이면 끝내기`
-    : tool === 'connector' ? (others.length ? '지도를 누르면 연결점을 놓습니다' : '다른 층이 없어 연결점을 놓을 수 없습니다') : '끌어서 옮기기 · 빨간 X 로 지우기';
+    : tool === 'object' ? '지도를 누르면 시뮬 상자를 놓습니다' : tool === 'connector' ? (others.length ? '지도를 누르면 연결점을 놓습니다' : '다른 층이 없어 연결점을 놓을 수 없습니다') : '끌어서 옮기기 · 빨간 X 로 지우기';
   const color = zone ? fillOf(f.zones.length) : line ? EDIT[tool as 'WALL'].color : 'var(--accent)';
   const num = (s: string) => (s.trim() === '' ? NaN : Number(s));
   const keys = featKeys(f), badKey = bad ? keyOf(bad.path) : '';
@@ -436,7 +456,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
   const changed = keys.filter(fresh).length + [...was].filter((x) => !now.has(x)).length;
   const out = () => (unsaved ? setAsk({ text: '편집한 내용을 버리고 보기로 나갈까요?', yes: '버리고 나가기', go: () => { leaving.ask = null; left.current = true; quit(); } }) : quit());
   const back = undo && undo.after === f && !lock ? undo : null;
-  const zx = sg === 'zones' && cur && !lock ? (cur as MapZone).polygon.map(([x, y]) => toPixel(v, x, y)) : null;   // 고른 구역의 X 자리 = 그림 오른쪽 위 모서리
+  const zx = (sg === 'zones' || sg === 'objects') && cur && !lock ? (sg === 'zones' ? (cur as MapZone).polygon as P[] : boxCorners(cur as MapSimObject)).map(([x, y]) => toPixel(v, x, y)) : null;   // 고른 구역의 X 자리 = 그림 오른쪽 위 모서리
   const note = <Note m={msg} />;
 
   // 시안 u7_5: 왼쪽 「학습 지형」 고른 것 · 오른쪽 크기 칸(고른 지도 요소가 있으면 그 요소 크기, 없으면 고른 학습 지형의 처음 크기). 값은 요소 좌표 · 편집기 처음 값에서만
@@ -447,6 +467,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
     const ps = pointsOf(cur), xs = ps.map((q) => q[0]), ys = ps.map((q) => q[1]), name = featName(f, sel) || label(f, sel).replace(/: $/, '');
     if (sg === 'zones') return { name, cells: [[m1(Math.max(...xs) - Math.min(...xs)), '가로 m'], [m1(Math.max(...ys) - Math.min(...ys)), '세로 m'], [m1(areaOf(ps)), '넓이 m²']] };
     if (sg === 'edits') return { name, cells: [[m1(lenOf(ps)), '길이 m'], [m1((cur as MapEdit).width), '굵기 m']] };
+    if (sg === 'objects') { const o = cur as MapSimObject; return { name, cells: [[m1(o.sx), '가로 m'], [m1(o.sy), '세로 m'], [m1(o.h), '높이 m'], [`${deg(o.yaw)}°`, '돌림']] }; }
     const w = cur as MapWaypoint;
     return { name, cells: [[m1(w.x), 'X m'], [m1(w.y), 'Y m'], ...(sg === 'waypoints' && Number.isFinite(w.yaw) ? [[`${deg(w.yaw)}°`, '방향'] as [string, string]] : [])] };
   })();
@@ -497,6 +518,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
         <div className="row" style={{ gap: '8px' }} data-changed><i className="sw2 e-new" />바뀐 요소 {changed}</div>
         <div className="row" style={{ gap: '8px' }}><i className="sw2 e-nogo" />{tool === 'NO_GO' ? '금지 구역 그리는 중' : `금지 구역 ${nNoGo} · 감속 구역 ${nSlow}`}</div>
         <div className="row" style={{ gap: '8px' }}><i className="sw2 e-line" />벽 · 지우개 선 {f.edits.length}</div>
+        {objs(f).length > 0 && <div className="row" style={{ gap: '8px' }} data-edit-objects={objs(f).length}><i className="sw2 e-line" style={{ background: 'none', border: '1.5px dashed var(--accent)' }} />{tool === 'object' ? '시뮬 물체 놓는 중' : `시뮬 물체 ${objs(f).length}`}</div>}
         {tidy && <div className="row" style={{ gap: '8px' }} data-tidy={tidy.removed}><i className="sw2 e-line" />다듬기 · 떠 있는 점 {tidy.removed.toLocaleString('ko-KR')} 지움
           <button type="button" className="mx-x" aria-label="점 정리 되돌리기" title="되돌리기" disabled={lock} onClick={() => setTidy(null)} style={{ marginLeft: 'auto' }}>✕</button></div>}</div>
       <div role="group" aria-label="겹" data-edit-layers><div className="h3" style={{ marginTop: '18px' }}>겹</div>
@@ -563,6 +585,10 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
           {lay.terrain && <><MapImage id={v.id} src={tidy?.url} width={v.width} height={v.height} onError={() => setMsg({ text: '지도 그림을 불러오지 못했습니다. 보기로 돌아가 다시 불러오세요.' })} /></>}
           {grid && <Grid v={v} step={step} />}
           <Shapes v={v} f={fv} sel={sel} bad={bad ? keyOf(bad.path) : undefined} />
+          {/* 23 시뮬 물체 = 점선 상자(시뮬에만 있음 · 실측 그림 그대로) */}
+          {lay.objects && <g data-objects>{objs(f).map((o, i) => { const k = `objects.${i}`, on = sel === k || badKey === k;
+            return <polygon key={o.id} data-key={k} data-object={o.name} points={boxCorners(o).map(([x, y]) => toPixel(v, x, y).join(',')).join(' ')}
+              style={{ fill: 'var(--accent)', fillOpacity: on ? 0.22 : 0.08, stroke: badKey === k ? 'var(--bad)' : 'var(--accent)', strokeWidth: on ? 2.5 : 1.8, strokeDasharray: '6 4', cursor: tool === 'pick' ? 'move' : undefined }} vectorEffect="non-scaling-stroke"><title>{`${o.name} · 시뮬에만 있는 물체`}</title></polygon>; })}</g>}
           {vxs && <g data-vertices>{vxs.map(([x, y], j) => { const [a, b] = toPixel(v, x, y); return <circle key={j} data-vertex={`${sel}:${j}`} cx={a} cy={b} r={r * 0.55} style={{ fill: 'var(--paper)', stroke: 'var(--accent)', strokeWidth: 2, cursor: 'move' }} vectorEffect="non-scaling-stroke"><title>꼭짓점 끌기</title></circle>; })}</g>}
           {pts.length > 0 && <g data-drawing>
             <polyline points={pts.map(([x, y]) => toPixel(v, x, y).join(',')).join(' ')} style={{ fill: 'none', stroke: color, strokeWidth: 2, strokeDasharray: '4 3' }} vectorEffect="non-scaling-stroke" />
@@ -588,6 +614,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
             {pts.length >= 2 && <span className="lbl" data-measure>{measure(pts, zone)}</span>}
             {line && <label className="fh-row"><span>굵기(m)</span><input className="inp" type="number" min={0.01} max={100} step={0.05} style={{ width: 96 }} value={Number.isFinite(width) ? width : ''} onChange={(e) => lock || setWidth(num(e.target.value))} /></label>}
           </div>}
+          {(tool === 'object' || sg === 'objects') && <p className="lv-note" data-object-note>점선은 시뮬에만 있는 것 · 실측 점은 그대로 둡니다</p>}
           {grid && <p className="lv-note" data-grid-step>격자 {step} m</p>}
           {back && <div className="fh-row" role="status" data-undo><span>{back.text}</span>
             <button type="button" className="btn" onClick={() => step1(true)}>되돌리기</button></div>}
@@ -628,6 +655,16 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
               <div className="fh-field"><span>짝 층(같은 건물)</span><Pick label="짝 층(같은 건물)" value={c.pair_floor_id} items={others.map((o) => ({ value: o.id, label: o.name }))}
                 onChange={(v) => swap('connectors', si, { ...c, pair_floor_id: v, id: newId() })} /></div>
             </>; })()}
+          {sg === 'objects' && (() => { const o = cur as MapSimObject, set = (x: Partial<MapSimObject>) => swap('objects', si, { ...o, ...x });
+            return <>
+              <label className="fh-field"><span>이름</span><input className="inp" maxLength={BOX.name} value={o.name} onChange={(e) => set({ name: e.target.value })} /></label>
+              {([['sx', '가로(m)', BOX.side], ['sy', '세로(m)', BOX.side], ['h', '높이(m)', BOX.h]] as const).map(([k, t, top]) =>
+                <label key={k} className="fh-field"><span>{t}</span><input className="inp" type="number" min={0.1} max={top} step={0.1} inputMode="decimal" data-object-size={k}
+                  value={Number.isFinite(o[k]) ? o[k] : ''} onChange={(e) => set({ [k]: num(e.target.value) })} /></label>)}
+              <label className="fh-field"><span>돌림(도, 반시계 +)</span><input className="inp" type="number" step={15} data-object-size="yaw" value={Number.isFinite(o.yaw) ? deg(o.yaw) : ''}
+                onChange={(e) => set({ yaw: rad(num(e.target.value)) })} /></label>
+              <p className="lbl">점선은 시뮬에만 있는 것 · 실측 점은 그대로 둡니다</p>
+            </>; })()}
           {sg === 'edits' && <label className="fh-field"><span>굵기(m)</span><input className="inp" type="number" min={0.01} max={100} step={0.05} value={Number.isFinite((cur as MapEdit).width) ? (cur as MapEdit).width : ''}
             onChange={(e) => swap('edits', si, { ...(cur as MapEdit), width: num(e.target.value) })} /></label>}
           <details className="fh-fold"><summary>더 보기</summary>
@@ -650,10 +687,11 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
       </Pane>
     </div>
     </fieldset>
-    {/* 시안 u7_5: 지형 추가 · 물체 추가(지형 추가와 같은 시뮬 지형 편집기에 상자를 놓음, LIST 23) · 점 정리 = 서버 기능 없음(꺼 둠) · 금지 구역 = 접근 금지 그리기 */}
+    {/* 시안 u7_5: 지형 추가(시뮬 지형 편집기) · 물체 추가(이 판의 시뮬 물체 점선 상자 · 조정 12/05 00:27 (나)) · 점 정리(떠 있는 점 지운 새 판) · 금지 구역 = 접근 금지 그리기 */}
     <div className="tl" style={{ left: '56px', bottom: '48px', display: 'flex', flexDirection: 'column', gap: '8px', zIndex: 6 }} data-u7-tools>
       <button type="button" className="g dk tool" data-u7-tool="terrain" disabled={lock} onClick={() => addTerrain('select')}>{ic('<path d="m8 3 4 8 5-5 5 15H2L8 3z"/>', 20)}지형 추가</button>
-      <button type="button" className="g dk tool" data-u7-tool="object" disabled={lock} onClick={() => addTerrain('box')}>{ic('<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>', 20)}물체 추가</button>
+      <button type="button" className={`g dk tool${tool === 'object' ? ' on' : ''}`} aria-pressed={tool === 'object'} data-u7-tool="object" disabled={lock} onClick={() => pick(tool === 'object' ? 'pick' : 'object')}
+        title="시뮬에만 있는 상자를 지도에 놓습니다 · 실측 그림은 그대로">{ic('<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>', 20)}물체 추가</button>
       <button type="button" className={`g dk tool${tidy ? ' on' : ''}`} aria-pressed={!!tidy} disabled={lock || tidying || !v.upload_id} data-u7-tool="points" onClick={tidyUp}
         title={tidy ? `떠 있는 점 ${tidy.removed} 지움 · 저장하면 새 버전` : '빈 곳에 떠 있는 작은 점을 지웁니다'}>{ic('<circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/>', 20)}{tidying ? '점 찾는 중' : '점 정리'}</button>
       <div className={`g dk tool${tool === 'NO_GO' ? ' on' : ''}`} role="button" tabIndex={0} aria-pressed={tool === 'NO_GO'} data-u7-tool="nogo" onClick={() => pick(tool === 'NO_GO' ? 'pick' : 'NO_GO')}>{ic('<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>', 20)}금지 구역</div>
@@ -663,12 +701,12 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
 }
 
 /** 요소 목록 순서(구역·지점·연결점·지우개/벽 선) — 키 «무리.번호» */
-export const featKeys = (f: MapFeatures) => (['zones', 'waypoints', 'connectors', 'edits'] as Group[]).flatMap((g) => f[g].map((_, i) => `${g}.${i}`));
+export const featKeys = (f: MapFeatures) => (['zones', 'waypoints', 'connectors', 'edits', 'objects'] as Group[]).flatMap((g) => (f[g] ?? []).map((_, i) => `${g}.${i}`));
 /** 목록 줄 이름(구역·지점 = 이름, 연결점 = 종류, 선 = 지우개·벽 선) */
 export function featName(f: MapFeatures, k: string) {
   const [g, i] = split(k), x = f[g]?.[i] as Item | undefined;
   if (!x) return '';
-  return g === 'zones' ? (x as MapZone).name : g === 'waypoints' ? (x as MapWaypoint).name : g === 'connectors' ? `${KIND[(x as MapConnector).kind] ?? ''}` : `${EDIT[(x as MapEdit).op]?.text ?? ''} 선`;
+  return g === 'zones' || g === 'waypoints' || g === 'objects' ? (x as MapZone).name : g === 'connectors' ? `${KIND[(x as MapConnector).kind] ?? ''}` : `${EDIT[(x as MapEdit).op]?.text ?? ''} 선`;
 }
 /** 목록 줄 짧은 부가(종류·방향·짝 층·굵기) */
 export function featSub(f: MapFeatures, k: string, floors: { id: string; name: string }[] = []) {
@@ -676,6 +714,7 @@ export function featSub(f: MapFeatures, k: string, floors: { id: string; name: s
   if (!x) return '';
   if (g === 'zones') { const z = x as MapZone; return (ZONE[z.type]?.text ?? '') + (z.type === 'SLOW' ? ` · ${z.max_speed_mps == null || Number.isNaN(z.max_speed_mps) ? '한도 안 둠' : `${z.max_speed_mps} m/s`}` : ''); }
   if (g === 'waypoints') return Number.isFinite((x as MapWaypoint).yaw) ? `지점 · ${deg((x as MapWaypoint).yaw)}°` : '지점';
+  if (g === 'objects') { const o = x as MapSimObject; return `시뮬 물체 · ${m1(o.sx)} × ${m1(o.sy)} × ${m1(o.h)} m`; }
   if (g === 'connectors') return `연결점 → ${floors.find((o) => o.id === (x as MapConnector).pair_floor_id)?.name ?? '?'}`;
   return Number.isFinite((x as MapEdit).width) ? `${(x as MapEdit).width} m` : '';
 }
@@ -687,6 +726,7 @@ const ICON: Record<Tool, JSX.Element> = {
   SLOW: ic(<rect x="3" y="3" width="14" height="14" rx="1.5" strokeDasharray="1.5 2.6" />),
   connector: ic(<path d="M3 17h4v-4h4V9h4V5h2" />),
   WALL: ic(<path d="M4 16L16 4" style={{ strokeWidth: 3.5 }} />),
+  object: ic(<rect x="3" y="3" width="14" height="14" rx="1.5" strokeDasharray="3 2" />),
 };
 const ICON2: Record<'back' | 'fwd' | 'reset' | 'grid', JSX.Element> = {
   back: ic(<><path d="M7 4 3 8l4 4" /><path d="M3 8h9a5 5 0 0 1 0 10H9" /></>),
@@ -712,6 +752,7 @@ export function Glyph({ f, k }: { f: MapFeatures; k: string }) {
     {g === 'zones' ? <rect x="1.5" y="1.5" width="11" height="11" style={{ fill: fillOf(i), fillOpacity: 0.3, stroke: fillOf(i), strokeWidth: 2, ...((x as MapZone).type === 'SLOW' && { strokeDasharray: '1 2.5' }) }} />
       : g === 'waypoints' ? <circle cx="7" cy="7" r="5" style={{ fill: 'var(--accent)' }} />
       : g === 'connectors' ? <rect x="2" y="2" width="10" height="10" style={{ fill: 'var(--warn)' }} />
+      : g === 'objects' ? <rect x="1.5" y="1.5" width="11" height="11" style={{ fill: 'none', stroke: 'var(--accent)', strokeWidth: 1.6, strokeDasharray: '2.5 2' }} />
       : <path d="M2 12L12 2" style={{ stroke: EDIT[(x as MapEdit).op]?.color, strokeWidth: 3, strokeLinecap: 'round' }} />}
   </svg>;
 }

@@ -5558,6 +5558,18 @@ export interface SimOwnerChange {
   owner_id: string;
 }
 
+export interface SimPlacedObject {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  yaw: number;
+  sx: number;
+  sy: number;
+  h: number;
+  z: number;
+}
+
 export interface SimProvision {
   world_id: string;
   spawn_floor_id?: "l1" | "l2" | "l3" | null;
@@ -5579,6 +5591,8 @@ export interface SimProvision {
   owner_id: string;
   org_id: string;
   agent_token: string;
+  /** 23 시뮬 물체: 시작 층 승인 판의 features.objects. 없으면 보내지 않음 (옛 simmgr 은 모르는 키 거절). */
+  objects?: SimPlacedObject[] | null;
 }
 
 export interface SimRemoval {
