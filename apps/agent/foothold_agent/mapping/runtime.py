@@ -2,6 +2,8 @@
 import asyncio
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+import http.client
+import io
 import json
 import math
 from pathlib import Path
@@ -128,6 +130,8 @@ class MappingRuntime:
             'Content-Type': 'application/json' if suffix in ('progress', 'bundle') else 'application/octet-stream'})
         opener = build_opener(ProxyHandler({}))
         try:
+            if suffix == 'progress':
+                return self.progress_http(request)
             with opener.open(request, timeout=60 if suffix in ('point-cloud', 'bundle') else 2) as response:
                 return json.loads(response.read(2_000_000))
         except HTTPError as error:
@@ -147,6 +151,40 @@ class MappingRuntime:
             except (ValueError, AttributeError, TypeError):
                 pass
             raise TransferError('MAPPING_SAVE_FAILED', '지도를 저장하지 못했습니다. 연결을 확인한 뒤 다시 저장해 주세요.', status=error.code) from None
+
+    def progress_http(self, request):
+        """진행 보고 (1 초 2~4 번 · LIST 09): 한 연결을 계속 쓴다 (keep-alive). 보고는 한 번에 하나라 연결도 하나.
+        보고마다 새 연결을 열면 Wi-Fi 왕복 (TCP · TLS 맞추기) 이 보고 사이를 벌려 1 초 0~1 번이 됐다.
+        끊긴 재사용 연결은 한 번만 새로 열어 다시 보낸다. 2xx 밖은 urllib 과 같은 HTTPError (http() 가 오류 글로 바꿈)."""
+        parts = urlsplit(request.full_url)
+        path = parts.path + ('?' + parts.query if parts.query else '')
+        headers = {**dict(request.header_items()), 'Connection': 'keep-alive'}
+        for attempt in (0, 1):
+            fresh = getattr(self, '_progress_conn', None) is None
+            if fresh:
+                kind = http.client.HTTPSConnection if parts.scheme == 'https' else http.client.HTTPConnection
+                self._progress_conn = kind(parts.hostname, parts.port, timeout=2)
+            conn = self._progress_conn
+            try:
+                conn.request('POST', path, body=request.data, headers=headers)
+                response = conn.getresponse()
+                body = response.read(2_000_000)
+            except TimeoutError:
+                conn.close()
+                self._progress_conn = None
+                raise
+            except (OSError, http.client.HTTPException):
+                conn.close()
+                self._progress_conn = None
+                if fresh or attempt:
+                    raise
+                continue
+            if response.will_close:
+                conn.close()
+                self._progress_conn = None
+            if not 200 <= response.status < 300:
+                raise HTTPError(request.full_url, response.status, response.reason, response.headers, io.BytesIO(body))
+            return json.loads(body)
 
     def save(self, session, data):
         self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)

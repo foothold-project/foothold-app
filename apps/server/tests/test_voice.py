@@ -42,7 +42,7 @@ def test_result_shapes():
     forward = V.result('전진', 'forward')
     assert forward.drive.axes == [0.5, 0.0, 0.0] and forward.run_op is None and forward.stop_delivered is None
     assert V.result('복귀', 'return').run_op == 'return'
-    assert V.result('앉아', 'sit').posture == 'stand_down'
+    assert V.result('앉아', 'sit').posture is None   # 앉아 ≠ 엎드려 (LIST 06): 화면이 Sit 동작으로
     lie = V.result('엎드려', 'lie_down')
     assert (lie.posture, lie.drive, lie.run_op) == ('stand_down', None, None)
     status = V.result('상태 알려줘', 'status')  # 말로만 알림: 몸에 닿는 칸이 하나도 없다

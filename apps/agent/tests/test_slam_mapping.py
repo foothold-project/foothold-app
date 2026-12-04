@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+import math
 from types import SimpleNamespace as NS
 from uuid import uuid4
 
@@ -68,6 +69,7 @@ def runtime(tmp_path, **kwargs):
     env=kwargs.pop('env',{'FH_MAPPING_POINT_LIO_FRAME':'map','FH_MAPPING_GLIM_FRAME':'map',
         'FH_MAPPING_GLIM_CLOUD_TOPIC':'/glim/final_cloud','FH_MAPPING_GLIM_ODOM_TOPIC':'/glim/final_odom'})
     env['FH_MAPPING_CACHE_DIR']=str(tmp_path)
+    env.setdefault('FH_MAPPING_POINTLIO_RESTART','false')  # 스캔마다 다시 켜기는 test_pointlio_restart_* 에서
     rt=OnboardRuntime(NS(connected=True, link_lost=False, reconnect_required=False), NS(),
         Settings('wss://example.invalid/api/v1/agent/ws', 'fake'), str(uuid4()),
         env, request=lambda *args: {'accepted':True}, **kwargs)
@@ -966,3 +968,316 @@ def test_onboard_glim_stays_required_by_default(tmp_path):
     services.owned={services.glim}
     assert services.receiving_ready()
     services.close()
+
+
+# ---------------------------------------------------------------- 스캔마다 Point-LIO 원점 새로 (팀장 12/04 위치 밀림 · LIST 08)
+
+def restart_services(*, still=lambda: True, init_after=.05, env=None):
+    """다시 켠 뒤 init_after 초가 지나야 새 위치 · 점 짝이 온다 (None 이면 끝내 안 옴)."""
+    from foothold_agent.mapping.services import Services
+    calls, restarted = [], []
+    def run(action, name):
+        calls.append((action, name))
+        if action == 'restart':
+            restarted.append(time.monotonic())
+        if action == 'is-active':
+            return 3   # service_fake: Point-LIO 늘 켜짐 · GLIM 은 start/stop 따라
+        return 0
+    def fresh_since(at):
+        return init_after is not None and bool(restarted) and time.monotonic() - restarted[-1] >= init_after
+    services = Services({'FH_MAPPING_SERVICE_CONTROL_ENABLED': 'true', **(env or {})}, lambda: True, run=service_fake(run),
+                        fresh=lambda: True, fresh_since=fresh_since, still=still)
+    return services, calls
+
+
+def test_pointlio_restart_each_scan_start_waits_for_init_then_starts_glim():
+    services, calls = restart_services()
+    try:
+        assert services.start_budget() == 40.
+        assert services.start()
+        wait_for(lambda: services.status == 'STARTED')
+        names = [c for c in calls if c[0] != 'show']
+        assert names.index(('restart', 'foothold-pointlio')) < names.index(('start', 'foothold-glim'))
+        # 두 번째 스캔도 다시 켠다
+        services.stop(); wait_for(lambda: services.status == 'STOPPED')
+        assert services.start()
+        wait_for(lambda: services.status == 'STARTED')
+        assert calls.count(('restart', 'foothold-pointlio')) == 2
+    finally:
+        services.close(); services.thread.join(2)
+
+
+def test_pointlio_restart_waits_for_a_still_body_and_never_restarts_a_moving_one(monkeypatch):
+    from foothold_agent.mapping import services as S
+    monkeypatch.setattr(S, 'STILL_WAIT_S', .3)
+    services, calls = restart_services(still=lambda: False)
+    try:
+        assert services.start()
+        wait_for(lambda: services.status == 'STOPPED' and not services.starting)
+        assert ('restart', 'foothold-pointlio') not in calls and ('start', 'foothold-glim') not in calls
+        assert '멈춘 것을 확인하지' in services.start_error
+    finally:
+        services.close(); services.thread.join(2)
+
+
+def test_pointlio_restart_without_new_data_fails_and_moving_during_init_fails(monkeypatch):
+    from foothold_agent.mapping import services as S
+    monkeypatch.setattr(S, 'INIT_WAIT_S', .3)
+    services, calls = restart_services(init_after=None)
+    try:
+        assert services.start()
+        wait_for(lambda: services.status == 'STOPPED' and not services.starting)
+        assert ('start', 'foothold-glim') not in calls and '오지 않습니다' in services.start_error
+    finally:
+        services.close(); services.thread.join(2)
+    moves = iter([True] + [False] * 1000)   # 다시 켜기 전에는 멈춤, 초기화 중 움직임
+    services, calls = restart_services(still=lambda: next(moves), init_after=.2)
+    try:
+        assert services.start()
+        wait_for(lambda: services.status == 'STOPPED' and not services.starting)
+        assert ('restart', 'foothold-pointlio') in calls and ('start', 'foothold-glim') not in calls
+        assert '움직였습니다' in services.start_error
+    finally:
+        services.close(); services.thread.join(2)
+
+
+def test_pointlio_restart_off_keeps_the_old_start():
+    services, calls = restart_services(env={'FH_MAPPING_POINTLIO_RESTART': 'false'})
+    try:
+        assert services.start_budget() == 10.
+        assert services.start()
+        wait_for(lambda: services.status == 'STARTED')
+        assert ('restart', 'foothold-pointlio') not in calls
+    finally:
+        services.close(); services.thread.join(2)
+
+
+def test_fresh_since_needs_a_pair_received_after_the_restart(tmp_path):
+    rt = runtime(tmp_path, real_health=True)
+    try:
+        pose, cloud = (5., 1, (0, 0, 0)), (5.2, 2, True)
+        rt.pointlio.state = pose, cloud, None
+        assert rt.pointlio.fresh_since(4.9, at=5.3)
+        assert not rt.pointlio.fresh_since(5.1, at=5.3)   # 위치가 다시 켜기 전 것
+        # 몸 멈춤 (Codex 22:37): 신선한 표본이 없으면 멈춤 아님 · 5 cm · 0.05 rad 넘게 움직이면 아님 · 순정이 없으면 Point-LIO
+        assert not rt.body_still()
+        now = rt.now()
+        q0, turned = (1., 0., 0., 0.), (math.cos(.1), 0., 0., math.sin(.1))   # 제자리 0.2 rad 회전
+        with rt.poses.lock:
+            rt.poses.sports.extend([(now - .5, 1, (0., 0., 0.), q0), (now, 2, (0., 0., 0.), q0)])
+        assert rt.body_still()
+        with rt.poses.lock:
+            rt.poses.sports.append((now, 3, (0., 0., 0.), turned))
+        assert not rt.body_still()
+        with rt.poses.lock:
+            rt.poses.sports.clear()
+        rt.pointlio.motion.extend([(now - .5, (0., 0., 0.), q0), (now, (.01, 0., 0.), q0)])
+        assert rt.body_still()
+        rt.pointlio.motion.append((now, (.2, 0., 0.), q0))
+        assert not rt.body_still()
+    finally:
+        rt.close()
+
+
+def test_pointlio_restart_never_runs_after_cancel_during_still_wait():
+    # Codex 22:37 08: 멈춤을 기다린 사이 취소되면 restart 를 부르지 않는다
+    box = {}
+    def still():
+        box['s'].stop()
+        return True
+    services, calls = restart_services(still=still)
+    box['s'] = services
+    try:
+        assert services.start()
+        wait_for(lambda: not services.starting and services.status != 'STARTING')
+        time.sleep(.2)
+        assert ('restart', 'foothold-pointlio') not in calls and ('start', 'foothold-glim') not in calls
+    finally:
+        services.close(); services.thread.join(2)
+
+
+def test_pointlio_restart_failure_starts_pointlio_again():
+    from foothold_agent.mapping.services import Services
+    calls = []
+    def run(action, name):
+        calls.append((action, name))
+        return 1 if action == 'restart' else 3 if action == 'is-active' else 0
+    services = Services({'FH_MAPPING_SERVICE_CONTROL_ENABLED': 'true'}, lambda: True, run=service_fake(run),
+                        fresh=lambda: True, fresh_since=lambda at: True, still=lambda: True)
+    try:
+        assert services.start()
+        wait_for(lambda: not services.starting and services.status != 'STARTING')
+        assert ('start', 'foothold-pointlio') in calls and '다시 켜지 못했습니다' in services.start_error
+    finally:
+        services.close(); services.thread.join(2)
+
+
+def test_pointlio_restart_never_runs_after_cancel_right_after_the_check(monkeypatch):
+    # Codex 22:59 재검증 08: lock 안 취소 확인 바로 뒤 (restart 로그 자리) 에 취소가 끼면 restart 가 취소 뒤에 나갔다.
+    # 확인과 restart 띄우기가 한 lock 안이면 stop() 은 restart 를 띄운 뒤에야 끝나고, 끝난 stop() 뒤 restart 는 없다.
+    from foothold_agent.mapping import services as S
+    order, box = [], {}
+    services, calls = restart_services()
+    original_run = services.run
+    def run(action, name):
+        if action == 'restart':
+            order.append('restart')
+        return original_run(action, name)
+    services.run = run
+    real_warning = S.LOG.warning
+    def warning(message, *args):
+        if 'pointlio_restart' in message and 'cancel' not in box:
+            def cancel():
+                services.stop()
+                order.append('canceled')
+            box['cancel'] = threading.Thread(target=cancel)
+            box['cancel'].start()
+            box['cancel'].join(.3)   # lock 이 비어 있으면 (고치기 전) 여기서 취소가 끝난다
+        return real_warning(message, *args)
+    monkeypatch.setattr(S.LOG, 'warning', warning)
+    try:
+        assert services.start()
+        wait_for(lambda: 'cancel' in box)
+        box['cancel'].join(2)
+        wait_for(lambda: not services.starting and services.status != 'STARTING')
+        assert 'canceled' in order
+        assert 'restart' not in order[order.index('canceled'):]
+        assert ('start', 'foothold-glim') not in calls
+    finally:
+        services.close(); services.thread.join(2)
+
+
+def test_pointlio_restart_systemctl_is_spawned_inside_the_lock_and_awaited_outside(monkeypatch):
+    from foothold_agent.mapping import services as S
+    seen = {}
+    class Process:
+        def __init__(self, argv, **kwargs):
+            seen['argv'], seen['locked'] = argv, services.lock._is_owned()
+        def wait(self, timeout=None):
+            seen['wait_locked'] = services.lock._is_owned()
+            return 0
+    monkeypatch.setattr(S.subprocess, 'Popen', Process)
+    services = S.Services({'FH_MAPPING_SERVICE_CONTROL_ENABLED': 'true'}, lambda: True)
+    with services.lock:
+        finish = services.begin_restart()
+    assert finish() == 0
+    assert seen == {'argv': ['systemctl', '--user', 'restart', '--quiet', 'foothold-pointlio'], 'locked': True, 'wait_locked': False}
+
+
+def test_pointlio_restart_sample_gap_is_expected_and_scan_starts():
+    # Codex 23:34 재검증: 순정 표본 없이 Point-LIO 만으로 멈춤을 보는 몸에서 다시 켜는 동안 0.4 초 표본 공백 (still() None)
+    # 을 움직임으로 보고 스캔 시작이 MAPPING_SERVICES_FAILED 로 끝났다. 공백은 예상된 것이라 그대로 기다려 시작한다.
+    box = {}
+    def still():   # 다시 켠 뒤 0.4 초 공백 (None), 그 뒤 새 표본이 정지
+        if ('restart', 'foothold-pointlio') not in box['calls']:
+            return True
+        box.setdefault('at', time.monotonic())
+        return None if time.monotonic() - box['at'] < .4 else True
+    services, calls = restart_services(still=still, init_after=.4)
+    box['calls'] = calls
+    try:
+        assert services.start()
+        wait_for(lambda: services.status == 'STARTED')
+        assert ('start', 'foothold-glim') in calls and services.start_error is None
+    finally:
+        services.close(); services.thread.join(2)
+
+
+def test_body_still_during_restart_sees_only_new_run_samples(tmp_path):
+    # 다시 켠 뒤에는 옛 실행 표본 (옛 원점) 을 빼고 본다: 공백이면 None (모름), 새 원점 표본끼리 멈춰 있으면 멈춤
+    from types import SimpleNamespace
+    rt = runtime(tmp_path, real_health=True)
+    try:
+        q0 = (1., 0., 0., 0.)
+        now = rt.now()
+        rt.pointlio.motion.extend([(now - .6, (3., 2., 0.), q0), (now - .5, (3., 2., 0.), q0)])
+        real = rt.services
+        rt.services = SimpleNamespace(restart_at=now - .45)
+        assert rt.body_still() is None   # 다시 켠 뒤 표본 없음 = 공백
+        rt.pointlio.motion.extend([(now - .1, (0., 0., 0.), q0), (now, (.01, 0., 0.), q0)])
+        assert rt.body_still() is True   # 옛 원점 (3, 2) 과 새 원점 (0, 0) 을 섞지 않음
+        rt.services = real
+        assert rt.body_still() is False   # 다시 켜는 중이 아니면 1 초 안 표본을 모두 본다
+    finally:
+        rt.close()
+
+
+def test_pointlio_restart_one_new_pose_without_confirmed_stillness_does_not_start(monkeypatch):
+    # Codex 23:56 재검증 (3): 다시 켠 뒤 새 위치 한 건 (정지 판정 None) 과 점만으로 GLIM 이 켜졌다. 새 표본이 SETTLE_S 동안
+    # 이어서 정지여야 시작한다.
+    from foothold_agent.mapping import services as S
+    monkeypatch.setattr(S, 'INIT_WAIT_S', 1.5)
+    box = {}
+    def still():
+        return True if ('restart', 'foothold-pointlio') not in box['calls'] else None
+    services, calls = restart_services(still=still, init_after=.1)
+    box['calls'] = calls
+    try:
+        assert services.start()
+        wait_for(lambda: services.status == 'STOPPED' and not services.starting)
+        assert ('start', 'foothold-glim') not in calls
+        assert '멈춘 것을 확인하지' in services.start_error
+    finally:
+        services.close(); services.thread.join(2)
+
+
+
+
+def test_still_for_restarts_the_count_after_a_sample_gap(tmp_path):
+    # Codex 00:21 재검증: 두 0.1 초 검사 사이 0.34 초 공백을 못 보고 1 초를 계속 셌다. 실제 표본 시각으로 공백 · 움직임 뒤부터
+    # 다시 재고, 길이는 첫 ~ 마지막 표본 (마지막 표본 뒤 시간은 넣지 않음)
+    rt = runtime(tmp_path, real_health=True)
+    try:
+        q0 = (1., 0., 0., 0.)
+        now = rt.now()
+        since = now - 2.
+        before = [(now - 1.6 + i * .1, (0., 0., 0.), q0) for i in range(6)]    # -1.6 ~ -1.1
+        after = [(now - .65 + i * .05, (0., 0., 0.), q0) for i in range(14)]  # 0.45 초 공백 뒤 -0.65 ~ 0
+        rt.pointlio.motion.extend(before + after)
+        assert rt.still_for(since) == pytest.approx(after[-1][0] - after[0][0])
+        rt.pointlio.motion.clear()
+        rt.pointlio.motion.extend(before[:1] + [(now - .5, (.2, 0., 0.), q0)] + after[4:])   # 움직임 뒤부터 다시
+        assert rt.still_for(since) == pytest.approx(after[-1][0] - after[4][0])
+        rt.pointlio.motion.clear()
+        rt.pointlio.motion.extend([(now, (0., 0., 0.), q0)])   # 한 건
+        assert rt.still_for(since) is None
+    finally:
+        rt.close()
+
+
+@pytest.mark.parametrize('last_sample_s, starts', [(.78, False), (.9, False), (1.3, True)])
+def test_scan_start_needs_a_full_second_of_real_still_samples(tmp_path, monkeypatch, last_sample_s, starts):
+    # Codex 00:42 재검증: 다시 켠 뒤 정지 표본이 0.78 초에서 끊겼는데 벽시계가 1.05 초에 이르자 GLIM 을 켰다. 실제 스캔
+    # 시작 진입점 (OnboardRuntime.services) 에 표본을 넣어, 정지 표본이 실제로 1 초 이상 이어졌을 때만 켜는지 본다.
+    import threading
+    from foothold_agent.mapping import services as S
+    monkeypatch.setattr(S, 'INIT_WAIT_S', 2.5)
+    calls, restarted = [], []
+    def run(action, name):
+        calls.append((action, name))
+        if action == 'restart':
+            restarted.append(time.monotonic())
+        return 3 if action == 'is-active' else 0
+    rt = runtime(tmp_path, real_health=True, service_run=service_fake(run),
+                 env={'FH_MAPPING_SERVICE_CONTROL_ENABLED': 'true', 'FH_MAPPING_POINTLIO_RESTART': 'true',
+                      'FH_MAPPING_POINT_LIO_FRAME': 'map'})
+    rt.services.fresh_since = lambda at: bool(restarted)
+    rt.services.allowed = lambda: True   # 연결 · 녹화 허락은 이 시험 밖
+    rt.services.fresh = lambda: True   # 위치 · 점 신선도는 이 시험 밖 (정지 표본만 본다)
+    q0, done = (1., 0., 0., 0.), threading.Event()
+    def feed():   # 50 ms 마다 정지 표본 · 다시 켠 뒤 last_sample_s 에서 끊음
+        while not done.is_set():
+            if not restarted or rt.now() - restarted[-1] < last_sample_s:
+                rt.pointlio.motion.append((rt.now(), (0., 0., 0.), q0))
+            time.sleep(.05)
+    feeder = threading.Thread(target=feed, daemon=True)
+    feeder.start()
+    try:
+        assert rt.services.start()
+        wait_for(lambda: not rt.services.starting and rt.services.status in ('STARTED', 'STOPPED'), timeout=6)
+        assert (('start', 'foothold-glim') in calls) is starts
+        if not starts:
+            assert '멈춘 것을 확인하지' in rt.services.start_error
+    finally:
+        done.set(); feeder.join(1)
+        rt.services.close(); rt.close()

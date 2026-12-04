@@ -127,6 +127,16 @@ class RobotLease:
     # 사람이 누른 STOP (cause user_stop) 뒤 아직 풀린 보고가 없음 (팀장 12/03 04:20). 이미 잠긴 로봇에 누른 STOP 은
     # 에이전트 latch_cause (처음 건 까닭) 를 바꾸지 않으므로 예약 실행 (scheduler.latch_kind) 이 이 값도 본다.
     user_stop: bool = False
+    # 앱 쪽 움직임의 사람 STOP 은 사람의 「조종 시작」 (받아들여진 화면 unlock) 으로만 풀린다 (MEMORY 11/30 23:15 ·
+    # Codex 23:34 ~ 00:42 재검증). 리모컨은 앱 STOP 중에도 몸을 움직이지만 앱 STOP 을 풀지 않는다. 그 unlock 세대 이상의
+    # latched False (unlock 이 받아들여진 뒤 새로 생긴 풀림) 만 user_stop 을 지운다.
+    # 에이전트는 STOP 마다 stop_gen 을 올리고 unlock 은 그 세대에만 먹으므로 STOP 전 옛 보고 (낮은 세대) 는 못 지운다.
+    # 거절된 unlock 은 잠금을 남겨 그 세대의 풀림 보고가 없다. 없으면 None (재연결 hello 도 None 으로 돌림).
+    user_stop_release_gen: int | None = None
+    # 서버가 사람 STOP 을 보낸 때 본 세대. 에이전트는 그 STOP 으로 세대를 올려 잠그고 같은 세대 unlock 은
+    # GENERATION_MISMATCH 로 거절한다. 그러니 이 세대보다 큰 세대의 unlock 만 에이전트가 승인할 수 있는 해제다
+    # (Codex 01:04 재검증: STOP 확인 전 같은 세대 unlock 을 서버가 받고 옛 비잠금 보고로 STOP 을 지움).
+    user_stop_gen: int = 0
     # ORG_ADMIN recall (11/29): (admin who recalled, USER actor it was taken from or None, whether that
     # actor's lease was granted, that actor's A4 (duration, until) or None). lease.return hands the lease
     # back through the same safe handover, with the same period end (the remaining time goes on).
@@ -547,6 +557,9 @@ class Arbiter:
         self.owned(r, actor, lease_id)
         if type(stop_gen) is not int or not 0 <= stop_gen <= MAX_SAFE_INTEGER or stop_gen != r.stop_gen:
             raise LeaseError('STOP_GEN_MISMATCH', '정지 상태가 바뀌었습니다.')
+        if r.user_stop and stop_gen > r.user_stop_gen:
+            # 사람 STOP 위의 unlock 은 사람의 「조종 시작」 뿐이다 (음성은 사람 STOP 이면 unlock 하지 않음 · agent_voice.human_stop)
+            r.user_stop_release_gen = stop_gen   # 이 세대의 unlock 이 받아들여진 뒤에만 그 세대 풀림 보고가 생긴다
         return [self.effect('agent', robot, t='unlock', lease_id=lease_id, stop_gen=stop_gen)]
 
     def stop(self, robot, actor, *, cause="user_stop"):
@@ -555,7 +568,7 @@ class Arbiter:
         tr, r.transfer = r.transfer, None
         r.stop_ref = min(MAX_SAFE_INTEGER, r.stop_ref + 1)
         if cause == 'user_stop':
-            r.user_stop = True
+            r.user_stop, r.user_stop_release_gen, r.user_stop_gen = True, None, r.stop_gen
         effects = [self.effect('agent', robot, t='stop', by_user_id=actor.user, stop_ref=r.stop_ref, cause=cause)]
         if tr and tr.request:
             effects += self.result(robot, tr.request, 'CANCELED')
@@ -569,8 +582,8 @@ class Arbiter:
                 or type(stop_ref) is not int or not 0 <= stop_ref <= MAX_SAFE_INTEGER):
             return []
         r.stop_gen, r.latched = max(r.stop_gen, stop_gen), latched
-        if latched is False:
-            r.user_stop = False
+        if latched is False and r.user_stop_release_gen is not None and stop_gen >= r.user_stop_release_gen:
+            r.user_stop, r.user_stop_release_gen = False, None
         tr = r.transfer
         # 잠기지 않은 로봇으로의 평소 넘김 (화면 · 음성 · 음성의 돌려주기, 팀장 12/04 02:37 · 03:09 「조종 시작해도 바로
         # 연결 해제」): go2 에이전트는 정지 확인을 잠금 세대에서만 세워 넘김 STOP 의 stop_ref 를 돌려주지 않는다. 잠기지

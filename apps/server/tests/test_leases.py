@@ -420,3 +420,49 @@ def test_driving_only_within_two_seconds_of_a_moving_command(rig):
     assert a.driving('r') is False
     a.release('r', owner)
     assert a.driving('r') is False
+
+
+def test_user_stop_is_released_only_by_a_person_unlock(rig):
+    # MEMORY 11/30 23:15 · Codex 23:56 재검증 (1): 사람 STOP 은 풀린 보고 (옛 세대 · 새 세대 · 재연결) 로는 지워지지 않고
+    # 사람의 「조종 시작」 unlock 뒤의 풀린 보고만 지운다.
+    c, a, owner, other = held(rig)
+    a.stop('r', owner)
+    assert a.robot('r').user_stop
+    for gen in (1, 2, 5):
+        a.state('r', False, [0, 0, 0], gen, stop_ref=0)
+        assert a.robot('r').user_stop
+    a.state('r', True, [0, 0, 0], 6, stop_ref=0)
+    a.unlock('r', owner, a.robot('r').holder.lease_id, 6)
+    assert a.robot('r').user_stop   # unlock 을 보냈을 뿐 아직 풀린 보고 없음
+    a.state('r', False, [0, 0, 0], 6, stop_ref=0)
+    assert not a.robot('r').user_stop
+
+
+def test_refused_unlock_then_stale_unlatched_report_keeps_user_stop(rig):
+    # Codex 00:21 재검증 (1): 화면 unlock 을 에이전트가 STOP_UNCONFIRMED 로 거절 (잠금 그대로) 한 뒤 STOP 전 세대의 풀린
+    # 보고가 오면 사람 STOP 이 지워졌다. 받아들여진 unlock 세대 이상의 풀림만 지운다.
+    c, a, owner, other = held(rig)
+    a.state('r', False, [0, 0, 0], 4, stop_ref=0)   # STOP 전: 풀린 채 세대 4
+    a.stop('r', owner)
+    a.state('r', True, [0, 0, 0], 5, stop_ref=0)    # STOP 으로 세대 5 잠금
+    a.unlock('r', owner, a.robot('r').holder.lease_id, 5)   # 화면 「조종 시작」 (에이전트는 거절)
+    a.state('r', False, [0, 0, 0], 4, stop_ref=0)   # STOP 전에 보낸 옛 보고가 늦게 옴
+    assert a.robot('r').user_stop
+    a.state('r', False, [0, 0, 0], 5, stop_ref=0)   # 받아들여진 unlock 뒤 새로 생긴 풀림
+    assert not a.robot('r').user_stop
+
+
+def test_same_generation_unlock_before_stop_ack_does_not_release(rig):
+    # Codex 01:04 재검증: 앱 STOP 을 보낸 뒤 에이전트 잠금 보고 (새 세대) 전에 화면이 같은 세대 8 로 unlock 하면 서버가
+    # 받아 두고 STOP 전 세대 8 의 비잠금 보고로 STOP 을 지웠다. 에이전트는 같은 세대 unlock 을 거절하므로 STOP 의 세대보다
+    # 큰 unlock 만 해제 근거다.
+    c, a, owner, other = held(rig)
+    a.state('r', False, [0, 0, 0], 8, stop_ref=0)
+    a.stop('r', owner)
+    a.unlock('r', owner, a.robot('r').holder.lease_id, 8)   # 화면 요청은 받되 해제 근거는 아님
+    a.state('r', False, [0, 0, 0], 8, stop_ref=0)           # STOP 전 세대 8 의 옛 비잠금 보고
+    assert a.robot('r').user_stop
+    a.state('r', True, [0, 0, 0], 9, stop_ref=0)            # 에이전트가 STOP 으로 세대 9 잠금
+    a.unlock('r', owner, a.robot('r').holder.lease_id, 9)   # 「조종 시작」 · 에이전트 승인
+    a.state('r', False, [0, 0, 0], 9, stop_ref=0)
+    assert not a.robot('r').user_stop

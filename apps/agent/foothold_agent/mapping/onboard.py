@@ -54,6 +54,19 @@ def encode(body):
     return bytes(payload)
 
 
+STILL_M=.05
+STILL_RAD=.05
+
+
+def still_poses(recent):
+    _,p0,q0=recent[0]
+    for _,p,q in recent[1:]:
+        dot=min(1.,abs(sum(a*b for a,b in zip(q0,q))))
+        if math.dist(p0,p)>STILL_M or 2*math.acos(dot)>STILL_RAD:
+            return False
+    return True
+
+
 class OnboardRuntime(MappingRuntime):
     def __init__(self,*args,command_allowed=lambda:False,source=None,service_run=None,local_enabled=None,**kwargs):
         super().__init__(*args,**kwargs)
@@ -75,7 +88,8 @@ class OnboardRuntime(MappingRuntime):
         self.sample_receipts={topic:deque(maxlen=4096) for topic in (self.live.odom_topic,self.live.cloud_topic)}
         self.next_glim_report=float('-inf')
         self.services=Services(self.env,self.local_recording_allowed,run=service_run,
-            now=self.now,fresh=self.pointlio.fresh)
+            now=self.now,fresh=self.pointlio.fresh,fresh_since=self.pointlio.fresh_since,still=self.body_still,
+            settled_for=self.still_for)
         self.services_fault=None
         self.services_requested=False
         self.raw=RawRecorder(self.env,self.local_recording_allowed,self.services,uploader=(self.upload_raw
@@ -212,6 +226,9 @@ class OnboardRuntime(MappingRuntime):
         except Exception:
             self.dropped('readers','reader_unavailable')
             self.release_readers()
+        if hasattr(self.channel,'add_sport_listener'):  # 몸 멈춤 판정 (Point-LIO 다시 켜기 · LIST 08)
+            self.channel.remove_sport_listener(self.sport)
+            self.channel.add_sport_listener(self.sport)
         if self.final.configured:
             nic=getattr(self.channel,'dds_name',None) or getattr(self.channel,'nic',None)
             nic=nic or getattr(getattr(self.channel,'approval',None),'nic',None)
@@ -220,7 +237,44 @@ class OnboardRuntime(MappingRuntime):
             except Exception:
                 self.glim_preview.reason='GLIM 미리보기 작업자를 시작하지 못했습니다.'
 
+    def body_still(self):
+        """최근 1 초 몸이 5 cm · 0.05 rad 안에서 멈춤. 순정 상태 (SportModeState) 가 신선하면 그것, 아니면 (START 등)
+        Point-LIO 위치 · 방향. 신선한 표본 (최근 0.3 초 안 · 1 초에 둘 넘게) 이 없으면 None: 멈춤도 움직임도 확인하지 못한 것
+        (Codex 22:37 08 · 멈춤 확인으로는 쓰지 않는다). Point-LIO 를 다시 켜는 중에는 다시 켠 뒤 받은 표본만 본다: 그 사이
+        공백 (Codex 23:34 재검증) 과 옛 원점 · 새 원점이 섞인 점프를 움직임으로 보지 않는다."""
+        at=self.now()
+        since=getattr(getattr(self,'services',None),'restart_at',None)
+        with self.poses.lock:
+            sport=[(p[0],p[2],p[3]) for p in self.poses.sports if 0<=at-p[0]<=1.]
+        point=[p for p in tuple(self.pointlio.motion) if 0<=at-p[0]<=1. and (since is None or p[0]>since)]
+        for recent in (sport,point):
+            if len(recent)>=2 and at-recent[-1][0]<=.3:
+                return still_poses(recent)
+        return None
+
+    def still_for(self,since):
+        """since 뒤 받은 표본 (순정이 신선하면 순정, 아니면 Point-LIO) 에서 마지막 표본부터 거슬러 0.3 초 넘는 공백 없이 ·
+        마지막 자세에서 5 cm · 0.05 rad 안으로 이어진 정지 구간의 길이 (첫 표본 ~ 마지막 표본, 실제 표본 시각). 공백 ·
+        움직임이 끼면 그 뒤부터 다시 센다 (Codex 00:21 재검증). 마지막 표본 뒤 흐른 시간은 세지 않는다 (Codex 00:42 재검증:
+        0.78 초 표본으로 1 초를 채움). 마지막 표본이 0.3 초보다 오래됐거나 표본이 둘 안 되면 None."""
+        at=self.now()
+        with self.poses.lock:
+            sport=[(p[0],p[2],p[3]) for p in self.poses.sports if p[0]>since and p[0]<=at]
+        point=[p for p in tuple(self.pointlio.motion) if p[0]>since and p[0]<=at]
+        for samples in (sport,point):
+            if len(samples)<2 or at-samples[-1][0]>.3:
+                continue
+            start=samples[-1][0]
+            for earlier,later in zip(reversed(samples[:-1]),reversed(samples[1:])):
+                if later[0]-earlier[0]>.3 or not still_poses([samples[-1],earlier]):
+                    break
+                start=earlier[0]
+            return samples[-1][0]-start if start<samples[-1][0] else None
+        return None
+
     def release_readers(self):
+        if hasattr(self.channel,'remove_sport_listener'):
+            self.channel.remove_sport_listener(self.sport)
         self.glim_preview.close()
         for handle in self.handles:
             try: handle.Close()
@@ -703,7 +757,7 @@ class OnboardRuntime(MappingRuntime):
         self.rebuild_step()
         if self.phase=='START_REQUESTED' and self.services.status in ('UNKNOWN','STOPPED'):
             self.problem('MAPPING_SERVICES_FAILED',self.services.start_error or '지도 서비스를 시작하지 못했습니다. 설치 설정을 확인해 주세요.')
-        if self.phase=='START_REQUESTED' and self.now()-self.core.started>10:
+        if self.phase=='START_REQUESTED' and self.now()-self.core.started>self.services.start_budget():
             if self.services.status=='STARTED':
                 self.problem('SLAM_DATA_UNAVAILABLE','지도 서비스는 시작됐지만 지도 점과 대응 위치를 받지 못했습니다.')
             else:
