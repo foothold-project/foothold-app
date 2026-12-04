@@ -377,7 +377,8 @@ def test_lying_approval_keeps_live_workers_transport_camera_and_mapping(motion_s
     asyncio.run(scenario())
 
 
-def test_lease_change_during_posture_rpc_never_waits_and_never_stops_lying_body():
+@pytest.mark.parametrize('unlocked', [False, True])
+def test_lease_change_during_posture_rpc_never_waits_and_never_stops_lying_body(unlocked):
     # Codex 12/04 7 차 1 · 3: 자세 SDK 호출 중 회수 · 인수는 수신 실을 막지 않는다. 엎드린 채 가만한 표본에는 StopMove
     # 를 내지 않고, 받아들인 StandUp 뒤 몸이 일어서기 시작하면 빚진 정지가 나간다.
     _, sink, normal, emergency, session, _, measured, frame = rig(0)
@@ -408,8 +409,16 @@ def test_lease_change_during_posture_rpc_never_waits_and_never_stops_lying_body(
     for _ in range(3):
         measured(0, body_height=.07); sink.check_watchdog(); sink.drain()
     assert calls == ['StandUp']
+    if unlocked:
+        # 새 조종권이 잠금을 푼 뒤에도 빚진 정지는 이동 출력 (Move 0) 으로 대신하지 않는다 (판정 12/04 09:00)
+        frame('unlock', lease_id='new-lease', stop_gen=session.core.stop_gen)
+        measured(0, body_height=.07); sink.drain()
+        assert not sink.latched and calls == ['StandUp']
+        normal_move = normal.Move
+        normal.Move = lambda *args: (calls.append('Move'), normal_move(*args))[1]
     measured(1, body_height=.20); sink.check_watchdog(); sink.drain()
-    assert calls[0] == 'StandUp' and 'StopMove' in calls[1:]
+    assert calls[0] == 'StandUp' and 'StopMove' in calls[1:], calls   # 서 있는 몸의 정지 짝 (Move 0 · StopMove) 은 허용
+    assert not sink._posture_stop_owed
 
 
 def test_handset_activity_cancels_posture_before_any_sdk_call():

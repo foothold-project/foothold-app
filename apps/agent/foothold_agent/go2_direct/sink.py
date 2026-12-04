@@ -213,6 +213,7 @@ class Go2Sink:
         # 자세 SDK 호출 (StandUp 등) 을 낸 뒤 취소된 자세 (회수 · 인수 · 권한 잃음): StopMove 가 한 번 성공하기 전에는
         # 쉬는 자세라도 정지 명령을 생략하지 않는다. 이미 받은 StandUp 이 회수 뒤 이어지지 않게 (Codex 합친 판 4 차 반려)
         self._posture_stop_owed = False
+        self.posture_in_sdk = False   # 자세 SDK 호출 중 (진입 표시부터 반환까지). 서버 회수 확인 (stop_seen) 을 미룸
         self._stop_diagnostics = {}
         self._rpc_samples = deque(maxlen=20)
         self._stop_timeouts = deque(maxlen=256)
@@ -682,6 +683,7 @@ class Go2Sink:
                         self._posture_finish('FAILED', 'REMOTE_ACTIVE', None)   # 들어가지 않았으니 정지도 없음
                         raise PostureCancelled(method)
                     self._motion_inflight = True
+                    self.posture_in_sdk = True
                     job['moved'] = True
                 result = call()
                 # SDK 가 받아들인 (0) 자세만 취소 뒤 정지를 빚진다. 예외 · 거절은 몸에 닿았는지 모르므로 쉬는 자세 생략에 맡긴다.
@@ -704,6 +706,7 @@ class Go2Sink:
                 finally:
                     if job.get('moved'):   # SDK 에 들어가지 않은 명령은 움직임 증거 기준을 옮기지 않는다
                         self._motion_returned()
+                        self.posture_in_sdk = False
             started = time.monotonic()
             code = None
             try:
@@ -1450,6 +1453,10 @@ class Go2Sink:
                 if not self.latched and self._expired(stamp):
                     self._watchdog_trip(emit, stamp)
                 generation, urgent = self.generation, self._urgent
+                if self._posture_stop_owed and not self._resting_for_stop(self._posture_sample()):
+                    # 취소된 자세의 빚진 정지: 엎드림에서는 생략했으니 몸이 서거나 일어서는 표본에서 정지 길로 낸다
+                    # (판정 12/04 09:00). 새 조종권이 잠기지 않았어도 StopMove 가 닿기 전에는 이동 출력을 내지 않는다.
+                    urgent = True
                 movement_epoch = (generation, self._last_remote_activity)
                 velocity = ZERO if self.latched else self.pending
                 if self.source == 'server' and not self.latched and not urgent:

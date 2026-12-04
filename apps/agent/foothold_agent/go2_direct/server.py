@@ -594,7 +594,11 @@ class DriveSession(Session):
         result['remote_stick'] = bool(self.remote_control)
         # 받은 마지막 서버 STOP 의 stop_ref (Codex 3 차 반려 1): 잠기지 않은 넘김은 정지 확인 전이라 아래 stop_ref 가 0 이므로,
         # 서버가 STOP 뒤의 보고 (이 보고의 applied 0 · 잠기지 않음) 인지 이 값으로 가린다. 옛 서버는 모르는 칸이라 버린다.
-        result['stop_seen'] = self.stop_heard
+        # 자세 SDK 호출이 진행 중이면 올리지 않는다 (Codex 12/04 7 차 · 판정 09:00 선택지 a): 서버는 회수 STOP 의 stop_seen 을
+        # 「에이전트가 새 조종권을 받아 옛 자세 호출을 끊음」 의 확인으로 보고서야 총괄에게 회수 성공을 보낸다.
+        if not getattr(self.posture_sink, 'posture_in_sdk', False):
+            self.stop_seen_reported = self.stop_heard
+        result['stop_seen'] = getattr(self, 'stop_seen_reported', 0)
         if self.remote_control:
             # 관문이 닫혀 movement_gate 가 없을 때 (링크 끊김 뒤 등) 에도 보이게 따로 줄 하나 (웹 조종 상태 자리)
             rows = [row for row in result.get('devices_changed') or [] if row.get('key') != REMOTE_CONTROL_KEY]
@@ -619,6 +623,9 @@ class DriveSession(Session):
             confirm['remote'] = self.posture_sink.stop_confirm_block() == 'remote_active'
         if confirm['remote']:
             confirm.update(confirmed=False, reason='remote_active')
+        if confirm['confirmed'] and getattr(self.posture_sink, 'posture_in_sdk', False):
+            # 자세 SDK 호출이 돌아오기 전에는 정지 확인을 내지 않는다: 서버가 새 조종권을 주는 것도 그 뒤 (판정 12/04 09:00)
+            confirm.update(confirmed=False, reason='posture_in_sdk')
         if not confirm['confirmed']:
             result['stop_ref'] = 0
         confirm['server_stop_ref'] = self.stop_ref
