@@ -127,9 +127,9 @@ class RobotLease:
     # 사람이 누른 STOP (cause user_stop) 뒤 아직 풀린 보고가 없음 (팀장 12/03 04:20). 이미 잠긴 로봇에 누른 STOP 은
     # 에이전트 latch_cause (처음 건 까닭) 를 바꾸지 않으므로 예약 실행 (scheduler.latch_kind) 이 이 값도 본다.
     user_stop: bool = False
-    # 사람 STOP 을 받은 때 서버가 본 잠금 세대 (Codex 23:34 재검증 (2)). 에이전트는 STOP 마다 stop_gen 을 올리므로
-    # 이 세대 이하의 latched False 는 STOP 전에 보낸 옛 보고다. 그것으로 user_stop 을 지우지 않는다.
-    user_stop_gen: int = 0
+    # 사람 STOP 은 사람이 풀 때만 풀린다 (MEMORY 11/30 23:15 · Codex 23:34 · 23:56 재검증): 화면의 「조종 시작」 unlock
+    # 또는 리모컨이 쥠. 그 뒤의 latched False 만 user_stop 을 지운다. STOP 전 옛 보고 · 재연결 hello 뒤 보고로는 안 지운다.
+    user_stop_released: bool = False
     # ORG_ADMIN recall (11/29): (admin who recalled, USER actor it was taken from or None, whether that
     # actor's lease was granted, that actor's A4 (duration, until) or None). lease.return hands the lease
     # back through the same safe handover, with the same period end (the remaining time goes on).
@@ -550,6 +550,9 @@ class Arbiter:
         self.owned(r, actor, lease_id)
         if type(stop_gen) is not int or not 0 <= stop_gen <= MAX_SAFE_INTEGER or stop_gen != r.stop_gen:
             raise LeaseError('STOP_GEN_MISMATCH', '정지 상태가 바뀌었습니다.')
+        if r.user_stop:
+            # 사람 STOP 위의 unlock 은 사람의 「조종 시작」 뿐이다 (음성은 사람 STOP 이면 unlock 하지 않음 · agent_voice.human_stop)
+            r.user_stop_released = True
         return [self.effect('agent', robot, t='unlock', lease_id=lease_id, stop_gen=stop_gen)]
 
     def stop(self, robot, actor, *, cause="user_stop"):
@@ -558,7 +561,7 @@ class Arbiter:
         tr, r.transfer = r.transfer, None
         r.stop_ref = min(MAX_SAFE_INTEGER, r.stop_ref + 1)
         if cause == 'user_stop':
-            r.user_stop, r.user_stop_gen = True, r.stop_gen
+            r.user_stop, r.user_stop_released = True, False
         effects = [self.effect('agent', robot, t='stop', by_user_id=actor.user, stop_ref=r.stop_ref, cause=cause)]
         if tr and tr.request:
             effects += self.result(robot, tr.request, 'CANCELED')
@@ -572,9 +575,8 @@ class Arbiter:
                 or type(stop_ref) is not int or not 0 <= stop_ref <= MAX_SAFE_INTEGER):
             return []
         r.stop_gen, r.latched = max(r.stop_gen, stop_gen), latched
-        if latched is False and stop_gen > r.user_stop_gen:
-            # 앱 STOP 은 사람이 「조종 시작」 으로 풀 때까지 이긴다 (MEMORY 11/30 23:15): STOP 뒤 세대의 풀린 보고만 지운다
-            r.user_stop = False
+        if latched is False and r.user_stop_released:
+            r.user_stop = r.user_stop_released = False
         tr = r.transfer
         # 잠기지 않은 로봇으로의 평소 넘김 (화면 · 음성 · 음성의 돌려주기, 팀장 12/04 02:37 · 03:09 「조종 시작해도 바로
         # 연결 해제」): go2 에이전트는 정지 확인을 잠금 세대에서만 세워 넘김 STOP 의 stop_ref 를 돌려주지 않는다. 잠기지

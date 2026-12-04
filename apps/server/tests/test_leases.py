@@ -420,3 +420,19 @@ def test_driving_only_within_two_seconds_of_a_moving_command(rig):
     assert a.driving('r') is False
     a.release('r', owner)
     assert a.driving('r') is False
+
+
+def test_user_stop_is_released_only_by_a_person_unlock(rig):
+    # MEMORY 11/30 23:15 · Codex 23:56 재검증 (1): 사람 STOP 은 풀린 보고 (옛 세대 · 새 세대 · 재연결) 로는 지워지지 않고
+    # 사람의 「조종 시작」 unlock 뒤의 풀린 보고만 지운다.
+    c, a, owner, other = held(rig)
+    a.stop('r', owner)
+    assert a.robot('r').user_stop
+    for gen in (1, 2, 5):
+        a.state('r', False, [0, 0, 0], gen, stop_ref=0)
+        assert a.robot('r').user_stop
+    a.state('r', True, [0, 0, 0], 6, stop_ref=0)
+    a.unlock('r', owner, a.robot('r').holder.lease_id, 6)
+    assert a.robot('r').user_stop   # unlock 을 보냈을 뿐 아직 풀린 보고 없음
+    a.state('r', False, [0, 0, 0], 6, stop_ref=0)
+    assert not a.robot('r').user_stop

@@ -637,18 +637,17 @@ def test_app_stop_then_stale_unlatched_report_then_new_voice_lease_sends_no_sit(
         assert frame is None
         assert box['r'].json() == {'delivered': False, 'reason': 'latched'}
         assert rt.arbiter.robot(rid).user_stop is True
-        # 사람이 「조종 시작」 으로 풀면 (STOP 뒤 세대의 풀린 보고) 지워진다
-        ag.send_json(_state(5, 0, False))
-        for _ in range(40):
-            if not rt.arbiter.robot(rid).user_stop:
-                break
+        # 사람이 「조종 시작」 으로 풀지 않았으면 새 세대의 풀린 보고로도 지워지지 않는다 (풀림은 test_leases)
+        for _ in range(5):
+            ag.send_json(_state(5, 0, False))
             time.sleep(0.05)
-        assert rt.arbiter.robot(rid).user_stop is False
+        assert rt.arbiter.robot(rid).user_stop is True
 
 
 def test_overlapping_voice_request_gives_lease_back_to_the_screen(client, seeded, rt):
     # Codex 23:34 재검증 (3): 첫 Sit 이 도는 동안 두 번째 Sit 이 오고 에이전트가 BUSY 로 거절하면, 두 번째가 음성을
     # 돌려줄 대상으로 기억해 lease 를 비웠다. 음성은 명령 동안만 빌리고 원래 화면에 돌려준다 (팀장 12/04).
+    import time
     from .test_realtime import receive, screen, take
     rid = str(seeded['robots']['mine'])
     idle = _state(4, 0, False)
@@ -666,6 +665,48 @@ def test_overlapping_voice_request_gives_lease_back_to_the_screen(client, seeded
         thread.join(10)
         busy = dict(idle, action_result={'request_id': second['request_id'], 'action': 'Sit', 'status': 'REJECTED',
                                          'code': 'BUSY', 'sdk_code': None, 'mode': None, 'enabled': None})
-        back = _pump(ag, busy, 'lease', lambda x: x.get('lease_id') is not None, total=5)   # 비움 (null) 뒤 넘김
+        # Codex 23:56 재검증 (2): 두 번째만 거절. 첫 Sit 이 도는 동안 lease 를 비우지 않는다 (비우면 에이전트가 첫 동작을
+        # LEASE_CHANGED 로 끊는다)
+        running = dict(busy, action_result=dict(busy['action_result'], request_id=first['request_id'], status='RUNNING', code='OK'))
+        for _ in range(6):   # 에이전트가 두 번째를 BUSY 로 알림 (서버가 그 끝을 읽게)
+            ag.send_json(busy)
+            time.sleep(0.1)
+        try:
+            early = _pump(ag, running, 'lease', total=1.5)
+        except AssertionError:
+            early = None
+        assert early is None
+        assert rt.arbiter.robot(rid).holder.actor != person
+        done = dict(running, action_result=dict(running['action_result'], status='SUCCEEDED'))
+        back = _pump(ag, done, 'lease', lambda x: x.get('lease_id') is not None, total=5)   # 첫 Sit 이 끝나면 화면에 돌려줌
         assert back['lease_id'] is not None
         assert rt.arbiter.robot(rid).holder.actor == person
+
+
+def test_app_stop_survives_unlatched_reconnect_hello_and_voice_sends_no_sit(client, seeded, rt):
+    # Codex 23:56 재검증 (1): 앱 STOP 뒤 에이전트가 다시 붙으며 latched False hello (세대 1) 와 같은 세대의 풀린 보고를
+    # 보내면 화면 unlock 없이 user_stop 이 지워져 새 음성 lease 가 Sit 을 보냈다. 사람 STOP 은 사람만 푼다.
+    import time
+    from .test_realtime import reply, screen, send
+    rid = str(seeded['robots']['mine'])
+    idle = _state(4, 0, False)
+    with screen(client, app_token(client)) as ws:
+        with agent(client, seeded) as ag:
+            ag.send_json(idle)
+            assert reply(ws, send(ws, 'stop', rid))['ok']
+            _pump(ag, idle, 'stop', lambda x: x.get('cause') == 'user_stop', total=2)
+        assert rt.arbiter.robot(rid).user_stop is True
+        unlatched = _state(1, 0, False)
+        with agent(client, seeded, latched=False, stop_gen=1) as ag:
+            for _ in range(5):
+                ag.send_json(unlatched)
+                time.sleep(0.05)
+            thread, box = _post_in_thread(client, seeded, {'command': 'sit', 'transcript': '앉아'})
+            try:
+                frame = _pump(ag, unlatched, 'action', total=3)
+            except AssertionError:
+                frame = None
+            thread.join(10)
+            assert frame is None
+            assert box['r'].json() == {'delivered': False, 'reason': 'latched'}
+            assert rt.arbiter.robot(rid).user_stop is True

@@ -3853,8 +3853,6 @@ class Realtime:
             fresh_reference = r.stop_ref < C.MAX_SAFE_INTEGER
             r.stop_gen = hello.stop_gen
             r.latched = hello.latched
-            # 새 연결은 세대를 처음부터 셀 수 있다: 사람 STOP 기준도 그 세대로 내려 이 연결의 다음 풀림이 지우게
-            r.user_stop_gen = min(r.user_stop_gen, hello.stop_gen - 1)
             if keep:
                 # 같은 사람 재연결: 속도 0 STOP (연결 원인, 잠금 아님) 뒤 같은 lease 를 바로 다시 알린다.
                 self.apply([*self.arbiter.relink(rid, 'agent_connected'),
@@ -4150,6 +4148,8 @@ class Realtime:
         if not held or previous is True:
             return
         robot = self.arbiter.robot(rid)
+        if robot.user_stop:
+            robot.user_stop_released = True   # 리모컨을 쥔 사람도 사람 STOP 을 푼다 (MEMORY 11/30 23:15)
         pending = robot.transfer
         if (robot.holder and robot.holder.actor) or (pending and pending.actor):
             # Reuse the lease-null / routine STOP ordering to clear queued app

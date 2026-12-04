@@ -260,6 +260,8 @@ async def drive_loop(realtime, rid, peer, voice, previous, lease_id, axes, durat
     stops = realtime.__dict__.setdefault('voice_stops', {})
     stops[rid] = stopped
     stop_ref = realtime.__dict__.get('voice_stop_refs', {}).get(rid, r.stop_ref)   # 넘겨받은 때의 세대 (그 사이 STOP 도 끊음)
+    token = object()
+    active(realtime, rid).add(token)
 
     def mine():
         return (not stopped.is_set() and r.stop_ref == stop_ref and not r.user_stop
@@ -291,7 +293,10 @@ async def drive_loop(realtime, rid, peer, voice, previous, lease_id, axes, durat
     finally:
         if stops.get(rid) is stopped:
             del stops[rid]
-    await asyncio.sleep(0.3)
+    try:
+        await asyncio.sleep(0.3)
+    finally:
+        active(realtime, rid).discard(token)
     give_back(realtime, rid, voice, previous)
 
 
@@ -320,8 +325,14 @@ async def posture(realtime, rid, peer, msg, previous):
     except LeaseError:
         give_back(realtime, rid, voice, previous)
         return C.AgentVoiceCommandResult(delivered=False, reason='latched' if human_stop(realtime, rid) else 'refused')
+    active(realtime, rid).add(request_id)
     background(realtime, finish(realtime, rid, peer, voice, previous, request_id))
     return C.AgentVoiceCommandResult(delivered=True, reason='voice')
+
+
+def active(realtime, rid):
+    """이 로봇에서 보내져 아직 끝 보고를 기다리는 음성 동작 (요청 id · 이동 고리). 남아 있으면 반납하지 않는다."""
+    return realtime.__dict__.setdefault('voice_active', {}).setdefault(rid, set())
 
 
 def sat(realtime, rid, peer):
@@ -347,7 +358,10 @@ async def finish(realtime, rid, peer, voice, previous, request_id):
     def done():
         return any((peer.state.get(key) or {}).get('request_id') == request_id
                    and (peer.state.get(key) or {}).get('status') != 'RUNNING' for key in ('posture_result', 'action_result'))
-    await wait_for(done, POSTURE_WAIT_S)
+    try:
+        await wait_for(done, POSTURE_WAIT_S)
+    finally:
+        active(realtime, rid).discard(request_id)
     give_back(realtime, rid, voice, previous)
 
 
@@ -356,6 +370,10 @@ def give_back(realtime, rid, voice, previous):
     arbiter = realtime.arbiter
     r = arbiter.robot(rid)
     if not (r.holder and r.holder.actor == voice) or r.transfer:
+        return
+    if active(realtime, rid):
+        # 겹쳐 온 요청이 거절 (BUSY 등) 돼도 먼저 보낸 동작은 그대로 둔다: lease 를 비우면 에이전트가 그 동작을
+        # LEASE_CHANGED 로 끊는다 (Codex 23:56 재검증 (2)). 마지막 동작이 끝날 때 그쪽이 돌려준다.
         return
     back = previous if previous is not None and realtime.can_receive(previous[0], rid, previous[1]) else None
     if back is not None:
