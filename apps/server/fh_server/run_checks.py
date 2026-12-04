@@ -72,6 +72,9 @@ def blocked(g, x, y):
     return not cell_free(pixels, width, height, col, row, negate, free_thresh)
 
 
+END_SOC_S = 60
+
+
 def run_checks(db, run, files_root):
     """C.RunChecks of a finished run, or None while it runs."""
     if run.ended_at is None:
@@ -125,8 +128,17 @@ def run_checks(db, run, files_root):
     if run.fail_code == 'ROBOT_FALLEN' and not falls:
         falls = 1
     walk = sum(math.dist(a[1:3], b[1:3]) for a, b in zip(mine, mine[1:]) if a[3] == b[3]) if len(mine) >= 2 else None
-    socs = [p.get('soc') for p in sorted((p for p in run.path_actual or [] if isinstance(p, dict) and p.get('at')), key=lambda p: p['at'])]
-    soc = next((float(v) for v in reversed(socs) if isinstance(v, (int, float))), None)
+    # 끝 배터리 = 끝난 시각 END_SOC_S 초 안의 마지막 soc 표본만. 위치를 잃어 표본이 끊긴 실행은 옛 값을 끝 값으로 쓰지 않고 null (Codex 검증 31)
+    soc = None
+    for p in sorted((p for p in run.path_actual or [] if isinstance(p, dict) and p.get('at')), key=lambda p: p['at'], reverse=True):
+        if not isinstance(p.get('soc'), (int, float)):
+            continue
+        try:
+            fresh = (end - datetime.fromisoformat(p['at'])).total_seconds() <= END_SOC_S
+        except (TypeError, ValueError):
+            fresh = False
+        soc = float(p['soc']) if fresh else None
+        break
     return C.RunChecks(walk_m=round(walk, 1) if walk is not None else None, end_battery_pct=round(soc, 1) if soc is not None else None,
         path_samples=len(mine), peers_checked=peers, overlap_m=OVERLAP_M, contact_m=CONTACT_M,
         closest_m=round(closest[0], 2) if closest else None, closest_robot=closest[1] if closest else None,

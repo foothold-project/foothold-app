@@ -58,6 +58,13 @@ def test_history_checks_overlap_contact_dup_and_falls(scenario):
     assert c['falls'] == 1 and c['dup_last_ended_at'] is None and c['dup_inspect_min'] == 240
     assert c['wall_hits'] is None or isinstance(c['wall_hits'], int)
     assert c['walk_m'] == 2.0 and c['end_battery_pct'] == 61.5   # LIST 31: 실제 보고서 걸은 거리 · 끝 배터리
+    # 마지막 soc 표본이 끝 시각보다 60 초 넘게 앞섬(위치를 잃어 표본이 끊김) = 옛 값을 끝 배터리로 쓰지 않음 (Codex 검증 31)
+    with Session(engine) as db:
+        db.get(Run, rid).ended_at = t0 + timedelta(seconds=600)
+        db.commit()
+    engine.dispose()
+    c = http.get(P + f'/runs/{rid}/history', headers=headers).json()['checks']
+    assert c['end_battery_pct'] is None and c['walk_m'] == 2.0
 
 
 def test_rehearsal_run_events_only_in_its_report(scenario):
