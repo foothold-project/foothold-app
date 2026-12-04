@@ -16,9 +16,9 @@ import { GATE_STOP_TITLE, StopCard } from '../../stopcard';
 import { gatePartsOf, gateStopText, isGateStopText } from '../../stopcopy';
 import { PEEK_START, PEEK_TAKE, ANSWER_FAIL, ANSWER_LOST, ASK_APPROVAL, CHIEF_NO_TAKE, DRIVE_CUT, HIDDEN_BACK, HIDDEN_RUN_WHY, HIDDEN_STOP, HIDDEN_WHY, LEASE_NEXT, REMOTE_TEXT, USE_RECALL, holdWhy, holderOf, inUse, leaseNow, leaseParty, movingNow, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
 import { typing, useStopPress } from '../../App';
-import { RUN_END, idleSim, lost, ownerName, robotStatus, type Robot, batPct } from '../../fake';
+import { RUN_END, idleSim, runOn, lost, ownerName, robotStatus, type Robot, batPct } from '../../fake';
 import { KIND_NAME, fleetOrder, robotKind, stageOf, type Stage, type Urgent } from '../../fleetorder';
-import { HEAT_SAY, HEAT_WORD, IC, ic, heatGroup, hotOver, PLAN_DARK, facts, heatRed, heatStage, onMap, hotJoint as hotOf, lying as tileLying, stateWord, tempLevel, tileBadge, useAvail, type Avail, type HeatStage } from '../../proto/u5';
+import { HEAT_SAY, HEAT_WORD, IC, ic, heatGroup, hotOver, PLAN_DARK, facts, heatRed, heatStage, onMap, hotJoint as hotOf, lying as tileLying, stateWord, tempLevel, tileBadge, useAvail, availOnRun, type Avail, type HeatStage } from '../../proto/u5';
 import { Battery } from './battery';
 import { mapDots } from '../../proto/u5map';
 import { KindIcon } from './kindicon';
@@ -181,7 +181,7 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
     aria-current={x.id === sel || undefined} onClick={() => c.pick(x.id)}>
     <span className="av"><KindIcon kind={robotKind(x, demo.has(x.id))} /></span>
     <div style={{ flex: '1', minWidth: 0 }}><span translate="no" title={x.name} style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} data-rail-name>{x.name}</span><small>{railLine(x, c.user.id, demo.has(x.id), stateWord(facts(x, c.user.id, NOPLACE, av?.get(x.id))))}</small></div>
-    <span className="mu2 rbat" data-rail-bat>{look(x) ? '시뮬' : bat(x, !!av?.get(x.id)?.charging)}</span></div>;
+    <span className="mu2 rbat" data-rail-bat>{look(x) ? '시뮬' : bat(x, facts(x, c.user.id, NOPLACE, av?.get(x.id)).charging)}</span></div>;
   const shown = want === 'all' ? RAIL_GROUPS.filter((k) => by[k].length) : [want], sh = shiftBuckets(rows, (x) => railGroup(tileBadge(facts(x, c.user.id, NOPLACE, av?.get(x.id)))), (x) => x.shiftGroup, (x) => robotKind(x, demo.has(x.id)) === 'real');
   // W181: 대기 묶음 머리는 연결된 대기와 끊긴 로봇을 따로 셈(옛 「대기 · 연결 끊김 8」 이 연결 1 ms 로봇까지 셌음) · 끊김 = 관제 배지 lost · relink
   //  배지를 아직 모르면(상태 받기 전) 줄 글(railLine 「연결 끊김」)과 같은 규칙
@@ -1441,7 +1441,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 바닥 점 흐름 = 서버 state.applied [0] vx(앞 m/s) · [1] vy(왼 m/s) · [2] wz(왼쪽 돎 rad/s) · 연결(ONLINE)일 때만(측정 속도 칸은 아직 계약에 없음 · 조정 23:56)
   const drive = a && live ? { v: a[0] ?? 0, side: a[1] ?? 0, turn: a[2] ?? 0 } : null;
   // 바닥 표시: 관제 타일과 같은 판정(proto/u5 useAvail · GET /robots/availability state CHARGING / MAINTENANCE). 충전이면 관절값이 없을 때 엎드림
-  const avs = useAvail(c.cancel), av = avs?.get(r.id), pad: PadKind | null = av?.charging ? 'charge' : av?.job?.kind === 'maint' ? 'maint' : null;
+  const avs = useAvail(c.cancel), av = availOnRun(avs?.get(r.id), runOn(r, s)), pad: PadKind | null = av?.charging ? 'charge' : av?.job?.kind === 'maint' ? 'maint' : null;
   // 관절값이 없을 때 엎드림으로 그릴지 = 관제 타일과 같은 함수(proto/u5 lying: 충전 > 자세 보고 > 상태). 모형 · 아래 두 글이 이 하나를 따른다
   const down = tileLying({ x: r, act: actOf(r, false), charging: !!av?.charging });
   // 글도 모형과 같은 차례: 관절값이 오면 모형은 그 값대로라 자세 보고(LYING)만, 없으면 관제 타일 판단(down)

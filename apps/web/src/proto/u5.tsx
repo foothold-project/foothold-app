@@ -131,6 +131,8 @@ export type Job = { kind: 'maint' | 'swap'; text: string };
 /** 값 없음 = 줄표 하나(규칙 C3 · 로봇 탭 robotu4 EMPTY · metrics NONE 과 같은 '–' · em dash 아님 · W139) */
 export const NONE_VAL = '–', NO_PLACE = '위치 없음';
 export type Avail = { demo: boolean; label: string | null; charging: boolean; job: Job | null };
+/** 진행 중 실행이 가용보다 먼저(팀장 12/04 18:43 K-15 · 서버 schedule.active_slot 과 같은 규칙): 임무 중이면 충전 · 점검 · 교체를 지운 가용. 관제 타일 · 로봇 탭 패드 · 목록 배터리가 이 하나 */
+export const availOnRun = (av: Avail | undefined, running: boolean): Avail | undefined => (av && running ? { ...av, charging: false, job: null } : av);
 const two = (v: number) => String(v).padStart(2, '0');
 /** 10 초마다 GET /robots/availability(지금 ~ 1 분 뒤) + GET /schedule(오늘). 받지 못하면 null(충전 수는 빈 칸 · 위치는 층 이름 또는 좌표).
  *  한 화면에 여러 칸이 이 훅을 써도(로봇 탭 목록 + 고른 로봇 칸) 받기는 한 벌만 돈다 (감사 23:14 36 줄 · 같은 두 GET 을 10 초마다 겹쳐 보내 서버 DB 자리를 두 배로 잡던 것) */
@@ -263,10 +265,12 @@ export function facts(x: Robot, me: string, places: Map<string, string>, av?: Av
   const at = av?.label ?? (loc ? fl ?? (loc.x != null && loc.y != null ? (loc.floor_id ? `위치 ${loc.x.toFixed(1)}, ${loc.y.toFixed(1)} m` : NOT_ALIGNED) : null) : null);
   // 충전 = 가용 CHARGING 이면서 지금 붙어 있는 로봇만. 연결 전 · 끊김 로봇에 「연결 전」 배지와 「충전 중」 글 · 엎드린 모형이 함께 뜨던 것(FIX-LIST 다듬기 8 · C27 · C35 · C44 · 배지와 한 규칙)
   const unlinked = gone || x.unknown === 'link' || (!x.unknown && !x.online) || listOffline(x);
-  const place = at ? `${at}${gone ? ' (마지막 위치)' : ''}` : '', charging = !!av?.charging && !unlinked;
+  // 진행 중 실행이 가용(점검 · 충전 · 배터리 교체)보다 먼저(팀장 12/04 18:43 K-15 · 서버 schedule.active_slot 과 같은 규칙): 임무 중이면 충전 · 하는 일 없음
+  const runNow = runOn(x, s), avn = availOnRun(av, runNow), job = avn?.job ?? null;
+  const place = at ? `${at}${gone ? ' (마지막 위치)' : ''}` : '', charging = !!avn?.charging && !unlinked;
   const lat = s?.latency_ms, act = actOf(x, false);
   // 임무 중 = state.run, state 를 받지 않는 로봇(요약만)은 목록 current_run
-  const rs = s ? run : x.run ?? null, onRun = runOn(x, s);
+  const rs = s ? run : x.run ?? null, onRun = runNow;
   // 걷기: speed 가 오면 speed(0 = 서 있음). 요약만 받는 로봇은 speed 칸 자체가 없어 임무 중 + RUNNING(일시정지 · 잠금 · 끊김 아님)이면 걷기(D1 · 조정 21:27)
   const noSpeed = s ? s.speed === undefined : x.unknown === 'summary';   // 첫 state 전(wait)은 모름 = 걷지 않음
   // 요약 로봇은 rt 가 online 을 false 로 덮어 끊김을 모름 → 서버 목록 attention OFFLINE 으로 끊김을 봄
@@ -283,13 +287,13 @@ export function facts(x: Robot, me: string, places: Map<string, string>, av?: Av
   const bat = x.battery != null ? `${batPct(x.battery)} %` : null, tv = h ? lastly(x, `${Math.round(h.t)} °C`, x.seenAt) : null;
   return {
     stop: x.unknown === 'summary' ? null : tileStop(rt.get(x.id)),
-    x, byTemp, demo, charging, job: av?.job ?? null, level, why, alert: criticalBat || needs(x) || !!lvTemp || !!incident,
+    x, byTemp, demo, charging, job, level, why, alert: criticalBat || needs(x) || !!lvTemp || !!incident,
     flag: incident ? incidentText(incident) : byTemp && hs ? `${HEAT_WORD[hs]} · ${why}` : level ? `${LEVEL_TEXT[level]} · ${why}` : null,
     incident, sim, lostNow: gone, lostAt: gone ? hm(x.seenAt) ?? '' : null, paused,
     act, walk, onRun, driving, mode: s?.gait?.gait ? GAIT_NAME[s.gait.gait] ?? s.gait.gait : '', mission: m, place, hot: h, hots,
     // 시뮬도 서버가 배터리 · 관절 온도를 보낸다(조정 02:30 · K-08). 값이 없으면 실기 · 데모 · 시뮬 모두 줄표(로봇 탭 EMPTY 와 한 규칙 · 팀장 11:32 W50 실기 Go2 X 빈칸)
     // W189: 배터리 주의 · 경고 = 서버 attention(로봇 탭 W186 과 한 규칙). 정지 잠금 배지가 있어도 배터리 칸 덧말 · 색으로 남음
-    bat: bat == null ? [NONE_VAL, charging ? '충전 중' : av?.job ? (av.job.kind === 'maint' ? '점검 중' : '배터리 교체') : '', ''] : batTone ? [bat, batTone === 'r' ? '배터리 매우 낮음' : '배터리 낮음', ` ${batTone}` as ' w' | ' r'] : [bat, charging ? '충전 중' : av?.job ? (av.job.kind === 'maint' ? '점검 중' : '배터리 교체') : left != null ? `약 ${left} 분` : '', ''],
+    bat: bat == null ? [NONE_VAL, charging ? '충전 중' : job ? (job.kind === 'maint' ? '점검 중' : '배터리 교체') : '', ''] : batTone ? [bat, batTone === 'r' ? '배터리 매우 낮음' : '배터리 낮음', ` ${batTone}` as ' w' | ' r'] : [bat, charging ? '충전 중' : job ? (job.kind === 'maint' ? '점검 중' : '배터리 교체') : left != null ? `약 ${left} 분` : '', ''],
     temp: tv ? [tv, hs ? HEAT_WORD[hs] : '보통', heatRed(hs) ? ' r' : hs ? ' w' : ''] : [NONE_VAL, '', ''],
     link: sim ? ['서버', '시뮬 계산', ''] : gone ? ['연결 중', hm(x.seenAt) ? `${hm(x.seenAt)} 끊김` : '', ' w'] : x.online ? ['연결', lat != null ? `${Math.round(lat)} ms` : '', ''] : [st.text, '', ''],
     who,
@@ -377,9 +381,10 @@ export const tilePose = (l: Location | null | undefined, boards: Set<string>) =>
  *  뒤집기(정면)는 임무 중이어도 시안 u5_4 대로 현장 없이 어두운 바탕(조정 22:03) */
 /** 머리줄 시점 단추(팀장 12/02 14:30 A1): null = 기본(위 규칙) · 'front' = 모두 정면 · 'rear' = 모두 뒤 2 m(임무 전 로봇도 · 현장은 임무 중일 때만) */
 export type Face = 'front' | 'rear' | null;
+/** 모형 판(K-10 지형 코스) 위 로봇은 정면 · 임무 전에도 그 판 위(팀장 12/04 18:43 「작은 칸 · 큰 칸 · 전체 화면 모두 지형 코스 지도 위」 · 옛: 정면 = 파란 점 바닥) */
 export const tileView = (f: TileFacts, face: Face, l: Location | null | undefined, boards: Set<string>) => {
   const front = face === 'front' || (face !== 'rear' && !f.onRun);
-  return { front, pose: f.onRun && !front ? tilePose(l, boards) ?? modelPose(l) : null };
+  return { front, pose: f.onRun && !front ? tilePose(l, boards) ?? modelPose(l) : modelPose(l) };
 };
 /** 단추 글 = 누르면 될 시점. 기본에서 보이는 타일이 이미 모두 정면이면(임무 중 0 대) 「뒤 보기」 를 내어 누를 때마다 실제로 바뀜(옛: 「전면 보기」 를 눌러도 그대로라 「기능이 안 된다」) */
 export const faceNext = (face: Face, anyRun: boolean): 'front' | 'rear' => (face === 'front' || (face === null && !anyRun) ? 'rear' : 'front');
