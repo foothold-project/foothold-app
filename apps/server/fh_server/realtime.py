@@ -33,7 +33,7 @@ from sqlalchemy.exc import DBAPIError, DataError, IntegrityError, StatementError
 from apps.contracts import models as C
 from .leases import Actor, Arbiter, Effect, LeaseError, Transfer, period_seconds
 from .inventory import InventoryWriter
-from .robots import battery_blocks_run, field_gate_reason, latch_reason, live_state, phone_relay, presented_location, screen_metrics
+from .robots import agent_goal_frame, battery_blocks_run, field_gate_reason, latch_reason, live_state, phone_relay, presented_location, screen_metrics
 from .ui1_factory import FIELD, field_world, registered_yards
 from .event_messages import render, CATEGORIES, AGENT_CODES
 from .approvals import close_lease_request, open_lease_request, record_lease_decision
@@ -3148,8 +3148,17 @@ class Realtime:
             raise LeaseError('GOAL_NOT_ALLOWED', '실기 조종 승인과 조종권을 확인하세요.', 403)
         if peer.state.get('latched') is not False:
             raise LeaseError('GOAL_LATCHED', '정지 잠김을 푼 뒤 다시 찍으세요.')
-        seen = (peer.state.get('location') or {}).get('map_version_id')
-        if msg.frame == 'map' and seen is not None and str(seen) != str(msg.map_version_id):
+        location = peer.state.get('location') or {}
+        # A sim robot on a registered yard is shown on the field board (presented_location); its agent works on the
+        # paired grid board in the same metres, so a goal on that field board goes out with the grid ids. Real
+        # robots and any other board keep the plain check.
+        grid = agent_goal_frame(self, rid, location, msg.map_version_id) if peer.simulation and msg.frame == 'map' else None
+        if grid is not None:
+            body['map_version_id'] = grid[1]
+            if body.get('floor_id') is not None:
+                body['floor_id'] = grid[0]
+        seen = location.get('map_version_id')
+        if msg.frame == 'map' and seen is not None and str(seen) != str(body['map_version_id']):
             raise LeaseError('GOAL_MAP_MISMATCH', '로봇이 다른 지도 판에 있습니다. 지도를 다시 여세요.')
         goals = self.__dict__.setdefault('goals', {})
         self.put(peer, body)
