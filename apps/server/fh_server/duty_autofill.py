@@ -146,7 +146,8 @@ def seat_plan(robots, menu, outgoing, boundary, nxt, start, end, hours, others, 
             if job != 'P':
                 a = max(t0, start)
                 if a < t1:
-                    owner = old[s] if k == 0 and s < len(old) else r
+                    # 교대 앞에 채운 칸만 나가는 로봇 것 (seat_holds 는 교대 시각에 걸친 칸만 본다). 교대 뒤 늦게 채우면 이 조 로봇
+                    owner = old[s] if k == 0 and a == t0 and s < len(old) else r
                     out.append((owner, 'BATTERY_SWAP' if job == 'C' else 'MAINTENANCE', a, t1, None))
                 continue
             if t0 < start or t0 >= end or busy(t0, hours):

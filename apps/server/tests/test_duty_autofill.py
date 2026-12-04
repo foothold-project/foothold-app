@@ -130,3 +130,6 @@ def test_seat_plan_keeps_four_patrols_one_charge_one_check_across_both_changes()
     held = [(r.name, k) for r, k, a, e, _ in rows if a == kst(4, 19) and k != 'CONFIRMED']
     assert held and all(name in {r.name for r in day} for name, _ in held)   # 19:00 충전 · 점검 칸 = 나가는 주간 조
     assert D.phase_base(kst(4, 19), times) == 15 and D.phase_base(kst(5, 7), times) == 0
+    late = D.seat_plan(night, menu, day, kst(4, 19), kst(5, 7), kst(4, 19, 9), kst(5, 6, 30), hours, [], 15)
+    first = [(r.name, k) for r, k, a, e, _ in late if a == kst(4, 19, 9)]
+    assert first and all(name in {r.name for r in night} for name, _ in first)   # 교대 뒤 늦게 채우면 이 조 로봇이 맡음
