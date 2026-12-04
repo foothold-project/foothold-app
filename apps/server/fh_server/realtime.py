@@ -2881,8 +2881,11 @@ class Realtime:
                 or peer.server_drive_axes != (0, 0, 0)):
             raise LeaseError('ACTION_MOVING', '이동 입력을 놓고 완전히 멈춘 뒤 다시 누르세요.')
         # Each admitted request has its own audit record (no input coalescing).
-        if not self.queue_audit(Effect('audit', rid, dict(op='GO2_ACTION', at=now(), user_id=actor.user,
-                data=dict(request_id=msg.id, action=msg.action,
+        # 서버 음성 주인 (agent_voice.voice_actor) 의 id 는 사용자 행이 아니다 (Codex 12/04 음성 인사 반려 6: 이력이
+        # events_org_id_user_id_fkey 로 격리됨). 음성 동작은 사람 칸을 비우고 (기록용 시스템 · 화면에는 「운영자」) via 로 가른다.
+        voice = actor.connection.startswith('voice:')
+        if not self.queue_audit(Effect('audit', rid, dict(op='GO2_ACTION', at=now(), user_id=None if voice else actor.user,
+                data=dict(request_id=msg.id, action=msg.action, **({'via': 'voice'} if voice else {}),
                           params=msg.params.model_dump(exclude_none=True), confirmed=msg.confirmed)))):
             raise LeaseError('SERVER_BUSY', '동작 기록 저장을 확인하세요.', 503)
         # Audit capacity changes can revoke the lease, so recheck before enqueue.
