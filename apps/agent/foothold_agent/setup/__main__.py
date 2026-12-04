@@ -173,7 +173,12 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
         if credentials is None and server is not None:
             # 설치 = 등록 (팀장 12/04 19:10): 「설치 명령 복사」 로 받은 설치가 남긴 1 회용 표가 있으면 QR 없이 바로 등록.
             # 표가 없거나 거절 · 실패면 지금처럼 QR 을 기다린다 (뒤로 물림).
-            ticket = take_install_ticket(credential_path(args.config).with_name('enroll-ticket'))
+            # 설치 스크립트 (서버 8d2f3970a) 는 ~/.config/foothold/ 에 둔다. 묶음 launch.py 의 --config 는
+            # ~/foothold-robot/private/ 라 둘 다 본다 (먼저 찾은 것을 쓰고, 읽은 표는 모두 지운다).
+            ticket = None
+            for place in (credential_path(args.config).with_name('enroll-ticket'),
+                          Path.home()/'.config'/'foothold'/'enroll-ticket'):
+                ticket = take_install_ticket(place) or ticket
             if ticket is not None:
                 attempt = pairing_factory(server)
                 try:

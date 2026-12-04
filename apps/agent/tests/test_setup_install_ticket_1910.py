@@ -95,3 +95,29 @@ def test_refused_ticket_falls_back_to_qr(tmp_path, monkeypatch):
         assert calls[-2][1] == dict(code=CODE, robot_serial=SERIAL)
     asyncio.run(scenario())
     assert reads and voice.cues[-1] == 'registered'
+
+
+def test_ticket_from_install_script_place_when_config_is_elsewhere(tmp_path, monkeypatch):
+    """묶음 launch.py 는 --config ~/foothold-robot/private/agent.json, 설치 스크립트는 ~/.config/foothold/enroll-ticket."""
+    from foothold_agent.setup import __main__ as setup
+    home = tmp_path / 'home'
+    monkeypatch.setattr(setup.Path, 'home', classmethod(lambda cls: home))
+    (home / '.config' / 'foothold').mkdir(mode=0o700, parents=True)
+    (home / '.config' / 'foothold' / 'enroll-ticket').write_text(TICKET)
+    subscriptions, reads = camera(lambda n: None)
+
+    async def scenario():
+        path = tmp_path / 'robot' / 'private' / 'agent.json'
+        path.parent.mkdir(mode=0o700, parents=True)
+        calls = []
+
+        async def runtime(value, *args, **kwargs):
+            pass
+        await setup.connect(ticket_args(path), Status(), asyncio.Event(),
+                            **{**setup_dependencies(), 'subscriptions_factory': subscriptions},
+                            pairing_factory=lambda server: Pairing(server, post=ticket_post(calls)),
+                            runtime=runtime, announce_setup=Voice())
+        assert calls[0] == ('/api/v1/pairing/install/claim', {'ticket': TICKET, 'robot_serial': SERIAL})
+        assert load(path).agent_token == TOKEN
+    asyncio.run(scenario())
+    assert reads == [] and not (home / '.config' / 'foothold' / 'enroll-ticket').exists()
