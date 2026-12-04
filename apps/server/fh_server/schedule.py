@@ -42,7 +42,8 @@ GAIT_TABLE_UNMEASURED = {
 TASK_TABLE_UNMEASURED = {'PHOTO': 5.0, 'OPERATOR_CONFIRM': 30.0, 'GAIT_SWITCH': 18.0}   # 걷기 모드: 서서 0.3 분 (설계 가정)
 
 LABELS = {'BATTERY_SWAP': '배터리 교체', 'MAINTENANCE': '정비'}
-VIEW_TRIES, VIEW_WAIT_S = 50, 0.005  # 가용성: 메모리가 읽는 사이 바뀌면 다시 읽는 횟수 · 쓰는 중 기다리는 간격
+VIEW_TRIES, VIEW_WAIT_S = 50, 0.005
+CHECKING = '확인 중'  # 가용성: 재읽기를 다 써도 메모리 · DB 짝이 맞지 않아 판정하지 못한 로봇  # 가용성: 메모리가 읽는 사이 바뀌면 다시 읽는 횟수 · 쓰는 중 기다리는 간격
 
 
 def slot_object(row):
@@ -532,6 +533,12 @@ def install(app, DB, Identity, fail):
             if view[0] % 2 == 0 and view_of()[1:] == view[1:]:
                 break  # 쓰는 중이 아니었고 실행 중 · 못 쓴 점검이 그대로: 이 스냅숏과 짝이 맞다
             time.sleep(VIEW_WAIT_S)  # 쓰는 중이었거나 읽는 사이 바뀜: 새 스냅숏으로 다시
+        else:
+            # 다 써도 짝이 맞는 읽기가 없었다: 마지막 읽기를 성공 답으로 내지 않는다 (Codex SLOT 8 차: 200 CHARGING 으로
+            # 관제 「충전 중」 · 예약에서 고를 수 있었다). 고를 수 있던 상태 (비어 있음 · 충전 중) 는 판정 불가
+            # 「확인 중」 (BUSY, 예약에서 못 고름) 으로 낸다. 점검 · 연결 끊김 · 바쁨은 이미 못 고르는 상태라 그대로.
+            items = [item.model_copy(update=dict(state='BUSY', busy_label=CHECKING, busy_until=None, busy_slot_id=None))
+                     if item.state in ('FREE', 'CHARGING') else item for item in items]
         return C.RobotAvailabilityList(items=items)
 
     @app.post('/api/v1/estimates', response_model=C.Estimate)

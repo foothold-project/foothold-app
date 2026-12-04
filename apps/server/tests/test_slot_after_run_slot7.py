@@ -231,3 +231,26 @@ def test_unscheduled_terminal_crosses_first_defer_write(demo, seeded, monkeypatc
         print("unscheduled terminal across first defer write:", crossing, "after:", after,
               "ON:", len(on), "request wall ms:", elapsed_ms, "charge slot:", charge)
         assert crossing["state"] == "MAINTENANCE" and crossing["busy_slot_id"] == str(maint), crossing
+
+
+def test_exhausted_rereads_answer_checking_not_charging(demo, seeded):
+    """Codex SLOT 8 차: 메모리가 매번 엇갈려 재읽기를 다 써도 마지막 (틀릴 수 있는) CHARGING 을 성공으로 내지 않는다.
+    판정 불가는 BUSY 「확인 중」 (예약에서 못 고름)."""
+    from itertools import count
+
+    from apps.server.fh_server import schedule as SC
+    client, sched, clock = demo
+    enable(client, sched)
+    rid = str(seeded['robots']['mine'])
+    set_robots(seeded, mine=dict(simulation=True, demo=True, shift_crew='DAY'))
+    add_slot(seeded, None, kind='BATTERY_SWAP', start=kst(3, 10, 0), minutes=30)
+    clock[0] = kst(3, 10, 5)
+    assert availability_item(client, rid, clock[0])['state'] == 'CHARGING'
+    flip = count()
+    sched.availability_view = lambda: (0, frozenset({'other'} if next(flip) % 2 else ()), {})
+    got = availability_item(client, rid, clock[0])
+    assert next(flip) >= 2 * SC.VIEW_TRIES
+    assert (got['state'], got['busy_label']) == ('BUSY', '확인 중'), got
+    sched.availability_view = lambda: (1, frozenset(), {})  # 미룸 기록을 쓰는 중에서 풀리지 않음
+    got = availability_item(client, rid, clock[0])
+    assert (got['state'], got['busy_label']) == ('BUSY', '확인 중'), got
