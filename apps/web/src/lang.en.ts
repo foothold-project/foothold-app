@@ -973,7 +973,7 @@ export const EN: Record<string, string> = {
   '이 임무가 배정된 로봇이 없습니다. 위에서 로봇에 배정하면 여기서 실행합니다.': 'No robot has this mission. Assign one above to run it here.', '배정을 불러오는 중…': 'Loading assignments…', '배정을 받지 못했습니다.': 'Could not load assignments.', '일정': 'Schedule',
   '결과 기록 없음': 'No result recorded', '까닭 없음': 'No reason', '실행 기록': 'Run record', '상태': 'Status', '시작 ~ 끝': 'Start ~ end', '예상 값은 서버에 아직 없음': 'No estimate from the server yet', '지점 기록을 받는 중…': 'Loading point records…',
   '사건이 많아 앞': 'Too many events; only the first', '건만 보았습니다. 뒤 지점은 빠졌을 수 있습니다.': 'were read. Later points may be missing.', '지점별 실제': 'Actual per point', '구간 걸린 시간': 'Segment time', '결과': 'Result',
-  '계산 못함': 'Could not compute', '임무 보고서': 'Mission report', '예행 보고서': 'Rehearsal report', '내보내는 중…': 'Exporting…', '점검 지점': 'Inspection points', '작업': 'Task', '차이': 'Diff', '까닭': 'Reason',
+  '계산 못함': 'Could not compute', '임무 보고서': 'Mission report', '예행 보고서': 'Rehearsal report', '지도가 바뀌었습니다. 지금 승인 판에서 다시 저장하세요.': 'The map changed. Save again on the current approved version.', '이날 같은 연결 사건을 이 줄에 묶었습니다': 'Same-day link events are grouped into this row', '이날 같은 로그인 사건을 이 줄에 묶었습니다': 'Same-day login events are grouped into this row', '내보내는 중…': 'Exporting…', '점검 지점': 'Inspection points', '작업': 'Task', '차이': 'Diff', '까닭': 'Reason',
   '다음 모의 실행에 반영': 'Applied to the next simulation',
   '배정 · 지도 판을 확인하는 중…': 'Checking assignment · map version…', '실기는 아직 화면에서 임무를 실행할 수 없습니다 · 실기 실행 기능이 준비되지 않았습니다.': 'Real robots cannot run missions from the screen yet · the real-robot run feature is not ready.',
   '지도를 눌러 지점 추가 · 끌어 옮기기 · 우클릭으로 지우기': 'Tap the map to add a point · drag to move · right-click to delete', '첫 임무를 만든 뒤 모의 실행하세요': 'make the first mission, then simulate',
@@ -2066,7 +2066,8 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^내 로봇 (\d+) 대 연결$/, (m) => `${m[1]} of my robots connected`],
   [/^([^가-힣]+) 정지$/, (m) => `Stop ${m[1]}`],
   [/^외 (\d+)$/, (m) => `+${m[1]}`],
-  [/^외 (\d+) 건$/, (m) => `+${m[1]} more`],   // 기록 사건 줄 묶음 「외 N 건」(historyu8 · LIST 56)   // 지도 보기 묶음 이름표 「K-08 외 9」 의 꼬리
+  [/^외 (\d+) 건$/, (m) => `+${m[1]} more`],
+  [/^([^가-힣]+) 외 (\d+)$/, (m) => `${m[1]} +${m[2]}`],   // 임무 지도 로봇 묶음 이름표 「K-11 외 3」(missionsu6b4 · LIST 56 영어 화면 전수)   // 기록 사건 줄 묶음 「외 N 건」(historyu8 · LIST 56)   // 지도 보기 묶음 이름표 「K-08 외 9」 의 꼬리
   [/^([^가-힣]+) 외 (\d+) 대 조종 중$/, (m) => `Driving ${m[1]} +${m[2]}`],
   [/^([^가-힣]+) 조종 중$/, (m) => `Driving ${m[1]}`],
   [/^결재 (\d*)$/, (m) => `Approvals ${m[1]}`.trim()],

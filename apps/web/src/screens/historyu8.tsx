@@ -139,7 +139,8 @@ export function rawUsed(raw: Ev[], kept: Ev[], used: number) {
   const i = raw.indexOf(kept[used]);
   return i < 0 ? raw.length : i;
 }
-const FOLD_NAME: Record<string, string> = { link: '연결 사건', login: '로그인 사건' };
+/** 묶음 도움말(온 글 그대로 = 영어판 사전 키 · 조사 「을」 · LIST 56 Codex 재검증 01:48) */
+const FOLD_TITLE: Record<string, string> = { link: '이날 같은 연결 사건을 이 줄에 묶었습니다', login: '이날 같은 로그인 사건을 이 줄에 묶었습니다' };
 /** 날짜 묶음 머리(u8_1 「오늘 · 11월 26일」): 현지 날짜 */
 function dayOf(iso: string) {
   const d = new Date(iso), t = new Date(), y = new Date(); y.setDate(t.getDate() - 1);
@@ -524,7 +525,7 @@ function Row({ e, more, n, open }: { e: Ev; more: number; n: Names; open: () => 
     {photo ? <div className="th" data-clip-cell="photo" style={{ backgroundImage: `url(${api.photoUrl(photo, true)})` }}><span className="du">사진</span></div>
       : seconds != null ? <div className={`th${sim ? ' sim' : ''}`} data-clip-cell={poster ? 'poster' : 'yes'} style={poster ? { backgroundImage: `url(${poster})` } : undefined}><span className="pl"><Ic d={IC.play} s={14} style={{ color: '#fff' }} /></span></div>
         : <div className="noclip" data-clip-cell="no"><Ic d={IC.info} s={18} />{cell}</div>}
-    <div className="t2">{title(e)}{hb && <span className={`u8-hb ${hb}`} data-handback={hb}><Ic d={hb === 'manual' ? IC.user : IC.repeat} s={12} />{HANDBACK[hb]}</span>}{more > 0 && <span className="u8-hb" data-folded={more} title={`이날 같은 ${FOLD_NAME[NOISE[e.code ?? '']]}를 이 줄에 묶었습니다`}><Ic d={IC.repeat} s={12} />{`외 ${more} 건`}</span>}{who && <small data-who>{who}</small>}</div>
+    <div className="t2">{title(e)}{hb && <span className={`u8-hb ${hb}`} data-handback={hb}><Ic d={hb === 'manual' ? IC.user : IC.repeat} s={12} />{HANDBACK[hb]}</span>}{more > 0 && <span className="u8-hb" data-folded={more} title={FOLD_TITLE[NOISE[e.code ?? '']]}><Ic d={IC.repeat} s={12} />{`외 ${more} 건`}</span>}{who && <small data-who>{who}</small>}</div>
     <span className="catx"><Ic d={g?.ic ?? IC.info} s={16} />{g?.name ?? '기타'}</span>
     <div className="rb">{r || '서버'}{r && simName(sim, n.demo(e)) && <span className={`rt2${sim ? ' sim' : ''}`}>{simName(sim, n.demo(e))}</span>}</div>
     <div className="tm">{clock(stamp(e))}</div>

@@ -496,7 +496,7 @@ function FleetPill({ robots, floor }: { robots: Robot[]; floor: string }) {
   const here = robots.filter((r) => r.location?.floor_id === floor);
   if (!here.length) return null;
   const by = new Map<string, number>(); for (const r of here) { const t = robotStatus(r).text; by.set(t, (by.get(t) ?? 0) + 1); }
-  return <span className="g pill" data-fleet-pill><i style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#00c389' }} />{[...by].map(([t, k]) => `${t} ${k}`).join(' · ')}</span>;
+  return <span className="g pill" data-fleet-pill><i style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#00c389' }} />{[...by].map(([t, k], i) => <span key={t}>{i ? ' · ' : ''}<span>{t}</span> {k}</span>)}</span>;   // 상태 낱말은 제 글 마디(영어판 사전이 낱말을 바꿈 · 「대기 7」 이 한글로 남았음 · LIST 56)
 }
 
 /** 지도 칩으로 끈 층: 경로 · 구역(지도) · 혼잡 시간(아래 오늘 일정의 빗금 · 범례) */

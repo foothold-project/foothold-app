@@ -23,6 +23,13 @@ describe('사전 · 규칙', () => {
     expect(en('예행 보고서')).toBe('Rehearsal report');
     expect(en('외 12 건')).toBe('+12 more');
   });
+  it('LIST 56 (Codex 재검증 01:48): 묶음 도움말(title)도 영어로 · 한국어 조사 「사건을」', () => {
+    expect(en('이날 같은 연결 사건을 이 줄에 묶었습니다')).toBe('Same-day link events are grouped into this row');
+    expect(en('이날 같은 로그인 사건을 이 줄에 묶었습니다')).toBe('Same-day login events are grouped into this row');
+    // 영어 화면 전수(격리 5361 임무 탭): 로봇 묶음 이름표 · 서버 STALE 글
+    expect(en('K-11 외 3')).toBe('K-11 +3');
+    expect(en('지도가 바뀌었습니다. 지금 승인 판에서 다시 저장하세요.')).toBe('The map changed. Save again on the current approved version.');
+  });
   it('그림 대체 글(alt)도 영어로 · 한국어로 되돌림', async () => {
     box = document.createElement('div'); document.body.append(box); stop = syncLang(box);
     act(() => { root = createRoot(box); root.render(<img alt="찍은 사진" />); });
