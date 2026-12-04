@@ -5949,7 +5949,8 @@ class ClipStorage(Contract):
 
 
 # 설정 > 시스템 (B5 12/02). 앱 설치 파일은 <files_root>/apps/<kind>/ 에 둔 가장 새 파일 하나 (manifest.json 이 있으면 그 판).
-AppKind = Literal['mobile', 'pc']
+# agent (12/04) = Jetson 로봇 에이전트 설치 묶음 (.tar.gz). 로그인한 사용자만 받는다 (로그인 없는 링크 없음).
+AppKind = Literal['mobile', 'pc', 'agent']
 
 
 class AppDownload(Contract):
@@ -5959,6 +5960,8 @@ class AppDownload(Contract):
     built_at: UTCDateTime | None
     size: int | None
     filename: str | None
+    sha256: str | None = Field(default=None, description='같은 폴더 SHA256SUMS 에 적힌 이 파일의 sha256. 없으면 null.')
+    guide: bool = Field(default=False, description='같은 폴더에 설치 안내 INSTALL-KO.md 가 있음 (GET /system/apps/<kind>/guide).')
 
 
 class RobotVersion(Contract):

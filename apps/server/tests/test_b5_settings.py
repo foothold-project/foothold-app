@@ -1,3 +1,4 @@
+import hashlib
 """설정 탭 B5 (12/02): 시뮬 기본 보행 정책 · 시스템 판과 앱 설치 파일 · 실기 로봇 펌웨어."""
 import json
 from pathlib import Path
@@ -62,7 +63,7 @@ def test_system_info_versions_and_app_downloads(maps, seeded):
     info = http.get(P + '/system/info', headers=auth(http, 'one'))
     assert info.status_code == 200, info.text
     body = info.json()
-    assert {a['kind']: a['available'] for a in body['apps']} == {'mobile': False, 'pc': False}
+    assert {a['kind']: a['available'] for a in body['apps']} == {'mobile': False, 'pc': False, 'agent': False}
     assert all(r['seen_at'] is None for r in body['robots'])
     assert http.get(P + '/system/apps/mobile', headers=admin).status_code == 404
     assert http.post(P + '/system/apps/mobile/link', headers=admin).status_code == 404
@@ -90,6 +91,29 @@ def test_system_info_versions_and_app_downloads(maps, seeded):
     assert http.get(url[:-4] + 'beef').status_code == 404
     assert http.get(url.replace('/mobile/', '/pc/')).status_code == 404
     assert http.get(P + '/system/apps/mobile').status_code == 401
+
+
+def test_agent_bundle_needs_login_and_has_no_anonymous_link(maps, seeded):
+    """12/04 설정 > 시스템 「로봇 에이전트 · Jetson」: 묶음 · 안내는 로그인한 사용자만. sha256 은 SHA256SUMS 에서."""
+    http, admin, _ = maps
+    root = Path(http.app.state.realtime.settings.files_root)
+    assert http.get(P + '/system/apps/agent/guide', headers=admin).status_code == 404
+    folder = root / 'apps' / 'agent'
+    folder.mkdir(parents=True, exist_ok=True)
+    name = 'foothold-jetson-aarch64-cp310.tar.gz'
+    (folder / name).write_bytes(b'bundle bytes')
+    digest = hashlib.sha256(b'bundle bytes').hexdigest()
+    (folder / 'SHA256SUMS').write_text(f'{digest}  {name}\n')
+    (folder / 'INSTALL-KO.md').write_text('# 설치\n', encoding='utf-8')
+    agent = next(a for a in http.get(P + '/system/info', headers=admin).json()['apps'] if a['kind'] == 'agent')
+    assert agent == {**agent, 'available': True, 'filename': name, 'size': 12, 'sha256': digest, 'guide': True}
+    got = http.get(P + '/system/apps/agent', headers=admin)
+    assert got.status_code == 200 and hashlib.sha256(got.content).hexdigest() == digest
+    guide = http.get(P + '/system/apps/agent/guide', headers=admin)
+    assert guide.status_code == 200 and guide.text == '# 설치\n'
+    assert http.get(P + '/system/apps/agent').status_code == 401
+    assert http.get(P + '/system/apps/agent/guide').status_code == 401
+    assert http.post(P + '/system/apps/agent/link', headers=admin).status_code == 404
 
 
 def test_robot_link_fields_real_only_from_hello_then_stored_seen(maps, seeded):

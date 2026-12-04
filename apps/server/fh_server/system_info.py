@@ -5,6 +5,8 @@
 - GET /system/info: 서버 판 (소스의 COMMIT), 앱 설치 파일 둘 (mobile · pc), 실기 로봇 판 (이 서버가 켜진 뒤 받은 hello).
 - 앱 설치 파일은 <files_root>/apps/<kind>/ 의 가장 새 파일 하나. manifest.json {"version", "filename"} 이 있으면 그 파일과 판.
   GET /system/apps/<kind> = 로그인한 사용자 내려받기. POST /system/apps/<kind>/link = 10 분짜리 링크 (폰 QR 용, 로그인 없이 받음).
+- agent (12/04) = Jetson 로봇 에이전트 묶음 .tar.gz. 같은 폴더의 SHA256SUMS 로 sha256, INSTALL-KO.md 는 GET /system/apps/agent/guide.
+  agent 는 로그인 없는 링크를 주지 않는다 (NO_LINK).
 """
 import hashlib
 import hmac
@@ -28,7 +30,9 @@ from .runs import TERMINAL
 from .sim_history import HISTORY_DEVICE, HISTORY_DIR
 
 KINDS = get_args(C.AppKind)
-SUFFIX = {'mobile': ('.apk',), 'pc': ('.exe', '.msi', '.AppImage', '.deb', '.dmg', '.zip')}
+SUFFIX = {'mobile': ('.apk',), 'pc': ('.exe', '.msi', '.AppImage', '.deb', '.dmg', '.zip'), 'agent': ('.gz', '.tgz')}
+NO_LINK = {'agent'}
+GUIDE = 'INSTALL-KO.md'
 MEDIA = {'.apk': 'application/vnd.android.package-archive'}
 LINK_S = 600
 _KEY = os.urandom(32)  # link signatures last until the server restarts
@@ -87,13 +91,33 @@ def app_file(root, kind):
         return None
 
 
+def sha256_of(path):
+    """The sha256 written for this file in SHA256SUMS next to it (sha256sum format), or None. Never hashes the file."""
+    try:
+        for line in (path.parent / 'SHA256SUMS').read_text().splitlines():
+            digest, _, name = line.strip().partition(' ')
+            if name.strip().lstrip('*') == path.name and len(digest) == 64 and all(c in '0123456789abcdef' for c in digest):
+                return digest
+    except (OSError, UnicodeDecodeError):
+        pass
+    return None
+
+
+def guide_file(root, kind):
+    path = Path(root) / 'apps' / kind / GUIDE
+    try:
+        return path if path.is_file() and not path.is_symlink() else None
+    except OSError:
+        return None
+
+
 def app_info(root, kind):
     found = app_file(root, kind)
     if found is None:
         return C.AppDownload(kind=kind, available=False, version=None, built_at=None, size=None, filename=None)
     path, version, built = found
     return C.AppDownload(kind=kind, available=True, version=version, built_at=built, size=path.stat().st_size,
-                         filename=path.name)
+                         filename=path.name, sha256=sha256_of(path), guide=guide_file(root, kind) is not None)
 
 
 def sign(kind, exp):
@@ -134,10 +158,19 @@ def install(app, DB, Identity, fail, authorize, settings):
         authorize(auth[0], 'O')
         return send(kind)
 
+    @app.get('/api/v1/system/apps/{kind}/guide')
+    def download_guide(kind: str, auth: Identity):
+        authorize(auth[0], 'O')
+        path = guide_file(root, kind) if kind in KINDS else None
+        if path is None:
+            fail(404, 'NOT_FOUND', '설치 안내가 서버에 없습니다.')
+        return FileResponse(path, media_type='text/markdown; charset=utf-8', filename=path.name,
+                            headers={'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'})
+
     @app.post('/api/v1/system/apps/{kind}/link', response_model=C.AppLink)
     def app_link(kind: str, request: Request, auth: Identity):
         authorize(auth[0], 'O')
-        if kind not in KINDS or app_file(root, kind) is None:
+        if kind not in KINDS or kind in NO_LINK or app_file(root, kind) is None:
             fail(404, 'NOT_FOUND', '설치 파일이 서버에 없습니다.')
         exp = int(time.time()) + LINK_S
         return C.AppLink(url=f'/api/v1/system/apps/{kind}/t/{exp}/{sign(kind, exp)}',
@@ -145,6 +178,6 @@ def install(app, DB, Identity, fail, authorize, settings):
 
     @app.get('/api/v1/system/apps/{kind}/t/{exp}/{sig}')
     def download_app_link(kind: str, exp: int, sig: str):
-        if kind not in KINDS or exp < time.time() or not hmac.compare_digest(sig, sign(kind, exp)):
+        if kind not in KINDS or kind in NO_LINK or exp < time.time() or not hmac.compare_digest(sig, sign(kind, exp)):
             fail(404, 'NOT_FOUND', '링크가 지났거나 맞지 않습니다.')
         return send(kind)
