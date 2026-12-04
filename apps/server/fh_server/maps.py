@@ -747,6 +747,24 @@ def install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity,
             fail(503, 'FILE_STORAGE_ERROR', '3DGS 파일을 찾을 수 없습니다.')
         return FileResponse(path, media_type='application/octet-stream', headers={'Cache-Control': 'private, no-store', 'ETag': '"' + meta['sha256'] + '"'})
 
+    @app.post('/api/v1/map-versions/{version_id}/derived-upload', response_model=C.MapUpload, status_code=201)
+    def derived_upload(version_id: UUID, body: C.MapDerivedUpload, auth: Identity, db: DB):
+        """23 점 정리: 다듬은 그림 업로드 + 이 판의 지도 YAML = 새 판에 쓸 업로드 (그림 파일은 그대로 같이 씀)."""
+        user = auth[0]
+        row = own(db, MapVersion, version_id, user)
+        source, image = own(db, Upload, row.upload_id, user), own(db, Upload, body.image, user)
+        if image.metadata_json:
+            fail(422, 'INVALID_UPLOAD', '이미 지도 YAML이 연결된 업로드입니다.')
+        if (image.width, image.height) != (row.width, row.height) or not source.metadata_json:
+            fail(422, 'INVALID_UPLOAD', '원본 판과 같은 크기의 그림이어야 합니다.')
+        metadata = {**source.metadata_json, 'resolution': row.resolution, 'origin': [row.origin_x, row.origin_y, row.origin_yaw]}
+        new = Upload(provenance=source.provenance, org_id=user.org_id, image_path=image.image_path, image_sha256=image.image_sha256,
+            png_sha256=image.png_sha256, size_bytes=image.size_bytes, width=image.width, height=image.height,
+            metadata_json=metadata, created_by=user.id)
+        db.add(new)
+        db.flush()
+        return C.MapUpload(upload_id=new.id, sha256=new.image_sha256.hex())
+
     @app.patch('/api/v1/map-versions/{version_id}/meta', response_model=C.MapVersion)
     def version_meta(version_id: UUID, body: C.MapVersionMetaPatch, auth: Identity, db: DB):
         # Display facts only (0042 column grant); the snapshot content stays insert-only.

@@ -1213,6 +1213,10 @@ export interface MapConnector {
   yaw: number;
 }
 
+export interface MapDerivedUpload {
+  image: string;
+}
+
 export interface MapDiff {
   version: MapVersion;
   against: MapVersion | null;
