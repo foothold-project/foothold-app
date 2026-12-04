@@ -103,3 +103,25 @@ def test_manual_recovery_uses_the_agent_settings(tmp_path, monkeypatch):
     assert U.main(['raw_upload', session, str(folder)]) == 2
     monkeypatch.delenv('FOOTHOLD_ROBOT_ID')
     assert U.main(['raw_upload', session, str(folder)]) == 2
+
+
+def test_manual_recovery_reads_the_jetson_registration_file_without_env(tmp_path, monkeypatch):
+    """12/04: Jetson 설치는 환경 변수 없이 private/agent.json 으로 돈다. 손 올리기도 같은 파일을 읽는다."""
+    import uuid
+    from foothold_agent.setup.storage import Credentials, save
+    folder = bag(tmp_path)
+    robot, session = str(uuid.uuid4()), str(uuid.uuid4())
+    for key in ('FOOTHOLD_AGENT_WS_URL', 'FOOTHOLD_AGENT_TOKEN', 'FOOTHOLD_ROBOT_ID'):
+        monkeypatch.delenv(key, raising=False)
+    private = tmp_path / 'private'
+    private.mkdir(mode=0o700)
+    config = private / 'agent.json'
+    save(Credentials(robot, '1234-5678', 'file-token', 'wss://server.example:8830/api/v1/agent/ws'), config)
+    monkeypatch.setenv('FOOTHOLD_AGENT_CONFIG', str(config))
+    seen = {}
+    monkeypatch.setattr(U, 'upload', lambda client, path: seen.update(base=client.base, token=client.token) or {'state': 'QUEUED'})
+    assert U.main(['raw_upload', session, str(folder)]) == 0
+    assert seen == {'base': f'https://server.example:8830/api/v1/agent/robots/{robot}/slam/{session}/raw',
+                    'token': 'file-token'}
+    monkeypatch.setenv('FOOTHOLD_AGENT_CONFIG', str(private / 'missing.json'))
+    assert U.main(['raw_upload', session, str(folder)]) == 2

@@ -9,7 +9,8 @@ The server runs GLIM offline, the 2D top view, 3D points and 3DGS
 
 Folder defaults to ``$FH_MAPPING_RAW_RECORD_DIR/map-<session>/raw`` (raw_recording.py).
 Server and credentials are the agent's own settings: FOOTHOLD_AGENT_WS_URL,
-FOOTHOLD_AGENT_TOKEN (validated by link.client.Settings) and FOOTHOLD_ROBOT_ID.
+FOOTHOLD_AGENT_TOKEN (validated by link.client.Settings) and FOOTHOLD_ROBOT_ID, or without them the
+Jetson registration file ($FOOTHOLD_AGENT_CONFIG, default ~/foothold-robot/private/agent.json).
 Only reads files; never touches ROS, services or the robot.
 """
 import hashlib
@@ -111,10 +112,19 @@ def main(argv):
     from uuid import UUID
     from foothold_agent.link.client import Settings
     try:
-        settings = Settings.from_env()
-        robot = str(UUID(os.environ['FOOTHOLD_ROBOT_ID']))
         session = str(UUID(argv[1]))
-    except (KeyError, ValueError):
+        if 'FOOTHOLD_AGENT_TOKEN' in os.environ:
+            settings = Settings.from_env()
+            robot = str(UUID(os.environ['FOOTHOLD_ROBOT_ID']))
+        else:
+            # Jetson 설치 (install_jetson_bundle) 는 환경 변수 대신 등록 파일을 쓴다: 같은 파일에서 읽는다
+            from foothold_agent.setup.storage import load
+            saved = load(Path(os.environ.get('FOOTHOLD_AGENT_CONFIG', '~/foothold-robot/private/agent.json')).expanduser())
+            if saved is None:
+                raise KeyError('agent.json')
+            settings = Settings(url=saved.agent_ws_url, token=saved.agent_token)
+            robot = str(UUID(saved.robot_id))
+    except (KeyError, ValueError, TypeError, OSError):
         # Never echo the URL or token.
         print('FOOTHOLD_AGENT_WS_URL · FOOTHOLD_AGENT_TOKEN · FOOTHOLD_ROBOT_ID (에이전트 설정) 과 지도 작업 UUID 를 확인해 주세요.',
               file=sys.stderr)
