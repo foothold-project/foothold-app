@@ -155,7 +155,7 @@ async def obey(realtime, robot_id, msg):
     peer = realtime.agents.get(rid)
     if peer is None or peer.closing:
         return forward(realtime, robot_id, msg)
-    if peer.state.get('remote_held') is True:
+    if remote_active(peer):
         return C.AgentVoiceCommandResult(delivered=False, reason='remote_active')
     latched = peer.state.get('latched') is not False
     if human_stop(realtime, rid):  # 잠금 보고가 오기 전이어도 서버가 받은 사람 STOP 이면 (음성 넘김은 출력 0 만 보고 받으므로)
@@ -164,10 +164,20 @@ async def obey(realtime, robot_id, msg):
     holder = r.holder if r.holder and r.holder.actor and r.holder.holder_type == 'USER' else None
     # 돌려줄 사람과 그 사람이 받은 권한 (승인 granted · 기간 A4) 그대로 (Codex 02:00 반려 2)
     previous = (holder.actor, holder.granted, (holder.duration, holder.until) if holder.duration else None) if holder else None
-    if msg.command in VOICE_POSTURE and (latched or holder is None):
+    if legacy_agent(peer) and not latched:
+        # 옛 에이전트 (stop_seen 없음, Codex 12/04 4 차 반려 3 · Jetson 41073e3a1): 잠기지 않은 로봇의 넘김 STOP 을 확인하지
+        # 못해 음성 주인이 조종권을 받지 못하고 화면 조종권까지 비운다. 서버만 먼저 올려도 지금처럼: 쥔 화면에 전달.
+        return forward(realtime, robot_id, msg)
+    if msg.command in VOICE_POSTURE:
+        # 자세 (일어나 · 엎드려) 는 화면 조종권과 상관없이 서버 음성 주인이 명령 동안만 쥐고 실행한다 (팀장 02:38 ·
+        # Codex 합친 판 반려 2: 화면이 쥔 잠기지 않은 로봇에 넘기면 웹에 voice_command 처리기가 없어 서지 않음)
         return await posture(realtime, rid, peer, msg, previous)
     if msg.command in DRIVES:  # 이동 (팀장 12/04 01:59 「앞으로 가 · 돌아 도 반드시」): 그 명령 동안만 음성 주인
         return await drive(realtime, rid, peer, msg, previous)
+    if msg.command in C.VOICE_ACTIONS:
+        # 인사 · 악수 · 하트 · 기지개 (팀장 12/04 11:57 「인사해 했는데 안 하잖아」): 웹에 voice_command 처리기가 없어
+        # 화면에 넘기면 몸이 안 움직인다. 자세와 같은 음성 주인 길 (쥐기 → 시스템 잠금 풀기 → 동작 → 돌려주기).
+        return await gesture(realtime, rid, peer, msg, previous)
     if latched and holder is not None and not r.transfer:
         # 걷기 · 돌기: 조종권 쥔 화면이 움직이므로 시스템 잠금만 그 lease 로 먼저 푼다 (다음 명령이 막히지 않게)
         try:
@@ -187,6 +197,7 @@ async def take_voice(realtime, rid, peer, previous):
     if not (r.holder and r.holder.actor == voice):
         realtime.apply(arbiter.begin(rid, voice, cause='lease_transfer', notice='voice_takeover' if previous else None))
         realtime.__dict__.setdefault('voice_returns', {}).pop(rid, None)
+        r.voice_for = (voice, previous)
     if not await wait_for(lambda: r.holder is not None and r.holder.actor == voice, GRANT_WAIT_S):
         return C.AgentVoiceCommandResult(delivered=False, reason='refused')
     lease_id = r.holder.lease_id
@@ -224,24 +235,51 @@ DRIVES = {
 }
 
 
+def legacy_agent(peer):
+    """넘김 STOP 을 받은 것을 stop_seen 으로 알리지 않는 옛 에이전트 (상태를 받았는데 그 칸이 없음)."""
+    return 'latched' in peer.state and peer.state.get('stop_seen') is None
+
+
+def remote_active(peer):
+    """리모컨이 이긴다 (팀장 위계 리모컨 > 사람 STOP > 음성): 화면 · 폰 길 remote_held, 설치 go2 는 막대를 움직이는 중
+    remote_stick (잡기만 한 것은 아님, 리모컨 안내와 같은 기준)."""
+    return peer.state.get('remote_held') is True or peer.state.get('remote_stick') is True
+
+
 async def drive(realtime, rid, peer, msg, previous):
     """음성 이동 (DRIVES 축 · 시간) 을 음성 주인 lease 로: 0 틀 하나 (새 lease · 풀림 뒤 에이전트가 먼저 0 을 기다림) 뒤 20 Hz cmd.
-    매 틀 보내기 직전에 음성 주인 · 같은 lease · 풀림 · 연결 · STOP (stop_ref · 사람 STOP) 을 다시 보고, 서버가 STOP 을
-    내보내면 (Realtime.apply) 그 자리에서 고리를 깨워 끊는다. 에이전트 잠금 보고가 늦어도 STOP 뒤 0 아닌 틀은 없다.
-    끝에 0 한 번, 그 뒤 돌려준다."""
+    매 틀 보내기 직전에 음성 주인 · 같은 lease · 풀림 · 연결 · STOP (stop_ref · 사람 STOP) · 리모컨을 다시 보고, 서버가
+    STOP 을 내보내면 (Realtime.apply) 그 자리에서 고리를 깨워 끊는다. 에이전트 잠금 보고가 늦어도 STOP 뒤 0 아닌 틀은 없다.
+    이동 중에 새 음성 이동이 오면 (Codex 12/04 3 차 반려 2 · 팀장 「새 음성 명령은 늘 따른다」) 같은 고리가 그 명령을
+    이어받아 처음부터 끝까지 간다 (같은 lease · 순번, 돌려줄 사람은 처음 명령의 것). 끝에 0 한 번, 그 뒤 돌려준다."""
+    job = realtime.__dict__.setdefault('voice_jobs', {}).get(rid)
+    r = realtime.arbiter.robot(rid)
+    if (job is not None and not job['done'] and r.holder is not None and r.holder.actor == job['voice']
+            and r.holder.lease_id == job['lease_id']):
+        axes, duration = DRIVES[msg.command]
+        job.update(axes=list(axes), end=asyncio.get_running_loop().time() + duration)
+        job['kick'].set()   # 끝 정지 대기 (DRIVE_SETTLE_S) 중이면 바로 깨워 새 명령을 그 시간 끝까지 (Codex 4 차 반려 1)
+        return C.AgentVoiceCommandResult(delivered=True, reason='voice')
     lease_id = await take_voice(realtime, rid, peer, previous)
     if not isinstance(lease_id, str):
         return lease_id
-    background(realtime, drive_loop(realtime, rid, peer, voice_actor(rid), previous, lease_id, *DRIVES[msg.command]))
+    axes, duration = DRIVES[msg.command]
+    job = dict(voice=voice_actor(rid), lease_id=lease_id, previous=previous, axes=list(axes),
+               end=asyncio.get_running_loop().time() + duration, done=False, kick=asyncio.Event())
+    realtime.voice_jobs[rid] = job
+    background(realtime, drive_loop(realtime, rid, peer, job))
     return C.AgentVoiceCommandResult(delivered=True, reason='voice')
 
 
 DRIVE_TICK_S = 0.05
+DRIVE_SETTLE_S = 0.3
+DRIVE_REARM_S = 0.5     # 비영을 보내는 동안 applied 0 이 이만큼 이어지면 중립을 다시 (자동 잠금이 풀린 뒤 에이전트 need_neutral)
 
 
-async def drive_loop(realtime, rid, peer, voice, previous, lease_id, axes, duration):
+async def drive_loop(realtime, rid, peer, job):
     arbiter = realtime.arbiter
     r = arbiter.robot(rid)
+    voice, lease_id = job['voice'], job['lease_id']
     stopped = asyncio.Event()
     stops = realtime.__dict__.setdefault('voice_stops', {})
     stops[rid] = stopped
@@ -251,34 +289,69 @@ async def drive_loop(realtime, rid, peer, voice, previous, lease_id, axes, durat
         return (not stopped.is_set() and r.stop_ref == stop_ref and not r.user_stop
                 and r.holder is not None and r.holder.actor == voice and r.holder.lease_id == lease_id
                 and not r.transfer and not peer.closing and peer.state.get('latched') is False
-                and peer.state.get('remote_held') is not True and realtime.agents.get(rid) is peer)
+                and not remote_active(peer) and realtime.agents.get(rid) is peer)
 
-    async def tick():
+    async def tick(seconds=DRIVE_TICK_S):
+        # STOP (stopped) 은 늘, 새 음성 명령 (kick) 은 끝 정지 대기에서 바로 깨운다
+        kick = job['kick']
+        kick.clear()
+        waits = [asyncio.ensure_future(stopped.wait()), asyncio.ensure_future(kick.wait())]
         try:
-            await asyncio.wait_for(stopped.wait(), DRIVE_TICK_S)
-        except asyncio.TimeoutError:
-            pass
+            await asyncio.wait(waits, timeout=seconds, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for w in waits:
+                w.cancel()
     loop = asyncio.get_running_loop()
     seq = r.holder.seq + 1 if r.holder else 0
+    zero_since = None
+
+    def unapplied():
+        # 자동 잠금 가지 (Codex 4 차 합치기): 내부 정지 동안 latched=false 로 보고하고, 풀린 뒤에는 새 중립 전까지
+        # 비영을 버린다. 비영을 보내는 동안 applied 0 이 DRIVE_REARM_S 이어지면 중립을 한 번 더 보낸다 (0 은 늘 안전).
+        # 못 간 시간은 돌려주지 않는다: 음성 이동은 명령 시간을 넘지 않는다 (Codex 합친 판 반려 1)
+        nonlocal zero_since
+        applied = peer.state.get('applied')
+        if applied is None or any(applied):
+            zero_since = None
+            return False
+        now = realtime.clock()
+        # 송신 주기 사이에 받은 비영 보고 (accept_state 가 적은 때) 도 연속 시간을 처음부터 (Codex 합친 판 2 차 반려 2)
+        zero_since = max(now if zero_since is None else zero_since, peer.applied_moved_at)
+        return now - zero_since >= DRIVE_REARM_S
     try:
         if mine():
             realtime.apply(arbiter.cmd(rid, voice, lease_id, seq, [0, 0, 0]))  # 첫 0 (에이전트 need_neutral)
             seq += 1
             await tick()
-        end = loop.time() + duration
-        while loop.time() < end and mine():
-            realtime.apply(arbiter.cmd(rid, voice, lease_id, seq, list(axes)))
+        while mine():
+            if loop.time() < job['end']:
+                if any(job['axes']) and unapplied():
+                    realtime.apply(arbiter.cmd(rid, voice, lease_id, seq, [0, 0, 0]))
+                    seq += 1
+                    zero_since = None
+                    await tick()
+                    continue
+                realtime.apply(arbiter.cmd(rid, voice, lease_id, seq, list(job['axes'])))
+                seq += 1
+                await tick()
+                continue
+            realtime.apply(arbiter.cmd(rid, voice, lease_id, seq, [0, 0, 0]))
             seq += 1
-            await tick()
+            zero_since = None
+            await tick(DRIVE_SETTLE_S)
+            if loop.time() >= job['end']:
+                break   # 쉬는 동안 새 명령이 이어받지 않았다
         if r.holder is not None and r.holder.actor == voice and r.holder.lease_id == lease_id:
             realtime.apply(arbiter.cmd(rid, voice, lease_id, seq, [0, 0, 0]))
     except Exception:
         pass
     finally:
+        job['done'] = True   # 이 뒤로 await 없이 돌려준다: 새 명령은 새 고리 (take_voice) 로
         if stops.get(rid) is stopped:
             del stops[rid]
-    await asyncio.sleep(0.3)
-    give_back(realtime, rid, voice, previous)
+        if realtime.voice_jobs.get(rid) is job:
+            del realtime.voice_jobs[rid]
+        give_back(realtime, rid, voice, job['previous'])
 
 
 async def posture(realtime, rid, peer, msg, previous):
@@ -297,9 +370,31 @@ async def posture(realtime, rid, peer, msg, previous):
     return C.AgentVoiceCommandResult(delivered=True, reason='voice')
 
 
-async def finish(realtime, rid, peer, voice, previous, request_id):
+async def gesture(realtime, rid, peer, msg, previous):
+    """앱 동작 단추와 같은 send_action (Greet 는 순정이면 에이전트가 Scrape 로). 엎드림 · 앉음 · 바뀌는 중이면 잠금을
+    풀지 않고 거절 (엎드린 로봇을 음성으로 풀지 않음). 동작 관문 (멈춤 · 저수준 · 승인) 은 send_action 그대로."""
+    from .leases import LeaseError
+    posture = peer.state.get('posture')
+    if isinstance(posture, dict) and posture.get('state') in ('SITTING', 'LYING', 'TRANSITIONING'):
+        return C.AgentVoiceCommandResult(delivered=False, reason='refused')
+    voice = voice_actor(rid)
+    lease_id = await take_voice(realtime, rid, peer, previous)
+    if not isinstance(lease_id, str):
+        return lease_id
+    request_id = 'voice-' + uuid4().hex
+    try:
+        realtime.send_action(rid, voice, SimpleNamespace(id=request_id, lease_id=lease_id, action=msg.command,
+                                                         params=C.Go2ActionParams(), confirmed=False))
+    except LeaseError:
+        give_back(realtime, rid, voice, previous)
+        return C.AgentVoiceCommandResult(delivered=False, reason='latched' if human_stop(realtime, rid) else 'refused')
+    background(realtime, finish(realtime, rid, peer, voice, previous, request_id, key='action_result'))
+    return C.AgentVoiceCommandResult(delivered=True, reason='voice')
+
+
+async def finish(realtime, rid, peer, voice, previous, request_id, key='posture_result'):
     def done():
-        result = peer.state.get('posture_result') or {}
+        result = peer.state.get(key) or {}
         return result.get('request_id') == request_id and result.get('status') != 'RUNNING'
     await wait_for(done, POSTURE_WAIT_S)
     give_back(realtime, rid, voice, previous)
@@ -309,6 +404,8 @@ def give_back(realtime, rid, voice, previous):
     """음성 주인이 아직 쥐었을 때만: 원래 화면이 아직 붙어 있으면 그 사람에게 (평소 넘김 · 잠그지 않음), 아니면 비운다."""
     arbiter = realtime.arbiter
     r = arbiter.robot(rid)
+    if r.voice_for and r.voice_for[0] == voice and not (r.transfer and r.transfer.actor == voice):
+        r.voice_for = None   # 음성이 더는 쥐지 않음 (돌려줌 · 사람이 인수함)
     if not (r.holder and r.holder.actor == voice) or r.transfer:
         return
     back = previous if previous is not None and realtime.can_receive(previous[0], rid, previous[1]) else None

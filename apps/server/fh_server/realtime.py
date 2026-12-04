@@ -54,6 +54,7 @@ DB_RETRY_GRACE = 5.0
 # 실기 에이전트 인증 읽기가 이만큼 이어서 늦을 때만 조종권을 뺏는다 (Go2 X 12/03 22:58: 0.5 초는 이벤트 루프 버벅임 한 번에 넘었다).
 # 그동안 cmd 는 지금처럼 0.5 초 문턱에서 POLICY_STALE · ROBOT_AUTH_PENDING 으로 막히고 STOP 은 지나간다.
 REAL_AUTH_STALE_S = 3.0
+RECALL_ACK_S = .30   # 총괄 회수 확인이 이만큼 늦으면 「회수 중」 으로 적는다 (성공은 확인 뒤에만, 판정 12/04 10:56)
 HELLO_TIMEOUT = 3.0
 # 12/04 04:53 on 8830: with the PC at load 60-120 the event loop fell behind and the server closed
 # ten simulation links 1013 without saying why. Lag past this is logged (worst lag per LOOP_LAG_LOG_S).
@@ -342,6 +343,7 @@ class Peer:
     link_rtt_ms: float | None = None
     link_rtt_at: float = float('-inf')
     state: dict = field(default_factory=dict)
+    applied_moved_at: float = float('-inf')  # 마지막 비영 applied 보고를 받은 때 (agent_voice 중립 다시 보내기 타이머)
     run: dict | None = None
     route: dict | None = None  # runs.run_route of the reported run, for run.remaining_m
     closing: bool = False
@@ -1192,6 +1194,37 @@ class Realtime:
         if supervisors and duration != 'PERMANENT':
             return supervisors, 'SITE'
         return directors, 'ADMIN'
+
+    def reply_after_recall_ack(self, peer, rid, msg):
+        """총괄 회수의 성공 응답은 에이전트가 회수 STOP (그 stop_ref) 을 받아 옛 자세 호출을 끊었다는 확인 (stop_seen, 자세 SDK
+        호출 중이면 에이전트가 올리지 않음) 뒤에만 보낸다 (Codex 12/04 9 차 · 판정 10:56: 상한이 지나도 확인 전에는 성공을
+        보내지 않고 「회수 중」 으로 기다린다). 확인 전에 그 에이전트 연결이 닫히거나 바뀌면 연결 닫힘 처리로 끝내고 답한다.
+        기다림은 수신 고리 밖이라 같은 화면의 STOP 은 기다리지 않는다. 연결된 에이전트가 없거나 stop_seen 을 모르는 옛
+        에이전트면 바로 답한다."""
+        from .agent_voice import legacy_agent
+        agent = self.agents.get(rid)
+        if agent is None or getattr(agent, 'simulation', False) or legacy_agent(agent):
+            return False
+        stop_ref = self.arbiter.robot(rid).stop_ref
+
+        async def wait_and_reply():
+            loop = asyncio.get_running_loop()
+            slow_at, noted = loop.time() + RECALL_ACK_S, False
+            while True:
+                current = self.agents.get(rid)
+                if current is not agent:
+                    break   # 확인 전에 에이전트 연결이 닫힘 · 바뀜: 연결 닫힘 처리 (그 연결의 출력은 끝남) 로 끝낸다
+                seen = current.state.get('stop_seen')
+                if type(seen) is int and seen >= stop_ref:
+                    break
+                if not noted and loop.time() >= slow_at:
+                    noted = True
+                    log.warning('LEASE_RECALL_PENDING rid=%s stop_ref=%s stop_seen=%s', rid, stop_ref, seen)
+                await asyncio.sleep(.005)
+            self.put(peer, C.ScreenReply(id=msg.id, ok=True).model_dump(mode='json'))
+        peer.run_tasks.add(task := asyncio.create_task(wait_and_reply()))
+        task.add_done_callback(peer.run_tasks.discard)
+        return True
 
     async def start_request(self, peer, rid, actor, msg):
         """lease.request from a non-assignee (11/29 18:04): read the assignee's and robot's names off the
@@ -2113,6 +2146,26 @@ class Realtime:
                 self.note_audit(next((key for key, value in self.agents.items() if value is peer), None),
                                 {'op': 'CMD_DROPPED', 'data': {'reason': 'POLICY_STALE'}})
             return True
+        if (peer.state.get('remote_stick') is True and body.get('t') == 'cmd'
+                and any(body.get('axes') or ())):
+            # 설치 go2 막대를 움직이는 중 (Codex 12/04 4 차 반려 2): 큐에 들어간 서버 음성 이동 틀도 송신 직전에 버린다.
+            # 화면 손 조종 틀은 지금처럼 에이전트가 막는다 (이 칸으로 화면 조종권 · 송신을 바꾸지 않음).
+            record = self.arbiter.robots.get(next((key for key, value in self.agents.items() if value is peer), None))
+            holder = record.holder if record else None
+            if holder is not None and holder.actor is not None and str(holder.actor.connection).startswith('voice:'):
+                return True
+        if body.get('t') == 'cmd' and any(body.get('axes') or ()):
+            # 음성 이동은 명령 시간을 넘지 않는다 (Codex 합친 판 3 차 반려): 송신 대기 (send_lock) 로 마감 뒤까지 밀린
+            # 음성 비영 틀은 버린다. 마감은 agent_voice.drive_loop 의 loop.time() 값이고 같은 고리에서 잰다.
+            rid = next((key for key, value in self.agents.items() if value is peer), None)
+            job = getattr(self, 'voice_jobs', {}).get(rid)
+            if job is not None and job.get('lease_id') == body.get('lease_id'):
+                try:
+                    now = asyncio.get_running_loop().time()
+                except RuntimeError:
+                    now = None   # 고리 밖 (동기 호출): 마감은 drive_loop 가 잰다
+                if now is not None and now >= job['end']:
+                    return True
         if peer.state.get('remote_held') is True and (
                 body.get('t') in ('cmd', 'unlock', 'posture', 'action', 'gait', 'goal')
                 or (body.get('t') == 'lease' and body.get('holder_type') == 'USER')):
@@ -2549,6 +2602,8 @@ class Realtime:
                             raise LeaseError('LEASE_ADMIN_ONLY', '총괄 또는 해당 현장 책임자만 회수 · 돌려주기를 합니다.', 403)
                         elif msg.t == 'lease.recall':
                             self.apply(self.arbiter.recall(rid, actor, scoped=scoped))
+                            if self.reply_after_recall_ack(peer, rid, msg):
+                                continue
                         elif msg.t == 'lease.return':
                             self.apply(self.arbiter.return_(rid, actor, reachable=lambda a, granted: self.can_receive(a, rid, granted)))
                         elif msg.t == 'lease.request' and (admin or owner):
@@ -2557,6 +2612,8 @@ class Realtime:
                             # (현장 승인 · 폰 직결 · 신선도) 을 지난다 (3447b19b 검토 P2).
                             self.cached_access(peer, robots, 'O_OWN')
                             self.apply(self.arbiter.recall(rid, actor) if admin else self.arbiter.take(rid, actor, owner=True))
+                            if admin and self.reply_after_recall_ack(peer, rid, msg):
+                                continue
                         elif msg.t == 'lease.request':
                             # 요청할 이름은 따로 읽고 끝나면 스스로 답한다.
                             peer.run_tasks.add(task := asyncio.create_task(self.start_request(peer, rid, actor, msg)))
@@ -3977,7 +4034,9 @@ class Realtime:
                     if msg.probe is not None:   # 에이전트 왕복 측정 (Codex 6차): 받자마자 되돌린다
                         # 왕복을 재는 에이전트 (262dfe921 뒤) 는 goal.auth 맥박 TTL 을 스스로 집행한다: 인증 늦은 목표는
                         # 잠그지 않는 STOP 으로 세우고 목표를 남긴다 (stop_stale_goal). 순번이 없으면 옛 에이전트로 본다.
-                        peer.goal_auth_agent = True
+                        # 서버가 보낸 ping 에 짝이 맞는 (3 초 안) 답일 때만 표시한다 (3 차 관문 · Codex 10 차 회귀).
+                        if sent is not None and 0 <= self.clock() - sent < 3:
+                            peer.goal_auth_agent = True
                         # echo 나이는 이 답을 부른 서버 ping 을 만든 시각부터 (Codex 8 차: 서버에 닿기 전 520 ms 지연은
                         # 큐 나이에 안 보인다). 짝 없는 답이면 지금부터 (더 젊게 보이지만 그런 probe 는 goal_gate 에 안 쓴다).
                         peer.echo_origin = {msg.probe: sent} if sent is not None else {}
@@ -4153,6 +4212,8 @@ class Realtime:
             return False
         data = msg.model_dump(mode='json')
         peer.state.update({k: data[k] for k in ('speed', 'latched', 'safety_reason', 'field_gate', 'unlock_refused', 'stop_gen', 'stop_ref', 'applied')})
+        if any(data.get('applied') or ()):
+            peer.applied_moved_at = self.clock()  # 송신 주기 사이에 온 비영 보고도 중립 타이머가 본다 (Codex 합친 판 2 차 반려 2)
         peer.state['robot_info'] = data.get('robot_info')
         Realtime.watch_joint_temps(self, rid, peer, data.get('robot_info'))
         peer.state['policy_map'] = data.get('policy_map')
@@ -4241,6 +4302,8 @@ class Realtime:
         self.last_state_received[rid] = received
         if msg.remote_held is not None:
             self.set_remote_control(rid, peer, msg.remote_held)
+        peer.state['remote_stick'] = msg.remote_stick  # 설치 go2 막대: 음성 이동만 끝냄 (agent_voice.remote_active)
+        peer.state['stop_seen'] = msg.stop_seen  # 없으면 옛 에이전트 (agent_voice.legacy_agent: 음성은 옛 길)
         lease_record = self.arbiter.robot(rid)
         pending = lease_record.transfer
         # 서버 음성 주인 (agent_voice.voice_actor, 화면 없음 · 팀장 12/04 01:20) 은 화면 권한 확인이 없다
@@ -4260,7 +4323,7 @@ class Realtime:
         if (not peer.simulation and msg.stop_ref > 0 and data['applied'] == [0, 0, 0]
                 and msg.stop_ref == getattr(lease_record, 'stop_ref', None)):
             peer.observed_stop_ref = msg.stop_ref
-        self.apply(self.arbiter.state(rid, msg.latched, msg.applied, msg.stop_gen, msg.stop_ref))
+        self.apply(self.arbiter.state(rid, msg.latched, msg.applied, msg.stop_gen, msg.stop_ref, msg.stop_seen))
         return True
 
     def watch_joint_temps(self, rid, peer, info):

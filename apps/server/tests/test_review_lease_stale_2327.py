@@ -140,7 +140,7 @@ def test_sim_and_demo_wire_stale_screen_keeps_holder(trial, seeded, monkeypatch,
 
 
 
-@pytest.mark.parametrize('probe', [True, False], ids=['rtt-agent', 'legacy-41073'])
+@pytest.mark.parametrize('probe', [True, False, 'unpaired'], ids=['rtt-agent', 'legacy-41073', 'unpaired-probe'])
 @pytest.mark.parametrize('kind,expected', [('screen', 'POLICY_STALE'), ('agent', 'ROBOT_AUTH_PENDING')])
 def test_goal_keeps_ping_during_auth_grace_then_gets_revocation(trial, seeded, monkeypatch, kind, expected, probe):
     from .test_realtime import state
@@ -160,8 +160,11 @@ def test_goal_keeps_ping_during_auth_grace_then_gets_revocation(trial, seeded, m
                         await asyncio.sleep(.01)
             run(trial, ready)
             if probe:   # 왕복을 재는 에이전트 (goal.auth 집행): ping 답에 순번을 싣는다. 옛 휠 41073e3a1 은 싣지 않는다
-                ag.send_json({'t': 'ping', 'ping_id': receive_open(ag, 'ping')['ping_id'], 'probe': 1})
+                # unpaired: 서버 ping 에 짝 없는 답의 probe 는 기능 표시가 아니다 (Codex 10 차 · 3 차 관문) → 옛 휠처럼
+                ping_id = receive_open(ag, 'ping')['ping_id'] if probe is True else 'not-a-server-ping'
+                ag.send_json({'t': 'ping', 'ping_id': ping_id, 'probe': 1})
                 assert receive_open(ag, 'rtt.echo')['probe'] == 1
+            probe = probe is True
             goal_id = str(uuid4())
             reply_goal = reply(ws, send(ws, 'goal', rid, lease_id=lease, goal_id=goal_id,
                                          frame='odom', map_version_id=None, floor_id=None, x=5, y=0, yaw=None))

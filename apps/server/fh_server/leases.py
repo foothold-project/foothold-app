@@ -131,6 +131,9 @@ class RobotLease:
     # actor's lease was granted, that actor's A4 (duration, until) or None). lease.return hands the lease
     # back through the same safe handover, with the same period end (the remaining time goes on).
     recall: tuple[Actor, Actor | None, bool, tuple | None] | None = None
+    # 음성 주인이 명령 동안만 쥔 때 (agent_voice.take_voice): (음성 actor, 그 전에 쥐었던 사람 (actor, granted, period)
+    # 또는 None). 총괄 회수의 「돌려줄 사람」 은 음성이 아니라 이 사람 (Codex 합친 판 2 차 반려 1).
+    voice_for: tuple | None = None
 
     @property
     def director_controls(self):
@@ -333,7 +336,9 @@ class Arbiter:
             # Recalling from another recalling admin keeps that admin's original.
             previous = r.recall
             held = r.holder.actor if r.holder else None
-            if previous and other == previous[0]:
+            if r.voice_for and other == r.voice_for[0]:
+                original, granted, period = r.voice_for[1] or (None, False, None)
+            elif previous and other == previous[0]:
                 original, granted, period = previous[1:]
             elif held is not None and held.user != actor.user:
                 h = r.holder
@@ -563,7 +568,7 @@ class Arbiter:
             effects += [self.effect(tr.actor.connection, robot, t='lease.result', request_id=None, result='CANCELED')]
         return effects + [self.audit(robot, 'STOP', actor)]
 
-    def state(self, robot, latched, applied, stop_gen, stop_ref=0):
+    def state(self, robot, latched, applied, stop_gen, stop_ref=0, stop_seen=None):
         r = self.robot(robot)
         if (type(stop_gen) is not int or not 0 <= stop_gen <= MAX_SAFE_INTEGER
                 or type(stop_ref) is not int or not 0 <= stop_ref <= MAX_SAFE_INTEGER):
@@ -572,11 +577,12 @@ class Arbiter:
         if latched is False:
             r.user_stop = False
         tr = r.transfer
-        # 잠기지 않은 로봇으로의 평소 넘김 (화면 · 음성 · 음성의 돌려주기, 팀장 12/04 02:37 · 03:09 「조종 시작해도 바로
-        # 연결 해제」): go2 에이전트는 정지 확인을 잠금 세대에서만 세워 넘김 STOP 의 stop_ref 를 돌려주지 않는다. 잠기지
-        # 않음 · 출력 0 · stop_ref 0 (확인 없음) 보고면 넘긴다. 옛 stop_ref (STOP 전 보고 · 확인하는 시뮬 에이전트) 는 지금처럼
-        # 같은 stop_ref 를 기다린다. 잠긴 로봇 · 사람 STOP (잠금) 도 지금처럼 stop_ref 확인.
-        unlatched = tr is not None and tr.hold and latched is False and stop_ref == 0
+        # 잠기지 않은 로봇으로의 평소 넘김 (화면 · 음성 · 음성의 돌려주기, 팀장 12/04 03:09 「조종 시작해도 바로 연결 해제」):
+        # go2 에이전트는 정지 확인을 잠금 세대에서만 세워 넘김 STOP 의 stop_ref 를 0 으로 보고한다. 대신 그 STOP 을 출력 0 으로
+        # 받은 stop_ref (stop_seen) 가 넘김의 것과 같고 잠기지 않음 · 출력 0 이면 넘긴다. STOP 을 받기 전의 0 보고는 stop_seen
+        # 이 옛 값이라 넘기지 않는다 (Codex 12/04 3 차 반려 1). stop_seen 없는 옛 에이전트 · 잠긴 로봇 · 사람 STOP 은 지금처럼.
+        unlatched = (tr is not None and tr.hold and latched is False and type(stop_seen) is int
+                     and stop_seen == tr.stop_ref)
         if (not tr or self.clock() >= tr.deadline or not (latched or tr.hold) or applied != [0, 0, 0]
                 or (stop_ref != tr.stop_ref and not unlatched)):
             return []
