@@ -41,3 +41,15 @@ def test_checker_lists_broken_minutes():
     page1 = [b for b in bad if b[1] == 'PAGE1']
     assert len(page1) == int((victim['end'] - victim['start']) / timedelta(minutes=1))
     assert page1[0][0] == victim['start']
+
+
+def test_thirty_days_seed_1204_has_no_violations():
+    """Codex 1204d 반려 4 재현 조건 (12/05 07:00 · 30 일 · 씨앗 1204): 위반 0, 1 쪽 100 %. 교대 시각 충전 · 점검 (CM_AT_SHIFT_START)
+    은 다른 시작 · 씨앗에서도 0."""
+    bad, s = D.check(D.plan(START, 30, '1204'))
+    assert s['page1_ok_pct'] == 100.0 and s['patrols'] == 3600 and s['incidents'] == 360
+    assert bad == []
+    for start, seed in ((START.replace(hour=19), '1204'), (START, '77')):
+        bad, s = D.check(D.plan(start, 30, seed))
+        assert s['page1_ok_pct'] == 100.0
+        assert not [b for b in bad if b[1] in ('CM_AT_SHIFT_START', 'SPARE_NOT_FOR_VARIABLE', 'HANDOVER_NONE', 'NO_SWAP_CANDIDATE')], bad[:5]
