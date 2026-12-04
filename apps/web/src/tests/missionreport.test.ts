@@ -31,6 +31,23 @@ describe('r2 · r3 맞댈 예행 출동', () => {
   it('같은 일정 칸이면 가장 최근 예행', () => {
     expect(planFor([old, neu], { slot_id: 's1', robot_id: 'K1', start: '2026-12-02T06:50:00Z' })?.run.minutes).toBe(33);
   });
+  it('일정 칸이 있는 실행은 같은 칸의 예행만 · 다른 칸으로 미루어 맞대지 않음 · 후보 수', () => {
+    const m = planFor([old, neu], { slot_id: 's1', robot_id: 'K1', start: '2026-12-02T06:50:00Z' })!;
+    expect([m.by, m.candidates, m.report.id, m.gaps]).toEqual(['SLOT', 2, 'new', []]);
+    // s9 칸 실행: 같은 로봇 K1 이 같은 시각에 돈 예행(s1)이 있어도 맞대지 않음
+    expect(planFor([old, neu], { slot_id: 's9', robot_id: 'K1', start: '2026-12-02T06:50:00Z' })).toBeNull();
+  });
+  it('어긋난 곳: 다른 로봇 · 다른 층 · 지점 수', () => {
+    const r = rep('g', [run({ slot_id: 's1', points: [{ idx: 0, name: 'a', arrive_s: 0, result: null }, { idx: 1, name: 'b', arrive_s: 9, result: null }] })]);
+    expect(planFor([r], { slot_id: 's1', robot_id: 'K7', start: '2026-12-02T06:50:00Z', floor_id: 'f2', points: 3 })!.gaps)
+      .toEqual(['예행과 다른 로봇이 돌았음', '예행과 다른 층 · 지도', '지점 수 다름 (예행 2 · 실제 3) · 임무 판이 바뀌었을 수 있음']);
+    expect(planFor([r], { slot_id: 's1', robot_id: 'K1', start: '2026-12-02T06:50:00Z', floor_id: 'f1', points: 2 })!.gaps).toEqual([]);
+  });
+  it('칸 없는 실행은 시작이 가장 가까운 출동 · 후보 수', () => {
+    const two = rep('t', [run({ slot_id: 'a', start: '2026-12-02T10:00:00Z' }), run({ slot_id: 'b', start: '2026-12-02T10:25:00Z' })]);
+    const m = planFor([two], { slot_id: null, robot_id: 'K1', start: '2026-12-02T10:20:00Z' })!;
+    expect([m.by, m.candidates, m.run.slot_id]).toEqual(['ROBOT_TIME', 2, 'b']);
+  });
   it('칸이 없으면 같은 로봇이 30 분 안에 시작한 출동 · 넘으면 없음 · 실제 보고서는 맞대지 않음', () => {
     expect(planFor([old, neu], { slot_id: null, robot_id: 'K2', start: '2026-12-02T10:20:00Z' })?.run.slot_id).toBe('s2');
     expect(planFor([old, neu], { slot_id: null, robot_id: 'K2', start: '2026-12-02T10:31:00Z' })).toBeNull();

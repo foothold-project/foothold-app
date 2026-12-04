@@ -131,17 +131,37 @@ export function dayRows(r: MissionReport): DayRow[] {
   });
 }
 
-/** 실제 실행 하나에 맞댈 예행 출동: 같은 일정 칸이 먼저, 없으면 같은 로봇이 30 분 안에 시작한 출동. 가장 최근 예행 보고서부터 */
-export function planFor(reports: MissionReport[], a: { slot_id: string | null; robot_id: string | null; start: string; scenario_id?: string | null }): { report: MissionReport; run: ReportRun } | null {
+/** 실제 실행 하나에 맞댈 예행 출동(고칠 일 5 · 같은 칸 보장).
+ *  일정 칸이 있는 실행 = 같은 일정 칸의 예행만(다른 칸으로 미루어 맞대지 않음). 여러 예행이 같은 칸을 가지면 가장 최근 것 · candidates 에 수.
+ *  일정 칸이 없는 실행(손으로 시작) = 같은 로봇 · 같은 임무가 30 분 안에 시작한 출동 중 시작이 가장 가까운 것. 가장 최근 예행 보고서부터.
+ *  gaps = 맞댄 둘이 어긋난 곳(로봇 · 층 · 임무 · 지점 수). 비어 있으면 같은 칸 · 같은 로봇 · 같은 층 · 같은 지점 수 */
+export type PlanMatch = { report: MissionReport; run: ReportRun; by: 'SLOT' | 'ROBOT_TIME'; candidates: number; gaps: string[] };
+export function planFor(reports: MissionReport[], a: { slot_id: string | null; robot_id: string | null; start: string; scenario_id?: string | null; floor_id?: string | null; points?: number | null }): PlanMatch | null {
   const plans = reports.filter((r) => r.kind === 'REHEARSAL').sort((x, y) => y.made_at.localeCompare(x.made_at));
-  for (const r of plans) { const run = a.slot_id ? r.runs.find((x) => x.slot_id === a.slot_id) : undefined; if (run) return { report: r, run }; }
-  const t = Date.parse(a.start);
-  for (const r of plans) {
-    const run = r.runs.find((x) => x.robot_id === a.robot_id && (!a.scenario_id || x.scenario_id === a.scenario_id) && Math.abs(Date.parse(x.start) - t) <= 30 * 60_000);
-    if (run) return { report: r, run };
+  let hit: { report: MissionReport; run: ReportRun } | null = null, candidates = 0, by: PlanMatch['by'] = 'SLOT';
+  if (a.slot_id) {
+    for (const r of plans) { const run = r.runs.find((x) => x.slot_id === a.slot_id); if (run) { candidates++; hit ??= { report: r, run }; } }
+  } else {
+    by = 'ROBOT_TIME';
+    const t = Date.parse(a.start);
+    for (const r of plans) {
+      const l = r.runs.filter((x) => x.robot_id === a.robot_id && (!a.scenario_id || x.scenario_id === a.scenario_id) && Math.abs(Date.parse(x.start) - t) <= 30 * 60_000)
+        .sort((x, y) => Math.abs(Date.parse(x.start) - t) - Math.abs(Date.parse(y.start) - t));
+      candidates += l.length;
+      if (l.length && !hit) hit = { report: r, run: l[0] };
+    }
   }
-  return null;
+  if (!hit) return null;
+  const gaps: string[] = [];
+  if (a.robot_id && hit.run.robot_id !== a.robot_id) gaps.push('예행과 다른 로봇이 돌았음');
+  if (a.floor_id && hit.report.scope.floor_id && hit.report.scope.floor_id !== a.floor_id) gaps.push('예행과 다른 층 · 지도');
+  if (a.scenario_id && hit.run.scenario_id !== a.scenario_id) gaps.push('예행과 다른 임무');
+  const named = hit.run.points.length;
+  if (a.points && named && a.points !== named) gaps.push(`지점 수 다름 (예행 ${named} · 실제 ${a.points}) · 임무 판이 바뀌었을 수 있음`);
+  return { ...hit, by, candidates, gaps };
 }
+/** 예행의 출처 글: 일정 추정(웹 재생 · 물리 없음)과 물리 예행(시뮬 실행)을 섞어 보이지 않게 */
+export const SOURCE_TEXT: Record<MissionReport['basis']['source'], string> = { WEB_KINEMATIC: '일정 추정 (웹 재생 · 물리 점검 없음)', SIM_RUN: '물리 예행 (시뮬 실행)', ROBOT_RUN: '실기 실행' };
 
 /** r2 · r3 지점 줄: 예행 도착 · 실제 도착 · 차이(초) · 까닭. 까닭은 실제 기록에서(실패 단계 · 이 지점에서 더 늘어남 · 앞 지점 지연이 이어짐) */
 export type SideRow = { idx: number; name: string | null; plan_s: number | null; real_s: number | null; diff_s: number | null; why: string };

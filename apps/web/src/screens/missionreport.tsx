@@ -9,7 +9,7 @@ import { RecordedRouteRecovery } from './missionrun';
 import { PAGES, PER, clock, result, span, stops, useRun } from './runreport';
 import { RUN_STATUS } from '../run';
 import { codeOf, nameIn } from './missionname';
-import { LOW_BAT, SAME_S, actualReport, compare, dayRows, findReports, firstLate, localDay, planFor, sideRows, storeReport, type MissionReport, type ReportRun, type SideRow } from './rehearsereport';
+import { LOW_BAT, SAME_S, SOURCE_TEXT, actualReport, compare, dayRows, findReports, firstLate, localDay, planFor, sideRows, storeReport, type MissionReport, type ReportRun, type SideRow } from './rehearsereport';
 import './missionreport.css';
 
 const two = (n: number) => String(n).padStart(2, '0');
@@ -114,14 +114,20 @@ export function useCompare(id: string, robotId: string | null, cancel?: AbortSig
   const v = useMemo(() => {
     if (!r || !items) return null;
     const list = stops(items), slot = slots?.find((s) => s.run_id === id) ?? null, robot = robotId ?? slot?.robot_id ?? null;
-    const real = actualReport(r, { id: `act-${id}`, slot_id: slot?.id ?? null, scenario_id: slot?.scenario_id ?? r.scenario_version_id ?? '', robot_id: robot ?? '', end_battery_pct: null, walk_m: null,
+    // 끝 배터리 · 걸은 거리 = 서버가 실행 자취에서 잰 값(RunHistory.checks · 고칠 일 5). 옛 서버 · 자취 없음이면 null(「재지 않음」)
+    const real = actualReport(r, { id: `act-${id}`, slot_id: slot?.id ?? null, scenario_id: slot?.scenario_id ?? r.scenario_version_id ?? '', robot_id: robot ?? '',
+      end_battery_pct: r.checks?.end_battery_pct ?? null, walk_m: r.checks?.walk_m ?? null,
       stops: list.map((s) => ({ idx: s.idx, name: s.name || null, arrived: s.arrived ?? null, failed: !!s.results?.steps?.some((x) => x.status === 'FAILED') })), planned_end: slot?.end ?? null });
-    const plan = reports ? planFor(reports, { slot_id: slot?.id ?? null, robot_id: robot, start: r.started_at, scenario_id: slot?.scenario_id ?? null }) : null;
+    // 지점 수 맞대기는 끝까지 간 실행만(멈춘 실행은 도착 기록이 적은 것이 정상)
+    const plan = reports ? planFor(reports, { slot_id: slot?.id ?? null, robot_id: robot, start: r.started_at, scenario_id: slot?.scenario_id ?? null, floor_id: r.floor_id,
+      points: r.status === 'COMPLETED' ? list.length || null : null }) : null;
     const fails = Object.fromEntries(list.filter((s) => s.results?.steps?.some((x) => x.status === 'FAILED')).map((s) => [s.idx, result(s.results)]));
     const a = real.runs[0], rows = sideRows(plan?.run ?? null, a, fails);
     const diff = plan ? compare({ ...plan.report, runs: [plan.run] }, { ...real, runs: [{ ...a, slot_id: plan.run.slot_id, scenario_id: plan.run.scenario_id }] })[0] : null;
     const later = slot?.scenario_id ? (slots ?? []).filter((s) => s.scenario_id === slot.scenario_id && s.start > r.started_at && s.id !== slot.id).sort((x, y) => x.start.localeCompare(y.start)) : [];
-    return { list, slot, real, a, plan, rows, diff, later, events: runEvents(items) };
+    // 인계: 배터리 · 교대로 임무를 다른 로봇에 넘기거나 받은 사건
+    const handover = items.filter((e) => /HANDOVER/.test(e.code) && !/FAILED$/.test(e.code));
+    return { list, slot, real, a, plan, rows, diff, later, events: runEvents(items), status: r.status, handover, floor: r.floor_name };
   }, [r, items, slots, reports, id, robotId]);
   // 끝난 실행: 실제 보고서를 한 번 저장(서버 · 이 브라우저). 같은 id 가 이미 있으면 서버가 409 로 막음
   const kept = useRef(false);
@@ -170,10 +176,55 @@ export function compareNumbers(c: NonNullable<Compare['v']>, running: boolean) {
   const took = pm != null && rm != null ? { v: `${Math.round(pm)} → ${Math.round(rm)} 분`, s: sign(Math.round(rm) - Math.round(pm), '분'), up: rm - pm >= 1 }
     : rm != null ? { v: `${Math.round(rm)} 분`, s: '모의 실행을 돌리면 예행과 비교', up: false } : { v: pm != null ? `${Math.round(pm)} 분 →` : '진행 중', s: running ? '임무가 끝나면 예행과 비교' : '', up: false };
   const bat = pb != null && rb != null ? { v: `${batPct(pb)} → ${batPct(rb)} %`, s: sign(batPct(rb) - batPct(pb), '%'), up: rb < pb - 1 }
-    : { v: pb != null ? `${batPct(pb)} %` : running ? '임무 끝난 뒤' : '기록 없음', s: running ? '끝 배터리는 임무가 끝나면 나옴' : '이 실행은 배터리 값을 남기지 않음', up: false };
+    : rb != null ? { v: `${batPct(rb)} %`, s: c.plan ? '예행에 끝 배터리 값 없음' : '모의 실행을 돌리면 예행과 비교', up: false }
+    : { v: pb != null ? `${batPct(pb)} % →` : running ? '임무 끝난 뒤' : '재지 않음', s: running ? '끝 배터리는 임무가 끝나면 나옴' : '이 실행 자취에 배터리 값이 없음', up: false };
   const pts = { v: `${ok} / ${c.a.points.length || c.plan?.run.points.filter((p) => p.name).length || 0}`, s: late ? `${late} 번 지점부터 늦어짐` : c.plan ? '예행과 1 분 안' : '', up: !!late };
   const ev = { v: String(c.events.length), s: c.events.length ? [warn && `주의 ${warn}`, info && `정보 ${info}`].filter(Boolean).join(' · ') : '주의 0 · 위험 0' };
-  return { took, bat, pts, ev };
+  const m = (x: number) => `${Math.round(x).toLocaleString('en-US')} m`, pw = c.plan?.run.walk_m ?? null, rw = c.a.walk_m;
+  const walk = pw != null && rw != null ? `${m(pw)} → ${m(rw)}` : rw != null ? `실제 ${m(rw)}` : pw != null ? `예행 ${m(pw)} · 실제 ${running ? '임무 끝난 뒤' : '재지 않음'}` : '재지 않음';
+  return { took, bat, pts, ev, walk };
+}
+
+/** 맞댄 방식 · 어긋난 곳(같은 칸 · 같은 로봇 · 같은 층 · 같은 지점 수가 아니면 그 줄) */
+export function matchText(c: NonNullable<Compare['v']>) {
+  if (!c.plan) return c.a.slot_id ? '같은 일정 칸의 예행 없음' : '맞댈 예행 없음 (일정 칸 없이 시작한 실행)';
+  const by = c.plan.by === 'SLOT' ? '같은 일정 칸' : '같은 로봇 · 임무 · 시작 30 분 안';
+  return [by + (c.plan.candidates > 1 ? ` (예행 ${c.plan.candidates} 개 중 ${c.plan.by === 'SLOT' ? '가장 최근' : '시작이 가장 가까운'} 것)` : ''), ...c.plan.gaps].join(' · ');
+}
+/** 비교의 근거 줄(화면 · CSV 같은 글): 예행 출처 · 맞댐 · 실제 값 · 상태 · 인계 */
+export function basisParts(c: NonNullable<Compare['v']>, running: boolean) {
+  const n = compareNumbers(c, running);
+  return [
+    `예행 = ${c.plan ? `${hmOf(c.plan.report.made_at)} 저장 · ${SOURCE_TEXT[c.plan.report.basis.source] ?? c.plan.report.basis.source}` : '없음'}`,
+    `맞댐 = ${matchText(c)}`,
+    `실제 = 실행 기록 지점 도착 · 자취 배터리 · 걸은 거리 ${n.walk}`,
+    ...(c.status === 'FAILED' || c.status === 'CANCELED' ? [`실행 ${RUN_STATUS[c.status] ?? c.status}`] : []),
+    ...(c.handover.length ? [`인계 ${c.handover.length} 번`] : []),
+  ];
+}
+
+const cell = (v: unknown) => { const t = v == null ? '' : String(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+/** 내보내기 CSV 앞 칸: 화면의 네 수치 · 거리 · 근거 · 지점 표를 같은 계산(compareNumbers · sideRows · basisParts)으로. 사건은 뒤에 붙는 서버 CSV */
+export function compareCsv(c: NonNullable<Compare['v']>, running: boolean, o: { name: string; robot: string; run_id: string }) {
+  const n = compareNumbers(c, running), P = c.plan?.run ?? null, line = (...l: unknown[]) => l.map(cell).join(',');
+  const out = [line('항목', '예행', '실제', '화면 글', '비고'),
+    line('임무', P?.scenario_id ?? '', c.a.scenario_id, o.name, ''),
+    line('실행', '', o.run_id, RUN_STATUS[c.status] ?? c.status, ''),
+    line('일정 칸', P?.slot_id ?? '', c.a.slot_id ?? '', '', matchText(c)),
+    line('로봇', P?.robot_id ?? '', c.a.robot_id, o.robot, ''),
+    line('층', c.plan?.report.scope.floor_id ?? '', c.real.scope.floor_id ?? '', c.floor, ''),
+    line('예행 출처', c.plan ? c.plan.report.basis.source : '', '', c.plan ? SOURCE_TEXT[c.plan.report.basis.source] : '예행 없음', c.plan ? c.plan.report.id : ''),
+    line('시작', P?.start ?? '', c.a.start, '', ''),
+    line('걸린 시간 (분)', P?.minutes ?? '', c.a.minutes ?? '', n.took.v, n.took.s),
+    line('끝 배터리 (%)', P?.end_battery_pct ?? '', c.a.end_battery_pct ?? '', n.bat.v, n.bat.s),
+    line('걸은 거리 (m)', P?.walk_m ?? '', c.a.walk_m ?? '', n.walk, ''),
+    line('점검 지점', P?.points.length ?? '', c.a.points.length, n.pts.v, n.pts.s),
+    line('인계', '', c.handover.length, c.handover.map((e) => e.code).join(' '), ''),
+    line('사건', '', c.events.length, n.ev.v, n.ev.s),
+    line('비교의 근거', '', '', basisParts(c, running).join(' · '), ''),
+    '', line('#', '지점', '예행 도착 (초)', '실제 도착 (초)', '차이 (초)', '까닭'),
+    ...c.rows.map((x, i) => line(i + 1, stopLabel(x.name, i + 1), x.plan_s ?? '', x.real_s ?? '', x.diff_s ?? '', x.why)), ''];
+  return out.join('\r\n');   // 뒤에 서버 사건 CSV(GET /events/export.csv?run_id)가 붙음
 }
 
 /** 다음 모의 실행에 반영할 것: 걸린 시간이 1 분 넘게 늘면 그 분으로 · 가장 크게 늘어난 지점에 여유 · 그 밖의 compare 안내(마감 넘김 · 배터리) */
@@ -214,7 +265,7 @@ export function CompareBody({ c, running, name, robot, tag = '' }: { c: NonNulla
     {c.events.length > 2 && <p className="mrep-none mu">나머지 {c.events.length - 2} 건은 내보내기 CSV 에 있습니다.</p>}
     <div className="mrep-notes">
       <Note k="next" label="다음 모의 실행에 반영">{g.next}</Note>
-      <Note k="basis" label="비교의 근거">예행 = {c.plan ? `${hmOf(c.plan.report.made_at)} 에 저장한 모의 실행 보고서` : '저장 전'} · 실제 = 실행 기록의 지점 도착 시각{c.a.end_battery_pct != null ? '과 끝 배터리' : ''}</Note>
+      <Note k="basis" label="비교의 근거">{basisParts(c, running).join(' · ')}</Note>
     </div>
   </>;
 }
@@ -229,7 +280,7 @@ function EvRow({ e, robot, tag }: { e: Ev; robot: string; tag: string }) {
 
 /** 기록 탭 임무 묶음 아래 칸: 가장 최근 실행이 있으면 예행 | 실제 맞대기, 없으면 가장 최근 예행 보고서 */
 export function ReportPanel({ runEv, robot, robotOf, cancel, exp, toMissions, want }: { runEv: Ev | null; robot: string; robotOf: (id: string) => string; cancel?: AbortSignal;
-  exp?: { go: () => void; busy: boolean; note?: string }; toMissions: () => void; /** r1 「기록 탭에서 보기」 로 연 예행 id */ want: string | null }) {
+  exp?: { go: (head?: string) => void; busy: boolean; note?: string }; toMissions: () => void; /** r1 「기록 탭에서 보기」 로 연 예행 id */ want: string | null }) {
   const [mode, setMode] = useState<Mode>('both');
   const [day, setDay] = useState<MissionReport[] | null>(null), [scens, setScens] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -252,17 +303,17 @@ export function ReportPanel({ runEv, robot, robotOf, cancel, exp, toMissions, wa
 }
 
 function RunPanel({ id, robotId, robot, mode, setMode, cancel, exp, toMissions }: { id: string; robotId: string | null; robot: string; mode: Mode; setMode: (m: Mode) => void; cancel?: AbortSignal;
-  exp?: { go: () => void; busy: boolean; note?: string }; toMissions: () => void }) {
+  exp?: { go: (head?: string) => void; busy: boolean; note?: string }; toMissions: () => void }) {
   const c = useCompare(id, robotId, cancel), r = c.r, v = c.v, running = !r?.ended_at;
   const name = r?.scenario_name ?? '', k = codeOf(name);
   const n = v ? compareNumbers(v, running) : null, g = v ? guide(v, running, name) : null;
   const Stat = ({ l, x }: { l: string; x?: { v: string; s?: string; up?: boolean } }) => <div className="mrep-stat"><span>{l}</span><b>{x?.v ?? ''}</b>{x?.s && <small className={x.up ? 'up' : undefined}>{x.s}</small>}</div>;
   return <div className="pane mrep mrep-panel" aria-label="임무 보고서" data-report-panel="run" data-report-run={id}>
     <div className="mrep-head"><div><div className="mrep-ttl" data-run-title>임무 보고서{r ? <> · <span translate="no">{k.code ? `${k.code} ${k.title}` : name}</span> · <span translate="no">{robot}</span> · {hmOf(r.started_at)}</> : ''}</div>
-      <div className="mrep-sub">가장 최근 임무 · 예행(오늘 모의 실행)과 실제를 같은 지점끼리 한 줄로</div></div>
+      <div className="mrep-sub" data-rep-basis>{v ? basisParts(v, running).join(' · ') : '가장 최근 임무 · 예행(오늘 모의 실행)과 실제를 같은 지점끼리 한 줄로'}</div></div>
       <div className="seg2 mrep-seg" role="group" aria-label="보기">{([['plan', '예행'], ['real', '실제'], ['both', '예행 | 실제']] as const).map(([m, t]) =>
         <button key={m} type="button" className={mode === m ? 'on' : undefined} aria-pressed={mode === m} onClick={() => setMode(m)} data-rep-mode={m}>{t}</button>)}</div>
-      <button type="button" className="btns mrep-btn" disabled={!exp || exp.busy} onClick={exp?.go} data-run-export>{DL}{exp?.busy ? '내보내는 중…' : '내보내기'}</button></div>
+      <button type="button" className="btns mrep-btn" disabled={!exp || exp.busy} onClick={() => exp?.go(v ? compareCsv(v, running, { name, robot, run_id: id }) : undefined)} data-run-export>{DL}{exp?.busy ? '내보내는 중…' : '내보내기'}</button></div>
     {exp?.note && <p className="u8-msg" role="status">{exp.note}</p>}
     {c.run && 'why' in c.run && <p className="u8-msg" role="alert">실행 기록을 받지 못했습니다. {c.run.why} <button type="button" className="btns" onClick={() => c.setHead((x) => x + 1)}>다시 시도</button></p>}
     {c.evs && 'why' in c.evs && <p className="u8-msg" role="alert">지점 기록을 받지 못했습니다. {c.evs.why} <button type="button" className="btns" onClick={() => c.setAgain((x) => x + 1)}>다시 시도</button></p>}
@@ -285,7 +336,7 @@ function RunPanel({ id, robotId, robot, mode, setMode, cancel, exp, toMissions }
  *  예행 칸 = 같은 날 저장된 예행 보고서(missionreport useCompare) · 실제 칸 = 실행 기록 · 지점 사건. 내보내기 = 이 실행의 사건 CSV(GET /events/export.csv?run_id) */
 export function RunReportU15({ id, cancel, close, robot, robotId, sim, robots, user, exp }: { id: string; cancel?: AbortSignal; close: () => void; robot?: string; robotId?: string | null; sim?: boolean;
   /** 길 못 찾음 실패면 다시 가기 · 건너뛰기(경로 복구 · MB39 팀장 12/03 13:30) */ robots?: Robot[]; user?: User | null;
-  /** 이 실행의 사건 CSV 받기(부른 쪽이 내려받기 · 결과 줄을 맡음). 없으면 단추 잠금 */ exp?: { go: () => void; busy: boolean; note?: string } }) {
+  /** 이 실행의 사건 CSV 받기(부른 쪽이 내려받기 · 결과 줄을 맡음). 없으면 단추 잠금 */ exp?: { go: (head?: string) => void; busy: boolean; note?: string } }) {
   const c = useCompare(id, robotId ?? null, cancel), r = c.r, v = c.v;
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => { title.current?.focus(); }, []);
@@ -296,7 +347,7 @@ export function RunReportU15({ id, cancel, close, robot, robotId, sim, robots, u
       <div style={{ display: 'flex', alignItems: 'flex-start' }}><div><h2 tabIndex={-1} ref={title} data-run-title>{r?.ended_at ? '실제 임무 보고서' : '임무 보고서'}{r ? <> · <span translate="no">{k?.code ? `${k.code} ${k.title}` : r.scenario_name}</span></> : ''}</h2>
         <div className="sb">{r && d ? <>{[robot, sim === undefined ? '' : sim ? '모의 실행 로봇' : '실제 로봇', `${d.getMonth() + 1}월 ${d.getDate()}일 ${r.ended_at ? span(r.started_at, r.ended_at, 5).replace(/^\d+\/\d+ /, '') : `${clock(r.started_at).slice(0, 5)} ~ 끝나지 않음`}`].filter(Boolean).join(' · ')} · <span data-run-status>{RUN_STATUS[r.status] ?? r.status}</span> · 예행 보고서와 같은 양식 · 예행 = 오늘 모의 실행</> : c.run && 'why' in c.run ? '' : '실행 기록을 받는 중…'}</div></div>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px' }}>
-          <button type="button" className="btns" style={{ height: '44px', padding: '0 16px', fontSize: '14px' }} disabled={!exp || exp.busy} onClick={exp?.go} data-run-export>{DL}{exp?.busy ? '내보내는 중…' : '내보내기'}</button>
+          <button type="button" className="btns" style={{ height: '44px', padding: '0 16px', fontSize: '14px' }} disabled={!exp || exp.busy} onClick={() => exp?.go(v && r ? compareCsv(v, !r.ended_at, { name: r.scenario_name, robot: robot ?? '', run_id: id }) : undefined)} data-run-export>{DL}{exp?.busy ? '내보내는 중…' : '내보내기'}</button>
           <button type="button" aria-label="닫기" style={{ width: '44px', height: '44px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,255,255,.06)' }} id="go-x" onClick={close}>{X}</button></div></div>
       {exp?.note && <p className="u8-msg" role="status" data-run-export-note>{exp.note}</p>}
       {c.run && 'why' in c.run && <p className="u8-msg" role="alert" data-run-head-why>실행 기록을 받지 못했습니다. {c.run.why} <button type="button" className="btns" onClick={() => c.setHead((n) => n + 1)}>다시 시도</button></p>}

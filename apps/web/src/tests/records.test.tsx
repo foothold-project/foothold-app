@@ -532,6 +532,21 @@ describe('실행 기록 보기 = 승인 시안 r2 실제 임무 보고서(예행
     await click(btn('다시 시도', report()!));
     expect(report()!.querySelectorAll('tbody tr')).toHaveLength(3);
   });
+  it('내보내기 = 앞에 화면과 같은 예행 → 실제 비교 칸 + 이 실행의 사건 CSV(run_id) 한 파일 · BOM 은 맨 앞 하나', async () => {
+    let blob: Blob | null = null;
+    URL.createObjectURL = (b: Blob | MediaSource) => { blob = b as Blob; return 'blob:x'; }; URL.revokeObjectURL = () => {};
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    await openRun({ 'GET /events/export.csv': { status: 200, body: '\ufeffid,code\n' } });
+    await click($('[data-run-export]', report()!));
+    const buf = await new Promise<ArrayBuffer>((ok) => { const f = new FileReader(); f.onload = () => ok(f.result as ArrayBuffer); f.readAsArrayBuffer(blob!); });
+    const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(buf);   // BOM 을 지우지 않고 읽음
+    expect(text.startsWith('\ufeff항목,예행,실제,화면 글,비고')).toBe(true);
+    expect(text.match(/\ufeff/g)).toHaveLength(1);
+    const kp = (k: string) => $(`[data-rep-kp="${k}"]`, report()!)!.querySelector('b')!.childNodes[0].textContent!;
+    expect(text).toContain(`걸린 시간 (분),`); expect(text).toContain(kp('battery'));
+    expect(text).toContain('맞댐 = '); expect(text).toContain('#,지점,예행 도착 (초)');
+    expect(text.trimEnd().endsWith('id,code\\n"')).toBe(true);   // 시험 서버는 몸통을 JSON 글로 줌: 서버 사건 CSV 가 맨 뒤
+  });
   it('내보내기 = 이 실행의 사건 CSV(run_id) · 결과 줄', async () => {
     URL.createObjectURL = () => 'blob:x'; URL.revokeObjectURL = () => {};
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
@@ -550,7 +565,8 @@ describe('실행 기록 보기 = 승인 시안 r2 실제 임무 보고서(예행
     try {
       await click($('[data-run-export]', rep));
       expect(names).toEqual([`foothold-history-run-${RUN}.csv`]);
-      expect($('[data-run-export-note]', rep)!.textContent).toBe(`Downloaded · foothold-history-run-${RUN}.csv · 6 B`);
+      // 크기 = 앞에 붙은 예행 → 실제 비교 칸 + 서버 사건 CSV
+      expect($('[data-run-export-note]', rep)!.textContent).toMatch(new RegExp(`^Downloaded · foothold-history-run-${RUN}\\.csv · \\d+ B$`));
     } finally { act(() => setLang('ko')); off(); }
   });
   it('닫기 = 보고서 닫고 초점은 누른 「실행 기록 보기」 단추로', async () => {

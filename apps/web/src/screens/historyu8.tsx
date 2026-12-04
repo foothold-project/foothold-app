@@ -246,11 +246,14 @@ const AlertCell = ({ scene }: { scene: Scene }) => <div style={{ flex: '1.2' }}>
 const DISABLED = { 'aria-disabled': true, tabIndex: -1 } as const;
 
 /** 내려받기(F-LG-05): 서버 CSV 그대로 파일로. 10,000 행 넘으면 서버가 거절(EXPORT_LIMIT) · 동시 내보내기 429 RATE_LIMITED. 만든 URL 은 정리 */
-async function download(q: URLSearchParams, name: string, cancel?: AbortSignal) {
+/** head = 임무 보고서의 예행 → 실제 비교 칸(missionreport compareCsv · 화면과 같은 계산). 있으면 서버 사건 CSV 앞에 붙여 한 파일로 */
+async function download(q: URLSearchParams, name: string, cancel?: AbortSignal, head?: string) {
   if (inApp()) throw new Error('앱에서는 파일을 내려받을 수 없습니다. PC 브라우저에서 내보내세요.');   // WebView 는 blob <a download> 를 받지 않는다
   let url = '';
   try {
-    const b = await api.exportEvents(q, cancel), a = document.createElement('a');
+    const got = await api.exportEvents(q, cancel), a = document.createElement('a');
+    // 서버 CSV 는 BOM(U+FEFF) 으로 시작: 비교 칸이 앞에 오면 BOM 은 맨 앞 하나만
+    const b = head ? new Blob(['\ufeff', head, '\r\n', (await got.text()).replace(/\ufeff/g, '')], { type: got.type || 'text/csv' }) : got;
     url = URL.createObjectURL(b);
     a.href = url; a.download = name; a.click();
     return { name, size: b.size };
@@ -319,10 +322,10 @@ export function HistoryU8(c: HistoryCtx) {
   const runs = useEvents({ ...NONE, category: 'RUN' }, c.cancel, 100, view.at !== 'run');   // 지점 도착 · 일정 사건 사이에서 run_id 있는 가장 최근 실행을 찾음(20 건이면 못 찾아 빈 보고서였음 · 22:53 격리 스택)
   const runEv = runs.items.find((x) => x.run_id) ?? null;
   const [repBusy, setRepBusy] = useState(false), [repNote, setRepNote] = useState('');
-  const repCsv = async () => {
+  const repCsv = async (head?: string) => {
     if (!runEv?.run_id) return;
     setRepBusy(true); setRepNote('');
-    try { const g = await download(new URLSearchParams({ run_id: runEv.run_id }), `foothold-${FILE().log}-${FILE().run}-${runEv.run_id}.csv`, c.cancel); setRepNote(`내려받음 · ${g.name} · ${bytes(g.size)}`); }
+    try { const g = await download(new URLSearchParams({ run_id: runEv.run_id }), `foothold-${FILE().log}-${FILE().run}-${runEv.run_id}.csv`, c.cancel, head); setRepNote(`내려받음 · ${g.name} · ${bytes(g.size)}`); }
     catch (x) { if (!(x instanceof ApiFail && x.code === 'CANCELED')) setRepNote(`내보내지 못했습니다. ${(x as Error).message}`); } finally { setRepBusy(false); }
   };
   // 쪽수 = 지금 쪽 + 남은 원래 사건 ÷ 한 쪽 줄 수(묶이면 실제 쪽은 이보다 적음 · 넘기며 줄어듦). total 을 모르는 옛 서버면 지금 쪽 + 다음 쪽이 있는지만
@@ -455,7 +458,7 @@ function Filters({ c, f, set, scope, date }: { c: HistoryCtx; f: Filter; set: (p
  *  .pane.flt 는 .pane.side 보다 안쪽 여백이 2 px 커서 단추만 2 px 당겨 사건 자세히와 같은 화면 좌표(45, 107)에 둔다(Codex 실측 · mai 01:30).
  *  보고서 몸통은 예전 임무 묶음 아래 칸(missionreport ReportPanel)을 쪽 높이 그대로 쓴다: 가장 최근 임무 실행이 있으면 예행 | 실제 맞대기, 없으면 오늘 예행 보고서 */
 function ReportPage({ kind, c, n, runEv, busy, want, go, exp }: { kind: 'report' | 'run'; c: HistoryCtx; n: Names; runEv: Ev | null; busy: boolean; want: string | null;
-  go: (at: 'list' | 'report' | 'run') => void; exp: { go: () => void; busy: boolean; note?: string } }) {
+  go: (at: 'list' | 'report' | 'run') => void; exp: { go: (head?: string) => void; busy: boolean; note?: string } }) {
   const back = () => go('list');
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') go('list'); }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [go]);
   const nav: ['list' | 'report' | 'run', string, ReactNode][] = [['list', '사건 목록', IC.grid], ['report', '예행 보고서', IC.fileCheck], ['run', '임무 보고서', IC.task]];
@@ -547,10 +550,10 @@ function EventView({ e, list, n, c, f, quick, back: leave, pick, fromBell }: { e
   };
   // u15_3 「내보내기」: 이 실행의 사건 CSV(GET /events/export.csv?run_id)
   const [runBusy, setRunBusy] = useState(false), [runNote, setRunNote] = useState('');
-  const runCsv = async () => {
+  const runCsv = async (head?: string) => {
     if (!e.run_id) return;
     setRunBusy(true); setRunNote('');
-    try { const g = await download(new URLSearchParams({ run_id: e.run_id }), `foothold-${FILE().log}-${FILE().run}-${e.run_id}.csv`, c.cancel); setRunNote(`내려받음 · ${g.name} · ${bytes(g.size)}`); }
+    try { const g = await download(new URLSearchParams({ run_id: e.run_id }), `foothold-${FILE().log}-${FILE().run}-${e.run_id}.csv`, c.cancel, head); setRunNote(`내려받음 · ${g.name} · ${bytes(g.size)}`); }
     catch (x) { if (!(x instanceof ApiFail && x.code === 'CANCELED')) setRunNote(`내보내지 못했습니다. ${(x as Error).message}`); } finally { setRunBusy(false); }
   };
   const d = dayOf(stamp(e)), runBtn = useRef<HTMLButtonElement>(null);
