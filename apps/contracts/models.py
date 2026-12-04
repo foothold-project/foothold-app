@@ -1005,7 +1005,8 @@ class MissionReportWrite(Contract):
         import json
         if self.body.get('format') != MISSION_REPORT_FORMAT or self.body.get('kind') != self.kind or self.body.get('id') != self.id:
             raise ValueError('보고서 형식 · 종류 · id 가 머리와 맞지 않습니다.')
-        if len(json.dumps(self.body, ensure_ascii=False).encode()) > MISSION_REPORT_MAX_BYTES:
+        # 웹 JSON.stringify 와 같은 꼴(빈칸 없음)으로 잼: 웹이 보내기 전에 같은 수로 한도를 미리 봄
+        if len(json.dumps(self.body, ensure_ascii=False, separators=(',', ':')).encode()) > MISSION_REPORT_MAX_BYTES:
             raise ValueError('보고서가 너무 큽니다.')
         return self
 
