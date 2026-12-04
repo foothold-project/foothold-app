@@ -1162,3 +1162,38 @@ def test_pointlio_restart_systemctl_is_spawned_inside_the_lock_and_awaited_outsi
         finish = services.begin_restart()
     assert finish() == 0
     assert seen == {'argv': ['systemctl', '--user', 'restart', '--quiet', 'foothold-pointlio'], 'locked': True, 'wait_locked': False}
+
+
+def test_pointlio_restart_sample_gap_is_expected_and_scan_starts():
+    # Codex 23:34 재검증: 순정 표본 없이 Point-LIO 만으로 멈춤을 보는 몸에서 다시 켜는 동안 0.4 초 표본 공백 (still() None)
+    # 을 움직임으로 보고 스캔 시작이 MAPPING_SERVICES_FAILED 로 끝났다. 공백은 예상된 것이라 그대로 기다려 시작한다.
+    box = {}
+    def still():
+        return True if ('restart', 'foothold-pointlio') not in box['calls'] else None
+    services, calls = restart_services(still=still, init_after=.4)
+    box['calls'] = calls
+    try:
+        assert services.start()
+        wait_for(lambda: services.status == 'STARTED')
+        assert ('start', 'foothold-glim') in calls and services.start_error is None
+    finally:
+        services.close(); services.thread.join(2)
+
+
+def test_body_still_during_restart_sees_only_new_run_samples(tmp_path):
+    # 다시 켠 뒤에는 옛 실행 표본 (옛 원점) 을 빼고 본다: 공백이면 None (모름), 새 원점 표본끼리 멈춰 있으면 멈춤
+    from types import SimpleNamespace
+    rt = runtime(tmp_path, real_health=True)
+    try:
+        q0 = (1., 0., 0., 0.)
+        now = rt.now()
+        rt.pointlio.motion.extend([(now - .6, (3., 2., 0.), q0), (now - .5, (3., 2., 0.), q0)])
+        real = rt.services
+        rt.services = SimpleNamespace(restart_at=now - .45)
+        assert rt.body_still() is None   # 다시 켠 뒤 표본 없음 = 공백
+        rt.pointlio.motion.extend([(now - .1, (0., 0., 0.), q0), (now, (.01, 0., 0.), q0)])
+        assert rt.body_still() is True   # 옛 원점 (3, 2) 과 새 원점 (0, 0) 을 섞지 않음
+        rt.services = real
+        assert rt.body_still() is False   # 다시 켜는 중이 아니면 1 초 안 표본을 모두 본다
+    finally:
+        rt.close()

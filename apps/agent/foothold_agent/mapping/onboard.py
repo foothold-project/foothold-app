@@ -238,15 +238,18 @@ class OnboardRuntime(MappingRuntime):
 
     def body_still(self):
         """최근 1 초 몸이 5 cm · 0.05 rad 안에서 멈춤. 순정 상태 (SportModeState) 가 신선하면 그것, 아니면 (START 등)
-        Point-LIO 위치 · 방향. 신선한 표본 (최근 0.3 초 안 · 1 초에 둘 넘게) 이 없으면 멈춤을 확인하지 못한 것 (Codex 22:37 08)."""
+        Point-LIO 위치 · 방향. 신선한 표본 (최근 0.3 초 안 · 1 초에 둘 넘게) 이 없으면 None: 멈춤도 움직임도 확인하지 못한 것
+        (Codex 22:37 08 · 멈춤 확인으로는 쓰지 않는다). Point-LIO 를 다시 켜는 중에는 다시 켠 뒤 받은 표본만 본다: 그 사이
+        공백 (Codex 23:34 재검증) 과 옛 원점 · 새 원점이 섞인 점프를 움직임으로 보지 않는다."""
         at=self.now()
+        since=getattr(getattr(self,'services',None),'restart_at',None)
         with self.poses.lock:
             sport=[(p[0],p[2],p[3]) for p in self.poses.sports if 0<=at-p[0]<=1.]
-        point=[p for p in tuple(self.pointlio.motion) if 0<=at-p[0]<=1.]
+        point=[p for p in tuple(self.pointlio.motion) if 0<=at-p[0]<=1. and (since is None or p[0]>since)]
         for recent in (sport,point):
             if len(recent)>=2 and at-recent[-1][0]<=.3:
                 return still_poses(recent)
-        return False
+        return None
 
     def release_readers(self):
         if hasattr(self.channel,'remove_sport_listener'):

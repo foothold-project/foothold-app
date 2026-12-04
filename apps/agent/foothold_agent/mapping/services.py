@@ -46,6 +46,7 @@ class Services:
         self.version=0
         self.starting=False
         self.start_error=None
+        self.restart_at=None   # Point-LIO 를 다시 켠 시각 (초기화를 기다리는 동안만) · 몸 멈춤 판정이 그 뒤 표본만 보게
 
     @staticmethod
     def systemctl(action,name):
@@ -99,10 +100,16 @@ class Services:
         at=self.now()   # restart 가 돌아온 뒤: 옛 실행이 늦게 보낸 표본을 새 실행 것으로 세지 않음
         moved=[]
         def ready():
-            if not self.still():
+            # 다시 켜는 동안 표본 공백 (still() None) 은 예상된 것: 움직임이 실제로 보일 때 (False) 만 움직임 (Codex 23:34 재검증)
+            if self.still() is False:
                 moved.append(True)
             return bool(moved) or self.fresh_since(at)
-        if not self.wait(ready,INIT_WAIT_S,job):
+        self.restart_at=at
+        try:
+            waited=self.wait(ready,INIT_WAIT_S,job)
+        finally:
+            self.restart_at=None
+        if not waited:
             self.start_error='위치 계산이 다시 켜진 뒤 위치와 점 자료가 오지 않습니다. 센서 상태를 확인해 주세요.'
             raise OSError('Point-LIO init timeout')
         if moved:
