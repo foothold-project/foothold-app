@@ -1081,7 +1081,7 @@ class Runner:
         self.closed = True
 
 
-PAIR_GAP_S, DIGIT_GAP_S = 0.4, 0.25  # 「등록 코드」 뒤 · 숫자 사이 쉼
+PAIR_GAP_S, DIGIT_GAP_S = 0.8, 0.8  # 「등록 코드」 뒤 · 숫자 사이 쉼 (12/04 19:5x 실기: 폰 입력 5 번 모두 틀림 · 0.25 가 너무 빠른 것으로 추정 · 팀장 「천천히」)
 
 
 def pair_code_pcm(replies, code):

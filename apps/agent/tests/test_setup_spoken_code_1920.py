@@ -108,3 +108,9 @@ def test_wait_qr_registers_by_spoken_code_when_no_qr(tmp_path, monkeypatch):
         assert calls[0] == '/api/v1/pairing/start' and calls.count('/api/v1/pairing/start') == 1
     asyncio.run(scenario())
     assert spoken.codes[:2] == [CODE, CODE] and voice.cues[-1] == 'registered' and voice.cues[0] == 'qr-show'
+
+
+def test_spoken_digits_are_slow():
+    """12/04 19:5x 실기: 폰 입력 5 번이 모두 틀림 → 숫자 사이를 천천히 (팀장 「천천히」)."""
+    from foothold_agent.voice import runner
+    assert runner.DIGIT_GAP_S >= 0.7 and runner.PAIR_GAP_S >= 0.7
