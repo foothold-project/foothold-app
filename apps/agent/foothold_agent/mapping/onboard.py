@@ -88,7 +88,8 @@ class OnboardRuntime(MappingRuntime):
         self.sample_receipts={topic:deque(maxlen=4096) for topic in (self.live.odom_topic,self.live.cloud_topic)}
         self.next_glim_report=float('-inf')
         self.services=Services(self.env,self.local_recording_allowed,run=service_run,
-            now=self.now,fresh=self.pointlio.fresh,fresh_since=self.pointlio.fresh_since,still=self.body_still)
+            now=self.now,fresh=self.pointlio.fresh,fresh_since=self.pointlio.fresh_since,still=self.body_still,
+            settled_since=self.still_since)
         self.services_fault=None
         self.services_requested=False
         self.raw=RawRecorder(self.env,self.local_recording_allowed,self.services,uploader=(self.upload_raw
@@ -249,6 +250,25 @@ class OnboardRuntime(MappingRuntime):
         for recent in (sport,point):
             if len(recent)>=2 and at-recent[-1][0]<=.3:
                 return still_poses(recent)
+        return None
+
+    def still_since(self,since):
+        """since 뒤 받은 표본 (순정이 신선하면 순정, 아니면 Point-LIO) 에서 마지막 표본부터 거슬러 0.3 초 넘는 공백 없이 ·
+        마지막 자세에서 5 cm · 0.05 rad 안으로 이어진 첫 시각. 공백 · 움직임이 끼면 그 뒤부터 다시 센다 (Codex 00:21 재검증).
+        마지막 표본이 0.3 초보다 오래됐거나 표본이 둘 안 되면 None."""
+        at=self.now()
+        with self.poses.lock:
+            sport=[(p[0],p[2],p[3]) for p in self.poses.sports if p[0]>since and p[0]<=at]
+        point=[p for p in tuple(self.pointlio.motion) if p[0]>since and p[0]<=at]
+        for samples in (sport,point):
+            if len(samples)<2 or at-samples[-1][0]>.3:
+                continue
+            start=samples[-1][0]
+            for earlier,later in zip(reversed(samples[:-1]),reversed(samples[1:])):
+                if later[0]-earlier[0]>.3 or not still_poses([samples[-1],earlier]):
+                    break
+                start=earlier[0]
+            return start if start<samples[-1][0] else None
         return None
 
     def release_readers(self):

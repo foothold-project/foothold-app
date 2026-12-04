@@ -1220,3 +1220,47 @@ def test_pointlio_restart_one_new_pose_without_confirmed_stillness_does_not_star
     finally:
         services.close(); services.thread.join(2)
 
+
+
+def test_still_since_restarts_the_count_after_a_sample_gap(tmp_path):
+    # Codex 00:21 재검증 (2): 두 0.1 초 검사 사이에 0.34 초 표본 공백이 끼면 검사로는 못 보고 1 초를 계속 셌다 (재수신 0.65
+    # 초 만에 시작). 실제 표본 시각으로 공백 뒤부터 다시 센다.
+    rt = runtime(tmp_path, real_health=True)
+    try:
+        q0 = (1., 0., 0., 0.)
+        now = rt.now()
+        since = now - 2.
+        before = [(now - 1.6 + i * .1, (0., 0., 0.), q0) for i in range(6)]    # -1.6 ~ -1.1
+        after = [(now - .65 + i * .05, (0., 0., 0.), q0) for i in range(14)]  # 0.45 초 공백 뒤 -0.65 ~ 0
+        rt.pointlio.motion.extend(before + after)
+        assert rt.still_since(since) == after[0][0]
+        rt.pointlio.motion.clear()
+        rt.pointlio.motion.extend(before[:1] + [(now - .5, (.2, 0., 0.), q0)] + after[4:])   # 움직임 뒤부터 다시
+        assert rt.still_since(since) == after[4][0]
+        rt.pointlio.motion.clear()
+        rt.pointlio.motion.extend([(now, (0., 0., 0.), q0)])   # 한 건
+        assert rt.still_since(since) is None
+    finally:
+        rt.close()
+
+
+def test_pointlio_restart_counts_settle_from_real_samples_not_checks():
+    # 검사 때마다 still() 은 True 여도 실제 표본은 다시 켠 뒤 0.5 초에 공백이 끝났다: 그 뒤 1 초가 차야 GLIM 을 켠다
+    from foothold_agent.mapping.services import Services
+    calls, restarted, glim = [], [], []
+    def run(action, name):
+        calls.append((action, name))
+        if action == 'restart':
+            restarted.append(time.monotonic())
+        if action == 'start' and name == 'foothold-glim':
+            glim.append(time.monotonic())
+        return 3 if action == 'is-active' else 0
+    services = Services({'FH_MAPPING_SERVICE_CONTROL_ENABLED': 'true'}, lambda: True, run=service_fake(run),
+                        fresh=lambda: True, fresh_since=lambda at: bool(restarted), still=lambda: True,
+                        settled_since=lambda at: restarted[-1] + .5 if restarted else None)
+    try:
+        assert services.start()
+        wait_for(lambda: services.status == 'STARTED', timeout=5)
+        assert glim[0] - restarted[-1] >= 1.45
+    finally:
+        services.close(); services.thread.join(2)
