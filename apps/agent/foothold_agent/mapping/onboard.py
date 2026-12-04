@@ -32,6 +32,7 @@ from .reloc import Relocalizer
 
 LOG = logging.getLogger(__name__)
 DISCONNECT_GRACE_SECONDS = 5 * 60
+LOCAL_DISABLE_GRACE_S = 5.
 POINTLIO_WAIT_SECONDS = 30
 
 
@@ -111,6 +112,7 @@ class OnboardRuntime(MappingRuntime):
         self.paused=False
         self.was_enabled=False
         self.disconnected_since=None
+        self.disabled_since=None
         self.services_disconnected=False
         self.input_wait_since=None
         self.not_before=float('-inf')
@@ -962,11 +964,17 @@ class OnboardRuntime(MappingRuntime):
             while not self.stopping.wait(.02):
                 enabled = self.local_enabled()
                 if not enabled:
-                    if self.was_enabled:
+                    # 몸 확인 (.20 s 신선도) 이 부하로 한 번 늦은 것만으로 녹화를 끝내지 않는다 (조선대 12/04 17:21:32,
+                    # body_check_stale 231 ms 로 760 MB 녹화 STOPPED). LOCAL_DISABLE_GRACE_S 동안 이어서 꺼져 있을 때만 끝낸다.
+                    # 그동안 새 표본은 받지 않는다 (step 을 건너뜀). 몸 명령 · 조종 관문과는 무관한 관측 길이다.
+                    if self.disabled_since is None:
+                        self.disabled_since = self.now()
+                    if self.was_enabled and self.now()-self.disabled_since >= LOCAL_DISABLE_GRACE_S:
                         self.stop_observation()
                         self.release_readers()
-                    self.was_enabled = False
+                        self.was_enabled = False
                     continue
+                self.disabled_since = None
                 self.cleanup_disconnected()
                 if not self.online and not self.local_recording_allowed():
                     continue
