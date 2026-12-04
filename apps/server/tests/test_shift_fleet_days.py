@@ -134,6 +134,7 @@ def test_fleet_days(demo, seeded, monkeypatch):
     load(seeded, good, made, plan)
     where = (good['floor_id'], good['map_version_id'])
     end = start + timedelta(days=DAYS)
+    changes = [start + timedelta(hours=12 * i) for i in range(1, int(DAYS * 2) + 1)]   # 19:00 · 07:00
     clock[0] = start - timedelta(minutes=30)   # 붙은 뒤 STOP · 첫 상태가 가라앉게 (하루 틀은 3 시간 앞)
     # 실행 시작 기계는 0.5 초 안에 받은 상태만 믿는다. 몸 15 개 틱은 실제 시간으로 그보다 길어, 상태를 보낸 뒤 틱이 도는 동안만
     # realtime 시계를 멈춘다 (늘 바꾸면 소켓이 끊김: 05:23 기록)
@@ -141,7 +142,7 @@ def test_fleet_days(demo, seeded, monkeypatch):
     real = rt.clock
     rt.clock = lambda: frozen[0] if frozen[0] is not None else real()
     engine = create_engine(seeded['urls']['migrate'])
-    bad, minutes, worst, low, swapped, walk_sum = [], 0, {}, {}, [], 0
+    bad, minutes, worst, low, swapped, walk_sum, low_at = [], 0, {}, {}, [], 0, {}
     k10_swaps = sorted(z['start'] for z in plan['db_slots'] if z['robot'] == D.TERRAIN and z['kind'] == 'BATTERY_SWAP')
     with contextlib.ExitStack() as stack:
         bodies = []
@@ -166,6 +167,8 @@ def test_fleet_days(demo, seeded, monkeypatch):
                     b.pump()
             for b in bodies:
                 low[b.name] = min(low.get(b.name, 100.0), b.soc)
+                if b.soc < 25 and clock[0] >= start and (b.name not in low_at or low_at[b.name][-1][1] > b.soc + 5):
+                    low_at.setdefault(b.name, []).append((clock[0].astimezone(D.TZ).strftime('%m-%d %H:%M'), round(b.soc, 1)))
                 if b.name == D.TERRAIN and k10_swaps and clock[0] >= k10_swaps[0]:
                     swapped.append((k10_swaps.pop(0).isoformat(), round(b.soc, 1)))
                     b.soc = 100.0   # 가짜 몸 배터리 교체 (서버가 하지 않음, 머리말)
@@ -190,6 +193,14 @@ def test_fleet_days(demo, seeded, monkeypatch):
                                 'SHIFT_CHANGED', 'SHIFT_CHARGE_STARTED')))):
             key = code + (':' + str((data or {}).get('kind') or (data or {}).get('reason') or '') if code != 'SHIFT_CHANGED' else '')
             codes[key] = codes.get(key, 0) + 1
+        names = dict(db.execute(select(Robot.id, Robot.name).where(Robot.org_id == seeded['org'])).all())
+        near = [(at.astimezone(D.TZ).strftime('%m-%d %H:%M:%S'), code, names.get(rid), {k: (data or {}).get(k) for k in
+                 ('reason', 'from_robot_id', 'ahead', 'kind', 'action')}) for at, code, rid, data in db.execute(select(
+                 Event.at, Event.code, Event.robot_id, Event.data).where(Event.org_id == seeded['org'],
+                 Event.code.like('SHIFT_%'), or_(*[and_(Event.at >= c - timedelta(minutes=40), Event.at <= c + timedelta(minutes=40))
+                 for c in changes])).order_by(Event.at))]   # 교대 둘레 기록 (조 바뀜 진단)
+        near = [(t, c, n, {**x, 'from_robot_id': names.get(UUID(x['from_robot_id'])) if x.get('from_robot_id') else None})
+                for t, c, n, x in near]
         slots = {}
         for state, code in db.execute(select(ScheduleSlot.run_state, ScheduleSlot.run_code).where(
                 ScheduleSlot.org_id == seeded['org'], ScheduleSlot.kind == 'CONFIRMED', ScheduleSlot.start_at < end)):
@@ -198,7 +209,7 @@ def test_fleet_days(demo, seeded, monkeypatch):
     result = dict(walking_patrols_avg=round(walk_sum / max(1, minutes), 2), days=DAYS, seed=seed, rate=rate, variable=variable, patrol_min=F.PATROL.total_seconds() / 60,
                   minutes=minutes, page1_ok=minutes - len(bad), page1_ok_pct=round(100 * (minutes - len(bad)) / max(1, minutes), 2),
                   bad=bad, low={k: round(v, 1) for k, v in sorted(low.items())}, events=dict(sorted(codes.items())),
-                  slots=dict(sorted(slots.items())), k10_swaps=swapped)
+                  slots=dict(sorted(slots.items())), k10_swaps=swapped, near_change=near, low_at=low_at)
     if os.environ.get('FH_FLEET_OUT'):
         Path(os.environ['FH_FLEET_OUT']).write_text(json.dumps(result, ensure_ascii=False, indent=1))
     assert minutes > 0

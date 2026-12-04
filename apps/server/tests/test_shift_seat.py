@@ -344,3 +344,50 @@ def test_a_simulation_robot_without_crew_or_demo_gets_a_charge_slot(demo, seeded
     at = kst(3, 21, 10)
     assert shift.open_charge(sched.factory, seeded['org'], seeded['robots']['mine'], 18.0, at, 'BATTERY_LOW') is not None
     assert shift.open_charge(sched.factory, seeded['org'], seeded['robots']['theirs'], 18.0, at, 'BATTERY_LOW') is None
+
+
+def test_an_incoming_robot_already_on_duty_is_not_held_back(demo, seeded):
+    """격리 2 일 실측 12/04: 낮에 자리를 받아 이미 근무조인 야간 로봇을 교대 자리 넘기기 짝으로 고르면 rotate 가 근무조로 두어
+    근무 7 대로 밤을 샜다. 대기 중인 들어오는 로봇이 없으면 나가는 로봇도 붙잡지 않는다 (교대 시각에 대기로)."""
+    client, sched, clock = demo
+    set_robots(seeded, mine=dict(simulation=True, demo=True, shift_crew='DAY', shift_group='ON_DUTY'),
+               theirs=dict(simulation=True, demo=True, shift_crew='NIGHT', shift_group='ON_DUTY'))
+    good = synthetic_assignment(seeded)
+    seat_slots(seeded, good, 'mine', [('CONFIRMED', 18, 12, 48), ('BATTERY_SWAP', 19, 0, 48)])
+    seat_slots(seeded, good, 'theirs', [('CONFIRMED', 19, 48, 48)])
+    where = (good['floor_id'], good['map_version_id'])
+    clock[0] = kst(3, 18, 58)
+    with agent_ws(client, seeded, 'mine') as wa, agent_ws(client, seeded, 'theirs') as wb:
+        wa.send_json(hello()); wb.send_json(hello())
+        a, b = Worker(wa, soc=60.0, floor=where), Worker(wb, soc=95.0, floor=where)
+        tick(client, sched, a, b, n=2)   # 첫 틱: 조 맞추기 (rotate) 뒤 야간 로봇이 낮 자리를 받아 근무조인 상태로
+        set_robots(seeded, theirs=dict(shift_group='ON_DUTY'))
+        clock[0] = kst(3, 19, 0, 1)
+        tick(client, sched, a, b, n=2)
+        [(_, _, changed, _)] = [e for e in events(seeded, 'SHIFT_CHANGED') if e[2]['crew'] == 'NIGHT']
+        assert changed['held'] == []
+    assert groups(seeded)['mine'] == 'STANDBY' and groups(seeded)['theirs'] == 'ON_DUTY'
+
+
+def test_without_a_waiting_robot_the_charge_slot_goes_to_the_incoming_robot_on_duty(demo, seeded):
+    """기다릴 들어오는 로봇이 없으면 이미 근무조인 들어오는 로봇 (교대 시각에 칸 없음) 이 나가는 로봇의 충전 칸을 맡는다
+    (교대 직후 48 분 동안 1 쪽 충전 · 점검 칸이 비지 않게)."""
+    client, sched, clock = demo
+    set_robots(seeded, mine=dict(simulation=True, demo=True, shift_crew='DAY', shift_group='ON_DUTY'),
+               theirs=dict(simulation=True, demo=True, shift_crew='NIGHT', shift_group='ON_DUTY'))
+    good = synthetic_assignment(seeded)
+    _, charge = seat_slots(seeded, good, 'mine', [('CONFIRMED', 18, 12, 48), ('BATTERY_SWAP', 19, 0, 48)])
+    seat_slots(seeded, good, 'theirs', [('CONFIRMED', 19, 48, 48)])
+    where = (good['floor_id'], good['map_version_id'])
+    clock[0] = kst(3, 18, 58)
+    with agent_ws(client, seeded, 'mine') as wa, agent_ws(client, seeded, 'theirs') as wb:
+        wa.send_json(hello()); wb.send_json(hello())
+        a, b = Worker(wa, soc=60.0, floor=where), Worker(wb, soc=95.0, floor=where)
+        tick(client, sched, a, b, n=2)
+        set_robots(seeded, theirs=dict(shift_group='ON_DUTY'))
+        clock[0] = kst(3, 19, 0, 1)
+        tick(client, sched, a, b, n=2)
+        [(_, _, changed, _)] = [e for e in events(seeded, 'SHIFT_CHANGED') if e[2]['crew'] == 'NIGHT']
+        assert [(g['action'], g['to'], g['slot_id']) for g in changed['given']] == [('mine', 'theirs', str(charge))]
+    assert owners(seeded, [charge]) == [seeded['robots']['theirs']]
+    assert groups(seeded)['mine'] == 'STANDBY' and groups(seeded)['theirs'] == 'ON_DUTY'

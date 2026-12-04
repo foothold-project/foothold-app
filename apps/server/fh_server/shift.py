@@ -250,7 +250,7 @@ def rotate(factory, org_id, at, times):
                                                 Event.data['boundary'].astext == stamp).limit(1))
         if done is not None:
             return None
-        held = seat_holds(db, org_id, robots, crew, boundary)
+        held, given = seat_holds(db, org_id, robots, crew, boundary)
         keep = {h['from_robot_id'] for h in held} | {h['to_robot_id'] for h in held}
         changed = 0
         for robot in robots:
@@ -261,7 +261,7 @@ def rotate(factory, org_id, at, times):
                 continue  # 교대 자리 넘기기: 충전 · 점검 칸이 끝날 때 release_seats 가 바꾼다
             if robot.shift_group != want:
                 robot.shift_group, changed = want, changed + 1
-        data = dict(boundary=stamp, crew=crew, action=CREW_LABEL[crew], changed=changed, held=held,
+        data = dict(boundary=stamp, crew=crew, action=CREW_LABEL[crew], changed=changed, held=held, given=given,
                     count=sum(r.shift_group == 'ON_DUTY' for r in robots),
                     on_duty=[r.name for r in robots if r.shift_group == 'ON_DUTY'],
                     standby=[r.name for r in robots if r.shift_group == 'STANDBY'])
@@ -274,19 +274,24 @@ def seat_holds(db, org_id, robots, crew, boundary):
 
     교대 시각에 근무 중 (ON_DUTY) 인 나가는 로봇이 교대 시각에 걸친 자리 충전 · 점검 칸 (BATTERY_SWAP · MAINTENANCE) 을
     가졌으면 그 칸이 끝날 때까지 근무조로 둔다 (그 칸 바로 앞은 그 로봇의 순찰). 그 대신 들어오는 조 로봇 하나 (교대 시각에
-    칸이 없고 다음 칸이 가장 이른 로봇) 를 그때까지 대기로 둔다. 돌려주는 값: [{from_robot_id, to_robot_id, until, slot_id}]."""
-    out, taken = [], set()
+    칸이 없고 다음 칸이 가장 이른 로봇) 를 그때까지 대기로 둔다. 돌려주는 값: ([{from_robot_id, to_robot_id, until, slot_id}],
+    [{from_robot_id, to_robot_id, slot_id}] 기다릴 로봇이 없어 이미 근무조인 들어오는 로봇에게 넘긴 칸)."""
+    out, taken, given = [], set(), []
     cover = lambda rid, kinds: db.scalar(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id,
         ScheduleSlot.robot_id == rid, ScheduleSlot.kind.in_(kinds), ScheduleSlot.start_at <= boundary,
         ScheduleSlot.end_at > boundary, ScheduleSlot.sim_history.is_(False), LIVE).order_by(ScheduleSlot.end_at).limit(1))
-    incoming = []
+    incoming, already = [], []
     for robot in robots:
+        # 이미 근무조인 들어오는 로봇 (낮에 자리를 받아 올라간 로봇) 은 기다리게 할 수 없다: 짝으로 고르면 rotate 가 그대로
+        # 근무조로 두어 근무 7 대가 되고, 나가는 로봇이 그 사이 자리를 내주면 풀기 (release_seats) 를 건너뛰어 밤새 7 대였다
+        # (격리 2 일 실측 12/04 6a7aa95d8). 대기 중인 로봇만 짝이 된다. 짝이 없으면 나가는 로봇도 붙잡지 않는다.
         if robot.shift_crew == crew and cover(robot.id, ('CONFIRMED', 'BATTERY_SWAP', 'MAINTENANCE')) is None:
             first = db.scalar(select(func.min(ScheduleSlot.start_at)).where(ScheduleSlot.org_id == org_id,
                 ScheduleSlot.robot_id == robot.id, ScheduleSlot.start_at > boundary, LIVE))
             if first is not None:
-                incoming.append((first, robot.name, robot))
+                (incoming if robot.shift_group != 'ON_DUTY' else already).append((first, robot.name, robot))
     incoming.sort(key=lambda x: x[:2])
+    already.sort(key=lambda x: x[:2])
     for robot in robots:
         if robot.shift_crew in (crew, None) or robot.shift_group != 'ON_DUTY' or not seat_robot(robot):
             continue  # 예비는 자리 지키기에 쓰지 않는다 (조정 05:14): rotate 가 대기로 돌린다
@@ -295,11 +300,21 @@ def seat_holds(db, org_id, robots, crew, boundary):
             continue
         nxt = next((r for first, _, r in incoming if r.id not in taken), None)
         if nxt is None:
-            break
+            # 기다릴 들어오는 로봇이 없으면 이미 근무조인 들어오는 로봇 (교대 시각에 칸 없음) 이 그 충전 · 점검 칸을 맡고 나가는
+            # 로봇은 대기로 (교대 직후 48 분 점검 칸이 비던 것, 격리 0.55 일 실측 12/04). 그 칸과 겹치는 칸이 있으면 넘기지 않는다.
+            for first, _, r in already:
+                if r.id in taken or first < slot.end_at:
+                    continue
+                taken.add(r.id)
+                slot.robot_id = r.id
+                given.append(dict(from_robot_id=str(robot.id), to_robot_id=str(r.id), slot_id=str(slot.id),
+                                  action=robot.name, to=r.name))
+                break
+            continue
         taken.add(nxt.id)
         out.append(dict(from_robot_id=str(robot.id), to_robot_id=str(nxt.id), until=slot.end_at.isoformat(),
                         slot_id=str(slot.id), action=robot.name, to=nxt.name))
-    return out
+    return out, given
 
 
 def release_seats(factory, org_id, at, holds):
