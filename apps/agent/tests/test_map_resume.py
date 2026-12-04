@@ -1,3 +1,4 @@
+import time
 """Reconnect and Point-LIO continuity using fake clocks, DDS, services and bags."""
 import asyncio
 import json
@@ -253,8 +254,10 @@ def test_background_worker_keeps_readers_and_accumulates_with_online_permission_
         close_runtime(rt)
 
 
-def test_local_permission_loss_stops_offline_mapping_immediately(tmp_path):
-    rt,_,_,_=always_on_runtime(tmp_path)
+def test_brief_local_permission_blip_keeps_recording(tmp_path, monkeypatch):
+    # 조선대 12/04 17:21:32: 몸 확인 .20 s 신선도가 부하로 한 번 늦어 (231 ms) 녹화가 끝났다. 짧은 끊김은 넘긴다
+    from foothold_agent.mapping import onboard
+    rt,clock,_,_=always_on_runtime(tmp_path)
     allowed=NS(value=True)
     rt.local_enabled=lambda:allowed.value
     try:
@@ -262,6 +265,30 @@ def test_local_permission_loss_stops_offline_mapping_immediately(tmp_path):
         rt.was_enabled=True
         rt.thread=threading.Thread(target=rt.worker,daemon=True);rt.thread.start()
         allowed.value=False
+        clock.t+=onboard.LOCAL_DISABLE_GRACE_S-.5
+        time.sleep(.2)
+        allowed.value=True
+        time.sleep(.1)
+        clock.t+=1.
+        time.sleep(.2)
+        assert not rt.services_disconnected and rt.was_enabled
+    finally:
+        close_runtime(rt)
+
+
+def test_local_permission_loss_stops_offline_mapping_after_grace(tmp_path, monkeypatch):
+    from foothold_agent.mapping import onboard
+    rt,clock,_,_=always_on_runtime(tmp_path)
+    allowed=NS(value=True)
+    rt.local_enabled=lambda:allowed.value
+    try:
+        begin(rt);rt.connection(False)
+        rt.was_enabled=True
+        rt.thread=threading.Thread(target=rt.worker,daemon=True);rt.thread.start()
+        allowed.value=False
+        time.sleep(.1)
+        assert not rt.services_disconnected   # 아직 유예 안
+        clock.t+=onboard.LOCAL_DISABLE_GRACE_S
         wait_for(lambda:rt.services_disconnected and not rt.services.owned)
         before=dict(rt.core.cells)
         rt.receive(FRONTEND,pose(stamp=3));rt.receive(CLOUD,cloud(points=((9,0,.3),),stamp=3))
