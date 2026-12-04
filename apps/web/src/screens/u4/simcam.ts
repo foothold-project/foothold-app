@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { MapVersion } from '../../../../contracts/ts';
-import { withDraco } from '../../clay3d';
+import { accentOf, simBoxes, tintSimBoxes, withDraco } from '../../clay3d';
 import { camPose, camera } from './simcam-scene';
 import { floorZ, modelBytes, modelOf, worldGroup } from '../map3d';
 import { K, OX, OY, SITE_PX_H, SITE_PX_W, TEX_LOOK, dressModel, lightNow, loadSite, toneSite } from '../../proto/site';
@@ -34,10 +34,12 @@ const factoryTexture = (v: MapVersion) => factoryFrame(v)
       && v.resolution === 0.5 && v.origin[0] === 0 && v.origin[1] === -560 && v.origin[2] === 0);
 
 /** floor = 바닥 밖을 채우는 4 km 한 장(그림용 · 거리 재기에서는 숨기고 z 평면으로 셈) */
-type Site = { scene: THREE.Scene; z: number; floor?: THREE.Object3D; look?: (light: boolean) => number };
+type Site = { scene: THREE.Scene; z: number; floor?: THREE.Object3D; look?: (light: boolean) => number;
+  /** 그 판 시뮬 물체(23 · 물리로 막히는 상자 = 지도 탭과 같은 점선 상자) · 칠한 판(밝음 · 어둠) */ sims?: THREE.Group; simLit?: boolean };
 /** 받은 현장(판 · 모형 sha 마다 하나, 최근 2개) */
 const SITES = new Map<string, Promise<Site>>();
-export const siteKey = (v: MapVersion) => (factoryTexture(v) ? 'factory' : modelOf(v) ? `m:${v.id}:${modelOf(v)}` : null);   // 공장 좌표계 판끼리는 질감판 하나를 함께 씀
+const objKey = (v: MapVersion) => (v.features.objects?.length ? `|o:${JSON.stringify(v.features.objects)}` : '');   // 물체가 다르면 다른 현장(같은 질감판에 그 판 물체만)
+export const siteKey = (v: MapVersion) => (factoryTexture(v) ? `factory${objKey(v)}` : modelOf(v) ? `m:${v.id}:${modelOf(v)}${objKey(v)}` : null);   // 공장 좌표계 판끼리는 질감판 하나를 함께 씀
 
 function wrap(root: THREE.Object3D, z: number): Site {
   const scene = new THREE.Scene(), g = worldGroup();
@@ -67,7 +69,16 @@ function wrap(root: THREE.Object3D, z: number): Site {
     return k.exp * (light ? 1.15 : 1.85);
   } };
 }
+/** 시뮬 물체를 현장 장면(지도 world · z 위)에 얹는다. 깊이 그림(probe)에도 잡힌다 = 시뮬 물리와 같은 막힘 */
+function withSims(s: Site, v: MapVersion): Site {
+  if (!v.features.objects?.length) return s;
+  s.sims = simBoxes(v.features.objects, s.z, accentOf()); s.scene.add(s.sims);
+  return s;
+}
 async function load(v: MapVersion, cancel?: AbortSignal): Promise<Site> {
+  return withSims(await loadBare(v, cancel), v);
+}
+async function loadBare(v: MapVersion, cancel?: AbortSignal): Promise<Site> {
   const sha = modelOf(v);
   if (factoryTexture(v)) {
     const g = await loadSite();   // 공장 좌표계 판은 모형이 있어도 질감판이 먼저(관제 · 지도 탭과 같은 색 현장)
@@ -162,6 +173,7 @@ function tick(t: number) {
     cam.position.set(...p.at); cam.lookAt(...p.look);
     r.toneMapping = v.s.look ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
     r.toneMappingExposure = v.s.look?.(light) ?? 1;
+    if (v.s.sims && v.s.simLit !== light) { v.s.simLit = light; tintSimBoxes(v.s.sims, accentOf()); }
     r.render(v.s.scene, cam);
     const sky = v.s.scene.background, gc = r.domElement;
     dot ??= document.createElement('canvas').getContext('2d', { willReadFrequently: true });

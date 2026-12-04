@@ -6,7 +6,7 @@ import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 // Draco 디코더 = three 패키지 안 파일(proto/site.ts 와 같은 길 · 외부 CDN 없음). 판 모형(maps_v2 · Draco + WebP)을 읽는다
 import dracoJs from 'three/examples/jsm/libs/draco/draco_wasm_wrapper.js?url';
 import dracoWasm from 'three/examples/jsm/libs/draco/draco_decoder.wasm?url';
-import type { MapVersion } from '../../contracts/ts';
+import type { MapSimObject, MapVersion } from '../../contracts/ts';
 
 /** 점토 벽 높이(m) · 색(밝은 회색 무광) · 바닥 색 */
 export const CLAY = { wall: 1.4, top: 0xdedbd5, floor: 0xcdc9c2, nogo: 0xd23c3c };
@@ -126,3 +126,32 @@ export function clayShade(scene: THREE.Scene, sun: THREE.DirectionalLight, size:
     scene.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(zn.polygon.map(([x, y]) => new THREE.Vector3(x, y, z + 0.05))), new THREE.LineBasicMaterial({ color: CLAY.nogo })));
   }
 }
+
+/** 23 시뮬 물체(features.objects · 시안 u7_5): 2D 점선 상자(mapbase Shapes)와 같은 꼴 · 같은 색(--accent) · 같은 자리. 옅은 면 + 점선 모서리, 바닥(z)에서 높이 h.
+ *  지도 world(x 동 · y 북 · z 위) 좌표. up = 'y' 면 three y 위 현장(관제 · 타일 · 지도 탭 데모 현장: x = x, z = -y)으로 눕힌다.
+ *  면은 비치고 깊이를 쓰지 않아 바닥 재기 · 찍기 광선(불투명만)에 걸리지 않는다. 실측 모형은 그대로 */
+export function simBoxes(objs: readonly MapSimObject[] | null | undefined, z: number, color: THREE.ColorRepresentation, up: 'z' | 'y' = 'z') {
+  const g = new THREE.Group(); g.name = 'sim-objects'; g.userData.simObjects = (objs ?? []).length;
+  if (up === 'y') g.rotation.x = -Math.PI / 2;   // (x, y, z)world → (x, z, -y)three
+  for (const o of objs ?? []) {
+    const geo = new THREE.BoxGeometry(o.sx, o.sy, o.h), dash = Math.max(o.sx, o.sy, o.h) / 14;   // 점선 마디 = 상자 크기에 비례(2D '6 4' 와 같은 성김)
+    const fill = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.1, depthWrite: false }));
+    const edge = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineDashedMaterial({ color, dashSize: dash, gapSize: dash * 0.67 }));
+    edge.computeLineDistances();
+    const box = new THREE.Group(); box.add(fill, edge);
+    box.position.set(o.x, o.y, z + o.h / 2); box.rotation.z = o.yaw; box.userData.simObject = o.name;
+    g.add(box);
+  }
+  return g;
+}
+/** 판(밝음 · 어둠)이 바뀌면 --accent 를 다시 입힌다 */
+export function tintSimBoxes(g: THREE.Object3D, color: THREE.ColorRepresentation) {
+  g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined; m?.color?.set(color); });
+}
+/** 물체 무리 거두기 */
+export function dropSimBoxes(g: THREE.Object3D) {
+  g.removeFromParent();
+  g.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose(); });
+}
+/** 화면의 --accent(밝음 · 어둠 판 값) */
+export const accentOf = (el?: Element | null) => (typeof getComputedStyle === 'function' ? getComputedStyle(el ?? document.querySelector('.fh') ?? document.documentElement).getPropertyValue('--accent').trim() : '') || '#38C6D9';

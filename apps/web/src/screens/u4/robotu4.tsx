@@ -41,7 +41,7 @@ import { MapSplat, splatKey } from './mapsplat';
 import { GoalMarks, bindGoalPress, shownGoal, useGoalClock } from './goalview';
 import { judgePick, lidarGoalAt, lidarGoalWhy, worldOf, type Grid } from '../../goalpick';
 import { activeGoal, cancelGoal, drawMarks, goalBusy, goalLine, sendGoal, useGoal } from '../../goal';
-import { loadWalls } from '../zoneroute';
+import { loadWalls, withObjects } from '../zoneroute';
 import { REPORT_STALE_MS, go2Pose, go2Temps, JOINTS, type Pose as Go2Pose } from '../../go2model';
 /** 로봇 탭 관절 이름은 시안 u4_2 꼴 「오른쪽 앞다리 고관절」(W98 · 관제 · 폰의 짧은 이름 「앞 오른 고관절」 은 그대로) */
 import { FACE_LABEL, jointName } from '../../proto/u5';
@@ -49,7 +49,7 @@ import { ACT_ALREADY_LYING, useActionSay } from '../actiontrial';
 import { ACT_WAIT, actionTimeoutText } from '../../actioncopy';
 import { LATCH_HEAD, LATCH_LINE, LATCH_MOVING, REMOTE_LINE, SELF_LOCK_LINE, latchGapLine, latchLine, latchWith, sentence } from '../../stopcopy';
 import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, requestLine, stickTok, usePoseActs, useRestartAsk, RESTART_ASK } from '../../robotact';
-import { approvedMapPlaces, floorName, floorsOf, isVersion, shape, toPixel, useTree } from '../mapbase';
+import { approvedMapPlaces, boxCorners, floorName, floorsOf, isVersion, shape, toPixel, useTree } from '../mapbase';
 import type { Ctx } from '../../screens';
 import { AssignOwner, TransferOwner } from '../../pairing';
 import { PairFlow } from '../u2/pairflow';
@@ -384,6 +384,9 @@ function MapView({ c, r, b, run, route, avs, mid = false, inset = false, pick, w
     {src && <img src={src} alt="" style={{ width: `${W}px`, height: `${H}px`, filter: dark ? 'url(#u4-plan-d)' : undefined }} data-u4-mapimg={src === thumb ? 'model' : miss === 'server' ? 'factory' : 'server'} data-u4-plan={dark ? 'dark' : undefined}
       onError={() => setMiss((m) => (thumb && !m ? 'thumb' : m && m !== 'thumb' ? 'none' : 'server'))} />}
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', left: '0', top: '0' }}>
+      {/* 시뮬 물체(23) = 지도 탭과 같은 점선 상자 · 같은 자리 · 같은 크기(물리로 막히는 곳) */}
+      {(v?.features.objects ?? []).map((o) => <polygon key={o.id} data-u4-object={o.name} points={pts(boxCorners(o).map(([x, y]) => at(x, y)))}
+        style={{ fill: 'var(--accent)', fillOpacity: 0.08, stroke: 'var(--accent)', strokeWidth: 1.8, strokeDasharray: '6 4', pointerEvents: 'none' }} vectorEffect="non-scaling-stroke"><title>{`${o.name} · 시뮬에만 있는 물체`}</title></polygon>)}
       {left.length > 1 && <polyline points={pts(left)} fill="none" stroke="rgba(255,255,255,.75)" strokeWidth="4" strokeDasharray="2 12" strokeLinecap="round" data-u4-route="left" />}
       {done.length > 1 && <polyline id="done" points={pts(done)} fill="none" stroke="#00c389" strokeWidth="6" strokeLinejoin="round" strokeLinecap="round" data-u4-route="done" />}
       {wps.map(({ w, i }) => { const p = at(w.x, w.y), ok = nx != null && i < nx; return <g key={i} transform={`translate(${p[0].toFixed(0)},${p[1].toFixed(0)})`} data-u4-wp={i + 1} data-done={ok || undefined}>
@@ -1664,7 +1667,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const gv = b.v && b.loc?.map_version_id === b.v.id ? b.v : null, [walls, setWalls] = useState<{ id: string; w: Uint8Array | null } | null>(null);
   useEffect(() => {
     if (!gv) return undefined;
-    let live = true; loadWalls(api.imageUrl(gv.id), gv.width, gv.height).then((w) => { if (live) setWalls({ id: gv.id, w }); });
+    // 시뮬 물체(23)도 막힌 칸: 시뮬 물리로 막히는 자리를 목표점으로 받지 않음(지도 칸 점선 상자와 같은 모서리)
+    const objs = (gv.features.objects ?? []).map((o) => boxCorners(o).map(([x, y]) => toPixel(gv, x, y)));
+    let live = true; loadWalls(api.imageUrl(gv.id), gv.width, gv.height).then((w) => { if (live) setWalls({ id: gv.id, w: withObjects(w, gv.width, gv.height, objs) }); });
     return () => { live = false; };
   }, [gv?.id]);
   const goalPick = (src: GoalSrc) => {

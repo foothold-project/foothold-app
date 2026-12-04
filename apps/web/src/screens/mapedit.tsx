@@ -11,6 +11,7 @@ import { ApiFail, api, type ZoneOverlaps } from '../api';
 import { MapFrame, MapImage, toView } from '../mapframe';
 import { leaving } from '../menu';
 import { EDIT, KIND, Note, Shapes, ZONE, canon, fillOf, isVersion, reasonBad, shape, toPixel, useFit, type Msg, type Place } from './maps';
+import { boxCorners } from './mapbase';
 import { Hint, Pane } from './mapscen';
 import { Pick } from './u4/pick';
 import { TERRAIN_KINDS } from './terrain';
@@ -52,8 +53,7 @@ type Item = MapZone | MapWaypoint | MapConnector | MapEdit | MapSimObject;
 /** 23 시뮬 물체(시안 u7_5 「새 펌프 · 가로 · 세로 · 높이 · 돌림」): 계약 MapSimObject 범위 · 처음 크기 */
 export const BOX = { side: 20, h: 5, name: 40, first: { sx: 1, sy: 1, h: 1 } } as const;
 /** 물체 네 모서리(지도 m) — 가운데 x,y · 돌림 yaw · 가로 sx · 세로 sy */
-export const boxCorners = (o: Pick<MapSimObject, 'x' | 'y' | 'yaw' | 'sx' | 'sy'>): P[] => { const c = Math.cos(o.yaw), s = Math.sin(o.yaw);
-  return ([[1, 1], [-1, 1], [-1, -1], [1, -1]] as P[]).map(([a, b]) => [o.x + (a * o.sx / 2) * c - (b * o.sy / 2) * s, o.y + (a * o.sx / 2) * s + (b * o.sy / 2) * c]); };
+export { boxCorners };   // 상자 네 모서리 = 2D 보기(mapbase Shapes)와 한 함수
 const objs = (f: MapFeatures) => f.objects ?? [];
 /** 검사에 걸린 요소: path 는 서버 detail.element 와 같은 모양(features.zones.0.polygon …) */
 export type Bad = { path: string; text: string };
@@ -193,7 +193,7 @@ export const SAVE_W = '150px';
 export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot, pick: picker, name, foot, view3, extra }: { v: MapVersion; p: Place; cancel?: AbortSignal; saved: (v: MapVersion) => void; toScen?: (scenario: string) => void; quit: () => void; recheck: () => void; moved?: boolean; slot?: HTMLElement | null;
   pick?: (n: number) => ReactNode; name?: string; foot?: ReactNode;
   /** 보기 화면과 같은 3D 모형(있으면 편집 머리줄 «3D 보기» 가 켜진다 · 편집은 2D 에서) · extra = 보기 머리줄에 «3D 로 보기» 단추가 있는 층(같은 자리를 비워 2D·3D 가 안 움직이게) */
-  view3?: ReactNode; extra?: ReactNode }) {
+  /** 3D 칸 = 지금 고친 시뮬 물체(저장 전)도 같은 자리 · 같은 꼴로(23) */ view3?: (objects: MapSimObject[]) => ReactNode; extra?: ReactNode }) {
   const [see3, setSee3] = useState(false);
   const lang = useLang();
   const [k] = useState(() => (kept.d?.floor === p.floor.id && kept.d.base.id === v.id ? kept.d : null));
@@ -579,7 +579,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
         <button type="button" className="btn" title={`격자 맞춤 (${step} m)`} aria-pressed={grid} data-snap onClick={() => setGrid(!grid)}>{ICON2.grid}<span className="mx-sr">격자 맞춤</span></button>
       </div>
       <div className="mx-map">
-        {see3 && view3 && <div data-edit-3d style={{ position: 'absolute', inset: 0, zIndex: 3, display: 'flex', flexDirection: 'column', background: 'var(--panel, #0E1013)' }}>{view3}</div>}
+        {see3 && view3 && <div data-edit-3d style={{ position: 'absolute', inset: 0, zIndex: 3, display: 'flex', flexDirection: 'column', background: 'var(--panel, #0E1013)' }}>{view3(objs(f))}</div>}
         <MapFrame ref={svg} {...fit} photo={v} edit at={{ right: 8, bottom: 8, alignItems: 'flex-end' }} role="img" aria-label="편집 중인 지도" data-map data-edit onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
           style={{ display: 'block', width: '100%', height: '100%', userSelect: 'none', WebkitUserSelect: 'none', cursor: tool === 'pick' ? 'default' : 'crosshair' }}>
           {lay.terrain && <><MapImage id={v.id} src={tidy?.url} width={v.width} height={v.height} onError={() => setMsg({ text: '지도 그림을 불러오지 못했습니다. 보기로 돌아가 다시 불러오세요.' })} /></>}

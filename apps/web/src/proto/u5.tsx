@@ -3,7 +3,7 @@
 import { SCAN_BADGE, scanBusy } from '../scanbusy';
 import { driveFeedText, useDriveFeed } from '../drivemedia';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Event, Location, MapSite, MapVersion, RobotAvailability, RobotSummary, ScreenState, SiteTree } from '../../../contracts/ts';
+import type { Event, Location, MapSimObject, MapSite, MapVersion, RobotAvailability, RobotSummary, ScreenState, SiteTree } from '../../../contracts/ts';
 import { api, onAuthEnd, type ApiFail } from '../api';
 import { RUN } from '../screens';
 import { realDash } from '../fleetorder';
@@ -611,7 +611,28 @@ function useSiteBoards(ids: string[]) {
   }, [key]);
   return key.split(',').filter((id) => boardSeen.get(id) === true);
 }
-export const resetSiteBoards = () => { boardSeen.clear(); boardModels.clear(); };
+export const resetSiteBoards = () => { boardSeen.clear(); boardModels.clear(); objSeen.clear(); };
+const objSeen = new Map<string, MapVersion | null>();   // 판 id → 받은 판(시뮬 물체 · null = 묻는 중)
+/** 현장 판(boards)의 시뮬 물체(23): 그 건물 맨 아래 층(관제 현장 그림 = 1 층 땅) 판만 · 같은 물체(id)는 앞 판(승인 판이 먼저) 하나.
+ *  위층 물체를 땅에 그리지 않는다. 못 받은 판은 빼고 다음에 다시 묻는다 */
+function useSiteObjects(boards: Set<string>, tree: SiteTree | null | undefined): MapSimObject[] {
+  const [, bump] = useState(0), ids = [...boards], key = ids.join(',');
+  useEffect(() => {
+    let live = true;
+    for (const id of ids) {
+      if (objSeen.has(id)) continue;
+      objSeen.set(id, null);
+      api.version(id).then((v) => { objSeen.set(id, v); if (live) bump((n) => n + 1); }, () => { objSeen.delete(id); });
+    }
+    return () => { live = false; };
+  }, [key]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // 맨 아래 층: 데모 건물 층(demoBoards)과 실기 현장 판(로봇 위치가 가리키는 공장 꼴 판 · useSiteBoards) 모두 그 건물 맨 아래 층만
+  const ground = new Set((tree?.items ?? []).flatMap((s) => s.buildings.flatMap((b) => {
+    const low = Math.min(...b.floors.map((f) => f.level)); return b.floors.filter((f) => f.level === low).map((f) => f.id); })));
+  const seen = new Set<string>();
+  return ids.flatMap((id) => { const v = objSeen.get(id); return v && ground.has(v.floor_id) ? v.features.objects ?? [] : []; })
+    .filter((o) => !seen.has(o.id) && !!seen.add(o.id));
+}
 /** 데모 건물(building.demo: 그 세계에 데모 로봇이 있음)만. 현장 demo 는 시뮬 월드 현장 전체에 붙어 지형 코스 같은 다른 세계 층까지 들어가
  *  K-10(지형 코스) 뒤 2 m 3D · 관제 타일이 공장 현장을 지형 좌표에 그렸음(팀장 12/04 03:13) */
 export const demoBoards = (tree: SiteTree | null | undefined) => new Set((tree?.items ?? []).filter((s) => (s as MapSite & { demo?: boolean }).demo === true)
@@ -881,6 +902,8 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   const fake = fakeCount(), robots = fake ? [...c.robots, ...fakeRobots(fake, c.robots)] : c.robots;
   const site = useSiteBoards(robots.flatMap((x) => { const v = locOf({ x } as TileFacts)?.map_version_id; return v ? [v] : []; }));
   const boards = useMemo(() => new Set([...demoBoards(t.tree), ...site]), [t.tree, site.join(',')]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const objects = useSiteObjects(boards, t.tree);   // 현장 판 시뮬 물체(23): 지도 보기 · 타일 뒤 2 m 현장에 같은 점선 상자
+  useEffect(() => { tileGl().setObjects(objects); }, [JSON.stringify(objects)]);   // eslint-disable-line react-hooks/exhaustive-deps
   const places = useMemo(() => new Map(floorsOf(t.tree).map((p) => [p.floor.id, `${p.building.name} ${floorName(p.floor.name)}`])), [t.tree]);
   const list = scope === 'mine' ? robots.filter((x) => x.owner === me) : robots;
   const every = order(list.map((x) => facts(x, me, places, av?.get(x.id), incidents.find((event) => event.robot_id === x.id))));
@@ -1027,7 +1050,7 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
         {notice && <p className="g dk turn-notice" role="status">{notice}</p>}
       </div></div>}
       </>
-      : <SiteView key={home} all={shown} sel={sel} open={open} from={from} focus={focus} home={toHome} homeTick={homeTick} lines={lines} show={lineOn} boards={boards} />}
+      : <SiteView key={home} all={shown} sel={sel} open={open} from={from} focus={focus} home={toHome} homeTick={homeTick} lines={lines} show={lineOn} boards={boards} objects={objects} />}
     <div className="side">
       {view === 'tiles' ? <>
         <Mini all={shown} sel={sel} boards={boards} routes={runRoutes} toMap={(r, id) => { setFrom(r); setFocus(id); setView('map'); }} />

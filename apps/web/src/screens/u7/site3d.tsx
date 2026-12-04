@@ -10,6 +10,8 @@ import { useSiteTop } from '../../proto/site-top';
 import { useRt } from '../../rt';
 import type { Robot } from '../../fake';
 import { whereOf } from '../map3d';
+import { accentOf, dropSimBoxes, simBoxes, tintSimBoxes } from '../../clay3d';
+import type { MapSimObject } from '../../../../contracts/ts';
 
 const SITE_W = SITE_PX_W / K, SITE_H = SITE_PX_H / K;   // 공장 그림 전체(m)
 
@@ -40,7 +42,7 @@ export function markNogo(site: THREE.Object3D) {
 /** 판(밝음 · 어둠)에 맞춘 질감판 빛 · 바탕(관제 3D 와 같은 TEX_LOOK) */
 const lookOf = (light: boolean) => TEX_LOOK[light ? 'light' : 'dark'];
 
-type Rig = { draw: () => void; home: () => void; eye: () => void; nogo: (on: boolean) => void; marks: THREE.Group; dispose: () => void };
+type Rig = { draw: () => void; home: () => void; eye: () => void; nogo: (on: boolean) => void; marks: THREE.Group; objs: (o: readonly MapSimObject[]) => void; dispose: () => void };
 
 /** 로봇 표시 배율(시안 site3d.js S · 900 m 현장에서 0.62 m 로봇이 보이게) */
 const S = 10;
@@ -52,7 +54,8 @@ export function botsOn(robots: Robot[], floor: string, vid: string): Bot[] {
 }
 
 /** preview = 미리 보기(시안 u7_1 · 단지 전체 · 돌리기만) · 아니면 층 화면 3D(시안 u7_4 · K-01 둘레 · 작은 지도 · 안내 줄 · 로봇 눈높이) */
-export function DemoSite3D({ preview, nogo = true, robots = [], floor = '', vid = '' }: { preview?: boolean; nogo?: boolean; robots?: Robot[]; floor?: string; vid?: string }) {
+export function DemoSite3D({ preview, nogo = true, robots = [], floor = '', vid = '', objects }: { preview?: boolean; nogo?: boolean; robots?: Robot[]; floor?: string; vid?: string;
+  /** 이 판 시뮬 물체(23 · 2D 점선 상자와 같은 꼴 · 같은 자리) */ objects?: readonly MapSimObject[] | null }) {
   useRt();
   const top = useSiteTop(lightNow(), !preview, true);
   const bots = preview ? [] : botsOn(robots, floor, vid);
@@ -85,7 +88,8 @@ export function DemoSite3D({ preview, nogo = true, robots = [], floor = '', vid 
       const hemi = new THREE.HemisphereLight(L.hemi[0], L.hemi[1], L.hemi[2]), sun = new THREE.DirectionalLight(0xffffff, L.sun);
       gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = L.exp;
       /** 판이 바뀌면 다음 그림부터 질감 색 곱 · 바탕 · 빛을 따라감 */
-      const tone = () => { const l = lightNow(); if (l === lit) return; lit = l; L = lookOf(l); toneSite(site, l);
+      let sims: THREE.Group | null = null;
+      const tone = () => { const l = lightNow(); if (l === lit) return; lit = l; L = lookOf(l); toneSite(site, l); if (sims) tintSimBoxes(sims, accentOf(el));
         (scene.background as THREE.Color).setHex(L.bg); scene.fog!.color.setHex(L.bg); (ground.material as THREE.MeshStandardMaterial).color.setHex(L.bg);
         hemi.color.setHex(L.hemi[0]); hemi.groundColor.setHex(L.hemi[1]); hemi.intensity = L.hemi[2]; sun.intensity = L.sun; gl.toneMappingExposure = L.exp; };
       sun.position.set(450 + SUN.x * 1500, SUN.y * 1500, 280 + SUN.z * 1500); sun.target.position.set(450, 0, 280);
@@ -125,8 +129,9 @@ export function DemoSite3D({ preview, nogo = true, robots = [], floor = '', vid 
       done = {
         draw, home, eye, marks,
         nogo: (on) => { site.traverse((o) => { if (o.userData.nogo) o.visible = on; }); draw(); },
+        objs: (list) => { if (sims) dropSimBoxes(sims); sims = list.length ? simBoxes(list, 0, accentOf(el), 'y') : null; if (sims) scene.add(sims); el.dataset.simObjects = String(list.length); draw(); },
         dispose: () => {
-          ro?.disconnect(); orbit.dispose();
+          ro?.disconnect(); orbit.dispose(); if (sims) dropSimBoxes(sims);
           site.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) (m.material as THREE.Material).dispose(); });   // 형상은 원본과 같이 씀
           ground.geometry.dispose(); (ground.material as THREE.Material).dispose();
           marks.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh || (o as THREE.Line).isLine) (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => x?.dispose()); });
@@ -139,6 +144,8 @@ export function DemoSite3D({ preview, nogo = true, robots = [], floor = '', vid 
     return () => { live = false; done?.dispose(); rig.current = null; };
   }, [n, preview]);
   useEffect(() => { if (at === 'ok') rig.current?.nogo(nogo); }, [at, nogo]);
+  const objKey = JSON.stringify(objects ?? []);
+  useEffect(() => { if (at === 'ok') rig.current?.objs(objects ?? []); }, [at, objKey]);   // eslint-disable-line react-hooks/exhaustive-deps
   // 로봇 = Go2 모형(시안 site3d.js 와 같은 배율) + 바닥 고리, 자리는 로봇 탭 · 관제와 같은 sitePose. 위치가 바뀔 때만 다시
   const key = bots.map((b) => `${b.id}:${b.name}:${b.x.toFixed(2)},${b.y.toFixed(2)},${(b.yaw ?? 0).toFixed(2)}`).join('|');
   useEffect(() => {

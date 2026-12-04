@@ -43,6 +43,20 @@ export function loadWalls(url: string, w: number, h: number) {
   });
 }
 
+/** 시뮬 물체(23 · 시뮬 물리로 막힘)를 막힌 칸에 더한다: 상자 안에 칸 가운데가 든 칸 = 1. 그림을 못 읽었으면(null) 물체 칸만.
+ *  corners = 상자마다 네 모서리(지도 그림 px · 부른 쪽이 toPixel 로 바꿈). 물체가 없으면 받은 것 그대로 */
+export function withObjects(wall: Uint8Array | null, w: number, h: number, corners: P[][]): Uint8Array | null {
+  if (!corners.length) return wall;
+  const out = wall ? wall.slice() : new Uint8Array(w * h);
+  for (const q of corners) {
+    const xs = q.map((p) => p[0]), ys = q.map((p) => p[1]);
+    for (let r = Math.max(0, Math.floor(Math.min(...ys))); r <= Math.min(h - 1, Math.floor(Math.max(...ys))); r++)
+      for (let c = Math.max(0, Math.floor(Math.min(...xs))); c <= Math.min(w - 1, Math.floor(Math.max(...xs))); c++)
+        if (inPolygon(q, c + 0.5, r + 0.5)) out[r * w + c] = 1;
+  }
+  return out;
+}
+
 const cell = (w: number, h: number, [x, y]: P) => { const c = Math.floor(x), r = Math.floor(y); return c < 0 || r < 0 || c >= w || r >= h ? -1 : r * w + c; };
 /** 그 자리가 접근 금지 칸인가 */
 export const noGoAt = (g: Pick<Cells, 'w' | 'h' | 'no'>, p: P) => { const i = cell(g.w, g.h, p); return i >= 0 && !!g.no[i]; };

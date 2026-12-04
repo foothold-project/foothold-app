@@ -12,7 +12,7 @@ import { Thumb } from './mapthumb';
 import { Empty } from '../empty';
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import type { MapBuilding, MapFeatures, MapFloor, MapSite, MapTrail, MapUpload, MapVersion, MapZone, Scenario, SiteTree } from '../../../contracts/ts';
+import type { MapBuilding, MapFeatures, MapFloor, MapSimObject, MapSite, MapTrail, MapUpload, MapVersion, MapZone, Scenario, SiteTree } from '../../../contracts/ts';
 import { ApiFail, api } from '../api';
 import type { Robot, Tone, User } from '../fake';
 import { MapFrame, MapImage } from '../mapframe';
@@ -52,7 +52,7 @@ const scenRun = (x: Scenario, places: Place[], vers: Record<string, MapVersion>)
 /** 판 그림 + 저장된 요소(구역·지점·연결점·지우개·벽 선). 그림을 못 받으면 칸 안 글 + 다시 불러오기 */
 export type Layers = Record<'zones' | 'waypoints' | 'connectors' | 'edits', boolean>;
 export function MapView({ v, fill, terrain, show, children }: { v: MapVersion; fill?: boolean; terrain?: boolean; show?: Layers; children?: ReactNode }) {
-  const framing = useFit(v), f = show ? { zones: show.zones ? v.features.zones : [], waypoints: show.waypoints ? v.features.waypoints : [], connectors: show.connectors ? v.features.connectors : [], edits: show.edits ? v.features.edits : [] } : v.features;
+  const framing = useFit(v), f = show ? { zones: show.zones ? v.features.zones : [], waypoints: show.waypoints ? v.features.waypoints : [], connectors: show.connectors ? v.features.connectors : [], edits: show.edits ? v.features.edits : [], objects: v.features.objects } : v.features;   // 시뮬 물체(23)는 이 판에 있으면 늘(보이기 줄 없음 · 승인 화면 그대로)
   // 지형은 바닥 전체가 작업 공간이다. 물체 하나의 벽 범위로 잘라 시작하지 않는다.
   if (terrain) framing.fit = framing.full;
   const [at, setAt] = useState<'wait' | 'ok' | 'bad'>('wait'), [n, setN] = useState(0);
@@ -567,8 +567,8 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
       <span ref={setSlot} style={{ display: 'contents' }} />
     </div>;
   // 편집 머리줄 3D 보기 = 보기 화면 3D 와 같은 모형(보기만) · 보기 머리줄의 «3D 로 보기» 자리도 같이 넘겨 2D·3D 가 같은 x 에 선다
-  const edit3 = editing && has3D ? (demo3 ? <DemoSite3D key={`e${editing.id}`} nogo robots={robots} floor={p.floor.id} vid={editing.id} />
-    : <Map3D key={`e${editing.id}`} v={editing} robots={robots} factory={factoryDemo(p) || factoryFrame(editing)} missing={() => undefined} />) : undefined;
+  const edit3 = editing && has3D ? (objects: MapSimObject[]) => (demo3 ? <DemoSite3D key={`e${editing.id}`} nogo robots={robots} floor={p.floor.id} vid={editing.id} objects={objects} />
+    : <Map3D key={`e${editing.id}`} v={editing} robots={robots} factory={factoryDemo(p) || factoryFrame(editing)} missing={() => undefined} objects={objects} />) : undefined;
   const voxBtn = (vox || sb) ? <button type="button" className="btns" tabIndex={-1} style={{ height: '46px', padding: '0 18px', fontSize: '14px' }}>{ic(16, CUBE)}3D 로 보기</button> : undefined;
   const main = editing ? <Editor v={editing} p={p} cancel={cancel} slot={slot} pick={(m) => <SideTitle n={m} />} name={name} view3={edit3} extra={left ? voxBtn : undefined} toScen={toScen} quit={() => setEditing(null)} recheck={reload} moved={!!back && editing === back && !!list && now?.id !== back.id}
         saved={(x) => { setEditing(null); if (x.status === 'PENDING') { setSel(''); setDone(asked); told(); }
@@ -577,7 +577,7 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
       <div className="mx-map">
         {v && cmp ? <div className="mx-scroll"><Compare key={v.id} v={v} list={list!} name={savedAs} cancel={cancel} gone={() => { setCmp(false); setDone({ text: '비교할 기록을 찾을 수 없습니다. 지워졌을 수 있어 저장 기록을 다시 받았습니다.' }); reload(); }} />
             <div className="fh-row"><button type="button" className="btn" onClick={() => setCmp(false)}>비교 닫기</button></div></div>
-          : v && show3 && !on3d && demo3 ? <DemoSite3D key={v.id} nogo={lay.zones} robots={robots} floor={p.floor.id} vid={v.id} />
+          : v && show3 && !on3d && demo3 ? <DemoSite3D key={v.id} nogo={lay.zones} robots={robots} floor={p.floor.id} vid={v.id} objects={v.features.objects} />
           : v && show3 && !on3d ? <Map3D key={v.id} v={v} robots={robots} factory={factoryDemo(p) || factoryFrame(v)} missing={(why) => { setM3(false); setDone({ text: `${why || '이 층은 3D 모형이 없습니다.'} 2D 지도로 봅니다.` }); }} />
           : v && on3d ? (vox ? <VoxelView key={v.id} v={v} cancel={cancel} /> : <SlamSavedView key={v.id} robot={sb!.robot_id} session={sb!.session_id} cancel={cancel} />)
           : v ? <>

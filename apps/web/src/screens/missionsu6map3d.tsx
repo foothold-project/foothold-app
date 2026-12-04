@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import type { MapVersion } from '../../../contracts/ts';
 import { ApiFail } from '../api';
 import { useTheme } from '../theme';
-import { CLAY_CAM, clayCam, clayBox, clayCoat, clayFocus, claySpan } from '../clay3d';
+import { CLAY_CAM, accentOf, clayCam, clayBox, clayCoat, clayFocus, claySpan, simBoxes, tintSimBoxes } from '../clay3d';
 import { colorModel, decodeMapModel, disposeMapScene, floorZ, modelBytes, modelOf, readFactoryModel, worldGroup } from './map3d';
 import { mapLook } from '../maplook';
 import { pixelM, type Route } from './missiontab';
@@ -315,6 +315,7 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
         const before = new Set(scene.children);
         const appearance = mapLook(gl, scene, root, model, z, v);
         for (const o of scene.children) if (!before.has(o) && ((o as THREE.Mesh).isMesh || (o as THREE.LineLoop).isLine)) fences.push(o);
+        const sims = simBoxes(v.features.objects, z, accentOf(el)); scene.add(sims); el.dataset.simObjects = String(sims.children.length);   // 시뮬 물체(23) = 지도 탭과 같은 점선 상자 · 바닥(z) 위
         const { c, size } = clayFocus(approved, clayBox(surface));
         const span = claySpan(size), cam = clayCamera(c, span, z, 1);
         cam.far = Math.max(cam.far, span * 8 + 200); cam.near = 0.05;
@@ -529,7 +530,7 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
           el.removeEventListener('pointerdown', pd); document.removeEventListener('pointermove', pm); document.removeEventListener('pointerup', pu); el.removeEventListener('pointercancel', pu);
           el.removeEventListener('click', ck, true);
         };
-        look.current = (l) => { appearance.apply(l); draw(); };
+        look.current = (l) => { appearance.apply(l); tintSimBoxes(sims, accentOf(el)); draw(); };
         fence.current = (on) => { for (const f of fences) f.visible = on; el.dataset.nogoFaces = String(on ? fences.length : 0); draw(); };
         el.dataset.nogoFaces = String(fences.length);
         if (!nogoNow.current) fence.current(false);
