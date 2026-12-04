@@ -147,7 +147,8 @@ def install_key_ok(key, *, use=False):
 
 INSTALL_SCRIPT = r'''#!/bin/bash
 # FOOTHOLD 로봇 에이전트 한 줄 설치 (설정 > 시스템 > 로봇 에이전트 · Jetson 「설치 명령 복사」). 이 주소는 10 분 · 한 번만.
-# 받기 → sha256 확인 → 풀기 → 설치 → 자동 시작 켜기 (켜지면 등록 전까지 앞 카메라로 등록 QR 을 기다린다).
+# 받기 → sha256 확인 → 풀기 → 설치 또는 업데이트 → 자동 시작 켜기 (켜지면 등록 전까지 앞 카메라로 등록 QR 을 기다린다).
+# 이미 깔려 있으면 같은 명령이 업데이트: 서비스 멈춤 · 앞 판을 ~/foothold-robot.bak-* 로 · 등록 정보 (private/) 유지 · 실패면 되돌림.
 set -euo pipefail
 ORIGIN="${1:?서버 주소가 없습니다}"
 URL="$ORIGIN/api/v1/system/apps/agent/i/__KEY__/bundle"
@@ -169,7 +170,7 @@ if [ "$(uname -m)" != aarch64 ]; then
   echo "이 컴퓨터는 Jetson (aarch64) 이 아닙니다. 받기 · 확인 · 풀기까지만 했습니다: $UNPACK" >&2
   exit 3
 fi
-echo "[4/5] 설치 (C 빌드로 몇 분 걸림)"
+echo "[4/5] 설치 또는 업데이트 (C 빌드로 몇 분 걸림, 같은 판이면 건너뜀)"
 cd "$UNPACK/foothold-jetson"
 sh ./install.sh --server "$ORIGIN" --nic "$NIC" --port "$PORT" --install
 echo "[5/5] 자동 시작 켜기 · 등록 대기 시작"
