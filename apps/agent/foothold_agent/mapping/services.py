@@ -85,11 +85,14 @@ class Services:
         if not self.wait(self.still,STILL_WAIT_S,job):
             self.start_error='로봇이 멈춘 것을 확인하지 못해 위치 기준을 다시 잡지 않았습니다. 멈춘 뒤 다시 시작해 주세요.'
             raise OSError('robot moving before Point-LIO restart')
-        with self.lock:   # 멈춤을 기다린 사이 취소 · 새 시작이면 다시 켜지 않는다 (Codex 22:37 08 경합)
+        # 취소 확인과 restart 띄우기를 한 lock 안에서 (Codex 22:37 · 22:59 08 경합): stop() 이 끝난 뒤에는 restart 가 없다.
+        # 끝을 기다리는 것은 lock 밖이라 조종 길의 stop() 은 fork · exec 동안만 기다린다.
+        with self.lock:
             if not self.wanted(job):
                 raise PermissionError('mapping service start canceled')
-        LOG.warning('SLAM_SERVICE event=pointlio_restart monotonic=%.6f utc=%s',time.monotonic(),datetime.now(timezone.utc).isoformat())
-        if self.run('restart',self.pointlio)!=0:
+            LOG.warning('SLAM_SERVICE event=pointlio_restart monotonic=%.6f utc=%s',time.monotonic(),datetime.now(timezone.utc).isoformat())
+            finish=self.begin_restart()
+        if finish()!=0:
             self.start_error='위치 계산을 다시 켜지 못했습니다. 실행 상태를 확인해 주세요.'
             self.run('start',self.pointlio)   # 상시 위치가 꺼진 채 남지 않게 (이미 켜져 있으면 그대로)
             raise OSError('Point-LIO restart failed')
@@ -106,6 +109,22 @@ class Services:
             self.start_error='위치를 맞추는 동안 로봇이 움직였습니다. 멈춘 뒤 다시 시작해 주세요.'
             raise OSError('robot moved during Point-LIO init')
         LOG.warning('SLAM_SERVICE event=pointlio_ready wait_s=%.2f',self.now()-at)
+
+    def begin_restart(self):
+        """lock 안에서 부른다. systemctl 은 띄우기만 하고 끝은 돌려준 함수로 lock 밖에서 기다린다 (시험 run 은 그 자리에서)."""
+        if self.run is not self.systemctl:
+            code=self.run('restart',self.pointlio)
+            return lambda:code
+        process=subprocess.Popen(['systemctl','--user','restart','--quiet',self.pointlio],stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        def finish():
+            try:
+                return process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+                raise
+        return finish
 
     def pointlio_ready(self):
         return self.pointlio_active and not self.pointlio_restarted and self.fresh()

@@ -1110,3 +1110,55 @@ def test_pointlio_restart_failure_starts_pointlio_again():
         assert ('start', 'foothold-pointlio') in calls and '다시 켜지 못했습니다' in services.start_error
     finally:
         services.close(); services.thread.join(2)
+
+
+def test_pointlio_restart_never_runs_after_cancel_right_after_the_check(monkeypatch):
+    # Codex 22:59 재검증 08: lock 안 취소 확인 바로 뒤 (restart 로그 자리) 에 취소가 끼면 restart 가 취소 뒤에 나갔다.
+    # 확인과 restart 띄우기가 한 lock 안이면 stop() 은 restart 를 띄운 뒤에야 끝나고, 끝난 stop() 뒤 restart 는 없다.
+    from foothold_agent.mapping import services as S
+    order, box = [], {}
+    services, calls = restart_services()
+    original_run = services.run
+    def run(action, name):
+        if action == 'restart':
+            order.append('restart')
+        return original_run(action, name)
+    services.run = run
+    real_warning = S.LOG.warning
+    def warning(message, *args):
+        if 'pointlio_restart' in message and 'cancel' not in box:
+            def cancel():
+                services.stop()
+                order.append('canceled')
+            box['cancel'] = threading.Thread(target=cancel)
+            box['cancel'].start()
+            box['cancel'].join(.3)   # lock 이 비어 있으면 (고치기 전) 여기서 취소가 끝난다
+        return real_warning(message, *args)
+    monkeypatch.setattr(S.LOG, 'warning', warning)
+    try:
+        assert services.start()
+        wait_for(lambda: 'cancel' in box)
+        box['cancel'].join(2)
+        wait_for(lambda: not services.starting and services.status != 'STARTING')
+        assert 'canceled' in order
+        assert 'restart' not in order[order.index('canceled'):]
+        assert ('start', 'foothold-glim') not in calls
+    finally:
+        services.close(); services.thread.join(2)
+
+
+def test_pointlio_restart_systemctl_is_spawned_inside_the_lock_and_awaited_outside(monkeypatch):
+    from foothold_agent.mapping import services as S
+    seen = {}
+    class Process:
+        def __init__(self, argv, **kwargs):
+            seen['argv'], seen['locked'] = argv, services.lock._is_owned()
+        def wait(self, timeout=None):
+            seen['wait_locked'] = services.lock._is_owned()
+            return 0
+    monkeypatch.setattr(S.subprocess, 'Popen', Process)
+    services = S.Services({'FH_MAPPING_SERVICE_CONTROL_ENABLED': 'true'}, lambda: True)
+    with services.lock:
+        finish = services.begin_restart()
+    assert finish() == 0
+    assert seen == {'argv': ['systemctl', '--user', 'restart', '--quiet', 'foothold-pointlio'], 'locked': True, 'wait_locked': False}
