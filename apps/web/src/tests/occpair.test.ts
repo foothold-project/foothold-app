@@ -2,8 +2,10 @@
 // 표본(occsamples.fixture.json): 운영 복제의 큰 공장 v3 · 지하 공동구 A v3 · B v2 · 지형 코스 v1 승인 판에서 저장 지점(지도 지점 · 최신 시나리오 지점)이 든 칸.
 //   열 = [같은 칸 지점 수, 종류, x, y, 현장 칸 RGB, PIL L, 짝 시뮬 칸 번호(파이썬이 따로 계산), 그 칸 회색 값]
 // 서버 판정: 짝 시뮬 점유판(registered_yards)의 회색 값이 .196 문턱(206 이상) = 빈 칸. 짝이 없으면 판 그림 .196(map_files.cell_free).
-import { describe, expect, it } from 'vitest';
-import { FIELD_WORLD, FREE_MIN, luma, pairWalls, wallsOf } from '../screens/zoneroute';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { api } from '../api';
+import { nearBox } from '../screens/u4/robotu4';
+import { FIELD_WORLD, FREE_MIN, fixedBlobs, loadOccParts, luma, pairWalls, wallsOf } from '../screens/zoneroute';
 import S from './occsamples.fixture.json';
 
 type Row = [number, string, number, number, [number, number, number], number, number | null, number | null];
@@ -69,5 +71,53 @@ describe('막힌 칸 = 서버 판정', () => {
     const b = B.terrain;
     expect(b.points).toBe(7);
     for (const r of b.rows) { expect(wallsOf([...r[4], 255], 1)[0]).toBe(0); expect(oldWall(r)).toBe(false); }
+  });
+});
+
+describe('실기 · 시뮬 고정물 (Codex 재검증 05:02 23)', () => {
+  const field = { id: 'f', provenance: 'HUMAN', image_sha256: B.factory.sha, width: 4, height: 4, resolution: 1, origin: [0, 0, 0], floor_id: 'fl', base_version_id: null } as never;
+  const simFloor = { building: { sim_world_id: 'factory_site', archived_at: null }, floor: { provenance: 'SIMULATION', approved_version_id: 's', archived_at: null, level: 1 } } as never;
+  afterEach(() => vi.restoreAllMocks());
+  beforeEach(() => { vi.stubGlobal('Image', class { onerror: (() => void) | null = null; onload: (() => void) | null = null; set src(_: string) { setTimeout(() => this.onerror?.()); } }); });
+
+  it('실기(places 없음)는 짝 시뮬 판을 받지 않는다 · 시뮬은 받는다', async () => {
+    const ver = vi.spyOn(api, 'version').mockResolvedValue({ ...(field as object), id: 's', provenance: 'SIMULATION' } as never);
+    expect((await loadOccParts(field, [])).fixed).toEqual([]);
+    expect(ver).not.toHaveBeenCalled();
+    await loadOccParts(field, [simFloor]);
+    expect(ver).toHaveBeenCalledWith('s', undefined);
+  });
+
+  it('실기 허용 범위: 이 가지 전 웹이 빈 칸으로 본 칸(R ≥ 250)은 서버 규칙(.196)에서도 빈 칸 · 실기 회색 지도(0 · 205 · 254)는 두 규칙이 같다', () => {
+    for (const b of Object.values(B)) for (const r of b.rows) if (!oldWall(r)) expect(r[5]).toBeGreaterThanOrEqual(FREE_MIN);
+    for (const g of [0, 205, 254]) expect(wallsOf([g, g, g, 255], 1)[0]).toBe(g >= 250 ? 0 : 1);
+  });
+
+  it('fixedBlobs: 떨어진 작은 덩어리만 상자(지도 m) · 큰 벽은 빼고 같은 덩어리는 한 번', () => {
+    // 10 x 4 칸 · 0.5 m · 원점 (0, 0): 기둥 2 x 2 칸(c 1..2, r 1..2) · 오른쪽 끝 세로 벽 4 칸(최대 1 m 보다 긺)
+    const W = 10, H = 4, wall = new Uint8Array(W * H);
+    for (const [c, r] of [[1, 1], [2, 1], [1, 2], [2, 2]]) wall[r * W + c] = 1;
+    for (let r = 0; r < H; r++) wall[r * W + 9] = 1;
+    expect(fixedBlobs({ width: W, height: H, resolution: 0.5, origin: [0, 0, 0] }, wall, 1)).toEqual([[[0.5, 0.5], [1.5, 0.5], [1.5, 1.5], [0.5, 1.5]]]);
+  });
+
+  it('큰 공장 주도로 기둥 (442 · 450 · 458, −276.5): 짝 시뮬 칸 값 0 의 1 m 덩어리 = 고정물 상자 셋', () => {
+    // 짝 시뮬 판 기하(0.5 m · 원점 (0, −560) · 1800 × 1120) 위 기둥 셋만 칠한 판
+    const sim = { width: 1800, height: 1120, resolution: 0.5, origin: [0, -560, 0] as [number, number, number] }, wall = new Uint8Array(1800 * 1120);
+    for (const x of [442, 450, 458]) for (const dx of [-0.25, 0.25]) for (const dy of [-0.25, 0.25]) {
+      const c = Math.floor((x + dx) / 0.5), r = 1120 - 1 - Math.floor((-276.5 + dy + 560) / 0.5); wall[r * 1800 + c] = 1;
+    }
+    const got = fixedBlobs(sim, wall).map((q) => [(q[0][0] + q[1][0]) / 2, (q[0][1] + q[2][1]) / 2]).sort((a, b) => a[0] - b[0]);
+    expect(got).toEqual([[442, -276.5], [450, -276.5], [458, -276.5]]);
+  });
+});
+
+describe('막혀서 멈춘 자리 가리키기 (nearBox)', () => {
+  const box = (x: number, y: number): [number, number][] => [[x - 0.5, y - 0.5], [x + 0.5, y - 0.5], [x + 0.5, y + 0.5], [x - 0.5, y + 0.5]];
+  it('몸에서 2 m 안의 가장 가까운 상자 · 없으면 -1', () => {
+    const boxes = [box(442, -276.5), box(450, -276.5), box(458, -276.5)];
+    expect(nearBox(boxes, { x: 449.049, y: -276.51 }, 2)).toBe(1);   // Codex 05:02 가운데 기둥 앞에서 멈춘 자리
+    expect(nearBox(boxes, { x: 454, y: -276.5 }, 2)).toBe(-1);
+    expect(nearBox(boxes, null, 2)).toBe(-1);
   });
 });

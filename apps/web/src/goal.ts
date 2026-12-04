@@ -48,6 +48,7 @@ export const GOAL_REASON: Record<string, string> = {
   NO_PATH: '길 없음',
   NO_POSE: '위치 모름',
   MAP_MISMATCH: '다른 지도',
+  NO_MAP: '이 층 점유판 없음',   // 판은 맞고 에이전트가 이 층 점유판을 못 읽음(Codex 재검증 05:02 · 예전엔 MAP_MISMATCH)
   LATCHED: LATCH_LINE,   // 자세 · 동작 LATCHED 와 같은 글 하나(mai 01:39)
   BAD_GOAL_OUTPUT: '목표 값 이상 · 멈춤',
   LINK_LOST: '연결 끊김 · 목표 멈춤',   // 가는 중 연결 끊김(mai 01:59): 잠금 없음 · 조종권 그대로 · 다시 붙어도 저절로 가지 않음 · 새로 찍어야 함   // 정책 목표 출력이 범위 밖 · NaN(app-lx 01:41): 선 채 · 잠금 없음 · 조종권 그대로 · 막대 입력 바로 됨

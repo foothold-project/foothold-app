@@ -92,16 +92,39 @@ export function pairWalls(field: Geo, sim: Geo, simWall: Uint8Array): Uint8Array
   }
   return out;
 }
+/** 짝 시뮬 점유판의 떨어진 작은 막힌 덩어리(4 이웃 · 상자 한 변 maxM m 이하) = 시뮬 월드의 고정물(주도로 배관 기둥 등).
+ *  현장 그림에는 줄 · 길로만 보여 「막혀서 멈췄습니다」의 까닭을 지도에서 못 찾는다(Codex 재검증 05:02 23). 상자마다 네 모서리(지도 m) */
+export function fixedBlobs(sim: Pick<MapVersion, 'width' | 'height' | 'resolution' | 'origin'>, simWall: Uint8Array, maxM = 3): P[][] {
+  const W = sim.width, H = sim.height, res = sim.resolution, [ox, oy] = sim.origin, seen = new Uint8Array(W * H), out: P[][] = [], st: number[] = [];
+  const most = Math.floor(maxM / res + 1e-9);
+  for (let i = 0; i < W * H; i++) {
+    if (!simWall[i] || seen[i]) continue;
+    let c0 = W, c1 = -1, r0 = H, r1 = -1, big = false;
+    seen[i] = 1; st.push(i);
+    while (st.length) {
+      const j = st.pop()!, c = j % W, r = (j - c) / W;
+      if (c < c0) c0 = c; if (c > c1) c1 = c; if (r < r0) r0 = r; if (r > r1) r1 = r;
+      if (c1 - c0 >= most || r1 - r0 >= most) big = true;   // 끝까지 칠해 같은 덩어리를 다시 세지 않는다
+      for (const k of [c > 0 ? j - 1 : -1, c < W - 1 ? j + 1 : -1, j - W, j + W]) if (k >= 0 && k < W * H && simWall[k] && !seen[k]) { seen[k] = 1; st.push(k); }
+    }
+    if (big) continue;
+    const x0 = ox + c0 * res, x1 = ox + (c1 + 1) * res, y1 = oy + (H - r0) * res, y0 = oy + (H - 1 - r1) * res;
+    out.push([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
+  }
+  return out;
+}
 /** 목표점 · 우회선 막힌 칸(서버 판정과 같게): 짝 시뮬 점유판(승인 시뮬 판)이 있으면 그것을 이 판 칸으로, 없으면 이 판 그림을 서버 규칙(.196)으로.
- *  짝 판을 못 받으면 이 판 그림 규칙으로. 그림도 못 읽으면 null(금지 칸만으로) */
-export async function loadOcc(v: MapVersion, places: Place[], cancel?: AbortSignal): Promise<Uint8Array | null> {
-  const world = await pairWorld(v, cancel);
+ *  짝 판을 못 받으면 이 판 그림 규칙으로. 그림도 못 읽으면 null(금지 칸만으로). fixed = 짝 판의 고정물 상자(지도 m · 짝이 없으면 []).
+ *  실기는 places 를 비워 부른다(시뮬 점유판을 쓰지 않음 · 이 판 그림 서버 규칙 · Codex 재검증 05:02 23) */
+export async function loadOccParts(v: MapVersion, places: Place[], cancel?: AbortSignal): Promise<{ wall: Uint8Array | null; fixed: P[][] }> {
+  const world = places.length ? await pairWorld(v, cancel) : null;
   const p = world ? places.filter((x) => x.building.sim_world_id === world && x.floor.provenance === 'SIMULATION' && x.floor.approved_version_id && !x.floor.archived_at && !x.building.archived_at)
     .sort((x, y) => x.floor.level - y.floor.level)[0] : undefined;
   const sim = p ? await api.version(p.floor.approved_version_id!, cancel).catch(() => null) : null;
   const sw = sim ? await loadWalls(api.imageUrl(sim.id), sim.width, sim.height) : null;
-  return sim && sw ? pairWalls(v, sim, sw) : loadWalls(api.imageUrl(v.id), v.width, v.height);
+  return sim && sw ? { wall: pairWalls(v, sim, sw), fixed: fixedBlobs(sim, sw) } : { wall: await loadWalls(api.imageUrl(v.id), v.width, v.height), fixed: [] };
 }
+export const loadOcc = async (v: MapVersion, places: Place[], cancel?: AbortSignal) => (await loadOccParts(v, places, cancel)).wall;
 
 /** 시뮬 물체(23 · 시뮬 물리로 막힘)를 막힌 칸에 더한다: 상자 안에 칸 가운데가 든 칸 = 1. 그림을 못 읽었으면(null) 물체 칸만.
  *  corners = 상자마다 네 모서리(지도 그림 px · 부른 쪽이 toPixel 로 바꿈). 물체가 없으면 받은 것 그대로 */
