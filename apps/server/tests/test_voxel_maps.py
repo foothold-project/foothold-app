@@ -465,3 +465,52 @@ def test_site_world_companion_pairs_each_field_map_with_its_own_world(maps, seed
                 assert error.value.args[:2] == (422, 'MAP_PROOF_UNAVAILABLE')
     finally:
         engine.dispose()
+
+
+def test_cleaned_field_version_inherits_the_simulator_pair(maps, seeded, monkeypatch):
+    """23 점 정리 (조정 12/05 00:27): 승인 현장 판에서 같은 틀로 고친 새 판 (base_version_id · 그림 sha 다름) 이 승인되면
+    시뮬 짝 · 시뮬 옮기기를 이어받는다. 틀(원점)이 바뀐 판은 이어받지 않는다. 되돌리면(그림 sha 만 봄) 실패."""
+    from sqlalchemy import text
+    from uuid import uuid4
+    http, headers, _ = maps
+    board = ({'sha256': '7' * 64}, [0.0, 0.0, 0.0], .1, 2100, 310)
+    monkeypatch.setattr('apps.server.fh_server.sim_maps.history_registrations', lambda: {('site_tunnel_a', 'f1'): board})
+    _, _, source_floor = tree(http, headers)
+    _, building, target_floor = tree(http, headers)
+    source_id = UUID(save(http, headers, source_floor, upload(http, headers)).json()['id'])
+    target_id = UUID(save(http, headers, target_floor, upload(http, headers)).json()['id'])
+    sha, field_geometry = ui1_factory.FIELD['site_tunnel_a']
+    grid_sha, grid_geometry = ui1_factory.simulator_grid('site_tunnel_a')
+    names = ('width', 'height', 'origin_x', 'origin_y', 'origin_yaw', 'resolution')
+    engine = create_engine(seeded['urls']['migrate'])
+    cleaned = uuid4()
+    try:
+        with Session(engine) as db, db.begin():
+            source, target = db.get(MapVersion, source_id), db.get(MapVersion, target_id)
+            source.image_sha256 = sha
+            target.provenance, target.image_sha256 = 'SIMULATION', grid_sha
+            for name, a, b in zip(names, field_geometry, grid_geometry):
+                setattr(source, name, a)
+                setattr(target, name, b)
+            floor = db.get(Floor, target.floor_id)
+            floor.provenance, floor.sim_floor_id = 'SIMULATION', 'f1'
+            db.get(Building, UUID(building)).sim_world_id = 'site_tunnel_a'
+        with Session(engine) as db, db.begin():   # 점 정리 판: 원본을 base 로, 그림만 다름 · 층 승인 판이 됨
+            cols = [c[0] for c in db.execute(text("SELECT column_name FROM information_schema.columns WHERE table_name='map_versions'"))]
+            keep = [c for c in cols if c not in ('id', 'number', 'image_sha256', 'base_version_id', 'source')]
+            db.execute(text(f"INSERT INTO map_versions (id, number, image_sha256, base_version_id, source, {', '.join(keep)}) "
+                            f"SELECT :id, number + 1, sha256(image_sha256), id, 'EDIT', {', '.join(keep)} FROM map_versions WHERE id = :src"),
+                       {'id': cleaned, 'src': source_id})
+            db.get(MapVersion, source_id).status = 'SUPERSEDED'
+            db.get(Floor, db.get(MapVersion, source_id).floor_id).approved_version_id = cleaned
+        with Session(engine) as db:
+            pair = ui1_factory.registered_yards(db, db.get(MapVersion, cleaned).org_id, 'site_tunnel_a')
+            assert pair is not None and (pair[0].id, pair[1].id) == (cleaned, target_id)
+            robot = SimpleNamespace(org_id=pair[0].org_id, sim_world_id='site_tunnel_a')
+            assert ui1_factory.simulation_companion(db, robot, pair[0], target_id, fail)[1] == target_id
+        with Session(engine) as db, db.begin():   # 원점이 바뀐 판 = 다른 틀 · 이어받지 않음
+            db.get(MapVersion, cleaned).origin_x = 5.
+        with Session(engine) as db:
+            assert ui1_factory.registered_yards(db, db.get(MapVersion, cleaned).org_id, 'site_tunnel_a') is None
+    finally:
+        engine.dispose()

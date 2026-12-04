@@ -699,10 +699,10 @@ def install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity,
         """지나온 경로 (LIST 24): 이 지도 판에서 최근 hours 시간 안에 시작한 실행의 runs.path_actual, 최근 것부터 limit 개.
         시뮬 실행은 서버가 확인한 현장 ↔ 시뮬 지도 연결 (registered_yards: 승인 현장 판과 시뮬 판이 같은 월드 m) 의
         시뮬 판일 때만 넣는다. 이름이 같은 다른 현장 · 원점이 바뀐 판은 섞지 않는다 (Codex 검증 23:56 24)."""
-        from .ui1_factory import FIELD, registered_yards
+        from .ui1_factory import FIELD, lineage, registered_yards
         user = auth[0]
         row = own(db, MapVersion, version_id, user)
-        versions = {row.id}
+        versions = {x.id for x in lineage(db, row)}   # 같은 틀로 고친 판(점 정리 · 구역 편집)은 원본 판 실행도 이어받음
         for world in FIELD:
             pair = registered_yards(db, user.org_id, world)
             if pair is not None and pair[0].id == row.id:
