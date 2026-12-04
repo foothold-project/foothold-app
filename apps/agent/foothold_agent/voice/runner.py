@@ -500,6 +500,8 @@ class Runner:
         self.stand_down_at = None  # 지금 '아래' 가 시작된 때 (아니면 None)
         self.stand_cued_at = None  # 마지막 일어섬 말 때
         self.stand_up_seen = True  # 마지막 일어섬 말 뒤 '위' 를 봄 (말이 없었으면 True)
+        # 「리모컨을 사용하여 조종 중입니다」 한 잡음에 한 번 (_remote_due): 마지막 리모컨 표본 · 이번 잡음 시작 · 마지막으로 그 말을 낸 때
+        self.remote_on_at = self.remote_grab_at = self.remote_said_at = float('-inf')
 
     def registered(self):
         """등록 (QR · 코드 페어링) 을 이 프로세스에서 막 마침: 로봇 상태가 신선해지면 한 번 알린다 (조용한 시간에도)."""
@@ -548,10 +550,14 @@ class Runner:
             text, files = CUES[name]
             pcm = self.replies.pcm(*files, chime=False)
         else:
+            if 'why-remote' in parts and not self._remote_due():  # 동작 거절 까닭: 이번 잡음에 이미 했으면 「못 함」 만
+                parts = tuple(p for p in parts if p != 'why-remote')
             files = parts
             pcm = b''.join(p for p in (self.replies.pcm(f, chime=False) for f in parts) if p is not None) or None
         self.cue_at[name] = self.now()
         self.cue_log.append(name)
+        if 'why-remote' in files:
+            self.remote_said_at = self.now()
         log.warning('voice cue %s queued', name)  # 낸 말도 한 줄 (결과는 go2_dds 「voice play ok · failed · busy」 줄, 조정 12/03 18:28)
         if not self._play(pcm, done=done, urgent=urgent, keep=name == 'stop'):
             if name not in self.missing:  # 주기 알림이 같은 줄을 되풀이하지 않게 이름마다 한 번
@@ -567,9 +573,10 @@ class Runner:
         except Exception:
             return
         prev, self.cue_prev = self.cue_prev, now
-        remote_on, remote_at = now.get('remote') is True, getattr(self, 'remote_on_at', float('-inf'))
-        remote_edge = remote_on and self.now() - remote_at >= REMOTE_REARM_S
+        remote_on = now.get('remote') is True
         if remote_on:
+            if self.now() - self.remote_on_at >= REMOTE_REARM_S:
+                self.remote_grab_at = self.now()  # REMOTE_REARM_S 넘게 쉰 뒤 다시 잡음: 새 잡음 (말 한 번 다시 열림)
             self.remote_on_at = self.now()
         self._gait_track(now)
         self._act_track(now)
@@ -626,8 +633,8 @@ class Runner:
                               # (「조종 시작」 → 「풀고 조종 시작」 팝업 전) 는 말하지 않는다
                               ('control-start', now.get('lease') is True and not now['latch']
                                and not (prev.get('lease') is True and not prev['latch'])),
-                              # 손 리모컨 조종 시작 (팀장 12/03 18:19): 켜짐 가장자리만 · 놓아 거둔 뒤 다시 잡으면 CUE_GAP_S 뒤
-                              ('remote', remote_edge and prev.get('remote') is not True),
+                              # 손 리모컨 조종 (팀장 12/03 18:19 · 12/04 12:05): 한 잡음에 처음 한 번 (_remote_due)
+                              ('remote', remote_on and self._remote_due()),
                               ('control-end', now.get('lease') is False and prev.get('lease') is True),
                               # 정책: 상태가 신선한 채로 꺼짐 → 켜짐만 (상태가 끊겼다 이어진 것은 켬이 아님)
                               # 순정 걸음 바뀜 (1002 → 2010 · 100) 도 policy_running (walkable) 을 켠다: 그때는 걸음 말 하나만.
@@ -652,6 +659,13 @@ class Runner:
             return
         if self.ready_said:  # 주기는 켜짐 인사부터 센다
             self._periodic(now)
+
+    def _remote_due(self):
+        """「리모컨을 사용하여 조종 중입니다」 를 낼 차례: 이번 잡음 (REMOTE_REARM_S 넘게 쉰 뒤 잡은 때부터) 에 아직 안 했다.
+        알림 말 · 동작 거절 까닭 · 음성 거절 대답이 한 번을 나눠 쓴다 (팀장 12/04 12:05 「계속 반복」). 잡음 밖 (키만 · 막대 표본
+        없음) 의 거절은 마지막 그 말 · 리모컨 표본에서 REMOTE_REARM_S 가 지나야 다시."""
+        return (self.remote_said_at < self.remote_grab_at
+                or self.now() - max(self.remote_said_at, self.remote_on_at) >= REMOTE_REARM_S)
 
     @staticmethod
     def _mission_edges(now, prev, real):
@@ -950,6 +964,11 @@ class Runner:
         if command in ACK and outcome == 'sent' and self.say('ack', worker=True, chime=False):
             return outcome  # 화면으로 보냄: 알아들음 말로 (동작 말은 그 동작이 시작될 때 따로)
         # 대답 소리: <한 일>-<명령>.wav → <한 일>.wav → 묶음 소리 (sound.Replies)
+        if outcome == 'remote_active':
+            if not self._remote_due():  # 이번 잡음에 리모컨 말을 이미 함: 「지금은 명령을 수행할 수 없습니다」 만
+                self.say('refused', worker=True)
+                return outcome
+            self.remote_said_at = self.now()
         self.say(f'{outcome}-{command}', outcome, REPLY.get(outcome, 'error'), worker=True)
         return outcome
 

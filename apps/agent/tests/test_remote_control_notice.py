@@ -119,3 +119,56 @@ def test_voice_move_while_remote_is_refused_with_reason_but_stop_still_works():
     a = SessionActor(session, NS(_emit=lambda _: None), NS(allowed=lambda: True, epoch=0), ready=lambda: True)
     touch(now, session, 100, stick=True)
     assert a.busy_reason() == 'remote_active' and REPLY['remote_active'] == 'remote_active'
+
+
+def test_why_remote_once_per_grab_shared_by_cue_refusal_and_voice_reply(tmp_path):
+    # 팀장 12/04 12:05 「리모컨을 사용하여 조종 중입니다」 계속 반복: 알림 말 · 동작 거절 까닭 · 음성 거절 대답이 한 잡음에 한 번을 나눠 쓴다
+    from foothold_agent.voice.runner import REMOTE_REARM_S
+    relay = lambda wav: {'command': 'forward', 'outcome': 'remote_active'}
+    r, io, actor = voice_rig(tmp_path, ['why-remote', 'act-no', 'remote_active', 'refused'], relay=relay)
+    io.gate.set()
+    r.ready_said, r.periodic_at = True, r.now()
+    actor.state.update(remote=False, action_result=None)
+
+    def step(**change):
+        actor.state.update(change)
+        r.feed(sound.CUE_TICK)
+        wait_for(lambda: not r._speaking())
+        out, io.played[:] = list(io.played), []
+        return out
+    assert step() == []
+    assert step(remote=True) == ['why-remote']
+    for _ in range(20):                                  # 리모컨 활성 표본을 연달아: 추가 0
+        r.cue_at.clear()
+        assert step(remote=True) == []
+    # 같은 잡음 안의 앱 동작 거절 (REMOTE_ACTIVE): 「못 함」 만, 까닭 (리모컨 말) 은 빼고
+    assert step(action_result=('req-1', 'Sit', 'REJECTED', 'REMOTE_ACTIVE')) == ['act-no']
+    # 같은 잡음 안의 음성 명령 거절: 「지금은 명령을 수행할 수 없습니다」 만
+    r.handle(b'\1\0' * 1600)
+    wait_for(lambda: not r._busy() and not r._speaking())
+    assert io.played == ['refused']
+    io.played[:] = []
+    # 놓고 REMOTE_REARM_S 쉰 뒤 다시 잡으면 한 번 더 (그 뒤 거절 까닭은 다시 빠짐)
+    assert step(remote=False) == []
+    r.remote_on_at -= REMOTE_REARM_S
+    r.remote_said_at -= REMOTE_REARM_S
+    r.cue_at.clear()
+    assert step(remote=True) == ['why-remote']
+    assert step(action_result=('req-2', 'Sit', 'REJECTED', 'REMOTE_ACTIVE')) == ['act-no']
+    r.close()
+
+
+def test_voice_reply_says_remote_when_not_yet_said_this_grab(tmp_path):
+    relay = lambda wav: {'command': 'forward', 'outcome': 'remote_active'}
+    r, io, actor = voice_rig(tmp_path, ['why-remote', 'remote_active', 'refused'], relay=relay)
+    io.gate.set()
+    r.ready_said, r.periodic_at = True, r.now()
+    r.handle(b'\1\0' * 1600)
+    wait_for(lambda: not r._busy() and not r._speaking())
+    assert io.played == ['remote_active']                # 처음: 까닭 말
+    io.played[:] = []
+    r.busy_until = 0
+    r.handle(b'\1\0' * 1600)
+    wait_for(lambda: not r._busy() and not r._speaking())
+    assert io.played == ['refused']                      # 곧 다시: 되풀이하지 않음
+    r.close()
