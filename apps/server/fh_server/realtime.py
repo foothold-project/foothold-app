@@ -3967,7 +3967,9 @@ class Realtime:
                     if accepted and self.clock() - peer.path_sample_at >= 1:
                         peer.path_sample_at = self.clock()
                         if peer.record_pose is not None and not peer.run_reports.full():
-                            peer.run_reports.put_nowait(('pose', peer.record_pose, now()))
+                            # 자취 점에 그때 배터리도 (LIST 31 · 실제 보고서 끝 배터리 = 마지막 점의 soc)
+                            soc = (peer.state.get('battery') or {}).get('soc')
+                            peer.run_reports.put_nowait(('pose', {**peer.record_pose, 'soc': soc} if soc is not None else peer.record_pose, now()))
                     if accepted and msg.devices_changed is not None:
                         self.inventory.submit(rid, [d.model_dump(mode='json') for d in msg.devices_changed],
                             None, digest(ws.headers.get('authorization', '')[7:]))

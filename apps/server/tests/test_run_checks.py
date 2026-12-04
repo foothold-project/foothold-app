@@ -35,7 +35,7 @@ def test_history_checks_overlap_contact_dup_and_falls(scenario):
         mv = s['started']['map_version_id']
         t0 = run.started_at
         point = lambda dt, x: {'at': (t0 + timedelta(seconds=dt)).isoformat(), 'x': x, 'y': 0., 'map_version_id': mv}
-        run.path_actual = [point(0, 0.), point(1, 1.), point(2, 2.)]
+        run.path_actual = [point(0, 0.), {**point(1, 1.), 'soc': 62.0}, {**point(2, 2.), 'soc': 61.5}]   # soc = LIST 31 끝 배터리
         run.ended_at = t0 + timedelta(seconds=3)
         db.flush()
         other = uuid4()
@@ -57,6 +57,7 @@ def test_history_checks_overlap_contact_dup_and_falls(scenario):
     assert c['closest_m'] == 0.3 and c['closest_robot'] == 'theirs' and c['overlaps'] == 1 and c['contacts'] == 1
     assert c['falls'] == 1 and c['dup_last_ended_at'] is None and c['dup_inspect_min'] == 240
     assert c['wall_hits'] is None or isinstance(c['wall_hits'], int)
+    assert c['walk_m'] == 2.0 and c['end_battery_pct'] == 61.5   # LIST 31: 실제 보고서 걸은 거리 · 끝 배터리
 
 
 def test_rehearsal_run_events_only_in_its_report(scenario):
