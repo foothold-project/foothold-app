@@ -169,9 +169,12 @@ export function compareNumbers(c: NonNullable<Compare['v']>, running: boolean) {
   const pm = c.plan?.run.minutes ?? null, rm = c.a.minutes, pb = c.plan?.run.end_battery_pct ?? null, rb = c.a.end_battery_pct;
   const ok = c.a.points.filter((p) => p.result === 'OK').length, late = firstLate(c.rows);
   const warn = c.events.filter((e) => e.severity !== 'INFO').length, info = c.events.length - warn;
-  const took = pm != null && rm != null ? { v: `${Math.round(pm)} → ${Math.round(rm)} 분`, s: sign(Math.round(rm) - Math.round(pm), '분'), up: rm - pm >= 1 }
-    : rm != null ? { v: `${Math.round(rm)} 분`, s: '모의 실행을 돌리면 예행과 비교', up: false } : { v: pm != null ? `${Math.round(pm)} 분 →` : '진행 중', s: running ? '임무가 끝나면 예행과 비교' : '', up: false };
+  // 걸은 거리 = 서버 끝난 실행 점검(walk_m) · 네 칸 배치는 그대로 두고 걸린 시간 아래 줄에(Codex 검증 31)
+  const walk = c.a.walk_m != null ? `걸은 거리 ${Math.round(c.a.walk_m).toLocaleString('ko-KR')} m` : '';
+  const took = pm != null && rm != null ? { v: `${Math.round(pm)} → ${Math.round(rm)} 분`, s: [sign(Math.round(rm) - Math.round(pm), '분'), walk].filter(Boolean).join(' · '), up: rm - pm >= 1 }
+    : rm != null ? { v: `${Math.round(rm)} 분`, s: walk || '모의 실행을 돌리면 예행과 비교', up: false } : { v: pm != null ? `${Math.round(pm)} 분 →` : '진행 중', s: running ? '임무가 끝나면 예행과 비교' : '', up: false };
   const bat = pb != null && rb != null ? { v: `${batPct(pb)} → ${batPct(rb)} %`, s: sign(batPct(rb) - batPct(pb), '%'), up: rb < pb - 1 }
+    : rb != null ? { v: `${batPct(rb)} %`, s: '예행이 없어 실제 값만', up: false }   // 짝 예행 없음 = 실제 값을 「기록 없음」 으로 가리지 않음(Codex 검증 31)
     : { v: pb != null ? `${batPct(pb)} %` : running ? '임무 끝난 뒤' : '기록 없음', s: running ? '끝 배터리는 임무가 끝나면 나옴' : '이 실행은 배터리 값을 남기지 않음', up: false };
   const pts = { v: `${ok} / ${c.a.points.length || c.plan?.run.points.filter((p) => p.name).length || 0}`, s: late ? `${late} 번 지점부터 늦어짐` : c.plan ? '예행과 1 분 안' : '', up: !!late };
   const ev = { v: String(c.events.length), s: c.events.length ? [warn && `주의 ${warn}`, info && `정보 ${info}`].filter(Boolean).join(' · ') : '주의 0 · 위험 0' };

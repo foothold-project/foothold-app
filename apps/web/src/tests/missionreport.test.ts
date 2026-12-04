@@ -5,7 +5,7 @@
 //  4 저장: 서버가 없으면(404) 이 브라우저에만 · 같은 id 409 는 서버에 있음 · 읽기는 서버 먼저, 이 브라우저 것과 id 로 합침
 import { beforeEach, describe, expect, it } from 'vitest';
 import { REPORT_FORMAT, dayRows, findReports, firstLate, planFor, sideRows, storeReport, type MissionReport, type ReportRun } from '../screens/rehearsereport';
-import { diffText, measured, minSec } from '../screens/missionreport';
+import { compareNumbers, diffText, measured, minSec } from '../screens/missionreport';
 
 const run = (p: Partial<ReportRun>): ReportRun => ({ slot_id: null, run_id: null, scenario_id: 'A', robot_id: 'K1', start: '2026-12-02T06:50:00.000Z', end: null, minutes: null, end_battery_pct: null, walk_m: null, points: [], tasks: [], ...p });
 const rep = (id: string, runs: ReportRun[], made_at = '2026-12-02T06:00:00.000Z', kind: MissionReport['kind'] = 'REHEARSAL'): MissionReport =>
@@ -84,5 +84,20 @@ describe('실제 보고서 끝 배터리 · 걸은 거리(LIST 31)', () => {
     expect(measured({ checks: { walk_m: 412.3, end_battery_pct: 61.5 } as never })).toEqual({ end_battery_pct: 61.5, walk_m: 412.3 });
     expect(measured({ checks: { walk_m: null, end_battery_pct: null } as never })).toEqual({ end_battery_pct: null, walk_m: null });
     expect(measured({} as never)).toEqual({ end_battery_pct: null, walk_m: null });
+  });
+});
+
+describe('실제 보고서 네 수치 · 짝 예행 없음(Codex 검증 31)', () => {
+  const run = (p: Partial<ReportRun>) => ({ slot_id: null, run_id: 'r', scenario_id: 's', robot_id: 'k', start: '2026-12-04T10:00:00Z', end: '2026-12-04T10:20:00Z', minutes: 20, end_battery_pct: 78, walk_m: 412.4, points: [], tasks: [], ...p }) as ReportRun;
+  const c = (a: ReportRun) => ({ a, plan: null, rows: [], events: [] }) as never;
+  it('끝 배터리 실제 78 % 는 「기록 없음」 이 아니라 78 % · 걸은 거리 412 m 가 걸린 시간 아래 줄', () => {
+    const n = compareNumbers(c(run({})), false);
+    expect(n.bat.v).toBe('78 %');
+    expect(n.took.s).toBe('걸은 거리 412 m');
+  });
+  it('값이 없는 옛 실행은 그대로 「기록 없음」 · 거리 줄 없음', () => {
+    const n = compareNumbers(c(run({ end_battery_pct: null, walk_m: null })), false);
+    expect(n.bat.v).toBe('기록 없음');
+    expect(n.took.s).toBe('모의 실행을 돌리면 예행과 비교');
   });
 });
