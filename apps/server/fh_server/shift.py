@@ -72,6 +72,7 @@ VARIABLE_WHY = ('FALLEN', 'RUN_FAILED', 'MISSION_FAILED', 'BREAKDOWN')  # 변수
 WALK_PCT_H = 41.0                   # 걷기 38~41 %/h (8830 12/04), 위쪽을 쓴다
 STAND_PCT_H = 38.8 / 236.8 * 100    # 서 있기 BATTERY.standbyW 38.8 W / 236.8 Wh (점검 칸은 충전이 꺼진다)
 DOCK_WALK = timedelta(minutes=10)   # 자리에서 나와 충전 자리까지 (가정)
+AUTO_CHARGE = '자동 충전'   # open_charge 칸 memo 머리 (자리 칸과 구분, take_seat 가 비킴)
 SWAP_MARGIN = 5                     # battery_low_pct 위 여유 (%p)
 
 
@@ -594,6 +595,15 @@ def take_seat(factory, org_id, from_slot_id, to_robot_id, at, times, ahead=False
         if not ahead:
             src.shift_group, dst.shift_group = 'STANDBY', 'ON_DUTY'
         until = next_change(at, times)
+        # 받은 로봇의 자동 충전 칸 (open_charge, 자리 칸 아님) 은 자리 칸에 비켜 준다: 겹치면 자리 칸이 내준 로봇에 남아
+        # (kept) 받은 근무 로봇은 그 마디 칸이 없고 대기조가 충전 · 점검을 했다 (하루치 실측 12/04 주간 1 쪽 37 %)
+        for own in db.scalars(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == dst.id,
+                ScheduleSlot.kind == 'BATTERY_SWAP', ScheduleSlot.memo.startswith(AUTO_CHARGE), ScheduleSlot.end_at > at,
+                *((ScheduleSlot.start_at < until,) if until is not None else ())).with_for_update()):
+            if own.start_at < at:
+                own.end_at = at
+            else:
+                db.delete(own)
         seat = ScheduleSlot.kind.in_(('BATTERY_SWAP', 'MAINTENANCE', 'CONFIRMED'))
         rows = db.scalars(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == src.id,
             ScheduleSlot.start_at >= (source_slot.start_at if ahead else source_slot.end_at), ScheduleSlot.run_state.is_(None),
@@ -1203,7 +1213,7 @@ def open_charge(factory, org_id, robot_id, soc, at, reason, min_pct=None, low_pc
         if end <= at:
             return None
         row = ScheduleSlot(org_id=org_id, robot_id=robot.id, kind='BATTERY_SWAP', start_at=at, end_at=end,
-                           memo=f'자동 충전 · 배터리 {round(soc)} %', created_by=robot.owner_user_id)
+                           memo=f'{AUTO_CHARGE} · 배터리 {round(soc)} %', created_by=robot.owner_user_id)
         db.add(row)
         db.flush()
         db.add(render(db, Event(org_id=org_id, category='RUN', code='SHIFT_CHARGE_STARTED', severity='INFO',

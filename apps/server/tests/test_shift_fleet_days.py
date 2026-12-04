@@ -222,6 +222,8 @@ def test_fleet_days(demo, seeded, monkeypatch):
                                 'SHIFT_CHANGED', 'SHIFT_CHARGE_STARTED')))):
             key = code + (':' + str((data or {}).get('kind') or (data or {}).get('reason') or '') if code != 'SHIFT_CHANGED' else '')
             codes[key] = codes.get(key, 0) + 1
+            if code == 'SHIFT_SEAT_TAKEN' and (data or {}).get('kept'):
+                codes['SHIFT_SEAT_TAKEN:kept'] = codes.get('SHIFT_SEAT_TAKEN:kept', 0) + 1   # 자리 칸이 내준 로봇에 남음
         names = dict(db.execute(select(Robot.id, Robot.name).where(Robot.org_id == seeded['org'])).all())
         near = [(at.astimezone(D.TZ).strftime('%m-%d %H:%M:%S'), code, names.get(rid), {k: (data or {}).get(k) for k in
                  ('reason', 'from_robot_id', 'ahead', 'kind', 'action')}) for at, code, rid, data in db.execute(select(
