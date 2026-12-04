@@ -182,6 +182,22 @@ def test_classic_not_seen_after_sdk_ack_refuses_scan():
     assert session.mapping.frames == [('refuse', SID, 'SCAN_GAIT_FAILED', '다시 누르기')]
     assert not session.scanning()
 
+def test_gait_request_left_pending_refuses_scan_after_limit():
+    """조선대 12/04: 몸 표본이 끊겨 Classic 바꾸기가 접수되지 않으면 start 를 붙잡지 않고 SCAN_PENDING_S 뒤 닫게 한다."""
+    (clock, sink, _, _, session, _, measured, frame), calls = scan_rig()
+    slam(frame, 'start', gait='classic')
+    assert sink.gait.pending is not None and session.mapping.frames == []
+    for _ in range(31):   # 0.25 초마다 서버 ping (끊김 없는 연결), 7.75 초까지는 붙잡고 있다
+        clock.value += 0.25
+        frame('ping')
+    assert session.mapping.frames == [] and session.scanning()
+    clock.value += 0.25
+    frame('ping')
+    assert sink.gait_result['status'] == 'RUNNING'   # 바꾸기는 아직 끝나지 않았다: 닫은 것은 SCAN_PENDING_S
+    assert session.mapping.frames == [('refuse', SID, 'SCAN_GAIT_FAILED', '다시 누르기')]
+    assert not session.scanning()
+
+
 def test_onboard_scanning_spans_start_pause_until_save_or_cancel(tmp_path):
     # 실제 지도 길 (OnboardRuntime). 새 서버의 gait 칸은 지도 길이 보지 않는다 (옛 에이전트도 같은 길로 받는다).
     from test_slam_mapping import runtime, command
