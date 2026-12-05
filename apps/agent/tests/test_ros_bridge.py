@@ -462,3 +462,27 @@ def test_apply_stop_does_not_wait_for_publisher_and_supersedes_inflight_motion()
         thread.join(timeout=1)
     assert not thread.is_alive()
     assert outputs[-2:] == [("velocity", Z), ("stop",)]
+
+
+def test_sim_soft_deadline_zeroes_without_stop_and_resumes_on_next_command():
+    """시뮬 몸 (soft_deadline): 명령 적용 시한을 넘기면 속도 0 만, STOP · 잠금 없음. 다음 명령은 그대로 이어 간다
+    (팀장 12/01 · 12/04, 격리 12/06 06:46 CPU 부족 STOP_LATCHED)."""
+    clock = Clock()
+    outputs = []
+    sink = RosSink(lambda v: outputs.append(("velocity", v)), lambda: outputs.append(("stop",)),
+                   lambda: outputs.append(("resume",)), now=clock, watchdog=False, soft_deadline=True)
+    activate(sink, outputs)
+    sink.apply(MotionCommand(velocity=(0.6, 0, 0)))
+    sink.flush()
+    outputs.clear()
+    clock.t = 0.3
+    sink.check_watchdog()
+    sink.flush()
+    assert ("stop",) not in outputs and ("velocity", Z) in outputs, outputs
+    outputs.clear()
+    clock.t = 0.35
+    sink.apply(MotionCommand(velocity=(0.4, 0, 0)))
+    for t in (0.4, 0.5, 0.6):
+        clock.t = t
+        sink.flush()
+    assert outputs and outputs[-1] == ("velocity", (0.4, 0.0, 0.0)), outputs
