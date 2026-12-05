@@ -244,14 +244,16 @@ class RawRecorder:
                 if upload:
                     self.start_upload(job[0])
 
+    def ready_or_starting(self, check):
+        # 스캔 시작 (Point-LIO 다시 켜기 · IMU 초기화, 최대 30 초) 동안에도 원본을 녹화한다: 서버가 원본으로 지도를 다시
+        # 만들므로 누른 순간부터 쌓인다 (팀장 12/05 「누르면 20 초 기다린 뒤 시작」). 시작이 실패하면 상태가 바뀌어 멈춘다.
+        return self.services.status == 'STARTING' or getattr(self.services, check, self.services.receiving_ready)()
+
     def record(self, job):
-        while self.wanted(job) and self.allowed() and self.services.status == 'STARTING':
-            self.wake.wait(self.poll_interval)
-            self.wake.clear()
         if not self.wanted(job) or not self.allowed():
             self.publish(job, 'STOPPED', 'observation_unavailable')
             return
-        if not getattr(self.services, 'raw_start_ready', self.services.receiving_ready)():
+        if not self.ready_or_starting('raw_start_ready'):
             self.publish(job, 'SKIPPED', 'services_not_owned')
             return
         process, path, size = None, None, 0
@@ -318,7 +320,7 @@ class RawRecorder:
                 if not self.allowed():
                     status, cause = 'STOPPED', 'observation_unavailable'
                     break
-                if not getattr(self.services,'recording_ready',self.services.receiving_ready)():
+                if not self.ready_or_starting('recording_ready'):
                     status, cause = 'STOPPED', 'services_ended'
                     break
                 # Progress reads the size without walking disk on the mapping lane.
