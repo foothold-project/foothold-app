@@ -273,7 +273,13 @@ def charging(factory, org_id, at):
     child, whose battery then rises at the charger rate (apps/simagent/vitals.mjs CHARGER)."""
     with factory() as db:
         robots = list(db.scalars(select(Robot.id).where(Robot.org_id == org_id, Robot.simulation.is_(True),
-            Robot.demo.is_(True) | Robot.shift_crew.is_(None), Robot.archived_at.is_(None))))  # 고정 시뮬 (shift.fixed_walk) 도
+            Robot.demo.is_(True), Robot.archived_at.is_(None))))
+        # 고정 시뮬 (shift.fixed_walk) 은 그 틱이 연 충전 칸 동안만 (다른 데모 아닌 시뮬은 그대로 충전 없음)
+        fixed = list(db.scalars(select(ScheduleSlot.robot_id).join(Robot, Robot.id == ScheduleSlot.robot_id).where(
+            ScheduleSlot.org_id == org_id, ScheduleSlot.kind == 'BATTERY_SWAP', ScheduleSlot.memo.startswith(shift.FIXED_MEMO),
+            ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at, Robot.simulation.is_(True), Robot.shift_crew.is_(None),
+            Robot.archived_at.is_(None))))
+        robots += [r for r in fixed if r not in robots]
         if not robots:
             return {}
         ends = {}
