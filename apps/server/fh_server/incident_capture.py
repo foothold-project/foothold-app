@@ -215,6 +215,21 @@ def poster(ffmpeg, video, directory):
         pending.unlink(missing_ok=True)
 
 
+def camera_missing(shots, at, end):
+    """Why the front camera frames cannot carry the event window, or None when they can: no_frames (nothing arrived,
+    the agent did not upload its camera), late_start (first frame after the event), short (ends over 1 s before the
+    window), gap (a hole over 1 s inside it)."""
+    if not shots:
+        return 'no_frames'
+    if shots[0][0] > at:
+        return 'late_start'
+    if shots[-1][0] < min(end, at + POST) - timedelta(seconds=1):
+        return 'short'
+    if any(b[0] - a[0] > timedelta(seconds=1) for a, b in zip(shots, shots[1:])):
+        return 'gap'
+    return None
+
+
 def write_clip(factory, root, ffmpeg, render, item, camera, joints):
     """Keep one event window. Returns the source written, or None when nothing covered the event."""
     ev = item.event
@@ -234,8 +249,8 @@ def write_clip(factory, root, ffmpeg, render, item, camera, joints):
     with TemporaryDirectory(prefix='.incident-', dir=root) as directory:
         video = None
         shots = camera.between(start - timedelta(seconds=1), end) if camera is not None else []
-        camera_ok = (not robot.simulation and shots and shots[0][0] <= ev.at and shots[-1][0] >= min(end, ev.at + POST) - timedelta(seconds=1)
-                     and all(b[0] - a[0] <= timedelta(seconds=1) for a, b in zip(shots, shots[1:])))
+        missing = None if robot.simulation else camera_missing(shots, ev.at, end)
+        camera_ok = not robot.simulation and missing is None
         # H10 (Codex 12/05 21:42 막음 A): 앞 카메라가 사건 + 5 초에 못 미치면 (+4.18 초에서 끊김 → 꼬리 +4.38 초) 그 꼬리를 싣지 않고,
         # 더 멀리 닿는 관절 그림으로 간다. 둘 다 모자라면 더 멀리 닿는 쪽.
         camera_stop = shots[-1][0] + FRAME_INTERVAL if shots else None
@@ -250,6 +265,9 @@ def write_clip(factory, root, ffmpeg, render, item, camera, joints):
             stop = first + timedelta(seconds=len(frames) / JOINT_RATE_HZ)
         if video is None:
             return None
+        if missing is not None:
+            # 실기 사건이 앞 카메라 대신 관절 그림이 된 까닭을 서버 기록에 남긴다 (REMAINING 4: EDU 12 건 모두 관절 영상, 원인 미확인).
+            log.warning('INCIDENT_CLIP camera_unused event=%s reason=%s frames=%d source=%s', ev.id, missing, len(shots), source)
         recovered = item.recovered_at if item.recovered_at and first <= item.recovered_at <= stop else None
         retain_video(root, robot, ev, video, source, first, stop, recovered)
         if frames:

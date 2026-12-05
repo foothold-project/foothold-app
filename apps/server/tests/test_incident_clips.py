@@ -483,3 +483,16 @@ def test_recorder_waits_for_the_front_camera_to_reach_five_seconds(monkeypatch, 
     assert (saved == []) is waits
     if waits:
         assert item.handle is not None
+
+
+def test_camera_missing_names_why_a_real_clip_is_drawn_from_joints():
+    """REMAINING 4 (EDU 12 건 모두 관절 영상): 앞 카메라를 못 쓴 까닭을 이름으로 (no_frames · late_start · short · gap)."""
+    from apps.server.fh_server import incident_capture as I
+    at = datetime(2026, 12, 6, 6, 0, 0, tzinfo=timezone.utc)
+    end = at + I.POST
+    full = [(at + timedelta(seconds=-10 + k * .2), b'j') for k in range(76)]
+    assert I.camera_missing(full, at, end) is None
+    assert I.camera_missing([], at, end) == 'no_frames'
+    assert I.camera_missing(full[60:], at, end) == 'late_start'
+    assert I.camera_missing(full[:60], at, end) == 'short'
+    assert I.camera_missing(full[:20] + full[30:], at, end) == 'gap'
