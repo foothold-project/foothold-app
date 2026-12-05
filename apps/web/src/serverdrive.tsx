@@ -75,8 +75,7 @@ export const fits = (f: Schema, v: unknown, root: Schema = f): boolean => {
  *  아는 칸의 필수 · 타입 · 범위 · 안쪽 칸 엄격함은 그대로. 속도 상한은 서버도 따로 거른다 */
 const SETTINGS_SCHEMA = { ...(orgSettingsSchema as Schema), additionalProperties: true } as Schema;
 export const isSettings = (o: unknown): o is OrgSettings => fits(SETTINGS_SCHEMA, o);
-// 전후는 ↑ · ↓ 만 (팀장 11/30 01:06 「이동에서 W,S 는 빼줄래?」)
-export const KEY: Record<string, Tok> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', KeyA: 'rotl', KeyD: 'rotr' };
+export const KEY: Record<string, Tok> = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', KeyA: 'rotl', KeyD: 'rotr' };
 /** 옆걸음(← / →)이 조직 속도 설정(옆 상한·빠른 조종 끔)에 막혀 0 을 보낼 때 까닭 한 줄. 폰(drive.tsx)·PC 같은 문구 */
 export const SIDE_BLOCK = '옆걸음은 조직 속도 설정(옆 상한)이 허락하지 않아 입력을 0으로 보냅니다.';
 /** 표에 없는 키 조합(W+Q·A+Q·W+S·Q+E 등)은 0. 말없이 멈추지 않게 까닭 한 줄(폰·PC 같은 문구) */

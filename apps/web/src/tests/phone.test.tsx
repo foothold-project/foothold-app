@@ -218,17 +218,17 @@ describe('시뮬 조종 화면 — 컴퓨터 키(10-29 컴퓨터는 화살표, �
     expect(box.textContent).toContain('옆걸음은 아직 지원하지 않습니다');
     await key('keyup', 'ArrowLeft'); await key('keyup', 'ArrowUp');
     expect(await cmd()).toMatchObject({ vx: 0, vy: 0, wz: 0 });
-    await key('keydown', 'ArrowUp', { ctrlKey: true });
+    await key('keydown', 'KeyW', { ctrlKey: true });
     expect(await cmd()).toMatchObject({ vx: 0 });
     const input = document.createElement('input'); document.body.append(input); input.focus();
-    await key('keydown', 'ArrowUp', { target: input });
+    await key('keydown', 'KeyW', { target: input });
     expect(await cmd()).toMatchObject({ vx: 0 });
     input.remove();
   });
 
   it('STOP 중 키 무시, 잠금 해제 뒤에도 쥐고 있던 키로는 재개 없음(다시 눌러야), 창 흐림 = 0', async () => {
     const a = await launch({ ...welcome(), limits: CONT }); await drive(a);
-    await key('keydown', 'ArrowUp');
+    await key('keydown', 'KeyW');
     expect((await cmd()).vx).toBeCloseTo(0.6, 5);
     await click($('[data-stop]'));
     expect(a.of('stop')).toHaveLength(1);
@@ -239,19 +239,19 @@ describe('시뮬 조종 화면 — 컴퓨터 키(10-29 컴퓨터는 화살표, �
     expect(a.of('cmd').slice(n).every((m) => m.vx === 0 && m.wz === 0)).toBe(true);
     await unlockTap();
     await recv(a, phoneState({ ...held, latched: false, stop_gen: 2 }));
-    await key('keydown', 'ArrowUp', { repeat: true });
+    await key('keydown', 'KeyW', { repeat: true });
     expect(await cmd()).toMatchObject({ vx: 0, wz: 0 });
-    await key('keyup', 'ArrowUp'); await key('keydown', 'ArrowUp');
+    await key('keyup', 'KeyW'); await key('keydown', 'KeyW');
     expect((await cmd()).vx).toBeCloseTo(0.6, 5);
     act(() => { window.dispatchEvent(new Event('blur')); });
     expect(await cmd()).toMatchObject({ vx: 0, wz: 0 });
-    await key('keydown', 'ArrowUp', { repeat: true });
+    await key('keydown', 'KeyW', { repeat: true });
     expect(await cmd()).toMatchObject({ vx: 0 });
   });
 
   it('메뉴가 열리면(입력 0 규칙) 누른 키를 버리고 새 키도 무시', async () => {
     const a = await launch({ ...welcome(), limits: CONT }); await drive(a);
-    await key('keydown', 'ArrowUp');
+    await key('keydown', 'KeyW');
     expect((await cmd()).vx).toBeCloseTo(0.6, 5);
     await click($('[data-sim-menu]'));
     expect(await cmd()).toMatchObject({ vx: 0 });
@@ -1242,8 +1242,8 @@ describe('시뮬 조종 화면 덮개(10-23 — 다시 들어가기·설정 메�
     expect($('[data-sim="small"]')).toBeTruthy();   // 띄우기 카드 자리 = 작은 창 안내(다시 연결 단추 없음)
     expect(btn('조종 화면 띄우기')).toBeUndefined();
     const c0 = a.of('cmd').length;
-    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp', bubbles: true, cancelable: true })); }); await wait(120);
-    act(() => { window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowUp', bubbles: true, cancelable: true })); });
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true, cancelable: true })); }); await wait(120);
+    act(() => { window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', bubbles: true, cancelable: true })); });
     expect(a.of('cmd')).toHaveLength(c0);
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
     expect($('[data-stop]')).toBeTruthy();
@@ -2022,7 +2022,7 @@ describe('앱 전체 오류 안내 화면의 STOP', () => {
     await recv(a, welcome());
     await drive(a);
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp', bubbles: true, cancelable: true })); });   // 폰 조종 화면(SimDrive)도 컴퓨터 키를 받음 · 조이스틱은 스스로 0 이 되어 이 줄을 못 잼
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true, cancelable: true })); });   // 폰 조종 화면(SimDrive)도 컴퓨터 키를 받음 · 조이스틱은 스스로 0 이 되어 이 줄을 못 잼
     await wait(120);
     expect(vx(a.of('cmd').slice(-1)[0])).toBeGreaterThan(0);   // 깨지기 전: 누른 입력이 실제로 나가고 있음
     boom.app = true;

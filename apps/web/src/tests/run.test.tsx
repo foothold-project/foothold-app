@@ -530,10 +530,10 @@ describe('시나리오 실행 — PC 총괄 시뮬', () => {
     expect(a.of('run.start')[0]).toMatchObject({ scenario_id: 's-a', scenario_version: 3, floor_id: 'f-1', map_version_id: 'v-1', lease_id: LEASE });
     await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id) }));
     const cmds = a.of('cmd').length;
-    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp', key: 'ArrowUp', bubbles: true })); });
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', key: 'w', bubbles: true })); });
     await wait(200);
     expect(a.of('cmd').length).toBe(cmds);
-    act(() => { window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowUp', key: 'ArrowUp', bubbles: true })); });
+    act(() => { window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', key: 'w', bubbles: true })); });
     expect(visible()).toContain('시나리오 이동 중 · 지점 1/3');
     expect($('[data-run-acts]')!.textContent).toBe('일시정지취소');
     // 실행 칸 하나(QA R3): 상태·진행 막대·단추·시나리오 고르기가 같은 칸, 조종권 단추는 칸 밖

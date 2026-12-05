@@ -79,7 +79,7 @@ describe('워커 멈춤 · 누른 채', () => {
     serve('r7');
     click(btn('조종'));
     click(btn('조종 시작')); click($('[data-restart-ask] button.dpri')!); tick(100);
-    const after = stallWhileHeld('ArrowUp');
+    const after = stallWhileHeld('KeyW');
     expect(after.length).toBeGreaterThan(0);
     expect(after[0]).toEqual([1.5, 0, 0]);
     expect(after.every(moving)).toBe(true);
@@ -91,7 +91,7 @@ describe('워커 멈춤 · 누른 채', () => {
     serve('r3', 'r7', 'r1');
     click(btn('조종'));
     click(btn('조종 시작')); click($('[data-restart-ask] button.dpri')!); tick(100);
-    const after = stallWhileHeld('ArrowUp');
+    const after = stallWhileHeld('KeyW');
     expect(after.length).toBeGreaterThan(0);
     expect(after[0]).toEqual([1.5, 0, 0]);
     expect(after.every(moving)).toBe(true);

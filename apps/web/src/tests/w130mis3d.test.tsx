@@ -15,7 +15,9 @@ import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MapVersion } from '../../../contracts/ts';
 import { PICK_NOTE } from '../goalpick';
-import { MissionMap3D, WALK, floorAtOf, surfaceAt, viewPx, walkKey, type Proj } from '../screens/missionsu6map3d';
+import { MissionMap3D, WALK, floorAtOf, surfaceAt, viewPx, walkKey, type Cam3, type Proj } from '../screens/missionsu6map3d';
+import { KEY as SD_KEY } from '../serverdrive';
+import { KEYS as SIM_KEYS } from '../simdrive';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -107,7 +109,7 @@ describe('W130 시험 1 · 2 · 3: 3D 칸 안 걷기(가짜 WebGL)', () => {
   let root: Root | null = null, host: HTMLDivElement | null = null, undo: (() => void) | null = null;
   afterEach(() => { act(() => root?.unmount()); host?.remove(); undo?.(); root = null; host = null; vi.useRealTimers(); });
   const V = { id: 'vh', model_sha256: 'cd'.repeat(32), model_floor_z: -0.02, features: { zones: [], waypoints: [], connectors: [], edits: [] } } as unknown as MapVersion;
-  async function mount() {
+  async function mount(cam3?: Cam3) {
     const a = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')!, b = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight')!;
     Object.defineProperty(Element.prototype, 'clientWidth', { configurable: true, get: () => W });
     Object.defineProperty(Element.prototype, 'clientHeight', { configurable: true, get: () => H });
@@ -118,7 +120,7 @@ describe('W130 시험 1 · 2 · 3: 3D 칸 안 걷기(가짜 WebGL)', () => {
     fake.root = house();
     host = document.createElement('div'); document.body.append(host); root = createRoot(host);
     let p: Proj | null = null;
-    await act(async () => { root!.render(<MissionMap3D v={V} ready={(x) => { p = x; }} off={(w) => { throw new Error(`off: ${w}`); }}><input data-t aria-label="글" /></MissionMap3D>); });
+    await act(async () => { root!.render(<MissionMap3D v={V} cam3={cam3} ready={(x) => { p = x; }} off={(w) => { throw new Error(`off: ${w}`); }}><input data-t aria-label="글" /></MissionMap3D>); });
     for (let k = 0; k < 8 && !p; k++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     expect(p).toBeTruthy();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
@@ -145,6 +147,17 @@ describe('W130 시험 1 · 2 · 3: 3D 칸 안 걷기(가짜 WebGL)', () => {
     expect(c3[3]).not.toBeCloseTo(yaw0, 2);   // ← → = 바라볼 점 둘레로 돌기(마우스 돌리기와 같은 중심): 높이는 그대로
     expect(Math.abs(c3[2] - c2[2])).toBeLessThan(1e-6);
     const e = key(el, 'ArrowDown'); expect(e.defaultPrevented).toBe(true); key(el, 'ArrowDown', 'keyup');   // 방향키로 쪽이 밀리지 않게
+  });
+  it('7 W · S 조종 키 되살림(팀장 12/05 19:46)과 왼손 WASD · 오른손 마우스가 부딪히지 않음: 시뮬 보기(drive)에서는 카메라가 W 를 받지 않고 조종 길이 받음 · 3D 보기는 카메라만', async () => {
+    expect([SD_KEY.KeyW, SD_KEY.KeyS, SIM_KEYS.KeyW, SIM_KEYS.KeyS]).toEqual(['up', 'down', [0, 1], [0, -1]]);
+    const el = await mount({ view: 'tilt', drive: true });
+    el.focus(); run(3000);
+    const c0 = cam(el);
+    const w = key(el, 'KeyW'); run(600); key(el, 'KeyW', 'keyup'); run(1500);
+    expect(w.defaultPrevented).toBe(false);   // 카메라가 먹지 않음 → 창 전체 조종 길(serverdrive)이 받음
+    expect(cam(el).slice(0, 3)).toEqual(c0.slice(0, 3));
+    const s = key(el, 'KeyS'); run(600); key(el, 'KeyS', 'keyup'); run(500);
+    expect(s.defaultPrevented).toBe(false); expect(cam(el).slice(0, 3)).toEqual(c0.slice(0, 3));
   });
   it('2 글 입력칸 초점에서 W → 그대로 · Space → 그대로 · 막지 않음(App 의 STOP 이 받음)', async () => {
     const el = await mount(), input = el.querySelector('[data-t]')!;

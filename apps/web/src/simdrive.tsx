@@ -20,11 +20,10 @@ import { SimPick } from './simstart';
 import { TakeoverAsk } from './screens/takeover';
 import { keyCode } from './padkeys';
 
-/** 키 → [축(0 전후·1 회전·2 옆), 방향]. 모든 조종 화면 한 배치(d5 · 11-28): ↑ 전진, ↓ 후진, ← / → 옆걸음, A / D 제자리 회전, Space 정지(App). Q · E 는 없음(11-28 17:25).
+/** 키 → [축(0 전후·1 회전·2 옆), 방향]. 모든 조종 화면 한 배치(d5 · 11-28): W/↑ 전진, S/↓ 후진, ← / → 옆걸음, A / D 제자리 회전, Space 정지(App). Q · E 는 없음(11-28 17:25).
  *  실기 서버 경유(serverdrive.tsx·drive.tsx)와 같다. 옆걸음은 limits 가 vy 를 허락할 때만 나가고(phone.ts velocity), 아니면 0 + blockNote.
  *  e.code(자판 자리)라 한글 입력 상태에서도 같다 */
-// W · S 는 빼었다 (팀장 11/30 01:06 「이동에서 W,S 는 빼줄래?」 · 실기 서버 경유와 같게)
-export const KEYS: Record<string, [0 | 1 | 2, number]> = { ArrowUp: [0, 1], ArrowDown: [0, -1],
+export const KEYS: Record<string, [0 | 1 | 2, number]> = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1],
   KeyA: [1, 1], KeyD: [1, -1], ArrowLeft: [2, 1], ArrowRight: [2, -1] };
 /** 옆걸음 키 칩이 막혔을 때 까닭(limits 의 vy 가 0) */
 export const SIDE_OFF = '로봇 한계 옆 0 m/s';
@@ -466,7 +465,7 @@ export function SimDrive({ shrink = () => sim.reset() }: { shrink?: (cam: Cam) =
       {mine && open && <><Stick label="전후" both on={live} epoch={+live} gen={gen} press={sync} grip={(o) => { sg.current[0] = o; }} lift={push} set={(v, y) => { put(2, y); put(0, v); }}>
           <Arrows on={{ up: true, down: can.back, left: can.left, right: can.right }} /></Stick>
         <Stick label="회전" on={live} epoch={+live} gen={gen} press={sync} grip={(o) => { sg.current[1] = o; }} lift={push} set={(v) => put(1, v)}><Arrows on={{ left: true, right: true }} /></Stick>
-        <p className="dv-keys" data-sim-keys>↑ ↓ 앞뒤 · A D 회전 · <span data-key-off={can.left || can.right ? undefined : ''} style={can.left || can.right ? undefined : { opacity: .55 }}
+        <p className="dv-keys" data-sim-keys>W/↑ S/↓ 앞뒤 · A D 회전 · <span data-key-off={can.left || can.right ? undefined : ''} style={can.left || can.right ? undefined : { opacity: .55 }}
           title={can.left || can.right ? undefined : SIDE_OFF}>← → 옆{can.left || can.right ? '' : '(막힘)'}</span></p></>}
       </div>
     </div></div>
