@@ -19,7 +19,8 @@ def test_goal_without_hipan_bundle_says_grid(source):
 
 
 def test_wrong_bundle_is_not_hipan(tmp_path):
-    (tmp_path / 'model_3200.pt').write_bytes(b'not the canon')
+    (tmp_path / hipan.ONNX_NAME).write_bytes(b'not the canon')
+    (tmp_path / hipan.NPZ_NAME).write_bytes(b'x')
     assert hipan.loaded({'FH_HIPAN_MODEL': str(tmp_path)}) == (False, 'hipan_sha_mismatch')
     assert hipan.navigator('goal', env={'FH_HIPAN_MODEL': str(tmp_path)}) == 'grid'
 
@@ -36,3 +37,9 @@ def test_note_logs_one_line(caplog):
     lines = [r.getMessage() for r in caplog.records]
     assert 'source=mission id=run-1 nav=grid why=hipan_not_installed' in lines[0]
     assert 'nav=None why=direct_control' in lines[1]
+
+
+def test_voice_goal_is_a_goal_source(tmp_path, caplog, monkeypatch):
+    monkeypatch.setattr(hipan, 'loaded', lambda env=None: (True, 'ok'))
+    assert hipan.navigator('voice_goal') == 'hipan' and hipan.navigator('mission') == 'hipan'
+    assert hipan.navigator('voice') is None   # 직접 조종 음성 (막대) 은 그대로

@@ -72,8 +72,19 @@ def goal_velocity(value, limits=None):
     """목표점 칸 검사: vx 0..1.5 · vy 0 · wz ±.5, 유한한 수만. limits (설정으로 좁힌 Limits) 가 있으면 그 안도
     (손 조종 서버 길과 같은 값). 밖이면 ValueError."""
     if (not isinstance(value, (list, tuple)) or len(value) != 3 or
-            not all(type(x) in (int, float) and math.isfinite(x) for x in value) or
-            not (0 <= value[0] <= GOAL_VX_MAX and value[1] == 0 and -GOAL_WZ_MAX <= value[2] <= GOAL_WZ_MAX)):
+            not all(type(x) in (int, float) and math.isfinite(x) for x in value)):
+        raise ValueError('outside goal output box')
+    from foothold_agent.policy.hipan import REAL_BOX, real_box_on
+    if real_box_on():
+        # HiPAN 목표 출력 상자 (뒤 .5 · 옆 ±.5 · 회전 ±1.2) 를 더 연다. 기본 켬 (팀장 12/05 21:18), FH_HIPAN_REAL_BOX=0 이면 끔.
+        # 이 칸은 격자 · HiPAN 을 가르지 못해 둘을 합친 상자만 본다. 어느 상자로 자를지는 goal.py 가 항법마다 정한다.
+        (vx_lo, _), (vy_lo, vy_hi), (wz_lo, wz_hi) = REAL_BOX
+        if not (vx_lo <= value[0] <= GOAL_VX_MAX and vy_lo <= value[1] <= vy_hi and wz_lo <= value[2] <= wz_hi):
+            raise ValueError('outside goal output box')
+        if limits is not None and not (value[0] <= limits.vx[1] and limits.wz[0] <= value[2] <= limits.wz[1]):
+            raise ValueError('goal output exceeds local limit')
+        return tuple(float(x) for x in value)
+    if not (0 <= value[0] <= GOAL_VX_MAX and value[1] == 0 and -GOAL_WZ_MAX <= value[2] <= GOAL_WZ_MAX):
         raise ValueError('outside goal output box')
     if limits is not None and not (limits.vx[0] <= value[0] <= limits.vx[1]
                                    and limits.wz[0] <= value[2] <= limits.wz[1]):
@@ -213,6 +224,7 @@ class Go2Sink:
         from .runner_link import RunnerLink
         # START 실행기 앱 입력 길 (FH_START_MOVE_PORT 없으면 None · APP-MOVES.md)
         self.runner = RunnerLink.configured(now=now)
+        self.hipan_obs_wanted = False   # go2_direct/goal.py 가 HiPAN 으로 따라가는 동안 참
         # 앱 STOP 을 실행기에 거는 상태 (APP-MOVES.md). 번호 = 그 STOP 을 처음 낼 때의 monotonic ns
         # (에이전트가 다시 켜져도 앞 번호보다 크다). 해제는 그 번호로, 실행기 stopped=false 를 볼 때까지.
         self._runner_stopping = False
@@ -1229,6 +1241,8 @@ class Go2Sink:
                       and not self._closed.is_set() and not self._wait_operator_neutral
                       and movement_epoch == (self.generation, self._last_remote_activity))
                 self.runner.velocity(velocity if ok else ZERO)
+                if self.hipan_obs_wanted:   # HiPAN 목표 중: 실행기 START 관측 45 칸 요청 (움직이지 않는 묶음)
+                    self.runner.request_obs()
         if relatched:
             logging.getLogger(__name__).warning('GO2_RUNNER_LOCKED 실행기 정지 잠김 — 잠금 풀기 필요')
 

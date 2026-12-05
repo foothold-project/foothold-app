@@ -122,7 +122,7 @@ class Pose:
     """Latest child state as (episode, x, y, yaw, received_monotonic); written by the reader callback."""
 
     def __init__(self, now):
-        self.now, self.value = now, None
+        self.now, self.value, self.nav = now, None, None
 
     def update(self, raw):
         import math
@@ -132,6 +132,9 @@ class Pose:
             return
         if type(values[0]) is int and all(type(v) in (int, float) and math.isfinite(v) for v in values[1:]):
             self.value = (values[0], float(values[1]), float(values[2]), float(values[3]), self.now())
+            from foothold_agent.policy.hipan import nav_state
+            nav = nav_state(raw)   # HiPAN 관측 재료 (START 걸음일 때만 자식이 싣는다)
+            self.nav = None if nav is None else (nav, self.value[4])
 
     def __call__(self):
         return self.value

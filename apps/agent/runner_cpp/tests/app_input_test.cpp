@@ -69,6 +69,30 @@ int main() {
     require(parses(R"({"seq":5,"key":"R1+B","action":"Sit","request_id":"r"})", "malformed"), "key without token");
     require(parses(R"({"seq":5,"token":"","vx":0,"vy":0,"wz":0})", "malformed"), "empty token");
 
+    // HiPAN obs packet: {"t":"obs"} only, read-only (never moves), ack carries obs45 or null.
+    {
+        const char* reason = nullptr;
+        const auto obs = parse_app_packet(R"({"seq":5,"token":"t","t":"obs"})", reason);
+        require(obs && obs->obs && !obs->velocity && !obs->keys && !obs->stop && !obs->goal, "obs packet");
+        require(parses(R"({"seq":5,"token":"t","t":"obsx"})", "malformed"), "obs packet with another t");
+        require(parses(R"({"seq":5,"token":"t","t":"obs","vx":0,"vy":0,"wz":0})", "malformed"), "obs mixed with velocity");
+        Quiet q;
+        AppInput in(q, "tok");
+        LowState st;
+        in.receive(std::chrono::steady_clock::time_point(std::chrono::nanoseconds(10)), R"({"seq":10,"token":"tok","t":"obs"})", 9);
+        in.apply(std::chrono::steady_clock::time_point(std::chrono::nanoseconds(10)), st);
+        require(!st.app_want && !st.app_key && !st.app_start, "obs packet must not move");
+        auto acks = in.settle(std::chrono::steady_clock::time_point(std::chrono::nanoseconds(10)), Phase::policy, Move::dog_sit,
+                              Phase::policy, Move::dog_sit);
+        require(acks.size() == 1 && acks[0].obs_request && std::string_view(acks[0].result) == "ACCEPTED", "obs ack");
+        require(ack_json(acks[0]).find(R"("obs45":null)") != std::string::npos, "obs ack without a START step is null");
+        acks[0].obs45.assign(45, 0.f);
+        acks[0].obs45[0] = 1.5f;
+        acks[0].obs45[44] = -0.25f;
+        const auto text = ack_json(acks[0]);
+        require(text.find(R"("obs45":[1.5,0,)") != std::string::npos && text.find(",-0.25]}") != std::string::npos, "obs45 json");
+    }
+
     AppAck ack{1, 7, "id-1", "STARTED", nullptr, "policy", false, true};
     require(ack_json(ack) == R"({"seq":7,"result":"STARTED","request_id":"id-1","phase":"policy","remote":false,"stopped":true})",
             "ack json");

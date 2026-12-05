@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace foothold {
 
@@ -288,6 +289,9 @@ public:
     // The policy walking now ("start" or "ame2"), or nullptr outside the policy phase (app ack "policy").
     const char* policy_name() const;
     PolicyKind policy_kind() const { return kind_; }
+    // HiPAN: the 45 observations of the newest START policy step, or empty when not walking START or
+    // when that step is older than 100 ms (app obs packet, agent policy/hipan.py).
+    std::vector<float> hipan_obs(Tick now) const;
     // The AME-2 command [x, y, sin e, cos e] of the last step and whether it came from an app goal.
     const ame2::Cmds& ame2_command() const { return ame2_cmds_; }
     bool ame2_goal_active() const { return goal_.has_value(); }
@@ -344,6 +348,8 @@ private:
     Memory memory_;
     MapSwitch map_switch_;
     std::optional<Tick> depth_newest_;
+    Obs hipan_obs_{};
+    std::optional<Tick> hipan_obs_at_;
     DepthLink depth_link_ = DepthLink::none;
     bool map_hold_ = false;
     Phase phase_ = Phase::high;
