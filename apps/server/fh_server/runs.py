@@ -461,6 +461,23 @@ def reject(status, code, message, detail=None):
                           'EXECUTION_UNAVAILABLE': 'RUN_REPORT_PLAN'}.get(code, 'RUN_REPORT_INVALID'))
 
 
+def close_stale_run(db, org_id, run, at):
+    """시뮬 · 데모 에이전트가 새 RUN_STARTED 를 보냈는데 같은 로봇의 끝나지 않은 run 이 DB 에 남은 경우.
+
+    에이전트는 한 번에 한 실행만 돈다. 새 실행을 알렸다면 묵은 run 은 서버 재시작 · 끊김 · 에이전트 재시작으로
+    끝 보고를 잃은 고아다 (12/05 18:41 복제 K-05 · K-07, 이전 MOVING 때문에 근무 순찰 RUN_STARTED 가
+    RUN_REPORT_CONFLICT 로 격리되고 기록 불가가 47 회 쌓임). d17f2e530 stale_run_gate 와 같은 길로 FAILED
+    RUN_REPORT_LOST 로 닫고 예약 칸도 같은 코드로 정리한다. 로봇에 정지 · 잠금은 보내지 않는다. 실기는 닫지 않는다."""
+    from .scheduler import settle
+    from .models import ScheduleSlot
+    run.status, run.ended_at, run.fail_code = 'FAILED', at, 'RUN_REPORT_LOST'
+    slot = db.scalar(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id, ScheduleSlot.run_id == run.id)
+                     .with_for_update())
+    if slot is not None and slot.run_state in ('STARTING', 'STARTED'):
+        settle(db, org_id, slot, 'FAILED', 'RUN_REPORT_LOST')
+    db.flush()
+
+
 def start_run(db, robot, msg, at, capabilities=None, *, history=False, real_start=None):
     executable = msg.data.get('run_contract') == 'scenario/2'
     body = (C.ExecutableRunStarted if executable else C.ProvenRunStarted).model_validate(msg.data)
@@ -483,9 +500,13 @@ def start_run(db, robot, msg, at, capabilities=None, *, history=False, real_star
         raise ReportRejected('RUN_REPORT_MAP')
     if len(scenario.map_proofs) != 1 or body.map_proof != scenario.map_proofs[0]:
         raise ReportRejected('RUN_REPORT_MAP')
-    if db.get(Run, body.run_id) is not None or db.scalar(select(Run.id).where(
-            Run.robot_id == robot.id, Run.status.not_in(TERMINAL))) is not None:
+    if db.get(Run, body.run_id) is not None:
         raise ReportRejected('RUN_REPORT_CONFLICT')
+    open_run = db.scalar(select(Run).where(Run.robot_id == robot.id, Run.status.not_in(TERMINAL)).with_for_update())
+    if open_run is not None:
+        if not robot.simulation or history:
+            raise ReportRejected('RUN_REPORT_CONFLICT')
+        close_stale_run(db, robot.org_id, open_run, at)
     goals = [(C.ExecutableRunGoal if executable else C.RunGoal)(idx=i, **p.model_dump(exclude={'floor_id', 'map_version_id'}, exclude_unset=True))
              for i, p in enumerate(scenario.waypoints)]
     segment = (C.ExecutableRunSegment if executable else C.RunSegment)(floor_id=body.floor_id,

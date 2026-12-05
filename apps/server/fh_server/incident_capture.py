@@ -223,8 +223,10 @@ def write_clip(factory, root, ffmpeg, render, item, camera, joints):
             return None
         robot = SimpleNamespace(id=robot.id, org_id=robot.org_id, simulation=robot.simulation, world=world_of(robot))
     start = ev.at - PRE
-    end = item.recovered_at + FRAME_INTERVAL if item.recovered_at else item.end
-    frames = uniform(joints, start, end)
+    # 회복 보고가 일러도 끝은 사건 + POST (5 초) 아래로 줄이지 않는다 (12/05 사건 65516: 뒤 0.8 초). 그 사이 프레임이
+    # 모자라면 마지막 프레임을 늘이지 않고 있는 프레임까지만 담는다.
+    end = max(item.recovered_at + FRAME_INTERVAL, ev.at + POST) if item.recovered_at else item.end
+    frames = uniform(joints, start, min(end, joints[-1][0]) if joints else end)
     if frames and not frames[0][0] <= ev.at <= frames[-1][0]:
         frames = []
     Path(root).mkdir(parents=True, exist_ok=True)
@@ -450,7 +452,7 @@ class IncidentRecorder:
             if (str(ev.robot_id) == rid and ev.code in FALL_CODES and item.recovered_at is None
                     and ev.at < at <= ev.at + MAX_DURATION):
                 item.recovered_at = at
-                self.schedule(item, at + timedelta(seconds=1))
+                self.schedule(item, max(at, ev.at + POST) + timedelta(seconds=1))
 
     def due(self, event_id):
         item = self.pending.get(event_id)

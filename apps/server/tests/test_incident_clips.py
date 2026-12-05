@@ -4,6 +4,7 @@ from zipfile import ZipFile
 
 import pytest
 from types import SimpleNamespace
+from uuid import uuid4
 from pathlib import Path
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
@@ -335,3 +336,42 @@ def test_robot_view_dresses_bare_site_worlds_and_keeps_textured_ones():
     assert V.dress_world(V.PLAIN_WORLD) == V.PLAIN_WORLD
     found = V.with_front_camera({'go2.xml': b'<mujoco><worldbody><body name="base" pos="0 0 .4"></body></worldbody></mujoco>', 'world.xml': bare})
     assert b'name="fh_front"' in found['go2.xml'] and b'name="fh_lamp"' in found['go2.xml'] and found['world.xml'] == dressed
+
+
+@pytest.mark.parametrize('last_s, want_after', [(8., 5.1), (3., 3.1)])
+def test_early_recovery_keeps_five_seconds_after_the_fall(monkeypatch, tmp_path, last_s, want_after):
+    """12/05 사건 65516: 회복 보고가 +0.6 초에 와서 영상이 사건 뒤 0.8 초에서 끊겼다. 끝은 사건 + 5 초 아래로 줄지 않고,
+    그 사이 관절 기록이 모자라면 마지막 프레임을 늘이지 않고 있는 프레임까지만 담는다."""
+    from apps.server.fh_server import incident_capture as I
+    at = datetime(2026, 12, 4, 12, 51, 19, tzinfo=timezone.utc)
+    robot = SimpleNamespace(id='r', org_id='o', simulation=True)
+
+    class DB:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def get(self, model, key): return robot
+    monkeypatch.setattr(I, 'world_of', lambda r: 'w')
+    rendered, kept = [], []
+
+    def render(cfg, ffmpeg, world, frames, directory):
+        rendered.append(frames)
+        video = Path(directory) / 'render.mp4'
+        video.write_bytes(b'v')
+        return video
+    monkeypatch.setattr(I, 'render_joints', render)
+    monkeypatch.setattr(I, 'retain_video', lambda root, rb, ev, video, source, first, stop, recovered:
+                        kept.append((first, stop, recovered)))
+    monkeypatch.setattr(I, 'retain_joints', lambda *a: None)
+    monkeypatch.setattr(I, 'retained_dir', lambda root, ev: tmp_path)
+    monkeypatch.setattr(I, 'poster', lambda *a: None)
+    monkeypatch.setattr(I, 'keep_scene', lambda *a: None)
+    ev = SimpleNamespace(id=65516, robot_id=uuid4(), org_id='o', at=at, code='ROBOT_FALL_OBSERVED')
+    item = I.Pending(ev, at + I.MAX_DURATION, recovered_at=at + timedelta(seconds=.6))
+    joints = [(at + timedelta(seconds=k / 10), [0.] * 12, [0, 0, .3], [1, 0, 0, 0], None, None)
+              for k in range(-110, int(last_s * 10) + 1)]
+    assert I.write_clip(lambda: DB(), str(tmp_path), 'ffmpeg', ('py', 'sim'), item, None, joints) == 'simulation_camera'
+    first, stop, recovered = kept[0]
+    assert (at - first).total_seconds() == pytest.approx(10.)
+    assert (stop - at).total_seconds() == pytest.approx(want_after)
+    assert recovered == at + timedelta(seconds=.6)
+    assert rendered[0][-1][0] <= at + timedelta(seconds=last_s)   # 마지막 프레임을 늘이지 않음
