@@ -32,14 +32,15 @@ describe('D10 말하기 · 단축키', () => {
     expect(px(t, 'right')).toBe(17);   // W121: 정지(보기 칸 안 · 테두리 1 + 16)와 오른쪽 끝 같은 세로선(ctl 은 테두리 없음 → 17)
     expect(rule('.u4 .right:not([data-u4-zoom]) .ctl.dim .talk')).toBe('');   // W95: 잠김 칸도 정지 · Damping 하나(96 · 「정지 풀기」 없앰) = 평소 자리
   });
-  it('단축키 글 = 실제 키(serverdrive KEY)와 같게 · W S 는 안내에서 뺌(팀장 01:06 · 키는 그대로) · 확대도 같은 틀', () => {
+  it('단축키 글 = 실제 키(serverdrive KEY)와 같게 · W S 는 안내 · 키 모두 뺌(팀장 11/30 01:06 · 12/05 검수) · 확대도 같은 틀', () => {
     // W95 · GUARD 208d5a68 5: 두 곳 같은 글 「방향키 이동 · A D 돌기 · Space 정지 · 1~4 작은 칸 · Shift 1~4 모드」
     expect(hintText(KEY_HINT)).toBe('위 아래 좌 우 이동 · A D 돌기 · Space 정지 · 1~4 작은 칸 · Shift 1~4 모드');
     expect(hintText(KEY_HINT_ZOOM)).toBe(hintText(KEY_HINT));
     const shown = (h: [string, string][]) => h.map(([k]) => k).join(' ');
     const glyph: Record<string, string> = { ArrowUp: '위', ArrowDown: '아래', ArrowLeft: '좌', ArrowRight: '우' };   // 팀장 L2374 「위,아래,좌,우 이동」(다듬기 11 · R41)
     // 팀장 01:06: 안내에서 W S 글쇠는 뺌(↑ ↓ 와 같은 뜻) · 키 W S 자체는 그대로 동작
-    expect(Object.keys(KEY)).toEqual(expect.arrayContaining(['KeyW', 'KeyS']));
+    expect(Object.keys(KEY)).not.toEqual(expect.arrayContaining(['KeyW']));   // 12/05 검수: W · S 이동 연결도 뺌 (팀장 11/30 01:06)
+    expect(Object.keys(KEY)).not.toEqual(expect.arrayContaining(['KeyS']));
     for (const code of Object.keys(KEY).filter((c) => c !== 'KeyW' && c !== 'KeyS')) for (const h of [KEY_HINT, KEY_HINT_ZOOM]) expect(shown(h), code).toContain(glyph[code] ?? code.replace('Key', ''));
     for (const h of [KEY_HINT, KEY_HINT_ZOOM]) expect(shown(h)).not.toMatch(/\b[WS]\b/);
     expect(Object.keys(KEY).some((c) => c === 'KeyQ' || c === 'KeyE')).toBe(false);   // Q · E 는 쓰지 않는 키(팀장 11-28 17:25) · 안내에도 없음

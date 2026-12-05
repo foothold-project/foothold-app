@@ -42,13 +42,13 @@ def test_off_before_due_patrol_must_not_skip_due_to_charge_row(demo, seeded, clo
 
     with agent_ws(client, seeded, 'mine') as ws:
         ws.send_json(hello())
-        a = Worker(ws, soc=25., floor=where)
+        a = Worker(ws, soc=10., floor=where)   # 80 %/h: 10 % 에서 80 % 는 10:52 = 10:50 칸 뒤라 충전 칸이 그 칸을 덮음
         tick(client, sched, a, n=3)
         assert [f['on'] for f in a.seen if f['t'] == 'sim.charge'][-1]
         initial_end = current_charge_end()
         assert initial_end > due
         assert slot_row(seeded, patrol_id)['state'] is None
-        # At 43.75 pp/h the fixture has enough charging time to reach 60%.
+        # At 80 pp/h the fixture has enough charging time to reach 60%.
         clock[0] = due - timedelta(seconds=2)
         a.soc = 60.
         assert _pump_until(a, lambda: sched.rt.agents[rid].state['battery']['soc'] == 60.)

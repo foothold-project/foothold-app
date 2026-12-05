@@ -142,14 +142,14 @@ describe('서버 경유 시험 조종 패널', () => {
   it('키(11-28 17:25): W·↑ 전진 · S·↓ 후진 · ← / → 옆걸음 · A / D 제자리 회전 · Q · E 없음, ↑+A/D · 표의 SI 값 그대로, 그 밖 조합은 0', () => {
     ready();
     expect(document.body.textContent).toContain('누르고 있으면 2초에 걸쳐 최고 속도까지 올라가고, 떼면 바로(약 0.3초) 멈춥니다');   // 앞뒤·옆·회전 공통 안내(11-20)
-    for (const k of ['ArrowUp', 'KeyW']) expect(hold([k])).toBe('1.5,0,0');
-    for (const k of ['ArrowDown', 'KeyS']) expect(hold([k])).toBe('-1.5,0,0');
+    for (const k of ['ArrowUp', 'ArrowUp']) expect(hold([k])).toBe('1.5,0,0');
+    for (const k of ['ArrowDown', 'ArrowDown']) expect(hold([k])).toBe('-1.5,0,0');
     expect(hold(['KeyA'])).toBe('0,0,2.5');
     expect(hold(['KeyD'])).toBe('0,0,-2.5');
     expect(hold(['ArrowLeft'])).toBe('0,1,0');
     expect(hold(['ArrowRight'])).toBe('0,-1,0');
     expect(hold(['ArrowUp', 'KeyA'])).toBe('1.5,0,2.5');
-    expect(hold(['KeyW', 'KeyA'])).toBe('1.5,0,2.5');
+    expect(hold(['ArrowUp', 'KeyA'])).toBe('1.5,0,2.5');
     expect(hold(['KeyD', 'ArrowUp'])).toBe('1.5,0,-2.5');
     for (const k of [['KeyQ'], ['KeyE'], ['KeyQ', 'KeyE']]) expect(hold(k)).toBe('0,0,0');   // Q · E 는 뺌: 아무 동작 없음
     for (const k of [['ArrowDown', 'KeyA'], ['ArrowLeft', 'ArrowUp'], ['KeyA', 'KeyD'], ['ArrowLeft', 'ArrowRight'], ['KeyZ']]) expect(hold(k)).toBe('0,0,0');
@@ -158,15 +158,15 @@ describe('서버 경유 시험 조종 패널', () => {
   });
   it('표에 없는 키 조합(W+← · A+← · W+S · ←+→)은 0 + 까닭 한 줄, 표에 있는 키를 새로 누르면 사라짐', () => {
     ready();
-    for (const ks of [['KeyW', 'ArrowLeft'], ['KeyA', 'ArrowLeft'], ['KeyW', 'KeyS'], ['ArrowLeft', 'ArrowRight']]) {
+    for (const ks of [['ArrowUp', 'ArrowLeft'], ['KeyA', 'ArrowLeft'], ['ArrowUp', 'ArrowDown'], ['ArrowLeft', 'ArrowRight']]) {
       ks.forEach((k) => key('keydown', k)); tick(60);
       expect(lastAxes()).toBe('0,0,0');
       expect($('[data-sd-why]')!.textContent).toBe('이 키 조합은 함께 보낼 수 없어 입력을 0으로 보냅니다.');   // 멈춤 확인 아님(입력 0 만)
       [...ks].reverse().forEach((k) => key('keyup', k));
     }
-    key('keydown', 'KeyW'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
+    key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
     expect($('[data-sd-why]')).toBeNull();
-    key('keyup', 'KeyW');
+    key('keyup', 'ArrowUp');
   });
   it('옆걸음(← / →): 조직 옆 상한(real_max_vy)이 표 값 1 을 허락하지 않으면 0 + 까닭 한 줄, 단추는 흐림 · 글 입력칸·창 밖이면 0', () => {
     ready(); view();

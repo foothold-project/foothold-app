@@ -124,7 +124,7 @@ def off_for(context, seeded, ago_s, soc=0.0, stop_ago_s=None):
 
 def test_empty_sim_stopped_one_hour_ago_starts_charged_by_the_charger_rate(context, seeded):
     vitals = off_for(context, seeded, 3600, stop_ago_s=3602)  # the stop logged just before the link loss
-    assert 43.75 <= vitals['battery_soc'] < 43.75 + 0.2, vitals
+    assert 80 <= vitals['battery_soc'] < 80 + 0.2, vitals
 
 
 def test_stopped_three_hours_starts_full(context, seeded):
@@ -138,7 +138,7 @@ def test_a_link_loss_alone_adds_no_charge(context, seeded):
 
 def test_charge_counts_from_the_confirmed_stop_not_the_link_loss(context, seeded):
     vitals = off_for(context, seeded, 3600, stop_ago_s=1800)  # link lost 1 h ago, body stopped 30 min ago
-    assert 21.875 <= vitals['battery_soc'] < 21.875 + 0.2, vitals
+    assert 40 <= vitals['battery_soc'] < 40 + 0.2, vitals   # 30 분 × 80 %/h
 
 
 def test_an_older_bodys_stop_is_not_this_ones(context, seeded):
@@ -161,7 +161,7 @@ def test_server_charge_rate_matches_the_sim_charger():
     from apps.server.fh_server.simulation import CHARGE_PCT_PER_H
     text = (Path(__file__).resolve().parents[2] / 'simagent' / 'vitals.mjs').read_text()
     amps, amp_hours = map(float, re.search(r'CHARGER = \{ currentA: ([\d.]+), capacityAh: ([\d.]+) \}', text).groups())
-    assert CHARGE_PCT_PER_H == 100 * amps / amp_hours == 43.75
+    assert CHARGE_PCT_PER_H == 100 * amps / amp_hours == 80
 
 
 def test_an_out_of_range_recorded_soc_is_still_never_used(context, seeded):

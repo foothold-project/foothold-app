@@ -220,18 +220,18 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     click(begin()); unlock(); tick(100);
     const n = axes().length, moving = () => axes().slice(n).filter((a) => a !== '0,0,0');
     act(() => { push('r7', { connection: 'OFFLINE', latched: null }); }); tick(100);
-    key('keydown', 'KeyW'); tick(100);
+    key('keydown', 'ArrowUp'); tick(100);
     act(() => { push('r7', { connection: 'ONLINE', latched: false }); }); tick(200);
     expect(moving()).toEqual([]); expect(w.of('lease.release').length).toBe(0);
-    key('keyup', 'KeyW'); tick(60); key('keydown', 'KeyW'); tick(60);
-    expect(lastAxes()).toBe('1.5,0,0'); key('keyup', 'KeyW'); tick(60);
+    key('keyup', 'ArrowUp'); tick(60); key('keydown', 'ArrowUp'); tick(60);
+    expect(lastAxes()).toBe('1.5,0,0'); key('keyup', 'ArrowUp'); tick(60);
     // 서버가 잠금을 보내면(조종권 바뀜 · STOP · 서버 잠금) 옛 규칙 그대로: 0 · 「조종 시작」 으로 풀기
     act(() => { push('r7', { connection: 'OFFLINE', latched: null }); }); tick(100);
     act(() => { push('r7', { connection: 'ONLINE', latched: true, stop_gen: (st.r7.stop_gen ?? 0) + 1 }); }); tick(100);
     const m = axes().length;
-    key('keydown', 'KeyW'); tick(100); key('keyup', 'KeyW'); key('keydown', 'KeyW'); tick(100);
+    key('keydown', 'ArrowUp'); tick(100); key('keyup', 'ArrowUp'); key('keydown', 'ArrowUp'); tick(100);
     expect(axes().slice(m).filter((a) => a !== '0,0,0')).toEqual([]);
-    key('keyup', 'KeyW');
+    key('keyup', 'ArrowUp');
   });
 
   it('요청 보류 중 끊김 → 복구 뒤 늦은 승인은 바로 반납 — 잠금 해제 · ↑ 해도 0 이 아닌 명령 없음, 조종 시작 다시 누르면 이동', () => {

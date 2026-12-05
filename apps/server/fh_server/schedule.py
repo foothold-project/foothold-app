@@ -214,9 +214,11 @@ def busy_overlaps(busy_hours, start, end, zone):
 def active_slot(rows, run):
     """가용 한 줄의 칸: rows = 지금 겹치는 (칸, 이름) 을 끝 시각 순으로. 진행 중 실행 (run) 이 있으면 그 실행의 칸,
     없으면 정비 · 배터리 교체가 아닌 칸 중 끝이 가장 늦은 것, 그것도 없으면 (None, 시나리오 이름).
-    실행이 없으면 예전처럼 끝이 가장 늦은 칸."""
+    실행이 없으면 예전처럼 끝이 가장 늦은 칸. 다만 끝난 칸 (DONE · FAILED · SKIPPED · MISSED) 은 살아 있는 칸이 있으면
+    고르지 않는다 (격리 12/05 15:50: 실패로 끝난 순찰 칸 17:09 끝이 근무 자리 점검 칸 16:50 을 가려 관제에 «대기»)."""
     if run is None:
-        return rows[-1] if rows else (None, None)
+        live = [r for r in rows if getattr(r[0], 'run_state', None) in (None, 'STARTING', 'STARTED')]
+        return (live or rows)[-1] if rows else (None, None)
     mine = [r for r in rows if r[0].run_id is not None and str(r[0].run_id) == str(run.id)]
     plain = [r for r in rows if r[0].kind not in ('MAINTENANCE', 'BATTERY_SWAP')]
     return (mine or plain or [(None, run.scenario_name)])[-1]

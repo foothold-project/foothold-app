@@ -14,15 +14,17 @@ export const BATTERY = {
   mechToElec: 1.04,  // [실측] 서기 + 걷기 77 만 줄에서 P_elec = P0 + k·Σ|τ·dq| 최소제곱: P0 40.5 W · k 1.04
 };
 
-// 충전 (S16, 11/29). 충전 중 SoC 는 충전기 정전류로 오른다: 100 · currentA / capacityAh %/h = 43.75 %/h (0→100 약 2.3 시간).
-//   [제원] 표준 충전기 33.6 V 3.5 A: Unitree Go2 조달 제원 (MAI_UNIVERSE/03_PROJECTS/doyak-final/01_research/_raw/procurement/hwp2025.txt
-//          «Charger standard (33.6V 3.5A)») · 배터리 8000 mAh (위 [제원]).
+// 충전 (S16, 11/29 · 12/05). 충전 중 SoC 는 충전기 정전류로 오른다: 100 · currentA / capacityAh %/h = 80 %/h (0→100 75 분).
+//   [팀장 12/05 14:4x] 「충전 칸은 실제 배터리 충전하는 시간처럼 올라간다. 보통 1 시간 ~ 1 시간 반이면 풀로 다 된다」
+//          → 60 ~ 90 분의 가운데 75 분 = 80 %/h = 8 Ah 에 6.4 A. 표준 충전기 제원 (33.6 V 3.5 A, 조달 제원
+//          MAI_UNIVERSE/03_PROJECTS/doyak-final/01_research/_raw/procurement/hwp2025.txt) 대로면 43.75 %/h (2.3 시간) 라
+//          팀장이 본 실제 충전 시간보다 느렸다 (11/29 ~ 12/05 값). 배터리 8000 mAh 는 위 [제원] 그대로.
 //   [가정] 끝의 정전압 (CV) 구간에서 전류가 줄어드는 것은 재지 않아 넣지 않았다 (실제 완충은 이보다 조금 길다).
 //   [실측 · 팀장] Go2 X 는 켠 채 충전되지 않는다 (배터리를 빼서 충전). 그래서 충전 중에는 몸 전력을 빼지 않고 (배터리가 몸 밖),
 //          child.mjs 가 몸을 엎드려 두고 움직임을 받지 않는다.
 // 빈 배터리: SoC 0 (남은 에너지 0) 이면 empty(). 0 % 는 제원 전압 범위 28~33.6 V 의 하한 (거기서 꺼짐) 으로 본다.
 //   다른 문턱 (실기 저전압 엎드림 %) 은 재지 않았다.
-export const CHARGER = { currentA: 3.5, capacityAh: 8.0 };
+export const CHARGER = { currentA: 6.4, capacityAh: 8.0 };
 
 // 관절 모터 1 차 열 모형: dT/dt = heatKps·τ² − (T − 주변) / tauS. 정상 상태 T = 주변 + heatKps·tauS·τ².
 // tauS: [실측] 같은 기록을 20 s 칸으로 나눠 관절 종류별로 ΔT/Δt = a·mean(τ²) − b·T + c 최소제곱 (2.7 만 표본) 의 1/b 그대로.

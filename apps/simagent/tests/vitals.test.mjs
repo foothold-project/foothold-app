@@ -311,9 +311,10 @@ test('엎드려 관절 힘을 뺀 동안 (resting) 은 실측 엎드림 대기 �
 });
 
 // S16 (11/29): 충전 · 빈 배터리. 충전 중에는 SoC 가 충전기 전류만큼 오르고 100 에서 멈춘다. 0 이면 empty().
-const CHARGE_PCT_PER_H = 100 * CHARGER.currentA / CHARGER.capacityAh; // 3.5 A ÷ 8 Ah → 43.75 %/h
-test('충전 중에는 SoC 가 충전기 전류 (3.5 A · 8 Ah) 만큼 오른다 · 몸 전력은 빼지 않는다', () => {
-  assert.equal(CHARGE_PCT_PER_H, 43.75);
+const CHARGE_PCT_PER_H = 100 * CHARGER.currentA / CHARGER.capacityAh; // 6.4 A ÷ 8 Ah → 80 %/h (팀장 12/05: 0→100 60 ~ 90 분의 가운데 75 분)
+test('충전 중에는 SoC 가 충전기 전류 (6.4 A · 8 Ah) 만큼 오른다 · 0→100 은 75 분 · 몸 전력은 빼지 않는다', () => {
+  assert.equal(CHARGE_PCT_PER_H, 80);
+  assert.equal(100 / CHARGE_PCT_PER_H * 60, 75);
   const v = createVitals({ socStart: 10 });
   v.setCharging(true);
   assert.equal(v.charging(), true);

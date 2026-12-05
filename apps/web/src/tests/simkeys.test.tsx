@@ -148,20 +148,20 @@ describe('PC 시뮬 탭 키보드 조종(ADR-003 §7 ④)', () => {
     const ORG = { sim_max_vx: 0.5, sim_min_vx: 0.1, sim_max_vy: 0.3, sim_max_wz: 0.25, sim_key_vx: 0.4, stick_deadzone: 0.1 };
     await ready(welcome({ limits: { ...LIMITS, vy_min: -0.3, vy_max: 0.3, experimental: ['reverse', 'lateral', 'turn_in_place'] } }), { 'GET /org/settings': { status: 200, body: ORG } });
     expect(calls.some((c) => c.path === '/org/settings')).toBe(true);
-    await key('keydown', 'KeyW');
+    await key('keydown', 'ArrowUp');
     expect((await lastCmd()).vx).toBeCloseTo(0.4, 9);   // 기본 0.6 대신 조직 키 속도
     await key('keydown', 'KeyA');
     expect((await lastCmd()).wz).toBe(0.25);   // 회전 상한 0.5 → 조직 0.25
-    await key('keyup', 'KeyW'); await key('keyup', 'KeyA');
+    await key('keyup', 'ArrowUp'); await key('keyup', 'KeyA');
   });
   it('조직 값 GET 이 영구 대기·실패여도 기본값으로 바로 연결(WebSocket 1개), 키보드 전진 = 기본 0.6', async () => {
     for (const org of [() => new Promise<Reply>(() => {}), () => ({ status: 500, body: { error: { code: 'INTERNAL_ERROR', message: '오류', detail: {} } } })]) {
       FakeWS.all.length = 0;
       await ready(welcome(), { 'GET /org/settings': org });
       expect(FakeWS.all.filter((x) => x.url === 'ws://127.0.0.1:9481/phone/ws')).toHaveLength(1);
-      await key('keydown', 'KeyW');
+      await key('keydown', 'ArrowUp');
       expect((await lastCmd()).vx).toBeCloseTo(0.6, 9);
-      await key('keyup', 'KeyW');
+      await key('keyup', 'ArrowUp');
       act(() => root?.unmount()); root = null; box.remove(); sim.clear();
     }
   });
@@ -194,14 +194,14 @@ describe('PC 시뮬 탭 키보드 조종(ADR-003 §7 ④)', () => {
     const a = await ready();
     expect($('[data-sim-keys]')!.textContent).toContain('키를 누르는 동안만 움직입니다');
     expect((await lastCmd())).toMatchObject({ vx: 0, vy: 0, wz: 0 });
-    await key('keydown', 'KeyW');
+    await key('keydown', 'ArrowUp');
     const c = await lastCmd();
     expect(c.lease_id).toBe(LEASE);
     expect(c.vx).toBeCloseTo(0.6, 5);
     expect($('[data-sim-vx]')!.textContent).toBe('0.60 m/s');
     await key('keydown', 'KeyA');
     expect(await lastCmd()).toMatchObject({ wz: 0.5 });
-    await key('keyup', 'KeyW'); await key('keyup', 'KeyA');
+    await key('keyup', 'ArrowUp'); await key('keyup', 'KeyA');
     expect(await lastCmd()).toMatchObject({ vx: 0, vy: 0, wz: 0 });
     await key('keydown', 'ArrowDown');
     expect((await lastCmd()).vx).toBeCloseTo(-0.3, 5);
@@ -219,14 +219,14 @@ describe('PC 시뮬 탭 키보드 조종(ADR-003 §7 ④)', () => {
     expect(off.textContent).toContain('← / → 옆걸음(막힘 · 로봇 한계 옆 0 m/s)');
     await key('keyup', 'ArrowLeft');
     // Ctrl 같이 누름(브라우저 단축키)은 조종 아님
-    await key('keydown', 'KeyW', { ctrlKey: true });
+    await key('keydown', 'ArrowUp', { ctrlKey: true });
     expect(await lastCmd()).toMatchObject({ vx: 0 });
     expect(a.of('stop')).toHaveLength(0);
   });
 
   for (const how of ['창 초점 잃음', '탭 숨김'] as const) it(`${how} → 0 ≤ 0.4 s, 같은 키를 계속 눌러도(반복) 재개 없음`, async () => {
     const a = await ready();
-    await key('keydown', 'KeyW');
+    await key('keydown', 'ArrowUp');
     expect((await lastCmd()).vx).toBeCloseTo(0.6, 5);
     const n = a.of('cmd').length, t0 = performance.now();
     act(() => {
@@ -237,14 +237,14 @@ describe('PC 시뮬 탭 키보드 조종(ADR-003 §7 ④)', () => {
     // 시뮬은 연결·조종권을 유지하되 처음 나간 cmd 부터 0(실기 반납은 phone-hidden 회귀에서 별도로 고정)
     expect(a.of('cmd').slice(n).every((m) => m.vx === 0 && m.wz === 0)).toBe(true);
     expect(performance.now() - t0).toBeLessThan(400);
-    await key('keydown', 'KeyW', { repeat: true });
+    await key('keydown', 'ArrowUp', { repeat: true });
     expect(a.of('cmd').slice(n).every((m) => m.vx === 0)).toBe(true);
     if (how === '탭 숨김') expect(a.of('lease.release')).toHaveLength(0);
   });
 
   it('연결 끊김 → cmd 멈춤(로봇 deadman), 키 무시, 다시 연결', async () => {
     const a = await ready();
-    await key('keydown', 'KeyW');
+    await key('keydown', 'ArrowUp');
     act(() => a.drop(1006)); await flush();
     const n = a.of('cmd').length;
     await sleep(120);
@@ -256,7 +256,7 @@ describe('PC 시뮬 탭 키보드 조종(ADR-003 §7 ④)', () => {
   it('글 입력칸 초점이면 조종 키 무시', async () => {
     const a = await ready();
     const input = document.createElement('input'); document.body.append(input); input.focus();
-    await key('keydown', 'KeyW', { target: input });
+    await key('keydown', 'ArrowUp', { target: input });
     const c = await lastCmd();
     expect(c.vx).toBe(0);
     expect(a.of('cmd').every((m) => m.vx === 0)).toBe(true);
@@ -267,7 +267,7 @@ describe('PC 시뮬 탭 키보드 조종(ADR-003 §7 ④)', () => {
     const b = $('[data-sim-stop-btn]')!;
     expect(b.textContent).toBe('시뮬 정지');
     expect(b.className).not.toContain('fh-stop');
-    await key('keydown', 'KeyW');
+    await key('keydown', 'ArrowUp');
     await click(b);
     expect(a.of('stop')).toHaveLength(1);
     expect(calls.some((c) => c.path.endsWith('/stop') || c.method === 'DELETE')).toBe(false);   // 서버 STOP·정리 경로 아님
@@ -279,34 +279,34 @@ describe('PC 시뮬 탭 키보드 조종(ADR-003 §7 ④)', () => {
     expect(btn('다시 시작')).toBeTruthy();
     { const b = btn('다시 시작')!; await click(b); if (!b.disabled) await click(box.querySelector('[data-restart-go]')); }   // 옛 「잠금 해제」 한 번 누름과 같게(막혀 있으면 아무 일 없음)
     await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: false, stop_gen: 2 }));
-    await key('keydown', 'KeyW', { repeat: true });   // 정지 전부터 누르던 W — 다시 눌러야 움직임
+    await key('keydown', 'ArrowUp', { repeat: true });   // 정지 전부터 누르던 W — 다시 눌러야 움직임
     expect(await lastCmd()).toMatchObject({ vx: 0, wz: 0 });
-    await key('keyup', 'KeyW'); await key('keydown', 'KeyW');
+    await key('keyup', 'ArrowUp'); await key('keydown', 'ArrowUp');
     expect((await lastCmd()).vx).toBeCloseTo(0.6, 5);
   });
 
   it('RV-428: W 누른 채 잠금 해제 상태로 stop_gen 1→2 → 0, 그 뒤 A 만 새로 눌러도 앞 세대 W 가 남아 0 — W 떼고 새로 누르면 그 키만', async () => {
     const a = await ready(), ST = { lease_id: LEASE, controller: 'u-lee', controller_connected: true };
-    await key('keydown', 'KeyW');
+    await key('keydown', 'ArrowUp');
     expect((await lastCmd()).vx).toBeCloseTo(0.6, 5);
     await recv(a, phoneState({ ...ST, latched: false, stop_gen: 2 }));
     expect(await lastCmd()).toMatchObject({ vx: 0, wz: 0 });
     await key('keydown', 'KeyA');
     expect(await lastCmd()).toMatchObject({ vx: 0, wz: 0 });   // 고치기 전: vx 0.6 · wz 0.5
     expect($('[data-sim-vx]')!.textContent).toBe('0.00 m/s');
-    await key('keyup', 'KeyW'); await key('keyup', 'KeyA'); await key('keydown', 'KeyA');
+    await key('keyup', 'ArrowUp'); await key('keyup', 'KeyA'); await key('keydown', 'KeyA');
     expect(await lastCmd()).toMatchObject({ vx: 0, wz: 0.5 });
-    await key('keydown', 'KeyW');
+    await key('keydown', 'ArrowUp');
     expect(await lastCmd()).toMatchObject({ wz: 0.5 });
     expect((await lastCmd()).vx).toBeCloseTo(0.6, 5);
   });
   it('정상: 새로 누르면 값, 놓으면 0, 창 초점 잃은 뒤 새로 누르면 다시 값, Space STOP 은 즉시 0', async () => {
     const a = await ready();
-    await key('keydown', 'KeyW'); expect((await lastCmd()).vx).toBeCloseTo(0.6, 5);
-    await key('keyup', 'KeyW'); expect(await lastCmd()).toMatchObject({ vx: 0, wz: 0 });
-    await key('keydown', 'KeyW'); expect((await lastCmd()).vx).toBeCloseTo(0.6, 5);
+    await key('keydown', 'ArrowUp'); expect((await lastCmd()).vx).toBeCloseTo(0.6, 5);
+    await key('keyup', 'ArrowUp'); expect(await lastCmd()).toMatchObject({ vx: 0, wz: 0 });
+    await key('keydown', 'ArrowUp'); expect((await lastCmd()).vx).toBeCloseTo(0.6, 5);
     act(() => { window.dispatchEvent(new Event('blur')); }); expect(await lastCmd()).toMatchObject({ vx: 0 });
-    await key('keyup', 'KeyW'); await key('keydown', 'KeyW'); expect((await lastCmd()).vx).toBeCloseTo(0.6, 5);
+    await key('keyup', 'ArrowUp'); await key('keydown', 'ArrowUp'); expect((await lastCmd()).vx).toBeCloseTo(0.6, 5);
     const n = a.of('cmd').length;
     await key('keydown', 'Space');
     expect(a.of('stop')).toHaveLength(1);
@@ -333,7 +333,7 @@ describe('PC 시뮬 탭 키보드 조종(ADR-003 §7 ④)', () => {
 
   it('키를 누른 채 Cmd/Ctrl/Alt 를 누르면 0(macOS 는 Cmd 뒤 keyup 이 안 올 수 있음)', async () => {
     await ready();
-    await key('keydown', 'KeyW');
+    await key('keydown', 'ArrowUp');
     expect((await lastCmd()).vx).toBeCloseTo(0.6, 5);
     await key('keydown', 'MetaLeft', { key: 'Meta', metaKey: true });
     expect(await lastCmd()).toMatchObject({ vx: 0, wz: 0 });
@@ -342,29 +342,29 @@ describe('PC 시뮬 탭 키보드 조종(ADR-003 §7 ④)', () => {
   // RV-429: 직결 경로도 서버 경유(rt inputGen)와 같은 세대 규칙 — 명령 틱 공백·늦은 조직 설정·Cmd 뗌
   it('RV-429 ① 명령 틱이 300 ms 넘게 멈춘 뒤 새 누름 없이 앞 입력(W)을 다시 보내지 않음 — 떼고 새로 누르면 값', async () => {
     await ready();
-    await key('keydown', 'KeyW'); expect((await lastCmd()).vx).toBeCloseTo(0.6, 5);
+    await key('keydown', 'ArrowUp'); expect((await lastCmd()).vx).toBeCloseTo(0.6, 5);
     const real = performance.now.bind(performance), gap = vi.spyOn(performance, 'now').mockImplementation(() => real() + 400);
     expect(await lastCmd()).toMatchObject({ vx: 0, wz: 0 });   // 고치기 전: vx 0.6
     await key('keydown', 'KeyA');
     expect(await lastCmd()).toMatchObject({ vx: 0, wz: 0 });   // 앞 세대 W 가 남아 0
-    await key('keyup', 'KeyW'); expect(await lastCmd()).toMatchObject({ vx: 0, wz: 0.5 });
+    await key('keyup', 'ArrowUp'); expect(await lastCmd()).toMatchObject({ vx: 0, wz: 0.5 });
     await key('keyup', 'KeyA'); expect(await lastCmd()).toMatchObject({ vx: 0, wz: 0 });
     gap.mockRestore();
   });
   it('RV-429 ② W 를 누른 채 조직 설정이 늦게 오면 0 — 같은 W 로 새 값이 나가지 않음, 새로 누르면 새 값', async () => {
     let answer: (r: Reply) => void = () => {};
     await ready(welcome(), { 'GET /org/settings': () => new Promise<Reply>((f) => { answer = f; }) });
-    await key('keydown', 'KeyW'); expect((await lastCmd()).vx).toBeCloseTo(0.6, 5);
+    await key('keydown', 'ArrowUp'); expect((await lastCmd()).vx).toBeCloseTo(0.6, 5);
     answer({ status: 200, body: { sim_key_vx: 0.4 } }); await flush();
     expect(await lastCmd()).toMatchObject({ vx: 0, wz: 0 });   // 고치기 전: vx 0.4(W 다시 합산)
-    await key('keyup', 'KeyW'); await key('keydown', 'KeyW');
+    await key('keyup', 'ArrowUp'); await key('keydown', 'ArrowUp');
     expect((await lastCmd()).vx).toBeCloseTo(0.4, 5);
-    await key('keyup', 'KeyW'); expect(await lastCmd()).toMatchObject({ vx: 0, wz: 0 });
+    await key('keyup', 'ArrowUp'); expect(await lastCmd()).toMatchObject({ vx: 0, wz: 0 });
   });
   it('RV-429 ③ Cmd 를 누른 채 W → Cmd 뗌(W keyup 없음) → 0, Cmd 없이 새로 누르면 값', async () => {
     await ready();
     await key('keydown', 'MetaLeft', { key: 'Meta', metaKey: true });
-    await key('keydown', 'KeyW', { metaKey: true });
+    await key('keydown', 'ArrowUp', { metaKey: true });
     await key('keyup', 'MetaLeft', { key: 'Meta' });
     expect(await lastCmd()).toMatchObject({ vx: 0, wz: 0 });
     await key('keydown', 'KeyA');
@@ -375,20 +375,20 @@ describe('PC 시뮬 탭 키보드 조종(ADR-003 §7 ④)', () => {
   // RV-430 ②: 직결 [넘기기] 누른 순간 0 + 세대 +1, 상태 보고 전까지 앞 입력을 되풀이하지 않음(서버 경유 rt.cmd 의 busy === 'give' 와 같게)
   it('RV-430 ② W 전진 중 [넘기기] → 상태 보고 전에도 0, 넘김 무산(취소)이면 떼고 새로 눌러야 값', async () => {
     const a = await ready();
-    await key('keydown', 'KeyW'); expect((await lastCmd()).vx).toBeCloseTo(0.6, 5);
+    await key('keydown', 'ArrowUp'); expect((await lastCmd()).vx).toBeCloseTo(0.6, 5);
     await recv(a, { t: 'lease.requested', request_id: 'q1' });
     await click(btn('넘기기'));
     expect(a.of('lease.respond')[0]).toMatchObject({ request_id: 'q1', accept: true });
     expect(await lastCmd()).toMatchObject({ vx: 0, wz: 0 });   // 고치기 전: vx 0.6(보고 전 120 ms 동안 W 되풀이)
     await recv(a, { t: 'lease.result', result: 'CANCELED' });   // 요청자가 그새 취소 = 내 조종권 그대로
     expect(await lastCmd()).toMatchObject({ vx: 0, wz: 0 });   // 넘기기 전에 누른 W 는 앞 세대
-    await key('keyup', 'KeyW'); await key('keydown', 'KeyW');
+    await key('keyup', 'ArrowUp'); await key('keydown', 'ArrowUp');
     expect((await lastCmd()).vx).toBeCloseTo(0.6, 5);
-    await key('keyup', 'KeyW');
+    await key('keyup', 'ArrowUp');
   });
   it('RV-430 ② [넘기기] 뒤 보고에서 내 lease 가 사라지면 cmd 를 더 보내지 않음, [계속 조종]은 입력 그대로', async () => {
     const a = await ready();
-    await key('keydown', 'KeyW'); expect((await lastCmd()).vx).toBeCloseTo(0.6, 5);
+    await key('keydown', 'ArrowUp'); expect((await lastCmd()).vx).toBeCloseTo(0.6, 5);
     await recv(a, { t: 'lease.requested', request_id: 'q1' });
     await click(btn('계속 조종'));
     expect((await lastCmd()).vx).toBeCloseTo(0.6, 5);          // 거절 = 그대로 조종
@@ -398,7 +398,7 @@ describe('PC 시뮬 탭 키보드 조종(ADR-003 §7 ④)', () => {
     await recv(a, phoneState({ lease_id: null, controller: 'u-kim', controller_connected: true, latched: false }));
     const n = a.of('cmd').length; await sleep(120);
     expect(a.of('cmd')).toHaveLength(n);
-    await key('keyup', 'KeyW');
+    await key('keyup', 'ArrowUp');
   });
 
   // RV-431 ①: 넘기는 중 새로 누른 입력도 넘김이 무산되면 앞 세대 — 다시 누르지 않으면 0
@@ -411,14 +411,14 @@ describe('PC 시뮬 탭 키보드 조종(ADR-003 §7 ④)', () => {
     a.auto = ((m: Msg) => (m.t === 'lease.respond' ? undefined : agentAuto!(m))) as FakeWS['auto'];   // 넘기기 답은 시험이 보낸다
     await recv(a, { t: 'lease.requested', request_id: 'q1' });
     await click(btn('넘기기'));
-    await key('keydown', 'KeyW');
+    await key('keydown', 'ArrowUp');
     expect(await lastCmd()).toMatchObject({ vx: 0, wz: 0 });   // 넘기는 중 = 0
     await fail(a);
     expect(sim.get().link?.giving).toBe(false);
     expect(await lastCmd()).toMatchObject({ vx: 0, wz: 0 });   // 고치기 전: vx 0.6(넘기는 중 누른 W 가 무산 뒤 살아남)
-    await key('keyup', 'KeyW'); await key('keydown', 'KeyW');
+    await key('keyup', 'ArrowUp'); await key('keydown', 'ArrowUp');
     expect((await lastCmd()).vx).toBeCloseTo(0.6, 5);
-    await key('keyup', 'KeyW');
+    await key('keyup', 'ArrowUp');
   });
   // RV-432: 넘기는 중 실행 요청(busy = 'run')이 «넘기는 중» 을 덮어 무산 때 입력을 버리지 않았다
   it.each([
@@ -429,15 +429,15 @@ describe('PC 시뮬 탭 키보드 조종(ADR-003 §7 ④)', () => {
     if (op === '실행 취소') await recv(a, { t: 'run.update', run_id: 'r1', status: 'PAUSED', step: 0, progress: { done: 0, total: 3 }, wait_reason: 'STOPPED_BY_USER', fail_code: null });
     await recv(a, { t: 'lease.requested', request_id: 'q1' });
     await click(btn('넘기기'));
-    await key('keydown', 'KeyW');
+    await key('keydown', 'ArrowUp');
     expect(await lastCmd()).toMatchObject({ vx: 0, wz: 0 });
     act(() => { go(); }); await flush();
     expect(a.of(op === '실행' ? 'run.start' : 'run.control')).toHaveLength(1);
     await recv(a, { t: 'lease.result', result: 'CANCELED' });
     expect(await lastCmd()).toMatchObject({ vx: 0, wz: 0 });   // 고치기 전: vx 0.6
-    await key('keyup', 'KeyW'); await key('keydown', 'KeyW');
+    await key('keyup', 'ArrowUp'); await key('keydown', 'ArrowUp');
     expect((await lastCmd()).vx).toBeCloseTo(0.6, 5);
-    await key('keyup', 'KeyW');
+    await key('keyup', 'ArrowUp');
   });
   // #431 회귀: rtt 가 주석 안으로 들어가 늘 null 이었다
   it('보낸 ping 의 echo 가 state 로 오면 왕복 시간(rtt)이 숫자', async () => {
@@ -459,7 +459,7 @@ describe('PC 시뮬 탭 키보드 조종(ADR-003 §7 ④)', () => {
     const a = await ready(welcome({ simulation: false }));
     expect($('[data-sim-keys]')).toBeNull();
     expect(btn('조종')).toBeUndefined();
-    await key('keydown', 'KeyW');
+    await key('keydown', 'ArrowUp');
     await sleep(60);
     expect(a.of('lease.take')).toHaveLength(0);
     expect(a.of('cmd')).toHaveLength(0);
@@ -469,7 +469,7 @@ describe('PC 시뮬 탭 키보드 조종(ADR-003 §7 ④)', () => {
   it('실기 로봇 화면(로봇 탭)에는 키보드 조종 없음 — 키를 눌러도 아무 연결로 보내지 않음', async () => {
     serve(); await mount('#/fleet');
     act(() => FakeWS.last.open()); await flush();   // 서버 실시간 연결(rt)
-    await key('keydown', 'KeyW'); await key('keydown', 'ArrowUp');
+    await key('keydown', 'ArrowUp'); await key('keydown', 'ArrowUp');
     await sleep(60);
     expect(FakeWS.all.flatMap((w) => w.sent.map((m) => m.t)).filter((t) => ['cmd', 'lease.take', 'unlock'].includes(t))).toEqual([]);
     expect($('[data-sim-keys]')).toBeNull();
