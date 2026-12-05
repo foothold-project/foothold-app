@@ -1,0 +1,64 @@
+// detect-2216 · 팀장 12/05 22:10: 실기 앞 카메라 칸 위 박스 · 이름 (서버 channel detect). 4404 (서버에 탐지 없음) 면 다시 붙지 않고 박스 없음.
+import { act, createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BOX_TTL_MS, DetectOverlay, boxText, detectOf, useDetect } from '../detectboxes';
+import { FakeWS } from './fakeWs';
+
+const frame = (boxes: unknown[], extra: object = {}) => ({ t: 'media.detect', version: 'media/1', robot: 'r7', epoch: 1, episode_id: null,
+  channel: 'detect', source: 'yoloe_26s', seq: 3, captured_at: '2026-12-05T13:00:00Z', width: 640, height: 360, ms: 8.5, boxes, ...extra });
+const bag = { label: '가방', score: 0.76, x0: 0.25, y0: 0.4, x1: 0.5, y1: 0.9, m: 2.13 };
+const sock = () => FakeWS.all.filter((w) => w.url.endsWith('/drive-media/detect') && w.readyState !== 3).slice(-1)[0];
+
+let root: Root, box: HTMLDivElement;
+const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+beforeEach(() => {
+  env.IS_REACT_ACT_ENVIRONMENT = true;
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  box = document.createElement('div'); document.body.appendChild(box); root = createRoot(box);
+});
+afterEach(() => { act(() => root.unmount()); box.remove(); vi.useRealTimers(); vi.restoreAllMocks(); });
+
+function Probe({ on = true }: { on?: boolean }) {
+  return createElement(DetectOverlay, { d: useDetect('r7', on) });
+}
+
+describe('앞 카메라 박스', () => {
+  it('약속과 다른 박스 · 다른 로봇 판은 버린다', () => {
+    expect(detectOf(frame([bag, { ...bag, x1: 2 }, { ...bag, x1: 0.1 }, { label: 3 }]), 'r7')?.boxes).toEqual([bag]);
+    expect(detectOf(frame([bag]), 'r8')).toBeNull();
+    expect(detectOf(frame([bag], { channel: 'rgb' }), 'r7')).toBeNull();
+    expect(boxText(bag)).toBe('가방 · 2.1 m');
+    expect(boxText({ ...bag, m: undefined })).toBe('가방');
+  });
+
+  it('받은 박스를 그림과 같은 비율로 그리고, 새 판이 없으면 지운다', () => {
+    act(() => root.render(createElement(Probe)));
+    act(() => { sock().open(); sock().recv(frame([bag])); });
+    const svg = box.querySelector('svg[data-detect]')!;
+    expect(svg.getAttribute('viewBox')).toBe('0 0 640 360');
+    expect(svg.getAttribute('preserveAspectRatio')).toBe('xMidYMid meet');
+    const rect = svg.querySelector('[data-detect-box="가방"] rect')!;
+    expect([rect.getAttribute('x'), rect.getAttribute('y'), rect.getAttribute('width')].map(Number)).toEqual([160, 144, 160]);
+    expect(svg.textContent).toContain('가방 · 2.1 m');
+    act(() => vi.advanceTimersByTime(BOX_TTL_MS + 10));
+    expect(box.querySelector('svg[data-detect]')).toBeNull();
+  });
+
+  it('서버에 탐지가 없으면 (4404) 다시 붙지 않는다', () => {
+    act(() => root.render(createElement(Probe)));
+    const first = sock();
+    act(() => first.drop(4404));
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(FakeWS.all.filter((w) => w.url.endsWith('/drive-media/detect')).length).toBe(1);
+  });
+
+  it('끊김 (1006) 은 다시 붙고, 꺼진 칸은 열지 않는다', () => {
+    act(() => root.render(createElement(Probe)));
+    act(() => sock().drop(1006));
+    act(() => vi.advanceTimersByTime(2500));
+    expect(FakeWS.all.filter((w) => w.url.endsWith('/drive-media/detect')).length).toBe(2);
+    act(() => root.render(createElement(Probe, { on: false })));
+    expect(sock()).toBeUndefined();
+  });
+});

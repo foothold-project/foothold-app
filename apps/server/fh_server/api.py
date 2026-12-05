@@ -187,6 +187,9 @@ class Settings:
     depth_v2_python: str | None = None
     depth_v2_repo: str | None = None
     depth_v2_ckpt: str | None = None
+    # Boxes on the front camera (detect.py · detect-2216). Off unless both are set.
+    detect_python: str | None = None
+    detect_weights: str | None = None
 
     def __post_init__(self):
         object.__setattr__(self, 'ws_origin', parse_origins(self.ws_origin))
@@ -211,6 +214,8 @@ class Settings:
                    depth_v2_python=os.environ.get('FH_DEPTH_V2_PYTHON'),
                    depth_v2_repo=os.environ.get('FH_DEPTH_V2_REPO'),
                    depth_v2_ckpt=os.environ.get('FH_DEPTH_V2_CKPT'),
+                   detect_python=os.environ.get('FH_DETECT_PYTHON'),
+                   detect_weights=os.environ.get('FH_DETECT_WEIGHTS'),
                    robot_installer_enabled=os.environ.get('FH_ROBOT_INSTALLER_ENABLED', '1') == '1',
                    schedule_runner_enabled=os.environ.get('FH_SCHEDULE_RUNNER', '1') == '1',
                    incident_ffmpeg=incident_ffmpeg(os.environ),

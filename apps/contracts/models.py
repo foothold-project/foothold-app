@@ -425,10 +425,14 @@ LowlevelAction = Literal['Sit', 'RiseSit', 'StandUp', 'StandDown', LowlevelGestu
 VoiceAction = LowlevelGestureAction
 VOICE_ACTIONS = get_args(VoiceAction)
 VoiceBodyCommand = Literal['forward', 'back', 'left', 'right', 'turn_left', 'turn_right', 'turn_around',
-                           'resume', 'return', 'sit', 'stand', 'lie_down', VoiceAction]
+                           'resume', 'return', 'sit', 'stand', 'lie_down', 'go_to', VoiceAction]
 VoiceCommand = Literal[VoiceBodyCommand, 'stop', 'status', 'pair_qr']
 VoiceErrorCode = Literal['VOICE_AUDIO_INVALID', 'VOICE_UNAVAILABLE', 'VOICE_BUSY']
 VOICE_MAX_M = 5.0  # 음성 숫자 이동 한 번의 상한 (m, 팀장 12/05 19:46 「5m 전진해」)
+# 「(물체 이름) 으로 가」 (팀장 12/05 22:10 · detect-2216): 서버 탐지 (channel detect) 의 그 이름 박스 + D435i 깊이로 목표를 잡는다.
+# target 은 탐지 낱말표의 한국어 이름 (apps/server/fh_server/detect.py VOCAB). 갈 수 있는 거리는 VOICE_GOTO_MAX_M 까지.
+VOICE_GOTO_MAX_M = 8.0
+VoiceTarget = Annotated[str, Field(min_length=1, max_length=32)]
 
 
 class VoiceDrive(Contract):
@@ -447,6 +451,8 @@ class VoiceResult(Contract):
     # 숫자 명령 (팀장 12/05 19:46 「2m 전진해 · 90 도 돌아」): 말에 거리 · 각도가 있으면. 없으면 칸을 빼고 내보낸다 (옛 꼴 그대로).
     distance_m: float | None = Field(default=None, gt=0, le=VOICE_MAX_M, exclude_if=lambda value: value is None)
     angle_deg: float | None = Field(default=None, gt=0, le=360, exclude_if=lambda value: value is None)
+    # command go_to 의 물체 이름 (detect-2216). 그 밖 명령에는 없다.
+    target: VoiceTarget | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class VoiceWake(Contract):
@@ -469,6 +475,7 @@ class AgentVoiceCommand(Contract):
     # 숫자 명령 (12/05): 서버 음성 주인이 거리는 목표 이동 (AgentGoal frame body), 각도는 그만큼의 돌기로 낸다
     distance_m: float | None = Field(default=None, gt=0, le=VOICE_MAX_M, exclude_if=lambda value: value is None)
     angle_deg: float | None = Field(default=None, gt=0, le=360, exclude_if=lambda value: value is None)
+    target: VoiceTarget | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class AgentVoiceCommandResult(Contract):
@@ -476,7 +483,8 @@ class AgentVoiceCommandResult(Contract):
     delivered: bool
     # latched: 사람이 누른 STOP 잠금 · remote_active: 손 리모컨 사용 중 (팀장 12/04 01:20 리모컨 > 사람 STOP > 음성).
     # voice: 서버 음성 주인이 조종권을 잠깐 쥐고 실행함 (시스템 잠금은 풀고). 그 밖 거절은 refused.
-    reason: Literal['no_lease', 'latched', 'remote_active', 'voice', 'refused'] | None = None
+    # not_seen: go_to 의 물체가 지금 앞 카메라 탐지에 없음 · no_depth: 박스는 있으나 거리를 못 잼 (detect-2216)
+    reason: Literal['no_lease', 'latched', 'remote_active', 'voice', 'refused', 'not_seen', 'no_depth'] | None = None
 
 
 class ScreenVoiceCommand(Contract):
@@ -5224,6 +5232,32 @@ class MediaStatus(MediaBinding):
     channel: MediaChannel
     state: Literal['NO_VIDEO', 'NO_POINTS', 'UNAVAILABLE']
     reason: str = Field(min_length=1, max_length=256)
+
+
+class MediaDetectBox(Contract):
+    """One detection on the front picture: x0..y1 are 0..1 of width, height; m is the D435i metres at the box (or none)."""
+    label: str = Field(min_length=1, max_length=32)
+    score: float = Field(ge=0, le=1, strict=True)
+    x0: float = Field(ge=0, le=1, strict=True)
+    y0: float = Field(ge=0, le=1, strict=True)
+    x1: float = Field(ge=0, le=1, strict=True)
+    y1: float = Field(ge=0, le=1, strict=True)
+    m: float | None = Field(default=None, gt=0, le=100, strict=True, exclude_if=lambda v: v is None)
+
+
+class MediaDetectFrame(MediaBinding):
+    """Server → viewer only (channel detect, detect-2216): boxes the server found on one hardware front camera picture
+    (rgb seq · captured_at of that picture). Agents never upload it. ms: model time for that picture."""
+    t: Literal['media.detect']
+    version: Literal['media/1']
+    channel: Literal['detect']
+    source: Literal['yoloe_26s']
+    seq: Sequence
+    captured_at: UTCDateTime
+    width: int = Field(ge=1, le=640, strict=True)
+    height: int = Field(ge=1, le=360, strict=True)
+    ms: float = Field(ge=0, le=10000)
+    boxes: list[MediaDetectBox] = Field(max_length=32)
 
 
 MediaMessage = Annotated[MediaVideoFrame | MediaPointCloudHeader | MediaStatus, Field(discriminator='t')]

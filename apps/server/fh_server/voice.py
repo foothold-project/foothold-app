@@ -143,13 +143,26 @@ def parse_amount(text):
     return command, distance, angle
 
 
-def result(transcript, command, stop_delivered=None, distance_m=None, angle_deg=None):
+# 「(물체 이름) 으로 가」 (팀장 12/05 22:10 · detect-2216): 이름은 detect.VOCAB 의 한국어 이름 (별칭 ALIASES) 일 때만.
+# 「가방으로 가 · 의자 쪽으로 가줘 · 문까지 가 · 사람한테 가」. 그 밖 (「집으로 가」 = 복귀 등 낱말표 말) 은 낱말표가 먼저.
+_GOTO = re.compile(r'^(.+?)(?:쪽으로|으로|로|까지|한테|에게|앞으로)(?:가|가줘|가요|가세요|가봐|가자|이동|이동해|이동해줘)$')
+
+
+def parse_goto(text):
+    """들린 글 → 탐지 이름 하나 또는 None. 낱말표 명령 (parse_amount) 이 없을 때만 부른다."""
+    from .detect import name_of
+    flat = re.sub(r'[\s\W_]+', '', text or '')
+    hit = _GOTO.match(flat)
+    return name_of(hit.group(1)) if hit else None
+
+
+def result(transcript, command, stop_delivered=None, distance_m=None, angle_deg=None, target=None):
     drive = DRIVES.get(command)
     if drive and (distance_m or angle_deg):  # 화면 길 (앱 마이크): 같은 속도로 시간을 늘인다 (VoiceDrive 상한 5 s 안)
         speed = max(abs(v) for v in drive[0])
         need = (distance_m if distance_m else math.radians(angle_deg)) / speed
         drive = (drive[0], round(min(5.0, max(0.5, need)), 2))
-    return C.VoiceResult(distance_m=distance_m, angle_deg=angle_deg,
+    return C.VoiceResult(distance_m=distance_m, angle_deg=angle_deg, target=target if command == 'go_to' else None,
         transcript=transcript[:200], command=command,
         stop_delivered=stop_delivered if command == 'stop' else None,
         drive=C.VoiceDrive(axes=drive[0], duration_s=drive[1]) if drive else None,

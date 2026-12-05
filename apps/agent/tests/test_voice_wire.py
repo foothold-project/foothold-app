@@ -84,6 +84,7 @@ def test_bundle_has_every_name_the_code_plays():
     from foothold_agent.voice.runner import ACT, WHY  # 앱 동작 단추 일곱 (시작 · 못 함) 과 까닭 한 마디 (12/03)
     names |= {f'act-{a}' for a in ACT} | {'act-no'} | {f'why-{w}' for w in WHY}
     names -= {'status'}  # status_<무엇> 여섯이 다 있어 status.wav 는 쓰이지 않음 (README)
+    names -= {'not_seen', 'no_depth'}  # go_to 못 봄 · 거리 없음 (detect-2216): 녹음 전까지 goal-failed.wav 「지금은 갈 수 없습니다」 로 냄
     names -= {'qr_wait', 'remote_active'}  # 리모컨 거절 (서버 까닭 remote_active) 은 refused.wav. integ 「QR 등록」 대기 (6e0fd39c): 녹음이 아직 없어 refused.wav 로 냄. qr_wait.wav 를 넣으면 이 줄을 지움
     missing = sorted(n for n in names if not (REPLIES / f'{n}.wav').is_file())
     assert missing == []

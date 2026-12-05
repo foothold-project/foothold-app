@@ -23,7 +23,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 
 from apps.contracts import models as C
-from .voice import PROMPT, Unavailable, parse, parse_amount, read_audio, result
+from .voice import PROMPT, Unavailable, parse, parse_amount, parse_goto, read_audio, result
 
 
 async def transcribe(realtime, audio, api_error, prompt=None):
@@ -55,7 +55,11 @@ def agent_result(transcript, called):
     """「헤이 <이름> 앞으로 가」 한숨: 이름을 뺀 뒤 명령을 고른다 (이름에 명령 낱말이 있어도 · Codex 7 차 P2)."""
     from apps.agent.foothold_agent.voice.wake import match
     hit = match(transcript, called)
-    command, distance, angle = parse_amount(hit[1] if hit is not None else transcript)
+    said = hit[1] if hit is not None else transcript
+    command, distance, angle = parse_amount(said)
+    target = parse_goto(said) if command is None else None   # 「가방으로 가」 (detect-2216)
+    if target is not None:
+        return result(transcript, 'go_to', target=target)
     return result(transcript, command, distance_m=distance, angle_deg=angle)
 
 
@@ -203,6 +207,8 @@ async def obey(realtime, robot_id, msg):
         return await posture(realtime, rid, peer, msg, previous)
     if msg.command == 'forward' and msg.distance_m:  # 「2m 전진해」 (12/05): 목표 이동 (몸 기준 앞 N m), 그 명령 동안만 음성 주인
         return await goal_move(realtime, rid, peer, msg, previous)
+    if msg.command == 'go_to':  # 「가방으로 가」 (detect-2216): 앞 카메라 박스 + D435i 거리 → 몸 기준 (x, y) 목표, 같은 목표 길
+        return await goal_to(realtime, rid, peer, msg, previous)
     if msg.command in DRIVES:  # 이동 (팀장 12/04 01:59 「앞으로 가 · 돌아 도 반드시」): 그 명령 동안만 음성 주인
         return await drive(realtime, rid, peer, msg, previous)
     if latched and holder is not None and not r.transfer:
@@ -315,9 +321,26 @@ GOAL_SPEED_MIN = 0.3   # 순정 목표 속도 0.4 m/s · 막힘 · 미끄러짐�
 GOAL_EXTRA_S = 15.0
 
 
-async def goal_move(realtime, rid, peer, msg, previous):
-    """음성 주인 lease 로 AgentGoal (frame body, 앞 distance_m) 하나. 에이전트 goal.state 끝 (도착 · 막힘 · STOP · 취소)
-    을 받으면 조종권을 돌려준다. STOP 은 지금 길 그대로 (사람 STOP · 음성 STOP 이 목표도 끊음)."""
+async def goal_to(realtime, rid, peer, msg, previous):
+    """「(물체) 으로 가」: 서버 탐지 (detect.py) 가 말 뒤에 만든 그 이름 박스의 몸 기준 점으로 goal_move. 못 보면 not_seen,
+    박스는 있는데 D435i 거리가 없으면 no_depth (에이전트가 「지금은 갈 수 없습니다」 류로 답함). 목표 길은 에이전트가
+    고른다 (START 면 HiPAN, AME-2 면 A*, 12/05 voice_goal 과 같음)."""
+    detect = getattr(getattr(realtime, 'drive_media', None), 'detect', None)
+    if detect is None or not msg.target:
+        return C.AgentVoiceCommandResult(delivered=False, reason='not_seen')
+    status, point, box = await detect.target(rid, msg.target)
+    log.info('voice go_to target=%s status=%s point=%s m=%s', msg.target, status, point, box and box.get('m'))
+    if status != 'ok':
+        return C.AgentVoiceCommandResult(delivered=False, reason=status)
+    if math.hypot(*point) > C.VOICE_GOTO_MAX_M:
+        return C.AgentVoiceCommandResult(delivered=False, reason='refused')
+    return await goal_move(realtime, rid, peer, msg, previous, point=point)
+
+
+async def goal_move(realtime, rid, peer, msg, previous, point=None):
+    """음성 주인 lease 로 AgentGoal (frame body, 앞 distance_m 또는 point (x, y)) 하나. 에이전트 goal.state 끝 (도착 · 막힘 ·
+    STOP · 취소) 을 받으면 조종권을 돌려준다. STOP 은 지금 길 그대로 (사람 STOP · 음성 STOP 이 목표도 끊음)."""
+    x, y = point if point is not None else (round(msg.distance_m + GOAL_REACH_M, 3), 0.0)
     lease_id = await take_voice(realtime, rid, peer, previous)
     if not isinstance(lease_id, str):
         return lease_id
@@ -325,7 +348,7 @@ async def goal_move(realtime, rid, peer, msg, previous):
     r = realtime.arbiter.robot(rid)
     stopped = human_stop(realtime, rid) or r.stop_ref != realtime.__dict__.get('voice_stop_refs', {}).get(rid, r.stop_ref)
     goal_id = str(uuid4())
-    body = C.AgentGoal(goal_id=goal_id, frame='body', x=round(msg.distance_m + GOAL_REACH_M, 3), y=0.0,
+    body = C.AgentGoal(goal_id=goal_id, frame='body', x=x, y=y,
                        request_id='voice-' + goal_id[:8], lease_id=lease_id).model_dump(mode='json')
     if (stopped or not (r.holder and r.holder.actor == voice and r.holder.lease_id == lease_id) or r.transfer
             or peer.state.get('latched') is not False or realtime.blocked_agent_control(peer, body)):
@@ -339,7 +362,7 @@ async def goal_move(realtime, rid, peer, msg, previous):
     goals[rid] = goal_id
     active(realtime, rid).add(goal_id)
     background(realtime, goal_finish(realtime, rid, peer, voice, previous, lease_id, goal_id,
-                                     msg.distance_m / GOAL_SPEED_MIN + GOAL_EXTRA_S))
+                                     math.hypot(x, y) / GOAL_SPEED_MIN + GOAL_EXTRA_S))
     return C.AgentVoiceCommandResult(delivered=True, reason='voice')
 
 

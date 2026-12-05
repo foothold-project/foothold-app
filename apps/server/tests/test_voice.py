@@ -47,7 +47,7 @@ def test_result_shapes():
     assert (lie.posture, lie.drive, lie.run_op) == ('stand_down', None, None)
     status = V.result('상태 알려줘', 'status')  # 말로만 알림: 몸에 닿는 칸이 하나도 없다
     assert (status.command, status.drive, status.run_op, status.posture, status.stop_delivered) == ('status', None, None, None, None)
-    assert {'lie_down', 'status', 'pair_qr'} <= set(C.VoiceCommand.__args__) and len(C.VoiceCommand.__args__) == 19
+    assert {'lie_down', 'status', 'pair_qr'} <= set(C.VoiceCommand.__args__) and len(C.VoiceCommand.__args__) == 20
     pair = V.result('QR 등록', 'pair_qr')  # 로봇 안에서 대기만: 몸에 닿는 칸 없음
     assert (pair.command, pair.drive, pair.run_op, pair.posture) == ('pair_qr', None, None, None)
     assert 'QR 등록' in V.PROMPT
@@ -60,7 +60,8 @@ def test_result_shapes():
     # Every drive is inside the simulation box the screen cmd path accepts.
     from apps.contracts.teleop import within_sim_ceiling
     assert all(within_sim_ceiling(axes) for axes, _ in V.DRIVES.values())
-    assert set(V.DRIVES) | set(V.WORDS) == set(C.VoiceCommand.__args__)
+    # go_to (detect-2216) 는 낱말표가 아니라 parse_goto (탐지 이름표) 로 고른다
+    assert set(V.DRIVES) | set(V.WORDS) | {'go_to'} == set(C.VoiceCommand.__args__)
 
 
 class Fake:

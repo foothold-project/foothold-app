@@ -16,7 +16,9 @@
             "latched",
             "remote_active",
             "voice",
-            "refused"
+            "refused",
+            "not_seen",
+            "no_depth"
           ],
           "type": "string"
         },

@@ -43,10 +43,10 @@ class Relay:
             raise RelayError('BAD_REPLY')
         return body
 
-    def command(self, command, transcript, distance_m=None, angle_deg=None):
+    def command(self, command, transcript, distance_m=None, angle_deg=None, target=None):
         """설치 길 몸 명령 (contracts AgentVoiceCommand): 서버가 조종권 쥔 화면에만 보낸다. {'delivered', 'reason'}.
         distance_m · angle_deg: 숫자 명령 (12/05 「2m 전진해」), 있을 때만 싣는다."""
-        amount = {k: v for k, v in (('distance_m', distance_m), ('angle_deg', angle_deg)) if v}
+        amount = {k: v for k, v in (('distance_m', distance_m), ('angle_deg', angle_deg), ('target', target)) if v}  # target: go_to 물체 이름
         request = Request(self.origin + '/api/v1/agent/voice/command', method='POST',
                           data=json.dumps({'command': command, 'transcript': str(transcript)[:200], **amount}).encode(),
                           headers={'User-Agent': USER_AGENT, 'Authorization': 'Bearer ' + self.token, 'Content-Type': 'application/json'})

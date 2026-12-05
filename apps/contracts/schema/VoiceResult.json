@@ -79,6 +79,7 @@
             "sit",
             "stand",
             "lie_down",
+            "go_to",
             "Stretch",
             "Hello",
             "Heart",
@@ -163,6 +164,20 @@
       ],
       "default": null,
       "title": "Stop Delivered"
+    },
+    "target": {
+      "anyOf": [
+        {
+          "maxLength": 32,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Target"
     },
     "transcript": {
       "maxLength": 200,
