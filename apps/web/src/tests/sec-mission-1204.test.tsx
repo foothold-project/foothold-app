@@ -9,7 +9,7 @@ describe('다듬기 19 · MS42 일정에 추가 로봇 목록', () => {
   const robots = [{ id: 'k07', online: false, status: 'IDLE' }, { id: 'k14', online: false, status: null }] as never;
   const ids = (xs: { robot_id: string }[]) => xs.map((x) => x.robot_id);
   it('연결 끊긴 로봇은 빼고 연결 전 · 바쁨 · 점검은 남김(바쁨 · 점검은 잠근 채)', () => {
-    expect(ids(shown(all, robots))).toEqual(['k02', 'k05', 'k06', 'k14', 'k08']);
+    expect(ids(shown(all, robots))).toEqual(['k02', 'k06', 'k05', 'k08', 'k14']);   // 비었음 · 충전 → 바쁨 · 점검 → 연결 전(MISSIONTAB-0608)
   });
   it('이미 고른 로봇(로봇 탭 「임무 추가」)은 끊겨 있어도 남김', () => {
     expect(ids(shown(all, robots, 'k07'))).toContain('k07');
