@@ -604,5 +604,8 @@ class Observer:
                 runs.outgoing = [m for m in runs.outgoing if (m.get('agent_instance_id'), m.get('report_seq')) != quarantined]
                 if runs.active:
                     runs._halt('FAILED', 'RECORDING_REJECTED')
-                else:
+                elif runs.hub.simulation is not True:
+                    # 시뮬 · 데모는 잠그지 않는다 (팀장: 잠금은 앱 STOP · 음성 STOP 만 · scenario_run._halt 와 같은 규칙).
+                    # 실행은 위 _halt 로 이미 0 에 섰다. 12/05 K-02: RUN_STARTED 격리 뒤 늦게 온 같은 실행의 거절 셋이
+                    # STOP 셋으로 잠갔다. 실기는 그대로 잠근다.
                     self.phone.stop()

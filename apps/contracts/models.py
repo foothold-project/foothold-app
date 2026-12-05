@@ -1543,7 +1543,7 @@ RunControlOp = Literal['pause', 'resume', 'abort', 'return']
 #   COMPLETED 로 끝났음. reply error.detail = status 409 · last_run_id · last_ended_at · allowed_at · retry_after_s ·
 #   dup_inspect_min. 화면이 사람에게 알린 뒤 confirm_duplicate=true 로 다시 보내면 시작한다. run.control · STOP 은 보지 않는다.
 RunRelayRejectCode = Literal['RUN_NOT_ALLOWED', 'RUN_MOVING', 'RUN_ASSIGNMENT_INVALID', 'RUN_STOPPED', 'RUN_UNSUPPORTED',
-                             'RUN_DUPLICATE_INSPECTION', 'RUN_PRECHECK_FAILED', 'RUN_SPEED_POLICY']
+                             'RUN_DUPLICATE_INSPECTION', 'RUN_PRECHECK_FAILED', 'RUN_SPEED_POLICY', 'RUN_ACTIVE']
 
 
 class ScreenRunStart(ScreenRobot):

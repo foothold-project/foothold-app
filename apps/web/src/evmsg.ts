@@ -77,6 +77,7 @@ export const EN_MSG: Record<string, string> = {
   RUN_HANDBACK_AUTO: 'The connection dropped, so the {robot} lease went back to the run.',
   RUN_HANDBACK_PERIOD_END: 'The requested period ended, so the {robot} lease went back to the run.',
   RUN_STOPPED: 'Rejected the {robot} mission start request: STOP was pressed while checking the assignment.',
+  RUN_ACTIVE: 'Rejected the {robot} mission start request: an unfinished mission is still open.',
   GO2_GAIT: '{person} requested the {robot} gait change to {action}. Not a confirmed change.',
   GAIT_NOT_ALLOWED: 'Rejected the {robot} gait request: real-robot drive approval and lease could not be confirmed.',
   GAIT_LATCHED: 'Rejected the {robot} gait request: the stop latch is on.',

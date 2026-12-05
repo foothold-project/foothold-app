@@ -5187,6 +5187,33 @@
       "title": "MessageParamsRouteDeviation",
       "type": "object"
     },
+    "MessageParamsRunActive": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsRunActive",
+      "type": "object"
+    },
     "MessageParamsRunAssignmentInvalid": {
       "additionalProperties": false,
       "properties": {
@@ -9514,6 +9541,9 @@
     "ROUTE_DEVIATION": {
       "$ref": "#/$defs/MessageParamsRouteDeviation"
     },
+    "RUN_ACTIVE": {
+      "$ref": "#/$defs/MessageParamsRunActive"
+    },
     "RUN_ASSIGNMENT_INVALID": {
       "$ref": "#/$defs/MessageParamsRunAssignmentInvalid"
     },
@@ -9857,6 +9887,7 @@
     "RUN_ASSIGNMENT_INVALID",
     "RUN_PAUSE_REQUESTED",
     "RUN_STOPPED",
+    "RUN_ACTIVE",
     "GO2_GAIT",
     "GAIT_NOT_ALLOWED",
     "GAIT_LATCHED",

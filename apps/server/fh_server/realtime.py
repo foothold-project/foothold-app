@@ -324,6 +324,31 @@ def duplicate_inspection(factory, org_id, rid, msg):
         return recent_inspection(db, org_id, UUID(str(rid)), msg.scenario_id, now())
 
 
+def stale_run_gate(factory, org_id, rid, live, close):
+    """run.start 앞 「한 로봇 한 실행」 (runs.one_active_run). 끝나지 않은 run 이 없으면 None.
+
+    에이전트가 지금 그 run 을 알리면 (live) 진짜 도는 실행이라 (run_id, False) 로 거절한다. 붙어 있는 시뮬 · 데모
+    에이전트가 모르는 run 은 이전 에이전트 프로세스가 남긴 고아다 (시뮬 실행 상태는 그 프로세스 메모리에만 있다).
+    close 면 그 run 을 FAILED RUN_REPORT_LOST 로 닫고 (예약 칸은 칸도 같은 코드로) (run_id, True). 닫지 않으면
+    새 RUN_STARTED 가 RUN_REPORT_CONFLICT 로 격리되고 화면만 「시작」 으로 남는다 (12/05 K-02, 12/04 09:48 칸 run)."""
+    from .models import Run, ScheduleSlot
+    from .runs import TERMINAL
+    from .scheduler import settle
+    with factory.begin() as db:
+        run = db.scalar(select(Run).where(Run.org_id == org_id, Run.robot_id == UUID(str(rid)),
+                                          Run.status.not_in(TERMINAL)).with_for_update())
+        if run is None:
+            return None
+        if str(run.id) in live or not close:
+            return str(run.id), False
+        run.status, run.ended_at, run.fail_code = 'FAILED', now(), 'RUN_REPORT_LOST'
+        slot = db.scalar(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id, ScheduleSlot.run_id == run.id)
+                         .with_for_update())
+        if slot is not None and slot.run_state in ('STARTING', 'STARTED'):
+            settle(db, org_id, slot, 'FAILED', 'RUN_REPORT_LOST')
+        return str(run.id), True
+
+
 def lease_request_names(factory, org_id, rid):
     """조종권 요청 알림에 실을 담당자 · 로봇 이름 (팀장 11/29 18:04). 요청 하나에 SELECT 하나, 쓰기 없음."""
     with factory() as db:
@@ -3125,6 +3150,25 @@ class Realtime:
             if repeat:
                 raise LeaseError('RUN_DUPLICATE_INSPECTION', '같은 곳을 중복 점검 기준 시간 안에 다시 점검합니다. '
                                  '그래도 시작하려면 확인 뒤 다시 누르세요.', 409, repeat)
+            agent = self.agents.get(rid)
+            if agent is None or agent.closing:
+                raise LeaseError('ROBOT_OFFLINE', '로봇 연결이 끊겼습니다.', 503)
+            # 지금 에이전트가 알리는 run · 서버 칸이 쥐고 있는 run (재접속 이어 가기) 은 살아 있는 실행이다.
+            live = {str(x) for x in ((agent.state.get('reported_run') or {}).get('run_id'),
+                                     (self.__dict__.get('scheduled_runs', {}).get(rid) or {}).get('run_id'),
+                                     (self.__dict__.get('relinked_runs', {}).get(rid) or (None,))[0]) if x}
+            fresh = 0 <= self.clock() - agent.state_received_at <= .5
+            stale = await self.read(stale_run_gate, self.run_factory, self.settings.org_id, rid, live,
+                                    bool(agent.simulation and fresh))
+            if stale and not stale[1]:
+                raise LeaseError('RUN_ACTIVE', '이 로봇에 끝나지 않은 임무가 있어 새 임무를 시작하지 않습니다.', 409,
+                                 {'run_id': stale[0]})
+            if stale:
+                projected = self.runs.get(rid)
+                if projected and str(projected.get('run_id')) == stale[0]:
+                    projected.update(status='FAILED', fail_code='RUN_REPORT_LOST')
+            if (record.stop_ref, record.stop_gen) != mark:
+                raise LeaseError('RUN_STOPPED', '정지가 눌려 임무 시작을 취소했습니다. 다시 누르세요.')
             # Authority can change during the read: every gate again before enqueue.
             self.cached_access(peer, [rid], 'O_OWN')
             if rid not in self.agents or self.agents[rid].closing:

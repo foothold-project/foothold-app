@@ -67,6 +67,7 @@ EVENT_MESSAGE_PARAMS = {
     'RUN_ASSIGNMENT_INVALID': ('time', 'robot'),
     'RUN_PAUSE_REQUESTED': ('time', 'person', 'robot'),
     'RUN_STOPPED': ('time', 'robot'),
+    'RUN_ACTIVE': ('time', 'robot'),
     'GO2_GAIT': ('time', 'action', 'person', 'robot'),
     'GAIT_NOT_ALLOWED': ('time', 'robot'),
     'GAIT_LATCHED': ('time', 'robot'),

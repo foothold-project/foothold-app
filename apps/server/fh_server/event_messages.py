@@ -47,6 +47,7 @@ TEMPLATES = {
     'RUN_ASSIGNMENT_INVALID': '{robot} 승인된 배정이 아니어서 임무 시작 요청을 거절했습니다.',
     'RUN_PAUSE_REQUESTED': '{person}님이 {robot} 임무를 일시정지했습니다.',
     'RUN_STOPPED': '{robot} 배정 확인 중 정지가 눌려 임무 시작 요청을 거절했습니다.',
+    'RUN_ACTIVE': '{robot} 끝나지 않은 임무가 있어 새 임무 시작 요청을 거절했습니다.',
     'GO2_GAIT': '{person}님이 {robot} 걷기 모드 {action} 전환을 요청했습니다. 실제 전환 확인 아님.',
     'GAIT_CHANGED': '{person}님이 {robot} 걷기 모드를 {action}으로 바꿨습니다.',
     'MODE_CHANGED': '{robot} 걷기 모드가 {action}(으)로 바뀌었습니다.',

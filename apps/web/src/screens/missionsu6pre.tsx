@@ -1,7 +1,7 @@
 /** 시안 u15_2 «실제 로봇 시작 전 점검» 창과, 모의 실행(u6_6)이 같이 쓰는 실행 관문.
  *  관문 순서는 옛 실행 칸(missionrun RunCtl)과 같다: 실기 실행 기능 · 조종권 · 정지 잠금 · 배정 · 판 확인. 서버가 다시 본다.
  *  점검 줄은 모두 실제 값: 연결(화면 소켓 · 로봇 latency_ms) · 조종권(holder) · 로봇 상태(걸음 · 자세 · 배터리 · 관절 온도 최고) · 시작 자리(로봇 위치와 첫 지점 거리) */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Assignment, RunSnapshot, Scenario } from '../../../contracts/ts';
 import { useStopPress } from '../App';
 import { ApiFail, api } from '../api';
@@ -117,8 +117,27 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
     setRecoverySource(failedRoute.run_id);
     setMine(runId);
   };
-  const accepted = !!own && (robot?.sim === true || (q?.run_id === mine && q.op === 'start' && q.phase === 'done')
+  // 시뮬 · 데모: 에이전트가 알린 run 은 서버가 RUN_STARTED 를 받아 적기 전(거절 · 격리될 수도 있음)에도 보인다.
+  // 「시작했습니다」 는 서버 기록(GET /runs/{id}/history 200)이 생긴 뒤만(12/05 K-02 RUN_REPORT_CONFLICT 인데 시작 글)
+  const [recorded, setRecorded] = useState(''), [unrecorded, setUnrecorded] = useState('');
+  const ownEnded = useRef(false);
+  ownEnded.current = !!own && DONE.includes(own.status);
+  useEffect(() => {
+    const runId = own?.run_id;
+    if (robot?.sim !== true || !runId || recorded === runId || unrecorded === runId) return;
+    const ac = new AbortController();
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const tick = () => api.runHistory(runId, ac.signal).then(() => setRecorded(runId), () => {
+      if (ac.signal.aborted) return;
+      if (ownEnded.current) setUnrecorded(runId); else t = setTimeout(tick, 1000);
+    });
+    tick();
+    return () => { ac.abort(); clearTimeout(t); };
+  }, [robot?.sim, own?.run_id, recorded, unrecorded]);
+  const accepted = !!own && (robot?.sim === true ? recorded === own.run_id : (q?.run_id === mine && q.op === 'start' && q.phase === 'done')
                             || ['MOVING', 'AT_WAYPOINT', 'PERFORMING', 'WAIT_CONFIRM', 'COMPLETED'].includes(own.status));
+  const lostStart = !!own && unrecorded === own.run_id && robot
+    ? `${robot.name} 임무를 시작하지 못했습니다. 서버에 실행 기록이 생기지 않았습니다 (${own.fail_code ?? own.status}).` : '';
   const delivery = robot?.sim === false && q?.run_id === mine && sending
     ? q.phase === 'sent' ? '로봇의 실행 응답을 기다리는 중…' : '서버에 보내는 중…'
     : '';
@@ -128,7 +147,7 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
   const leaseFail = l.fail && l.fail.text === l.notice ? l.fail.text : '',   // 글이 다른 안내로 바뀌면 실패로 보지 않음
     dup = q?.phase === 'rejected' ? q.dup : undefined,   // 중복 점검(u9_8): 거절 줄 대신 확인 창(DupAsk)
     runFail = q?.phase === 'rejected' && robot && !dup ? runSay(q.code ?? '', robot.name) : '';
-  const say = ([[errAt, err], [l.fail?.seq ?? 0, leaseFail], [q?.at ?? 0, runFail]] as const).filter((x) => x[1]).reduce<readonly [number, string] | null>((b, x) => (!b || x[0] > b[0] ? x : b), null)?.[1] ?? '';
+  const say = ([[errAt, err], [l.fail?.seq ?? 0, leaseFail], [q?.at ?? 0, runFail], [Number.MAX_SAFE_INTEGER, lostStart]] as const).filter((x) => x[1]).reduce<readonly [number, string] | null>((b, x) => (!b || x[0] > b[0] ? x : b), null)?.[1] ?? '';
   return { rows, zone, why, act, go: () => start(false), goFromBeginning: () => start(true), mapMismatch, mapReady: !!ref, can: !why && !sending, sending, run, on, control, say, accepted, delivery,
     assigned: !!assign && assign.status === 'ACTIVE', lease: !!l.lease, mine, own, ownOn: !!own && !DONE.includes(own.status),
     failedRoute, trackRecovery, dup, dupGo: () => { if (robot) rt.runDupGo(robot.id); }, dupCancel: () => { if (robot) rt.runDupCancel(robot.id); } };

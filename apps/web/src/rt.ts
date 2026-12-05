@@ -219,6 +219,7 @@ const RUN_TEXT: Record<string, string> = {
   RUN_MOVING: '{robot} 정지가 확인되지 않아 임무 시작 · 이어 가기 요청을 거절했습니다.',
   RUN_ASSIGNMENT_INVALID: '{robot} 승인된 배정이 아니어서 임무 시작 요청을 거절했습니다.',
   RUN_STOPPED: '{robot} 배정 확인 중 정지가 눌려 임무 시작 요청을 거절했습니다.',
+  RUN_ACTIVE: '{robot} 끝나지 않은 임무가 있어 새 임무를 시작하지 않았습니다. 지금 임무를 멈추거나 끝낸 뒤 다시 누르세요.',
   // 에이전트 거절(BUTTONS-SERVER-1130): 사진 단계가 있는 지점으로 되돌아가기 · 복귀 중 · 끝 자리로 가는 중의 이전 지점 · 정지 잠김 · 길 찾기 준비 안 됨
   RESUME_REJECTED: '{robot} 그 지점부터 이어 갈 수 없어 거절했습니다. 사진을 찍는 지점으로는 되돌아갈 수 없고, 복귀 중 · 정지 잠금 중 · 길 찾기 준비 전에도 안 됩니다.',
   RUN_SPEED_POLICY: '{robot} 조직의 실기 속도 설정에서 임무 주행이 제한되었습니다.',

@@ -57,9 +57,28 @@ describe('u15_2 점검 창 · 내 실행만', () => {
     expect($('[data-preflight-go]')!.textContent).not.toBe('시작함');
     act(() => { w.recv(state('r1', { latched: false, run: run('MOVING', 'run-other') })); });
     expect($('[data-preflight-go]')!.textContent).not.toBe('시작함');
+    // 시뮬 · 데모: 에이전트가 알린 run 만으로는 「시작함」 아님 · 서버 기록(GET /runs/{id}/history)이 생겨야(12/05 K-02)
+    let recorded: (v: never) => void = () => {};
+    const history = vi.spyOn(api, 'runHistory').mockImplementation(() => new Promise((ok) => { recorded = ok; }));
     act(() => { w.recv(state('r1', { latched: false, run: run('MOVING', m.run_id as string) })); });
+    expect(history).toHaveBeenCalledWith(m.run_id, expect.anything());
+    expect($('[data-preflight-go]')!.textContent).not.toBe('시작함');
+    expect($('[data-preflight-why]')!.textContent).not.toContain('시작했습니다');
+    await act(async () => { recorded({} as never); await Promise.resolve(); });
     expect($('[data-preflight-go]')!.textContent).toBe('시작함');
     expect($('[data-preflight-why]')!.textContent).toContain('K-01 임무를 시작했습니다');
+  });
+  it('[12/05 K-02] 시뮬 run 이 서버에 기록되지 않고 끝나면 「시작했습니다」 대신 시작하지 못함 · 까닭 코드', async () => {
+    const w = await mount(null);
+    vi.spyOn(api, 'runHistory').mockRejectedValue(Object.assign(new Error('없음'), { code: 'NOT_FOUND', said: true }));
+    act(() => { ($('[data-preflight-go]') as HTMLButtonElement).click(); });
+    const id = w.of('run.start')[0].run_id as string;
+    await act(async () => { w.recv(state('r1', { latched: false, run: { ...run('FAILED', id), fail_code: 'RECORDING_REJECTED' } })); for (let i = 0; i < 5; i++) await Promise.resolve(); });
+    expect($('[data-preflight-go]')!.textContent).not.toBe('시작함');
+    const why = $('[data-preflight-why]')!.textContent!;
+    expect(why).not.toContain('시작했습니다');
+    expect(why).toContain('K-01 임무를 시작하지 못했습니다');
+    expect(why).toContain('RECORDING_REJECTED');
   });
   it('[F7 · app-lx 23:42] 시작 자리: 로봇 지금 자리와 첫 지점 사이 거리 = 「첫 지점에서 N m 떨어짐」 · 위치 오류처럼 적지 않음 · 실행은 막지 않음', async () => {
     const w = await mount(null);
