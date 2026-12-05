@@ -77,7 +77,7 @@ async function after_restart({ p, wait, shot }) {
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--headless=new', '--no-proxy-server'] });
 const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, serviceWorkers: 'block', timezoneId: 'Asia/Seoul', locale: 'ko-KR' });
 const p = await ctx.newPage(); const wait = (ms) => p.waitForTimeout(ms);
-const shot = async (name) => { await p.screenshot({ path: `${out}/${name}.png` }); };
+const shot = async (name) => { await p.screenshot({ path: `${out}/${name}.png`, timeout: 60000 }).catch((e) => console.log("SHOT_FAIL", name, String(e).slice(0, 60))); };
 await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
 await p.locator('input[type=password]').first().waitFor({ timeout: 30000 });
 await p.locator('input[autocomplete=username], input[name=username], input[type=text]').first().fill('local-admin');

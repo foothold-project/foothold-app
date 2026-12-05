@@ -41,8 +41,8 @@ def test_successful_output_is_silent_and_stop_pair_preserves_first_exception(cap
 def test_failed_submission_reports_only_method_and_code(method, result, label, capsys):
     client = NS(**{method: lambda *args: result})
     sink = Go2Sink(client, object(), offline_test_mode=True)
-    if method == 'StopMove' and result == 3104:
-        assert sink._call(client, method) == 3104
+    if result == 3104:   # 응답 시간 초과는 정지 · 이동 모두 고장이 아님 (조종 행렬 12/06: Move 3104 한 번에 잠기지 않게)
+        assert sink._call(client, method, *(ZERO if method == 'Move' else ())) == 3104
         assert not capsys.readouterr().err
         return
     with pytest.raises(OutputError, match='SDK command submission failed'):
