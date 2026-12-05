@@ -132,7 +132,7 @@ it('R21 · R22: a connected view-only robot shows remote control once, inside th
 it('R3 · R17 · R31: the live front camera and its label move to the inset without remounting', async () => {
   open();
   await wait(0);
-  expect($('[data-view="map"]')?.getAttribute('aria-disabled')).toBe('true');
+  expect($('[data-view="map"]')?.getAttribute('aria-disabled')).toBeNull();   // 지도 없는 실기도 지도 칸을 잠그지 않음(빈 3D · 팀장 12/05)
   expect($('[data-u4-sub-view="lidar"]')).toBeTruthy();
   const video = $('[data-u4-big="rgb"] [data-test-front-camera]');
   expect(video).toBeTruthy();

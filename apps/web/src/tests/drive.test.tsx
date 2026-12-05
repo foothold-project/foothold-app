@@ -186,7 +186,7 @@ describe('폰 실기 조종 화면 영상 (시안 u1_2 · PC 와 같은 drive-me
     act(() => { rgb.open(); rgb.recv(video()); });
     expect($('.dv-stage img[data-sd-cam]').getAttribute('src')).toBe('data:image/jpeg;base64,AAAA');
     click(btn('지도로'));   // W80 · W88: 큰 바탕 = 지도 층(판 · 라이다가 없으면 「지도 없음」) · 작은 칸 없음(오른쪽 「카메라로」 로 돌아옴 · 시안 u1_2 「지도로」)
-    expect($('.u1d [data-u1-bigmap] [data-u1-map-none]')!.getAttribute('aria-label')).toBe('지도 없음');   // W171: 그림만 · 글 없음
+    expect($('.u1d [data-u1-bigmap] [data-u1-map-none]')!.hasAttribute('data-u1-map3d')).toBe(true);   // W171: 그림만 · 글 없음
     expect($('.dv-mini')!.hasAttribute('data-u1-mini-cam')).toBe(true);   // 작은 칸 = 카메라(맞바꿈 · 팀장 12/03 06:44) · 누르면 카메라가 다시 크게
     expect(btn('깊이')).toBeUndefined();
     click($('.dv-mini[data-u1-mini-cam]')!);
@@ -467,7 +467,7 @@ describe('조종 화면', () => {
     expect(w.of('lease.take')).toMatchObject([{ robot: 'r7', proto: 'fh-rt/1' }]);
     expect($('.dv-mini [data-lidar-map]')!.textContent).toBe('');   // 작은 칸은 조종 중(W80 첫 화면 흐름) · W171: 점 없는 판만 · 글 없음
     click(btn('지도로'));   // W88: 「지도로」 는 조종 중 오른쪽 줄(시안 u1_2)
-    expect($('.u1d [data-u1-bigmap] [data-u1-map-none]')!.getAttribute('aria-label')).toBe('지도 없음');   // W171: 그림만 · 글 없음   // W80: 판도 라이다 점도 없으면 빈 상태(그린 점 0)
+    expect($('.u1d [data-u1-bigmap] [data-u1-map-none]')!.hasAttribute('data-u1-map3d')).toBe(true);   // W171: 그림만 · 글 없음   // W80: 판도 라이다 점도 없으면 빈 상태(그린 점 0)
     expect([...box.querySelectorAll('.dv-stage circle')].filter((x) => !x.closest('svg.ic'))).toHaveLength(0);   // 단추 그림(svg.ic) 말고는 원(라이다 점) 없음
     click(btn('카메라로'));
     expect(holderNow()).toBe('조종나폰');
@@ -2847,7 +2847,7 @@ describe('폰 u1 임무 화면(보이기만)', () => {
   it('[23:47 → W80] 임무 중 지도를 못 받으면 큰 바탕은 「지도 없음」 빈 상태(그린 그림 없음) · 보기 표지 없음', async () => {
     await open(RUN, null);
     expect($('.u1d svg.u1-mmap')).toBeNull();
-    expect($('.u1d [data-u1-map-none]')!.getAttribute('aria-label')).toBe('지도 없음');   // W171: 그림만 · 글 없음
+    expect($('.u1d [data-u1-map-none]')!.hasAttribute('data-u1-map3d')).toBe(true);   // W171: 그림만 · 글 없음
     expect($('[data-u1-vtag]')).toBeNull();
     expect(u1AppCss).not.toMatch(/\.u1-vtag\{/);   // W88: 「앞 카메라」 표지는 시안에 없어 뺌
   });

@@ -222,7 +222,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     act(() => { push('r7', { posture: { state: 'STANDING' }, robot_info: {} } as unknown as Partial<ScreenState>); });
     expect(text($('[data-u4-walk]'))).toBe('서 있음');
     expect($$('.views .vsel span').map(text)).toEqual(['카메라', '라이다', '깊이', '지도']);   // 숫자 키 차례 1~4 · 지도 맨 끝 · 임무 전 4 지도는 회색 잠금(W114 팀장 23:03 · 23:05 · 옛 D10 차례 · W48 숨김 · DESIGN-RULES 기준선보다 이 결정이 이김)
-    expect($('.views .vsel [data-view="map"]')!.getAttribute('aria-disabled')).toBe('true');
+    expect($('.views .vsel [data-view="map"]')!.getAttribute('aria-disabled')).toBeNull();   // 팀장 12/05 22:00: 지도 없어도 잠그지 않음(빈 3D 공간)
     // 팀장 05:24 D7: 처음 열면 앞 카메라가 큰 칸, 지도는 작은 칸(폰 u1_2 와 같은 차례)
     expect($('[data-u4-big="rgb"]')).not.toBeNull();
     expect($('.vsel [data-view].on')!.getAttribute('data-view')).toBe('lidar');   // 단추 불 = 작은 칸 보기(1~4 키 · 팀장 12/03 06:44)
@@ -539,8 +539,8 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     mount('u-park', withRun()); serve('r7');   // 지도 보기는 임무 중에만(W48 팀장 11:02)
     act(() => { push('r7', { location: LOC }); });
     await flush();
-    expect(MAP_LOCK()).toBe('true');   // GATE 9c919caf: 판 받기 실패 = 잠금(빈 지도를 열지 않음)
-    toMain('map'); expect($('[data-u4-big="map"]')).toBeNull();
+    expect(MAP_LOCK()).toBeNull();   // GATE 9c919caf: 판 받기 실패 = 잠금(빈 지도를 열지 않음)
+    toMain('map'); expect($('[data-u4-map]')).toBeNull(); expect($('[data-u4-map3d]')).not.toBeNull();   // 판이 없는 동안은 빈 3D 공간(팀장 12/05)
     tick(3000); await flush();
     expect(ver.mock.calls.length).toBeGreaterThanOrEqual(2);
     expect($('.views .vsel [data-view="map"]')!.hasAttribute('aria-disabled')).toBe(false);
@@ -556,7 +556,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     act(() => { push('r7', { location: { ...LOC, floor_id: null, map_version_id: null, x: 0.98, y: -0.12, yaw: -2.94 } } as never); });
     await flush();
     expect($('[data-u4-loc]')).toBeNull();   // W100: 맞출 승인 지도가 없으면 「지도 위치 맞추기 전」 글 · 단추 둘 다 없음
-    expect(MAP_LOCK()).toBe('true');   // GATE 2e4e702c: 맞추기 전 위치 = 그릴 지도 없음 → 4 잠금 · 「지도 없음」 글 없음(팀장 23:05)
+    expect(MAP_LOCK()).toBeNull();   // GATE 2e4e702c: 맞추기 전 위치 = 그릴 지도 없음 → 4 잠금 · 「지도 없음」 글 없음(팀장 23:05)
     expect($('[data-u4-nomap]')).toBeNull(); expect($('[data-u4-map="v1"]')).toBeNull();
     expect(ver).not.toHaveBeenCalled();
     expect($('[data-u4-stageview]')!.getAttribute('data-u4-stageview')).toBe('front');   // W100: 앞 · 뒤 한 단추는 늘(3D 는 지도 자세로 따라가지 않음 · 오돔 바닥 흐름)
@@ -599,7 +599,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     spies.push(get);
     board([], [], version);
     mount('u-park', withRun()); serve('r7');   // 지도 보기는 임무 중에만(W48 팀장 11:02)
-    expect(MAP_LOCK()).toBe('true');   // GATE 2e4e702c: 지도판 없으면 4 잠금(팀장 23:05 「지도 없음」 글 없음이 옛 23:07 할 일 한 줄보다 이김)
+    expect(MAP_LOCK()).toBeNull();   // GATE 2e4e702c: 지도판 없으면 4 잠금(팀장 23:05 「지도 없음」 글 없음이 옛 23:07 할 일 한 줄보다 이김)
     expect($('[data-u4-map]')).toBeNull(); expect($('[data-u4-nomap]')).toBeNull();
     expect($('[data-u4-mapname]')).toBeNull();   // W100 팀장 18:59: 지도가 없으면 「지도 없음」 표지도 없음
     expect($('.right:not([data-u4-zoom]) [data-u4-zbar] > .vsel')).not.toBeNull();
@@ -742,13 +742,13 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     mount('u-park', withRun()); serve('r7');
     expect(inset().getAttribute('data-u4-sub-view')).toBe('lidar');
     expect(inset().querySelector('[data-u4-map]')).toBeNull();
-    expect(inset().querySelector('[data-u4-nomap]')).toBeNull(); expect(MAP_LOCK()).toBe('true');
+    expect(inset().querySelector('[data-u4-nomap]')).toBeNull(); expect(MAP_LOCK()).toBeNull();
     expect(text(inset().querySelector('.cl'))).toBe('라이다');
   });
   it('[23:10 ③] 시뮬 · 임무 중 · 지도 없음: 실기와 같은 규칙(작은 칸 라이다 · 4 잠금 · 한 줄 없음) · 영어 키는 남김', () => {
     mount('u-park', ON.map((r) => (r.id === 'r7' ? { ...r, sim: true, run: RUN } : r))); serve('r7');
     expect(inset().getAttribute('data-u4-sub-view')).toBe('lidar');
-    expect(inset().querySelector('[data-u4-nomap]')).toBeNull(); expect(MAP_LOCK()).toBe('true');
+    expect(inset().querySelector('[data-u4-nomap]')).toBeNull(); expect(MAP_LOCK()).toBeNull();
     expect(EN[NO_MAP_HERE]).toBeTruthy();
   });
   it('[23:10 ②] 지도가 있으면 작은 칸은 지도 그림(임무 중)', async () => {
@@ -1753,14 +1753,13 @@ describe('W48 임무 전 = 지도 보기 없음(PC 로봇 탭)', () => {
       mount('u-park', ON.map((r) => (r.id === 'r7' ? { ...r, ...p } : r))); serve('r7');
       expect(views()).toEqual(['rgb', 'lidar', 'depth', 'map']);
       const mapB = $('.views .vsel [data-view="map"]')!;
-      expect(mapB.getAttribute('aria-disabled')).toBe('true'); expect(mapB.textContent).toBe('지도');
+      expect(mapB.getAttribute('aria-disabled')).toBeNull(); expect(mapB.textContent).toBe('지도');
       act(() => { (mapB as HTMLElement).click(); }); expect(big()).toBe('rgb');
-      expect(sub()).not.toBe('map'); expect($('[data-cam-inset] [data-u4-map], [data-cam-inset] [data-u4-nomap]')).toBeNull();
+      expect($('[data-u4-map3d] [data-lidar-map]')).not.toBeNull(); expect($('[data-u4-nomap]')).toBeNull();   // 팀장 12/05 22:00: 지도 없음 = 빈 3D 공간(Go2 모형 · 라이다 점)
       key('keydown', 'Digit2'); key('keyup', 'Digit2'); expect([big(), sub()]).toEqual(['rgb', 'lidar']);
       key('keydown', 'Digit3'); key('keyup', 'Digit3'); expect([big(), sub()]).toEqual(['rgb', 'depth']);
-      key('keydown', 'Digit4'); key('keyup', 'Digit4'); expect([big(), sub()]).toEqual(['rgb', 'depth']);   // 4 = 아무것도 안 함
+      key('keydown', 'Digit4'); key('keyup', 'Digit4'); expect([big(), sub()]).toEqual(['rgb', 'map']);   // 4 = 지도 칸(지도 없음 = 빈 3D 공간 · 팀장 12/05 22:00)
       key('keydown', 'Digit1'); key('keyup', 'Digit1'); expect(big()).toBe('rgb');
-      expect(sub()).not.toBe('map');
       expect(text($('.ctl .keys'))).toContain('1~4작은 칸');
       expect($('.ctl .keys')!.getAttribute('title')).toBe('위 아래 좌 우 이동 · A D 돌기 · Space 정지 · 1~4 작은 칸 · Shift 1~4 모드');
       expect($('.ctl .keys [title="작은 칸 바꾸기 · 1 카메라 · 2 라이다 · 3 깊이 · 4 지도 · 작은 칸을 누르면 큰 칸과 맞바꿈"]')).not.toBeNull();
@@ -1795,10 +1794,10 @@ describe('W48 임무 전 = 지도 보기 없음(PC 로봇 탭)', () => {
     act(() => { push('r7', { location: null } as never); });
     const mapB = () => $('.views .vsel [data-view="map"]')!;
     expect(views()).toEqual(['rgb', 'lidar', 'depth', 'map']);
-    expect(mapB().getAttribute('aria-disabled')).toBe('true');
+    expect(mapB().getAttribute('aria-disabled')).toBeNull();
     act(() => { (mapB() as HTMLElement).click(); }); expect(big()).toBe('rgb');
     key('keydown', 'Digit4'); key('keyup', 'Digit4'); expect(big()).toBe('rgb');
-    expect(sub()).not.toBe('map'); expect($('[data-u4-nomap]')).toBeNull();
+    expect($('[data-u4-map3d] [data-lidar-map]')).not.toBeNull(); expect($('[data-u4-nomap]')).toBeNull();   // 팀장 12/05 22:00: 빈 3D 공간
     act(() => { push('r7', { location: MAP_LOC } as never); }); await settle();
     expect(mapB().hasAttribute('aria-disabled')).toBe(false);
     key('keydown', 'Digit4'); key('keyup', 'Digit4'); expect([big(), sub()]).toEqual(['rgb', 'map']);
@@ -1814,12 +1813,12 @@ describe('W48 임무 전 = 지도 보기 없음(PC 로봇 탭)', () => {
     const mapB = () => $('.views .vsel [data-view="map"]')!;
     act(() => { push('r7', { location: MAP_LOC } as never); }); await settle();
     expect(ver).toHaveBeenCalledTimes(1);   // 404
-    expect(mapB().getAttribute('aria-disabled')).toBe('true');
+    expect(mapB().getAttribute('aria-disabled')).toBeNull();
     key('keydown', 'Digit4'); key('keyup', 'Digit4'); expect(big()).toBe('rgb');
-    expect(sub()).not.toBe('map'); expect($('[data-u4-nomap]')).toBeNull();
+    expect($('[data-u4-map3d] [data-lidar-map]')).not.toBeNull(); expect($('[data-u4-nomap]')).toBeNull();   // 팀장 12/05 22:00: 빈 3D 공간
     tick(3000); await settle();   // 다시 받기 시작 · 아직 답 없음(불러오는 중)
     expect(ver).toHaveBeenCalledTimes(2);
-    expect(mapB().getAttribute('aria-disabled')).toBe('true');
+    expect(mapB().getAttribute('aria-disabled')).toBeNull();
     key('keydown', 'Digit4'); key('keyup', 'Digit4'); expect(big()).toBe('rgb');
     act(() => { give(MAP_V); }); await settle();
     expect(mapB().hasAttribute('aria-disabled')).toBe(false);

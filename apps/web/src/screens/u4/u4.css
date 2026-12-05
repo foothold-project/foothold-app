@@ -655,6 +655,7 @@
 .u4 .isle:not([data-app-isle]) .itx>.stopcard{white-space:normal}
 .u4 .isle:not([data-app-isle]) .isub,.u4 .isle:not([data-app-isle]) .stopcard-d,.u4 .isle:not([data-app-isle]) .itx>small{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:keep-all;overflow-wrap:anywhere}
 .u4 .isle:not([data-app-isle]) .stopcard-s,.u4 .isle:not([data-app-isle]) .stopcard-seg{display:inline}
+.u4 .isle .irow[data-u4-goal-line] .itx>.ihead{max-width:none;overflow:visible;text-overflow:clip}/* 목표점 한 줄은 말줄임 없이 다 보임(팀장 12/05 22:00 · 섬 폭은 max-content · 큰 보기 1100) */
 .u4 .isle:not([data-app-isle]) .inotes>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .u4 .isle:not([data-app-isle]) .irow[data-tone="done"] .itx[data-u4-isle-note]>b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* 한 번에 안내 하나(조정 12/03 06:03 · 판정 33306 ms 세 줄 겹침): 앞(우선순위 높은) 줄 하나만 보임 · 나머지는 그 줄이 사라지면 다음 차례. 줄 안의 둘째 안내 · 덧말(inotes)도 같음 */

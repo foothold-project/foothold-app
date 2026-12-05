@@ -45,7 +45,7 @@ import './proto/light.pv.css';
 import './screens/u1d.css';
 import './screens/u1.app.css';
 import { SERVER_DENIED_STOP, SERVER_OFF_STOP, STOP_TRIED_DOWN, askShown, giveLabel, remoteWhy } from './proto/u11';
-import { HEAT_SAY, HEAT_WORD, heatGroup, heatRed, heatStage, hotJoint, hotJoints, type HeatStage } from './proto/u5';
+import { HEAT_SAY, HEAT_WORD, heatGroup, heatRed, heatStage, hotJoint, hotJoints, poseLast, type HeatStage } from './proto/u5';
 import { VOICE_CMD_SOURCE, inputSource, keyCode } from './padkeys';
 import { KIND_NAME, robotKind } from './fleetorder';
 
@@ -694,8 +694,8 @@ function Screen(c: Ctx) {
   const lidarOn = see && fs.lidar.n > 0;
   // 빈 상태 카드 = 지도 탭 빈 층과 같은 map 그림만(팀장 12:29 같은 그림 · W165). 글 없음(W171 · 빈 상태 글 금지) · 읽기 도구에는 「지도 없음」
   // 스캔 겹 · 고르기가 떠 있는 동안(scanOn)은 빈 상태 카드 없이 바탕만: 쌓이는 지도는 겹의 작은 지도 칸(W153 · mai 08:30 · 빈 상태 글 금지)
-  const mapNone = lidarOn ? <LidarMap feed={fs.lidar} empty="" small={false} start="top" bare />
-    : scanOn ? null : <div className="u1-mapnone" role="img" aria-label="지도 없음" data-u1-map-none><p className={light ? 'g' : 'g dk'}><EmptyArt kind="map" w={168} className="u1-mapnone-art" /></p></div>;
+  // 팀장 12/05 22:00: 지도가 없으면 「지도 없음」 그림 대신 우리 격자 바닥 빈 3D 공간에 Go2 모형(받은 자세) · 라이다 점(PC 로봇 탭 지도 칸과 같음)
+  const mapNone = scanOn && !lidarOn ? null : <div className="u1-l3" data-u1-map-none data-u1-map3d><LidarMap feed={fs.lidar} empty="" start="3d" bare real={!r.sim} go2={poseLast(r.id)} /></div>;
   // 시안 u1_7 · u1_8 · u1_9: 정지가 닿지 않음 · 서버 끊김 · 리모컨 우선이면 조이스틱 · 동작 줄을 접는다(정지 잠금 u1_3 과 같은 visibility · 부품은 붙어 있음)
   const waitStop = stopWaiting(r, l), fold = waitStop || down || !!remote;
   const saysRef = useSaysFloor();
