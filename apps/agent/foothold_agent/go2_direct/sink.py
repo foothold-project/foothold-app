@@ -1004,7 +1004,14 @@ class Go2Sink:
                                   code if type(code) is int else 'InvalidReturnType')
             self._rpc_diagnostic(method, elapsed, code)
         if type(code) is not int or code != 0:
-            timeout = method == 'StopMove' and type(code) is int and code == 3104
+            # 3104 = 순정 RPC 응답 시간 초과 (sport 가 잠깐 답하지 않음). 12/06 05:58 조종 행렬: Move 3104 한 번이 출력 고장
+            # (self.error) 으로 굳어 「조종 시작」 을 눌러야 했다 (팀장 12/06 「끊김 · 버벅임에 잠기지 않음」). StopMove 3104 와
+            # 같이 잠그지 않고 넘긴다: 다음 출력 틱이 지금 값 (손 떼면 0) 을 다시 낸다. 송신 실패 3102 등은 그대로 고장.
+            timeout = method in ('StopMove', 'Move') and type(code) is int and code == 3104
+            if timeout and method == 'Move':
+                lane = 'normal' if client is self.client else 'emergency'
+                if self._stop_log_due(lane):
+                    logging.getLogger(__name__).warning('GO2_MOVE_TIMEOUT code=3104 args=%s', args)
             # Non-walkable/unknown posture may reject stopping as an unsupported
             # operation. Client/transport error codes (3000+) stay fatal.
             # Keep transport/observations alive, never enable motion.
@@ -1127,6 +1134,11 @@ class Go2Sink:
     def _release_output(self, client):
         """One release STOP on each existing lane; retries share one deadline."""
         lane = 'normal' if client is self.client else 'emergency'
+        if self._start_route():
+            # 12/06 05:56 조종 행렬: START · AME-2 중 링크 끊김의 비상 길 풀어 주기 (check_watchdog soft_release) 가
+            # _stop_output 의 START 길을 건너 순정 sport 에 Move(0) · StopMove 를 냈다. 실행기가 저수준을 쥔 동안 sport 는
+            # 답하지 않아 3104 만 쌓인다. 조종권 없는 자동 정지는 실행기에도 내지 않는 _stop_output 과 같이 아무것도 내지 않는다.
+            return
         with self._lock:
             if self._release_until is None or lane in self._release_inflight:
                 return
