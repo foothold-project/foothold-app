@@ -43,7 +43,7 @@ CUES = {
     'ready': ('풋홀드, 준비됐습니다', ('ready',)),     # 에이전트가 뜨고 로봇 상태가 처음 신선할 때 한 번 (프로세스마다)
     'policy': ('정책을 켰습니다', ('cue-policy',)),     # policy_running 꺼짐 → 켜짐
     'stop': ('정지했습니다', ('cue-stop', 'stopped')),
-    'remote': ('리모컨을 사용하여 조종 중입니다.', ('why-remote',)),  # 손 리모컨 조종이 시작됨 (계속 만지는 동안은 한 번)  # 사람 STOP (latch_cause user_stop) 으로 새로 잠김. 말로 한 정지는 그 대답만
+    'remote': ('리모컨을 사용하여 조종 중입니다.', ('why-remote',)),  # 켜진 뒤 처음 리모컨을 만졌을 때 딱 한 번 (팀장 12/03 21:19 · 12/04 12:05 · 12/05 14:54)  # 사람 STOP (latch_cause user_stop) 으로 새로 잠김. 말로 한 정지는 그 대답만
     'mission': ('임무를 시작합니다', ('cue-mission',)),  # 임무 (runs.active) 시작
     # 주기 알림 (팀장 11/30 22:40): 쉬는 중 · 임무 중에 주기마다. 주기는 마지막으로 실제로 낸 주기 말 (켜질 때 인사 포함) 부터
     'idle': ('풋홀드, 준비됐습니다', ('ready',)),
@@ -425,6 +425,7 @@ class Runner:
         self.ready_next = 0.0  # 인사를 스피커가 안 받았으면 이 시각 뒤 다시 (READY_RETRY_S · 22:35 실기)
         self.play_failed = False  # 마지막 say 가 스피커 오류였나
         self.ready_said = False  # 「풋홀드, 준비됐습니다」 는 이 Runner (= 에이전트 프로세스) 에서 한 번만
+        self.remote_said = False  # 「리모컨을 사용하여 조종 중입니다」 도 이 프로세스 (= 켜진 뒤) 에서 한 번만 (팀장 12/05 14:54)
         self.cue_at = {}
         self.cue_log = []  # 낸 알림 말 이름 (시험 · 기록용, 파일이 없어 소리를 못 낸 것도)
         self.local_minute = local_minute
@@ -604,8 +605,9 @@ class Runner:
                               # (「조종 시작」 → 「풀고 조종 시작」 팝업 전) 는 말하지 않는다
                               ('control-start', now.get('lease') is True and not now['latch']
                                and not (prev.get('lease') is True and not prev['latch'])),
-                              # 손 리모컨 조종 시작 (팀장 12/03 18:19): 켜짐 가장자리만 · 놓아 거둔 뒤 다시 잡으면 CUE_GAP_S 뒤
-                              ('remote', now.get('remote') is True and prev.get('remote') is not True),
+                              # 손 리모컨 조종 (팀장 12/03 21:19 「딱 처음만」 · 12/05 14:54 「최초 리모컨 조작시 딱 한 번」):
+                              # 켜진 뒤 처음 리모컨을 만진 때 한 번. 놓았다 다시 잡아도 · 시간이 지나도 다시 말하지 않는다
+                              ('remote', now.get('remote') is True and not self.remote_said),
                               ('control-end', now.get('lease') is False and prev.get('lease') is True),
                               # 정책: 상태가 신선한 채로 꺼짐 → 켜짐만 (상태가 끊겼다 이어진 것은 켬이 아님)
                               # 순정 걸음 바뀜 (1002 → 2010 · 100) 도 policy_running (walkable) 을 켠다: 그때는 걸음 말 하나만.
@@ -616,6 +618,8 @@ class Runner:
             if changed and self.now() - self.cue_at.get(name, float('-inf')) >= CUE_GAP_S:
                 self._cue(name)
                 said = True
+                if name == 'remote':
+                    self.remote_said = True
         if said:
             return
         if self.act_next is not None:
@@ -756,7 +760,11 @@ class Runner:
             if status in ('REJECTED', 'FAILED') and code not in ACT_QUIET:
                 why = WHY_OF.get(code, 'robot')
                 # 이름 (기록 · 3 초 묶음) 은 동작마다, 소리는 못 함 말 하나 (act-no) + 까닭
-                self.act_next = (f'act-{act}-no', f'{ACT_NO} {WHY[why]}', ('act-no', f'why-{why}'))
+                if why == 'remote' and self.remote_said:  # 리모컨 까닭은 켜진 뒤 한 번만 (팀장 12/05 14:54): 그 뒤는 못 함 말만
+                    self.act_next = (f'act-{act}-no', ACT_NO, ('act-no',))
+                else:
+                    self.remote_said = self.remote_said or why == 'remote'
+                    self.act_next = (f'act-{act}-no', f'{ACT_NO} {WHY[why]}', ('act-no', f'why-{why}'))
             elif act == 'stand':  # 앱 일어서기: 리모컨 일어섬과 같은 말 하나 (겹치면 _stand_cue 가 묶음)
                 # SDK 성공 응답 (SDK_ACCEPTED) 이나 성공 (SUCCEEDED) 뒤에만 (Codex 19:12: STARTED 에 말한 뒤 SDK_REJECTED). 한 요청에 한 번.
                 # 저수준 실행기 (RUNNER_*) 는 쥐기 시도일 뿐: 실제로 서기 시작하면 (standing_up) _stand_track 이 말한다
@@ -1242,12 +1250,20 @@ class ServerSTT:
         return result
 
 
+def _deaf(pcm):
+    """알림 말만 (cue-only) Runner 의 받아쓰기: 아무것도 듣지 않는다 (소리를 어디에도 올리지 않음)."""
+    return ''
+
+
 def attach(hub, env, *, token, ws_url, loop=None, actor=None, app_reply=None):
-    """FOOTHOLD_VOICE_NAME 이 있으면 음성 스레드를 띄우고 Runner 를 돌려준다. 없으면 None.
-    actor: 설치 길 (setup runtime) 은 SessionActor (Hub 없음 · 서버가 조종권 주인). 없으면 Hub 의 Actor (서버로 올리는 명령은 Relay.command).
+    """FOOTHOLD_VOICE_NAME 이 있으면 음성 스레드를 띄우고 Runner 를 돌려준다.
+    이름이 없거나 받아쓰기 모델이 없어도 설치 · 등록 말이 켜진 (setup_voice_on) 기체는 알림 말만 내는 Runner 를 띄운다
+    (켜짐 인사 · 리모컨 · 정지 · 일어섬 말). 12/04 조선대: 묶음 업데이트가 ~/foothold-robot 을 통째로 옮기고 새 venv 를 묶음 바퀴로만
+    만들어 faster-whisper 가 빠짐 (Go2 X) · EDU 는 이름 설정이 없음 → 둘 다 Runner 가 안 떠 「풋홀드 준비됐습니다」 가 사라짐.
+    둘 다 아니면 None. actor: 설치 길 (setup runtime) 은 SessionActor (Hub 없음 · 서버가 조종권 주인). 없으면 Hub 의 Actor (서버로 올리는 명령은 Relay.command).
     app_reply(cue): go2_direct 길에서 대답을 앱으로 보낼지 (True 면 본체 스피커로 내지 않음)."""
     names = [n.strip() for n in env.get('FOOTHOLD_VOICE_NAME', '').split(',') if n.strip()]
-    if not names:
+    if not names and not setup_voice_on(env):
         return None
     loop = loop or asyncio.get_running_loop()
     origin = env.get('FOOTHOLD_VOICE_ORIGIN') or origin_from_ws(ws_url)
@@ -1255,7 +1271,7 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None, app_reply=None):
     commands = relay  # 서버로 올리는 명령 (ServerSTT 로 바꿔도 같은 Relay)
     mode = env.get('FOOTHOLD_VOICE_STT', 'auto')  # auto: 로봇 안 모델이 있으면 그것 (정지가 서버를 기다리지 않음 · Codex 7 차 P1)
     local = None
-    if mode in ('auto', 'local'):
+    if names and mode in ('auto', 'local'):
         try:
             local = Local(env.get('FOOTHOLD_VOICE_WAKE_MODEL', '/home/jay/data/models/faster-whisper-small'), names,
                           threads=int(env.get('FOOTHOLD_VOICE_THREADS', '2')),
@@ -1266,16 +1282,21 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None, app_reply=None):
             # 빈 값이면 묶지 않음. 마이크 실 (FOOTHOLD_VOICE_CPUS) 은 그대로.
             local.thread = SttThread(env.get('FOOTHOLD_VOICE_STT_CPUS', cores.cpu_list(cores.STT)),
                                      env.get('FOOTHOLD_VOICE_STT_NICE', STT_NICE))
-        except (ImportError, FileNotFoundError):
+        except (ImportError, FileNotFoundError) as error:
+            # local 을 명시해도 (Go2 X zz-voice-a25.conf) 모델이 없으면 예외로 음성 전체를 끄지 않고 알림 말만 남긴다 (12/05:
+            # 묶음 업데이트로 faster-whisper 가 빠져 「VOICE start_failed type=ImportError」 · 켜짐 인사도 사라짐)
             if mode == 'local':
-                raise
-    if local is None and mode != 'server':
-        # 로봇 안 모델이 없음: 깨우기 전 말을 서버로 올리지 않는다 (개인 정보 · 설정에서 server 를 명시했을 때만 · mai 22:17).
-        actor0 = actor or Actor(hub, forward=relay.command)
-        loop.call_soon_threadsafe(actor0.source, 'app', 'no_model')
-        log.warning('voice off: no wake model (set FOOTHOLD_VOICE_STT=server to upload speech)')
-        return None
-    if local is None:  # server 명시: 서버 받아쓰기 (한 말에 서버 한 번)
+                log.error('voice wake model unavailable with FOOTHOLD_VOICE_STT=local: %s', type(error).__name__)
+    if not names or (local is None and mode != 'server'):
+        # 이름이 없거나 로봇 안 모델이 없음: 깨우기 전 말을 서버로 올리지 않는다 (개인 정보 · 설정에서 server 를 명시했을 때만 · mai 22:17).
+        # 알아듣기는 끄고 알림 말만 낸다 (켜짐 인사 등이 받아쓰기 모델에 묶여 사라지지 않게 · 12/05).
+        if names:
+            loop.call_soon_threadsafe((actor or Actor(hub, forward=relay.command)).source, 'app', 'no_model')
+            log.warning('voice off: no wake model (set FOOTHOLD_VOICE_STT=server to upload speech); cues only')
+        else:
+            log.warning('voice names unset: cues only')
+        local, names = _deaf, []
+    elif local is None:  # server 명시: 서버 받아쓰기 (한 말에 서버 한 번)
         local = ServerSTT(relay)
         relay = local.send
     actor = actor or Actor(hub, forward=commands.command)

@@ -849,14 +849,25 @@ def test_stop_during_wake_echo_window_still_stops(h):
     assert [o for k, o in r.log if k == 'command'] == ['stopped'] and relay.sent == []
 
 
-def test_attach_without_model_turns_voice_off_unless_server_is_explicit(h, monkeypatch):
-    # mai 22:17 · Codex 8 차 P1: 모델이 없으면 깨우기 전 말을 서버로 올리지 않는다 (음성 끔 + 까닭).
+def test_attach_without_model_turns_listening_off_unless_server_is_explicit(h, monkeypatch):
+    # mai 22:17 · Codex 8 차 P1: 모델이 없으면 깨우기 전 말을 서버로 올리지 않는다 (알아듣기 끔 + 까닭).
+    # 12/05: 그래도 알림 말 (켜짐 인사 · 리모컨 · 정지) 은 낸다. 알아듣기는 귀 막은 받아쓰기 (_deaf) · 부를 이름 없음.
     from foothold_agent.voice import runner as R
     monkeypatch.setattr(R, 'Local', lambda *a, **k: (_ for _ in ()).throw(ImportError('faster_whisper')))
     monkeypatch.setattr(R, 'make_io', lambda env, report: sound.Recorded([]))
     env = {'FOOTHOLD_VOICE_NAME': '풋홀드', 'FOOTHOLD_VOICE_IO': 'spool'}
     with LoopThread() as loop:
-        assert R.attach(h.hub, env, token='t', ws_url='ws://127.0.0.1:8871/api/v1/agent/ws', loop=loop) is None
+        cues = R.attach(h.hub, env, token='t', ws_url='ws://127.0.0.1:8871/api/v1/agent/ws', loop=loop)
+        assert cues.flow.local is R._deaf and cues.flow.names == []
+        cues.close()
+        assert R.attach(h.hub, {'FOOTHOLD_VOICE_IO': 'spool'}, token='t', ws_url='ws://127.0.0.1:8871/api/v1/agent/ws', loop=loop) is None  # 이름 · 설치 말 둘 다 없음
+        quiet = R.attach(h.hub, {'FOOTHOLD_VOICE_IO': 'spool', 'FOOTHOLD_SETUP_VOICE': '1'}, token='t', ws_url='ws://127.0.0.1:8871/api/v1/agent/ws', loop=loop)
+        assert quiet.flow.local is R._deaf and quiet.flow.names == []  # 묶음 설치 (EDU): 이름 없어도 알림 말
+        quiet.close()
+        named_local = R.attach(h.hub, {**env, 'FOOTHOLD_VOICE_STT': 'local'}, token='t',
+                               ws_url='ws://127.0.0.1:8871/api/v1/agent/ws', loop=loop)
+        assert named_local.flow.local is R._deaf  # Go2 X 덧붙임 설정 local 명시 + 모델 없음: 예외 대신 알림 말만
+        named_local.close()
         r = R.attach(h.hub, {**env, 'FOOTHOLD_VOICE_STT': 'server'}, token='t', ws_url='ws://127.0.0.1:8871/api/v1/agent/ws', loop=loop)
         assert isinstance(r.flow.local, R.ServerSTT)
         r.close()

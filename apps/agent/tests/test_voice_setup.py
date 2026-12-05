@@ -391,9 +391,19 @@ def test_setup_runtime_tells_voice_it_was_just_registered(monkeypatch, registere
 
 def test_setup_runtime_without_voice_name_loads_nothing(monkeypatch):
     monkeypatch.delenv('FOOTHOLD_VOICE_NAME', raising=False)
+    monkeypatch.delenv('FOOTHOLD_SETUP_VOICE', raising=False)
     calls = []
     run_setup(monkeypatch, lambda *a, **k: calls.append(a))
     assert calls == []
+
+
+def test_setup_runtime_bundle_without_voice_name_still_attaches_cues(monkeypatch):
+    # 12/05: 묶음 launch 는 FOOTHOLD_SETUP_VOICE=1 · 이름 덧붙임 설정이 없는 EDU 도 켜짐 인사 · 리모컨 · 정지 말은 낸다
+    monkeypatch.delenv('FOOTHOLD_VOICE_NAME', raising=False)
+    monkeypatch.setenv('FOOTHOLD_SETUP_VOICE', '1')
+    calls = []
+    run_setup(monkeypatch, lambda *a, **k: calls.append(k.get('actor')) or NS(close=lambda: None, registered=lambda: None))
+    assert len(calls) == 1 and isinstance(calls[0], SessionActor)
 
 
 def test_setup_runtime_keeps_running_when_voice_fails(monkeypatch, caplog):
@@ -447,3 +457,84 @@ def test_hub_actor_lie_down_uses_posture_path_and_status_never_moves(h):
 def actor_for(h):
     from test_voice_wake import actor
     return actor(h)
+
+
+# ---------------------------------------------------------------- 12/05 팀장 14:54: 켜짐 인사 · 리모컨 안내 (가짜 SDK · 가짜 스피커 · 실제 attach)
+
+@pytest.mark.parametrize('name', ['', '풋홀드'])
+def test_bundle_boot_says_ready_once_and_remote_once_without_wake_model(monkeypatch, name):
+    """조선대 12/04: 묶음 업데이트 venv 에 faster-whisper 가 없고 (Go2 X) · 이름 설정이 없어 (EDU) 음성 Runner 가 안 떠
+    「풋홀드 준비됐습니다」 가 사라졌다. 이제 알림 말만 내는 Runner 가 떠서 켜짐 인사 1 번, 리모컨을 여러 번 잡았다 놓아도 안내 1 번."""
+    from foothold_agent.go2_direct import server as drive_server
+    import test_voice_setup as me
+    from test_go2_remote_priority import packet
+    if name:
+        monkeypatch.setenv('FOOTHOLD_VOICE_NAME', name)
+    else:
+        monkeypatch.delenv('FOOTHOLD_VOICE_NAME', raising=False)
+    monkeypatch.setenv('FOOTHOLD_SETUP_VOICE', '1')
+    monkeypatch.setenv('FOOTHOLD_VOICE_IO', 'spool')
+    monkeypatch.setenv('FOOTHOLD_VOICE_REPLIES', str(Path(__file__).resolve().parents[1] / 'voice-replies'))
+    monkeypatch.setattr(voice_runner, 'Local', lambda *a, **k: (_ for _ in ()).throw(ImportError('faster_whisper')))
+    monkeypatch.setattr(voice_runner, 'READY_BOOT_DELAY_S', 0.0)
+    monkeypatch.setattr(drive_server, 'REMOTE_SHOW_S', 0.15)
+    replies = sound.Replies(Path(__file__).resolve().parents[1] / 'voice-replies')
+    names = {len(replies.pcm(n, chime=False)): n for n in ('ready', 'why-remote')}
+    played, closed = [], threading.Event()
+
+    class Speaker:  # 가짜 본체 스피커 (마이크 조각 없음 · CUE_TICK 만)
+        def chunks(self):
+            while not closed.is_set():
+                time.sleep(.05)
+                yield sound.CUE_TICK
+
+        def play(self, pcm):
+            played.append(names.get(len(pcm), 'other'))
+
+        def close(self):
+            closed.set()
+    monkeypatch.setattr(voice_runner, 'make_io', lambda env, report: Speaker())
+    stick = [False]
+    base_low = me.low
+
+    def low_with_remote(seq):
+        msg = base_low(seq)
+        msg.wireless_remote = packet(ly=.8) if stick[0] else packet()
+        return msg
+    monkeypatch.setattr(me, 'low', low_with_remote)
+    real_attach, runners = voice_runner.attach, []
+
+    def attach(*a, **k):
+        runner = real_attach(*a, **k)
+        runners.append(runner)
+        return runner
+
+    def wait(cond, s=3.0):
+        end = time.monotonic() + s
+        while not cond():
+            assert time.monotonic() < end, played
+            time.sleep(.02)
+
+    def check():
+        runner, = runners
+        assert runner.flow.local is voice_runner._deaf
+        wait(lambda: played == ['ready'])                     # 켜짐 인사 1 번 (순정 Sport 표본 · START 실행기 없음)
+        session, seq = runner.actor.session, [10_000]
+
+        def hold(on, s):  # check 는 이벤트 루프 안에서 돈다: 표본을 몸 되먹임에 바로 넣는다 (가짜 DDS 수신)
+            stick[0] = on
+            end = time.monotonic() + s
+            while time.monotonic() < end:
+                seq[0] += 1
+                session.feedback.lowstate(low_with_remote(seq[0]))
+                session.feedback.sportmodestate(sport(seq[0]))
+                time.sleep(.02)
+        for _ in range(4):                                     # 리모컨 잡기 · 놓기 4 번
+            hold(True, .4)
+            assert session.remote_control
+            hold(False, .4)
+            assert not session.remote_control
+            runner.cue_at.clear()                              # 막음 시간 (CUE_GAP_S) 이 지난 것으로
+        assert played == ['ready', 'why-remote']               # 안내는 처음 잡았을 때 1 번
+    run_setup(monkeypatch, attach, check=check)
+    wait(closed.is_set)  # 끝낼 때 음성 실도 닫힘
