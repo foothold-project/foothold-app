@@ -103,7 +103,13 @@ export function onBoard<R>(robots: R[], vid: string, where: (x: R) => Partial<Pi
 const TONE_VAR: Record<Tone, string> = { ok: '--accent', warn: '--warn', bad: '--bad', off: '--muted' };
 export const whereOf = (x: Robot) => (x.unknown === 'summary' ? null : rt.get(x.id).state?.location ?? x.location ?? null);
 
-type Rig = { draw: () => void; marks: THREE.Group; z: number; view: (top: boolean) => void; home: () => void; dispose: () => void; look?: (light: boolean) => void };
+type Rig = { draw: () => void; marks: THREE.Group; z: number; view: (top: boolean) => void; home: () => void; dispose: () => void; look?: (light: boolean) => void; face?: (on: boolean) => void };
+
+/** 서버 스캔 판 GLB 의 두 덩어리(slam_worker glb_points · 12/05 팀장 「가능하면 3D 모델로」): 점 = slam_points · 면 = slam_mesh. 둘 다 있으면 점 · 면 고르기 */
+export const scanParts = (root: THREE.Object3D) => {
+  const pts = root.getObjectByName('slam_points'), mesh = root.getObjectByName('slam_mesh');
+  return pts && mesh ? { pts, mesh } : null;
+};
 
 /** 지도 탭 3D 첫 시점 = 관제 지도 보기 「전체 보기」 와 같은 시점(팀장 12/03 22:30 256): 정북 위 · 높이각 FULL_EL · 칸 꽉(fullShot 셈 그대로).
  *  box = 모형 둘레(world z 위 · x 동 · y 북) · floor = 바닥 높이. fullShot 은 y 위 · z 남 좌표라 (x, y) → (x, −y) 로 넘기고 돌려받는다 */
@@ -141,6 +147,7 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
   /** 테마와 상관없이 밝은 판 빛(새 임무 지도 카드 · 팀장 「컬러풀하던 탑뷰」 · 승인 u6_5 밝은 톤) */ bright?: boolean }) {
   const host = useRef<HTMLDivElement>(null), rig = useRef<Rig | null>(null);
   const [at, setAt] = useState<'wait' | 'ok' | 'bad' | 'nogl'>('wait'), [n, setN] = useState(0), [why, setWhy] = useState('');
+  const [dual, setDual] = useState(false), [face, setFace] = useState(false);   // 점 · 면 고르기(면이 든 스캔 판만)
   const [, light] = useTheme();
   useRt();
   const sha = modelOf(v)!;
@@ -150,7 +157,7 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
   useEffect(() => {
     let live = true, rig0: Rig | null = null;
     const stop = new AbortController();
-    setAt('wait'); setWhy('');
+    setAt('wait'); setWhy(''); setDual(false); setFace(false);
     (async () => {
       let root: THREE.Group;
       try {
@@ -177,6 +184,8 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
         el.prepend(canvas);
         const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(SITE_FOV, 1, 0.1, 500);
         cam.up.set(0, 0, 1);
+        const parts = scanParts(root);
+        if (parts) parts.mesh.visible = false;   // 처음은 점(지금까지와 같은 모습) · 면은 고를 때
         const z = floorZ(root, v);   // 무리에 넣기 전(glTF 좌표의 y = world z)
         const model = worldGroup(); model.add(root); scene.add(model);
         const look = mapLook(gl, scene, root, model, z, v);   // 보기 칸도 미리 보기와 같은 컬러 결(팀장 12/03 22:30 「컬러 3D」 · 회색 점토 빛 뺌)
@@ -223,14 +232,15 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
         };
         const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
         ro?.observe(el);
-        rig0 = { draw, marks, z, view, home, look: look.apply, dispose: () => {
+        const faceOn = parts ? (on: boolean) => { parts.mesh.visible = on; parts.pts.visible = !on; draw(); } : undefined;
+        rig0 = { draw, marks, z, view, home, look: look.apply, face: faceOn, dispose: () => {
           cancelAnimationFrame(fly); ro?.disconnect(); orbit.stopListenToKeyEvents(); orbit.dispose();
           disposeMapScene(scene);
           drop();
         } };
         rig.current = rig0;
         look.apply(!(still && !top) && (bright || lightNow())); view(top);   // 미리 보기 = 테마와 상관없이 어두운 판(z01 같은 톤 · 아래 흰 제목이 묻히지 않게 · mai 12/05 16:50)
-        fit(); setAt('ok');
+        fit(); setAt('ok'); setDual(!!parts);
       } catch {
         if (rig0) rig0.dispose(); else drop();
         rig.current = null;
@@ -239,6 +249,8 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
     })();
     return () => { live = false; stop.abort(); rig.current?.dispose(); rig.current = null; };
   }, [v.id, sha, n, still, factory, top]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { rig.current?.face?.(face); }, [face, at]);
 
   // 얹기: 점검 지점(작은 기둥) · 로봇(둥근 표식, 2D 점과 같은 색). 위치가 바뀌거나 테마가 바뀌면 다시
   const here = onBoard(robots, v.id, whereOf);
@@ -273,7 +285,10 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
 
   return <div className="vx" data-map3d data-sim-objects={objs.length || undefined} data-floor-z={at === 'ok' && rig.current ? rig.current.z : undefined}>
     <div ref={host} className="vx-3d" tabIndex={0} role="application" aria-label="3D 실내 · 끌어 돌리기, 오른쪽 끌기 이동, 휠 확대, 칸을 누른 뒤 화살표로 옮기기">
-      {at === 'ok' && !still && <SiteHome go={() => rig.current?.home()} at={{ right: '20px', top: '20px' }} />}{/* 관제 지도 보기와 같은 칩 · 같은 자리(「위에서 보기 · 비스듬히」 뺌 · 팀장 12/03 22:30) */}
+      {at === 'ok' && !still && <SiteHome go={() => rig.current?.home()} at={{ right: '20px', top: '20px' }} />}
+      {at === 'ok' && dual && <span className="g dk ov" role="group" aria-label="3D 모습 고르기" style={{ left: '20px', top: '20px', gap: '4px' }} data-map3d-face={face ? 'mesh' : 'points'}>
+        {([[false, '점'], [true, '면']] as const).map(([on, label]) => <span key={label} role="button" tabIndex={0} aria-pressed={face === on} style={{ cursor: 'pointer', padding: '0 6px', opacity: face === on ? 1 : 0.55, fontWeight: face === on ? 700 : 500 }}
+          onClick={() => setFace(on)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setFace(on); } }}>{label}</span>)}</span>}{/* 관제 지도 보기와 같은 칩 · 같은 자리(「위에서 보기 · 비스듬히」 뺌 · 팀장 12/03 22:30) */}
     </div>
     <div className="vx-over">
       {at === 'wait' && <p className="lv-note" role="status" data-map3d-wait>3D 모형을 불러오는 중…</p>}

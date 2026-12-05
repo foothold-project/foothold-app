@@ -11,7 +11,7 @@ Same settings as the Jetson run-v8-level map and the 12/04 scan comparison
                                               then turned about z so the walls run along x and y
 
 Outputs of place: points.bin (float32 x y z, leveled, floor = z 0) · traj.txt (t x y z qx qy qz qw, 5 Hz) ·
-place.json (sensor, tilt, counts).
+place.json (sensor, tilt, counts) · scans.npz (per-scan points and poses before levelling, for pointlio_refine.py).
 """
 import json
 import os
@@ -131,7 +131,7 @@ def reproject(raw, topic, traj, R_ext, T_ext, stride, rmin=0.3, rmax=12.0):
     from rclpy.serialization import deserialize_message
     from sensor_msgs.msg import PointCloud2
     reader = _reader(raw, [topic])
-    tt, Rs, out, times = traj[:, 0], q2R(traj[:, 4:8]), [], []
+    tt, Rs, out, times, scans = traj[:, 0], q2R(traj[:, 4:8]), [], [], []
     while reader.has_next():
         _, data, _ = reader.read_next()
         msg = deserialize_message(data, PointCloud2)
@@ -150,9 +150,23 @@ def reproject(raw, topic, traj, R_ext, T_ext, stride, rmin=0.3, rmax=12.0):
         i = np.where(np.abs(tt[i - 1] - t) < np.abs(tt[i] - t), i - 1, i)
         out.append(np.einsum('nij,nj->ni', Rs[i], p @ R_ext.T + T_ext) + traj[i, 1:4])
         times.append(t)
+        scans.append(np.full(len(p), len(scans), np.int32))
     if not out:
         raise SystemExit('자세 구간 안에 라이다 점이 없습니다')
-    return np.concatenate(out), np.concatenate(times)
+    return np.concatenate(out), np.concatenate(times), np.concatenate(scans)
+
+
+def save_scans(path, P, T, S, traj):
+    """Per-scan input of pointlio_refine.py (loop closing · global optimisation on top of these poses): the placed
+    points before levelling, their scan number, and the Point-LIO pose at each scan's median time."""
+    order = np.argsort(S, kind='stable')
+    starts = np.searchsorted(S[order], np.arange(S.max() + 2))
+    mid = np.array([np.median(T[order[a:b]]) for a, b in zip(starts[:-1], starts[1:])])
+    j = np.clip(np.searchsorted(traj[:, 0], mid), 0, len(traj) - 1)
+    poses = np.tile(np.eye(4), (len(mid), 1, 1))
+    poses[:, :3, :3], poses[:, :3, 3] = q2R(traj[j, 4:8]), traj[j, 1:4]
+    np.savez(path + '.tmp.npz', pts=P.astype(np.float32), sid=S, poses=poses, t=mid)
+    os.replace(path + '.tmp.npz', path)
 
 
 def plane(Q, p0, up=None, band=0.03, tries=1500, hrange=(0.15, 0.8)):
@@ -254,7 +268,9 @@ def place(bag, rec, out, sensor, yaml_path):
     traj = load_traj(rec)
     R_ext, T_ext = extrinsic(yaml_path)
     # The prepared bag: HESAI scans carry robot-clock stamps and relative point times only there.
-    P, T = reproject(bag, CLOUD[sensor], traj, R_ext, T_ext, STRIDE[sensor])
+    P, T, S = reproject(bag, CLOUD[sensor], traj, R_ext, T_ext, STRIDE[sensor])
+    os.makedirs(out, exist_ok=True)
+    save_scans(os.path.join(out, 'scans.npz'), P, T, S, traj)
     P, traj, tilt = level(P, T, traj, UP_HINT[sensor])
     P, traj, yaw = square(P, traj)
     keep = np.unique(np.searchsorted(traj[:, 0], np.arange(traj[0, 0], traj[-1, 0], 1 / TRAJ_HZ)))

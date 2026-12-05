@@ -12,6 +12,12 @@ job, then exits. External tools are configured, never guessed:
                          run-v8-level settings, HESAI XT16 when the recording has it (scan-cmp-1204, 12/05)
     FH_SLAM_POINTLIO_CONFIG  Point-LIO config folder (default apps/server/slam/pointlio)
     FH_SLAM_POINTLIO_TIMEOUT_S  default 3600 (1x replay of the recording + placing every scan)
+    FH_SLAM_REFINE_CMD   argv prefix; called as  <cmd> <scans.npz> <out_dir> [--no-sublevel]
+                         (apps/server/slam/pointlio/pointlio_refine.py in a venv with Open3D · small_gicp · SciPy).
+                         After Point-LIO, inside the GLIM stage (screen 「지도 다듬는 중」): loop closing and
+                         global optimisation on the Point-LIO poses. Its map is used only when refine.json shows
+                         it did not get worse (refine_choice); otherwise, or when unset or failing, Point-LIO's map
+    FH_SLAM_REFINE_TIMEOUT_S  default 3600 (5-22 min per recording at load 60-130, 12/05)
     FH_SLAM_GLIM_CMD     argv prefix; called as  <cmd> <bag_dir> <config_dir> <dump_dir>
                          (template: apps/server/slam/run_glim.sh). Used only without FH_SLAM_POINTLIO_CMD:
                          on the Unitree L2 its IMU mixes frames and GLIM diverges (scan-cmp-1204)
@@ -294,29 +300,54 @@ def write_ply(path, points, colors):
     Path(path).write_bytes(header + rows.tobytes())
 
 
-def glb_points(points, colors):
-    """glTF 2 POINTS primitive. glTF is +Y up, so map (x, y, z) → (x, z, -y)."""
-    pos = np.ascontiguousarray(np.stack([points[:, 0], points[:, 2], -points[:, 1]], 1), dtype='<f4')
-    col = np.ascontiguousarray(np.concatenate([colors, np.full((len(colors), 1), 255, np.uint8)], 1))
-    blob = pos.tobytes() + col.tobytes()
+def glb_points(points, colors, mesh=None):
+    """glTF 2 POINTS primitive (node slam_points), and with mesh = (vertices, faces, colors) a TRIANGLES primitive
+    (node slam_mesh) the map tab 3D view switches to. glTF is +Y up, so map (x, y, z) → (x, z, -y)."""
+    gl = lambda p: np.ascontiguousarray(np.stack([p[:, 0], p[:, 2], -p[:, 1]], 1), dtype='<f4')
+    rgba = lambda c: np.ascontiguousarray(np.concatenate([c, np.full((len(c), 1), 255, np.uint8)], 1))
+    arrays = [gl(points), rgba(colors)]
+    if mesh is not None:
+        arrays += [gl(mesh[0]), rgba(mesh[2]), np.ascontiguousarray(mesh[1], dtype='<u4').ravel()]
+    views, offset = [], 0
+    for array in arrays:
+        views.append({'buffer': 0, 'byteOffset': offset, 'byteLength': array.nbytes})
+        offset += array.nbytes + (-array.nbytes % 4)
+    blob = b''.join(array.tobytes() + b'\0' * (-array.nbytes % 4) for array in arrays)
+    accessors = [
+        {'bufferView': 0, 'componentType': 5126, 'count': len(arrays[0]), 'type': 'VEC3',
+         'min': arrays[0].min(0).tolist(), 'max': arrays[0].max(0).tolist()},
+        {'bufferView': 1, 'componentType': 5121, 'normalized': True, 'count': len(arrays[1]), 'type': 'VEC4'}]
+    nodes, meshes = [{'mesh': 0, 'name': 'slam_points'}], [{'primitives': [{'attributes': {'POSITION': 0, 'COLOR_0': 1}, 'mode': 0}]}]
+    if mesh is not None:
+        accessors += [
+            {'bufferView': 2, 'componentType': 5126, 'count': len(arrays[2]), 'type': 'VEC3',
+             'min': arrays[2].min(0).tolist(), 'max': arrays[2].max(0).tolist()},
+            {'bufferView': 3, 'componentType': 5121, 'normalized': True, 'count': len(arrays[3]), 'type': 'VEC4'},
+            {'bufferView': 4, 'componentType': 5125, 'count': len(arrays[4]), 'type': 'SCALAR'}]
+        nodes.append({'mesh': 1, 'name': 'slam_mesh'})
+        meshes.append({'primitives': [{'attributes': {'POSITION': 2, 'COLOR_0': 3}, 'indices': 4, 'mode': 4}]})
     gltf = {
         'asset': {'version': '2.0', 'generator': 'foothold slam_worker'},
-        'scene': 0, 'scenes': [{'nodes': [0]}], 'nodes': [{'mesh': 0, 'name': 'slam_points'}],
-        'meshes': [{'primitives': [{'attributes': {'POSITION': 0, 'COLOR_0': 1}, 'mode': 0}]}],
-        'buffers': [{'byteLength': len(blob)}],
-        'bufferViews': [{'buffer': 0, 'byteOffset': 0, 'byteLength': pos.nbytes},
-                        {'buffer': 0, 'byteOffset': pos.nbytes, 'byteLength': col.nbytes}],
-        'accessors': [
-            {'bufferView': 0, 'componentType': 5126, 'count': len(pos), 'type': 'VEC3',
-             'min': pos.min(0).tolist(), 'max': pos.max(0).tolist()},
-            {'bufferView': 1, 'componentType': 5121, 'normalized': True, 'count': len(col), 'type': 'VEC4'}],
+        'scene': 0, 'scenes': [{'nodes': list(range(len(nodes)))}], 'nodes': nodes, 'meshes': meshes,
+        'buffers': [{'byteLength': len(blob)}], 'bufferViews': views, 'accessors': accessors,
     }
     text = json.dumps(gltf, separators=(',', ':')).encode()
     text += b' ' * (-len(text) % 4)
-    blob += b'\0' * (-len(blob) % 4)
     total = 12 + 8 + len(text) + 8 + len(blob)
     return (b'glTF' + struct.pack('<II', 2, total) + struct.pack('<II', len(text), 0x4E4F534A) + text
             + struct.pack('<II', len(blob), 0x004E4942) + blob)
+
+
+def load_mesh(folder, floor):
+    """Refined surface (pointlio_refine.py mesh.npz) with the points' height colours, or None."""
+    try:
+        with np.load(Path(folder) / 'mesh.npz') as data:
+            vertices, faces = data['vertices'].astype(np.float32), data['faces'].astype(np.uint32)
+    except (OSError, KeyError, ValueError):
+        return None
+    if not len(faces) or faces.ndim != 2 or faces.shape[1] != 3 or faces.max() >= len(vertices) or not np.isfinite(vertices).all():
+        return None
+    return vertices, faces, height_colors(vertices, floor)
 
 
 # ---------- job runner ----------
@@ -733,7 +764,65 @@ def stage_pointlio(folder, job, cmd):
          int(os.environ.get('FH_SLAM_POINTLIO_TIMEOUT_S', 3600)), 'POINTLIO')
     if not (out / 'points.bin').is_file():
         raise StageError('POINTLIO_OUTPUT_INVALID', 'Point-LIO 가 지도를 만들지 않았습니다.')
-    return out, 'DONE'
+    return stage_refine(folder, job, out), 'DONE'
+
+
+# The refined map stands in for Point-LIO's only when it is not worse on the two measures both maps get the same way
+# (refine.json): revisit overlap (scan pairs passing the same place, points within 5 cm) and the start-end gap.
+# 12/05 post-1946: EDU L1 0 -> 86 % and 1.34 -> 0.08 m kept; HESAI with per-submap floor fit 38 -> 6 % refused;
+# 6F 39 -> 33 % kept (its halves mostly pass different places, and the picture is cleaner).
+REFINE_MAX_OVERLAP_DROP = 0.10
+REFINE_MAX_END_GROWTH_M = 0.20
+
+
+def refine_choice(report):
+    """('post' | 'pointlio', reason code or None) from refine.json."""
+    try:
+        before, after = report['metrics']['pointlio'], report['metrics']['post']
+        overlap = float(before['revisit_within_5cm']), float(after['revisit_within_5cm'])
+        gap = float(before['start_end_xy_m']), float(after['start_end_xy_m'])
+    except (KeyError, TypeError, ValueError):
+        return 'pointlio', 'REFINE_REPORT_INVALID'
+    if not all(map(math.isfinite, overlap + gap)):
+        return 'pointlio', 'REFINE_REPORT_INVALID'
+    if overlap[1] < overlap[0] - REFINE_MAX_OVERLAP_DROP:
+        return 'pointlio', 'REFINE_OVERLAP_DROPPED'
+    if gap[1] > gap[0] + REFINE_MAX_END_GROWTH_M:
+        return 'pointlio', 'REFINE_START_END_GREW'
+    return 'post', None
+
+
+def stage_refine(folder, job, pointlio_out):
+    """Point-LIO map → loop closed and globally optimised map, or Point-LIO's own when refining is off, fails or
+    made it worse. Never fails the job: the Point-LIO map is already good enough to publish."""
+    cmd = _command('FH_SLAM_REFINE_CMD')
+    scans = Path(pointlio_out) / 'scans.npz'
+    if cmd is None or not scans.is_file():
+        job['refine'] = dict(used=False, reason='REFINE_NOT_CONFIGURED' if cmd is None else 'REFINE_NO_SCANS')
+        return pointlio_out
+    out = folder / 'work' / 'refine'
+    if out.exists():
+        out.rename(folder / 'work' / f'refine.old.{job["attempts"]}')
+    hesai = (job.get('map_tool') or {}).get('sensor') == 'hesai'
+    with open(folder / 'worker.log', 'a') as log:
+        log.write(f"REFINE input {scans}\n")
+    try:
+        _run(cmd + [str(scans), str(out)] + (['--no-sublevel'] if hesai else []), folder / 'worker.log',
+             int(os.environ.get('FH_SLAM_REFINE_TIMEOUT_S', 3600)), 'REFINE')
+        report = json.loads((out / 'refine.json').read_text())
+        load_pointlio(out)
+    except (StageError, OSError, ValueError) as exc:
+        job['refine'] = dict(used=False, reason=getattr(exc, 'code', 'REFINE_OUTPUT_INVALID'))
+        return pointlio_out
+    choice, reason = refine_choice(report)
+    metrics = report.get('metrics') if isinstance(report.get('metrics'), dict) else {}
+    keep = ('start_end_xy_m', 'start_end_z_m', 'revisit_within_5cm')
+    job['refine'] = dict(used=choice == 'post', reason=reason, loops=len(report.get('loop_list') or []),
+                         seconds=report.get('seconds'),
+                         **{tag: {k: (metrics.get(tag) or {}).get(k) for k in keep} for tag in ('pointlio', 'post')})
+    with open(folder / 'worker.log', 'a') as log:
+        log.write(f"REFINE {json.dumps(job['refine'])}\n")
+    return out if choice == 'post' else pointlio_out
 
 
 def stage_glim(folder, job):
@@ -922,7 +1011,7 @@ def process(folder):
         small = decimate(near_path(points, traj) if pointlio else points)
         colors = height_colors(small, meta['floor_z'])
         write_ply(folder / 'out' / 'points.ply', small, colors)
-        (folder / 'out' / 'points.glb').write_bytes(glb_points(small, colors))
+        (folder / 'out' / 'points.glb').write_bytes(glb_points(small, colors, load_mesh(dump, meta['floor_z']) if pointlio else None))
         job['outputs'].update({'points.ply': True, 'points.glb': True})
         job['summary'] = dict(raw_points=int(len(points)), points=int(len(small)), poses=int(len(traj)),
             floor_z=meta['floor_z'], leveled_deg=meta['leveled_deg'], grid=[meta['width'], meta['height']], resolution=meta['resolution'],
@@ -1164,7 +1253,8 @@ def job_timeout():
     """Per job: both tool limits plus 30 min for reading, levelling and map building."""
     glim = float(os.environ.get('FH_SLAM_GLIM_TIMEOUT_S', 3600))
     splat = float(os.environ.get('FH_SLAM_SPLAT_TIMEOUT_S', 5400))
-    return float(os.environ.get('FH_SLAM_JOB_TIMEOUT_S', glim + splat + 1800))
+    refine = float(os.environ.get('FH_SLAM_REFINE_TIMEOUT_S', 3600)) if _command('FH_SLAM_REFINE_CMD') else 0.0
+    return float(os.environ.get('FH_SLAM_JOB_TIMEOUT_S', glim + refine + splat + 1800))
 
 
 def run_all(files_root):
