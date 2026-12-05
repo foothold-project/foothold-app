@@ -94,3 +94,14 @@ def test_keeper_rests_a_robot_that_cannot_start_instead_of_opening_a_slot_every_
     run_seats(demo, seeded, minutes=12, refuse='EXECUTION_UNAVAILABLE')
     mine = [s for s in seat_slots(seeded) if s[0] == 'mine' and s[1] == 'CONFIRMED']
     assert 1 <= len(mine) <= 3, mine   # 12 분 · 5 분 쉬기 (전에는 30 초 틱마다 하나)
+
+
+def test_a_just_opened_patrol_slot_counts_as_a_patrol_before_it_is_claimed(demo, seeded):
+    """12/06 00:34 격리 14 대: 연 칸이 시작 기계를 기다리는 몇 초 동안 순찰로 세지 않아 배정기가 1 초 틱마다 다른 로봇에 칸을
+    하나씩 더 열었다 (순찰 9 대). 잡기 전 (run_state 없음) 칸도 그 로봇의 순찰이다."""
+    client, sched, clock = demo
+    good = synthetic_assignment(seeded)
+    set_robots(seeded, mine=dict(simulation=True, shift_crew='DAY'), theirs=dict(simulation=True, shift_crew='NIGHT'))
+    patrols(seeded, good, 'mine', [(kst(3, 9, 0), kst(3, 10, 20))])   # 아직 잡지 않은 칸
+    rows = {name: kinds for _, name, *_, kinds in shift.seat_rows(sched.factory, seeded['org'], kst(3, 9, 0) + timedelta(seconds=2))}
+    assert rows['mine'] == {'run'} and rows['theirs'] == set(), rows

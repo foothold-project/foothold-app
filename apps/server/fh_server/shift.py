@@ -971,8 +971,11 @@ def seat_rows(factory, org_id, at):
         for rid, kind, state in db.execute(select(ScheduleSlot.robot_id, ScheduleSlot.kind, ScheduleSlot.run_state).where(
                 ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id.in_([r.id for r in robots]),
                 ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at,
-                ScheduleSlot.kind.in_(('BATTERY_SWAP', 'MAINTENANCE')) | ScheduleSlot.run_state.in_(('STARTING', 'STARTED')))):
-            kinds.setdefault(str(rid), set()).add('run' if state in ('STARTING', 'STARTED') else kind)
+                ScheduleSlot.kind.in_(('BATTERY_SWAP', 'MAINTENANCE')) | ScheduleSlot.run_state.in_(('STARTING', 'STARTED'))
+                | ((ScheduleSlot.kind == 'CONFIRMED') & ScheduleSlot.run_state.is_(None)))):
+            # 방금 연 순찰 칸 (아직 잡지 않음 · run_state 없음) 도 순찰로 센다. 12/06 00:34 격리 14 대: 충전을 마친 대기조
+            # 여럿이 함께 80 % 를 넘자 시작 기계가 도는 몇 초 동안 틱 (1 초) 마다 다른 로봇에 칸을 하나씩 더 열어 순찰이 9 대가 됐다
+            kinds.setdefault(str(rid), set()).add('run' if kind == 'CONFIRMED' or state in ('STARTING', 'STARTED') else kind)
         # 방금 순찰을 시작조차 못 한 로봇 (실행 기능 · 계획 · 지도 문제): 그동안 새 칸을 열지 않는다. 12/05 격리 14 대:
         # 시뮬 카메라가 준비되지 않아 모든 순찰이 EXECUTION_UNAVAILABLE 로 곧바로 실패했고, 배정기가 틱마다 새 칸을
         # 열어 실패 칸이 1 분에 약 50 개씩 쌓였다 (대신 맡기 칸까지 같은 실패).
