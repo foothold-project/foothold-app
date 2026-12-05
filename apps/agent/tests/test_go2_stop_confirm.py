@@ -8,7 +8,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 from foothold_agent.go2_direct.feedback import Feedback
-from foothold_agent.go2_direct.sink import Go2Sink, OutputError, ZERO
+from foothold_agent.go2_direct.sink import NONHUMAN_STOP_MAX, Go2Sink, OutputError, ZERO
 from foothold_agent.link.session import MotionCommand
 from test_go2_direct import Clock, FakeSport
 from test_go2_feedback import low, sport
@@ -111,7 +111,8 @@ def test_repeated_generation_is_bounded_on_both_lanes(confirmed):
     if confirmed:
         assert counts == [1, 1]
     else:
-        assert all(4 <= count <= 6 for count in counts)
+        # 12/06 05:10 실기 정지 폭주: 사람 STOP 아닌 정지 세대 재발행은 길마다 NONHUMAN_STOP_MAX 번
+        assert all(1 <= count <= NONHUMAN_STOP_MAX for count in counts)
     # Standing now holds the entire output after the first per-lane STOP;
     # without measured confirmation the existing zero stream is unchanged.
     assert sum(method == 'Move' for method, _ in normal.calls) == (1 if confirmed else 100)
@@ -147,7 +148,7 @@ def test_emergency_lane_retries_without_repeated_stop_input():
     for tick in range(1, 101):
         clock.value = 1000.+tick*.01
         sink.check_watchdog()
-    assert 4 <= sum(method == 'StopMove' for method, _ in emergency.calls) <= 6
+    assert 1 <= sum(method == 'StopMove' for method, _ in emergency.calls) <= NONHUMAN_STOP_MAX   # 12/06 상한
 
 
 def test_session_labels_retransmits_but_advances_every_new_stop():
@@ -255,7 +256,9 @@ def test_cleanup_failure_cannot_mask_runtime_or_serve_diagnostic(monkeypatch, ca
 
 
 @pytest.mark.parametrize('lane', ['normal', 'emergency'])
-def test_recorded_real_robot_sequence_keeps_sending_stop(lane):
+def test_recorded_real_robot_sequence_stops_stopmove_after_first_3104(lane):
+    # 12/06 05:10: 예전에는 3104 뒤에도 StopMove 를 계속 보냈다 (재전원 뒤에야 리모컨이 살아난 실기 정지 폭주).
+    # 사람 STOP 이 아닌 정지는 첫 3104 뒤 StopMove 재발행을 멈춘다. Move(0) 은 그대로.
     clock, sink, _, normal, emergency = rig()
     client = normal if lane == 'normal' else emergency
     for code in (0, 3104, 3104, 0, 3104):
@@ -263,11 +266,11 @@ def test_recorded_real_robot_sequence_keeps_sending_stop(lane):
         sink.drain() if lane == 'normal' else sink.check_watchdog()
         assert sink.error is None and sink.latched
         clock.value += .21
-    assert sum(name == 'StopMove' for name, _ in client.calls) == 5
+    assert sum(name == 'StopMove' for name, _ in client.calls) == 2   # 0 · 3104 뒤 멈춤
     assert sum(name == 'Move' for name, _ in client.calls) == 5
     assert sink._confirmed_generation is None
     health = sink.response_health()
-    assert health['slow'] and health['timeout_count'] == 3
+    assert health['timeout_count'] == 1
     assert health['last_timed_out'] and health['last_timeout_at'] is not None
     clock.value += 3
     health = sink.response_health()

@@ -1355,7 +1355,7 @@ class Go2Sink:
         if not self._human_stop and not force:
             # 12/06 05:10 (재전원 뒤에야 리모컨이 살아난 실기 정지 폭주): 사람 STOP 이 아닌 잠금 (켜짐 · 신원 · 승인 ·
             # 실행기 잠김 등) 의 StopMove.
-            # 1) 앱 움직임이 없고 몸이 앉음 · 엎드림이면 한 번도 내지 않는다.
+            # 1) 앱 움직임이 없고 몸통이 멈춘 앉음 · 엎드림이면 한 번도 내지 않는다 (움직이는 몸에는 지금 규칙).
             # 2) 새 세대의 첫 StopMove 는 두 길 모두 한 번 (지금 규칙). 같은 세대 재발행은
             #    길마다 NONHUMAN_STOP_MAX 번까지, 어느 길이든 첫 실패 (3104 등) 뒤에는 멈춘다 · 사건 한 줄.
             # 3) 앉음 · 엎드림의 재발행은 먼저 보낸 길만 (두 길이 같은 StopMove 를 겹쳐 되풀이하지 않음).
@@ -1365,7 +1365,7 @@ class Go2Sink:
             sent = self._nonhuman_stops.get('stop')
             mine = 0 if sent is None or sent[0] != generation else sent[4].get(lane, 0)
             failed = self._stop_failures('normal') + self._stop_failures('emergency')
-            if not app_motion and self._lying_or_sitting(sample):
+            if not app_motion and self._lying_or_sitting(sample) and sample.get('body_still', False):
                 stop_blocked = True
             elif mine >= 1 and ((mine >= NONHUMAN_STOP_MAX and not inflight) or failed >= 1
                                 or (lane != sent[3] and self._lying_or_sitting(sample))):
