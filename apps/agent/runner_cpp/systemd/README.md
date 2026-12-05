@@ -33,3 +33,12 @@
 systemctl --user daemon-reload
 systemctl --user enable --now foothold-policy-cpp
 ```
+
+## 실기 복원 지도 자동 켬/끔 (`zz-map-auto.conf`, 팀장 12/05 19:46)
+
+- `zz-map-auto.conf` → `~/.config/systemd/user/foothold-policy-cpp.service.d/`. 정본 후보 1 (`start-F-Gamp3s2-m250-app`) 을 `--mode auto --depth-socket ${FH_DEPTH_SOCKET}` 로 띄운다.
+- 지도 끔으로 시작 → D435i 깊이가 틈 없이 3 초 오면 켬 → 1 초 끊기면 앉지 않고 끔. 규칙은 `../../POLICY-RUNTIME.md` 「전환 규칙」.
+- 판 기록 줄마다 시각 · `map` (on/off) · `model` (파일@sha 앞 12), 바뀐 판에 `why`. 근거 커밋 ad50c5934 · 3c7f4f613 · 8e076ca62 (12/04 결정, 이번에 이 가지로 옮김).
+- 깊이 다리 단위 (`foothold-depth-bridge`, Jetson 에만 있음) 의 `--socket` 을 `FH_DEPTH_SOCKET` 과 같게 둔다. 다르면 깊이가 오지 않아 지도 끔으로만 걷는다 (앉지 않음).
+- `--app-port 47210` 은 POLICY-RUNTIME 후보 1 기동 줄과 같게 넣었다. Jetson 의 지금 `zz-cand1-1129.conf` 원문과는 대조하지 않았다 (미확인).
+- 깔기는 mai 만 한다. 이 파일은 저장소 안 설정이다.
