@@ -284,9 +284,9 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
   return <div className="vx" data-map3d data-sim-objects={objs.length || undefined} data-floor-z={at === 'ok' && rig.current ? rig.current.z : undefined}>
     <div ref={host} className="vx-3d" tabIndex={0} role="application" aria-label="3D 실내 · 끌어 돌리기, 오른쪽 끌기 이동, 휠 확대, 칸을 누른 뒤 화살표로 옮기기">
       {at === 'ok' && !still && <SiteHome go={() => rig.current?.home()} at={{ right: '20px', top: '20px' }} />}{/* 관제 지도 보기와 같은 칩 · 같은 자리(「위에서 보기 · 비스듬히」 뺌 · 팀장 12/03 22:30) */}
-      {at === 'ok' && !still && forms && <span className="g dk ov" style={{ right: '20px', top: '60px', cursor: 'pointer' }} role="button" tabIndex={0} aria-pressed={meshOn} data-map3d-form={meshOn ? 'mesh' : 'points'}
+      {at === 'ok' && forms && <span className="g dk ov" style={{ ...(still ? { left: '20px', top: '66px' } : { right: '20px', top: '60px' }), cursor: 'pointer' }} role="button" tabIndex={0} aria-pressed={meshOn} data-map3d-form={meshOn ? 'mesh' : 'points'}
         onClick={() => { rig.current?.form?.(!meshOn); setMeshOn(!meshOn); }}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); rig.current?.form?.(!meshOn); setMeshOn(!meshOn); } }}>{meshOn ? '점으로 보기' : '메시로 보기'}</span>}{/* 다듬기 판만(점 + 메시) · 전체 보기 칩과 같은 꼴 */}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); rig.current?.form?.(!meshOn); setMeshOn(!meshOn); } }}>{meshOn ? '점으로 보기' : '메시로 보기'}</span>}{/* 다듬기 판만(점 + 메시) · 전체 보기 칩과 같은 꼴. 3D 보기 = 전체 보기 칩 아래, 미리 보기 = 왼쪽 위 「3D 보기」 이름표(20px · 높이 38px) 바로 아래(겹치면 이름표가 칩을 덮어 누를 수 없었다 · 12/05 22:03 1920 사진 · 9c7cd968e) */}
     </div>
     <div className="vx-over">
       {at === 'wait' && <p className="lv-note" role="status" data-map3d-wait>3D 모형을 불러오는 중…</p>}

@@ -1629,3 +1629,10 @@ def test_mesh_is_cut_to_the_points_region():
     V3, F3 = W.mesh_near_path((V, F[:, ::-1].copy()), traj)
     assert F3.tolist() == [[2, 1, 0]] and len(V3) == 3
     assert W.mesh_near_path((V, F[1:]), traj) is None
+
+
+def test_refine_with_grown_start_end_gap_is_refused():
+    from apps.server.fh_server import slam_worker as W
+    assert W.refine_grew({'before': {'start_end_m': 0.3}, 'after': {'start_end_m': 0.6}})
+    assert not W.refine_grew({'before': {'start_end_m': 1.34}, 'after': {'start_end_m': 0.08}})
+    assert not W.refine_grew({'before': {}, 'after': {'start_end_m': 9}})   # missing numbers: refine.py's own gate decides

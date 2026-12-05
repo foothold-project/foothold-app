@@ -779,6 +779,20 @@ def stage_pointlio(folder, job, cmd):
     return out, 'DONE'
 
 
+# refine.py already refuses a refine that lowered revisit overlap. The worker also refuses one whose start-end gap grew
+# by more than this (from the merged-away pointlio_refine.py gate, 12/05 final5): a loop pulled the wrong way.
+REFINE_MAX_END_GROWTH_M = 0.20
+
+
+def refine_grew(report):
+    """True when refine.json shows the start-end gap grew past REFINE_MAX_END_GROWTH_M (missing numbers: False)."""
+    try:
+        before, after = float(report['before']['start_end_m']), float(report['after']['start_end_m'])
+    except (KeyError, TypeError, ValueError):
+        return False
+    return math.isfinite(before) and math.isfinite(after) and after > before + REFINE_MAX_END_GROWTH_M
+
+
 def stage_refine(folder, job, pointlio_out, cmd):
     """Loop-closing refine of the Point-LIO map (12/05 post-1946). Its folder when accepted, else Point-LIO's."""
     out = folder / 'work' / 'refine'
@@ -792,6 +806,8 @@ def stage_refine(folder, job, pointlio_out, cmd):
         job['refine'] = dict(status='FAILED', reason=getattr(exc, 'reason', None) or type(exc).__name__)
         return pointlio_out
     keep = ('loops', 'loop_candidates', 'submaps', 'before', 'after', 'squared_deg', 'mesh_triangles', 'reason')
+    if report.get('accepted') and refine_grew(report):
+        report = {**report, 'accepted': False, 'reason': 'REFINE_START_END_GREW'}
     job['refine'] = dict(status='DONE' if report.get('accepted') else 'SKIPPED', **{k: report[k] for k in keep if k in report})
     if report.get('accepted') and (out / 'points.bin').is_file() and (out / 'traj.txt').is_file():
         return out
@@ -1239,10 +1255,11 @@ def _job_child(folder, supervisor_pid):
 
 
 def job_timeout():
-    """Per job: both tool limits plus 30 min for reading, levelling and map building."""
+    """Per job: the tool limits (with the refine step when set) plus 30 min for reading, levelling and map building."""
     glim = float(os.environ.get('FH_SLAM_GLIM_TIMEOUT_S', 3600))
     splat = float(os.environ.get('FH_SLAM_SPLAT_TIMEOUT_S', 5400))
-    return float(os.environ.get('FH_SLAM_JOB_TIMEOUT_S', glim + splat + 1800))
+    refine = float(os.environ.get('FH_SLAM_REFINE_TIMEOUT_S', 3600)) if _command('FH_SLAM_REFINE_CMD') else 0.0
+    return float(os.environ.get('FH_SLAM_JOB_TIMEOUT_S', glim + refine + splat + 1800))
 
 
 def run_all(files_root):
