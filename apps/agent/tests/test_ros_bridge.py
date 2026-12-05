@@ -487,3 +487,19 @@ def test_sim_soft_deadline_zeroes_without_stop_and_resumes_on_next_command():
         clock.t = t
         sink.flush()
     assert outputs and outputs[-1] == ("velocity", (0.4, 0.0, 0.0)), outputs
+
+
+def test_sim_soft_deadline_publisher_stalls_never_kill_or_stop():
+    """시뮬 몸: 실행기 멈춤 (publisher_deadline) 이 되풀이돼도 error · STOP 없이 속도 0 만 (격리 12/06 06:59 K-10 죽음)."""
+    clock = Clock()
+    outputs = []
+    sink = RosSink(lambda v: outputs.append(("velocity", v)), lambda: outputs.append(("stop",)),
+                   lambda: outputs.append(("resume",)), now=clock, watchdog=False, soft_deadline=True)
+    activate(sink, outputs)
+    for k in range(1, 40):
+        clock.t = k * 0.25
+        sink.apply(MotionCommand(velocity=(0.4, 0, 0)))  # 적용은 신선, 발행 (flush) 은 멈춤
+        sink.check_watchdog()
+    assert sink.error is None
+    sink.flush()
+    assert ("stop",) not in outputs
