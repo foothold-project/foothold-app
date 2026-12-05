@@ -249,7 +249,7 @@ describe('모의 스캔 · 화면', () => {
   it('(2e) 시뮬 월드 확인 전 · 확인 실패 = 시뮬 줄만 잠금(누르면 창 그대로 · 옮기기 0) · 실패 줄을 누르면 다시 확인 · 실기 줄은 그대로(Codex 검증 27)', async () => {
     const wait = hold(), ok = { status: 200, body: { worlds: [{ id: 'factory_site', name: '큰 공장', description: '', floors: [{ floor_id: 'f1', name: '1층', floor_z: 0, map_version_id: 'v2' }] }], slots: [], max_robots: 4 } };
     let n = 0;
-    await openRoot([R('r-a', 'Go2-A'), R('r-s', 'Sim-1', { simulation: true })], { 'GET /simulation/worlds': () => (++n === 1 ? wait.route() : n === 2 ? err(503, 'UNAVAILABLE', '잠시') : ok) });
+    await openRoot([R('r-a', 'Go2-A'), R('r-s', 'Sim-1', { simulation: true })], { 'GET /simulation/worlds': () => (++n === 1 ? ok : n === 2 ? wait.route() : n === 3 ? err(503, 'UNAVAILABLE', '잠시') : ok) });   // 1 번째 = 지도 보기의 「모의 스캔」 단추 확인(12/05)
     const sim = () => rows().find((x) => x.dataset.scanRobot === 'r-s')!;
     expect(off(sim())).toBe(true);
     expect(sim().querySelector('[data-scan-noworld]')?.getAttribute('data-scan-noworld')).toBe('wait');
@@ -261,10 +261,10 @@ describe('모의 스캔 · 화면', () => {
     expect(off(sim())).toBe(true);
     expect(sim().querySelector('[data-scan-noworld]')?.textContent).toBe('확인 못 함 · 다시');
     await click(sim()); await flush();   // 다시 확인(2 번째도 실패)
-    expect(n).toBe(2);
+    expect(n).toBe(3);
     expect($('[data-scan-pick]')).toBeTruthy();
     await click(sim()); await flush();   // 3 번째 = 이 층 월드 있음
-    expect(n).toBe(3);
+    expect(n).toBe(4);
     expect(off(sim())).toBe(false);
     expect(sim().querySelector('[data-scan-noworld]')).toBeNull();
     expect(calls.filter((c) => c.path.startsWith('/simulation/robots') && c.method !== 'GET')).toEqual([]);
@@ -360,12 +360,14 @@ describe('모의 스캔 입구 · 지도 있는 시뮬 층 지도 보기 (팀장
     expect(starts()).toEqual([]);
   });
 
-  it('실기 층(실제 현장 · 실측 층)은 시뮬 월드가 있어도 「모의 스캔」 없음 = D13 그대로 · 시뮬 월드가 없는 시뮬 층도 없음', async () => {
+  it('실측 층이라도 시뮬 월드와 이어져 있으면 「모의 스캔」 (12/05 검수 REMAINING 3: 운영 복제 큰 공장 · 공동구 0 개) · 월드 없는 층은 없음', async () => {
     await openView(false);
-    expect($('[data-u7="u7_3_view"],section[aria-label="지도 보기"]')).toBeTruthy();
-    expect($('[data-mock-scan]')).toBeNull();
+    expect($('[data-mock-scan="f1"]')?.closest('.head')).toBeTruthy();
+    await click($('[data-mock-scan="f1"]'));
+    expect($('[data-u7="u7_6_scan"]')).toBeTruthy();
+    expect(rows().map((x) => x.dataset.scanRobot)).toEqual(['r-s']);   // 모의 = 시뮬 로봇만
     act(() => root?.unmount()); root = null; box.remove();
-    await openView(true, { status: 200, body: { worlds: [{ id: 'factory_site', name: '큰 공장', description: '', floors: [{ floor_id: 'f-other', name: '1층', floor_z: 0, map_version_id: 'v9' }] }], slots: [], max_robots: 4 } });
+    await openView(false, { status: 200, body: { worlds: [{ id: 'factory_site', name: '큰 공장', description: '', floors: [{ floor_id: 'f-other', name: '1층', floor_z: 0, map_version_id: 'v9' }] }], slots: [], max_robots: 4 } });
     expect($('section[aria-label="지도 보기"]')).toBeTruthy();
     expect($('[data-mock-scan]')).toBeNull();
   });

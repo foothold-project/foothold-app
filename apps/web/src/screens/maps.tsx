@@ -532,18 +532,19 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
     if (mk && own) { if (/^#\/?map(\/|$|\?)/.test(location.hash) && location.hash !== h) history.replaceState(null, '', h); }
     else if (location.hash === h) history.replaceState(null, '', '#/map'); }, [mk, own, sim, p.floor.id]);
   const mkBtn = (e?: { currentTarget: Element }) => { if (e) shut(e as never); setMk(true); };
-  // 모의 스캔 입구(팀장 12/05 14:4x): 지도 있는 시뮬 층(데모 현장 · 지형 코스 등 이 층에 시뮬 월드가 있는 층) 지도 보기의 머리 단추 줄에 「모의 스캔」.
+  // 모의 스캔 입구(팀장 12/05 14:4x): 지도 있는 시뮬 층(이 층에 시뮬 월드가 있는 층) 지도 보기의 머리 단추 줄에 「모의 스캔」.
   // 누르면 u7_6 을 시뮬 로봇만 고르는 모의 스캔으로(데모 재생 길 demo:true 가 아님 · e4366dab4 는 그 길로 가서 모의 스캔이 안 됐다).
-  // 실기 층(실제 현장의 실측 층)은 D13 흐름 그대로 · 「새 지도 만들기」 머리 단추는 다시 넣지 않음
+  // 판정은 서버 시뮬 월드 목록(GET /simulation/worlds 의 floors) 하나: 실측 지도와 이어진 월드(큰 공장 · 공동구)는 그 실측 층이,
+  // 지형 코스 같은 시뮬 현장 층은 시뮬 탭 층 화면에서 보인다(12/05 검수 REMAINING 3: 실측 층 조건 탓에 운영 복제 승인 지도 8 장에서 0 개).
+  // 월드 없는 실기 층의 D13 흐름 · 「새 지도 만들기」 머리 단추는 그대로(다시 넣지 않음)
   const [simFloor, setSimFloor] = useState<{ floor: string; has: boolean } | null>(null), [mockOn, setMockOn] = useState(false);
-  const simKind = !sim && (demoOf(p.site) || !real || p.floor.provenance === 'SIMULATION');
   useEffect(() => {
-    if (!simKind || !approved) return undefined;
+    if (!approved || mk) return undefined;   // 스캔 화면이 열려 있으면 묻지 않음(스캔 화면이 제 월드 조회를 한다 · 단추도 안 보임)
     let live = true;
     api.simWorlds(cancel).then((c) => { if (live) setSimFloor({ floor: p.floor.id, has: c.worlds.some((w) => w.floors?.some((f) => f.floor_id === p.floor.id)) }); }, () => {});
     return () => { live = false; };
-  }, [simKind, approved, p.floor.id]);
-  const canMock = simKind && !!approved && simFloor?.floor === p.floor.id && simFloor.has;
+  }, [approved, p.floor.id, mk]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const canMock = !!approved && simFloor?.floor === p.floor.id && simFloor.has;
   useEffect(() => { setMockOn(false); }, [p.floor.id]);
   // 지도 탭 층 화면 왼쪽 칸(시안 u7_3 · u7_4): 층 단추 · 보이기 · 이 지도 · 저장 기록. 받은 값만(보정 · 충전소 · 지나온 경로는 값 없음 · 점 · 카메라는 서버 값이 있을 때)
   const [lay, setLay] = useState<Layers>({ zones: true, waypoints: true, connectors: true, edits: true }), left = !sim && !editing;
@@ -570,6 +571,7 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
         <button type="button" className="btn" aria-pressed={!show3} data-model-toggle="2D" onClick={() => setM3(false)}>2D 보기</button>
         <button type="button" className="btn" aria-pressed={show3} data-model-toggle="3D" onClick={() => { setM3(true); setCmp(false); setDone(null); }}>3D 보기</button></span>}
       {(vox || sb) && !editing && <button type="button" className="btn" aria-pressed={on3d} data-voxel-toggle onClick={() => { setD3(!on3d); setCmp(false); setM3(false); }}>{on3d ? '지도 보기' : '3D 로 보기'}</button>}
+      {sim && canMock && now && !editing && !on3d && <button type="button" className="btn" data-mock-scan={p.floor.id} onClick={() => setMockOn(true)}>모의 스캔</button>}{/* 시뮬 탭 층(지형 코스 등) · 지도 탭은 uhead */}
       {editing && <span className="mx-tag mx-edit" data-editing>편집 중</span>}
       <span className="fh-grow" />
       {!editing && <Menu label="더 보기" title="더 보기" end className="more">
@@ -696,7 +698,7 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
   return <section className="mx" aria-label="지도 보기">
     <h2 className="mx-sr">{title}{editing ? ' · 편집 중' : ''}</h2>
     {/* 지도 만들기 = 시안 u7_6 · u7_7 · u7_8 (옛 창 없음). 뒤로 = 지도 탭 처음(그 층을 고른 채 · 팀장 12/07 img19 · B1 3 절과 같은 규칙) */}
-    {left && canMock && mockOn && !mk ? <ScanScreen place={p} back={() => setMockOn(false)} toList={() => { setMockOn(false); toPick?.(); }}
+    {canMock && mockOn && !mk && !editing ? <ScanScreen place={p} back={() => setMockOn(false)} toList={() => { setMockOn(false); toPick?.(); }}
       a={{ floor: p.floor.id, approved, list, user, robots, places, cancel, demo: false, mock: true, made: (id, text) => { setMockOn(false); setSel(id); setDone({ text, ok: true }); setN(n + 1); again(); } }} />
     : left && own && mk ? <ScanScreen place={p} back={(session) => { setMk(false); if (!session && !v) (toFlow ?? toPick)?.(); }} toList={() => { setMk(false); toPick?.(); }}
       a={{ floor: p.floor.id, approved, list, user, robots, places, cancel, demo: demoOf(p.site), made: (id, text) => { setMk(false); setSel(id); setCmp(false); setD3(false); setDone({ text, ok: true }); setN(n + 1); again(); } }} />
