@@ -16,7 +16,7 @@ import { SCAN_LIVE, SCAN_OPEN, floorScanKind, liveLine, useFloorScan } from './s
 import { mapName } from './map-names';
 
 const UP = <><path d="M12 13v8" /><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" /><path d="m8 17 4-4 4 4" /></>;
-const SCAN = <><path d="M3 7V5a2 2 0 0 1 2-2h2" /><path d="M17 3h2a2 2 0 0 1 2 2v2" /><path d="M21 17v2a2 2 0 0 1-2 2h-2" /><path d="M7 21H5a2 2 0 0 1-2-2v-2" /><path d="M7 12h10" /></>;
+export const SCAN = <><path d="M3 7V5a2 2 0 0 1 2-2h2" /><path d="M17 3h2a2 2 0 0 1 2 2v2" /><path d="M21 17v2a2 2 0 0 1-2 2h-2" /><path d="M7 21H5a2 2 0 0 1-2-2v-2" /><path d="M7 12h10" /></>;
 /** 고른 파일: 3D 점 지도 하나, 또는 그림 + 설정 둘 */
 type Picked = { kind: 'cloud'; cloud: CloudFile } | { kind: 'image'; img: File | null; yml: File | null; url: string; w: number; h: number; res: number | null };
 

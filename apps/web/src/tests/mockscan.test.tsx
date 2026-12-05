@@ -326,3 +326,47 @@ describe('모의 스캔 · 화면', () => {
     expect(starts()).toEqual(['/robots/r-a/slam/start']);
   });
 });
+
+describe('모의 스캔 입구 · 지도 있는 시뮬 층 지도 보기 (팀장 12/05 14:4x)', () => {
+  const WORLDS = { status: 200, body: { worlds: [{ id: 'factory_site', name: '큰 공장', description: '', floors: [{ floor_id: 'f1', name: '1층', floor_z: 0, map_version_id: 'v2' }] }], slots: [], max_robots: 4 } };
+  /** 지도 탭에서 f1 지도 보기를 연다(스캔 주소 없이) · sim = 데모 현장(시뮬이 있는 층) */
+  async function openView(sim: boolean, worlds: Reply = WORLDS) {
+    now = null;
+    const site = sim ? { ...tree.items[0], demo: true } : tree.items[0];
+    serve({ 'GET /sites': { status: 200, body: { ...tree, items: [site] } }, 'GET /simulation/worlds': worlds,
+      'GET /robots': { status: 200, body: { items: [R('r-a', 'Go2-A'), R('r-s', 'Sim-1', { simulation: true })], next_cursor: null } },
+      'GET /robots/r-s/slam': { status: 200, body: null }, 'GET /robots/r-a/slam': { status: 200, body: null } });
+    media(); location.hash = '#/map';
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<Root />); });
+    await flush();
+    const b = box.querySelector<HTMLButtonElement>('[aria-label="지도 고르기"] [data-building]'); if (b) { act(() => b.click()); await flush(); }
+    const o = box.querySelector<HTMLButtonElement>('[data-open-map]'); if (o) { act(() => o.click()); await flush(); }
+    live(); await flush();
+  }
+
+  it('시뮬 층 지도 보기 머리 줄에 「모의 스캔」 · 누르면 u7_6 시뮬 로봇만 고르기 · 고르면 모의 갈래 · 서버 스캔 POST 0', async () => {
+    await openView(true);
+    const go = $('[data-mock-scan="f1"]');
+    expect(go?.textContent).toBe('모의 스캔');
+    expect(go?.closest('.head')).toBeTruthy();   // 지도 보기 머리 단추 줄(편집 · 3D 보기와 같은 자리)
+    expect($('[data-k="newmap"]')).toBeNull();   // 「새 지도 만들기」 머리 단추는 다시 넣지 않음
+    await click(go);
+    expect($('[data-u7="u7_6_scan"]')).toBeTruthy();
+    expect(rows().map((x) => x.dataset.scanRobot)).toEqual(['r-s']);   // 실기는 줄에 없음
+    act(() => FakeWS.last!.recv(state('r-s', { connection: 'ONLINE', latched: false, location: null } as never))); await flush();
+    await click(rows()[0]);
+    expect($('[data-mock]')?.getAttribute('data-mock')).toBe('idle');
+    expect(starts()).toEqual([]);
+  });
+
+  it('실기 층(실제 현장 · 실측 층)은 시뮬 월드가 있어도 「모의 스캔」 없음 = D13 그대로 · 시뮬 월드가 없는 시뮬 층도 없음', async () => {
+    await openView(false);
+    expect($('[data-u7="u7_3_view"],section[aria-label="지도 보기"]')).toBeTruthy();
+    expect($('[data-mock-scan]')).toBeNull();
+    act(() => root?.unmount()); root = null; box.remove();
+    await openView(true, { status: 200, body: { worlds: [{ id: 'factory_site', name: '큰 공장', description: '', floors: [{ floor_id: 'f-other', name: '1층', floor_z: 0, map_version_id: 'v9' }] }], slots: [], max_robots: 4 } });
+    expect($('section[aria-label="지도 보기"]')).toBeTruthy();
+    expect($('[data-mock-scan]')).toBeNull();
+  });
+});

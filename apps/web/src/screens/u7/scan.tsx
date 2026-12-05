@@ -140,7 +140,8 @@ function MockCam({ r, ch, v }: { r: Robot; ch: DriveCh; v: MapVersion | null }) 
 const NO_POINTS: DriveFeed = { state: 'wait', why: '', at: 0, seq: -1, img: '', xyz: new Float32Array(0), n: 0, frame: '', truncated: false, ver: 0, range: null, pose: null };
 const LEASE_TEXT: Record<string, string> = { request: '조종권 요청', cancel: '요청 취소', recall: '조종권 회수', return: '돌려주기' };
 
-type Args = { floor: string; user: User; robots: Robot[]; places: Place[]; cancel?: AbortSignal; made: (version: string, text: string) => void; approved: string | null; list: MapVersion[] | null; demo?: boolean };
+/** mock = 지도 있는 시뮬 층 지도 보기의 「모의 스캔」 단추로 연 화면(팀장 12/05 14:4x): 고르기 줄은 시뮬 로봇만 = 고른 로봇으로 곧 모의 스캔(mockscan.ts) */
+type Args = { floor: string; user: User; robots: Robot[]; places: Place[]; cancel?: AbortSignal; made: (version: string, text: string) => void; approved: string | null; list: MapVersion[] | null; demo?: boolean; mock?: boolean };
 
 /** 스캔 시작 때 Classic 은 서버가 slam/start 안에서 바꿈(mai 03:06 · app-lx 몫). 화면은 걸음 바꾸기를 부르지 않고 보고 모드 칩과, Classic 이 아니면 한 줄만(막지 않음) */
 export const NOT_CLASSIC = (mode: string) => `지금 ${mode} · 스캔은 Classic 으로 걷습니다`;
@@ -161,7 +162,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   // PC 고르기 = 지금 비어 있는 로봇 전부(팀장 12/03 22:30 그림 253 「내 담당만이 아니라」): 실기 + 시뮬(데모 시뮬 · 남의 담당 포함) 중 임무가 없는 것.
   // 임무 중인 로봇은 줄에서 빼고 수만 한 줄(busyN). 폰은 그대로 실기만
   const phone = usePhone(), all = useMemo(() => (phone || a.demo ? scanRobots(a.user, a.robots, a.demo, false) : scanRobots(a.user, a.robots.map((r) => (r.sim && r.demo ? { ...r, demo: false } : r)), false, true)), [a.user, a.robots, a.demo, phone]);
-  const pool = useMemo(() => (phone || a.demo ? all : all.filter((r) => !busyRun(r))), [all, phone, a.demo]), busyN = all.length - pool.length;
+  const pool = useMemo(() => (phone || a.demo ? all : all.filter((r) => !busyRun(r) && (!a.mock || r.sim === true))), [all, phone, a.demo, a.mock]), busyN = all.filter((r) => !a.mock || r.sim === true).length - pool.length;
   const [picking, setPicking] = useState(true);   // 실기가 0 · 1 대여도 고르기가 첫 단계 · 누른 뒤에야 스캔 시작(mai 04:08)
   const [pickWhy, setPickWhy] = useState('');
   const leaseSeen = useRef(false);

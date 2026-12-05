@@ -29,6 +29,7 @@ import { TerrainLink, VoxelView, voxelOf } from './voxelmap';
 import { makers } from './mapmake';
 import { UploadScreen } from './u7/upload';
 import { FloorScan, ScanScreen } from './u7/scan';
+import { SCAN } from './u7/floorflow';
 import { CUBE, EDIT as PEN, HIST, LAYERS, FloorPick, PickU7, framesText, ic, light, pointsText, tagOf } from './u7/pick';
 import { SlamSavedView } from './slammap';
 import { MapSplat, splatKey } from './u4/mapsplat';
@@ -531,6 +532,19 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
     if (mk && own) { if (/^#\/?map(\/|$|\?)/.test(location.hash) && location.hash !== h) history.replaceState(null, '', h); }
     else if (location.hash === h) history.replaceState(null, '', '#/map'); }, [mk, own, sim, p.floor.id]);
   const mkBtn = (e?: { currentTarget: Element }) => { if (e) shut(e as never); setMk(true); };
+  // 모의 스캔 입구(팀장 12/05 14:4x): 지도 있는 시뮬 층(데모 현장 · 지형 코스 등 이 층에 시뮬 월드가 있는 층) 지도 보기의 머리 단추 줄에 「모의 스캔」.
+  // 누르면 u7_6 을 시뮬 로봇만 고르는 모의 스캔으로(데모 재생 길 demo:true 가 아님 · e4366dab4 는 그 길로 가서 모의 스캔이 안 됐다).
+  // 실기 층(실제 현장의 실측 층)은 D13 흐름 그대로 · 「새 지도 만들기」 머리 단추는 다시 넣지 않음
+  const [simFloor, setSimFloor] = useState<{ floor: string; has: boolean } | null>(null), [mockOn, setMockOn] = useState(false);
+  const simKind = !sim && (demoOf(p.site) || !real || p.floor.provenance === 'SIMULATION');
+  useEffect(() => {
+    if (!simKind || !approved) return undefined;
+    let live = true;
+    api.simWorlds(cancel).then((c) => { if (live) setSimFloor({ floor: p.floor.id, has: c.worlds.some((w) => w.floors?.some((f) => f.floor_id === p.floor.id)) }); }, () => {});
+    return () => { live = false; };
+  }, [simKind, approved, p.floor.id]);
+  const canMock = simKind && !!approved && simFloor?.floor === p.floor.id && simFloor.has;
+  useEffect(() => { setMockOn(false); }, [p.floor.id]);
   // 지도 탭 층 화면 왼쪽 칸(시안 u7_3 · u7_4): 층 단추 · 보이기 · 이 지도 · 저장 기록. 받은 값만(보정 · 충전소 · 지나온 경로는 값 없음 · 점 · 카메라는 서버 값이 있을 때)
   const [lay, setLay] = useState<Layers>({ zones: true, waypoints: true, connectors: true, edits: true }), left = !sim && !editing;
   const [trail, setTrail] = useState(false), [trails, setTrails] = useState<{ id: string; list: MapTrail[] | null; bad?: boolean } | null>(null);   // 지나온 경로(LIST 24)
@@ -670,6 +684,7 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
       <button type="button" className={show3 ? 'on' : ''} aria-pressed={show3} data-model-toggle="3D" onClick={() => { setM3(true); setCmp(false); setDone(null); }}>3D 보기</button></div>}
     {/* 시안 밖 · 새로 그림: 3D 지도 파일 · 로봇 저장 묶음 보기(기능 있음) */}
     {(vox || sb) && <button type="button" className="btns" style={{ height: '46px', padding: '0 18px', fontSize: '14px' }} aria-pressed={on3d} data-voxel-toggle data-off-proto onClick={() => { setD3(!on3d); setCmp(false); setM3(false); }}>{ic(16, CUBE)}{on3d ? '지도 보기' : '3D 로 보기'}</button>}
+    {canMock && now && !on3d && <button type="button" className="btns" style={{ height: '46px', padding: '0 18px', fontSize: '14px', flex: 'none' }} data-mock-scan={p.floor.id} onClick={() => setMockOn(true)}>{ic(16, SCAN)}모의 스캔</button>}
     {now && real && <div role="group" aria-label="보기·편집" style={{ display: 'contents' }}><button type="button" className="btns" style={{ height: '46px', width: SAVE_W, padding: 0, fontSize: '14px', flex: 'none' }} onClick={start}>{ic(16, PEN)}편집</button></div>}
     {/* 「더 보기」 뺌(팀장 12/03 01:24 B1 확정): 올리기는 「현장 추가」 · 지도 없는 층 두 곳, 스캔은 지도 없는 층, 휴지통은 관리. 「이름 · 메모」 는 뺌(팀장 OWNER-PCAPP-1430 B1 「이름 메모 필요 없음」) */}
     </div>;
@@ -681,7 +696,9 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
   return <section className="mx" aria-label="지도 보기">
     <h2 className="mx-sr">{title}{editing ? ' · 편집 중' : ''}</h2>
     {/* 지도 만들기 = 시안 u7_6 · u7_7 · u7_8 (옛 창 없음). 뒤로 = 지도 탭 처음(그 층을 고른 채 · 팀장 12/07 img19 · B1 3 절과 같은 규칙) */}
-    {left && own && mk ? <ScanScreen place={p} back={(session) => { setMk(false); if (!session && !v) (toFlow ?? toPick)?.(); }} toList={() => { setMk(false); toPick?.(); }}
+    {left && canMock && mockOn && !mk ? <ScanScreen place={p} back={() => setMockOn(false)} toList={() => { setMockOn(false); toPick?.(); }}
+      a={{ floor: p.floor.id, approved, list, user, robots, places, cancel, demo: false, mock: true, made: (id, text) => { setMockOn(false); setSel(id); setDone({ text, ok: true }); setN(n + 1); again(); } }} />
+    : left && own && mk ? <ScanScreen place={p} back={(session) => { setMk(false); if (!session && !v) (toFlow ?? toPick)?.(); }} toList={() => { setMk(false); toPick?.(); }}
       a={{ floor: p.floor.id, approved, list, user, robots, places, cancel, demo: demoOf(p.site), made: (id, text) => { setMk(false); setSel(id); setCmp(false); setD3(false); setDone({ text, ok: true }); setN(n + 1); again(); } }} />
       : left && h9 && hlist && hnow ? <History p={p} list={hlist} now={hnow} names={names} real={real} cancel={cancel} back={() => { setH9(false); setUndo(null); toPick?.(); }} gone={reload} form={rollForm}
         restore={(x) => { const go = () => { setUndo({ v: x, now: hnow! }); setDone(null); setH9(true); }; if (leaving.ask) leaving.ask(go); else go(); }} />
