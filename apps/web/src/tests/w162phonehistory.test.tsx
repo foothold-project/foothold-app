@@ -5,7 +5,8 @@
 // 2) 머리 STOP 없음 = 시안 u3_3 에 앱 머리줄이 없어 W90 이 숨긴 것(u33.app.css · w90phone · phoneproto 시험이 지킴). 여기서는 바꾸지 않는다.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { PHONE_V4 } from '../menu';
 import type { Event as Ev } from '../../../contracts/ts';
 import { api, ApiFail } from '../api';
 import { PhoneHistory } from '../screens/phonehistory';
@@ -87,5 +88,19 @@ describe('W162 1 · 폰 기록 화면 목록은 서버 끊김 동안 오류 · �
     expect(phone).toMatch(/down=\{phone && \(net\.at === 'lost' \|\| net\.at === 'denied'\)\}/);
     const pc = /<Guard key=\{tab\}><History [^\n]*?\/>/.exec(appSrc)?.[0] ?? '';
     expect(pc).not.toContain('down=');
+  });
+});
+
+describe('MB13 · S77 폰 기록(4 판) 줄 아래 글에 로봇 이름이 한 번만', () => {
+  it('로봇 · 사람이 있는 줄 = 「K-08 · 이운영」, 로봇만 = 「K-08」 (「K-08 · K-08」 아님)', async () => {
+    PHONE_V4.on = true; onTestFinished(() => { PHONE_V4.on = false; });
+    quiet();
+    const K08 = { id: 'r8', name: 'K-08' } as unknown as HistoryCtx['robots'][number];
+    vi.spyOn(api, 'events').mockResolvedValue(page([{ ...EV, id: 'a', robot_id: 'r8', user_id: 'o1', message: 'K-08 조종을 끝냈습니다.' }, { ...EV, id: 'b', robot_id: 'r8', message: 'K-08이 연결되었습니다.' }]));
+    box = document.createElement('div'); document.body.append(box);
+    await act(async () => { root = createRoot(box); root.render(<PhoneHistory {...ctx(false)} user={{ ...LEE, name: '이운영' } as User} robots={[K08]} />); });
+    await flush();
+    const subs = [...box.querySelectorAll('.p4-hist [data-tile-sub]')].map((x) => x.textContent);
+    expect(subs).toEqual(['K-08 · 이운영', 'K-08']);
   });
 });

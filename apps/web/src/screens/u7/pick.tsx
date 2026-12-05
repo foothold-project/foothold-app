@@ -65,6 +65,8 @@ export const unitOf = (floors: { name: string }[]) => (floors.length && floors.e
 const placeCount = (count: number, kind: '건물' | '층' | '구간', lang: Lang) =>
   lang === 'en' ? `${count} ${{ 건물: 'building', 층: 'floor', 구간: 'section' }[kind]}${count === 1 ? '' : 's'}` : `${count} ${kind}`;
 /** 점 수 글(시안 u7 꼴 「9.6 억 점」 · 「1.1 억 점」 · 「3,400 만 점」 · 「8,200 점」) · 칸 없으면 '' */
+/** 현장 줄 오른쪽 = 그 건물의 지도 수(머리 「지도 N 개」 의 한 줄 몫). 숫자만 두지 않는다(팀장 12/03 22:30) */
+export const mapCount = (n: number, lang: Lang) => (lang === 'en' ? `${n} map${n === 1 ? '' : 's'}` : `지도 ${n} 개`);
 export const pointsText = (v: MapVersion) => { const n = opt(v).point_count; if (typeof n !== 'number' || n <= 0) return '';
   if (n >= 1e8) return `${Math.round(n / 1e7) / 10} 억 점`; if (n >= 1e4) return `${Math.round(n / 1e4).toLocaleString('ko-KR')} 만 점`; return `${n.toLocaleString('ko-KR')} 점`; };
 /** 카메라 사진 글(시안 u7_3 「사진 1,284 장」) · 서버 splat_frames 없으면 '' */
@@ -462,7 +464,7 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
             onClick={() => selectBuilding(b.id)}><span className="av" style={n || b.id === cur?.building.id ? undefined : { background: 'transparent', border: '1.5px dashed var(--line2)' }}>{ic(19, PIN)}</span>
             <span className="u7-site-copy"><span translate="no">{mapName(b.name, lang)}</span><small>{g.late ? [...byLevel(b.floors).map((f) => mapName(f.name, lang)), mapText(planText(st), lang)].filter(Boolean).join(' · ') : [
               mapText(regionOf(st), lang), st.name === b.name ? '' : mapName(st.name, lang), placeCount(b.floors.length, unitOf(b.floors), lang),
-            ].filter(Boolean).join(' · ')}</small></span><span className="mu2" style={{ fontSize: '12.5px' }}>{n}</span></button>)}</div></div>)}
+            ].filter(Boolean).join(' · ')}</small></span><span className="mu2" style={{ fontSize: '12.5px', whiteSpace: 'nowrap' }} data-site-maps>{mapCount(n, lang)}</span></button>)}</div></div>)}
       {t.tree && !blds.length && <p className="mu2" style={{ fontSize: '13px', margin: '14px 6px' }}>아직 층이 있는 건물이 없습니다.</p>}
       {/* 현장 추가 = 목록 아래 넓은 단추(팀장 12/03 01:24 · proto u7_2 「+ 현장 추가」 · 관리 「지도 받기」 단추와 같은 꼴). 머리 「추가」 는 뺌 */}
       {t.tree && <button type="button" className="btns u7-rail-add" aria-pressed={adding} disabled={registering} data-add-place onClick={add}>{ic(16, PLUS)}{lang === 'en' ? <span translate="no">Add site</span> : '현장 추가'}</button>}</div>

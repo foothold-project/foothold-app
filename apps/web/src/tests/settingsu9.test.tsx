@@ -322,6 +322,12 @@ describe('서버 값이 없는 칸(u9_4 · u9_5 · u9_6 · u9_7 · u9_8): 지어
     expect(pane('데모 로봇 표시').querySelector('[role="switch"]')!.getAttribute('aria-disabled')).toBe('true');
     await click(radios[1]);
   });
+  it('표시(S56 · 개발 설명 금지): 언어 칸에 「서버가 보낸 글은 그대로」 같은 앱 사정 설명이 없음', async () => {
+    serve(r()); await open(OP, 'display');
+    expect(box.textContent).not.toContain('서버가 보낸 글');
+    expect(box.textContent).not.toContain('영어로 바뀌는 곳');
+    expect(box.textContent).toContain('위 두 카드는 언어별 알림 예시입니다.');
+  });
   it('조작: 조이스틱은 실제 연결 상태와 연결된 기기 이름을 보여 준다', async () => {
     Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [] });
     serve(r()); await open(ADMIN, 'controls');

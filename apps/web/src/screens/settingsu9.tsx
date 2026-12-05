@@ -387,8 +387,8 @@ export const TEMP_LIMITS = '시뮬은 50 · 60 °C 를 넘을 때만 보고해 5
 /** 관절 온도 기준을 고칠 수 있나(app-lx reviewer 조건 11/30): 시뮬 데모 에이전트는 50 · 60 °C 를 처음 넘을 때만 보고해 기준을 올리면 알림이 빠진다.
  *  시뮬 보고를 고친 판이 배포되면 live = true 로 연다(값 보이기 · 화면 검사 코드는 그대로 둠). 시험은 이 값을 바꿔 열린 판을 본다 */
 export const TEMP_EDIT = { live: false };
-/** 잠긴 동안 한 줄(TEMP_LIMITS 와 겹치던 50 · 60 을 한 번만): 올리면 알림 빠짐 · 50 아래는 효과 없음 · 위험은 표시만 · 실기 알림 없음 */
-export const TEMP_LOCKED = '시뮬은 50 · 60 °C 를 처음 넘을 때만 알려, 기준을 올리면 알림이 빠지고 50 °C 아래로 내려도 효과가 없어 시뮬 보고를 고친 뒤 엽니다. 위험 단계는 화면 표시만 하고, 실기의 주의 · 경고 온도 알림은 아직 없습니다(급상승 · 한 관절만 알림은 서버가 감지).';
+/** 잠긴 동안 한 줄(TEMP_LIMITS 와 겹치던 50 · 60 을 한 번만). 사용자 말로: 지금 못 바꿈 · 시뮬 50 · 60 알림 · 위험은 표시만 · 실기는 급상승 · 한 관절 알림(서버 감지). 개발 사정 글 금지(S55 · 팀장 11/30 12:26) */
+export const TEMP_LOCKED = '관절 온도 기준은 지금 바꿀 수 없습니다. 시뮬 로봇은 50 · 60 °C 를 넘으면 주의 · 경고를 알리고, 위험 단계는 화면에만 표시합니다. 실기 로봇은 온도가 갑자기 오르거나 한 관절만 뜨거워지면 알립니다.';
 /** 다시 알림 준비(app-lx reviewer): 한 번 알린 뒤 온도가 48 °C 아래로 내려가야 다시 알린다. 48 은 고정 값 */
 export const TEMP_REARM = '한 번 알린 뒤에는 온도가 48 °C 아래로 내려가야 다시 알립니다(48 °C 는 고정 값).';
 export const TEMP_NO_SERVER = '관절 온도 기준을 저장하는 서버 기능이 아직 없습니다(시안 기본 50 · 60 · 70 °C).';
@@ -524,8 +524,6 @@ function AlertExamples({ caution, warning, danger }: { caution: number; warning:
         <div className="row" style={{gap:"10px",marginTop:"14px"}}><span className="mu2" style={{fontSize:"13px",fontWeight:600}}>{k.note}</span><span className="btns" aria-hidden="true" style={{marginLeft:"auto",height:"36px",padding:"0 14px",fontSize:"13px"}}>멈춤</span></div></div>)}</div></div>;
 }
 
-/** 영어로 바뀌는 범위(사전 lang.en.ts). 서버 글까지 바뀌면(서버 locale) 이 줄을 뺀다 */
-export const LANG_SCOPE = '영어로 바뀌는 곳: 앱 글 전부. 서버가 보낸 글(이름 · 사건 · 알림)은 그대로입니다.';
 /** 표시(u9_6 총괄 · u9_9 운영자). 화면 밝기 = 머리 메뉴 밝기와 같은 값(theme.tsx). 언어 = 이 기기 값(lang.tsx), 데모 표시는 서버 값이 없어 잠금 */
 function Display({ admin, cancel }: { admin: boolean; cancel?: AbortSignal }) {
   const org = useOrgSettings(cancel), demo = org.v?.show_demo_label;   // 데모 표시 = 조직 설정 show_demo_label(총괄만 PATCH)
@@ -558,9 +556,7 @@ function Display({ admin, cancel }: { admin: boolean; cancel?: AbortSignal }) {
       <div className={lang === 'en' ? 'pv on' : 'pv'} style={{padding:"20px",flex:"none"}} {...say('en')} aria-label="English">
         <div className="row" style={{gap:"14px",fontSize:"17px",fontWeight:800}}><span className={lang === 'en' ? 'radio on' : 'radio'} />English{lang === 'en' && <span className="mu2" style={{marginLeft:"auto",fontSize:"13px",fontWeight:600}}>지금</span>}</div>
         <div translate="no" className="row" style={{gap:"10px",marginTop:"16px",height:"52px",padding:"0 14px",borderRadius:"12px",background:"linear-gradient(180deg,rgba(255,77,79,.22),rgba(255,77,79,.12))",border:"1px solid rgba(255,77,79,.45)",fontSize:"14px",fontWeight:800}}><svg className="ic" viewBox="0 0 24 24" style={{width:"17px",height:"17px"}}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></svg>Stop latched<span style={{fontSize:"12.5px",fontWeight:600,opacity:".75"}}>The robot has stopped</span></div></div></div>
-    <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"16px"}}>위 두 카드는 언어별 알림 예시입니다.</p>
-    {/* 시안 밖 · 새로 그림: 사전이 아직 모든 탭을 덮지 못한 동안만 범위를 밝힌다(lang.en.ts) */}
-    <p className="mu2" style={{fontSize:"12.5px",fontWeight:600,marginTop:"8px",opacity:.8}} data-why>{LANG_SCOPE}</p></div>
+    <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"16px"}}>위 두 카드는 언어별 알림 예시입니다.</p></div>
   <div className="pane" style={{left:"368px",top:"744px",width:"1528px",height:grow(312)}} aria-label="데모 로봇 표시">
     <div className="ph"><span className="ttl">데모 로봇 표시</span><span className="only">총괄만</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}} /></div>
     <div className="row" style={{gap:"28px",alignItems:"center"}}>
