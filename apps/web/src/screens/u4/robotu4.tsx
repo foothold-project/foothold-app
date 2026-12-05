@@ -577,13 +577,16 @@ function RearCam({ r, b, site, cyber, down, walk, pick }: { r: Robot; b: Board; 
   // 현장 배경: 관제 타일(tilePose)처럼 데모 현장 승인 판이면 그 자리에 · 시안 공장 좌표 판도. 큰 공장 판은 모형 판이라 factoryFrame 만 보면 빠져 점 바닥만 나왔음(mai 01:38)
   // 그 밖의 판(지형 코스 등)은 그 판의 3D 모형 위에(팀장 12/04 03:13 · 공장 현장을 깔지 않음). 모형도 없으면 점 바닥
   const model = useMemo(() => (b.v && !site && !factoryFrame(b.v) ? tileModel(b.v) : null), [b.v?.id, b.v?.model_sha256, site]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const pose = b.v && (site || factoryFrame(b.v) || model) ? sitePose(b.loc) : null;
+  // 현장 · 판 모형이 없는 판(시뮬 창고 등)도 자리는 둔다: 점 바닥을 로봇 지도 자리에 붙여야 우클릭이 발 높이 평면 → 지도 좌표로 바뀜.
+  //  옛: 자리 없음(null) → 칸이 시점을 못 남겨 모든 우클릭이 「걸을 수 있는 바닥을 찍으세요」(팀장 12/05 20:56 · 실기 = 시뮬 같은 길)
+  const bare = !(b.v && (site || factoryFrame(b.v) || model));
+  const pose = b.v ? sitePose(b.loc) : null;
   // 앞 · 뒤 한 단추(팀장 11/30 18:59 · W100): 조종 큰 보기는 기본 뒤(Back · 뒤 2 m · 팀장 00:53 R-31 · mai 20:04) · 누르면 앞(Front)으로 날아감. 끌어 돌린 시점은 손을 떼도 그대로(mai 18:18)
   const [front, setFront] = useState(false);
   // 12/03 팀장 04:20: 서버 위치 사이(약 0.1 s · 부하에서 1 s)를 외삽으로 이어 그림(posetrack) · 따라가기 보간(follow)은 그대로
   const predict = useCallback(() => { const p = trackOf(r.id).at(); return p ? sitePose(p as unknown as Parameters<typeof sitePose>[0]) : null; }, [r.id]);
-  const look = useRef<TileLook>({ pose, predict, front, frontDist: BIG_FRONT_DIST, cyber, walk, down, hot: {}, fly: at.current, sideAt: sideAt.current, goal: goalLook, driveLight: true, model });
-  look.current = { pose, predict, front, frontDist: BIG_FRONT_DIST, cyber, walk, down, hot: {}, fly: at.current, sideAt: sideAt.current, goal: goalLook, driveLight: true, model };
+  const look = useRef<TileLook>({ pose, bare, predict, front, frontDist: BIG_FRONT_DIST, cyber, walk, down, hot: {}, fly: at.current, sideAt: sideAt.current, goal: goalLook, driveLight: true, model });
+  look.current = { pose, bare, predict, front, frontDist: BIG_FRONT_DIST, cyber, walk, down, hot: {}, fly: at.current, sideAt: sideAt.current, goal: goalLook, driveLight: true, model };
   const id = r.id;
   // 마우스로 시점 돌리기(팀장 11/30 17:24 10 · GUARD 208d5a68 4 · W95): 끌면 로봇 둘레로 돎(orbit3 · 가운데 3D 와 같은 손).
   //  mai 18:18 (3) · W98: 손을 떼도 그 시점에 머묾(옛: 떼면 저절로 뒤 2 m) · 돌린 뒤에는 로봇이 돌아도 시점 각도를 덮어쓰지 않고 자리만 따라감(hold).
@@ -602,7 +605,7 @@ function RearCam({ r, b, site, cyber, down, walk, pick }: { r: Robot; b: Board; 
     const unpick = bindGoalPress(el, (x, y, w, h) => pickR.current?.({ ray: w && h ? tileGl().pick(el, x / w, y / h) : null }));
     return () => { off(); hand.dispose(); unpick(); };
   }, []);
-  return <><canvas ref={ref} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', cursor: 'grab' }} data-u4-rear={pose ? (model ? 'model' : 'site') : 'dots'} data-u4-rear-moved={moved || undefined} aria-label={sideLabel(front)} />
+  return <><canvas ref={ref} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', cursor: 'grab' }} data-u4-rear={pose && !bare ? (model ? 'model' : 'site') : 'dots'} data-u4-rear-moved={moved || undefined} aria-label={sideLabel(front)} />
     <button type="button" className="g dk tag simtag vbtn" style={{ pointerEvents: 'auto', cursor: 'pointer', fontFamily: 'inherit' }} data-u4-simtag data-u4-rear-back data-u4-side={front ? 'front' : 'back'} aria-pressed={front} aria-label={sideAria(front)}
       onClick={(e) => { sideAt.current = performance.now(); setFront((x) => !x); home.current(); e.currentTarget.blur(); }}>{SWAP_IC}{sideLabel(front)}</button></>;
 }
@@ -1354,7 +1357,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const [cameraLive, setCameraLive] = useState(false);
   const { view, fs, zoom, setZoom, go, setGo } = o;
   const [recallRear, setRecallRear] = useState(false);
-  const setView = (next: View) => { setRecallRear(false); o.setView(next); };
+  // 확대 큰 칸 앞 카메라 ↔ 뒤 3D(시뮬 · 데모): 「카메라」 누름으로 맞바꿈. 옛: 시뮬 · 데모는 큰 칸이 늘 뒤 3D 라 큰 칸이 이미 카메라 자리(vw = rgb)면 누름이 아무 일도 안 함(팀장 12/05 20:56)
+  const [camBig, setCamBig] = useState(false);
+  const setView = (next: View) => { setRecallRear(false); setCamBig(false); o.setView(next); };
   const pickRef = useRef<(v: View) => void>(() => {});   // 1~4 키 · 보기 단추 = 작은 칸 고르기(아래 subV 를 셈한 뒤 채움)
   const [aligning, setAligning] = useState(false);   // 지도 위치 맞추기 칸(보기 칸 안 · W68). 큰 보기 · 다른 탭이면 닫음
   useEffect(() => { if (zoom || tab !== 'drive') setAligning(false); }, [zoom, tab]);
@@ -1743,12 +1748,12 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 작은 칸: 임무 전 = 깊이(없으면 라이다) · 큰 칸이 이미 그것이면 앞 카메라(지도 칸 없음 · W48 팀장 11:02). 임무 중 = 지도(지도가 크면 앞 카메라)
   // 작은 칸 규칙(팀장 11/30 11:55): 큰 칸이 깊이 · 라이다 · 지도면 작은 칸은 앞 카메라(안전 · 카메라는 늘 보임).
   // 큰 칸이 카메라면 임무 전은 라이다, 임무 중은 지도(W48 · 임무 중은 지도를 씀)
-  const rear = zoom && vw === 'rgb' && (r.sim === true || demo || recallRear);
+  const rear = zoom && vw === 'rgb' && !camBig && (r.sim === true || demo || recallRear);
   const subV: View = aligning ? 'lidar' : vw !== 'rgb' || (rear && recallRear && realBot) ? 'rgb' : o.pick && o.pick !== 'rgb' && !(o.pick === 'map' && noMap) ? o.pick : !run || noMap ? 'lidar' : 'map';
   // 작은 칸 누름 = 그 보기와 큰 칸 맞바꿈(팀장 12/03 06:44 · 모든 작은 칸 보기 · PC · 확대 같은 규칙). 큰 칸으로 가는 보기 자리엔 지금 큰 칸 보기가 작은 칸으로
   const swapSub = () => { if (subV === 'rgb') { setView('rgb'); if (vw !== 'rgb') o.setPick(vw); } else { setView(subV); } };
   // 1~4 키 · 보기 단추 = 작은 칸에 그 보기(큰 칸은 카메라로 돌아옴). 1 카메라 = 카메라를 큰 칸으로(작은 칸은 지금 고른 보기 그대로)
-  pickRef.current = (k: View) => { if (k === 'rgb') { if (vw !== 'rgb') o.setPick(vw); setView('rgb'); return; } o.setPick(k); setView('rgb'); };
+  pickRef.current = (k: View) => { if (k === 'rgb') { if (vw === 'rgb' && !recallRear && zoom && (r.sim === true || demo)) { setCamBig((on) => !on); return; } if (vw !== 'rgb') o.setPick(vw); setView('rgb'); return; } o.setPick(k); setView('rgb'); };
   // A3 라이다 · 깊이(팀장 12/02 14:30): 실기 = 받은 odom 판을 쌓음 · 시뮬 · 데모 = 시뮬 시점과 같은 현장 3D · 같은 서버 자리에서 재어 쌓음(현장 3D 가 없으면 받은 판)
   const simBody = r.sim === true && simMedia.on && (can || see), l0 = b.loc;
   const at = l0 && l0.x != null && l0.y != null && l0.yaw != null ? { x: l0.x, y: l0.y, yaw: l0.yaw } : null;

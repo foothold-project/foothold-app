@@ -11,6 +11,7 @@ import { accentOf, dropSimBoxes, simBoxes, tintSimBoxes } from '../clay3d';
 import type { MapSimObject } from '../../../contracts/ts';
 
 export type TileLook = {
+  /** 현장 모형 없이 점 바닥만(현장 · 판 모형이 없는 판 · 시뮬 창고 등). pose 가 있으면 점 바닥이 로봇 지도 자리에 붙어 우클릭 목표를 발 높이 평면으로 고른다(팀장 12/05 20:56) */ bare?: boolean;
   /** 현장 좌표(site.ts sitePose) · 없으면 현장 없이 */ pose: { x: number; z: number; rot: number } | null;
   /** 틀마다 읽는 외삽 자리(현장 좌표 · 로봇 탭 posetrack · 12/03). 있으면 pose 대신 따라감(pose 가 null 이면 쓰지 않음) */ predict?: () => { x: number; z: number; rot: number } | null;
   /** 정면(뒤집기 · 시뮬) */ front: boolean; /** 정면 거리(m) · 없으면 FRONT_DIST(관제 타일). 로봇 탭 조종 큰 보기는 REAR_DIST(W100 · 로봇 전체가 동작 단추 줄 위) */ frontDist?: number; /** 시뮬 = 파란 테두리 빛 */ cyber: boolean; walk: boolean; down: boolean;
@@ -594,7 +595,7 @@ class Tiles {
       const to = look.pose ? look.predict?.() ?? look.pose : null;
       v.at = to ? follow(v.at, to, dt) : null;
       const p = v.at;
-      const st = p ? this.siteFor(look.model) : null;
+      const st = p && !look.bare ? this.siteFor(look.model) : null;
       this.mount(st);
       if (st && st !== this.site) toneSite(st, light);   // 판 모형(지형 코스)도 공장 현장과 같은 판 색(dressModel)
       const ly = layers(!!p, !!st); this.world.visible = ly.world; this.grid.visible = ly.dots;

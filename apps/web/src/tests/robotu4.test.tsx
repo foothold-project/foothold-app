@@ -1220,8 +1220,13 @@ describe('큰 보기 뒤 2 m 배경(mai 01:43 2 · 검은 빈 공간에 몸만)'
       act(() => { push('r7', { location: LOC } as Partial<ScreenState>); });
       await flush(); await flush();
       dbl($('.right .views')!);
-      key('keydown', 'Digit1'); key('keyup', 'Digit1');
       expect($('.right')!.hasAttribute('data-u4-zoom')).toBe(true);
+      expect($('[data-u4-rear]')?.getAttribute('data-u4-rear')).toBe(demo ? 'site' : 'dots');
+      // 「카메라」(1) = 큰 칸 앞 카메라 ↔ 뒤 3D 맞바꿈(팀장 12/05 20:56 · 옛: 시뮬은 누름이 아무 일도 안 함)
+      key('keydown', 'Digit1'); key('keyup', 'Digit1');
+      expect($('[data-u4-rear]')).toBeNull();
+      expect($('[data-u4-big="rgb"]')).toBeTruthy();
+      act(() => { ($('[data-view="rgb"]') as HTMLElement).click(); });
       expect($('[data-u4-rear]')?.getAttribute('data-u4-rear')).toBe(demo ? 'site' : 'dots');
       act(() => root?.unmount()); root = null; box?.remove();
       s.forEach((x) => x.mockRestore());
