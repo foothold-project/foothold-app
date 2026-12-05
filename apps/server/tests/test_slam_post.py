@@ -1547,3 +1547,85 @@ def test_pointlio_model_keeps_points_near_the_walk():
     traj = np.c_[np.arange(10) * 0.2, np.linspace(-1, 1, 10), np.zeros(10), np.zeros(10), np.zeros((10, 3)), np.ones(10)]
     kept = W.near_path(np.concatenate([pts, far]), traj)
     assert len(kept) == len(pts)
+
+
+# ---------- refine after Point-LIO (12/05 post-1946: loop closing · floor · walls on the axes · mesh) ----------
+
+def _refine_tool(tmp_path, np, accepted=True, crash=False):
+    """Fake run_refine.sh: moves the room 0.1 m up (so the test sees which map was used) and writes a 2-face mesh."""
+    return tool(tmp_path, f'fake_refine{len(list(tmp_path.glob("fake_refine*.py")))}.py', f'''
+        import json, sys
+        from pathlib import Path
+        import numpy as np
+        src, dst = Path(sys.argv[1]), Path(sys.argv[2])
+        if {crash!r}:
+            raise SystemExit(3)
+        dst.mkdir(parents=True)
+        if {accepted!r}:
+            P = np.fromfile(src / 'points.bin', '<f4').reshape(-1, 3)
+            (P + [0, 0, 0.1]).astype('<f4').tofile(dst / 'points.bin')
+            (dst / 'traj.txt').write_text((src / 'traj.txt').read_text())
+            np.savez(dst / 'mesh.npz', vertices=np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 1]], '<f4'),
+                     faces=np.array([[0, 1, 2], [1, 3, 2]], '<u4'))
+        (dst / 'refine.json').write_text(json.dumps(dict(accepted={accepted!r}, loops=5,
+            before=dict(overlap_5cm=0.1), after=dict(overlap_5cm=0.8), reason=None if {accepted!r} else '겹침이 줄어')))
+    ''')
+
+
+def _glb_json(data):
+    import struct
+    n = struct.unpack('<I', data[12:16])[0]
+    return json.loads(data[20:20 + n])
+
+
+@pytest.mark.parametrize('mode', ['accepted', 'skipped', 'crash'])
+def test_refine_replaces_the_pointlio_map_only_when_accepted(tmp_path, monkeypatch, mode):
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    monkeypatch.setenv('FH_SLAM_POINTLIO_CMD', _pointlio_tool(tmp_path, np))
+    monkeypatch.setenv('FH_SLAM_REFINE_CMD', _refine_tool(tmp_path, np, accepted=mode == 'accepted', crash=mode == 'crash'))
+    monkeypatch.delenv('FH_SLAM_SPLAT_CMD', raising=False)
+    _sqlite_bag(tmp_path / 'src', [0.3] * 30)
+    folder = queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': (tmp_path / 'src' / 'bag_0.db3').read_bytes()})
+    W.run_all(tmp_path)
+    job = J.read(folder)
+    assert job['state'] == 'DONE', job                       # a refine never fails the map
+    assert job['refine']['status'] == {'accepted': 'DONE', 'skipped': 'SKIPPED', 'crash': 'FAILED'}[mode]
+    assert (folder / 'work' / 'pointlio' / 'points.bin').is_file()   # Point-LIO's map stays as the original
+    gltf = _glb_json((folder / 'out' / 'points.glb').read_bytes())
+    names = [n['name'] for n in gltf['nodes']]
+    assert names == (['slam_points', 'slam_mesh'] if mode == 'accepted' else ['slam_points'])
+    if mode == 'accepted':
+        assert gltf['meshes'][1]['primitives'][0]['mode'] == 4 and gltf['accessors'][4]['count'] == 6
+    from apps.contracts import models as C
+    C.MappingPostJob.model_validate({**J.public(job, '/x'), 'session_id': '00000000-0000-4000-8000-000000000001'})
+
+
+def test_glb_with_mesh_is_valid_binary_gltf():
+    np = pytest.importorskip('numpy')
+    import struct
+    from apps.server.fh_server import slam_worker as W
+    pts = np.array([[0, 0, 0], [1, 2, 3]], float)
+    V = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], '<f4')
+    data = W.glb_points(pts, W.height_colors(pts, 0.0), (V, np.array([[0, 1, 2]], '<u4')))
+    assert data[:4] == b'glTF' and struct.unpack('<I', data[8:12])[0] == len(data)
+    g = _glb_json(data)
+    n = struct.unpack('<I', data[12:16])[0]
+    blen = struct.unpack('<I', data[20 + n:24 + n])[0]
+    assert g['buffers'][0]['byteLength'] == blen and all(v['byteOffset'] % 4 == 0 for v in g['bufferViews'])
+    assert g['accessors'][2]['max'] == [1.0, 0.0, -0.0] or g['accessors'][2]['max'][0] == 1.0
+    assert W.glb_points(pts, W.height_colors(pts, 0.0))[:4] == b'glTF'
+
+
+def test_mesh_is_cut_to_the_points_region():
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    traj = np.c_[np.arange(10) * 0.2, np.linspace(-1, 1, 10), np.zeros(10), np.zeros(10), np.zeros((10, 3)), np.ones(10)]
+    V = np.array([[0, 0, 0.1], [0.5, 0, 0.1], [0, 0.5, 0.1], [9, 0, 0.1], [9.5, 0, 0.1], [9, 0.5, 0.1]], '<f4')
+    F = np.array([[0, 1, 2], [3, 4, 5]], '<u4')
+    V2, F2 = W.mesh_near_path((V, F), traj)
+    assert F2.tolist() == [[0, 1, 2]]
+    assert V2.tolist() == V[:3].tolist()   # far vertices go too (glTF min/max = the viewer's box)
+    V3, F3 = W.mesh_near_path((V, F[:, ::-1].copy()), traj)
+    assert F3.tolist() == [[2, 1, 0]] and len(V3) == 3
+    assert W.mesh_near_path((V, F[1:]), traj) is None
