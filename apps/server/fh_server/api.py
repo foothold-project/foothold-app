@@ -188,9 +188,12 @@ class Settings:
     depth_v2_repo: str | None = None
     depth_v2_ckpt: str | None = None
     # Boxes on the front camera (detect.py · detect-2216). Off unless both are set, or with FH_DETECT_ENABLED=0.
+    # detect_backend rfdetr (default, RF-DETR-S) · yoloe; detect_owl: OWLv2-B folder for other go_to names (12/06).
     detect_enabled: bool = True
     detect_python: str | None = None
     detect_weights: str | None = None
+    detect_backend: str = 'rfdetr'
+    detect_owl: str | None = None
 
     def __post_init__(self):
         object.__setattr__(self, 'ws_origin', parse_origins(self.ws_origin))
@@ -219,6 +222,8 @@ class Settings:
                    detect_enabled=detect_enabled(),
                    detect_python=os.environ.get('FH_DETECT_PYTHON'),
                    detect_weights=os.environ.get('FH_DETECT_WEIGHTS'),
+                   detect_backend=os.environ.get('FH_DETECT_BACKEND', '').strip() or 'rfdetr',
+                   detect_owl=os.environ.get('FH_DETECT_OWL') or None,
                    robot_installer_enabled=os.environ.get('FH_ROBOT_INSTALLER_ENABLED', '1') == '1',
                    schedule_runner_enabled=os.environ.get('FH_SCHEDULE_RUNNER', '1') == '1',
                    incident_ffmpeg=incident_ffmpeg(os.environ),

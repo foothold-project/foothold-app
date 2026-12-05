@@ -24,6 +24,7 @@ from .test_agent_voice import _confirm_handover, _post_in_thread, _pump, _state
     ('가방으로 가', '가방'), ('의자 쪽으로 가줘.', '의자'), ('문까지 가', '문'), ('사람한테 가세요', '사람'),
     ('캐리어로 가', '가방'), ('박스로 이동해', '상자'), ('쓰레기통 앞으로 가', '쓰레기통'),
     ('하늘로 가', None), ('가방', None), ('가방으로 가지 마', None),
+    ('노트북으로 가', '노트북'), ('강아지한테 가', '개'), ('티비 앞으로 가', '모니터'),   # COCO 이름 (RF-DETR, 12/06)
 ])
 def test_spoken_object_names(text, name):
     assert parse_goto(text) == name
@@ -145,3 +146,79 @@ def test_go_to_refuses_without_moving(client, seeded, rt, answer, reason):
         thread.join(10)
         assert box['r'].json() == {'delivered': False, 'reason': reason}
         assert rt.arbiter.robot(str(seeded['robots']['mine'])).holder is None
+
+
+def test_backend_setting_picks_the_detector(tmp_path):
+    # FH_DETECT_BACKEND (12/06): 기본 rfdetr (COCO 80), yoloe 는 대체 길, 모르는 값은 끔. OWLv2 폴더가 없으면 OWL 없이
+    py, w = tmp_path / 'python', tmp_path / 'w.pth'
+    py.write_text(''); w.write_text('')
+    settings = lambda **kw: type('S', (), dict(dict(detect_enabled=True, detect_python=str(py), detect_weights=str(w)), **kw))()
+    rf = D.engine_from_settings(settings())
+    assert rf.source == 'rfdetr_s' and '노트북' in rf.labels and '상자' not in rf.labels and not rf.owl
+    yo = D.engine_from_settings(settings(detect_backend='yoloe', detect_owl=str(tmp_path)))
+    assert yo.source == 'yoloe_26s' and '상자' in yo.labels and yo.owl and '--owl' in yo.args
+    assert D.engine_from_settings(settings(detect_backend='dfine')) is None
+    assert not D.engine_from_settings(settings(detect_owl=str(tmp_path / 'none'))).owl
+    assert all(korean in D.PROMPTS for korean, _ in D.COCO + D.VOCAB) and len(D.COCO) == 80
+
+
+def _go_to(name, owl):
+    async def scenario():
+        relay = _Relay()
+        detect = D.Detect(relay, D.Engine(sys.executable, D.__file__, owl=owl, fake=True))
+        relay.latest[(RID, 'rgb')] = _rgb(1)
+        relay.latest[(RID, 'depth')] = (time.monotonic(), dict(t='media.video', depth_min_m=.2, depth_max_m=6.,
+                                                                jpeg=base64.b64encode(b'\xff\xd8d\xff\xd9').decode()))
+
+        async def feed():
+            for seq in range(2, 40):
+                await asyncio.sleep(.05)
+                relay.latest[(RID, 'rgb')] = (time.monotonic(), {**relay.latest[(RID, 'rgb')][1], 'seq': seq})
+        feeder = asyncio.create_task(feed())
+        try:
+            answer = await detect.target(RID, name)
+        finally:
+            feeder.cancel()
+            await detect.close()
+        return relay, answer
+    return asyncio.run(scenario())
+
+
+def test_name_outside_the_detector_asks_owlv2_on_the_same_channel(tmp_path):
+    # 「상자로 가」: RF-DETR (COCO) 에 없는 이름 → OWLv2 를 그 이름 하나로 불러 같은 detect 채널에 박스를 낸다
+    relay, (status, point, box) = _go_to('상자', str(tmp_path))
+    assert status == 'ok' and box['label'] == '상자' and box['m'] == 2.0
+    assert point == D.body_point(box, 'd435i_rgb') and point[1] > 0   # 화면 왼쪽 박스 → 몸 왼쪽 (y 양수)
+    owl = [C.MediaDetectFrame.model_validate(h) for _, h in relay.published if h['source'] == 'rfdetr_s_owlv2_b']
+    assert owl and {b.label for b in owl[0].boxes} == {'상자', D.COCO[0][0]}
+    plain = [h for _, h in relay.published if h['source'] == 'rfdetr_s']
+    assert all(b['label'] != '상자' for h in plain for b in h['boxes'])
+
+
+def test_name_outside_the_detector_without_owlv2_is_not_seen():
+    relay, answer = _go_to('상자', None)
+    assert answer == ('not_seen', None, None) and not relay.published   # 기다리지도 않고 바로 거절
+
+
+def test_rarely_useful_coco_names_show_only_while_asked():
+    # 담요 무늬가 「새」 로 (RFDETR-1206): RF-DETR 는 SHOWN 밖 이름 (가짜 일꾼의 마지막 이름 칫솔) 을 말로 부를 때만 낸다
+    assert D.COCO[-1][0] not in D.SHOWN and D.COCO[0][0] in D.SHOWN
+    relay, (status, _, box) = _go_to(D.COCO[-1][0], None)
+    assert status == 'no_depth' and box['label'] == D.COCO[-1][0]
+    labels = [{b['label'] for b in h['boxes']} for _, h in relay.published]
+    assert labels and all(D.COCO[-1][0] in got for got in labels)   # 묻는 동안은 보임
+
+    async def unasked():
+        relay = _Relay()
+        detect = D.Detect(relay, D.Engine(sys.executable, D.__file__, fake=True))
+        relay.viewers[(RID, 'detect')] = {object()}
+        relay.latest[(RID, 'rgb')] = _rgb(1)
+        detect.wake()
+        for _ in range(100):
+            await asyncio.sleep(.02)
+            if relay.published:
+                break
+        await detect.close()
+        return relay
+    published = asyncio.run(unasked()).published
+    assert published and {b['label'] for b in published[0][1]['boxes']} == {D.COCO[0][0]}

@@ -70,7 +70,7 @@
   "$id": "fh-app/1/MediaDetectFrame",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Server → viewer only (channel detect, detect-2216): boxes the server found on one hardware front camera picture\n(rgb seq · captured_at of that picture). Agents never upload it. ms: model time for that picture.",
+  "description": "Server → viewer only (channel detect, detect-2216): boxes the server found on one hardware front camera picture\n(rgb seq · captured_at of that picture). Agents never upload it. ms: model time for that picture. source: the\ndetector (FH_DETECT_BACKEND), with _owlv2_b when OWLv2-B also looked for one voice go_to name on that picture.",
   "properties": {
     "boxes": {
       "items": {
@@ -134,7 +134,12 @@
       "type": "integer"
     },
     "source": {
-      "const": "yoloe_26s",
+      "enum": [
+        "yoloe_26s",
+        "rfdetr_s",
+        "yoloe_26s_owlv2_b",
+        "rfdetr_s_owlv2_b"
+      ],
       "title": "Source",
       "type": "string"
     },
