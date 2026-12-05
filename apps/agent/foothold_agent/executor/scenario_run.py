@@ -328,7 +328,10 @@ class ScenarioRun:
                 return 'NAV_UNAVAILABLE', None
             if self.source is None or self.context is None:
                 return 'PLAN_UNAVAILABLE', None
-            if self.journal is None or not self.journal.available or self.storage_failed or self.recording_rejected:
+            # 시뮬은 격리 거절이 그 실행만 끝낸다 (시작할 때도 격리 기록으로 막지 않음, __init__). 12/06 8830: 격리 한 번 뒤
+            # K-03 · K-05 가 에이전트가 다시 뜰 때까지 모든 새 실행을 RECORDING_UNAVAILABLE 로 거절했다 (K03-STORM-0440)
+            if (self.journal is None or not self.journal.available or self.storage_failed
+                    or (self.recording_rejected and h.simulation is not True)):
                 return 'RECORDING_UNAVAILABLE', None
             if h.owner is not peer or f['lease_id'] != h.session.lease_id or not self._safe():
                 return 'NOT_CONTROLLER', None

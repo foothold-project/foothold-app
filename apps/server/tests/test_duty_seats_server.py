@@ -106,6 +106,22 @@ def test_keeper_rests_a_robot_whose_start_had_no_recording_room(demo, seeded, mo
     assert 1 <= len(mine) <= 3, mine
 
 
+def test_keeper_backs_off_a_robot_whose_recording_is_blocked(demo, seeded, monkeypatch):
+    """12/06 8830 (K03-STORM-0440): 실행 보고가 격리된 K-03 · K-05 가 모든 새 실행을 RECORDING_UNAVAILABLE 로 거절했고,
+    이 까닭이 START_FAILS 에 없어 배정기가 5 초마다 새 칸을 열어 40 분에 실패 칸 400 개가 쌓였다. 기록 막힘도 시작 실패로
+    쉬고, 거듭 실패하면 5 · 10 · 20 분으로 물러난다 (40 분에 칸 4 개 이하)."""
+    monkeypatch.setenv('FH_DUTY_SEATS', '1')
+    run_seats(demo, seeded, minutes=40, refuse='RECORDING_UNAVAILABLE')
+    mine = [s for s in seat_slots(seeded) if s[0] == 'mine' and s[1] == 'CONFIRMED']
+    assert mine and all(s[3] == 'FAILED' for s in mine), mine
+    assert len(mine) <= 4, mine   # 0 · 5 · 15 · 35 분 (5 분 고정이면 8, 쉬기 없으면 틱마다)
+
+
+def test_seat_cooldown_doubles_up_to_an_hour():
+    assert [shift.seat_cooldown(n) for n in (1, 2, 3, 4, 5, 6, 50)] == [
+        timedelta(minutes=m) for m in (5, 10, 20, 40, 60, 60, 60)]
+
+
 def test_a_just_opened_patrol_slot_counts_as_a_patrol_before_it_is_claimed(demo, seeded):
     """12/06 00:34 격리 14 대: 연 칸이 시작 기계를 기다리는 몇 초 동안 순찰로 세지 않아 배정기가 1 초 틱마다 다른 로봇에 칸을
     하나씩 더 열었다 (순찰 9 대). 잡기 전 (run_state 없음) 칸도 그 로봇의 순찰이다."""

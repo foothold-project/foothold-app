@@ -585,7 +585,9 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
         if name is not None:
             row.name = name
         row.owner_user_id = user.id
-        if not resumed:  # contract: an owned slot keeps its demo flag
+        if not resumed and ('demo' in body.model_fields_set or row.demo is None):
+            # contract: an owned slot keeps its demo flag. 요청이 demo 를 말하지 않으면 로봇의 앞 값을 지킨다 (12/06 8830:
+            # 만료 뒤 다시 켠 K-03 · K-05 가 demo=false 가 되어 약한 관절 열 경고가 격리되고 실행 기록이 막혔다)
             row.demo = body.demo
             if rehearsal:
                 row.sim_rehearsal_at = now()
@@ -600,7 +602,7 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
         authorize(user, 'O_OWN', row)
         db.flush()
         event(db, user.org_id, 'SIM_ROBOT_REQUESTED', user.id, {'robot_id': rid,
-              'world_id': body.world_id, 'generation': generation, 'simulation': True, 'demo': body.demo,
+              'world_id': body.world_id, 'generation': generation, 'simulation': True, 'demo': demo,
               **({'spawn_floor_id': body.spawn_floor_id} if body.spawn_floor_id is not None else {}),
               **({'start': spawn} if spawn is not None else {})}, category='LINK')
         db.commit()
@@ -754,7 +756,10 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
         phone_pass.revoke(db, org_id, robot_id=robot_id, clock=issuer.clock)
         row.sim_state = 'IDLE'
         row.owner_user_id = None
-        row.demo = False
+        if not expired:
+            # 시간 만료 (FH_SIM_RUNTIME_SECONDS) 는 사람이 놓은 것이 아니라 demo 를 지킨다. 12/05 20:03 8830 만료가 시뮬 14 대의
+            # demo 를 false 로 내려 다시 켠 뒤 K-03 · K-05 열 경고가 격리됐다 (K03-STORM-0440)
+            row.demo = False
         row.disconnected_at = None  # 세대를 놓으면 끊기 표시도 놓는다
         row.agent_token_hash = digest(token())
         # Keep identity, provenance and pass/revocation history; no archive/reuse shortcut.
@@ -820,7 +825,7 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
                 phone_pass.revoke(db, org_id, robot_id=robot_id, clock=issuer.clock)
                 row.sim_state = 'IDLE'
                 row.owner_user_id = None
-                row.demo = False
+                # 관리자 재시작으로 몸을 잃은 것은 사람이 놓은 것이 아니라 demo 를 지킨다 (시간 만료와 같음, K03-STORM-0440)
                 row.disconnected_at = None
                 row.agent_token_hash = digest(token())
                 event(db, org_id, 'SIM_ROBOT_REMOVED', owner_id, {'robot_id': str(robot_id),
