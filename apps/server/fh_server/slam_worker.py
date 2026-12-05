@@ -17,6 +17,11 @@ job, then exits. External tools are configured, never guessed:
                          on the axes · mesh. Its map replaces Point-LIO's only when refine.json says accepted;
                          Point-LIO's own output stays in work/pointlio. A failed refine never fails the job.
     FH_SLAM_REFINE_TIMEOUT_S  default 3600
+    FH_SLAM_MESH_CMD     argv prefix; called as  <cmd> <pointlio_out> <map_folder> <mesh_out>  (template:
+                         apps/server/slam/run_mesh.sh, the default; 'off' = none). Point-LIO maps only: Open3D TSDF of
+                         the kept map (mesh.npz) and MuJoCo boxes (collision.xml), 12/06 mesh-1206. Its mesh replaces the
+                         refine's Poisson mesh in points.glb; a failure or timeout keeps that one and never fails the job.
+    FH_SLAM_MESH_TIMEOUT_S  default 1800
     FH_SLAM_GLIM_CMD     argv prefix; called as  <cmd> <bag_dir> <config_dir> <dump_dir>
                          (template: apps/server/slam/run_glim.sh). Used only without FH_SLAM_POINTLIO_CMD:
                          on the Unitree L2 its IMU mixes frames and GLIM diverges (scan-cmp-1204)
@@ -56,6 +61,7 @@ POINTLIO_BAND_M = (-0.3, 2.5)   # and this high above the local floor
 POINTLIO_MIN_FILL = 8           # 16 cm of a wall's height filled (2 cm slices) before a 5 cm cell is an obstacle
 DEFAULT_POINTLIO_CMD = REPO / 'apps' / 'server' / 'slam' / 'run_pointlio.sh'
 DEFAULT_REFINE_CMD = REPO / 'apps' / 'server' / 'slam' / 'run_refine.sh'
+DEFAULT_MESH_CMD = REPO / 'apps' / 'server' / 'slam' / 'run_mesh.sh'
 HESAI_TOPIC = '/lidar_points'   # HESAI XT16 on the Chosun EDU: the cleanest map of the 12/04 comparison
 RESOLUTION = 0.05
 MAX_POINTS = 500_000
@@ -380,6 +386,13 @@ def refine_command():
     if os.environ.get('FH_SLAM_REFINE_CMD', '').strip().lower() == 'off':
         return None
     return _command('FH_SLAM_REFINE_CMD') or [str(DEFAULT_REFINE_CMD)]
+
+
+def mesh_command():
+    """The mesh after the map: FH_SLAM_MESH_CMD, the bundled run_mesh.sh when unset, None when 'off'."""
+    if os.environ.get('FH_SLAM_MESH_CMD', '').strip().lower() == 'off':
+        return None
+    return _command('FH_SLAM_MESH_CMD') or [str(DEFAULT_MESH_CMD)]
 
 
 def unitree_lidar(raw):
@@ -902,6 +915,34 @@ def load_mesh(folder):
     return V, F
 
 
+def stage_mesh(folder, job, dump):
+    """TSDF mesh of the kept Point-LIO map (run_mesh.sh), or None: the refine mesh then stays (job['mesh'] says why)."""
+    cmd = mesh_command()
+    if cmd is None:
+        job['mesh'] = dict(status='SKIPPED', reason='MESH_OFF')
+        return None
+    dump = Path(dump)
+    # the Point-LIO folder whose scans.bin · scan_poses.txt match the kept map's points
+    pointlio = dump if (dump / 'scans.bin').is_file() else folder / 'work' / 'pointlio' / (LEGTILT_OFF if dump.name == 'refine_off' else '')
+    out = folder / 'work' / 'mesh'
+    if out.exists():
+        shutil.rmtree(out)
+    try:
+        _run(cmd + [str(pointlio), str(dump), str(out)], folder / 'worker.log',
+             int(os.environ.get('FH_SLAM_MESH_TIMEOUT_S', 1800)), 'MESH')
+        report = json.loads((out / 'mesh.json').read_text())
+    except (StageError, OSError, ValueError) as exc:
+        job['mesh'] = dict(status='FAILED', reason=getattr(exc, 'code', None) or type(exc).__name__)
+        return None
+    mesh = load_mesh(out)
+    if mesh is None:
+        job['mesh'] = dict(status='FAILED', reason='MESH_INVALID')
+        return None
+    keep = ('method', 'voxel_m', 'triangles', 'collision_boxes', 'seconds')
+    job['mesh'] = dict(status='DONE', collision=(out / 'collision.xml').is_file(), **{k: report[k] for k in keep if k in report})
+    return mesh
+
+
 def stage_glim(folder, job):
     """The map-making stage (contract name GLIM, screen 「지도 다듬기」): Point-LIO when configured, else GLIM."""
     raw, dump = folder / 'raw', folder / 'work' / 'dump'
@@ -1089,7 +1130,7 @@ def process(folder):
         small = decimate(near_path(points, traj) if pointlio else points)
         colors = height_colors(small, meta['floor_z'])
         write_ply(folder / 'out' / 'points.ply', small, colors)
-        mesh = mesh_near_path(load_mesh(dump), traj) if pointlio else None
+        mesh = mesh_near_path(stage_mesh(folder, job, dump) or load_mesh(dump), traj) if pointlio else None
         (folder / 'out' / 'points.glb').write_bytes(glb_points(small, colors, mesh, meta['floor_z']))
         job['outputs'].update({'points.ply': True, 'points.glb': True})
         job['summary'] = dict(raw_points=int(len(points)), points=int(len(small)), poses=int(len(traj)),
@@ -1334,7 +1375,8 @@ def job_timeout():
     splat = float(os.environ.get('FH_SLAM_SPLAT_TIMEOUT_S', 5400))
     # twice: the leg tilt fix on and off both go through it (choose_legtilt)
     refine = 2 * float(os.environ.get('FH_SLAM_REFINE_TIMEOUT_S', 3600)) if refine_command() else 0.0
-    return float(os.environ.get('FH_SLAM_JOB_TIMEOUT_S', glim + refine + splat + 1800))
+    mesh = float(os.environ.get('FH_SLAM_MESH_TIMEOUT_S', 1800)) if mesh_command() else 0.0
+    return float(os.environ.get('FH_SLAM_JOB_TIMEOUT_S', glim + refine + mesh + splat + 1800))
 
 
 def run_all(files_root):

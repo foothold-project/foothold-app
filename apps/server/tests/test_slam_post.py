@@ -1610,6 +1610,102 @@ def test_refine_replaces_the_pointlio_map_only_when_accepted(tmp_path, monkeypat
     C.MappingPostJob.model_validate({**J.public(job, '/x'), 'session_id': '00000000-0000-4000-8000-000000000001'})
 
 
+def _mesh_tool(tmp_path, crash=False):
+    """Fake run_mesh.sh: records its argv and writes a 3-face mesh (the refine fake writes 2) · collision.xml · mesh.json."""
+    return tool(tmp_path, f'fake_mesh{len(list(tmp_path.glob("fake_mesh*.py")))}.py', f'''
+        import json, sys
+        from pathlib import Path
+        import numpy as np
+        pointlio, mapdir, out = map(Path, sys.argv[1:4])
+        (Path({str(tmp_path)!r}) / 'mesh_argv.json').write_text(json.dumps(sys.argv[1:]))
+        if {crash!r}:
+            raise SystemExit(4)
+        out.mkdir(parents=True)
+        np.savez(out / 'mesh.npz', vertices=np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 1], [0, 0, 1]], '<f4'),
+                 faces=np.array([[0, 1, 2], [1, 3, 2], [0, 2, 4]], '<u4'))
+        (out / 'collision.xml').write_text('<mujoco/>')
+        (out / 'mesh.json').write_text(json.dumps(dict(method='open3d_tsdf', voxel_m=0.04, triangles=3, collision_boxes=1)))
+    ''')
+
+
+@pytest.mark.parametrize('mode', ['done', 'crash', 'off'])
+def test_mesh_stage_replaces_the_refine_mesh_and_never_fails_the_job(tmp_path, monkeypatch, mode):
+    """12/06 mesh-1206: the TSDF mesh goes into points.glb (slam_mesh); crash or off keeps the refine's mesh."""
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    monkeypatch.setenv('FH_SLAM_POINTLIO_CMD', _pointlio_tool(tmp_path, np))
+    monkeypatch.setenv('FH_SLAM_REFINE_CMD', _refine_tool(tmp_path, np))
+    monkeypatch.setenv('FH_SLAM_MESH_CMD', 'off' if mode == 'off' else _mesh_tool(tmp_path, crash=mode == 'crash'))
+    monkeypatch.delenv('FH_SLAM_SPLAT_CMD', raising=False)
+    _sqlite_bag(tmp_path / 'src', [0.3] * 30)
+    folder = queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': (tmp_path / 'src' / 'bag_0.db3').read_bytes()})
+    W.run_all(tmp_path)
+    job = J.read(folder)
+    assert job['state'] == 'DONE', job
+    assert job['mesh']['status'] == {'done': 'DONE', 'crash': 'FAILED', 'off': 'SKIPPED'}[mode]
+    gltf = _glb_json((folder / 'out' / 'points.glb').read_bytes())
+    assert [n['name'] for n in gltf['nodes']] == ['slam_points', 'slam_mesh']
+    assert gltf['accessors'][4]['count'] == (9 if mode == 'done' else 6)   # 3 TSDF faces, else the 2 refine faces
+    if mode != 'off':   # the kept (refined) map and the Point-LIO scans it came from
+        pointlio, mapdir, out = json.loads((tmp_path / 'mesh_argv.json').read_text())
+        assert (pointlio, mapdir, out) == tuple(str(folder / 'work' / n) for n in ('pointlio', 'refine', 'mesh'))
+    if mode == 'done':
+        assert job['mesh']['collision'] is True and job['mesh']['method'] == 'open3d_tsdf'
+    from apps.contracts import models as C
+    C.MappingPostJob.model_validate({**J.public(job, '/x'), 'session_id': '00000000-0000-4000-8000-000000000001'})
+
+
+def test_collision_boxes_from_a_wall_mesh():
+    """A 2 m x 0.1 m x 0.6 m panel standing on a floor: boxes cover the panel, stay inside it and stand on the floor."""
+    np = pytest.importorskip('numpy')
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('collider', Path(__file__).resolve().parents[1] / 'slam' / 'mesh' / 'collider.py')
+    Cd = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(Cd)
+    def quad(a, b, c, d):
+        return [a, b, c, d], [[0, 1, 2], [0, 2, 3]]
+    V, F = [], []
+    for q in [quad((-1, 0, 0.2), (1, 0, 0.2), (1, 0, 0.8), (-1, 0, 0.8)), quad((-1, 0.1, 0.2), (-1, 0.1, 0.8), (1, 0.1, 0.8), (1, 0.1, 0.2)),
+              quad((-3, -3, 0.2), (3, -3, 0.2), (3, 3, 0.2), (-3, 3, 0.2))]:
+        F += [[i + len(V) for i in f] for f in q[1]]
+        V += q[0]
+    V, F = np.array(V, float), np.array(F)
+    floor = Cd.floor_height(V, F)
+    assert abs(floor - 0.2) < 0.02
+    boxes = np.array(Cd.boxes(V, F, floor))
+    assert len(boxes)
+    lo, hi = boxes[:, :3] - boxes[:, 3:], boxes[:, :3] + boxes[:, 3:]
+    assert lo[:, 0].min() <= -0.95 and hi[:, 0].max() >= 0.95                          # the whole 2 m length
+    assert lo[:, 1].min() >= -0.051 and hi[:, 1].max() <= 0.151                         # one cell around each face
+    assert np.allclose(lo[:, 2], floor) and 0.5 <= hi[:, 2].max() - floor <= 0.7       # stands on the floor, panel high
+    xml = Cd.mjcf(boxes.tolist(), floor)
+    assert xml.count('type="box"') == len(boxes) and 'name="floor"' in xml
+
+def test_floor_snap_flattens_the_floor_and_drops_points_under_it():
+    """Noisy tilted floor + a wall + returns under the floor: floor points land on one plane, wall points stay put."""
+    np = pytest.importorskip('numpy')
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('floorplane', Path(__file__).resolve().parents[1] / 'slam' / 'mesh' / 'floor.py')
+    Fl = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(Fl)
+    rng = np.random.default_rng(1)
+    xy = rng.uniform(-4, 4, (20000, 2))
+    z = 0.01 * xy[:, 0] + rng.normal(0, 0.015, len(xy))             # 0.57 degree tilt, 1.5 cm noise
+    floor = np.c_[xy, z]
+    wall = np.c_[rng.uniform(-4, 4, 3000), np.full(3000, 2.0), rng.uniform(0.2, 1.5, 3000)]
+    under = np.c_[rng.uniform(-4, 4, (200, 2)), np.full(200, -0.4)]
+    Q = np.vstack([floor, wall, under])
+    out, keep, st = Fl.snap(Q, sensor_z=0.4)
+    assert st['floor_plane'] and abs(st['floor_tilt_deg'] - 0.573) < 0.1
+    f = out[:len(floor)]
+    resid = f[:, 2] - 0.01 * f[:, 0]
+    assert np.std(resid) < 0.005 < 0.012 < np.std(z - 0.01 * xy[:, 0])  # 1.5 cm noise flattened to the plane
+    assert np.allclose(out[len(floor):len(floor) + len(wall)], wall)   # walls untouched
+    assert not keep[-200:].any() and keep[:len(floor) + len(wall)].mean() > 0.99
+    same, keep2, st2 = Fl.snap(wall, sensor_z=0.4)                    # no floor below the sensor: unchanged
+    assert not st2['floor_plane'] and same is wall and keep2.all()
+
+
 def test_glb_with_mesh_is_valid_binary_gltf():
     np = pytest.importorskip('numpy')
     import struct
