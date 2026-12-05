@@ -29,6 +29,11 @@ STILL_GYRO_HARD = .25
 BODY_STILL_GYRO_MAX = .10   # 앉음 · 엎드림 정지: 몸통 각속도 (rad/s) 한 표본 문턱 (12/06)
 STILL_DQ_HARD = .50
 STILL_HOLD_S = .3
+# 앉음 · 엎드림 정지 유지 (STILL_HOLD_S) 를 처음부터 다시 세는 Sport 수신 공백: 신선도 문턱 (FEEDBACK_MAX_AGE_S 0.2 s) 과 같고
+# 200 ms 는 이어짐 · 넘으면 다시 셈. 12/06 07:36 Codex CTLMATRIX3: 수신 시각 뺄셈이 0.200000000000045 가 되어 정확히 200 ms
+# 간격의 신선한 정지 표본에서 유지가 끝없이 다시 시작 (STOP 확인 · 기동 자동 풀기 30 초 막힘). 1 µs 여유로 부동소수만 흡수.
+# 실기 Go2 X Sport 는 평균 280 Hz (약 3.6 ms) · 표본별 공백 분포는 미측정.
+SPORT_HOLD_GAP_S = FEEDBACK_MAX_AGE_S + 1e-6
 RESTING_STATES = ('SITTING', 'LYING')
 LYING_HEIGHT_MAX_M = .15  # Go2 X idle (mode 0) can also mean lying down.
 # Seated Go2 X (stock remote sit, real robot 2026-11-30): sport mode 0, height
@@ -291,14 +296,14 @@ class Feedback:
                 self._drops['sport_invalid_fields'] += 1
                 return
             # 12/06 07:08 Codex CTLMATRIX2: 정지 유지 시작은 받은 표본마다 센다 (소비 틱 사이에 덮인 회전 표본 ·
-            # 수신 공백 FEEDBACK_MAX_AGE_S 초과도 유지를 처음부터). _posture 가 부를 때만 세면 놓친다.
+            # 수신 공백 SPORT_HOLD_GAP_S 초과도 유지를 처음부터). _posture 가 부를 때만 세면 놓친다.
             quiet = (all(abs(x) <= .02 for x in velocity[:2]) and abs(velocity[2]) <= STILL_VZ_MAX_M_S
                      and abs(float(yaw)) <= .03)
             previous = self._sport
             if not quiet:
                 self._sport_quiet_since = None
             elif (self._sport_quiet_since is None or previous is None
-                    or not 0 <= received-previous['received'] <= FEEDBACK_MAX_AGE_S):
+                    or not 0 <= received-previous['received'] <= SPORT_HOLD_GAP_S):
                 self._sport_quiet_since = received
             self._sequence += 1
             self._sport = dict(marker=marker, received=received, sequence=self._sequence,

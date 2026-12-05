@@ -105,3 +105,29 @@ def test_sport_feed_gap_restarts_hold(posture):
     frame('unlock', lease_id='fake-lease', stop_gen=session.core.stop_gen)
     run(now, sink, session, client, frame, posture, [216])
     assert session.core.human_latch and sink.latched
+
+
+# ---- 12/06 07:36 Codex CTLMATRIX3: 정확히 200 ms (이하) 간격의 신선한 정지 표본은 유지가 이어져 확인 · 풀림.
+# 200 ms 를 넘는 공백은 유지를 다시 세고 (확인 없음), 50 ms 로 돌아오면 사람 입력 없이 다시 확인된다.
+@pytest.mark.parametrize('posture', ['SITTING', 'LYING'])
+@pytest.mark.parametrize('intervals,confirms', [((.2,), True), ((.199,), True), ((.199, .201), False), ((.25,), False)])
+def test_200ms_cadence_boundary(posture, intervals, confirms):
+    now, sink, _, _, session, client, _, frame = drive_rig()
+    frame('stop', stop_ref=76, cause='user_stop')
+    run(now, sink, session, client, frame, posture, range(200, 220), speed=.03)
+    base = now.value + .05
+    run(now, sink, session, client, frame, posture, [220])
+    elapsed, sequence = 0., 220
+    for i in range(30):
+        elapsed += intervals[i % len(intervals)]
+        sequence += 1
+        now.value = base + elapsed - .05    # sample() 가 .05 를 더함 (Codex probe_cadence 와 같은 수신 시각)
+        run(now, sink, session, client, frame, posture, [sequence])
+    assert (session._state()['stop_ref'] == 76) is confirms
+    if not confirms:
+        run(now, sink, session, client, frame, posture, range(sequence+1, sequence+10))
+        assert session._state()['stop_ref'] == 76
+        sequence += 9
+    frame('unlock', lease_id='fake-lease', stop_gen=session.core.stop_gen)
+    run(now, sink, session, client, frame, posture, [sequence+1])
+    assert not session.core.human_latch and not sink.latched
