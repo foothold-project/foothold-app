@@ -147,7 +147,8 @@ def test_sequence_conflicts_and_replay(scenario):
     assert len(stored(s)) == 2
 
 
-@pytest.mark.parametrize('mutate', ['simulation', 'foreign_user', 'other_owner', 'map', 'real', 'active'])
+# 'active' (시뮬 로봇에 끝나지 않은 run): 12/05 부터 묵은 run 을 닫고 받는다. test_new_sim_run_closes_stale_moving_run_without_stop.
+@pytest.mark.parametrize('mutate', ['simulation', 'foreign_user', 'other_owner', 'map', 'real'])
 def test_start_rejects_provenance_scope_and_conflicts(scenario, mutate):
     s = scenario
     if mutate == 'simulation': s['started']['simulation'] = False
@@ -158,15 +159,13 @@ def test_start_rejects_provenance_scope_and_conflicts(scenario, mutate):
         with s['factory'].begin() as db:
             db.get(Robot, s['seeded']['robots']['mine']).simulation = False
         s['started']['simulation'] = False; s['started']['surface'] = 'phone'
-    elif mutate == 'active':
-        save(s, event(s)); s['started']['run_id'] = str(uuid4())
-    seq = 2 if mutate == 'active' else 1
+    seq = 1
     raw = dict(t='event', code='RUN_STARTED', severity='INFO', robot_at=None,
         data=s['started'], agent_instance_id=s['instance'], report_seq=seq, monotonic_s=float(seq))
     result = save(s, raw)
     assert result['disposition'] == 'QUARANTINE'
     assert len(stored(s, RunReportRejection)) == 1
-    assert len(stored(s, RunReport)) == (1 if mutate == 'active' else 0)
+    assert len(stored(s, RunReport)) == 0
 
 
 def test_waypoint_events_and_display_only_results(scenario):
@@ -743,3 +742,29 @@ def test_view_model_before_first_plan_for_a_sim_body_of_that_world(scenario):
     with s['factory'].begin() as db:
         db.get(Robot, s['seeded']['robots']['mine']).simulation = False
     assert client.get(path, headers=token).status_code == 403
+
+
+def test_new_sim_run_closes_stale_moving_run_without_stop(scenario):
+    """12/05 18:41 복제 K-05 · K-07: 이전 실행이 MOVING 으로 남은 채 (서버 재시작 · 에이전트 재시작) 새 순찰의
+    RUN_STARTED 가 RUN_REPORT_CONFLICT 로 격리됐다. 시뮬 로봇의 새 RUN_STARTED 는 받아들이고 묵은 run 은
+    FAILED RUN_REPORT_LOST 로 닫는다."""
+    s = scenario
+    assert save(s, event(s))['t'] == 'run.recorded'
+    assert save(s, update(s))['t'] == 'run.recorded'
+    old = s['started']['run_id']
+    assert stored(s)[0].status == 'MOVING'
+    # 새 에이전트 프로세스 (다른 instance) 가 새 실행을 알린다.
+    s2 = {**s, 'instance': str(uuid4()), 'started': {**s['started'], 'run_id': str(uuid4())}}
+    ack = save(s2, event(s2))
+    assert ack['t'] == 'run.recorded', ack
+    runs = {str(r.id): r for r in stored(s)}
+    assert runs[old].status == 'FAILED' and runs[old].fail_code == 'RUN_REPORT_LOST' and runs[old].ended_at
+    assert runs[s2['started']['run_id']].status == 'QUEUED'
+    assert not stored(s, RunReportRejection)
+    # 같은 에이전트 프로세스가 다음 실행을 알려도 (끝 보고를 잃은 경우) 받아들인다.
+    s3 = {**s2, 'started': {**s2['started'], 'run_id': str(uuid4())}}
+    assert save(s3, event(s3, seq=2))['t'] == 'run.recorded'
+    runs = {str(r.id): r for r in stored(s)}
+    assert runs[s2['started']['run_id']].status == 'FAILED'
+    assert runs[s3['started']['run_id']].status == 'QUEUED'
+
