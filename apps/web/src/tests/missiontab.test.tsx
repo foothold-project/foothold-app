@@ -20,6 +20,7 @@ import { resetModels } from '../screens/map3d';
 import { USERS, type Robot } from './fixtures';
 import { FakeWS, lease, state } from './fakeWs';
 import { rt } from '../rt';
+import { dayBack, dayRun } from '../rehearseisle';
 import { K, OX, OY, SITE_PX_H, SITE_PX_W } from '../proto/site';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -252,6 +253,25 @@ describe('임무 탭(W2)', () => {
     await click($('[data-day-result]'));
     expect($('[data-band]')!.getAttribute('data-band')).toBe('done');
     expect($('[data-band]')!.textContent).toContain('모의 실행 끝'); expect($('[data-band]')!.textContent).not.toContain('모의 실행 중');
+  });
+  it('막음 B (Codex 12/05 21:42): 다른 탭 알림 「돌아가기」 = 임무 탭 첫 화면이 아니라 돌던 하루 모의 실행 재생 화면 · 저장 요청 더 없음', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] }); { const d = new Date(); d.setHours(12, 0, 0, 0); vi.setSystemTime(d); }
+    onTestFinished(() => { vi.useRealTimers(); dayRun.set(null); });
+    await mount('#/missions');
+    await click([...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '하루 모의 실행')!);
+    await click($('[data-day-pause]'));
+    expect($('[data-band]')!.getAttribute('data-band')).toBe('run');
+    const saves = () => calls.filter((c) => c.method === 'POST' && c.path === '/mission-reports').length, saved = saves();
+    expect(saved).toBe(1);
+    act(() => { location.hash = '#/history'; window.dispatchEvent(new HashChangeEvent('hashchange')); }); await flush(); await flush();
+    expect($('[data-u6]')).toBeNull();
+    expect($('[data-day-isle]')!.getAttribute('data-day-isle')).toBe('on');
+    await click($('[data-day-isle-go]')); await flush();
+    expect(location.hash).toBe('#/missions');
+    expect($('[data-u6]')!.getAttribute('data-u6')).toBe('day');
+    expect($('[data-band]')!.getAttribute('data-band')).toBe('run');
+    expect(saves()).toBe(saved);
+    expect(dayBack.want).toBe(false);
   });
   // 12/04 팀장 그림: 「멈춤」 이 상태처럼 읽힘 · 진행 바 없음 · 일정 실패가 빈 일정처럼 보임
   const openDay = async () => { await click([...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '하루 모의 실행')!); await flush(); };

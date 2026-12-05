@@ -22,6 +22,10 @@ export const openReport = (id: string) => {
   try { sessionStorage.setItem('fh.mission-report.open', id); } catch { /* 못 두면 기록 탭은 목록 */ }
   if (location.hash.startsWith('#/history')) dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: id })); else location.hash = '#/history';
 };
+/** 알림 「돌아가기」 로 임무 탭에 옴 = 첫 화면이 아니라 그 모의 실행 재생 화면을 바로 엶(Codex 12/05 21:42 막음 B · missionsu6 첫 화면) */
+export const dayBack = { want: false };
+/** 임무 탭이 처음 그릴 때: 「돌아가기」 로 왔고 모의 실행이 남아 있으면 그 층 · 아니면 null(저장 요청 없음 · 같은 dayRun 을 이어 그림) */
+export const dayBackFloor = () => (dayBack.want ? dayRun.get()?.floor ?? null : null);
 export const RISLE_ON = '하루 모의 실행 중', RISLE_DONE = '모의 실행 끝 · 예행 보고서 저장', RISLE_GO = '돌아가기', RISLE_OPEN = '예행 보고서 보기';
 
 /** away = 지금 위쪽 탭이 임무 탭이 아님. open = 예행 보고서를 기록 탭에서 열기(missionreport openInHistory) */
@@ -33,7 +37,7 @@ export function RehearseIsle({ away, open }: { away: boolean; open: (id: string)
   if (!r || !away) return null;
   const done = dayRun.now(r) >= r.end, pct = dayPct(r);
   if (!done && !r.running) return null;   // 멈춰 둔 것은 알리지 않음(임무 탭에 돌아가면 그대로)
-  const go = () => { if (done) { dayRun.set(null); if (r.reportId) open(r.reportId); } else location.hash = '#/missions'; };
+  const go = () => { if (done) { dayRun.set(null); if (r.reportId) open(r.reportId); } else { dayBack.want = true; location.hash = '#/missions'; } };
   return <div className="line1 ok" role="status" data-day-isle={done ? 'done' : 'on'}
     style={{ position: 'absolute', left: '50%', top: '12px', transform: 'translateX(-50%)', zIndex: 46, height: '40px', borderRadius: '999px', padding: '0 6px 0 16px', gap: '10px', whiteSpace: 'nowrap', cursor: 'pointer', backdropFilter: 'blur(12px)' }}
     onClick={go}>
