@@ -33,7 +33,8 @@ def launch_env(tmp_path, monkeypatch, model):
         (root/'bundle/models/faster-whisper-small').symlink_to(model)
     (root/'connection.json').write_text(json.dumps(dict(server='https://example.invalid', nic='enP8p1s0', port=9539)))
     for key in [k for k in os.environ if k.startswith(('FOOTHOLD_VOICE_', 'FOOTHOLD_SETUP_VOICE', 'FH_RECORD'))] + [
-            'FOOTHOLD_VOICE_NAME', 'FOOTHOLD_SETUP_VOICE', 'XDG_CACHE_HOME', 'FH_MAPPING_CACHE_DIR', 'FH_RECORD']:
+            'FOOTHOLD_VOICE_NAME', 'FOOTHOLD_SETUP_VOICE', 'XDG_CACHE_HOME', 'FH_MAPPING_CACHE_DIR', 'FH_RECORD',
+            'FH_GO2_MEDIA_WS']:
         monkeypatch.setenv(key, 'x')   # 기록해 두어 시험 뒤 되돌림
         monkeypatch.delenv(key)
     calls = []

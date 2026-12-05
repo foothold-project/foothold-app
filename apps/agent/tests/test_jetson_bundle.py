@@ -187,7 +187,7 @@ def test_launcher_turns_voice_on_with_bundled_model_but_drop_in_wins(tmp_path, m
     (root/'connection.json').write_text(json.dumps(dict(server='https://example.invalid', nic='enP8p1s0', port=9539)))
     for key in ('FOOTHOLD_VOICE_NAME', 'FOOTHOLD_VOICE_WAKE_MODEL', 'FOOTHOLD_VOICE_IO', 'FOOTHOLD_VOICE_STT',
                 'FOOTHOLD_VOICE_THREADS', 'FOOTHOLD_VOICE_CPUS', 'FOOTHOLD_VOICE_NICE', 'FOOTHOLD_SETUP_VOICE',
-                'FOOTHOLD_VOICE_REPLIES', 'FOOTHOLD_VOICE_NIC'):
+                'FOOTHOLD_VOICE_REPLIES', 'FOOTHOLD_VOICE_NIC', 'FH_GO2_MEDIA_WS'):
         monkeypatch.setenv(key, 'x')  # 기록해 두어야 시험 뒤 launch 가 넣은 값이 지워진다
         monkeypatch.delenv(key)
     monkeypatch.setenv('FOOTHOLD_VOICE_STT', 'local')  # Go2 X zz-voice-a25.conf 값
@@ -197,6 +197,7 @@ def test_launcher_turns_voice_on_with_bundled_model_but_drop_in_wins(tmp_path, m
     assert calls and os.environ['FOOTHOLD_VOICE_NAME'] == '풋홀드' and os.environ['FOOTHOLD_VOICE_IO'] == 'go2'
     assert os.environ['FOOTHOLD_VOICE_WAKE_MODEL'] == str(root/'bundle/models/faster-whisper-small')
     assert os.environ['FOOTHOLD_VOICE_STT'] == 'local' and os.environ['FOOTHOLD_SETUP_VOICE'] == '1'
+    assert os.environ['FH_GO2_MEDIA_WS'] == '1'   # 앞 카메라 빠른 길 (사건 영상이 관절 재현으로 빠지지 않게)
 
 
 def test_failed_build_keeps_incomplete_and_no_launcher(bundle, monkeypatch):

@@ -53,6 +53,9 @@ for key, value in (('FOOTHOLD_VOICE_NAME', '풋홀드'), ('FOOTHOLD_VOICE_IO', '
                    ('FOOTHOLD_VOICE_WAKE_MODEL', str(root/'bundle/models/faster-whisper-small')),
                    ('FOOTHOLD_VOICE_THREADS', '2'), ('FOOTHOLD_VOICE_CPUS', '1'), ('FOOTHOLD_VOICE_NICE', '10')):
     os.environ.setdefault(key, value)
+# 12/05 조정 16:38: 실기 앞 카메라를 Go2 X 와 같은 빠른 길 (한 웹소켓으로 20 fps 올림) 로. EDU 는 이 값이 없어 느린 HTTP 길이었고
+# 안전 사건 12 건이 모두 관절 재현이었다 (서버는 사건 앞 10 초 · 뒤 5 초를 1 초 넘는 빈틈 없이 덮어야 앞 카메라 영상으로 만든다).
+os.environ.setdefault('FH_GO2_MEDIA_WS', '1')
 args = [python, '-I', '-m', 'foothold_agent.setup', '--headless', '--onboard',
         '--config', str(root/'private/agent.json'), '--wheel-dir', str(root/'bundle/wheels'),
         '--server', config['server'], '--nic', config['nic'], '--port', str(config['port']),
