@@ -424,7 +424,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
       else if (needNeutral(rt.get(r.id).state)) { endMeas('neutral'); setWhy(NEED_NEUTRAL); }
       else { g.tick(r.id); rt.cmd(r.id, [0, 0], m.vy, false, SCREEN_CMD_SOURCE); m.rec.n++; measTake(m.rec, Date.now()); setMeasNow({ ...m.rec }); return; }   // 측정 단추 = 화면 입력(W57)
     }
-    g.tick(r.id);
+    if (g.tick(r.id)) return;   // 다시 붙은 직후 화면 멈춤: 이번 틱만 쉼(누른 키 그대로 · 다음 틱 이어 감)
     const t = pressed(), cmd = t && readyRef.current && gotRef.current && isSettings(settingsRef.current) ? axesOf(t, settingsRef.current, sim, sim ? analog() : null) : TABLE[''];
     // 말 이동(A6): 손 입력이 없을 때만 그 축 · 손 입력이 오면 버림. 상한 검사는 같은 allowedAxes
     if (t?.size) dropVoiceDrive(r.id);

@@ -12,7 +12,7 @@ import { ROBOTS, USERS, type Robot } from './fixtures';
 import { fleetNames, fleetRow } from './fleetRow';
 import { FakeWS, fail, lease, state } from './fakeWs';
 import { simTune } from '../phone';
-import { DRIVE_RELINK } from '../rt';
+import { DRIVE_RELINK, RELINK_RETRY_MS, RESUME_MS } from '../rt';
 import { NEED_NEUTRAL, isSettings, POSE, POSE_LOST, POSE_WAIT_MS, POWER_HINT, poseWhy, REAL_WAIT, SD_NOTE, SIDE_BLOCK, COMBO_BLOCK, ServerDrive, TRIAL, UNLOCK_WAIT_MS } from '../serverdrive';
 import { api } from '../api';
 import { en, setLang, syncLang } from '../lang';
@@ -299,6 +299,54 @@ describe('서버 경유 시험 조종 패널', () => {
     tick(200);
     expect(lastAxes()).toBe('1.5,0,0');   // 다시 누르지 않아도 같은 키로
     expect(btn('조종 시작')).toBeUndefined();
+  });
+
+  /** 화면 멈춤 흉내: rt 시계(performance.now)만 ms 앞으로(타이머는 돌지 않음 = 주 스레드가 막힌 동안) */
+  const freeze = (() => { let skew = 0; return { on() { const real = performance.now.bind(performance); vi.spyOn(performance, 'now').mockImplementation(() => real() + skew); }, add(ms: number) { skew += ms; } }; })();
+
+  it('[Codex 12:28] 다시 붙은 직후 화면이 400 ms 멈춰도 누른 키는 그대로 이어 가고(세대 그대로), 떼면 바로 0', () => {
+    ready(); freeze.on();
+    const id = (w.sent.find((m) => m.t === 'lease.take')!).id;
+    key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
+    act(() => { w.drop(1006); });
+    tick(RELINK_RETRY_MS);   // 쥔 조종권을 기다리는 동안은 짧게 다시 연결
+    serve(); act(() => { w.recv(lease('r7', PARK, `L${id}`)); push('r7', { latched: false }); });
+    tick(120); expect(lastAxes()).toBe('1.5,0,0');
+    const n = axes().length;
+    freeze.add(400);   // 다시 그리느라 주 스레드가 막힘(실측 383 · 474 · 509 ms)
+    tick(160);
+    expect(axes().slice(n)).not.toContain('0,0,0');   // 공백 틱은 쉬기만 · 0 으로 떨어지지 않음
+    expect(lastAxes()).toBe('1.5,0,0');
+    key('keyup', 'ArrowUp'); expect(lastAxes()).toBe('0,0,0');
+  });
+
+  it('[RV-426 ③ 그대로] 끊김 없는 조종 중 화면 멈춤(GAP_MS 넘음)은 세대 +1 = 누른 키는 다시 눌러야 움직임 · 다시 붙은 직후도 RESUME_MS 가 지나면 같음', () => {
+    ready(); freeze.on();
+    key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
+    freeze.add(400); tick(160);
+    expect(lastAxes()).toBe('0,0,0');
+    key('keyup', 'ArrowUp'); key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
+    const id = (w.sent.find((m) => m.t === 'lease.take')!).id;
+    act(() => { w.drop(1006); });
+    tick(RELINK_RETRY_MS);
+    serve(); act(() => { w.recv(lease('r7', PARK, `L${id}`)); push('r7', { latched: false }); });
+    tick(120); expect(lastAxes()).toBe('1.5,0,0');
+    tick(RESUME_MS);
+    freeze.add(400); tick(160);
+    expect(lastAxes()).toBe('0,0,0');
+    key('keyup', 'ArrowUp');
+  });
+
+  it('[Codex 12:28 3.4 s] 쥔 조종권이 끊기면 RELINK_RETRY_MS 마다 다시 연결(수락 전 실패도)', () => {
+    ready();
+    key('keydown', 'ArrowUp'); tick(60);
+    const before = FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).length;
+    act(() => { w.drop(1006); });
+    tick(RELINK_RETRY_MS - 1); expect(FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).length).toBe(before);
+    tick(1); expect(FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).length).toBe(before + 1);
+    act(() => { rtSock().drop(1006); });   // 수락 전 실패(프록시가 1.5 s 거절)도 같은 간격
+    tick(RELINK_RETRY_MS); expect(FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).length).toBe(before + 2);
+    key('keyup', 'ArrowUp');
   });
 
   it('STOP 은 조종 화면에서 가장 크고, 누르면 입력 0 을 먼저 보내고 정지 — 그 뒤 키를 누르고 있어도 0', () => {

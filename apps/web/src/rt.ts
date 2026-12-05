@@ -296,6 +296,13 @@ export const HELD_STOP_SENDING = '정지 요청을 보내는 중입니다.';
  *  새 소켓의 반납 답(LEASE_MISMATCH)은 옛 연결을 말하지 않음. 새 조종권 · 회수 · 안내 화면 내림이면 지움 */
 const lost = new Map<string, number>();
 const lostFresh = (id: string) => { const t = lost.get(id); return t != null && now() - t < LEASE_HOLD_MS; };
+/** 끊겨 서버가 쥔 조종권이 새 연결로 돌아온 때(로봇마다) · RESUME_MS 동안 = 다시 붙은 직후 */
+const relinked = new Map<string, number>();
+/** 다시 붙은 직후 화면은 구독 · 그림을 다시 하느라 주 스레드가 수백 ms 씩 막힌다(Codex 12:28 실측 · 이 작업 실측 383 · 474 · 509 ms).
+ *  그 동안의 명령 공백은 입력 세대를 올리지 않고 그 틱만 쉰다(inputGen.tick) = 누른 키는 뗄 때까지 이어 감 */
+export const RESUME_MS = 5000;
+/** 쥔 조종권을 서버가 기다리는 동안(lostFresh) 다시 연결 간격 · 그 밖은 1 · 2 · 4 · 8 · 10 s 그대로 */
+export const RELINK_RETRY_MS = 300;
 const holding = () => [...new Set([...[...live].filter(([, l]) => !!l.lease).map(([id]) => id), ...active.keys()])];
 // 깨진 세션(crashIds)은 나가기 · 안내 화면 내림으로 풀릴 때까지 새로 고침을 막음(Codex P1: 정리가 active · 조종권을 지워도 STOP · Space 전에 새로 고치지 않게)
 holdReload(() => active.size > 0 || [...live.values()].some((l) => !!l.lease) || crashIds.length > 0, {
@@ -532,7 +539,8 @@ function closed(code: number, upMs: number) {
   if (!want) { setLink({ at: 'idle' }); return; }
   // 1013 서버 바쁨·1012 다시 연결 요청은 1 s, 그 밖은 1·2·4·8·10 s — 3 s 넘게 유지된 연결이 끊기면 다시 1 s 부터(§9.4)
   if (upMs >= STEADY_MS) tries = 0;
-  const ms = code === 1013 || code === 1012 ? 1000 : Math.min(10, 2 ** tries++) * 1000;
+  // 쥔 조종권을 서버가 15 s 기다리는 동안은 RELINK_RETRY_MS 로 짧게(Codex 12:28: 1 s 실패 뒤 2 s 를 기다려 3.4 s 에 다시 받음)
+  const ms = code === 1013 || code === 1012 ? 1000 : [...lost.keys()].some(lostFresh) ? RELINK_RETRY_MS : Math.min(10, 2 ** tries++) * 1000;
   setLink({ at: 'lost', why: LINK_LOST, retryAt: now() + ms });
   retry = setTimeout(open, ms);
   if (upMs < 0) probe();
@@ -706,6 +714,8 @@ function onLease(m: ScreenLeaseUpdate) {
   if (x.cause === CUT_CAUSE && !lease && !holder && (!!l.lease || cutWait.has(m.robot))) { cutDrop(m.robot); Object.assign(p, { cut: (l.cut ?? 0) + 1, cutWhy: 'idle' }); }
   else if (lease || holder || x.cause) cutDrop(m.robot);   // 누가 받음 · 다른 까닭이 붙음 = 끊김 아님
   else if (l.lease && cutOk(l)) cutLater(m.robot);   // 까닭 없는 옛 서버: 추론(CUT_WAIT_MS)
+  if (lease && lostFresh(m.robot)) relinked.set(m.robot, now());   // 같은 사람 · 세션의 조종권이 새 연결로 돌아옴(다른 lease 면 세대는 lease 로 바뀜)
+  else if (!lease) relinked.delete(m.robot);
   if (lease || !holder) lost.delete(m.robot);   // 새 연결에서 새 조종권 · 조종권자 없음 보고 = 옛 연결 것은 끝남(Codex 68efd6ee P3)
   if (leftGoing.has(m.robot) && (!holder || holder.type === 'RUN' || lease)) {   // A3: 떠난 뒤 서버 판정(넘김 = RUN · 세움 = 비었음)
     leftGoing.delete(m.robot);
@@ -826,6 +836,8 @@ export const rt = {
   link: () => link,
   /** 쥔 채 이 화면 연결이 끊겨 LEASE_HOLD_MS 안이고 새 연결의 lease 프레임을 아직 못 봄 = 서버가 같은 사람 · 같은 세션의 새 연결로 조종권을 옮겨 줄 수 있는 동안(팀장 12/01 · 12/05) */
   relinking: (id: string) => lostFresh(id) && !leaseSeen.has(id) && !get(id).lease,
+  /** 끊겼던 조종권이 돌아온 직후(RESUME_MS) · 쥔 동안만 */
+  resuming: (id: string) => { const t = relinked.get(id); return t != null && now() - t < RESUME_MS && !!get(id).lease; },
   /** 실시간 사건 받기(돌려준 함수 = 풀기) */
   onEvent(f: (e: RtEvent) => void) { eventSubs.add(f); return () => { eventSubs.delete(f); }; },
   /** 폰: PC 가 보낸 로봇 추가 QR 받기. 이미 받은 것(시간 안)은 바로 한 번. 돌려준 함수 = 풀기 */
@@ -858,7 +870,7 @@ export const rt = {
     document.removeEventListener('visibilitychange', onVisible); removeEventListener('pagehide', onPageHide);
     era.abort(); era = new AbortController(); drop(1000); inputOff.clear(); lastSrc.clear();   // 다음 사람에게 앞 사람의 장치 끔 기록을 넘기지 않음
     for (const id of [...cutWait.keys()]) cutDrop(id);
-    live.clear(); last.clear(); gens.clear(); active.clear(); keepers.clear(); scanHold.clear(); lastZero.clear(); cmdAt.clear(); cmdTry.clear(); cmdKeep.clear(); drivers.clear(); gone.clear(); lent.clear(); waiting.clear(); revoked.clear(); lastRevoked = null; leaseSeen.clear(); lost.clear(); takeOn = false; leftStops = []; leftGoing.clear(); pairingQr = null;   // 로그아웃 · 다시 로그인: 옛 실시간 lease 기록을 남기지 않음(Codex ae6b4573 P2)
+    live.clear(); last.clear(); gens.clear(); active.clear(); keepers.clear(); scanHold.clear(); lastZero.clear(); cmdAt.clear(); cmdTry.clear(); cmdKeep.clear(); drivers.clear(); gone.clear(); lent.clear(); waiting.clear(); revoked.clear(); lastRevoked = null; leaseSeen.clear(); lost.clear(); relinked.clear(); takeOn = false; leftStops = []; leftGoing.clear(); pairingQr = null;   // 로그아웃 · 다시 로그인: 옛 실시간 lease 기록을 남기지 않음(Codex ae6b4573 P2)
     link = { at: 'idle' }; emit();
   },
   /** 상태를 받을 로봇이 바뀜(목록 갱신으로 담당이 바뀜 등): 빠진 로봇은 조종권을 돌려주고 상태를 지우며, 열려 있으면 sub 를 다시 보낸다.
@@ -1179,7 +1191,8 @@ export function inputGen() {
     /** 명령 공백 검사: id 로봇에 마지막으로 보낸 cmd 뒤 GAP_MS 가 지났으면 +1(그 공백에 한 번). 기준은 바꾸지 않는다 — rt.cmd 가 보낼 때만 */
     // 워커 소켓이어도 같은 GAP_MS(reviewer 19:57): 멈춤 동안 손을 뗐는데 keyup 이 틱 뒤에 줄 서 있으면 이어 간 cmd 가 뗀 키를 다시 보낸다 → 멈춤 뒤에는 새로 눌러야 움직임
     // 12/05: 연결이 끊겨 못 보낸 cmd(cmdTry)도 기준에 넣는다 = 연결 끊김은 세대를 올리지 않고 누른 채 이어 감. 화면 멈춤(rt.cmd 를 아예 못 부름)은 그대로 +1(줄 선 keyup)
-    tick(id: string) { const a = cmdAt.get(id), b = cmdTry.get(id), t = a == null && b == null ? Infinity : Math.max(a ?? -Infinity, b ?? -Infinity); if (now() - t > GAP_MS && t !== seen) { n++; seen = t; } },
+    // 다시 붙은 직후(rt.resuming)의 공백은 세대를 올리지 않고 true = 이번 틱은 보내지 않음(그 사이 줄 선 keyup 이 먼저 돌고, 워커 펌프는 300 ms 뒤 스스로 0) · 다음 틱이 지금 누른 것으로 이어 감
+    tick(id: string): boolean { const a = cmdAt.get(id), b = cmdTry.get(id), t = a == null && b == null ? Infinity : Math.max(a ?? -Infinity, b ?? -Infinity); if (now() - t > GAP_MS && t !== seen) { seen = t; if (t !== Infinity && rt.resuming(id)) { cmdTry.set(id, now()); return true; } n++; } return false; },
   };
 }
 export const useRt = () => useSyncExternalStore(rt.subscribe, version);
