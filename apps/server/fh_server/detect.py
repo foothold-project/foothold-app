@@ -105,7 +105,17 @@ class Engine:
                 proc.kill()
 
 
+def enabled():
+    """FH_DETECT_ENABLED (default 1): one switch for the boxes and voice 「(물체) 으로 가」 until the AGPL licence
+    decision (final5 12/05). 0 = no detector even when FH_DETECT_PYTHON · FH_DETECT_WEIGHTS are set, and voice never
+    parses go_to (the words fall through to the word list as before detect-2216)."""
+    return os.environ.get('FH_DETECT_ENABLED', '1').strip() != '0'
+
+
 def engine_from_settings(settings):
+    if not getattr(settings, 'detect_enabled', True):
+        LOG.info('DETECT off: FH_DETECT_ENABLED=0')
+        return None
     python, weights = getattr(settings, 'detect_python', None), getattr(settings, 'detect_weights', None)
     if not (python and weights):
         LOG.info('DETECT off: FH_DETECT_PYTHON / FH_DETECT_WEIGHTS not set')

@@ -150,7 +150,9 @@ _GOTO = re.compile(r'^(.+?)(?:쪽으로|으로|로|까지|한테|에게|앞으�
 
 def parse_goto(text):
     """들린 글 → 탐지 이름 하나 또는 None. 낱말표 명령 (parse_amount) 이 없을 때만 부른다."""
-    from .detect import name_of
+    from .detect import enabled, name_of
+    if not enabled():
+        return None
     flat = re.sub(r'[\s\W_]+', '', text or '')
     hit = _GOTO.match(flat)
     return name_of(hit.group(1)) if hit else None

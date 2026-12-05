@@ -29,6 +29,20 @@ def test_spoken_object_names(text, name):
     assert parse_goto(text) == name
 
 
+def test_detect_enabled_switch_turns_off_boxes_and_go_to(monkeypatch, tmp_path):
+    # FH_DETECT_ENABLED (final5 · AGPL 결정 전): 기본 켬, 0 이면 일꾼을 띄우지 않고 「가방으로 가」 도 읽지 않는다
+    py, w = tmp_path / 'python', tmp_path / 'w.pt'
+    py.write_text(''); w.write_text('')
+    on = type('S', (), dict(detect_enabled=True, detect_python=str(py), detect_weights=str(w)))()
+    monkeypatch.delenv('FH_DETECT_ENABLED', raising=False)
+    assert D.enabled() and D.engine_from_settings(on) is not None and parse_goto('가방으로 가') == '가방'
+    monkeypatch.setenv('FH_DETECT_ENABLED', '0')
+    assert not D.enabled() and parse_goto('가방으로 가') is None
+    on.detect_enabled = False
+    assert D.engine_from_settings(on) is None
+    assert AV.agent_result('헤이 풋홀드 가방으로 가', ['풋홀드']).command != 'go_to'
+
+
 def test_word_table_commands_win_over_object_names():
     assert parse_amount('앞으로 가')[0] == 'forward' and parse_amount('집으로 가')[0] == 'return'
 

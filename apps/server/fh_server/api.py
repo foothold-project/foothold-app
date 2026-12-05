@@ -187,7 +187,8 @@ class Settings:
     depth_v2_python: str | None = None
     depth_v2_repo: str | None = None
     depth_v2_ckpt: str | None = None
-    # Boxes on the front camera (detect.py · detect-2216). Off unless both are set.
+    # Boxes on the front camera (detect.py · detect-2216). Off unless both are set, or with FH_DETECT_ENABLED=0.
+    detect_enabled: bool = True
     detect_python: str | None = None
     detect_weights: str | None = None
 
@@ -201,6 +202,7 @@ class Settings:
     @classmethod
     def from_env(cls):
         from .sim_low_battery import parse_pairs
+        from .detect import enabled as detect_enabled
 
         return cls(os.environ['FH_DATABASE_URL'], UUID(os.environ['FH_ORG_ID']),
                    ws_origin=os.environ.get('FH_WS_ORIGIN'),
@@ -214,6 +216,7 @@ class Settings:
                    depth_v2_python=os.environ.get('FH_DEPTH_V2_PYTHON'),
                    depth_v2_repo=os.environ.get('FH_DEPTH_V2_REPO'),
                    depth_v2_ckpt=os.environ.get('FH_DEPTH_V2_CKPT'),
+                   detect_enabled=detect_enabled(),
                    detect_python=os.environ.get('FH_DETECT_PYTHON'),
                    detect_weights=os.environ.get('FH_DETECT_WEIGHTS'),
                    robot_installer_enabled=os.environ.get('FH_ROBOT_INSTALLER_ENABLED', '1') == '1',
