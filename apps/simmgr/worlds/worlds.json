@@ -877,6 +877,7 @@
       "gt_map": "collapsed_house_v2/maps/f1.yaml",
       "map_metadata": "collapsed_house_v2/maps/metadata.json",
       "scenarios": "collapsed_house_v2/scenarios.json",
+      "model": "collapsed_house_v2/models/collapsed_house_v2_f1floor.glb",
       "ledger_key": "collapsed_house_v2/f1",
       "height_source": "dust_and_rubble_heightfields_house_supports_and_loose_convex_pieces",
       "readiness": "draft",
@@ -885,7 +886,8 @@
       "sha256": {
         "world": "2c221417afb924f3dc505e807e38c2cdcc9519eef7007d6bc3197f15b396a742",
         "map": "4363df75e6204d4f341bd0f4fd18366aee351ce9b5bc5e6e952a2db7e9982661",
-        "metadata": "331a66089adfca502e35c6dd407cfbd631edac38c48b275dd48eaa140cb8537a"
+        "metadata": "331a66089adfca502e35c6dd407cfbd631edac38c48b275dd48eaa140cb8537a",
+        "model": "077008f67036e4165cdc87ae9e5666e908632da2c59e79c9842952153d5281dc"
       }
     },
     "plant_a/l1": {

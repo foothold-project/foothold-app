@@ -195,6 +195,7 @@ def build_hub(cfg, sink, settings, pose, now, *, bridge=None):
                     x=p[1], y=p[2], yaw=p[3], confidence=1.))
     journal = RunOutbox(cfg['outbox'])
     source = GridSource(ScenarioSource(cfg['origin'], settings.token), grids)
+    source.shape = lambda grid: open_grid_bays(grid, sim_map_folder(os.environ))  # 경기장 학습 판 (다른 지도는 그대로)
     hub = Hub(verifier, sink, nav=nav, run_context=context, arrival_evidence=arrival,
               policy_name=cfg.get('policy', 'start-m15500'), policy_version='mujoco-local', simulation=True,
               scenario_source=source, run_journal=journal, simulation_binding=binding)
@@ -227,22 +228,44 @@ def build_hub(cfg, sink, settings, pose, now, *, bridge=None):
 BAY_BLOCKED = {'wall', 'obstacles', 'crawl'}  # 학습 지형 판 가운데 넘는 것이 아닌 벽 · 기둥 숲 · 낮은 천장
 
 
+def terrain_bays(folder):
+    """지도 폴더 metadata.json 의 source.json bays 가운데 넘을 판 (BAY_BLOCKED 빼고) 의 rect_m 목록. 없으면 []."""
+    import json
+    try:
+        meta = json.loads((folder / 'metadata.json').read_text())
+        bays = json.loads(Path(meta['source']['json']).read_text())['bays']
+        return [tuple(float(v) for v in b['rect_m']) for b in bays if b.get('kind') not in BAY_BLOCKED]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+def open_grid_bays(grid, folder):
+    """시나리오 길 (route.Grid · 서버 승인 판 그림) 에도 open_terrain_bays 와 같은 판 열기. 12/06 07:15 격리: 판 안 경유점
+    (oa-28 · oa-21) 이 막힌 판 그림 위 A* 로 격자 전체를 훑느라 발행 스레드를 9 초 굶기고 NAV_TIMEOUT. 판 북서 모서리 =
+    격자 왼쪽 위 (경기장 판 그림 전체가 격자일 때만)."""
+    bays = terrain_bays(folder) if folder is not None else []
+    if not bays:
+        return grid
+    res, (ox, oy) = grid.resolution, grid.origin
+    top = oy + grid.height * res
+    for x0, y0, w, h in bays:
+        for row in range(max(0, int((top - y0 - h - oy) / res)), min(grid.height, int((top - y0 - oy) / res))):
+            line = grid.blocked[row]
+            for col in range(max(0, int(x0 / res)), min(grid.width, int((x0 + w) / res))):
+                line[col] = False
+    return grid
+
+
 def open_terrain_bays(occ, folder):
     """장애물 경기장 (학습 지형 코스) 만: 지형 판 사각형 안을 길 찾기 격자에서 빈칸으로 둔다. 팀장 12/06 06:53 「경기장은 지형을
     넘으라고 만든 코스, 판 위로 길을 낸다」. 격리 06:41 K-10 상자 단 oa-28 · 팔레트 oa-21 로 가는 길이 NO_PATH 였다 (상자 ·
     팔레트 칸이 장애물로 부풀려져 판 안이 막힘). 판 정보 = 지도 폴더 metadata.json 의 source.json (obstacle_arena.json bays
     rect_m, 경기장 북서 모서리 기준 · y 남쪽) 이 있는 지도에만 걸린다. 실기 (go2_direct) 와 다른 시뮬 지도는 그대로."""
-    import json
-    try:
-        meta = json.loads((folder / 'metadata.json').read_text())
-        bays = json.loads(Path(meta['source']['json']).read_text())['bays']
-    except (OSError, ValueError, KeyError, TypeError):
+    bays = terrain_bays(folder)
+    if not bays:
         return occ
     px = bytearray(occ.px)
-    for bay in bays:
-        if bay.get('kind') in BAY_BLOCKED:
-            continue
-        x0, y0, w, h = (float(v) for v in bay['rect_m'])
+    for x0, y0, w, h in bays:
         for row in range(max(0, int(y0 / occ.res)), min(occ.h, int((y0 + h) / occ.res))):
             for col in range(max(0, int(x0 / occ.res)), min(occ.w, int((x0 + w) / occ.res))):
                 px[row * occ.w + col] = 254
@@ -257,18 +280,9 @@ def goal_map(env, floor):
     import re
     from .route import OccupancyMap
     map_id = env.get('FH_SIM_MAP', 'collapsed-house-v2')
-    if not re.fullmatch(r'[a-z0-9-]+', map_id) or not re.fullmatch(r'[A-Za-z0-9_-]+', floor or ''):
+    if not re.fullmatch(r'[A-Za-z0-9_-]+', floor or ''):
         return None
-    sim = Path(__file__).resolve().parents[4] / 'mobile' / 'sim'
-
-    def listed(root):
-        try:
-            return any(m.get('id') == map_id for m in json.loads((root / 'maps.json').read_text()))
-        except (OSError, ValueError, TypeError, AttributeError):
-            return False
-    outside = Path(env['FH_SIM_MAPS_DIR']) if env.get('FH_SIM_MAPS_DIR') else None
-    folder = (sim / 'assets' / map_id if listed(sim)
-              else outside / map_id if outside is not None and listed(outside) else None)
+    folder = sim_map_folder(env)
     if folder is None:
         log.info('GOAL map not listed: %s', map_id)
         return None
@@ -280,6 +294,25 @@ def goal_map(env, floor):
                 log.info('GOAL map unreadable: %s', name)
                 return None
     return None
+
+
+def sim_map_folder(env):
+    """시뮬 지도 폴더 (goal_map 과 같은 자리): 저장소 mobile/sim/assets/<지도> 또는 FH_SIM_MAPS_DIR/<지도>. 없으면 None."""
+    import json
+    import re
+    map_id = env.get('FH_SIM_MAP', 'collapsed-house-v2')
+    if not re.fullmatch(r'[a-z0-9-]+', map_id):
+        return None
+    sim = Path(__file__).resolve().parents[4] / 'mobile' / 'sim'
+
+    def listed(root):
+        try:
+            return any(m.get('id') == map_id for m in json.loads((root / 'maps.json').read_text()))
+        except (OSError, ValueError, TypeError, AttributeError):
+            return False
+    outside = Path(env['FH_SIM_MAPS_DIR']) if env.get('FH_SIM_MAPS_DIR') else None
+    return (sim / 'assets' / map_id if listed(sim)
+            else outside / map_id if outside is not None and listed(outside) else None)
 
 
 def attach_goal(session, cfg, pose, bridge, gait, now, env=os.environ):
