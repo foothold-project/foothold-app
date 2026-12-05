@@ -179,7 +179,8 @@ class RealGoal:
         if g is not None:
             self.cancel('REPLACED')
         from foothold_agent.policy import hipan
-        self.navigator = hipan.note('goal', goal_id)   # 목표가 있을 때만 HiPAN 자리 (팀장 12/05 19:46), 아직 없으면 grid
+        # 목표가 있을 때만 HiPAN 자리 (팀장 12/05 19:46). 실기는 HiPAN o_p (실행기 관측 45 칸) 를 넘겨받는 길이 아직 없어 격자로 간다
+        self.navigator = hipan.note_unwired('goal', goal_id, 'real')
         policy = self.policy()
         if not (s.lease_confirmed and s.holder_type == 'USER' and frame.get('lease_id') == s.lease_id):
             return self._state(goal_id, 'failed', 'LEASE_LOST', policy)

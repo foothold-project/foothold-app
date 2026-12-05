@@ -19,7 +19,8 @@ def test_goal_without_hipan_bundle_says_grid(source):
 
 
 def test_wrong_bundle_is_not_hipan(tmp_path):
-    (tmp_path / 'model_3200.pt').write_bytes(b'not the canon')
+    (tmp_path / hipan.ONNX_NAME).write_bytes(b'not the canon')
+    (tmp_path / hipan.NPZ_NAME).write_bytes(b'x')
     assert hipan.loaded({'FH_HIPAN_MODEL': str(tmp_path)}) == (False, 'hipan_sha_mismatch')
     assert hipan.navigator('goal', env={'FH_HIPAN_MODEL': str(tmp_path)}) == 'grid'
 
@@ -36,3 +37,12 @@ def test_note_logs_one_line(caplog):
     lines = [r.getMessage() for r in caplog.records]
     assert 'source=mission id=run-1 nav=grid why=hipan_not_installed' in lines[0]
     assert 'nav=None why=direct_control' in lines[1]
+
+
+def test_unwired_paths_never_claim_hipan(tmp_path, caplog, monkeypatch):
+    monkeypatch.setattr(hipan, 'loaded', lambda env=None: (True, 'ok'))
+    with caplog.at_level(logging.INFO, logger='foothold_agent.policy.hipan'):
+        assert hipan.note_unwired('mission', 'run-2', 'mission') == 'grid'
+        assert hipan.note_unwired('goal', 'g-1', 'real') == 'grid'
+    lines = [r.getMessage() for r in caplog.records]
+    assert 'nav=grid why=hipan_not_wired_mission' in lines[0] and 'nav=grid why=hipan_not_wired_real' in lines[1]

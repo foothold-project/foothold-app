@@ -178,6 +178,9 @@ function emit() {
     policy: walkingPolicy, policy_ack: policyAck, policy_failed: policyFailed,
     policy_wait: wantPolicy === walkingPolicy ? null : worlds[wantPolicy] && swapBlocked() ? 'posture' : 'loading',
     source: 'mujoco', plugin_mode: 'REALTIME',
+    // HiPAN 관측 재료 (에이전트 policy/hipan.py): START 관측 앞 45 칸 (마지막 정책 걸음 것) · 몸 틀 선속도. START 걸음일 때만
+    ...(walkingPolicy === 'start' && sim.observation?.length >= 45
+      ? { hipan: { obs45: Array.from(sim.observation.subarray(0, 45), (v) => +v.toFixed(5)), lin_b: Array.from(sim.linB, (v) => +v.toFixed(5)) } } : {}),
     ...(peers ? { peers_shown: peers.shown } : {}), // 지금 이 장면에 보이는 같은 세계 다른 로봇 수
   };
   process.stdout.write(JSON.stringify(s) + '\n');

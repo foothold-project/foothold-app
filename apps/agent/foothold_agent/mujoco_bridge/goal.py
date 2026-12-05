@@ -15,6 +15,7 @@ deadman 관문이 그대로). AME-2 는 같은 cmd (0 아닌 운반 값) 와 함
 도착은 잠금이 아니다: 서고, 조종권 그대로, 다음 막대 cmd 가 바로 움직인다. 잠금은 사람 STOP 뿐.
 """
 import math
+import os
 from concurrent.futures import ThreadPoolExecutor
 
 from foothold_agent.safety.core import STATE_STALE
@@ -142,7 +143,7 @@ class SimGoal:
                 return self._end('failed', 'NO_PATH')
             points, owner = route
             if g['follower'] is None:
-                g['follower'] = GoalFollower(g['policy'])  # 이번 출발 설정 (다시 찾기 · 이어 붙이기도 이것 그대로)
+                g['follower'] = self._hipan_follower(g) or GoalFollower(g['policy'])  # 이번 출발 설정 (다시 찾기 · 이어 붙이기도 이것 그대로)
             g['follower'].start(points, g['from'])
             g['owner'] = owner
             g['adding'] = [(m, f) for m, f in g['adding'] if m >= g['planned']]  # 다시 찾기가 덮은 점은 버림
@@ -172,6 +173,13 @@ class SimGoal:
                     return self._relay((0., 0., 0.))
                 g['mark'] = len(g['marks'])
                 return self._end('arrived', None)
+            if out[1] in ('HIPAN_STALL', 'HIPAN_OBS'):
+                # HiPAN 이 못 가면 격자 A* 로 돌아간다: 기록에 nav=grid 와 까닭, 지금 자리에서 남은 점들로 다시 찾는다
+                from foothold_agent.policy import hipan
+                self.navigator = hipan.note('goal', g['id'], nav='grid', why=out[1].lower())
+                g['follower'], g['hipan_failed'] = None, out[1]
+                g['mark'] = self._mark_at(follower)
+                return self._plan()
             if out[1] == 'BLOCKED' and not g['retried'] and self.occupancy is not None:
                 g['retried'] = True  # 예전 finish: 막히면 한 번만 지금 자리에서 남은 목적지들로, 본 점을 더해 다시 찾는다
                 g['mark'] = self._mark_at(follower)
@@ -193,6 +201,29 @@ class SimGoal:
             self._state(g['id'], 'moving', None, remaining=g['follower'].remaining((x, y, yaw)))
 
     # ---- 안쪽 ----
+    def _hipan_follower(self, g):
+        """목표 길이 HiPAN 이고 (묶음 · 층 지도 · START 걸음 · 자식 관측이 다 있을 때) HipanFollower, 아니면 None (격자 A*).
+        못 쓰는 까닭은 NAV_SELECT nav=grid 한 줄로 남긴다."""
+        from foothold_agent.policy import hipan
+        if getattr(self, 'navigator', None) != 'hipan' or g.get('hipan_failed'):
+            return None
+        why = ('hipan_no_map' if self.occupancy is None else 'hipan_gait_' + str(g['policy']) if g['policy'] != 'start'
+               else 'hipan_obs_missing' if self._hipan_nav() is None else None)
+        if why is None:
+            try:
+                if getattr(self, '_hipan', None) is None:
+                    self._hipan = (hipan.Actor(os.environ['FH_HIPAN_MODEL']), hipan.HeightGrid(self.occupancy))
+            except (OSError, KeyError, ValueError) as exc:
+                why = 'hipan_load_' + type(exc).__name__
+        if why is not None:
+            self.navigator = hipan.note('goal', g['id'], nav='grid', why=why)
+            return None
+        return hipan.HipanFollower(*self._hipan, self._hipan_nav)
+
+    def _hipan_nav(self):
+        nav = getattr(self.pose, 'nav', None)
+        return nav[0] if nav is not None and 0 <= self.now() - nav[1] <= STATE_STALE else None
+
     def fresh_pose(self):
         p = self.pose()
         if p is None or not 0 <= self.now() - p[4] <= STATE_STALE:
