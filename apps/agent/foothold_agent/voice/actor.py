@@ -30,6 +30,7 @@ OUTCOME_KO = {'done': '했습니다', 'stopped': '했습니다', 'held': '안 �
               'interrupted': '하다가 멈춤 (정지 · 조종권 바뀜)', 'unsupported': '안 함 (앱에서 해 주세요)',
               'unknown': '알아듣지 못했습니다',
               'not_seen': '안 함 (그 물체가 앞 카메라에 안 보임)', 'no_depth': '안 함 (물체까지 거리를 못 잼)',
+              'many_people': '안 함 (여러 사람이 보여서 따라갈 수 없음)',
               'stale': '안 함 (받아쓰는 동안 정지 · 조종권이 바뀌어 버림, 다시 말해 주세요)',
               'gate_closed': '안 함 (현장 승인 없음, 앱에서 현장 확인)',
               'sent': '조종 중인 화면으로 보냄 (그 화면이 실행)', 'no_lease': '안 함 (조종 중인 화면 없음, 앱에서 조종 시작)',
@@ -43,10 +44,11 @@ REFUSED_KO = {'held': '다른 사람이 조종 중', 'run_active': '임무 중',
               'server_error': '서버에 닿지 못함', 'refused': '받아들이지 않음', 'error': '오류',
               'no_lease': '조종 중인 화면 없음', 'gate_closed': '현장 승인 없음, 앱에서 현장 확인',
               'remote_active': '리모컨으로 조종 중',
-              'not_seen': '그 물체가 앞 카메라에 안 보임', 'no_depth': '물체까지 거리를 못 잼'}
+              'not_seen': '그 물체가 앞 카메라에 안 보임', 'no_depth': '물체까지 거리를 못 잼',
+              'many_people': '여러 사람이 보여서 따라갈 수 없음'}
 # 서버 /api/v1/agent/voice/command 거절 까닭 (AgentVoiceCommandResult.reason) → 음성 결과. 그 밖 · 없음은 no_lease
 SERVER_REFUSAL = {'remote_active': 'remote_active', 'latched': 'latched', 'refused': 'refused', 'no_lease': 'no_lease',
-                  'not_seen': 'not_seen', 'no_depth': 'no_depth'}   # go_to (detect-2216)
+                  'not_seen': 'not_seen', 'no_depth': 'no_depth', 'many_people': 'many_people'}
 
 
 def forwarded(reply):

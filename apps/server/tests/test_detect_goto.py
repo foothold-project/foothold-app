@@ -83,6 +83,14 @@ def test_detect_loop_publishes_boxes_and_answers_go_to():
     async def scenario():
         relay = _Relay()
         engine = D.Engine(sys.executable, D.__file__, fake=True)
+        infer = engine.infer
+
+        def infer_with_appearance(*args, **kwargs):
+            meta = infer(*args, **kwargs)
+            meta['boxes'][0]['appearance'] = [1.] + [0.] * 11
+            return meta
+
+        engine.infer = infer_with_appearance
         detect = D.Detect(relay, engine)
         relay.latest[(RID, 'rgb')] = _rgb(1)
         relay.latest[(RID, 'depth')] = (time.monotonic(), dict(t='media.video', depth_min_m=.2, depth_max_m=6.,
@@ -103,6 +111,7 @@ def test_detect_loop_publishes_boxes_and_answers_go_to():
     relay, status, point, box, missing = asyncio.run(scenario())
     assert status == 'ok' and box['m'] == 1.5 and point[0] == pytest.approx(D.CAMERA_X_M + 1.5 - D.STANDOFF_M)
     assert missing == ('not_seen', None, None)
+    assert box.get('appearance') == [1.] + [0.] * 11
     key, header = relay.published[0]
     assert key == (RID, 'detect')
     frame = C.MediaDetectFrame.model_validate(header)   # 계약 그대로 (rgb_source 같은 안 칸은 내보내지 않음)

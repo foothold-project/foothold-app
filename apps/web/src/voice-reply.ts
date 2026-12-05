@@ -1,3 +1,5 @@
+import manyPeopleReply from './voice-replies/many_people.wav?url';
+
 const REPLIES = {
   wake: '네, 말씀하세요',
   done: '알겠습니다',
@@ -9,7 +11,12 @@ const REPLIES = {
 
 export function handleVoiceReply(frame: { robot?: unknown; cue?: unknown }) {
   if (!document.hasFocus() || document.hidden || typeof frame.robot !== 'string' ||
-      typeof frame.cue !== 'string' || !Object.prototype.hasOwnProperty.call(REPLIES, frame.cue)) return;
+      typeof frame.cue !== 'string') return;
+  if (frame.cue === 'many_people') {
+    void new Audio(manyPeopleReply).play().catch(() => {});
+    return;
+  }
+  if (!Object.prototype.hasOwnProperty.call(REPLIES, frame.cue)) return;
   const phrase = REPLIES[frame.cue as keyof typeof REPLIES];
   void import('./wake').then(({ speak }) => {
     if (document.hasFocus() && !document.hidden) speak(phrase, () => {});

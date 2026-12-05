@@ -459,7 +459,7 @@ export interface AgentVoiceCommandResult {
 
 export interface AgentVoiceReply {
   t: "voice.reply";
-  cue: "wake" | "done" | "stopped" | "unknown" | "refused" | "error";
+  cue: "wake" | "done" | "stopped" | "unknown" | "refused" | "error" | "many_people";
 }
 
 export interface AgentVoiceRouting {
@@ -5565,7 +5565,7 @@ export interface ScreenVoiceCommand {
 export interface ScreenVoiceReply {
   t: "voice.reply";
   robot: string;
-  cue: "wake" | "done" | "stopped" | "unknown" | "refused" | "error";
+  cue: "wake" | "done" | "stopped" | "unknown" | "refused" | "error" | "many_people";
 }
 
 export interface SensorLogDocument {

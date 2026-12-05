@@ -191,23 +191,41 @@ def body_point(box, source, standoff=STANDOFF_M):
     return round(CAMERA_X_M + x * scale, 2), round(y * scale, 2)
 
 
-FOLLOW_SAME = .15   # the followed person on the next picture: person box centre within this (0..1 of the picture)
+FOLLOW_SAME = .15   # largest screen-space change between frames marked as following
+FOLLOW_APPEARANCE_DISTANCE = .28  # maximum total-variation distance between torso color histograms
 
 
 def centre(box):
     return (box['x0'] + box['x1']) / 2, (box['y0'] + box['y1']) / 2
 
 
+def matching_person(boxes, followed):
+    """A unique visual match to the original torso colors, including people without depth."""
+    appearance = followed.get('appearance')
+    if not appearance:
+        return None
+    matches = []
+    for box in boxes:
+        if box.get('label') != followed.get('label'):
+            continue
+        candidate = box.get('appearance')
+        if not candidate:
+            if math.dist(centre(box), centre(followed)) <= FOLLOW_SAME:
+                return None  # a nearby person whose appearance could not be checked
+            continue
+        if (len(candidate) == len(appearance)
+                and sum(abs(a - b) for a, b in zip(appearance, candidate)) / 2 <= FOLLOW_APPEARANCE_DISTANCE):
+            matches.append(box)
+    return matches[0] if len(matches) == 1 else None
+
+
 def mark_followed(boxes, followed):
-    """Mark follow on the person box nearest the one the voice follow last picked (screen draws it in another colour)."""
+    """Only highlight a box that matches the tracked person."""
     if followed is None:
         return
-    people = [b for b in boxes if b.get('label') == followed.get('label')]
-    if not people:
-        return
-    best = min(people, key=lambda b: math.dist(centre(b), centre(followed)))
-    if math.dist(centre(best), centre(followed)) <= FOLLOW_SAME:
-        best['follow'] = True
+    match = matching_person(boxes, followed)
+    if match is not None and math.dist(centre(match), centre(followed)) <= FOLLOW_SAME:
+        match['follow'] = True
 
 
 class Detect:
@@ -361,7 +379,9 @@ class Detect:
                       channel=CHANNEL, source=source, seq=rgb['seq'], captured_at=rgb['captured_at'],
                       width=rgb['width'], height=rgb['height'], ms=float(meta.get('ms') or 0.), boxes=boxes)
         self.found[rid] = time.monotonic(), dict(header, rgb_source=rgb.get('source')), query and query[0]
-        self.relay.publish((rid, CHANNEL), header)
+        # Appearance stays in the latest server-side detection for voice follow.
+        public_boxes = [{key: value for key, value in box.items() if key != 'appearance'} for box in boxes]
+        self.relay.publish((rid, CHANNEL), {**header, 'boxes': public_boxes})
 
     async def restart(self, why):
         loop = asyncio.get_running_loop()

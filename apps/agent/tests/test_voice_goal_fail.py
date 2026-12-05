@@ -72,3 +72,51 @@ def test_many_people_refusal_has_its_own_line_then_refused():
     from foothold_agent.voice.runner import REPLY
     assert REPLY['many_people'] == 'refused'
     assert (Path(__file__).resolve().parents[1] / 'voice-replies' / 'many_people.wav').is_file()
+
+
+@pytest.mark.parametrize('actor_kind, output', [('setup', 'body'), ('setup', 'app'), ('hub', 'body')])
+def test_many_people_server_refusal_reaches_the_original_audio(actor_kind, output):
+    from pathlib import Path
+    import time
+
+    from foothold_agent.voice import sound
+    from foothold_agent.voice.actor import Actor, SessionActor
+    from foothold_agent.voice.wake import Flow
+    from test_voice_setup import LoopThread, open_and_drive, rig
+
+    def server(command, transcript, **extra):
+        assert (command, transcript) == ('follow', '따라와')
+        return {'delivered': False, 'reason': 'many_people'}
+
+    produced, cues = [], []
+
+    def app_cue(name):
+        cues.append(name)
+        return True
+
+    if actor_kind == 'setup':
+        gate, session, client, inputs, _, _, _, _, activate = rig()
+        open_and_drive(gate, session, client, activate, inputs)
+        actor = SessionActor(session, client, gate, forward=server)
+    else:
+        gate = None
+        hub = SimpleNamespace(robot='review', runs=SimpleNamespace(active=False),
+                              session=SimpleNamespace(core=SimpleNamespace(latch=False)),
+                              _audit=lambda *args, **kwargs: None)
+        actor = Actor(hub, forward=server)
+    assets = Path(__file__).resolve().parents[1] / 'voice-replies'
+    try:
+        with LoopThread() as loop:
+            engine = runner.Runner(SimpleNamespace(play=produced.append),
+                                   Flow(lambda _: '따라와', ['풋홀드'], now=time.monotonic),
+                                   lambda _: {'command': 'follow', 'transcript': '따라와'}, actor, loop,
+                                   replies=sound.Replies(assets), app_reply=app_cue if output == 'app' else None)
+            outcome = engine.handle(b'\0\0' * 1600)
+    finally:
+        if gate is not None:
+            gate.revoke()
+    assert outcome == 'many_people'
+    if output == 'body':
+        assert produced == [sound.read_wav(str(assets / 'many_people.wav'))] and not cues
+    else:
+        assert cues == ['many_people'] and not produced

@@ -74,6 +74,23 @@ def box_metres(cv2, np, depth_bgr, table, box, source, low, high):
     return round(float(high - np.median(index[valid]) / 255 * (high - low)), 2)
 
 
+def person_appearance(cv2, np, image, box):
+    """Coarse clothing colors from the inner torso, downweighted by excluding its edges."""
+    height, width = image.shape[:2]
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+    torso = image[int(height * (y0 + .28 * h)):int(height * (y0 + .58 * h)),
+                  int(width * (x0 + .27 * w)):int(width * (x0 + .73 * w))]
+    if min(torso.shape[:2]) < 6:
+        return None
+    hue, saturation, value = cv2.split(cv2.cvtColor(torso, cv2.COLOR_BGR2HSV))
+    colorful = (saturation >= 48) & (value >= 32)
+    # OpenCV hue wraps at 180. Center a bin on red so small shifts across that seam stay in it.
+    hue_bin = ((hue.astype(np.int16) + 11) % 180) * 8 // 180
+    bins = np.where(colorful, hue_bin, 8 + value.astype(np.int16) // 64)
+    return (np.bincount(bins.ravel(), minlength=12) / bins.size).round(4).tolist()
+
+
 def yoloe_detector(weights, vocab, conf):
     """BGR picture → [(korean, score, (x0, y0, x1, y1) pixels)]. YOLOE-26s with the English prompts (detect-2216)."""
     from ultralytics import YOLOE
@@ -199,9 +216,12 @@ def main():
                     continue   # a box over most of the picture was a wall · floor · blur in the Go2 X recording
                 metres = (box_metres(cv2, np, coloured, table, box, meta.get('source'), meta['low'], meta['high'])
                           if coloured is not None else None)
-                boxes.append(dict(label=label, score=round(float(score), 3),
-                                  **{k: round(v, 4) for k, v in zip(('x0', 'y0', 'x1', 'y1'), box)},
-                                  m=metres if metres and metres > 0 else None))
+                detection = dict(label=label, score=round(float(score), 3),
+                                 **{k: round(v, 4) for k, v in zip(('x0', 'y0', 'x1', 'y1'), box)},
+                                 m=metres if metres and metres > 0 else None)
+                if label == '사람':
+                    detection['appearance'] = person_appearance(cv2, np, image, box)
+                boxes.append(detection)
             send(out, dict(ok=True, ms=round((time.perf_counter()-begin)*1000, 1), boxes=boxes))
         except Exception as exc:
             send(out, dict(ok=False, error=type(exc).__name__))

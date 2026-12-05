@@ -1146,7 +1146,7 @@ SiteNetworks = Annotated[list[SiteNetwork], Field(max_length=32), AfterValidator
 
 
 VoiceReplyOutput = Literal['body', 'app']
-VoiceReplyCue = Literal['wake', 'done', 'stopped', 'unknown', 'refused', 'error']
+VoiceReplyCue = Literal['wake', 'done', 'stopped', 'unknown', 'refused', 'error', 'many_people']
 
 
 class OrgSettings(Contract):

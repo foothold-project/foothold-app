@@ -35,7 +35,8 @@ def test_old_json_defaults_and_all_roles_read_only_admin_writes(client):
     assert saved['battery_low_pct'] == 20
 
 
-def test_voice_reply_output_is_persisted_and_delivered_to_a_capable_agent(client, seeded, rt):
+@pytest.mark.parametrize('cue', ['wake', 'many_people'])
+def test_voice_reply_output_is_persisted_and_delivered_to_a_capable_agent(client, seeded, rt, cue):
     from sqlalchemy.orm import Session
     from apps.server.fh_server.models import Organization, Robot
     from .test_realtime import agent, receive, screen, send, reply
@@ -54,15 +55,15 @@ def test_voice_reply_output_is_persisted_and_delivered_to_a_capable_agent(client
         # body 설정이어도 에이전트가 보낸 voice.reply (본체 재생 실패의 대신 대답) 는 앱으로 (팀장 12/04 01:20)
         with screen(client, {'origin': 'https://testserver'}) as app:
             assert reply(app, send(app, 'sub', robots=[rid], streams=['state']))['ok']
-            robot.send_json({'t': 'voice.reply', 'cue': 'wake'})
-            assert receive(app, 'voice.reply') == {'t': 'voice.reply', 'robot': rid, 'cue': 'wake'}
+            robot.send_json({'t': 'voice.reply', 'cue': cue})
+            assert receive(app, 'voice.reply') == {'t': 'voice.reply', 'robot': rid, 'cue': cue}
         rt.agents[rid].voice_reply_at = float('-inf')
         assert client.patch(P, headers=admin, json={'voice_reply_output': 'app'}).json()['voice_reply_output'] == 'app'
         assert receive(robot, 'voice.routing')['output'] == 'app'
         with screen(client, {'origin': 'https://testserver'}) as app:
             assert reply(app, send(app, 'sub', robots=[rid], streams=['state']))['ok']
-            robot.send_json({'t': 'voice.reply', 'cue': 'wake'})
-            assert receive(app, 'voice.reply') == {'t': 'voice.reply', 'robot': rid, 'cue': 'wake'}
+            robot.send_json({'t': 'voice.reply', 'cue': cue})
+            assert receive(app, 'voice.reply') == {'t': 'voice.reply', 'robot': rid, 'cue': cue}
     with Session(client.app.state.engine) as db:
         assert db.get(Organization, seeded['org']).settings['voice_reply_output'] == 'app'
     with agent(client, seeded, direct=True, voice_reply_routing=True):

@@ -30,8 +30,8 @@ REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupporte
          'not_seen': 'goal-failed', 'no_depth': 'goal-failed',  # go_to (detect-2216): not_seen.wav · no_depth.wav 가 먼저 (say 차례), 없으면 「지금은 갈 수 없습니다」
          # 상태 알려줘: status_<무엇>.wav (없으면 status.wav · 그것도 없으면 묶음 소리). 「했습니다」 로 대신하지 않는다.
          **{'status_' + k: 'status' for k in ('ready', 'latched', 'gate_closed', 'run_active', 'held', 'waiting')}}
-# 앱으로 보내는 대답 (go2_direct · voice_reply_output == app): 계약 VoiceReplyCue 와 같은 여섯 가지.
-APP_CUES = ('wake', 'done', 'stopped', 'unknown', 'refused', 'error')
+# 앱으로 보내는 대답 (go2_direct · voice_reply_output == app): 계약 VoiceReplyCue 의 값.
+APP_CUES = ('wake', 'done', 'stopped', 'unknown', 'refused', 'error', 'many_people')
 APP_CUE = {'sent': 'done', 'no_lease': 'refused', 'status': 'done'}
 # 알림 말 (팀장 11/30 00:26): 이름 → (글, 소리 파일 이름 차례). 파일은 FOOTHOLD_VOICE_REPLIES 폴더의 <이름>.wav (16 kHz mono).
 # 앞에서부터 처음 있는 파일을 낸다. 하나도 없으면 소리 없이 기록만 (삑 소리로 대신하지 않음).
@@ -539,7 +539,7 @@ class Runner:
 
     def _to_app(self, name):
         """대답을 앱으로 (go2_direct · 설정 voice_reply_output == app). 앱이 받으면 True (본체 스피커로 내지 않음).
-        앱 cue 는 계약 VoiceReplyCue 여섯 가지뿐: 그 밖의 소리 이름은 가까운 뜻으로 (알아들음 ack 는 본체로)."""
+        앱 cue 는 계약 VoiceReplyCue 값만: 그 밖의 소리 이름은 가까운 뜻으로 (알아들음 ack 는 본체로)."""
         cue = APP_CUE.get(name, name)
         if self.app_reply is None or cue not in APP_CUES:
             return False
@@ -550,7 +550,8 @@ class Runner:
             return False
 
     def say(self, *names, worker=False, chime=True):
-        if names and self._to_app(names[-1]):
+        app_cue = next((name for name in names if APP_CUE.get(name, name) in APP_CUES), None)
+        if app_cue is not None and self._to_app(app_cue):
             self._played(worker, True)
             return True
         return self._play(self.replies.pcm(*names, chime=chime), worker)
