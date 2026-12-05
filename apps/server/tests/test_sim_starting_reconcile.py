@@ -73,6 +73,20 @@ def test_restart_abandoned_start_releases_for_another_account(abandoned_start, t
     assert result.json()['generation'] == 2
 
 
+def test_restart_abandoned_start_keeps_demo(abandoned_start):
+    """12/06 8830 (K03-STORM-0440): 해제가 demo 를 false 로 내리면 다시 켠 약한 관절 시뮬의 열 경고가 격리되어 기록이
+    막힌다. 관리자 재시작 복구 (startup_recovery) 는 시간 만료처럼 demo 를 지킨다."""
+    client, old, new, rid, headers, reconcile = abandoned_start
+    with Session(client.app.state.engine) as db:
+        db.get(Robot, rid).demo = True
+        db.commit()
+    reconcile()
+    assert snapshot(client, rid)[0] == 'IDLE'
+    with Session(client.app.state.engine) as db:
+        assert db.get(Robot, rid).demo is True
+        assert [e.data['reason'] for e in db.scalars(select(Event).where(Event.code == 'SIM_ROBOT_REMOVED'))] == ['startup_recovery']
+
+
 @pytest.mark.parametrize('broken', [
     'same_manager', 'legacy', 'catalogue', 'list_unavailable', 'list_malformed',
     'present', 'startup_clean', 'request_nonce', 'generation', 'robot_id',

@@ -825,7 +825,7 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
                 phone_pass.revoke(db, org_id, robot_id=robot_id, clock=issuer.clock)
                 row.sim_state = 'IDLE'
                 row.owner_user_id = None
-                row.demo = False
+                # 관리자 재시작으로 몸을 잃은 것은 사람이 놓은 것이 아니라 demo 를 지킨다 (시간 만료와 같음, K03-STORM-0440)
                 row.disconnected_at = None
                 row.agent_token_hash = digest(token())
                 event(db, org_id, 'SIM_ROBOT_REMOVED', owner_id, {'robot_id': str(robot_id),
