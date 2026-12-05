@@ -212,6 +212,7 @@ class Go2Sink:
         from .runner_link import RunnerLink
         # START 실행기 앱 입력 길 (FH_START_MOVE_PORT 없으면 None · APP-MOVES.md)
         self.runner = RunnerLink.configured(now=now)
+        self.hipan_obs_wanted = False   # go2_direct/goal.py 가 HiPAN 으로 따라가는 동안 참
         # 앱 STOP 을 실행기에 거는 상태 (APP-MOVES.md). 번호 = 그 STOP 을 처음 낼 때의 monotonic ns
         # (에이전트가 다시 켜져도 앞 번호보다 크다). 해제는 그 번호로, 실행기 stopped=false 를 볼 때까지.
         self._runner_stopping = False
@@ -1228,6 +1229,8 @@ class Go2Sink:
                       and not self._closed.is_set() and not self._wait_operator_neutral
                       and movement_epoch == (self.generation, self._last_remote_activity))
                 self.runner.velocity(velocity if ok else ZERO)
+                if self.hipan_obs_wanted:   # HiPAN 목표 중: 실행기 START 관측 45 칸 요청 (움직이지 않는 묶음)
+                    self.runner.request_obs()
         if relatched:
             logging.getLogger(__name__).warning('GO2_RUNNER_LOCKED 실행기 정지 잠김 — 잠금 풀기 필요')
 

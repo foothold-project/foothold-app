@@ -19,6 +19,8 @@ from collections import OrderedDict
 PORT_ENV = 'FH_START_MOVE_PORT'
 STATUS_MAX_AGE_S = .20
 MAX_BYTES = 512
+ACK_MAX_BYTES = 2048          # obs45 이 실린 응답 (45 수 x 최대 12 자) 까지 받는다
+OBS_MAX_AGE_S = .20           # HiPAN 관측 (obs45) 이 이보다 낡으면 없음 (policy/hipan.py 는 격자로 돌아감)
 RESULTS = frozenset({'STARTED', 'IGNORED', 'ACCEPTED'})
 PHASES = frozenset({'high', 'acquiring', 'standing_up', 'policy', 'sitting', 'dog_sitting', 'moving',
                     'damping', 'returning', 'recovering', 'unknown'})
@@ -104,6 +106,19 @@ class RunnerLink:
             raise ValueError('goal outside odom range')
         return self._send(dict(t='goal', x=values[0], y=values[1], yaw=values[2]))
 
+    def request_obs(self):
+        """HiPAN 관측 요청 {t: obs} (움직이지 않음). 응답의 obs45 는 hipan_obs() 로 읽는다. 실패는 삼킨다."""
+        try:
+            self._send(dict(t='obs'))
+        except OSError:
+            pass
+
+    def hipan_obs(self):
+        """마지막 obs45 (START 관측 앞 45 칸, 실행기가 100 ms 안 걸음 것만 싣는다) 와 받은 시각, 낡거나 없으면 None."""
+        with self._lock:
+            o = getattr(self, '_obs', None)
+            return o if o is not None and 0 <= self.now() - o[1] <= OBS_MAX_AGE_S else None
+
     def stop(self, on, stop_id):
         """앱 STOP 묶음 {stop: 1, id} (리모컨 막대보다 앞섬) · 해제 {stop: 0, id}. 실패는 velocity 처럼 삼킨다.
         더 새 STOP 을 이미 보냈으면 옛 해제는 보내지 않는다 (참이면 보냄)."""
@@ -121,12 +136,12 @@ class RunnerLink:
     def poll(self):
         while True:
             try:
-                raw, peer = self.sock.recvfrom(MAX_BYTES + 1)
+                raw, peer = self.sock.recvfrom(ACK_MAX_BYTES + 1)
             except (BlockingIOError, InterruptedError):
                 return
             except OSError:
                 return   # 실행기 포트가 닫혀 있으면 ICMP 거부가 여기로 온다
-            if peer != ('127.0.0.1', self.port) or len(raw) > MAX_BYTES:
+            if peer != ('127.0.0.1', self.port) or len(raw) > ACK_MAX_BYTES:
                 continue
             self._feed(raw)
 
@@ -155,6 +170,11 @@ class RunnerLink:
             if self._status is None or seq > self._status['seq']:   # 늦게 온 옛 응답이 새 잠금 상태를 덮지 않게
                 self._status = dict(phase=phase, remote=remote, stopped=stopped, seq=seq, received=self.now(),
                                     policy=policy)
+            if 'obs45' in msg:
+                obs = msg['obs45']
+                ok = (isinstance(obs, list) and len(obs) == 45
+                      and all(type(v) in (int, float) and math.isfinite(v) for v in obs))
+                self._obs = (tuple(float(v) for v in obs), self.now()) if ok else None
             if request_id is not None and self._sent.get(seq) == request_id:
                 del self._sent[seq]
                 self._acks.append(dict(request_id=request_id, result=result, reason=reason, phase=phase, stopped=stopped))
