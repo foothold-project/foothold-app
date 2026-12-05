@@ -215,14 +215,28 @@ def path_floor(points, traj):
     return out, flat
 
 
+def near_path_mask(points, traj, reach=POINTLIO_REACH_M, band=POINTLIO_BAND_M):
+    if len(traj) < 2:
+        return np.ones(len(points), bool)
+    height, dist = _path_near(points, traj)
+    rel = points[:, 2] - (height - traj[0, 3])   # leveled output: the start floor is z 0
+    return (dist <= reach) & (rel >= band[0]) & (rel <= band[1])
+
+
 def near_path(points, traj, reach=POINTLIO_REACH_M, band=POINTLIO_BAND_M):
     """Points within reach (xy) of the walked path and within band of its floor: the 3D model. Point-LIO places
     returns up to 12 m out and through doors; those set the viewer's box and left the maze a speck (12/05)."""
-    if len(traj) < 2:
-        return points
-    height, dist = _path_near(points, traj)
-    rel = points[:, 2] - (height - traj[0, 3])   # leveled output: the start floor is z 0
-    return points[(dist <= reach) & (rel >= band[0]) & (rel <= band[1])]
+    return points[near_path_mask(points, traj, reach, band)]
+
+
+def mesh_near_path(mesh, traj):
+    """The refine mesh cut to the same region as the 3D points: the viewer frames the mesh (clayBox), and faces
+    out where the points were cut moved the first view off the points (12/05 Go2 X: 7.9 m vs 3.3 m)."""
+    if mesh is None:
+        return None
+    V, F = mesh
+    F = F[near_path_mask(V.astype(np.float64), traj)[F].all(1)]
+    return (V, F) if len(F) else None
 
 
 def topview(points, traj, resolution=RESOLUTION, obstacle=(0.15, 1.6), floor_band=0.08, min_hits=2, min_fill=None):
@@ -980,7 +994,7 @@ def process(folder):
         small = decimate(near_path(points, traj) if pointlio else points)
         colors = height_colors(small, meta['floor_z'])
         write_ply(folder / 'out' / 'points.ply', small, colors)
-        mesh = load_mesh(dump) if pointlio else None
+        mesh = mesh_near_path(load_mesh(dump), traj) if pointlio else None
         (folder / 'out' / 'points.glb').write_bytes(glb_points(small, colors, mesh, meta['floor_z']))
         job['outputs'].update({'points.ply': True, 'points.glb': True})
         job['summary'] = dict(raw_points=int(len(points)), points=int(len(small)), poses=int(len(traj)),

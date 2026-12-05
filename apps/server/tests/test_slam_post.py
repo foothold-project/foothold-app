@@ -1615,3 +1615,14 @@ def test_glb_with_mesh_is_valid_binary_gltf():
     assert g['buffers'][0]['byteLength'] == blen and all(v['byteOffset'] % 4 == 0 for v in g['bufferViews'])
     assert g['accessors'][2]['max'] == [1.0, 0.0, -0.0] or g['accessors'][2]['max'][0] == 1.0
     assert W.glb_points(pts, W.height_colors(pts, 0.0))[:4] == b'glTF'
+
+
+def test_mesh_is_cut_to_the_points_region():
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    traj = np.c_[np.arange(10) * 0.2, np.linspace(-1, 1, 10), np.zeros(10), np.zeros(10), np.zeros((10, 3)), np.ones(10)]
+    V = np.array([[0, 0, 0.1], [0.5, 0, 0.1], [0, 0.5, 0.1], [9, 0, 0.1], [9.5, 0, 0.1], [9, 0.5, 0.1]], '<f4')
+    F = np.array([[0, 1, 2], [3, 4, 5]], '<u4')
+    V2, F2 = W.mesh_near_path((V, F), traj)
+    assert F2.tolist() == [[0, 1, 2]]
+    assert W.mesh_near_path((V, F[1:]), traj) is None
