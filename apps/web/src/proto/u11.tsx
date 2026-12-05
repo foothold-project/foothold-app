@@ -7,7 +7,7 @@ import type { Device } from '../../../contracts/ts';
 import { ASK_APPROVAL, DURATIONS, DURATION_NAME, HANDOVER_ASK, approvalRoute, chiefAsk, durTail, rt, useLive, useRt, type Link, type Live } from '../rt';
 import { REPORT_STALE_MS } from '../go2model';
 import { ROLE_NAME, type Role } from '../fake';
-import { HandoverAsk, TakeoverAsk as PhoneAsk } from '../screens/takeover';
+import { GivePick, HandoverAsk, TakeoverAsk as PhoneAsk } from '../screens/takeover';
 import './u11.css';
 
 const I = (w: number, d: ReactNode) => <svg className="ic" viewBox="0 0 24 24" style={{ width: `${w}px`, height: `${w}px` }}>{d}</svg>;
@@ -64,6 +64,30 @@ export function HandoverWin({ robots, me }: { robots: readonly { id: string }[];
   if (!r || !h) return null;
   return <HandoverAsk text={HANDOVER_ASK[h.kind]} take={() => rt.handover(r.id, me)} cancel={() => rt.keepOther(r.id)} />;
 }
+
+/** 넘겨주기(팀장 12/05 21:06) 한 곳: 쥔 사람의 받을 사람 고르기 · 받는 사람의 「받기 · 거절」(7 초 막대). 폰 · PC 같은 창 */
+export function GiveWin({ robots }: { robots: readonly { id: string; name: string }[] }) {
+  useRt();
+  const inc = robots.find((x) => { const g = rt.get(x.id).giveIn; return !!g && g.until > rt.now(); });
+  const q = inc ? rt.get(inc.id).giveIn : null;
+  const [now, setNow] = useState(() => rt.now());
+  useEffect(() => { if (!q) return; setNow(rt.now()); const t = setInterval(() => setNow(rt.now()), 250); return () => clearInterval(t); }, [q?.offer]);
+  if (inc && q) {
+    const left = Math.max(0, q.until - now);
+    if (left <= 0) return null;
+    const who = [ROLE_NAME[q.role as Role], q.name].filter(Boolean).join(' ') || '다른 사람';
+    const tap = (accept: boolean) => (e: { detail: number }) => { if (e.detail > 0) rt.giveAnswer(inc.id, accept); };
+    return <PhoneAsk id="give-in-t" title={`${who} 님이 ${inc.name} 조종권을 넘겨줍니다`} left={Math.ceil(left / 1000)} bar={(left / q.ms) * 100}
+      give={tap(true)} keep={tap(false)} words={{ ok: '받기', no: '거절', sub: `받으시겠습니까? ${Math.ceil(left / 1000)} 초 안에 받지 않으면 넘어오지 않습니다` }} />;
+  }
+  const pick = robots.find((x) => !!rt.get(x.id).giveOpen && !!rt.get(x.id).lease);
+  if (!pick) return null;
+  const people = rt.get(pick.id).givePeople ?? null;
+  return <GivePick robot={pick.name} people={people} pick={(i) => { const p = people?.[i]; if (p) rt.give(pick.id, p); }} close={() => rt.giveClose(pick.id)} />;
+}
+
+/** 넘겨주기 단추 글(쥔 사람): 받는 사람의 답(최대 7 초)을 기다리는 동안 */
+export const giveLabel = (l: Live) => (l.giveOut ? '답 기다림' : '넘겨주기');
 
 /** A4 요청 기간 창(App 한 곳): 「조종권 요청」 을 누른 로봇. 고르면 lease.request duration · 취소는 보냄 0 */
 export function DurationWin({ robots }: { robots: readonly { id: string; name: string }[] }) {

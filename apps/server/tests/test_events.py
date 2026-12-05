@@ -275,6 +275,8 @@ def test_template_registry_covers_all_server_writers_and_missing_code_fails(clie
     # 화면 답에만 쓰는 LeaseError 코드: action · posture · run.start 거절은 reply 로만 가고 사건으로 남지 않는다.
     # (사건 감사는 msg.t 가 cmd · unlock 인 LeaseError 만, realtime 화면 루프 except 절.)
     codes -= {'RUN_BATTERY_LOW', 'RUN_DUPLICATE_INSPECTION', 'WRONG_POSTURE'}
+    # 넘겨주기 (12/05) 거절도 화면 답에만 간다. 넘겨주기 자체는 GIVE_* 사건으로 남는다.
+    codes -= {'LEASE_GIVE_SELF', 'LEASE_GIVE_BUSY', 'LEASE_GIVE_STALE', 'LEASE_NOT_TARGET', 'LEASE_GIVE_GONE'}
     assert codes <= messages.TEMPLATES.keys(), codes - messages.TEMPLATES.keys()
     engine = create_engine(seeded['urls']['app'])
     with DBSession(engine) as db:

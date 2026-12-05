@@ -41,7 +41,7 @@ import { PHONE_Q, STAGE_H, STAGE_W, setStage, stageFit, usePhone, useStage, watc
 // 무대 · 폰 판정은 stage.ts(로그인 첫 묶음이 App 없이 쓰게 · 11-29) · 옛 자리에서 가져오던 곳을 위해 다시 내보냄
 export { PHONE_Q, STAGE_H, STAGE_W, stageFit, usePhone, useStage };
 import { Control5 } from './proto/u5';
-import { DurationWin, EmptyRobots, HOT_LABEL, HandoverWin, HotSteps, PcAsk, SERVER_DENIED_STOP, SERVER_OFF, SERVER_OFF_STOP, STOP_TRIED_DOWN, STOP_UNSURE_UP, serverDenied } from './proto/u11';
+import { DurationWin, EmptyRobots, GiveWin, HOT_LABEL, HandoverWin, HotSteps, PcAsk, SERVER_DENIED_STOP, SERVER_OFF, SERVER_OFF_STOP, STOP_TRIED_DOWN, STOP_UNSURE_UP, serverDenied } from './proto/u11';
 import { Toasts, bellNote, useIslandFeed, useIslandRobots } from './proto/toasts';
 import { DemoIncidents, incidentLink, incidentText, useDemoIncidents } from './demoIncidents';
 import { later, preloadLater, slowNet, wantTab, watchTabs } from './later';
@@ -788,6 +788,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       <Guard quiet><ScanIsle away={navTab !== 'map'} /></Guard>
       <Guard quiet><PcAsk robots={pool} admin={user.role === 'ORG_ADMIN'} /></Guard>
       <Guard quiet><HandoverWin robots={pool} me={user.id} /></Guard>
+      <Guard quiet><GiveWin robots={robots} /></Guard>
       <div className={`fh${light ? ' light' : ''}`}><Guard quiet><DurationWin robots={pool} /></Guard></div>
       {!inApp() && <Guard quiet><SimWindow /></Guard>}
     </div></div></DemoIncidents.Provider>;
@@ -844,6 +845,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     {/* 담당자 · 총괄 경로 허가 요청(D11 Codex P2): 폰도 어느 화면에서나 창. 그 로봇 조종 화면이 열려 있으면 그 화면 창(askShown)이 그린다 */}
     <Guard quiet><PcAsk robots={[...pool, ...robots.filter((r) => rt.get(r.id).incoming?.route === 'SITE')]} phone={phone} admin={user.role === 'ORG_ADMIN'} /></Guard>
     <Guard quiet><HandoverWin robots={pool} me={user.id} /></Guard>
+    <Guard quiet><GiveWin robots={robots} /></Guard>
     <Guard quiet><DurationWin robots={borrow ? [borrow] : pool} /></Guard>
     {!phone && !inApp() && <Guard quiet><SimWindow /></Guard>}
   </div></DemoIncidents.Provider>;

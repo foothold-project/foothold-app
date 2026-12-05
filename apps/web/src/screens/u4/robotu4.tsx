@@ -72,7 +72,7 @@ import { RearBack } from '../../rearback';
 import { ORBIT0, dragOrbit, orbitBack, type Orbit3 } from '../../orbit3';
 import { sitePose } from '../../proto/site';
 import { Detail } from './detail';
-import { HOT_LABEL, HotSteps, SERVER_DENIED, SERVER_OFF, serverDenied, useRobotLine } from '../../proto/u11';
+import { HOT_LABEL, HotSteps, SERVER_DENIED, SERVER_OFF, giveLabel, serverDenied, useRobotLine } from '../../proto/u11';
 import { ISLAND_CAUTION_MS, ISLAND_DONE_MS, ISLAND_WARN_MS, ISLE_IC, TOAST_MS, holdsLine, isleLine, isleTop, lineIcon, lineTone as feedLineTone, lineText, noteKey, pushIsland, sameNote, useIslandFeedLines, useIslandPush, type IslandNote, type IslandTone } from '../../proto/toasts';
 import { ISLAND_MORPH_MS, ISLE_GROW_AT, reducedMotion, useIslandExpand, useIslandMorph } from './island';
 import { stageRect, sx, sy } from '../../stage';
@@ -2079,6 +2079,12 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
           if (!a || !t || a === 'return') return null;   // 돌려주기는 「조종 끝내기」 가 한다(letGo · 같은 역할 단추 둘 없음 · 팀장 12/02 15:20)
           const go = () => { if (a === 'request') rt.askDuration(r.id); else if (a === 'cancel') rt.cancel(r.id); else { d.zero(); o.recall(); } };
           return <div className="g dk btn lease" role="button" tabIndex={0} data-u4-lease={a} data-a23={a === 'recall' ? 'recall' : undefined} aria-disabled={held || undefined} onClick={held ? undefined : go} onKeyDown={(e) => { if (e.key === 'Enter' && !held) go(); }}>{t}</div>;
+        })()}
+        {(() => {   // 넘겨주기(팀장 12/05 21:06): 내 조종권일 때만. 받는 사람이 7 초 안에 받기를 눌러야 넘어감(GiveWin)
+          const x = rt.get(r.id);
+          if (!mine || !x.lease) return null;
+          const waiting = !!x.giveOut, go = () => { if (!waiting) rt.giveAsk(r.id); };
+          return <div className="g dk btn lease" role="button" tabIndex={0} data-u4-give aria-disabled={waiting || undefined} onClick={go} onKeyDown={(e) => { if (e.key === 'Enter') go(); }}>{giveLabel(x)}</div>;
         })()}
         {voiceOn && <div data-go="u4_3_voice" className="g dk btn talk" role="button" tabIndex={0} aria-pressed={talk.phase === 'listen'} data-voice={talk.phase} data-a23="talk" aria-disabled={voiceSrv ? undefined : true}
           onClick={() => { if (voiceSrv) talk.toggle(); else say(VOICE_NO_SERVER); }}

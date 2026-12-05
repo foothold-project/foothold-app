@@ -679,6 +679,12 @@ export const EN: Record<string, string> = {
   '다른 화면으로 조종이 넘어갔습니다': 'Control moved to another screen.', '다른 연결로 조종이 넘어갔습니다': 'Control moved to another connection.', '휴대폰으로 조종이 넘어갔습니다': 'Control moved to your phone.',
   '휴대폰에서 조종 중입니다. 여기로 가져올까요? 그 휴대폰 조종은 끝납니다': 'Your phone has control. Take it here? Driving on the phone will end.',
   '앉거나 엎드려 있어 풀 수 없음 · 로봇을 일으켜 세운 뒤 다시 누르세요': 'Sitting or lying down, so the lock cannot be released · Stand the robot up and press again', '로봇 상태가 늦게 와서 풀지 못함 · 연결 확인 뒤 조종 시작': 'Robot status is late, so the lock stays · check the link, then start control', '정지 잠금 · 로봇 상태가 늦게 와서 풀지 못함 · 연결 확인 뒤 조종 시작': 'Stop lock · robot status is late, so the lock stays · check the link, then start control', '정지 잠금 · 앉거나 엎드려 있어 풀 수 없음 · 로봇을 일으켜 세운 뒤 다시 누르세요': 'Stop locked · Sitting or lying down, so the lock cannot be released · Stand the robot up and press again', '다른 기기로 조종이 넘어갔습니다': 'Control moved to another device.',
+  // 넘겨주기 (12/05 · 팀장 21:06)
+  '넘겨주기': 'Hand over', '답 기다림': 'Waiting for answer', '조종권을 누구에게 넘길까요?': 'Who should get control?',
+  '받는 사람이 7 초 안에 받기를 누르면 넘어갑니다. 받지 않으면 계속 조종합니다.': 'Control passes when they press Take within 7 seconds. Otherwise you keep driving.',
+  '받을 사람을 찾는 중입니다': 'Looking for people to hand over to', '지금 이 로봇 화면을 보는 다른 사람이 없습니다': 'Nobody else is viewing this robot now',
+  '이름 없음': 'No name', '조종권을 받았습니다. 잠겨 있으면 조종 시작을 누르세요.': 'You have control. If it is latched, press Start driving.',
+  '넘겨주기가 취소되었습니다.': 'The handover was canceled.',
   '가져오기': 'Take control', '조종권 가져오기': 'Take control here', '다른 기기에서 조종 중입니다.': 'Another of your devices has control.',
   // A4 요청 기간
   '얼마 동안 조종할까요?': 'How long do you need control?', '긴급 · 조종을 마치면 바로 반납': 'Urgent · returned when you stop driving', '1 시간': '1 hour', '오늘 23:59 까지': 'Until 23:59 today',

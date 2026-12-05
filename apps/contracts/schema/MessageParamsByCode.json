@@ -2319,6 +2319,237 @@
       "title": "MessageParamsGaitUnsupported",
       "type": "object"
     },
+    "MessageParamsGiveAccepted": {
+      "additionalProperties": false,
+      "properties": {
+        "other": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Other"
+        },
+        "person": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Person"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "other",
+        "person",
+        "robot"
+      ],
+      "title": "MessageParamsGiveAccepted",
+      "type": "object"
+    },
+    "MessageParamsGiveCanceled": {
+      "additionalProperties": false,
+      "properties": {
+        "person": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Person"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "person",
+        "robot"
+      ],
+      "title": "MessageParamsGiveCanceled",
+      "type": "object"
+    },
+    "MessageParamsGiveDeclined": {
+      "additionalProperties": false,
+      "properties": {
+        "other": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Other"
+        },
+        "person": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Person"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "other",
+        "person",
+        "robot"
+      ],
+      "title": "MessageParamsGiveDeclined",
+      "type": "object"
+    },
+    "MessageParamsGiveOffer": {
+      "additionalProperties": false,
+      "properties": {
+        "other": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Other"
+        },
+        "person": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Person"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "other",
+        "person",
+        "robot"
+      ],
+      "title": "MessageParamsGiveOffer",
+      "type": "object"
+    },
+    "MessageParamsGiveTimeout": {
+      "additionalProperties": false,
+      "properties": {
+        "other": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Other"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "other",
+        "robot"
+      ],
+      "title": "MessageParamsGiveTimeout",
+      "type": "object"
+    },
     "MessageParamsGo2Action": {
       "additionalProperties": false,
       "properties": {
@@ -9247,6 +9478,21 @@
     "GAIT_UNSUPPORTED": {
       "$ref": "#/$defs/MessageParamsGaitUnsupported"
     },
+    "GIVE_ACCEPTED": {
+      "$ref": "#/$defs/MessageParamsGiveAccepted"
+    },
+    "GIVE_CANCELED": {
+      "$ref": "#/$defs/MessageParamsGiveCanceled"
+    },
+    "GIVE_DECLINED": {
+      "$ref": "#/$defs/MessageParamsGiveDeclined"
+    },
+    "GIVE_OFFER": {
+      "$ref": "#/$defs/MessageParamsGiveOffer"
+    },
+    "GIVE_TIMEOUT": {
+      "$ref": "#/$defs/MessageParamsGiveTimeout"
+    },
     "GO2_ACTION": {
       "$ref": "#/$defs/MessageParamsGo2Action"
     },
@@ -10015,6 +10261,11 @@
     "RUN_TAKE",
     "RUN_PAUSE_TAKEOVER",
     "RUN_HANDBACK",
+    "GIVE_OFFER",
+    "GIVE_ACCEPTED",
+    "GIVE_DECLINED",
+    "GIVE_TIMEOUT",
+    "GIVE_CANCELED",
     "RUN_HANDOVER",
     "RUN_HANDOVER_RECEIVED",
     "RUN_HANDOVER_FAILED",

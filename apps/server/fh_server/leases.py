@@ -27,6 +27,9 @@ DRIVING_WINDOW_S = 2.0
 # (approvals LEASE_REQUEST) 로 남는다. 누구에게 묻는지는 전송 층 (Realtime.lease_approvers) 이 정한다.
 # 화면 단추는 lease_actions 로만 정한다.
 REQUEST_TIMEOUT_S = 30
+# 넘겨주기 (팀장 12/03 06:18 · 12/05 21:06): 쥔 사람이 고른 사람이 7 초 안에 「받기」 를 눌러야 넘어간다.
+# 거절 · 7 초 지남 · 쥔 사람이 바뀜 (반납 · 만료 · 회수 · 임무로) 이면 쥔 사람이 그대로 쥔다.
+GIVE_TIMEOUT_S = 7
 LEASE_ACTIONS = ('none', 'request', 'cancel', 'recall', 'return')
 # 조종권 기간 (팀장 11/29 20:40 · A4): URGENT 긴급 (조종을 끝내면 바로 반납, 시간 끝 없음) · H1 1 시간 ·
 # TODAY 그날 23:59 KST 까지 · PERMANENT 아예 (담당 바꾸기 결재, 시간 끝 없음). 끝나면 PERIOD_END 로 반납.
@@ -110,6 +113,16 @@ class Transfer:
     period: tuple | None = None  # (duration, until) carried by a same-user handover or a return (A4 #643)
 
 
+@dataclass
+class Offer:
+    id: str
+    giver: Actor
+    target: Actor
+    lease_id: str
+    deadline: float
+    robot_name: str | None = None
+
+
 @dataclass(frozen=True)
 class Effect:
     target: str  # agent | screens | connection ID | audit
@@ -123,6 +136,7 @@ class RobotLease:
     holder: Holder | None = None
     request: Request | None = None
     transfer: Transfer | None = None
+    offer: Offer | None = None  # 넘겨주기 7 초 창 (GIVE_TIMEOUT_S)
     cooldown: dict[str, float] = field(default_factory=dict)
     stop_gen: int = 0
     stop_ref: int = 0  # causal server STOP reference; never wrap or reuse for grants
@@ -246,6 +260,7 @@ class Arbiter:
         notice = notice or ('admin_takeover' if cause == 'admin_takeover' else None)
         r = self.robot(robot)
         h, tr = r.holder, r.transfer
+        offer = self.close_offer(robot, 'CANCELED')
         r.holder = r.transfer = None
         if r.recall and ((h and h.actor == r.recall[0]) or (tr and tr.actor == r.recall[0])):
             r.recall = None  # the recalling admin let go (release, expiry, a new handover)
@@ -253,7 +268,7 @@ class Arbiter:
         # Safety ordering is contractual: lease null reaches the agent before stop.
         effects = [self.effect('agent', robot, t='lease', lease_id=None, holder_type=None, cause=cause),
                    self.effect('agent', robot, t='stop', by_user_id=actor.user if actor else None, stop_ref=r.stop_ref, cause=cause),
-                   self.announce(robot), *self.cancel_request(robot)]
+                   self.announce(robot), *self.cancel_request(robot), *offer]
         if h and h.actor:
             body = self.announce(robot).body
             if notice:
@@ -510,6 +525,54 @@ class Arbiter:
             return [*self.result(robot, req, 'DECLINED'), self.audit(robot, 'DECLINE', actor, req.actor), decided]
         return [*self.begin(robot, req.actor, req, cause='lease_transfer'), decided]
 
+    def give_result(self, robot, offer, result):
+        body = dict(t='lease.give.result', offer_id=offer.id, result=result)
+        return [self.effect(c, robot, **body) for c in dict.fromkeys([offer.giver.connection, offer.target.connection])]
+
+    def close_offer(self, robot, result):
+        r = self.robot(robot)
+        offer, r.offer = r.offer, None
+        return [*self.give_result(robot, offer, result),
+                self.audit(robot, 'GIVE_' + result, offer.giver, offer.target)] if offer else []
+
+    def give(self, robot, actor, target, timeout=GIVE_TIMEOUT_S, *, robot_name=None):
+        """넘겨주기: 쥔 사람 (actor, 사람 조종권) 이 target 연결에 7 초 창을 연다. 조종권은 아직 그대로다."""
+        r = self.robot(robot)
+        h = self.owned(r, actor)
+        if h.holder_type != 'USER':
+            raise LeaseError('LEASE_MISMATCH', '현재 연결의 조종권이 아닙니다.', 403)
+        if target.user == actor.user:
+            raise LeaseError('LEASE_GIVE_SELF', '같은 계정에는 넘겨줄 수 없습니다. 그 기기에서 조종 시작을 누르세요.')
+        if r.transfer or r.request or r.offer:
+            raise LeaseError('LEASE_GIVE_BUSY', '이미 넘기거나 요청이 있습니다. 끝난 뒤 다시 넘겨주세요.')
+        at = self.clock()
+        offer = Offer(self.ids(), actor, target, h.lease_id, at + timeout, robot_name)
+        r.offer = offer
+        giver = {'id': actor.user, 'display_name': actor.display_name, 'role': actor.role}
+        to = {'id': target.user, 'display_name': target.display_name, 'role': target.role,
+              'client_kind': target.client or ''}
+        return [self.effect(target.connection, robot, t='lease.offered', offer_id=offer.id, giver=giver,
+                            robot_name=robot_name, expires_in=timeout),
+                self.effect(actor.connection, robot, t='lease.give.result', offer_id=offer.id, result='PENDING',
+                            to=to, expires_in=timeout),
+                self.audit(robot, 'GIVE_OFFER', actor, target, data={'offer_id': offer.id})]
+
+    def give_respond(self, robot, actor, offer_id, accept):
+        """받는 사람의 답. 받기면 평소 넘김 (lease null → STOP 손 뗌 → 0 확인 뒤 받는 사람). 잠긴 로봇은 그대로 잠김"""
+        r = self.robot(robot)
+        offer = r.offer
+        if not offer or offer.id != offer_id or self.clock() >= offer.deadline:
+            raise LeaseError('LEASE_GIVE_STALE', '넘겨주기가 끝났습니다.')
+        if actor != offer.target:
+            raise LeaseError('LEASE_NOT_TARGET', '이 넘겨주기를 받을 수 없습니다.', 403)
+        h = r.holder
+        if not accept or not h or h.actor != offer.giver or h.lease_id != offer.lease_id or r.transfer:
+            return self.close_offer(robot, 'DECLINED' if not accept else 'CANCELED')
+        r.offer = None
+        effects = self.begin(robot, actor, cause='lease_transfer', granted=True)
+        return [*effects, *self.give_result(robot, offer, 'ACCEPTED'),
+                self.audit(robot, 'GIVE_ACCEPTED', offer.giver, actor)]
+
     def release(self, robot, actor, *, cause="lease_release"):
         h = self.owned(self.robot(robot), actor)
         if h.holder_type == 'USER' and self.run_continues(robot):
@@ -537,10 +600,11 @@ class Arbiter:
         r = self.robot(robot)
         h = r.holder
         r.holder = Holder(None, h.lease_id, h.since, self.clock(), 'RUN')
+        offer = self.close_offer(robot, 'CANCELED')
         if r.recall and h.actor == r.recall[0]:
             r.recall = None
         return [self.announce(robot), Effect(h.actor.connection, robot, self.announce(robot).body),
-                *self.cancel_request(robot), self.audit(robot, 'RELEASE', h.actor, code='RUN_HANDBACK',
+                *self.cancel_request(robot), *offer, self.audit(robot, 'RELEASE', h.actor, code='RUN_HANDBACK',
                                                                  reason=reason, data={'reason': reason})]
 
     def heartbeat(self, robot, actor, lease_id, seq, neutral=False):
@@ -658,6 +722,8 @@ class Arbiter:
                 elif tr.actor:
                     effects += [self.effect(tr.actor.connection, robot, t='lease.result', request_id=None,
                                             result='CANCELED', error='STOP_CONFIRM_FAILED')]
+            if r.offer and at >= r.offer.deadline:
+                effects += self.close_offer(robot, 'TIMEOUT')
             if r.request and at >= r.request.deadline:
                 req, r.request = r.request, None
                 r.cooldown[req.actor.user] = at + 30

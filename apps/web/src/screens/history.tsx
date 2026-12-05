@@ -18,6 +18,7 @@ import { actionName } from '../actioncopy';
 import { TOAST_LEAVE_MS, TOAST_MS, isleLine, readLocalBell, useIslandFeed, useIslandRobots, useLocalBell, useToast } from '../proto/toasts';
 import { latchNoteBody, latchNoteTitle } from '../stopcopy';
 import { soundFor } from '../alertsound';
+import { phoneNotifyNotes } from '../phonenotify';
 // PC 기록 화면(시안 u8)은 기록 탭을 열 때 받는다(11-29 가볍게: 머리줄 알림 종 Bell 이 이 파일에 있어 관제 묶음에 실림)
 const HistoryU8 = later(() => import('./historyu8').then((m) => m?.HistoryU8), ['history']);
 import { PhoneHistory } from './phonehistory';
@@ -349,6 +350,7 @@ export function Bell({ cancel, face, pop, route, down = false, isleNames }: { ca
         const was = seen.current, n = was && x.items.find((i) => !was.has(i.id) && !i.read_at && latchNote(i, 'ko'));
         seen.current = new Set(x.items.map((i) => i.id)); if (n) setFresh(n);
         if (was) void soundFor(x.items.filter((i) => !was.has(i.id) && !i.read_at), stop.signal);   // 경고 · 위험 소리(설정 alert_sound · REMAINING 6)
+        if (was) phoneNotifyNotes(x.items.filter((i) => !was.has(i.id) && !i.read_at));   // 폰 앱 로컬 알림(경고 · 주의 · 임무 끝 · 12/05) · 앱 껍데기 밖은 아무것도 안 함
         setList(x); setErr(''); },
         (e: ApiFail) => { if (e.code !== 'CANCELED') setErr(`알림을 받지 못했습니다. ${e.message}`); })
         .finally(() => {

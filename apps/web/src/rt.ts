@@ -1,6 +1,7 @@
 // 실시간 연결 하나(05 API §9, apps/server/README «실시간 연결»). 화면 ↔ 서버 WS /api/v1/ws — 쿠키 fh_s + Origin, 메시지마다 proto.
 // 조종권·넘김·정지 확인 판정은 서버 중재기가 한다. 여기는 서버가 준 lease·state 를 그대로 들고,
 // 화면 쪽 안전 규칙(넘김 중·잠금 중 0, 새 조종권은 새 중립부터, 숨기거나 떠나면 반납)만 더한다. 시각 판정은 단조 시계.
+import { phoneNotify } from './phonenotify';
 import { noteLink } from './linklog';
 import { useSyncExternalStore } from 'react';
 import type { ErrorBody, RobotSummary, RouteRecoveryRequest, RunSnapshot, ScreenRunStart, ScreenLeaseRequested, ScreenLeaseResult, ScreenLeaseUpdate, ScreenPosture, ScreenAction, ScreenGait, ScreenReply, ScreenState, ScreenSubscriptionRevoked, ScreenVoiceCommand, VoiceResult } from '../../contracts/ts';
@@ -54,6 +55,17 @@ export type Revoked = { robot: string; reason: ScreenSubscriptionRevoked['reason
 /** 전달 실패(delivered=false) STOP 은 로봇에 닿지 않아 새 세대 보고가 오지 않는다 · 기다리지 않음(로봇 보고 latched 를 따름 · Codex 12/03 r2 P2: 같은 세대 unlock 뒤 동작이 막히던 것) */
 export const stopPending = (l: Pick<Live, 'stop' | 'rev' | 'state'>) => { const s = l.stop; return !!s && s.phase !== 'failed' && s.delivered !== false && s.rev === l.rev && (l.state?.stop_gen ?? -1) <= s.g0; };
 export const STOP_PENDING_ACT = '정지 확인을 기다리는 중입니다. 확인된 뒤 조종 시작으로 이어 가세요.';
+/** 넘겨주기 받을 사람(이 로봇을 지금 보는 다른 사람 · client web = PC · app = 폰) */
+export type GivePerson = { id: string; display_name: string; role: string; client_kind: string };
+/** 넘겨주기 창은 7 초(서버 GIVE_TIMEOUT_S) */
+export const GIVE_MS = 7_000;
+export const GIVE_TEXT = {
+  DECLINED: (n: string) => `${n} 님이 받지 않았습니다. 계속 조종합니다.`,
+  TIMEOUT: (n: string) => `7 초 안에 ${n} 님이 받지 않았습니다. 계속 조종합니다.`,
+  CANCELED: '넘겨주기가 취소되었습니다.',
+  ACCEPTED: (n: string) => `${n} 님에게 조종권을 넘겼습니다.`,
+  TOOK: '조종권을 받았습니다. 잠겨 있으면 조종 시작을 누르세요.',
+} as const;
 export type Live = {
   state: ScreenState | null;
   stateAt: number;
@@ -84,6 +96,11 @@ export type Live = {
   remote?: boolean;
   /** 「조종권 요청」 을 눌러 기간 창이 열림(App 한 곳이 그림) */
   durAsk?: boolean;
+  /** 넘겨주기(팀장 12/05 21:06): giveOpen = 받을 사람 고르기 창 · givePeople = 서버 lease.give.people · giveOut = 내가 넘기는 중(7 초) · giveIn = 내게 온 넘겨주기(받기 · 거절) */
+  giveOpen?: boolean;
+  givePeople?: GivePerson[] | null;
+  giveOut?: { offer: string; name: string; until: number; ms: number } | null;
+  giveIn?: { offer: string; name: string; role: string; until: number; ms: number } | null;
   /** 요청 창에서 수락 · 거절을 눌렀는데 서버 답이 ok:false(서버 멈춤 · POLICY_STALE 등 · 조정 22:21). App 띠가 닫기까지 보임. 새 요청이 오면 지움 */
   answerFail?: { accept: boolean; code: string } | null;
   /** 조종 입력 끊김(W115 · 팀장 23:15): 내가 쥔 조종권이 내 「조종 끝」 · STOP · 화면 떠남 없이 끝나고 아무도 받지 않음 → +1. 화면이 섬에 DRIVE_CUT 한 번 */
@@ -584,6 +601,9 @@ function receive(m: { t?: unknown }) {
     case 'lease': return onLease(m as ScreenLeaseUpdate);
     case 'lease.requested': return onRequested(m as ScreenLeaseRequested);
     case 'lease.result': return onResult(m as ScreenLeaseResult);
+    case 'lease.give.people': return onGivePeople(m as { robot?: unknown; people?: unknown });
+    case 'lease.offered': return onOffered(m as { robot?: unknown; offer_id?: unknown; giver?: { display_name?: unknown; role?: unknown }; expires_at?: unknown });
+    case 'lease.give.result': return onGiveResult(m as { robot?: unknown; offer_id?: unknown; result?: unknown; to?: { display_name?: unknown } | null; expires_at?: unknown });
     case 'subscription.revoked': return onRevoked(m as ScreenSubscriptionRevoked);
     case 'voice.reply': return handleVoiceReply(m as { robot?: unknown; cue?: unknown });
     case 'voice_command': return onVoiceCommand(m as ScreenVoiceCommand);
@@ -751,7 +771,34 @@ function onRequested(m: ScreenLeaseRequested) {
   const route = leaseRoute(m.route);
   const x = m as unknown as { assignee?: { display_name?: unknown } | null; robot_name?: unknown };
   const assignee = typeof x.assignee?.display_name === 'string' ? x.assignee.display_name : null, robotName = typeof x.robot_name === 'string' ? x.robot_name : null;
+  phoneNotify('lease', `lease-${m.robot}`, robotName ? `${robotName} 조종권` : '조종권', `${m.requester.display_name ?? '다른 사람'} 님이 조종권을 요청했습니다. 앱에서 답하세요.`);   // 폰 로컬 알림(12/05)
   set(m.robot, { answerFail: null, incoming: { id: m.request_id, name: m.requester.display_name ?? '', role: m.requester.role ?? '', until: now() + ms, ms, route, assignee, robotName, duration: durationOf((m as { duration?: unknown }).duration) } });
+}
+
+/** 남은 ms: 서버 expires_at 기준, 시계가 어긋나 (0, 7 s] 밖이면 받은 순간부터 7 s(판정은 서버) */
+const giveLeft = (at: unknown) => { const left = typeof at === 'string' ? Date.parse(at) - Date.now() : NaN; return left > 0 && left <= GIVE_MS ? left : GIVE_MS; };
+function onGivePeople(m: { robot?: unknown; people?: unknown }) {
+  if (typeof m.robot !== 'string' || !Array.isArray(m.people)) return;
+  const people = m.people.filter((x): x is GivePerson => !!x && typeof x.id === 'string' && typeof x.display_name === 'string');
+  set(m.robot, { givePeople: people });
+}
+function onOffered(m: { robot?: unknown; offer_id?: unknown; giver?: { display_name?: unknown; role?: unknown }; expires_at?: unknown }) {
+  if (typeof m.robot !== 'string' || typeof m.offer_id !== 'string') return;
+  const ms = giveLeft(m.expires_at);
+  phoneNotify('lease', `lease-${m.robot}`, '조종권 넘겨주기', `${typeof m.giver?.display_name === 'string' ? m.giver.display_name : '다른 사람'} 님이 조종권을 넘겨줍니다. 7 초 안에 받기를 누르세요.`);
+  set(m.robot, { giveIn: { offer: m.offer_id, name: typeof m.giver?.display_name === 'string' ? m.giver.display_name : '', role: typeof m.giver?.role === 'string' ? m.giver.role : '', until: now() + ms, ms } });
+}
+function onGiveResult(m: { robot?: unknown; offer_id?: unknown; result?: unknown; to?: { display_name?: unknown } | null; expires_at?: unknown }) {
+  if (typeof m.robot !== 'string' || typeof m.offer_id !== 'string') return;
+  const l = get(m.robot), out = l.giveOut, inn = l.giveIn;
+  if (m.result === 'PENDING') {
+    const ms = giveLeft(m.expires_at), name = typeof m.to?.display_name === 'string' ? m.to.display_name : out?.name ?? '';
+    return set(m.robot, { giveOpen: false, giveOut: { offer: m.offer_id, name, until: now() + ms, ms } });
+  }
+  if (inn && inn.offer === m.offer_id) return set(m.robot, { giveIn: null, ...(m.result === 'ACCEPTED' ? { notice: GIVE_TEXT.TOOK } : {}) });
+  const name = out?.name ?? '';
+  const text = m.result === 'ACCEPTED' ? GIVE_TEXT.ACCEPTED(name) : m.result === 'DECLINED' ? GIVE_TEXT.DECLINED(name) : m.result === 'TIMEOUT' ? GIVE_TEXT.TIMEOUT(name) : GIVE_TEXT.CANCELED;
+  set(m.robot, { giveOut: null, notice: text });
 }
 
 /** 거절 글(lead 09:31 · 13:19): 거절한 사람은 지금 조종권자가 아니라 허가 경로의 담당자 · 총괄(D11). lease.result.route(S10 계약 · ACCEPTED · DECLINED 에만)로 고르고,
@@ -948,6 +995,28 @@ export const rt = {
       if (r.ok || !left) return;   // 요청이 이미 다른 결과로 끝났으면 그 안내를 둔다
       leaseFail(id, say(r.error), { outgoing: { until: left.until } });
     });
+  },
+  /** 넘겨주기 창 열기: 받을 사람 목록을 서버에 묻는다(쥔 연결만) */
+  giveAsk(id: string) {
+    if (!get(id).lease || get(id).giveOut) return;
+    set(id, { giveOpen: true, givePeople: null, notice: undefined });
+    send({ t: 'lease.give.list', robot: id }, (r) => { if (!r.ok) leaseFail(id, say(r.error), { giveOpen: false }); });
+  },
+  giveClose(id: string) { set(id, { giveOpen: false, givePeople: null }); },
+  /** 고른 사람에게 넘겨주기(7 초 창). 조종권은 받기 전까지 그대로(입력도 그대로) */
+  give(id: string, p: GivePerson) {
+    if (!get(id).lease) return;
+    set(id, { giveOpen: false, giveOut: { offer: '', name: p.display_name, until: now() + GIVE_MS, ms: GIVE_MS } });
+    send({ t: 'lease.give', robot: id, to_user: p.id, ...(p.client_kind === 'web' || p.client_kind === 'app' ? { to_client: p.client_kind } : {}) },
+      (r) => { if (!r.ok) leaseFail(id, say(r.error), { giveOut: null }); });
+  },
+  /** 받는 사람: 받기 · 거절. 마감이 지났으면 보내지 않는다(판정은 서버) */
+  giveAnswer(id: string, accept: boolean) {
+    const q = get(id).giveIn;
+    if (!q) return;
+    set(id, { giveIn: null });
+    if (q.until <= now()) return;
+    send({ t: 'lease.give.respond', robot: id, offer_id: q.offer, accept }, (r) => { if (!r.ok) leaseFail(id, say(r.error)); });
   },
   respond(id: string, accept: boolean) {
     const q = get(id).incoming;

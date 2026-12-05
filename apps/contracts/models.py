@@ -1392,6 +1392,27 @@ class ScreenRespond(ScreenRobot):
     accept: bool = Field(strict=True)
 
 
+# 조종권 넘겨주기 (팀장 12/03 06:18 「ok」 · 12/05 21:06): 쥔 사람이 이 로봇을 보는 다른 사람에게 넘긴다.
+# lease.give.list: 받을 수 있는 사람 목록을 lease.give.people 프레임으로 받는다 (쥔 연결만).
+# lease.give: to_user 의 연결 (to_client 가 있으면 그 기기 web | app) 에 lease.offered (7 초 창) 를 보낸다.
+# 받는 사람이 lease.give.respond accept true 를 7 초 안에 보내야 평소 넘김 (lease null → STOP 손 뗌 → 0 확인) 으로 넘어간다.
+# 거절 · 7 초 지남 · 쥔 사람의 반납 · 정지 확인 실패면 쥔 사람이 그대로 쥔다. STOP 잠금 · 조종 시작 · 리모컨 우선은 그대로.
+class ScreenGiveList(ScreenRobot):
+    t: Literal['lease.give.list']
+
+
+class ScreenGive(ScreenRobot):
+    t: Literal['lease.give']
+    to_user: UUID
+    to_client: Literal['web', 'app'] | None = Field(default=None, exclude_if=lambda v: v is None)
+
+
+class ScreenGiveRespond(ScreenRobot):
+    t: Literal['lease.give.respond']
+    offer_id: UUID
+    accept: bool = Field(strict=True)
+
+
 InputSource = Literal['keyboard', 'joystick', 'mobile']
 
 
@@ -1668,7 +1689,7 @@ class ScreenGoalCancel(ScreenRobot):
     _alias = model_validator(mode='before')(_goal_screen_alias)
 
 
-ScreenMessage = Annotated[ScreenSub | ScreenLease | ScreenRespond | ScreenCmd | ScreenUnlock | ScreenPing | ScreenPosture | ScreenAction | ScreenGait
+ScreenMessage = Annotated[ScreenSub | ScreenLease | ScreenRespond | ScreenGiveList | ScreenGive | ScreenGiveRespond | ScreenCmd | ScreenUnlock | ScreenPing | ScreenPosture | ScreenAction | ScreenGait
                           | ScreenRunStart | ScreenRunControl | ScreenGoal | ScreenGoalCancel,
                           Field(discriminator='t')]
 
@@ -2928,6 +2949,35 @@ class ScreenLeaseResult(Contract):
     # 누가 답했는가. SITE: 현장 책임자 · ADMIN: 총괄 · OWNER: 옛 담당자 프레임.
     # ACCEPTED · DECLINED 에만 오고 TIMEOUT · CANCELED 에는 없다.
     route: Literal['OWNER', 'ADMIN', 'SITE'] | None = None
+
+
+class ScreenGivePeople(Contract):
+    """lease.give.list 의 답 (쥔 연결에만): 이 로봇을 지금 보고 있는 다른 사람의 연결. client: web (PC) | app (폰)."""
+    t: Literal['lease.give.people'] = 'lease.give.people'
+    robot: UUID
+    people: list[dict[str, str]]
+
+
+class ScreenLeaseOffered(Contract):
+    """받는 사람 연결에만: 쥔 사람 (giver) 이 넘겨줍니다. expires_at 까지 lease.give.respond 로 답한다 (7 초)."""
+    t: Literal['lease.offered'] = 'lease.offered'
+    robot: UUID
+    offer_id: UUID
+    giver: dict[str, str]
+    robot_name: str | None = None
+    expires_at: UTCDateTime
+
+
+class ScreenGiveResult(Contract):
+    """넘겨주기 결과 (쥔 사람 · 받는 사람 두 연결). ACCEPTED 는 넘김 시작 (그 뒤 lease 프레임 · 정지 확인 실패는 lease.result).
+    PENDING: 쥔 사람에게만, 창이 열렸음 (to · expires_at)."""
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('to', 'expires_at'))
+    t: Literal['lease.give.result'] = 'lease.give.result'
+    robot: UUID
+    offer_id: UUID
+    result: Literal['PENDING', 'ACCEPTED', 'DECLINED', 'TIMEOUT', 'CANCELED']
+    to: dict[str, str] | None = None
+    expires_at: UTCDateTime | None = None
 
 
 class ScreenState(Contract):
