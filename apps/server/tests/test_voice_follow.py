@@ -243,8 +243,8 @@ def test_two_people_in_view_is_refused_not_guessed(client, seeded, rt, monkeypat
 
 
 def test_bystander_does_not_take_over_and_a_second_person_ends_following(client, seeded, rt, monkeypatch):
-    """따라가는 중 말한 사람이 사라지고 1.4 m 옆에 다른 사람만 보이면 그 사람을 이어 잡지 않는다 (고침 전 이어 잡음).
-    둘이 함께 보이면 불확실: 서서 PERSON_LOST 로 끝내 말로 알린다."""
+    """따라가는 중 잡은 사람이 사라지고 1.4 m 옆에 다른 사람만 보이면 그 사람을 이어 잡지 않고, 잡은 사람을 놓친 것으로
+    PERSON_LOST (「사람을 놓쳐서 멈췄습니다」) 로 끝낸다 (고침 전 이어 잡음)."""
     monkeypatch.setattr(AV, 'FOLLOW_HOLD_S', .2)
     monkeypatch.setattr(AV, 'FOLLOW_LOST_S', 1.5)
     frames = {'now': [_person(.6, 3.0)]}
@@ -258,14 +258,26 @@ def test_bystander_does_not_take_over_and_a_second_person_ends_following(client,
         assert lost['reason'] == 'PERSON_LOST'
 
 
-def test_second_person_entering_ends_following_with_person_lost(client, seeded, rt):
+def test_audience_entering_does_not_stop_or_steal_following(client, seeded, rt):
+    """잡은 뒤 다른 사람 (청중 · 거리 있음 · 없음) 이 보여도 멈추지 않고 잡은 사람만 계속 따라간다 (팀장 12/06 06:44:
+    발표장에는 늘 여러 사람이 보임). 잡은 사람이 앞으로 걸으면 그쪽 목표가 나가고, 옆 사람 쪽 목표 · PERSON_LOST 는 없다."""
+    import time
     frames = {'now': [_person(.5, 3.0)]}
     rt.drive_media.detect = _Scene(lambda n: frames['now'])
     with agent(client, seeded) as ag:
         _start(client, seeded, ag)
-        frames['now'] = [_person(.5, 3.0), _person(.2, None)]
-        lost = _pump(ag, _state(4, 3, False), 'goal.cancel', lambda x: x.get('reason') == 'PERSON_LOST', total=4.)
-        assert lost['reason'] == 'PERSON_LOST'
+        frames['now'] = [_person(.2, 2.0), _person(.5, 3.3), _person(.85, None)]
+        seen, end = [], time.monotonic() + 2.0
+        while time.monotonic() < end:
+            try:
+                seen.append(_pump(ag, _state(4, 3, False), 'goal.cancel', total=.3))
+            except AssertionError:
+                pass
+        assert not [c for c in seen if c.get('reason') == 'PERSON_LOST']
+        frames['now'] = [_person(.2, 2.0), _person(.5, 4.0)]   # 잡은 사람이 더 멀어짐 → 그 사람 쪽 새 목표
+        goal = _pump(ag, _state(4, 3, False), 'goal', lambda g: str(g.get('request_id', '')).startswith('follow-') and g['x'] > 3.2, total=4.)
+        assert abs(goal['y']) < .2
+        assert rt.drive_media.detect.follow[str(seeded['robots']['mine'])]['m'] == 4.0
 
 
 class _Slow(_Scene):

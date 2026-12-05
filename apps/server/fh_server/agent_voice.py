@@ -452,8 +452,9 @@ def people(boxes, source):
 
 
 def pick_person(boxes, source, last=None, since=0.):
-    """따라갈 사람 하나 (박스, 자리) 또는 (None, None). 처음 (last 없음) 은 가장 가까운 사람 (말한 사람이 보통 로봇 앞
-    가까이), 그 뒤는 앞 자리 (몸 기준, 그 사이 로봇이 움직인 몫은 어림에 넣지 않음) 에서 가장 가까운 사람, 너무 멀면 놓침."""
+    """따라갈 사람 하나 (박스, 자리) 또는 (None, None). 처음 (last 없음) 은 가장 가까운 사람 (follow 가 사람이 하나일 때만
+    부름), 그 뒤는 잡은 사람만: 앞 자리 (몸 기준) 에서 이어지는 거리 안의 가장 가까운 사람. 그 밖의 사람 (발표장 청중) 은
+    무시하고, 이어지는 사람이 없으면 놓침 (팀장 12/06 06:44 「잡은 뒤에는 그 사람만」)."""
     seen = people(boxes, source)
     if not seen:
         return None, None
@@ -645,9 +646,6 @@ async def follow_loop(realtime, rid, peer, voice, previous, lease_id, detect, po
             if not mine():
                 break
             boxes, source = asking.result()
-            if crowd(boxes) > 1:   # 둘 넘게 보이면 누구를 따라가는지 불확실: 서서 끝내고 말로 알림 (Codex 06:26 막음 3)
-                why = 'many'
-                break
             if loop.time() - seen_at >= FOLLOW_LOST_S:   # 놓친 시간이 넘은 뒤 온 판으로 다시 따라가지 않음
                 why = 'lost'
                 break
@@ -683,7 +681,7 @@ async def follow_loop(realtime, rid, peer, voice, previous, lease_id, detect, po
         if not foreign and r.holder is not None and r.holder.actor == voice and r.holder.lease_id == lease_id:
             realtime.apply(arbiter.cmd(rid, voice, lease_id, r.holder.seq + 1, [0, 0, 0]))   # 돌던 것도 0 으로
         held = r.holder is not None and r.holder.actor == voice and r.holder.lease_id == lease_id
-        if why in ('lost', 'many') and held and not peer.closing:
+        if why == 'lost' and held and not peer.closing:
             # 말로 알림: 에이전트는 PERSON_LOST 로 끝난 음성 목표를 「사람을 놓쳐서 멈췄습니다」 로 말한다. 서 있는 동안은
             # 진행 목표가 없어 지금 자리 (몸 0, 0) 목표를 하나 내고 바로 그 까닭으로 끊는다 (움직임 없음)
             if goals.get(rid) != goal_id or goal_id is None:
