@@ -186,6 +186,17 @@ class Follower:
         return (vx * max(0., math.cos(error)), 0., wz)
 
 
+class RecentLog(list):
+    """최근 LOG_KEEP ~ 2 배 줄만 남는 목록 (12/05 Codex final4: 16 대 상시 운용에서 LocalNav.log 가 계속 늘었다).
+    list 그대로라 시험 · 검증 도구의 [-1] · 자르기는 같다."""
+    KEEP = 2000
+
+    def append(self, item):
+        super().append(item)
+        if len(self) > 2 * self.KEEP:
+            del self[:len(self) - self.KEEP]
+
+
 class LocalNav:
     """Spins on the Hub loop (same thread as hub.tick). pose() -> (episode, x, y, yaw, received_monotonic) or None."""
 
@@ -202,7 +213,7 @@ class LocalNav:
         self.target_yaw = self.yaw_deadline = None
         self.yaw_aligning = False
         self.active = self.path = self.planning = None
-        self.log = []  # (event, run_id, goal_id, detail) for validation tools
+        self.log = RecentLog()  # (event, run_id, goal_id, detail) for validation tools · 최근 것만 (며칠 돌아도 늘지 않게)
         from concurrent.futures import ThreadPoolExecutor
         self.planner = ThreadPoolExecutor(max_workers=1, thread_name_prefix='mujoco-route')
 

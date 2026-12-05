@@ -322,9 +322,12 @@ def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery, 
         # 복귀한 원본이 보고한 progress.done 은 넘긴 지점까지 센다: 그때는 서버가 기록한 끝낸 지점만 쓴다
         start_from = confirmed if returned else max(start_from or 0, confirmed)
         candidates = []
+        # 에이전트가 다시 켜져 실행을 잃은 칸 (AGENT_RESTARTED): 다시 붙은 원래 로봇도 받을 수 있다 (같은 자리 · 같은 지도,
+        # 12/05 Codex final4 막음 2 「인계받을 로봇 없음 4」: 격리 스택을 다시 띄우자 실패 6 칸 가운데 넷이 받을 로봇 없이 비었다).
+        mine = reason == 'AGENT_RESTARTED'
         for robot in db.scalars(select(Robot).where(Robot.org_id == org_id, Robot.archived_at.is_(None),
                 Robot.simulation.is_(True), Robot.shift_group.in_(('STANDBY', 'ON_DUTY')),
-                Robot.shift_crew.is_not(None), Robot.id != source.id,
+                Robot.shift_crew.is_not(None), *(() if mine else (Robot.id != source.id,)),
                 Robot.id.in_([UUID(r) for r in ready]))):
             soc, floor_id, map_version_id, *where_now = ready[str(robot.id)]
             if (floor_id, map_version_id) != where or soc is None or soc <= min_battery:
@@ -352,9 +355,9 @@ def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery, 
             if running >= OWNER_CAP:
                 continue
             # 대기조 먼저. 대기조가 없으면 칸을 비어 있는 다음 근무조 로봇에 넘긴다 (12/03 조정).
-            candidates.append((robot.shift_group != 'STANDBY', robot.owner_user_id != source.owner_user_id, -soc,
-                               robot.name, robot, owner, charging))
-        candidates.sort(key=lambda c: c[:4])
+            candidates.append((robot.id != source.id, robot.shift_group != 'STANDBY',
+                               robot.owner_user_id != source.owner_user_id, -soc, robot.name, robot, owner, charging))
+        candidates.sort(key=lambda c: c[:5])
         scenario = db.get(Scenario, version.scenario_id)
         for *_, robot, owner, charging in candidates:
             target = db.scalar(select(Assignment).where(Assignment.org_id == org_id, Assignment.robot_id == robot.id,
@@ -545,6 +548,7 @@ async def tick(sched, at, started_items, failed_slots):
                                        settings.shift_handover_min, states)
         if data is not None:
             sched.shift_log.append(data)
+    forget(sched, at, started_items)
     want, stops = {}, {}
     for item in started_items:
         if item['lost'] or item['slot_id'] in sched.pending or str(item['robot_id']) in map(str, sched.paired_simulators):
@@ -592,6 +596,17 @@ async def tick(sched, at, started_items, failed_slots):
             want[item['slot_id']] = (why, (reported.get('progress') or {}).get('done') or 0, item)
     for slot_id, (run_id, done, *why) in failed_slots.items():
         want[slot_id] = (why[0] if why else 'RUN_FAILED', done, None)  # why: 근무조 칸을 배터리 낮음으로 건너뜀
+    # 실패 · 건너뜀 칸은 그 틱 한 번만 찾았다: 받을 로봇이 그때 없으면 (재시작 직후 모두 연결 전 등) 남은 지점이 비었다
+    # (12/05 Codex final4 「인계받을 로봇 없음 4」). 받을 로봇이 생길 때까지 RETRY 마다 다시 찾는다 (칸 끝 1 분 전까지 · claim).
+    reopen = sched.__dict__.setdefault('failed_open', {})
+    for slot_id, (run_id, done, *why) in failed_slots.items():
+        if slot_id not in reopen:
+            reopen[slot_id] = (why[0] if why else 'RUN_FAILED', done, at + FAILED_RETRY_FOR, not why and not done)
+    for slot_id, (why, done, until, _) in list(reopen.items()):
+        if at >= until:
+            reopen.pop(slot_id)
+        else:
+            want.setdefault(slot_id, (why, done, None))
     fallen = sched.__dict__.setdefault('fallen_open', {})  # 넘어짐으로 닫은 칸: 받을 로봇이 생길 때까지 다시 찾는다
     for slot_id, (done, end_at) in list(fallen.items()):
         if at >= end_at - timedelta(minutes=1):
@@ -604,7 +619,7 @@ async def tick(sched, at, started_items, failed_slots):
     want = {k: v for k, v in want.items() if sched.substitute_tried.get(k, at - RETRY) <= at - RETRY}
     if not want:
         return []
-    unstarted = {k for k, (run_id, done, *why) in failed_slots.items() if not why and not done}
+    unstarted = {k for k, (*_, first) in reopen.items() if first}  # 한 지점도 못 간 실패 (다시 찾을 때도 같은 판정)
     live = await asyncio.to_thread(working, sched.factory, sched.org_id, set(want), unstarted)
     want = {k: v for k, v in want.items() if k in live}
     if not want:
@@ -647,6 +662,7 @@ async def tick(sched, at, started_items, failed_slots):
                                             at, slot_id=str(slot_id), run_id=item['run_id'], reason=why)
             continue
         fallen.pop(slot_id, None)
+        reopen.pop(slot_id, None)
         ready.pop(claimed['robot_id'], None)
         claimed['from_slot_id'] = slot_id
         if item is not None and sched.user_holds(item['robot_id']):
@@ -668,6 +684,19 @@ async def tick(sched, at, started_items, failed_slots):
                 rt.__dict__.setdefault('handed_over_runs', set()).add(str(item['run_id']))
         outcomes.append((new_id, state, code))
     return outcomes
+
+
+def forget(sched, at, started_items):
+    """끝난 칸의 기억을 지운다 (12/05 Codex final4: 16 대가 며칠 돌면 칸마다의 표가 계속 늘었다). 남기는 것: 지금 도는 칸
+    (rested · sent_home 은 도는 칸에만 묻는다), 한 시간 안에 찾은 칸 (substitute_tried 는 RETRY 간격만 본다)."""
+    live = {i['slot_id'] for i in started_items}
+    for name in ('rested', 'sent_home'):
+        seen = sched.__dict__.get(name)
+        if seen:
+            seen.intersection_update(live)
+    old = at - timedelta(hours=1)
+    for slot_id in [k for k, t in sched.substitute_tried.items() if t < old]:
+        sched.substitute_tried.pop(slot_id, None)
 
 
 STOP_CONFIRM_WAIT = 10.0
@@ -891,6 +920,8 @@ async def recharge(sched, at):
 
 
 ACTIVE_DONE = {'COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'}
+FAILED_RETRY_FOR = timedelta(minutes=90)  # 실패 · 건너뜀 칸의 받을 로봇을 다시 찾는 기한 (자리 순찰 칸 80 분보다 길게, claim 이 칸 끝에서 멈춤)
+
 
 
 async def settled(sched, outcomes):

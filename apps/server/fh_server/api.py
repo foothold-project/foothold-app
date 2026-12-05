@@ -467,6 +467,12 @@ def create_app(settings: Settings | None = None):
                 await finish_in_thread(sync_startup_worlds)
             except Exception:
                 logging.getLogger(__name__).warning('Static simulation world sync failed during startup')
+            try:
+                # 시뮬 지도 판 등록 (PNG 해독 · 순수 Python) 을 연결 받기 전에 한 번 계산해 둔다 (12/05 Codex final4: 첫 시뮬
+                # 에이전트 인증 읽기가 이 계산으로 27.1 초 · 이벤트 루프 0.82 초 늦어 POLICY_STALE 위험).
+                await finish_in_thread(sim_maps.history_registrations)
+            except Exception:
+                logging.getLogger(__name__).warning('Simulation map registration warm-up failed during startup')
         await app.state.realtime.start()
         async def denial_auditor():
             while True:

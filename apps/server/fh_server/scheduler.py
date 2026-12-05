@@ -30,6 +30,7 @@
   저전력 복귀는 이 규칙을 쓰지 않는다 (preempt 표시가 없음).
 """
 import asyncio
+from collections import deque
 import logging
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid5
@@ -349,7 +350,7 @@ class Scheduler:
         self.settings = None   # org settings read each tick (run_min_battery_pct)
         self.handovers = {}  # 임무 넘기기 id -> callback(state, code): a start machine that is not a slot (handover.py)
         # 근무조 · 대기조 (shift.py, 12/03): memory only, a restart loses nothing a slot row does not keep
-        self.shift_log = []          # SHIFT_CHANGED data this process wrote
+        self.shift_log = deque(maxlen=500)  # SHIFT_CHANGED data this process wrote (최근 것만: 며칠 돌아도 늘지 않게)
         self.failed_runs = {}        # slot_id -> (run_id, done) whose run ended FAILED · ABORTED this tick
         self.substitutes = {}        # substitute slot_id -> the source run to send home once it STARTED
         self.substitute_items = {}   # substitute slot_id -> its start item (until STARTED or ended)
@@ -786,7 +787,8 @@ class Scheduler:
         state = TERMINAL[run['status']]
         code = None if state == 'DONE' else str(run.get('fail_code') or run['status'])[:64]
         if run['status'] in shift.FAILED_RUNS:  # 대신 맡기 (shift.py): the remaining points go to a standby robot
-            self.failed_runs[item['slot_id']] = (item['run_id'], (run.get('progress') or {}).get('done') or 0)
+            self.failed_runs[item['slot_id']] = (item['run_id'], (run.get('progress') or {}).get('done') or 0,
+                                                 *(('AGENT_RESTARTED',) if run.get('fail_code') == 'AGENT_RESTARTED' else ()))
         holder = rt.arbiter.robot(rid).holder
         handed = (rt.__dict__.get('handoffs', {}).get(rid) or (None, None))[1]
         if holder and holder.holder_type == 'RUN' and holder.actor is None and holder.lease_id != handed:
