@@ -199,7 +199,8 @@ def prepare_publication(root, floor_id, job, outputs, fail, created):
         image_sha256=image.png_sha256, width=width, height=height, resolution=resolution,
         origin_x=metadata['origin'][0], origin_y=metadata['origin'][1], origin_yaw=0.,
         features={'zones': [], 'waypoints': [], 'connectors': [], 'edits': []}, source='SLAM',
-        reason=('GLIM 후처리 2D·3D 지도' if job['stages'].get('GLIM') == 'DONE' else 'SLAM 결과 후처리 2D·3D 지도'),
+        reason=(('Point-LIO 후처리 2D·3D 지도' if (job.get('map_tool') or {}).get('tool') == 'point_lio' else 'GLIM 후처리 2D·3D 지도')
+                if job['stages'].get('GLIM') == 'DONE' else 'SLAM 결과 후처리 2D·3D 지도'),
         point_count=summary.get('raw_points'),
         area_m2=round(free * resolution * resolution, 2) or None, origin_kind='FIELD_SCAN')
     if glb is not None:
