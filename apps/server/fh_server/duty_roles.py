@@ -15,7 +15,7 @@ shift8-1204 가지는 로봇마다 자리 칸 (순찰 · 충전 · 점검) 을 �
 순수 함수라 서버 틱 (shift.py) 과 하루 모의 (tools/mission_seed/duty_day_sim.py) 가 같은 것을 부른다."""
 from dataclasses import dataclass
 
-SEATS = {'run': 4, 'charge': 1, 'maint': 1}   # 근무 6 자리 (Go2 X · 지형 K-10 은 자리 밖)
+SEATS = {'run': 4, 'charge': 1, 'maint': 1}   # 근무 6 자리 (Go2 X · 무너진 집 시뮬은 근무조 고정 자리 밖 · 대기조 Go2-8585 · 지형 K-10 도 밖, 12/05 18:11)
 DUTY_SEATS = sum(SEATS.values())
 READY_PCT = 80.0       # 순찰을 새로 시작하는 배터리 (순찰 80 분 ≈ 55 % 걷기 · shift.READY_PCT 와 같음)
 INSPECT_MIN_PCT = 40.0  # 점검 60 분 (서 있음 16.4 %/h) 뒤에도 순찰 시작 기준 (30 %) 위

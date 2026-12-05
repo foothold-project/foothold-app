@@ -404,7 +404,8 @@
             "site_tunnel_a",
             "site_tunnel_b",
             "site_overseas_ground",
-            "site_overseas_pipes"
+            "site_overseas_pipes",
+            "collapsed_house_v2"
           ],
           "title": "World Id",
           "type": "string"

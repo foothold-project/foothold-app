@@ -107,6 +107,20 @@ describe('W33 시뮬 로봇 만들기', () => {
     expect(find('[data-sim-map]')?.getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('장애물 환경은 경기장 · 무너진 집 두 지도를 나란히 두고, 고른 지도가 시작 지도가 된다(팀장 12/05 18:11)', async () => {
+    const HOUSE = { ...world('collapsed_house_v2/f1', 'mv-house'), env: 'obstacles' };
+    await open([OTHER, EMPTY, HOUSE, OBSTACLES]);
+    const image = () => find(`${board} svg image`)?.getAttribute('href');
+    expect(find('[data-sim-map="collapsed_house_v2/f1"]')).toBeNull();   // 지도 칩 쪽 카드에는 없음(장애물 칩 몫)
+    await click('[data-sim-env-chip="obstacles"]');
+    expect([...document.querySelectorAll('[data-sim-env-map="obstacles"] [data-sim-map]')].map((x) => x.getAttribute('data-sim-map'))).toEqual(['obstacle_arena/f1', 'collapsed_house_v2/f1']);
+    expect(image()).toBe(api.imageUrl('mv-obstacles'));
+    await click('[data-sim-map="collapsed_house_v2/f1"]');
+    expect(find('[data-sim-map="collapsed_house_v2/f1"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(find('[data-sim-map="obstacle_arena/f1"]')?.getAttribute('aria-pressed')).toBe('false');
+    expect(image()).toBe(api.imageUrl('mv-house'));
+  });
+
   it('지도 카드를 보여 줄 때 없는 환경의 이름만 표시한다', async () => {
     await open([OTHER, EMPTY]);
     expect(find('[data-sim-map]')).not.toBeNull();

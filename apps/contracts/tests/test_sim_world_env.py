@@ -8,7 +8,7 @@ from apps.contracts import models as C
 
 def test_env_table_names_the_two_environment_worlds():
     assert C.SIM_WORLD_ENVS == {'sim_empty': 'empty', 'sim_obstacles': 'obstacles', 'obstacle_arena': 'obstacles',
-                                'terrain_course': 'course'}
+                                'collapsed_house_v2': 'obstacles', 'terrain_course': 'course'}   # 무너진 집 (팀장 12/05 18:11)
 
 
 def test_existing_world_defaults_to_site():
