@@ -56,12 +56,14 @@ async function run({ p, wait, shot }) {
     row(`행동 「${name}」`, '서버 접수 · 거부 띠 없음', `자세 ${pose || '-'} ${refused}`, !refused);
   }
   r = await drive(p, wait); row('행동 뒤 위', '다시 감', `${r.d.toFixed(2)} m`, r.d > .1);
-  // 모드 전환 Shift+1..4 · 각 모드에서 위
-  for (const n of ['1', '2', '3', '4']) {
-    await p.mouse.click(960, 600); await p.keyboard.press(`Shift+Digit${n}`); await wait(5000);
-    const t = await text(p); const mode = (t.match(/(Classic|Sports|START|AME-2|AME2)[^\n]*/) || [''])[0];
-    r = await drive(p, wait); await shot(`m06-mode${n}`);
-    row(`모드 Shift+${n} → 위`, '모드 바뀜 · 몸 감', `${mode.slice(0, 30)} · ${r.d.toFixed(2)} m · latch ${r.b.latch}`, r.d > .1 && !r.b.latch);
+  // 모드 전환 Shift+n → 확인 창 「<모드> 로 바꾸기」 → 위
+  for (const [n, name] of [['1', 'Classic'], ['2', 'Sports'], ['4', 'AME-2'], ['3', 'START']]) {
+    await p.mouse.click(960, 600); await p.keyboard.press(`Shift+Digit${n}`); await wait(1200);
+    const go = p.locator(`text="${name} 로 바꾸기" >> visible=true`); if (await go.count()) await go.first().click();
+    await wait(8000);
+    const t = await text(p); const mode = (t.match(/모드\s*\n\s*(\S+)/) || ['', '?'])[1];
+    r = await drive(p, wait); await shot(`m06-mode-${name}`);
+    row(`모드 ${name} (Shift+${n}) → 위`, '모드 바뀜 · 몸 감 · 잠금 없음', `모드 칸 ${mode} · ${r.d.toFixed(2)} m · latch ${r.b.latch}`, mode === name && r.d > .1 && !r.b.latch);
   }
   console.log('ROWS', JSON.stringify(rows));
 }
