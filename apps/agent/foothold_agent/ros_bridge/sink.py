@@ -203,7 +203,8 @@ class RosSink:
                 self._publisher_expired = True
                 detected = self.now()
                 self._stall_started = detected
-                self._stall_sequence += 1
+                if not self._soft_deadline:  # 시뮬: 세션이 순번 변화를 output stalled 잠금으로 읽으므로 올리지 않는다
+                    self._stall_sequence += 1
                 self._stalls.append(detected)
                 count, window = STALL_LIMIT
                 if len(self._stalls) == count and detected - self._stalls[0] <= window and not self._soft_deadline:
