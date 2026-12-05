@@ -4,6 +4,20 @@
   "additionalProperties": false,
   "description": "POST /api/v1/agent/voice/command (에이전트 토큰). 로봇이 들은 몸 명령 하나.",
   "properties": {
+    "angle_deg": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "maximum": 360,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Angle Deg"
+    },
     "command": {
       "enum": [
         "forward",
@@ -25,6 +39,20 @@
       ],
       "title": "Command",
       "type": "string"
+    },
+    "distance_m": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "maximum": 5.0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Distance M"
     },
     "transcript": {
       "maxLength": 200,

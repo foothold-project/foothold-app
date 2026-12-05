@@ -311,7 +311,8 @@
         "frame": {
           "enum": [
             "map",
-            "odom"
+            "odom",
+            "body"
           ],
           "title": "Frame",
           "type": "string"

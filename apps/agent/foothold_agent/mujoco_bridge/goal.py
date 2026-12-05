@@ -18,7 +18,7 @@ import math
 from concurrent.futures import ThreadPoolExecutor
 
 from foothold_agent.safety.core import STATE_STALE
-from .route import GoalFollower, slew_command, POLICY_DT
+from .route import GoalFollower, body_point, slew_command, POLICY_DT
 
 FRONT_EVERY_S = .1          # 예전 앱: 10 Hz 라이다 한 바퀴를 앞 거리에 다시 씀
 REMAINING_EVERY_S = 1.
@@ -60,6 +60,13 @@ class SimGoal:
                 yaw is None or (type(yaw) in (int, float) and math.isfinite(yaw))):
             return
         point = (float(x), float(y), None if yaw is None else float(yaw))
+        if frame.get('frame') == 'body':
+            # 몸 기준 (12/05 음성 「2m 전진해」): 받은 순간 자리로 바꾼다. 이어 붙이기는 없음 (새 목록만)
+            pose = self.fresh_pose()
+            if pose is None or frame.get('append') is True:
+                return self._state(goal_id, 'failed', 'NO_POSE', policy=GAIT_POLICY.get(self.gait(), 'factory'))
+            point = body_point(pose[1:4], *point)
+            frame = {**frame, 'frame': 'odom', 'x': point[0], 'y': point[1]}
         if frame.get('append') is True and self.goal is not None:
             return self._append(goal_id, frame, point)
         if self.goal is not None:

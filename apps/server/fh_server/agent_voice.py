@@ -12,6 +12,8 @@
 이름 판정은 에이전트와 같은 함수 (apps/agent/foothold_agent/voice/wake.py, 표준 라이브러리만) 를 쓴다.
 """
 import asyncio
+import logging
+import math
 import os
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -21,7 +23,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 
 from apps.contracts import models as C
-from .voice import PROMPT, Unavailable, parse, read_audio, result
+from .voice import PROMPT, Unavailable, parse, parse_amount, read_audio, result
 
 
 async def transcribe(realtime, audio, api_error, prompt=None):
@@ -53,7 +55,8 @@ def agent_result(transcript, called):
     """「헤이 <이름> 앞으로 가」 한숨: 이름을 뺀 뒤 명령을 고른다 (이름에 명령 낱말이 있어도 · Codex 7 차 P2)."""
     from apps.agent.foothold_agent.voice.wake import match
     hit = match(transcript, called)
-    return result(transcript, parse(hit[1] if hit is not None else transcript))
+    command, distance, angle = parse_amount(hit[1] if hit is not None else transcript)
+    return result(transcript, command, distance_m=distance, angle_deg=angle)
 
 
 def install(app, realtime, api_error, stop_records):
@@ -94,8 +97,14 @@ def install(app, realtime, api_error, stop_records):
         from urllib.parse import unquote
         sent = [n.strip()[:32] for n in unquote(request.headers.get('x-fh-voice-names', '')).split(',') if n.strip()][:8]
         called += [n for n in sent if n not in called]  # 로봇이 깨움에 쓰는 이름도 (Codex 8 차 P2)
-        # 로봇 마이크 (A25): 깨움 판정도 이 글로 하므로 이름을 미리 알려 준다 (/voice/wake 와 같은 안내).
-        transcript = await transcribe(realtime, audio, api_error, prompt=agent_prompt(called))
+        heard = request.headers.get('x-fh-heard')
+        if heard is not None:
+            # 로봇 안 빠른 받아쓰기 (SenseVoice · 12/05) 가 이미 적은 글: 같은 소리를 서버가 다시 받아쓰지 않는다 (2 ~ 5 s 줄임).
+            # 에이전트 토큰으로 인증된 그 로봇의 글이고, 명령은 아래 같은 낱말표로만 고른다. 소리는 기록용으로만 받는다.
+            transcript = unquote(heard)[:200]
+        else:
+            # 로봇 마이크 (A25): 깨움 판정도 이 글로 하므로 이름을 미리 알려 준다 (/voice/wake 와 같은 안내).
+            transcript = await transcribe(realtime, audio, api_error, prompt=agent_prompt(called))
         return agent_result(transcript, called).model_dump(mode='json')
 
     @app.post('/api/v1/agent/voice/command')
@@ -112,6 +121,7 @@ def install(app, realtime, api_error, stop_records):
 
 
 COMMAND_BYTES = 2048
+log = logging.getLogger(__name__)
 
 
 def forward(realtime, robot_id, msg):
@@ -124,7 +134,8 @@ def forward(realtime, robot_id, msg):
     if peer is None or peer.closing or peer.actor != actor or not holder.lease_id:
         return C.AgentVoiceCommandResult(delivered=False, reason='no_lease')
     body = C.ScreenVoiceCommand(robot=UUID(str(robot_id)), lease_id=str(holder.lease_id),
-                                result=result(msg.transcript, msg.command)).model_dump(mode='json')
+                                result=result(msg.transcript, msg.command, distance_m=msg.distance_m,
+                                              angle_deg=msg.angle_deg)).model_dump(mode='json')
     delivered = realtime.put(peer, {'_notice': body, '_lease': str(holder.lease_id)})
     return C.AgentVoiceCommandResult(delivered=delivered, reason=None if delivered else 'no_lease')
 
@@ -190,6 +201,8 @@ async def obey(realtime, robot_id, msg):
         previous = realtime.__dict__.get('voice_previous', {}).get(rid)
     if msg.command in VOICE_POSTURES:  # 자세도 이동처럼 그 명령 동안만 음성 주인 (쥔 화면에 넘기면 앉아 가 엎드려로 감)
         return await posture(realtime, rid, peer, msg, previous)
+    if msg.command == 'forward' and msg.distance_m:  # 「2m 전진해」 (12/05): 목표 이동 (몸 기준 앞 N m), 그 명령 동안만 음성 주인
+        return await goal_move(realtime, rid, peer, msg, previous)
     if msg.command in DRIVES:  # 이동 (팀장 12/04 01:59 「앞으로 가 · 돌아 도 반드시」): 그 명령 동안만 음성 주인
         return await drive(realtime, rid, peer, msg, previous)
     if latched and holder is not None and not r.transfer:
@@ -263,15 +276,128 @@ async def drive(realtime, rid, peer, msg, previous):
     lease_id = await take_voice(realtime, rid, peer, previous)
     if not isinstance(lease_id, str):
         return lease_id
-    background(realtime, drive_loop(realtime, rid, peer, voice_actor(rid), previous, lease_id, *DRIVES[msg.command]))
+    axes, duration = drive_for(msg.command, msg.distance_m, msg.angle_deg)
+    turn = (math.radians(msg.angle_deg) if msg.angle_deg and msg.command in ('turn_left', 'turn_right') else
+            math.pi if msg.command == 'turn_around' else None)
+    if turn is not None:   # 방향 보고가 잠깐 빠진 틀 (시뮬 부하 12/05: 90 도가 시간만으로 70 도) 이면 1 s 까지 기다린다
+        await wait_for(lambda: reported_yaw(peer) is not None, TURN_POSE_WAIT_S)
+    background(realtime, drive_loop(realtime, rid, peer, voice_actor(rid), previous, lease_id, axes,
+                                    duration if turn is None else duration * TURN_TIME_MARGIN, turn=turn))
     return C.AgentVoiceCommandResult(delivered=True, reason='voice')
+
+
+# 숫자 돌기 · 뒤로 · 옆 (12/05): 목표 따라가기 (GoalFollower) 는 제자리 돌기 · 뒷걸음을 하지 않으므로 같은 속도 × 시간.
+# 에이전트 기울기 (앞뒤 0.75 m/s² · 옆 0.5 · 돌기 1.25 rad/s²) 로 오르는 동안 덜 간 만큼 (v / 2a) 을 더한다 (어림).
+RAMP = (0.75, 0.5, 1.25)
+NUMBER_SPEED = {'back': 0.5, 'left': 0.5, 'right': 0.5, 'turn_left': 0.5, 'turn_right': 0.5}
+NUMBER_MAX_S = 12.0
+
+
+def drive_for(command, distance_m=None, angle_deg=None):
+    """(축, 시간). 숫자가 없으면 DRIVES 그대로 (앞 약 1 m · 돌기 약 90 도)."""
+    axes, duration = DRIVES[command]
+    amount = distance_m if command in ('back', 'left', 'right') else (
+        math.radians(angle_deg) if angle_deg and command in ('turn_left', 'turn_right') else None)
+    if not amount:
+        return axes, duration
+    speed = NUMBER_SPEED[command]
+    axis = max(range(3), key=lambda i: abs(axes[i]))
+    sign = 1.0 if axes[axis] > 0 else -1.0
+    axes = [0.0, 0.0, 0.0]
+    axes[axis] = sign * speed
+    return axes, round(min(NUMBER_MAX_S, amount / speed + speed / (2 * RAMP[axis])), 2)
+
+
+# 「N 미터 전진」 목표 이동 (12/05): 점은 말한 거리 그대로. GoalFollower 는 0.3 m 안에 들면 서지만 감속 동안 더 간다
+# (시뮬 12/05: 점을 0.3 m 더 두면 2 m 명령에 2.32 m). 덧붙임은 0 (보고서 voice-fast-1205).
+GOAL_REACH_M = 0.0
+GOAL_SPEED_MIN = 0.3   # 순정 목표 속도 0.4 m/s · 막힘 · 미끄러짐을 넉넉히 (이보다 느리면 기다림 끝에 취소)
+GOAL_EXTRA_S = 15.0
+
+
+async def goal_move(realtime, rid, peer, msg, previous):
+    """음성 주인 lease 로 AgentGoal (frame body, 앞 distance_m) 하나. 에이전트 goal.state 끝 (도착 · 막힘 · STOP · 취소)
+    을 받으면 조종권을 돌려준다. STOP 은 지금 길 그대로 (사람 STOP · 음성 STOP 이 목표도 끊음)."""
+    lease_id = await take_voice(realtime, rid, peer, previous)
+    if not isinstance(lease_id, str):
+        return lease_id
+    voice = voice_actor(rid)
+    r = realtime.arbiter.robot(rid)
+    stopped = human_stop(realtime, rid) or r.stop_ref != realtime.__dict__.get('voice_stop_refs', {}).get(rid, r.stop_ref)
+    goal_id = str(uuid4())
+    body = C.AgentGoal(goal_id=goal_id, frame='body', x=round(msg.distance_m + GOAL_REACH_M, 3), y=0.0,
+                       request_id='voice-' + goal_id[:8], lease_id=lease_id).model_dump(mode='json')
+    if (stopped or not (r.holder and r.holder.actor == voice and r.holder.lease_id == lease_id) or r.transfer
+            or peer.state.get('latched') is not False or realtime.blocked_agent_control(peer, body)):
+        give_back(realtime, rid, voice, previous)
+        return C.AgentVoiceCommandResult(delivered=False, reason='latched' if stopped else 'refused')
+    goals = realtime.__dict__.setdefault('goals', {})
+    # 첫 0 (drive_loop 와 같음): 에이전트가 이 lease 의 조종 길 (시뮬 Hub relay · 실기 need_neutral) 을 연 뒤에 목표를 받게.
+    # 잠기지 않은 로봇은 unlock 이 없어 relay 가 없고 목표가 LEASE_LOST 로 거절됐다 (12/05 시뮬).
+    realtime.apply(realtime.arbiter.cmd(rid, voice, lease_id, r.holder.seq + 1, [0, 0, 0]))
+    realtime.put(peer, body)
+    goals[rid] = goal_id
+    active(realtime, rid).add(goal_id)
+    background(realtime, goal_finish(realtime, rid, peer, voice, previous, lease_id, goal_id,
+                                     msg.distance_m / GOAL_SPEED_MIN + GOAL_EXTRA_S))
+    return C.AgentVoiceCommandResult(delivered=True, reason='voice')
+
+
+GOAL_BEAT_S = 1.0  # 목표 동안 음성 lease 맥박 (화면 없는 주인 · 맥박 15 s 만료 전에)
+
+
+async def goal_finish(realtime, rid, peer, voice, previous, lease_id, goal_id, limit):
+    """목표가 끝날 때까지 (서버가 아는 진행 목표가 바뀜 · 연결 닫힘) 음성 lease 맥박을 이어 가고, 끝나면 돌려준다."""
+    from .leases import LeaseError
+    goals = realtime.__dict__.setdefault('goals', {})
+    loop = asyncio.get_running_loop()
+    end, beat = loop.time() + limit, loop.time()
+    r = realtime.arbiter.robot(rid)
+    try:
+        while goals.get(rid) == goal_id and not peer.closing:
+            if loop.time() >= end:
+                realtime.cancel_goal(rid, 'CANCELLED', goal_id)   # 너무 오래 걸림: 끊고 돌려준다
+                break
+            if not (r.holder and r.holder.actor == voice and r.holder.lease_id == lease_id):
+                break   # STOP 넘김 · 회수 · 남이 쥠: 목표는 에이전트가 LEASE_LOST 로 끊는다
+            if loop.time() - beat >= GOAL_BEAT_S:
+                beat = loop.time()
+                try:
+                    realtime.arbiter.heartbeat(rid, voice, lease_id, r.holder.seq + 1, neutral=True)
+                except LeaseError:
+                    break
+            await asyncio.sleep(POLL_S)
+    finally:
+        active(realtime, rid).discard(goal_id)
+    give_back(realtime, rid, voice, previous)
 
 
 DRIVE_TICK_S = 0.05
 
 
-async def drive_loop(realtime, rid, peer, voice, previous, lease_id, axes, duration):
+# 돌기는 로봇이 보고하는 방향 (AgentState.pose.yaw) 으로 닫는다 (12/05 시뮬: 시간만으로 90 도 → 69 도 · 45 도 → 29 도).
+# 방향 보고가 없으면 예전처럼 시간 (drive_for) 으로. 보고가 있으면 시간은 그 TURN_TIME_MARGIN 배까지 (막힘 · 미끄러짐 상한).
+TURN_TIME_MARGIN = 2.0
+TURN_LEAD_RAD = math.radians(6)
+TURN_POSE_WAIT_S = 1.0   # 0 을 보낸 뒤 감속 동안 더 도는 몫 (시뮬 0.5 rad/s 어림)
+
+
+def reported_yaw(peer):
+    """에이전트가 보고한 방향 (rad): 서버가 받아 둔 location (AgentState.pose 를 서버가 이 칸으로 둔다) 먼저, 없으면 pose."""
+    for key in ('location', 'pose'):
+        pose = peer.state.get(key)
+        yaw = pose.get('yaw') if isinstance(pose, dict) else None
+        if isinstance(yaw, (int, float)) and math.isfinite(yaw):
+            return yaw
+    return None
+
+
+async def drive_loop(realtime, rid, peer, voice, previous, lease_id, axes, duration, turn=None):
     arbiter = realtime.arbiter
+    start_yaw = reported_yaw(peer) if turn is not None else None
+    if turn is not None and start_yaw is None:
+        duration /= TURN_TIME_MARGIN   # 방향 보고 없음: 시간만
+    turned = 0.0
     r = arbiter.robot(rid)
     stopped = asyncio.Event()
     stops = realtime.__dict__.setdefault('voice_stops', {})
@@ -299,7 +425,16 @@ async def drive_loop(realtime, rid, peer, voice, previous, lease_id, axes, durat
             seq += 1
             await tick()
         end = loop.time() + duration
+        last_yaw = start_yaw
         while loop.time() < end and mine():
+            if start_yaw is not None:
+                now_yaw = reported_yaw(peer)
+                if now_yaw is not None:
+                    # 도는 쪽 부호로 더한다 (걸음 흔들림 ± 가 쌓이지 않게 · 12/05 시뮬 abs 합 39 도 = 실제 28 도). 한 바퀴 넘게도 센다
+                    turned += math.copysign(1.0, axes[2]) * math.remainder(now_yaw - last_yaw, 2 * math.pi)
+                    last_yaw = now_yaw
+                if turned >= turn - TURN_LEAD_RAD:
+                    break
             realtime.apply(arbiter.cmd(rid, voice, lease_id, seq, list(axes)))
             seq += 1
             await tick()
@@ -310,6 +445,9 @@ async def drive_loop(realtime, rid, peer, voice, previous, lease_id, axes, durat
     finally:
         if stops.get(rid) is stopped:
             del stops[rid]
+        if turn is not None:   # 실기 · 시뮬 확인용 한 줄 (말 글은 남기지 않음)
+            log.warning('voice turn target_deg=%.0f turned_deg=%s by_pose=%s', math.degrees(turn),
+                        None if start_yaw is None else round(math.degrees(turned)), start_yaw is not None)
     try:
         await asyncio.sleep(0.3)
     finally:

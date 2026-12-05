@@ -89,7 +89,7 @@ export interface AgentGait {
 
 export interface AgentGoal {
   goal_id: string;
-  frame: "map" | "odom";
+  frame: "map" | "odom" | "body";
   map_version_id: string | null;
   floor_id: string | null;
   x: number;
@@ -443,6 +443,8 @@ export interface AgentUnlock {
 export interface AgentVoiceCommand {
   command: "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down" | "Stretch" | "Hello" | "Heart" | "Greet";
   transcript: string;
+  distance_m?: number | null;
+  angle_deg?: number | null;
 }
 
 export interface AgentVoiceCommandResult {
@@ -6016,6 +6018,8 @@ export interface VoiceResult {
   run_op: "resume" | "return" | null;
   posture: "stand_up" | "stand_down" | null;
   action?: "Stretch" | "Hello" | "Heart" | "Greet" | null;
+  distance_m?: number | null;
+  angle_deg?: number | null;
 }
 
 export interface VoiceWake {

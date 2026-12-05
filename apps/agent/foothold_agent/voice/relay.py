@@ -31,19 +31,24 @@ class Relay:
             opener = build_opener(NoRedirect)
         self.opener = opener
 
-    def __call__(self, wav):
+    def __call__(self, wav, heard=None):
+        # heard: 로봇 안 빠른 받아쓰기 (SenseVoice · 12/05) 글. 있으면 서버는 다시 받아쓰지 않고 이 글로 명령을 고른다
+        from urllib.parse import quote
         request = Request(self.origin + '/api/v1/agent/voice', data=wav, method='POST',
                           headers={'User-Agent': USER_AGENT, 'Authorization': 'Bearer ' + self.token, 'Content-Type': 'audio/wav',
-                                   **({'X-FH-Voice-Names': self.names} if self.names else {})})
+                                   **({'X-FH-Voice-Names': self.names} if self.names else {}),
+                                   **({'X-FH-Heard': quote(str(heard)[:200])} if heard is not None else {})})
         body = self._send(request, self.timeout)
         if not isinstance(body, dict) or not isinstance(body.get('transcript'), str):
             raise RelayError('BAD_REPLY')
         return body
 
-    def command(self, command, transcript):
-        """설치 길 몸 명령 (contracts AgentVoiceCommand): 서버가 조종권 쥔 화면에만 보낸다. {'delivered', 'reason'}."""
+    def command(self, command, transcript, distance_m=None, angle_deg=None):
+        """설치 길 몸 명령 (contracts AgentVoiceCommand): 서버가 조종권 쥔 화면에만 보낸다. {'delivered', 'reason'}.
+        distance_m · angle_deg: 숫자 명령 (12/05 「2m 전진해」), 있을 때만 싣는다."""
+        amount = {k: v for k, v in (('distance_m', distance_m), ('angle_deg', angle_deg)) if v}
         request = Request(self.origin + '/api/v1/agent/voice/command', method='POST',
-                          data=json.dumps({'command': command, 'transcript': str(transcript)[:200]}).encode(),
+                          data=json.dumps({'command': command, 'transcript': str(transcript)[:200], **amount}).encode(),
                           headers={'User-Agent': USER_AGENT, 'Authorization': 'Bearer ' + self.token, 'Content-Type': 'application/json'})
         body = self._send(request, min(self.timeout, 5.0))
         if not isinstance(body, dict) or not isinstance(body.get('delivered'), bool):

@@ -49,6 +49,20 @@
       "default": null,
       "title": "Action"
     },
+    "angle_deg": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "maximum": 360,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Angle Deg"
+    },
     "command": {
       "anyOf": [
         {
@@ -80,6 +94,20 @@
         }
       ],
       "title": "Command"
+    },
+    "distance_m": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "maximum": 5.0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Distance M"
     },
     "drive": {
       "anyOf": [

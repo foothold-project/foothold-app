@@ -304,6 +304,53 @@ class Local:
         return ''.join(s.text for s in segments if s.no_speech_prob < 0.6).strip()
 
 
+SENSE_VOICE_MODEL = '/home/jay/data/models/sherpa/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17'
+# SenseVoice 는 「풋홀드」 를 「프톨드 · 푸톨드 · 풋톨드」 로 적는다 (12/05 bench: TTS 12 · 예전 녹음 18). 깨움 이름에 이 꼴을 더한다.
+SENSE_ALIASES = {'풋홀드': ('프톨드', '푸톨드', '풋톨드')}
+
+
+def sense_names(names):
+    out = list(names)
+    for name in names:
+        out += [a for a in SENSE_ALIASES.get(name, ()) if a not in out]
+    return out
+
+
+class SenseVoice:
+    """로봇 안 빠른 받아쓰기 (12/05 팀장 19:46 「더 좋은 기술」): SenseVoice-Small int8 (sherpa-onnx · CPU · 모델은 내려받지 않음).
+    같은 코어에서 Whisper small 의 30 배 넘게 빠르고 (3 초 말 0.12 ~ 0.24 s, 이 PC 한 코어) 숫자를 아라비아 숫자로 적는다.
+    빠르므로 이 글을 서버에 함께 보내 서버가 다시 받아쓰지 않게 한다 (trusted)."""
+    trusted = True
+
+    def __init__(self, model_dir, threads=1, thread=None):
+        import importlib.util
+        if importlib.util.find_spec('sherpa_onnx') is None:
+            raise ImportError('sherpa_onnx')
+        if not os.path.isfile(os.path.join(model_dir, 'model.int8.onnx')):
+            raise FileNotFoundError('sense voice model missing')
+        self.model_dir, self.threads, self.thread, self.model = model_dir, threads, thread, None
+        self.lock = threading.Lock()
+
+    def __call__(self, pcm):
+        if self.thread is not None:
+            return self.thread.call(lambda: self._call(pcm))
+        return self._call(pcm)
+
+    def _call(self, pcm):
+        import numpy as np
+        with self.lock:
+            if self.model is None:
+                import sherpa_onnx
+                d = self.model_dir
+                self.model = sherpa_onnx.OfflineRecognizer.from_sense_voice(
+                    model=os.path.join(d, 'model.int8.onnx'), tokens=os.path.join(d, 'tokens.txt'),
+                    num_threads=self.threads, language='ko', use_itn=True)
+            stream = self.model.create_stream()
+            stream.accept_waveform(16000, np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768)
+            self.model.decode_stream(stream)
+            return stream.result.text.strip()
+
+
 def pin(cpus=None, nice=None):
     """이 스레드 (와 여기서 생기는 스레드) 를 코어 · nice 에 묶는다 (JETSON-CORES-1129: 음성 모델은 코어 1 · nice +10).
     리눅스만 · 실패해도 음성은 그대로 돈다."""
@@ -922,7 +969,9 @@ class Runner:
         heard: 이 말을 로봇 안에서 받아쓴 글. 서버 실패 때 이것만 본다 (그새 들은 다른 말 flow.last 가 아니라 · Codex 4 차 P2)."""
         t0 = self.now()
         try:
-            result = self.relay(sound.to_wav(utterance))
+            # 로봇 안 받아쓰기가 빠르고 믿을 만하면 (SenseVoice) 그 글을 함께 보내 서버가 다시 받아쓰지 않게 (12/05)
+            trusted = heard is not None and getattr(self.flow.local, 'trusted', False)
+            result = self.relay(sound.to_wav(utterance), heard=heard) if trusted else self.relay(sound.to_wav(utterance))
         except RelayError as error:
             # 서버에 못 닿음: 로봇 안 받아쓰기로 정지만 본다 (움직임은 하지 않는다).
             heard = heard or self.flow.local(utterance)  # 이미 받아쓴 글이 있으면 그것
@@ -1279,7 +1328,21 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None, app_reply=None):
     commands = relay  # 서버로 올리는 명령 (ServerSTT 로 바꿔도 같은 Relay)
     mode = env.get('FOOTHOLD_VOICE_STT', 'auto')  # auto: 로봇 안 모델이 있으면 그것 (정지가 서버를 기다리지 않음 · Codex 7 차 P1)
     local = None
-    if names and mode in ('auto', 'local'):
+    if names and mode in ('auto', 'sensevoice'):
+        # 12/05: SenseVoice (sherpa-onnx) 가 깔려 있으면 먼저. 없으면 아래 Whisper (예전 길) 그대로
+        try:
+            local = SenseVoice(env.get('FOOTHOLD_VOICE_SENSE_MODEL', SENSE_VOICE_MODEL),
+                               threads=int(env.get('FOOTHOLD_VOICE_THREADS', '1')))
+            local.thread = SttThread(env.get('FOOTHOLD_VOICE_STT_CPUS', cores.cpu_list(cores.STT)),
+                                     env.get('FOOTHOLD_VOICE_STT_NICE', STT_NICE))
+            names = sense_names(names)
+            relay = commands = Relay(origin, token, names=names)  # 서버도 같은 별칭으로 이름을 빼고 명령을 고른다
+            # 모델은 켤 때 미리 올린다 (첫 말에서 올리면 그 말이 4 s 늦음 · 12/05 시뮬 첫 말 3.9 s)
+            threading.Thread(target=local, args=(b'\0\0' * 1600,), name='fh-voice-warm', daemon=True).start()
+        except (ImportError, FileNotFoundError) as error:
+            local = None
+            log.warning('voice sense model unavailable (%s): whisper fallback', type(error).__name__)
+    if local is None and names and mode in ('auto', 'local', 'sensevoice'):
         try:
             local = Local(env.get('FOOTHOLD_VOICE_WAKE_MODEL', '/home/jay/data/models/faster-whisper-small'), names,
                           threads=int(env.get('FOOTHOLD_VOICE_THREADS', '2')),
