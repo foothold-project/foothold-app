@@ -370,7 +370,8 @@ function Screen(c: Ctx) {
   // 4 판 작은 칸 보기(mai 09:05): 3D 는 늘(지도 없는 로봇도 · PC 로봇 탭 뒤 2 m 3D) · 라이다는 3D 점 판(바닥 · 모형 · 빈 칸 없음) · 깊이는 서버가 보내는 실기만 · 지도는 승인 판이 있을 때만
   // 깊이 = 시뮬도(PC 로봇 탭과 같은 몸 깊이 · 점검 1946) · 지도 = 임무 전이라도 로봇이 선 승인 판이 있으면(PC 임무 전 지도와 같음 · 점검 1946)
   const atMap = !!(l.state?.location ?? r.location)?.map_version_id;
-  const subHas: P4Sub[] = (['lidar', 'depth', 'map', '3d'] as P4Sub[]).filter((v) => v !== 'map' || !noMap || atMap);
+  // 실기는 지도 · 위치가 없어도 「지도」 를 늘 연다(팀장 · Codex final5b): 큰 지도 칸이 빈 3D(Go2 원점 · 3DGS 배경 · mapNone)로 열림. 시뮬 · 데모는 옛 규칙
+  const subHas: P4Sub[] = (['lidar', 'depth', 'map', '3d'] as P4Sub[]).filter((v) => v !== 'map' || !noMap || atMap || !r.sim);
   const subv: P4Sub = subPick && subHas.includes(subPick) ? subPick : '3d';
   const fs = { rgb: useDriveFeed(r.id, 'rgb', see, !!r.sim, r.demo === true), lidar: useDriveFeed(r.id, 'lidar', see, !!r.sim, r.demo === true), depth: useDepthFeed(r.id, see && (!r.sim || view === 'depth' || (PHONE_V4.on && subv === 'depth' && view === 'rgb')), !!r.sim, r.demo === true) };   // 실기 = 라이다 · 깊이 늘 받음(RB13 · 작은 칸에 무엇을 골랐든)
   useFeedClock(see);   // 시뮬은 drivemedia simMedia 가 켜질 때만(S9)   // 판이 멈춰도(소켓은 열림) 2 초 뒤 «마지막 그림» — PC 와 같은 시계

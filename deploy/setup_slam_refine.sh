@@ -57,13 +57,14 @@ check_env() {
 
 write_env() {
   if check_env >/dev/null; then say "설정 그대로: $SLAM_ENV"; return; fi
+  mkdir -p "$(dirname "$SLAM_ENV")"   # 새 기기: 설정 폴더가 없을 수 있음(mktemp 보다 먼저 · Codex final5b)
   local tmp; tmp=$(mktemp "${SLAM_ENV}.new.XXXXXX")
   if [ -f "$SLAM_ENV" ]; then
     local bak="$SLAM_ENV.bak-$(date +%Y%m%d-%H%M%S)"
     cp -p "$SLAM_ENV" "$bak"; say "보관: $bak"
     cp -p "$SLAM_ENV" "$tmp"
   else
-    mkdir -p "$(dirname "$SLAM_ENV")"; : > "$tmp"
+    : > "$tmp"
     printf 'FH_SLAM_PYTHON=/opt/foothold/slam-venv/bin/python\n' >> "$tmp"
   fi
   local name val

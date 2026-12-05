@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DriveFeed } from '../drivemedia';
-import { BELOW_FLOOR_M, BLOCK, BLOCK_UP, CAP_BIG, CAP_PHONE, CAP_SMALL, EDGE_LUT, EDGE_PX, EDGE_SCALE, LUT, Lidar3D, capFor, floorPick, BACK, UP, AHEAD, fillBoxes, fillEdges, fillRange, likeView, rgbOf } from '../lidar3d';
+import { BELOW_FLOOR_M, BLOCK, BLOCK_UP, CAP_BIG, CAP_PHONE, CAP_SMALL, EDGE_LUT, EDGE_PX, EDGE_SCALE, LUT, Lidar3D, capFor, floorPick, splatShown, BACK, UP, AHEAD, fillBoxes, fillEdges, fillRange, likeView, rgbOf } from '../lidar3d';
 import { BANDS, HEX, LEGEND_BG, TOP_M, levelOf } from '../heightcolor';
 import { JOINTS, type Pose } from '../go2model';
 import { CEIL_M } from '../drivemedia';
@@ -610,6 +610,13 @@ describe('W73 라이다 3D 시점 = 로봇 탭 가운데 3D 와 같은 규칙(or
     act(() => { root!.unmount(); }); root = createRoot(box);
     put(none, false); run(10);
     expect($('[data-lidar3d]')!.dataset.l3Bot).toBe('none');   // 시뮬 · SLAM 지도 칸(실기 아님)은 옛 규칙 그대로
+  });
+  it('배경 3DGS: 오돔 자세가 있으면 · 실기이고 라이다 판이 아직 없으면(원점) 보임 · 몸 좌표 판 · 실기 아닌 빈 판은 숨김(Codex final5b 폰)', () => {
+    const none = { ...feed(0, 0), pose: null, frame: '' } as DriveFeed;
+    expect(splatShown(feed(3, 1), false)).toBe(true);
+    expect(splatShown(none, true)).toBe(true);
+    expect(splatShown(none, false)).toBe(false);
+    expect(splatShown(feed(3, 1, 'lidar_link'), true)).toBe(false);
   });
   it('「뒤 2 m」 을 누르면 컷 없이 날아 처음 보기로 · 단추가 사라짐', () => {
     put(at(1, 1)); run(50);

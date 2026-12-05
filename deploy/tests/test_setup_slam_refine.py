@@ -36,3 +36,18 @@ def test_glim_only_config_gets_the_pointlio_and_refine_lines_once_and_keeps_a_ba
     assert second.returncode == 0 and '설정 그대로' in second.stdout and conf.read_text() == text
     assert len(list(tmp_path.glob('slam-worker.env.bak-*'))) == 1
     assert run(tmp_path, '--check').returncode == 0
+
+
+def test_missing_config_folder_is_created_with_the_lines(tmp_path):
+    """Codex final5b: on a fresh host /etc/foothold may not exist; mktemp ran before mkdir -p and the script exited 1."""
+    py = tmp_path / 'venv' / 'bin' / 'python'
+    py.parent.mkdir(parents=True)
+    py.write_text('#!/bin/sh\nexit 0\n')
+    py.chmod(0o755)
+    env = {**os.environ, 'REFINE_VENV': str(tmp_path / 'venv'), 'SLAM_ENV': str(tmp_path / 'etc' / 'foothold' / 'slam-worker.env'),
+           'APP_DIR': '/opt/foothold/current', 'POINTLIO_SETUP': str(tmp_path / 'none.bash')}
+    out = subprocess.run(['bash', str(SCRIPT)], env=env, capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    text = (tmp_path / 'etc' / 'foothold' / 'slam-worker.env').read_text()
+    assert text.startswith('FH_SLAM_PYTHON=') and 'FH_SLAM_REFINE_CMD=/opt/foothold/current/apps/server/slam/run_refine.sh' in text
+    assert not list((tmp_path / 'etc' / 'foothold').glob('*.bak-*'))

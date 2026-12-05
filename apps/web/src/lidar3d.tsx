@@ -96,6 +96,9 @@ export function edgeTexture(line = 'rgba(0,0,0,0.55)') {
 
 /** 로봇 자리: pose 가 있으면 그것, lidar_link(몸 좌표로 바꾼 한 장 — inBase)면 몸 원점, 그 밖(pose 없는 map)은 모름 */
 export const robotOf = (f: DriveFeed): Pose | null => f.pose ?? (f.frame === 'lidar_link' ? { x: 0, y: 0, z: 0, yaw: 0 } : null);
+/** 배경 3DGS 를 보일 판: 오돔 자세가 있거나, 실기이고 라이다 판을 아직 하나도 못 받음(Go2 를 오돔 원점에 둔 그대로 · Codex final5b 폰 지도).
+ *  몸 좌표 판(lidar_link) · 자세 없는 지도 판은 맞출 수 없어 숨김 */
+export const splatShown = (f: DriveFeed, real: boolean) => !!f.pose || (real && !f.frame);
 /** 3인칭 시점: 로봇 뒤 BACK m(「뒤 2 m」 · W73) · 위 UP m 에서 로봇 앞 AHEAD m 를 본다 */
 export const BACK = 2, UP = 1.6, AHEAD = 1.5;   // 큰 칸 · 작은 칸 · 마운트 · 맞바꿈 · 앞 / 뒤 단추 모두 이 상수 하나(팀장 12/03 19:26)
 /** 넓게(wide · A3 로봇 탭 큰 라이다 칸): 점은 조금 크게 · 바닥 띠 어둡게. 기본 시점은 작은 칸과 같은 뒤 2 m(팀장 12/03 14:34 5 · 옛 뒤 12 m 위 18 m) */
@@ -323,6 +326,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
     // 배경 3DGS(지도 없는 실기 지도 칸 · 팀장 12/05 22:40): Spark 는 처음 받을 때만 불러옴(번들 나눔 · mapsplat 과 같은 판). 세계 = 로봇 오돔 틀이라 장면에 그대로(점 · 로봇과 같은 틀)
     const gs = { spark: null as null | THREE.Object3D & { dispose(): void }, mesh: null as null | THREE.Object3D & { dispose(): void }, n: 0, gen: 0 };
     const unsplat = () => { if (gs.mesh) { scene.remove(gs.mesh); gs.mesh.dispose(); gs.mesh = null; gs.n = 0; } delete el.dataset.l3Splat; };
+    const splatOn = () => splatShown(cur.current, realR.current);
     resplat.current = (bytes) => {
       const gen = ++gs.gen;
       if (!bytes) { unsplat(); draw(); return; }
@@ -332,7 +336,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
         await m.initialized;
         if (!live || gen !== gs.gen) { m.dispose(); return; }
         if (!gs.spark) { gs.spark = new SparkRenderer({ renderer: g, onDirty: () => { if (live) draw(); }, enableLod: false }); gs.spark.renderOrder = -10; scene.add(gs.spark); }   // 배경: 반투명 Go2 · 점보다 먼저(뒤에 그리면 깊이를 안 쓰는 Go2 를 덮음)
-        unsplat(); gs.mesh = m; gs.n = m.numSplats; m.visible = !!cur.current.pose; scene.add(m);
+        unsplat(); gs.mesh = m; gs.n = m.numSplats; m.visible = splatOn(); scene.add(m);
         el.dataset.l3Splat = m.visible ? String(gs.n) : '0'; draw();
       }).catch(() => { if (gen === gs.gen) unsplat(); });   // 못 열면 격자 빈 3D 그대로(글 없음)
     };
@@ -361,7 +365,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
       const gridOp = cur.current.n ? 0.18 : 0.45;
       for (const m of [grid.material].flat()) if (m.opacity !== gridOp) m.opacity = gridOp;
       el.dataset.l3Grid = String(gridOp);
-      if (gs.mesh) { const on = !!cur.current.pose; if (gs.mesh.visible !== on) { gs.mesh.visible = on; el.dataset.l3Splat = on ? String(gs.n) : '0'; } }   // 오돔 자세 없는 판(몸 좌표)에는 배경을 맞출 수 없음
+      if (gs.mesh) { const on = splatOn(); if (gs.mesh.visible !== on) { gs.mesh.visible = on; el.dataset.l3Splat = on ? String(gs.n) : '0'; } }   // 오돔 자세 없는 판(몸 좌표)에는 배경을 맞출 수 없음
       v.dirty = false; g.render(scene, cam);
       const r1 = (n: number) => Math.round(n * 10) / 10;   // 지금 시점(보는 곳 · 보는 곳에서 카메라까지). 시험 · 사진 확인용
       el.dataset.l3At = [at.x, at.y, at.z].map(r1).join(); el.dataset.l3Cam = [cam.position.x - at.x, cam.position.y - at.y, cam.position.z - at.z].map(r1).join();

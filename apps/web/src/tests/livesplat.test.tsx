@@ -40,9 +40,9 @@ describe('useLiveSplat', () => {
     expect(meta).toHaveBeenCalledTimes(1); expect(got).toBeNull();
   });
 
-  it('지도 없는 실기 지도 칸 3D 에만 배경을 넘기고, 3D 는 오돔 자세 판에서만 보인다', () => {
+  it('지도 없는 실기 지도 칸 3D 에만 배경을 넘기고, 3D 는 오돔 자세 판 · 라이다 판 전 실기(원점)에서만 보인다', () => {
     expect(u4src).toMatch(/useLiveSplat\(r\.id, realBot && noMap && /);
     expect(u4src).toMatch(/same goal=\{lidarPick\} splat=\{liveSplat\} \/>/);
-    expect(l3src).toMatch(/const on = !!cur\.current\.pose;/);
+    expect(l3src).toMatch(/const on = splatOn\(\);/);   // splatShown(자세 있음 · 실기 라이다 판 전) · 행동은 lidar3d.test 「배경 3DGS」 (Codex final5b)
   });
 });
