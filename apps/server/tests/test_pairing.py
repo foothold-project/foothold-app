@@ -443,6 +443,20 @@ def test_mac_placeholder_always_creates_new_robot_and_keeps_old_token(client, se
         assert (first.owner_user_id == second.owner_user_id) is (second_user == 'one')
 
 
+def test_same_body_number_and_same_name_still_registers_a_second_robot(client):
+    """팀장 12/05 18:11 · 12/04 조선대 EDU: 두 로봇이 같은 MAC 대체 기체번호를 보내고 웹이 같은 이름을 제안해도
+    둘째 등록이 막히지 않는다 (예전: robots_active_org_name → 409 VERSION_CONFLICT). 첫 로봇 이름 · 토큰은 그대로."""
+    own = app_token(client)
+    serial = '4294934045-1234567'
+    before, old, _ = paired(client, own, name='K-01', serial=serial)
+    after, new, _ = paired(client, own, name='K-01', serial=serial)
+    assert before['id'] != after['id'] and before['name'] == 'K-01'
+    assert after['name'].startswith('K-01-') and len(after['name']) == len('K-01-') + 4
+    with DBSession(client.app.state.engine) as db:
+        assert db.get(Robot, UUID(before['id'])).agent_token_hash == digest(old['agent_token'])
+        assert db.get(Robot, UUID(after['id'])).agent_token_hash == digest(new['agent_token'])
+
+
 # 로봇 추가 흐름 단위 2 (11/30): confirm 이 층과 담당을 함께 받는다. 빼면 예전 그대로.
 @pytest.fixture
 def floors(seeded):

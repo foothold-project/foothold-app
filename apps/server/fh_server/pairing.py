@@ -438,8 +438,15 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
                 return await asyncio.to_thread(robot_object, db, existing, user, rt)
             finally:
                 rt.end_robot_change(rid)
+        def free_name(name):
+            # 등록은 이름 겹침으로 막히지 않는다 (팀장 12/05 18:11 · 12/04 조선대 EDU 409): 이 조직의 다른 활성 로봇과
+            # 같으면 꼬리 -<pairing id 앞 4> 를 붙여 새 로봇으로 만든다 (설치 등록과 같은 규칙 · 등록 정보 칸에서 바꿈).
+            taken = db.scalar(select(Robot.id).where(Robot.org_id == user.org_id, Robot.name == name,
+                Robot.archived_at.is_(None))) is not None
+            return name + '-' + row.id.hex[:4] if taken else name
+
         def create():
-            robot = Robot(org_id=user.org_id, owner_user_id=owner_for(user.id), name=body.name.strip(),
+            robot = Robot(org_id=user.org_id, owner_user_id=owner_for(user.id), name=free_name(body.name.strip()),
                 model='unitree_go2', simulation=False, serial=row.robot_serial, agent_token_hash=row.token_hash)
             floor = place(robot)
             db.add(robot)
