@@ -40,7 +40,11 @@ SIM_KEYS = ('FH_SIM_SRC', 'FH_SIM_NODE', 'FH_SIM_SEED', 'FH_SIM_BATTERY_START', 
             'FOOTHOLD_VOICE_NAME', 'FOOTHOLD_VOICE_IO', 'FOOTHOLD_VOICE_SPOOL', 'FOOTHOLD_VOICE_CAPTURE',
             'FOOTHOLD_VOICE_PLAYBACK', 'FOOTHOLD_VOICE_WAKE_MODEL', 'FOOTHOLD_VOICE_THREADS', 'FOOTHOLD_VOICE_REPLIES',
             'FOOTHOLD_VOICE_THRESHOLD', 'FOOTHOLD_VOICE_STT', 'FOOTHOLD_VOICE_CPUS', 'FOOTHOLD_VOICE_NICE',  # STT: auto · local · server (A25 · Codex 7 차 P2)
-            'FH_SIM_MAPS_DIR')  # maps outside the repository (world.mjs): maps.json + <id>/, e.g. obstacle-arena
+            'FH_SIM_MAPS_DIR',  # maps outside the repository (world.mjs): maps.json + <id>/, e.g. obstacle-arena
+            'FH_HIPAN_MODEL')  # START 목표 길 HiPAN 정본 폴더 (policy/hipan.py). 없으면 HIPAN_DEFAULT
+# 12/05 Codex final4 막음 1: 설정 없이 띄운 시뮬도 START 목표를 HiPAN 정본 (ctrl m3200, foothold-lab#555) 으로 간다.
+# 이 폴더도 없으면 넣지 않는다: 에이전트가 격자 길로 가며 NAV_SELECT why=hipan_not_installed 와 화면 까닭을 남긴다.
+HIPAN_DEFAULT = '/home/jay/data/foothold/hipan-m3200-onnx'
 MAP_ID = re.compile(r'[a-z0-9-]{1,64}')
 PEER_MAX = 7  # apps/simagent/peers.mjs PEER_MAX (FH_SIM_SLOTS 8 - self)
 # Server world ids use '_' (plant_a); the MuJoCo map list (mobile/sim/maps.json) uses '-' (plant-a).
@@ -168,6 +172,8 @@ class MujocoLauncher:
         self.settings = settings
         self.command = list(command or [settings.agent_python, '-m', 'foothold_agent.mujoco_bridge'])
         self.base_env = {k: source[k] for k in (*BASE_KEYS, *SIM_KEYS) if k in source}
+        if not self.base_env.get('FH_HIPAN_MODEL') and Path(HIPAN_DEFAULT).is_dir():
+            self.base_env['FH_HIPAN_MODEL'] = HIPAN_DEFAULT
         self.base_env.setdefault('PATH', os.defpath)
         self.weak = weak_joints(source.get('FH_SIM_WEAK_JOINTS'))  # never in base_env: only the named slot gets its tier
         self.demo_person_robot = source.get('FH_SIM_DEMO_PERSON_ROBOT')

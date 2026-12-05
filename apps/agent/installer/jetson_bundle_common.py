@@ -73,4 +73,7 @@ def checked_bundle(bundle):
     for row in lock.get('models', []):
         if entries.get(row['path']) != row['sha256']:
             raise ValueError('voice model differs from reviewed lock')
+    for row in lock.get('hipan', []):
+        if entries.get(row['path']) != row['sha256']:
+            raise ValueError('HiPAN model differs from reviewed lock')
     return arm, lock

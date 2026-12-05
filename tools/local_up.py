@@ -162,7 +162,8 @@ def extra_sim_robot_id(org_id, number):
 POLICY_KEYS = ('FH_SIM_ORT_NODE', 'FH_SIM_START_MAP', 'FH_SIM_POLICY_DIR', 'FH_SIM_MAX_PER_OWNER', 'FH_SIM_STEP_STATS', 'FH_SIM_RUNTIME_SECONDS',
                'FH_SIM_WEAK_JOINTS', 'FH_SIM_DEMO_PERSON_ROBOT',
                'FH_SIM_MAPS_DIR',  # FH_SIM_MAPS_DIR: 저장소 밖 MuJoCo 지도 (장애물 경기장, apps/simmgr/tools/import_arena.py)
-               'FH_SIM_TERRAIN_DIR', 'FH_SIM_KEEP_WORLDS')  # 저장 지형: 서버가 쓰고 simmgr 가 읽는 같은 폴더 (server_env 가 같은 값을 넣음)
+               'FH_SIM_TERRAIN_DIR', 'FH_SIM_KEEP_WORLDS',  # 저장 지형: 서버가 쓰고 simmgr 가 읽는 같은 폴더 (server_env 가 같은 값을 넣음)
+               'FH_HIPAN_MODEL')  # START 목표 길 HiPAN 정본 폴더 (없으면 simmgr mujoco_launcher.HIPAN_DEFAULT)
 
 
 def slot_spawns(path, robots, worlds):

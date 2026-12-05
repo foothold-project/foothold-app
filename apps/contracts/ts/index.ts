@@ -130,6 +130,8 @@ export interface AgentGoalState {
   policy: "factory" | "start" | "ame2";
   marks?: GoalMark[] | null;
   index?: number | null;
+  nav?: "hipan" | "grid" | null;
+  nav_why?: string | null;
 }
 
 export interface AgentHello {
@@ -356,7 +358,7 @@ export interface AgentServerPing {
   t: "ping";
   t_server: string;
   ping_id: string | null;
-  features?: ("metrics" | "gait_message")[] | null;
+  features?: ("metrics" | "gait_message" | "goal_nav")[] | null;
 }
 
 export interface AgentSimCharge {
@@ -5342,6 +5344,8 @@ export interface ScreenGoalState {
   policy: "factory" | "start" | "ame2";
   marks: GoalMark[] | null;
   index: number | null;
+  nav?: "hipan" | "grid" | null;
+  nav_why?: string | null;
 }
 
 export interface ScreenLease {

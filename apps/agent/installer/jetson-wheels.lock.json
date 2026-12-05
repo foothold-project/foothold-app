@@ -307,5 +307,17 @@
       "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913",
       "bytes": 459861
     }
+  ],
+  "hipan": [
+    {
+      "path": "models/hipan-ctrl-m3200/hipan-ctrl-m3200.onnx",
+      "sha256": "dd89c0f9038c6b2a27e650562a1e0c77a56fa6926261d96eadbd51ebefa44d1c",
+      "bytes": 258172
+    },
+    {
+      "path": "models/hipan-ctrl-m3200/hipan-ctrl-m3200-weights.npz",
+      "sha256": "e3982e61c86bf82a3d92ab1fd490c845ba85dfbc10849b22ace41364e598d3aa",
+      "bytes": 255770
+    }
   ]
 }

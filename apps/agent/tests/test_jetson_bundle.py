@@ -405,3 +405,129 @@ def test_lock_carries_the_voice_stack_with_hashes():
         assert len(row['sha256']) == 64 and row['url'].startswith('https://files.pythonhosted.org/')
         assert row['filename'].endswith(('-none-any.whl', 'aarch64.whl'))
     assert len(rows) == len(lock['wheels'])  # 이름 하나에 한 판
+
+
+# ---- 12/05 Codex final4 막음 1: HiPAN 정본 (ctrl m3200) 을 묶음에 싣고 FH_HIPAN_MODEL 로 가리킨다 ----
+def hipan_fixture(directory, lock, body=b'fixture onnx', weights=b'fixture npz'):
+    rows = []
+    for name, data in (('hipan-ctrl-m3200.onnx', body), ('hipan-ctrl-m3200-weights.npz', weights)):
+        path = directory/'models/hipan-ctrl-m3200'/name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        rows.append(dict(path='models/hipan-ctrl-m3200/'+name, sha256=common.digest(path), bytes=len(data)))
+    lock['hipan'] = rows
+    if (directory/'apps/agent/installer').is_dir():
+        (directory/'apps/agent/installer/jetson-wheels.lock.json').write_text(json.dumps(lock))
+        sums(directory)
+    return rows
+
+
+def test_lock_pins_the_canon_hipan_model_the_agent_checks():
+    from foothold_agent.policy import hipan
+    lock = json.loads((DIRECTORY/'jetson-wheels.lock.json').read_text())
+    rows = {Path(r['path']).name: r for r in lock['hipan']}
+    assert set(rows) == {hipan.ONNX_NAME, hipan.NPZ_NAME}
+    assert rows[hipan.ONNX_NAME]['sha256'] == hipan.ONNX_SHA
+    assert all(Path(r['path']).parent.as_posix() == 'models/hipan-ctrl-m3200' for r in rows.values())
+    assert installer.HIPAN_DIR == 'bundle/models/hipan-ctrl-m3200'
+
+
+def test_bundle_checks_hipan_model_and_install_loads_it(bundle, monkeypatch):
+    directory, home, lock = bundle
+    hipan_fixture(directory, lock)
+    assert common.checked_bundle(directory)[1]['hipan'] == lock['hipan']
+    (directory/'models/hipan-ctrl-m3200/hipan-ctrl-m3200.onnx').write_bytes(b'other model')
+    sums(directory)
+    with pytest.raises(ValueError, match='HiPAN model'):
+        common.checked_bundle(directory)
+    (directory/'models/hipan-ctrl-m3200/hipan-ctrl-m3200.onnx').unlink()
+    sums(directory)
+    with pytest.raises(ValueError, match='HiPAN model'):
+        common.checked_bundle(directory)
+    hipan_fixture(directory, lock)
+    root, calls = home/'foothold-robot', []
+    monkeypatch.setattr(installer, 'bootstrap', lambda r, l, e: r/'venv/bin/python')
+    monkeypatch.setattr(installer, 'build_sources', lambda r, p, e: None)
+    monkeypatch.setattr(installer, 'run', lambda argv, *a, **kw: calls.append(tuple(map(str, argv))))
+    previous = os.umask(0o077)
+    try:
+        installer.install(directory, root, lock, installer.configuration('https://example.invalid', 'auto', 9539))
+    finally:
+        os.umask(previous)
+    check = [c for c in calls if installer.HIPAN_CHECK in c]
+    assert check and check[0][-1] == str(root/installer.HIPAN_DIR)
+    assert (root/installer.HIPAN_DIR/'hipan-ctrl-m3200-weights.npz').read_bytes() == b'fixture npz'
+
+
+def test_install_without_hipan_lock_does_not_run_the_check(bundle, monkeypatch):
+    directory, home, lock = bundle
+    calls = []
+    monkeypatch.setattr(installer, 'bootstrap', lambda r, l, e: r/'venv/bin/python')
+    monkeypatch.setattr(installer, 'build_sources', lambda r, p, e: None)
+    monkeypatch.setattr(installer, 'run', lambda argv, *a, **kw: calls.append(tuple(map(str, argv))))
+    previous = os.umask(0o077)
+    try:
+        installer.install(directory, home/'foothold-robot', lock, installer.configuration('https://example.invalid', 'auto', 9539))
+    finally:
+        os.umask(previous)
+    assert installer.HIPAN_CHECK not in str(calls)
+
+
+def test_launcher_points_at_bundled_hipan_but_unit_or_drop_in_wins(tmp_path, monkeypatch):
+    root = tmp_path/'foothold-robot'
+    root.mkdir()
+    (root/'connection.json').write_text(json.dumps(dict(server='https://example.invalid', nic='enP8p1s0', port=9539)))
+    monkeypatch.setenv('FH_HIPAN_MODEL', 'x')
+    monkeypatch.delenv('FH_HIPAN_MODEL')
+    monkeypatch.setattr(os, 'execv', lambda exe, argv: None)
+    exec(compile(installer.LAUNCHER, str(root/'launch.py'), 'exec'), {'__file__': str(root/'launch.py')})
+    assert os.environ['FH_HIPAN_MODEL'] == str(root/'bundle/models/hipan-ctrl-m3200')
+    monkeypatch.setenv('FH_HIPAN_MODEL', '/other/model')
+    exec(compile(installer.LAUNCHER, str(root/'launch.py'), 'exec'), {'__file__': str(root/'launch.py')})
+    assert os.environ['FH_HIPAN_MODEL'] == '/other/model'
+
+
+@pytest.mark.parametrize('name', ['foothold-robot', 'space % path'])
+def test_autostart_unit_carries_fh_hipan_model_only_when_bundled(tmp_path, name):
+    import jetson_autostart as auto
+    root = tmp_path/name
+    (root/'venv/bin').mkdir(parents=True)
+    (root/'launch.py').touch()
+    before = auto.unit_text(root)
+    assert 'FH_HIPAN_MODEL' not in before   # 옛 묶음: 줄 없음
+    (root/auto.HIPAN_DIR).mkdir(parents=True)
+    text = auto.unit_text(root)
+    line = next(l for l in text.splitlines() if 'FH_HIPAN_MODEL' in l)
+    assert line == 'Environment="FH_HIPAN_MODEL='+str(root/auto.HIPAN_DIR).replace('%', '%%')+'"'
+    assert text.replace(line+'\n', '') == before   # 그 밖의 줄은 그대로
+    analyzer = shutil.which('systemd-analyze')
+    if analyzer is None:
+        return
+    python = root/'venv/bin/python'
+    python.write_text('#!/bin/sh\nexit 0\n')
+    python.chmod(0o700)
+    unit = tmp_path/auto.UNIT
+    unit.write_text(text)
+    home = tmp_path/'home'; home.mkdir()
+    runtime = tmp_path/'runtime'; runtime.mkdir(mode=0o700)
+    result = subprocess.run([analyzer, 'verify', '--user', '--generators=no', str(unit)],
+        env=dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home/'.config'),
+                 XDG_RUNTIME_DIR=str(runtime)), capture_output=True, text=True, timeout=15)
+    assert result.returncode == 0, result.stdout+result.stderr
+
+
+def test_builder_copies_the_locked_hipan_model_or_refuses(tmp_path):
+    lock = {}
+    source = tmp_path/'model'
+    rows = hipan_fixture(tmp_path/'src', lock)
+    source.mkdir()
+    for row in rows:
+        (source/Path(row['path']).name).write_bytes((tmp_path/'src'/row['path']).read_bytes())
+    with pytest.raises(ValueError, match='folder required'):
+        builder.copy_hipan('', tmp_path/'b0', lock)
+    builder.copy_hipan(str(source), tmp_path/'b1', lock)
+    assert all(common.digest(tmp_path/'b1'/r['path']) == r['sha256'] for r in rows)
+    (source/'hipan-ctrl-m3200.onnx').write_bytes(b'not canon')
+    with pytest.raises(ValueError, match='SHA256 mismatch'):
+        builder.copy_hipan(str(source), tmp_path/'b2', lock)
+    builder.copy_hipan('', tmp_path/'b3', {})   # lock 에 hipan 이 없으면 (옛 lock) 할 일 없음

@@ -84,15 +84,28 @@ def navigator(source, env=None):
     return 'hipan' if ok else 'grid'
 
 
-def note(source, ident, env=None, why=None, nav=None):
-    """목표 하나가 어떤 항법으로 가는지 한 줄로 남긴다 (navigator 값 · 까닭 · 정본 이름). nav · why 를 주면 그 값 (되돌아감)."""
+def select(source, ident, env=None, why=None, nav=None):
+    """목표 하나가 어떤 항법으로 가는지 한 줄로 남기고 (nav, why) 를 돌려준다 (navigator 값 · 까닭 · 정본 이름).
+    nav · why 를 주면 그 값 (되돌아감). why 는 goal.state 의 nav_why 로 화면에도 간다 (모델 없음 · 못 읽음 등)."""
     if nav is None:
         nav = navigator(source, env)
     if why is None:
         why = loaded(env)[1] if nav is not None else 'direct_control'
     logging.getLogger(__name__).info('NAV_SELECT source=%s id=%s nav=%s why=%s canon=%s@%s',
                                      source, str(ident)[:64], nav, why, CANON, CANON_SHA12)
-    return nav
+    return nav, why
+
+
+def note(source, ident, env=None, why=None, nav=None):
+    """select 와 같고 nav 만 돌려준다."""
+    return select(source, ident, env, why, nav)[0]
+
+
+def goal_nav(nav, why):
+    """goal.state 에 싣는 칸 (서버가 ping features 'goal_nav' 를 알린 연결에서만 나간다). 목표 길이 아니면 빈 dict."""
+    if nav not in ('hipan', 'grid'):
+        return {}
+    return {'nav': nav, 'nav_why': str(why)[:48] if why else None}
 
 
 # ---------------------------------------------------------------- 망

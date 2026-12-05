@@ -56,6 +56,8 @@ for key, value in (('FOOTHOLD_VOICE_NAME', '풋홀드'), ('FOOTHOLD_VOICE_IO', '
 # 12/05 조정 16:38: 실기 앞 카메라를 Go2 X 와 같은 빠른 길 (한 웹소켓으로 20 fps 올림) 로. EDU 는 이 값이 없어 느린 HTTP 길이었고
 # 안전 사건 12 건이 모두 관절 재현이었다 (서버는 사건 앞 10 초 · 뒤 5 초를 1 초 넘는 빈틈 없이 덮어야 앞 카메라 영상으로 만든다).
 os.environ.setdefault('FH_GO2_MEDIA_WS', '1')
+# 12/05 Codex final4 막음 1: START 목표 길 HiPAN 정본 (ctrl m3200) 은 묶음 안. 자동 시작 유닛도 같은 값을 준다 (유닛 · 덧붙임 설정이 이김).
+os.environ.setdefault('FH_HIPAN_MODEL', str(root/'bundle/models/hipan-ctrl-m3200'))
 args = [python, '-I', '-m', 'foothold_agent.setup', '--headless', '--onboard',
         '--config', str(root/'private/agent.json'), '--wheel-dir', str(root/'bundle/wheels'),
         '--server', config['server'], '--nic', config['nic'], '--port', str(config['port']),
@@ -289,6 +291,14 @@ VOICE_MODEL_CHECK = ('import sys; from faster_whisper import WhisperModel; '
                      "WhisperModel(sys.argv[1], device='cpu', compute_type='int8', cpu_threads=1)")
 
 
+# 묶음 안 HiPAN 모델을 실제로 올려 0 관측 한 번 (로봇 · 망 없음). 런처 · 유닛 FH_HIPAN_MODEL 과 같은 자리.
+HIPAN_DIR = 'bundle/models/hipan-ctrl-m3200'
+HIPAN_CHECK = ('import sys, numpy; from foothold_agent.policy import hipan; '
+               "ok = hipan.loaded({'FH_HIPAN_MODEL': sys.argv[1]}); assert ok[0], ok; "
+               'v = hipan.Actor(sys.argv[1])(numpy.zeros((1, 2401), numpy.float32)); '
+               'assert v.shape == (1, 3) and numpy.isfinite(v).all()')
+
+
 def install(bundle, root, lock, config):
     stage(bundle, root)
     env = child_environment(root)
@@ -306,6 +316,8 @@ def install(bundle, root, lock, config):
     run([python, '-I', '-c', VOICE_IMPORT_CHECK], root, verify_env)
     if lock.get('models'):
         run([python, '-I', '-c', VOICE_MODEL_CHECK, root/'bundle/models/faster-whisper-small'], root, verify_env)
+    if lock.get('hipan'):
+        run([python, '-I', '-c', HIPAN_CHECK, root/HIPAN_DIR], root, verify_env)
     (root/'connection.json').write_text(json.dumps(config, indent=2)+'\n')
     (root/'launch.py').write_text(LAUNCHER)
     shutil.copyfile(bundle/'apps/agent/installer/jetson_autostart.py', root/'autostart.py')

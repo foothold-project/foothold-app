@@ -7,7 +7,7 @@ on_robot_state() must receive real bridge feedback before Core can allow motion.
 """
 
 from .history import History
-from .metrics import GAIT_MESSAGE, advertised, attach, gait_message
+from .metrics import GAIT_MESSAGE, GOAL_NAV, advertised, attach, gait_message
 from foothold_agent.safety.lock_log import (AGENT_CAUSES, HOLD_CAUSES, SCREEN_END_CAUSES, SERVER_CAUSES,
                                              STALE_CAUSES, server_cause)
 import asyncio
@@ -120,6 +120,7 @@ class Session:
         self.last_report = float("-inf")
         self.server_metrics = False  # 서버 ping 이 알린 연결에서만 AgentState.metrics
         self.server_gait_message = False  # 같은 방식으로 gait_result.message
+        self.server_goal_nav = False  # 같은 방식으로 goal.state nav · nav_why
         self.voice_settings = None  # 서버 로봇 설정의 주기 알림 (t='voice.settings', 연결이 바뀌어도 마지막 값을 둔다)
         self._produced_metrics = None
         self._telemetry = None
@@ -478,6 +479,7 @@ class Session:
         self.connected = True
         self.server_metrics = False  # 새 연결 (되돌린 서버일 수 있음) 은 다시 알릴 때까지 싣지 않는다
         self.server_gait_message = False
+        self.server_goal_nav = False
         self.stop_ref = 0  # a new transport cannot acknowledge an earlier server epoch
         self.reconnect_required = False
         self.protocol_rejected = False
@@ -966,6 +968,7 @@ class Session:
         if kind == 'ping':
             self.server_metrics = advertised(frame)
             self.server_gait_message = advertised(frame, GAIT_MESSAGE)
+            self.server_goal_nav = advertised(frame, GOAL_NAV)
         if kind == 'ping' and isinstance(ping_id, str) and 0 < len(ping_id) <= 64:
             return Effects(effects.motion, effects.messages + ({'t': 'ping', 'ping_id': ping_id},))
         return effects

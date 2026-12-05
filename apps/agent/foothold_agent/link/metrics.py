@@ -22,6 +22,7 @@ RATE_KEYS = {'cam': 'cam_fps', 'lidar': 'lidar_hz', 'depth': 'depth_fps', 'imu':
 PRODUCER_KEYS = ('cam_latency_ms', 'cam_fps', 'lidar_hz', 'depth_fps', 'imu_hz', 'policy_hz')
 FEATURE = 'metrics'   # 서버 ping 의 features 에 이 이름이 있으면 그 연결에서만 metrics 를 싣는다
 GAIT_MESSAGE = 'gait_message'   # 같은 방식: 알린 연결에서만 gait_result.message 를 싣는다
+GOAL_NAV = 'goal_nav'   # 같은 방식: 알린 연결에서만 goal.state 에 nav · nav_why (HiPAN · 격자와 까닭) 를 싣는다
 
 
 def finite(value):
@@ -88,6 +89,14 @@ def gait_message(state, supported):
     if not supported and isinstance(result, dict) and 'message' in result:
         state['gait_result'] = {k: v for k, v in result.items() if k != 'message'}
     return state
+
+
+def goal_nav(frames, supported):
+    """알리지 않은 서버 (옛 판) 로는 goal.state 의 nav · nav_why 를 빼고 보낸다 (extra=forbid 로 목표 상태가 거절되지 않게)."""
+    if supported:
+        return tuple(frames)
+    return tuple({k: v for k, v in f.items() if k not in ('nav', 'nav_why')}
+                 if isinstance(f, dict) and f.get('t') == 'goal.state' else f for f in frames)
 
 
 def attach(state, produced, supported, rates=RATES):

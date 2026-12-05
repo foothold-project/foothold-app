@@ -43,3 +43,21 @@ def test_voice_goal_is_a_goal_source(tmp_path, caplog, monkeypatch):
     monkeypatch.setattr(hipan, 'loaded', lambda env=None: (True, 'ok'))
     assert hipan.navigator('voice_goal') == 'hipan' and hipan.navigator('mission') == 'hipan'
     assert hipan.navigator('voice') is None   # 직접 조종 음성 (막대) 은 그대로
+
+
+def test_select_gives_nav_and_why_for_the_screen(caplog):
+    """12/05 final4 막음 1: 고른 항법과 까닭을 함께 (goal.state nav · nav_why). 목표 길이 아니면 화면 칸 없음."""
+    with caplog.at_level(logging.INFO, logger='foothold_agent.policy.hipan'):
+        assert hipan.select('goal', 'g1', env={}) == ('grid', 'hipan_not_installed')
+        assert hipan.select('goal', 'g2', nav='grid', why='hipan_load_OSError') == ('grid', 'hipan_load_OSError')
+    assert hipan.goal_nav('grid', 'hipan_not_installed') == {'nav': 'grid', 'nav_why': 'hipan_not_installed'}
+    assert hipan.goal_nav('hipan', 'ok') == {'nav': 'hipan', 'nav_why': 'ok'}
+    assert hipan.goal_nav(None, 'direct_control') == {}
+    assert len(hipan.goal_nav('grid', 'x' * 80)['nav_why']) == 48
+
+
+def test_old_server_frames_drop_nav_fields():
+    from foothold_agent.link.metrics import goal_nav
+    frames = [{'t': 'goal.state', 'state': 'moving', 'nav': 'grid', 'nav_why': 'hipan_not_installed'}, {'t': 'state', 'nav': 1}]
+    assert goal_nav(frames, False) == ({'t': 'goal.state', 'state': 'moving'}, {'t': 'state', 'nav': 1})
+    assert goal_nav(frames, True) == tuple(frames)

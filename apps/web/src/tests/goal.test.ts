@@ -13,7 +13,7 @@ vi.mock('../rt', () => ({
     link: () => f.link,
   },
 }));
-import { GOAL_END_MS, GOAL_REASON, GOAL_SEND_Z, GOAL_TEXT, activeGoal, cancelGoal, drawMarks, goalBusy, goalLine, goalOf, popGoal, resetGoals, sendGoal } from '../goal';
+import { GOAL_END_MS, GOAL_REASON, GOAL_SEND_Z, GOAL_TEXT, activeGoal, cancelGoal, drawMarks, goalBusy, goalLine, goalOf, navLine, popGoal, resetGoals, sendGoal } from '../goal';
 
 const frame = (m: Record<string, unknown>) => { for (const g of f.goal) g(m); };
 const rtSet = (id: string, p: Partial<{ lease: string | null; stop: { n: number } | null; state: { latched?: boolean; remote_held?: boolean } | null }>) => {
@@ -245,5 +245,25 @@ describe('W123 goal.ts LINK_LOST (mai 01:59)', () => {
     const g = goalOf('r7')!;
     expect(activeGoal('r7')).toBeNull(); expect(g.reason).toBe('LINK_LOST');
     expect(goalLine(g)!.text).toBe('연결 끊김 · 목표 멈춤');
+  });
+});
+
+describe('판 1.5 goal.state nav · nav_why (HiPAN 묶음 12/05 · Codex final4 막음 1)', () => {
+  it('START 목표가 모델 없음으로 격자 길이면 가는 줄 뒤에 까닭 · HiPAN 이면 그대로 · 옛 서버(칸 없음)도 그대로', () => {
+    const id = sendGoal('r7', ASK)!;
+    frame({ t: 'goal.state', robot_id: 'r7', goal_id: id, state: 'moving', reason: null, path: null, remaining_m: 12, policy: 'start', nav: 'grid', nav_why: 'hipan_not_installed' });
+    expect(goalLine(goalOf('r7'))!.text).toBe('목표점으로 가는 중 · 남은 12.0 m · 격자 길 (HiPAN 모델 없음)');
+    frame({ t: 'goal.state', robot_id: 'r7', goal_id: id, state: 'moving', reason: null, path: null, remaining_m: 11, policy: 'start' });
+    expect(goalLine(goalOf('r7'))!.text).toBe('목표점으로 가는 중 · 남은 11.0 m · 격자 길 (HiPAN 모델 없음)');   // 칸 없는 프레임은 앞 값을 둔다
+    frame({ t: 'goal.state', robot_id: 'r7', goal_id: id, state: 'moving', reason: null, path: null, remaining_m: 10, policy: 'start', nav: 'hipan', nav_why: 'ok' });
+    expect(goalLine(goalOf('r7'))!.text).toBe('목표점으로 가는 중 · 남은 10.0 m');
+  });
+  it('까닭 글: 못 읽음 · 판 다름 · 관측 없음, AME-2 (원래 격자) 는 말하지 않음', () => {
+    expect(navLine('grid', 'hipan_load_OSError')).toBe('격자 길 (HiPAN 모델 못 읽음)');
+    expect(navLine('grid', 'hipan_sha_mismatch')).toBe('격자 길 (HiPAN 모델 판 다름)');
+    expect(navLine('grid', 'hipan_obs_missing')).toBe('격자 길 (HiPAN 관측 없음)');
+    expect(navLine('grid', 'hipan_gait_ame2')).toBeNull();
+    expect(navLine('hipan', 'ok')).toBeNull();
+    expect(navLine(undefined, undefined)).toBeNull();
   });
 });

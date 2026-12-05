@@ -9,7 +9,8 @@
           "items": {
             "enum": [
               "metrics",
-              "gait_message"
+              "gait_message",
+              "goal_nav"
             ],
             "type": "string"
           },

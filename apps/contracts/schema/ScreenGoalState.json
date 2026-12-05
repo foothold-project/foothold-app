@@ -100,6 +100,34 @@
       "default": null,
       "title": "Marks"
     },
+    "nav": {
+      "anyOf": [
+        {
+          "enum": [
+            "hipan",
+            "grid"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Nav"
+    },
+    "nav_why": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Nav Why"
+    },
     "path": {
       "anyOf": [
         {

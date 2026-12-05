@@ -137,7 +137,8 @@ class DriveSession(Session):
             state = self._settle_scan_restore() or state
         effects = super()._finish(actions, state=state)
         if self.goal is not None and self.goal.outgoing and self.connected:
-            effects, self.goal.outgoing = Effects(effects.motion, effects.messages + tuple(self.goal.outgoing)), []
+            from foothold_agent.link.metrics import goal_nav
+            effects, self.goal.outgoing = Effects(effects.motion, effects.messages + goal_nav(self.goal.outgoing, getattr(self, 'server_goal_nav', False))), []
         return effects
 
     def scanning(self):
