@@ -2,7 +2,7 @@
 // 좌표 = 지도 world 좌표(m, x 동 · y 북 · z 위). GLB 는 glTF 규약(+Y 위)이라 (x, y, z)gltf → (x, −z, y) 로 한 번 바꾼다.
 // 로봇 자리(실시간 위치, 2D 와 같은 값 · 같은 색 규칙)와 점검 지점(지도 요소 waypoints)을 같은 좌표로 얹는다. 3D 파일엔 조명이 없어 환경광 + 위 방향광.
 import { clayBox, dropSimBoxes, simBoxes, withDraco } from '../clay3d';
-import { mapLook, framePreview } from '../maplook';
+import { mapLook } from '../maplook';
 import { lightNow, SITE_TEX_GLB } from '../proto/site';
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
@@ -154,13 +154,12 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
         gl.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
         gl.outputColorSpace = THREE.SRGBColorSpace;
         el.prepend(canvas);
-        const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(still ? 40 : SITE_FOV, 1, 0.1, 500);
+        const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(SITE_FOV, 1, 0.1, 500);
         cam.up.set(0, 0, 1);
         const z = floorZ(root, v);   // 무리에 넣기 전(glTF 좌표의 y = world z)
         const model = worldGroup(); model.add(root); scene.add(model);
         const look = mapLook(gl, scene, root, model, z, v);   // 보기 칸도 미리 보기와 같은 컬러 결(팀장 12/03 22:30 「컬러 3D」 · 회색 점토 빛 뺌)
         const box = clayBox(model), c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
-        const preview = still ? framePreview(box, z) : null;
         const marks = new THREE.Group(); scene.add(marks);
         const orbit = sceneOrbit(cam, canvas, 2, Math.max(size.x, size.y, size.z) * 3);   // 앱 3D 조작 한 곳(orbit3 · 같은 끌기 · 휠 · 팀장 12/03 21:19)
         orbit.enableDamping = false; orbit.maxPolarAngle = Math.PI / 2 - 0.05;   // 그리기는 움직일 때만(change) · 바닥 아래로 못 감
@@ -168,12 +167,11 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
         const draw = () => { if (!look.textured) scene.background = color('--bg', '#0B0E11'); gl.render(scene, cam); };
         const view = (top: boolean) => {
           const d = Math.max(size.x, size.y, 6);
-          const north = !still && !top ? northShot(box, z, cam.aspect) : null;
+          // 미리 보기(still)도 지도 열기 3D 보기와 같은 첫 시점(팀장 12/04 05:06 정한 각도 · 12/05 16:30 「처음에 두고 3D 로 볼 수 있게」)
+          const north = !top ? northShot(box, z, cam.aspect) : null;
           if (top) cam.position.set(c.x, c.y - 0.01, z + d * 1.1);
-          else if (preview) cam.position.copy(preview.position);
           else cam.position.copy(north!.position);
-          if (preview && !top) orbit.target.copy(preview.target);
-          else if (north) orbit.target.copy(north.target);
+          if (north) orbit.target.copy(north.target);
           else orbit.target.set(c.x, c.y, z);
           // 먼 평면: 큰 판(52 만 m² · 160 만 m²)은 카메라가 500 m 보다 멀어 모형 먼 쪽이 가로로 잘렸음 → 카메라 거리 + 모형 대각선까지
           const far = farFor(cam.position.distanceTo(orbit.target), Math.hypot(size.x, size.y)); cam.far = far; cam.near = Math.max(0.1, far / 20000); cam.updateProjectionMatrix();
@@ -194,7 +192,7 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
         };
         orbit.addEventListener('start', () => cancelAnimationFrame(fly));   // 끌거나 휠 = 그 자리에서 멈추고 손을 넘김
         orbit.addEventListener('change', () => { const f = farFor(cam.position.distanceTo(orbit.target), Math.hypot(size.x, size.y)); if (Math.abs(f - cam.far) > 1) { cam.far = f; cam.near = Math.max(0.1, f / 20000); cam.updateProjectionMatrix(); } draw(); });
-        let first = !still && !top;   // 첫 크기를 안 뒤 그 가로세로비로 첫 시점을 다시 잼(칸 꽉)
+        let first = !top;   // 첫 크기를 안 뒤 그 가로세로비로 첫 시점을 다시 잼(칸 꽉)
         const fit = () => {
           const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return;
           gl.setSize(w, h);

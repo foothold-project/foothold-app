@@ -8,6 +8,7 @@ import { inApp } from '../../screens';
 import { useLang, type Lang } from '../../lang';
 import { Map3D, modelOf } from '../map3d';
 import { factoryDemo } from '../mapbase';
+import { factoryFrame } from '../u4/simcam';
 import { ClayMap } from './clay';
 import { areaText, byLevel, purposeOf, howMade, isVersion, md, meters, nogo, picFloor, placeFail, floorTaken, type Kind, type Msg, type Place, type useTree } from '../maps';
 import { Thumb } from '../mapthumb';
@@ -426,6 +427,7 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
   // 큰 칸 = 고르기 칸 꼴 렌더(pick · 팀장 12/04 05:06 「지도 열기 3D 보기」 각도 · 정북 42° · 공동구는 걷는 길 로봇 눈높이 · 그림을 바꾸지 말 것, 12/05 질책) · 없으면 퍼스펙 · 없으면 지금 3D 자산
   // 되돌린 판(copied_from_id)은 되돌린 대상 판 렌더를 이어 씀(map-version 35cf588fe)
   const pick = useRender(v?.id, 'pick', v?.copied_from_id), pers = useRender(v?.id, 'persp', v?.copied_from_id), persp = pick === null || pers === null ? null : pick ?? pers;
+  const glb = useRender(v?.id, 'glb', v?.copied_from_id);
   const cells = useVoxelCloud(v && voxelOf(v) && persp === undefined ? v.id : undefined);   // 렌더 없는 3D 지도 파일 판 = 서버 칸 점(지도 다듬기 28)
   const none = !!t.tree && !blds.length;
   // D13: 머리 「새 지도 만들기」 없음 · 지도 없는 층을 고르면 오른쪽 「지도 스캔」(그 층의 u7_6) · 층이 없으면 현장 목록 위 「추가」 로 먼저 등록
@@ -513,6 +515,7 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
         {/* 시안 u7_1 「3D 보기 · 미리 보기」: 판에 서버 3D 모형이 있으면 그 모형(Map3D still), 없으면 판의 2D 그림을 점토로 세운 비스듬한 위 시점(ClayMap). 시뮬 월드 · 로봇 실시간은 그리지 않음(팀장 22:37).
             판이 없는 층 = 시안 u11_7 꼴 빈 칸(그림 · 제목 · 글), 숫자 없음 */}
         <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' }} data-u7-preview>{v && persp === null ? null
+          : v && persp && modelOf(v) && no3 !== v.id && (glb || factoryDemo(cur && { ...cur, floor: fl }) || factoryFrame(v)) ? <Map3D key={v.id} v={v} factory={factoryDemo(cur && { ...cur, floor: fl }) || factoryFrame(v)} robots={[]} still missing={() => setNo3(v.id)} />   // 컬러 모형이 있는 판 = 같은 각도로 시작하는 실시간 3D(끌어 돌리기 · 휠 확대 · 팀장 12/05 16:30)
           : v && persp ? <img className="u7-render" src={persp} alt="" data-render="persp" />
           : v && voxelOf(v) && cells ? <CloudPreview cloud={{ file: new File([], v.label || fl.name), format: 'ply', ...cells }} bare />   // 지도 다듬기 28: 3D 지도 파일 판 = 등록 때 본 높이색 점 미리 보기 그대로(회색 지형 대신)
           : v && modelOf(v) && no3 !== v.id ? <Map3D key={v.id} v={v} factory={factoryDemo(cur && { ...cur, floor: fl })} robots={[]} still missing={() => setNo3(v.id)} />
