@@ -45,3 +45,22 @@ def test_blocked_reasons_pick_the_blocked_sentence():
     assert {'NO_PATH', 'BLOCKED'} <= runner.GOAL_BLOCKED and 'NO_POSE' not in runner.GOAL_BLOCKED
     assert runner.CUES['goal-blocked'] == ('앞이 막혀 갈 수 없습니다.', ('goal-blocked',))
     assert runner.CUES['goal-failed'][1] == ('goal-failed',)
+
+
+@pytest.mark.parametrize('cls', [SimGoal, RealGoal])
+def test_follow_person_lost_cancel_is_spoken(cls):
+    # 「따라와」 (12/06): 서버가 PERSON_LOST 로 끊은 음성 목표는 cancelled 여도 대답 줄에 (그 밖의 취소는 조용)
+    fake = SimpleNamespace(voice_goals={'a', 'b'}, goal=None, outgoing=[], on_state=None)
+    call(cls, fake, 'a', 'cancelled', 'REPLACED')
+    call(cls, fake, 'b', 'cancelled', 'PERSON_LOST')
+    assert list(voice.GOAL_FAILS) == ['PERSON_LOST']
+    assert runner.CUES['follow-lost'] == ('사람을 놓쳐서 멈췄습니다.', ('follow-lost',))
+
+
+def test_follow_speed_cap_lowers_the_goal_follower():
+    from foothold_agent.mujoco_bridge.route import GoalFollower, follow_caps
+    assert follow_caps({'speed_max': .5}) == {'caps_vx': .5}
+    assert follow_caps({}) is None and follow_caps({'speed_max': float('nan')}) is None and follow_caps({'speed_max': 9}) is None
+    for mode in ('start', 'factory'):
+        plain = GoalFollower(mode).max_vx   # start 1.2 · factory 0.4: 상한은 낮추기만
+        assert GoalFollower(mode, limits=follow_caps({'speed_max': .5})).max_vx == min(.5, plain)

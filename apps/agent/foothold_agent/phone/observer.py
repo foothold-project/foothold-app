@@ -251,7 +251,7 @@ class Observer:
             elif f.get('t') == 'goal.cancel' and self.connected and self.goal is not None:
                 if f.get('last') is True and f.get('reason') == 'CANCELLED':
                     self.goal.drop_last(f.get('goal_id'))  # 화면 Delete: 마지막 점만
-                elif f.get('reason') in ('HAND', 'STOP', 'REMOTE', 'LEASE_LOST', 'REPLACED', 'CANCELLED'):
+                elif f.get('reason') in ('HAND', 'STOP', 'REMOTE', 'LEASE_LOST', 'REPLACED', 'CANCELLED', 'PERSON_LOST'):
                     self.goal.cancel(f['reason'], f.get('goal_id'))
             elif f.get('t') == 'cmd' and self.connected:
                 self._server_cmd(f)

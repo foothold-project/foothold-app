@@ -209,6 +209,8 @@ async def obey(realtime, robot_id, msg):
         return await goal_move(realtime, rid, peer, msg, previous)
     if msg.command == 'go_to':  # 「가방으로 가」 (detect-2216): 앞 카메라 박스 + D435i 거리 → 몸 기준 (x, y) 목표, 같은 목표 길
         return await goal_to(realtime, rid, peer, msg, previous)
+    if msg.command == 'follow':  # 「따라와」 (12/06 04:32): 같은 탐지 (사람 박스 + 깊이) · 같은 몸 기준 목표 길을 되풀이
+        return await follow(realtime, rid, peer, msg, previous)
     if msg.command in DRIVES:  # 이동 (팀장 12/04 01:59 「앞으로 가 · 돌아 도 반드시」): 그 명령 동안만 음성 주인
         return await drive(realtime, rid, peer, msg, previous)
     if latched and holder is not None and not r.transfer:
@@ -392,6 +394,225 @@ async def goal_finish(realtime, rid, peer, voice, previous, lease_id, goal_id, l
             await asyncio.sleep(POLL_S)
     finally:
         active(realtime, rid).discard(goal_id)
+    give_back(realtime, rid, voice, previous)
+
+
+# 「헤이 풋홀드, 따라와」 · 「Follow Me」 (팀장 12/06 04:32). 앞 카메라 사람 박스 (detect.boxes '사람') + D435i 거리로
+# 말한 사람 (처음엔 가장 가까운 사람) 을 잡아 FOLLOW_GAP_M 떨어져 따라간다. 목표는 「X 로 가」 와 같은 몸 기준 AgentGoal 을
+# 새 자리마다 다시 내고 (앞 목표는 REPLACED), speed_max 를 실어 에이전트가 HiPAN 대신 격자 A* (깊이 막힘) 로 이 속도까지만 간다.
+# 사람 STOP · 앱 STOP · 리모컨 · 「멈춰 / 그만 따라와」 (stop_ref · voice_stops) 가 늘 이긴다 (drive_loop 의 mine 과 같은 검사).
+# 놓치면 FOLLOW_HOLD_S 뒤 그 자리에 서서 (목표 취소) 계속 찾고, FOLLOW_LOST_S 넘게 못 찾으면 PERSON_LOST 로 끝낸다
+# (에이전트가 「사람을 놓쳐서 멈췄습니다」).
+FOLLOW_NAME = '사람'
+FOLLOW_GAP_M = 1.0        # 사람과 둘 거리 (팀장 「1 m 안팎」)
+FOLLOW_TOL_M = 0.3        # 사람까지 FOLLOW_GAP_M + 이 안이면 서서 기다림
+FOLLOW_SPEED_MAX = 0.5    # m/s (낮은 상한)
+FOLLOW_EVERY_S = 0.6      # 목표를 새로 내는 가장 짧은 간격 (길 찾기를 쉴 틈 없이 다시 하지 않게)
+FOLLOW_MOVE_M = 0.25      # 사람 자리가 이만큼 넘게 바뀌어야 새 목표
+FOLLOW_HOLD_S = 1.0       # 놓친 뒤 이만큼 지나면 목표를 끊고 제자리에 서서 찾음
+FOLLOW_LOST_S = 8.0       # 이만큼 넘게 못 찾으면 멈추고 말로 알림
+FOLLOW_JUMP_M = 1.2       # 이어 잡기: 앞 자리에서 이 + 지난 시간 × 1.5 m/s 안의 사람만 같은 사람
+FOLLOW_MAX_S = 900.0      # 한 번 따라가기 상한 (15 분)
+# 제자리 돌기 (시뮬 그림 12/06: 가까이 선 채 사람이 옆으로 빠지면 D435i 69° 밖이라 서 있기만 해서는 다시 못 봄).
+# 가까워 서 있는 동안 사람이 FOLLOW_FACE_DEG 넘게 옆이면 그쪽으로, 놓친 동안은 마지막 본 쪽으로 제자리에서 돈다.
+FOLLOW_FACE_DEG = 20.
+FOLLOW_TURN_WZ = 0.5      # rad/s (음성 돌기와 같은 값)
+
+
+def person_at(box, source):
+    """사람 박스 → 몸 기준 사람 자리 (x 앞, y 왼쪽, m). 거리 없으면 None."""
+    from .detect import body_point
+    return body_point(box, source, standoff=0.)
+
+
+def pick_person(boxes, source, last=None, since=0.):
+    """따라갈 사람 하나 (박스, 자리) 또는 (None, None). 처음 (last 없음) 은 가장 가까운 사람 (말한 사람이 보통 로봇 앞
+    가까이), 그 뒤는 앞 자리 (몸 기준, 그 사이 로봇이 움직인 몫은 어림에 넣지 않음) 에서 가장 가까운 사람, 너무 멀면 놓침."""
+    seen = [(b, p) for b in boxes if b.get('label') == FOLLOW_NAME for p in (person_at(b, source),) if p is not None]
+    if not seen:
+        return None, None
+    if last is None:
+        return min(seen, key=lambda bp: math.hypot(*bp[1]))
+    box, point = min(seen, key=lambda bp: math.dist(bp[1], last))
+    return (box, point) if math.dist(point, last) <= FOLLOW_JUMP_M + since * 1.5 else (None, None)
+
+
+def reported_pose(peer):
+    """에이전트가 보고한 자리 (x, y, yaw) (reported_yaw 와 같은 칸) 또는 None."""
+    for key in ('location', 'pose'):
+        pose = peer.state.get(key)
+        if isinstance(pose, dict) and all(isinstance(pose.get(k), (int, float)) and math.isfinite(pose[k]) for k in ('x', 'y', 'yaw')):
+            return pose['x'], pose['y'], pose['yaw']
+    return None
+
+
+def placed(pose, point):
+    """몸 기준 점 → 보고 자리의 판 (로봇이 움직여도 같은 사람 자리는 같은 값). pose 없으면 몸 기준 그대로."""
+    if pose is None:
+        return point
+    x, y, yaw = pose
+    return (x + point[0] * math.cos(yaw) - point[1] * math.sin(yaw), y + point[0] * math.sin(yaw) + point[1] * math.cos(yaw))
+
+
+def follow_goal(point):
+    """사람 자리 → 몸 기준 목표 (사람 쪽으로 FOLLOW_GAP_M 모자라게) 또는 None (이미 가까움)."""
+    far = math.hypot(*point)
+    if far <= FOLLOW_GAP_M + FOLLOW_TOL_M:
+        return None
+    k = (far - FOLLOW_GAP_M) / far
+    return round(point[0] * k, 2), round(point[1] * k, 2)
+
+
+async def follow(realtime, rid, peer, msg, previous):
+    """「따라와」: 말 뒤 첫 탐지에서 사람을 잡으면 음성 주인 lease 로 follow_loop 를 띄운다. 못 보면 not_seen (사람 없음) ·
+    no_depth (거리 못 잼), 움직이지 않는다."""
+    detect = getattr(getattr(realtime, 'drive_media', None), 'detect', None)
+    if detect is None:
+        return C.AgentVoiceCommandResult(delivered=False, reason='not_seen')
+    boxes, source = await detect.boxes(rid, FOLLOW_NAME)
+    box, point = pick_person(boxes, source)
+    log.info('voice follow start people=%s point=%s', len(boxes), point)
+    if point is None:
+        return C.AgentVoiceCommandResult(delivered=False, reason='no_depth' if boxes else 'not_seen')
+    lease_id = await take_voice(realtime, rid, peer, previous)
+    if not isinstance(lease_id, str):
+        return lease_id
+    voice = voice_actor(rid)
+    r = realtime.arbiter.robot(rid)
+    stopped = human_stop(realtime, rid) or r.stop_ref != realtime.__dict__.get('voice_stop_refs', {}).get(rid, r.stop_ref)
+    if stopped or not (r.holder and r.holder.actor == voice and r.holder.lease_id == lease_id) or r.transfer:
+        give_back(realtime, rid, voice, previous)
+        return C.AgentVoiceCommandResult(delivered=False, reason='latched' if stopped else 'refused')
+    # 첫 0 (goal_move 와 같음): 에이전트가 이 lease 의 조종 길을 연 뒤에 목표를 받게
+    realtime.apply(realtime.arbiter.cmd(rid, voice, lease_id, r.holder.seq + 1, [0, 0, 0]))
+    detect.follow[rid] = box
+    background(realtime, follow_loop(realtime, rid, peer, voice, previous, lease_id, detect, point))
+    return C.AgentVoiceCommandResult(delivered=True, reason='voice')
+
+
+async def follow_loop(realtime, rid, peer, voice, previous, lease_id, detect, point):
+    from .leases import LeaseError
+    arbiter = realtime.arbiter
+    r = arbiter.robot(rid)
+    goals = realtime.__dict__.setdefault('goals', {})
+    stopped = asyncio.Event()
+    stops = realtime.__dict__.setdefault('voice_stops', {})
+    stops[rid] = stopped
+    stop_ref = realtime.__dict__.get('voice_stop_refs', {}).get(rid, r.stop_ref)
+    token = object()
+    active(realtime, rid).add(token)
+    loop = asyncio.get_running_loop()
+    start = seen_at = beat = loop.time()
+    sent_at, sent_to, goal_id, why = -math.inf, None, None, 'stopped'
+    last = point
+
+    def mine():
+        return (not stopped.is_set() and r.stop_ref == stop_ref and not r.user_stop
+                and r.holder is not None and r.holder.actor == voice and r.holder.lease_id == lease_id
+                and not r.transfer and not peer.closing and peer.state.get('latched') is False
+                and peer.state.get('remote_held') is not True and realtime.agents.get(rid) is peer)
+
+    spin = 0.   # 제자리 돌기 rad/s (0 이면 안 돎): 따로 도는 turner 가 DRIVE_TICK_S 마다 cmd 로 보낸다
+
+    async def turner():
+        was = False
+        while mine():
+            if spin and not (goal_id is not None and goals.get(rid) == goal_id):   # 목표가 가는 동안은 목표가 돌림
+                realtime.apply(arbiter.cmd(rid, voice, lease_id, r.holder.seq + 1, [0, 0, spin]))
+                was = True
+            elif was:
+                realtime.apply(arbiter.cmd(rid, voice, lease_id, r.holder.seq + 1, [0, 0, 0]))
+                was = False
+            await asyncio.sleep(DRIVE_TICK_S)
+    turning = asyncio.get_running_loop().create_task(turner())
+
+    def send(x, y):
+        nonlocal goal_id
+        goal_id = str(uuid4())
+        body = C.AgentGoal(goal_id=goal_id, frame='body', x=x, y=y, speed_max=FOLLOW_SPEED_MAX,
+                           request_id='follow-' + goal_id[:8], lease_id=lease_id).model_dump(mode='json')
+        if realtime.blocked_agent_control(peer, body):
+            return False
+        realtime.put(peer, body)
+        goals[rid] = goal_id
+        return True
+
+    try:
+        while mine():
+            now = loop.time()
+            if now - start > FOLLOW_MAX_S:
+                why = 'time'
+                break
+            if now - beat >= GOAL_BEAT_S:   # 목표 동안 음성 lease 맥박 (goal_finish 와 같음)
+                beat = now
+                try:
+                    arbiter.heartbeat(rid, voice, lease_id, r.holder.seq + 1, neutral=True)
+                except LeaseError:
+                    break
+            if point is not None:
+                goal = follow_goal(point)
+                side = math.degrees(math.atan2(point[1], point[0]))
+                spin = math.copysign(FOLLOW_TURN_WZ, side) if goal is None and abs(side) > FOLLOW_FACE_DEG else 0.
+                if goal is None:
+                    if goals.get(rid) == goal_id and goal_id is not None:
+                        realtime.cancel_goal(rid, 'CANCELLED', goal_id)   # 1 m 안팎: 서서 기다림 (옆이면 그쪽으로 돎)
+                    sent_to = None
+                else:
+                    # 같은 판 (보고 자리) 에서 견준다: 몸 기준으로 견주면 로봇이 걷기만 해도 새 목표가 나가 매번 다시 찾음 (시뮬 그림 12/06)
+                    where = placed(reported_pose(peer), goal)
+                    if now - sent_at >= FOLLOW_EVERY_S and (
+                            sent_to is None or goals.get(rid) != goal_id or math.dist(where, sent_to) > FOLLOW_MOVE_M):
+                        if not send(*goal):
+                            why = 'refused'
+                            break
+                        sent_at, sent_to = now, where
+            boxes, source = await detect.boxes(rid, FOLLOW_NAME)
+            if not mine():
+                break
+            box, found = pick_person(boxes, source, point if point is not None else last, loop.time() - seen_at)
+            if found is not None:
+                point = last = found
+                seen_at = loop.time()
+                detect.follow[rid] = box
+                continue
+            if point is not None:
+                last = point
+            point = None
+            gone = loop.time() - seen_at
+            if gone >= FOLLOW_HOLD_S:
+                if goal_id is not None and goals.get(rid) == goal_id:
+                    realtime.cancel_goal(rid, 'CANCELLED', goal_id)   # 제자리에 서서 찾음
+                    sent_to = None
+                spin = math.copysign(FOLLOW_TURN_WZ, last[1] or 1.)   # 마지막 본 쪽 (왼쪽 +) 으로 제자리 돌며 찾음
+            if gone >= FOLLOW_LOST_S:
+                why = 'lost'
+                break
+            await asyncio.sleep(POLL_S)
+    except Exception:
+        log.exception('voice follow failed')
+        why = 'error'
+    finally:
+        spin = 0.
+        turning.cancel()
+        if stops.get(rid) is stopped:
+            del stops[rid]
+        detect.follow.pop(rid, None)
+        if r.holder is not None and r.holder.actor == voice and r.holder.lease_id == lease_id:
+            realtime.apply(arbiter.cmd(rid, voice, lease_id, r.holder.seq + 1, [0, 0, 0]))   # 돌던 것도 0 으로
+        held = r.holder is not None and r.holder.actor == voice and r.holder.lease_id == lease_id
+        if why == 'lost' and held and not peer.closing:
+            # 말로 알림: 에이전트는 PERSON_LOST 로 끝난 음성 목표를 「사람을 놓쳐서 멈췄습니다」 로 말한다. 서 있는 동안은
+            # 진행 목표가 없어 지금 자리 (몸 0, 0) 목표를 하나 내고 바로 그 까닭으로 끊는다 (움직임 없음)
+            if goals.get(rid) != goal_id or goal_id is None:
+                send(0., 0.)
+            realtime.cancel_goal(rid, 'PERSON_LOST', goal_id)
+        elif goal_id is not None and goals.get(rid) == goal_id:
+            realtime.cancel_goal(rid, 'CANCELLED', goal_id)
+        log.warning('voice follow end why=%s seconds=%.1f', why, loop.time() - start)
+    try:
+        await asyncio.sleep(0.3)
+    finally:
+        active(realtime, rid).discard(token)
     give_back(realtime, rid, voice, previous)
 
 

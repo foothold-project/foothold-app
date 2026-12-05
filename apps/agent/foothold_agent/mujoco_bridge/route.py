@@ -722,6 +722,12 @@ def body_point(pose, x, y, yaw=None):
     return (px + c * x - s * y, py + s * x + c * y, None if yaw is None else math.atan2(math.sin(pyaw + yaw), math.cos(pyaw + yaw)))
 
 
+def follow_caps(frame):
+    """AgentGoal.speed_max (「따라와」 12/06): GoalFollower 상한 (caps_vx, 낮추기만) 또는 None."""
+    v = frame.get('speed_max')
+    return {'caps_vx': float(v)} if type(v) in (int, float) and math.isfinite(v) and 0 < v <= 1.5 else None
+
+
 class GoalFollower:
     """scenario.js createScenarioRunner 의 찍은 곳 가기 (goal=true) 한 갈래.
 

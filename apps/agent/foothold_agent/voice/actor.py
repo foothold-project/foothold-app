@@ -24,7 +24,7 @@ VOICE_USER = 'robot-voice'
 COMMAND_KO = {'forward': '전진', 'back': '후진', 'left': '왼쪽 옆걸음', 'right': '오른쪽 옆걸음', 'turn_left': '왼쪽 돌기',
               'turn_right': '오른쪽 돌기', 'turn_around': '뒤로 돌기', 'stop': '정지', 'resume': '재개', 'return': '복귀',
               'sit': '앉기', 'stand': '일어서기', 'lie_down': '엎드리기', 'status': '상태 알림', 'pair_qr': 'QR 등록',
-              'go_to': '물체로 가기'}   # 「가방으로 가」 (detect-2216)
+              'go_to': '물체로 가기', 'follow': '사람 따라가기'}   # 「가방으로 가」 (detect-2216) · 「따라와」 (12/06)
 OUTCOME_KO = {'done': '했습니다', 'stopped': '했습니다', 'held': '안 함 (다른 사람이 조종 중)',
               'run_active': '안 함 (임무 중)', 'latched': '안 함 (정지 잠김, 앱에서 정지 풀기)',
               'interrupted': '하다가 멈춤 (정지 · 조종권 바뀜)', 'unsupported': '안 함 (앱에서 해 주세요)',
@@ -244,7 +244,7 @@ class Actor:
                 outcome = self.status()
             elif command in ('sit', 'lie_down') and result.get('posture') == 'stand_down':
                 outcome = self.busy_reason() or await self._posture('stand_down')
-            elif (result.get('distance_m') or result.get('angle_deg') or command == 'go_to'
+            elif (result.get('distance_m') or result.get('angle_deg') or command in ('go_to', 'follow')
                   or (command == 'turn_around' and self.forward is not None)):
                 # 숫자 명령 (12/05 「2m 전진해 · 90 도 돌아」) · 뒤돌아 (180 도): 실기 설치 길과 같은 서버 음성 주인 길
                 # (목표 이동 · 자세 각도를 보며 돌기). 시간만으로 돌면 뒤돌아가 154 ~ 164 도 (12/05 시뮬)

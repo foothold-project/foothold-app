@@ -371,6 +371,20 @@
           "title": "Request Id",
           "type": "string"
         },
+        "speed_max": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 1.5,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Speed Max"
+        },
         "t": {
           "const": "goal",
           "default": "goal",
@@ -524,7 +538,8 @@
             "REMOTE",
             "LEASE_LOST",
             "REPLACED",
-            "CANCELLED"
+            "CANCELLED",
+            "PERSON_LOST"
           ],
           "title": "Reason",
           "type": "string"

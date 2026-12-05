@@ -88,3 +88,16 @@ describe('앞 카메라 박스', () => {
     expect(sock()).toBeUndefined();
   });
 });
+
+describe('「따라와」 따라가는 사람 (12/06 04:32)', () => {
+  it('follow 표시 박스만 다른 색 묶음 (data-detect-follow) · 이름표 「따라가는 사람 · 1.3 m」 · follow 가 참이 아니면 버림', () => {
+    const who = { label: '사람', score: 0.9, x0: 0.4, y0: 0.1, x1: 0.6, y1: 0.95, m: 1.32 };
+    const d = detectOf(frame([{ ...who, follow: true }, { ...who, x0: 0.05, x1: 0.2, follow: 'yes' }]), 'r7')!;
+    expect(d.boxes.map((b) => b.follow)).toEqual([true, undefined]);
+    expect(boxText(d.boxes[0])).toBe('따라가는 사람 · 1.3 m');
+    expect(boxText(d.boxes[1])).toBe('사람 · 1.3 m');
+    act(() => root.render(createElement(DetectOverlay, { d })));
+    expect(box.querySelectorAll('[data-detect-follow]').length).toBe(1);
+    expect(box.querySelector('[data-detect-follow] text')?.textContent).toBe('따라가는 사람 · 1.3 m');
+  });
+});

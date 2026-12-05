@@ -4,6 +4,11 @@
   "additionalProperties": false,
   "description": "One detection on the front picture: x0..y1 are 0..1 of width, height; m is the D435i metres at the box (or none).",
   "properties": {
+    "follow": {
+      "default": false,
+      "title": "Follow",
+      "type": "boolean"
+    },
     "label": {
       "maxLength": 32,
       "minLength": 1,

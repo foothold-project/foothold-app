@@ -191,7 +191,8 @@
             "POSTURE",
             "UNSUPPORTED",
             "BAD_GOAL_OUTPUT",
-            "LINK_LOST"
+            "LINK_LOST",
+            "PERSON_LOST"
           ],
           "type": "string"
         },

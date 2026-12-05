@@ -178,17 +178,36 @@ def engine_from_settings(settings):
     return Engine(python, weights, backend, owl)
 
 
-def body_point(box, source):
-    """Box with metres → (x forward, y left) on the body, STANDOFF_M short of the object. None without metres."""
+def body_point(box, source, standoff=STANDOFF_M):
+    """Box with metres → (x forward, y left) on the body, standoff short of the object. None without metres."""
     m = box.get('m')
     if not m:
         return None
     u = (box['x0'] + box['x1']) / 2
     tan_right = (u - .5) * 2 * math.tan(math.radians(FOV_H.get(source, FOV_H['d435i_rgb']) / 2))
     x, y = m, -m * tan_right          # D435i depth is the distance along the optical axis
-    reach = max(0., math.hypot(x, y) - STANDOFF_M)
+    reach = max(0., math.hypot(x, y) - standoff)
     scale = reach / math.hypot(x, y) if x or y else 0.
     return round(CAMERA_X_M + x * scale, 2), round(y * scale, 2)
+
+
+FOLLOW_SAME = .15   # the followed person on the next picture: person box centre within this (0..1 of the picture)
+
+
+def centre(box):
+    return (box['x0'] + box['x1']) / 2, (box['y0'] + box['y1']) / 2
+
+
+def mark_followed(boxes, followed):
+    """Mark follow on the person box nearest the one the voice follow last picked (screen draws it in another colour)."""
+    if followed is None:
+        return
+    people = [b for b in boxes if b.get('label') == followed.get('label')]
+    if not people:
+        return
+    best = min(people, key=lambda b: math.dist(centre(b), centre(followed)))
+    if math.dist(centre(best), centre(followed)) <= FOLLOW_SAME:
+        best['follow'] = True
 
 
 class Detect:
@@ -203,6 +222,7 @@ class Detect:
         self.queries = {}    # rid -> (korean, english, monotonic until): go_to name for OWLv2 on the next pictures
         self.asked = {}      # rid -> (korean, monotonic until): go_to name shown even when not in engine.shown
         self.wanted = {}     # rid -> monotonic until which a voice go_to keeps detection on without a viewer
+        self.follow = {}     # rid -> person box the voice follow last picked (agent_voice.follow_loop): marked follow on screen
         self.failures = 0
         self.timings = []
 
@@ -233,12 +253,22 @@ class Detect:
     async def target(self, rid, name):
         """Freshest box named name made after this call (waits up to GOAL_WAIT_S): ('ok', (x, y), box) ·
         ('no_depth', None, box) · ('not_seen', None, None)."""
-        if self.off:
+        boxes, source = await self.boxes(rid, name)
+        if not boxes:
             return 'not_seen', None, None
+        best = max(boxes, key=lambda b: (b.get('m') is not None, b['score']))
+        point = body_point(best, source)
+        return ('ok', point, best) if point else ('no_depth', None, best)
+
+    async def boxes(self, rid, name):
+        """Every box named name in the first detection made after this call (waits up to GOAL_WAIT_S):
+        (boxes, rgb_source), ([], None) when not seen. Voice go_to (target) and follow (agent_voice.follow) read this."""
+        if self.off:
+            return [], None
         asked = time.monotonic()
         query = name not in self.engine.labels
         if query and not (self.engine.owl and name in PROMPTS):
-            return 'not_seen', None, None      # no OWLv2 configured: the detector cannot name it
+            return [], None      # no OWLv2 configured: the detector cannot name it
         if query:   # OWLv2 for this one name on the pictures after now; its boxes stay on screen while it lasts
             self.queries[rid] = name, PROMPTS[name], asked + GOAL_WAIT_S + 1
         self.asked[rid] = name, asked + GOAL_WAIT_S + 1
@@ -250,13 +280,11 @@ class Detect:
             if found is not None and found[0] >= asked and (not query or found[2] == name):
                 boxes = [b for b in found[1]['boxes'] if b['label'] == name]
                 if boxes:
-                    best = max(boxes, key=lambda b: (b.get('m') is not None, b['score']))
-                    point = body_point(best, found[1].get('rgb_source'))
-                    return ('ok', point, best) if point else ('no_depth', None, best)
+                    return boxes, found[1].get('rgb_source')
                 if time.monotonic() - asked > .5:   # one fresh picture without it is enough
                     break
             await asyncio.sleep(.03)
-        return 'not_seen', None, None
+        return [], None
 
     async def run(self):
         loop = asyncio.get_running_loop()
@@ -327,6 +355,7 @@ class Detect:
         for b in boxes:
             if b.get('m') is None:
                 b.pop('m', None)
+        mark_followed(boxes, self.follow.get(rid))
         source = self.engine.source + ('_owlv2_b' if query else '')
         header = dict(t='media.detect', version='media/1', robot=rid, epoch=rgb['epoch'], episode_id=None,
                       channel=CHANNEL, source=source, seq=rgb['seq'], captured_at=rgb['captured_at'],

@@ -49,6 +49,7 @@ CUES = {
     # 음성 목표 이동 실패 (12/05 21:16): 길 없음 · 막힘 · 그 밖. 소리는 make.py 같은 MMS 남자 목소리
     'goal-blocked': ('앞이 막혀 갈 수 없습니다.', ('goal-blocked',)),
     'goal-failed': ('지금은 갈 수 없습니다.', ('goal-failed',)),
+    'follow-lost': ('사람을 놓쳐서 멈췄습니다.', ('follow-lost',)),   # 「따라와」 (12/06): 서버가 PERSON_LOST 로 끝냄
     # 주기 알림 (팀장 11/30 22:40): 쉬는 중 · 임무 중에 주기마다. 주기는 마지막으로 실제로 낸 주기 말 (켜질 때 인사 포함) 부터
     'idle': ('풋홀드, 준비됐습니다', ('ready',)),
     'running': ('풋홀드, 임무 중입니다', ('mission-active',)),
@@ -689,7 +690,8 @@ class Runner:
         if said:
             return
         if GOAL_FAILS:
-            self._cue('goal-blocked' if GOAL_FAILS.popleft() in GOAL_BLOCKED else 'goal-failed')
+            why = GOAL_FAILS.popleft()
+            self._cue('follow-lost' if why == 'PERSON_LOST' else 'goal-blocked' if why in GOAL_BLOCKED else 'goal-failed')
             return
         if self.act_next is not None:
             name, text, parts = self.act_next

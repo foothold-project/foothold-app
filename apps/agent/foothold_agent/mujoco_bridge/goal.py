@@ -19,7 +19,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 
 from foothold_agent.safety.core import STATE_STALE
-from .route import GoalFollower, body_point, slew_command, POLICY_DT
+from .route import GoalFollower, body_point, follow_caps, slew_command, POLICY_DT
 
 FRONT_EVERY_S = .1          # 예전 앱: 10 Hz 라이다 한 바퀴를 앞 거리에 다시 씀
 REMAINING_EVERY_S = 1.
@@ -71,12 +71,17 @@ class SimGoal:
             frame = {**frame, 'frame': 'odom', 'x': point[0], 'y': point[1], 'source': 'voice_goal'}  # HiPAN 기록 구분 (sardine 12/05)
         if frame.get('append') is True and self.goal is not None:
             return self._append(goal_id, frame, point)
+        # 「따라와」 (12/06): 따라가기 목표가 따라가기 목표를 바꿀 때는 지금 속도를 이어 간다 (0 으로 섰다 다시 오르는 톱니 없이)
+        carry = (list(self.goal['follower'].last) if self.goal is not None and self.goal.get('caps') and follow_caps(frame)
+                 and self.goal['follower'] is not None else None)
         if self.goal is not None:
             self._end('cancelled', 'REPLACED')
         from foothold_agent.policy import hipan
         # 목표가 있을 때만 HiPAN 자리 (팀장 12/05 19:46), 아직 없으면 grid. 음성 거리 명령 목표는 source='voice_goal' (같은 길)
         self.source = frame.get('source') if frame.get('source') in ('voice_goal', 'mission') else 'goal'
         self.navigator, self.nav_why = hipan.select(self.source, goal_id)
+        if follow_caps(frame) is not None and self.navigator != 'grid':   # 「따라와」: 격자 A* (앞 막힘) 로 속도 상한까지만
+            self.navigator, self.nav_why = hipan.select(self.source, goal_id, why='follow_speed', nav='grid')
         policy = GAIT_POLICY.get(self.gait(), 'factory')
         authorized = (o.server_lease is not None and o.server_run is None
                       and frame.get('lease_id') == o.server_lease and h.owner in (None, o.relay))
@@ -97,7 +102,7 @@ class SimGoal:
         self.braking = None
         # marks: 찍은 점들 · owner: 실행기 경유점마다 그 구간이 향하는 찍은 점 번호 (예전 plan[].mark)
         # adding: 이어 붙인 점의 길 찾기 [(점, future)] (예전 adding 차례 그대로)
-        self.goal = dict(id=goal_id, lease=o.server_lease, marks=[point], owner=[], adding=[], policy=policy,
+        self.goal = dict(carry=carry, caps=follow_caps(frame), id=goal_id, lease=o.server_lease, marks=[point], owner=[], adding=[], policy=policy,
                          phase='planning', future=None, follower=None, retried=False, front=math.inf, seen=[],
                          front_at=-math.inf, remaining_at=-math.inf, posture_at=None, pose_lost_at=None, mark=0)
         if self._posture() not in (None, 'STANDING'):
@@ -181,8 +186,10 @@ class SimGoal:
                 cut = next(i for i, m in enumerate(owner) if m >= len(g['marks']))
                 points, owner = points[:cut], owner[:cut]
             if g['follower'] is None:
-                g['follower'] = self._hipan_follower(g) or GoalFollower(g['policy'])  # 이번 출발 설정 (다시 찾기 · 이어 붙이기도 이것 그대로)
+                g['follower'] = self._hipan_follower(g) or GoalFollower(g['policy'], limits=g.get('caps'))  # 이번 출발 설정 (다시 찾기 · 이어 붙이기도 이것 그대로)
             g['follower'].start(points, g['from'])
+            if g.get('carry'):
+                g['follower'].last, g['carry'] = list(g['carry']), None
             g['owner'] = owner
             g['adding'] = [(m, f) for m, f in g['adding'] if m >= g['planned']]  # 다시 찾기가 덮은 점은 버림
             g['phase'] = 'moving'
@@ -291,7 +298,7 @@ class SimGoal:
         g['planned'] = len(g['marks'])
         self.child_goal(None)
         g['future'] = self.planner.submit(self._route, g['from'], list(g['marks'][g['mark']:]), g['mark'], extra)
-        self._relay((0., 0., 0.))
+        self._relay(tuple(g.get('carry') or (0., 0., 0.)))   # 따라가기 바꿈: 길 찾는 동안도 지금 속도 (앞 막힘은 다음 틀 front 가 봄)
 
     def _leg(self, a, b, extra=()):
         if self.occupancy is None:  # frame=odom 이고 지도가 없으면 직선 (실기와 같은 길)
@@ -391,7 +398,7 @@ class SimGoal:
     def _state(self, goal_id, state, reason, *, path=None, remaining=None, policy=None, g=None):
         if goal_id in getattr(self, 'voice_goals', ()) and state in ('failed', 'cancelled', 'arrived'):
             self.voice_goals.discard(goal_id)
-            if state == 'failed' and reason != 'LATCHED':   # 못 감: 음성으로 짧게 (정지 잠금은 정지 말이 대답)
+            if (state == 'failed' and reason != 'LATCHED') or reason == 'PERSON_LOST':   # 못 감 · 사람 놓침: 음성으로 짧게 (정지 잠금은 정지 말이 대답)
                 from foothold_agent.voice import GOAL_FAILS
                 GOAL_FAILS.append(reason)
         g = g or self.goal

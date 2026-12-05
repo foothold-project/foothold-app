@@ -538,3 +538,27 @@ def test_old_server_never_gets_the_nav_fields(h, monkeypatch):
     sent = h.sent
     assert sent and sent[-1]['state'] == 'arrived'
     assert not any('nav' in s or 'nav_why' in s for s in sent)
+
+
+def test_follow_goals_stay_under_the_cap_and_keep_speed_when_replaced(h):
+    # 「따라와」 (12/06): 서버가 몸 기준 목표를 speed_max 0.5 로 자주 바꿔 냄. 격자 A* · 0.5 m/s 까지만, 바꿀 때 0 으로 서지 않음
+    from foothold_agent import voice
+    voice.GOAL_FAILS.clear()
+    def follow(x, y=0.):
+        gid = uid()
+        h.observer.receive({'t': 'goal', 'request_id': gid, 'lease_id': h.lease, 'goal_id': gid, 'frame': 'body',
+                            'x': x, 'y': y, 'yaw': None, 'speed_max': .5})
+        return gid
+    follow(1.5)
+    assert h.goal.navigator == 'grid'
+    outs = run(h, 60)
+    assert max(o[0] for o in outs) == pytest.approx(.5, abs=1e-6)
+    before = h.hub.session.core.out[0]
+    assert before > .4
+    last = follow(1.5)
+    after = run(h, 3)
+    assert min(o[0] for o in after) > .3          # 바꾼 뒤에도 0 으로 떨어지지 않음 (톱니 없음)
+    assert max(o[0] for o in run(h, 60)) <= .5 + 1e-6
+    h.observer.receive({'t': 'goal.cancel', 'goal_id': last, 'reason': 'PERSON_LOST'})
+    assert not h.goal.active and list(voice.GOAL_FAILS) == ['PERSON_LOST']
+    voice.GOAL_FAILS.clear()
