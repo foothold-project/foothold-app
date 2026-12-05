@@ -3950,7 +3950,11 @@ class Realtime:
             old = self.agents.get(rid)
             if old:
                 old.closing = True
-                await old.socket.close(code=1012)
+                # 옛 소켓은 이미 닫혔을 수 있다 (서버가 먼저 1013 으로 닫았는데 그 처리기가 아직 agents 를 비우기 전).
+                # 그때 close 를 다시 부르면 예외가 나서 새 연결까지 1013 으로 닫혀, 다시 붙는 에이전트가 계속 튕긴다
+                # (12/06 가상 16 대: 가상 1 시간에 80 번 · 하루 수만 번). 옛 것은 닫기만 시도하고 새 연결은 그대로 받는다.
+                with suppress(Exception):
+                    await old.socket.close(code=1012)
             # A validated hello starts a new metadata generation even when the
             # old socket's finally runs after this peer has replaced it.
             self.inventory.forget(rid)
