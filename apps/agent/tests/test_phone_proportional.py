@@ -73,13 +73,17 @@ def test_shipped_web_transform_through_physical_hub(physical_h, phone_transform,
     assert h.cmd(peer, **velocity)['applied'] == list(Z)
 
 
-def test_low_speed_deadman_still_requires_fresh_release(physical_h):
+def test_low_speed_deadman_resumes_held_and_unlock_still_requires_fresh_release(physical_h):
     h = physical_h
     peer, _ = h.moving()
     assert h.cmd(peer, .3)['applied'] == [.3, 0, 0]
     h.clock.t = .30001
     h.hub.tick()
-    assert h.outputs[-1].velocity == Z and h.hub.session.core.need_neutral
+    assert h.outputs[-1].velocity == Z and not h.hub.session.core.need_neutral  # 12/05: gap only zeroes
+    assert h.cmd(peer, .3)['applied'] == [.3, 0, 0]  # held stick sent again moves at once
+    h.send(peer, 'stop')
+    h.unlock(peer)  # the human boundary that remains: after unlock a fresh release first
+    assert h.hub.session.core.need_neutral
     assert h.cmd(peer, .15)['applied'] == list(Z)
     assert h.hub.session.core.need_neutral
     assert h.cmd(peer, .3)['applied'] == list(Z)

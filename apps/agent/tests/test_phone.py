@@ -299,7 +299,7 @@ def test_phone_cmd_does_not_replace_ping(h):
     assert h.hub.owner is None and h.hub.session.core.latch
 
 
-def test_phone_deadman_boundary_and_new_neutral(h):
+def test_phone_deadman_boundary_and_held_input_resumes(h):
     a, _ = h.moving()
     h.clock.t = .3
     h.hub.tick()
@@ -307,8 +307,7 @@ def test_phone_deadman_boundary_and_new_neutral(h):
     h.clock.t = .30001
     h.hub.tick()
     assert h.hub.session.core.out == Z and not h.hub.session.core.latch
-    assert h.cmd(a)['applied'] == list(Z)
-    h.cmd(a, 0)
+    assert not h.hub.session.core.need_neutral  # 12/05: an input gap only stands at 0
     assert h.cmd(a)['applied'] == [.6, 0, 0]
 
 

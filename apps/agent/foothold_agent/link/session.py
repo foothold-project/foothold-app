@@ -292,12 +292,15 @@ class Session:
 
     def _safety_reason(self):
         """OUTPUT_STALLED while the stall latch holds. NEED_NEUTRAL (report only, rule unchanged): after an
-        input void (deadman, take, unlock) a held non-zero stick stays at 0 until an exact-zero cmd arrives."""
+        input void (take, unlock; not an input gap since 12/05) a held non-zero stick stays at 0 until an exact-zero cmd
+        arrives. INPUT_GAP: sim state gap (stale_resume hub only), standing at 0 with the held input kept."""
         core = self.core
         if self._output_stall_locked and core.latch:
             return "OUTPUT_STALLED"
         if core.need_neutral and core.intent != Z and not core.latch:
             return "NEED_NEUTRAL"
+        if not core.latch and core._gap_only(core.sim_block()):
+            return "INPUT_GAP"   # 시뮬 끊김: 0 으로 서 있고 누른 입력은 그대로, 다시 붙으면 이어 감 (화면 알림용 · 12/05)
         return None
 
     def _gait_report(self, measured):

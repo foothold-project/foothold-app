@@ -38,10 +38,8 @@ def test_omni_session_zero_stop_and_deadman(h, velocity):
     h.cmd(owner, *velocity)
     h.clock.t = .30001
     h.hub.tick()
-    assert h.outputs[-1].velocity == Z and h.hub.session.core.need_neutral
-    assert h.cmd(owner, *velocity)['applied'] == list(Z)
-    h.cmd(owner, 0)
-    assert h.cmd(owner, *velocity)['applied'] == list(velocity)
+    assert h.outputs[-1].velocity == Z and not h.hub.session.core.need_neutral
+    assert h.cmd(owner, *velocity)['applied'] == list(velocity)  # 12/05: held input resumes at once
     h.send(owner, 'stop')
     assert h.outputs[-1].velocity == Z and h.hub.session.core.latch
     assert h.cmd(owner, *velocity)['applied'] == list(Z)

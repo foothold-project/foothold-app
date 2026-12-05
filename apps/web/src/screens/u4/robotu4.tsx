@@ -737,6 +737,8 @@ export const ISLE_TOP = 182;
 export const ALIGN_WEAK_LINE = '로봇 주변이 지도와 어긋남';   // 할 일(다시 맞추기)은 아래 단추 한 곳
 /** 로봇 끊김 섬 한 줄(mai 01:35 · 같은 조종권으로 다시 붙으면 잠그지 않음 · 손을 한 번 떼면 이어 조종 · 「조종 시작을 누르세요」 없음) */
 export const ROBOT_OFF_LINE = '로봇 연결 끊김 · 다시 연결 중';
+/** 내가 조종 중인 로봇이 끊김(팀장 12/05): 누른 채면 다시 붙을 때 바로 이어 감 · 같은 한 줄 자리(W127) */
+export const ROBOT_GAP_LINE = '로봇 연결 끊김 · 다시 붙으면 이어 감';
 export const ROBOT_OFF = '로봇 연결 끊김';
 export { SERVER_DENIED, SERVER_OFF };   // 서버 끊김 한 줄은 다른 탭 작은 섬(App)도 같은 글(proto/u11 · W126)
 /** 위 한 줄(u11 driveLine)을 섬 한 줄 글로: 리모컨은 조종권 알약 「리모컨 조종 중」 이 말하므로 없음 */
@@ -1603,7 +1605,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 내 STOP 이 닿지 않았다는 경고(관문 · 실패 · 미전달)는 옛 잠금의 풀 길 줄보다 이김(Codex 99003c5a P1)
   const lockTag = !mine && held && d.stopLine?.tone !== 'bad' ? lockHow(c, r, holderOf(r), can) : null;
   const latchIn = !!latchText && (stopTag ? (stopTag === LATCH_LINE || stopTag === LATCH_HEAD) : lockTag === LATCH_LINE), feedRest = latchIn ? feedRest0.filter((e) => e !== latchFeed) : feedRest0;   // 정지 잠금 알림이 잠금 줄 자리로(W184)
-  const offTag = can && d.off ? ROBOT_OFF_LINE : null;
+  const offTag = can && d.off ? (mine ? ROBOT_GAP_LINE : ROBOT_OFF_LINE) : null;
   // STOP 상태 줄(로봇 정지 확인 · 모름 · 대기)이 먼저 · 그 아래 잠금 안내(lead 09:14 Q2). 끊김(offTag)은 둘을 대신한다
   const tagTop = 24;   // 위 한 줄(u11)은 섬 안 줄(W118 round 2b) · 그 자리 비움
   // 정지 줄 아래 칸(왼쪽 위 줄 칸 흐름): 잠금 · 풀 길 · 이어 가기 까닭 · 정지 빈칸

@@ -12,7 +12,7 @@ import { FakeWS, lease, state as rawState } from './fakeWs';
 const state = (robot: string, p: Partial<ScreenState> = {}) => rawState(robot, { stop_applied: true, ...p } as Partial<ScreenState>);
 import { simTune } from '../phone';
 import { api, expireAuth, featuresOf, measureFeature } from '../api';
-import { NEED_NEUTRAL, SD_NOTE, measLog } from '../serverdrive';
+import { DRIVE_GAP, NEED_NEUTRAL, SD_NOTE, measLog } from '../serverdrive';
 import { toRobot } from '../fake';
 import { BODY_CHECK, BODY_FAULT, IDENTITY_FAULT_LABEL, NO_SIGNAL, SIM_DEPTH_NONE } from '../drivemedia';
 import { en } from '../lang';
@@ -103,18 +103,41 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     expect(can()).toBeNull(); click(begin()); expect(w.of('lease.take').length).toBe(0);
   });
 
-  // W115 (팀장 23:15): 0.3 s 입력 끊김(deadman → NEED_NEUTRAL)은 그 자리에 서기만 하고 잠그지 않음 = 글 없음(옛 조정 21:26 한 줄 뺌)
-  it('[W115] PC 로봇 탭 조종 중(측정 아님): state.safety_reason NEED_NEUTRAL 이어도 글 없음 · 웹은 0 을 끼워 넣지 않음', () => {
+  // 12/05: 입력 끊김은 NEED_NEUTRAL 을 세우지 않는다(에이전트). 손 떼기 경계(STOP 해제 · 조종권 받음) 뒤 누른 채면 그 까닭을 알림 자리에 보인다(안내 없는 분기 없앰)
+  it('[12/05] PC 로봇 탭 조종 중: NEED_NEUTRAL 이면 누른 동안 「손을 떼고 다시 누르세요」 · 웹은 0 을 끼워 넣지 않음', () => {
     mount('u-park'); serve('r7');
     click(begin()); unlock(); tick(100);
     key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
-    expect($('[data-sd-need-neutral]')).toBeNull();
     act(() => { push('r7', { safety_reason: 'NEED_NEUTRAL' } as never); }); tick(100);
-    expect($('[data-sd-need-neutral]')).toBeNull(); expect(box.textContent).not.toContain(NEED_NEUTRAL);
+    expect(box.textContent).toContain(NEED_NEUTRAL);
     expect(lastAxes()).toBe('1.5,0,0');
     act(() => { push('r7', { safety_reason: null } as never); }); tick(100);
-    expect($('[data-sd-need-neutral]')).toBeNull();
     key('keyup', 'ArrowUp');
+  });
+
+  // 12/05 누른 채 복귀: 시뮬 끊김(INPUT_GAP) · 로봇 연결 끊김 뒤 다시 붙으면 놓았다 누르지 않아도 이어 감 · 끊긴 동안 알림 자리에 한 줄
+  it('[12/05] 시뮬 끊김(INPUT_GAP) 동안 「연결 끊김 · 다시 붙으면 이어 감」 · 누른 입력은 그대로 보냄 · 풀리면 글 지움', () => {
+    mount('u-park'); serve('r7');
+    click(begin()); unlock(); tick(100);
+    key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
+    act(() => { push('r7', { safety_reason: 'INPUT_GAP' } as never); }); tick(100);
+    expect(box.textContent).toContain(DRIVE_GAP);
+    expect(lastAxes()).toBe('1.5,0,0');   // 에이전트가 0 으로 세워 두고 · 다시 붙으면 이 입력으로 바로
+    act(() => { push('r7', { safety_reason: null } as never); }); tick(100);
+    expect(lastAxes()).toBe('1.5,0,0');
+    key('keyup', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('0,0,0');
+  });
+
+  it('[12/05] 로봇 연결 끊김 동안 0 · 다시 ONLINE 이면 누른 채 바로 이어 감(다시 누르지 않음) · 끊긴 동안 알림 한 줄', () => {
+    mount('u-park'); serve('r7');
+    click(begin()); unlock(); tick(100);
+    key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
+    act(() => { push('r7', { connection: 'OFFLINE' } as never); }); tick(100);
+    expect(lastAxes()).toBe('0,0,0');
+    expect(box.textContent).toContain(DRIVE_GAP);
+    act(() => { push('r7', { connection: 'ONLINE' } as never); }); tick(200);
+    expect(lastAxes()).toBe('1.5,0,0');
+    key('keyup', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('0,0,0');
   });
 
   it('[W115] PC 로봇 탭 보기 화면(조종권 없음 · 담당 아님): NEED_NEUTRAL 글 없음', () => {
@@ -155,7 +178,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
     act(() => { push('r7', { connection: 'OFFLINE', latched: null, robot_info: null }); });
     expect(can()).not.toBeNull(); expect(lastAxes()).toBe('0,0,0');
-    expect(offline()!.textContent).toBe('로봇 연결 끊김 · 다시 연결 중');   // W100: 꺾쇠 · 겹말 없앰 · W123(mai 01:35) 한 줄
+    expect(offline()!.textContent).toBe('로봇 연결 끊김 · 다시 붙으면 이어 감');   // 12/05 내 조종 중 끊김 · W100: 꺾쇠 · 겹말 없앰 · W123(mai 01:35) 한 줄
     act(() => { w.recv(lease('r7', null)); }); relist(drop(ON, ['AGENT_OFFLINE']));
     key('keyup', 'ArrowUp');
     expect(can()).not.toBeNull(); expect($('.stage3d')!.hasAttribute('data-stale')).toBe(true);
@@ -172,8 +195,9 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     click(begin()); expect(w.of('lease.take').length).toBe(takes + 1);
   });
 
-  // W123(mai 12/01 01:35): 같은 조종권으로 다시 붙으면 잠그지 않음 · 반납 없음 · 「조종 시작」 다시 누를 것 없음 · 손을 한 번 떼면(중립 한 번) 이어 조종
-  it('[W123] 목록 끊김이 먼저 와도 끊김 동안 · 복구 뒤 누르던 키로는 0 · 조종권 그대로(반납 · 잠금 없음) · 한 번 떼고 다시 누르면 이동 · STOP 은 그대로', () => {
+  // W123(mai 12/01 01:35): 같은 조종권으로 다시 붙으면 잠그지 않음 · 반납 없음 · 「조종 시작」 다시 누를 것 없음.
+  // 12/05(팀장): 누른 채면 놓았다 누르지 않아도 바로 이어 감(옛 「한 번 떼면」 대체)
+  it('[W123] 목록 끊김이 먼저 와도 끊김 동안 0 · 복구 뒤 누르던 키로 바로 이동 · 조종권 그대로(반납 · 잠금 없음) · STOP 은 그대로', () => {
     mount('u-park'); serve('r7');
     click(begin()); unlock(); tick(100);
     key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
@@ -181,15 +205,14 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     relist(drop(ON, ['AGENT_OFFLINE']));
     tick(150);
     expect(moving()).toEqual([]); expect(w.of('lease.release').length).toBe(0);   // 반납 없음(같은 조종권 유지)
-    expect(offline()!.textContent).toBe('로봇 연결 끊김 · 다시 연결 중'); expect(stop()).not.toBeNull();
+    expect(offline()!.textContent).toBe('로봇 연결 끊김 · 다시 붙으면 이어 감'); expect(stop()).not.toBeNull();
     expect($('[data-u4-alert]')!.textContent).not.toContain('조종 시작을 누르');
-    relist(ON); tick(300);
-    expect(moving()).toEqual([]); expect(offline()).toBeNull();   // 끊기기 전부터 누르던 키 = 0(중립 기다림)
-    expect(begin().getAttribute('data-u4-drive')).toBe('mine'); expect(w.of('unlock').length).toBe(1);   // 「조종 시작」 · 잠금 해제 다시 없음
     const takes = w.of('lease.take').length;
-    key('keyup', 'ArrowUp'); tick(60); expect(moving()).toEqual([]);   // 중립 한 번
-    key('keydown', 'ArrowUp'); tick(60);
-    expect(lastAxes()).toBe('1.5,0,0'); expect(w.of('lease.take').length).toBe(takes);
+    relist(ON); tick(300);
+    expect(offline()).toBeNull();
+    expect(lastAxes()).toBe('1.5,0,0');   // 끊기기 전부터 누르던 키 = 그대로 이어 감(12/05)
+    expect(begin().getAttribute('data-u4-drive')).toBe('mine'); expect(w.of('unlock').length).toBe(1);   // 「조종 시작」 · 잠금 해제 다시 없음
+    expect(w.of('lease.take').length).toBe(takes);
     key('keyup', 'ArrowUp'); click(stop()!); expect(w.of('stop').length).toBe(1);
   });
   it('[W123] 끊긴 동안 새로 누른 키도 다시 붙은 뒤 바로 움직이지 않음 · 떼고 누르면 이동 · 다시 붙을 때 서버가 잠그면 잠금 그대로', () => {

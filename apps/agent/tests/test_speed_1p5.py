@@ -57,14 +57,17 @@ def test_physical_phone_1p5_stops_and_never_restores_old_input(physical_h, event
         h.state(False)
         h.hub.tick()
     assert h.outputs[-1].velocity == Z
+    if event == 'deadman':
+        h.hub.tick()
+        assert h.outputs[-1].velocity == Z  # the old input is not restored by itself
+        assert not h.hub.session.core.need_neutral  # 12/05: an input gap only stands at 0
+        assert h.cmd(owner, 1.5)['applied'] == [1.5, 0, 0]  # the held stick sent again moves at once
+        return
     assert h.hub.session.core.need_neutral
     if event != 'disconnect':
         assert h.cmd(owner, 1.5)['applied'] == list(Z)
     if event in ('stop', 'disconnect'):
         assert h.hub.session.core.latch
-    if event == 'deadman':
-        h.cmd(owner, 0)
-        assert h.cmd(owner, 1.5)['applied'] == [1.5, 0, 0]
 
 
 @pytest.mark.parametrize('event', ['stop', 'watchdog', 'drain_expiry'])

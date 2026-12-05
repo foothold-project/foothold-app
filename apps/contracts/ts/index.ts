@@ -399,7 +399,7 @@ export interface AgentState {
   latched: boolean;
   /** 지금 잠금을 처음 건 원인 이름(lock_log). 풀렸으면 null. 보고만 하며 서버가 latch_reason 으로 바꾼다. */
   latch_cause?: string | null;
-  safety_reason?: "OUTPUT_STALLED" | "NEED_NEUTRAL" | null;
+  safety_reason?: "OUTPUT_STALLED" | "NEED_NEUTRAL" | "INPUT_GAP" | null;
   field_gate?: "OPEN" | "CLOSED" | null;
   /** 현장 관문이 닫힌 지금 까닭 이름 (보고만). 열렸거나 옛 에이전트면 없음. */
   field_gate_cause?: string | null;
@@ -4268,7 +4268,7 @@ export interface PhoneState {
   latched: boolean;
   /** 지금 잠금을 처음 건 원인 이름(lock_log). 풀렸으면 null. 보고만 하며 서버가 latch_reason 으로 바꾼다. */
   latch_cause?: string | null;
-  safety_reason?: "OUTPUT_STALLED" | "NEED_NEUTRAL" | null;
+  safety_reason?: "OUTPUT_STALLED" | "NEED_NEUTRAL" | "INPUT_GAP" | null;
   field_gate?: "OPEN" | "CLOSED" | null;
   /** 현장 관문이 닫힌 지금 까닭 이름 (보고만). 열렸거나 옛 에이전트면 없음. */
   field_gate_cause?: string | null;
@@ -5380,7 +5380,7 @@ export interface ScreenState {
   latency_ms: number | null;
   metrics?: LiveMetrics | null;
   latched: boolean | null;
-  safety_reason?: "OUTPUT_STALLED" | "NEED_NEUTRAL" | null;
+  safety_reason?: "OUTPUT_STALLED" | "NEED_NEUTRAL" | "INPUT_GAP" | null;
   /** RobotSummary.latch_reason 과 같은 값. */
   latch_reason?: "BOOT" | "USER_STOP" | "FALL" | "LINK_LOST" | "DEVICE_FAULT" | "POLICY" | "LEASE_END" | "OTHER" | null;
   /** CLOSED면 앱 정지가 로봇에 가지 않는다. latched에 applied 0만으로 정지 출력을 뜻하지 않는다. 옛 에이전트는 null. */

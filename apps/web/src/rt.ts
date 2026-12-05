@@ -1085,6 +1085,7 @@ export const rt = {
     // 서버가 끈 장치(INPUT_SOURCE_DISABLED): 그 장치 입력은 누르는 동안 0 · 손을 모두 떼면(화면 입력 0) 풂 → 다음 누름은 서버가 다시 판정. 0 · STOP 은 여기서 막지 않음
     if (fx === 0 && fy === 0 && fw === 0) inputOff.clear();
     else if (source && inputOff.has(source)) axes = [0, 0, 0];
+    if (link.at !== 'open') cmdTry.set(id, now());   // 끊긴 동안도 화면 고리는 돈다(누른 채 이어 감 · 12/05)
     if (sendCmd(id, l.lease, axes, source)) { if (axes.some((v) => v !== 0)) lastSrc.set(id, source ?? 'both'); cmdAt.set(id, now()); cmdKeep.set(id, keeping); lastZero.set(id, axes.every((v) => v === 0)); if (get(id).neutral && !get(id).zeroed && axes.every((v) => v === 0)) set(id, { zeroed: true }); }   // 공백 기준 = 실제로 보낸 때만(RV-430 ①)
   },
   /** STOP — 어떤 상태에서도 바로. 실시간이 끊겼거나 STOP_WS_MS 안에 답이 없으면 HTTP 대체 경로(같은 STOP 을 한 번 더 — 정지는 겹쳐도 안전),
@@ -1147,6 +1148,8 @@ export function stopLine({ stop: p, state: s }: Pick<Live, 'stop' | 'state'>): {
 let outer = 0;
 /** 로봇마다 cmd 를 실제로 보낸 마지막 때(단조) — 명령 틱 공백 검사의 유일한 기준. 키 누름·화면 이벤트·보내지 못한 전송은 갱신하지 않는다(RV-430 ①) */
 const cmdAt = new Map<string, number>();
+/** 실시간이 끊겨 보내지 못한 cmd 의 때(12/05): 화면은 살아 있고 연결만 끊김 = 입력 세대를 올리지 않는 기준 */
+const cmdTry = new Map<string, number>();
 /** 마지막 cmd 를 rt keep 이 보냈는가 · 조종 고리 등록 수 */
 const cmdKeep = new Map<string, boolean>(), drivers = new Map<string, number>();
 let keeping = false;
@@ -1159,13 +1162,16 @@ export function inputGen() {
     get current() { return n; },
     bump() { return ++n; },
     sync(id: string, extra: unknown[]) {
-      const l = get(id), x = [l.lease, l.state?.latched, l.state?.stop_gen, l.state?.connection, l.busy, l.stop?.n, document.visibilityState, outer, ...extra];   // neutral 은 넣지 않음 — 이번 세대 입력으로 중립이 되면 그 입력이 앞 세대가 됨
+      // neutral 은 넣지 않음 — 이번 세대 입력으로 중립이 되면 그 입력이 앞 세대가 됨.
+      // 연결(connection)도 넣지 않음: 끊겼다 다시 붙으면 누른 채 이어 감(팀장 12/05 · 손 떼기는 STOP · 조종권 경계에만)
+      const l = get(id), x = [l.lease, l.state?.latched, l.state?.stop_gen, l.busy, l.stop?.n, document.visibilityState, outer, ...extra];
       if (x.length !== k.length || x.some((v, i) => v !== k[i])) { k = x; n++; }
       return n;
     },
     /** 명령 공백 검사: id 로봇에 마지막으로 보낸 cmd 뒤 GAP_MS 가 지났으면 +1(그 공백에 한 번). 기준은 바꾸지 않는다 — rt.cmd 가 보낼 때만 */
     // 워커 소켓이어도 같은 GAP_MS(reviewer 19:57): 멈춤 동안 손을 뗐는데 keyup 이 틱 뒤에 줄 서 있으면 이어 간 cmd 가 뗀 키를 다시 보낸다 → 멈춤 뒤에는 새로 눌러야 움직임
-    tick(id: string) { const t = cmdAt.get(id) ?? Infinity; if (now() - t > GAP_MS && t !== seen) { n++; seen = t; } },
+    // 12/05: 연결이 끊겨 못 보낸 cmd(cmdTry)도 기준에 넣는다 = 연결 끊김은 세대를 올리지 않고 누른 채 이어 감. 화면 멈춤(rt.cmd 를 아예 못 부름)은 그대로 +1(줄 선 keyup)
+    tick(id: string) { const a = cmdAt.get(id), b = cmdTry.get(id), t = a == null && b == null ? Infinity : Math.max(a ?? -Infinity, b ?? -Infinity); if (now() - t > GAP_MS && t !== seen) { n++; seen = t; } },
   };
 }
 export const useRt = () => useSyncExternalStore(rt.subscribe, version);

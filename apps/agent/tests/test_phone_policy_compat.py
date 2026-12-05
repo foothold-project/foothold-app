@@ -84,7 +84,7 @@ def test_actual_phone_physical_velocity_ignores_sim_tuning(physical_h, phone_tra
 
 @pytest.mark.parametrize('pressed', [[.05, 0, 0], [0, .1, 0], [0, 0, .05],
                                     [-.05, 0, 0], [0, -.1, 0], [0, 0, -.05]])
-def test_actual_phone_pressed_input_cannot_clear_deadman_neutral(h, phone_transform, pressed):
+def test_actual_phone_pressed_input_cannot_clear_unlock_neutral(h, phone_transform, pressed):
     owner, _, welcome = h.connect()
     assert h.take(owner)['ok']
     h.unlock(owner)
@@ -92,7 +92,13 @@ def test_actual_phone_pressed_input_cannot_clear_deadman_neutral(h, phone_transf
     assert h.cmd(owner, **phone_transform(welcome, [.5, 0, 0]))['applied'][0] > 0
     h.clock.t = .30001
     h.hub.tick()
-    assert h.outputs[-1].velocity == Z and h.hub.session.core.need_neutral
+    # 12/05: an input gap only stands at 0; the held stick sent again moves at once.
+    assert h.outputs[-1].velocity == Z and not h.hub.session.core.need_neutral
+    assert h.cmd(owner, **phone_transform(welcome, [.5, 0, 0]))['applied'][0] > 0
+    # The neutral boundary that remains: STOP then unlock needs a real release.
+    h.send(owner, 'stop')
+    h.unlock(owner)
+    assert h.hub.session.core.need_neutral
 
     velocity = phone_transform(welcome, pressed)
     ack = h.cmd(owner, **velocity)

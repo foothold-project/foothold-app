@@ -416,7 +416,9 @@ class Core:
             if self.intent != Z:
                 self.lock_log.emit('stop', 'input_deadman')
                 self.ev('warn', '입력 끊김 0.3 s → 명령 0')
-            self._void(); self.reason = ''; return Z
+            # 입력 끊김은 0 으로 서기만: 누른 채 다시 오는 입력은 손 떼기 없이 바로 움직인다 (팀장 12/05 · task_984d).
+            # 손 떼기 (need_neutral) 는 앱 STOP 해제 · 조종권 바뀜 같은 사람 조작 경계에만 남는다 (_lock · take)
+            self.intent = Z; self.intent_t = -1e9; self.reason = ''; return Z
         c, why = self.velocity_projection(*self.intent)
         if self.need_neutral and c != Z:
             self.reason = '손을 한 번 뗀 뒤 다시 누르세요'; return Z

@@ -10,7 +10,7 @@ import { FakeWS, lease, state } from './fakeWs';
 import { simTune } from '../phone';
 import { api } from '../api';
 import { LATCH_HEAD } from '../stopcopy';
-import { ROBOT_OFF_LINE, barChipText } from '../screens/u4/robotu4';
+import { ROBOT_OFF_LINE, ROBOT_GAP_LINE, barChipText } from '../screens/u4/robotu4';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string, ScreenState> = {};
@@ -41,16 +41,16 @@ function open(reply: (m: { t: string; id: string }) => object = () => ({ ok: tru
 }
 
 describe('W127 끊김 섬 한 줄', () => {
-  it('내 조종 + 리모컨 조종 중이던 로봇이 끊기면 「로봇 연결 끊김 · 다시 연결 중」 한 줄만(리모컨 · 내 조종 · 연결 확인 줄 없음)', () => {
+  it('내 조종 + 리모컨 조종 중이던 로봇이 끊기면 「로봇 연결 끊김 · 다시 붙으면 이어 감」 한 줄만(리모컨 · 내 조종 · 연결 확인 줄 없음 · 팀장 12/05)', () => {
     open();
     act(() => { push('r7', { devices: REMOTE } as never); });
     expect(rows()).toEqual(['리모컨으로 조종 중입니다.']);
     act(() => { push('r7', { connection: 'OFFLINE' } as never); });
-    expect(rows()).toEqual([ROBOT_OFF_LINE]);
+    expect(rows()).toEqual([ROBOT_GAP_LINE]);
     expect($('[data-u4-isle-lease]')).toBeNull(); expect($('[data-u4-alert]')!.textContent).not.toContain('리모컨으로 조종 중입니다.');
     expect($('[data-u4-alert] .isub')).toBeNull();   // 제목 · 설명 두 줄로 나누지 않음
     tick(10_000);
-    expect(rows()).toEqual([ROBOT_OFF_LINE]);
+    expect(rows()).toEqual([ROBOT_GAP_LINE]);
   });
 });
 

@@ -1,4 +1,5 @@
-"""Original Core assertions, with expectations unchanged; see PORTING.md."""
+"""Original Core assertions, with expectations unchanged; see PORTING.md.
+Exception (team lead 12/05): an input deadman only zeroes, it no longer requires a fresh neutral."""
 
 from foothold_agent.safety.core import Core, SCHEMA, Z, clean_state, quantize, valid_axes
 
@@ -38,7 +39,8 @@ def test_original_core():
     c.cmd('b', F); assert c.applied() == (0.6, 0, 0)                  # 남의 입력은 무시(출력 변화 없음)
     c.cmd('a', (1, 0, 1)); assert c.applied() == (0.6, 0, 0.5)
     t[0] += 0.31; st(); assert c.applied() == Z                       # 입력 0.3 s 끊김 → 0
-    assert go(F) == Z and go(N, F) == (0.6, 0, 0)                     # 자동 복원 없음
+    assert c.applied() == Z and not c.need_neutral                    # 자동 복원 없음 · 손 떼기 요구도 없음 (팀장 12/05)
+    assert go(F) == (0.6, 0, 0)                                       # 누른 채 다시 온 입력은 바로
     # 1) state 끊김 → 0 + 입력 버림, 복구만으로는 안 움직임
     t[0] += 1.01; assert go(F) == Z and c.reason == '시뮬 상태 끊김'
     st(); assert go(F) == Z and go(N, F) == (0.6, 0, 0)

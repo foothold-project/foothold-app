@@ -1833,7 +1833,7 @@ export const EN: Record<string, string> = {
   // W123 목표점 판 1.3 섬 한 줄 · 로봇 끊김 한 줄 · Point-LIO 재시작(app-lx 01:27 · 01:34 · 01:41 · mai 01:30 · 01:35)
   '조종 시작으로 풀기': 'Start driving to release', '목표 값 이상': 'Bad goal output', '실시간 보기 멈춤': 'Live view paused', '원본 녹화는 계속': 'Raw recording continues',
   '길 없음': 'No path', '위치 모름': 'Position unknown', '조종권 바뀜': 'Control changed', '목표 값 이상 · 멈춤': 'Bad goal output · stopped', '연결 끊김 · 목표 멈춤': 'Link lost · goal stopped', '목표 멈춤': 'Goal stopped',
-  '로봇 연결 끊김 · 다시 연결 중': 'Robot disconnected · reconnecting', '실시간 보기 멈춤 · 원본 녹화는 계속': 'Live view paused · raw recording continues',
+  '로봇 연결 끊김 · 다시 연결 중': 'Robot disconnected · reconnecting', '로봇 연결 끊김 · 다시 붙으면 이어 감': 'Robot disconnected · resumes when reconnected', '연결 끊김 · 다시 붙으면 이어 감': 'Disconnected · resumes when reconnected', '다시 붙으면 이어 감': 'resumes when reconnected', '처음부터 실행': 'Run from start', '처음부터': 'From start', '실시간 보기 멈춤 · 원본 녹화는 계속': 'Live view paused · raw recording continues',
   // 폰 4 판(phone-flow-v4 · 12/03 mai 반려 「영어판 문구는 이번에 같이」)
   '정지 확인을 기다리는 중입니다. 확인된 뒤 조종 시작으로 이어 가세요.': 'Waiting for the stop to be confirmed. Then press Start driving to continue.',
   '앞에 장애물이 있어 경로가 막혔습니다. 조종해서 돌아가 주세요.': 'An obstacle ahead is blocking the route. Drive around it.',

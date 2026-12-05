@@ -295,7 +295,9 @@ def test_slow_viewer_rgb_lidar_stop_deadman_regression(h, media):
             started = time.monotonic()
             h.hub.tick()
             assert time.monotonic() - started < .05
-            assert h.outputs[-1].velocity == (0., 0., 0.) and h.hub.session.core.need_neutral
+            assert h.outputs[-1].velocity == (0., 0., 0.) and not h.hub.session.core.need_neutral
+            h.cmd(owner)  # 12/05: the held stick sent again after an input gap moves at once
+            assert h.outputs[-1].velocity != (0., 0., 0.)
             results = await asyncio.gather(*tasks[:-1], return_exceptions=True)
             assert all(isinstance(result, asyncio.TimeoutError) for result in results)
             assert all(q.qsize() <= 1 for q in queues.values())

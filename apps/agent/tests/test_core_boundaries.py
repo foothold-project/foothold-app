@@ -50,20 +50,19 @@ def test_deadman_boundary_discards_intent_without_setting_latch():
     clock[0] = DEAD
     assert core.applied() == (0.6, 0, 0)
     clock[0] += 0.000001
-    assert core.applied() == Z and core.need_neutral and core.intent == Z
-    assert not core.latch  # SF-03: discard + fresh neutral, no latch; adding one is PRD Q7.
+    assert core.applied() == Z and not core.need_neutral and core.intent == Z
+    assert not core.latch  # SF-03: zero, no latch
+    core.cmd("driver", (1, 0, 0))   # 누른 채 다시 온 입력: 손 떼기 없이 바로 (팀장 12/05)
+    assert core.applied() == (0.6, 0, 0)
 
 
 @pytest.mark.parametrize("axes", [(0.3, 0, 0), (-0.2, 0, 0), (0, 0.5, 0), (0, 0, 0.5)])
-def test_rejected_zero_command_cannot_replace_fresh_neutral_after_deadman(axes):
+def test_rejected_zero_command_cannot_replace_fresh_neutral_after_take(axes):
+    # 손 떼기 경계는 조종권 받음 · STOP 해제 같은 사람 조작에만 (입력 끊김은 아님 · 팀장 12/05)
     clock = [0.0]
     core = Core(now=lambda: clock[0])
     state(core)
     core.take("driver")
-    core.cmd("driver", Z)
-    core.cmd("driver", (1, 0, 0))
-    assert core.applied() == (0.6, 0, 0)
-    clock[0] = DEAD + 0.01
     assert core.applied() == Z and core.need_neutral
     assert quantize(*axes)[0] == Z and quantize(*axes)[1]
     core.cmd("driver", axes)

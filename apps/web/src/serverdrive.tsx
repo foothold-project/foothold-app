@@ -287,7 +287,11 @@ export type MeasEnd = 'done' | 'input' | 'stop' | 'neutral';
 /** 조정 21:03 · app-lx: 에이전트가 입력 공백(deadman) 뒤 need_neutral 을 세우면 state.safety_reason = 'NEED_NEUTRAL'. 정확한 0 이 와야 풀림 — 웹은 누르는 동안 0 을 끼워 넣지 않고 사람에게 떼게 함 */
 export const NEED_NEUTRAL = '손을 떼고 다시 누르세요';
 export const needNeutral = (s: unknown) => (s as { safety_reason?: string | null } | null | undefined)?.safety_reason === 'NEED_NEUTRAL';
-// 입력 끊김(0.3 s · deadman) 뒤 NEED_NEUTRAL 은 로봇이 그 자리에 서기만 하고 잠그지 않음 = 화면 글 없음(팀장 23:15 · W115 · 옛 조정 21:26 의 「손을 떼고 다시 누르세요」 줄 뺌). 측정 기록의 끝 까닭에만 남김
+/** 입력 · 연결 끊김 동안(팀장 12/05): 로봇은 0 으로 서고, 누른 키 · 손잡이는 그대로 둔다. 다시 붙으면 놓았다 누르지 않아도 이어 감.
+ *  손 떼기(NEED_NEUTRAL)는 앱 STOP 해제 · 조종권 받음 직후에만 남고, 그때는 누르는 동안 NEED_NEUTRAL 글을 보인다 */
+export const DRIVE_GAP = '연결 끊김 · 다시 붙으면 이어 감';
+export const inputGap = (s: unknown) => (s as { safety_reason?: string | null } | null | undefined)?.safety_reason === 'INPUT_GAP';
+// (옛) 입력 끊김(0.3 s · deadman) 뒤 NEED_NEUTRAL 은 화면 글 없음이었다. 12/05 부터 입력 끊김은 NEED_NEUTRAL 을 세우지 않는다(팀장 23:15 · W115 · 옛 조정 21:26 의 「손을 떼고 다시 누르세요」 줄 뺌). 측정 기록의 끝 까닭에만 남김
 /** 측정 중 로봇이 보낸 몸 값 한 장(납품 27 · R133 · 팀장 11/29 18:54 「관절 데이터나 IMU 등을 이용하거나 로봇 odometry 정보로 너가 기록」).
  *  서버 state.robot_info 에서 받은 그대로 · 새 보고(age_s ≤ 1 s)만 · 없으면 null(지어내지 않음). t = 측정 시작부터 ms */
 export type MeasSample = { t: number; joints: { names: string[]; positions: number[] } | null; imu: { wxyz: number[]; roll: number | null; pitch: number | null } | null;
@@ -367,7 +371,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   const off = (lent ? false : !linked(r)) || (!!s && s.connection !== 'ONLINE');
   // 끊김을 본 뒤 «조종 시작»을 새로 누르기 전 = 그 전에 보낸 조종권 요청은 무효. 늦게 승인이 와도 바로 반납·이동 잠금(RB-PC-DRIVE-OFFLINE-FIX2)
   // 같은 조종권으로 다시 붙음(mai 12/01 01:35 · W123): 끊길 때 쥐고 있던 조종권(keep)이 다시 붙은 뒤에도 같으면 잠그지 않고 반납하지 않음 →
-  //  끊길 때 · 다시 붙을 때 입력 세대를 올려(zero) 손을 한 번 뗀 뒤(중립 한 번)부터 이어 조종. 조종권이 바뀌었거나 끊긴 동안 받은 조종권은 옛 규칙(stale) 그대로
+  //  끊길 때 · 다시 붙을 때 누른 것을 그대로 두고 바로 이어 조종(holdGap · 팀장 12/05). 조종권이 바뀌었거나 끊긴 동안 받은 조종권은 옛 규칙(stale) 그대로
   const keep = useRef<string | null>(null), stale = useRef(false);
   if (off) { if (mine && (keep.current === null || keep.current === l.lease)) keep.current = l.lease; else stale.current = true; }
   else if (keep.current !== null && keep.current !== l.lease) keep.current = null;
@@ -375,7 +379,10 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   const gated = lent && !r.sim && !r.serverDrive && c.user.role === 'ORG_ADMIN';   // 데모 로봇도 빼 둠: 서버가 시뮬 · 데모에 server_drive_allowed 를 늘 거짓으로 줘(실기 전용 값) 데모 회수가 막히지 않게(W57)
   const ready = !gated && !off && !stale.current && mine && link === 'open' && s?.connection === 'ONLINE' && s.latched === false && !l.busy && !shifting;
   const readyRef = useRef(ready); readyRef.current = ready;
-  const sync = () => g.sync(r.id, [settingsRef.current, readyRef.current]);
+  // 세대 기준의 ready: 끊김(로봇 · 서버 연결)만으로는 바뀌지 않게(누른 채 이어 감 · 12/05). 잠금 · 조종권 · 넘김 · 관문은 그대로 세대 +1
+  const keyReady = !gated && !stale.current && mine && s?.latched !== true && !l.busy && !shifting;
+  const keyRef = useRef(keyReady); keyRef.current = keyReady;
+  const sync = () => g.sync(r.id, [settingsRef.current, keyRef.current]);
   /** 지금 세대에 누른 것. 앞 세대에 누른 키·단추가 아직 눌려 있으면 null(→ 0) */
   const pressed = (): Set<Tok> | null => {
     const n = sync(), out = new Set<Tok>();
@@ -427,6 +434,8 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   /** 0 으로: 입력 세대를 올려 지금 누른 것을 모두 앞 세대로 — 떼고 새로 눌러야 움직인다. 바로 보낸다 + 안내 */
   const zero = useRef((note = '') => { endMeas('stop'); dropVoiceDrive(r.id); g.bump(); changed(); if (note) setWhy(note); }).current;
   /** STOP 입력 0: 안내 글을 STOP 글로 바꿈(빈 글이면 지움 · 로봇 탭은 섬 정지 줄이 말함 · W128) */
+  /** 끊김: 0 을 보내되 누른 것은 지금 세대 그대로(다시 붙으면 그 입력으로 바로 이어 감 · 팀장 12/05) */
+  const holdGap = useRef((note = '') => { endMeas('stop'); dropVoiceDrive(r.id); changed(); if (note) setWhy(note); }).current;
   const stopZero = () => { zero(); setWhy(stopNoteText.current); };
   /** 측정 중 다른 입력(키 · 단추 · 손잡이): 측정을 끝내고 0 · 그 입력은 앞 세대로 적어 뗄 때까지 0(바로 움직이지 않게) */
   const cutMeas = () => { if (!meas.current) return false; endMeas('input'); g.bump(); changed(); return true; };
@@ -511,13 +520,23 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
       zero();
     };
   }, []);
-  useEffect(() => { if (!ready) zero(); }, [ready]);   // 움직일 수 없게 되면 누른 것을 버린다(자동 재개 없음)
-  // 로봇 끊김: 0 을 보내고 누른 것은 앞 세대로(쥔 조종권은 그대로 · 같은 조종권으로 다시 붙으면 손을 한 번 뗀 뒤 이어 조종 · mai 01:35).
-  //  다시 붙을 때도 세대를 올려 끊긴 동안 누른 키가 바로 움직이지 않게. 끊긴 동안 받은 조종권(stale)은 옛 규칙대로 반납
+  // 움직일 수 없게 되면 누른 것을 버린다(자동 재개 없음). 단 끊김(로봇 · 서버 연결 · 시뮬 상태)만이 까닭이면 누른 것을 두고 0 만(12/05)
+  const cut = off || link !== 'open';
+  useEffect(() => {
+    if (!ready) { if (cut && mine && !stale.current && s?.latched !== true && !gated && !shifting) holdGap(); else zero(); }   // 끊김 글은 그 자리 몫(로봇 탭 섬 ROBOT_GAP_LINE · 서버 끊김 SD_NOTE.link)
+    else setWhy((w) => (w === DRIVE_GAP ? '' : w));
+  }, [ready]);
+  const gapNow = ready && inputGap(s);   // 시뮬 끊김: 에이전트가 0 으로 세워 둠 · 누른 것은 그대로
+  useEffect(() => { if (gapNow) setWhy(DRIVE_GAP); else setWhy((w) => (w === DRIVE_GAP && readyRef.current ? '' : w)); }, [gapNow]);
+  // 손 떼기 경계(STOP 해제 · 조종권 받음) 뒤 누른 채면 그 까닭을 보인다(안내 없는 분기 없앰 · 12/05)
+  const neutralNow = ready && needNeutral(s) && !!pressed()?.size;
+  useEffect(() => { if (neutralNow) setWhy(NEED_NEUTRAL); else setWhy((w) => (w === NEED_NEUTRAL && !meas.current ? '' : w)); }, [neutralNow]);
+  // 로봇 끊김: 0 을 보내고 누른 것은 그대로(쥔 조종권도 그대로 · 같은 조종권으로 다시 붙으면 누른 채 바로 이어 조종 · 팀장 12/05, 옛 mai 01:35 「한 번 뗀 뒤」 대체).
+  //  끊긴 동안 받은 조종권(stale)은 옛 규칙대로 반납(세대를 올려 버림)
   const wasOff = useRef(off);
-  useEffect(() => { const flip = wasOff.current !== off; wasOff.current = off; if (!mine) return; if (stale.current) { zero(); rt.release(r.id); } else if (flip) zero(); }, [off, mine]);
+  useEffect(() => { const flip = wasOff.current !== off; wasOff.current = off; if (!mine) return; if (stale.current) { zero(); rt.release(r.id); } else if (flip) holdGap(); }, [off, mine]);
   // 조종 중 소켓이 닫힘(rt cutWhy link) = 일반 끊김 글 대신 「연결 끊김 · 조종 끝」(로봇 탭은 섬 경고 한 번 · 이 글은 섬에 다시 쓰지 않음 · W115 후속). 쥐지 않았으면 일반 글 그대로
-  useEffect(() => { if (link === 'lost' || link === 'denied') zero(rt.get(r.id).cutWhy === 'link' ? DRIVE_CUT : link === 'lost' ? SD_NOTE.link : ''); else if (link === 'open') setWhy((w) => (w === SD_NOTE.link ? '' : w)); }, [link]);   // 서버가 돌아오면 「서버 연결 끊김 · 입력 0 전달 모름」 은 지난 일 → 지움(W160 · GATE 9e80e0c7 복귀 뒤 남음)   // 거부(denied)는 거부 줄 하나 · 「서버 연결 끊김 …」 은 진짜 끊김만(W133 · mai 03:14)
+  useEffect(() => { if (link === 'lost' || link === 'denied') { const why = rt.get(r.id).cutWhy === 'link' ? DRIVE_CUT : link === 'lost' ? SD_NOTE.link : ''; if (link === 'lost' && why !== DRIVE_CUT) holdGap(why); else zero(why); } else if (link === 'open') setWhy((w) => (w === SD_NOTE.link ? '' : w)); }, [link]);   // 서버가 돌아오면 「서버 연결 끊김 · 입력 0 전달 모름」 은 지난 일 → 지움(W160 · GATE 9e80e0c7 복귀 뒤 남음)   // 거부(denied)는 거부 줄 하나 · 「서버 연결 끊김 …」 은 진짜 끊김만(W133 · mai 03:14)
   useEffect(() => { if (l.stop) stopZero(); }, [l.stop?.n]);   // 머리줄 STOP·Space 도
   useEffect(() => { if (!mine && stopNoteText.current) setWhy((w) => (w === stopNoteText.current ? '' : w)); }, [mine]);   // 조종권을 놓으면 STOP 입력 0 안내(「잠금을 푼 뒤 다시 누르세요」)는 할 일이 아님 → 지움(W44 · 실서버 K-06 「조종 끝내기」 뒤 남음). 다른 까닭 글은 그대로
   useEffect(() => { if (s?.latched !== true || !mine) setAsked(null); }, [s?.latched, mine]);   // 풀렸거나 조종권이 없으면 해제 대기 끝

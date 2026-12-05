@@ -93,10 +93,8 @@ def test_simulation_release_stop_and_deadman_preserve_existing_gates(h):
     assert h.cmd(owner, .55)['applied'] == [.55, 0, 0]
     h.clock.t = .30001
     h.hub.tick()
-    assert h.outputs[-1].velocity == Z and h.hub.session.core.need_neutral
-    assert h.cmd(owner, 1)['applied'] == list(Z)
-    h.cmd(owner, 0)
-    assert h.cmd(owner, 1)['applied'] == [1, 0, 0]
+    assert h.outputs[-1].velocity == Z and not h.hub.session.core.need_neutral
+    assert h.cmd(owner, 1)['applied'] == [1, 0, 0]  # 12/05: held input after a gap moves at once
     h.send(owner, 'stop')
     assert h.cmd(owner, 1)['applied'] == list(Z)
     assert h.hub.session.core.latch

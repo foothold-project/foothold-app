@@ -564,7 +564,8 @@
             {
               "enum": [
                 "OUTPUT_STALLED",
-                "NEED_NEUTRAL"
+                "NEED_NEUTRAL",
+                "INPUT_GAP"
               ],
               "type": "string"
             },

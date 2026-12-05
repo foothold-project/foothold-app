@@ -65,7 +65,9 @@ def test_initially_unbound_media_updates_without_reconnect_and_stop_is_immediate
                     # A stalled observation writer cannot delay the safety tick.
                     h.clock.t = .30001
                     h.hub.tick()
-                    assert h.outputs[-1].velocity == Z and h.hub.session.core.need_neutral
+                    assert h.outputs[-1].velocity == Z and not h.hub.session.core.need_neutral
+                    h.cmd(owner)  # 12/05: held stick sent again after the gap moves at once
+                    assert h.outputs[-1].velocity != Z
                     began = time.monotonic()
                     await ws.send(json.dumps(dict(t='stop', id='3', robot=h.robot)))
                     assert (await receive(ws, 'reply'))['ok']
