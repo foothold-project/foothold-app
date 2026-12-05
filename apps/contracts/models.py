@@ -1457,7 +1457,7 @@ class ScreenPing(ScreenEnvelope):
 # Experimental Go2 high-level requests; SDK success is not physical completion.
 Go2ActionName = Literal['Damp', 'BalanceStand', 'StopMove', 'StandUp', 'StandDown', 'RecoveryStand', 'Euler', 'Sit', 'RiseSit', 'SpeedLevel', 'Hello', 'Stretch', 'Content', 'Dance1', 'Dance2', 'SwitchJoystick', 'Pose', 'Scrape', 'FrontFlip', 'FrontJump', 'FrontPounce', 'Heart', 'StaticWalk', 'TrotRun', 'EconomicGait', 'LeftFlip', 'BackFlip', 'HandStand', 'FreeWalk', 'FreeBound', 'FreeJump', 'FreeAvoid', 'ClassicWalk', 'WalkUpright', 'CrossStep', 'AutoRecoverySet', 'AutoRecoveryGet', 'SwitchAvoidMode', 'CheckMode', 'SelectMode', 'Greet']
 
-# 옛 이름 (서버는 더 쓰지 않음). 팀장 12/01 00:09: 순정에서도 일곱 동작을 거절하지 않는다. Greet 은 에이전트가 순정 Scrape (1029) 로 보낸다 (04219fd2).
+# 옛 이름 (서버는 더 쓰지 않음). 팀장 12/01 00:09: 순정에서도 일곱 동작을 거절하지 않는다. Greet 은 에이전트가 순정 SDK Hello (1016) 로 보낸다 (12/06 06:20 · 이전 04219fd2 는 Scrape).
 FactoryUnsupportedAction = Literal['Greet']
 # 저수준 중에도 켜는 읽기 전용 순정 SDK 조회 (팀장 11/26 10:19 · #498 그대로). 실행기 키가 아니다
 LowlevelQuery = Literal['CheckMode', 'AutoRecoveryGet']

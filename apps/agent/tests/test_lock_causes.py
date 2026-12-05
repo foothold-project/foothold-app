@@ -32,8 +32,15 @@ def test_server_stop_code_is_preserved_and_behavior_matches_legacy(cause, caplog
     old = sessions[0].receive(dict(t='stop', stop_ref=12))
     caplog.clear()
     new = sessions[1].receive(dict(t='stop', stop_ref=12, cause=cause))
-    if cause in ('user_stop', 'unknown'):
-        pass   # 사람 STOP (이름 붙은 user_stop · 원인 모름) 은 지금처럼 잠그고 알린다 (스스로 풀지 않음)
+    if cause == 'unknown':
+        pass   # 원인 모름은 지금처럼 잠그고 알린다 (스스로 풀지 않음)
+    elif cause == 'user_stop':
+        # 이름 붙은 사람 STOP 은 기동 잠금 위에서도 user_stop 으로 보고한다 (12/06 NOLATCH · Codex NOLATCH2 「팀장 규칙과 맞음」).
+        # 원인 없는 옛 프레임과는 latch_cause 만 다르다.
+        assert all(m.get('latched') is True and m.get('latch_cause') == 'user_stop' for m in new.messages if m.get('t') == 'state')
+        new = type(new)(**{**new.__dict__, 'messages': tuple(
+            {**m, 'latch_cause': o.get('latch_cause')} if m.get('t') == 'state' else m
+            for m, o in zip(new.messages, old.messages))})
     else:
         # 팀장 12/04 02:42 · 12/06 04:29: 이름 붙은 사람 아닌 원인은 안에서만 잠그고 알리지 않는다.
         # 출력 · 세대 · 그 밖의 보고는 같다.

@@ -93,6 +93,7 @@ class Feedback:
         self._still_samples = deque()   # (received, gyro, dq) 최근 STILL_WINDOW_S
         self._still_since = None        # 마지막 움직임 뒤 처음 기준 안이 된 시각
         self._body_since = None         # 몸통 각속도가 BODY_STILL_GYRO_MAX 안으로 처음 든 시각 (앉음 · 엎드림 정지)
+        self._sport_quiet_since = None  # SportModeState 몸 속도 (vx · vy · vz · yaw) 가 정지 문턱 안으로 처음 든 표본 시각
         self._settling = False          # 움직임을 본 뒤 아직 STILL_HOLD_S 를 채우지 못함
 
     def attach_journal(self, evidence):
@@ -216,7 +217,8 @@ class Feedback:
     def _rest_still(posture, low):
         """앉음 · 엎드림이고 몸통이 멈춰 STILL_HOLD_S 유지: 관절 떨림이 있어도 정지 확인의 「정지」 로 본다.
         서 있는 몸은 지금처럼 관절까지 포함한 _still 만 쓴다."""
-        return bool(posture['state'] in RESTING_STATES and posture['body_still'] and low.get('body_held'))
+        return bool(posture['state'] in RESTING_STATES and posture['body_still'] and low.get('body_held')
+                    and posture.get('body_held', True))
 
     def _still(self, received, gyro, dq):
         """(정지, 정지 유지, 가장 크게 넘은 축 'name=평균/표본' 또는 None). 잠금 안에서 부른다."""
@@ -512,6 +514,10 @@ class Feedback:
         if not confirm.get('confirmed') or low is None:
             return False
         if confirm.get('rest'):   # 앉음 · 엎드림 확인: 그 뒤 표본도 몸통 정지 유지여야 (관절 떨림은 보지 않음)
+            if not self._start_mode():   # Sport 몸 속도 · 회전도 지금 멈춰 유지 (Codex NOLATCH2 막음 1)
+                posture = self._posture(self.sample())
+                if not (posture['body_still'] and posture.get('body_held')):
+                    return False
             return bool((low['still'] and low.get('still_held', True)) or (low.get('body_quiet') and low.get('body_held')))
         return bool(low['still'] and low.get('still_held', True))
 
@@ -545,9 +551,19 @@ class Feedback:
         sitting = safe and sport['mode'] in (0, 1, 3, 10) and seated(low)
         result['sitting_settled'] = (sport['mode'] == 10 or sitting) and safe
         # 12/06 05:10 실기 정지 폭주: 앉음 · 엎드림은 관절 떨림 (dq 0.1 언저리) 이 아니라 몸통 속도 · 각속도로 정지를 본다.
+        # 12/06 Codex NOLATCH2 막음 1 · 2: 몸통 회전 (Sport yaw, 서 있는 몸과 같은 0.03 rad/s) 도 보고, Sport 몸 속도가
+        # 멈춘 뒤 STILL_HOLD_S 이어진 표본이어야 유지 (LowState 자이로 · 관절만으로 세던 유지 시간에 Sport 쪽을 더함).
         gyro = low.get('gyro')
-        result['body_still'] = (gyro is not None and all(abs(g) <= BODY_STILL_GYRO_MAX for g in gyro)
-            and all(abs(x) <= .02 for x in sport['velocity'][:2]) and abs(sport['velocity'][2]) <= STILL_VZ_MAX_M_S)
+        sport_quiet = (all(abs(x) <= .02 for x in sport['velocity'][:2])
+            and abs(sport['velocity'][2]) <= STILL_VZ_MAX_M_S and abs(sport['yaw']) <= .03)
+        received = sport.get('received')
+        if not sport_quiet or not number(received):
+            self._sport_quiet_since = None
+        elif self._sport_quiet_since is None or received < self._sport_quiet_since:
+            self._sport_quiet_since = received
+        result['body_still'] = (gyro is not None and all(abs(g) <= BODY_STILL_GYRO_MAX for g in gyro) and sport_quiet)
+        result['body_held'] = (sport_quiet and self._sport_quiet_since is not None
+            and received - self._sport_quiet_since >= STILL_HOLD_S)
         result['still'] = (low['still'] and all(abs(x) <= .02 for x in sport['velocity'][:2])
             and abs(sport['velocity'][2]) <= STILL_VZ_MAX_M_S and abs(sport['yaw']) <= .03)
         # Preserve the existing mode-5 range; Go2 X also lies down in mode 0.

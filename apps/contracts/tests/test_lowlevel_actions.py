@@ -77,5 +77,8 @@ def test_agent_mirror_matches_contract():
     from apps.agent.foothold_agent.go2_direct import actions
     # 일어서기는 에이전트가 실행기 자세 단계로 처리한다 (서 있으면 키 없이 끝 · 엎드림 StandUp · 앉음 RiseSit).
     assert set(actions.LOWLEVEL) | SEVEN_ON == LOWLEVEL and LOWLEVEL <= actions.ACTIONS
-    assert actions.NO_FACTORY == set(get_args(C.FactoryUnsupportedAction)) and actions.LOWLEVEL['Greet'] == 'L1+A'
+    # 12/06 06:20: 순정 인사 (Greet) 는 SDK Hello 로 보낸다 (FACTORY_SDK). 계약의 FactoryUnsupportedAction 은 옛 이름으로 남고,
+    # 그 이름마다 순정 SDK 동작이 있어 에이전트가 순정에서 거절하는 동작은 없다 (NO_FACTORY 빈 집합 · Codex NOLATCH2 막음 3).
+    assert not actions.NO_FACTORY and actions.FACTORY_SDK == {'Greet': 'Hello'} and 'Hello' in actions.ACTIONS
+    assert set(get_args(C.FactoryUnsupportedAction)) <= set(actions.FACTORY_SDK) and actions.LOWLEVEL['Greet'] == 'L1+A'
     assert actions.LOWLEVEL_QUERY == set(get_args(C.LowlevelQuery))
