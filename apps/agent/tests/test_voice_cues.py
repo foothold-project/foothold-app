@@ -86,7 +86,7 @@ def test_sit_goes_through_the_posture_path(h, said):
     assert core.latch and core.latch_cause == 'posture_requested'  # 앱 자세 단추와 같이 잠김 (다시 걸으려면 앱에서 풀기)
     assert h.hub.owner is None and a.device not in [p.device for p in h.hub.peers.values()]
     event = voice_events(h)[-1]
-    assert event['command'] == 'sit' and event['outcome'] == 'done' and '앉기 했습니다' in event['reason']
+    assert event['command'] == 'sit' and event['outcome'] == 'done' and '음성으로 앉기함' in event['reason']  # 화면 글 integ voice_reason (「」 없음 · reviewer C2b)
 
 
 def test_sit_refused_while_latched(h):

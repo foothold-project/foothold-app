@@ -392,7 +392,7 @@ class SessionActor(Actor):
         st = core.st or {}
         return {'ready': ready, 'policy': ready and bool(st.get('policy_running')), 'latch': core.latch,
                 'cause': core.latch_cause, 'run': self.session.holder_type == 'RUN' or getattr(self.session, 'mission_active', False),
-                'held': self.session.holder_type == 'USER' or self.session.remote_held,
+                'held': self.session.holder_type == 'USER' or self.session.remote_held is True,
                 # 손 리모컨 조종 중 (막대 · 키 활동, 놓은 뒤 몇 초): 켜질 때 why-remote 한 번 (runner._watch)
                 'remote': bool(getattr(self.session, 'remote_control', False)),
                 # The first latch cause can still be startup after an operator STOP.

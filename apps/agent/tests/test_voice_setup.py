@@ -449,7 +449,7 @@ def test_hub_actor_lie_down_uses_posture_path_and_status_never_moves(h):
     assert sent == ['stand_down'] and not moved(h, before)
     assert voice_events(h)[-2]['outcome'] == 'status_ready'
     event = voice_events(h)[-1]
-    assert event['command'] == 'lie_down' and '엎드리기 했습니다' in event['reason']
+    assert event['command'] == 'lie_down' and '음성으로 엎드리기함' in event['reason']  # integ voice_reason
     assert asyncio.run(a.execute(STATUS)) == 'status_latched' and sent == ['stand_down']
     assert '정지 잠김' in voice_events(h)[-1]['reason']
 

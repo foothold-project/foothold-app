@@ -142,8 +142,7 @@ def valid(request_id, gait):
 
 
 class Gait:
-    def __init__(self, sink, ame2=None):
-        from ..policy.ame2 import Ame2Model
+    def __init__(self, sink):
         self.sink = sink
         self.ame2_enabled = os.environ.get('FH_AME2_ENABLED') == '1'
         self.result = None
@@ -316,7 +315,6 @@ class Gait:
                 self.cancel()
             elif p.get('code') == 'RUNNER_STARTED' and start_active() and self.policy == p['gait']:
                 self.pending = None
-                self.policy = p['gait']
                 self._report(p['request_id'], p['gait'], 'SUCCEEDED', 'OK')
             elif self.sink.now() >= p['deadline']:
                 self.pending = None
