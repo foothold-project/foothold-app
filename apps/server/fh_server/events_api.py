@@ -16,7 +16,7 @@ from sqlalchemy import BigInteger, Text, any_, bindparam, cast, func, or_, selec
 from sqlalchemy.dialects.postgresql import ARRAY
 from apps.contracts import models as C
 from .models import Event, Robot, Run, User
-from .record_files import (history_assets, history_poster, retained_assets, retained_clip, retained_ids,
+from .record_files import (MOTIONLESS_PREFIXES, history_assets, history_poster, retained_assets, retained_clip, retained_ids,
                            retained_poster, retained_scene, retained_still)
 
 EXPORT_LIMIT = 10_000
@@ -334,7 +334,8 @@ def install(app, DB, Identity, fail):
                         ids.append(row.id)
                 except (OSError, KeyError, TypeError, ValueError):
                     continue
-            playable = Event.id == any_(bindparam('retained_ids', ids, type_=ARRAY(BigInteger)))
+            playable = (Event.id == any_(bindparam('retained_ids', ids, type_=ARRAY(BigInteger)))) & ~or_(
+                *(Event.code.startswith(prefix, autoescape=True) for prefix in MOTIONLESS_PREFIXES))
             query = query.where(playable if values['has_clip'] else ~playable)
         return query.order_by(Event.at.desc(), Event.id.desc())
 

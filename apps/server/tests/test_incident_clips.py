@@ -93,8 +93,9 @@ def test_live_event_commit_keeps_video_joints_and_poster(maps, seeded, monkeypat
             with factory() as db:
                 org = db.get(Robot, rid).org_id
                 for name, severity, when in (('warn', 'WARN', at), ('info', 'INFO', at),
-                                             ('old', 'WARN', at - timedelta(hours=2))):
-                    row = Event(org_id=org, robot_id=rid, at=when, category='SAFETY', code='TEST_' + name.upper(),
+                                             ('old', 'WARN', at - timedelta(hours=2)), ('server', 'WARN', at)):
+                    code = 'SERVER_RETRY' if name == 'server' else 'TEST_' + name.upper()  # 팀장 12/05 17:20 영상 없음
+                    row = Event(org_id=org, robot_id=rid, at=when, category='SAFETY', code=code,
                                 severity=severity, message='시험')
                     db.add(row)
                     db.flush()
@@ -123,8 +124,27 @@ def test_live_event_commit_keeps_video_joints_and_poster(maps, seeded, monkeypat
     assert detail['data']['retained_video']['source'] == source
     assert detail['data']['scene'] == dict(gait='start', position_m=[1., 2.], floor_id=None, floor_name=None,
                                            prior_speed_mps=.4, measured=True, notified_users=0)
-    for name in ('info', 'old'):
+    for name in ('info', 'old', 'server'):
         assert http.get(f'{P}/events/{ids[name]}', headers=headers).json()['data'].get('retained_clip') is None
+
+
+def test_kept_clips_of_server_and_schedule_events_are_hidden_not_deleted(tmp_path):
+    """팀장 12/05 17:20: 이미 쌓인 서버 · 일정 사건 영상은 지우지 않고 읽는 길 (영상 · 관절 · 그림) 에서 숨긴다."""
+    from uuid import uuid4
+    from apps.server.fh_server.record_files import motionless, retained_assets, retained_dir, retained_still
+    org, rid = uuid4(), uuid4()
+    for ident, code in ((1, 'SERVER_CLOSED'), (2, 'JOINT_TEMP_SPIKE'), (3, 'SCHEDULE_RUN_FAILED'), (4, 'SHIFT_SUBSTITUTE_NONE')):
+        event = SimpleNamespace(org_id=org, robot_id=rid, id=ident, code=code)
+        directory = retained_dir(str(tmp_path), event)
+        directory.mkdir(parents=True)
+        for name in ('manifest.json', 'clip.mp4', 'joints.json', 'poster.jpg'):
+            (directory / name).write_bytes(b'x')
+        kept = retained_assets(str(tmp_path), event)
+        assert (kept == {}) == motionless(code) and (directory / 'clip.mp4').exists()
+        assert retained_still(str(tmp_path), event) is None
+    assert sorted(code for code in ('SERVER_CLOSED', 'SCHEDULE_RUN_DUPLICATE', 'SHIFT_SUBSTITUTE_NONE',
+                                    'ROBOT_FALL_OBSERVED', 'BATTERY_LOW', 'SIM_JOINT_HOT') if motionless(code)) == [
+        'SCHEDULE_RUN_DUPLICATE', 'SERVER_CLOSED', 'SHIFT_SUBSTITUTE_NONE']
 
 
 @pytest.mark.parametrize('simulation, source', [(False, 'go2_front'), (True, 'simulation_camera')])

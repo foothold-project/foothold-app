@@ -61,6 +61,14 @@ def history_poster(root, event):
 
 
 FALL_CODES = frozenset({'FALL', 'ROBOT_FALL', 'FACTORY_FALL', 'SIM_FALL', 'ROBOT_FALL_OBSERVED'})
+# 팀장 12/05 17:20: 서버 · 일정 · 근무조 사건은 로봇 움직임 사건이 아니다 (연결 닫힘 · 재시도 · 일정 실패 · 대신 맡기).
+# 영상 · 관절 재현 · 장면 그림을 붙이지 않고 기록 글만 남긴다. 이미 쌓인 것은 지우지 않고 읽는 길에서 숨긴다.
+MOTIONLESS_PREFIXES = ('SERVER_', 'SCHEDULE_', 'SHIFT_')
+
+
+def motionless(code):
+    """True for an event that never gets robot video (server · schedule · shift decisions)."""
+    return isinstance(code, str) and code.startswith(MOTIONLESS_PREFIXES)
 
 
 def video_sources(robot):
@@ -78,7 +86,7 @@ def retained_dir(root, event):
 
 
 def retained_assets(root, event):
-    if event.robot_id is None:
+    if event.robot_id is None or motionless(getattr(event, 'code', None)):
         return {}
     directory = retained_dir(root, event)
     manifest = directory / 'manifest.json'
@@ -154,7 +162,7 @@ def retained_scene(root, event):
 
 def retained_still(root, event):
     """The one scene picture of an event kept without a clip (a mode change · MODE_CHANGED), or None."""
-    if event.robot_id is None or 'clip.mp4' in retained_assets(root, event):
+    if event.robot_id is None or motionless(getattr(event, 'code', None)) or 'clip.mp4' in retained_assets(root, event):
         return None
     path = retained_dir(root, event) / 'poster.jpg'
     return path if path.is_file() and not path.is_symlink() else None
