@@ -89,7 +89,8 @@ describe('SiteMini: PC 로봇 탭 지도 칸을 반 크기로 · 로봇 점 가�
 describe('drive.tsx 작은 지도 연결 · CSS', () => {
   it('작은 지도만 SiteMini(받는 대로 · 못 받으면 라이다만) · 큰 보기 · 지도 기준 라이다(frame map)는 그대로', () => {
     expect(driveSrc).toContain("<MapView fs={real ? fs : null} site={{ c, r }} />");
-    expect(driveSrc).toContain("<LidarMap feed={fs.lidar} empty=\"\" start=\"3d\" bare real={!r.sim} go2={poseLast(r.id)} splat={liveSplat} />");   // final5 막음 1: 지도 없는 실기 = PC 지도 칸과 같은 카메라 3DGS 배경
+    expect(driveSrc).toContain("<Map3D fs={fs} site={{ c, r, g: goalG }} go2={poseLast(r.id)} splat={over ? null : liveSplat} wire={over ? null : liveMesh} />");   // Codex 12/06 막음 2: 받기 전에도 같은 판
+    expect(driveSrc).toContain("<LidarMap feed={fs.lidar} empty=\"\" start=\"3d\" bare real={!site.r.sim} go2={go2} splat={splat} wire={wire} />");   // final5 막음 1: 지도 없는 실기 = PC 지도 칸과 같은 카메라 3DGS 배경 + 그 위 메시 선틀(12/06)
     expect(driveSrc).toContain("useLiveSplat(r.id, !r.sim && mapBig && !(mapRun ? mis : home))");
     expect(driveSrc).toContain("filter((v) => v !== 'map' || !noMap || atMap || !r.sim)");   // final5b: 실기는 임무 전 · 위치 없음에도 「지도」 작은 칸 고르개가 있어 mapNone 에 닿음   // 큰 지도(W80 u1-bigmap): 판이 없으면 격자 바닥 빈 3D · Go2 모형 · 라이다 점(팀장 12/05)
     expect(driveSrc).toContain("import('./screens/u4/robotu4').then((m) => { siteMini = m.SiteMini;");

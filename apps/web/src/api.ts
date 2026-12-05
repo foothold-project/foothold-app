@@ -315,6 +315,8 @@ export const api = {
   /** 지도 없는 실기의 카메라 3DGS 배경(서버 live_splat.py): 판만 묻기 · 판이 바뀌면 본문(32 B 가우시안) */
   liveSplatMeta: (robot: string, cancel?: AbortSignal) => call<{ version: string; gaussians: number; frame: 'odom'; updated_at: string | null }>('GET', `/robots/${encodeURIComponent(robot)}/live-splat/meta`, undefined, { cancel, ms: MAP_READ_MS }),
   liveSplat: (robot: string, cancel?: AbortSignal) => call<ArrayBuffer>('GET', `/robots/${encodeURIComponent(robot)}/live-splat`, undefined, { cancel, bin: true, ms: MAP_READ_MS }),
+  liveMeshMeta: (robot: string, cancel?: AbortSignal) => call<{ version: string; vertices: number; lines: number; faces: number | null; frame: 'odom'; updated_at: string | null; epoch?: number | null }>('GET', `/robots/${encodeURIComponent(robot)}/live-mesh/meta`, undefined, { cancel, ms: MAP_READ_MS }),
+  liveMesh: (robot: string, cancel?: AbortSignal) => call<ArrayBuffer>('GET', `/robots/${encodeURIComponent(robot)}/live-mesh`, undefined, { cancel, bin: true, ms: MAP_READ_MS }),
   splat: (id: string, cancel?: AbortSignal) => call<ArrayBuffer>('GET', `/map-versions/${encodeURIComponent(id)}/splat`, undefined, { cancel, bin: true, ms: MAP_READ_MS }),
   /** 원시 본문 올리기 두 단계: 그림(type = image/png·image/x-portable-graymap) → 그 ID 로 yaml(text/yaml). 둘째 응답 ID 가 판 저장의 image */
   /** 점 정리(23): 다듬은 그림 업로드에 이 판의 지도 YAML 을 이음 → 새 판에 쓸 업로드 */

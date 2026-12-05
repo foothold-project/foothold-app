@@ -173,8 +173,9 @@ describe('W80 · GATE 5553bd8e: 「3D」 = 라이다 3D(뒤 2 m · 한 손가락
     points(40); await flush();
     expect($('[data-u1-bigmap] [data-lidar-map]')).not.toBeNull();   // 판이 없으면 라이다를 위에서 본 그림(지도 칸)
     click(btn('3D')); await flush();
-    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
-    run(50);
+    // 첫 그리기까지 기다림(30 ms 고정이면 lidar3d 가 굵은 선 모듈(three lines)을 더 받은 뒤 시간이 모자람 · 12/06 재검수)
+    await import('../screens/u4/robotu4');   // 「3D」 칸(Map3D)이 받는 PhoneLidar 를 먼저 받아 둠 — 받는 도중 칸이 바뀌면 끌기 전 시점이 사라짐
+    for (let i = 0; i < 40 && !(gl.renders && $('[data-u1-lidar3d] [data-lidar3d]')?.dataset.l3Cam); i++) { await act(async () => { await new Promise((r) => setTimeout(r, 30)); }); run(50); }
     const l3 = $('[data-u1-lidar3d] [data-lidar3d]')!;
     expect(l3).not.toBeNull();
     expect(gl.renders).toBeGreaterThan(0);

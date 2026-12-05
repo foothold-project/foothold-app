@@ -38,7 +38,7 @@ import { keyCode } from '../../padkeys';
 import { field } from '../../simdrive';
 import { FeedDot, LidarMap } from '../../lidarmap';
 import { MapSplat, splatKey } from './mapsplat';
-import { useLiveSplat } from '../../livesplat';
+import { useLiveMesh, useLiveSplat } from '../../livesplat';
 import { GoalMarks, bindGoalPress, shownGoal, useGoalClock } from './goalview';
 import { judgePick, lidarGoalAt, lidarGoalWhy, worldOf, type Grid } from '../../goalpick';
 import { activeGoal, cancelGoal, drawMarks, goalBusy, goalLine, popGoal, sendGoal, useGoal } from '../../goal';
@@ -450,9 +450,10 @@ export function PhoneDepth({ c, r, fs, big }: { c: Ctx; r: Robot; fs: Record<'rg
   return <Feed fs={fs as Feeds} ch="depth" big={big} can sim={!!r.sim} see simF={simF} />;
 }
 /** 폰 4 판 큰 라이다 칸: drive Lidar4 와 같은 점 판 + 길게 누름 목표점(PC 라이다 3D 우클릭 lidarPick 과 같은 식) */
-export function PhoneLidar({ c, r, g, feed }: { c: Ctx; r: Robot; g: PhoneG; feed: DriveFeed }) {
-  const b = useBoard(c, r);
-  return <LidarMap feed={feed} real={!r.sim} empty="" bare rear={false} wide goal={(p) => phonePick(b, g, { at: lidarGoalAt(b.loc, p), why: lidarGoalWhy(b.loc, p) })} />;
+export function PhoneLidar({ c, r, g, feed, map = false, go2 = null, splat = null, wire = null }: { c: Ctx; r: Robot; g: PhoneG; feed: DriveFeed; /** 큰 지도 칸 (지도 없는 실기 · drive mapNone): 그 칸의 기본 3D 꼴 + 3DGS · 선틀 (Codex 12/06 막음 2) */ map?: boolean; go2?: Go2Pose; splat?: ArrayBuffer | null; wire?: ArrayBuffer | null }) {
+  const b = useBoard(c, r), goal = (p: { fwd: number; left: number } | null) => phonePick(b, g, { at: lidarGoalAt(b.loc, p), why: lidarGoalWhy(b.loc, p) });
+  return map ? <LidarMap feed={feed} real={!r.sim} empty="" start="3d" bare go2={go2} splat={splat} wire={wire} goal={goal} />
+    : <LidarMap feed={feed} real={!r.sim} empty="" bare rear={false} wide goal={goal} />;
 }
 export function SiteMini(p: MiniP) {
   const b = useBoard(p.c, p.r);   // 판이 없는 로봇은 현장 목록(/sites)도 받지 않음
@@ -553,9 +554,9 @@ export const SrcTag = ({ v }: { v: 'lidar' | 'depth' | 'rgb' }) => <span classNa
 export const SMALL_PANE = [248, 150] as const;
 /** goal = 우클릭 · 길게 누름 목표점 · 앞 / 뒤 한 단추 = 가운데 3D(RearCam)와 같은 단추 · 같은 자리(위 가운데 · 조정 19:23) · 같은 규칙(팀장 12/03 18:56 · 19:13 「앱 안 3D 공간 조작은 모두 같게」 · 큰 칸 · 작은 칸 둘 다).
  *  단추를 누르면 그 쪽 기본 시점(뒤 2 m · 앞 2 m)으로 날아가며 끌기 · 휠 몫을 풂(lidar3d front). 작은 칸에서 눌러도 칸 맞바꿈은 하지 않음 */
-function Lidar({ feed, compact = false, sim = false, go2 = null, same = false, goal, splat = null }: { feed: DriveFeed; compact?: boolean; sim?: boolean; /** 배경 카메라 3DGS(지도 없는 실기 지도 칸 · livesplat.ts) */ splat?: ArrayBuffer | null; /** 받은 관절 · 기울기(W61 · 라이다 속 모형도 실제 자세) */ go2?: Go2Pose; same?: boolean; goal?: (p: { fwd: number; left: number } | null) => void }) {
+function Lidar({ feed, compact = false, sim = false, go2 = null, same = false, goal, splat = null, wire = null }: { feed: DriveFeed; compact?: boolean; sim?: boolean; /** 배경 카메라 3DGS(지도 없는 실기 지도 칸 · livesplat.ts) */ splat?: ArrayBuffer | null; /** 그 위 실시간 메시 선틀(useLiveMesh) */ wire?: ArrayBuffer | null; /** 받은 관절 · 기울기(W61 · 라이다 속 모형도 실제 자세) */ go2?: Go2Pose; same?: boolean; goal?: (p: { fwd: number; left: number } | null) => void }) {
   const [front, setFront] = useState(false);
-  return <><LidarMap feed={feed} go2={go2} real={!sim} empty="" bare compact={compact} rear={false} wide={!compact && !same} like={same ? SMALL_PANE : undefined} goal={goal} front={front} splat={splat} />
+  return <><LidarMap feed={feed} go2={go2} real={!sim} empty="" bare compact={compact} rear={false} wide={!compact && !same} like={same ? SMALL_PANE : undefined} goal={goal} front={front} splat={splat} wire={wire} />
     <button type="button" className="g dk tag simtag vbtn" style={{ pointerEvents: 'auto', cursor: 'pointer', fontFamily: 'inherit', ...(compact ? { left: '50%', top: 7, right: 'auto', bottom: 'auto', transform: 'translateX(-50%)' } : {}) }} data-u4-lidar-side={front ? 'front' : 'back'} aria-pressed={front} aria-label={sideAria(front)}
       onClick={(e) => { e.stopPropagation(); setFront((x) => !x); e.currentTarget.blur(); }}>{SWAP_IC}{sideLabel(front)}</button></>;   // 「뒤 2 m」 칩 대신 앞 / 뒤 한 단추(APPROVED-SIAN 15 · W180) · 점이 없으면 점 없는 판(바닥 · 모형) 그대로 · 글 없음(W171)
 }
@@ -1773,6 +1774,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   }, [r.id]);
   // 지도 없는 실기: 지도 칸 배경 = 카메라로 키우는 3DGS(팀장 12/05 22:40 · 서버 live-splat). 지도 칸이 큰 칸이거나 작은 칸에 보일 때만 묻는다
   const liveSplat = useLiveSplat(r.id, realBot && noMap && (view === 'map' || o.pick === 'map'));
+  // 그 위 실시간 메시 선틀(팀장 12/06 02:47 · 서버 live-mesh): 같은 때만 묻고, 3DGS 가 없어도 선틀 + Go2
+  const liveMesh = useLiveMesh(r.id, realBot && noMap && (view === 'map' || o.pick === 'map'));
   const map = mapOk ? <MapView c={c} r={r} b={b} run={run} route={route} avs={avs} inset={view !== 'map'} pick={vw === 'map' && !aligning ? goalPick : undefined} weak={weak} fixed={fixed} blockedAt={blockedAt} /> : null;   // 지도 없음 = 아래 map3d(빈 3D 공간) · 잠금 · 「지도 없음」 글 없음(팀장 12/05 22:00)
   // 작은 칸: 임무 전 = 깊이(없으면 라이다) · 큰 칸이 이미 그것이면 앞 카메라(지도 칸 없음 · W48 팀장 11:02). 임무 중 = 지도(지도가 크면 앞 카메라)
   // 작은 칸 규칙(팀장 11/30 11:55): 큰 칸이 깊이 · 라이다 · 지도면 작은 칸은 앞 카메라(안전 · 카메라는 늘 보임).
@@ -1790,7 +1793,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const simLidar = useSimLidar(simBody ? b.v : null, at, simBody, r.id), simDepth = useSimDepth(simBody ? b.v : null, at, simBody, r.id);
   const stacked = useLidarAccum(fs.lidar, r.id, shown?.wxyz), lidarFeed = simLidar ?? stacked;   // 몸 기울기로 세움(b9c8e7669) · 우클릭 까닭은 lidarPick(1a34eaa2f)
   // 지도 없는 로봇(팀장 12/05 22:00 · PC · 폰 같게): 지도 칸 = 우리 격자 바닥 빈 3D 공간에 Go2 모형(받은 자세) · 라이다 점 · 우클릭 목표는 라이다 칸과 같은 길
-  const map3d = map ?? <div className="mapv" data-u4-map3d data-u4-big={view === 'map' ? 'map' : undefined} data-u4-livesplat={liveSplat ? liveSplat.byteLength / 32 : undefined}>{<Lidar feed={lidarFeed} compact={view !== 'map'} sim={!!r.sim} go2={shown} same goal={lidarPick} splat={liveSplat} />}</div>;
+  const map3d = map ?? <div className="mapv" data-u4-map3d data-u4-big={view === 'map' ? 'map' : undefined} data-u4-livesplat={liveSplat ? liveSplat.byteLength / 32 : undefined} data-u4-livemesh={liveMesh ? liveMesh.byteLength : undefined}>{<Lidar feed={lidarFeed} compact={view !== 'map'} sim={!!r.sim} go2={shown} same goal={lidarPick} splat={liveSplat} wire={liveMesh} />}</div>;
   const small = subV === 'lidar' ? <Lidar feed={lidarFeed} compact sim={!!r.sim} go2={shown} goal={lidarPick} /> : subV === 'depth' ? <Feed fs={fs} ch="depth" big={false} can={can} sim={!!r.sim} see={see} simF={simDepth} /> : map3d;
   const mainCamera = !aligning && vw === 'rgb' && !rear;
   const insetCamera = subV === 'rgb';

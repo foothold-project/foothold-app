@@ -78,6 +78,15 @@ describe('로봇 단위 누적(팀장 12/03 17:55 「라이다 전체 뷰도 서
     h.rerender({ f: scan(3, [[0, 4, 0.3]], 'r7/2'), r: 'r7' });
     expect(h.result.current.n).toBe(1);   // 에이전트가 다시 켜짐(새 epoch) = 비우고 다시
   });
+  it('[Codex 12/06 05:43 127 ms epoch 전환] 쌓은 판도 흐름을 accStream 으로 넘김(선틀 epoch 비교용) · 꼬리 겹침용 lidarStream 은 그대로 비움', () => {
+    dropAccums();
+    const h = renderHook(({ f }) => useLidarAccum(f, 'r7'), { initialProps: { f: scan(1, [[0, 2, 0.3]]) } });
+    expect(h.result.current.accStream).toBe('r7/1'); expect(h.result.current.lidarStream).toBeUndefined();
+    h.rerender({ f: { ...scan(2, [[5, 0, 0]]), frame: 'lidar_link', pose: null, body: false } });
+    expect(h.result.current.accStream).toBe('r7/1');   // 원시 판 겹침 길
+    h.rerender({ f: scan(3, [[0, 4, 0.3]], 'r7/2') });
+    expect(h.result.current.accStream).toBe('r7/2');
+  });
   it('[조정 18:22] odom 판 사이에 원시 lidar_link 판이 와도 누적을 지우지 않고 그 판은 지금 판으로만 겹침', () => {
     dropAccums();
     const raw = (ver: number, p: number[][]): DriveFeed => ({ ...scan(ver, p), frame: 'lidar_link', pose: null, body: false });

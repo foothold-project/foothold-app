@@ -9,6 +9,7 @@ import logging
 import struct
 import threading
 import time
+from pathlib import Path
 from uuid import UUID, uuid4
 
 from fastapi import WebSocket, Request, HTTPException
@@ -60,6 +61,7 @@ UPLINK_RECHECK = 1.   # seconds between identity reads of an open uplink (off th
 SIM_PIECE_WAIT = .5   # one simulated front render on a depth_v2 viewer socket arrives within this
 UPLINK_HEADER = 32768
 UPLINK_FRAME = UPLINK_HEADER + MAX_POINTS * 12
+MESH_INBOX_S = .5   # 실시간 메시 작업자 키프레임 2 Hz 와 같게
 LOG = logging.getLogger(__name__)
 
 
@@ -139,6 +141,7 @@ async def settle(tasks):
 class Relay:
     def __init__(self, rt):
         self.rt = rt
+        self.mesh_written = {}   # 로봇 → (실시간 메시 inbox 에 마지막으로 쓴 때 (monotonic), 그 판 epoch)
         self.engine = create_engine(rt.settings.database_url, pool_size=2, max_overflow=0, pool_timeout=.2,
             connect_args={'options':'-c default_transaction_read_only=on -c statement_timeout=1500', 'connect_timeout':1})
         self.factory = sessionmaker(self.engine, expire_on_commit=False)
@@ -383,11 +386,31 @@ class Relay:
             raise MediaReject('payload', 422)
         self.publishers[key] = msg.epoch, seq, stamp, getattr(msg, 'captured_at', None)
         self.publish(key, msg.model_dump(mode='json'), payload)
+        if channel == 'lidar' and payload and getattr(msg, 'frame', None) == 'odom':
+            self.mesh_inbox(rid, msg, payload)
         incidents = self.rt.incidents
         if channel == 'rgb' and incidents is not None:
             peer = self.rt.agents.get(rid)
             if peer is not None and not peer.closing and peer.simulation is False:
                 incidents.video(rid, msg)
+
+    def mesh_inbox(self, rid, msg, payload):
+        """실기 라이다 (오돔 틀 · 자세 있음) 를 실시간 메시 작업자 (tools/mesh_live.py --live) 에 넘긴다 (Codex 12/06 막음 1).
+        작업자가 돌 때만 있는 <files_root>/live-splat/inbox/ 에 로봇마다 마지막 한 장 (MESH_INBOX_S 마다) 을 새로 쓰고 이름을 바꾼다.
+        꼴: u32 LE 머리 길이 · JSON {captured_at, pose, epoch} · xyz f32 LE. 폴더가 없으면 (작업자 없음) 아무것도 쓰지 않는다."""
+        inbox = Path(self.rt.settings.files_root) / 'live-splat' / 'inbox'
+        last, ep = self.mesh_written.get(rid, (0., None))
+        # epoch 가 바뀐 첫 판은 간격과 상관없이 바로 넘긴다 (Codex 12/06 셋째 재검수: 127 ms 전환이 0.5 s 간격에 걸려 작업자가 앞 메시를 계속 냄)
+        if (ep == msg.epoch and time.monotonic() - last < MESH_INBOX_S) or not inbox.is_dir():
+            return
+        self.mesh_written[rid] = time.monotonic(), msg.epoch
+        head = json.dumps({'captured_at': msg.captured_at.isoformat(), 'pose': msg.pose.model_dump(), 'epoch': msg.epoch}).encode()   # epoch = 오돔 출처 (바뀌면 작업자가 메시를 새로)
+        tmp = inbox / f'.{rid}.tmp'
+        try:
+            tmp.write_bytes(struct.pack('<I', len(head)) + head + payload)
+            tmp.replace(inbox / f'{rid}.pts')
+        except OSError as error:
+            LOG.warning('live mesh inbox %s: %s', rid, error)
 
     async def uplink_identity(self, ws, rid):
         while True:

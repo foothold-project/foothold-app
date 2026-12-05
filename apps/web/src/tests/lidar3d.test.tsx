@@ -750,3 +750,42 @@ describe('라이다 칸 기본 시점 · 3D 조작 = 다른 3D 칸(팀장 12/03 
     const menu = new Event('contextmenu', { bubbles: true, cancelable: true }); act(() => { $('canvas')!.dispatchEvent(menu); }); expect(menu.defaultPrevented).toBe(true);   // 브라우저 메뉴 대신 목표
   });
 });
+
+describe('실시간 메시 선틀 · 라이다 epoch (Codex 12/06 셋째 재검수: 127 ms 전환 뒤 앞 선 5,315 개가 새 좌표계 위에 4 s 넘게 남음)', () => {
+  const wireBytes = () => {   // 서버 tools/mesh_live.py encode 꼴 · 선 하나
+    const b = new ArrayBuffer(16 + 2 * 12 + 8), h = new DataView(b);
+    h.setUint32(0, 0x46484d31, false); h.setUint32(4, 2, true); h.setUint32(8, 1, true); h.setUint32(12, 0, true);
+    new Float32Array(b, 16, 6).set([0, 0, 0, 1, 1, 0]); new Uint32Array(b, 40, 2).set([0, 1]);
+    return b;
+  };
+  const scan = (seq: number, stream: string) => ({ ...feed(100, seq), lidarStream: stream });
+  const draw = (f: DriveFeed, wire: ArrayBuffer | null) => { act(() => { root!.render(<LidarMap feed={f} empty="" real wire={wire} />); }); act(() => { vi.advanceTimersByTime(1100); }); };   // 판 갱신 2 Hz(tick 500 ms) 뒤 그리기
+  const l3 = () => $('[data-lidar3d]')!.dataset;
+  it('점 epoch 가 바뀌는 판에서 앞 epoch 선틀을 바로 숨기고, 새 epoch 메시가 오면 다시 그림', async () => {
+    const { meshEpoch } = await import('../livesplat');
+    const old = wireBytes(); meshEpoch.set(old, 42);
+    draw(scan(1, 'r1/42'), old);
+    expect(l3().l3Wire).toBe('1'); expect(l3().l3WireEpoch).toBe('same');
+    act(() => { root!.render(<LidarMap feed={scan(2, 'r1/43')} empty="" real wire={old} />); });   // 127 ms 뒤 새 epoch 첫 판 · 선틀 본문은 아직 앞 것 · 판 갱신(500 ms)을 기다리지 않고 그 자리에서
+    expect(l3().l3Wire).toBe('0'); expect(l3().l3WireEpoch).toBe('other');
+    const fresh = wireBytes(); meshEpoch.set(fresh, 43);
+    draw(scan(3, 'r1/43'), fresh);
+    expect(l3().l3Wire).toBe('1');
+  });
+  it('서버가 메시 epoch 를 모르면 받은 때의 점 epoch 로 보고 같은 규칙', () => {
+    const b = wireBytes();
+    draw(scan(1, 'r1/7'), b);
+    expect(l3().l3Wire).toBe('1');
+    draw(scan(2, 'r1/8'), b);
+    expect(l3().l3Wire).toBe('0'); expect(l3().l3WireEpoch).toBe('other');
+  });
+  it('PC 지도 칸처럼 누적 판(lidarStream 없음 · accStream 만)이어도 같은 규칙으로 그 자리에서 숨김', async () => {
+    const { meshEpoch } = await import('../livesplat');
+    const acc = (seq: number, stream: string): DriveFeed => ({ ...feed(100, seq), accStream: stream });
+    const old = wireBytes(); meshEpoch.set(old, 5);
+    draw(acc(1, 'r1/5'), old);
+    expect(l3().l3Wire).toBe('1'); expect(l3().l3WireEp).toBe('5/5');
+    act(() => { root!.render(<LidarMap feed={acc(2, 'r1/6')} empty="" real wire={old} />); });
+    expect(l3().l3Wire).toBe('0'); expect(l3().l3WireEpoch).toBe('other');
+  });
+});
