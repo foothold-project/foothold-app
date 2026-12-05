@@ -21,6 +21,7 @@ const ALLOW: [string, string, string][] = [
   ['mapscen.css', '.mp-fl,.u7 .view{--mp-rowhi:', '층 화면(시안 u7_3 · u7_4 보기 칸 포함)의 같은 토큰 정의(밝은 판은 .fh.light 줄에서 덮음)'],
   ['mapscen.css', '  --mp-on:rgba(0,195,137', '같은 토큰 정의 둘째 줄'],
   ['mapscen.css', '  --mp-view:radial-gradient(', '같은 토큰 정의 셋째 줄'],
+  ['mapedit.tsx', "fontWeight={800} style={{ fill: '#FFFFFF' }}", '편집 금지 구역 이름표 = --bad-strong 위 흰 글(지우기 X 와 같은 고정 쌍 · 시안 u7_5)'],
   ['mapedit.tsx', "stroke: '#FFFFFF'", '지우기 손잡이 = --bad-strong 위 흰 X(두 테마 같은 대비 6.5:1, STOP 단추와 같은 고정 쌍)'],
 ];
 

@@ -5,7 +5,7 @@
 import { loginResets } from '../session';
 import { useLang } from '../lang';
 import { mapName } from './u7/map-names';
-import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from 'react';
 import type { MapConnector, MapEdit, MapFeatures, MapSimObject, MapVersion, MapWaypoint, MapZone } from '../../../contracts/ts';
 import { ApiFail, api, type ZoneOverlaps } from '../api';
 import { MapFrame, MapImage, toView } from '../mapframe';
@@ -577,6 +577,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
           {lay.terrain && <MapImage key={imgN} id={v.id} src={tidy?.url} width={v.width} height={v.height} data-edit-base onLoad={() => setImg('ok')} onError={() => setImg('bad')} />}
           {grid && <Grid v={v} step={step} />}
           <Shapes v={v} f={fv} sel={sel} bad={bad ? keyOf(bad.path) : undefined} />
+          {lay.zones && <NoGoMarks v={v} zones={fv.zones} r={r} />}
           {/* 23 시뮬 물체 = 점선 상자(시뮬에만 있음 · 실측 그림 그대로) */}
           {lay.objects && <g data-objects>{objs(f).map((o, i) => { const k = `objects.${i}`, on = sel === k || badKey === k;
             return <polygon key={o.id} data-key={k} data-object={o.name} points={boxCorners(o).map(([x, y]) => toPixel(v, x, y).join(',')).join(' ')}
@@ -702,6 +703,22 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
     </div>
     </div>
   </div>;
+}
+
+/** 시안 u7_5 금지 구역 표시(편집 화면만 · 보기 · 관제는 mapbase Shapes 그대로): 빨간 빗금 + 빨간 이름표. 누름은 받지 않아 고르기 · 끌기는 Shapes 몫 */
+function NoGoMarks({ v, zones, r }: { v: MapVersion; zones: MapZone[]; r: number }) {
+  const id = `fh-nogo${useId().replace(/:/g, '')}`, list = zones.filter((z) => z.type === 'NO_GO' && z.polygon.length >= 3), s = r * 0.9, h = r * 2.2;
+  if (!list.length) return null;
+  return <g data-nogo-marks style={{ pointerEvents: 'none' }}>
+    <defs><pattern id={id} width={s} height={s} patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d={`M0 0V${s}`} style={{ stroke: 'var(--bad)', strokeWidth: s * 0.3, opacity: 0.45 }} /></pattern></defs>
+    {list.map((z) => { const ps = (z.polygon as P[]).map(([x, y]) => toPixel(v, x, y)), lx = Math.min(...ps.map((q) => q[0])), ly = Math.min(...ps.map((q) => q[1])), w = Math.max(...ps.map((q) => q[0])) - lx;
+      const fs = h * 0.5, tw = Math.min(w - r, (([...z.name].length || 4) * fs) + r * 1.6);
+      return <g key={z.id} data-nogo-mark={z.name}>
+        <polygon points={ps.map((q) => q.join(',')).join(' ')} style={{ fill: `url(#${id})` }} />
+        {tw > r * 2 && <g transform={`translate(${lx + r * 0.5},${ly + r * 0.5})`}><rect width={tw} height={h} rx={h * 0.27} style={{ fill: 'var(--bad-strong)', opacity: 0.92 }} />
+          <text x={tw / 2} y={h * 0.68} textAnchor="middle" fontSize={fs} fontWeight={800} style={{ fill: '#FFFFFF' }}>{z.name}</text></g>}
+      </g>; })}
+  </g>;
 }
 
 /** 요소 목록 순서(구역·지점·연결점·지우개/벽 선) — 키 «무리.번호» */

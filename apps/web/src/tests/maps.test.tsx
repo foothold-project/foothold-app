@@ -635,6 +635,12 @@ describe('지도 편집 — 보기/편집 토글·권한', () => {
     expect(t('nogo').getAttribute('aria-pressed')).toBe('true');
     await drag(0, 0, 1, 1);
     expect($('[data-editing]')!.textContent).toBe('편집 중 · 저장 안 됨');
+    // 시안 u7_5 금지 구역 = 빗금 + 빨간 이름표(편집 화면만 · 누름은 Shapes 몫)
+    const n = canvas().querySelectorAll('[data-nogo-mark]').length;
+    expect(n).toBe(canvas().querySelectorAll('[data-zone]').length ? [...canvas().querySelectorAll('[data-nogo-mark]')].length : 0);
+    expect(n).toBeGreaterThan(0);
+    expect(canvas().querySelector('[data-nogo-marks]')!.getAttribute('style')).toContain('pointer-events: none');
+    expect(canvas().querySelector('[data-nogo-mark] polygon')!.getAttribute('style')).toMatch(/fill: url\(#fh-nogo/);
     expect(writes()).toEqual([]);
   });
   it('23 시뮬 물체: 물체 추가 → 지도를 누르면 점선 상자 · 가로 · 세로 · 높이 · 돌림 고침 · 저장에 features.objects (조정 12/05 00:27 (나))', async () => {
