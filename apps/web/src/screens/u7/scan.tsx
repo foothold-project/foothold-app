@@ -436,6 +436,8 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     : away ? { title: `${simR.name} 은 이 층에 없습니다`, why: `${simPlace ? `지금 ${placeLabel(simPlace, lang)} 에 있습니다. ` : otherWorld && simWorld?.other ? `지금 다른 지형 「${simWorld.other}」 에 있습니다. ` : ''}이 층 시뮬 월드로 옮겨 모의 스캔합니다.`, act: { label: '이 층으로 옮기기', go: () => void moveHere(simR) } }
     : mk.why === 'nosite' ? { title: '이 층에는 현장 3D 가 없습니다', why: '시뮬 라이다는 현장 3D 가 있는 층에서만 잽니다. 지도 파일을 올리거나 실기 로봇으로 스캔합니다.', act: { label: '지도 올리기', go: back } }
     : { title: `${simR.name} 위치를 기다리는 중`, why: '시뮬 로봇 위치를 받으면 바로 시작할 수 있습니다.', act: null, wait: true }) : null;
+  // 스캔 전 = 시안 u7_6 스캔 그림을 흐리게 깐다(팀장 12/05 18:11 「빈 검은 화면 말고」 · 12/03 12:06 P62). 스캔 시작 뒤에는 168522963 대로 바탕 없이 받은 점만
+  const backdrop = mock ? mp === 'idle' && mk.pic.n === 0 : !st;
   // 조종권 없이 서버 끊김 = 앱 섬 「서버 연결 끊김 · 다시 연결 중」 이 말함 · 보낸 입력이 없어 「입력 0 전달 모름」 은 뜻 없음(W160 · 로봇 탭 R-11 과 같은 규칙)
   const dWhy = (d: Drv) => (serverDown && !d.mine && d.why === SD_NOTE.link ? '' : d.why);
   const body = (d: Drv) => <div className={`proto${light() ? ' light' : ''} u7`} aria-label="지도 만들기" data-u7={lost ? 'u7_7_lost' : 'u7_6_scan'} data-mock={mp ?? undefined}>
@@ -493,8 +495,9 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       {mock ? (simBat == null ? chip('bat', I.bat, '배터리 -', '', false, true) : chip('bat', I.bat, `${batPct(simBat)} %`, '배터리'))
         : cur?.battery != null && chip('bat', I.bat, `${batPct(cur.battery)} %`, '배터리')}</div>
     <div className="view nr u7-live-map" data-scan-view>
-      {/* 받은 점만 그린다. 예전 시안 스캔 그림(더미 지도)을 뒤에 깔던 것은 뺌(팀장 12/04 17:29 · 17:54) · 새 층 스캔은 바탕 없이 */}
+      {/* 스캔 시작 뒤 = 받은 점만(팀장 12/04 17:29 · 17:54) · 스캔 전 = 시안 스캔 그림 바탕(팀장 12/05 18:11) */}
       {mock ? <SlamGrid pic={mk.pic} /> : p && !nost ? <MapBox robot={m.rid} p={p} link={m.link} given={pic} fill cells3d={false} quiet /> : <SlamView pic={pic} empty="" />}
+      {backdrop && /* 빗금 판 위 (아래면 불투명 빗금에 가림) */ <div className="u7-scan-backdrop" aria-hidden="true" data-scan-backdrop="map" />}
       {!nost && !(tlText === LINK_CHIP && linkIsle) && <div className="g dk tl" style={{ left: '20px', top: '20px', height: '38px', padding: '0 14px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '700' }}>
         <i className={`dot ${dotTone}`} data-scan-dot={dotTone} />{tlText}</div>}
       {lost ? <div className="g dk tl u7-scan-guide" data-lost>
@@ -532,6 +535,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       </div>}
     </div>
     <div className="pane u7-scan3d" style={{ right: '168px', top: '160px', width: '400px', height: '380px', overflow: 'hidden', padding: '0' }} aria-label="실시간 3D">
+      {backdrop && <div className="u7-scan-backdrop vox" aria-hidden="true" data-scan-backdrop="3d" />}
       {mock ? <>{/* 모의 스캔 점구름 = 로봇 탭 라이다 보기와 같은 점 · 높이 색(LidarMap). 기본 = 위에서 본 층 전체(벽 윤곽) · 보기 고르기는 칸 머리 줄(점과 겹치지 않게) */}
         <div className="row" style={{ position: 'absolute', left: '18px', right: '10px', top: '8px', height: '36px', gap: '8px', fontSize: '13px', fontWeight: '700', zIndex: 2 }}>
           <Ic d={I.box} s={16} />쌓은 점{mk.pic.n > 0 && ` ${mk.pic.n.toLocaleString('ko-KR')}`}
@@ -550,10 +554,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       {d.can && <><Stick side="L" put={d.stick} sim={d.sim} /><Stick side="R" put={d.stick} sim={d.sim} /></>}
     </div>
     <div className="rcol">
-      {/* 순서 = 사용 흐름(팀장 22:30 그림 252 1 · 4): 로봇 고르기 → 조종 시작 → 스캔 시작. 고르기 전에는 둘 다 회색 잠금 */}
-      {cur && d.can && !locked ? <div className={`g dk btn${d.mine ? ' drv' : ''}`} role="button" tabIndex={0} data-scan-drive={d.mine ? 'mine' : 'take'} aria-disabled={(!d.mine && !!d.takeWhy) || moving || undefined} title={d.mine ? undefined : d.takeWhy || undefined}
-        onClick={() => { if (moving) return; if (d.mine) { d.zero(); rt.release(cur.id); } else if (d.takeWhy) setSay(d.takeWhy); else { setSay(''); d.take(); } }}><Ic d={I.joy} s={18} />{d.mine ? '조종 끝내기' : '조종 시작'}</div>
-        : (locked || moving) && <div className="g dk btn" role="button" tabIndex={0} aria-disabled data-scan-drive="locked" title={locked ? '로봇을 먼저 고르세요' : undefined}><Ic d={I.joy} s={18} />조종 시작</div>}
+      {/* 「조종 시작」 단추는 뺌(팀장 12/05 18:11 「조종 시작은 필요 없잖아」): 스캔 시작이 조종권을 함께 잡는다(withDrive). 오른쪽 열 맨 위 = 스캔 시작 · 스캔 중에는 그 자리에 잠시 멈춤(시안 u7_6 .rcol · 12/03 13:30 · 22:30) */}
       {/* 진행 상황을 한 번도 못 받음 = 취소는 살아 있음(누르면 한 번 더 읽고 열린 세션을 취소 · app-lx 04:41) */}
       {mock ? (mp === 'idle' ? rbtn('start', I.ok, '스캔 시작', withDrive(d, mk.start), { pri: true, off: !!mk.why || locked || moving })
         : mp === 'done' ? <>{rbtn('mock-list', I.ok, '지도 목록으로', toList, { pri: true })}{rbtn('mock-ply', I.box, '점구름 받기', mk.download)}{rbtn('mock-again', I.play, '다시 스캔', mk.reset)}</>

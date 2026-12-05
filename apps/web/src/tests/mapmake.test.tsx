@@ -27,6 +27,7 @@ const scanAddr = async (f = 'f1') => { const was = location.href; history.replac
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const KIM: User = { id: 'a1', username: 'kim', display_name: '김총괄', role: 'ORG_ADMIN', locked: false, robot_ids: [], created_at: '2026-10-19T00:00:00Z' };
+import { rt } from '../rt';
 const LEE: User = { ...KIM, id: 'o1', username: 'lee', display_name: '이운영', role: 'OPERATOR', robot_ids: ['r-a'] };
 const PARK: User = { ...LEE, id: 'o2', username: 'park', display_name: '박운영', robot_ids: [] };
 let allowed = false;   // 서버가 이 PC 조종을 허용함(server_drive_allowed)
@@ -654,7 +655,7 @@ describe('지도 스캔 화면 안에서 조종 · 로봇 고르기 · 다음 �
   }; return w; };
   const cmds = (w: FakeWS) => w.of('cmd').map((m) => (m.axes as number[]).join());
 
-  it('조종 허용된 내 로봇: 시작 전부터 영상 칸에 조이스틱 둘 · 조종 시작 · 정지 늘 보임 · 키(↑)와 손잡이가 같은 cmd 길 · 저장 중이 되면 조종 내려감', async () => {
+  it('조종 허용된 내 로봇: 시작 전부터 영상 칸에 조이스틱 둘 · 조종 시작 단추 없음 · 정지 늘 보임 · 키(↑)와 손잡이가 같은 cmd 길 · 저장 중이 되면 조종 내려감', async () => {
     allowed = true;
     let now: MappingProgress | null = null;
     serve(signedIn(LEE, true, () => now, { 'GET /org/settings': { status: 200, body: ORG },
@@ -667,9 +668,11 @@ describe('지도 스캔 화면 안에서 조종 · 로봇 고르기 · 다음 �
     expect($('[data-scan-stop]')).toBeNull();   // 이 화면 큰 정지 뺌 · 모두 정지는 머리(팀장 12/03 22:30 그림 252 1)
     expect($('[data-scan-cam]')!.dataset.scanCam).toBe('lidar');   // 기본 = 라이다(팀장 22:30 1)
     await click($('[data-scan-ch="lidar"]')); expect($('[data-scan-cam]')!.dataset.scanCam).toBe('lidar');
-    await click($('[data-scan-drive="take"]'));
+    expect($('[data-scan-drive]')).toBeNull();   // 「조종 시작」 단추 뺌(팀장 12/05 18:11) · 스캔 시작이 조종권을 함께 잡음
+    expect($('[data-scan-act]')!.dataset.scanAct).toBe('start');   // 오른쪽 열 맨 위 = 스캔 시작(시안 u7_6 .rcol 첫 자리)
+    act(() => rt.take('r-a', false, LEE.id)); await wait(60);
     expect(w.of('lease.take')).toHaveLength(1);
-    expect($('[data-scan-drive="mine"]')!.textContent).toBe('조종 끝내기');
+    expect($('[data-scan-cam][data-mine]')).toBeTruthy();
     act(() => { w.recv(state('r-a', { connection: 'ONLINE', latched: false, stop_applied: true } as never)); }); await wait(120);
     act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp', bubbles: true, cancelable: true })); }); await wait(120);
     expect(cmds(w).some((x) => x.startsWith('1.5,'))).toBe(true);   // 로봇 탭과 같은 키 · 같은 cmd(앞 1.5 m/s 상한)

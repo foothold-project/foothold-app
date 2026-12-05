@@ -298,7 +298,9 @@ export function SimAdd({ close, done, cancel, names = [], tidy }: {
         <div className="addf-board-preview">
           {env === 'empty' ? <EmptyFloor /> : ver && !imageFailed ? <div className="addf-board-canvas" style={{ aspectRatio: mapRatio, width: `min(100%, ${mapRatio * 100}cqh)` }}>
               <MapFrame key={`${vid}:${imageReady}`} ref={mapSvg} {...fit} edit still={!imageReady} noScale at={{ right: 20, top: 8, gap: 4 }} role="application" aria-label="시작 자리 찍기" className="addf-board-map"
-                onClick={(e) => { if (!mapSvg.current || locked || !imageReady) return; const [x, y] = fromScreen(mapSvg.current, ver, e.clientX, e.clientY); setStartPick('xy'); setXs(x.toFixed(2)); setYs(y.toFixed(2)); setMessage(''); }}>
+                onClick={(e) => { if (!mapSvg.current || locked || !imageReady) return; const [x, y] = fromScreen(mapSvg.current, ver, e.clientX, e.clientY); setStartPick('xy'); setXs(x.toFixed(2)); setYs(y.toFixed(2)); setMessage(''); }}
+                // 좌클릭 = 찍기 · 빈 곳 우클릭 = 찍은 점 지움(팀장 12/05 18:11 · 임무 지도 hit 와 같은 꼴: 브라우저 차림 막고, 지점 위면 그냥 둠)
+                onContextMenu={(e) => { e.preventDefault(); if (locked || (e.target as Element).closest('[data-sim-wp]')) return; setStartPick(''); setXs(''); setYs(''); setMessage(''); }}>
                 <MapImage id={ver.id} width={ver.width} height={ver.height} onLoad={() => setImage({ id: vid, loaded: true })} onError={() => setImage({ id: vid, loaded: false })} />
                 {factory ? (renderFull !== null && <FactoryImage v={ver} href={renderFull ?? brightTop} />) : renderFull ? <image href={renderFull} {...renderBox(ver)} preserveAspectRatio="none" style={{ pointerEvents: 'none' }} data-sim-render /> : top && <image href={top.href} x={top.x} y={top.y} width={top.width} height={top.height} preserveAspectRatio="none" style={{ pointerEvents: 'none' }} />}
                 {waypoints.filter((w) => choice.kind !== 'waypoint' || w.id !== choice.id).map((w) => {
@@ -364,9 +366,9 @@ export function SimAdd({ close, done, cancel, names = [], tidy }: {
         </div>
         {env && world && <div className="addf-field" data-sim-maps data-sim-env-map={env}><span className="addf-lab">지도</span>
           {/* 환경을 골라도 지도 칸 자리 그대로(팀장 12/07 「레이아웃 변경 없음」): 그 환경 세계 카드 하나(고른 상태) */}
-          <div className="addf-maps" role="group" aria-label="지도"><button type="button" className="addf-map" aria-pressed disabled={locked} data-sim-map={world.id}>
+          <div className="addf-maps-pg"><div className="addf-maps" role="group" aria-label="지도"><button type="button" className="addf-map" aria-pressed disabled={locked} data-sim-map={world.id}>
             {env === 'empty' ? <span className="addf-map-lidar" aria-hidden="true" data-sim-empty-lidar><LidarMap feed={NO_POINTS} empty="" small /></span> : <SimMapThumb id={floor?.map_version_id} load={loadVersion} world={world.id} />}
-            <span>{env === 'empty' ? ENVS[0].label : titleOf(world, floor)}</span></button></div></div>}
+            <span>{env === 'empty' ? ENVS[0].label : titleOf(world, floor)}</span></button></div></div></div>}
         {!env && (sites.length > 0 || lockedMaps.length > 0) && <div className="addf-field" data-sim-maps><span className="addf-lab">지도</span>
           {(() => { const cards = [...sites.map((w) => {
             const thumb = previewFloor(w)?.map_version_id;
