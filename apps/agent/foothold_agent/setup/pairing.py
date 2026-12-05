@@ -217,7 +217,9 @@ def join_wifi(ssid, psk, *, runner, online, clock=time.monotonic):
     _ssid(ssid), _psk(psk)
     previous = _active_wifi(runner)
     if previous is None:
-        raise WifiSwitchFailed('no active Wi-Fi to return to; not switching', 'NETWORK_NOT_FOUND', returned=False)
+        # register-1205 B: nothing was changed, so the robot is where it was (returned). The app gets RETURNED with
+        # the reason instead of a SWITCHING that never ends (it waited 5 minutes on 「인식 기다리는 중」).
+        raise WifiSwitchFailed('no active Wi-Fi to return to; not switching', 'NETWORK_NOT_FOUND')
     before = _profiles(runner)
     if before is None:
         raise WifiSwitchFailed('cannot list saved Wi-Fi profiles; not switching', 'WIFI_TOOL_FAILED')
@@ -321,11 +323,32 @@ def setup_with_qr(read_qr, *, serial, runner, online_for, pairing_factory=None, 
         # Review W4: a registered robot takes only a Wi-Fi-only QR, a new robot only a registration QR.
         log.warning('설치 QR 종류가 맞지 않음 (등록 QR 은 새 로봇만 · Wi-Fi 옮기기 QR 은 등록된 로봇만)')
         say('qr-failed')
+        if not qr.wifi_only:
+            # register-1205 D: a registered robot shown a registration QR tells the app why (it waited 2 minutes on
+            # 「로봇이 QR을 읽지 못했어요」). Best effort, no token, no network change, no claim.
+            (pairing_factory or Pairing)(qr.server).report_wifi(qr.code, 'RETURNED', 'QR_INVALID')
         raise WifiSwitchFailed('setup QR is for the other kind of robot', 'QR_INVALID')
     if not qr.wifi_only:
         say('qr-seen')
     token = credentials.agent_token if credentials is not None else None
     pairing = (pairing_factory or Pairing)(qr.server)
+    if credentials is None and _active_wifi(runner) is None and _reachable(online_for(qr.server)):
+        # register-1205 A: a wired robot (no active Wi-Fi, server already reachable, e.g. Go2 EDU Jetson on LAN) cannot
+        # move Wi-Fi (join_wifi refuses: nothing to return to) and needs not. Claim directly, as _claim_offer_qr does.
+        log.warning('켜진 Wi-Fi 가 없고 서버에 닿아 Wi-Fi 를 옮기지 않고 등록합니다 (유선)')
+        try:
+            pairing.claim_offer(OFFER_PREFIX + qr.code, serial)
+        except HTTPError as error:
+            reason = 'QR_EXPIRED' if error.code == 404 else 'SERVER_UNREACHABLE'
+            say('pair-failed')
+            pairing.report_wifi(qr.code, 'RETURNED', reason)
+            raise WifiSwitchFailed('claim refused (wired)', reason) from None
+        except (OSError, ValueError, KeyError):
+            say('pair-failed')
+            pairing.report_wifi(qr.code, 'RETURNED', 'SERVER_UNREACHABLE')
+            raise WifiSwitchFailed('claim failed (wired)', 'SERVER_UNREACHABLE') from None
+        pairing.wifi_undo = lambda: True
+        return pairing
     pairing.report_wifi(qr.code, 'SWITCHING', token=token)
     say('wifi-connecting')
     try:
@@ -374,6 +397,14 @@ def _claim_offer_qr(text, server, serial, factory, say):
         raise WifiSwitchFailed('offer claim failed', 'SERVER_UNREACHABLE') from None
     log.warning('등록 QR 을 읽고 서버에 claim 했습니다 (등록 확정 기다림)')
     return pairing
+
+
+def _reachable(online):
+    """online(timeout=...) within its limit; any error is 'no'."""
+    try:
+        return online(timeout=ONLINE_TIMEOUT_S) is True
+    except Exception:
+        return False
 
 
 def _undone(undo, pairing, code, what, reason):

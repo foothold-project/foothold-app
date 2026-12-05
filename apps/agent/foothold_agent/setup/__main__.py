@@ -265,6 +265,11 @@ async def connect(args, status, stop, **kwargs):
         return await connect_once(args, status, stop, **kwargs)
     except ReconnectForbidden:
         if spare is None:
+            if getattr(args, 'onboard', False) and getattr(args, 'wait_qr', False):
+                # register-1205 D: 로봇 컴퓨터 (--onboard --wait-qr) 는 서버가 저장 등록을 거절하면 (지운 로봇 · 토큰 바뀜) 멈추지 않고
+                # 새 로봇처럼 등록 QR · 6 자리를 기다린다. 저장 파일은 새 등록이 끝날 때 save 가 덮는다.
+                logging.getLogger(__name__).warning('서버가 저장된 등록을 거절해 등록 QR 을 기다립니다')
+                return await connect_once(args, status, stop, saved_rejected=True, **kwargs)
             raise
         logging.getLogger(__name__).warning('서버가 저장된 등록을 거절해 설치 등록 표로 새로 등록합니다')
         return await connect_once(args, status, stop, ticket=spare, saved_rejected=True, **kwargs)
@@ -398,7 +403,8 @@ async def connect_once(args, status, stop, *, ticket=None, saved_rejected=False,
                     if stop.is_set():
                         return
                     # --wait-qr: 맞지 않는 QR · 와이파이 실패 · 등록 거절은 원래 와이파이로 돌아온 뒤 다시 기다린다.
-                    if not wait_qr or not error.returned:
+                    # register-1205 C: 옛 와이파이가 돌아오지 않았어도 과정을 끝내지 않고 기다린다 (끝나면 재시작까지 QR · 6 자리 모두 멈춤).
+                    if not wait_qr:
                         raise
                 except TicketClaimed as claimed:
                     pairing, by_ticket = claimed.pairing, True
