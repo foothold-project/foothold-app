@@ -392,8 +392,8 @@ export const TEMP_LOCKED = '시뮬은 50 · 60 °C 를 처음 넘을 때만 알�
 /** 다시 알림 준비(app-lx reviewer): 한 번 알린 뒤 온도가 48 °C 아래로 내려가야 다시 알린다. 48 은 고정 값 */
 export const TEMP_REARM = '한 번 알린 뒤에는 온도가 48 °C 아래로 내려가야 다시 알립니다(48 °C 는 고정 값).';
 export const TEMP_NO_SERVER = '관절 온도 기준을 저장하는 서버 기능이 아직 없습니다(시안 기본 50 · 60 · 70 °C).';
-/** 소리 스위치(alert_sound): 값은 저장되지만 소리를 내는 곳이 아직 없다(서버 ed292210) → 스위치는 열고 「저장만」 을 밝힌다 */
-export const SOUND_STORED = '저장만 됩니다. 아직 소리를 내는 곳이 없습니다.';
+/** 소리 스위치(alert_sound): 켜져 있으면 종이 새 경고 · 위험 알림을 받을 때 이 화면이 소리를 낸다(alertsound.ts · REMAINING 6) */
+export const SOUND_STORED = '켜면 새 경고 · 위험 알림이 올 때 이 화면에서 소리가 납니다.';
 /** 이상 감지 두 스위치(서버 45295c76 · app-lx): 서버가 실제로 감지해 알림(JOINT_TEMP_SPIKE · JOINT_TEMP_OUTLIER)을 낸다 → 「저장만」 글 없음.
  *  문턱(°C · 창 초)은 시안에 입력 칸 자리가 없어 작은 글로 서버 값만 보인다(값이 없으면 서버 기본 10 °C · 120 초 · 15 °C). 조건은 서버와 같게 「이상」 */
 type Anom = 'joint_temp_spike_alert' | 'joint_temp_outlier_alert';
@@ -411,7 +411,7 @@ export function tempCheck(stored: Record<Temp, number>, k: Temp, raw: string): s
 export const alertFail = (f: ApiFail) => f.status === 422 ? TEMP_ORDER_422 : f.status === 400 ? TEMP_RANGE_400 : f.status === 403 ? ONLY_ADMIN : f.message;
 
 /** 알림(u9_5). 관절 온도 단계 = 조직 설정 joint_temp_*_c(총괄만 바꿈 · 옛 서버면 시안 값 50 · 60 · 70 + 까닭). 이상 감지 기준 · 배터리 위험 10 % 는 시안 경보 값 그대로(서버 값 없음, 시안 결정).
- *  배터리 주의 = 조직 설정 battery_low_pct. 소리 = alert_sound(저장만 · 소리 내는 곳 없음을 밝힘) */
+ *  배터리 주의 = 조직 설정 battery_low_pct. 소리 = alert_sound(켜면 종이 새 경고 · 위험 알림에 소리) */
 function Alerts({ admin, cancel }: { admin: boolean; cancel?: AbortSignal }) {
   const flipping = useRef<Anom | null>(null);   // 이상 감지 스위치 저장 중이면 400 을 온도 범위 글이 아닌 스위치 글로
   const org = useOrgSettings(cancel, (f) => flipping.current && f.status === 400 ? ANOM_400 : alertFail(f));

@@ -417,7 +417,7 @@ export const EN: Record<string, string> = {
   '관절 온도 기준을 저장하는 서버 기능이 아직 없습니다(시안 기본 50 · 60 · 70 °C).': 'The server cannot store joint temperature levels yet (design defaults 50 · 60 · 70 °C).',
   '시뮬은 50 · 60 °C 를 처음 넘을 때만 알려, 기준을 올리면 알림이 빠지고 50 °C 아래로 내려도 효과가 없어 시뮬 보고를 고친 뒤 엽니다. 위험 단계는 화면 표시만 하고, 실기의 주의 · 경고 온도 알림은 아직 없습니다(급상승 · 한 관절만 알림은 서버가 감지).': 'Sim alerts only on first passing 50 and 60 °C: raising a level drops alerts, below 50 °C does nothing. Editing opens once that is fixed. Danger is display only. Real robots get no caution or warning alerts yet (the server detects sudden rise and one hot joint).',
   '한 번 알린 뒤에는 온도가 48 °C 아래로 내려가야 다시 알립니다(48 °C 는 고정 값).': 'After an alert, the temperature must drop below 48 °C before it can alert again (48 °C is fixed).',
-  '저장만 됩니다. 아직 소리를 내는 곳이 없습니다.': 'Stored only. Nothing plays a sound yet.', '경고 · 위험 알림 소리': 'Sound for warning and danger alerts',
+  '켜면 새 경고 · 위험 알림이 올 때 이 화면에서 소리가 납니다.': 'When on, this screen plays a sound for new warning and danger alerts.', '경고 · 위험 알림 소리': 'Sound for warning and danger alerts',
   // 이상 감지 스위치(서버 45295c76 · JOINT_TEMP_SPIKE · JOINT_TEMP_OUTLIER) · 알림 제목
   '급상승 알림': 'Sudden rise alert', '한 관절만 뜨거움 알림': 'One joint hot alert', '서버가 값을 받지 않아 저장하지 않았습니다.': 'Not saved: the server did not accept the value.',
   '관절 온도 급상승': 'Joint temperature rising fast',
@@ -502,7 +502,7 @@ export const EN: Record<string, string> = {
   '새 임무': 'New mission', '시작 지점으로 복귀': 'Return to start', '조종 받고 복귀': 'Take control & return', '조종 받고 취소': 'Take control & cancel', '편집': 'Edit', '지점': 'Points', '맞춤': 'Fit', '실제 모습': 'Real view', '장애물 지도': 'Obstacle map', '경로': 'Route', '구역': 'Zones', '길이': 'Length',
   '걷기 + 할 일': 'Walk + tasks', '미리 확인': 'Check', '모두 갈 수 있음': 'All reachable', '일정에 추가': 'Add to schedule', '시작': 'Start', '마감': 'End', '이 시간에 쓸 수 있는 로봇': 'Robots free at this time', '실제': 'Real',
   '비어 있음': 'Free', '걷기 모드': 'Walking mode', '준비 중': 'Not ready', '예상 끝': 'Expected end', '여유': 'Slack', '종료 시 배터리': 'Battery at end', '로봇과 걷기 모드를 고르면 예상이 나옵니다.': 'Pick a robot and a walking mode to see the estimate.',
-  '모의 실행': 'Simulate', '오늘 일정': 'Today’s schedule', '대 ·': 'robots ·', '건': 'items', '끝남': 'Done', '지난 일': 'Earlier job', '건너뜀': 'Skipped', '못 함': 'Missed', '진행 중': 'Running', '예정': 'Planned', '작성 중': 'Draft', '배터리 교체': 'Battery swap', '확정': 'Confirmed',
+  '모의 실행': 'Simulate', '모의 스캔': 'Mock scan', '오늘 일정': 'Today’s schedule', '대 ·': 'robots ·', '건': 'items', '끝남': 'Done', '지난 일': 'Earlier job', '건너뜀': 'Skipped', '못 함': 'Missed', '진행 중': 'Running', '예정': 'Planned', '작성 중': 'Draft', '배터리 교체': 'Battery swap', '확정': 'Confirmed',
   '임무 목록': 'Missions', '임무 목록 앞 쪽': 'Missions previous page', '임무 목록 다음 쪽': 'Missions next page', '임무 지도': 'Mission map', '지도 확대': 'Zoom map', '축소': 'Zoom out', '확대': 'Zoom in',
   '혼잡 시간은 서버에 값이 없습니다': 'Busy hours: no value from server', '경로 요약': 'Route summary', '시작(시:분)': 'Start (h:m)', '마감(시:분)': 'End (h:m)', '로봇 앞 쪽': 'Robots previous page', '로봇 다음 쪽': 'Robots next page',
   '예상': 'Estimate', '다음 일정까지 여유': 'Slack before next slot', '로봇 줄 앞 쪽': 'Robot rows previous', '로봇 줄 다음 쪽': 'Robot rows next',
