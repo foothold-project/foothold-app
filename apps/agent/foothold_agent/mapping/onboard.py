@@ -80,7 +80,9 @@ class OnboardRuntime(MappingRuntime):
         self.source=self.live
         self.frame=self.live.frame or 'unconfigured'
         self.mode=self.live.input_mode
-        self.core=WorldAccumulator(mode=self.mode,frame=self.frame,max_points=500000,now=self.now,level=self.level_enabled())
+        self.legtilt=self.make_legtilt()
+        self.core=WorldAccumulator(mode=self.mode,frame=self.frame,max_points=500000,now=self.now,level=self.level_enabled(),
+            legtilt=self.legtilt)
         self.pending_samples={}
         self.pose_histories={key:deque(maxlen=64) for key in SOURCES}
         self.input_stamps={}
@@ -217,6 +219,18 @@ class OnboardRuntime(MappingRuntime):
         # 바닥 +Z 맞춤 (팀장 12/04 18:02). FH_MAPPING_LEVEL=false 로 끈다.
         return getattr(self,'env',{}).get('FH_MAPPING_LEVEL','true').strip().lower()!='false'
 
+    def make_legtilt(self):
+        # 다리 odom 기울기 덧씌우기 (팀장 12/05 22:27, legtilt.py). FH_MAPPING_LEGTILT=false 로 끈다.
+        env=getattr(self,'env',{})
+        if env.get('FH_MAPPING_LEGTILT','true').strip().lower()=='false':
+            return None
+        from .legtilt import LegTilt,parse_r_lb
+        text=env.get('FH_MAPPING_LEGTILT_R_LB','').strip()
+        r_lb=parse_r_lb(text) if text else None
+        if text and r_lb is None:
+            LOG.warning('SLAM_LEGTILT FH_MAPPING_LEGTILT_R_LB 가 회전 행렬이 아님: 기본 장착값으로 시작')
+        return LegTilt(r_lb=r_lb)
+
     def scan_recording(self):
         """배경 기록을 쉬는 동안: 스캔 중이고 스스로 멈추지 않았다 (실패 · 관측 끊김이면 다시 켠다)."""
         return self.scanning() and self.core.status!='FAILED' and not self.services_disconnected
@@ -274,6 +288,11 @@ class OnboardRuntime(MappingRuntime):
         except Exception:
             self.dropped('readers','reader_unavailable')
             self.release_readers()
+        if self.legtilt is not None and hasattr(self.channel,'odometry'):  # 다리 odom 자세 (legtilt.py)
+            try:
+                self.handles.append(self.channel.odometry(self.legtilt.odom_message))
+            except Exception:
+                self.dropped('rt/utlidar/robot_odom','reader_unavailable')
         if hasattr(self.channel,'add_sport_listener'):  # 몸 멈춤 판정 (Point-LIO 다시 켜기 · LIST 08)
             self.channel.remove_sport_listener(self.sport)
             self.channel.add_sport_listener(self.sport)
@@ -346,7 +365,8 @@ class OnboardRuntime(MappingRuntime):
             self.core.status='CANCELLED'
             self.source=self.live
             self.frame=self.live.frame or 'unconfigured'
-            self.core=WorldAccumulator(mode=self.live.input_mode,frame=self.frame,max_points=500000,now=self.now,level=self.level_enabled())
+            self.core=WorldAccumulator(mode=self.live.input_mode,frame=self.frame,max_points=500000,now=self.now,level=self.level_enabled(),
+                legtilt=self.legtilt)
             self.not_before=frame['_received_monotonic']
             self.pointlio.reset_session()
             with self.lock:
@@ -453,9 +473,13 @@ class OnboardRuntime(MappingRuntime):
             self.reloc.clear('ODOM_REJECTED')
             return
         x,y,yaw=body['x'],body['y'],body['yaw']
+        z=body['z']
+        legtilt=getattr(self.core,'legtilt',None)
+        if legtilt is not None and self.core.session_id is not None:
+            x,y,z=legtilt.position((x,y,z))   # 다리 odom 기울기로 바로잡은 지도와 같은 자리 (legtilt.py)
         leveler=getattr(self.core,'leveler',None)
         if leveler is not None and self.core.session_id is not None and leveler.r is not None:
-            x,y,yaw=leveler.apply_pose(x,y,body['z'],yaw)   # 스캔 지도와 같은 바닥 좌표 (level.py)
+            x,y,yaw=leveler.apply_pose(x,y,z,yaw)   # 스캔 지도와 같은 바닥 좌표 (level.py)
         self.live_sample=received,x,y,yaw
         self.live_z=body['z']
         self.reloc.observe(*self.live_sample)

@@ -106,6 +106,17 @@ dump 폴더는 자동 삭제하지 않는다. `du -sh ~/foothold-slam/final-dump
 
 되돌릴 때는 다음 실행의 `FH_MAPPING_RAW_RECORD_ENABLED=false`로 녹화를 끄거나 이 변경 커밋을 revert한 agent를 기존 배포 절차로 적용한다. 실행 중인 세션은 먼저 저장/취소 또는 agent 정상 종료로 SIGINT 정리를 거친다. 기존 녹화 폴더는 그대로 보존한다.
 
+## 다리 odom 기울기 덧씌우기 (12/05)
+
+자이로만 v8 Point-LIO 는 중력을 보지 않아 걷는 동안 기울기가 밀리고 높이가 내려간다. `mapping/legtilt.py` 가 장마다 `rt/utlidar/robot_odom` 자세의 위를 Point-LIO 세계로 옮겨 시작 때 위와 맞추는 회전 (yaw 없음) 을 점 · 위치 · 자세에 덧씌운다. 바닥 +Z 맞춤 (`level.py`) 보다 먼저 한다. 앱 로봇 자리도 같은 보정을 받는다. 녹화 재생 (Go2 X 1ab870ed): 끝 높이 -0.59 → +0.07 m, 바닥 퍼짐 0.79 → 0.08 m.
+
+| 설정 | 기본값 / 의미 |
+|---|---|
+| `FH_MAPPING_LEGTILT` | `true`; `false` 면 지금처럼 Point-LIO 그대로 |
+| `FH_MAPPING_LEGTILT_R_LB` | 없음; 몸 → Point-LIO 자세 틀 회전 9 개 (행 우선). 없으면 Go2 X L2 장착값으로 시작하고 걷는 동안 각속도로 다시 재서 4° 넘게 다르면 바꾼다 |
+
+로그 `SLAM_LEGTILT start · default_ok · learned · suspect`. 바로잡을 기울기가 12° 를 넘으면 (Point-LIO 자세가 통째로 틀림, EDU L1 녹화 93 초) 그 세션은 거기서 덧씌우기를 멈추고 Point-LIO 걸음을 그대로 잇는다. 다리 odom 이 없으면 (저수준 START 등) 덧씌우지 않는다. 다리 odom 과 Point-LIO 장 시각은 같은 로봇 시계로 30 ms 안에서 짝짓는다.
+
 ## 5 cm 계산과 전달
 
 `WorldAccumulator`는 기존 세션/저장 core를 확장한다. 칸 = `floor(XYZ/.05)`, 중심 = `(index+.5)*.05`이며 음수 좌표도 같다. live는 판당 최대 8,000점으로 고르게 솎고 30 ms 계산 예산을 작은 묶음마다 확인한다. 운영체제 스케줄링까지 포함한 실시간 보장은 아니다.
