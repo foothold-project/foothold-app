@@ -173,7 +173,7 @@ class RealGoal:
             if here is None or frame.get('append') is True:
                 return self._state(goal_id, 'failed', 'NO_POSE', self.policy())
             kind, point = 'odom', body_point(here, point[0], point[1], point[2]) + (point[3],)
-            frame = {**frame, 'frame': 'odom'}
+            frame = {**frame, 'frame': 'odom', 'source': 'voice_goal'}  # HiPAN 기록 구분 (sardine 12/05)
         g = self.goal
         if frame.get('append') is True and g is not None:
             if frame.get('lease_id') != g['lease']:

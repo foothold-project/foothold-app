@@ -66,7 +66,7 @@ class SimGoal:
             if pose is None or frame.get('append') is True:
                 return self._state(goal_id, 'failed', 'NO_POSE', policy=GAIT_POLICY.get(self.gait(), 'factory'))
             point = body_point(pose[1:4], *point)
-            frame = {**frame, 'frame': 'odom', 'x': point[0], 'y': point[1]}
+            frame = {**frame, 'frame': 'odom', 'x': point[0], 'y': point[1], 'source': 'voice_goal'}  # HiPAN 기록 구분 (sardine 12/05)
         if frame.get('append') is True and self.goal is not None:
             return self._append(goal_id, frame, point)
         if self.goal is not None:
