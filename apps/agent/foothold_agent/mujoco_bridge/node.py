@@ -346,7 +346,7 @@ class MujocoNode:
             self.diagnostics.wrap('publish_velocity', lambda v: self._send({'t': 'cmd', 'v': list(v)})),
             self.diagnostics.wrap('publish_stop', lambda: self._send({'t': 'stop'})),
             self.diagnostics.wrap('publish_resume', lambda: self._send({'t': 'resume'})),
-            now=self.now, diagnostics=self.diagnostics,
+            now=self.now, diagnostics=self.diagnostics, soft_deadline=True,
             on_error=lambda exc: self._loop.call_soon_threadsafe(self._set_failed, exc))
         self.inputs = SimInputs(self._loop, self.sink, on_state, now=self.now, on_error=self._notify_failure,
                                 telemetry=SimTelemetry(now=self.now, binding=self.map_binding),
