@@ -384,3 +384,54 @@ def test_goal_map_outside_field_worlds(map_id):
     """현장 시뮬 월드 6 곳 (큰 공장 1층 factory-site 는 저장소) 의 실제 점유판: 시뮬 자식이 읽는 그 폴더."""
     board = goal_map({'FH_SIM_MAP': map_id, 'FH_SIM_MAPS_DIR': str(OUTSIDE)}, 'f1')
     assert board is not None
+
+
+class Steer:
+    """가짜 HiPAN 망: 몸 틀 부목표 (관측 54:56) 쪽으로 돌며 0.5 m/s."""
+    kind = 'fake'
+
+    def __init__(self, _folder):
+        pass
+
+    def __call__(self, obs):
+        import numpy as np
+        dx, dy = obs[0, 54:56]
+        return np.array([[.5 if abs(math.atan2(dy, dx)) < .5 else 0., 0., 1.2 * math.atan2(dy, dx)]], np.float32)
+
+
+NAV = dict(obs45=[0.] * 45, lin_b=[0., 0., 0.], base_height=.3)
+
+
+def hipan_on(h, monkeypatch, tmp_path, nav=True):
+    import logging
+    from foothold_agent.policy import hipan
+    from foothold_agent.mujoco_bridge import goal as goal_mod
+    monkeypatch.setattr(hipan, 'loaded', lambda env=None: (True, 'ok'))
+    monkeypatch.setattr(hipan, 'Actor', Steer)
+    monkeypatch.setenv('FH_HIPAN_MODEL', str(tmp_path))
+    if nav:   # mujoco_bridge.__main__.Pose.nav 와 같은 꼴 (재료, 받은 시각)
+        monkeypatch.setattr(Body, 'nav', property(lambda b: (NAV, b.h.clock.t)), raising=False)
+    else:
+        h.body.nav = None
+    return goal_mod, logging
+
+
+def test_hipan_drives_the_goal_when_bundle_and_observation_are_there(h, monkeypatch, tmp_path, caplog):
+    _, logging = hipan_on(h, monkeypatch, tmp_path)
+    from foothold_agent.policy import hipan
+    with caplog.at_level(logging.INFO, logger='foothold_agent.policy.hipan'):
+        goal(h)
+        run(h, 4000, until=lambda: not h.goal.active)
+    assert isinstance(h.goal._hipan[1], hipan.HeightGrid)
+    assert states(h)[-1]['state'] == 'arrived' and math.hypot(h.body.x - 3, h.body.y) <= .3
+    lines = [r.getMessage() for r in caplog.records]
+    assert any('nav=hipan why=ok' in m for m in lines) and not any('nav=grid' in m for m in lines)
+
+
+def test_hipan_without_child_observation_falls_back_to_grid_and_says_why(h, monkeypatch, tmp_path, caplog):
+    _, logging = hipan_on(h, monkeypatch, tmp_path, nav=False)
+    with caplog.at_level(logging.INFO, logger='foothold_agent.policy.hipan'):
+        goal(h)
+        run(h, 4000, until=lambda: not h.goal.active)
+    assert states(h)[-1]['state'] == 'arrived'
+    assert any('nav=grid why=hipan_obs_missing' in r.getMessage() for r in caplog.records)
