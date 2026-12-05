@@ -1151,6 +1151,7 @@ async def seat_keeper(sched, at, started_items):
 # 연다 (scheduler.charging 이 이 로봇에도 충전기를 켠다). 교대 · 대신 맡기 (claim 은 shift_crew 로봇만 고름) 와는 무관하다.
 FIXED_WALK = timedelta(minutes=80)
 FIXED_MEMO = '상시 시뮬 · 걷기'
+FIXED_COOLDOWN = SEAT_COOLDOWN  # 실패한 걷기 칸 뒤 새 칸까지
 
 
 def fixed_sim(robot):
@@ -1165,13 +1166,14 @@ def fixed_rows(factory, org_id, at):
             Robot.simulation.is_(True), Robot.shift_crew.is_(None), Robot.sim_state == 'ACTIVE')) if fixed_sim(r)]
         kinds = {}
         if robots:
-            for rid, kind, state, code, run_at in db.execute(select(ScheduleSlot.robot_id, ScheduleSlot.kind,
-                    ScheduleSlot.run_state, ScheduleSlot.run_code, ScheduleSlot.run_at).where(
+            for rid, kind, state, run_at, end_at in db.execute(select(ScheduleSlot.robot_id, ScheduleSlot.kind,
+                    ScheduleSlot.run_state, ScheduleSlot.run_at, ScheduleSlot.end_at).where(
                     ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id.in_([r.id for r in robots]),
-                    ScheduleSlot.start_at <= at + RETRY * 6, ScheduleSlot.end_at > at - SEAT_COOLDOWN)):
-                if state == 'FAILED' and code in START_FAILS and run_at is not None and run_at > at - SEAT_COOLDOWN:
+                    ScheduleSlot.start_at <= at + RETRY * 6, ScheduleSlot.end_at > at - FIXED_COOLDOWN)):
+                # 실패 (시작 실패 · 경로 실패 NO_PATH 등) 뒤 쉼: 격리 12/06 06:41 K-10 경로 실패 칸이 30 초마다 새로 열렸다
+                if state == 'FAILED' and run_at is not None and run_at > at - FIXED_COOLDOWN:
                     kinds.setdefault(str(rid), set()).add('cooldown')
-                elif state is None or state in ('STARTING', 'STARTED'):
+                elif end_at > at and (state is None or state in ('STARTING', 'STARTED')):
                     kinds.setdefault(str(rid), set()).add(kind)
         return [(str(r.id), r.owner_user_id, kinds.get(str(r.id), set())) for r in robots]
 
