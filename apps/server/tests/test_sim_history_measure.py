@@ -64,6 +64,16 @@ def test_battery_low_once_at_the_crossing():
     assert 5 <= low[0]['t'] <= 7  # 0.3 % at 0.05 %/s
 
 
+
+def test_drill_alerts_wait_until_armed_so_the_clip_shows_walking():
+    """팀장 12/05: a drill starting below the limit alerts only after armed_at, with the robot walking before it."""
+    out = run(Body(soc=19.5, drain=.01), [(10., 0.)], armed_at=12.)
+    low = [a for a in out['alerts'] if a['code'] == 'BATTERY_LOW']
+    assert len(low) == 1 and 12. <= low[0]['t'] <= 12.2
+    before = [f for f in out['frames'] if low[0]['t'] - 10 <= f[0] <= low[0]['t']]
+    assert before[-1][2][0] - before[0][2][0] > 3  # walked metres in the 10 s before the alert
+
+
 def longest_off(frames, limit=1.5):
     """Longest stretch (s) with the body >= limit off the straight plan y = 0."""
     best, since = 0., None

@@ -70,10 +70,12 @@ def path_distance(p, path):
 
 
 def measure(step, first, grid, goals, *, battery_low_pct, deviation_m, follower,
-            stop_at=None, thermal_limit=None, settle_s=0.):
+            stop_at=None, thermal_limit=None, settle_s=0., armed_at=0.):
     """Walk goals [(x, y)] with the follower over `step(v, n) -> state`. Returns the episode body.
     goals[i] for i < len(waypoints) are scenario waypoints; a last extra goal (finish) is optional
-    and passed as the 'finish' key by the caller. Stops at the first failure."""
+    and passed as the 'finish' key by the caller. Stops at the first failure.
+    armed_at: battery and joint heat alerts are checked only from this sim time on (rehearsal drills
+    start near the limit, so the measured window before the alert shows the robot walking)."""
     state, t = first, 0.
     frames, alerts, arrivals = [], [], []
     low_sent, hot_sent, off_since, off_max, off_sent = False, False, None, 0., False
@@ -111,11 +113,12 @@ def measure(step, first, grid, goals, *, battery_low_pct, deviation_m, follower,
             keep(state)
             if state['fallen']:
                 return fail(state, idx, 'ROBOT_FALLEN')
-            if thermal_limit is not None and not hot_sent and state['joint_temp_max_c'] >= thermal_limit:
+            armed = state['sim_t'] >= armed_at
+            if armed and thermal_limit is not None and not hot_sent and state['joint_temp_max_c'] >= thermal_limit:
                 hot_sent = True
                 alerts.append(dict(code='SIM_JOINT_HOT', t=state['sim_t'],
                                    temp_c=state['joint_temp_max_c'], threshold_c=thermal_limit))
-            if not low_sent and state['battery_soc'] < battery_low_pct:
+            if armed and not low_sent and state['battery_soc'] < battery_low_pct:
                 low_sent = True
                 alerts.append(dict(code='BATTERY_LOW', t=state['sim_t'], soc=state['battery_soc'],
                                    battery_low_pct=battery_low_pct))

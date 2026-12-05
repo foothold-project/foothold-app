@@ -38,6 +38,11 @@ CONFLICT_LIMIT = .85
 # Infrequent incidents exercise the same plant on different dates and shifts.
 DRILLS = ('heat', 'battery', 'stop', 'tip', 'opposing')
 PLANT_ENTRY = f'{WORLD}/{FLOOR}'
+# Drills happen while the robot walks (팀장 12/05): the clip runs CLIP_PRE_S before the incident, so the
+# robot first walks this long. Before, tip 1.4 s · stop .6 s · heat and battery at the first step left a
+# clip of a robot just standing up. Short corridors are walked back and forth to last past it.
+DRILL_AT_S = C.CLIP_PRE_S + 2.
+PATROL_M = 14.
 PLANT_CHECKPOINTS = [(4., 4.5), (7., 3.), (7., 5.), (9., 2.), (9., 5.), (12., 4.2)]
 
 
@@ -141,6 +146,14 @@ def roster_calendar(seed, end_day, robots, settings, conditions, *, demo=False):
                 drill = conditions[incident - 1]
             scheduled.append((robot, *starts[leg], drill))
         yield day, scheduled
+
+
+def patrol(start, far, length=PATROL_M):
+    """Back and forth between start and far until the walk is at least `length` metres (at least to far once)."""
+    there = math.atan2(far[1] - start[1], far[0] - start[0])
+    leg = max(math.dist(start[:2], far[:2]), .1)
+    legs = (far[0], far[1], there), (start[0], start[1], there + math.pi)
+    return [legs[i % 2] for i in range(max(1, math.ceil(length / leg)))]
 
 
 def route_points(grid, spawn, rng, *, short, candidates=PLANT_CHECKPOINTS):
@@ -277,13 +290,13 @@ def prepare_plan(factory, org_id, files_root, robots, batch, seed, end_day, *, w
                     if overlay:
                         far = terminals[1 - leg % 2]
                         if condition or drill == 'battery':
-                            points = [far]
+                            points = patrol(spawn, far)
                         else:
                             fraction = rng.uniform(.65, 1.)
                             points = [(spawn[0] + (far[0]-spawn[0])*fraction,
                                        spawn[1] + (far[1]-spawn[1])*fraction, spawn[2])]
                     elif condition or (drill in ('tip', 'stop', 'heat', 'battery') and not demo_plan):
-                        points = [terminals[1 - leg % 2]]
+                        points = patrol(spawn, terminals[1 - leg % 2])
                     else:
                         points = route_points(grid, spawn, rng,
                             short=bool(busy_label) or rng.choice([True, False]), candidates=candidates)
@@ -326,13 +339,13 @@ def measure(spec, grid, thresholds):
     goals = [(point['x'], point['y']) for point in plan['waypoints']]
     sim = S.Lockstep(world, spec['seed'], spec['spawn'], spec['battery_start'], spec['robot'],
                      hot_start=64. if drill in ('heat', '온도 상승', '고온 작업') else None,
-                     tip_at=1.4 if drill == 'tip' else None,
+                     tip_at=DRILL_AT_S if drill == 'tip' else None,
                      floor_z=spec.get('floor_z'), resolve_floor=world == 'collapsed-house-v2')
     try:
         result = S.measure(sim.step, sim.first, grid, goals + ([finish] if finish else []),
             battery_low_pct=thresholds[0], deviation_m=thresholds[1], follower=Follower(),
-            stop_at=.6 if spec.get('condition') else 1.8 if drill == 'stop' else None,
-            thermal_limit=THERMAL_LIMIT, settle_s=2.)
+            stop_at=DRILL_AT_S if spec.get('condition') or drill == 'stop' else None,
+            thermal_limit=THERMAL_LIMIT, settle_s=C.CLIP_POST_S, armed_at=DRILL_AT_S)
     finally:
         sim.close()
     arrivals, end = S.episode_end(result, len(goals))
@@ -375,8 +388,9 @@ def measure_all(specs, grid, thresholds, out, jobs):
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         episodes = list(pool.map(run, specs))
     opposing = [(episode, spec) for spec, episode in zip(specs, episodes) if spec['drill'] == 'opposing']
-    (left, left_spec), (right, right_spec) = opposing
-    record_conflict(left, right, left_spec, right_spec)
+    if opposing:  # a single --only-date day may have no opposing pair
+        (left, left_spec), (right, right_spec) = opposing
+        record_conflict(left, right, left_spec, right_spec)
     expected = {'heat': 'SIM_JOINT_HOT', 'battery': 'BATTERY_LOW', 'opposing': 'SIM_ROUTE_CONFLICT',
                 'stop': 'SIM_REHEARSAL_STOP', 'tip': 'ROBOT_FALLEN'}
     for spec, episode in zip(specs, episodes):
@@ -469,10 +483,14 @@ def execute(a, engine, org_id, files_root, out):
     specs, grid, thresholds = prepare_plan(factory, org_id, files_root, robots, a.batch, a.seed, a.end_date,
                                           world_key=a.world, excluded=fleet_exclusions(a.exclude_fleet),
                                           retain_names=a.demo_roster)
+    if a.only_date:  # one day of the same seeded 30 day plan (check a day before the whole run)
+        specs = [spec for spec in specs if spec['day'] == str(a.only_date)]
+        if not specs:
+            raise B.BatchError(f'{a.only_date}: not a day of this plan')
     # Display names can change after review. The persisted actor uses the
     # reviewed owner ID, so keep previous reviews valid across a name change.
     measured_specs = [{key: value for key, value in spec.items() if key != 'operator'} for spec in specs]
-    settings = dict(seed=a.seed, batch=a.batch, end_date=str(a.end_date), plan=B.digest([measured_specs, thresholds]))
+    settings = dict(seed=a.seed, batch=a.batch, end_date=str(a.end_date), only_date=str(a.only_date or ''), plan=B.digest([measured_specs, thresholds]))
     if a.apply:
         review = B.read_review(out, target)
         episodes = json.loads((out / 'episodes.json').read_text())
@@ -494,7 +512,7 @@ def execute(a, engine, org_id, files_root, out):
         results = [dict(status='DRY_RUN')] * len(specs)
     counts = Counter(row['status'] for row in results)
     path = out / ('apply.json' if a.apply else 'manifest.json')
-    B.replace_json(path, dict(**settings, counts=counts, days=DAYS, runs=summary(specs, episodes, results)))
+    B.replace_json(path, dict(**settings, counts=counts, days=1 if a.only_date else DAYS, runs=summary(specs, episodes, results)))
     print(dict(counts), path, flush=True)
     return int(any(status not in ('DRY_RUN', 'WRITTEN', 'EXISTS') for status in counts))
 
@@ -512,6 +530,7 @@ def main(argv=None):
     parser.add_argument('--world', required=True, metavar='WORLD/FLOOR',
                         help='approved world/floor from apps/simmgr/worlds/worlds.json')
     parser.add_argument('--jobs', type=int, default=4, choices=range(1, 17), metavar='1..16')
+    parser.add_argument('--only-date', type=date.fromisoformat, help='measure and write only this day of the 30 day plan')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--dry-run', action='store_true', help='measure without writing to the DB (default)')
     mode.add_argument('--apply', action='store_true', help='back up the DB and write the reviewed history')

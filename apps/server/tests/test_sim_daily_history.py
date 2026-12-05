@@ -147,3 +147,14 @@ def test_ui1_history_uses_original_visible_simulator_uuids(tmp_path):
         validate_fleet_roster({daily.PLANT_ENTRY: list(links)}, links, excluded)
     with pytest.raises(BatchError, match='off-screen'):
         validate_fleet_roster({**rosters, 'extra/f1': list(excluded)}, links, excluded)
+
+
+def test_drill_patrol_walks_past_the_drill_time():
+    """A short corridor is walked back and forth so the drill (DRILL_AT_S) happens while walking."""
+    import math
+    start, far = (0., 0., 0.), (1.25, 0., math.pi)
+    points = daily.patrol(start, far)
+    walked = sum(math.dist(a[:2], b[:2]) for a, b in zip([start, *points], points))
+    assert walked >= daily.PATROL_M and points[0][:2] == far[:2] and points[1][:2] == start[:2]
+    assert daily.patrol(start, (20., 0., 0.)) == [(20., 0., 0.)]
+    assert daily.DRILL_AT_S >= 10  # CLIP_PRE_S of walking before the incident
