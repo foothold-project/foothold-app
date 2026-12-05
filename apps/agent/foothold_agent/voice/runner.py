@@ -15,7 +15,7 @@ import time
 from foothold_agent.safety.core import BOOT_LOCK_CAUSES
 
 from .. import cores
-from . import sound
+from . import GOAL_FAILS, sound
 from .actor import Actor
 from .relay import Relay, RelayError, origin_from_ws
 from .wake import STOP_WORDS, Flow, Segmenter, flat, match, stop_said
@@ -45,6 +45,9 @@ CUES = {
     'stop': ('정지했습니다', ('cue-stop', 'stopped')),
     'remote': ('리모컨을 사용하여 조종 중입니다.', ('why-remote',)),  # 켜진 뒤 처음 리모컨을 만졌을 때 딱 한 번 (팀장 12/03 21:19 · 12/04 12:05 · 12/05 14:54)  # 사람 STOP (latch_cause user_stop) 으로 새로 잠김. 말로 한 정지는 그 대답만
     'mission': ('임무를 시작합니다', ('cue-mission',)),  # 임무 (runs.active) 시작
+    # 음성 목표 이동 실패 (12/05 21:16): 길 없음 · 막힘 · 그 밖. 소리는 make.py 같은 MMS 남자 목소리
+    'goal-blocked': ('앞이 막혀 갈 수 없습니다.', ('goal-blocked',)),
+    'goal-failed': ('지금은 갈 수 없습니다.', ('goal-failed',)),
     # 주기 알림 (팀장 11/30 22:40): 쉬는 중 · 임무 중에 주기마다. 주기는 마지막으로 실제로 낸 주기 말 (켜질 때 인사 포함) 부터
     'idle': ('풋홀드, 준비됐습니다', ('ready',)),
     'running': ('풋홀드, 임무 중입니다', ('mission-active',)),
@@ -132,6 +135,7 @@ WHY_OF = {**dict.fromkeys(('NOT_AUTHORIZED', 'AUTHORITY_LOST', 'LEASE_CHANGED', 
 # 알아들음 말을 내는 명령 (ack-<명령>.wav → ack.wav). 정지는 정지 길이 바로 대답, 상태는 그 답이 곧 대답.
 ACK = ('forward', 'back', 'left', 'right', 'turn_left', 'turn_right', 'turn_around', 'resume', 'return', 'sit', 'stand',
        'lie_down')
+GOAL_BLOCKED = {'NO_PATH', 'BLOCKED', 'HIPAN_STALL', 'HIPAN_OBS'}  # 「앞이 막혀 갈 수 없습니다」, 그 밖의 실패는 goal-failed
 ACT_QUIET = {'STOPPED'}  # 정지로 끊김: 「정지했습니다」 가 말한다
 ACT_GAP_S = 3.0  # 같은 동작 말을 이만큼 안에 다시 내지 않는다 (같은 단추 잇따라 누름)
 # 주기 알림 설정: 서버 로봇 설정 (voice.settings 프레임 · Session.voice_settings). 없거나 틀리면 이 값.
@@ -670,6 +674,9 @@ class Runner:
                     self._cue(name)
                 said = True
         if said:
+            return
+        if GOAL_FAILS:
+            self._cue('goal-blocked' if GOAL_FAILS.popleft() in GOAL_BLOCKED else 'goal-failed')
             return
         if self.act_next is not None:
             name, text, parts = self.act_next

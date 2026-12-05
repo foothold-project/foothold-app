@@ -169,6 +169,7 @@ class RealGoal:
         point = (float(x), float(y), None if yaw is None else float(yaw), None if z is None else float(z))
         if kind == 'body':
             # 몸 기준 (12/05 음성 「2m 전진해」): 받은 순간 odom 자리로 바꾼다. 이어 붙이기는 없음 (새 목록만)
+            self.voice_goals = getattr(self, 'voice_goals', set()) | {goal_id}   # 끝이 실패면 음성 대답 (_state)
             here = odom_pose(self.telemetry())
             if here is None or frame.get('append') is True:
                 return self._state(goal_id, 'failed', 'NO_POSE', self.policy())
@@ -345,6 +346,11 @@ class RealGoal:
         return Z
 
     def _state(self, goal_id, state, reason, policy, *, path=None, remaining=None, g=None):
+        if goal_id in getattr(self, 'voice_goals', ()) and state in ('failed', 'cancelled', 'arrived'):
+            self.voice_goals.discard(goal_id)
+            if state == 'failed' and reason != 'LATCHED':   # 못 감: 음성으로 짧게 (정지 잠금은 정지 말이 대답)
+                from foothold_agent.voice import GOAL_FAILS
+                GOAL_FAILS.append(reason)
         g = g or self.goal
         body = {'t': 'goal.state', 'goal_id': goal_id, 'state': state, 'reason': reason,
                 'path': path, 'remaining_m': None if remaining is None else round(remaining, 3), 'policy': policy}

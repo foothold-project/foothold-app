@@ -62,6 +62,7 @@ class SimGoal:
         point = (float(x), float(y), None if yaw is None else float(yaw))
         if frame.get('frame') == 'body':
             # 몸 기준 (12/05 음성 「2m 전진해」): 받은 순간 자리로 바꾼다. 이어 붙이기는 없음 (새 목록만)
+            self.voice_goals = getattr(self, 'voice_goals', set()) | {goal_id}   # 끝이 실패면 음성 대답 (_state)
             pose = self.fresh_pose()
             if pose is None or frame.get('append') is True:
                 return self._state(goal_id, 'failed', 'NO_POSE', policy=GAIT_POLICY.get(self.gait(), 'factory'))
@@ -325,6 +326,11 @@ class SimGoal:
         self._state(g['id'], state, reason, policy=g['policy'], g=g)
 
     def _state(self, goal_id, state, reason, *, path=None, remaining=None, policy=None, g=None):
+        if goal_id in getattr(self, 'voice_goals', ()) and state in ('failed', 'cancelled', 'arrived'):
+            self.voice_goals.discard(goal_id)
+            if state == 'failed' and reason != 'LATCHED':   # 못 감: 음성으로 짧게 (정지 잠금은 정지 말이 대답)
+                from foothold_agent.voice import GOAL_FAILS
+                GOAL_FAILS.append(reason)
         g = g or self.goal
         body = {'t': 'goal.state', 'goal_id': goal_id, 'state': state, 'reason': reason,
                 'path': path, 'remaining_m': None if remaining is None else round(remaining, 3),

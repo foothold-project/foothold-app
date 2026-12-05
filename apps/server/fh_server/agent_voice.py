@@ -378,8 +378,21 @@ DRIVE_TICK_S = 0.05
 # 돌기는 로봇이 보고하는 방향 (AgentState.pose.yaw) 으로 닫는다 (12/05 시뮬: 시간만으로 90 도 → 69 도 · 45 도 → 29 도).
 # 방향 보고가 없으면 예전처럼 시간 (drive_for) 으로. 보고가 있으면 시간은 그 TURN_TIME_MARGIN 배까지 (막힘 · 미끄러짐 상한).
 TURN_TIME_MARGIN = 2.0
-TURN_LEAD_RAD = math.radians(6)
-TURN_POSE_WAIT_S = 1.0   # 0 을 보낸 뒤 감속 동안 더 도는 몫 (시뮬 0.5 rad/s 어림)
+TURN_LEAD_RAD = math.radians(6)   # 0 을 보낸 뒤 감속 동안 더 도는 몫 (시뮬 0.5 rad/s 어림)
+TURN_POSE_WAIT_S = 1.0
+# 걸으며 도는 동안 몸 방향이 걸음마다 ± 흔들려 한 순간 값으로 멈추면 모자란다 (12/05 시뮬 45 도: 그 순간 39 도 · 선 뒤 27 도).
+# 그래서 (1) 멈춤은 최근 TURN_WINDOW_S 동안의 평균 (흔들림을 지우고 창 절반만큼 늦음, 그 몫을 앞당김) 으로 보고,
+# (2) 0 을 보내 TURN_SETTLE_S 가라앉힌 뒤 다시 재서
+# TURN_TOL_RAD 넘게 모자라면 남은 만큼 다시 돈다 (TURN_PASSES 번까지).
+TURN_WINDOW_S = 0.4
+# 선 뒤에도 천천히 되돌아간다 (12/05 시뮬 21:17: 45 도 명령이 멈춘 순간 42 도 → 4 ~ 5 s 뒤 27 도, 90 → 89 → 75).
+# 그래서 다시 재기는 각이 TURN_STILL_S 동안 TURN_STILL_RAD 안에 머물 때까지 (TURN_SETTLE_S 이상 · TURN_SETTLE_MAX_S 까지).
+TURN_SETTLE_S = 0.8
+TURN_SETTLE_MAX_S = 5.0
+TURN_STILL_S = 1.0
+TURN_STILL_RAD = math.radians(1.5)
+TURN_TOL_RAD = math.radians(5)
+TURN_PASSES = 3
 
 
 def reported_yaw(peer):
@@ -397,7 +410,7 @@ async def drive_loop(realtime, rid, peer, voice, previous, lease_id, axes, durat
     start_yaw = reported_yaw(peer) if turn is not None else None
     if turn is not None and start_yaw is None:
         duration /= TURN_TIME_MARGIN   # 방향 보고 없음: 시간만
-    turned = 0.0
+    turned, passes = 0.0, 0
     r = arbiter.robot(rid)
     stopped = asyncio.Event()
     stops = realtime.__dict__.setdefault('voice_stops', {})
@@ -426,15 +439,41 @@ async def drive_loop(realtime, rid, peer, voice, previous, lease_id, axes, durat
             await tick()
         end = loop.time() + duration
         last_yaw = start_yaw
+        recent = []   # (때, 돈 각) 최근 TURN_WINDOW_S
+
+        def measure():
+            nonlocal turned, last_yaw
+            now_yaw = reported_yaw(peer)
+            if now_yaw is not None:
+                # 도는 쪽 부호로 더한다 (걸음 흔들림 ± 가 쌓이지 않게 · 12/05 시뮬 abs 합 39 도 = 실제 28 도). 한 바퀴 넘게도 센다
+                turned += math.copysign(1.0, axes[2]) * math.remainder(now_yaw - last_yaw, 2 * math.pi)
+                last_yaw = now_yaw
+            recent.append((loop.time(), turned))
+            while recent and recent[0][0] < loop.time() - TURN_WINDOW_S:
+                recent.pop(0)
+            return sum(t for _, t in recent) / len(recent) + abs(axes[2]) * TURN_WINDOW_S / 2   # 평균이 늦은 몫
+
+        stop_at = turn - TURN_LEAD_RAD if turn is not None else None
         while loop.time() < end and mine():
-            if start_yaw is not None:
-                now_yaw = reported_yaw(peer)
-                if now_yaw is not None:
-                    # 도는 쪽 부호로 더한다 (걸음 흔들림 ± 가 쌓이지 않게 · 12/05 시뮬 abs 합 39 도 = 실제 28 도). 한 바퀴 넘게도 센다
-                    turned += math.copysign(1.0, axes[2]) * math.remainder(now_yaw - last_yaw, 2 * math.pi)
-                    last_yaw = now_yaw
-                if turned >= turn - TURN_LEAD_RAD:
+            if start_yaw is not None and measure() >= stop_at:
+                passes += 1
+                settle_from, still = loop.time(), []   # 서서 가라앉힌 뒤 다시 잰다 (0 틀로 lease 도 이어 감)
+                while loop.time() < settle_from + TURN_SETTLE_MAX_S and mine():
+                    realtime.apply(arbiter.cmd(rid, voice, lease_id, seq, [0, 0, 0]))
+                    seq += 1
+                    await tick()
+                    measure()
+                    still = [(at, t) for at, t in still if at >= loop.time() - TURN_STILL_S] + [(loop.time(), turned)]
+                    if (loop.time() >= settle_from + TURN_SETTLE_S and still[-1][0] - still[0][0] >= TURN_STILL_S * 0.9
+                            and max(t for _, t in still) - min(t for _, t in still) <= TURN_STILL_RAD):
+                        break
+                end += loop.time() - settle_from   # 서 있던 동안은 도는 시간 상한에 넣지 않는다
+                recent.clear()
+                if turn - turned <= TURN_TOL_RAD or passes >= TURN_PASSES:
                     break
+                # 남은 만큼 다시 돈다 (흔들림 창은 새로). 남은 것이 감속 몫보다 작으면 그 절반에서 멈춘다
+                stop_at = turn - min(TURN_LEAD_RAD, (turn - turned) / 2)
+                continue
             realtime.apply(arbiter.cmd(rid, voice, lease_id, seq, list(axes)))
             seq += 1
             await tick()
@@ -446,8 +485,8 @@ async def drive_loop(realtime, rid, peer, voice, previous, lease_id, axes, durat
         if stops.get(rid) is stopped:
             del stops[rid]
         if turn is not None:   # 실기 · 시뮬 확인용 한 줄 (말 글은 남기지 않음)
-            log.warning('voice turn target_deg=%.0f turned_deg=%s by_pose=%s', math.degrees(turn),
-                        None if start_yaw is None else round(math.degrees(turned)), start_yaw is not None)
+            log.warning('voice turn target_deg=%.0f turned_deg=%s by_pose=%s passes=%s', math.degrees(turn),
+                        None if start_yaw is None else round(math.degrees(turned)), start_yaw is not None, passes)
     try:
         await asyncio.sleep(0.3)
     finally:

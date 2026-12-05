@@ -237,8 +237,9 @@ class Actor:
                 outcome = self.status()
             elif command in ('sit', 'lie_down') and result.get('posture') == 'stand_down':
                 outcome = self.busy_reason() or await self._posture('stand_down')
-            elif result.get('distance_m') or result.get('angle_deg'):
-                # 숫자 명령 (12/05 「2m 전진해 · 90 도 돌아」): 실기 설치 길과 같은 서버 음성 주인 길 (목표 이동 · 각도만큼 돌기)
+            elif result.get('distance_m') or result.get('angle_deg') or (command == 'turn_around' and self.forward is not None):
+                # 숫자 명령 (12/05 「2m 전진해 · 90 도 돌아」) · 뒤돌아 (180 도): 실기 설치 길과 같은 서버 음성 주인 길
+                # (목표 이동 · 자세 각도를 보며 돌기). 시간만으로 돌면 뒤돌아가 154 ~ 164 도 (12/05 시뮬)
                 outcome = await self._forward_number(command, result)
             elif not result.get('drive'):
                 outcome = 'unsupported'
