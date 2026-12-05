@@ -20,6 +20,7 @@ from typing import Callable
 import sys
 
 from foothold_agent.safety.core import Core, DEAD, RESUME_TIMEOUT, Z, valid_axes, quantize, speed_cap, _log_source
+from foothold_agent import AGENT_VERSION
 
 LINK_TIMEOUT = 3.0
 RECONNECT_RETRY_S = 0.2
@@ -87,7 +88,7 @@ class Session:
         self.core = _MemoryCore(now=now, velocity_projection=velocity_projection)
         self.core.stop("startup")
         self.identity = {
-            "agent_version": "0.2.0", "robot_model": None, "firmware": None,
+            "agent_version": AGENT_VERSION, "robot_model": None, "firmware": None,
             "devices": [], "map_versions": [], "last_floor_id": None,
             **deepcopy(identity or {}),
         }
@@ -484,12 +485,18 @@ class Session:
         self.link_lost = False
         self.connected_at = self.now()
         self._connections += 1
-        hello = {**deepcopy(self.identity), "t": "hello", "proto": "fh-agent/2", "latched": self._reported_latch(),
+        hello = {**deepcopy(self.identity), "firmware": self._firmware(),
+                 "t": "hello", "proto": "fh-agent/2", "latched": self._reported_latch(),
                  "devices": self._device_snapshot(),
                  "stop_gen": self._generation(), "lease_id": self.lease_id,
                  "run": deepcopy(self.run)}
         effects = self._finish(() if not self.core.latch else (MotionCommand("stop"),), state=True)
         return Effects(effects.motion, (hello,) + effects.messages)
+
+    def _firmware(self):
+        """hello 의 펌웨어 판: 몸에서 읽은 값 (실기 DriveSession 이 덮어씀) · 못 읽으면 에이전트 판 (설정 > 시스템이 늘 「받기 전」 이던 것 · 12/05)."""
+        firmware = self.identity.get("firmware")
+        return firmware if isinstance(firmware, str) and firmware else f"agent {self.identity.get('agent_version') or AGENT_VERSION}"
 
     def protocol_mismatch(self):
         self.protocol_rejected = True
