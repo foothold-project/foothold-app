@@ -45,7 +45,7 @@ describe('사전 · 규칙', () => {
       ['1 분 안 같은 입구 0 번', 'Same entrance within 1 min: 0'], ['끝 배터리 35 % 아래 0', 'End battery below 35 %: 0'], ['많게 8 · 적게 0.7 시간', 'Most 8 · least 0.7 h'],
       ['11 회 · 4.8 시간', '11 runs · 4.8 h'], ['12/5 0시', '12/5 00:00'], ['모의 실행 시각', 'Simulation time'], ['빈 시간', 'Idle time'],
       ['로봇마다 맡은 양 앞 쪽', 'Load per robot, previous page'],
-      ['아직 실제 임무 실행 기록이 없습니다. 임무가 돌면 가장 최근 실행을 예행과 같은 지점끼리 맞대어 여기 보입니다.', 'No real mission runs yet. When a mission runs, the latest run shows here, matched point by point with the rehearsal.'],
+      ['아직 실제 임무 실행 기록이 없습니다. 임무가 돌면 실행마다 여기 한 줄씩 쌓입니다.', 'No mission runs yet. Each run adds a row here.'],
       ['오늘 사건 50', "Today's events: 50"], ['위험 0 · 주의 0', 'Danger 0 · Caution 0'],
       ['막혀서 멈췄습니다 · 지도 점선 칸 · 시뮬에만 있는 고정물', 'Stopped: blocked · dashed box on the map · fixed obstacle in the sim only'], ['시뮬에만 있는 고정물', 'Fixed obstacle in the sim only'],
       ['이 층 점유판 없음', 'No occupancy map for this floor'], ['· 로봇 13 대 · 124 회', '· 13 robots · 124 runs'], ['모의 실행 · 운영일 일정 전체', 'Simulation · full operating-day schedule'],

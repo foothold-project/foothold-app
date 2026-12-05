@@ -1,5 +1,5 @@
 /** 예행 · 실제 임무 보고서 화면(팀장 12/02 19:16 승인 시안 report-sian-2 r1 · r2 · r3, 틀 proto u15_3).
- *  r1 RehearsalWin = 임무 탭 하루 모의 실행이 끝나면 뜨는 창 · r2 CompareBody = 기록 탭 「실행 기록 보기」 창 몸통 · r3 ReportPanel = 기록 탭 임무 묶음 아래 칸.
+ *  r1 RehearsalWin = 임무 탭 하루 모의 실행이 끝나면 뜨는 창 · r2 CompareBody = 기록 탭 「실행 기록 보기」 창 몸통 · r3 = 기록 탭 보고서 쪽(목록에서 고른 하나 · RehearsalPanel · RunPanel).
  *  꼴은 기록 탭 u15_3 창(.md · .kp · .tbl)을 그대로 쓰고(missionreport.css 가 같은 값을 .mrep 한 겹으로), 값은 rehearsereport 의 저장 형식에서 셈. */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Event as Ev, RunHistory, ScheduleSlot } from '../../../contracts/ts';
@@ -232,31 +232,19 @@ function EvRow({ e, robot, tag }: { e: Ev; robot: string; tag: string }) {
 
 /* ── r3 기록 탭 임무 묶음 아래 칸 ── */
 
-/** 기록 탭 임무 묶음 아래 칸: 가장 최근 실행이 있으면 예행 | 실제 맞대기, 없으면 가장 최근 예행 보고서 */
-export function ReportPanel({ runEv, robot, robotOf, cancel, exp, toMissions, want }: { runEv: Ev | null; robot: string; robotOf: (id: string) => string; cancel?: AbortSignal;
-  exp?: { go: () => void; busy: boolean; note?: string }; toMissions: () => void; /** r1 「기록 탭에서 보기」 로 연 예행 id */ want: string | null }) {
-  const [mode, setMode] = useState<Mode>('both');
-  const [day, setDay] = useState<MissionReport[] | null>(null), [scens, setScens] = useState<Record<string, string>>({});
-  useEffect(() => {
-    let live = true;
-    findReports(null, (q) => api.missionReports(q, cancel)).then((l) => live && setDay(l.filter((x) => x.kind === 'REHEARSAL').sort((a, b) => b.made_at.localeCompare(a.made_at))));
-    api.allPlans('scenarios', cancel).then((l) => live && setScens(Object.fromEntries(l.map((x) => [x.id, x.name]))), () => undefined);
-    return () => { live = false; };
-  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
-  const wanted = want ? day?.find((x) => x.id === want) : undefined;
-  if (runEv?.run_id && !wanted) return <RunPanel key={runEv.run_id} id={runEv.run_id} robotId={runEv.robot_id ?? null} robot={robot} mode={mode} setMode={setMode} cancel={cancel} exp={exp} toMissions={toMissions} />;
-  const rep = wanted ?? day?.[0];
+/** 예행 보고서 하나(하루 모의 실행 저장본) 몸통. 기록 탭 예행 보고서 목록에서 고른 것 · 없으면 빈 안내 */
+export function RehearsalPanel({ rep, busy, scens, robotOf, toMissions }: { rep: MissionReport | undefined; busy: boolean; scens: Record<string, string>; robotOf: (id: string) => string; toMissions: () => void }) {
   return <div className="pane mrep mrep-panel" aria-label="임무 보고서" data-report-panel={rep ? 'rehearsal' : 'empty'}>
     <div className="mrep-head"><div><div className="mrep-ttl">{rep ? `예행 보고서 · ${new Date(`${rep.scope.day}T00:00:00`).getMonth() + 1}월 ${new Date(`${rep.scope.day}T00:00:00`).getDate()}일 하루` : '임무 보고서'}</div>
-      <div className="mrep-sub">{rep ? `${hmOf(rep.made_at)} 에 저장한 하루 모의 실행 · 실제 임무가 끝나면 같은 지점끼리 맞댑니다` : day == null ? '보고서를 찾는 중…' : '아직 저장된 보고서가 없습니다'}</div></div>
+      <div className="mrep-sub">{rep ? `${hmOf(rep.made_at)} 에 저장한 하루 모의 실행 · 실제 임무가 끝나면 같은 지점끼리 맞댑니다` : busy ? '보고서를 찾는 중…' : '아직 저장된 보고서가 없습니다'}</div></div>
       <div className="seg2 mrep-seg" role="group" aria-label="보기"><button type="button" className="on" aria-pressed>예행</button><button type="button" disabled title="실제 임무가 끝나면 고를 수 있습니다">실제</button><button type="button" disabled title="실제 임무가 끝나면 고를 수 있습니다">예행 | 실제</button></div></div>
     {rep ? <div className="mrep-panel-body"><DayBody report={rep} scen={(id) => scens[id] ?? '임무'} robot={robotOf} draft={rep.scope.slot_ids.filter((x) => x === 'draft').length} max={12} notes={false} /></div>
-      : day != null && <div className="mrep-empty"><p>임무 탭에서 하루 모의 실행을 돌리면 예행 보고서가 여기 쌓이고, 실제 임무가 끝나면 지점마다 맞대어 다음 임무 설정을 안내합니다.</p>
+      : !busy && <div className="mrep-empty"><p>임무 탭에서 하루 모의 실행을 돌리면 예행 보고서가 여기 쌓이고, 실제 임무가 끝나면 지점마다 맞대어 다음 임무 설정을 안내합니다.</p>
         <button type="button" className="btns mrep-btn" onClick={toMissions} data-report-to-missions>임무 탭에서 모의 실행</button></div>}
   </div>;
 }
 
-function RunPanel({ id, robotId, robot, mode, setMode, cancel, exp, toMissions }: { id: string; robotId: string | null; robot: string; mode: Mode; setMode: (m: Mode) => void; cancel?: AbortSignal;
+export function RunPanel({ id, robotId, robot, mode, setMode, cancel, exp, toMissions }: { id: string; robotId: string | null; robot: string; mode: Mode; setMode: (m: Mode) => void; cancel?: AbortSignal;
   exp?: { go: () => void; busy: boolean; note?: string }; toMissions: () => void }) {
   const c = useCompare(id, robotId, cancel), r = c.r, v = c.v, running = !r?.ended_at;
   const name = r?.scenario_name ?? '', k = codeOf(name);
@@ -264,7 +252,7 @@ function RunPanel({ id, robotId, robot, mode, setMode, cancel, exp, toMissions }
   const Stat = ({ l, x }: { l: string; x?: { v: string; s?: string; up?: boolean } }) => <div className="mrep-stat"><span>{l}</span><b>{x?.v ?? ''}</b>{x?.s && <small className={x.up ? 'up' : undefined}>{x.s}</small>}</div>;
   return <div className="pane mrep mrep-panel" aria-label="임무 보고서" data-report-panel="run" data-report-run={id}>
     <div className="mrep-head"><div><div className="mrep-ttl" data-run-title>임무 보고서{r ? <> · <span translate="no">{k.code ? `${k.code} ${k.title}` : name}</span> · <span translate="no">{robot}</span> · {hmOf(r.started_at)}</> : ''}</div>
-      <div className="mrep-sub">가장 최근 임무 · 예행(오늘 모의 실행)과 실제를 같은 지점끼리 한 줄로</div></div>
+      <div className="mrep-sub">{r ? `${RUN_STATUS[r.status] ?? r.status} · ` : ''}예행(모의 실행)과 실제를 같은 지점끼리 한 줄로</div></div>
       <div className="seg2 mrep-seg" role="group" aria-label="보기">{([['plan', '예행'], ['real', '실제'], ['both', '예행 | 실제']] as const).map(([m, t]) =>
         <button key={m} type="button" className={mode === m ? 'on' : undefined} aria-pressed={mode === m} onClick={() => setMode(m)} data-rep-mode={m}>{t}</button>)}</div>
       <button type="button" className="btns mrep-btn" disabled={!exp || exp.busy} onClick={exp?.go} data-run-export>{DL}{exp?.busy ? '내보내는 중…' : '내보내기'}</button></div>

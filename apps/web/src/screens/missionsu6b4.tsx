@@ -248,13 +248,16 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
   const done = can && t >= end;
   useToast('day-rehearse-saved', saved && saved !== 'none' && !win ? <span data-tone="ok" data-report-saved><Ic d={IC.doc} s={18} />{`예행 보고서 저장 · 운영일 일정 ${res.runs.length} 회`}
     <button type="button" className="btn" onClick={() => setWin(true)} data-report-open>보고서 보기</button></span> : null);
+  // 계산(rehearseDay)은 일정을 받는 순간 끝난다 · 재생은 화면 보기일 뿐. 그래서 보고서는 재생 100 % 를 기다리지 않고 바로 저장한다
+  // (팀장 12/05 19:46: 끝까지 기다리지 않아도 되게 · 다른 탭으로 가도 결과가 기록 탭에 남게). 창은 재생이 끝나거나 「결과 바로 보기」 때 연다
   useEffect(() => {
-    if (!done || report) return;
+    if (!can || report) return;
     const d = new Date(day0), key = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;   // 운영일 시작(07:00) 날 · 이 브라우저 시각
     const r = rehearsalReport(res, { id: `reh-${floor}-${key}-${Date.now()}`, day: key, floor, speed, names: name });
-    setReport(r); setWin(true);
+    setReport(r);
     void storeReport(r, (w) => api.saveMissionReport(w as Parameters<typeof api.saveMissionReport>[0])).then(setSaved);
-  }, [done]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [can]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (done) setWin(true); }, [done]);
   const seen = <X extends { t: number }>(l: X[]) => l.filter((c) => c.t <= t);
   const conf = seen(res.conflicts), dock = seen(res.dock), lowNow = res.runs.filter((r) => r.end <= t && r.endBattery < LOW_BAT).length;
   const rows = [...new Set(res.runs.map((r) => r.robot))].sort((a, b) => name(a).localeCompare(name(b))), max = Math.max(1, ...res.loads.map((l) => l.hours));
