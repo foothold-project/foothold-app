@@ -37,6 +37,10 @@ SCAN_CONFIRM_S = 3.
 SCAN_PENDING_S = 8.
 # 엎드림 · 앉음에서 스캔 시작: 일어서기 단계 (chain.STEP_S) 만큼 더 기다린다.
 SCAN_PREP_S = 20.
+# 스캔이 끝나면 (저장 · 취소 · 실패) 스캔 전 걸음 모드로 되돌린다 (팀장 12/05 19:46 「당연히 해야지」). 멈춤 · 바쁨으로
+# 거절되면 RESTORE_RETRY_S 마다 다시 묻고, SCAN_RESTORE_S 가 지나면 그만둔다 (리모컨 · 화면 모드 칩으로 바꿀 수 있음).
+SCAN_RESTORE_S = 30.
+RESTORE_RETRY_S = .5
 SCAN_TODO = {'GAIT_NOT_STANDING': '일어선 뒤 다시 누르기', 'GAIT_LEASE_LOST': '리모컨에서 손 떼고 다시 누르기',
              'GAIT_MOVING': '멈춘 뒤 다시 누르기'}   # 시간 초과 · SDK 오류 · 그 밖은 '다시 누르기'
 
@@ -64,6 +68,7 @@ class DriveSession(Session):
         self.goal_intent = False  # Core 의 지금 입력이 목표점 칸 것이면 참 (투영 · sink 검사가 상자 한도)
         # 기다리는 스캔 start: dict(frame, request_id, deadline, queued). Classic 이 신선한 표본으로 확인되면 지도 길로
         self.scan_start = None
+        self.scan_restore = None   # dict(gait, sid, until, sent, tries, next_at): 스캔 전 모드로 되돌릴 일
         super().__init__(identity={'robot_model': 'unitree_go2', 'drive_features': ['measure_vy']},
                          axes_validator=axes, velocity_projection=self._project, **kwargs)
         self.core.physical = True   # 실기: 측정 정지 1 s 로 정지 재발행을 멈춘다 (safety/core.py want_stop_pub · L5)
@@ -127,6 +132,8 @@ class DriveSession(Session):
         if self.scan_start is not None and self.posture_sink is not None:
             self.posture_sink.gait_result   # 걷기 결과를 지금 값으로 (순정 일감 · 실행기 넘김 끝)
             self._settle_scan_start()
+        if self.scan_restore is not None and self.posture_sink is not None:
+            state = self._settle_scan_restore() or state
         effects = super()._finish(actions, state=state)
         if self.goal is not None and self.goal.outgoing and self.connected:
             effects, self.goal.outgoing = Effects(effects.motion, effects.messages + tuple(self.goal.outgoing)), []
@@ -187,6 +194,38 @@ class DriveSession(Session):
                 for queued in held['queued']:
                     self.mapping.command(queued)
 
+    def _settle_scan_restore(self):
+        """스캔이 끝났으면 (scanning() 거짓) 스캔 전 모드로 바꾸기를 낸다. 참이면 걷기 결과 칸이 바뀌었다.
+        사람 STOP 잠김이면 몸 명령을 내지 않고 그만둔다 (STOP 규칙 그대로). 이미 그 모드면 아무것도 하지 않는다."""
+        r = self.scan_restore
+        if self.scanning():
+            return False
+        gait, now = self.posture_sink.gait, self.now()
+        if r['until'] is None:
+            r['until'] = now + SCAN_RESTORE_S
+        result = gait.result
+        ours = r['sent'] is not None and result is not None and result.get('request_id') == r['sent']
+        if gait.pending is not None or (ours and result['status'] == 'RUNNING'):
+            return False
+        retry = ours and result['status'] == 'REJECTED' and result['code'] in ('GAIT_BUSY', 'GAIT_MOVING')
+        done = (ours and not retry) or gait.mode() == r['gait']
+        if done or now >= r['until'] or (self.core.latch and self.operator_stop):
+            self.scan_restore = None
+            why = (f"{result['status']}:{result['code']}" if ours and not retry else 'already' if done
+                   else 'latched' if self.core.latch and self.operator_stop else 'gave_up')
+            logging.getLogger(__name__).info('GO2_SCAN_GAIT_RESTORE gait=%s result=%s', r['gait'], why)
+            return False
+        if now < r['next_at']:
+            return False
+        r['tries'] += 1
+        r['sent'], r['next_at'] = f"scan-restore:{r['sid']}:{r['tries']}"[:128], now + RESTORE_RETRY_S
+        moving = self.core.intent != (0., 0., 0.) or self.core.out != (0., 0., 0.)
+        if gait.request(r['sent'], r['gait'], SCAN_START, moving=moving, latched=self.core.latch and self.operator_stop,
+                        scan=True):   # 스캔 시작 바꾸기와 같은 관문: 사람 STOP 만 막는다
+            self.core.stop('gait requested')
+            self.posture_sink.actions.core_hold(self.core.stop_gen)
+        return True
+
     def _refuse_scan_start(self, refuse):
         """기다리던 start 를 녹화 · Point-LIO 없이 닫게 넘긴다. 뒤에 쌓인 pause · resume · save 는 버린다 (세션이 FAILED)."""
         held, self.scan_start = self.scan_start, None
@@ -209,6 +248,12 @@ class DriveSession(Session):
                 self.mapping.command(frame)
                 return Effects((), self.tick().messages)
             self._refuse_scan_start((SCAN_GAIT_FAILED, '다시 누르기'))   # 다른 세션 프레임: 앞 start 는 닫는다
+        if frame.get('op') == 'start' and frame.get('gait') == 'classic' and self.posture_sink is not None:
+            # 스캔 전 모드를 적어 둔다 (끝나면 되돌림). 되돌리기 전에 다시 시작하면 처음 모드를 그대로 쓴다.
+            prev = self.scan_restore['gait'] if self.scan_restore is not None else self.posture_sink.gait.mode()
+            from .gait import GAITS
+            self.scan_restore = (dict(gait=prev, sid=str(frame.get('session_id'))[:60], until=None, sent=None, tries=0,
+                                      next_at=float('-inf')) if prev in GAITS and prev != 'classic' else None)
         if (frame.get('op') == 'start' and frame.get('gait') == 'classic' and self.posture_sink is not None
                 and not self._scan_classic_seen()):   # 이미 Classic (신선한 표본 · 다른 요청 없음) 이면 몸 명령 없이 바로 녹화
             request_id = 'scan:' + str(frame.get('command_id') or frame.get('session_id'))[:120]
