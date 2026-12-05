@@ -2,7 +2,7 @@
 import threading
 import time
 import pytest
-from foothold_agent.go2_direct.actions import ACTIONS, FLAGS, DANGEROUS, LOWLEVEL, LOWLEVEL_QUERY, NO_FACTORY, arguments
+from foothold_agent.go2_direct.actions import ACTIONS, FLAGS, DANGEROUS, FACTORY_SDK, LOWLEVEL, LOWLEVEL_QUERY, NO_FACTORY, arguments
 from foothold_agent.go2_direct.sdk import SportBoundary
 from foothold_agent.go2_direct.approval import Approval
 from test_go2_posture import rig
@@ -24,7 +24,7 @@ def test_each_mapping_is_exactly_one_call_and_never_repeated(action):
     def rpc(*args):
         calls.append((action, args))
         return (0, {'name': 'normal', 'form': '0'}) if action == 'CheckMode' else (0, True) if action == 'AutoRecoveryGet' else 0
-    setattr(normal, action, rpc)
+    setattr(normal, FACTORY_SDK.get(action, action), rpc)   # Greet 는 순정 SDK Hello 로 (12/06)
     send(frame, action)
     sink.drain(); sink.drain()
     if action == 'SelectMode':
@@ -355,14 +355,20 @@ def test_start_posture_lie_down_and_stand_up_go_to_runner(tmp_path, monkeypatch)
 
 
 
-def test_greet_has_no_factory_sdk_call(tmp_path, monkeypatch):
-    # 팀장 11/26 10:17: 인사 (Greet) 는 순정 SDK 번호가 없다. 순정에서는 번호를 지어내지 않고 거부한다.
+def test_greet_goes_to_factory_sdk_hello(tmp_path, monkeypatch):
+    # 옛 결정 (팀장 11/26 10:17): 인사 (Greet) 는 순정 SDK 번호가 없어 순정에서 FACTORY_UNSUPPORTED.
+    # 팀장 12/01 00:09 최상위 규칙 · 12/06 06:20: 어떤 모드든 행동 명령이 「안 됨」 으로 보이지 않게, 순정 Greet 는
+    # 순정 SDK Hello (1016) 로 보낸다 (악수와 같은 몸 동작이어도 됨). 새 SDK 번호는 지어내지 않는다.
     from foothold_agent.policy import trace
     monkeypatch.setattr(trace, 'START_FLAG', tmp_path / 'foothold-start-active')
     clock, sink, normal, _, _, _, _, frame = rig(0)
-    normal.Greet = lambda: pytest.fail('no factory Greet')
+    calls = []
+    normal.Greet = lambda: pytest.fail('no factory Greet RPC')
+    normal.Hello = lambda: calls.append('Hello') or 0
     send(frame, 'Greet'); sink.drain(); sink.drain()
-    assert (sink.actions.result['status'], sink.actions.result['code']) == ('REJECTED', 'FACTORY_UNSUPPORTED')
-    assert sink.actions.job is None
+    assert calls == ['Hello']
+    assert sink.actions.result['action'] == 'Greet'
+    assert sink.actions.result['code'] != 'FACTORY_UNSUPPORTED'
+    assert sink.actions.result['status'] in ('ACCEPTED', 'SUCCEEDED', 'EXECUTING'), sink.actions.result
     boundary = SportBoundary(normal, Approval('fake', 'fake-serial', 1100), now=clock, wall=clock)
-    with pytest.raises(AttributeError): boundary.Greet
+    boundary.Greet   # 경계도 막지 않는다 (실제 호출은 actions 가 Hello 로 바꿔 부름)

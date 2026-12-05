@@ -8,8 +8,11 @@ import math
 from collections import deque
 
 ACTIONS = frozenset('Damp BalanceStand StopMove StandUp StandDown RecoveryStand Euler Sit RiseSit SpeedLevel Hello Stretch Content Dance1 Dance2 SwitchJoystick Pose Scrape FrontFlip FrontJump FrontPounce Heart StaticWalk TrotRun EconomicGait LeftFlip BackFlip HandStand FreeWalk FreeBound FreeJump FreeAvoid ClassicWalk WalkUpright CrossStep AutoRecoverySet AutoRecoveryGet SwitchAvoidMode CheckMode SelectMode Greet'.split())
-# 순정 SDK 번호가 없는 동작: START 실행기에서만 (순정에서는 FACTORY_UNSUPPORTED · 번호를 지어내지 않음)
-NO_FACTORY = frozenset({'Greet'})
+# 순정 SDK 번호가 없는 동작: START 실행기에서만 (순정에서는 FACTORY_UNSUPPORTED · 번호를 지어내지 않음). 지금은 없음.
+NO_FACTORY = frozenset()
+# 순정 SDK 에 같은 이름이 없는 앱 동작 → 순정 SDK 동작. 팀장 12/01 00:09 「어떤 모드든 행동 명령이 안 됨으로 보이지 않게」 ·
+# 12/06 06:20: 인사 (Greet) 는 순정에서 SDK Hello (1016, 악수와 같은 몸 동작) 로 보낸다. 새 번호를 지어내지 않음.
+FACTORY_SDK = {'Greet': 'Hello'}
 FLAGS = frozenset('SwitchJoystick Pose HandStand FreeBound FreeJump FreeAvoid ClassicWalk WalkUpright CrossStep AutoRecoverySet'.split())
 DANGEROUS = frozenset('FrontFlip LeftFlip BackFlip FrontJump FrontPounce HandStand WalkUpright FreeJump FreeBound Damp'.split())
 # 저수준 (START) 제어 중 받는 동작 → START 실행기 리모컨 키. apps/contracts LowlevelAction 과 같아야 한다
@@ -272,7 +275,7 @@ class Actions:
         code, mode, enabled, failure = None, None, None, None
         motion = False
         try:
-            rpc = getattr(s.client, job['action'])
+            rpc = getattr(s.client, FACTORY_SDK.get(job['action'], job['action']))
             # Lookup may initialize an SDK wrapper; STOP during it cancels the call.
             with s._lock:
                 if self.job is not job:
