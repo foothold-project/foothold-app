@@ -7,18 +7,23 @@ import { useEffect, useState } from 'react';
 
 export type Render = { persp?: string; top?: string; pick?: string; /** 컬러 3D 모형(서버 판이 점토인 층 · 지도 탭 · 임무 탭 3D 와 층 썸네일이 씀) */ glb?: string };
 const DIR = `${import.meta.env.BASE_URL ?? '/'}map-renders/`;
-let list: Promise<Record<string, Render>> | null = null;
+let list: Promise<Record<string, Render>> | null = null, now: Record<string, Render> | null = null;
 
 /** 렌더 목록 한 번 받기. 없음 · 깨짐 = 빈 목록 */
 export function renderList(): Promise<Record<string, Render>> {
   list ??= fetch(`${DIR}index.json`, { cache: 'no-cache' })
     .then((r) => (r.ok && /json/.test(r.headers.get('content-type') ?? '') ? r.json() : {}))
     .then((x) => (x && typeof x === 'object' && !Array.isArray(x) ? x as Record<string, Render> : {}))
-    .catch(() => ({}));
+    .catch(() => ({}))
+    .then((m) => (now = m));
   return list;
 }
+/** 받아 둔 목록(아직이면 null) · 판 고르기 전에 쓰는 동기 확인(modelOf) */
+export const renderNow = () => now;
 /** 시험용: 다음 부름에서 다시 받기 */
-export const resetRenders = () => { list = null; };
+export const resetRenders = () => { list = null; now = null; };
+// 로그인 전에 미리 받아 둠: 서버 모형 없는 시뮬 월드 판도 목록의 glb 로 3D 를 연다(modelOf · 팀장 12/06 05:59 「시뮬레이션은 3D 로 구성」). 시험은 직접 부름
+if (import.meta.env.MODE !== 'test' && typeof fetch === 'function') void renderList();
 
 /** 목록의 파일 이름 → 주소(절대 주소는 그대로) */
 export const renderUrl = (f: string) => (/^(https?:)?\//.test(f) ? f : DIR + f);
@@ -47,6 +52,7 @@ export const PERSP_CAM: Record<string, PerspCam> = {
   '94ef1c76-5cce-48d7-991d-33d7367a7f3d': { ...P, pos: [16.205, -630.769, 406.815], at: [128.422, -102.727, 0] },   // 큰 공장 2 층 (renders-1204r)
   '01ca8af2-90ce-4486-b8de-4fee1c60b511': { ...P, pos: [3.801, -457.704, 295.435], at: [85.295, -74.232, 0] },   // 큰 공장 지붕 (renders-1204r)
   '8ed1507c-2d0e-4416-aefa-24e71b54e1ba': { ...K, pos: [63.5, -164.533, 116.503], at: [63.5, -35.144, 0], hfov: 32.271 },   // 장애물 경기장
+  'df8e693a-4d0c-4785-971b-255bff095890': { ...K, pos: [63.5, -164.533, 116.503], at: [63.5, -35.144, 0], hfov: 32.271 },   // 시뮬레이션 · 장애물 경기장(obstacle_arena · 현장 경기장과 같은 세계 m · 같은 그림 · 같은 카메라)
   '55e66681-0546-458a-be30-cfad94e22d8c': { ...K, pos: [800, -1577.114, 902.093], at: [800, -575.236, 0], hfov: 32.271 },   // 해외 플랜트 1 층
   '27121fa2-55f6-4504-be23-c2250b2ff95c': { ...K, pos: [800, -1577.114, 902.093], at: [800, -575.236, 0], hfov: 32.271 },   // 해외 플랜트 배관 층
   '58ad2e43-6a62-4449-af9c-676b767187b4': { ...K, pos: [102.48, 12.814, 0.453], at: [104.962, 12.962, 0.192], hfov: 90 },   // 지하 공동구 A (바라보는 점 = 2.5 m 앞 · 끌면 제자리에서 둘러봄)

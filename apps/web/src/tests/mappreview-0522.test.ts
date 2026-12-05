@@ -5,8 +5,9 @@ import { PERSP_CAM, perspFov } from '../screens/u7/renders';
 const deg = (r: number) => (r * 180) / Math.PI;
 
 describe('지도 탭 큰 칸 첫 그림 카메라', () => {
-  it('렌더 판 여덟 개가 다 있고, 큰 공장 세 층만 persp 그림', () => {
-    expect(Object.keys(PERSP_CAM)).toHaveLength(8);
+  it('렌더 판 여덟 개 + 시뮬레이션 경기장이 다 있고, 큰 공장 세 층만 persp 그림', () => {
+    expect(Object.keys(PERSP_CAM)).toHaveLength(9);
+    expect(PERSP_CAM['df8e693a-4d0c-4785-971b-255bff095890']).toEqual(PERSP_CAM['8ed1507c-2d0e-4416-aefa-24e71b54e1ba']);   // 시뮬 경기장 = 현장 경기장 그림 · 카메라 그대로(maps3d-0602)
     expect(Object.values(PERSP_CAM).filter((c) => c.pane === 'persp').map((c) => c.w)).toEqual([3168, 3168, 3168]);
     expect(PERSP_CAM['d0ec24f0-a2b9-4ba5-80e2-ce557196e03a'].pane).toBe('persp');
     for (const id of ['58ad2e43-6a62-4449-af9c-676b767187b4', 'b858eb1d-0cb3-4f4e-a1de-cea57619623f', '8ed1507c-2d0e-4416-aefa-24e71b54e1ba', '55e66681-0546-458a-be30-cfad94e22d8c', '27121fa2-55f6-4504-be23-c2250b2ff95c'])

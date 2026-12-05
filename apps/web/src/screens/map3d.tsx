@@ -13,11 +13,13 @@ import { ApiFail, api, authMark, onAuthEnd } from '../api';
 import { rt, useRt } from '../rt';
 import { robotStatus, type Robot, type Tone } from '../fake';
 import { useTheme } from '../theme';
-import { perspFov, renderList, renderUrl, type PerspCam } from './u7/renders';
+import { perspFov, renderList, renderNow, renderUrl, type PerspCam } from './u7/renders';
 import './voxel3d.css';
 
-/** 판의 3D 모형 sha(계약 MapVersion.model_sha256). null = 모형 없음 · 거절됨 → 2D 만 */
-export const modelOf = (v?: MapVersion | null) => v?.model_sha256 || null;
+/** 판의 3D 모형 sha(계약 MapVersion.model_sha256). null = 모형 없음 · 거절됨 → 2D 만.
+ *  서버 모형이 없는 판(시뮬 월드 판: 경기장 · 공동구 · 해외 · 큰 공장 2 층 · 지붕)은 렌더 목록 그 판 줄의 glb(같은 세계 m 의 현장 모형) = `render:<파일>` */
+export const BORROWED = 'render:';
+export const modelOf = (v?: MapVersion | null) => v?.model_sha256 || (v && renderNow()?.[v.id]?.glb ? BORROWED + renderNow()![v.id].glb : null);
 
 type P3 = [number, number, number];
 /** glTF(+Y 위) → 지도 world(z 위) */
@@ -42,7 +44,10 @@ export async function modelBytes(id: string, sha: string, cancel?: AbortSignal) 
   // 받는 중인 같은 모형(미리 보기 · 층 썸네일이 함께 열림)은 한 번만 받는다. 먼저 부른 쪽이 거두면(Abort) 기다리던 쪽이 다시 받음
   const run = going.get(k);
   if (run) { try { return await run; } catch (e) { if (cancel?.aborted || (e as Error)?.name !== 'AbortError') throw e; return modelBytes(id, sha, cancel); } }
-  const p = api.model(id, cancel); going.set(k, p);
+  const p = sha.startsWith(BORROWED)   // 렌더 목록 모형(정적 파일 · 로그인 없음)
+    ? fetch(renderUrl(sha.slice(BORROWED.length)), { signal: cancel }).then((r) => { if (!r.ok) throw new ApiFail(r.status, 'MODEL', '3D 모형을 받지 못했습니다'); return r.arrayBuffer(); })
+    : api.model(id, cancel);
+  going.set(k, p);
   let buf: ArrayBuffer;
   try { buf = await p; } finally { if (going.get(k) === p) going.delete(k); }
   if ((authMark() ?? '') !== mark) return buf;   // 받는 사이 세션이 바뀜. 기억하지 않음
