@@ -49,6 +49,8 @@ export const ZONE: Record<MapZone['type'] | 'AREA', { text: string; line: ZoneLi
 /** 구역 채우기색 — 기존 토큰을 구역 순서대로 돌려 쓰는 화면 표시값(저장 안 함). 지도 그림은 테마 색(mapframe MapImage)이라 두 테마 바탕 모두에서 보이는 토큰만 */
 const FILL = ['var(--accent)', 'var(--warn)', 'var(--bad)', 'var(--ink-3)'];
 export const fillOf = (i: number) => FILL[i % FILL.length];
+/** 지도 안 구역 색 = 뜻대로 한 색(팀장 12/03 22:30 · 12/05 16:30 「지도 안쪽 우리 스타일」 · 시안 u7_3): 접근 금지 빨강 · 감속 노랑 · 이름 구역 회색 옅게. 순서대로 돌려 칠하던 옛 색(초록 · 노랑 · 빨강 · 회색)을 뺌 */
+export const zoneTone = (t: string) => (t === 'NO_GO' ? { c: 'var(--bad)', o: 0.28 } : t === 'SLOW' ? { c: 'var(--warn)', o: 0.16 } : { c: 'var(--ink-3)', o: 0.08 });
 export const KIND = { STAIRS: '계단', ELEVATOR: '엘리베이터' } as const;
 export const EDIT = { ERASE: { text: '지우개', color: 'var(--muted)' }, WALL: { text: '벽', color: 'var(--ink-3)' } } as const;   // 지도 그림은 테마 색 바탕(빈 곳 --panel·벽 --text)이라 두 테마 모두 중간 회색인 토큰
 /** 바꾼·되돌리는 이유 검사 — 서버(MapVersionCreate·MapRollback reason)와 같게: 보이는 글자 하나 이상, 제어·서식 문자(Cc·Cf: 탭·폭 없는 공백·이모지 잇개 등) 없음.
@@ -75,7 +77,7 @@ export function Shapes({ v, f, sel, bad, red }: { v: Pick<MapVersion, 'origin' |
     {f.edits.map((e, i) => <polyline key={`e${i}`} data-key={`edits.${i}`} data-edit={e.op} points={e.polyline.map(([x, y]) => p(x, y).join(',')).join(' ')}
       style={{ fill: 'none', stroke: EDIT[e.op]?.color, strokeWidth: e.width / v.resolution, strokeLinecap: 'round', strokeLinejoin: 'round', opacity: 0.85, ...(mark(`edits.${i}`).stroke && { stroke: mark(`edits.${i}`).stroke, strokeDasharray: mark(`edits.${i}`).strokeDasharray }) }}><title>{`${EDIT[e.op]?.text ?? ''} 선`}</title></polyline>)}
     {f.zones.map((z, i) => <polygon key={`z${i}`} data-key={`zones.${i}`} data-zone={z.type} points={z.polygon.map(([x, y]) => p(x, y).join(',')).join(' ')}
-      style={{ fill: red && z.type === 'NO_GO' ? 'var(--bad)' : fillOf(i), fillOpacity: 0.3, stroke: red && z.type === 'NO_GO' ? 'var(--bad)' : fillOf(i), ...ZONE[z.type]?.line, ...mark(`zones.${i}`) }} vectorEffect="non-scaling-stroke"><title>{`${ZONE[z.type]?.text ?? ''} 구역 ${z.name}`.trim()}</title></polygon>)}
+      style={{ fill: zoneTone(z.type).c, fillOpacity: zoneTone(z.type).o, stroke: zoneTone(z.type).c, ...ZONE[z.type]?.line, ...mark(`zones.${i}`) }} vectorEffect="non-scaling-stroke"><title>{`${ZONE[z.type]?.text ?? ''} 구역 ${z.name}`.trim()}</title></polygon>)}
     {f.zones.map((z, i) => { const q = z.polygon.map(([x, y]) => p(x, y)), lx = Math.min(...q.map(([x]) => x)), ly = Math.min(...q.map(([, y]) => y));   // 이름표 = 시안 u7_3 구역 이름 꼴: 구역 왼쪽 위 안쪽 · 작은 흐린 글 · 테두리 없음(누름은 구역이 받음)
       return <text key={`zt${i}`} data-zone-name x={lx + r * 0.4} y={ly + r * 0.4} fontSize={r * 0.7} dominantBaseline="hanging" style={{ fill: 'var(--muted)', pointerEvents: 'none' }}>{z.name}</text>; })}
     {f.waypoints.map((w, i) => { const [x, y] = p(w.x, w.y), [hx, hy] = aim(v, w, r);

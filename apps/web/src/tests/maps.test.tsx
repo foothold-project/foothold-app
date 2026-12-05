@@ -775,7 +775,7 @@ describe('지도 편집 — 도구', () => {
     expect(z.map((x) => Object.keys(x).sort().join())).toEqual(['id,name,polygon,type', 'id,name,polygon,type', 'id,name,polygon,type', 'id,max_speed_mps,name,polygon,type']);   // 색은 저장하지 않음. 속도는 감속 구역만
     expect((z[3] as { max_speed_mps?: number }).max_speed_mps).toBe(0.3);   // 새 감속 구역 기본 0.3 m/s(RB-ZONE-WEB)
   });
-  it('구역 표시: 구역마다 다른 채우기(토큰 차례), 종류는 테두리(접근 금지 굵은 실선·감속 점선) + 이름표', async () => {
+  it('구역 표시: 채우기는 종류 뜻대로(접근 금지 빨강 · 감속 노랑 · 팀장 12/05 16:30 옛 차례 색 뺌), 종류는 테두리(접근 금지 굵은 실선·감속 점선) + 이름표', async () => {
     serve(editSrv());
     await startEdit();
     await tool('감속'); await drag(1, 1, 2, 0); await drag(2.5, 1.5, 3, 1);
@@ -783,7 +783,7 @@ describe('지도 편집 — 도구', () => {
     await tool('고르기');                                                 // 빈 곳 누름 → 고른 것 없음(고른 표시가 테두리를 덮지 않게)
     await ptr('pointerdown', 3.9, -1.9); await ptr('pointerup', 3.9, -1.9);
     const zs = [...canvas().querySelectorAll<SVGElement>('[data-zone]')];
-    expect(zs.map((x) => x.style.fill)).toEqual(['var(--accent)', 'var(--warn)', 'var(--bad)', 'var(--ink-3)']);
+    expect(zs.map((x) => x.style.fill)).toEqual(['var(--bad)', 'var(--warn)', 'var(--warn)', 'var(--bad)']);
     expect(zs.map((x) => [x.dataset.zone, x.style.strokeWidth, x.style.strokeDasharray])).toEqual([['NO_GO', '3.5', ''], ['SLOW', '2.5', '1 5'], ['SLOW', '2.5', '1 5'], ['NO_GO', '3.5', '']]);
     expect([...canvas().querySelectorAll('text')].map((t) => t.textContent)).toEqual(expect.arrayContaining(['공사', '감속 1', '감속 2', '접근 금지 2']));
   });
@@ -2366,7 +2366,7 @@ describe('지도 탭 · 시안 u7', () => {
     const html = renderToStaticMarkup(<svg><Shapes v={{ origin: [0, 0, 0], resolution: 0.5, width: 10, height: 10 }} f={f} /></svg>);
     expect(html).toContain('조립 라인');
     expect(html).not.toMatch(/접근 금지|감속/);
-    expect(html).toContain('stroke:var(--accent);stroke-width:1"');
+    expect(html).toContain('stroke:var(--ink-3);stroke-width:1"');   // 이름 구역 = 옅은 회색(뜻 없는 색 칠 안 함)
     expect(featSub(f, 'zones.0')).toBe('');
   });
 

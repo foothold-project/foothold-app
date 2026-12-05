@@ -10,7 +10,7 @@ import type { MapConnector, MapEdit, MapFeatures, MapSimObject, MapVersion, MapW
 import { ApiFail, api, type ZoneOverlaps } from '../api';
 import { MapFrame, MapImage, toView } from '../mapframe';
 import { leaving } from '../menu';
-import { EDIT, KIND, Note, Shapes, ZONE, canon, fillOf, isVersion, reasonBad, shape, toPixel, useFit, type Msg, type Place } from './maps';
+import { EDIT, KIND, Note, Shapes, ZONE, canon, fillOf, zoneTone, isVersion, reasonBad, shape, toPixel, useFit, type Msg, type Place } from './maps';
 import { boxCorners } from './mapbase';
 import { Hint, Pane } from './mapscen';
 import { Pick } from './u4/pick';
@@ -749,7 +749,7 @@ export function Glyph({ f, k }: { f: MapFeatures; k: string }) {
   const [g, i] = split(k), x = f[g]?.[i] as Item | undefined;
   if (!x) return null;
   return <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" style={{ flex: 'none' }}>
-    {g === 'zones' ? <rect x="1.5" y="1.5" width="11" height="11" style={{ fill: fillOf(i), fillOpacity: 0.3, stroke: fillOf(i), strokeWidth: 2, ...((x as MapZone).type === 'SLOW' && { strokeDasharray: '1 2.5' }) }} />
+    {g === 'zones' ? <rect x="1.5" y="1.5" width="11" height="11" style={{ fill: zoneTone((x as MapZone).type).c, fillOpacity: 0.3, stroke: zoneTone((x as MapZone).type).c, strokeWidth: 2, ...((x as MapZone).type === 'SLOW' && { strokeDasharray: '1 2.5' }) }} />
       : g === 'waypoints' ? <circle cx="7" cy="7" r="5" style={{ fill: 'var(--accent)' }} />
       : g === 'connectors' ? <rect x="2" y="2" width="10" height="10" style={{ fill: 'var(--warn)' }} />
       : g === 'objects' ? <rect x="1.5" y="1.5" width="11" height="11" style={{ fill: 'none', stroke: 'var(--accent)', strokeWidth: 1.6, strokeDasharray: '2.5 2' }} />
