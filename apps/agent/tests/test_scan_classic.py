@@ -5,7 +5,8 @@
     정지 잠김 · 움직이는 중 · 서 있지 않음 관문은 그대로 (안전 관문은 줄이지 않는다).
 (2) 스캔 중 (start 를 넘긴 뒤 save · cancel 전) 화면 걸음 바꾸기 (t:'gait') 는 무시한다. 스캔이 끝나면 다시 받는다.
 """
-from test_go2_gait import rig, gait, result
+from test_go2_gait import rig, gait, result, start_rig
+from test_go2_start_input import runner  # noqa: F401
 
 SID2, CID2 = '44444444-4444-4444-8444-444444444444', '55555555-5555-4555-8555-555555555555'
 SID, FID, CID = ('11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222',
@@ -333,3 +334,80 @@ def test_human_stop_during_stand_up_prep_closes_the_scan_without_recording():
     assert calls == []
     assert session.mapping.frames and session.mapping.frames[-1][0] == 'refuse'
     assert not session.scanning()
+
+
+def test_scan_end_restores_previous_sport_gait():
+    """팀장 12/05 19:46: 스캔 시작 = Classic, 끝나면 (저장) 스캔 전 모드 (여기서는 Sport) 로 되돌린다."""
+    (clock, sink, _, _, session, _, measured, frame), calls = scan_rig()
+    measured(0, error_code=100)   # 스캔 전 순정 Sport
+    slam(frame, 'start', gait='classic')
+    sink.drain(); sink.drain(); measured(0, error_code=2010); frame('ping')
+    assert calls == [True] and session.mapping.frames == [('start', 1)]
+    frame('ping')
+    assert calls == [True]   # 스캔 중에는 되돌리지 않는다
+    slam(frame, 'save')
+    sink.drain(); sink.drain()
+    for _ in range(4):   # 앞 바꾸기 일감이 끝나기 전 (GAIT_BUSY) 이면 0.5 초 뒤 다시 묻는다
+        if len(calls) > 1:
+            break
+        clock.value += .6
+        measured(0, error_code=2010); frame('ping'); sink.drain(); sink.drain()
+    assert calls == [True, False]   # ClassicWalk(False) = Sport 로 되돌림
+    assert sink.gait_result['request_id'].startswith('scan-restore:') and sink.gait_result['gait'] == 'sport'
+    measured(0, error_code=100); frame('ping')
+    assert session.scan_restore is None
+    sink.drain(); frame('ping')
+    assert calls == [True, False]   # 한 번만
+
+
+def test_scan_from_classic_needs_no_restore():
+    (_, sink, _, _, session, _, measured, frame), calls = scan_rig()
+    measured(0, error_code=2010)
+    slam(frame, 'start', gait='classic')
+    assert session.scan_restore is None
+    slam(frame, 'save')
+    sink.drain(); sink.drain(); frame('ping')
+    assert calls == []
+
+
+def test_scan_restore_skips_body_command_when_app_stop_latched():
+    """STOP 규칙 그대로: 사람 STOP 잠김이면 되돌리기 몸 명령을 내지 않는다."""
+    (_, sink, _, _, session, _, measured, frame), calls = scan_rig()
+    measured(0, error_code=100)
+    slam(frame, 'start', gait='classic')
+    sink.drain(); sink.drain(); measured(0, error_code=2010); frame('ping')
+    frame('stop'); sink.drain()
+    slam(frame, 'save')
+    sink.drain(); sink.drain(); frame('ping')
+    assert calls == [True] and session.scan_restore is None
+
+
+def test_scan_end_restores_previous_start_gait(tmp_path, monkeypatch, runner):
+    """스캔 전 모드가 START (실행기 정책) 이면, 스캔 시작은 실행기 넘김 키로 Classic, 끝나면 START 키로 되돌린다."""
+    flag, (clock, sink, normal, _, session, _, measured, frame) = start_rig(tmp_path, monkeypatch, runner.port, runner)
+    calls = []
+    session.mapping = Mapping(calls)
+    sink.drain(); runner.serve(phase='policy'); sink.drain()
+    assert sink.gait.mode() == 'start'
+    slam(frame, 'start', gait='classic')
+    assert session.scan_restore['gait'] == 'start'
+    runner.serve(key_result='STARTED'); sink.drain()
+    assert runner.keys[-1]['key'] == 'START+RIGHT' and runner.keys[-1]['action'] == 'ClassicWalk'
+    flag.unlink()                            # 실행기가 순정으로 넘김
+    from test_go2_actions import ACTIONS
+    for name in ACTIONS:                     # 순정으로 넘긴 뒤에는 순정 SDK 를 다시 쓴다 (start_rig 의 막음을 풂)
+        setattr(normal, name, lambda *a: 0)
+    measured(0, error_code=2010); frame('ping')
+    measured(0, error_code=2010); frame('ping')   # 넘긴 뒤에 받은 표본만 인정 (Codex 2차 1)
+    assert [op for op, *_ in session.mapping.frames] == ['start']
+    sent = len(runner.keys)
+    slam(frame, 'save')
+    for _ in range(4):
+        if sink.gait_result['request_id'].startswith('scan-restore:') and sink.gait_result['status'] == 'RUNNING':
+            break
+        clock.value += .6
+        measured(0, error_code=2010); frame('ping'); sink.drain()
+    runner.serve(key_result='STARTED'); sink.drain()   # 실행기가 키를 받음
+    assert len(runner.keys) == sent + 1, (sink.gait_result, session.scan_restore)
+    assert (runner.keys[-1]['key'], runner.keys[-1]['action']) == ('START+UP', 'StartPolicy')   # START 로 되돌림
+    assert sink.gait_result['request_id'].startswith('scan-restore:') and sink.gait_result['gait'] == 'start'

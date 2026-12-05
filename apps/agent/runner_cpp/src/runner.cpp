@@ -2,6 +2,7 @@
 #include "foothold/moves_dog_sit.hpp"
 
 #include <algorithm>
+#include <utility>
 #include <cmath>
 #include <stdexcept>
 
@@ -334,11 +335,15 @@ bool MapSwitch::update(Tick now, std::optional<Tick> newest, DepthLink link, boo
     if (mode_ == MapMode::reconstruction) {
         if (newest_ && now - *newest_ <= limits_.off_after) return false;
         mode_ = MapMode::off;
+        reason_ = "depth_lost";
         return true;
     }
-    if (link != DepthLink::usb3 || !slow || !clean_since_) return false;
+    // USB2 also switches on (팀장 12/04 02:42): 640x480 at 30 fps fits USB2 depth-only, and a USB2 stream that
+    // stalls drops to map_off by the 1 s rule like USB3. Only an absent link (none) blocks.
+    if (link == DepthLink::none || !slow || !clean_since_) return false;
     if (now - std::max(*clean_since_, session_) <= limits_.on_after) return false;
     mode_ = MapMode::reconstruction;
+    reason_ = link == DepthLink::usb2 ? "depth_filled_usb2" : "depth_filled";
     return true;
 }
 
@@ -576,6 +581,7 @@ void Runner::enter_policy(Tick now, Tick scheduled) {
         memory_.set_mode(MapMode::off);
         map_switch_.restart(now);
     }
+    map_why_ = options_.auto_map ? "session_start" : "user";
     observer_.event(now, Event::policy_start,
                     {options_.auto_map ? "auto" : options_.map == MapMode::off ? "off" : "reconstruction"});
 }
@@ -843,7 +849,7 @@ void Runner::collect(Tick now) {
     target_ = joint_targets(last_action_);
     observer_.sample({sample.time, sample.state, sample.gravity, sample.want,
                       sample.shaped.command, command_, sample.shaped.mark, target_,
-                      Phase::policy, outputs_.estimate});
+                      Phase::policy, outputs_.estimate, submitted_map_, submitted_why_});
 }
 
 void Runner::infer(Tick now, Tick scheduled, const LowState& state, const Vec3& grav,
@@ -865,6 +871,8 @@ void Runner::infer(Tick now, Tick scheduled, const LowState& state, const Vec3& 
     try {
         if (!finite(obs) || (frame && !finite(*frame)))
             throw std::runtime_error("nonfinite policy input");
+        submitted_map_ = memory_.mode();
+        submitted_why_ = std::exchange(map_why_, nullptr);
         policy_.submit(memory_.prepare(obs, memory_.depth_needed() ? frame : nullptr));
     } catch (const std::exception&) {
         observer_.event(now, Event::inference_failed);
@@ -1252,6 +1260,7 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
             const auto filled = map_switch_.filled_s(now);
             if (map_switch_.update(now, depth_newest_, depth_link_, slow, map_hold_)) {
                 memory_.set_mode(map_switch_.mode());
+                map_why_ = map_switch_.reason();
                 const bool on = map_switch_.mode() == MapMode::reconstruction;
                 observer_.event(now, Event::map_switch,
                                 {on ? "on" : "off", on ? filled : map_switch_.gap_s(now).value_or(-1)});

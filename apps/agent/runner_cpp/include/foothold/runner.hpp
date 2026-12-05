@@ -178,6 +178,10 @@ struct Sample {
     const Joints& target;
     Phase phase = Phase::policy;
     std::optional<Estimate> estimate = std::nullopt;
+    // 이 판에서 추론에 넣은 지도 세션 (map_on = reconstruction · map_off). 기록으로 「복원 지도로 걸었다」 를 증명 (12/04 02:2x)
+    std::optional<MapMode> map = std::nullopt;
+    // 이 판에서 지도 세션이 바뀐 까닭 (정적 문자열 · 바뀌지 않은 판은 nullptr). map_change_reason 참고.
+    const char* why = nullptr;
 };
 
 struct EventInfo {
@@ -198,7 +202,7 @@ const char* depth_link_name(DepthLink);
 
 // --mode auto: map_on while depth streams, map_off (proprioception) when it drops (lead-lx 11/29 05:58).
 //  on -> off: no new depth frame for more than off_after.
-//  off -> on: frames without a gap longer than gap for more than on_after, USB3, slow, and the
+//  off -> on: frames without a gap longer than gap for more than on_after, USB3 or USB2, slow, and the
 //             map_off ONNX has been fed those frames (depth_tick true) for on_after in this policy session.
 //  hold (narrow terrain marker): no switch in either direction.
 // History, h_prop, h_terr and the step counter carry across a switch; first_after_reset stays false.
@@ -216,6 +220,10 @@ public:
     // newest: stamp of the newest received frame. Returns true when the map changed.
     bool update(Tick now, std::optional<Tick> newest, DepthLink link, bool slow, bool hold);
     MapMode mode() const { return mode_; }
+    // Why the last update() changed the map (static string): on -> off "depth_lost" (no new frame for
+    // off_after); off -> on "depth_filled" (gap-free USB3 depth while slow, for on_after) or
+    // "depth_filled_usb2" (the same over a USB2 link).
+    const char* reason() const { return reason_; }
     std::optional<double> gap_s(Tick now) const;
     // Seconds of gap-free depth fed in this session (0 when none).
     double filled_s(Tick now) const;
@@ -224,6 +232,7 @@ public:
 private:
     MapSwitchLimits limits_;
     MapMode mode_ = MapMode::off;
+    const char* reason_ = nullptr;
     std::optional<Tick> newest_, clean_since_;
     Tick session_{};
 };
@@ -376,6 +385,12 @@ private:
         Shaped shaped;
     };
     std::optional<PendingSample> pending_sample_;
+    MapMode submitted_map_ = MapMode::off;
+    // Map change reasons: map_why_ waits for the next submitted policy frame, submitted_why_ rides its sample.
+    //  session_start (--mode auto: each policy session starts in off) · user (fixed --mode on/off)
+    //  · depth_lost · depth_filled · depth_filled_usb2 (MapSwitch::reason).
+    const char* map_why_ = nullptr;
+    const char* submitted_why_ = nullptr;  // 마지막으로 policy_ 에 넣은 판의 지도 세션
     bool inference_pending_ = false;
     Outputs outputs_{};
     std::uint64_t commands_ = 0, policy_steps_ = 0;

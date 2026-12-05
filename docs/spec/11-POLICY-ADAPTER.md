@@ -148,7 +148,7 @@ PR #178 B1 수정 후 평지 회귀(Node, 기준 `3bbcbb4`의 `sim.js`, 같은 f
 | 안전층 | 안전 Core `applied()` — 잠금·deadman·조종권·시뮬 관문이 무엇보다 먼저 0 | `core.py:277-310` | **현재**. 항상 우선 |
 | 조이스틱(폰·웹 시뮬 조종 화면) | 폰 WS `cmd` → Session. `holder_type == "USER"` 이고 조종권 확인·`lease_id` 일치·seq 증가일 때만 `core.cmd` | `session.py:500-507` | 현재 |
 | Nav2 / 시나리오 실행 | `holder_type == "RUN"` 일 때 실행기만 명령. 서버가 보낸 `cmd` 는 무시 | `session.py:508-511`, `hub.py:78-84` | 현재 |
-| HiPAN | 코드에 없음 | — | **미구현** |
+| HiPAN | 경계만 (12/05 19:46): 목표 (우클릭 목표점 · 임무 지점) 일 때만 HiPAN 자리, 조이스틱 · 키보드 · 앱 직접 조종 · 리모컨 · 음성은 쓰지 않음. 정본 ctrl m3200 (sha 앞 12 d6c96853195e). 추론기는 아직 없어 목표 길은 격자 A* 그대로 가고 기록에 `nav=grid` 를 남김 | `policy/hipan.py` · `go2_direct/goal.py` · `mujoco_bridge/goal.py` · `executor/scenario_run.py` (시뮬 · 실기 임무 시작 같은 곳) | **추론 미구현** |
 | `mobile/sim` 단독 페이지 | 에이전트를 거치지 않는 시험 페이지(조이스틱 → `sim.cmd`) | `mobile/sim/main.js:289` | 현재(안전 Core 밖, 시험용) |
 
 **어디서 하나로 정해지나 (현재):** 로봇마다 Session 하나가 조종권 주인을 `holder_type`(`USER` / `RUN` / 없음) 한 값으로 들고 있고(`session.py:84,436`), 그 주인의 명령만 Core 하나 → 출력 하나로 간다(`executor/nav2/owner.py:1` «one sink»). 폰 Hub 는 조종 폰을 `owner` 하나로 둔다(`hub.py:57`). 주인이 바뀔 때는 먼저 STOP/0/잠금을 낸다(`hub.py:194`).

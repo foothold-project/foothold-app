@@ -142,8 +142,12 @@ struct Events final : Observer {
     std::vector<Tick> samples;
     Wanted last_want{};
     Vec3 last_command{};
+    std::optional<MapMode> last_map;
+    std::vector<std::string> whys;   // Sample::why of each sample that carried one
     void sample(const Sample& sample) override {
         samples.push_back(sample.time);
+        last_map = sample.map;
+        if (sample.why) whys.emplace_back(sample.why);
         last_want = sample.want;
         last_command = sample.command;
     }
@@ -259,6 +263,8 @@ int main() {
         for (int i = 0; i < 560; ++i) { report(true); dry.tick(); }   // 2.8 s of policy
         require(!dry.policy.fed.empty() && dry.policy.fed.front().map_off && dry.policy.fed.back().map_off,
                 "first 3 s of a session run map_off");
+        require(dry.events.whys == std::vector<std::string>{"session_start"},
+                "the first frame of an auto session records why it runs map_off, once");
         bool filled = false;
         for (const auto& f : dry.policy.fed) filled = filled || (f.tick && f.depth == .3f);
         require(filled, "map_off is fed fresh depth on depth ticks while filling");
@@ -266,6 +272,10 @@ int main() {
         require(!dry.policy.fed.back().map_off && dry.runner.map_status(dry.time).map == MapMode::reconstruction,
                 "switch to map_on after 3 s fill");
         require(dry.events.ordered({Event::policy_start, Event::map_switch}), "map switch recorded");
+        require(dry.events.last_map == MapMode::reconstruction,
+                "each policy sample records the map session it fed (map_on after the switch)");
+        require((dry.events.whys == std::vector<std::string>{"session_start", "depth_filled"}),
+                "the switch frame records depth_filled, once");
         for (std::size_t i = 1; i < dry.policy.fed.size(); ++i) {
             require(!dry.policy.fed[i].first, "first_after_reset stays false across the switch");
             require(dry.policy.fed[i].h_prop == dry.policy.fed[i - 1].h_prop + 1,
@@ -278,14 +288,39 @@ int main() {
         require(dry.policy.fed.back().map_off && dry.runner.phase() == Phase::policy,
                 "over 1 s without depth: map_off, policy keeps running (no sit)");
         require(dry.robot.calls == 0 && dry.robot.writes == 0, "auto map dry-run touched the robot");
+        require((dry.events.whys == std::vector<std::string>{"session_start", "depth_filled", "depth_lost"}),
+                "over 1 s without depth records depth_lost once");
         dry.depth = &frame;
         for (int i = 0; i < 1000; ++i) { report(true, DepthLink::usb2); dry.tick(); }
-        require(dry.policy.fed.back().map_off, "usb2 keeps map_off");
+        require(!dry.policy.fed.back().map_off && dry.events.last_map == MapMode::reconstruction,
+                "usb2 depth switches map_on (팀장 12/04 02:42)");
+        dry.depth = nullptr;
+        for (int i = 0; i < 210; ++i) { report(false, DepthLink::usb2); dry.tick(); }
+        require(dry.policy.fed.back().map_off && dry.runner.phase() == Phase::policy, "usb2 stall drops to map_off");
+        dry.depth = &frame;
+        for (int i = 0; i < 1000; ++i) { report(true, DepthLink::usb2); dry.tick(); }
+        require(!dry.policy.fed.back().map_off, "usb2 depth back: map_on again");
+        require((dry.events.whys == std::vector<std::string>{"session_start", "depth_filled", "depth_lost",
+                                                              "depth_filled_usb2", "depth_lost", "depth_filled_usb2"}),
+                "usb2 switches are recorded as depth_filled_usb2");
+        for (int i = 0; i < 1000; ++i) { report(false, DepthLink::usb3, true); dry.tick(); }
+        require(!dry.policy.fed.back().map_off, "narrow hold keeps the current map (on, even without depth)");
         for (int i = 0; i < 1000; ++i) { report(true, DepthLink::usb3, true); dry.tick(); }
-        require(dry.policy.fed.back().map_off, "narrow hold keeps the current map");
         const auto status = dry.runner.map_status(dry.time);
         require(status.automatic && status.hold && status.link == DepthLink::usb3 && status.filled_s > 3,
                 "map status for the app");
+    }
+    {
+        // Fixed --mode: the first frame of each policy session records "user"; later frames carry none.
+        Rig dry(false, MapMode::reconstruction);
+        Depth frame{};
+        frame.fill(.3f);
+        dry.depth = &frame;
+        dry.tick(start);
+        for (int i = 0; i < 900; ++i) dry.tick();
+        require(dry.runner.phase() == Phase::policy && dry.events.samples.size() > 10, "fixed map reaches policy");
+        require(dry.events.whys == std::vector<std::string>{"user"} && dry.events.last_map == MapMode::reconstruction,
+                "fixed map records user once and map_on on every frame");
     }
     {
         Rig live(true);

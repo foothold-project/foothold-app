@@ -14,7 +14,7 @@ def check(executable, bundle):
              "--map-hold-file", str(hold), "--seconds", "9", "--cpu-range", "0-1023", "--status", "2",
              "--trace-dir", str(Path(tmp) / link), "--stop-mode", "sit", *extra],
             capture_output=True, text=True, check=True, timeout=30)
-        for link, wanted in (("usb3", ["on"]), ("usb2", [])):
+        for link, wanted in (("usb3", ["on"]), ("usb2", ["on"]), ("none", [])):
             result = run(link)
             status = [json.loads(line) for line in result.stdout.splitlines() if line.startswith('{"status"')]
             if not status or status[-1]["lowcmd_writes"] != 0 or status[-1]["depth_link"] != link:
@@ -32,7 +32,7 @@ def check(executable, bundle):
         last = [json.loads(line) for line in result.stdout.splitlines() if line.startswith('{"status"')][-1]
         if not last["map_hold"] or len([r for r in rows if r.get("event") == "MAP_SWITCH"]) != 1:
             raise ValueError("narrow hold must keep map_off (only the earlier run switched)")
-    print("auto map dry-run: usb3 on after fill, usb2 stays off, hold blocks")
+    print("auto map dry-run: usb3 and usb2 on after fill, no link stays off, hold blocks")
 
 
 if __name__ == "__main__":
