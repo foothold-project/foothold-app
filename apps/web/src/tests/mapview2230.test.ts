@@ -20,4 +20,12 @@ describe('지도 탭 3D 첫 시점(northShot)', () => {
     const d = (a: number) => { const s = northShot(box, 0, a); return s.position.distanceTo(s.target); };
     expect(d(2.2)).toBeLessThan(d(1.2));
   });
+  it('작은 스캔 판(11 m 미로)은 칸을 채운다: 거리 50 m 하한 · 25 m 건물 높이 가정을 쓰지 않음 (팀장 12/05)', () => {
+    const box = new THREE.Box3(new THREE.Vector3(-7, -4, -1), new THREE.Vector3(4.4, 7, 1.9));
+    const s = northShot(box, -1, 16 / 9), cam = new THREE.PerspectiveCamera(32, 16 / 9, 0.1, 1e4);
+    cam.up.set(0, 0, 1); cam.position.copy(s.position); cam.lookAt(s.target); cam.updateMatrixWorld();
+    const ys = [box.min, box.max].flatMap((a) => [box.min, box.max].map((b) => new THREE.Vector3(a.x, b.y, -1).project(cam).y));
+    expect(s.position.distanceTo(s.target)).toBeLessThan(40);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(0.8);   // 바닥 둘레가 화면 높이의 40 % 넘게
+  });
 });
