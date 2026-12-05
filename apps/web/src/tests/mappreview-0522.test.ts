@@ -19,10 +19,10 @@ describe('지도 탭 큰 칸 첫 그림 카메라', () => {
       expect(deg(Math.atan2(d[0], d[1]))).toBeCloseTo(12, 0);
     }
   });
-  it('세로 화각: persp 는 contain(넓은 칸이면 그림 높이에 맞춤), pick 은 cover', () => {
+  it('세로 화각: 그림을 칸 가득(cover) · 정사각 칸이면 persp 그림 세로가 칸 세로', () => {
     const p = PERSP_CAM['d0ec24f0-a2b9-4ba5-80e2-ce557196e03a'], half = Math.tan((p.hfov * Math.PI) / 360);
-    expect(perspFov(p, 1)).toBeCloseTo(deg(2 * Math.atan(half / 1)), 6);   // 정사각 칸: 그림 가로 = 칸 가로
-    expect(perspFov(p, 4)).toBeCloseTo(deg(2 * Math.atan(half / (3168 / 1344))), 6);   // 아주 넓은 칸: 그림 세로 = 칸 세로
+    expect(perspFov(p, 1)).toBeCloseTo(deg(2 * Math.atan(half / (3168 / 1344))), 6);   // 정사각 칸: 그림 좌우가 잘리고 세로가 꼭 맞음(12/03 화면)
+    expect(perspFov(p, 4)).toBeCloseTo(deg(2 * Math.atan(half / 4)), 6);   // 아주 넓은 칸: 그림 가로 = 칸 가로
     const k = PERSP_CAM['8ed1507c-2d0e-4416-aefa-24e71b54e1ba'];
     expect(perspFov(k, 1356 / 1344)).toBeCloseTo(32, 1);   // 렌더 site 시점 세로 32°
   });

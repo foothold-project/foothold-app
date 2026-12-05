@@ -36,7 +36,7 @@ export function useRender(vid: string | undefined, kind: keyof Render, from?: st
 }
 
 /** 지도 탭 큰 칸 첫 그림을 찍은 Blender 카메라 그대로(world m · x 동 · y 북 · z 위) · 3D 첫 시점을 이 값으로 두면 그림과 판 모서리가 겹친다.
- *  pane = 큰 칸 첫 그림 종류: 큰 공장 세 층 = persp(팀장 12/03 「1 층 퍼스펙티브 컬러 탑뷰」 · 12/06 05:15 「구도 이렇게 하라고 했잖아」 · 그림 3168 × 1344, contain),
+ *  pane = 큰 칸 첫 그림 종류: 큰 공장 세 층 = persp 를 칸 가득(cover · 팀장 12/03 「1 층 퍼스펙티브 탑뷰가 좋다」 화면 fix-1207/u4-map/shots/*-pick-factory-1.png 그대로 · 그림 3168 × 1344),
  *  공동구 · 경기장 · 해외 플랜트 = 지금 공개 첫 그림 pick 그대로(팀장 12/06 05:25 「구도 바꾸지 마라 · 3D 뷰만」 · 1356 × 1344, cover).
  *  값 = owner-0124 렌더 render.json 의 iso_cam · 바라보는 점 · 가로 화각: 공장 = renders(-1204r) ISO_ROT · 70 mm, 경기장 · 해외 = fix-map-1204/renders-site
  *  site 시점(정북 · 고도 42° · 세로 32°), 공동구 = renders/pick-2230 로봇 눈높이(축 방향 · 숙임 6° · 18 mm) */
@@ -52,8 +52,8 @@ export const PERSP_CAM: Record<string, PerspCam> = {
   '58ad2e43-6a62-4449-af9c-676b767187b4': { ...K, pos: [102.48, 12.814, 0.453], at: [104.962, 12.962, 0.192], hfov: 90 },   // 지하 공동구 A (바라보는 점 = 2.5 m 앞 · 끌면 제자리에서 둘러봄)
   'b858eb1d-0cb3-4f4e-a1de-cea57619623f': { ...K, pos: [46.642, 20.088, 0.453], at: [49.044, 20.731, 0.192], hfov: 90 },   // 지하 공동구 B
 };
-/** 칸 가로세로비 aspect 에 그림을 놓았을 때(persp = contain · pick = cover) 그림과 같은 세로 화각(도) */
+/** 칸 가로세로비 aspect 에 그림을 칸 가득(cover) 놓았을 때 그림과 같은 세로 화각(도) */
 export function perspFov(c: PerspCam, aspect: number) {
-  const half = Math.tan((c.hfov * Math.PI) / 360), r = c.w / c.h, wide = c.pane === 'pick' ? aspect >= r : aspect <= r;   // wide = 그림 가로가 칸 가로에 꼭 맞음
+  const half = Math.tan((c.hfov * Math.PI) / 360), r = c.w / c.h, wide = aspect >= r;   // 그림은 칸 가득(cover) · wide = 그림 가로가 칸 가로에 꼭 맞음
   return (2 * Math.atan(half / (wide ? aspect : r)) * 180) / Math.PI;
 }

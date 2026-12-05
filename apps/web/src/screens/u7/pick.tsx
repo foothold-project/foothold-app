@@ -417,13 +417,13 @@ export function railGroups(sites: MapSite[], blds: { site: Place['site']; buildi
     ...(sim.length ? [{ key: 'sim', head: '시뮬레이션', rows: sim, late: false }] : [])];
 }
 
-/** 큰 칸: 첫 모습 = persp 그림(테마와 상관없이 밝은 톤 · object-fit contain · 바탕 = 그림 회색). 뒤에 같은 카메라의 3D 를 미리 띄워 두고,
+/** 큰 칸: 첫 모습 = 렌더 그림을 칸 가득(u7-render cover · 12/03 팀장이 고른 화면 그대로 · 테마와 상관없이 밝은 톤). 뒤에 같은 카메라의 3D 를 미리 띄워 두고,
  *  끌기 · 휠로 3D 에 손이 처음 닿으면 그림을 내림(그 뒤로는 끌어 돌리기 · 휠 확대) */
-export function PerspPane({ src, cover, children }: { src: string; cover?: boolean; children: (grab: () => void) => ReactNode }) {
+export function PerspPane({ src, children }: { src: string; children: (grab: () => void) => ReactNode }) {
   const [live, setLive] = useState(false);
   return <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', background: '#BCBEC0' }} data-persp-pane={live ? '3d' : 'still'}>
     {children(() => setLive(true))}
-    {!live && <img className="u7-render" src={src} alt="" data-render={cover ? 'pick' : 'persp'} style={{ position: 'absolute', inset: 0, background: '#BCBEC0', ...(!cover && { objectFit: 'contain' }), pointerEvents: 'none' }} />}
+    {!live && <img className="u7-render" src={src} alt="" data-render="persp" style={{ position: 'absolute', inset: 0, background: '#BCBEC0', pointerEvents: 'none' }} />}
   </div>;
 }
 
@@ -537,7 +537,7 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
         {/* 시안 u7_1 「3D 보기 · 미리 보기」: 판에 서버 3D 모형이 있으면 그 모형(Map3D still), 없으면 판의 2D 그림을 점토로 세운 비스듬한 위 시점(ClayMap). 시뮬 월드 · 로봇 실시간은 그리지 않음(팀장 22:37).
             판이 없는 층 = 시안 u11_7 꼴 빈 칸(그림 · 제목 · 글), 숫자 없음 */}
         <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' }} data-u7-preview>{v && persp === null ? null
-          : v && persp && shot && modelOf(v) && no3 !== v.id ? <PerspPane key={v.id} src={persp} cover={shot.pane === 'pick'}>{(grab) => <Map3D v={v} factory={factoryDemo(cur && { ...cur, floor: fl }) || factoryFrame(v)} robots={[]} still shot={shot} grab={grab} missing={() => setNo3(v.id)} />}</PerspPane>   // 모든 렌더 판 = 그림으로 시작해 같은 카메라 3D(컬러 glb 없는 판은 서버 모형)
+          : v && persp && shot && modelOf(v) && no3 !== v.id ? <PerspPane key={v.id} src={persp}>{(grab) => <Map3D v={v} factory={factoryDemo(cur && { ...cur, floor: fl }) || factoryFrame(v)} robots={[]} still shot={shot} grab={grab} missing={() => setNo3(v.id)} />}</PerspPane>   // 모든 렌더 판 = 그림으로 시작해 같은 카메라 3D(컬러 glb 없는 판은 서버 모형)
           : v && persp ? <img className="u7-render" src={persp} alt="" data-render="persp" />
           : v && voxelOf(v) && cells ? <CloudPreview cloud={{ file: new File([], v.label || fl.name), format: 'ply', ...cells }} bare />   // 지도 다듬기 28: 3D 지도 파일 판 = 등록 때 본 높이색 점 미리 보기 그대로(회색 지형 대신)
           : v && modelOf(v) && no3 !== v.id ? <Map3D key={v.id} v={v} factory={factoryDemo(cur && { ...cur, floor: fl })} robots={[]} still missing={() => setNo3(v.id)} />
