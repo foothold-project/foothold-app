@@ -256,7 +256,8 @@ export function PairFlow({ user, mine: mineNow, names = [], close, done, cancel 
     let r = robot;
     try {
       const patch = { ...(name.trim() !== robot.name ? { name: name.trim() } : {}), ...(owner && owner !== robot.owner?.id ? { owner_user_id: owner } : {}) };
-      if (Object.keys(patch).length) r = await api.saveRobot(robot.id, patch, cancel);
+      // 등록 정보 저장: 이름이 다른 로봇과 겹치면 서버가 등록 확인과 같은 꼬리 -xxxx 를 붙인다 (막지 않음 · 12/05)
+      if (Object.keys(patch).length) r = await api.saveRobot(robot.id, patch, cancel, true);
       let label = '';
       if (mission) {
         const plan = await api.plan('scenarios', mission, null, cancel);

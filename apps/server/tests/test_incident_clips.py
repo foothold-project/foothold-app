@@ -375,3 +375,36 @@ def test_early_recovery_keeps_five_seconds_after_the_fall(monkeypatch, tmp_path,
     assert (stop - at).total_seconds() == pytest.approx(want_after)
     assert recovered == at + timedelta(seconds=.6)
     assert rendered[0][-1][0] <= at + timedelta(seconds=last_s)   # 마지막 프레임을 늘이지 않음
+
+
+@pytest.mark.parametrize('last_s, live, waits', [(3., True, True), (3., False, False), (6., True, False)])
+def test_recorder_waits_for_five_seconds_of_joints_before_encoding(monkeypatch, tmp_path, last_s, live, waits):
+    """팀장 H10: 앞으로의 사건은 사건 뒤 최소 5 초 자료를 남긴다. 인코딩 때 로봇 상태가 아직 들어오는데 사건 + 5 초까지
+    오지 않았으면 미룬다. 상태가 끊긴 로봇은 기다리지 않고 있는 데까지 (자료를 지어내지 않음)."""
+    import asyncio
+    from apps.server.fh_server import incident_capture as I
+    at = datetime(2026, 12, 5, 20, 0, 0, tzinfo=timezone.utc)
+    rid = uuid4()
+    last = at + timedelta(seconds=last_s)
+    clock = last + timedelta(seconds=.5 if live else 4)
+    monkeypatch.setattr(I, 'now', lambda: clock)
+    saved = []
+
+    async def run():
+        recorder = I.IncidentRecorder(str(tmp_path), 'o', 'ffmpeg', None)
+        try:
+            recorder.save = lambda item, camera, joints: asyncio.sleep(0, saved.append(joints))
+            recorder.joints[str(rid)] = [(last - timedelta(seconds=k / 10), [0.] * 12, [0, 0, .3], [1, 0, 0, 0], None, None)
+                                         for k in range(50, -1, -1)]
+            ev = SimpleNamespace(id=1, robot_id=rid, org_id='o', at=at, code='ROBOT_FALL_OBSERVED')
+            item = I.Pending(ev, at + I.MAX_DURATION, recovered_at=at + timedelta(seconds=.6))
+            recorder.pending[1] = item
+            recorder.due(1)
+            await asyncio.sleep(0)
+            return item
+        finally:
+            recorder.close()
+    item = asyncio.run(run())
+    assert (saved == []) is waits
+    if waits:
+        assert item.handle is not None

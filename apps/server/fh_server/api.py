@@ -1157,7 +1157,10 @@ def create_app(settings: Settings | None = None):
         fail(refused.status, refused.code, '시뮬 관리자가 담당 바꾸기를 받지 않았습니다.', refused.detail)
 
     @app.patch(prefix + '/robots/{robot_id}', response_model=C.RobotSummary)
-    async def patch_robot(robot_id: UUID, body: C.RobotPatch, auth: Identity, db: DB):
+    async def patch_robot(robot_id: UUID, body: C.RobotPatch, auth: Identity, db: DB, registration: bool = False):
+        # registration=true: 로봇 추가의 「등록 정보」 저장. 이름이 이 조직의 다른 활성 로봇과 겹치면 막지 않고 등록 확인
+        # (pairing confirm · 5ee8d9b2e) 과 같은 꼬리 -<id 앞 4> 를 붙인다 (Codex 12/05 20:05 PC QR 둘째 등록 409).
+        # 표시 없는 이름 바꾸기 (로봇 탭 등) 는 예전대로 겹치면 409.
         user = auth[0]
         rt, rid = app.state.realtime, str(robot_id)
         row = await asyncio.to_thread(find_robot, db, user, robot_id)
@@ -1239,6 +1242,10 @@ def create_app(settings: Settings | None = None):
                             fail(403, 'FORBIDDEN', '담당 바꾸기는 총괄 관리자만 할 수 있습니다.')
                     if 'owner_user_id' in values:
                         check_owner(db, user, values['owner_user_id'])
+                    if registration and values.get('name') and db.scalar(select(Robot.id).where(
+                            Robot.org_id == user.org_id, Robot.name == values['name'], Robot.id != row.id,
+                            Robot.archived_at.is_(None)).limit(1)) is not None:
+                        values['name'] = values['name'] + '-' + row.id.hex[:4]
                     if changing_owner and old_owner is not None:
                         phone_pass.revoke(db, user.org_id, user_id=old_owner, robot_id=row.id,clock=issuer.clock)
                     if changing_owner:

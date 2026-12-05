@@ -524,6 +524,23 @@ def test_agent_repository_map_proof_legacy_registration(maps, seeded, monkeypatc
         if not accepted:
             assert not list(db.scalars(select(AgentPlanMap)))
 
+def test_collapsed_house_registered_without_connected_gt_still_binds(maps, seeded, monkeypatch):
+    """Codex 12/05 20:05: 0d5be5a00 가 무너진 집을 「지도 등록 필요」 세계로 넣었지만 등록 (connected_gt · 층 높이) 은
+    없이 가져와, 시작이 SIM_MAP_BINDING_INVALID. 저장된 업로드는 그대로 두고 저장소 판으로 복구한다."""
+    client, _, files = maps
+    root = Path(__file__).resolve().parents[2] / 'simmgr/worlds'
+    row = list(next(row for row in load_worlds(root) if row[0]['world_id'] == 'collapsed_house_v2'))
+    row[1].pop('connected_gt')   # 운영 DB 의 앞 판 가져오기와 같은 메타
+    with Session(client.app.state.engine) as db, db.begin():
+        with monkeypatch.context() as patch:
+            patch.setattr('apps.server.fh_server.sim_maps.load_worlds', lambda _: [tuple(row)])
+            sync_worlds(db, seeded['org'], seeded['users']['admin'], root, files)
+    canonical, _, _ = repository_registration('collapsed_house_v2')
+    with Session(client.app.state.engine) as db:
+        binding, = approved_bindings(db, seeded['org'], 'collapsed_house_v2')
+        assert (binding.world_id, binding.ros_floor_id) == ('collapsed_house_v2', 'f1')
+        assert binding.sha256 == canonical['connected_gt']['sha256']
+
 
 def test_agent_v5_map_without_connected_gt_stays_unavailable(scenario):
     s = scenario

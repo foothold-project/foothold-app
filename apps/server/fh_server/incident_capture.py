@@ -56,6 +56,7 @@ JOINT_RATE_HZ = 10
 LIVE_S = 60
 MAX_PENDING = 3
 MAX_ENCODES = 2
+LATE_WAIT = timedelta(seconds=10)   # 사건 뒤 자료가 늦게 올 때 인코딩을 미루는 한도
 SIM_BASE_Z = 0.3       # the sim agent reports a map pose without height: Go2 standing body height
 JOINT_NAMES = [leg + part for leg in ('FR', 'FL', 'RR', 'RL') for part in ('_hip_joint', '_thigh_joint', '_calf_joint')]
 RENDERER = Path(__file__).resolve().parents[1] / 'tools' / 'incident_video.py'
@@ -418,7 +419,7 @@ class IncidentRecorder:
         fall = row['code'] in FALL_CODES
         item = Pending(ev, at + (MAX_DURATION if fall else POST))
         self.pending[ev.id] = item
-        self.schedule(item, item.end)
+        self.schedule(item, item.end + timedelta(seconds=1))   # 끝 시각 정각이면 마지막 0.1 초 자료가 아직 없다
 
     def still(self, rid, row):
         at = row['at']
@@ -465,8 +466,15 @@ class IncidentRecorder:
             log.warning('Incident clip skipped: encoder busy')
             self.pending.pop(event_id, None)
             return
-        self.pending.pop(event_id, None)
         rid = str(item.event.robot_id)
+        ev, buffer = item.event, self.joints.get(rid)
+        need = max(item.recovered_at + FRAME_INTERVAL, ev.at + POST) if item.recovered_at else item.end
+        if (buffer and buffer[-1][0] < need and now() - buffer[-1][0] < timedelta(seconds=3)
+                and now() < need + LATE_WAIT):
+            # H10 (사건 뒤 최소 5 초): 로봇 상태가 아직 들어오는데 끝까지 오지 않았으면 기다린다. 끊긴 로봇은 있는 데까지.
+            item.handle = asyncio.get_running_loop().call_later(1, self.due, event_id)
+            return
+        self.pending.pop(event_id, None)
         joints = list(self.joints.get(rid, ()))
         item.places = list(self.places.get(rid, ()))
         task = asyncio.create_task(self.save(item, self.cameras.get(rid), joints))
