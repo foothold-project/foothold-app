@@ -599,6 +599,8 @@ async def tick(sched, at, started_items, failed_slots):
         else:
             want.setdefault(slot_id, ('FALLEN', done, None))
     await recharge(sched, at)
+    for slot_id, entry in (await seat_keeper(sched, at, started_items)).items():
+        want.setdefault(slot_id, entry)
     want = {k: v for k, v in want.items() if sched.substitute_tried.get(k, at - RETRY) <= at - RETRY}
     if not want:
         return []
@@ -911,3 +913,138 @@ async def settled(sched, outcomes):
             if source is not None:  # 대체가 물렸다: 원래 실행은 다시 재개할 수 있다
                 sched.rt.__dict__.get('handed_over_runs', set()).discard(str(source['run_id']))
             await asyncio.to_thread(failed, sched.factory, sched.org_id, item, code)
+
+
+# 관제 1 쪽 근무 6 자리 (duty_roles · 팀장 12/04 · 12/05). 켜기: FH_DUTY_SEATS=1 (운영 · 격리 실서버). 기본 꺼짐: 이 틱
+# 앞의 교대 · 대신 맡기 시험들은 로봇 두세 대의 조를 직접 본다.
+SEAT_PATROL = timedelta(minutes=80)   # 자리 배정이 여는 순찰 칸 (duty_fill PATROL_MIN). 실행은 경로를 다 돌면 끝난다
+SEAT_INSPECT = timedelta(minutes=60)  # 점검 자리 칸 (MAINTENANCE · 그동안 충전 꺼짐 · 순찰 건너뜀)
+SEAT_MEMO = '자리 배정'
+SEAT_RELIEVE = '충전 자리 교대'       # 대신 맡기 까닭: 충전 자리가 비어 순찰 로봇을 찬 대기조와 바꿈
+
+
+def seats_on():
+    import os
+    return os.environ.get('FH_DUTY_SEATS') == '1'
+
+
+def seat_rows(factory, org_id, at):
+    """조 시뮬 로봇 (shift_crew 있음 · 보관 안 됨) 과 지금 칸 종류: [(id, name, crew, group, {kind}, run_slot_end)]."""
+    with factory() as db:
+        robots = list(db.scalars(select(Robot).where(Robot.org_id == org_id, Robot.archived_at.is_(None),
+            Robot.simulation.is_(True), Robot.shift_crew.is_not(None)).order_by(Robot.name)))
+        kinds = {}
+        for rid, kind, state in db.execute(select(ScheduleSlot.robot_id, ScheduleSlot.kind, ScheduleSlot.run_state).where(
+                ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id.in_([r.id for r in robots]),
+                ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at,
+                ScheduleSlot.kind.in_(('BATTERY_SWAP', 'MAINTENANCE')) | ScheduleSlot.run_state.in_(('STARTING', 'STARTED')))):
+            kinds.setdefault(str(rid), set()).add('run' if state in ('STARTING', 'STARTED') else kind)
+        return [(str(r.id), r.name, r.shift_crew, r.shift_group, kinds.get(str(r.id), set())) for r in robots]
+
+
+def seat_bots(sched, rows, at):
+    """배정기 입력. 사람이 조종권을 쥐었거나 받는 중인 로봇은 넣지 않는다 (배정기가 빼앗지도 조를 바꾸지도 않음)."""
+    from .duty_roles import Bot
+    rt, settings = sched.rt, sched.settings
+    day = settings.shift_change_times and period(at, settings.shift_change_times)[0] == 'DAY'
+    out = []
+    for rid, name, crew, group, kinds in rows:
+        if sched.user_holds(rid):
+            continue
+        peer = rt.agents.get(rid)
+        state = peer.state if peer is not None and not peer.closing else None
+        run = ((state or {}).get('reported_run') or {}).get('status')
+        soc = ((state or {}).get('battery') or {}).get('soc')
+        if state is None or soc is None or state.get('latched') or ((state.get('robot_info') or {}).get('fallen')) is True:
+            role = 'down'   # 끊김 · 잠김 (STOP · 넘어짐 · 고장) · 넘어짐: 일을 열지 않는다
+        elif ('run' in kinds or (run is not None and run not in ACTIVE_DONE) or rid in getattr(rt, 'scheduled_runs', {})
+              or any(str(p.get('robot_id')) == rid for p in sched.pending.values())):
+            role = 'run'
+        elif 'MAINTENANCE' in kinds:
+            role = 'maint'
+        elif 'BATTERY_SWAP' in kinds:
+            role = 'charge'
+        else:
+            role = 'idle'
+        out.append(Bot(rid, name, group or 'STANDBY', role, float(soc or 0.0), (crew == 'DAY') == bool(day)))
+    return out
+
+
+def seat_write(factory, org_id, at, regroup, jobs):
+    """조 바꿈 (shift_group) 과 새 칸 (순찰 CONFIRMED duty · 점검 MAINTENANCE). 순찰 칸은 그 로봇의 마지막 근무조 순찰 칸
+    (배정 · 시나리오 판 · 걸음새 · 확정한 사람) 을 본뜬다. 지금 · 곧 시작할 칸이 있으면 열지 않는다. 돌려주는 값: 연 칸 수."""
+    opened = 0
+    with factory() as db, db.begin():
+        for rid, group in regroup:
+            robot = db.scalar(select(Robot).where(Robot.org_id == org_id, Robot.id == UUID(rid))
+                              .with_for_update(key_share=True, skip_locked=True))
+            if robot is not None and robot.shift_crew is not None and robot.simulation is True:
+                robot.shift_group = group
+        for rid, kind in jobs:
+            robot_id = UUID(rid)
+            busy = db.scalar(select(ScheduleSlot.id).where(ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == robot_id,
+                ScheduleSlot.start_at <= at + RETRY * 6, ScheduleSlot.end_at > at,
+                ScheduleSlot.kind.in_(('CONFIRMED', 'MAINTENANCE')), LIVE).limit(1))
+            if busy is not None:
+                continue
+            if kind == 'maint':
+                owner = db.scalar(select(Robot.owner_user_id).where(Robot.org_id == org_id, Robot.id == robot_id))
+                if owner is None:
+                    continue
+                db.add(ScheduleSlot(org_id=org_id, robot_id=robot_id, kind='MAINTENANCE', start_at=at,
+                                    end_at=at + SEAT_INSPECT, memo=f'{SEAT_MEMO} · 점검', created_by=owner))
+                opened += 1
+                continue
+            last = db.scalar(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == robot_id,
+                ScheduleSlot.kind == 'CONFIRMED', ScheduleSlot.duty.is_(True), ScheduleSlot.assignment_id.is_not(None),
+                ScheduleSlot.sim_history.is_(False)).order_by(ScheduleSlot.start_at.desc()).limit(1))
+            assignment = last and db.get(Assignment, last.assignment_id)
+            if assignment is None or assignment.status != 'ACTIVE':
+                continue
+            db.add(ScheduleSlot(org_id=org_id, robot_id=robot_id, kind='CONFIRMED', start_at=at, end_at=at + SEAT_PATROL,
+                                scenario_id=last.scenario_id, scenario_version=last.scenario_version, gait=last.gait,
+                                assignment_id=last.assignment_id, memo=f'{SEAT_MEMO} · 순찰', duty=True,
+                                confirmed_by=last.confirmed_by, created_by=last.created_by))
+            opened += 1
+    return opened
+
+
+async def seat_keeper(sched, at, started_items):
+    """근무 6 자리 (duty_roles). 조를 나누고 일을 연다. 돌려주는 값: 충전 자리 교대로 넘길 {slot_id: (까닭, 끝낸 지점, item)}.
+    지금 시간대 조 · 교대 (rotate) 는 그대로 두고, 그 뒤 자리를 고를 때 지금 조를 먼저 고른다 (duty_roles 머리말)."""
+    import asyncio
+    from .duty_roles import needs, regroup
+    if not seats_on() or not sched.settings.shift_change_times:
+        return {}
+    rows = await asyncio.to_thread(seat_rows, sched.factory, sched.org_id, at)
+    bots = seat_bots(sched, rows, at)
+    moves, jobs = regroup(bots), needs(bots, tick=RETRY.total_seconds() * 3 / 60)
+    # 교대 전 인계 보류 · 혼잡 시간 보류 안에는 새 순찰 칸을 열지 않는다 (claim_due 가 어차피 SKIPPED 로 둔다)
+    hold = (holding(at, sched.settings.shift_change_times, sched.settings.shift_handover_min) is not None
+            or busy(at, sched.settings.busy_hours))
+    relieve = {rid for rid, kind in jobs if kind == 'relieve'}
+    # 한 번에 하나: 내린 로봇이 충전 자리로 걸어가는 동안 (아직 실행 중으로 보임) 다시 내리지 않는다
+    relieving = sched.__dict__.setdefault('seat_relieving', {})
+    for rid, since in list(relieving.items()):
+        if at - since > timedelta(minutes=10):
+            relieving.pop(rid)
+    if relieving:
+        relieve = set()
+    relieving.update(dict.fromkeys(relieve, at))
+    write = [(rid, kind) for rid, kind in jobs if kind in ('maint',) or (kind == 'run' and not relieve and not hold)]
+    if moves or write:
+        opened = await asyncio.to_thread(seat_write, sched.factory, sched.org_id, at, moves, write)
+        if moves:
+            sched.shift_log.append(dict(at=at.isoformat(), seats=moves, opened=opened))
+            log_.info('duty seats %s opened %s', moves, opened)
+    for rid, kind in jobs:
+        if kind == 'charge':
+            soc = next(b.soc for b in bots if b.id == rid)
+            await asyncio.to_thread(open_charge, sched.factory, sched.org_id, rid, soc, at, SEAT_MEMO)
+    want = {}
+    for item in started_items:
+        if item['robot_id'] in relieve and not item['lost']:
+            peer = sched.rt.agents.get(item['robot_id'])
+            done = (((peer.state.get('reported_run') or {}).get('progress') or {}).get('done') or 0) if peer else 0
+            want[item['slot_id']] = (SEAT_RELIEVE, done, item)
+    return want

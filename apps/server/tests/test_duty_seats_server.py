@@ -1,0 +1,87 @@
+"""근무 6 자리 배정기 (duty_roles) 를 서버 틱 (shift.seat_keeper, FH_DUTY_SEATS=1) 에 물린 것.
+
+실제 앱 · 실제 PostgreSQL · 가짜 에이전트 둘 (mine = 주간 조, theirs = 야간 조) · 몸은 test_shift_dayframe.Body.
+하루 구성 숫자는 순수 모의 (test_duty_roles · tools/mission_seed/duty_day_sim.py) 가 맡고, 여기서는 서버에서 그 결정이
+칸 · 조로 바뀌는지와 사람이 쥔 로봇을 건드리지 않는지를 본다."""
+import contextlib
+from datetime import timedelta
+
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session as DBSession
+
+from apps.server.fh_server import shift
+from apps.server.fh_server.models import ScheduleSlot
+from .test_mission_handover import tick
+from .test_realtime import hello
+from .test_run_relay import synthetic_assignment
+from .test_run_scheduler import agent_ws
+from .test_run_scheduler import demo  # noqa: F401  (fixture)
+from .test_shift_dayframe import DOCK, STEP, Body, kst, patrols
+from .test_shift_rotation import groups, set_robots
+
+
+def seat_slots(seeded):
+    engine = create_engine(seeded['urls']['migrate'])
+    names = {v: k for k, v in seeded['robots'].items()}
+    with DBSession(engine) as db:
+        out = [(names.get(s.robot_id), s.kind, s.memo, s.run_state) for s in db.scalars(
+            select(ScheduleSlot).where(ScheduleSlot.memo.startswith(shift.SEAT_MEMO)).order_by(ScheduleSlot.start_at))]
+    engine.dispose()
+    return out
+
+
+def run_seats(demo, seeded, minutes, held=()):
+    client, sched, clock = demo
+    good = synthetic_assignment(seeded)
+    dock = dict(x=DOCK[0], y=DOCK[1], yaw=0.0, floor_id=good['floor_id'], map_version_id=good['map_version_id'])
+    set_robots(seeded, mine=dict(simulation=True, demo=True, shift_crew='DAY', charge_pose=dock),
+               theirs=dict(simulation=True, demo=True, shift_crew='NIGHT', owner_user_id=seeded['users']['one'],
+                           charge_pose=dock))
+    # 순찰 칸의 본 (배정 · 판 · 확정한 사람): 어제 밤 근무조 칸 하나씩
+    patrols(seeded, good, 'mine', [(kst(2, 20, 0), kst(2, 20, 30))])
+    patrols(seeded, good, 'theirs', [(kst(2, 21, 0), kst(2, 21, 30))])
+    ids = {seeded['robots'][k] for k in held}
+    real_holds = sched.user_holds
+    sched.user_holds = lambda rid: str(rid) in {str(i) for i in ids} or real_holds(rid)
+    where = (good['floor_id'], good['map_version_id'])
+    clock[0] = kst(3, 9, 40)
+    with contextlib.ExitStack() as stack:
+        connect = lambda key: stack.enter_context(agent_ws(client, seeded, key))
+        wa, wb = connect('mine'), connect('theirs')
+        wa.send_json(hello()); wb.send_json(hello())
+        a = Body(wa, 'mine', reconnect=lambda: connect('mine'), soc=95.0, floor=where)
+        b = Body(wb, 'theirs', reconnect=lambda: connect('theirs'), soc=60.0, floor=where)
+        end = clock[0] + timedelta(minutes=minutes)
+        while clock[0] < end:
+            for body in (a, b):
+                body.pump()
+            tick(client, sched, a, b, n=2)
+            step = timedelta(seconds=1) if sched.pending else STEP
+            for body in (a, b):
+                body.advance(clock[0], step)
+            clock[0] += step
+        return a, b
+
+
+def test_keeper_opens_patrol_and_inspection_and_moves_the_worker_to_duty(demo, seeded, monkeypatch):
+    monkeypatch.setenv('FH_DUTY_SEATS', '1')
+    a, b = run_seats(demo, seeded, minutes=5)
+    got = seat_slots(seeded)
+    assert ('mine', 'CONFIRMED', f'{shift.SEAT_MEMO} · 순찰', 'STARTED') in got, got   # 찬 근무조 로봇이 순찰
+    assert ('theirs', 'MAINTENANCE', f'{shift.SEAT_MEMO} · 점검', None) in got, got    # 40 % 위 낮은 로봇이 점검
+    assert a.run is not None and a.run['status'] == 'MOVING'
+    assert groups(seeded)['theirs'] == 'ON_DUTY'   # 야간 조 (대기조) 로봇이 점검 자리를 맡아 근무조로 (6 자리 안)
+
+
+def test_keeper_leaves_a_person_held_robot_alone(demo, seeded, monkeypatch):
+    monkeypatch.setenv('FH_DUTY_SEATS', '1')
+    run_seats(demo, seeded, minutes=5, held=('theirs',))
+    got = seat_slots(seeded)
+    assert not [s for s in got if s[0] == 'theirs'], got
+    assert groups(seeded)['theirs'] == 'STANDBY'   # 사람이 쥔 로봇은 조도 바꾸지 않는다
+
+
+def test_keeper_is_off_without_the_flag(demo, seeded, monkeypatch):
+    monkeypatch.delenv('FH_DUTY_SEATS', raising=False)
+    run_seats(demo, seeded, minutes=3)
+    assert seat_slots(seeded) == []
