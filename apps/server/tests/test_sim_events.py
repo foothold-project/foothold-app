@@ -24,11 +24,13 @@ IDS = [uuid5(NS, str(i)) for i in range(16)]
 def test_pick_is_reproducible_and_about_ten_percent():
     a = sim_events.pick('1203', date(2026, 12, 3), IDS, 0.1)
     assert a == sim_events.pick('1203', date(2026, 12, 3), list(reversed(IDS)), 0.1)  # 순서와 상관없이 같다
-    assert len(a) == 2  # round(16 × 0.1)
+    assert len(a) == 1  # 칸마다 10 % (이 씨앗 · 16 칸에서 1)
     assert sim_events.pick('1204', date(2026, 12, 3), IDS, 0.1) != a  # 씨앗이 바뀌면 다른 칸
     assert sim_events.pick('1203', date(2026, 12, 4), IDS, 0.1) != a  # 날이 바뀌면 다른 칸
     assert sim_events.pick('1203', date(2026, 12, 3), IDS, 0.0) == {}
-    assert len(sim_events.pick('1203', date(2026, 12, 3), IDS[:14], 0.1)) == 1  # 14 × 0.1 = 1.4 → 1
+    # 12/05 Codex final4 막음 2: 자리 배정기는 칸을 하루 동안 그때그때 연다. 칸이 늘어도 앞 칸의 결정은 그대로다
+    more = sim_events.pick('1203', date(2026, 12, 3), IDS + [uuid5(NS, f'more:{i}') for i in range(40)], 0.1)
+    assert {k: more[k] for k in IDS if k in more} == a
     for p in a.values():
         assert p['kind'] in dict(sim_events.KINDS) and 0.2 <= p['frac'] <= 0.7
 
@@ -38,9 +40,10 @@ def test_thirty_days_mix_all_four_kinds_near_their_weights():
     for d in range(30):
         day = date(2026, 12, 3) + timedelta(days=d)
         picked = sim_events.pick('1203', day, [uuid5(NS, f'{day}:{i}') for i in range(160)], 0.1)
-        assert len(picked) == 16
+        assert 4 <= len(picked) <= 32  # 칸마다 10 % 라 날마다 흔들린다
         seen.update(p['kind'] for p in picked.values())
     total = sum(seen.values())
+    assert 430 <= total <= 530, total  # 4,800 칸의 약 10 %
     for kind, weight in sim_events.KINDS:
         assert abs(seen[kind] / total * 100 - weight) < 8, seen  # 480 건: 무게에서 8 %p 안
 

@@ -1732,7 +1732,7 @@ export interface MediaDetectFrame {
   t: "media.detect";
   version: "media/1";
   channel: "detect";
-  source: "yoloe_26s";
+  source: "yoloe_26s" | "rfdetr_s" | "yoloe_26s_owlv2_b" | "rfdetr_s_owlv2_b";
   seq: number;
   captured_at: string;
   width: number;
