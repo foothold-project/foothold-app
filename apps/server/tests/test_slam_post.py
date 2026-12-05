@@ -1625,4 +1625,7 @@ def test_mesh_is_cut_to_the_points_region():
     F = np.array([[0, 1, 2], [3, 4, 5]], '<u4')
     V2, F2 = W.mesh_near_path((V, F), traj)
     assert F2.tolist() == [[0, 1, 2]]
+    assert V2.tolist() == V[:3].tolist()   # far vertices go too (glTF min/max = the viewer's box)
+    V3, F3 = W.mesh_near_path((V, F[:, ::-1].copy()), traj)
+    assert F3.tolist() == [[2, 1, 0]] and len(V3) == 3
     assert W.mesh_near_path((V, F[1:]), traj) is None

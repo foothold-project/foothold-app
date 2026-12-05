@@ -236,7 +236,12 @@ def mesh_near_path(mesh, traj):
         return None
     V, F = mesh
     F = F[near_path_mask(V.astype(np.float64), traj)[F].all(1)]
-    return (V, F) if len(F) else None
+    if not len(F):
+        return None
+    # Drop the vertices no kept face uses: glTF POSITION min/max (three.js box) counts every vertex, and the
+    # cut-off ones still pushed the first view off the points (12/05 22:10 Go2 X: box 7.89 m, faces 3.14 m).
+    used, F = np.unique(F, return_inverse=True)
+    return V[used], F.reshape(-1, 3).astype('<u4')
 
 
 def topview(points, traj, resolution=RESOLUTION, obstacle=(0.15, 1.6), floor_band=0.08, min_hits=2, min_fill=None):
