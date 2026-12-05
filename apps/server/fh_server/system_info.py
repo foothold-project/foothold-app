@@ -1,8 +1,8 @@
 """설정 탭 B5 (12/02): 기록과 클립의 서버 저장 공간, 시스템의 판 · 앱 설치 파일 · 실기 로봇 펌웨어.
 
-- GET /org/clip-storage: 지금 기록에 보이는 클립 (보관 기간이 지나 숨긴 것은 뺌) 의 수 · 크기 · 가장 오래된 때,
+- GET /org/clip-storage: 지금 기록에 보이는 클립 (시뮬 이력 영상 + 보관한 실제 사건 클립, 보관 기간이 지나 숨긴 것은 뺌) 의 수 · 크기 · 가장 오래된 때,
   서버 파일 자리의 남은 공간, 다음 정리 때 숨길 수. 파일은 clip_retention 이 지우지 않는다 (DELETE_FILES 꺼 둠).
-- GET /system/info: 서버 판 (소스의 COMMIT), 앱 설치 파일 둘 (mobile · pc), 실기 로봇 판 (이 서버가 켜진 뒤 받은 hello).
+- GET /system/info: 서버 판 (소스의 COMMIT, 없으면 git HEAD), 앱 설치 파일 둘 (mobile · pc), 실기 로봇 판 (이 서버가 켜진 뒤 받은 hello).
 - 앱 설치 파일은 <files_root>/apps/<kind>/ 의 가장 새 파일 하나. manifest.json {"version", "filename"} 이 있으면 그 파일과 판.
   GET /system/apps/<kind> = 로그인한 사용자 내려받기. POST /system/apps/<kind>/link = 10 분짜리 링크 (폰 QR 용, 로그인 없이 받음).
 - agent (12/04) = Jetson 로봇 에이전트 묶음 .tar.gz. 같은 폴더의 SHA256SUMS 로 sha256, INSTALL-KO.md 는 GET /system/apps/agent/guide.
@@ -17,6 +17,7 @@ import json
 import os
 import secrets
 import shutil
+import subprocess
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -29,7 +30,8 @@ from sqlalchemy import func, select
 from apps.contracts import models as C
 from . import clip_retention as R
 from .models import Event, Robot, Run, now
-from .robot_installer import SOURCE_ROOT, commit_at
+from .record_files import retained_dir
+from .robot_installer import SHA, SOURCE_ROOT, commit_at
 from .runs import TERMINAL
 from .sim_history import HISTORY_DEVICE, HISTORY_DIR
 
@@ -65,10 +67,40 @@ def clip_storage(db, root, org_id, at=None):
     except OSError:
         free = None
     days = R.retention_days(db, org_id)
-    due = db.scalar(select(func.count(Event.id)).where(*where, Event.at < (at or now()) - timedelta(days=days))) or 0
+    cutoff = (at or now()) - timedelta(days=days)
+    due = db.scalar(select(func.count(Event.id)).where(*where, Event.at < cutoff)) or 0
+    count = count or 0
+    # 기록 탭에서 재생되는 실제 보관 클립 (incident-records) 도 센다 (운영 전수 판정 S59 · H24 12/05: 「클립 0 개」)
+    for row in R.due_kept(db, root.resolve(), org_id, datetime.max.replace(tzinfo=timezone.utc), None):
+        count += 1
+        oldest = row.at if oldest is None else min(oldest, row.at)
+        due += row.at < cutoff
+        try:
+            size += (retained_dir(root, row) / 'clip.mp4').stat().st_size
+        except OSError:
+            pass
     last = R.last_sweep_at
-    return C.ClipStorage(clips=count or 0, bytes=size, oldest_at=oldest, free_bytes=free, retention_days=days,
+    return C.ClipStorage(clips=count, bytes=size, oldest_at=oldest, free_bytes=free, retention_days=days,
                          due=due, next_sweep_at=last + timedelta(seconds=R.SWEEP_INTERVAL_S) if last else None)
+
+
+def server_version(source=SOURCE_ROOT):
+    """This server's source commit: the COMMIT file of a built bundle, else the git checkout it runs from.
+
+    운영 8830 은 git 작업 사본에서 돌아 COMMIT 파일이 없다. 그때 시스템 화면 「서버」 가 「받기 전」 이었다 (S29 12/05).
+    """
+    found = commit_at(source)
+    if found is None and source not in _git_commit:
+        try:
+            out = subprocess.run(['git', '-C', str(source), 'rev-parse', 'HEAD'], capture_output=True, text=True,
+                                 timeout=5, check=False).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            out = ''
+        _git_commit[source] = out if SHA.fullmatch(out) else None
+    return found or _git_commit.get(source)
+
+
+_git_commit = {}  # source -> HEAD at the first ask (the running code does not change under a server)
 
 
 def app_file(root, kind):
@@ -234,7 +266,7 @@ def install(app, DB, Identity, fail, authorize, settings):
         seen = getattr(app.state.realtime, 'agent_versions', {})
         robots = db.scalars(select(Robot).where(Robot.org_id == user.org_id, Robot.archived_at.is_(None),
                                                 Robot.simulation.is_(False)).order_by(Robot.name)).all()
-        return C.SystemInfo(server_version=commit_at(SOURCE_ROOT), apps=[app_info(root, k) for k in KINDS],
+        return C.SystemInfo(server_version=server_version(), apps=[app_info(root, k) for k in KINDS],
             robots=[C.RobotVersion(robot_id=r.id, name=r.name, **seen.get(str(r.id), seen.get(r.id, {
                 'robot_model': None, 'firmware': None, 'agent_version': None, 'seen_at': None}))) for r in robots])
 
