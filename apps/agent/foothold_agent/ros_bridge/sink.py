@@ -32,8 +32,12 @@ class RosSink:
     """
 
     def __init__(self, publish_velocity, publish_stop, publish_resume, *,
-                 now=time.monotonic, watchdog=True, diagnostics=None, on_error=None):
+                 now=time.monotonic, watchdog=True, diagnostics=None, on_error=None, soft_deadline=False):
         self._velocity, self._stop, self._resume = publish_velocity, publish_stop, publish_resume
+        # soft_deadline (시뮬 몸만): 명령 적용 시한 (apply_deadline) 을 넘기면 속도 0 만 내고 잠그지 않는다. 다음 명령이 오면
+        # 그대로 이어 간다. 팀장 12/01 「시뮬 · 서버 멈칫으로 정지 잠금하지 않는다」 · 12/04 「STOP 은 음성 · 앱 둘뿐」.
+        # 격리 12/06 06:46 CPU 부족으로 시뮬 둘이 STOP_LATCHED 로 섰다. 실행기 멈춤 (publisher_deadline) 은 그대로 잠근다.
+        self._soft_deadline = soft_deadline
         self.now = now
         self._safety_log = _SafetyLog(now)
         self.diagnostics = diagnostics
@@ -188,7 +192,12 @@ class RosSink:
                 self.error = self.error or RuntimeError("ROS output stall recovery timed out")
             if not self._expired and self.now() - self._last_apply >= DEAD:
                 self._expired = True
-                trip = True
+                if self._soft_deadline:
+                    self._pending = Z
+                    self._urgent = True
+                    self._safety_log.emit('watchdog', 'apply_deadline_soft', _log_source(), sink_generation=self._generation)
+                else:
+                    trip = True
             elif not self._expired and not self._publisher_expired and self.now() - self._last_flush >= DEAD:
                 self._publisher_expired = True
                 detected = self.now()
