@@ -272,6 +272,7 @@ const droveIds = (c: Pick<Ctx, 'user' | 'cancel'>) => {
 export const keepDrive = (c: Pick<Ctx, 'user' | 'phone' | 'cancel'>, r: Robot) => {
   const ids = droveIds(c);
   if (canDrive(c, r)) return ids.add(r.id), true;
+  if (ids.has(r.id) && rt.relinking(r.id)) return true;   // 이 화면 연결이 끊겨 서버가 조종권을 쥔 동안 = 조종 조각을 떼지 않음(누른 것 그대로 · 팀장 12/01 · 12/05)
   const b = r.serverDriveBlocked;
   return ids.has(r.id) && b?.length === 1 && b[0] === 'AGENT_OFFLINE' && canDrive(c, { ...r, serverDrive: true });
 };

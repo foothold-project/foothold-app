@@ -1386,6 +1386,17 @@ describe('W115 조종 입력 끊김 · 리모컨 먼저 · 걷기 모드 모름'
     tick(CUT_WAIT_MS + 500); expect(bell().map((x) => x.title)).toEqual([DRIVE_RELINK]);   // 다시 이어도 겹치지 않음
   });
 
+  it('로봇 탭: ↑ 를 누른 채 이 화면 소켓이 1.5 초 끊겼다가 서버가 같은 조종권을 다시 주면 다시 누르지 않아도 이어 감(팀장 12/01 · 12/05)', () => {
+    driving();
+    const id = (w.sent.find((m) => m.t === 'lease.take')!).id;
+    key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
+    act(() => { w.drop(1006); }); tick(1500);
+    serve(); act(() => { w.recv(lease('r7', PARK, `L${id}`)); push('r7', { latched: false }); }); tick(200);
+    expect(lastAxes()).toBe('1.5,0,0');
+    expect(begin().getAttribute('data-u4-drive')).toBe('mine');
+    key('keyup', 'ArrowUp');
+  });
+
   it('조종하지 않을 때 소켓이 닫힘 = 일반 끊김 글 그대로 · 「연결 끊김 · 조종 끝」 없음', () => {
     mount('u-park'); serve('r7'); clearLocalBell();
     act(() => { w.drop(1006); }); tick(50);
