@@ -258,9 +258,11 @@ def test_automatic_renewal_past_thirty_minutes_keeps_sink_lease_and_latch():
         assert session.lease_id == lease and session.core.latch == latch
         assert gate.epoch == epoch and len(made) == 1
     assert len(saved) == 63  # Every fresh expiry is durable, including renewals.
+    before = len(made[0][1].calls)
     session.transport_closed(1006, retry=True)
     assert gate.active is None and session.lease_id is None and session.core.latch
-    assert made[0][1].calls[-2:] == [('Move',(0,0,0)), ('StopMove',())]
+    # 소켓 닫힘은 스스로 건 잠금: 앱 움직임이 없었으니 순정 몸에 아무것도 보내지 않는다 (12/03 18:28 · 걸음 모드 유지)
+    assert made[0][1].calls[before:] == [] and ('StopMove',()) not in made[0][1].calls[before:]
 
 
 @pytest.mark.parametrize('failure', ['nic', 'serial', 'too_far', 'expired', 'feedback', 'disconnect'])
@@ -285,6 +287,7 @@ def test_revocation_stops_locks_and_cannot_rearm_same_approval(reason):
     session.receive({'t':'field_approval', 'expires_at':1100})
     activate()
     old_sink = gate.active.sink
+    before = len(made[0][1].calls)
     if reason == 'expiry': wall.value = 1100
     elif reason == 'monotonic-expiry': now.value += 101
     elif reason == 'revoke': session.receive({'t':'field_approval', 'expires_at':None})
@@ -295,7 +298,12 @@ def test_revocation_stops_locks_and_cannot_rearm_same_approval(reason):
     else: session.link_lost = True
     gate.apply(MotionCommand(velocity=(1.5,0,0)))
     assert gate.active is None and old_sink.latched and session.core.latch
-    assert made[0][1].calls[-2:] == [('Move',(0,0,0)), ('StopMove',())]
+    if reason in ('disconnect', 'transport', 'link-lost'):
+        # 링크 끊김은 스스로 건 잠금: 앱 움직임이 없었으니 순정 몸에 아무것도 보내지 않는다 (12/03 18:28).
+        # 앱 움직임이 있었을 때의 Move(0) 만 (걸음 모드 유지) 은 test_go2_remote_yield 와 link_loss_gait 시험이 본다
+        assert made[0][1].calls[before:] == []
+    else:
+        assert made[0][1].calls[-2:] == [('Move',(0,0,0)), ('StopMove',())]
     assert not session.lease_confirmed and session.lease_id is None
     wall.value = 1000; now.value = 0; nic_ok[0] = True
     client._emit(session.connect())
@@ -741,6 +749,39 @@ def test_failed_explicit_repair_preserves_file_and_never_falls_back_to_old_token
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize('state', ['consumed', 'paired'])
+def test_pairing_failure_announces_once_on_robot_speaker_success_does_not(tmp_path, state):
+    """12/03 팀장 「QR · Wi-Fi 등록 멘트」: 로봇 쪽에서 알 수 있는 등록 실패 순간에 본체 스피커로 한 번 (성공은 Runner.registered)."""
+    from foothold_agent.setup import __main__ as setup
+
+    async def scenario():
+        path = tmp_path/'private'/'agent.json'
+        said = []
+        class Played:
+            def join(self, timeout): said.append(('joined', timeout))
+        def post(endpoint, body):
+            if endpoint.endswith('/start'):
+                return dict(pairing_id=PID, code='123456', poll_secret=SECRET, expires_at=time.time()+600)
+            if state == 'consumed': return dict(state='consumed')
+            return dict(state='paired', robot_id=RID, agent_token='new-token',
+                        agent_ws_url='wss://pairing.invalid/api/v1/agent/ws')
+        def announce_failed(env):
+            said.append('pair-failed'); return Played()
+        async def runtime(*args, **kwargs): said.append('runtime')
+        args = NS(config=path, server='https://pairing.invalid', nic=None, wheel_dir='fake-wheels')
+        call = setup.connect(args, Status(), asyncio.Event(), **setup_dependencies(),
+                             pairing_factory=lambda server:Pairing(server, post=post), runtime=runtime,
+                             announce_code=lambda env, code: None, announce_failed=announce_failed)
+        if state == 'consumed':
+            with pytest.raises(PermissionError):
+                await call
+            assert said == ['pair-failed', ('joined', setup.PAIR_FAILED_WAIT_S)]
+        else:
+            await call
+            assert said == ['runtime']
+    asyncio.run(scenario())
+
+
 def test_rejected_saved_connection_explains_web_code_repair_without_old_cli_copy(monkeypatch, capsys):
     from types import SimpleNamespace
     from foothold_agent.setup import __main__ as setup
@@ -885,4 +926,37 @@ def test_registered_robot_setup_qr_moves_wifi_only_and_keeps_token(tmp_path):
         assert [(c[0], c[1]['stage']) for c in calls] == [('/api/v1/pairing/offer/wifi', 'SWITCHING'),
                                                           ('/api/v1/pairing/offer/wifi', 'JOINED')]
         assert used == [TOKEN] and load(path) == old
+    asyncio.run(scenario())
+
+
+# Codex 15:28 반려 4: a refused registration poll after the setup-QR move returns to the previous Wi-Fi.
+@pytest.mark.parametrize('up_rc', [0, 4])
+def test_setup_qr_poll_refused_returns_to_previous_wifi(tmp_path, up_rc):
+    from urllib.error import HTTPError
+
+    from foothold_agent.setup.__main__ import connect
+    from test_setup_wifi_qr import HOT_UUID, Fake, qr
+
+    async def scenario():
+        path = tmp_path/'private'/'agent.json'
+        calls, fake = [], Fake(up_rc=up_rc)
+
+        def post(endpoint, body, token=None):
+            calls.append((endpoint, body))
+            if endpoint.endswith('/offer/claim'):
+                return dict(pairing_id=PID, poll_secret='p'*43, expires_at=time.time()+300)
+            if endpoint.endswith('/poll'):
+                raise HTTPError(endpoint, 403, 'refused', {}, None)
+            return {}
+
+        async def runtime(*args, **kwargs):
+            raise AssertionError('no runtime without registration')
+        with pytest.raises(PermissionError):
+            await connect(setup_qr_args(path), Status(), asyncio.Event(), **setup_dependencies(),
+                          pairing_factory=lambda server: Pairing(server, post=post), runtime=runtime,
+                          setup_qr_reader=qr, wifi_runner=fake.run, online_for=lambda server: fake.online,
+                          announce_failed=lambda env: None)
+        assert not path.exists()
+        assert [c[0][-5:-3] for c in fake.calls if 'up' in c[0]] == [['up', 'uuid']]
+        assert (fake.active == HOT_UUID) == (up_rc == 0)
     asyncio.run(scenario())

@@ -4,7 +4,7 @@ DDS has no cryptographic identity. SportModeState has no serial at all. This
 requires an operator-confirmed exclusive robot NIC and fresh matching LowState.
 Another LowState identity permanently faults this process, including at startup.
 """
-from collections import Counter
+from collections import Counter, deque
 from copy import deepcopy
 import math
 import logging
@@ -14,11 +14,42 @@ import time
 from foothold_agent.go2_readonly.state import State, attitude, integer, number
 from foothold_agent.link.metrics import RATES
 from foothold_agent.safety.core import SCHEMA
-from .remote import RemoteActivity, REMOTE_MOTION_STATES
+from .remote import FACTORY_GAIT_STATES, RemoteActivity, REMOTE_MOTION_STATES
 from .sink import FEEDBACK_MAX_AGE_S
 
 STILL_VZ_MAX_M_S = .06  # ponytail: 실측 정지 분포 보고 조정 (현장 승인).
+# 몸 정지 (lowstate): 한 표본이 아니라 최근 STILL_WINDOW_S 평균으로 본다. 12/03 21:14 Go2 X 가 엎드려 가만히 있는데
+# 한 표본 문턱 (gyro .05 · dq .10) 이 23 초에 40 번 넘나들었다 (GO2_STOP_CONFIRM confirmed/body_moving 반복).
+# 평균 문턱은 그대로 두고, 한 표본이라도 STILL_*_HARD 를 넘으면 곧바로 움직임이다. 정지 확인은 다시 STILL_HOLD_S
+# 동안 기준 안이어야 선다 (움직임은 즉시 거둠).
+STILL_WINDOW_S = .04
+STILL_GYRO_MAX = .05
+STILL_DQ_MAX = .10
+STILL_GYRO_HARD = .25
+STILL_DQ_HARD = .50
+STILL_HOLD_S = .3
 LYING_HEIGHT_MAX_M = .15  # Go2 X idle (mode 0) can also mean lying down.
+# Seated Go2 X (stock remote sit, real robot 2026-11-30): sport mode 0, height
+# .33 m, pitch -.88 rad, rear calf -2.81 rad. Stand calf is about -1.3 rad and
+# the stand-down (lying) target -2.65 rad, so -2.3 rad separates folded rear
+# legs from any stance. Level standing/walking pitch stays near 0; 20 degrees
+# (.35 rad) is far from both that and the measured 50 degree sit.
+SIT_PITCH_MIN_RAD = .35
+REAR_CALF_FOLDED_MAX_RAD = -2.3
+REAR_CALVES = (8, 11)  # SDK motor order FR, FL, RR, RL x (hip, thigh, calf)
+
+
+def legs_upright(low):
+    """Measured joints exist and neither rear calf is folded; else never walkable."""
+    q = low.get('q')
+    return q is not None and all(q[i] > REAR_CALF_FOLDED_MAX_RAD for i in REAR_CALVES)
+
+
+def seated(low):
+    """Both rear legs folded and the body pitched like a sit (either sign)."""
+    q, pitch = low.get('q'), low['attitude']['pitch']
+    return (q is not None and pitch is not None and abs(pitch) >= SIT_PITCH_MIN_RAD
+            and all(q[i] <= REAR_CALF_FOLDED_MAX_RAD for i in REAR_CALVES))
 
 
 def vector(value, length):
@@ -39,6 +70,7 @@ class Feedback:
         self._low = self._sport = None
         self._sequence = 0
         self._consumed = -1
+        self.stop_confirm = None   # 마지막 정지 확인 계산 (DriveSession 이 stop_ref 와 함께 기록 · 보고)
         self._consumed_low = None
         self._last_ready = False
         self._drops = Counter()
@@ -47,6 +79,9 @@ class Feedback:
         self._fault = False
         self.sink = None
         self._journal_posture_value = None
+        self._still_samples = deque()   # (received, gyro, dq) 최근 STILL_WINDOW_S
+        self._still_since = None        # 마지막 움직임 뒤 처음 기준 안이 된 시각
+        self._settling = False          # 움직임을 본 뒤 아직 STILL_HOLD_S 를 채우지 못함
 
     def attach_journal(self, evidence):
         with self._lock:
@@ -133,15 +168,52 @@ class Feedback:
             motors = getattr(message, 'motor_state', None)
             dq = (vector([getattr(m, 'dq', None) for m in motors[:12]], 12)
                   if isinstance(motors, (tuple, list)) and len(motors) >= 12 else None)
+            q = (vector([getattr(m, 'q', None) for m in motors[:12]], 12)
+                 if isinstance(motors, (tuple, list)) and len(motors) >= 12 else None)
+            still, held, moving_axis = self._still(received, gyro, dq)
             self._low = dict(tick=tick, received=received, generation=generation, attitude=attitude(message),
-                             gyro=gyro, dq=dq,
-                             still=gyro is not None and dq is not None and
-                             all(abs(x) <= .05 for x in gyro) and all(abs(x) <= .10 for x in dq))
+                             gyro=gyro, dq=dq, q=q, still=still, still_held=held, moving_axis=moving_axis)
+            if not still and (self.stop_confirm or {}).get('confirmed'):
+                # 움직임 표본을 받은 그 순간 확인을 거둔다 (새 SportModeState 를 기다리지 않음 · Codex 21:38 반려).
+                # DriveSession._state 는 이 값으로 stop_ref 를 0 으로 돌린다. 다시 서는 것은 consume 의 새 표본 계산만.
+                self.stop_confirm = dict(self.stop_confirm, confirmed=False, reason='body_moving', still=False,
+                                         moving_axis=moving_axis)
             self.lock_evidence['low'] = self._low
             RATES.tick('imu')  # D6 보기 전용
             if not self._fault:
                 self.remote.observe(getattr(message, 'wireless_remote', None), received)
             self.state.lowstate(message)
+
+    def _still(self, received, gyro, dq):
+        """(정지, 정지 유지, 가장 크게 넘은 축 'name=평균/표본' 또는 None). 잠금 안에서 부른다."""
+        window = self._still_samples
+        if gyro is None or dq is None:
+            window.clear()
+            self._still_since = None
+            self._settling = True
+            return False, False, 'missing'
+        window.append((received, gyro, dq))
+        while received - window[0][0] > STILL_WINDOW_S:
+            window.popleft()
+        n = len(window)
+        checks = [(f'gyro_{a}', sum(s[1][i] for s in window)/n, gyro[i], STILL_GYRO_MAX, STILL_GYRO_HARD)
+                  for i, a in enumerate('xyz')]
+        checks += [(f'joint_{i}', sum(s[2][i] for s in window)/n, dq[i], STILL_DQ_MAX, STILL_DQ_HARD)
+                   for i in range(12)]
+        over = [(max(abs(mean)/limit, abs(raw)/hard), name, mean, raw) for name, mean, raw, limit, hard in checks
+                if abs(mean) > limit or abs(raw) > hard]
+        if over:
+            _, name, mean, raw = max(over)
+            self._still_since = None
+            self._settling = True
+            return False, False, f'{name}={mean:.3f}/{raw:.3f}'
+        if self._settling:   # 움직임 뒤: STILL_HOLD_S 동안 기준 안이어야 정지 확인
+            if self._still_since is None:
+                self._still_since = received
+            if received - self._still_since < STILL_HOLD_S:
+                return True, False, None
+            self._settling = False
+        return True, True, None
 
     def sportmodestate(self, message):
         received = self.now()  # preserve receipt through cache-lock contention
@@ -187,7 +259,6 @@ class Feedback:
                                generation=generation, velocity=velocity, yaw=float(yaw),
                                mode=mode, error=error, progress=progress, height=height)
             self.lock_evidence['sport'] = self._sport
-            self.remote.observe_state(error, received)
             self.state.sportmodestate(message)
 
     def take_drops(self):
@@ -206,12 +277,13 @@ class Feedback:
         return fields
 
     @staticmethod
-    def _posture_failures(sport, tilt, error_ok):
+    def _posture_failures(sport, tilt, error_ok, low):
         return [name for name, valid in (
             ('mode', sport['mode'] in (0, 1, 3)), ('error', error_ok),
             ('progress', number(sport['progress']) and sport['progress'] == 0),
             ('height', number(sport['height'], .20, .50)),
-            ('tilt', tilt is not None and tilt < math.pi/3)) if not valid]
+            ('tilt', tilt is not None and tilt < math.pi/3),
+            ('legs', legs_upright(low))) if not valid]
 
     @classmethod
     def journal_readiness(cls, stamp, evidence):
@@ -220,9 +292,9 @@ class Feedback:
         if not fields:
             angles = low['attitude'].values()
             tilt = None if None in angles else max(abs(x) for x in angles)
-            error_ok = (sport['error'] == 0 or (evidence.get('server_source') and
-                        sport['error'] in evidence['accepted_errors']))
-            fields = cls._posture_failures(sport, tilt, error_ok)
+            error_ok = (sport['error'] == 0 or sport['error'] in FACTORY_GAIT_STATES or
+                        (evidence.get('server_source') and sport['error'] in evidence['accepted_errors']))
+            fields = cls._posture_failures(sport, tilt, error_ok, low)
             if sport['error'] in REMOTE_MOTION_STATES:
                 fields = [field for field in fields if field == 'tilt']
         return ','.join(fields) or 'none'
@@ -266,6 +338,7 @@ class Feedback:
             snapshot['status_code'] = dict(raw=error,
                 level='ACCEPTED' if accepted else 'ERROR' if error else 'OK',
                 reason=('REMOTE_MOTION_STATE' if error in REMOTE_MOTION_STATES else
+                        None if error in FACTORY_GAIT_STATES else
                         'EXPLICIT_SERVER_ALLOWLIST') if accepted else None)
         return snapshot
 
@@ -285,7 +358,7 @@ class Feedback:
 
     def error_allowed(self, error):
         """Measured remote states are healthy observations, never walk permission."""
-        return (error == 0 or error in REMOTE_MOTION_STATES or
+        return (error == 0 or error in REMOTE_MOTION_STATES or error in FACTORY_GAIT_STATES or
                 (error in self.accept_error_codes and getattr(self.sink, 'source', None) == 'server'))
 
     def healthy(self):
@@ -298,7 +371,7 @@ class Feedback:
         tilt = None if None in angles else max(abs(x) for x in angles)
         # DDS can advance between consume() and this check. Inspect that fresh
         # sample instead of treating an unconsumed sequence as a receipt loss.
-        failures = self._posture_failures(sport, tilt, self.error_allowed(sport['error']))
+        failures = self._posture_failures(sport, tilt, self.error_allowed(sport['error']), low)
         if sport['error'] in REMOTE_MOTION_STATES:
             failures = [field for field in failures if field == 'tilt']
         return not failures
@@ -359,11 +432,13 @@ class Feedback:
         with self._lock:
             self._sequence += 1
             sequence = self._sequence
-        # 정지 확인 = 멈춘 자세 (서서 걷기 가능 · 엎드림) + 몸이 멈춤 + 같은 세대 (mai 12/01 19:18). ready (걸을 수 있음) 에
-        # 묶지 않는다: 엎드린 채 「조종 시작」 이 풀린다. 움직임은 policy_running=ready 가 그대로 0 으로 막는다.
-        settled = ready or posture['state'] == 'LYING'
-        confirmed = (settled and still and low['generation'] == generation and self.sink.confirm_stopped(
+        block = self._stop_block()
+        same = low['generation'] == generation
+        held = still and low.get('still_held', True)
+        confirmed = (block is None and held and same and self.sink.confirm_stopped(
             generation=generation, sequence=sequence, received_at=low['received'], stationary=True))
+        self._note_stop_confirm(latched, confirmed, block, still, same, posture['state'],
+                                'start_' + str(status['phase']), None, None, None, held, low.get('moving_axis'))
         self._last_ready = ready
         angles = low['attitude']
         tilt = None if any(x is None for x in angles.values()) else max(abs(x) for x in angles.values())
@@ -377,6 +452,25 @@ class Feedback:
             body_still=still, fallen=None if tilt is None else tilt >= math.pi/3,
             tilt_deg=None if tilt is None else math.degrees(tilt), z=None, vx=None, vy=None, wz=None))
         return ready
+
+    def _stop_block(self):
+        check = getattr(self.sink, 'stop_confirm_block', None)
+        return check() if check is not None else None
+
+    def _note_stop_confirm(self, latched, confirmed, block, still, same, posture, motion_state, vx, vy, wz,
+                           held=True, moving_axis=None):
+        # body_settling: 움직임 뒤 STILL_HOLD_S 를 아직 못 채움. moving_axis 는 기록용 (lowstate 쪽이 넘었을 때만)
+        reason = ('none' if confirmed else block or ('body_moving' if not still else
+                  'body_settling' if not held else 'generation' if not same else 'sample_old'))
+        self.stop_confirm = dict(confirmed=bool(confirmed), reason=reason, posture=posture,
+                                 motion_state=motion_state, still=bool(still), remote=block == 'remote_active',
+                                 vx=vx, vy=vy, wz=wz, moving_axis=moving_axis)
+
+    def stop_confirmed_now(self):
+        """풀기 관문용 지금 정지 확인: 마지막 계산이 확인이고 그 뒤 받은 lowstate 도 정지 · 유지 (0.3 s) 상태.
+        Core 의 이전 stop_requested 가 아직 참이어도 그 사이 움직임 표본이 왔으면 거짓 (Codex 21:44 반려)."""
+        confirm, low = self.stop_confirm or {}, self._low
+        return bool(confirm.get('confirmed') and low is not None and low['still'] and low.get('still_held', True))
 
     def posture_snapshot(self):
         """Fresh identity-bound posture, never inferred from an RPC return code.
@@ -403,7 +497,10 @@ class Feedback:
         tilt = None if any(x is None for x in angles.values()) else max(abs(x) for x in angles.values())
         safe = (tilt is not None and tilt < math.pi/3
                 and number(sport['progress']) and sport['progress'] == 0)
-        result['sitting_settled'] = sport['mode'] == 10 and safe
+        # A measured sit (rear legs folded, body pitched) is SITTING in any
+        # ordinary mode: Go2 X reports a stock remote sit as mode 0, not 10.
+        sitting = safe and sport['mode'] in (0, 1, 3, 10) and seated(low)
+        result['sitting_settled'] = (sport['mode'] == 10 or sitting) and safe
         result['still'] = (low['still'] and all(abs(x) <= .02 for x in sport['velocity'][:2])
             and abs(sport['velocity'][2]) <= STILL_VZ_MAX_M_S and abs(sport['yaw']) <= .03)
         # Preserve the existing mode-5 range; Go2 X also lies down in mode 0.
@@ -411,9 +508,12 @@ class Feedback:
                 (sport['mode'] in (0, 5) and number(sport['height'], 0.)
                  and sport['height'] < LYING_HEIGHT_MAX_M)):
             result['state'] = 'LYING'
-        elif safe and sport['mode'] in (0, 1, 3) and number(sport['height'], .20, .50):
+        elif sitting:
+            result['state'] = 'SITTING'
+        elif (safe and sport['mode'] in (0, 1, 3) and number(sport['height'], .20, .50)
+                and legs_upright(low)):
             result['state'] = 'STANDING'
-            result['walkable'] = self.error_allowed(sport['error']) and sport['error'] not in REMOTE_MOTION_STATES
+            result['walkable'] = self.error_allowed(sport['error'])
         elif (sport['mode'] == 8 or
                 (sport['mode'] in (0, 1, 3, 5) and number(sport['progress']) and sport['progress'] != 0)):
             result['state'] = 'TRANSITIONING'
@@ -438,22 +538,29 @@ class Feedback:
         tilt = None if any(x is None for x in angles.values()) else max(abs(x) for x in angles.values())
         # Unitree's documented ordinary stand/balance/locomotion modes only.
         # No mode switch or stand-up is issued. Unknown modes/errors stay closed.
-        motion_error_ok = self.error_allowed(sport['error']) and sport['error'] not in REMOTE_MOTION_STATES
+        motion_error_ok = self.error_allowed(sport['error'])
         ready = (sport['mode'] in (0, 1, 3) and motion_error_ok and
                  number(sport['progress']) and sport['progress'] == 0 and
-                 number(sport['height'], .20, .50) and tilt is not None and tilt < math.pi/3)
+                 number(sport['height'], .20, .50) and tilt is not None and tilt < math.pi/3
+                 and legs_upright(low))
         self._consumed_failure = ('none' if ready else ','.join(
-            self._posture_failures(sport, tilt, motion_error_ok)))
+            self._posture_failures(sport, tilt, motion_error_ok, low)))
         self.lock_evidence['feedback_failed'] = self._consumed_failure
         still = (low['still'] and all(abs(x) <= .02 for x in sport['velocity'][:2])
                  and abs(sport['velocity'][2]) <= STILL_VZ_MAX_M_S and abs(sport['yaw']) <= .03)
         generation, latched = self.sink.feedback_context()
         posture = self._posture(sample)
-        posture_stopped = (posture['state'] == 'LYING' or posture['standing_locked']
-                           or posture['sitting_settled'])
-        confirmed = ((ready or posture_stopped) and still and low['generation'] == sport['generation'] and self.sink.confirm_stopped(
+        # 정지 확인은 자세 · 상태값을 보지 않는다 (12/03 20:36 Go2 X 리모컨으로 세운 1002 · 2006 에서 「조종 시작」
+        # STOP_CONFIRM_FAILED). 앱 움직임 0 · 몸 정지 · 리모컨 손 안 씀이면 서 있든 엎드려 있든 확인이다.
+        block = self._stop_block()
+        same = low['generation'] == sport['generation']
+        held = still and low.get('still_held', True)
+        confirmed = (block is None and held and same and self.sink.confirm_stopped(
             generation=sport['generation'], sequence=sport['sequence'],
             received_at=sport['received'], stationary=True))
+        self._note_stop_confirm(latched, confirmed, block, still, same, posture['state'], sport['error'],
+                                sport['velocity'][0], sport['velocity'][1], sport['yaw'], held,
+                                low.get('moving_axis'))
         self._last_ready = ready
         checks = [(axis, value, limit, 'm/s') for axis, value, limit in
                   zip(('vx', 'vy', 'vz'), sport['velocity'], (.02, .02, STILL_VZ_MAX_M_S))]

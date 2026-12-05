@@ -48,7 +48,7 @@ bool remote_active(const Remote& r) {
 const char* mark_name(Mark m) {
     switch(m){case Mark::clip:return "clip";case Mark::gap:return "gap";case Mark::interp:return "interp";default:return "none";}
 }
-Shaped shape_command(const Wanted& want, double top) {
+Shaped shape_command(const Wanted& want, double top, double lateral) {
     // Match Python's double arithmetic around float32 command boundaries.
     double v[3];for(int i=0;i<3;++i)v[i]=std::abs(want[i])<=.05?0.:want[i];
     Mark mark=Mark::none;
@@ -63,16 +63,16 @@ Shaped shape_command(const Wanted& want, double top) {
     const double ycap=x==0?.8:(.3-e<=ax && ax<=.6+e)?.5:ax>.6+e?0.:.8;
     double y=std::clamp(v[1],-ycap,ycap);
     // Side below lateral_min is raised to it (lead-lx 11/29: lateral steps under 0.15 m/s barely move).
-    if(y!=0 && std::abs(y)<lateral_min)y=std::copysign(lateral_min,y);
+    if(y!=0 && std::abs(y)<lateral)y=std::copysign(lateral,y);
     const double zcap=x==0 && y==0?1.5:x<0 || y!=0?.6:(.3-e<=x && x<=1.2+e)?1.:x>1.2+e?0.:1.5;
     const double z=std::clamp(v[2],-zcap,zcap);
     if(mark==Mark::none && (std::abs(x-v[0])>1e-6 || std::abs(y-v[1])>1e-6 || std::abs(z-v[2])>1e-6))mark=Mark::clip;
     if(mark==Mark::none && .3-e<=ax && ax<=.6+e && 0<std::abs(y) && std::abs(y)<.2)mark=Mark::interp;
     return {{float(x),float(y),float(z)},mark};
 }
-void slew_command(Vec3& current,const Vec3& goal) {
+void slew_command(Vec3& current,const Vec3& goal,double lateral) {
     constexpr double up[]{.5,.5,2.4},down[]{1.2,1.25,3.};
-    constexpr double pos[]{.1,lateral_min,.15},neg[]{.2,lateral_min,.15};
+    const double pos[]{.1,lateral,.15},neg[]{.2,lateral,.15};
     for(int i=0;i<3;++i){
         const bool slowing=std::abs(goal[i])<std::abs(current[i]) || current[i]*goal[i]<0;
         const double lim=(slowing?down:up)[i]*.02;

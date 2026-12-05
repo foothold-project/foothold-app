@@ -25,6 +25,25 @@ sudo·시스템 서비스·linger 설정은 사용하지 않습니다. GUI 자�
 실행 기록: `~/foothold-robot-run.log` (계속 덧붙임).
 기록 크기는 운영자가 관리합니다.
 
+## 선택 기능 점검
+
+WebRTC 앞 카메라를 켜기 전에 설치된 가상환경에서 의존성을 점검합니다.
+
+```sh
+~/foothold-robot/venv/bin/python -I -m foothold_agent.media.camera_process --check-dependencies
+```
+
+`GO2_CAMERA_DEPENDENCIES ready`가 나오면 카메라 작업자가 쓰는 모듈을 모두 불러온 상태입니다.
+Go2 키나 영상 연결은 이 명령에서 사용하지 않습니다. Linux ARM64의 PyAudio는 별도
+소스 빌드와 PortAudio 개발 파일이 필요합니다.
+
+깊이 서비스는 `installer/policy-runner/`의 단위와 다리용 drop-in을 함께 갱신해야 합니다.
+다리는 새 깊이 프레임이 확인된 뒤 시작합니다.
+같은 폴더의 Point-LIO drop-in은 유선 DDS 인터페이스를 사용하는 단위에 적용합니다.
+코어 덤프를 받으려면 Jetson의 코어 수집 설정도 확인해야 합니다.
+
+## 로봇 교체
+
 로봇을 옮겨 달거나 랜선을 다른 Go2에 꽂기 전에는 서비스를 끄고 등록을 다시
 확인해야 합니다. **같은 MAC을 보내는 다른 기체를 같은 Jetson·같은 NIC에 연결하면
 이 묶음으로는 구별할 수 없습니다.** MAC은 고유한 기체번호나 암호학적 신원이 아닙니다.

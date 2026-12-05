@@ -248,7 +248,9 @@ def test_autostart_enable_disable_via_fake_systemctl(tmp_path):
     binary = tmp_path/'bin'; binary.mkdir()
     log = tmp_path/'systemctl-calls'
     fake = binary/'systemctl'
-    fake.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALL_LOG"\n')
+    # A first install: reset-failed answers "Unit foothold-robot.service not loaded." exit 1 (조선대 12/04).
+    fake.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALL_LOG"\n'
+                    'case "$*" in *reset-failed*) echo "Unit foothold-robot.service not loaded." >&2; exit 1;; esac\n')
     fake.chmod(0o700)
     env = dict(os.environ, HOME=str(home), PATH=str(binary)+':/usr/bin:/bin', CALL_LOG=str(log))
     script = root/'autostart.py'

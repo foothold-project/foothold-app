@@ -1,0 +1,91 @@
+"""손 리모컨 조종 중 알림 (팀장 12/03 18:19): 막대 · 키 활동이 시작되면 상태 줄 하나 · 로봇 스피커 why-remote 한 번,
+계속 만지는 동안은 더 없음, 놓고 몇 초면 거둔다. 앱 조종권 · 잠금 · 관문과 상관없이."""
+import time
+
+from foothold_agent.go2_direct.server import REMOTE_CONTROL_KEY, REMOTE_CONTROL_LABEL, REMOTE_SHOW_S
+from foothold_agent.voice import sound
+from test_go2_feedback import low, sport
+from test_go2_remote_priority import packet
+from test_go2_server_drive import rig as drive_rig
+from test_voice_speaker_thread import rig as voice_rig, wait_for
+
+
+def touch(now, session, seq, *, stick):
+    now.value += .1
+    msg = low(seq)
+    msg.wireless_remote = packet(ly=.8) if stick else packet()
+    session.feedback.lowstate(msg)
+    session.feedback.sportmodestate(sport(seq))
+
+
+def rows(session):
+    return [d for d in session._state()['devices_changed'] if d['key'] == REMOTE_CONTROL_KEY]
+
+
+def test_state_row_appears_on_touch_stays_while_held_and_clears_after_release():
+    now, sink, normal, emergency, session, client, _, frame = drive_rig()
+    assert rows(session) == [] and not session.remote_control
+    touch(now, session, 100, stick=True)
+    assert rows(session) == [dict(key=REMOTE_CONTROL_KEY, kind='OTHER', label=REMOTE_CONTROL_LABEL, state='OK')]
+    for seq in range(101, 120):
+        touch(now, session, seq, stick=True)
+        assert len(rows(session)) == 1
+    touch(now, session, 120, stick=False)
+    assert rows(session)   # 놓은 직후는 아직
+    now.value += REMOTE_SHOW_S
+    assert rows(session) == [] and not session.remote_control
+
+
+def test_state_row_shows_even_when_field_gate_closed():
+    """링크 끊김 뒤 관문이 닫혀 movement_gate 가 없을 때도 (18:13 화면에 안 뜸) 줄이 나간다."""
+    now, sink, normal, emergency, session, client, _, frame = drive_rig()
+    session.movement_gate = None
+    touch(now, session, 100, stick=True)
+    assert len(rows(session)) == 1
+
+
+def test_why_remote_spoken_once_on_start_not_repeated_while_held_and_again_after_release(tmp_path):
+    r, io, actor = voice_rig(tmp_path, ['why-remote'])
+    io.gate.set()
+    r.ready_said, r.periodic_at = True, r.now()
+    actor.state.update(remote=False)
+
+    def step(**change):
+        actor.state.update(change)
+        r.feed(sound.CUE_TICK)
+        wait_for(lambda: not r._speaking())
+        out, io.played[:] = list(io.played), []
+        return out
+    assert step() == []
+    assert step(remote=True) == ['why-remote']     # 시작: 한 번
+    for _ in range(5):
+        assert step(remote=True) == []            # 계속 만짐: 추가 0
+    assert step(remote=False) == []                # 놓아 거둠: 말 없음
+    r.cue_at.clear()                               # 막음 시간 (CUE_GAP_S) 이 지난 뒤
+    assert step(remote=True) == ['why-remote']     # 다시 잡으면 한 번
+    r.close()
+
+
+def test_why_remote_not_repeated_within_gap_on_quick_regrab(tmp_path):
+    r, io, actor = voice_rig(tmp_path, ['why-remote'])
+    io.gate.set()
+    r.ready_said, r.periodic_at = True, r.now()
+    actor.state.update(remote=False)
+    for remote in (False, True, False, True, False, True):
+        actor.state.update(remote=remote)
+        r.feed(sound.CUE_TICK)
+        wait_for(lambda: not r._speaking())
+    assert io.played == ['why-remote']
+    r.close()
+
+
+def test_session_actor_reports_remote_cue():
+    from foothold_agent.voice.actor import SessionActor
+    now, sink, normal, emergency, session, client, _, frame = drive_rig()
+    a = SessionActor.__new__(SessionActor)
+    a.session = session
+    a.ready = lambda: True
+    a.battery = lambda: None
+    assert a.cues()['remote'] is False
+    touch(now, session, 100, stick=True)
+    assert a.cues()['remote'] is True

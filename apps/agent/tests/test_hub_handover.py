@@ -4,8 +4,10 @@ A person taking control pauses the run and the robot stands; releasing leaves it
 the next schedule start need no unlock. A person's STOP (phone · screen button) is never cleared by a
 schedule start, a resume or a handover, even one that arrived after the RUN lease. Fake Nav2 only.
 """
+import pytest
+
 from test_scenario_run import r, uid, start, pause, resume  # noqa: F401  (fixture reuse)
-from test_run_relay import cloud, free_phone, send_run, wait_moving  # noqa: F401
+from test_run_relay import cloud, free_phone, send_run, server_control, wait_moving  # noqa: F401
 from foothold_agent.executor.scenario_run import ServerRelay
 
 
@@ -134,6 +136,70 @@ def test_phone_stop_after_the_run_lease_is_never_cleared_by_the_server(cloud):
     r.observer.receive({'t': 'unlock', 'lease_id': r.lease, 'stop_gen': stop_gen, 'user_id': r.user})
     assert latched(r)
 
+
+
+# 폰 허브 길 (Observer, 실기): 서버가 화면 스냅샷이 늦어 조종권을 거둘 때 (mai 12/01 02:01 · reviewer S3).
+# 사람이 가져간 것 (담당 변경 · 삭제) 은 서버가 robot_changed 로 보내고 잠근다. 늦음은 screen_policy_stale 로
+# 오고 서기만 한다. 실기 허브는 서버 relay 가 허브를 쥐지 않으므로 STOP 프레임이 갈래를 정한다.
+
+def real_hub(r):
+    r.hub.simulation = r.hub.session.core.simulation = False  # the Hub sets both from one value at start
+    assert not latched(r)
+
+
+def test_real_hub_owner_change_revoke_latches(cloud):
+    r = cloud
+    real_hub(r)
+    server_handover(r, 'robot_changed', 1)
+    assert latched(r)
+
+
+def test_real_hub_screen_denied_revoke_latches(cloud):
+    r = cloud
+    real_hub(r)
+    server_handover(r, 'access_revoked', 1)   # 서버 화면 거부 (4403, mai 12/01 02:20)
+    assert latched(r)
+
+
+@pytest.mark.parametrize('cause', ['screen_policy_stale', 'agent_policy_stale', 'screen_auth_revoked'])
+def test_real_hub_stale_revoke_only_stands(cloud, cause):
+    r = cloud
+    real_hub(r)
+    server_handover(r, cause, 1)
+    assert not latched(r) and r.observer._state()['stop_ref'] == 1
+
+
+# 시뮬 폰 허브 길 (mai 12/01 02:15 「시뮬도 빼앗김이면 잠금」): 서버 relay 가 허브를 쥔 시뮬에서
+# 사람이 가져간 회수 (담당 변경 · 삭제 · 권한 거둠) 와 사람 STOP 은 잠근다. 늦음 (권한 확인 늦음) 은 서기만.
+# 로그인 만료 · 과부하 닫기 (screen_auth_revoked) 는 시뮬 · 실기 모두 서기, 거부는 access_revoked 로 와 잠금 (mai 12/01 02:20).
+
+def sim_relay_driving(r):
+    free_phone(r)
+    server_control(r)
+    assert r.hub.simulation is True and isinstance(r.hub.owner, ServerRelay) and not latched(r)
+
+
+@pytest.mark.parametrize('cause', ['robot_changed', 'access_revoked'])
+def test_sim_hub_lease_taken_away_latches(cloud, cause):
+    r = cloud
+    sim_relay_driving(r)
+    server_handover(r, cause, 1)
+    assert latched(r) and r.hub.owner is None
+
+
+@pytest.mark.parametrize('cause', ['screen_policy_stale', 'agent_policy_stale', 'screen_auth_revoked'])
+def test_sim_hub_stale_revoke_only_stands(cloud, cause):
+    r = cloud
+    sim_relay_driving(r)
+    server_handover(r, cause, 1)
+    assert not latched(r) and r.hub.owner is None and r.observer._state()['stop_ref'] == 1
+
+
+def test_sim_hub_persons_stop_latches(cloud):
+    r = cloud
+    sim_relay_driving(r)
+    r.observer.receive({'t': 'stop', 'by_user_id': r.user, 'stop_ref': 1, 'cause': 'user_stop'})
+    assert latched(r)
 
 def test_a_fault_stands_a_simulation_robot_without_a_latch(r):
     start(r)

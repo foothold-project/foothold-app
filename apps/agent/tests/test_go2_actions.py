@@ -294,6 +294,7 @@ def test_start_active_blocks_sport_actions_and_drive(tmp_path, monkeypatch):
 
 def test_start_lowlevel_actions_without_runner_port_are_not_connected(tmp_path, monkeypatch):
     _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch)
+    sink.latched = False   # 「조종 시작」 뒤 흉내: 잠금 중 실행기 키는 LATCHED (test_go2_chain 잠금 시험)
     for i, action in enumerate(sorted(LOWLEVEL)):
         send(frame, action, request_id=f'r{i}')
         sink.drain()
@@ -306,6 +307,7 @@ def test_start_lowlevel_actions_go_to_runner_as_remote_keys(tmp_path, monkeypatc
     rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); rx.bind(('127.0.0.1', 0)); rx.settimeout(1.)
     try:
         _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, rx.getsockname()[1])
+        sink.latched = False   # 「조종 시작」 뒤 흉내 (날 소켓이라 unlock 길을 쓰지 않는다)
         seqs = []
         for i, action in enumerate(sorted(LOWLEVEL)):
             send(frame, action, request_id=f'r{i}')
@@ -325,17 +327,29 @@ def test_start_lowlevel_actions_go_to_runner_as_remote_keys(tmp_path, monkeypatc
         rx.close()
 
 
-def test_start_posture_lie_down_goes_to_runner_and_stand_up_is_grey(tmp_path, monkeypatch):
+def test_start_posture_lie_down_and_stand_up_go_to_runner(tmp_path, monkeypatch):
+    # 12/01 실기: START 중 일어서기는 실행기 START+UP (리모컨 위+Start 와 같은 start() 길 · gait.py START_KEY).
     import json, socket
+    from foothold_agent.go2_direct.gait import START_KEY
     rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); rx.bind(('127.0.0.1', 0)); rx.settimeout(1.)
     try:
         _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, rx.getsockname()[1])
-        frame('posture', request_id='up', lease_id='fake-lease', action='stand_up')
-        assert (sink.posture_result['status'], sink.posture_result['code']) == ('REJECTED', 'LOWLEVEL_UNSUPPORTED')
+        sink.latched = False   # 「조종 시작」 뒤 흉내: 잠금 중 실행기 키 · 일어서기는 LATCHED (검토 C1 · test_go2_start_input)
         frame('posture', request_id='down', lease_id='fake-lease', action='stand_down')
         assert (sink.posture_result['status'], sink.posture_result['code']) == ('SUCCEEDED', 'RUNNER_SENT')
         assert json.loads(rx.recv(512))['key'] == 'L2+A'
+        frame('posture', request_id='up', lease_id='fake-lease', action='stand_up')
+        assert (sink.posture_result['status'], sink.posture_result['code']) == ('SUCCEEDED', 'RUNNER_SENT')
+        msg = json.loads(rx.recv(512))
+        assert (msg['key'], msg['action'], msg['request_id']) == (*START_KEY, 'up')
         assert sink._posture is None
+        # 같은 요청 다시 · 조종권 없음은 보내지 않는다 (엎드리기와 같은 실행기 관문)
+        frame('posture', request_id='up', lease_id='fake-lease', action='stand_up')
+        assert sink.posture_result['code'] == 'DUPLICATE'
+        frame('posture', request_id='up2', lease_id='other', action='stand_up')
+        assert sink.posture_result['code'] == 'NOT_AUTHORIZED'
+        rx.settimeout(.05)
+        with pytest.raises(socket.timeout): rx.recv(512)
     finally:
         rx.close()
 

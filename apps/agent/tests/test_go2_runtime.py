@@ -17,7 +17,7 @@ from foothold_agent.go2_direct.config import Config
 from foothold_agent.go2_direct.runtime import run
 from foothold_agent.phone.server import Server
 from test_go2_runtime_config import env
-from test_go2_feedback import low, sport
+from test_go2_feedback import STAND_Q, low, sport
 from test_phone import signed
 
 
@@ -145,7 +145,10 @@ def test_authenticated_ws_move_stop_feedback_resume_and_outages(env, monkeypatch
                 PhoneState.model_validate(display)
                 assert display['battery']['soc'] == 75 and display['robot_serial'] == '1234-5678'
                 assert display['sensor_age_ms'] <= 200
-                assert display['robot_info'] == dict(source='GO2_DDS', attitude=dict(roll=0., pitch=0.),
+                info = dict(display['robot_info'])
+                # The fake LowState carries realistic stand joint angles (posture needs them).
+                assert info.pop('joints')['positions'] == list(STAND_Q)
+                assert info == dict(source='GO2_DDS', attitude=dict(roll=0., pitch=0.),
                     error_code=0, fallen=False, fallen_source='imu_tilt_estimate')
                 lease = hub.session.lease_id
                 async def unlock():
@@ -183,13 +186,18 @@ def test_authenticated_ws_move_stop_feedback_resume_and_outages(env, monkeypatch
                 # No more phone commands. Ticks and feedback must NOT feed the
                 # original input's independent 0.30 s watchdog.
                 if outage == 'input':
-                    # Owner 12/04: a late operator input stands the robot at zero, never a latch.
-                    await until(lambda: sink.pending == (0., 0., 0.) and sink._input_paused, task, timeout=1.)
-                    await asyncio.sleep(.2)
+                    # 입력 끊김 (팀장 11/30 23:29): 잠그지 않고 그 자리에 선다 (정상 길 Move(0) 만, StopMove 없음 ·
+                    # 걸음 모드 유지 · mai 12/01 03:30)
+                    mark = len(dds.clients[0].calls)
+                    await until(lambda: sink.pending == (0., 0., 0.) and (
+                        'Move', (0., 0., 0.)) in dds.clients[0].calls[mark:], task, timeout=1.)
+                    await asyncio.sleep(.4)
                     assert not sink.latched and not hub.session.core.latch
                     assert sink.pending == (0., 0., 0.)
-                    return
-                await until(lambda: sink.latched and hub.session.core.latch, task, timeout=1.)
+                    assert all(v == (0., 0., 0.) for k, v in dds.clients[0].calls[mark:][-3:] if k == 'Move')
+                    assert not any(k == 'StopMove' for k, _ in dds.clients[0].calls[mark:])
+                else:
+                    await until(lambda: sink.latched and hub.session.core.latch, task, timeout=1.)
                 assert sink.pending == (0., 0., 0.)
                 assert dds.initializations == [(0, 'fake0')]
                 assert len(dds.clients) == 2

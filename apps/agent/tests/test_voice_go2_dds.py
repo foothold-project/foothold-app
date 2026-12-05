@@ -45,11 +45,52 @@ def test_hub_plays_through_megaphone_only_and_waits_for_the_sound():
     assert slept == [pytest.approx(1.8)]
 
 
+def test_hub_default_waits_past_measured_playback_delay():
+    # 12/03 06:53 실측: 올리기 끝 → 소리 시작이 최대 435 ms. 기본 여유가 그보다 짧으면 끝이 4002 에 잘린다.
+    client, slept = FakeClient(), []
+    Hub(client, sleep=slept.append).play(pcm_of(1.0))
+    assert slept[0] - 1.0 >= 0.435 + 0.3
+
+
 def test_hub_upload_failure_still_exits_megaphone():
-    client = FakeClient({4003: 3104})
+    # 3104 (RPC 시간 초과) 는 세 번까지 다시 (조정 12/03 18:28). 시도마다 EXIT
+    client, slept = FakeClient({4003: 3104}), []
     with pytest.raises(ConnectionError):
+        Hub(client, sleep=slept.append).play(pcm_of(0.5))
+    assert [a for a, _ in client.sent] == [4001, 4003, 4002] * 3
+    assert slept == [0.5, 1.0]
+
+
+class FlakyClient(FakeClient):
+    """처음 n 번의 ENTER 를 3104 로 거절."""
+    def __init__(self, n):
+        super().__init__()
+        self.left = n
+
+    def _Call(self, api, parameter):
+        self.sent.append((api, json.loads(parameter)))
+        if api == 4001 and self.left:
+            self.left -= 1
+            return 3104, ''
+        return 0, ''
+
+
+def test_hub_3104_then_ok_plays_once(caplog):
+    client = FlakyClient(1)
+    with caplog.at_level('WARNING', logger='foothold.voice'):
         Hub(client, sleep=lambda s: None).play(pcm_of(0.5))
-    assert [a for a, _ in client.sent] == [4001, 4003, 4002]
+    assert [a for a, _ in client.sent] == [4001, 4001, 4003, 4003, 4002]   # 거절된 ENTER 뒤에는 EXIT 없음 (옛 규칙) · 0.5 s 는 조각 둘
+    assert 'voice play busy code=3104 tries=1' in caplog.text and 'voice play ok tries=2' in caplog.text
+
+
+def test_hub_3104_retry_stops_on_interrupt():
+    # urgent 말 · 앱 STOP (interrupt) 이 오면 다시 하지 않고 곧 실패: 다음 소리 차례를 깨지 않는다
+    client = FlakyClient(5)
+    hub = Hub(client)
+    hub.cut.wait = lambda timeout=None: True   # 쉬는 동안 interrupt 가 옴
+    with pytest.raises(ConnectionError):
+        hub.play(pcm_of(0.5))
+    assert [a for a, _ in client.sent] == [4001]
 
 
 def test_hub_enter_refused_sends_nothing_more():
@@ -112,9 +153,49 @@ def test_mic_silence_reports_lost_then_back():
             pass
         box['cb'](b'\0' * 1600)
     threading.Thread(target=later, daemon=True).start()
+    assert next(gen) == b''  # 끊김 알림
     next(gen)
     dds.close()
     assert seen == [('go2', None), ('app', 'lost'), ('go2', None)]
+
+
+def test_speaker_ready_only_after_the_body_sound_service_has_run_a_while():
+    """켜짐 인사는 본체 소리 서비스가 다 뜬 뒤에 (12/03 12:12 찬 부팅에 안 들림). 마이크 조각이 SPEAKER_SETTLE_S 넘게 와야."""
+    from foothold_agent.voice.go2_dds import SPEAKER_SETTLE_S
+    t = [100.0]
+    dds, box, _ = make(now=lambda: t[0])
+    assert not dds.speaker_ready()           # 마이크 조각이 아직 없음 (소리 서비스 아직)
+
+    def flow(seconds, step=0.5):             # 조각이 끊김 없이 옴
+        for _ in range(round(seconds / step)):
+            t[0] = round(t[0] + step, 6)
+            box['cb'](b'\0' * 1600)
+    box['cb'](b'\0' * 1600)
+    flow(SPEAKER_SETTLE_S - 0.5)
+    assert not dds.speaker_ready()
+    flow(0.5)
+    assert dds.speaker_ready()
+    t[0] += 1.5                              # 조각이 끊김: 지금 흐르지 않으면 아님
+    assert not dds.speaker_ready()
+    def broken(nic):
+        raise OSError('no sdk')
+    nohub = Go2Dds(open_dds=broken, decoder=FakeDecoder)
+    assert not nohub.speaker_ready()           # 스피커 손님이 없으면 끝내 아님
+
+
+def test_speaker_ready_restarts_after_a_mic_gap_even_without_an_empty_queue():
+    """Codex 12:39 반려 2: 0 s 에 조각 하나, 소비 루프가 비기 전 11 s 에 새 조각 -> 그 자리에서 준비로 보면 안 된다."""
+    from foothold_agent.voice.go2_dds import SPEAKER_SETTLE_S
+    t = [0.0]
+    dds, box, _ = make(now=lambda: t[0])
+    box['cb'](b'\0' * 1600)
+    t[0] = 11.0
+    box['cb'](b'\0' * 1600)
+    assert not dds.speaker_ready()           # 공백 뒤 다시 센다
+    while t[0] < 11.0 + SPEAKER_SETTLE_S:
+        t[0] = round(t[0] + 0.5, 6)
+        box['cb'](b'\0' * 1600)
+    assert dds.speaker_ready()
 
 
 def test_no_sdk_falls_back_to_app_sound():
@@ -127,11 +208,56 @@ def test_no_sdk_falls_back_to_app_sound():
     dds.play(pcm_of(0.1))  # 스피커 없음: 조용히 아무것도 안 함
 
 
-def test_play_drops_own_echo_queued_during_reply():
+def test_speaker_ticks_continue_after_mic_silence_without_pcm():
+    t = [0.0]
+    dds, _, seen = make(now=lambda: t[0], silence_s=1.0)
+    gen = dds.chunks()
+    try:
+        assert next(gen) is sound.CUE_TICK
+        t[0] = 2.0
+        assert next(gen) == b'' and seen == [('app', 'lost')]
+        assert next(gen) is sound.CUE_TICK
+    finally:
+        dds.close()
+
+
+def test_play_keeps_mic_audio_and_runner_flushes_only_its_own_reply():
+    # Codex 6 차 P2: 명령 스레드의 대답 뒤에는 쌓인 마이크 소리 (정지 말일 수 있음) 를 비우지 않는다.
     dds, box, _ = make()
     dds.hub.sleep = lambda s: box['cb'](b'\0' * 3200)  # 대답 동안 마이크로 들어온 것
     dds.play(pcm_of(0.2))
-    assert dds.q.empty()
+    assert not dds.q.empty()
+    dds.flush()
+    assert dds.q.empty() and dds.backlog_s() == 0
+
+
+def test_speaker_failure_reports_app_and_mic_does_not_restore_it():
+    dds, box, seen = make()
+    box['cb'](b'\0' * 1600)
+    gen = dds.chunks()
+    next(gen)
+    dds.hub.client.codes[4001] = 3203
+    with pytest.raises(ConnectionError):
+        dds.play(pcm_of(0.2))
+    for _ in range(3):
+        box['cb'](b'\0' * 3200)
+    next(gen)
+    assert seen == [('go2', None), ('app', 'speaker_error')]
+    dds.hub.client.codes[4001] = 0
+    dds.play(pcm_of(0.2))
+    dds.close()
+    assert seen[-1] == ('go2', None)
+
+
+def test_mic_gap_yields_a_break_marker():
+    t = [0.0]
+    dds, box, seen = make(now=lambda: t[0], silence_s=1.0)
+    box['cb'](b'\0' * 1600)
+    gen = dds.chunks()
+    next(gen)
+    t[0] = 5.0
+    assert next(gen) == b'' and seen[-1] == ('app', 'lost')
+    dds.close()
 
 
 def test_make_io_default_is_body_dds_and_webrtc_is_opt_in(monkeypatch):
@@ -161,3 +287,193 @@ def test_real_opus_packet_decodes_to_16k_mono():
         pcm = dec.decode(out.raw[:n])
     a = array('h', pcm)
     assert len(a) == 320 and max(abs(x) for x in a) > 2000  # 20 ms · 16 kHz · 소리 있음
+
+
+def noisy_speech(seed=1):
+    """11/29 본체 마이크 녹음과 같은 크기 비율: 늘 나는 소음 RMS ~360, 말 RMS ~700 (+6 dB) 두 번."""
+    import random
+    rnd = random.Random(seed)
+    out = array('h')
+    plan = [(3.0, False), (1.4, True), (1.5, False), (1.4, True), (3.0, False)]
+    for sec, speech in plan:
+        for i in range(int(sec * sound.RATE)):
+            v = rnd.gauss(0, 360)
+            if speech:
+                v += 850 * math.sin(2 * math.pi * 220 * i / sound.RATE) * (0.6 + 0.4 * math.sin(2 * math.pi * 4 * i / sound.RATE))
+            out.append(max(-32768, min(32767, int(v))))
+    return out.tobytes()
+
+
+def segments(opts, pcm):
+    from foothold_agent.voice.wake import Segmenter
+    seg, out = Segmenter(**opts), []
+    for i in range(0, len(pcm), sound.CHUNK * 2):
+        out += seg.feed(pcm[i:i + sound.CHUNK * 2])
+    return out
+
+
+def test_default_segmenter_misses_quiet_body_mic_speech():
+    assert segments({}, noisy_speech()) == []  # 11/29 실기와 같음 (바닥 + 12 dB 기준)
+
+
+def test_body_mic_segmenter_finds_both_utterances():
+    utts = segments(Go2Dds.segmenter_opts, noisy_speech())
+    assert len(utts) == 2 and all(1.2 <= len(u) / (2 * sound.RATE) <= 2.4 for u in utts)
+
+
+def test_normalize_boosts_quiet_speech_but_caps_gain():
+    quiet_pcm = pcm_of(0.5, amp=1000)
+    a = array('h', sound.normalize(quiet_pcm))
+    assert 15000 < max(abs(x) for x in a) <= 16500
+    silent = array('h', sound.normalize(pcm_of(0.5, amp=20)))
+    assert max(abs(x) for x in silent) <= 20 * 20 + 1  # 거의 무음은 20 배까지만
+    loud = pcm_of(0.5, amp=20000)
+    assert sound.normalize(loud) == loud  # 이미 큰 소리는 그대로
+
+
+def test_full_queue_keeps_fresh_audio_and_marks_the_gap():
+    # Codex 7 차 P1: 가득 차면 오래된 소리를 버리고 새 소리 (정지 말일 수 있음) 를 살린다. 버린 자리는 MIC_DROP 으로
+    # (소리 길 끊김 b'' 와 달리 깨운 창은 닫지 않음 · wake-1203).
+    dds, box, _ = make()
+    dds.q = __import__('queue').Queue(maxsize=3)
+    for i in range(5):
+        box['cb'](bytes([i + 1]) * 1600)
+    gen = dds.chunks()
+    assert next(gen) is sound.MIC_DROP
+    got = next(gen)
+    dds.close()
+    assert got[:1] == bytes([3])  # 1 · 2 는 버리고 3 부터
+
+
+def test_boundary_marker_comes_after_queued_audio():
+    dds, box, _ = make()
+    box['cb'](b'\1' * 1600)
+    dds.boundary()
+    box['cb'](b'\2' * 1600)
+    gen = dds.chunks()
+    first, second, third = next(gen), next(gen), next(gen)
+    dds.close()
+    assert first[:1] == b'\1' and second is None and third[:1] == b'\2'
+
+
+def test_pin_binds_only_the_calling_thread():
+    import os
+    from foothold_agent.voice.runner import pin
+    if not hasattr(os, 'sched_getaffinity'):
+        pytest.skip('리눅스만')
+    before, box = os.sched_getaffinity(0), {}
+    one = sorted(before)[0]
+
+    def work():
+        pin(str(one), '5')
+        tid = threading.get_native_id()
+        box['aff'], box['nice'] = os.sched_getaffinity(tid), os.getpriority(os.PRIO_PROCESS, tid)
+    t = threading.Thread(target=work)
+    t.start()
+    t.join()
+    assert box['aff'] == {one} and box['nice'] >= 5 and os.sched_getaffinity(0) == before
+
+
+class CutOnFirstUpload(FlakyClient):
+    """ENTER 한 번 3104 · 두 번째 시도의 첫 블록 RPC 도중 interrupt (Codex 18:27 재현)."""
+    def __init__(self, hub_box):
+        super().__init__(1)
+        self.hub_box = hub_box
+
+    def _Call(self, api, parameter):
+        code = super()._Call(api, parameter)
+        if api == 4003 and self.left == 0:
+            self.hub_box[0].interrupt()
+        return code
+
+
+def test_hub_interrupt_during_retry_upload_sends_no_more_blocks(caplog):
+    # 옛 판: 그 RPC 가 돌아온 뒤에도 4003 을 마저 보내고 「voice play ok tries=2」. 새 판: 다음 블록 없이 EXIT, 실패
+    box = [None]
+    client = CutOnFirstUpload(box)
+    hub = box[0] = Hub(client, sleep=lambda s: None)
+    pcm = pcm_of(3.0)  # 블록 여럿
+    assert len(base64.b64encode(sound.to_wav(pcm))) > 2 * B64_BLOCK
+    with caplog.at_level('WARNING', logger='foothold.voice'), pytest.raises(ConnectionError):
+        hub.play(pcm)
+    assert [a for a, _ in client.sent] == [4001, 4001, 4003, 4002]
+    assert 'voice play ok' not in caplog.text and 'voice play cut tries=2' in caplog.text
+
+
+def test_hub_cut_during_the_sound_is_not_ok():
+    # 소리 기다림이 interrupt 로 끊기면 다 낸 것이 아니다 (EXIT 는 보냄)
+    client = FakeClient()
+    hub = Hub(client)
+    hub.cut.wait = lambda timeout=None: True
+    with pytest.raises(ConnectionError):
+        hub.play(pcm_of(0.5))
+    assert [a for a, _ in client.sent][-1] == 4002
+
+
+def test_speaker_keeps_a_stop_in_front_of_an_urgent_line():
+    # 줄에 선 사람 STOP 말을 뒤에 온 urgent 말 (일어섬) 이 버리지 않고, 내는 중인 STOP 을 끊지 않는다
+    started, release, order, cuts = threading.Event(), threading.Event(), [], []
+    def play(pcm):
+        order.append(pcm)
+        if pcm == b'first':
+            started.set()
+            release.wait(2)
+    done = {}
+    sp = runner.Speaker(play, lambda w, ok: None, interrupt=lambda: cuts.append(1))
+    sp.put(b'first', False, None)
+    assert started.wait(2)
+    sp.put(b'stop', False, lambda ok: done.setdefault('stop', ok), urgent=True, keep=True)
+    cuts.clear()
+    sp.put(b'stand', False, lambda ok: done.setdefault('stand', ok), urgent=True)
+    release.set()
+    for _ in range(200):
+        if 'stand' in done:
+            break
+        threading.Event().wait(0.01)
+    assert order == [b'first', b'stop', b'stand'] and done == {'stop': True, 'stand': True}
+    # 내는 중인 소리가 STOP 이면 urgent 말이 끊지 않는다
+    started2, release2 = threading.Event(), threading.Event()
+    def play2(pcm):
+        started2.set()
+        release2.wait(2)
+    cuts2 = []
+    sp2 = runner.Speaker(play2, lambda w, ok: None, interrupt=lambda: cuts2.append(1))
+    sp2.put(b'stop', False, None, urgent=True, keep=True)
+    assert started2.wait(2)
+    cuts2.clear()
+    sp2.put(b'stand', False, None, urgent=True)
+    release2.set()
+    assert cuts2 == []
+
+
+def test_idle_speaker_never_cuts_the_new_stop_itself():
+    # Codex 19:06 P1: 쉬던 실이 새 STOP 을 집은 뒤 put 의 늦은 interrupt 가 그 STOP 을 끊음. 쉴 때는 끊을 앞 소리가 없다
+    cuts, played, done = [], [], {}
+    sp = runner.Speaker(lambda pcm: played.append(pcm), lambda w, ok: None, interrupt=lambda: cuts.append(1))
+    sp.put(b'stop', False, lambda ok: done.setdefault('stop', ok), urgent=True, keep=True)
+    for _ in range(200):
+        if 'stop' in done:
+            break
+        threading.Event().wait(0.01)
+    assert cuts == [] and done == {'stop': True}
+    # 앞 소리 (STOP 아님) 를 내는 중이면 그것만 한 번 끊는다
+    started, release = threading.Event(), threading.Event()
+    def play(pcm):
+        if pcm == b'chat':
+            started.set(); release.wait(2)
+    sp2 = runner.Speaker(play, lambda w, ok: None, interrupt=lambda: (cuts.append(2), release.set()))
+    sp2.put(b'chat', False, None)
+    assert started.wait(2)
+    sp2.put(b'stop', False, None, urgent=True, keep=True)
+    assert cuts == [2]
+
+
+def test_backlog_counts_the_audio_in_the_queue_not_chunks():
+    # 12/03 Go2 X: 가득 찬 줄 (Opus 20 ms × 500) 을 「backlog_s=50.0」 으로 적었다. 실제 소리 길이는 10 s.
+    dds, _, _ = make()
+    for _ in range(499):
+        dds._put(b'\0' * 640)   # 320 표본 = 20 ms
+    dds._put(None)              # 경계 표시는 소리가 아님 (줄은 이제 가득: 500)
+    assert dds.q.full() and dds.backlog_s() == pytest.approx(9.98)
+    dds.flush()
+    assert dds.backlog_s() == 0

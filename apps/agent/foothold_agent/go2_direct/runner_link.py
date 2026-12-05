@@ -8,6 +8,7 @@
 seq 는 CLOCK_MONOTONIC ns (같은 기기라 실행기가 0.5 초 넘은 묶음을 버린다).
 """
 import json
+import math
 import os
 import socket
 import stat
@@ -22,7 +23,11 @@ RESULTS = frozenset({'STARTED', 'IGNORED', 'ACCEPTED'})
 PHASES = frozenset({'high', 'acquiring', 'standing_up', 'policy', 'sitting', 'dog_sitting', 'moving',
                     'damping', 'returning', 'recovering', 'unknown'})
 REASONS = frozenset({'phase', 'remote', 'busy', 'not_stopped', 'stopped', 'stale'})
+# 정책 중 어느 저수준 정책인지 (칩 start · ame2, lead 11/30 23:29). 칸이 없거나 모르는 이름이면 None (모름, 팀장 12/01 00:30).
+# 모르는 이름은 그 칸만 버리고 응답의 나머지 (stopped · 요청 회신) 는 받는다 (reviewer).
+POLICIES = frozenset({'start', 'ame2'})
 TOKEN_FILE = '/tmp/foothold-start-app.token'   # runner_cpp app_input.hpp app_token_path
+REASONS |= {'not_loaded', 'no_map_source', 'pose_stale', 'map_stale', 'depth_stale'}
 
 
 def port_from(env=os.environ):
@@ -38,6 +43,7 @@ class RunnerLink:
         self._sent = OrderedDict()   # seq -> request_id (키 묶음만 · 응답 짝 확인용)
         self._acks = []
         self._status = None
+        self._unknown_policy = None   # 마지막으로 기록한 모르는 정책 이름 (바뀔 때만 다시 기록)
         self._stop_id = 0     # 보낸 STOP 중 가장 새 번호 (그보다 옛 해제는 보내지 않는다)
         self._token = None    # ((st_dev, st_ino, st_mtime_ns), 값)
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -91,6 +97,13 @@ class RunnerLink:
         except OSError:
             pass
 
+    def goal(self, x, y, yaw):
+        """AME-2 실행기의 로컬 goal 패킷 (odom m · rad). 앱 목표점은 이 패킷 대신 Core의 속도 관문을 사용한다."""
+        values = (float(x), float(y), float(yaw))
+        if not all(math.isfinite(v) for v in values) or max(abs(values[0]), abs(values[1])) > 10000 or abs(values[2]) > 2 * math.pi:
+            raise ValueError('goal outside odom range')
+        return self._send(dict(t='goal', x=values[0], y=values[1], yaw=values[2]))
+
     def stop(self, on, stop_id):
         """앱 STOP 묶음 {stop: 1, id} (리모컨 막대보다 앞섬) · 해제 {stop: 0, id}. 실패는 velocity 처럼 삼킨다.
         더 새 STOP 을 이미 보냈으면 옛 해제는 보내지 않는다 (참이면 보냄)."""
@@ -122,20 +135,29 @@ class RunnerLink:
             msg = json.loads(raw)
             seq, result, phase, remote = msg['seq'], msg['result'], msg['phase'], msg['remote']
             stopped = msg['stopped']
-            reason, request_id = msg.get('reason'), msg.get('request_id')
+            reason, request_id, policy = msg.get('reason'), msg.get('request_id'), msg.get('policy')
             if (type(seq) is not int or result not in RESULTS or phase not in PHASES or type(remote) is not bool
                     or type(stopped) is not bool or (reason is not None and reason not in REASONS)):
                 return
         except (ValueError, TypeError, KeyError):
             return
+        if policy is not None and not (type(policy) is str and policy in POLICIES):   # list · dict 도 모름으로
+            unknown = policy if isinstance(policy, str) and len(policy) <= 32 else '?'
+            if unknown != self._unknown_policy:
+                import logging
+                logging.getLogger(__name__).warning('GO2_GAIT_UNKNOWN policy=%r', unknown)
+            self._unknown_policy, policy = unknown, None
+        else:
+            self._unknown_policy = None
         with self._lock:
             if seq > self._seq:
                 return   # 보낸 적 없는 번호
             if self._status is None or seq > self._status['seq']:   # 늦게 온 옛 응답이 새 잠금 상태를 덮지 않게
-                self._status = dict(phase=phase, remote=remote, stopped=stopped, seq=seq, received=self.now())
+                self._status = dict(phase=phase, remote=remote, stopped=stopped, seq=seq, received=self.now(),
+                                    policy=policy)
             if request_id is not None and self._sent.get(seq) == request_id:
                 del self._sent[seq]
-                self._acks.append(dict(request_id=request_id, result=result, reason=reason, phase=phase))
+                self._acks.append(dict(request_id=request_id, result=result, reason=reason, phase=phase, stopped=stopped))
 
     def status(self):
         """마지막 응답의 실행기 상태 (0.2 초 안) 또는 None."""

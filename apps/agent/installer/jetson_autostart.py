@@ -44,8 +44,8 @@ def configure(action, root):
     unit = directory/UNIT
     if unit.is_symlink() or unit.exists() and not unit.is_file():
         raise ValueError('regular user service file required')
-    def systemctl(*args):
-        subprocess.run(['systemctl', '--user', *args], check=True)
+    def systemctl(*args, check=True):
+        subprocess.run(['systemctl', '--user', *args], check=check)
     if action == 'disable':
         systemctl('disable', '--now', UNIT)
         unit.unlink(missing_ok=True)
@@ -61,7 +61,8 @@ def configure(action, root):
     finally:
         temporary.unlink(missing_ok=True)
     systemctl('daemon-reload')
-    systemctl('reset-failed', UNIT)
+    # A first install has no loaded unit to reset ("not loaded", exit 1): only clears an old failure.
+    systemctl('reset-failed', UNIT, check=False)
     systemctl('enable', '--now', UNIT)
     print('자동 시작을 켰습니다. 사용자 로그인 때 연결하며 실패하면 20초 뒤 다시 시도합니다.')
     print('기록: '+str(home/'foothold-robot-run.log'))

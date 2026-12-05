@@ -104,6 +104,15 @@ def test_real_adapter_against_fake_sdk_has_exactly_two_subscribers_and_zero_comm
     assert calls[0][2] == 'eth-test'
 
 
+def test_start_puts_both_state_types_on_the_fixed_layout_decoder_before_dds(monkeypatch):
+    calls, _, _ = fake_sdk(monkeypatch)
+    from foothold_agent import dds_bytes
+    monkeypatch.setattr(dds_bytes, 'install', lambda: calls.append(('install',)))
+    monkeypatch.setattr(dds_bytes, 'fixed', lambda *types: calls.append(('fixed', *(t.__name__ for t in types))))
+    Subscriptions(State(), 'eth0').start()
+    assert [c[:3] for c in calls[:3]] == [('install',), ('fixed', 'LowState_', 'SportModeState_'), ('initialize', 0, 'eth0')]
+
+
 def test_fake_sdk_traps_publisher_and_sport_request_mutations(monkeypatch):
     _, _, forbidden = fake_sdk(monkeypatch)
     # Prove the fake boundary fails if either command-construction mutation is introduced.

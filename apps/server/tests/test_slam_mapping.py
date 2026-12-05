@@ -111,7 +111,7 @@ def agent_mapper(tmp_path,monkeypatch):
     from foothold_agent.link.client import Settings
     mapper=OnboardRuntime(NS(connected=True,link_lost=False,reconnect_required=False),NS(),
         Settings('wss://example.invalid/api/v1/agent/ws','fake'),str(uuid4()),
-        {'FH_MAPPING_POINT_LIO_FRAME':'world_map','FH_MAPPING_CACHE_DIR':str(tmp_path)},
+        {'FH_MAPPING_POINT_LIO_FRAME':'world_map','FH_MAPPING_CACHE_DIR':str(tmp_path),'FH_MAPPING_LEVEL':'false'},
         request=lambda *args:{'accepted':True})
     # Drive progress through the actual HTTP endpoint explicitly; no fake HTTP
     # acknowledgement may clear reset/tiles before the server receives them.

@@ -8,6 +8,7 @@
 sound.Alsa 와 같은 꼴 (chunks · play · close). 본체 소리를 못 쓰면 report('app', 까닭) 로 알린다 (앱 소리 길, A24).
 """
 import base64
+import logging
 import ctypes
 import ctypes.util
 import json
@@ -16,14 +17,24 @@ import threading
 import time
 from array import array
 
-from .sound import CHUNK, RATE, to_wav
+from .sound import CHUNK, CUE_TICK, MIC_DROP, RATE, to_wav
 
 HUB_SERVICE = 'audiohub'
 MIC_TOPIC = 'rt/audiosender'
 ENTER, EXIT, UPLOAD = 4001, 4002, 4003
+log = logging.getLogger('foothold.voice')
 ALLOWED = (ENTER, EXIT, UPLOAD)  # 소리만. 다른 api 는 부르지 않는다.
 B64_BLOCK = 16384  # 순정 앱과 같은 조각 크기 (unitree_webrtc_connect webrtc_audiohub.py)
+# 3104 = unitree_sdk2py RPC_ERR_CLIENT_API_TIMEOUT (손님 쪽 시간 초과, 본체 audiohub 가 바쁨 · 아직 안 뜸). 다시 해 볼 쉼: 0.5 · 1.0 s
+# (세 번까지 · 쉼 합 1.5 s). 한 번 시도가 SetTimeout 5 s 까지 걸릴 수 있어 최악 약 16.5 s 동안 스피커 줄이 막힌다 (urgent 가 끊음).
+BUSY_CODE = 3104
+CUT_CODE = -1  # interrupt() 로 끊김 (본체 코드 아님)
+RETRY_WAITS = (0.5, 1.0)
 SILENCE_S = 3.0  # 이만큼 마이크 조각이 없으면 끊긴 것으로
+# 켜짐 인사 전 기다림: 본체 소리 서비스 (마이크 조각이 오기 시작함) 가 이만큼 살아 있은 뒤에 낸다. 찬 부팅 직후 audiohub 는
+# upload 3104 로 실패하거나 (12/03 앞 부팅 기록) 받고도 소리를 내지 않을 수 있다 (12/03 12:12 켜짐: 실패 줄 없이 안 들림, 미확인).
+SPEAKER_SETTLE_S = 10.0
+MIC_GAP_S = 1.0  # 마이크 조각 (Opus 20 ms) 사이가 이보다 길면 끊긴 것으로 보고 SPEAKER_SETTLE_S 를 처음부터 다시 센다
 
 
 class Opus:
@@ -61,9 +72,14 @@ def down16k(samples, channels):
 class Hub:
     """audiohub megaphone 로 PCM (16 kHz mono) 을 한 번 낸다. 다 낼 때까지 막는다 (Runner 가 그 뒤 마이크를 잠깐 막음)."""
 
-    def __init__(self, client, *, sleep=time.sleep, margin_s=0.3):
+    # 다 올린 뒤 실제 소리가 나기까지 늦음: 12/03 06:53 본체 마이크 실측 71 ~ 435 ms (28 개). 0.3 s 였을 때는 늦음이
+    # 그보다 긴 소리의 끝이 나오기 (4002) 에 잘렸다 (팀장 06:44 「끝이 잘린 소리」). 최대 실측 + 여유로 0.8 s.
+    MARGIN_S = 0.8
+
+    def __init__(self, client, *, sleep=None, margin_s=MARGIN_S):
         self.client, self.sleep, self.margin_s = client, sleep, margin_s
         self.lock = threading.Lock()
+        self.cut = threading.Event()  # interrupt(): 지금 소리의 끝 기다림을 끊고 다음 소리를 곧바로 올린다
         self.calls = []  # (api, code) 기록 (시험 · 진단)
 
     def _call(self, api, param):
@@ -73,22 +89,65 @@ class Hub:
         return code
 
     def play(self, pcm):
+        """소리 하나. audiohub 가 RPC 시간 초과 (3104) 로 거절하면 RETRY_WAITS 만큼 쉬었다 다시 (조정 12/03 18:28: 18:06 · 18:11
+        기록에 upload 3104 세 번 · 말이 사라짐). 그 사이 interrupt() (urgent 말 · 앱 STOP) 가 오면 다시 하지 않고 곧 실패로 돌려 다음 소리
+        차례를 깨지 않는다. 다른 코드는 다시 하지 않음. 결과는 한 줄씩 기록 (성공 · 실패 · 다시 한 수)."""
         wav = to_wav(pcm)
         b64 = base64.b64encode(wav).decode('ascii')
         blocks = [b64[i:i + B64_BLOCK] for i in range(0, len(b64), B64_BLOCK)]
         with self.lock:
-            code = self._call(ENTER, {})
-            if code != 0:
-                raise ConnectionError(f'audiohub enter {code}')
-            try:
-                for i, block in enumerate(blocks, 1):
-                    code = self._call(UPLOAD, {'current_block_size': len(block), 'block_content': block,
-                                               'current_block_index': i, 'total_block_number': len(blocks)})
-                    if code != 0:
-                        raise ConnectionError(f'audiohub upload {code}')
-                self.sleep(len(pcm) / (2 * RATE) + self.margin_s)
-            finally:
-                self._call(EXIT, {})
+            self.cut.clear()
+            for tries, pause in enumerate((*RETRY_WAITS, None), 1):
+                code = self._once(blocks, pcm)
+                if code == 0:
+                    log.warning('voice play ok tries=%d', tries)
+                    return
+                if code == CUT_CODE:  # 끊긴 소리는 다 낸 것이 아니다 (Codex 18:27: 끊긴 STOP 을 ok 로 남김)
+                    log.warning('voice play cut tries=%d', tries)
+                    raise ConnectionError('audiohub cut')
+                if code != BUSY_CODE or pause is None or self.cut.is_set():
+                    log.warning('voice play failed code=%s tries=%d', code, tries)
+                    raise ConnectionError(f'audiohub {code}')
+                log.warning('voice play busy code=%s tries=%d, again in %.1fs', code, tries, pause)
+                if self.sleep is None:
+                    if self.cut.wait(pause):
+                        log.warning('voice play failed code=%s tries=%d (interrupted)', code, tries)
+                        raise ConnectionError(f'audiohub {code}')
+                else:
+                    self.sleep(pause)
+
+    def _once(self, blocks, pcm):
+        """ENTER · 올리기 · 소리 길이만큼 기다림 · EXIT 한 번. 0 이면 낸 것, 아니면 거절 코드 (EXIT 는 늘, ENTER 거절만 빼고).
+        interrupt() 가 오면 새 ENTER · 다음 블록을 보내지 않고, 기다림이 끊기면 CUT_CODE (낸 것으로 치지 않음)."""
+        if self.cut.is_set():
+            return CUT_CODE
+        code = self._call(ENTER, {})
+        if code != 0:
+            return code
+        try:
+            for i, block in enumerate(blocks, 1):
+                if self.cut.is_set():
+                    return CUT_CODE
+                code = self._call(UPLOAD, {'current_block_size': len(block), 'block_content': block,
+                                           'current_block_index': i, 'total_block_number': len(blocks)})
+                if code != 0:
+                    return code
+            wait = len(pcm) / (2 * RATE) + self.margin_s
+            if self.sleep is None:
+                if self.cut.wait(wait):
+                    return CUT_CODE
+            else:
+                self.sleep(wait)
+                if self.cut.is_set():
+                    return CUT_CODE
+            return 0
+        finally:
+            self._call(EXIT, {})
+
+    def interrupt(self):
+        """동작 말 (팀장 12/03 「늦어지면 안 됨」 · Codex 14:33 반려 1): 앞 소리가 끝나기를 기다리지 않는다. 지금 내는 소리의
+        기다림을 끊어 곧 EXIT 하고, 다음 play (동작 말) 가 바로 ENTER · 올리기를 한다. 본체가 앞 소리를 그 순간 끊는지는 실기 미확인."""
+        self.cut.set()
 
 
 def sdk_open(nic):
@@ -112,6 +171,11 @@ def sdk_open(nic):
 class Go2Dds:
     """본체 마이크 (rt/audiosender) · 본체 스피커 (audiohub). 키 · 순정 앱 연결과 상관없음."""
 
+    heard_since = None  # 마이크 조각이 끊김 없이 오기 시작한 때 (본체 소리 서비스가 살아 있다는 표시)
+    heard_at = None  # 마지막 마이크 조각을 받은 때
+    # 11/29 실기: 늘 나는 소음 RMS ~360 · 1 m 말 RMS 540~770 (+6 dB). 바닥 + 12 dB 로는 못 잡음.
+    segmenter_opts = {'margin_db': 4.5, 'warm_s': 1.0, 'relearn': True}
+
     def __init__(self, nic='enP8p1s0', *, report=lambda source, code: None, open_dds=None, decoder=Opus,
                  now=time.monotonic, silence_s=SILENCE_S):
         self.report, self.now, self.silence_s = report, now, silence_s
@@ -119,10 +183,12 @@ class Go2Dds:
         self.closed = threading.Event()
         self.q = queue.Queue(maxsize=500)  # 10 s
         self.hub = None
+        self.speaker_ok = True
+        self.dropped = self._requeue_boundary = False
         try:
             client, subscribe = (open_dds or sdk_open)(nic)
-            self.decoder = decoder()
             self.hub = Hub(client)
+            self.decoder = decoder()
             self.sub = subscribe(self._on_packet)
         except Exception:  # SDK · libopus 없음 · DDS 안 됨: 앱 소리 길
             self.sub = None
@@ -142,36 +208,103 @@ class Go2Dds:
         except Exception:
             return
         if pcm:
+            t = self.now()
+            # 조각 사이가 MIC_GAP_S 넘게 비면 처음부터 다시 센다 (Codex 12:39 반려 2: 큐가 비는 길을 거치지 않은 공백도)
+            if self.heard_since is None or self.heard_at is None or t - self.heard_at > MIC_GAP_S:
+                self.heard_since = t
+            self.heard_at = t
+            self._put(pcm)
+
+    def _put(self, item):
+        """가득 차면 가장 오래된 소리를 버리고 새것을 넣는다 (새 정지 말을 살림). 버렸으면 끊김 (b'') 을 알린다 (Codex 7 차 P1)."""
+        while True:
             try:
-                self.q.put_nowait(pcm)
-            except queue.Full:  # 받아쓰기가 밀리면 오래된 소리는 버린다
-                pass
+                self.q.put_nowait(item)
+                return
+            except queue.Full:
+                try:
+                    old = self.q.get_nowait()
+                except queue.Empty:
+                    continue
+                if old is None:  # 경계 표시는 버리지 않고 앞으로 (아래에서 다시 넣음)
+                    self._requeue_boundary = True
+                self.dropped = True
+
+    def boundary(self):
+        """Runner: 조종권 · 정지 세대가 바뀜. 지금까지 쌓인 소리 뒤에 경계 (None) 를 넣는다."""
+        self._put(None)
 
     def chunks(self):
-        if self.sub is None:
+        if self.hub is None:
             return
         buf, last = b'', self.now()
         while not self.closed.is_set():
+            if self.dropped or self._requeue_boundary:
+                self.dropped, buf = False, b''
+                yield MIC_DROP  # 소리를 버렸음: 앞뒤를 한 말로 잇지 않게 (깨운 창은 닫지 않음 · wake-1203)
+                if self._requeue_boundary:
+                    self._requeue_boundary = False
+                    yield None
             try:
-                buf += self.q.get(timeout=0.2)
+                item = self.q.get(timeout=0.2)
+                if item is None:
+                    yield None
+                    continue
+                buf += item
             except queue.Empty:
-                if self.now() - last > self.silence_s:
+                if self.sub is not None and self.now() - last > self.silence_s and self.state != ('app', 'lost'):
+                    self.heard_since = None  # 소리 서비스가 다시 살아날 때부터 다시 센다
                     self._set('app', 'lost')
+                    buf = b''
+                    yield b''  # 끊김 알림 (Runner 가 듣던 말을 버림)
+                else:
+                    yield CUE_TICK
                 continue
             last = self.now()
-            self._set('go2', None)
+            if self.speaker_ok:
+                self._set('go2', None)
             while len(buf) >= CHUNK * 2:
                 yield buf[:CHUNK * 2]
                 buf = buf[CHUNK * 2:]
 
+    def speaker_ready(self, settle_s=SPEAKER_SETTLE_S):
+        """켜짐 인사를 내도 되나: 스피커 손님이 있고 마이크 조각이 settle_s 넘게 오고 있음 (본체 소리 서비스가 다 뜸)."""
+        since, at, t = self.heard_since, self.heard_at, self.now()
+        return (self.hub is not None and since is not None and at is not None and t - at <= MIC_GAP_S
+                and t - since >= settle_s)
+
     def play(self, pcm):
-        if self.hub is not None:
+        """대답 소리. 마이크 소리는 비우지 않는다 (Runner 가 마이크 스레드 대답일 때만 flush · Codex 6 차 P2).
+        스피커가 받지 않으면 앱 소리 길로 알리고, 다음에 낼 수 있을 때까지 「본체」 로 되돌리지 않는다."""
+        if self.hub is None:
+            return
+        try:
             self.hub.play(pcm)
-            while True:  # 내 대답이 마이크로 다시 들어온 것은 버린다
-                try:
-                    self.q.get_nowait()
-                except queue.Empty:
-                    break
+        except Exception:
+            self.speaker_ok = False
+            self._set('app', 'speaker_error')
+            raise
+        if not self.speaker_ok:
+            self.speaker_ok = True
+            self._set('go2', None)
+
+    def interrupt(self):
+        if self.hub is not None:
+            self.hub.interrupt()
+
+    def backlog_s(self):
+        # 줄의 조각은 Opus 한 묶음 (20 ms · 320 표본) 이라 CHUNK (0.1 s) 로 세면 5 배로 부풀었다 (12/03 Go2 X 「backlog_s=50.0」 = 줄 가득 500 개 = 10 s).
+        with self.q.mutex:
+            return sum(len(item) for item in self.q.queue if item) / 2 / RATE
+
+    def flush(self):
+        """쌓인 마이크 소리를 버린다 (Runner: 조종권 · 정지 세대가 바뀌면)."""
+        while True:
+            try:
+                if self.q.get_nowait() is None:
+                    self._requeue_boundary = True  # 경계는 지우지 않는다
+            except queue.Empty:
+                break
 
     def close(self):
         self.closed.set()

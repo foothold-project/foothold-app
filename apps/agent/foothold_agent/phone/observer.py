@@ -8,7 +8,7 @@ from copy import deepcopy
 from foothold_agent.link.session import Session, Effects, MAX_BUFFER, SAFETY_EVENTS
 from foothold_agent.link.history import History
 from foothold_agent.link.metrics import GAIT_MESSAGE, advertised, attach, gait_message
-from foothold_agent.safety.lock_log import HOLD_CAUSES, server_cause
+from foothold_agent.safety.lock_log import HOLD_CAUSES, SCREEN_END_CAUSES, STALE_CAUSES, TAKEN_CAUSES, server_cause
 from .tickets import json_object, uuid
 from .protocol import sequence
 from foothold_agent.voice.actor import qr_wait
@@ -59,10 +59,12 @@ class Observer:
     def _hold(self, f):
         """A server STOP / lease null that only stands the robot: a normal handover (11/28 19:24). On a
         simulation robot every named server cause but a person's STOP (owner 11/28 23:08: a screen login
-        running out, a lost screen, a revoke): zero and stand, no latch. user_stop and a cause-less
-        (legacy) STOP still latch. A real robot keeps its latches."""
+        running out, a lost screen): zero and stand, no latch. user_stop, a cause-less (legacy) STOP and
+        a person taking the lease away (TAKEN_CAUSES, mai 12/01 02:15) still latch. A real robot keeps its latches,
+        except a closed screen (SCREEN_END_CAUSES: login ended, overload close, mai 12/01 02:20), which stands both."""
         cause = server_cause(f)
-        return cause in HOLD_CAUSES or (self.phone.simulation is True and cause not in ('user_stop', 'unknown'))
+        return cause in HOLD_CAUSES | STALE_CAUSES | SCREEN_END_CAUSES or (
+            self.phone.simulation is True and cause not in ('user_stop', 'unknown', *TAKEN_CAUSES))
 
     @property
     def run(self):
@@ -249,6 +251,8 @@ class Observer:
                     self.goal.cancel(f['reason'], f.get('goal_id'))
             elif f.get('t') == 'cmd' and self.connected:
                 self._server_cmd(f)
+            elif f.get('t') == 'voice.settings' and self.connected:
+                self.phone.session.voice_settings_frame(f)  # 주기 알림 설정: 음성 Actor 가 Hub Session 에서 읽는다
             elif f.get('t') == 'limits' and self.connected:
                 self.phone.session.limits(f)  # 로봇별 속도 상한: 시뮬 자식을 움직이는 Hub Session 의 Core 가 자른다
             elif f.get('t') == 'ping':

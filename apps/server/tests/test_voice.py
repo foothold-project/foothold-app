@@ -52,6 +52,8 @@ def test_result_shapes():
     assert (pair.command, pair.drive, pair.run_op, pair.posture) == ('pair_qr', None, None, None)
     assert 'QR 등록' in V.PROMPT
     assert '엎드려' in V.PROMPT and '상태' in V.PROMPT
+    # 12/03: 「앞으로」 가 없어 서버만 「아트로」 로 적음. 낱말표의 이동 말이 안내 글에 다 있어야 (Jetson 줄에서 합침)
+    assert all(w in V.PROMPT for w in ('앞으로', '앞으로 가', '뒤로 가', '돌아', '전진'))
     unknown = V.result('안녕하세요', None)
     assert (unknown.command, unknown.drive, unknown.run_op, unknown.posture) == (None, None, None, None)
     assert 'action' not in unknown.model_dump(mode='json')

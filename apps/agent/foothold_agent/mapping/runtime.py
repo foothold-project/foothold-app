@@ -1,4 +1,5 @@
 """Latest-only inputs and independent acquisition/HTTP workers; never motion outputs."""
+from foothold_agent import USER_AGENT
 import asyncio
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -126,7 +127,7 @@ class MappingRuntime:
 
     def http(self, session, suffix, data):
         request = Request(self.base + session + '/' + suffix, data=data, method='POST', headers={
-            'Authorization': 'Bearer ' + self.settings.token,
+            'User-Agent': USER_AGENT, 'Authorization': 'Bearer ' + self.settings.token,
             'Content-Type': 'application/json' if suffix in ('progress', 'bundle') else 'application/octet-stream'})
         opener = build_opener(ProxyHandler({}))
         try:
@@ -361,9 +362,9 @@ class MappingRouter:
             enabled=enabled or (lambda: False), local_enabled=local_enabled, command_allowed=command_allowed)
         self.legacy_task = None
 
-    def command(self, frame):
+    def command(self, frame, refuse=None):
         if frame.get('source') in SOURCES:
-            self.onboard.command(frame)
+            self.onboard.command(frame, refuse=refuse)
         elif frame.get('source') in (None, 'legacy'):
             if self.legacy_task is None:
                 self.legacy_task = asyncio.create_task(self.legacy.run())

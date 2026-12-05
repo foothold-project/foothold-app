@@ -36,6 +36,8 @@ constexpr auto names(const std::array<Tensor, N>& tensors) {
     return result;
 }
 
+}
+
 std::string sha256(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::binary);
     if (!file) throw std::runtime_error("cannot read model: " + path.string());
@@ -60,6 +62,7 @@ std::string sha256(const std::filesystem::path& path) {
     return result;
 }
 
+namespace {
 // Canonical bundles the runner accepts (file stem, map_off SHA-256, map_on SHA-256).
 struct Canon {
     const char* stem;

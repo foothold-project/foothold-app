@@ -4,65 +4,887 @@
 켜기: FOOTHOLD_VOICE_NAME (부를 이름, 쉼표로 여럿) 이 있을 때만 (attach). 없으면 아무것도 하지 않는다.
 """
 import asyncio
+import hashlib
 import logging
 import os
+import queue
 import re
 import threading
 import time
 
+from foothold_agent.safety.core import BOOT_LOCK_CAUSES
+
+from .. import cores
 from . import sound
 from .actor import Actor
 from .relay import Relay, RelayError, origin_from_ws
-from .wake import STOP_WORDS, Flow, Segmenter, stop_said
+from .wake import STOP_WORDS, Flow, Segmenter, flat, match, stop_said
 
 log = logging.getLogger('foothold.voice')
 REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupported': 'refused',
          'held': 'refused', 'run_active': 'refused', 'latched': 'refused', 'interrupted': 'stopped',
-         'refused': 'refused', 'stale': 'refused', 'qr_wait': 'refused', 'no_lease': 'refused',
-         'server_error': 'error'}  # qr_wait: 대기만 켬, QR 은 앱 로봇 추가 화면에서 읽기 (reviewer U4 · 6e0fd39c)
+         'refused': 'refused', 'stale': 'refused', 'gate_closed': 'refused',
+         'qr_wait': 'refused', 'server_error': 'error',  # qr_wait: 대기만 켬, QR 은 앱 로봇 추가 화면에서 읽기 (reviewer U4 · 6e0fd39c)
+         'sent': 'sent', 'no_lease': 'no_lease',  # sent.wav 「네, 화면으로 보냈어요」 · no_lease.wav (없으면 묶음 소리)
+         # 상태 알려줘: status_<무엇>.wav (없으면 status.wav · 그것도 없으면 묶음 소리). 「했습니다」 로 대신하지 않는다.
+         **{'status_' + k: 'status' for k in ('ready', 'latched', 'gate_closed', 'run_active', 'held', 'waiting')}}
+# 앱으로 보내는 대답 (go2_direct · voice_reply_output == app): 계약 VoiceReplyCue 와 같은 여섯 가지.
+APP_CUES = ('wake', 'done', 'stopped', 'unknown', 'refused', 'error')
+APP_CUE = {'sent': 'done', 'no_lease': 'refused', 'status': 'done'}
+# 알림 말 (팀장 11/30 00:26): 이름 → (글, 소리 파일 이름 차례). 파일은 FOOTHOLD_VOICE_REPLIES 폴더의 <이름>.wav (16 kHz mono).
+# 앞에서부터 처음 있는 파일을 낸다. 하나도 없으면 소리 없이 기록만 (삑 소리로 대신하지 않음).
+# 켜짐 인사는 로봇 상태가 처음 신선해진 뒤 이만큼 기다린다. 본체 부팅 끝을 알리는 읽을 수 있는 신호가 없다
+# (12/03 12:12 찬 부팅: 마이크 12:12:44 흐름 · 일어섬 (motion_state 1002 → 100) 은 그 뒤 십여 초, 그 사이 본체 부팅 · 일어섬 소리).
+# 그때 낸 인사는 실패 줄 없이 안 들렸다. 일어섬 끝 + 여유로 30 s. 에이전트만 다시 켤 때도 30 s 늦게 인사한다.
+READY_BOOT_DELAY_S = 30.0
+READY_RETRY_S = 3.0  # 「준비됐습니다」 를 스피커가 거절했을 때 다시 해 보는 간격
+
+CUES = {
+    'ready': ('풋홀드, 준비됐습니다', ('ready',)),     # 에이전트가 뜨고 로봇 상태가 처음 신선할 때 한 번 (프로세스마다)
+    'policy': ('정책을 켰습니다', ('cue-policy',)),     # policy_running 꺼짐 → 켜짐
+    'stop': ('정지했습니다', ('cue-stop', 'stopped')),
+    'remote': ('리모컨을 사용하여 조종 중입니다.', ('why-remote',)),  # 손 리모컨 조종이 시작됨 (계속 만지는 동안은 한 번)  # 사람 STOP (latch_cause user_stop) 으로 새로 잠김. 말로 한 정지는 그 대답만
+    'mission': ('임무를 시작합니다', ('cue-mission',)),  # 임무 (runs.active) 시작
+    # 주기 알림 (팀장 11/30 22:40): 쉬는 중 · 임무 중에 주기마다. 주기는 마지막으로 실제로 낸 주기 말 (켜질 때 인사 포함) 부터
+    'idle': ('풋홀드, 준비됐습니다', ('ready',)),
+    'running': ('풋홀드, 임무 중입니다', ('mission-active',)),
+    'registered': ('로봇이 풋홀드에 등록되었습니다', ('registered',)),  # 등록 (QR · 코드 페어링) 을 마친 프로세스에서 한 번
+    # 일어섬 (팀장 12/03 17:50): 리모컨 L2+A (순정 · 저수준) 또는 앱 일어서기 단추. 켜짐 인사와 같은 소리 (ready.wav).
+    # 한 번 일어설 때 한 번: 낸 뒤에는 선 것을 보고 다시 STAND_REARM_S 넘게 엎드려야 다음 일어섬 말 (_stand_track · _stand_cue).
+    'stand': ('풋홀드 준비됐습니다', ('ready',)),
+    # 걸음 모드 (팀장 12/03 04:23): 명령을 받은 때가 아니라 걸음 칩 (앱 칩과 같은 실측 값) 이 새 모드로 GAIT_SETTLE_S 머문 때.
+    # 요청이 거절 · 실패하고 칩이 그대로면 실패 말. 실기 스피커만 (actor.gait_cues: 시뮬 · 데모는 두 칸이 비어 말 없음).
+    'gait-classic': ('클래식 모드, 준비 완료했습니다.', ('gait-classic',)),
+    'gait-sport': ('스포츠 모드, 준비 완료했습니다.', ('gait-sport',)),
+    'gait-start': ('스타트 모드, 준비 완료했습니다.', ('gait-start',)),
+    'gait-ame2': ('에이엠이 투 모드, 준비 완료했습니다.', ('gait-ame2',)),
+    'gait-failed': ('모드 전환을 실패했습니다. 현재 모드를 유지합니다.', ('gait-failed',)),
+    # 상태 알림 말 (팀장 12/03 13:30 「QR · Wi-Fi 등록 등 설계 논의한 멘트도」, voice-list-0732.md 3 절). 실기 설치 길
+    # (SessionActor.cues 의 lease · server · battery) 만. 시뮬 · 데모 Hub 는 칸이 없어 말 없음.
+    'mission-done': ('임무를 완료했습니다.', ('mission-done',)),        # 임무 끝 (잠김 없이)
+    'mission-stopped': ('임무를 중단했습니다.', ('mission-stopped',)),  # 임무 끝 + 정지 잠김
+    'unlatched': ('정지 잠금을 해제했습니다.', ('unlatched',)),
+    'control-start': ('조종을 시작하겠습니다.', ('control-start',)),    # 앱이 조종권을 쥠
+    'control-end': ('조종을 종료하겠습니다.', ('control-end',)),        # 앱 조종권이 풀림
+    'server-lost': ('서버 연결이 끊어졌습니다. 다시 연결하겠습니다.', ('server-lost',)),
+    'server-ok': ('서버에 연결되었습니다.', ('server-ok',)),            # 끊김을 말한 뒤 다시 붙음
+    'battery-low': ('배터리가 부족합니다. 충전이 필요합니다.', ('battery-low',)),
+    'battery-critical': ('배터리가 매우 부족합니다. 바로 충전해 주세요.', ('battery-critical',)),
+    # 팀장 12/03 19:55: 임무 재개 · 다음 임무 · 복귀 · 스캔 시작 · 마침 (실기 설치 길 칸 run_status · run_step · run_ending · scan).
+    'mission-resume': ('임무를 재개하겠습니다.', ('mission-resume',)),          # 멈춘 (PAUSED) 실행이 다시 감
+    'mission-next': ('다음 임무를 시작하겠습니다.', ('mission-next',)),        # 웨이포인트 하나를 마치고 다음으로
+    'return-start': ('충전 위치로 복귀하겠습니다.', ('return-start',)),        # 끝 자리로 감 (마지막 뒤 · 화면 복귀)
+    # 스캔 시작: 에이전트가 Classic 으로 바꾸고 2010 을 본 뒤 지도 길이 start 를 받은 때. 그 Classic 의 걸음 말은 이 말이 대신한다.
+    'scan-start': ('클래식 모드, 준비 완료했습니다. 지도 스캔을 시작하세요.', ('scan-start',)),
+    'scan-go': ('지도 스캔을 시작하세요.', ('scan-go',)),  # 바로 앞 SCAN_CLASSIC_S 안에 gait-classic 을 이미 말함
+    'scan-done': ('지도 스캔을 완료했습니다. 후처리를 통해서 지도를 보정하여 업데이트 하겠습니다.', ('scan-done',)),  # 저장 요청
+}
+BATTERY_LOW, BATTERY_CRITICAL, BATTERY_REARM = 20.0, 10.0, 5.0  # %, 다시 알리려면 문턱 + 5 % 위로 올라오거나
+# 충전 시작 (팀장 12/03 19:55 「충전 시작 뒤 다시 내려가면 다시」): Go2 X 는 충전 중 표시가 없어 (켠 채 충전 안 됨 · 배터리 교체)
+# 마지막 알림 뒤 가장 낮았던 값보다 이만큼 오르면 충전으로 보고 다시 연다. 1 % 흔들림으로는 열리지 않게 2 %.
+BATTERY_CHARGE_RISE = 2.0
+# 스캔 시작 말과 걸음 말 (gait-classic) 은 이 안에서 하나만 (8 초 겹침, STAND_GAP_S 와 같은 값)
+SCAN_CLASSIC_S = 8.0
+CUE_GAP_S = 10.0  # 같은 알림 말은 이만큼 안에 다시 내지 않는다 (정책 깜빡임)
+# 걸음 모드 말 묶기: 칩이 이만큼 그대로여야 말한다. 잇따라 바꾸면 마지막에 머문 모드 하나만, 실패 뒤 곧 성공하면 성공 말만.
+GAIT_SETTLE_S = 0.5  # 팀장 12/03 15:54: 1.5 → 0.5 초
+# 일어섬 한 번 = 말 한 번 (Codex 18:27 반려: 5 초 틈은 늦게 선 같은 일어섬을 두 번, 빠른 두 일어섬을 한 번 냈다).
+# 말을 내면 잠그고, 그 뒤 '위' 를 본 다음 '아래' 가 STAND_REARM_S 머물러야 다시 연다. 서지 못하고 (취소 · 거절) STAND_WAIT_UP_S
+# 가 지나면 '아래' 머묾만으로 연다. 그리고 어느 길이든 마지막 ready 소리 (켜짐 인사 · 일어섬) 뒤 STAND_GAP_S 안에는 다시 말하지 않는다 (조정 19:21).
+# 잇단 '아래' 표본만 센다: 표본 없음 · 사이 단계 (None) 가 끼면 처음부터 (Codex 19:06: 표본 없는 2 초가 두 0.1 s 아래 사이에 들어가 열림).
+STAND_REARM_S = 0.4  # 1001 <-> 1002 흔들림 (0.1 s) 의 네 배 · 실측 0.6 s 아래 뒤 일어섬도 셈 (Codex 19:06: 1.0 s 면 빠짐)
+STAND_WAIT_UP_S = 20.0
+STAND_GAP_S = 8.0
+READY_SOUND = ('ready', 'stand', 'idle')  # 같은 음원 (ready.wav): 켜짐 인사 · 일어섬 · 쉬는 중 주기 안내는 8 초 제한 하나 (조정 19:26)
+STAND_HANDOVER_S = 20.0  # 실행기가 순정으로 넘긴 뒤 (go2_direct.gait.DEADLINE_S 와 같음) 순정이 다시 세우는 것은 일어섬 말이 아님
+TICK_S = 0.2  # 알림 실이 로봇 상태를 보는 간격 (마이크 조각이 없을 때의 CUE_TICK 과 같음)
+_UNSEEN = object()
+# 앱 동작 단추 일곱 (팀장 12/03 04:28): 로봇이 받아 시작한 때 한 마디, 못 하면 못 함 말 하나 (act-no) + 까닭 한 마디.
+# 글귀는 팀장 12/03 07:25 (동작 끝은 펌웨어가 알려 주지 않아 받아 시작한 같은 자리). 못 함 말은 동작마다 따로 하지 않고 하나.
+# 동작 · 자세 이름 → 시작 말. 소리 파일은 act-<이름>.wav · 못 함은 act-no.wav.
+# 일어서기 (stand) 시작 말은 팀장 12/03 17:50 「앱 해당 단추도 준비됐습니다」: 리모컨 일어섬과 같은 'stand' 알림 말로 낸다 (_act_track).
+ACT = {'sit': '앉아서 대기하겠습니다.', 'stand': CUES['stand'][0], 'lie': '엎드려 잠시 대기하겠습니다.',
+       'stretch': '(하품) 잠시 몸을 풀고 다시 준비하겠습니다.', 'shake': '만나서 반갑습니다.',
+       'heart': '사랑합니다. 제 하트를 받아주세요.', 'greet': '놀라지 마세요. 반가움의 표현이에요.'}
+# 동작 말 소리 차례 (있는 파일만 잇는다). 기지개: 하품 (act-stretch, 팀장 판단 전 후보) 뒤 멘트 (팀장 12/03 12:42 「잠시 몸을 풀고
+# 다시 준비하겠습니다.」). 하품을 빼려면 Jetson 의 act-stretch.wav 만 지운다.
+ACT_PARTS = {'stretch': ('act-stretch', 'act-stretch-say')}
+ACT_NO = '지금은 동작을 할 수 없습니다.'
+ACT_OF = {'Sit': 'sit', 'StandUp': 'stand', 'RiseSit': 'stand', 'stand_up': 'stand', 'StandDown': 'lie', 'stand_down': 'lie',
+          'Stretch': 'stretch', 'Hello': 'shake', 'Heart': 'heart', 'Greet': 'greet'}
+# 받아 시작함 (동작 끝 확인은 펌웨어가 알려 주지 않음): 동작은 순정 SDK 접수 · 실행기가 그 키로 상태를 바꿈 (일감을 줄에 넣은
+# RUNNING STARTED 는 아직 아님). 자세는 자세 일감 시작 (SDK 접수를 따로 적지 않음) · 실행기 키 · 앉음에서 RiseSit 접수.
+ACT_STARTED = {'action_result': {'SDK_ACCEPTED', 'RUNNER_STARTED'},
+               'posture_result': {'STARTED', 'SDK_ACCEPTED', 'RUNNER_STARTED'}}
+# 까닭 한 마디 (why-<이름>.wav). 동작 · 자세 · 걷기 거절 코드 → 이름. 표에 없는 것은 'robot'.
+WHY = {'held': '현재 조종권이 없습니다. 조종권 요청을 진행하세요.', 'moving': '현재 움직이는 중입니다.',
+       'remote': '리모컨을 사용하여 조종 중입니다.', 'busy': '다른 동작을 수행하고 있습니다.',
+       'posture': '지금 자세에서는 할 수 없습니다.', 'latched': '정지 잠금 모드가 활성화되어 있습니다.',
+       'mode': '현재 모드에서는 진행할 수 없습니다.', 'robot': '로봇이 수신할 수 없습니다.'}
+WHY_OF = {**dict.fromkeys(('NOT_AUTHORIZED', 'AUTHORITY_LOST', 'LEASE_CHANGED', 'DISCONNECTED'), 'held'),
+          **dict.fromkeys(('MOVING', 'STALE_STATE'), 'moving'), 'REMOTE_ACTIVE': 'remote',
+          **dict.fromkeys(('BUSY', 'DUPLICATE', 'SDK_BUSY'), 'busy'),
+          **dict.fromkeys(('STANDING_REQUIRED', 'POSTURE_CHANGED', 'RUNNER_IGNORED_PHASE', 'RUNNER_IGNORED_NOT_STOPPED'), 'posture'),
+          **dict.fromkeys(('LATCHED', 'RUNNER_IGNORED_STOPPED'), 'latched'),
+          **dict.fromkeys(('START_ACTIVE', 'LOWLEVEL_UNSUPPORTED', 'FACTORY_UNSUPPORTED', 'UNSUPPORTED', 'RUNNER_NOT_CONNECTED',
+                           'MODE_READ_ONLY'), 'mode'),
+          'RUNNER_IGNORED_REMOTE': 'remote', 'RUNNER_IGNORED_BUSY': 'busy'}
+# 알아들음 말을 내는 명령 (ack-<명령>.wav → ack.wav). 정지는 정지 길이 바로 대답, 상태는 그 답이 곧 대답.
+ACK = ('forward', 'back', 'left', 'right', 'turn_left', 'turn_right', 'turn_around', 'resume', 'return', 'sit', 'stand',
+       'lie_down')
+ACT_QUIET = {'STOPPED'}  # 정지로 끊김: 「정지했습니다」 가 말한다
+ACT_GAP_S = 3.0  # 같은 동작 말을 이만큼 안에 다시 내지 않는다 (같은 단추 잇따라 누름)
+# 주기 알림 설정: 서버 로봇 설정 (voice.settings 프레임 · Session.voice_settings). 없거나 틀리면 이 값.
+PERIODIC_DEFAULT = {'periodic_enabled': True, 'periodic_min': 60, 'quiet_hours': None}
+PERIODIC_MIN_RANGE = (5, 720)
+QUIET_RE = re.compile(r'([01][0-9]|2[0-3]):([0-5][0-9])-([01][0-9]|2[0-3]):([0-5][0-9])')
+
+
+def quiet_span(spec):
+    """'HH:MM-HH:MM' (로봇 쪽 지역 시각, 자정을 넘을 수 있음) → (시작 분, 끝 분). 틀리거나 시작 = 끝이면 None."""
+    m = QUIET_RE.fullmatch(spec) if isinstance(spec, str) else None
+    if m is None:
+        return None
+    start, end = int(m[1]) * 60 + int(m[2]), int(m[3]) * 60 + int(m[4])
+    return None if start == end else (start, end)
+
+
+def in_quiet_hours(spec, minute):
+    span = quiet_span(spec)
+    if span is None:
+        return False
+    start, end = span
+    return start <= minute < end if start < end else (minute >= start or minute < end)
+
+
+def periodic_settings(raw):
+    """서버 값 → 쓸 값. 칸마다 형식 · 범위를 보고, 틀린 칸은 기본값."""
+    raw = raw if isinstance(raw, dict) else {}
+    out = dict(PERIODIC_DEFAULT)
+    if type(raw.get('periodic_enabled')) is bool:
+        out['periodic_enabled'] = raw['periodic_enabled']
+    period = raw.get('periodic_min')
+    if type(period) is int and PERIODIC_MIN_RANGE[0] <= period <= PERIODIC_MIN_RANGE[1]:
+        out['periodic_min'] = period
+    if quiet_span(raw.get('quiet_hours')) is not None:
+        out['quiet_hours'] = raw['quiet_hours']
+    return out
+
+
+def local_minute():
+    t = time.localtime()
+    return t.tm_hour * 60 + t.tm_min
+
+
+# 받아쓰기 창 (Mel 프레임 · 10 ms). faster-whisper 는 한 마디를 늘 30 초 (3000) 로 채워 인코더에 넣어, 1 초 말도 30 초 몫을 계산한다
+# (Go2 X 12/03 「헤이 풋홀드」 받아쓰기 13.4 ~ 16.2 s · 코어 하나 nice +10, owner-0124/wake-1203/REPORT.md).
+# 판정은 기본 30 초 창 그대로 (정지가 속도보다 먼저). 짧은 창 A/B (ai-lx01 small int8 스레드 1, Codex WAV 21 + DDS 반례 6 + A24 10 을
+# 기본 · DDS 분절 · Runner 와 같은 normalize, wake-1203/REPORT-FIX.md):
+# - 말 구간 창 (말 + 0 · 1 · 3 s): 되풀이 · 안내 글 되읽기 · 「멈춰」 를 「만」 으로 적어 정지 넷 놓침, 되풀이 온도 재시도로 「헤이 풋홀드」 가 더 느림
+# - 20 초 창: 정지 셋 놓침. doubtful 이면 30 초로 다시 받아쓰면 정지 놓침 0 이나 헛깨움 녹음 (false-ack) 둘에서 깨움이 됨
+# 그래서 20 초 창은 FOOTHOLD_VOICE_DECIDE_FRAMES=2000 으로만 켠다 (팀장 판단 · 기본 끔).
+DECIDE_FRAMES = 3000
+NEAR = 0.5   # 이 점수 넘게 「헤이 <이름>」 비슷하면 (깨움 문턱 아래) 30 초 창으로 다시
+_PROMPT_WORDS = ('멈춰', '정지', '전진', '앞으로가', '뒤로가')   # Local.prompt 낱말 (셋 넘게 나오면 되읽음)
+WAKE_MAX_TOKENS = 64   # 6 초 말에 넉넉함. 창이 짧아 같은 말을 되풀이할 때 끝없이 이어 쓰지 않게 (온도 재시도는 그대로)
+
+
+WINDOW = [3000]   # 지금 창. Local 이 run_lock 안에서 decide_frames 로 바꾸고 끝나면 3000 으로 되돌린다
+
+
+def doubtful(text, names, threshold=0.75):
+    """짧은 창 글을 믿지 않을 때 (30 초 창으로 다시): 되풀이 · 안내 글 되읽기 · 정지 낱말이 있는데 정지로 안 봄 · 빈 글 ·
+    깨움 문턱 아래 이름 비슷함 · 이름 뒤 한 글자."""
+    f = flat(text)
+    if sum(w in f for w in _PROMPT_WORDS) >= 3 or re.search(r'(.{2,})\1', f):
+        return True
+    if stop_said(text, names, threshold):
+        return False
+    if any(w in f for w in STOP_WORDS):
+        return True   # 정지가 속도보다 먼저 (Codex DDS 반례: 짧은 창이 이름을 틀려 정지가 무시로)
+    hit = match(text, names, threshold, greeting=True)
+    if hit is None:
+        return not f or match(text, names, NEAR, greeting=True) is not None   # 빈 글 (DDS 반례 「헤이 풋홀드, 멈춰」 → '')
+    return 0 < len(flat(hit[1])) < 2   # 이름 뒤 한 글자 (「헤이 풋홀드먼」 = 「멈춰」 를 잘라 적음)
+
+
+def short_window():
+    """faster-whisper 의 인코더 채우기 (pad_or_trim, 3000 고정) 를 WINDOW 까지로. 이 프로세스의 받아쓰기는 Local 하나뿐이다.
+    모르는 판 (함수가 없음) · 이미 감쌈이면 그대로 둔다 (그때는 30 초 창)."""
+    import faster_whisper.transcribe as fwt
+    from faster_whisper.audio import pad_or_trim
+    if getattr(fwt, 'pad_or_trim', None) is not pad_or_trim:
+        log.warning('voice short window off: unknown faster-whisper')
+        return False
+
+    def pad(array, length=3000, *, axis=-1):
+        return pad_or_trim(array, min(length, WINDOW[0]), axis=axis)
+    fwt.pad_or_trim = pad
+    return True
+
+
+STT_NICE = '0'   # 받아쓰기 실 기본 nice (FOOTHOLD_VOICE_STT_NICE). +5 는 앱 STOP 이득이 흔들림 크기뿐이고 깨움을 1~2 s 늦춰 0 (go2x-sense-1203 REPORT-FIX 6 · 7 절)
+
+
+class SttThread:
+    """받아쓰기 전용 실 (팀장 19:3x · REPORT.md 3-1: 바쁜 코어 1 · nice +10 에서 돌 수 있을 때 61 % 만 CPU 를 받았다).
+    attach 가 (nice 0 인) Hub 루프 실에서 만든다: 마이크 실 (nice +10) 에서 생긴 실은 nice 를 낮출 수 없다 (RLIMIT_NICE).
+    모델 · ctranslate2 일꾼도 이 실 안에서 생겨 같은 코어를 물려받는다."""
+
+    def __init__(self, cpus=None, nice=None):
+        self.q = queue.Queue()
+        threading.Thread(target=self._run, args=(cpus, nice), name='fh-voice-stt', daemon=True).start()
+
+    def _run(self, cpus, nice):
+        pin(cpus, nice)
+        while True:
+            fn, box, done = self.q.get()
+            try:
+                box['v'] = fn()
+            except BaseException as error:  # 부른 실에서 다시 낸다
+                box['e'] = error
+            done.set()
+
+    def call(self, fn):
+        box, done = {}, threading.Event()
+        self.q.put((fn, box, done))
+        done.wait()
+        if 'e' in box:
+            raise box['e']
+        return box['v']
 
 
 class Local:
     """로봇 안 받아쓰기 (깨우기 판정용, faster-whisper CPU int8). 모델은 내려받지 않는다."""
 
-    def __init__(self, model_dir, names, threads=2):
-        from faster_whisper import WhisperModel
+    def __init__(self, model_dir, names, threads=2, thread=None, decide_frames=DECIDE_FRAMES):
+        import importlib.util
+        if importlib.util.find_spec('faster_whisper') is None:
+            raise ImportError('faster_whisper')
         if not os.path.isfile(os.path.join(model_dir, 'model.bin')):
             raise FileNotFoundError('voice wake model missing')
-        self.model = WhisperModel(model_dir, device='cpu', compute_type='int8', cpu_threads=threads)
+        # 모델은 처음 받아쓸 때 올린다 (thread 가 있으면 그 실 안에서: 코어 · nice 를 묶은 실에서 ctranslate2 일꾼이 생기게).
+        self.model_dir, self.threads, self.model, self.names = model_dir, threads, None, list(names)
+        self.thread = thread
+        self.decide_frames = max(1000, min(3000, int(decide_frames)))
+        self.lock = threading.Lock()
+        self.run_lock = threading.Lock()   # 창 (WINDOW) 을 바꿔 받아쓰는 동안 다른 받아쓰기가 끼지 않게
         # 정지 · 이동 낱말을 미리 알려 준다: 없으면 small 모델이 「멈춰」 를 「멍쳐」, 「정지」 를 「정신」 으로 적었음 (A24 녹음, Codex P1)
         self.prompt = '헤이 ' + names[0] + ', 멈춰, 정지, 전진, 앞으로 가, 뒤로 가.'
 
     def __call__(self, pcm):
+        if self.thread is not None:
+            return self.thread.call(lambda: self._call(pcm))
+        return self._call(pcm)
+
+    def _call(self, pcm):
         import numpy as np
+        with self.lock:
+            if self.model is None:
+                from faster_whisper import WhisperModel
+                self.short = short_window()
+                self.model = WhisperModel(self.model_dir, device='cpu', compute_type='int8', cpu_threads=self.threads)
         samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
+        with self.run_lock:
+            WINDOW[0] = self.decide_frames if self.short else 3000
+            try:
+                text = self._transcribe(samples)
+                if WINDOW[0] < 3000 and doubtful(text, self.names):
+                    WINDOW[0] = 3000
+                    text = self._transcribe(samples)
+                return text
+            finally:
+                WINDOW[0] = 3000
+
+    def _transcribe(self, samples):
+        # 시각 토큰 없이 (깨움 · 명령 판정은 글만 본다), 짧은 창에서 되풀이가 길어지지 않게 토큰 상한
         segments, _ = self.model.transcribe(samples, language='ko', beam_size=1, initial_prompt=self.prompt,
-                                            condition_on_previous_text=False, vad_filter=False)
+                                            condition_on_previous_text=False, vad_filter=False,
+                                            without_timestamps=True, max_new_tokens=WAKE_MAX_TOKENS)
         return ''.join(s.text for s in segments if s.no_speech_prob < 0.6).strip()
 
 
+def pin(cpus=None, nice=None):
+    """이 스레드 (와 여기서 생기는 스레드) 를 코어 · nice 에 묶는다 (JETSON-CORES-1129: 음성 모델은 코어 1 · nice +10).
+    리눅스만 · 실패해도 음성은 그대로 돈다."""
+    tid = threading.get_native_id()
+    try:
+        if cpus:
+            os.sched_setaffinity(tid, {int(c) for c in str(cpus).split(',') if c.strip()})
+        if nice:
+            os.setpriority(os.PRIO_PROCESS, tid, int(nice))
+    except (AttributeError, OSError, ValueError) as error:
+        log.warning('voice pin failed: %s', type(error).__name__)
+
+
+class Speaker:
+    """본체 스피커 전용 실 (팀장 12/03 12:45 「음성 때문에 동작이 늦어질 이유가 없다」 · Codex 12:39 반려 1).
+    put 은 줄에 넣고 곧 돌아온다: 마이크 · 정지 · 명령 실은 소리가 끝나기를 기다리지 않는다 (Hub.play 는 소리 길이 + 0.8 s 막음).
+    한 번에 한 소리, 넣은 차례대로. 끝나면 end(worker) 와 done(ok) 를 부른다 (이 실에서)."""
+
+    def __init__(self, play, end, interrupt=None):
+        self.play, self.end, self.interrupt = play, end, interrupt
+        self.q = queue.Queue()
+        self.lock = threading.Lock()
+        self.pending = 0  # 줄에 있거나 내는 중인 소리 수 (꺼내고 내기 시작하기 전 틈에도 바쁨으로 보이게)
+        self.playing = None  # 지금 내는 소리: None (쉼) · True (사람 STOP, urgent 말이 끊지 않음) · False (그 밖)
+        threading.Thread(target=self._run, name='fh-voice-say', daemon=True).start()
+
+    def put(self, pcm, worker, done, urgent=False, keep=False):
+        """urgent (동작 시작 말 · 앱 STOP): 줄에 선 말을 버리고, 지금 내는 소리의 끝 기다림을 끊어 곧바로 낸다.
+        keep (사람 STOP 말): 뒤에 온 urgent 말이 버리거나 끊지 못한다. STOP 은 그 앞에 그대로 남는다 (Codex 18:27 반려 STOP 우선순위).
+        끊기는 줄에 넣는 것과 같은 잠금 안에서, 그때 내던 (이 말보다 앞선) 소리에만 건다. 실이 이 말을 꺼내 내기 시작하려면 같은 잠금을
+        거쳐야 하므로 끊기가 새 말 자신 (특히 STOP) 에 닿지 않는다 (Codex 19:06 P1: 쉬던 실이 새 STOP 을 집은 뒤 그 STOP 이 끊김)."""
+        if urgent:
+            self.clear()
+        with self.lock:
+            self.pending += 1
+            self.q.put((pcm, worker, done, keep))
+            if urgent and self.playing is False and self.interrupt is not None:
+                try:
+                    self.interrupt()
+                except Exception as error:
+                    log.warning('voice interrupt failed: %s', type(error).__name__)
+
+    def busy(self):
+        return self.pending > 0
+
+    def clear(self):
+        """아직 내지 않은 소리를 버린다 (정지: 그 전에 줄 선 말이 정지 뒤에 나오지 않게). 버린 것은 done(False).
+        keep 표시 (사람 STOP) 는 버리지 않고 차례 그대로 되돌려 놓는다."""
+        kept, closed = [], False
+        while True:
+            try:
+                item = self.q.get_nowait()
+            except queue.Empty:
+                break
+            if item is None:  # 닫기 표시는 되돌려 놓는다
+                closed = True
+                break
+            if item[3]:
+                kept.append(item)
+                continue
+            with self.lock:
+                self.pending -= 1
+            if item[2] is not None:
+                item[2](False)
+        for item in kept:
+            self.q.put(item)
+        if closed:
+            self.q.put(None)
+
+    def close(self):
+        self.q.put(None)
+
+    def _run(self):
+        while True:
+            item = self.q.get()
+            if item is None:
+                return
+            pcm, worker, done, keep = item
+            with self.lock:
+                self.playing = keep
+            ok = True
+            try:
+                self.play(pcm)
+            except Exception as error:  # 스피커가 안 돼도 명령 흐름은 이어 간다
+                ok = False
+                log.warning('voice reply failed: %s %s', type(error).__name__, str(error)[:80])
+            finally:
+                with self.lock:
+                    self.playing = None  # 다 낸 소리에는 더 끊기를 걸지 않는다
+                self.end(worker, ok)
+            if done is not None:
+                try:
+                    done(ok)
+                except Exception:
+                    log.exception('voice reply callback failed')
+            with self.lock:
+                self.pending -= 1
+
+
 class Runner:
-    def __init__(self, io, flow, relay, actor, loop, *, replies=None, now=time.monotonic,
-                 timeout_s=20.0, app_reply=None):
+    def __init__(self, io, flow, relay, actor, loop, *, replies=None, now=time.monotonic, timeout_s=20.0,
+                 local_minute=local_minute, ready_delay_s=0.0, speaker_thread=False, app_reply=None):
         self.io, self.flow, self.relay, self.actor, self.loop = io, flow, relay, actor, loop
         self.replies = replies or sound.Replies()
         self.app_reply = app_reply
         self.now, self.timeout_s = now, timeout_s
-        self.segmenter = Segmenter()
+        self.segmenter = Segmenter(**getattr(io, 'segmenter_opts', {}))  # 본체 DDS 마이크는 소음 큰 쪽 기준
         self.mute_until = 0.0
         self.closed = False
         self.worker = None  # 서버 · 움직임 스레드 (한 번에 하나)
+        self.busy_until = 0.0  # 명령 스레드가 대답을 낸 뒤 잠깐 (그 소리 · 그 사이 말은 정지만 본다)
+        self.cur_mark = None  # 지금 듣고 있는 말의 조종권 · 정지 세대 (조각마다 본다)
+        self.seg_busy = False  # 지금 말이 명령 스레드가 도는 동안 시작됨 (정지만 받음)
+        self.stop_tail = False  # 세대가 말 도중에 바뀜: 다음에 끝나는 말 (그 꼬리) 은 정지만
+        self.stop_only_backlog = 0  # 아직 안 나온 경계 표시 수. 0 이 될 때까지 (마지막 경계까지) 쌓인 소리는 정지만 (Codex 7 · 8 차 P1)
+        self.echo_until = 0.0  # 마이크 스레드 대답 직후: 그 메아리는 정지만 보고 깨운 창은 쓰지 않음 (Codex 8 차 P2)
         self.log = []  # (할 일, 결과) 시험 · 기록용. 글은 깨운 뒤 것만.
+        self.cue_prev = None  # 알림 말: 앞 조각에서 본 로봇 상태 (Actor.cues)
+        self.ready_next = 0.0  # 인사를 스피커가 안 받았으면 이 시각 뒤 다시 (READY_RETRY_S · 22:35 실기)
+        self.play_failed = False  # 마지막 say 가 스피커 오류였나
+        self.ready_said = False  # 「풋홀드, 준비됐습니다」 는 이 Runner (= 에이전트 프로세스) 에서 한 번만
+        self.cue_at = {}
+        self.cue_log = []  # 낸 알림 말 이름 (시험 · 기록용, 파일이 없어 소리를 못 낸 것도)
+        self.local_minute = local_minute
+        self.periodic_at = None  # 마지막으로 낸 주기 말 (켜질 때 인사 포함) 시각. 스피커가 거절한 것은 세지 않음
+        self.periodic_next = 0.0  # 스피커가 거절했으면 이 시각 뒤 다시
+        self.registered_pending = False  # 「로봇이 풋홀드에 등록되었습니다」 를 낼 차례 (registered())
+        self.registered_next = 0.0
+        self.missing = set()  # 파일이 없다고 이미 적은 알림 말 (한 번만 적음)
+        self.gait_mode = None  # 마지막으로 머문 걸음 모드 (처음 머문 값은 말 없이 기준으로만)
+        self.gait_cand, self.gait_since = None, 0.0  # 지금 칩 값과 그 값이 된 시각
+        self.gait_res = _UNSEEN  # 마지막으로 본 걷기 요청 결과 (처음 본 것은 기준, 앞 프로세스 · 앞 연결 결과를 다시 말하지 않음)
+        self.gait_fail_at = None  # 아직 말하지 않은 거절 · 실패를 본 시각
+        self.act_seen = {'action_result': _UNSEEN, 'posture_result': _UNSEEN}  # 마지막으로 본 동작 · 자세 결과
+        self.ready_seen_at = None  # 로봇 상태가 처음 신선해진 때
+        self.ready_delay_s = ready_delay_s
+        self.ready_waiting = False  # 켜짐 인사가 본체 스피커를 기다림 (기록 한 줄만)
+        self.act_next = None  # 낼 동작 말 (이름, 글, 소리 이름들). 여럿이 잇따르면 마지막 하나만
+        self.ready_inflight = self.registered_inflight = self.periodic_inflight = False  # 줄에 넣고 아직 끝나지 않음
+        self.stop_retry_at = None  # 사람 STOP 말을 스피커가 거절함: 이때부터 잠긴 동안 다시 (Codex 15:28 반려 1)
+        self.server_lost_said = False
+        self.battery_said = set()
+        self.battery_min = None  # 마지막 배터리 알림 뒤 가장 낮았던 % (충전 시작을 가름)
+        self.battery_peak = None  # 충전 중 가장 높았던 % (충전 중이 아니면 None)
+        self.scan_started_at = None  # 마지막 스캔 시작 말 때 (그 Classic 걸음 말은 내지 않음)
+        # 실기 (attach): 소리는 따로 실. 시험의 기본은 같은 실 (소리 차례를 바로 본다).
+        self.speaker = Speaker(io.play, self._played, getattr(io, 'interrupt', None)) if speaker_thread else None
+        # 알림 말은 받아쓰기를 기다리지 않는다 (Go2 X 12/03 14:45: 로봇 안 받아쓰기 13.4 s 동안 마이크 실이 막혀 Sport 말이
+        # 나오지 않다가 다음 Classic 때 밀려 나옴). feed 와 tick 은 이 잠금으로 번갈아 돌고, 받아쓰기 동안만 잠금을 푼다.
+        self.lock = threading.RLock()  # _wake_done 이 정지 (잠금 쥔 마이크 실) 의 줄 비움에서 다시 잠근다
+        if speaker_thread:
+            threading.Thread(target=self._tick_loop, name='fh-voice-cue', daemon=True).start()
+        self.act_start = None  # 낼 동작 시작 말 (이름, 글, 소리 이름들). 동작과 같은 순간에 줄 앞으로 (urgent)
+        self.ready_at = None  # 켜짐 인사를 낸 시각. 그 전에 나타난 걸음 모드만 말 없이 기준으로 삼는다 (_gait_track)
+        self.stand_side = None  # 마지막으로 본 자세 쪽 'down' · 'up' (Gait.stand_side, 사이 단계는 앞 값을 둠)
+        self.stand_quiet_until = float('-inf')  # 실행기 순정 넘김 뒤 이때까지는 다시 섬을 일어섬 말로 치지 않음
+        self.stand_start = False  # 낼 일어섬 말 (리모컨 L2+A · 앱 일어서기 단추)
+        self.stand_app = False  # 그 말이 앱 일어서기 결과에서 옴 (_stand_cue app)
+        self.stand_req = None  # 일어섬 말을 낸 마지막 앱 요청 번호
+        self.stand_armed = False  # 다음 일어섬 말을 낼 수 있음 ('아래' 가 STAND_REARM_S 머묾)
+        self.stand_down_at = None  # 지금 '아래' 가 시작된 때 (아니면 None)
+        self.stand_cued_at = None  # 마지막 일어섬 말 때
+        self.stand_up_seen = True  # 마지막 일어섬 말 뒤 '위' 를 봄 (말이 없었으면 True)
 
-    def say(self, *names):
+    def registered(self):
+        """등록 (QR · 코드 페어링) 을 이 프로세스에서 막 마침: 로봇 상태가 신선해지면 한 번 알린다 (조용한 시간에도)."""
+        self.registered_pending = True
+
+    def _to_app(self, name):
+        """대답을 앱으로 (go2_direct · 설정 voice_reply_output == app). 앱이 받으면 True (본체 스피커로 내지 않음).
+        앱 cue 는 계약 VoiceReplyCue 여섯 가지뿐: 그 밖의 소리 이름은 가까운 뜻으로 (알아들음 ack 는 본체로)."""
+        cue = APP_CUE.get(name, name)
+        if self.app_reply is None or cue not in APP_CUES:
+            return False
         try:
-            if self.app_reply is None or not self.app_reply(names[-1]):
-                self.io.play(self.replies.pcm(*names))
+            return bool(self.app_reply(cue))
+        except Exception as error:
+            log.warning('voice app reply failed: %s', type(error).__name__)
+            return False
+
+    def say(self, *names, worker=False, chime=True):
+        if names and self._to_app(names[-1]):
+            self._played(worker, True)
+            return True
+        return self._play(self.replies.pcm(*names, chime=chime), worker)
+
+    def _play(self, pcm, worker=False, done=None, urgent=False, keep=False):
+        """소리 하나. 없으면 False. 따로 실이면 줄에 넣고 곧 True (끝 처리 _played · done 은 그 실에서)."""
+        if pcm is None:
+            return False
+        if self.speaker is not None:
+            self.speaker.put(pcm, worker, done, urgent, keep)
+            return True
+        ok = True
+        try:
+            self.io.play(pcm)
         except Exception as error:  # 스피커가 안 돼도 명령 흐름은 이어 간다
-            log.warning('voice reply failed: %s', type(error).__name__)
-        # 내 소리를 내가 듣지 않게: 대답을 보낸 뒤 0.6 s 동안 (Go2 는 망 지연만큼 늦게 냄) 들어온 소리는 버린다.
-        self.mute_until = self.now() + 0.6
-        self.segmenter.reset()
+            ok = False
+            log.warning('voice reply failed: %s %s', type(error).__name__, str(error)[:80])
+        self._played(worker, ok)
+        if done is not None:
+            done(ok)
+        return True
+
+    def _speaking(self):
+        return self.speaker is not None and self.speaker.busy()
+
+    def _played(self, worker, ok):
+        """소리 하나가 끝남 (같은 실 또는 스피커 실)."""
+        self.play_failed = not ok
+        if worker:
+            # 명령 스레드의 대답: 마이크 스레드가 듣던 말 (정지일 수 있음) 은 버리지 않는다 (Codex 5 차 P1).
+            # 대신 대답 소리와 그 직후 말은 정지만 본다 (busy).
+            self.busy_until = self.now() + 0.6
+            return
+        # 내 소리를 내가 듣지 않게: 대답 뒤 0.6 s 안에 끝나는 말 (메아리) 은 깨움 · 명령으로 쓰지 않는다.
+        # 버리지는 않는다: 대답 동안 한 「멈춰」 는 그대로 정지 (Codex 8 차 P2).
+        self.echo_until = self.now() + 0.6
+
+    def _cue(self, name, parts=None, text=None, done=None, urgent=False):
+        """알림 말 하나. parts: 이어 붙일 소리 이름 차례 (있는 것만 잇는다, 하나도 없으면 말하지 않음).
+        done(ok): 끝난 뒤 (스피커가 거절하면 False). 파일이 없으면 곧 done(True) (낸 것으로 친다)."""
+        if parts is None:
+            text, files = CUES[name]
+            pcm = self.replies.pcm(*files, chime=False)
+        else:
+            files = parts
+            pcm = b''.join(p for p in (self.replies.pcm(f, chime=False) for f in parts) if p is not None) or None
+        self.cue_at[name] = self.now()
+        self.cue_log.append(name)
+        log.warning('voice cue %s queued', name)  # 낸 말도 한 줄 (결과는 go2_dds 「voice play ok · failed · busy」 줄, 조정 12/03 18:28)
+        if not self._play(pcm, done=done, urgent=urgent, keep=name == 'stop'):
+            if name not in self.missing:  # 주기 알림이 같은 줄을 되풀이하지 않게 이름마다 한 번
+                self.missing.add(name)
+                log.info('voice cue %s (%s): no sound file %s.wav', name, text, files[0])
+            if done is not None:
+                done(True)
+
+    def _watch(self, speak=True):
+        """로봇 상태가 바뀐 것을 알림 말로 (마이크 스레드 · 조각마다). 움직이지 않는다: 읽기만."""
+        try:
+            now = self.actor.cues()
+        except Exception:
+            return
+        prev, self.cue_prev = self.cue_prev, now
+        self._gait_track(now)
+        self._act_track(now)
+        self._stand_track(now)
+        if not speak:
+            self.act_start = None
+            self.stand_start = self.stand_app = False
+            return
+        # 사람 STOP 과 동작 시작 말은 다른 무엇 (명령 처리 · 등록 · 켜짐 인사 · 앞 소리) 도 기다리지 않는다 (Codex 14:33 반려 1 · 2).
+        # 사람 STOP: 새로 잠김 (원인 user_stop) 또는 이미 잠긴 채 (부팅 잠금 등, 원인이 startup 으로 남음) 사람 STOP 이 들어옴.
+        # 첫 관측 전에 들어온 앱 STOP 도 (prev 없음 · operator_stop 이 이미 켜짐) 사람 STOP 으로 본다 (Codex 15:28 반려 1).
+        stop = now['latch'] and (
+            (prev is not None and not prev['latch'] and now['cause'] == 'user_stop')
+            or (bool(now.get('operator_stop')) and not (prev or {}).get('operator_stop')))
+        if not now['latch']:
+            self.stop_retry_at = None  # 풀린 뒤에는 늦은 정지 말을 내지 않는다
+        retry = (not stop and self.stop_retry_at is not None and self.now() >= self.stop_retry_at
+                 and (now['cause'] == 'user_stop' or bool(now.get('operator_stop'))))
+        if stop or retry:
+            self.act_start = self.act_next = None  # 정지 전에 시작한 동작 말은 정지 뒤에 내지 않는다
+            self.stand_start = self.stand_app = False
+            if retry or self.now() - self.cue_at.get('stop', float('-inf')) >= CUE_GAP_S:
+                self.stop_retry_at = None
+                self._cue('stop', urgent=True, done=self._stop_done)
+        if self.act_start is not None:
+            name, text, parts = self.act_start
+            self.act_start = None
+            if self.now() - self.cue_at.get(name, float('-inf')) >= ACT_GAP_S:
+                self._cue(name, parts, text, urgent=True)
+        if self.stand_start:
+            app, self.stand_start, self.stand_app = self.stand_app, False, False
+            self._stand_cue(app)
+        if self._busy():  # 명령 스레드가 도는 중: 그 대답이 말함 (바뀜은 흘려보냄)
+            return
+        if self.registered_pending:  # 등록 알림이 먼저 (낼 때까지 다른 알림 말은 기다림)
+            if now['ready'] and self.now() >= self.registered_next and not self.registered_inflight:
+                self.registered_inflight = True
+                self._cue('registered', done=self._registered_done)
+            return
+        if not self.ready_said:
+            if not now['ready']:
+                return  # 로봇 상태 전의 바뀜은 알리지 않음
+            if self._ready_step():
+                return
+        # 켜짐 인사를 기다리는 (부팅 30 s · 스피커) 동안에도 사람 STOP · 임무 · 정책 · 동작 말은 낸다 (Codex 12:39 반려 3).
+        if prev is None:
+            return
+        said = False
+        real = 'lease' in now and 'lease' in prev  # 상태 알림 말은 실기 설치 길 (SessionActor) 만
+        for name, changed in (*self._mission_edges(now, prev, real),
+                              *self._scan_edges(now, prev, real),
+                              ('unlatched', real and prev['latch'] and not now['latch'] and prev['ready']),
+                              # 조종 시작 (팀장 12/03 21:19): 조종권을 쥔 채 잠금이 풀린 때만. 잠긴 채 조종권만 받은 때
+                              # (「조종 시작」 → 「풀고 조종 시작」 팝업 전) 는 말하지 않는다
+                              ('control-start', now.get('lease') is True and not now['latch']
+                               and not (prev.get('lease') is True and not prev['latch'])),
+                              # 손 리모컨 조종 시작 (팀장 12/03 18:19): 켜짐 가장자리만 · 놓아 거둔 뒤 다시 잡으면 CUE_GAP_S 뒤
+                              ('remote', now.get('remote') is True and prev.get('remote') is not True),
+                              ('control-end', now.get('lease') is False and prev.get('lease') is True),
+                              # 정책: 상태가 신선한 채로 꺼짐 → 켜짐만 (상태가 끊겼다 이어진 것은 켬이 아님)
+                              # 순정 걸음 바뀜 (1002 → 2010 · 100) 도 policy_running (walkable) 을 켠다: 그때는 걸음 말 하나만.
+                              # 실기 Go2 는 우리 저수준 실행기가 쥘 때만 (lowlevel False = 순정). 시뮬 · 데모는 칸이 없어 (None) 옛대로
+                              ('policy', now['policy'] and not prev['policy'] and prev['ready'] and now.get('lowlevel') is not False),
+                              *self._link_battery(now, prev)):
+            # 같은 조각에 바뀐 것은 모두 차례대로 (다음 조각에서는 바뀜이 안 보여 놓친다)
+            if changed and self.now() - self.cue_at.get(name, float('-inf')) >= CUE_GAP_S:
+                self._cue(name)
+                said = True
+        if said:
+            return
+        if self.act_next is not None:
+            name, text, parts = self.act_next
+            self.act_next = None
+            if self.now() - self.cue_at.get(name, float('-inf')) >= ACT_GAP_S:
+                self._cue(name, parts, text)
+                return
+        name = self._gait_due()
+        if name is not None:
+            self._cue(name)
+            return
+        if self.ready_said:  # 주기는 켜짐 인사부터 센다
+            self._periodic(now)
+
+    @staticmethod
+    def _mission_edges(now, prev, real):
+        """임무 알림 (이름, 낼까). 실행 상태 칸 (run_status) 이 있는 실기 설치 길은 재개 · 다음 · 복귀 · 완료 · 중단을 상태로 가른다
+        (멈춤 PAUSED 도 run 이 꺼져 옛 규칙은 잠김 없는 멈춤을 「완료」 로 말했다). 칸이 없으면 옛 규칙 그대로."""
+        started, ended = now['run'] and not prev['run'], prev['run'] and not now['run']
+        st, pst = now.get('run_status'), prev.get('run_status')
+        if not real or (st is None and pst is None):
+            return (('mission', started), ('mission-stopped', real and ended and now['latch']),
+                    ('mission-done', real and ended and not now['latch']))
+        going_home = bool(now['run'] and now.get('run_ending') and not prev.get('run_ending'))
+        resumed = started and pst == 'PAUSED' and not going_home  # 멈춘 채 복귀를 누름: 복귀 말 하나
+        step, pstep = now.get('run_step'), prev.get('run_step')
+        nxt = (now['run'] and prev['run'] and isinstance(step, int) and isinstance(pstep, int) and step > pstep
+               and not now.get('run_ending'))
+        return (('mission', started and pst != 'PAUSED' and not going_home), ('mission-resume', resumed),
+                ('mission-next', nxt), ('return-start', going_home),
+                ('mission-done', ended and st == 'COMPLETED'), ('mission-stopped', ended and st != 'COMPLETED'))
+
+    def _scan_edges(self, now, prev, real):
+        """스캔 시작 · 마침 (이름, 낼까). 시작은 Classic 확인 뒤 지도 길이 start 를 받은 때 ('wait' → 'on'), 마침은 저장 요청."""
+        if not real:
+            return ()
+        start = now.get('scan') == 'on' and prev.get('scan') != 'on'
+        recent = self.now() - self.cue_at.get('gait-classic', float('-inf')) < SCAN_CLASSIC_S
+        if start:
+            self.scan_started_at = self.now()
+        return (('scan-start', start and not recent), ('scan-go', start and recent),
+                ('scan-done', prev.get('scan') == 'on' and now.get('scan') == 'saving'))
+
+    def _link_battery(self, now, prev):
+        """서버 연결 · 배터리 알림 (이름, 낼까). 서버 붙음은 끊김을 말한 뒤에만, 배터리는 문턱을 내려갈 때 한 번."""
+        lost = now.get('server') is False and prev.get('server') is True
+        if lost:
+            self.server_lost_said = True
+        back = now.get('server') is True and prev.get('server') is False and self.server_lost_said
+        if back:
+            self.server_lost_said = False
+        soc, out = now.get('battery'), []
+        if isinstance(soc, (int, float)) and not self._battery_charging(soc):
+            for name, edge in (('battery-critical', BATTERY_CRITICAL), ('battery-low', BATTERY_LOW)):
+                if soc >= edge + BATTERY_REARM:
+                    self.battery_said.discard(name)
+            name = ('battery-critical' if soc < BATTERY_CRITICAL else 'battery-low' if soc < BATTERY_LOW else None)
+            if name is not None and name not in self.battery_said:
+                self.battery_said.update({name, 'battery-low'})  # 매우 부족을 말했으면 부족은 다시 말하지 않음
+                out.append((name, True))
+        return [('server-lost', lost), ('server-ok', back), *out]
+
+    def _battery_charging(self, soc):
+        """충전 중이면 True (그동안 배터리 말 없음). 알림 뒤 가장 낮은 값보다 BATTERY_CHARGE_RISE 오르면 충전 시작: 알린 것을
+        지우고, 충전 중 가장 높은 값보다 1 % 내려가면 충전 끝으로 보고 그때 문턱 아래면 다시 알린다."""
+        if self.battery_peak is not None:
+            if soc > self.battery_peak - 1.0:
+                self.battery_peak = max(self.battery_peak, soc)
+                return True
+            self.battery_peak = self.battery_min = None  # 다시 내려감
+            return False
+        if not self.battery_said:
+            self.battery_min = None
+        else:
+            self.battery_min = soc if self.battery_min is None else min(self.battery_min, soc)
+            if soc >= self.battery_min + BATTERY_CHARGE_RISE:
+                self.battery_said.clear()
+                self.battery_peak, self.battery_min = soc, None
+                return True
+        return False
+
+    def _ready_step(self):
+        """켜짐 인사 (로봇 상태가 신선할 때만 부름). 이번 조각에 인사를 줄에 넣었으면 True."""
+        if self.ready_seen_at is None:
+            self.ready_seen_at = self.now()
+        if self.now() - self.ready_seen_at < self.ready_delay_s:
+            return False  # 본체 부팅 · 일어섬이 끝날 때까지 (위 READY_BOOT_DELAY_S)
+        # 본체 스피커가 다 떴을 때만 (io 가 알려 줄 수 있으면). 찬 부팅 직후 보내 조용히 버려지지 않게 기다렸다 한 번.
+        speaker = getattr(self.io, 'speaker_ready', None)
+        if speaker is not None and not speaker():
+            if not self.ready_waiting:
+                self.ready_waiting = True
+                log.warning('voice ready cue waits for the body speaker')
+            return False
+        if self.ready_inflight or self.now() < self.ready_next:
+            return False
+        self.ready_inflight = True
+        self._cue('ready', done=self._ready_done)
+        return True
+
+    def _ready_done(self, ok):
+        self.ready_inflight = False
+        if not ok:  # 켜질 때 audiohub 가 아직 안 받음: 몇 초 뒤 다시 (내지 못한 인사를 했다고 치지 않음)
+            self.ready_next = self.now() + READY_RETRY_S
+            return
+        # 켜짐 인사를 낸 것도 남긴다 (12/03 12:12 켜짐에 안 들렸는데 기록에 실패 · 성공 어느 줄도 없어 가를 수 없었음)
+        log.warning('voice ready cue %s', 'played' if 'ready' not in self.missing else 'no sound file')
+        self.ready_said = True
+        self.ready_at = self.now()
+        self.periodic_at = self.now()  # 주기는 켜질 때 인사부터 센다
+
+    def _stop_done(self, ok):
+        if not ok:  # 스피커 거절 (부팅 중 audiohub 3104 등) · 뒤 말에 밀려 버려짐: 잠긴 동안 몇 초 뒤 다시
+            self.stop_retry_at = self.now() + READY_RETRY_S
+
+    def _registered_done(self, ok):
+        self.registered_inflight = False
+        if ok:
+            self.registered_pending = False
+        else:
+            self.registered_next = self.now() + READY_RETRY_S
+
+    def _act_track(self, now):
+        """앱 동작 단추 일곱의 결과를 따라간다. 사용자 요청 번호만 (이어 하기 앞 단계 <번호>~<n> 은 말하지 않음)."""
+        for slot in ('action_result', 'posture_result'):
+            res, seen = now.get(slot), self.act_seen[slot]
+            if res == seen:
+                continue
+            self.act_seen[slot] = res
+            if seen is _UNSEEN or res is None:
+                continue  # 처음 본 결과는 기준 (앞 연결 · 앞 프로세스 결과를 다시 말하지 않음)
+            request_id, action, status, code = res
+            act = ACT_OF.get(action)
+            if act is None or '~' in request_id:
+                continue
+            same = seen is not None and seen[0] == request_id
+            if status in ('REJECTED', 'FAILED') and code not in ACT_QUIET:
+                why = WHY_OF.get(code, 'robot')
+                # 이름 (기록 · 3 초 묶음) 은 동작마다, 소리는 못 함 말 하나 (act-no) + 까닭
+                self.act_next = (f'act-{act}-no', f'{ACT_NO} {WHY[why]}', ('act-no', f'why-{why}'))
+            elif act == 'stand':  # 앱 일어서기: 리모컨 일어섬과 같은 말 하나 (겹치면 _stand_cue 가 묶음)
+                # SDK 성공 응답 (SDK_ACCEPTED) 이나 성공 (SUCCEEDED) 뒤에만 (Codex 19:12: STARTED 에 말한 뒤 SDK_REJECTED). 한 요청에 한 번.
+                # 저수준 실행기 (RUNNER_*) 는 쥐기 시도일 뿐: 실제로 서기 시작하면 (standing_up) _stand_track 이 말한다
+                if ((code == 'SDK_ACCEPTED' or status == 'SUCCEEDED') and not str(code).startswith('RUNNER')
+                        and request_id != self.stand_req):
+                    self.stand_req = request_id
+                    self.stand_start = self.stand_app = True
+            elif code in ACT_STARTED[slot] and status in ('RUNNING', 'SUCCEEDED') and not (
+                    same and seen[3] in ACT_STARTED[slot]):  # 한 요청에 한 번 (STARTED → SDK_ACCEPTED 를 두 번 말하지 않음)
+                self.act_start = (f'act-{act}', ACT[act], ACT_PARTS.get(act, (f'act-{act}',)))
+
+    def _stand_track(self, now):
+        """리모컨 일어섬: 자세 쪽이 'down' (엎드림 · 앉음 · 저수준 감쇠) 에서 'up' 으로 바뀐 조각. 처음 본 값은 기준만.
+        실행기가 순정으로 넘기는 중 ('handover') 과 그 뒤 STAND_HANDOVER_S 안 (또는 처음 'up' 까지) 의 다시 섬은 넘김의 일부라 말 없음.
+        잠금 풀기 (stand_armed): 머리 STAND_REARM_S 설명."""
+        side, t = now.get('stand'), self.now()
+        if side == 'handover':
+            self.stand_quiet_until = t + STAND_HANDOVER_S
+            self.stand_down_at = None  # 넘김 앞뒤의 아래 표본을 잇지 않는다 (Codex 19:12)
+            self.stand_armed = False  # 넘김 전에 열린 아래 판정도 닫고 새로 (Codex 19:17)
+            return
+        if side not in ('down', 'up'):
+            self.stand_down_at = None  # 앞 쪽 (stand_side) 은 그대로 두되 '아래' 머묾은 끊김
+            return  # 사이 단계 · 모름: 앞 쪽을 그대로 둔다 (1001 → 1006 → 1007 같은 흔들림)
+        prev, self.stand_side = self.stand_side, side
+        if prev == 'down' and side == 'up' and t >= self.stand_quiet_until:
+            self.stand_start = True
+        if side == 'up':
+            self.stand_quiet_until = float('-inf')
+            self.stand_down_at = None
+            self.stand_up_seen = True
+            if not self.stand_start:
+                self.stand_armed = False  # 말 없이 선 것 (넘김 · 이미 섬) 뒤에는 다시 엎드려야 연다
+            return
+        if self.stand_down_at is None:
+            self.stand_down_at = t
+        if (not self.stand_armed and t - self.stand_down_at >= STAND_REARM_S
+                and (self.stand_up_seen or t - self.stand_cued_at >= STAND_WAIT_UP_S)):
+            self.stand_armed = True
+
+    def _stand_cue(self, app=False):
+        """일어섬 말 하나. 켜짐 인사 전이면 이 말이 켜짐 인사를 대신한다 (같은 소리).
+        규칙 (조정 19:21): 어느 길 (리모컨 자세 변화 · 앱 요청 성공) 이든 마지막 ready 소리 뒤 STAND_GAP_S 안에는 말하지 않는다.
+        app (앱 일어서기 성공 · 한 요청에 한 번, _act_track): 아래 표본이 없어도 말한다. 자세 변화 길은 아래 판정이 열려 있을 때만."""
+        t = self.now()
+        quiet = any(t - self.cue_at.get(n, float('-inf')) < STAND_GAP_S for n in READY_SOUND)
+        if not (app or self.stand_side is None) and not self.stand_armed:
+            return
+        self.stand_armed, self.stand_cued_at, self.stand_up_seen = False, t, False
+        if quiet:
+            # 같은 일어섬 (앱 확정 · 자세 변화가 겹침) 은 판정만 닫는다. 자세 변화로 왔으면 '위' 를 본 것으로 둬 다음 엎드림 → 일어섬이
+            # 새 사건으로 열리게 (Codex 19:26: 생략 뒤 10.1 초의 다른 일어섬이 무음)
+            self.stand_up_seen = not app
+            return
+        if not self.ready_said:
+            if self.ready_inflight:
+                return  # 줄에 선 켜짐 인사가 같은 말을 한다
+            self.ready_inflight = True
+            self._cue('stand', urgent=True, done=self._ready_done)
+            return
+        self._cue('stand', urgent=True)
+
+    def _gait_track(self, now):
+        """걸음 칩 · 걷기 결과를 조각마다 따라간다 (말하지 않는 조각에서도: 바쁜 동안 바뀐 것도 놓치지 않게)."""
+        t = self.now()
+        res = now.get('gait_result')
+        if res != self.gait_res:
+            if self.gait_res is not _UNSEEN and res is not None and res[1] in ('REJECTED', 'FAILED'):
+                self.gait_fail_at = t
+            self.gait_res = res
+        mode = now.get('gait')
+        if mode != self.gait_cand:
+            self.gait_cand, self.gait_since = mode, t
+        if (self.gait_mode is None and self.gait_cand is not None and t - self.gait_since >= GAIT_SETTLE_S
+                and (self.ready_at is None or self.gait_since <= self.ready_at)):
+            # 켜질 때 보인 모드는 「준비됐습니다」 가 대신한다 (인사 전에 나타난 값만 말 없이 기준). 인사 뒤 모름 → 모드는 말한다
+            # (VOICE-MODE-1745 2 절: 엎드린 채 켜져 인사한 뒤 처음 잡힌 Sports 가 조용히 지나감)
+            self.gait_mode = self.gait_cand
+
+    def _gait_due(self):
+        """낼 걸음 모드 말 이름 또는 None. 칩이 GAIT_SETTLE_S 머문 뒤에만 (바뀌는 도중에는 아무 말도 하지 않음)."""
+        t = self.now()
+        if self.gait_cand is None or t - self.gait_since < GAIT_SETTLE_S:
+            return None
+        if self.gait_cand != self.gait_mode:
+            self.gait_mode, self.gait_fail_at = self.gait_cand, None  # 바뀐 모드를 말하면 그 사이 실패는 묻는다
+            if (self.gait_cand == 'classic' and self.scan_started_at is not None
+                    and t - self.scan_started_at < SCAN_CLASSIC_S):
+                return None  # 스캔 시작 말이 「클래식 모드, 준비 완료했습니다.」 까지 이미 말함
+            name = 'gait-' + self.gait_cand
+            return name if name in CUES else None  # 실행기가 모르는 정책 이름을 말함: 짐작해 읽지 않는다
+        if self.gait_fail_at is not None and t - self.gait_fail_at >= GAIT_SETTLE_S:
+            self.gait_fail_at = None
+            if t - self.cue_at.get('gait-failed', float('-inf')) >= CUE_GAP_S:  # 거절이 잇따르면 한 번만
+                return 'gait-failed'
+        return None
+
+    def _periodic(self, now):
+        """주기 알림: 쉬는 중 「풋홀드, 준비됐습니다」 · 임무 중 「풋홀드, 임무 중입니다」. 누가 조종 중 · 정지 잠김 ·
+        경고 · 상태 끊김 · 조용한 시간이면 이번 차례를 건너뛰고, 풀린 뒤 처음 조각에서 낸다 (주기는 그때부터 다시)."""
+        try:
+            settings = periodic_settings(getattr(self.actor, 'voice_settings', lambda: None)())
+        except Exception:
+            settings = periodic_settings(None)
+        if not settings['periodic_enabled'] or in_quiet_hours(settings['quiet_hours'], self.local_minute()):
+            return
+        # A startup/connection latch is normal while the robot waits for its first lease.
+        if (not now['ready'] or now.get('held') or now.get('warn')
+                or (now['latch'] and now['cause'] not in BOOT_LOCK_CAUSES)):
+            return
+        t = self.now()
+        if self.periodic_inflight or t < self.periodic_next or (
+                self.periodic_at is not None and t - self.periodic_at < settings['periodic_min'] * 60):
+            return
+        if not now['run'] and any(t - self.cue_at.get(n, float('-inf')) < STAND_GAP_S for n in READY_SOUND):
+            self.periodic_at = t  # 방금 같은 말 (켜짐 인사 · 일어섬) 을 냄: 이번 주기는 그것으로 친다 (조정 19:26)
+            return
+        self.periodic_inflight = True
+
+        def done(ok):
+            self.periodic_inflight = False
+            if ok:  # 냈거나 파일이 없음 (한 번 적고 다음 주기까지 쉼)
+                self.periodic_at = self.now()
+            else:  # 스피커가 거절: 말한 것으로 치지 않고 몇 초 뒤 다시 (8 초 제한에도 세지 않는다)
+                self.periodic_next = t + READY_RETRY_S
+                self.cue_at.pop(name, None)
+        name = 'running' if now['run'] else 'idle'
+        self._cue(name, done=done)
 
     def _on_loop(self, coroutine_or_fn):
         if asyncio.iscoroutine(coroutine_or_fn):
@@ -95,36 +917,133 @@ class Runner:
                 self._on_loop(lambda: self.actor.audit({'transcript': heard, 'command': None}, outcome,
                                                        error_code=error.code))
             self.log.append(('command', outcome))
-            self.say(outcome, REPLY.get(outcome, 'error'))
+            self.say(outcome, REPLY.get(outcome, 'error'), worker=True)
             return outcome
+        command = result.get('command')
+        # 알아들음 (팀장 12/03 12:45 「알아들었습니다, 앞으로 가겠습니다」): 명령을 받은 순간 줄에 넣고, 실행은 기다리지 않고 바로.
+        # 소리는 따로 실 (attach) 이라 실행을 늦추지 않는다. 파일이 없으면 소리 없음 (삑으로 대신하지 않음).
+        acked = command in ACK and self.say(f'ack-{command}', 'ack', worker=True, chime=False)
         outcome = self._on_loop(self.actor.execute(result, mark=mark, server_ms=round((self.now() - t0) * 1000)))
         self.log.append(('command', outcome))
+        if acked and outcome == 'sent':  # 화면으로 보냄: 알아들음 말이 이미 했다 (동작 말은 그 동작이 시작될 때 따로)
+            return outcome
         # 대답 소리: <한 일>-<명령>.wav → <한 일>.wav → 묶음 소리 (sound.Replies)
-        if outcome != 'sent':  # 화면의 접수 응답만 왔다. 동작 완료 소리는 화면의 실행 결과에 맡긴다.
-            self.say(f'{outcome}-{result.get("command")}', outcome, REPLY.get(outcome, 'error'))
+        self.say(f'{outcome}-{command}', outcome, REPLY.get(outcome, 'error'), worker=True)
         return outcome
 
+    def _busy(self):
+        return (self.worker is not None and self.worker.is_alive()) or self.now() < self.busy_until
+
+    def _mark_now(self):
+        try:
+            return self.actor.mark()  # 수 몇 개 읽기 (Hub 루프를 기다리지 않음)
+        except Exception:
+            return ('unavailable',)
+
+    def tick(self):
+        """알림 말만 한 번 본다 (알림 실 · 0.2 s 마다). 마이크 실이 받아쓰기 중이어도 돈다."""
+        with self.lock:
+            if not self.closed:
+                self._watch()
+
+    def _tick_loop(self):
+        while not self.closed:
+            time.sleep(TICK_S)
+            try:
+                self.tick()
+            except Exception:
+                log.exception('voice cue tick failed')
+
+    def _unlocked(self, stt, utterance):
+        """받아쓰기 (로봇 안 모델 · 몇 초) 동안 잠금을 풀어 알림 실이 돌게 한다. feed 가 잠금을 쥔 채 부른다."""
+        self.lock.release()
+        try:
+            return stt(utterance)
+        finally:
+            self.lock.acquire()
+
     def feed(self, chunk):
+        with self.lock:
+            return self._feed(chunk)
+
+    def _feed(self, chunk):
+        if chunk is sound.CUE_TICK:  # 마이크 조각이 없어도 본체 스피커 알림은 확인한다
+            self._watch()
+            return
+        if chunk is None:  # io 의 경계 표시: 여기부터는 세대가 바뀐 뒤 소리
+            self.stop_only_backlog = max(0, self.stop_only_backlog - 1)
+            return
+        if chunk is sound.MIC_DROP:  # 마이크 줄이 넘쳐 옛 소리를 버림: 듣던 말만 버린다 (앞뒤를 한 말로 잇지 않게).
+            # 깨운 창은 닫지 않는다 (Go2 X 12/03 19:00: 받아쓰기 14 s 동안 넘친 줄이 막 연 창을 닫아 「네」 뒤 명령을 버림, wake-1203)
+            log.warning('voice mic dropped old audio (queue full) window=%s', self._window())
+            self.segmenter.reset()
+            self.stop_tail = False
+            return
+        if not chunk:  # 소리 길이 끊겼다 이어짐 (Go2Dds): 듣던 말 · 깨운 창을 버린다 (끊긴 앞뒤를 한 말로 잇지 않게 · Codex 6 차 P2)
+            self.segmenter.reset()
+            self.flow.until = None
+            self.stop_tail = False
+            return
+        busy = self._busy()
+        mark = self._mark_now()
+        if mark != self.cur_mark:
+            # 정지 · 풀기 · 반납 · 남이 쥠: 그 전에 듣던 말 조각과 io 에 쌓인 소리는 버린다 (Codex 5 차 P1, 다시 풀어도 옛 말로 안 움직임).
+            # 명령 스레드가 도는 동안의 바뀜 (우리 명령이 쥐고 놓음) 은 버리지 않는다: 그동안 말은 정지만 받으므로.
+            if self.cur_mark is not None and not busy:
+                # 듣던 말 · 쌓인 소리는 버리지 않고 「정지만」 으로 (그 말이 멈춰 일 수 있음 · Codex 6 차 P1).
+                # 움직임 말로는 쓰지 않는다 (풀린 뒤 옛 말로 안 움직임 · Codex 5 차 P1).
+                self.stop_tail = self.segmenter.speaking
+                boundary = getattr(self.io, 'boundary', None)  # io 에 쌓인 소리 끝에 표시 (그 앞은 바뀌기 전 소리)
+                if boundary is not None:
+                    self.stop_only_backlog += 1
+                    boundary()
+                self.flow.until = None  # 깨운 창도 닫는다 (다시 「헤이 <이름>」 부터)
+            self.cur_mark = mark
+        self._watch()
         if self.now() < self.mute_until:
             return
+        if busy:
+            self.seg_busy = True
+        elif not self.segmenter.speaking:
+            self.seg_busy = False
         if self.flow.expired():
             self.log.append(('timeout', None))
-        for utterance in self.segmenter.feed(chunk):
-            if self.worker is not None and self.worker.is_alive():
+        utterances = self.segmenter.feed(chunk)
+        tail = self.stop_tail and bool(utterances)
+        if self.stop_tail and (utterances or not self.segmenter.speaking):
+            self.stop_tail = False
+        for i, utterance in enumerate(map(sound.normalize, utterances)):  # 작은 말은 키워서 받아쓰기 · 서버로
+            why = [name for name, on in (
+                ('echo', self.now() < self.echo_until), ('speaking', self._speaking()), ('seg_busy', self.seg_busy),
+                ('busy', self._busy()), ('backlog', self.stop_only_backlog > 0), ('tail', tail and i == 0)) if on]
+            self.seg_busy = busy
+            if why:
                 # 앞 명령이 서버를 기다리거나 움직이는 중: 마이크는 정지 말만 듣는다 (SF-02 · Codex P1). 다른 말은 버림.
-                heard = self.flow.local(utterance)
-                if stop_said(heard, self.flow.names, self.flow.threshold):
+                t0 = self.now()
+                heard = self._unlocked(self.flow.local, utterance)
+                said = stop_said(heard, self.flow.names, self.flow.threshold)
+                self._trace('stop' if said else 'stop_only_ignored', t0, why)
+                if said:
                     self._stop_now(heard)
                     return
                 continue
             t0 = self.now()
-            # 받아쓰기 (로봇 안 · 서버) 전에 붙잡는다. 못 잡으면 (루프가 늦음) 움직임은 버리게 (정지는 그대로)
-            mark = self._on_loop(self.actor.mark) or ('unavailable',)
-            kind, audio = self.flow.step(utterance)
+            # 이 말을 듣는 동안의 세대 (받아쓰기 전). execute 에서 다르면 정지 말고는 버린다.
+            kind, audio = self._unlocked(self.flow.step, utterance)
             self.wake_ms = round((self.now() - t0) * 1000)  # 로봇 안 받아쓰기 시간 (기록용)
+            if kind != 'wake':
+                self._trace(kind, t0, ())
             if kind == 'wake':
+                log.warning('voice wake heard (%d ms)', self.wake_ms)  # 실기 확인용 한 줄 (말 글은 남기지 않음 · mai 22:36)
                 self.log.append(('wake', self.flow.last))
-                self.say('wake')
+                # 깨운 창은 「네」 가 끝난 때부터 연다 (팀장 19:3x). 그 전에 끝나는 말은 「네」 를 내는 동안이라 정지만 본다.
+                self.flow.until = float('inf')
+                self._trace(kind, t0, ())
+                if self._to_app('wake'):
+                    self._played(False, True)
+                    self._wake_done(True)
+                elif not self._play(self.replies.pcm('wake', chime=True), done=self._wake_done):
+                    self.flow.until = self.now() + self.flow.listen_s  # 낼 소리가 없음: 지금부터
                 return  # 대답 동안 들어온 나머지는 버림
             if kind == 'command':  # 서버 · 움직임은 다른 스레드에서: 그동안에도 마이크는 정지 말을 듣는다
                 heard = (self.flow.last or {}).get('heard')
@@ -135,10 +1054,36 @@ class Runner:
                 self._stop_now((self.flow.last or {}).get('heard', ''))
                 return
 
+    def _wake_done(self, ok):
+        """「네」 가 끝남 (_played 뒤 · 스피커 실일 수 있음). 그새 창이 닫혔으면 (정지 · 조종권 바뀜) 열지 않는다.
+        내지 못했으면 (스피커 거절 · 정지가 줄을 비움) 사람은 「네」 를 못 들었으니 창을 닫는다."""
+        with self.lock:
+            if self.flow.until is not None:
+                self.flow.until = self.now() + self.flow.listen_s if ok else None
+            log.warning('voice wake ack played=%s window=%s', ok, self._window())
+
+    def _window(self):
+        until = self.flow.until
+        return 'closed' if until is None else 'ack' if until == float('inf') else f'{max(0., until - self.now()):.1f}s'
+
+    def _trace(self, kind, t0, why):
+        """말 하나마다 한 줄 (말 글은 남기지 않음 · mai 22:36): 받아쓰기 시간 · 쌓인 마이크 소리 · 정지만 까닭 · 깨운 창.
+        Go2 X 12/03 21:19 팀장: 깨움 대답이 3 초 · 5~7 초 · 무반응으로 섞이는데 기록에 깨움 줄만 있어 까닭을 잴 수 없었다."""
+        backlog = getattr(self.io, 'backlog_s', None)
+        try:
+            lag = f'{backlog():.1f}' if callable(backlog) else '-'
+        except Exception:
+            lag = '-'
+        log.warning('voice utterance kind=%s stt_ms=%d backlog_s=%s stop_only=%s window=%s',
+                    kind, round((self.now() - t0) * 1000), lag, ','.join(why) or '-', self._window())
+
     def _stop_now(self, heard):
-        outcome = self._on_loop(self.actor.execute({'transcript': heard, 'command': 'stop'}))
+        outcome = self._on_loop(self.actor.execute({'transcript': heard, 'command': 'stop'}))  # 정지가 먼저, 소리는 그 뒤
         self.log.append(('command', outcome))
+        if self.speaker is not None:
+            self.speaker.clear()  # 정지 전에 줄 선 말 (동작 말 · 알아들음 등) 은 정지 뒤에 내지 않는다
         self.say(outcome, REPLY.get(outcome, 'error'))
+        self._watch(speak=False)  # 이 정지는 방금 대답함: 알림 말 「정지했습니다」 를 겹쳐 내지 않는다
 
     def run(self):
         try:
@@ -151,10 +1096,103 @@ class Runner:
         finally:
             if self.worker is not None:
                 self.worker.join(self.timeout_s + 5)
+            if self.speaker is not None:
+                self.speaker.close()
             self.io.close()
 
     def close(self):
         self.closed = True
+
+
+PAIR_GAP_S, DIGIT_GAP_S = 0.8, 0.8  # 「등록 코드」 뒤 · 숫자 사이 쉼 (12/04 19:5x 실기: 폰 입력 5 번 모두 틀림 · 0.25 가 너무 빠른 것으로 추정 · 팀장 「천천히」)
+
+
+def pair_code_pcm(replies, code):
+    """「등록 코드」 + 숫자 한 자씩 (digit-N.wav) 을 이은 PCM. 코드가 숫자만이 아니거나 파일이 하나라도 없으면 None."""
+    if not isinstance(code, str) or not re.fullmatch(r'[0-9]{1,12}', code):
+        return None
+    parts = [replies.pcm('pair-code', chime=False)] + [replies.pcm(f'digit-{d}', chime=False) for d in code]
+    if any(p is None for p in parts):
+        return None
+    gap, digit_gap = sound.tones((0, PAIR_GAP_S)), sound.tones((0, DIGIT_GAP_S))
+    return parts[0] + gap + digit_gap.join(parts[1:])
+
+
+def speaker(env):
+    """페어링 중 (음성 Runner 가 아직 없음) 소리만 낼 길. 본체는 audiohub 손님만 (마이크 구독 · 몸 요청 없음)."""
+    kind = env.get('FOOTHOLD_VOICE_IO', 'go2')
+    if kind == 'go2':
+        from .go2_dds import Hub, sdk_open
+        return Hub(sdk_open(env.get('FOOTHOLD_VOICE_NIC', 'enP8p1s0'))[0])
+    if kind == 'alsa':
+        return sound.Alsa(env.get('FOOTHOLD_VOICE_CAPTURE', 'default'), env.get('FOOTHOLD_VOICE_PLAYBACK', 'default'))
+    if kind == 'spool':
+        return sound.Spool(env['FOOTHOLD_VOICE_SPOOL'])
+    raise ValueError('pair-code speaker: unsupported FOOTHOLD_VOICE_IO')
+
+
+def _announce(env, pcm, what, speaker_factory):
+    """페어링 중 (음성 Runner 가 아직 없음) 본체 스피커로 한 번. 음성이 꺼짐 (FOOTHOLD_VOICE_NAME 없음) · 파일 없음이면
+    None. 스피커가 안 되면 한 줄만 남기고 부르는 쪽은 그대로. 소리를 내는 스레드를 돌려준다."""
+    if pcm is None:
+        log.info('voice %s: no sound file or bad value; not spoken', what)
+        return None
+
+    def run():
+        try:
+            speaker_factory(env).play(pcm)
+        except Exception as error:
+            log.warning('voice %s failed: %s', what, type(error).__name__)
+    thread = threading.Thread(target=run, name='fh-voice-pair', daemon=True)
+    thread.start()
+    return thread
+
+
+def _voice_on(env):
+    return bool([n for n in env.get('FOOTHOLD_VOICE_NAME', '').split(',') if n.strip()])
+
+
+def announce_pair_code(env, code, *, speaker_factory=speaker):
+    """setup connect 가 페어링 코드를 받으면 본체 스피커로 「등록 코드, 3, 0, 5 …」 한 번 (화면 없는 Jetson).
+    파일이 없거나 스피커가 안 되면 한 줄만 남기고 페어링은 그대로. 코드 값은 기록에 남기지 않는다."""
+    if not setup_voice_on(env):
+        return None
+    pcm = pair_code_pcm(sound.Replies(env.get('FOOTHOLD_VOICE_REPLIES')), code)
+    return _announce(env, pcm, 'pair-code', speaker_factory)
+
+
+def announce_pair_failed(env, *, speaker_factory=speaker):
+    """setup connect 의 페어링이 실패 (서버 거절 · 만료 · 이미 쓰임) 한 순간 「등록을 실패했습니다. 다시 시도해 주세요.」 한 번.
+    등록 성공은 이 길이 아니라 페어링을 마친 프로세스의 Runner.registered() 가 로봇 상태가 신선해지면 낸다."""
+    return announce_setup(env, 'pair-failed', speaker_factory=speaker_factory)
+
+
+# 설치 QR (폰 화면 → 앞 카메라) 순간의 말. 등록 마침 (registered) 은 Runner.registered() 가 낸다.
+# qr-show.wav 가 없는 옛 소리 묶음은 qr-failed 「… QR 코드를 다시 보여 주세요」 로 (새 목소리를 만들지 않음).
+# 12/04 18:45 팀장: 등록 전 기다림은 「QR 등록 대기 중입니다. 카메라에 QR 을 보여 주세요.」 (qr-wait), 읽음은 「QR 을 읽었습니다.
+# 등록 중입니다.」 (qr-read), 끝은 「로봇이 풋홀드에 등록되었습니다」 (registered). 새 파일이 없는 옛 묶음은 앞 말로.
+SETUP_FALLBACK = {'qr-show': ('qr-wait', 'qr-show', 'qr-failed'), 'qr-seen': ('qr-read', 'qr-seen')}
+SETUP_CUES = ('qr-show', 'qr-seen', 'qr-failed', 'wifi-connecting', 'wifi-ok', 'wifi-failed', 'pair-failed', 'registered',
+              # 12/04 19:08 팀장: 앞 카메라 QR 읽기 형편 (setup.pairing._qr_diag). 파일이 없으면 말 없이 기록만
+              'qr-none', 'qr-closer', 'qr-unread', 'qr-other', 'camera-retry',
+              # 19:13 팀장: 위치 안내 (setup.pairing.qr_hint)
+              'qr-farther', 'qr-up', 'qr-down', 'qr-left', 'qr-right', 'qr-blur')
+
+
+def setup_voice_on(env):
+    """설치 · 등록 말: 음성 (FOOTHOLD_VOICE_NAME) 이 켜졌거나, 묶음 launch.py 가 FOOTHOLD_SETUP_VOICE=1 을 준 때 (12/04:
+    조선대 EDU 는 음성 덧붙임 설정 없이 깔려 등록 전 말을 하나도 내지 않았다). 본체 스피커 길은 DDS audiohub (키 · WebRTC 없음)."""
+    return _voice_on(env) or env.get('FOOTHOLD_SETUP_VOICE') == '1'
+
+
+def announce_setup(env, name, *, speaker_factory=speaker):
+    """설치 · 등록 중 (음성 Runner 가 아직 없음) 정해진 말 하나를 본체 스피커로 한 번. 음성이 꺼져 있으면 None."""
+    if name not in SETUP_CUES:
+        raise ValueError('unknown setup cue')
+    if not setup_voice_on(env):
+        return None
+    pcm = sound.Replies(env.get('FOOTHOLD_VOICE_REPLIES')).pcm(*SETUP_FALLBACK.get(name, (name,)), chime=False)
+    return _announce(env, pcm, name, speaker_factory)
 
 
 def make_io(env, report=lambda source, code: None):
@@ -173,24 +1211,89 @@ def make_io(env, report=lambda source, code: None):
     raise ValueError('FOOTHOLD_VOICE_IO must be go2, go2webrtc, alsa or spool')
 
 
-def attach(hub, env, *, token, ws_url, loop=None, app_reply=None):
-    """FOOTHOLD_VOICE_NAME 이 있으면 음성 스레드를 띄우고 Runner 를 돌려준다. 없으면 None."""
+class ServerSTT:
+    """로봇 안 받아쓰기 대신 서버 받아쓰기 (mai 11/29 21:55 · Jetson 에 faster-whisper 가 없을 때의 기본).
+    한 말을 서버 /api/v1/agent/voice 로 한 번 보내 글을 받고 (깨움 · 정지 판정), 같은 말의 명령 처리 (Runner.handle)
+    는 받아 둔 결과를 그대로 쓴다 (send). 서버에 못 닿으면 아무것도 못 들은 것으로 (움직이지 않음)."""
+
+    def __init__(self, relay, keep=4):
+        self.relay, self.keep = relay, keep
+        self.cache = {}
+        self.lock = threading.Lock()
+
+    def __call__(self, pcm):
+        try:
+            return str(self.send(sound.to_wav(pcm), keep=True).get('transcript', ''))
+        except RelayError:
+            return ''
+
+    def send(self, wav, keep=False):
+        key = hashlib.sha256(wav).digest()
+        with self.lock:
+            hit = self.cache.pop(key, None)
+        if hit is not None:
+            return hit
+        result = self.relay(wav)
+        if keep:
+            with self.lock:
+                self.cache[key] = result
+                while len(self.cache) > self.keep:
+                    self.cache.pop(next(iter(self.cache)))
+        return result
+
+
+def attach(hub, env, *, token, ws_url, loop=None, actor=None, app_reply=None):
+    """FOOTHOLD_VOICE_NAME 이 있으면 음성 스레드를 띄우고 Runner 를 돌려준다. 없으면 None.
+    actor: 설치 길 (setup runtime) 은 SessionActor (Hub 없음 · 서버가 조종권 주인). 없으면 Hub 의 Actor (서버로 올리는 명령은 Relay.command).
+    app_reply(cue): go2_direct 길에서 대답을 앱으로 보낼지 (True 면 본체 스피커로 내지 않음)."""
     names = [n.strip() for n in env.get('FOOTHOLD_VOICE_NAME', '').split(',') if n.strip()]
     if not names:
         return None
     loop = loop or asyncio.get_running_loop()
     origin = env.get('FOOTHOLD_VOICE_ORIGIN') or origin_from_ws(ws_url)
-    local = Local(env.get('FOOTHOLD_VOICE_WAKE_MODEL', '/home/jay/data/models/faster-whisper-small'), names,
-                  threads=int(env.get('FOOTHOLD_VOICE_THREADS', '2')))
-    relay = Relay(origin, token)
-    actor = Actor(hub, forward=relay.command)
+    relay = Relay(origin, token, names=names)
+    commands = relay  # 서버로 올리는 명령 (ServerSTT 로 바꿔도 같은 Relay)
+    mode = env.get('FOOTHOLD_VOICE_STT', 'auto')  # auto: 로봇 안 모델이 있으면 그것 (정지가 서버를 기다리지 않음 · Codex 7 차 P1)
+    local = None
+    if mode in ('auto', 'local'):
+        try:
+            local = Local(env.get('FOOTHOLD_VOICE_WAKE_MODEL', '/home/jay/data/models/faster-whisper-small'), names,
+                          threads=int(env.get('FOOTHOLD_VOICE_THREADS', '2')),
+                          decide_frames=env.get('FOOTHOLD_VOICE_DECIDE_FRAMES', DECIDE_FRAMES))
+            # 받아쓰기는 따로 실 · 기본 nice 0 (STT_NICE: +5 는 깨움 대답을 늦춰 되돌림, 환경 변수로 조절)
+            # · 코어는 foothold_agent/cores.py 표의 STT (에이전트 I/O 0-1). 4-7 은 실시간
+            # 제어 · 감지 (C++ 감지 5-7 · 깊이 다리 6 · D435i 5), 2-3 은 Point-LIO 자리라 피한다 (Codex 12/03 22:07 반려).
+            # 빈 값이면 묶지 않음. 마이크 실 (FOOTHOLD_VOICE_CPUS) 은 그대로.
+            local.thread = SttThread(env.get('FOOTHOLD_VOICE_STT_CPUS', cores.cpu_list(cores.STT)),
+                                     env.get('FOOTHOLD_VOICE_STT_NICE', STT_NICE))
+        except (ImportError, FileNotFoundError):
+            if mode == 'local':
+                raise
+    if local is None and mode != 'server':
+        # 로봇 안 모델이 없음: 깨우기 전 말을 서버로 올리지 않는다 (개인 정보 · 설정에서 server 를 명시했을 때만 · mai 22:17).
+        actor0 = actor or Actor(hub, forward=relay.command)
+        loop.call_soon_threadsafe(actor0.source, 'app', 'no_model')
+        log.warning('voice off: no wake model (set FOOTHOLD_VOICE_STT=server to upload speech)')
+        return None
+    if local is None:  # server 명시: 서버 받아쓰기 (한 말에 서버 한 번)
+        local = ServerSTT(relay)
+        relay = local.send
+    actor = actor or Actor(hub, forward=commands.command)
 
     def report(source, code):  # 소리 스레드 → Hub 루프 (본체 소리를 못 쓰면 앱에 까닭)
         loop.call_soon_threadsafe(actor.source, source, code)
+    folder = env.get('FOOTHOLD_VOICE_REPLIES')
+    if not folder or not os.path.isdir(folder):  # 말소리 묶음 폴더가 없음: 대답은 묶음 소리 · 알림 말은 기록만 (경로는 남기지 않음)
+        log.warning('voice replies folder missing: chimes only (FOOTHOLD_VOICE_REPLIES)')
     runner = Runner(make_io(env, report), Flow(local, names, now=time.monotonic,
                                                threshold=float(env.get('FOOTHOLD_VOICE_THRESHOLD', '0.75'))),
-                    relay, actor, loop, replies=sound.Replies(env.get('FOOTHOLD_VOICE_REPLIES')),
-                    app_reply=app_reply)
-    threading.Thread(target=runner.run, name='fh-voice', daemon=True).start()
-    log.info('voice listening for %d name(s) via %s', len(names), env.get('FOOTHOLD_VOICE_IO', 'go2'))
+                    relay, actor, loop, replies=sound.Replies(folder), ready_delay_s=READY_BOOT_DELAY_S,
+                    speaker_thread=True, app_reply=app_reply)
+    cpus, nice = env.get('FOOTHOLD_VOICE_CPUS'), env.get('FOOTHOLD_VOICE_NICE')
+
+    def run():
+        pin(cpus, nice)  # 받아쓰기 · 말 자르기 스레드만 (명령 스레드는 여기서 생겨 같은 묶음을 물려받음)
+        runner.run()
+    threading.Thread(target=run, name='fh-voice', daemon=True).start()
+    log.warning('voice listening for %d name(s) via %s', len(names), env.get('FOOTHOLD_VOICE_IO', 'go2'))  # 켜짐 기록에 남게
     return runner

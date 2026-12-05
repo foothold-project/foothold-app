@@ -17,6 +17,7 @@ SCHEMA = 'v2_live/state/1'
 DEAD = 0.3            # 입력 끊김 → 0 (s)
 STATE_STALE = 1.0     # 시뮬 상태가 이만큼 안 오면 «끊김»
 RESUME_TIMEOUT = 3.0  # STOP 해제 요청 뒤 시뮬 확인을 기다리는 시간
+STILL_QUIET_S = 1.0   # 실기 잠금 중 측정 정지가 이만큼 이어지면 정지 재발행을 멈춤 (LINK-CHAIN L5 · mai 03:57)
 RESET_TIMEOUT = 35.0  # 리셋 응답 대기(계약: 첫 새 state 뒤 응답, 30 s 이내)
 Z = (0.0, 0.0, 0.0)
 # Full-stick remote turns measured ±2.47 rad/s (peak one-second mean).
@@ -25,6 +26,15 @@ MAX_TURN_RATE = 2.5
 
 # 시뮬 기동 풀기가 살아 있는 잠금 원인 (lock_log 이름): 기동과 Hub 의 첫 연결뿐.
 BOOT_LOCK_CAUSES = frozenset({'startup', 'connection_changed'})
+# 같은 조종권자 재연결 (mai 11/30 23:57 · 팀장 23:29 규칙): 끊김 · 재연결 · 승인 다시 받기 자체가 거는 잠금 원인.
+# 끊긴 뒤 이 밖의 잠금 (앱 STOP · SDK 멈춤 · 출력 고장 · 신원 바뀜 ...) 이 하나라도 끼면 이어 가지 않는다.
+# feedback_lost 는 넣지 않는다 (검토 C1): 넘어짐 · 기울기 · 상태 끊김 같은 실제 상태 이상이 재연결로 풀리지 않게.
+# agent_connected · agent_disconnected · agent_silent: 서버가 연결이 바뀌거나 끊겨 보낸 원인 (사람 STOP 아님, mai 12/01 01:36).
+# robot_stop: 끊김으로 출력이 조용히 선 (sink.automatic_stop_allowed · _hold) 정지 실측의 메아리 (12/01 02:05). 이어 가기를
+# 기다리는 동안만 뜻이 있다 (reconnect_watch). SDK 멈춤 · 출력 고장은 세션의 output stalled 로 따로 끝낸다.
+RECONNECT_LOCK_CAUSES = frozenset({'link_lost', 'connection_changed', 'transport_closed', 'shutdown',
+                                   'approval_replaced', 'agent_connected', 'agent_disconnected', 'agent_silent',
+                                   'robot_stop'})
 
 
 class _SafetyLog:
@@ -174,6 +184,7 @@ class Core:
         # 한 번이라도 걸리면 꺼지고, 풀기가 확인돼도 꺼진다. 사람 STOP · 넘어짐 · 고장 · 리셋은 그대로 잠근다.
         self.boot_release = False
         self.stale_resume = False   # 시뮬 Hub 만 True: 상태 끊김은 0 만, 입력 유지 (_gap_only)
+        self.reconnect_watch = None   # None: 안 봄 · True: 끊긴 뒤 RECONNECT_LOCK_CAUSES 잠금만 있었음 · False: 다른 잠금이 낌
         self.stop_gen = 0           # 잠금 세대(N1 10-15): 잠그는 모든 일(STOP — 이미 잠겼어도·조종권 해제·리셋·episode 변경·시뮬 STOP·시뮬 바쁨)마다 +1.
                                     # «조종 시작» 확인 때 본 값과 resume 의 stop_gen 이 다르면 거부 — 확인 뒤 끼어든 STOP 을 풀지 않는다(CAS)
         self.need_neutral = True    # 손 뗌(0) 한 번을 받아야 움직임
@@ -182,6 +193,10 @@ class Core:
         self.events = deque(maxlen=30)
         self.sink = None            # 사건 영구 기록(파일) — 실패해도 조종은 계속
         self.st = None; self.state_t = None; self.state_seq = 0; self.episode = None
+        # 실기 (Go2 DriveSession 이 켬): 순정 걸음 (Classic 2010 등) 에서는 stop_requested 가 서지 않아 잠긴 동안
+        # want_stop_pub 이 늘 참이었다 (12/01 03:51 StopMove 3104 고리). 측정 정지 (body_still) 1 s 로 재발행을 멈춘다.
+        self.physical = False
+        self._still_since = None; self._still_gen = None; self._quiet_logged = False
         self.resume_pending = None  # (요청 시각, 그때 state_seq) — 시뮬이 stop_requested=false 를 보낼 때까지 0
         self.resume_refused = None  # Diagnostic code only; never used by motion gates.
         self.reset_pending = None   # 요청 시각
@@ -206,6 +221,8 @@ class Core:
         self.latch = True; self.resume_pending = None; self._void(); self.stop_gen += 1
         if cause not in BOOT_LOCK_CAUSES:
             self.boot_release = False
+        if self.reconnect_watch and cause not in RECONNECT_LOCK_CAUSES:
+            self.reconnect_watch = False
         self.lock_log.emit('stop', cause, source)
         self.lock_log.emit('lock', cause, source)
         self._safety_log.emit('lock', 'lock_transition', _log_source(2), stop_gen=self.stop_gen)
@@ -213,6 +230,12 @@ class Core:
     def _void(self):
         """지금까지의 입력을 버린다. 다음 비영은 이 뒤에 새로 받은 손 뗌(0) 다음에만."""
         self.intent = Z; self.intent_t = -1e9; self.need_neutral = True
+
+    def _resume_block(self):
+        # 실기 (physical): 걸을 수 없는 자세 (엎드림 · 리모컨 상태값 1002 · 2006) 도 정지가 확인되면 풀기를 막지 않는다
+        # (팀장 11/30 23:15 · 12/03 20:45 「조종 시작」 으로 풀기). 풀린 뒤 움직임은 sim_block 이 그대로 policy_running 을 본다.
+        block = self.sim_block()
+        return '' if self.physical and block == '정책 미실행' else block
 
     def sim_block(self):
         if self.sim_busy:
@@ -246,6 +269,12 @@ class Core:
             self.bad_state = True; return False
         self.bad_state = False
         prev = self.st; self.st = d; self.state_t = self.now(); self.state_seq += 1
+        if self.physical:
+            still = self.latch and d['body_still'] is True
+            if not still or self._still_gen != self.stop_gen:   # 움직임 · 새 잠금 세대는 처음부터
+                self._still_since = self.state_t if still else None
+                self._still_gen = self.stop_gen
+                self._quiet_logged = False
         if d['fallen'] and not (prev or {}).get('fallen'):
             self.ev('bad', '넘어짐 (시뮬 판정)')
         if self.episode is not None and d['episode'] != self.episode:
@@ -380,7 +409,16 @@ class Core:
 
     def want_stop_pub(self):
         """앱이 잠겼는데 시뮬이 아직 STOP 이 아니면 STOP 을 다시 보낸다(재개 대기 중은 제외)."""
-        return self.latch and not self.resume_pending and not (self.st and self.st['stop_requested'])
+        if not self.latch or self.resume_pending or (self.st and self.st['stop_requested']):
+            return False
+        if (self.physical and self._still_since is not None and self._still_gen == self.stop_gen
+                and self.now() - self._still_since >= STILL_QUIET_S):
+            if not self._quiet_logged:
+                self._quiet_logged = True
+                logging.getLogger('foothold_agent.safety').warning(
+                    'GO2_STOP_QUIET 실기 측정 정지 %.1f s · 정지 재발행 멈춤 stop_gen=%d', STILL_QUIET_S, self.stop_gen)
+            return False   # 잠금은 그대로. 다시 움직이면 (body_still 거짓) 재발행
+        return True
 
     def applied(self):
         """지금 보낼 명령. 20 Hz 로 부른다."""

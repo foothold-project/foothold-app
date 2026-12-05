@@ -13,10 +13,14 @@ namespace foothold {
 // Every packet carries "token": the session token the runner writes to app_token_path at start (0600).
 //   key packet:      {"seq": ns, "token": t, "key": "R1+B", "action": "Sit", "request_id": "..."}
 //   velocity packet: {"seq": ns, "token": t, "vx": m/s, "vy": m/s, "wz": rad/s}
-//   stop packet:     {"seq": ns, "token": t, "stop": 1, "id": n}   app STOP: hold want 0 over the physical
-//                    {"seq": ns, "token": t, "stop": 0, "id": n}   stick until the app release of that STOP.
+//   stop packet:     {"seq": ns, "token": t, "stop": 1, "id": n}   app STOP: app motion is 0 and ignored until
+//                    {"seq": ns, "token": t, "stop": 0, "id": n}   the app release of that STOP. The held physical
+//                    stick still drives over it (팀장 11/30 23:15); letting go stands still, the lock stays.
 //                    A release whose id is older than the newest STOP id is ignored ("stale").
 //                    The runner starts stopped (SF-02): only an app release unlocks it. Keys are unchanged.
+//   goal packet:     {"seq": ns, "token": t, "t": "goal", "x": m, "y": m, "yaw": rad | null}   AME-2 picked point
+//                    in the odometry frame. Used only while AME-2 walks (ack ACCEPTED, else IGNORED not_ame2);
+//                    dropped under the physical remote or the app STOP; any stick movement clears it.
 // seq is the sender's CLOCK_MONOTONIC in nanoseconds (the same clock as steady_clock on Linux).
 inline constexpr auto app_token_path = "/tmp/foothold-start-app.token";
 inline constexpr std::size_t app_packet_max = 512;
@@ -32,6 +36,8 @@ struct AppPacket {
     std::optional<Wanted> velocity;
     std::optional<bool> stop;    // set for a stop packet
     std::int64_t stop_id = 0;    // the STOP this stop packet sets or releases
+    bool restand = false;        // stand up in the selected policy, without switching it
+    std::optional<AppGoal> goal; // set for a goal packet
     std::string token;
 };
 
@@ -47,13 +53,17 @@ struct AppAck {
     const char* phase = "unknown";
     bool remote = false;
     bool stopped = false;  // the app STOP lock after this tick (the connector checks its release with it)
+    // The low-level policy running in the policy phase ("start" or "ame2"), else null (no field).
+    // The connector's gait chip shows exactly this name; a missing field reads as unknown (lead 12/01 00:30).
+    const char* policy = nullptr;
 };
 std::string ack_json(const AppAck&);
 
 // Turns accepted packets into the same inputs the physical remote gives the runner.
 // The physical remote wins: while any physical stick or key is non-neutral, app keys and
 // velocity are dropped, except the app L2+B (damp), which is always passed through, and the
-// app STOP, which holds the walking target at zero over the stick until the app release.
+// app STOP, which is always accepted. The STOP locks app motion at zero until the app release;
+// the held physical stick still drives over it (팀장 11/30 23:15).
 class AppInput {
 public:
     AppInput(Observer& observer, std::string token, double fwd_max = 1.5)
@@ -65,8 +75,10 @@ public:
     void apply(Tick now, LowState& state);
     // After Runner::tick: results for every packet received since the last settle.
     // `refusal` is Runner::refusal() (e.g. not_stopped for a factory handover while moving).
+    // Policy names before and after the tick distinguish in-place switches from ignored keys.
     std::vector<AppAck> settle(Tick now, Phase before, Move before_move, Phase after, Move after_move,
-                               const char* refusal = nullptr);
+                               const char* refusal = nullptr, const char* policy = nullptr,
+                               const char* policy_before = nullptr);
     std::uint64_t dropped() const { return dropped_; }
 
 private:

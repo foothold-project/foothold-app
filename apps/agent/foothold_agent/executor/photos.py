@@ -1,4 +1,5 @@
 """Bounded JPEG REST work off the Hub loop; receipts are the only success proof."""
+from foothold_agent import USER_AGENT
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import datetime
@@ -64,7 +65,7 @@ class PhotoClient:
         metadata, payload = deepcopy(metadata), bytes(payload)
         def send():
             request = Request(self.origin + self.PATH, data=payload, method='POST',
-                headers={'Authorization': 'Bearer ' + self.token, 'Content-Type': self.MIME,
+                headers={'User-Agent': USER_AGENT, 'Authorization': 'Bearer ' + self.token, 'Content-Type': self.MIME,
                          self.HEADER: json.dumps(metadata, separators=(',', ':'))})
             with build_opener(NoRedirect).open(request, timeout=self.TIMEOUT) as reply:
                 if reply.status != 200:

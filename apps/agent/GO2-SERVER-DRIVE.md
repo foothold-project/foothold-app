@@ -6,6 +6,10 @@ ADR-002의 **명시적으로 선택한 시험 기체**에만 여는 예외다. �
 
 STOP·비상 정지·잠금·승인 회수·연결 끊김·입력 watchdog/deadline 만료·정지 판정 실패는 램프를 거치지 않고 즉시 0 + `StopMove`를 요청하고, 기존 정지 실측·해제·새 중립 관문을 유지한다. SDK 요청 성공은 실제 기체 정지 확인을 대신하지 않는다.
 
+**조종 입력 끊김 (팀장 11/30 23:29 결정, 순정·START·AME2 같은 규칙).** 원입력이 0.30초 넘게 비면(`output_input_stale`) 속도만 0으로 하고 그 자리에 선다. 정상 출력 경로가 `Move(0)`·`StopMove`를 보내지만 STOP 잠금(`latched`·lock 줄·세션 stall)은 걸지 않고, 새 입력이 오면 잠금 풀기 없이 이어 간다. 기록은 `GO2_LOCK kind=stop cause=output_input_stale` 한 줄이다. 5초 넘는 공백은 조종이 끝난 것으로 보며 로봇은 선 채로 두고, 조종권 해제는 서버 몫이다(에이전트는 0만 유지). 세션 Core의 `input_deadman`(0.3초)은 지금도 다음 움직임 전에 손 뗌(0) 한 번을 받는다. SDK 쪽 멈춤(`output_apply_stalled`·`output_drain_stalled`)은 입력 끊김이 아니므로 지금처럼 잠근다. STOP 잠금은 앱 STOP과 조종권 상실 때 건다. 리모컨 활동 중에는 입력 끊김 정지도 내지 않는다(리모컨 우선). 모의 SDK 시험만이며 실기 미확인이다.
+
+**같은 조종권자 재연결 (mai 11/30 23:57 결정).** 연결이 끊겼다 다시 붙고 승인을 새로 받는 것만으로는 STOP 잠금을 남기지 않는다. 끊기는 순간(소켓 닫힘·재시도 닫힘·`link_lost`) 같은 사용자 조종권이 있고 Core 잠금·앱 STOP·출력 멈춤이 없었을 때만 후보가 된다. 다시 붙는 동안 로봇은 0으로 서 있고 잠금은 지금처럼 걸린다. 마지막 서버 프레임부터 5초 안에 다시 붙고, 다시 붙은 뒤 5초 안에 같은 기체(NIC·serial·승인 재검사, 새 출력 활성)와 서버가 알려 온 같은 lease가 확인되면, 에이전트가 서버 unlock과 같은 관문(잠금 세대 CAS·출력 멈춤·신선한 실측 정지·신원 재검사 `ResumeGate`)으로 0.2초 간격 내부 잠금 풀기를 시도한다. 끊긴 뒤 연결·승인 자체가 거는 잠금(`link_lost`·`connection_changed`·`transport_closed`·`shutdown`·`approval_replaced`, 승인 바뀜에 따른 출력 순번 바뀜) 밖의 잠금(앱 STOP·SDK 멈춤·출력 고장·신원 바뀜·`feedback_lost`(넘어짐·기울기·상태 끊김) 등)이 하나라도 끼거나, 5초를 넘기거나, 다른 lease·다른 조종 주체이면 후보를 지우고 지금처럼 명시적 잠금 해제를 기다린다. 이어 간 뒤에도 Core의 손 뗌(0) 한 번 관문은 유지한다. 모의 SDK·세션 시험만이며 서버 쪽 표시와 실기는 미확인이다.
+
 ## 앱 조종권이 없을 때와 리모컨 동작
 
 서버 경유와 전화 직결 모두 앱 조종권이 없으면 자동 STOP을 보내지 않는다.
@@ -17,13 +21,27 @@ STOP·비상 정지·잠금·승인 회수·연결 끊김·입력 watchdog/deadl
 새 조종권을 받으면 기존 STOP·정지 확인·잠금 해제·새 중립 규칙으로 돌아간다.
 명시 STOP과 비상정지는 조종권이 없어도 즉시 기존 우선 경로를 사용한다.
 
-`SportModeState.error_code`의 1001·1002·2006·2010은 **공식 정의 없음, 실측 근거**로
+**앱 STOP과 손에 쥔 리모컨 (팀장 11/30 23:15 결정, 11/28 「조이스틱 전진이든 앱 STOP이 먹어야」를 대체).**
+손에 쥔 리모컨이 이긴다. 앱 STOP 잠금 중이라도 리모컨 막대를 움직이면 로봇이 따르고, 손을 떼면 서며
+앱 잠금은 그대로 남는다. 앱에서 온 움직임(화면·키보드·모바일·음성·임무·정책 명령)은 앱 STOP 한 번이면 바로 0이고,
+잠금 중 앱 입력은 무시하며 명시적 잠금 해제(«조종 시작»)로만 푼다. 순정 경로(`go2_direct/sink.py`)도 이 규칙이다:
+앱 STOP(`_operator_stop`) 중 손에 쥔 리모컨 활동(막대·키, hold 0.5초. 리모컨 동작 상태 코드 1001·1002·2006만으로는 양보하지 않음)이 있는 동안 일반·비상 두 출력 경로 모두 `Move(0)`·`StopMove`를
+보내지 않고, 화면 사유는 «리모컨 조종 중이라 화면 조종은 멈춰 있습니다 (앱 정지 잠금은 그대로 · 조종 시작으로 풀기)»다.
+리모컨 활동이 끝나면 두 경로가 같은 STOP 세대라도 정지 출력을 새로 한 번 보내고(서 있어도 생략하지 않음) 기존 재시도로 돌아간다.
+연결 프로그램 종료(`close`)와 출력 고장(`_fail` 뒤 비상 정지)의 정지는 앱 STOP과 달리 지금처럼 리모컨이 움직여도
+계속 보낸다(고장이면 서는 쪽). START 실행기(`runner_cpp`, APP-MOVES.md 5번)는 별도 가지 `local/remote-first-1130`(d8502e02)에서 같은 규칙으로 바꿨다.
+둘 다 모의 SDK·실행기 시험만이며 실기 미확인이다.
+
+`SportModeState.error_code`의 1001·1002·2006은 **공식 정의 없음, 실측 근거**로
 리모컨 동작 상태로 인정한다. RS-REMOTE-STOP/RS-REMOTE-STATES의 관측은
-2010이 Classic 입력 뒤, 1002가 L2+A 뒤, 1001·2006이 리모컨 조작 뒤 나타났다는
+1002가 L2+A 뒤, 1001·2006이 리모컨 조작 뒤 나타났다는
 범위다. 정확한 자세·펌웨어 열거값의 뜻을 확정한 것이 아니다.
+2010은 리모컨 동작이 아니라 **순정 Classic 상태값**이다 (11/30 trace 조사, Go2 X 1.1.15:
+리모컨 START+RIGHT·실행기 Classic 넘김 직후 100 → 2010, LEFT·RIGHT로 100 복귀, Classic 중 내내 2010).
+2010은 건강한 상태값으로 인정하되 앱 이동 출력을 막지 않는다 (`remote.py` `FACTORY_GAIT_STATES`. 막히던 것은 팀장 11/30 23:50 실기 확인, 고친 판은 실기 미확인).
 [공식 상태 문서](https://github.com/unitreerobotics/unitree_ros2#1-sportmode-state)의
 `mode`와 [sport API 번호](https://github.com/unitreerobotics/unitree_sdk2_python/blob/master/unitree_sdk2py/go2/sport/sport_api.py)는 이 상태값과 별개다.
-이 네 값은 오류 잠금·feedback_lost를 만들지 않으며, 앱 이동 출력을 차단하고 기존
+리모컨 세 값은 오류 잠금·feedback_lost를 만들지 않으며, 앱 이동 출력을 차단하고 기존
 장치 상태 줄에 «리모컨 동작 중»을 표시한다. 신선한 동일 기체 자료 관문과
 모르는 값의 기존 오류 처리는 유지한다. 상태와 조용히 시작/끝 기록은 전환 때만 남긴다.
 `consume()`의 보행 가능 판정과 `healthy()`의 자료 건강 판정은 별개다. 서버·setup·
@@ -160,7 +178,7 @@ SDK 근거는 고정 Python SDK [SportClient](https://github.com/unitreerobotics
 | A / D | (0, 0, 0.5) / (0, 0, -0.5) |
 | ↑+A / ↑+D | (1.5, 0, 0.5) / (1.5, 0, -0.5) |
 
- 웹은 **새 seq로 10~20Hz 입력**을 보낸다. 서버는 입력을 그대로 전달하며 마지막 명령을 반복하지 않는다(lease만으로 계속 움직이지 않음). 원입력이 0.30초 끊기면 Move(0)·StopMove·잠금이다. 인터넷 지연으로 자주 잠기면 올바른 실패이므로 시간을 늘리지 않고 RTT/간격을 현장 측정한다. 소켓 단절은 즉시 정지·잠금이며 재연결만으로 재개하지 않는다. 주기 tick·상태·ping은 원입력 시각을 갱신하지 않는다. STOP은 lease와 무관하게 우선하고, lease 상실은 정지한다. 정지 확인에는 신선한 일치 serial의 LowState + SportModeState를 사용하며 SDK 성공 코드는 정지 증거가 아니다. RUN·Unitree SLAM 기동·로봇 지도 명령은 이 예외로 열지 않는다. 아래 지도 만들기는 읽은 점을 연결 프로그램에서 누적하는 관측 작업이다. 서버 상태에는 기존 배터리·실측 속도·latched·stop_gen·실측 후 stop_ref를 사용한다.
+ 웹은 **새 seq로 10~20Hz 입력**을 보낸다. 서버는 입력을 그대로 전달하며 마지막 명령을 반복하지 않는다(lease만으로 계속 움직이지 않음). 원입력이 0.30초 끊기면 Move(0)·StopMove로 그 자리에 서고 잠그지 않는다(팀장 11/30 23:29, 위 «조종 입력 끊김»). 인터넷 지연으로 자주 서면 시간을 늘리지 않고 RTT/간격을 현장 측정한다. 소켓 단절은 즉시 정지·잠금이며, 아래 «같은 조종권자 재연결» 조건을 모두 만족할 때만 재연결 뒤 잠금 풀기 관문을 다시 지나 이어 간다. 주기 tick·상태·ping은 원입력 시각을 갱신하지 않는다. STOP은 lease와 무관하게 우선하고, lease 상실은 정지한다. 정지 확인에는 신선한 일치 serial의 LowState + SportModeState를 사용하며 SDK 성공 코드는 정지 증거가 아니다. RUN·Unitree SLAM 기동·로봇 지도 명령은 이 예외로 열지 않는다. 아래 지도 만들기는 읽은 점을 연결 프로그램에서 누적하는 관측 작업이다. 서버 상태에는 기존 배터리·실측 속도·latched·stop_gen·실측 후 stop_ref를 사용한다.
 
 <details>
 <summary>이전 수동 설치·검증 기록</summary>
@@ -176,7 +194,7 @@ SDK 근거는 고정 Python SDK [SportClient](https://github.com/unitreerobotics
 
 ## 관측 전용 경로와 읽기 모드
 
-카메라는 SDK VideoClient.GetImageSample로 읽어 640×360 이하 JPEG·64 KiB 이하·최대 5 Hz로 줄인다. L1은 같은 승인된 DDS 채널의 `rt/utlidar/cloud_deskewed`를 읽고 로봇이 낸 `odom` 기준 float32 XYZ를 고르게 솎아 4000점·48 KiB 이하·최대 2 Hz로 보낸다. `frame=odom`에는 그 스캔과 가까운 `rt/utlidar/robot_odom`의 위치·yaw(없으면 sport 위치·yaw)를 붙이며 `map_version_id`는 null이다. pose와 짝지어 보낼 수 있는 deskewed 점이 3초 동안 없으면 `rt/utlidar/cloud`의 센서 frame(`lidar_link`)으로 돌아가고 pose는 null로 보낸다. 녹화는 원래 센서 기준 점을 유지한다. 각 관측 worker와 최신 자료 1개짜리 보관함은 Core·Go2Sink와 무관하며, 카메라 RPC·코덱·업로드가 멈춰도 입력 감시/STOP을 기다리게 하지 않는다. 카메라 captured_at은 PC 수신 시각이며 기체 촬영 시각의 정확도는 미검증이다.
+카메라는 SDK VideoClient.GetImageSample로 읽어 640×360 이하 JPEG·64 KiB 이하·최대 5 Hz로 줄인다. L1은 같은 승인된 DDS 채널의 `rt/utlidar/cloud_deskewed`를 읽고 로봇이 낸 `odom` 기준 float32 XYZ를 고르게 솎아 4000점·48 KiB 이하·최대 2 Hz로 보낸다. `frame=odom`에는 그 스캔과 가까운 `rt/utlidar/robot_odom`의 위치·yaw(없으면 sport 위치·yaw)를 붙이며 `map_version_id`는 null이다. deskewed 점이 0.25초 동안 없으면 (저수준 START · AME-2 때는 순정 deskew · odom 이 서지 않는다) `rt/utlidar/cloud` 원시 판을 몸 자세로 odom 에 옮겨 보낸다 (12/03): 자세는 가까운 robot_odom · sport, 없으면 Point-LIO `FH_MAPPING_POINT_LIO_ODOM_TOPIC` (기본 /aft_mapped_to_init, `FH_MAPPING_POINT_LIO_FRAME` 이 있을 때. 순정 odom 과의 yaw · 이동 차이를 이어 같은 odom 틀), 그것도 없으면 `rt/lowstate` 몸 IMU 자세 + 마지막 odom 자리 (그때 odom yaw 와 IMU yaw 차이를 이어 붙여 같은 odom 틀을 쓴다). 몸 · 다리 반사 상자 (base x ±0.5 · y ±0.22 · z -0.25 ~ 0.2 m) 안 점은 빼고, 0.35 초 안 최근 4 판을 합쳐 (순정 판 10,557 점과 같은 수준, 11/19 기록 기준) 같은 4000 점 한도로 솎는다. 몸 IMU 만일 때는 자리가 고정이라 걸으면 번진다. 화면 쌓기는 웹 lidaracc.ts 몫이다. 몸 IMU 도 없으면 지금처럼 3초 뒤 센서 frame(`lidar_link`)으로 돌아가고 pose는 null로 보낸다. 재현: `tools/lidar_lowlevel_replay.py` (rosbag2 기록을 실제 Source 에 흘림). 녹화는 원래 센서 기준 점을 유지한다. 각 관측 worker와 최신 자료 1개짜리 보관함은 Core·Go2Sink와 무관하며, 카메라 RPC·코덱·업로드가 멈춰도 입력 감시/STOP을 기다리게 하지 않는다. 카메라 captured_at은 PC 수신 시각이며 기체 촬영 시각의 정확도는 미검증이다.
 
 에이전트는 기존 agent 토큰으로 **HTTP POST** `/api/v1/agent/drive-media/{rgb|lidar|depth}`에 `{header: media/1 JSON, points: null 또는 XYZ bytes의 base64}`를 올린다(본문 100,000 bytes 상한, 채널당 최대 5 Hz). 조종 WS 4096 bytes 제한과 배포 기동 인자는 유지한다. 웹은 같은 서버의 `/api/v1/robots/{robot_id}/drive-media/{rgb|lidar|depth}` WS에 기존 로그인 쿠키+정확한 Origin으로 접속해 받기만 한다(Bearer 앱 인증도 가능). hello·URL 토큰·조종 입력은 없다. `media.video` JSON, `media.points` JSON 직후 binary xyz_f32le, `media.status`는 기존 media/1 그대로다. robot/epoch/episode_id(null)를 확인하고 epoch 변경·1초 넘은 자료·끊김 때 이전 그림을 비운다. 담당자/총괄만 볼 수 있고 재배정·로그아웃·토큰 폐기 시 재확인하여 닫는다. 느린 viewer는 0.20초 쓰기 마감으로 끊으며 관측 오류가 조종 연결을 닫지 않는다.
 

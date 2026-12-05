@@ -56,7 +56,7 @@ def test_factory_classic_and_sport_use_one_classicwalk_call(name, enabled):
     assert result(sink) == ('SUCCEEDED', 'OK')
     state = session._state()
     assert state['gait_result'] == dict(request_id='g1', gait=name, status='SUCCEEDED', code='OK', sdk_code=0)
-    # 순정 SDK 는 지금 걸음을 읽어 주지 않는다: 모름 (None) 으로 보고한다
+    # 칩 (팀장 12/01 00:30): 순정 2010 classic · 100 sport · 그 밖은 모름. 여기 표본은 err 0 이라 모름 (None).
     assert state['gait'] == dict(gait=None, available=['classic', 'sport'])
 
 
@@ -96,18 +96,22 @@ def test_malformed_gait_frame_is_ignored():
 
 
 def test_start_classic_goes_to_runner_handover_key(tmp_path, monkeypatch, runner):
-    flag, (_, sink, _, _, session, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port, runner)
+    flag, (_, sink, _, _, session, _, measured, frame) = start_rig(tmp_path, monkeypatch, runner.port, runner)
     gait(frame, 'classic')
     assert result(sink) == ('RUNNING', 'RUNNER_SENT')
     runner.serve(key_result='STARTED')
     sink.drain()
     assert runner.keys[-1]['key'] == 'START+RIGHT' and runner.keys[-1]['action'] == 'ClassicWalk'
     assert result(sink) == ('RUNNING', 'RUNNER_STARTED')
-    # 실행기가 순정으로 넘기면 표시 파일이 사라진다: 그때 끝
+    # 실행기가 순정으로 넘기면 표시 파일이 사라진다. 그것만으로는 끝이 아니다 (11/30): 순정 Classic 값 2010 을 봐야 끝
     flag.unlink()
     state = session._state()
     assert state['control'] == 'FACTORY'
+    assert (state['gait_result']['status'], state['gait_result']['code']) == ('RUNNING', 'RUNNER_STARTED')
+    measured(0, error_code=2010)
+    state = session._state()
     assert (state['gait_result']['status'], state['gait_result']['code']) == ('SUCCEEDED', 'OK')
+    assert state['gait']['gait'] == 'classic'
 
 
 @pytest.mark.parametrize('reason,code', [('not_stopped', 'GAIT_MOVING'), ('remote', 'GAIT_BUSY'),
@@ -123,12 +127,9 @@ def test_start_runner_refusal_maps_to_gait_code(tmp_path, monkeypatch, runner, r
 def test_start_reports_current_mode_and_rejects_what_has_no_path(tmp_path, monkeypatch, runner):
     _, (_, sink, _, _, session, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port, runner)
     sink.drain(); runner.serve(phase='policy'); sink.drain()
-    assert session._state()['gait'] == dict(gait='start', available=['classic', 'start'])
+    assert session._state()['gait'] == dict(gait='start', available=['classic', 'sport', 'start'])
     gait(frame, 'start', request_id='s')
     assert result(sink) == ('SUCCEEDED', 'OK')
-    # START -> 순정 기본 (sport) 은 실행기 키가 아직 없다 (C++ 남은 일)
-    gait(frame, 'sport', request_id='p')
-    assert result(sink) == ('REJECTED', 'GAIT_UNSUPPORTED')
     gait(frame, 'ame2', request_id='a')
     assert result(sink) == ('REJECTED', 'GAIT_NOT_READY')
     assert not runner.keys
@@ -306,13 +307,14 @@ def test_start_handover_is_cancelled_by_stop_or_lease_and_runner_gets_stop(tmp_p
 
 def test_second_gait_request_does_not_orphan_the_first(tmp_path, monkeypatch, runner):
     # Codex pr550 M7: 두 번째 요청의 GAIT_BUSY 가 결과 칸을 덮어도 첫 요청의 STARTED 회신 · 끝은 그대로 이어진다.
-    flag, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port, runner)
+    flag, (_, sink, _, _, _, _, measured, frame) = start_rig(tmp_path, monkeypatch, runner.port, runner)
     gait(frame, 'classic', request_id='first')
     gait(frame, 'classic', request_id='second')
     assert sink.gait_result['request_id'] == 'second' and result(sink) == ('REJECTED', 'GAIT_BUSY')
     runner.serve(key_result='STARTED'); sink.drain()
     assert sink.gait_result['request_id'] == 'first' and result(sink) == ('RUNNING', 'RUNNER_STARTED')
     flag.unlink()
+    measured(0, error_code=2010)
     assert sink.gait_result['request_id'] == 'first' and result(sink) == ('SUCCEEDED', 'OK')
 
 
@@ -344,6 +346,7 @@ def test_factory_start_sends_the_start_up_key_like_the_remote(tmp_path, monkeypa
     (_, sink, normal, _, session, _, _, frame), flag = factory_with_runner(tmp_path, monkeypatch, runner)
     normal.ClassicWalk = lambda value: pytest.fail('must not invoke')
     state = session._state()
+    # 표본 err 0 은 2010 · 100 이 아니라 칩은 모름 (팀장 12/01 00:30)
     assert state['gait'] == dict(gait=None, available=['classic', 'sport', 'start']) and state['control'] == 'FACTORY'
     gait(frame, 'start', request_id='k1')
     assert result(sink) == ('RUNNING', 'RUNNER_SENT') and not session.core.latch
@@ -366,7 +369,8 @@ def test_factory_start_sends_the_start_up_key_like_the_remote(tmp_path, monkeypa
     assert all(name == 'Move' and args == (0., 0., 0.) for name, args in normal.calls)   # 순정 SDK 는 0 출력뿐
 
 
-@pytest.mark.parametrize('reason,code', [('stopped', 'GAIT_LATCHED'), ('remote', 'GAIT_BUSY'), ('phase', 'GAIT_NOT_STANDING')])
+# stopped 를 풀린 실행기 (stopped:false) 가 보내면 같은 묶음 STOP 에 버린 것 (Codex r9 P3). 잠긴 채는 아래 stop_first 시험
+@pytest.mark.parametrize('reason,code', [('stopped', 'GAIT_CANCELLED'), ('remote', 'GAIT_BUSY'), ('phase', 'GAIT_NOT_STANDING')])
 def test_factory_start_runner_refusal(tmp_path, monkeypatch, runner, reason, code):
     (_, sink, _, _, _, _, _, frame), _ = factory_with_runner(tmp_path, monkeypatch, runner)
     gait(frame, 'start', request_id='r1')
@@ -568,84 +572,403 @@ def test_handover_cancel_latches_the_session_so_the_next_holder_can_unlock(tmp_p
     assert not session.core.latch and not sink._operator_stop and session.unlock_refused is None
 
 
-# ---- AME-2 (팀장 11/30 16:10): 모델 파일 자리로 준비를 정한다. 없으면 GAIT_NOT_READY (모델 준비 중), 있으면 START 와 같은 길 ----
-
-def ame2_model(tmp_path, monkeypatch, **shape):
-    from test_policy_ame2 import fake_onnx
-    path = fake_onnx(tmp_path / 'ame2-student.onnx', **shape)
-    monkeypatch.setenv('FH_AME2_MODEL', str(path))
-    return path
-
-
-def test_factory_ame2_without_model_is_model_pending_and_sends_no_key(tmp_path, monkeypatch, runner):
-    (_, sink, _, _, session, _, _, frame), _ = factory_with_runner(tmp_path, monkeypatch, runner)
-    assert session._state()['gait'] == dict(gait=None, available=['classic', 'sport', 'start'])
-    gait(frame, 'ame2', request_id='a0')
-    runner.serve(wait=False)
-    assert result(sink) == ('REJECTED', 'GAIT_NOT_READY') and not runner.keys
-    assert sink.gait.ame2.reason() == 'AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.'
-
-
-def test_factory_ame2_with_wrong_shaped_model_is_not_ready(tmp_path, monkeypatch, runner):
-    from test_policy_ame2 import FLOAT, START_OUTPUTS
-    ame2_model(tmp_path, monkeypatch, outputs=[('action', FLOAT, (1, 16))] + START_OUTPUTS[1:])
-    (_, sink, _, _, session, _, _, frame), _ = factory_with_runner(tmp_path, monkeypatch, runner)
-    assert 'ame2' not in session._state()['gait']['available']
-    gait(frame, 'ame2', request_id='a1')
-    runner.serve(wait=False)
-    assert result(sink) == ('REJECTED', 'GAIT_NOT_READY') and not runner.keys
-    assert sink.gait.ame2.reason() == 'AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.' and 'action' in sink.gait.ame2.status()[1]
-
-
-def test_factory_ame2_with_model_takes_the_start_path_with_the_down_key(tmp_path, monkeypatch, runner):
-    # 가정 (보고에 적음): student 는 START 와 같은 꼴이고, 실행기가 리모컨 아래+Start 와 같은 키로 띄운다.
-    ame2_model(tmp_path, monkeypatch)
-    (_, sink, normal, _, session, _, _, frame), flag = factory_with_runner(tmp_path, monkeypatch, runner)
-    normal.ClassicWalk = lambda value: pytest.fail('must not invoke')
-    assert session._state()['gait'] == dict(gait=None, available=['classic', 'sport', 'start', 'ame2'])
-    gait(frame, 'ame2', request_id='a2')
+@pytest.mark.parametrize('stopped, code', [(False, 'GAIT_CANCELLED'), (True, 'GAIT_LATCHED')])
+def test_runner_ignored_stopped_reads_as_stop_first_when_already_unlocked(tmp_path, monkeypatch, runner, stopped, code):
+    # Codex r9 P3: 같은 묶음의 새 STOP 에 버린 걸음 키는 stopped:false 로 온다 (풀기도 같은 묶음). 이미 풀렸는데
+    # GAIT_LATCHED (잠금 풀기 필요) 로 보이면 안 된다: 정지가 먼저라 취소된 것 (GAIT_CANCELLED). 잠겨 있으면 그대로
+    (clock, sink, _, _, session, _, _, frame), _ = factory_with_runner(tmp_path, monkeypatch, runner)
+    gait(frame, 'start', request_id='p3')
     assert result(sink) == ('RUNNING', 'RUNNER_SENT')
-    runner.serve(phase='high', key_result='STARTED')
-    sink.drain()
-    assert runner.keys[-1]['key'] == 'START+DOWN' and runner.keys[-1]['action'] == 'Ame2Policy'
-    assert runner.keys[-1]['request_id'] == 'a2' and len(runner.keys) == 1
-    assert result(sink) == ('RUNNING', 'RUNNER_STARTED')
+    with sink._lock:
+        sink.gait.runner_ack(dict(request_id='p3', result='IGNORED', reason='stopped', phase='high', stopped=stopped))
+    assert result(sink) == ('REJECTED', code)
+
+
+# ---- 걸음 칩 · START -> Sports (mai 11/30 23:45). Go2 X 1.1.15 에서 mode · gait_type 은 늘 0 이고
+# 하위 모드를 가르는 값은 SportModeState.error_code 하나: 2010 = 순정 Classic (11/30 trace 조사) ----
+
+def chip(session):
+    return session._state()['gait']['gait']
+
+
+def test_factory_chip_is_classic_on_2010_sport_on_100_else_unknown(caplog):
+    # 팀장 12/01 00:30: 순정 2010 = Classic, 100 = Sports. 그 밖의 값은 짐작하지 않고 모름 (None) · 값이 바뀔 때 한 번 기록.
+    clock, _, _, _, session, _, measured, _ = rig(0)
+    caplog.set_level('INFO')
+    caplog.clear()   # 시험대 준비 중 표본 (err 0) 기록은 빼고 본다
+    unknown = lambda: [r.getMessage() for r in caplog.records if 'GO2_GAIT_UNKNOWN' in r.getMessage()]
+    measured(0, error_code=2010)
+    assert chip(session) == 'classic'
+    measured(0, error_code=100)
+    assert chip(session) == 'sport'
+    measured(0, error_code=0)
+    assert chip(session) is None and chip(session) is None
+    measured(0, error_code=1009)   # 앞 부팅에 본 값이지만 장면 미확인: 모름
+    assert chip(session) is None
+    measured(0, error_code=1009)
+    assert chip(session) is None
+    assert unknown() == ['GO2_GAIT_UNKNOWN error_code=0', 'GO2_GAIT_UNKNOWN error_code=1009']
+    measured(0, error_code=100)
+    assert chip(session) == 'sport'
+    measured(0, error_code=0)
+    assert chip(session) is None
+    assert unknown()[-1] == 'GO2_GAIT_UNKNOWN error_code=0' and len(unknown()) == 3   # 다시 바뀌면 다시 한 번
+    measured(0, error_code=2010)
+    assert chip(session) == 'classic'
+    clock.value += 1.   # 신선한 SportModeState 가 없으면 (끊김) 모름: 짓지 않는다
+    assert chip(session) is None
+    assert len(unknown()) == 3   # 끊김은 코드 기록이 아니다
+
+
+@pytest.mark.parametrize('walk, code, scene', [
+    ('sport', (100, 1006, 1007, 1006, 1013, 100), '앉기 (팀장 15:00 실기 1006 -> 1007 -> 1006 -> 1013)'),
+    ('sport', (100, 1006, 1013, 100), 'Sport 동작 하나'),
+    ('sport', (100, 1008, 1013, 100), '1008 동작'),
+    ('sport', (100, 1002, 1004, 1001, 1002, 100), '리모컨 엎드리기 · 다시 일어서기'),
+    ('classic', (2010, 1002, 2006, 1001, 1002, 2010), 'Classic 쪽 엎드리기'),
+    ('classic', (2010, 2004), '앱 정지 뒤 엎드림'),
+])
+def test_factory_chip_keeps_the_last_walk_mode_through_sit_lie_and_action_codes(caplog, walk, code, scene):
+    # 12/03 15:00 「앉기 코드 정확히」: 자세 · 동작 코드 동안 칩은 마지막 순정 모드 그대로 (모름 아님), 모르는 코드 기록도 없음
+    _, _, _, _, session, _, measured, _ = rig(0)
+    caplog.set_level('INFO')
+    caplog.clear()
+    for c in code:
+        measured(0, error_code=c)
+        assert chip(session) == walk, f'{scene}: error_code {c}'
+        # 지금 받은 값만 (스캔 Classic 확인 · 알림 말): 자세 코드 동안은 모름, 기억을 쓰지 않는다
+        assert session.posture_sink.gait.mode() == (walk if c in (100, 2010) else None)
+    assert not [r for r in caplog.records if 'GO2_GAIT_UNKNOWN' in r.getMessage()]
+
+
+def test_factory_chip_pose_codes_without_a_seen_walk_mode_stay_unknown():
+    # 켜진 뒤 2010 · 100 을 한 번도 못 봤으면 앉음 · 엎드림 코드에서도 짓지 않는다 (12/01 00:30 규칙)
+    clock, _, _, _, session, _, measured, _ = rig(0)
+    for c in (1001, 1002, 1007):
+        measured(0, error_code=c)
+        assert chip(session) is None
+    measured(0, error_code=100)
+    assert chip(session) == 'sport'   # 기억은 칩을 읽을 때 (상태 보고 · 알림 실 0.2 s 마다)
+    measured(0, error_code=1007)
+    assert chip(session) == 'sport'
+    measured(0, error_code=0)   # 표에 없는 값은 기억이 있어도 칩은 모름 · 기억은 둔다 (12/04)
+    assert chip(session) is None
+    measured(0, error_code=1007)
+    assert chip(session) == 'sport'
+    measured(0, error_code=100)
+    assert chip(session) == 'sport'
+    clock.value += 1.   # 끊김 (신선한 표본 없음) 도 모름 · 기억도 지움
+    assert chip(session) is None
+
+
+def test_unknown_code_and_a_link_gap_keep_the_chip_memory():
+    # 팀장 12/04 00:09: 표에 없는 값 (1009) 동안 칩만 모름, 뒤 자세 코드에서는 기억한 모드.
+    # 팀장 12/03 18:06: 끊김 · 에이전트 재시작 동안에도 순정 걸음 설정은 그대로라 끊김은 기억을 지우지 않는다 (칩은 그동안 모름)
+    clock, _, _, _, session, _, measured, _ = rig(0)
+    measured(0, error_code=2010)
+    assert chip(session) == 'classic'
+    measured(0, error_code=1009)
+    assert chip(session) is None
+    measured(0, error_code=1002)
+    assert chip(session) == 'classic'
+    measured(0, error_code=2010)
+    assert chip(session) == 'classic'
+    clock.value += 1.
+    assert chip(session) is None
+    measured(0, error_code=1002)
+    assert chip(session) == 'classic'
+
+
+def test_last_factory_mode_survives_an_agent_restart(tmp_path, monkeypatch):
+    # 팀장 12/03 18:06: Classic 으로 걷다 엎드린 채 에이전트가 다시 켜져도 1002 (L2+A 일어서는 중) 동안 Classic
+    path = tmp_path / 'mem' / 'last-factory-gait'
+    monkeypatch.setenv('FH_GAIT_MEMORY_FILE', str(path))
+    _, _, _, _, session, _, measured, _ = rig(0)
+    measured(0, error_code=2010)
+    assert chip(session) == 'classic' and path.read_text().split()[1] == 'classic'
+    measured(0, error_code=1001)
+    assert chip(session) == 'classic'
+    assert path.read_text().split()[1] == 'classic'   # 엎드림 (1001) 동안 파일 그대로
+    _, _, _, _, again, _, measured2, _ = rig(0)   # 새 프로세스: 시험대 준비 표본 (err 0) 이 지운 파일을 앞 실행이 남긴 값으로 되돌려 둔다
+    import time
+    path.write_text(f'v1 classic {time.time():.0f}\n')
+    from foothold_agent.go2_direct.gait import Gait
+    again.posture_sink.gait = Gait(again.posture_sink)   # 켜질 때 파일에서 읽음
+    measured2(0, error_code=1001)
+    assert chip(again) == 'classic'
+    measured2(0, error_code=1002)
+    assert chip(again) == 'classic'
+    assert again.posture_sink.gait.mode() is None, '스캔 Classic 확인은 파일 값으로 통과하지 않는다'
+    measured2(0, error_code=100)   # 전원 켬 스스로 일어섬 등: 실제 100 이 오면 바로 그 값 · 파일도
+    assert chip(again) == 'sport' and path.read_text().split()[1] == 'sport'
+    measured2(0, error_code=1009)   # 표에 없는 값: 칩만 모름, 파일은 둔다 (12/04)
+    assert chip(again) is None and path.read_text().split()[1] == 'sport'
+
+
+def test_sports_lie_down_through_2009_keeps_the_mode_on_disk(tmp_path, monkeypatch):
+    # 12/03 22:44 Jetson 기록 그대로: Sports 로 서 있다 엎드림 100 -> 2009 (0.32 m, 표에 없음) -> 1002 -> 2006 -> 1001.
+    # 고치기 전에는 2009 가 파일을 지워 엎드린 뒤 칩이 모름이었다 (팀장 12/04 00:09). 재시작 뒤 엎드린 채로도 sport.
+    path = tmp_path / 'mem' / 'last-factory-gait'
+    monkeypatch.setenv('FH_GAIT_MEMORY_FILE', str(path))
+    _, _, _, _, session, _, measured, _ = rig(0)
+    seen = []
+    for c in (1002, 100, 2009, 1002, 2006, 1001):
+        measured(0, error_code=c)
+        seen.append(chip(session))
+    assert seen == [None, 'sport', None, 'sport', 'sport', 'sport']
+    assert path.read_text().split()[1] == 'sport'
+    from foothold_agent.go2_direct.gait import Gait
+    session.posture_sink.gait = Gait(session.posture_sink)   # 에이전트 재시작 (깔기 뒤 등): 파일에서 읽음
+    measured(0, error_code=1001)
+    assert chip(session) == 'sport'
+
+
+def test_memory_file_older_than_the_limit_or_from_the_future_is_unknown(tmp_path):
+    from foothold_agent.go2_direct.gait import MEMORY_MAX_AGE_S, read_memory
+    path = tmp_path / 'f'
+    path.write_text('v1 classic 1000000\n')
+    assert read_memory(str(path), now=1000000 + 5) == 'classic'
+    assert read_memory(str(path), now=1000000 + MEMORY_MAX_AGE_S + 1) is None
+    assert read_memory(str(path), now=1000000 - 120) is None
+
+
+def test_failed_write_is_retried_during_pose_codes_too(tmp_path, monkeypatch):
+    # Codex 12/03: 권한 복구 뒤 1002 (자세 코드) 만 와도 디스크를 따라 맞춘다
+    import os as _os
+    from foothold_agent.go2_direct import gait as G
+    path = tmp_path / 'last-factory-gait'
+    monkeypatch.setenv('FH_GAIT_MEMORY_FILE', str(path))
+    _, _, _, _, session, _, measured, _ = rig(0)
+    measured(0, error_code=2010)
+    assert chip(session) == 'classic'
+    g = session.posture_sink.gait
+    broken = [True]
+    real_replace = _os.replace
+    monkeypatch.setattr(_os, 'replace', lambda a, b: (_ for _ in ()).throw(PermissionError(b)) if broken[0] else real_replace(a, b))
+    measured(0, error_code=100)   # Sports 로 바뀜, 쓰기 막힘 -> 디스크는 옛 Classic
+    assert chip(session) == 'sport' and path.read_text().split()[1] == 'classic' and g._disk_ok is False
+    broken[0] = False
+    g._disk_try -= G.MEMORY_RETRY_S
+    measured(0, error_code=1002)
+    assert chip(session) == 'sport' and path.read_text().split()[1] == 'sport'
+
+
+def test_lowlevel_keeps_the_memory_file(tmp_path, monkeypatch, runner):
+    flag, (_, sink, _, _, session, _, measured, _) = start_rig(tmp_path, monkeypatch, runner.port, runner)
+    path = tmp_path / 'last-factory-gait'
+    monkeypatch.setenv('FH_GAIT_MEMORY_FILE', str(path))
+    session.posture_sink.gait._memory_path = str(path)
+    flag.unlink()
+    measured(0, error_code=100)
+    assert chip(session) == 'sport' and path.exists()
     flag.touch()
     sink.drain(); runner.serve(phase='policy'); sink.drain()
-    state = session._state()
-    assert sink.gait.result == dict(request_id='a2', gait='ame2', status='SUCCEEDED', code='OK', sdk_code=None)
-    assert state['control'] == 'LOWLEVEL' and state['gait'] == dict(gait='ame2', available=['classic', 'ame2'])
-    # 이미 ame2 면 그대로 성공, 실행기 안에서 START 정책으로 바로 바꾸는 키는 없다 (classic 으로 나간 뒤)
-    gait(frame, 'ame2', request_id='a3')
+    assert chip(session) == 'start' and path.read_text().split()[1] == 'sport'   # 칩은 정책 이름, 순정 기억은 둠 (12/04)
+
+
+@pytest.mark.parametrize('content', ['', 'start\n', 'garbage', 'classic-ish', 'classic\n', 'v1 start 0', 'none\n'])
+def test_memory_file_with_anything_else_is_unknown(tmp_path, monkeypatch, content):
+    from foothold_agent.go2_direct.gait import read_memory
+    path = tmp_path / 'f'
+    path.write_text(content)
+    assert read_memory(str(path)) is None
+    assert read_memory(str(tmp_path / 'missing')) is None
+
+
+def test_mode_is_the_measured_2010_only_for_the_scan_classic_check():
+    # Codex 12/03 스캔 재현 (b38ffa177 server.py 가 gait.mode() 로 Classic 확인): 2010 -> 1002 에서 칩은 classic 이어도
+    # mode() 는 None 이라 slam start 를 보류한다. 지금 받은 2010 만 Classic
+    _, _, _, _, session, _, measured, _ = rig(0)
+    gait = session.posture_sink.gait
+    measured(0, error_code=2010)
+    assert chip(session) == 'classic' and gait.mode() == 'classic'
+    measured(0, error_code=1002)
+    assert chip(session) == 'classic' and gait.mode() is None
+    measured(0, error_code=2010)
+    assert gait.mode() == 'classic'
+
+
+def test_start_keeps_the_remembered_factory_mode_until_a_new_one_arrives(tmp_path, monkeypatch, runner):
+    # 12/04: 저수준 동안 칩은 정책 이름, 돌려받은 뒤 자세 코드에서는 앞 순정 모드, 새 2010 이 오면 그 값
+    flag, (_, sink, _, _, session, _, measured, _) = start_rig(tmp_path, monkeypatch, runner.port, runner)
+    flag.unlink()
+    measured(0, error_code=100)
+    assert chip(session) == 'sport'
+    flag.touch()
+    sink.drain(); runner.serve(phase='policy'); sink.drain()
+    assert chip(session) == 'start'
+    flag.unlink()
+    measured(0, error_code=1002)
+    assert chip(session) == 'sport'
+    measured(0, error_code=2010)
+    assert chip(session) == 'classic'
+
+
+def test_factory_app_classic_shows_classic_only_when_2010_arrives():
+    _, sink, normal, _, session, _, measured, frame = rig(0)
+    normal.ClassicWalk = lambda value: 0
+    gait(frame, 'classic')
+    sink.drain(); sink.drain()
     assert result(sink) == ('SUCCEEDED', 'OK')
-    gait(frame, 'start', request_id='a4')
-    assert result(sink) == ('REJECTED', 'GAIT_UNSUPPORTED') and len(runner.keys) == 1
+    measured(0, error_code=100)
+    assert chip(session) == 'sport'   # SDK 접수만으로 classic 이라 하지 않는다
+    measured(0, error_code=2010)
+    assert chip(session) == 'classic'
 
 
-def test_start_policy_running_rejects_ame2_switch_without_a_key(tmp_path, monkeypatch, runner):
-    ame2_model(tmp_path, monkeypatch)
+def test_chip_value_reaches_live_metrics_gait_mode():
+    from foothold_agent.link.metrics import live_metrics, Rates
+    _, _, _, _, session, _, measured, _ = rig(0)
+    measured(0, error_code=2010)
+    assert live_metrics(session._state(), Rates())['gait_mode'] == 'classic'
+    measured(0, error_code=100)
+    assert live_metrics(session._state(), Rates())['gait_mode'] == 'sport'
+    measured(0, error_code=0)
+    assert live_metrics(session._state(), Rates())['gait_mode'] is None
+
+
+def test_start_sport_goes_to_free_walk_key_and_waits_for_measured_sport(tmp_path, monkeypatch, runner):
+    flag, (_, sink, _, _, session, _, measured, frame) = start_rig(tmp_path, monkeypatch, runner.port, runner)
+    gait(frame, 'sport')
+    assert result(sink) == ('RUNNING', 'RUNNER_SENT')
+    runner.serve(key_result='STARTED'); sink.drain()
+    assert runner.keys[-1]['key'] == 'START+LEFT' and runner.keys[-1]['action'] == 'FreeWalk'
+    assert result(sink) == ('RUNNING', 'RUNNER_STARTED')
+    # 실행기는 앉힌 뒤 순정으로 돌려줄 때 (mode_high) 표시 파일을 지운다: 그때 몸은 엎드려 있다
+    measured(5, body_height=.1)
+    flag.unlink()
+    measured(5, body_height=.1)
+    assert result(sink) == ('RUNNING', 'RUNNER_STARTED'), '표시 파일이 사라진 것만으로 끝이 아니다'
+    measured(0, error_code=2010)
+    assert result(sink) == ('RUNNING', 'RUNNER_STARTED'), 'Classic 값은 sport 확인이 아니다'
+    measured(0, error_code=0)
+    assert result(sink) == ('RUNNING', 'RUNNER_STARTED'), '2010 이 아닌 것만으로는 sport 확인이 아니다 (100 이어야)'
+    measured(5, body_height=.1, error_code=100)
+    assert result(sink) == ('RUNNING', 'RUNNER_STARTED'), '100 이어도 서 있지 않으면 아직 넘김 중'
+    measured(0, error_code=100)
+    assert result(sink) == ('SUCCEEDED', 'OK')
+    assert chip(session) == 'sport'
+
+
+def test_start_sport_without_measured_confirmation_times_out(tmp_path, monkeypatch, runner):
+    flag, (clock, sink, _, _, _, _, measured, frame) = start_rig(tmp_path, monkeypatch, runner.port, runner)
+    gait(frame, 'sport')
+    runner.serve(key_result='STARTED'); sink.drain()
+    measured(5, body_height=.1)
+    flag.unlink()
+    measured(5, body_height=.1)
+    assert result(sink) == ('RUNNING', 'RUNNER_STARTED')
+    clock.value += 19.9
+    assert result(sink) == ('RUNNING', 'RUNNER_STARTED')
+    clock.value += .2
+    assert result(sink) == ('FAILED', 'GAIT_TIMEOUT')
+
+
+def test_start_classic_without_2010_times_out(tmp_path, monkeypatch, runner):
+    flag, (clock, sink, _, _, _, _, measured, frame) = start_rig(tmp_path, monkeypatch, runner.port, runner)
+    gait(frame, 'classic')
+    runner.serve(key_result='STARTED'); sink.drain()
+    flag.unlink()
+    measured(0, error_code=0)
+    assert result(sink) == ('RUNNING', 'RUNNER_STARTED'), '서 있어도 2010 이 아니면 Classic 확인이 아니다'
+    clock.value += 20.1
+    assert result(sink) == ('FAILED', 'GAIT_TIMEOUT')
+
+
+def test_start_chip_is_start_then_factory_follows_2010(tmp_path, monkeypatch, runner):
+    flag, (_, sink, normal, _, session, _, measured, frame) = start_rig(tmp_path, monkeypatch, runner.port, runner)
+    sink.drain(); runner.serve(phase='policy'); sink.drain()
+    assert chip(session) == 'start'
+    gait(frame, 'sport')
+    runner.serve(key_result='STARTED'); sink.drain()
+    flag.unlink(); measured(0, error_code=100)
+    assert result(sink) == ('SUCCEEDED', 'OK')
+    assert chip(session) == 'sport'
+    flag.touch()
+    sink.drain(); runner.serve(phase='policy'); sink.drain()
+    assert chip(session) == 'start'
+    flag.unlink(); measured(0, error_code=2010)   # 리모컨 START+RIGHT 로 Classic
+    assert chip(session) == 'classic'
+
+
+def test_factory_app_sport_requested_from_classic_is_not_blocked():
+    # 2010 (Classic) 중에도 앱 걷기 요청이 막히지 않는다 (remote.py 2010 고침, 팀장 11/30 23:50 Classic 에서 W 막힘 확인).
+    # 넘김 직후 남은 2010 은 Classic 으로 보이고, 2010 이 빠지면 sport.
+    _, sink, normal, _, session, _, measured, frame = rig(0)
+    calls = []
+    normal.ClassicWalk = lambda value: calls.append(value) or 0
+    measured(0, error_code=2010)
+    assert chip(session) == 'classic'
+    gait(frame, 'sport')
+    sink.drain(); sink.drain()
+    assert calls == [False] and result(sink) == ('SUCCEEDED', 'OK')
+    measured(0, error_code=2010)
+    assert chip(session) == 'classic'
+    measured(0, error_code=100)
+    assert chip(session) == 'sport'
+
+
+def test_start_classic_handover_needs_2010_and_standing(tmp_path, monkeypatch, runner):
+    flag, (_, sink, _, _, _, _, measured, frame) = start_rig(tmp_path, monkeypatch, runner.port, runner)
+    gait(frame, 'classic')
+    runner.serve(key_result='STARTED'); sink.drain()
+    flag.unlink()
+    measured(5, body_height=.1, error_code=2010)
+    assert result(sink) == ('RUNNING', 'RUNNER_STARTED'), '2010 이어도 엎드려 있으면 아직 넘김 중'
+    measured(0, error_code=2010)
+    assert result(sink) == ('SUCCEEDED', 'OK')
+
+
+# ---- 칩 넷 (classic · sport · start · ame2, lead 23:29 · mai 00:01): 저수준 정책이 AME2 면 start 가 아니라 ame2 ----
+# 어느 정책인지는 실행기 상태 응답 (runner_link status) 의 policy 칸. 칸이 없는 옛 실행기는 START 하나뿐이라 start.
+
+def test_start_chip_tells_ame2_apart_from_start(tmp_path, monkeypatch, runner):
     _, (_, sink, _, _, session, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port, runner)
     sink.drain(); runner.serve(phase='policy'); sink.drain()
-    assert session._state()['gait'] == dict(gait='start', available=['classic', 'start'])
-    gait(frame, 'ame2', request_id='a5')
-    assert result(sink) == ('REJECTED', 'GAIT_UNSUPPORTED') and not runner.keys
+    assert session._state()['gait'] == dict(gait='start', available=['classic', 'sport', 'start'])
+    sink.drain(); runner.serve(phase='policy', policy='start'); sink.drain()
+    assert session._state()['gait'] == dict(gait='start', available=['classic', 'sport', 'start'])
+    sink.drain(); runner.serve(phase='policy', policy='ame2'); sink.drain()
+    assert session._state()['gait'] == dict(gait='ame2', available=['classic', 'sport', 'ame2'])
+    from foothold_agent.link.metrics import live_metrics, Rates
+    assert live_metrics(session._state(), Rates())['gait_mode'] == 'ame2'
+    # AME2 중 'start' 를 이미 그 모드라고 하지 않는다 (AME2 -> START 넘김 키는 없다), 'ame2' 는 이미 그 모드
+    gait(frame, 'start', request_id='s')
+    assert result(sink) == ('REJECTED', 'GAIT_UNSUPPORTED')
+    gait(frame, 'ame2', request_id='a')
+    assert result(sink) == ('SUCCEEDED', 'OK')
+    assert not runner.keys
+    sink.drain(); runner.serve(phase='damping', policy='ame2'); sink.drain()
+    assert session._state()['gait']['gait'] is None   # 정책 밖 (엎드림): 어느 칩도 아니다
 
 
-TEXT = 'AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.'
+def test_start_chip_is_unknown_without_policy_field_or_fresh_status(tmp_path, monkeypatch, runner):
+    # 팀장 12/01 00:30: 저수준은 실행기가 말한 이름 그대로. 칸이 없으면 start 로 채우지 않고 모름. 끊기면 모름.
+    _, (clock, sink, _, _, session, _, _, _) = start_rig(tmp_path, monkeypatch, runner.port, runner)
+    sink.drain(); runner.serve(phase='policy', policy='start'); sink.drain()
+    assert chip(session) == 'start'
+    sink.drain(); runner.serve(phase='policy', policy=None); sink.drain()
+    assert chip(session) is None
+    sink.drain(); runner.serve(phase='policy', policy='start'); sink.drain()
+    assert chip(session) == 'start'
+    clock.value += .3   # 실행기 상태 0.2 초 넘게 없음
+    assert chip(session) is None
 
 
-def test_not_ready_result_carries_the_message_only_for_that_code_and_only_to_a_server_that_knows_it():
-    # app-lx 11/30 16:32: GaitResult.message 는 GAIT_NOT_READY 에만. 서버 ping features 'gait_message' 가 온
-    # 연결에서만 싣는다 (옛 서버는 모르는 칸이 든 상태 프레임을 통째로 거절).
-    from apps.contracts.models import AgentState
-    _, sink, _, _, session, _, _, frame = rig(0)
-    gait(frame, 'ame2', request_id='m1')
-    assert session._state()['gait_result']['message'] == TEXT
-    assert 'message' not in session._report()['gait_result']   # 아직 알리지 않은 서버
-    session.receive({'t': 'ping', 't_server': '2026-11-30T00:00:00Z', 'features': ['metrics', 'gait_message']})
-    sent = session._report()
-    assert sent['gait_result'] == dict(request_id='m1', gait='ame2', status='REJECTED', code='GAIT_NOT_READY',
-                                       sdk_code=None, message=TEXT)
-    assert AgentState.model_validate({**sent, 'stop_ref': 0, 'mode': sent.get('mode') or 'IDLE'}).gait_result.message == TEXT
-    gait(frame, 'classic', request_id='m2', lease_id='other-lease')
-    assert session._report()['gait_result'].get('message') is None and sink.gait_result['code'] == 'GAIT_LEASE_LOST'
+def test_runner_unknown_policy_name_is_unknown_chip_but_keeps_the_reply(tmp_path, monkeypatch, runner):
+    # reviewer: 모르는 정책 이름 때문에 응답을 통째로 버리면 stopped · 요청 회신도 사라진다. 이름만 모름으로.
+    _, (_, sink, _, _, session, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port, runner)
+    sink.drain(); runner.serve(phase='policy', policy='ame2'); sink.drain()
+    assert chip(session) == 'ame2'
+    sink.drain(); runner.serve(phase='policy', policy='walk_fast'); sink.drain()
+    assert chip(session) is None   # 지난 ame2 도, start 도 아니다
+    gait(frame, 'classic', request_id='c')
+    runner.serve(key_result='STARTED', policy='walk_fast'); sink.drain()
+    assert runner.keys[-1]['key'] == 'START+RIGHT'
+    assert result(sink) == ('RUNNING', 'RUNNER_STARTED'), '모르는 이름이 든 회신도 이 요청의 회신이다'
+    runner.locked = True
+    sink.drain(); runner.serve(phase='policy', policy='walk_fast'); sink.drain()
+    status = sink.runner.status()
+    assert status is not None and status['stopped'] is True and status['policy'] is None
+    sink.drain(); runner.serve(phase='policy', policy=['start']); sink.drain()   # 문자열이 아닌 칸도 모름 (응답은 받음)
+    assert sink.runner.status()['policy'] is None and chip(session) is None

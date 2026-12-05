@@ -18,16 +18,26 @@ from foothold_agent.go2_direct.readonly import Measurements
 from foothold_agent.go2_direct.reporting import devices
 from foothold_agent.go2_direct.sdk import SportBoundary, connect_approved
 from foothold_agent.go2_direct.identity import ResumeGate
-from foothold_agent.go2_direct.server import DriveSession, ServerSink
+from foothold_agent.go2_direct.server import DriveSession, ServerSink, axes
 from foothold_agent.go2_direct.sink import Go2Sink, OutputError
 from foothold_agent.go2_readonly.sdk import ReceiptIntervals
 from foothold_agent.go2_readonly.state import integer
 from foothold_agent.link.client import Client
-from foothold_agent.link.session import MotionCommand
+from foothold_agent.link.session import Effects, MAX_SEQ, MotionCommand
+from foothold_agent.safety.core import Z
 from foothold_agent.safety.lock_log import server_cause
 from foothold_agent.phone.tickets import json_object
 from .pairing import timestamp
 from .storage import valid_serial
+
+# 출력을 거두는 원인 중 링크 쪽 (끊김 · 소켓 닫힘 · 연결 바뀜): 정지는 Move(0) 만, StopMove 없음 (mai 12/01 03:30)
+LINK_STOP_CAUSES = frozenset({'link_lost', 'transport_closed', 'connection_changed'})
+# 본체가 말은 하지만 다른 기체 · 맞지 않는 serial 로 읽힘 (끊김이 아님)
+# closed_cause 가 지금 다시 재는 까닭 (지나면 마지막으로 닫은 까닭으로 남기지 않는다)
+RECHECKED_CAUSES = frozenset({'identity_unavailable', 'identity_changed', 'identity_unconfirmed', 'identity_check_failed',
+                              'identity_check_delayed', 'feedback_identity_conflict', 'activation_feedback_lost',
+                              'preflight_unavailable', 'nic_mismatch', 'nic_check_failed', 'nic_check_delayed'})
+IDENTITY_MISMATCH_BRANCHES = frozenset({'serial_conflict', 'serial_invalid', 'nonzero_serial', 'body_conflict'})
 
 
 class SerialUnavailable(PermissionError):
@@ -241,13 +251,54 @@ class ApprovedRecording:
 
 
 class GatedSession(DriveSession):
-    def __init__(self, feedback, gate):
+    def __init__(self, feedback, gate, **session_options):
         self.gate = gate
-        super().__init__(feedback)
+        self.mission = None
+        self._output_seen = None
+        super().__init__(feedback, **session_options)
         gate.session = self
         if isinstance(gate.inputs, Inputs):
             feedback.attach_journal(gate.lock_evidence)
             self.core.lock_log.evidence = gate.lock_evidence
+
+    @property
+    def mission_active(self):
+        return self.mission is not None and self.mission.driving
+
+    def connect(self):
+        mission = self.mission
+        if mission is None:
+            return super().connect()
+        journal = mission.runs.journal
+        if journal.available and not journal.has_quarantine:
+            self.identity['execution_capabilities'] = mission.runs.support.hello()
+        else:
+            self.identity.pop('execution_capabilities', None)
+        effects = super().connect()
+        journal.poll()
+        return Effects(effects.motion, effects.messages + tuple(journal.replay()))
+
+    def restore(self, messages):
+        if self.mission is not None:
+            # The run journal alone owns durable replay. The client may also
+            # collect unsent frames when retiring its ephemeral socket queue.
+            messages = [m for m in messages if 'report_seq' not in m]
+        return super().restore(messages)
+
+    def executor_command(self, run_id, axes):
+        if self.mission is None:
+            return super().executor_command(run_id, axes)
+        # RealGoal/goal_tick is the only nonzero executor port in this session.
+        if (axes == Z and self.mission_active and self.run['run_id'] == run_id
+                and self.gate.allowed() and self.posture_authorized(self.lease_id)
+                and not self.remote_held):
+            self._goal_input(Z)
+        return self._finish()
+
+    def _run_status(self, status, reason=None):
+        if self.mission is None:
+            return super()._run_status(status, reason)
+        # ScenarioRun owns durable phase changes on the installed path.
 
     def receive(self, raw):
         try:
@@ -257,37 +308,160 @@ class GatedSession(DriveSession):
         if isinstance(frame, dict) and frame.get('t') == 'field_approval':
             self.gate.approve(frame.get('expires_at'))
             return self.tick()
+        if isinstance(frame, dict) and frame.get('t') == 'map.align':
+            # Map alignment only changes reported coordinates, never output: accepted with the gate closed.
+            align = getattr(getattr(getattr(self, 'mapping', None), 'onboard', None), 'align', None)
+            if align is not None:
+                refused = align(frame)
+                if refused is not None:
+                    logging.getLogger(__name__).warning('지도 위치 맞추기 거절: %s', refused)
+            return self.tick()
+        if isinstance(frame, dict) and frame.get('t') == 'qr.read':
+            # 12/04 등록된 로봇의 「QR 읽기 켜기」: 몸 · 조종권과 무관 (앞 카메라 · 말 · Wi-Fi 만). 현장 승인이 닫혀 있어도 받는다.
+            hook = getattr(self, 'qr_read', None)
+            if hook is not None and self.connected and not self.reconnect_required:
+                hook(frame)
+            return self.tick()
+        if isinstance(frame, dict) and frame.get('t') == 'voice.settings':
+            if self.connected and not self.reconnect_required:
+                self.voice_settings_frame(frame)  # 몸 · 조종권과 무관한 설정: 현장 승인이 닫혀 있어도 받는다
+            return self.tick()
+        mission = self.mission
+        kind = frame.get('t') if isinstance(frame, dict) else None
+        if mission is not None and self.connected and not self.reconnect_required:
+            if kind in ('run.start', 'run.control', 'run.recorded', 'run.report_rejected') and (
+                    'proto' in frame and frame['proto'] != 'fh-agent/2'):
+                return self.protocol_mismatch()
+            if kind in ('run.recorded', 'run.report_rejected'):
+                mission.report_receipt(frame)  # receipts survive a closed field gate
+                return mission.drain(self._finish(state=True))
+            if kind in ('run.start', 'run.control'):
+                mission._emit(super().receive({'t': 'ping'}))
+                mission.receive(frame)
+                return mission.drain(self._finish(state=True))
+            if kind in ('goal', 'goal.cancel'):
+                return self.tick()  # the installation route belongs to ScenarioRun
         if not self.gate.allowed():
             if (self.connected and not self.reconnect_required and isinstance(frame, dict)
                     and frame.get('t') == 'stop' and server_cause(frame) in ('unknown', 'user_stop')):
                 self.operator_stop = True  # retain priority without creating output or a STOP acknowledgement
             return super().receive(frame) if isinstance(frame, dict) and (
                 frame.get('t') == 'ping' or frame.get('t') == 'slam' and frame.get('source') in SOURCES) else self.tick()
-        return super().receive(frame)
+        if mission is None:
+            return super().receive(frame)
+        if self.mission_active and kind == 'cmd':
+            seq = frame.get('seq')
+            if (not self.lease_confirmed or frame.get('lease_id') != self.lease_id
+                    or type(seq) is not int or not self.last_seq < seq <= MAX_SEQ):
+                return self.tick()
+            if axes(frame.get('axes')) == Z:
+                self.last_seq, self.ack_pending = seq, True
+                return super().receive({'t': 'ping'})  # neutral heartbeat cannot overwrite an active leg
+            mission.interrupt('PAUSED')  # pass the same valid steering input to the existing Session
+        if kind == 'stop':
+            mission._emit(super().receive(frame))  # Core STOP precedes the journal and waypoint cancellation
+            if server_cause(frame) == 'drive_settings_changed':
+                mission.interrupt('CANCELED', 'DRIVE_SETTINGS_CHANGED')
+            else:
+                mission.interrupt('PAUSED', 'STOPPED_BY_USER')
+            return mission.drain(self._finish(state=True))
+        if (kind == 'lease' and frame.get('lease_id') != self.lease_id):
+            mission._emit(super().receive(frame))
+            mission.interrupt('CANCELED', 'LEASE_LOST')
+            return mission.drain(self._finish(state=True))
+        if self.mission_active and kind in ('action', 'posture', 'gait'):
+            if frame.get('lease_id') == self.lease_id:
+                mission.interrupt('PAUSED')
+            else:
+                return self.tick()
+        return mission.drain(super().receive(frame))
+
+    def voice_stop(self):
+        """로봇 마이크 정지 (voice.actor.SessionActor): 앱 · 서버 사람 STOP 과 같은 잠김 (cause user_stop · operator_stop 우선).
+        서버 프레임이 아니므로 receive() 를 거치지 않는다 (연결 생존 시계를 새로 하지 않음). 승인이 닫혀 있어도
+        잠김과 우선은 남고 출력은 gate.apply 가 막는다. 풀기는 서버 unlock 으로만."""
+        if self.posture_sink is not None:
+            self.posture_sink.cancel_posture()
+        self.core.st = None  # 옛 측정이 이 STOP 세대를 확인하지 않게 (DriveSession stop 과 같음)
+        self.operator_stop = True
+        self.core.stop('voice STOP', cause='user_stop')
+        if self.mission is not None:
+            if self.before_history is not None:
+                self.before_history()
+            self.mission.interrupt('PAUSED', 'STOPPED_BY_USER')
+            return self.mission.drain(self._finish((MotionCommand('stop'),), state=True))
+        return self._finish((MotionCommand('stop'),), state=True)
 
     def disconnect(self):
-        self.gate.revoke_with_cause("connection_changed")
+        self.note_link_loss()   # 승인 철회가 조종권을 지우기 전에 (같은 조종권자 재연결, mai 11/30 23:57)
+        if not self.link_hold():   # LINK-CHAIN L2: 같은 조종권자 후보면 승인 · 출력을 남긴다
+            self.gate.revoke_with_cause("connection_changed")
+        # jbundle-link: 임무는 승인을 남겨도 지금처럼 끊는다 (임무 이어 가기는 L2 범위 밖)
+        if self.mission is not None:
+            self.mission.interrupt('CANCELED', 'LEASE_LOST')
+            return self.mission.drain(super().disconnect())
         return super().disconnect()
+
+    def _lease(self, frame):
+        kept = self._reconnect_resume if self.gate.active is not None else None
+        super()._lease(frame)
+        # LINK-CHAIN L2: 끊김 동안 남긴 승인은 같은 사람 · 같은 기기 (같은 lease) 만. 다른 lease 는 지금처럼 다시 승인.
+        if (kept is not None and kept[0] is not None and self.lease_confirmed
+                and (self.lease_id, self.holder_type) != (kept[0], kept[3])):
+            self._forget_reconnect()   # 다른 사람의 조종권: 이어 가기 아님 (잠금으로 알림)
+            self.gate.revoke_with_cause("connection_changed")
 
     def unlock_verified(self, frame):
         if self.gate.allowed():
             return super().unlock_verified(frame)
         return self.feedback_lost()
 
+    def _output_replaced(self):
+        # 승인이 없는 동안의 순번은 Gate.epoch (승인 바뀜) 이고, 출력이 바뀌면 새 sink 의 순번이다. 같은 sink 의
+        # 순번이 오른 것만 SDK 멈춤이다.
+        current = self.gate.active
+        replaced, self._output_seen = current is None or current is not self._output_seen, current
+        return replaced
+
+    def _submit_reconnect_unlock(self, frame):
+        # 새 승인으로 새 출력이 붙고 (NIC · serial · 승인 재검사 통과) 유효할 때만
+        if not self.gate.allowed():
+            return ()
+        return super()._submit_reconnect_unlock(frame)
+
     def transport_closed(self, close_code, *, retry):
-        self.gate.revoke_with_cause("transport_closed")
+        if retry:
+            self.note_link_loss()
+        if not (retry and self.link_hold()):   # LINK-CHAIN L2
+            self.gate.revoke_with_cause("transport_closed")
         return super().transport_closed(close_code, retry=retry)
 
     def shutdown(self):
         self.gate.revoke_with_cause("shutdown")
+        if self.mission is not None:
+            self.mission.interrupt('CANCELED', 'LEASE_LOST')
+            return self.mission.drain(super().shutdown())
         return super().shutdown()
 
     def _state(self):
         value = super()._state()
         # CLOSED: receive() drops STOP before any robot output.
         value['field_gate'] = 'OPEN' if self.gate.allowed() else 'CLOSED'
+        # 닫힌 까닭 이름 (보고만 · 서버가 field_gate_reason 으로 묶어 화면 문구를 고른다). 열렸으면 넣지 않는다.
+        closed_cause = getattr(self.gate, 'closed_cause', None)   # 다른 관문 꼴(시험 가짜 등)은 까닭 없음 = 서버 null · 화면 중립 문구
+        if value['field_gate'] == 'CLOSED' and closed_cause is not None:
+            value['field_gate_cause'] = closed_cause()
         if self.gate.active is None:
             value['stop_ref'] = 0
+        # Point-LIO live pose. Without a server map alignment it is the odom frame and
+        # floor_id/map_version_id stay null, so runs/zones never treat it as map-aligned.
+        # After t='map.align' it is that map version's frame and carries both ids (mapping/reloc.py).
+        live = getattr(getattr(getattr(self, 'mapping', None), 'onboard', None), 'live_pose', None)
+        pose = live() if live is not None else None
+        if pose is not None:
+            value['pose'] = {**value['pose'], **pose}
+        if self.mission is not None:
+            value['reported_run'] = self.mission.runs.snapshot()
         return value
 
 
@@ -297,6 +471,8 @@ class Gate:
         self.ready, self.nic_matches = ready, nic_matches
         self.nic_cause = nic_cause
         self.invalid_cause = "approval_revoked"
+        # 관문을 마지막으로 닫은 까닭 (승인을 한 번도 받지 않았으면 approval_missing) · closed_cause 가 지금 상태보다 뒤에 본다
+        self.closed_by = "approval_missing"
         self.lock_evidence = getattr(inputs, 'lock_evidence', {})
         self.wall, self.now = wall, now
         self.active = self.pending = self.session = None
@@ -304,11 +480,26 @@ class Gate:
         self.remember = remember
         self.deadline = float('-inf')
         self.epoch = 0
+        # 마지막으로 거둔 출력이 링크 끊김 때문이었다: 다시 붙어 만든 새 출력의 첫 정지도 Move(0) 만 (걸음 모드 유지)
+        self.link_revoked = False
         # Even a failed unlock query followed by a successful background check
         # between loop ticks must revoke the old motion approval and lease.
         self.identity_epoch = 0 if getattr(inputs, 'mac_identity', None) is None else inputs.mac_identity.failure_epoch
 
     def approve(self, expiry):
+        if (expiry is None and self.active is not None and self.session is not None
+                and self.session.link_hold() and not self.session.lease_confirmed):
+            # LINK-CHAIN L2: 같은 조종권자 재연결 직후 서버의 매 연결 승인 비움. 남겨 둔 출력은 링크 끊김처럼 Move(0)
+            # 로 닫되 잠그지 않는다 (승인 비움 뒤 서버가 다시 준 승인으로 새 출력 · 같은 lease 로 이어 감).
+            self._link_close()
+        if expiry is None and self.active is None:
+            # mai 12/01 01:36: 출력이 없을 때의 승인 비움 (서버가 새 연결마다 승인을 비움) 은 거둘 것이 없다.
+            # 기다리던 승인만 버리고 잠금은 더하지 않는다 (같은 조종권자 재연결을 끝내지 않음). 출력이 있을 때
+            # 서버가 거두면 아래처럼 approval_revoked 로 잠근다.
+            self.pending = None
+            self.epoch += 1   # 진행 중인 출력 만들기 (finish_activation) 도 버린다 (revoke 와 같음)
+            self.closed_by = "approval_revoked"   # 표시용 까닭: 기다리던 승인 · 앞선 본체 까닭보다 지금 승인 비움 (Codex 12/03 반려)
+            return
         cause = "approval_revoked" if expiry is None else "approval_invalid"
         try:
             expiry = timestamp(expiry)
@@ -348,6 +539,29 @@ class Gate:
         self.deadline = self.now()+max(0., expiry-self.wall())
         self.pending = approval
 
+    def _link_close(self):
+        active, self.active = self.active, None
+        self.pending = None
+        self.epoch += 1
+        self.link_revoked = True
+        self.session.movement_gate = None
+        self.session.posture_sink = None
+        try:
+            for boundary in (active.sink.client, active.sink.emergency_client):
+                if isinstance(boundary, SportBoundary):
+                    boundary.revoke()
+            link_stop = getattr(active.sink, 'link_stop', None)
+            if link_stop is not None:
+                link_stop(True)
+            try:
+                active.sink.apply(MotionCommand('stop'), source='server')
+            finally:
+                active.sink.close()
+        finally:
+            if self.inputs.feedback is not None:
+                self.inputs.feedback.sink = None
+                self.lock_evidence['server_source'] = False
+
     def revoke_with_cause(self, cause):
         # Keep the existing no-argument cleanup hook (including failure hooks).
         self.revoke_cause = cause
@@ -356,6 +570,7 @@ class Gate:
     def revoke(self):
         cause = getattr(self, 'revoke_cause', 'approval_revoked')
         self.revoke_cause = 'approval_revoked'
+        self.closed_by = cause
         active, self.active = self.active, None
         self.pending = None
         self.epoch += 1
@@ -377,6 +592,12 @@ class Gate:
                 for boundary in (active.sink.client, active.sink.emergency_client):
                     if isinstance(boundary, SportBoundary):
                         boundary.revoke()
+                # 링크 끊김은 Move(0) 로 서기만 (걸음 모드 유지 · mai 12/01 03:30). 사람 STOP · 특수 동작은 sink 가 가린다.
+                # 링크 아닌 사유 (승인 만료 · NIC · 신원 ...) 는 앞선 입력 끊김이 있었어도 지금처럼 StopMove 까지.
+                self.link_revoked = cause in LINK_STOP_CAUSES
+                link_stop = getattr(active.sink, 'link_stop', None)   # 가짜 · 다른 출력 (ROS 등) 에는 없다
+                if link_stop is not None:
+                    link_stop(self.link_revoked)
                 # STOP/zero on the independent SDK lane before closing workers.
                 try:
                     active.sink.apply(MotionCommand('stop'), source='server')
@@ -386,6 +607,31 @@ class Gate:
             if self.inputs.feedback is not None:
                 self.inputs.feedback.sink = None
                 self.lock_evidence['server_source'] = False
+
+    def closed_cause(self):
+        """관문이 닫혀 있는 지금 까닭 이름 (보고만 · 출력 · 승인에 손대지 않음).
+        본체 · 사전 점검 · 네트워크 카드처럼 지금 다시 잴 수 있는 것을 먼저 보고, 다 맞으면 승인 쪽 (기다림 · 마지막으로 닫은 까닭).
+        Go2 본체가 말이 없으면 (DDS serial 끊김) 승인을 켜도 정지가 닿지 않으므로 승인 꺼짐보다 앞선다."""
+        if not self.ready:
+            return 'preflight_unavailable'
+        try:
+            if not self.nic_matches():
+                return self.nic_cause()
+            if self.inputs.identity() != self.serial:
+                return 'identity_changed'
+        except (ValueError, PermissionError) as error:
+            branch = getattr(error, 'lock_branch', None)
+            if branch == 'body_unconfirmed':
+                return 'identity_unconfirmed'
+            if branch in IDENTITY_MISMATCH_BRANCHES:
+                return 'identity_changed'
+            return 'identity_unavailable'
+        if self.pending is not None:
+            return 'activation_pending'
+        # 지금 다시 잰 본체 · 점검 · 네트워크 카드가 다 맞으면, 그것 때문에 닫혔던 까닭은 지났다: 새 승인이 있어야 열림
+        if self.closed_by in RECHECKED_CAUSES:
+            return 'approval_revoked'
+        return self.closed_by
 
     def _check(self, value, cause):
         if not value:
@@ -403,8 +649,10 @@ class Gate:
                     and self._check(self.wall() < self.last_expiry, 'approval_expired')
                     and self._check(self.inputs.identity() == self.serial, 'identity_changed')
                     and self._check(not self.inputs.feedback.fault, 'feedback_identity_conflict')
-                    and self._check(self.session.connected, 'connection_changed')
-                    and self._check(not self.session.link_lost, 'link_lost')
+                    # LINK-CHAIN L2: 같은 조종권자 재연결 대기 (link_hold) 동안은 끊김 · 침묵으로 거두지 않는다
+                    and (self.session.link_hold()
+                         or (self._check(self.session.connected, 'connection_changed')
+                             and self._check(not self.session.link_lost, 'link_lost')))
                     and self._check(not self.session.reconnect_required, 'connection_changed'))
         except (ValueError, PermissionError) as error:
             self.lock_evidence['identity_branch'] = getattr(error, 'lock_branch', 'unavailable')
@@ -445,6 +693,9 @@ class Gate:
             return
         feedback = self.inputs.feedback
         sink = sink_factory(*clients, phone_watchdog=True)
+        if self.link_revoked and hasattr(sink, 'link_stop'):
+            self.link_revoked = False
+            sink.link_stop()   # 끊김 뒤 다시 붙음: 새 출력의 기동 정지도 Move(0) 만 (사람 STOP 이면 ServerSink 가 지운다)
         if isinstance(self.inputs, Inputs):
             self.lock_evidence.update(output_input=None, watchdog_input=None, server_source=False)
             sink.lock_evidence = self.lock_evidence
@@ -486,7 +737,7 @@ class Gate:
 async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, status, stop,
               client_factory=Client, connect=connect_approved, sink_factory=Go2Sink, remember=None,
               depth_source=None, media_factory=approved_publisher, recorder_factory=Recorder,
-              mapping_factory=None, media_uplink=None):
+              mapping_factory=None, media_uplink=None, registered=False, run_journal_path=None, qr_read=None):
     builtin_mapping = mapping_factory is None
     if mapping_factory is None:
         from foothold_agent.mapping.runtime import attach as mapping_factory
@@ -508,12 +759,31 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
                 last_expiry=credentials.last_field_approval_expires_at, remember=remember,
                 nic_cause=lambda: nic_cause)
     session = GatedSession(inputs.feedback, gate)
+    session.qr_read = qr_read
+    if run_journal_path is not None:
+        from pathlib import Path
+        from foothold_agent.executor.run_outbox import RunOutbox
+        from foothold_agent.executor.scenario import ScenarioSource
+        from .mission import RealMission
+        from .pairing import ws_origin
+        path = Path(run_journal_path)
+        try:
+            journal = RunOutbox(path)
+            try:
+                source = ScenarioSource(ws_origin(credentials.link.url), credentials.link.token, real=True)
+                session.mission = RealMission(session, credentials.robot_id, source, journal)
+            except Exception:
+                journal.close()
+                raise
+        except Exception as error:
+            logging.getLogger(__name__).error('GO2_MISSION storage unavailable type=%s', type(error).__name__)
     if identity is not None:
         session.identity_gate = ResumeGate(None, inputs.feedback, check=identity.verify_resume)
     client = client_factory(session, gate, credentials.link)
     network = asyncio.create_task(client.run())
     recorder = recorder_factory(os.environ, status=status)
     media = media_task = motion_epoch = None
+    camera = None
     # rgb/lidar view media follow the authenticated connection session (79a),
     # not the field-motion approval. One publisher per connected session.
     media_session = media_started = 0
@@ -547,7 +817,36 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
             return bool(ready and nic_valid and inputs.identity() == observed_serial)
         except (ValueError, PermissionError):
             return False
+
+    def voice_body_ready():
+        # The read-only LowState identity is available in stock Sports and START.
+        # A speaker cue needs neither an authenticated link nor an active motion sink.
+        try:
+            return bool(nic_confirmed and inputs.identity() == observed_serial)
+        except (ValueError, PermissionError):
+            return False
+
+    voice = None
+    if os.environ.get('FOOTHOLD_VOICE_NAME', '').strip():
+        # A24 · A25 로봇 이름 부르기 (go2_direct runtime 과 같은 설정 · 같은 Runner). 조종권은 서버 것: SessionActor.
+        try:
+            from foothold_agent.voice.actor import SessionActor
+            from foothold_agent.voice import runner as voice_runner
+            from foothold_agent.voice.relay import Relay, origin_from_ws
+            # 몸 명령은 서버로만 (조종권 쥔 화면이 실행). 같은 서버 · 같은 에이전트 토큰 (voice runner.attach 와 같은 주소 규칙)
+            commands = Relay(os.environ.get('FOOTHOLD_VOICE_ORIGIN') or origin_from_ws(credentials.link.url),
+                             credentials.link.token)
+            voice = voice_runner.attach(None, os.environ, token=credentials.link.token, ws_url=credentials.link.url,
+                                        actor=SessionActor(session, client, gate, ready=voice_body_ready,
+                                                           forward=commands.command))
+            if voice is not None and registered:
+                voice.registered()  # 방금 페어링을 마침: 로봇 상태가 신선해지면 한 번 알림
+        except Exception as error:  # 음성이 안 떠도 에이전트는 그대로 (값 · 주소는 남기지 않는다)
+            logging.getLogger(__name__).warning('VOICE start_failed type=%s', type(error).__name__)
     try:
+        if os.environ.get('FH_GO2_CAMERA_WEBRTC') == '1':
+            from foothold_agent.media.camera_process import CameraWorker
+            camera = CameraWorker(os.environ, credentials.link)
         while not stop.is_set() and not network.done():
             stamp = time.monotonic()
             if identity is not None:
@@ -626,6 +925,8 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
             # View media are never part of the control health/lifetime task set
             # and never open motion. Close signals only; no SDK join.
             up = bool(session.connected and not session.link_lost and not session.reconnect_required)
+            if camera is not None:
+                camera.update(nic_confirmed and observation_enabled())
             if up and not link_up:
                 media_session += 1
             link_up = up
@@ -663,6 +964,8 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
                 healthy = inputs.feedback.healthy()
             else:
                 healthy = False
+            if session.mission is not None:
+                client._emit(session.mission.tick())
             try:
                 inputs.report_intervals(stamp)
             except Exception:
@@ -698,6 +1001,8 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
     finally:
         # Local STOP precedes all network cancellation and waits.
         failed_sink = None if gate.active is None else gate.active.sink
+        if voice is not None:
+            voice.close()
         try:
             try:
                 gate.revoke_with_cause("runtime_exit")
@@ -711,6 +1016,8 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
                 # A fresh emergency submission failure must remain visible.
                 logging.getLogger(__name__).warning('GO2_CLEANUP_STOP_FAILED original_failure_preserved')
         finally:
+            if camera is not None:
+                camera.close()
             recorder.close()
             if recorder.notice.startswith('기록 저장 중:'):
                 status.update(record_notice='기록 멈춤: 연결 종료')
@@ -736,3 +1043,5 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
                                  *([identity_task] if identity_task is not None else []),
                                  *([activation_task] if activation_task is not None else []),
                                  *retired_media, return_exceptions=True)
+            if session.mission is not None:
+                await asyncio.to_thread(session.mission.close)

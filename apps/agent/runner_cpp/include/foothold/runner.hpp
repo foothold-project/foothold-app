@@ -1,9 +1,12 @@
 #pragma once
 
+#include "foothold/ame2.hpp"
 #include "foothold/core.hpp"
 
 #include <chrono>
+#include <cstdint>
 #include <optional>
+#include <string>
 
 namespace foothold {
 
@@ -18,7 +21,8 @@ enum class Event {
     robot_fall_recovery_stand, factory_handover, mode_high, mode_high_retry,
     mode_high_failed, mode_low_failed, factory_gait, exit_sit_down,
     inference_failed, ame2_unavailable, runner_ready, mode_rpc, dog_sit, dog_rise, factory_move, move_fall,
-    app_key, app_drop, handover_refused, gait_cancelled, app_start_cancelled, map_switch
+    app_key, app_drop, handover_refused, gait_cancelled, app_start_cancelled, map_switch, factory_gait_failed,
+    firmware_took_over, mode_watch_failed, gait_change
 };
 const char* event_name(Event event);
 const char* phase_name(Phase phase);
@@ -26,6 +30,13 @@ const char* phase_name(Phase phase);
 struct Battery {
     float soc, voltage, current;
     std::array<int, 2> bq_ntc, mcu_ntc;
+};
+
+// A goal point the app picked on the map (app_input.hpp goal packet): odometry frame, m and rad.
+// No yaw: the heading is the bearing from the body to the goal when it arrives (scenario.js pathYaw).
+struct AppGoal {
+    double x = 0, y = 0;
+    std::optional<double> yaw;
 };
 
 struct LowState {
@@ -39,13 +50,19 @@ struct LowState {
     // App velocity from the local channel (app_input.hpp). Used in place of the stick only
     // while the physical remote is neutral; expires like a deadman.
     std::optional<Wanted> app_want;
-    // App STOP (app_input.hpp): want 0 even under a deflected physical stick, until the app release.
+    // App STOP (app_input.hpp): app motion 0 until the app release. A deflected physical stick still drives
+    // (팀장 11/30 23:15); with the remote neutral want is 0.
     bool app_stop = false;
     // An app STOP was accepted this tick, even if a release in the same batch already lifted app_stop.
-    // It cancels an app-started START (Codex e3daa4d7 P1).
+    // It cancels an app-started stand-up (Codex e3daa4d7 P1).
     bool app_stop_pressed = false;
-    // This tick's START+UP came from the app (app_input.hpp), not only from the physical remote.
+    // The app requested entering or re-standing in a policy on this tick.
     bool app_start = false;
+    bool app_restand = false;
+    // This tick's keys include one the app sent (app_input.hpp), not only the physical remote.
+    bool app_key = false;
+    // A goal accepted this tick (one tick only). Used during the AME-2 policy only.
+    std::optional<AppGoal> app_goal;
 };
 struct Estimate {
     float raw_vx;
@@ -66,7 +83,15 @@ public:
     virtual void release_mode() = 0;
     virtual bool select_mode() = 0;
     virtual void recovery_stand() = 0;
+    // Sends the gait RPC only. A 0 reply does not mean the firmware walks that gait (gait_confirmed).
     virtual bool select_gait(Gait) = 0;
+    // Newest SportModeState error_code (firmware 1.1.15: 2010 = Classic, 100 = free walk; mode and
+    // gait_type stay 0). nullopt: none received recently, or not live.
+    virtual std::optional<std::uint32_t> sport_error_code() { return std::nullopt; }
+    // CheckMode name: empty while START holds low level, 'mcf' in the factory sport mode.
+    // nullopt when the call fails or times out. A non-empty name means the firmware holds the body:
+    // implementations stop LowCmd at once (double control guard, mai 11/30 23:45).
+    virtual std::optional<std::string> mode_name() { return std::nullopt; }
     virtual void send(const Joints& q_sdk, float kp, float kd) = 0;
     // Position + velocity targets with a torque feed-forward (factory move replay).
     // hip_kp applies to the four hip joints (SDK indices 0, 3, 6, 9).
@@ -78,7 +103,12 @@ public:
         send(q_sdk, kp, kd);
     }
 };
-enum class ModeCall { check_acquire, release_factory, select_factory, confirm_factory, recovery_stand, select_gait };
+enum class ModeCall { check_acquire, release_factory, select_factory, confirm_factory, recovery_stand, select_gait,
+                      confirm_gait, watch_low };
+
+// The firmware walks this gait: Classic reports error_code 2010; free walk reports another code
+// while CheckMode names 'mcf' (mai 11/30 23:45). mode_name is only read for free walk.
+bool gait_confirmed(Gait, std::optional<std::uint32_t> error_code, const std::optional<std::string>& mode_name);
 
 struct ModeRequest {
     ModeCall call;
@@ -107,6 +137,29 @@ public:
 };
 
 enum class Inference { pending, ready, failed };
+
+// Which policy a START session walks with: START+UP = start, START+DOWN = ame2.
+enum class PolicyKind { start, ame2 };
+
+// AME-2 policy steps on the sensing thread (ame2::Pipeline: mapper, fusion, policy).
+class Ame2Executor {
+public:
+    virtual ~Ame2Executor() = default;
+    virtual void submit(const ame2::Job&) = 0;
+    virtual Inference poll(Joints& actions) = 0;
+};
+
+// AME-2 perception read before each tick: the base pose in the odometry frame and the newest
+// 66 x 48 map frame (built from L2 + D435i points at frame->pose). Owned by the caller.
+struct Ame2Input {
+    Tick pose_stamp{};
+    ame2::Pose pose;
+    const ame2::Frame* frame = nullptr;
+    Tick frame_stamp{};
+};
+// Freshness the AME-2 policy needs. The map comes at 10 Hz; the pose with the state.
+inline constexpr auto ame2_pose_freshness = std::chrono::milliseconds(100);
+inline constexpr auto ame2_frame_freshness = std::chrono::milliseconds(300);
 
 class PolicyExecutor {
 public:
@@ -175,6 +228,18 @@ private:
     Tick session_{};
 };
 
+// AME-2 joint targets cut by the runner's ±1.6 rad envelope around the default pose (joint_targets).
+// The contract has no such clip (targetClip 100 in the sim and the vector tests); the live runner keeps
+// START's envelope (mai 12/01 00:56) and counts each adopted step's clipped joints, in the trace "target"
+// joint order: `total` since the runner started, `last_second` over the last 50 adopted AME-2 steps
+// (1 s at 50 Hz; cleared when an AME-2 session starts).
+struct ClipCount {
+    std::array<std::uint64_t, 12> total{};
+    std::array<std::uint32_t, 12> last_second{};
+};
+// The joints whose bounded target differs from the unbounded one, as a 12-bit mask (bit i = joint i).
+std::uint16_t clipped_joints(const Joints& action);
+
 struct MapStatus {
     bool automatic = false;
     MapMode map = MapMode::off;
@@ -189,13 +254,14 @@ struct Options {
     MapMode map = MapMode::off;
     bool auto_map = false;
     double fwd_max = 1.5;
+    double lateral_min = foothold::lateral_min;   // --lateral-min, 0-0.15 (core.hpp)
     bool stand_only = false;
 };
 
 // One caller owns the state machine and every command. No holder can race a mode change.
 class Runner {
 public:
-    Runner(Robot&, PolicyExecutor&, Observer&, Options = {}, ModeExecutor* = nullptr);
+    Runner(Robot&, PolicyExecutor&, Observer&, Options = {}, ModeExecutor* = nullptr, Ame2Executor* = nullptr);
     void tick(Tick, const LowState&, const Depth* = nullptr, bool shutdown = false,
               std::optional<Tick> scheduled = std::nullopt);
     Phase phase() const { return phase_; }
@@ -208,14 +274,27 @@ public:
     // --mode auto inputs, read before each tick (newest depth stamp, USB link, narrow-terrain hold).
     void depth_status(std::optional<Tick> newest, DepthLink link, bool hold);
     MapStatus map_status(Tick now) const;
+    // AME-2 perception for the next tick (nullptr: none, START+DOWN is refused with no_map_source).
+    void ame2_input(const Ame2Input* input) { ame2_input_ = input; }
+    // The policy walking now ("start" or "ame2"), or nullptr outside the policy phase (app ack "policy").
+    const char* policy_name() const;
+    PolicyKind policy_kind() const { return kind_; }
+    // The AME-2 command [x, y, sin e, cos e] of the last step and whether it came from an app goal.
+    const ame2::Cmds& ame2_command() const { return ame2_cmds_; }
+    bool ame2_goal_active() const { return goal_.has_value(); }
+    const ClipCount& ame2_clips() const { return ame2_clips_; }
 
 private:
+    const char* ame2_unready(Tick now) const;
+    void infer_ame2(Tick, Tick, const LowState&, const Vec3&, const Joints&);
+    bool switch_policy(Tick, Tick scheduled, PolicyKind);
     void send(const Joints&, float position_gain, float velocity_gain);
     void damp(Tick, const char* reason);
     void start(Tick, const Joints&, const Vec3& gravity);
     void sit(Tick, const Joints&, bool blind);
     void acquire(Tick, const Joints&, bool interrupted = false);
     std::optional<ModeResult> mode_step(Tick, ModeCall, Gait = Gait::none);
+    bool watch_firmware(Tick);
     void return_to_factory(Tick);
     void advance_return(Tick);
     void complete_return(Tick);
@@ -231,6 +310,24 @@ private:
 
     Robot& robot_;
     PolicyExecutor& policy_;
+    Ame2Executor* ame2_;
+    const Ame2Input* ame2_input_ = nullptr;
+    PolicyKind kind_ = PolicyKind::start;
+    // AME-2 session state (CONTRACT §3.7: the caller holds history, last action and the map reset).
+    ame2::History ame2_hist_;
+    Joints ame2_last_{};
+    std::optional<double> ame2_heading_;
+    struct Goal {
+        double x, y, heading;
+    };
+    std::optional<Goal> goal_;
+    ame2::Cmds ame2_cmds_{0, 0, 0, 1};
+    ClipCount ame2_clips_;
+    std::array<std::uint16_t, 50> ame2_clip_ring_{};
+    std::size_t ame2_clip_at_ = 0;
+    bool ame2_pending_ = false, ame2_reset_ = false, ame2_neutral_ = true, up_latched_ = false;
+    std::uint64_t ame2_frame_seq_ = 0;
+    std::mt19937 ame2_rng_{0xa3e2};
     Observer& observer_;
     Options options_;
     ModeExecutor* modes_;
@@ -242,6 +339,12 @@ private:
     bool map_hold_ = false;
     Phase phase_ = Phase::high;
     Gait gait_ = Gait::none;
+    // The app STOP was already held when this handover began (팀장 15:29 실기): only a STOP that arrives
+    // after the press, or a fresh STOP accepted this tick, cancels it.
+    bool gait_under_stop_ = false;
+    // The physical remote pressed this gait change: no app STOP (held or fresh) cancels it. The held remote wins
+    // over every lock (팀장 11/30 23:15 · 12/03 18:56); app STOP only withdraws app-started changes.
+    bool gait_by_remote_ = false;
     bool restand_ = false, fall_recovery_ = false, return_after_sit_ = false, blind_sit_ = false;
     // START begun by the app key: app STOP cancels its acquisition and stand-up (A7 Codex r3 P1).
     bool app_started_ = false;
@@ -254,6 +357,12 @@ private:
     Move move_ = Move::dog_sit;
     bool shutdown_ = false, stopped_ = false, confirm_return_ = false;
     bool abort_acquire_ = false, recovery_stand_pending_ = false;
+    // The gait RPC answered 0: poll the firmware state until gait_deadline_ (gait_confirmed).
+    bool gait_confirming_ = false;
+    Tick gait_deadline_{};
+    // Double control guard: next CheckMode during policy, and the current run of CheckMode failures.
+    Tick next_watch_{};
+    int watch_failures_ = 0;
     int attempts_ = 0;
     Tick started_{}, deadline_{}, next_attempt_{}, next_policy_{};
     std::optional<Tick> stale_since_, fall_since_;

@@ -87,7 +87,8 @@ def test_feedback_lock_retains_failed_decision_even_if_next_sample_is_ready(monk
     caplog.clear()
     session.feedback_lost()
     row = fields(caplog, 'feedback_lost')
-    assert set(row['feedback_failed'].split(',')) == {'mode', 'error', 'progress', 'height', 'tilt'}
+    # 1002 는 걷기 판정의 상태값 실패가 아니다 (팀장 12/04 13:08 · 막대 · 키만 리모컨)
+    assert set(row['feedback_failed'].split(',')) == {'mode', 'progress', 'height', 'tilt'}
     assert row['feedback_latest'] == 'none'
 
 
@@ -99,11 +100,12 @@ def test_output_lock_shows_rejected_packet_age(monkeypatch, caplog):
     sink.apply(command('unlock'), source='server')
     sink.apply(command(), source='server', input_received_at=clock())
     sink.apply(command(velocity=(1.5, 0., 0.)), source='server', input_received_at=clock()-.5)
-    assert [r for r in caplog.records if r.getMessage().startswith('GO2_LOCK kind=stop cause=output_input_stale ')]
-    assert sink.lock_evidence['output_input'] == clock()-.5  # the rejected packet time is still kept
-    # Owner 12/04: recorded as a stop event, zero, no latch.
+    # 입력 끊김은 잠그지 않는다 (팀장 11/30 23:29): stop 줄 하나 (stop 줄에는 진단 칸이 없다) · lock 줄 없음.
+    # 거절한 묶음의 원래 시각은 다음 lock 진단이 쓸 증거로 그대로 남는다.
+    fields(caplog, 'output_input_stale', kind='stop')
+    assert sink.lock_evidence['output_input'] == clock()-.5 and sink.lock_evidence['watchdog_input'] is None
+    assert not any(r.getMessage().startswith('GO2_LOCK kind=lock cause=output_input_stale ') for r in caplog.records)
     assert not sink.latched and sink.pending == (0., 0., 0.)
-    assert not any(r.getMessage().startswith('GO2_LOCK kind=lock cause=output_input_stale') for r in caplog.records)
 
 
 def test_interval_window_includes_rejects_and_cross_window_gap(monkeypatch, caplog):

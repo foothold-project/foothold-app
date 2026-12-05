@@ -41,6 +41,11 @@ int main(){
  Memory gt(MapMode::gt);HeightMap map{};map.fill(.31f);
  check(gt.prepare(obs,nullptr,&map).use_gt && gt.prepare(obs,nullptr,&map).gt_map[0]==.31f,"GT benchmark input");
  check(close(shape_command({0,.08,0}).command[1],.15f) && shape_command({0,.08,0}).mark==Mark::clip,"side below 0.15 raised");
+ // --lateral-min (21:25): the raise and the slew floor follow the runner's value; 0.15 stays the default.
+ check(close(shape_command({0,.10,0},1.5,.10).command[1],.10f) && shape_command({0,.10,0},1.5,.10).mark==Mark::none,"side 0.10 kept at lateral 0.10");
+ check(close(shape_command({0,.08,0},1.5,.10).command[1],.10f),"side 0.08 raised to lateral 0.10");
+ check(close(shape_command({0,-.08,0},1.5,0).command[1],-.08f),"lateral 0 raises nothing");
+ {Vec3 d{};slew_command(d,{0,.10f,0},.10);check(close(d[1],.10f),"slew floor follows lateral 0.10");}
  check(close(shape_command({0,-.1,0}).command[1],-.15f),"negative side raised");
  check(shape_command({0,.04,0}).command[1]==0,"side deadband stays zero");
  check(close(shape_command({0,.3,0}).command[1],.3f),"side above minimum unchanged");

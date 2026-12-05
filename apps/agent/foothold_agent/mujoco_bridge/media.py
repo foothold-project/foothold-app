@@ -218,6 +218,8 @@ class SimPublisher(Publisher):
     """go2_direct Publisher with exponential back-off: 8 sims against a refusing
     server must not retry every second."""
 
+    lidar_upload_period = 1 / LIDAR_HZ_MAX
+
     def __init__(self, cfg, settings, pose, source=None):
         self.failures = {}
         source = source or ScanSource(cfg, pose)

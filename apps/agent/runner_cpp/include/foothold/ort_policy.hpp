@@ -4,6 +4,7 @@
 
 #include <filesystem>
 #include <memory>
+#include <string>
 
 namespace foothold {
 
@@ -21,5 +22,7 @@ private:
 };
 
 MapMode parse_map_mode(std::string_view value);
+// Lowercase hex SHA-256 of a file (model contract check).
+std::string sha256(const std::filesystem::path& path);
 
 }

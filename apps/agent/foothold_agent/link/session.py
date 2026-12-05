@@ -8,7 +8,8 @@ on_robot_state() must receive real bridge feedback before Core can allow motion.
 
 from .history import History
 from .metrics import GAIT_MESSAGE, advertised, attach, gait_message
-from foothold_agent.safety.lock_log import AGENT_CAUSES, HOLD_CAUSES, SERVER_CAUSES, server_cause
+from foothold_agent.safety.lock_log import (AGENT_CAUSES, HOLD_CAUSES, SCREEN_END_CAUSES, SERVER_CAUSES,
+                                             STALE_CAUSES, server_cause)
 import asyncio
 from copy import deepcopy
 from dataclasses import dataclass
@@ -21,6 +22,12 @@ import sys
 from foothold_agent.safety.core import Core, DEAD, RESUME_TIMEOUT, Z, valid_axes, quantize, speed_cap, _log_source
 
 LINK_TIMEOUT = 3.0
+RECONNECT_RETRY_S = 0.2
+LOCAL_RECONNECT = '_local_reconnect'   # 내부 풀기 표지: 서버 프레임에서 오면 지운다 (go2_direct.server)
+# 같은 조종권 재연결을 기다리는 중에 와도 빼앗김이 아닌 lease null 이름 (reviewer 12/01 02:33 C1): 서버가 에이전트
+# 연결 쪽으로 거둔 것 · 넘김 · 권한 확인 늦음 · 화면 닫힘.
+RESUME_ANY_CAUSES = (frozenset({'agent_connected', 'agent_disconnected', 'agent_silent'})
+                     | HOLD_CAUSES | STALE_CAUSES | SCREEN_END_CAUSES)
 REPORT_INTERVAL = 0.1
 MAX_SEQ = 2**53 - 1
 MAX_BUFFER = 256
@@ -102,6 +109,9 @@ class Session:
         self.protocol_rejected = False
         self.last_server = None
         self.link_lost = False
+        self._connections = 0
+        self._reconnect_resume = None   # 끊기기 직전 같은 조종권자 · 잠금 없음이었을 때만 (lease_id, lost_at, 연결 번호)
+        self._reconnect_tried = float('-inf')
         self.run = None
         self.link_loss_wait_s = 30.0
         self.executor_t = None
@@ -109,6 +119,7 @@ class Session:
         self.last_report = float("-inf")
         self.server_metrics = False  # 서버 ping 이 알린 연결에서만 AgentState.metrics
         self.server_gait_message = False  # 같은 방식으로 gait_result.message
+        self.voice_settings = None  # 서버 로봇 설정의 주기 알림 (t='voice.settings', 연결이 바뀌어도 마지막 값을 둔다)
         self._produced_metrics = None
         self._telemetry = None
         self.unlock_refused = None
@@ -214,12 +225,16 @@ class Session:
         # expired intent or cancel an elapsed grace deadline.
         if self.server_link and self.last_server is not None and self.now() - self.last_server >= LINK_TIMEOUT:
             if not self.link_lost:
+                self.note_link_loss()
                 self.link_lost = True
                 self._event("SERVER_LINK_LOST")
             if (self.holder_type == "RUN" and self.run is not None
                     and self.run["status"] == "RUNNING"
                     and self.now() - self.last_server >= self.link_loss_wait_s):
-                self.core.stop("link grace expired")
+                # mai 12/01 02:21 (팀장 규칙: 잠금은 사람 STOP · 빼앗김뿐): 임무를 멈추고 0 으로 서기만, 잠금 없음.
+                # PAUSED 임무는 스스로 이어 가지 않는다 (사람의 resume · 새 조종권만). 입력 버림 (새 손 뗌 필요) 은
+                # _pause 의 core._void 하나로 한다 (reviewer 02:33 J2 · J3 · J7: 따로 둔 _void · out=Z 는 겹쳐 뺌).
+                self.core.lock_log.emit("stop", "link_grace_expired")
                 self._pause("LINK_LOSS_TIMEOUT")
                 self._event("LINK_LOSS_TIMEOUT")
         if (self.holder_type == "RUN" and self.run is not None
@@ -284,8 +299,8 @@ class Session:
         self._produced_metrics = measured.pop("metrics", None)  # 보낼 때 attach 가 쓴다
         return {"t": "state", **measured,
                 "devices_changed": self._device_snapshot(),
-                "latched": self.core.latch, "stop_gen": self._generation(),
-                "latch_cause": self._latch_cause(),
+                "latched": self._reported_latch(), "stop_gen": self._generation(),
+                "latch_cause": self._latch_cause() if self._reported_latch() else None,
                 "safety_reason": self._safety_reason(),
                 "field_gate": None,
                 "unlock_refused": deepcopy(self.unlock_refused),
@@ -297,7 +312,7 @@ class Session:
         input void (take, unlock; not an input gap since 12/05) a held non-zero stick stays at 0 until an exact-zero cmd
         arrives. INPUT_GAP: sim state gap (stale_resume hub only), standing at 0 with the held input kept."""
         core = self.core
-        if self._output_stall_locked and core.latch:
+        if self._output_stall_locked and self._reported_latch():
             return "OUTPUT_STALLED"
         if core.need_neutral and core.intent != Z and not core.latch:
             return "NEED_NEUTRAL"
@@ -350,6 +365,9 @@ class Session:
         cause = self.core.latch_cause
         return cause if isinstance(cause, str) and cause in AGENT_CAUSES | SERVER_CAUSES else "unknown"
 
+    def _output_replaced(self):
+        return False
+
     def _sync_output_hold(self):
         """Serialize watchdog observations before accepting input or reporting state."""
         if self.output_safety is None:
@@ -363,7 +381,11 @@ class Session:
             self.cancel_action('WATCHDOG')
             if self.gait_handler is not None:
                 self.gait_handler.cancel()
+            watch = self.core.reconnect_watch
             self.core.stop("output stalled")
+            if self._output_replaced():
+                # 승인 철회 · 새 승인으로 출력 자체가 바뀌어 순번이 달라진 것은 SDK 멈춤이 아니다 (재연결 이어 가기 유지)
+                self.core.reconnect_watch = watch
             self.core.out = Z
             self._pause("OUTPUT_STALLED", preserve_reason=True)
         elif not self.core.latch:
@@ -409,6 +431,9 @@ class Session:
     def _finish(self, actions=(), *, state=False):
         automatic_stop = self.automatic_stop_gate() if self.automatic_stop_gate else True
         self._advance()
+        reconnect = self._reconnect_unlock_frame()
+        if reconnect is not None:
+            actions = tuple(actions) + self._submit_reconnect_unlock(reconnect)
         if self.core.stop_gen > MAX_SEQ:
             if not self._generation_exhausted:
                 self.core.stop("wire generation exhausted")
@@ -439,7 +464,13 @@ class Session:
     def connect(self):
         """Stop locally before the adapter sends hello, on *every* connection."""
         self._advance()
-        self.core.stop("connection/reconnection")
+        if self.link_hold():
+            # LINK-CHAIN L4 (mai 12/01): 같은 조종권자 재연결 후보면 매 연결 잠금 대신 입력 버림 (손 뗌) 만.
+            # 다른 조종권 · 사람 STOP 은 lease · 잠금 관문이 지금처럼 잠근다. 옛 세대 풀기는 stop_gen 비교로 막힌다.
+            self.core._void()
+            self.core.out = Z
+        else:
+            self.core.stop("connection/reconnection")
         if self.run is not None and self.run["status"] not in TERMINAL:
             self._pause("RECONNECTED", preserve_reason=True)
         self.lease_confirmed = False  # hello carries a copy, never authority
@@ -451,11 +482,13 @@ class Session:
         self.protocol_rejected = False
         self.last_server = self.now()
         self.link_lost = False
-        hello = {**deepcopy(self.identity), "t": "hello", "proto": "fh-agent/2", "latched": self.core.latch,
+        self.connected_at = self.now()
+        self._connections += 1
+        hello = {**deepcopy(self.identity), "t": "hello", "proto": "fh-agent/2", "latched": self._reported_latch(),
                  "devices": self._device_snapshot(),
                  "stop_gen": self._generation(), "lease_id": self.lease_id,
                  "run": deepcopy(self.run)}
-        effects = self._finish((MotionCommand("stop"),), state=True)
+        effects = self._finish(() if not self.core.latch else (MotionCommand("stop"),), state=True)
         return Effects(effects.motion, (hello,) + effects.messages)
 
     def protocol_mismatch(self):
@@ -494,15 +527,78 @@ class Session:
         self._event("TRANSPORT_BACKPRESSURE")
         return self._finish((MotionCommand("stop"),))
 
+    def note_link_loss(self):
+        """끊기는 순간 (잠금 · 조종권 정리 전에) 부른다. 그때 같은 사용자 조종권이 있고 잠금 · 앱 STOP · 출력 멈춤이
+        없었을 때만 재연결 뒤 이어 가기 후보로 적는다 (mai 11/30 23:57). 그 밖은 지금처럼 잠긴 채 남는다."""
+        if (self._reconnect_resume is None and self.connected and not self.link_lost
+                and not self.reconnect_required and self.lease_confirmed and self.lease_id is not None
+                and self.holder_type in ('USER', 'RUN') and not self.core.latch and not self.operator_stop
+                and not self._output_stall_locked and self.last_server is not None):
+            # mai 12/01 02:24: RUN 도 같은 방식 (연결이 닫혀도 잠금으로 알리지 않음). 다만 임무는 setup runtime disconnect 가 CANCELED · LEASE_LOST 로 끊는다 (승인 · 조종권은 남김)
+            self._reconnect_resume = (self.lease_id, self.last_server, self._connections, self.holder_type)
+            self.core.reconnect_watch = True
+
+    def link_hold(self):
+        """같은 조종권자 (같은 lease = 같은 사용자 · 같은 기기) 의 재연결을 기다리는 중: 링크 사유로는 승인 · 출력을
+        남기고 잠그지 않는다 (LINK-CHAIN L2 · L4). 사람 STOP · 다른 잠금 · 다른 조종권이 끼면 거짓."""
+        return (self._reconnect_resume is not None and self.core.reconnect_watch is True
+                and not self.operator_stop and not self.core.latch)
+
+    def _reported_latch(self):
+        """서버 · 화면에 알리는 잠금 (mai · app-design 12/01 01:35). 같은 조종권자 재연결을 기다리는 동안의 연결 쪽
+        잠금 (RECONNECT_LOCK_CAUSES 만) 은 사람 STOP 도 조종권 빼앗김도 아니므로 잠금으로 알리지 않는다. 로봇은
+        출력 0 으로 서 있고, 같은 lease 가 오면 내부 풀기 (_unlock 관문 그대로) 뒤 손 뗌 한 번에 움직인다. 다른
+        조종권 · 사람 STOP · 다른 잠금이 끼면 후보가 지워져 지금처럼 잠금으로 알린다."""
+        return self.core.latch and not (self._reconnect_resume is not None and self.core.reconnect_watch is True
+                                        and not self.operator_stop)
+
+    def _forget_reconnect(self):
+        self._reconnect_resume = None
+        self.core.reconnect_watch = None
+
+    def _reconnect_unlock_frame(self):
+        """이어 가기 조건이 모두 맞으면 내부 잠금 풀기 묶음 (서버 unlock 과 같은 관문을 지난다). 하나라도
+        어긋나면 None, 조종권 · 사람 STOP · 다른 잠금으로 끝났으면 후보를 지운다."""
+        if self._reconnect_resume is None:
+            return None
+        lease, _, connection, holder = self._reconnect_resume
+        now = self.now()
+        reconnected = self._connections > connection
+        # mai 12/01 01:36: 끊긴 시간과 관계없이 (5 초 창 없음). 다른 조종권 · 사람 STOP · 다른 잠금만 끝낸다.
+        # lease None: 빼앗김 아닌 null 뒤라 다음 조종권 누구든 이어 간다 (C1)
+        other_holder = lease is not None and self.lease_confirmed and (self.lease_id != lease or self.holder_type != holder)
+        if self.core.reconnect_watch is not True or self.operator_stop or other_holder:
+            self._forget_reconnect()
+            if other_holder and not self.core.latch:
+                # LINK-CHAIN L4: 매 연결 잠금이 없어졌으므로 다른 조종권 (다른 사람 · 기기) 은 여기서 지금처럼 잠근다
+                self.core.stop("connection/reconnection")
+            return None
+        if reconnected and self.lease_confirmed and not self.core.latch:
+            self._forget_reconnect()   # 이어 감 (내부 풀기가 끝남)
+            return None
+        if (not reconnected or not self.connected or self.link_lost or self.reconnect_required
+                or not self.lease_confirmed or not self.core.latch or self.core.resume_pending
+                or now - self._reconnect_tried < RECONNECT_RETRY_S):
+            return None
+        self._reconnect_tried = now
+        return {"t": "unlock", "lease_id": self.lease_id if lease is None else lease, "stop_gen": self.core.stop_gen,
+                LOCAL_RECONNECT: True}
+
+    def _submit_reconnect_unlock(self, frame):
+        return self._unlock(frame, local=True)
+
     def disconnect(self):
         # A socket close doesn't restart the last-frame grace clock. The caller
         # must continue tick() while connecting/backing off.
+        self.note_link_loss()
         self.connected = False
         self.cancel_action('DISCONNECTED')
         self._cancel_gait()  # a switch never completes across a link loss: the old mode stays (Codex A7 P2)
         return self._finish()
 
     def transport_closed(self, close_code, *, retry):
+        if retry:
+            self.note_link_loss()
         self.connected = False
         self.cancel_action('DISCONNECTED')
         self._cancel_gait()
@@ -618,6 +714,11 @@ class Session:
             self._event("LEASE_INVALID")
         if invalid or lease is None:
             lease, holder, run_id = None, None, None
+        if lease is None and not invalid and self._reconnect_resume is not None:
+            # LINK-CHAIN 서버 단위 (mai 12/01 19:11): 같은 조종권자 재연결을 기다리는 중 조종권이 비면 (lease null)
+            # 이어 가기가 아니다. 후보를 지우고 지금처럼 거둔다 (실기 서버는 승인도 비워 다시 승인). 「lease null 뒤
+            # 누구든 이어 감」 (옛 reviewer C1) 을 없앤다. 넘김 이름 (HOLD) 은 아래처럼 서기만, 그 밖은 잠금.
+            self._forget_reconnect()
         changed = lease != self.lease_id or holder != self.holder_type or run_id != self.holder_run_id
         if lease is None or changed:
             self.cancel_action('LEASE_CHANGED')
@@ -625,7 +726,7 @@ class Session:
                 self.posture_handler.cancel('LEASE_CHANGED')
             if self.gait_handler is not None:
                 self.gait_handler.cancel()
-            if self.core.controller is not None and not invalid and server_cause(frame) in HOLD_CAUSES:
+            if self.core.controller is not None and not invalid and server_cause(frame) in HOLD_CAUSES | STALE_CAUSES | SCREEN_END_CAUSES:
                 self.core.release(self.core.controller, "server lease", cause=server_cause(frame),
                                   source="server" if self.server_link else "agent")
             elif self.core.controller is not None:
@@ -650,6 +751,44 @@ class Session:
             if changed and holder == "RUN":
                 self.executor_t = self.now()
 
+    def _unlock(self, frame, *, local=False):
+        """서버 unlock 과 같은 관문 (조종권 · 잠금 세대 · 출력 멈춤 · 정지 실측). local 은 같은 조종권자 재연결의
+        내부 풀기 (mai 11/30 23:57): 성공하면 후보를 지우고, 거절은 화면 거절 사유로 올리지 않고 다시 시도한다."""
+        gen = frame.get("stop_gen")
+        self.core._safety_log.emit('resume', 'session_unlock_received', _log_source(), stop_gen=self.core.stop_gen)
+        reason = ('LEASE_UNCONFIRMED' if not self.lease_confirmed else
+                  'LEASE_MISMATCH' if frame.get('lease_id') != self.lease_id else
+                  'INVALID_GENERATION' if type(gen) is not int or not 0 <= gen <= MAX_SEQ else
+                  'OUTPUT_HELD' if self._output_stall_locked and self._output_feedback_held else None)
+        if not local:
+            self._unlock_wait = None
+        if reason is None and self.core.resume(self.lease_id, gen):
+            self.operator_stop = False
+            if local:
+                # 후보는 잠금이 실제로 풀린 뒤 (_reconnect_unlock_frame) 지운다: 풀기 확인 동안에도 잠금으로 알리지 않게
+                self.core._safety_log.emit('resume', 'reconnect_same_holder', _log_source(), stop_gen=self.core.stop_gen)
+            else:
+                self.unlock_refused = None
+            return (MotionCommand("unlock"),)
+        if not local and reason is None and self.core.stale_resume and self.core.resume_refused == 'sim_stop_unconfirmed':
+            # 시뮬(Hub stale_resume · 실기는 지금처럼 바로 거절과 까닭) STOP 확인 전 = 거절하지 않고 기다렸다가 확인되면 같은 세대 · 같은 조종권으로 다시 푼다(RESUME_TIMEOUT 안)
+            self._unlock_wait = (self.core.now(), self.lease_id, gen)
+            self.unlock_refused = None
+            self.core._safety_log.emit('resume_deferred', 'sim_stop_unconfirmed', _log_source(), stop_gen=self.core.stop_gen)
+            return ()
+        if not local:
+            if reason is None:
+                reason = {'sim_stop_unconfirmed': 'STOP_UNCONFIRMED', 'sim_unseen': 'STATE_UNSEEN',
+                          'sim_stale': 'STATE_STALE', 'sim_resetting': 'STATE_RESETTING'}.get(
+                              self.core.resume_refused, (self.core.resume_refused or 'sim_busy').upper())
+            violations = self._still_axes if reason == 'STOP_UNCONFIRMED' else []
+            if violations:
+                reason = 'STILL_MOVING'
+            self.unlock_refused = dict(reason=reason, at=datetime.now(timezone.utc).isoformat(),
+                                       axes=deepcopy(violations))
+            self.core._safety_log.emit('resume_rejected', 'session_unlock_gate', _log_source(), stop_gen=self.core.stop_gen)
+        return ()
+
     def receive(self, frame):
         received_at = self.now()
         if isinstance(frame, (str, bytes)):
@@ -661,7 +800,13 @@ class Session:
         urgent_stop = (self.connected and not self.reconnect_required
                        and isinstance(frame, dict) and frame.get('t') == 'stop')
         # A normal handover STOP (lease null came first) only stands the robot: zero, no latch.
-        hold = urgent_stop and server_cause(frame) in HOLD_CAUSES
+        # 서버 스스로의 권한 확인 늦음 (STALE_CAUSES) 도 0 · 서기만, 잠그지 않는다 (mai 12/01 01:10).
+        # 화면 로그인 만료 · 과부하 닫기 (SCREEN_END_CAUSES) 도 같다, 실기 포함 (mai 12/01 02:20).
+        hold = urgent_stop and (server_cause(frame) in HOLD_CAUSES | STALE_CAUSES | SCREEN_END_CAUSES
+                                # LINK-CHAIN L4: 같은 조종권자 재연결 대기 중 연결 쪽 원인 STOP (옛 서버의 agent_connected
+                                # 등) 은 잠그지 않고 서기만. 빼앗김 · 사람 STOP 은 이 집합에 없어 지금처럼 잠근다.
+                                or (self._reconnect_resume is not None and self.core.reconnect_watch is True
+                                    and server_cause(frame) in RESUME_ANY_CAUSES))
         if hold:
             self.core._void()
         elif urgent_stop:
@@ -730,33 +875,7 @@ class Session:
                 actions = self._posture(frame, self.lease_confirmed and self.holder_type == "USER"
                                         and frame.get("lease_id") == self.lease_id)
         elif kind == "unlock":
-            gen = frame.get("stop_gen")
-            self.core._safety_log.emit('resume', 'session_unlock_received', _log_source(), stop_gen=self.core.stop_gen)
-            reason = ('LEASE_UNCONFIRMED' if not self.lease_confirmed else
-                      'LEASE_MISMATCH' if frame.get('lease_id') != self.lease_id else
-                      'INVALID_GENERATION' if type(gen) is not int or not 0 <= gen <= MAX_SEQ else
-                      'OUTPUT_HELD' if self._output_stall_locked and self._output_feedback_held else None)
-            self._unlock_wait = None
-            if reason is None and self.core.resume(self.lease_id, gen):
-                self.operator_stop = False
-                actions = (MotionCommand("unlock"),)
-                self.unlock_refused = None
-            elif reason is None and self.core.stale_resume and self.core.resume_refused == 'sim_stop_unconfirmed':
-                # 시뮬(Hub stale_resume · 실기는 지금처럼 바로 거절과 까닭) STOP 확인 전 = 거절하지 않고 기다렸다가 확인되면 같은 세대 · 같은 조종권으로 다시 푼다(RESUME_TIMEOUT 안)
-                self._unlock_wait = (self.core.now(), self.lease_id, gen)
-                self.unlock_refused = None
-                self.core._safety_log.emit('resume_deferred', 'sim_stop_unconfirmed', _log_source(), stop_gen=self.core.stop_gen)
-            else:
-                if reason is None:
-                    reason = {'sim_stop_unconfirmed': 'STOP_UNCONFIRMED', 'sim_unseen': 'STATE_UNSEEN',
-                              'sim_stale': 'STATE_STALE', 'sim_resetting': 'STATE_RESETTING'}.get(
-                                  self.core.resume_refused, (self.core.resume_refused or 'sim_busy').upper())
-                violations = self._still_axes if reason == 'STOP_UNCONFIRMED' else []
-                if violations:
-                    reason = 'STILL_MOVING'
-                self.unlock_refused = dict(reason=reason, at=datetime.now(timezone.utc).isoformat(),
-                                           axes=deepcopy(violations))
-                self.core._safety_log.emit('resume_rejected', 'session_unlock_gate', _log_source(), stop_gen=self.core.stop_gen)
+            actions = self._unlock(frame)
         elif kind == "gait" and self.gait_handler is not None:
             if self.gait_handler.valid(frame):
                 actions = self._gait(frame, self.lease_confirmed and self.holder_type == "USER"
@@ -791,6 +910,8 @@ class Session:
                 self.core._void()
         elif kind == "limits":
             self.limits(frame)
+        elif kind == "voice.settings":
+            self.voice_settings_frame(frame)
         elif (kind == "run.start" and self.run_gate is not None and (self.run is None or self.run["status"] in TERMINAL)
               and (gate := self.run_gate()) is not None):
             # MuJoCo battery (S16): BATTERY_EMPTY · BATTERY_CHARGING: no run starts. This path has no run_result,
@@ -868,6 +989,14 @@ class Session:
         self._advance()
         self._action(frame, authorized, busy)
         return self._finish(state=True)
+
+    def voice_settings_frame(self, frame):
+        """로봇 설정의 주기 알림 (서버 t='voice.settings'): 음성 Runner 가 읽는다. 칸 하나라도 틀리면 지금 값을 그대로 둔다."""
+        from foothold_agent.voice.runner import PERIODIC_MIN_RANGE, quiet_span
+        enabled, period, quiet = frame.get("periodic_enabled"), frame.get("periodic_min"), frame.get("quiet_hours")
+        if (type(enabled) is bool and type(period) is int and PERIODIC_MIN_RANGE[0] <= period <= PERIODIC_MIN_RANGE[1]
+                and (quiet is None or quiet_span(quiet) is not None)):
+            self.voice_settings = {"periodic_enabled": enabled, "periodic_min": period, "quiet_hours": quiet}
 
     def _posture(self, frame, authorized, busy=False):
         """Accepted posture latches like go2_direct DriveSession (STOP, cause posture_requested)."""

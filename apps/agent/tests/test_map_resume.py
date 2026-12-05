@@ -1,3 +1,4 @@
+import time
 """Reconnect and Point-LIO continuity using fake clocks, DDS, services and bags."""
 import asyncio
 import json
@@ -10,7 +11,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 from foothold_agent.mapping.onboard import DISCONNECT_GRACE_SECONDS, POINTLIO_WAIT_SECONDS
-from foothold_agent.mapping.raw_recording import MAX_BYTES, MIN_FREE_BYTES
+from foothold_agent.mapping.raw_recording import MAX_BYTES, MIN_FREE_BYTES, RUN_MIN_FREE_BYTES
 from test_mapping_service_invariants import (
     always_on_runtime, prime, drain, close_runtime, assert_pointlio_read_only,
 )
@@ -174,16 +175,18 @@ def test_pointlio_gap_never_attaches_a_discontinuous_or_late_frame(tmp_path,faul
         close_runtime(rt)
 
 
-def test_raw_size_limit_still_applies_offline(tmp_path):
+def test_raw_free_space_limit_still_applies_offline(tmp_path):
+    # 6d868a4b (팀장 11/30 13:22): 2 GB 는 조각 크기일 뿐 멈추지 않는다. 오프라인에서도 남은 공간 문턱은 그대로 멈춘다.
     rt,_,_,_=always_on_runtime(tmp_path)
     lane=record(rt,tmp_path)
     try:
         begin(rt);wait_for(lambda:rt.raw.snapshot()['status']=='RECORDING')
         rt.connection(False)
         rt.raw.size=lambda _:MAX_BYTES
+        rt.raw.disk_usage=lambda _:NS(free=RUN_MIN_FREE_BYTES-1)
         wait_for(lambda:rt.raw.snapshot()['status']=='LIMIT')
         assert len(lane.signals)==1 and rt.services.owned=={'foothold-glim'}
-        assert rt.raw.snapshot()['cause']=='size_limit'
+        assert rt.raw.snapshot()['cause']=='free_space_low'
     finally:
         close_runtime(rt)
         if rt.raw.thread:rt.raw.thread.join(2)
@@ -251,8 +254,10 @@ def test_background_worker_keeps_readers_and_accumulates_with_online_permission_
         close_runtime(rt)
 
 
-def test_local_permission_loss_stops_offline_mapping_immediately(tmp_path):
-    rt,_,_,_=always_on_runtime(tmp_path)
+def test_brief_local_permission_blip_keeps_recording(tmp_path, monkeypatch):
+    # 조선대 12/04 17:21:32: 몸 확인 .20 s 신선도가 부하로 한 번 늦어 (231 ms) 녹화가 끝났다. 짧은 끊김은 넘긴다
+    from foothold_agent.mapping import onboard
+    rt,clock,_,_=always_on_runtime(tmp_path)
     allowed=NS(value=True)
     rt.local_enabled=lambda:allowed.value
     try:
@@ -260,6 +265,52 @@ def test_local_permission_loss_stops_offline_mapping_immediately(tmp_path):
         rt.was_enabled=True
         rt.thread=threading.Thread(target=rt.worker,daemon=True);rt.thread.start()
         allowed.value=False
+        clock.t+=onboard.LOCAL_DISABLE_GRACE_S-.5
+        time.sleep(.2)
+        allowed.value=True
+        time.sleep(.1)
+        clock.t+=1.
+        time.sleep(.2)
+        assert not rt.services_disconnected and rt.was_enabled
+    finally:
+        close_runtime(rt)
+
+
+def test_recorder_and_services_permission_rides_brief_blip(tmp_path):
+    # Go2 X 12/04 20:29~20:31: 녹화기 · 서비스는 local_recording_allowed 를 바로 봐서 한 번 늦음에 observation_unavailable 로 끝났다
+    from foothold_agent.mapping import onboard
+    rt,clock,_,_=always_on_runtime(tmp_path)
+    allowed=NS(value=True)
+    rt.local_enabled=lambda:allowed.value
+    try:
+        begin(rt)
+        assert rt.raw.allowed() and rt.services.allowed()
+        allowed.value=False
+        clock.t+=onboard.LOCAL_DISABLE_GRACE_S-.5
+        assert rt.raw.allowed() and rt.services.allowed()   # 유예 안: 녹화 · 서비스 이어 감
+        clock.t+=1.
+        assert not rt.raw.allowed() and not rt.services.allowed()   # 유예 지남: 끝냄
+        allowed.value=True
+        assert rt.raw.allowed()
+        rt.services_disconnected=True;allowed.value=False
+        assert not rt.raw.allowed()   # worker 가 관측을 끝낸 뒤엔 유예 없음
+    finally:
+        close_runtime(rt)
+
+
+def test_local_permission_loss_stops_offline_mapping_after_grace(tmp_path, monkeypatch):
+    from foothold_agent.mapping import onboard
+    rt,clock,_,_=always_on_runtime(tmp_path)
+    allowed=NS(value=True)
+    rt.local_enabled=lambda:allowed.value
+    try:
+        begin(rt);rt.connection(False)
+        rt.was_enabled=True
+        rt.thread=threading.Thread(target=rt.worker,daemon=True);rt.thread.start()
+        allowed.value=False
+        time.sleep(.1)
+        assert not rt.services_disconnected   # 아직 유예 안
+        clock.t+=onboard.LOCAL_DISABLE_GRACE_S
         wait_for(lambda:rt.services_disconnected and not rt.services.owned)
         before=dict(rt.core.cells)
         rt.receive(FRONTEND,pose(stamp=3));rt.receive(CLOUD,cloud(points=((9,0,.3),),stamp=3))

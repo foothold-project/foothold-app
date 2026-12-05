@@ -49,6 +49,8 @@ def dds_subscribe(source, nic, callback):
         directory.mkdir(parents=True, exist_ok=True)
         module.ChannelConfigHasInterface = module.ChannelConfigHasInterface.replace(
             '/tmp/cdds.LOG', escape(str(directory/'cdds.LOG')))
+    from .. import dds_bytes
+    dds_bytes.install()  # octet sequences as bytes before any sample arrives
     ChannelFactoryInitialize(0, nic)
     bus = CloudBus()
     bus.subscribe(source.cloud_topic, callback)

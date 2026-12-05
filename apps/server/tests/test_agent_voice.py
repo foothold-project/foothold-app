@@ -740,3 +740,31 @@ def test_remote_hold_never_releases_app_stop(client, seeded, rt, remote_gen):
         thread.join(10)
         assert frame is None and box['r'].json() == {'delivered': False, 'reason': 'latched'}
         assert rt.arbiter.robot(rid).user_stop is True
+
+
+# Jetson 줄 (ae049a2c2) 에서 합침: 로봇 마이크 서버 받아쓰기의 깨움 이름 (Codex 7 · 8 차 P2)
+def test_agent_voice_parses_after_the_wake_name(client, seeded, rt, monkeypatch):
+    # Codex 7 차 P2: 이름 (별명) 에 명령 낱말이 있어도 이름을 뺀 뒤 명령을 고른다. 받아쓰기에 이름을 알려 준다.
+    monkeypatch.setenv('FH_VOICE_WAKE_NAMES', '전진이')
+    with agent(client, seeded):
+        for text, command in (('헤이 전진이', None), ('헤이 전진이 멈춰', 'stop'), ('헤이 전진이 뒤로 가', 'back')):
+            rt.voice = fake = Fake(text)
+            body = C.VoiceResult.model_validate(post(client, bearer(seeded)).json())
+            assert (body.transcript, body.command) == (text, command)
+            assert '헤이 전진이.' in fake.prompt
+
+
+def test_agent_voice_uses_the_robot_side_wake_names(client, seeded, rt):
+    # Codex 8 차 P2: 로봇이 깨움에 쓰는 이름 (X-FH-Voice-Names) 으로 이름을 빼고 명령을 고른다.
+    from urllib.parse import quote
+    with agent(client, seeded):
+        rt.voice = fake = Fake('헤이 전진이 뒤로 가')
+        response = client.post('/api/v1/agent/voice', content=b'RIFF0000WAVE',
+                               headers={**bearer(seeded), 'content-type': 'audio/wav', 'x-fh-voice-names': quote('전진이')})
+        body = C.VoiceResult.model_validate(response.json())
+        assert body.command == 'back' and '헤이 전진이.' in fake.prompt
+
+
+# ---------------------------------------------------------------- 실기 설치 길 몸 명령 → 조종권 쥔 화면 하나 (11/30 app-lx 12:13)
+
+

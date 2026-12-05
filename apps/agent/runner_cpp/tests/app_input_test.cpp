@@ -46,6 +46,9 @@ int main() {
     require(parses(R"({"seq":5,"token":"t","key":"START+UP","action":"StartPolicy","request_id":"s"})"), "app START (A7)");
     require(parses(R"({"seq":5,"token":"t","key":"START+RIGHT","action":"StartPolicy","request_id":"s"})", "key"),
             "StartPolicy only with START+UP");
+    require(parses(R"({"seq":5,"token":"t","key":"START+DOWN","action":"Ame2Policy","request_id":"s"})"), "app AME-2 (gait ame2)");
+    require(parses(R"({"seq":5,"token":"t","key":"START+UP","action":"Ame2Policy","request_id":"s"})", "key"),
+            "Ame2Policy only with START+DOWN");
     require(parses(R"({"seq":99999999999999999999,"token":"t","vx":0,"vy":0,"wz":0})", "malformed"), "seq overflow");
     // App STOP (11/28): {"seq", "stop": 1} holds zero, {"stop": 0} releases. Nothing else.
     {
@@ -109,7 +112,7 @@ int main() {
     char reply[256]{};
     const auto size = recv(sender, reply, sizeof(reply) - 1, 0);
     require(size > 0 && std::string_view(reply, size) ==
-                            "{\"seq\":" + std::to_string(seq) + ",\"result\":\"ACCEPTED\",\"phase\":\"policy\",\"remote\":false,\"stopped\":false}",
+                            "{\"seq\":" + std::to_string(seq) + ",\"result\":\"ACCEPTED\",\"phase\":\"policy\",\"remote\":false,\"stopped\":false,\"policy\":\"start\"}",
             "ack must come back to the sender");
     input.apply(now + 302ms, state);
     require(!state.app_want, "velocity must expire after 0.3 s");

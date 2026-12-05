@@ -1,4 +1,5 @@
 """Sensor evidence is independent of SDK submission success."""
+import math
 from types import SimpleNamespace as NS
 import threading
 
@@ -10,9 +11,15 @@ from test_go2_direct import Clock, FakeSport, command
 from foothold_agent.go2_direct.sink import Go2Sink
 
 
-def low(tick=1, sn=(1234, 5678), gyro=(0., 0., 0.), dq=0.):
-    return NS(sn=sn, tick=tick, imu_state=NS(rpy=[0., 0., 0.], gyroscope=gyro),
-              motor_state=[NS(dq=dq) for _ in range(20)], bms_state=NS(soc=75), power_v=28.)
+# SDK motor order FR, FL, RR, RL x (hip, thigh, calf). Unitree go2_stand_example
+# stand target (0, .67, -1.3) per leg; see test_go2x_sitting.py for seated/lying.
+STAND_Q = (0., .67, -1.3) * 4
+
+
+def low(tick=1, sn=(1234, 5678), gyro=(0., 0., 0.), dq=0., q=STAND_Q, rpy=(0., 0., 0.)):
+    q = list(q) + [0.] * (20 - len(q))
+    return NS(sn=sn, tick=tick, imu_state=NS(rpy=list(rpy), gyroscope=gyro),
+              motor_state=[NS(dq=dq, q=x) for x in q], bms_state=NS(soc=75), power_v=28.)
 
 
 def sport(tick=1, velocity=(0., 0., 0.), **values):
@@ -114,13 +121,18 @@ def test_competing_identity_fault_is_permanent():
 
 @pytest.mark.parametrize('changes', [dict(mode=7), dict(error_code=1), dict(progress=1.),
                                     dict(body_height=.17), dict(velocity=(float('nan'), 0., 0.))])
-def test_unknown_or_unhealthy_feedback_never_confirms_stop(changes):
+def test_unknown_or_unhealthy_feedback_never_walks_but_still_body_confirms_stop(changes):
+    # 12/03 20:45: 정지 확인은 자세 · 상태값을 보지 않는다. 몸이 멈췄으면 확인, 걷기 (ready) 는 닫힘.
     _, sink, feedback, hub, states = fixture()
     feedback.lowstate(low())
     feedback.sportmodestate(sport(**changes))
-    feedback.consume(hub)
-    assert sink._confirmed_generation is None
-    assert not states or not states[-1]['stop_requested']
+    assert not feedback.consume(hub)
+    finite = all(math.isfinite(x) for x in changes.get('velocity', (0.,)))
+    assert (sink._confirmed_generation is not None) is finite
+    if finite:
+        assert states[-1]['stop_requested'] is True and states[-1]['policy_running'] is False
+    else:
+        assert not states or not states[-1]['stop_requested']
 
 
 def test_lowstate_motion_and_tilt_are_required_not_only_sport_zero():
@@ -161,16 +173,20 @@ def test_periodic_core_outputs_do_not_refresh_original_phone_input_deadline():
     sink.apply(command(), source='phone', input_received_at=original_input)
     sink.apply(command(velocity=(1.5, 0., 0.)), source='phone', input_received_at=original_input)
     sink.drain()
+    gap = None
     for _ in range(7):
         now.value += .05
         sink.apply(command(velocity=(1.5, 0., 0.)), source='phone', input_received_at=original_input)
+        if gap is None and sink.pending == (0., 0., 0.):
+            gap = len(sink.client.calls)
         sink.drain()
         sink.check_watchdog()
-    # Owner 12/04: the stale original input stands the robot at zero without a latch.
-    assert not sink.latched and sink.pending == (0., 0., 0.)
-    assert sink.client.calls[-1][0] == 'StopMove'
-    sink.apply(command(velocity=(1.5, 0., 0.)), source='phone', input_received_at=now())
-    assert sink.pending == (1.5, 0., 0.)  # a fresh input moves again, no unlock
+    # 입력 끊김 (팀장 11/30 23:29): 잠그지 않고 속도 0 · 정상 길 정지 출력. 같은 옛 입력 시각은 다시 움직이지 못한다
+    assert not sink.latched and sink.pending == (0., 0., 0.) and gap is not None
+    after = sink.client.calls[gap:]
+    # 링크 끊김 · 서버 침묵 · 입력 끊김은 Move(0) 만, StopMove 없음 (걸음 모드 유지 · mai 12/01 03:30)
+    assert ('Move', (0., 0., 0.)) in after and ('StopMove', ()) not in after
+    assert all(args == (0., 0., 0.) for method, args in after if method == 'Move')
 
 
 def test_phone_watchdog_requires_original_input_time_for_nonzero():
@@ -194,8 +210,11 @@ def test_input_deadline_boundary_holds_without_failing_service():
     sink.apply(command('unlock'), source='phone')
     sink.apply(command(), source='phone')
     sink.apply(command(velocity=(1.5, 0., 0.)), source='phone', input_received_at=0.)
+    # 입력 끊김 (팀장 11/30 23:29): 서비스는 살고 속도 0 · 다음 drain 이 정지 출력 (잠금 · 비상 길 요청 없음)
     assert not sink.latched and sink.error is None and sink.pending == (0., 0., 0.)
-    assert not sink._stop_requested.is_set()
+    assert sink._urgent and not sink._stop_requested.is_set()
+    sink.drain()
+    assert sink.client.calls[-1:] == [('Move', (0., 0., 0.))]   # 링크 끊김 · 서버 침묵 · 입력 끊김은 Move(0) 만, StopMove 없음 (걸음 모드 유지 · mai 12/01 03:30)
 
 
 class CallbackGate:

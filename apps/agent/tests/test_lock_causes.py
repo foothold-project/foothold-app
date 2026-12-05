@@ -6,7 +6,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 from foothold_agent.safety.core import Core, SCHEMA, Z
-from foothold_agent.safety.lock_log import HOLD_CAUSES, LockLog, SERVER_CAUSES
+from foothold_agent.safety.lock_log import HOLD_CAUSES, LockLog, SCREEN_END_CAUSES, SERVER_CAUSES, STALE_CAUSES
 from foothold_agent.link.session import Session, MotionCommand
 from foothold_agent.setup.runtime import Gate, GatedSession
 from foothold_agent.go2_direct.feedback import Feedback
@@ -20,7 +20,9 @@ def records(caplog, *, kind=None):
 
 
 # Normal handovers stand without a latch (owner 11/28 19:24): test_handover_hold.py.
-@pytest.mark.parametrize('cause', sorted(SERVER_CAUSES - HOLD_CAUSES))
+# 서버 권한 확인 늦음 (STALE_CAUSES) · 화면 로그인 만료 · 과부하 닫기 (SCREEN_END_CAUSES) 도 서기만 (mai 12/01):
+# test_policy_stale_hold.py.
+@pytest.mark.parametrize('cause', sorted(SERVER_CAUSES - HOLD_CAUSES - STALE_CAUSES - SCREEN_END_CAUSES))
 def test_server_stop_code_is_preserved_and_behavior_matches_legacy(cause, caplog):
     sessions = [Session(lambda: 100.), Session(lambda: 100.)]
     for session in sessions:
@@ -177,6 +179,20 @@ def test_late_operator_input_zeroes_without_latch_and_resumes(caplog):
     assert not [x for x in records(caplog) if 'kind=lock' in x]
     sink.apply(command(velocity=(1., 0., 0.)), source='phone', input_received_at=clock())
     assert sink.pending == (1., 0., 0.) and not sink.latched
+def test_output_input_gap_zeroes_without_lock(caplog):
+    # 팀장 11/30 23:29: 입력만 낡으면 속도 0 · stop 줄 하나, 잠금 · lock 줄 없음 (test_go2_input_gap.py)
+    clock = Clock()
+    sink = Go2Sink(FakeSport(), FakeSport(), now=clock, offline_test_mode=True, phone_watchdog=True)
+    sink.select_source('phone')
+    unlock(sink, clock)
+    sink.apply(command(), source='phone', input_received_at=clock())
+    caplog.clear()
+    clock.value += .31
+    sink._last_apply = sink._last_drain = clock()
+    sink.check_watchdog()
+    assert not sink.latched and sink.pending == Z and sink._stall_sequence == 0
+    assert not records(caplog, kind='lock')
+    assert [x for x in records(caplog) if 'cause=output_input_stale source=agent ' in x and 'kind=stop ' in x]
 
 
 def test_deadman_zero_does_not_latch_or_release(caplog):

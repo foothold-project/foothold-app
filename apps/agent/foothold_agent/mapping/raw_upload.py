@@ -9,9 +9,11 @@ The server runs GLIM offline, the 2D top view, 3D points and 3DGS
 
 Folder defaults to ``$FH_MAPPING_RAW_RECORD_DIR/map-<session>/raw`` (raw_recording.py).
 Server and credentials are the agent's own settings: FOOTHOLD_AGENT_WS_URL,
-FOOTHOLD_AGENT_TOKEN (validated by link.client.Settings) and FOOTHOLD_ROBOT_ID.
+FOOTHOLD_AGENT_TOKEN (validated by link.client.Settings) and FOOTHOLD_ROBOT_ID, or without them the
+Jetson registration file ($FOOTHOLD_AGENT_CONFIG, default ~/foothold-robot/private/agent.json).
 Only reads files; never touches ROS, services or the robot.
 """
+from foothold_agent import USER_AGENT
 import hashlib
 import json
 import os
@@ -68,7 +70,7 @@ class Client:
 
     def call(self, method, suffix='', data=None, kind='application/json', timeout=120):
         request = Request(self.base + suffix, data=data, method=method,
-                          headers={'Authorization': 'Bearer ' + self.token, 'Content-Type': kind})
+                          headers={'User-Agent': USER_AGENT, 'Authorization': 'Bearer ' + self.token, 'Content-Type': kind})
         try:
             with self.opener.open(request, timeout=timeout) as response:
                 return json.loads(response.read(1_000_000) or b'null')
@@ -85,18 +87,20 @@ class Client:
 def upload(client, folder, *, chunk=CHUNK, log=print):
     entries = files_of(folder)
     held = (client.call('GET') or {}).get('files', {})
+    # Whole upload size: the server shows upload progress (%) on the processing screen. Older servers ignore it.
+    total = sum(path.stat().st_size for _, path in entries)
     for name, path in entries:
         size, offset = path.stat().st_size, held.get(name, 0)
         if offset > size:
             raise UploadError(409, 'SLAM_RAW_OFFSET_CONFLICT', f'{name}: 서버가 더 큰 파일을 갖고 있습니다.')
         if size == 0 and name not in held:
             # An empty file in the manifest must exist on the server too.
-            client.call('PUT', f'?name={quote(name)}&offset=0', b'', 'application/octet-stream')
+            client.call('PUT', f'?name={quote(name)}&offset=0&total={total}', b'', 'application/octet-stream')
         with open(path, 'rb') as handle:
             handle.seek(offset)
             while offset < size:
                 data = handle.read(min(chunk, size - offset))
-                result = client.call('PUT', f'?name={quote(name)}&offset={offset}', data, 'application/octet-stream')
+                result = client.call('PUT', f'?name={quote(name)}&offset={offset}&total={total}', data, 'application/octet-stream')
                 offset = result['size']
                 handle.seek(offset)
         log(f'{name} {size} bytes')
@@ -111,10 +115,19 @@ def main(argv):
     from uuid import UUID
     from foothold_agent.link.client import Settings
     try:
-        settings = Settings.from_env()
-        robot = str(UUID(os.environ['FOOTHOLD_ROBOT_ID']))
         session = str(UUID(argv[1]))
-    except (KeyError, ValueError):
+        if 'FOOTHOLD_AGENT_TOKEN' in os.environ:
+            settings = Settings.from_env()
+            robot = str(UUID(os.environ['FOOTHOLD_ROBOT_ID']))
+        else:
+            # Jetson 설치 (install_jetson_bundle) 는 환경 변수 대신 등록 파일을 쓴다: 같은 파일에서 읽는다
+            from foothold_agent.setup.storage import load
+            saved = load(Path(os.environ.get('FOOTHOLD_AGENT_CONFIG', '~/foothold-robot/private/agent.json')).expanduser())
+            if saved is None:
+                raise KeyError('agent.json')
+            settings = Settings(url=saved.agent_ws_url, token=saved.agent_token)
+            robot = str(UUID(saved.robot_id))
+    except (KeyError, ValueError, TypeError, OSError):
         # Never echo the URL or token.
         print('FOOTHOLD_AGENT_WS_URL · FOOTHOLD_AGENT_TOKEN · FOOTHOLD_ROBOT_ID (에이전트 설정) 과 지도 작업 UUID 를 확인해 주세요.',
               file=sys.stderr)

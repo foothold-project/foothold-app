@@ -70,6 +70,8 @@ def runtime(tmp_path, **kwargs):
         'FH_MAPPING_GLIM_CLOUD_TOPIC':'/glim/final_cloud','FH_MAPPING_GLIM_ODOM_TOPIC':'/glim/final_odom'})
     env['FH_MAPPING_CACHE_DIR']=str(tmp_path)
     env.setdefault('FH_MAPPING_POINTLIO_RESTART','false')  # 스캔마다 다시 켜기는 test_pointlio_restart_* 에서
+    # 바닥 +Z 맞춤은 처음 장들을 모았다가 쌓는다 (test_mapping_level.py). 여기 생애 시험은 한 장마다 쌓이는 것을 본다.
+    env.setdefault('FH_MAPPING_LEVEL','false')
     rt=OnboardRuntime(NS(connected=True, link_lost=False, reconnect_required=False), NS(),
         Settings('wss://example.invalid/api/v1/agent/ws', 'fake'), str(uuid4()),
         env, request=lambda *args: {'accepted':True}, **kwargs)
@@ -493,8 +495,9 @@ def test_disconnect_closes_readers_then_stops_owned_services_without_restart(tmp
     start=command();rt.command(start)
     wait_for(lambda:rt.services.status=='STARTED')
     enabled.value=False
+    time.sleep(.05);clock.t=6   # 몸 확인 유예 (LOCAL_DISABLE_GRACE_S 5 초) 가 지난 뒤에 끝낸다
     wait_for(lambda:bool(closed))
-    clock.t=11
+    clock.t=17
     wait_for(lambda:not rt.services.owned)
     enabled.value=True;rt.online=True;rt.command(start)
     time.sleep(.08)
@@ -958,6 +961,40 @@ def test_server_glim_mode_needs_only_point_lio_and_never_touches_the_glim_unit(t
     assert rt.core.error_code=='GLIM_SERVER_POST'
     assert not [c for c in calls if c[1]=='foothold-glim']
     rt.close();rt.io.shutdown(wait=True)
+
+
+def test_server_glim_save_reads_as_scan_saving_for_the_voice(tmp_path):
+    """Codex 12/03 20:27 반려 1: 서버 GLIM 후처리 길 (FH_MAPPING_ONBOARD_GLIM=false) 은 저장 처리에서 상태가 UNKNOWN
+    (GLIM_SERVER_POST) 이 된다. 음성 칸 scan 은 그래도 'on' → 'saving' 으로 바뀌어 「지도 스캔을 완료했습니다…」 를 한 번 낸다."""
+    from types import SimpleNamespace
+    from foothold_agent.voice.actor import scan_phase
+    rt=runtime(tmp_path,service_run=lambda action,name:3 if action=='is-active' else 0);rt.online=True
+    rt.env.update(FH_MAPPING_SERVICE_CONTROL_ENABLED='true',FH_MAPPING_ONBOARD_GLIM='false')
+    session=SimpleNamespace(scan_start=None,mapping=SimpleNamespace(onboard=rt))
+    try:
+        assert scan_phase(session) is None
+        start=command();rt.command(start);rt.step()
+        wait_for(lambda:rt.services.status=='STARTED')
+        rt.receive(FRONTEND,pose(stamp=2));rt.receive(CLOUD,cloud(stamp=2));rt.step()
+        assert rt.core.status=='RUNNING' and scan_phase(session)=='on'
+        rt.command(command('save',start));rt.step()
+        assert rt.core.error_code=='GLIM_SERVER_POST' and rt.core.status=='UNKNOWN'
+        assert scan_phase(session)=='saving'
+    finally:
+        rt.close();rt.io.shutdown(wait=True)
+
+
+def test_cancelled_scan_does_not_read_as_saving(tmp_path):
+    from types import SimpleNamespace
+    from foothold_agent.voice.actor import scan_phase
+    rt=runtime(tmp_path);rt.online=True
+    session=SimpleNamespace(scan_start=None,mapping=SimpleNamespace(onboard=rt))
+    try:
+        start=command();rt.command(start);rt.step()
+        rt.command(command('cancel',start));rt.step()
+        assert scan_phase(session) is None
+    finally:
+        rt.close();rt.io.shutdown(wait=True)
 
 
 def test_onboard_glim_stays_required_by_default(tmp_path):

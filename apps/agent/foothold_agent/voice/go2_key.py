@@ -65,19 +65,34 @@ def check_file(path):
     return True, 'ok'
 
 
+def _private_write(path, data):
+    """같은 폴더에 새로 만든 600 임시 파일 (O_EXCL) 에 쓰고 바꿔 넣는다. 실패하면 임시 파일을 지운다 (Codex 6 차 P2)."""
+    import tempfile
+    fd, tmp = tempfile.mkstemp(prefix='.' + os.path.basename(path) + '.', suffix='.tmp',
+                               dir=os.path.dirname(os.path.abspath(path)))
+    try:
+        try:
+            os.fchmod(fd, 0o600)
+            view = memoryview(data)
+            while view:  # 짧게 써지면 나머지도 (Codex 7 차 P2)
+                view = view[os.write(fd, view):]
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def write_key(path, key):
     """같은 폴더에 600 으로 쓰고 바꿔 넣는다. 이미 있는 파일은 덮어쓴다."""
     folder = os.path.dirname(os.path.abspath(path))
     os.makedirs(folder, mode=0o700, exist_ok=True)
-    tmp = path + '.new'
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        os.fchmod(fd, 0o600)
-        os.write(fd, (key + '\n').encode('ascii'))
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-    os.replace(tmp, path)
+    _private_write(path, (key + '\n').encode('ascii'))
 
 
 class DuplicateKey(ValueError):
@@ -125,13 +140,14 @@ def git_exposed(path, run=subprocess.run):
 def env_set(path, value, name=ENV_KEY):
     """name 줄을 바꾸거나 끝에 더한다. 같은 폴더에 .bak-HHMM 백업 · 600 · 바꿔 넣기.
     git 저장소 안의 무시되지 않은 파일이면 쓰지 않는다 (RepoPath)."""
-    if git_exposed(path):
-        raise RepoPath(f'git 저장소 안이고 .gitignore 에 없는 파일이라 키를 쓰지 않음: {path}')
+    backup = f'{path}.bak-{time.strftime("%H%M")}'
+    for target in (path, backup) if os.path.exists(path) else (path,):  # 백업에도 옛 키가 들어가므로 같은 검사 (Codex 5 차 P2)
+        if git_exposed(target):
+            raise RepoPath(f'git 저장소 안이고 .gitignore 에 없는 파일이라 키를 쓰지 않음: {target}')
     env_get(path, name)  # 고칠 수 없는 꼴이면 여기서 멈춘다
     try:
         with open(path, encoding='utf-8') as f:
             lines = f.readlines()
-        backup = f'{path}.bak-{time.strftime("%H%M")}'
         if not os.path.exists(backup):
             write_text(backup, ''.join(lines))
     except FileNotFoundError:
@@ -152,15 +168,7 @@ def env_set(path, value, name=ENV_KEY):
 
 
 def write_text(path, text):
-    tmp = path + '.new'
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        os.fchmod(fd, 0o600)
-        os.write(fd, text.encode('utf-8'))
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-    os.replace(tmp, path)
+    _private_write(path, text.encode('utf-8'))
 
 
 def digest(key):
@@ -182,7 +190,7 @@ def sync(env_path, host, remote=JETSON_KEY, run=subprocess.run):
     q = shlex.quote(remote)
     folder = shlex.quote(os.path.dirname(remote))
     if local:
-        r = ssh(host, f'umask 077 && mkdir -p {folder} && cat > {q}.new && chmod 600 {q}.new && mv {q}.new {q}',
+        r = ssh(host, f'umask 077 && mkdir -p {folder} && t=$(mktemp {q}.XXXXXX) && cat > "$t" && chmod 600 "$t" && mv "$t" {q}',
                 (local.lower() + '\n').encode('ascii'), run)
         if r.returncode:
             return 1, 'Jetson 에 쓰지 못함 (ssh 종료 ' + str(r.returncode) + ')'

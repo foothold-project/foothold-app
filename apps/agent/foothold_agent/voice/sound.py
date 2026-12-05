@@ -9,6 +9,9 @@ import subprocess
 import time
 import wave
 
+CUE_TICK = object()  # speaker check when the microphone has no PCM to deliver
+MIC_DROP = object()  # io 가 쌓인 마이크 소리를 버렸음 (줄 넘침): 듣던 말만 버리고 깨운 창은 그대로 (b'' 는 소리 길 끊김)
+
 RATE = 16000
 CHUNK = 1600  # 0.1 s
 
@@ -21,6 +24,16 @@ def to_wav(pcm, rate=RATE):
         w.setframerate(rate)
         w.writeframes(pcm)
     return out.getvalue()
+
+
+def normalize(pcm, peak=16000, max_gain=20.0):
+    """작은 말을 받아쓰기 전에 키운다 (본체 마이크는 +6 dB 뿐 · 11/29). 이미 큰 소리는 그대로, 거의 무음은 max_gain 까지만."""
+    a = array('h', pcm)
+    top = max((abs(x) for x in a), default=0)
+    if not top or top >= peak:
+        return pcm
+    g = min(max_gain, peak / top)
+    return array('h', [max(-32768, min(32767, int(x * g))) for x in a]).tobytes()
 
 
 def read_wav(path):
@@ -61,7 +74,8 @@ class Replies:
     def __init__(self, folder=None):
         self.folder = folder
 
-    def pcm(self, *names):
+    def pcm(self, *names, chime=True):
+        """chime=False: 파일이 하나도 없으면 None (알림 말은 삑 소리로 대신하지 않는다 · 부르는 쪽이 기록만)."""
         import re
         for name in names if self.folder else ():
             if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', name):
@@ -70,7 +84,7 @@ class Replies:
                 return read_wav(f'{self.folder}/{name}.wav')
             except (OSError, ValueError, EOFError):
                 pass
-        return tones(*CHIMES.get(names[-1], CHIMES['done']))
+        return tones(*CHIMES.get(names[-1], CHIMES['done'])) if chime else None
 
 
 def file_chunks(path, realtime=False):

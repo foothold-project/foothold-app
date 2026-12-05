@@ -1,4 +1,5 @@
 """Fixed-version scenario data and fail-closed single-floor plan validation."""
+from foothold_agent import USER_AGENT
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 import math
@@ -16,7 +17,7 @@ FETCH_BUDGET_S = 30.   # whole fetch wall clock, retries and waits included
 FETCH_JITTER_S = (.2, 1.)  # random wait x attempt before a retry: robots that lost the same reply do not return together
 
 
-def plan_from_data(data, request, support=None):
+def plan_from_data(data, request, support=None, *, real=False):
     try:
         if data['id'] != request['scenario_id'] or type(data['number']) is not int or data['number'] != request['scenario_version']:
             raise ValueError('PLAN_UNAVAILABLE')
@@ -50,9 +51,9 @@ def plan_from_data(data, request, support=None):
             if not all(type(p.get(k, 0. if k == 'yaw' else None)) in (float, int) and math.isfinite(p.get(k, 0. if k == 'yaw' else None)) for k in ('x', 'y', 'yaw')):
                 raise ValueError('PLAN_UNAVAILABLE')
         from .map_proof import validate_proof, VerifiedPlan
-        validate_proof(proofs[0], request)
+        validate_proof(proofs[0], request, real=real)
         executable = data.get('run_contract') == 'scenario/2'
-        if 'run_contract' in data and not executable:
+        if ('run_contract' in data or real) and not executable:
             raise ValueError('PLAN_UNAVAILABLE')
         revision = data.get('execution_capability_revision')
         if executable:
@@ -80,6 +81,20 @@ def plan_from_data(data, request, support=None):
                 goals[-1].update(mission_steps=steps, required_capabilities=required)
         end = deepcopy(points[0] if mode == 'RETURN_TO_START' else finish.get('target'))
         plan = VerifiedPlan(segments=[{'floor_id': request['floor_id'], 'map_version_id': request['map_version_id'], 'goals': goals}])
+        if real:
+            authorization = data['real_authorization']
+            keys = {'run_id', 'assignment_id', 'user_id', 'screen_id', 'lease_id'}
+            if (not isinstance(authorization, dict) or set(authorization) != keys | {'battery_min_pct', 'max_vx', 'max_wz'}
+                    or any(authorization[k] != request[k] for k in keys)
+                    or type(authorization['battery_min_pct']) is not int
+                    or not 10 <= authorization['battery_min_pct'] <= 90):
+                raise ValueError('PLAN_UNAVAILABLE')
+            vx, wz = authorization['max_vx'], authorization['max_wz']
+            if (type(vx) not in (float, int) or not 0 < vx <= 1.5
+                    or type(wz) not in (float, int) or not 0 <= wz <= .5):
+                raise ValueError('PLAN_UNAVAILABLE')
+            plan.battery_min_pct = authorization['battery_min_pct']
+            plan.motion_caps = (vx, wz)
         if executable:
             plan.update(run_contract='scenario/2', execution_capability_revision=revision)
         plan.map_proof = deepcopy(proofs[0])
@@ -173,9 +188,10 @@ class ExecutionUnavailable(ValueError):
 
 class ScenarioSource:
     """Explicit data-only HTTPS origin. No redirects or token-bearing URL logs."""
-    def __init__(self, origin, token, *, support=None):
+    def __init__(self, origin, token, *, support=None, real=False):
         self.origin, self.token = validate_origin(origin), token
         self.support = support
+        self.real = real
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='scenario-data')
 
     def fetch(self, request):
@@ -184,6 +200,8 @@ class ScenarioSource:
             from .photos import NoRedirect
             from urllib.request import build_opener
             url = self.origin + '/api/v1/agent/scenarios/' + uuid(request['scenario_id']) + '?version=' + str(request['scenario_version'])
+            if self.real:
+                url += '&run_id=' + uuid(request['run_id'])
             if caps is not None:
                 url += '&run_contract=scenario/2&execution_capability_revision=' + str(caps['revision'])
             if request.get('start_reason') == 'ROUTE_RECOVERY':
@@ -199,7 +217,7 @@ class ScenarioSource:
                     if left <= 0:
                         raise URLError(TimeoutError('plan fetch budget spent'))
                     try:
-                        with build_opener(NoRedirect).open(Request(url, headers={'Authorization': 'Bearer ' + self.token}),
+                        with build_opener(NoRedirect).open(Request(url, headers={'User-Agent': USER_AGENT, 'Authorization': 'Bearer ' + self.token}),
                                                            timeout=min(FETCH_TIMEOUT_S, left)) as reply:
                             # 본문도 같은 한도 안에서 (12/03 재검토 2 차 3): 읽기마다 소켓 대기를 남은 시간으로 줄이고
                             # read1 (recv 한 번) 으로 읽는다. read(n) 은 n 바이트를 채울 때까지 recv 를 되풀이해서,

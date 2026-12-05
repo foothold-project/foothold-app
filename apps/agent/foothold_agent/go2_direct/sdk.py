@@ -49,7 +49,7 @@ class _Channel(ObservationInputs):
         from unitree_sdk2py.idl.unitree_go.msg.dds_ import LowState_, SportModeState_
         try:
             for topic, data_type, callback in (
-                    (LOW_TOPIC, LowState_, inputs.lowstate),
+                    (LOW_TOPIC, LowState_, lambda msg: self.low(inputs.lowstate, msg)),
                     (SPORT_TOPIC, SportModeState_, lambda msg: self.sport(inputs.sportmodestate, msg))):
                 subscriber = ChannelSubscriber(topic, data_type)
                 self.subscribers.append(subscriber)
@@ -78,6 +78,8 @@ def open_channel(env, *, wall=time.time):
     if any(os.environ.get(k) or env.get(k) for k in ('CYCLONEDDS_URI', 'CYCLONEDDS_HOME', 'LD_LIBRARY_PATH')):
         raise PermissionError('review inherited DDS/loader settings before SDK initialization')
     from unitree_sdk2py.core.channel import ChannelFactoryInitialize
+    from .. import dds_bytes
+    dds_bytes.install()  # octet sequences as bytes before any sample arrives
     ChannelFactoryInitialize(0, approval.nic)
     return _Channel(approval)
 

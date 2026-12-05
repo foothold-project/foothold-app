@@ -3,6 +3,7 @@
 All decoding, DDS subscription, service lifecycle, grid work and HTTP occur off the
 control event loop. No SportClient or output sink is constructed here.
 """
+from foothold_agent import USER_AGENT
 import asyncio
 from collections import deque, OrderedDict
 from datetime import datetime, timezone
@@ -24,13 +25,16 @@ from .services import Services
 from .health import PointLioHealth, FRESH_SECONDS, MAX_POSITION_JUMP_M
 from .live import GlimLive
 from .glim_preview import GlimPreviewProcess
+from .background import Background
 from .raw_recording import RawRecorder
 from .world import WorldAccumulator
 from .tiles import Tiles
 from .glim_dump import DumpSession
+from .reloc import Relocalizer
 
 LOG = logging.getLogger(__name__)
 DISCONNECT_GRACE_SECONDS = 5 * 60
+LOCAL_DISABLE_GRACE_S = 5.
 POINTLIO_WAIT_SECONDS = 30
 
 
@@ -76,7 +80,7 @@ class OnboardRuntime(MappingRuntime):
         self.source=self.live
         self.frame=self.live.frame or 'unconfigured'
         self.mode=self.live.input_mode
-        self.core=WorldAccumulator(mode=self.mode,frame=self.frame,max_points=500000,now=self.now)
+        self.core=WorldAccumulator(mode=self.mode,frame=self.frame,max_points=500000,now=self.now,level=self.level_enabled())
         self.pending_samples={}
         self.pose_histories={key:deque(maxlen=64) for key in SOURCES}
         self.input_stamps={}
@@ -87,13 +91,14 @@ class OnboardRuntime(MappingRuntime):
         self.legacy_report_sessions=set()
         self.sample_receipts={topic:deque(maxlen=4096) for topic in (self.live.odom_topic,self.live.cloud_topic)}
         self.next_glim_report=float('-inf')
-        self.services=Services(self.env,self.local_recording_allowed,run=service_run,
+        self.services=Services(self.env,self.observation_allowed,run=service_run,
             now=self.now,fresh=self.pointlio.fresh,fresh_since=self.pointlio.fresh_since,still=self.body_still,
             settled_for=self.still_for)
         self.services_fault=None
         self.services_requested=False
-        self.raw=RawRecorder(self.env,self.local_recording_allowed,self.services,uploader=(self.upload_raw
+        self.raw=RawRecorder(self.env,self.observation_allowed,self.services,uploader=(self.upload_raw
             if self.env.get('FH_MAPPING_RAW_UPLOAD_ENABLED','').lower()=='true' else None))
+        self.background=Background(self.env)  # 스캔 동안 배경 기록 쉼 (팀장 12/04 17:54)
         self.seen=set()
         self.phase='UNKNOWN'
         self.command_id=None
@@ -106,6 +111,14 @@ class OnboardRuntime(MappingRuntime):
         self.tiles=Tiles()
         self.times={}
         self.last_odom=None
+        self.live_sample=None  # (received, x, y, yaw): Point-LIO pose for state.pose, no session needed
+        self.reloc=Relocalizer(self.now)  # odom -> approved map version (server t='map.align')
+        self.reloc_fetch=None  # url -> PNG bytes; None: agent HTTP (tests inject)
+        self.reloc_future=None
+        self.reloc_raster=None  # (image_sha256, MapRaster) of the aligned map version
+        self.reloc_retry_at=self.reloc_next=float('-inf')
+        self.live_z=None
+        self.live_cloud=None  # (received, message): latest Point-LIO cloud, decoded only when refining
         self.final_received=False
         self.save_requested=None
         self.frozen=self.rebuild=None
@@ -116,6 +129,7 @@ class OnboardRuntime(MappingRuntime):
         self.paused=False
         self.was_enabled=False
         self.disconnected_since=None
+        self.disabled_since=None
         self.services_disconnected=False
         self.input_wait_since=None
         self.not_before=float('-inf')
@@ -130,7 +144,8 @@ class OnboardRuntime(MappingRuntime):
         self.services.close()
         super().close()
 
-    def command(self, frame):
+    def command(self, frame, refuse=None):
+        """refuse=(code, reason): start 를 받되 녹화 · Point-LIO 없이 FAILED 로 보고만 한다 (DriveSession 의 SCAN_LATCHED)."""
         if self.stopping.is_set() or not self.enabled():
             return
         if frame.get('source') not in SOURCES:
@@ -151,6 +166,7 @@ class OnboardRuntime(MappingRuntime):
         except (KeyError, TypeError, ValueError, AttributeError):
             return
         frame['_received_monotonic'],frame['_received_utc']=self.now(),utc()
+        frame['_refuse']=refuse if frame['op']=='start' else None   # 서버 프레임의 같은 이름 칸은 덮어쓴다
         if (frame['op']=='cancel' and frame['session_id']==self.core.session_id
                 and frame['floor_id']==self.core.floor_id):
             self.services.stop()
@@ -191,8 +207,38 @@ class OnboardRuntime(MappingRuntime):
         self.online=False
         self.next_report=float('-inf')
 
+    def scanning(self):
+        """스캔 중: start 를 받은 세션이 아직 save · cancel 전이다 (잠시 멈춤 포함). 이 동안 걸음 바꾸기는 무시한다."""
+        return (self.core.session_id is not None and not self.remote_terminal and self.save_requested is None
+                and self.frozen is None and self.core.status not in ('SAVED', 'CANCELLED')
+                and self.core.error_code not in ('SCAN_LATCHED', 'SCAN_GAIT_FAILED'))
+
+    def level_enabled(self):
+        # 바닥 +Z 맞춤 (팀장 12/04 18:02). FH_MAPPING_LEVEL=false 로 끈다.
+        return getattr(self,'env',{}).get('FH_MAPPING_LEVEL','true').strip().lower()!='false'
+
+    def scan_recording(self):
+        """배경 기록을 쉬는 동안: 스캔 중이고 스스로 멈추지 않았다 (실패 · 관측 끊김이면 다시 켠다)."""
+        return self.scanning() and self.core.status!='FAILED' and not self.services_disconnected
+
     def local_recording_allowed(self):
         return (not self.stopping.is_set() and self.local_enabled()
+            and (self.online or self.core.session_id is not None
+                and self.disconnected_since is not None and not self.services_disconnected
+                and self.now()-self.disconnected_since<DISCONNECT_GRACE_SECONDS))
+
+    def observation_allowed(self):
+        """원본 녹화 · SLAM 서비스가 보는 허용: 몸 확인이 잠깐 늦어도 LOCAL_DISABLE_GRACE_S 동안은 이어 간다.
+        worker 의 5 초 유예 (8a57a03bc) 가 녹화기 · 서비스 쪽엔 없어서, .25 s 마다 보는 녹화기가
+        한 번의 늦음으로 observation_unavailable 로 끝나고 서비스도 멈췄다 (Go2 X 12/04 20:29~20:31, 16 · 16 · 42 초).
+        끝내는 일은 유예가 지난 뒤 worker 의 stop_observation 이 한다."""
+        if self.local_enabled():
+            self.observation_seen=self.now()
+            body=True
+        else:
+            body=(not self.services_disconnected
+                and self.now()-getattr(self,'observation_seen',float('-inf'))<LOCAL_DISABLE_GRACE_S)
+        return (not self.stopping.is_set() and body
             and (self.online or self.core.session_id is not None
                 and self.disconnected_since is not None and not self.services_disconnected
                 and self.now()-self.disconnected_since<DISCONNECT_GRACE_SECONDS))
@@ -207,6 +253,8 @@ class OnboardRuntime(MappingRuntime):
         for history in self.pose_histories.values():
             history.clear()
         self.rebuild=None
+        self.live_sample=None
+        self.reloc.clear('OBSERVATION_STOPPED')
         if self.core.session_id and self.core.status not in ('SAVED','CANCELLED'):
             self.phase,self.core.status='UNKNOWN','UNKNOWN'
 
@@ -298,7 +346,7 @@ class OnboardRuntime(MappingRuntime):
             self.core.status='CANCELLED'
             self.source=self.live
             self.frame=self.live.frame or 'unconfigured'
-            self.core=WorldAccumulator(mode=self.live.input_mode,frame=self.frame,max_points=500000,now=self.now)
+            self.core=WorldAccumulator(mode=self.live.input_mode,frame=self.frame,max_points=500000,now=self.now,level=self.level_enabled())
             self.not_before=frame['_received_monotonic']
             self.pointlio.reset_session()
             with self.lock:
@@ -329,7 +377,11 @@ class OnboardRuntime(MappingRuntime):
             self.input_wait_since=None
             self.paused=False
             self.phase,self.core.status='START_REQUESTED','STARTING'
-            if not self.live.configured:
+            if frame.get('_refuse'):
+                self.phase,self.core.status='FAILED','FAILED'
+                self.core.error_code,self.core.reason=frame['_refuse']
+                LOG.warning('SLAM start_refused session_id=%s code=%s',sid,frame['_refuse'][0])
+            elif not self.live.configured:
                 self.problem('MAPPING_FRAME_REQUIRED','Point-LIO 토픽과 지도 좌표 설정을 확인해 주세요.')
             else:
                 root=self.env.get('FH_MAPPING_GLIM_DUMP_ROOT','')
@@ -386,6 +438,98 @@ class OnboardRuntime(MappingRuntime):
         self.command_id=frame['command_id']
         self.times['agent_received_at']=frame['_received_utc']
         self.next_report=float('-inf')
+
+    def note_live_pose(self,samples):
+        # Robot page location, independent of mapping sessions. Same frame/range
+        # checks as session input; a rejected sample only drops the display pose.
+        item=samples.get(self.live.odom_topic)
+        if item is None:
+            return
+        received,message=item
+        try:
+            _,_,body=self.live.decode_pose(message)
+        except (ValueError,AttributeError,TypeError,OverflowError):
+            self.live_sample=None
+            self.reloc.clear('ODOM_REJECTED')
+            return
+        x,y,yaw=body['x'],body['y'],body['yaw']
+        leveler=getattr(self.core,'leveler',None)
+        if leveler is not None and self.core.session_id is not None and leveler.r is not None:
+            x,y,yaw=leveler.apply_pose(x,y,body['z'],yaw)   # 스캔 지도와 같은 바닥 좌표 (level.py)
+        self.live_sample=received,x,y,yaw
+        self.live_z=body['z']
+        self.reloc.observe(*self.live_sample)
+
+    def refine_alignment(self,samples):
+        """Scan refinement (reloc_scan): at most every REFINE_SECONDS while aligned with a raster.
+        PNG fetch and decode run on the mapping-http pool; the bounded search runs here."""
+        from .reloc_scan import REFINE_SECONDS,compose,refine,scan_points
+        from foothold_agent.mapping.pointcloud import decode
+        if self.live.cloud_topic in samples:
+            self.live_cloud=samples[self.live.cloud_topic]
+        active=self.reloc.active
+        meta=active.raster if active is not None else None
+        if meta is None:
+            return
+        if self.reloc_future is not None:
+            if not self.reloc_future.done():
+                return
+            future,self.reloc_future=self.reloc_future,None
+            try:
+                self.reloc_raster=future.result()
+            except Exception as error:
+                LOG.warning('지도 위치 다듬기: 지도 격자를 받지 못함 (%s)',type(error).__name__)
+                self.reloc_retry_at=self.now()+30
+        if self.reloc_raster is None or self.reloc_raster[0]!=(active.map_version_id,meta['image_sha256']):
+            if self.now()>=self.reloc_retry_at:
+                self.reloc_future=self.io.submit(self.load_raster,active.map_version_id,meta)
+            return
+        sample,cloud=self.live_sample,self.live_cloud
+        if (self.now()<self.reloc_next or sample is None or cloud is None or self.live_z is None
+                or not 0<=self.now()-cloud[0]<=self.pointlio.cloud_fresh_seconds):
+            return
+        self.reloc_next=self.now()+REFINE_SECONDS
+        try:
+            _,payload=decode(cloud[1],max_points=3000)
+        except (ValueError,AttributeError,TypeError,OverflowError):
+            return
+        import numpy as np
+        xyz=np.frombuffer(payload,'<f4').astype(np.float64).reshape(-1,3)
+        points,pivot=scan_points(xyz,active.transform,(sample[1],sample[2],self.live_z))
+        result=refine(self.reloc_raster[1],points,pivot)
+        self.reloc.correct(active,compose(active.transform,pivot,result.dx,result.dy,result.dyaw),result.confidence)
+
+    def load_raster(self,map_version_id,meta):
+        import hashlib
+        from .reloc_scan import MAX_IMAGE_BYTES,MapRaster,decode_gray_png
+        from urllib.parse import urlsplit,urlunsplit
+        base=urlsplit(self.settings.url)
+        url=urlunsplit(('https' if base.scheme=='wss' else 'http',base.netloc,
+            base.path.rsplit('/agent/ws',1)[0]+'/agent/map-alignment/image','map_version_id='+map_version_id,''))
+        data=(self.reloc_fetch or self.fetch_raster)(url)
+        if len(data)>MAX_IMAGE_BYTES or hashlib.sha256(data).hexdigest()!=meta['image_sha256']:
+            raise ValueError('MAP_VERSION_MISMATCH')
+        return ((map_version_id,meta['image_sha256']),
+                MapRaster(decode_gray_png(data),meta['resolution'],meta['origin_x'],meta['origin_y'],meta['origin_yaw']))
+
+    def fetch_raster(self,url):
+        from urllib.request import ProxyHandler,Request,build_opener
+        from .reloc_scan import MAX_IMAGE_BYTES
+        request=Request(url,headers={'User-Agent': USER_AGENT, 'Authorization':'Bearer '+self.settings.token})
+        with build_opener(ProxyHandler({})).open(request,timeout=5) as response:
+            return response.read(MAX_IMAGE_BYTES+1)
+
+    def align(self,frame):
+        """Server t='map.align' (WS loop): anchor odom to the placed map pose. None or a refusal code."""
+        return self.reloc.align(frame,self.live_sample)
+
+    def live_pose(self):
+        """Fresh Point-LIO pose for state.pose, else None (read from the WS loop). Map-aligned x/y/yaw with
+        floor_id/map_version_id after t='map.align'; otherwise its own odom frame with null ids."""
+        sample=self.live_sample
+        if sample is None or not 0<=self.now()-sample[0]<=FRESH_SECONDS:
+            return None
+        return self.reloc.pose(sample)
 
     def problem(self,code,reason):
         self.phase,self.core.status='UNKNOWN','UNKNOWN'
@@ -545,9 +689,17 @@ class OnboardRuntime(MappingRuntime):
                 and self.save_requested is None and not self.services_disconnected
                 and not self.services_fault
                 and self.core.session_id and self.core.status not in ('SAVED','CANCELLED','FAILED')):
-            if self.services.pointlio_restarted:
+            if (not self.services.onboard_glim and self.services.status=='STARTED'
+                    and (self.services.pointlio_restarted or not self.services.pointlio_active)):
+                # Server GLIM: Point-LIO is the live view only. Its crash or restart
+                # freezes live accumulation but never ends the raw bag.
+                if self.input_wait_since is None:
+                    self.input_wait_since=self.now()
+                self.problem('POINTLIO_RESTARTING','위치 추정 재시작 중 · 원본 녹화는 계속')
+            elif self.services.pointlio_restarted:
                 self.services_fault='위치 계산이 다시 시작되어 기준을 확인할 수 없습니다. 받은 자료를 저장하거나 새로 시작해 주세요.'
-            elif self.pointlio.error or self.services.status!='STARTED' or not self.services.glim_ready():
+            elif (self.pointlio.error and self.services.onboard_glim or self.services.status!='STARTED'
+                    or not self.services.glim_ready()):
                 self.services_fault=self.services_fault or self.pointlio.error or self.services.start_error or (
                     '지도 기록이 꺼졌습니다. 받은 자료를 저장하거나 새로 시작해 주세요.')
             elif not self.services.receiving_ready():
@@ -558,12 +710,17 @@ class OnboardRuntime(MappingRuntime):
                 pose=self.pointlio.state[0]
                 if (pose is not None and self.core.last_pose is not None
                         and math.dist(pose[2],self.core.last_pose)>MAX_POSITION_JUMP_M):
+                    if not self.services.onboard_glim:
+                        # Live frame changed; keep the raw bag, keep live accumulation frozen.
+                        self.problem('POINTLIO_RESTARTING','위치 기준이 바뀌었습니다 · 원본 녹화는 계속')
+                        return
                     self.services_fault='위치 기준이 바뀌었습니다. 받은 자료를 저장하거나 새로 시작해 주세요.'
                 else:
                     self.input_wait_since=None
                     self.core.error_code=self.core.reason=None
                     self.phase,self.core.status=('STARTED','RUNNING') if self.core.cells else ('START_REQUESTED','STARTING')
-            if self.input_wait_since is not None and self.now()-self.input_wait_since>=POINTLIO_WAIT_SECONDS:
+            if (self.services.onboard_glim and self.input_wait_since is not None
+                    and self.now()-self.input_wait_since>=POINTLIO_WAIT_SECONDS):
                 self.services_fault=self.services_fault or '위치 자료를 30초 동안 받지 못했습니다. 받은 자료를 저장하거나 새로 시작해 주세요.'
         if self.services_fault and self.save_requested is None and self.core.status not in ('SAVED','CANCELLED','FAILED'):
             if self.core.error_code!='MAPPING_SERVICES_UNAVAILABLE':
@@ -735,6 +892,8 @@ class OnboardRuntime(MappingRuntime):
         if self.services.control_enabled():
             self.check_services_health()
         self.pointlio.update(samples)
+        self.note_live_pose(samples)
+        self.refine_alignment(samples)
         for frame in commands:
             self.handle_command(frame)
         self.check_services_health()
@@ -889,12 +1048,19 @@ class OnboardRuntime(MappingRuntime):
         try:
             while not self.stopping.wait(.02):
                 enabled = self.local_enabled()
+                self.background.update(enabled and self.scan_recording())
                 if not enabled:
-                    if self.was_enabled:
+                    # 몸 확인 (.20 s 신선도) 이 부하로 한 번 늦은 것만으로 녹화를 끝내지 않는다 (조선대 12/04 17:21:32,
+                    # body_check_stale 231 ms 로 760 MB 녹화 STOPPED). LOCAL_DISABLE_GRACE_S 동안 이어서 꺼져 있을 때만 끝낸다.
+                    # 그동안 새 표본은 받지 않는다 (step 을 건너뜀). 몸 명령 · 조종 관문과는 무관한 관측 길이다.
+                    if self.disabled_since is None:
+                        self.disabled_since = self.now()
+                    if self.was_enabled and self.now()-self.disabled_since >= LOCAL_DISABLE_GRACE_S:
                         self.stop_observation()
                         self.release_readers()
-                    self.was_enabled = False
+                        self.was_enabled = False
                     continue
+                self.disabled_since = None
                 self.cleanup_disconnected()
                 if not self.online and not self.local_recording_allowed():
                     continue
@@ -913,6 +1079,7 @@ class OnboardRuntime(MappingRuntime):
                     self.dropped('worker', 'mapping_failed')
         finally:
             self.raw.close()
+            self.background.close()
             self.release_readers()
             self.services.close()
 

@@ -231,20 +231,42 @@ def test_same_stamp_stop_measurement_during_resume_can_leave_retry_armed(caplog)
     h.assert_zero_authority_unchanged()
 
 
-def test_reconnect_and_state_sync_increment_once_and_remain_locked():
+def test_reconnect_after_five_seconds_increments_once_and_resumes():
+    # mai 12/01 01:36: 5 초 창 없앰. 같은 조종권자는 5 초를 넘겨 다시 붙어도 잠금 풀기 관문을 다시 지나 이어 간다
     h = Harness()
     h.unlock()
     h.emit(h.session.disconnect())
     assert h.session.core.stop_gen == 6
+    for _ in range(102):   # 5.1 s: 시뮬 상태는 계속 받는다
+        h.clock.t += .04
+        h.feedback()
     h.emit(h.session.connect())
-    assert h.session.core.stop_gen == 7
+    assert h.session.core.stop_gen == 6   # LINK-CHAIN L4: 같은 조종권자 재연결은 잠금 세대를 더하지 않는다
     assert not h.session.lease_confirmed  # transport must receive a fresh grant
     h.feedback()
     h.frame(t='lease', lease_id='test-lease', holder_type='USER')
     for _ in range(20):
         h.tick(zero=True)
-    assert h.session.core.stop_gen == 7  # STOP echo alone adds no second lock
-    assert h.session.core.latch and h.sim.stopped
+    assert h.session.core.stop_gen == 6  # 이어 가기는 잠금 세대를 더하지 않는다
+    assert not h.session.core.latch and not h.sim.stopped
+    h.assert_zero_authority_unchanged()
+
+
+def test_same_holder_reconnect_within_five_seconds_resumes_once():
+    # mai 11/30 23:57: 5 초 안 · 같은 lease · 끊기기 전 잠금 없음이면 잠금 풀기 관문 (시뮬 STOP 확인) 을 다시 지나 이어 간다
+    h = Harness()
+    h.unlock()
+    h.emit(h.session.disconnect())
+    assert h.session.core.stop_gen == 6
+    h.emit(h.session.connect())
+    assert h.session.core.stop_gen == 6   # LINK-CHAIN L4: 같은 조종권자 재연결은 잠금 세대를 더하지 않는다
+    assert not h.session.lease_confirmed  # transport must receive a fresh grant
+    h.feedback()
+    h.frame(t='lease', lease_id='test-lease', holder_type='USER')
+    for _ in range(20):
+        h.tick(zero=True)
+    assert h.session.core.stop_gen == 6  # 이어 가기는 잠금 세대를 더하지 않는다
+    assert not h.session.core.latch and not h.sim.stopped
     h.assert_zero_authority_unchanged()
 
 
