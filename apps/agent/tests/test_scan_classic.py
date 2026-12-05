@@ -333,3 +333,49 @@ def test_human_stop_during_stand_up_prep_closes_the_scan_without_recording():
     assert calls == []
     assert session.mapping.frames and session.mapping.frames[-1][0] == 'refuse'
     assert not session.scanning()
+
+
+def test_scan_end_restores_previous_sport_gait():
+    """팀장 12/05 19:46: 스캔 시작 = Classic, 끝나면 (저장) 스캔 전 모드 (여기서는 Sport) 로 되돌린다."""
+    (clock, sink, _, _, session, _, measured, frame), calls = scan_rig()
+    measured(0, error_code=100)   # 스캔 전 순정 Sport
+    slam(frame, 'start', gait='classic')
+    sink.drain(); sink.drain(); measured(0, error_code=2010); frame('ping')
+    assert calls == [True] and session.mapping.frames == [('start', 1)]
+    frame('ping')
+    assert calls == [True]   # 스캔 중에는 되돌리지 않는다
+    slam(frame, 'save')
+    sink.drain(); sink.drain()
+    for _ in range(4):   # 앞 바꾸기 일감이 끝나기 전 (GAIT_BUSY) 이면 0.5 초 뒤 다시 묻는다
+        if len(calls) > 1:
+            break
+        clock.value += .6
+        measured(0, error_code=2010); frame('ping'); sink.drain(); sink.drain()
+    assert calls == [True, False]   # ClassicWalk(False) = Sport 로 되돌림
+    assert sink.gait_result['request_id'].startswith('scan-restore:') and sink.gait_result['gait'] == 'sport'
+    measured(0, error_code=100); frame('ping')
+    assert session.scan_restore is None
+    sink.drain(); frame('ping')
+    assert calls == [True, False]   # 한 번만
+
+
+def test_scan_from_classic_needs_no_restore():
+    (_, sink, _, _, session, _, measured, frame), calls = scan_rig()
+    measured(0, error_code=2010)
+    slam(frame, 'start', gait='classic')
+    assert session.scan_restore is None
+    slam(frame, 'save')
+    sink.drain(); sink.drain(); frame('ping')
+    assert calls == []
+
+
+def test_scan_restore_skips_body_command_when_app_stop_latched():
+    """STOP 규칙 그대로: 사람 STOP 잠김이면 되돌리기 몸 명령을 내지 않는다."""
+    (_, sink, _, _, session, _, measured, frame), calls = scan_rig()
+    measured(0, error_code=100)
+    slam(frame, 'start', gait='classic')
+    sink.drain(); sink.drain(); measured(0, error_code=2010); frame('ping')
+    frame('stop'); sink.drain()
+    slam(frame, 'save')
+    sink.drain(); sink.drain(); frame('ping')
+    assert calls == [True] and session.scan_restore is None
