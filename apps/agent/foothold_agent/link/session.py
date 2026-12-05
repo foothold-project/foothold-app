@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from typing import Callable
 import sys
 
-from foothold_agent.safety.core import Core, DEAD, Z, valid_axes, quantize, speed_cap, _log_source
+from foothold_agent.safety.core import Core, DEAD, RESUME_TIMEOUT, Z, valid_axes, quantize, speed_cap, _log_source
 
 LINK_TIMEOUT = 3.0
 REPORT_INTERVAL = 0.1
@@ -112,6 +112,8 @@ class Session:
         self._produced_metrics = None
         self._telemetry = None
         self.unlock_refused = None
+        # 시뮬이 STOP 을 아직 확인하기 전에 온 해제(잠금이 보이자마자 「조종 시작」 · 12/05): (받은 때, lease_id, stop_gen)
+        self._unlock_wait = None
         # 걷기 모드: MuJoCo bridge 만 mujoco_bridge.gait.SimGait 를 꽂는다 (A7). 없으면 (gazebo ros_bridge)
         # 바꿀 길이 없어 받은 척하지 않는다 (GAIT_UNSUPPORTED).
         self.gait_result = None
@@ -555,6 +557,7 @@ class Session:
                 return self._finish()
         sequence = self.core.state_seq
         self.core.on_state(raw)
+        resumed = self._unlock_retry()
         self._posture_watch()  # a fall or new episode halts the body at once, not at the next state emit
         self._gait_watch()
         if self.core.state_seq != sequence:
@@ -569,7 +572,33 @@ class Session:
                 if isinstance(v, dict) and isinstance(v.get('axis'), str) and v['axis'] in axes
                 and number(v.get('value')) and number(v.get('limit')) and v['limit'] > 0
                 and abs(v['value']) > v['limit'] and v.get('unit') in ('m/s', 'rad/s')]
-        return self._finish()
+        return self._finish(resumed)
+
+    def _unlock_retry(self):
+        """기다리던 해제(_unlock_wait): 시뮬이 STOP 을 확인하면 그때 Core 에 다시 묻는다. 세대 · 조종권이 바뀌었거나
+        RESUME_TIMEOUT 이 지나면 버리고 그 까닭을 unlock_refused 로 알린다(사람이 다시 누름)."""
+        wait = self._unlock_wait
+        if wait is None:
+            return ()
+        at, lease, gen = wait
+        if self.core.now() - at > RESUME_TIMEOUT or lease != self.lease_id:
+            self._unlock_wait = None
+            reason = 'STILL_MOVING' if self._still_axes else 'STOP_UNCONFIRMED'
+            self.unlock_refused = dict(reason=reason, at=datetime.now(timezone.utc).isoformat(), axes=deepcopy(self._still_axes))
+            self.core._safety_log.emit('resume_rejected', 'deferred_unlock_expired', _log_source(), stop_gen=self.core.stop_gen)
+            return ()
+        if not (self.core.st or {}).get('stop_requested'):
+            return ()
+        self._unlock_wait = None
+        if self.core.resume(lease, gen):
+            self.operator_stop = False
+            self.unlock_refused = None
+            self.core._safety_log.emit('resume', 'deferred_after_sim_stop', _log_source(), stop_gen=self.core.stop_gen)
+            return (MotionCommand("unlock"),)
+        refused = self.core.resume_refused or 'sim_busy'
+        self.unlock_refused = dict(reason={'sim_unseen': 'STATE_UNSEEN', 'sim_stale': 'STATE_STALE',
+            'sim_resetting': 'STATE_RESETTING'}.get(refused, refused.upper()), at=datetime.now(timezone.utc).isoformat(), axes=[])
+        return ()
 
     def _lease(self, frame):
         lease = frame.get("lease_id")
@@ -707,10 +736,16 @@ class Session:
                       'LEASE_MISMATCH' if frame.get('lease_id') != self.lease_id else
                       'INVALID_GENERATION' if type(gen) is not int or not 0 <= gen <= MAX_SEQ else
                       'OUTPUT_HELD' if self._output_stall_locked and self._output_feedback_held else None)
+            self._unlock_wait = None
             if reason is None and self.core.resume(self.lease_id, gen):
                 self.operator_stop = False
                 actions = (MotionCommand("unlock"),)
                 self.unlock_refused = None
+            elif reason is None and self.core.stale_resume and self.core.resume_refused == 'sim_stop_unconfirmed':
+                # 시뮬(Hub stale_resume · 실기는 지금처럼 바로 거절과 까닭) STOP 확인 전 = 거절하지 않고 기다렸다가 확인되면 같은 세대 · 같은 조종권으로 다시 푼다(RESUME_TIMEOUT 안)
+                self._unlock_wait = (self.core.now(), self.lease_id, gen)
+                self.unlock_refused = None
+                self.core._safety_log.emit('resume_deferred', 'sim_stop_unconfirmed', _log_source(), stop_gen=self.core.stop_gen)
             else:
                 if reason is None:
                     reason = {'sim_stop_unconfirmed': 'STOP_UNCONFIRMED', 'sim_unseen': 'STATE_UNSEEN',

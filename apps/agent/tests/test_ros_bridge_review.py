@@ -306,3 +306,36 @@ def test_waiting_unlock_is_dropped_by_new_stop_or_after_core_timeout():
         h.out.clear()
         h.feedback(True)
         assert ("resume",) not in h.out, how
+
+
+def test_unlock_before_sim_confirms_stop_waits_and_then_resumes():
+    """잠금이 보이자마자(시뮬 STOP 확인 전) 「조종 시작」 = Core 가 sim_stop_unconfirmed 로 버리던 것(격리 실측 12/05 41 ms).
+    기다렸다가 시뮬이 STOP 을 확인하면 같은 세대로 푼다. 거절 까닭은 화면에 보내지 않는다."""
+    h = Harness()
+    h.session.core.stale_resume = True  # 시뮬 Hub(phone/hub.py)와 같게
+    h.moving()
+    h.frame(t="stop")
+    h.out.clear()
+    h.cmd([1, 0, 0])  # 누른 채
+    h.unlock()  # 시뮬 STOP 확인 전
+    assert ("resume",) not in h.out
+    assert h.session.unlock_refused is None
+    h.feedback(True)  # 시뮬이 STOP 확인
+    h.cmd([1, 0, 0])
+    assert ("resume",) in h.out
+    h.feedback(False)
+    assert not h.session.core.latch
+
+
+def test_unlock_waiting_for_sim_stop_expires_with_reason():
+    h = Harness()
+    h.session.core.stale_resume = True  # 시뮬 Hub(phone/hub.py)와 같게
+    h.moving()
+    h.frame(t="stop")
+    h.unlock()
+    h.clock.t += 3.5
+    h.out.clear()
+    h.feedback(True)
+    assert ("resume",) not in h.out
+    assert h.session.core.latch
+    assert h.session.unlock_refused["reason"] in ("STOP_UNCONFIRMED", "STILL_MOVING")
