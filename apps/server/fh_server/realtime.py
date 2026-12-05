@@ -1594,18 +1594,22 @@ class Realtime:
             peer.__dict__.pop('resumed', None)
             peer.manual_at = self.clock()
 
+    def rebind_screens(self):
+        """끊긴 화면이 쥔 조종권(Arbiter.rebind)을 같은 사람 · 같은 세션의 가장 새 화면으로 옮긴다(팀장 12/01 · 12/05)."""
+        live = {c: p for c, p in self.screens.items() if getattr(p, 'actor', None) is not None and not getattr(p, 'closing', False)}
+        conns = {p.actor.connection for p in live.values()}
+        for p in reversed(list(live.values())):
+            for rid in list(self.arbiter.robots):
+                self.apply(self.arbiter.rebind(rid, p.actor, lambda c: c not in conns))
+
     def disconnect_pending(self, actor):
         for rid, r in self.arbiter.robots.items():
             if (r.holder and r.holder.actor == actor and r.holder.holder_type == 'USER'
                     and rid in self.agents and self.run_continues(rid)):
                 self.apply(self.arbiter.to_run(rid, 'disconnect'))  # A3: a gone screen leaves the running mission going
                 continue
-            if (r.holder and r.holder.actor == actor and r.holder.holder_type == 'USER'
-                    and rid in self.agents and self.agents[rid].simulation):
-                # Demo robot: this lease IS the relay's Hub controller, and server pings keep the relay
-                # alive. A gone screen lets go now, as a phone link loss does (Codex M2, 11/28).
-                self.apply(self.arbiter.revoke(rid, actor, cause='screen_disconnected'))
-                continue
+            # 시뮬 · 데모도 실기와 같이 15 s 쥔 채 둔다(옛 Codex M2 11/28 「바로 놓음」 대체 · 팀장 12/01 · 12/05):
+            # 끊긴 동안 새 cmd 가 없어 에이전트 입력 끊김(0.3 s)으로 0, 같은 사람이 다시 붙으면 Arbiter.rebind, 아니면 heartbeat 만료
             if r.holder and r.holder.actor == actor and rid in self.agents:
                 self.agents[rid].server_drive_axes = (0, 0, 0)
             if r.request and r.request.actor == actor:
@@ -2462,6 +2466,7 @@ class Realtime:
                 elif rejection is not None:
                     await self.reject_upgrade(ws, rejection)
         self.screens[cid] = peer
+        self.rebind_screens()   # 같은 사람 · 같은 세션 화면이 15 s 안에 다시 붙음 = 쥐던 조종권을 이어 받음(12/05)
         sender = asyncio.create_task(self.writer(peer, True))
         urgent_sender = asyncio.create_task(self.replies(peer))
         watcher = asyncio.create_task(self.screen_watch(peer))
@@ -2690,6 +2695,7 @@ class Realtime:
                 await ws.close(code=1013)
         finally:
             self.screens.pop(cid, None)
+            self.rebind_screens()   # 새 화면이 옛 화면보다 먼저 붙었으면(빠른 다시 잇기) 옛 화면이 내려간 지금 넘김
             if peer.revoke_on_close:
                 self.revoke_actor(actor)
             # Ordinary socket loss retains the existing holder for 15 s, but

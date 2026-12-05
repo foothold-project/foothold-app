@@ -318,10 +318,31 @@ def demo_trial(trial, seeded):
     return trial
 
 
-def test_demo_holder_screen_close_releases_relay_at_once(demo_trial, seeded):
-    """M2 (Codex 11/28): on the demo robot the server lease IS the relay's Hub controller. When the holder
-    screen goes away the relay must let go now (as a phone link loss does in 3 s), not after the 15 s grace
-    while server pings keep the relay alive."""
+def test_demo_holder_screen_close_keeps_lease_and_same_session_screen_takes_it_back(demo_trial, seeded):
+    """팀장 12/01 · 12/05 (옛 M2 Codex 11/28 「바로 놓음」 대체): 시뮬 · 데모도 화면이 끊겨도 조종권을 바로 놓지 않는다.
+    끊긴 동안 새 cmd 가 없어 에이전트가 0 으로 세우고, 같은 사람 · 같은 세션 화면이 15 s 안에 다시 붙으면 같은 lease 로 이어 조종."""
+    rid = seeded['robots']['mine']
+    token = app_token(demo_trial)
+    with demo_trial.websocket_connect('/api/v1/agent/ws', headers={
+            'authorization': 'Bearer fake-test-' + str(rid)}) as ag:
+        ag.send_json(hello())
+        receive(ag, 'lease'); receive(ag, 'stop')
+        with screen(demo_trial, token) as ws:
+            lease = take(ws, ag, rid)
+            assert reply(ws, send(ws, 'unlock', rid, lease_id=lease, stop_gen=3))['ok']
+            receive(ag, 'unlock')
+        with pytest.raises(BaseException):   # 놓지 않음: lease null · screen_disconnected STOP 이 없다
+            receive(ag, 'lease', predicate=lambda m: m.get('lease_id') is None, timeout=.5)
+        with demo_trial.websocket_connect('wss://testserver/api/v1/ws', headers=token) as ws2:
+            back = receive(ws2, 'lease', predicate=lambda m: m.get('robot') == str(rid) and m.get('lease_id') == lease)
+            assert back['lease_id'] == lease   # 새 연결이 같은 lease 를 받음 = 화면은 조종 중 그대로
+            assert reply(ws2, send(ws2, 'ping', proto='fh-rt/1'))['ok']
+            assert reply(ws2, send(ws2, 'cmd', rid, lease_id=lease, seq=1, axes=[0.5, 0, 0]))['ok']
+            assert receive(ag, 'cmd', timeout=1)['axes'] == [0.5, 0, 0]
+
+
+def test_demo_holder_lease_not_rebound_to_another_session(demo_trial, seeded):
+    """다른 세션(다른 로그인)의 화면은 이어 받지 못한다: 기존 규칙(요청 · 15 s 만료) 그대로."""
     rid = seeded['robots']['mine']
     with demo_trial.websocket_connect('/api/v1/agent/ws', headers={
             'authorization': 'Bearer fake-test-' + str(rid)}) as ag:
@@ -329,10 +350,10 @@ def test_demo_holder_screen_close_releases_relay_at_once(demo_trial, seeded):
         receive(ag, 'lease'); receive(ag, 'stop')
         with screen(demo_trial, app_token(demo_trial)) as ws:
             lease = take(ws, ag, rid)
-            assert reply(ws, send(ws, 'unlock', rid, lease_id=lease, stop_gen=3))['ok']
-            receive(ag, 'unlock')
-        assert receive(ag, 'lease', timeout=1)['lease_id'] is None
-        assert receive(ag, 'stop', timeout=1)['cause'] == 'screen_disconnected'
+        with screen(demo_trial, app_token(demo_trial)) as ws2:
+            ident = send(ws2, 'cmd', rid, lease_id=lease, seq=1, axes=[0.5, 0, 0])
+            answer = reply(ws2, ident)
+            assert answer['ok'] is False and answer['error']['code'] == 'LEASE_MISMATCH'
 
 
 @pytest.mark.parametrize('op', ['pause', 'abort'])

@@ -5,7 +5,7 @@
 // 그 안에도 STOP 이 가장 크게. 키 조종은 패널이 열린 동안 그대로
 import { useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type KeyboardEvent as KeyEv, type PointerEvent, type ReactNode } from 'react';
 import { dropVoiceDrive, voiceAxes } from './voice';
-import { ASK_APPROVAL, CMD_MS, DRIVE_CUT, GATE_STOP_TEXT, STOP_UNKNOWN_TEXT, USE_RECALL, holdWhy, leaseNow, serverTakes, simDriveOk, inputGen, metaCut, rt, stopLine, stopReach, undelivered, useLive, type Live } from './rt';
+import { ASK_APPROVAL, CMD_MS, DRIVE_CUT, DRIVE_RELINK, GATE_STOP_TEXT, STOP_UNKNOWN_TEXT, USE_RECALL, holdWhy, leaseNow, serverTakes, simDriveOk, inputGen, metaCut, rt, stopLine, stopReach, undelivered, useLive, type Live } from './rt';
 import { typing, useStopPress } from './App';
 import { Chip, DriveButton, inApp, type Ctx } from './screens';
 import { STALLED } from './simdrive';
@@ -342,6 +342,8 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   // got = 이 화면이 조직 설정을 받음(그리고 지금 공용 설정이 검증된 객체 — simTune(null) 로 비면 못 받음). 받기 전(앞 화면이 남긴 값 포함)·못 받으면 입력은 0 — 기본 상한 1.5 로 보내 서버가 거절·STOP 하지 않게(폰 drive.tsx 와 같게)
   const [got, setGot] = useState(false), gotRef = useRef(got); gotRef.current = got;
   const l = useLive(r.id), link = rt.link().at, mine = !!l.lease, s = l.state;
+  // 이 화면 연결이 끊겨 서버가 조종권을 15 초 쥐고 있는 동안(rt.relinking) = 누른 것을 두고 0 만 · 같은 조종권이 돌아오면 그대로 이어 감(팀장 12/01 · 12/05)
+  const relink = !mine && rt.relinking(r.id), own = mine || relink;
   const mineAt = useRef(mine); mineAt.current = mine;   // 창 이벤트 때의 조종권(rt 가 가려짐에서 먼저 반납해도 그 직전 값)
   const [on, setOn] = useState(''), [why, setWhy] = useState('');
   // 시뮬 · 데모 = 공용 식(teleop · 시뮬 천장 · 조합 막지 않음) · 실기 = 고정 명령표. 데모 몸도 MuJoCo 시뮬이고 서버는 데모 cmd 를 시뮬 상한으로 본다(realtime screen_cmd_axes_ok):
@@ -373,14 +375,15 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   // 같은 조종권으로 다시 붙음(mai 12/01 01:35 · W123): 끊길 때 쥐고 있던 조종권(keep)이 다시 붙은 뒤에도 같으면 잠그지 않고 반납하지 않음 →
   //  끊길 때 · 다시 붙을 때 누른 것을 그대로 두고 바로 이어 조종(holdGap · 팀장 12/05). 조종권이 바뀌었거나 끊긴 동안 받은 조종권은 옛 규칙(stale) 그대로
   const keep = useRef<string | null>(null), stale = useRef(false);
-  if (off) { if (mine && (keep.current === null || keep.current === l.lease)) keep.current = l.lease; else stale.current = true; }
+  if (relink) { /* 끊긴 동안은 판단 보류: 새 연결의 lease 프레임이 정함 */ }
+  else if (off) { if (mine && (keep.current === null || keep.current === l.lease)) keep.current = l.lease; else stale.current = true; }
   else if (keep.current !== null && keep.current !== l.lease) keep.current = null;
   // 총괄이 회수로 쥔 남의 실기(lent) · 서버 조종 허용 꺼짐: 조종권 · 돌려주기는 그대로, 이동 · 동작 입력은 막음(Codex P2 400be3ff · 담당자 길과 같게 까닭은 server_drive_blocked)
   const gated = lent && !r.sim && !r.serverDrive && c.user.role === 'ORG_ADMIN';   // 데모 로봇도 빼 둠: 서버가 시뮬 · 데모에 server_drive_allowed 를 늘 거짓으로 줘(실기 전용 값) 데모 회수가 막히지 않게(W57)
   const ready = !gated && !off && !stale.current && mine && link === 'open' && s?.connection === 'ONLINE' && s.latched === false && !l.busy && !shifting;
   const readyRef = useRef(ready); readyRef.current = ready;
   // 세대 기준의 ready: 끊김(로봇 · 서버 연결)만으로는 바뀌지 않게(누른 채 이어 감 · 12/05). 잠금 · 조종권 · 넘김 · 관문은 그대로 세대 +1
-  const keyReady = !gated && !stale.current && mine && s?.latched !== true && !l.busy && !shifting;
+  const keyReady = !gated && !stale.current && own && s?.latched !== true && !l.busy && !shifting;
   const keyRef = useRef(keyReady); keyRef.current = keyReady;
   const sync = () => g.sync(r.id, [settingsRef.current, keyRef.current]);
   /** 지금 세대에 누른 것. 앞 세대에 누른 키·단추가 아직 눌려 있으면 null(→ 0) */
@@ -481,10 +484,10 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   useFeedClock();   // 마지막 응답 ms·신호 멈춤
   // 50 ms 마다(0 포함 — 조종권 심장 박동 겸). 잠금·넘김 중 0 과 새 중립은 rt.cmd 가 지킨다
   useEffect(() => {
-    if (!mine) return;
+    if (!own) return;   // 끊겨 서버가 조종권을 쥔 동안(relink)도 고리는 돈다 = 못 보낸 cmd 로 세대 그대로(팀장 12/01 · 12/05)
     const i = setInterval(send, CMD_MS), un = rt.driving(r.id);   // 도는 동안 rt keep 0 은 쉼
     return () => { clearInterval(i); un(); };
-  }, [mine, r.id]);
+  }, [own, r.id]);
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (e.code === 'Escape') { cutMeas(); return esc?.current(); }
@@ -523,7 +526,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   // 움직일 수 없게 되면 누른 것을 버린다(자동 재개 없음). 단 끊김(로봇 · 서버 연결 · 시뮬 상태)만이 까닭이면 누른 것을 두고 0 만(12/05)
   const cut = off || link !== 'open';
   useEffect(() => {
-    if (!ready) { if (cut && mine && !stale.current && s?.latched !== true && !gated && !shifting) holdGap(); else zero(); }   // 끊김 글은 그 자리 몫(로봇 탭 섬 ROBOT_GAP_LINE · 서버 끊김 SD_NOTE.link)
+    if (!ready) { if (cut && own && !stale.current && s?.latched !== true && !gated && !shifting) holdGap(); else zero(); }   // 끊김 글은 그 자리 몫(로봇 탭 섬 ROBOT_GAP_LINE · 서버 끊김 SD_NOTE.link)
     else setWhy((w) => (w === DRIVE_GAP ? '' : w));
   }, [ready]);
   const gapNow = ready && inputGap(s);   // 시뮬 끊김: 에이전트가 0 으로 세워 둠 · 누른 것은 그대로
@@ -536,7 +539,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   const wasOff = useRef(off);
   useEffect(() => { const flip = wasOff.current !== off; wasOff.current = off; if (!mine) return; if (stale.current) { zero(); rt.release(r.id); } else if (flip) holdGap(); }, [off, mine]);
   // 조종 중 소켓이 닫힘(rt cutWhy link) = 일반 끊김 글 대신 「연결 끊김 · 조종 끝」(로봇 탭은 섬 경고 한 번 · 이 글은 섬에 다시 쓰지 않음 · W115 후속). 쥐지 않았으면 일반 글 그대로
-  useEffect(() => { if (link === 'lost' || link === 'denied') { const why = rt.get(r.id).cutWhy === 'link' ? DRIVE_CUT : link === 'lost' ? SD_NOTE.link : ''; if (link === 'lost' && why !== DRIVE_CUT) holdGap(why); else zero(why); } else if (link === 'open') setWhy((w) => (w === SD_NOTE.link ? '' : w)); }, [link]);   // 서버가 돌아오면 「서버 연결 끊김 · 입력 0 전달 모름」 은 지난 일 → 지움(W160 · GATE 9e80e0c7 복귀 뒤 남음)   // 거부(denied)는 거부 줄 하나 · 「서버 연결 끊김 …」 은 진짜 끊김만(W133 · mai 03:14)
+  useEffect(() => { if (link === 'lost' || link === 'denied') { const why = rt.get(r.id).cutWhy === 'link' ? DRIVE_RELINK : link === 'lost' ? SD_NOTE.link : ''; if (link === 'lost') holdGap(why); else zero(why); } else if (link === 'open') setWhy((w) => (w === SD_NOTE.link ? '' : w)); }, [link]);   // 서버가 돌아오면 「서버 연결 끊김 · 입력 0 전달 모름」 은 지난 일 → 지움(W160 · GATE 9e80e0c7 복귀 뒤 남음)   // 거부(denied)는 거부 줄 하나 · 「서버 연결 끊김 …」 은 진짜 끊김만(W133 · mai 03:14)
   useEffect(() => { if (l.stop) stopZero(); }, [l.stop?.n]);   // 머리줄 STOP·Space 도
   useEffect(() => { if (!mine && stopNoteText.current) setWhy((w) => (w === stopNoteText.current ? '' : w)); }, [mine]);   // 조종권을 놓으면 STOP 입력 0 안내(「잠금을 푼 뒤 다시 누르세요」)는 할 일이 아님 → 지움(W44 · 실서버 K-06 「조종 끝내기」 뒤 남음). 다른 까닭 글은 그대로
   useEffect(() => { if (s?.latched !== true || !mine) setAsked(null); }, [s?.latched, mine]);   // 풀렸거나 조종권이 없으면 해제 대기 끝
@@ -595,7 +598,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   const latency = <ResponseLine state={freshState} screenMs={link === 'open' && connection.latencyAt != null && rt.now()-connection.latencyAt < 3000 ? connection.latencyMs ?? null : null} />;
   const notes = <><DriveInputNote devices={freshState?.connection === 'ONLINE' ? freshState.devices : undefined} />{/* 끊긴 로봇의 마지막 장치 줄(리모컨 조종 중 등)은 알 수 없음(mai 01:35 · W123) */}<SlowResponse health={freshState?.connection === 'ONLINE' ? freshState.response_health : null} />{/* 엎드림 · 앉음 · 자세 모름 「걸을 수 없음」 글은 뺌(W116 · 팀장 12/01 00:09 · 이동은 자세로 막지 않음 · 자세는 머리 상태 글) */}
     {ready && !(got && isSettings(settings)) && <p className="dv-note" role="status" data-real-wait>{REAL_WAIT}</p>}
-    {why && !(isle && why === DRIVE_CUT) && <p className="dv-note" role="status" data-sd-why><NoteText t={why} /></p>}
+    {why && !(isle && (why === DRIVE_CUT || why === DRIVE_RELINK)) && <p className="dv-note" role="status" data-sd-why><NoteText t={why} /></p>}
     {l.notice && <p className="dv-note" role="status"><NoteText t={l.notice} /></p>}
     {stalled && <p className="dv-note" role="status">{STALLED}</p>}</>;
   const admin = c.user.role === 'ORG_ADMIN', othersHold = !mine && l.holder?.type === 'USER' && l.holder.id !== c.user.id;

@@ -171,6 +171,21 @@ class Arbiter:
                            session_id=actor.session if actor else None,
                            other_user_id=other.user if other else None, **extra)
 
+    REBIND_S = 15   # 화면이 다시 붙어 조종권을 이어 받을 수 있는 때 = heartbeat 만료(아래 15 s)와 같은 값
+
+    def rebind(self, robot, actor, gone):
+        """같은 사람 · 같은 로그인 세션의 화면이 끊겼다가 REBIND_S 안에 다시 붙으면 그 조종권을 새 연결로 옮긴다
+        (팀장 12/01 「조종권 · 잠금은 끊김 · 버벅임마다 잠기면 안 된다」 · 12/05). gone(connection) = 그 연결이 이미 닫혔는가.
+        lease_id 는 그대로(에이전트 · 잠금 · stop_gen 그대로), seq 만 새 연결 기준으로. 다른 사람의 요청 · 넘김은 기존 규칙"""
+        r = self.robots.get(robot)
+        h = r.holder if r else None
+        if (not h or not h.actor or h.holder_type != 'USER' or h.actor == actor or h.actor.user != actor.user
+                or h.actor.session != actor.session or not gone(h.actor.connection)
+                or self.clock() - h.heartbeat >= self.REBIND_S or r.transfer is not None):
+            return []
+        h.actor = actor; h.seq = -1; h.heartbeat = self.clock()
+        return [self.announce(robot)]
+
     def owned(self, r, actor, lease_id=None):
         h = r.holder
         if not h or h.actor != actor or (lease_id is not None and h.lease_id != lease_id):

@@ -14,7 +14,7 @@ import { VoiceModal } from '../voice-guide';
 import { keptMission } from '../keep';
 import { GATE_STOP_TITLE, StopCard } from '../../stopcard';
 import { gatePartsOf, gateStopText, isGateStopText } from '../../stopcopy';
-import { PEEK_START, PEEK_TAKE, ANSWER_FAIL, ANSWER_LOST, ASK_APPROVAL, CHIEF_NO_TAKE, DRIVE_CUT, HIDDEN_BACK, HIDDEN_RUN_WHY, HIDDEN_STOP, HIDDEN_WHY, LEASE_NEXT, REMOTE_TEXT, USE_RECALL, holdWhy, holderOf, inUse, leaseNow, leaseParty, movingNow, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
+import { PEEK_START, PEEK_TAKE, ANSWER_FAIL, ANSWER_LOST, ASK_APPROVAL, CHIEF_NO_TAKE, DRIVE_CUT, DRIVE_RELINK, HIDDEN_BACK, HIDDEN_RUN_WHY, HIDDEN_STOP, HIDDEN_WHY, LEASE_NEXT, REMOTE_TEXT, USE_RECALL, holdWhy, holderOf, inUse, leaseNow, leaseParty, movingNow, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
 import { typing, useStopPress } from '../../App';
 import { RUN_END, idleSim, runOn, lost, ownerName, robotStatus, type Robot, batPct } from '../../fake';
 import { KIND_NAME, fleetOrder, robotKind, stageOf, type Stage, type Urgent } from '../../fleetorder';
@@ -1416,7 +1416,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const feedTone: IslandTone | null = !feedOn ? null : feedStops.length ? 'stop' : isleTop(feedRest0.map((e) => { const t = feedLineTone(e); return t === 'info' ? null : t; }));
   // 조종 입력 끊김(W115 · 팀장 23:15 · 23:29): 서버가 입력 없음 5 초 · 화면 연결 끊김으로 조종을 끝냄 = 경고 한 번 · 종에 남김. 로봇은 선 채(정지 잠금 아님) · 다시 하려면 「조종 시작」
   const cutSeen = useRef(l.cut ?? 0);
-  useEffect(() => { const n = l.cut ?? 0; if (n === cutSeen.current) return; cutSeen.current = n; pushIsland(r.id, { tone: 'warn', title: DRIVE_CUT, ms: ISLAND_WARN_MS, bell: true }); }, [l.cut]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const n = l.cut ?? 0; if (n === cutSeen.current) return; cutSeen.current = n; pushIsland(r.id, { tone: 'warn', title: l.cutWhy === 'link' ? DRIVE_RELINK : DRIVE_CUT, ms: ISLAND_WARN_MS, bell: true }); }, [l.cut]);   // eslint-disable-line react-hooks/exhaustive-deps
   // 화면을 떠나 그 자리에 세움(A3 · W118 팀장): 머리줄 빨간 상자(App 띠) 대신 이 섬에 경고 한 번 · 종에 남김. 돌아와 화면이 보일 때 냄(숨은 동안 펼친 시계가 다 가지 않게) · 낸 뒤 띠 목록에서 뺌
   const leftMe = rt.left().find((x) => x.robot === r.id), hiddenSaid = useRef(false);   // hiddenSaid = 이번 일을 섬이 말함 → 같은 일의 입력 0 글(SD_NOTE.hidden) · 돌려놓음 글(HIDDEN_BACK)은 경고가 접힌 뒤에도 다시 쓰지 않음(다시 조종하면 풀림)
   useEffect(() => { if (mine) hiddenSaid.current = false; }, [mine]);
@@ -1435,7 +1435,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 말하기(W100 · 팀장 18:59 「조종 전체 화면에서 말하기가 왜 빠졌나」): 서버 세션이 features.voice 를 주지 않으면 단추 자체가 사라졌음(dde47793 의 useVoiceOn 관문).
   //  이제 단추는 늘 두고(이 기기 설정에서 끈 때만 숨김), 서버가 말하기를 받지 않으면 누를 때 까닭 한 줄
   const voiceSrv = useSyncExternalStore(voiceFeature.sub, voiceFeature.get), voiceOn = useVoicePref();
-  useEffect(() => { if (d.why && d.why !== DRIVE_CUT) say(d.why); }, [d.why]);   // 끊김은 pushIsland 경고 한 번(W115)   // STOP 안내는 말풍선(d.notes) 한 곳만 · 글은 U4_STOP_NOTE(로봇 그림 왼쪽 위 · Codex a93b9c18 P2)
+  useEffect(() => { if (d.why && d.why !== DRIVE_CUT && d.why !== DRIVE_RELINK) say(d.why); }, [d.why]);   // 끊김은 pushIsland 경고 한 번(W115)   // STOP 안내는 말풍선(d.notes) 한 곳만 · 글은 U4_STOP_NOTE(로봇 그림 왼쪽 위 · Codex a93b9c18 P2)
   useEffect(() => { if (d.gait.msg) say(d.gait.msg); }, [d.gait.msg]);
   const res = s?.action_result;
   useActionSay(res, pending?.id ?? null, () => setPending(null), say);   // 결과 · 앞 단계(PREPARING) 글(app-lx 01:12)
@@ -1989,7 +1989,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   useEffect(() => { if (!hotOn) setHotOpen(false); }, [hotOn]);
   // 서버 줄 = 섬 한 줄(W133 · GATE R-11 · mai 03:40 · 03:56): 조종권을 쥔 채 끊겨도 「서버 연결 끊김 · 다시 연결 중」(끊김은 서 있기만 · 같은 사람이 다시 붙으면 계속 · 팀장 규칙).
   //  그동안 「연결 끊김 · 조종 끝」 알림 줄은 섬에 따로 쓰지 않음(종에는 남음) · 거부면 거부 줄 하나
-  const cutOnLink = line?.at === 'link' && !!inote && inote.title === DRIVE_CUT;
+  const cutOnLink = line?.at === 'link' && !!inote && (inote.title === DRIVE_CUT || inote.title === DRIVE_RELINK);
   const lineTxt = lineShort(line, rt.link().short), lineTone: IslandTone = line?.at === 'link' ? 'warn' : line?.at === 'handed' ? 'done' : 'lease';
   const ansFail = l.answerFail, ansLine = ansFail ? (ansFail.code === 'TIMEOUT' || ansFail.code === 'NO_GRANT' ? ANSWER_LOST : ANSWER_FAIL)[ansFail.accept ? 'accept' : 'reject'] : '';
   const warnRows = !!(lostLine || ansLine);
@@ -2026,7 +2026,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 큰 보기(W118 round 2 · 팀장 「조종 시작 전」 자리가 곧 알림 자리): 알림이 있으면 키 안내 알약 자체가 그 알림으로 펼쳐짐(섬 하나 · 경고면 빨간 테). 따로 아래 상자 없음
   const merged = zoom && isleForm !== 'none';
   // W186: 알림이 있는 큰 보기 섬(merged)은 알림 줄만 · 키 안내 줄은 숨김(옛 키 줄 아래 알림이 붙어 684×140 덩어리 · 정지 잠금만 빼던 W127 을 모든 알림으로)
-  const cutIsle = zoom && !!inote && inote.title === DRIVE_CUT;   // 큰 보기: 끊김 섬이 떠 있는 동안 위 가운데 키 안내 알약(「조종 시작 전」)은 숨겨 표지 하나(GUARD eb38dd29 nit)
+  const cutIsle = zoom && !!inote && (inote.title === DRIVE_CUT || inote.title === DRIVE_RELINK);   // 큰 보기: 끊김 섬이 떠 있는 동안 위 가운데 키 안내 알약(「조종 시작 전」)은 숨겨 표지 하나(GUARD eb38dd29 nit)
   const isleEl = useRef<HTMLDivElement>(null);
   const isleKey = `${isleShown}|${isleTone}|${inote ? inote.title : ''}|${holdEl ? 'h' : ''}${cautionKey}|${goalRow ? goalRow.text.split(' · ')[0] : ''}`;
   // 섬 꼴 바뀜(island.tsx 한 규칙): 로봇 탭 알림 섬 = 나타남 내려옴 · 사라짐 올라감 · 꼴 바뀜 테 보간 + 글 교차 페이드. 큰 보기 키 안내 섬도 같은 보간(보통 보기 키 줄은 폭이 줄 폭 그대로라 보간 없음)

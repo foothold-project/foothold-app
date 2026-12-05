@@ -12,7 +12,7 @@ import { ROBOTS, USERS, type Robot } from './fixtures';
 import { fleetNames, fleetRow } from './fleetRow';
 import { FakeWS, fail, lease, state } from './fakeWs';
 import { simTune } from '../phone';
-import { DRIVE_CUT } from '../rt';
+import { DRIVE_RELINK } from '../rt';
 import { NEED_NEUTRAL, isSettings, POSE, POSE_LOST, POSE_WAIT_MS, POWER_HINT, poseWhy, REAL_WAIT, SD_NOTE, SIDE_BLOCK, COMBO_BLOCK, ServerDrive, TRIAL, UNLOCK_WAIT_MS } from '../serverdrive';
 import { api } from '../api';
 import { en, setLang, syncLang } from '../lang';
@@ -277,16 +277,28 @@ describe('서버 경유 시험 조종 패널', () => {
     expect(btn('조종 시작')).toBeTruthy();
   });
 
-  it('조종 중 연결이 끊기면 0 + 「연결 끊김 · 조종 끝」(일반 끊김 글 대신 · W115 후속), 다시 연결돼도 조종권 없이 시작 단추부터', () => {
+  it('조종 중 연결이 끊기면 0 + 「연결 끊김 · 15 초 안에 … 이어 감」(팀장 12/01 · 12/05), 서버가 조종권을 다시 주지 않으면 시작 단추부터', () => {
     ready();
     key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
     act(() => { w.drop(1006); });
-    expect($('[data-sd-why]')!.textContent).toBe(DRIVE_CUT);
+    expect($('[data-sd-why]')!.textContent).toBe(DRIVE_RELINK);
     tick(1000);   // 다시 연결
     serve('r7');
     tick(200);
     expect(w.of('cmd').length).toBe(0);   // 새 연결에서 저절로 보내지 않는다
     expect(btn('조종 시작')).toBeTruthy();
+  });
+
+  it('끊겼다가 15 초 안에 다시 붙고 서버가 같은 조종권을 다시 주면 누르고 있던 키로 그대로 이어 간다(팀장 12/01 · 12/05)', () => {
+    ready();
+    const id = (w.sent.find((m) => m.t === 'lease.take')!).id;
+    key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
+    act(() => { w.drop(1006); });
+    tick(1500);   // 다시 연결
+    serve(); act(() => { w.recv(lease('r7', PARK, `L${id}`)); push('r7', { latched: false }); });
+    tick(200);
+    expect(lastAxes()).toBe('1.5,0,0');   // 다시 누르지 않아도 같은 키로
+    expect(btn('조종 시작')).toBeUndefined();
   });
 
   it('STOP 은 조종 화면에서 가장 크고, 누르면 입력 0 을 먼저 보내고 정지 — 그 뒤 키를 누르고 있어도 0', () => {

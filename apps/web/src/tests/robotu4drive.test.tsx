@@ -16,7 +16,7 @@ import { DRIVE_GAP, NEED_NEUTRAL, SD_NOTE, measLog } from '../serverdrive';
 import { toRobot } from '../fake';
 import { BODY_CHECK, BODY_FAULT, IDENTITY_FAULT_LABEL, NO_SIGNAL, SIM_DEPTH_NONE } from '../drivemedia';
 import { en } from '../lang';
-import { CUT_CAUSE, CUT_WAIT_MS, DRIVE_CUT, HIDDEN_BACK, HIDDEN_STOP, HIDDEN_WHY, REMOTE_TEXT, rt } from '../rt';
+import { CUT_CAUSE, CUT_WAIT_MS, DRIVE_CUT, DRIVE_RELINK, HIDDEN_BACK, HIDDEN_STOP, HIDDEN_WHY, REMOTE_TEXT, rt } from '../rt';
 import { ISLAND_CAUTION_MS, ISLAND_WARN_MS, clearLocalBell, pushIsland, useLocalBell } from '../proto/toasts';
 import { rtWorker } from '../rtsock';
 import { runRtWorker, type WIn } from '../rtworkercore';
@@ -1380,10 +1380,10 @@ describe('W115 조종 입력 끊김 · 리모컨 먼저 · 걷기 모드 모름'
     expect($('[data-u4-alert]')!.textContent).not.toContain(SD_NOTE.link);
     expect(box.textContent).not.toContain('조종 시작부터');
     expect(($('[data-u4-alert]')!.textContent ?? '').split('조종 끝').length - 1).toBe(0);   // 섬에는 「조종 끝」 없음(종에만)
-    expect(bell().map((x) => x.title)).toEqual([DRIVE_CUT]);
+    expect(bell().map((x) => x.title)).toEqual([DRIVE_RELINK]);
     tick(1100); serve('r7'); act(() => { w.recv(lease('r7', null)); }); tick(100);
     expect(begin().getAttribute('data-u4-drive')).toBe('take');
-    tick(CUT_WAIT_MS + 500); expect(bell().map((x) => x.title)).toEqual([DRIVE_CUT]);   // 다시 이어도 겹치지 않음
+    tick(CUT_WAIT_MS + 500); expect(bell().map((x) => x.title)).toEqual([DRIVE_RELINK]);   // 다시 이어도 겹치지 않음
   });
 
   it('조종하지 않을 때 소켓이 닫힘 = 일반 끊김 글 그대로 · 「연결 끊김 · 조종 끝」 없음', () => {

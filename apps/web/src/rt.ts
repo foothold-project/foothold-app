@@ -119,6 +119,8 @@ export const simDriveOk = (r: { id: string; sim?: boolean; owner?: string | null
   || (() => { const h = holderOf({ id: r.id, holder: r.holder ?? null }); return h?.type === 'USER' && h.id === me; })();
 /** 조종 입력 끊김(팀장 23:15): 서버가 입력 없음 5 초 · 조종 화면 연결 끊김으로 조종을 끝냄(로봇은 선 채 · 조종권 풀림 · 정지 잠금 아님). 다시 하려면 「조종 시작」 */
 export const DRIVE_CUT = '연결 끊김 · 조종 끝';
+/** 조종 중 이 화면의 실시간 연결이 닫힘(cutWhy link): 서버가 같은 사람 · 같은 세션 화면에 15 s 조종권을 쥐어 둠(Arbiter.rebind · 팀장 12/01 · 12/05) */
+export const DRIVE_RELINK = '연결 끊김 · 15 초 안에 다시 붙으면 이어 감';
 /** 내 조종권이 비고 나서 아무도 받지 않았는지 보는 시간: 넘김 · 회수는 정지 확인(서버 2 s) 뒤 새 조종권자가 오므로 그보다 길게 */
 export const CUT_WAIT_MS = 2500;
 /** 서버 lease 프레임 까닭(holder null): 열린 화면이 5 초 cmd 를 안 보내 서버가 조종을 끝냄(app-lx 00:08 · 서버 22228044 · 이름이 바뀌면 이 한 줄) */
@@ -821,6 +823,8 @@ export const rt = {
     return () => { const x = (voiceCmds.get(id) ?? []).filter((g) => g !== f); if (x.length) voiceCmds.set(id, x); else voiceCmds.delete(id); };
   },
   link: () => link,
+  /** 쥔 채 이 화면 연결이 끊겨 LEASE_HOLD_MS 안이고 새 연결의 lease 프레임을 아직 못 봄 = 서버가 같은 사람 · 같은 세션의 새 연결로 조종권을 옮겨 줄 수 있는 동안(팀장 12/01 · 12/05) */
+  relinking: (id: string) => lostFresh(id) && !leaseSeen.has(id) && !get(id).lease,
   /** 실시간 사건 받기(돌려준 함수 = 풀기) */
   onEvent(f: (e: RtEvent) => void) { eventSubs.add(f); return () => { eventSubs.delete(f); }; },
   /** 폰: PC 가 보낸 로봇 추가 QR 받기. 이미 받은 것(시간 안)은 바로 한 번. 돌려준 함수 = 풀기 */
@@ -853,7 +857,7 @@ export const rt = {
     document.removeEventListener('visibilitychange', onVisible); removeEventListener('pagehide', onPageHide);
     era.abort(); era = new AbortController(); drop(1000); inputOff.clear(); lastSrc.clear();   // 다음 사람에게 앞 사람의 장치 끔 기록을 넘기지 않음
     for (const id of [...cutWait.keys()]) cutDrop(id);
-    live.clear(); last.clear(); gens.clear(); active.clear(); keepers.clear(); scanHold.clear(); lastZero.clear(); cmdAt.clear(); cmdKeep.clear(); drivers.clear(); gone.clear(); lent.clear(); waiting.clear(); revoked.clear(); lastRevoked = null; leaseSeen.clear(); lost.clear(); takeOn = false; leftStops = []; leftGoing.clear(); pairingQr = null;   // 로그아웃 · 다시 로그인: 옛 실시간 lease 기록을 남기지 않음(Codex ae6b4573 P2)
+    live.clear(); last.clear(); gens.clear(); active.clear(); keepers.clear(); scanHold.clear(); lastZero.clear(); cmdAt.clear(); cmdTry.clear(); cmdKeep.clear(); drivers.clear(); gone.clear(); lent.clear(); waiting.clear(); revoked.clear(); lastRevoked = null; leaseSeen.clear(); lost.clear(); takeOn = false; leftStops = []; leftGoing.clear(); pairingQr = null;   // 로그아웃 · 다시 로그인: 옛 실시간 lease 기록을 남기지 않음(Codex ae6b4573 P2)
     link = { at: 'idle' }; emit();
   },
   /** 상태를 받을 로봇이 바뀜(목록 갱신으로 담당이 바뀜 등): 빠진 로봇은 조종권을 돌려주고 상태를 지우며, 열려 있으면 sub 를 다시 보낸다.
@@ -1074,7 +1078,7 @@ export const rt = {
    *  [전후, 회전] + 옆걸음 fy(서버 경유 실기 시험만 — serverdrive.tsx, 그 밖 0) → 계약 axes [fx, fy, fw] */
   cmd(id: string, [fx, fw]: [number, number], fy = 0, stale = false, source?: CmdSource) {   // 화면은 이번 입력 세대에 새로 누른 입력만 보낸다(inputGen). stale = 앞 세대 입력이 아직 눌림 → 0·«중립 확인 중»
     const l = get(id), s = l.stop;
-    if (!l.lease) return;
+    if (!l.lease) { if (rt.relinking(id)) cmdTry.set(id, now()); return; }   // 끊겨 서버가 조종권을 쥔 동안 = 못 보낸 cmd(세대 그대로 · 팀장 12/01 · 12/05)
     if (hiddenPage() && !scanHold.get(id)) return leave(id);
     let axes = [fx, fy, fw];
     // STOP 을 보낸 뒤 이 STOP 의 새 세대 보고(stop_gen > g0 — 잠김이든 해제든)가 오기 전에는 0(RV-426 ②). 거절된 STOP·그 뒤 새로 받은 조종권은 기다리지 않음
@@ -1164,7 +1168,10 @@ export function inputGen() {
     sync(id: string, extra: unknown[]) {
       // neutral 은 넣지 않음 — 이번 세대 입력으로 중립이 되면 그 입력이 앞 세대가 됨.
       // 연결(connection)도 넣지 않음: 끊겼다 다시 붙으면 누른 채 이어 감(팀장 12/05 · 손 떼기는 STOP · 조종권 경계에만)
-      const l = get(id), x = [l.lease, l.state?.latched, l.state?.stop_gen, l.busy, l.stop?.n, document.visibilityState, outer, ...extra];
+      // 이 화면 연결이 끊겨 서버가 조종권을 쥐고 있는 동안(relinking)은 판단 보류 · 같은 조종권이 돌아왔는데 첫 state 전이면 앞 잠금 · stop_gen 그대로(팀장 12/01 · 12/05)
+      if (rt.relinking(id)) return n;
+      const l = get(id), st = l.state ?? (l.lease && l.lease === k[0] ? { latched: k[1] as boolean | undefined, stop_gen: k[2] as number | undefined } : null);
+      const x = [l.lease, st?.latched, st?.stop_gen, l.busy, l.stop?.n, document.visibilityState, outer, ...extra];
       if (x.length !== k.length || x.some((v, i) => v !== k[i])) { k = x; n++; }
       return n;
     },
