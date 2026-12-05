@@ -554,7 +554,8 @@ export function RehearsalList({ c, sel, open, pg, setPg, robotOf, mis = null, pi
 
 /** 예행 보고서 하루 표에서 고른 임무 하나: 그날 그 임무 출동마다 한 줄(예행 시작 · 로봇 · 걸린 분 · 끝 배터리) + 지점마다 예행 도착.
  *  출동 칸(slot)이 실제로 돌았으면(서버 일정의 run_id) 「실제 보고서」 로 그 실행의 예행 | 실제 맞대기를 연다 */
-const RAN = new Set(['STARTING', 'STARTED', 'DONE', 'FAILED']), SLOT_STATE: Record<string, string> = { SKIPPED: '건너뜀', MISSED: '놓침' };
+/** 실제로 돈 칸만 「실제 보고서」. 실제가 없는 줄은 칸을 비워 둠(팀장 12/02 04:11 · 조정 20:48: 「건너뜀」 같은 말 · 배지 없이) */
+const RAN = new Set(['STARTING', 'STARTED', 'DONE', 'FAILED']);
 function RehearsalMission({ rep, scenarioId, name, robotOf, c, openReal }: { rep: MissionReport; scenarioId: string; name: string; robotOf: (id: string) => string; c: HistoryCtx; openReal: (runId: string, robot: string | null) => void }) {
   const runs = rep.runs.filter((x) => x.scenario_id === scenarioId).sort((a, b) => a.start.localeCompare(b.start));
   const [slots, setSlots] = useState<Record<string, { run_id: string | null; run_state: string | null }> | null>(null);
@@ -574,8 +575,7 @@ function RehearsalMission({ rep, scenarioId, name, robotOf, c, openReal }: { rep
         <tbody>{runs.slice(0, REPORT_ROWS).map((x, i) => { const sl = x.slot_id && slots ? slots[x.slot_id] : undefined, rid = sl?.run_id && sl.run_state && RAN.has(sl.run_state) ? sl.run_id : null;   // 건너뛴 칸도 run_id(미리 정한 uuid5)가 있어 실제로 돈 칸만
           return <tr key={`${x.slot_id}-${i}`} data-reh-run={x.slot_id ?? i}><td>{hmOf(x.start)} ~ {x.end ? hmOf(x.end) : ''}</td><td className="mu" translate="no">{robotOf(x.robot_id)}</td>
             <td className="n">{x.minutes != null ? `${Math.round(x.minutes)} 분` : '계산 전'}</td><td className="n">{x.end_battery_pct != null ? `${batPct(x.end_battery_pct)} %` : '계산 전'}</td>
-            <td className="n">{rid ? <button type="button" className="btns" style={{ height: '32px', padding: '0 12px', marginLeft: 'auto' }} onClick={() => openReal(rid, x.robot_id)} data-reh-real={rid}>실제 보고서</button>
-              : <span className="mu">{!slots ? '…' : sl?.run_state ? SLOT_STATE[sl.run_state] ?? '실제 실행 없음' : '실제 실행 없음'}</span>}</td></tr>; })}
+            <td className="n">{rid ? <button type="button" className="btns" style={{ height: '32px', padding: '0 12px', marginLeft: 'auto' }} onClick={() => openReal(rid, x.robot_id)} data-reh-real={rid}>실제 보고서</button> : null}</td></tr>; })}
           {runs.length > REPORT_ROWS && <tr><td colSpan={5} className="mu">{`나머지 출동 ${runs.length - REPORT_ROWS} 번은 임무 보고서 목록에서 봅니다.`}</td></tr>}</tbody></table>
       <table className="tbl mrep-t3" aria-label="지점마다 예행 도착"><thead><tr><th>#</th><th>지점</th><th className="n">예행 도착</th></tr></thead>
         <tbody>{pts.slice(0, 12).map((p, i) => <tr key={p.idx} data-reh-point={i + 1}><td className="mu mrep-no">{i + 1}</td><td translate="no">{stopLabel(p.name, i + 1)}</td><td className="n">{p.arrive_s != null ? minSec(p.arrive_s) : '계산 전'}</td></tr>)}
