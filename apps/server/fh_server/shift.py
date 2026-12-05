@@ -961,9 +961,13 @@ async def settled(sched, outcomes):
 SEAT_PATROL = timedelta(minutes=80)   # 자리 배정이 여는 순찰 칸 (duty_fill PATROL_MIN). 실행은 경로를 다 돌면 끝난다
 SEAT_INSPECT = timedelta(minutes=60)  # 점검 자리 칸 (MAINTENANCE · 그동안 충전 꺼짐 · 순찰 건너뜀)
 SEAT_MEMO = '자리 배정'
-SEAT_COOLDOWN = timedelta(minutes=5)  # 순찰을 시작하지 못한 로봇에 새 순찰 칸을 다시 열기까지
+SEAT_COOLDOWN = timedelta(minutes=5)  # 순찰을 시작하지 못한 로봇에 새 순찰 칸을 다시 열기까지 (첫 실패)
+SEAT_COOLDOWN_MAX = timedelta(minutes=60)  # 거듭 실패하면 5 · 10 · 20 · 40 · 60 분으로 물러난다 (이 창 안의 실패 수로 셈)
 START_FAILS = ('EXECUTION_UNAVAILABLE', 'PLAN_UNAVAILABLE', 'MAP_VERSION_MISMATCH', 'NAV_UNAVAILABLE',
-               'FLOOR_TRANSITION_UNSUPPORTED', 'RUN_PRECHECK_FAILED')
+               'FLOOR_TRANSITION_UNSUPPORTED', 'RUN_PRECHECK_FAILED',
+               # 기록 장치가 막힌 로봇 (실행 보고 격리 뒤 에이전트가 새 실행을 RECORDING_UNAVAILABLE 로 거절). 12/06 8830:
+               # 이 둘이 빠져 K-03 · K-05 에 5 초마다 새 칸을 열어 40 분에 실패 칸 400 개가 쌓였다 (K03-STORM-0440)
+               'RECORDING_UNAVAILABLE', 'RECORDING_REJECTED')
 SEAT_RELIEVE = '충전 자리 교대'       # 대신 맡기 까닭: 충전 자리가 비어 순찰 로봇을 찬 대기조와 바꿈
 
 
@@ -974,6 +978,11 @@ def patrols_now(factory, org_id, at):
             & (Robot.id == ScheduleSlot.robot_id)).where(ScheduleSlot.org_id == org_id, ScheduleSlot.kind == 'CONFIRMED',
             ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at, Robot.simulation.is_(True), Robot.shift_crew.is_not(None),
             Robot.archived_at.is_(None), ScheduleSlot.run_state.is_(None) | ScheduleSlot.run_state.in_(('STARTING', 'STARTED'))))
+
+
+def seat_cooldown(fails):
+    """시작 실패 n 번째 (최근 SEAT_COOLDOWN_MAX 안) 뒤 새 순찰 칸을 열지 않는 시간: 5 분에서 두 배씩, 60 분 상한."""
+    return min(SEAT_COOLDOWN * 2 ** max(0, min(fails, 8) - 1), SEAT_COOLDOWN_MAX)
 
 
 def seats_on():
@@ -999,11 +1008,13 @@ def seat_rows(factory, org_id, at):
         # 방금 순찰을 시작조차 못 한 로봇 (실행 기능 · 계획 · 지도 문제): 그동안 새 칸을 열지 않는다. 12/05 격리 14 대:
         # 시뮬 카메라가 준비되지 않아 모든 순찰이 EXECUTION_UNAVAILABLE 로 곧바로 실패했고, 배정기가 틱마다 새 칸을
         # 열어 실패 칸이 1 분에 약 50 개씩 쌓였다 (대신 맡기 칸까지 같은 실패).
-        for rid in db.scalars(select(ScheduleSlot.robot_id).where(ScheduleSlot.org_id == org_id,
+        for rid, fails, last in db.execute(select(ScheduleSlot.robot_id, func.count(ScheduleSlot.id),
+                func.max(ScheduleSlot.run_at)).where(ScheduleSlot.org_id == org_id,
                 ScheduleSlot.robot_id.in_([r.id for r in robots]), ScheduleSlot.kind == 'CONFIRMED',
                 ScheduleSlot.run_state == 'FAILED', ScheduleSlot.run_code.in_(START_FAILS),
-                ScheduleSlot.run_at > at - SEAT_COOLDOWN)):
-            kinds.setdefault(str(rid), set()).add('cooldown')
+                ScheduleSlot.run_at > at - SEAT_COOLDOWN_MAX).group_by(ScheduleSlot.robot_id)):
+            if last is not None and at - last < seat_cooldown(fails):
+                kinds.setdefault(str(rid), set()).add('cooldown')
         return [(str(r.id), r.name, r.shift_crew, r.shift_group, kinds.get(str(r.id), set())) for r in robots]
 
 

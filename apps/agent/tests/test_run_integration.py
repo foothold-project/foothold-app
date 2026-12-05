@@ -273,8 +273,10 @@ def test_quarantine_moves_original_and_fails_current_run(r,tmp_path):
     r.unlock(r.peer)
     r.cmd(r.peer,0)
     request={**r.start,'run_id':uid(),'lease_id':r.hub.session.lease_id}
-    assert r.send(r.peer,'run.start',**request)['error']['code']=='RECORDING_UNAVAILABLE'
-    assert len(r.actions.goals)==1
+    # 시뮬: 격리 거절은 그 실행만 끝낸다. 예전 단언 (다음 실행도 RECORDING_UNAVAILABLE) 은 12/06 8830 K-03 · K-05 가
+    # 에이전트가 다시 뜰 때까지 새 실행을 모두 거절한 원인이라 바뀜 (K03-STORM-0440). 실기는 그대로 막는다 (scenario_run).
+    assert r.send(r.peer,'run.start',**request).get('error') is None
+    assert r.runs.recording_rejected and r.runs.current['run_id']==request['run_id']
     assert os.stat(path).st_mode&0o777==0o600
     assert os.stat(path+'.quarantine').st_mode&0o777==0o600
     out.close()

@@ -62,6 +62,27 @@ def test_sim_start_demo_true_is_listed_and_released(simulation_context):
         assert db.get(Robot, rid).demo is False
 
 
+def test_sim_time_limit_keeps_demo_and_a_restart_without_demo_keeps_it(simulation_context):
+    """12/06 8830 (K03-STORM-0440): 시간 만료가 시뮬 14 대의 demo 를 false 로 내렸고, 다시 켠 K-03 · K-05 의 약한 관절
+    열 경고 (DEMO_TEMP_*) 가 runs.py 에서 RUN_REPORT_STATE 로 격리되어 실행 기록이 막혔다. 만료는 사람이 놓은 것이
+    아니라 demo 를 지키고, demo 를 말하지 않은 다시 켜기도 앞 값을 지킨다 (사람이 지우면 false, 위 시험)."""
+    import time
+    from .test_sim_recovery import snapshot
+    from .test_sim_timelimit import expire_now
+    client, sim, cfg, rid, launcher = simulation_context
+    headers = csrf(client, 'one')
+    assert start(client, headers, rid, demo=True).status_code == 201
+    sim.portal.call(expire_now, sim.app.state.manager)
+    end = time.monotonic() + 5
+    while snapshot(client, rid)[0] != 'IDLE' and time.monotonic() < end:
+        time.sleep(.05)
+    assert snapshot(client, rid)[0] == 'IDLE'
+    with DBSession(client.app.state.engine) as db:
+        assert db.get(Robot, rid).demo is True
+    assert start(client, headers, rid).status_code == 201   # demo 를 말하지 않음 (resume_sims 처럼)
+    assert demo_of(client, headers, rid) == (True, True)
+
+
 def test_sim_robot_patch_switches_demo(simulation_context):
     client, sim, cfg, rid, launcher = simulation_context
     assert start(client, csrf(client, 'one'), rid).status_code == 201
