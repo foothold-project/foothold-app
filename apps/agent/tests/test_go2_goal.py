@@ -468,7 +468,8 @@ POLICY_DT_ = .02
 # ---- mai 01:31 결정 (가): 목표점 출력만 받는 칸 (상자 한도 vx 0..1.5 · wz ±.5), 손 조종 표는 그대로 ----
 
 HAND_TABLE = frozenset({(0., 0., 0.), (1.5, 0., 0.), (-1.5, 0., 0.), (0., 1., 0.), (0., -1., 0.)}
-                       | {(vx, 0., wz) for vx in (0., 1.5) for wz in (-2.5, -.5, .5, 2.5)})
+                       | {(vx, 0., wz) for vx in (0., 1.5) for wz in (-2.5, -.5, .5, 2.5)}
+                       | {(vx, vy, 0.) for vx in (1.5, -1.5) for vy in (1., -1.)})   # 대각선 (팀장 12/05 19:46)
 
 
 def test_hand_table_is_unchanged_and_still_refuses_proportional_values(g):

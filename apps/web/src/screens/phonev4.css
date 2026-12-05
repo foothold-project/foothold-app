@@ -541,3 +541,5 @@
 :is(.p4-bell,.u1-bell) details[data-bell]>.card li>button:not([data-unread]){grid-template-columns:1fr auto}
 :is(.p4-bell,.u1-bell) details[data-bell]>.card .ap-bell-all{align-self:center;font-size:12px;font-weight:800;color:#00c389;text-decoration:none;padding:4px 8px}
 :is(.p4-bell,.u1-bell) details[data-bell]>.card.light .ap-bell-all{color:#0E7F63}
+/* MB21 「앞 카메라」 표지(팀장 11/29 05:24 · 점검 1946): 큰 칸이 카메라일 때 작은 칸 고르개 아래 · 누름 없음 */
+.u1d.p4d .u1-vtag{position:absolute;left:12px;top:220px;height:26px;padding:0 11px;border-radius:999px;display:flex;align-items:center;font-size:11.5px;font-weight:800;white-space:nowrap;pointer-events:none;z-index:2}

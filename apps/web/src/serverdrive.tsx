@@ -85,6 +85,8 @@ export const MAX_TURN_RATE = orgSettingsSchema.properties.real_max_wz.maximum;
 export const TABLE: Record<string, [number, number, number]> = {
   '': [0, 0, 0], up: [1.5, 0, 0], down: [-1.5, 0, 0], left: [0, 1, 0], right: [0, -1, 0],
   rotl: [0, 0, MAX_TURN_RATE], rotr: [0, 0, -MAX_TURN_RATE], 'rotl+up': [1.5, 0, MAX_TURN_RATE], 'rotr+up': [1.5, 0, -MAX_TURN_RATE],
+  // 대각선(앞 · 뒤 + 옆걸음) 두 축 함께(팀장 12/05 19:46 · 시뮬과 같게 · contracts server_drive.ALLOWED · 에이전트 SERVER_ALLOWED 와 같은 표)
+  'left+up': [1.5, 1, 0], 'right+up': [1.5, -1, 0], 'down+left': [-1.5, 1, 0], 'down+right': [-1.5, -1, 0],
 };
 export function permitted(axes: [number, number, number], o: Partial<OrgSettings> | null) {
   const [vx, vy, wz] = axes, c = realCaps(o);

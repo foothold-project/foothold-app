@@ -350,8 +350,19 @@ def test_feedback_loss_reports_lock_and_requires_explicit_recovery():
 def test_server_si_table_is_exact_and_phone_forward_ceiling_matches():
     from foothold_agent.go2_direct.sink import PHONE_FORWARD_STEPS, SERVER_ALLOWED
     from apps.contracts.server_drive import ALLOWED as CONTRACT
-    assert SERVER_ALLOWED == CONTRACT and len(SERVER_ALLOWED) == 13
+    assert SERVER_ALLOWED == CONTRACT and len(SERVER_ALLOWED) == 17
     assert PHONE_FORWARD_STEPS == {step / 10 for step in range(3, 16)}
+
+
+def test_server_diagonal_forward_and_side_together():
+    # 팀장 12/05 19:46: 실기 서버 경유 대각선 = 앞뒤 1.5 + 옆 1 두 축 함께 (표 값만 · 비례 값은 그대로 거절)
+    from foothold_agent.go2_direct.sink import server_velocity
+    for vx in (1.5, -1.5):
+        for vy in (1., -1.):
+            assert server_velocity((vx, vy, 0.)) == (vx, vy, 0.)
+    for bad in ((1.5, 1., .5), (1.2, .6, 0.), (1.5, .5, 0.)):
+        with pytest.raises(ValueError):
+            server_velocity(bad)
 
 
 def test_local_narrower_turn_limit_also_bounds_server_output():

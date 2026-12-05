@@ -353,7 +353,8 @@ def test_browser_org_caps_do_not_change_physical_server_drive_alphabet(trial, se
     assert ALLOWED == frozenset(((0., 0., 0.), (1.5, 0., 0.), (-1.5, 0., 0.),
         (0., 1., 0.), (0., -1., 0.), (0., 0., .5), (0., 0., -.5),
         (1.5, 0., .5), (1.5, 0., -.5), (0., 0., 2.5), (0., 0., -2.5),
-        (1.5, 0., 2.5), (1.5, 0., -2.5)))
+        (1.5, 0., 2.5), (1.5, 0., -2.5),
+        (1.5, 1., 0.), (1.5, -1., 0.), (-1.5, 1., 0.), (-1.5, -1., 0.)))   # 대각선 (팀장 12/05 19:46)
     admin = app_token(trial, 'admin')
     assert trial.patch('/api/v1/org/settings', headers=admin, json=caps).status_code == 200
     rid = seeded['robots']['mine']

@@ -60,7 +60,7 @@ export interface AgentCommand {
   t: "cmd";
   lease_id: string;
   seq: number;
-  axes: number[] | [number, number, number] | [0.0, 0.0, -2.5] | [0.0, 0.0, 2.5] | [1.5, 0.0, -2.5] | [1.5, 0.0, 2.5];
+  axes: number[] | [number, number, number] | [-1.5, -1.0, 0.0] | [-1.5, 1.0, 0.0] | [0.0, 0.0, -2.5] | [0.0, 0.0, 2.5] | [1.5, -1.0, 0.0] | [1.5, 0.0, -2.5] | [1.5, 0.0, 2.5] | [1.5, 1.0, 0.0];
   t_server: string;
 }
 
@@ -5170,7 +5170,7 @@ export interface ScreenCmd {
   t: "cmd";
   lease_id: string;
   seq: number;
-  axes: number[] | [number, number, number] | [0.0, 0.0, -2.5] | [0.0, 0.0, 2.5] | [1.5, 0.0, -2.5] | [1.5, 0.0, 2.5];
+  axes: number[] | [number, number, number] | [-1.5, -1.0, 0.0] | [-1.5, 1.0, 0.0] | [0.0, 0.0, -2.5] | [0.0, 0.0, 2.5] | [1.5, -1.0, 0.0] | [1.5, 0.0, -2.5] | [1.5, 0.0, 2.5] | [1.5, 1.0, 0.0];
   source?: "keyboard" | "joystick" | "mobile" | null;
 }
 

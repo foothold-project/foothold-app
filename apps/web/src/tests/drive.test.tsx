@@ -1128,7 +1128,7 @@ describe('화면 안전 규칙', () => {
     expect($('[data-menu-depth]')).toBeNull();   // 조종 전(큰 바탕 = 지도)에는 메뉴에도 없음
     ready();
     expect([...box.querySelectorAll('.u1-col > button')].map((b) => b.textContent)).not.toContain('깊이 보기');
-    expect(FakeWS.all.some((x) => x.url.endsWith('/drive-media/depth_v2'))).toBe(false);
+    expect(FakeWS.all.some((x) => x.url.endsWith('/drive-media/depth_v2'))).toBe(true);   // 실기 = 깊이 늘 받음(RB13 · 고르기 전에도)
     const d = () => $('header .fh-more [data-menu-depth]');
     expect(d().textContent).toBe('깊이 보기');
     click(d());
@@ -2669,8 +2669,9 @@ describe('폰 실기 조종 = 서버 명령표', () => {
     expect(text()).not.toContain('후진은 아직 지원하지 않습니다');
     moveTo(fwd, -1, 0); tick(100); expect(lastAxes()).toEqual([0, 1, 0]);          // 왼쪽 옆걸음
     moveTo(fwd, 1, 0); tick(100); expect(lastAxes()).toEqual([0, -1, 0]);
-    moveTo(fwd, -0.5, 0.8); tick(100); expect(lastAxes()).toEqual([1.5, 0, 0]);    // 대각 = 큰 축 하나
-    moveTo(fwd, -0.8, 0.5); tick(100); expect(lastAxes()).toEqual([0, 1, 0]);
+    moveTo(fwd, -0.5, 0.8); tick(100); expect(lastAxes()).toEqual([1.5, 1, 0]);    // 대각 = 앞 + 옆 두 축(팀장 12/05 19:46 · 명령표 left+up)
+    moveTo(fwd, -0.8, 0.2); tick(100); expect(lastAxes()).toEqual([0, 1, 0]);      // 한 축이 문턱 안이면 다른 축만
+    moveTo(fwd, 0.6, -0.6); tick(100); expect(lastAxes()).toEqual([-1.5, -1, 0]);   // 뒤 + 오른쪽
     ptr(fwd, 'pointerup'); tick(100); expect(lastAxes()).toEqual([0, 0, 0]);
     turnAt(turn, 1); tick(100); expect(lastAxes()).toEqual([0, 0, MAX_TURN_RATE]);
     ptr(turn, 'pointermove', 120, 60); tick(100); expect(lastAxes()).toEqual([0, 0, -MAX_TURN_RATE]);
@@ -2735,7 +2736,10 @@ describe('폰 실기 조종 = 서버 명령표', () => {
   });
   it('표에 없는 키 조합(W+← · A+← · A+D)은 0 + 까닭 한 줄, 떼면 사라짐', () => {
     open();
-    for (const [a, b] of [['KeyW', 'ArrowLeft'], ['KeyA', 'ArrowLeft'], ['KeyA', 'KeyD']]) {
+    key('keydown', 'KeyW'); key('keydown', 'ArrowLeft'); tick(100);   // 앞 + 옆 = 표 대각선(팀장 12/05 19:46)
+    expect(lastAxes()).toEqual([1.5, 1, 0]); expect(text()).not.toContain(COMBO_BLOCK);
+    key('keyup', 'ArrowLeft'); key('keyup', 'KeyW'); tick(100);
+    for (const [a, b] of [['KeyA', 'ArrowLeft'], ['KeyA', 'KeyD']]) {
       key('keydown', a); key('keydown', b); tick(100);
       expect(lastAxes()).toEqual([0, 0, 0]);
       expect(text()).toContain(COMBO_BLOCK);
@@ -3514,7 +3518,7 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
       return { combo, diag };
     };
     const demo = run(true), real = run(false);
-    expect(real.combo).toEqual({ axes: [0, 0, 0], why: true }); expect(real.diag).toEqual([0, 0, 0]);
+    expect(real.combo).toEqual({ axes: [0, 0, 0], why: true }); expect(real.diag).toEqual([1.5, 1, 0]);   // 실기 대각선 = 표 left+up(팀장 12/05 19:46)
     expect(demo.combo.why).toBe(false); expect(demo.combo.axes![1]).toBeGreaterThan(0); expect(demo.combo.axes![2]).toBeGreaterThan(0);
     expect(demo.diag![0]).toBeGreaterThan(0); expect(demo.diag![1]).toBeGreaterThan(0); expect(demo.diag![2]).toBe(0);
   });
