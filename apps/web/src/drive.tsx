@@ -743,7 +743,7 @@ function Screen(c: Ctx) {
     {PHONE_V4.on ? <>
       {!l.releasing && real && view === 'rgb' && !mapBig && <button type="button" className="g dk mm dv-mini p4-sub" aria-label={`${P4_SUBS[subv]} 크게`}
         data-u1-mini-lidar={subv === 'lidar' || undefined} data-u1-mini-depth={subv === 'depth' || undefined} data-u1-mini-map={subv === 'map' || undefined} data-u1-mini-3d={subv === '3d' || undefined} onClick={() => setView(subv)}>
-        {subv === 'depth' ? <Video fs={fs} depth small /> : subv === 'lidar' ? <Lidar4 fs={fs} sim={!!r.sim} small /> : subv === '3d' ? <View3D c={c} r={r} /> : <MapView fs={fs} site={{ c, r }} />}
+        {subv === 'depth' ? r.sim ? <Depth4 fs={fs} c={c} r={r} small /> : <Video fs={fs} depth small /> : subv === 'lidar' ? <Lidar4 fs={fs} sim={!!r.sim} small /> : subv === '3d' ? <View3D c={c} r={r} /> : <MapView fs={fs} site={{ c, r }} />}
         <span className="sl" aria-hidden="true">{`${P4_SUBS[subv]} · 누르면 크게`}</span></button>}
       {!l.releasing && real && view !== 'rgb' && <button type="button" className="g dk mm dv-mini p4-sub" aria-label="카메라 크게" data-u1-mini-cam onClick={() => setView('rgb')}>
         <CamView fs={fs} c={c} r={r} small bright={down} /><span className="sl" aria-hidden="true">카메라 · 누르면 크게</span></button>}
@@ -900,7 +900,7 @@ function Screen(c: Ctx) {
   return <section className="dv ph" style={{ flexBasis: '100%' }} aria-label="조종" onContextMenu={(e) => e.preventDefault()}>
     <div className="dv-body">
       <div className={`dv-stage ${view}`}>
-        {view === 'map' ? null : view === '3d' ? <View3D c={c} r={r} g={goalG} /> : view === 'lidar' ? PHONE_V4.on && real ? <Lidar4 fs={fs} sim={!!r.sim} site={{ c, r, g: goalG }} /> : <MapView fs={real ? fs : null} big /> : view === 'rgb' ? <CamView fs={real ? fs : null} c={c} r={r} bright={down} /> : <Video fs={real ? fs : null} depth bright={down} />}{/* 지도 큰 보기는 u1 바탕 층(u1-bigmap · W80) */}
+        {view === 'map' ? null : view === '3d' ? <View3D c={c} r={r} g={goalG} /> : view === 'lidar' ? PHONE_V4.on && real ? <Lidar4 fs={fs} sim={!!r.sim} site={{ c, r, g: goalG }} /> : <MapView fs={real ? fs : null} big /> : view === 'rgb' ? <CamView fs={real ? fs : null} c={c} r={r} bright={down} /> : r.sim && real ? <Depth4 fs={fs} c={c} r={r} /> : <Video fs={real ? fs : null} depth bright={down} />}{/* 지도 큰 보기는 u1 바탕 층(u1-bigmap · W80) */}
         {u1}
         {c.scan}{/* 지도 스캔 겹(시안 u14_2): 단추 겹(.u1d)과 같은 z 1 이라 그 뒤에 두어 위에 보이고 누름도 받음(W148 · 큰 바탕 지도 u1-bigmap 이 덮던 것) · 조종권 요청 창보다 아래 */}
         {check && <div className="u1-check" data-u1-check style={{ position: 'absolute', inset: 0, zIndex: 70 }}><PhoneCheck r={r} server={!down} again={() => rt.reconnect()} back={() => setCheck(false)} /></div>}{/* 정지(머리 겹 z 80)는 그 위 그대로 */}
@@ -946,6 +946,14 @@ function CamView({ fs, c, r, small, bright }: { fs: Fs | null; c: Ctx; r: Robot;
   return want && C ? <div className="dv-video p4-simview" style={{ position: 'absolute', inset: 0 }} data-u1-camera-sim><C c={c} r={r} none={v} /></div> : v;
 }
 /** 4 판 라이다 칸: PC 로봇 탭 라이다 칸과 같은 3D 점 판(바닥 · 로봇 모형 · 점이 없어도 판은 그림) */
+/** 폰 시뮬 깊이 칸(robotu4 PhoneDepth · 나중에 받음 · PC 깊이 칸과 같은 시뮬 몸 깊이) */
+type PhoneDepthT = typeof import('./screens/u4/robotu4').PhoneDepth;
+let phoneDepth: PhoneDepthT | null = null;
+function Depth4({ fs, c, r, small }: { fs: Fs; c: Ctx; r: Robot; small?: boolean }) {
+  const [C, setC] = useState<PhoneDepthT | null>(() => phoneDepth);
+  useEffect(() => { if (!C) import('./screens/u4/robotu4').then((m) => { phoneDepth = m.PhoneDepth; setC(() => m.PhoneDepth); }, () => {}); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  return C ? <div className="dv-video p4-depth" style={{ position: 'absolute', inset: 0 }} data-u1-depth-sim><C c={c} r={r} fs={fs} big={!small} /></div> : <Video fs={fs} depth small={small} />;
+}
 type PhoneG = { robot: string; mine: boolean; say: (m: string) => void; lease: () => void };
 type PhoneLidarT = typeof import('./screens/u4/robotu4').PhoneLidar;
 let phoneLidar: PhoneLidarT | null = null;

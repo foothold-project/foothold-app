@@ -440,6 +440,13 @@ function phonePick(b: Board, g: PhoneG, src: GoalSrc) {
   if (out.kind === 'why') return g.say(out.why);
   if (out.kind === 'goal' && v && !sendGoal(g.robot, { frame: 'map', map_version_id: v.id, floor_id: v.floor_id, x: out.x, y: out.y, z: Number.isFinite(out.z) ? out.z : undefined, yaw: null })) g.lease();
 }
+/** 폰 4 판 시뮬 깊이 칸(점검 1946 「폰 시뮬 깊이 빠짐」): PC 로봇 탭 깊이 칸과 같은 시뮬 몸 깊이(useSimDepth · 같은 현장 3D 자리). 실기는 받은 판 */
+export function PhoneDepth({ c, r, fs, big }: { c: Ctx; r: Robot; fs: Record<'rgb' | 'lidar' | 'depth', DriveFeed>; big: boolean }) {
+  const b = useBoard(c, r), l0 = b.loc, on = r.sim === true && simMedia.on;
+  const at = l0 && l0.x != null && l0.y != null && l0.yaw != null ? { x: l0.x, y: l0.y, yaw: l0.yaw } : null;
+  const simF = useSimDepth(on ? b.v : null, at, on, r.id);
+  return <Feed fs={fs as Feeds} ch="depth" big={big} can sim={!!r.sim} see simF={simF} />;
+}
 /** 폰 4 판 큰 라이다 칸: drive Lidar4 와 같은 점 판 + 길게 누름 목표점(PC 라이다 3D 우클릭 lidarPick 과 같은 식) */
 export function PhoneLidar({ c, r, g, feed }: { c: Ctx; r: Robot; g: PhoneG; feed: DriveFeed }) {
   const b = useBoard(c, r);
