@@ -26,6 +26,7 @@ STILL_WINDOW_S = .04
 STILL_GYRO_MAX = .05
 STILL_DQ_MAX = .10
 STILL_GYRO_HARD = .25
+BODY_STILL_GYRO_MAX = .10   # 앉음 · 엎드림 정지: 몸통 각속도 (rad/s) 한 표본 문턱 (12/06)
 STILL_DQ_HARD = .50
 STILL_HOLD_S = .3
 LYING_HEIGHT_MAX_M = .15  # Go2 X idle (mode 0) can also mean lying down.
@@ -406,7 +407,7 @@ class Feedback:
         return getattr(self.sink, 'runner', None) is not None and start_active()
 
     def _start_posture(self, sample):
-        result = dict(state='UNKNOWN', mode=None, still=False, sequence=-1, sitting_settled=False,
+        result = dict(state='UNKNOWN', mode=None, still=False, body_still=False, sequence=-1, sitting_settled=False,
                       standing_locked=False, walkable=False, motion_state=None, height=None)
         if sample is None:
             return result
@@ -494,7 +495,7 @@ class Feedback:
         return self._posture(self.sample())
 
     def _posture(self, sample):
-        result = dict(state='UNKNOWN', mode=None, still=False, sequence=-1, sitting_settled=False,
+        result = dict(state='UNKNOWN', mode=None, still=False, body_still=False, sequence=-1, sitting_settled=False,
                       standing_locked=False, walkable=False, motion_state=None, height=None)
         if sample is None:
             return result
@@ -511,6 +512,10 @@ class Feedback:
         # ordinary mode: Go2 X reports a stock remote sit as mode 0, not 10.
         sitting = safe and sport['mode'] in (0, 1, 3, 10) and seated(low)
         result['sitting_settled'] = (sport['mode'] == 10 or sitting) and safe
+        # 12/06 05:10 실기 정지 폭주: 앉음 · 엎드림은 관절 떨림 (dq 0.1 언저리) 이 아니라 몸통 속도 · 각속도로 정지를 본다.
+        gyro = low.get('gyro')
+        result['body_still'] = (gyro is not None and all(abs(g) <= BODY_STILL_GYRO_MAX for g in gyro)
+            and all(abs(x) <= .02 for x in sport['velocity'][:2]) and abs(sport['velocity'][2]) <= STILL_VZ_MAX_M_S)
         result['still'] = (low['still'] and all(abs(x) <= .02 for x in sport['velocity'][:2])
             and abs(sport['velocity'][2]) <= STILL_VZ_MAX_M_S and abs(sport['yaw']) <= .03)
         # Preserve the existing mode-5 range; Go2 X also lies down in mode 0.

@@ -22,6 +22,7 @@ FEEDBACK_MAX_AGE_S = .20
 STOP_RETRY_S = .20
 STOP_BACKOFF_AFTER = 5     # StopMove 가 이만큼 잇달아 실패 (3104 등) 하면 그 길의 재시도를 늦추고 기록을 줄인다 (L5)
 STOP_BACKOFF_S = 1.0
+NONHUMAN_STOP_MAX = 3      # 사람 STOP 이 아닌 정지 세대 하나에 길마다 StopMove 상한 (12/06 05:10 실기 정지 폭주)
 QUIET_STOP_MAX_S = 1.0  # receipt-to-dispatch bound; an already running SDK RPC cannot be cancelled
 RUNNER_RELATCHED = ('START 실행기가 정지 잠금 상태입니다 (연결 프로그램이나 실행기가 다시 켜졌거나 해제가 닿지 않음) · '
                     '조종권자가 잠금을 풀어야 합니다')
@@ -196,6 +197,7 @@ class Go2Sink:
         # 사람 STOP (앱 · 서버 user_stop · 음성) 으로 건 잠금. 스스로 건 잠금 (켜짐 · 연결 · 출력 끊김 · 닫힘 · 실행기 잠김)
         # 은 앱 쪽 출력만 막고, 순정 몸에는 앱에서 온 움직임을 멈출 때만 정지 RPC 를 낸다 (팀장 12/03 18:28).
         self._human_stop = False
+        self._nonhuman_stops = {}   # 'stop' -> (정지 세대, 두 길 합친 StopMove 수, 포기 기록함, 먼저 보낸 길, 길별 수)
         self._self_latch = False   # 실행기 잠김 · 링크 끊김 닫힘이 올린 _operator_stop (사람 STOP 아님)
         self._link_closing = False   # setup Gate 가 링크 끊김 (link_lost · transport_closed · connection_changed) 으로 거둠
         self._app_motion_count = 0   # 앱 · 정책의 0 아닌 움직임 (받은 목표 · 보낸 Move) 순번
@@ -375,7 +377,11 @@ class Go2Sink:
         # 그 뒤 정지 길이 「정지 확인 (held) · 쉬는 자세」 를 볼 때까지 끝나지 않은 것으로 본다. 사람 STOP · 출력 고장 ·
         # 그 밖의 정지 (켜짐 · 승인 회수 · 신원 · 입력 끊김 등) 는 지금 규칙 그대로 (넓히는 것은 따로 결정).
         self_lock = not self._human_stop and self.error is None and self._self_latch
-        return (not self_lock or self._special_busy() or self._special_recent or self._posture_stop_only
+        return not self_lock or self._app_motion_open()
+
+    def _app_motion_open(self):
+        # Caller owns the memory lock. 끝나지 않은 앱 움직임 (받은 목표 · 보낸 Move · 특수 동작).
+        return (self._special_busy() or self._special_recent or self._posture_stop_only
                 or self._motion_inflight or self._app_motion_count > self._app_settled_count)
 
     def movement_reason(self, *, neutral=False):
@@ -1031,7 +1037,8 @@ class Go2Sink:
         return sample['state'] in ('LYING', 'SITTING') or sample['mode'] == 10
 
     def _resting_for_stop(self, sample):
-        return (sample['still'] and (sample['state'] == 'LYING' or sample.get('sitting_settled', False))
+        still = sample['still'] or (self._lying_or_sitting(sample) and sample.get('body_still', False))
+        return (still and (sample['state'] == 'LYING' or sample.get('sitting_settled', False))
                 and not self._motion_inflight
                 and sample.get('sequence', -1) > self._last_motion_sequence)
 
@@ -1344,8 +1351,33 @@ class Go2Sink:
         if zero_only:
             # 링크 끊김 · 서버 침묵: 걸음 모드를 둔 채 Move(0) 만. 낮은 자세 · 자세 바뀌는 중이면 보낼 것이 없다.
             methods = [] if stop_only else [('Move', ZERO)]
+        stop_blocked = False
+        if not self._human_stop and not force:
+            # 12/06 05:10 (재전원 뒤에야 리모컨이 살아난 실기 정지 폭주): 사람 STOP 이 아닌 잠금 (켜짐 · 신원 · 승인 ·
+            # 실행기 잠김 등) 의 StopMove.
+            # 1) 앱 움직임이 없고 몸이 앉음 · 엎드림이면 한 번도 내지 않는다.
+            # 2) 새 세대의 첫 StopMove 는 두 길 모두 한 번 (지금 규칙). 같은 세대 재발행은
+            #    길마다 NONHUMAN_STOP_MAX 번까지, 어느 길이든 첫 실패 (3104 등) 뒤에는 멈춘다 · 사건 한 줄.
+            # 3) 앉음 · 엎드림의 재발행은 먼저 보낸 길만 (두 길이 같은 StopMove 를 겹쳐 되풀이하지 않음).
+            with self._lock:
+                app_motion = self._app_motion_open()
+                inflight = self._motion_inflight   # 앱 Move RPC 가 걸린 동안은 상한 없이 (test_go2_standing_stop)
+            sent = self._nonhuman_stops.get('stop')
+            mine = 0 if sent is None or sent[0] != generation else sent[4].get(lane, 0)
+            failed = self._stop_failures('normal') + self._stop_failures('emergency')
+            if not app_motion and self._lying_or_sitting(sample):
+                stop_blocked = True
+            elif mine >= 1 and ((mine >= NONHUMAN_STOP_MAX and not inflight) or failed >= 1
+                                or (lane != sent[3] and self._lying_or_sitting(sample))):
+                stop_blocked = True
+                if not sent[2] and lane == sent[3]:
+                    self._nonhuman_stops['stop'] = (*sent[:2], True, *sent[3:])
+                    logging.getLogger('foothold_agent.go2_direct.stop_rpc').warning(
+                        'GO2_STOP_GAVE_UP sends=%d failures=%d (사람 STOP 아님 · 재발행 멈춤)', sent[1], failed)
         for method, args in methods:
             if method == 'StopMove':
+                if stop_blocked:
+                    continue
                 if not send_stop and first is None:
                     continue
                 # Move(0) can block while the robot finishes lying down.
@@ -1361,6 +1393,13 @@ class Go2Sink:
                     if resting:
                         break
                 self._stop_attempts[lane] = (generation, self.now())
+                if not self._human_stop:
+                    sent = self._nonhuman_stops.get('stop')
+                    same = sent is not None and sent[0] == generation
+                    lanes = dict(sent[4]) if same else {}
+                    lanes[lane] = lanes.get(lane, 0)+1
+                    self._nonhuman_stops['stop'] = (generation, sent[1]+1 if same else 1, sent[2] if same else False,
+                                                    sent[3] if same else lane, lanes)
             try:
                 self._movement_rpc(client, method, args)
             except BaseException as error:
