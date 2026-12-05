@@ -21,6 +21,9 @@ namespace foothold {
 //   goal packet:     {"seq": ns, "token": t, "t": "goal", "x": m, "y": m, "yaw": rad | null}   AME-2 picked point
 //                    in the odometry frame. Used only while AME-2 walks (ack ACCEPTED, else IGNORED not_ame2);
 //                    dropped under the physical remote or the app STOP; any stick movement clears it.
+//   obs packet:      {"seq": ns, "token": t, "t": "obs"}   HiPAN (agent policy/hipan.py) asks for the START
+//                    observation: the ack carries "obs45" (the first 45 policy inputs of the newest START step,
+//                    unscaled, as the policy saw them) or null (not walking START, or older than 100 ms). Never moves.
 // seq is the sender's CLOCK_MONOTONIC in nanoseconds (the same clock as steady_clock on Linux).
 inline constexpr auto app_token_path = "/tmp/foothold-start-app.token";
 inline constexpr std::size_t app_packet_max = 512;
@@ -38,6 +41,7 @@ struct AppPacket {
     std::int64_t stop_id = 0;    // the STOP this stop packet sets or releases
     bool restand = false;        // stand up in the selected policy, without switching it
     std::optional<AppGoal> goal; // set for a goal packet
+    bool obs = false;            // an obs packet (HiPAN observation request)
     std::string token;
 };
 
@@ -56,6 +60,8 @@ struct AppAck {
     // The low-level policy running in the policy phase ("start" or "ame2"), else null (no field).
     // The connector's gait chip shows exactly this name; a missing field reads as unknown (lead 12/01 00:30).
     const char* policy = nullptr;
+    bool obs_request = false;   // ack of an obs packet: ack_json writes "obs45" (array, or null when empty)
+    std::vector<float> obs45{};
 };
 std::string ack_json(const AppAck&);
 

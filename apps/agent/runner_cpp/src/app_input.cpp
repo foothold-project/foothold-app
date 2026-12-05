@@ -1,3 +1,4 @@
+#include <cstdio>
 #include "foothold/app_input.hpp"
 
 #include <algorithm>
@@ -160,6 +161,11 @@ std::optional<AppPacket> parse_app_packet(std::string_view text, const char*& re
         return packet;
     }
     if (seen == (f_stop | f_id)) return packet;
+    if (seen == f_t) {
+        if (type != "obs") return std::nullopt;
+        packet.obs = true;
+        return packet;
+    }
     // Goal packet (AME-2 picked point): {"t":"goal","x":m,"y":m,"yaw":rad|null}, odometry frame.
     if (seen == (f_t | f_x | f_y | f_yaw)) {
         if (type != "goal") return std::nullopt;
@@ -190,6 +196,19 @@ std::string ack_json(const AppAck& ack) {
     out += std::string(",\"phase\":\"") + ack.phase + "\",\"remote\":" + (ack.remote ? "true" : "false") +
            ",\"stopped\":" + (ack.stopped ? "true" : "false");
     if (ack.policy) out += std::string(",\"policy\":\"") + ack.policy + '"';
+    if (ack.obs_request) {
+        if (ack.obs45.size() != 45) {
+            out += ",\"obs45\":null";
+        } else {
+            out += ",\"obs45\":[";
+            char number[32];
+            for (std::size_t i = 0; i < ack.obs45.size(); ++i) {
+                std::snprintf(number, sizeof(number), i ? ",%.5g" : "%.5g", static_cast<double>(ack.obs45[i]));
+                out += number;
+            }
+            out += ']';
+        }
+    }
     out += '}';
     return out;
 }
@@ -252,6 +271,10 @@ void AppInput::apply(Tick now, LowState& state) {
     for (std::size_t i = 0; i < pending_.size(); ++i) {
         auto& entry = pending_[i];
         if (entry.packet.stop) continue;
+        if (entry.packet.obs) {   // read-only: answered in settle, never touches motion
+            entry.applied = true;
+            continue;
+        }
         if (entry.packet.goal) {
             if (stop_) entry.ignored = "stopped";
             else if (remote_) entry.ignored = "remote";
@@ -291,7 +314,7 @@ void AppInput::apply(Tick now, LowState& state) {
     state.app_key = false;
     for (std::size_t i = 0; i < pending_.size(); ++i) {
         auto& entry = pending_[i];
-        if (entry.packet.velocity || entry.packet.stop || entry.packet.goal) continue;
+        if (entry.packet.velocity || entry.packet.stop || entry.packet.goal || entry.packet.obs) continue;
         if (!key || i != *key) entry.ignored = "busy";
         else if (remote_ && entry.packet.keys != damp_keys) entry.ignored = "remote";
         else if (stop_ && policy_start(entry.packet.keys)) entry.ignored = "stopped";  // app STOP wins over app START
@@ -321,7 +344,10 @@ std::vector<AppAck> AppInput::settle(Tick now, Phase before, Move before_move, P
         ack.policy = after == Phase::policy ? (policy ? policy : "start") : nullptr;
         ack.remote = remote_;
         ack.stopped = stop_;
-        if (entry.packet.goal) {
+        if (entry.packet.obs) {
+            ack.result = "ACCEPTED";
+            ack.obs_request = true;   // main fills obs45 from Runner::hipan_obs
+        } else if (entry.packet.goal) {
             // A goal steers only the AME-2 policy (Runner::infer_ame2).
             const bool used = entry.applied && ack.policy && std::string_view(ack.policy) == "ame2";
             ack.result = used ? "ACCEPTED" : "IGNORED";

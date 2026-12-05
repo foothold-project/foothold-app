@@ -395,8 +395,13 @@ int run(const Config& config, Robot& robot, PolicyExecutor& policy, Trace& trace
             // same opportunity to sit and restore factory mode as SIGTERM.
             control_failure = std::current_exception();
         }
-        if (app) app->reply(app_input.settle(now, phase_before, move_before, runner.phase(), runner.move(),
-                                                    runner.refusal(), runner.policy_name(), policy_before));
+        if (app) {
+            auto acks = app_input.settle(now, phase_before, move_before, runner.phase(), runner.move(),
+                                         runner.refusal(), runner.policy_name(), policy_before);
+            for (auto& ack : acks)
+                if (ack.obs_request) ack.obs45 = runner.hipan_obs(now);   // HiPAN observation (agent policy/hipan.py)
+            app->reply(acks);
+        }
         if (runner.policy_steps() != steps) {
             if (previous_policy) policy_period.mark(now - *previous_policy);
             previous_policy = now;

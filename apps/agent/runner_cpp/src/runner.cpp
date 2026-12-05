@@ -1,6 +1,7 @@
 #include "foothold/runner.hpp"
 #include "foothold/moves_dog_sit.hpp"
 
+#include <string_view>
 #include <algorithm>
 #include <utility>
 #include <cmath>
@@ -868,6 +869,8 @@ void Runner::infer(Tick now, Tick scheduled, const LowState& state, const Vec3& 
     slew_command(command_, shaped.command, options_.lateral_min);
     const auto dq = to_policy(state.dq);
     const auto obs = observation(state.gyro, grav, command_, q, dq, last_action_);
+    hipan_obs_ = obs;
+    hipan_obs_at_ = now;
     try {
         if (!finite(obs) || (frame && !finite(*frame)))
             throw std::runtime_error("nonfinite policy input");
@@ -1269,6 +1272,13 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
         if (phase_ == Phase::policy) infer(now, scheduled, state, grav, q, frame);
         if (phase_ == Phase::policy) send(target_, kp, kd);
     }
+}
+
+
+std::vector<float> Runner::hipan_obs(Tick now) const {
+    const char* name = policy_name();
+    if (!hipan_obs_at_ || !name || std::string_view(name) != "start" || now - *hipan_obs_at_ > 100ms) return {};
+    return std::vector<float>(hipan_obs_.begin(), hipan_obs_.end());
 }
 
 }
