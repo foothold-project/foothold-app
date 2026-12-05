@@ -188,6 +188,7 @@
 .u4 .right[data-u4-zoom] ~ .veil{z-index:8}.u4 .right[data-u4-zoom] ~ .modal{z-index:9}
 .u4 .right[data-u4-zoom] .views{position:fixed;left:0;top:64px;width:1920px;height:1016px;border-radius:0;border:0;z-index:6}   /* 머리줄(모두 정지)은 그대로 보이게 그 아래 */
 .u4 .stage3d[data-u4-stagebig]{position:fixed;left:0;top:64px;width:1920px;height:1016px;bottom:auto;border-radius:0;border:0;z-index:6}   /* 왼쪽 3D 칸 전체 화면(12/06 04:32): 오른쪽 큰 보기 .views 와 같은 자리 · 머리줄(모두 정지)은 그대로 */
+.u4 .right[data-u4-over]{pointer-events:none}.u4 .right[data-u4-over] .views{visibility:hidden}.u4 .right[data-u4-over] .views .zdock{visibility:visible;pointer-events:auto}   /* 큰 정지 · 말하기(.zdock)는 남김 · 왼쪽 화면 가득 동안 조종 단추(.ctl · .deck)는 오른쪽 큰 보기와 같은 자리로 위에 뜸 · 빈 곳은 3D 로 (Codex 05:40 막음 5) */
 /* 위 칸 top 88 = 머리줄 64 아래 24(확대 칸은 64 부터). 확대 = 폰 시안 u1_2 자리(팀장 11-28 23:48): 위 가운데 조종 · 「이동」 키 그림, 아래 양끝 손잡이 · 가운데 동작(판 바탕 없음), 오른쪽 아래 정지 · 그 위 말하기 */
 .u4 .right[data-u4-zoom] .ctl{position:fixed;left:16px;right:16px;top:140px;bottom:auto;justify-content:center;pointer-events:none}
 .u4 .right[data-u4-zoom] .ctl{z-index:7}.u4 .right[data-u4-zoom] .ctl>*{pointer-events:auto}
