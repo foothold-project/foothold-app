@@ -27,6 +27,7 @@ version is found again by the Upload metadata key slam_post.key (session:attempt
 """
 import asyncio
 import fcntl
+from collections import deque
 import hashlib
 import json
 import os
@@ -262,6 +263,12 @@ def publish_job(db, row, job, prepared, error, event, fail):
     return version.id, None
 
 
+def map_registered(robot_id, session_id, version_id):
+    """서버 후처리 (GLIM) 가 끝나 층 승인 판으로 등록됨 → 스캔한 로봇 에이전트가 「지도 보정을 마치고 앱에 등록했습니다.」
+    (팀장 12/05 22:04). 저장 성공 (이 번에 새 판을 만듦) 때만 · 실패 · 이미 있던 판은 보내지 않는다. robot 은 보낼 곳 (프레임에서 뺌)."""
+    return {'robot': str(robot_id), 't': 'map.registered', 'session_id': str(session_id), 'map_version_id': str(version_id)}
+
+
 def install(app, DB, Identity, factory, settings, fail, lock_organization, event, check_read_access):
     from .api import finish_in_thread
     from .mapping import builtin, owner_scope
@@ -325,7 +332,10 @@ def install(app, DB, Identity, factory, settings, fail, lock_organization, event
                 # A lost commit acknowledgement is ambiguous. Files for the new
                 # version must survive until a later attempt can check the DB.
                 keep_files = prepared is not None and version_id == prepared[1].id
+                robot_id = row.robot_id
                 db.commit()
+            if keep_files and code is None:
+                registered.append(map_registered(robot_id, session_id, version_id))  # 이 번에 새로 등록한 판만 (팀장 12/05 22:04)
         finally:
             if not keep_files:
                 for path in created:
@@ -362,16 +372,32 @@ def install(app, DB, Identity, factory, settings, fail, lock_organization, event
                             latest['publish_exception'] = repr(sys.exc_info()[1])[:200]
                             J.write_json(path / 'job.json', latest)
 
+    registered = deque(maxlen=64)   # 게시한 일 스레드 → 이벤트 고리 (realtime.put 은 고리에서만)
+
+    def announce():
+        """새로 등록한 판마다 그 지도를 스캔한 로봇 에이전트에 map.registered 한 번 (연결이 없으면 말 없이 버림)."""
+        realtime = getattr(app.state, 'realtime', None)
+        while registered:
+            body = registered.popleft()
+            peer = realtime.agents.get(body['robot']) if realtime is not None else None
+            if peer is not None:
+                realtime.put(peer, {key: value for key, value in body.items() if key != 'robot'})
+
     async def watch():
         while True:
             await asyncio.sleep(PUBLISH_INTERVAL_S)
             try:
                 await asyncio.to_thread(publish_all)
             except Exception:
+                pass
+            try:
+                announce()
+            except Exception:
                 continue
 
     app.state.slam_post_watch = watch
     app.state.slam_post_publish_all = publish_all
+    app.state.slam_post_announce = announce
 
     def raise_job(exc):
         status = {'SLAM_POST_STATE_CONFLICT': 409, 'SLAM_RAW_OFFSET_CONFLICT': 409,

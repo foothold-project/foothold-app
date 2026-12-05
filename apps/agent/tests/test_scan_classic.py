@@ -411,3 +411,11 @@ def test_scan_end_restores_previous_start_gait(tmp_path, monkeypatch, runner):
     assert len(runner.keys) == sent + 1, (sink.gait_result, session.scan_restore)
     assert (runner.keys[-1]['key'], runner.keys[-1]['action']) == ('START+UP', 'StartPolicy')   # START 로 되돌림
     assert sink.gait_result['request_id'].startswith('scan-restore:') and sink.gait_result['gait'] == 'start'
+
+
+def test_map_registered_frame_only_counts_for_the_voice_cue():
+    """팀장 12/05 22:04: 서버 후처리가 끝나 지도가 앱에 등록되면 map.registered 한 장. 몸 명령 없이 받은 수만 늘린다 (음성 알림 칸)."""
+    (_, sink, _, _, session, _, _, frame), calls = scan_rig()
+    assert session.map_registered == 0
+    frame('map.registered', session_id=SID, map_version_id=FID)
+    assert session.map_registered == 1 and calls == [] and sink.gait_result is None
