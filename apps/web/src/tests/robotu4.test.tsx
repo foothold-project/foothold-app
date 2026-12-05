@@ -1901,3 +1901,26 @@ describe('W157 서버 끊김 중 로봇 탭 같은 뜻 한 곳(run10 「같은 �
     expect(heads().some((h) => /^(근무조|대기조) \d+ · 연결 끊김 1$/.test(h))).toBe(true);   // 12/02 세 칸 머리도 같은 셈   // W181: 묶음 머리는 연결된 대기 · 끊긴 로봇을 따로 셈
   });
 });
+
+describe('왼쪽 3D 칸 두 번 누름 = 화면 가득(팀장 12/06 04:32 · 발표에서 실기 동작을 크게)', () => {
+  const dbl = (el: Element) => act(() => { el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+  it('두 번 누름 · Esc · 「돌아가기」 · 다시 두 번 누름으로 돌아옴 · 3D 캔버스는 그대로 · 오른쪽 큰 보기를 켜면 꺼짐 · 단추 두 번 누름은 무시', () => {
+    mount('u-park'); serve('r7');
+    const stage = () => $('.stage3d')!, big = () => stage().hasAttribute('data-u4-stagebig');
+    const canvas = $('.stage3d canvas');
+    expect(big()).toBe(false);
+    expect(stage().getAttribute('title')).toBe('더블클릭하면 화면 가득 봅니다');
+    dbl(stage()); expect(big()).toBe(true);
+    expect($('.stage3d canvas')).toBe(canvas);   // 같은 캔버스(시점 · 3D 조작 그대로) · 다시 만들지 않음
+    expect($('[data-u4-stageback]')?.textContent).toContain('돌아가기');
+    key('keydown', 'Escape'); expect(big()).toBe(false);
+    dbl(stage()); click($('[data-u4-stageback]')!); expect(big()).toBe(false);
+    dbl(stage()); dbl(stage()); expect(big()).toBe(false);
+    dbl($('[data-u4-stageview]')!); expect(big()).toBe(false);   // 시점 단추 위 두 번 누름은 단추 몫
+    dbl(stage()); expect(big()).toBe(true);
+    dbl($('.right .views')!); expect($('.right')!.hasAttribute('data-u4-zoom')).toBe(true); expect(big()).toBe(false);   // 큰 보기는 하나만
+  });
+  it('CSS: 화면 가득 자리는 오른쪽 큰 보기(.views)와 같음 · 머리줄 아래 1920 폭', () => {
+    expect(u4css).toMatch(/\.u4 \.stage3d\[data-u4-stagebig\]\{position:fixed;left:0;top:64px;width:1920px;height:1016px/);
+  });
+});
