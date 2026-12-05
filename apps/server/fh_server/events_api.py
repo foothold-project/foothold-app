@@ -16,7 +16,7 @@ from sqlalchemy import BigInteger, Text, any_, bindparam, cast, func, or_, selec
 from sqlalchemy.dialects.postgresql import ARRAY
 from apps.contracts import models as C
 from .models import Event, Robot, Run, User
-from .record_files import (MOTIONLESS_PREFIXES, history_assets, history_poster, retained_assets, retained_clip, retained_ids,
+from .record_files import (MOTIONLESS_PREFIXES, history_assets, history_poster, retained_assets, retained_clip, retained_dir, retained_ids,
                            retained_poster, retained_scene, retained_still)
 
 EXPORT_LIMIT = 10_000
@@ -197,6 +197,10 @@ def event_for_read(row, root, allowed):
         except (OSError, KeyError, TypeError, ValueError):
             pass
         try:
+            # Most events keep no media: one directory check instead of each helper's realpath walk
+            # (12/06 8830: the records list spent its time in resolve() on the ntfs3 files root).
+            if not retained_dir(root, row).is_dir():
+                raise FileNotFoundError
             clip = retained_clip(root, row)
             if clip is not None:
                 data['retained_clip'] = True

@@ -97,6 +97,15 @@ def test_keeper_rests_a_robot_that_cannot_start_instead_of_opening_a_slot_every_
     assert 1 <= len(mine) <= 3, mine   # 12 분 · 5 분 쉬기 (전에는 30 초 틱마다 하나)
 
 
+def test_keeper_rests_a_robot_whose_start_had_no_recording_room(demo, seeded, monkeypatch):
+    """12/06 8830: 실행 기록 줄이 차 시작이 RECORDING_UNAVAILABLE 로 거절되자 쉬기 없이 틱마다 새 칸을 열어
+    K-03 에 실패 칸 408 개 (04:06~04:45) 가 쌓였다. 이 거절도 시작 실패라 SEAT_COOLDOWN 동안 쉰다."""
+    monkeypatch.setenv('FH_DUTY_SEATS', '1')
+    run_seats(demo, seeded, minutes=12, refuse='RECORDING_UNAVAILABLE')
+    mine = [s for s in seat_slots(seeded) if s[0] == 'mine' and s[1] == 'CONFIRMED']
+    assert 1 <= len(mine) <= 3, mine
+
+
 def test_a_just_opened_patrol_slot_counts_as_a_patrol_before_it_is_claimed(demo, seeded):
     """12/06 00:34 격리 14 대: 연 칸이 시작 기계를 기다리는 몇 초 동안 순찰로 세지 않아 배정기가 1 초 틱마다 다른 로봇에 칸을
     하나씩 더 열었다 (순찰 9 대). 잡기 전 (run_state 없음) 칸도 그 로봇의 순찰이다."""
