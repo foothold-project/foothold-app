@@ -7,7 +7,8 @@ Same settings as the Jetson run-v8-level map and the 12/04 scan comparison
                                               HESAI cloud to velodyne layout and the gyro turned into the HESAI frame
     place <prepared bag> <Point-LIO record> <out> <l1l2|hesai> <yaml>
                                               every raw scan placed at the Point-LIO pose (per-point time),
-                                              leveled on the floor plane of the first 2 s (Jetson level_out)
+                                              leveled on the floor plane of the first 2 s (Jetson level_out),
+                                              then turned about z so the walls run along x and y
 
 Outputs of place: points.bin (float32 x y z, leveled, floor = z 0) · traj.txt (t x y z qx qy qz qw, 5 Hz) ·
 place.json (sensor, tilt, counts).
@@ -207,6 +208,32 @@ def level(P, T, traj, up, first=2.0):
     return P, traj, float(np.degrees(np.arccos(np.clip(n[2], -1, 1))))
 
 
+def square(P, traj, band=(0.25, 1.6), cell=0.05):
+    """Turn about z so the walls run along x and y (12/05: maps sat 35° (Go2 X) · 13° (EDU L1) off the screen axes).
+    The yaw whose wall-height points pile into the sharpest x and y histograms wins (indoor walls meet at right angles)."""
+    W = P[(P[:, 2] > band[0]) & (P[:, 2] < band[1]), :2]
+    if len(W) < 500:
+        return P, traj, 0.0
+    W = W[np.random.default_rng(0).permutation(len(W))[:300_000]] - W.mean(0)
+
+    def sharp(deg):
+        a = np.radians(deg)
+        u = W @ np.array([[np.cos(a), np.sin(a)], [-np.sin(a), np.cos(a)]])
+        return sum(float((np.bincount(np.floor((u[:, k] - u[:, k].min()) / cell).astype(np.int64)) ** 2).sum()) for k in (0, 1))
+
+    coarse = np.arange(-45.0, 45.0, 0.5)
+    best = coarse[int(np.argmax([sharp(d) for d in coarse]))]
+    fine = np.arange(best - 0.5, best + 0.5, 0.05)
+    yaw = float(fine[int(np.argmax([sharp(d) for d in fine]))])
+    a = np.radians(yaw)
+    Rz = np.array([[np.cos(a), -np.sin(a), 0.0], [np.sin(a), np.cos(a), 0.0], [0.0, 0.0, 1.0]])
+    P = P @ Rz.T
+    traj = traj.copy()
+    traj[:, 1:4] = traj[:, 1:4] @ Rz.T
+    traj[:, 4:8] = quat(Rz @ q2R(traj[:, 4:8]))
+    return P, traj, yaw
+
+
 def quat(R):
     """x y z w of rotation matrices (n, 3, 3)."""
     w = np.sqrt(np.maximum(0, 1 + R[:, 0, 0] + R[:, 1, 1] + R[:, 2, 2])) / 2
@@ -229,13 +256,14 @@ def place(bag, rec, out, sensor, yaml_path):
     # The prepared bag: HESAI scans carry robot-clock stamps and relative point times only there.
     P, T = reproject(bag, CLOUD[sensor], traj, R_ext, T_ext, STRIDE[sensor])
     P, traj, tilt = level(P, T, traj, UP_HINT[sensor])
+    P, traj, yaw = square(P, traj)
     keep = np.unique(np.searchsorted(traj[:, 0], np.arange(traj[0, 0], traj[-1, 0], 1 / TRAJ_HZ)))
     os.makedirs(out, exist_ok=True)
     P.astype('<f4').tofile(os.path.join(out, 'points.bin.tmp'))
     os.replace(os.path.join(out, 'points.bin.tmp'), os.path.join(out, 'points.bin'))
     np.savetxt(os.path.join(out, 'traj.txt'), traj[keep], fmt='%.6f')
     info = dict(sensor=sensor, cloud_topic=CLOUD[sensor], stride=STRIDE[sensor], points=int(len(P)),
-                poses=int(len(traj)), leveled_deg=round(tilt, 2), duration_s=round(float(traj[-1, 0] - traj[0, 0]), 1))
+                poses=int(len(traj)), leveled_deg=round(tilt, 2), squared_deg=round(yaw, 2), duration_s=round(float(traj[-1, 0] - traj[0, 0]), 1))
     with open(os.path.join(out, 'place.json'), 'w') as handle:
         json.dump(info, handle)
     print(json.dumps(info))
