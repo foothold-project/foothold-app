@@ -2,7 +2,7 @@
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BOX_TTL_MS, DetectOverlay, boxText, detectOf, useDetect } from '../detectboxes';
+import { BOX_TTL_MS, DetectOverlay, boxText, detectOf, tagSpot, useDetect } from '../detectboxes';
 import { FakeWS } from './fakeWs';
 
 const frame = (boxes: unknown[], extra: object = {}) => ({ t: 'media.detect', version: 'media/1', robot: 'r7', epoch: 1, episode_id: null,
@@ -43,6 +43,32 @@ describe('앞 카메라 박스', () => {
     expect(svg.textContent).toContain('가방 · 2.1 m');
     act(() => vi.advanceTimersByTime(BOX_TTL_MS + 10));
     expect(box.querySelector('svg[data-detect]')).toBeNull();
+  });
+
+  // Codex final5 막음 3: 큰 칸 그림은 cover(u4.css) 인데 박스는 meet 로 놓여 가방을 놓쳤다. 박스는 옆 그림이 실제로 쓰는 맞춤을 따른다
+  it('옆 카메라 그림이 cover 면 박스도 slice(같은 잘림) · contain 이면 meet · 그림이 바뀌면 따라 바뀜', () => {
+    const d = { w: 480, h: 360, boxes: [bag], at: 0, ms: 0 };
+    const Pane = ({ fit }: { fit: 'cover' | 'contain' }) => createElement('div', { className: 'mapv' },
+      createElement('img', { className: 'dv-video', alt: '카메라', style: { width: '100%', height: '100%', objectFit: fit } }), createElement(DetectOverlay, { d }));
+    act(() => root.render(createElement(Pane, { fit: 'cover' })));
+    const svg = box.querySelector<SVGSVGElement>('svg[data-detect]')!;
+    expect(svg.getAttribute('preserveAspectRatio')).toBe('xMidYMid slice');
+    expect(svg.dataset.detectFit).toBe('cover');
+    act(() => root.render(createElement(Pane, { fit: 'contain' })));
+    expect(svg.getAttribute('preserveAspectRatio')).toBe('xMidYMid meet');
+    act(() => root.render(createElement(DetectOverlay, { d, fit: 'cover' })));   // 그림이 없으면 받은 fit
+    expect(box.querySelector('svg[data-detect]')!.getAttribute('preserveAspectRatio')).toBe('xMidYMid slice');
+  });
+
+  // 팀장 확인(final5 03 프레임): 박스 위가 칸 위 보기 단추 줄에 붙으면 이름표가 그 뒤에 가려 읽을 수 없었다 → 박스 안 위 · 아래로
+  it('이름표: 박스 위가 비면 위 · 보기 단추 줄에 걸리면 박스 안 위 · 그것도 걸리면 박스 안 아래 · 잘린 왼쪽은 보이는 범위로 당김', () => {
+    const box = { x0: 40, y0: 10, x1: 200, y1: 180 }, all = { x0: 0, y0: 0, x1: 480, y1: 360 };
+    expect(tagSpot({ ...box, y0: 100 }, 60, 24, { vis: all, avoid: [] }, 480, 360)).toEqual({ x: 40, y: 76 });   // 위
+    expect(tagSpot(box, 60, 24, { vis: all, avoid: [] }, 480, 360)).toEqual({ x: 40, y: 10 });   // 칸 위 끝 = 박스 안 위
+    const bar = { x0: 0, y0: 0, x1: 300, y1: 40 };   // 보기 단추 줄(그림 좌표)
+    expect(tagSpot({ ...box, y0: 20 }, 60, 24, { vis: all, avoid: [bar] }, 480, 360)).toEqual({ x: 40, y: 156 });   // 안 위도 걸림 → 안 아래
+    expect(tagSpot({ ...box, y0: 50 }, 60, 24, { vis: all, avoid: [bar] }, 480, 360)).toEqual({ x: 40, y: 50 });   // 안 위는 비어 있음
+    expect(tagSpot({ ...box, x0: 10 }, 60, 24, { vis: { x0: 33, y0: 0, x1: 447, y1: 360 }, avoid: [] }, 480, 360).x).toBe(33);   // cover 로 잘린 왼쪽
   });
 
   it('서버에 탐지가 없으면 (4404) 다시 붙지 않는다', () => {

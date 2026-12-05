@@ -20,6 +20,10 @@ job, then exits. External tools are configured, never guessed:
     FH_SLAM_GLIM_CMD     argv prefix; called as  <cmd> <bag_dir> <config_dir> <dump_dir>
                          (template: apps/server/slam/run_glim.sh). Used only without FH_SLAM_POINTLIO_CMD:
                          on the Unitree L2 its IMU mixes frames and GLIM diverges (scan-cmp-1204)
+    Unitree L1 · L2 recordings (no HESAI topic) never go to GLIM (Codex final5 block 2): without
+    FH_SLAM_POINTLIO_CMD they take the bundled run_pointlio.sh, and the refine defaults to the bundled
+    run_refine.sh unless FH_SLAM_REFINE_CMD=off. FH_SLAM_MAP_TOOL=glim keeps the old GLIM path (explicit only).
+    deploy/setup_slam_refine.sh writes these lines and builds the refine Python.
     FH_SLAM_GLIM_CONFIG  GLIM config folder (default apps/server/slam/glim_go2_l2)
     FH_SLAM_SPLAT_CMD    argv prefix; called as  <cmd> <bag_dir> <dump_dir> <out_ply>
                          (template: apps/server/slam/train_splat.py). Unset → SPLAT SKIPPED (미구현)
@@ -50,6 +54,8 @@ DEFAULT_POINTLIO_CONFIG = REPO / 'apps' / 'server' / 'slam' / 'pointlio'
 POINTLIO_REACH_M = 3.0          # 3D model: points this close (xy) to the walked path
 POINTLIO_BAND_M = (-0.3, 2.5)   # and this high above the local floor
 POINTLIO_MIN_FILL = 8           # 16 cm of a wall's height filled (2 cm slices) before a 5 cm cell is an obstacle
+DEFAULT_POINTLIO_CMD = REPO / 'apps' / 'server' / 'slam' / 'run_pointlio.sh'
+DEFAULT_REFINE_CMD = REPO / 'apps' / 'server' / 'slam' / 'run_refine.sh'
 HESAI_TOPIC = '/lidar_points'   # HESAI XT16 on the Chosun EDU: the cleanest map of the 12/04 comparison
 RESOLUTION = 0.05
 MAX_POINTS = 500_000
@@ -367,6 +373,31 @@ def glb_points(points, colors, mesh=None, floor=0.0):
 def _command(name):
     value = os.environ.get(name, '').strip()
     return shlex.split(value) if value else None
+
+
+def refine_command():
+    """The refine after Point-LIO: FH_SLAM_REFINE_CMD, the bundled run_refine.sh when unset, None when 'off'."""
+    if os.environ.get('FH_SLAM_REFINE_CMD', '').strip().lower() == 'off':
+        return None
+    return _command('FH_SLAM_REFINE_CMD') or [str(DEFAULT_REFINE_CMD)]
+
+
+def unitree_lidar(raw):
+    """True when the uploaded recording is a Unitree L1 · L2 one (no HESAI topic). Unreadable: False (old path)."""
+    try:
+        dbs = _bag_dbs(raw)
+        return bool(dbs) and lidar_kind(dbs[0]) == 'l1l2'
+    except (OSError, sqlite3.DatabaseError, StageError):
+        return False
+
+
+def pointlio_command(raw):
+    """FH_SLAM_POINTLIO_CMD, else the bundled run_pointlio.sh for a Unitree L1 · L2 recording (GLIM diverges on
+    it · scan-cmp-1204), unless FH_SLAM_MAP_TOOL=glim. None = the GLIM path."""
+    cmd = _command('FH_SLAM_POINTLIO_CMD')
+    if cmd is not None or os.environ.get('FH_SLAM_MAP_TOOL', '').strip().lower() == 'glim':
+        return cmd
+    return [str(DEFAULT_POINTLIO_CMD)] if unitree_lidar(raw) else None
 
 
 _TOOL_PGID = None                 # process group of the tool running now (job child only)
@@ -876,10 +907,10 @@ def stage_glim(folder, job):
     raw, dump = folder / 'raw', folder / 'work' / 'dump'
     if job['input_kind'] == 'glim_dump':
         return raw, 'SKIPPED'
-    pointlio = _command('FH_SLAM_POINTLIO_CMD')
+    pointlio = pointlio_command(raw)
     if pointlio is not None:
         out, result = stage_pointlio(folder, job, pointlio)
-        return choose_legtilt(folder, job, out, _command('FH_SLAM_REFINE_CMD')), result
+        return choose_legtilt(folder, job, out, refine_command()), result
     cmd = _command('FH_SLAM_GLIM_CMD')
     if cmd is None:
         raise StageError('GLIM_UNAVAILABLE', 'GLIM 후처리 도구가 이 서버에 설정되지 않았습니다 (FH_SLAM_GLIM_CMD).')
@@ -1302,7 +1333,7 @@ def job_timeout():
     glim = float(os.environ.get('FH_SLAM_GLIM_TIMEOUT_S', 3600))
     splat = float(os.environ.get('FH_SLAM_SPLAT_TIMEOUT_S', 5400))
     # twice: the leg tilt fix on and off both go through it (choose_legtilt)
-    refine = 2 * float(os.environ.get('FH_SLAM_REFINE_TIMEOUT_S', 3600)) if _command('FH_SLAM_REFINE_CMD') else 0.0
+    refine = 2 * float(os.environ.get('FH_SLAM_REFINE_TIMEOUT_S', 3600)) if refine_command() else 0.0
     return float(os.environ.get('FH_SLAM_JOB_TIMEOUT_S', glim + refine + splat + 1800))
 
 

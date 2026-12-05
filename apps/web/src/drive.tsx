@@ -24,6 +24,7 @@ import { LATCH_LINE, UNLOCK_WAIT_LINE, latchLine, unsureStopLine } from './stopc
 import { COMBO_BLOCK, DriveView, FeedNone, UNLOCK_WAIT_MS, refusedText, stopConfirmed, allowedAxes, axesOf, command, isSettings, permitted, REAL_WAIT, SIDE_BLOCK, TABLE, tokStick, unknownCombo, type Tok } from './serverdrive';
 import { BODY_FAULT, MEDIA_FAULT, closedText, driveFeedText, hasPicture, quietFeed, useDepthFeed, useDriveFeed, useFeedClock, type DriveFeed } from './drivemedia';
 import { LidarMap, onBoard } from './lidarmap';
+import { useLiveSplat } from './livesplat';
 import { EmptyArt } from './emptyart';
 import type { GaitName, OrgSettings, ScreenAction } from '../../contracts/ts';
 import { beforeRun } from './screens/u4/route';
@@ -369,7 +370,8 @@ function Screen(c: Ctx) {
   // 4 판 작은 칸 보기(mai 09:05): 3D 는 늘(지도 없는 로봇도 · PC 로봇 탭 뒤 2 m 3D) · 라이다는 3D 점 판(바닥 · 모형 · 빈 칸 없음) · 깊이는 서버가 보내는 실기만 · 지도는 승인 판이 있을 때만
   // 깊이 = 시뮬도(PC 로봇 탭과 같은 몸 깊이 · 점검 1946) · 지도 = 임무 전이라도 로봇이 선 승인 판이 있으면(PC 임무 전 지도와 같음 · 점검 1946)
   const atMap = !!(l.state?.location ?? r.location)?.map_version_id;
-  const subHas: P4Sub[] = (['lidar', 'depth', 'map', '3d'] as P4Sub[]).filter((v) => v !== 'map' || !noMap || atMap);
+  // 실기는 지도 · 위치가 없어도 「지도」 를 늘 연다(팀장 · Codex final5b): 큰 지도 칸이 빈 3D(Go2 원점 · 3DGS 배경 · mapNone)로 열림. 시뮬 · 데모는 옛 규칙
+  const subHas: P4Sub[] = (['lidar', 'depth', 'map', '3d'] as P4Sub[]).filter((v) => v !== 'map' || !noMap || atMap || !r.sim);
   const subv: P4Sub = subPick && subHas.includes(subPick) ? subPick : '3d';
   const fs = { rgb: useDriveFeed(r.id, 'rgb', see, !!r.sim, r.demo === true), lidar: useDriveFeed(r.id, 'lidar', see, !!r.sim, r.demo === true), depth: useDepthFeed(r.id, see && (!r.sim || view === 'depth' || (PHONE_V4.on && subv === 'depth' && view === 'rgb')), !!r.sim, r.demo === true) };   // 실기 = 라이다 · 깊이 늘 받음(RB13 · 작은 칸에 무엇을 골랐든)
   useFeedClock(see);   // 시뮬은 drivemedia simMedia 가 켜질 때만(S9)   // 판이 멈춰도(소켓은 열림) 2 초 뒤 «마지막 그림» — PC 와 같은 시계
@@ -695,7 +697,9 @@ function Screen(c: Ctx) {
   // 빈 상태 카드 = 지도 탭 빈 층과 같은 map 그림만(팀장 12:29 같은 그림 · W165). 글 없음(W171 · 빈 상태 글 금지) · 읽기 도구에는 「지도 없음」
   // 스캔 겹 · 고르기가 떠 있는 동안(scanOn)은 빈 상태 카드 없이 바탕만: 쌓이는 지도는 겹의 작은 지도 칸(W153 · mai 08:30 · 빈 상태 글 금지)
   // 팀장 12/05 22:00: 지도가 없으면 「지도 없음」 그림 대신 우리 격자 바닥 빈 3D 공간에 Go2 모형(받은 자세) · 라이다 점(PC 로봇 탭 지도 칸과 같음)
-  const mapNone = scanOn && !lidarOn ? null : <div className="u1-l3" data-u1-map-none data-u1-map3d><LidarMap feed={fs.lidar} empty="" start="3d" bare real={!r.sim} go2={poseLast(r.id)} /></div>;
+  // 지도 없는 실기의 폰 지도 칸 배경도 PC 와 같은 카메라 3DGS(livesplat.ts · Codex final5 막음 1). 큰 지도가 떠 있고 그릴 현장 지도가 없을 때만 묻는다
+  const liveSplat = useLiveSplat(r.id, !r.sim && mapBig && !(mapRun ? mis : home));
+  const mapNone = scanOn && !lidarOn ? null : <div className="u1-l3" data-u1-map-none data-u1-map3d data-u1-livesplat={liveSplat ? liveSplat.byteLength / 32 : undefined}><LidarMap feed={fs.lidar} empty="" start="3d" bare real={!r.sim} go2={poseLast(r.id)} splat={liveSplat} /></div>;
   // 시안 u1_7 · u1_8 · u1_9: 정지가 닿지 않음 · 서버 끊김 · 리모컨 우선이면 조이스틱 · 동작 줄을 접는다(정지 잠금 u1_3 과 같은 visibility · 부품은 붙어 있음)
   const waitStop = stopWaiting(r, l), fold = waitStop || down || !!remote;
   const saysRef = useSaysFloor();
