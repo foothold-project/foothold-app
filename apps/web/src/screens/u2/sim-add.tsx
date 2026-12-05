@@ -63,8 +63,14 @@ export const worldEnv = (w: SimWorld): SimEnv | 'site' => { const e = (w as { en
 /** 그 환경의 세계. 같은 환경이 둘이면 지도 탭 렌더가 있는 우리 세계 먼저(장애물 = 장애물 경기장 · 팀장 12/03 12:07) */
 /** 장애물 = 우리 장애물 경기장만(팀장 12/04 00:23 「우리가 새로 만든 장애물 지도가 아님」): 옛 sim_obstacles(흰 상자 「장애물 · 바닥」)로 넘어가지 않고, 경기장이 목록에 없으면 칩이 꺼지고 까닭 한 줄 */
 export const envWorld = (env: SimEnv, worlds: SimWorld[]) => { const all = worlds.filter((w) => worldEnv(w) === env); const ours = all.find((w) => SIM_RENDER[w.id.split('/')[0]]); return env === 'obstacles' ? ours : ours ?? all[0]; };
+/** 장애물 칩의 지도들: 경기장 먼저, 그다음 무너진 집(팀장 12/05 18:11 「무너진 집은 장애물 환경에 등록」). 옛 sim_obstacles 는 넣지 않음(12/04 00:23) */
+export const OBSTACLE_MAPS = ['obstacle_arena', 'collapsed_house_v2'];
+export const envWorlds = (env: SimEnv, worlds: SimWorld[]): SimWorld[] => {
+  if (env !== 'obstacles') { const first = envWorld(env, worlds); return first ? [first] : []; }
+  return OBSTACLE_MAPS.map((id) => worlds.find((w) => worldEnv(w) === 'obstacles' && w.id.split('/')[0] === id)).filter((w): w is SimWorld => !!w);
+};
 /** 지도 칩에 안 보일 세계: 환경 칩 세계(빈 공간 · 장애물 · 경기장) */
-const ENV_WORLDS = new Set(['sim_empty', 'sim_obstacles', 'obstacle_arena']);
+const ENV_WORLDS = new Set(['sim_empty', 'sim_obstacles', 'obstacle_arena', 'collapsed_house_v2']);
 export const NAME_MAX = 128;
 /** 이름을 비우면 붙는 이름(팀장 11/30 20:50 · 12/02 14:30 A2): 서버 auto_name(조직의 다음 K-번호). 칸의 흐린 글은 지금 보이는 이름으로 짐작한 다음 번호 */
 export const nextK = (names: string[]) => `K-${String(Math.max(0, ...names.map((n) => /^K-(\d+)$/.exec(n.trim())?.[1]).filter(Boolean).map(Number)) + 1).padStart(2, '0')}`;
@@ -148,7 +154,7 @@ export function SimAdd({ close, done, cancel, names = [], tidy }: {
   const [uncertain, setUncertain] = useState(false), [excluded, setExcluded] = useState<string[]>([]);
   const [limited, setLimited] = useState('');
   const [startPick, setStartPick] = useState(''), [xs, setXs] = useState(''), [ys, setYs] = useState('');
-  const [env, setEnv] = useState<SimEnv | ''>('');
+  const [env, setEnv] = useState<SimEnv | ''>(''), [envMap, setEnvMap] = useState('');
   const [mapPage, setMapPage] = useState(0);   // 지도 카드 쪽(한 쪽 = 칸에 온전히 들어가는 한 줄 MAP_PER 장)
   const envWhy = useId(), makeWhy = useId(), mapLockedWhy = useId();
   const [board, setBoard] = useState<{ id: string; v?: MapVersion; why?: string } | null>(null);
@@ -193,7 +199,8 @@ export function SimAdd({ close, done, cancel, names = [], tidy }: {
   const live = new Set(places.flatMap(({ building }) => [building.id, building.sim_world_id ?? '']).filter(Boolean));
   const sites = worlds.filter((w) => worldEnv(w) === 'site' && !ENV_WORLDS.has(w.id.split('/')[0])
     && (!places.length || live.has(w.id.split('/')[0]) || live.has(w.map_id ?? '')));
-  const environments = { empty: envWorld('empty', worlds), obstacles: envWorld('obstacles', worlds) };
+  const obstacleMaps = envWorlds('obstacles', worlds);
+  const environments = { empty: envWorld('empty', worlds), obstacles: obstacleMaps.find((w) => w.id === envMap) ?? obstacleMaps[0] };
   const site = sites.find((w) => w.id === siteId) ?? sites[0];
   // 지도 탭에 등록된 시뮬 세계(빈 공간 · 장애물은 위 칩) 가운데 서버 목록(sites)에 없는 것 = 회색 잠금 카드(기존 .addf-map:disabled)
   const served = new Set(sites.flatMap((w) => [w.id.split('/')[0], w.map_id ?? '']));
@@ -356,7 +363,7 @@ export function SimAdd({ close, done, cancel, names = [], tidy }: {
           <div className="addf-fl" role="group" aria-label="환경">{ENVS.map((e) => {
             const w = environments[e.value];
             return <button key={e.value} type="button" className="addf-chip" aria-pressed={env === e.value} aria-describedby={!w ? unavailableDescription : undefined} disabled={locked || !w} data-sim-env-chip={e.value}
-              onClick={() => { setEnv(e.value); setSpawn(''); setMessage(''); }}>{e.label}</button>;
+              onClick={() => { setEnv(e.value); setEnvMap(''); setSpawn(''); setMessage(''); }}>{e.label}</button>;
           })}
             <button type="button" className="addf-chip" aria-pressed={!env && !!sites.length} aria-describedby={!sites.length ? unavailableDescription : undefined} disabled={locked || !sites.length} data-sim-site-chip
               onClick={() => pickSite(site?.id ?? '')}>지도</button></div>
@@ -364,9 +371,12 @@ export function SimAdd({ close, done, cancel, names = [], tidy }: {
         </div>
         {env && world && <div className="addf-field" data-sim-maps data-sim-env-map={env}><span className="addf-lab">지도</span>
           {/* 환경을 골라도 지도 칸 자리 그대로(팀장 12/07 「레이아웃 변경 없음」): 그 환경 세계 카드 하나(고른 상태) */}
-          <div className="addf-maps" role="group" aria-label="지도"><button type="button" className="addf-map" aria-pressed disabled={locked} data-sim-map={world.id}>
-            {env === 'empty' ? <span className="addf-map-lidar" aria-hidden="true" data-sim-empty-lidar><LidarMap feed={NO_POINTS} empty="" small /></span> : <SimMapThumb id={floor?.map_version_id} load={loadVersion} world={world.id} />}
-            <span>{env === 'empty' ? ENVS[0].label : titleOf(world, floor)}</span></button></div></div>}
+          {/* 장애물은 지도 카드가 여럿일 수 있음(경기장 · 무너진 집): 같은 카드 줄에 나란히, 고른 것만 눌림 */}
+          <div className="addf-maps" role="group" aria-label="지도">{(env === 'obstacles' ? obstacleMaps : [world]).map((w) => {
+            const on = w.id === world.id, f = on ? floor : previewFloor(w);
+            return <button key={w.id} type="button" className="addf-map" aria-pressed={on} disabled={locked} data-sim-map={w.id} onClick={() => { if (!on) { setEnvMap(w.id); setSpawn(''); setMessage(''); } }}>
+              {env === 'empty' ? <span className="addf-map-lidar" aria-hidden="true" data-sim-empty-lidar><LidarMap feed={NO_POINTS} empty="" small /></span> : <SimMapThumb id={f?.map_version_id} load={loadVersion} world={w.id} />}
+              <span>{env === 'empty' ? ENVS[0].label : titleOf(w, f)}</span></button>; })}</div></div>}
         {!env && (sites.length > 0 || lockedMaps.length > 0) && <div className="addf-field" data-sim-maps><span className="addf-lab">지도</span>
           {(() => { const cards = [...sites.map((w) => {
             const thumb = previewFloor(w)?.map_version_id;

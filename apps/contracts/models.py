@@ -252,7 +252,7 @@ class Battery(Contract):
 # Sim worlds whose observations carry a floor context; the only world-to-floor table.
 SIM_WORLD_FLOORS = {'v5_building': ('l1', 'l2'), 'plant_a': ('l1', 'l2', 'l3'), 'warehouse': ('f1',), 'factory_site': ('f1',),
                     'sim_empty': ('f1',), 'sim_obstacles': ('f1',), 'terrain_course': ('f1',),
-                    'obstacle_arena': ('f1',), **{world: ('f1',) for world in (
+                    'obstacle_arena': ('f1',), 'collapsed_house_v2': ('f1',), **{world: ('f1',) for world in (
                         'site_factory_f2', 'site_factory_roof', 'site_tunnel_a', 'site_tunnel_b',
                         'site_overseas_ground', 'site_overseas_pipes')}}
 # Field-map worlds (owner-0124 sim-worlds-0451): one MuJoCo world per approved field map, same world metres.
@@ -261,8 +261,9 @@ SIM_SITE_WORLDS = ('site_factory_f2', 'site_factory_roof', 'site_tunnel_a', 'sit
 # Environment worlds (app-design 11/30 chip): everything else is a site world. No stairs or steps.
 # terrain_course (지형 코스): 학습 지형 판을 걸어 보는 시험 자리, 임무 배정 공간이 아님 (팀장 12/02 12:42 장애물 경기장과 같은 성격).
 # obstacle_arena (장애물 경기장): 「장애물」 칩이 고르는 세계 (팀장 12/03 12:07 · 같은 env 면 웹이 이것을 먼저 씀).
+# collapsed_house_v2 (무너진 집): 「장애물」 칩의 두 번째 지도 (팀장 12/05 18:11 「무너진 집 시뮬 · 근무조 고정」 · 품질은 나중).
 SIM_WORLD_ENVS = {'sim_empty': 'empty', 'sim_obstacles': 'obstacles', 'obstacle_arena': 'obstacles',
-                  'terrain_course': 'course'}
+                  'collapsed_house_v2': 'obstacles', 'terrain_course': 'course'}
 
 
 class FloorContext(Contract):
@@ -277,7 +278,8 @@ class FloorContext(Contract):
     epoch: int = Field(ge=0, strict=True)
     floor_rev: int = Field(ge=0, strict=True)
     world_id: Literal['v5_building', 'plant_a', 'warehouse', 'factory_site', 'sim_empty', 'sim_obstacles', 'terrain_course', 'obstacle_arena',
-                      'site_factory_f2', 'site_factory_roof', 'site_tunnel_a', 'site_tunnel_b', 'site_overseas_ground', 'site_overseas_pipes']
+                      'site_factory_f2', 'site_factory_roof', 'site_tunnel_a', 'site_tunnel_b', 'site_overseas_ground', 'site_overseas_pipes',
+                      'collapsed_house_v2']
     building_id: UUID
     spawn_floor_id: Literal['l1', 'l2', 'l3', 'f1']
     current_floor_id: Literal['l1', 'l2', 'l3', 'f1'] | None
@@ -5421,7 +5423,8 @@ class SimRemove(Contract):
 class SimMapBinding(Contract):
     """Server-verified canonical GT registration; PNG and PGM hashes are distinct."""
     world_id: Literal['v5_building', 'plant_a', 'warehouse', 'factory_site', 'sim_empty', 'sim_obstacles', 'terrain_course', 'obstacle_arena',
-                      'site_factory_f2', 'site_factory_roof', 'site_tunnel_a', 'site_tunnel_b', 'site_overseas_ground', 'site_overseas_pipes']
+                      'site_factory_f2', 'site_factory_roof', 'site_tunnel_a', 'site_tunnel_b', 'site_overseas_ground', 'site_overseas_pipes',
+                      'collapsed_house_v2']
     building_id: UUID
     ros_building_id: str = Field(min_length=1, max_length=64)
     ros_floor_id: Literal['l1', 'l2', 'l3', 'f1']

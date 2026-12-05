@@ -933,7 +933,7 @@ export interface FloorContext {
   run_id: string;
   epoch: number;
   floor_rev: number;
-  world_id: "v5_building" | "plant_a" | "warehouse" | "factory_site" | "sim_empty" | "sim_obstacles" | "terrain_course" | "obstacle_arena" | "site_factory_f2" | "site_factory_roof" | "site_tunnel_a" | "site_tunnel_b" | "site_overseas_ground" | "site_overseas_pipes";
+  world_id: "v5_building" | "plant_a" | "warehouse" | "factory_site" | "sim_empty" | "sim_obstacles" | "terrain_course" | "obstacle_arena" | "site_factory_f2" | "site_factory_roof" | "site_tunnel_a" | "site_tunnel_b" | "site_overseas_ground" | "site_overseas_pipes" | "collapsed_house_v2";
   building_id: string;
   spawn_floor_id: "l1" | "l2" | "l3" | "f1";
   current_floor_id: "l1" | "l2" | "l3" | "f1" | null;
@@ -5565,7 +5565,7 @@ export interface SimFailureDetail {
 }
 
 export interface SimMapBinding {
-  world_id: "v5_building" | "plant_a" | "warehouse" | "factory_site" | "sim_empty" | "sim_obstacles" | "terrain_course" | "obstacle_arena" | "site_factory_f2" | "site_factory_roof" | "site_tunnel_a" | "site_tunnel_b" | "site_overseas_ground" | "site_overseas_pipes";
+  world_id: "v5_building" | "plant_a" | "warehouse" | "factory_site" | "sim_empty" | "sim_obstacles" | "terrain_course" | "obstacle_arena" | "site_factory_f2" | "site_factory_roof" | "site_tunnel_a" | "site_tunnel_b" | "site_overseas_ground" | "site_overseas_pipes" | "collapsed_house_v2";
   building_id: string;
   ros_building_id: string;
   ros_floor_id: "l1" | "l2" | "l3" | "f1";
