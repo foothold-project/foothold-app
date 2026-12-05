@@ -290,21 +290,24 @@ def test_quarantine_moves_original_and_fails_current_run(r,tmp_path):
 
 
 @pytest.mark.parametrize('simulation', [True, False])
-def test_late_quarantine_after_failed_run_latches_real_only(r, simulation):
-    """12/05 K-02: RUN_STARTED 격리로 실행이 FAILED 로 선 뒤 같은 실행의 늦은 거절 (PREPARING · MOVING · FAILED 보고) 이
-    시뮬을 STOP 으로 잠갔다. 시뮬 · 데모는 앱 STOP · 음성 STOP 만 잠근다. 실기는 그대로 잠근다."""
+def test_quarantine_fails_run_without_stop_latch(r, simulation):
+    """팀장 규칙: STOP 잠금은 앱 STOP · 음성 STOP 만. 격리 거절은 지금 실행을 FAILED 로 끝내고 0 에 세우기만 (실기 · 시뮬 같음).
+    12/05 K-02: 이미 멈춘 뒤 늦게 온 같은 실행의 거절 (PREPARING · MOVING · FAILED 보고) 셋이 STOP 셋으로 잠갔다.
+    예전 단언 (실기는 늦은 거절에 잠금) 은 이 규칙으로 바뀜. 다음 실행은 recording_rejected 가 그대로 막는다."""
     b=start(r)
     r.runs.nav.intent(b,(.6,0,0));r.hub.tick()
     drain(r.runs.journal)
     observer=Observer(r.hub);observer.connect()
     first,second=r.runs.journal.replay()[:2]
     assert first['code']=='RUN_STARTED'
-    observer.receive(rejected(first))
-    assert r.runs.snapshot()['status']=='FAILED' and not r.hub.session.core.latch
-    drain(r.runs.journal)
     r.hub.simulation=simulation
+    observer.receive(rejected(first))
+    assert r.runs.snapshot()['status']=='FAILED' and r.runs.snapshot()['fail_code']=='RECORDING_REJECTED'
+    assert not r.hub.session.core.latch and r.outputs[-1].velocity==Z
+    drain(r.runs.journal)
     observer.receive(rejected(second))
-    assert bool(r.hub.session.core.latch) is (not simulation)
+    assert not r.hub.session.core.latch
+    assert r.runs.recording_rejected
 
 
 def test_unmatched_quarantine_does_not_invent_ack_or_stop(r):

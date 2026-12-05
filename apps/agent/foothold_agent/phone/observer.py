@@ -603,9 +603,7 @@ class Observer:
                 self._replay = [m for m in self._replay if (m.get('agent_instance_id'), m.get('report_seq')) != quarantined]
                 runs.outgoing = [m for m in runs.outgoing if (m.get('agent_instance_id'), m.get('report_seq')) != quarantined]
                 if runs.active:
-                    runs._halt('FAILED', 'RECORDING_REJECTED')
-                elif runs.hub.simulation is not True:
-                    # 시뮬 · 데모는 잠그지 않는다 (팀장: 잠금은 앱 STOP · 음성 STOP 만 · scenario_run._halt 와 같은 규칙).
-                    # 실행은 위 _halt 로 이미 0 에 섰다. 12/05 K-02: RUN_STARTED 격리 뒤 늦게 온 같은 실행의 거절 셋이
-                    # STOP 셋으로 잠갔다. 실기는 그대로 잠근다.
-                    self.phone.stop()
+                    # 팀장 규칙: STOP 잠금은 앱 STOP · 음성 STOP 만. 격리 거절은 사람의 STOP 이 아니므로 실기 · 시뮬 모두
+                    # 지금 실행을 FAILED 로 끝내고 0 에 세우기만 한다 (hold: 잠금 없음). 다음 실행은 recording_rejected 가 막는다.
+                    # 이미 멈춘 뒤 늦게 온 같은 실행의 거절 (12/05 K-02 셋) 은 아무것도 하지 않는다 (예전 phone.stop() 잠금 없앰).
+                    runs._halt('FAILED', 'RECORDING_REJECTED', hold=True)
