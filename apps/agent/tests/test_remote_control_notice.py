@@ -106,6 +106,26 @@ def test_why_remote_not_repeated_within_gap_on_quick_regrab(tmp_path):
     r.close()
 
 
+def test_why_remote_dropped_by_the_speaker_is_given_back(tmp_path):
+    """e93fbe149 3 번 (12/05 「켜진 뒤 한 번」 규칙 위): 스피커가 거절한 리모컨 말은 낸 것이 아니다. 막음 시간 뒤 다시 한 번, 그 뒤는 없음."""
+    r, io, actor = voice_rig(tmp_path, ['why-remote'])
+    io.gate.set()
+    io.fail = 1
+    r.ready_said, r.periodic_at = True, r.now()
+    actor.state.update(remote=False)
+    r.feed(sound.CUE_TICK)
+    actor.state.update(remote=True)
+    r.feed(sound.CUE_TICK)
+    wait_for(lambda: not r._speaking() and not io.fail)
+    assert io.played == [] and not r.remote_said
+    r.cue_at.clear()                               # 막음 시간 (CUE_GAP_S) 이 지난 뒤
+    for _ in range(3):
+        r.feed(sound.CUE_TICK)
+        wait_for(lambda: not r._speaking())
+    assert io.played == ['why-remote'] and r.remote_said
+    r.close()
+
+
 def test_session_actor_reports_remote_cue():
     from foothold_agent.voice.actor import SessionActor
     now, sink, normal, emergency, session, client, _, frame = drive_rig()

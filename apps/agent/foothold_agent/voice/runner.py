@@ -616,10 +616,12 @@ class Runner:
                               *self._link_battery(now, prev)):
             # 같은 조각에 바뀐 것은 모두 차례대로 (다음 조각에서는 바뀜이 안 보여 놓친다)
             if changed and self.now() - self.cue_at.get(name, float('-inf')) >= CUE_GAP_S:
-                self._cue(name)
-                said = True
                 if name == 'remote':
                     self.remote_said = True
+                    self._cue(name, done=self._remote_played)
+                else:
+                    self._cue(name)
+                said = True
         if said:
             return
         if self.act_next is not None:
@@ -634,6 +636,12 @@ class Runner:
             return
         if self.ready_said:  # 주기는 켜짐 인사부터 센다
             self._periodic(now)
+
+    def _remote_played(self, ok):
+        """리모컨 말이 끝남. 줄에서 버려졌거나 (사람 STOP 줄 비움) 스피커가 거절했으면 그 한 번을 돌려놓는다:
+        못 들은 말은 낸 것이 아니다 (e93fbe149 3 번 · 다시 내는 간격은 CUE_GAP_S)."""
+        if not ok:
+            self.remote_said = False
 
     @staticmethod
     def _mission_edges(now, prev, real):
