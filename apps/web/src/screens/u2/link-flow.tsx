@@ -19,6 +19,9 @@ const POLL_MS = 1000;
 /** QR 을 띄운 뒤 이만큼 읽히지 않으면 「로봇이 QR을 읽지 못했어요」(시안 장면 「로봇이 QR을 읽지 못했을 때」 2:59 남음 = 2 분) */
 export const UNREAD_MS = 120_000;
 const SCAN_EVERY_MS = 20_000;
+/** 로봇이 「옮기는 중 · 붙음」 을 알린 뒤 이만큼 다음 소식(붙음 · 읽음 · 돌아옴)이 없으면 멈춘 것으로 본다(register-1205).
+ *  에이전트는 nmcli 12 s + 서버 확인 5 s + 되돌리기 19 s 안에 알린다. 켜진 Wi-Fi 가 없는 Jetson(유선)은 옮기지 않고 알림 없이 그만둔다 */
+export const MOVE_STUCK_MS = 60_000;
 export const PSK_OK = (v: string) => /^[\x20-\x7e]{8,63}$/.test(v) || /^[0-9a-fA-F]{64}$/.test(v);
 /** 비밀번호 칸이 찬 것으로 볼지: 폰이 「열림」 으로 찾은 망(networks locked:false)은 빈 칸도 됨(FIX-LIST 0131 12 · MB48). 목록에 없는 망(핫스팟 · 직접 입력)은 잠김으로 본다 */
 export const pskReady = (psk: string, ssid: string, networks?: readonly { ssid: string; locked: boolean }[] | null) =>
@@ -38,6 +41,7 @@ export const T = {
   noScan: '이 폰에서는 주변 망을 읽지 못했어요. 망 이름을 직접 입력하세요.', closed: 'PC 에서 로봇 추가 창을 닫았어요.',
   badKey: '등록 QR 을 풀지 못했어요. PC 의 앱 열기 QR 을 다시 읽어 주세요.', noSetup: '이 서버는 아직 Wi-Fi QR 을 받지 않습니다.',
   noLink: '이 서버는 아직 폰 Wi-Fi 연결을 지원하지 않아요. 서버를 새 판으로 올린 뒤 다시 열어 주세요.',
+  stuck: '로봇이 Wi-Fi 를 옮기지 못했어요. 로봇이 말해 주는 6 자리를 넣어 주세요.', stuckMove: '로봇이 Wi-Fi 를 옮기지 못했어요. 로봇을 다시 켠 뒤 다시 시작하세요.',
 };
 /** 이름 제안(팀장 14:52 「시뮬 로봇 추가처럼 다음 번호 기본」): 지금 보이는 이름 가운데 가장 큰 K-번호 다음. 등록 정보 칸에서 바꿀 수 있다 */
 export const nextName = (names: string[]) => `K-${String(Math.max(0, ...names.map((n) => Number(/^K-(\d+)$/.exec(n.trim())?.[1] ?? 0))) + 1).padStart(2, '0')}`;
@@ -86,7 +90,7 @@ export function useLink({ side, keyText, cancel, name, open, read, paired, robot
   const [fault, setFault] = useState<LinkFault>(null), [why, setWhy] = useState(''), [gone, setGone] = useState('');
   const [stage, setStage] = useState<'SWITCHING' | 'JOINED' | null>(null);
   const [busy, setBusy] = useState(false), [offerExp, setOfferExp] = useState<number | null>(null), [clock, setClock] = useState(Date.now);
-  const linkRef = useRef<PairingLink | null>(null), shown = useRef<{ offer: string; at: number } | null>(null);
+  const linkRef = useRef<PairingLink | null>(null), shown = useRef<{ offer: string; at: number } | null>(null), moving = useRef<{ key: string; at: number } | null>(null);
   const done = useRef(false), confirming = useRef(false), claiming = useRef(false), halt = useRef(false), cb = useRef({ read, paired, name });
   cb.current = { read, paired, name };
 
@@ -115,9 +119,10 @@ export function useLink({ side, keyText, cancel, name, open, read, paired, robot
       if (op.signal.aborted) return;
       const exp = Date.parse(s.expires_at);
       setOfferExp(Number.isFinite(exp) ? exp : null);
+      // 로봇이 알린 Wi-Fi 진행(옮기는 중 · 붙음)은 등록 QR 에서도 보인다(register-1205: 등록은 이것 없이 「인식 기다리는 중」 만 5 분 보였다)
+      setStage(s.wifi_stage === 'SWITCHING' || s.wifi_stage === 'JOINED' ? s.wifi_stage : null);
       if (robotId) {   // Wi-Fi 바꾸기: 등록(READ → confirm)은 없다. 새 망에 붙어 서버에 다시 오면 PAIRED
         if (s.wifi_only === true && s.state === 'PAIRED') { finish(robotId, 'QR'); return; }
-        setStage(s.wifi_stage === 'SWITCHING' || s.wifi_stage === 'JOINED' ? s.wifi_stage : null);
       } else if (s.state === 'PAIRED' && s.robot_id) { finish(s.robot_id, 'QR', s.robot_serial ?? undefined); return; }
       if (!robotId && s.state === 'READ' && s.pairing_id && s.robot_serial) {
         if (cb.current.read && !confirming.current && !claiming.current) {   // 6 자리 등록 중이면 QR 쪽은 기다린다(두 길로 두 번 등록 금지)
@@ -134,7 +139,12 @@ export function useLink({ side, keyText, cancel, name, open, read, paired, robot
           : { kind: 'failed', text: (reason && FAIL[reason]) || FAIL.QR_INVALID });
         return;
       }
-      if (s.wifi_stage) return;   // 로봇이 읽고 망을 옮기는 중: 「읽지 못했어요」 시계를 세지 않는다
+      if (s.wifi_stage) {   // 로봇이 읽고 망을 옮기는 중: 「읽지 못했어요」 시계 대신 같은 단계에 머문 시간을 센다
+        const key = `${l.offer_id}:${s.wifi_stage}`;
+        if (moving.current?.key !== key) moving.current = { key, at: Date.now() };
+        else if (Date.now() - moving.current.at >= MOVE_STUCK_MS) setFault((f) => f ?? { kind: 'failed', text: robotId ? T.stuckMove : T.stuck });
+        return;
+      }
       if (shown.current?.offer !== l.offer_id) shown.current = { offer: l.offer_id!, at: Date.now() };
       else if (shown.current && Date.now() - shown.current.at >= UNREAD_MS) setFault((f) => f ?? { kind: 'unread' });
     };
@@ -292,7 +302,7 @@ export function PcLinkConnect({ s, keyText, code }: { s: LinkState; keyText: str
               <b translate="no">{n.ssid}</b><small>{netNote(n)}</small></div>)}</div>}
         </div></div>
       <div className="link-area"><div className="link-stp"><b>2</b>폰 화면을 로봇 얼굴 카메라에 비추기</div>
-        <Camera live={s.live && !f} text={status} small={s.live && !f ? (s.robotId ? T.moveNext : T.next) : undefined} warn={warn || !!s.gone} /></div>
+        <Camera live={s.live && !f} text={status} small={s.live && !f ? (s.robotId || s.stage ? T.moveNext : T.next) : undefined} warn={warn || !!s.gone} /></div>
       {/* 6 자리 입력은 늘 둔다 (팀장 12/03 13:30 「원래 있던 아래 6 자리 코드 입력」 · 앱 열기 QR 단계에도 로봇이 말해 주는 숫자로 바로 등록) */}
       <span className="addf-fill" />
       {code && <div className="link-code" data-link-code>{code}</div>}
@@ -340,7 +350,7 @@ export function PhoneLink({ s, close }: { s: LinkState; close: () => void }) {
   const stp = (n: number, t: string, cls = '') => <div className={`stp${cls}`}><i>{n}</i>{t}</div>;
   const camera = <div className={`camera scan-live${s.live && !f ? '' : ' scan-idle'}${f || s.gone ? ' warn' : ''}`} data-link-camera>
     <ConnectArt still={!(s.live && !f)} />
-    <div className="scan-copy" role="status"><b>{status}</b>{s.live && !f && <small>{s.robotId ? T.moveNext : T.next}</small>}</div></div>;
+    <div className="scan-copy" role="status"><b>{status}</b>{s.live && !f && <small>{s.robotId || s.stage ? T.moveNext : T.next}</small>}</div></div>;
   return <section className={`proto pv u2 u2-offer link-phone${light ? ' light' : ''}`} aria-label="실기 로봇 추가" data-pair="link" data-link-step={link?.step ?? 'PICK'}>
     <div className="bgcam" />
     <div className="g dk top"><button className="bk" type="button" aria-label="닫기" onClick={close}>{BACK}</button><b>실기 로봇 추가</b>
