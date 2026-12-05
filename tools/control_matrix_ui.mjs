@@ -46,14 +46,15 @@ async function run({ p, wait, shot }) {
   await take(p, wait); r = await drive(p, wait); await shot('m04-resumed');
   row('「조종 시작」 으로 풀기 → 위', '다시 감', `${r.d.toFixed(2)} m · latch ${r.b.latch}`, r.d > .1 && !r.b.latch);
   // 행동 단추 일곱
-  for (const [name, after] of [['앉기', 3500], ['앉기', 4500], ['엎드리기', 4000], ['일어서기', 4500], ['기지개', 5000], ['악수', 5000], ['하트', 5000], ['인사', 5000]]) {
+  // 자세가 바뀌는 단추는 끝 자세까지 본다 (12/06 Codex 검수: 두 번째 앉기 = 일어섬 「서 있음」)
+  for (const [name, after, want] of [['앉기', 3500, '앉아 있음'], ['앉기', 4500, '서 있음'], ['엎드리기', 4000, '엎드려 있음'], ['일어서기', 4500, '서 있음'], ['기지개', 5000], ['악수', 5000], ['하트', 5000], ['인사', 5000]]) {
     const X = { 앉기: 737, 일어서기: 811, 엎드리기: 885, 기지개: 959, 악수: 1033, 하트: 1107, 인사: 1181 }[name];
     await p.mouse.click(X, 940);   // 조종 중 전체 배치의 행동 단추 줄 (1920x1080)
     await wait(after);
     const t = await text(p); const refused = (t.match(/거부[^\n]*/) || [''])[0];
     const pose = (t.match(/(서 있음|앉아 있음|엎드려 있음|바뀌는 중|자세 모름)/) || [''])[0];
     await shot(`m05-${name}`);
-    row(`행동 「${name}」`, '서버 접수 · 거부 띠 없음', `자세 ${pose || '-'} ${refused}`, !refused);
+    row(`행동 「${name}」`, want ? `거부 띠 없음 · 자세 ${want}` : '서버 접수 · 거부 띠 없음', `자세 ${pose || '-'} ${refused}`, !refused && (!want || pose === want));
   }
   r = await drive(p, wait); row('행동 뒤 위', '다시 감', `${r.d.toFixed(2)} m`, r.d > .1);
   // 모드 전환 Shift+n → 확인 창 「<모드> 로 바꾸기」 → 위

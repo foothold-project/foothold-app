@@ -61,6 +61,7 @@ wait $A $S $W
 if [ "${UI:-0}" = 1 ]; then
   BASE=${BASE:?BASE 필요} ACCOUNTS=${ACCOUNTS:?ACCOUNTS 필요} OUTDIR="$OUT" NODE_PW=${NODE_PW:-} \
     timeout 600 node "$ROOT/tools/control_matrix_ui.mjs" > "$OUT/ui.log" 2>&1
+  echo "EXIT|$?" >> "$OUT/ui.log"   # 12/06 Codex 검수: 시작 실패 (계정 · 브라우저 · 스택) 도 끝 결과 실패로
 fi
 
 # 표
@@ -79,11 +80,18 @@ for part in ('agent', 'server', 'web'):
             lines.append(f"| {part} | {case.get('classname','').split('.')[-1]}::{case.get('name')} | {state} |")
 ui = out / 'ui.log'
 if ui.exists():
+    rows, code = 0, None
     for row in ui.read_text().splitlines():
         if row.startswith('ROW|'):
             _, cell, expect, got, state = row.split('|', 4)
+            rows += 1
             total['PASS' if state == 'PASS' else 'FAIL'] += 1
             lines.append(f'| PC 로봇 탭 | {cell} (기대: {expect}) → {got} | {state} |')
+        elif row.startswith('EXIT|'):
+            code = row[5:]
+    if code != '0' or rows == 0:   # 시작 실패 · 중간 죽음 · 칸 0 은 통과가 아님
+        total['FAIL'] += 1
+        lines.append(f'| PC 로봇 탭 | 검사 실행 (끝 코드 {code} · 칸 {rows}) · ui.log 를 볼 것 | FAIL |')
 lines[1] = f"통과 {total['PASS']} · 실패 {total['FAIL']} · 건너뜀 {total['SKIP']}"
 (out / 'MATRIX.md').write_text('\n'.join(lines) + '\n')
 print(lines[1]); print(out / 'MATRIX.md')

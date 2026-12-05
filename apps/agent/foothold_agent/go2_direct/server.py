@@ -53,6 +53,8 @@ def project_velocity(vx, vy, wz):
 from .remote import REMOTE_SHOW_S  # noqa: E402 (옛 가져오기 자리 유지)
 REMOTE_CONTROL_KEY = 'go2-remote-control'
 REMOTE_CONTROL_LABEL = '리모컨으로 조종 중'
+DRIVE_INPUT_KEY = 'go2-drive-input'   # link/session.py 조종 막힘 까닭 줄 · 웹 driveinput.tsx
+MOVE_FAILING_LABEL = '로봇이 이동 명령에 계속 답하지 않습니다 (응답 시간 초과) · 로봇 상태와 랜선을 확인하세요'
 
 
 class DriveSession(Session):
@@ -511,6 +513,13 @@ class DriveSession(Session):
             rows = [row for row in result.get('devices_changed') or [] if row.get('key') != REMOTE_CONTROL_KEY]
             result['devices_changed'] = rows[:15] + [dict(key=REMOTE_CONTROL_KEY, kind='OTHER',
                                                           label=REMOTE_CONTROL_LABEL, state='OK')]
+        if self.posture_sink is not None and self.posture_sink.output_failing():
+            # 12/06 Codex 검수: 순정 Move 가 1 초 넘게 잇달아 3104 면 잠그지 않되 운전자 화면 (조종 막힘 까닭 줄) 에 올린다.
+            # 이미 까닭 줄 (STOP · 리모컨 · 손 뗌) 이 있으면 그 줄이 먼저다. 입력은 막지 않는다 (movement_gate 아님).
+            rows = list(result.get('devices_changed') or [])
+            if not any(row.get('key') == DRIVE_INPUT_KEY for row in rows):
+                result['devices_changed'] = rows + [dict(key=DRIVE_INPUT_KEY, kind='OTHER',
+                                                              label=MOVE_FAILING_LABEL, state='OK')]
         if self.posture_sink is not None:
             from .sink import start_active
             result['control'] = 'LOWLEVEL' if start_active() else 'FACTORY'

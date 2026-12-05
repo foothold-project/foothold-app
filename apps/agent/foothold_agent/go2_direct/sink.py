@@ -21,6 +21,8 @@ DEADLINE_S = .30
 FEEDBACK_MAX_AGE_S = .20
 STOP_RETRY_S = .20
 STOP_BACKOFF_AFTER = 5     # StopMove 가 이만큼 잇달아 실패 (3104 등) 하면 그 길의 재시도를 늦추고 기록을 줄인다 (L5)
+MOVE_FAILING_S = 1.0       # 순정 Move 3104 가 이만큼 이어지면 output_failing() (화면 표시 · 잠그지 않음)
+MOVE_FAILING_GAP_S = .5    # 3104 사이가 이보다 벌면 (손 뗌 · 성공) 새 줄로 센다
 STOP_BACKOFF_S = 1.0
 NONHUMAN_STOP_MAX = 3      # 사람 STOP 이 아닌 정지 세대 하나에 길마다 StopMove 상한 (12/06 05:10 실기 정지 폭주)
 QUIET_STOP_MAX_S = 1.0  # receipt-to-dispatch bound; an already running SDK RPC cannot be cancelled
@@ -222,6 +224,8 @@ class Go2Sink:
         self._rpc_samples = deque(maxlen=20)
         self._stop_timeouts = deque(maxlen=256)
         self._last_timeout_at = None
+        self._move_timeout_since = None   # 잇단 Move 3104 의 첫 시각 (Move 성공에 지움)
+        self._move_timeout_last = None
         from .actions import Actions
         from .runner_link import RunnerLink
         # START 실행기 앱 입력 길 (FH_START_MOVE_PORT 없으면 None · APP-MOVES.md)
@@ -946,6 +950,24 @@ class Go2Sink:
                 self._stop_timeouts.append(stamp)
                 self._last_timeout_at = datetime.now(timezone.utc).isoformat()
 
+    def _move_timeout(self):
+        # 12/06 06:46 Codex 검수: Move 3104 가 30 초 내내 이어져도 화면은 「정상」 이었다. 잠그지는 않되 (한 번 3104 는 넘어감)
+        # 응답 시간 초과 수에 넣고, MOVE_FAILING_S 넘게 이어지면 output_failing() (server.py 가 조종 막힘 까닭 줄로) 으로 운전자 화면에 올린다.
+        with self._lock:
+            stamp = self.now()
+            self._stop_timeouts.append(stamp)
+            self._last_timeout_at = datetime.now(timezone.utc).isoformat()
+            if self._move_timeout_since is None or stamp-self._move_timeout_last > MOVE_FAILING_GAP_S:
+                self._move_timeout_since = stamp
+            self._move_timeout_last = stamp
+
+    def output_failing(self):
+        """순정 Move 3104 가 MOVE_FAILING_S 넘게 이어지는 중 (화면 표시만 · 잠금 · 입력 막음 아님)."""
+        with self._lock:
+            since, latest = self._move_timeout_since, self._move_timeout_last
+            return (since is not None and 0 <= self.now()-latest <= MOVE_FAILING_GAP_S
+                    and latest-since >= MOVE_FAILING_S)
+
     def response_health(self):
         """Display only; both workers share this bounded, lock-protected cache."""
         with self._lock:
@@ -1003,12 +1025,16 @@ class Go2Sink:
             self._stop_diagnostic(client, started, elapsed,
                                   code if type(code) is int else 'InvalidReturnType')
             self._rpc_diagnostic(method, elapsed, code)
+        if method == 'Move' and type(code) is int and code == 0 and args != ZERO:
+            with self._lock:
+                self._move_timeout_since = self._move_timeout_last = None
         if type(code) is not int or code != 0:
             # 3104 = 순정 RPC 응답 시간 초과 (sport 가 잠깐 답하지 않음). 12/06 05:58 조종 행렬: Move 3104 한 번이 출력 고장
             # (self.error) 으로 굳어 「조종 시작」 을 눌러야 했다 (팀장 12/06 「끊김 · 버벅임에 잠기지 않음」). StopMove 3104 와
             # 같이 잠그지 않고 넘긴다: 다음 출력 틱이 지금 값 (손 떼면 0) 을 다시 낸다. 송신 실패 3102 등은 그대로 고장.
             timeout = method in ('StopMove', 'Move') and type(code) is int and code == 3104
             if timeout and method == 'Move':
+                self._move_timeout()
                 lane = 'normal' if client is self.client else 'emergency'
                 if self._stop_log_due(lane):
                     logging.getLogger(__name__).warning('GO2_MOVE_TIMEOUT code=3104 args=%s', args)
