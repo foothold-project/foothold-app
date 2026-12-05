@@ -192,6 +192,45 @@ def test_latched_gate_closed_stop_and_status_never_reach_the_server():
     gate.revoke()
 
 
+def test_system_latch_goes_to_the_server_and_server_reasons_come_back():
+    """서버 판 (팀장 12/04 01:59 · REPORT 6 절): 사람 STOP 이 아닌 잠금은 서버가 판단 (서버가 풀고 몸). 서버 거절 까닭은 그대로."""
+    gate, session, client, inputs, wall, now, nic_ok, made, activate = rig()
+    forward = Forward()
+    actor = SessionActor(session, client, gate, forward=forward)
+    open_and_drive(gate, session, client, activate, inputs)
+    session.core._lock('robot_stop')                       # 시스템 잠금 (사람 STOP 아님)
+    assert session.core.latch and session.core.latch_cause != 'user_stop'
+    assert execute(actor, MOVES[0]) == 'sent' and len(forward.calls) == 1
+    forward.answers = [{'delivered': False, 'reason': r} for r in ('remote_active', 'latched', 'refused', None)]
+    assert [execute(actor, MOVES[0]) for _ in range(4)] == ['remote_active', 'latched', 'refused', 'no_lease']
+    assert '리모컨으로 조종 중' in events(session)[-4]['reason']
+    gate.revoke()
+
+
+def test_setup_path_routes_voice_replies_to_the_app_like_go2_direct():
+    """REPORT 6 절: 설치 길 (실기 Jetson) 도 integ go2_direct 와 같은 약속. hello voice_reply_routing · voice.routing app 이면
+    대답은 voice.reply 로 (본체 스피커 아님) · body 로 돌리면 앱으로 안 감 · 끊기면 비움."""
+    gate, session, client, inputs, wall, now, nic_ok, made, activate = rig()
+    session.voice_reply_routing = True
+    session.disconnect()
+    hello = session.connect().messages[0]
+    assert hello['voice_reply_routing'] is True
+    replies = lambda: [m for m in session.tick().messages if m.get('t') == 'voice.reply']
+    session.queue_voice_reply('done')
+    assert replies() == []                                   # 기본 body: 앱으로 안 감
+    session.receive({'t': 'voice.routing', 'output': 'app'})
+    session.queue_voice_reply('done')
+    assert replies() == [{'t': 'voice.reply', 'cue': 'done'}] and replies() == []
+    session.queue_voice_reply('wake')
+    session.disconnect()
+    session.connect()
+    assert replies() == []                                   # 끊긴 사이 것은 버림
+    session.receive({'t': 'voice.routing', 'output': 'body'})
+    session.queue_voice_reply('done')
+    assert replies() == []
+    gate.revoke()
+
+
 def test_relay_command_posts_json_with_agent_token():
     import json
     from io import BytesIO

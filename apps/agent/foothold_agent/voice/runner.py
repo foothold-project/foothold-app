@@ -22,7 +22,7 @@ from .wake import STOP_WORDS, Flow, Segmenter, flat, match, stop_said
 
 log = logging.getLogger('foothold.voice')
 REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupported': 'refused',
-         'held': 'refused', 'run_active': 'refused', 'latched': 'refused', 'interrupted': 'stopped',
+         'held': 'refused', 'remote_active': 'refused', 'run_active': 'refused', 'latched': 'refused', 'interrupted': 'stopped',
          'refused': 'refused', 'stale': 'refused', 'gate_closed': 'refused',
          'qr_wait': 'refused', 'server_error': 'error',  # qr_wait: 대기만 켬, QR 은 앱 로봇 추가 화면에서 읽기 (reviewer U4 · 6e0fd39c)
          'sent': 'sent', 'no_lease': 'no_lease',  # sent.wav 「네, 화면으로 보냈어요」 · no_lease.wav (없으면 묶음 소리)

@@ -39,7 +39,25 @@ OUTCOME_KO = {'done': '했습니다', 'stopped': '했습니다', 'held': '안 �
 REFUSED_KO = {'held': '다른 사람이 조종 중', 'run_active': '임무 중', 'latched': '정지 잠김, 앱에서 정지 풀기',
               'unsupported': '앱에서 해 주세요', 'stale': '받아쓰는 동안 정지 · 조종권이 바뀌어 버림, 다시 말해 주세요',
               'server_error': '서버에 닿지 못함', 'refused': '받아들이지 않음', 'error': '오류',
-              'no_lease': '조종 중인 화면 없음', 'gate_closed': '현장 승인 없음, 앱에서 현장 확인'}
+              'no_lease': '조종 중인 화면 없음', 'gate_closed': '현장 승인 없음, 앱에서 현장 확인',
+              'remote_active': '리모컨으로 조종 중'}
+# 서버 /api/v1/agent/voice/command 거절 까닭 (AgentVoiceCommandResult.reason) → 음성 결과. 그 밖 · 없음은 no_lease
+SERVER_REFUSAL = {'remote_active': 'remote_active', 'latched': 'latched', 'refused': 'refused', 'no_lease': 'no_lease'}
+
+
+def forwarded(reply):
+    """서버에 올린 몸 명령의 결과 (서버 판: 리모컨 우선 · 사람 STOP · 넘김 중 거절을 까닭으로 돌려줌)."""
+    if reply.get('delivered'):
+        return 'sent'
+    return SERVER_REFUSAL.get(reply.get('reason'), 'no_lease')
+
+
+def human_stop(core, session):
+    """사람이 건 STOP 잠금 (앱 STOP · 음성 STOP). 시스템 잠금은 서버가 음성 몸 명령을 위해 풀 수 있어 로봇 안에서 막지 않는다
+    (팀장 12/04 01:59 · 서버 agent_voice.human_stop 과 같은 가름)."""
+    return bool(core.latch and (core.latch_cause == 'user_stop' or getattr(session, 'operator_stop', False)))
+
+
 QR_WAIT_KO = '음성으로 QR 등록 대기 켬 · QR 은 앱 로봇 추가 화면에서 읽기'  # app-design 12/01: 기능 설명 없이 갈 곳만
 
 
@@ -230,7 +248,7 @@ class Actor:
     async def _forward_action(self, command, action, transcript):
         if self.forward is None or not isinstance(action, str) or action != command or action not in LOWLEVEL:
             return 'unsupported'
-        if self.hub.session.core.latch:
+        if human_stop(self.hub.session.core, self.hub.session):
             return 'latched'
         if self.hub.runs.active:
             return 'run_active'
@@ -238,7 +256,7 @@ class Actor:
             reply = await asyncio.to_thread(self.forward, command, transcript)
         except RelayError:
             return 'server_error'
-        return 'sent' if reply['delivered'] else 'no_lease'
+        return forwarded(reply)
 
     def status(self):
         """상태 알려줘: 읽기만 (몸 · 조종권 · 잠김을 건드리지 않는다). 몸 명령을 막는 까닭과 같은 차례."""
@@ -426,8 +444,8 @@ class SessionActor(Actor):
                 outcome = 'unknown'
             elif command == 'status':
                 outcome = self.status()
-            else:
-                outcome = self.busy_reason() or await self._forward(command, result.get('transcript', ''))
+            else:  # 몸 명령: 시스템 잠금은 서버가 판단 (사람 STOP 만 여기서 막음)
+                outcome = self._forward_block() or await self._forward(command, result.get('transcript', ''))
             return outcome
         finally:
             self.audit(result, outcome or 'error', **extra)
@@ -440,7 +458,14 @@ class SessionActor(Actor):
             reply = await asyncio.to_thread(self.forward, command, transcript)  # 이 루프 (제어 · 감시) 를 막지 않게
         except RelayError:
             return 'server_error'
-        return 'sent' if reply.get('delivered') else 'no_lease'
+        return forwarded(reply)
+
+    def _forward_block(self):
+        if not self.gate.allowed():
+            return 'gate_closed'
+        if self.session.holder_type == 'RUN' or getattr(self.session, 'mission_active', False):
+            return 'run_active'
+        return 'latched' if human_stop(self.session.core, self.session) else None
 
     def status(self):
         # 설치 길: 승인 닫힘이 먼저 (승인이 열려 있으면 측정 · 몸 확인이 이미 새로움 · Gate.valid)

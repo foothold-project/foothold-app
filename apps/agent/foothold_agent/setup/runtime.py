@@ -1,5 +1,6 @@
 """One readonly DDS subscription pair and WS; motion objects exist only in approval epochs."""
 import asyncio
+from collections import deque
 from functools import cache
 import logging
 import math
@@ -255,6 +256,10 @@ class GatedSession(DriveSession):
         self.gate = gate
         self.mission = None
         self._output_seen = None
+        # 음성 대답을 앱으로 (integ go2_direct ReadOnlyObserver 와 같은 약속: hello voice_reply_routing · voice.routing · voice.reply)
+        self.voice_reply_routing = False
+        self.voice_reply_output = 'body'
+        self.voice_replies = deque(maxlen=4)
         super().__init__(feedback, **session_options)
         gate.session = self
         if isinstance(gate.inputs, Inputs):
@@ -266,6 +271,23 @@ class GatedSession(DriveSession):
         return self.mission is not None and self.mission.driving
 
     def connect(self):
+        effects = self._connect()
+        if self.voice_reply_routing:
+            effects.messages[0]['voice_reply_routing'] = True
+        return effects
+
+    def queue_voice_reply(self, cue):
+        """음성 Runner 의 대답 (계약 VoiceReplyCue) 을 앱으로. 설정이 app 이고 붙어 있을 때만, 다음 tick 에 나간다."""
+        if self.connected and self.voice_reply_output == 'app':
+            self.voice_replies.append({'t': 'voice.reply', 'cue': cue})
+
+    def tick(self):
+        effects = super().tick()
+        replies = tuple(self.voice_replies) if self.connected else ()
+        self.voice_replies.clear()
+        return Effects(effects.motion, (*effects.messages, *replies)) if replies else effects
+
+    def _connect(self):
         mission = self.mission
         if mission is None:
             return super().connect()
@@ -321,6 +343,11 @@ class GatedSession(DriveSession):
             hook = getattr(self, 'qr_read', None)
             if hook is not None and self.connected and not self.reconnect_required:
                 hook(frame)
+            return self.tick()
+        if (isinstance(frame, dict) and frame.get('t') == 'voice.routing'
+                and self.voice_reply_routing and frame.get('output') in ('body', 'app')):
+            self.voice_reply_output = frame['output']
+            self.voice_replies.clear()
             return self.tick()
         if isinstance(frame, dict) and frame.get('t') == 'voice.settings':
             if self.connected and not self.reconnect_required:
@@ -393,6 +420,7 @@ class GatedSession(DriveSession):
         return self._finish((MotionCommand('stop'),), state=True)
 
     def disconnect(self):
+        self.voice_replies.clear()
         self.note_link_loss()   # 승인 철회가 조종권을 지우기 전에 (같은 조종권자 재연결, mai 11/30 23:57)
         if not self.link_hold():   # LINK-CHAIN L2: 같은 조종권자 후보면 승인 · 출력을 남긴다
             self.gate.revoke_with_cause("connection_changed")
@@ -837,9 +865,18 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
             # 몸 명령은 서버로만 (조종권 쥔 화면이 실행). 같은 서버 · 같은 에이전트 토큰 (voice runner.attach 와 같은 주소 규칙)
             commands = Relay(os.environ.get('FOOTHOLD_VOICE_ORIGIN') or origin_from_ws(credentials.link.url),
                              credentials.link.token)
+            loop = asyncio.get_running_loop()
+
+            def app_reply(cue):  # 설정 voice_reply_output == app 이면 대답을 앱으로 (본체 스피커로 내지 않음)
+                if session.voice_reply_output != 'app':
+                    return False
+                loop.call_soon_threadsafe(session.queue_voice_reply, cue)
+                return True
+
             voice = voice_runner.attach(None, os.environ, token=credentials.link.token, ws_url=credentials.link.url,
                                         actor=SessionActor(session, client, gate, ready=voice_body_ready,
-                                                           forward=commands.command))
+                                                           forward=commands.command), app_reply=app_reply)
+            session.voice_reply_routing = voice is not None
             if voice is not None and registered:
                 voice.registered()  # 방금 페어링을 마침: 로봇 상태가 신선해지면 한 번 알림
         except Exception as error:  # 음성이 안 떠도 에이전트는 그대로 (값 · 주소는 남기지 않는다)
