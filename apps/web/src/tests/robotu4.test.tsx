@@ -149,6 +149,37 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(open()).toEqual(['duty']);
   });
 
+  it('Rail 한 화면 맞춤 · 스크롤바 없음(팀장 12/03 07:25 R10 · 12/05 15:39 · 2fd9b0fa 되살림): 칸을 넘으면 접고 끝에서 「외 N」, 칩 하나만 볼 때도', () => {
+    // jsdom 은 배치가 없어 줄 하나 = 100 px, 칸 = 250 px 로 흉내(줄이 셋 이상이면 넘침)
+    const proto = HTMLElement.prototype, sh = Object.getOwnPropertyDescriptor(proto, 'scrollHeight'), ch = Object.getOwnPropertyDescriptor(proto, 'clientHeight');
+    Object.defineProperty(proto, 'scrollHeight', { configurable: true, get(this: HTMLElement) { return this.classList.contains('rlist') ? 100 * this.querySelectorAll('.rcard').length : 0; } });
+    Object.defineProperty(proto, 'clientHeight', { configurable: true, get(this: HTMLElement) { return this.classList.contains('rlist') ? 250 : 0; } });
+    try {
+      const shifted = ON.map((r) => ({ ...r, shiftGroup: 'ON_DUTY' as const }));
+      mount('u-kim', shifted); serve(...shifted.map((r) => r.id));
+      const fits = () => $('.rail .rlist')!.scrollHeight <= $('.rail .rlist')!.clientHeight;
+      const names = () => [...$$('.rail .rcard').map((r) => r.getAttribute('data-r')!), ...$$('.rail .rpeek [translate="no"]').map(text)].join(' · ');
+      // 고르기 전: 근무조도 접힘 → 한 화면 · 로봇은 「외 N」 줄에 남음(사라지지 않음)
+      expect(fits()).toBe(true);
+      for (const r of shifted) expect(names()).toContain(r.name);
+      // 근무조 머리를 눌러 고른 뒤: 끝에서 한 대씩 「외 N」
+      click($('.rail [data-rail-shift="duty"] .rhead')!);
+      expect(fits()).toBe(true);
+      expect($('.rail [data-rail-peek="duty"]')).not.toBeNull();
+      // 칩 하나만 볼 때(옛: 16 줄 스크롤): 한 줄 줄 → 끝에서 「외 N」
+      click($('[data-rail-chip="all"]')!);
+      const chip = $$('.rchips [role="tab"]').find((x) => !/ 0$/.test(text(x)) && x.getAttribute('data-rail-chip') !== 'all')!;
+      click(chip);
+      expect(fits()).toBe(true);
+      expect($('.rail .rgrp[data-compact]')).not.toBeNull();
+    } finally {
+      if (sh) Object.defineProperty(proto, 'scrollHeight', sh); else delete (proto as { scrollHeight?: number }).scrollHeight;
+      if (ch) Object.defineProperty(proto, 'clientHeight', ch); else delete (proto as { clientHeight?: number }).clientHeight;
+    }
+    expect(u4css).not.toMatch(/\.u4 \.rlist\{[^}]*scrollbar-width:thin/);
+    expect(u4css).toContain('.u4 .rlist::-webkit-scrollbar{display:none}');
+  });
+
   it('머리: 이름 · 칩 넷(연결 · 모드 · 배터리 · 온도) 순서 · 조종자는 알림 섬 알약(W111) · 오른쪽 탭 조종 · 점검 · 로봇 설정', () => {
     mount('u-park'); serve('r7');
     const hdr = $('.hdr')!;

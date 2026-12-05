@@ -177,8 +177,9 @@ const NOPLACE = new Map<string, string>();
 function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
   useRt();
   const look = useSimLook(), demo = useContext(Demo), av = useAvail(c.cancel), [want, setWant] = useState<RailPick>('all');
-  // 근무조 · 대기조 중 펼친 하나(팀장 12/02 15:20). 처음은 근무조 · 머리 줄을 누르면 그 조 로봇이 목록에 펼쳐짐(팀장 12/07: 52b196ab 판 그대로 · 접힘 단계 · 휠 · 위아래 단추 없음)
-  const [fold, setFold] = useState<Shift>('duty');
+  // 근무조 · 대기조 중 펼친 하나(팀장 12/02 15:20 · 한 화면). 처음은 근무조. chosen = 사용자가 머리 줄을 눌러 고름 · 휠 · 위아래 단추 없음(팀장 12/03 12:06)
+  const [fold, setFoldNow] = useState<Shift>('duty'), [chosen, setChosen] = useState(false);
+  const setFold = (k: Shift) => { setFoldNow(k); setChosen(true); };
   // 상태 묶음(D1): 관제 타일 배지와 같은 판정(facts → tileBadge)
   const rows = railOrder(c.robots, demo, (x) => stageOf(tileBadge(facts(x, c.user.id, NOPLACE, av?.get(x.id)))?.key)), by = railBuckets(rows, (x) => railGroup(tileBadge(facts(x, c.user.id, NOPLACE, av?.get(x.id)))));
   const card = (x: Robot) => <div key={x.id} className={`rcard ${x.id === sel ? 'on' : ''}${look(x) ? ' rehearse' : ''}`} data-r={x.name} data-robot-row={x.id} role="button" tabIndex={0}
@@ -196,16 +197,33 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
   const keepRow = (x: Robot) => x.id === sel || railUrgent(x) != null;
   // 펼친 조 머리를 다시 누르면 다른 조가 펼쳐짐(팀장 12/03 18:33 · foldTap). 접힌 줄 미리 보기(rpeek)는 그 조를 펼치기만
   const tap = (k: Shift) => foldTap(fold, k, (s) => sh[s].length > 0);
+  // 한 화면 맞춤 · 스크롤 없음(팀장 12/03 07:25 그림 179 · R10 · 12/05 15:39 · 2fd9b0fa 되살림. 7a04f8a7b 가 지웠음):
+  //  그린 뒤 목록이 칸을 넘으면 한 단계씩 줄임. 전체 · 고르기 전 = 1 펼친 근무조도 접힘 · 2 임무 중도 접힘. 머리 줄을 눌러 고른 뒤 = 1 임무 중 접힘 · 2 부터 펼친 칸 끝에서 한 대씩 「외 N」.
+  //  칩으로 한 묶음만 볼 때 = 1 한 줄 줄(대기조 펼침과 같은 40 px) · 2 부터 끝에서 한 대씩 「외 N」. 접혀도 경고 · 주의 · 끊김 · 고른 로봇은 밖.
+  //  로봇 · 묶음 · 펼친 칸 · 고른 로봇 · 창 크기가 바뀌면 0 부터 다시 잼(같은 판에서는 줄이기만 해 오락가락 없음)
+  const list = useRef<HTMLDivElement>(null), [win, setWin] = useState(0);
+  useEffect(() => { const re = () => setWin((n) => n + 1); addEventListener('resize', re); return () => removeEventListener('resize', re); }, []);
+  const fitKey = [want, ...SHIFTS.map((k) => sh[k].map((x) => `${x.id}:${keepRow(x) ? 1 : 0}`).join(',')), ...RAIL_GROUPS.map((k) => by[k].map((x) => x.id).join(',')), fold, chosen, sel, win, down].join('|');
+  const [fit, setFit] = useState({ key: '', lv: 0 }), lv = fit.key === fitKey ? fit.lv : 0, lvMax = want !== 'all' ? 1 + rows.length : chosen ? 1 + rows.length : 2;
+  useLayoutEffect(() => { const el = list.current; if (el && lv < lvMax && el.scrollHeight > el.clientHeight + 1) setFit({ key: fitKey, lv: lv + 1 }); });
+  const runFold = fold !== 'run' && (chosen ? lv >= 1 : lv >= 2), cutN0 = want !== 'all' || chosen ? Math.max(0, lv - 1) : 0;
+  /** 펼친 칸 끝에서 n 대(경고 · 고른 로봇 빼고)를 「외 N」 줄로 */
+  const cutTail = (f: { show: Robot[]; hid: Robot[] }, n: number) => {
+    if (n <= 0) return f;
+    const drop = new Set(f.show.filter((x) => !keepRow(x)).slice(-n).map((x) => x.id));
+    return { show: f.show.filter((x) => !drop.has(x.id)), hid: [...f.hid, ...f.show.filter((x) => drop.has(x.id))] };
+  };
+  const peekText = (hid: readonly Robot[]) => (([who, more]) => <span><span translate="no">{who}</span>{more}</span>)(foldPeekParts(hid.map((x) => x.name)));
   return <div className="pane rail"><div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 12px' }}><span className="ttl" data-rail-title><span>로봇</span> <b className="rn" data-rail-count>{rows.length}</b></span>
     <span data-go="u4_6_add" className="btns addbtn" style={{ height: '34px', padding: '0 11px', fontSize: '12.5px' }} role="button" tabIndex={0} onClick={add} data-u4-add>
       <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px' }}><path d="M5 12h14" /><path d="M12 5v14" /></svg>로봇 추가</span></div>
     <div className="rchips" role="tablist" aria-label="상태 골라 보기">{(['all', ...RAIL_GROUPS] as RailPick[]).map((k) => <span key={k} role="tab" tabIndex={0} aria-selected={want === k}
       className={want === k ? 'on' : ''} data-rail-chip={k} onClick={() => setWant(k)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setWant(k); } }}>{/* Space 는 STOP 만(F-COM-01 · Codex 재검토) */}
       <span>{RAIL_CHIP[k]}</span>{' '}<b>{k === 'all' ? rows.length : by[k].length}</b></span>)}</div>
-    <div className="rlist">
+    <div className="rlist" ref={list} data-fit={lv}>
       {want === 'all' ? SHIFTS.filter((k) => sh[k].length).map((k) => {
-        // 임무 중은 늘 펼침. 근무조 · 대기조는 머리 줄을 눌러 펼침(하나만) · 접혀도 경고 · 주의 · 끊김 · 고른 로봇은 밖
-        const can = k !== 'run', open = !can || fold === k, f = foldShift(sh[k], open, keepRow);
+        // 근무조 · 대기조는 머리 줄을 눌러 펼침(하나만) · 임무 중은 칸이 모자랄 때만 접힘(위 한 화면 맞춤) · 접혀도 경고 · 주의 · 끊김 · 고른 로봇은 밖
+        const can = k !== 'run', open = can ? fold === k && (chosen || lv < 1) : !runFold, f = cutTail(foldShift(sh[k], open, keepRow), fold === k && open ? cutN0 : 0);
         // 근무조 · 대기조 머리도 W181 처럼 연결된 로봇과 끊긴 로봇을 따로 셈(임무 중 칸에는 끊긴 로봇이 없음: 끊기면 배지가 끊김)
         const cut = k === 'run' ? 0 : sh[k].filter(isCut).length;
         const head = <><span>{SHIFT_HEAD[k]}</span>{' '}<b>{sh[k].length - cut}</b>{cut > 0 && <>{' · '}<span>{RAIL_CUT}</span>{' '}<b data-rail-cut>{cut}</b></>}</>;
@@ -214,10 +232,11 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
             {head}<span className="rchev">{ic(14, IC.down)}</span></div> : <div className="rhead">{head}</div>)}
           {f.show.map(card)}
           {f.hid.length > 0 && <div className="rpeek" role="button" tabIndex={0} data-rail-peek={k} onClick={() => setFold(k)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(k); } }}>
-            {(([who, more]) => <span><span translate="no">{who}</span>{more}</span>)(foldPeekParts(f.hid.map((x) => x.name)))}</div>}</div>;
-      }) : shown.map((k) => <div key={k} className="rgrp" data-rail-group={k}>
+            {peekText(f.hid)}</div>}</div>;
+      }) : shown.map((k) => { const f = cutTail({ show: by[k], hid: [] }, cutN0); return <div key={k} className="rgrp" data-rail-group={k} data-compact={lv >= 1 || undefined}>
         {!down && <div className="rhead"><span>{RAIL_HEAD[k]}</span>{' '}<b>{by[k].length - (k === 'idle' ? cutN : 0)}</b>{k === 'idle' && cutN > 0 && <>{' · '}<span>{RAIL_CUT}</span>{' '}<b data-rail-cut>{cutN}</b></>}</div>}
-        {by[k].length ? by[k].map(card) : <p className="rnone">이 상태인 로봇이 없습니다</p>}</div>)}
+        {by[k].length ? f.show.map(card) : <p className="rnone">이 상태인 로봇이 없습니다</p>}
+        {f.hid.length > 0 && <div className="rpeek" data-rail-peek={k}>{peekText(f.hid)}</div>}</div>; })}
     </div></div>;
 }
 
