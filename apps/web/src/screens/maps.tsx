@@ -584,7 +584,7 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
     </div>;
   // 편집 머리줄 3D 보기 = 보기 화면 3D 와 같은 모형(보기만) · 보기 머리줄의 «3D 로 보기» 자리도 같이 넘겨 2D·3D 가 같은 x 에 선다
   const edit3 = editing && has3D ? (objects: MapSimObject[]) => (demo3 ? <DemoSite3D key={`e${editing.id}`} nogo robots={robots} floor={p.floor.id} vid={editing.id} objects={objects} />
-    : <Map3D key={`e${editing.id}`} v={editing} robots={robots} factory={factoryDemo(p) || factoryFrame(editing)} missing={() => undefined} objects={objects} />) : undefined;
+    : <Map3D key={`e${editing.id}`} v={editing} robots={robots} bright factory={factoryDemo(p) || factoryFrame(editing)} missing={() => undefined} objects={objects} />) : undefined;
   const voxBtn = (vox || sb) ? <button type="button" className="btns" tabIndex={-1} style={{ height: '46px', padding: '0 18px', fontSize: '14px' }}>{ic(16, CUBE)}3D 로 보기</button> : undefined;
   const main = editing ? <Editor v={editing} p={p} cancel={cancel} slot={slot} pick={(m) => <SideTitle n={m} />} name={name} view3={edit3} extra={left ? voxBtn : undefined} toScen={toScen} quit={() => setEditing(null)} recheck={reload} moved={!!back && editing === back && !!list && now?.id !== back.id}
         saved={(x) => { setEditing(null); if (x.status === 'PENDING') { setSel(''); setDone(asked); told(); }
@@ -594,7 +594,7 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
         {v && cmp ? <div className="mx-scroll"><Compare key={v.id} v={v} list={list!} name={savedAs} cancel={cancel} gone={() => { setCmp(false); setDone({ text: '비교할 기록을 찾을 수 없습니다. 지워졌을 수 있어 저장 기록을 다시 받았습니다.' }); reload(); }} />
             <div className="fh-row"><button type="button" className="btn" onClick={() => setCmp(false)}>비교 닫기</button></div></div>
           : v && show3 && !on3d && demo3 ? <DemoSite3D key={v.id} nogo={lay.zones} robots={robots} floor={p.floor.id} vid={v.id} objects={v.features.objects} />
-          : v && show3 && !on3d ? <Map3D key={v.id} v={v} robots={robots} factory={factoryDemo(p) || factoryFrame(v)} missing={(why) => { setM3(false); setDone({ text: `${why || '이 층은 3D 모형이 없습니다.'} 2D 지도로 봅니다.` }); }} />
+          : v && show3 && !on3d ? <Map3D key={v.id} v={v} robots={robots} bright factory={factoryDemo(p) || factoryFrame(v)} missing={(why) => { setM3(false); setDone({ text: `${why || '이 층은 3D 모형이 없습니다.'} 2D 지도로 봅니다.` }); }} />
           : v && on3d ? (vox ? <VoxelView key={v.id} v={v} cancel={cancel} /> : <SlamSavedView key={v.id} robot={sb!.robot_id} session={sb!.session_id} cancel={cancel} />)
           : v ? <>
             <MapView key={v.id} v={v} fill terrain={!!p.floor.terrain_id} show={left ? lay : undefined}>{left && trail && trails?.id === v.id && trails.list && <Trails v={v} list={trails.list} />}{hov && <Route v={v} x={hov} floor={p.floor.id} />}</MapView>

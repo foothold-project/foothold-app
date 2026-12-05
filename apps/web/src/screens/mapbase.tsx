@@ -167,9 +167,10 @@ export const mapTabSite = (s: MapSite): MapSite | null => {
     && (!has || (b as { demo?: boolean }).demo === true));
   return bs.length ? { ...s, buildings: bs } : null;
 };
-/** 지도 탭 왼쪽 「시뮬레이션」 묶음에 드는 시뮬 세계(팀장 12/05 18:33 승인 · 지형 코스 · 장애물 = 시뮬 만들기 「장애물」 의 경기장 · 무너진 집).
+/** 지도 탭 왼쪽 「시뮬레이션」 묶음에 드는 시뮬 세계(팀장 12/05 18:33 승인 · 장애물 = 시뮬 만들기 「장애물」 의 경기장 · 무너진 집).
+ *  옛 「지형 코스」(terrain_course)는 뺀다: 학습 지형 시뮬 지도는 학습 지형을 다 넣은 장애물 경기장 하나(팀장 12/06 05:25).
  *  데모가 아니어도 지도 탭 목록에 보인다. 새 작업 · 데모 판 규칙(mapTabSite)은 그대로 */
-export const SIM_RAIL_WORLDS = new Set(['terrain_course', 'obstacle_arena', 'collapsed_house_v2']);
+export const SIM_RAIL_WORLDS = new Set(['obstacle_arena', 'collapsed_house_v2']);
 export const mapRailSite = (s: MapSite): MapSite | null => {
   const base = mapTabSite(s);
   if (purposeOf(s) === 'REAL') return base;

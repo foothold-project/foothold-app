@@ -13,11 +13,13 @@ import { ApiFail, api, authMark, onAuthEnd } from '../api';
 import { rt, useRt } from '../rt';
 import { robotStatus, type Robot, type Tone } from '../fake';
 import { useTheme } from '../theme';
-import { renderList, renderUrl } from './u7/renders';
+import { perspFov, renderList, renderNow, renderUrl, type PerspCam } from './u7/renders';
 import './voxel3d.css';
 
-/** 판의 3D 모형 sha(계약 MapVersion.model_sha256). null = 모형 없음 · 거절됨 → 2D 만 */
-export const modelOf = (v?: MapVersion | null) => v?.model_sha256 || null;
+/** 판의 3D 모형 sha(계약 MapVersion.model_sha256). null = 모형 없음 · 거절됨 → 2D 만.
+ *  서버 모형이 없는 판(시뮬 월드 판: 경기장 · 공동구 · 해외 · 큰 공장 2 층 · 지붕)은 렌더 목록 그 판 줄의 glb(같은 세계 m 의 현장 모형) = `render:<파일>` */
+export const BORROWED = 'render:';
+export const modelOf = (v?: MapVersion | null) => v?.model_sha256 || (v && renderNow()?.[v.id]?.glb ? BORROWED + renderNow()![v.id].glb : null);
 
 type P3 = [number, number, number];
 /** glTF(+Y 위) → 지도 world(z 위) */
@@ -42,7 +44,10 @@ export async function modelBytes(id: string, sha: string, cancel?: AbortSignal) 
   // 받는 중인 같은 모형(미리 보기 · 층 썸네일이 함께 열림)은 한 번만 받는다. 먼저 부른 쪽이 거두면(Abort) 기다리던 쪽이 다시 받음
   const run = going.get(k);
   if (run) { try { return await run; } catch (e) { if (cancel?.aborted || (e as Error)?.name !== 'AbortError') throw e; return modelBytes(id, sha, cancel); } }
-  const p = api.model(id, cancel); going.set(k, p);
+  const p = sha.startsWith(BORROWED)   // 렌더 목록 모형(정적 파일 · 로그인 없음)
+    ? fetch(renderUrl(sha.slice(BORROWED.length)), { signal: cancel }).then((r) => { if (!r.ok) throw new ApiFail(r.status, 'MODEL', '3D 모형을 받지 못했습니다'); return r.arrayBuffer(); })
+    : api.model(id, cancel);
+  going.set(k, p);
   let buf: ArrayBuffer;
   try { buf = await p; } finally { if (going.get(k) === p) going.delete(k); }
   if ((authMark() ?? '') !== mark) return buf;   // 받는 사이 세션이 바뀜. 기억하지 않음
@@ -140,9 +145,13 @@ export function previewShot(box: THREE.Box3, floor: number, aspect: number, azDe
   return { target: target.clone(), position: cam.position.clone() };
 }
 
+/** persp 그림 바탕 회색(렌더 하늘 · 모서리 픽셀 #BCBEC0) */
+export const PERSP_BG = new THREE.Color('#BCBEC0');
+
 /** missing(까닭) = 404: 모형 없음 · 판 없음. 부르는 쪽이 2D 로 돌아가 그 까닭을 한 줄로.
  *  still = 미리 보기(시안 u7_1): 시점 단추 · 범례 없음(기본 = 있음) */
-export function Map3D({ v, robots, missing, still, factory = false, top = false, bright = false, objects }: { v: MapVersion; robots: Robot[]; missing: (why: string) => void; still?: boolean; factory?: boolean;
+export function Map3D({ v, robots, missing, still, factory = false, top = false, bright = false, objects, shot, grab }: { v: MapVersion; robots: Robot[]; missing: (why: string) => void; still?: boolean; factory?: boolean;
+  /** 첫 시점 = persp 그림을 찍은 카메라 그대로(지도 탭 큰 칸 · 팀장 12/06 05:15 「구도 니맘대로 바꾸지 말 것」) · grab = 끌기 · 휠로 3D 손이 처음 닿을 때 */ shot?: PerspCam; grab?: () => void;
   /** 시뮬 물체(23 · 기본 = 판 features.objects). 지도 편집 3D 칸은 저장 전 고친 값을 넘긴다 */ objects?: MapSimObject[] | null; /** 처음 시점 = 위에서 내려다봄(새 임무 지도 카드 · 팀장 12/02 「3D Top 뷰」) */ top?: boolean;
   /** 테마와 상관없이 밝은 판 빛(새 임무 지도 카드 · 팀장 「컬러풀하던 탑뷰」 · 승인 u6_5 밝은 톤) */ bright?: boolean }) {
   const host = useRef<HTMLDivElement>(null), rig = useRef<Rig | null>(null);
@@ -192,9 +201,16 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
         const orbit = sceneOrbit(cam, canvas, 2, Math.max(size.x, size.y, size.z) * 3);   // 앱 3D 조작 한 곳(orbit3 · 같은 끌기 · 휠 · 팀장 12/03 21:19)
         orbit.enableDamping = false; orbit.maxPolarAngle = Math.PI / 2 - 0.05;   // 그리기는 움직일 때만(change) · 바닥 아래로 못 감
         orbit.listenToKeyEvents(el);   // 칸에 초점이 있으면 화살표로 옮기기
-        const draw = () => { if (!look.textured) scene.background = color('--bg', '#0B0E11'); gl.render(scene, cam); };
+        // 지도 열기 3D 보기(bright · still 아님) 점토 판 바탕도 밝게(팀장 12/06 05:29 「이 뷰로 냅둬 톤만 바꿔」)
+        const draw = () => { if (shot) scene.background = PERSP_BG; else if (!look.textured) scene.background = bright || still && !top ? PERSP_BG : color('--bg', '#0B0E11'); gl.render(scene, cam); };   // persp 칸 = 그림 바탕 회색 그대로 · 미리 보기(still · top 아님)도 밝은 바탕(실측 · 점토 판 · 팀장 12/06 05:59)
+        const aim = () => { if (shot) { cam.fov = perspFov(shot, cam.aspect); cam.updateProjectionMatrix(); } };
         const view = (top: boolean) => {
           const d = Math.max(size.x, size.y, 6);
+          if (shot && !top) {   // persp 그림 카메라 그대로(자리 · 바라보는 점 · 화각) → 그림과 판 모서리가 겹침
+            cam.position.set(...shot.pos); orbit.target.set(...shot.at); aim();
+            const far = farFor(cam.position.distanceTo(orbit.target), Math.hypot(size.x, size.y)); cam.far = far; cam.near = Math.max(0.1, far / 20000); cam.updateProjectionMatrix();
+            orbit.update(); draw(); return;
+          }
           // 미리 보기(still)도 지도 열기 3D 보기와 같은 첫 시점(팀장 12/04 05:06 정한 각도 · 12/05 16:30 「처음에 두고 3D 로 볼 수 있게」)
           const north = !top ? (still ? previewShot : northShot)(box, z, cam.aspect) : null;
           if (top) cam.position.set(c.x, c.y - 0.01, z + d * 1.1);
@@ -209,7 +225,7 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
         let fly = 0;
         const home = () => {
           cancelAnimationFrame(fly);
-          const goal = (still ? previewShot : northShot)(box, z, cam.aspect), p0 = cam.position.clone(), t0 = orbit.target.clone(), t1 = performance.now();
+          const goal = shot ? { position: new THREE.Vector3(...shot.pos), target: new THREE.Vector3(...shot.at) } : (still ? previewShot : northShot)(box, z, cam.aspect), p0 = cam.position.clone(), t0 = orbit.target.clone(), t1 = performance.now();
           const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
           const step = () => {
             const k = calm ? 1 : Math.min(1, (performance.now() - t1) / 1000), e = k < 0.5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2;
@@ -218,13 +234,13 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
           };
           step();
         };
-        orbit.addEventListener('start', () => cancelAnimationFrame(fly));   // 끌거나 휠 = 그 자리에서 멈추고 손을 넘김
+        orbit.addEventListener('start', () => { cancelAnimationFrame(fly); grab?.(); });   // 끌거나 휠 = 그 자리에서 멈추고 손을 넘김
         orbit.addEventListener('change', () => { const f = farFor(cam.position.distanceTo(orbit.target), Math.hypot(size.x, size.y)); if (Math.abs(f - cam.far) > 1) { cam.far = f; cam.near = Math.max(0.1, f / 20000); cam.updateProjectionMatrix(); } draw(); });
         let first = !top;   // 첫 크기를 안 뒤 그 가로세로비로 첫 시점을 다시 잼(칸 꽉)
         const fit = () => {
           const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return;
           gl.setSize(w, h);
-          cam.aspect = w / h; cam.updateProjectionMatrix();
+          cam.aspect = w / h; cam.updateProjectionMatrix(); aim();
           if (first) { first = false; view(false); }
           draw();
         };
@@ -239,7 +255,7 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
           drop();
         } };
         rig.current = rig0;
-        look.apply(!(still && !top) && (bright || lightNow())); view(top);   // 미리 보기 = 테마와 상관없이 어두운 판(z01 같은 톤 · 아래 흰 제목이 묻히지 않게 · mai 12/05 16:50)
+        look.apply(bright || (still && !top) || lightNow()); view(top);   // 미리 보기 = 테마와 상관없이 밝은 판(persp 그림과 같은 톤 · 팀장 12/06 05:15 「왜 어두운 버전」)
         fit(); setForms(!!both); setAt('ok');
       } catch {
         if (rig0) rig0.dispose(); else drop();
@@ -256,7 +272,7 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
   const objs = objects !== undefined ? objects ?? [] : v.features.objects ?? [], objKey = JSON.stringify(objs);
   useEffect(() => {
     const r = rig.current; if (!r || at !== 'ok') return;
-    r.look?.(!(still && !top) && (bright || lightNow()));   // 미리 보기 판 빛(밝음 · 어둠)
+    r.look?.(bright || (still && !top) || lightNow());   // 미리 보기 판 빛(밝음 · 어둠)
     r.marks.children.slice().forEach((o) => { if (o.name === 'sim-objects') return dropSimBoxes(o); r.marks.remove(o); const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material)?.dispose(); });
     if (objs.length) r.marks.add(simBoxes(objs, r.z, color('--accent', '#38C6D9')));   // 시뮬 물체 = 2D 와 같은 점선 상자(23)
     const wp = color('--warn', '#E0A23A');

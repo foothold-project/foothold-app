@@ -259,9 +259,9 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
   menuNow.current = menu;
   const camNow = useRef(cam3); camNow.current = cam3;
   const steer = useRef<((c: Cam3, jump: boolean) => void) | null>(null);
-  const host = useRef<HTMLDivElement>(null), look = useRef<((light: boolean) => void) | null>(null), [, light] = useTheme(), lightNow = useRef(light);
-  lightNow.current = light;
-  useEffect(() => { look.current?.(light); }, [light]);   // 판이 바뀌면 빛만 다시 입히고 다시 그림
+  // 임무 탭 지도는 테마와 상관없이 밝은 판(팀장 12/06 05:59 「임무든 지도 편집 쪽이든 어두운 지도 톤 다시 밝은 걸로」 · 지도 탭 큰 칸 persp 그림과 같은 톤)
+  const host = useRef<HTMLDivElement>(null), look = useRef<((light: boolean) => void) | null>(null), [, theme] = useTheme(), light = true, lightNow = useRef(light);
+  useEffect(() => { look.current?.(light); }, [theme]);   // 테마가 바뀌어도 판은 밝게(구역 칠 · 강조색만 다시)
   const nogoNow = useRef(nogo); nogoNow.current = nogo;
   const fence = useRef<((on: boolean) => void) | null>(null);
   useEffect(() => { fence.current?.(nogo); }, [nogo]);
