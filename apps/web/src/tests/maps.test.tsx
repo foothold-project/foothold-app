@@ -11,6 +11,7 @@ import type { MapDiff, MapFeatures, MapSite, MapVersion, RobotSummary, SiteTree,
 import { Root } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 import { FLOOR_EXISTS, SIM_SAVE, floorTaken, Shapes, areaText, floorName, meters, pixelTo, toPixel, NO_APPROVED_SIM } from '../screens/maps';
+import { mapRailSite, mapTabSite } from '../screens/mapbase';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { featSub, kept } from '../screens/mapedit';
 import { FactoryImage } from '../mapframe';
@@ -228,7 +229,8 @@ describe('지도 탭 — 장소 나무', () => {
       { id: 'b3', site_id: 's1', name: '작은 동', demo: false, floors: [floor('f1', '1층', 1, 'v2', 'b3')] }] }], next_cursor: null };
     serve(signedIn(KIM, { 'GET /sites': { status: 200, body: t }, 'GET /floors/f3/map-versions': { status: 200, body: { items: [], next_cursor: null } }, 'GET /floors/f4/map-versions': { status: 200, body: { items: [], next_cursor: null } } }));
     await open('#/map');   // 시안 u7_1: 지도가 있는 건물(작은 동)이 위 묶음 · 지도 0 개 실제 현장(본동)은 「아직 스캔 전」 묶음이라 본동을 골라 연다
-    await click($('[data-to-chooser]')); await click($('[data-building="b1"]'));
+    const back = $('[data-to-chooser]'); if (back) await click(back);   // 앞 시험이 연 층이 남아 있으면 고르기로(본관이 지역 칸 없는 실측 현장 묶음이 된 뒤 바로 고르기 화면일 수 있음)
+    await click($('[data-building="b1"]'));
     expect(card('미리 보기').querySelector('[data-prev-title]')!.textContent).toBe('본동 · 지하');   // 판 없는 층 = 빈 칸 부품 · 지도 열기 없음
     expect(card('미리 보기').querySelector('[data-empty="pick-floor"]')).not.toBeNull(); expect($('[data-open-map]')).toBeNull();
     expect($('[data-floor-row="f4"] [data-th-art] img[data-empty-art]')).not.toBeNull(); expect($('[data-floor-row="f4"] .mx-thumb')).toBeNull();   // 썸네일 = 빈 상태 그림
@@ -2574,7 +2576,7 @@ describe('지도 탭 왼쪽 묶음(railGroups)', () => {
   const fl = (id: string, v: string | null) => ({ id, building_id: 'x', name: id, level: 1, approved_version_id: v }) as never;
   const bd = (id: string, floors: never[]) => ({ id, site_id: 's', name: id, floors }) as never;
   it('판 있음 = 위 묶음, 판 0 = 「실제 현장 · 아직 스캔 전」(REAL · SIM 같은 규칙)', () => {
-    const a = { id: 'a', name: '국내', purpose: 'REAL', buildings: [] }, b = { id: 'b', name: '해외', purpose: 'REAL', buildings: [] }, c = { id: 'c', name: '시험', purpose: 'SIM', buildings: [] };
+    const a = { id: 'a', name: '국내', purpose: 'REAL', region: 'DOMESTIC', buildings: [] }, b = { id: 'b', name: '해외', purpose: 'REAL', region: 'OVERSEAS', buildings: [] }, c = { id: 'c', name: '시험', purpose: 'SIM', buildings: [] };
     const blds = [{ site: a, building: bd('큰 공장', [fl('f1', 'v1')]) }, { site: a, building: bd('조선대', [fl('f2', null)]) },
       { site: b, building: bd('플랜트', [fl('f3', 'v3')]) }, { site: c, building: bd('경기장', [fl('f4', null)]) }] as never;
     const g = railGroups([a, b, c] as never, blds);
@@ -2589,6 +2591,20 @@ describe('지도 탭 왼쪽 묶음(railGroups)', () => {
     const g = railGroups([a, b, c, d] as never, blds);
     expect(g.map((x) => [x.head, x.rows.map((r) => (r.building as { id: string }).id)])).toEqual([['현장', ['공장', '플랜트']], ['실측 현장', ['학교']], ['시뮬레이션', ['경기장']]]);
     expect([regionOf(a as never), regionOf({ id: 'z', name: 'z', buildings: [] } as never), planText(d as never), planText(a as never)]).toEqual(['국내', '', '스캔 예정 월 · 화', '']);
+  });
+  it('운영 복제 꼴(12/05 Codex 검수): 지역 칸 없는 실측 현장은 지도가 있어도 「실측 현장」, 비데모 시뮬 세계(무너진 집 · 지형 코스)는 「시뮬레이션」, 같은 이름 경기장은 한 줄', () => {
+    const real = (id: string, name: string) => ({ id, name, purpose: 'REAL', buildings: [] });
+    const fac = real('a', '큰 공장'), cho = real('b', '조선대 IT융합대학'), tst = real('c', '테스트'), sch = real('d', '인공지능사관학교'), arena = real('e', '장애물 경기장');
+    const sbd = (id: string, w: string, demo?: boolean) => ({ id, site_id: 'w', name: id, sim_world_id: w, demo, floors: [fl(`f-${id}`, `v-${id}`)] });
+    const world = { id: 'w', name: '시뮬 월드', purpose: 'SIM', demo: false, buildings: [sbd('무너진 집', 'collapsed_house_v2', false), sbd('지형 코스', 'terrain_course', false), sbd('장애물 경기장', 'obstacle_arena', false), sbd('빈 공간', 'sim_empty', false)] };
+    expect(mapTabSite(world as never)).toBeNull();   // 새 작업 · 데모 판 규칙은 그대로
+    const shown = mapRailSite(world as never)!;
+    expect(shown.buildings.map((b) => b.name)).toEqual(['무너진 집', '지형 코스', '장애물 경기장']);
+    const blds = [{ site: fac, building: bd('공장', [fl('f1', 'v1')]) }, { site: cho, building: bd('조선대', [fl('f2', 'v2')]) }, { site: tst, building: bd('테스트', [fl('f3', 'v3')]) },
+      { site: sch, building: bd('사관', [fl('f4', null)]) }, { site: arena, building: bd('장애물 경기장', [fl('f5', 'v5')]) },
+      ...shown.buildings.map((b) => ({ site: shown, building: b }))] as never;
+    const g = railGroups([fac, cho, tst, sch, arena, shown] as never, blds);
+    expect(g.map((x) => [x.head, x.rows.map((r) => (r.building as { id: string }).id)])).toEqual([['현장', ['공장']], ['실측 현장', ['조선대', '사관', '테스트']], ['시뮬레이션', ['장애물 경기장', '무너진 집', '지형 코스']]]);
   });
 });
 

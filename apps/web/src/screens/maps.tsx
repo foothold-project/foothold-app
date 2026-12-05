@@ -33,7 +33,7 @@ import { SCAN } from './u7/floorflow';
 import { CUBE, EDIT as PEN, HIST, LAYERS, FloorPick, PickU7, framesText, ic, light, pointsText, tagOf } from './u7/pick';
 import { SlamSavedView } from './slammap';
 import { MapSplat, splatKey } from './u4/mapsplat';
-import { EDIT, KIND, Shapes, ZONE, aim, featPx, fillOf, floorName, floorsOf, isUpload, isVersion, pixelTo, reasonBad, shape, str, toPixel, useFit, useTree, keptVersion, keepVersion, versionFresh, type Place, purposeOf, demoOf, inMapTab, mapTabSite, demoBoard, factoryDemo, Note, canon, type Purpose, type Msg } from './mapbase';
+import { EDIT, KIND, Shapes, ZONE, aim, featPx, fillOf, floorName, floorsOf, isUpload, isVersion, pixelTo, reasonBad, shape, str, toPixel, useFit, useTree, keptVersion, keepVersion, versionFresh, type Place, purposeOf, demoOf, inMapTab, mapTabSite, mapRailSite, demoBoard, factoryDemo, Note, canon, type Purpose, type Msg } from './mapbase';
 export { EDIT, KIND, Shapes, ZONE, aim, featPx, fillOf, zoneTone, floorName, floorsOf, isVersion, pixelTo, reasonBad, shape, toPixel, useFit, useTree, type Place, purposeOf, demoOf, inMapTab, mapTabSite, demoBoard, Note, canon, type Purpose, type Msg } from './mapbase';
 
 /** 시뮬 탭 «짝 없는 층»(SIM-PAIR 11-09): 지도가 없거나 시뮬 세계·지형과 이어지지 않은 층(simAt 실패). v = 승인 판(못 받았으면 undefined → 모름 = false) */
@@ -129,7 +129,7 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
   // 지도 탭 = 실기 장소 + 데모 현장(mapTabSite · 등록 지도는 실제 지도와 같은 규칙 · 팀장 11/30 11:21), 시뮬 탭 = 시뮬 + 실기 장소(RB-SCEN-SIMTAB 11-11). 이름으로 거르지 않음 · 서버 purpose.
   // 장소 고치기(이름·삭제·만들기)는 그 탭 쓰임의 장소만(own · 데모 SIM 현장은 서버가 409 SIM_PLACE_BY_TERRAIN 으로 막아 지도 탭 관리에 넣지 않음)
   const own = (s: MapSite) => purposeOf(s) === purpose;
-  const t = useMemo(() => ({ ...t0, tree: t0.tree && { ...t0.tree, items: sim ? t0.tree.items : t0.tree.items.flatMap((s) => mapTabSite(s) ?? []) } }), [t0.tree, t0.err, t0.down]);   // down = 서버 끊김 동안 오류 칸 숨김(W152)
+  const t = useMemo(() => ({ ...t0, tree: t0.tree && { ...t0.tree, items: sim ? t0.tree.items : t0.tree.items.flatMap((s) => mapRailSite(s) ?? []) } }), [t0.tree, t0.err, t0.down]);   // down = 서버 끊김 동안 오류 칸 숨김(W152)
   const admin = c.user.role === 'ORG_ADMIN', places = useMemo(() => floorsOf(t.tree), [t.tree]), robots = c.robots ?? [];
   const scan0 = sim ? '' : scanFloorOf(location.hash);   // #/map/scan/<층> = 새로고침 · 다시 로그인 전 열려 있던 스캔 화면(W139)
   // 위쪽 탭 「지도」 로 들어옴 = 고르기 화면(tabTop · 팀장 12/03 20:32). 폰 틀에서 이어 쓰는 편집(kept.d) · 스캔 주소는 그대로 그 층

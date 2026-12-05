@@ -406,8 +406,12 @@ export function railGroups(sites: MapSite[], blds: { site: Place['site']; buildi
   // 세 묶음(팀장 12/05 18:33 승인): 「현장」 = 국내 · 해외 지역 칸이 있고 지도가 있는 곳(큰 공장 · 지하 공동구 · 해외 플랜트),
   // 「실측 현장」 = 지역 칸 없는 실제 현장 또는 지도 0 개(조선대 · 테스트 · 사관학교 · 아직 스캔 전 표시 그대로),
   // 「시뮬레이션」 = 지역 시험(TEST) 또는 시뮬 목적 현장(장애물 경기장 · 무너진 현장). 판이 없어도 시뮬레이션 묶음
-  const sim = rows.filter((r) => regionKey(r.site) === 'TEST' || (r.site as { purpose?: string }).purpose === 'SIM');
-  const late = rows.filter((r) => !sim.includes(r) && !r.n), maps = rows.filter((r) => !sim.includes(r) && !late.includes(r));
+  // 시뮬 세계 건물이 실제 현장과 같은 이름이면(장애물 경기장) 먼저 나온 줄 하나만
+  const sim = rows.filter((r, i) => (regionKey(r.site) === 'TEST' || (r.site as { purpose?: string }).purpose === 'SIM')
+    && !rows.slice(0, i).some((x) => x.building.name === r.building.name));
+  const real = rows.filter((r) => !sim.includes(r) && (r.site as { purpose?: string }).purpose !== 'SIM' && regionKey(r.site) !== 'TEST');
+  // 「현장」 = 국내 · 해외 지역 칸이 있고 지도가 있는 곳만. 지역 칸이 없으면(실기로 스캔한 곳) 지도가 있어도 「실측 현장」
+  const maps = real.filter((r) => r.n && (regionKey(r.site) === 'DOMESTIC' || regionKey(r.site) === 'OVERSEAS')), late = real.filter((r) => !maps.includes(r));
   return [...(maps.length ? [{ key: 'maps', head: '현장', rows: maps, late: false }] : []),
     ...(late.length ? [{ key: 'late', head: '실측 현장', rows: late, late: true }] : []),
     ...(sim.length ? [{ key: 'sim', head: '시뮬레이션', rows: sim, late: false }] : [])];
@@ -420,7 +424,7 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
   // 데모 판은 기존 임무와 위치에 쓰이고 이 현장 목록에서만 빠진다.
   const blds = places.filter((p) => p.building.demo !== true).reduce<{ site: Place['site']; building: Place['building'] }[]>((a, p) => (a.some((x) => x.building.id === p.building.id) ? a : [...a, { site: p.site, building: p.building }]), []);
   // 처음 고른 건물 = 왼쪽 목록 첫 줄(지도 있는 현장 먼저 · 시안 u7_1 첫 줄 on). 서버 /sites 는 이름순이라 blds[0] 은 스캔 전 현장일 수 있음
-  const rail = railGroups(t.tree?.items ?? [], blds), first = rail[0]?.rows[0]?.building.id;
+  const rail = railGroups(t.tree?.items ?? [], blds), first = (rail.flatMap((g) => g.rows).find((r) => r.n) ?? rail[0]?.rows[0])?.building.id;   // 지도가 있는 첫 줄(실측 현장 묶음이 위여도)
   const [bid, setBid] = useState(() => (start ? places.find((x) => x.floor.id === start)?.building.id ?? '' : ''));
   const [fid, setFid] = useState(start ?? '');
   const cur = blds.find((x) => x.building.id === bid) ?? blds.find((x) => x.building.floors.some((f) => f.id === fid)) ?? blds.find((x) => x.building.id === first) ?? blds[0];
@@ -465,7 +469,7 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>{g.rows.map(({ site: st, building: b, n }) =>
           <button type="button" key={b.id} className={`site${!adding && b.id === cur?.building.id ? ' on' : ''}`} style={n ? undefined : { opacity: 0.72 }} disabled={registering} aria-pressed={!adding && b.id === cur?.building.id} data-building={b.id} data-site={st.name}
             onClick={() => selectBuilding(b.id)}><span className="av" style={n || b.id === cur?.building.id ? undefined : { background: 'transparent', border: '1.5px dashed var(--line2)' }}>{ic(19, PIN)}</span>
-            <span className="u7-site-copy"><span translate="no">{mapName(b.name, lang)}</span><small>{g.late ? [...byLevel(b.floors).map((f) => mapName(f.name, lang)), mapText(planText(st), lang)].filter(Boolean).join(' · ') : [
+            <span className="u7-site-copy"><span translate="no">{mapName(b.name, lang)}</span><small>{g.late && !n ? [...byLevel(b.floors).map((f) => mapName(f.name, lang)), mapText(planText(st), lang)].filter(Boolean).join(' · ') : [
               mapText(regionOf(st), lang), st.name === b.name ? '' : mapName(st.name, lang), placeCount(b.floors.length, unitOf(b.floors), lang),
             ].filter(Boolean).join(' · ')}</small></span><span className="mu2" style={{ fontSize: '12.5px', whiteSpace: 'nowrap' }} data-site-maps>{mapCount(n, lang)}</span></button>)}</div></div>)}
       {t.tree && !blds.length && <p className="mu2" style={{ fontSize: '13px', margin: '14px 6px' }}>아직 층이 있는 건물이 없습니다.</p>}
