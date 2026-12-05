@@ -66,7 +66,9 @@ class SimGoal:
         if self.goal is not None:
             self._end('cancelled', 'REPLACED')
         from foothold_agent.policy import hipan
-        self.navigator = hipan.note('goal', goal_id)   # 목표가 있을 때만 HiPAN 자리 (팀장 12/05 19:46), 아직 없으면 grid
+        # 목표가 있을 때만 HiPAN 자리 (팀장 12/05 19:46), 아직 없으면 grid. 음성 거리 명령 목표는 source='voice_goal' (같은 길)
+        self.source = frame.get('source') if frame.get('source') in ('voice_goal', 'mission') else 'goal'
+        self.navigator = hipan.note(self.source, goal_id)
         policy = GAIT_POLICY.get(self.gait(), 'factory')
         authorized = (o.server_lease is not None and o.server_run is None
                       and frame.get('lease_id') == o.server_lease and h.owner in (None, o.relay))
@@ -176,7 +178,7 @@ class SimGoal:
             if out[1] in ('HIPAN_STALL', 'HIPAN_OBS'):
                 # HiPAN 이 못 가면 격자 A* 로 돌아간다: 기록에 nav=grid 와 까닭, 지금 자리에서 남은 점들로 다시 찾는다
                 from foothold_agent.policy import hipan
-                self.navigator = hipan.note('goal', g['id'], nav='grid', why=out[1].lower())
+                self.navigator = hipan.note(getattr(self, 'source', 'goal'), g['id'], nav='grid', why=out[1].lower())
                 g['follower'], g['hipan_failed'] = None, out[1]
                 g['mark'] = self._mark_at(follower)
                 return self._plan()
@@ -216,7 +218,7 @@ class SimGoal:
             except (OSError, KeyError, ValueError) as exc:
                 why = 'hipan_load_' + type(exc).__name__
         if why is not None:
-            self.navigator = hipan.note('goal', g['id'], nav='grid', why=why)
+            self.navigator = hipan.note(getattr(self, 'source', 'goal'), g['id'], nav='grid', why=why)
             return None
         return hipan.HipanFollower(*self._hipan, self._hipan_nav)
 

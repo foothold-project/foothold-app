@@ -28,6 +28,8 @@ POSE_LOST_S = 1.
 REMAINING_EVERY_S = 1.
 FORWARD, TURN = 1.5, .5     # server_drive.ALLOWED 안의 값
 MIN_CONFIDENCE = .5         # mapping/reloc_scan.MIN_CONFIDENCE 와 같은 값 (다듬기가 변환을 받아들이는 아래 끝)
+HIPAN_BASE_H = .30         # HiPAN 관측 몸 높이 (몸 - 발 중심, m). 실기 서기 높이 미측 · 고도 칸 기준만 바꾼다
+HIPAN_VEL_S = .1           # 몸 선속도: 지도 위치를 이 간격 이상 떨어진 두 점으로 미분 (Point-LIO 속도 직접 연결은 미확인)
 FREE_GRAY = 250             # 승인 지도 PNG: 이 값 이상만 빈칸 (map_files: ROS 지도 254 빈칸 · 205 모름 · 0 벽)
 
 
@@ -113,7 +115,7 @@ class RealGoal:
     """DriveSession 이 서버 goal · goal.cancel 을 넘기고, 서버 루프 (.02 s) 마다 spin() 의 축을 Core 입력으로 넣는다."""
 
     def __init__(self, session, *, telemetry, policy, now, locator=None, planner=None, limits=None,
-                 require_grid=False, on_state=None):
+                 require_grid=False, on_state=None, hipan_obs=None, hipan_want=None):
         self.session, self.telemetry, self.policy, self.now = session, telemetry, policy, now
         self.limits = limits  # () -> sink.Limits: 설정으로 좁힌 한도
         self.locator = locator
@@ -121,6 +123,10 @@ class RealGoal:
         self.require_grid, self.on_state = require_grid, on_state
         self.goal = None
         self.outgoing = []
+        # HiPAN (실기): hipan_obs() -> (실행기 START 관측 45 칸, 받은 시각) | None (runner_link.hipan_obs),
+        # hipan_want(bool) -> sink.hipan_obs_wanted (HiPAN 으로 가는 동안만 실행기에 관측을 묻는다)
+        self.hipan_obs, self.hipan_want = hipan_obs, hipan_want
+        self.navigator, self.source, self._actor, self._hgrid, self._vel = None, 'goal', None, None, None
 
     @property
     def active(self):
@@ -178,10 +184,11 @@ class RealGoal:
             return
         if g is not None:
             self.cancel('REPLACED')
-        from foothold_agent.policy import hipan
-        # 목표가 있을 때만 HiPAN 자리 (팀장 12/05 19:46). 실기는 HiPAN o_p (실행기 관측 45 칸) 를 넘겨받는 길이 아직 없어 격자로 간다
-        self.navigator = hipan.note_unwired('goal', goal_id, 'real')
         policy = self.policy()
+        # 목표가 있을 때만 HiPAN 자리 (팀장 12/05 19:46). 음성 거리 명령이 만든 목표는 source='voice_goal'
+        source = frame.get('source') if frame.get('source') in ('voice_goal', 'mission') else 'goal'
+        self.source = source
+        self.navigator = self._pick(source, goal_id, kind, frame.get('map_version_id'), policy)
         if not (s.lease_confirmed and s.holder_type == 'USER' and frame.get('lease_id') == s.lease_id):
             return self._state(goal_id, 'failed', 'LEASE_LOST', policy)
         if s.core.latch:
@@ -243,7 +250,7 @@ class RealGoal:
             g['future'] = None
             if not leg:
                 return self._end('failed', 'NO_PATH')
-            g['follower'] = GoalFollower('start' if g['policy'] in ('start', 'ame2') else 'factory')
+            g['follower'] = self._hipan_follower(g) or GoalFollower('start' if g['policy'] in ('start', 'ame2') else 'factory')
             g['follower'].start(leg, g['from'])
             g['owner'] = [0] * len(leg)
             self._state(g['id'], 'planning', None, g['policy'], path=[list(g['from'])] + [list(p[:2]) for p in leg])
@@ -265,6 +272,9 @@ class RealGoal:
         if not all(math.isfinite(v) for v in tuple(pose) + tuple(ahead)):
             return self.fail('BAD_GOAL_OUTPUT')
         out = follower.tick(pose, math.inf, POLICY_DT)
+        if out[0] == 'done' and out[1] in ('HIPAN_STALL', 'HIPAN_OBS'):
+            follower = self._grid_fallback(g, follower, pose, out[1])  # 관측 끊김 · 진척 없음: 같은 경유점을 격자로
+            out = follower.tick(pose, math.inf, POLICY_DT)
         if out[0] == 'done':
             if out[1] == 'ARRIVED':
                 g['mark'] = len(g['marks'])
@@ -283,9 +293,95 @@ class RealGoal:
             g['remaining_at'] = self.now()
             self._state(g['id'], 'moving', None, g['policy'], remaining=follower.remaining(pose))
         try:  # mai 01:31 (가): 예전 비례 식 그대로, 목표점 칸 상자 · 설정 한도로 자르기만
+            if g.get('hipan'):
+                return self._hipan_clip(out[1], self.limits() if self.limits is not None else None)
             return clip(out[1], self.limits() if self.limits is not None else None)
         except ValueError:
             return self.fail('BAD_GOAL_OUTPUT')
+
+    # ---- HiPAN (실기) ----
+    def _pick(self, source, goal_id, kind, map_version, policy):
+        """이 목표의 항법. HiPAN 이 올라와 있어도 재료가 없으면 nav=grid 와 까닭을 남긴다."""
+        from foothold_agent.policy import hipan
+        if hipan.navigator(source) != 'hipan':
+            return hipan.note(source, goal_id)
+        why = None
+        if self.hipan_obs is None:
+            why = 'hipan_obs_unwired_real'        # 실행기 관측 길이 없는 세션 (시험 · 예전 판)
+        elif kind != 'map':
+            why = 'hipan_no_map'                  # odom 목표 (음성 거리 명령 포함): 점유 · 고도 칸을 채울 지도가 없다
+        elif policy != 'start':
+            why = 'hipan_gait_' + str(policy)
+        elif self.locator is None or self.locator.grid(map_version) is None:
+            why = 'hipan_no_map'
+        return hipan.note(source, goal_id, why=why, nav='grid' if why else 'hipan')
+
+    def _hipan_follower(self, g):
+        if self.navigator != 'hipan' or g['frame'] != 'map':
+            return None
+        from foothold_agent.policy import hipan
+        import os
+        try:
+            if self._actor is None:
+                self._actor = hipan.Actor(os.environ['FH_HIPAN_MODEL'])
+            grid = self.locator.grid(g['map_version'])
+            if grid is None:
+                raise ValueError('no grid')
+            if self._hgrid is None or self._hgrid[0] is not grid:
+                self._hgrid = (grid, hipan.HeightGrid(grid))
+        except Exception as e:  # 묶음 · 지도 문제: 격자로 (잠그지 않음)
+            self.navigator = hipan.note(self.source, g['id'], why='hipan_load_' + type(e).__name__, nav='grid')
+            return None
+        g['hipan'] = True
+        self._vel = None
+        if self.hipan_want is not None:
+            self.hipan_want(True)
+        box = hipan.REAL_BOX if hipan.real_box_on() else hipan.GRID_BOX
+        return hipan.HipanFollower(self._actor, self._hgrid[1], lambda: self._real_nav(g), box=box)
+
+    def _real_nav(self, g):
+        """HiPAN 재료 (nav_state 와 같은 꼴): 실행기 obs45 + 지도 위치 미분 몸 선속도. 없으면 None (-> HIPAN_OBS)."""
+        got = self.hipan_obs() if self.hipan_obs is not None else None
+        pose = self.pose(g)
+        if got is None or pose is None:
+            return None
+        obs45 = [float(v) for v in got[0]]
+        if len(obs45) != 45 or not all(math.isfinite(v) for v in obs45):
+            return None
+        t = self.now()
+        if self._vel is None:
+            self._vel = (t, pose, (0., 0.))
+        elif t - self._vel[0] >= HIPAN_VEL_S:
+            t0, p0, _ = self._vel
+            vx_w, vy_w = (pose[0] - p0[0]) / (t - t0), (pose[1] - p0[1]) / (t - t0)
+            c, s_ = math.cos(pose[2]), math.sin(pose[2])
+            self._vel = (t, pose, (c * vx_w + s_ * vy_w, -s_ * vx_w + c * vy_w))
+        return dict(obs45=obs45, lin_b=[self._vel[2][0], self._vel[2][1], 0.], base_height=HIPAN_BASE_H)
+
+    def _grid_fallback(self, g, follower, pose, reason):
+        from foothold_agent.policy import hipan
+        self.navigator = hipan.note(self.source, g['id'], why=reason.lower(), nav='grid')
+        g['hipan'] = False
+        if self.hipan_want is not None:
+            self.hipan_want(False)
+        grid = GoalFollower('start' if g['policy'] in ('start', 'ame2') else 'factory')
+        grid.start(follower.points, pose[:2])
+        grid.index = min(follower.index, max(0, len(follower.points) - 1))
+        g['follower'] = grid
+        return grid
+
+    @staticmethod
+    def _hipan_clip(velocity, limits):
+        """HiPAN 값 (follower 가 이미 상자로 자름) 에 설정 한도만 더한다. 기본 상자면 clip 과 같은 값."""
+        from foothold_agent.policy import hipan
+        vx, vy, wz = (float(v) for v in velocity)
+        if not all(math.isfinite(v) for v in (vx, vy, wz)):
+            raise ValueError('non-finite goal velocity')
+        if not hipan.real_box_on():
+            return clip((vx, vy, wz), limits)
+        if limits is not None:
+            vx, wz = min(vx, limits.vx[1]), max(limits.wz[0], min(limits.wz[1], wz))
+        return (vx, vy, wz)
 
     # ---- 안쪽 ----
     def _leg(self, grid, a, b):
@@ -333,6 +429,8 @@ class RealGoal:
 
     def _end(self, state, reason):
         g, self.goal = self.goal, None
+        if g.get('hipan') and self.hipan_want is not None:
+            self.hipan_want(False)
         if g['future'] is not None:
             g['future'].cancel()
         for _, future in g['adding']:

@@ -39,10 +39,7 @@ def test_note_logs_one_line(caplog):
     assert 'nav=None why=direct_control' in lines[1]
 
 
-def test_unwired_paths_never_claim_hipan(tmp_path, caplog, monkeypatch):
+def test_voice_goal_is_a_goal_source(tmp_path, caplog, monkeypatch):
     monkeypatch.setattr(hipan, 'loaded', lambda env=None: (True, 'ok'))
-    with caplog.at_level(logging.INFO, logger='foothold_agent.policy.hipan'):
-        assert hipan.note_unwired('mission', 'run-2', 'mission') == 'grid'
-        assert hipan.note_unwired('goal', 'g-1', 'real') == 'grid'
-    lines = [r.getMessage() for r in caplog.records]
-    assert 'nav=grid why=hipan_not_wired_mission' in lines[0] and 'nav=grid why=hipan_not_wired_real' in lines[1]
+    assert hipan.navigator('voice_goal') == 'hipan' and hipan.navigator('mission') == 'hipan'
+    assert hipan.navigator('voice') is None   # 직접 조종 음성 (막대) 은 그대로

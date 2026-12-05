@@ -24,7 +24,19 @@ class MissionNav:
         self.goal = RealGoal(self.session, telemetry=self.session.feedback.telemetry,
             policy=mission.policy, now=mission.now, locator=locator, require_grid=True,
             limits=self.limits,
-            on_state=self.goal_state)
+            on_state=self.goal_state,
+            # 임무 지점 사이 이동도 HiPAN (팀장 12/05 19:46): 손 목표와 같은 실행기 관측 길
+            hipan_obs=self._hipan_obs, hipan_want=self._hipan_want)
+
+    def _hipan_obs(self):
+        sink = self.session.posture_sink
+        runner = getattr(sink, 'runner', None)
+        return runner.hipan_obs() if runner is not None else None
+
+    def _hipan_want(self, on):
+        sink = self.session.posture_sink
+        if sink is not None:
+            sink.hipan_obs_wanted = bool(on)
 
     def limits(self):
         current = self.mission.runs.current
@@ -64,7 +76,7 @@ class MissionNav:
             return
         self.root, self.mark, self.queued = binding.goal_id, 0, list(following)
         self.state = self.first_rejection = None
-        request = dict(goal_id=self.root, lease_id=self.session.lease_id, frame='map',
+        request = dict(goal_id=self.root, lease_id=self.session.lease_id, frame='map', source='mission',
                        map_version_id=self.mission.runs.current['request']['map_version_id'])
         for i, waypoint in enumerate([point, *following]):
             self.goal.request(dict(request, x=waypoint['x'], y=waypoint['y'], yaw=waypoint.get('yaw'), append=i > 0))

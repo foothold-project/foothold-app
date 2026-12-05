@@ -484,8 +484,9 @@ def test_hand_table_is_unchanged_and_still_refuses_proportional_values(g):
                                        ((1.51, 0., 0.), False), ((0., 0., .51), False), ((-.1, 0., 0.), False),
                                        ((0., .1, 0.), False), ((math.nan, 0., 0.), False),
                                        ((0., 0., math.inf), False)])
-def test_goal_box(value, ok):
+def test_goal_box(value, ok, monkeypatch):
     from foothold_agent.go2_direct.sink import goal_velocity
+    monkeypatch.setenv('FH_HIPAN_REAL_BOX', '0')   # 닫힌 목표점 칸 (HiPAN 상자를 끈 때 · mai 01:31 (가))
     if ok:
         assert goal_velocity(value) == value
     else:
@@ -506,7 +507,7 @@ def test_goal_output_is_the_old_proportional_formula_clipped(g):
     assert math.hypot(g.odom.x - 2, g.odom.y - 1) <= .3 + 1.5 * .02
 
 
-@pytest.mark.parametrize('bad', [(math.nan, 0., 0.), (1.6, 0., 0.), (0., 0., .6)])
+@pytest.mark.parametrize('bad', [(math.nan, 0., 0.), (1.6, 0., 0.), (0., 0., 1.3)])  # 회전은 열린 HiPAN 상자 (±1.2) 밖
 def test_bad_goal_output_drops_only_that_goal_and_stands(g, bad):
     """mai 01:36: 상자 밖 · NaN 목표 출력은 잠금이 아니다. 그 목표만 failed BAD_GOAL_OUTPUT 로 버리고 선다.
     값은 Core · sink 에 닿지 않고 0, 조종권은 그대로, 다음 막대 입력을 바로 먹는다."""
@@ -819,3 +820,120 @@ def test_server_close_during_goal_ends_link_lost_not_lease_lost(g):
     g.client._emit(g.session.connect())  # 끝난 상태는 다시 이어진 뒤 화면으로 간다
     g.frame('lease', lease_id='fake-lease', holder_type='USER')
     assert [(m['state'], m['reason']) for m in g.sent if m['state'] in ('failed', 'cancelled')] == [('failed', 'LINK_LOST')]
+
+
+# ---- HiPAN (실기 지도 목표 · 임무 · 음성 목표): 실행기 obs45 + 승인 지도, 끊기면 격자 ----
+class SteerVy:
+    """가짜 HiPAN 망: 부목표 (관측 54:56) 쪽으로 돌며 앞 .5 · 옆 .3 (상자가 옆걸음을 자르는지 보려고)."""
+    kind = 'fake'
+
+    def __init__(self, _folder):
+        pass
+
+    def __call__(self, obs):
+        import numpy as np
+        dx, dy = obs[0, 54:56]
+        a = math.atan2(dy, dx)
+        return np.array([[.5 if abs(a) < .5 else 0., .3, 1.2 * a]], np.float32)
+
+
+def open_raster():
+    class Raster:  # 지도 x 7..13 · y -8..-2, 벽은 테두리만
+        width = height = 60
+        resolution, origin_x, origin_y, origin_yaw = .1, 7., -8., 0.
+        pixels = [[0 if (c in (0, 59) or r in (0, 59)) else 254 for c in range(60)] for r in range(60)]
+    from foothold_agent.go2_direct.goal import occupancy_from_raster
+    return occupancy_from_raster(Raster)
+
+
+@pytest.fixture
+def hipan_on(monkeypatch):
+    pytest.importorskip('numpy')
+    from foothold_agent.policy import hipan
+    monkeypatch.setattr(hipan, 'loaded', lambda env=None: (True, 'ok'))
+    monkeypatch.setattr(hipan, 'Actor', SteerVy)
+    monkeypatch.setenv('FH_HIPAN_MODEL', '/nonexistent')
+    monkeypatch.setenv('FH_HIPAN_REAL_BOX', '0')   # 끈 상태가 기본 시험 (켬은 아래에서 따로)
+    return hipan
+
+
+def hipan_rig(g, obs=True):
+    rg = g.session.goal
+    loc = rg.locator = Locator(g.odom)
+    loc.raster = open_raster()
+    rg.planner = None
+    g.policy[0] = 'start'
+    want = []
+    rg.hipan_obs = lambda: ((0.,) * 45, g.now.value) if obs is True or (callable(obs) and obs()) else None
+    rg.hipan_want = want.append
+    return want
+
+
+def test_real_map_goal_with_box_off_rides_hipan_inside_the_goal_box(g, hipan_on, caplog):
+    import logging
+    want = hipan_rig(g)
+    with caplog.at_level(logging.INFO, logger='foothold_agent.policy.hipan'):
+        map_goal(g, 11.5, -4.)
+        outs = step(g, 3000, until=lambda: not g.session.goal.active)
+    assert 'source=goal' in caplog.text and 'nav=hipan why=ok' in caplog.text
+    assert g.sent[-1]['state'] == 'arrived'
+    assert want == [True, False]          # HiPAN 동안만 실행기 관측을 묻는다
+    moving = [o for o in outs if o != (0., 0., 0.)]
+    assert moving and all(o[1] == 0. and 0. <= o[0] <= 1.5 and abs(o[2]) <= .5 for o in moving)  # 기본: 지금 목표점 칸 상자
+
+
+def test_real_hipan_obs_loss_falls_back_to_grid_with_reason(g, hipan_on, caplog):
+    import logging
+    live = [True]
+    want = hipan_rig(g, obs=lambda: live[0])
+    with caplog.at_level(logging.INFO, logger='foothold_agent.policy.hipan'):
+        map_goal(g, 11.5, -4.)
+        step(g, 40)
+        live[0] = False                    # 실행기 관측이 끊김
+        step(g, 3000, until=lambda: not g.session.goal.active)
+    assert 'nav=grid why=hipan_obs' in caplog.text
+    assert g.sent[-1]['state'] == 'arrived' and want == [True, False] and not g.session.core.latch
+
+
+@pytest.mark.parametrize('flag', [None, '1'])
+def test_real_hipan_box_is_open_by_default_and_lets_side_steps_through(g, hipan_on, monkeypatch, flag):
+    if flag is None:
+        monkeypatch.delenv('FH_HIPAN_REAL_BOX', raising=False)   # 팀장 12/05 21:18: 기본 켬
+    else:
+        monkeypatch.setenv('FH_HIPAN_REAL_BOX', flag)
+    hipan_rig(g)
+    map_goal(g, 11.5, -4.)
+    outs = step(g, 200)
+    assert any(o[1] == pytest.approx(.3) for o in outs)   # 연 상자: 옆 ±.5 안 값이 그대로
+    assert all(-.5 <= o[0] <= 1. and abs(o[1]) <= .5 and abs(o[2]) <= 1.2 for o in outs)
+
+
+def test_sink_goal_box_is_open_unless_the_flag_is_0(monkeypatch):
+    from foothold_agent.go2_direct.sink import goal_velocity
+    monkeypatch.setenv('FH_HIPAN_REAL_BOX', '0')
+    with pytest.raises(ValueError):
+        goal_velocity((-.3, .4, 1.))
+    monkeypatch.delenv('FH_HIPAN_REAL_BOX', raising=False)
+    assert goal_velocity((-.3, .4, 1.)) == (-.3, .4, 1.)
+    assert goal_velocity((1.2, 0., .2)) == (1.2, 0., .2)      # 격자 출력 (앞 1.5 까지) 은 그대로 받는다
+    for bad in ((-.6, 0., 0.), (.5, .6, 0.), (.5, 0., 1.3)):
+        with pytest.raises(ValueError):
+            goal_velocity(bad)
+
+
+@pytest.mark.parametrize('case, why', [('odom', 'hipan_no_map'), ('factory', 'hipan_gait_factory'), ('unwired', 'hipan_obs_unwired_real')])
+def test_real_hipan_needs_map_start_and_runner_obs(g, hipan_on, caplog, case, why):
+    import logging
+    hipan_rig(g)
+    if case == 'factory':
+        g.policy[0] = 'factory'
+    if case == 'unwired':
+        g.session.goal.hipan_obs = None
+    with caplog.at_level(logging.INFO, logger='foothold_agent.policy.hipan'):
+        if case == 'odom':
+            goal(g, 1., 0., source='voice_goal')
+        else:
+            map_goal(g, 11.5, -4.)
+    assert 'nav=grid why=' + why in caplog.text
+    if case == 'odom':
+        assert 'source=voice_goal' in caplog.text

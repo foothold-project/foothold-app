@@ -340,8 +340,6 @@ class ScenarioRun:
                 token_hash=hashlib.sha256(token.encode()).digest(),
                 request=request, pause_deadline=None, plan=None, end=None, ending=False)
             self.performer = self.execution = None
-            from foothold_agent.policy import hipan
-            hipan.note_unwired('mission', f['run_id'], 'mission')   # 임무 지점 이동 = 목표 길: HiPAN 자리 (팀장 12/05 19:46). 임무 실행기에는 아직 안 붙음
             h.peers[peer].run_start_reply = deepcopy(detail)
             self.starts[f['run_id']] = deepcopy(request)
             self._promote(peer)

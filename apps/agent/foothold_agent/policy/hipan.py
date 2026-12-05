@@ -32,7 +32,7 @@ CANON = 'hipan-ctrl-m3200'
 CANON_SHA12 = 'd6c96853195e'
 ONNX_NAME, ONNX_SHA = 'hipan-ctrl-m3200.onnx', 'dd89c0f9038c6b2a27e650562a1e0c77a56fa6926261d96eadbd51ebefa44d1c'
 NPZ_NAME = 'hipan-ctrl-m3200-weights.npz'
-GOAL_SOURCES = frozenset(('goal', 'mission'))
+GOAL_SOURCES = frozenset(('goal', 'mission', 'voice_goal'))   # voice_goal: 음성 거리 명령이 만든 목표 (fix/voice-fast-1205 c369a7bba)
 DIRECT_SOURCES = frozenset(('joystick', 'keyboard', 'app', 'remote', 'voice'))
 
 # 관측 배치 (teacher_obs · teacher_maps 의 값 그대로)
@@ -93,14 +93,6 @@ def note(source, ident, env=None, why=None, nav=None):
     logging.getLogger(__name__).info('NAV_SELECT source=%s id=%s nav=%s why=%s canon=%s@%s',
                                      source, str(ident)[:64], nav, why, CANON, CANON_SHA12)
     return nav
-
-
-def note_unwired(source, ident, where, env=None):
-    """HiPAN 추론기가 아직 안 붙은 길 (실기 우클릭 목표 · 임무 실행기): 묶음이 있어도 실제로는 격자로 가므로 nav=grid 와 까닭."""
-    nav = navigator(source, env)
-    if nav == 'hipan':
-        return note(source, ident, env, why='hipan_not_wired_' + where, nav='grid')
-    return note(source, ident, env)
 
 
 # ---------------------------------------------------------------- 망
@@ -232,6 +224,21 @@ def observation(grid, nav, pose, c_prev, subgoal):
     return out
 
 
+# 실기 출력 상자. REAL_BOX = HiPAN 목표 출력에만 따로 연 상자 (시뮬과 같게): 기본 켬 (팀장 12/05 21:18 「연다」, 조정 세션 전달).
+# FH_HIPAN_REAL_BOX=0 이면 끔: HiPAN 값도 GRID_BOX = 지금 목표점 칸 (sink.goal_velocity, mai 01:31 (가)) 으로 자른다.
+# 앱 STOP · 리모컨 우선 · 직접 조종 상자는 이것과 상관없다.
+GRID_BOX = ((0., 1.5), (0., 0.), (-.5, .5))
+REAL_BOX = ((-.5, 1.), (-.5, .5), (-1.2, 1.2))
+
+
+def real_box_on(env=None):
+    return (env if env is not None else os.environ).get('FH_HIPAN_REAL_BOX', '1').strip() != '0'
+
+
+def box_clip(v, box):
+    return [min(max(float(a), lo), hi) for a, (lo, hi) in zip(v, box)]
+
+
 def clip_command(a):
     v = [min(max(float(a[i]), BOX_LO[i]), BOX_HI[i]) for i in range(3)]
     return [0., 0., 0.] if math.sqrt(sum(t * t for t in v)) < STAND_EPS else v
@@ -275,8 +282,9 @@ class HipanFollower:
 
     tick(pose, front, dt) -> ('velocity', [vx, vy, wz]) | ('done', 'ARRIVED' | 'HIPAN_STALL' | 'HIPAN_OBS')."""
 
-    def __init__(self, actor, grid, nav):
-        self.actor, self.grid, self.nav = actor, grid, nav
+    def __init__(self, actor, grid, nav, box=None):
+        # box: 실제로 넣는 상자 (실기 GRID_BOX · REAL_BOX). c_prev 는 학습처럼 실제로 넣은 명령이므로 자른 값을 쓴다
+        self.actor, self.grid, self.nav, self.box = actor, grid, nav, box
         self.points, self.index, self.active, self.last = [], 0, False, [0., 0., 0.]
         self.ticks, self.since = 0, TICK_S
 
@@ -325,6 +333,8 @@ class HipanFollower:
         self.since = 0.
         obs = observation(self.grid, nav, pose, self.last, self.subs[self.sub])
         self.last = clip_command(self.actor(obs)[0])
+        if self.box is not None:
+            self.last = box_clip(self.last, self.box)
         self.ticks += 1
         return ('velocity', list(self.last))
 

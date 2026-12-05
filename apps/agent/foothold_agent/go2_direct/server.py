@@ -608,7 +608,10 @@ async def run(config, env, *, stop=None, startup_timeout=5., channel_factory=Non
         from .sink import start_active
         session.goal = RealGoal(session, telemetry=feedback.telemetry, now=session.now, locator=OnboardLocator(session),
                                 limits=lambda: sink.limits,
-                                policy=lambda: (sink.gait.policy or 'start') if start_active() else 'factory')
+                                policy=lambda: (sink.gait.policy or 'start') if start_active() else 'factory',
+                                # HiPAN: 실행기 START 관측 45 칸 (포트 47210 같은 통로의 {t: obs} 응답) · 묻기 켜고 끄기
+                                hipan_obs=lambda: sink.runner.hipan_obs() if sink.runner is not None else None,
+                                hipan_want=lambda on: setattr(sink, 'hipan_obs_wanted', bool(on)))
         client = client_factory(session, ServerSink(sink, session), config.link)
         from foothold_agent.mapping.runtime import attach
         mapping_task = attach(session, channel, config.link, getattr(config, 'robot', None), env)
