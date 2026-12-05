@@ -1462,3 +1462,88 @@ def test_raw_upload_accepts_unsaved_scan_and_refuses_only_cancelled(setup):
     peer.last_rx = rt.clock()
     refused = http.put(base, params={'name': 'raw_0.db3', 'offset': 1}, headers=agent, content=b'y')
     assert refused.status_code == 409 and refused.json()['error']['code'] == 'MAPPING_STATE_CONFLICT'
+
+
+# ---------- Point-LIO map making (12/05: GLIM diverges on the Unitree L2 IMU, scan-cmp-1204) ----------
+
+def _pointlio_tool(tmp_path, np, drift=0.0):
+    """Fake run_pointlio.sh: records its argv and writes points.bin · traj.txt of the synthetic room.
+    drift: height the path and the points sink per metre of x (gyro-only height drift)."""
+    pts = room_points(np)
+    pts[:, 2] -= drift * (pts[:, 0] + 2)
+    path = np.c_[np.linspace(-1.5, 1.5, 16), np.zeros(16), 0.3 - drift * (np.linspace(-1.5, 1.5, 16) + 2)]
+    traj = np.c_[1795033208 + np.arange(16) * 0.2, path, np.zeros((16, 3)), np.ones(16)]
+    pts.astype('<f4').tofile(tmp_path / 'room.bin')
+    np.savetxt(tmp_path / 'room_traj.txt', traj, fmt='%.6f')
+    return tool(tmp_path, f'fake_pointlio{len(list(tmp_path.glob("fake_pointlio*.py")))}.py', f'''
+        import json, shutil, sys
+        from pathlib import Path
+        bag, config, out, sensor = sys.argv[1:5]
+        assert config.endswith('pointlio') and (Path(bag) / 'metadata.yaml').is_file(), (config, bag)
+        Path(out).mkdir(parents=True)
+        shutil.copy({str(tmp_path / 'room.bin')!r}, Path(out) / 'points.bin')
+        shutil.copy({str(tmp_path / 'room_traj.txt')!r}, Path(out) / 'traj.txt')
+        (Path({str(tmp_path)!r}) / 'argv.json').write_text(json.dumps(sys.argv[1:]))
+    ''')
+
+
+@pytest.mark.parametrize('hesai', [False, True])
+def test_pointlio_makes_the_map_and_picks_hesai_when_recorded(tmp_path, monkeypatch, hesai):
+    np = pytest.importorskip('numpy')
+    import sqlite3
+    from apps.server.fh_server import slam_worker as W
+    monkeypatch.setenv('FH_SLAM_POINTLIO_CMD', _pointlio_tool(tmp_path, np))
+    monkeypatch.setenv('FH_SLAM_GLIM_CMD', tool(tmp_path, 'never_glim.py', 'raise SystemExit(9)\n'))
+    monkeypatch.delenv('FH_SLAM_SPLAT_CMD', raising=False)
+    _sqlite_bag(tmp_path / 'src', [0.3] * 30)
+    if hesai:
+        with sqlite3.connect(tmp_path / 'src' / 'bag_0.db3') as con:
+            con.execute("INSERT INTO topics VALUES (3, '/lidar_points', 'sensor_msgs/msg/PointCloud2', 'cdr', '')")
+    folder = queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': (tmp_path / 'src' / 'bag_0.db3').read_bytes()})
+    W.run_all(tmp_path)
+    job = J.read(folder)
+    assert job['state'] == 'DONE' and job['stages']['GLIM'] == 'DONE', job
+    assert json.loads((tmp_path / 'argv.json').read_text())[3] == ('hesai' if hesai else 'l1l2')
+    assert job['map_tool'] == {'tool': 'point_lio', 'sensor': 'hesai' if hesai else 'l1l2'}
+    assert {'topview.png', 'points.glb'} <= set(job['outputs']) and job['summary']['glim_skip_reason'] is None
+    from apps.contracts import models as C
+    C.MappingPostJob.model_validate({**J.public(job, '/x'), 'session_id': '00000000-0000-4000-8000-000000000001'})
+
+
+def test_pointlio_top_view_follows_the_path_height(tmp_path):
+    """A 1 m height drift over the room: with one floor height the sinking floor turns into obstacles; following the
+    path height keeps it free floor."""
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    pts = room_points(np)
+    pts[:, 2] -= 0.25 * (pts[:, 0] + 2)
+    x = np.linspace(-1.9, 1.9, 40)
+    traj = np.c_[np.arange(40) * 0.2, x, np.zeros(40), 0.3 - 0.25 * (x + 2), np.zeros((40, 3)), np.ones(40)]
+    _, flat = W.topview(pts, traj)
+    _, followed = W.topview(*W.path_floor(pts, traj))
+    assert followed['free_cells'] > 2 * flat['free_cells'] and followed['occupied_cells'] < flat['occupied_cells']
+
+
+def test_pointlio_top_view_keeps_walls_and_drops_stray_returns(tmp_path):
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    rng = np.random.default_rng(2)
+    pts = room_points(np)
+    walls = pts[pts[:, 2] > 0.15]
+    stray = np.c_[rng.uniform(-1.8, 1.8, 3000), rng.uniform(-1.3, 1.3, 3000), rng.uniform(0.2, 1.5, 3000)]
+    dense = np.concatenate([pts, walls, walls, stray])   # walls seen on every pass, stray returns once
+    traj = np.c_[np.arange(10) * 0.2, np.linspace(-1, 1, 10), np.zeros(10), np.full(10, 0.3), np.zeros((10, 3)), np.ones(10)]
+    _, hits = W.topview(dense, traj)
+    _, fill = W.topview(dense, traj, min_fill=W.POINTLIO_MIN_FILL)
+    _, clean = W.topview(np.concatenate([pts, walls, walls]), traj, min_fill=W.POINTLIO_MIN_FILL)
+    assert fill['occupied_cells'] < 1.2 * clean['occupied_cells'] < hits['occupied_cells']
+
+
+def test_pointlio_model_keeps_points_near_the_walk():
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    pts = room_points(np)
+    far = np.array([[12.0, 0.0, 0.5], [0.0, 0.0, 6.0], [0.0, 0.0, -2.0]])
+    traj = np.c_[np.arange(10) * 0.2, np.linspace(-1, 1, 10), np.zeros(10), np.zeros(10), np.zeros((10, 3)), np.ones(10)]
+    kept = W.near_path(np.concatenate([pts, far]), traj)
+    assert len(kept) == len(pts)

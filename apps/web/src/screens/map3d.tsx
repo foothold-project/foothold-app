@@ -108,7 +108,7 @@ type Rig = { draw: () => void; marks: THREE.Group; z: number; view: (top: boolea
 /** 지도 탭 3D 첫 시점 = 관제 지도 보기 「전체 보기」 와 같은 시점(팀장 12/03 22:30 256): 정북 위 · 높이각 FULL_EL · 칸 꽉(fullShot 셈 그대로).
  *  box = 모형 둘레(world z 위 · x 동 · y 북) · floor = 바닥 높이. fullShot 은 y 위 · z 남 좌표라 (x, y) → (x, −y) 로 넘기고 돌려받는다 */
 export function northShot(box: THREE.Box3, floor: number, aspect: number) {
-  const s = fullShot(aspect, FULL_EL, undefined, { x0: box.min.x, z0: -box.max.y, W: box.max.x - box.min.x, H: box.max.y - box.min.y });
+  const s = fullShot(aspect, FULL_EL, undefined, { x0: box.min.x, z0: -box.max.y, W: box.max.x - box.min.x, H: box.max.y - box.min.y, h: Math.max(box.max.z - floor, 1) });
   const target = new THREE.Vector3(s.tgt.x, -s.tgt.z, floor);
   return { target, position: target.clone().add(new THREE.Vector3(0, -Math.cos(s.el) * s.d, Math.sin(s.el) * s.d)) };
 }

@@ -815,3 +815,18 @@ def test_depth_health_pause_reads_only_a_fresh_flag(tmp_path):
     old = time.time() - 60
     os.utime(flag, (old, old))
     assert not scan_paused(flag)                                       # 에이전트가 죽어 남은 파일은 무시
+
+
+def test_recording_starts_at_press_while_pointlio_restarts(recorder):
+    """팀장 12/05: 스캔 시작이 Point-LIO 다시 켜기 · IMU 초기화 (최대 30 초) 를 기다리지 않고 원본은 누른 순간부터."""
+    rec, lane, _ = recorder
+    rec.services.status = 'STARTING'
+    rec.start(str(uuid4()))
+    wait_for(lambda: rec.snapshot()['status'] == 'RECORDING')
+    assert len(lane.calls) == 1
+    rec.services.status = 'STARTED'
+    time.sleep(.03)
+    assert rec.snapshot()['status'] == 'RECORDING'
+    rec.services.status = 'FAILED'   # the start failed after all: the recording ends with it
+    wait_for(lambda: rec.snapshot()['status'] == 'STOPPED')
+    assert rec.snapshot()['cause'] == 'services_ended'

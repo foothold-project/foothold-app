@@ -1,4 +1,4 @@
-"""SLAM post-processing worker: GLIM offline → 2D top view → 3D points → 3DGS.
+"""SLAM post-processing worker: Point-LIO (or GLIM) offline → 2D top view → 3D points → 3DGS.
 
 Run as a separate process (the API never imports NumPy):
 
@@ -7,8 +7,14 @@ Run as a separate process (the API never imports NumPy):
 It takes ``<files_root>/slam-post/.worker.lock`` and processes every QUEUED
 job, then exits. External tools are configured, never guessed:
 
+    FH_SLAM_POINTLIO_CMD argv prefix; called as  <cmd> <bag_dir> <config_dir> <out_dir> <l1l2|hesai>
+                         (template: apps/server/slam/run_pointlio.sh). The map maker when set: Jetson
+                         run-v8-level settings, HESAI XT16 when the recording has it (scan-cmp-1204, 12/05)
+    FH_SLAM_POINTLIO_CONFIG  Point-LIO config folder (default apps/server/slam/pointlio)
+    FH_SLAM_POINTLIO_TIMEOUT_S  default 3600 (1x replay of the recording + placing every scan)
     FH_SLAM_GLIM_CMD     argv prefix; called as  <cmd> <bag_dir> <config_dir> <dump_dir>
-                         (template: apps/server/slam/run_glim.sh)
+                         (template: apps/server/slam/run_glim.sh). Used only without FH_SLAM_POINTLIO_CMD:
+                         on the Unitree L2 its IMU mixes frames and GLIM diverges (scan-cmp-1204)
     FH_SLAM_GLIM_CONFIG  GLIM config folder (default apps/server/slam/glim_go2_l2)
     FH_SLAM_SPLAT_CMD    argv prefix; called as  <cmd> <bag_dir> <dump_dir> <out_ply>
                          (template: apps/server/slam/train_splat.py). Unset → SPLAT SKIPPED (미구현)
@@ -35,6 +41,11 @@ from .map_files import gray_png
 
 REPO = Path(__file__).resolve().parents[3]
 DEFAULT_GLIM_CONFIG = REPO / 'apps' / 'server' / 'slam' / 'glim_go2_l2'
+DEFAULT_POINTLIO_CONFIG = REPO / 'apps' / 'server' / 'slam' / 'pointlio'
+POINTLIO_REACH_M = 3.0          # 3D model: points this close (xy) to the walked path
+POINTLIO_BAND_M = (-0.3, 2.5)   # and this high above the local floor
+POINTLIO_MIN_FILL = 8           # 16 cm of a wall's height filled (2 cm slices) before a 5 cm cell is an obstacle
+HESAI_TOPIC = '/lidar_points'   # HESAI XT16 on the Chosun EDU: the cleanest map of the 12/04 comparison
 RESOLUTION = 0.05
 MAX_POINTS = 500_000
 MAX_GRID = 4096
@@ -89,6 +100,24 @@ def load_dump(dump):
     except (OSError, ValueError):
         traj = np.zeros((0, 8))
     return np.concatenate(clouds).astype(np.float64), traj
+
+
+def load_pointlio(out):
+    """Points (float32 x y z, leveled, floor z 0) and the 5 Hz path written by run_pointlio.sh."""
+    out = Path(out)
+    try:
+        points = np.fromfile(out / 'points.bin', dtype='<f4')
+        traj = np.loadtxt(out / 'traj.txt', ndmin=2)
+    except (OSError, ValueError):
+        raise StageError('POINTLIO_OUTPUT_INVALID', 'Point-LIO 결과를 읽을 수 없습니다.') from None
+    if points.size == 0 or points.size % 3 or traj.shape[1:] != (8,):
+        raise StageError('POINTLIO_OUTPUT_INVALID', 'Point-LIO 결과가 비었거나 잘렸습니다.')
+    points = points.reshape(-1, 3)
+    return points[np.isfinite(points).all(1)].astype(np.float64), traj
+
+
+def load_result(folder):
+    return load_pointlio(folder) if (Path(folder) / 'points.bin').is_file() else load_dump(folder)
 
 
 # ---------- 2D top view ----------
@@ -148,7 +177,53 @@ def floor_height(points, traj):
     return float((edges[k] + edges[k + 1]) / 2)
 
 
-def topview(points, traj, resolution=RESOLUTION, obstacle=(0.15, 1.6), floor_band=0.08, min_hits=2):
+def _path_near(points, traj, cell=0.25, step=0.2):
+    """Per point: height of the nearest walked path point (xy) and the xy distance to it (0.25 m cells)."""
+    keep = np.unique(np.searchsorted(traj[:, 0], np.arange(traj[0, 0], traj[-1, 0], step)))
+    path = traj[keep, 1:4]
+    lo = points[:, :2].min(0)
+    ij = np.floor((points[:, :2] - lo) / cell).astype(np.int64)
+    span = int(ij[:, 1].max()) + 1
+    keys, inverse = np.unique(ij[:, 0] * span + ij[:, 1], return_inverse=True)   # one int key: fast on 20 M points
+    centres = (np.c_[keys // span, keys % span] + 0.5) * cell + lo
+    height, dist = np.empty(len(keys)), np.empty(len(keys))
+    for a in range(0, len(keys), 4096):
+        d = np.linalg.norm(centres[a:a + 4096, None, :] - path[None, :, :2], axis=2)
+        j = d.argmin(1)
+        height[a:a + 4096], dist[a:a + 4096] = path[j, 2], d[np.arange(len(j)), j]
+    inverse = inverse.reshape(-1)
+    return height[inverse], dist[inverse]
+
+
+def path_floor(points, traj):
+    """(points, path) with z measured from the walked path height at the nearest path point (xy), plus the start height.
+
+    Gyro-only Point-LIO on the Unitree L1 · L2 drifts in height (EDU L1 -2.5 m over 270 s, 12/04), so one
+    floor height pushes walls out of the obstacle band; the top view follows the path instead (2D only)."""
+    if len(traj) < 2:
+        return points, traj
+    height, _ = _path_near(points, traj)
+    out = points.copy()
+    out[:, 2] -= height - traj[0, 3]
+    flat = traj.copy()
+    flat[:, 3] = traj[0, 3]
+    return out, flat
+
+
+def near_path(points, traj, reach=POINTLIO_REACH_M, band=POINTLIO_BAND_M):
+    """Points within reach (xy) of the walked path and within band of its floor: the 3D model. Point-LIO places
+    returns up to 12 m out and through doors; those set the viewer's box and left the maze a speck (12/05)."""
+    if len(traj) < 2:
+        return points
+    height, dist = _path_near(points, traj)
+    rel = points[:, 2] - (height - traj[0, 3])   # leveled output: the start floor is z 0
+    return points[(dist <= reach) & (rel >= band[0]) & (rel <= band[1])]
+
+
+def topview(points, traj, resolution=RESOLUTION, obstacle=(0.15, 1.6), floor_band=0.08, min_hits=2, min_fill=None):
+    """Trinary occupancy PNG. min_fill (dense Point-LIO maps): a cell is an obstacle only when at least that many
+    2 cm height slices of the obstacle band hold points, so walls stay and stray returns (2 hits) do not cover a
+    60 cm corridor (Go2 X 1ab870ed, 12/05). Without it, min_hits points (GLIM submaps are already voxelized)."""
     floor = floor_height(points, traj)
     rel = points[:, 2] - floor
     keep = (rel > -floor_band) & (rel < obstacle[1])
@@ -172,7 +247,11 @@ def topview(points, traj, resolution=RESOLUTION, obstacle=(0.15, 1.6), floor_ban
     is_floor = np.abs(rel) <= floor_band
     is_obstacle = (rel >= obstacle[0]) & (rel < obstacle[1])
     free = np.bincount(flat[is_floor], minlength=w * h) > 0
-    occupied = np.bincount(flat[is_obstacle], minlength=w * h) >= min_hits
+    if min_fill:
+        slices = np.unique(np.c_[flat[is_obstacle], np.floor(rel[is_obstacle] / 0.02).astype(np.int64)], axis=0)
+        occupied = np.bincount(slices[:, 0], minlength=w * h) >= min_fill
+    else:
+        occupied = np.bincount(flat[is_obstacle], minlength=w * h) >= min_hits
     grid = np.full(w * h, UNKNOWN, np.uint8)
     grid[free] = FREE
     grid[occupied] = OCCUPIED
@@ -627,10 +706,44 @@ def check_diverged(job, traj):
         raise StageError('GLIM_DIVERGED', '다듬기 실패 · 실시간 지도로 저장했습니다')
 
 
+def lidar_kind(db):
+    """hesai when the recording carries the HESAI XT16 cloud, else l1l2 (Unitree /utlidar/cloud)."""
+    with sqlite3.connect(f'file:{db}?mode=ro', uri=True) as con:
+        names = {name for (name,) in con.execute('SELECT name FROM topics')}
+    return 'hesai' if HESAI_TOPIC in names else 'l1l2'
+
+
+def stage_pointlio(folder, job, cmd):
+    """Whole recording (no stand-up cut: the 12/04 comparison ran it whole) through run_pointlio.sh."""
+    out = folder / 'work' / 'pointlio'
+    if out.exists():
+        out.rename(folder / 'work' / f'pointlio.old.{job["attempts"]}')
+    bag = link_bag(folder / 'raw', folder / 'work' / 'bag')
+    sensor = lidar_kind(bag / 'bag_0.db3')
+    try:
+        rows = odom_heights(bag / 'bag_0.db3', os.environ.get('FH_SLAM_ODOM_TOPIC', '/utlidar/robot_odom'))
+    except (sqlite3.DatabaseError, struct.error):
+        rows = []
+    job['glim_input'] = dict(skip_s=0.0, reason=None, **({'odom_path_m': odom_path(rows)} if rows else {}))
+    job['map_tool'] = dict(tool='point_lio', sensor=sensor)
+    config = os.environ.get('FH_SLAM_POINTLIO_CONFIG') or str(DEFAULT_POINTLIO_CONFIG)
+    with open(folder / 'worker.log', 'a') as log:
+        log.write(f"POINTLIO input {bag} sensor={sensor}\n")
+    _run(cmd + [str(bag), config, str(out), sensor], folder / 'worker.log',
+         int(os.environ.get('FH_SLAM_POINTLIO_TIMEOUT_S', 3600)), 'POINTLIO')
+    if not (out / 'points.bin').is_file():
+        raise StageError('POINTLIO_OUTPUT_INVALID', 'Point-LIO 가 지도를 만들지 않았습니다.')
+    return out, 'DONE'
+
+
 def stage_glim(folder, job):
+    """The map-making stage (contract name GLIM, screen 「지도 다듬기」): Point-LIO when configured, else GLIM."""
     raw, dump = folder / 'raw', folder / 'work' / 'dump'
     if job['input_kind'] == 'glim_dump':
         return raw, 'SKIPPED'
+    pointlio = _command('FH_SLAM_POINTLIO_CMD')
+    if pointlio is not None:
+        return stage_pointlio(folder, job, pointlio)
     cmd = _command('FH_SLAM_GLIM_CMD')
     if cmd is None:
         raise StageError('GLIM_UNAVAILABLE', 'GLIM 후처리 도구가 이 서버에 설정되지 않았습니다 (FH_SLAM_GLIM_CMD).')
@@ -788,14 +901,17 @@ def process(folder):
     try:
         step('GLIM')
         dump, result = stage_glim(folder, job)
-        points, traj = load_dump(dump)
+        points, traj = load_result(dump)
         if result == 'DONE':
             check_diverged(job, traj)
         step('GLIM', result)
 
         step('TOPVIEW')
-        points, traj, tilt, leveling = level(points, traj)
-        png, meta = topview(points, traj)
+        # Point-LIO output is already leveled on the start floor (Jetson level_out); a second RANSAC over the
+        # whole map picks a drifted floor (EDU L1: 24 deg, 12/05), so only GLIM is leveled here.
+        pointlio = (job.get('map_tool') or {}).get('tool') == 'point_lio'
+        points, traj, tilt, leveling = (points, traj, 0.0, np.eye(3)) if pointlio else level(points, traj)
+        png, meta = topview(*path_floor(points, traj), min_fill=POINTLIO_MIN_FILL) if pointlio else topview(points, traj)
         meta['leveled_deg'] = round(tilt, 3)
         (folder / 'out' / 'topview.png').write_bytes(png)
         J.write_json(folder / 'out' / 'topview.json', meta)
@@ -803,7 +919,7 @@ def process(folder):
         step('TOPVIEW', 'DONE')
 
         step('POINTS')
-        small = decimate(points)
+        small = decimate(near_path(points, traj) if pointlio else points)
         colors = height_colors(small, meta['floor_z'])
         write_ply(folder / 'out' / 'points.ply', small, colors)
         (folder / 'out' / 'points.glb').write_bytes(glb_points(small, colors))
