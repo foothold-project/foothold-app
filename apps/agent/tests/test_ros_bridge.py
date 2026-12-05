@@ -501,5 +501,6 @@ def test_sim_soft_deadline_publisher_stalls_never_kill_or_stop():
         sink.apply(MotionCommand(velocity=(0.4, 0, 0)))  # 적용은 신선, 발행 (flush) 은 멈춤
         sink.check_watchdog()
     assert sink.error is None
+    assert sink.output_safety()[0] == 0  # 세션 output stalled 잠금 신호도 없음 (격리 07:06 K-10 STOP_LATCHED)
     sink.flush()
     assert ("stop",) not in outputs
