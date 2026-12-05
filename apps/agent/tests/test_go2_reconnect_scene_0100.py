@@ -133,8 +133,9 @@ def test_scene_other_holder_after_reconnect_stays_latched(monkeypatch, gap):
     reconnect(rig, lease='other-lease')   # 끊긴 동안 조종권이 다른 화면으로 넘어감
     rig.run(20)
     # LINK-CHAIN L2: 다른 lease (다른 사람 · 기기) 는 남겨 둔 승인을 거둔다 (다시 승인 필요)
-    assert (rig.gate.active is None or rig.gate.active.sink.latched) and rig.session.core.latch
-    assert sent[-1]['t'] == 'state' and sent[-1]['latched'] is True   # 빼앗김은 잠금으로 알림
+    # 팀장 12/04 02:42: 빼앗김도 사람 STOP 이 아니므로 잠금으로 알리지 않는다. 출력이 없거나 0 에 머문다
+    assert rig.gate.active is None or standing_still(rig)
+    assert never_latched(sent)
 
 
 @pytest.mark.parametrize('gap', [2., 60.])
@@ -166,7 +167,8 @@ def test_scene_server_lease_null_on_reconnect_ends_resume(monkeypatch, cause):
     rig.frame('lease', lease_id='fake-lease', holder_type='USER')
     rig.feed()
     rig.run(20)
-    assert rig.session.core.latch and rig.gate.active.sink.latched and not rig.resumed()
+    # 팀장 12/04 02:42: lease null 뒤 새 조종권이 확인되면 사람 손 없이 풀리고 (잠금 보고 없음), 손 뗌 한 번 뒤 움직인다
+    assert resumes(rig)
 
 
 def test_scene_approval_withdrawn_while_driving_still_latches(monkeypatch):

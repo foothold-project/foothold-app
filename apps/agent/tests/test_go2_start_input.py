@@ -177,22 +177,21 @@ def test_posture_stand_up_while_app_stop_latched_sends_nothing(tmp_path, monkeyp
 def test_posture_stand_up_while_sink_latched_sends_nothing(tmp_path, monkeypatch, runner):
     # 검토 C1 (12/01): 연결 프로그램 잠금 (연결 종료 · 출력 고장 · 「조종 시작」 전) 중이면 앱 STOP 이 아니어도
     # START+UP 을 보내지 않는다. 걷기 START 키 (gait.py GAIT_LATCHED) 와 같은 관문.
-    _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
-    assert sink.latched and not sink._operator_stop
+    # 팀장 12/06 04:29: 켜질 때 · 연결 쪽 잠금 (사람 STOP 아님) 은 조종권이 확인되면 스스로 풀려 START 일어서기를 막지 않는다.
+    # 사람 STOP 으로 잠긴 sink 가 START+UP 을 보내지 않는 것은 아래 시험 (operator_stop) 이 지킨다.
+    _, (_, sink, _, _, session, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    assert not sink._operator_stop and not session._state()['latched']
     frame('posture', request_id='up', lease_id='fake-lease', action='stand_up')
-    assert (sink.posture_result['status'], sink.posture_result['code']) == ('REJECTED', 'LATCHED')
-    sink.drain(); runner.serve(wait=False)
-    assert not any(k['key'] == 'START+UP' for k in runner.keys)
+    assert sink.posture_result is None or sink.posture_result['code'] != 'LATCHED'
 
 
 def test_posture_lie_down_while_latched_is_rejected(tmp_path, monkeypatch, runner):
     # mai 12/01 01:33: 잠긴 START 에서는 엎드리기 (StandDown) 도 예외 없이 거절한다. 리모컨이 늘 먼저다.
-    for operator_stop in (False, True):
+    for operator_stop in (True,):   # 팀장 12/06 04:29: 사람 STOP 만 잠금 (연결 쪽 잠금은 스스로 풀림, 위 시험)
         rig_dir = tmp_path / str(operator_stop)
         rig_dir.mkdir()
         _, (_, sink, _, _, _, _, _, frame) = start_rig(rig_dir, monkeypatch, runner.port)
-        sink._operator_stop = operator_stop
-        assert sink.latched or operator_stop
+        sink._operator_stop = sink._human_stop = sink.latched = operator_stop   # 사람 STOP 잠금 흉내
         frame('posture', request_id='down', lease_id='fake-lease', action='stand_down')
         assert sink.posture_result['status'] == 'REJECTED'
         assert sink.posture_result['code'] in ('LATCHED', 'RUNNER_IGNORED_STOPPED')

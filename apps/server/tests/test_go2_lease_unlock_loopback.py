@@ -153,17 +153,12 @@ def test_take_then_unlock_releases_in_every_factory_posture(client, seeded, phys
             assert loop.until(lambda: loop.session.core.controller is not None), [
                 (f.get('t'), f.get('lease_id'), f.get('cause')) for f in loop.seen if f.get('t') != 'ping'][-8:]
             lease = receive(sc, 'lease', predicate=lambda m: m.get('lease_id'))['lease_id']
-            # 넘김 STOP 뒤 정지 확인 (stop_ref) 이 서버까지 와야 「풀고 조종 시작」 이 받아들여진다
-            assert loop.until(lambda: physical.arbiter.robot(rid).latched is True and loop.session.core.latch), 'latched'
-            gen = loop.session.core.stop_gen
-            assert loop.until(lambda: loop.session._state()['stop_confirm']['confirmed'] is True), loop.session._state()['stop_confirm']
-            loop.pump(.3)
-            answer = reply(sc, send(sc, 'unlock', rid, lease_id=lease, stop_gen=gen))
-            assert answer['ok'], answer
-            assert loop.until(lambda: physical.arbiter.robot(rid).latched is False), (
+            # 팀장 12/06 04:29 (12/04 02:42 규칙): 조종권을 쥐면 켜질 때 · 넘김 잠금은 사람 STOP 이 아니라 스스로 풀린다.
+            # 어느 순정 자세에서도 「조종 시작」 없이 서버 · 에이전트 모두 잠금 없음, 거절 없음.
+            assert lease
+            assert loop.until(lambda: physical.arbiter.robot(rid).latched is False and not loop.session.core.latch), (
                 loop.session.core.resume_refused, loop.session._state().get('unlock_refused'), list(loop.session.core.events)[:4])
-            assert loop.session.core.resume_refused is None
-            assert loop.session.core.controller is not None and not loop.session.core.latch
+            assert loop.session.core.controller is not None
             screen_state = receive(sc, 'state', predicate=lambda m: m.get('robot') == rid and m.get('latched') is False, timeout=3)
             assert screen_state.get('unlock_refused') in (None, {}), screen_state.get('unlock_refused')
 

@@ -76,7 +76,8 @@ def test_startup_stdlib_import_and_sans_io(tmp_path, capsys):
     assert s.core.latch and zero(s.tick())
     e = s.connect()
     assert e.motion[0].kind == "stop" and zero(e)
-    assert e.messages[0]["t"] == "hello" and e.messages[0]["latched"]
+    # 팀장 12/04 02:42: 켜질 때 잠금은 안에서만 (조종권이 확인되면 스스로 풀림), 잠금으로 알리지 않는다
+    assert e.messages[0]["t"] == "hello" and not e.messages[0]["latched"] and s.core.latch
     assert e.messages[0]["lease_id"] is None and e.messages[0]["run"] is None
     assert capsys.readouterr().out == ""
     root = str(Path(__file__).resolve().parents[1])
@@ -753,11 +754,17 @@ def test_run_reconnect_reports_no_latch_stays_paused_and_person_drives(gap):
 
 
 def test_run_reconnect_to_another_run_lease_still_latches():
-    """다른 조종권 (다른 lease) 이 잡았으면 그대로 잠금으로 알린다."""
+    """다른 조종권 (다른 lease) 이 잡았으면: 팀장 12/04 02:42 뒤로는 잠금으로 알리지 않고 스스로 풀려 0 에 머문다."""
     h = Harness("RUN", 30)
     h.s.disconnect()
     h.advance_run(3.5)
     h.s.connect()
     h.lease("lease-z", "RUN")
     h.s.tick()
-    assert h.s.core.latch and h.s._state()["latched"] is True
+    # 팀장 12/04 02:42: 다른 조종권이 잡아도 잠금으로 알리지 않고 스스로 풀린 뒤 새 입력 전까지 0
+    h.state(True)   # 정지 실측 (사람 「조종 시작」 과 같은 관문)
+    h.t += .25
+    h.s.tick()
+    h.state(False)
+    assert not h.s.core.latch and h.s._state()["latched"] is False and h.s.core.need_neutral
+    assert h.s.tick().motion[-1].velocity == (0, 0, 0)

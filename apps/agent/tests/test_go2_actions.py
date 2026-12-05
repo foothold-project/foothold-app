@@ -264,7 +264,7 @@ def start_rig(tmp_path, monkeypatch, port=None):
     token = tmp_path / 'runner.token'
     token.write_text('0123456789abcdef0123456789abcdef'); token.chmod(0o600)
     monkeypatch.setattr(runner_link, 'TOKEN_FILE', str(token))
-    r = rig(0)
+    r = rig(0, auto=False)   # 「조종 시작」 전 잠금이 앞 조건 (팀장 12/04 02:42 자동 풀기는 막음)
     for name in ACTIONS:
         setattr(r[2], name, lambda *a, name=name: pytest.fail(f'{name} must not invoke during START'))
     flag.touch()

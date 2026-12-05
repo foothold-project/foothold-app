@@ -564,7 +564,8 @@ def test_handover_cancel_latches_the_session_so_the_next_holder_can_unlock(tmp_p
         frame('stop', cause='lease_transfer')
     sink.drain()
     assert result(sink) == ('FAILED', 'GAIT_CANCELLED') and sink._operator_stop
-    assert session.core.latch and session._state()['latched']
+    # 팀장 12/06 04:29: 넘김이 끊은 START 는 사람 STOP 이 아니다. 안쪽 잠금으로 서고 잠금으로 알리지 않는다
+    assert session.core.latch and session._state()['latched'] is False
     lease = 'next-lease' if how == 'lease' else 'fake-lease'
     runner.serve(); sink.drain(); measured()
     frame('unlock', lease_id=lease, stop_gen=session.core.stop_gen)

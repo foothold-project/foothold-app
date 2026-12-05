@@ -98,7 +98,7 @@ def schedule_slot(h, ref):
 
 
 def test_a_simulation_robot_releases_its_boot_latch_and_the_schedule_starts_its_run(sim):
-    assert sim.hello['latched'] is True  # boot latched until the sim confirms its STOP
+    assert sim.hello['latched'] is False  # boot latched inside until the sim confirms its STOP, not reported (팀장 12/04 02:42)
     assert [c.kind for c in sim.outputs].count('unlock') == 1  # the sink's resume, no person
     assert not sim.hub.session.core.latch and sim.observer._state()['latched'] is False
     assert not sim.hub.session.core.boot_release  # once per boot
@@ -122,7 +122,7 @@ def test_a_server_restart_leaves_a_simulation_robot_unlatched(sim):
 
 
 def test_a_real_robot_still_boots_latched(real):
-    assert real.hub.session.core.latch and real.hello['latched'] is True
+    assert real.hub.session.core.latch and real.hello['latched'] is False   # 안쪽 잠금, 알리지 않음 (팀장 12/04 02:42)
     assert not any(c.kind == 'unlock' for c in real.outputs)
     server_stop(real, 'agent_connected', 1)
     assert real.hub.session.core.latch
@@ -185,7 +185,7 @@ def test_a_real_robot_still_latches_when_the_server_link_drops():
 
 
 def test_a_persons_stop_survives_a_server_restart_and_the_schedule_skips(sim):
-    sim.hub.stop()  # phone or screen STOP button (server path: stop with cause user_stop)
+    sim.hub.stop(cause='user_stop')  # phone or screen STOP button (server path: stop with cause user_stop)
     assert sim.hub.session.core.latch
     sim.observer.disconnect()  # 8830 restart; the robot process (and its memory of the STOP) stays
     hello = sim.observer.connect().messages[0]
@@ -231,7 +231,7 @@ def test_a_lost_server_link_latches_a_real_robot_and_only_stands_a_simulation_ro
     assert sim.outputs[-1].velocity == (0, 0, 0) and sim.hub.owner is None
     assert (sim.runs.snapshot()['status'], sim.runs.snapshot()['wait_reason']) == ('PAUSED', 'LINK_LOST')
     hello = sim.observer.connect().messages[0]
-    assert hello['latched'] is (not simulation)
+    assert hello['latched'] is False   # 끊김 잠금은 안에서만, 사람 STOP 이 아니라 알리지 않는다 (팀장 12/04 02:42)
 
 
 

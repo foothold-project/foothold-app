@@ -314,7 +314,8 @@ def test_scan_start_before_operator_unlock_still_switches_to_classic():
     from test_go2_posture import rig as locked_rig
     r = locked_rig(0)
     _, sink, normal, _, session, _, _, _ = r
-    assert session.core.latch and sink.latched and not session.operator_stop
+    # 팀장 12/06 04:29: 연결 잠금은 조종권이 확인되면 스스로 풀린다. 잠겨 있든 아니든 사람 STOP 이 아니면 바꾼다
+    assert not session.operator_stop and not session._state()['latched']
     calls = []
     normal.ClassicWalk = lambda value: calls.append(value) or 0
     session.mapping = Mapping(calls)

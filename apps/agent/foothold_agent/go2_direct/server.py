@@ -276,6 +276,16 @@ class DriveSession(Session):
         self.mapping.command(frame)
         return Effects((), self.tick().messages)
 
+    def auto_unlock_blocked(self):
+        # 사람 STOP (출력 쪽 _human_stop) · 출력 고장 · 실행기 다시 잠김만 자동으로 풀지 않는다. 켜질 때 · 끊김 · 실행기 잠김 · 넘김 끊김은
+        # 연결 · 조종권이 돌아오면 같은 풀기 관문으로 스스로 푼다 (팀장 12/06 04:29 「정지 잠금이 조종을 막지 않게」).
+        # START 저수준 중에도 같다: 풀기는 실행기 풀기 창 (_runner_release_until) 을 여는 길이다.
+        # 실행기가 다시 켜져 잠긴 채이거나 풀기 확인이 끝내 안 온 잠금 (_runner_relatched, Codex pr550 H4 · M6) 도 사람 손으로
+        # 푼다: 화면에 RUNNER_RELATCHED 까닭과 잠금으로 보인다 (_reported_latch). 숨은 잠금으로 남기지 않는다.
+        sink = self.posture_sink
+        return bool(sink is not None and (getattr(sink, '_human_stop', False) or getattr(sink, 'error', None) is not None
+                                          or getattr(sink, '_runner_relatched', False)))
+
     @property
     def remote_control(self):
         """손 리모컨이 몸을 조종 중 (막대 · 키 활동, 놓은 뒤 REMOTE_SHOW_S 까지). 앱 조종권 · 잠금 · 관문과 상관없이."""
@@ -555,8 +565,9 @@ class ServerSink:
         if self.sink.take_session_latch():
             # A handover that cancelled an app START latched the sink (Codex r5 decision). Latch the session
             # too, so the next holder sees Unlock and that unlock is accepted (Codex r6 P2 · F-COM-01).
+            # 팀장 12/06 04:29: 사람 STOP 이 아니므로 사람 STOP (operator_stop) 으로 올리지 않는다. 안쪽 잠금으로 두고
+            # 다음 조종권자가 확인되면 같은 풀기 관문으로 스스로 풀린다 (Session._auto_unlock_frame).
             self.session.core.stop('gait cancelled')
-            self.session.operator_stop = True
             allowed = True
         return allowed
 

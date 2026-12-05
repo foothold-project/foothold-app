@@ -59,7 +59,8 @@ def forwarded(reply):
 def human_stop(core, session):
     """사람이 건 STOP 잠금 (앱 STOP · 음성 STOP). 시스템 잠금은 서버가 음성 몸 명령을 위해 풀 수 있어 로봇 안에서 막지 않는다
     (팀장 12/04 01:59 · 서버 agent_voice.human_stop 과 같은 가름)."""
-    return bool(core.latch and (core.latch_cause == 'user_stop' or getattr(session, 'operator_stop', False)))
+    return bool(core.latch and (getattr(core, 'human_latch', False) or core.latch_cause == 'user_stop'
+                                or getattr(session, 'operator_stop', False)))
 
 
 QR_WAIT_KO = '음성으로 QR 등록 대기 켬 · QR 은 앱 로봇 추가 화면에서 읽기'  # app-design 12/01: 기능 설명 없이 갈 곳만
@@ -191,7 +192,7 @@ class Actor:
             return 'held'
         if hub.runs.active:
             return 'run_active'
-        if hub.session.core.latch:
+        if human_stop(hub.session.core, hub.session):   # 사람 STOP 만 막는다 (팀장 12/06 04:29 · 안쪽 잠금은 스스로 풀림)
             return 'latched'
         return None
 
@@ -418,7 +419,7 @@ class SessionActor(Actor):
             return 'gate_closed'
         if self.session.holder_type == 'RUN' or getattr(self.session, 'mission_active', False):
             return 'run_active'
-        if self.session.core.latch:
+        if human_stop(self.session.core, self.session):   # 사람 STOP 만 막는다 (팀장 12/06 04:29)
             return 'latched'
         return None
 
