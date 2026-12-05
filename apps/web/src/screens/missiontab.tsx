@@ -153,8 +153,8 @@ function Steps({ x, jobs, edit }: { x: Scenario; jobs: Record<string, Mission>; 
 
 /** 가운데 지도: 고른 임무의 첫 층 · 지금 승인 판 위에 경로 · 지점 번호 · 접근 금지 겹침, 아래 줄 = 길이 · 걷기 + 할 일 · 미리 확인 */
 function RouteMap({ x, places, cancel, est }: { x?: Scenario; places: Place[]; cancel?: AbortSignal; est: Estimate | null }) {
-  const { floor, place, vid, v, look, mapErr, retry, pr, on, segs, hits, inNoGo, px, r, more } = useRoute(x, places, cancel);
-  return <RouteView x={x} est={est} floor={floor} place={place} vid={vid} v={v} look={look} mapErr={mapErr} retry={retry} pr={pr} on={on} segs={segs} hits={hits} inNoGo={inNoGo} px={px} r={r} more={more} />;
+  const { floor, place, vid, v, look, mapErr, retry, pr, on, segs, hits, inNoGo, px, runs, r, more } = useRoute(x, places, cancel);
+  return <RouteView x={x} est={est} floor={floor} place={place} vid={vid} v={v} look={look} mapErr={mapErr} retry={retry} pr={pr} on={on} segs={segs} hits={hits} inNoGo={inNoGo} px={px} runs={runs} r={r} more={more} />;
 }
 
 /** 고른 임무의 첫 층 · 지금 승인 판 · 접근 금지 칸 · 미리 확인(POST /scenarios/preview) · 경로 조각과 겹침 판정. 폰 판(RouteMap)과 시안 u6 판이 같이 쓴다 */
@@ -226,7 +226,9 @@ export function useRoute(x: Scenario | undefined, places: Place[], cancel?: Abor
   const hits = segs.filter((s) => s.hit).length + on.filter(({ w }) => inNoGo(w)).length;
   const r = v ? Math.max(v.width, v.height) / 70 : 1;
   const more = x ? x.waypoints.length - on.length : 0;
-  return { floor, place, vid, v, look, mapErr, retry: () => setMn((k) => k + 1), pr, on, segs, hits, inNoGo, px, r, more };
+  /** 지도 좌표 꺾은선 → 화면 토막들. 2D = 한 토막 그대로, 3D 겹(route3) = 카메라 뒤 · 칸 밖에서 자른 토막(screenline) */
+  const runs = (pts: { x: number; y: number }[]): P[][] => [pts.map(px)];
+  return { floor, place, vid, v, look, mapErr, retry: () => setMn((k) => k + 1), pr, on, segs, hits, inNoGo, px, runs, r, more };
 }
 export type Route = ReturnType<typeof useRoute>;
 /** 구간을 그릴 점들(a → 모서리 → b) · svg points 글 */

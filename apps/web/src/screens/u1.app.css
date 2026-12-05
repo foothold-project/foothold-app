@@ -173,8 +173,8 @@
 .u1d .u1-m3:not([data-ready]){visibility:hidden}
 .u1d .u1-m3>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .u1d .u1-m3 svg.rt{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
-.u1d .u1-m3 svg.rt polyline{fill:none;stroke:#18a07e;stroke-width:4.5;stroke-linejoin:round;stroke-linecap:round;paint-order:stroke;filter:drop-shadow(0 0 1.5px rgba(255,255,255,.9))}
-.u1d .u1-m3 svg.rt polyline.done{stroke:#8fb9ab;stroke-width:3.5}
+.u1d .u1-m3 svg.rt path{fill:none;stroke:#18a07e;stroke-width:4.5;stroke-linejoin:round;stroke-linecap:round;paint-order:stroke;filter:drop-shadow(0 0 1.5px rgba(255,255,255,.9))}
+.u1d .u1-m3 svg.rt path.done{stroke:#8fb9ab;stroke-width:3.5}
 .u1d .u1-m3 svg.rt circle{fill:#fff;stroke:#18a07e;stroke-width:3}.u1d .u1-m3 svg.rt circle.done{fill:#9aa3ae;stroke:#fff;stroke-width:2}
 .u1d .u1-m3 .lbl,.u1d .u1-wpl .lbl{position:absolute;left:0;top:0;padding:4px 9px 4px 5px;border-radius:999px;font-size:11px;font-weight:700;display:flex;align-items:center;gap:5px;white-space:nowrap;color:var(--ink);pointer-events:none}
 .u1d .u1-m3 .lbl b,.u1d .u1-wpl .lbl b{display:inline-flex;width:17px;height:17px;border-radius:50%;align-items:center;justify-content:center;font-size:10px;color:#fff;background:var(--pr)}

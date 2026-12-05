@@ -945,7 +945,7 @@ describe('임무 탭(W2)', () => {
         expect(b[0]).toBeGreaterThan(a[0]);   // 지점 2(x 3.5) 는 지점 1(x 0) 의 동쪽 = 화면 오른쪽
         const seg = $('[data-seg="0"]')!;
         const sp = seg.getAttribute('points')!.split(' ').map((q) => q.split(',').map(Number));   // 직각 꺾은선(팀장 12/03 13:43): 처음 = 지점 1 · 끝 = 지점 2
-        expect([...sp[0], ...sp[sp.length - 1]]).toEqual([...a, ...b]);
+        [...sp[0], ...sp[sp.length - 1]].forEach((q, k) => expect(q).toBeCloseTo([...a, ...b][k], 2));   // 선 = 클립 공간 계산(screenline) · 점 = project · 끝자리 차만
         // 편집 지도(W130): 3D 는 좌클릭으로 둥근 메뉴를 띄우지 않음 · 우클릭만 그 자리에 · ESC · 빈 곳 좌클릭으로 닫힘 → 사진 → 새 지점
         await click($('[data-edit-mission]')); await flush(); await click($('[data-look="map"]')); await settle();
         const s2 = $('svg[data-map3d]')!, p1 = [Number($('[data-pt="1"] circle:last-of-type')!.getAttribute('cx')), Number($('[data-pt="1"] circle:last-of-type')!.getAttribute('cy'))];
@@ -975,7 +975,7 @@ describe('임무 탭(W2)', () => {
         expect(zones().length).toBe(1);
         expect(zones()[0].querySelector('title')!.textContent).toBe('접근 금지 구역 탱크');
         // 그린 꼴의 화면 자리: 지점 2(x 3.5, 구역 x 2~3 밖)와 1(x 0) 사이 · 화면 안
-        const xs = zones()[0].getAttribute('points')!.split(' ').map((q) => Number(q.split(',')[0]));
+        const xs = [...zones()[0].querySelectorAll('polyline')].flatMap((l) => l.getAttribute('points')!.split(' ')).map((q) => Number(q.split(',')[0]));
         const at = (n: number) => Number($(`[data-pt="${n}"] circle:last-of-type`)!.getAttribute('cx'));
         expect(Math.min(...xs)).toBeGreaterThan(at(1)); expect(Math.max(...xs)).toBeLessThan(at(2));
         expect($('[data-overlap]')).toBeTruthy();
