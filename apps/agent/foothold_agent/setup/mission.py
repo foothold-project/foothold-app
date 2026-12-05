@@ -230,6 +230,9 @@ class RealMission:
         if self.pending is not None and op in ('resume', 'return'):
             self.command_result(frame, 'RUN_STATE_CONFLICT')
             return
+        if start:
+            from foothold_agent.policy import hipan
+            hipan.note('mission', frame['run_id'])   # 임무 지점 이동 = 목표 길: HiPAN 자리 (팀장 12/05 19:46), 아직 없으면 grid
         peer = self.peers[self.relay]
         peer.user, peer.last_ping = frame['user_id'], s.last_server
         self.owner = self.relay
