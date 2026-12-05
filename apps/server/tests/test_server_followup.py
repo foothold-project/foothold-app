@@ -242,8 +242,17 @@ def test_archived_robot_name_reuse_preserves_ids_history_and_active_uniqueness(c
     pending = client.post('/api/v1/pairing/start', json={
         'model': 'unitree_go2', 'robot_serial': '1-102'}).json()
     assert client.post('/api/v1/pairing/claim', headers=owner, json={'code': pending['code']}).status_code == 200
-    assert client.post('/api/v1/pairing/' + pending['pairing_id'] + '/confirm',
-        headers=owner, json={'name': 'reusable'}).status_code == 409
+    # 5ee8d9b2e (팀장 12/05 18:11): 활성 이름과 겹치는 등록은 막지 않고 꼬리 -<pairing id 앞 4> 를 붙인 새 로봇
+    third = client.post('/api/v1/pairing/' + pending['pairing_id'] + '/confirm',
+        headers=owner, json={'name': 'reusable'})
+    assert third.status_code == 200
+    third_id = third.json()['id']
+    assert third_id not in (old, new_id)
+    with DBSession(client.app.state.engine) as db:
+        assert db.get(Robot, UUID(third_id)).name == 'reusable-' + UUID(pending['pairing_id']).hex[:4]
+        assert db.get(Robot, UUID(new_id)).name == 'reusable'
+        active = db.scalars(select(Robot.id).where(Robot.name == 'reusable', Robot.archived_at.is_(None))).all()
+        assert [str(x) for x in active] == [new_id]
     assert client.patch(f"{path}/{seeded['robots']['mine']}", headers=headers, json={'name': 'reusable'}).status_code == 409
     with DBSession(client.app.state.engine) as db:
         assert db.get(Robot, UUID(old)).archived_at
