@@ -116,6 +116,31 @@ class SimGoal:
             return
         self._end('cancelled', reason, brake=reason not in ('HAND', 'STOP'))
 
+    def drop_last(self, goal_id=None):
+        """화면 Delete (팀장 12/05 19:46): 쌓인 목표 가운데 가장 늦게 찍은 점만 뺀다. 아직 길을 찾는 이어 붙인 점이 먼저.
+        지금 가는 점 하나만 남았으면 목록째 취소 (CANCELLED). 마지막 점에 닿아 기다리던 중 기다릴 점이 없어지면 도착."""
+        g = self.goal
+        if g is None or (goal_id is not None and goal_id != g['id']):
+            return
+        if g['adding']:
+            g['adding'].pop()[1].cancel()
+            g['pending'].pop()
+            if g['phase'] == 'waiting' and not g['adding']:
+                return self._end('arrived', None)
+        elif len(g['marks']) - 1 > g['mark']:
+            g['marks'].pop()
+            g['planned'] = min(g.get('planned', 0), len(g['marks']))
+            if g['follower'] is not None and g['phase'] in ('moving', 'waiting'):
+                cut = next((i for i, m in enumerate(g['owner']) if m >= len(g['marks'])), len(g['owner']))
+                del g['follower'].points[cut:]
+                del g['owner'][cut:]
+        else:
+            return self.cancel('CANCELLED', g['id'])
+        pose = self.fresh_pose()
+        moving = g['phase'] in ('moving', 'waiting') and g['follower'] is not None and pose is not None
+        self._state(g['id'], 'moving' if moving else 'planning', None,
+                    remaining=g['follower'].remaining(pose[1:4]) if moving else None)
+
     def close(self):
         self.planner.shutdown(wait=False, cancel_futures=True)
 
@@ -152,6 +177,9 @@ class SimGoal:
             if not route:
                 return self._end('failed', 'NO_PATH')
             points, owner = route
+            if len(owner) and owner[-1] >= len(g['marks']):  # 찾는 동안 Delete 로 뺀 점: 그 구간은 버림
+                cut = next(i for i, m in enumerate(owner) if m >= len(g['marks']))
+                points, owner = points[:cut], owner[:cut]
             if g['follower'] is None:
                 g['follower'] = self._hipan_follower(g) or GoalFollower(g['policy'])  # 이번 출발 설정 (다시 찾기 · 이어 붙이기도 이것 그대로)
             g['follower'].start(points, g['from'])
