@@ -6,9 +6,13 @@
 - 운영일 = 현장 벽시계로 주간 교대 시각 (shift_change_times[0], 정본 07:00) 부터 다음 날 같은 시각까지. 교대가 없으면 자정.
 - 그날의 임무 = 시뮬 로봇의 확정 칸 (CONFIRMED, 예행 이력 아님, 대신 맡기 칸 아님). 실기 (simulation false · Go2 X) 칸은
   세지도 고르지도 않는다.
-- 칸마다 sha256(씨앗:운영일:칸 id) 로 줄 세워 앞에서 round(임무 수 × 비율) 개를 고른다. 같은 씨앗 · 같은 일정이면 같은 칸 ·
-  같은 종류 · 같은 시점 (재현). 종류는 같은 해시의 다른 바이트로 무게를 둔다 (KINDS). 시점은 실행 시작부터 칸 끝까지의
-  20~70 % 지점.
+- 칸마다 sha256(씨앗:운영일:칸 id) 의 앞 4 바이트를 0~1 로 보아 비율보다 작으면 고른다 (칸마다 따로 정해지는 약 10 %).
+  같은 씨앗 · 같은 칸이면 같은 결정 · 같은 종류 · 같은 시점 (재현). 종류는 같은 해시의 다른 바이트로 무게를 둔다 (KINDS).
+  12/05 Codex final4 막음 2: 이전에는 그날 칸을 줄 세워 앞에서 round(칸 수 × 비율) 개를 골랐다. 근무 자리 배정기
+  (shift.seat_keeper) 는 순찰 칸을 하루 동안 그때그때 열어 칸 수가 늘 때마다 고른 칸이 바뀌고, 고른 칸이 이미 끝난 칸이
+  되어 사건 주입이 0 이었다. 칸마다의 결정은 칸이 늘어도 바뀌지 않는다.
+- 시점: 실행 시작부터 칸 끝까지의 20~70 % 지점, 또는 실행이 지점의 그만큼을 끝냈을 때 가운데 먼저 오는 것. 자리 배정 순찰
+  칸은 80 분이고 실행은 경로를 다 돌면 끝나, 칸 길이로만 재면 사건 시점 전에 실행이 끝나 주입되지 않았다 (같은 막음).
 
 보내기 (tick)
 - 고른 칸의 실행이 STARTED 이고 그 시점을 지났고, 연결된 에이전트가 simulation 이며 이 실행을 걷는 중일 때 sim.event 를 한 번
@@ -84,11 +88,24 @@ def plan(h):
     return dict(kind=kind, frac=round(0.2 + 0.5 * int.from_bytes(h[6:8], 'big') / 65535, 4), n=h[8])
 
 
+def drawn(h, rate):
+    """해시 앞 4 바이트 (0~1) 가 비율보다 작은가: 칸 하나의 사건 여부."""
+    return int.from_bytes(h[:4], 'big') / 2 ** 32 < rate
+
+
 def pick(seed, day, slot_ids, rate):
-    """{slot_id: plan} 그날 임무 중 round(n × rate) 개 (씨앗 고정)."""
-    ranked = sorted(slot_ids, key=lambda s: digest(seed, day, s))
-    k = int(len(ranked) * rate + 0.5)
-    return {s: plan(digest(seed, day, s)) for s in ranked[:k]}
+    """{slot_id: plan} 그날 임무 가운데 칸마다 비율의 확률로 고른 것 (씨앗 고정, 칸이 늘어도 앞 결정은 그대로)."""
+    return {s: plan(h) for s in slot_ids if drawn(h := digest(seed, day, s), rate)}
+
+
+def due(item, p, at, run):
+    """사건 시점이 왔나: 실행 시작부터 칸 끝까지의 frac 지점, 또는 실행이 지점의 frac 만큼 끝냄."""
+    begun = item['run_at']
+    if at >= begun + (item['end_at'] - begun) * p['frac']:
+        return True
+    progress = (run or {}).get('progress') or {}
+    done, total = progress.get('done'), progress.get('total')
+    return type(done) is int and type(total) is int and total > 0 and done / total >= p['frac']
 
 
 def params(kind, n, settings):
@@ -156,6 +173,7 @@ async def tick(sched, at, items):
                                     action=LABEL['LINK_DROP'])
         elif at - since > LINK_WAIT:
             links.pop(rid)
+    fired.intersection_update(i['slot_id'] for i in items)  # 끝난 칸은 잊는다 (며칠 돌아도 늘지 않게 · DB 사건이 다시 막음)
     live = [i for i in items if not i['lost'] and i['slot_id'] not in fired]
     if not live:
         return
@@ -169,12 +187,11 @@ async def tick(sched, at, items):
         p = picked.get(item['slot_id'])
         if p is None or item.get('run_at') is None:
             continue
-        begun = item['run_at']
-        if at < begun + (item['end_at'] - begun) * p['frac']:
-            continue
         rid = item['robot_id']
         peer = rt.agents.get(rid)
         run = (peer.state.get('reported_run') if peer is not None else None) or {}
+        if not due(item, p, at, run if str(run.get('run_id')) == item['run_id'] else None):
+            continue
         if (peer is None or peer.closing or peer.simulation is not True or str(run.get('run_id')) != item['run_id']
                 or run.get('status') not in WALKING):
             continue  # 다음 틱에 다시 (끝난 실행이면 그 칸의 사건은 없다)

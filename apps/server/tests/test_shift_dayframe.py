@@ -297,7 +297,8 @@ def test_a_crew_day_with_real_world_incidents_about_ten_percent(demo, seeded):
     missions = [s for s in slots if s['kind'] == 'CONFIRMED' and not s['memo'].startswith('대신 맡기')]
     start = sim_events.op_day(kst(3, 12, 0), ['07:00', '19:00'])
     planned = sim_events.pick(seed, start.date(), [UUID(s['id']) for s in missions], rate)
-    assert len(planned) == int(len(missions) * rate + 0.5)  # 그날 임무의 약 10 % (재현: 같은 씨앗 · 같은 칸)
+    # 그날 임무 칸마다 10 % (재현: 같은 씨앗 · 같은 칸). 12/05 전에는 round(칸 수 × 비율) 개였다 (sim_events 머리말)
+    assert planned, missions  # 이 씨앗의 이 하루에는 고른 칸이 있다 (없으면 아래 단언이 빈 말이 된다)
     injected = [e for e in events if e['code'] == 'SIM_EVENT_INJECTED']
     assert {e['data']['slot_id'] for e in injected} <= {str(s) for s in planned}
     assert [e['data']['kind'] for e in injected] == [planned[UUID(e['data']['slot_id'])]['kind'] for e in injected]
