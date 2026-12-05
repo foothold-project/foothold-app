@@ -64,6 +64,8 @@ class SimGoal:
             return self._append(goal_id, frame, point)
         if self.goal is not None:
             self._end('cancelled', 'REPLACED')
+        from foothold_agent.policy import hipan
+        self.navigator = hipan.note('goal', goal_id)   # 목표가 있을 때만 HiPAN 자리 (팀장 12/05 19:46), 아직 없으면 grid
         policy = GAIT_POLICY.get(self.gait(), 'factory')
         authorized = (o.server_lease is not None and o.server_run is None
                       and frame.get('lease_id') == o.server_lease and h.owner in (None, o.relay))
