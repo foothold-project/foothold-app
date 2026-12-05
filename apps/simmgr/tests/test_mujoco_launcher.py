@@ -720,13 +720,15 @@ def test_terrain_course_body_starts_full_not_from_saved_vitals(tmp_path, monkeyp
     seen = vitals_env(tmp_path, monkeypatch, {'battery_soc': 0.0, 'joint_temp_c': None, 'rest_s': 301.87})
     assert seen['FH_SIM_BATTERY_START'] == '100.0'
     monkeypatch.undo()
-    assert L.FULL_START_WORLDS == frozenset({'terrain_course'})
+    assert L.FULL_START_WORLDS == frozenset({'obstacle_arena'})
 
 
 def test_terrain_course_full_start_matches_the_catalogue_world_with_its_floor():
-    """카탈로그 · 운영 FH_SIM_WORLD 의 월드 id 는 'terrain_course/f1' (층 붙음). 785ffcf22 는 'terrain_course' 만 보아 K-10 이 30 % 로 떴다."""
+    """카탈로그 · 운영 FH_SIM_WORLD 의 월드 id 는 층이 붙는다. 785ffcf22 는 층 없는 id 만 보아 K-10 이 30 % 로 떴다.
+    12/06 학습 지형 시뮬은 장애물 경기장 하나 (팀장 05:25): 옛 지형 코스는 더 이상 가득 찬 배터리 월드가 아니다."""
     from apps.simmgr.mujoco_launcher import full_start
-    assert full_start('terrain_course/f1') and full_start('terrain_course')
+    assert full_start('obstacle_arena/f1') and full_start('obstacle_arena')
+    assert not full_start('terrain_course/f1')
     assert not full_start('factory_site/f1') and not full_start('terrain')
 
 

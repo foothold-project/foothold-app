@@ -1,4 +1,4 @@
-"""환경 세계 (sim_empty · sim_obstacles · terrain_course 지형 코스) 를 서버 시드 (sim_maps.sync_worlds) 로 올린 뒤:
+"""환경 세계 (sim_empty · sim_obstacles) 를 서버 시드 (sim_maps.sync_worlds) 로 올린 뒤:
 목록에 env · 지도 판이 붙고, 시뮬 시작이 그 층의 승인 판을 map_bindings 로 넘긴다 (지도 위 위치)."""
 import json
 import os
@@ -15,7 +15,15 @@ from apps.server.fh_server.sim_maps import sync_worlds
 from .test_maps import P, maps  # noqa: F401  (maps 는 fixture)
 
 SOURCE = Path(__file__).resolve().parents[2] / 'simmgr/worlds'
-IDS = ('sim_empty', 'sim_obstacles', 'terrain_course')
+IDS = ('sim_empty', 'sim_obstacles')
+
+
+def test_packaged_catalogue_has_no_old_terrain_course():
+    """팀장 12/06 05:25: 학습 지형 시뮬 지도는 장애물 경기장 하나. 옛 「지형 코스」 는 시드 · 시뮬 만들기 목록에 다시 생기지 않는다."""
+    from apps.server.fh_server.sim_maps import catalogue_entries
+    worlds = {entry['world_id']: entry['name'] for _, entry in catalogue_entries(SOURCE).values()}
+    assert 'terrain_course' not in worlds and '지형 코스' not in worlds.values()
+    assert worlds['obstacle_arena'] == '장애물 경기장'
 
 
 @pytest.fixture
@@ -29,7 +37,7 @@ def env_folder(tmp_path):
     return root
 
 
-@pytest.mark.parametrize('world,env', [('sim_empty', 'empty'), ('sim_obstacles', 'obstacles'), ('terrain_course', 'course')])
+@pytest.mark.parametrize('world,env', [('sim_empty', 'empty'), ('sim_obstacles', 'obstacles')])
 def test_env_world_lists_with_env_and_start_binds_its_approved_version(maps, seeded, env_folder, monkeypatch, world, env):
     from apps.simmgr.api import create_app as manager_app
     from apps.simmgr.config import Settings as ManagerSettings, Slot, World
@@ -61,8 +69,7 @@ def test_env_world_lists_with_env_and_start_binds_its_approved_version(maps, see
         http.app.state.phone_pass_issuer.keys[rid] = ('test', {'test': b'x' * 32})
         headers = csrf(http, 'one')
         listed = {w['id']: w for w in http.get(P + '/simulation/worlds', headers=headers).json()['worlds']}
-        assert {k: w['env'] for k, w in listed.items()} == {'plant_a': 'site', 'sim_empty': 'empty', 'sim_obstacles': 'obstacles',
-                                                            'terrain_course': 'course'}
+        assert {k: w['env'] for k, w in listed.items()} == {'plant_a': 'site', 'sim_empty': 'empty', 'sim_obstacles': 'obstacles'}
         assert listed[world]['map_id'] == building['id'] and listed[world]['floors'][0]['ros_floor_id'] == 'f1'
         result = http.post(P + '/simulation/robots', headers=headers, json=dict(world_id=world, robot_id=rid))
         assert result.status_code == 201, result.text

@@ -91,8 +91,8 @@ def test_extra_ports_preserves_url_constraints(url):
 
 
 def test_keep_worlds_from_env(catalogue_env):
-    """시간 만료 없는 세계 목록: 기본 terrain_course · 쉼표 목록 · 빈 값이면 모두 만료 (되돌리기)."""
+    """시간 만료 없는 세계 목록: 기본 obstacle_arena (옛 지형 코스 자리, 12/06) · 쉼표 목록 · 빈 값이면 모두 만료 (되돌리기)."""
     _, _, env = catalogue_env
-    assert Settings.from_env(env).keep_worlds == ('terrain_course',)
+    assert Settings.from_env(env).keep_worlds == ('obstacle_arena',)
     assert Settings.from_env({**env, 'FH_SIM_KEEP_WORLDS': ' terrain_course , warehouse '}).keep_worlds == ('terrain_course', 'warehouse')
     assert Settings.from_env({**env, 'FH_SIM_KEEP_WORLDS': ''}).keep_worlds == ()

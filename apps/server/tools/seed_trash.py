@@ -7,6 +7,7 @@
     FH_DATABASE_URL=... python -m apps.server.tools.seed_trash --site 테스트 --actor 총괄            # 미리 보기 (쓰지 않음)
     FH_DATABASE_URL=... python -m apps.server.tools.seed_trash --site 테스트 --actor 총괄 --apply    # 적용
     FH_DATABASE_URL=... python -m apps.server.tools.seed_trash --site 테스트 --actor 총괄 --restore  # 되돌리기 (휴지통 복원과 같은 사건)
+    ... --site '시뮬 월드' --building '지형 코스' --actor 총괄 --apply   # 현장은 두고 그 건물 (층 · 짝 지형) 만 (12/06 옛 지형 코스)
 
 DB 주소 · 계정 값은 출력하지 않는다. 운영 적용은 mai 만 한다.
 """
@@ -44,20 +45,27 @@ def record(db, actor, code, row, **data):
     event(db, actor.org_id, code, actor.id, {'id': str(row.id), 'name': row.name, 'number': None, **scope(row), **data})
 
 
-def plan(db, org_id, site_name):
+def plan(db, org_id, site_name, building_name=None):
     site = db.scalar(select(Site).where(Site.org_id == org_id, Site.name == site_name))
     if site is None:
         raise Refused(f'현장 없음: {site_name}')
-    buildings = list(db.scalars(select(Building).where(Building.org_id == org_id, Building.site_id == site.id).order_by(Building.name)))
+    where = [Building.org_id == org_id, Building.site_id == site.id]
+    if building_name is not None:
+        where.append(Building.name == building_name)
+    buildings = list(db.scalars(select(Building).where(*where).order_by(Building.name)))
+    if building_name is not None and len(buildings) != 1:
+        raise Refused(f'{site_name}: 건물 「{building_name}」 을 하나로 정하지 못함 ({len(buildings)} 개)')
     floors = {b.id: list(db.scalars(select(Floor).where(Floor.org_id == org_id, Floor.building_id == b.id).order_by(Floor.level))) for b in buildings}
     ids = [f.id for fs in floors.values() for f in fs]
-    runs = db.scalar(select(func.count()).select_from(Run).where(Run.org_id == org_id, Run.floor_id.in_(ids))) if ids else 0
+    # 현장 통째는 운행 기록이 있으면 건너뛴다. 건물 하나 (--building) 는 앱 「지우기」 와 같이 require_unused 만 본다
+    # (끝난 운행 기록은 남고 휴지통에서 되돌릴 수 있음 · 쓰는 로봇 · 도는 임무가 있으면 거절).
+    runs = db.scalar(select(func.count()).select_from(Run).where(Run.org_id == org_id, Run.floor_id.in_(ids))) if ids and building_name is None else 0
     if runs:
         raise Refused(f'{site_name}: 운행 기록 {runs} 건이 있어 건너뜀')
     return site, buildings, floors
 
 
-def archive(db, actor, site, buildings, floors):
+def archive(db, actor, site, buildings, floors, *, keep_site=False):
     done = []
     for b in buildings:
         for f in floors[b.id]:
@@ -75,17 +83,17 @@ def archive(db, actor, site, buildings, floors):
             b.archived_at = now()
             record(db, actor, 'BUILDING_DELETED', b)
             done.append(('building', b.name))
-    if site.archived_at is None:
+    if site.archived_at is None and not keep_site:
         site.archived_at = now()
         record(db, actor, 'SITE_DELETED', site)
         done.append(('site', site.name))
     return done
 
 
-def restore(db, actor, site, buildings, floors):
+def restore(db, actor, site, buildings, floors, *, keep_site=False):
     """trash.py restore 와 같은 사건 · 위에서 아래로 (현장 → 건물 → 층)."""
     done = []
-    for row, kind in [(site, 'site')] + [(b, 'building') for b in buildings] + [(f, 'floor') for b in buildings for f in floors[b.id]]:
+    for row, kind in ([] if keep_site else [(site, 'site')]) + [(b, 'building') for b in buildings] + [(f, 'floor') for b in buildings for f in floors[b.id]]:
         if row.archived_at is None:
             continue
         if kind == 'floor' and row.terrain_id:
@@ -102,11 +110,15 @@ def restore(db, actor, site, buildings, floors):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--site', action='append', required=True, help='현장 이름 (여러 번)')
+    p.add_argument('--building', help='이 건물만 (현장은 두고 · --site 하나와 함께)')
     p.add_argument('--actor', required=True, help='지운 사람 (총괄 계정 표시 이름)')
     g = p.add_mutually_exclusive_group()
     g.add_argument('--apply', action='store_true')
     g.add_argument('--restore', action='store_true')
     a = p.parse_args(argv)
+    if a.building is not None and len(a.site) != 1:
+        p.error('--building 은 --site 하나와 함께')
+    keep = a.building is not None
     url = os.environ.get('FH_DATABASE_URL')
     if not url:
         sys.exit('FH_DATABASE_URL 이 없습니다')
@@ -118,14 +130,15 @@ def main(argv=None):
         actor = actors[0]
         for name in a.site:
             try:
-                site, buildings, floors = plan(db, actor.org_id, name)
+                site, buildings, floors = plan(db, actor.org_id, name, a.building)
                 if a.restore:
-                    done = restore(db, actor, site, buildings, floors)
+                    done = restore(db, actor, site, buildings, floors, keep_site=keep)
                 elif a.apply:
-                    done = archive(db, actor, site, buildings, floors)
+                    done = archive(db, actor, site, buildings, floors, keep_site=keep)
                 else:
                     done = [('floor', f.name) for b in buildings for f in floors[b.id] if f.archived_at is None] + \
-                           [('building', b.name) for b in buildings if b.archived_at is None] + ([('site', site.name)] if site.archived_at is None else [])
+                           [('building', b.name) for b in buildings if b.archived_at is None] + \
+                           ([('site', site.name)] if site.archived_at is None and not keep else [])
                     print('미리 보기 (쓰지 않음)')
                 for kind, n in done:
                     print(f'  {name} · {kind} · {n}')
