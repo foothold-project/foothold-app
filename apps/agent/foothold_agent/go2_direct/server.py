@@ -409,10 +409,12 @@ class DriveSession(Session):
                 self.goal.request(frame)
                 return self._finish(state=True)
             if frame.get('t') == 'goal.cancel' and self.goal is not None:
-                if frame.get('reason') in ('HAND', 'STOP', 'REMOTE', 'LEASE_LOST', 'REPLACED', 'CANCELLED'):
+                if frame.get('last') is True and frame.get('reason') == 'CANCELLED':
+                    self.goal.drop_last(frame.get('goal_id'))  # 화면 Delete: 마지막 점만
+                elif frame.get('reason') in ('HAND', 'STOP', 'REMOTE', 'LEASE_LOST', 'REPLACED', 'CANCELLED'):
                     self.goal.cancel(frame['reason'], frame.get('goal_id'))
-                    if not self.goal.active:
-                        self._goal_release()
+                if frame.get('reason') in ('HAND', 'STOP', 'REMOTE', 'LEASE_LOST', 'REPLACED', 'CANCELLED') and not self.goal.active:
+                    self._goal_release()
                 return self.tick()
             if frame.get('t') == 'cmd' and self.goal is not None and self.goal.active:
                 if axes(frame.get('axes')) == (0., 0., 0.):

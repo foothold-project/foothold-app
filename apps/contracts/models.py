@@ -1664,6 +1664,8 @@ class ScreenGoal(ScreenRobot, GoalPoint):
 class ScreenGoalCancel(ScreenRobot):
     t: Literal['goal.cancel']
     goal_id: UUID
+    # 팀장 12/05 19:46: Delete 한 번 = 쌓인 목표 가운데 마지막 점만 뺌 (남은 점이 지금 가는 점 하나면 목록째 취소)
+    last: StrictBool = False
 
     _alias = model_validator(mode='before')(_goal_screen_alias)
 
@@ -2814,6 +2816,8 @@ class AgentGoalCancel(Contract):
     t: Literal['goal.cancel'] = 'goal.cancel'
     goal_id: UUID
     reason: GoalCancelReason
+    # 화면 Delete (ScreenGoalCancel.last): 마지막 점만 뺀다. 거짓이면 칸을 빼고 내보낸다 (옛 에이전트가 받던 모양 그대로)
+    last: bool = Field(default=False, exclude_if=lambda v: not v)
 
 
 class ScreenGoalState(Contract):

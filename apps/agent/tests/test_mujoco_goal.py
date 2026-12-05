@@ -284,6 +284,46 @@ def test_appended_points_are_passed_in_order_and_the_last_stops(h):
     assert all(any(o) for o in outs[begun:-5])
 
 
+def test_delete_drops_the_last_point_first_then_the_one_before(h):
+    """팀장 12/05 19:46: 화면 Delete = goal.cancel last. 한 번에 가장 늦게 찍은 점 하나, 또 누르면 그 앞 점.
+    지금 가는 점 하나만 남으면 목록째 취소. 남은 점까지 가서 선다."""
+    gid = goal(h, x=-1.5, y=0.)
+    run(h, 30)
+    goal(h, x=-1.5, y=2., append=True)
+    goal(h, x=-3.5, y=2., append=True)
+    run(h, 30)
+    assert len(h.goal.goal['marks']) == 3
+    h.observer.receive({'t': 'goal.cancel', 'goal_id': gid, 'reason': 'CANCELLED', 'last': True})
+    assert [p[:2] for p in h.goal.goal['marks']] == [(-1.5, 0.), (-1.5, 2.)]
+    assert max(h.goal.goal['owner']) == 1
+    assert marks_of(states(h)[-1]) == [(-1.5, 0., 'current'), (-1.5, 2., 'pending')]
+    h.observer.receive({'t': 'goal.cancel', 'goal_id': gid, 'reason': 'CANCELLED', 'last': True})
+    assert [p[:2] for p in h.goal.goal['marks']] == [(-1.5, 0.)]
+    run(h, 6000, until=lambda: not h.goal.active)
+    assert states(h)[-1]['state'] == 'arrived'
+    assert math.hypot(h.body.x + 1.5, h.body.y) <= .3
+    # 하나만 남은 목록에서 Delete = 목록째 취소
+    gid = goal(h, x=-3.5, y=0.)
+    run(h, 30)
+    h.observer.receive({'t': 'goal.cancel', 'goal_id': gid, 'reason': 'CANCELLED', 'last': True})
+    end = states(h)[-1]
+    assert h.goal.goal is None and end['state'] == 'cancelled' and end['reason'] == 'CANCELLED'
+
+
+def test_delete_drops_an_appended_point_still_being_planned(h):
+    """길을 찾는 중인 이어 붙인 점이 먼저 빠진다 (찾기는 버림, 실행기 경유점은 그대로)."""
+    gid = goal(h, x=-1.5, y=0.)
+    run(h, 30)
+    points = list(h.goal.goal['follower'].points)
+    goal(h, x=-1.5, y=2., append=True)
+    h.observer.receive({'t': 'goal.cancel', 'goal_id': gid, 'reason': 'CANCELLED', 'last': True})
+    assert h.goal.goal['adding'] == [] and h.goal.goal['pending'] == []
+    run(h, 6000, until=lambda: not h.goal.active)
+    end = states(h)[-1]
+    assert end['state'] == 'arrived' and len(end['marks']) == 1
+    assert h.goal.goal is None and points
+
+
 def test_append_keeps_the_same_run_settings(h):
     """예전 appendedGoal (sim-time-settings-selftest 164 줄): 이어 붙인 점은 이번 출발의 설정 그대로.
     같은 실행기에 붙으므로 시작 .03 램프를 다시 하지 않고 1.2 를 그대로 잇는다."""

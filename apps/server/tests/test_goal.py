@@ -210,6 +210,12 @@ def test_wire_hand_cmd_and_screen_cancel_reach_agent(client, seeded, rt):
         ws.send_json({'t': 'goal.cancel', 'robot_id': str(rid), 'goal_id': gid})
         assert reply(ws, gid)['ok']
         assert receive(ag, 'goal.cancel') == dict(t='goal.cancel', goal_id=gid, reason='CANCELLED')
+        # 화면 Delete (팀장 12/05 19:46): last 를 그대로 넘기고 서버의 진행 목표는 남긴다 (끝은 에이전트 goal.state 가 정함)
+        rt.goals = {str(rid): gid}
+        ws.send_json({'t': 'goal.cancel', 'robot_id': str(rid), 'goal_id': gid, 'last': True, 'id': 'del-1'})
+        assert reply(ws, 'del-1')['ok']
+        assert receive(ag, 'goal.cancel') == dict(t='goal.cancel', goal_id=gid, reason='CANCELLED', last=True)
+        assert rt.goals == {str(rid): gid}
 
 
 def yard(realtime, rid, peer, simulation=True, stale=False):
