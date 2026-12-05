@@ -109,21 +109,25 @@ def test_world_deadline_removes_only_that_world(tmp_path, monkeypatch):
 
 
 def test_keep_world_has_no_deadline(tmp_path, monkeypatch):
-    """팀장 12/03 04:03 「하나는 무조건 지형 코스에 띄워 놓는 로봇」: keep_worlds (기본 terrain_course) 의 몸은 시간 만료가 없다.
+    """팀장 12/03 04:03 「하나는 무조건 지형 코스에 띄워 놓는 로봇」: keep_worlds (기본 obstacle_arena · 12/06 옛 지형 코스 자리) 의 몸은 시간 만료가 없다.
     다른 세계는 그대로 runtime_seconds 뒤 만료."""
     async def run():
         cfg, launch, slots, maps = three_worlds(tmp_path, monkeypatch, max_robots=4, max_per_owner=4)
-        cfg = replace(cfg, worlds={**cfg.worlds, 'terrain_course/f1': World('terrain_course/f1', Path('/nonexistent/mujoco'),
+        cfg = replace(cfg, worlds={**cfg.worlds, 'obstacle_arena/f1': World('obstacle_arena/f1', Path('/nonexistent/mujoco'),
                                                                              Path('/nonexistent/mujoco'))})
         launch.settings = cfg
-        assert cfg.keep_worlds == ('terrain_course',)
+        outside = tmp_path / 'maps-site'   # 장애물 경기장 MuJoCo 월드는 저장소 밖 FH_SIM_MAPS_DIR (운영 maps-site 와 같은 꼴)
+        outside.mkdir()
+        (outside / 'maps.json').write_text('[{"id": "obstacle-arena", "name": "장애물 경기장"}]')
+        launch.base_env['FH_SIM_MAPS_DIR'] = str(outside)
+        assert cfg.keep_worlds == ('obstacle_arena',)
         manager = Manager(cfg, launch)
         owner = str(uuid4())
-        kept = await manager.add('terrain_course/f1', slots[0].robot_id, owner, slots[0].org_id, 'x' * 32, 1)
+        kept = await manager.add('obstacle_arena/f1', slots[0].robot_id, owner, slots[0].org_id, 'x' * 32, 1)
         other = await manager.add('sim_empty/f1', slots[1].robot_id, owner, slots[1].org_id, 'x' * 32, 1)
-        assert maps[launch.children[slots[0].robot_id].pid] == 'terrain-course'
+        assert maps[launch.children[slots[0].robot_id].pid] == 'obstacle-arena'
         assert kept['expires_at'] is None and kept['remaining_s'] is None
-        assert manager.runs['terrain_course/f1'].expiry_task is None and manager.runs['terrain_course/f1'].deadline is None
+        assert manager.runs['obstacle_arena/f1'].expiry_task is None and manager.runs['obstacle_arena/f1'].deadline is None
         assert other['expires_at'] is not None and other['remaining_s'] is not None
         assert manager.runs['sim_empty/f1'].expiry_task is not None
         listed = {r['robot_id']: r for r in await manager.listing(slots[0].org_id)}

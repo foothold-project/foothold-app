@@ -32,7 +32,7 @@ from .native_catalogue import WorldValidationError
 ROOT = Path(__file__).resolve().parents[2]
 WORLDS = ROOT / 'apps/simmgr/worlds'  # repository world catalogue: the spawn check reads its gt_map, not the slot catalogue
 # Only these sim knobs reach the agent; never DB URLs, service keys or pass keys.
-FULL_START_WORLDS = frozenset({'terrain_course'})  # 늘 가득 찬 배터리로 뜨는 월드 (시험 코스 · 충전 없음)
+FULL_START_WORLDS = frozenset({'obstacle_arena'})  # 늘 가득 찬 배터리로 뜨는 월드 (학습 지형 경기장 · 충전 없음, 옛 지형 코스 자리 12/06)
 SIM_KEYS = ('FH_SIM_SRC', 'FH_SIM_NODE', 'FH_SIM_SEED', 'FH_SIM_BATTERY_START', 'FH_SIM_BATTERY_DRAIN',
             'FH_SIM_ORT_NODE', 'FH_SIM_START_MAP', 'FH_SIM_POLICY_DIR',
             'FH_SIM_STEP_STATS',  # START m15500 policy (world.mjs)
@@ -73,7 +73,7 @@ def extra_maps(folder):
 
 
 def full_start(world_id):
-    """지형 코스처럼 늘 가득 찬 배터리로 뜨는 월드인지. 카탈로그 월드 id 는 층이 붙는다 ('terrain_course/f1')."""
+    """장애물 경기장처럼 늘 가득 찬 배터리로 뜨는 월드인지. 카탈로그 월드 id 는 층이 붙는다 ('obstacle_arena/f1')."""
     return world_id.partition('/')[0] in FULL_START_WORLDS
 
 
@@ -302,7 +302,7 @@ class MujocoLauncher:
                 env['FH_SIM_JOINT_TEMP_START'] = ','.join('' if c is None else str(int(c)) for c in vitals['joint_temp_c'])
             env['FH_SIM_REST_S'] = repr(float(vitals.get('rest_s') or 0))
         if full_start(world.id):
-            # 지형 코스 시험 몸 (FIX-LIST 13 · 01:44 조정): 충전 일정 · 충전 자리가 없어 저장된 배터리 0 이면 영영 눕는다.
+            # 학습 지형 시험 몸 (장애물 경기장 · 옛 지형 코스, FIX-LIST 13 · 01:44 조정): 충전 일정 · 충전 자리가 없어 저장된 배터리 0 이면 영영 눕는다.
             # 뜰 때마다 가득 찬 배터리로 시작 (다른 시뮬은 위 vitals · 설정 그대로).
             env['FH_SIM_BATTERY_START'] = '100.0'
         bodies = min(PEER_MAX, len(self.settings.slots) - 1)  # every other provisioned slot, hidden until it moves

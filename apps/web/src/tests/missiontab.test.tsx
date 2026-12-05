@@ -72,7 +72,7 @@ let floor2 = false;
 let factory2 = false;
 /** 시험 현장(region TEST · 장애물 경기장) 하나 더 */
 let arena = false;
-/** 지형 코스(sim_world_id terrain_course · 데모 현장 건물) 하나 더 · 그 층 임무 s-tc */
+/** 학습 지형 시뮬 세계(sim_world_id obstacle_arena · 데모 현장 건물 · 옛 지형 코스 자리 12/06) 하나 더 · 그 층 임무 s-tc */
 let course = false;
 /** 경기장 층(f-ar)에 걸린 옛 임무 s7 을 임무 목록에 더함(검증 b0db0ef9 · 운영 DB 의 옛 링크) */
 let arenaScen = false;
@@ -129,7 +129,7 @@ function serve() {
       ...(floor2 ? [{ id: 'f2', building_id: 'b1', name: '2층', level: 2, approved_version_id: 'v2', pending_count: 0 }] : [])] }] },
       ...(arena ? [{ id: 'arena', name: '경기장', purpose: 'REAL', region: 'TEST', buildings: [{ id: 'b-ar', site_id: 'arena', name: '경기장', floors: [{ id: 'f-ar', building_id: 'b-ar', name: '전체', level: 1, approved_version_id: 'v1', pending_count: 0 }] }] }] : []),
       ...(course ? [{ id: 'sim-site', name: '시뮬 월드', purpose: 'SIM', demo: true, buildings: [
-        { id: 'b-tc', site_id: 'sim-site', name: '지형 코스', demo: true, sim_world_id: 'terrain_course', floors: [{ id: 'tc-floor', building_id: 'b-tc', name: '코스 전체', level: 1, approved_version_id: 'v-tc', pending_count: 0 }] },
+        { id: 'b-tc', site_id: 'sim-site', name: '장애물 경기장', demo: true, sim_world_id: 'obstacle_arena', floors: [{ id: 'tc-floor', building_id: 'b-tc', name: '코스 전체', level: 1, approved_version_id: 'v-tc', pending_count: 0 }] },
       ] }] : []),
       ...(legacyMap ? [{ id: 'legacy-site', name: '시뮬 월드', purpose: 'SIM', demo: true, buildings: [
         { id: 'legacy-building', name: '작은 창고', demo: false, floors: [{ id: 'legacy-floor', name: '1층', approved_version_id: 'legacy-map' }] },
@@ -723,7 +723,7 @@ describe('임무 탭(W2)', () => {
     }
   });
 
-  it('지형 코스는 임무 지도 고르기 · 새 임무 · 목록 · 일정에서 빠진다(리얼투심 점검 자리 · 팀장 12/02 12:42)', async () => {
+  it('학습 지형 시뮬(장애물 경기장 · 옛 지형 코스 자리)은 임무 지도 고르기 · 새 임무 · 목록 · 일정에서 빠진다(리얼투심 점검 자리 · 팀장 12/02 12:42)', async () => {
     course = true;
     try {
       fresh();
@@ -742,7 +742,7 @@ describe('임무 탭(W2)', () => {
     }
   });
 
-  it('지도 탭에서 지형 코스 판으로 넘어와도 임무 모의 실행 · 새 임무를 열지 않는다', async () => {
+  it('지도 탭에서 학습 지형 시뮬(장애물 경기장) 판으로 넘어와도 임무 모의 실행 · 새 임무를 열지 않는다', async () => {
     course = true;
     try {
       keptMission.rehearse = { floor: 'tc-floor', version: 'v-tc' };

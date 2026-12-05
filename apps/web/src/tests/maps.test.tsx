@@ -2592,19 +2592,19 @@ describe('지도 탭 왼쪽 묶음(railGroups)', () => {
     expect(g.map((x) => [x.head, x.rows.map((r) => (r.building as { id: string }).id)])).toEqual([['현장', ['공장', '플랜트']], ['실측 현장', ['학교']], ['시뮬레이션', ['경기장']]]);
     expect([regionOf(a as never), regionOf({ id: 'z', name: 'z', buildings: [] } as never), planText(d as never), planText(a as never)]).toEqual(['국내', '', '스캔 예정 월 · 화', '']);
   });
-  it('운영 복제 꼴(12/05 Codex 검수): 지역 칸 없는 실측 현장은 지도가 있어도 「실측 현장」, 비데모 시뮬 세계(무너진 집 · 지형 코스)는 「시뮬레이션」, 같은 이름 경기장은 한 줄', () => {
+  it('운영 복제 꼴(12/05 Codex 검수): 지역 칸 없는 실측 현장은 지도가 있어도 「실측 현장」, 비데모 시뮬 세계(무너진 집 · 장애물 경기장)는 「시뮬레이션」 · 옛 지형 코스는 뺌(팀장 12/06 05:25), 같은 이름 경기장은 한 줄', () => {
     const real = (id: string, name: string) => ({ id, name, purpose: 'REAL', buildings: [] });
     const fac = real('a', '큰 공장'), cho = real('b', '조선대 IT융합대학'), tst = real('c', '테스트'), sch = real('d', '인공지능사관학교'), arena = real('e', '장애물 경기장');
     const sbd = (id: string, w: string, demo?: boolean) => ({ id, site_id: 'w', name: id, sim_world_id: w, demo, floors: [fl(`f-${id}`, `v-${id}`)] });
     const world = { id: 'w', name: '시뮬 월드', purpose: 'SIM', demo: false, buildings: [sbd('무너진 집', 'collapsed_house_v2', false), sbd('지형 코스', 'terrain_course', false), sbd('장애물 경기장', 'obstacle_arena', false), sbd('빈 공간', 'sim_empty', false)] };
     expect(mapTabSite(world as never)).toBeNull();   // 새 작업 · 데모 판 규칙은 그대로
     const shown = mapRailSite(world as never)!;
-    expect(shown.buildings.map((b) => b.name)).toEqual(['무너진 집', '지형 코스', '장애물 경기장']);
+    expect(shown.buildings.map((b) => b.name)).toEqual(['무너진 집', '장애물 경기장']);
     const blds = [{ site: fac, building: bd('공장', [fl('f1', 'v1')]) }, { site: cho, building: bd('조선대', [fl('f2', 'v2')]) }, { site: tst, building: bd('테스트', [fl('f3', 'v3')]) },
       { site: sch, building: bd('사관', [fl('f4', null)]) }, { site: arena, building: bd('장애물 경기장', [fl('f5', 'v5')]) },
       ...shown.buildings.map((b) => ({ site: shown, building: b }))] as never;
     const g = railGroups([fac, cho, tst, sch, arena, shown] as never, blds);
-    expect(g.map((x) => [x.head, x.rows.map((r) => (r.building as { id: string }).id)])).toEqual([['현장', ['공장']], ['실측 현장', ['조선대', '사관', '테스트']], ['시뮬레이션', ['장애물 경기장', '무너진 집', '지형 코스']]]);
+    expect(g.map((x) => [x.head, x.rows.map((r) => (r.building as { id: string }).id)])).toEqual([['현장', ['공장']], ['실측 현장', ['조선대', '사관', '테스트']], ['시뮬레이션', ['장애물 경기장', '무너진 집']]]);
   });
 });
 
