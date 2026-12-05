@@ -286,9 +286,9 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
   return <div className="vx" data-map3d data-sim-objects={objs.length || undefined} data-floor-z={at === 'ok' && rig.current ? rig.current.z : undefined}>
     <div ref={host} className="vx-3d" tabIndex={0} role="application" aria-label="3D 실내 · 끌어 돌리기, 오른쪽 끌기 이동, 휠 확대, 칸을 누른 뒤 화살표로 옮기기">
       {at === 'ok' && !still && <SiteHome go={() => rig.current?.home()} at={{ right: '20px', top: '20px' }} />}
-      {at === 'ok' && dual && <span className="g dk ov" role="group" aria-label="3D 모습 고르기" style={{ left: '20px', top: '20px', gap: '4px' }} data-map3d-face={face ? 'mesh' : 'points'}>
+      {at === 'ok' && dual && <span className="g dk ov" role="group" aria-label="3D 모습 고르기" style={{ left: '20px', top: '66px', gap: '4px' }} data-map3d-face={face ? 'mesh' : 'points'}>
         {([[false, '점'], [true, '면']] as const).map(([on, label]) => <span key={label} role="button" tabIndex={0} aria-pressed={face === on} style={{ cursor: 'pointer', padding: '0 6px', opacity: face === on ? 1 : 0.55, fontWeight: face === on ? 700 : 500 }}
-          onClick={() => setFace(on)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setFace(on); } }}>{label}</span>)}</span>}{/* 관제 지도 보기와 같은 칩 · 같은 자리(「위에서 보기 · 비스듬히」 뺌 · 팀장 12/03 22:30) */}
+          onClick={() => setFace(on)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setFace(on); } }}>{label}</span>)}</span>}{/* 관제 지도 보기와 같은 칩. 왼쪽 위 「3D 보기」 이름표(20px · 높이 38px) 바로 아래 · 겹치면 이름표가 칩을 덮어 누를 수 없었다(12/05 22:03 1920 사진) */}
     </div>
     <div className="vx-over">
       {at === 'wait' && <p className="lv-note" role="status" data-map3d-wait>3D 모형을 불러오는 중…</p>}
