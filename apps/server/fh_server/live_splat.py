@@ -13,6 +13,7 @@ GPU 작업자 (apps/server/tools/gs_live/stream_gs.py) 가 로봇마다
 3DGS 가 없어도 메시만 있으면 웹은 선틀 + Go2 를 그린다.
 """
 import json
+import time
 from pathlib import Path
 from uuid import UUID
 
@@ -53,6 +54,7 @@ def live_state(files_root, org_id, robot_id):
 MESH_MAGIC = b'FHM1'
 MESH_HEAD = 16
 MESH_MAX_BYTES = 8 * 1024 * 1024   # 면 수 제한 (기본 3000 면 ≈ 60 KB) 의 넉넉한 상한
+MESH_STALE_S = 10.   # 작업자가 live-mesh.json 을 이만큼 건드리지 않으면 (멈춤 · 입력 끊김) 없는 것으로 (Codex 12/06 막음 3)
 
 
 def mesh_counts(head: bytes):
@@ -76,6 +78,12 @@ def live_mesh_state(files_root, org_id, robot_id):
     except OSError:
         return None
     if counts is None or not counts[1] or st.st_size != MESH_HEAD + 12 * counts[0] + 8 * counts[1]:
+        return None
+    try:   # 살아 있음 = 작업자가 1 초마다 건드리는 live-mesh.json 의 시각. 묵은 선틀을 실시간 화면에 띄우지 않는다
+        alive = (d / 'live-mesh.json').stat().st_mtime
+    except OSError:
+        alive = st.st_mtime
+    if time.time() - max(alive, st.st_mtime) > MESH_STALE_S:
         return None
     try:
         meta = json.loads((d / 'live-mesh.json').read_text())

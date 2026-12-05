@@ -700,7 +700,8 @@ function Screen(c: Ctx) {
   // 지도 없는 실기의 폰 지도 칸 배경도 PC 와 같은 카메라 3DGS(livesplat.ts · Codex final5 막음 1). 큰 지도가 떠 있고 그릴 현장 지도가 없을 때만 묻는다
   const liveSplat = useLiveSplat(r.id, !r.sim && mapBig && !(mapRun ? mis : home));
   const liveMesh = useLiveMesh(r.id, !r.sim && mapBig && !(mapRun ? mis : home));   // 그 위 실시간 메시 선틀(PC 와 같음 · 팀장 12/06 02:47)
-  const mapNone = scanOn && !lidarOn ? null : <div className="u1-l3" data-u1-map-none data-u1-map3d data-u1-livesplat={liveSplat ? liveSplat.byteLength / 32 : undefined} data-u1-livemesh={liveMesh ? liveMesh.byteLength : undefined}><LidarMap feed={fs.lidar} empty="" start="3d" bare real={!r.sim} go2={poseLast(r.id)} splat={liveSplat} wire={liveMesh} /></div>;
+  const over = mview === '3d' && !can3;   // 큰 지도 위 「3D」 칸(라이다 3D)이 떠 있음
+  const mapNone = scanOn && !lidarOn ? null : <div className="u1-l3" data-u1-map-none data-u1-map3d data-u1-livesplat={liveSplat ? liveSplat.byteLength / 32 : undefined} data-u1-livemesh={liveMesh ? liveMesh.byteLength : undefined}><Map3D fs={fs} site={{ c, r, g: goalG }} go2={poseLast(r.id)} splat={over ? null : liveSplat} wire={over ? null : liveMesh} /></div>;
   // 시안 u1_7 · u1_8 · u1_9: 정지가 닿지 않음 · 서버 끊김 · 리모컨 우선이면 조이스틱 · 동작 줄을 접는다(정지 잠금 u1_3 과 같은 visibility · 부품은 붙어 있음)
   const waitStop = stopWaiting(r, l), fold = waitStop || down || !!remote;
   const saysRef = useSaysFloor();
@@ -709,7 +710,8 @@ function Screen(c: Ctx) {
       <MissionMap m={mapRun ? mis : home} run={mapRun} pose={loc} view={fit && mview === 'follow' ? 'fit' : mview} fallback={mapNone} on3d={setCan3} name={r.name} trail={trail}
         goal={goalG} />
       {/* 3D(시안 u1_12): 판이 공장 현장 좌표이고 WebGL · 모형이 되면 현장 3D(MissionMap 안). 아니면 라이다 3D(로봇 탭과 같은 Lidar3D · 뒤 2 m · 한 손가락 돌기 · 두 손가락 확대 · 「뒤 2 m」 복귀) */}
-      {mview === '3d' && !can3 && <div className="u1-l3" data-u1-lidar3d><LidarMap feed={fs.lidar} empty="" start="3d" bare real={!r.sim} />{lidarOn && <div className="g toast" data-two-finger><svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /></svg>한 손가락으로 돌리기</div>}</div>}   {/* 점이 없으면 점 없는 판(바닥 · 모형)만 · 글 없음(W171) */}
+      {/* 「3D」 칸도 바탕과 같은 3DGS · 선틀 · 길게 누름 목표 (Codex 12/06 막음 2). 그동안 바탕은 격자만(over · 폰 GPU 두 번 그리지 않음) */}
+      {over && <div className="u1-l3" data-u1-lidar3d><Map3D fs={fs} site={{ c, r, g: goalG }} go2={poseLast(r.id)} splat={liveSplat} wire={liveMesh} />{lidarOn && <div className="g toast" data-two-finger><svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /></svg>한 손가락으로 돌리기</div>}</div>}   {/* 점이 없으면 점 없는 판(바닥 · 모형)만 · 글 없음(W171) */}
     </div>}
     {mapBig && !chip && <div className={light ? 'g u1-vcol' : 'g dk u1-vcol'} role="group" aria-label="지도 시점">
       {([['follow', en ? 'Robot' : '로봇', <path key="p" d="M12 3l7 16-7-4-7 4z" />], ['top', en ? 'Top' : '평면', <><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z" /><path d="M9 3v15M15 6v15" /></>],
@@ -968,6 +970,13 @@ function Lidar4({ fs, sim, small, site }: { fs: Fs; sim: boolean; small?: boolea
   useEffect(() => { if (site && !C) import('./screens/u4/robotu4').then((m) => { phoneLidar = m.PhoneLidar; setC(() => m.PhoneLidar); }, () => {}); }, [!!site]);   // eslint-disable-line react-hooks/exhaustive-deps
   return <div className="dv-video p4-lidar" style={{ position: 'absolute', inset: 0 }}>{site && C ? <C c={site.c} r={site.r} g={site.g} feed={fs.lidar} />
     : <LidarMap feed={fs.lidar} real={!sim} empty="" bare compact={small} rear={false} wide={!small} />}</div>;
+}
+/** 지도 없는 큰 지도 칸 3D: 3DGS · 선틀 + 길게 누름 목표점(robotu4 PhoneLidar map · PC 우클릭 lidarPick 과 같은 식 · Codex 12/06 막음 2). 받기 전에는 목표 없는 같은 판 */
+function Map3D({ fs, site, go2, splat, wire }: { fs: Fs; site: { c: Ctx; r: Robot; g: PhoneG }; go2: ReturnType<typeof poseLast>; splat: ArrayBuffer | null; wire: ArrayBuffer | null }) {
+  const [C, setC] = useState<PhoneLidarT | null>(() => phoneLidar);
+  useEffect(() => { if (!C) import('./screens/u4/robotu4').then((m) => { phoneLidar = m.PhoneLidar; setC(() => m.PhoneLidar); }, () => {}); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  return C ? <C c={site.c} r={site.r} g={site.g} feed={fs.lidar} map go2={go2} splat={splat} wire={wire} />
+    : <LidarMap feed={fs.lidar} empty="" start="3d" bare real={!site.r.sim} go2={go2} splat={splat} wire={wire} />;
 }
 /** 4 판 「3D」 칸(robotu4 Phone3D · 나중에 받음) */
 type Phone3DT = typeof import('./screens/u4/robotu4').Phone3D;

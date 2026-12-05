@@ -450,9 +450,10 @@ export function PhoneDepth({ c, r, fs, big }: { c: Ctx; r: Robot; fs: Record<'rg
   return <Feed fs={fs as Feeds} ch="depth" big={big} can sim={!!r.sim} see simF={simF} />;
 }
 /** 폰 4 판 큰 라이다 칸: drive Lidar4 와 같은 점 판 + 길게 누름 목표점(PC 라이다 3D 우클릭 lidarPick 과 같은 식) */
-export function PhoneLidar({ c, r, g, feed }: { c: Ctx; r: Robot; g: PhoneG; feed: DriveFeed }) {
-  const b = useBoard(c, r);
-  return <LidarMap feed={feed} real={!r.sim} empty="" bare rear={false} wide goal={(p) => phonePick(b, g, { at: lidarGoalAt(b.loc, p), why: lidarGoalWhy(b.loc, p) })} />;
+export function PhoneLidar({ c, r, g, feed, map = false, go2 = null, splat = null, wire = null }: { c: Ctx; r: Robot; g: PhoneG; feed: DriveFeed; /** 큰 지도 칸 (지도 없는 실기 · drive mapNone): 그 칸의 기본 3D 꼴 + 3DGS · 선틀 (Codex 12/06 막음 2) */ map?: boolean; go2?: Go2Pose; splat?: ArrayBuffer | null; wire?: ArrayBuffer | null }) {
+  const b = useBoard(c, r), goal = (p: { fwd: number; left: number } | null) => phonePick(b, g, { at: lidarGoalAt(b.loc, p), why: lidarGoalWhy(b.loc, p) });
+  return map ? <LidarMap feed={feed} real={!r.sim} empty="" start="3d" bare go2={go2} splat={splat} wire={wire} goal={goal} />
+    : <LidarMap feed={feed} real={!r.sim} empty="" bare rear={false} wide goal={goal} />;
 }
 export function SiteMini(p: MiniP) {
   const b = useBoard(p.c, p.r);   // 판이 없는 로봇은 현장 목록(/sites)도 받지 않음

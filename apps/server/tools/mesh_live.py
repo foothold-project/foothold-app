@@ -1,6 +1,12 @@
 """지도 없는 실기의 조종 「지도」 칸에 3DGS 위로 겹치는 가벼운 메시 선틀 작업자 (팀장 12/06 02:47).
 
-    python mesh_live.py <prep.npz> <frames_dir> <files_root> <org_id> <robot_id> [--realtime] [--loop]
+    python mesh_live.py <prep.npz> <frames_dir> <files_root> <org_id> <robot_id> [--realtime] [--loop]   (녹화 재생)
+    python mesh_live.py --live <files_root> <org_id> <robot_id>                                          (실기 · Codex 12/06 막음 1)
+
+--live: 서버 미디어 중계 (drive_media.mesh_inbox) 가 실기 라이다 (오돔 틀 · 자세) 를 0.5 s 마다
+<files_root>/live-splat/inbox/<robot>.pts 에 갈아 끼운다 (작업자가 돌 때만 있는 폴더 · 이 작업자가 만든다).
+그 한 장을 자세 자리 둘레 정육면체 6 면 가상 깊이로 TSDF 에 넣고 메시를 내보낸다 (오돔 틀 그대로).
+입력이 INPUT_STALE_S 넘게 끊기면 살아 있음 표시를 멈춰 서버가 10 s 뒤 선틀을 내리고, 작업자가 끝나면 live.mesh 를 지운다.
 
 prep.npz = 같은 녹화를 TSDF 두 가지 (Open3D · nvblox) 로 잰 시험의 입력 (owner-0124/mesh-live-1206/tools/prep.py):
     cam_T (N,4,4) 카메라 → Point-LIO 세계 (바닥 수평 · z 0 = 바닥), cam_i (N) frames 번호, Kc (3,3),
@@ -20,6 +26,8 @@ frames_dir = gs_live.py 와 같은 frames.json + depth/NNNNNN.npy (컬러에 맞
 import argparse
 import json
 import os
+import signal
+import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -136,6 +144,94 @@ class LiveMesh:
         return np.asarray(lm.vertices), np.asarray(lm.triangles)
 
 
+FACE = 128
+K_FACE = np.array([[FACE / 2, 0, FACE / 2 - .5], [0, FACE / 2, FACE / 2 - .5], [0, 0, 1.]])
+R_FACE = [np.array(v, float) for v in ([[0, -1, 0], [0, 0, -1], [1, 0, 0]], [[0, 1, 0], [0, 0, -1], [-1, 0, 0]], [[1, 0, 0], [0, 0, -1], [0, 1, 0]],
+                                       [[-1, 0, 0], [0, 0, -1], [0, -1, 0]], [[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[1, 0, 0], [0, -1, 0], [0, 0, -1]])]
+INPUT_STALE_S = 3.
+INBOX = 'inbox'
+
+
+def lidar_faces(P, o):
+    """세계 점 (N,3) 을 o 둘레 90° 정육면체 6 면 가상 깊이로 (prep.py 6 절과 같은 꼴) → [(T 면→세계, 깊이 128×128)]"""
+    P, o = np.asarray(P, float), np.asarray(o, float)
+    out = []
+    for Rf in R_FACE:
+        q = (P - o) @ Rf.T
+        q = q[q[:, 2] > 0.05]
+        u = np.floor(K_FACE[0, 0] * q[:, 0] / q[:, 2] + K_FACE[0, 2] + .5).astype(int)
+        v = np.floor(K_FACE[1, 1] * q[:, 1] / q[:, 2] + K_FACE[1, 2] + .5).astype(int)
+        g = (u >= 0) & (u < FACE) & (v >= 0) & (v < FACE)
+        if g.sum() < 20:
+            continue
+        D = np.full((FACE, FACE), np.inf, np.float32)
+        np.minimum.at(D, (v[g], u[g]), q[g, 2].astype(np.float32))
+        D[np.isinf(D)] = 0
+        T = np.eye(4)
+        T[:3, :3], T[:3, 3] = Rf.T, o
+        out.append((T, D))
+    return out
+
+
+def read_inbox(path):
+    """drive_media.mesh_inbox 꼴: u32 LE 머리 길이 · JSON {captured_at, pose{x,y,z,yaw}} · xyz f32 LE → (pose, 점 (N,3))"""
+    raw = Path(path).read_bytes()
+    n = int.from_bytes(raw[:4], 'little')
+    head = json.loads(raw[4:4 + n])
+    P = np.frombuffer(raw[4 + n:], '<f4')
+    return head['pose'], P[:len(P) // 3 * 3].reshape(-1, 3).astype(np.float64)
+
+
+def alive(out):
+    """서버 live_mesh_state 가 보는 살아 있음 (live-mesh.json 시각) 을 지금으로"""
+    try:
+        os.utime(out / 'live-mesh.json')
+    except OSError:
+        pass
+
+
+def clear(out):
+    """작업자가 끝나면 마지막 선틀을 내린다 (Codex 12/06 막음 3)"""
+    for name in ('live.mesh', 'live-mesh.json'):
+        try:
+            (out / name).unlink()
+        except OSError:
+            pass
+
+
+def live(files_root, org_id, robot_id, poll=0.1):
+    inbox = Path(files_root) / LIVE_DIR / INBOX
+    inbox.mkdir(parents=True, exist_ok=True)
+    src = inbox / f'{robot_id}.pts'
+    out = Path(files_root) / LIVE_DIR / org_id / robot_id
+    lm, seen, fresh_at = LiveMesh(), None, 0.
+    while True:
+        try:
+            st = src.stat()
+        except OSError:
+            st = None
+        if st is not None and st.st_mtime_ns != seen:
+            seen = st.st_mtime_ns
+            try:
+                pose, P = read_inbox(src)
+            except (OSError, ValueError, KeyError):
+                time.sleep(poll)
+                continue
+            t0 = time.perf_counter()
+            o = np.array([pose['x'], pose['y'], pose['z']], float)
+            for T, D in lidar_faces(P, o):
+                lm.add(D, K_FACE, T)
+            V, F = lm.light(o)
+            E, nf = split_floor(V, edges_of(F))
+            if len(E):
+                publish(out, encode(V, E, nf), len(F))
+            fresh_at = time.time()
+            print(json.dumps(dict(points=len(P), keyframe_ms=round((time.perf_counter() - t0) * 1000, 1), faces=len(F), lines=len(E))), flush=True)
+        elif time.time() - fresh_at < INPUT_STALE_S:
+            alive(out)
+        time.sleep(poll)
+
+
 def body_to_camera():
     """gs_live.py 와 같은 몸 → 카메라 (3DGS 배경과 같은 오돔 틀에 얹으려고 같은 값을 씀)"""
     from gs_live import body_to_camera as b2c   # noqa: E402  (같은 폴더)
@@ -143,6 +239,14 @@ def body_to_camera():
 
 
 def main():
+    if len(sys.argv) == 5 and sys.argv[1] == '--live':
+        out = Path(sys.argv[2]) / LIVE_DIR / sys.argv[3] / sys.argv[4]
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+        try:
+            live(*sys.argv[2:5])
+        finally:
+            clear(out)
+        return
     ap = argparse.ArgumentParser()
     ap.add_argument('prep')
     ap.add_argument('frames')
@@ -163,6 +267,14 @@ def main():
     T_bc = body_to_camera()
     out = Path(a.files_root) / LIVE_DIR / a.org_id / a.robot_id
     cam_T, cam_i = Z['cam_T'], Z['cam_i']
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    try:
+        replay(a, Z, root, odom, lid, T_bc, out, cam_T, cam_i)
+    finally:
+        clear(out)
+
+
+def replay(a, Z, root, odom, lid, T_bc, out, cam_T, cam_i):
     while True:
         lm = LiveMesh()
         start, t_first = time.time(), odom[int(cam_i[0])]['t_cam']

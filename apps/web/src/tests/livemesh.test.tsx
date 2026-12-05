@@ -53,6 +53,25 @@ describe('useLiveMesh', () => {
     expect(body).toHaveBeenCalledTimes(2); expect(got).toBe(good);
   });
 
+  it('있던 선틀도 404(작업자 멈춤 · 서버가 묵었다고 판단) 가 오면 내린다 (Codex 12/06 막음 3)', async () => {
+    const good = mesh([0, 0, 0, 1, 1, 0], [0, 1]);
+    const meta = vi.spyOn(api, 'liveMeshMeta').mockImplementation(async () => ({ version: 'a', vertices: 2, lines: 1, faces: 1, frame: 'odom', updated_at: null }));
+    vi.spyOn(api, 'liveMesh').mockImplementation(async () => good);
+    render(<Probe id="r1" on />);
+    await flush();
+    expect(got).toBe(good);
+    meta.mockRejectedValue(new Error('404'));
+    await act(async () => { vi.advanceTimersByTime(LIVE_MESH_MS); }); await flush();
+    expect(got).toBeNull();
+  });
+
+  it('폰 큰 지도 · 「3D」 칸 모두 3DGS · 선틀 · 길게 누름 목표 (「3D」 동안 바탕은 격자만 · Codex 12/06 막음 2)', () => {
+    expect(drvsrc).toMatch(/<Map3D fs=\{fs\} site=\{\{ c, r, g: goalG \}\}/);
+    expect(drvsrc).toMatch(/\{over && <div className="u1-l3" data-u1-lidar3d><Map3D fs=\{fs\} site=\{\{ c, r, g: goalG \}\} go2=\{poseLast\(r\.id\)\} splat=\{liveSplat\} wire=\{liveMesh\} \/>/);
+    expect(drvsrc).toMatch(/splat=\{over \? null : liveSplat\} wire=\{over \? null : liveMesh\}/);
+    expect(u4src).toMatch(/map \? <LidarMap [^>]*splat=\{splat\} wire=\{wire\} goal=\{goal\}/);
+  });
+
   it('없으면(404) null · 꺼져 있으면 묻지 않음', async () => {
     const meta = vi.spyOn(api, 'liveMeshMeta').mockRejectedValue(new Error('404'));
     render(<Probe id="r1" on={false} />);
@@ -67,7 +86,7 @@ describe('useLiveMesh', () => {
     expect(u4src).toMatch(/useLiveMesh\(r\.id, realBot && noMap && /);
     expect(u4src).toMatch(/splat=\{liveSplat\} wire=\{liveMesh\} \/>/);
     expect(drvsrc).toMatch(/useLiveMesh\(r\.id, !r\.sim && mapBig && /);
-    expect(drvsrc).toMatch(/splat=\{liveSplat\} wire=\{liveMesh\} \/>/);
+    expect(drvsrc).toMatch(/splat=\{over \? null : liveSplat\} wire=\{over \? null : liveMesh\} \/>/);   // Map3D
     expect(l3src).toMatch(/const on = splatOn\(\) && wireN > 0;/);   // 3DGS 와 같은 조건(splatShown)
   });
 });

@@ -68,3 +68,44 @@ def test_live_mesh_meta_and_body_for_a_readable_robot(maps, seeded):  # noqa: F8
     assert body.headers['etag'] == '"' + meta.json()['version'] + '"'
     assert http.get(f'{P}/robots/{robot}/live-mesh').status_code == 401
     assert http.get(f'{P}/robots/{uuid4()}/live-mesh/meta', headers=headers).status_code == 404
+
+
+def test_stale_or_stopped_worker_mesh_is_not_served(tmp_path):
+    """Codex 12/06 막음 3: 작업자가 멈추면 (live-mesh.json 을 10 s 넘게 안 건드림) 없는 것으로 · 끝날 때 clear 가 지움"""
+    import os, time
+    from apps.server.fh_server.live_splat import MESH_STALE_S
+    from apps.server.tools.mesh_live import alive, clear
+    out = live_dir(tmp_path, 'org', 'robot')
+    publish(out, encode(np.zeros((2, 3)), [[0, 1]]), 1)
+    assert live_mesh_state(tmp_path, 'org', 'robot') is not None
+    old = time.time() - MESH_STALE_S - 1
+    for name in ('live.mesh', 'live-mesh.json'):
+        os.utime(out / name, (old, old))
+    assert live_mesh_state(tmp_path, 'org', 'robot') is None
+    alive(out)                                                        # 입력이 살아 있으면 작업자가 1 초마다 건드림
+    assert live_mesh_state(tmp_path, 'org', 'robot') is not None
+    clear(out)
+    assert not (out / 'live.mesh').exists() and live_mesh_state(tmp_path, 'org', 'robot') is None
+
+
+def test_relay_inbox_to_worker_lidar_faces(tmp_path):
+    """Codex 12/06 막음 1: 중계가 실기 라이다 (오돔 틀 · 자세) 를 inbox 에 쓰고 작업자가 읽어 6 면 가상 깊이로"""
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from apps.server.fh_server.drive_media import Relay as DriveMedia
+    from apps.server.tools.mesh_live import lidar_faces, read_inbox
+    y, z = np.meshgrid(np.linspace(-1, 1, 40), np.linspace(0, 1, 20))
+    P = np.stack([np.full(y.size, 3.0), y.ravel() + 5, z.ravel()], 1).astype('<f4')   # 로봇 (1, 5, .3) 앞 2 m 벽
+    msg = SimpleNamespace(captured_at=datetime.now(timezone.utc), pose=SimpleNamespace(model_dump=lambda: {'x': 1.0, 'y': 5.0, 'z': .3, 'yaw': 0.0}))
+    me = SimpleNamespace(rt=SimpleNamespace(settings=SimpleNamespace(files_root=tmp_path)), mesh_written={})
+    DriveMedia.mesh_inbox(me, 'rid', msg, P.tobytes())
+    assert not (tmp_path / 'live-splat').exists()                     # 작업자가 없으면 (inbox 폴더 없음) 쓰지 않음
+    (tmp_path / 'live-splat' / 'inbox').mkdir(parents=True)
+    DriveMedia.mesh_inbox(me, 'rid', msg, P.tobytes())
+    DriveMedia.mesh_inbox(me, 'rid', msg, b'')                        # 0.5 s 안의 다음 장은 건너뜀
+    pose, Q = read_inbox(tmp_path / 'live-splat' / 'inbox' / 'rid.pts')
+    assert pose['x'] == 1.0 and np.allclose(Q, P)
+    faces = lidar_faces(Q, [pose['x'], pose['y'], pose['z']])
+    assert len(faces) == 1                                            # +x 면 하나에만 점
+    T, D = faces[0]
+    assert np.allclose(T[:3, 3], [1, 5, .3]) and abs(np.median(D[D > 0]) - 2.0) < 0.05

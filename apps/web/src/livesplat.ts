@@ -61,7 +61,8 @@ export function useLiveMesh(robot: string, on: boolean): ArrayBuffer | null {
           if (!stop.signal.aborted && parseLiveMesh(b)) { ver = m.version; setBytes(b); }
         }
       } catch {
-        // 404(아직 없음) · 끊김: 지금 선틀 그대로, 다음 주기에 다시
+        // 404(없음 · 작업자 멈춤 · 서버가 10 s 넘게 묵었다고 판단) · 끊김: 선틀을 내린다. 묵은 선틀을 실시간처럼 두지 않음 (Codex 12/06 막음 3)
+        if (!stop.signal.aborted) { ver = ''; setBytes(null); }
       }
       if (!stop.signal.aborted) t = window.setTimeout(ask, LIVE_MESH_MS);
     };
