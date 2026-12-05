@@ -142,8 +142,9 @@ def test_take_then_unlock_releases_in_every_factory_posture(client, seeded, phys
         assert loop.until(lambda: loop.session.core.st is not None), 'agent measurement'
         posture = loop.session._state().get('posture', {})
         assert (posture or {}).get('state') == pose.split('_')[0].upper(), posture
-        # 순정 Classic: 엎드림 · 앉음 · 상태값 1001 은 걸을 수 없음 = 에이전트 policy_running false (풀기 관문에서 POLICY_NOT_RUNNING 이 나던 값)
-        assert loop.session.core.st['policy_running'] is (pose == 'standing_walk'), loop.session.core.st
+        # 순정 Classic: 엎드림 · 앉음은 걸을 수 없음 = 에이전트 policy_running false (풀기 관문에서 POLICY_NOT_RUNNING 이 나던 값).
+        # 선 자세의 상태값 1001 은 막지 않는다 (팀장 12/04 13:08 · 844f0e8fd: 리모컨 사용 판정은 막대 · 키 활동만)
+        assert loop.session.core.st['policy_running'] is pose.startswith('standing'), loop.session.core.st
         with screen(client, app_token(client)) as sc:
             send(sc, 'sub', robots=[rid], streams=['state'])
             assert loop.until(lambda: physical.field_approved(rid)), 'field approval'

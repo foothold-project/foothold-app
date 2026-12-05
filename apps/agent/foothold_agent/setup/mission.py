@@ -201,8 +201,11 @@ class RealMission:
             keys = ('run_id', 'lease_id', 'user_id', 'screen_id')
             if start:
                 keys += ('assignment_id', 'scenario_id', 'floor_id', 'map_version_id')
-                if (type(frame['scenario_version']) is not int or not 1 <= frame['scenario_version'] < 2**31
-                        or frame.get('start_from') is not None):
+                if type(frame['scenario_version']) is not int or not 1 <= frame['scenario_version'] < 2**31:
+                    raise ValueError
+                # 근무 이어받기 (서버 handover.py): start_from 부터 (계약 AgentRunStart 0..200, 실행기 _skip_to 가 건너뜀)
+                start_from = frame.get('start_from')
+                if start_from is not None and (type(start_from) is not int or not 0 <= start_from <= 200):
                     raise ValueError
             if any(frame[key] != uuid(frame[key]) for key in keys):
                 raise ValueError

@@ -324,6 +324,20 @@ def test_can_start_from_fresh_measured_stop_without_a_mounted_joystick(make_go2)
     go.until(lambda: go.session.core.out[0] > 0)
 
 
+@pytest.mark.parametrize('start_from,bad', [(2, False), (201, True), ('2', True)])
+def test_handover_start_from_skips_done_waypoints(make_go2, start_from, bad):
+    """REPORT 6 절: 서버 근무 이어받기 run.start 의 start_from 을 설치 길이 거절하던 것. 범위 밖 · 글자는 그대로 버림."""
+    go = make_go2()
+    go.frame('run.start', **go.request, start_from=start_from)
+    if bad:
+        go.until(lambda: True, steps=20)
+        assert not any(m.get('code') == 'RUN_STARTED' for m in go.received) and go.mission.pending is None
+        return
+    go.until(lambda: go.mission.runs.snapshot()['status'] == 'COMPLETED')
+    arrived = [m['data']['idx'] for m in go.received if m.get('code') == 'RUN_WAYPOINT_ARRIVED']
+    assert arrived == [2]
+
+
 def test_resume_cannot_bypass_the_start_record_ack(make_go2):
     go = make_go2()
     go.ack = False
