@@ -12,6 +12,8 @@ Open3D TSDF 4 cm gave the flattest floor and straight wall lines (6F wall faces 
 of a 10 cm panel 0.103 m apart), nvblox was noisier and 2DGS trained on lidar depth left floor holes and membranes.
 The L2 scans are sparse (~4k points), so 10 scans are joined at the middle one's pose and drawn into six 90 degree
 depth faces (a cube around the sensor) that the TSDF integrates as cameras.
+Before that the floor is cleaned (floor.py): points near the floor plane go onto it and points under it are dropped
+(maze floor height spread 2.3 → 1.1 cm, 6F 3.0 → 1.3 cm; mesh-1206 REPORT.md 1-2). Poses come from the uncleaned points.
 
 Writes mesh.npz (vertices float32 · faces uint32, map frame) · collision.xml (MJCF floor + vertical boxes) · mesh.json.
 Needs NumPy and Open3D (the refine venv). GPU when Open3D sees CUDA, else CPU.
@@ -27,6 +29,7 @@ import open3d.core as o3c
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import collider  # noqa: E402
+import floor as floorplane  # noqa: E402
 
 VOXEL = 0.04            # m (10 cm panels: 3 cm thinned walls more, 2 cm left holes · mesh-1206)
 TRUNC_VOXELS = 3.0
@@ -152,6 +155,9 @@ def main(pointlio, mapdir, dst):
     pointlio, mapdir, dst = Path(pointlio), Path(mapdir), Path(dst)
     dst.mkdir(parents=True, exist_ok=True)
     Q, idx, poses = scan_poses(pointlio, mapdir)
+    sensor_z = float(np.median([T[2, 3] for T in poses if T is not None])) if any(T is not None for T in poses) else 0.0
+    Q, keep, floor_stats = floorplane.snap(Q, sensor_z)
+    idx = [ii[keep[ii]] for ii in idx]
     mesh, frames, device = tsdf_mesh(Q, idx, poses)
     raw = len(mesh.triangles)
     mesh = clean(mesh)
@@ -166,7 +172,7 @@ def main(pointlio, mapdir, dst):
     (dst / 'collision.xml').write_text(collider.mjcf(boxes, floor))
     report = dict(method='open3d_tsdf', voxel_m=VOXEL, trunc_voxels=TRUNC_VOXELS, scans_per_frame=GROUP, frames=frames,
                   device=device, triangles_raw=raw, triangles=int(len(F)), collision_boxes=len(boxes),
-                  floor_z=round(floor, 3), seconds=round(time.time() - t0, 1))
+                  floor_z=round(floor, 3), **floor_stats, seconds=round(time.time() - t0, 1))
     (dst / 'mesh.json').write_text(json.dumps(report))
     print(json.dumps(report))
 

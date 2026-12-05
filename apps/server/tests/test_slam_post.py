@@ -1681,6 +1681,31 @@ def test_collision_boxes_from_a_wall_mesh():
     xml = Cd.mjcf(boxes.tolist(), floor)
     assert xml.count('type="box"') == len(boxes) and 'name="floor"' in xml
 
+def test_floor_snap_flattens_the_floor_and_drops_points_under_it():
+    """Noisy tilted floor + a wall + returns under the floor: floor points land on one plane, wall points stay put."""
+    np = pytest.importorskip('numpy')
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('floorplane', Path(__file__).resolve().parents[1] / 'slam' / 'mesh' / 'floor.py')
+    Fl = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(Fl)
+    rng = np.random.default_rng(1)
+    xy = rng.uniform(-4, 4, (20000, 2))
+    z = 0.01 * xy[:, 0] + rng.normal(0, 0.015, len(xy))             # 0.57 degree tilt, 1.5 cm noise
+    floor = np.c_[xy, z]
+    wall = np.c_[rng.uniform(-4, 4, 3000), np.full(3000, 2.0), rng.uniform(0.2, 1.5, 3000)]
+    under = np.c_[rng.uniform(-4, 4, (200, 2)), np.full(200, -0.4)]
+    Q = np.vstack([floor, wall, under])
+    out, keep, st = Fl.snap(Q, sensor_z=0.4)
+    assert st['floor_plane'] and abs(st['floor_tilt_deg'] - 0.573) < 0.1
+    f = out[:len(floor)]
+    resid = f[:, 2] - 0.01 * f[:, 0]
+    assert np.std(resid) < 0.005 < 0.012 < np.std(z - 0.01 * xy[:, 0])  # 1.5 cm noise flattened to the plane
+    assert np.allclose(out[len(floor):len(floor) + len(wall)], wall)   # walls untouched
+    assert not keep[-200:].any() and keep[:len(floor) + len(wall)].mean() > 0.99
+    same, keep2, st2 = Fl.snap(wall, sensor_z=0.4)                    # no floor below the sensor: unchanged
+    assert not st2['floor_plane'] and same is wall and keep2.all()
+
+
 def test_glb_with_mesh_is_valid_binary_gltf():
     np = pytest.importorskip('numpy')
     import struct
