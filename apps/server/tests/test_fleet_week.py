@@ -126,6 +126,13 @@ def test_sixteen_robots_keep_patrolling_from_dec_6_to_dec_10(demo, seeded, monke
     until = kst(12, 11, 0) if not os.environ.get('FH_FLEET_UNTIL') else datetime.fromisoformat(
         os.environ['FH_FLEET_UNTIL']).astimezone(timezone.utc)
     clock[0] = kst(12, 6, 6)
+    # 실제 에이전트는 상태를 초당 여러 번 보내지만 가짜 몸 14 대는 pump 때만 보낸다. 차례로 보내면 틱 안 시작 검사
+    # (realtime 시각으로 0.5 초 안의 상태만 믿음) 에서 0.51~0.72 초가 되어 잠기지 않은 로봇이 STOP_LATCHED 로 건너뛰어졌다
+    # (12/06 00:40 확인, 06:00~10:00 맛보기 순찰 칸 115). 틱 바로 앞에 모두 상태를 다시 보내고, 틱 동안은 realtime 시각을
+    # 틱 시작에 멈춰 «방금 받은 상태» 로 둔다.
+    rt = client.app.state.realtime
+    wall, frozen = rt.clock, [None]
+    rt.clock = lambda: frozen[0] if frozen[0] is not None else wall()
     samples, low, memory = [], {}, []
     with contextlib.ExitStack() as stack:
         connect = lambda key: stack.enter_context(agent_ws(client, seeded, key))
@@ -140,7 +147,13 @@ def test_sixteen_robots_keep_patrolling_from_dec_6_to_dec_10(demo, seeded, monke
         while clock[0] < until:
             for b in bodies:
                 b.pump()
-            client.portal.call(sched.tick)
+            for b in bodies:
+                b.state()  # 받기 기다림 없이 보내기만: 열네 대 상태가 틱 바로 앞에 함께 들어간다
+            frozen[0] = wall()
+            try:
+                client.portal.call(sched.tick)
+            finally:
+                frozen[0] = None
             for b in bodies:
                 b.pump()
                 low[b.name] = min(low[b.name], b.soc)
@@ -150,7 +163,9 @@ def test_sixteen_robots_keep_patrolling_from_dec_6_to_dec_10(demo, seeded, monke
                 samples.append(dict(at=f'{local:%m-%d %H:%M}',
                                     moving=sum((b.run or {}).get('status') == 'MOVING' for b in crew),
                                     charging=sum(b.charge_until is not None and clock[0] < b.charge_until for b in crew),
-                                    low=round(min(b.soc for b in crew), 1)))
+                                    low=round(min(b.soc for b in crew), 1),
+                                    hold=bool(shift.busy(clock[0], sched.settings.busy_hours) or shift.holding(
+                                        clock[0], sched.settings.shift_change_times, sched.settings.shift_handover_min))))
             if local.hour == 7 and local.date() != last_day:
                 last_day = local.date()
                 memory.append(dict(at=f'{local:%m-%d %H:%M}', rss_mb=round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024),
@@ -178,6 +193,9 @@ def test_sixteen_robots_keep_patrolling_from_dec_6_to_dec_10(demo, seeded, monke
         assert row.get('끝 DONE', 0) >= 10, (d, row)            # 임무가 실제로 끝난다
         assert row.get('SIM_EVENT_INJECTED', 0) >= 1, (d, row)  # 사건이 실제로 들어간다
     assert min(low[n] for n in DAY + NIGHT) > 5, low             # 누구도 바닥나지 않는다
-    # 10 분 표본의 95 % 이상에서 순찰 중인 조 로봇이 하나 이상 (임무가 비지 않는다)
-    walking = [s for s in samples if s['moving'] >= 1]
-    assert len(walking) >= 0.95 * len(samples), Counter(s['moving'] for s in samples)
+    # 혼잡 · 교대 전 보류 (정본: 그 시간에는 새 순찰을 시작하지 않음) 밖 10 분 표본의 95 % 이상에서 순찰 중인 조 로봇이
+    # 하나 이상 (임무가 비지 않는다), 그리고 순찰이 자리 수 4 를 넘지 않는다 (12/06 6~10 대 회귀)
+    open_ = [s for s in samples[1:] if not s['hold']]  # 첫 표본 = 시작 순간 (아직 아무도 출발 전)
+    walking = [s for s in open_ if s['moving'] >= 1]
+    assert len(walking) >= 0.95 * len(open_), Counter(s['moving'] for s in open_)
+    assert sum(s['moving'] > 5 for s in samples) <= 0.02 * len(samples), Counter(s['moving'] for s in samples)
