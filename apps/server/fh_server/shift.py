@@ -614,6 +614,7 @@ async def tick(sched, at, started_items, failed_slots):
         else:
             want.setdefault(slot_id, ('FALLEN', done, None))
     await recharge(sched, at)
+    await fixed_walk(sched, at)
     for slot_id, entry in (await seat_keeper(sched, at, started_items)).items():
         want.setdefault(slot_id, entry)
     want = {k: v for k, v in want.items() if sched.substitute_tried.get(k, at - RETRY) <= at - RETRY}
@@ -1131,3 +1132,91 @@ async def seat_keeper(sched, at, started_items):
             done = (((peer.state.get('reported_run') or {}).get('progress') or {}).get('done') or 0) if peer else 0
             want[item['slot_id']] = (SEAT_RELIEVE, done, item)
     return want
+
+
+# 조 없는 고정 시뮬 (무너진 집 · 장애물 경기장 K-10 처럼 한 세계에 늘 붙은 시뮬, 데모 아님): 팀장 12/05 15:39 · 12/06 05:38
+# 「12/10 까지 로봇 임무 시뮬은 계속 돌아가야」. 자리 배정 (seat_keeper) 은 조 (shift_crew) 로봇만 보므로, 여기서 칸이 없고
+# 서 있는 고정 시뮬에 그 로봇의 마지막 확정 칸 (배정 · 시나리오 판) 을 본뜬 걷기 칸을 다시 열고, 배터리가 낮으면 충전 칸을
+# 연다 (scheduler.charging 이 이 로봇에도 충전기를 켠다). 교대 · 대신 맡기 (claim 은 shift_crew 로봇만 고름) 와는 무관하다.
+FIXED_WALK = timedelta(minutes=80)
+FIXED_MEMO = '상시 시뮬 · 걷기'
+
+
+def fixed_sim(robot):
+    return bool(robot is not None and robot.simulation is True and robot.shift_crew is None and robot.demo is not True
+                and robot.archived_at is None)
+
+
+def fixed_rows(factory, org_id, at):
+    """[(id, owner_user_id, {kind})] 고정 시뮬 (도는 몸) 과 지금 · 곧 칸 종류."""
+    with factory() as db:
+        robots = [r for r in db.scalars(select(Robot).where(Robot.org_id == org_id, Robot.archived_at.is_(None),
+            Robot.simulation.is_(True), Robot.shift_crew.is_(None), Robot.sim_state == 'ACTIVE')) if fixed_sim(r)]
+        kinds = {}
+        if robots:
+            for rid, kind, state, code, run_at in db.execute(select(ScheduleSlot.robot_id, ScheduleSlot.kind,
+                    ScheduleSlot.run_state, ScheduleSlot.run_code, ScheduleSlot.run_at).where(
+                    ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id.in_([r.id for r in robots]),
+                    ScheduleSlot.start_at <= at + RETRY * 6, ScheduleSlot.end_at > at - SEAT_COOLDOWN)):
+                if state == 'FAILED' and code in START_FAILS and run_at is not None and run_at > at - SEAT_COOLDOWN:
+                    kinds.setdefault(str(rid), set()).add('cooldown')
+                elif state is None or state in ('STARTING', 'STARTED'):
+                    kinds.setdefault(str(rid), set()).add(kind)
+        return [(str(r.id), r.owner_user_id, kinds.get(str(r.id), set())) for r in robots]
+
+
+def fixed_write(factory, org_id, robot_id, at, kind, soc=None):
+    """고정 시뮬 칸 하나: 'walk' = 마지막 확정 칸을 본뜬 CONFIRMED 80 분, 'charge' = 다 찰 때까지 BATTERY_SWAP."""
+    with factory() as db, db.begin():
+        robot = db.scalar(select(Robot).where(Robot.org_id == org_id, Robot.id == UUID(robot_id))
+                          .with_for_update(key_share=True))
+        if not fixed_sim(robot) or robot.owner_user_id is None:
+            return None
+        if db.scalar(select(ScheduleSlot.id).where(ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == robot.id,
+                ScheduleSlot.start_at <= at + RETRY * 6, ScheduleSlot.end_at > at,
+                ScheduleSlot.kind.in_(('CONFIRMED', 'MAINTENANCE', 'BATTERY_SWAP')), LIVE).limit(1)) is not None:
+            return None
+        if kind == 'charge':
+            row = ScheduleSlot(org_id=org_id, robot_id=robot.id, kind='BATTERY_SWAP', start_at=at,
+                               end_at=at + charge_minutes(soc or 0.0), memo=f'{FIXED_MEMO} · 충전 {round(soc or 0)} %',
+                               created_by=robot.owner_user_id)
+        else:
+            last = db.scalar(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == robot.id,
+                ScheduleSlot.kind == 'CONFIRMED', ScheduleSlot.assignment_id.is_not(None),
+                ScheduleSlot.sim_history.is_(False)).order_by(ScheduleSlot.start_at.desc()).limit(1))
+            assignment = last and db.get(Assignment, last.assignment_id)
+            if assignment is None or assignment.status != 'ACTIVE':
+                return None
+            row = ScheduleSlot(org_id=org_id, robot_id=robot.id, kind='CONFIRMED', start_at=at, end_at=at + FIXED_WALK,
+                               scenario_id=last.scenario_id, scenario_version=last.scenario_version, gait=last.gait,
+                               assignment_id=last.assignment_id, memo=FIXED_MEMO,
+                               confirmed_by=last.confirmed_by, created_by=last.created_by)
+        db.add(row)
+        db.flush()
+        return row.id
+
+
+async def fixed_walk(sched, at):
+    """고정 시뮬이 칸 없이 서 있으면 걷기 칸 (배터리 낮으면 충전 칸) 을 연다. 사람이 쥔 로봇 · 끊김 · 잠김 · 넘어짐은 둔다."""
+    import asyncio
+    rt, settings = sched.rt, sched.settings
+    if settings is None:
+        return
+    last = sched.__dict__.setdefault('fixed_seen', {})
+    for rid, owner, kinds in await asyncio.to_thread(fixed_rows, sched.factory, sched.org_id, at):
+        if kinds or at - last.get(rid, at - RETRY * 6) < RETRY * 3:
+            continue
+        peer = rt.agents.get(rid)
+        state = peer.state if peer is not None and not peer.closing else None
+        soc = ((state or {}).get('battery') or {}).get('soc')
+        run = ((state or {}).get('reported_run') or {}).get('status')
+        if (state is None or soc is None or sched.user_holds(rid) or state.get('latched')
+                or ((state.get('robot_info') or {}).get('fallen')) is True
+                or (run is not None and run not in ACTIVE_DONE) or rid in getattr(rt, 'scheduled_runs', {})
+                or any(str(p.get('robot_id')) == rid for p in sched.pending.values())):
+            continue
+        last[rid] = at
+        kind = 'charge' if soc < settings.run_min_battery_pct else 'walk'
+        opened = await asyncio.to_thread(fixed_write, sched.factory, sched.org_id, rid, at, kind, soc)
+        if opened is not None:
+            log_.info('fixed sim %s opened %s %s', rid, kind, opened)

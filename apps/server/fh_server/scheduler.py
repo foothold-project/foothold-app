@@ -273,7 +273,7 @@ def charging(factory, org_id, at):
     child, whose battery then rises at the charger rate (apps/simagent/vitals.mjs CHARGER)."""
     with factory() as db:
         robots = list(db.scalars(select(Robot.id).where(Robot.org_id == org_id, Robot.simulation.is_(True),
-            Robot.demo.is_(True), Robot.archived_at.is_(None))))
+            Robot.demo.is_(True) | Robot.shift_crew.is_(None), Robot.archived_at.is_(None))))  # 고정 시뮬 (shift.fixed_walk) 도
         if not robots:
             return {}
         ends = {}
