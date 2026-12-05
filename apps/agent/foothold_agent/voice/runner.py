@@ -1257,9 +1257,11 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None):
             # 빈 값이면 묶지 않음. 마이크 실 (FOOTHOLD_VOICE_CPUS) 은 그대로.
             local.thread = SttThread(env.get('FOOTHOLD_VOICE_STT_CPUS', cores.cpu_list(cores.STT)),
                                      env.get('FOOTHOLD_VOICE_STT_NICE', STT_NICE))
-        except (ImportError, FileNotFoundError):
+        except (ImportError, FileNotFoundError) as error:
+            # local 을 명시해도 (Go2 X zz-voice-a25.conf) 모델이 없으면 예외로 음성 전체를 끄지 않고 알림 말만 남긴다 (12/05:
+            # 묶음 업데이트로 faster-whisper 가 빠져 「VOICE start_failed type=ImportError」 · 켜짐 인사도 사라짐)
             if mode == 'local':
-                raise
+                log.error('voice wake model unavailable with FOOTHOLD_VOICE_STT=local: %s', type(error).__name__)
     if not names or (local is None and mode != 'server'):
         # 이름이 없거나 로봇 안 모델이 없음: 깨우기 전 말을 서버로 올리지 않는다 (개인 정보 · 설정에서 server 를 명시했을 때만 · mai 22:17).
         # 알아듣기는 끄고 알림 말만 낸다 (켜짐 인사 등이 받아쓰기 모델에 묶여 사라지지 않게 · 12/05).

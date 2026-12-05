@@ -808,6 +808,10 @@ def test_attach_without_model_turns_listening_off_unless_server_is_explicit(h, m
         quiet = R.attach(h.hub, {'FOOTHOLD_VOICE_IO': 'spool', 'FOOTHOLD_SETUP_VOICE': '1'}, token='t', ws_url='ws://127.0.0.1:8871/api/v1/agent/ws', loop=loop)
         assert quiet.flow.local is R._deaf and quiet.flow.names == []  # 묶음 설치 (EDU): 이름 없어도 알림 말
         quiet.close()
+        named_local = R.attach(h.hub, {**env, 'FOOTHOLD_VOICE_STT': 'local'}, token='t',
+                               ws_url='ws://127.0.0.1:8871/api/v1/agent/ws', loop=loop)
+        assert named_local.flow.local is R._deaf  # Go2 X 덧붙임 설정 local 명시 + 모델 없음: 예외 대신 알림 말만
+        named_local.close()
         r = R.attach(h.hub, {**env, 'FOOTHOLD_VOICE_STT': 'server'}, token='t', ws_url='ws://127.0.0.1:8871/api/v1/agent/ws', loop=loop)
         assert isinstance(r.flow.local, R.ServerSTT)
         r.close()
