@@ -265,3 +265,37 @@ def test_pairing_http_sends_foothold_user_agent():
     finally:
         server.server_close()
     assert seen == ['FootholdAgent/0.2.0']
+
+
+def test_onboard_rejected_saved_registration_waits_for_qr(tmp_path, monkeypatch):
+    """register-1205 D: 로봇 컴퓨터 (--onboard --wait-qr) 는 서버가 저장 등록을 거절해도 (지운 로봇) 멈추지 않고
+    등록 QR 을 기다려 새로 등록한다 (전에는 「담당자에게 새 등록을 요청하세요」 로 멈춰 앱 실기 추가가 끝나지 않음)."""
+    from foothold_agent.link.client import ReconnectForbidden
+    from foothold_agent.setup import __main__ as setup
+    from test_setup_wifi_qr import CODE, Fake, qr, qr_png
+
+    monkeypatch.setattr(setup, 'QR_PROMPT_S', .3)
+    good = jpeg(qr_png(tmp_path / 'setup.png', qr()))
+    subscriptions, reads = camera(lambda n: good)
+
+    async def scenario():
+        path = tmp_path / 'private' / 'agent.json'
+        old = saved_old(path)
+        calls, used, fake = [], [], Fake()
+
+        async def runtime(value, *args, **kwargs):
+            used.append(value.agent_token)
+            if value.agent_token == old.agent_token:
+                raise ReconnectForbidden(4401)
+        args = ticket_args(path)
+        args.onboard = True
+        await setup.connect(args, Status(), asyncio.Event(),
+                            **{**setup_dependencies(), 'subscriptions_factory': subscriptions},
+                            pairing_factory=lambda server: Pairing(server, post=ticket_post(calls)),
+                            runtime=runtime, announce_setup=Voice(), wifi_runner=fake.run,
+                            online_for=lambda server: fake.online)
+        assert used == [old.agent_token, TOKEN] and load(path).agent_token == TOKEN
+        assert [c[0] for c in calls][-2:] == ['/api/v1/pairing/offer/claim', f'/api/v1/pairing/{PID}/poll']
+        assert calls[-2][1] == dict(code=CODE, robot_serial=SERIAL)
+    asyncio.run(scenario())
+    assert reads

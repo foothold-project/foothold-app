@@ -344,7 +344,45 @@ def test_wrong_kind_of_qr_refused_before_any_change(text, credentials):
     fake, server = Fake(), FakeServer()
     with pytest.raises(WifiSwitchFailed) as error:
         run_setup(fake, server, text=text, credentials=credentials)
-    assert error.value.reason == 'QR_INVALID' and fake.calls == [] and server.posts == []
+    assert error.value.reason == 'QR_INVALID' and fake.calls == []
+    # register-1205 D: a registered robot shown a registration QR says why (RETURNED QR_INVALID), never claims
+    assert server.stages() == ([('RETURNED', 'QR_INVALID')] if credentials is not None else [])
+    assert not any(p.endswith('/claim') for p, _ in server.posts)
+
+
+class Wired(Fake):
+    """register-1205: a Jetson on LAN only (no active Wi-Fi profile)."""
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.active = None
+
+
+def test_wired_robot_claims_without_moving_wifi():
+    # register-1205 A: no Wi-Fi to move from and the server is reachable -> claim directly, no nmcli connect
+    fake, server = Wired(), FakeServer()
+    pairing = run_setup(fake, server)
+    assert pairing is not None and pairing._secret == 's' * 43
+    assert server.stages() == []
+    assert server.posts[-1] == ('/api/v1/pairing/offer/claim', {'code': CODE, 'robot_serial': '2234-5678'})
+    assert not any('connect' in c[0] for c in fake.calls)
+
+
+def test_wired_robot_claim_refused_reports_reason():
+    fake, server = Wired(), FakeServer(claim='gone')
+    with pytest.raises(WifiSwitchFailed) as error:
+        run_setup(fake, server)
+    assert error.value.reason == 'QR_EXPIRED' and error.value.returned
+    assert server.stages() == [('RETURNED', 'QR_EXPIRED')]
+
+
+def test_no_wifi_and_no_server_reports_returned_instead_of_endless_switching():
+    # register-1205 B: nothing changed, so RETURNED with the reason (the app used to wait on SWITCHING)
+    fake, server = Wired(online=False), FakeServer()
+    with pytest.raises(WifiSwitchFailed) as error:
+        run_setup(fake, server)
+    assert error.value.reason == 'NETWORK_NOT_FOUND' and error.value.returned
+    assert server.stages() == [('SWITCHING', None), ('RETURNED', 'NETWORK_NOT_FOUND')]
+    assert not any('connect' in c[0] for c in fake.calls)
 
 
 def qr_png(path, text, variant='clear'):
