@@ -574,7 +574,7 @@ function Screen(c: Ctx) {
   });
   // Damping(시안 u1_3 · PC 로봇 탭 robotu4 damp 와 같은 규칙 · 같은 길): 내 조종 · 정지 잠금 · 서 있을 때. 한 번 = 안내, 3 초 안에 한 번 더 = Damp(확인됨).
   // 처음 값은 -Infinity: 0 이면 페이지를 연 뒤 3 초 안의 첫 누름이 바로 Damp 가 된다(performance.now 는 페이지 시작부터 셈)
-  const [arm, setArm] = useState(-Infinity), dampOn = mine && online && l.state?.latched === true && l.state?.posture?.state !== 'LYING';
+  const [arm, setArm] = useState(-Infinity), dampOn = !PHONE_V4.on && mine && online && l.state?.latched === true && l.state?.posture?.state !== 'LYING';
   useEffect(() => { if (!dampOn) setArm(-Infinity); }, [dampOn]);
   // 시안 u1_4(W177): 정지 잠금 중 많이 기울었으면(계단 · 경사) Damping 회색 · 누름 무시 · 위 줄 빨간 띠 한 줄. 값 = robot_info.attitude
   const tilt = dampOn ? tiltDeg(l.state?.robot_info?.attitude) : null, noDamp = tilt != null && tilt >= TILT_NO_DAMP_DEG ? tilt : null;
@@ -595,7 +595,7 @@ function Screen(c: Ctx) {
   useEffect(() => { if (!unlockLive) return; const t = window.setTimeout(() => unlockKick((k) => k + 1), Math.max(0, UNLOCK_WAIT_MS - (rt.now() - unlockAt!.at)) + 10); return () => clearTimeout(t); }, [unlockLive, unlockAt]);
   const unlockWhy = refusedText(l.state?.unlock_refused);
   const unlockNote = !unlockLive || l.notice ? '' : latchLine({ why: unlockWhy, phase: rt.now() - unlockAt!.at >= UNLOCK_WAIT_MS ? 'kept' : 'wait' });
-  const swapOn = dampOn && !PHONE_V4.on;   // 4 판은 정지를 그대로 두고 그 왼쪽에 힘 빼기(PC 로봇 탭처럼 정지 · 힘 빼기 둘 다 · 점검 1946)   // 누워 잠김(lyingStop)은 STOP 을 숨기지 않음 · 「조종 시작」 은 STOP 위(Codex 12/03 P1: 잠금 길에서 STOP 이 늘 보임)
+  const swapOn = dampOn;   // 누워 잠김(lyingStop)은 STOP 을 숨기지 않음 · 「조종 시작」 은 STOP 위(Codex 12/03 P1: 잠금 길에서 STOP 이 늘 보임)
   useEffect(() => { setStopSwap(swapOn); }, [swapOn]);
   useEffect(() => () => setStopSwap(false), []);   // 단추가 사라지면 한 번 누른 기록도 버림(다시 나타나 한 번에 Damp 가 나가지 않게 · 검토 낮음)
   const damp = () => {
@@ -799,7 +799,7 @@ function Screen(c: Ctx) {
         : <Ic s={18}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></Ic>}{talk.phase === 'listen' ? '듣는 중' : talk.phase === 'send' ? '보내는 중' : '말하기'}</button>}
     {/* Damping(시안 u1_3): 정지 잠금 중 정지 자리(오른쪽 아래 92 × 68)를 대신한다. App 정지 단추는 그동안 숨김(useStopSwap) · Space 정지는 그대로.
         나타난 뒤 1 초는 잠김(DAMP_LOCK_MS · 정지를 두 번 누른 손가락이 이어지지 않게) · 한 번 = 위 줄 안내, 3 초 안에 한 번 더 = Damp */}
-    {dampOn && <button type="button" className={`stop u1-damp${noDamp != null ? ' gray' : ''}`} style={{ right: PHONE_V4.on ? '114px' : '12px', bottom: '12px', width: '92px', height: '68px' }} onClick={damp} aria-disabled={!dampReady || noDamp != null || undefined} data-u1-damp data-lock={dampReady ? undefined : ''} data-u1-tilt-no={noDamp != null ? '' : undefined}>
+    {dampOn && <button type="button" className={`stop u1-damp${noDamp != null ? ' gray' : ''}`} style={{ right: '12px', bottom: '12px', width: '92px', height: '68px' }} onClick={damp} aria-disabled={!dampReady || noDamp != null || undefined} data-u1-damp data-lock={dampReady ? undefined : ''} data-u1-tilt-no={noDamp != null ? '' : undefined}>
       <Ic s={20}><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="9" /></Ic>{en ? <>Damping<small>힘 빼기</small></> : '힘 빼기'}</button>}   {/* 한국어 = 「힘 빼기」 하나(W128 · 다른 단추와 같은 결) · 영어는 그대로 */}
     <div className="u1-notices">
       {/* 위 줄 띠(시안 .ban · top 12 · 칩과 종 사이): 정지 결과(App 띠 칸) · Damping 안내 · 힘 뺌 · 서버 끊김 · 리모컨 우선 · 관절 온도(시안 u3_2 .al) */}
