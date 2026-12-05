@@ -34,3 +34,26 @@ export function useRender(vid: string | undefined, kind: keyof Render, from?: st
   }, [vid, kind, from]);
   return got && got.vid === vid ? got.url : null;
 }
+
+/** 지도 탭 큰 칸 첫 그림을 찍은 Blender 카메라 그대로(world m · x 동 · y 북 · z 위) · 3D 첫 시점을 이 값으로 두면 그림과 판 모서리가 겹친다.
+ *  pane = 큰 칸 첫 그림 종류: 큰 공장 세 층 = persp(팀장 12/03 「1 층 퍼스펙티브 컬러 탑뷰」 · 12/06 05:15 「구도 이렇게 하라고 했잖아」 · 그림 3168 × 1344, contain),
+ *  공동구 · 경기장 · 해외 플랜트 = 지금 공개 첫 그림 pick 그대로(팀장 12/06 05:25 「구도 바꾸지 마라 · 3D 뷰만」 · 1356 × 1344, cover).
+ *  값 = owner-0124 렌더 render.json 의 iso_cam · 바라보는 점 · 가로 화각: 공장 = renders(-1204r) ISO_ROT · 70 mm, 경기장 · 해외 = fix-map-1204/renders-site
+ *  site 시점(정북 · 고도 42° · 세로 32°), 공동구 = renders/pick-2230 로봇 눈높이(축 방향 · 숙임 6° · 18 mm) */
+export type PerspCam = { pane: 'persp' | 'pick'; pos: [number, number, number]; at: [number, number, number]; hfov: number; w: number; h: number };
+const P = { pane: 'persp', w: 3168, h: 1344, hfov: 28.842 } as const, K = { pane: 'pick', w: 1356, h: 1344 } as const;
+export const PERSP_CAM: Record<string, PerspCam> = {
+  'd0ec24f0-a2b9-4ba5-80e2-ce557196e03a': { ...P, pos: [112.631, -2030.253, 1308.396], at: [473.543, -331.968, 0] },   // 큰 공장 1 층
+  '94ef1c76-5cce-48d7-991d-33d7367a7f3d': { ...P, pos: [16.205, -630.769, 406.815], at: [128.422, -102.727, 0] },   // 큰 공장 2 층 (renders-1204r)
+  '01ca8af2-90ce-4486-b8de-4fee1c60b511': { ...P, pos: [3.801, -457.704, 295.435], at: [85.295, -74.232, 0] },   // 큰 공장 지붕 (renders-1204r)
+  '8ed1507c-2d0e-4416-aefa-24e71b54e1ba': { ...K, pos: [63.5, -164.533, 116.503], at: [63.5, -35.144, 0], hfov: 32.271 },   // 장애물 경기장
+  '55e66681-0546-458a-be30-cfad94e22d8c': { ...K, pos: [800, -1577.114, 902.093], at: [800, -575.236, 0], hfov: 32.271 },   // 해외 플랜트 1 층
+  '27121fa2-55f6-4504-be23-c2250b2ff95c': { ...K, pos: [800, -1577.114, 902.093], at: [800, -575.236, 0], hfov: 32.271 },   // 해외 플랜트 배관 층
+  '58ad2e43-6a62-4449-af9c-676b767187b4': { ...K, pos: [102.48, 12.814, 0.453], at: [104.962, 12.962, 0.192], hfov: 90 },   // 지하 공동구 A (바라보는 점 = 2.5 m 앞 · 끌면 제자리에서 둘러봄)
+  'b858eb1d-0cb3-4f4e-a1de-cea57619623f': { ...K, pos: [46.642, 20.088, 0.453], at: [49.044, 20.731, 0.192], hfov: 90 },   // 지하 공동구 B
+};
+/** 칸 가로세로비 aspect 에 그림을 놓았을 때(persp = contain · pick = cover) 그림과 같은 세로 화각(도) */
+export function perspFov(c: PerspCam, aspect: number) {
+  const half = Math.tan((c.hfov * Math.PI) / 360), r = c.w / c.h, wide = c.pane === 'pick' ? aspect >= r : aspect <= r;   // wide = 그림 가로가 칸 가로에 꼭 맞음
+  return (2 * Math.atan(half / (wide ? aspect : r)) * 180) / Math.PI;
+}
