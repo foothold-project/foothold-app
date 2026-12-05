@@ -5256,11 +5256,12 @@ class MediaDetectBox(Contract):
 
 class MediaDetectFrame(MediaBinding):
     """Server → viewer only (channel detect, detect-2216): boxes the server found on one hardware front camera picture
-    (rgb seq · captured_at of that picture). Agents never upload it. ms: model time for that picture."""
+    (rgb seq · captured_at of that picture). Agents never upload it. ms: model time for that picture. source: the
+    detector (FH_DETECT_BACKEND), with _owlv2_b when OWLv2-B also looked for one voice go_to name on that picture."""
     t: Literal['media.detect']
     version: Literal['media/1']
     channel: Literal['detect']
-    source: Literal['yoloe_26s']
+    source: Literal['yoloe_26s', 'rfdetr_s', 'yoloe_26s_owlv2_b', 'rfdetr_s_owlv2_b']
     seq: Sequence
     captured_at: UTCDateTime
     width: int = Field(ge=1, le=640, strict=True)

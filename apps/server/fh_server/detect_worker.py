@@ -1,9 +1,12 @@
-"""YOLOE-26s open-vocabulary detector, run by FH_DETECT_PYTHON (torch, CUDA, ultralytics); never imported by the server.
+"""Front camera detector, run by FH_DETECT_PYTHON (torch, CUDA, rfdetr · ultralytics, transformers for OWLv2); never
+imported by the server.
 
-stdin  : [u32 n][json {width, height, depth, low, high, source}] [u32 n][front JPEG] ([u32 n][D435i TURBO JPEG])
+--backend rfdetr: RF-DETR-S (COCO 80, CUDA graph, FP16). --backend yoloe: YOLOE-26s with the English prompts.
+--owl <folder>: OWLv2-B/16 ensemble, run only for a picture whose meta carries query [korean, english] (voice go_to).
+stdin  : [u32 n][json {width, height, depth, low, high, source, query}] [u32 n][front JPEG] ([u32 n][D435i TURBO JPEG])
 stdout : [u32 n][json {ok, ms, boxes:[{label, score, x0, y0, x1, y1, m}]}]   (first message: {ready, device, load_ms})
-Labels are the Korean names of VOCAB (detect.py passes the table on the command line as JSON). The model only sees
-the English prompts. m: median D435i metres inside the box, mapped from the front camera by the two fields of view
+Labels are the Korean names of the vocab table (detect.py passes it on the command line as JSON). The models only
+see the English names. m: median D435i metres inside the box, mapped from the front camera by the two fields of view
 (no extrinsic exists: both look forward from the head, so the bearing is shared and the offset is ignored).
 """
 import argparse
@@ -17,6 +20,11 @@ U32 = struct.Struct('!I')
 # Fields of view in degrees (horizontal, vertical). D435i: Intel datasheet. go2_front: Go2 front camera, not measured
 # on our robot (detect-2216 REPORT 미확인), used only when the front picture is the Go2 camera.
 MAX_AREA = .6
+OWL_MAX = 5   # OWLv2 boxes per picture after NMS (one name, so a few at most)
+# RF-DETR class_id is the original COCO category id (1..90 with gaps), checked on f03570: suitcase = 33.
+COCO_IDS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27, 28, 31, 32, 33,
+            34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61,
+            62, 63, 64, 65, 67, 70, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 84, 85, 86, 87, 88, 89, 90)
 FOV = {'d435i_rgb': (69.0, 42.0), 'go2_front': (120.0, 90.0), 'depth': (87.0, 58.0)}
 
 
@@ -66,14 +74,73 @@ def box_metres(cv2, np, depth_bgr, table, box, source, low, high):
     return round(float(high - np.median(index[valid]) / 255 * (high - low)), 2)
 
 
+def yoloe_detector(weights, vocab, conf):
+    """BGR picture → [(korean, score, (x0, y0, x1, y1) pixels)]. YOLOE-26s with the English prompts (detect-2216)."""
+    from ultralytics import YOLOE
+    model = YOLOE(weights)
+    prompts = [english for _, english in vocab]
+    model.set_classes(prompts, model.get_text_pe(prompts))
+
+    def detect(image):
+        result = model.predict(image, imgsz=640, half=True, verbose=False, device=0, conf=conf, max_det=32)[0]
+        return [(vocab[int(c)][0], s, b) for c, s, b in zip(result.boxes.cls.tolist(), result.boxes.conf.tolist(),
+                                                             result.boxes.xyxy.tolist())]
+    return detect
+
+
+def rfdetr_detector(weights, vocab, conf):
+    """RF-DETR-S, CUDA graph FP16 (BENCH-1206: p50 5 ms on the RTX 5080). weights: rf-detr-small.pth (a path, so
+    rfdetr does not look in its cache folder; it downloads only when the file is missing or its MD5 differs)."""
+    import torch
+    import rfdetr
+    if len(vocab) != len(COCO_IDS):
+        raise ValueError('rfdetr vocab must be the 80 COCO classes')
+    korean = dict(zip(COCO_IDS, (k for k, _ in vocab)))
+    predictor = rfdetr.RFDETRSmall(pretrain_weights=weights).inference(compile=True, dtype=torch.float16)
+
+    def detect(image):
+        found = predictor.predict(image[:, :, ::-1], threshold=conf)   # rfdetr takes RGB
+        return [(korean[int(c)], float(s), b) for c, s, b in zip(found.class_id.tolist(), found.confidence.tolist(),
+                                                                  found.xyxy.tolist()) if int(c) in korean]
+    return detect
+
+
+def owl_detector(folder, conf):
+    """OWLv2-B/16 ensemble, FP16, one English name per call (BENCH-1206: p50 29 ms with ten names)."""
+    import numpy as np
+    import torch
+    import torchvision
+    from transformers import Owlv2ForObjectDetection, Owlv2Processor
+    processor = Owlv2Processor.from_pretrained(folder, local_files_only=True)
+    model = Owlv2ForObjectDetection.from_pretrained(folder, local_files_only=True, torch_dtype=torch.float16).to('cuda').eval()
+
+    @torch.inference_mode()
+    def detect(image, english):
+        rgb = np.ascontiguousarray(image[:, :, ::-1])
+        inputs = processor(text=[['a photo of a ' + english]], images=rgb, return_tensors='pt').to('cuda')
+        inputs['pixel_values'] = inputs['pixel_values'].half()
+        side = max(rgb.shape[:2])   # OWLv2 pads to a square on the long side
+        result = processor.post_process_grounded_object_detection(
+            model(**inputs), threshold=conf, target_sizes=torch.tensor([[side, side]], device='cuda'))[0]
+        boxes, scores = result['boxes'].float(), result['scores'].float()
+        keep = torchvision.ops.nms(boxes, scores, .5)[:OWL_MAX]
+        return list(zip(scores[keep].tolist(), boxes[keep].tolist()))
+    return detect
+
+
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument('--backend', choices=('rfdetr', 'yoloe'), default='rfdetr')
     parser.add_argument('--weights', required=True)
-    parser.add_argument('--vocab', required=True, help='JSON [[korean, english], ...]')
-    parser.add_argument('--conf', type=float, default=.4)   # detect-2216: .3 kept whole-picture desk · computer boxes
-    parser.add_argument('--fake', action='store_true', help='tests: one fixed box, no torch')
+    parser.add_argument('--vocab', required=True, help='JSON [[korean, english], ...] (rfdetr: the 80 COCO classes in order)')
+    parser.add_argument('--owl', help='OWLv2 folder (HF snapshot of google/owlv2-base-patch16-ensemble)')
+    # YOLOE .4 (detect-2216: .3 kept whole-picture desk · computer boxes), RF-DETR .5 and OWLv2 .2 (BENCH-1206 1 절)
+    parser.add_argument('--conf', type=float)
+    parser.add_argument('--owl-conf', type=float, default=.2)
+    parser.add_argument('--fake', action='store_true', help='tests: fixed boxes (first and last vocab name, query name), no torch')
     args = parser.parse_args()
     vocab = json.loads(args.vocab)
+    conf = args.conf if args.conf is not None else (.5 if args.backend == 'rfdetr' else .4)
     stdin, out = sys.stdin.buffer, sys.stdout.buffer
     sys.stdout = sys.stderr   # library prints must not corrupt the frame stream
     started = time.perf_counter()
@@ -84,20 +151,25 @@ def main():
             receive(stdin)
             if meta['depth']:
                 receive(stdin)
-            send(out, dict(ok=True, ms=0., boxes=[dict(label=vocab[0][0], score=.9, x0=.4, y0=.4, x1=.6, y1=.8,
-                                                      m=1.5 if meta['depth'] else None)]))
+            boxes = [dict(label=vocab[0][0], score=.9, x0=.4, y0=.4, x1=.6, y1=.8, m=1.5 if meta['depth'] else None),
+                     dict(label=vocab[-1][0], score=.6, x0=.7, y0=.1, x1=.8, y1=.2, m=None)]
+            if meta.get('query') and args.owl:
+                boxes.append(dict(label=meta['query'][0], score=.3, x0=.1, y0=.5, x1=.3, y1=.9,
+                                  m=2.0 if meta['depth'] else None))
+            send(out, dict(ok=True, ms=0., boxes=boxes))
         return 0
     try:
         import cv2
         import numpy as np
         import torch
-        from ultralytics import YOLOE
         if not torch.cuda.is_available():
             raise RuntimeError('CUDA unavailable')
-        model = YOLOE(args.weights)
-        prompts = [english for _, english in vocab]
-        model.set_classes(prompts, model.get_text_pe(prompts))
-        model.predict(np.zeros((360, 640, 3), np.uint8), imgsz=640, half=True, verbose=False, device=0)
+        detect = (rfdetr_detector if args.backend == 'rfdetr' else yoloe_detector)(args.weights, vocab, conf)
+        owl = owl_detector(args.owl, args.owl_conf) if args.owl else None
+        warm = np.zeros((360, 640, 3), np.uint8)
+        detect(warm)
+        if owl is not None:
+            owl(warm, 'chair')
         table = cv2.applyColorMap(np.arange(256, dtype=np.uint8).reshape(256, 1), cv2.COLORMAP_TURBO).reshape(256, 3).astype(np.int32)
     except Exception as exc:
         send(out, dict(ready=False, error=type(exc).__name__ + ': ' + str(exc)[:200]))
@@ -113,18 +185,21 @@ def main():
             if image is None:
                 raise ValueError('front JPEG decode failed')
             height, width = image.shape[:2]
-            result = model.predict(image, imgsz=640, half=True, verbose=False, device=0, conf=args.conf, max_det=32)[0]
+            found = []
+            if meta.get('query') and owl is not None:   # first, so the server's 32-box cap never drops them
+                korean, english = meta['query']
+                found = [(korean, score, xyxy) for score, xyxy in owl(image, english)]
+            found += detect(image)
             coloured = cv2.imdecode(np.frombuffer(depth, np.uint8), cv2.IMREAD_COLOR) if depth else None
             boxes = []
-            for cls, score, (x0, y0, x1, y1) in zip(result.boxes.cls.tolist(), result.boxes.conf.tolist(),
-                                                    result.boxes.xyxy.tolist()):
+            for label, score, (x0, y0, x1, y1) in found:
                 box = (min(max(x0 / width, 0.), 1.), min(max(y0 / height, 0.), 1.),
                        min(max(x1 / width, 0.), 1.), min(max(y1 / height, 0.), 1.))
                 if (box[2] - box[0]) * (box[3] - box[1]) > MAX_AREA:
                     continue   # a box over most of the picture was a wall · floor · blur in the Go2 X recording
                 metres = (box_metres(cv2, np, coloured, table, box, meta.get('source'), meta['low'], meta['high'])
                           if coloured is not None else None)
-                boxes.append(dict(label=vocab[int(cls)][0], score=round(float(score), 3),
+                boxes.append(dict(label=label, score=round(float(score), 3),
                                   **{k: round(v, 4) for k, v in zip(('x0', 'y0', 'x1', 'y1'), box)},
                                   m=metres if metres and metres > 0 else None))
             send(out, dict(ok=True, ms=round((time.perf_counter()-begin)*1000, 1), boxes=boxes))
