@@ -103,7 +103,13 @@ export function onBoard<R>(robots: R[], vid: string, where: (x: R) => Partial<Pi
 const TONE_VAR: Record<Tone, string> = { ok: '--accent', warn: '--warn', bad: '--bad', off: '--muted' };
 export const whereOf = (x: Robot) => (x.unknown === 'summary' ? null : rt.get(x.id).state?.location ?? x.location ?? null);
 
-type Rig = { draw: () => void; marks: THREE.Group; z: number; view: (top: boolean) => void; home: () => void; dispose: () => void; look?: (light: boolean) => void };
+type Rig = { draw: () => void; marks: THREE.Group; z: number; view: (top: boolean) => void; home: () => void; dispose: () => void; look?: (light: boolean) => void; form?: (mesh: boolean) => void };
+
+/** 서버 다듬기 판의 glb = 점(slam_points) + 메시(slam_mesh) 두 덩이(slam_worker glb_points · 12/05). 메시가 있으면 처음은 메시, 칩으로 점과 바꿈 */
+export function slamForms(root: THREE.Object3D) {
+  const points = root.getObjectByName('slam_points') ?? null, mesh = root.getObjectByName('slam_mesh') ?? null;
+  return points && mesh ? { points, mesh } : null;
+}
 
 /** 지도 탭 3D 첫 시점 = 관제 지도 보기 「전체 보기」 와 같은 시점(팀장 12/03 22:30 256): 정북 위 · 높이각 FULL_EL · 칸 꽉(fullShot 셈 그대로).
  *  box = 모형 둘레(world z 위 · x 동 · y 북) · floor = 바닥 높이. fullShot 은 y 위 · z 남 좌표라 (x, y) → (x, −y) 로 넘기고 돌려받는다 */
@@ -141,6 +147,7 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
   /** 테마와 상관없이 밝은 판 빛(새 임무 지도 카드 · 팀장 「컬러풀하던 탑뷰」 · 승인 u6_5 밝은 톤) */ bright?: boolean }) {
   const host = useRef<HTMLDivElement>(null), rig = useRef<Rig | null>(null);
   const [at, setAt] = useState<'wait' | 'ok' | 'bad' | 'nogl'>('wait'), [n, setN] = useState(0), [why, setWhy] = useState('');
+  const [forms, setForms] = useState(false), [meshOn, setMeshOn] = useState(true);
   const [, light] = useTheme();
   useRt();
   const sha = modelOf(v)!;
@@ -150,7 +157,7 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
   useEffect(() => {
     let live = true, rig0: Rig | null = null;
     const stop = new AbortController();
-    setAt('wait'); setWhy('');
+    setAt('wait'); setWhy(''); setForms(false); setMeshOn(true);
     (async () => {
       let root: THREE.Group;
       try {
@@ -223,14 +230,17 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
         };
         const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
         ro?.observe(el);
-        rig0 = { draw, marks, z, view, home, look: look.apply, dispose: () => {
+        const both = slamForms(root);
+        const form = both ? (mesh: boolean) => { both.mesh.visible = mesh; both.points.visible = !mesh; draw(); } : undefined;
+        form?.(true);
+        rig0 = { draw, marks, z, view, home, look: look.apply, form, dispose: () => {
           cancelAnimationFrame(fly); ro?.disconnect(); orbit.stopListenToKeyEvents(); orbit.dispose();
           disposeMapScene(scene);
           drop();
         } };
         rig.current = rig0;
         look.apply(!(still && !top) && (bright || lightNow())); view(top);   // 미리 보기 = 테마와 상관없이 어두운 판(z01 같은 톤 · 아래 흰 제목이 묻히지 않게 · mai 12/05 16:50)
-        fit(); setAt('ok');
+        fit(); setForms(!!both); setAt('ok');
       } catch {
         if (rig0) rig0.dispose(); else drop();
         rig.current = null;
@@ -274,6 +284,9 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
   return <div className="vx" data-map3d data-sim-objects={objs.length || undefined} data-floor-z={at === 'ok' && rig.current ? rig.current.z : undefined}>
     <div ref={host} className="vx-3d" tabIndex={0} role="application" aria-label="3D 실내 · 끌어 돌리기, 오른쪽 끌기 이동, 휠 확대, 칸을 누른 뒤 화살표로 옮기기">
       {at === 'ok' && !still && <SiteHome go={() => rig.current?.home()} at={{ right: '20px', top: '20px' }} />}{/* 관제 지도 보기와 같은 칩 · 같은 자리(「위에서 보기 · 비스듬히」 뺌 · 팀장 12/03 22:30) */}
+      {at === 'ok' && !still && forms && <span className="g dk ov" style={{ right: '20px', top: '60px', cursor: 'pointer' }} role="button" tabIndex={0} aria-pressed={meshOn} data-map3d-form={meshOn ? 'mesh' : 'points'}
+        onClick={() => { rig.current?.form?.(!meshOn); setMeshOn(!meshOn); }}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); rig.current?.form?.(!meshOn); setMeshOn(!meshOn); } }}>{meshOn ? '점으로 보기' : '메시로 보기'}</span>}{/* 다듬기 판만(점 + 메시) · 전체 보기 칩과 같은 꼴 */}
     </div>
     <div className="vx-over">
       {at === 'wait' && <p className="lv-note" role="status" data-map3d-wait>3D 모형을 불러오는 중…</p>}

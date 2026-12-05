@@ -12,6 +12,11 @@ job, then exits. External tools are configured, never guessed:
                          run-v8-level settings, HESAI XT16 when the recording has it (scan-cmp-1204, 12/05)
     FH_SLAM_POINTLIO_CONFIG  Point-LIO config folder (default apps/server/slam/pointlio)
     FH_SLAM_POINTLIO_TIMEOUT_S  default 3600 (1x replay of the recording + placing every scan)
+    FH_SLAM_REFINE_CMD   argv prefix; called as  <cmd> <pointlio_out> <refine_out>  (template:
+                         apps/server/slam/run_refine.sh). After Point-LIO: loop closing · floor per submap · walls
+                         on the axes · mesh. Its map replaces Point-LIO's only when refine.json says accepted;
+                         Point-LIO's own output stays in work/pointlio. A failed refine never fails the job.
+    FH_SLAM_REFINE_TIMEOUT_S  default 3600
     FH_SLAM_GLIM_CMD     argv prefix; called as  <cmd> <bag_dir> <config_dir> <dump_dir>
                          (template: apps/server/slam/run_glim.sh). Used only without FH_SLAM_POINTLIO_CMD:
                          on the Unitree L2 its IMU mixes frames and GLIM diverges (scan-cmp-1204)
@@ -294,26 +299,45 @@ def write_ply(path, points, colors):
     Path(path).write_bytes(header + rows.tobytes())
 
 
-def glb_points(points, colors):
-    """glTF 2 POINTS primitive. glTF is +Y up, so map (x, y, z) → (x, z, -y)."""
-    pos = np.ascontiguousarray(np.stack([points[:, 0], points[:, 2], -points[:, 1]], 1), dtype='<f4')
-    col = np.ascontiguousarray(np.concatenate([colors, np.full((len(colors), 1), 255, np.uint8)], 1))
-    blob = pos.tobytes() + col.tobytes()
+def glb_points(points, colors, mesh=None, floor=0.0):
+    """glTF 2: a POINTS primitive (node slam_points) and, with a refine mesh, a TRIANGLES one (node slam_mesh,
+    colored by height like the points). glTF is +Y up, so map (x, y, z) → (x, z, -y)."""
+    def yup(xyz):
+        return np.ascontiguousarray(np.stack([xyz[:, 0], xyz[:, 2], -xyz[:, 1]], 1), dtype='<f4')
+
+    def rgba(c):
+        return np.ascontiguousarray(np.concatenate([c, np.full((len(c), 1), 255, np.uint8)], 1))
+
+    parts = [yup(points), rgba(colors)]
+    if mesh is not None:
+        V, F = mesh
+        parts += [yup(V), rgba(height_colors(V, floor)), np.ascontiguousarray(F, dtype='<u4').ravel()]
+    views, accessors, blob = [], [], b''
+    for arr in parts:
+        views.append({'buffer': 0, 'byteOffset': len(blob), 'byteLength': arr.nbytes})
+        blob += arr.tobytes()
+        blob += b'\0' * (-len(blob) % 4)
+    accessors = [
+        {'bufferView': 0, 'componentType': 5126, 'count': len(parts[0]), 'type': 'VEC3',
+         'min': parts[0].min(0).tolist(), 'max': parts[0].max(0).tolist()},
+        {'bufferView': 1, 'componentType': 5121, 'normalized': True, 'count': len(parts[1]), 'type': 'VEC4'}]
+    nodes = [{'mesh': 0, 'name': 'slam_points'}]
+    meshes = [{'primitives': [{'attributes': {'POSITION': 0, 'COLOR_0': 1}, 'mode': 0}]}]
+    if mesh is not None:
+        accessors += [
+            {'bufferView': 2, 'componentType': 5126, 'count': len(parts[2]), 'type': 'VEC3',
+             'min': parts[2].min(0).tolist(), 'max': parts[2].max(0).tolist()},
+            {'bufferView': 3, 'componentType': 5121, 'normalized': True, 'count': len(parts[3]), 'type': 'VEC4'},
+            {'bufferView': 4, 'componentType': 5125, 'count': len(parts[4]), 'type': 'SCALAR'}]
+        nodes.append({'mesh': 1, 'name': 'slam_mesh'})
+        meshes.append({'primitives': [{'attributes': {'POSITION': 2, 'COLOR_0': 3}, 'indices': 4, 'mode': 4}]})
     gltf = {
         'asset': {'version': '2.0', 'generator': 'foothold slam_worker'},
-        'scene': 0, 'scenes': [{'nodes': [0]}], 'nodes': [{'mesh': 0, 'name': 'slam_points'}],
-        'meshes': [{'primitives': [{'attributes': {'POSITION': 0, 'COLOR_0': 1}, 'mode': 0}]}],
-        'buffers': [{'byteLength': len(blob)}],
-        'bufferViews': [{'buffer': 0, 'byteOffset': 0, 'byteLength': pos.nbytes},
-                        {'buffer': 0, 'byteOffset': pos.nbytes, 'byteLength': col.nbytes}],
-        'accessors': [
-            {'bufferView': 0, 'componentType': 5126, 'count': len(pos), 'type': 'VEC3',
-             'min': pos.min(0).tolist(), 'max': pos.max(0).tolist()},
-            {'bufferView': 1, 'componentType': 5121, 'normalized': True, 'count': len(col), 'type': 'VEC4'}],
+        'scene': 0, 'scenes': [{'nodes': list(range(len(nodes)))}], 'nodes': nodes, 'meshes': meshes,
+        'buffers': [{'byteLength': len(blob)}], 'bufferViews': views, 'accessors': accessors,
     }
     text = json.dumps(gltf, separators=(',', ':')).encode()
     text += b' ' * (-len(text) % 4)
-    blob += b'\0' * (-len(blob) % 4)
     total = 12 + 8 + len(text) + 8 + len(blob)
     return (b'glTF' + struct.pack('<II', 2, total) + struct.pack('<II', len(text), 0x4E4F534A) + text
             + struct.pack('<II', len(blob), 0x004E4942) + blob)
@@ -736,6 +760,38 @@ def stage_pointlio(folder, job, cmd):
     return out, 'DONE'
 
 
+def stage_refine(folder, job, pointlio_out, cmd):
+    """Loop-closing refine of the Point-LIO map (12/05 post-1946). Its folder when accepted, else Point-LIO's."""
+    out = folder / 'work' / 'refine'
+    if out.exists():
+        shutil.rmtree(out)
+    try:
+        _run(cmd + [str(pointlio_out), str(out)], folder / 'worker.log',
+             int(os.environ.get('FH_SLAM_REFINE_TIMEOUT_S', 3600)), 'REFINE')
+        report = json.loads((out / 'refine.json').read_text())
+    except (StageError, OSError, ValueError) as exc:
+        job['refine'] = dict(status='FAILED', reason=getattr(exc, 'reason', None) or type(exc).__name__)
+        return pointlio_out
+    keep = ('loops', 'loop_candidates', 'submaps', 'before', 'after', 'squared_deg', 'mesh_triangles', 'reason')
+    job['refine'] = dict(status='DONE' if report.get('accepted') else 'SKIPPED', **{k: report[k] for k in keep if k in report})
+    if report.get('accepted') and (out / 'points.bin').is_file() and (out / 'traj.txt').is_file():
+        return out
+    return pointlio_out
+
+
+def load_mesh(folder):
+    """Refine mesh (vertices float32 · faces uint32) in the map frame, or None."""
+    try:
+        with np.load(Path(folder) / 'mesh.npz') as m:
+            V, F = np.asarray(m['vertices'], '<f4'), np.asarray(m['faces'], '<u4')
+    except (OSError, ValueError, KeyError):
+        return None
+    if V.ndim != 2 or V.shape[1:] != (3,) or F.ndim != 2 or F.shape[1:] != (3,) or not len(F) \
+            or int(F.max()) >= len(V) or not np.isfinite(V).all():
+        return None
+    return V, F
+
+
 def stage_glim(folder, job):
     """The map-making stage (contract name GLIM, screen 「지도 다듬기」): Point-LIO when configured, else GLIM."""
     raw, dump = folder / 'raw', folder / 'work' / 'dump'
@@ -743,7 +799,9 @@ def stage_glim(folder, job):
         return raw, 'SKIPPED'
     pointlio = _command('FH_SLAM_POINTLIO_CMD')
     if pointlio is not None:
-        return stage_pointlio(folder, job, pointlio)
+        out, result = stage_pointlio(folder, job, pointlio)
+        refine = _command('FH_SLAM_REFINE_CMD')
+        return (stage_refine(folder, job, out, refine) if refine is not None else out), result
     cmd = _command('FH_SLAM_GLIM_CMD')
     if cmd is None:
         raise StageError('GLIM_UNAVAILABLE', 'GLIM 후처리 도구가 이 서버에 설정되지 않았습니다 (FH_SLAM_GLIM_CMD).')
@@ -922,7 +980,8 @@ def process(folder):
         small = decimate(near_path(points, traj) if pointlio else points)
         colors = height_colors(small, meta['floor_z'])
         write_ply(folder / 'out' / 'points.ply', small, colors)
-        (folder / 'out' / 'points.glb').write_bytes(glb_points(small, colors))
+        mesh = load_mesh(dump) if pointlio else None
+        (folder / 'out' / 'points.glb').write_bytes(glb_points(small, colors, mesh, meta['floor_z']))
         job['outputs'].update({'points.ply': True, 'points.glb': True})
         job['summary'] = dict(raw_points=int(len(points)), points=int(len(small)), poses=int(len(traj)),
             floor_z=meta['floor_z'], leveled_deg=meta['leveled_deg'], grid=[meta['width'], meta['height']], resolution=meta['resolution'],
