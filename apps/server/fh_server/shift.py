@@ -951,6 +951,9 @@ async def settled(sched, outcomes):
 SEAT_PATROL = timedelta(minutes=80)   # 자리 배정이 여는 순찰 칸 (duty_fill PATROL_MIN). 실행은 경로를 다 돌면 끝난다
 SEAT_INSPECT = timedelta(minutes=60)  # 점검 자리 칸 (MAINTENANCE · 그동안 충전 꺼짐 · 순찰 건너뜀)
 SEAT_MEMO = '자리 배정'
+SEAT_COOLDOWN = timedelta(minutes=5)  # 순찰을 시작하지 못한 로봇에 새 순찰 칸을 다시 열기까지
+START_FAILS = ('EXECUTION_UNAVAILABLE', 'PLAN_UNAVAILABLE', 'MAP_VERSION_MISMATCH', 'NAV_UNAVAILABLE',
+               'FLOOR_TRANSITION_UNSUPPORTED', 'RUN_PRECHECK_FAILED')
 SEAT_RELIEVE = '충전 자리 교대'       # 대신 맡기 까닭: 충전 자리가 비어 순찰 로봇을 찬 대기조와 바꿈
 
 
@@ -970,6 +973,14 @@ def seat_rows(factory, org_id, at):
                 ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at,
                 ScheduleSlot.kind.in_(('BATTERY_SWAP', 'MAINTENANCE')) | ScheduleSlot.run_state.in_(('STARTING', 'STARTED')))):
             kinds.setdefault(str(rid), set()).add('run' if state in ('STARTING', 'STARTED') else kind)
+        # 방금 순찰을 시작조차 못 한 로봇 (실행 기능 · 계획 · 지도 문제): 그동안 새 칸을 열지 않는다. 12/05 격리 14 대:
+        # 시뮬 카메라가 준비되지 않아 모든 순찰이 EXECUTION_UNAVAILABLE 로 곧바로 실패했고, 배정기가 틱마다 새 칸을
+        # 열어 실패 칸이 1 분에 약 50 개씩 쌓였다 (대신 맡기 칸까지 같은 실패).
+        for rid in db.scalars(select(ScheduleSlot.robot_id).where(ScheduleSlot.org_id == org_id,
+                ScheduleSlot.robot_id.in_([r.id for r in robots]), ScheduleSlot.kind == 'CONFIRMED',
+                ScheduleSlot.run_state == 'FAILED', ScheduleSlot.run_code.in_(START_FAILS),
+                ScheduleSlot.run_at > at - SEAT_COOLDOWN)):
+            kinds.setdefault(str(rid), set()).add('cooldown')
         return [(str(r.id), r.name, r.shift_crew, r.shift_group, kinds.get(str(r.id), set())) for r in robots]
 
 
@@ -986,7 +997,8 @@ def seat_bots(sched, rows, at):
         state = peer.state if peer is not None and not peer.closing else None
         run = ((state or {}).get('reported_run') or {}).get('status')
         soc = ((state or {}).get('battery') or {}).get('soc')
-        if state is None or soc is None or state.get('latched') or ((state.get('robot_info') or {}).get('fallen')) is True:
+        if (state is None or soc is None or state.get('latched') or 'cooldown' in kinds
+                or ((state.get('robot_info') or {}).get('fallen')) is True):
             role = 'down'   # 끊김 · 잠김 (STOP · 넘어짐 · 고장) · 넘어짐: 일을 열지 않는다
         elif ('run' in kinds or (run is not None and run not in ACTIVE_DONE) or rid in getattr(rt, 'scheduled_runs', {})
               or any(str(p.get('robot_id')) == rid for p in sched.pending.values())):

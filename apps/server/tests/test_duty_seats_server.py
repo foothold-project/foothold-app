@@ -30,7 +30,7 @@ def seat_slots(seeded):
     return out
 
 
-def run_seats(demo, seeded, minutes, held=()):
+def run_seats(demo, seeded, minutes, held=(), refuse=None):
     client, sched, clock = demo
     good = synthetic_assignment(seeded)
     dock = dict(x=DOCK[0], y=DOCK[1], yaw=0.0, floor_id=good['floor_id'], map_version_id=good['map_version_id'])
@@ -49,7 +49,7 @@ def run_seats(demo, seeded, minutes, held=()):
         connect = lambda key: stack.enter_context(agent_ws(client, seeded, key))
         wa, wb = connect('mine'), connect('theirs')
         wa.send_json(hello()); wb.send_json(hello())
-        a = Body(wa, 'mine', reconnect=lambda: connect('mine'), soc=95.0, floor=where)
+        a = Body(wa, 'mine', reconnect=lambda: connect('mine'), soc=95.0, floor=where, **({'result': refuse} if refuse else {}))
         b = Body(wb, 'theirs', reconnect=lambda: connect('theirs'), soc=60.0, floor=where)
         end = clock[0] + timedelta(minutes=minutes)
         while clock[0] < end:
@@ -85,3 +85,12 @@ def test_keeper_is_off_without_the_flag(demo, seeded, monkeypatch):
     monkeypatch.delenv('FH_DUTY_SEATS', raising=False)
     run_seats(demo, seeded, minutes=3)
     assert seat_slots(seeded) == []
+
+
+def test_keeper_rests_a_robot_that_cannot_start_instead_of_opening_a_slot_every_tick(demo, seeded, monkeypatch):
+    """12/05 격리 14 대: 시뮬 카메라가 준비되지 않아 순찰이 시작 즉시 EXECUTION_UNAVAILABLE 로 실패했고, 배정기가 틱마다
+    새 칸을 열어 실패 칸이 1 분에 약 50 개 쌓였다. 시작 실패 뒤 SEAT_COOLDOWN 동안은 그 로봇에 새 순찰을 열지 않는다."""
+    monkeypatch.setenv('FH_DUTY_SEATS', '1')
+    run_seats(demo, seeded, minutes=12, refuse='EXECUTION_UNAVAILABLE')
+    mine = [s for s in seat_slots(seeded) if s[0] == 'mine' and s[1] == 'CONFIRMED']
+    assert 1 <= len(mine) <= 3, mine   # 12 분 · 5 분 쉬기 (전에는 30 초 틱마다 하나)

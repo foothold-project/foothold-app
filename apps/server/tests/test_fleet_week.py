@@ -91,6 +91,8 @@ def table(seeded, ids, until):
             if s.kind == 'CONFIRMED':
                 d['칸 순찰' if not (s.memo or '').startswith('대신 맡기') else '칸 대신 맡기'] += 1
                 d[f'끝 {s.run_state or "없음"}'] += 1
+                if s.run_state in ('SKIPPED', 'MISSED', 'FAILED'):
+                    d[f'끝 {s.run_state} {s.run_code}'] += 1
             else:
                 d[f'칸 {s.kind}'] += 1
         for e in db.scalars(select(Event).where(Event.at >= kst(12, 6, 7), Event.at < until, Event.code.like('SHIFT_%')
