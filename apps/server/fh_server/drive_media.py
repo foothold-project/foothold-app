@@ -27,7 +27,8 @@ SLAM_FRAME = TypeAdapter(C.SlamMessage)
 SLAM_CHANNELS = ('slam', 'slam_pose')
 # depth_v2 is produced on the server (depth_v2.py); agents cannot upload it. Its source: the agent's front camera
 # for a physical robot, the browser's front render sent on the depth_v2 viewer socket for a simulated or demo one.
-VIEW_ONLY = ('depth_v2',)
+# detect: boxes on a physical robot's front camera, made on the server (detect.py · detect-2216).
+VIEW_ONLY = ('depth_v2', 'detect')
 CHANNELS = ('rgb', 'lidar', 'depth', *SLAM_CHANNELS, *VIEW_ONLY)
 SLAM_TTL = 2.5
 # Refusals upgraded at once so the browser sees 4401/4403/1008/1013. Separate
@@ -158,6 +159,8 @@ class Relay:
         self.next_media_report = time.monotonic()+30
         from .depth_v2 import DepthV2, engine_from_settings
         self.depth_v2 = DepthV2(self, engine_from_settings(rt.settings))
+        from . import detect
+        self.detect = detect.Detect(self, detect.engine_from_settings(rt.settings))
 
     async def read(self, function, *args):
         async with asyncio.timeout(2):
@@ -538,6 +541,8 @@ class Relay:
                 if channel == 'depth_v2' and self.depth_v2.off:
                     # Permanent for this server run: the screen shows the depth channel instead.
                     raise Close(4404)
+                if channel == 'detect' and (simulated or self.detect.off):
+                    raise Close(4404)   # no detector on this server, or no hardware front camera: the tile has no boxes
             await check()
             # Per-robot limit only after Origin, login and ROBOT_READ: an outsider
             # must not tell a busy channel (1013) from a denial. No await between
@@ -553,6 +558,8 @@ class Relay:
             self.viewers.setdefault(key, set()).add(queue)
             if channel == 'depth_v2':
                 self.depth_v2.wake()
+            if channel == 'detect':
+                self.detect.wake()
             await ws.accept()
             accepted = True
             self.sockets.add(ws)
@@ -649,6 +656,7 @@ class Relay:
                 await asyncio.wait_for(ws.close(code=1001), .2)
         await asyncio.gather(*(close_socket(ws) for ws in tuple(self.sockets)))
         await self.depth_v2.close()
+        await self.detect.close()
         self.executor.shutdown(wait=False, cancel_futures=True)
         self.engine.dispose()
 

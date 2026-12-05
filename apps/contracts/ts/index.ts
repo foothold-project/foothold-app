@@ -442,15 +442,16 @@ export interface AgentUnlock {
 }
 
 export interface AgentVoiceCommand {
-  command: "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down" | "Stretch" | "Hello" | "Heart" | "Greet";
+  command: "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down" | "go_to" | "Stretch" | "Hello" | "Heart" | "Greet";
   transcript: string;
   distance_m?: number | null;
   angle_deg?: number | null;
+  target?: string | null;
 }
 
 export interface AgentVoiceCommandResult {
   delivered: boolean;
-  reason: "no_lease" | "latched" | "remote_active" | "voice" | "refused" | null;
+  reason: "no_lease" | "latched" | "remote_active" | "voice" | "refused" | "not_seen" | "no_depth" | null;
 }
 
 export interface AgentVoiceReply {
@@ -1709,6 +1710,33 @@ export interface MediaDepthPoint {
   u: number;
   v: number;
   m: number;
+}
+
+export interface MediaDetectBox {
+  label: string;
+  score: number;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  m?: number | null;
+}
+
+export interface MediaDetectFrame {
+  /** 소문자 하이픈 UUID 표준형만 허용한다. */
+  robot: string;
+  epoch: number;
+  episode_id: string | null;
+  t: "media.detect";
+  version: "media/1";
+  channel: "detect";
+  source: "yoloe_26s";
+  seq: number;
+  captured_at: string;
+  width: number;
+  height: number;
+  ms: number;
+  boxes: MediaDetectBox[];
 }
 
 export interface MediaHeader {
@@ -6104,7 +6132,7 @@ export interface VoiceDrive {
 
 export interface VoiceResult {
   transcript: string;
-  command: "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down" | "Stretch" | "Hello" | "Heart" | "Greet" | "stop" | "status" | "pair_qr" | null;
+  command: "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down" | "go_to" | "Stretch" | "Hello" | "Heart" | "Greet" | "stop" | "status" | "pair_qr" | null;
   stop_delivered: boolean | null;
   drive: VoiceDrive | null;
   run_op: "resume" | "return" | null;
@@ -6112,6 +6140,7 @@ export interface VoiceResult {
   action?: "Stretch" | "Hello" | "Heart" | "Greet" | null;
   distance_m?: number | null;
   angle_deg?: number | null;
+  target?: string | null;
 }
 
 export interface VoiceWake {
@@ -6205,9 +6234,9 @@ export type ScreenMessage = ScreenSub | ScreenLease | ScreenRespond | ScreenGive
 export type AgentMessage = AgentHello | AgentState | AgentPing | AgentEvent | AgentRunUpdate | AgentCmdAck | AgentMedia | AgentPhoneRevokeAck | AgentMappingUpdate | AgentVoiceReply | AgentGoalState;
 export type PhoneMessage = PhoneHello | PhoneLease | PhoneStop | PhoneRespond | PhoneCommand | PhoneUnlock | PhonePing | PhoneRunStart | PhoneRunStartV2 | PhoneRunControl | PhoneRunConfirm;
 export type ServerAgentMessage = AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentSimEvent | AgentVoiceRouting | AgentMapAlignment | AgentGoal | AgentGoalCancel | AgentGoalAuth | AgentRttEcho;
-export type VoiceCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down" | "Stretch" | "Hello" | "Heart" | "Greet" | "stop" | "status" | "pair_qr";
+export type VoiceCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down" | "go_to" | "Stretch" | "Hello" | "Heart" | "Greet" | "stop" | "status" | "pair_qr";
 export type VoiceErrorCode = "VOICE_AUDIO_INVALID" | "VOICE_UNAVAILABLE" | "VOICE_BUSY";
-export type VoiceBodyCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down" | "Stretch" | "Hello" | "Heart" | "Greet";
+export type VoiceBodyCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down" | "go_to" | "Stretch" | "Hello" | "Heart" | "Greet";
 export type VoiceAction = "Stretch" | "Hello" | "Heart" | "Greet";
 export type SlamMessage = SlamPointCloudHeader | SlamPoseFrame | SlamStatus;
 export type MediaMessage = MediaVideoFrame | MediaPointCloudHeader | MediaStatus;

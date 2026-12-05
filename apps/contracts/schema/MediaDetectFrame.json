@@ -1,0 +1,175 @@
+{
+  "$defs": {
+    "MediaDetectBox": {
+      "additionalProperties": false,
+      "description": "One detection on the front picture: x0..y1 are 0..1 of width, height; m is the D435i metres at the box (or none).",
+      "properties": {
+        "label": {
+          "maxLength": 32,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "m": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 100,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "M"
+        },
+        "score": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Score",
+          "type": "number"
+        },
+        "x0": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "X0",
+          "type": "number"
+        },
+        "x1": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "X1",
+          "type": "number"
+        },
+        "y0": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Y0",
+          "type": "number"
+        },
+        "y1": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Y1",
+          "type": "number"
+        }
+      },
+      "required": [
+        "label",
+        "score",
+        "x0",
+        "y0",
+        "x1",
+        "y1"
+      ],
+      "title": "MediaDetectBox",
+      "type": "object"
+    }
+  },
+  "$id": "fh-app/1/MediaDetectFrame",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Server → viewer only (channel detect, detect-2216): boxes the server found on one hardware front camera picture\n(rgb seq · captured_at of that picture). Agents never upload it. ms: model time for that picture.",
+  "properties": {
+    "boxes": {
+      "items": {
+        "$ref": "#/$defs/MediaDetectBox"
+      },
+      "maxItems": 32,
+      "title": "Boxes",
+      "type": "array"
+    },
+    "captured_at": {
+      "format": "date-time",
+      "title": "Captured At",
+      "type": "string"
+    },
+    "channel": {
+      "const": "detect",
+      "title": "Channel",
+      "type": "string"
+    },
+    "episode_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Episode Id"
+    },
+    "epoch": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Epoch",
+      "type": "integer"
+    },
+    "height": {
+      "maximum": 360,
+      "minimum": 1,
+      "title": "Height",
+      "type": "integer"
+    },
+    "ms": {
+      "maximum": 10000,
+      "minimum": 0,
+      "title": "Ms",
+      "type": "number"
+    },
+    "robot": {
+      "description": "소문자 하이픈 UUID 표준형만 허용한다.",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "title": "Robot",
+      "type": "string"
+    },
+    "seq": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Seq",
+      "type": "integer"
+    },
+    "source": {
+      "const": "yoloe_26s",
+      "title": "Source",
+      "type": "string"
+    },
+    "t": {
+      "const": "media.detect",
+      "title": "T",
+      "type": "string"
+    },
+    "version": {
+      "const": "media/1",
+      "title": "Version",
+      "type": "string"
+    },
+    "width": {
+      "maximum": 640,
+      "minimum": 1,
+      "title": "Width",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "robot",
+    "epoch",
+    "episode_id",
+    "t",
+    "version",
+    "channel",
+    "source",
+    "seq",
+    "captured_at",
+    "width",
+    "height",
+    "ms",
+    "boxes"
+  ],
+  "title": "MediaDetectFrame",
+  "type": "object"
+}

@@ -263,6 +263,25 @@ def test_spoken_action_forwards_to_screen_only(h, action):
     assert forwarded == [expected]
 
 
+@pytest.mark.parametrize('reply, outcome', [(b'{"delivered":true,"reason":"voice"}', 'sent'),
+                                            (b'{"delivered":false,"reason":"not_seen"}', 'not_seen'),
+                                            (b'{"delivered":false,"reason":"no_depth"}', 'no_depth')])
+def test_spoken_object_goal_forwards_the_name(h, reply, outcome):
+    """「가방으로 가」 (detect-2216): 몸은 로봇이 움직이지 않고 서버에 이름을 올린다. 못 보면 그 까닭 그대로."""
+    forwarded = []
+
+    class Opener:
+        def open(self, request, timeout):
+            forwarded.append(json.loads(request.data))
+            return io.BytesIO(reply)
+
+    a = Actor(h.hub, forward=Relay('https://example.test', 'fake-agent-token', opener=Opener()).command)
+    before = len(h.outputs)
+    assert run(h, a.execute({'transcript': '가방으로 가', 'command': 'go_to', 'target': '가방'}, mark=a.mark())) == outcome
+    assert forwarded == [{'command': 'go_to', 'transcript': '가방으로 가', 'target': '가방'}]
+    assert all(output.kind == 'apply' and output.velocity == Z for output in h.outputs[before:])
+
+
 # ---------------------------------------------------------------- 녹음 파일 → 흐름 전체 (가짜 서버)
 
 class LoopThread:
