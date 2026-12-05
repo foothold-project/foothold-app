@@ -1,0 +1,36 @@
+{
+  "$id": "fh-app/1/ScreenGivePeople",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "lease.give.list 의 답 (쥔 연결에만): 이 로봇을 지금 보고 있는 다른 사람의 연결. client: web (PC) | app (폰).",
+  "properties": {
+    "people": {
+      "items": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "type": "object"
+      },
+      "title": "People",
+      "type": "array"
+    },
+    "robot": {
+      "format": "uuid",
+      "title": "Robot",
+      "type": "string"
+    },
+    "t": {
+      "const": "lease.give.people",
+      "default": "lease.give.people",
+      "title": "T",
+      "type": "string"
+    }
+  },
+  "required": [
+    "t",
+    "robot",
+    "people"
+  ],
+  "title": "ScreenGivePeople",
+  "type": "object"
+}

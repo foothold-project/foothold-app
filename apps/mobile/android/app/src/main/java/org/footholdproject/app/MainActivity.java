@@ -17,6 +17,16 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
 import com.getcapacitor.WebViewListener;
+import android.Manifest;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.pm.PackageManager;
+import android.webkit.JavascriptInterface;
+import androidx.core.app.ActivityCompat;
+import androidx.core.app.NotificationCompat;
+import androidx.core.app.NotificationManagerCompat;
+import androidx.core.content.ContextCompat;
 
 public class MainActivity extends BridgeActivity {
     /** 앱 열기 QR 조각: <24자 합류 코드>.<43자 일회용 키>[.<로봇 id>] (웹 linkinvite.ts LINK 와 같은 꼴) */
@@ -46,6 +56,7 @@ public class MainActivity extends BridgeActivity {
             }
         });
         configureEdgeToEdge();
+        setupNotifications();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -80,6 +91,69 @@ public class MainActivity extends BridgeActivity {
             bridge.getWebView().evaluateJavascript("location.hash='#/link/" + f + "'", null);
         } else {
             bridge.getWebView().loadUrl(bridge.getLocalUrl() + "/?link=" + f);
+        }
+    }
+
+    /** 폰 알림 (팀장 12/03 · 12/05 21:06): 앱이 켜진 동안 로컬 알림만 (FCM 없음). 갈래는 PC 알림 종류를 따른다:
+     *  warn 경고 · caution 주의 · run 임무 끝 · lease 조종권 요청. 서버 화면 (웹) 이 FootholdNative.notify 로 부른다 (웹 phonenotify.ts) */
+    static final String[][] CHANNELS = {
+        {"warn", "경고", "4"}, {"caution", "주의", "3"}, {"run", "임무 끝", "3"}, {"lease", "조종권 요청", "4"},
+    };
+
+    private void setupNotifications() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            for (String[] c : CHANNELS) {
+                nm.createNotificationChannel(new NotificationChannel(c[0], c[1], Integer.parseInt(c[2])));
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 33
+            && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, new String[] { Manifest.permission.POST_NOTIFICATIONS }, 7);
+        }
+        bridge.getWebView().addJavascriptInterface(new Notifier(), "FootholdNative");
+    }
+
+    static String channelOf(String kind) {
+        for (String[] c : CHANNELS) if (c[0].equals(kind)) return c[0];
+        return null;
+    }
+
+    static String clip(String s, int n) {
+        if (s == null) return "";
+        return s.length() > n ? s.substring(0, n) : s;
+    }
+
+    final class Notifier {
+        /** tag 가 같으면 앞 알림을 바꾼다 (같은 사건 · 같은 로봇 조종권 요청). 모르는 갈래 · 권한 없음은 조용히 버린다 */
+        @JavascriptInterface
+        public boolean notify(String kind, String tag, String title, String body) {
+            String ch = channelOf(kind);
+            if (ch == null) return false;
+            if (Build.VERSION.SDK_INT >= 33
+                && ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false;
+            Intent open = new Intent(MainActivity.this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            PendingIntent tapIntent = PendingIntent.getActivity(MainActivity.this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            NotificationCompat.Builder b = new NotificationCompat.Builder(MainActivity.this, ch)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle(clip(title, 80))
+                .setContentText(clip(body, 240))
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(clip(body, 240)))
+                .setAutoCancel(true)
+                .setContentIntent(tapIntent)
+                .setPriority("warn".equals(ch) || "lease".equals(ch) ? NotificationCompat.PRIORITY_HIGH : NotificationCompat.PRIORITY_DEFAULT);
+            try {
+                NotificationManagerCompat.from(MainActivity.this).notify(clip(tag, 64), 1, b.build());
+                return true;
+            } catch (SecurityException e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean allowed() {
+            return Build.VERSION.SDK_INT < 33
+                || ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
         }
     }
 

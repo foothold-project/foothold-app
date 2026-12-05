@@ -405,6 +405,141 @@
       "title": "ScreenGait",
       "type": "object"
     },
+    "ScreenGive": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "proto": {
+          "const": "fh-rt/1",
+          "description": "첫 메시지는 필수, 후속은 생략 가능; null은 거부한다.",
+          "title": "Proto",
+          "type": "string"
+        },
+        "robot": {
+          "format": "uuid",
+          "title": "Robot",
+          "type": "string"
+        },
+        "t": {
+          "const": "lease.give",
+          "title": "T",
+          "type": "string"
+        },
+        "to_client": {
+          "anyOf": [
+            {
+              "enum": [
+                "web",
+                "app"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "To Client"
+        },
+        "to_user": {
+          "format": "uuid",
+          "title": "To User",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "robot",
+        "t",
+        "to_user"
+      ],
+      "title": "ScreenGive",
+      "type": "object"
+    },
+    "ScreenGiveList": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "proto": {
+          "const": "fh-rt/1",
+          "description": "첫 메시지는 필수, 후속은 생략 가능; null은 거부한다.",
+          "title": "Proto",
+          "type": "string"
+        },
+        "robot": {
+          "format": "uuid",
+          "title": "Robot",
+          "type": "string"
+        },
+        "t": {
+          "const": "lease.give.list",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "robot",
+        "t"
+      ],
+      "title": "ScreenGiveList",
+      "type": "object"
+    },
+    "ScreenGiveRespond": {
+      "additionalProperties": false,
+      "properties": {
+        "accept": {
+          "title": "Accept",
+          "type": "boolean"
+        },
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "offer_id": {
+          "format": "uuid",
+          "title": "Offer Id",
+          "type": "string"
+        },
+        "proto": {
+          "const": "fh-rt/1",
+          "description": "첫 메시지는 필수, 후속은 생략 가능; null은 거부한다.",
+          "title": "Proto",
+          "type": "string"
+        },
+        "robot": {
+          "format": "uuid",
+          "title": "Robot",
+          "type": "string"
+        },
+        "t": {
+          "const": "lease.give.respond",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "robot",
+        "t",
+        "offer_id",
+        "accept"
+      ],
+      "title": "ScreenGiveRespond",
+      "type": "object"
+    },
     "ScreenGoal": {
       "additionalProperties": false,
       "properties": {
@@ -1053,6 +1188,9 @@
       "goal.cancel": "#/$defs/ScreenGoalCancel",
       "hidden": "#/$defs/ScreenLease",
       "lease.cancel": "#/$defs/ScreenLease",
+      "lease.give": "#/$defs/ScreenGive",
+      "lease.give.list": "#/$defs/ScreenGiveList",
+      "lease.give.respond": "#/$defs/ScreenGiveRespond",
       "lease.recall": "#/$defs/ScreenLease",
       "lease.release": "#/$defs/ScreenLease",
       "lease.request": "#/$defs/ScreenLease",
@@ -1078,6 +1216,15 @@
     },
     {
       "$ref": "#/$defs/ScreenRespond"
+    },
+    {
+      "$ref": "#/$defs/ScreenGiveList"
+    },
+    {
+      "$ref": "#/$defs/ScreenGive"
+    },
+    {
+      "$ref": "#/$defs/ScreenGiveRespond"
     },
     {
       "$ref": "#/$defs/ScreenCmd"

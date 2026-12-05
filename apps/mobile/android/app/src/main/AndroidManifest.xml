@@ -50,6 +50,8 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- 앱이 켜진 동안 로컬 알림 (경고 · 주의 · 임무 끝 · 조종권 요청 · 팀장 12/05). Android 13 부터 시작 때 묻는다 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 </manifest>

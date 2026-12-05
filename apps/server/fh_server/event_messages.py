@@ -177,6 +177,12 @@ TEMPLATES = {
     'RUN_TAKE': '{robot} 실행이 조종권을 받았습니다.',
     'RUN_PAUSE_TAKEOVER': '{robot} 실행을 일시정지하고 {person}님이 조종권을 받았습니다.',
     'RUN_HANDBACK': '{person}님이 {robot} 조종권을 실행에 돌려주었습니다.',
+    # 넘겨주기 (팀장 12/05 21:06): person = 쥔 사람 (넘긴 사람), other = 받는 사람.
+    'GIVE_OFFER': '{person}님이 {robot} 조종권을 {other}님에게 넘겨주려 합니다.',
+    'GIVE_ACCEPTED': '{other}님이 {person}님에게서 {robot} 조종권을 받았습니다.',
+    'GIVE_DECLINED': '{other}님이 {robot} 조종권 넘겨주기를 거절해 {person}님이 그대로 조종합니다.',
+    'GIVE_TIMEOUT': '7 초 안에 {other}님이 받지 않아 {robot} 조종권 넘겨주기가 끝났습니다.',
+    'GIVE_CANCELED': '{person}님의 {robot} 조종권 넘겨주기가 취소되었습니다.',
     # 임무 넘기기 (팀장 21:32): 넘긴 로봇 · 받은 로봇 · 실패 (넘긴 로봇). reason 은 받는 로봇의 시작 거절 코드.
     'RUN_HANDOVER': "{person}님이 {robot} '{scenario}' 남은 지점 {points}곳을 다른 로봇에 넘겼습니다.",
     'RUN_HANDOVER_RECEIVED': "{robot}{subject} '{scenario}' 남은 지점 {points}곳을 넘겨받아 시작했습니다.",

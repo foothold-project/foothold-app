@@ -44,7 +44,7 @@ import './proto/ui.pv.css';
 import './proto/light.pv.css';
 import './screens/u1d.css';
 import './screens/u1.app.css';
-import { SERVER_DENIED_STOP, SERVER_OFF_STOP, STOP_TRIED_DOWN, askShown, remoteWhy } from './proto/u11';
+import { SERVER_DENIED_STOP, SERVER_OFF_STOP, STOP_TRIED_DOWN, askShown, giveLabel, remoteWhy } from './proto/u11';
 import { HEAT_SAY, HEAT_WORD, heatGroup, heatRed, heatStage, hotJoint, hotJoints, type HeatStage } from './proto/u5';
 import { VOICE_CMD_SOURCE, inputSource, keyCode } from './padkeys';
 import { KIND_NAME, robotKind } from './fleetorder';
@@ -770,6 +770,7 @@ function Screen(c: Ctx) {
           <Ic s={18}><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" /></Ic>조종</button>}
       {la && LEASE_LABEL[la] && <button type="button" className="g dk btn u1-lease" style={{ height: '44px', borderRadius: '14px' }} data-u1-lease={la} data-a23={la === 'recall' ? 'recall' : undefined}
         disabled={recalling || undefined} onClick={() => leaseGo(r.id, la, neutral)}>{recalling ? '회수 중…' : LEASE_LABEL[la]}</button>}   {/* D11: 서버 lease_actions 그대로(PC 로봇 탭과 같은 규칙) */}
+      {l.lease && <button type="button" className="g dk btn u1-lease" style={{ height: '44px', borderRadius: '14px' }} data-u1-give disabled={!!l.giveOut || undefined} onClick={() => rt.giveAsk(r.id)}>{giveLabel(l)}</button>}   {/* 넘겨주기(12/05): PC 로봇 탭과 같은 길 */}
       {mrun && mrun.status !== 'PAUSED' && <button type="button" className="g dk btn" style={{ height: '44px', borderRadius: '14px' }} disabled={!!pauseWhy || l.holder?.type !== 'RUN'} title={l.holder?.type !== 'RUN' ? '임무가 조종권을 쥐고 있을 때 일시정지할 수 있습니다.' : undefined} onClick={() => start()} data-u1-pause>
         <Ic s={18}><path d="M9 6v12M15 6v12" /></Ic>일시정지</button>}
       {mrun && mrun.status === 'PAUSED' && !l.holder && <button type="button" className="g btn u1-resume" style={{ height: '44px', borderRadius: '14px' }} disabled={!!why} onClick={resumeOnce} data-u1-resume-take>

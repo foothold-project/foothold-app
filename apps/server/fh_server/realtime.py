@@ -362,7 +362,7 @@ def lease_request_names(factory, org_id, rid):
     return assignee, row.name
 
 
-NOTICE_FRAMES = ('lease', 'lease.result', 'lease.requested')
+NOTICE_FRAMES = ('lease', 'lease.result', 'lease.requested', 'lease.offered', 'lease.give.result', 'lease.give.people')
 
 
 @dataclass
@@ -1227,6 +1227,34 @@ class Realtime:
         if supervisors and duration != 'PERMANENT':
             return supervisors, 'SITE'
         return directors, 'ADMIN'
+
+    def give_targets(self, rid, actor):
+        """넘겨주기 받을 사람 (팀장 12/05 21:06): 이 로봇을 지금 보는 (구독) 다른 사람의 열린 연결. 같은 사람의 다른 기기는
+        넘겨받기 (handover) 길이라 빼고, 폰 직결만 되는 로봇 (PHONE_DIRECT_REQUIRED) 권한은 뺀다. {(user, client): peer}"""
+        at, out = now(), {}
+        for cid, peer in self.screens.items():
+            if (peer.closing or peer.policy is None or peer.policy.expires_at <= at or peer.actor.user == actor.user
+                    or rid not in peer.subscriptions or rid in peer.revoked_robots):
+                continue
+            rights = peer.policy.rights.get(rid, ())
+            if 'ROBOT_SUMMARY' not in rights or 'PHONE_DIRECT_REQUIRED' in rights:
+                continue
+            out.setdefault((peer.actor.user, peer.actor.client or 'web'), peer)
+        return out
+
+    def give_people(self, rid, actor):
+        return Effect(actor.connection, rid, {'t': 'lease.give.people', 'people': [
+            {'id': user, 'display_name': peer.actor.display_name, 'role': peer.actor.role, 'client_kind': client}
+            for (user, client), peer in self.give_targets(rid, actor).items()]})
+
+    def give_target(self, rid, actor, msg):
+        targets = self.give_targets(rid, actor)
+        user = str(msg.to_user)
+        peer = targets.get((user, msg.to_client)) if msg.to_client else next(
+            (p for (u, _), p in targets.items() if u == user), None)
+        if peer is None:
+            raise LeaseError('LEASE_GIVE_GONE', '받을 사람이 이 로봇 화면에 없습니다.')
+        return peer.actor
 
     async def start_request(self, peer, rid, actor, msg):
         """lease.request from a non-assignee (11/29 18:04): read the assignee's and robot's names off the
@@ -2530,6 +2558,8 @@ class Realtime:
                     scoped = 'LEASE_ADMIN' in base_rights and 'A' not in base_rights
                     if scoped and msg.t in ('lease.recall', 'lease.return', 'lease.respond'):
                         policy = 'LEASE_ADMIN'
+                    if msg.t == 'lease.give.respond':
+                        policy = 'ROBOT_SUMMARY'  # 받는 사람은 아직 담당 · 조종권이 없다 (받기 뒤 빌린 권리)
                     safe = msg.t in ('stop', 'lease.release', 'hidden', 'lease.cancel')
                     if msg.t == 'sub':
                         if peer.subscription_task and not peer.subscription_task.done():
@@ -2591,7 +2621,7 @@ class Realtime:
                             raise LeaseError('ROBOT_AUTH_PENDING', '로봇 인증 확인을 기다리고 있습니다.', 503)
                         if (msg.t in ('lease.take', 'lease.request', 'lease.recall', 'lease.return',
                                       'cmd', 'unlock', 'posture', 'action', 'gait', 'goal')
-                                or (msg.t == 'lease.respond' and msg.accept)):
+                                or (msg.t in ('lease.respond', 'lease.give.respond') and msg.accept)):
                             self.check_remote_control(rid)
                         # The assignee takes without asking, others request from their site supervisor or director.
                         # ORG_ADMIN takes a free robot (81) and recalls and returns.
@@ -2639,6 +2669,19 @@ class Realtime:
                                 self.apply(self.arbiter.tick())
                             self.apply(self.arbiter.respond(rid, actor, str(msg.request_id), msg.accept,
                                                             eligible=eligible))
+                        elif msg.t == 'lease.give.list':
+                            self.arbiter.owned(self.arbiter.robot(rid), actor)
+                            self.apply([self.give_people(rid, actor)])
+                        elif msg.t == 'lease.give':
+                            self.apply(self.arbiter.give(rid, actor, self.give_target(rid, actor, msg)))
+                        elif msg.t == 'lease.give.respond':
+                            offer = self.arbiter.robot(rid).offer
+                            if msg.accept and offer is not None and offer.target == actor:
+                                if 'PHONE_DIRECT_REQUIRED' in peer.policy.rights.get(rid, ()):
+                                    self.apply(self.arbiter.close_offer(rid, 'CANCELED'))
+                                    raise LeaseError('LEASE_GIVE_GONE', '이 로봇은 폰 직결로만 조종합니다.', 403)
+                                self.apply(self.arbiter.tick())
+                            self.apply(self.arbiter.give_respond(rid, actor, str(msg.offer_id), msg.accept))
                         elif msg.t == 'cmd':
                             if any(msg.axes) and peer.policy.checked < self.input_settings_changed_at:
                                 raise LeaseError('POLICY_STALE', '입력 장치 설정 확인을 기다리고 있습니다.', 503)

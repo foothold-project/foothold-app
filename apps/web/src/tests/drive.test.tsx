@@ -5098,7 +5098,8 @@ describe('W48 → W88 폰 조종: 오른쪽 「지도로」 · 작은 칸 규칙
   it('조종 중 · 임무 전: 오른쪽 줄 = 모드 · 「지도로」(시안 u1_2) → 큰 지도 · 「카메라로」 → 카메라. 「조종 끝내기」 는 ⋯ 「끝내기」 하나', () => {
     mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r7');
     ready();
-    expect([...box.querySelectorAll('.u1-col > button')].map((b) => b.textContent)).toEqual(['모름', '지도로']);
+    // 넘겨주기(팀장 12/05 21:06): 내 조종권이면 오른쪽 줄 끝에 「넘겨주기」 (받는 사람이 7 초 안에 받기)
+    expect([...box.querySelectorAll('.u1-col > button')].map((b) => b.textContent)).toEqual(['모름', '지도로', '넘겨주기']);
     expect(btn('조종 끝내기')).toBeUndefined();
     expect(box.querySelector('header .fh-more .btn')!.textContent).toBe('끝내기');
     click(btn('지도로'));
