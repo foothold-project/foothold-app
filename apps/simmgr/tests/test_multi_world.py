@@ -151,3 +151,24 @@ def test_fake_launcher_keeps_single_world_busy():
         assert error.value.code == 'SIM_WORLD_BUSY' and list(manager.runs) == ['a']
         await manager.close()
     asyncio.run(run())
+
+
+def test_non_keep_world_stays_within_contract_at_week_runtime(tmp_path, monkeypatch):
+    """Codex 12/06 막음: runtime_seconds 432000 (KEEP 무중단) 에서 KEEP 밖 시뮬을 띄우면 remaining_s 431997 이
+    계약 상한 86400 을 넘어 POST 503 · 목록 GET 503 이 났다. KEEP 밖은 하루 상한으로 돌고 응답은 계약을 통과한다."""
+    from apps.contracts import models as C
+    async def run():
+        cfg, launch, slots, maps = three_worlds(tmp_path, monkeypatch, max_robots=4, max_per_owner=4)
+        cfg = replace(cfg, runtime_seconds=432000)
+        launch.settings = cfg
+        manager = Manager(cfg, launch)
+        owner = str(uuid4())
+        other = await manager.add('sim_empty/f1', slots[1].robot_id, owner, slots[1].org_id, 'x' * 32, 1)
+        assert 0 < other['remaining_s'] <= 86400
+        C.SimRobot.model_validate(other)
+        rows = await manager.listing(slots[1].org_id)
+        assert [r['robot_id'] for r in rows] == [slots[1].robot_id]
+        for row in rows:
+            C.SimRobot.model_validate(row)
+        await manager.close()
+    asyncio.run(run())

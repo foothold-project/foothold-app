@@ -23,6 +23,9 @@ from .native_catalogue import WorldValidationError
 from .deploy_guard import DeploymentLease, DeploymentGuardError
 from .preflight import ResourceGateError
 
+# 계약 SimRobot.remaining_s 의 상한 (apps/contracts/models.py). KEEP 밖 시뮬의 만료는 이것을 넘지 않는다.
+NON_KEEP_RUNTIME_MAX = 86400
+
 
 class SimError(Exception):
     def __init__(self, code, status=409, detail=None):
@@ -210,8 +213,11 @@ class Manager:
         if self.launcher.real and (not world.world_file.is_file() or not world.map_file.is_file()):
             raise SimError('SIM_ASSET_MISSING', 503)
         keep = self.multi_world and world_id.partition('/')[0] in self.settings.keep_worlds
-        deadline = None if keep else asyncio.get_running_loop().time() + self.settings.runtime_seconds
-        expires_at = None if keep else datetime.now(timezone.utc) + timedelta(seconds=self.settings.runtime_seconds)
+        # 12/06 runtime 상한이 604800 (KEEP 월드 무중단용) 으로 올라도 KEEP 밖 시뮬은 원래 하루 상한으로 돈다.
+        # 계약 SimRobot.remaining_s 는 0..86400 이라 그보다 길면 응답 검증이 503 · 목록 전체가 깨진다 (Codex 12/06).
+        runtime = min(self.settings.runtime_seconds, NON_KEEP_RUNTIME_MAX)
+        deadline = None if keep else asyncio.get_running_loop().time() + runtime
+        expires_at = None if keep else datetime.now(timezone.utc) + timedelta(seconds=runtime)
         try:
             self.deployment_lease.acquire()
         except (OSError, RuntimeError) as error:
