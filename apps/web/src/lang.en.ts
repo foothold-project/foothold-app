@@ -415,7 +415,7 @@ export const EN: Record<string, string> = {
   '범위 밖 값이라 저장하지 않았습니다. 주의 · 경고는 30 ~ 100, 위험은 30 ~ 110 °C 정수입니다.': 'Not saved: out of range. Caution and Warning take 30 to 100, Danger 30 to 110 °C, whole numbers.',
   '시뮬은 50 · 60 °C 를 넘을 때만 보고해 50 °C 아래 기준은 아직 효과가 없습니다. 위험 단계는 화면 표시만 합니다. 실기는 서버 온도 알림이 아직 없습니다.': 'The sim only reports above 50 and 60 °C, so levels below 50 °C have no effect yet. Danger is shown on screen only. Physical robots have no server temperature alerts yet.',
   '관절 온도 기준을 저장하는 서버 기능이 아직 없습니다(시안 기본 50 · 60 · 70 °C).': 'The server cannot store joint temperature levels yet (design defaults 50 · 60 · 70 °C).',
-  '시뮬은 50 · 60 °C 를 처음 넘을 때만 알려, 기준을 올리면 알림이 빠지고 50 °C 아래로 내려도 효과가 없어 시뮬 보고를 고친 뒤 엽니다. 위험 단계는 화면 표시만 하고, 실기의 주의 · 경고 온도 알림은 아직 없습니다(급상승 · 한 관절만 알림은 서버가 감지).': 'Sim alerts only on first passing 50 and 60 °C: raising a level drops alerts, below 50 °C does nothing. Editing opens once that is fixed. Danger is display only. Real robots get no caution or warning alerts yet (the server detects sudden rise and one hot joint).',
+  '관절 온도 기준은 지금 바꿀 수 없습니다. 시뮬 로봇은 50 · 60 °C 를 넘으면 주의 · 경고를 알리고, 위험 단계는 화면에만 표시합니다. 실기 로봇은 온도가 갑자기 오르거나 한 관절만 뜨거워지면 알립니다.': 'Joint temperature levels cannot be changed for now. Sim robots send caution and warning alerts above 50 and 60 °C, and danger is shown on screen only. Real robots alert when a joint heats up suddenly or runs hotter than the others.',
   '한 번 알린 뒤에는 온도가 48 °C 아래로 내려가야 다시 알립니다(48 °C 는 고정 값).': 'After an alert, the temperature must drop below 48 °C before it can alert again (48 °C is fixed).',
   '켜면 새 경고 · 위험 알림이 올 때 이 화면에서 소리가 납니다.': 'When on, this screen plays a sound for new warning and danger alerts.', '경고 · 위험 알림 소리': 'Sound for warning and danger alerts',
   // 이상 감지 스위치(서버 45295c76 · JOINT_TEMP_SPIKE · JOINT_TEMP_OUTLIER) · 알림 제목
@@ -450,7 +450,7 @@ export const EN: Record<string, string> = {
   // 표시(u9_6)
   '화면 밝기 · 언어 · 데모 표시. 여기서만 바꿉니다.': 'Brightness · language · demo label. Changed only here.', '화면 밝기': 'Brightness', '밝게': 'Light', '현장 폰 기본': 'Site phone default',
   '어둡게': 'Dark', '관제 PC 기본': 'Control PC default', '기기 설정 따르기': 'Follow device', '기기 설정대로': 'As the device', '바꾸면 모든 화면에 바로 적용됩니다.': 'Applies to every screen at once.',
-  '언어': 'Language', '영어로 바뀌는 곳: 앱 글 전부. 서버가 보낸 글(이름 · 사건 · 알림)은 그대로입니다.': 'In English: all app text. Text sent by the server (names · events · alerts) stays as sent.', '위 두 카드는 언어별 알림 예시입니다.': 'These cards preview alerts in each language.',
+  '언어': 'Language', '위 두 카드는 언어별 알림 예시입니다.': 'These cards preview alerts in each language.',
   '데모 로봇에 「데모」 표시': 'Show “Demo” on demo robots', '발표할 때는 끄세요. 끄면 표시만 사라지고 데모 로봇은 실제 로봇과 같은 모양으로 보입니다.': 'Turn it off for presentations. Only the label goes away; demo robots look like real ones.',
   '켜고 끄는 값을 저장하는 서버 기능이 아직 없습니다.': 'The server cannot store this switch yet.', '총괄만 바꿀 수 있습니다': 'Only admins can change this', '담당자와 총괄만 바꿀 수 있습니다': 'Only the owner and admins can change this', '켬': 'On', '끔': 'Off', '데모': 'Demo', '순찰 중': 'Patrolling',
   // 2 차: 관제(u5) · 로봇(u4) · 지도(u7) · 임무(u6) · 기록(u8) 탭의 앱 글(서버가 준 이름 · 사건 글은 그대로)

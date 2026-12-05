@@ -116,7 +116,7 @@ export function PhoneHistory(c: HistoryCtx) {
         {ev.items.map((e) => { const t = toneOf(e), on = e.id === shown?.id, who = n.robot(e), fresh = unread.has(e.id);
           return <button key={e.id} type="button" className={`p4-hr${on ? ' on' : ''}`} aria-pressed={on} data-tile data-tone={t} onClick={() => setPick(e.id)}>
             <span className={`p4-tag p4-sev ${t}`}>{sevOf(e)[2]}</span>
-            <div className="p4-hrt"><b data-tile-title>{titleOf(e, who)}</b><small data-tile-sub>{dots([who, n.who(e), modeOf(e)]).length ? dots([who, n.who(e), modeOf(e)]) : KIND_NAME[e.category] ?? '기타'}</small></div>
+            <div className="p4-hrt"><b data-tile-title>{titleOf(e, who)}</b><small data-tile-sub>{dots([n.who(e), modeOf(e)]).length ? dots([n.who(e), modeOf(e)]) : KIND_NAME[e.category] ?? '기타'}</small></div>
             {fresh && <i className="p4-new" role="img" aria-label="안 읽음" data-tile-new />}
             <span className="p4-mu p4-small b" data-tile-time>{clock(e)}</span></button>; })}
         {ev.busy && !down && <p className="u33-say" role="status">기록을 불러오는 중…</p>}

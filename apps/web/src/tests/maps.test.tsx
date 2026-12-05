@@ -2,7 +2,7 @@
 // fetch 는 가짜 서버, WebSocket 은 FakeWS. 나무·권한별 단추, 409/403/404/422/413/네트워크 실패, 좌표 변환·y 뒤집힘,
 // 두 단계 올리기 순서·실패 중단, STALE, 판 전환, 승인 판 없음, 로봇 점 없음, 어떤 실패에도 STOP 이 보이고 실제로 정지 요청이 나가는지 본다.
 import { CLAY_CAM, cellAt, clayCam, occGrid } from '../screens/u7/clay';
-import { areaOf, dateOf, planText, pointsText, railGroups, regionOf, siteOrder, tagOf, unitOf } from '../screens/u7/pick';
+import { areaOf, dateOf, mapCount, planText, pointsText, railGroups, regionOf, siteOrder, tagOf, unitOf } from '../screens/u7/pick';
 import { act } from 'react';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
@@ -2324,6 +2324,11 @@ describe('지도 탭 · 시안 u7', () => {
     expect(sites.querySelector('[data-building="b9"]')).toBeNull(); expect(sites.querySelector('[data-building="b8"]')).toBeNull();
     const real = TREE.items.flatMap((s) => s.buildings.flatMap((b) => b.floors)).filter((f) => f.approved_version_id).length;
     expect(sites.querySelector('[data-map-count]')!.textContent).toBe(`지도 ${real} 개`);
+    // P7(팀장 12/03 22:30 「숫자만 두지 않고 단위」): 현장 줄 오른쪽 수도 「지도 N 개」
+    const rows = [...sites.querySelectorAll('[data-site-maps]')].map((e) => e.textContent);
+    expect(mapCount(1, 'en')).toBe('1 map'); expect(mapCount(3, 'en')).toBe('3 maps');
+    expect(rows.length).toBeGreaterThan(0); for (const r of rows) expect(r).toMatch(/^지도 \d+ 개$/);
+    expect(sites.querySelector('[data-building="b1"] [data-site-maps]')!.textContent).toBe(`지도 ${TREE.items.flatMap((s) => s.buildings).find((b) => b.id === 'b1')!.floors.filter((f) => f.approved_version_id).length} 개`);
     await open('#/map/scan/f9');
     await click($('[data-u7="u7_6_scan"] [data-u7-back]'));
     expect($('[data-factory]')).toBeNull(); expect($('[data-demo-ro]')!.textContent).toContain('서버에서 아직 바꿀 수 없습니다');   // A2 · A1: 등록 판 그림 · 사실대로 한 줄
