@@ -632,9 +632,19 @@ async def tick(sched, at, started_items, failed_slots):
                           str(loc.get('map_version_id')), loc)  # loc: 도크 충전 판단 (docked)
     floor = max(C.HANDOVER_MIN_BATTERY, settings.run_min_battery_pct)
     outcomes = []
+    # 자리 배정기가 켜져 있으면 순찰 수는 배정기 몫이다. 지난 칸을 다시 찾는 것 (item 없음: 실패 · 넘어짐 뒤) 은 순찰 자리가
+    # 빌 때만 받는다. 12/06 01:04 격리 재기동: 재시작으로 닫힌 칸을 다른 로봇이 이어 받는 동안 배정기도 같은 자리에 새 순찰을
+    # 열어 순찰이 6 대가 됐다. 지금 실패를 보고 넘기는 것 (item 있음: 배터리 · 과열 · 끊김 · 충전 자리 교대) 은 그대로.
+    full = None
     for slot_id, (why, done, item) in want.items():
         if item is not None and sched.user_holds(item['robot_id']):
             continue  # 확정 직전 다시: 그 사이 사람이 조종권을 받았다
+        if item is None and seats_on():
+            if full is None:
+                from .duty_roles import SEATS
+                full = await asyncio.to_thread(patrols_now, sched.factory, sched.org_id, at) >= SEATS['run']
+            if full:
+                continue
         sched.substitute_tried[slot_id] = at
         if why in REST and item is not None and slot_id not in sched.__dict__.setdefault('rested', set()):
             # 과열 · 넘어짐: 받을 로봇이 있든 없든 원래 로봇은 쉰다 (정비 칸, 그동안 순찰은 claim_due 가 건너뛰고 대기조가 맡는다)
@@ -957,6 +967,15 @@ START_FAILS = ('EXECUTION_UNAVAILABLE', 'PLAN_UNAVAILABLE', 'MAP_VERSION_MISMATC
 SEAT_RELIEVE = '충전 자리 교대'       # 대신 맡기 까닭: 충전 자리가 비어 순찰 로봇을 찬 대기조와 바꿈
 
 
+def patrols_now(factory, org_id, at):
+    """지금 도는 (또는 막 연 · 시작 중인) 조 시뮬 순찰 칸 수 (seat_rows 의 'run' · 'starting' 과 같은 칸)."""
+    with factory() as db:
+        return db.scalar(select(func.count(ScheduleSlot.id)).join(Robot, (Robot.org_id == ScheduleSlot.org_id)
+            & (Robot.id == ScheduleSlot.robot_id)).where(ScheduleSlot.org_id == org_id, ScheduleSlot.kind == 'CONFIRMED',
+            ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at, Robot.simulation.is_(True), Robot.shift_crew.is_not(None),
+            Robot.archived_at.is_(None), ScheduleSlot.run_state.is_(None) | ScheduleSlot.run_state.in_(('STARTING', 'STARTED'))))
+
+
 def seats_on():
     import os
     return os.environ.get('FH_DUTY_SEATS') == '1'
@@ -973,9 +992,10 @@ def seat_rows(factory, org_id, at):
                 ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at,
                 ScheduleSlot.kind.in_(('BATTERY_SWAP', 'MAINTENANCE')) | ScheduleSlot.run_state.in_(('STARTING', 'STARTED'))
                 | ((ScheduleSlot.kind == 'CONFIRMED') & ScheduleSlot.run_state.is_(None)))):
-            # 방금 연 순찰 칸 (아직 잡지 않음 · run_state 없음) 도 순찰로 센다. 12/06 00:34 격리 14 대: 충전을 마친 대기조
-            # 여럿이 함께 80 % 를 넘자 시작 기계가 도는 몇 초 동안 틱 (1 초) 마다 다른 로봇에 칸을 하나씩 더 열어 순찰이 9 대가 됐다
-            kinds.setdefault(str(rid), set()).add('run' if kind == 'CONFIRMED' or state in ('STARTING', 'STARTED') else kind)
+            # 방금 연 순찰 칸 (아직 잡지 않음 · run_state 없음) 과 STARTING 칸은 'starting' (seat_bots 가 순찰로 셈). 12/06 00:34
+            # 격리 14 대: 충전을 마친 대기조 여럿이 함께 80 % 를 넘자 시작 기계가 도는 몇 초 동안 틱 (1 초) 마다 다른 로봇에
+            # 칸을 하나씩 더 열어 순찰이 9 대가 됐다
+            kinds.setdefault(str(rid), set()).add('run' if state == 'STARTED' else 'starting' if kind == 'CONFIRMED' else kind)
         # 방금 순찰을 시작조차 못 한 로봇 (실행 기능 · 계획 · 지도 문제): 그동안 새 칸을 열지 않는다. 12/05 격리 14 대:
         # 시뮬 카메라가 준비되지 않아 모든 순찰이 EXECUTION_UNAVAILABLE 로 곧바로 실패했고, 배정기가 틱마다 새 칸을
         # 열어 실패 칸이 1 분에 약 50 개씩 쌓였다 (대신 맡기 칸까지 같은 실패).
@@ -994,17 +1014,25 @@ def seat_bots(sched, rows, at):
     day = settings.shift_change_times and period(at, settings.shift_change_times)[0] == 'DAY'
     out = []
     for rid, name, crew, group, kinds in rows:
-        if sched.user_holds(rid):
+        starting = 'starting' in kinds or any(str(p.get('robot_id')) == rid for p in sched.pending.values())
+        if sched.user_holds(rid) and not starting:
+            # 시작 중인 로봇은 시작 기계가 조종권을 넘겨받는 동안 «받는 중» 으로 보인다 (12/06 가상 16 대: 06:00:30 에 연
+            # 넷이 빠져 순찰 8 대). 시뮬 조 칸은 사람 조종권을 거두고 시작하므로 (scheduler preempt) 그 로봇은 순찰이다
             continue
         peer = rt.agents.get(rid)
         state = peer.state if peer is not None and not peer.closing else None
         run = ((state or {}).get('reported_run') or {}).get('status')
         soc = ((state or {}).get('battery') or {}).get('soc')
-        if (state is None or soc is None or state.get('latched') or 'cooldown' in kinds
+        if state is None or soc is None:
+            role = 'down'   # 끊김: 일을 열지 않는다
+        elif starting:
+            # 시작 기계 (STOP → 풀기 → run.start) 가 도는 동안은 잠김 (latched) 으로 보여도 순찰이다. 12/06 가상 16 대:
+            # 06:00:30 에 넷을 열고 2 초 뒤 그 넷이 잠김 → 'down' 으로 세어 넷을 더 열었다 (순찰 8 대)
+            role = 'run'
+        elif (state.get('latched') or 'cooldown' in kinds
                 or ((state.get('robot_info') or {}).get('fallen')) is True):
-            role = 'down'   # 끊김 · 잠김 (STOP · 넘어짐 · 고장) · 넘어짐: 일을 열지 않는다
-        elif ('run' in kinds or (run is not None and run not in ACTIVE_DONE) or rid in getattr(rt, 'scheduled_runs', {})
-              or any(str(p.get('robot_id')) == rid for p in sched.pending.values())):
+            role = 'down'   # 잠김 (STOP · 넘어짐 · 고장) · 넘어짐 · 시작 실패 쉬기: 일을 열지 않는다
+        elif 'run' in kinds or (run is not None and run not in ACTIVE_DONE) or rid in getattr(rt, 'scheduled_runs', {}):
             role = 'run'
         elif 'MAINTENANCE' in kinds:
             role = 'maint'
@@ -1055,6 +1083,15 @@ def seat_write(factory, org_id, at, regroup, jobs):
     return opened
 
 
+def seat_jobs(jobs, relieve, hold):
+    """needs 의 일 가운데 칸으로 쓸 것. 충전 자리 교대 ('relieve' 바로 뒤 'run') 의 받는 쪽은 칸을 열지 않는다: 교대가 서면
+    claim 이 그 로봇에 대신 맡기 칸을 열고, 교대가 보류 (한 번에 하나 · 내린 로봇이 아직 걷는 중) 면 아무것도 열지 않는다.
+    12/06 격리 00:34 · 가상 08:35: 보류된 교대의 받는 쪽을 보통 순찰로 열어 틱 (1 초) 마다 순찰이 한 대씩 늘었다 (4 → 9 · 10 대)."""
+    paired = {jobs[i + 1][0] for i, (_, kind) in enumerate(jobs[:-1]) if kind == 'relieve' and jobs[i + 1][1] == 'run'}
+    return [(rid, kind) for rid, kind in jobs
+            if kind == 'maint' or (kind == 'run' and rid not in paired and not relieve and not hold)]
+
+
 async def seat_keeper(sched, at, started_items):
     """근무 6 자리 (duty_roles). 조를 나누고 일을 연다. 돌려주는 값: 충전 자리 교대로 넘길 {slot_id: (까닭, 끝낸 지점, item)}.
     지금 시간대 조 · 교대 (rotate) 는 그대로 두고, 그 뒤 자리를 고를 때 지금 조를 먼저 고른다 (duty_roles 머리말)."""
@@ -1077,7 +1114,7 @@ async def seat_keeper(sched, at, started_items):
     if relieving:
         relieve = set()
     relieving.update(dict.fromkeys(relieve, at))
-    write = [(rid, kind) for rid, kind in jobs if kind in ('maint',) or (kind == 'run' and not relieve and not hold)]
+    write = seat_jobs(jobs, relieve, hold)
     if moves or write:
         opened = await asyncio.to_thread(seat_write, sched.factory, sched.org_id, at, moves, write)
         if moves:

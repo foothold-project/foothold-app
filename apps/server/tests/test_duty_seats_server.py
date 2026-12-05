@@ -9,6 +9,7 @@ from datetime import timedelta
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session as DBSession
 
+from apps.contracts import models as C
 from apps.server.fh_server import shift
 from apps.server.fh_server.models import ScheduleSlot
 from .test_mission_handover import tick
@@ -104,4 +105,57 @@ def test_a_just_opened_patrol_slot_counts_as_a_patrol_before_it_is_claimed(demo,
     set_robots(seeded, mine=dict(simulation=True, shift_crew='DAY'), theirs=dict(simulation=True, shift_crew='NIGHT'))
     patrols(seeded, good, 'mine', [(kst(3, 9, 0), kst(3, 10, 20))])   # 아직 잡지 않은 칸
     rows = {name: kinds for _, name, *_, kinds in shift.seat_rows(sched.factory, seeded['org'], kst(3, 9, 0) + timedelta(seconds=2))}
-    assert rows['mine'] == {'run'} and rows['theirs'] == set(), rows
+    assert rows['mine'] == {'starting'} and rows['theirs'] == set(), rows
+
+
+def test_a_robot_latched_by_its_own_start_still_counts_as_a_patrol(demo, seeded):
+    """12/06 가상 16 대: 06:00:30 에 넷을 열고 2 초 뒤 그 넷이 시작 기계의 STOP 으로 잠김 → 'down' 으로 세어 넷을 더 열었다.
+    시작 중 (칸을 열었거나 STARTING) 인 로봇은 잠겨 보여도 순찰, 끊긴 로봇은 그래도 'down'."""
+    client, sched, clock = demo
+    rid = str(seeded['robots']['mine'])
+    agent = type('Peer', (), dict(state={'battery': {'soc': 90.0}, 'latched': True}, closing=False))()
+    sched.rt.agents[rid] = agent
+    try:
+        sched.settings = sched.settings or C.OrgSettings()
+        row = (rid, 'mine', 'DAY', 'ON_DUTY')
+        assert [b.role for b in shift.seat_bots(sched, [(*row, {'starting'})], kst(3, 9, 0))] == ['run']
+        assert [b.role for b in shift.seat_bots(sched, [(*row, set())], kst(3, 9, 0))] == ['down']
+        holds, sched.user_holds = sched.user_holds, lambda rid: True   # 시작 기계가 조종권을 넘겨받는 중
+        try:
+            assert [b.role for b in shift.seat_bots(sched, [(*row, {'starting'})], kst(3, 9, 0))] == ['run']
+            assert shift.seat_bots(sched, [(*row, set())], kst(3, 9, 0)) == []   # 사람이 쥔 로봇은 빼기 그대로
+        finally:
+            sched.user_holds = holds
+        agent.state = {}
+        assert [b.role for b in shift.seat_bots(sched, [(*row, {'starting'})], kst(3, 9, 0))] == ['down']
+    finally:
+        sched.rt.agents.pop(rid, None)
+
+
+def test_patrols_now_counts_open_starting_and_started_crew_patrols_only(demo, seeded):
+    """자리 배정기가 켜져 있을 때 지난 칸 다시 찾기는 순찰 자리가 빌 때만 받는다 (12/06 01:04 격리 재기동 순찰 6 대).
+    그 판단의 수: 지금을 덮는 조 시뮬 순찰 칸 중 막 연 칸 · STARTING · STARTED. 끝난 칸 · 조 없는 로봇은 세지 않는다."""
+    client, sched, clock = demo
+    good = synthetic_assignment(seeded)
+    set_robots(seeded, mine=dict(simulation=True, shift_crew='DAY'), theirs=dict(simulation=True, shift_crew=None))
+    patrols(seeded, good, 'mine', [(kst(3, 9, 0), kst(3, 10, 0))])     # 25 분 칸 둘: 09:00 · 09:30
+    patrols(seeded, good, 'theirs', [(kst(3, 9, 0), kst(3, 9, 30))])   # 조 없는 로봇
+    at = kst(3, 9, 10)
+    assert shift.patrols_now(sched.factory, seeded['org'], at) == 1
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        for row in db.scalars(select(ScheduleSlot).where(ScheduleSlot.robot_id == seeded['robots']['mine'])):
+            row.run_state, row.run_code, row.run_at = 'FAILED', 'AGENT_RESTARTED', at
+        db.commit()
+    engine.dispose()
+    assert shift.patrols_now(sched.factory, seeded['org'], at) == 0
+
+
+def test_a_held_back_charge_relief_does_not_open_its_receiver_as_a_plain_patrol():
+    """12/06 격리 00:34 · 가상 08:35: 충전 자리가 비어 needs 가 (지친 순찰 'relieve', 찬 대기조 'run') 을 냈는데 앞 교대가
+    걷는 중이라 relieve 를 보류하면서 받는 쪽 'run' 은 보통 순찰로 열어, 1 초 틱마다 순찰이 한 대씩 늘었다 (10 대)."""
+    jobs = [('tired', 'relieve'), ('fresh', 'run'), ('k', 'maint')]
+    assert shift.seat_jobs(jobs, relieve=set(), hold=False) == [('k', 'maint')]          # 교대 보류: 받는 쪽 칸 없음
+    assert shift.seat_jobs(jobs, relieve={'tired'}, hold=False) == [('k', 'maint')]      # 교대 섬: claim 이 연다
+    assert shift.seat_jobs([('a', 'run'), ('b', 'run')], relieve=set(), hold=False) == [('a', 'run'), ('b', 'run')]
+    assert shift.seat_jobs([('a', 'run')], relieve=set(), hold=True) == []               # 교대 전 · 혼잡 보류
