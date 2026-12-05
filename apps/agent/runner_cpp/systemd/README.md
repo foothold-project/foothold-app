@@ -40,5 +40,8 @@ systemctl --user enable --now foothold-policy-cpp
 - 지도 끔으로 시작 → D435i 깊이가 틈 없이 3 초 오면 켬 → 1 초 끊기면 앉지 않고 끔. 규칙은 `../../POLICY-RUNTIME.md` 「전환 규칙」.
 - 판 기록 줄마다 시각 · `map` (on/off) · `model` (파일@sha 앞 12), 바뀐 판에 `why`. 근거 커밋 ad50c5934 · 3c7f4f613 · 8e076ca62 (12/04 결정, 이번에 이 가지로 옮김).
 - 깊이 다리 단위 (`foothold-depth-bridge`, Jetson 에만 있음) 의 `--socket` 을 `FH_DEPTH_SOCKET` 과 같게 둔다. 다르면 깊이가 오지 않아 지도 끔으로만 걷는다 (앉지 않음).
-- `--app-port 47210` 은 POLICY-RUNTIME 후보 1 기동 줄과 같게 넣었다. Jetson 의 지금 `zz-cand1-1129.conf` 원문과는 대조하지 않았다 (미확인).
+- 12/05 20:2x 기록 대조: `zz-cand1-1129.conf` 원본 (`data/foothold/policy-c1-1129/swap-1129/`) 과 `--folder` · `--app-port 47210` · CPU · 우선순위 · trace 경로가 같다. 바뀐 것은 `--mode auto --depth-socket` 과 `--lateral-min` 뿐이다.
+- 실행 파일은 원본의 78cee446 이 아니라 12/04 판 기록 커밋을 품은 새 빌드여야 한다 (78cee446 에는 `map` · `model` · `why` 칸이 없다).
+- 깊이 소켓 기본은 `%t/foothold-start/depth.sock` (사용자 실행 폴더, 0700). 깊이 다리 단위는 jbundle-final3 묶음에 없고 Jetson 에만 있어 그 `--socket` 값은 대조하지 못했다 (미확인). 깔 때 다리 단위의 `--socket` 을 이 값으로 맞추거나 runner.env 에 `FH_DEPTH_SOCKET` 을 다리 값으로 적는다.
+- 증명 기록 (PC, 시뮬 깊이 6 초 보냄 · 2 초 끊음 · 다시 보냄, 정본 후보 1 묶음 · ORT 1.x x64): `data/foothold/owner-0124/deliver-1205/map-auto-proof-2017/`.
 - 깔기는 mai 만 한다. 이 파일은 저장소 안 설정이다.
