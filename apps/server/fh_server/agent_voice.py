@@ -426,7 +426,8 @@ FOLLOW_EVERY_S = 0.6      # 목표를 새로 내는 가장 짧은 간격 (길 �
 FOLLOW_MOVE_M = 0.25      # 사람 자리가 이만큼 넘게 바뀌어야 새 목표
 FOLLOW_HOLD_S = 1.0       # 놓친 뒤 이만큼 지나면 목표를 끊고 제자리에 서서 찾음
 FOLLOW_LOST_S = 8.0       # 이만큼 넘게 못 찾으면 멈추고 말로 알림
-FOLLOW_JUMP_M = 1.2       # 이어 잡기: 앞 자리에서 이 + 지난 시간 × 1.5 m/s 안의 사람만 같은 사람
+FOLLOW_JUMP_M = 0.6       # 이어 잡기: 앞 자리에서 이 + 지난 시간 (FOLLOW_JUMP_S 까지) × 1.5 m/s 안의 사람만 같은 사람
+FOLLOW_JUMP_S = 0.3       # 놓친 시간이 길어져도 이어 잡는 거리는 늘리지 않는다: 옆 사람을 말한 사람으로 잇지 않게 (Codex 06:26 막음 3)
 FOLLOW_MAX_S = 900.0      # 한 번 따라가기 상한 (15 분)
 # 제자리 돌기 (시뮬 그림 12/06: 가까이 선 채 사람이 옆으로 빠지면 D435i 69° 밖이라 서 있기만 해서는 다시 못 봄).
 # 가까워 서 있는 동안 사람이 FOLLOW_FACE_DEG 넘게 옆이면 그쪽으로, 놓친 동안은 마지막 본 쪽으로 제자리에서 돈다.
@@ -459,7 +460,12 @@ def pick_person(boxes, source, last=None, since=0.):
     if last is None:
         return min(seen, key=lambda bp: math.hypot(*bp[1]))
     box, point = min(seen, key=lambda bp: math.dist(bp[1], last))
-    return (box, point) if math.dist(point, last) <= FOLLOW_JUMP_M + since * 1.5 else (None, None)
+    return (box, point) if math.dist(point, last) <= FOLLOW_JUMP_M + min(since, FOLLOW_JUMP_S) * 1.5 else (None, None)
+
+
+def crowd(boxes):
+    """사람 박스 수 (거리 못 잰 것도 셈): 둘 넘으면 말한 사람을 가릴 수 없다 (Codex 06:26 막음 3: 깊이 없는 발화자)."""
+    return sum(1 for b in boxes if b.get('label') == FOLLOW_NAME)
 
 
 def reported_pose(peer):
@@ -494,32 +500,58 @@ async def follow(realtime, rid, peer, msg, previous):
     detect = getattr(getattr(realtime, 'drive_media', None), 'detect', None)
     if detect is None:
         return C.AgentVoiceCommandResult(delivered=False, reason='not_seen')
-    boxes, source = await detect.boxes(rid, FOLLOW_NAME)
-    box, point = pick_person(boxes, source)
-    log.info('voice follow start people=%s point=%s', len(boxes), point)
-    if point is None:
-        return C.AgentVoiceCommandResult(delivered=False, reason='no_depth' if boxes else 'not_seen')
-    if len(people(boxes, source)) > 1:
-        # 말한 사람을 가릴 길 (소리 방향 · 신원) 이 없다: 둘 넘게 보이면 가까운 사람을 짐작해 따라가지 않고 거절 (Codex 05:40 막음 4)
-        return C.AgentVoiceCommandResult(delivered=False, reason='refused')
-    lease_id = await take_voice(realtime, rid, peer, previous)
-    if not isinstance(lease_id, str):
-        return lease_id
-    voice = voice_actor(rid)
-    r = realtime.arbiter.robot(rid)
-    stopped = human_stop(realtime, rid) or r.stop_ref != realtime.__dict__.get('voice_stop_refs', {}).get(rid, r.stop_ref)
-    if stopped or not (r.holder and r.holder.actor == voice and r.holder.lease_id == lease_id) or r.transfer:
-        give_back(realtime, rid, voice, previous)
-        return C.AgentVoiceCommandResult(delivered=False, reason='latched' if stopped else 'refused')
-    # 첫 0 (goal_move 와 같음): 에이전트가 이 lease 의 조종 길을 연 뒤에 목표를 받게
-    realtime.apply(realtime.arbiter.cmd(rid, voice, lease_id, r.holder.seq + 1, [0, 0, 0]))
-    detect.follow[rid] = box
+    # 첫 탐지 기다림 (최대 1.5 s) 전에 이 요청을 걸어 둔다: 그 사이 온 다른 음성 명령 (end_follow) · 리모컨 · STOP 이
+    # 이 요청을 끝낸다. 늦게 온 사람 판으로 출발하지 않는다 (Codex 06:26 막음 1 · 2)
     follows = realtime.__dict__.setdefault('voice_follows', {})
     if rid in follows:
         follows[rid].set()   # 앞 따라가기를 끝내고 새로
-    follows[rid] = asyncio.Event()
-    background(realtime, follow_loop(realtime, rid, peer, voice, previous, lease_id, detect, point))
-    return C.AgentVoiceCommandResult(delivered=True, reason='voice')
+    ended = follows[rid] = asyncio.Event()
+    started = False
+    try:
+        r = realtime.arbiter.robot(rid)
+        ref = r.stop_ref
+
+        def interrupted():
+            if peer.state.get('remote_held') is True:
+                return 'remote_active'
+            if human_stop(realtime, rid) or r.stop_ref != ref:
+                return 'latched'
+            if ended.is_set() or peer.closing or realtime.agents.get(rid) is not peer:
+                return 'refused'
+            return None
+        asking = asyncio.ensure_future(detect.boxes(rid, FOLLOW_NAME))
+        while not asking.done() and not interrupted():
+            await asyncio.wait({asking}, timeout=POLL_S)
+        why = interrupted()
+        if why:
+            asking.cancel()
+            return C.AgentVoiceCommandResult(delivered=False, reason=why)
+        boxes, source = asking.result()
+        box, point = pick_person(boxes, source)
+        log.info('voice follow start people=%s point=%s', len(boxes), point)
+        if crowd(boxes) > 1:
+            # 말한 사람을 가릴 길 (소리 방향 · 신원) 이 없다: 사람이 둘 넘게 보이면 (거리 못 잰 사람도) 짐작해 따라가지 않고
+            # 거절하고 말로 알린다 (Codex 05:40 막음 4 · 06:26 막음 3)
+            return C.AgentVoiceCommandResult(delivered=False, reason='many_people')
+        if point is None:
+            return C.AgentVoiceCommandResult(delivered=False, reason='no_depth' if boxes else 'not_seen')
+        lease_id = await take_voice(realtime, rid, peer, previous)
+        if not isinstance(lease_id, str):
+            return lease_id
+        voice = voice_actor(rid)
+        stopped = human_stop(realtime, rid) or r.stop_ref != realtime.__dict__.get('voice_stop_refs', {}).get(rid, r.stop_ref)
+        if stopped or ended.is_set() or not (r.holder and r.holder.actor == voice and r.holder.lease_id == lease_id) or r.transfer:
+            give_back(realtime, rid, voice, previous)
+            return C.AgentVoiceCommandResult(delivered=False, reason='latched' if stopped else 'refused')
+        # 첫 0 (goal_move 와 같음): 에이전트가 이 lease 의 조종 길을 연 뒤에 목표를 받게
+        realtime.apply(realtime.arbiter.cmd(rid, voice, lease_id, r.holder.seq + 1, [0, 0, 0]))
+        detect.follow[rid] = box
+        started = True
+        background(realtime, follow_loop(realtime, rid, peer, voice, previous, lease_id, detect, point))
+        return C.AgentVoiceCommandResult(delivered=True, reason='voice')
+    finally:
+        if not started and follows.get(rid) is ended:
+            del follows[rid]
 
 
 async def follow_loop(realtime, rid, peer, voice, previous, lease_id, detect, point):
@@ -613,6 +645,9 @@ async def follow_loop(realtime, rid, peer, voice, previous, lease_id, detect, po
             if not mine():
                 break
             boxes, source = asking.result()
+            if crowd(boxes) > 1:   # 둘 넘게 보이면 누구를 따라가는지 불확실: 서서 끝내고 말로 알림 (Codex 06:26 막음 3)
+                why = 'many'
+                break
             if loop.time() - seen_at >= FOLLOW_LOST_S:   # 놓친 시간이 넘은 뒤 온 판으로 다시 따라가지 않음
                 why = 'lost'
                 break
@@ -648,7 +683,7 @@ async def follow_loop(realtime, rid, peer, voice, previous, lease_id, detect, po
         if not foreign and r.holder is not None and r.holder.actor == voice and r.holder.lease_id == lease_id:
             realtime.apply(arbiter.cmd(rid, voice, lease_id, r.holder.seq + 1, [0, 0, 0]))   # 돌던 것도 0 으로
         held = r.holder is not None and r.holder.actor == voice and r.holder.lease_id == lease_id
-        if why == 'lost' and held and not peer.closing:
+        if why in ('lost', 'many') and held and not peer.closing:
             # 말로 알림: 에이전트는 PERSON_LOST 로 끝난 음성 목표를 「사람을 놓쳐서 멈췄습니다」 로 말한다. 서 있는 동안은
             # 진행 목표가 없어 지금 자리 (몸 0, 0) 목표를 하나 내고 바로 그 까닭으로 끊는다 (움직임 없음)
             if goals.get(rid) != goal_id or goal_id is None:

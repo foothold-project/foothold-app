@@ -225,19 +225,93 @@ def test_person_back_after_lost_time_does_not_restart_following(client, seeded, 
         assert not [g for g in _goals(ag, 1.0) if str(g.get('request_id', '')).startswith('follow-') and g['x'] > .5]
 
 
-def test_two_people_in_view_is_refused_not_guessed(client, seeded, rt, monkeypatch):
-    """말한 사람 3 m · 옆 사람 2 m: 누가 말했는지 모르므로 가까운 사람을 따라가지 않고 거절, 조종권도 잡지 않음."""
+@pytest.mark.parametrize('speaker_depth', [3.0, None])
+def test_two_people_in_view_is_refused_not_guessed(client, seeded, rt, monkeypatch, speaker_depth):
+    """말한 사람 3 m · 옆 사람 2 m: 누가 말했는지 모르므로 가까운 사람을 따라가지 않고 many_people 로 거절 (에이전트가 말함),
+    조종권도 잡지 않음. 말한 사람의 거리를 못 재도 같음 (Codex 06:26 막음 3: 고침 전 옆 사람을 따라감)."""
     took = []
     real = AV.take_voice
     async def spy(*a):
         took.append(a)
         return await real(*a)
     monkeypatch.setattr(AV, 'take_voice', spy)
-    rt.drive_media.detect = _Scene(lambda n: [_person(.5, 3.0), _person(.2, 2.0)])
+    rt.drive_media.detect = _Scene(lambda n: [_person(.5, speaker_depth), _person(.2, 2.0)])
     with agent(client, seeded):
         thread, box = _post_in_thread(client, seeded, {'command': 'follow', 'transcript': '따라와'})
         thread.join(10)
-        assert box['r'].json() == {'delivered': False, 'reason': 'refused'} and not took
+        assert box['r'].json() == {'delivered': False, 'reason': 'many_people'} and not took
+
+
+def test_bystander_does_not_take_over_and_a_second_person_ends_following(client, seeded, rt, monkeypatch):
+    """따라가는 중 말한 사람이 사라지고 1.4 m 옆에 다른 사람만 보이면 그 사람을 이어 잡지 않는다 (고침 전 이어 잡음).
+    둘이 함께 보이면 불확실: 서서 PERSON_LOST 로 끝내 말로 알린다."""
+    monkeypatch.setattr(AV, 'FOLLOW_HOLD_S', .2)
+    monkeypatch.setattr(AV, 'FOLLOW_LOST_S', 1.5)
+    frames = {'now': [_person(.6, 3.0)]}
+    rt.drive_media.detect = _Scene(lambda n: frames['now'])
+    with agent(client, seeded) as ag:
+        _start(client, seeded, ag)
+        frames['now'] = [_person(.28, 2.0)]   # 옆 사람만 (몸 기준 약 1.4 m 떨어진 자리)
+        later = _goals(ag, 1.0)
+        assert not [g for g in later if str(g.get('request_id', '')).startswith('follow-') and g['y'] > .2]
+        lost = _pump(ag, _state(4, 3, False), 'goal.cancel', lambda x: x.get('reason') == 'PERSON_LOST', total=4.)
+        assert lost['reason'] == 'PERSON_LOST'
+
+
+def test_second_person_entering_ends_following_with_person_lost(client, seeded, rt):
+    frames = {'now': [_person(.5, 3.0)]}
+    rt.drive_media.detect = _Scene(lambda n: frames['now'])
+    with agent(client, seeded) as ag:
+        _start(client, seeded, ag)
+        frames['now'] = [_person(.5, 3.0), _person(.2, None)]
+        lost = _pump(ag, _state(4, 3, False), 'goal.cancel', lambda x: x.get('reason') == 'PERSON_LOST', total=4.)
+        assert lost['reason'] == 'PERSON_LOST'
+
+
+class _Slow(_Scene):
+    """사람 판만 늦게 (첫 탐지 기다림 재현), 가방은 바로."""
+    async def boxes(self, rid, name):
+        import asyncio
+        if name == '사람':
+            await asyncio.sleep(.6)
+        return await _Scene.boxes(self, rid, name)
+
+
+def test_remote_during_first_detection_cancels_the_follow(client, seeded, rt):
+    """첫 사람 판을 기다리는 동안 리모컨을 잡았다 놓아도 그 「따라와」 는 출발하지 않는다 (고침 전 놓은 뒤 73 ms 에 목표)."""
+    import time
+    rid = str(seeded['robots']['mine'])
+    rt.drive_media.detect = _Slow(lambda n: [_person(.5, 3.0)], wait_s=.0)
+    with agent(client, seeded) as ag:
+        thread, box = _post_in_thread(client, seeded, {'command': 'follow', 'transcript': '따라와'})
+        time.sleep(.17)
+        peer = rt.agents[rid]
+        rt.set_remote_control(rid, peer, True)
+        time.sleep(.16)
+        rt.set_remote_control(rid, peer, False)
+        thread.join(10)
+        assert box['r'].json() == {'delivered': False, 'reason': 'remote_active'}
+        assert rt.arbiter.robot(rid).holder is None and rid not in rt.__dict__.get('voice_follows', {})
+
+
+def test_go_to_during_first_detection_keeps_only_the_bag_goal(client, seeded, rt):
+    """첫 사람 판을 기다리는 동안 「가방으로 가」: 가방 목표만 남고 늦게 온 사람 판으로 따라가기 목표가 나가지 않는다
+    (고침 전 가방 목표 9 ms 뒤 따라가기 목표)."""
+    import time
+    bag = dict(label='가방', score=.9, x0=.7, y0=.6, x1=.8, y1=.8, m=2.0)
+    rt.drive_media.detect = _Slow(lambda n: [_person(.5, 3.0)], bag, wait_s=.0)
+    with agent(client, seeded) as ag:
+        first, fbox = _post_in_thread(client, seeded, {'command': 'follow', 'transcript': '따라와'})
+        time.sleep(.15)
+        thread, box = _post_in_thread(client, seeded, {'command': 'go_to', 'target': '가방', 'transcript': '가방으로 가'})
+        _confirm_handover(ag, 3)
+        _pump(ag, _state(4, 3), 'unlock')
+        bag_goal = _pump(ag, _state(4, 3, False), 'goal')
+        thread.join(10)
+        first.join(10)
+        assert box['r'].json()['delivered'] is True and not str(bag_goal.get('request_id', '')).startswith('follow-')
+        assert fbox['r'].json() == {'delivered': False, 'reason': 'refused'}
+        assert not [g for g in _goals(ag, 1.2) if str(g.get('request_id', '')).startswith('follow-')]
 
 
 def test_gap_stays_near_one_metre_with_a_person_faster_than_the_low_cap():

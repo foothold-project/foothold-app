@@ -484,7 +484,8 @@ class AgentVoiceCommandResult(Contract):
     # latched: 사람이 누른 STOP 잠금 · remote_active: 손 리모컨 사용 중 (팀장 12/04 01:20 리모컨 > 사람 STOP > 음성).
     # voice: 서버 음성 주인이 조종권을 잠깐 쥐고 실행함 (시스템 잠금은 풀고). 그 밖 거절은 refused.
     # not_seen: go_to 의 물체가 지금 앞 카메라 탐지에 없음 · no_depth: 박스는 있으나 거리를 못 잼 (detect-2216)
-    reason: Literal['no_lease', 'latched', 'remote_active', 'voice', 'refused', 'not_seen', 'no_depth'] | None = None
+    # many_people: 따라와 때 사람이 둘 넘게 보여 말한 사람을 가릴 수 없음 (거절 · 에이전트가 말로 알림 · Codex 06:26)
+    reason: Literal['no_lease', 'latched', 'remote_active', 'voice', 'refused', 'not_seen', 'no_depth', 'many_people'] | None = None
 
 
 class ScreenVoiceCommand(Contract):

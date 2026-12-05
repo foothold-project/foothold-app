@@ -26,6 +26,7 @@ REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupporte
          'refused': 'refused', 'stale': 'refused', 'gate_closed': 'refused',
          'qr_wait': 'refused', 'server_error': 'error',  # qr_wait: 대기만 켬, QR 은 앱 로봇 추가 화면에서 읽기 (reviewer U4 · 6e0fd39c)
          'sent': 'sent', 'no_lease': 'no_lease',  # sent.wav 「네, 화면으로 보냈어요」 · no_lease.wav (없으면 묶음 소리)
+         'many_people': 'refused',  # 따라와: 사람이 둘 넘게 보임 (many_people.wav 「여러 사람이 보여…」 가 먼저 · Codex 06:26)
          'not_seen': 'goal-failed', 'no_depth': 'goal-failed',  # go_to (detect-2216): not_seen.wav · no_depth.wav 가 먼저 (say 차례), 없으면 「지금은 갈 수 없습니다」
          # 상태 알려줘: status_<무엇>.wav (없으면 status.wav · 그것도 없으면 묶음 소리). 「했습니다」 로 대신하지 않는다.
          **{'status_' + k: 'status' for k in ('ready', 'latched', 'gate_closed', 'run_active', 'held', 'waiting')}}

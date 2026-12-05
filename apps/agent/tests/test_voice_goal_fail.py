@@ -64,3 +64,11 @@ def test_follow_speed_cap_lowers_the_goal_follower():
     for mode in ('start', 'factory'):
         plain = GoalFollower(mode).max_vx   # start 1.2 · factory 0.4: 상한은 낮추기만
         assert GoalFollower(mode, limits=follow_caps({'speed_max': .5})).max_vx == min(.5, plain)
+
+
+def test_many_people_refusal_has_its_own_line_then_refused():
+    """따라와 거절 many_people (사람이 둘 넘게 보임 · Codex 06:26): many_people.wav 가 먼저, 없으면 「할 수 없습니다」 줄."""
+    from pathlib import Path
+    from foothold_agent.voice.runner import REPLY
+    assert REPLY['many_people'] == 'refused'
+    assert (Path(__file__).resolve().parents[1] / 'voice-replies' / 'many_people.wav').is_file()

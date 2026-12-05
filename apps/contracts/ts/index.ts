@@ -454,7 +454,7 @@ export interface AgentVoiceCommand {
 
 export interface AgentVoiceCommandResult {
   delivered: boolean;
-  reason: "no_lease" | "latched" | "remote_active" | "voice" | "refused" | "not_seen" | "no_depth" | null;
+  reason: "no_lease" | "latched" | "remote_active" | "voice" | "refused" | "not_seen" | "no_depth" | "many_people" | null;
 }
 
 export interface AgentVoiceReply {
