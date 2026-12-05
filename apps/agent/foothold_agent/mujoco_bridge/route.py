@@ -370,6 +370,7 @@ class GridSource:
         # Called after each fetched plan: the server now allows this robot its plan map (AgentPlanMap), so the
         # sim camera can load the view model before the first PHOTO (a cold Chrome misses the 3 s capture deadline).
         self.on_plan = None
+        self.shape = lambda grid: grid  # 시뮬 지도 손질 (경기장 학습 판 열기 · __main__.open_grid_bays)
 
     @property
     def support(self):
@@ -396,8 +397,8 @@ class GridSource:
                 png = reply.read(8 * 1024 * 1024 + 1)
             if hashlib.sha256(png).hexdigest() != proof['image_sha256']:
                 raise ValueError('MAP_VERSION_MISMATCH')
-            self.grids[proof['image_sha256']] = Grid.from_image(gray_png_rows(png), proof['resolution'],
-                                                                proof['origin'], inflate_m=self.inflate_m)
+            self.grids[proof['image_sha256']] = self.shape(Grid.from_image(gray_png_rows(png), proof['resolution'],
+                                                                           proof['origin'], inflate_m=self.inflate_m))
         if self.on_plan is not None:
             self.on_plan()
         return data
