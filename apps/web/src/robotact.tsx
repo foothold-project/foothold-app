@@ -58,9 +58,10 @@ export function usePoseActs(posture: string | null | undefined, robotId?: string
   const rest = held.id === robotId ? held.rest : readRest(robotId);
   if (held.id !== robotId) setHeld({ id: robotId, rest });
   const setRest = (f: (r: RestPose) => RestPose) => { const v = f(rest); writeRest(robotId, v); setHeld({ id: robotId, rest: v }); };
-  const up = standCmd(posture, rest), { lying } = restOf(posture, rest);
-  /** 일어서기 · 엎드린 뒤 엎드리기(단추 이름도 「일어서기」) */
-  const standish = (name: ScreenAction['action']) => name === 'StandUp' || (name === 'StandDown' && lying);
+  const up = standCmd(posture, rest), { lying, sitting } = restOf(posture, rest);
+  /** 일어서기 · 엎드린 뒤 엎드리기(단추 이름도 「일어서기」) · 앉은 뒤 다시 누른 앉기(팀장 12/06 05:46 조종 행렬 「앉은 상태에서 앉기 다시 누름 = 일어섬」.
+   *  순정 SDK Sit 은 앉은 몸에 다시 보내도 서지 않아, 엎드리기 토글과 같이 RiseSit 을 보낸다. START 실행기는 Sit · RiseSit 이 같은 R1+B 라 같은 결과) */
+  const standish = (name: ScreenAction['action']) => name === 'StandUp' || (name === 'StandDown' && lying) || (name === 'Sit' && sitting);
   return {
     up, lying, standish,
     /** 단추 글: 엎드린 뒤 「엎드리기」 = 「일어서기」 */

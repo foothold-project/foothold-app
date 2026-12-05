@@ -15,7 +15,7 @@ function renderHook(initial: string | null, id?: string) {
 afterEach(() => { vi.restoreAllMocks(); try { sessionStorage.clear(); } catch { /* */ } });
 import { REST_KEY, usePoseActs } from '../robotact';
 
-const GEST = ['Sit', 'Stretch', 'Hello', 'Heart', 'Greet', 'Damp'] as const;
+const GEST = ['Stretch', 'Hello', 'Heart', 'Greet', 'Damp'] as const;
 
 describe('앉은 뒤 UNKNOWN 자세', () => {
   it('앉기 접수 뒤 UNKNOWN 이면 일어서기는 RiseSit · 몸짓은 그대로 보냄', () => {
@@ -24,6 +24,9 @@ describe('앉은 뒤 UNKNOWN 자세', () => {
     rerender('UNKNOWN');
     expect(result.current.sendOf('StandUp')).toBe('RiseSit');
     for (const n of GEST) expect(result.current.sendOf(n)).toBe(n);
+    expect(result.current.sendOf('Sit')).toBe('RiseSit');   // 앉은 채 앉기 다시 = 일어섬 (팀장 12/06 05:46)
+    act(() => result.current.sent('Sit'));                   // 그 RiseSit 접수 뒤에는 앉음 기억을 지운다
+    expect(result.current.sendOf('Sit')).toBe('Sit');
   });
   it('앉기 접수 없이 UNKNOWN 이면 일어서기 = StandUp (막지 않음)', () => {
     const { result } = renderHook('UNKNOWN');
@@ -67,6 +70,8 @@ describe('서버 SITTING · 서버 자세가 탭 기억을 이김', () => {
     const { result } = renderHook('SITTING', 'r9');
     expect(result.current.sendOf('StandUp')).toBe('RiseSit');
     for (const n of GEST) expect(result.current.sendOf(n)).toBe(n);
+    // 팀장 12/06 05:46: 앉은 채 앉기를 다시 누르면 일어섬 (RiseSit) · 접수 뒤 쉬는 자세 기억은 지움
+    expect(result.current.sendOf('Sit')).toBe('RiseSit');
     expect(result.current.sendOf('StandDown')).toBe('StandDown');
     expect(result.current.label('StandDown', '엎드리기')).toBe('엎드리기');
   });
