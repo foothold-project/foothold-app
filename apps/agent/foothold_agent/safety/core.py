@@ -221,7 +221,9 @@ class Core:
 
     def _lock(self, cause="lock_transition", source="agent"):
         """잠금 + 재개 취소 + 입력 폐기 + 잠금 세대 +1(이미 잠겼어도)"""
-        if not self.latch:
+        # 사람 STOP 은 이미 걸린 안쪽 잠금 (켜질 때 등) 위에서도 원인 이름을 사람 STOP 으로 바꾼다. 서버가 이 이름으로
+        # 사람 STOP 과 시스템 잠금을 가른다 (agent_voice.human_stop · Codex 12/06 05:51 음성 STOP 불일치).
+        if not self.latch or (cause in HUMAN_STOP_CAUSES and self.latch_cause not in HUMAN_STOP_CAUSES):
             self.latch_cause = cause
         self.latch = True; self.resume_pending = None; self._void(); self.stop_gen += 1
         if cause in HUMAN_STOP_CAUSES:

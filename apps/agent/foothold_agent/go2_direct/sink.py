@@ -1219,13 +1219,16 @@ class Go2Sink:
             if locked and not self._operator_stop and not self._runner_stopping and (
                     self._runner_release_until is None or now >= self._runner_release_until):
                 # 실행기는 잠겼는데 이쪽은 풀림: 실행기 재시작 (잠긴 채 시작, H4) 또는 해제가 닿지 않음 (M6).
-                # 화면도 잠금으로 맞추고 조종권자의 명시적 잠금 풀기를 기다린다 (SF-02).
-                relatched = self._runner_relatched = True
-                self._hold(preserve=self.latched)
-                self._self_latch = not self._operator_stop or self._self_latch
-                self._operator_stop = True
+                # 팀장 12/04 · 12/06: 사람 STOP 이 없으면 잠금을 새로 걸지 않는다 (Codex 05:51 막음 2). 이쪽 잠금 ·
+                # 「조종 시작」 요구 없이 새 번호 해제를 다시 보내고, 실행기가 풀림을 알릴 때까지 속도는 0 (실행기도
+                # 잠긴 동안 속도를 버림). 손에 쥔 키로 바로 움직이지 않게 앱 손 뗌 (0 입력) 한 번을 기다린다.
+                # 사람 STOP 이 걸려 있으면 _operator_stop 이 참이라 이 갈래에 오지 않는다 (잠금 유지).
+                self.pending = ZERO
+                self._ramp_velocity = ZERO
                 self._wait_operator_neutral = True
-                self._runner_release_until = None
+                self._runner_stop_id = max(self._runner_stop_id + 1, time.monotonic_ns())
+                self._runner_release_until = now + RUNNER_RELEASE_S
+                relatched = True
             if self._operator_stop:
                 if not self._runner_stopping:
                     self._runner_stopping = True
@@ -1251,7 +1254,7 @@ class Go2Sink:
                 if self.hipan_obs_wanted:   # HiPAN 목표 중: 실행기 START 관측 45 칸 요청 (움직이지 않는 묶음)
                     self.runner.request_obs()
         if relatched:
-            logging.getLogger(__name__).warning('GO2_RUNNER_LOCKED 실행기 정지 잠김 — 잠금 풀기 필요')
+            logging.getLogger(__name__).warning('GO2_RUNNER_LOCKED 실행기 정지 잠김 · 사람 STOP 없음 · 해제 다시 보냄')
 
     def _stop_output(self, client, *, force=False):
         with self._lock:

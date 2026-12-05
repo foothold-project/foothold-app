@@ -175,14 +175,16 @@ def test_posture_stand_up_while_app_stop_latched_sends_nothing(tmp_path, monkeyp
 
 
 def test_posture_stand_up_while_sink_latched_sends_nothing(tmp_path, monkeypatch, runner):
-    # 검토 C1 (12/01): 연결 프로그램 잠금 (연결 종료 · 출력 고장 · 「조종 시작」 전) 중이면 앱 STOP 이 아니어도
-    # START+UP 을 보내지 않는다. 걷기 START 키 (gait.py GAIT_LATCHED) 와 같은 관문.
-    # 팀장 12/06 04:29: 켜질 때 · 연결 쪽 잠금 (사람 STOP 아님) 은 조종권이 확인되면 스스로 풀려 START 일어서기를 막지 않는다.
-    # 사람 STOP 으로 잠긴 sink 가 START+UP 을 보내지 않는 것은 아래 시험 (operator_stop) 이 지킨다.
-    _, (_, sink, _, _, session, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
-    assert not sink._operator_stop and not session._state()['latched']
+    # 검토 C1 (12/01): 연결 프로그램 잠금 중이면 앱 STOP 이 아니어도 START+UP 을 보내지 않는다 (GAIT_LATCHED 와 같은 관문).
+    # 팀장 12/06 04:29 뒤에도 같다: 켜질 때 · 연결 쪽 잠금은 조종권이 확인되면 스스로 풀리지만, 이 rig 는 시험 장치로
+    # 스스로 풀기를 막아 두었다 (rig(auto=False) · auto_unlock_blocked). 풀리지 않은 잠금 동안 일어서기는 거절 · 키 0.
+    # 후보 1ab7d24e0 은 이 rig 에 latched=false 를 요구해 실패했다 (Codex 12/06 05:51). 기준판 단정으로 되돌린다.
+    _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    assert sink.latched and not sink._operator_stop and not sink._human_stop
     frame('posture', request_id='up', lease_id='fake-lease', action='stand_up')
-    assert sink.posture_result is None or sink.posture_result['code'] != 'LATCHED'
+    assert (sink.posture_result['status'], sink.posture_result['code']) == ('REJECTED', 'LATCHED')
+    sink.drain(); runner.serve(wait=False)
+    assert not any(k['key'] == 'START+UP' for k in runner.keys)
 
 
 def test_posture_lie_down_while_latched_is_rejected(tmp_path, monkeypatch, runner):
@@ -414,43 +416,56 @@ def test_routine_stop_under_start_stays_velocity_zero_without_runner_stop(tmp_pa
     assert runner.velocities[-1] == ZERO and not runner.stops
 
 
-def test_restarted_runner_starts_locked_and_sink_relatches_with_reason(tmp_path, monkeypatch, runner):
-    # Codex pr550 H4 · 검토 F1 ①: 다시 켜진 실행기는 잠긴 채 시작한다. 이쪽 (연결 프로그램) 이 풀려 있으면
-    # 실행기 응답 stopped=true 를 보고 다시 잠그고, 화면 사유로 「조종권자가 풀어야 함」 을 알린다.
+def test_restarted_runner_without_human_stop_is_released_without_latch(tmp_path, monkeypatch, runner):
+    # 팀장 12/04 · 12/06 (Codex 05:51 막음 2): 실행기가 다시 켜져 잠긴 채 (stopped=true) 여도 사람 STOP 이 없으면
+    # 이쪽은 잠그지 않고 「조종 시작」 도 요구하지 않는다. 새 번호 해제를 보내 실행기를 풀고, 앱 손 뗌 한 번 뒤 다시 걷는다.
     from foothold_agent.go2_direct.sink import RUNNER_RELATCHED
     now, sink, session, feedback, measured, frame = start_drive_rig(tmp_path, monkeypatch, runner)
     drive_forward(now, sink, session, measured, frame)
     assert runner.velocities[-1][0] > 0
     runner.locked = True   # 실행기 재시작
-    runner.ignored.clear()
+    runner.stops.clear()
     for _ in range(3):
         now.value += .05
         measured()
         frame('cmd', lease_id='fake-lease', seq=session.last_seq + 1, axes=[1.5, 0, 0])
         sink.drain()
-    assert runner.ignored, '잠긴 실행기는 앱 속도를 IGNORED stopped 로 버린다 (F2)'
-    assert sink.latched and sink._operator_stop
-    assert sink.movement_reason(neutral=True) == RUNNER_RELATCHED
-    measured()
-    assert session.core.latch, '화면 잠금도 켜진다'
-    runner.stops.clear()
-    sink.drain(); runner.serve()
-    assert runner.stops and set(runner.stops) == {1}
-    # 조종권자가 잠금을 풀면 해제 묶음이 가고, 실행기 stopped=false 를 보면 멈춘다
-    frame('unlock', lease_id='fake-lease', stop_gen=session.core.stop_gen)
-    measured()
-    for _ in range(3):
-        sink.drain(); runner.serve()
-    assert not sink.latched and not runner.locked and 0 in runner.stops
-    runner.stops.clear()
-    for _ in range(3):
-        sink.drain(); runner.serve()
-    assert not runner.stops, '풀림을 확인한 뒤에는 해제를 더 보내지 않는다'
+    assert not sink.latched and not sink._operator_stop and not sink._runner_relatched
+    assert not session._state()['latched'] and not session.core.latch
+    assert 0 in runner.stops and 1 not in runner.stops, '해제만 보내고 정지 묶음은 내지 않는다'
+    assert not runner.locked, '새 번호 해제로 실행기가 풀린다'
     assert sink.movement_reason(neutral=True) != RUNNER_RELATCHED
+    # 키를 쥔 채로는 바로 움직이지 않는다: 손 뗌 (0) 한 번 뒤 전진
+    assert runner.velocities[-1] == ZERO
+    frame('cmd', lease_id='fake-lease', seq=session.last_seq + 1, axes=[0, 0, 0])
+    sink.drain()
+    for _ in range(4):
+        now.value += .05
+        measured()
+        frame('cmd', lease_id='fake-lease', seq=session.last_seq + 1, axes=[1.5, 0, 0])
+        sink.drain(); runner.serve(wait=False)
+    assert runner.velocities[-1][0] > 0, '「조종 시작」 없이 조종 복귀'
 
 
-def test_release_never_confirmed_relatches_after_window(tmp_path, monkeypatch, runner):
-    # Codex pr550 M6: 해제 묶음이 모두 빠져 실행기가 잠긴 채면, 화면을 풀림으로 두지 않고 다시 잠근다.
+def test_restarted_runner_after_human_stop_keeps_latch(tmp_path, monkeypatch, runner):
+    # 사람 STOP 이 걸려 있으면 실행기 재기동에도 잠금은 그대로 · 정지 묶음만 (「조종 시작」 으로 풂).
+    now, sink, session, feedback, measured, frame = start_drive_rig(tmp_path, monkeypatch, runner)
+    drive_forward(now, sink, session, measured, frame)
+    frame('stop', cause='user_stop', stop_ref=1)
+    sink.drain(); runner.serve(); sink.drain()
+    runner.locked, runner.stop_id = True, 0   # 실행기 재시작 (잠긴 채, 번호 잊음)
+    runner.stops.clear()
+    for _ in range(3):
+        now.value += .5
+        measured()
+    assert sink.latched and sink._operator_stop and sink._human_stop
+    assert session._state()['latched']
+    assert runner.stops and set(runner.stops) == {1}
+
+
+def test_release_never_confirmed_keeps_releasing_without_latch(tmp_path, monkeypatch, runner):
+    # Codex pr550 M6 의 해제 유실: 사람 STOP 을 푼 뒤 해제가 닿지 않아도 이쪽을 다시 잠그지 않는다 (팀장 12/06).
+    # 창이 지나면 새 번호로 해제를 다시 보낸다. 실행기는 잠긴 동안 속도를 버린다.
     from foothold_agent.go2_direct.sink import RUNNER_RELATCHED, RUNNER_RELEASE_S
     now, sink, session, feedback, measured, frame = start_drive_rig(tmp_path, monkeypatch, runner)
     drive_forward(now, sink, session, measured, frame)
@@ -463,9 +478,12 @@ def test_release_never_confirmed_relatches_after_window(tmp_path, monkeypatch, r
     measured()
     sink.drain(); runner.serve(); sink.drain()
     assert not sink.latched, '확인 창 안에서는 기다린다'
+    runner.stops.clear()
     now.value += RUNNER_RELEASE_S + .1
     measured(); sink.drain(); runner.serve(); sink.drain()
-    assert sink.latched and sink.movement_reason(neutral=True) == RUNNER_RELATCHED
+    assert not sink.latched and not sink._operator_stop
+    assert sink.movement_reason(neutral=True) != RUNNER_RELATCHED
+    assert 0 in runner.stops and 1 not in runner.stops
 
 
 def test_runner_link_drops_release_older_than_newest_stop(runner):

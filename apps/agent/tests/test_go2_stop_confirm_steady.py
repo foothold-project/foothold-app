@@ -68,17 +68,16 @@ def test_gyro_hard_spike_withdraws_at_once():
     assert state['confirmed'] is False and state['moving_axis'].startswith('gyro_z=')
 
 
-def test_sustained_slow_motion_withdraws_within_window():
-    # 문턱 바로 위 (0.11 rad/s) 로 계속 움직이면 창 평균이 넘자마자 거둔다 (창 길이 안).
+def test_sustained_slow_joint_jitter_keeps_lying_confirm():
+    # 옛 시험: 엎드린 몸의 관절 0.11 rad/s 지속이면 확인을 거뒀다. 팀장 12/06 · Codex 05:51 막음 1: 앉음 · 엎드림은
+    # 몸통 속도 · 각속도로 정지를 본다 (실기 Go2 X 떨림 0.1~0.155 rad/s 로 확인이 끝나지 않아 잠금이 남음).
+    # 관절 떨림이 이어져도 확인은 유지된다. 큰 관절 움직임 (STILL_DQ_HARD) 은 아래 시험이 거둔다.
     feed, _ = lying()
-    assert feed(seconds=.1)['confirmed'] is True
-    withdrawn = None
-    for i in range(round(STILL_WINDOW_S/STEP) + 1):
-        if not feed(joint=2, dq=STILL_DQ_MAX + .01)['confirmed']:
-            withdrawn = i
-            break
-    assert withdrawn is not None and withdrawn*STEP <= STILL_WINDOW_S
-    assert feed(joint=2, dq=STILL_DQ_MAX + .01, seconds=.2)['reason'] == 'body_moving'
+    assert feed(seconds=STILL_HOLD_S + .1)['confirmed'] is True   # 몸통 정지도 STILL_HOLD_S 유지
+    for _ in range(round(STILL_WINDOW_S/STEP) + 1):
+        assert feed(joint=2, dq=STILL_DQ_MAX + .01)['confirmed'] is True
+    state = feed(joint=2, dq=STILL_DQ_MAX + .01, seconds=.2)
+    assert state['confirmed'] is True and state['rest'] is True
 
 
 def test_missing_joint_data_is_moving_and_needs_hold():

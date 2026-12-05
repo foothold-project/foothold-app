@@ -209,28 +209,32 @@ def test_runner_lock_during_remote_walk_sends_no_stop():
     for seq in range(100, 150):
         remote_tick(now, session, client, seq, stick=((seq - 100) % 14) < 10)
         sink.drain(); sink.check_watchdog()
-    assert sink._runner_relatched and sink._operator_stop and sink.latched
+    # 팀장 12/06 (Codex 05:51 막음 2): 사람 STOP 이 없으면 실행기 잠김으로 이쪽을 잠그지 않는다.
+    assert not sink._runner_relatched and not sink._operator_stop and not sink.latched
     assert stops(normal, emergency) == 0
     assert not any(m == 'Move' for m, _ in normal.calls + emergency.calls)
-    assert True not in sink.runner.stops   # 리모컨이 쓰이는 동안 실행기 정지 묶음도 drain 마다 내지 않음 (12/03 18:56)
+    assert True not in sink.runner.stops   # 실행기 정지 묶음 0 (해제만)
 
 
 def test_runner_lock_without_app_motion_sends_nothing_to_body():
     """스스로 건 잠금 (실행기 잠김) 은 앱 쪽 출력만 막는다: 앱 움직임이 없었으면 서 있는 몸에 Move(0) · StopMove 0."""
     now, sink, normal, emergency, session, client, measured, frame = rig()
     sink.runner = LockedRunner()
-    sink.drain()   # 이 drain 의 끝 (_runner_sync) 에서 잠김을 본다. 그 앞의 Move(0) 는 잠금 전 앱의 0 흐름
-    assert sink._runner_relatched
+    sink.drain()   # 이 drain 의 끝 (_runner_sync) 에서 잠김을 본다
     normal.calls.clear(); emergency.calls.clear()
     for _ in range(20):
         now.value += .1
         measured()
         sink.drain(); sink.check_watchdog()
-    assert sink._runner_relatched and sink.latched
-    assert normal.calls == emergency.calls == []
+    # 팀장 12/06: 사람 STOP 이 없으면 잠그지 않고 해제만 보낸다. 몸에는 StopMove 0
+    assert not sink._runner_relatched and not sink.latched
+    assert stops(normal, emergency) == 0
+    assert False in sink.runner.stops and True not in sink.runner.stops
 
 
-def test_runner_lock_after_app_motion_still_stops_app_motion():
+def test_runner_lock_after_app_motion_does_not_latch_factory_drive():
+    # 팀장 12/06 (Codex 05:51 막음 2): 순정 조종 중 실행기가 다시 켜져 잠긴 채여도 사람 STOP 이 아니다.
+    # 이쪽은 잠그지 않고 몸에 정지 RPC 를 내지 않으며 실행기에는 해제만 보낸다.
     now, sink, normal, emergency, session, client, measured, frame = rig()
     frame('cmd', seq=1, lease_id='fake-lease', axes=[1.5, 0., 0.])
     now.value += .05
@@ -239,8 +243,9 @@ def test_runner_lock_after_app_motion_still_stops_app_motion():
     normal.calls.clear(); emergency.calls.clear()
     sink.runner = LockedRunner()
     sink.drain(); sink.check_watchdog(); sink.drain()
-    assert sink._runner_relatched
-    assert ('Move', ZERO) in normal.calls + emergency.calls and stops(normal, emergency) >= 1
+    assert not sink._runner_relatched and not sink.latched and not sink._operator_stop
+    assert stops(normal, emergency) == 0
+    assert False in sink.runner.stops and True not in sink.runner.stops
 
 
 def test_app_stop_without_remote_still_stops_both_lanes():
@@ -348,7 +353,7 @@ def test_runner_lock_then_factory_l2a_presses_reach_body_without_agent_stop():
     now, sink, normal, emergency, session, client, _, frame = rig()
     sink.runner = LockedRunner()
     sink.drain()
-    assert sink._runner_relatched
+    assert not sink.latched   # 팀장 12/06: 실행기 잠김은 사람 STOP 이 아니다
     normal.calls.clear(); emergency.calls.clear(); sink.runner.stops.clear()
     seq = 100
     for press in range(4):   # L2+A 네 번 (누름 0.3 s · 놓음 0.3 s), 몸은 서서 멈춤 (1002) · 엎드리는 중
@@ -364,9 +369,11 @@ def test_runner_lock_then_factory_l2a_presses_reach_body_without_agent_stop():
 
 
 def test_runner_stop_packets_resume_after_remote_release():
-    """손을 떼면 (활동 · 몸 움직임 끝) 실행기 정지 묶음은 다시 나간다 (잠금은 그대로)."""
+    """사람 STOP 잠금 중 손을 떼면 (활동 · 몸 움직임 끝) 실행기 정지 묶음은 다시 나간다 (잠금은 그대로).
+    팀장 12/06: 실행기 잠김만으로는 잠그지 않으므로 앱 STOP (사람) 을 건 뒤에 본다."""
     now, sink, normal, emergency, session, client, _, frame = rig()
     sink.runner = LockedRunner()
+    frame('stop', cause='user_stop')
     sink.drain()
     for seq in range(100, 105):
         remote_tick(now, session, client, seq, stick=True); sink.drain()
@@ -415,13 +422,14 @@ def test_single_motion_state_sample_after_app_move_does_not_block_app_stop(stick
 
 
 @pytest.mark.parametrize('stick', ['under-deadband', 'missing'])
-def test_runner_lock_with_motion_states_but_no_handset_input_stops_app_motion(stick):
-    """같은 반려의 변형: 2006 이 계속 와도 키 · 막대 입력이 없으면 앱 움직임 뒤 실행기 잠김은 몸 정지를 낸다."""
+def test_runner_lock_with_motion_states_but_no_handset_input_does_not_latch(stick):
+    """같은 반려의 변형. 팀장 12/06 (Codex 05:51 막음 2): 실행기 잠김은 사람 STOP 이 아니므로 이쪽을 잠그지 않고
+    순정 몸에 정지 RPC 를 내지 않는다 (옛 판: 잠그고 몸 정지)."""
     now, sink, normal, emergency, frame, feed = _app_move_then_state_sample(stick)
     sink.runner = LockedRunner()
     for seq in range(101, 126):
         now.value += .04
         feed(seq, 2006)
         sink.drain(); sink.check_watchdog()
-    assert sink._runner_relatched
-    assert stops(normal, emergency) >= 1 and ('Move', ZERO) in normal.calls + emergency.calls
+    assert not sink._runner_relatched and not sink.latched
+    assert stops(normal, emergency) == 0
