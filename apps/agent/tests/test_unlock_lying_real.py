@@ -83,11 +83,12 @@ def test_real_lying_feedback_lost_still_refuses():
     assert s.core.latch
 
 
+# 일어서는 중 (standup) 경우는 뺐다: Jetson 줄 feedback (12/03 20:36 실기 「조종 시작」 STOP_CONFIRM_FAILED) 부터 정지 확인은
+# 자세 · 상태값을 보지 않고 앱 움직임 0 · 몸 정지 (0.3 s 유지) · 리모컨 손 안 씀 · 같은 세대만 본다.
 @pytest.mark.parametrize('phase,still,generation', [
-    ('standup', True, None),   # TRANSITIONING: 일어서는 중
     ('damping', False, None),  # 몸이 움직임
     ('damping', True, 2),      # 다른 세대의 LowState
-], ids=['transitioning', 'moving', 'other-generation'])
+], ids=['moving', 'other-generation'])
 def test_real_stop_not_confirmed_unless_settled_still_same_generation(phase, still, generation):
     """정지 확인 조건 셋 (settled · still · generation) 하나라도 빠지면 확인되지 않고 풀리지 않는다."""
     clock, fb, sink, s, low = rig(phase)

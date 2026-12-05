@@ -96,7 +96,7 @@ def test_factory_ame2_holds_drive_and_needs_a_fresh_neutral(tmp_path, monkeypatc
     (clock, sink, normal, _, _, _, _, frame), _ = factory_with_runner(tmp_path, monkeypatch, runner)
     gait(frame, 'ame2', request_id='n1')
     assert result(sink) == ('RUNNING', 'RUNNER_SENT')
-    assert sink.movement_reason(neutral=True) == 'START 로 바꾸는 중이라 화면 조종은 멈춰 있습니다'
+    assert sink.movement_reason(neutral=True) == 'AME-2 로 바꾸는 중이라 화면 조종은 멈춰 있습니다'  # 고른 모드 이름 (integ dcb768a63 · 조정 15:51)
     with sink._lock:
         sink.pending = (.5, 0., 0.)
     normal.calls.clear()

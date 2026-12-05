@@ -56,6 +56,7 @@ def test_drop_link_closes_the_reader_and_holds_the_reconnect():
                               receive=lambda f: None)
     client = Client.__new__(Client)
     client.session, client.storage_blocked = session, False
+    client._outgoing = None  # 이 연결의 보낼 줄 (Jetson 줄 _reader 가 읽음 · __new__ 라 직접)
     client._emit = lambda effects: client.drop_link(12)  # 받은 프레임이 끊김 사건
     asyncio.run(asyncio.wait_for(client._reader(Socket()), 2))  # 돌아온다 = 이 연결을 닫는다
     assert client.drop_until == 112.0
