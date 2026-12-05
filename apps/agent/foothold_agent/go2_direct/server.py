@@ -68,6 +68,11 @@ class DriveSession(Session):
                          axes_validator=axes, velocity_projection=self._project, **kwargs)
         self.core.physical = True   # 실기: 측정 정지 1 s 로 정지 재발행을 멈춘다 (safety/core.py want_stop_pub · L5)
 
+    def _firmware(self):
+        """실기 hello 펌웨어 판: 이 기체 LowState version (연결 때 이미 받은 것) · 없으면 에이전트 판."""
+        firmware = getattr(self.feedback, 'firmware', None)
+        return firmware if isinstance(firmware, str) and firmware else super()._firmware()
+
     def _project(self, vx, vy, wz):
         if self.goal_intent:
             return goal_velocity((vx, vy, wz)), ''

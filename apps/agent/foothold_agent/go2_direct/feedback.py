@@ -58,6 +58,14 @@ def vector(value, length):
     return tuple(float(x) for x in value)
 
 
+
+def lowstate_version(message):
+    """LowState version[2] (uint32 둘) → 'lowstate 판 a.b'. 둘 다 0 이거나 꼴이 틀리면 None (뜻은 실기에서 아직 대조 안 함)."""
+    v = getattr(message, 'version', None)
+    if not isinstance(v, (tuple, list)) or len(v) != 2 or not all(integer(x, 0xFFFFFFFF) for x in v) or not any(v):
+        return None
+    return f'lowstate {v[0]}.{v[1]}'
+
 class Feedback:
     def __init__(self, serial, *, now=time.monotonic, wall=time.time, accept_error_codes=()):
         self.serial, self.now = serial, now
@@ -68,6 +76,7 @@ class Feedback:
         self.state = State(now=now, wall=wall)
         self._lock = threading.Lock()
         self._low = self._sport = None
+        self.firmware = None  # LowState version[2] (같은 기체 표본만 · hello 펌웨어 판 · 12/05)
         self._sequence = 0
         self._consumed = -1
         self.stop_confirm = None   # 마지막 정지 확인 계산 (DriveSession 이 stop_ref 와 함께 기록 · 보고)
@@ -164,6 +173,7 @@ class Feedback:
                 if tick <= previous and not (previous > 0xF0000000 and tick < 0x0FFFFFFF):
                     self._drops['low_tick_replay'] += 1
                     return
+            self.firmware = lowstate_version(message) or self.firmware
             gyro = vector(getattr(getattr(message, 'imu_state', None), 'gyroscope', None), 3)
             motors = getattr(message, 'motor_state', None)
             dq = (vector([getattr(m, 'dq', None) for m in motors[:12]], 12)
