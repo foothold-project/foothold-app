@@ -41,7 +41,7 @@ from sqlalchemy.orm import Session
 
 from apps.contracts import models as C
 from .models import Event, Floor, Notification, Robot, now
-from .record_files import FALL_CODES, retain_joints, retain_video, retained_dir
+from .record_files import FALL_CODES, motionless, retain_joints, retain_video, retained_dir
 
 log = logging.getLogger(__name__)
 STILL_CODES = frozenset({'MODE_CHANGED'})   # INFO: no clip, but the facts at the change and one scene picture
@@ -406,7 +406,7 @@ class IncidentRecorder:
 
     def begin(self, rid, row):
         at, data = row['at'], row['data']
-        if (not wanted(row) or 'sim_history' in data or 'mark_source' in data
+        if (not wanted(row) or motionless(row['code']) or 'sim_history' in data or 'mark_source' in data
                 or abs((now() - at).total_seconds()) > LIVE_S or rid not in self.joints and rid not in self.cameras):
             return
         if sum(1 for p in self.pending.values() if str(p.event.robot_id) == rid) >= MAX_PENDING:
