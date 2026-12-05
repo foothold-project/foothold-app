@@ -458,3 +458,6 @@
 .u7[data-u7="u7_5_edit"] svg[data-map][data-edit]{--fh-map-wall:#6B726E;--fh-map-free:#F6F7F6;--fh-map-unk:#FFFFFF;--bg:#F6F7F6;--panel:#FFFFFF;--text:#1F2421;--muted:#5E6662;--ink-3:#5E6662;--paper:#FFFFFF}
 /* M5 (12/02 14:30 11번 · 12/03 01:24) 「크게 작게 화살표 뺌」: 편집 지도 요소 칸 접기 화살표 없음 */
 .u7[data-u7="u7_5_edit"] .mx-pane .mx-fold{display:none}
+/* 관리 「지도 받기」 지도 없는 층(팀장 12/06 06:03): 받기 단추 회색 잠금 */
+.u7 .btns.u7-get-lock:disabled{opacity:.45;cursor:not-allowed;gap:8px}
+.u7 .u7-manage-site{scroll-margin-top:8px}

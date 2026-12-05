@@ -159,6 +159,27 @@ it('M2 · M8 날짜와 판이 한 열이고, 행 안 편집 뒤 삭제·오른�
   expect($(row)).toBeTruthy();
 });
 
+it('관리: 가운데 어느 현장 층을 눌러도 「지도 받기」 가 그 층 · 지도 없는 층은 잠금 · 왼쪽 현장은 관리에 머묾 (팀장 12/06 06:03)', async () => {
+  await open();
+  await click('[data-seg="관리"]');
+  await click('[data-manage-floor="f2"]');
+  expect($('[data-manage-floor="f2"]')!.getAttribute('aria-pressed')).toBe('true');
+  expect($('[data-manage-get] [data-get-floor]')!.getAttribute('data-get-floor')).toBe('f2');
+  expect($('[data-manage-get] b')!.textContent).toContain('해외 플랜트');
+  await click('[data-manage-floor="f1"]');
+  expect($('[data-manage-get] [data-get-floor]')!.getAttribute('data-get-floor')).toBe('f1');
+  expect($('[data-manage-floor="f2"]')!.getAttribute('aria-pressed')).toBe('false');
+  await click('[data-manage-floor="f4"]');
+  expect($('[data-manage-floor="f4"]')!.getAttribute('aria-pressed')).toBe('true');
+  expect($('[data-manage-get] [data-get-empty]')).toBeTruthy();
+  expect([...box.querySelectorAll<HTMLButtonElement>('[data-manage-get] [data-get]')].every((b) => b.disabled)).toBe(true);
+  expect($('[data-manage-get] [data-get-why]')!.textContent).toContain('지도를 만든 뒤');
+  await click('[data-building="b0"]');
+  expect($('[data-u7="u7_2_manage"]')).toBeTruthy();
+  expect($('[data-manage-floor="f0"]')!.getAttribute('aria-pressed')).toBe('true');
+  expect($('[data-manage-get] [data-get-floor]')!.getAttribute('data-get-floor')).toBe('f0');
+});
+
 it('관리 머리에 「3D 지도 올리기」 단추 없음 (팀장 12/02 12:16 「거기 위치가 아니야」 · 새 자리는 시안 컨펌 뒤)', async () => {
   await open();
   expect($('[data-new-cloud]')).toBeNull();

@@ -1289,7 +1289,7 @@ export const EN: Record<string, string> = {
   '등록하면 목록에 썸네일과 3D 보기가 바로 생깁니다.': 'The list shows its thumbnail and 3D view right after registering.', '파일이 없으면 등록 뒤 스캔 화면으로 이어집니다.': 'Without a file, the scan screen opens after registering.',
   '첫 지도 만들기': 'Make the first map', '로봇으로 스캔하거나 왼쪽에 지도 파일을 놓습니다': 'Scan with a robot or drop a map file on the left', '등록하고 스캔하기': 'Register and scan',
   '지도 받기': 'Download map', '고른 층의 지금 지도를 파일로 받습니다. 올리기는 「현장 추가」 와 지도 없는 층에서 합니다.': 'Download the current map of the chosen floor. Upload from Add site or a floor without a map.',
-  '고르기에서 지도가 있는 층을 누르면 여기서 그 지도를 받습니다.': 'Choose a floor with a map in Pick to download it here.', '평면도': 'Floor plan',
+  '가운데에서 지도가 있는 층을 누르면 여기서 그 지도를 받습니다.': 'Choose a floor with a map in the middle list to download it here.', '지도를 만든 뒤 받을 수 있습니다.': 'You can download it after the map is made.', '평면도': 'Floor plan',
   '실측 지도 없이 시험할 지형을 새 지도로 만듭니다.': 'Make a test terrain as a new map without a measured map.', '어떤 로봇으로 스캔할까요': 'Which robot should scan?', '파일을 받지 못했습니다.': 'Could not download the file.',
   '등록 미리 보기': 'Registration preview',
   '등록 결과를 확인하지 못했습니다. 관리 목록에서 현장을 확인하세요.': 'Could not confirm the registration. Check the site in the Manage list.',
