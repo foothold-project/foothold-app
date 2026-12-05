@@ -375,11 +375,16 @@ def test_setup_runtime_attaches_voice_with_session_actor(monkeypatch):
     monkeypatch.setenv('FOOTHOLD_VOICE_NAME', '풋홀드')
     calls, closed = [], []
 
-    def attach(hub, env, *, token, ws_url, actor=None, loop=None):
+    replies = []
+
+    def attach(hub, env, *, token, ws_url, actor=None, loop=None, app_reply=None):
         calls.append((hub, env.get('FOOTHOLD_VOICE_NAME'), token, ws_url, actor))
+        replies.append(app_reply)
         return NS(close=lambda: closed.append(True))
     client = run_setup(monkeypatch, attach)
     assert len(calls) == 1
+    assert replies[0] is not None and replies[0]('done') is False  # 대답을 앱으로 (기본 body 면 본체로)
+    assert client.session.voice_reply_routing is True
     hub, name, token, url, actor = calls[0]
     assert hub is None and name == '풋홀드'
     assert token == credentials().link.token and url == credentials().link.url
