@@ -511,6 +511,7 @@ class Runner:
         self.battery_min = None  # 마지막 배터리 알림 뒤 가장 낮았던 % (충전 시작을 가름)
         self.battery_peak = None  # 충전 중 가장 높았던 % (충전 중이 아니면 None)
         self.scan_started_at = None  # 마지막 스캔 시작 말 때 (그 Classic 걸음 말은 내지 않음)
+        self.scan_prep_at = None  # 스캔 준비 (wait · prep) 가 시작된 때 · 시작 말을 내면 지움
         # 실기 (attach): 소리는 따로 실. 시험의 기본은 같은 실 (소리 차례를 바로 본다).
         self.speaker = Speaker(io.play, self._played, getattr(io, 'interrupt', None)) if speaker_thread else None
         # 알림 말은 받아쓰기를 기다리지 않는다 (Go2 X 12/03 14:45: 로봇 안 받아쓰기 13.4 s 동안 마이크 실이 막혀 Sport 말이
@@ -732,13 +733,18 @@ class Runner:
         if not real:
             return ()
         start = now.get('scan') == 'on' and prev.get('scan') != 'on'
-        recent = self.now() - self.cue_at.get('gait-classic', float('-inf')) < SCAN_CLASSIC_S
+        if now.get('scan') in ('wait', 'prep') and prev.get('scan') not in ('wait', 'prep'):
+            self.scan_prep_at = self.now()   # 이 스캔의 준비 (Classic 바꾸기 · 위치 맞추기) 가 시작된 때
+        said = self.cue_at.get('gait-classic', float('-inf'))
+        # Classic 말을 이 스캔 준비 중에 이미 했으면 (준비가 8 초를 넘어도) 「지도 스캔을 시작하세요.」 만
+        recent = self.now() - said < SCAN_CLASSIC_S or (self.scan_prep_at is not None and said >= self.scan_prep_at)
         if start:
             self.scan_started_at = self.now()
+            self.scan_prep_at = None
         done = prev.get('scan') == 'on' and now.get('scan') == 'saving'
         # 되돌릴 모드는 스캔 중 (앞 조각) 에 본 값: 되돌리기가 빨리 끝나 지금 조각에서 지워졌어도 말이 바뀐 몸과 맞음
         back = bool(prev.get('scan_back'))
-        ended = prev.get('scan') in ('wait', 'on') and now.get('scan') is None  # 취소 · 실패 (저장 아님)
+        ended = prev.get('scan') in ('wait', 'prep', 'on') and now.get('scan') is None  # 취소 · 실패 (저장 아님)
         return (('scan-start', start and not recent), ('scan-go', start and recent),
                 ('scan-done', done and not back), ('scan-done-restore', done and back),
                 ('scan-restore', ended and back),

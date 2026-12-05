@@ -125,13 +125,16 @@ def run_cues(session):
 
 def scan_phase(session):
     """스캔 알림 말 (팀장 12/03 19:55) 이 보는 지도 길 단계. 'wait': start 를 받고 Classic (2010) 확인을 기다림 (아직 말 없음).
-    'on': 지도 길이 start 를 받아 스캔 중 (Classic 확인 뒤). 'saving': 저장 요청을 받음 (후처리). 그 밖 None."""
+    'prep': 지도 길이 start 를 받았지만 Point-LIO 를 다시 켜 위치를 맞추는 중 (몸이 멈춰 있어야 함 · 아직 쌓은 칸 없음).
+    'on': 첫 칸을 쌓아 실제로 스캔 중 (팀장 12/05 18:11 · 12/06 05:59: 「시작하세요」 는 준비가 된 그 순간에. 맞추는 중에 말하면
+    사람이 걷기 시작해 「위치를 맞추는 동안 로봇이 움직였습니다」 로 실패하거나 화면만 보고 기다림). 한 번 쌓은 세션은 중간
+    Point-LIO 재시작 · 잠시 멈춤에도 'on' 그대로. 'saving': 저장 요청을 받음 (후처리). 그 밖 None."""
     try:
         if getattr(session, 'scan_start', None) is not None:
             return 'wait'
         onboard = session.mapping.onboard
         if onboard.scanning():
-            return 'on'
+            return 'on' if onboard.core.cells else 'prep'
         # 저장 요청을 받음: 서버 GLIM 후처리 길은 같은 저장 처리에서 SAVING 을 GLIM_SERVER_POST (UNKNOWN) 로 바꾸므로
         # 상태 글자가 아니라 save_requested 로 본다 (Codex 12/03 20:27 반려 1). 취소 · 실패는 아님
         if (onboard.core.status in ('SAVING', 'SAVED') or getattr(onboard, 'save_requested', None) is not None

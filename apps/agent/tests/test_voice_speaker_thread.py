@@ -321,6 +321,20 @@ def test_scan_start_after_a_classic_cue_says_only_the_scan_part(tmp_path):
     r.close()
 
 
+def test_scan_start_cue_waits_for_the_first_cells_not_the_start_frame(tmp_path):
+    """팀장 12/05 18:11 · 12/06 05:59: 「지도 스캔을 시작하세요」 는 위치 맞추기 (Point-LIO 다시 켜기 · 멈춤 확인) 가 끝나
+    첫 칸이 쌓인 때 ('prep' → 'on'). 준비 중에 이미 Classic 말을 했으면 준비가 8 초를 넘어도 시작 말만 (되풀이 없음)."""
+    r, io, actor, step = real_rig(tmp_path, ['scan-start', 'scan-go', 'gait-classic'])
+    assert step(scan='wait') == []
+    assert step(scan='prep') == []                                           # 위치 맞추는 중: 아직 「시작하세요」 없음
+    r.scan_prep_at, r.cue_at['gait-classic'] = r.now() - 30, r.now() - 20    # 준비 중 Classic 말 · 20 초 전
+    assert step(clear=False, scan='on') == ['scan-go']
+    assert step(scan=None) == []
+    assert step(scan='prep') == []                                           # 이미 Classic 이던 로봇: Classic 말 없음
+    assert step(scan='on') == ['scan-start']
+    r.close()
+
+
 def test_scan_cues_are_silent_off_the_real_install_path(tmp_path):
     r, io, actor = rig(tmp_path, ['scan-start', 'scan-done'])
     io.gate.set()

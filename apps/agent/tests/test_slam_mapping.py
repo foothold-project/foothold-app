@@ -975,6 +975,7 @@ def test_server_glim_save_reads_as_scan_saving_for_the_voice(tmp_path):
         assert scan_phase(session) is None
         start=command();rt.command(start);rt.step()
         wait_for(lambda:rt.services.status=='STARTED')
+        assert scan_phase(session)=='prep'   # 첫 칸 전 (위치 맞추는 중) 에는 「시작하세요」 를 내지 않음 (12/06)
         rt.receive(FRONTEND,pose(stamp=2));rt.receive(CLOUD,cloud(stamp=2));rt.step()
         assert rt.core.status=='RUNNING' and scan_phase(session)=='on'
         rt.command(command('save',start));rt.step()
