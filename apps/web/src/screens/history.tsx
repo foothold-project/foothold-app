@@ -19,6 +19,7 @@ import { TOAST_LEAVE_MS, TOAST_MS, isleLine, readLocalBell, useIslandFeed, useIs
 import { latchNoteBody, latchNoteTitle } from '../stopcopy';
 import { soundFor } from '../alertsound';
 import { phoneNotifyNotes } from '../phonenotify';
+import { RELOAD_MS, transient } from './field-settings';
 // PC 기록 화면(시안 u8)은 기록 탭을 열 때 받는다(11-29 가볍게: 머리줄 알림 종 Bell 이 이 파일에 있어 관제 묶음에 실림)
 const HistoryU8 = later(() => import('./historyu8').then((m) => m?.HistoryU8), ['history']);
 import { PhoneHistory } from './phonehistory';
@@ -230,10 +231,11 @@ export const why = (e: ApiFail) => (e.status === 404 ? `${e.message} 로봇 담�
 export function useEvents(f: Filter, cancel: AbortSignal | undefined, limit: number, off = false, page?: number, at?: number) {
   const [items, setItems] = useState<Ev[]>([]), [next, setNext] = useState<string | null>(null), [busy, setBusy] = useState(true), [err, setErr] = useState<ApiFail | null>(null);
   const [total, setTotal] = useState<number | null>(null);   // 서버가 센 이 필터의 전체 수(cursor 없이 받을 때 · 옛 서버는 없음)
-  const seq = useRef(0), fkey = off ? 'off' : `${params(f)?.toString() ?? 'bad'}|${limit}`, key = page === undefined ? fkey : `${fkey}#${page}@${at ?? ''}`, counted = useRef('');
+  const seq = useRef(0), retry = useRef<{ timer?: ReturnType<typeof setTimeout>; k: number }>({ k: 0 }), fkey = off ? 'off' : `${params(f)?.toString() ?? 'bad'}|${limit}`, key = page === undefined ? fkey : `${fkey}#${page}@${at ?? ''}`, counted = useRef('');
   const ask = () => { const q = params(f); if (q) { q.set('limit', String(limit)); const o = at ?? (page ? page * limit : 0); if (o) q.set('offset', String(o)); } return q; };
   const load = (cursor?: string) => {
     const n = ++seq.current, q = ask();
+    clearTimeout(retry.current.timer);
     if (!cursor) { setItems([]); setNext(null); if (counted.current !== fkey) setTotal(null); }   // 다른 필터의 목록 · 수를 이 필터 결과처럼 보이지 않게(같은 필터 다른 쪽이면 수는 그대로)
     if (off) { setErr(null); setBusy(false); return; }
     if (!q) { setErr(BAD_DAY); setBusy(false); return; }
@@ -241,11 +243,16 @@ export function useEvents(f: Filter, cancel: AbortSignal | undefined, limit: num
     setBusy(true); setErr(null);
     api.events(q, cancel).then(shape(isEvents)).then((r) => {
       if (n !== seq.current) return;
+      retry.current.k = 0;
       setItems((old) => (cursor ? [...old, ...r.items] : r.items)); setNext(r.next_cursor); setBusy(false);
       if (!cursor) { setTotal(typeof r.total === 'number' ? r.total : null); counted.current = fkey; }
-    }, (e: ApiFail) => { if (n !== seq.current || e.code === 'CANCELED') return; setErr(e); setBusy(false); });   // 더 받기 실패면 받은 목록·cursor 그대로(다시 시도)
+    }, (e: ApiFail) => {
+      if (n !== seq.current || e.code === 'CANCELED') return; setErr(e); setBusy(false);   // 더 받기 실패면 받은 목록·cursor 그대로(다시 시도)
+      // 서버 바쁨 (503 · 시간 초과 · 끊김) 이면 안내를 띄운 채 1·2·4·8·10 s 뒤 같은 쪽을 저절로 다시 받는다 (앱 공통 field-settings useLoad · 12/06 06:19 팀장 기록 탭)
+      if (transient(e)) retry.current.timer = setTimeout(() => { if (n === seq.current) load(cursor); }, RELOAD_MS[Math.min(retry.current.k++, RELOAD_MS.length - 1)]);
+    });
   };
-  useEffect(() => { load(); }, [key]);
+  useEffect(() => { retry.current.k = 0; load(); return () => { seq.current++; clearTimeout(retry.current.timer); }; }, [key]);
   /** 목록을 비우지 않고 첫 쪽(쪽 넘김이면 그 쪽)만 다시 받아 같은 사건은 새 값으로 · 새 사건은 앞에 (클립이 막 생긴 줄 바꾸기 · 깜빡임 없음) */
   const refresh = () => {
     const n = seq.current, q = ask();
