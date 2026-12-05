@@ -1459,6 +1459,8 @@ def create_app(settings: Settings | None = None):
     events_api.install(app, DB, Identity, fail)
     from . import records
     records.install(app, DB, Identity, fail, authorize)
+    from . import live_splat
+    live_splat.install(app, DB, Identity, fail, authorize)   # 지도 없는 실기 지도 칸의 카메라 3DGS 배경 (팀장 12/05 22:40)
     from . import mission_reports
     mission_reports.install(app, DB, Identity, fail)
     notifications.install(app, DB, Identity, fail)
