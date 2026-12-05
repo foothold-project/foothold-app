@@ -249,6 +249,22 @@ describe('3D 모형 받기 · 실패 경로', () => {
     await click($('[data-open-map]')); await click(pick('3D'));
     expect($('[data-map3d] [data-home]')).not.toBeNull(); expect($('[data-map3d]')!.textContent).not.toContain('비스듬히'); expect($('[data-map3d-legend]')).not.toBeNull();   // 시점 단추 = 관제와 같은 「전체 보기」 칩 하나(팀장 12/03 22:30)
   });
+  it('스캔 판 GLB 에 점 · 면 두 덩어리(slam_points · slam_mesh) → 미리 보기 · 3D 보기 모두 「점 · 면」 고르기, 처음은 점, 면을 누르면 면만 보임', async () => {
+    const g = new THREE.Group(), pts = new THREE.Points(new THREE.BufferGeometry()), mesh = new THREE.Mesh(new THREE.BoxGeometry(4, 0.1, 3));
+    pts.name = 'slam_points'; mesh.name = 'slam_mesh'; g.add(pts, mesh);
+    fake.on = true; fake.scene = g;
+    serve(signedIn(KIM, 'v2', { 'GET /map-versions/v2/model': { status: 200, body: {} } })); await open(false);
+    const pv = box.querySelector('[aria-label="미리 보기"]')!;
+    const face = pv.querySelector('[data-map3d-face]')!;
+    expect(face.getAttribute('data-map3d-face')).toBe('points'); expect([pts.visible, mesh.visible]).toEqual([true, false]);
+    await click([...face.querySelectorAll('[role="button"]')].find((b) => b.textContent === '면')!);
+    expect(face.getAttribute('data-map3d-face')).toBe('mesh'); expect([pts.visible, mesh.visible]).toEqual([false, true]);
+  });
+  it('점만 든 모형(지금까지의 판)은 점 · 면 고르기가 없음', async () => {
+    fake.on = true; fake.scene = new THREE.Group();
+    serve(signedIn(KIM, 'v2', { 'GET /map-versions/v2/model': { status: 200, body: {} } })); await open(false);
+    expect(box.querySelector('[data-map3d-face]')).toBeNull();
+  });
   it('미리 보기 서버 모형이 404 면 그 판은 2D 그림', async () => {
     serve(signedIn(KIM, 'v2', { 'GET /map-versions/v2/model': err(404, 'MODEL_NOT_FOUND', '모형이 없습니다.') })); await open(false);
     const pv = box.querySelector('[aria-label="미리 보기"]')!;
