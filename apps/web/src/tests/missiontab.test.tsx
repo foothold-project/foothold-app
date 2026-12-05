@@ -572,14 +572,15 @@ describe('임무 탭(W2)', () => {
     expect(new Date(q.get('end')!).getTime() - new Date(q.get('start')!).getTime()).toBeGreaterThan(0);
     const row = (id: string) => $<HTMLButtonElement>(`[data-robot="${id}"]`)!;
     // B4 s1: 세 줄 칸 · 넘길 것이 있으면 두 대 + 셋째 줄 자리에 쪽 넘김(단위 5 · 팀장 12/03 「아래 고정」)
-    expect($$('[data-robot]').map((b) => b.dataset.robot)).toEqual(['r1', 'r2']);
+    // 고를 수 있게 붙은 로봇 먼저(비었음 · 충전) → 바쁨 → 연결 전(MISSIONTAB-0608)
+    expect($$('[data-robot]').map((b) => b.dataset.robot)).toEqual(['r1', 'r4']);
     expect($('[data-turn="로봇"] [data-page]')!.textContent).toBe('1 / 2');
     expect(row('r1').disabled).toBe(false); expect(row('r1').textContent).toContain('비어 있음'); expect(row('r1').textContent).toContain('86 %');
-    expect(row('r2').disabled).toBe(true); expect(row('r2').textContent).toContain('가스 점검'); expect(row('r2').textContent).toContain('14:30까지');
-    await click($('[aria-label="로봇 다음 쪽"]'));
-    expect($$('[data-robot]').map((b) => b.dataset.robot)).toEqual(['r3', 'r4']);
-    expect(row('r3').disabled).toBe(false); expect(row('r3').textContent).toContain('연결 전');   // 연결 전도 일정엔 고름(팀장 15:54 「어떤 로봇이든 끝까지」 · 시작 때 끊겨 있으면 서버 MISSED) · 한 번도 연결된 적 없는 로봇(관제 칩과 같은 robotStatus)
     expect(row('r4').disabled).toBe(false); expect(row('r4').textContent).toContain('충전 중');
+    await click($('[aria-label="로봇 다음 쪽"]'));
+    expect(row('r2').disabled).toBe(true); expect(row('r2').textContent).toContain('가스 점검'); expect(row('r2').textContent).toContain('14:30까지');
+    expect($$('[data-robot]').map((b) => b.dataset.robot)).toEqual(['r2', 'r3']);
+    expect(row('r3').disabled).toBe(false); expect(row('r3').textContent).toContain('연결 전');   // 연결 전도 일정엔 고름(팀장 15:54 「어떤 로봇이든 끝까지」 · 시작 때 끊겨 있으면 서버 MISSED) · 한 번도 연결된 적 없는 로봇(관제 칩과 같은 robotStatus)
     // 시각을 바꾸면 그 시각으로 다시 묻는다
     await setTime('end', '23:50'); await setTime('start', '09:30');
     expect(new Date(last(calls.filter((c) => c.path === '/robots/availability'))!.q.get('start')!).getTime()).toBe(new Date(at(9, 30)).getTime());
@@ -1119,7 +1120,7 @@ describe('임무 탭(W2)', () => {
     await click($('[data-robot="r1"]')); await click($('[data-mode="START"]'));
     expect($('[data-est-why]')!.textContent).toContain('예상을 받지 못했습니다');
     expect($<HTMLButtonElement>('[data-schedule-add]')!.disabled).toBe(true);
-    expect($('[data-add-why]')!.textContent).toContain('예상');
+    expect($('[data-add-why]')).toBeNull();   // 까닭은 한 줄(MISSIONTAB-0608 · 두 줄이 칸을 넘쳐 스크롤바)
     srv.est = { ...EST, eta: at(8, 50) };
     await click($('[data-mode="Classic"]'));
     expect($<HTMLButtonElement>('[data-schedule-add]')!.disabled).toBe(false);
