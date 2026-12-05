@@ -167,6 +167,15 @@ export const mapTabSite = (s: MapSite): MapSite | null => {
     && (!has || (b as { demo?: boolean }).demo === true));
   return bs.length ? { ...s, buildings: bs } : null;
 };
+/** 지도 탭 왼쪽 「시뮬레이션」 묶음에 드는 시뮬 세계(팀장 12/05 18:33 승인 · 지형 코스 · 장애물 = 시뮬 만들기 「장애물」 의 경기장 · 무너진 집).
+ *  데모가 아니어도 지도 탭 목록에 보인다. 새 작업 · 데모 판 규칙(mapTabSite)은 그대로 */
+export const SIM_RAIL_WORLDS = new Set(['terrain_course', 'obstacle_arena', 'collapsed_house_v2']);
+export const mapRailSite = (s: MapSite): MapSite | null => {
+  const base = mapTabSite(s);
+  if (purposeOf(s) === 'REAL') return base;
+  const bs = s.buildings.filter((b) => base?.buildings.some((x) => x.id === b.id) || SIM_RAIL_WORLDS.has(b.sim_world_id?.split('/')[0] ?? ''));
+  return bs.length ? { ...s, buildings: bs } : null;
+};
 /** 새 작업에는 지도 탭의 승인된 층을 쓴다. 데모 현장도 실제 현장과 같은 규칙(서버 목록 순서 그대로 · 팀장 11/30 11:21).
  *  같은 승인 판을 가리키는 층은 한 번만(먼저 나온 층 · 실패 47 충전 자리 층 목록에 같은 지도가 두 번) */
 export function approvedMapPlaces(places: Place[]) {
