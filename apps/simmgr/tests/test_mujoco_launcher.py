@@ -728,3 +728,18 @@ def test_terrain_course_full_start_matches_the_catalogue_world_with_its_floor():
     from apps.simmgr.mujoco_launcher import full_start
     assert full_start('terrain_course/f1') and full_start('terrain_course')
     assert not full_start('factory_site/f1') and not full_start('terrain')
+
+
+def test_sim_agent_gets_the_hipan_canon_folder_by_default(tmp_path, monkeypatch):
+    """12/05 Codex final4 막음 1: 설정 없이 띄운 시뮬도 START 목표 길에 HiPAN 정본 폴더. 준 값이 이기고, 폴더가 없으면 넣지 않는다."""
+    from apps.simmgr import mujoco_launcher as ml
+    cfg = settings(tmp_path)
+    canon = tmp_path/'hipan-m3200-onnx'
+    canon.mkdir()
+    monkeypatch.setattr(ml, 'HIPAN_DEFAULT', str(canon))
+    assert 'FH_HIPAN_MODEL' in ml.SIM_KEYS
+    assert MujocoLauncher(cfg, env={'FH_SIM_SRC': str(tmp_path)}).base_env['FH_HIPAN_MODEL'] == str(canon)
+    given = MujocoLauncher(cfg, env={'FH_SIM_SRC': str(tmp_path), 'FH_HIPAN_MODEL': '/given/model'})
+    assert given.base_env['FH_HIPAN_MODEL'] == '/given/model'
+    monkeypatch.setattr(ml, 'HIPAN_DEFAULT', str(tmp_path/'missing'))
+    assert 'FH_HIPAN_MODEL' not in MujocoLauncher(cfg, env={'FH_SIM_SRC': str(tmp_path)}).base_env

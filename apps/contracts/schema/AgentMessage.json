@@ -318,6 +318,35 @@
           "default": null,
           "title": "Marks"
         },
+        "nav": {
+          "anyOf": [
+            {
+              "enum": [
+                "hipan",
+                "grid"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Nav"
+        },
+        "nav_why": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_]{1,48}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Nav Why"
+        },
         "path": {
           "anyOf": [
             {

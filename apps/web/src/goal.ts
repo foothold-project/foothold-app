@@ -19,6 +19,7 @@ export type GoalAsk = { frame: GoalFrame; map_version_id: string | null; floor_i
 export type Goal = GoalAsk & {
   id: string; robot: string; state: GoalState; reason: string | null; why: string | null;
   path: [number, number][] | null; remaining: number | null; policy: string | null;
+  /** 판 1.5: 에이전트가 고른 목표 길 항법(hipan · grid)과 까닭(nav_why). 옛 서버 · 에이전트는 없음 */ nav?: string | null; navWhy?: string | null;
   /** 점 목록 · 지금 가는 점 · 이어 붙인 요청 id · 이어 붙임 거절 글(섬 한 줄 GOAL_END_MS 동안) */ marks: GoalMark[]; index: number; reqs: string[]; note: { text: string; at: number } | null;
   /** 상태가 바뀐 때(ms) · 보낼 때의 STOP 차례 · 조종권 */ at: number; stopN: number | null; lease: string;
 };
@@ -53,6 +54,17 @@ export const GOAL_REASON: Record<string, string> = {
   BAD_GOAL_OUTPUT: '목표 값 이상 · 멈춤',
   LINK_LOST: '연결 끊김 · 목표 멈춤',   // 가는 중 연결 끊김(mai 01:59): 잠금 없음 · 조종권 그대로 · 다시 붙어도 저절로 가지 않음 · 새로 찍어야 함   // 정책 목표 출력이 범위 밖 · NaN(app-lx 01:41): 선 채 · 잠금 없음 · 조종권 그대로 · 막대 입력 바로 됨
 };
+/** 판 1.5(HiPAN 묶음 12/05): START 목표가 HiPAN 대신 격자 길로 가는 까닭 한 줄. AME-2 · 직접 조종은 원래 격자라 말하지 않음 */
+export function navLine(nav: string | null | undefined, why: string | null | undefined): string | null {
+  if (nav !== 'grid' || !why || !why.startsWith('hipan_') || why.startsWith('hipan_gait_')) return null;
+  const cause = why === 'hipan_not_installed' ? 'HiPAN 모델 없음'
+    : why === 'hipan_sha_mismatch' ? 'HiPAN 모델 판 다름'
+    : why.startsWith('hipan_load_') ? 'HiPAN 모델 못 읽음'
+    : why === 'hipan_no_map' ? 'HiPAN 지도 없음'
+    : why === 'hipan_stall' ? 'HiPAN 진척 없음'
+    : 'HiPAN 관측 없음';   // hipan_obs · hipan_obs_missing · hipan_obs_unwired_real
+  return `격자 길 (${cause})`;
+}
 /** 이어 붙인 요청이 failed 로 끝남(판 1.3 · 그 요청 goal_id): 가는 목록은 그대로 · 글만 이 표가 먼저 */
 export const GOAL_APPEND_REASON: Record<string, string> = { LEASE_LOST: '조종권 바뀜' };
 /** 남은 거리 한 줄(옛 「찍은 곳으로 가는 중 · … m」 은 소수 한 자리) · 점이 둘 이상이면 「목표점 2/3 · 남은 X.X m」(조정 01:12 · 짧게) */
@@ -161,6 +173,7 @@ export function onGoalFrame(m: unknown) {
   const drop = st === 'moving' && reason && Array.isArray(f.marks) ? marks.slice(got).find((m) => m.req)?.req : undefined;
   put({ ...g, state: st, reason, path: path ?? g.path, remaining: rem ?? (st === 'moving' ? g.remaining : null),
     policy: typeof f.policy === 'string' ? f.policy : g.policy, at: g.state === st ? g.at : performance.now(), index, note,
+    nav: typeof f.nav === 'string' ? f.nav : g.nav ?? null, navWhy: typeof f.nav === 'string' ? (typeof f.nav_why === 'string' ? f.nav_why : null) : g.navWhy ?? null,
     marks: drop ? marks.filter((m, i) => i < got || m.req !== drop) : marks, reqs: drop ? g.reqs.filter((x) => x !== drop) : g.reqs });
 }
 /** 받은 marks(판 1.2): 틀린 줄은 버리고, 아직 서버가 모르는 이어 붙인 점(화면에 먼저 둔 pending)은 끝에 남김 */
@@ -200,7 +213,11 @@ export function goalLine(g: Goal | null, now = performance.now()): { text: strin
   switch (g.state) {
     case 'sent': return { text: GOAL_TEXT.planning, tone: 'lease' };
     case 'planning': return { text: g.reason === 'POSTURE' ? GOAL_TEXT.posture : GOAL_TEXT.planning, tone: 'lease' };
-    case 'moving': return g.note && now - g.note.at < GOAL_END_MS ? { text: g.note.text, tone: 'caution' } : { text: movingText(g.remaining, g.index, g.marks.length), tone: 'lease' };
+    case 'moving': {
+      if (g.note && now - g.note.at < GOAL_END_MS) return { text: g.note.text, tone: 'caution' };
+      const nav = navLine(g.nav, g.navWhy);   // HiPAN 모델 없음 등으로 격자 길: 가는 줄 뒤에 까닭을 붙인다
+      return { text: nav ? `${movingText(g.remaining, g.index, g.marks.length)} · ${nav}` : movingText(g.remaining, g.index, g.marks.length), tone: 'lease' };
+    }
   }
   if (now - g.at >= GOAL_END_MS) return null;
   if (g.state === 'arrived') return { text: GOAL_TEXT.arrived, tone: 'done' };

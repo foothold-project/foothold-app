@@ -3,6 +3,7 @@
 가짜 몸 (Hub Core 출력을 적분한 외바퀴) 과 합성 층 지도만. MuJoCo · 서버 · 로봇 없음.
 """
 import math
+from pathlib import Path
 from concurrent.futures import Future
 
 import pytest
@@ -475,3 +476,65 @@ def test_hipan_without_child_observation_falls_back_to_grid_and_says_why(h, monk
         run(h, 4000, until=lambda: not h.goal.active)
     assert states(h)[-1]['state'] == 'arrived'
     assert any('nav=grid why=hipan_obs_missing' in r.getMessage() for r in caplog.records)
+
+
+# ---- 12/05 Codex final4 막음 1: 실제 정본 묶음 · 모델 없음의 까닭이 화면까지 ----
+CANON_DIR = '/home/jay/data/foothold/hipan-m3200-onnx'   # apps/simmgr/mujoco_launcher.HIPAN_DEFAULT
+
+
+def goal_nav_pings(h):
+    """서버가 ping features 에 goal_nav 를 알린 연결 (판 1.5 서버)."""
+    receive = h.observer.receive
+    h.observer.receive = lambda f: receive({**f, 'features': ['metrics', 'gait_message', 'goal_nav']} if f.get('t') == 'ping' else f)
+
+
+@pytest.mark.skipif(not (Path(CANON_DIR) / 'hipan-ctrl-m3200.onnx').is_file(), reason='HiPAN 정본 묶음이 없는 기기')
+def test_real_canon_bundle_is_chosen_for_a_start_goal_not_a_stand_in(h, monkeypatch, caplog):
+    """대역 없이: 정본 폴더 (sha 대조) 로 START 목표가 nav=hipan, 실제 망 (Actor) 이 속도를 낸다. 화면 프레임에 nav=hipan."""
+    import logging
+    from foothold_agent.policy import hipan
+    monkeypatch.setattr(hipan, '_loaded', None)
+    monkeypatch.setenv('FH_HIPAN_MODEL', CANON_DIR)
+    monkeypatch.setattr(Body, 'nav', property(lambda b: (NAV, b.h.clock.t)), raising=False)
+    goal_nav_pings(h)
+    with caplog.at_level(logging.INFO, logger='foothold_agent.policy.hipan'):
+        goal(h)
+        outs = run(h, 100)
+    actor = h.goal._hipan[0]
+    assert type(actor) is hipan.Actor and actor.kind in ('onnx', 'numpy')
+    assert isinstance(h.goal.goal['follower'], hipan.HipanFollower) and h.goal.goal['follower'].ticks > 0
+    assert any(abs(o[0]) + abs(o[2]) > 0 for o in outs)   # 실제 망 출력이 걸음 명령으로
+    lines = [r.getMessage() for r in caplog.records]
+    assert any('nav=hipan why=ok canon=hipan-ctrl-m3200@d6c96853195e' in m for m in lines)
+    assert not any('nav=grid' in m for m in lines)
+    moving = [s for s in h.sent if s['state'] == 'moving']
+    assert moving and all(s['nav'] == 'hipan' and s['nav_why'] == 'ok' for s in moving)
+
+
+def test_missing_bundle_goes_grid_and_the_screen_gets_why(h, monkeypatch, caplog):
+    """모델이 없으면 지금처럼 격자 길로 도착하고, NAV_SELECT 와 goal.state nav_why 로 까닭을 남긴다."""
+    import logging
+    from foothold_agent.policy import hipan
+    monkeypatch.setattr(hipan, '_loaded', None)
+    monkeypatch.setenv('FH_HIPAN_MODEL', '/nonexistent/hipan')
+    goal_nav_pings(h)
+    with caplog.at_level(logging.INFO, logger='foothold_agent.policy.hipan'):
+        goal(h)
+        run(h, 4000, until=lambda: not h.goal.active)
+    got = states(h)
+    assert got[-1]['state'] == 'arrived'
+    assert all(s['nav'] == 'grid' and s['nav_why'] == 'hipan_not_installed' for s in got)
+    assert any('nav=grid why=hipan_not_installed' in r.getMessage() for r in caplog.records)
+
+
+def test_old_server_never_gets_the_nav_fields(h, monkeypatch):
+    """ping features 에 goal_nav 가 없는 (옛) 서버로는 nav · nav_why 를 빼고 보낸다 (extra=forbid 로 거절되지 않게)."""
+    from foothold_agent.policy import hipan
+    monkeypatch.setattr(hipan, '_loaded', None)
+    monkeypatch.setenv('FH_HIPAN_MODEL', '/nonexistent/hipan')
+    goal(h)
+    run(h, 4000, until=lambda: not h.goal.active)
+    h.observer.receive({'t': 'ping'})   # 남은 goal.state 를 서버 쪽으로 내보낸다 (Observer._finish)
+    sent = h.sent
+    assert sent and sent[-1]['state'] == 'arrived'
+    assert not any('nav' in s or 'nav_why' in s for s in sent)

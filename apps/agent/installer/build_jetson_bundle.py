@@ -37,6 +37,23 @@ def download(url, target, expected):
         raise ValueError('upstream input SHA256 mismatch')
 
 
+def copy_hipan(source, bundle, lock):
+    """HiPAN 상위 항법 정본 (ctrl m3200, foothold-lab#555) 두 파일을 lock 해시 그대로 묶음 models/ 에 싣는다 (Codex final4 막음 1).
+    망 밖 저장본이라 내려받지 않고 --hipan-model 폴더 (또는 FH_HIPAN_MODEL) 에서 복사한다. 없거나 해시가 다르면 묶음을 만들지 않는다."""
+    rows = lock.get('hipan', [])
+    if rows and not source:
+        raise ValueError('HiPAN model folder required (--hipan-model or FH_HIPAN_MODEL)')
+    for row in rows:
+        origin = Path(source)/Path(row['path']).name
+        if not origin.is_file() or digest(origin) != row['sha256']:
+            raise ValueError('HiPAN model missing or SHA256 mismatch: '+str(origin))
+        target = bundle/row['path']
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(origin.read_bytes())
+        if digest(target) != row['sha256']:
+            raise ValueError('HiPAN model copy SHA256 mismatch')
+
+
 def audit_wheels(wheels, lock, scratch):
     """Check cp310 target dependency closure and ELF, without loading a .so."""
     from pip._vendor.packaging.markers import default_environment
@@ -86,13 +103,16 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True, help='new ignored directory under runs/')
     parser.add_argument('--build', action='store_true')
+    parser.add_argument('--hipan-model', default=os.environ.get('FH_HIPAN_MODEL', ''),
+                        help='HiPAN ctrl m3200 폴더 (hipan-ctrl-m3200.onnx · -weights.npz, lock 해시와 같아야 함)')
     args = parser.parse_args(argv)
     try:
         output = args.output.absolute()
         if output != output.resolve() or not output.is_relative_to(REPO/'runs') or output.exists():
             raise ValueError('new real directory under this checkout runs/ required')
         if not args.build:
-            print('Plan: pinned official ARM64/cp310 wheels + three pinned DDS/SDK sources + tracked agent source; no install.')
+            print('Plan: pinned official ARM64/cp310 wheels + three pinned DDS/SDK sources + tracked agent source'
+                  ' + locked HiPAN model; no install.')
             return 0
         if subprocess.check_output(['git', 'status', '--porcelain', '--', 'apps/agent'], cwd=REPO):
             raise ValueError('commit agent changes before creating the source bundle')
@@ -124,6 +144,7 @@ def main(argv=None):
         for row in lock.get('models', []):
             (bundle/row['path']).parent.mkdir(parents=True, exist_ok=True)
             download(row['url'], bundle/row['path'], row['sha256'])
+        copy_hipan(args.hipan_model, bundle, lock)   # START 목표 길 HiPAN (설치가 FH_HIPAN_MODEL 로 가리킨다)
         audit = audit_wheels(bundle/'wheels', lock, output/'elf-audit.so')
         (bundle/'PROVENANCE.json').write_text(json.dumps(dict(agent_commit=commit,
             agent_source_sha256=digest(output/'agent.tar'), sources=arm.SOURCES,

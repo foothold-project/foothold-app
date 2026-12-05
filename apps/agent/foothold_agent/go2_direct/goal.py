@@ -127,6 +127,7 @@ class RealGoal:
         # hipan_want(bool) -> sink.hipan_obs_wanted (HiPAN 으로 가는 동안만 실행기에 관측을 묻는다)
         self.hipan_obs, self.hipan_want = hipan_obs, hipan_want
         self.navigator, self.source, self._actor, self._hgrid, self._vel = None, 'goal', None, None, None
+        self.nav_why = None
 
     @property
     def active(self):
@@ -193,12 +194,12 @@ class RealGoal:
         if g is not None:
             self.cancel('REPLACED')
         from foothold_agent.policy import hipan
-        self.navigator = hipan.note('goal', goal_id)   # 목표가 있을 때만 HiPAN 자리 (팀장 12/05 19:46), 아직 없으면 grid
+        self.navigator, self.nav_why = hipan.select('goal', goal_id)   # 목표가 있을 때만 HiPAN 자리 (팀장 12/05 19:46), 아직 없으면 grid
         policy = self.policy()
         # 목표가 있을 때만 HiPAN 자리 (팀장 12/05 19:46). 음성 거리 명령이 만든 목표는 source='voice_goal'
         source = frame.get('source') if frame.get('source') in ('voice_goal', 'mission') else 'goal'
         self.source = source
-        self.navigator = self._pick(source, goal_id, kind, frame.get('map_version_id'), policy)
+        self.navigator, self.nav_why = self._pick(source, goal_id, kind, frame.get('map_version_id'), policy)
         if not (s.lease_confirmed and s.holder_type == 'USER' and frame.get('lease_id') == s.lease_id):
             return self._state(goal_id, 'failed', 'LEASE_LOST', policy)
         if s.core.latch:
@@ -338,7 +339,7 @@ class RealGoal:
         """이 목표의 항법. HiPAN 이 올라와 있어도 재료가 없으면 nav=grid 와 까닭을 남긴다."""
         from foothold_agent.policy import hipan
         if hipan.navigator(source) != 'hipan':
-            return hipan.note(source, goal_id)
+            return hipan.select(source, goal_id)
         why = None
         if self.hipan_obs is None:
             why = 'hipan_obs_unwired_real'        # 실행기 관측 길이 없는 세션 (시험 · 예전 판)
@@ -348,7 +349,7 @@ class RealGoal:
             why = 'hipan_gait_' + str(policy)
         elif self.locator is None or self.locator.grid(map_version) is None:
             why = 'hipan_no_map'
-        return hipan.note(source, goal_id, why=why, nav='grid' if why else 'hipan')
+        return hipan.select(source, goal_id, why=why, nav='grid' if why else 'hipan')
 
     def _hipan_follower(self, g):
         if self.navigator != 'hipan' or g['frame'] != 'map':
@@ -364,7 +365,7 @@ class RealGoal:
             if self._hgrid is None or self._hgrid[0] is not grid:
                 self._hgrid = (grid, hipan.HeightGrid(grid))
         except Exception as e:  # 묶음 · 지도 문제: 격자로 (잠그지 않음)
-            self.navigator = hipan.note(self.source, g['id'], why='hipan_load_' + type(e).__name__, nav='grid')
+            self.navigator, self.nav_why = hipan.select(self.source, g['id'], why='hipan_load_' + type(e).__name__, nav='grid')
             return None
         g['hipan'] = True
         self._vel = None
@@ -394,7 +395,7 @@ class RealGoal:
 
     def _grid_fallback(self, g, follower, pose, reason):
         from foothold_agent.policy import hipan
-        self.navigator = hipan.note(self.source, g['id'], why=reason.lower(), nav='grid')
+        self.navigator, self.nav_why = hipan.select(self.source, g['id'], why=reason.lower(), nav='grid')
         g['hipan'] = False
         if self.hipan_want is not None:
             self.hipan_want(False)
@@ -487,6 +488,8 @@ class RealGoal:
                               'state': 'passed' if k < at else 'current' if k == at else 'pending'}
                              for k, p in enumerate(marks)]  # z 는 있을 때만: 판 1.3 서버 (extra=forbid) 가 받게
             body['index'] = min(at, len(marks) - 1)
+            from foothold_agent.policy import hipan
+            body.update(hipan.goal_nav(self.navigator, getattr(self, 'nav_why', None)))
         if self.on_state is None:
             self.outgoing.append(body)
         else:

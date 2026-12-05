@@ -1633,6 +1633,10 @@ GoalReason = Literal['HAND', 'STOP', 'REMOTE', 'LEASE_LOST', 'REPLACED', 'CANCEL
                      'LINK_LOST']
 GoalCancelReason = Literal['HAND', 'STOP', 'REMOTE', 'LEASE_LOST', 'REPLACED', 'CANCELLED']
 GoalPolicy = Literal['factory', 'start', 'ame2']
+# 판 1.5 (12/05 HiPAN 묶음): 목표 길 항법과 까닭. START 는 HiPAN, 모델 없음 · 못 읽음 · 관측 없음 · AME-2 면 격자 (nav_why).
+# 에이전트는 서버 ping features 에 'goal_nav' 가 있는 연결에서만 싣는다 (옛 서버는 모르는 칸을 거절).
+GoalNav = Literal['hipan', 'grid']
+GoalNavWhy = Annotated[str, Field(pattern=r'^[A-Za-z0-9_]{1,48}$')]
 GoalCoordinate = Annotated[float, Field(ge=-10000, le=10000, allow_inf_nan=False)]
 GoalYaw = Annotated[float, Field(ge=-2 * math.pi, le=2 * math.pi, allow_inf_nan=False)]
 GoalMarkState = Literal['passed', 'current', 'pending']
@@ -2573,6 +2577,8 @@ class AgentGoalState(AgentInput):
     policy: GoalPolicy
     marks: list[GoalMark] | None = Field(default=None, max_length=200)  # 판 1.2
     index: Annotated[int, Field(ge=0, le=199)] | None = None
+    nav: GoalNav | None = Field(default=None, exclude_if=lambda v: v is None)  # 판 1.5
+    nav_why: GoalNavWhy | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 AgentMessage = Annotated[AgentHello | AgentState | AgentPing | AgentEvent | AgentRunUpdate | AgentCmdAck | AgentMedia | AgentPhoneRevokeAck | AgentMappingUpdate | AgentVoiceReply | AgentGoalState,
@@ -2635,9 +2641,10 @@ class AgentServerPing(Contract):
     t: Literal['ping'] = 'ping'
     t_server: UTCDateTime
     ping_id: str | None = Field(default=None, max_length=64)
-    # 이 서버가 받는 추가 칸. 'metrics' = AgentState.metrics, 'gait_message' = gait_result.message.
+    # 이 서버가 받는 추가 칸. 'metrics' = AgentState.metrics, 'gait_message' = gait_result.message,
+    # 'goal_nav' = goal.state nav · nav_why.
     # 옛 에이전트는 모르는 칸을 읽지 않는다.
-    features: list[Literal['metrics', 'gait_message']] | None = Field(default=None, max_length=8, exclude_if=lambda v: v is None)
+    features: list[Literal['metrics', 'gait_message', 'goal_nav']] | None = Field(default=None, max_length=8, exclude_if=lambda v: v is None)
 
 
 class AgentStreams(Contract):
@@ -2864,6 +2871,8 @@ class ScreenGoalState(Contract):
     policy: GoalPolicy
     marks: list[GoalMark] | None = None
     index: int | None = None
+    nav: GoalNav | None = Field(default=None, exclude_if=lambda v: v is None)  # 판 1.5 (HiPAN · 격자와 까닭)
+    nav_why: str | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 SimEventKind = Literal['BATTERY_DRAIN', 'OVERHEAT', 'LINK_DROP', 'FALL']

@@ -7,6 +7,7 @@ import subprocess
 import secrets
 
 UNIT = 'foothold-robot.service'
+HIPAN_DIR = 'bundle/models/hipan-ctrl-m3200'   # install_jetson_bundle.HIPAN_DIR 와 같은 자리
 
 
 def quote(path, *, environment=False):
@@ -25,7 +26,10 @@ def unit_text(root):
             # systemd specifiers need escaping here, unlike ExecStart args.
             f'WorkingDirectory={str(root).replace("%", "%%")}\n'
             f'ExecStart={quote(root/"venv/bin/python", environment=True)} -I {quote(root/"launch.py", environment=True)}\n'
-            'Environment=PYTHONUNBUFFERED=1\nUMask=0077\n'
+            'Environment=PYTHONUNBUFFERED=1\n'
+            # START 목표 길 HiPAN 정본 (묶음 안, 12/05 Codex final4 막음 1). 묶음에 없으면 줄을 쓰지 않는다 (격자 길 · 까닭 기록)
+            + (f'Environment={quote("FH_HIPAN_MODEL=" + str(root/HIPAN_DIR))}\n' if (root/HIPAN_DIR).is_dir() else '')
+            + 'UMask=0077\n'
             'KillSignal=SIGINT\nTimeoutStopSec=30\nRestart=on-failure\nRestartSec=20\n'
             'StandardOutput=append:%h/foothold-robot-run.log\n'
             'StandardError=append:%h/foothold-robot-run.log\n\n'

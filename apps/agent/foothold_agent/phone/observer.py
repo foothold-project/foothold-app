@@ -7,7 +7,7 @@ from copy import deepcopy
 
 from foothold_agent.link.session import Session, Effects, MAX_BUFFER, SAFETY_EVENTS
 from foothold_agent.link.history import History
-from foothold_agent.link.metrics import GAIT_MESSAGE, advertised, attach, gait_message
+from foothold_agent.link.metrics import GAIT_MESSAGE, GOAL_NAV, advertised, attach, gait_message, goal_nav
 from foothold_agent.safety.lock_log import HOLD_CAUSES, SCREEN_END_CAUSES, STALE_CAUSES, TAKEN_CAUSES, server_cause
 from .tickets import json_object, uuid
 from .protocol import sequence
@@ -41,6 +41,7 @@ class Observer:
         self.last_ping = self.now()
         self.server_metrics = False  # 서버 ping 이 알린 연결에서만 AgentState.metrics
         self.server_gait_message = False  # 같은 방식으로 gait_result.message
+        self.server_goal_nav = False  # 같은 방식으로 goal.state nav · nav_why
         self._replay = []
         self.server_stop_ref = 0
         self._rgb_unavailable_since = None
@@ -128,7 +129,7 @@ class Observer:
             messages = (*messages, *self._replay, *reports)
             self._replay = []
             if self.goal is not None and self.goal.outgoing:
-                messages, self.goal.outgoing = (*messages, *self.goal.outgoing), []
+                messages, self.goal.outgoing = (*messages, *goal_nav(self.goal.outgoing, getattr(self, 'server_goal_nav', False))), []
         return Effects((), messages)
 
     tick = _finish
@@ -137,6 +138,7 @@ class Observer:
         self.connected = True
         self.server_metrics = False  # 새 연결은 다시 알릴 때까지 싣지 않는다
         self.server_gait_message = False
+        self.server_goal_nav = False
         self.protocol_rejected = self.reconnect_required = self.link_lost = False
         self.last_ping = self.now()
         self.server_stop_ref = 0
@@ -261,6 +263,7 @@ class Observer:
                 self.last_ping = self.now()
                 self.server_metrics = advertised(f)
                 self.server_gait_message = advertised(f, GAIT_MESSAGE)
+                self.server_goal_nav = advertised(f, GOAL_NAV)
                 if self.relay is not None and self.relay in self.phone.peers:
                     self.phone.peers[self.relay].last_ping = self.now()  # server link keeps the relay alive
                 ping_id = f.get('ping_id')
