@@ -26,6 +26,7 @@ import { rehearsalReport, storeReport, type MissionReport, type SavedAt } from '
 import { RehearsalWin, openInHistory } from './missionreport';
 import { api } from '../api';
 import { useToast } from '../proto/toasts';
+import { dayRun } from '../rehearseisle';
 
 export { codeOf, placeOf, nameIn, tailOf } from './missionname';
 import { codeOf, nameIn, tailOf } from './missionname';
@@ -234,11 +235,15 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
   const can = ready && res.runs.length > 0;
   // 재생은 첫 출동 5 분 전부터 마지막 칸 끝까지(빈 새벽 · 빈 밤을 돌리지 않음) · 시각 줄은 운영일 그대로
   const t0 = res.from ? Math.max(day0, res.from - 5 * 60_000) : day0, end = res.to ? Math.min(day1, res.to) : day1;
-  const [t, setT] = useState(t0), tAt = useRef(t0), [speed, setSpeed] = useState<number>(60), [run, setRun] = useState(true), [pg, setPg] = useState(0);
+  // 다른 탭에 갔다 온 같은 지도 모의 실행 = 그 자리에서 이어 감(재생 시계는 rehearseisle 의 dayRun 이 쥠 · 조정 20:25)
+  const [back0] = useState(() => { const r = dayRun.get(); return r && r.floor === floor ? r : null; });
+  const [t, setT] = useState(t0), tAt = useRef(t0), [speed, setSpeed] = useState<number>(back0?.speed ?? 60), [run, setRun] = useState(!!back0 && back0.running), [pg, setPg] = useState(0);
+  // 시작 전 = 재생 · 저장 없음. 「시작」 · 배속 · 「끝까지」 · 「결과 바로 보기」 를 누른 순간 시작(그때 예행 보고서 저장)
+  const [started, setStarted] = useState(!!back0);
   const put = (y: number) => { tAt.current = y; setT(y); };
   // 끝나면 예행 보고서(r1): 이 브라우저 · 서버(POST /mission-reports)에 저장하고 창으로 보임. saved = 저장된 곳
   const [report, setReport] = useState<MissionReport | null>(null), [saved, setSaved] = useState<SavedAt | null>(null), [win, setWin] = useState(false);
-  useEffect(() => { put(t0); }, [t0]);
+  useEffect(() => { put(back0 ? Math.max(t0, Math.min(end, dayRun.now(back0))) : t0); }, [t0]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!can || !run || tAt.current >= end) return;
     // 벽시계로 셈: 프레임이 늦거나 탭이 가려져도 실제 1 초 = 모의 speed 초(예전 한 프레임 0.25 초 상한은 느린 화면에서 60 배를 늦췄음)
@@ -249,13 +254,26 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
   const done = can && t >= end;
   useToast('day-rehearse-saved', saved && saved !== 'none' && !win ? <span data-tone="ok" data-report-saved><Ic d={IC.doc} s={18} />{`예행 보고서 저장 · 운영일 일정 ${res.runs.length} 회`}
     <button type="button" className="btn" onClick={() => setWin(true)} data-report-open>보고서 보기</button></span> : null);
-  useEffect(() => {
-    if (!done || report) return;
-    const d = new Date(day0), key = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;   // 운영일 시작(07:00) 날 · 이 브라우저 시각
-    const r = rehearsalReport(res, { id: `reh-${floor}-${key}-${Date.now()}`, day: key, floor, speed, names: name });
-    setReport(r); setWin(true);
+  // 계산(rehearseDay)은 일정을 받는 순간 끝난다 · 재생은 화면 보기일 뿐. 그래서 보고서는 재생 100 % 를 기다리지 않고 사용자가 시작한 순간 저장한다
+  // (팀장 12/05 19:46 · 조정 20:25: 창을 열기만 해서는 저장하지 않음 · 다른 탭으로 가도 결과가 기록 탭에 남음). 창은 재생이 끝나거나 「결과 바로 보기」 때 연다
+  const d0 = new Date(day0), dayKey = `${d0.getFullYear()}-${two(d0.getMonth() + 1)}-${two(d0.getDate())}`;   // 운영일 시작(07:00) 날 · 이 브라우저 시각
+  useEffect(() => {   // 이어 온 모의 실행: 같은 id 의 보고서(같은 계산)를 다시 그림 · 다시 저장하지 않음
+    if (!can || report || !back0?.reportId) return;
+    setReport(rehearsalReport(res, { id: back0.reportId, day: dayKey, floor, speed: back0.speed, names: name })); setSaved('server');
+  }, [can]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const begin = () => {
+    if (!can || started) return;
+    setStarted(true);
+    const r = rehearsalReport(res, { id: `reh-${floor}-${dayKey}-${Date.now()}`, day: dayKey, floor, speed, names: name });
+    setReport(r);
     void storeReport(r, (w) => api.saveMissionReport(w as Parameters<typeof api.saveMissionReport>[0])).then(setSaved);
-  }, [done]);   // eslint-disable-line react-hooks/exhaustive-deps
+  };
+  // 재생 상태를 모듈 시계에 둠: 탭을 떠나도 진행 · 다른 탭 위쪽 가운데 알림(RehearseIsle)이 읽음
+  useEffect(() => {
+    if (!started || !can) return;
+    dayRun.set({ floor, map: mapName, t0, end, t: tAt.current, w0: Date.now(), speed, running: run && tAt.current < end, reportId: report?.id ?? null });
+  }, [started, can, run, speed, report?.id, end]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (done && started) { setWin(true); dayRun.set(null); } }, [done]);   // eslint-disable-line react-hooks/exhaustive-deps
   const seen = <X extends { t: number }>(l: X[]) => l.filter((c) => c.t <= t);
   const conf = seen(res.conflicts), dock = seen(res.dock), lowNow = res.runs.filter((r) => r.end <= t && r.endBattery < LOW_BAT).length;
   const rows = [...new Set(res.runs.map((r) => r.robot))].sort((a, b) => name(a).localeCompare(name(b))), max = Math.max(1, ...res.loads.map((l) => l.hours));
@@ -267,7 +285,7 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
   // 진행: 재생 구간(첫 출동 5 분 전 → 마지막 칸 끝) 비율 · 끝난 칸 / 전체 · 지금 도는 칸 · 남은 실제 시간
   const total = res.runs.length, runsDone = res.runs.filter((r) => r.end <= t).length, runsNow = res.runs.filter((r) => r.start <= t && r.end > t).length;
   const pct = !can ? 0 : done ? 100 : Math.floor(Math.min(1, Math.max(0, (t - t0) / Math.max(1, end - t0))) * 100), remain = leftText((end - t) / speed);
-  const state = ops.err ? 'fail' : !ready ? 'load' : !total ? 'empty' : done ? 'done' : run ? 'run' : 'pause';
+  const state = ops.err ? 'fail' : !ready ? 'load' : !total ? 'empty' : done ? 'done' : !started ? 'ready' : run ? 'run' : 'pause';
   const bar = <span className="u6-dayprog" role="progressbar" aria-label="모의 실행 진행" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}><i style={{ width: `${pct}%` }} /></span>;
   const mid = (() => { const d = new Date(day0); d.setHours(24, 0, 0, 0); return d; })(), idle = can ? idleSpans(res, day0, day1) : [];
   const days = `${clock(day0)} ~ 다음 날 ${clock(day1)}`;
@@ -278,6 +296,7 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
       state === 'load' ? <><Ic d={IC.clock} />{`운영일 일정을 불러오는 중 · ${days}`}</>
       : state === 'fail' ? <><Ic d={IC.warn} />운영일 일정을 받지 못했습니다<span className="u6-bandsub">{ops.err}</span><button type="button" className="btn" onClick={ops.again} data-day-again>다시 시도</button></>
       : state === 'empty' ? <><Ic d={IC.map} />{`이 지도 운영일 일정이 없습니다 · ${days}`}<span className="u6-bandsub">일정을 넣으면 하루를 돌려 봅니다</span></>
+      : state === 'ready' ? <><Ic d={IC.play} />{`시작 전 · 시뮬 · ${speed} 배 · 운영일 일정 ${total} 회`}<span className="u6-bandsub">「시작」 을 누르면 하루를 돌리고 예행 보고서를 저장합니다 · 다른 탭으로 가도 이어 갑니다</span></>
       : state === 'done' ? <><Ic d={IC.check} />{`모의 실행 끝 · 시뮬 · ${total}/${total} 회 · ${days}`}<span className="u6-bandsub">실제 로봇은 움직이지 않았습니다</span></>
       : <><Ic d={state === 'run' ? IC.play : IC.pause} />{`${state === 'run' ? '모의 실행 중' : '일시정지됨'} · 시뮬 · ${speed} 배`}{bar}<b className="num" data-day-pct>{pct} %</b>
         <span className="num" data-day-runs>{`${runsDone}/${total} 회 끝 · ${state === 'run' ? '남은' : '이어 가면 남은'} ${remain}`}</span><span className="u6-bandsub">실제 로봇은 움직이지 않습니다</span></>}</div>
@@ -296,8 +315,8 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
         <span className="u6-dayprog wide"><i style={{ width: `${pct}%` }} /></span>
         <div className="lab num">{`${runsDone}/${total} 회 끝 · 지금 ${runsNow} 대 · ${done ? '다 돌았습니다' : `남은 ${can ? remain : '0 초'}`}`}</div></div>
       <div className="lab" style={{ margin: '12px 0 8px' }}>배속</div>
-      <div className="mseg" role="group" aria-label="배속">{DAY_SPEEDS.map((k) => <button key={k} type="button" className={speed === k && !done ? 'on' : ''} aria-pressed={speed === k} disabled={!can} onClick={() => { setSpeed(k); setRun(true); }} data-speed={k}>{k} 배</button>)}
-        <button type="button" className={done ? 'on' : ''} aria-pressed={done} disabled={!can} onClick={() => { put(end); setRun(false); }} data-speed="end">끝까지</button></div>
+      <div className="mseg" role="group" aria-label="배속">{DAY_SPEEDS.map((k) => <button key={k} type="button" className={speed === k && !done ? 'on' : ''} aria-pressed={speed === k} disabled={!can} onClick={() => { begin(); setSpeed(k); setRun(true); }} data-speed={k}>{k} 배</button>)}
+        <button type="button" className={done ? 'on' : ''} aria-pressed={done} disabled={!can} onClick={() => { begin(); put(end); setRun(false); }} data-speed="end">끝까지</button></div>
       <div className="lab" style={{ margin: '14px 0 2px' }}>지금까지 점검</div>
       <Chk tone={conf.length ? 'bad' : 'ok'} k="overlap" t={`겹침 ${conf.length} 곳`} s={conf.length ? `${['FOLLOW', 'HEAD_ON', 'CROSS'].map((k) => [k, conf.filter((c) => c.kind === k).length] as const).filter(([, n]) => n).map(([k, n]) => `${({ FOLLOW: '따라붙음', HEAD_ON: '마주침', CROSS: '엇갈림' } as Record<string, string>)[k]} ${n}`).join(' · ')}` : '같은 길 같은 시각 2 m 안 0 곳'} />
       <Chk tone={dock.length ? 'wn' : 'ok'} k="dock" t={`충전소 입구 몰림 ${dock.length} 번`} s={dock.length ? '같은 출발 자리 1 분 안 · 1 분씩 엇갈리기' : '1 분 안 같은 입구 0 번'} />
@@ -308,8 +327,8 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
           return <div key={id} className="row" data-load={id} data-load-state={st}><i className="u6-loaddot" style={{ opacity: STATE_OP[st] }} title={STATE_NAME[st]} /><b translate={nameNo(id)}>{name(id)}</b><span className="u6-loadbar"><i style={{ width: `${(l.hours / max) * 100}%` }} /></span><span className="lab num">{`${l.runs} 회 · ${l.hours} 시간`}</span></div>; })}</div>
         <Pager n={rows.length} per={LOAD_PER} at={pg} go={setPg} label="로봇마다 맡은 양" box /></div>
       <div className="row" style={{ gap: '8px', marginTop: 'auto' }}>
-        <button type="button" className="btns" style={{ width: '120px', height: '52px', fontSize: '14.5px' }} disabled={!can || done} onClick={() => setRun((r) => !r)} aria-pressed={!run} data-day-pause><Ic d={run ? IC.pause : IC.play} />{run ? '일시정지' : '이어 가기'}</button>
-        <button type="button" className="btns" style={{ flex: '1', height: '52px', fontSize: '14.5px' }} disabled={!can} onClick={() => { put(end); setRun(false); }} data-day-result>결과 바로 보기</button></div>
+        <button type="button" className="btns" style={{ width: '120px', height: '52px', fontSize: '14.5px' }} disabled={!can || done} onClick={() => { if (!started) { begin(); setRun(true); } else setRun((r) => !r); }} aria-pressed={started && !run} data-day-pause><Ic d={run ? IC.pause : IC.play} />{!started ? '시작' : run ? '일시정지' : '이어 가기'}</button>
+        <button type="button" className="btns" style={{ flex: '1', height: '52px', fontSize: '14.5px' }} disabled={!can} onClick={() => { begin(); put(end); setRun(false); }} data-day-result>결과 바로 보기</button></div>
     </div>
     <div className="pane" style={{ left: '24px', top: '848px', right: '24px', bottom: '24px', padding: '16px 22px' }} aria-label="모의 실행 시각" data-day-time>
       <div className="row" style={{ gap: '18px' }}><span className="ttl" style={{ fontSize: '18px' }}>모의 실행 시각</span><b className="num" style={{ fontSize: '24px', color: '#4c9bff' }} data-day-clock>{clock(t)}</b>
