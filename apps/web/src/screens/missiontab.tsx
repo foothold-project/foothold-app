@@ -295,7 +295,8 @@ export const GAIT_MEASURED = true;
 export const GAIT_TABLE: Record<Gait, { speed_mps: number; battery_pct_per_min: number }> = {
   classic: { speed_mps: 0.38, battery_pct_per_min: 0.53 }, sport: { speed_mps: 0.76, battery_pct_per_min: 0.83 },
   start: { speed_mps: 0.47, battery_pct_per_min: 0.6 }, ame2: { speed_mps: 0.5, battery_pct_per_min: 0.9 } };
-const TASK_S: Record<string, number> = { PHOTO: 5, OPERATOR_CONFIRM: 30 }, WAIT_S = 30, LOG_S = 10;
+const TASK_S: Record<string, number> = { PHOTO: 5, OPERATOR_CONFIRM: 30, GAIT_SWITCH: 18 },   // 걷기 모드 바꾸기 = 서버 schedule.py 와 같은 0.3 분(f546cbe22)
+  WAIT_S = 30, LOG_S = 10;
 /** 할 일 초(서버 task_seconds 와 같은 규칙: 지점 wait_s 가 WAIT 초를 덮음). 할 일(임무)을 못 받았거나 모르는 동작이면 null.
  *  ponytail: 서버는 지점에 고정된 임무 판의 단계로 세고, 화면은 받은 임무(최신 판) 단계로 센다 */
 export function taskSeconds(waypoints: ScenarioWaypoint[], jobs: Record<string, Mission>): number | null {

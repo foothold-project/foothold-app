@@ -220,8 +220,7 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
   const changes = changeRows(log.v ?? [], who);
   const logPer = perWith(changes.length, LOG_PER());   // 넘길 것이 있으면 두 줄 + 셋째 줄 자리에 쪽 넘김(pageturn.tsx)
   return <>
-  <div className="hd"><span className="ttl">사용자와 권한</span><span className="only" style={{height:"26px",fontSize:"12.5px"}}>총괄만</span>
-    <p>현장 책임자는 맡은 현장의 조종권을 허가하고 회수합니다.</p></div>
+  <div className="hd"><span className="ttl">사용자와 권한</span><span className="only" style={{height:"26px",fontSize:"12.5px"}}>총괄만</span></div>
   <div className="pane" style={{left:"368px",top:"160px",width:"940px",height:"640px"}} aria-label="사용자">
     <div className="ph"><span className="ttl">{showLocked ? '잠긴 계정' : '사용자'}</span>{hidden > 0 && !showLocked && <span className="mu2" style={{fontSize:"13px",fontWeight:600}} data-u9-locked-hidden>{`잠긴 계정 ${hidden} 개 숨김`}</span>}<span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><Pager n={users.length} per={6} at={at} go={setAt} /><button type="button" className="btnp sb" onClick={() => setAdding(true)}><svg className="ic" viewBox="0 0 24 24" style={{width:"16px",height:"16px"}}><path d="M5 12h14" /><path d="M12 5v14" /></svg>사용자 추가</button></span></div>
     {data.err && <Why alert>{data.err}</Why>}

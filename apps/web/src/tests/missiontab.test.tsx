@@ -866,13 +866,14 @@ describe('임무 탭(W2)', () => {
     if (py.includes('GAIT_TABLE_SIM_MEASURED')) for (const [g, v] of Object.entries(GAIT_TABLE)) expect(py).toMatch(new RegExp(`'${g}': \\{'speed_mps': ${v.speed_mps}, 'battery_pct_per_min': ${v.battery_pct_per_min}0?\\}`));
     expect(Object.fromEntries(Object.entries(GAIT_TABLE).map(([g, v]) => [g, v.speed_mps]))).toEqual({ classic: 0.38, sport: 0.76, start: 0.47, ame2: 0.5 });
     expect(Object.fromEntries(Object.entries(GAIT_TABLE).map(([g, v]) => [g, v.battery_pct_per_min]))).toEqual({ classic: 0.53, sport: 0.83, start: 0.6, ame2: 0.9 });
-    expect(py).toContain("TASK_TABLE_UNMEASURED = {'PHOTO': 5.0, 'OPERATOR_CONFIRM': 30.0}");
+    expect(py).toContain("TASK_TABLE_UNMEASURED = {'PHOTO': 5.0, 'OPERATOR_CONFIRM': 30.0, 'GAIT_SWITCH': 18.0}");
     const w = (wait_s?: number) => ({ ...wp(0, 0), wait_s });
     const job = (steps: Mission['steps']): Record<string, Mission> => ({ m1: { ...M1, steps } });
     expect(taskSeconds([w(), w()], job([{ action: 'PHOTO' }, { action: 'OPERATOR_CONFIRM' }]))).toBe(70);
     expect(taskSeconds([w(), w(45)], job([{ action: 'WAIT', params: { seconds: 20 } }]))).toBe(65);   // 지점 wait_s 가 WAIT 초를 덮음
     expect(taskSeconds([w()], job([{ action: 'WAIT' }, { action: 'SENSOR_LOG' }]))).toBe(40);   // 기본 30 · 10
     expect(taskSeconds([w()], {})).toBeNull();
+    expect(taskSeconds([w()], job([{ action: 'GAIT_SWITCH' }]))).toBe(18);   // 걷기 모드 바꾸기도 서버 표와 같은 초
     const r = roughEst(800, 60, 'sport', '10:00');
     expect(r.walk_s).toBeCloseTo(800 / 0.76, 6); expect(new Date(r.eta).getHours() * 60 + new Date(r.eta).getMinutes()).toBe(10 * 60 + 18);   // W65 시뮬 실측 0.76: 10:00 + 1112.6 초
   });
