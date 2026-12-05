@@ -4,7 +4,7 @@
 작성 · 2026-12-06 05:5x fix/fleet16-order-0543 작업자
 근거 · 팀장 12/06 05:34 확정 (근무조 = Go2 X + 무너진 집 시뮬 · 대기조 = Go2-8585 + 장애물 경기장 시뮬) · 05:25 정정 (지형 학습 시뮬 = 장애물 경기장) ·
        owner-0124/deliver-1205/FLEET16-APPLY-0538.md
-요지 · 기본 dry-run. --apply 때만: 1) 떠 있는 K-08 · K-16 내림 2) fleet16 DB 적용 (되돌리기 파일) 3) 무너진 집 POST collapsed_house_v2/f1
+요지 · 기본 dry-run. --apply 때만: 1) 떠 있는 K-08 · K-16 내림 (내리기가 지운 demo 값은 되살림) 2) fleet16 DB 적용 (되돌리기 파일) 3) 무너진 집 POST collapsed_house_v2/f1
        4) K-10 DELETE 뒤 obstacle_arena/f1 로 POST (demo 값 그대로) 5) 16 대 · 조 · 세계 · 연결 표
 상태 · 격리 복제에서 DB 단계 확인 · 시뮬 단계는 격리에 시뮬 관리자가 없어 미확인
 
@@ -78,6 +78,15 @@ def up(api, org, name, world, demo):
     r = rows(org)[name]
     got = api.call('POST', '/api/v1/simulation/robots', {'robot_id': str(r['id']), 'world_id': world, 'demo': bool(demo)})
     return (got or {}).get('state'), wait_state(org, name, {'ACTIVE'}, 120)
+
+
+def keep_demo(org, name, was):
+    with F.connect() as conn, conn.cursor() as cur:
+        cur.execute('update robots set demo = %s where org_id = %s and name = %s and archived_at is null and demo is distinct from %s',
+                    (was, org, name, was))
+        if cur.rowcount:
+            print(f'{name} demo {was} 되살림 (내리기가 지운 값)')
+        conn.commit()
 
 
 def table(org, api=None):
@@ -161,10 +170,14 @@ def main(argv=None):
                course_demo=bool(course and course['demo']), course_moved=False, house_up=False, held_down=[])
     side.write_text(json.dumps(sim, ensure_ascii=False, indent=1), encoding='utf-8')
     for h in hold_up:
+        was = bool(rs[h]['demo'])
         try:
             print(f'{h} 내림:', down(api, a.org, h)); sim['held_down'].append(h)
         except RuntimeError as e:
             print(f'주의 {h} 내리기 실패 (보관은 계속):', e)
+        # 시뮬을 내리면 서버가 쉬는 슬롯의 demo 를 false 로 지운다 (12/06 05:50 8830 실측). fleet16 은 데모만 보관하므로
+        # 내리기 전 demo 값을 되살린 뒤 보관한다 (그 전에는 「데모가 아님 · 보관하지 않음」 으로 건너뜀)
+        keep_demo(a.org, h, was)
     F.main(['--apply', '--backup', a.backup, '--hold', *a.hold, '--house-name', a.house_name])
     try:
         print(f'{a.house_name} 띄움:', up(api, a.org, a.house_name, HOUSE_WORLD, False)); sim['house_up'] = True
