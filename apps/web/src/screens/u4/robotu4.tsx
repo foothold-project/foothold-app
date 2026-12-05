@@ -40,7 +40,7 @@ import { FeedDot, LidarMap } from '../../lidarmap';
 import { MapSplat, splatKey } from './mapsplat';
 import { GoalMarks, bindGoalPress, shownGoal, useGoalClock } from './goalview';
 import { judgePick, lidarGoalAt, lidarGoalWhy, worldOf, type Grid } from '../../goalpick';
-import { activeGoal, cancelGoal, drawMarks, goalBusy, goalLine, sendGoal, useGoal } from '../../goal';
+import { activeGoal, cancelGoal, drawMarks, goalBusy, goalLine, popGoal, sendGoal, useGoal } from '../../goal';
 import { loadOccParts, withObjects } from '../zoneroute';
 import { REPORT_STALE_MS, go2Pose, go2Temps, JOINTS, type Pose as Go2Pose } from '../../go2model';
 /** 로봇 탭 관절 이름은 시안 u4_2 꼴 「오른쪽 앞다리 고관절」(W98 · 관제 · 폰의 짧은 이름 「앞 오른 고관절」 은 그대로) */
@@ -1730,8 +1730,13 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const lidarPick = (p: { fwd: number; left: number } | null) => goalPick({ at: lidarGoalAt(b.loc, p), why: lidarGoalWhy(b.loc, p) });
   useGoalClock(goalNow);
   // Esc = 목표 취소(옛 앱 Esc 취소). 목표가 있는 동안은 Esc 한 번이 목표만 지우고 큰 보기는 그대로(다음 Esc 가 돌아가기)
+  // Delete = 쌓인 목표 가운데 마지막 점만 지움 · 또 누르면 그 앞 점(팀장 12/05 19:46). 조종 키(WASD · 방향키)와 겹치지 않음
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if ((e.key === 'Escape' || e.code === 'Escape') && !field(e.target) && activeGoal(r.id) && cancelGoal(r.id)) { e.stopImmediatePropagation(); e.preventDefault(); } };
+    const k = (e: KeyboardEvent) => {
+      if (field(e.target) || !activeGoal(r.id)) return;
+      const esc = e.key === 'Escape' || e.code === 'Escape', del = e.key === 'Delete' || e.code === 'Delete';
+      if ((esc && cancelGoal(r.id)) || (del && popGoal(r.id))) { e.stopImmediatePropagation(); e.preventDefault(); }
+    };
     addEventListener('keydown', k, true); return () => removeEventListener('keydown', k, true);
   }, [r.id]);
   const map = mapOk ? <MapView c={c} r={r} b={b} run={run} route={route} avs={avs} inset={view !== 'map'} pick={vw === 'map' && !aligning ? goalPick : undefined} weak={weak} fixed={fixed} blockedAt={blockedAt} /> : <NoMap />;

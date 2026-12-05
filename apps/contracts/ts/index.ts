@@ -117,6 +117,7 @@ export interface AgentGoalCancel {
   t: "goal.cancel";
   goal_id: string;
   reason: "HAND" | "STOP" | "REMOTE" | "LEASE_LOST" | "REPLACED" | "CANCELLED";
+  last?: boolean;
 }
 
 export interface AgentGoalState {
@@ -5215,6 +5216,7 @@ export interface ScreenGoalCancel {
   robot: string;
   t: "goal.cancel";
   goal_id: string;
+  last?: boolean;
 }
 
 export interface ScreenGoalState {

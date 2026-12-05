@@ -13,7 +13,7 @@ vi.mock('../rt', () => ({
     link: () => f.link,
   },
 }));
-import { GOAL_END_MS, GOAL_REASON, GOAL_SEND_Z, GOAL_TEXT, activeGoal, cancelGoal, drawMarks, goalBusy, goalLine, goalOf, resetGoals, sendGoal } from '../goal';
+import { GOAL_END_MS, GOAL_REASON, GOAL_SEND_Z, GOAL_TEXT, activeGoal, cancelGoal, drawMarks, goalBusy, goalLine, goalOf, popGoal, resetGoals, sendGoal } from '../goal';
 
 const frame = (m: Record<string, unknown>) => { for (const g of f.goal) g(m); };
 const rtSet = (id: string, p: Partial<{ lease: string | null; stop: { n: number } | null; state: { latched?: boolean; remote_held?: boolean } | null }>) => {
@@ -132,6 +132,25 @@ describe('W119 goal.ts = GOAL-API 판 1.2 여러 점', () => {
     // 다른 판이면 이어 붙이지 않음(새 목록)
     sendGoal('r7', { ...ASK, map_version_id: 'v2' });
     expect(sent[2].append).toBe(false); expect(goalOf('r7')!.marks).toHaveLength(1);
+  });
+  it('Delete(팀장 12/05 19:46) = 마지막 점부터 하나씩 빼기(goal.cancel last:true) · 지금 가는 점 하나만 남으면 목록째 취소', () => {
+    const a = sendGoal('r7', ASK)!;
+    st(a, { state: 'moving', remaining_m: 5 });
+    sendGoal('r7', { ...ASK, x: 6 }); sendGoal('r7', { ...ASK, x: 7 });
+    expect(goalOf('r7')!.marks.map((m) => m.x)).toEqual([3.2, 6, 7]);
+    sent.length = 0;
+    expect(popGoal('r7')).toBe(true);
+    expect(sent).toEqual([{ t: 'goal.cancel', robot_id: 'r7', robot: 'r7', goal_id: a, last: true }]);
+    expect(goalOf('r7')!.marks.map((m) => m.x)).toEqual([3.2, 6]);
+    expect(goalOf('r7')!.reqs).toHaveLength(1);
+    expect(popGoal('r7')).toBe(true);
+    expect(goalOf('r7')!.marks.map((m) => m.x)).toEqual([3.2]);
+    expect(activeGoal('r7')).not.toBeNull();
+    // 남은 점 = 지금 가는 점 하나 → 목록째 취소(goal.cancel · last 없음)
+    expect(popGoal('r7')).toBe(true);
+    expect(sent[2]).toEqual({ t: 'goal.cancel', robot_id: 'r7', robot: 'r7', goal_id: a });
+    expect(activeGoal('r7')).toBeNull();
+    expect(popGoal('r7')).toBe(false);
   });
   it('marks · index 받기 → 섬 한 줄 「목표점 2/3 · 남은 X.X m」 · 지남은 흐림(passed) · 도착 = 마지막 점 arrived', () => {
     const a = sendGoal('r7', ASK)!;

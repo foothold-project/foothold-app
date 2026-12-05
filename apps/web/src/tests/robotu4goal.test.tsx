@@ -136,6 +136,26 @@ describe('W119 목표점 · 지도 칸', () => {
     expect(PICK_NOTE.stopped).toBe('정지 잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.');
     expect(text($('[data-u4-alert]')).split('정지 잠금')).toHaveLength(2); expect($('[data-u4-alert] [data-u4-why]')).toBeNull();   // W181: 섬 잠금 줄은 「정지 잠금」 + 단추 「조종 시작」(LATCH_LINE 겹말 없음) · 같은 뜻 알림은 다시 쓰지 않음
   });
+  it('Delete(팀장 12/05 19:46) = 마지막 표지부터 하나씩 지움(goal.cancel last) · 지금 가는 점 하나면 목록째 취소 · 조종 cmd 안 나감', async () => {
+    const map = await openMap(true);
+    rightClick(map, 500, 600);
+    const [g] = w.of('goal');
+    act(() => { w.recv({ t: 'goal.state', robot_id: 'r7', goal_id: g.goal_id, state: 'moving', remaining_m: 7, index: 0,
+      marks: [{ x: g.x, y: g.y, yaw: null, state: 'current' }] }); });
+    rightClick(map, 700, 500); rightClick(map, 800, 450);
+    expect(w.of('goal').map((m) => m.append)).toEqual([false, true, true]);
+    expect(box.querySelectorAll('[data-u4-goal-mark]').length).toBe(3);
+    const n = w.of('cmd').length, del = () => act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', code: 'Delete', bubbles: true })); });
+    del();
+    expect(w.of('goal.cancel')).toEqual([expect.objectContaining({ goal_id: g.goal_id, last: true })]);
+    expect(box.querySelectorAll('[data-u4-goal-mark]').length).toBe(2);
+    del();
+    expect(box.querySelectorAll('[data-u4-goal-mark]').length).toBe(1);
+    del();
+    expect(w.of('goal.cancel')).toHaveLength(3); expect(w.of('goal.cancel')[2].last).toBeUndefined();
+    expect($('[data-u4-goal-mark]')).toBeNull();
+    expect(w.of('cmd').slice(n).some((m) => (m.axes as number[]).some((v) => v !== 0))).toBe(false);
+  });
   it('판 1.2: 세 점(지남 흐림 · 지금 · 기다림) · 섬 한 줄이 조종 알약을 대신 · 도착은 잠금 아님(키로 바로 조종 · 회색 · 조종권 글 없음)', async () => {
     const map = await openMap(true);
     rightClick(map, 500, 600);

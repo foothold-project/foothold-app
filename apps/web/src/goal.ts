@@ -113,6 +113,16 @@ export function cancelGoal(robot: string) {
   put({ ...g, state: 'cancelled', reason: 'CANCELLED', why: null, at: performance.now() });
   return true;
 }
+/** Delete(팀장 12/05 19:46): 쌓인 목표 가운데 가장 늦게 찍은 점만 뺌(또 누르면 그 앞 점). 남은 점이 지금 가는 점 하나면 목록째 취소.
+ *  서버 → 에이전트 goal.cancel last:true 가 같은 점을 빼고(아직 길 찾는 이어 붙인 점이 먼저) 새 marks 를 돌려준다 */
+export function popGoal(robot: string) {
+  const g = activeGoal(robot); if (!g) return false;
+  if (g.marks.length - 1 <= g.index) return cancelGoal(robot);
+  const last = g.marks[g.marks.length - 1];
+  rt.goalSend({ t: 'goal.cancel', robot_id: robot, robot, goal_id: g.id, last: true }, () => {});
+  put({ ...g, marks: g.marks.slice(0, -1), reqs: last.req ? g.reqs.filter((x) => x !== last.req) : g.reqs });
+  return true;
+}
 /** 화면에서만 지움(STOP · 잠금 · 조종권 잃음 · 리모컨: 서버 · 로봇은 그 규칙으로 이미 멈춤) */
 export function dropGoal(robot: string, reason: string) {
   const g = activeGoal(robot); if (!g) return false;

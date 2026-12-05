@@ -9,6 +9,11 @@
       "title": "Goal Id",
       "type": "string"
     },
+    "last": {
+      "default": false,
+      "title": "Last",
+      "type": "boolean"
+    },
     "reason": {
       "enum": [
         "HAND",

@@ -214,6 +214,30 @@ class RealGoal:
             return
         self._end('cancelled', reason)
 
+    def drop_last(self, goal_id=None):
+        """화면 Delete (팀장 12/05 19:46): 가장 늦게 찍은 점만 뺀다 (길을 찾는 이어 붙인 점이 먼저). 지금 가는 점 하나만
+        남았으면 목록째 취소 (CANCELLED). 마지막 점에 닿아 기다리던 중 기다릴 점이 없어지면 도착."""
+        g = self.goal
+        if g is None or (goal_id is not None and goal_id != g['id']):
+            return
+        follower = g['follower']
+        if g['adding']:
+            g['adding'].pop()[1].cancel()
+        elif len(g['marks']) - 1 > g['mark']:
+            g['marks'].pop()
+            if follower is not None:
+                cut = next((i for i, m in enumerate(g['owner']) if m >= len(g['marks'])), len(g['owner']))
+                del follower.points[cut:]
+                del g['owner'][cut:]
+        else:
+            return self.cancel('CANCELLED', g['id'])
+        g['tail'] = g['adding'][-1][0] if g['adding'] else g['marks'][-1]
+        if follower is not None and not follower.points and not g['adding']:
+            return self._end('arrived', None)
+        pose = self.pose(g)
+        self._state(g['id'], 'moving' if follower is not None else 'planning', None, g['policy'],
+                    remaining=follower.remaining(pose) if follower is not None and pose is not None else None)
+
     # ---- 서버 루프 ----
     def spin(self):
         """이번 걸음의 Core 입력 축, 목표가 없으면 None."""

@@ -2674,7 +2674,7 @@ class Realtime:
                             self.manual_charge_off(rid, actor, getattr(msg, 'lease_id', None))
                             self.send_goal(rid, actor, msg)
                         elif msg.t == 'goal.cancel':
-                            self.cancel_goal(rid, 'CANCELLED', str(msg.goal_id))
+                            self.cancel_goal(rid, 'CANCELLED', str(msg.goal_id), last=msg.last)
                         elif msg.t == 'run.start':
                             # 배정 확인은 DB 라 따로 돈다. 이 화면의 STOP 처리를 막지 않는다.
                             self.send_run(rid, actor, msg, enqueue=False, settings=peer.policy.settings if peer.policy is not None else None)  # fast reject; nothing queued yet
@@ -3231,16 +3231,18 @@ class Realtime:
         if not (msg.append and rid in goals):
             goals[rid] = str(msg.goal_id)  # 판 1.2: 이어 붙이면 목록 goal_id 는 앞 목록 것 그대로
 
-    def cancel_goal(self, rid, reason, goal_id=None):
-        """진행 중 목표 취소를 에이전트로 (HAND: 막대 입력 · CANCELLED: 화면). 목표가 없으면 아무것도 보내지 않는다."""
+    def cancel_goal(self, rid, reason, goal_id=None, last=False):
+        """진행 중 목표 취소를 에이전트로 (HAND: 막대 입력 · CANCELLED: 화면). 목표가 없으면 아무것도 보내지 않는다.
+        last (화면 Delete): 마지막 점만 빼라고 넘기고 진행 목표는 그대로 둔다. 목록이 끝나면 에이전트 goal.state 가 지운다."""
         goals = self.__dict__.setdefault('goals', {})
         current = goals.get(rid)
         if current is None or (goal_id is not None and goal_id != current):
             return
         peer = self.agents.get(rid)
         if peer is not None and not peer.closing:
-            self.put(peer, C.AgentGoalCancel(goal_id=current, reason=reason).model_dump(mode='json'))
-        goals.pop(rid, None)
+            self.put(peer, C.AgentGoalCancel(goal_id=current, reason=reason, last=last).model_dump(mode='json'))
+        if not last:
+            goals.pop(rid, None)
 
     def deliver_goal_state(self, rid, agent, msg):
         """에이전트의 goal.state 를 그 로봇을 구독한 화면에. 끝난 상태면 서버가 아는 진행 목표를 지운다."""

@@ -203,6 +203,28 @@ def test_appended_points_pass_in_order_and_the_last_stops(g):
 
 
 
+def test_delete_drops_the_last_point_then_the_one_before_and_stops_at_what_is_left(g):
+    """팀장 12/05 19:46: 화면 Delete (goal.cancel last) 는 실기 에이전트에서도 같은 길: 마지막 점부터 하나씩, 하나 남으면 목록째."""
+    goal(g, 1., 0.)
+    step(g, 3)
+    goal(g, 1., 1., goal_id='33333333-3333-4333-8333-333333333333', append=True)
+    goal(g, 0., 1., goal_id='44444444-4444-4444-8444-444444444444', append=True)
+    step(g, 3)
+    assert len(g.session.goal.goal['marks']) == 3
+    g.frame('goal.cancel', goal_id=GID, reason='CANCELLED', last=True)
+    assert [p[:2] for p in g.session.goal.goal['marks']] == [(1., 0.), (1., 1.)]
+    assert [k['state'] for k in g.sent[-1]['marks']] == ['current', 'pending']
+    g.frame('goal.cancel', goal_id=GID, reason='CANCELLED', last=True)
+    step(g, 3000, until=lambda: not g.session.goal.active)
+    assert g.sent[-1]['state'] == 'arrived' and len(g.sent[-1]['marks']) == 1
+    assert math.hypot(g.odom.x - 1, g.odom.y) <= .3 + 1.5 * .02
+    goal(g, 0., 0.)
+    step(g, 3)
+    g.frame('goal.cancel', goal_id=GID, reason='CANCELLED', last=True)
+    assert not g.session.goal.active and g.sent[-1]['state'] == 'cancelled' and g.sent[-1]['reason'] == 'CANCELLED'
+    assert not g.session.core.latch
+
+
 def test_goal_z_comes_back_in_marks_and_does_not_steer(g):
     """판 1.4 (mai 03:06): 받은 z 는 goal.state marks 로 되돌리기만 한다. 길 · 속도는 x · y 그대로."""
     goal(g, 1., 0.)
