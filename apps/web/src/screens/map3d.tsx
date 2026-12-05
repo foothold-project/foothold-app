@@ -113,6 +113,26 @@ export function northShot(box: THREE.Box3, floor: number, aspect: number) {
   return { target, position: target.clone().add(new THREE.Vector3(0, -Math.cos(s.el) * s.d, Math.sin(s.el) * s.d)) };
 }
 
+/** 지도 탭 큰 칸(미리 보기) 첫 시점: northShot 과 같은 정북 · 높이각 FULL_EL 인데 판 전체가 칸 안에 들어오고 윗선을 맞춤
+ *  (mai 12/05 16:50 반려 · z00 공개판처럼 판 전체 + 윗선 · 아래 제목 · 단추 칸 위에 놓음). 판 여덟 모서리를 화면 좌표로 재서
+ *  위 = PV_TOP · 좌우 ±PV_X 안 · 아래 ≥ PV_BOT 이 되는 가장 가까운 거리를 고른다 */
+const PV_TOP = 0.74, PV_X = 0.92, PV_BOT = -0.5;
+export function previewShot(box: THREE.Box3, floor: number, aspect: number) {
+  const el = (FULL_EL * Math.PI) / 180, cam = new THREE.PerspectiveCamera(SITE_FOV, aspect, 0.1, 1e6), p = new THREE.Vector3();
+  cam.up.set(0, 0, 1);
+  const cx = (box.min.x + box.max.x) / 2, pts: THREE.Vector3[] = [];
+  for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) pts.push(new THREE.Vector3(x, y, z));
+  const target = new THREE.Vector3(cx, 0, floor);
+  const put = (d: number, ty: number) => { target.set(cx, ty, floor); cam.position.set(cx, ty - Math.cos(el) * d, floor + Math.sin(el) * d); cam.lookAt(target); cam.updateMatrixWorld(); };
+  const span = (d: number, ty: number) => { put(d, ty); let top = -Infinity, bot = Infinity, xs = 0; for (const q of pts) { p.copy(q).project(cam); top = Math.max(top, p.y); bot = Math.min(bot, p.y); xs = Math.max(xs, Math.abs(p.x)); } return { top, bot, xs }; };
+  const H = box.max.y - box.min.y;
+  const aim = (d: number) => { let lo = box.min.y - 2 * H, hi = box.max.y + 2 * H; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (span(d, m).top > PV_TOP) lo = m; else hi = m; } return (lo + hi) / 2; };
+  const ok = (d: number) => { const s = span(d, aim(d)); return s.xs <= PV_X && s.bot >= PV_BOT; };
+  let lo = 1, hi = 1e5; for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; if (ok(m)) hi = m; else lo = m; }
+  put(hi, aim(hi));
+  return { target: target.clone(), position: cam.position.clone() };
+}
+
 /** missing(까닭) = 404: 모형 없음 · 판 없음. 부르는 쪽이 2D 로 돌아가 그 까닭을 한 줄로.
  *  still = 미리 보기(시안 u7_1): 시점 단추 · 범례 없음(기본 = 있음) */
 export function Map3D({ v, robots, missing, still, factory = false, top = false, bright = false, objects }: { v: MapVersion; robots: Robot[]; missing: (why: string) => void; still?: boolean; factory?: boolean;
@@ -168,7 +188,7 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
         const view = (top: boolean) => {
           const d = Math.max(size.x, size.y, 6);
           // 미리 보기(still)도 지도 열기 3D 보기와 같은 첫 시점(팀장 12/04 05:06 정한 각도 · 12/05 16:30 「처음에 두고 3D 로 볼 수 있게」)
-          const north = !top ? northShot(box, z, cam.aspect) : null;
+          const north = !top ? (still ? previewShot : northShot)(box, z, cam.aspect) : null;
           if (top) cam.position.set(c.x, c.y - 0.01, z + d * 1.1);
           else cam.position.copy(north!.position);
           if (north) orbit.target.copy(north.target);
@@ -181,7 +201,7 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
         let fly = 0;
         const home = () => {
           cancelAnimationFrame(fly);
-          const goal = northShot(box, z, cam.aspect), p0 = cam.position.clone(), t0 = orbit.target.clone(), t1 = performance.now();
+          const goal = (still ? previewShot : northShot)(box, z, cam.aspect), p0 = cam.position.clone(), t0 = orbit.target.clone(), t1 = performance.now();
           const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
           const step = () => {
             const k = calm ? 1 : Math.min(1, (performance.now() - t1) / 1000), e = k < 0.5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2;
@@ -208,7 +228,8 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
           drop();
         } };
         rig.current = rig0;
-        look.apply(bright || lightNow()); view(top); fit(); setAt('ok');
+        look.apply(!(still && !top) && (bright || lightNow())); view(top);   // 미리 보기 = 테마와 상관없이 어두운 판(z01 같은 톤 · 아래 흰 제목이 묻히지 않게 · mai 12/05 16:50)
+        fit(); setAt('ok');
       } catch {
         if (rig0) rig0.dispose(); else drop();
         rig.current = null;
@@ -224,7 +245,7 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
   const objs = objects !== undefined ? objects ?? [] : v.features.objects ?? [], objKey = JSON.stringify(objs);
   useEffect(() => {
     const r = rig.current; if (!r || at !== 'ok') return;
-    r.look?.(bright || lightNow());   // 미리 보기 판 빛(밝음 · 어둠)
+    r.look?.(!(still && !top) && (bright || lightNow()));   // 미리 보기 판 빛(밝음 · 어둠)
     r.marks.children.slice().forEach((o) => { if (o.name === 'sim-objects') return dropSimBoxes(o); r.marks.remove(o); const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material)?.dispose(); });
     if (objs.length) r.marks.add(simBoxes(objs, r.z, color('--accent', '#38C6D9')));   // 시뮬 물체 = 2D 와 같은 점선 상자(23)
     const wp = color('--warn', '#E0A23A');
