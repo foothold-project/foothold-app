@@ -259,3 +259,50 @@ def test_pending_same_stamp_safety_edge_survives_newer_mailbox_state():
     h.loop.drain()
     assert h.session.core.out == Z and h.session.core.need_neutral
     assert h.sink._held
+
+
+def test_quick_unlock_during_stop_feedback_burst_is_kept_until_stop_is_confirmed():
+    """키를 누른 채 앱 STOP → 잠금이 보이자마자 「조종 시작」(VERIFY-CODEX 12/05 「빠른 STOP 해제」):
+    STOP 직후 시뮬이 같은 시각 상태를 잇달아 보내 브리지 보류(hold)가 거듭 서는 사이 해제가 오면
+    버리지 않고 기다렸다가, 진짜 STOP 확인 뒤 한 번에 푼다. 보류를 푸는 것은 여전히 STOP 확인뿐."""
+    h = Harness()
+    h.moving()
+    h.frame(t="stop")
+    h.feedback(True)
+    stamp = h.clock.t
+    h.cmd([1, 0, 0])  # 누른 채
+    # 같은 시각의 다른 상태(멈추는 중) → hold, 그 프레임의 STOP 확인은 앞 세대라 보류를 풀지 못함
+    h.inputs.state(state(sim_t=stamp, stop_requested=True, vx=0.1))
+    h.loop.drain()
+    h.sink.flush()
+    assert h.sink._held
+    h.out.clear()
+    h.unlock()  # 잠금이 보이자마자
+    assert ("resume",) not in h.out  # 보류 중에는 아직 풀지 않음
+    h.cmd([1, 0, 0])
+    h.feedback(True)  # 새 시각의 STOP 확인 → 기다리던 해제를 이어 감
+    assert ("resume",) in h.out
+    h.feedback(False)
+    assert not h.session.core.latch
+    assert h.session.core.resume_pending is None
+
+
+def test_waiting_unlock_is_dropped_by_new_stop_or_after_core_timeout():
+    for how in ("stop", "timeout"):
+        h = Harness()
+        h.moving()
+        h.frame(t="stop")
+        h.feedback(True)
+        stamp = h.clock.t
+        h.inputs.state(state(sim_t=stamp, stop_requested=True, vx=0.1))
+        h.loop.drain()
+        h.sink.flush()
+        assert h.sink._held
+        h.unlock()
+        if how == "stop":
+            h.frame(t="stop")
+        else:
+            h.clock.t += 3.5
+        h.out.clear()
+        h.feedback(True)
+        assert ("resume",) not in h.out, how

@@ -5,7 +5,7 @@ import time
 from collections import deque
 
 from foothold_agent.link.session import MotionCommand
-from foothold_agent.safety.core import DEAD, Z, finite, _SafetyLog, _log_source
+from foothold_agent.safety.core import DEAD, RESUME_TIMEOUT, Z, finite, _SafetyLog, _log_source
 
 # Isolated scheduling delays can recover; three incidents in one minute cannot.
 # Keep the policy together so field diagnostics can inform later tuning.
@@ -49,6 +49,7 @@ class RosSink:
         self._held = False
         self._generation = 0
         self._resume_pending = False
+        self._unlock_wait = None  # 보류 중 받은 해제(때) · STOP 확인 뒤 이어 감(12/05)
         self._urgent = True
         self._last_apply = now()
         self._stop_first = True
@@ -86,19 +87,26 @@ class RosSink:
                 self._expired = False
                 self._pending = tuple(float(x) for x in v) if not (self._stopped or self._held) else Z
             elif command.kind == "stop":
+                self._unlock_wait = None  # 새 STOP = 기다리던 해제도 끝
                 self._hold_locked(held=False)
                 self._safety_log.emit('stop_received', 'motion_stop', _log_source(), sink_generation=self._generation)
             elif command.kind == "unlock":
                 if not self._held:
-                    self._pending = Z
-                    self._stopped = True
-                    self._resume_pending = True
-                    self._urgent = True
+                    self._arm_resume_locked()
                 else:
-                    self._safety_log.emit('resume_rejected', 'sink_feedback_held', _log_source(), sink_generation=self._generation)
+                    # STOP 직후 같은 시각 상태가 잇달아 와 보류가 거듭 서는 동안의 해제(앱 STOP 뒤 바로 「조종 시작」 · 12/05):
+                    # 버리지 않고 기다렸다가 진짜 STOP 확인(observe_stop)이 보류를 풀면 이어 간다. Core 확인 시간(RESUME_TIMEOUT) 이 지나면 버림
+                    self._unlock_wait = self.now()
+                    self._safety_log.emit('resume_deferred', 'sink_feedback_held', _log_source(), sink_generation=self._generation)
             else:
                 self._hold_locked()
                 raise ValueError("unsupported motion action")
+
+    def _arm_resume_locked(self):
+        self._pending = Z
+        self._stopped = True
+        self._resume_pending = True
+        self._urgent = True
 
     def _hold_locked(self, *, held=True):
         self._stop_first |= not self._stopped or self._resume_pending or self._stop_confirmed
@@ -140,6 +148,13 @@ class RosSink:
                 return False
             self._held = False  # local dispatch state is not physical feedback
             self._stop_confirmed = True
+            wait, self._unlock_wait = self._unlock_wait, None
+            if wait is not None:
+                if 0 <= self.now() - wait <= RESUME_TIMEOUT:
+                    self._arm_resume_locked()
+                    self._safety_log.emit('resume', 'deferred_after_stop_confirmed', _log_source(), sink_generation=self._generation)
+                else:
+                    self._safety_log.emit('resume_rejected', 'deferred_unlock_expired', _log_source(), sink_generation=self._generation)
             return True
 
     def check_health(self):
@@ -148,6 +163,7 @@ class RosSink:
 
     def _emergency(self):
         with self._lock:
+            self._unlock_wait = None
             self._hold_locked()
         with self._output_lock:
             # Attempt both even when one publisher fails. Preserve the first error.
