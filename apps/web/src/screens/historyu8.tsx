@@ -18,9 +18,10 @@ import { ApiFail, api, records } from '../api';
 import { batPct, idleSim, myRobots, robotStatus } from '../fake';
 import { inApp } from '../screens';
 import { useTheme } from '../theme';
-import { RehearsalPanel, RunPanel, RunReportU15, hmOf, takeOpen, type Mode } from './missionreport';
+import { RehearsalPanel, RunPanel, RunReportU15, hmOf, minSec, stopLabel, takeOpen, type Mode } from './missionreport';
 import { findReports, type MissionReport } from './rehearsereport';
 import { codeOf } from './missionname';
+import { OPEN_EVENT } from '../rehearseisle';
 import { RUN_STATUS } from '../run';
 import type { RunHistory } from '../../../contracts/ts';
 import { CLIP_EXPIRED, DOWNLOAD_EXPIRED, clipEvent, fail, mediaExpired, playable, reason, videoOf } from './records';
@@ -319,8 +320,10 @@ export function HistoryU8(c: HistoryCtx) {
   useToast('history-mark', toast ? <span data-mark-out data-tone="info"><span style={{ color: 'var(--pr3)', display: 'flex' }}><Ic d={IC.check} s={20} /></span>{toast.text}{toast.sub && <small>{toast.sub}</small>}
     <button type="button" className="btn" onClick={() => setToast(null)}>닫기</button></span> : null);
   // 예행 보고서는 따로 쪽(팀장 22:30 그림 244 · 승인 u15 흐름): 목록 오른쪽 위 「예행 보고서」 → 보고서 쪽 · 「목록으로」 로 돌아옴. 임무 탭 「기록 탭에서 보기」 로 오면 바로 그 쪽
-  const [want] = useState(takeOpen);
+  const [want, setWant] = useState(takeOpen);
   useEffect(() => { if (want) setView({ at: 'report' }); }, [want]);
+  // 이미 기록 탭에 있을 때 위쪽 알림 「예행 보고서 보기」(rehearseisle openReport)
+  useEffect(() => { const f = (e: Event) => { takeOpen(); setWant((e as CustomEvent<string>).detail); setView({ at: 'report' }); }; addEventListener(OPEN_EVENT, f); return () => removeEventListener(OPEN_EVENT, f); }, []);
   const [repBusy, setRepBusy] = useState(false), [repNote, setRepNote] = useState('');
   // 임무 보고서 내보내기 = 고른 실행 하나의 사건 CSV
   const repCsv = async (runId: string) => {
@@ -358,7 +361,7 @@ export function HistoryU8(c: HistoryCtx) {
   const leave = () => { setView({ at: 'list' }); if (c.focus) c.go('history'); };
   return <div className={`proto pv u8${light ? ' light' : ''}`} aria-label="기록" data-hs-frame data-u8={empty ? 'empty' : view.at}>
     {empty && view.at === 'list' ? <EmptyLog />
-      : view.at === 'report' || view.at === 'run' ? <ReportPage key={view.at} kind={view.at} c={c} n={n} want={want} go={(at) => setView({ at })} exp={{ go: repCsv, busy: repBusy, note: repNote }} />
+      : view.at === 'report' || view.at === 'run' ? <ReportPage key={`${view.at}${want ?? ''}`} kind={view.at} c={c} n={n} want={want} go={(at) => setView({ at })} exp={{ go: repCsv, busy: repBusy, note: repNote }} />
       : view.at === 'event' ? <EventView key={view.e.id} e={view.e} list={items} n={n} c={c} f={f} quick={quick} back={leave} pick={(e) => setView({ at: 'event', e })} fromBell={view.e.id === c.focus} />
         : <>
           <Filters c={c} f={f} set={set} scope={scope} date={(key, value) => { setQuick(-1); set({ [key]: value }); }} />
@@ -461,20 +464,24 @@ function Filters({ c, f, set, scope, date }: { c: HistoryCtx; f: Filter; set: (p
 function ReportPage({ kind, c, n, want, go, exp }: { kind: 'report' | 'run'; c: HistoryCtx; n: Names; want: string | null;
   go: (at: 'list' | 'report' | 'run') => void; exp: { go: (runId: string) => void; busy: boolean; note?: string } }) {
   const [sel, setSel] = useState<string | null>(kind === 'report' ? want : null), [selRobot, setSelRobot] = useState<string | null>(null), [pg, setPg] = useState(0), [mode, setMode] = useState<Mode>('both');
-  const back = () => (sel ? setSel(null) : go('list'));
-  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { if (sel) setSel(null); else go('list'); } }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [go, sel]);
+  // 예행 쪽은 하루 → 임무 → 실제 실행 세 겹: 「목록으로」 · Esc 는 한 겹씩 돌아감
+  const [mis, setMis] = useState<string | null>(null), [real, setReal] = useState<{ id: string; robot: string | null } | null>(null);
+  const back = () => (real ? setReal(null) : mis ? setMis(null) : sel ? setSel(null) : go('list'));
+  const backRef = useRef(back); backRef.current = back;
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') backRef.current(); }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, []);
   const nav: ['list' | 'report' | 'run', string, ReactNode][] = [['list', '사건 목록', IC.grid], ['report', '예행 보고서', IC.fileCheck], ['run', '임무 보고서', IC.task]];
   const robotOf = (id: string) => c.robots.find((r) => r.id === id)?.name ?? '로봇';
   return <div className="u8-report" data-report-page={kind} data-report-sel={sel ? '' : undefined}>
     <aside className="pane flt" aria-label="기록 쪽"><div className="row" style={{ gap: '10px', padding: '0 8px 12px' }}>
       <button type="button" className="btns" id="n-back" aria-label="목록으로" style={{ height: '38px', width: '38px', borderRadius: '12px', position: 'relative', left: '-2px', top: '-2px' }} onClick={back}><Ic d={IC.back} s={18} /></button><span className="ttl">기록</span></div>
       <div role="group" aria-label="기록 쪽">{nav.map(([k, t, ic]) =>
-        <button key={k} type="button" className={`cat${k === kind ? ' on' : ''}`} aria-pressed={k === kind} onClick={() => (k === kind ? setSel(null) : go(k))}><Ic d={ic} s={19} />{t}<b /></button>)}</div>
+        <button key={k} type="button" className={`cat${k === kind ? ' on' : ''}`} aria-pressed={k === kind} onClick={() => { if (k === kind) { setSel(null); setMis(null); setReal(null); } else go(k); }}><Ic d={ic} s={19} />{t}<b /></button>)}</div>
     </aside>
     {kind === 'run'
       ? sel ? <RunPanel key={sel} id={sel} robotId={selRobot} robot={selRobot ? robotOf(selRobot) : ''} mode={mode} setMode={setMode} cancel={c.cancel} exp={{ go: () => exp.go(sel), busy: exp.busy, note: exp.note }} toMissions={() => c.go('missions')} />
         : <RunList c={c} n={n} pg={pg} setPg={setPg} open={(id, robot) => { setSelRobot(robot); setMode('both'); setSel(id); }} />
-      : <RehearsalList c={c} sel={sel} open={setSel} pg={pg} setPg={setPg} robotOf={robotOf} />}
+      : real ? <RunPanel key={real.id} id={real.id} robotId={real.robot} robot={real.robot ? robotOf(real.robot) : ''} mode={mode} setMode={setMode} cancel={c.cancel} exp={{ go: () => exp.go(real.id), busy: exp.busy, note: exp.note }} toMissions={() => c.go('missions')} />
+      : <RehearsalList c={c} sel={sel} open={setSel} pg={pg} setPg={setPg} robotOf={robotOf} mis={mis} pickMis={setMis} openReal={(id, robot) => { setMode('both'); setReal({ id, robot }); }} />}
   </div>;
 }
 
@@ -520,7 +527,8 @@ function RunRow({ e, robot, cancel, open }: { e: Ev; robot: string; cancel?: Abo
 }
 
 /** 예행 보고서 목록: 저장된 하루 모의 실행마다 한 줄(서버 + 이 브라우저). 고르면 그 하루의 임무별 예행 */
-export function RehearsalList({ c, sel, open, pg, setPg, robotOf }: { c: HistoryCtx; sel: string | null; open: (id: string | null) => void; pg: number; setPg: (i: number) => void; robotOf: (id: string) => string }) {
+export function RehearsalList({ c, sel, open, pg, setPg, robotOf, mis = null, pickMis, openReal }: { c: HistoryCtx; sel: string | null; open: (id: string | null) => void; pg: number; setPg: (i: number) => void; robotOf: (id: string) => string;
+  mis?: string | null; pickMis?: (scenarioId: string) => void; openReal?: (runId: string, robot: string | null) => void }) {
   const [list, setList] = useState<MissionReport[] | null>(null), [scens, setScens] = useState<Record<string, string>>({});
   useEffect(() => {
     let live = true;
@@ -528,7 +536,9 @@ export function RehearsalList({ c, sel, open, pg, setPg, robotOf }: { c: History
     api.allPlans('scenarios', c.cancel).then((l) => live && setScens(Object.fromEntries(l.map((x) => [x.id, x.name]))), () => undefined);
     return () => { live = false; };
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
-  if (sel) return <RehearsalPanel rep={list?.find((x) => x.id === sel)} busy={list == null} scens={scens} robotOf={robotOf} toMissions={() => c.go('missions')} />;
+  const picked = sel ? list?.find((x) => x.id === sel) : undefined;
+  if (picked && mis) return <RehearsalMission rep={picked} scenarioId={mis} name={scens[mis] ?? '임무'} robotOf={robotOf} c={c} openReal={openReal ?? (() => {})} />;
+  if (sel) return <RehearsalPanel rep={picked} busy={list == null} scens={scens} robotOf={robotOf} toMissions={() => c.go('missions')} pick={pickMis} />;
   const rows = list ?? [], pages = Math.max(1, Math.ceil(rows.length / REPORT_ROWS));
   return <ListShell title="예행 보고서" sub={`저장된 하루 모의 실행 ${rows.length} 건 · 고르면 그날 임무마다 예행 값을 봅니다`} label="예행 보고서 목록" pages={pages} pg={pg} setPg={setPg}>
     <table className="tbl" aria-label="예행 보고서"><thead><tr><th>운영일</th><th>임무</th><th className="n">출동</th><th className="n">끝 배터리 · 가장 낮음</th><th className="n">저장</th></tr></thead>
@@ -540,6 +550,38 @@ export function RehearsalList({ c, sel, open, pg, setPg, robotOf }: { c: History
         {list && !rows.length && <tr><td colSpan={5} className="mu">아직 저장된 예행 보고서가 없습니다. 임무 탭에서 하루 모의 실행을 돌리면 여기 한 줄씩 쌓입니다.</td></tr>}
         {!list && <tr><td colSpan={5} className="mu" role="status">예행 보고서를 찾는 중…</td></tr>}</tbody></table>
   </ListShell>;
+}
+
+/** 예행 보고서 하루 표에서 고른 임무 하나: 그날 그 임무 출동마다 한 줄(예행 시작 · 로봇 · 걸린 분 · 끝 배터리) + 지점마다 예행 도착.
+ *  출동 칸(slot)이 실제로 돌았으면(서버 일정의 run_id) 「실제 보고서」 로 그 실행의 예행 | 실제 맞대기를 연다 */
+const RAN = new Set(['STARTING', 'STARTED', 'DONE', 'FAILED']), SLOT_STATE: Record<string, string> = { SKIPPED: '건너뜀', MISSED: '놓침' };
+function RehearsalMission({ rep, scenarioId, name, robotOf, c, openReal }: { rep: MissionReport; scenarioId: string; name: string; robotOf: (id: string) => string; c: HistoryCtx; openReal: (runId: string, robot: string | null) => void }) {
+  const runs = rep.runs.filter((x) => x.scenario_id === scenarioId).sort((a, b) => a.start.localeCompare(b.start));
+  const [slots, setSlots] = useState<Record<string, { run_id: string | null; run_state: string | null }> | null>(null);
+  useEffect(() => {
+    let live = true;
+    const d0 = rep.scope.day, d1 = new Date(Date.parse(`${d0}T12:00:00`) + 864e5).toLocaleDateString('sv');   // 운영일 07:00 → 다음 날 07:00 = 두 날 일정
+    Promise.all([d0, d1].map((d) => api.schedule(d, 'Asia/Seoul', c.cancel).then((x) => x.slots, () => [] as { id: string; run_id: string | null; run_state: string | null }[])))
+      .then((l) => { if (live) setSlots(Object.fromEntries(l.flat().map((x) => [x.id, { run_id: x.run_id, run_state: x.run_state }]))); });
+    return () => { live = false; };
+  }, [rep.id]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const k = codeOf(name), pts = runs[0]?.points.filter((p) => p.name || p.arrive_s != null) ?? [];
+  return <div className="pane mrep mrep-panel" aria-label="임무 예행" data-reh-mission={scenarioId}>
+    <div className="mrep-head"><div><div className="mrep-ttl">예행 보고서 · <span translate="no">{k.code ? `${k.code} ${k.title}` : name}</span> · {day(`${rep.scope.day}T00:00:00`)} 하루</div>
+      <div className="mrep-sub">{`출동 ${runs.length} 번 · ${hmOf(rep.made_at)} 에 저장한 하루 모의 실행 · 실제로 돈 출동은 「실제 보고서」 로 지점마다 맞대어 봅니다`}</div></div></div>
+    <div className="mrep-grid" style={{ marginTop: '14px', minHeight: 0, flex: '1' }}>
+      <table className="tbl" aria-label="출동"><thead><tr><th>예행 시작</th><th>로봇</th><th className="n">걸린 시간</th><th className="n">끝 배터리</th><th className="n">실제</th></tr></thead>
+        <tbody>{runs.slice(0, REPORT_ROWS).map((x, i) => { const sl = x.slot_id && slots ? slots[x.slot_id] : undefined, rid = sl?.run_id && sl.run_state && RAN.has(sl.run_state) ? sl.run_id : null;   // 건너뛴 칸도 run_id(미리 정한 uuid5)가 있어 실제로 돈 칸만
+          return <tr key={`${x.slot_id}-${i}`} data-reh-run={x.slot_id ?? i}><td>{hmOf(x.start)} ~ {x.end ? hmOf(x.end) : ''}</td><td className="mu" translate="no">{robotOf(x.robot_id)}</td>
+            <td className="n">{x.minutes != null ? `${Math.round(x.minutes)} 분` : '계산 전'}</td><td className="n">{x.end_battery_pct != null ? `${batPct(x.end_battery_pct)} %` : '계산 전'}</td>
+            <td className="n">{rid ? <button type="button" className="btns" style={{ height: '32px', padding: '0 12px', marginLeft: 'auto' }} onClick={() => openReal(rid, x.robot_id)} data-reh-real={rid}>실제 보고서</button>
+              : <span className="mu">{!slots ? '…' : sl?.run_state ? SLOT_STATE[sl.run_state] ?? '실제 실행 없음' : '실제 실행 없음'}</span>}</td></tr>; })}
+          {runs.length > REPORT_ROWS && <tr><td colSpan={5} className="mu">{`나머지 출동 ${runs.length - REPORT_ROWS} 번은 임무 보고서 목록에서 봅니다.`}</td></tr>}</tbody></table>
+      <table className="tbl mrep-t3" aria-label="지점마다 예행 도착"><thead><tr><th>#</th><th>지점</th><th className="n">예행 도착</th></tr></thead>
+        <tbody>{pts.slice(0, 12).map((p, i) => <tr key={p.idx} data-reh-point={i + 1}><td className="mu mrep-no">{i + 1}</td><td translate="no">{stopLabel(p.name, i + 1)}</td><td className="n">{p.arrive_s != null ? minSec(p.arrive_s) : '계산 전'}</td></tr>)}
+          {!pts.length && <tr><td colSpan={3} className="mu">이 예행에는 지점 값이 없습니다.</td></tr>}</tbody></table>
+    </div>
+  </div>;
 }
 
 /** 「지금 장면 저장」 단추(u8_1 #n-markbtn). 남길 내 로봇이 없으면 잠금 + 까닭 */

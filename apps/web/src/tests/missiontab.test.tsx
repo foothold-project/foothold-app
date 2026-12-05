@@ -245,6 +245,9 @@ describe('임무 탭(W2)', () => {
     onTestFinished(() => { vi.useRealTimers(); });
     await mount('#/missions');
     await click([...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '하루 모의 실행')!);
+    // 조정 20:25: 창을 열면 시작 전(저장 없음) · 「시작」 을 눌러야 돈다
+    expect($('[data-band]')!.getAttribute('data-band')).toBe('ready'); expect($('[data-day-pause]')!.textContent).toBe('시작');
+    await click($('[data-day-pause]'));
     expect($('[data-band]')!.getAttribute('data-band')).toBe('run'); expect($('[data-band]')!.textContent).toContain('모의 실행 중');
     await click($('[data-day-result]'));
     expect($('[data-band]')!.getAttribute('data-band')).toBe('done');
@@ -256,7 +259,7 @@ describe('임무 탭(W2)', () => {
   it('하루 모의 실행: 진행률 · 끝난/전체 횟수 · 남은 시간, 일시정지하면 띠가 「일시정지됨」 · 단추 「이어 가기」 · 모든 로봇이 지도 칩 수에', async () => {
     noon();
     try {
-      await mount('#/missions'); await openDay();
+      await mount('#/missions'); await openDay(); await click($('[data-day-pause]'));
       const band = $('[data-band]')!;
       expect(band.getAttribute('data-band')).toBe('run');
       expect($('[data-day-runs]')!.textContent).toMatch(/^0\/\d+ 회 끝 · 남은 \d+ (분|초)/);
@@ -285,6 +288,8 @@ describe('임무 탭(W2)', () => {
       expect($<HTMLButtonElement>('[data-day-result]')!.disabled).toBe(true);
       schedFail = false;
       await click($('[data-day-again]')); await flush();
+      expect($('[data-band]')!.getAttribute('data-band')).toBe('ready');
+      await click($('[data-day-pause]'));
       expect($('[data-band]')!.getAttribute('data-band')).toBe('run');
     } finally { schedFail = false; vi.useRealTimers(); }
   });

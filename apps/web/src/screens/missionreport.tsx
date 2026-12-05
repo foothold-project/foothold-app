@@ -36,8 +36,8 @@ const Code = ({ c }: { c: string | null }) => (c ? <span className="mrep-code" t
 /* ── r1 예행 보고서 ── */
 
 /** 예행 보고서 몸통(네 수치 · 임무 표 · 아래 둘). r1 창과 r3 칸(실행이 없을 때)이 같이 씀 */
-export function DayBody({ report, scen, robot, draft = 0, max = 12, notes = true }: { report: MissionReport; scen: (id: string) => string; robot: (id: string) => string; /** 넣으려는(아직 일정에 없는) 출동 수 */ draft?: number;
-  /** 표 줄 상한(r3 칸은 좁음) · 아래 두 칸 보이기 */ max?: number; notes?: boolean }) {
+export function DayBody({ report, scen, robot, draft = 0, max = 12, notes = true, pick }: { report: MissionReport; scen: (id: string) => string; robot: (id: string) => string; /** 넣으려는(아직 일정에 없는) 출동 수 */ draft?: number;
+  /** 표 줄 상한(r3 칸은 좁음) · 아래 두 칸 보이기 */ max?: number; notes?: boolean; /** 기록 탭: 임무 줄을 누르면 그 임무의 예행 상세 */ pick?: (scenarioId: string) => void }) {
   const rows = dayRows(report), chk = (k: string) => report.checks.find((c) => c.key === k);
   const total = report.runs.reduce((a, x) => a + (x.minutes ?? 0), 0) / 60, low = Math.min(...report.runs.map((x) => x.end_battery_pct ?? 100));
   const dock = chk('DOCK_CROWD'), overlap = chk('OVERLAP'), lowN = chk('LOW_BATTERY');
@@ -51,7 +51,7 @@ export function DayBody({ report, scen, robot, draft = 0, max = 12, notes = true
     </div>
     <div className="mrep-tblbox"><table className="tbl" aria-label="임무별 예행"><thead><tr><th>임무</th><th className="n">횟수</th><th className="n">한 번</th><th className="n">길이</th><th className="n">끝 배터리</th><th>로봇</th><th className="n">처음 ~ 끝</th></tr></thead>
       <tbody>{rows.slice(0, max).map((r) => { const n = scen(r.scenario_id), c = codeOf(n), t = nameIn(n, names).title;
-        return <tr key={r.scenario_id} data-rep-day={r.scenario_id}><td><Code c={c.code} /><span translate="no">{t}</span></td><td className="n">{r.count} 번</td><td className="n">{r.minutes != null ? `${r.minutes} 분` : '계산 전'}</td>
+        return <tr key={r.scenario_id} data-rep-day={r.scenario_id} {...(pick ? { tabIndex: 0, style: { cursor: 'pointer' }, onClick: () => pick(r.scenario_id), onKeyDown: (x: { key: string }) => { if (x.key === 'Enter') pick(r.scenario_id); } } : {})}><td><Code c={c.code} /><span translate="no">{t}</span></td><td className="n">{r.count} 번</td><td className="n">{r.minutes != null ? `${r.minutes} 분` : '계산 전'}</td>
           <td className="n">{r.walk_m != null ? `${Math.round(r.walk_m).toLocaleString('en-US')} m` : '계산 전'}</td><td className={`n${r.low_battery != null && r.low_battery < LOW_BAT ? ' up' : ''}`}>{r.low_battery != null ? `${batPct(r.low_battery)} %` : '계산 전'}</td>
           <td className="mu" translate="no">{r.robots.map(robot).sort().join(' · ')}</td><td className="n mu">{hmOf(r.first)} ~ {r.last ? hmOf(r.last) : '끝 모름'}</td></tr>; })}
         {rows.length > max && <tr><td colSpan={7} className="mu" data-rep-more>{`나머지 임무 ${rows.length - max} 개는 임무 탭 예행 보고서 창에서 봅니다.`}</td></tr>}
@@ -233,12 +233,12 @@ function EvRow({ e, robot, tag }: { e: Ev; robot: string; tag: string }) {
 /* ── r3 기록 탭 임무 묶음 아래 칸 ── */
 
 /** 예행 보고서 하나(하루 모의 실행 저장본) 몸통. 기록 탭 예행 보고서 목록에서 고른 것 · 없으면 빈 안내 */
-export function RehearsalPanel({ rep, busy, scens, robotOf, toMissions }: { rep: MissionReport | undefined; busy: boolean; scens: Record<string, string>; robotOf: (id: string) => string; toMissions: () => void }) {
+export function RehearsalPanel({ rep, busy, scens, robotOf, toMissions, pick }: { rep: MissionReport | undefined; busy: boolean; scens: Record<string, string>; robotOf: (id: string) => string; toMissions: () => void; pick?: (scenarioId: string) => void }) {
   return <div className="pane mrep mrep-panel" aria-label="임무 보고서" data-report-panel={rep ? 'rehearsal' : 'empty'}>
     <div className="mrep-head"><div><div className="mrep-ttl">{rep ? `예행 보고서 · ${new Date(`${rep.scope.day}T00:00:00`).getMonth() + 1}월 ${new Date(`${rep.scope.day}T00:00:00`).getDate()}일 하루` : '임무 보고서'}</div>
       <div className="mrep-sub">{rep ? `${hmOf(rep.made_at)} 에 저장한 하루 모의 실행 · 실제 임무가 끝나면 같은 지점끼리 맞댑니다` : busy ? '보고서를 찾는 중…' : '아직 저장된 보고서가 없습니다'}</div></div>
       <div className="seg2 mrep-seg" role="group" aria-label="보기"><button type="button" className="on" aria-pressed>예행</button><button type="button" disabled title="실제 임무가 끝나면 고를 수 있습니다">실제</button><button type="button" disabled title="실제 임무가 끝나면 고를 수 있습니다">예행 | 실제</button></div></div>
-    {rep ? <div className="mrep-panel-body"><DayBody report={rep} scen={(id) => scens[id] ?? '임무'} robot={robotOf} draft={rep.scope.slot_ids.filter((x) => x === 'draft').length} max={12} notes={false} /></div>
+    {rep ? <div className="mrep-panel-body"><DayBody report={rep} scen={(id) => scens[id] ?? '임무'} robot={robotOf} draft={rep.scope.slot_ids.filter((x) => x === 'draft').length} max={12} notes={false} pick={pick} /></div>
       : !busy && <div className="mrep-empty"><p>임무 탭에서 하루 모의 실행을 돌리면 예행 보고서가 여기 쌓이고, 실제 임무가 끝나면 지점마다 맞대어 다음 임무 설정을 안내합니다.</p>
         <button type="button" className="btns mrep-btn" onClick={toMissions} data-report-to-missions>임무 탭에서 모의 실행</button></div>}
   </div>;

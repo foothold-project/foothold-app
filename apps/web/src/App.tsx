@@ -13,6 +13,7 @@ import { BrandLogo } from './BrandLogo';
 import { api } from './api';
 import { ROBOTS, ROLE_NAME, RUN_END, USERS, idleSim, lost, lostText, myRobots, robotsFor, runOn, eunNeun, setBatteryLevels, type Robot, type User } from './fake';
 import { ScanIsle } from './scanisle';
+import { RehearseIsle, openReport } from './rehearseisle';
 import { PC_BOTTOM, PC_TABS, PHONE_HOME, PHONE_SCAN, PHONE_V4, isTopTab, labelOf, leaveAsk, oldScenario, tabTop, scanFloorOf, tabFromHash, tabsFor, type Tab, type TabId } from './menu';
 import { linkInvite, onLinkInvite } from './linkinvite';
 import { ANSWER_FAIL, ANSWER_LOST, HIDDEN_RUN_WHY, HIDDEN_STOP, HIDDEN_WHY, holderOf, inUse, leaseNow, leaseParty, now, rt, useRt, withLive, type Live } from './rt';
@@ -786,6 +787,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       {/* 시안 u11_1: 내가 조종 중인 로봇에 조종권 요청이 오면 어느 탭에서나 창(머리줄 STOP 은 창 위에 그대로) */}
       {/* 스캔 둔 채 다른 탭: 위쪽 가운데 알림(팀장 12/04 18:21 · scanisle.tsx) */}
       <Guard quiet><ScanIsle away={navTab !== 'map'} /></Guard>
+      {/* 하루 모의 실행 둔 채 다른 탭: 같은 자리 · 같은 틀(조정 20:25 · rehearseisle.tsx) */}
+      <Guard quiet><RehearseIsle away={navTab !== 'missions'} open={openReport} /></Guard>
       <Guard quiet><PcAsk robots={pool} admin={user.role === 'ORG_ADMIN'} /></Guard>
       <Guard quiet><HandoverWin robots={pool} me={user.id} /></Guard>
       <div className={`fh${light ? ' light' : ''}`}><Guard quiet><DurationWin robots={pool} /></Guard></div>
