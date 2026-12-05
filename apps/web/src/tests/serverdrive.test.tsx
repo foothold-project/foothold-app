@@ -79,7 +79,8 @@ function serve(...ids: string[]) {
 const axes = () => w.of('cmd').map((m) => (m.axes as number[]).join());
 const lastAxes = () => axes()[axes().length - 1];
 /** 서버·에이전트 허용 표 — 이 9개 밖은 나가면 안 된다 */
-const ALLOWED = new Set(['0,0,0', '1.5,0,0', '-1.5,0,0', '0,1,0', '0,-1,0', '0,0,2.5', '0,0,-2.5', '1.5,0,2.5', '1.5,0,-2.5']);
+const ALLOWED = new Set(['0,0,0', '1.5,0,0', '-1.5,0,0', '0,1,0', '0,-1,0', '0,0,2.5', '0,0,-2.5', '1.5,0,2.5', '1.5,0,-2.5',
+  '1.5,1,0', '1.5,-1,0', '-1.5,1,0', '-1.5,-1,0']);   // 대각선 네 칸(86e62d176 · contracts server_drive.ALLOWED)
 /** 박OO 가 Go2-7(서버 허용) 을 골라 조종 시작 → 잠금 해제 → 중립까지 */
 function ready() {
   mount('u-park'); serve('r7');
@@ -152,13 +153,18 @@ describe('서버 경유 시험 조종 패널', () => {
     expect(hold(['KeyW', 'KeyA'])).toBe('1.5,0,2.5');
     expect(hold(['KeyD', 'ArrowUp'])).toBe('1.5,0,-2.5');
     for (const k of [['KeyQ'], ['KeyE'], ['KeyQ', 'KeyE']]) expect(hold(k)).toBe('0,0,0');   // Q · E 는 뺌: 아무 동작 없음
-    for (const k of [['ArrowDown', 'KeyA'], ['ArrowLeft', 'ArrowUp'], ['KeyA', 'KeyD'], ['ArrowLeft', 'ArrowRight'], ['KeyZ']]) expect(hold(k)).toBe('0,0,0');
+    // 대각선(앞 · 뒤 + 옆걸음)은 표 안(86e62d176 · 팀장 12/05 19:46 · contracts ALLOWED · 에이전트 SERVER_ALLOWED 와 같은 네 칸)
+    expect(hold(['ArrowLeft', 'ArrowUp'])).toBe('1.5,1,0');
+    expect(hold(['KeyW', 'ArrowRight'])).toBe('1.5,-1,0');
+    expect(hold(['ArrowDown', 'ArrowLeft'])).toBe('-1.5,1,0');
+    expect(hold(['KeyS', 'ArrowRight'])).toBe('-1.5,-1,0');
+    for (const k of [['ArrowDown', 'KeyA'], ['KeyA', 'KeyD'], ['ArrowLeft', 'ArrowRight'], ['KeyZ']]) expect(hold(k)).toBe('0,0,0');
     expect(lastAxes()).toBe('0,0,0');
     expect(axes().every((a) => ALLOWED.has(a))).toBe(true);
   });
-  it('표에 없는 키 조합(W+← · A+← · W+S · ←+→)은 0 + 까닭 한 줄, 표에 있는 키를 새로 누르면 사라짐', () => {
+  it('표에 없는 키 조합(S+A · A+← · W+S · ←+→)은 0 + 까닭 한 줄, 표에 있는 키를 새로 누르면 사라짐', () => {
     ready();
-    for (const ks of [['KeyW', 'ArrowLeft'], ['KeyA', 'ArrowLeft'], ['KeyW', 'KeyS'], ['ArrowLeft', 'ArrowRight']]) {
+    for (const ks of [['KeyS', 'KeyA'], ['KeyA', 'ArrowLeft'], ['KeyW', 'KeyS'], ['ArrowLeft', 'ArrowRight']]) {
       ks.forEach((k) => key('keydown', k)); tick(60);
       expect(lastAxes()).toBe('0,0,0');
       expect($('[data-sd-why]')!.textContent).toBe('이 키 조합은 함께 보낼 수 없어 입력을 0으로 보냅니다.');   // 멈춤 확인 아님(입력 0 만)
@@ -373,7 +379,8 @@ describe('서버 경유 시험 조종 패널', () => {
     expect(hold(['PadRotL'])).toBe('0,0,2.5');
     expect(hold(['PadRight'])).toBe('0,-1,0');
     expect(hold(['PadUp', 'PadRotR'])).toBe('1.5,0,-2.5');
-    expect(hold(['PadLeft', 'PadUp'])).toBe('0,0,0');   // 표 밖 조합 = 0(키 ←+↑ 과 같음)
+    expect(hold(['PadLeft', 'PadUp'])).toBe('1.5,1,0');   // 대각선 = 표 안(키 ←+↑ 과 같음 · 86e62d176)
+    expect(hold(['PadDown', 'PadRotL'])).toBe('0,0,0');   // 표 밖 조합 = 0(키 S+A 와 같음)
     expect(axes().every((a) => ALLOWED.has(a))).toBe(true);
   });
   it('조이스틱도 STOP 뒤에는 가운데로 돌렸다 다시 밀어야 움직임', () => {
