@@ -168,3 +168,42 @@ def test_a_held_back_charge_relief_does_not_open_its_receiver_as_a_plain_patrol(
     assert shift.seat_jobs(jobs, relieve={'tired'}, hold=False) == [('k', 'maint')]      # 교대 섬: claim 이 연다
     assert shift.seat_jobs([('a', 'run'), ('b', 'run')], relieve=set(), hold=False) == [('a', 'run'), ('b', 'run')]
     assert shift.seat_jobs([('a', 'run')], relieve=set(), hold=True) == []               # 교대 전 · 혼잡 보류
+
+
+def test_fixed_sim_keeps_walking_and_charges_when_low(demo, seeded):
+    """조 없는 고정 시뮬 (무너진 집 · 경기장 K-10, 12/06 05:55): 칸 없이 서 있으면 마지막 확정 칸을 본뜬 걷기 칸이 열리고
+    시작된다. 배터리가 순찰 기준 아래면 걷기 대신 충전 칸 (scheduler.charging 이 충전기를 켬)."""
+    client, sched, clock = demo
+    good = synthetic_assignment(seeded)
+    where = (good['floor_id'], good['map_version_id'])
+    owner = seeded['users']['one']
+    set_robots(seeded, mine=dict(simulation=True, demo=False, shift_crew=None, sim_state='ACTIVE', owner_user_id=owner),
+               theirs=dict(simulation=True, demo=False, shift_crew=None, sim_state='ACTIVE', owner_user_id=owner))
+    patrols(seeded, good, 'mine', [(kst(2, 20, 0), kst(2, 20, 30))])
+    patrols(seeded, good, 'theirs', [(kst(2, 21, 0), kst(2, 21, 30))])
+    clock[0] = kst(3, 9, 40)
+    with contextlib.ExitStack() as stack:
+        connect = lambda key: stack.enter_context(agent_ws(client, seeded, key))
+        wa, wb = connect('mine'), connect('theirs')
+        wa.send_json(hello()); wb.send_json(hello())
+        a = Body(wa, 'mine', reconnect=lambda: connect('mine'), soc=95.0, floor=where)
+        b = Body(wb, 'theirs', reconnect=lambda: connect('theirs'), soc=10.0, floor=where)
+        end = clock[0] + timedelta(minutes=3)
+        while clock[0] < end:
+            for body in (a, b):
+                body.pump()
+            tick(client, sched, a, b, n=2)
+            step = timedelta(seconds=1) if sched.pending else STEP
+            for body in (a, b):
+                body.advance(clock[0], step)
+            clock[0] += step
+    engine = create_engine(seeded['urls']['migrate'])
+    names = {v: k for k, v in seeded['robots'].items()}
+    with DBSession(engine) as db:
+        got = [(names.get(s.robot_id), s.kind, s.run_state) for s in db.scalars(
+            select(ScheduleSlot).where(ScheduleSlot.memo.startswith(shift.FIXED_MEMO)).order_by(ScheduleSlot.start_at))]
+    engine.dispose()
+    assert ('mine', 'CONFIRMED', 'STARTED') in got, got
+    assert ('theirs', 'BATTERY_SWAP', None) in got, got
+    assert not any(n == 'theirs' and k == 'CONFIRMED' for n, k, _ in got), got
+    assert a.run is not None and a.run['status'] == 'MOVING'
