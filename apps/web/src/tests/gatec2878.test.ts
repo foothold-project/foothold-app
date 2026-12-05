@@ -11,7 +11,7 @@ describe('GATE c2878d44', () => {
     }
     expect(en('큰 공장 · 통로 순찰 · 10:15~11:00 · 확정')).toMatch(/ · 10:15~11:00 · Confirmed$/);
   });
-  it('M04: 지도 편집 도움말은 도구 줄 오른쪽에서 시작', () => {
-    expect(css).toContain('[data-u7="u7_5_edit"] .mx-hint{left:56px;max-width:calc(100% - 268px)}');
+  it('M04 → 시안 u7_5 (12/06): 지도 편집 도움말은 아래 가운데 띠 · 도구 칸(왼쪽 위)과 축척(왼쪽 아래)을 비킴', () => {
+    expect(css).toMatch(/\[data-u7="u7_5_edit"\] \.mx-hint\{left:50%;bottom:20px;transform:translateX\(-50%\);max-width:calc\(100% - 360px\)/);
   });
 });

@@ -156,7 +156,8 @@ function saveFail(e: ApiFail) {
 
 // 지우개·지점 도구는 뺐다(11-04) — 이미 저장된 지우개 선·지점은 고르기 도구로 그대로 고치고 저장에도 남는다
 type Tool = 'pick' | 'NO_GO' | 'SLOW' | 'connector' | 'WALL' | 'object';
-const TOOLS: [Tool, string][] = [['pick', '고르기'], ['NO_GO', '접근 금지'], ['SLOW', '감속'], ['connector', '연결점'], ['WALL', '벽']];
+// 접근 금지는 시안 u7_5 큰 도구 「금지 구역」(data-u7-tool=nogo) 하나로 · 작은 줄은 시안에 없는 나머지(D15 · MP-03 근거)만
+const TOOLS: [Tool, string][] = [['pick', '고르기'], ['SLOW', '감속'], ['connector', '연결점'], ['WALL', '벽']];
 const EMPTY: MapFeatures = { zones: [], waypoints: [], connectors: [], edits: [], objects: [] };
 const MIN_BOX = 8;   // 화면 px — 이보다 작은 끌기(그냥 누름 포함)는 구역을 만들지 않는다
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;   // 같은 무리 안에서만 달라야 함(서버 검사)
@@ -190,7 +191,7 @@ const STALE = '다른 사람이 먼저 이 층의 지도를 바꿨습니다. 편
 /** 보기 머리줄 «편집» 과 편집 머리줄 «새 버전으로 저장» 의 같은 폭 — 두 화면의 2D·3D 보기가 같은 x 에 선다 */
 export const SAVE_W = '150px';
 
-export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot, pick: picker, name, foot, view3, extra }: { v: MapVersion; p: Place; cancel?: AbortSignal; saved: (v: MapVersion) => void; toScen?: (scenario: string) => void; quit: () => void; recheck: () => void; moved?: boolean; slot?: HTMLElement | null;
+export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot, pick: picker, name, foot, view3, extra, next }: { v: MapVersion; p: Place; /** 저장하면 생길 판 번호(시안 u7_5 「v4 로 저장」) · 모르면 «새 버전으로 저장» */ next?: number; cancel?: AbortSignal; saved: (v: MapVersion) => void; toScen?: (scenario: string) => void; quit: () => void; recheck: () => void; moved?: boolean; slot?: HTMLElement | null;
   pick?: (n: number) => ReactNode; name?: string; foot?: ReactNode;
   /** 보기 화면과 같은 3D 모형(있으면 편집 머리줄 «3D 보기» 가 켜진다 · 편집은 2D 에서) · extra = 보기 머리줄에 «3D 로 보기» 단추가 있는 층(같은 자리를 비워 2D·3D 가 안 움직이게) */
   /** 3D 칸 = 지금 고친 시뮬 물체(저장 전)도 같은 자리 · 같은 꼴로(23) */ view3?: (objects: MapSimObject[]) => ReactNode; extra?: ReactNode }) {
@@ -200,6 +201,8 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
   const [f, setF] = useState<MapFeatures>(() => k?.f ?? JSON.parse(JSON.stringify({ ...v.features, edits: v.features.edits ?? [], objects: v.features.objects ?? [] })));
   // 점 정리(시안 u7_5 「다듬기 · 떠 있는 점 N 지움」): 다듬은 판 그림 · 미리 보기 주소 · 지운 화소 수. 저장 때 이 그림으로 새 판(서버 derived-upload · 같은 틀이라 시뮬 짝 이어받음)
   const [tidy, setTidy] = useState<{ blob: Blob; url: string; removed: number } | null>(null), [tidying, setTidying] = useState(false);
+  // 바탕 지도 그림(보기 2D 와 같은 판 그림): 받는 중 · 못 받음을 지도 위에 알린다(빈 판만 보이고 까닭이 없던 12/06 05:30 공개 그림)
+  const [img, setImg] = useState<'wait' | 'ok' | 'bad'>('wait'), [imgN, setImgN] = useState(0);
   useEffect(() => () => { if (tidy) URL.revokeObjectURL(tidy.url); }, [tidy]);
   const [dirty, setDirty] = useState(k?.dirty ?? false), [tool, setTool] = useState<Tool>(k?.tool ?? 'pick'), [pts, setPts] = useState<P[]>(k?.pts ?? []), [sel, setSel] = useState(''), [width, setWidth] = useState(k?.width ?? 0.1);
   // 구역 도구: 기본은 끌어서 사각형(box = 끄는 중인 두 화면 좌표), dots = «점으로 그리기»(둘레를 찍고 «닫기»)
@@ -446,7 +449,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
     : '요소를 눌러 고르고, 끌어서 옮기세요(구역은 통째로). 고른 구역은 오른쪽 위 X 로 지웁니다.';
   // 지도 왼쪽 아래 한 줄(긴 설명은 ⓘ 툴팁 — Hint)
   const short = zone && !dots ? '끌어서 사각형 구역 그리기' : zone ? `점 ${pts.length}개 · 3개 이상이면 닫기` : line ? `점 ${pts.length}개 · 2개 이상이면 끝내기`
-    : tool === 'object' ? '지도를 누르면 시뮬 상자를 놓습니다' : tool === 'connector' ? (others.length ? '지도를 누르면 연결점을 놓습니다' : '다른 층이 없어 연결점을 놓을 수 없습니다') : '끌어서 옮기기 · 빨간 X 로 지우기';
+    : tool === 'object' || sg === 'objects' ? '점선은 시뮬에만 있는 것 · 실측 점은 그대로 둡니다' : tool === 'connector' ? (others.length ? '지도를 누르면 연결점을 놓습니다' : '다른 층이 없어 연결점을 놓을 수 없습니다') : '끌어서 옮기기 · 빨간 X 로 지우기';
   const color = zone ? fillOf(f.zones.length) : line ? EDIT[tool as 'WALL'].color : 'var(--accent)';
   const num = (s: string) => (s.trim() === '' ? NaN : Number(s));
   const keys = featKeys(f), badKey = bad ? keyOf(bad.path) : '';
@@ -512,7 +515,6 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
           <span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}>{m1(t.L)} × {m1(t.W)} m</span></button>)}</div>
       <div className="h3" style={{ marginTop: '22px' }}>고른 것 · {tk.name}</div>
       <div className="kv" data-terrain-pick>{tkv.map(([k, x]) => <Fragment key={k}><span>{k}</span><b>{x}</b></Fragment>)}</div>
-      <button type="button" className="btns" style={{ width: '100%', height: '42px', marginTop: '12px', fontSize: '13.5px' }} disabled={lock} data-terrain-place onClick={() => addTerrain(tk.kind)}>{tk.name} 놓으러 가기</button>
       <div className="h3" style={{ marginTop: '22px' }}>이번 편집</div>
       <div className="esum" data-edit-sum>
         <div className="row" style={{ gap: '8px' }} data-changed><i className="sw2 e-new" />바뀐 요소 {changed}</div>
@@ -542,7 +544,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
           style={view3 ? undefined : { opacity: 0.5, cursor: 'default' }} onClick={() => view3 && setSee3(true)}>3D 보기</button></div>
       {extra && <span aria-hidden="true" data-edit-extra style={{ visibility: 'hidden', display: 'contents' }}>{extra}</span>}
       <button type="submit" className="btnp" style={{ height: '46px', width: SAVE_W, padding: 0, fontSize: '14.5px', border: 0, flex: 'none' }} disabled={lock || !v.upload_id} hidden={!!over}
-        title={v.upload_id ? undefined : '이 지도는 아직 편집 저장을 지원하지 않습니다'}>새 버전으로 저장</button>
+        title={v.upload_id ? undefined : '이 지도는 아직 편집 저장을 지원하지 않습니다'} data-edit-save>{next ? `v${next} 로 저장` : '새 버전으로 저장'}</button>
       </form>
     </div>
     {(over || checking || busy || (saving && msg) || stale) && <div className="pane u7-meta-solid" style={{ right: '24px', top: '160px', width: '420px', padding: '16px 18px', zIndex: 8, display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '13px' }} aria-label="저장 확인" data-save-pane>
@@ -568,21 +570,11 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
     {/* 저장 중엔 편집 입력을 모두 막는다(요청 뒤 바꾼 것이 201 뒤 사라지지 않게) — STOP 은 App 머리줄이라 그대로 */}
     <fieldset disabled={lock} style={{ display: 'contents' }}>
     <div className="mx-body" aria-label="지도 편집">
-      <div className="mx-tools" role="toolbar" aria-label="편집 도구" aria-orientation="vertical">
-        {TOOLS.map(([t, text], i) => <span key={t} style={{ display: 'contents' }}>{(i === 1 || i === 4) && <hr />}
-          <button type="button" className="btn" aria-pressed={tool === t} title={text} disabled={lock} onClick={() => pick(t)}>{ICON[t]}<span className="mx-sr">{text}</span></button></span>)}
-        <hr />
-        <button type="button" className="btn" title="되돌리기 (Ctrl+Z)" disabled={lock || !hist.past.length} data-step="back" onClick={() => step1(true)}>{ICON2.back}<span className="mx-sr">되돌리기</span></button>
-        <button type="button" className="btn" title="다시 실행 (Ctrl+Shift+Z)" disabled={lock || !hist.future.length} data-step="fwd" onClick={() => step1(false)}>{ICON2.fwd}<span className="mx-sr">다시 실행</span></button>
-        <button type="button" className="btn" title="원본으로 되돌리기" disabled={lock || !unsaved} data-reset onClick={() => setAsk({ text: `편집한 내용을 모두 버리고 원본(v${v.number})으로 되돌릴까요? 되돌린 뒤에도 Ctrl+Z 로 돌아옵니다.`, yes: '원본으로 되돌리기',
-          go: () => { put(JSON.parse(base0) as MapFeatures, true, { pts, tool, dots, width }); setPts([]); setSel(''); setTidy(null); } })}>{ICON2.reset}<span className="mx-sr">원본으로</span></button>
-        <button type="button" className="btn" title={`격자 맞춤 (${step} m)`} aria-pressed={grid} data-snap onClick={() => setGrid(!grid)}>{ICON2.grid}<span className="mx-sr">격자 맞춤</span></button>
-      </div>
       <div className="mx-map">
         {see3 && view3 && <div data-edit-3d style={{ position: 'absolute', inset: 0, zIndex: 3, display: 'flex', flexDirection: 'column', background: 'var(--panel, #0E1013)' }}>{view3(objs(f))}</div>}
-        <MapFrame ref={svg} {...fit} photo={v} edit at={{ right: 8, bottom: 8, alignItems: 'flex-end' }} role="img" aria-label="편집 중인 지도" data-map data-edit onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
+        <MapFrame ref={svg} {...fit} photo={v} edit noZoom at={{ left: 20, bottom: 20, alignItems: 'flex-start' }} role="img" aria-label="편집 중인 지도" data-map data-edit onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
           style={{ display: 'block', width: '100%', height: '100%', userSelect: 'none', WebkitUserSelect: 'none', cursor: tool === 'pick' ? 'default' : 'crosshair' }}>
-          {lay.terrain && <><MapImage id={v.id} src={tidy?.url} width={v.width} height={v.height} onError={() => setMsg({ text: '지도 그림을 불러오지 못했습니다. 보기로 돌아가 다시 불러오세요.' })} /></>}
+          {lay.terrain && <MapImage key={imgN} id={v.id} src={tidy?.url} width={v.width} height={v.height} data-edit-base onLoad={() => setImg('ok')} onError={() => setImg('bad')} />}
           {grid && <Grid v={v} step={step} />}
           <Shapes v={v} f={fv} sel={sel} bad={bad ? keyOf(bad.path) : undefined} />
           {/* 23 시뮬 물체 = 점선 상자(시뮬에만 있음 · 실측 그림 그대로) */}
@@ -604,6 +596,9 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
             <button type="button" className="btn" onClick={() => setAsk(null)}>계속 편집</button></div>}
           {!v.upload_id && <p className="fh-msg" role="alert">이 지도는 아직 편집 저장을 지원하지 않습니다. 도구는 써 볼 수 있지만 저장할 수는 없습니다.</p>}
           {!saving && msg && note}
+          {lay.terrain && img === 'wait' && <p className="lv-note" role="status" data-base-wait>바탕 지도 그림을 불러오는 중</p>}
+          {lay.terrain && img === 'bad' && <div className="fh-row" data-base-bad><p className="fh-msg" role="alert" style={{ border: 0, padding: 0 }}>바탕 지도 그림을 불러오지 못했습니다. 네트워크를 확인한 뒤 다시 불러오세요.</p>
+            <button type="button" className="btn" onClick={() => { setImg('wait'); setImgN(imgN + 1); }}>다시 불러오기</button></div>}
           {(zone || line) && <div className="fh-row" role="group" aria-label="그리기">
             {zone && <button type="button" className="btn" aria-pressed={dots} disabled={lock} onClick={() => dotMode(!dots)}>점으로 그리기</button>}
             {(line || dots) && <>
@@ -614,7 +609,6 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
             {pts.length >= 2 && <span className="lbl" data-measure>{measure(pts, zone)}</span>}
             {line && <label className="fh-row"><span>굵기(m)</span><input className="inp" type="number" min={0.01} max={100} step={0.05} style={{ width: 96 }} value={Number.isFinite(width) ? width : ''} onChange={(e) => lock || setWidth(num(e.target.value))} /></label>}
           </div>}
-          {(tool === 'object' || sg === 'objects') && <p className="lv-note" data-object-note>점선은 시뮬에만 있는 것 · 실측 점은 그대로 둡니다</p>}
           {grid && <p className="lv-note" data-grid-step>{`격자 ${step} m`}</p>}
           {back && <div className="fh-row" role="status" data-undo><span>{back.text}</span>
             <button type="button" className="btn" onClick={() => step1(true)}>되돌리기</button></div>}
@@ -688,13 +682,23 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
     </div>
     </fieldset>
     {/* 시안 u7_5: 지형 추가(시뮬 지형 편집기) · 물체 추가(이 판의 시뮬 물체 점선 상자 · 조정 12/05 00:27 (나)) · 점 정리(떠 있는 점 지운 새 판) · 금지 구역 = 접근 금지 그리기 */}
-    <div className="tl" style={{ left: '56px', bottom: '48px', display: 'flex', flexDirection: 'column', gap: '8px', zIndex: 6 }} data-u7-tools>
-      <button type="button" className="g dk tool" data-u7-tool="terrain" disabled={lock} onClick={() => addTerrain('select')}>{ic('<path d="m8 3 4 8 5-5 5 15H2L8 3z"/>', 20)}지형 추가</button>
+    <div className="tl" style={{ left: '20px', top: '20px', display: 'flex', flexDirection: 'column', gap: '8px', zIndex: 6 }} data-u7-tools>
+      <button type="button" className={`g dk tool${tool === 'pick' ? ' on' : ''}`} data-u7-tool="terrain" data-terrain-place disabled={lock} title={`${tk.name} 를 시뮬 지형 편집기에서 지도 위에 놓습니다`} onClick={() => addTerrain(tk.kind)}>{ic('<path d="m8 3 4 8 5-5 5 15H2L8 3z"/>', 20)}지형 추가</button>
       <button type="button" className={`g dk tool${tool === 'object' ? ' on' : ''}`} aria-pressed={tool === 'object'} data-u7-tool="object" disabled={lock} onClick={() => pick(tool === 'object' ? 'pick' : 'object')}
         title="시뮬에만 있는 상자를 지도에 놓습니다 · 실측 그림은 그대로">{ic('<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>', 20)}물체 추가</button>
       <button type="button" className={`g dk tool${tidy ? ' on' : ''}`} aria-pressed={!!tidy} disabled={lock || tidying || !v.upload_id} data-u7-tool="points" onClick={tidyUp}
         title={tidy ? `떠 있는 점 ${tidy.removed} 지움 · 저장하면 새 버전` : '빈 곳에 떠 있는 작은 점을 지웁니다'}>{ic('<circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/>', 20)}{tidying ? '점 찾는 중' : '점 정리'}</button>
       <div className={`g dk tool${tool === 'NO_GO' ? ' on' : ''}`} role="button" tabIndex={0} aria-pressed={tool === 'NO_GO'} data-u7-tool="nogo" onClick={() => pick(tool === 'NO_GO' ? 'pick' : 'NO_GO')}>{ic('<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>', 20)}금지 구역</div>
+      <div className="mx-tools g dk u7-mini" role="toolbar" aria-label="편집 도구" aria-orientation="vertical">
+          {TOOLS.map(([t, text], i) => <span key={t} style={{ display: 'contents' }}>{i === 1 && <hr />}
+            <button type="button" className="btn" aria-pressed={tool === t} title={text} disabled={lock} onClick={() => pick(t)}>{ICON[t]}<span className="mx-sr">{text}</span></button></span>)}
+          <hr />
+          <button type="button" className="btn" title="되돌리기 (Ctrl+Z)" disabled={lock || !hist.past.length} data-step="back" onClick={() => step1(true)}>{ICON2.back}<span className="mx-sr">되돌리기</span></button>
+          <button type="button" className="btn" title="다시 실행 (Ctrl+Shift+Z)" disabled={lock || !hist.future.length} data-step="fwd" onClick={() => step1(false)}>{ICON2.fwd}<span className="mx-sr">다시 실행</span></button>
+          <button type="button" className="btn" title="원본으로 되돌리기" disabled={lock || !unsaved} data-reset onClick={() => setAsk({ text: `편집한 내용을 모두 버리고 원본(v${v.number})으로 되돌릴까요? 되돌린 뒤에도 Ctrl+Z 로 돌아옵니다.`, yes: '원본으로 되돌리기',
+            go: () => { put(JSON.parse(base0) as MapFeatures, true, { pts, tool, dots, width }); setPts([]); setSel(''); setTidy(null); } })}>{ICON2.reset}<span className="mx-sr">원본으로</span></button>
+          <button type="button" className="btn" title={`격자 맞춤 (${step} m)`} aria-pressed={grid} disabled={lock} data-snap onClick={() => setGrid(!grid)}>{ICON2.grid}<span className="mx-sr">격자 맞춤</span></button>
+        </div>
     </div>
     </div>
   </div>;

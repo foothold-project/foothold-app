@@ -46,7 +46,9 @@
 /* 지도 왼쪽 아래 한 줄 안내 */
 .mx-hint{position:absolute;left:8px;bottom:8px;z-index:1;box-sizing:border-box;max-width:calc(100% - 220px);margin:0;padding:4px 10px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--muted);font-size:12px;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:help}
 /* GATE c2878d44 M04: 지도 편집은 왼쪽 아래 도구 줄(지형 · 물체 · 점 정리 · 금지 구역, 판 안으로 약 40 px 들어옴)과 겹치지 않게 도움말을 그 오른쪽으로 */
-[data-u7="u7_5_edit"] .mx-hint{left:56px;max-width:calc(100% - 268px)}
+[data-u7="u7_5_edit"] .mx-hint{left:50%;bottom:20px;transform:translateX(-50%);max-width:calc(100% - 360px);height:44px;display:flex;align-items:center;gap:10px;padding:0 18px;border-radius:14px;border-color:rgba(255,255,255,.14);background:rgba(16,20,26,.82);color:var(--text);font-size:13.5px;font-weight:600;backdrop-filter:blur(10px)}
+[data-u7="u7_5_edit"] .mx-hint::before{content:"···";color:var(--accent);font-weight:800;letter-spacing:1px}   /* 시안 u7_5 아래 가운데 안내 띠 */
+.proto.light[data-u7="u7_5_edit"] .mx-hint{background:var(--panel);border-color:var(--line)}
 .mx-legend{position:absolute;left:8px;bottom:44px;z-index:1;margin:0;padding:6px 10px;list-style:none;display:flex;flex-wrap:wrap;gap:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);font-size:13px}
 
 /* 오른쪽 작업 창 */

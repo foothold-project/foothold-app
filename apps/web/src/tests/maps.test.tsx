@@ -123,6 +123,8 @@ afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); kept.d
 const $ = <T extends Element = HTMLElement>(s: string, from: ParentNode = box) => from.querySelector<T>(s);
 const btns = (from: ParentNode = box) => [...from.querySelectorAll('button')];
 const btn = (t: string, from: ParentNode = box) => btns(from).find((b) => b.textContent === t) as HTMLButtonElement | undefined;
+/** 편집 머리줄 저장(시안 u7_5 「vN 로 저장」 · 판 목록을 모르면 «새 버전으로 저장») */
+const saveBtn = () => box.querySelector<HTMLButtonElement>('[data-edit-save]') ?? undefined;
 const card = (label: string) => $(`[aria-label="${label}"]`)!;
 const click = async (b: Element | undefined | null) => { expect(b).toBeTruthy(); act(() => (b as HTMLElement).click()); await flush(); };
 const setVal = async (el: HTMLInputElement | HTMLSelectElement, v: string) => {
@@ -501,7 +503,9 @@ const ptr = async (type: string, x: number, y: number, on: Element = canvas()) =
   await flush();
 };
 const tap = async (x: number, y: number, on?: Element) => { await ptr('pointerdown', x, y, on); await ptr('pointerup', x, y, on); };
-const tool = (t: string) => click(btn(t, card('편집 도구')));
+/** 접근 금지 = 시안 u7_5 큰 도구 「금지 구역」(작은 편집 도구 줄에서 뺌) */
+const toolBtn = (t: string) => (t === '접근 금지' ? box.querySelector<HTMLElement>('[data-u7-tool="nogo"]') : btn(t, card('편집 도구')));
+const tool = (t: string) => click(toolBtn(t));
 /** 구역 도구 + «점으로 그리기»(둘레를 찍고 닫기 — 기본은 끌어서 사각형) */
 const dotTool = async (t: string) => { await tool(t); await click(btn('점으로 그리기', card('그리기'))); };
 const drag = async (x0: number, y0: number, x1: number, y1: number) => { await ptr('pointerdown', x0, y0); await ptr('pointermove', x1, y1); await ptr('pointerup', x1, y1); };
@@ -511,7 +515,7 @@ const hashed = () => act(() => new Promise((r) => setTimeout(r, 30)));
 const pickOf = (label: string, from: ParentNode = box) => [...from.querySelectorAll<HTMLElement>('.fh-field')].find((l) => l.firstElementChild?.textContent === label)!.querySelector<HTMLElement>('.pick')!;
 const pickOpts = async (label: string, from: ParentNode = box) => { const p = pickOf(label, from); await click(p.querySelector('[data-pick-open]')!); const t = [...p.querySelectorAll('[role="option"]')].map((o) => o.textContent); await click(p.querySelector('[data-pick-open]')!); return t; };
 const pickVal = async (label: string, v: string, from: ParentNode = box) => { const p = pickOf(label, from); await click(p.querySelector('[data-pick-open]')!); await click(p.querySelector(`[data-pick="${v}"]`)!); };
-const save = async (reason = '구역 추가') => { await setVal(field('바꾼 이유', card('지도 저장')), reason); await click(btn('새 버전으로 저장', card('지도 저장'))); };
+const save = async (reason = '구역 추가') => { await setVal(field('바꾼 이유', card('지도 저장')), reason); await click(saveBtn()); };
 const body = () => sent('POST', '/floors/f1/map-versions').slice(-1)[0].body as { base_version_id: string; image: string; features: typeof FEAT; reason: string };
 const near = (pts: number[][]) => pts.map((p) => p.map((v) => Math.round(v * 1000) / 1000));
 const saved201 = { 'POST /floors/f1/map-versions': { status: 201, body: ver('v3', 3, { base_version_id: 'v2', source: 'EDIT' as const }) } };
@@ -567,7 +571,7 @@ describe('지도 편집 — 보기/편집 토글·권한', () => {
     expect($('[data-u7="u7_5_edit"]')).toBeTruthy();   // 편집 = 시안 u7_5 화면
     expect(card('지도 보기').querySelector('h2')!.textContent).toBe('본관 본동 1층 · 편집 중');
     expect($('[data-history]')).toBeNull(); expect($('[aria-label="새 지도 올리기"]')).toBeNull();
-    expect([...card('편집 도구').querySelectorAll('button')].map((b) => b.textContent)).toEqual(['고르기', '접근 금지', '감속', '연결점', '벽', '되돌리기', '다시 실행', '원본으로', '격자 맞춤']);   // D15 되돌리기 · 다시 · 원본 · 격자   // «지점»·«지우개» 도구 없음(11-04)
+    expect([...card('편집 도구').querySelectorAll('button')].map((b) => b.textContent)).toEqual(['고르기', '감속', '연결점', '벽', '되돌리기', '다시 실행', '원본으로', '격자 맞춤']);   // D15 되돌리기 · 다시 · 원본 · 격자   // «지점»·«지우개» 도구 없음(11-04)
     expect(canvas().querySelectorAll('[data-zone], [data-waypoint], [data-connector], [data-edit]')).toHaveLength(4);   // 지금 판 요소 그대로(벽 선 포함)
     await click($('[data-u7-back]'));
     expect(canvas()).toBeNull(); expect($('.mx-menu.more')).toBeNull();   // B1 12/03: 층 화면 「더 보기」 뺌(올리기 입구는 현장 추가 · 지도 없는 층)
@@ -585,7 +589,7 @@ describe('지도 편집 — 보기/편집 토글·권한', () => {
     expect(location.hash).toBe('#/map');                                                                  // 고르기만 · 나가지 않음
     expect(size().querySelector('.u7-size-name')!.textContent).toBe('계단');
     expect(size().textContent).toContain('0.6높이 m');                                                    // 5 단 × 0.12 m
-    expect(btn('계단 놓으러 가기')).toBeTruthy();
+    expect($('[data-terrain-place]')!.getAttribute('title')).toContain('계단');
     await click($('[data-el="zones.0"] .mx-name'));                                                       // 구역 고름 → 그 구역 크기(좌표에서 셈)
     const z = UP.features.zones[0].polygon, w = Math.max(...z.map((q) => q[0])) - Math.min(...z.map((q) => q[0]));
     expect(size().querySelector('[data-size-card="가로 m"]')!.textContent).toBe(`${w >= 10 ? Math.round(w) : w.toFixed(1)}가로 m`);
@@ -627,7 +631,7 @@ describe('지도 편집 — 보기/편집 토글·권한', () => {
     expect(t('points').hasAttribute('disabled')).toBe(false);                   // 점 정리 = 떠 있는 점 지운 새 판(조정 12/05 00:27)
     expect($('[data-editing]')!.textContent).toBe('편집 중');
     await click(t('nogo'));
-    expect(btn('접근 금지', card('편집 도구'))!.getAttribute('aria-pressed')).toBe('true');
+    expect(toolBtn('접근 금지')!.getAttribute('aria-pressed')).toBe('true');
     expect(t('nogo').getAttribute('aria-pressed')).toBe('true');
     await drag(0, 0, 1, 1);
     expect($('[data-editing]')!.textContent).toBe('편집 중 · 저장 안 됨');
@@ -639,7 +643,7 @@ describe('지도 편집 — 보기/편집 토글·권한', () => {
     const t = $('[data-u7-tool="object"]')!;
     await click(t);
     expect(t.getAttribute('aria-pressed')).toBe('true');
-    expect($('[data-object-note]')!.textContent).toBe('점선은 시뮬에만 있는 것 · 실측 점은 그대로 둡니다');
+    expect($('.mx-hint')!.textContent).toContain('점선은 시뮬에만 있는 것 · 실측 점은 그대로 둡니다');
     await tap(1, 0);
     const box = canvas().querySelector('[data-objects] polygon')!;
     expect(box.getAttribute('data-object')).toBe('물체 1');
@@ -678,7 +682,7 @@ describe('지도 편집 — 보기/편집 토글·권한', () => {
     expect($('[aria-label="새 지도 올리기"]')).toBeNull(); expect(btn('결재 요청')).toBeUndefined();
     await tool('연결점'); await tap(1, 1);
     const dash = sent('GET', '/dashboard').length;
-    await setVal(field('바꾼 이유', card('지도 저장')), '지점 추가'); await click(btn('새 버전으로 저장', card('지도 저장')));
+    await setVal(field('바꾼 이유', card('지도 저장')), '지점 추가'); await click(saveBtn());
     expect(writes()).toEqual(['POST /floors/f1/map-versions']); expect(body().base_version_id).toBe('v2');
     const note = [...box.querySelectorAll('[role="status"]')].find((x) => x.textContent!.includes('서버가 아직 적용하지 않았습니다'))!;
     expect(note.textContent).toContain('저장했지만 서버가 아직 적용하지 않았습니다. 적용되기 전에는 지금 지도를 그대로 씁니다.');
@@ -702,7 +706,7 @@ describe('지도 편집 — 보기/편집 토글·권한', () => {
     serve(editSrv({}, KIM, { ...V2, upload_id: undefined as unknown as string }));   // 계약상 필수지만 S3b 전 서버·어긋난 응답 대비 막음은 남김
     await startEdit();
     expect(alertText()).toContain('이 지도는 아직 편집 저장을 지원하지 않습니다.');
-    expect(btn('새 버전으로 저장')!.disabled).toBe(true);
+    expect(saveBtn()!.disabled).toBe(true);
     await tool('연결점'); await tap(1, 1);
     act(() => { ($('form[aria-label="지도 저장"]') as HTMLFormElement).requestSubmit(); }); await flush();
     expect(writes()).toEqual([]);
@@ -757,7 +761,7 @@ describe('지도 편집 — 도구', () => {
     expect($('[data-box]')).toBeNull();
     expect(canvas().querySelectorAll('[data-zone]')).toHaveLength(2);
     expect(field('이름', card('고른 요소')).value).toBe('접근 금지 2');
-    expect(btn('접근 금지', card('편집 도구'))!.getAttribute('aria-pressed')).toBe('true');   // 도구는 그대로
+    expect(toolBtn('접근 금지')!.getAttribute('aria-pressed')).toBe('true');   // 도구는 그대로
     await drag(3, 1.5, 2.5, 1);                                           // 거꾸로 끌어도 사각형
     await tool('감속'); await drag(-0.5, 1.5, 0.5, 0.5);
     expect(canvas().querySelectorAll('[data-zone]')).toHaveLength(4);
@@ -953,7 +957,7 @@ describe('지도 편집 — 오른쪽 요소 창·구역 끌기·X(10-27)', () =
       serve(editSrv({}, me));
       await startEdit();
       expect(btns().filter((b) => b.textContent!.includes('결재')).map((b) => b.textContent), me.display_name).toEqual([]);
-      expect(btn('새 버전으로 저장')).toBeTruthy();
+      expect(saveBtn()).toBeTruthy();
       await click($('[data-u7-back]'));
       expect(btns().filter((b) => b.textContent!.includes('결재') || b.textContent === '내 요청 보기').map((b) => b.textContent), me.display_name).toEqual([]);
       act(() => root?.unmount()); box.remove();
@@ -965,11 +969,12 @@ describe('지도 편집 — 확대·이동 뒤 좌표(mapframe)', () => {
   /** 화면 좌표 그대로 누름(button 1 = 가운데 단추) */
   const raw = async (type: string, sx: number, sy: number, button = 0) => { act(() => { canvas().dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: sx, clientY: sy, button })); }); await flush(); };
   const vb = () => canvas().getAttribute('viewBox')!.split(' ').map((x) => Math.round(Number(x) * 1000) / 1000);
-  it('확대(가운데 기준 1.5배) → 가운데 단추 끌기 = 이동만(연결점 안 생김) → 찍은 연결점이 지금 viewBox 기준 지도 좌표 → 맞춤 = 처음 화면', async () => {
+  it('확대(휠 · 가운데 기준 1.5배) → 가운데 단추 끌기 = 이동만(연결점 안 생김) → 찍은 연결점이 지금 viewBox 기준 지도 좌표 → 다시 열면 처음 화면', async () => {
     serve(editSrv(saved201));
     await startEdit();
     expect(vb()).toEqual([0, 0, 100, 80]);   // jsdom 은 그림 화소를 못 읽어 자르기 없음 = 전체 그림(실패 시 전체)
-    await click($('[aria-label="확대"]'));
+    expect($('[aria-label="확대"]')).toBeNull();   // 시안 u7_5 · 팀장 12/03 「크게 작게 화살표 뺌」: 편집은 확대 단추 없이 휠 · 집기
+    act(() => { canvas().dispatchEvent(new WheelEvent('wheel', { deltaY: -Math.log(1.5) / 0.002, clientX: 200, clientY: 160, bubbles: true, cancelable: true })); }); await flush();
     expect(vb()).toEqual([16.667, 13.333, 66.667, 53.333]);   // 400×320 칸에 66.67×53.33 픽셀 = 6배
     await tool('연결점');
     await raw('pointerdown', 200, 160, 1); await raw('pointermove', 260, 160, 1); await raw('pointerup', 260, 160, 1);   // 60px ÷ 6 = 그림 10픽셀 왼쪽으로
@@ -980,7 +985,6 @@ describe('지도 편집 — 확대·이동 뒤 좌표(mapframe)', () => {
     expect(w).toHaveLength(2);
     expect(near([[w[1].x, w[1].y]])).toEqual([[-0.667, 1.333]]);
     await startEdit();
-    await click($('[aria-label="확대"]')); await click(btn('맞춤'));
     expect(vb()).toEqual([0, 0, 100, 80]);
   });
 });
@@ -1348,7 +1352,7 @@ describe('지도 편집 — 나가기 확인·STOP', () => {
     await tool('연결점'); await tap(1, 1);
     await save();
     expect(box.textContent).toContain('저장하는 중');   // 옛 글 끝 「…」(W60 뺌)
-    expect(btn('새 버전으로 저장')!.disabled).toBe(true);
+    expect(saveBtn()!.disabled).toBe(true);
     await stopSends();
   });
 });
@@ -1452,7 +1456,7 @@ describe('지도 편집 — PR #30 검토(B1~B4)', () => {
     expect(unload()).toBe(true);
     await frame(false); await hashed();
     expect(card('지도 보기').querySelector('h2')!.textContent).toBe('본관 본동 1층 · 편집 중');
-    expect(btn('새 버전으로 저장')!.disabled === true).toBe(true);
+    expect(saveBtn()!.disabled === true).toBe(true);
     expect(field('바꾼 이유', card('지도 저장')).matches(':disabled')).toBe(true);
     expect(box.textContent).toContain('저장하는 중');   // 옛 글 끝 「…」(W60 뺌)
     act(() => { ($('form[aria-label="지도 저장"]') as HTMLFormElement).requestSubmit(); }); await flush();
@@ -1473,14 +1477,14 @@ describe('지도 편집 — PR #30 검토(B1~B4)', () => {
     await frame(false); await hashed();
     expect(alertText()).toContain('다른 사람이 먼저 이 층의 지도를 바꿨습니다. 편집 내용은 그대로 있습니다.');
     expect(canvas().querySelectorAll('[data-connector]')).toHaveLength(2);
-    expect(btn('새 버전으로 저장')!.disabled).toBe(false);
+    expect(saveBtn()!.disabled).toBe(false);
     expect(sent('POST', '/floors/f1/map-versions')).toHaveLength(1);
   });
   it.each([['다른 층', 'f2', 'v9'], ['같은 층 다른 기준 판', 'f1', 'v1']])('B5 %s의 옛 저장 요청이 남아 있어도 지금 편집은 저장된다(POST 1번)', async (_, floorId, base) => {
     kept.job = { floor: floorId, base, wait: new Promise<void>(() => {}) };
     serve(editSrv(saved201));
     await startEdit();
-    expect(btn('새 버전으로 저장')!.disabled).toBe(false);
+    expect(saveBtn()!.disabled).toBe(false);
     await tool('연결점'); await tap(1, 1);
     await save('지점 추가');
     expect(sent('POST', '/floors/f1/map-versions')).toHaveLength(1);

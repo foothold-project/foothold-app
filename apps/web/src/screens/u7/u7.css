@@ -422,7 +422,12 @@
 .u7 .side .lay.u7-tk.on{background:rgba(0,195,137,.10);border-color:rgba(0,195,137,.45)}
 /* u7_5 왼쪽 아래 도구 줄(지형 추가 · 물체 추가 · 점 정리 · 금지 구역)은 지도 위에 겹치지 않게 지도 칸을 그 폭만큼 비움(mai 05:11 · 지도 금지 구역 고리가 유리 단추 뒤로 비침).
    도구 줄 = view 왼쪽 56 ~ 120 px, 편집 도구 띠(.mx-tools) = 61 px → 지도 칸은 61 + 72 = 133 px 부터 */
-.u7[data-u7="u7_5_edit"] .view>fieldset>.mx-body>.mx-map{padding-left:72px;box-sizing:border-box;background:var(--bg)}   /* 비운 자리 = 지도 그림(MapFrame svg background var(--bg)) 과 같은 바탕 · 이음매 없음(mai 05:22) */
+.u7[data-u7="u7_5_edit"] .view>fieldset>.mx-body>.mx-map{background:var(--bg)}   /* 시안 u7_5: 도구 칸은 지도 칸 안 왼쪽 위에 겹쳐 뜨고 바탕 지도는 칸 끝까지(06:20 Claude) */
+.u7 .tl .u7-mini{position:relative;width:64px;box-sizing:border-box;padding:6px;border-radius:16px;border-right:0;gap:4px;align-items:center;overflow:visible}
+.u7 .tl .u7-mini .btn{width:44px;height:36px;min-height:0;padding:0;border-radius:10px;background:transparent;border-color:transparent}
+.u7 .tl .u7-mini .btn[aria-pressed="true"]{border-color:var(--accent);background:var(--acc-bg);color:var(--accent)}
+.u7 .tl .u7-mini hr{width:70%}
+.u7[data-u7="u7_5_edit"] .mx-over{left:104px}   /* 알림 띠는 도구 칸 오른쪽부터 */
 /* 관리 목록(시안 m6 · 팀장 12/07 img10): 현장 줄 · 건물 줄(이름이 다를 때만) · 층 줄 = 누르면 「지도 받기」 에 고름 */
 .u7 .u7-manage-site{min-height:50px;gap:10px;padding:0 12px;border-radius:12px;background:rgba(255,255,255,.04);margin-top:14px;font-weight:700;font-size:14.5px}
 .u7 .u7-manage-bld{min-height:44px;gap:10px;padding:0 12px 0 28px;font-size:14px;font-weight:700;border-bottom:1px solid var(--line)}
