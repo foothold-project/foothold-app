@@ -6,6 +6,7 @@
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import io
+import math
 import os
 import logging
 import re
@@ -45,7 +46,7 @@ WORDS = {
     'resume': ('재개', '계속', '계속가', '계속가세요'),
     'turn_left': ('왼쪽으로돌아', '좌회전', '왼쪽돌아'),
     'turn_right': ('오른쪽으로돌아', '우회전', '오른쪽돌아'),
-    'turn_around': ('돌아', '뒤로돌아', '반대로', '반대로돌아'),
+    'turn_around': ('돌아', '뒤로돌아', '뒤돌아', '뒤돌라', '돌라', '반대로', '반대로돌아'),  # 뒤돌라: SenseVoice 가 적은 꼴 (12/05)
     'left': ('왼쪽', '왼쪽으로', '좌로', '왼쪽으로가', '왼쪽으로가세요'),
     'right': ('오른쪽', '오른쪽으로', '우로', '오른쪽으로가', '오른쪽으로가세요'),
     'back': ('후진', '뒤로', '뒤로가', '뒤로가세요'),
@@ -63,7 +64,7 @@ WORDS = {
     # 18:59 OWNER-1859 「Hey Foothold, QR 등록」: 몸 명령 없음. 로봇 마이크면 에이전트가 QR 읽기 대기를 켠다.
     'pair_qr': ('QR등록', 'qr등록', 'Qr등록', '큐알등록', '큐아르등록'),
 }
-ENDINGS = ('', '해', '해요', '해줘', '해주세요', '하세요', '하라', '요', '줘', '주세요')
+ENDINGS = ('', '해', '해요', '해줘', '해주세요', '하세요', '하라', '요', '줘', '주세요', '네')  # 네: SenseVoice 가 「전진해」 를 「전진네」 로 (12/05)
 PHRASES = {phrase + ending: name for name, phrases in WORDS.items() if name != 'stop'
            for phrase in phrases for ending in ENDINGS}
 # 받아쓰기 안내 글 (낱말표의 말을 미리 알려 줌). 「앞으로 · 앞으로 가 · 뒤로 가」 가 없어 같은 소리를 로봇 안 받아쓰기
@@ -73,15 +74,82 @@ PROMPT = '전진, 앞으로, 앞으로 가, 후진, 뒤로 가, 왼쪽, 오른�
 
 def parse(text):
     """들린 글 → VoiceCommand 하나 또는 None (모름 · 정해진 말이 아님)."""
-    flat = re.sub(r'[\s\W_]+', '', text or '')
+    return parse_amount(text)[0]
+
+
+# 숫자 명령 (팀장 12/05 19:46 「2m 전진해 · 5m 전진해 · 90 도 돌기」). 받아쓰기가 숫자를 아라비아 숫자 (SenseVoice ·
+# Whisper 「5미터」) 로도, 한글 (「이 미터 · 두 미터 · 구십 도」) 로도 적는다. 단위 앞 숫자를 읽고 그 덩어리를 뺀 나머지를 낱말표로 고른다.
+_KO_DIGIT = {'영': 0, '공': 0, '일': 1, '한': 1, '하나': 1, '이': 2, '두': 2, '둘': 2, '삼': 3, '세': 3, '셋': 3, '사': 4, '네': 4,
+             '넷': 4, '오': 5, '다섯': 5, '육': 6, '여섯': 6, '칠': 7, '일곱': 7, '팔': 8, '여덟': 8, '구': 9, '아홉': 9}
+_KO_NUM = '(?:[일이삼사오육칠팔구]?백)?(?:[이삼사오육칠팔구]?십)?(?:영|공|하나|다섯|여섯|일곱|여덟|아홉|둘|셋|넷|[일이삼사오육칠팔구한두세네])?'
+_NUM = r'(\d+(?:점\d+)?|' + _KO_NUM + r'(?:점[일이삼사오육칠팔구])?)'
+# 미터: 「니터 · 메타」 는 SenseVoice 가 「2미터」 를 적은 꼴 (bench 12/05). 도: 숫자 바로 뒤 「도」 만 (「돌아」 의 돌 과 가름)
+_METRE = re.compile(_NUM + r'(?:미터|니터|메터|메타|m(?![a-z]))', re.I)
+_DEGREE = re.compile(_NUM + r'(?:도(?!라|아)|°)')
+
+
+def _ko_number(word):
+    if re.fullmatch(r'\d+(?:점\d+)?', word):
+        return float(word.replace('점', '.'))
+    whole, _, frac = word.partition('점')
+    total, rest = 0, whole
+    for unit, size in (('백', 100), ('십', 10)):
+        if unit in rest:
+            head, rest = rest.split(unit, 1)
+            total += (_KO_DIGIT.get(head, 0) if head else 1) * size
+    if rest:
+        if rest not in _KO_DIGIT:
+            return None
+        total += _KO_DIGIT[rest]
+    if frac:
+        total += _KO_DIGIT.get(frac, 0) / 10
+    return float(total) if whole or frac else None
+
+
+def parse_amount(text):
+    """들린 글 → (명령, 거리 m, 각도 도). 거리 · 각도가 없으면 None. 범위 밖 (거리 0.3 ~ 5 m · 각도 15 ~ 360 도) 이나
+    명령과 맞지 않는 숫자 (「2미터 앉아」) 는 명령 없음 (움직이지 않는다)."""
+    # 소수점은 지우기 전에 「점」 으로 (「0.5미터」 가 「05미터」 가 되지 않게)
+    flat = re.sub(r'[\s\W_]+', '', re.sub(r'(?<=\d)[.,](?=\d)', '점', text or ''))
     if any(w in flat for w in STOP_WORDS):
-        return 'stop'
-    return PHRASES.get(flat)
+        return 'stop', None, None
+    distance = angle = None
+    for pattern, kind in ((_METRE, 'm'), (_DEGREE, 'deg')):
+        hit = pattern.search(flat)
+        if hit is None or not hit.group(1):
+            continue
+        value = _ko_number(hit.group(1))
+        if value is None:
+            return None, None, None
+        flat = flat[:hit.start()] + flat[hit.end():]
+        if kind == 'm':
+            distance = value
+        else:
+            angle = value
+    command = PHRASES.get(flat)
+    if command is None and (distance or angle):
+        # 「앞으로 2미터 가」 → 「앞으로가」 · 「90도 돌아」 → 「돌아」 · 「2미터 가」 → 앞 (거리만 있고 방향이 없으면 앞)
+        command = PHRASES.get(flat + '가') or ('forward' if distance and flat in ('가', '가요', '가줘', '가세요', '이동', '이동해') else None)
+    if distance is None and angle is None:
+        return command, None, None
+    if distance is not None and (angle is not None or command not in ('forward', 'back', 'left', 'right')
+                                 or not 0.3 <= distance <= C.VOICE_MAX_M):
+        return None, None, None
+    if angle is not None:
+        if command == 'turn_around':  # 「90 도 돌아」: 방향 없는 돌기는 왼쪽 (반시계, 화면 회전 + 와 같은 쪽)
+            command = 'turn_left'
+        if command not in ('turn_left', 'turn_right') or not 15 <= angle <= 360:
+            return None, None, None
+    return command, distance, angle
 
 
-def result(transcript, command, stop_delivered=None):
+def result(transcript, command, stop_delivered=None, distance_m=None, angle_deg=None):
     drive = DRIVES.get(command)
-    return C.VoiceResult(
+    if drive and (distance_m or angle_deg):  # 화면 길 (앱 마이크): 같은 속도로 시간을 늘인다 (VoiceDrive 상한 5 s 안)
+        speed = max(abs(v) for v in drive[0])
+        need = (distance_m if distance_m else math.radians(angle_deg)) / speed
+        drive = (drive[0], round(min(5.0, max(0.5, need)), 2))
+    return C.VoiceResult(distance_m=distance_m, angle_deg=angle_deg,
         transcript=transcript[:200], command=command,
         stop_delivered=stop_delivered if command == 'stop' else None,
         drive=C.VoiceDrive(axes=drive[0], duration_s=drive[1]) if drive else None,

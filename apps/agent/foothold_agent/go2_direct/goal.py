@@ -20,7 +20,7 @@ START와 AME-2는 같은 저수준 목표점 추종 속도를 쓰고, 끝까지 
 import math
 from concurrent.futures import ThreadPoolExecutor
 
-from foothold_agent.mujoco_bridge.route import GoalFollower, OccupancyMap, POLICY_DT
+from foothold_agent.mujoco_bridge.route import GoalFollower, OccupancyMap, POLICY_DT, body_point
 from .reporting import fresh
 
 Z = (0., 0., 0.)
@@ -169,10 +169,18 @@ class RealGoal:
                 v is None or (type(v) in (int, float) and math.isfinite(v)) for v in (yaw, z)):
             return
         kind = frame.get('frame')
-        if kind not in ('odom', 'map'):
+        if kind not in ('odom', 'map', 'body'):
             return
         # (x, y, yaw, z): z (판 1.4) 는 marks 되돌리기만. 길 찾기 · 따라가기는 [:2] · [2] 만 본다
         point = (float(x), float(y), None if yaw is None else float(yaw), None if z is None else float(z))
+        if kind == 'body':
+            # 몸 기준 (12/05 음성 「2m 전진해」): 받은 순간 odom 자리로 바꾼다. 이어 붙이기는 없음 (새 목록만)
+            self.voice_goals = getattr(self, 'voice_goals', set()) | {goal_id}   # 끝이 실패면 음성 대답 (_state)
+            here = odom_pose(self.telemetry())
+            if here is None or frame.get('append') is True:
+                return self._state(goal_id, 'failed', 'NO_POSE', self.policy())
+            kind, point = 'odom', body_point(here, point[0], point[1], point[2]) + (point[3],)
+            frame = {**frame, 'frame': 'odom', 'source': 'voice_goal'}  # HiPAN 기록 구분 (sardine 12/05)
         g = self.goal
         if frame.get('append') is True and g is not None:
             if frame.get('lease_id') != g['lease']:
@@ -465,6 +473,11 @@ class RealGoal:
         return Z
 
     def _state(self, goal_id, state, reason, policy, *, path=None, remaining=None, g=None):
+        if goal_id in getattr(self, 'voice_goals', ()) and state in ('failed', 'cancelled', 'arrived'):
+            self.voice_goals.discard(goal_id)
+            if state == 'failed' and reason != 'LATCHED':   # 못 감: 음성으로 짧게 (정지 잠금은 정지 말이 대답)
+                from foothold_agent.voice import GOAL_FAILS
+                GOAL_FAILS.append(reason)
         g = g or self.goal
         body = {'t': 'goal.state', 'goal_id': goal_id, 'state': state, 'reason': reason,
                 'path': path, 'remaining_m': None if remaining is None else round(remaining, 3), 'policy': policy}

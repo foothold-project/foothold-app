@@ -428,6 +428,7 @@ VoiceBodyCommand = Literal['forward', 'back', 'left', 'right', 'turn_left', 'tur
                            'resume', 'return', 'sit', 'stand', 'lie_down', VoiceAction]
 VoiceCommand = Literal[VoiceBodyCommand, 'stop', 'status', 'pair_qr']
 VoiceErrorCode = Literal['VOICE_AUDIO_INVALID', 'VOICE_UNAVAILABLE', 'VOICE_BUSY']
+VOICE_MAX_M = 5.0  # 음성 숫자 이동 한 번의 상한 (m, 팀장 12/05 19:46 「5m 전진해」)
 
 
 class VoiceDrive(Contract):
@@ -443,6 +444,9 @@ class VoiceResult(Contract):
     run_op: Literal['resume', 'return'] | None = None
     posture: Literal['stand_up', 'stand_down'] | None = None
     action: VoiceAction | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 숫자 명령 (팀장 12/05 19:46 「2m 전진해 · 90 도 돌아」): 말에 거리 · 각도가 있으면. 없으면 칸을 빼고 내보낸다 (옛 꼴 그대로).
+    distance_m: float | None = Field(default=None, gt=0, le=VOICE_MAX_M, exclude_if=lambda value: value is None)
+    angle_deg: float | None = Field(default=None, gt=0, le=360, exclude_if=lambda value: value is None)
 
 
 class VoiceWake(Contract):
@@ -462,6 +466,9 @@ class AgentVoiceCommand(Contract):
     """POST /api/v1/agent/voice/command (에이전트 토큰). 로봇이 들은 몸 명령 하나."""
     command: VoiceBodyCommand
     transcript: str = Field(max_length=200)
+    # 숫자 명령 (12/05): 서버 음성 주인이 거리는 목표 이동 (AgentGoal frame body), 각도는 그만큼의 돌기로 낸다
+    distance_m: float | None = Field(default=None, gt=0, le=VOICE_MAX_M, exclude_if=lambda value: value is None)
+    angle_deg: float | None = Field(default=None, gt=0, le=360, exclude_if=lambda value: value is None)
 
 
 class AgentVoiceCommandResult(Contract):
@@ -2783,6 +2790,9 @@ class AgentMapAlignment(Contract):
 class AgentGoal(GoalPoint):
     """서버 -> 에이전트: 확인한 ScreenGoal (request_id = 화면 id)."""
     model_config = ConfigDict(json_schema_extra=optional_response_fields('goal_auth', 'ttl_ms', 't_server'))
+    # body (12/05 음성 「2m 전진해」): 받은 순간 로봇 몸 기준 (x 앞 · y 왼쪽, m). 에이전트가 그때 자기 위치로 odom 점으로 바꾼다.
+    # 화면 ScreenGoal 은 map · odom 만 (서버 음성 주인만 body 를 낸다)
+    frame: Literal['map', 'odom', 'body']
     t: Literal['goal'] = 'goal'
     request_id: str = Field(min_length=1, max_length=128)
     lease_id: UUID

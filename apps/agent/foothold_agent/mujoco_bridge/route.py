@@ -703,6 +703,13 @@ def _bounded(value, low, high, fallback):
     return value if type(value) in (int, float) and math.isfinite(value) and low <= value <= high else fallback
 
 
+def body_point(pose, x, y, yaw=None):
+    """몸 기준 점 (x 앞 · y 왼쪽, m · yaw 몸 기준 rad) → pose (x, y, yaw) 와 같은 판의 점 (AgentGoal frame body · 12/05 음성)."""
+    px, py, pyaw = pose[0], pose[1], pose[2]
+    c, s = math.cos(pyaw), math.sin(pyaw)
+    return (px + c * x - s * y, py + s * x + c * y, None if yaw is None else math.atan2(math.sin(pyaw + yaw), math.cos(pyaw + yaw)))
+
+
 class GoalFollower:
     """scenario.js createScenarioRunner 의 찍은 곳 가기 (goal=true) 한 갈래.
 

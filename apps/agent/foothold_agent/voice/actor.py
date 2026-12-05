@@ -237,6 +237,10 @@ class Actor:
                 outcome = self.status()
             elif command in ('sit', 'lie_down') and result.get('posture') == 'stand_down':
                 outcome = self.busy_reason() or await self._posture('stand_down')
+            elif result.get('distance_m') or result.get('angle_deg') or (command == 'turn_around' and self.forward is not None):
+                # 숫자 명령 (12/05 「2m 전진해 · 90 도 돌아」) · 뒤돌아 (180 도): 실기 설치 길과 같은 서버 음성 주인 길
+                # (목표 이동 · 자세 각도를 보며 돌기). 시간만으로 돌면 뒤돌아가 154 ~ 164 도 (12/05 시뮬)
+                outcome = await self._forward_number(command, result)
             elif not result.get('drive'):
                 outcome = 'unsupported'
             else:
@@ -254,6 +258,20 @@ class Actor:
             return 'run_active'
         try:
             reply = await asyncio.to_thread(self.forward, command, transcript)
+        except RelayError:
+            return 'server_error'
+        return forwarded(reply)
+
+    async def _forward_number(self, command, result):
+        if self.forward is None:
+            return 'unsupported'
+        if human_stop(self.hub.session.core, self.hub.session):
+            return 'latched'
+        if self.hub.runs.active:
+            return 'run_active'
+        amount = {k: result[k] for k in ('distance_m', 'angle_deg') if result.get(k)}
+        try:
+            reply = await asyncio.to_thread(self.forward, command, result.get('transcript', ''), **amount)
         except RelayError:
             return 'server_error'
         return forwarded(reply)
@@ -445,17 +463,18 @@ class SessionActor(Actor):
             elif command == 'status':
                 outcome = self.status()
             else:  # 몸 명령: 시스템 잠금은 서버가 판단 (사람 STOP 만 여기서 막음)
-                outcome = self._forward_block() or await self._forward(command, result.get('transcript', ''))
+                amount = {k: result[k] for k in ('distance_m', 'angle_deg') if result.get(k)}  # 숫자 명령 (12/05)
+                outcome = self._forward_block() or await self._forward(command, result.get('transcript', ''), **amount)
             return outcome
         finally:
             self.audit(result, outcome or 'error', **extra)
 
-    async def _forward(self, command, transcript):
+    async def _forward(self, command, transcript, **amount):
         if self.forward is None:
             return 'unsupported'
         from .relay import RelayError
         try:
-            reply = await asyncio.to_thread(self.forward, command, transcript)  # 이 루프 (제어 · 감시) 를 막지 않게
+            reply = await asyncio.to_thread(self.forward, command, transcript, **amount)  # 이 루프 (제어 · 감시) 를 막지 않게
         except RelayError:
             return 'server_error'
         return forwarded(reply)
