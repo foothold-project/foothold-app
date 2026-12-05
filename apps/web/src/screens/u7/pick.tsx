@@ -41,6 +41,7 @@ const TRASH = <><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2
 const MOUNT = <path d="m8 3 4 8 5-5 5 15H2L8 3z" />;
 const FOLDER = <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />;
 const DOWN = <><path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /></>;
+const LOCK = <><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></>;
 const UP = <><path d="M12 13v8" /><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" /><path d="m8 17 4-4 4 4" /></>;
 
 /** 시안 꼬리표: 실측 지도(현장 스캔 · 초록) · 가져온 지도(파일) · 시험 지형(점선 · 직접 만든 지형) — 서버 판 출처로 */
@@ -295,7 +296,7 @@ const saveAs = (blob: Blob, name: string) => {
 const fileName = (where: string, v: MapVersion, ext: string) => `${where.replace(/[\\/:*?"<>|]+/g, '').replace(/\s*·\s*/g, '_').replace(/\s+/g, '')}_v${v.number}.${ext}`;
 /** 관리 「지도 받기」(B1 확정 6 절 · 시안 m6): 고른 층의 지금 지도를 파일로. 3D 모형(.glb)은 판에 모형이 있을 때만 · 평면도(.png)는 늘.
  *  점 지도(.pcd)는 서버에 내려받는 길이 없어 단추를 두지 않음 */
-function GetMap({ got, cancel }: { got?: { where: string; v: MapVersion }; cancel?: AbortSignal }) {
+function GetMap({ got, empty, cancel }: { got?: { where: string; v: MapVersion }; /** 관리에서 고른 지도 없는 층 이름(받기 단추 잠금) */ empty?: string; cancel?: AbortSignal }) {
   const [busy, setBusy] = useState(''), [err, setErr] = useState('');
   useEffect(() => { setErr(''); }, [got?.v.id]);
   const run = async (k: 'glb' | 'png') => {
@@ -309,7 +310,14 @@ function GetMap({ got, cancel }: { got?: { where: string; v: MapVersion }; cance
   };
   return <div className="pane" style={{ left: '1132px', top: '400px', right: '24px', height: '300px', padding: '22px 22px', display: 'flex', flexDirection: 'column' }} data-manage-get>
     <div className="row" style={{ gap: '10px' }}><span style={{ color: 'var(--pr3)', display: 'flex' }}>{ic(20, DOWN)}</span><span className="ttl">지도 받기</span></div>
-    <p className="mu2" style={{ fontSize: '13.5px', marginTop: '10px', lineHeight: '1.55' }}>{got ? '고른 층의 지금 지도를 파일로 받습니다. 올리기는 「현장 추가」 와 지도 없는 층에서 합니다.' : '고르기에서 지도가 있는 층을 누르면 여기서 그 지도를 받습니다.'}</p>
+    <p className="mu2" style={{ fontSize: '13.5px', marginTop: '10px', lineHeight: '1.55' }}>{got || empty ? '고른 층의 지금 지도를 파일로 받습니다. 올리기는 「현장 추가」 와 지도 없는 층에서 합니다.' : '가운데에서 지도가 있는 층을 누르면 여기서 그 지도를 받습니다.'}</p>
+    {/* 지도 없는 층(팀장 12/06 06:03): 그 층이 골라졌음을 보이고 받기 단추는 잠금 + 짧은 안내 */}
+    {!got && empty && <><div className="row u7-get-card" data-get-floor="" data-get-empty><span className="th"><EmptyThumb /></span>
+      <span style={{ minWidth: 0 }}><b translate="no">{empty}</b><small className="mu2">아직 지도가 없습니다</small></span></div>
+      <div className="row" style={{ gap: '10px', marginTop: 'auto' }}>
+        <button type="button" className="btns u7-get-lock" style={{ flex: 1, height: '46px', fontSize: '14px' }} disabled data-get="glb">{ic(15, LOCK)}3D 지도 받기 (.glb)</button>
+        <button type="button" className="btns u7-get-lock" style={{ flex: 1, height: '46px', fontSize: '14px' }} disabled data-get="png">{ic(15, LOCK)}평면도 받기 (.png)</button></div>
+      <p className="mu2" style={{ fontSize: '12.5px', margin: '8px 0 0' }} data-get-why>지도를 만든 뒤 받을 수 있습니다.</p></>}
     {got && <div className="row u7-get-card" data-get-floor={got.v.floor_id}><span className="th"><RenderThumb id={got.v.id} v={got.v} /></span>
       <span style={{ minWidth: 0 }}><b translate="no">{got.where} · v{got.v.number}</b><small className="mu2">{[modelOf(got.v) ? '3D 지도' : '', '평면도'].filter(Boolean).join(' · ')}</small></span></div>}
     {err && <p className="mu2" role="alert" style={{ fontSize: '12.5px', margin: '8px 0 0' }}>{err}</p>}
@@ -450,9 +458,12 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
   const close = () => { setAdding(false); };
   const resetFlow = () => { setFloorAdd(false); setFlowOn(''); setFlowN((n) => n + 1); };
   const add = () => { close(); resetFlow(); setManage(false); setAdding(true); setWhy(''); setAdded(''); };
+  // 관리에서 왼쪽 현장을 누르면 관리에 머물고 가운데 칸 그 현장으로 옮겨 고른다(팀장 12/06 06:03 · 전에는 setManage(false) 로 고르기로 나갔다)
+  const [jump, setJump] = useState({ id: '', n: 0 });
   const selectBuilding = (id: string) => {
     if (registering) return;
-    close(); resetFlow(); setManage(false); setBid(id); setFid(''); setWhy(''); setAdded('');
+    close(); resetFlow(); setBid(id); setFid(''); setWhy(''); setAdded('');
+    if (manage) setJump((j) => ({ id, n: j.n + 1 })); else setManage(false);
   };
   const selectFloor = (id: string) => {
     setFid(id); setWhy(''); setAdded(''); setFloorAdd(false);
@@ -498,7 +509,8 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
       why="현장과 층을 먼저 등록한 뒤 로봇으로 걸으며 스캔합니다.">
       <button type="button" className="btnp" data-empty-add onClick={add}>{ic(18, PLUS)}새 현장 등록</button></MapEmpty>}
     {manage ? (<Manage t={t} lang={lang} vers={vers} ed={ed} cancel={cancel} onRestore={onRestore}
-        sel={fl && v ? fl.id : cur && byLevel(cur.building.floors).find((f) => f.approved_version_id && vers[f.approved_version_id])?.id} pick={(id) => setFid(id)} />)
+        sel={fl && v ? fl.id : cur && byLevel(cur.building.floors).find((f) => f.approved_version_id && vers[f.approved_version_id])?.id} jump={jump}
+        pick={(id) => { const b = blds.find((x) => x.building.floors.some((f) => f.id === id)); if (b) setBid(b.building.id); setFid(id); }} />)
       : picking && cur && <><div className="pane" style={{ left: '348px', top: '160px', width: '620px', bottom: '24px', padding: '22px 18px 66px', display: 'flex', flexDirection: 'column' }} aria-label="층 목록">
         <div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 12px' }}><span className="ttl">{mapName(cur.building.name, lang)} · {lang === 'en' ? 'Floors' : '층'}</span></div>{/* 「층마다 지도 하나」 는 왼쪽 줄 아래 「층마다 지도를 따로 등록합니다.」 와 같은 말이라 뺌(W182) */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: '0 1 auto', minHeight: 0, overflowY: 'auto' }} data-floor-list>{floors.map((f) => { const x = f.approved_version_id ? vers[f.approved_version_id] : undefined, [tc, tt] = x ? tagOf(x) : ['', ''];
@@ -552,15 +564,28 @@ type Row = { id: string; name: string; level?: number };
 /** 관리(시안 u7_2 · 팀장 12:38 「추가 단추 필요 없음」 · 12/02 12:16 「3D 지도 올리기 단추 빼, 거기 위치가 아니야」 → 머리 단추 없음, 새 자리는 시안 컨펌 뒤): 가운데 나무 = 줄 안 이름 바꾸기 · 휴지통만, 오른쪽 = 휴지통 되돌리기. 만들기 입구는 왼쪽 「추가」 · 오른쪽 큰 칸 「층 추가」 둘뿐.
  *  가운데 나무: 연필 = 그 줄 자리에서 바로 고치기(목록 아래 폼 없음) · 휴지통 = 그 줄에서 확인 · 서버가 거절하면 까닭을 그 줄 아래 한 줄로.
  *  장소 · 건물을 지우면 안의 층 · 건물도 같이 휴지통으로(서버는 안이 남은 장소를 409 로 거절하므로 안쪽부터 지운다 · Maps.trash) */
-function Manage({ t, lang, vers, ed, cancel, onRestore, sel, pick }: { t: ReturnType<typeof useTree>; lang: Lang; vers: Record<string, MapVersion>; ed: Ed; cancel?: AbortSignal; onRestore: () => void;
-  /** 「지도 받기」 에 보일 층(관리에서 누른 층 · 처음은 고르기에서 보던 층) */ sel?: string; pick: (floor: string) => void }) {
+function Manage({ t, lang, vers, ed, cancel, onRestore, sel, pick, jump }: { t: ReturnType<typeof useTree>; lang: Lang; vers: Record<string, MapVersion>; ed: Ed; cancel?: AbortSignal; onRestore: () => void;
+  /** 「지도 받기」 에 보일 처음 층(고르기에서 보던 층) */ sel?: string; pick: (floor: string) => void;
+  /** 왼쪽 현장 목록에서 누른 건물(n 이 바뀔 때마다 가운데 칸을 그 현장으로) */ jump?: { id: string; n: number } }) {
   // 현장 순서 = 왼쪽 목록과 같은 siteOrder(시안 m6 · 큰 공장이 맨 위)
   const sites = siteOrder(t.tree?.items.filter(ed.own) ?? []);
   // 「지도 받기」 = 관리 목록에서 누른 층(팀장 12/07 img10 「층이 골라지지 않는다」 · 시안 m6 둘째 칸)
-  const got = (() => { for (const s of sites) for (const b of s.buildings) for (const f of b.floors) {
-    const x = f.id === sel && f.approved_version_id ? vers[f.approved_version_id] : undefined;
-    if (x) return { where: `${mapName(b.name, lang)} · ${mapName(f.name, lang)}`, v: x };
+  // 어느 현장의 어느 층이든(지도 없는 층 포함) 관리 안에서 고른다(팀장 12/06 06:03 「장소 건물 층 편집에서 선택해야 지도 받기에 변화」)
+  const [mine, setMine] = useState(''), at = mine || sel;
+  const box = useRef<HTMLDivElement>(null);
+  const choose = (id: string) => { setMine(id); pick(id); };
+  const hit = (() => { for (const s of sites) for (const b of s.buildings) for (const f of b.floors) if (f.id === at) {
+    return { where: `${mapName(b.name, lang)} · ${mapName(f.name, lang)}`, v: f.approved_version_id ? vers[f.approved_version_id] : undefined };
   } return undefined; })();
+  const got = hit?.v ? { where: hit.where, v: hit.v } : undefined;
+  useEffect(() => {
+    if (!jump?.n) return;
+    const s = sites.find((x) => x.buildings.some((b) => b.id === jump.id)), b = s?.buildings.find((x) => x.id === jump.id);
+    if (!s || !b) return;
+    const fs = byLevel(b.floors), f = fs.find((x) => x.approved_version_id && vers[x.approved_version_id]) ?? fs[0];
+    if (f) choose(f.id);
+    box.current?.querySelector<HTMLElement>(`[data-manage-site="${s.id}"]`)?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+  }, [jump?.n]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [edit, setEdit] = useState<{ kind: PK; id: string; name: string; level: string } | null>(null);
   const [ask, setAsk] = useState<{ kind: PK; x: Row & { buildings?: MapSite['buildings']; floors?: MapFloor[] } } | null>(null);
   const [why, setWhy] = useState<{ id: string; text: string } | null>(null), [busy, setBusy] = useState(false);
@@ -601,10 +626,10 @@ function Manage({ t, lang, vers, ed, cancel, onRestore, sel, pick }: { t: Return
   const note = (x: Row) => why?.id === x.id && <p role="alert" className="u7-row-why" data-row-why={x.id}>{why.text}</p>;
   const name = (x: Row, k: PK, body: ReactNode) => (edit?.id === x.id ? inline(k) : ask?.x.id === x.id ? <>{body}{confirmRow(x)}</> : body);
   /** 층 줄(시안 m6): 컬러 썸네일 · 이름 · 꼬리표 · 날짜 · 판(오른쪽 고정 칸) · 연필 · 휴지통. 지도가 있는 층은 줄을 눌러 「지도 받기」 에 고른다 */
-  const floorRows = (floors: MapFloor[]) => byLevel(floors).map((f) => { const x = f.approved_version_id ? vers[f.approved_version_id] : undefined, on = !!x && f.id === got?.v.floor_id;
+  const floorRows = (floors: MapFloor[]) => byLevel(floors).map((f) => { const x = f.approved_version_id ? vers[f.approved_version_id] : undefined, on = f.id === at;
     const busyRow = edit?.id === f.id || ask?.x.id === f.id;
-    return <Fragment key={f.id}><div className={`u7-manage-floor${busyRow ? ' u7-editing' : ''}${on ? ' on' : ''}${x ? ' pickable' : ''}`} data-manage-floor={f.id} aria-pressed={x ? on : undefined}
-      {...(x && !busyRow ? { role: 'button', tabIndex: 0, ...press(() => pick(f.id)) } : {})}>
+    return <Fragment key={f.id}><div className={`u7-manage-floor${busyRow ? ' u7-editing' : ''}${on ? ' on' : ''}${busyRow ? '' : ' pickable'}`} data-manage-floor={f.id} aria-pressed={on}
+      {...(!busyRow ? { role: 'button', tabIndex: 0, ...press(() => choose(f.id)) } : {})}>
       <span className="th u7-manage-th" title={f.approved_version_id ? undefined : '지도 만들기 전'}>
         {f.approved_version_id ? <RenderThumb id={f.approved_version_id} v={x} /> : <EmptyThumb />}</span>
       {edit?.id === f.id ? inline('floors') : ask?.x.id === f.id ? confirmRow(f) : <>
@@ -613,7 +638,7 @@ function Manage({ t, lang, vers, ed, cancel, onRestore, sel, pick }: { t: Return
         <span className="mu2 u7-manage-date">{x && `${md(x.created_at)} · v${x.number}`}</span>{tool('floors', f)}</>}</div>
       {note(f)}</Fragment>; });
   return <>
-    <div className="pane" style={{ left: '348px', top: '160px', width: '760px', bottom: '24px', padding: '22px 20px', overflowY: 'auto' }} aria-label="장소 · 건물 · 층 편집" data-manage-edit>
+    <div ref={box} className="pane" style={{ left: '348px', top: '160px', width: '760px', bottom: '24px', padding: '22px 20px', overflowY: 'auto' }} aria-label="장소 · 건물 · 층 편집" data-manage-edit>
       <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">장소 · 건물 · 층 편집</span><span className="tag">총괄만</span></div>
       <p className="mu2" style={{ fontSize: '13px', margin: '8px 0 4px' }}>연필로 이름을 바꾸고 휴지통으로 지웁니다. 층을 누르면 오른쪽에서 그 지도를 받습니다.</p>
       {/* 시안 m6(B1 확정 6 절): 현장 줄(폴더 · 이름 · 「국내 · 3 층」) 아래 바로 층 줄. 건물이 현장과 같은 이름 하나면 건물 줄은 접는다(시안에 건물 줄 없음) */}
@@ -639,7 +664,7 @@ function Manage({ t, lang, vers, ed, cancel, onRestore, sel, pick }: { t: Return
       <p className="mu2" style={{ fontSize: '13.5px', marginTop: '10px', lineHeight: '1.55' }}>실측 지도 없이 시험할 지형을 새 지도로 만듭니다.</p>
       <div className="row" style={{ gap: '6px', marginTop: '14px', flexWrap: 'wrap' }}>{['상자', '계단', '경사', '틈'].map((k) => <span key={k} className="tag">{k}</span>)}</div>
       {!inApp() && <a className="btns" href="#/terrain?add=select" style={{ position: 'absolute', left: '22px', bottom: '20px', height: '44px', width: '190px', fontSize: '13.5px', textDecoration: 'none' }} data-terrain-enter>{ic(16, PLUS)}새 시험 지형</a>}</div>
-    <GetMap got={got} cancel={cancel} />
+    <GetMap got={got} empty={!got && hit ? hit.where : undefined} cancel={cancel} />
     <TrashPane t={t} cancel={cancel} onRestore={onRestore} />
   </>;
 }

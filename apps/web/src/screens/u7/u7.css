@@ -447,3 +447,6 @@
 /* 지도 보기 알림(저장됨 · 지난 기록 보는 중 등): 왼쪽 위 「위에서 본 지도」 표와 겹치던 것 → 칸 위 가운데(팀장 12/03 22:30 「안내 글은 위 가운데 · 아래 가운데」) */
 .u7 .view .mx-over{top:20px;left:50%;right:auto;transform:translateX(-50%);align-items:center;max-width:calc(100% - 520px);z-index:4}
 .u7 .view .mx-over>*{border-radius:12px;padding:9px 14px;font-size:13px}
+/* 관리 「지도 받기」 지도 없는 층(팀장 12/06 06:03): 받기 단추 회색 잠금 */
+.u7 .btns.u7-get-lock:disabled{opacity:.45;cursor:not-allowed;gap:8px}
+.u7 .u7-manage-site{scroll-margin-top:8px}
