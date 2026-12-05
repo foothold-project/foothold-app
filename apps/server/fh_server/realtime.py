@@ -1637,6 +1637,10 @@ class Realtime:
             # 끊긴 동안 새 cmd 가 없어 에이전트 입력 끊김(0.3 s)으로 0, 같은 사람이 다시 붙으면 Arbiter.rebind, 아니면 heartbeat 만료
             if r.holder and r.holder.actor == actor and rid in self.agents:
                 self.agents[rid].server_drive_axes = (0, 0, 0)
+                if r.holder.holder_type == 'USER':
+                    # 닫힘을 안 순간 바로 0 (Codex 재검증 12:28: 마지막 [1.5,0,0] 이 0.3 s 더 몸에 감). 잠그지 않음 · 조종권 ·
+                    # lease_id 그대로라 같은 사람이 다시 붙으면 이어 감. 조용히 끊긴 경우는 기존 에이전트 입력 감시 그대로.
+                    self.apply([self.arbiter.agent_cmd(rid, [0, 0, 0])])
             if r.request and r.request.actor == actor:
                 self.apply(self.arbiter.cancel_request(rid))
             if r.transfer and r.transfer.actor == actor:

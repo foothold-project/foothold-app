@@ -72,6 +72,9 @@ class Holder:
     heartbeat: float
     holder_type: str = 'USER'
     seq: int = -1
+    # 에이전트로 보낸 cmd 의 seq (lease_id 마다 한 줄로 오름). 화면 seq 는 다시 붙으면(rebind) 1 부터라 그대로 넘기면
+    # 에이전트가 「이미 받은 번호」 로 버린다 (Codex 재검증 12:28 · 다시 붙은 뒤 [1.5,0,0] 이 몸에 0 건)
+    agent_seq: int = -1
     last_cmd: float = float('-inf')
     tokens: float = 10.0  # CMD_BURST
     last_drive: float = float('-inf')  # last accepted non-zero cmd (DRIVING_WINDOW_S)
@@ -559,7 +562,13 @@ class Arbiter:
         self.heartbeat(robot, actor, lease_id, seq, axes == [0, 0, 0])
         if any(axes):
             self.robot(robot).holder.last_drive = self.clock()
-        return [self.effect('agent', robot, t='cmd', lease_id=lease_id, seq=seq, axes=axes)]
+        return [self.agent_cmd(robot, axes, seq)]
+
+    def agent_cmd(self, robot, axes, seq=-1):
+        """화면 seq 를 그대로 넘기되, 그보다 앞선 번호를 이미 보냈으면(rebind 뒤 · 닫힘 0) 그 다음 번호로"""
+        h = self.robot(robot).holder
+        h.agent_seq = max(h.agent_seq + 1, seq)
+        return self.effect('agent', robot, t='cmd', lease_id=h.lease_id, seq=h.agent_seq, axes=axes)
 
     def driving(self, robot, user=None):
         r = self.robots.get(robot)

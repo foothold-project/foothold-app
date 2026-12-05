@@ -331,6 +331,13 @@ def test_demo_holder_screen_close_keeps_lease_and_same_session_screen_takes_it_b
             lease = take(ws, ag, rid)
             assert reply(ws, send(ws, 'unlock', rid, lease_id=lease, stop_gen=3))['ok']
             receive(ag, 'unlock')
+            assert reply(ws, send(ws, 'ping', proto='fh-rt/1'))['ok']
+            assert reply(ws, send(ws, 'cmd', rid, lease_id=lease, seq=5, axes=[1.5, 0, 0]))['ok']
+            first = receive(ag, 'cmd', timeout=1)
+            assert first['axes'] == [1.5, 0, 0]
+        # 닫힘을 안 순간 서버가 바로 0 (Codex 재검증 12:28 · 에이전트 0.3 s 감시를 기다리지 않음) · 같은 lease · 다음 seq
+        zero = receive(ag, 'cmd', timeout=1)
+        assert zero['axes'] == [0, 0, 0] and zero['lease_id'] == lease and zero['seq'] > first['seq']
         with pytest.raises(BaseException):   # 놓지 않음: lease null · screen_disconnected STOP 이 없다
             receive(ag, 'lease', predicate=lambda m: m.get('lease_id') is None, timeout=.5)
         with demo_trial.websocket_connect('wss://testserver/api/v1/ws', headers=token) as ws2:
@@ -338,7 +345,9 @@ def test_demo_holder_screen_close_keeps_lease_and_same_session_screen_takes_it_b
             assert back['lease_id'] == lease   # 새 연결이 같은 lease 를 받음 = 화면은 조종 중 그대로
             assert reply(ws2, send(ws2, 'ping', proto='fh-rt/1'))['ok']
             assert reply(ws2, send(ws2, 'cmd', rid, lease_id=lease, seq=1, axes=[0.5, 0, 0]))['ok']
-            assert receive(ag, 'cmd', timeout=1)['axes'] == [0.5, 0, 0]
+            again = receive(ag, 'cmd', timeout=1)
+            # 화면 seq 는 1 부터 다시지만 에이전트에는 같은 lease 의 다음 번호 (에이전트는 seq <= 마지막이면 버림 · Codex 12:28 0 건)
+            assert again['axes'] == [0.5, 0, 0] and again['lease_id'] == lease and again['seq'] > zero['seq']
 
 
 def test_demo_holder_lease_not_rebound_to_another_session(demo_trial, seeded):
