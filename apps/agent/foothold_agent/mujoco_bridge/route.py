@@ -723,9 +723,14 @@ def body_point(pose, x, y, yaw=None):
 
 
 def follow_caps(frame):
-    """AgentGoal.speed_max (「따라와」 12/06): GoalFollower 상한 (caps_vx, 낮추기만) 또는 None."""
+    """Read the per-goal speed cap and the voice follow profile."""
     v = frame.get('speed_max')
-    return {'caps_vx': float(v)} if type(v) in (int, float) and math.isfinite(v) and 0 < v <= 1.5 else None
+    if type(v) not in (int, float) or not math.isfinite(v) or not 0 < v <= 1.5:
+        return None
+    caps = {'caps_vx': float(v)}
+    if frame.get('frame') == 'body' and str(frame.get('request_id', '')).startswith('follow-'):
+        caps['follow'] = True
+    return caps
 
 
 class GoalFollower:
@@ -738,7 +743,10 @@ class GoalFollower:
         self.mode, self.config = mode, GOAL_MODES[mode]
         limits = limits or {}
         # runner.start: 찍은 목표는 goalVx (조직 sim_runner_vx 가 있으면 그것), 조직 · 어댑터 상한이 낮추기만 한다
-        self.max_vx = min(_bounded(limits.get('vx'), .1, 1.5, self.config['goal_vx']),
+        default_vx = self.config['goal_vx']
+        if mode == 'factory' and limits.get('follow'):
+            default_vx = .9
+        self.max_vx = min(_bounded(limits.get('vx'), .1, 1.5, default_vx),
                           _bounded(limits.get('caps_vx'), 0, 1.5, math.inf))
         turn = self.config['turn_in_place']
         self.max_wz = min(_bounded(limits.get('wz'), .1, turn, DEFAULT_WZ), _bounded(limits.get('caps_wz'), 0, turn, math.inf))

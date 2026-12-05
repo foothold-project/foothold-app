@@ -172,6 +172,7 @@ class RealGoal:
         kind = frame.get('frame')
         if kind not in ('odom', 'map', 'body'):
             return
+        caps = follow_caps(frame)
         # (x, y, yaw, z): z (판 1.4) 는 marks 되돌리기만. 길 찾기 · 따라가기는 [:2] · [2] 만 본다
         point = (float(x), float(y), None if yaw is None else float(yaw), None if z is None else float(z))
         if kind == 'body':
@@ -192,7 +193,7 @@ class RealGoal:
             g['tail'] = point
             return
         # 「따라와」 (12/06): 따라가기 목표끼리 바꿀 때는 지금 속도를 이어 간다 (0 에서 다시 오르는 톱니 없이)
-        carry = (list(g['follower'].last) if g is not None and g.get('caps') and follow_caps(frame)
+        carry = (list(g['follower'].last) if g is not None and g.get('caps') and caps
                  and g.get('follower') is not None else None)
         if g is not None:
             self.cancel('REPLACED')
@@ -203,7 +204,7 @@ class RealGoal:
         source = frame.get('source') if frame.get('source') in ('voice_goal', 'mission') else 'goal'
         self.source = source
         self.navigator, self.nav_why = self._pick(source, goal_id, kind, frame.get('map_version_id'), policy)
-        if follow_caps(frame) is not None and self.navigator != 'grid':   # 「따라와」: 격자 A* 로 속도 상한까지만
+        if caps is not None and self.navigator != 'grid':   # 「따라와」: 격자 A* 로 속도 상한까지만
             self.navigator, self.nav_why = hipan.select(source, goal_id, why='follow_speed', nav='grid')
         if not (s.lease_confirmed and s.holder_type == 'USER' and frame.get('lease_id') == s.lease_id):
             return self._state(goal_id, 'failed', 'LEASE_LOST', policy)
@@ -214,7 +215,7 @@ class RealGoal:
         walkable = s.feedback.posture_snapshot().get('walkable') if hasattr(s.feedback, 'posture_snapshot') else True
         if walkable is False:
             return self._state(goal_id, 'failed', 'POSTURE', policy)
-        g = dict(carry=carry, caps=follow_caps(frame), id=goal_id, lease=s.lease_id, policy=policy, frame=kind,
+        g = dict(carry=carry, caps=caps, id=goal_id, lease=s.lease_id, policy=policy, frame=kind,
                  map_version=frame.get('map_version_id') if kind == 'map' else None,
                  marks=[point], owner=[], mark=0, adding=[], tail=point, follower=None, first=True,
                  lost_at=None, remaining_at=self.now(), future=None)

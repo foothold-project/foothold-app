@@ -3,7 +3,7 @@ imported by the server.
 
 --backend rfdetr: RF-DETR-S (COCO 80, CUDA graph, FP16). --backend yoloe: YOLOE-26s with the English prompts.
 --owl <folder>: OWLv2-B/16 ensemble, run only for a picture whose meta carries query [korean, english] (voice go_to).
-stdin  : [u32 n][json {width, height, depth, low, high, source, query}] [u32 n][front JPEG] ([u32 n][D435i TURBO JPEG])
+stdin  : [u32 n][json {width, height, depth, low, high, source, query, track_key}] [u32 n][front JPEG] ([u32 n][D435i TURBO JPEG])
 stdout : [u32 n][json {ok, ms, boxes:[{label, score, x0, y0, x1, y1, m}]}]   (first message: {ready, device, load_ms})
 Labels are the Korean names of the vocab table (detect.py passes it on the command line as JSON). The models only
 see the English names. m: median D435i metres inside the box, mapped from the front camera by the two fields of view
@@ -15,6 +15,7 @@ import math
 import struct
 import sys
 import time
+from uuid import uuid4
 
 U32 = struct.Struct('!I')
 # Fields of view in degrees (horizontal, vertical). D435i: Intel datasheet. go2_front: Go2 front camera, not measured
@@ -74,13 +75,18 @@ def box_metres(cv2, np, depth_bgr, table, box, source, low, high):
     return round(float(high - np.median(index[valid]) / 255 * (high - low)), 2)
 
 
-def person_appearance(cv2, np, image, box):
-    """Coarse clothing colors from the inner torso, downweighted by excluding its edges."""
-    height, width = image.shape[:2]
+def torso_bounds(shape, box):
+    height, width = shape[:2]
     x0, y0, x1, y1 = box
     w, h = x1 - x0, y1 - y0
-    torso = image[int(height * (y0 + .28 * h)):int(height * (y0 + .58 * h)),
-                  int(width * (x0 + .27 * w)):int(width * (x0 + .73 * w))]
+    return (int(width * (x0 + .27 * w)), int(height * (y0 + .28 * h)),
+            int(width * (x0 + .73 * w)), int(height * (y0 + .58 * h)))
+
+
+def person_appearance(cv2, np, image, box):
+    """Coarse clothing colors from the inner torso, downweighted by excluding its edges."""
+    x0, y0, x1, y1 = torso_bounds(image.shape, box)
+    torso = image[y0:y1, x0:x1]
     if min(torso.shape[:2]) < 6:
         return None
     hue, saturation, value = cv2.split(cv2.cvtColor(torso, cv2.COLOR_BGR2HSV))
@@ -89,6 +95,84 @@ def person_appearance(cv2, np, image, box):
     hue_bin = ((hue.astype(np.int16) + 11) % 180) * 8 // 180
     bins = np.where(colorful, hue_bin, 8 + value.astype(np.int16) // 64)
     return (np.bincount(bins.ravel(), minlength=12) / bins.size).round(4).tolist()
+
+
+TRACK_MAX_GAP_S = .5
+TRACK_MIN_POINTS = 8
+
+
+class PersonTracks:
+    """Short-lived motion continuity for the follow command in one camera stream."""
+
+    def __init__(self, cv2, np):
+        self.cv2, self.np = cv2, np
+        self.streams = {}
+
+    def features(self, gray, bounds):
+        x0, y0, x1, y1 = bounds
+        if min(x1 - x0, y1 - y0) < 12:
+            return None
+        points = self.cv2.goodFeaturesToTrack(gray[y0:y1, x0:x1], 32, .03, 4., blockSize=5)
+        if points is not None and len(points) >= TRACK_MIN_POINTS:
+            return points + self.np.array((x0, y0), dtype=self.np.float32)
+        return None
+
+    def project(self, previous, gray, tracks):
+        """Project all active torsos using one pair of image pyramids."""
+        if not tracks:
+            return
+        cv2, np = self.cv2, self.np
+        points = np.concatenate([points for _, points in tracks])
+        moved, forward, error = cv2.calcOpticalFlowPyrLK(previous, gray, points, None)
+        if moved is None:
+            return
+        back, backward, _ = cv2.calcOpticalFlowPyrLK(gray, previous, moved, None)
+        if back is None:
+            return
+        valid = (forward[:, 0].astype(bool) & backward[:, 0].astype(bool) & (error[:, 0] <= 14.)
+                 & (np.linalg.norm((back - points)[:, 0], axis=1) <= 1.5))
+        offset = 0
+        for track, original in tracks:
+            end = offset + len(original)
+            good = valid[offset:end]
+            projected = moved[offset:end, 0][good]
+            offset = end
+            minimum = max(TRACK_MIN_POINTS, .6 * len(original))
+            if len(projected) < minimum:
+                continue
+            delta = projected - original[good, 0]
+            coherent = projected[np.linalg.norm(delta - np.median(delta, axis=0), axis=1) <= 4.]
+            if len(coherent) >= minimum:
+                yield track, coherent
+
+    def update(self, key, now, image, boxes):
+        # A frame gap, missing person box or ambiguous crossing expires continuity.
+        self.streams = {k: v for k, v in self.streams.items() if now - v[0] <= TRACK_MAX_GAP_S}
+        previous = self.streams.pop(key, None)
+        people = [b for b in boxes if b['label'] == '사람']
+        if not people:
+            return
+        gray = self.cv2.cvtColor(image, self.cv2.COLOR_BGR2GRAY)
+        bounds = [torso_bounds(gray.shape, tuple(b[k] for k in ('x0', 'y0', 'x1', 'y1'))) for b in people]
+        matches = [[] for _ in people]
+        if previous and previous[0] < now and previous[1].shape == gray.shape:
+            for track, projected in self.project(previous[1], gray, previous[2]):
+                x, y = projected.T
+                coverage = [((x >= x0) & (x < x1) & (y >= y0) & (y < y1)).mean()
+                            for x0, y0, x1, y1 in bounds]
+                candidates = [i for i, fraction in enumerate(coverage) if fraction >= .7]
+                if len(candidates) == 1 and sum(fraction >= .25 for fraction in coverage) == 1:
+                    matches[candidates[0]].append(track)
+        tracks = []
+        for box, area, candidates in zip(people, bounds, matches):
+            points = self.features(gray, area)
+            if points is None:
+                continue
+            # Newly visible textures receive new IDs, even if the clothing colors match.
+            track = candidates[0] if len(candidates) == 1 else uuid4().hex
+            box['track'] = track
+            tracks.append((track, points))
+        self.streams[key] = now, gray, tracks
 
 
 def yoloe_detector(weights, vocab, conf):
@@ -192,6 +276,7 @@ def main():
         send(out, dict(ready=False, error=type(exc).__name__ + ': ' + str(exc)[:200]))
         return 3
     send(out, dict(ready=True, device=torch.cuda.get_device_name(), load_ms=round((time.perf_counter()-started)*1000)))
+    tracks = PersonTracks(cv2, np)
     while (meta := receive(stdin)) is not None:
         meta = json.loads(meta)
         rgb = receive(stdin)
@@ -219,9 +304,11 @@ def main():
                 detection = dict(label=label, score=round(float(score), 3),
                                  **{k: round(v, 4) for k, v in zip(('x0', 'y0', 'x1', 'y1'), box)},
                                  m=metres if metres and metres > 0 else None)
-                if label == '사람':
+                if label == '사람' and meta.get('track_key'):
                     detection['appearance'] = person_appearance(cv2, np, image, box)
                 boxes.append(detection)
+            if meta.get('track_key'):
+                tracks.update(tuple(meta['track_key']), meta['track_at'], image, boxes)
             send(out, dict(ok=True, ms=round((time.perf_counter()-begin)*1000, 1), boxes=boxes))
         except Exception as exc:
             send(out, dict(ok=False, error=type(exc).__name__))

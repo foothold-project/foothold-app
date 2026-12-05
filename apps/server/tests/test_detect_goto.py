@@ -84,10 +84,13 @@ def test_detect_loop_publishes_boxes_and_answers_go_to():
         relay = _Relay()
         engine = D.Engine(sys.executable, D.__file__, fake=True)
         infer = engine.infer
+        marked = []
 
         def infer_with_appearance(*args, **kwargs):
             meta = infer(*args, **kwargs)
-            meta['boxes'][0]['appearance'] = [1.] + [0.] * 11
+            if kwargs.get('track_key'):
+                marked.append(kwargs['track_key'])
+                meta['boxes'][0].update(appearance=[1.] + [0.] * 11, track='internal-track')
             return meta
 
         engine.infer = infer_with_appearance
@@ -107,15 +110,45 @@ def test_detect_loop_publishes_boxes_and_answers_go_to():
         finally:
             feeder.cancel()
             await detect.close()
-        return relay, status, point, box, missing
-    relay, status, point, box, missing = asyncio.run(scenario())
+        return relay, status, point, box, missing, marked
+    relay, status, point, box, missing, marked = asyncio.run(scenario())
     assert status == 'ok' and box['m'] == 1.5 and point[0] == pytest.approx(D.CAMERA_X_M + 1.5 - D.STANDOFF_M)
     assert missing == ('not_seen', None, None)
     assert box.get('appearance') == [1.] + [0.] * 11
+    assert box['track'] == 'internal-track'
+    assert marked and set(marked) == {(RID, 'd435i_rgb', 1)}
     key, header = relay.published[0]
     assert key == (RID, 'detect')
     frame = C.MediaDetectFrame.model_validate(header)   # 계약 그대로 (rgb_source 같은 안 칸은 내보내지 않음)
     assert frame.boxes[0].label == D.VOCAB[0][0] and frame.seq >= 1
+    assert all(not ({'track', 'appearance'} & set(box)) for _, hdr in relay.published for box in hdr['boxes'])
+
+
+def test_detector_drops_tracking_metadata_when_inference_outlives_the_frame(monkeypatch):
+    from types import SimpleNamespace
+
+    async def scenario():
+        relay = _Relay()
+        expected = dict(label='사람', score=.9, x0=.4, y0=.2, x1=.6, y1=.8, m=2.)
+        now = [10.]
+
+        def infer(*args, **kwargs):
+            assert kwargs['track_at'] == 9.9
+            now[0] = 10.6
+            return dict(boxes=[dict(expected, track='late-track')])
+
+        monkeypatch.setattr(D, 'time', SimpleNamespace(monotonic=lambda: now[0]))
+        engine = SimpleNamespace(infer=infer, shown=['사람'], source='test', stop=lambda: None)
+        detect = D.Detect(relay, engine)
+        detect.asked[RID] = '사람', 12.5
+        _, rgb = _rgb(1)
+        try:
+            await detect.convert(RID, rgb, stamp=10., received_at=9.9)
+            assert detect.found[RID][1]['boxes'] == [expected]
+        finally:
+            await detect.close()
+
+    asyncio.run(scenario())
 
 
 class _Found:

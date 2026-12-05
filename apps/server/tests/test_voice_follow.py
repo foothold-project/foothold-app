@@ -1,7 +1,7 @@
 """음성 「헤이 풋홀드, 따라와」 · 「Follow Me」 (팀장 12/06 04:32).
 
 - 말: 따라와 · Follow Me 는 follow, 「그만 따라와」 는 정지가 먼저.
-- 사람 고르기: 시작 때 한 사람을 잡고, 그 뒤 옷 색이 고유하게 일치하고 거리 이동이 자연스러운 박스만 이어 잡는다.
+- 사람 고르기: 한 사람을 잡고, 연속 영상에서 옷의 무늬와 위치가 이어지는 박스만 따라간다.
 - 서버 고리: 「X 로 가」 와 같은 몸 기준 AgentGoal 에 speed_max 를 실어 내고, 사람을 못 찾으면 서서 찾다가 PERSON_LOST 로 끝낸다.
 - 화면: 따라가는 사람 박스에 follow 표시 (계약 MediaDetectBox.follow).
 """
@@ -32,16 +32,17 @@ PRESENTER = (1.,) + (0.,) * 11
 AUDIENCE = (0., 1.) + (0.,) * 10
 
 
-def _person(u, m, score=.9, w=.1, appearance=PRESENTER):
-    return dict(label='사람', score=score, x0=u - w / 2, y0=.2, x1=u + w / 2, y1=.9, m=m, appearance=appearance)
+def _person(u, m, score=.9, w=.1, appearance=PRESENTER, track='presenter'):
+    return dict(label='사람', score=score, x0=u - w / 2, y0=.2, x1=u + w / 2, y1=.9, m=m,
+                appearance=appearance, track=track)
 
 
 def test_first_pick_is_the_nearest_person_then_the_same_one():
     near, far = _person(.3, 1.8), _person(.7, 3.0)
     box, point = AV.pick_person([far, near, dict(label='가방', score=.9, x0=.1, y0=.1, x1=.2, y1=.2, m=1.)], 'd435i_rgb')
     assert box is near and point[0] == pytest.approx(D.CAMERA_X_M + 1.8) and point[1] > 0   # 왼쪽 (u < .5)
-    # 그 뒤: 옷 색이 같은 고유한 사람만. 다른 사람과 거리 순서가 바뀌어도 같다.
-    box, again = AV.pick_person([_person(.32, 1.9), _person(.5, 1.2, appearance=AUDIENCE)],
+    # The original track remains the target even if its distance order changes.
+    box, again = AV.pick_person([_person(.32, 1.9), _person(.5, 1.2, appearance=AUDIENCE, track='audience')],
                                 'd435i_rgb', point, .2, tracked=near)
     assert again == pytest.approx(AV.person_at(_person(.32, 1.9), 'd435i_rgb'))
     # 너무 멀리 뛴 사람은 같은 사람이 아님 (놓침)
@@ -63,7 +64,7 @@ def test_followed_person_is_marked_for_the_screen():
     boxes = [_person(.3, 2.0, appearance=AUDIENCE), _person(.62, 2.5)]
     D.mark_followed(boxes, _person(.6, 2.4))
     assert [b.get('follow') for b in boxes] == [None, True]
-    public = [{key: value for key, value in box.items() if key != 'appearance'} for box in boxes]
+    public = [{key: value for key, value in box.items() if key not in ('appearance', 'track')} for box in boxes]
     assert C.MediaDetectBox.model_validate(public[1]).follow is True
     assert 'follow' not in C.MediaDetectBox.model_validate(public[0]).model_dump(mode='json')
     far = [_person(.1, 2.0)]
@@ -429,3 +430,209 @@ def test_follow_does_not_resume_after_two_indistinguishable_people_separate(clie
         frames['now'] = [_person(.52, 3.55)]
         assert not [goal for goal in _goals(ag, .9) if goal['x'] > .5]
         assert rid not in scene.follow
+
+
+def test_detector_tracks_texture_across_jpegs_but_drops_track_on_replacement():
+    cv2 = pytest.importorskip('cv2')
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server.detect_worker import PersonTracks, person_appearance
+
+    def texture(seed):
+        tiles = np.tile(np.array([52, 92, 132, 172], np.uint8), 60)
+        return np.random.default_rng(seed).permutation(tiles).reshape(20, 12).repeat(8, axis=0).repeat(8, axis=1)
+
+    def image(*people):
+        raw = np.full((240, 400, 3), 210, np.uint8)
+        boxes = []
+        for x, shirt in people:
+            raw[35:195, x:x + 96] = shirt[:, :, None]
+            box = x / 400, 35 / 240, (x + 96) / 400, 195 / 240
+            boxes.append(dict(zip(('x0', 'y0', 'x1', 'y1'), box), label='사람'))
+        ok, encoded = cv2.imencode('.jpg', raw)
+        assert ok
+        frame = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
+        for item in boxes:
+            bounds = tuple(item[k] for k in ('x0', 'y0', 'x1', 'y1'))
+            item['appearance'] = person_appearance(cv2, np, frame, bounds)
+        return frame, boxes
+
+    tracker, key = PersonTracks(cv2, np), ('robot', 'd435i_rgb', 1)
+    presenter, audience = texture(40), texture(80)
+    first_frame, boxes = image((100, presenter))
+    tracker.update(key, 0., first_frame, boxes)
+    first = boxes[0]
+    assert first['track']
+
+    # A different stream may submit an earlier relay timestamp between these frames.
+    tracker.update(('another-robot', 'd435i_rgb', 1), -.05, first_frame, [dict(first, track=None)])
+    frame, boxes = image((104, presenter), (259, audience))
+    tracker.update(key, .1, frame, boxes)
+    assert D.matching_person(boxes, first) is boxes[0]
+    assert boxes[1]['track'] != first['track']
+
+    frame, boxes = image((108, audience))   # similar colors, standing where the tracked person just was
+    tracker.update(key, .2, frame, boxes)
+    assert sum(abs(a - b) for a, b in zip(first['appearance'], boxes[0]['appearance'])) / 2 < .28
+    assert boxes[0]['track'] != first['track']
+    assert D.matching_person(boxes, first) is None
+
+
+@pytest.mark.parametrize('break_track', ['overlap', 'blank', 'gap', 'epoch'])
+def test_detector_does_not_reuse_a_track_after_continuity_break(break_track):
+    cv2 = pytest.importorskip('cv2')
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server.detect_worker import PersonTracks
+
+    image = np.random.default_rng(72).integers(0, 256, (240, 400, 3), dtype=np.uint8)
+    tracker, key = PersonTracks(cv2, np), ('robot', 'd435i_rgb', 1)
+    person = _person(.5, 3., w=.32, track=None)
+    first = person.copy()
+    tracker.update(key, 0., image, [first])
+    assert first['track']
+
+    now = .2
+    if break_track == 'overlap':
+        overlapping = [person.copy(), _person(.52, 3.2, w=.32, track=None)]
+        tracker.update(key, .1, image, overlapping)
+        assert all(box['track'] != first['track'] for box in overlapping)
+    elif break_track == 'blank':
+        tracker.update(key, .1, image, [])
+    elif break_track == 'gap':
+        now = .7
+    elif break_track == 'epoch':
+        key = ('robot', 'd435i_rgb', 2)
+    latest = person.copy()
+    tracker.update(key, now, image, [latest])
+    assert latest['track'] and latest['track'] != first['track']
+
+
+@pytest.mark.parametrize('blank', [False, True])
+def test_nearby_similar_clothing_does_not_replace_the_original_track(client, seeded, rt, monkeypatch, blank):
+    import time
+
+    monkeypatch.setattr(AV, 'FOLLOW_LOST_S', 4.)
+    frames = {'now': [{**_person(.5, 3., appearance=[.85, .15] + [0.] * 10), 'track': 'presenter'}]}
+    scene = rt.drive_media.detect = _Scene(lambda n: frames['now'])
+    rid = str(seeded['robots']['mine'])
+    with agent(client, seeded) as ag:
+        _start(client, seeded, ag)
+        if blank:
+            frames['now'] = []
+            time.sleep(.7)
+        similar = [.7, .3] + [0.] * 10
+        frames['now'] = [{**_person(.60, 3.10, appearance=similar), 'track': 'audience'}]
+        later = _goals(ag, 1.05)
+        frames['now'] = [{**_person(.60, 3.75, appearance=similar), 'track': 'audience'}]
+        later += _goals(ag, .9)
+        assert not [g for g in later if g['x'] or g['y']]
+        assert rid not in scene.follow
+
+
+def test_far_similar_clothing_does_not_interrupt_the_original_track(client, seeded, rt):
+    frames = {'now': [{**_person(.5, 3., appearance=[.85, .15] + [0.] * 10), 'track': 'presenter'}]}
+    rt.drive_media.detect = _Scene(lambda n: frames['now'])
+    with agent(client, seeded) as ag:
+        _start(client, seeded, ag)
+        frames['now'] = [
+            {**_person(.50, 3.25, appearance=[.85, .15] + [0.] * 10), 'track': 'presenter'},
+            {**_person(.86, 4.6, appearance=[.70, .30] + [0.] * 10), 'track': 'audience'},
+        ]
+        _goals(ag, .65)
+        frames['now'][0] = {**_person(.50, 3.60, appearance=[.85, .15] + [0.] * 10), 'track': 'presenter'}
+        goal = _pump(ag, _state(4, 3, False), 'goal', lambda g: g['x'] > 2.7, total=2.)
+        assert abs(goal['y']) < .1
+
+
+@pytest.mark.parametrize('hold, maximum', [(None, 1.1), (.25, .6)])
+def test_follow_cancels_movement_while_detector_is_still_waiting(client, seeded, rt, monkeypatch, hold, maximum):
+    import asyncio
+    import time
+
+    if hold is not None:
+        monkeypatch.setattr(AV, 'FOLLOW_HOLD_S', hold)
+    class SlowAfterFirst(_Scene):
+        async def boxes(self, rid, name):
+            if self.asked:
+                await asyncio.sleep(1.5)
+                return [], None
+            return await super().boxes(rid, name)
+
+    rt.drive_media.detect = SlowAfterFirst(lambda n: [_person(.5, 3.)])
+    with agent(client, seeded) as ag:
+        first = _start(client, seeded, ag)
+        at = time.monotonic()
+        cancelled = _pump(ag, _state(4, 3, False), 'goal.cancel', total=2.)
+        assert cancelled['goal_id'] == first['goal_id']
+        assert time.monotonic() - at < maximum
+
+
+def test_same_visual_track_can_continue_when_depth_recovers(client, seeded, rt, monkeypatch):
+    monkeypatch.setattr(AV, 'FOLLOW_HOLD_S', .25)
+    frames = {'now': [_person(.5, 3.)]}
+    rt.drive_media.detect = _Scene(lambda n: frames['now'])
+    with agent(client, seeded) as ag:
+        first = _start(client, seeded, ag)
+        frames['now'] = [_person(.5, None)]
+        cancelled = _pump(ag, _state(4, 3, False), 'goal.cancel', total=1.)
+        assert cancelled['goal_id'] == first['goal_id']
+        frames['now'] = [_person(.5, 3.55)]
+        resumed = _pump(ag, _state(4, 3, False), 'goal', total=2.)
+        assert resumed['x'] == pytest.approx(2.85) and resumed['y'] == 0.
+
+
+@pytest.mark.parametrize('with_holder', [False, True])
+def test_rapid_remote_reports_before_first_follow_goal(client, seeded, rt, monkeypatch, with_holder):
+    import asyncio
+    import threading
+    from .test_realtime import screen, take
+
+    rid = str(seeded['robots']['mine'])
+    released, started = threading.Event(), threading.Event()
+    gate = asyncio.Event()
+    apply_remote = rt.set_remote_control
+    events = []
+
+    def record(robot, peer, held):
+        apply_remote(robot, peer, held)
+        events.append(held)
+        if events[-2:] == [True, False]:
+            released.set()
+
+    monkeypatch.setattr(rt, 'set_remote_control', record)
+
+    class Scene(_Scene):
+        async def boxes(self, rid, name):
+            started.set()
+            await gate.wait()
+            return [_person(.5, 3.)], 'd435i_rgb'
+
+    rt.drive_media.detect = Scene(lambda n: None)
+    headers = app_token(client)
+    with agent(client, seeded) as ag, screen(client, headers) as ws:
+        r = rt.arbiter.robot(rid)
+        if with_holder:
+            take(ws, ag, rid)
+        assert (r.holder is not None) is with_holder
+        thread, response = _post_in_thread(client, seeded, {'command': 'follow', 'transcript': '따라와'})
+        assert started.wait(2)
+        ref, gen = r.stop_ref, 4
+        ag.send_json(_state(gen, ref, False, remote_held=True))
+        ag.send_json(_state(gen, ref, False, remote_held=False))
+        assert released.wait(2), events
+
+        async def unblock():
+            gate.set()
+        client.portal.call(unblock)
+        thread.join(1.)
+        goal = None
+        if thread.is_alive():
+            # Complete a mistaken voice handover so a red run shows the emitted goal.
+            attempted = _pump(ag, _state(gen, 0, False), 'stop',
+                              lambda frame: frame.get('cause') == 'lease_transfer', total=1.)
+            _pump(ag, _state(gen, attempted['stop_ref'], False), 'lease',
+                  lambda frame: frame.get('lease_id') is not None, total=2.)
+            goal = _pump(ag, _state(gen, attempted['stop_ref'], False), 'goal', total=2.)
+            thread.join(2.)
+        assert not thread.is_alive()
+        assert response['r'].json() == {'delivered': False, 'reason': 'remote_active'} and goal is None
+        assert not any(g['request_id'].startswith('follow-') for g in _goals(ag, .35))

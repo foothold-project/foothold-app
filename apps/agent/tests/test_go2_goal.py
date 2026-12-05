@@ -699,14 +699,18 @@ def test_non_finite_goal_input_ends_bad_goal_output_without_latch(g, where):
     assert tuple(g.session.core.out) == (1.5, 0., 0.)
 
 
-def test_goal_output_follows_the_configured_limits(g):
+@pytest.mark.parametrize('follow', [False, True])
+def test_goal_output_follows_the_configured_limits(g, follow):
     """리뷰 하: 설정으로 좁힌 Limits (vx · wz) 를 손 조종 서버 길과 같은 값으로 목표 칸도 따른다."""
     from foothold_agent.go2_direct.sink import Limits
     narrow = Limits(vx=(0., .3), wz=(-.2, .2))
     g.sink.limits = narrow
     g.session.goal.limits = lambda: narrow
-    g.policy[0] = 'start'
-    goal(g, 3., 2.)
+    if follow:
+        goal(g, 3., 2., frame='body', request_id='follow-clip', speed_max=1.)
+    else:
+        g.policy[0] = 'start'
+        goal(g, 3., 2.)
     outs = step(g, 300)
     assert any(o[0] for o in outs) and any(o[2] for o in outs)
     assert all(o[0] <= .3 + 1e-9 and abs(o[2]) <= .2 + 1e-9 for o in outs)
@@ -960,3 +964,31 @@ def test_real_hipan_needs_map_start_and_runner_obs(g, hipan_on, caplog, case, wh
     assert 'nav=grid why=' + why in caplog.text
     if case == 'odom':
         assert 'source=voice_goal' in caplog.text
+
+
+def test_factory_follow_keeps_gap_without_changing_ordinary_goals(g):
+    from uuid import uuid4
+
+    from apps.server.fh_server.agent_voice import FOLLOW_MOVE_M, follow_goal, follow_speed
+    from apps.server.fh_server.detect import CAMERA_X_M
+
+    person = 1. + CAMERA_X_M
+    previous_target = None
+    gaps, speeds = [], []
+    for _ in range(34):
+        gap = person - g.odom.x
+        target = follow_goal((gap, 0.))
+        if target:
+            absolute = g.odom.x + target[0]
+            if previous_target is None or abs(previous_target - absolute) > FOLLOW_MOVE_M:
+                uid = uuid4()
+                goal(g, target[0], 0., frame='body', goal_id=str(uid), request_id=f'follow-{uid.hex[:8]}',
+                     speed_max=follow_speed((gap, 0.)))
+                previous_target = absolute
+        speeds.extend(out[0] for out in step(g, 30))
+        person += .6 * .60
+        gaps.append(person - g.odom.x - CAMERA_X_M)
+    assert max(gaps) < 1.65 and gaps[-1] < 1.55, gaps
+    assert .6 < max(speeds) <= 1.0
+    goal(g, 4., 0., frame='body', goal_id=str(uuid4()))
+    assert max(v[0] for v in step(g, 40)) == pytest.approx(.4)

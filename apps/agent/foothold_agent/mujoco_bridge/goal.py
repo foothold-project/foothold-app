@@ -60,6 +60,7 @@ class SimGoal:
         if not all(type(v) in (int, float) and math.isfinite(v) for v in (x, y)) or not (
                 yaw is None or (type(yaw) in (int, float) and math.isfinite(yaw))):
             return
+        caps = follow_caps(frame)
         point = (float(x), float(y), None if yaw is None else float(yaw))
         if frame.get('frame') == 'body':
             # 몸 기준 (12/05 음성 「2m 전진해」): 받은 순간 자리로 바꾼다. 이어 붙이기는 없음 (새 목록만)
@@ -72,7 +73,7 @@ class SimGoal:
         if frame.get('append') is True and self.goal is not None:
             return self._append(goal_id, frame, point)
         # 「따라와」 (12/06): 따라가기 목표가 따라가기 목표를 바꿀 때는 지금 속도를 이어 간다 (0 으로 섰다 다시 오르는 톱니 없이)
-        carry = (list(self.goal['follower'].last) if self.goal is not None and self.goal.get('caps') and follow_caps(frame)
+        carry = (list(self.goal['follower'].last) if self.goal is not None and self.goal.get('caps') and caps
                  and self.goal['follower'] is not None else None)
         if self.goal is not None:
             self._end('cancelled', 'REPLACED')
@@ -80,7 +81,7 @@ class SimGoal:
         # 목표가 있을 때만 HiPAN 자리 (팀장 12/05 19:46), 아직 없으면 grid. 음성 거리 명령 목표는 source='voice_goal' (같은 길)
         self.source = frame.get('source') if frame.get('source') in ('voice_goal', 'mission') else 'goal'
         self.navigator, self.nav_why = hipan.select(self.source, goal_id)
-        if follow_caps(frame) is not None and self.navigator != 'grid':   # 「따라와」: 격자 A* (앞 막힘) 로 속도 상한까지만
+        if caps is not None and self.navigator != 'grid':   # 「따라와」: 격자 A* (앞 막힘) 로 속도 상한까지만
             self.navigator, self.nav_why = hipan.select(self.source, goal_id, why='follow_speed', nav='grid')
         policy = GAIT_POLICY.get(self.gait(), 'factory')
         authorized = (o.server_lease is not None and o.server_run is None
@@ -102,7 +103,7 @@ class SimGoal:
         self.braking = None
         # marks: 찍은 점들 · owner: 실행기 경유점마다 그 구간이 향하는 찍은 점 번호 (예전 plan[].mark)
         # adding: 이어 붙인 점의 길 찾기 [(점, future)] (예전 adding 차례 그대로)
-        self.goal = dict(carry=carry, caps=follow_caps(frame), id=goal_id, lease=o.server_lease, marks=[point], owner=[], adding=[], policy=policy,
+        self.goal = dict(carry=carry, caps=caps, id=goal_id, lease=o.server_lease, marks=[point], owner=[], adding=[], policy=policy,
                          phase='planning', future=None, follower=None, retried=False, front=math.inf, seen=[],
                          front_at=-math.inf, remaining_at=-math.inf, posture_at=None, pose_lost_at=None, mark=0)
         if self._posture() not in (None, 'STANDING'):

@@ -33,6 +33,7 @@ READY_TIMEOUT = 180
 INFER_TIMEOUT = 2.
 RESTARTS = 3
 GOAL_WAIT_S = 1.5  # go_to: how long to wait for one detection made after the words arrived
+FOLLOW_FRAME_MAX_AGE_S = .5  # from relay receipt to detection result
 # Backends (FH_DETECT_BACKEND, 팀장 12/06 02:47 · BENCH-1206): rfdetr (default) = RF-DETR-S, COCO 80 classes, CUDA
 # graph, Apache-2.0; yoloe = YOLOE-26s with the English prompts of VOCAB (AGPL-3.0, the detect-2216 path, kept as the
 # alternative). Either way a voice go_to whose name the running detector does not know asks OWLv2-B (FH_DETECT_OWL,
@@ -121,14 +122,16 @@ class Engine:
             raise RuntimeError('detect worker not ready: %s' % meta.get('error', 'unknown'))
         return meta
 
-    def infer(self, rgb, width, height, source, depth=None, low=None, high=None, query=None):
+    def infer(self, rgb, width, height, source, depth=None, low=None, high=None, query=None,
+              *, track_key=None, track_at=None):
         """query: (korean, english) for OWLv2 on this picture as well, or None."""
         timer = threading.Timer(INFER_TIMEOUT, self.stop)
         timer.start()
         try:
             blobs = [rgb] + ([depth] if depth else [])
             write_message(self.proc.stdin, dict(width=width, height=height, source=source, depth=bool(depth),
-                                                low=low, high=high, query=list(query) if query else None), blobs)
+                                                low=low, high=high, query=list(query) if query else None,
+                                                track_key=track_key, track_at=track_at), blobs)
             meta, _ = read_message(self.proc.stdout)
         finally:
             timer.cancel()
@@ -200,20 +203,16 @@ def centre(box):
 
 
 def matching_person(boxes, followed):
-    """A unique visual match to the original torso colors, including people without depth."""
-    appearance = followed.get('appearance')
-    if not appearance:
+    """Require uninterrupted texture tracking and a consistent torso color."""
+    appearance, track = followed.get('appearance'), followed.get('track')
+    if not appearance or not track:
         return None
     matches = []
     for box in boxes:
-        if box.get('label') != followed.get('label'):
+        if box.get('label') != followed.get('label') or box.get('track') != track:
             continue
         candidate = box.get('appearance')
-        if not candidate:
-            if math.dist(centre(box), centre(followed)) <= FOLLOW_SAME:
-                return None  # a nearby person whose appearance could not be checked
-            continue
-        if (len(candidate) == len(appearance)
+        if (candidate and len(candidate) == len(appearance)
                 and sum(abs(a - b) for a, b in zip(appearance, candidate)) / 2 <= FOLLOW_APPEARANCE_DISTANCE):
             matches.append(box)
     return matches[0] if len(matches) == 1 else None
@@ -336,13 +335,13 @@ class Detect:
                         or item[1].get('episode_id') is not None or (item[1]['epoch'], item[1]['seq']) == used):
                     due.append(stamp + .02)
                     continue
-                await self.convert(rid, item[1], stamp)
+                await self.convert(rid, item[1], stamp, item[0])
                 due.append(stamp + 1 / HZ)
                 if self.off:
                     return
             await asyncio.sleep(max(0., min(due) - time.monotonic()))
 
-    async def convert(self, rid, rgb, stamp):
+    async def convert(self, rid, rgb, stamp, received_at):
         depth = self.relay.latest.get((rid, 'depth'))
         args = (base64.b64decode(rgb['jpeg']), rgb['width'], rgb['height'], rgb.get('source'))
         if (depth is not None and stamp - depth[0] <= FRESH and depth[1].get('t') == 'media.video'
@@ -353,9 +352,13 @@ class Detect:
         if query is not None and query[2] < stamp:
             del self.queries[rid]
             query = None
+        name, until = self.asked.get(rid, (None, 0.))
+        infer_options = dict(query=query[:2] if query else None)
+        if name == '사람' and until >= stamp and stamp - received_at <= FOLLOW_FRAME_MAX_AGE_S:
+            infer_options.update(track_key=(rid, rgb.get('source'), rgb['epoch']), track_at=received_at)
         try:
             meta = await asyncio.get_running_loop().run_in_executor(
-                self.executor, functools.partial(self.engine.infer, *args, query=query[:2] if query else None))
+                self.executor, functools.partial(self.engine.infer, *args, **infer_options))
         except FrameFailed as exc:
             LOG.info('DETECT picture dropped: %s', exc)
             return
@@ -370,17 +373,20 @@ class Detect:
             name = None
         boxes = [b for b in meta.get('boxes', []) if b.get('label') in self.engine.shown or
                  (b.get('label') == name and name is not None)][:32]
+        track_fresh = time.monotonic() - received_at <= FOLLOW_FRAME_MAX_AGE_S
         for b in boxes:
             if b.get('m') is None:
                 b.pop('m', None)
+            if not track_fresh:
+                b.pop('track', None)
         mark_followed(boxes, self.follow.get(rid))
         source = self.engine.source + ('_owlv2_b' if query else '')
         header = dict(t='media.detect', version='media/1', robot=rid, epoch=rgb['epoch'], episode_id=None,
                       channel=CHANNEL, source=source, seq=rgb['seq'], captured_at=rgb['captured_at'],
                       width=rgb['width'], height=rgb['height'], ms=float(meta.get('ms') or 0.), boxes=boxes)
         self.found[rid] = time.monotonic(), dict(header, rgb_source=rgb.get('source')), query and query[0]
-        # Appearance stays in the latest server-side detection for voice follow.
-        public_boxes = [{key: value for key, value in box.items() if key != 'appearance'} for box in boxes]
+        # Tracking features stay inside the detector and voice follow.
+        public_boxes = [{key: value for key, value in box.items() if key not in ('appearance', 'track')} for box in boxes]
         self.relay.publish((rid, CHANNEL), {**header, 'boxes': public_boxes})
 
     async def restart(self, why):
