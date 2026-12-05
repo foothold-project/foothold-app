@@ -189,7 +189,8 @@ class RosSink:
             now = self.now()
             if ((self._stall_started is not None and now >= self._stall_started + STALL_RECOVERY_TIMEOUT)
                     or (self._emergency_started is not None and now >= self._emergency_started + STALL_RECOVERY_TIMEOUT)):
-                self.error = self.error or RuntimeError("ROS output stall recovery timed out")
+                if not self._soft_deadline:  # 시뮬은 실행기 멈춤으로 죽지 않는다 (팀장 규칙, 격리 12/06 06:59 K-10)
+                    self.error = self.error or RuntimeError("ROS output stall recovery timed out")
             if not self._expired and self.now() - self._last_apply >= DEAD:
                 self._expired = True
                 if self._soft_deadline:
@@ -205,9 +206,14 @@ class RosSink:
                 self._stall_sequence += 1
                 self._stalls.append(detected)
                 count, window = STALL_LIMIT
-                if len(self._stalls) == count and detected - self._stalls[0] <= window:
+                if len(self._stalls) == count and detected - self._stalls[0] <= window and not self._soft_deadline:
                     self.error = self.error or RuntimeError("ROS publisher loop repeatedly stalled")
-                trip = True
+                if self._soft_deadline:  # 시뮬: 잠그지 않고 속도 0 만, 발행이 돌아오면 이어 감
+                    self._pending = Z
+                    self._urgent = True
+                    self._safety_log.emit('watchdog', 'publisher_deadline_soft', _log_source(), sink_generation=self._generation)
+                else:
+                    trip = True
                 if self.diagnostics is not None:
                     self.diagnostics.stall(detected_at=self.now(), last_apply=self._last_apply,
                                            last_flush=self._last_flush)
