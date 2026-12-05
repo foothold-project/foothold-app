@@ -646,9 +646,10 @@ describe('임무 탭(W2)', () => {
     await setTime('end', '23:50');
     await click($('[data-robot="r1"]')); await click($('[data-mode="START"]'));
     expect($('[data-est="battery"]')!.textContent).toBe('모름');
-    const busy = $('[data-busy-overlap]')!, bat = $('[data-bat-why]')!;
-    expect(busy).not.toBeNull(); expect(bat).not.toBeNull();
-    for (const t of [busy.textContent!, bat.textContent!]) { const e = en(t); expect(e, t).not.toBeNull(); expect(e!, t).not.toMatch(/[가-힣]/); }
+    // 까닭은 한 줄(MISSIONTAB-0608): 혼잡 겹침이 있으면 배터리 안내는 숨김(값 칸이 「모름」)
+    const busy = $('[data-busy-overlap]')!;
+    expect(busy).not.toBeNull(); expect($('[data-bat-why]')).toBeNull();
+    for (const t of [busy.textContent!]) { const e = en(t); expect(e, t).not.toBeNull(); expect(e!, t).not.toMatch(/[가-힣]/); }
   });
   it('W27 u6_1 밝은 판 경로 요약 칸: 이름 · 단위 글을 흰색으로 칠하지 않고 기존 토큰(--mu2)', () => {
     expect(u6AppCss).not.toMatch(/\.proto\.light\.u6 \.stat \.lab,\.proto\.light\.u6 \.stat small\{color:rgba\(255,255,255/);

@@ -19,6 +19,7 @@
 .u6 .u6-schedule-side{display:flex;flex-direction:column;overflow-y:auto;scrollbar-width:none}   /* 스크롤바 금지(22:30 · MISSIONTAB-0608) */
 .u6 .u6-schedule-side::-webkit-scrollbar{display:none}
 .u6 .u6-schedule-side>*{flex:none}
+.u6 .u6-schedule-side>.u6-whyslot{flex:0 1 auto;min-height:0;overflow:hidden}   /* 까닭 글이 길어도 아래 단추를 칸 밖으로 밀지 않음(MISSIONTAB-0608) */
 .u6 .u6-schedule-name,.u6 .u6-map-title{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .u6 .u6-schedule-actions{gap:8px;margin-top:auto;padding-top:8px}
 .u6 .u6-whyslot .u6-why{padding:0}
