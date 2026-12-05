@@ -34,7 +34,7 @@ import { CUBE, EDIT as PEN, HIST, LAYERS, FloorPick, PickU7, framesText, ic, lig
 import { SlamSavedView } from './slammap';
 import { MapSplat, splatKey } from './u4/mapsplat';
 import { EDIT, KIND, Shapes, ZONE, aim, featPx, fillOf, floorName, floorsOf, isUpload, isVersion, pixelTo, reasonBad, shape, str, toPixel, useFit, useTree, keptVersion, keepVersion, versionFresh, type Place, purposeOf, demoOf, inMapTab, mapTabSite, demoBoard, factoryDemo, Note, canon, type Purpose, type Msg } from './mapbase';
-export { EDIT, KIND, Shapes, ZONE, aim, featPx, fillOf, floorName, floorsOf, isVersion, pixelTo, reasonBad, shape, toPixel, useFit, useTree, type Place, purposeOf, demoOf, inMapTab, mapTabSite, demoBoard, Note, canon, type Purpose, type Msg } from './mapbase';
+export { EDIT, KIND, Shapes, ZONE, aim, featPx, fillOf, zoneTone, floorName, floorsOf, isVersion, pixelTo, reasonBad, shape, toPixel, useFit, useTree, type Place, purposeOf, demoOf, inMapTab, mapTabSite, demoBoard, Note, canon, type Purpose, type Msg } from './mapbase';
 
 /** 시뮬 탭 «짝 없는 층»(SIM-PAIR 11-09): 지도가 없거나 시뮬 세계·지형과 이어지지 않은 층(simAt 실패). v = 승인 판(못 받았으면 undefined → 모름 = false) */
 const lone = (f: MapFloor, v?: MapVersion) => !f.approved_version_id || (!!v && typeof simAt(f, v) === 'string');
