@@ -341,8 +341,11 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
     const v = { go2: joints.current, raw: joints.current, r: robotOf(cur.current), ver: -1, w: 0, h: 0, mode: 'chase' as Mode, dirty: true, user: ORBIT0 as Orbit3, front: frontR.current, back: false, raf: 0, t: 0, fixed: null as null | { cam: THREE.Vector3; look: THREE.Vector3 } };
     // 실기 자세 거르기(W71 steady): 자리 · 방향(판 pose) · 기울기 · 관절(go2)을 한 번에 · 판(2 Hz)과 관절(약 10 Hz)이 올 때마다 한 걸음. 실기가 아니면 받은 그대로
     const sp = steadyPose(); let spT = 0;
+    // 실기 로봇 자리(팀장 · Codex final5 막음 1): 첫 자세 · 라이다 판이 없어도 Go2 를 숨기지 않는다. 받은 자세 → 마지막으로 알던 자세 → 원점(시점은 그 뒤 2 m 그대로)
+    let known: Pose | null = null;
+    const robotAt = () => { const r = robotOf(cur.current); if (r) known = r; return r ?? (realR.current ? known ?? { x: 0, y: 0, z: 0, yaw: 0 } : null); };
     const calm = () => {
-      const r0 = robotOf(cur.current), g0 = joints.current; v.raw = g0;
+      const r0 = robotAt(), g0 = joints.current; v.raw = g0;
       if (!realR.current) { v.r = r0; v.go2 = g0; return; }
       const now = performance.now(), dt = spT ? (now - spT) / 1000 : 0; spT = now;
       const s = sp.step(r0 || g0 ? { ...(r0 ? { x: r0.x, y: r0.y, yaw: r0.yaw } : {}), ...(g0 ? rollPitch(g0.wxyz) : {}), q: g0?.q ?? null } : null, dt);
@@ -433,11 +436,11 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
       v.back = true; v.t = 0; if (!v.raf) v.raf = requestAnimationFrame(glide);
     };
     const load = () => {
-      const c = cur.current, r = robotOf(c), z0 = r?.z ?? 0;
+      const c = cur.current, r = robotAt(), z0 = r?.z ?? 0;
       v.ver = c.ver;
       updateTrail(c, kind === 'points');
       edges(); refill();
-      bot.visible = !!r;
+      bot.visible = !!r; el.dataset.l3Bot = r ? [r.x, r.y].map((n) => Math.round(n * 10) / 10).join() : 'none';
       calm(); lean(v.go2); level();
       const q = v.r;
       if (q) { bot.position.set(q.x, q.y, q.z); bot.rotation.z = q.yaw; }

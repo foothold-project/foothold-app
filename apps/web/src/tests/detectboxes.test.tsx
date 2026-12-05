@@ -45,6 +45,21 @@ describe('앞 카메라 박스', () => {
     expect(box.querySelector('svg[data-detect]')).toBeNull();
   });
 
+  // Codex final5 막음 3: 큰 칸 그림은 cover(u4.css) 인데 박스는 meet 로 놓여 가방을 놓쳤다. 박스는 옆 그림이 실제로 쓰는 맞춤을 따른다
+  it('옆 카메라 그림이 cover 면 박스도 slice(같은 잘림) · contain 이면 meet · 그림이 바뀌면 따라 바뀜', () => {
+    const d = { w: 480, h: 360, boxes: [bag], at: 0, ms: 0 };
+    const Pane = ({ fit }: { fit: 'cover' | 'contain' }) => createElement('div', { className: 'mapv' },
+      createElement('img', { className: 'dv-video', alt: '카메라', style: { width: '100%', height: '100%', objectFit: fit } }), createElement(DetectOverlay, { d }));
+    act(() => root.render(createElement(Pane, { fit: 'cover' })));
+    const svg = box.querySelector<SVGSVGElement>('svg[data-detect]')!;
+    expect(svg.getAttribute('preserveAspectRatio')).toBe('xMidYMid slice');
+    expect(svg.dataset.detectFit).toBe('cover');
+    act(() => root.render(createElement(Pane, { fit: 'contain' })));
+    expect(svg.getAttribute('preserveAspectRatio')).toBe('xMidYMid meet');
+    act(() => root.render(createElement(DetectOverlay, { d, fit: 'cover' })));   // 그림이 없으면 받은 fit
+    expect(box.querySelector('svg[data-detect]')!.getAttribute('preserveAspectRatio')).toBe('xMidYMid slice');
+  });
+
   it('서버에 탐지가 없으면 (4404) 다시 붙지 않는다', () => {
     act(() => root.render(createElement(Probe)));
     const first = sock();

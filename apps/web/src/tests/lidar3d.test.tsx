@@ -594,6 +594,23 @@ describe('W73 라이다 3D 시점 = 로봇 탭 가운데 3D 와 같은 규칙(or
     expect(len(c2)).toBeCloseTo(len(c1), 1);
     expect(c2[0]).toBeCloseTo(-c1[1], 1); expect(c2[1]).toBeCloseTo(c1[0], 1);   // 90° 돌림
   });
+  // Codex final5 막음 1(팀장: 실기 지도 칸은 잠기지 않고 Go2 를 보인다): 첫 자세 · 라이다 판이 없어도 실기 Go2 는 원점에 · 시점은 그 뒤 2 m · 자세가 오면 이어서 움직이고, 자세가 끊기면 마지막 자리
+  it('실기: 자세 · 판 없음 = Go2 원점 · 뒤 2 m, 자세가 오면 따라가고 끊기면 마지막 자리 · 실기 아니면 그대로 숨김', () => {
+    const none = { ...feed(0, 0), pose: null, frame: '' } as DriveFeed;
+    put(none, true); run(50);
+    const el = $('[data-lidar3d]')!;
+    expect(el.dataset.l3Bot).toBe('0,0');
+    const [dx, dy] = nums('l3Cam'), [ax] = nums('l3At');
+    expect(ax + dx).toBeCloseTo(-2, 5); expect(dy).toBe(0);
+    put(at(3, 1), true); act(() => { vi.advanceTimersByTime(600); }); run(10);
+    expect(el.dataset.l3Bot).not.toBe('0,0');
+    const got = el.dataset.l3Bot!;
+    put({ ...none, ver: 2 }, true); run(10);
+    expect(el.dataset.l3Bot).toBe(got);   // 원점으로 튀지 않음
+    act(() => { root!.unmount(); }); root = createRoot(box);
+    put(none, false); run(10);
+    expect($('[data-lidar3d]')!.dataset.l3Bot).toBe('none');   // 시뮬 · SLAM 지도 칸(실기 아님)은 옛 규칙 그대로
+  });
   it('「뒤 2 m」 을 누르면 컷 없이 날아 처음 보기로 · 단추가 사라짐', () => {
     put(at(1, 1)); run(50);
     const c0 = nums('l3Cam');

@@ -1,7 +1,8 @@
 /** 앞 카메라 박스 (팀장 12/05 22:10 · detect-2216): 서버가 실기 앞 카메라 그림마다 찾은 물체 (channel detect, 계약 MediaDetectFrame)
- *  를 카메라 칸 위에 겹친다. 그림과 같은 칸 · 같은 맞춤 (contain = meet, 폰 cover = slice) 의 SVG 라 따로 재지 않는다.
+ *  를 카메라 칸 위에 겹친다. 그림과 같은 칸 · 같은 맞춤 (contain = meet, cover = slice) 의 SVG. 맞춤은 옆 그림(img · video .dv-video)이
+ *  화면에 실제로 쓰는 object-fit 을 읽는다 (큰 칸 u4.css cover · Codex final5 막음 3: 박스만 meet 로 놓여 가방을 놓쳤음).
  *  서버에 탐지 일꾼이 없으면 4404 로 닫히고 다시 붙지 않는다 (박스 없이 카메라만). 박스는 BOX_TTL_MS 안의 것만 그린다. */
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { RETRY_MS, driveMediaUrl, type DriveCh } from './drivemedia';
 
 export type DetectBox = { label: string; score: number; x0: number; y0: number; x1: number; y1: number; m?: number };
@@ -59,10 +60,22 @@ export const boxText = (b: DetectBox) => (b.m != null ? `${b.label} · ${b.m.toF
 /** 글 폭 어림 (한글 1 em · 그 밖 0.6 em) */
 const textEm = (t: string) => [...t].reduce((s, c) => s + (c.charCodeAt(0) > 0x2000 ? 1 : 0.6), 0);
 /** 카메라 그림 위 박스. fit = 그 그림의 object-fit (contain · cover). 늦은 박스는 useDetect 가 BOX_TTL_MS 뒤 지운다 */
+/** 그림의 object-fit → SVG 맞춤. cover = 칸을 덮고 넘치는 쪽 잘림(slice), 그 밖(contain · 없음) = 칸 안에 다 보임(meet) */
+export const aspectOf = (fit: string) => (fit === 'cover' ? 'xMidYMid slice' : 'xMidYMid meet');
+/** 같은 칸에서 박스 앞에 그린 카메라 그림(DriveView img · WebRTC video) */
+const mediaOf = (svg: SVGSVGElement) => svg.parentElement?.querySelector<HTMLElement>(':scope > :is(img, video).dv-video') ?? null;
+/** 카메라 그림 위 박스. fit = 그림을 못 찾을 때의 맞춤(기본 contain). 그림이 있으면 그 그림이 실제로 쓰는 object-fit 을 따른다 */
 export function DetectOverlay({ d, fit = 'contain' }: { d: Detect | null; fit?: 'contain' | 'cover' }) {
+  const ref = useRef<SVGSVGElement>(null);
+  useLayoutEffect(() => {   // 그릴 때마다(15 Hz) 옆 그림의 계산된 맞춤 · 칸 크기가 바뀌어도 CSS 가 정한 object-fit 은 그대로라 다시 재지 않는다
+    const svg = ref.current; if (!svg) return;
+    const m = mediaOf(svg), a = aspectOf(m ? getComputedStyle(m).objectFit || m.style.objectFit : fit);
+    if (svg.getAttribute('preserveAspectRatio') !== a) svg.setAttribute('preserveAspectRatio', a);
+    svg.dataset.detectFit = a.endsWith('slice') ? 'cover' : 'contain';
+  });
   if (!d || !d.boxes.length) return null;
   const { w, h } = d, fs = Math.max(11, h * 0.045);
-  return <svg className="dv-detect" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio={fit === 'cover' ? 'xMidYMid slice' : 'xMidYMid meet'}
+  return <svg ref={ref} className="dv-detect" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio={aspectOf(fit)}
     role="img" aria-label={`찾은 물체 ${d.boxes.length}개: ${d.boxes.map(boxText).join(', ')}`} data-detect={d.boxes.length}>
     {d.boxes.map((b, i) => {
       const x = b.x0 * w, y = b.y0 * h, bw = (b.x1 - b.x0) * w, bh = (b.y1 - b.y0) * h, t = boxText(b), tw = (textEm(t) + 0.8) * fs;

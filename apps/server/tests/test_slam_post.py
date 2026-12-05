@@ -18,6 +18,15 @@ from .test_maps import P, auth, maps  # noqa: F401
 from .test_mapping import setup, action  # noqa: F401
 
 
+@pytest.fixture(autouse=True)
+def _glim_path_for_tool_tests(monkeypatch):
+    """These tests drive the worker's job machinery through a stand-in GLIM tool on small Unitree-style bags. Since
+    Codex final5 block 2 such recordings default to Point-LIO + refine, so the stand-ins keep the GLIM path explicitly
+    and the refine off. Tests of the Point-LIO path set FH_SLAM_POINTLIO_CMD · FH_SLAM_REFINE_CMD themselves."""
+    monkeypatch.setenv('FH_SLAM_MAP_TOOL', 'glim')
+    monkeypatch.setenv('FH_SLAM_REFINE_CMD', 'off')
+
+
 SPLAT_NAMES = ('x', 'y', 'z', 'nx', 'ny', 'nz', 'f_dc_0', 'f_dc_1', 'f_dc_2', 'opacity',
                'scale_0', 'scale_1', 'scale_2', 'rot_0', 'rot_1', 'rot_2', 'rot_3')
 
@@ -1695,3 +1704,33 @@ def test_final_floor_spread_reads_the_map_the_refine_left():
     assert W.final_floor_spread({'status': 'DONE', 'before': {'floor_spread_m': 0.9}, 'after': {'floor_spread_m': 0.1}}) == 0.1
     assert W.final_floor_spread({'status': 'SKIPPED', 'before': {'floor_spread_m': 0.9}}) == 0.9
     assert W.final_floor_spread({'status': 'FAILED'}) is None
+
+
+def test_unitree_recordings_default_to_pointlio_and_refine_not_glim(tmp_path, monkeypatch):
+    """Codex final5 block 2: a GLIM-only install must not send a Go2 X L2 scan to GLIM. Without FH_SLAM_POINTLIO_CMD a
+    Unitree L1 · L2 recording takes the bundled run_pointlio.sh and the bundled run_refine.sh; a HESAI one keeps the
+    old choice; FH_SLAM_MAP_TOOL=glim and FH_SLAM_REFINE_CMD=off are the explicit ways back."""
+    import sqlite3
+    from apps.server.fh_server import slam_worker as W
+    monkeypatch.delenv('FH_SLAM_MAP_TOOL', raising=False)
+    monkeypatch.delenv('FH_SLAM_POINTLIO_CMD', raising=False)
+    monkeypatch.delenv('FH_SLAM_REFINE_CMD', raising=False)
+    monkeypatch.setenv('FH_SLAM_GLIM_CMD', '/opt/glim/run_glim.sh')
+    _sqlite_bag(tmp_path / 'l2', [0.3] * 5)
+    assert W.pointlio_command(tmp_path / 'l2') == [str(W.DEFAULT_POINTLIO_CMD)]
+    assert W.DEFAULT_POINTLIO_CMD.is_file() and W.DEFAULT_REFINE_CMD.is_file()
+    assert W.refine_command() == [str(W.DEFAULT_REFINE_CMD)] and W.job_timeout() >= 2 * 3600
+    _sqlite_bag(tmp_path / 'hesai', [0.3] * 5)
+    with sqlite3.connect(tmp_path / 'hesai' / 'bag_0.db3') as con:
+        con.execute("INSERT INTO topics VALUES (3, '/lidar_points', 'sensor_msgs/msg/PointCloud2', 'cdr', '')")
+    assert W.pointlio_command(tmp_path / 'hesai') is None
+    assert W.pointlio_command(tmp_path / 'nothing') is None
+    monkeypatch.setenv('FH_SLAM_POINTLIO_CMD', '/x/run_pointlio.sh --flag')
+    assert W.pointlio_command(tmp_path / 'hesai') == ['/x/run_pointlio.sh', '--flag']
+    monkeypatch.delenv('FH_SLAM_POINTLIO_CMD')
+    monkeypatch.setenv('FH_SLAM_MAP_TOOL', 'glim')
+    assert W.pointlio_command(tmp_path / 'l2') is None
+    monkeypatch.setenv('FH_SLAM_REFINE_CMD', 'off')
+    assert W.refine_command() is None
+    monkeypatch.setenv('FH_SLAM_REFINE_CMD', '/y/refine.sh')
+    assert W.refine_command() == ['/y/refine.sh']
