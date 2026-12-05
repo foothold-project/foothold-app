@@ -113,21 +113,22 @@ export function northShot(box: THREE.Box3, floor: number, aspect: number) {
   return { target, position: target.clone().add(new THREE.Vector3(0, -Math.cos(s.el) * s.d, Math.sin(s.el) * s.d)) };
 }
 
-/** 지도 탭 큰 칸(미리 보기) 첫 시점: northShot 과 같은 정북 · 높이각 FULL_EL 인데 판 전체가 칸 안에 들어오고 윗선을 맞춤
- *  (mai 12/05 16:50 반려 · z00 공개판처럼 판 전체 + 윗선 · 아래 제목 · 단추 칸 위에 놓음). 판 여덟 모서리를 화면 좌표로 재서
- *  위 = PV_TOP · 좌우 ±PV_X 안 · 아래 ≥ PV_BOT 이 되는 가장 가까운 거리를 고른다 */
-const PV_TOP = 0.74, PV_X = 0.92, PV_BOT = -0.5;
-export function previewShot(box: THREE.Box3, floor: number, aspect: number) {
-  const el = (FULL_EL * Math.PI) / 180, cam = new THREE.PerspectiveCamera(SITE_FOV, aspect, 0.1, 1e6), p = new THREE.Vector3();
+/** 지도 탭 큰 칸(미리 보기) 첫 시점: 팀장이 고른 지도 열기 3D 보기 그림(12/04 05:06 z01)과 같은 결.
+ *  높이각 FULL_EL · 화각 SITE_FOV 는 northShot 과 같고, 방위는 z01 처럼 남서에서 북동을 봄(PV_AZ · 가까운 왼쪽 아래 모서리가 크게).
+ *  판 여덟 모서리를 화면 좌표로 재서 좌우 ±PV_X 안 · 위 ≤ PV_TOP · 아래 ≥ PV_BOT(아래 제목 줄 위)에 드는 가장 가까운 거리(mai 12/05 16:50 · 16:55) */
+export const PV_AZ = 16;
+const PV_TOP = 0.84, PV_X = 0.97, PV_BOT = -0.56;
+export function previewShot(box: THREE.Box3, floor: number, aspect: number, azDeg = PV_AZ) {
+  const el = (FULL_EL * Math.PI) / 180, az = (azDeg * Math.PI) / 180, cam = new THREE.PerspectiveCamera(SITE_FOV, aspect, 0.1, 1e6), p = new THREE.Vector3();
   cam.up.set(0, 0, 1);
-  const cx = (box.min.x + box.max.x) / 2, pts: THREE.Vector3[] = [];
+  const c = box.getCenter(new THREE.Vector3()), fx = Math.sin(az), fy = Math.cos(az), pts: THREE.Vector3[] = [];   // (fx, fy) = 보는 방향(땅 위)
   for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) pts.push(new THREE.Vector3(x, y, z));
-  const target = new THREE.Vector3(cx, 0, floor);
-  const put = (d: number, ty: number) => { target.set(cx, ty, floor); cam.position.set(cx, ty - Math.cos(el) * d, floor + Math.sin(el) * d); cam.lookAt(target); cam.updateMatrixWorld(); };
-  const span = (d: number, ty: number) => { put(d, ty); let top = -Infinity, bot = Infinity, xs = 0; for (const q of pts) { p.copy(q).project(cam); top = Math.max(top, p.y); bot = Math.min(bot, p.y); xs = Math.max(xs, Math.abs(p.x)); } return { top, bot, xs }; };
-  const H = box.max.y - box.min.y;
-  const aim = (d: number) => { let lo = box.min.y - 2 * H, hi = box.max.y + 2 * H; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (span(d, m).top > PV_TOP) lo = m; else hi = m; } return (lo + hi) / 2; };
-  const ok = (d: number) => { const s = span(d, aim(d)); return s.xs <= PV_X && s.bot >= PV_BOT; };
+  const target = new THREE.Vector3();
+  const put = (d: number, t: number) => { target.set(c.x + fx * t, c.y + fy * t, floor); cam.position.set(target.x - fx * Math.cos(el) * d, target.y - fy * Math.cos(el) * d, floor + Math.sin(el) * d); cam.lookAt(target); cam.updateMatrixWorld(); };
+  const span = (d: number, t: number) => { put(d, t); let top = -Infinity, bot = Infinity, xs = 0; for (const q of pts) { p.copy(q).project(cam); top = Math.max(top, p.y); bot = Math.min(bot, p.y); xs = Math.max(xs, Math.abs(p.x)); } return { top, bot, xs }; };
+  const R = Math.hypot(box.max.x - box.min.x, box.max.y - box.min.y), mid = (PV_TOP + PV_BOT) / 2;
+  const aim = (d: number) => { let lo = -2 * R, hi = 2 * R; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; const s = span(d, m); if ((s.top + s.bot) / 2 > mid) lo = m; else hi = m; } return (lo + hi) / 2; };
+  const ok = (d: number) => { const s = span(d, aim(d)); return s.xs <= PV_X && s.top <= PV_TOP && s.bot >= PV_BOT; };
   let lo = 1, hi = 1e5; for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; if (ok(m)) hi = m; else lo = m; }
   put(hi, aim(hi));
   return { target: target.clone(), position: cam.position.clone() };
