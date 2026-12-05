@@ -794,3 +794,25 @@ def test_received_only_scan_is_listed_and_a_late_raw_upload_still_runs_glim(setu
     tree = http.get(P + '/sites', headers=auth(http)).json()['items']
     floors = [f for site in tree for b in site['buildings'] for f in b['floors']]
     assert next(f for f in floors if f['id'] == floor)['approved_version_id'] == job['map_version_id']
+
+
+def test_new_published_map_tells_the_scanning_robot_once(setup, tmp_path):
+    """팀장 12/05 22:04: 후처리 게시 (새 판) 가 끝나면 그 지도를 스캔한 로봇 에이전트에 map.registered 한 번
+    (에이전트가 「지도 보정을 마치고 앱에 등록했습니다.」). 다시 돌아도 · 이미 있던 판이면 보내지 않는다."""
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    s = setup
+    http, headers, floor, rid, rt, peer, _ = s
+    http.app.state.slam_post_spawn = lambda root: W.run_all(root) or True
+    session = start(s)['session_id']
+    assert action(s, 'save', session).status_code == 202
+    _upload_dump(http, rid, session, dump_files(tmp_path, np))
+    registered = lambda: [b for b in list(peer.queue._queue) if b.get('t') == 'map.registered']
+    assert registered() == []                                  # 후처리 게시 전에는 없음
+    http.app.state.slam_post_publish_all()
+    http.app.state.slam_post_announce()                       # 감시 고리가 게시 뒤 부르는 것
+    job = http.get(P + f'/robots/{rid}/slam/{session}/post', headers=headers).json()
+    assert registered() == [{'t': 'map.registered', 'session_id': session, 'map_version_id': job['map_version_id']}]
+    http.app.state.slam_post_publish_all()
+    http.app.state.slam_post_announce()
+    assert len(registered()) == 1

@@ -283,6 +283,37 @@ def test_scan_start_and_done_replace_the_classic_gait_cue(tmp_path):
     r.close()
 
 
+def test_scan_save_with_gait_restore_says_policy_then_post(tmp_path):
+    """팀장 12/05 22:00: 저장하며 스캔 전 모드로 되돌리면 「완료 · 기존 보행 정책으로 변경」 다음 「후처리 …」 를 잇는다.
+    되돌리기가 빨리 끝나 지금 조각에서 scan_back 이 지워졌어도 스캔 중에 본 값으로 고른다."""
+    # 두 소리를 한 번에 이어 냄 (rig 는 이은 길이로 가린다: 앞 두 이름의 합은 하나뿐)
+    r, io, actor, step = real_rig(tmp_path, ['scan-done-policy', 'scan-post', 'scan-start', 'scan-done', 'gait-restore'])
+    assert step(scan='on', scan_back=True) == ['scan-start']
+    assert step(scan='saving', scan_back=False) == ['scan-done-policy+scan-post']
+    assert step(scan=None) == []
+    r.close()
+
+
+def test_scan_cancel_with_gait_restore_says_only_the_restore_line(tmp_path):
+    """취소 · 실패 끝 말은 지금처럼 없음. 스캔 전 모드로 되돌릴 때만 「기존 보행 정책으로 변경하겠습니다.」 하나 (Classic 이던 로봇은 말 없음)."""
+    r, io, actor, step = real_rig(tmp_path, ['scan-start', 'scan-done', 'scan-done-policy', 'scan-post', 'gait-restore'])
+    assert step(scan='on', scan_back=True) == ['scan-start']
+    assert step(scan=None, scan_back=False) == ['gait-restore']
+    assert step(scan='on', scan_back=False) == ['scan-start']
+    assert step(scan=None) == []
+    r.close()
+
+
+def test_map_registered_says_once_per_server_notice(tmp_path):
+    """팀장 12/05 22:04: 서버가 후처리 끝 (저장 성공) 을 알리면 「지도 보정을 마치고 앱에 등록했습니다.」 한 번."""
+    r, io, actor, step = real_rig(tmp_path, ['map-registered'])
+    assert step(map_registered=0) == []
+    assert step(map_registered=1) == ['map-registered']
+    assert step() == []
+    assert step(map_registered=2) == ['map-registered']
+    r.close()
+
+
 def test_scan_start_after_a_classic_cue_says_only_the_scan_part(tmp_path):
     r, io, actor, step = real_rig(tmp_path, ['scan-start', 'scan-go', 'gait-classic'])
     r.cue_at['gait-classic'] = r.now()

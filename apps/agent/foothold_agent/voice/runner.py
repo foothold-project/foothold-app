@@ -81,7 +81,16 @@ CUES = {
     'scan-start': ('클래식 모드, 준비 완료했습니다. 지도 스캔을 시작하세요.', ('scan-start',)),
     'scan-go': ('지도 스캔을 시작하세요.', ('scan-go',)),  # 바로 앞 SCAN_CLASSIC_S 안에 gait-classic 을 이미 말함
     'scan-done': ('지도 스캔을 완료했습니다. 후처리를 통해서 지도를 보정하여 업데이트 하겠습니다.', ('scan-done',)),  # 저장 요청
+    # 팀장 12/05 22:00: 저장하며 스캔 전 모드로 되돌릴 때 (scan_back) 는 되돌림 말을 먼저, 이어서 후처리 말.
+    # 취소 · 실패로 끝나며 되돌릴 때는 되돌림 말 하나 (끝 말은 지금처럼 없음).
+    'scan-done-restore': ('지도 스캔을 완료했습니다. 기존 보행 정책으로 변경하겠습니다. 후처리를 통해서 지도를 보정하여 업데이트 하겠습니다.',
+                          ('scan-done-policy', 'scan-post')),
+    'scan-restore': ('기존 보행 정책으로 변경하겠습니다.', ('gait-restore',)),
+    # 팀장 12/05 22:04: 서버 후처리가 끝나 지도가 앱에 등록됨 (서버 map.registered 프레임 · 저장 성공만). 실패는 말 없음
+    'map-registered': ('지도 보정을 마치고 앱에 등록했습니다.', ('map-registered',)),
 }
+# 소리 이름을 차례대로 이어 내는 알림 말 (다른 CUES 의 소리 이름 줄은 앞에서부터 있는 것 하나)
+JOINED = frozenset({'scan-done-restore'})
 BATTERY_LOW, BATTERY_CRITICAL, BATTERY_REARM = 20.0, 10.0, 5.0  # %, 다시 알리려면 문턱 + 5 % 위로 올라오거나
 # 충전 시작 (팀장 12/03 19:55 「충전 시작 뒤 다시 내려가면 다시」): Go2 X 는 충전 중 표시가 없어 (켠 채 충전 안 됨 · 배터리 교체)
 # 마지막 알림 뒤 가장 낮았던 값보다 이만큼 오르면 충전으로 보고 다시 연다. 1 % 흔들림으로는 열리지 않게 2 %.
@@ -578,6 +587,8 @@ class Runner:
     def _cue(self, name, parts=None, text=None, done=None, urgent=False):
         """알림 말 하나. parts: 이어 붙일 소리 이름 차례 (있는 것만 잇는다, 하나도 없으면 말하지 않음).
         done(ok): 끝난 뒤 (스피커가 거절하면 False). 파일이 없으면 곧 done(True) (낸 것으로 친다)."""
+        if parts is None and name in JOINED:
+            text, parts = CUES[name]
         if parts is None:
             text, files = CUES[name]
             pcm = self.replies.pcm(*files, chime=False)
@@ -723,8 +734,15 @@ class Runner:
         recent = self.now() - self.cue_at.get('gait-classic', float('-inf')) < SCAN_CLASSIC_S
         if start:
             self.scan_started_at = self.now()
+        done = prev.get('scan') == 'on' and now.get('scan') == 'saving'
+        # 되돌릴 모드는 스캔 중 (앞 조각) 에 본 값: 되돌리기가 빨리 끝나 지금 조각에서 지워졌어도 말이 바뀐 몸과 맞음
+        back = bool(prev.get('scan_back'))
+        ended = prev.get('scan') in ('wait', 'on') and now.get('scan') is None  # 취소 · 실패 (저장 아님)
         return (('scan-start', start and not recent), ('scan-go', start and recent),
-                ('scan-done', prev.get('scan') == 'on' and now.get('scan') == 'saving'))
+                ('scan-done', done and not back), ('scan-done-restore', done and back),
+                ('scan-restore', ended and back),
+                # 서버가 후처리 끝 (저장 성공) 을 알림: 받은 수가 늘어난 때 한 번. 실패는 서버가 보내지 않음
+                ('map-registered', now.get('map_registered', 0) > prev.get('map_registered', 0)))
 
     def _link_battery(self, now, prev):
         """서버 연결 · 배터리 알림 (이름, 낼까). 서버 붙음은 끊김을 말한 뒤에만, 배터리는 문턱을 내려갈 때 한 번."""

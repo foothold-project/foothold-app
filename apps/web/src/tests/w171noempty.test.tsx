@@ -78,9 +78,9 @@ describe('W171 1 · 3 폰 조종: 영상 칸 · 3D 칸 · 지도 없음 카드 �
     mount('#/drive/r7', ROBOTS.map((r) => ({ ...r, serverDrive: true })), true);
     push('r7', { latched: false }); await flush();
     const card = $('[data-u1-map-none]')!;
-    expect(card.textContent).toBe('');
-    expect(card.getAttribute('aria-label')).toBe('지도 없음');
-    expect(card.querySelectorAll('img[data-empty-art="map"]').length).toBe(1);
+    expect(card.hasAttribute('data-u1-map3d')).toBe(true);   // 팀장 12/05 22:00: 지도 없음 = 빈 3D 공간(격자 바닥 · Go2 모형 · 라이다 점) · 「지도 없음」 그림 · 글 없음
+    expect(card.querySelector('[data-lidar-map]')).not.toBeNull(); expect(card.querySelector('img[data-empty-art]')).toBeNull();
+    expect(card.textContent).not.toContain('지도 없음');
     noWords($('.u1d'));
     click(btn('3D'));
     const l3 = $('[data-u1-lidar3d]')!;

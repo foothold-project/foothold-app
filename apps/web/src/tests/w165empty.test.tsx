@@ -77,14 +77,9 @@ describe('W165 폰 조종 지도 칸 「지도 없음」 = 지도 탭 빈 층과
   it('빈 상태 카드에 지도 그림(map) 하나 · 글 없음(W171) · 읽기 도구에는 「지도 없음」', async () => {
     await open();
     const card = $('[data-u1-map-none]')!;
-    expect(card.textContent).toBe('');
-    expect(card.getAttribute('aria-label')).toBe('지도 없음');
-    const art = card.querySelector<HTMLImageElement>('img[data-empty-art]');
-    expect(art).not.toBeNull();
-    expect(art!.dataset.emptyArt).toBe('map');
-    expect(art!.getAttribute('src')).toBe(emptyArtSrc('map', art!.dataset.tone as 'light' | 'dark'));
-    expect(art!.getAttribute('alt')).toBe('');   // 꾸밈 · 읽기 도구는 칸 aria-label
-    expect(card.querySelectorAll('img').length).toBe(1);
+    expect(card.hasAttribute('data-u1-map3d')).toBe(true);   // 팀장 12/05 22:00: 지도 없음 = 빈 3D 공간(격자 바닥 · Go2 모형 · 라이다 점) · 「지도 없음」 그림 · 글 없음
+    expect(card.querySelector('[data-lidar-map]')).not.toBeNull(); expect(card.querySelector('img[data-empty-art]')).toBeNull();
+    expect(card.textContent).not.toContain('지도 없음');
   });
   it('지도 탭 빈 층(PC 층 칸 · 썸네일)도 같은 map 그림을 쓴다', () => {
     expect(pickSrc).toMatch(/EmptyArt = \(\{ className \}[^\n]*<Art kind="map"/);

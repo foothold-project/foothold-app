@@ -38,6 +38,7 @@ import { keyCode } from '../../padkeys';
 import { field } from '../../simdrive';
 import { FeedDot, LidarMap } from '../../lidarmap';
 import { MapSplat, splatKey } from './mapsplat';
+import { useLiveSplat } from '../../livesplat';
 import { GoalMarks, bindGoalPress, shownGoal, useGoalClock } from './goalview';
 import { judgePick, lidarGoalAt, lidarGoalWhy, worldOf, type Grid } from '../../goalpick';
 import { activeGoal, cancelGoal, drawMarks, goalBusy, goalLine, popGoal, sendGoal, useGoal } from '../../goal';
@@ -518,7 +519,6 @@ function useFeeds(id: string, can: boolean, sim: boolean, demo = false) {
 const useQuiet = (f: DriveFeed) => useMemo(() => (f.state !== 'live' && f.why ? { ...f, why: '' } : f), [f]);
 /** 지도가 없는 현장(로봇 위치에 지도 판이 없음): 빈 검은 칸 대신 할 일 한 줄(팀장 23:07) */
 export const NO_MAP_HERE = '지도 탭에서 이 현장 스캔';
-const NoMap = () => <div className="mapv nomap" role="status" data-u4-nomap><span>{NO_MAP_HERE}</span></div>;
 type Feeds = ReturnType<typeof useFeeds>;
 /** 보기만 하는 로봇의 빈 칸 까닭(영상 연결을 열지 않음) */
 export const VIEW_ONLY = '보기만 하는 로봇이라 영상을 받지 않습니다';
@@ -552,9 +552,9 @@ export const SrcTag = ({ v }: { v: 'lidar' | 'depth' | 'rgb' }) => <span classNa
 export const SMALL_PANE = [248, 150] as const;
 /** goal = 우클릭 · 길게 누름 목표점 · 앞 / 뒤 한 단추 = 가운데 3D(RearCam)와 같은 단추 · 같은 자리(위 가운데 · 조정 19:23) · 같은 규칙(팀장 12/03 18:56 · 19:13 「앱 안 3D 공간 조작은 모두 같게」 · 큰 칸 · 작은 칸 둘 다).
  *  단추를 누르면 그 쪽 기본 시점(뒤 2 m · 앞 2 m)으로 날아가며 끌기 · 휠 몫을 풂(lidar3d front). 작은 칸에서 눌러도 칸 맞바꿈은 하지 않음 */
-function Lidar({ feed, compact = false, sim = false, go2 = null, same = false, goal }: { feed: DriveFeed; compact?: boolean; sim?: boolean; /** 받은 관절 · 기울기(W61 · 라이다 속 모형도 실제 자세) */ go2?: Go2Pose; same?: boolean; goal?: (p: { fwd: number; left: number } | null) => void }) {
+function Lidar({ feed, compact = false, sim = false, go2 = null, same = false, goal, splat = null }: { feed: DriveFeed; compact?: boolean; sim?: boolean; /** 배경 카메라 3DGS(지도 없는 실기 지도 칸 · livesplat.ts) */ splat?: ArrayBuffer | null; /** 받은 관절 · 기울기(W61 · 라이다 속 모형도 실제 자세) */ go2?: Go2Pose; same?: boolean; goal?: (p: { fwd: number; left: number } | null) => void }) {
   const [front, setFront] = useState(false);
-  return <><LidarMap feed={feed} go2={go2} real={!sim} empty="" bare compact={compact} rear={false} wide={!compact && !same} like={same ? SMALL_PANE : undefined} goal={goal} front={front} />
+  return <><LidarMap feed={feed} go2={go2} real={!sim} empty="" bare compact={compact} rear={false} wide={!compact && !same} like={same ? SMALL_PANE : undefined} goal={goal} front={front} splat={splat} />
     <button type="button" className="g dk tag simtag vbtn" style={{ pointerEvents: 'auto', cursor: 'pointer', fontFamily: 'inherit', ...(compact ? { left: '50%', top: 7, right: 'auto', bottom: 'auto', transform: 'translateX(-50%)' } : {}) }} data-u4-lidar-side={front ? 'front' : 'back'} aria-pressed={front} aria-label={sideAria(front)}
       onClick={(e) => { e.stopPropagation(); setFront((x) => !x); e.currentTarget.blur(); }}>{SWAP_IC}{sideLabel(front)}</button></>;   // 「뒤 2 m」 칩 대신 앞 / 뒤 한 단추(APPROVED-SIAN 15 · W180) · 점이 없으면 점 없는 판(바닥 · 모형) 그대로 · 글 없음(W171)
 }
@@ -781,6 +781,8 @@ export type IsleFlash = IslandNote & { mark?: 'why' | 'voice' | 'peek' };
 export { ISLE_IC, isleTop } from '../../proto/toasts';   // 섬 아이콘 · 단계 고르기는 알림 한 자리(proto/toasts)로 옮김(W126 · 다른 탭 작은 섬과 같은 줄 부품)
 /** 섬 글: 첫 「 · 」 앞 = 제목(굵게), 뒤 = 설명(작게). 나눈 자리 글은 숨김(.isep)이라 글 전체는 원문 그대로(시험).
  *  영어판: 나누기 전에 글 전체를 사전으로 옮겨 그 결과를 나눔(나눈 조각이 사전에 없어 한글이 남지 않게 · NoteText 와 같은 길) */
+/** 목표점 섬 꼴 열쇠: 단계(tone)만. 「목표점 2/3」 → 「1/2」 처럼 번호가 바뀌어도 같은 꼴 */
+export const goalTone = (g: { tone: string }) => `goal:${g.tone}`;
 export function IsleText({ t, more, one, sent }: { t: string; more?: ReactNode; /** 한 줄 그대로(목표점 「목표점 2/3 · 남은 X.X m」 · mai 01:13) */ one?: boolean;
   /** 첫 문장 = 제목(한 줄) · 뒷 문장 = 설명(두 줄까지). 팀장 15:29 그림 209: 「정지 잠금 중입니다. 속도를 … 현장 폰에서 정…」 이 제목 한 줄에 다 들어가 잘림 */ sent?: boolean }) {
   const l = useLang(), e = l === 'en' ? en(t) : null, x = e ?? t;
@@ -1423,7 +1425,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.repeat || field(e.target)) return;
-      const v = VIEW_KEY[e.code]; if (!v || (v === 'map' && noMapR.current)) return;   // 지도 없으면 4 키(지도) = 아무것도 안 함(W48 · W114 · 12/03 임무 조건 뺌)
+      const v = VIEW_KEY[e.code]; if (!v) return;   // 지도 없어도 4 키(지도) = 빈 3D 공간(팀장 12/05 22:00 · 옛 W48 · W114 잠금 뺌)
       e.preventDefault(); pickRef.current(v);
     };
     addEventListener('keydown', down); return () => removeEventListener('keydown', down);
@@ -1688,8 +1690,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const realBot = !r.sim && !demo, lostAlign = useAlignLost(r.id, realBot, online ? s?.location?.floor_id : undefined, c.cancel);
   const stale = realBot && (aligned ? !!nowVer && nowVer !== s?.location?.map_version_id : located && lostAlign), placed = aligned && !stale;
   // 지도 보기는 현장 지도가 있으면 임무가 없어도 엶(팀장 12/03 03:46 · K-02 대기 중 큰 공장 1 층): 잠금은 그릴 지도가 정말 없을 때만 · 실기 · 데모 · 시뮬 같은 규칙. 오른쪽 위 작은 칸은 임무 중에만 지도(그 밖은 라이다 그대로)
-  const mapOk = !!b.loc?.map_version_id && !!b.v && !stale, noMap = !mapOk, vw: View = noMap && view === 'map' ? 'rgb' : view; noMapR.current = noMap;   // noMap = 그릴 지도 없음(임무 전 · 또는 지도 판 · 위치 없음 · 판 바뀜) → 4 단추 · 4 키 · 작은 칸 같은 조건(GATE 2e4e702c) · vw = 그리는 보기
-  useEffect(() => { if (noMap && view === 'map') setView('rgb'); if (noMap && o.pick === 'map') o.setPick(null); }, [noMap, view, o.pick]);
+  const mapOk = !!b.loc?.map_version_id && !!b.v && !stale, noMap = !mapOk, vw: View = view; noMapR.current = noMap;   // noMap = 그릴 지도 없음(임무 전 · 또는 지도 판 · 위치 없음 · 판 바뀜) → 4 단추 · 4 키 · 작은 칸 같은 조건(GATE 2e4e702c) · vw = 그리는 보기
   const keyHint = noMap ? (zoom ? KEY_HINT_ZOOM_NOMAP : KEY_HINT_NOMAP) : zoom ? KEY_HINT_ZOOM : KEY_HINT;
   // 큰 보기 키 안내 줄임(팀장 12:50): 3 초 뒤 한 줄 = 못 하는 까닭(driveWhy) · 아니면 지금 상태 짧게. 줄 때는 폭 · 높이 보간(컷 없음) · 움직임 줄이기면 바로 좁은 꼴(useKeyShow)
   // 웹 조종 불가 같은 글은 한 곳만(GUARD 208d5a68 1 · 팀장 1724-1): 왼쪽 위 상태 줄(lockTag)이 이미 말하면 키 줄 위 · 접힌 줄에는 다시 쓰지 않음
@@ -1767,12 +1768,14 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     };
     addEventListener('keydown', k, true); return () => removeEventListener('keydown', k, true);
   }, [r.id]);
-  const map = mapOk ? <MapView c={c} r={r} b={b} run={run} route={route} avs={avs} inset={view !== 'map'} pick={vw === 'map' && !aligning ? goalPick : undefined} weak={weak} fixed={fixed} blockedAt={blockedAt} /> : <NoMap />;
+  // 지도 없는 실기: 지도 칸 배경 = 카메라로 키우는 3DGS(팀장 12/05 22:40 · 서버 live-splat). 지도 칸이 큰 칸이거나 작은 칸에 보일 때만 묻는다
+  const liveSplat = useLiveSplat(r.id, realBot && noMap && (view === 'map' || o.pick === 'map'));
+  const map = mapOk ? <MapView c={c} r={r} b={b} run={run} route={route} avs={avs} inset={view !== 'map'} pick={vw === 'map' && !aligning ? goalPick : undefined} weak={weak} fixed={fixed} blockedAt={blockedAt} /> : null;   // 지도 없음 = 아래 map3d(빈 3D 공간) · 잠금 · 「지도 없음」 글 없음(팀장 12/05 22:00)
   // 작은 칸: 임무 전 = 깊이(없으면 라이다) · 큰 칸이 이미 그것이면 앞 카메라(지도 칸 없음 · W48 팀장 11:02). 임무 중 = 지도(지도가 크면 앞 카메라)
   // 작은 칸 규칙(팀장 11/30 11:55): 큰 칸이 깊이 · 라이다 · 지도면 작은 칸은 앞 카메라(안전 · 카메라는 늘 보임).
   // 큰 칸이 카메라면 임무 전은 라이다, 임무 중은 지도(W48 · 임무 중은 지도를 씀)
   const rear = zoom && vw === 'rgb' && !camBig && (r.sim === true || demo || recallRear);
-  const subV: View = aligning ? 'lidar' : vw !== 'rgb' || (rear && recallRear && realBot) ? 'rgb' : o.pick && o.pick !== 'rgb' && !(o.pick === 'map' && noMap) ? o.pick : !run || noMap ? 'lidar' : 'map';
+  const subV: View = aligning ? 'lidar' : vw !== 'rgb' || (rear && recallRear && realBot) ? 'rgb' : o.pick && o.pick !== 'rgb' ? o.pick : !run || noMap ? 'lidar' : 'map';
   // 작은 칸 누름 = 그 보기와 큰 칸 맞바꿈(팀장 12/03 06:44 · 모든 작은 칸 보기 · PC · 확대 같은 규칙). 큰 칸으로 가는 보기 자리엔 지금 큰 칸 보기가 작은 칸으로
   const swapSub = () => { if (subV === 'rgb') { setView('rgb'); if (vw !== 'rgb') o.setPick(vw); } else { setView(subV); } };
   // 1~4 키 · 보기 단추 = 작은 칸에 그 보기(큰 칸은 카메라로 돌아옴). 1 카메라 = 카메라를 큰 칸으로(작은 칸은 지금 고른 보기 그대로)
@@ -1783,7 +1786,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 깊이는 칸이 닫혀도 재어 센서 흐름 「깊이」 에 실제 주기(12/03 조정 04:14 · 옛: 깊이 칸일 때만 → 「실기에서만」)
   const simLidar = useSimLidar(simBody ? b.v : null, at, simBody, r.id), simDepth = useSimDepth(simBody ? b.v : null, at, simBody, r.id);
   const stacked = useLidarAccum(fs.lidar, r.id, shown?.wxyz), lidarFeed = simLidar ?? stacked;   // 몸 기울기로 세움(b9c8e7669) · 우클릭 까닭은 lidarPick(1a34eaa2f)
-  const small = subV === 'lidar' ? <Lidar feed={lidarFeed} compact sim={!!r.sim} go2={shown} goal={lidarPick} /> : subV === 'depth' ? <Feed fs={fs} ch="depth" big={false} can={can} sim={!!r.sim} see={see} simF={simDepth} /> : map;
+  // 지도 없는 로봇(팀장 12/05 22:00 · PC · 폰 같게): 지도 칸 = 우리 격자 바닥 빈 3D 공간에 Go2 모형(받은 자세) · 라이다 점 · 우클릭 목표는 라이다 칸과 같은 길
+  const map3d = map ?? <div className="mapv" data-u4-map3d data-u4-big={view === 'map' ? 'map' : undefined} data-u4-livesplat={liveSplat ? liveSplat.byteLength / 32 : undefined}>{<Lidar feed={lidarFeed} compact={view !== 'map'} sim={!!r.sim} go2={shown} same goal={lidarPick} splat={liveSplat} />}</div>;
+  const small = subV === 'lidar' ? <Lidar feed={lidarFeed} compact sim={!!r.sim} go2={shown} goal={lidarPick} /> : subV === 'depth' ? <Feed fs={fs} ch="depth" big={false} can={can} sim={!!r.sim} see={see} simF={simDepth} /> : map3d;
   const mainCamera = !aligning && vw === 'rgb' && !rear;
   const insetCamera = subV === 'rgb';
   // 켜진 탭 = 카메라 아닌 쪽 보기(큰 칸이 라이다 · 깊이 · 지도면 그것, 큰 칸이 카메라면 작은 칸) · 맞바꾼 뒤 「카메라」 가 켜져 있던 것(팀장 12/03 18:52)
@@ -2061,7 +2066,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // W186: 알림이 있는 큰 보기 섬(merged)은 알림 줄만 · 키 안내 줄은 숨김(옛 키 줄 아래 알림이 붙어 684×140 덩어리 · 정지 잠금만 빼던 W127 을 모든 알림으로)
   const cutIsle = zoom && !!inote && (inote.title === DRIVE_CUT || inote.title === DRIVE_RELINK);   // 큰 보기: 끊김 섬이 떠 있는 동안 위 가운데 키 안내 알약(「조종 시작 전」)은 숨겨 표지 하나(GUARD eb38dd29 nit)
   const isleEl = useRef<HTMLDivElement>(null);
-  const isleKey = `${isleShown}|${isleTone}|${inote ? inote.title : ''}|${holdEl ? 'h' : ''}${cautionKey}|${goalRow ? goalRow.text.split(' · ')[0] : ''}`;
+  const isleKey = `${isleShown}|${isleTone}|${inote ? inote.title : ''}|${holdEl ? 'h' : ''}${cautionKey}|${goalRow ? goalTone(goalRow) : ''}`;   // 목표점 섬: 번호 · 남은 거리만 바뀌면 같은 꼴(글만 바꿈 · 앞 그림 교차 없음). 팀장 12/05 22:00 「목표점 1/2 · 남은 2.5 …」 잘림 = Delete 뒤 0.4 s 교차 중 앞 그림 말줄임
   // 섬 꼴 바뀜(island.tsx 한 규칙): 로봇 탭 알림 섬 = 나타남 내려옴 · 사라짐 올라감 · 꼴 바뀜 테 보간 + 글 교차 페이드. 큰 보기 키 안내 섬도 같은 보간(보통 보기 키 줄은 폭이 줄 폭 그대로라 보간 없음)
   useIslandMorph(isleEl, isleKey, { on: true, drop: true, keep: `isle:${r.id}` });
   useIslandMorph(keysEl, merged ? `alert|${isleKey}` : isle, { on: zoom, keep: `keys:${r.id}` });
@@ -2178,7 +2183,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       {/* 큰 보기 왼쪽 위: 돌아가기 · 보기 고르기 줄 아래에 어떤 로봇인지(이름 · 종류 · 팀장 11/30 00:53) */}
       {zoom && <div className="g dk zback" role="button" tabIndex={0} data-u4-zback onClick={() => flip(false)} onKeyDown={(e) => { if (e.key === 'Enter') flip(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg>돌아가기<small>Esc</small></div>}
       {aligning ? <AlignPane robot={r.id} loc={online ? s?.location : null} may={mayAlign} moving={moving} cancel={c.cancel} close={() => setAligning(false)} done={(m) => { setAligning(false); say(m); }} />
-        : vw === 'map' ? map : !mainCamera && <div className="mapv" data-u4-big={vw}>{vw === 'lidar' ? <Lidar feed={lidarFeed} sim={!!r.sim} go2={shown} same goal={lidarPick} /> : vw === 'rgb' ? <RearCam r={r} b={b} site={demoSite} cyber={sim} down={down} walk={moving} pick={goalPick} /> : <Feed fs={fs} ch={vw} big can={can} sim={!!r.sim} see={see} simF={simDepth} />}
+        : vw === 'map' ? map3d : !mainCamera && <div className="mapv" data-u4-big={vw}>{vw === 'lidar' ? <Lidar feed={lidarFeed} sim={!!r.sim} go2={shown} same goal={lidarPick} /> : vw === 'rgb' ? <RearCam r={r} b={b} site={demoSite} cyber={sim} down={down} walk={moving} pick={goalPick} /> : <Feed fs={fs} ch={vw} big can={can} sim={!!r.sim} see={see} simF={simDepth} />}
           {vw !== 'rgb' && <SrcTag v={vw} />}</div>}   {/* 큰 칸 위 가운데 이름 섬 「● 라이다」 · 「● 깊이」(팀장 12/03 14:34 「앞 카메라 섬 정보가 '점 라이다' 로」 · FIX-LIST 다듬기 13 · RB56). 라이다는 앞 / 뒤 단추와 나란히 */}
       {(mainCamera || insetCamera) && <div className={insetCamera ? 'small' : 'mapv'} data-u4-big={mainCamera ? 'rgb' : undefined}
         data-swap={insetCamera ? '1' : undefined} data-cam-inset={insetCamera || undefined} data-u4-sub-view={insetCamera ? 'rgb' : undefined}
@@ -2191,7 +2196,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       {/* 신호 약함(12/03 팀장 04:20): 새 위치가 WEAK_MS 넘게 안 오거나 서버가 묵은 위치(stale_ms)를 줄 때. 장면 · 지도는 그대로, 로봇은 마지막 자리 */}
       {b.loc && (staleMs(b.loc) > 0 || (trackOf(r.id).age() ?? 0) > WEAK_MS) && <span className="g dk tag weaksig" data-u4-weak role="status">신호 약함</span>}
       {splat && b.v && !aligning && <MapSplat key={splat} version={b.v.id} />}
-      {!aligning && (() => { const sel = <div className="g dk vsel">{VIEWS.map(([k, t]) => { const lock = noMap && k === 'map'; return <span key={k} className={tabOn === k ? 'on' : undefined} data-view={k} role="button" tabIndex={lock ? -1 : 0} aria-pressed={tabOn === k} aria-disabled={lock || undefined} onClick={lock ? undefined : () => pickRef.current(k)}><One t={t} />{k !== 'map' && (k === vw || k === subV) && (can || see) && !r.sim && (k === 'rgb' && vw === 'rgb' && canStream && cameraLive ? <i className="fd-dot" data-feed-dot="live" aria-label="받는 중" /> : <FeedDot f={fs[k]} ch={k} quiet />)}</span>; })}</div>;   // 단추 넷 늘 같은 자리 · 임무 전 4 지도 = 회색 잠금 · 글 · 배지 없음(W114 · 팀장 23:05 · 21:32)
+      {!aligning && (() => { const sel = <div className="g dk vsel">{VIEWS.map(([k, t]) => { const lock = false; return <span key={k} className={tabOn === k ? 'on' : undefined} data-view={k} role="button" tabIndex={lock ? -1 : 0} aria-pressed={tabOn === k} aria-disabled={lock || undefined} onClick={lock ? undefined : () => pickRef.current(k)}><One t={t} />{k !== 'map' && (k === vw || k === subV) && (can || see) && !r.sim && (k === 'rgb' && vw === 'rgb' && canStream && cameraLive ? <i className="fd-dot" data-feed-dot="live" aria-label="받는 중" /> : <FeedDot f={fs[k]} ch={k} quiet />)}</span>; })}</div>;   // 단추 넷 늘 같은 자리 · 임무 전 4 지도 = 회색 잠금 · 글 · 배지 없음(W114 · 팀장 23:05 · 21:32)
         // 지도 이름표(「지도 없음」)는 큰 보기 · 일반 보기 모두 보기 단추 줄 바로 오른쪽(팀장 12:50 47.png · 조정 14:55)
         return <div className="zbar" data-u4-zbar>{sel}<MapName place={place} b={b} /></div>; })()}
       {!insetCamera && <div className="small" data-swap="1" data-cam-inset data-u4-sub-view={subV} role="button" tabIndex={0} onClick={swapSub}

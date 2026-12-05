@@ -145,14 +145,14 @@ describe('실기 직결 조종 화면 배치', () => {
     expect(want).not.toHaveBeenCalled();   // 받기 해지·다시 받기 0
     await click($('[data-real-swap="lidar"]'));
     expect($('[data-real-drive]')?.getAttribute('data-main')).toBe('lidar');
-    expect(l3.mounts).toBe(1);
+    expect(l3.mounts).toBe(2);   // 본 3D 칸 + 지도 없는 실기의 지도 칸 3D(팀장 12/05) · 바꿔도 늘지 않음
     expect(new Set(l3.smalls)).toEqual(new Set([false]));   // 크기는 CSS 만 — small 이 바뀌면 lidar3d 가 WebGL 을 새로 만든다
-    expect(new Set(l3.ratios)).toEqual(new Set([1]));   // 픽셀 비율 1 — 큰 화면이 될 때 다시 그리는 비용이 명령 주기를 막지 않게(RV-455 1)
+    expect(new Set(l3.ratios.filter((x) => x !== undefined))).toEqual(new Set([1]));   // 지도 칸 빈 3D(12/05)는 LidarMap 기본 비율   // 픽셀 비율 1 — 큰 화면이 될 때 다시 그리는 비용이 명령 주기를 막지 않게(RV-455 1)
     // 11-20 RB-UNITREE-LOOK-FIX B: 큰 라이다 화면에서 «상자로 보기» = 같은 3D 칸의 모양만(다시 만들지 않음), 작은 창일 땐 단추 없음
     expect($('[data-lidar3d]')!.getAttribute('data-l3-look')).toBe('points');
     await click($('[data-real-look]'));
     expect($('[data-lidar3d]')!.getAttribute('data-l3-look')).toBe('boxes'); expect($('[data-real-look]')!.textContent).toBe('점으로 보기');
-    expect(l3.mounts).toBe(1);
+    expect(l3.mounts).toBe(2);
     await click($('[data-real-swap="rgb"]'));
     expect($('[data-real-look]')).toBeNull();
   });
@@ -199,7 +199,7 @@ describe('실기 직결 조종 화면 배치', () => {
     const during = a.of('cmd').slice(from);
     expect(during.length).toBeGreaterThanOrEqual(12);   // 600 ms+ ÷ 50 ms — 빠진 주기 없음
     expect(during.every((c) => c.vx === 1.5)).toBe(true);
-    expect(l3.mounts).toBe(1);
+    expect(l3.mounts).toBe(2);
     ptr(fwd, 'pointerup', 50, 0);
     await act(() => vi.advanceTimersByTimeAsync(100));
     expect(a.of('cmd').slice(-1)[0]).toMatchObject({ vx: 0, wz: 0 });
@@ -223,7 +223,7 @@ describe('실기 직결 조종 화면 배치', () => {
     expect($('[data-real-drive]')?.getAttribute('data-main')).toBe('rgb');   // 새 점이 다시 와도 그대로
     await click($('[data-real-swap="lidar"]'));
     expect($('[data-real-drive]')?.getAttribute('data-main')).toBe('lidar');
-    expect(l3.mounts).toBe(1);   // 대기·멈춤 동안에도 3D 칸은 그대로
+    expect(l3.mounts).toBe(2);   // 대기·멈춤 동안에도 3D 칸은 그대로
   });
 
   it('화면 글에 내부 규약명(media/1)·영문 원문이 없음 — 라이다를 알리지 않는 로봇은 쉬운 말 (RV-449 ⑤)', async () => {

@@ -436,7 +436,10 @@ class SessionActor(Actor):
                 'operator_stop': bool(self.session.operator_stop),  # 이미 잠긴 채 들어온 사람 STOP (runner 알림 말)
                 # 상태 알림 말 (팀장 12/03 13:30 · runner.STATE_CUES): 앱 조종권 · 서버 연결 · 배터리
                 'lease': self.session.holder_type == 'USER', 'server': bool(getattr(self.session, 'connected', False)),
-                'battery': self.battery(), **run_cues(self.session), 'scan': scan_phase(self.session)}
+                'battery': self.battery(), **run_cues(self.session), 'scan': scan_phase(self.session),
+                # 스캔 전 모드로 되돌릴 일이 있음 (go2_direct scan_restore · 스캔 시작 때 적고 되돌리면 지움, 팀장 12/05 22:00)
+                'scan_back': getattr(self.session, 'scan_restore', None) is not None,
+                'map_registered': getattr(self.session, 'map_registered', 0)}
 
     def battery(self):
         """배터리 % (모르면 None). 상태 알려줘 와 같은 값."""

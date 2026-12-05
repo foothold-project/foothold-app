@@ -55,6 +55,6 @@ describe('모형 튐(12/03)', () => {
     expect(u4).not.toMatch(/jointLerp\(\)/);
     // 라이다 뷰 · 미니 라이다 · 가운데 3D 도 같은 추적기의 마지막 받은 자세(04:58)
     expect(u4).toMatch(/const shown = poseLast\(r\.id\)/); expect(u4).toMatch(/<Stage r=\{r\} q=\{shown\?\.q \?\? null\} tilt=\{shown\?\.wxyz \?\? null\}/);
-    expect(u4.match(/go2=\{shown\}/g)?.length).toBe(2); expect(u4).not.toMatch(/go2=\{pose\}/);
+    expect(u4.match(/go2=\{shown\}/g)?.length).toBe(3);   // 지도 없는 실기의 지도 칸 3D 도 같은 자세(12/05) expect(u4).not.toMatch(/go2=\{pose\}/);
   });
 });

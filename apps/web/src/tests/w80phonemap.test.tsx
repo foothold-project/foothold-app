@@ -75,7 +75,7 @@ describe('W80 큰 바탕 규칙: 조종 전 = 지도(u1_1) · 내가 조종 = �
   it('지도가 없으면 「지도 없음」 빈 상태 · 왼쪽 시점 칸(로봇 · 평면 · 3D) · 카메라 표지 · 작은 칸 · 보기 단추 없음', async () => {
     await open();
     expect($('.u1d')!.hasAttribute('data-map-big')).toBe(true);
-    expect($('[data-u1-map-none]')!.getAttribute('aria-label')).toBe('지도 없음'); expect($('[data-u1-map-none]')!.textContent).toBe('');   // W171: 그림만 · 글 없음
+    expect($('[data-u1-map-none][data-u1-map3d] [data-lidar-map]')).not.toBeNull(); expect($('[data-u1-map-none]')!.textContent).not.toContain('지도 없음');   // 팀장 12/05 22:00: 빈 3D 공간   // W171: 그림만 · 글 없음
     expect([...$('.u1d .u1-vcol')!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['로봇', '평면', '3D']);
     expect($('[data-u1-vtag]')).toBeNull();
     expect($('.u1d .dv-mini')).toBeNull();

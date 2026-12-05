@@ -69,6 +69,7 @@ class DriveSession(Session):
         # 기다리는 스캔 start: dict(frame, request_id, deadline, queued). Classic 이 신선한 표본으로 확인되면 지도 길로
         self.scan_start = None
         self.scan_restore = None   # dict(gait, sid, until, sent, tries, next_at): 스캔 전 모드로 되돌릴 일
+        self.map_registered = 0    # 받은 map.registered 수 (음성 runner 가 늘어남을 본다)
         super().__init__(identity={'robot_model': 'unitree_go2', 'drive_features': ['measure_vy']},
                          axes_validator=axes, velocity_projection=self._project, **kwargs)
         self.core.physical = True   # 실기: 측정 정지 1 s 로 정지 재발행을 멈춘다 (safety/core.py want_stop_pub · L5)
@@ -350,6 +351,10 @@ class DriveSession(Session):
             return self.tick()
         if isinstance(frame, dict) and frame.get('t') == 'slam' and getattr(self, 'mapping', None) is not None:
             return self._scan_frame(frame)
+        if isinstance(frame, dict) and frame.get('t') == 'map.registered':
+            # 서버 후처리가 끝나 이 로봇이 스캔한 지도가 앱에 등록됨 (팀장 12/05 22:04): 몸 명령 없음, 음성 알림 칸만 센다
+            self.map_registered += 1
+            return self.tick()
         if isinstance(frame, dict):
             if frame.get('t') == 'action' and self.posture_sink is not None:
                 super().receive({'t': 'ping'})
