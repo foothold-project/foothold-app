@@ -199,7 +199,7 @@ export const api = {
   dashboard: (cancel?: AbortSignal) => call<Dashboard>('GET', '/dashboard', undefined, { cancel }),
   // 로봇 바꾸기·지우기(05 §3): 실기는 담당 운영(총괄은 담당 없는 실기의 owner_user_id 지정만), 시뮬 이름은 총괄. 실기 직접 등록·토큰 발급은 서버가 막았다(PAIRING_REQUIRED)
   /** default_gait: 서버 local/robot-admin-1129 의 새 칸(계약 ts 에 아직 없음 · W4 계약 메모) */
-  saveRobot: (id: string, p: RobotPatch & { default_gait?: GaitName | null }, cancel?: AbortSignal) => call<RobotSummary>('PATCH', `/robots/${encodeURIComponent(id)}`, p, { cancel }),
+  saveRobot: (id: string, p: RobotPatch & { default_gait?: GaitName | null }, cancel?: AbortSignal, registration = false) => call<RobotSummary>('PATCH', `/robots/${encodeURIComponent(id)}${registration ? '?registration=true' : ''}`, p, { cancel }),
   /** 담당 넘기기 대상(담당 운영, 실기): 같은 조직의 잠기지 않은 다른 운영 관리자, 이름순(05 §3) */
   ownerCandidates: (id: string, cancel?: AbortSignal) => pages<RobotOwnerCandidate>(`/robots/${encodeURIComponent(id)}/owner-candidates`, cancel),
   /** 보관한 로봇(지운 로봇 · archived_at) · 서버 local/robot-admin-1129 새 길(W4 계약 메모) */

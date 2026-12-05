@@ -457,6 +457,22 @@ def test_same_body_number_and_same_name_still_registers_a_second_robot(client):
         assert db.get(Robot, UUID(after['id'])).agent_token_hash == digest(new['agent_token'])
 
 
+def test_registration_info_save_with_taken_name_gets_the_same_tail_not_409(client):
+    """Codex 12/05 20:05: PC 「등록 정보」 저장 (PATCH ?registration=true) 에서 첫 로봇과 같은 이름을 넣으면 409
+    VERSION_CONFLICT 로 멈췄다. 등록 확인과 같은 꼬리 -<id 앞 4> 로 저장하고, 표시 없는 이름 바꾸기는 그대로 409."""
+    own = app_token(client)
+    serial = '4294934045-7654321'
+    first, _, _ = paired(client, own, name='QA-겹침', serial=serial)
+    second, _, _ = paired(client, own, name='K-91', serial=serial)
+    path = P + '/robots/' + second['id']
+    assert client.patch(path, headers=own, json={'name': 'QA-겹침'}).status_code == 409
+    saved = client.patch(path + '?registration=true', headers=own, json={'name': 'QA-겹침'})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()['name'] == 'QA-겹침-' + UUID(second['id']).hex[:4]
+    assert client.get(P + '/robots/' + first['id'], headers=own).json()['name'] == 'QA-겹침'
+    for _ in range(2):   # 겹치지 않는 이름 · 자기 이름 다시 저장은 꼬리 없음
+        assert client.patch(path + '?registration=true', headers=own, json={'name': 'QA-새이름'}).json()['name'] == 'QA-새이름'
+
 # 로봇 추가 흐름 단위 2 (11/30): confirm 이 층과 담당을 함께 받는다. 빼면 예전 그대로.
 @pytest.fixture
 def floors(seeded):

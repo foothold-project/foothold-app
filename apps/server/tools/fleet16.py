@@ -49,7 +49,7 @@ def connect():
 
 
 def robots(cur, org):
-    cur.execute('select id, name, simulation, demo, shift_group, shift_crew, archived_at, owner_user_id, sim_world_id '
+    cur.execute('select id, name, simulation, demo, shift_group, shift_crew, archived_at, owner_user_id, sim_world_id, sim_state '
                 'from robots where org_id = %s', (org,))
     return cur.fetchall()
 
@@ -62,7 +62,7 @@ def live(rows, name):
 def plan(cur, org, hold, house_name):
     """바꿀 것 목록 (아무것도 쓰지 않음)."""
     rows = robots(cur, org)
-    p = dict(groups=[], hold=[], assign=[], slots=[], house=None, building=None, warn=[])
+    p = dict(groups=[], hold=[], assign=[], slots=[], house=None, free=None, building=None, warn=[])
     by = {r['name']: r for r in rows if r['archived_at'] is None}
     house = next((r for r in rows if r['archived_at'] is None and r['sim_world_id'] == HOUSE_WORLD), None)
     want = [(REAL_DUTY, 'ON_DUTY'), (REAL_REST, 'STANDBY'), (COURSE, 'STANDBY')]
@@ -75,8 +75,13 @@ def plan(cur, org, hold, house_name):
             p['groups'].append(dict(id=str(r['id']), name=name, group=group))
     if house is None:
         p['house'] = dict(name=house_name)
-    elif house['shift_group'] != 'ON_DUTY' or house['shift_crew'] is not None:
-        p['groups'].append(dict(id=str(house['id']), name=house['name'], group='ON_DUTY'))
+    else:
+        if house['shift_group'] != 'ON_DUTY' or house['shift_crew'] is not None:
+            p['groups'].append(dict(id=str(house['id']), name=house['name'], group='ON_DUTY'))
+        if house['sim_state'] == 'IDLE' and house['owner_user_id'] is not None:
+            # 쉬는 시뮬 슬롯은 담당이 없어야 시작된다 (api.py · simulation.start: 담당 있는 IDLE = SIM_SLOT_BUSY).
+            # 앞 판 fleet16 이 Go2 X 담당을 넣어 만든 행을 바로잡는다 (Codex 12/05 20:05 무너진 집 기동 409).
+            p['free'] = dict(id=str(house['id']), name=house['name'], owner=str(house['owner_user_id']))
     # 데모 보관 · 남는 조 데모
     keep = [r for r in by.values() if r['demo'] and r['name'] not in hold]
     for name in hold:
@@ -146,7 +151,9 @@ def show(p):
     for s in p['slots']:
         print(f'일정 칸  {s["id"][:8]} → 새 배정 로봇으로')
     if p['house']:
-        print(f'새 로봇  {p["house"]["name"]} (시뮬 · {HOUSE_WORLD} · 근무조 · 조 없음)')
+        print(f'새 로봇  {p["house"]["name"]} (시뮬 · {HOUSE_WORLD} · 근무조 · 조 없음 · 쉬는 슬롯이라 담당 없음 · 띄운 사람이 담당)')
+    if p['free']:
+        print(f'슬롯     {p["free"]["name"]} 쉬는 시뮬 슬롯의 담당을 비움 (담당 있는 IDLE 은 시작이 SIM_SLOT_BUSY)')
     if p['building'] and (p['building']['archived'] or p['building']['floors'] or p['building']['name'] != '무너진 집'):
         print(f'지도     {p["building"]["name"]} 휴지통에서 꺼냄 · 이름 「무너진 집」')
     for w in p['warn']:
@@ -177,17 +184,17 @@ def apply(cur, org, p, house_name, now):
         cur.execute('update schedule_slots set robot_id = %s, assignment_id = %s where id = %s',
                     (uuid.UUID(s['to']), uuid.UUID(s['new']), uuid.UUID(s['id'])))
         undo['slots'].append(dict(id=s['id'], robot_id=s['robot'], assignment_id=s['assignment']))
+    if p['free']:
+        cur.execute("update robots set owner_user_id = null where id = %s and sim_state = 'IDLE'", (uuid.UUID(p['free']['id']),))
+        undo['freed_owner'] = dict(id=p['free']['id'], owner=p['free']['owner'])
     if p['house']:
-        cur.execute("select owner_user_id from robots where org_id = %s and name = %s and archived_at is null", (org, REAL_DUTY))
-        owner = (cur.fetchone() or {}).get('owner_user_id')
-        if owner is None:
-            raise SystemExit('Go2 X 담당자를 찾지 못해 무너진 집 로봇을 만들지 않음')
-        rid = uuid.uuid4()
+        rid = uuid.uuid4()   # v4: 시뮬 관리자의 동적 슬롯 (simulation.start dynamic_robot)
         token = hashlib.sha256(secrets.token_bytes(32)).digest()   # 아무도 모르는 토큰: 시뮬 관리자가 띄울 때 새로 줌
+        # 쉬는 슬롯 = 담당 없음 (api.py patch_robot 「쉬는 시뮬 슬롯은 담당이 없는 것이 규칙」). 띄운 사람이 담당이 된다.
         cur.execute("insert into robots (id, name, model, owner_user_id, agent_token_hash, org_id, simulation, sim_generation, sim_state, "
                     "sim_world_id, demo, default_gait, shift_group, shift_crew, history_only) values "
-                    "(%s, %s, 'unitree_go2', %s, %s, %s, true, 1, 'IDLE', %s, false, 'ame2', 'ON_DUTY', null, false)",
-                    (rid, house_name, owner, token, org, HOUSE_WORLD))
+                    "(%s, %s, 'unitree_go2', null, %s, %s, true, 1, 'IDLE', %s, false, 'ame2', 'ON_DUTY', null, false)",
+                    (rid, house_name, token, org, HOUSE_WORLD))
         undo['created_robot'] = str(rid)
     b = p['building']
     if b and (b['archived'] or b['floors'] or b['name'] != '무너진 집'):
@@ -199,6 +206,10 @@ def apply(cur, org, p, house_name, now):
 
 
 def revert(cur, undo, now):
+    freed = undo.get('freed_owner')
+    if freed:
+        cur.execute("update robots set owner_user_id = %s where id = %s and sim_state = 'IDLE' and owner_user_id is null",
+                    (uuid.UUID(freed['owner']), uuid.UUID(freed['id'])))
     if undo['created_robot']:
         rid = uuid.UUID(undo['created_robot'])
         cur.execute('select count(*) as n from runs where robot_id = %s', (rid,))
