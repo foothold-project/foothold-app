@@ -20,6 +20,7 @@ import sys
 import numpy as np
 
 IMU = '/utlidar/imu'
+LEG_ODOM = '/utlidar/robot_odom'
 CLOUD = {'l1l2': '/utlidar/cloud', 'hesai': '/lidar_points'}
 # Chosun EDU mount: R_hesai_gyro = R_hesai_body · R_body_gyro (gyro_handeye.py against leg odom · HESAI floor normal, 12/04).
 HESAI_GYRO_ROT = '0.517918,-0.815336,0.25879,-0.831331,-0.550689,-0.071778,0.201428,-0.17794,-0.963489'
@@ -50,17 +51,19 @@ def prep(src, dst, sensor):
     cloud = CLOUD[sensor]
     rot = np.array([float(v) for v in os.environ.get('FH_SLAM_HESAI_GYRO_ROT', HESAI_GYRO_ROT).split(',')]).reshape(3, 3) \
         if sensor == 'hesai' else None
-    reader = _reader(src, [cloud, IMU])
+    reader = _reader(src, [cloud, IMU, LEG_ODOM])
     types = {t.name: t.type for t in reader.get_all_topics_and_types()}
     writer = rosbag2_py.SequentialWriter()
     writer.open(rosbag2_py.StorageOptions(uri=dst, storage_id='sqlite3'), rosbag2_py.ConverterOptions('cdr', 'cdr'))
-    for name in (cloud, IMU):
-        writer.create_topic(rosbag2_py.TopicMetadata(name=name, type=types[name], serialization_format='cdr'))
+    # 다리 odom 은 Point-LIO 에 틀지 않고 (run_pointlio.sh 는 라이다 · IMU 만 재생) place 의 기울기 덧씌우기에만 쓴다 (legtilt_post.py)
+    for name in (cloud, IMU, LEG_ODOM):
+        if name in types:
+            writer.create_topic(rosbag2_py.TopicMetadata(name=name, type=types[name], serialization_format='cdr'))
     velodyne = [PointField(name=n, offset=o, datatype=d, count=1) for n, o, d in
                 (('x', 0, 7), ('y', 4, 7), ('z', 8, 7), ('intensity', 12, 7), ('ring', 16, 4), ('time', 20, 7))]
     layout = np.dtype({'names': ['x', 'y', 'z', 'intensity', 'ring', 'time'],
                        'formats': ['<f4', '<f4', '<f4', '<f4', '<u2', '<f4'], 'offsets': [0, 4, 8, 12, 16, 20], 'itemsize': 24})
-    counts = {cloud: 0, IMU: 0}
+    counts = {cloud: 0, IMU: 0, LEG_ODOM: 0}
     while reader.has_next():
         topic, data, stamp = reader.read_next()
         if topic == IMU:
@@ -72,6 +75,8 @@ def prep(src, dst, sensor):
             # Go2 X L2 reports gyro in the lidar frame and acceleration in the body frame: v8 runs gyro only.
             msg.linear_acceleration.x = msg.linear_acceleration.y = msg.linear_acceleration.z = 0.0
             data = serialize_message(msg)
+        elif topic == LEG_ODOM:
+            pass
         elif sensor == 'hesai':
             msg = deserialize_message(data, PointCloud2)
             _, col = _fields(msg)
@@ -259,8 +264,23 @@ def extrinsic(yaml_path):
     return np.array(mapping['extrinsic_R'], float).reshape(3, 3), np.array(mapping['extrinsic_T'], float)
 
 
+def legtilt(bag, traj, sensor, out):
+    """다리 odom 기울기 덧씌우기 (legtilt_post.py). FH_SLAM_LEGTILT=false 로 끈다. 결과는 <out>/legtilt.json."""
+    if os.environ.get('FH_SLAM_LEGTILT', 'true').strip().lower() == 'false':
+        info = dict(applied=False, reason='disabled')
+    else:
+        import legtilt_post
+        traj, info = legtilt_post.correct(bag, traj, sensor)
+    os.makedirs(out, exist_ok=True)
+    with open(os.path.join(out, 'legtilt.json'), 'w') as handle:
+        json.dump(info, handle)
+    print(json.dumps(dict(legtilt=info)))
+    return traj
+
+
 def place(bag, rec, out, sensor, yaml_path):
     traj = load_traj(rec)
+    traj = legtilt(bag, traj, sensor, out)
     R_ext, T_ext = extrinsic(yaml_path)
     # The prepared bag: HESAI scans carry robot-clock stamps and relative point times only there.
     P, T, counts = reproject(bag, CLOUD[sensor], traj, R_ext, T_ext, STRIDE[sensor], counts=True)

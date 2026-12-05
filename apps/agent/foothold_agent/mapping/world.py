@@ -8,8 +8,10 @@ from .level import Leveler
 
 
 class WorldAccumulator(Accumulator):
-    def __init__(self, *, frame, mode='projection', budget_ms=30, cap=8000, level=False, **kwargs):
+    def __init__(self, *, frame, mode='projection', budget_ms=30, cap=8000, level=False, legtilt=None, **kwargs):
         super().__init__(**kwargs)
+        # legtilt: 다리 odom 기울기 덧씌우기 (legtilt.py). 바닥 맞춤보다 먼저, Point-LIO 세계에서 장마다
+        self.legtilt = legtilt
         # level: 세션 처음 장들로 바닥을 +Z 로 맞춘 뒤 점 · 위치 · 자세를 같은 회전으로 쌓는다 (level.py)
         self.level = level
         self.leveler = Leveler() if level else None
@@ -32,9 +34,13 @@ class WorldAccumulator(Accumulator):
             self.truncated = False
             self.floor_z = None
             self.leveler = Leveler() if self.level else None
+            if self.legtilt is not None:
+                self.legtilt.reset()
         return accepted
 
     def add_world(self, xyz, position, quaternion, *, stamp, frame, replace=False, complete_chunk=False):
+        if self.legtilt is not None and not replace:
+            xyz, position, quaternion = self.legtilt.correct(stamp, xyz, position, quaternion)
         if self.leveler is None or replace:
             if self.leveler is not None:
                 xyz, position, quaternion = self.leveler.apply(xyz, position, quaternion)
