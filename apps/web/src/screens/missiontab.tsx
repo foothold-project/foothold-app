@@ -22,6 +22,9 @@ import './missiontab.css';
 import { keptMission } from './keep';
 import { oldScenario } from '../menu';   // 11-29 keep.ts 로(App 이 이 화면 없이 쓰게)
 import { KIND_NAME, robotKind } from '../fleetorder';
+import { RELOAD_MS, transient } from './field-settings';
+/** 목록 한 쪽을 기다리는 한도(ms): 넘으면 TIMEOUT 으로 끊고 위 간격으로 다시 받는다 */
+const LIST_MS = 20_000;
 export { keptMission };
 /** 걷기 모드 넷(화면 이름 → 계약 값). 예상 · 일정 본문에만 쓰고 로봇에는 보내지 않는다(#525 전) */
 export const MODES = [['Classic', 'classic'], ['Sports', 'sport'], ['START', 'start'], ['AME-2', 'ame2']] as const;
@@ -67,12 +70,16 @@ export function useMissionList(cancel?: AbortSignal) {
   const [jobs, setJobs] = useState<Record<string, Mission>>({});
   const [sel, setSel0] = useState<string>(keptMission.sel), setSel = (id: string) => { keptMission.sel = id; setSel0(id); }, [extra, setExtra] = useState<Scenario | null>(null), [lost, setLost] = useState(false);
   useEffect(() => {
-    let live = true;
+    // 서버가 바빠 (503 SERVER_BUSY · 시간 초과 · 끊김) 못 받으면 안내를 띄운 채 1·2·4·8·10 s 뒤 저절로 다시 받고, 받으면 안내를 지운다
+    // (앱 공통 field-settings useLoad 와 같은 방식 · 12/06 06:10 팀장 「임무 목록을 받지 못한다」 = 8830 DB 자리 8 s 초과 503)
+    let live = true, k = 0, j = 0, timer: ReturnType<typeof setTimeout> | undefined, jobTimer: ReturnType<typeof setTimeout> | undefined;
     setErr('');
-    api.allPlans('scenarios', cancel).then((l) => { if (live) setAll((l as Scenario[]).filter((x) => isPlan(x) && !x.archived_at)); },
-      (e: ApiFail) => { if (live && e.code !== 'CANCELED') setErr(e.message); });
-    api.allPlans('missions', cancel).then((l) => { if (live) setJobs(Object.fromEntries((l as Mission[]).filter((x) => isPlan(x) && 'steps' in x).map((x) => [x.id, x]))); }, () => {});
-    return () => { live = false; };
+    const plans = () => api.allPlans('scenarios', cancel, LIST_MS).then((l) => { if (live) { setErr(''); setAll((l as Scenario[]).filter((x) => isPlan(x) && !x.archived_at)); } },
+      (e: ApiFail) => { if (!live || e.code === 'CANCELED') return; setErr(e.message); if (transient(e)) timer = setTimeout(plans, RELOAD_MS[Math.min(k++, RELOAD_MS.length - 1)]); });
+    const jobsOf = () => api.allPlans('missions', cancel, LIST_MS).then((l) => { if (live) setJobs(Object.fromEntries((l as Mission[]).filter((x) => isPlan(x) && 'steps' in x).map((x) => [x.id, x]))); },
+      (e: ApiFail) => { if (live && transient(e)) jobTimer = setTimeout(jobsOf, RELOAD_MS[Math.min(j++, RELOAD_MS.length - 1)]); });
+    void plans(); void jobsOf();
+    return () => { live = false; clearTimeout(timer); clearTimeout(jobTimer); };
   }, [n]);
   // 목록에 없는 임무(휴지통 · 다른 사람 것)를 옛 주소가 골랐으면 그 하나를 따로 받는다
   useEffect(() => {

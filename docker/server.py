@@ -122,6 +122,9 @@ def main():
     os.execvp(sys.executable, [sys.executable, '-m', 'uvicorn',
         'apps.server.fh_server.main:app', '--host', os.environ.get('FH_API_HOST', '127.0.0.1'),
         '--port', port, '--ws-max-size', '4096', '--workers', '1',
+        # No per-message deflate: compressing each screen's state frames (about 130/s per screen with 16 robots) on the
+        # event loop held it longest (12/06 8830: loop idle 0.4 %, lag up to 1.34 s, GETs past the 8 s DB slot wait -> 503).
+        '--ws-per-message-deflate', 'false',
         # FH_API_ACCESS_LOG=0: no per-request line (12/03 8830: ~25 lines/s, mostly sim lidar posts).
         *(['--no-access-log'] if os.environ.get('FH_API_ACCESS_LOG') == '0' else []), *proxy_args(os.environ)])
 

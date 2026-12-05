@@ -962,8 +962,9 @@ SEAT_PATROL = timedelta(minutes=80)   # 자리 배정이 여는 순찰 칸 (duty
 SEAT_INSPECT = timedelta(minutes=60)  # 점검 자리 칸 (MAINTENANCE · 그동안 충전 꺼짐 · 순찰 건너뜀)
 SEAT_MEMO = '자리 배정'
 SEAT_COOLDOWN = timedelta(minutes=5)  # 순찰을 시작하지 못한 로봇에 새 순찰 칸을 다시 열기까지
+# RECORDING_UNAVAILABLE: 실행 기록 줄이 차 시작을 거절 (realtime run_reports). 12/06 8830 04:06~04:45 K-03 에 실패 칸 408 개
 START_FAILS = ('EXECUTION_UNAVAILABLE', 'PLAN_UNAVAILABLE', 'MAP_VERSION_MISMATCH', 'NAV_UNAVAILABLE',
-               'FLOOR_TRANSITION_UNSUPPORTED', 'RUN_PRECHECK_FAILED')
+               'FLOOR_TRANSITION_UNSUPPORTED', 'RUN_PRECHECK_FAILED', 'RECORDING_UNAVAILABLE')
 SEAT_RELIEVE = '충전 자리 교대'       # 대신 맡기 까닭: 충전 자리가 비어 순찰 로봇을 찬 대기조와 바꿈
 
 

@@ -26,6 +26,7 @@ import { RUN_STATUS } from '../run';
 import type { RunHistory } from '../../../contracts/ts';
 import { CLIP_EXPIRED, DOWNLOAD_EXPIRED, clipEvent, fail, mediaExpired, playable, reason, videoOf } from './records';
 import { BAD_DAY, MODE_SWITCHES, NONE, QUICK, full, historyRange, isEvent, namesOf, params, evText, sentence, sevOf, shape, stamp, told, useEvents, why, type Filter, type HistoryCtx, type Names } from './history';
+import { RELOAD_MS, transient } from './field-settings';
 import { JointReplay, tiltDeg } from './simhistory';
 import { MapImage } from '../mapframe';
 import { isVersion, toPixel } from './mapbase';
@@ -500,11 +501,13 @@ const ListShell = ({ title, sub, label, children, pages, pg, setPg, msg }: { tit
 export function RunList({ c, n, pg, setPg, open }: { c: HistoryCtx; n: Names; pg: number; setPg: (i: number) => void; open: (id: string, robot: string | null) => void }) {
   const [got, setGot] = useState<{ items: Ev[]; total: number | null } | null>(null), [err, setErr] = useState(''), [again, setAgain] = useState(0);
   useEffect(() => {
-    let live = true; setErr('');
+    let live = true, k = 0, timer: ReturnType<typeof setTimeout> | undefined; setErr('');
     const q = new URLSearchParams({ code: 'RUN_STARTED', limit: String(REPORT_ROWS) }); if (pg) q.set('offset', String(pg * REPORT_ROWS));
-    api.events(q, c.cancel).then((r) => { if (live) setGot((o) => ({ items: r.items.filter((e) => e.run_id), total: r.total ?? (pg ? o?.total ?? null : null) })); },
-      (x: ApiFail) => { if (live && x.code !== 'CANCELED') setErr(x.message); });
-    return () => { live = false; };
+    // 서버 바쁨 (503 · 시간 초과 · 끊김) 이면 안내를 띄운 채 저절로 다시 받는다 (앱 공통 field-settings useLoad 간격)
+    const get = () => api.events(q, c.cancel).then((r) => { if (live) { setErr(''); setGot((o) => ({ items: r.items.filter((e) => e.run_id), total: r.total ?? (pg ? o?.total ?? null : null) })); } },
+      (x: ApiFail) => { if (!live || x.code === 'CANCELED') return; setErr(x.message); if (transient(x)) timer = setTimeout(get, RELOAD_MS[Math.min(k++, RELOAD_MS.length - 1)]); });
+    void get();
+    return () => { live = false; clearTimeout(timer); };
   }, [pg, again]);   // eslint-disable-line react-hooks/exhaustive-deps
   const total = got?.total ?? null, pages = total != null ? Math.max(1, Math.ceil(total / REPORT_ROWS)) : pg + (got?.items.length === REPORT_ROWS ? 2 : 1);
   return <ListShell title="임무 보고서" sub={`실제 임무 실행${total != null ? ` ${total.toLocaleString('en-US')} 건` : ''} · 고르면 예행 · 실제 · 예행 | 실제를 지점마다 봅니다`} label="임무 보고서 목록" pages={pages} pg={pg} setPg={setPg}

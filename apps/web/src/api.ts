@@ -381,7 +381,7 @@ export const api = {
   plans: <K extends Plan>(kind: K, archived: boolean, cursor: string | null, cancel?: AbortSignal, only?: { mine: boolean; floor: string }) =>
     call<{ items: PlanOf[K][]; next_cursor: string | null }>('GET', `/${kind}?limit=${PLAN_PAGE}${archived ? '&archived=true' : ''}${only?.mine ? '&mine=true' : ''}${only?.floor ? `&floor_id=${encodeURIComponent(only.floor)}` : ''}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, undefined, { cancel }),
   /** 보관 포함 전부(저장 응답이 끊겼을 때 대조·시나리오의 임무 고르기) */
-  allPlans: <K extends Plan>(kind: K, cancel?: AbortSignal) => pages<PlanOf[K]>(`/${kind}?archived=true`, cancel),
+  allPlans: <K extends Plan>(kind: K, cancel?: AbortSignal, ms?: number) => pages<PlanOf[K]>(`/${kind}?archived=true`, cancel, ms),
   /** version 없음 = 최신 판(본체 version 이 If-Match 값), 있음 = 그 판(읽기 전용) */
   plan: <K extends Plan>(kind: K, id: string, version: number | null, cancel?: AbortSignal) => call<PlanOf[K]>('GET', `/${kind}/${encodeURIComponent(id)}${version ? `?version=${version}` : ''}`, undefined, { cancel }),
   /** 판 1 */
