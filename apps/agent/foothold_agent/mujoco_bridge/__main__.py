@@ -224,6 +224,31 @@ def build_hub(cfg, sink, settings, pose, now, *, bridge=None):
     return hub, session, local, journal, verifier
 
 
+BAY_BLOCKED = {'wall', 'obstacles', 'crawl'}  # 학습 지형 판 가운데 넘는 것이 아닌 벽 · 기둥 숲 · 낮은 천장
+
+
+def open_terrain_bays(occ, folder):
+    """장애물 경기장 (학습 지형 코스) 만: 지형 판 사각형 안을 길 찾기 격자에서 빈칸으로 둔다. 팀장 12/06 06:53 「경기장은 지형을
+    넘으라고 만든 코스, 판 위로 길을 낸다」. 격리 06:41 K-10 상자 단 oa-28 · 팔레트 oa-21 로 가는 길이 NO_PATH 였다 (상자 ·
+    팔레트 칸이 장애물로 부풀려져 판 안이 막힘). 판 정보 = 지도 폴더 metadata.json 의 source.json (obstacle_arena.json bays
+    rect_m, 경기장 북서 모서리 기준 · y 남쪽) 이 있는 지도에만 걸린다. 실기 (go2_direct) 와 다른 시뮬 지도는 그대로."""
+    import json
+    try:
+        meta = json.loads((folder / 'metadata.json').read_text())
+        bays = json.loads(Path(meta['source']['json']).read_text())['bays']
+    except (OSError, ValueError, KeyError, TypeError):
+        return occ
+    px = bytearray(occ.px)
+    for bay in bays:
+        if bay.get('kind') in BAY_BLOCKED:
+            continue
+        x0, y0, w, h = (float(v) for v in bay['rect_m'])
+        for row in range(max(0, int(y0 / occ.res)), min(occ.h, int((y0 + h) / occ.res))):
+            for col in range(max(0, int(x0 / occ.res)), min(occ.w, int((x0 + w) / occ.res))):
+                px[row * occ.w + col] = 254
+    return type(occ)(occ.w, occ.h, occ.res, occ.origin, bytes(px))
+
+
 def goal_map(env, floor):
     """찍은 목표의 층 지도: 시뮬 자식이 월드를 읽는 자리와 같다 (apps/simagent/world.mjs mapSource). 저장소
     mobile/sim/maps.json 에 있으면 mobile/sim/assets/<지도>, 아니면 FH_SIM_MAPS_DIR/maps.json 에 있는 <지도> (현장
@@ -250,7 +275,7 @@ def goal_map(env, floor):
     for name in ('map-%s.json' % floor, 'map.json'):
         if (folder / name).is_file():
             try:
-                return OccupancyMap.from_json(json.loads((folder / name).read_text()))
+                return open_terrain_bays(OccupancyMap.from_json(json.loads((folder / name).read_text())), folder)
             except (OSError, ValueError, KeyError, TypeError):
                 log.info('GOAL map unreadable: %s', name)
                 return None
