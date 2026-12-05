@@ -503,6 +503,18 @@ def follow_goal(point):
     return round(point[0] * k, 2), round(point[1] * k, 2)
 
 
+async def wait_follow_frame(frame, interrupted):
+    asking = asyncio.create_task(frame)
+    try:
+        while not asking.done() and not interrupted():
+            await asyncio.wait({asking}, timeout=POLL_S)
+        why = interrupted()
+        return (None, why) if why else (asking.result(), None)
+    finally:
+        if not asking.done():
+            asking.cancel()
+
+
 async def follow(realtime, rid, peer, previous):
     """「따라와」: 말 뒤 첫 탐지에서 사람을 잡으면 음성 주인 lease 로 follow_loop 를 띄운다. 못 보면 not_seen (사람 없음) ·
     no_depth (거리 못 잼), 움직이지 않는다."""
@@ -512,6 +524,8 @@ async def follow(realtime, rid, peer, previous):
     # Reserve the voice command before waiting for detection. STOP and the remote can still interrupt it.
     follows = realtime.__dict__.setdefault('voice_follows', {})
     reservation = follows[rid] = object()
+    voice = voice_actor(rid)
+    lease_id = None
     started = False
     try:
         r = realtime.arbiter.robot(rid)
@@ -523,23 +537,23 @@ async def follow(realtime, rid, peer, previous):
             return (peer.state.get('remote_held') is True
                     or peer.state.get('remote_generation', 0) != remote_generation)
 
-        def interrupted():
+        def interrupted(expected_ref, held_id=None):
             if remote_interrupted():
                 return 'remote_active'
-            if human_stop(realtime, rid) or r.stop_ref != ref:
+            if human_stop(realtime, rid) or r.stop_ref != expected_ref:
                 return 'latched'
             if peer.closing or realtime.agents.get(rid) is not peer or goals.get(rid):
                 return 'refused'
+            if held_id is not None and (peer.state.get('latched') is not False or r.transfer or r.holder is None
+                                       or r.holder.actor != voice or r.holder.lease_id != held_id):
+                return 'refused'
             return None
-        asking = asyncio.ensure_future(detect.boxes(rid, FOLLOW_NAME))
-        while not asking.done() and not interrupted():
-            await asyncio.wait({asking}, timeout=POLL_S)
-        why = interrupted()
+        sample, why = await wait_follow_frame(detect.boxes(rid, FOLLOW_NAME), lambda: interrupted(ref))
         if why:
-            asking.cancel()
             return C.AgentVoiceCommandResult(delivered=False, reason=why)
-        boxes, source = asking.result()
-        detected_at = asyncio.get_running_loop().time()
+        boxes, source = sample
+        loop = asyncio.get_running_loop()
+        detected_at = loop.time()
         box, point = pick_person(boxes, source)
         log.info('voice follow start people=%s point=%s', len(boxes), point)
         if crowd(boxes) > 1:
@@ -555,23 +569,28 @@ async def follow(realtime, rid, peer, previous):
             if remote_interrupted():
                 return C.AgentVoiceCommandResult(delivered=False, reason='remote_active')
             return lease_id
-        voice = voice_actor(rid)
-        stopped = human_stop(realtime, rid) or r.stop_ref != realtime.__dict__.get('voice_stop_refs', {}).get(rid, r.stop_ref)
-        remote = remote_interrupted()
-        if (stopped or goals.get(rid) or peer.closing or remote
-                or not (r.holder and r.holder.actor == voice and r.holder.lease_id == lease_id) or r.transfer):
-            give_back(realtime, rid, voice, previous)
-            reason = 'remote_active' if remote else 'latched' if stopped else 'refused'
-            return C.AgentVoiceCommandResult(delivered=False, reason=reason)
+        lease_ref = realtime.__dict__['voice_stop_refs'][rid]
+        # A photograph from before handover can describe a person who has already left.
+        sample, why = await wait_follow_frame(detect.boxes(rid, FOLLOW_NAME, fresh_capture=True),
+                                              lambda: interrupted(lease_ref, lease_id))
+        if why:
+            return C.AgentVoiceCommandResult(delivered=False, reason=why)
+        boxes, source = sample
+        fresh, point = pick_person(boxes, source, point, loop.time() - detected_at, tracked=box)
+        if point is None:
+            return C.AgentVoiceCommandResult(delivered=False, reason='no_depth' if fresh else 'not_seen')
+        tracked = {**fresh, 'appearance': box['appearance']}
         # 첫 0 (goal_move 와 같음): 에이전트가 이 lease 의 조종 길을 연 뒤에 목표를 받게
         realtime.apply(realtime.arbiter.cmd(rid, voice, lease_id, r.holder.seq + 1, [0, 0, 0]))
         started = True
-        background(realtime, follow_loop(realtime, rid, peer, voice, previous, lease_id, detect, box, point,
-                                         detected_at, reservation, remote_generation))
+        background(realtime, follow_loop(realtime, rid, peer, voice, previous, lease_id, detect, tracked, point,
+                                         loop.time(), reservation, remote_generation))
         return C.AgentVoiceCommandResult(delivered=True, reason='voice')
     finally:
         if not started and follows.get(rid) is reservation:
             del follows[rid]
+            if isinstance(lease_id, str):
+                give_back(realtime, rid, voice, previous)
 
 
 async def follow_loop(realtime, rid, peer, voice, previous, lease_id, detect, tracked, point, seen_at, reservation,

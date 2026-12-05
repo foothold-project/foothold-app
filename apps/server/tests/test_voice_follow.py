@@ -77,7 +77,7 @@ class _People:
     def __init__(self, frames):
         self.frames, self.asked, self.follow = list(frames), [], {}
 
-    async def boxes(self, rid, name):
+    async def boxes(self, rid, name, *, fresh_capture=False):
         import asyncio
         self.asked.append(name)
         await asyncio.sleep(.05)
@@ -144,7 +144,7 @@ class _Scene:
     def __init__(self, people, bag=None, wait_s=.05):
         self.people, self.bag, self.wait_s, self.asked, self.follow, self.n = people, bag, wait_s, [], {}, 0
 
-    async def boxes(self, rid, name):
+    async def boxes(self, rid, name, *, fresh_capture=False):
         import asyncio
         self.asked.append(name)
         await asyncio.sleep(self.wait_s if callable(self.wait_s) is False else self.wait_s())
@@ -200,7 +200,7 @@ def test_stop_ends_follow_while_detection_is_still_waiting(client, seeded, rt):
     """탐지가 1.5 s 걸리는 동안 사람 STOP: 고리는 판을 기다리지 않고 바로 끝난다 (고침 전 약 1.3~1.6 s)."""
     import time
     rid = str(seeded['robots']['mine'])
-    scene = _Scene(lambda n: [_person(.5, 3.0)] if n == 1 else None, wait_s=.05)
+    scene = _Scene(lambda n: [_person(.5, 3.0)] if n <= 2 else None, wait_s=.05)
     rt.drive_media.detect = scene
     with agent(client, seeded) as ag:
         _start(client, seeded, ag)
@@ -288,11 +288,11 @@ def test_audience_entering_does_not_stop_or_steal_following(client, seeded, rt):
 
 class _Slow(_Scene):
     """사람 판만 늦게 (첫 탐지 기다림 재현), 가방은 바로."""
-    async def boxes(self, rid, name):
+    async def boxes(self, rid, name, *, fresh_capture=False):
         import asyncio
         if name == '사람':
             await asyncio.sleep(.6)
-        return await _Scene.boxes(self, rid, name)
+        return await super().boxes(rid, name, fresh_capture=fresh_capture)
 
 
 def test_remote_during_first_detection_cancels_the_follow(client, seeded, rt):
@@ -550,14 +550,14 @@ def test_follow_cancels_movement_while_detector_is_still_waiting(client, seeded,
 
     if hold is not None:
         monkeypatch.setattr(AV, 'FOLLOW_HOLD_S', hold)
-    class SlowAfterFirst(_Scene):
-        async def boxes(self, rid, name):
-            if self.asked:
+    class SlowAfterHandover(_Scene):
+        async def boxes(self, rid, name, *, fresh_capture=False):
+            if len(self.asked) >= 2:
                 await asyncio.sleep(1.5)
                 return [], None
-            return await super().boxes(rid, name)
+            return await super().boxes(rid, name, fresh_capture=fresh_capture)
 
-    rt.drive_media.detect = SlowAfterFirst(lambda n: [_person(.5, 3.)])
+    rt.drive_media.detect = SlowAfterHandover(lambda n: [_person(.5, 3.)])
     with agent(client, seeded) as ag:
         first = _start(client, seeded, ag)
         at = time.monotonic()
@@ -578,6 +578,118 @@ def test_same_visual_track_can_continue_when_depth_recovers(client, seeded, rt, 
         frames['now'] = [_person(.5, 3.55)]
         resumed = _pump(ag, _state(4, 3, False), 'goal', total=2.)
         assert resumed['x'] == pytest.approx(2.85) and resumed['y'] == 0.
+
+
+@pytest.mark.parametrize('change', ['depth', 'depth_after_dropout', 'upper_region', 'plausible_motion'])
+def test_same_torso_texture_also_requires_spatial_continuity(change):
+    cv2 = pytest.importorskip('cv2')
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server.detect_worker import PersonTracks, person_appearance
+
+    texture = np.random.default_rng(271).integers(25, 230, (153, 110, 3), dtype=np.uint8)
+
+    def frame(center, depth, upper_color):
+        image = np.full((360, 640, 3), 26, dtype=np.uint8)
+        cv2.circle(image, (center, 69), 27, upper_color, -1)
+        image[96:249, center - 55:center + 55] = texture
+        cv2.rectangle(image, (center - 43, 249), (center + 41, 327), (24, 110, 55), -1)
+        xyxy = ((center - 55) / 640, 42 / 360, (center + 55) / 640, 328 / 360)
+        ok, encoded = cv2.imencode('.jpg', image, [cv2.IMWRITE_JPEG_QUALITY, 90])
+        assert ok
+        decoded = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
+        box = dict(zip(('x0', 'y0', 'x1', 'y1'), xyxy), label='사람', score=.96, m=depth,
+                   appearance=person_appearance(cv2, np, decoded, xyxy))
+        return decoded, box
+
+    tracker, key = PersonTracks(cv2, np), ('robot', 'd435i_rgb', 1)
+    presenter = (0, 180, 255)
+    first_frame, original = frame(320, 3., presenter)
+    tracker.update(key, 1., first_frame, [original])
+    assert original.get('track')
+
+    depth, seconds = (3.25, 1.065) if change == 'depth' else (3.10, 1.065)
+    if change == 'depth_after_dropout':
+        intermediate, no_depth = frame(324, None, presenter)
+        tracker.update(key, 1.065, intermediate, [no_depth])
+        assert no_depth['track'] == original['track']
+        depth, seconds = 3.50, 1.13
+    upper_color = (200, 75, 40) if change == 'upper_region' else presenter
+    next_frame, candidate = frame(327, depth, upper_color)
+    tracker.update(key, seconds, next_frame, [candidate])
+    assert candidate.get('track')
+    assert (D.matching_person([candidate], original) is candidate) == (change == 'plausible_motion')
+
+
+@pytest.mark.parametrize('during_handover', ['replacement', 'missing', 'same', 'moved'])
+def test_follow_requires_fresh_target_after_handover(client, seeded, rt, during_handover):
+    import time
+
+    rid = str(seeded['robots']['mine'])
+    first = _person(.5, 3.)
+    changes = {
+        'replacement': [_person(.60, 3.10, track='audience')],
+        'missing': [],
+        'same': [first],
+        'moved': [_person(.52, 3.10)],
+    }
+    scene = rt.drive_media.detect = _Scene(lambda n: [first])
+    with agent(client, seeded) as ag:
+        thread, result = _post_in_thread(client, seeded, {'command': 'follow', 'transcript': '따라와'})
+        end = time.monotonic() + 2.
+        while not rt.arbiter.robot(rid).transfer and time.monotonic() < end:
+            time.sleep(.005)
+        assert rt.arbiter.robot(rid).transfer is not None and scene.n == 1
+        scene.people = lambda n: changes[during_handover]
+        time.sleep(.12)
+        _confirm_handover(ag, 3)
+        _pump(ag, _state(4, 3), 'unlock')
+        if during_handover in ('same', 'moved'):
+            first_goal = _pump(ag, _state(4, 3, False), 'goal')
+            expected = AV.follow_goal(AV.person_at(changes[during_handover][0], 'd435i_rgb'))
+            assert (first_goal['x'], first_goal['y']) == expected
+            assert scene.n >= 2
+            thread.join(3.)
+            assert result['r'].json() == {'delivered': True, 'reason': 'voice'}
+        else:
+            assert not any(g['x'] or g['y'] for g in _goals(ag, .65))
+            thread.join(3.)
+            assert result['r'].json() == {'delivered': False, 'reason': 'not_seen'}
+
+
+@pytest.mark.parametrize('priority', ['remote', 'stop'])
+def test_remote_and_app_stop_interrupt_the_post_handover_scan(client, seeded, rt, priority):
+    import asyncio
+    from threading import Event
+
+    rid = str(seeded['robots']['mine'])
+    waiting = Event()
+    released = asyncio.Event()
+
+    class Scene(_Scene):
+        async def boxes(self, rid, name, *, fresh_capture=False):
+            if fresh_capture:
+                waiting.set()
+                await released.wait()
+            return await super().boxes(rid, name, fresh_capture=fresh_capture)
+
+    rt.drive_media.detect = Scene(lambda n: [_person(.5, 3.)])
+    headers = app_token(client)
+    with agent(client, seeded) as ag:
+        thread, result = _post_in_thread(client, seeded, {'command': 'follow', 'transcript': '따라와'})
+        _confirm_handover(ag, 3)
+        _pump(ag, _state(4, 3), 'unlock')
+        ag.send_json(_state(4, 3, False))
+        assert waiting.wait(2.)
+        if priority == 'remote':
+            ag.send_json(_state(4, 3, False, remote_held=True))
+            ag.send_json(_state(4, 3, False, remote_held=False))
+        else:
+            assert client.post(f'/api/v1/robots/{rid}/stop', headers=headers).status_code == 202
+        thread.join(2.)
+        assert not thread.is_alive()
+        reason = 'remote_active' if priority == 'remote' else 'latched'
+        assert result['r'].json() == {'delivered': False, 'reason': reason}
+        assert not any(g['x'] or g['y'] for g in _goals(ag, .35))
 
 
 @pytest.mark.parametrize('with_holder', [False, True])
@@ -601,7 +713,7 @@ def test_rapid_remote_reports_before_first_follow_goal(client, seeded, rt, monke
     monkeypatch.setattr(rt, 'set_remote_control', record)
 
     class Scene(_Scene):
-        async def boxes(self, rid, name):
+        async def boxes(self, rid, name, *, fresh_capture=False):
             started.set()
             await gate.wait()
             return [_person(.5, 3.)], 'd435i_rgb'

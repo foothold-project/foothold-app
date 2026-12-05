@@ -13,6 +13,7 @@ Voice go_to (agent_voice.goal_to) reads target() here: the freshest box of that 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import base64
+from datetime import datetime, timezone
 import functools
 import json
 import logging
@@ -227,6 +228,15 @@ def mark_followed(boxes, followed):
         match['follow'] = True
 
 
+def rgb_after(header, received_since, captured_since):
+    """Exclude pictures captured or already in the relay when a fresh scan was requested."""
+    try:
+        return (header['rgb_received_at'] >= received_since
+                and datetime.fromisoformat(header['captured_at']) >= captured_since)
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 class Detect:
     def __init__(self, relay, engine):
         self.relay, self.engine = relay, engine
@@ -277,12 +287,13 @@ class Detect:
         point = body_point(best, source)
         return ('ok', point, best) if point else ('no_depth', None, best)
 
-    async def boxes(self, rid, name):
+    async def boxes(self, rid, name, *, fresh_capture=False):
         """Every box named name in the first detection made after this call (waits up to GOAL_WAIT_S):
-        (boxes, rgb_source), ([], None) when not seen. Voice go_to (target) and follow (agent_voice.follow) read this."""
+        (boxes, rgb_source), ([], None) when not seen. fresh_capture also requires new RGB input."""
         if self.off:
             return [], None
         asked = time.monotonic()
+        captured_since = datetime.now(timezone.utc) if fresh_capture else None
         query = name not in self.engine.labels
         if query and not (self.engine.owl and name in PROMPTS):
             return [], None      # no OWLv2 configured: the detector cannot name it
@@ -294,7 +305,8 @@ class Detect:
         end = asked + GOAL_WAIT_S
         while time.monotonic() < end:
             found = self.found.get(rid)
-            if found is not None and found[0] >= asked and (not query or found[2] == name):
+            if (found is not None and found[0] >= asked and (not query or found[2] == name)
+                    and (captured_since is None or rgb_after(found[1], asked, captured_since))):
                 boxes = [b for b in found[1]['boxes'] if b['label'] == name]
                 if boxes:
                     return boxes, found[1].get('rgb_source')
@@ -384,7 +396,7 @@ class Detect:
         header = dict(t='media.detect', version='media/1', robot=rid, epoch=rgb['epoch'], episode_id=None,
                       channel=CHANNEL, source=source, seq=rgb['seq'], captured_at=rgb['captured_at'],
                       width=rgb['width'], height=rgb['height'], ms=float(meta.get('ms') or 0.), boxes=boxes)
-        self.found[rid] = time.monotonic(), dict(header, rgb_source=rgb.get('source')), query and query[0]
+        self.found[rid] = time.monotonic(), dict(header, rgb_source=rgb.get('source'), rgb_received_at=received_at), query and query[0]
         # Tracking features stay inside the detector and voice follow.
         public_boxes = [{key: value for key, value in box.items() if key not in ('appearance', 'track')} for box in boxes]
         self.relay.publish((rid, CHANNEL), {**header, 'boxes': public_boxes})

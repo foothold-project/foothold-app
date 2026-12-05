@@ -10,6 +10,7 @@ see the English names. m: median D435i metres inside the box, mapped from the fr
 (no extrinsic exists: both look forward from the head, so the bearing is shared and the offset is ignored).
 """
 import argparse
+from dataclasses import dataclass
 import json
 import math
 import struct
@@ -86,10 +87,13 @@ def torso_bounds(shape, box):
 def person_appearance(cv2, np, image, box):
     """Coarse clothing colors from the inner torso, downweighted by excluding its edges."""
     x0, y0, x1, y1 = torso_bounds(image.shape, box)
-    torso = image[y0:y1, x0:x1]
-    if min(torso.shape[:2]) < 6:
+    return color_histogram(cv2, np, image[y0:y1, x0:x1])
+
+
+def color_histogram(cv2, np, patch):
+    if min(patch.shape[:2]) < 6:
         return None
-    hue, saturation, value = cv2.split(cv2.cvtColor(torso, cv2.COLOR_BGR2HSV))
+    hue, saturation, value = cv2.split(cv2.cvtColor(patch, cv2.COLOR_BGR2HSV))
     colorful = (saturation >= 48) & (value >= 32)
     # OpenCV hue wraps at 180. Center a bin on red so small shifts across that seam stay in it.
     hue_bin = ((hue.astype(np.int16) + 11) % 180) * 8 // 180
@@ -99,6 +103,46 @@ def person_appearance(cv2, np, image, box):
 
 TRACK_MAX_GAP_S = .5
 TRACK_MIN_POINTS = 8
+TRACK_POSITION_NOISE_M = .08
+TRACK_MAX_RELATIVE_M_S = 2.5  # walking subject plus forward motion of the camera
+
+
+@dataclass
+class PersonTrack:
+    id: str
+    points: object
+    center: tuple
+    position: tuple | None  # (capture time, depth, lateral position) from most recent valid depth
+    upper: list | None
+
+
+def person_observation(cv2, np, image, box, source, now):
+    h, w = image.shape[:2]
+    x0, y0, x1, y1 = (box[k] for k in ('x0', 'y0', 'x1', 'y1'))
+    u, v = (x0 + x1) / 2, (y0 + y1) / 2
+    width, height = x1 - x0, y1 - y0
+    upper = image[int(h * (y0 + .04 * height)):int(h * (y0 + .24 * height)),
+                  int(w * (x0 + .35 * width)):int(w * (x0 + .65 * width))]
+    depth = box.get('m')
+    position = None
+    if depth is not None and math.isfinite(depth) and depth > 0:
+        fov = FOV.get(source, FOV['d435i_rgb'])[0]
+        position = now, depth, depth * (2 * u - 1) * math.tan(math.radians(fov / 2))
+    return (u, v), position, color_histogram(cv2, np, upper)
+
+
+def continues_track(track, observation, now, elapsed):
+    center, position, upper = observation
+    if math.dist(track.center, center) > .035 + .45 * elapsed:
+        return False
+    if position is not None and track.position is not None:
+        seconds = min(now - track.position[0], TRACK_MAX_GAP_S)
+        if math.dist(track.position[1:], position[1:]) > TRACK_POSITION_NOISE_M + seconds * TRACK_MAX_RELATIVE_M_S:
+            return False
+    # An identical shirt can pass optical flow during a substitution. Break the
+    # track when the separate upper region changes abruptly.
+    return (track.upper is None or upper is None
+            or sum(abs(a - b) for a, b in zip(track.upper, upper)) / 2 <= .55)
 
 
 class PersonTracks:
@@ -122,7 +166,7 @@ class PersonTracks:
         if not tracks:
             return
         cv2, np = self.cv2, self.np
-        points = np.concatenate([points for _, points in tracks])
+        points = np.concatenate([track.points for track in tracks])
         moved, forward, error = cv2.calcOpticalFlowPyrLK(previous, gray, points, None)
         if moved is None:
             return
@@ -132,7 +176,8 @@ class PersonTracks:
         valid = (forward[:, 0].astype(bool) & backward[:, 0].astype(bool) & (error[:, 0] <= 14.)
                  & (np.linalg.norm((back - points)[:, 0], axis=1) <= 1.5))
         offset = 0
-        for track, original in tracks:
+        for track in tracks:
+            original = track.points
             end = offset + len(original)
             good = valid[offset:end]
             projected = moved[offset:end, 0][good]
@@ -154,6 +199,7 @@ class PersonTracks:
             return
         gray = self.cv2.cvtColor(image, self.cv2.COLOR_BGR2GRAY)
         bounds = [torso_bounds(gray.shape, tuple(b[k] for k in ('x0', 'y0', 'x1', 'y1'))) for b in people]
+        observations = [person_observation(self.cv2, self.np, image, box, key[1], now) for box in people]
         matches = [[] for _ in people]
         if previous and previous[0] < now and previous[1].shape == gray.shape:
             for track, projected in self.project(previous[1], gray, previous[2]):
@@ -162,16 +208,22 @@ class PersonTracks:
                             for x0, y0, x1, y1 in bounds]
                 candidates = [i for i, fraction in enumerate(coverage) if fraction >= .7]
                 if len(candidates) == 1 and sum(fraction >= .25 for fraction in coverage) == 1:
-                    matches[candidates[0]].append(track)
+                    index = candidates[0]
+                    if continues_track(track, observations[index], now, now - previous[0]):
+                        matches[index].append(track)
         tracks = []
-        for box, area, candidates in zip(people, bounds, matches):
+        for box, area, observation, candidates in zip(people, bounds, observations, matches):
             points = self.features(gray, area)
             if points is None:
                 continue
-            # Newly visible textures receive new IDs, even if the clothing colors match.
-            track = candidates[0] if len(candidates) == 1 else uuid4().hex
-            box['track'] = track
-            tracks.append((track, points))
+            # Missing or ambiguous motion evidence starts a separate track.
+            previous_track = candidates[0] if len(candidates) == 1 else None
+            center, position, upper = observation
+            track_id = previous_track.id if previous_track else uuid4().hex
+            if position is None and previous_track is not None:
+                position = previous_track.position
+            box['track'] = track_id
+            tracks.append(PersonTrack(track_id, points, center, position, upper))
         self.streams[key] = now, gray, tracks
 
 
