@@ -147,6 +147,56 @@ def test_real_staging_and_mocked_build_install_stay_in_fake_home(bundle, monkeyp
     assert not any(word in str(calls) for word in ('systemctl', 'sudo', 'apt', 'ssh'))
     assert '--write-receipt' in str(calls) and 'go2_direct.preflight' in str(calls)
     assert installer.VOICE_IMPORT_CHECK in str(calls)  # 음성 의존 가져오기 확인 (12/05 faster-whisper 빠짐)
+    assert installer.VOICE_MODEL_CHECK not in str(calls)  # 이 fixture 의 lock 에는 모델이 없음
+
+
+def test_bundle_carries_locked_voice_model_and_install_loads_it(bundle, monkeypatch):
+    """12/05 팀장 「음성 설정 없음」: 받아쓰기 모델은 lock 해시로 묶음에 들고, 설치가 venv 로 한 번 올려 본다."""
+    directory, home, lock = bundle
+    model = directory/'models/faster-whisper-small/model.bin'
+    model.parent.mkdir(parents=True)
+    model.write_bytes(b'fixture model')
+    lock['models'] = [dict(path='models/faster-whisper-small/model.bin', url='https://huggingface.co/x',
+                           sha256=common.digest(model), bytes=13)]
+    (directory/'apps/agent/installer/jetson-wheels.lock.json').write_text(json.dumps(lock))
+    sums(directory)
+    assert common.checked_bundle(directory)[1]['models'] == lock['models']
+    model.write_bytes(b'changed model')
+    sums(directory)
+    with pytest.raises(ValueError, match='voice model'):
+        common.checked_bundle(directory)
+    model.write_bytes(b'fixture model')
+    sums(directory)
+    root, calls = home/'foothold-robot', []
+    monkeypatch.setattr(installer, 'bootstrap', lambda r, l, e: r/'venv/bin/python')
+    monkeypatch.setattr(installer, 'build_sources', lambda r, p, e: None)
+    monkeypatch.setattr(installer, 'run', lambda argv, *a, **kw: calls.append(tuple(map(str, argv))))
+    previous = os.umask(0o077)
+    try:
+        installer.install(directory, root, lock, installer.configuration('https://example.invalid', 'auto', 9539))
+    finally:
+        os.umask(previous)
+    check = [c for c in calls if installer.VOICE_MODEL_CHECK in c]
+    assert check and check[0][-1] == str(root/'bundle/models/faster-whisper-small')
+    assert (root/'bundle/models/faster-whisper-small/model.bin').read_bytes() == b'fixture model'
+
+
+def test_launcher_turns_voice_on_with_bundled_model_but_drop_in_wins(tmp_path, monkeypatch):
+    root = tmp_path/'foothold-robot'
+    root.mkdir()
+    (root/'connection.json').write_text(json.dumps(dict(server='https://example.invalid', nic='enP8p1s0', port=9539)))
+    for key in ('FOOTHOLD_VOICE_NAME', 'FOOTHOLD_VOICE_WAKE_MODEL', 'FOOTHOLD_VOICE_IO', 'FOOTHOLD_VOICE_STT',
+                'FOOTHOLD_VOICE_THREADS', 'FOOTHOLD_VOICE_CPUS', 'FOOTHOLD_VOICE_NICE', 'FOOTHOLD_SETUP_VOICE',
+                'FOOTHOLD_VOICE_REPLIES', 'FOOTHOLD_VOICE_NIC'):
+        monkeypatch.setenv(key, 'x')  # 기록해 두어야 시험 뒤 launch 가 넣은 값이 지워진다
+        monkeypatch.delenv(key)
+    monkeypatch.setenv('FOOTHOLD_VOICE_STT', 'local')  # Go2 X zz-voice-a25.conf 값
+    calls = []
+    monkeypatch.setattr(os, 'execv', lambda exe, argv: calls.append(argv))
+    exec(compile(installer.LAUNCHER, str(root/'launch.py'), 'exec'), {'__file__': str(root/'launch.py')})
+    assert calls and os.environ['FOOTHOLD_VOICE_NAME'] == '풋홀드' and os.environ['FOOTHOLD_VOICE_IO'] == 'go2'
+    assert os.environ['FOOTHOLD_VOICE_WAKE_MODEL'] == str(root/'bundle/models/faster-whisper-small')
+    assert os.environ['FOOTHOLD_VOICE_STT'] == 'local' and os.environ['FOOTHOLD_SETUP_VOICE'] == '1'
 
 
 def test_failed_build_keeps_incomplete_and_no_launcher(bundle, monkeypatch):

@@ -27,7 +27,8 @@ exec /usr/bin/python3 -I apps/agent/installer/install_jetson_bundle.py "$@"
 
 
 def download(url, target, expected):
-    if not url.startswith(('https://files.pythonhosted.org/', 'https://codeload.github.com/')):
+    if not url.startswith(('https://files.pythonhosted.org/', 'https://codeload.github.com/',
+                           'https://huggingface.co/Systran/faster-whisper-small/resolve/')):
         raise ValueError('official HTTPS source required')
     with urllib.request.urlopen(url, timeout=60) as source, target.open('xb') as output:
         while block := source.read(1024 * 1024):
@@ -119,6 +120,10 @@ def main(argv=None):
             download(row['url'], bundle/'wheels'/row['filename'], row['sha256'])
         for name, row in arm.SOURCES.items():
             download(row['url'], bundle/'sources'/name, row['sha256'])
+        # 받아쓰기 모델 (12/05 팀장 「음성 설정 없음」 막기): 고정 판 · 해시. 설치가 launch 기본 FOOTHOLD_VOICE_WAKE_MODEL 로 가리킨다.
+        for row in lock.get('models', []):
+            (bundle/row['path']).parent.mkdir(parents=True, exist_ok=True)
+            download(row['url'], bundle/row['path'], row['sha256'])
         audit = audit_wheels(bundle/'wheels', lock, output/'elf-audit.so')
         (bundle/'PROVENANCE.json').write_text(json.dumps(dict(agent_commit=commit,
             agent_source_sha256=digest(output/'agent.tar'), sources=arm.SOURCES,

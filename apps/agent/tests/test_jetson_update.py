@@ -79,3 +79,22 @@ def test_destination_accepts_existing_real_folder_not_symlink(tmp_path, monkeypa
     (tmp_path/'foothold-robot').symlink_to(tmp_path/'elsewhere')
     with pytest.raises(ValueError):
         I.destination()
+
+
+def test_install_turns_autostart_on_by_default_and_same_version_turns_it_on_once(tmp_path):
+    """12/05 팀장 「설치하면 자동 시작」: 새 설치 끝에 켬 · 같은 판이면 꺼져 있을 때만 켬 · --no-autostart 면 손대지 않음."""
+    root, ctl, on = tmp_path/'foothold-robot', Ctl(), []
+    assert I.install_or_update(root, V1, fake_install('v1'), ctl=ctl, enabled=lambda: False,
+                               autostart=True, turn_on=on.append) == 'installed'
+    assert on == [root] and ctl.calls == []
+    assert I.install_or_update(root, V1, fake_install('x'), ctl=ctl, enabled=lambda: True,
+                               autostart=True, turn_on=on.append) == 'same'
+    assert on == [root]
+    assert I.install_or_update(root, V1, fake_install('x'), ctl=ctl, enabled=lambda: False,
+                               autostart=True, turn_on=on.append) == 'same'
+    assert on == [root, root]
+    other = tmp_path/'other/foothold-robot'
+    other.parent.mkdir()
+    assert I.install_or_update(other, V1, fake_install('v1'), ctl=ctl, enabled=lambda: False,
+                               autostart=False, turn_on=on.append) == 'installed'
+    assert on == [root, root]

@@ -5,8 +5,9 @@ Update (12/04 16:58): an existing ~/foothold-robot is stopped, moved whole to ~/
 the new version is installed fresh, and the old private/ (registration) is carried over; autostart is turned
 back on when it was on. Any failure moves the old folder back. VERSION records the installed version; the same
 version ends with "already this version".
+12/05: the user service (autostart) is turned on at the end by default; --no-autostart keeps it off.
 
-No service manager, network request, SDK import or robot discovery is performed.
+No network request, SDK import or robot discovery is performed by the installer itself.
 Failure preserves the new private INCOMPLETE directory for inspection.
 """
 import argparse
@@ -46,6 +47,12 @@ os.environ['FH_RECORD'] = '0'
 os.environ.setdefault('FOOTHOLD_SETUP_VOICE', '1')
 os.environ.setdefault('FOOTHOLD_VOICE_REPLIES', str(root/'bundle/apps/agent/voice-replies'))
 os.environ.setdefault('FOOTHOLD_VOICE_NIC', config['nic'])
+# 12/05 팀장 「음성 설정 없음」: 새 기체도 Go2 X 덧붙임 설정 (zz-voice-a25.conf) 과 같은 값으로 깨움 · 받아쓰기를 켠다.
+# 받아쓰기 모델은 묶음 안 (해시 고정). 덧붙임 설정이 준 값이 이긴다.
+for key, value in (('FOOTHOLD_VOICE_NAME', '풋홀드'), ('FOOTHOLD_VOICE_IO', 'go2'), ('FOOTHOLD_VOICE_STT', 'auto'),
+                   ('FOOTHOLD_VOICE_WAKE_MODEL', str(root/'bundle/models/faster-whisper-small')),
+                   ('FOOTHOLD_VOICE_THREADS', '2'), ('FOOTHOLD_VOICE_CPUS', '1'), ('FOOTHOLD_VOICE_NICE', '10')):
+    os.environ.setdefault(key, value)
 args = [python, '-I', '-m', 'foothold_agent.setup', '--headless', '--onboard',
         '--config', str(root/'private/agent.json'), '--wheel-dir', str(root/'bundle/wheels'),
         '--server', config['server'], '--nic', config['nic'], '--port', str(config['port']),
@@ -98,9 +105,17 @@ def autostart_enabled():
     return done is not None and done.returncode == 0 and done.stdout.strip() == 'enabled'
 
 
-def install_or_update(root, version, do_install, *, ctl=systemctl, enabled=autostart_enabled, clock=None):
-    """New install, or update keeping registration. Returns 'same', 'installed' or 'updated'."""
+def enable_autostart(root):
+    subprocess.run(['/usr/bin/python3', '-I', str(root/'autostart.py'), 'enable'], check=True, timeout=120)
+
+
+def install_or_update(root, version, do_install, *, ctl=systemctl, enabled=autostart_enabled, clock=None,
+                      autostart=False, turn_on=enable_autostart):
+    """New install, or update keeping registration. Returns 'same', 'installed' or 'updated'.
+    autostart: 12/05 팀장 「설치하면 자동 시작」. 끝에 사용자 서비스를 켜고 지금 시작한다 (꺼져 있던 같은 판도)."""
     if root.exists() and installed_version(root) == version and not (root/'INCOMPLETE').exists():
+        if autostart and not enabled():
+            turn_on(root)
         return 'same'
     backup, was_on = None, False
     if root.exists():
@@ -115,8 +130,8 @@ def install_or_update(root, version, do_install, *, ctl=systemctl, enabled=autos
         if backup is not None and (backup/'private').is_dir():
             shutil.copytree(backup/'private', root/'private', symlinks=True, dirs_exist_ok=True)
         (root/'VERSION').write_text(json.dumps(version, indent=2)+'\n')
-        if was_on:
-            subprocess.run(['/usr/bin/python3', '-I', str(root/'autostart.py'), 'enable'], check=True, timeout=120)
+        if was_on or autostart:
+            turn_on(root)
     except BaseException:
         if backup is not None:
             if root.exists():
@@ -266,6 +281,9 @@ def write_receipt(root):
 
 
 VOICE_IMPORT_CHECK = 'import faster_whisper, ctranslate2, av, onnxruntime, tokenizers'
+# 묶음 안 받아쓰기 모델을 실제로 올려 본다 (마이크 · 망 없음). launch 기본 FOOTHOLD_VOICE_WAKE_MODEL 과 같은 자리.
+VOICE_MODEL_CHECK = ('import sys; from faster_whisper import WhisperModel; '
+                     "WhisperModel(sys.argv[1], device='cpu', compute_type='int8', cpu_threads=1)")
 
 
 def install(bundle, root, lock, config):
@@ -283,6 +301,8 @@ def install(bundle, root, lock, config):
     # 음성 받아쓰기 의존이 묶음 venv 에 있어야 한다 (12/04 묶음 업데이트가 faster-whisper 를 빠뜨려 깨움 · 대답이 꺼졌음).
     # 가져오기만 (모델 · 마이크 · 망 없음). 빠지면 설치를 끝내지 않는다 (INCOMPLETE 남음).
     run([python, '-I', '-c', VOICE_IMPORT_CHECK], root, verify_env)
+    if lock.get('models'):
+        run([python, '-I', '-c', VOICE_MODEL_CHECK, root/'bundle/models/faster-whisper-small'], root, verify_env)
     (root/'connection.json').write_text(json.dumps(config, indent=2)+'\n')
     (root/'launch.py').write_text(LAUNCHER)
     shutil.copyfile(bundle/'apps/agent/installer/jetson_autostart.py', root/'autostart.py')
@@ -302,6 +322,7 @@ def main(argv=None):
     parser.add_argument('--server', required=True)
     parser.add_argument('--nic', default='enP8p1s0')
     parser.add_argument('--port', type=int, default=9539)
+    parser.add_argument('--no-autostart', action='store_true', help='설치 뒤 자동 시작을 켜지 않음 (기본은 켬)')
     args = parser.parse_args(argv)
     try:
         root = destination()
@@ -319,7 +340,8 @@ def main(argv=None):
             raise ValueError('existing Python 3.10 development header missing; do not install system packages')
         previous = os.umask(0o077)
         try:
-            done = install_or_update(root, bundle_version(BUNDLE), lambda r: install(BUNDLE, r, lock, config))
+            done = install_or_update(root, bundle_version(BUNDLE), lambda r: install(BUNDLE, r, lock, config),
+                                     autostart=not args.no_autostart)
         finally:
             os.umask(previous)
         if done == 'same':
@@ -327,7 +349,8 @@ def main(argv=None):
         elif done == 'updated':
             print('업데이트 완료. 등록 정보 (private/) 를 옮겼고, 앞 판은 ~/foothold-robot.bak-* 에 두었습니다.')
         else:
-            print('설치·빌드·자동 점검 완료. 실행과 자동 시작은 꺼져 있습니다. Jetson 실기 검증은 별도입니다.')
+            print('설치·빌드·자동 점검 완료. '+('자동 시작은 꺼 두었습니다 (--no-autostart).' if args.no_autostart else
+                  '자동 시작을 켰습니다: 지금 연결하고, 등록 전이면 앞 카메라로 등록 QR 을 기다립니다. 기록 ~/foothold-robot-run.log'))
         return 0
     except (ValueError, OSError, KeyError, subprocess.SubprocessError) as error:
         print('설치 중단: '+str(error)+'; 앞 판이 있었으면 제자리로 되돌렸습니다 (새 부분 설치는 foothold-robot.failed-* 로 보존). 새 설치였다면 실행하지 마세요.', file=sys.stderr)

@@ -70,4 +70,7 @@ def checked_bundle(bundle):
             raise ValueError('wheel differs from reviewed PyPI lock')
     if {p.name for p in (bundle/'wheels').iterdir()} != {r['filename'] for r in lock['wheels']}:
         raise ValueError('unexpected wheel input')
+    for row in lock.get('models', []):
+        if entries.get(row['path']) != row['sha256']:
+            raise ValueError('voice model differs from reviewed lock')
     return arm, lock
