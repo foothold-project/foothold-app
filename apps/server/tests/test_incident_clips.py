@@ -408,3 +408,78 @@ def test_recorder_waits_for_five_seconds_of_joints_before_encoding(monkeypatch, 
     assert (saved == []) is waits
     if waits:
         assert item.handle is not None
+
+
+@pytest.mark.parametrize('camera_last_s, want', [(4.18, 'joint_replay'), (4.8, 'go2_front')])
+def test_front_camera_short_of_five_seconds_falls_back_to_joints(monkeypatch, tmp_path, camera_last_s, want):
+    """Codex 12/05 21:42 막음 A (Go2 X 63145 재현): 관절은 +5 초까지, 앞 카메라는 +4.18 초까지면 앞 카메라 꼬리 +4.38 초를
+    싣지 않고 +5 초에 닿는 관절 그림을 싣는다. 앞 카메라가 +5 초에 닿으면 그대로 앞 카메라."""
+    from apps.server.fh_server import incident_capture as I
+    at = datetime(2026, 12, 5, 21, 0, 0, tzinfo=timezone.utc)
+    robot = SimpleNamespace(id='r', org_id='o', simulation=False)
+
+    class DB:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def get(self, model, key): return robot
+    monkeypatch.setattr(I, 'world_of', lambda r: None)
+    kept = []
+
+    def fake_video(directory, name):
+        video = Path(directory) / name
+        video.write_bytes(b'v')
+        return video
+    monkeypatch.setattr(I, 'render_joints', lambda cfg, ffmpeg, world, frames, directory: fake_video(directory, 'render.mp4'))
+    monkeypatch.setattr(I, 'encode_camera', lambda ffmpeg, shots, directory:
+                        (fake_video(directory, 'camera.mp4'), shots[-1][0] + I.FRAME_INTERVAL))
+    monkeypatch.setattr(I, 'retain_video', lambda root, rb, ev, video, source, first, stop, recovered: kept.append((source, stop)))
+    monkeypatch.setattr(I, 'retain_joints', lambda *a: None)
+    monkeypatch.setattr(I, 'retained_dir', lambda root, ev: tmp_path)
+    monkeypatch.setattr(I, 'poster', lambda *a: None)
+    monkeypatch.setattr(I, 'keep_scene', lambda *a: None)
+    ev = SimpleNamespace(id=63145, robot_id=uuid4(), org_id='o', at=at, code='ROBOT_COLLISION')
+    item = I.Pending(ev, at + I.POST)
+    joints = [(at + timedelta(seconds=k / 10), [0.] * 12, [0, 0, .3], [1, 0, 0, 0], None, None) for k in range(-110, 51)]
+    camera = I.CameraBuffer()
+    stamps = [-10 + k * .2 for k in range(int((camera_last_s + 10) / .2) + 1)]
+    for s in stamps[:-1] + [camera_last_s]:
+        camera.frame(at + timedelta(seconds=s), b'j', (640, 480))
+    assert I.write_clip(lambda: DB(), str(tmp_path), 'ffmpeg', ('py', 'sim'), item, camera, joints) == want
+    source, stop = kept[0]
+    assert (stop - at).total_seconds() >= 5.0
+
+
+@pytest.mark.parametrize('camera_age_s, waits', [(.5, True), (4., False)])
+def test_recorder_waits_for_the_front_camera_to_reach_five_seconds(monkeypatch, tmp_path, camera_age_s, waits):
+    """막음 A: 관절은 +5 초까지 왔어도 앞 카메라가 아직 들어오는 중에 +5 초에 못 미치면 인코딩을 미룬다 (LATE_WAIT 한도).
+    카메라가 끊겼으면 기다리지 않는다 (write_clip 이 관절 그림으로 간다)."""
+    import asyncio
+    from apps.server.fh_server import incident_capture as I
+    at = datetime(2026, 12, 5, 21, 0, 0, tzinfo=timezone.utc)
+    rid = uuid4()
+    camera_last = at + timedelta(seconds=4.18)
+    clock = camera_last + timedelta(seconds=camera_age_s)
+    monkeypatch.setattr(I, 'now', lambda: clock)
+    saved = []
+
+    async def run():
+        recorder = I.IncidentRecorder(str(tmp_path), 'o', 'ffmpeg', None)
+        try:
+            recorder.save = lambda item, camera, joints: asyncio.sleep(0, saved.append(camera))
+            recorder.joints[str(rid)] = [(at + timedelta(seconds=k / 10), [0.] * 12, [0, 0, .3], [1, 0, 0, 0], None, None)
+                                         for k in range(-50, 61)]
+            camera = recorder.cameras[str(rid)] = I.CameraBuffer()
+            camera.frame(at, b'j', (640, 480))
+            camera.frame(camera_last, b'j', (640, 480))
+            ev = SimpleNamespace(id=2, robot_id=rid, org_id='o', at=at, code='ROBOT_COLLISION')
+            item = I.Pending(ev, at + I.POST)
+            recorder.pending[2] = item
+            recorder.due(2)
+            await asyncio.sleep(0)
+            return item
+        finally:
+            recorder.close()
+    item = asyncio.run(run())
+    assert (saved == []) is waits
+    if waits:
+        assert item.handle is not None

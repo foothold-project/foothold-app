@@ -234,11 +234,17 @@ def write_clip(factory, root, ffmpeg, render, item, camera, joints):
     with TemporaryDirectory(prefix='.incident-', dir=root) as directory:
         video = None
         shots = camera.between(start - timedelta(seconds=1), end) if camera is not None else []
-        if (not robot.simulation and shots and shots[0][0] <= ev.at and shots[-1][0] >= min(end, ev.at + POST) - timedelta(seconds=1)
-                and all(b[0] - a[0] <= timedelta(seconds=1) for a, b in zip(shots, shots[1:]))):
+        camera_ok = (not robot.simulation and shots and shots[0][0] <= ev.at and shots[-1][0] >= min(end, ev.at + POST) - timedelta(seconds=1)
+                     and all(b[0] - a[0] <= timedelta(seconds=1) for a, b in zip(shots, shots[1:])))
+        # H10 (Codex 12/05 21:42 막음 A): 앞 카메라가 사건 + 5 초에 못 미치면 (+4.18 초에서 끊김 → 꼬리 +4.38 초) 그 꼬리를 싣지 않고,
+        # 더 멀리 닿는 관절 그림으로 간다. 둘 다 모자라면 더 멀리 닿는 쪽.
+        camera_stop = shots[-1][0] + FRAME_INTERVAL if shots else None
+        joints_ok = render is not None and len(frames) >= 2
+        joints_stop = frames[0][0] + timedelta(seconds=len(frames) / JOINT_RATE_HZ) if frames else None
+        if camera_ok and (camera_stop >= ev.at + POST or not joints_ok or joints_stop <= camera_stop):
             video, stop = encode_camera(ffmpeg, shots, directory)
             source, first = 'go2_front', shots[0][0]
-        elif render is not None and len(frames) >= 2:
+        elif joints_ok:
             video = render_joints(render, ffmpeg, robot.world, frames, directory)
             source, first = ('simulation_camera' if robot.simulation else 'joint_replay'), frames[0][0]
             stop = first + timedelta(seconds=len(frames) / JOINT_RATE_HZ)
@@ -469,15 +475,19 @@ class IncidentRecorder:
         rid = str(item.event.robot_id)
         ev, buffer = item.event, self.joints.get(rid)
         need = max(item.recovered_at + FRAME_INTERVAL, ev.at + POST) if item.recovered_at else item.end
-        if (buffer and buffer[-1][0] < need and now() - buffer[-1][0] < timedelta(seconds=3)
-                and now() < need + LATE_WAIT):
+        camera = self.cameras.get(rid)
+        shots = camera.recent if camera is not None else ()
+        if now() < need + LATE_WAIT and (
+                buffer and buffer[-1][0] < need and now() - buffer[-1][0] < timedelta(seconds=3)
+                # 앞 카메라가 고를 자료면 그것도 사건 + 5 초까지 기다린다 (막음 A). 끊긴 카메라는 기다리지 않고 관절로 간다.
+                or shots and shots[-1][0] + FRAME_INTERVAL < ev.at + POST and now() - shots[-1][0] < timedelta(seconds=3)):
             # H10 (사건 뒤 최소 5 초): 로봇 상태가 아직 들어오는데 끝까지 오지 않았으면 기다린다. 끊긴 로봇은 있는 데까지.
             item.handle = asyncio.get_running_loop().call_later(1, self.due, event_id)
             return
         self.pending.pop(event_id, None)
         joints = list(self.joints.get(rid, ()))
         item.places = list(self.places.get(rid, ()))
-        task = asyncio.create_task(self.save(item, self.cameras.get(rid), joints))
+        task = asyncio.create_task(self.save(item, camera, joints))
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
 
