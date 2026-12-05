@@ -26,6 +26,7 @@ const scanAddr = async (f = 'f1') => { const was = location.href; history.replac
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+import { rt } from '../rt';
 const LEE: User = { id: 'o1', username: 'lee', display_name: '이운영', role: 'OPERATOR', locked: false, robot_ids: ['r-a'], created_at: '2026-10-19T00:00:00Z' };
 let allowed = true, sim = false;
 const robot = (): RobotSummary => ({ id: 'r-a', name: 'Go2-A', model: 'unitree_go2', owner: { id: LEE.id, display_name: LEE.display_name }, simulation: sim, server_drive_allowed: allowed,
@@ -103,7 +104,8 @@ async function open(take = true) {
     w.recv({ t: 'reply', id: m.id, ok: true });
     if (m.t === 'lease.take') { w.recv(lease('r-a', { id: LEE.id, name: LEE.display_name }, `L${m.id}`)); w.recv({ t: 'lease.result', robot: 'r-a', request_id: null, result: 'ACCEPTED' }); }
   };
-  if (take) { await click($('[data-scan-drive="take"]')); expect($('[data-scan-drive="mine"]')).toBeTruthy(); }
+  // 「조종 시작」 단추는 뺌(팀장 12/05 18:11) · 시험은 조종권을 먼저 쥔 상태(로봇 탭에서 잡고 온 것과 같은 rt 길)
+  if (take) { act(() => rt.take('r-a', false, LEE.id)); await flush(); expect($('[data-scan-cam][data-mine]')).toBeTruthy(); }
   return w;
 }
 const gaitSent = (w: FakeWS) => w.of('gait').map((m) => m.gait);
@@ -274,9 +276,18 @@ describe('W132 실시간 · 저장 · GLIM · 실패', () => {
     expect($('[data-u7="u7_8_process"]')).toBeNull();   // 실시간 지도(v2) 를 엶 · 실패 섬에 머물지 않음
   });
 
-  it('스캔 화면 뒤에 예전 시안 스캔 그림(더미 지도)을 깔지 않음(팀장 12/04)', async () => {
+  it('스캔 전에는 시안 스캔 그림을 바탕에 깔고(팀장 12/05 18:11), 스캔이 시작되면 바탕 없이 받은 점만(팀장 12/04)', async () => {
     serve(() => null);
     await open(false); await flush();
+    expect($('[data-scan-backdrop="map"]')).toBeTruthy();
+    expect($('[data-scan-backdrop="3d"]')).toBeTruthy();
+  });
+
+  it('스캔 중(RUNNING)에는 바탕 그림 없이 받은 점만(팀장 12/04 · 168522963 그대로)', async () => {
+    gait = { gait: 'classic', available: ['classic'] };
+    serve(() => prog('RUNNING'));
+    await open();
+    expect($('[data-scan-view] .tl')!.textContent).toBe('실시간 스캔 중');
     expect($('[data-scan-backdrop]')).toBeNull();
   });
 

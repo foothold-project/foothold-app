@@ -160,4 +160,18 @@ describe('W26 시뮬 로봇 만들기 = 승인 시안 #9', () => {
     expect(body).toHaveProperty('auto_name', true);
     expect(api.saveRobot).not.toHaveBeenCalled();
   });
+  it('왼쪽 큰 지도: 좌클릭으로 찍은 출발점은 빈 곳 우클릭으로 지워짐(임무 지도와 같은 경험 · 팀장 12/05 18:11) · 브라우저 차림 막음', async () => {
+    const start = await openSim();
+    act(() => $('[data-sim-board] image')!.dispatchEvent(new Event('load')));
+    const board = $<SVGSVGElement>('[data-sim-board] svg[aria-label="시작 자리 찍기"]')!;
+    board.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 80, right: 100, bottom: 80, x: 0, y: 0, toJSON() {} }) as DOMRect;
+    act(() => board.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 40, clientY: 40 }))); await flush();
+    expect($('[data-sim-pin]')).not.toBeNull();
+    const ctx = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 20 });
+    act(() => { board.dispatchEvent(ctx); }); await flush();
+    expect(ctx.defaultPrevented).toBe(true);
+    expect($('[data-sim-pin]')).toBeNull();
+    act(() => { $<HTMLFormElement>('form.addf-form')!.requestSubmit(); }); await flush();
+    expect(start.mock.calls[0][0]).not.toHaveProperty('start');   // 지운 뒤 = 기본 출발점
+  });
 });

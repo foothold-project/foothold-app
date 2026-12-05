@@ -29,6 +29,7 @@ const scanAddr = async (f = 'f1') => { const was = location.href; history.replac
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+import { rt } from '../rt';
 const LEE: User = { id: 'o1', username: 'lee', display_name: '이운영', role: 'OPERATOR', locked: false, robot_ids: ['r-a'], created_at: '2026-10-19T00:00:00Z' };
 let allowed = true, sim = false;
 const robot = (): RobotSummary => ({ id: 'r-a', name: 'Go2-A', model: 'unitree_go2', owner: { id: LEE.id, display_name: LEE.display_name }, simulation: sim, server_drive_allowed: allowed,
@@ -106,7 +107,8 @@ async function open(take = true) {
     w.recv({ t: 'reply', id: m.id, ok: true });
     if (m.t === 'lease.take') { w.recv(lease('r-a', { id: LEE.id, name: LEE.display_name }, `L${m.id}`)); w.recv({ t: 'lease.result', robot: 'r-a', request_id: null, result: 'ACCEPTED' }); }
   };
-  if (take) { await click($('[data-scan-drive="take"]')); expect($('[data-scan-drive="mine"]')).toBeTruthy(); }
+  // 「조종 시작」 단추는 뺌(팀장 12/05 18:11) · 시험은 조종권을 먼저 쥔 상태(로봇 탭에서 잡고 온 것과 같은 rt 길)
+  if (take) { act(() => rt.take('r-a', false, LEE.id)); await flush(); expect($('[data-scan-cam][data-mine]')).toBeTruthy(); }
   return w;
 }
 
