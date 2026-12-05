@@ -777,7 +777,7 @@ def log(factory, org_id, code, robot_id, user_id, at, **data):
                                 user_id=user_id, at=at, data=dict(data, action=data.get('reason')))))
 
 
-CHARGE_PCT_PER_H = 43.75  # 시뮬 충전 속도: apps/simagent/vitals.mjs CHARGER 3.5 A / 8 Ah
+CHARGE_PCT_PER_H = 100 * 6.4 / 8.0  # 시뮬 충전 속도 80 %/h (0→100 75 분 · 팀장 12/05) = apps/simagent/vitals.mjs CHARGER = simulation.CHARGE_PCT_PER_H
 CHARGE_STEP = timedelta(minutes=5)
 READY_PCT = 80.0  # 자동 충전을 편성 순찰 칸 앞에서 끊어도 되는 배터리 (순찰 한 번 · 80 분 걷기 넉넉)
 

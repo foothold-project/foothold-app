@@ -126,10 +126,11 @@ class Relay:
 # Charging while off (S16b, 11/29): Go2 X charges only with the battery out, so the time a sim was off counts as
 # charging time. Only a confirmed stop counts (a SIM_ROBOT_REMOVED of that body at or after its last report, less
 # STOP_MATCH_S for the stop logged before the link closed): AGENT_DISCONNECTED is a link loss, the body may have kept
-# running, so with only that no charge is added (Codex P2, d80b7259). Charging on the standard charger 33.6 V 3.5 A into the 8000 mAh pack: 100 x 3.5 / 8 = 43.75 %/h.
+# running, so with only that no charge is added (Codex P2, d80b7259). Charging into the 8000 mAh pack at 6.4 A: 100 x 6.4 / 8 = 80 %/h, 0 -> 100 in 75 min (lead 12/05 14:4x: a real
+# charge is full in 1 h ~ 1 h 30, the middle taken; the standard 3.5 A charger spec gave 2.3 h).
 # Same values as apps/simagent/vitals.mjs CHARGER (test_sim_vitals_resume checks they match). Source:
-# MAI_UNIVERSE/03_PROJECTS/doyak-final/01_research/_raw/procurement/hwp2025.txt «Charger standard (33.6V 3.5A)».
-CHARGE_PCT_PER_H = 100 * 3.5 / 8.0
+# lead 12/05 14:4x (see vitals.mjs CHARGER).
+CHARGE_PCT_PER_H = 100 * 6.4 / 8.0
 STOP_MATCH_S = 60
 ADJUSTED = 'SIM_VITALS_ADJUSTED'  # restart adjust (mai 결정 80): charge counts only after its own time (max below)
 VITALS_CODES = ('AGENT_DISCONNECTED', ADJUSTED)

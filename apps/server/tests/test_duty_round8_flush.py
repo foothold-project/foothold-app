@@ -62,7 +62,7 @@ def test_charge_off_commit_crosses_claim(demo, seeded, monkeypatch):
 
     with agent_ws(client, seeded, 'mine') as ws:
         ws.send_json(hello())
-        a = Worker(ws, soc=25., floor=where)
+        a = Worker(ws, soc=10., floor=where)   # 80 %/h: 10 % 에서 80 % 는 10:52 = 10:50 칸 뒤라 충전 칸이 그 칸을 덮음 (test_duty_round6 와 같음)
         tick(client, sched, a, n=3)
         assert [f['on'] for f in a.seen if f['t'] == 'sim.charge'][-1] is True
         clock[0] = due - timedelta(seconds=2)

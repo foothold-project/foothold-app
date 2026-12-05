@@ -559,7 +559,7 @@ def test_site_location_reads_the_yard_projection_without_freshness():
 
 
 def test_charge_minutes_follow_the_sim_charger():
-    assert shift.charge_minutes(25) == timedelta(minutes=100)  # 70 % / 43.75 %/h = 96 분 -> 100 분
+    assert shift.charge_minutes(25) == timedelta(minutes=55)  # 70 % / 80 %/h = 52.5 분 -> 55 분 (팀장 12/05 충전 속도)
     assert shift.charge_minutes(94) == timedelta(minutes=10)
 
 
@@ -610,7 +610,7 @@ def test_low_battery_skip_goes_to_standby_and_the_robot_charges(demo, seeded):
         assert next(f for f in b.seen if f.get('t') == 'run.start')['start_from'] == 0
         charges = [s for s in slots(seeded) if s[1].startswith('자동 충전')]
         assert len(charges) == 1 and charges[0][0] == seeded['robots']['mine']
-        assert charges[0][5] - charges[0][4] == timedelta(minutes=100)
+        assert charges[0][5] - charges[0][4] == timedelta(minutes=55)   # 25 → 95 % 를 80 %/h = 52.5 분 → 55 분
         assert any(f.get('t') == 'sim.charge' and f.get('on') is True for f in a.seen)  # 충전기가 켜졌다
         # 다음 순찰 (10:40) 은 충전 칸 안: 30 % 를 넘었어도 나가지 않고 대기조로 간다
         b.run = {**b.run, 'status': 'COMPLETED', 'progress': {'done': 3, 'total': 3}}

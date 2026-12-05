@@ -34,9 +34,9 @@ def test_recorded_soc_plus_charge_since_the_confirmed_stop(context, seeded):
         'battery_soc': 10.0, 'joint_temp_c': [30] * 12, 'state_age_s': 0}})
     removed(client, seeded, rid, ago_s=3600)
     dry = adjust(client, seeded, rid, dry_run=True)
-    assert dry['before'] == 10.0 and 53.75 <= dry['after'] < 53.95 and not marks(client, rid)  # dry-run writes nothing
+    assert dry['before'] == 10.0 and 90 <= dry['after'] < 90.2 and not marks(client, rid)  # dry-run writes nothing
     row = adjust(client, seeded, rid)
-    assert row['before'] == 10.0 and 53.75 <= row['after'] < 53.95 and row['applied'] is True
+    assert row['before'] == 10.0 and 90 <= row['after'] < 90.2 and row['applied'] is True
     [mark] = marks(client, rid)
     assert mark.data['reason'] == 'restart_adjust' and mark.data['after'] == row['after']
     vitals = start(client, cfg, rid)
@@ -60,7 +60,7 @@ def test_running_twice_applies_once(context, seeded):
     removed(client, seeded, rid, ago_s=1800)
     first = adjust(client, seeded, rid)
     second = adjust(client, seeded, rid)
-    assert 21.875 <= first['after'] < 22.0 and first['applied'] is True
+    assert 40 <= first['after'] < 40.1 and first['applied'] is True   # 30 분 × 80 %/h
     assert second['applied'] is False and second['after'] == first['after']
     assert len(marks(client, rid)) == 1
     assert start(client, cfg, rid)['battery_soc'] == first['after']

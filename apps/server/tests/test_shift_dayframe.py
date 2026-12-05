@@ -4,7 +4,7 @@
 8830 12/03 12:07 팀장 「근무조 8 대가 배터리 0 으로 서 있다」 의 되풀이 막기 시험. 실제 앱 · 실제 PostgreSQL ·
 가짜 에이전트 소켓 둘 (mine = 주간 조, theirs = 야간 조) · 시뮬 배터리 모형 (apps/simagent/vitals.mjs 상수):
   서 있음 38.8 W = 16.4 %/h (BATTERY.standbyW) · 걷기 약 38 %/h (가정: 서 있음 + 걷기 관절 일 약 50 W) ·
-  충전 43.75 %/h (CHARGER 3.5 A / 8 Ah, 충전 중 몸 전력 없음).
+  충전 80 %/h (CHARGER 6.4 A / 8 Ah · 팀장 12/05 0→100 75 분, 충전 중 몸 전력 없음).
 FH_DAYFRAME_OUT 에 경로를 주면 사건 · 칸 · 30 분마다 배터리를 JSON 으로 남긴다 (보고 그림용).
 
 현실 사건 모의 (sim_events.py, 팀장 12/02 14:52 · 04:20): 같은 하루를 사건 비율 10 % 로 다시 돌린다. 몸 (Body) 은 시뮬
@@ -33,7 +33,7 @@ from apps.server.fh_server import sim_events
 
 KST = ZoneInfo('Asia/Seoul')
 STEP = timedelta(seconds=30)
-WALK_PCT_H, STAND_PCT_H, CHARGE_PCT_H = 38.0, 38.8 / 236.8 * 100, 43.75
+WALK_PCT_H, STAND_PCT_H, CHARGE_PCT_H = 38.0, 38.8 / 236.8 * 100, 80.0
 PATROL = timedelta(minutes=25)
 DOCK = (50.0, 0.0)
 HIP_TAU_S = 3050  # apps/simagent/vitals.mjs THERMAL.hip.tauS
