@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { check, fillAssets, fillRenders, readManifest } from '../../scripts/public-assets.mjs';
+import { check, fillAssets, fillRenders, readManifest, readPicks } from '../../scripts/public-assets.mjs';
 
 const dirs = [];
 const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'fh-pub-')); dirs.push(d); return d; };
@@ -39,5 +39,20 @@ describe('공개 자산 매니페스트', () => {
     expect(check(dist, [])).toEqual(['없음 map-renders/m.color.glb']);
     put(renders, 'm.color.glb', 'glTF'); fillRenders(dist, renders);
     expect(check(dist, [])).toEqual([]);
+  });
+  it('큰 칸 각도 그림(pick)은 팀장이 정한 해시와 같아야 함 · 옛 각도 그림으로 바뀌면 잡음 (12/05 16:10)', () => {
+    const l = readPicks();
+    expect(l).toHaveLength(8);
+    expect(l.find((x) => x.vid === 'd0ec24f0-a2b9-4ba5-80e2-ce557196e03a')?.file).toBe('factory_kr__l1.pick.webp');
+    const dist = tmp(), renders = tmp(), picks = [{ hash: h('new'), vid: 'v1', file: 'p.pick.webp' }];
+    put(renders, 'index.json', JSON.stringify({ v1: { top: 't.webp', pick: 'p.pick.webp' }, v9: { top: 't.webp' } })); put(renders, 't.webp', '1');
+    fillRenders(dist, renders);
+    expect(check(dist, [], picks)).toEqual(['없음 map-renders/p.pick.webp']);
+    put(renders, 'p.pick.webp', 'old'); fillRenders(dist, renders);
+    expect(check(dist, [], picks)).toEqual(['큰 칸 각도 다름 map-renders/p.pick.webp (팀장 12/04 05:06 정한 각도)']);
+    put(renders, 'p.pick.webp', 'new'); fillRenders(dist, renders);
+    expect(check(dist, [], picks)).toEqual([]);
+    put(renders, 'index.json', JSON.stringify({ v1: { top: 't.webp' } })); fillRenders(dist, renders);
+    expect(check(dist, [], picks)).toEqual(['큰 칸 그림 다름 v1 (없음 · 정한 것 p.pick.webp)']);
   });
 });

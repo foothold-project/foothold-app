@@ -423,7 +423,7 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
   // 머리 「지도 N 개」(시안 u7_1 「지도 8 개」 = 왼쪽 줄 오른쪽 수의 합) = 지도 탭에 보이는 현장들의 판(승인 판)이 있는 층 수
   const maps = rail.reduce((a, g) => a + g.rows.reduce((b, x) => b + x.n, 0), 0);
   const [no3, setNo3] = useState(''), [why, setWhy] = useState('');
-  // 큰 칸 = 고르기 칸 꼴 렌더(pick · 1층 비스듬 카메라 그대로 판 전체 · 판 윗선이 칸 위 · 공동구는 걷는 길 로봇 눈높이, 팀장 12/03 22:30) · 없으면 퍼스펙 · 없으면 지금 3D 자산
+  // 큰 칸 = 고르기 칸 꼴 렌더(pick · 팀장 12/04 05:06 「지도 열기 3D 보기」 각도 · 정북 42° · 공동구는 걷는 길 로봇 눈높이 · 그림을 바꾸지 말 것, 12/05 질책) · 없으면 퍼스펙 · 없으면 지금 3D 자산
   // 되돌린 판(copied_from_id)은 되돌린 대상 판 렌더를 이어 씀(map-version 35cf588fe)
   const pick = useRender(v?.id, 'pick', v?.copied_from_id), pers = useRender(v?.id, 'persp', v?.copied_from_id), persp = pick === null || pers === null ? null : pick ?? pers;
   const cells = useVoxelCloud(v && voxelOf(v) && persp === undefined ? v.id : undefined);   // 렌더 없는 3D 지도 파일 판 = 서버 칸 점(지도 다듬기 28)
