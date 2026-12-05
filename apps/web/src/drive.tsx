@@ -367,9 +367,11 @@ function Screen(c: Ctx) {
   // 폰 4 판 작은 칸 보기(팀장 12/03 07:48 · PC f09e58b89 와 같은 규칙): 큰 칸은 늘 카메라 기본 · 고르개는 작은 칸만 고름 · 작은 칸 누름 = 맞바꿈
   const [subPick, setSubPick] = useState<P4Sub | null>(null), [modeOpen, setModeOpen] = useState(false);
   // 4 판 작은 칸 보기(mai 09:05): 3D 는 늘(지도 없는 로봇도 · PC 로봇 탭 뒤 2 m 3D) · 라이다는 3D 점 판(바닥 · 모형 · 빈 칸 없음) · 깊이는 서버가 보내는 실기만 · 지도는 승인 판이 있을 때만
-  const subHas: P4Sub[] = (['lidar', 'depth', 'map', '3d'] as P4Sub[]).filter((v) => (v !== 'map' || !noMap) && (v !== 'depth' || !r.sim));
+  // 깊이 = 시뮬도(PC 로봇 탭과 같은 몸 깊이 · 점검 1946) · 지도 = 임무 전이라도 로봇이 선 승인 판이 있으면(PC 임무 전 지도와 같음 · 점검 1946)
+  const atMap = !!(l.state?.location ?? r.location)?.map_version_id;
+  const subHas: P4Sub[] = (['lidar', 'depth', 'map', '3d'] as P4Sub[]).filter((v) => v !== 'map' || !noMap || atMap);
   const subv: P4Sub = subPick && subHas.includes(subPick) ? subPick : '3d';
-  const fs = { rgb: useDriveFeed(r.id, 'rgb', see, !!r.sim, r.demo === true), lidar: useDriveFeed(r.id, 'lidar', see, !!r.sim, r.demo === true), depth: useDepthFeed(r.id, see && (view === 'depth' || (PHONE_V4.on && subv === 'depth' && view === 'rgb')), !!r.sim, r.demo === true) };
+  const fs = { rgb: useDriveFeed(r.id, 'rgb', see, !!r.sim, r.demo === true), lidar: useDriveFeed(r.id, 'lidar', see, !!r.sim, r.demo === true), depth: useDepthFeed(r.id, see && (!r.sim || view === 'depth' || (PHONE_V4.on && subv === 'depth' && view === 'rgb')), !!r.sim, r.demo === true) };   // 실기 = 라이다 · 깊이 늘 받음(RB13 · 작은 칸에 무엇을 골랐든)
   useFeedClock(see);   // 시뮬은 drivemedia simMedia 가 켜질 때만(S9)   // 판이 멈춰도(소켓은 열림) 2 초 뒤 «마지막 그림» — PC 와 같은 시계
   const [mview, setMview] = useState<MapSight>('follow'), [fit, setFit] = useState(true), [can3, setCan3] = useState(false);   // fit = 처음 열 때 맞춤(로봇 · 길 · 지점 · 출입 금지가 다 들어옴 · 조정 15:32) · 고르개를 누르면 끝   // 바탕 지도 시점(시안 u1_1 왼쪽 고르개) · can3 = 이 판을 현장 3D 로 그릴 수 있음(MissionMap on3d). 3D 인데 현장 3D 가 없으면 라이다 3D(W80 · GATE 5553bd8e)
   const [ask, setAsk] = useState<string | null>(null);   // 시나리오 일시정지 확인창(F-TO-03, 03 §2 U10) = 그 창을 연 임무 run_id(다른 임무 B 에는 다시 뜨지 않음 · Codex P2 17:30)
@@ -687,6 +689,8 @@ function Screen(c: Ctx) {
   // 폰 5 판(팀장 12/03 12:07 1번 「기존 임무 화면 그대로」): 4 판이 끈 임무 지도(시안 u1_1 · u1_11 · u1_12 · u1_15)를 되살림 · 임무 중이고 내가 조종 중이 아니면 지도
   const light = themeLight && (PHONE_V4.on || mapBig);   // 시안 u1_2~u1_9: 영상 위 조작부는 어두운 유리, 큰 지도는 기기 테마 · 폰 4 판은 카메라 위도 고른 밝기(시안 d1 밝음 = 흰 유리)
   const home = useHomeMap(r.id, loc, mapBig && !mapRun), trail = useTrail(r.id, loc);
+  // 길게 누른 목표점(큰 지도 · 큰 라이다 3D · 큰 3D 같은 길 · PC 우클릭과 같은 judgePick · sendGoal · 점검 1946 「폰 라이다 · 3D 목표 0 건」)
+  const goalG = { robot: r.id, mine, say, lease: () => say(holderOf(r) ? PEEK_TAKE : PEEK_START) };
   const lidarOn = see && fs.lidar.n > 0;
   // 빈 상태 카드 = 지도 탭 빈 층과 같은 map 그림만(팀장 12:29 같은 그림 · W165). 글 없음(W171 · 빈 상태 글 금지) · 읽기 도구에는 「지도 없음」
   // 스캔 겹 · 고르기가 떠 있는 동안(scanOn)은 빈 상태 카드 없이 바탕만: 쌓이는 지도는 겹의 작은 지도 칸(W153 · mai 08:30 · 빈 상태 글 금지)
@@ -698,7 +702,7 @@ function Screen(c: Ctx) {
   const u1 = <div className={`proto pv u1d${light ? ' light' : ''}${PHONE_V4.on ? ' p4d' : ''}`} data-u1d data-u1-camera={!mapBig ? '' : undefined} data-stop-held={stopHeld ? '' : undefined} data-mission={mrun ? '' : undefined} data-map-big={mapBig ? '' : undefined} data-scan-on={scanOn ? '' : undefined} data-fold={fold ? '' : undefined}>
     {mapBig && <div className="u1-bigmap" data-u1-bigmap>
       <MissionMap m={mapRun ? mis : home} run={mapRun} pose={loc} view={fit && mview === 'follow' ? 'fit' : mview} fallback={mapNone} on3d={setCan3} name={r.name} trail={trail}
-        goal={{ robot: r.id, mine, say, lease: () => say(holderOf(r) ? PEEK_TAKE : PEEK_START) }} />
+        goal={goalG} />
       {/* 3D(시안 u1_12): 판이 공장 현장 좌표이고 WebGL · 모형이 되면 현장 3D(MissionMap 안). 아니면 라이다 3D(로봇 탭과 같은 Lidar3D · 뒤 2 m · 한 손가락 돌기 · 두 손가락 확대 · 「뒤 2 m」 복귀) */}
       {mview === '3d' && !can3 && <div className="u1-l3" data-u1-lidar3d><LidarMap feed={fs.lidar} empty="" start="3d" bare real={!r.sim} />{lidarOn && <div className="g toast" data-two-finger><svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /></svg>한 손가락으로 돌리기</div>}</div>}   {/* 점이 없으면 점 없는 판(바닥 · 모형)만 · 글 없음(W171) */}
     </div>}
@@ -739,12 +743,14 @@ function Screen(c: Ctx) {
     {PHONE_V4.on ? <>
       {!l.releasing && real && view === 'rgb' && !mapBig && <button type="button" className="g dk mm dv-mini p4-sub" aria-label={`${P4_SUBS[subv]} 크게`}
         data-u1-mini-lidar={subv === 'lidar' || undefined} data-u1-mini-depth={subv === 'depth' || undefined} data-u1-mini-map={subv === 'map' || undefined} data-u1-mini-3d={subv === '3d' || undefined} onClick={() => setView(subv)}>
-        {subv === 'depth' ? <Video fs={fs} depth small /> : subv === 'lidar' ? <Lidar4 fs={fs} sim={!!r.sim} small /> : subv === '3d' ? <View3D c={c} r={r} /> : <MapView fs={fs} site={{ c, r }} />}
+        {subv === 'depth' ? r.sim ? <Depth4 fs={fs} c={c} r={r} small /> : <Video fs={fs} depth small /> : subv === 'lidar' ? <Lidar4 fs={fs} sim={!!r.sim} small /> : subv === '3d' ? <View3D c={c} r={r} /> : <MapView fs={fs} site={{ c, r }} />}
         <span className="sl" aria-hidden="true">{`${P4_SUBS[subv]} · 누르면 크게`}</span></button>}
       {!l.releasing && real && view !== 'rgb' && <button type="button" className="g dk mm dv-mini p4-sub" aria-label="카메라 크게" data-u1-mini-cam onClick={() => setView('rgb')}>
         <CamView fs={fs} c={c} r={r} small bright={down} /><span className="sl" aria-hidden="true">카메라 · 누르면 크게</span></button>}
       {!l.releasing && real && !mapBig && <SubPick cur={subv} light={light} has={subHas}
-        pick={(v) => { setSubPick(v); if (view !== 'rgb') setView('rgb'); }} />}</>
+        pick={(v) => { setSubPick(v); if (view !== 'rgb') setView('rgb'); }} />}
+      {/* MB21(팀장 11/29 05:24 「'앞 카메라'가 있었는데 빠졌네, 다시 넣어」): 큰 칸이 카메라일 때 이름 표지 · 작은 칸 고르개 아래 */}
+      {real && view === 'rgb' && !mapBig && <span className="g dk u1-vtag" data-u1-vtag>앞 카메라</span>}</>
     : <>    {!l.releasing && !mapBig && view !== 'lidar' && noMap && real && hasPicture(fs.lidar) && <button type="button" className="g dk mm dv-mini" style={{ left: '12px', top: '64px', width: '140px', height: '96px', borderRadius: '16px', overflow: 'hidden', padding: 0 }}
       aria-label="라이다 크게" data-u1-mini-lidar onClick={() => setView('lidar')}><MapView fs={fs} /></button>}
     {!l.releasing && drv && (view === 'map' || view === 'lidar') && real && <button type="button" className="g dk mm dv-mini" style={{ left: '12px', top: '64px', width: '140px', height: '96px', borderRadius: '16px', overflow: 'hidden', padding: 0 }}
@@ -894,7 +900,7 @@ function Screen(c: Ctx) {
   return <section className="dv ph" style={{ flexBasis: '100%' }} aria-label="조종" onContextMenu={(e) => e.preventDefault()}>
     <div className="dv-body">
       <div className={`dv-stage ${view}`}>
-        {view === 'map' ? null : view === '3d' ? <View3D c={c} r={r} /> : view === 'lidar' ? PHONE_V4.on && real ? <Lidar4 fs={fs} sim={!!r.sim} /> : <MapView fs={real ? fs : null} big /> : view === 'rgb' ? <CamView fs={real ? fs : null} c={c} r={r} bright={down} /> : <Video fs={real ? fs : null} depth bright={down} />}{/* 지도 큰 보기는 u1 바탕 층(u1-bigmap · W80) */}
+        {view === 'map' ? null : view === '3d' ? <View3D c={c} r={r} g={goalG} /> : view === 'lidar' ? PHONE_V4.on && real ? <Lidar4 fs={fs} sim={!!r.sim} site={{ c, r, g: goalG }} /> : <MapView fs={real ? fs : null} big /> : view === 'rgb' ? <CamView fs={real ? fs : null} c={c} r={r} bright={down} /> : r.sim && real ? <Depth4 fs={fs} c={c} r={r} /> : <Video fs={real ? fs : null} depth bright={down} />}{/* 지도 큰 보기는 u1 바탕 층(u1-bigmap · W80) */}
         {u1}
         {c.scan}{/* 지도 스캔 겹(시안 u14_2): 단추 겹(.u1d)과 같은 z 1 이라 그 뒤에 두어 위에 보이고 누름도 받음(W148 · 큰 바탕 지도 u1-bigmap 이 덮던 것) · 조종권 요청 창보다 아래 */}
         {check && <div className="u1-check" data-u1-check style={{ position: 'absolute', inset: 0, zIndex: 70 }}><PhoneCheck r={r} server={!down} again={() => rt.reconnect()} back={() => setCheck(false)} /></div>}{/* 정지(머리 겹 z 80)는 그 위 그대로 */}
@@ -940,16 +946,30 @@ function CamView({ fs, c, r, small, bright }: { fs: Fs | null; c: Ctx; r: Robot;
   return want && C ? <div className="dv-video p4-simview" style={{ position: 'absolute', inset: 0 }} data-u1-camera-sim><C c={c} r={r} none={v} /></div> : v;
 }
 /** 4 판 라이다 칸: PC 로봇 탭 라이다 칸과 같은 3D 점 판(바닥 · 로봇 모형 · 점이 없어도 판은 그림) */
-function Lidar4({ fs, sim, small }: { fs: Fs; sim: boolean; small?: boolean }) {
-  return <div className="dv-video p4-lidar" style={{ position: 'absolute', inset: 0 }}><LidarMap feed={fs.lidar} real={!sim} empty="" bare compact={small} rear={false} wide={!small} /></div>;
+/** 폰 시뮬 깊이 칸(robotu4 PhoneDepth · 나중에 받음 · PC 깊이 칸과 같은 시뮬 몸 깊이) */
+type PhoneDepthT = typeof import('./screens/u4/robotu4').PhoneDepth;
+let phoneDepth: PhoneDepthT | null = null;
+function Depth4({ fs, c, r, small }: { fs: Fs; c: Ctx; r: Robot; small?: boolean }) {
+  const [C, setC] = useState<PhoneDepthT | null>(() => phoneDepth);
+  useEffect(() => { if (!C) import('./screens/u4/robotu4').then((m) => { phoneDepth = m.PhoneDepth; setC(() => m.PhoneDepth); }, () => {}); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  return C ? <div className="dv-video p4-depth" style={{ position: 'absolute', inset: 0 }} data-u1-depth-sim><C c={c} r={r} fs={fs} big={!small} /></div> : <Video fs={fs} depth small={small} />;
+}
+type PhoneG = { robot: string; mine: boolean; say: (m: string) => void; lease: () => void };
+type PhoneLidarT = typeof import('./screens/u4/robotu4').PhoneLidar;
+let phoneLidar: PhoneLidarT | null = null;
+function Lidar4({ fs, sim, small, site }: { fs: Fs; sim: boolean; small?: boolean; /** 큰 칸 길게 누름 목표점(robotu4 PhoneLidar · 로봇 위치 판으로 judgePick) */ site?: { c: Ctx; r: Robot; g: PhoneG } }) {
+  const [C, setC] = useState<PhoneLidarT | null>(() => phoneLidar);
+  useEffect(() => { if (site && !C) import('./screens/u4/robotu4').then((m) => { phoneLidar = m.PhoneLidar; setC(() => m.PhoneLidar); }, () => {}); }, [!!site]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return <div className="dv-video p4-lidar" style={{ position: 'absolute', inset: 0 }}>{site && C ? <C c={site.c} r={site.r} g={site.g} feed={fs.lidar} />
+    : <LidarMap feed={fs.lidar} real={!sim} empty="" bare compact={small} rear={false} wide={!small} />}</div>;
 }
 /** 4 판 「3D」 칸(robotu4 Phone3D · 나중에 받음) */
 type Phone3DT = typeof import('./screens/u4/robotu4').Phone3D;
 let phone3d: Phone3DT | null = null;
-function View3D({ c, r }: { c: Ctx; r: Robot }) {
+function View3D({ c, r, g }: { c: Ctx; r: Robot; g?: PhoneG }) {
   const [C, setC] = useState<Phone3DT | null>(() => phone3d);
   useEffect(() => { if (!C) import('./screens/u4/robotu4').then((m) => { phone3d = m.Phone3D; setC(() => m.Phone3D); }, () => {}); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
-  return <div className="dv-video p4-3d" style={{ position: 'absolute', inset: 0 }} data-u1-3d>{C && <C c={c} r={r} />}</div>;
+  return <div className="dv-video p4-3d" style={{ position: 'absolute', inset: 0 }} data-u1-3d>{C && <C c={c} r={r} g={g} />}</div>;
 }
 function MapView({ fs, big, site }: { fs: Fs | null; big?: boolean; site?: { c: Ctx; r: Robot } }) {
   const Mini = useSiteMini(!!fs && !big && !!site);

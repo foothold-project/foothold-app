@@ -4,7 +4,10 @@ MAX_TURN_RATE = 2.5
 ALLOWED = frozenset({(0., 0., 0.), (1.5, 0., 0.), (-1.5, 0., 0.),
                      (0., 1., 0.), (0., -1., 0.)}
                     | {(vx, 0., wz) for vx in (0., 1.5)
-                       for wz in (-MAX_TURN_RATE, -.5, .5, MAX_TURN_RATE)})
+                       for wz in (-MAX_TURN_RATE, -.5, .5, MAX_TURN_RATE)}
+                    # 팀장 12/05 19:46 「실기와 앱을 붙였을 때 되게」: 대각선 (앞 · 뒤 + 옆걸음) 을 시뮬처럼 두 축 함께.
+                    # 값은 이 표의 앞뒤 1.5 · 옆 1 그대로 (새 속도 없음). 조직 real_* 상한 · 빠른 조종 끔은 within_caps 가 그대로 좁힌다
+                    | {(vx, vy, 0.) for vx in (1.5, -1.5) for vy in (1., -1.)})
 # mai 18:37: measurement fixed lateral speeds, m/s. Chief (ORG_ADMIN right 'A') only; the server
 # rejects them from anyone else exactly like an outside-table frame. Kept apart from ALLOWED.
 MEASURE_VY = (.10, .15)

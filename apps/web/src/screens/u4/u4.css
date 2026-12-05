@@ -177,6 +177,8 @@
 .proto.light .u4 .views .vsel span.on{background:#1F2421;color:#FFFFFF}
 /* 라이다 높이 범례(lidar3d qd-legend · 기본 오른쪽 아래)는 이 칸에서 정지 단추 뒤에 가려져 왼쪽 위 지도 이름 아래로 */
 .u4 .mapv[data-u4-big="lidar"] [data-height-legend]{right:auto;bottom:auto;left:16px;top:96px}
+/* 전체 보기(확대)에서는 왼쪽 위에 로봇 정보 · 센서 흐름 칸이 덮어 범례가 가려짐(점검 1946) → 같은 왼쪽 줄, 센서 칸 아래 · 왼쪽 손잡이 위 */
+.u4 .right[data-u4-zoom] .mapv[data-u4-big="lidar"] [data-height-legend]{top:auto;bottom:210px}
 .proto.light .u4 .views{background:#F6F7F6;border-color:#DCE0DE}
 .proto.light .u4 .views::after{background:none}
 .proto.light .u4 .views .small{border-color:#DCE0DE;box-shadow:0 10px 24px rgba(31,36,33,.18)}

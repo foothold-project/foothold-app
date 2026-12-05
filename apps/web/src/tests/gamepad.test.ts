@@ -11,9 +11,10 @@ const use = (l: typeof list) => { list = l; Object.defineProperty(navigator, 'ge
 afterEach(() => { use([]); pollPad(); seen.length = 0; vi.restoreAllMocks(); });
 
 describe('스틱 → 낱말', () => {
-  it('왼쪽 = 큰 축 하나(위 앞 · 아래 뒤 · 옆걸음) · 오른쪽 = 가로 돌기 · 문턱 0.3 · 두 스틱은 합침', () => {
+  it('왼쪽 = 앞뒤 · 옆걸음(대각선은 두 축 · 팀장 12/05 19:46) · 오른쪽 = 가로 돌기 · 문턱 0.3 · 두 스틱은 합침', () => {
     expect(padToks(pad(0, [0, -0.8, 0, 0]))).toEqual(['up']);
-    expect(padToks(pad(0, [0.5, -0.7, 0, 0]))).toEqual(['up']);   // 대각은 더 크게 민 쪽
+    expect(padToks(pad(0, [0.5, -0.7, 0, 0]))).toEqual(['up', 'right']);   // 대각 = 두 축
+    expect(padToks(pad(0, [0.2, -0.7, 0, 0]))).toEqual(['up']);   // 한 축이 문턱 안이면 다른 축만
     expect(padToks(pad(0, [-0.9, 0.2, 0, 0]))).toEqual(['left']);
     expect(padToks(pad(0, [0, 0.6, 0, 0]))).toEqual(['down']);
     expect(padToks(pad(0, [0, 0, 0.6, 0.9]))).toEqual(['rotr']);   // 오른쪽 세로는 안 씀

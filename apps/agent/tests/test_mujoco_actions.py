@@ -72,6 +72,19 @@ def test_damp_needs_confirmation_like_the_real_agent():
     assert child_result(raw) == (sent[-1]['request_id'], 'Damp', 'SUCCEEDED', 'CONFIRMED')
 
 
+def test_damp_is_the_one_action_allowed_while_latched():
+    # 힘 빼기 단추는 정지 잠금 뒤에만 보인다 (PC 로봇 탭). 다른 동작은 잠금이면 STOPPED 그대로 (점검 1946)
+    clock, sent = Clock(), []
+    actions = SimActions(sent.append, now=clock)
+    sample = telemetry('STANDING', clock())
+    assert not actions.request(action('lease', 'Hello', 'h1'), authorized=True, moving=False, latched=True,
+                               telemetry=sample, busy=False)
+    assert actions.result['code'] == 'STOPPED' and sent == []
+    assert actions.request(dict(action('lease', 'Damp', 'd1'), confirmed=True), authorized=True, moving=False,
+                           latched=True, telemetry=sample, busy=False)
+    assert sent[-1]['action'] == 'Damp'
+
+
 @pytest.mark.parametrize(('interruption', 'code'), [
     ('stop', 'STOPPED'), ('lease', 'LEASE_CHANGED'), ('disconnect', 'DISCONNECTED'),
 ])

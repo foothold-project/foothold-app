@@ -1154,8 +1154,8 @@ describe('화면 맞춤 scale 아래 조이스틱', () => {
     expect(at(L, 0, 40)).toBe('-1.5,0,0');     // 아래 = 뒤
     expect(at(L, -40, 0)).toBe('0,1,0');       // 왼 = 왼쪽 옆걸음
     expect(at(L, 40, 0)).toBe('0,-1,0');       // 오른 = 오른쪽 옆걸음
-    expect(at(L, 15, -40)).toBe('1.5,0,0');    // 대각 · 위가 크면 앞만
-    expect(at(L, -40, 15)).toBe('0,1,0');      // 대각 · 왼이 크면 옆만
+    expect(at(L, 15, -40)).toBe('1.5,-1,0');   // 대각 = 앞 + 오른쪽 두 축(팀장 12/05 19:46 · 명령표 right+up)
+    expect(at(L, -40, 15)).toBe('-1.5,1,0');   // 대각 = 뒤 + 왼쪽
     expect(at(L, 5, -5)).toBe('0,0,0');        // 문턱 안
     expect(text($('[data-u4-why]'))).not.toContain('후진');
     expect(Number(at(R, -40, 0).split(',')[2])).toBeGreaterThan(0);   // 오른쪽 손잡이 왼 = 왼쪽 돌기
@@ -1685,11 +1685,11 @@ describe('조종 한 식 (contracts teleop · 팀장 11-28 23:08)', () => {
       pp(L, 'pointerup', 135, 175, 1); pp(R, 'pointerup', 135, 175, 2); tick(60);
       // 대각선(팀장 12/02 15:20): 키 ↑ + ← · 왼쪽 손잡이 왼쪽 위 → 시뮬 · 데모는 앞 · 옆 둘 다, 실기는 표에 없어 0
       key('keydown', 'ArrowUp'); key('keydown', 'ArrowLeft'); tick(60);
-      if (real) expect(lastAxes(), kind).toBe('0,0,0');
+      if (real) expect(lastAxes(), kind).toBe('1.5,1,0');   // 실기 = 표 대각선 left+up(팀장 12/05 19:46)
       else { const [vx, vy, wz] = lastAxes()!.split(',').map(Number); expect(vx, kind).toBeGreaterThan(0); expect(vy, kind).toBeGreaterThan(0); expect(wz, kind).toBe(0); }
       key('keyup', 'ArrowLeft'); key('keyup', 'ArrowUp'); tick(60);
       pp(L, 'pointerdown', 140, 140, 3); tick(60);   // 가운데(175, 175) 에서 왼쪽 위로
-      if (!real) { const [vx, vy] = lastAxes()!.split(',').map(Number); expect(vx, kind).toBeGreaterThan(0); expect(vy, kind).toBeGreaterThan(0); }
+      { const [vx, vy] = lastAxes()!.split(',').map(Number); expect(vx, kind).toBeGreaterThan(0); expect(vy, kind).toBeGreaterThan(0); }   // 실기도 두 축(표 left+up)
       pp(L, 'pointerup', 140, 140, 3); tick(60);
       act(() => root!.unmount()); root = null; box.remove();
     }

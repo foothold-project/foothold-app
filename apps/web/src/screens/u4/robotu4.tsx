@@ -424,9 +424,33 @@ export function PhoneCam({ c, r, none }: { c: Ctx; r: Robot; none: ReactNode }) 
 }
 /** 폰 4 판 작은 칸 · 큰 칸 「3D」(시안 d1 · mai 09:05 「지도 없는 로봇이라도 3D」): PC 로봇 탭 큰 보기 뒤 2.0 m 3D(RearCam) 그대로.
  *  현장 판이 없으면 RearCam 이 점 바닥 위 로봇을 그린다(빈 칸 없음). 걷기 = 받은 속도가 관제 문턱 이상 */
-export function Phone3D({ c, r }: { c: Ctx; r: Robot }) {
+export function Phone3D({ c, r, g }: { c: Ctx; r: Robot; /** 큰 칸 길게 누름 목표점(점검 1946) */ g?: PhoneG }) {
   const b = useBoard(c, r), [, demoSite] = usePlace(c, b), demo = useDemo(c.cancel), sim = robotKind(r, demo.has(r.id)) === 'sim', s = rt.get(r.id).state, sp = s?.speed;   // 데모 = PC 로봇 탭과 같은 Demo 판정(폰에는 Demo 틀이 없어 직접 받음 · 데모 = 회색 · 시뮬 = 파란 결 · mai 12/03 판정 2 · 2)
-  return <RearCam r={r} b={b} site={demoSite} cyber={sim} down={s?.posture?.state === 'LYING'} walk={sp != null && sp >= WALK_MIN_SPEED} />;
+  return <RearCam r={r} b={b} site={demoSite} cyber={sim} down={s?.posture?.state === 'LYING'} walk={sp != null && sp >= WALK_MIN_SPEED} pick={g ? (src) => phonePick(b, g, src) : undefined} />;
+}
+/** 폰 큰 칸 길게 누름 목표점(점검 1946 「폰 라이다 · 3D 목표 0 건」): PC 로봇 탭 goalPick 과 같은 judgePick · sendGoal. 판 = 로봇이 선 판(useBoard).
+ *  막힌 칸 검사는 하지 않음(폰 현장 3D phoneGoal 과 같음 · 서버 NO_PATH) */
+type PhoneG = { robot: string; mine: boolean; say: (m: string) => void; lease: () => void };
+function phonePick(b: Board, g: PhoneG, src: GoalSrc) {
+  const st = rt.get(g.robot).state, v = b.v && b.loc?.map_version_id === b.v.id ? b.v : null;
+  const out = judgePick({ inView: true, mine: g.mine, latched: st?.latched === true, remote: st?.remote_held === true, busy: goalBusy(g.robot),
+    grid: v ? { w: v.width, h: v.height, res: v.resolution, origin: v.origin, free: null } : null,
+    ray: 'ray' in src ? src.ray ?? { hits: [], floorAt: () => NaN, front: null, dirZ: -1, top: false } : null, at: 'at' in src ? src.at : null, atWhy: 'at' in src ? src.why : undefined });
+  if (out.kind === 'lease') return g.lease();
+  if (out.kind === 'why') return g.say(out.why);
+  if (out.kind === 'goal' && v && !sendGoal(g.robot, { frame: 'map', map_version_id: v.id, floor_id: v.floor_id, x: out.x, y: out.y, z: Number.isFinite(out.z) ? out.z : undefined, yaw: null })) g.lease();
+}
+/** 폰 4 판 시뮬 깊이 칸(점검 1946 「폰 시뮬 깊이 빠짐」): PC 로봇 탭 깊이 칸과 같은 시뮬 몸 깊이(useSimDepth · 같은 현장 3D 자리). 실기는 받은 판 */
+export function PhoneDepth({ c, r, fs, big }: { c: Ctx; r: Robot; fs: Record<'rgb' | 'lidar' | 'depth', DriveFeed>; big: boolean }) {
+  const b = useBoard(c, r), l0 = b.loc, on = r.sim === true && simMedia.on;
+  const at = l0 && l0.x != null && l0.y != null && l0.yaw != null ? { x: l0.x, y: l0.y, yaw: l0.yaw } : null;
+  const simF = useSimDepth(on ? b.v : null, at, on, r.id);
+  return <Feed fs={fs as Feeds} ch="depth" big={big} can sim={!!r.sim} see simF={simF} />;
+}
+/** 폰 4 판 큰 라이다 칸: drive Lidar4 와 같은 점 판 + 길게 누름 목표점(PC 라이다 3D 우클릭 lidarPick 과 같은 식) */
+export function PhoneLidar({ c, r, g, feed }: { c: Ctx; r: Robot; g: PhoneG; feed: DriveFeed }) {
+  const b = useBoard(c, r);
+  return <LidarMap feed={feed} real={!r.sim} empty="" bare rear={false} wide goal={(p) => phonePick(b, g, { at: lidarGoalAt(b.loc, p), why: lidarGoalWhy(b.loc, p) })} />;
 }
 export function SiteMini(p: MiniP) {
   const b = useBoard(p.c, p.r);   // 판이 없는 로봇은 현장 목록(/sites)도 받지 않음
@@ -685,13 +709,12 @@ export function Stick({ side, put, show, sim }: { side: 'L' | 'R'; put: (p: numb
     const el = e.currentTarget, b = stageRect(el), m = b.width * 0.3 || 1;
     let x = (sx(e) - b.left - b.width / 2) / m, y = (sy(e) - b.top - b.height / 2) / m; const n = Math.hypot(x, y); if (n > 1) { x /= n; y /= n; }
     // 시뮬 · 데모 왼쪽 손잡이는 앞뒤 · 옆 두 축을 함께(대각선 · 팀장 12/02 15:20 「학습한 대각선이 되어야」 · 키 ↑+← 와 같은 뜻). 실기는 고정 표라 큰 축 하나
-    const both = !!sim && side === 'L';
+    const both = side === 'L';   // 실기도 두 축(팀장 12/05 19:46 · 명령표 대각선)
     // 손잡이 그림도 보내는 축 위에(왼쪽은 시뮬 두 축 · 실기 큰 축, 오른쪽은 가로)
     if (both) setXy([x * m, y * m]);
-    else if (side === 'L') { if (Math.abs(y) >= Math.abs(x)) setXy([0, y * m]); else setXy([x * m, 0]); }
     else setXy([x * m, 0]);
     // 기울기(시뮬은 teleop 비례 · 실기는 표라 안 씀) [전후, 옆, 돌기]
-    const big = side === 'L' && Math.abs(y) >= Math.abs(x), an: [number, number, number] = side === 'R' ? [0, 0, -x] : both ? [-y, -x, 0] : big ? [-y, 0, 0] : [0, -x, 0];
+    const an: [number, number, number] = side === 'R' ? [0, 0, -x] : [-y, -x, 0];
     put(e.pointerId, el, sim ? simTok(an) : stickTok(side, x, y), an);
   };
   const end = (e: PEv<HTMLDivElement>) => { if (e.pointerId !== own.current) return; own.current = null; setXy([0, 0]); put(e.pointerId, e.currentTarget, []); };

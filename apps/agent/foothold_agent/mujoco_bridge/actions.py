@@ -51,7 +51,8 @@ class SimActions:
         reason = ('NOT_AUTHORIZED' if not authorized else
                   'BUSY' if self.busy or busy else
                   'DUPLICATE' if lease_request in self.seen else
-                  'STOPPED' if latched else self.battery() or
+                  # Damp (힘 빼기) 는 정지 잠금 뒤에만 쓰는 단추라 잠금으로 막지 않음 (실기 go2_direct 와 같음 · 점검 1946 PC 힘 빼기 STOPPED)
+                  'STOPPED' if latched and name != 'Damp' else self.battery() or
                   ('STALE_STATE' if sample is None or not 0 <= self.now() - sample[2] <= STATE_STALE else
                    'MOVING' if moving or sample[1] is not True else
                    'CONFIRM_REQUIRED' if name in CONFIRM and frame.get('confirmed') is not True else None))

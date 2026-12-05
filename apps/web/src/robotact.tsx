@@ -19,12 +19,12 @@ export const ACTS: [ScreenAction['action'], string, string, ReactNode][] = [
 ];
 
 /** 손잡이(팀장 11-28 17:33 · 키보드와 같은 배치): 왼쪽 = 이동(위 앞 · 아래 뒤 · 왼 · 오른 옆걸음), 오른쪽 = 돌기(왼 · 오른).
- *  한 손잡이는 큰 축 하나만 보낸다(대각은 더 크게 민 쪽). 문턱 0.3 아래는 0. 두 손잡이 조합 · 상한은 serverdrive 명령표가 판단 */
+ *  왼쪽 대각선은 앞뒤 · 옆 두 축 함께(팀장 12/05 19:46 · 시뮬과 같게 · 명령표 left+up 등). 축마다 문턱 0.3 아래는 0. 두 손잡이 조합 · 상한은 serverdrive 명령표가 판단 */
 export function stickTok(side: 'L' | 'R', x: number, y: number): Tok[] {
   const on = (u: number) => shape(u, REAL_DEAD, 1, 1);   // 실기 = 켜짐/꺼짐(표 값) — 같은 문턱 식의 lo = hi = 1
   if (side === 'R') return on(-x) > 0 ? ['rotl'] : on(-x) < 0 ? ['rotr'] : [];
-  if (Math.abs(y) >= Math.abs(x)) return on(-y) > 0 ? ['up'] : on(-y) < 0 ? ['down'] : [];
-  return on(-x) > 0 ? ['left'] : on(-x) < 0 ? ['right'] : [];
+  const f = on(-y), s = on(-x);
+  return [...(f > 0 ? ['up'] : f < 0 ? ['down'] : []), ...(s > 0 ? ['left'] : s < 0 ? ['right'] : [])] as Tok[];
 }
 /** 실기 손잡이 문턱(표 값 켜짐/꺼짐) */
 export const REAL_DEAD = 0.3;
