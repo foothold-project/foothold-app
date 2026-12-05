@@ -22,6 +22,7 @@ import { lightRobot, poseBody, robotLight } from '../proto/tileview';
 import { robotLights } from './u4/go2view';
 import { rt, useLive } from '../rt';
 import { MOVE_MIN, REPORT_STALE_MS, go2Pose } from '../go2model';
+import { screenRuns } from '../screenline';
 
 type P2 = [number, number];
 
@@ -53,7 +54,8 @@ export function clayCamera(c: { x: number; y: number }, span: number, z: number,
 /** 우클릭 자리 표면: 고른 면(지도 좌표 · z 위 · 법선 위 성분) 또는 거절 글 */
 export type Surf = { x: number; y: number; z: number; up: number } | { why: string };
 /** 다 그린 3D 칸의 투영: 칸 크기(w, h) · 지도 → 화면(그 자리 표면 높이) · 화면 → 바닥면 지도 · 화면 → 표면(모형을 못 맞히면 null) */
-export type Proj = { w: number; h: number; to: (p: { x: number; y: number }) => P2; from: (s: P2) => P2 | null; pick?: (s: P2) => Surf | null };
+export type Proj = { w: number; h: number; to: (p: { x: number; y: number }) => P2; from: (s: P2) => P2 | null; pick?: (s: P2) => Surf | null;
+  /** 지도 좌표 꺾은선 → 화면 토막들(카메라 뒤 · 칸 밖은 클립 공간에서 자름 · screenline). 선은 모두 이것으로 그린다(점마다 to 로 잇지 않음) */ line: (pts: { x: number; y: number }[]) => P2[][] };
 
 /** client px → 칸 px(viewBox). W130 어긋남 까닭: App 무대가 transform scale(s) 로 줄어 있어 client px 는 줄어든 값인데 칸 크기(clientWidth)는 줄기 전 값 →
  *  둘을 섞으면 칸 왼쪽 위에서 멀수록 (1 − s) 만큼 빗나감. 화면에 그려진 크기(getBoundingClientRect)로 나눠 칸 px 로 되돌린다. 크기를 모르면(0) 1:1 */
@@ -129,33 +131,16 @@ export const shotOfZ = (pos: THREE.Vector3, tgt: THREE.Vector3): SiteShot => {
 };
 export const posOfZ = (s: SiteShot) => new THREE.Vector3(s.tgt.x + Math.sin(s.az) * Math.cos(s.el) * s.d, s.tgt.y + Math.cos(s.az) * Math.cos(s.el) * s.d, s.tgt.z + Math.sin(s.el) * s.d);
 
-/** 3D 칸 위 겹에서 쓰는 경로(px = 화면 투영 · r = 화면 px 반지름 · 구간 다시 계산). 2D 면 받은 그대로 */
+/** 3D 칸 위 겹에서 쓰는 경로(px = 화면 투영 · runs = 잘린 화면 토막 · r = 화면 px 반지름 · 구간 다시 계산). 2D 면 받은 그대로 */
 export function route3(route: Route, p: Proj): Route {
   const px = (w: { x: number; y: number }) => p.to(w);
   let n = -1;   // 2D 구간과 같은 차례(이어진 지점 쌍만) · 금지 구역 겹침(hit)은 2D 판정 그대로
-  // 2D 와 같은 곧은 선분(지점 사이 하나 · 카메라 뒤는 끊음)
+  // 2D 와 같은 곧은 선분(지점 사이 하나 · 카메라 뒤 · 칸 밖은 클립 공간에서 끊음 · screenline)
   // 돌아가는 길(s.path · 그림 픽셀)은 지도 좌표로 되돌려 같은 꺾은선으로 투영
   const segs = route.on.slice(1).flatMap((b, k) => { const a = route.on[k]; if (b.i !== a.i + 1) return []; const s = route.segs[++n];
     const way = s?.path && route.v ? s.path.map((q) => pixelM(route.v!, q)) : [a.w, b.w];
-    return clipRuns(p.to, way).map((run) => ({ a: run[0], b: run[run.length - 1], c: undefined as P2 | undefined, path: s?.path ? run : undefined, hit: !!s?.hit })); });
-  return { ...route, px, segs, r: 11 };
-}
-/** 카메라 뒤 점(to → -9999)을 잇지 않음: 지도 좌표 꺾은선을 보이는 토막으로 나누고, 뒤로 넘어가는 변은 카메라 앞 마지막 자리(이분 탐색)에서 끊음.
- *  전엔 뒤 점을 (-9999, -9999) 그대로 이어 칸 밖에서 들어오는 긴 직선 두 줄이 그려졌음(팀장 12/03 20:32 사진 231) */
-export function clipRuns(to: (q: { x: number; y: number }) => P2, pts: { x: number; y: number }[]): P2[][] {
-  const behind = (s: P2) => s[0] <= -9999 && s[1] <= -9999, at = (u: { x: number; y: number }, w: { x: number; y: number }, t: number) => ({ x: u.x + (w.x - u.x) * t, y: u.y + (w.y - u.y) * t });
-  /** u(보임) → w(뒤) 사이 카메라 앞 마지막 자리 */
-  const edge = (u: { x: number; y: number }, w: { x: number; y: number }) => { let lo = 0, hi = 1, best = to(u); for (let k = 0; k < 18; k++) { const t = (lo + hi) / 2, s = to(at(u, w, t)); if (behind(s)) hi = t; else { lo = t; best = s; } } return best; };
-  const sc = pts.map(to), runs: P2[][] = []; let cur: P2[] = [];
-  for (let i = 0; i < pts.length; i++) {
-    const vis = !behind(sc[i]);
-    if (i > 0) { const was = !behind(sc[i - 1]);
-      if (was && !vis) { cur.push(edge(pts[i - 1], pts[i])); runs.push(cur); cur = []; }
-      else if (!was && vis) cur = [edge(pts[i], pts[i - 1])]; }
-    if (vis) cur.push(sc[i]);
-  }
-  if (cur.length) runs.push(cur);
-  return runs.filter((r) => r.length >= 2);
+    return p.line(way).map((run) => ({ a: run[0], b: run[run.length - 1], c: undefined as P2 | undefined, path: s?.path ? run : undefined, hit: !!s?.hit })); });
+  return { ...route, px, runs: p.line, segs, r: 11 };
 }
 
 /** 지금 그리는 칸의 경로(3D 겹이면 투영된 것). 로봇 이름표 · 시뮬 점이 이 값으로 자리를 잡는다 */
@@ -413,6 +398,7 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
           // 위에서 내려다봄(60° 넘게 숙임) = 지붕 너머 실내 허용(옛 topIndoor) · 그 밖은 가림 검사
           const top = pitch < -Math.PI / 3;
           ready({ w, h, to: (q) => toScreen(cam, [q.x, q.y], at(q), w, h) ?? [-9999, -9999], from: (s) => fromScreen(cam, s, z, w, h),
+            line: (ps) => screenRuns(cam, ps.map((q) => new THREE.Vector3(q.x, q.y, at(q))), w, h),
             pick: (s) => surfaceAt(cam, s, w, h, surface, floorAt, top) });
         };
         // 틀 돌기: 끄는 중 · 감쇠로 미끄러지는 중 · 날아가는 중 · 쥔 키가 있을 때만(가만히 있으면 그리지 않음)

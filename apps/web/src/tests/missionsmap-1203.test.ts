@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
-import { clipRuns, panClamp, topFit, topShot } from '../screens/missionsu6map3d';
+import { panClamp, topFit, topShot } from '../screens/missionsu6map3d';
+import { GUARD, screenRuns } from '../screenline';
 
 const src = readFileSync(`${process.cwd()}/src/screens/missionsu6map3d.tsx`, 'utf8');
 
@@ -30,24 +31,40 @@ describe('232 · 2D 옮기기 · 임무 중심', () => {
   });
 });
 
-describe('231 · 카메라 뒤 점을 잇지 않음', () => {
-  // y < 0 은 카메라 뒤(-9999) · 화면 = (x, y) 그대로
-  const to = (q: { x: number; y: number }): [number, number] => (q.y < 0 ? [-9999, -9999] : [q.x, q.y]);
-  it('뒤로 넘어가는 변은 카메라 앞 마지막 자리에서 끊김 · -9999 로 가는 선 없음', () => {
-    const runs = clipRuns(to, [{ x: 0, y: 10 }, { x: 0, y: -10 }]);
-    expect(runs).toHaveLength(1);
-    expect(runs[0][0]).toEqual([0, 10]);
-    expect(runs[0][1][1]).toBeGreaterThanOrEqual(0); expect(runs[0][1][1]).toBeLessThan(0.01);
-    expect(runs.flat().some(([a]) => a <= -9999)).toBe(false);
+describe('231 · 19:46 카메라 뒤 · 칸 밖 선은 클립 공간에서 자름(screenline)', () => {
+  // 원점에서 +y 를 보는 카메라(z 위) · 칸 100 × 100
+  const cam = new THREE.PerspectiveCamera(60, 1, 0.1, 1000); cam.up.set(0, 0, 1); cam.position.set(0, 0, 0); cam.lookAt(0, 1, 0); cam.updateMatrixWorld();
+  const V = (x: number, y: number, z = 0) => new THREE.Vector3(x, y, z);
+  const inGuard = (r: [number, number][]) => r.every(([a, b]) => Math.abs(a - 50) <= 50 * GUARD + 1 && Math.abs(b - 50) <= 50 * GUARD + 1);
+  it('뒤로 넘어가는 변은 near 면에서 끊김 · 튀는 먼 자리 없음', () => {
+    const runs = screenRuns(cam, [V(0, 10, -1), V(0, -10, -1)], 100, 100);
+    expect(runs).toHaveLength(1); expect(runs[0][0][0]).toBeCloseTo(50); expect(inGuard(runs[0])).toBe(true);
+    // 끊긴 끝은 같은 직선 위(화면 아래쪽) · 대각선으로 꺾이지 않음
+    expect(runs[0][1][0]).toBeCloseTo(50); expect(runs[0][1][1]).toBeGreaterThan(runs[0][0][1]);
   });
-  it('둘 다 뒤면 그리지 않음 · 가운데만 뒤면 두 토막', () => {
-    expect(clipRuns(to, [{ x: 0, y: -1 }, { x: 5, y: -2 }])).toEqual([]);
-    const two = clipRuns(to, [{ x: 0, y: 5 }, { x: 5, y: -5 }, { x: 10, y: 5 }]);
-    expect(two).toHaveLength(2);
-    expect(two.flat().some(([a]) => a <= -9999)).toBe(false);
+  it('둘 다 뒤면 그리지 않음 · 가운데만 뒤면 두 토막(뒤 점 너머를 잇지 않음)', () => {
+    expect(screenRuns(cam, [V(0, -1), V(5, -2)], 100, 100)).toEqual([]);
+    const two = screenRuns(cam, [V(-3, 5, -1), V(0, -5, -1), V(3, 5, -1)], 100, 100);
+    expect(two).toHaveLength(2); expect(two.every(inGuard)).toBe(true);
+    expect(Math.max(...two[0].map(([a]) => a))).toBeLessThan(50); expect(Math.min(...two[1].map(([a]) => a))).toBeGreaterThan(50);
   });
-  it('다 보이면 그대로(모서리 포함 세 점)', () => {
-    expect(clipRuns(to, [{ x: 0, y: 1 }, { x: 5, y: 1 }, { x: 5, y: 4 }])).toEqual([[[0, 1], [5, 1], [5, 4]]]);
+  it('다 보이면 그대로 한 토막(꺾는 점 포함) · 옛 점 투영과 같은 자리', () => {
+    const pts = [V(-1, 10, -1), V(1, 10, -1), V(1, 20, -1)], runs = screenRuns(cam, pts, 100, 100);
+    expect(runs).toHaveLength(1); expect(runs[0]).toHaveLength(3);
+    pts.forEach((p, k) => { const q = p.clone().project(cam); expect(runs[0][k][0]).toBeCloseTo((q.x + 1) * 50, 6); expect(runs[0][k][1]).toBeCloseTo((1 - q.y) * 50, 6); });
+  });
+  it('카메라 바로 옆을 지나는 긴 선(줌해 들어감): 칸 밖은 여유 틀에서 잘려 px 가 칸 몇 배 안쪽', () => {
+    const runs = screenRuns(cam, [V(-500, 0.2, -0.05), V(500, 0.2, -0.05)], 100, 100);
+    runs.forEach((r) => expect(inGuard(r)).toBe(true));
+  });
+  it('임무 3D 칸 · 모의 실행 · 금지 구역 · 조종 화면 지도가 모두 이 한 곳을 씀(점마다 투영해 잇지 않음)', () => {
+    const rd = (f: string) => readFileSync(`${process.cwd()}/src/${f}`, 'utf8');
+    expect(rd('screens/missionsu6map3d.tsx')).toMatch(/line: \(ps\) => screenRuns\(cam/);
+    expect(rd('screens/missionsu6map3d.tsx')).toMatch(/p\.line\(way\)/);
+    expect(rd('screens/missionsu6b4.tsx')).toMatch(/rv\.runs\(l\.pts\)/);
+    expect(rd('screens/missionsu6.tsx')).toMatch(/rz\.runs\(\[\.\.\.ring, ring\[0\]\]\)/);
+    expect(rd('screens/u1site3d.tsx')).toMatch(/runsD\(screenRuns\(cam/);
+    expect(rd('screens/missionsu6b4.tsx')).not.toMatch(/l\.pts\.map\(\(p\) => rv\.px/);
   });
 });
 
@@ -60,7 +77,7 @@ describe('231 · 동선은 지점 사이 곧은 선분 하나(기울어도 됨 �
   });
   it('3D 겹도 두 점만 투영(모서리 cm 없음) · 돌아가는 길이 있을 때만 그 꺾은선', () => {
     expect(src).toMatch(/: \[a\.w, b\.w\];/);
-    expect(src).toMatch(/clipRuns\(p\.to, way\)/);
+    expect(src).toMatch(/p\.line\(way\)/);
     expect(src).not.toMatch(/s\?\.cm\b/);
   });
 });

@@ -16,7 +16,7 @@ vi.mock('../screens/missionsu6map3d', async (original) => {
     MissionMap3D: ({ ready, off, children }: Parameters<typeof mod.MissionMap3D>[0]) => {
       useEffect(() => {
         if (fail) off('3D 모형을 받지 못했습니다.');
-        else ready({ w: 1500, h: 900, to: () => [200, 300], from: () => [2, 3] });
+        else ready({ w: 1500, h: 900, to: () => [200, 300], from: () => [2, 3], line: (ps) => [ps.map(() => [200, 300] as [number, number])] });
       }, []);
       return <div data-map3d-mission>{children}</div>;
     },

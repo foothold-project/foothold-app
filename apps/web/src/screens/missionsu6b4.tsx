@@ -19,6 +19,7 @@ import { GAIT_TABLE, hm, hourOf, taskSeconds, two, useOpsDay, type Gait, type Pl
 import { IC, Ic, RouteStage, Why } from './missionsu6';
 import { DupAsk, useRunGate } from './missionsu6pre';
 import { useRouteView } from './missionsu6map3d';
+import { runPts } from '../screenline';
 import { LOW_BAT, fleetAt, idleSpans, opsDay, rehearseDay, type DayResult, type FleetState } from './dayrehearse';
 import { Pager } from './pageturn';
 import { rehearsalReport, storeReport, type MissionReport, type SavedAt } from './rehearsereport';
@@ -361,7 +362,8 @@ function DayLayer({ res, fleet, name, last, clock, route }: { res: DayResult; fl
     const [x, y] = spots.find(([x, y]) => !put.some((o) => meet({ x, y, w, h }, o))) ?? spots[0]; put.push({ x, y, w, h });
     return { g, t, w, x, y }; }).reverse();
   return <g data-day-layer>
-    {paths.map((l) => <polyline key={l.scenario} points={l.pts.map((p) => rv.px(p).join(',')).join(' ')} style={{ fill: 'none', stroke: '#4c9bff', strokeWidth: 2.5, strokeDasharray: '7 6', opacity: 0.85 }} vectorEffect="non-scaling-stroke" />)}
+    {/* 3D 겹이면 카메라 뒤 · 칸 밖에서 자른 토막(rv.runs · screenline): 점마다 px 로 이으면 줌 · 돌리기 때 대각선으로 튐(팀장 12/05 19:46) */}
+    {paths.map((l) => <g key={l.scenario} data-day-path>{rv.runs(l.pts).map((r, k) => <polyline key={k} points={runPts(r)} style={{ fill: 'none', stroke: '#4c9bff', strokeWidth: 2.5, strokeDasharray: '7 6', opacity: 0.85 }} vectorEffect="non-scaling-stroke" />)}</g>)}
     {placed.map(({ g, t, w, x, y }) => { const [a, b] = g.xy;
       return <g key={g.ids.join()} data-day-robot={g.ids[0]} data-day-robots={g.ids.join(' ')} data-day-state={g.st} style={{ opacity: STATE_OP[g.st] }}>
         {g.st === 'on' && <circle cx={a} cy={b} r={r * 1.5} style={{ fill: 'rgba(76,155,255,.25)' }} />}

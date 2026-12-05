@@ -4,6 +4,7 @@
 // 현장 판 판정 = 관제 지도 보기(isSiteBoard · 데모 승인 판) · 로봇 탭(factoryFrame)과 같은 규칙. WebGL · 모형이 없으면 fail() → 부르는 쪽이 2D 지도로.
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { runsD, screenRuns } from '../screenline';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { Location, MapVersion, ScenarioWaypoint } from '../../../contracts/ts';
 import { bindGoalPress, shownGoal, trimFrom, useGoalClock } from './u4/goalview';
@@ -43,10 +44,10 @@ export type PhoneGoalRay = { hits: { x: number; y: number; z: number; up: number
 type Props = { v: MapVersion; wps: ScenarioWaypoint[]; step: number; blocked?: boolean; pose?: Location | null; sight: Sight; fail: () => void;
   /** 목표점(W119): 이 로봇의 목표 · 경로를 그리고, 길게 누름을 pick 으로 */ goalRobot?: string; pick?: (ray: PhoneGoalRay | null) => void };
 export function MissionSite3D({ v, wps, step, blocked, pose, sight, fail, goalRobot, pick }: Props) {
-  const goal = shownGoal(useGoal(goalRobot ?? '')), goalNow = useRef(goal), pickR = useRef(pick), gRt = useRef<SVGPolylineElement>(null), gMarks = useRef<(SVGGElement | null)[]>([]);
+  const goal = shownGoal(useGoal(goalRobot ?? '')), goalNow = useRef(goal), pickR = useRef(pick), gRt = useRef<SVGPathElement>(null), gMarks = useRef<(SVGGElement | null)[]>([]);
   goalNow.current = goal && goal.frame === 'map' && goal.map_version_id === v.id ? goal : null; pickR.current = pick;
   useGoalClock(goal);
-  const host = useRef<HTMLDivElement>(null), rt = useRef<SVGPolylineElement>(null), rtDone = useRef<SVGPolylineElement>(null);
+  const host = useRef<HTMLDivElement>(null), rt = useRef<SVGPathElement>(null), rtDone = useRef<SVGPathElement>(null);
   const bot = useRef<HTMLDivElement>(null), lbl = useRef<HTMLSpanElement>(null), cone = useRef<HTMLDivElement>(null), dots = useRef<(SVGCircleElement | null)[]>([]);
   const now = useRef({ wps, step, pose, sight, v }); now.current = { wps, step, pose, sight, v };
   const goSight = useRef<((s: Sight) => void) | null>(null);
@@ -97,7 +98,8 @@ export function MissionSite3D({ v, wps, step, blocked, pose, sight, fail, goalRo
       const v3 = new THREE.Vector3(), clock = new THREE.Clock();
       let w = 0, h = 0;
       const scr = (x: number, z: number, y = 0.4) => { v3.set(x, y, z).project(cam); return v3.z < 1 ? [((v3.x + 1) / 2) * w, ((1 - v3.y) / 2) * h] as const : null; };
-      const line = (ps: { x: number; z: number }[]) => ps.map((p) => scr(p.x, p.z)).filter((q): q is readonly [number, number] => !!q).map((q) => `${q[0].toFixed(1)},${q[1].toFixed(1)}`).join(' ');
+      // 선은 점마다 투영해 잇지 않음: 카메라 뒤 점을 빼고 이으면 줌 · 돌리기 때 대각선으로 튐(팀장 12/05 19:46) → 클립 공간에서 자른 토막(screenline · 임무 3D 칸과 같은 곳)
+      const line = (ps: { x: number; z: number }[]) => runsD(screenRuns(cam, ps.map((p) => new THREE.Vector3(p.x, 0.4, p.z)), w, h));
       const frame = () => {
         const dt = Math.min(0.05, clock.getDelta());
         const cw = el.clientWidth, ch = el.clientHeight;
@@ -111,8 +113,8 @@ export function MissionSite3D({ v, wps, step, blocked, pose, sight, fail, goalRo
         // 겹: 경로(지난 길 흐리게) · 로봇 표지 · 다음 지점 이름표(시안 u1_1 .lbl.nx)
         const n = now.current, all = n.wps.map((x, i) => [x, i] as const).filter(([x]) => x.map_version_id === n.v.id), pt = wpAt;
         const past = all.filter(([, i]) => i < n.step).map(([x]) => pt(x)), left = all.filter(([, i]) => i >= n.step).map(([x]) => pt(x));
-        rtDone.current?.setAttribute('points', line(at ? [...past, at] : past));
-        rt.current?.setAttribute('points', line(at ? [at, ...left] : left));
+        rtDone.current?.setAttribute('d', line(at ? [...past, at] : past));
+        rt.current?.setAttribute('d', line(at ? [at, ...left] : left));
         const bs = at && scr(at.x, at.z, 0);
         if (bot.current) { bot.current.style.display = bs ? '' : 'none'; if (bs) bot.current.style.transform = `translate(${bs[0].toFixed(1)}px,${bs[1].toFixed(1)}px) translate(-50%,-50%)`; }
         if (at && cone.current) { const a = scr(at.x + Math.sin(at.rot) * 5, at.z + Math.cos(at.rot) * 5, 0); if (bs && a) cone.current.style.transform = `translate(-50%,-100%) rotate(${(Math.atan2(a[0] - bs[0], bs[1] - a[1]) * 180 / Math.PI).toFixed(1)}deg)`; }
@@ -120,7 +122,7 @@ export function MissionSite3D({ v, wps, step, blocked, pose, sight, fail, goalRo
         // 목표점(W119): 받은 경로 · 고리(지도 칸과 같은 꼴 · 화면 px)
         const g = goalNow.current, gp = g?.path && g.state !== 'arrived' ? g.path.map(([x, y]) => ({ x, z: -y })) : [];
         const gq = trimFrom(gp.map((q) => [q.x, q.z] as const), at ? [at.x, at.z] : null).map(([x, z]) => ({ x, z }));   // 경로 = 로봇 자리에서 시작(mai 01:13)
-        gRt.current?.setAttribute('points', gq.length > 1 ? line(gq) : '');
+        gRt.current?.setAttribute('d', gq.length > 1 ? line(gq) : '');
         gMarks.current.forEach((el, i) => { const m = g?.marks[i], q = m && scr(m.x, -m.y, 0); if (!el) return; el.style.display = q ? '' : 'none';
           if (q) el.setAttribute('transform', `translate(${q[0].toFixed(1)},${q[1].toFixed(1)}) scale(${m!.state === 'pending' ? 0.62 : 1})`); });
         const nx = all.find(([, i]) => i === n.step), ls = nx && scr(pt(nx[0]).x, pt(nx[0]).z);
@@ -139,11 +141,11 @@ export function MissionSite3D({ v, wps, step, blocked, pose, sight, fail, goalRo
   }, [v.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   const nx = wps[step];
   return <div ref={host} className="u1-m3" data-site3d-phone={sight} role="application" aria-label={sight === 'top' ? '현장 평면 · 한 손가락 옮기기 · 벌려 확대' : '현장 3D · 한 손가락 돌리기 · 두 손가락 옮기기 · 벌려 확대'}>
-    <svg className="rt" aria-hidden="true"><polyline ref={rtDone} className="done" /><polyline ref={rt} />
+    <svg className="rt" aria-hidden="true"><path ref={rtDone} className="done" /><path ref={rt} />
       {wps.map((x, i) => x.map_version_id === v.id && <circle key={i} ref={(c) => { dots.current[i] = c; }} className={i < step ? 'done' : undefined} r={i < step ? 5 : 5.5} style={{ display: 'none' }} />)}
 </svg>
     <svg aria-hidden="true" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', overflow: 'visible' }} data-u1-goal-layer>
-      <polyline ref={gRt} fill="none" stroke="#00c389" strokeWidth="4" strokeDasharray="2 12" strokeLinecap="round" data-u1-goal-path />
+      <path ref={gRt} fill="none" stroke="#00c389" strokeWidth="4" strokeDasharray="2 12" strokeLinecap="round" data-u1-goal-path />
       {goal && drawMarks(goal).map((m, i) => <g key={i} ref={(el) => { gMarks.current[i] = el; }} style={{ display: 'none' }} opacity={m.state === 'passed' ? 0.4 : 1} data-u1-goal={m.state}>
         <circle r="21" fill="none" stroke="#4c9bff" strokeWidth="2" /><circle r="15" fill="rgba(0,195,137,.16)" stroke="#00c389" strokeWidth="5" />
         {m.state === 'arrived' ? <path d="M-6 0l4 4 8-8" fill="none" stroke="#00c389" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /> : <circle r="4" fill="#00c389" />}</g>)}
