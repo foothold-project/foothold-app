@@ -44,7 +44,8 @@ def test_state_row_shows_even_when_field_gate_closed():
     assert len(rows(session)) == 1
 
 
-def test_why_remote_spoken_once_on_start_not_repeated_while_held_and_again_after_release(tmp_path):
+def test_why_remote_spoken_once_after_boot_not_again_after_release(tmp_path):
+    """팀장 12/03 21:19 「딱 처음만」 · 12/05 14:54 「최초 리모컨 조작시 딱 한 번」: 놓았다 다시 잡아도 · 막음 시간이 지나도 다시 말하지 않는다."""
     r, io, actor = voice_rig(tmp_path, ['why-remote'])
     io.gate.set()
     r.ready_said, r.periodic_at = True, r.now()
@@ -62,7 +63,33 @@ def test_why_remote_spoken_once_on_start_not_repeated_while_held_and_again_after
         assert step(remote=True) == []            # 계속 만짐: 추가 0
     assert step(remote=False) == []                # 놓아 거둠: 말 없음
     r.cue_at.clear()                               # 막음 시간 (CUE_GAP_S) 이 지난 뒤
-    assert step(remote=True) == ['why-remote']     # 다시 잡으면 한 번
+    for _ in range(3):                             # 다시 잡고 놓기를 되풀이해도
+        assert step(remote=True) == []
+        assert step(remote=False) == []
+        r.cue_at.clear()
+    r.close()
+
+
+def test_remote_refusal_reason_once_then_only_cannot(tmp_path):
+    """리모컨 사용 중 앱 동작 거절 (REMOTE_ACTIVE): 리모컨 까닭은 켜진 뒤 한 번 (알림 말과 겹쳐 두 번 나오지 않음), 그 뒤는 「지금은 동작을 할 수 없습니다」 만."""
+    r, io, actor = voice_rig(tmp_path, ['why-remote', 'act-no'])
+    io.gate.set()
+    r.ready_said, r.periodic_at = True, r.now()
+    actor.state.update(remote=False)
+    r.feed(sound.CUE_TICK)
+
+    def step(**change):
+        actor.state.update(change)
+        r.feed(sound.CUE_TICK)
+        r.feed(sound.CUE_TICK)
+        wait_for(lambda: not r._speaking())
+        out, io.played[:] = list(io.played), []
+        r.cue_at.clear()
+        return out
+    assert step(remote=True, action_result=('req-1', 'Sit', 'REJECTED', 'REMOTE_ACTIVE')) == ['why-remote+act-no']  # 이은 소리 하나 (시험 rig 는 길이로 가려 이름 차례는 뜻 없음)
+    assert step(action_result=('req-2', 'Hello', 'REJECTED', 'REMOTE_ACTIVE')) == ['act-no']
+    assert step(remote=False) == []
+    assert step(remote=True, action_result=('req-3', 'Sit', 'REJECTED', 'REMOTE_ACTIVE')) == ['act-no']
     r.close()
 
 

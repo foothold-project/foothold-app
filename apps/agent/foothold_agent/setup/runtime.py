@@ -827,11 +827,12 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
             return False
 
     voice = None
-    if os.environ.get('FOOTHOLD_VOICE_NAME', '').strip():
-        # A24 · A25 로봇 이름 부르기 (go2_direct runtime 과 같은 설정 · 같은 Runner). 조종권은 서버 것: SessionActor.
+    from foothold_agent.voice import runner as voice_runner
+    # A24 · A25 로봇 이름 부르기 (go2_direct runtime 과 같은 설정 · 같은 Runner). 조종권은 서버 것: SessionActor.
+    # 이름이 없어도 설치 · 등록 말이 켜진 기체 (묶음 launch FOOTHOLD_SETUP_VOICE=1) 는 알림 말만 (켜짐 인사 · 리모컨 · 정지, 12/05).
+    if voice_runner.setup_voice_on(os.environ):
         try:
             from foothold_agent.voice.actor import SessionActor
-            from foothold_agent.voice import runner as voice_runner
             from foothold_agent.voice.relay import Relay, origin_from_ws
             # 몸 명령은 서버로만 (조종권 쥔 화면이 실행). 같은 서버 · 같은 에이전트 토큰 (voice runner.attach 와 같은 주소 규칙)
             commands = Relay(os.environ.get('FOOTHOLD_VOICE_ORIGIN') or origin_from_ws(credentials.link.url),
