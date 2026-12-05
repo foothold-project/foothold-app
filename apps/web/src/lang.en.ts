@@ -595,7 +595,7 @@ export const EN: Record<string, string> = {
   '설정 확인 중 · 입력 0': 'Checking settings · input 0', '준비 중입니다.': 'Coming soon.', '지도 위에 목표를 찍어 보내는 기능은 다음 단계에서 열립니다.': 'Sending a goal by tapping the map comes in a later step.',
   '조종 시작 뒤 걷기 모드를 바꿀 수 있습니다.': 'You can change walking mode after starting to drive.', '이동 조이스틱': 'Move joystick', '회전 조이스틱': 'Turn joystick', '설정 · 더 보기': 'Settings · more',
   '라이다로 그린 지도 · 위에서 본 그림': 'LiDAR map · top view', '시나리오': 'Scenario', '지도·목표': 'Map · goal', '정책': 'Policy', '조종 끝내기': 'End control', '끝내기': 'End', '국내 · 해외 · 시험': 'Domestic · overseas · test',
-  '실제 현장 · 아직 스캔 전': 'Real sites · not scanned yet', '지도 고침': 'Map edits', '층 겹친 그림': 'Stacked floors',
+  '실제 현장 · 아직 스캔 전': 'Real sites · not scanned yet', '실측 현장': 'Surveyed sites', '시뮬레이션': 'Simulation', '지도 고침': 'Map edits', '층 겹친 그림': 'Stacked floors',
   '3D 실내 · 끌어 돌리기, 오른쪽 끌기 이동, 휠 확대, 칸을 누른 뒤 화살표로 옮기기': '3D indoor · drag to rotate, right-drag to pan, wheel to zoom, click then arrows to move', '기타 사건': 'Other event', '남김': 'Kept', '안 남김': 'Not kept',
   '골라서 · 안 남김': 'Selective · not kept', '사진 저장 실패': 'Photo save failed', '필터': 'Filter', '거르기 풀기': 'Clear filter', '필터 모두 풀기': 'Clear all filters', '자세히': 'Details', '사진': 'Photo', '사건 목록': 'Events',
   '목록으로': 'Back to list', '알림에서 연 기록': 'Opened from alert', '더 보기': 'More', '이름 모름': 'Unknown name', '시뮬 시각': 'Sim time', '로봇 시각': 'Robot time', '서버가 받은 시각': 'Server received', '일어난 곳': 'Where',

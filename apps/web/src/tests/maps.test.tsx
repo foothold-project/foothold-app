@@ -2553,7 +2553,7 @@ describe('지도 탭 시안 이름 표(지역 · 순서 · 단위)', () => {
       { site: sites[2], building: bd('조선대', [fl('f3', '5층', null)]) }, { site: sites[3], building: bd('공동구', [fl('f4', '구간 A', 'v4'), fl('f5', '구간 B', 'v5')]) },
       { site: sites[4], building: bd('공장', [fl('f6', '1층', 'v6')]) }, { site: sites[5], building: bd('플랜트', [fl('f7', '1층', 'v7')]) }] as never;
     const g = railGroups(sites as never, blds);
-    expect(g.map((x) => [x.head, x.rows.map((r) => (r.building as { id: string }).id)])).toEqual([['국내 · 해외 · 시험', ['공장', '공동구', '플랜트', '경기장']], ['실제 현장 · 아직 스캔 전', ['조선대', '사관']]]);
+    expect(g.map((x) => [x.head, x.rows.map((r) => (r.building as { id: string }).id)])).toEqual([['현장', ['공장', '공동구', '플랜트']], ['실측 현장', ['조선대', '사관']], ['시뮬레이션', ['경기장']]]);   // 세 묶음(팀장 12/05 18:33)
     expect([regionOf(sites[3] as never), regionOf(sites[1] as never), regionOf(sites[0] as never)]).toEqual(['국내', '시험', '']);
     expect([unitOf([{ name: '구간 A' }, { name: '구간 B' }]), unitOf([{ name: '1층' }]), unitOf([])]).toEqual(['구간', '층', '층']);
     expect(g.reduce((a, x) => a + x.rows.reduce((b, r) => b + r.n, 0), 0)).toBe(4);   // 머리 「지도 N 개」 = 판 있는 층 수(오른쪽 수의 합)
@@ -2579,7 +2579,7 @@ describe('지도 탭 왼쪽 묶음(railGroups)', () => {
       { site: b, building: bd('플랜트', [fl('f3', 'v3')]) }, { site: c, building: bd('경기장', [fl('f4', null)]) }] as never;
     const g = railGroups([a, b, c] as never, blds);
     expect(g.map((x) => [x.head, x.late, x.rows.map((r) => (r.building as { id: string }).id)])).toEqual([
-      ['', false, ['큰 공장', '플랜트']], ['실제 현장 · 아직 스캔 전', true, ['조선대', '경기장']]]);   // A11: 데모 · 시뮬 현장도 같은 규칙(판 0 = 아래 묶음)   // 위 묶음 머리 = 지역 칸(서버에 없음) → 빈 자리
+      ['현장', false, ['큰 공장', '플랜트']], ['실측 현장', true, ['조선대']], ['시뮬레이션', false, ['경기장']]]);   // 시뮬 목적(SIM) 현장 = 시뮬레이션 묶음(팀장 12/05 18:33 · 옛 A11 「판 0 = 아래 묶음」 을 이김)
   });
   it('계약 칸(region)이 오면: 위 묶음 머리 = 국내 · 해외 · 시험, region TEST 는 판 0 이어도 위 묶음', () => {
     const a = { id: 'a', name: '큰 공장', purpose: 'REAL', region: 'DOMESTIC', buildings: [] }, b = { id: 'b', name: '해외 플랜트', purpose: 'REAL', region: 'OVERSEAS', buildings: [] },
@@ -2587,7 +2587,7 @@ describe('지도 탭 왼쪽 묶음(railGroups)', () => {
     const blds = [{ site: a, building: bd('공장', [fl('f1', 'v1')]) }, { site: b, building: bd('플랜트', [fl('f3', 'v3')]) },
       { site: c, building: bd('경기장', [fl('f4', null)]) }, { site: d, building: bd('학교', [fl('f5', null)]) }] as never;
     const g = railGroups([a, b, c, d] as never, blds);
-    expect(g.map((x) => [x.head, x.rows.map((r) => (r.building as { id: string }).id)])).toEqual([['국내 · 해외 · 시험', ['공장', '플랜트', '경기장']], ['실제 현장 · 아직 스캔 전', ['학교']]]);
+    expect(g.map((x) => [x.head, x.rows.map((r) => (r.building as { id: string }).id)])).toEqual([['현장', ['공장', '플랜트']], ['실측 현장', ['학교']], ['시뮬레이션', ['경기장']]]);
     expect([regionOf(a as never), regionOf({ id: 'z', name: 'z', buildings: [] } as never), planText(d as never), planText(a as never)]).toEqual(['국내', '', '스캔 예정 월 · 화', '']);
   });
 });

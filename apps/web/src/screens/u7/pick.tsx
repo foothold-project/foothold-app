@@ -56,7 +56,7 @@ const sopt = (s: MapSite) => s as MapSite & SiteOpt;
 const opt = (v: MapVersion) => v as MapVersion & VerOpt;
 const REGION: Record<string, string> = { DOMESTIC: '국내', OVERSEAS: '해외', TEST: '시험' };
 /** 임시 표(조정 23:39 · 00:00): 서버 sort_order · region 이 아직 없어 시안 u7_1 현장 순서 · 지역을 이름으로 고정. 서버 칸이 오면 서버 값이 이기고 이 표는 지움 */
-const PROTO_SITES: [string, 'DOMESTIC' | 'OVERSEAS' | 'TEST' | null][] = [['큰 공장', 'DOMESTIC'], ['지하 공동구', 'DOMESTIC'], ['해외 플랜트', 'OVERSEAS'], ['장애물 경기장', 'TEST'],
+const PROTO_SITES: [string, 'DOMESTIC' | 'OVERSEAS' | 'TEST' | null][] = [['큰 공장', 'DOMESTIC'], ['지하 공동구', 'DOMESTIC'], ['해외 플랜트', 'OVERSEAS'], ['장애물 경기장', 'TEST'], ['무너진 현장', 'TEST'],
   ['조선대 IT융합대학', null], ['인공지능사관학교', null]];
 export const regionKey = (s: MapSite) => sopt(s).region ?? PROTO_SITES.find(([n]) => n === s.name)?.[1] ?? null;
 export const regionOf = (s: MapSite) => REGION[regionKey(s) ?? ''] ?? '';
@@ -403,11 +403,14 @@ export const siteOrder = (sites: MapSite[]) => {
 };
 export function railGroups(sites: MapSite[], blds: { site: Place['site']; building: Place['building'] }[]) {
   const rows = siteOrder(sites).flatMap((st) => blds.filter((x) => x.site.id === st.id).map((x) => ({ site: st, building: x.building, n: x.building.floors.filter((f) => f.approved_version_id).length })));
-  // region TEST(시험 · 장애물 경기장 등)는 판이 없어도 위 묶음 · 위 묶음 머리 = 있는 지역 글(국내 · 해외 · 시험 순), 지역 칸이 없으면 빈 머리
-  const late = rows.filter((r) => !r.n && regionKey(r.site) !== 'TEST'), maps = rows.filter((r) => !late.includes(r));
-  const head = ['DOMESTIC', 'OVERSEAS', 'TEST'].filter((k) => maps.some((r) => regionKey(r.site) === k)).map((k) => REGION[k]).join(' · ');
-  return [...(maps.length ? [{ head, rows: maps, late: false }] : []),
-    ...(late.length ? [{ head: '실제 현장 · 아직 스캔 전', rows: late, late: true }] : [])];
+  // 세 묶음(팀장 12/05 18:33 승인): 「현장」 = 국내 · 해외 지역 칸이 있고 지도가 있는 곳(큰 공장 · 지하 공동구 · 해외 플랜트),
+  // 「실측 현장」 = 지역 칸 없는 실제 현장 또는 지도 0 개(조선대 · 테스트 · 사관학교 · 아직 스캔 전 표시 그대로),
+  // 「시뮬레이션」 = 지역 시험(TEST) 또는 시뮬 목적 현장(장애물 경기장 · 무너진 현장). 판이 없어도 시뮬레이션 묶음
+  const sim = rows.filter((r) => regionKey(r.site) === 'TEST' || (r.site as { purpose?: string }).purpose === 'SIM');
+  const late = rows.filter((r) => !sim.includes(r) && !r.n), maps = rows.filter((r) => !sim.includes(r) && !late.includes(r));
+  return [...(maps.length ? [{ key: 'maps', head: '현장', rows: maps, late: false }] : []),
+    ...(late.length ? [{ key: 'late', head: '실측 현장', rows: late, late: true }] : []),
+    ...(sim.length ? [{ key: 'sim', head: '시뮬레이션', rows: sim, late: false }] : [])];
 }
 
 export function PickU7({ admin, t, places, vers, choose, note, manage, setManage, ed, cancel, onMeta, onRestore, user, robots, start, children }: { cancel?: AbortSignal; admin: boolean; t: ReturnType<typeof useTree>; places: Place[]; vers: Record<string, MapVersion>;
@@ -458,7 +461,7 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
     <div className="pane side" aria-label="현장"><div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 4px' }}><span className="ttl">현장</span>{t.tree && <span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }} data-map-count>지도 {maps} 개</span>}</div>
       {/* 시안 u7_1 두 묶음: 지도가 있는 건물(머리 = 그 장소 이름들 「국내 · 해외 · 시험」) · 실제 현장인데 지도 0 개(「실제 현장 · 아직 스캔 전」 · 점선 · 층 이름).
           「스캔 예정 월 · 화」 는 서버 값이 없어 뺌 */}
-      <div className="u7-rail-scroll">{t.tree && rail.map((g, k) => <div key={g.late ? 'late' : 'maps'} aria-label={g.head || '현장'} data-rail-group={g.late ? 'late' : 'maps'}><div className="h3" style={k ? { marginTop: '14px' } : undefined}>{g.head}</div>
+      <div className="u7-rail-scroll">{t.tree && rail.map((g, k) => <div key={g.key} aria-label={g.head} data-rail-group={g.key}><div className="h3" style={k ? { marginTop: '14px' } : undefined}>{g.head}</div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>{g.rows.map(({ site: st, building: b, n }) =>
           <button type="button" key={b.id} className={`site${!adding && b.id === cur?.building.id ? ' on' : ''}`} style={n ? undefined : { opacity: 0.72 }} disabled={registering} aria-pressed={!adding && b.id === cur?.building.id} data-building={b.id} data-site={st.name}
             onClick={() => selectBuilding(b.id)}><span className="av" style={n || b.id === cur?.building.id ? undefined : { background: 'transparent', border: '1.5px dashed var(--line2)' }}>{ic(19, PIN)}</span>
