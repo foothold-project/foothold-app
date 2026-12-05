@@ -17,6 +17,8 @@ export type Pose = { x: number; y: number; z: number; yaw: number };
 /** body = 시뮬 라이다 판: 머리는 frame lidar_link 지만 점은 이미 몸 좌표(agent mujoco_bridge/media.py scan · x 앞 y 왼쪽 z 0 · 지도 격자 고리).
  *  실기 L1 장착 회전(lidarmount inBase)을 씌우지 않는다(팀장 01:06 「시뮬 라이다 제대로 들어오는 거 맞아?」) */
 export type DriveFeed = Feed & { range: [number, number] | null; pose: Pose | null; lidarStream?: string; body?: boolean;
+  /** 누적 판(lidaracc)이 쌓은 흐름 · 선틀 epoch 비교에만 씀(꼬리 겹침은 lidarStream 이 없어야 꺼짐) */
+  accStream?: string;
   /** v2 = depth_v2 판(이미 색칠된 그림 · 다시 칠하지 않음) · pts = 그 판의 거리 점(D435i · m) */ v2?: boolean; pts?: DepthPt[] };
 /** 실기 새 깊이 그림(W122 · mai 01:13 · 팀장 승인 · 시안 #s2): Depth Anything V2 Small · 약 10 장/초 · Spectral_r 색(서버 app-lx).
  *  채널 · 메타 이름은 잠정 — app-lx 최종 이름이 오면 여기 한 곳만 바꾼다. 거리 숫자는 D435i(m) · 보정 전에는 그림 가운데 한 점만 */

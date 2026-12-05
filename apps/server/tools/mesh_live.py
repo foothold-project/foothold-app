@@ -90,13 +90,13 @@ def encode(V, E, floor_lines=0) -> bytes:
     return MAGIC + np.array([len(V), len(E), floor_lines], '<u4').tobytes() + V.tobytes() + E.tobytes()
 
 
-def publish(out: Path, data: bytes, faces: int):
+def publish(out: Path, data: bytes, faces: int, epoch=None):
     out.mkdir(parents=True, exist_ok=True)
     tmp = out / f'.live.mesh.{os.getpid()}'
     tmp.write_bytes(data)
     os.replace(tmp, out / 'live.mesh')
     meta = out / f'.live-mesh.json.{os.getpid()}'
-    meta.write_text(json.dumps(dict(frame='odom', faces=faces, updated_at=datetime.now(timezone.utc).isoformat())))
+    meta.write_text(json.dumps(dict(frame='odom', faces=faces, epoch=epoch, updated_at=datetime.now(timezone.utc).isoformat())))
     os.replace(meta, out / 'live-mesh.json')
 
 
@@ -209,7 +209,7 @@ def live(files_root, org_id, robot_id, poll=0.1):
     inbox.mkdir(parents=True, exist_ok=True)
     src = inbox / f'{robot_id}.pts'
     out = Path(files_root) / LIVE_DIR / org_id / robot_id
-    lm, seen, fresh_at, epoch = LiveMesh(), None, 0., None
+    lm, seen, fresh_at, epoch, gone = LiveMesh(), None, 0., None, set()
     while True:
         try:
             st = src.stat()
@@ -222,8 +222,12 @@ def live(files_root, org_id, robot_id, poll=0.1):
             except (OSError, ValueError, KeyError):
                 time.sleep(poll)
                 continue
+            if ep in gone:   # 늦게 온 지난 epoch 판 (웹 drivemedia gone 과 같음): 버림 · 지난 좌표계 메시를 되살리지 않음
+                time.sleep(poll)
+                continue
             if ep != epoch:   # 오돔 출처가 바뀜 (에이전트 epoch): 앞 좌표계 메시는 새 점과 맞지 않으니 비우고 새로 쌓음 (Codex 12/06 재검수 막음 2)
                 if epoch is not None:
+                    gone.add(epoch)
                     lm = LiveMesh()
                     clear(out)
                     print(json.dumps(dict(epoch=ep, reset=True)), flush=True)
@@ -235,7 +239,7 @@ def live(files_root, org_id, robot_id, poll=0.1):
             V, F = lm.light(o)
             E, nf = split_floor(V, edges_of(F))
             if len(E):
-                publish(out, encode(V, E, nf), len(F))
+                publish(out, encode(V, E, nf), len(F), epoch)
             fresh_at = time.time()
             print(json.dumps(dict(points=len(P), keyframe_ms=round((time.perf_counter() - t0) * 1000, 1), faces=len(F), lines=len(E))), flush=True)
         elif time.time() - fresh_at < INPUT_STALE_S:

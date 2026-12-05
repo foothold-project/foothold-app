@@ -81,7 +81,7 @@ export function useLidarAccum(f: DriveFeed, robot: string, wxyz?: readonly numbe
     if (s.key !== key) { s.acc.clear(); s.key = key; s.ver = -1; s.stream = f.lidarStream ?? ''; s.frame = f.frame; }
     if (f.ver !== s.ver) { s.acc.add(f.xyz, Math.min(f.n, Math.floor(f.xyz.length / 3))); s.ver = f.ver; }
     s.pose = f.pose;
-    return { ...f, xyz: s.acc.xyz, n: s.acc.n, ver: s.acc.ver, edge: undefined, lidarStream: undefined };
+    return { ...f, xyz: s.acc.xyz, n: s.acc.n, ver: s.acc.ver, edge: undefined, lidarStream: undefined, accStream: f.lidarStream };
   }, [f, robot, w0, w1, w2, w3]);
 }
 
@@ -111,5 +111,5 @@ function overlay(f: DriveFeed, s: Store | undefined, wxyz: readonly number[] | n
     const x = t[0] * bx + t[1] * by + t[2] * bz, y = t[3] * bx + t[4] * by + t[5] * bz, z = t[6] * bx + t[7] * by + t[8] * bz;
     xyz[(n0 + i) * 3] = p.x + c * x - sn * y; xyz[(n0 + i) * 3 + 1] = p.y + sn * x + c * y; xyz[(n0 + i) * 3 + 2] = p.z + z;
   }
-  return { ...f, frame: s.frame ?? 'odom', pose: p, xyz, n: n0 + m, ver: ++VER, edge: undefined, lidarStream: undefined };
+  return { ...f, frame: s.frame ?? 'odom', pose: p, xyz, n: n0 + m, ver: ++VER, edge: undefined, lidarStream: undefined, accStream: f.lidarStream ?? s.stream };
 }

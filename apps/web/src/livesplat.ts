@@ -46,6 +46,9 @@ export function parseLiveMesh(b: ArrayBuffer): { xyz: Float32Array; lines: Uint3
   return { xyz, lines, floor };
 }
 
+/** 받은 선틀 본문 → 그 메시를 쌓은 라이다 epoch (서버 meta · 작업자 live-mesh.json). lidar3d 가 지금 점 epoch 와 다르면 그리지 않음 (Codex 12/06 셋째 재검수) */
+export const meshEpoch = new WeakMap<ArrayBuffer, number>();
+
 export function useLiveMesh(robot: string, on: boolean): ArrayBuffer | null {
   const [bytes, setBytes] = useState<ArrayBuffer | null>(null);
   useEffect(() => {
@@ -58,7 +61,7 @@ export function useLiveMesh(robot: string, on: boolean): ArrayBuffer | null {
         const m = await api.liveMeshMeta(robot, stop.signal);
         if (m.version !== ver) {
           const b = await api.liveMesh(robot, stop.signal);
-          if (!stop.signal.aborted && parseLiveMesh(b)) { ver = m.version; setBytes(b); }
+          if (!stop.signal.aborted && parseLiveMesh(b)) { ver = m.version; if (m.epoch != null) meshEpoch.set(b, m.epoch); setBytes(b); }
         }
       } catch {
         // 404(없음 · 작업자 멈춤 · 서버가 10 s 넘게 묵었다고 판단) · 끊김: 선틀을 내린다. 묵은 선틀을 실시간처럼 두지 않음 (Codex 12/06 막음 3)

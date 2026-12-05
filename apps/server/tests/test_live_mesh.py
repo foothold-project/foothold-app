@@ -109,3 +109,25 @@ def test_relay_inbox_to_worker_lidar_faces(tmp_path):
     assert len(faces) == 1                                            # +x 면 하나에만 점
     T, D = faces[0]
     assert np.allclose(T[:3, 3], [1, 5, .3]) and abs(np.median(D[D > 0]) - 2.0) < 0.05
+
+
+def test_epoch_change_reaches_worker_inside_inbox_spacing_and_meta_carries_epoch(tmp_path):
+    """Codex 12/06 셋째 재검수: epoch 1 판 127 ms 뒤 epoch 2 판 → 0.5 s 간격에 걸려 inbox 가 epoch 1 에 머물렀음. 새 epoch 첫 판은 바로 넘긴다"""
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from apps.server.fh_server.drive_media import Relay
+    from apps.server.tools.mesh_live import read_inbox
+    (tmp_path / 'live-splat' / 'inbox').mkdir(parents=True)
+    me = SimpleNamespace(rt=SimpleNamespace(settings=SimpleNamespace(files_root=tmp_path)), mesh_written={})
+    pts = np.zeros((30, 3), '<f4').tobytes()
+    def frame(epoch, x):
+        return SimpleNamespace(epoch=epoch, captured_at=datetime.now(timezone.utc), pose=SimpleNamespace(model_dump=lambda: {'x': x, 'y': 0., 'z': 0., 'yaw': 0.}))
+    Relay.mesh_inbox(me, 'rid', frame(1, 0.), pts)
+    Relay.mesh_inbox(me, 'rid', frame(1, 1.), pts)                    # 같은 epoch 0.5 s 안: 건너뜀
+    assert read_inbox(tmp_path / 'live-splat/inbox/rid.pts')[2] == 1
+    Relay.mesh_inbox(me, 'rid', frame(2, 2.), pts)                    # 새 epoch (127 ms 뒤): 바로
+    pose, _, ep = read_inbox(tmp_path / 'live-splat/inbox/rid.pts')
+    assert ep == 2 and pose['x'] == 2.
+    out = live_dir(tmp_path, 'org', 'robot')
+    publish(out, encode(np.zeros((2, 3)), [[0, 1]]), 1, 2)
+    assert live_mesh_state(tmp_path, 'org', 'robot')[1]['epoch'] == 2   # 웹이 점 epoch 와 맞춰 봄

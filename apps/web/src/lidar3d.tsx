@@ -17,7 +17,7 @@ import { CELL_M, type DriveFeed, type Pose } from './drivemedia';
 import { go2Body, loadGo2, tiltOf, type Pose as Go2Pose } from './go2model';
 import { HEX, LEGEND_BG, N, TOP_M, levelOf } from './heightcolor';
 import { inBase } from './lidarmount';
-import { parseLiveMesh } from './livesplat';
+import { meshEpoch, parseLiveMesh } from './livesplat';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
@@ -182,7 +182,7 @@ type Blk = { o: THREE.Object3D; pos: Float32Array; col: Float32Array; k: number;
 export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like, legend = !small && !compact, look = 'points', go2 = null, views = true, real = false, rear = true, wide = false, goal, front = false, splat = null, wire = null }: { feed: DriveFeed; small: boolean; onFail: () => void; ratio?: number; compact?: boolean; legend?: boolean; look?: Look; go2?: Go2Pose; views?: boolean; /** 실기 = 자세 떨림 거르기(steady · W71) */ real?: boolean; /** 「뒤 2 m」(RearBack) 되돌림 단추. 로봇 탭은 false(시점 = 앞 / 뒤 한 단추 · APPROVED-SIAN 15 · W180) */ rear?: boolean; /** 넓게 보기(WIDE_* · A3) */ wide?: boolean; /** 작은 칸 크기 — 이 칸을 그 칸과 같은 그림으로(likeView) */ like?: readonly [number, number]; /** 우클릭(PC) · 길게 누름(폰) 목표점: 로봇 기준 앞 · 왼쪽 m(floorPick · 바닥 밖 null). 로봇 탭 큰 3D 칸과 같은 goalview bindGoalPress */ goal?: (p: { fwd: number; left: number } | null) => void; /** 앞 보기(로봇 앞 2 m 에서 로봇을 봄) · 바뀌면 컷 없이 날아가며 손댄 몫(끌기 · 휠)을 풂. 로봇 탭 가운데 3D(RearCam)의 앞 / 뒤 한 단추와 같은 규칙 */ front?: boolean; /** 배경 3DGS(32 B 가우시안 · 로봇 오돔 틀). 지도 없는 실기의 지도 칸(livesplat.ts) · 판에 자세(frame odom)가 있을 때만 보임 */ splat?: ArrayBuffer | null; /** 실시간 TSDF 메시 선틀('FHM1' · 같은 오돔 틀 · livesplat.ts useLiveMesh). 3DGS 위 반투명 선 · 3DGS 가 없어도 선틀 + Go2 */ wire?: ArrayBuffer | null }) {
   const host = useRef<HTMLDivElement>(null), cur = useRef(feed), joints = useRef(go2), [mode, setMode] = useState<Mode>('chase'), again = useRef(() => {}), aim = useRef((_: 'top' | 'free') => {}), [narrow, setNarrow] = useState(false), first = useRef(look), relook = useRef((_: Look) => {}), stance = useRef(() => {}), home = useRef(() => {}), [moved, setMoved] = useState(false), realR = useRef(real);
   realR.current = real;
-  const goalR = useRef(goal), frontR = useRef(front), flip = useRef((_: boolean) => {}), splatR = useRef(splat), resplat = useRef((_: ArrayBuffer | null) => {}), wireR = useRef(wire), rewire = useRef((_: ArrayBuffer | null) => {});
+  const goalR = useRef(goal), frontR = useRef(front), flip = useRef((_: boolean) => {}), splatR = useRef(splat), resplat = useRef((_: ArrayBuffer | null) => {}), wireR = useRef(wire), rewire = useRef((_: ArrayBuffer | null) => {}), restream = useRef(() => {});
   splatR.current = splat; wireR.current = wire;
   goalR.current = goal;
   const [sensorTrail, setSensorTrail] = useState<string | null>(null);
@@ -352,9 +352,14 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
     // Codex 12/06 재검수: 1 px 반투명 선이 라이다 점 사이에 묻혀 폰 844×390 에서 윤곽이 안 읽힘 → 화면 픽셀 굵기 선(LineSegments2) · 진한 브랜드 색 · 점 다음에 그림(renderOrder 5) · 선틀이 뜨면 라이다 점을 옅게(WIRE_DOT_OPACITY)
     const wireMat = [new LineMaterial({ color: brand.clone().multiplyScalar(0.8), linewidth: WIRE_PX, transparent: true, opacity: 0.95, depthWrite: false }), new LineMaterial({ color: brand, linewidth: 1, transparent: true, opacity: 0.3, depthWrite: false })];
     const wireO = wireMat.map((mt) => { const o = new LineSegments2(new LineSegmentsGeometry(), mt); o.visible = false; o.renderOrder = 5; o.frustumCulled = false; scene.add(o); return o; });
-    let wireN = 0, wireDim = false;
+    // 선틀의 라이다 epoch: 서버가 알려 준 메시 epoch, 모르면 받은 때의 점 epoch. 점 epoch(lidarStream 로봇/epoch)가 다르면 그 자리에서 숨김 —
+    // 새 좌표계 위에 앞 선틀이 남지 않게, 작업자 새 메시를 기다리지 않음 (Codex 12/06 셋째 재검수: 127 ms 전환 뒤 앞 선 5,315 개가 4 s 넘게 남음)
+    const streamEpoch = () => { const s = cur.current.lidarStream ?? cur.current.accStream, i = s ? s.lastIndexOf('/') : -1; return i < 0 ? null : s!.slice(i + 1); };
+    let wireN = 0, wireDim = false, wireEp: string | null = null;
+    restream.current = () => { if (wireN && wireEp !== streamEpoch()) draw(); };   // 점 epoch 가 바뀐 판이 오면 판 갱신(2 Hz)을 기다리지 않고 바로 선틀을 내림
     rewire.current = (bytes) => {
       const m = bytes ? parseLiveMesh(bytes) : null, k = m ? m.lines.length - m.floor * 2 : 0;
+      const me = bytes ? meshEpoch.get(bytes) : undefined; wireEp = me != null ? String(me) : streamEpoch();
       wireO.forEach((o, i) => {
         const geo = new LineSegmentsGeometry(), idx = m ? (i ? m.lines.subarray(k) : m.lines.subarray(0, k)) : null;
         if (m && idx && idx.length) { const a = new Float32Array(idx.length * 3); idx.forEach((v, j) => { a[j * 3] = m.xyz[v * 3]; a[j * 3 + 1] = m.xyz[v * 3 + 1]; a[j * 3 + 2] = m.xyz[v * 3 + 2]; }); geo.setPositions(a); }
@@ -388,7 +393,9 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
       for (const m of [grid.material].flat()) if (m.opacity !== gridOp) m.opacity = gridOp;
       el.dataset.l3Grid = String(gridOp);
       if (gs.mesh) { const on = splatOn(); if (gs.mesh.visible !== on) { gs.mesh.visible = on; el.dataset.l3Splat = on ? String(gs.n) : '0'; } }   // 오돔 자세 없는 판(몸 좌표)에는 배경을 맞출 수 없음
-      { const on = splatOn() && wireN > 0; wireO.forEach((o) => { o.visible = on; }); if (wireN) el.dataset.l3Wire = on ? String(wireN) : '0'; else delete el.dataset.l3Wire;   // 선틀도 3DGS 와 같은 오돔 틀 · 같은 조건
+      { const se = streamEpoch(), same = wireEp == null || se == null || wireEp === se;
+        el.dataset.l3WireEpoch = same ? 'same' : 'other'; el.dataset.l3WireEp = `${wireEp ?? '-'}/${se ?? '-'}`;   // 선틀 epoch / 점 epoch (- = 모름)
+        const on = splatOn() && wireN > 0 && same; wireO.forEach((o) => { o.visible = on; }); if (wireN) el.dataset.l3Wire = on ? String(wireN) : '0'; else delete el.dataset.l3Wire;   // 선틀도 3DGS 와 같은 오돔 틀 · 같은 조건
         wireMat.forEach((mt) => mt.resolution.set(el.clientWidth, el.clientHeight));
         if (wireDim !== on) { wireDim = on; for (const d of [dot, bigDot]) { d.transparent = on; d.opacity = on ? WIRE_DOT_OPACITY : 1; d.needsUpdate = true; } el.dataset.l3WireDim = on ? String(WIRE_DOT_OPACITY) : '1'; } }
       v.dirty = false; g.render(scene, cam);
@@ -534,6 +541,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
   useEffect(() => { frontR.current = front; flip.current(front); }, [front]);
   useEffect(() => { resplat.current(splat); }, [splat]);
   useEffect(() => { rewire.current(wire); }, [wire]);
+  useEffect(() => { restream.current(); }, [feed.lidarStream, feed.accStream]);
   return <div ref={host} style={{ position: 'absolute', inset: 0 }} data-lidar3d={feed.n} data-l3-view={mode} data-l3-look={look} data-l3-moved={moved || undefined}>
     {rawStream && !compact && <div style={{ position: 'absolute', top: 8, right: 8, textAlign: 'right' }}>
       <button type="button" className="btn" data-l3-sensor-trail aria-pressed={sensorTrail === rawStream}

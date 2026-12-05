@@ -87,6 +87,6 @@ describe('useLiveMesh', () => {
     expect(u4src).toMatch(/splat=\{liveSplat\} wire=\{liveMesh\} \/>/);
     expect(drvsrc).toMatch(/useLiveMesh\(r\.id, !r\.sim && mapBig && /);
     expect(drvsrc).toMatch(/splat=\{over \? null : liveSplat\} wire=\{over \? null : liveMesh\} \/>/);   // Map3D
-    expect(l3src).toMatch(/const on = splatOn\(\) && wireN > 0;/);   // 3DGS 와 같은 조건(splatShown)
+    expect(l3src).toMatch(/const on = splatOn\(\) && wireN > 0 && same;/);   // 3DGS 와 같은 조건(splatShown) + 같은 라이다 epoch(Codex 12/06 셋째)
   });
 });

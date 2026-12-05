@@ -92,8 +92,10 @@ def live_mesh_state(files_root, org_id, robot_id):
     if not isinstance(meta, dict):
         meta = {}
     faces = meta.get('faces') if isinstance(meta.get('faces'), int) else None
+    ep = meta.get('epoch')   # 이 메시를 쌓은 라이다 epoch (웹이 지금 점 epoch 와 다르면 그리지 않음 · Codex 12/06 셋째 재검수)
     return path, {'version': f'{st.st_mtime_ns:x}-{st.st_size:x}', 'vertices': counts[0], 'lines': counts[1], 'faces': faces, 'frame': 'odom',
-                  'updated_at': meta.get('updated_at') if isinstance(meta.get('updated_at'), str) else None}
+                  'updated_at': meta.get('updated_at') if isinstance(meta.get('updated_at'), str) else None,
+                  'epoch': ep if isinstance(ep, int) and not isinstance(ep, bool) else None}
 
 
 def install(app, DB, Identity, fail, authorize):
