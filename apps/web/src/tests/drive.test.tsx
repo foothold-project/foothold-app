@@ -481,7 +481,7 @@ describe('조종 화면', () => {
     expect(w.of('unlock')).toMatchObject([{ robot: 'r7', lease_id: cmds()[0].lease_id, stop_gen: 1 }]);
     tick(100);
     expect($('.u1-chip .u1-st')!.textContent).toBe('조종 중');
-    key('keydown', 'KeyW'); key('keydown', 'KeyA');   // 동시 입력 두 곳
+    key('keydown', 'ArrowUp'); key('keydown', 'KeyA');   // 동시 입력 두 곳
     const n = cmds().length;
     tick(1000);
     expect(cmds().length - n).toBeGreaterThanOrEqual(15); expect(cmds().length - n).toBeLessThanOrEqual(16);   // 워커 없는 길도 펌프 한도(움직임 60 ms 넘게 · 1 초 16 개 · 조정 21:27)
@@ -490,7 +490,7 @@ describe('조종 화면', () => {
     expect(seq.every((s, i) => i === 0 || s > seq[i - 1])).toBe(true);
     act(() => push('r7', { speed: 0.6 }));
     expect(text()).not.toContain('0.6 m/s');               // W88: 칩 펼침 속도 줄은 시안 u1_10 에 없어 뺌(서버 state 값은 그대로 받음)
-    key('keyup', 'KeyW'); key('keyup', 'KeyA'); tick(100);
+    key('keyup', 'ArrowUp'); key('keyup', 'KeyA'); tick(100);
     expect(lastAxes()).toEqual([0, 0, 0]);
     click(btn('끝내기'));
     expect(w.of('lease.release')).toHaveLength(1);
@@ -539,7 +539,7 @@ describe('조종 화면', () => {
     expect($('.u1-chip .u1-st')!.textContent).toBe('조종 중');
     key('keydown', 'ArrowUp'); tick(100);
     expect(lastAxes()).toEqual([1.5, 0, 0]);
-    key('keyup', 'ArrowUp'); key('keydown', 'KeyS'); tick(100);
+    key('keyup', 'ArrowUp'); key('keydown', 'ArrowDown'); tick(100);
     expect(lastAxes()).toEqual([-1.5, 0, 0]);
     expect(text()).not.toContain('후진은 아직 지원하지 않습니다');
   });
@@ -563,7 +563,7 @@ describe('조종 화면', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     ready();
-    key('keydown', 'KeyW'); tick(100);
+    key('keydown', 'ArrowUp'); tick(100);
     const old = end(cmds())!;
     expect(old.axes).toEqual([1.5, 0, 0]);
     recv(lease('r7', PARK, 'L-new'));                      // 서버가 새 조종권을 줌(다른 lease)
@@ -572,7 +572,7 @@ describe('조종 화면', () => {
     expect(cmds().length).toBeGreaterThan(n);
     expect(cmds().slice(n).every((m) => m.lease_id === 'L-new' && String(m.axes) === '0,0,0')).toBe(true);
     expect(text()).toContain('중립 확인 중');
-    key('keyup', 'KeyW'); tick(100); key('keydown', 'KeyW'); tick(100);
+    key('keyup', 'ArrowUp'); tick(100); key('keydown', 'ArrowUp'); tick(100);
     expect(end(cmds())).toMatchObject({ lease_id: 'L-new', axes: [1.5, 0, 0] });
     expect((end(cmds())!.seq as number) > (old.seq as number)).toBe(true);
   });
@@ -593,7 +593,7 @@ describe('조종 화면', () => {
     expect(band()).not.toContain('알렸습니다');
     expect(document.querySelector('.u1-st')?.textContent ?? '').not.toBe('정지 잠금');   // 왼쪽 위 빨간 「정지 잠금」 뺌
     const n = cmds().length;
-    key('keydown', 'KeyW'); tick(200);
+    key('keydown', 'ArrowUp'); tick(200);
     expect(cmds().slice(n).every((m) => String(m.axes) === '0,0,0')).toBe(true);   // 잠긴 뒤 입력은 0
   });
 
@@ -655,7 +655,7 @@ describe('조종 화면', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     ready();
-    key('keydown', 'KeyW'); tick(100);
+    key('keydown', 'ArrowUp'); tick(100);
     expect(lastAxes()).toEqual([1.5, 0, 0]);
     hide();
     expect(w.of('hidden')).toMatchObject([{ robot: 'r7' }]);
@@ -663,7 +663,7 @@ describe('조종 화면', () => {
     tick(500);
     expect(cmds().length).toBe(n);
     delete (document as { visibilityState?: string }).visibilityState;
-    key('keyup', 'KeyW');
+    key('keyup', 'ArrowUp');
     click(btn('조종'));
     expect(holderNow()).toBe('조종나폰');
     click(btn('기록'));                                    // ⋯ 기록 — 조종 화면을 떠남
@@ -711,7 +711,7 @@ describe('조종 화면', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     ready();
-    key('keydown', 'KeyW'); tick(100);
+    key('keydown', 'ArrowUp'); tick(100);
     expect(lastAxes()).toEqual([1.5, 0, 0]);
     recv(ask());
     clickWith($('[data-ask="give"]'), 1);
@@ -1056,7 +1056,7 @@ describe('실시간 연결(05 §9)', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     ready();
-    key('keydown', 'KeyW'); tick(100);
+    key('keydown', 'ArrowUp'); tick(100);
     act(() => w.drop(1006));
     expect(holderNow()).not.toBe('조종나폰');
     // W88 시안 u1_8: 끊기기 전 조종 중이었으면 조종 화면 꼴(모드 · 지도로) 그대로 · 조이스틱 · 동작 줄 접음 · 손잡이 부품 없음(조종권 없음)
@@ -1576,7 +1576,7 @@ describe('S0 서버 후속(apps/server README S0)', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r3', 'r7', 'r1');
     ready();
-    key('keydown', 'KeyW'); tick(100);
+    key('keydown', 'ArrowUp'); tick(100);
     expect(lastAxes()).toEqual([1.5, 0, 0]);
     w.auto = null;                                         // 서버가 말이 없어짐(ping·state 없음)
     let waited = 0;
@@ -1784,7 +1784,7 @@ describe('폰 조종 앱 틀', () => {
     click(card('Go2-7').querySelector('button')!);
     expect($('main').getAttribute('aria-label')).toBe('조종');
     ready();
-    key('keydown', 'KeyW'); tick(100);
+    key('keydown', 'ArrowUp'); tick(100);
     expect(lastAxes()).toEqual([1.5, 0, 0]);
     click(btn('끝내기'));
     expect(w.of('lease.release')).toMatchObject([{ robot: 'r7' }]);
@@ -1920,7 +1920,7 @@ describe('폰 조종 앱 틀', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');
     ready();
-    key('keydown', 'KeyW'); tick(100);
+    key('keydown', 'ArrowUp'); tick(100);
     expect(lastAxes()).toEqual([1.5, 0, 0]);
     expect(endBtn().textContent).toBe('끝내기');
   }
@@ -2578,7 +2578,7 @@ describe('전체화면(⋯ 메뉴)', () => {
     serve(PARK, 'r7');
     ready();
     expect($('[data-full-tip]')).toBeNull();
-    key('keydown', 'KeyW'); tick(100);
+    key('keydown', 'ArrowUp'); tick(100);
     expect(lastAxes()).toEqual([1.5, 0, 0]);
     const lid = end(cmds()).lease_id;
     await act(async () => { $('[data-full]').click(); });
@@ -2689,15 +2689,15 @@ describe('폰 실기 조종 = 서버 명령표', () => {
     moveTo(fwd, 0, -1, 'pointerdown'); tick(100); expect(lastAxes()).toEqual([0, 0, 0]);
     expect(text()).toContain(CAP_BLOCK);
     ptr(fwd, 'pointerup'); tick(100); expect(text()).not.toContain(CAP_BLOCK);
-    key('keydown', 'KeyS'); tick(100); expect(lastAxes()).toEqual([0, 0, 0]);   // 키 S · ↓ 도 같은 규칙: 뒤 상한 0 이면 0 + 까닭
+    key('keydown', 'ArrowDown'); tick(100); expect(lastAxes()).toEqual([0, 0, 0]);   // 키 S · ↓ 도 같은 규칙: 뒤 상한 0 이면 0 + 까닭
     expect(text()).toContain(CAP_BLOCK);
-    key('keyup', 'KeyS'); tick(100); expect(text()).not.toContain(CAP_BLOCK);
+    key('keyup', 'ArrowDown'); tick(100); expect(text()).not.toContain(CAP_BLOCK);
     act(() => simTune(ORG));
     key('keydown', 'ArrowDown'); tick(100); expect(lastAxes()).toEqual([-1.5, 0, 0]);   // 상한 안이면 뒤로(팀장 11-28 17:33 「다 지원」)
     expect(text()).not.toContain(CAP_BLOCK);
     key('keyup', 'ArrowDown');
-    key('keydown', 'KeyW'); key('keydown', 'KeyD'); tick(100); expect(lastAxes()).toEqual([1.5, 0, -MAX_TURN_RATE]);   // 키도 같은 표
-    key('keyup', 'KeyW'); key('keyup', 'KeyD'); tick(100); expect(lastAxes()).toEqual([0, 0, 0]);
+    key('keydown', 'ArrowUp'); key('keydown', 'KeyD'); tick(100); expect(lastAxes()).toEqual([1.5, 0, -MAX_TURN_RATE]);   // 키도 같은 표
+    key('keyup', 'ArrowUp'); key('keyup', 'KeyD'); tick(100); expect(lastAxes()).toEqual([0, 0, 0]);
   });
 
   it('키(11-28 17:25): A / D = 회전, ← / → = 옆걸음 표 값 ±1(조직 옆 상한이 허락할 때), Q · E 없음, ←+→·창 밖 = 0, 옆 상한 0 이면 0 + 까닭', () => {
@@ -2722,28 +2722,28 @@ describe('폰 실기 조종 = 서버 명령표', () => {
   it('글 입력칸에 초점이면 조종 키(←·W)는 명령 0 · 글자는 막지 않음, 입력칸에서 누른 키는 뗄 때까지 0', () => {
     open();
     const input = document.createElement('input'); input.setAttribute('data-go2-ip', ''); document.body.append(input); input.focus();
-    for (const c of ['ArrowLeft', 'KeyW']) {
+    for (const c of ['ArrowLeft', 'ArrowUp']) {
       const e = new KeyboardEvent('keydown', { code: c, bubbles: true, cancelable: true });
       act(() => { input.dispatchEvent(e); }); tick(100);
       expect(e.defaultPrevented).toBe(false);
       expect(lastAxes()).toEqual([0, 0, 0]);
     }
     key('keydown', 'KeyD'); tick(100); expect(lastAxes()).toEqual([0, 0, 0]);   // 입력칸에서 누른 ←·W 가 남아 있는 동안 0
-    key('keyup', 'ArrowLeft', input); key('keyup', 'KeyW', input); key('keyup', 'KeyD'); input.remove();
+    key('keyup', 'ArrowLeft', input); key('keyup', 'ArrowUp', input); key('keyup', 'KeyD'); input.remove();
     key('keydown', 'KeyD'); tick(100); expect(lastAxes()).toEqual([0, 0, -MAX_TURN_RATE]);
     key('keyup', 'KeyD');
   });
   it('표에 없는 키 조합(W+← · A+← · A+D)은 0 + 까닭 한 줄, 떼면 사라짐', () => {
     open();
-    for (const [a, b] of [['KeyW', 'ArrowLeft'], ['KeyA', 'ArrowLeft'], ['KeyA', 'KeyD']]) {
+    for (const [a, b] of [['ArrowUp', 'ArrowLeft'], ['KeyA', 'ArrowLeft'], ['KeyA', 'KeyD']]) {
       key('keydown', a); key('keydown', b); tick(100);
       expect(lastAxes()).toEqual([0, 0, 0]);
       expect(text()).toContain(COMBO_BLOCK);
       key('keyup', b); key('keyup', a); tick(100);
       expect(text()).not.toContain(COMBO_BLOCK);
     }
-    key('keydown', 'KeyW'); tick(100); expect(lastAxes()).toEqual([1.5, 0, 0]); expect(text()).not.toContain(COMBO_BLOCK);
-    key('keyup', 'KeyW');
+    key('keydown', 'ArrowUp'); tick(100); expect(lastAxes()).toEqual([1.5, 0, 0]); expect(text()).not.toContain(COMBO_BLOCK);
+    key('keyup', 'ArrowUp');
   });
 
   it('조직 상한·빠른 조종 끔이면 0, 표 값 밖 비례 값은 보내지 않음', () => {
@@ -2762,10 +2762,10 @@ describe('폰 실기 조종 = 서버 명령표', () => {
   it('잠금 해제 뒤 새 중립 전에는 0, 시트를 열면 0 이고 다시 눌러야 움직임', () => {
     mount(true, 'u-park', '#/drive/r7', SD); serve(PARK, 'r7');
     click(btn('조종'));
-    key('keydown', 'KeyW'); tick(200); expect(lastAxes()).toEqual([0, 0, 0]);
+    key('keydown', 'ArrowUp'); tick(200); expect(lastAxes()).toEqual([0, 0, 0]);
     unlock(); tick(200); expect(lastAxes()).toEqual([0, 0, 0]);
     expect(text()).toContain('중립 확인 중');
-    key('keyup', 'KeyW'); tick(100); expect($('.u1-chip .u1-st')!.textContent).toBe('조종 중');
+    key('keyup', 'ArrowUp'); tick(100); expect($('.u1-chip .u1-st')!.textContent).toBe('조종 중');
     const { fwd } = sticks();
     fwdAt(fwd, 1); tick(100); expect(lastAxes()).toEqual([1.5, 0, 0]);
     click(sbtn('정책')); tick(100); expect(lastAxes()).toEqual([0, 0, 0]);
@@ -3278,8 +3278,8 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
   it('공용 식(contracts teleop): 조직 sim_* 칸이 없으면 시뮬 천장 앞 1.5 · 뒤 1.5 · 옆 0.5 · 돌기 1.2 — 실기 상한(real_*)은 쓰지 않음', () => {
     open(false, { ...ORG, real_max_vx: 0.5, real_max_wz: 0.3, real_max_vy: 0, real_max_vx_back: 0.1 });   // W52: 시뮬 식 시험은 사용자 시뮬(demo false · 내 시뮬)로 옮김 · 데모 로봇은 아래 「데모 = 실기 식」 시험(팀장 11:21 「데모도 실제 로봇」)
     ready();
-    expect(press('KeyW')).toEqual([1.5, 0, 0]);
-    expect(press('KeyS')).toEqual([-1.5, 0, 0]);
+    expect(press('ArrowUp')).toEqual([1.5, 0, 0]);
+    expect(press('ArrowDown')).toEqual([-1.5, 0, 0]);
     expect(press('KeyA')).toEqual([0, 0, 1.2]);
     expect(press('KeyD')).toEqual([0, 0, -1.2]);
     expect(press('ArrowLeft')).toEqual([0, 0.5, 0]);
@@ -3379,8 +3379,8 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
   it('공용 식: 상한은 조직 sim_max_vx(뒤도 같은 값) · sim_max_vy · sim_max_wz · 키 앞뒤는 sim_key_vx · 손잡이 끝은 상한', () => {
     open(false, { ...ORG, sim_max_vx: 1.0, sim_key_vx: 0.8, sim_max_wz: 0.3, sim_max_vy: 0.2 });   // W52: 시뮬 식 시험은 사용자 시뮬(demo false · 내 시뮬)로 옮김 · 데모 로봇은 아래 「데모 = 실기 식」 시험(팀장 11:21 「데모도 실제 로봇」)
     ready();
-    expect(press('KeyW')).toEqual([0.8, 0, 0]);
-    expect(press('KeyS')).toEqual([-0.8, 0, 0]);
+    expect(press('ArrowUp')).toEqual([0.8, 0, 0]);
+    expect(press('ArrowDown')).toEqual([-0.8, 0, 0]);
     const { fwd, turn } = sticks();
     expect(lstick(fwd, 1)).toEqual([1.0, 0, 0]);
     expect(lstick(fwd, -1)).toEqual([-1.0, 0, 0]);
@@ -3455,7 +3455,7 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     const [, vy, wz] = lastAxes() as number[]; expect(vy).not.toBe(0); expect(wz).not.toBe(0);
     expect(text()).not.toContain(COMBO_BLOCK);
     key('keyup', 'KeyA'); key('keyup', 'ArrowLeft');
-    key('keydown', 'KeyW'); key('keydown', 'ArrowRight'); tick(100);
+    key('keydown', 'ArrowUp'); key('keydown', 'ArrowRight'); tick(100);
     expect(lastAxes()).toEqual(axesOf(['up', 'right'], o, true));
     expect(text()).not.toContain(COMBO_BLOCK);
   });
@@ -3479,18 +3479,18 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     open(false, { ...ORG, sim_key_vx: 0.375 });   // W52: 시뮬 식 시험은 사용자 시뮬(demo false · 내 시뮬)로 옮김 · 데모 로봇은 아래 「데모 = 실기 식」 시험(팀장 11:21 「데모도 실제 로봇」)
     ready();
     const knob = (label: string) => ($(`[aria-label="${label} 조이스틱"] i`) as HTMLElement).style.transform;
-    key('keydown', 'KeyW'); tick(100);
+    key('keydown', 'ArrowUp'); tick(100);
     expect(knob('이동')).toBe('translate(0px, -18px)');
-    key('keyup', 'KeyW'); tick(100);
+    key('keyup', 'ArrowUp'); tick(100);
     expect(knob('이동')).toBe('translate(0px, 0px)');
   });
 
   it('사용자 시뮬 후진 · 옆걸음은 「시험 기능」 표시', () => {
     open(false);   // W52: 시뮬 식 시험은 사용자 시뮬(demo false · 내 시뮬)로 옮김 · 데모 로봇은 아래 「데모 = 실기 식」 시험(팀장 11:21 「데모도 실제 로봇」)
     ready();
-    key('keydown', 'KeyS'); tick(200);
+    key('keydown', 'ArrowDown'); tick(200);
     expect($('[data-demo-exp]')!.textContent).toContain('시험 기능');
-    key('keyup', 'KeyS'); tick(200);
+    key('keyup', 'ArrowDown'); tick(200);
     expect($('[data-demo-exp]')).toBeNull();
     key('keydown', 'ArrowLeft'); tick(200);
     expect($('[data-demo-exp]')).not.toBeNull();
@@ -3527,7 +3527,7 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     expect(lstick(fwd, 0.35)).toEqual([1.5, 0, 0]);
     expect(lstick(fwd, 1)).toEqual([1.5, 0, 0]);
     expect(rstick(turn, 0.5)).toEqual([0, 0, MAX_TURN_RATE]);
-    expect(press('KeyW')).toEqual([1.5, 0, 0]);
+    expect(press('ArrowUp')).toEqual([1.5, 0, 0]);
   });
 
   it('웹 상한 합친 뒤에도 실기는 real_* 로 잡힘: real_max_vx 1 · real_max_wz 1 · real_max_vx_back 0 이면 표 값이 막혀 0', () => {
@@ -3536,8 +3536,8 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     const { fwd, turn } = sticks();
     expect(lstick(fwd, 1)).toEqual([0, 0, 0]);
     expect(rstick(turn, 1)).toEqual([0, 0, 0]);
-    expect(press('KeyW')).toEqual([0, 0, 0]);
-    expect(press('KeyS')).toEqual([0, 0, 0]);
+    expect(press('ArrowUp')).toEqual([0, 0, 0]);
+    expect(press('ArrowDown')).toEqual([0, 0, 0]);
     expect(press('KeyA')).toEqual([0, 0, 0]);
   });
 
@@ -3554,11 +3554,11 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     open(true);
     ready();
     const knob = (label: string) => ($(`[aria-label="${label} 조이스틱"] i`) as HTMLElement).style.transform;
-    key('keydown', 'KeyW'); tick(100);
+    key('keydown', 'ArrowUp'); tick(100);
     expect(knob('이동')).toBe('translate(0px, -36px)');
     key('keydown', 'KeyA'); tick(100);
     expect(knob('회전')).toBe('translate(-36px, 0px)');
-    key('keyup', 'KeyW'); key('keyup', 'KeyA'); tick(100);
+    key('keyup', 'ArrowUp'); key('keyup', 'KeyA'); tick(100);
     expect(knob('이동')).toBe('translate(0px, 0px)');
     expect(knob('회전')).toBe('translate(0px, 0px)');
   });
@@ -3609,13 +3609,13 @@ describe('설정 확인 중 알약', () => {
 
   it('키 W 로도 알약 · 10 초 넘게 모르면 알약 대신 위 띠(REAL_WAIT)', () => {
     later(); mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7'); ready();
-    key('keydown', 'KeyW'); tick(200);
+    key('keydown', 'ArrowUp'); tick(200);
     expect(pill()).not.toBeNull();
     tick(9500); expect($('[data-real-wait]')).toBeNull();
     tick(600);
     expect($('[data-real-wait]')!.textContent).toBe(REAL_WAIT);
     expect(pill()).toBeNull();
-    key('keyup', 'KeyW');
+    key('keyup', 'ArrowUp');
   });
 
   it('설정을 받으면 알약 없음 · 표 값', () => {
@@ -3682,11 +3682,11 @@ describe('RV-420: 실기인지·설정·중립을 모를 때 0', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     click(btn('조종'));
-    key('keydown', 'KeyW'); key('keydown', 'KeyA'); tick(200);
+    key('keydown', 'ArrowUp'); key('keydown', 'KeyA'); tick(200);
     unlock(); tick(200);
     expect(lastAxes()).toEqual([0, 0, 0]);
     expect(text()).toContain('중립 확인 중');
-    key('keyup', 'KeyW'); tick(200);
+    key('keyup', 'ArrowUp'); tick(200);
     expect(lastAxes()).toEqual([0, 0, 0]);                  // 고치기 전: [0, 0, 2.5]
     expect(text()).toContain('중립 확인 중');
     key('keyup', 'KeyA'); tick(100);
@@ -3710,20 +3710,28 @@ describe('RV-420: 실기인지·설정·중립을 모를 때 0', () => {
     expect($('.u1-chip .u1-st')!.textContent).toBe('조종 중');
   });
 
-  it('[5] RV-424: W+↑ 를 누른 채 잠금 해제 → ↑ 만 떼도 W 가 남아 새 중립이 아님, A 회전 안 나감', () => {
+  it('[5] RV-424: ↑+← 를 누른 채 잠금 해제 → ← 만 떼도 ↑ 가 남아 새 중립이 아님, A 회전 안 나감 (W · S 는 12/05 에 뺌)', () => {
     settingsMock.mockImplementation(() => ({ then: (ok: (o: object) => void) => { ok({ ...ORG, real_no_fast_server_drive: true }); } }) as never);
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     click(btn('조종'));
-    key('keydown', 'KeyW'); key('keydown', 'ArrowUp'); tick(200);
+    key('keydown', 'ArrowUp'); key('keydown', 'ArrowLeft'); tick(200);
     unlock(); tick(200);
     expect(text()).toContain('중립 확인 중');
-    key('keyup', 'ArrowUp'); tick(200);
+    key('keyup', 'ArrowLeft'); tick(200);
     expect(text()).toContain('중립 확인 중');                // 고치기 전: 움직일 수 있음
     key('keydown', 'KeyA'); tick(200);
     expect(lastAxes()).toEqual([0, 0, 0]);                  // 고치기 전: [0, 0, 2.5]
-    key('keyup', 'KeyA'); key('keyup', 'KeyW'); tick(100);
+    key('keyup', 'KeyA'); key('keyup', 'ArrowUp'); tick(100);
     expect($('.u1-chip .u1-st')!.textContent).toBe('조종 중');
+  });
+
+  it('W · S 는 이동 키가 아님 (팀장 11/30 01:06 「이동에서 W,S 는 빼줄래?」 · 12/05 검수 W 전진 10 회 송신)', () => {
+    settingsMock.mockImplementation(() => ({ then: (ok: (o: object) => void) => { ok(ORG); } }) as never);
+    mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7'); click(btn('조종')); unlock(); tick(200);
+    key('keydown', 'KeyW'); tick(200); expect(lastAxes()).toEqual([0, 0, 0]); key('keyup', 'KeyW');
+    key('keydown', 'KeyS'); tick(200); expect(lastAxes()).toEqual([0, 0, 0]); key('keyup', 'KeyS'); tick(100);
+    key('keydown', 'ArrowUp'); tick(200); expect(lastAxes()).toEqual([1.5, 0, 0]); key('keyup', 'ArrowUp');
   });
 
   it('[6] RV-424: 조직 설정이 본문 없는 200·객체 아님이면 받음이 아님 — 0 + 안내', async () => {
@@ -3762,13 +3770,13 @@ describe('RV-425: 앞 세대에 누른 키·손가락은 떼고 다시 눌러야
     mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7'); ready();
   };
 
-  it('[1] W 유지 중 시트·⋯ 뒤 Ctrl+↑ 로 시작 → A 회전 안 나감', () => {   // blur 는 RV-426 ⑦(적은 키를 지움) — 아래 시험
+  it('[1] ↑ 유지 중 시트·⋯ 뒤 Ctrl+↓ 로 시작 → A 회전 안 나감 (W · S 는 12/05 에 뺌)', () => {   // blur 는 RV-426 ⑦(적은 키를 지움) — 아래 시험
     go();
-    key('keydown', 'KeyW'); tick(100); expect(lastAxes()).toEqual([1.5, 0, 0]);
+    key('keydown', 'ArrowUp'); tick(100); expect(lastAxes()).toEqual([1.5, 0, 0]);
     click(sbtn('정책')); click(btn('닫기'));
-    key('keydown', 'ArrowUp', window, true); key('keydown', 'KeyA'); tick(200);
+    key('keydown', 'ArrowDown', window, true); key('keydown', 'KeyA'); tick(200);
     expect(lastAxes()).toEqual([0, 0, 0]);                  // 고치기 전: [0, 0, 2.5]
-    key('keyup', 'KeyW'); key('keyup', 'ArrowUp'); key('keyup', 'KeyA'); tick(100);
+    key('keyup', 'ArrowUp'); key('keyup', 'ArrowDown'); key('keyup', 'KeyA'); tick(100);
     key('keydown', 'ArrowUp', window, true); tick(100);    // 새로 누른 Ctrl+↑ 도 같은 누름
     expect(lastAxes()).toEqual([1.5, 0, 0]);
   });
@@ -3809,11 +3817,11 @@ describe('RV-425: 앞 세대에 누른 키·손가락은 떼고 다시 눌러야
 
   it('[6] W 유지 중 잠김 보고 없이 stop_gen 만 오른 해제 상태 → 0', () => {
     go();
-    key('keydown', 'KeyW'); tick(100); expect(lastAxes()).toEqual([1.5, 0, 0]);
+    key('keydown', 'ArrowUp'); tick(100); expect(lastAxes()).toEqual([1.5, 0, 0]);
     act(() => push('r7', { latched: false, stop_gen: st.r7.stop_gen! + 1 })); tick(200);
     expect(lastAxes()).toEqual([0, 0, 0]);                  // 고치기 전: [1.5, 0, 0]
     expect(rt.get('r7').neutral).toBe(false);
-    key('keyup', 'KeyW'); tick(100); key('keydown', 'KeyW'); tick(100);
+    key('keyup', 'ArrowUp'); tick(100); key('keydown', 'ArrowUp'); tick(100);
     expect(lastAxes()).toEqual([1.5, 0, 0]);
   });
 
@@ -3833,7 +3841,7 @@ describe('RV-425: 앞 세대에 누른 키·손가락은 떼고 다시 눌러야
 
   it('[10] RV-430 ① W 전진 중 마지막 cmd 190 ms 뒤 A(송신 없음) → 380 ms 뒤 첫 cmd 도 공백 → 0. 공백 없으면 W+A 그대로', () => {
     go();
-    key('keydown', 'KeyW'); tick(100); key('keydown', 'KeyA'); tick(100);
+    key('keydown', 'ArrowUp'); tick(100); key('keydown', 'KeyA'); tick(100);
     expect(lastAxes()).toEqual([1.5, 0, MAX_TURN_RATE]);   // 정상: 틱이 이어지면 새로 누른 A 도 합산
     key('keyup', 'KeyA'); tick(100); expect(lastAxes()).toEqual([1.5, 0, 0]);
     const real = performance.now.bind(performance); let skip = 0;
@@ -3841,7 +3849,7 @@ describe('RV-425: 앞 세대에 누른 키·손가락은 떼고 다시 눌러야
     skip = 190; key('keydown', 'KeyA');                    // 누름만 — 송신 없음, 공백 기준도 그대로
     skip = 330; tick(50);                                  // 마지막 cmd 뒤 380 ms 에 첫 cmd
     expect(lastAxes()).toEqual([0, 0, 0]);                  // 고치기 전: [1.5, 0, 2.5]
-    key('keyup', 'KeyW'); key('keyup', 'KeyA'); tick(100); key('keydown', 'KeyA'); tick(100);
+    key('keyup', 'ArrowUp'); key('keyup', 'KeyA'); tick(100); key('keydown', 'KeyA'); tick(100);
     expect(lastAxes()).toEqual([0, 0, MAX_TURN_RATE]);
     gap.mockRestore();
   });
@@ -3855,10 +3863,10 @@ describe('RV-425: 앞 세대에 누른 키·손가락은 떼고 다시 눌러야
 
   it('[9] 빠른 조종 금지 확인 뒤 공용 설정이 simTune(null) 로 비면 받음도 풀림 → 0', () => {
     go({ ...ORG, real_no_fast_server_drive: true });
-    key('keydown', 'KeyW'); tick(100); expect(lastAxes()).toEqual([0, 0, 0]);
-    key('keyup', 'KeyW');
+    key('keydown', 'ArrowUp'); tick(100); expect(lastAxes()).toEqual([0, 0, 0]);
+    key('keyup', 'ArrowUp');
     act(() => simTune(null)); tick(100);
-    key('keydown', 'KeyW'); tick(200);
+    key('keydown', 'ArrowUp'); tick(200);
     expect(lastAxes()).toEqual([0, 0, 0]);                  // 고치기 전: [1.5, 0, 0]
     expect($('[data-real-wait-pill]')!.textContent).toBe(REAL_WAIT_PILL);
   });
@@ -3884,14 +3892,14 @@ describe('RV-426: 폰 입력 세대 마무리', () => {
   it('② STOP 뒤 잠김·해제 보고가 오기 전에는 새로 누른 키도 0 → 보고·해제 뒤 새로 누르면 표 값', () => {
     go();
     const auto = w.auto!; w.auto = (m) => (m.t === 'stop' ? w.recv({ t: 'reply', id: m.id, ok: true }) : auto(m));   // 접수만, 상태 보고 늦음
-    key('keydown', 'KeyW'); tick(100); expect(lastAxes()).toEqual([1.5, 0, 0]);
+    key('keydown', 'ArrowUp'); tick(100); expect(lastAxes()).toEqual([1.5, 0, 0]);
     click($('[data-stop]'));
-    key('keyup', 'KeyW'); key('keydown', 'KeyW'); tick(200);
+    key('keyup', 'ArrowUp'); key('keydown', 'ArrowUp'); tick(200);
     expect(lastAxes()).toEqual([0, 0, 0]);                  // 고치기 전: [1.5, 0, 0]
     act(() => push('r7', { latched: true, stop_gen: st.r7.stop_gen! + 1 })); tick(100);
     expect(lastAxes()).toEqual([0, 0, 0]);
     unlock(); tick(100);
-    key('keyup', 'KeyW'); key('keydown', 'KeyW'); tick(100);
+    key('keyup', 'ArrowUp'); key('keydown', 'ArrowUp'); tick(100);
     expect(lastAxes()).toEqual([1.5, 0, 0]);
   });
 
@@ -3903,13 +3911,13 @@ describe('RV-426: 폰 입력 세대 마무리', () => {
     click(btn('조종')); tick(200);
     expect(lastAxes()).toEqual([0, 0, 0]);
     expect($('.u1-chip .u1-st')!.textContent).toBe('조종 중');              // 고치기 전: 중립 확인 중(부모 축 0.9 가 남아 계속 대기)
-    key('keydown', 'KeyW'); tick(100);
+    key('keydown', 'ArrowUp'); tick(100);
     expect(lastAxes()).toEqual([1.5, 0, 0]);               // 고치기 전: [0, 0, 0]
   });
 
   it('⑦ W 를 누른 채 창 밖에서 뗌(keyup 못 받음) → 복귀 뒤 새로 누른 A 는 표 값', () => {
     go();
-    key('keydown', 'KeyW'); tick(100); expect(lastAxes()).toEqual([1.5, 0, 0]);
+    key('keydown', 'ArrowUp'); tick(100); expect(lastAxes()).toEqual([1.5, 0, 0]);
     act(() => { window.dispatchEvent(new Event('blur')); });
     tick(100); expect(lastAxes()).toEqual([0, 0, 0]);
     key('keydown', 'KeyA'); tick(100);
@@ -3920,15 +3928,15 @@ describe('RV-426: 폰 입력 세대 마무리', () => {
     go();
     act(() => push('r7', { latched: true, stop_gen: st.r7.stop_gen! + 1 })); tick(100);
     unlock();                                 // 서버가 바로 latched=false — 틱 전에
-    key('keydown', 'KeyW'); tick(200);
+    key('keydown', 'ArrowUp'); tick(200);
     expect(lastAxes()).toEqual([1.5, 0, 0]);               // 고치기 전: [0, 0, 0](중립 확인 중 그대로)
     expect($('.u1-chip .u1-st')!.textContent).toBe('조종 중');
   });
 
   it('⑨ 키 뗌·스틱 놓음·blur 는 다음 틱이 아니라 그 자리에서 0 을 한 번 보냄', () => {
     go();
-    key('keydown', 'KeyW'); tick(100); expect(lastAxes()).toEqual([1.5, 0, 0]);
-    key('keyup', 'KeyW');
+    key('keydown', 'ArrowUp'); tick(100); expect(lastAxes()).toEqual([1.5, 0, 0]);
+    key('keyup', 'ArrowUp');
     expect(lastAxes()).toEqual([0, 0, 0]);                  // 고치기 전: [1.5, 0, 0](다음 틱까지)
     const el = stick();
     pe('pointerdown', el, 0.9); tick(100); expect(lastAxes()).toEqual([1.5, 0, 0]);
@@ -3954,14 +3962,14 @@ describe('RV-426: 폰 입력 세대 마무리', () => {
 
   it('정상: 해제 뒤 새로 누르면 표 값 바로, 놓으면 바로 0, STOP 은 바로 나감', () => {
     go();
-    key('keydown', 'KeyW'); tick(60); expect(lastAxes()).toEqual([1.5, 0, 0]);
-    key('keyup', 'KeyW'); expect(lastAxes()).toEqual([0, 0, 0]);
-    key('keydown', 'KeyW'); tick(60);
+    key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toEqual([1.5, 0, 0]);
+    key('keyup', 'ArrowUp'); expect(lastAxes()).toEqual([0, 0, 0]);
+    key('keydown', 'ArrowUp'); tick(60);
     const n = w.sent.length;
     click($('[data-stop]'));
     expect(w.sent.slice(n).some((m) => m.t === 'stop')).toBe(true);
     tick(200); expect(lastAxes()).toEqual([0, 0, 0]);
-    key('keyup', 'KeyW');
+    key('keyup', 'ArrowUp');
   });
 
   // RV-429 ③: 맥은 Cmd 누른 동안 다른 키의 keyup 을 주지 않는다
@@ -3969,15 +3977,15 @@ describe('RV-426: 폰 입력 세대 마무리', () => {
   it('RV-429 ③ Cmd+W 뒤 Cmd 뗌(W keyup 없음) → 0, W 를 누른 채 Cmd → 0 — 새로 누르면 표 값', () => {
     go();
     mk('keydown', 'MetaLeft', { key: 'Meta', metaKey: true });
-    mk('keydown', 'KeyW', { metaKey: true }); tick(60);
+    mk('keydown', 'ArrowUp', { metaKey: true }); tick(60);
     mk('keyup', 'MetaLeft', { key: 'Meta' }); tick(200);   // W keyup 은 오지 않음(맥)
     expect(lastAxes()).toEqual([0, 0, 0]);                  // 고치기 전: [1.5, 0, 0]
-    key('keydown', 'KeyW'); tick(60); expect(lastAxes()).toEqual([1.5, 0, 0]);
+    key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toEqual([1.5, 0, 0]);
     mk('keydown', 'MetaLeft', { key: 'Meta', metaKey: true }); tick(60);
     expect(lastAxes()).toEqual([0, 0, 0]);                  // 고치기 전: [1.5, 0, 0]
     mk('keyup', 'MetaLeft', { key: 'Meta' }); tick(200); expect(lastAxes()).toEqual([0, 0, 0]);
-    key('keydown', 'KeyW'); tick(60); expect(lastAxes()).toEqual([1.5, 0, 0]);
-    key('keyup', 'KeyW'); expect(lastAxes()).toEqual([0, 0, 0]);
+    key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toEqual([1.5, 0, 0]);
+    key('keyup', 'ArrowUp'); expect(lastAxes()).toEqual([0, 0, 0]);
   });
 });
 
@@ -4207,12 +4215,12 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     expect(w.of('action')).toHaveLength(0);
     expect(says()).toBe('조종 시작 후 사용할 수 있습니다.');
     ready();
-    key('keydown', 'KeyW'); tick(100); expect(lastAxes()).toEqual([1.5, 0, 0]);
+    key('keydown', 'ArrowUp'); tick(100); expect(lastAxes()).toEqual([1.5, 0, 0]);
     click(actBtn('Sit'));
     expect(w.of('action')).toMatchObject([{ robot: 'r7', action: 'Sit', params: {}, confirmed: false }]);
     tick(100); expect(lastAxes()).toEqual([0, 0, 0]);                    // 누르던 키는 떼고 다시 눌러야
     expect(says()).toBe('서버 접수 · 로봇의 결과를 기다리고 있습니다.');
-    key('keyup', 'KeyW');
+    key('keyup', 'ArrowUp');
   });
 
   it('인사(Greet) 순정 · 저수준 중 일어서기도 막지 않고 보냄(팀장 12/01 00:09)', () => {
@@ -4579,7 +4587,7 @@ describe('시안 u1_3 정지됨 (21:48 결정 3 · Damping 은 따로)', () => {
     expect(u1AppCss).toMatch(/\.u1d\[data-stop-held\] :is\(\.stick,\.act\)\{visibility:hidden\}/);
     const moves = () => w.of('cmd').filter((m) => (m.axes as number[]).some((v) => v !== 0)).length;
     const n = moves(), acts = w.of('action').length;
-    key('keydown', 'KeyW'); tick(300); key('keyup', 'KeyW'); tick(100);
+    key('keydown', 'ArrowUp'); tick(300); key('keyup', 'ArrowUp'); tick(100);
     expect(moves()).toBe(n);
     expect(w.of('action').length).toBe(acts);
   });
@@ -5343,7 +5351,7 @@ describe('Codex 12/03 반려(폰 4 판 검증): 잠금 길 STOP · 잠금 중 �
     click(box.querySelector('.act button[data-act]')!);
     expect(w.of('action').length).toBe(n);
     const c = cmds().length;
-    key('keydown', 'KeyW'); tick(300); key('keyup', 'KeyW');
+    key('keydown', 'ArrowUp'); tick(300); key('keyup', 'ArrowUp');
     expect(cmds().slice(c).filter((m) => (m.axes as number[]).some((v) => v !== 0))).toEqual([]);
   });
   it('r2 P2 전달 실패(delivered:false) STOP 뒤 같은 세대 잠금 풀림: 동작 · 이동이 다시 나감', () => {
@@ -5360,7 +5368,7 @@ describe('Codex 12/03 반려(폰 4 판 검증): 잠금 길 STOP · 잠금 중 �
     click(box.querySelector('.act button[data-act]')!);
     expect(w.of('action').length).toBe(n + 1);
     const c = cmds().length;
-    key('keydown', 'KeyW'); tick(300); key('keyup', 'KeyW');
+    key('keydown', 'ArrowUp'); tick(300); key('keyup', 'ArrowUp');
     expect(cmds().slice(c).some((m) => (m.axes as number[]).some((v) => v !== 0))).toBe(true);
   });
   it.each(['ame2', 'classic', 'sport', 'start'])('재검증 P2 폰 4 판 모드 목록: %s 고르기 → 확인 → 기존 gait 전송', (g) => {
@@ -5401,13 +5409,13 @@ describe('Codex 12/03 반려(폰 4 판 검증): 잠금 길 STOP · 잠금 중 �
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     ready();
-    key('keydown', 'KeyW'); tick(100);
+    key('keydown', 'ArrowUp'); tick(100);
     expect(lastAxes()).toEqual([1.5, 0, 0]);
     tick(1500 + off);   // 1 초 16 개 · 60 ms 한도에 걸려 다음 움직임이 미뤄진(예약된) 때를 여러 틈으로
     const n = cmds().length;
     act(() => push('r7', { latched: true, stop_gen: (st.r7.stop_gen ?? 0) + 1 }));
     tick(400);
     expect(cmds().slice(n).filter((m) => (m.axes as number[]).some((v) => v !== 0))).toEqual([]);
-    key('keyup', 'KeyW');
+    key('keyup', 'ArrowUp');
   });
 });

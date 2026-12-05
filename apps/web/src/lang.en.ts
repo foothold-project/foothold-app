@@ -1525,7 +1525,7 @@ export const EN: Record<string, string> = {
   '메뉴': 'Menu', '메뉴 항목': 'Menu items', '시험용 · 넘어질 수 있음': 'Test only · may fall', '지도 끄기': 'Hide map', '시뮬 끝내기': 'End sim',
   '시뮬 전용 · 멈출 때 가끔 넘어질 수 있음(측정 34회 중 3회)': 'Sim only · may occasionally fall when stopping (3 of 34 measured)', '속도 단계': 'Speed level', '느림': 'Slow', '빠름': 'Fast', '느림·빠름': 'Slow · Fast',
   ': 시뮬에서 아직 확인 안 됨': ': not verified in sim yet', '보기 연결은 남습니다.': 'The view connection stays.', '참고용': 'For reference', '시뮬 시계 차': 'Sim clock offset', '안내 닫기': 'Close notice', '전후': 'Forward/back',
-  'W/↑ S/↓ 앞뒤 · A D 회전 ·': 'W/↑ S/↓ fwd/back · A D turn ·', '(막힘)': '(blocked)', '← → 옆': '← → side', '시뮬 작은 창': 'Sim small window', '끌어서 옮기기': 'Drag to move', '시뮬 ·': 'Sim ·',
+  '↑ ↓ 앞뒤 · A D 회전 ·': '↑ ↓ fwd/back · A D turn ·', '(막힘)': '(blocked)', '← → 옆': '← → side', '시뮬 작은 창': 'Sim small window', '끌어서 옮기기': 'Drag to move', '시뮬 ·': 'Sim ·',
   '실기 조종을 끝내면 크게 볼 수 있습니다': 'You can enlarge it after ending real-robot driving', '크게 보기': 'Enlarge', '지도 밖입니다 · 지도 안을 눌러 주세요.': 'Outside the map · tap inside the map.',
   '지도에 없는(모르는) 곳이라 시작할 수 없습니다.': 'Cannot start in an unmapped (unknown) spot.', '벽·장애물 자리라 시작할 수 없습니다.': 'Cannot start on a wall or obstacle.',
   '지형 저장으로 위에서 본 지도 자동 생성': 'Top-view map auto-generated from the terrain save',

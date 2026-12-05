@@ -336,7 +336,8 @@ const SHEET: Record<SheetId, (c: Ctx) => JSX.Element> = {
 };
 
 /** 물리 키(e.code) → 방향. 누른 키는 e.code 마다 누른 순간의 입력 세대로 적는다(rt inputGen) */
-export const KEY: Record<string, string> = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', KeyD: 'r', ArrowLeft: 'sl', ArrowRight: 'sr' };
+// 전후는 ↑ · ↓ 만 (팀장 11/30 01:06 「이동에서 W,S 는 빼줄래?」 · 12/05 검수 W 전진 10 회 · S 후진 6 회 송신)
+export const KEY: Record<string, string> = { ArrowUp: 'f', ArrowDown: 'b', KeyA: 'l', KeyD: 'r', ArrowLeft: 'sl', ArrowRight: 'sr' };
 const held = (keys: Map<string, number>, d: string) => [...keys.keys()].some((c) => KEY[keyCode(c)] === d);
 /** 누른 키 → 서버 명령표 낱말. 표에 없는 조합이면 0 + COMBO_BLOCK · 상한 밖이면 0 + 까닭(손잡이와 같은 규칙) */
 const TOK = { f: 'up', b: 'down', l: 'rotl', r: 'rotr', sl: 'left', sr: 'right' } as const;

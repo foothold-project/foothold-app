@@ -356,11 +356,11 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(text($('[data-u4-drive]'))).toBe('조종 끝내기');   // W133
     key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
     key('keyup', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('0,0,0');
-    key('keydown', 'KeyW'); tick(60); expect(lastAxes()).toBe('1.5,0,0'); key('keyup', 'KeyW'); tick(60);
+    key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0'); key('keyup', 'ArrowUp'); tick(60);
     key('keydown', 'KeyA'); tick(60); expect(Number(lastAxes()!.split(',')[2])).toBeGreaterThan(0); expect(lastAxes()!.split(',').slice(0, 2)).toEqual(['0', '0']); key('keyup', 'KeyA'); tick(60); expect(lastAxes()).toBe('0,0,0');
     key('keydown', 'KeyD'); tick(60); expect(Number(lastAxes()!.split(',')[2])).toBeLessThan(0); key('keyup', 'KeyD'); tick(60); expect(lastAxes()).toBe('0,0,0');
     key('keydown', 'ArrowDown'); tick(60); expect(lastAxes()).toBe('-1.5,0,0'); key('keyup', 'ArrowDown'); tick(60);
-    key('keydown', 'KeyS'); tick(60); expect(lastAxes()).toBe('-1.5,0,0'); key('keyup', 'KeyS'); tick(60);
+    key('keydown', 'ArrowDown'); tick(60); expect(lastAxes()).toBe('-1.5,0,0'); key('keyup', 'ArrowDown'); tick(60);
     key('keydown', 'ArrowLeft'); tick(60); expect(Number(lastAxes()!.split(',')[1])).toBeGreaterThan(0); expect(lastAxes()!.split(',')[2]).toBe('0'); key('keyup', 'ArrowLeft'); tick(60); expect(lastAxes()).toBe('0,0,0');
     key('keydown', 'ArrowRight'); tick(60); expect(Number(lastAxes()!.split(',')[1])).toBeLessThan(0); expect(lastAxes()!.split(',')[2]).toBe('0'); key('keyup', 'ArrowRight'); tick(60); expect(lastAxes()).toBe('0,0,0');
     key('keydown', 'ArrowUp'); key('keydown', 'KeyA'); tick(60); { const [x, y, z] = lastAxes()!.split(',').map(Number); expect([x, y]).toEqual([1.5, 0]); expect(z).toBeGreaterThan(0); }   // ↑+A = 앞으로 가며 돌기(키 줄 안내와 같음)
