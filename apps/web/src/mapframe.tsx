@@ -167,12 +167,13 @@ type Props = Omit<SVGProps<SVGSVGElement>, 'viewBox' | 'ref'> & {
   edit?: boolean;   // 왼쪽 누름·한 손가락은 부른 쪽(그리기·찍기) — 이동은 가운데 단추·두 손가락
   still?: boolean;   // 확대·이동·단추 없음(작은 지도 단추 안)
   at?: CSSProperties;   // 단추·축척 칸을 지도 위에 띄울 자리(가장 가까운 position 조상 기준, 시뮬 영상 칸). 없으면 지도 아래 줄
+  noZoom?: boolean;   // 확대 · 축소 · 맞춤 단추 없음(휠 · 집기는 그대로) · 지도 편집(시안 u7_5 · 팀장 12/03 「크게 작게 화살표 뺌」)
   noScale?: boolean;   // 그림에 축척이 박혀 있으면(시안 공장 그림) 우리 축척 막대는 빼서 하나만(시안 u7_3)
   photo?: Ver | null;   // 이 판이 시뮬 월드 그림이면 «실제 모습» 사진(topOf), 지형 판이면 지형 모양 그림(terrainTop)을 그림 밑에 깔고 보기 단추를 단다
 };
 
 /** 판 그림 틀(svg + 확대 단추·축척). 포인터 처리기는 이동·집기 아닐 때만 넘긴다 */
-export const MapFrame = forwardRef<SVGSVGElement, Props>(function MapFrame({ full, fit = full, res, edit, still, at, photo, noScale, style, children, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, ...rest }, ref) {
+export const MapFrame = forwardRef<SVGSVGElement, Props>(function MapFrame({ full, fit = full, res, edit, still, at, photo, noZoom, noScale, style, children, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, ...rest }, ref) {
   const own = useRef<SVGSVGElement | null>(null), home = (): View => ({ cx: fit[0] + fit[2] / 2, cy: fit[1] + fit[3] / 2, z: 1 });
   const [v, setV] = useState(home), [size, setSize] = useState<P>([0, 0]);
   const fk = fit.join(' '), uk = full.join(' '), last = useRef({ fk, uk, moved: false });
@@ -278,7 +279,7 @@ export const MapFrame = forwardRef<SVGSVGElement, Props>(function MapFrame({ ful
     {([['photo', '실제 모습'], ['map', '장애물 지도']] as const).map(([k, t]) => <button key={k} type="button" className="btn" aria-pressed={want === k} data-look-btn={k} style={{ padding: '0 10px', ...(want === k && { borderColor: 'var(--accent)', background: 'var(--acc-bg)' }) }} onClick={() => setLook(k)}>{t}</button>)}
   </div>;
   const miss = top && want === 'photo' && bad === top.href && <p className="lv-note" role="status" data-top-bad style={{ margin: 0, pointerEvents: 'none' }}>실제 모습 사진을 불러오지 못해 장애물 지도만 보입니다.</p>;
-  const btns = <div role="group" aria-label="지도 확대" style={{ display: 'flex', gap: 4, pointerEvents: 'auto' }}>
+  const btns = !noZoom && <div role="group" aria-label="지도 확대" style={{ display: 'flex', gap: 4, pointerEvents: 'auto' }}>
     <button type="button" className="btn" aria-label="축소" style={{ padding: '0 12px' }} onClick={() => zoom(1 / 1.5)}>−</button>
     <button type="button" className="btn" aria-label="확대" style={{ padding: '0 12px' }} onClick={() => zoom(1.5)}>+</button>
     <button type="button" className="btn" style={{ padding: '0 12px' }} onClick={() => { setV(home()); last.current.moved = false; }}>맞춤</button>

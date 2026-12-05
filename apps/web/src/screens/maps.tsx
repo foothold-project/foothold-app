@@ -586,7 +586,7 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
   const edit3 = editing && has3D ? (objects: MapSimObject[]) => (demo3 ? <DemoSite3D key={`e${editing.id}`} nogo robots={robots} floor={p.floor.id} vid={editing.id} objects={objects} />
     : <Map3D key={`e${editing.id}`} v={editing} robots={robots} bright factory={factoryDemo(p) || factoryFrame(editing)} missing={() => undefined} objects={objects} />) : undefined;
   const voxBtn = (vox || sb) ? <button type="button" className="btns" tabIndex={-1} style={{ height: '46px', padding: '0 18px', fontSize: '14px' }}>{ic(16, CUBE)}3D 로 보기</button> : undefined;
-  const main = editing ? <Editor v={editing} p={p} cancel={cancel} slot={slot} pick={(m) => <SideTitle n={m} />} name={name} view3={edit3} extra={left ? voxBtn : undefined} toScen={toScen} quit={() => setEditing(null)} recheck={reload} moved={!!back && editing === back && !!list && now?.id !== back.id}
+  const main = editing ? <Editor v={editing} p={p} next={list?.length ? Math.max(...list.map((x) => x.number)) + 1 : undefined} cancel={cancel} slot={slot} pick={(m) => <SideTitle n={m} />} name={name} view3={edit3} extra={left ? voxBtn : undefined} toScen={toScen} quit={() => setEditing(null)} recheck={reload} moved={!!back && editing === back && !!list && now?.id !== back.id}
         saved={(x) => { setEditing(null); if (x.status === 'PENDING') { setSel(''); setDone(asked); told(); }
           else { setSel(x.id); setDone({ ...SAVED, text: `v${x.number} 로 저장됨 · ${SAVED!.text}` }); } reload(); }} />
     : <div className="mx-body">

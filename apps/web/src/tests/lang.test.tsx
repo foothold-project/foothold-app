@@ -62,7 +62,7 @@ describe('사전 · 규칙', () => {
       ['빈 곳에 떠 있는 작은 점을 지웁니다', 'Removes small points floating in empty space'], ['시뮬에만 있는 상자를 지도에 놓습니다 · 실측 그림은 그대로', 'Places a sim-only box on the map · the measured map stays as is'],
       ['새 펌프 · 시뮬에만 있는 물체', '새 펌프 · sim-only object'],
       ['시뮬 물체 새 펌프', 'Sim object 새 펌프'], ['시뮬 물체 새 펌프 지우기', 'Remove sim object 새 펌프'], ['가로(m)', 'Width (m)'], ['돌림(도, 반시계 +)', 'Rotation (deg, counterclockwise +)'], ['이 요소 지우기', 'Remove this element'],
-      ['지도를 누르면 시뮬 상자를 놓습니다', 'Tap the map to place a sim box'], ['점선은 시뮬에만 있는 것 · 실측 점은 그대로 둡니다', 'Dashed boxes exist only in sim · measured points stay as they are'],
+      ['점선은 시뮬에만 있는 것 · 실측 점은 그대로 둡니다', 'Dashed boxes exist only in sim · measured points stay as they are'],
       // 로봇 점검 · 설정
       ['시뮬 세계', 'Sim world'], ['운용', 'Operation'], ['판 받기 전', 'Version not received yet'], ['시뮬 L1 라이다', 'Sim L1 LiDAR'],
       ['큰 공장 1층 · 마당과 배관 · x 184.00 m · y -266.00 m · 방향 0°', 'Large Factory Floor 1 · Yard and Piping · x 184.00 m · y -266.00 m · heading 0°'],
