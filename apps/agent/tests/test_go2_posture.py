@@ -119,13 +119,15 @@ def test_documented_modes_and_freshness(mode, height, state):
 
 
 def test_stationary_lying_keeps_session_stop_confirmation_without_sport_output():
-    _, sink, normal, emergency, session, _, measured, frame = rig()
+    clock, sink, normal, emergency, session, _, measured, frame = rig()
     normal.result = emergency.result = 42
     frame('stop', stop_ref=25)
     measured()
     frame('cmd', lease_id='fake-lease', seq=1, axes=[1.5, 0., 0.])
     sink.drain(); sink.emergency_stop()
-    measured()
+    for _ in range(8):   # 엎드림 정지 확인은 Sport 몸 정지 0.3 s 유지 뒤 (12/06 Codex CTLMATRIX2)
+        clock.value += .05
+        measured()
     assert session.connected and session.lease_confirmed and sink.error is None
     assert session._state()['stop_ref'] == 25
     assert session.core.intent == sink.pending == ZERO

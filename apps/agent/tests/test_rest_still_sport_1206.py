@@ -54,3 +54,54 @@ def test_one_quiet_sample_is_not_300ms_still_but_six_are(posture):
     run(now, sink, session, client, frame, posture, range(221, 230))   # 0.3 s 넘게 멈춤 (관절 떨림은 그대로)
     held = session._state()
     assert held['stop_confirm']['confirmed'] and held['stop_ref'] == 53
+
+
+# ---- 12/06 07:08 Codex CTLMATRIX2: 0.3 s 유지 전에 사람 STOP 이 풀리던 세 경우 (probe_edges.py 옮김) ----
+@pytest.mark.parametrize('posture', ['SITTING', 'LYING'])
+@pytest.mark.parametrize('dq', [0., .155])
+def test_hold_starts_after_last_sport_motion_even_with_still_joints(posture, dq):
+    now, sink, _, _, session, client, _, frame = drive_rig()
+    frame('stop', stop_ref=73, cause='user_stop')
+    run(now, sink, session, client, frame, posture, range(200, 220), dq=dq, speed=.03)
+    run(now, sink, session, client, frame, posture, [220], dq=dq)
+    first = session._state()
+    assert not first['stop_confirm']['confirmed'] and first['stop_ref'] == 0
+    assert not session.feedback.stop_confirmed_now()
+    frame('unlock', lease_id='fake-lease', stop_gen=session.core.stop_gen)
+    run(now, sink, session, client, frame, posture, [221], dq=dq)
+    assert session.core.human_latch and sink.latched
+    run(now, sink, session, client, frame, posture, range(222, 232), dq=dq)
+    assert session._state()['stop_ref'] == 73
+
+
+@pytest.mark.parametrize('posture', ['SITTING', 'LYING'])
+def test_motion_sample_overwritten_between_ticks_restarts_hold(posture):
+    now, sink, _, _, session, client, _, frame = drive_rig()
+    frame('stop', stop_ref=74, cause='user_stop')
+    run(now, sink, session, client, frame, posture, range(200, 215))
+    assert session._state()['stop_ref'] == 74
+    q, rpy, height, motion_state = ((SIT_Q, SIT_RPY, .33, 1007) if posture == 'SITTING'
+                                    else (LIE_Q, (0., 0., 0.), .07, 1002))
+    now.value += .05
+    session.feedback.lowstate(low(215, rpy=rpy, q=q))
+    session.feedback.sportmodestate(sport(215, mode=0, body_height=height, error_code=motion_state, yaw_speed=.3))
+    sample(now, session, client, 216, posture)   # 회전 표본을 소비 전에 덮는 정지 표본
+    assert not session.feedback.stop_confirmed_now()
+    frame('unlock', lease_id='fake-lease', stop_gen=session.core.stop_gen)
+    run(now, sink, session, client, frame, posture, [217])
+    assert session.core.human_latch and sink.latched
+
+
+@pytest.mark.parametrize('posture', ['SITTING', 'LYING'])
+def test_sport_feed_gap_restarts_hold(posture):
+    now, sink, _, _, session, client, _, frame = drive_rig()
+    frame('stop', stop_ref=75, cause='user_stop')
+    run(now, sink, session, client, frame, posture, range(200, 215))
+    assert session._state()['stop_ref'] == 75
+    now.value += .5
+    assert session.feedback.sample() is None
+    run(now, sink, session, client, frame, posture, [215])
+    assert not session.feedback.stop_confirmed_now()
+    frame('unlock', lease_id='fake-lease', stop_gen=session.core.stop_gen)
+    run(now, sink, session, client, frame, posture, [216])
+    assert session.core.human_latch and sink.latched

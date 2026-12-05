@@ -290,6 +290,16 @@ class Feedback:
             if velocity is None or not number(yaw) or not integer(mode, 255) or not integer(error, 0xFFFFFFFF):
                 self._drops['sport_invalid_fields'] += 1
                 return
+            # 12/06 07:08 Codex CTLMATRIX2: 정지 유지 시작은 받은 표본마다 센다 (소비 틱 사이에 덮인 회전 표본 ·
+            # 수신 공백 FEEDBACK_MAX_AGE_S 초과도 유지를 처음부터). _posture 가 부를 때만 세면 놓친다.
+            quiet = (all(abs(x) <= .02 for x in velocity[:2]) and abs(velocity[2]) <= STILL_VZ_MAX_M_S
+                     and abs(float(yaw)) <= .03)
+            previous = self._sport
+            if not quiet:
+                self._sport_quiet_since = None
+            elif (self._sport_quiet_since is None or previous is None
+                    or not 0 <= received-previous['received'] <= FEEDBACK_MAX_AGE_S):
+                self._sport_quiet_since = received
             self._sequence += 1
             self._sport = dict(marker=marker, received=received, sequence=self._sequence,
                                generation=generation, velocity=velocity, yaw=float(yaw),
@@ -513,11 +523,12 @@ class Feedback:
         confirm, low = self.stop_confirm or {}, self._low
         if not confirm.get('confirmed') or low is None:
             return False
+        if not self._start_mode():   # 순정 앉음 · 엎드림: 지금 Sport 몸 속도 · 회전도 0.3 s 이어진 정지 (관절 갈래도 · Codex CTLMATRIX2)
+            posture = self._posture(self.sample())
+            if ((confirm.get('posture') in RESTING_STATES or posture['state'] in RESTING_STATES)
+                    and not posture.get('body_held')):
+                return False
         if confirm.get('rest'):   # 앉음 · 엎드림 확인: 그 뒤 표본도 몸통 정지 유지여야 (관절 떨림은 보지 않음)
-            if not self._start_mode():   # Sport 몸 속도 · 회전도 지금 멈춰 유지 (Codex NOLATCH2 막음 1)
-                posture = self._posture(self.sample())
-                if not (posture['body_still'] and posture.get('body_held')):
-                    return False
             return bool((low['still'] and low.get('still_held', True)) or (low.get('body_quiet') and low.get('body_held')))
         return bool(low['still'] and low.get('still_held', True))
 
@@ -557,13 +568,10 @@ class Feedback:
         sport_quiet = (all(abs(x) <= .02 for x in sport['velocity'][:2])
             and abs(sport['velocity'][2]) <= STILL_VZ_MAX_M_S and abs(sport['yaw']) <= .03)
         received = sport.get('received')
-        if not sport_quiet or not number(received):
-            self._sport_quiet_since = None
-        elif self._sport_quiet_since is None or received < self._sport_quiet_since:
-            self._sport_quiet_since = received
+        since = self._sport_quiet_since   # sportmodestate 가 받은 표본마다 센 값
         result['body_still'] = (gyro is not None and all(abs(g) <= BODY_STILL_GYRO_MAX for g in gyro) and sport_quiet)
-        result['body_held'] = (sport_quiet and self._sport_quiet_since is not None
-            and received - self._sport_quiet_since >= STILL_HOLD_S)
+        result['body_held'] = bool(sport_quiet and since is not None and number(received)
+            and received - since >= STILL_HOLD_S)
         result['still'] = (low['still'] and all(abs(x) <= .02 for x in sport['velocity'][:2])
             and abs(sport['velocity'][2]) <= STILL_VZ_MAX_M_S and abs(sport['yaw']) <= .03)
         # Preserve the existing mode-5 range; Go2 X also lies down in mode 0.
@@ -624,7 +632,9 @@ class Feedback:
         # STOP_CONFIRM_FAILED). 앱 움직임 0 · 몸 정지 · 리모컨 손 안 씀이면 서 있든 엎드려 있든 확인이다.
         block = self._stop_block()
         same = low['generation'] == sport['generation']
-        held = (joint_still and low.get('still_held', True)) or rest
+        # 앉음 · 엎드림은 Sport 몸 속도가 0.3 s 이어진 정지여야 유지 (관절 갈래도 · Codex CTLMATRIX2: 관절 정지 + Sport 첫 정지 표본으로 확인되던 것)
+        held = (((joint_still and low.get('still_held', True)) or rest)
+                and (posture['state'] not in RESTING_STATES or posture.get('body_held', False)))
         confirmed = (block is None and held and same and self.sink.confirm_stopped(
             generation=sport['generation'], sequence=sport['sequence'],
             received_at=sport['received'], stationary=True))
