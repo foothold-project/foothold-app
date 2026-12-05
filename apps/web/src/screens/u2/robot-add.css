@@ -87,7 +87,11 @@
 /* ── 실기(.addf-r) = 시안 s3 .mdl 그대로 ── */
 .u4 .modal.addf.addf-r{width:1100px;height:600px;max-width:calc(100% - 32px);max-height:calc(100% - 80px);box-sizing:border-box;padding:22px 26px;display:flex;flex-direction:column}
 /* 시뮬 만들기: 600 은 바닥 · 지도 쪽 넘김 · 까닭 줄이 붙으면 늘어남(LIST 28 · 고정 높이에서 지도 칸이 눌려 「이름」 위로 겹침) */
-.u4 .modal.addf.addf-r.addf-sim{height:auto;min-height:600px}
+/* 시뮬 만들기 창 높이 고정(팀장 12/05 18:11 「위치 안 바뀌고 동일하게 고정」): 지도를 바꿔도 창이 늘었다 줄며 가운데로 다시 놓이지 않게.
+   621 = 쪽 넘김 · 까닭 줄이 다 붙은 1920×1080 실측(LIST 28 겹침 없음). 왼쪽 지도는 이 높이 안에서 비율대로 맞춤 */
+.u4 .modal.addf.addf-r.addf-sim{height:621px;min-height:0}
+.u4 .addf-sim .addf-cols{grid-template-rows:minmax(0,1fr)}
+.u4 .addf-sim .addf-board-preview{container-type:size;min-height:0;display:flex;align-items:center;justify-content:center}
 .u4 .addf-r .addf-head{display:flex;align-items:center;gap:14px}
 .u4 .addf-r .addf-head .ttl{font-size:20px;font-weight:800}
 .u4 .addf-r .addf-back{width:40px;height:40px;padding:0;border-radius:50%;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center;color:var(--af-ink);cursor:pointer;flex:none}
