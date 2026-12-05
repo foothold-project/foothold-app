@@ -7,7 +7,7 @@ import { ApiFail, api } from '../../api';
 import { inApp } from '../../screens';
 import { useLang, type Lang } from '../../lang';
 import { Map3D, modelOf } from '../map3d';
-import { factoryDemo } from '../mapbase';
+import { demoOf, factoryDemo } from '../mapbase';
 import { ClayMap } from './clay';
 import { areaText, byLevel, purposeOf, howMade, isVersion, md, meters, nogo, picFloor, placeFail, floorTaken, type Kind, type Msg, type Place, type useTree } from '../maps';
 import { Thumb } from '../mapthumb';
@@ -471,6 +471,11 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
         {!why && !added && note?.act && <button type="button" style={{ marginLeft: '10px', color: 'var(--pr3)', fontWeight: 800 }} onClick={note.act.run}>{note.act.label}</button>}</p>}
       <div className="seg2" style={{ marginLeft: 'auto' }} role="group" aria-label="고르기 · 관리"><button type="button" disabled={registering} className={manage ? '' : 'on'} aria-pressed={!manage} data-seg="고르기" onClick={() => mode(false)}>고르기</button>
         <button type="button" disabled={registering} className={manage ? 'on' : ''} aria-pressed={manage} data-seg="관리" onClick={() => mode(true)}>관리</button></div>
+      {/* 모의 스캔 입구(팀장 12/03 01:51 승인 「시뮬 라이다로 점을 쌓는 모의 스캔」): 승인 시안 u7_1 머리 오른쪽 「새 지도 만들기」(칠한 단추 →
+          u7_6 스캔 화면) 그대로. D13(11/29)은 이 단추를 빼고 지도 없는 층의 「지도 스캔」 으로 옮겼으나 시뮬 층은 그 단추가 없어(floorflow
+          canUpload) 입구가 주소뿐이었다. 그래서 고른 층이 데모 현장의 시뮬 층일 때만 둔다(스캔 화면이 열리는 층 · maps.tsx own) · 실기 층은 D13 그대로 */}
+      {picking && !manage && cur && demoOf(cur.site) && fl?.provenance === 'SIMULATION' && <div className="btnp" role="button" tabIndex={0} style={{ height: '46px', padding: '0 20px', fontSize: '14.5px', flex: 'none' }}
+        data-k="newmap" data-mock-scan={fl.id} onClick={() => choose(fl.id, 'robot')} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(fl.id, 'robot'); } }}>{ic(17, PLUS)}새 지도 만들기</div>}
 
 </div>
     {/* 서버 끊김(t.down) = 앱 섬 하나만 · 오류 칸 · 불러오는 중 글 없음(빈 자리 또는 이전 목록 그대로 · W152 mai 08:30)

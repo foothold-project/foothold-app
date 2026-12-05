@@ -326,3 +326,32 @@ describe('모의 스캔 · 화면', () => {
     expect(starts()).toEqual(['/robots/r-a/slam/start']);
   });
 });
+
+describe('모의 스캔 입구 · 승인 시안 u7_1 머리 「새 지도 만들기」(12/05)', () => {
+  const openPick = async (provenance?: 'SIMULATION') => {
+    const t = structuredClone(tree);
+    if (provenance) { Object.assign(t.items[0], { purpose: 'SIM', demo: true }); Object.assign(t.items[0].buildings[0].floors[0], { provenance }); }
+    now = null;
+    serve({ 'GET /sites': { status: 200, body: t } });
+    media(); location.hash = '#/map';
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<Root />); });
+    await flush();
+    const b = box.querySelector<HTMLButtonElement>('[aria-label="지도 고르기"] [data-building]');
+    if (b) { act(() => b.click()); await flush(); }
+  };
+  it('시뮬 층을 고르면 머리 오른쪽 칠한 단추 「새 지도 만들기」 → 그 층 스캔 화면(u7_6)', async () => {
+    await openPick('SIMULATION');
+    const go = $('[data-mock-scan]');
+    expect(go?.textContent).toBe('새 지도 만들기');
+    expect(go?.className).toBe('btnp');
+    expect(go?.dataset.mockScan).toBe('f1');
+    await click(go);
+    expect([...document.querySelectorAll<HTMLElement>('[data-u7]')].map((e) => e.dataset.u7)).toContain('u7_6_scan');
+  });
+  it('실기 층은 D13 그대로: 머리 단추 없음', async () => {
+    await openPick();
+    expect($('[data-u7="u7_1_pick"]')).toBeTruthy();
+    expect($('[data-mock-scan]')).toBeNull();
+  });
+});
