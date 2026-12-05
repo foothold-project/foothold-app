@@ -146,6 +146,7 @@ def test_real_staging_and_mocked_build_install_stay_in_fake_home(bundle, monkeyp
         assert 'autostart.py' in script.read_text()
     assert not any(word in str(calls) for word in ('systemctl', 'sudo', 'apt', 'ssh'))
     assert '--write-receipt' in str(calls) and 'go2_direct.preflight' in str(calls)
+    assert installer.VOICE_IMPORT_CHECK in str(calls)  # 음성 의존 가져오기 확인 (12/05 faster-whisper 빠짐)
 
 
 def test_failed_build_keeps_incomplete_and_no_launcher(bundle, monkeypatch):
@@ -340,3 +341,16 @@ def test_installed_shell_wrappers_enable_disable_with_fake_systemctl(bundle, mon
     assert '--user enable --now foothold-robot.service' in log.read_text()
     assert '--user disable --now foothold-robot.service' in log.read_text()
     assert not (home/'.config/systemd/user/foothold-robot.service').exists()
+
+
+def test_lock_carries_the_voice_stack_with_hashes():
+    """12/05: 묶음 venv 에 faster-whisper 가 없어 음성 Runner 가 안 떴다. 받아쓰기 · 깨움 의존이 해시 고정 목록에 있다."""
+    import json
+    from pathlib import Path
+    lock = json.loads((Path(installer.__file__).parent/'jetson-wheels.lock.json').read_text())
+    rows = {r['name']: r for r in lock['wheels']}
+    for name in ('faster-whisper', 'ctranslate2', 'av', 'onnxruntime', 'tokenizers', 'huggingface-hub', 'numpy'):
+        row = rows[name]
+        assert len(row['sha256']) == 64 and row['url'].startswith('https://files.pythonhosted.org/')
+        assert row['filename'].endswith(('-none-any.whl', 'aarch64.whl'))
+    assert len(rows) == len(lock['wheels'])  # 이름 하나에 한 판

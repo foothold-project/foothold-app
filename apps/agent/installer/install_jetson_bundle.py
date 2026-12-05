@@ -265,6 +265,9 @@ def write_receipt(root):
     manifest.chmod(0o600)
 
 
+VOICE_IMPORT_CHECK = 'import faster_whisper, ctranslate2, av, onnxruntime, tokenizers'
+
+
 def install(bundle, root, lock, config):
     stage(bundle, root)
     env = child_environment(root)
@@ -277,6 +280,9 @@ def install(bundle, root, lock, config):
     verify_env = dict(env, HOME=str(root.parent))
     run([python, '-I', '-m', 'foothold_agent.go2_direct.preflight'], root, verify_env)
     run([python, '-I', '-m', 'foothold_agent.record', '--help'], root, verify_env)
+    # 음성 받아쓰기 의존이 묶음 venv 에 있어야 한다 (12/04 묶음 업데이트가 faster-whisper 를 빠뜨려 깨움 · 대답이 꺼졌음).
+    # 가져오기만 (모델 · 마이크 · 망 없음). 빠지면 설치를 끝내지 않는다 (INCOMPLETE 남음).
+    run([python, '-I', '-c', VOICE_IMPORT_CHECK], root, verify_env)
     (root/'connection.json').write_text(json.dumps(config, indent=2)+'\n')
     (root/'launch.py').write_text(LAUNCHER)
     shutil.copyfile(bundle/'apps/agent/installer/jetson_autostart.py', root/'autostart.py')

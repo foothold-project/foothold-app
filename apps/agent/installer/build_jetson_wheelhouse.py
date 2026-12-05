@@ -14,7 +14,8 @@ def main(argv=None):
     spec = importlib.util.spec_from_file_location('jetson_setup_wheelhouse', directory/'build_wheelhouse.py')
     builder = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(builder)
-    builder.PINS = [*builder.PINS, 'qrcode==8.2']
+    # 음성 받아쓰기 (jetson-wheels.lock.json 과 같은 판): 묶음이 faster-whisper 를 빠뜨리지 않게 (12/05)
+    builder.PINS = [*builder.PINS, 'qrcode==8.2', 'faster-whisper==1.2.1', 'av==15.1.0', 'huggingface-hub==0.36.2']
     # The existing builder imports its sibling installer after validating all
     # wheels. Restore the search path even when plan/build fails.
     previous = list(sys.path)
