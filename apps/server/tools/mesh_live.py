@@ -144,15 +144,16 @@ class LiveMesh:
         return np.asarray(lm.vertices), np.asarray(lm.triangles)
 
 
-FACE = 128
+FACE = 64          # 정육면체 면 한 변 (px). 128 은 L2 스캔 줄 사이가 비어 벽이 조각남 (원본 239 판 21.5 s: 벽 선 284 → 64 + 메우기 1 에서 2,404 · fix-codex/face_try.py)
 K_FACE = np.array([[FACE / 2, 0, FACE / 2 - .5], [0, FACE / 2, FACE / 2 - .5], [0, 0, 1.]])
 R_FACE = [np.array(v, float) for v in ([[0, -1, 0], [0, 0, -1], [1, 0, 0]], [[0, 1, 0], [0, 0, -1], [-1, 0, 0]], [[1, 0, 0], [0, 0, -1], [0, 1, 0]],
                                        [[-1, 0, 0], [0, 0, -1], [0, -1, 0]], [[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[1, 0, 0], [0, -1, 0], [0, 0, -1]])]
 INPUT_STALE_S = 3.
+FILL_PX = 1
 INBOX = 'inbox'
 
 
-def lidar_faces(P, o):
+def lidar_faces(P, o, fill=FILL_PX):
     """세계 점 (N,3) 을 o 둘레 90° 정육면체 6 면 가상 깊이로 (prep.py 6 절과 같은 꼴) → [(T 면→세계, 깊이 128×128)]"""
     P, o = np.asarray(P, float), np.asarray(o, float)
     out = []
@@ -166,6 +167,10 @@ def lidar_faces(P, o):
             continue
         D = np.full((FACE, FACE), np.inf, np.float32)
         np.minimum.at(D, (v[g], u[g]), q[g, 2].astype(np.float32))
+        for _ in range(fill):   # 구멍 메우기: L2 는 스캔 줄 사이가 비어 면이 끊김 → 빈 칸을 이웃 (3×3) 가장 가까운 깊이로 (벽이 면으로 이어지게 · Codex 12/06 재검수 막음 1)
+            Dp = np.pad(D, 1, constant_values=np.inf)
+            near = np.min([Dp[1 + dy:1 + dy + FACE, 1 + dx:1 + dx + FACE] for dy in (-1, 0, 1) for dx in (-1, 0, 1)], axis=0)
+            D = np.where(np.isinf(D), near, D)
         D[np.isinf(D)] = 0
         T = np.eye(4)
         T[:3, :3], T[:3, 3] = Rf.T, o
@@ -174,12 +179,12 @@ def lidar_faces(P, o):
 
 
 def read_inbox(path):
-    """drive_media.mesh_inbox 꼴: u32 LE 머리 길이 · JSON {captured_at, pose{x,y,z,yaw}} · xyz f32 LE → (pose, 점 (N,3))"""
+    """drive_media.mesh_inbox 꼴: u32 LE 머리 길이 · JSON {captured_at, pose{x,y,z,yaw}, epoch} · xyz f32 LE → (pose, 점 (N,3), epoch)"""
     raw = Path(path).read_bytes()
     n = int.from_bytes(raw[:4], 'little')
     head = json.loads(raw[4:4 + n])
     P = np.frombuffer(raw[4 + n:], '<f4')
-    return head['pose'], P[:len(P) // 3 * 3].reshape(-1, 3).astype(np.float64)
+    return head['pose'], P[:len(P) // 3 * 3].reshape(-1, 3).astype(np.float64), head.get('epoch')
 
 
 def alive(out):
@@ -204,7 +209,7 @@ def live(files_root, org_id, robot_id, poll=0.1):
     inbox.mkdir(parents=True, exist_ok=True)
     src = inbox / f'{robot_id}.pts'
     out = Path(files_root) / LIVE_DIR / org_id / robot_id
-    lm, seen, fresh_at = LiveMesh(), None, 0.
+    lm, seen, fresh_at, epoch = LiveMesh(), None, 0., None
     while True:
         try:
             st = src.stat()
@@ -213,10 +218,16 @@ def live(files_root, org_id, robot_id, poll=0.1):
         if st is not None and st.st_mtime_ns != seen:
             seen = st.st_mtime_ns
             try:
-                pose, P = read_inbox(src)
+                pose, P, ep = read_inbox(src)
             except (OSError, ValueError, KeyError):
                 time.sleep(poll)
                 continue
+            if ep != epoch:   # 오돔 출처가 바뀜 (에이전트 epoch): 앞 좌표계 메시는 새 점과 맞지 않으니 비우고 새로 쌓음 (Codex 12/06 재검수 막음 2)
+                if epoch is not None:
+                    lm = LiveMesh()
+                    clear(out)
+                    print(json.dumps(dict(epoch=ep, reset=True)), flush=True)
+                epoch = ep
             t0 = time.perf_counter()
             o = np.array([pose['x'], pose['y'], pose['z']], float)
             for T, D in lidar_faces(P, o):

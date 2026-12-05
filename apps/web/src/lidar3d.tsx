@@ -18,6 +18,11 @@ import { go2Body, loadGo2, tiltOf, type Pose as Go2Pose } from './go2model';
 import { HEX, LEGEND_BG, N, TOP_M, levelOf } from './heightcolor';
 import { inBase } from './lidarmount';
 import { parseLiveMesh } from './livesplat';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
+import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
+/** 실시간 메시 선틀 굵기(화면 px) · 선틀이 뜬 동안 라이다 점 불투명도 (Codex 12/06 재검수 막음 1: 폰 844×390 에서 벽 윤곽이 점에 묻힘) */
+const WIRE_PX = 2.4, WIRE_DOT_OPACITY = 0.35;
 
 /** 그릴 상자 상한(작은 칸 · 폰 크기 칸 · 큰 칸) — 넘으면 고르게 솎는다. 칸의 짧은 변이 SMALL_PX 미만이면 작은 칸(폰 직결 작은 창 포함), PHONE_PX 미만이면 폰 크기(runs/qa-rb-unitree-look-web 측정표) */
 export const CAP_SMALL = 20_000, CAP_PHONE = 60_000, CAP_BIG = 200_000, SMALL_PX = 180, PHONE_PX = 500;
@@ -344,13 +349,18 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
     // 실시간 메시 선틀(팀장 12/06 02:47): 3DGS 위에 브랜드 색 반투명 선 · 3DGS 다음 · 반투명 Go2 앞에 그림(Go2 가 선을 덮음). 깊이는 쓰지 않음(뒤 선이 앞 선을 끊지 않게).
     // 벽 · 물체 선은 또렷이, 바닥 선(서버가 끝에 따로 셈)은 옅게 — 바닥은 3DGS · 격자가 이미 보여 줌(fig/pc_splat_mesh_655 바닥 선이 3DGS 바닥을 덮음)
     const brand = new THREE.Color().setStyle(getComputedStyle(document.documentElement).getPropertyValue('--brand').trim() || '#3ec7b4');
-    const wireMat = [new THREE.LineBasicMaterial({ color: brand, transparent: true, opacity: 0.5, depthWrite: false }), new THREE.LineBasicMaterial({ color: brand, transparent: true, opacity: 0.14, depthWrite: false })];
-    const wireO = new THREE.LineSegments(new THREE.BufferGeometry(), wireMat); wireO.visible = false; wireO.renderOrder = -5; wireO.frustumCulled = false; scene.add(wireO);
-    let wireN = 0;
+    // Codex 12/06 재검수: 1 px 반투명 선이 라이다 점 사이에 묻혀 폰 844×390 에서 윤곽이 안 읽힘 → 화면 픽셀 굵기 선(LineSegments2) · 진한 브랜드 색 · 점 다음에 그림(renderOrder 5) · 선틀이 뜨면 라이다 점을 옅게(WIRE_DOT_OPACITY)
+    const wireMat = [new LineMaterial({ color: brand.clone().multiplyScalar(0.8), linewidth: WIRE_PX, transparent: true, opacity: 0.95, depthWrite: false }), new LineMaterial({ color: brand, linewidth: 1, transparent: true, opacity: 0.3, depthWrite: false })];
+    const wireO = wireMat.map((mt) => { const o = new LineSegments2(new LineSegmentsGeometry(), mt); o.visible = false; o.renderOrder = 5; o.frustumCulled = false; scene.add(o); return o; });
+    let wireN = 0, wireDim = false;
     rewire.current = (bytes) => {
-      const m = bytes ? parseLiveMesh(bytes) : null, geo = new THREE.BufferGeometry();
-      if (m) { const k = m.lines.length - m.floor * 2; geo.setAttribute('position', new THREE.BufferAttribute(m.xyz, 3)); geo.setIndex(new THREE.BufferAttribute(m.lines, 1)); geo.addGroup(0, k, 0); geo.addGroup(k, m.floor * 2, 1); }
-      wireO.geometry.dispose(); wireO.geometry = geo; wireN = m ? m.lines.length / 2 : 0; draw();
+      const m = bytes ? parseLiveMesh(bytes) : null, k = m ? m.lines.length - m.floor * 2 : 0;
+      wireO.forEach((o, i) => {
+        const geo = new LineSegmentsGeometry(), idx = m ? (i ? m.lines.subarray(k) : m.lines.subarray(0, k)) : null;
+        if (m && idx && idx.length) { const a = new Float32Array(idx.length * 3); idx.forEach((v, j) => { a[j * 3] = m.xyz[v * 3]; a[j * 3 + 1] = m.xyz[v * 3 + 1]; a[j * 3 + 2] = m.xyz[v * 3 + 2]; }); geo.setPositions(a); }
+        o.geometry.dispose(); o.geometry = geo;
+      });
+      wireN = m ? m.lines.length / 2 : 0; draw();
     };
     const level = () => { cloud.quaternion.copy(cloudTilt(cur.current, v.go2)); el.dataset.l3Tilt = cloud.quaternion.angleTo(new THREE.Quaternion()).toFixed(2); };
     const at = new THREE.Vector3();   // 보는 곳
@@ -378,7 +388,9 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
       for (const m of [grid.material].flat()) if (m.opacity !== gridOp) m.opacity = gridOp;
       el.dataset.l3Grid = String(gridOp);
       if (gs.mesh) { const on = splatOn(); if (gs.mesh.visible !== on) { gs.mesh.visible = on; el.dataset.l3Splat = on ? String(gs.n) : '0'; } }   // 오돔 자세 없는 판(몸 좌표)에는 배경을 맞출 수 없음
-      { const on = splatOn() && wireN > 0; wireO.visible = on; if (wireN) el.dataset.l3Wire = on ? String(wireN) : '0'; else delete el.dataset.l3Wire; }   // 선틀도 3DGS 와 같은 오돔 틀 · 같은 조건
+      { const on = splatOn() && wireN > 0; wireO.forEach((o) => { o.visible = on; }); if (wireN) el.dataset.l3Wire = on ? String(wireN) : '0'; else delete el.dataset.l3Wire;   // 선틀도 3DGS 와 같은 오돔 틀 · 같은 조건
+        wireMat.forEach((mt) => mt.resolution.set(el.clientWidth, el.clientHeight));
+        if (wireDim !== on) { wireDim = on; for (const d of [dot, bigDot]) { d.transparent = on; d.opacity = on ? WIRE_DOT_OPACITY : 1; d.needsUpdate = true; } el.dataset.l3WireDim = on ? String(WIRE_DOT_OPACITY) : '1'; } }
       v.dirty = false; g.render(scene, cam);
       const r1 = (n: number) => Math.round(n * 10) / 10;   // 지금 시점(보는 곳 · 보는 곳에서 카메라까지). 시험 · 사진 확인용
       el.dataset.l3At = [at.x, at.y, at.z].map(r1).join(); el.dataset.l3Cam = [cam.position.x - at.x, cam.position.y - at.y, cam.position.z - at.z].map(r1).join();
@@ -513,7 +525,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
       for (const { o } of layers) { o.geometry.dispose(); o.material.dispose(); }
       cube.dispose(); bigCube.dispose(); blocks.forEach((b) => b.free()); unrim(); mat.map?.dispose(); mat.dispose(); dot.dispose(); bigDot.dispose(); skin.dispose(); bot.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
       gs.gen++; unsplat(); if (gs.spark) { scene.remove(gs.spark); gs.spark.dispose(); }
-      wireO.geometry.dispose(); wireMat.forEach((x) => x.dispose());
+      wireO.forEach((o) => o.geometry.dispose()); wireMat.forEach((x) => x.dispose());
       grid.geometry.dispose(); grid.material.dispose(); g.dispose(); g.forceContextLoss(); canvas.remove();
     };
   }

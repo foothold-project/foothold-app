@@ -96,15 +96,15 @@ def test_relay_inbox_to_worker_lidar_faces(tmp_path):
     from apps.server.tools.mesh_live import lidar_faces, read_inbox
     y, z = np.meshgrid(np.linspace(-1, 1, 40), np.linspace(0, 1, 20))
     P = np.stack([np.full(y.size, 3.0), y.ravel() + 5, z.ravel()], 1).astype('<f4')   # 로봇 (1, 5, .3) 앞 2 m 벽
-    msg = SimpleNamespace(captured_at=datetime.now(timezone.utc), pose=SimpleNamespace(model_dump=lambda: {'x': 1.0, 'y': 5.0, 'z': .3, 'yaw': 0.0}))
+    msg = SimpleNamespace(epoch=3, captured_at=datetime.now(timezone.utc), pose=SimpleNamespace(model_dump=lambda: {'x': 1.0, 'y': 5.0, 'z': .3, 'yaw': 0.0}))
     me = SimpleNamespace(rt=SimpleNamespace(settings=SimpleNamespace(files_root=tmp_path)), mesh_written={})
     DriveMedia.mesh_inbox(me, 'rid', msg, P.tobytes())
     assert not (tmp_path / 'live-splat').exists()                     # 작업자가 없으면 (inbox 폴더 없음) 쓰지 않음
     (tmp_path / 'live-splat' / 'inbox').mkdir(parents=True)
     DriveMedia.mesh_inbox(me, 'rid', msg, P.tobytes())
     DriveMedia.mesh_inbox(me, 'rid', msg, b'')                        # 0.5 s 안의 다음 장은 건너뜀
-    pose, Q = read_inbox(tmp_path / 'live-splat' / 'inbox' / 'rid.pts')
-    assert pose['x'] == 1.0 and np.allclose(Q, P)
+    pose, Q, ep = read_inbox(tmp_path / 'live-splat' / 'inbox' / 'rid.pts')
+    assert pose['x'] == 1.0 and np.allclose(Q, P) and ep == 3          # epoch 도 넘김 (재검수 막음 2: 바뀌면 작업자가 메시를 비움)
     faces = lidar_faces(Q, [pose['x'], pose['y'], pose['z']])
     assert len(faces) == 1                                            # +x 면 하나에만 점
     T, D = faces[0]

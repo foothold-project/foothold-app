@@ -397,13 +397,13 @@ class Relay:
     def mesh_inbox(self, rid, msg, payload):
         """실기 라이다 (오돔 틀 · 자세 있음) 를 실시간 메시 작업자 (tools/mesh_live.py --live) 에 넘긴다 (Codex 12/06 막음 1).
         작업자가 돌 때만 있는 <files_root>/live-splat/inbox/ 에 로봇마다 마지막 한 장 (MESH_INBOX_S 마다) 을 새로 쓰고 이름을 바꾼다.
-        꼴: u32 LE 머리 길이 · JSON {captured_at, pose} · xyz f32 LE. 폴더가 없으면 (작업자 없음) 아무것도 쓰지 않는다."""
+        꼴: u32 LE 머리 길이 · JSON {captured_at, pose, epoch} · xyz f32 LE. 폴더가 없으면 (작업자 없음) 아무것도 쓰지 않는다."""
         inbox = Path(self.rt.settings.files_root) / 'live-splat' / 'inbox'
         last = self.mesh_written.get(rid, 0.)
         if time.monotonic() - last < MESH_INBOX_S or not inbox.is_dir():
             return
         self.mesh_written[rid] = time.monotonic()
-        head = json.dumps({'captured_at': msg.captured_at.isoformat(), 'pose': msg.pose.model_dump()}).encode()
+        head = json.dumps({'captured_at': msg.captured_at.isoformat(), 'pose': msg.pose.model_dump(), 'epoch': msg.epoch}).encode()   # epoch = 오돔 출처 (바뀌면 작업자가 메시를 새로)
         tmp = inbox / f'.{rid}.tmp'
         try:
             tmp.write_bytes(struct.pack('<I', len(head)) + head + payload)
