@@ -202,7 +202,7 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
         orbit.enableDamping = false; orbit.maxPolarAngle = Math.PI / 2 - 0.05;   // 그리기는 움직일 때만(change) · 바닥 아래로 못 감
         orbit.listenToKeyEvents(el);   // 칸에 초점이 있으면 화살표로 옮기기
         // 지도 열기 3D 보기(bright · still 아님) 점토 판 바탕도 밝게(팀장 12/06 05:29 「이 뷰로 냅둬 톤만 바꿔」)
-        const draw = () => { if (shot) scene.background = PERSP_BG; else if (!look.textured) scene.background = bright && !still ? PERSP_BG : color('--bg', '#0B0E11'); gl.render(scene, cam); };   // persp 칸 = 그림 바탕 회색 그대로
+        const draw = () => { if (shot) scene.background = PERSP_BG; else if (!look.textured) scene.background = bright || still && !top ? PERSP_BG : color('--bg', '#0B0E11'); gl.render(scene, cam); };   // persp 칸 = 그림 바탕 회색 그대로 · 미리 보기(still · top 아님)도 밝은 바탕(실측 · 점토 판 · 팀장 12/06 05:59)
         const aim = () => { if (shot) { cam.fov = perspFov(shot, cam.aspect); cam.updateProjectionMatrix(); } };
         const view = (top: boolean) => {
           const d = Math.max(size.x, size.y, 6);

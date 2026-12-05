@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BORROWED, modelBytes, modelOf } from '../screens/map3d';
 import { renderList, resetRenders } from '../screens/u7/renders';
-import type { MapVersion } from '../api';
+import type { MapVersion } from '../../../contracts/ts';
 
 const SIM = 'df8e693a-4d0c-4785-971b-255bff095890', SITE = '8ed1507c-2d0e-4416-aefa-24e71b54e1ba';
 const v = (id: string, sha: string | null) => ({ id, model_sha256: sha }) as unknown as MapVersion;
@@ -24,6 +24,6 @@ describe('시뮬 월드 판 3D 모형 빌려 쓰기', () => {
     vi.stubGlobal('fetch', f);
     const buf = await modelBytes(SIM, `${BORROWED}obstacle_arena__all.glb`);
     expect(new Uint8Array(buf)[0]).toBe(103);
-    expect(String(f.mock.calls.at(-1)?.[0])).toMatch(/map-renders\/obstacle_arena__all\.glb$/);
+    expect(String(f.mock.calls[f.mock.calls.length - 1]?.[0])).toMatch(/map-renders\/obstacle_arena__all\.glb$/);
   });
 });
