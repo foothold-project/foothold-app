@@ -1785,6 +1785,8 @@ export const EN: Record<string, string> = {
   '폰 네트워크': 'Phone network', '연결 표시': 'Shows connected', '연결 없음': 'Not connected', 'Wi-Fi 로그인': 'Wi-Fi sign-in', '확인 못 함': 'Not checked',
   '2 · 폰 화면을 로봇 얼굴 카메라에 비추기': '2 · Hold the phone screen up to the robot\'s face camera',
   '인식 기다리는 중': 'Waiting for the robot to read it',
+  '로봇이 Wi-Fi 를 옮기지 못했어요. 로봇이 말해 주는 6 자리를 넣어 주세요.': 'The robot could not switch Wi-Fi. Enter the 6 digits the robot says.',
+  '로봇이 Wi-Fi 를 옮기지 못했어요. 로봇을 다시 켠 뒤 다시 시작하세요.': 'The robot could not switch Wi-Fi. Restart the robot, then start again.',
   '연결 QR 읽기 안내': 'Connection QR reading help',
   '계속 기다리기': 'Keep waiting',
   // W90 1130 폰 시안 u2_1 ~ u2_5 · u14_1 · u13_2 · u13_4 · u3_3(phone-offer · phonepair · norobot · phonelogin · phonehistory) · 이름이 든 글은 EN_RULES

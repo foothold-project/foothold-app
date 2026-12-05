@@ -9,7 +9,7 @@ import type { RobotSummary } from '../../../contracts/ts';
 import { api } from '../api';
 import { clearLinkInvite, linkFromQr, linkInvite, takeLinkInvite } from '../linkinvite';
 import { b64u, hmac, newLinkKey, seal, sha256, unb64u, unseal } from '../seal';
-import { PhoneLinkStage, T } from '../screens/u2/link-flow';
+import { MOVE_STUCK_MS, PhoneLinkStage, T } from '../screens/u2/link-flow';
 import { fakeLink, withSetup, last } from './pairing-helpers';
 import linkCss from '../screens/u2/link.css?raw';
 
@@ -132,6 +132,21 @@ describe('폰 화면(PhoneLinkStage · 시안 4차 폰 장면)', () => {
     act(() => $<HTMLButtonElement>('[data-link-btn="비밀번호 다시 입력"]')!.click()); await flush();
     expect(last(link.patches)).toEqual({ clear: true });
     expect($('[data-link-step]')!.dataset.linkStep).toBe('PICK');
+  });
+
+  it('등록 QR 에서도 로봇의 「옮기는 중」 을 보이고, 60 초 넘게 그대로면 멈춘 까닭 · 6 자리 안내(register-1205)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(api, 'pairingOffer').mockResolvedValue({ ...waiting, wifi_stage: 'SWITCHING', wifi_reason: null, wifi_only: false });
+    fakeLink({ ssid: '현장-WiFi', ssid_by: 'PC', step: 'QR', offer_id: 'of1', sealed: seal(key, 'PC', { code: offer.code, psk: PSK }) });
+    await show();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1100); }); await flush();
+    expect($('[data-link-camera] .scan-copy b')!.textContent).toBe(T.switching);
+    expect($('[data-link-camera] .scan-copy small')!.textContent).toBe(T.moveNext);
+    await act(async () => { await vi.advanceTimersByTimeAsync(MOVE_STUCK_MS - 5_000); }); await flush();
+    expect($('[data-link-camera] .scan-copy b')!.textContent).toBe(T.switching);   // 아직 한도 안
+    await act(async () => { await vi.advanceTimersByTimeAsync(7_000); }); await flush();
+    expect($('[data-link-camera] .scan-copy b')!.textContent).toBe(T.stuck);
+    expect($('[data-link-btn="다시 시작"]')).toBeTruthy();
   });
 
   it('상대가 다시 입력해 새 QR 을 봉해 올리면 이쪽의 오류 글도 걷힌다(PC 오류 → 폰이 고침)', async () => {
