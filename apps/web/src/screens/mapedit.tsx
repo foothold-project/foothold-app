@@ -662,13 +662,11 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
             </>; })()}
           {sg === 'edits' && <label className="fh-field"><span>굵기(m)</span><input className="inp" type="number" min={0.01} max={100} step={0.05} value={Number.isFinite((cur as MapEdit).width) ? (cur as MapEdit).width : ''}
             onChange={(e) => swap('edits', si, { ...(cur as MapEdit), width: num(e.target.value) })} /></label>}
-          <details className="fh-fold"><summary>더 보기</summary>
             {sg === 'connectors' && (() => { const c = cur as MapConnector, cands = (pairs[c.pair_floor_id] ?? []).filter((k) => k.id === c.id || !f.connectors.some((o) => o.id === k.id));
               return <div className="fh-field"><span>짝 연결점</span><Pick label="짝 연결점" value={cands.some((k) => k.id === c.id) ? c.id : ''}
                 items={[{ value: '', label: '새 연결점(짝 층에도 같은 짝을 놓아야 이어짐)' }, ...cands.map((k) => ({ value: k.id, label: `짝 층의 ${KIND[k.kind] ?? ''} 연결점 (${k.x.toFixed(1)}, ${k.y.toFixed(1)})` }))]}
                 onChange={(v) => { const k = cands.find((x) => x.id === v); swap('connectors', si, k ? { ...c, id: k.id, kind: k.kind } : { ...c, id: newId() }); }} /></div>; })()}
             <div className="fh-row"><button type="button" className="btn" disabled={lock} onClick={() => drop(sel)}>이 요소 지우기</button></div>
-          </details>
         </div>
         : <>
           {!keys.length && <p className="lv-note mx-in">아직 요소가 없습니다. 왼쪽 도구로 구역·벽을 그리세요.</p>}

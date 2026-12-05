@@ -452,3 +452,9 @@
 /* 지도 보기 알림(저장됨 · 지난 기록 보는 중 등): 왼쪽 위 「위에서 본 지도」 표와 겹치던 것 → 칸 위 가운데(팀장 12/03 22:30 「안내 글은 위 가운데 · 아래 가운데」) */
 .u7 .view .mx-over{top:20px;left:50%;right:auto;transform:translateX(-50%);align-items:center;max-width:calc(100% - 520px);z-index:4}
 .u7 .view .mx-over>*{border-radius:12px;padding:9px 14px;font-size:13px}
+
+/* 지도 편집(팀장 12/06 05:59 「지도 톤 다시 밝은 걸로」): 2D 바탕 지도 칸만 밝은 판 값(정본 밝음 1 · mapscen.css .proto.light.u7 .view 와 같은 값). 왼쪽 · 오른쪽 칸과 띠는 테마 그대로 */
+.u7[data-u7="u7_5_edit"] .view>fieldset>.mx-body>.mx-map{background:#F6F7F6}
+.u7[data-u7="u7_5_edit"] svg[data-map][data-edit]{--fh-map-wall:#6B726E;--fh-map-free:#F6F7F6;--fh-map-unk:#FFFFFF;--bg:#F6F7F6;--panel:#FFFFFF;--text:#1F2421;--muted:#5E6662;--ink-3:#5E6662;--paper:#FFFFFF}
+/* M5 (12/02 14:30 11번 · 12/03 01:24) 「크게 작게 화살표 뺌」: 편집 지도 요소 칸 접기 화살표 없음 */
+.u7[data-u7="u7_5_edit"] .mx-pane .mx-fold{display:none}
