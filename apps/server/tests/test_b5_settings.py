@@ -63,6 +63,7 @@ def test_system_info_versions_and_app_downloads(maps, seeded):
     info = http.get(P + '/system/info', headers=auth(http, 'one'))
     assert info.status_code == 200, info.text
     body = info.json()
+    assert body['server_version'] and len(body['server_version']) == 40  # S29 12/05: git 작업 사본에서도 늘 보임
     assert {a['kind']: a['available'] for a in body['apps']} == {'mobile': False, 'pc': False, 'agent': False}
     assert all(r['seen_at'] is None for r in body['robots'])
     assert http.get(P + '/system/apps/mobile', headers=admin).status_code == 404
@@ -256,3 +257,23 @@ def test_install_claim_mac_placeholder_serial_twin_becomes_new_robot(maps, seede
         names = {db.get(Robot, r['robot_id']).name for r in (second, third)}
         assert 'Go2-8585' in names and len(names) == 2
     engine.dispose()
+
+
+def test_server_version_from_commit_file_else_git_else_none(tmp_path):
+    """S29 (12/05): 묶음은 COMMIT 파일, git 작업 사본은 HEAD, 둘 다 없으면 None (화면 「받기 전」)."""
+    import subprocess
+    from apps.server.fh_server.system_info import server_version
+    bundle = tmp_path / 'bundle'
+    bundle.mkdir()
+    (bundle / 'COMMIT').write_text('a' * 40 + '\n')
+    assert server_version(bundle) == 'a' * 40
+    bare = tmp_path / 'bare'
+    bare.mkdir()
+    assert server_version(bare) is None
+    repo = tmp_path / 'repo'
+    repo.mkdir()
+    git = ['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t']
+    subprocess.run([*git, 'init', '-q'], check=True)
+    subprocess.run([*git, 'commit', '-q', '--allow-empty', '-m', 'x'], check=True)
+    head = subprocess.run([*git, 'rev-parse', 'HEAD'], capture_output=True, text=True, check=True).stdout.strip()
+    assert server_version(repo) == head

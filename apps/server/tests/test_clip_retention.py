@@ -389,3 +389,34 @@ def test_hide_kept_live_clip_answers_410_and_drops_from_has_clip(scenario, tmp_p
     item, = s['client'].get(base, params={'event_id': str(event_id)}, headers=headers).json()['items']
     assert (item['status'], item['reason'], item['url']) == ('FAILED', 'CLIP_EXPIRED', None)
     assert s['client'].get('/api/v1/events', params={'has_clip': 'true'}, headers=headers).json()['items'] == []
+
+
+def test_hide_clip_storage_counts_kept_live_clips(scenario, tmp_path):
+    """S59 · H24 (12/05): 설정 > 기록과 클립 이 기록 탭에서 재생되는 보관 클립 (incident-records) 도 센다."""
+    from apps.server.fh_server.models import Robot
+    from apps.server.fh_server.record_files import retain_video
+    s = scenario
+    root = Path(s['client'].app.state.realtime.settings.files_root)
+    rid = s['seeded']['robots']['mine']
+    with s['factory']() as db:
+        robot = db.get(Robot, rid)
+        for days in (5, 1):
+            at = now() - timedelta(days=days)
+            row = Event(org_id=robot.org_id, robot_id=rid, at=at, category='SAFETY', code='STOP', severity='WARN',
+                        message='시험')
+            db.add(row)
+            db.flush()
+            video = tmp_path / f'{days}.mp4'
+            video.write_bytes(b'\x00\x00\x00\x18ftypisom' + bytes(8 * days))
+            retain_video(root, robot, row, video, 'simulation_camera' if robot.simulation else 'go2_front',
+                         at - timedelta(seconds=10), at + timedelta(seconds=5))
+        db.commit()
+    _, history_mp4 = clip(s, tmp_path, 2, 'hist')
+    retain(s, 3)
+    headers = auth(s['client'], 'admin')
+    got = s['client'].get('/api/v1/org/clip-storage', headers=headers).json()
+    assert got['clips'] == 3 and got['due'] == 1
+    assert got['bytes'] == 12 + 8 * 5 + 12 + 8 * 1 + history_mp4.stat().st_size
+    assert sweep(s) == 1  # hidden only: the old kept clip leaves the count, its file stays
+    after = s['client'].get('/api/v1/org/clip-storage', headers=headers).json()
+    assert after['clips'] == 2 and after['due'] == 0 and after['bytes'] == 12 + 8 + history_mp4.stat().st_size
