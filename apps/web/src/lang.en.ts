@@ -495,7 +495,7 @@ export const EN: Record<string, string> = {
   '장소 목록을 불러오는 중': 'Loading places', '지도 그림을 불러오는 중': 'Loading map image', '복원 중': 'Restoring', '층 목록을 불러오는 중': 'Loading floors', '시나리오 동선과 겹치는지 확인하는 중': 'Checking for overlaps with scenario routes',
   '3D 지도(.pcd .ply)나 그림과 설정(.png .pgm 과 .yaml)을 놓으면 바로 올라갑니다.': 'Drop a 3D map (.pcd .ply) or an image with settings (.png .pgm and .yaml) to upload it right away.', '그림과 설정(.png .pgm 과 .yaml)을 놓으면 바로 올라갑니다.': 'Drop an image with settings (.png .pgm and .yaml) to upload it right away.', '지도 파일': 'Map file',
   '이름 · 메모': 'Name and memo',
-  '학습 지형': 'Training terrain', '학습 지형에서 골라 시뮬 지형 편집기에서 지도 위에 놓습니다.': 'Pick a training terrain and place it on the map in the sim terrain editor.', '놓으러 가기': 'Place it',
+  '학습 지형': 'Training terrain', '학습 지형에서 골라 시뮬 지형 편집기에서 지도 위에 놓습니다.': 'Pick a training terrain and place it on the map in the sim terrain editor.',
   '돌림': 'Rotation', '깊이 m': 'Depth m', '넓이 m²': 'Area m²', '굵기 m': 'Line width m',
   '3D 보기 · 미리 보기': '3D view · preview', '시뮬 지형': 'Sim terrain', '금지 구역': 'No-go zones', '지도 열기': 'Open map', '버전 기록': 'Version history', '장소': 'Places', '지도 고르기': 'Pick map', '고르기 · 관리': 'Pick · manage',
   '층 목록': 'Floors', '미리 보기': 'Preview', '3D 미리 보기': '3D preview', '장소 닫기': 'Close place',

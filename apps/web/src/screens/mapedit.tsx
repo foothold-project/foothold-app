@@ -596,8 +596,8 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
             <button type="button" className="btn" onClick={() => setAsk(null)}>계속 편집</button></div>}
           {!v.upload_id && <p className="fh-msg" role="alert">이 지도는 아직 편집 저장을 지원하지 않습니다. 도구는 써 볼 수 있지만 저장할 수는 없습니다.</p>}
           {!saving && msg && note}
-          {lay.terrain && img === 'wait' && <p className="lv-note" role="status" data-base-wait>바탕 지도 그림을 불러오는 중</p>}
-          {lay.terrain && img === 'bad' && <div className="fh-row" data-base-bad><p className="fh-msg" role="alert" style={{ border: 0, padding: 0 }}>바탕 지도 그림을 불러오지 못했습니다. 네트워크를 확인한 뒤 다시 불러오세요.</p>
+          {lay.terrain && img === 'wait' && <p className="lv-note" role="status" data-base-wait>지도 그림을 불러오는 중</p>}
+          {lay.terrain && img === 'bad' && <div className="fh-row" data-base-bad><p className="fh-msg" role="alert" style={{ border: 0, padding: 0 }}>지도 그림을 불러오지 못했습니다. 네트워크를 확인한 뒤 다시 불러오세요.</p>
             <button type="button" className="btn" onClick={() => { setImg('wait'); setImgN(imgN + 1); }}>다시 불러오기</button></div>}
           {(zone || line) && <div className="fh-row" role="group" aria-label="그리기">
             {zone && <button type="button" className="btn" aria-pressed={dots} disabled={lock} onClick={() => dotMode(!dots)}>점으로 그리기</button>}
