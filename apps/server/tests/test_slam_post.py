@@ -1636,3 +1636,62 @@ def test_refine_with_grown_start_end_gap_is_refused():
     assert W.refine_grew({'before': {'start_end_m': 0.3}, 'after': {'start_end_m': 0.6}})
     assert not W.refine_grew({'before': {'start_end_m': 1.34}, 'after': {'start_end_m': 0.08}})
     assert not W.refine_grew({'before': {}, 'after': {'start_end_m': 9}})   # missing numbers: refine.py's own gate decides
+
+
+def _legtilt_tools(tmp_path, np, applied=True, on=0.4, off=0.2):
+    """Fake run_pointlio.sh that, like pointlio_post.py place with the leg tilt fix applied, also writes the unfixed map
+    in legtilt_off, and a fake refine whose final floor spread is `on` / `off` by the input folder."""
+    pointlio = _pointlio_tool(tmp_path, np)
+    wrapped = tool(tmp_path, 'fake_pointlio_legtilt.py', f'''
+        import json, shutil, subprocess, sys
+        from pathlib import Path
+        subprocess.run([*{json.dumps(pointlio.split())}, *sys.argv[1:]], check=True)
+        out = Path(sys.argv[3])
+        (out / 'legtilt.json').write_text(json.dumps(dict(applied={applied!r})))
+        if {applied!r}:
+            (out / 'legtilt_off').mkdir()
+            for name in ('points.bin', 'traj.txt'):
+                shutil.copy(out / name, out / 'legtilt_off' / name)
+    ''')
+    refine = tool(tmp_path, 'fake_refine_spread.py', f'''
+        import json, shutil, sys
+        from pathlib import Path
+        src, dst = Path(sys.argv[1]), Path(sys.argv[2])
+        dst.mkdir(parents=True)
+        for name in ('points.bin', 'traj.txt'):
+            shutil.copy(src / name, dst / name)
+        spread = {off!r} if src.name == 'legtilt_off' else {on!r}
+        (dst / 'refine.json').write_text(json.dumps(dict(accepted=True, loops=3, before=dict(floor_spread_m=0.9),
+            after=dict(floor_spread_m=spread, start_end_m=0.01))))
+    ''')
+    return wrapped, refine
+
+
+@pytest.mark.parametrize('applied, on, off, chosen', [(True, 0.4, 0.2, 'off'), (True, 0.08, 0.79, 'on'), (False, 0.3, 0.1, None)])
+def test_server_picks_leg_tilt_on_or_off_by_floor_spread_after_refine(tmp_path, monkeypatch, applied, on, off, chosen):
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    pointlio, refine = _legtilt_tools(tmp_path, np, applied, on, off)
+    monkeypatch.setenv('FH_SLAM_POINTLIO_CMD', pointlio)
+    monkeypatch.setenv('FH_SLAM_REFINE_CMD', refine)
+    monkeypatch.delenv('FH_SLAM_SPLAT_CMD', raising=False)
+    _sqlite_bag(tmp_path / 'src', [0.3] * 30)
+    folder = queued_job(tmp_path, {'metadata.yaml': b'm', 'bag_0.db3': (tmp_path / 'src' / 'bag_0.db3').read_bytes()})
+    W.run_all(tmp_path)
+    job = J.read(folder)
+    assert job['state'] == 'DONE', job
+    assert job['legtilt']['applied'] is applied and job['legtilt']['chosen'] == chosen
+    if applied:
+        assert job['legtilt']['floor_spread_m'] == {'on': on, 'off': off}
+        assert job['refine']['after']['floor_spread_m'] == min(on, off)   # the kept refine is the chosen side's
+        assert (folder / 'work' / 'refine_off' / 'refine.json').is_file()
+        assert 'LEGTILT ' in (folder / 'worker.log').read_text()
+    else:
+        assert not (folder / 'work' / 'refine_off').exists()
+
+
+def test_final_floor_spread_reads_the_map_the_refine_left():
+    from apps.server.fh_server import slam_worker as W
+    assert W.final_floor_spread({'status': 'DONE', 'before': {'floor_spread_m': 0.9}, 'after': {'floor_spread_m': 0.1}}) == 0.1
+    assert W.final_floor_spread({'status': 'SKIPPED', 'before': {'floor_spread_m': 0.9}}) == 0.9
+    assert W.final_floor_spread({'status': 'FAILED'}) is None

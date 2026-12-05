@@ -264,8 +264,13 @@ def extrinsic(yaml_path):
     return np.array(mapping['extrinsic_R'], float).reshape(3, 3), np.array(mapping['extrinsic_T'], float)
 
 
+# 보정이 든 판이면 끈 판도 이 하위 폴더에 같은 꼴로 쓴다. slam_worker 가 둘 다 다듬은 뒤 바닥 퍼짐이 작은 쪽을 고른다
+# (12/05 final5: Go2 X 미로는 켬이 낫고 6 층은 서버 place 에서 켬이 나빴다 1.48 → 1.66 m)
+LEGTILT_OFF = 'legtilt_off'
+
+
 def legtilt(bag, traj, sensor, out):
-    """다리 odom 기울기 덧씌우기 (legtilt_post.py). FH_SLAM_LEGTILT=false 로 끈다. 결과는 <out>/legtilt.json."""
+    """다리 odom 기울기 덧씌우기 (legtilt_post.py) → (자세, 정보). FH_SLAM_LEGTILT=false 로 끈다. 결과는 <out>/legtilt.json."""
     if os.environ.get('FH_SLAM_LEGTILT', 'true').strip().lower() == 'false':
         info = dict(applied=False, reason='disabled')
     else:
@@ -275,13 +280,19 @@ def legtilt(bag, traj, sensor, out):
     with open(os.path.join(out, 'legtilt.json'), 'w') as handle:
         json.dump(info, handle)
     print(json.dumps(dict(legtilt=info)))
-    return traj
+    return traj, info
 
 
 def place(bag, rec, out, sensor, yaml_path):
-    traj = load_traj(rec)
-    traj = legtilt(bag, traj, sensor, out)
+    raw = load_traj(rec)
+    traj, info = legtilt(bag, raw, sensor, out)
     R_ext, T_ext = extrinsic(yaml_path)
+    write_place(bag, traj, out, sensor, R_ext, T_ext)
+    if info.get('applied'):
+        write_place(bag, raw, os.path.join(out, LEGTILT_OFF), sensor, R_ext, T_ext)
+
+
+def write_place(bag, traj, out, sensor, R_ext, T_ext):
     # The prepared bag: HESAI scans carry robot-clock stamps and relative point times only there.
     P, T, counts = reproject(bag, CLOUD[sensor], traj, R_ext, T_ext, STRIDE[sensor], counts=True)
     P, traj, tilt = level(P, T, traj, UP_HINT[sensor])

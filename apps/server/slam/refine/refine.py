@@ -224,7 +224,10 @@ def main(src, dst):
     say('loop candidates', tried, 'accepted', len(loops))
     report = dict(sensor=info.get('sensor'), submaps=NG, submaps_leveled=nfix, loop_candidates=tried, loops=len(loops))
     if not loops:
-        report.update(accepted=False, reason='다시 지난 곳이 없어 고리를 닫지 못했습니다')
+        # 바닥 퍼짐은 남긴다: 서버가 다리 기울기 보정 켬 · 끔 판을 이 값으로 견준다 (slam_worker choose_legtilt · final5)
+        report.update(accepted=False, reason='다시 지난 곳이 없어 고리를 닫지 못했습니다',
+                      before=dict(floor_spread_m=floor_spread(P, rows),
+                                  start_end_m=round(float(np.linalg.norm(rows[-1, 1:3] - rows[0, 1:3])), 3)))
         (dst / 'refine.json').write_text(json.dumps(report, ensure_ascii=False))
         print(json.dumps(report, ensure_ascii=False))
         return

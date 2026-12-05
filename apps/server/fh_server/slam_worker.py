@@ -793,9 +793,9 @@ def refine_grew(report):
     return math.isfinite(before) and math.isfinite(after) and after > before + REFINE_MAX_END_GROWTH_M
 
 
-def stage_refine(folder, job, pointlio_out, cmd):
+def stage_refine(folder, job, pointlio_out, cmd, name='refine'):
     """Loop-closing refine of the Point-LIO map (12/05 post-1946). Its folder when accepted, else Point-LIO's."""
-    out = folder / 'work' / 'refine'
+    out = folder / 'work' / name
     if out.exists():
         shutil.rmtree(out)
     try:
@@ -812,6 +812,50 @@ def stage_refine(folder, job, pointlio_out, cmd):
     if report.get('accepted') and (out / 'points.bin').is_file() and (out / 'traj.txt').is_file():
         return out
     return pointlio_out
+
+
+LEGTILT_OFF = 'legtilt_off'   # pointlio_post.py place: the same map without the leg odom tilt fix, when the fix applied
+
+
+def final_floor_spread(refine):
+    """Floor spread (m) of the map a refine result leaves: the refined one when accepted, else its Point-LIO input."""
+    side = 'after' if refine.get('status') == 'DONE' else 'before'
+    try:
+        value = float((refine.get(side) or {})['floor_spread_m'])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) else None
+
+
+def choose_legtilt(folder, job, pointlio_out, refine_cmd):
+    """Leg odom tilt fix on or off, per scan (조정 12/05 23:13): both maps go through the refine and the one with the
+    smaller final floor spread wins (Go2 X maze: on 0.08 vs off 0.79 m before refining · 6F: on was worse 1.66 vs
+    1.48 m). Without the refine, or without a number for either side, the fix stays on (FH_SLAM_LEGTILT off = never
+    applied, then there is one map). The choice is kept in job['legtilt']."""
+    try:
+        info = json.loads((Path(pointlio_out) / 'legtilt.json').read_text())
+    except (OSError, ValueError):
+        info = {}
+    off = Path(pointlio_out) / LEGTILT_OFF
+    base = dict(applied=bool(info.get('applied')), reason=info.get('reason'))
+    if refine_cmd is None:
+        job['legtilt'] = dict(base, chosen='on' if base['applied'] else None, why='REFINE_NOT_CONFIGURED')
+        return pointlio_out
+    on_map = stage_refine(folder, job, pointlio_out, refine_cmd)
+    if not (base['applied'] and (off / 'points.bin').is_file()):
+        job['legtilt'] = dict(base, chosen='on' if base['applied'] else None)
+        return on_map
+    on_refine = job['refine']
+    off_map = stage_refine(folder, job, off, refine_cmd, name='refine_off')
+    off_refine = job['refine']
+    spread = dict(on=final_floor_spread(on_refine), off=final_floor_spread(off_refine))
+    pick = 'off' if None not in spread.values() and spread['off'] < spread['on'] else 'on'
+    job['refine'] = on_refine if pick == 'on' else off_refine
+    job['legtilt'] = dict(base, chosen=pick, floor_spread_m=spread,
+                          why=None if None not in spread.values() else 'NO_FLOOR_SPREAD')
+    with open(folder / 'worker.log', 'a') as log:
+        log.write(f"LEGTILT {json.dumps(job['legtilt'])}\n")
+    return on_map if pick == 'on' else off_map
 
 
 def load_mesh(folder):
@@ -835,8 +879,7 @@ def stage_glim(folder, job):
     pointlio = _command('FH_SLAM_POINTLIO_CMD')
     if pointlio is not None:
         out, result = stage_pointlio(folder, job, pointlio)
-        refine = _command('FH_SLAM_REFINE_CMD')
-        return (stage_refine(folder, job, out, refine) if refine is not None else out), result
+        return choose_legtilt(folder, job, out, _command('FH_SLAM_REFINE_CMD')), result
     cmd = _command('FH_SLAM_GLIM_CMD')
     if cmd is None:
         raise StageError('GLIM_UNAVAILABLE', 'GLIM 후처리 도구가 이 서버에 설정되지 않았습니다 (FH_SLAM_GLIM_CMD).')
@@ -1258,7 +1301,8 @@ def job_timeout():
     """Per job: the tool limits (with the refine step when set) plus 30 min for reading, levelling and map building."""
     glim = float(os.environ.get('FH_SLAM_GLIM_TIMEOUT_S', 3600))
     splat = float(os.environ.get('FH_SLAM_SPLAT_TIMEOUT_S', 5400))
-    refine = float(os.environ.get('FH_SLAM_REFINE_TIMEOUT_S', 3600)) if _command('FH_SLAM_REFINE_CMD') else 0.0
+    # twice: the leg tilt fix on and off both go through it (choose_legtilt)
+    refine = 2 * float(os.environ.get('FH_SLAM_REFINE_TIMEOUT_S', 3600)) if _command('FH_SLAM_REFINE_CMD') else 0.0
     return float(os.environ.get('FH_SLAM_JOB_TIMEOUT_S', glim + refine + splat + 1800))
 
 
