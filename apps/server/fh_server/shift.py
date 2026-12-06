@@ -1157,9 +1157,16 @@ FIXED_COOLDOWN = SEAT_COOLDOWN  # 실패한 걷기 칸 뒤 새 칸까지
 FIXED_REST = frozenset({'FAILED', 'SKIPPED', 'MISSED', 'ABORTED'})
 
 
-def fixed_resting(state, run_at, at):
-    """이 칸 끝 뒤 고정 시뮬이 쉬는 중인가 (새 걷기 칸을 열지 않음)."""
-    return state in FIXED_REST and run_at is not None and run_at > at - FIXED_COOLDOWN
+def fixed_resting(state, ended_at, at):
+    """이 칸 끝 뒤 고정 시뮬이 쉬는 중인가 (새 걷기 칸을 열지 않음). ended_at = 칸이 끝난 시각
+    (실행 종료 Run.ended_at · 서버가 그 끝을 처음 본 시각 · 시작 시각 run_at 중 가장 늦은 것, fixed_end)."""
+    return state in FIXED_REST and ended_at is not None and ended_at > at - FIXED_COOLDOWN
+
+
+def fixed_end(run_at, run_ended_at, first_seen):
+    """칸이 끝난 시각: run_at 은 실행을 잡은 시각이라 오래 걷다 실패한 칸이면 이르다 (Codex 검증 12/06 10:0x).
+    Run.ended_at (실행이 있었으면) 과 이 서버가 끝난 칸을 처음 본 시각 (재시작 뒤에도 끝 이후) 중 늦은 것."""
+    return max((t for t in (run_at, run_ended_at, first_seen) if t is not None), default=None)
 
 
 def fixed_sim(robot):
@@ -1167,22 +1174,33 @@ def fixed_sim(robot):
                 and robot.archived_at is None)
 
 
-def fixed_rows(factory, org_id, at):
-    """[(id, owner_user_id, {kind})] 고정 시뮬 (도는 몸) 과 지금 · 곧 칸 종류."""
+def fixed_rows(factory, org_id, at, seen=None):
+    """[(id, owner_user_id, {kind})] 고정 시뮬 (도는 몸) 과 지금 · 곧 칸 종류.
+    seen: 칸 id -> 이 서버가 그 칸이 끝난 것을 처음 본 시각 (부르는 쪽이 들고 있음, 재시작하면 비어 그 뒤 시각이 됨)."""
+    seen = {} if seen is None else seen
+    live = set()
     with factory() as db:
         robots = [r for r in db.scalars(select(Robot).where(Robot.org_id == org_id, Robot.archived_at.is_(None),
             Robot.simulation.is_(True), Robot.shift_crew.is_(None), Robot.sim_state == 'ACTIVE')) if fixed_sim(r)]
         kinds = {}
         if robots:
-            for rid, kind, state, run_at, end_at in db.execute(select(ScheduleSlot.robot_id, ScheduleSlot.kind,
-                    ScheduleSlot.run_state, ScheduleSlot.run_at, ScheduleSlot.end_at).where(
+            for sid, rid, kind, state, run_at, end_at, ended in db.execute(select(ScheduleSlot.id, ScheduleSlot.robot_id,
+                    ScheduleSlot.kind, ScheduleSlot.run_state, ScheduleSlot.run_at, ScheduleSlot.end_at, Run.ended_at)
+                    .outerjoin(Run, (Run.org_id == ScheduleSlot.org_id) & (Run.id == ScheduleSlot.run_id)).where(
                     ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id.in_([r.id for r in robots]),
-                    ScheduleSlot.start_at <= at + RETRY * 6, ScheduleSlot.end_at > at - FIXED_COOLDOWN)):
+                    # 끝난 칸은 창 (end_at) 을 넘겨 끝났을 수도 있어 걷기 칸 한 번 길이만큼 더 본다
+                    ScheduleSlot.start_at <= at + RETRY * 6, (ScheduleSlot.end_at > at - FIXED_COOLDOWN)
+                    | (ScheduleSlot.run_state.in_(FIXED_REST) & (ScheduleSlot.end_at > at - FIXED_WALK)))):
                 # 실패 (시작 실패 · 경로 실패 NO_PATH 등) 뒤 쉼: 격리 12/06 06:41 K-10 경로 실패 칸이 30 초마다 새로 열렸다
-                if fixed_resting(state, run_at, at):
+                live.add(sid)
+                if state in FIXED_REST:
+                    seen.setdefault(sid, at)
+                if fixed_resting(state, fixed_end(run_at, ended, seen.get(sid)), at):
                     kinds.setdefault(str(rid), set()).add('cooldown')
                 elif end_at > at and (state is None or state in ('STARTING', 'STARTED')):
                     kinds.setdefault(str(rid), set()).add(kind)
+        for sid in set(seen) - live:  # 창이 지난 칸은 잊는다
+            seen.pop(sid, None)
         return [(str(r.id), r.owner_user_id, kinds.get(str(r.id), set())) for r in robots]
 
 
@@ -1224,7 +1242,8 @@ async def fixed_walk(sched, at):
     if settings is None:
         return
     last = sched.__dict__.setdefault('fixed_seen', {})
-    for rid, owner, kinds in await asyncio.to_thread(fixed_rows, sched.factory, sched.org_id, at):
+    ends = sched.__dict__.setdefault('fixed_ends', {})
+    for rid, owner, kinds in await asyncio.to_thread(fixed_rows, sched.factory, sched.org_id, at, ends):
         if kinds or at - last.get(rid, at - RETRY * 6) < RETRY * 3:
             continue
         peer = rt.agents.get(rid)
