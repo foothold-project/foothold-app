@@ -61,7 +61,12 @@ stop_children() {
   return 0
 }
 trap stop_children EXIT
-taskset -c 5 ros2 launch realsense2_camera rs_launch.py enable_color:=false enable_infra1:=false enable_infra2:=false \
+# 12/06 조정 18:55: 앱 스캔 녹화 (raw_recording CAMERA_TOPICS) 와 앞 카메라 업로드 (D435iColor) 가 쓰는 D435i 컬러를 켬.
+# 3DGS 학습 사진이라 크게 · 15 fps (1280x720 JPEG 압축이 이 코어 5 에서 깊이와 같이 돈다 · 실기 부하 미측정).
+# FH_D435I_COLOR_PROFILE= (빈 값) 이면 예전처럼 컬러 끔 · 1920x1080x15 처럼 바꿀 수 있음.
+COLOR=${FH_D435I_COLOR_PROFILE-1280x720x15}
+if [ -n "$COLOR" ]; then COLOR_ARGS="enable_color:=true rgb_camera.color_profile:=$COLOR"; else COLOR_ARGS="enable_color:=false"; fi
+taskset -c 5 ros2 launch realsense2_camera rs_launch.py $COLOR_ARGS enable_infra1:=false enable_infra2:=false \
   depth_module.depth_profile:=640x480x30 initial_reset:=false > "$TRACE/depth-camera-$(date +%Y%m%d-%H%M%S).log" 2>&1 &
 CAM=$!
 cd "$HOME/foothold-policy-1122/run"

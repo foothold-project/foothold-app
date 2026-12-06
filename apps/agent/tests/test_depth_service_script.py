@@ -226,3 +226,11 @@ def test_service_stop_during_camera_start_runs_graceful_shutdown_once(tmp_path):
     assert cam.split() == ['start', 'int', 'clean_exit', 'launch_exit'], cam
     assert '다시 켬' not in out and 'TERM' not in out and 'KILL' not in out, out
     assert unit_keys(UNIT)[('Service', 'KillMode')] == ['mixed']
+
+
+def test_d435i_color_is_on_for_scan_photos():
+    """앱 스캔 녹화 (CAMERA_TOPICS) 와 D435iColor 가 쓸 컬러를 켠다 (조정 12/06 18:55 · 3DGS 사진). 빈 값이면 끔."""
+    script = SCRIPT.read_text()
+    assert 'FH_D435I_COLOR_PROFILE-1280x720x15' in script
+    assert 'enable_color:=true rgb_camera.color_profile:=$COLOR' in script
+    assert 'rs_launch.py $COLOR_ARGS ' in script and 'rs_launch.py enable_color:=false' not in script
