@@ -755,7 +755,8 @@ def test_rapid_remote_reports_before_first_follow_goal(client, seeded, rt, monke
 
 
 @pytest.mark.parametrize('seed', [271, 385, 507, 621, 771, 853])
-def test_similar_crowds_require_spatial_appearance_and_position(seed):
+@pytest.mark.parametrize('tile', [None, 4, 7])
+def test_similar_crowds_require_spatial_appearance_and_position(seed, tile):
     cv2 = pytest.importorskip('cv2')
     np = pytest.importorskip('numpy')
     from apps.server.fh_server.detect_worker import PersonTracks
@@ -771,7 +772,13 @@ def test_similar_crowds_require_spatial_appearance_and_position(seed):
         def draw(u, m, pattern):
             raw[96:249, u-55:u+55] = texture
             patch = raw[53:111, u-16:u+16]
-            if pattern == 'horizontal':
+            if tile:
+                rows, columns = np.indices(patch.shape[:2]) // tile
+                tiles = {'horizontal': rows, 'reverse-horizontal': rows + 1,
+                         'checker': rows + columns, 'vertical': columns}
+                patch[:] = np.asarray(colors, dtype=np.uint8)[tiles[pattern] % 2]
+                patch[29:] = patch[29:] * .65
+            elif pattern == 'horizontal':
                 patch[:29], patch[29:] = colors
             elif pattern == 'reverse-horizontal':
                 patch[:29], patch[29:] = colors[::-1]

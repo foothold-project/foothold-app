@@ -106,7 +106,11 @@ TRACK_MAX_GAP_S = .5
 TRACK_MIN_POINTS = 8
 TRACK_POSITION_NOISE_M = .08
 TRACK_MAX_RELATIVE_M_S = 2.5  # walking subject plus forward motion of the camera
+TRACK_LAYOUT_BLOCKS = 4
+TRACK_LAYOUT_BLOCK_SIZE = 6
 TRACK_LAYOUT_MAX_DISTANCE = .065
+TRACK_LAYOUT_MAX_BLOCK_DISTANCE = .16
+TRACK_LAYOUT_MAX_DIRECTION_CHANGE = .25
 
 
 @dataclass
@@ -121,10 +125,19 @@ class PersonTrack:
 def upper_layout(cv2, np, patch):
     if min(patch.shape[:2]) < 12:
         return None
-    # Compare the arrangement of contrast and colour in corresponding cells.
-    cells = cv2.resize(cv2.cvtColor(patch, cv2.COLOR_BGR2LAB), (4, 4), interpolation=cv2.INTER_AREA)
+    # Keep fine spatial detail as well as the overall colour arrangement.
+    size = TRACK_LAYOUT_BLOCKS * TRACK_LAYOUT_BLOCK_SIZE
+    cells = cv2.resize(cv2.cvtColor(patch, cv2.COLOR_BGR2LAB), (size, size), interpolation=cv2.INTER_AREA)
     cells = cells.astype(np.float32) / 255.
     return cells if np.ptp(cells, axis=(0, 1)).mean() >= .04 else None
+
+
+def layout_directions(np, cells):
+    # Ignore crop edges, which may include a different amount of background.
+    interior = cells[2:-2, 2:-2]
+    vertical = np.abs(np.diff(interior, axis=0)).mean(axis=(0, 1))
+    horizontal = np.abs(np.diff(interior, axis=1)).mean(axis=(0, 1))
+    return (vertical - horizontal) / (vertical + horizontal + .015)
 
 
 def person_observation(cv2, np, image, box, source, now, *, depth_fresh=True):
@@ -152,7 +165,15 @@ def continues_track(np, track, observation, now, elapsed):
             return False
     # An identical shirt can pass optical flow. Require independent spatial
     # appearance from the upper region, compared to the original observation.
-    return upper is not None and np.abs(track.upper - upper).mean() <= TRACK_LAYOUT_MAX_DISTANCE
+    if upper is None:
+        return False
+    distance = np.abs(track.upper - upper)
+    blocks, side = TRACK_LAYOUT_BLOCKS, TRACK_LAYOUT_BLOCK_SIZE
+    block_distances = distance.reshape(blocks, side, blocks, side, 3).mean(axis=(1, 3, 4))
+    if distance.mean() > TRACK_LAYOUT_MAX_DISTANCE or block_distances.max() > TRACK_LAYOUT_MAX_BLOCK_DISTANCE:
+        return False
+    directions = layout_directions(np, upper) - layout_directions(np, track.upper)
+    return np.abs(directions).mean() <= TRACK_LAYOUT_MAX_DIRECTION_CHANGE
 
 
 class PersonTracks:
