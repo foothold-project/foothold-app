@@ -150,7 +150,9 @@ export function useIslandMorph(ref: RefObject<HTMLElement | null>, k: string, o:
     if (a.w && !b.w) { if (o.drop) { isleLift(before, el.parentElement, el.nextSibling); s.shot = null; } return; }
     if (!b.w) return;
     const from = now ?? a;
-    islandMorph(el, from, b, b.w * b.h > from.w * from.h, before?.cloneNode(true) as HTMLElement | undefined);
+    // 보간 중에 다시 바뀜(알림 여럿이 잇달아 · 팀장 18:47 N3 img17): 앞 그림(before)은 끝난 꼴의 글이라 지금 테(중간 크기)에 넣으면
+    //  좁은 폭에서 다시 줄바꿈돼 세 줄이 테 밖으로 넘치고 잘림 → 이때는 앞 그림 없이 테만 지금 자리에서 이어 감(새 글은 늦게 나타남)
+    islandMorph(el, from, b, b.w * b.h > from.w * from.h, now ? undefined : before?.cloneNode(true) as HTMLElement | undefined);
   });
   // 떨어질 때(조각이 바뀜) 보간 중이면 지금 보이는 크기를 기억(다시 붙은 섬이 그 자리에서 이어 감)
   useLayoutEffect(() => { const el = ref.current; return () => { const s = memo(), now = el && islandNow(el); if (now && s.box) s.box = { ...s.box, ...now, btn: s.box.btn }; s.gone = performance.now(); }; }, []);   // eslint-disable-line react-hooks/exhaustive-deps
