@@ -1396,6 +1396,7 @@ describe('W115 조종 입력 끊김 · 리모컨 먼저 · 걷기 모드 모름'
     expect(($('[data-u4-alert]')!.textContent ?? '').split('조종 끝').length - 1).toBe(0);   // 섬에는 「조종 끝」 없음(종에만)
     expect(bell().map((x) => x.title)).toEqual([DRIVE_RELINK]);
     tick(1100); serve('r7'); act(() => { w.recv(lease('r7', null)); }); tick(100);
+    expect($('[data-u4-alert]')?.textContent ?? '').not.toContain('15 초 안에');   // Codex 12/06 16:47 그림 07: 다시 붙은 뒤 끊김 경고가 8 s 남아 칩과 함께 보이지 않음
     expect(begin().getAttribute('data-u4-drive')).toBe('take');
     tick(CUT_WAIT_MS + 500); expect(bell().map((x) => x.title)).toEqual([DRIVE_RELINK]);   // 다시 이어도 겹치지 않음
   });

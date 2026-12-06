@@ -77,4 +77,10 @@ export function gapSentence(gap: string) {
  *  사람 · 서버 STOP 이 안 먹힌 것처럼 읽히던 「정지 적용을 확인하지 못했습니다 · 현장 폰」 대신 */
 export const SELF_LOCK_LINE = '안전을 위해 잠가 두었습니다. 조종 시작을 누르면 바로 움직일 수 있습니다.';
 /** 정지 잠금 빈칸 한 줄(로봇 탭 섬) */
-export const latchGapLine = (gap: string) => (gap === SELF_LOCK_LINE ? gap : `${LATCH_HEAD} ${gapSentence(gap)}`);
+/** mine = 내 조종권: 화면의 풀기 단추는 「조종 시작」 이 아니라 섬 「잠금 풀기」(UNLOCK_BTN) → 할 일 문장도 그 단추 이름(Codex 12/06 16:47 · 띠 글과 단추가 화면과 같게) */
+export const MINE_UNLOCK_SENT = '잠금 풀기를 눌러 주세요.';
+export const latchGapLine = (gap: string, mine = false) => {
+  if (gap === SELF_LOCK_LINE) return gap;
+  const s = gapSentence(gap);
+  return `${LATCH_HEAD} ${mine ? s.split(GAP_SENT['조종 시작으로 잠금 풀기']).join(MINE_UNLOCK_SENT) : s}`;
+};
