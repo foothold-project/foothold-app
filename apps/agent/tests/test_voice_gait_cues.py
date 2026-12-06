@@ -49,11 +49,11 @@ def rig(tmp_path):
     r = Runner(io, Flow(scripted_local([]), NAMES, now=clock), fake_relay([]), act, None,
                now=clock, replies=sound.Replies(str(tmp_path)))
 
-    def run(seconds, mode, result=None, step=0.1, action=None, posture=None, stand=None):
+    def run(seconds, mode, result=None, step=0.1, action=None, posture=None, stand=None, **extra):
         """seconds 동안 step 마다 같은 로봇 상태 (칩 mode · 마지막 걷기 결과 result · 동작 · 자세 결과 · 자세 쪽) 로 한 조각."""
         for _ in range(round(seconds / step)):
             clock.t = round(clock.t + step, 6)
-            act.now_frame = frame(gait=mode, gait_result=result, action_result=action, posture_result=posture, stand=stand)
+            act.now_frame = frame(gait=mode, gait_result=result, action_result=action, posture_result=posture, stand=stand, **extra)
             r.feed(quiet(0.1))
     return r, played, run
 
@@ -143,7 +143,7 @@ def test_old_result_at_startup_is_not_spoken(tmp_path):
 def test_sim_and_demo_sessions_have_no_gait_cue():
     # 시뮬 · 데모 Session 은 posture_sink (go2_direct 실기 출력) 가 없다: 칸이 비어 말 없음 (소리는 실기 스피커만)
     from types import SimpleNamespace as NS
-    empty = {'gait': None, 'gait_result': None, 'action_result': None, 'posture_result': None, 'stand': None, 'lowlevel': None}
+    empty = {'gait': None, 'gait_result': None, 'action_result': None, 'posture_result': None, 'stand': None, 'sitting': None, 'lowlevel': None}
     assert gait_cues(NS()) == empty and gait_cues(NS(posture_sink=None)) == empty
 
 

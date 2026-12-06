@@ -547,6 +547,7 @@ class Runner:
             threading.Thread(target=self._tick_loop, name='fh-voice-cue', daemon=True).start()
         self.act_start = None  # 낼 동작 시작 말 (이름, 글, 소리 이름들). 동작과 같은 순간에 줄 앞으로 (urgent)
         self.ready_at = None  # 켜짐 인사를 낸 시각. 그 전에 나타난 걸음 모드만 말 없이 기준으로 삼는다 (_gait_track)
+        self.sitting = False  # 마지막 표본이 앉음 (엎드리기 못 함 말은 앉은 채면 냄)
         self.stand_side = None  # 마지막으로 본 자세 쪽 'down' · 'up' (Gait.stand_side, 사이 단계는 앞 값을 둠)
         self.stand_quiet_until = float('-inf')  # 실행기 순정 넘김 뒤 이때까지는 다시 섬을 일어섬 말로 치지 않음
         self.stand_start = False  # 낼 일어섬 말 (리모컨 L2+A · 앱 일어서기 단추)
@@ -724,7 +725,7 @@ class Runner:
         if self.act_next is not None:
             name, text, parts = self.act_next
             target = POSE_TARGET.get(name)
-            if target is not None and self.stand_side == target:
+            if target is not None and self.stand_side == target and not (name == 'act-lie-no' and self.sitting):
                 self.act_next = None  # 몸이 이미 그 자세 (거절 · 확인 시간 초과여도 사용자가 원한 자세): 못 함 말 없음
                 return
             if target is not None and self.now() - self.act_no_at < POSE_NO_WAIT_S:
@@ -908,6 +909,7 @@ class Runner:
         실행기가 순정으로 넘기는 중 ('handover') 과 그 뒤 STAND_HANDOVER_S 안 (또는 처음 'up' 까지) 의 다시 섬은 넘김의 일부라 말 없음.
         잠금 풀기 (stand_armed): 머리 STAND_REARM_S 설명."""
         side, t = now.get('stand'), self.now()
+        self.sitting = now.get('sitting') is True   # 앉음 ('down' 이지만 엎드림 아님)
         if side == 'handover':
             self.stand_quiet_until = t + STAND_HANDOVER_S
             self.stand_down_at = None  # 넘김 앞뒤의 아래 표본을 잇지 않는다 (Codex 19:12)

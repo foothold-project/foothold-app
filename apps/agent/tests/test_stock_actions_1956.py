@@ -44,3 +44,12 @@ def test_pose_failure_is_spoken_when_body_did_not_move(tmp_path):
     run(0.3, 'sport', posture=('p1', 'stand_down', 'REJECTED', 'MOVING'), stand='up')
     run(POSE_NO_WAIT_S + 1, 'sport', posture=('p1', 'stand_down', 'REJECTED', 'MOVING'), stand='up')
     assert said(played) == ['act-no']
+
+
+def test_lie_failure_is_spoken_when_body_stays_sitting(tmp_path):
+    # Codex ROBOT3: 1007 앉은 채 엎드리기 FAILED/TIMEOUT (3104) 에 음성 0 건. 'down' 은 앉음도 포함하므로 앉음이면 못 함 말을 낸다
+    r, played, run = cue_rig(tmp_path)
+    run(1, 'sport', stand='down', sitting=True)
+    run(0.3, 'sport', posture=('p1', 'stand_down', 'FAILED', 'TIMEOUT'), stand='down', sitting=True)
+    run(POSE_NO_WAIT_S + 1, 'sport', posture=('p1', 'stand_down', 'FAILED', 'TIMEOUT'), stand='down', sitting=True)
+    assert said(played) == ['act-no']
