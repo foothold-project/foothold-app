@@ -113,3 +113,20 @@ describe('N1 임무 편집 취소', () => {
     expect($('[data-cancel]')).toBeTruthy();
   });
 });
+
+describe('N1 할 일 후보는 칸 안(Codex 12/06 18:21 기존 경로 후보 y=1144 막음)', () => {
+  afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); clearPlans(); keptMission.sel = ''; vi.unstubAllGlobals(); vi.restoreAllMocks(); localStorage.clear(); });
+  it('기존 경로에서 할 일 추가: 후보 상자는 칸의 남은 높이만 쓴다(칸 높이 비율 아님) · 칸은 세로 흐름', async () => {
+    await open('sA'); await settle();
+    if (!$('[data-add-step]')) await click($('[data-view="list"], [data-plan-view="list"]'));
+    expect($('[data-route-rows]')).toBeTruthy();
+    await click($('[data-add-step]'));
+    expect($('[data-route-rows]')).toBeNull();   // 고르는 동안 위 할 일 목록을 접어 그 높이를 후보에 준다(m02: 후보 680 · 쪽 넘김 980~1020)
+    const cands = $('[data-add-cands]')!, pane = cands.parentElement!;
+    expect(pane.style.display).toBe('flex');
+    expect(pane.style.flexDirection).toBe('column');
+    expect(cands.style.maxHeight).toBe('');   // 옛 calc(100% - 200px) 는 위 목록 높이를 빼지 않아 1080 밖으로 밀렸다
+    expect(cands.style.flex).toBe('1 1 0px');
+    expect(cands.style.minHeight).toMatch(/^0(px)?$/);
+  });
+});

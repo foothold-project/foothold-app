@@ -321,3 +321,4 @@
 .proto.light.u6 [data-time-pane]{background:#FFFFFF;border:1px solid #D7DBD3;box-shadow:0 8px 24px rgba(20,30,50,.18)}
 /* 만들기 지도 보기(밝은 3D · 컬러 탑뷰 위): 로봇 카드 · 할 일 순서 · 이 임무 · 안내 유리도 경로 요약(.stat.g.dk)과 같은 값으로 불투명도만 올림(장부 N1 · 흐린 글이 밝은 바탕에 묻히던 것) */
 .proto.u6:not(.light) [data-plan] .u6-full .g.dk{background:linear-gradient(180deg,rgba(28,32,40,.88),rgba(18,20,26,.86))}
+.proto.u6 .u6-plan-pane > :not([data-add-cands]){flex-shrink:0}   /* 세로 흐름에서 할 일 목록 · 단추 · 단계 칸은 줄지 않음, 후보 상자만 남은 높이 */

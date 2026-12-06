@@ -285,18 +285,20 @@ export function ListPane({ e, route, sel, setSel, adding, setAdding, at: ins, ca
   // 점검 자리 후보 한 쪽 줄 수 = 칸에 남는 높이에 맞춤(1 ~ 4 줄 · 줄 72 + 쪽 넘김 52). 칸 밖으로 잘리던 마지막 줄 · 숨은 스크롤 대신 쪽 넘김(장부 N1 · 22:30 스크롤바 금지)
   const addBox = useRef<HTMLDivElement>(null), [per, setPer] = useState(4);
   useLayoutEffect(() => { const c = addBox.current, l = c?.querySelector<HTMLElement>('[data-cands]'); if (!c || !l) return;
-    const n = Math.max(1, Math.min(4, Math.floor((c.clientHeight - (c.scrollHeight - l.offsetHeight) - 52) / 72))); if (n !== per) setPer(n); });
+    const n = Math.max(1, Math.min(4, Math.floor((c.clientHeight - (l.getBoundingClientRect().top - c.getBoundingClientRect().top) - 52) / 72))); if (n !== per) setPer(n); });
   const ql = q.trim().toLowerCase(), found = !ql ? cands : cands.filter((c) => `${jobTitle(c.m)} ${c.at} ${kindLabel(missionKind(c.m))}`.toLowerCase().includes(ql));
-  return <div className="pane u6-plan-pane" style={{ left: '24px', top: '156px', width: '500px', bottom: '24px', padding: '22px' }} aria-label="할 일 순서">
+  // 칸은 세로 흐름: 후보 상자가 위 할 일 목록 · 단추 뒤 남은 높이만 쓴다(기존 경로 8 지점에서 후보가 1080 밖으로 밀리던 것 · Codex 12/06 18:21)
+  return <div className="pane u6-plan-pane" style={{ left: '24px', top: '156px', width: '500px', bottom: '24px', padding: '22px', display: 'flex', flexDirection: 'column' }} aria-label="할 일 순서">
     <div className="row" style={{ justifyContent: 'space-between', marginBottom: '14px' }}><span className="ttl">할 일 순서</span>
       <span className="row" style={{ gap: '10px' }}><span className="lab" title="줄을 끌거나 Alt + 위 · 아래">끌어서 순서 바꾸기</span></span></div>
     {/* 넘길 것이 있으면 줄 상자 높이 = 한 쪽(줄 62 + 8) + 맨 아래 쪽 넘김: 마지막 쪽에서도 쪽 넘김 · 「할 일 추가」 가 그 자리 */}
-    <div className={routeRows > PER ? 'turn-box' : undefined} style={{ display: 'flex', flexDirection: 'column', gap: '8px', height: routeRows > PER ? `${PER * 70 - 8 + 52}px` : undefined }}>{shown.map((r, k) => row(r, at * PER + k))}
-      <Pager n={routeRows} per={PER} at={at} go={setPage} label="할 일" box /></div>
+    {/* 할 일 고르는 동안은 위 목록을 접어 그 높이를 종류 · 후보에 준다(기존 경로 8 지점에서 후보 · 쪽 넘김이 1080 밖 · Codex 12/06 18:21). 넣을 자리는 안내 글이 말함 */}
+    {!adding && <div className={routeRows > PER ? 'turn-box' : undefined} style={{ display: 'flex', flexDirection: 'column', gap: '8px', height: routeRows > PER ? `${PER * 70 - 8 + 52}px` : undefined }} data-route-rows>{shown.map((r, k) => row(r, at * PER + k))}
+      <Pager n={routeRows} per={PER} at={at} go={setPage} label="할 일" box /></div>}
     <button type="button" className="btns" style={{ marginTop: '12px', height: '52px', fontSize: '14.5px', borderStyle: 'dashed', width: '100%', borderColor: needsPoint ? 'var(--bad)' : undefined }} disabled={e.ro} aria-pressed={adding}
       aria-describedby={needsPoint ? 'plan-waypoints-required' : undefined} onClick={() => { setAdding(!adding); setPending(null); }} data-add-step>
       <Ic d={IC.plus} />{adding ? '할 일 고르기 그만' : '할 일 추가'}</button>
-    {(adding || needsPoint) && <div ref={addBox} className="u6-nobar" style={{ marginTop: '14px', overflow: 'auto', maxHeight: 'calc(100% - 200px)' }} data-add-cands>
+    {(adding || needsPoint) && <div ref={addBox} className="u6-nobar" style={{ marginTop: '14px', overflow: 'hidden', flex: '1 1 0', minHeight: 0 }} data-add-cands>
       {/* 빈 칸에 경고 글 대신 할 일 단추(팀장 12/02 · 12/03 12:07) */}
       <div className="lab" style={{ marginBottom: '8px', textAlign: 'center' }} id="plan-waypoints-required" data-waypoints-required={needsPoint || undefined}>{ins != null ? `${ins}번 뒤에 넣을 할 일을 고르고 지도에서 우클릭하세요` : needsPoint ? WAYPOINTS_REQUIRED : '할 일을 고르고 지도에서 우클릭한 자리에 넣습니다'}</div>
       <KindPick jobs={e.jobs} on={pending ? missionKind(pending) : null} ro={e.ro} pick={(_, m) => { setPending(m); if (!adding) setAdding(true); }} />
