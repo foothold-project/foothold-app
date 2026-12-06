@@ -7,6 +7,7 @@ import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import dracoJs from 'three/examples/jsm/libs/draco/draco_wasm_wrapper.js?url';
 import dracoWasm from 'three/examples/jsm/libs/draco/draco_decoder.wasm?url';
 import type { MapSimObject, MapVersion } from '../../contracts/ts';
+import { terrainProfile } from './screens/mapbase';
 
 /** 점토 벽 높이(m) · 색(밝은 회색 무광) · 바닥 색 */
 export const CLAY = { wall: 1.4, top: 0xdedbd5, floor: 0xcdc9c2, nogo: 0xd23c3c };
@@ -141,29 +142,28 @@ export function simBoxes(objs: readonly MapSimObject[] | null | undefined, z: nu
       edge.computeLineDistances(); return [fill, edge] as const;
     };
     const box = new THREE.Group(); box.rotation.z = o.yaw; box.userData.simObject = o.name; box.userData.simKind = kind;
-    if (kind === 'stairs') { box.add(...part(stairsGeometry(o))); box.position.set(o.x, o.y, z); }
-    else if (kind === 'ramp') {
-      // MuJoCo(objects.mjs) 와 같은 판: 두께 RAMP_T · 길이 = 빗변 · +x 쪽이 높음 · 판 가운데 높이 h/2 − t/(2 cos a)
-      const a = Math.atan2(o.h, o.sx), p = new THREE.Group(); p.add(...part(new THREE.BoxGeometry(Math.hypot(o.sx, o.h), o.sy, RAMP_T)));
-      p.rotation.y = -a; p.position.z = o.h / 2 - RAMP_T / 2 / Math.cos(a); box.add(p); box.position.set(o.x, o.y, z);
-    } else { box.add(...part(new THREE.BoxGeometry(o.sx, o.sy, o.h))); box.position.set(o.x, o.y, z + o.h / 2); }
+    if (kind !== 'box') { box.add(...part(terrainGeometry(kind, o))); box.position.set(o.x, o.y, z); }
+    else { box.add(...part(new THREE.BoxGeometry(o.sx, o.sy, o.h))); box.position.set(o.x, o.y, z + o.h / 2); }
     g.add(box);
   }
   return g;
 }
 /** 지도 편집 「지형 추가」 이름(mapedit terrainOf · simmgr terrain_kind: 「계단 n」 · 「경사 n」) → 시뮬 모양. 그 밖은 상자 */
 export const simKind = (name: string | null | undefined): 'stairs' | 'ramp' | 'box' => (name?.startsWith('계단 ') ? 'stairs' : name?.startsWith('경사 ') ? 'ramp' : 'box');
-/** 시뮬(apps/simagent/objects.mjs STAIR_RISE · 경사 판 두께)와 같은 값 */
-export const STAIR_RISE = 0.12, RAMP_T = 0.04;
-/** 계단 = MuJoCo 와 같은 단: n = round(h / 0.12) 단 · 단 너비 sx / n · k 번째 단 윗면 h(k+1)/n · +x 쪽으로 올라감. 옆 단면을 sy 만큼 밀어낸 꼴(몸 자리 = 바닥 가운데) */
-export function stairsGeometry(o: Pick<MapSimObject, 'sx' | 'sy' | 'h'>) {
-  const n = Math.max(1, Math.round(o.h / STAIR_RISE)), run = o.sx / n, x0 = -o.sx / 2, s = new THREE.Shape();
+export { STAIR_RISE } from './screens/mapbase';
+/** 계단 · 경사 = MuJoCo(objects.mjs) 와 같은 꼴: 오르막 → 위 평판 → 내리막(terrainProfile). 계단 k 단 윗면 h(k+1)/n, 경사 = 비탈 윗면 선.
+ * 옆 단면(x, 높이)을 sy 만큼 밀어낸 꼴(몸 자리 = 바닥 가운데) */
+export function terrainGeometry(kind: 'stairs' | 'ramp', o: Pick<MapSimObject, 'sx' | 'sy' | 'h'>) {
+  const p = terrainProfile(kind, o.sx, o.h), x0 = -o.sx / 2, s = new THREE.Shape();
   s.moveTo(x0, 0);
-  for (let k = 0; k < n; k++) { const hk = (o.h * (k + 1)) / n; s.lineTo(x0 + run * k, hk); s.lineTo(x0 + run * (k + 1), hk); }
+  if (kind === 'stairs') {
+    for (let k = 0; k < p.n; k++) { const hk = (o.h * (k + 1)) / p.n; s.lineTo(x0 + p.run * k, hk); s.lineTo(x0 + p.run * (k + 1), hk); }
+    for (let k = p.n - 1; k >= 0; k--) { const hk = (o.h * (k + 1)) / p.n; s.lineTo(o.sx / 2 - p.run * (k + 1), hk); s.lineTo(o.sx / 2 - p.run * k, hk); }
+  } else { s.lineTo(x0 + p.slope, o.h); s.lineTo(o.sx / 2 - p.slope, o.h); }
   s.lineTo(o.sx / 2, 0); s.closePath();
   const geo = new THREE.ExtrudeGeometry(s, { depth: o.sy, bevelEnabled: false });
   geo.rotateX(Math.PI / 2); geo.translate(0, o.sy / 2, 0);   // 단면 (x, 높이) → (x, z) · 밀어낸 쪽 = y 가운데
-  geo.userData.steps = n;
+  geo.userData.steps = p.n; geo.userData.top = p.top;
   return geo;
 }
 /** 판(밝음 · 어둠)이 바뀌면 --accent 를 다시 입힌다 */

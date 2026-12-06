@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderList, renderOf, renderRoot, resetRenders } from '../screens/u7/renders';
 import { BORROWED, colorModel, modelOf } from '../screens/map3d';
-import { simBoxes, simKind, STAIR_RISE, RAMP_T } from '../clay3d';
+import { simBoxes, simKind, STAIR_RISE } from '../clay3d';
+import { STAIR_RUN, terrainCuts, terrainProfile } from '../screens/mapbase';
 import { api } from '../api';
 import type { MapVersion } from '../../../contracts/ts';
 
@@ -43,32 +44,44 @@ describe('지형 추가 계단 · 경사 3D = MuJoCo 치수', () => {
   it('이름으로 모양: 「계단 n」 · 「경사 n」 · 그 밖은 상자', () => {
     expect([simKind('계단 1'), simKind('경사 2'), simKind('새 펌프'), simKind('계단통')]).toEqual(['stairs', 'ramp', 'box', 'box']);
   });
-  it('계단 2.5 × 1.2 × 0.6 m = 5 단 · 단 너비 0.5 · k 단 윗면 0.12(k+1) · +x 쪽이 높음 · 바닥 z 에서', () => {
-    const o = { id: 's', name: '계단 1', x: 10, y: 4, yaw: 0, sx: 2.5, sy: 1.2, h: 0.6 };
+  const verts = (fill: THREE.Mesh) => { const pos = fill.geometry.getAttribute('position'), pts = new Set<string>();
+    for (let i = 0; i < pos.count; i++) pts.add(`${pos.getX(i).toFixed(3)},${pos.getZ(i).toFixed(3)}`); return pts; };
+  it('계단 4.0 × 1.2 × 0.6 m (새로 놓는 크기) = 오르는 5 단(0.12 × 0.3) → 위 평판 1 m → 내리는 5 단 · 양 끝이 바닥 높이 첫 단 (낭떠러지 없음)', () => {
+    const o = { id: 's', name: '계단 1', x: 10, y: 4, yaw: 0, sx: 4, sy: 1.2, h: 0.6 };
     const g = simBoxes([o], 2, '#38C6D9'); g.updateMatrixWorld(true);
     const box = g.children[0], fill = box.children.find((c) => (c as THREE.Mesh).isMesh) as THREE.Mesh;
     expect(box.userData.simKind).toBe('stairs');
-    expect(fill.geometry.userData.steps).toBe(Math.round(0.6 / STAIR_RISE));
+    expect(fill.geometry.userData.steps).toBe(Math.round(0.6 / STAIR_RISE)); expect(fill.geometry.userData.top).toBeCloseTo(1);
     fill.geometry.computeBoundingBox(); const bb = fill.geometry.boundingBox!;
-    expect([bb.min.x, bb.max.x, bb.min.y, bb.max.y, bb.min.z, bb.max.z].map((n) => +n.toFixed(4))).toEqual([-1.25, 1.25, -0.6, 0.6, 0, 0.6]);
-    // MuJoCo 단 k: 가운데 x = -sx/2 + run(k + .5) · 윗면 hk → 그 점 바로 위는 비고 바로 아래는 채움(단면 꼭짓점 모음으로 확인)
-    const pos = fill.geometry.getAttribute('position'), pts = new Set<string>();
-    for (let i = 0; i < pos.count; i++) pts.add(`${pos.getX(i).toFixed(3)},${pos.getZ(i).toFixed(3)}`);
-    for (let k = 0; k < 5; k++) { const x0 = -1.25 + 0.5 * k, hk = 0.12 * (k + 1);
-      expect(pts.has(`${x0.toFixed(3)},${hk.toFixed(3)}`)).toBe(true); expect(pts.has(`${(x0 + 0.5).toFixed(3)},${hk.toFixed(3)}`)).toBe(true); }
+    expect([bb.min.x, bb.max.x, bb.min.y, bb.max.y, bb.min.z, bb.max.z].map((n) => +n.toFixed(4))).toEqual([-2, 2, -0.6, 0.6, 0, 0.6]);
+    // objects.mjs 단 k: 오름 = -sx/2 + 0.3k ~ +0.3 · 내림 = 거울 · 윗면 0.12(k+1)
+    const pts = verts(fill);
+    for (let k = 0; k < 5; k++) { const x0 = -2 + 0.3 * k, hk = 0.12 * (k + 1);
+      for (const x of [x0, x0 + 0.3, -x0, -(x0 + 0.3)]) expect(pts.has(`${x.toFixed(3)},${hk.toFixed(3)}`)).toBe(true); }
+    expect(pts.has('-0.500,0.600') && pts.has('0.500,0.600')).toBe(true);   // 위 평판 1 m
+    expect(pts.has('2.000,0.120') && pts.has('2.000,0.000')).toBe(true);    // +x 끝 = 첫 단 0.12 → 바닥(옛 0.6 m 낭떠러지 아님)
     expect(at(box, [0, 0, 0]).toArray().map((n) => +n.toFixed(4))).toEqual([10, 4, 2]);
   });
-  it('경사 2.0 × 1.2 × 0.3 m = 두께 0.04 판 · 기울기 atan(0.3/2) ≈ 8.53° · 윗면이 낮은 끝 바닥 · 높은 끝 h', () => {
-    const o = { id: 'r', name: '경사 1', x: 0, y: 0, yaw: 0, sx: 2, sy: 1.2, h: 0.3 };
+  it('이미 저장된 옛 계단 2.5 m 도 자료 그대로 새 꼴: 같은 발자국 안에 오름 · 평판 · 내림', () => {
+    const p = terrainProfile('stairs', 2.5, 0.6);
+    expect(p.n).toBe(5); expect(2 * p.n * p.run + p.top).toBeCloseTo(2.5); expect(p.top).toBeGreaterThan(0); expect(p.run).toBeLessThanOrEqual(STAIR_RUN);
+    const fill = simBoxes([{ id: 's', name: '계단 3', x: 0, y: 0, yaw: 0, sx: 2.5, sy: 1.2, h: 0.6 }], 0, '#fff').children[0].children[0] as THREE.Mesh;
+    expect(verts(fill).has(`${(1.25).toFixed(3)},${(0.12).toFixed(3)}`)).toBe(true);
+  });
+  it('경사 5 × 1.2 × 0.3 m (새로 놓는 크기) = 오르막 2 m (atan(0.3/2) ≈ 8.53°) → 평판 1 m → 내리막 2 m · objects.mjs 와 같은 식', () => {
+    const o = { id: 'r', name: '경사 1', x: 0, y: 0, yaw: 0, sx: 5, sy: 1.2, h: 0.3 };
     const g = simBoxes([o], 0, '#38C6D9'); g.updateMatrixWorld(true);
-    const plate = g.children[0].children[0], fill = plate.children.find((c) => (c as THREE.Mesh).isMesh) as THREE.Mesh;
-    const p = (fill.geometry as THREE.BoxGeometry).parameters, a = Math.atan2(0.3, 2);
-    expect([p.width, p.height, p.depth].map((n) => +n.toFixed(4))).toEqual([+Math.hypot(2, 0.3).toFixed(4), 1.2, RAMP_T]);
-    expect(plate.rotation.y).toBeCloseTo(-a); expect((a * 180) / Math.PI).toBeCloseTo(8.53, 2);
-    expect(plate.position.z).toBeCloseTo(0.15 - 0.02 / Math.cos(a));   // objects.mjs: pos z = h/2 − t/(2 cos a)
-    const L = Math.hypot(2, 0.3) / 2, lo = at(plate, [-L, 0, RAMP_T / 2]), hi = at(plate, [L, 0, RAMP_T / 2]);
-    expect(hi.z - lo.z).toBeCloseTo(0.3, 3); expect(hi.x).toBeGreaterThan(lo.x);
-    expect(lo.z).toBeCloseTo(0, 1); expect(hi.z).toBeCloseTo(0.3, 1);
+    const box = g.children[0], fill = box.children.find((c) => (c as THREE.Mesh).isMesh) as THREE.Mesh;
+    expect(box.userData.simKind).toBe('ramp');
+    const pts = verts(fill);
+    for (const v of ['-2.500,0.000', '-0.500,0.300', '0.500,0.300', '2.500,0.000']) expect(pts.has(v)).toBe(true);
+    const p = terrainProfile('ramp', 5, 0.3); expect([p.slope, p.top]).toEqual([2, 1]);
+    expect((Math.atan2(0.3, p.slope) * 180) / Math.PI).toBeCloseTo(8.53, 2);
+    expect(terrainProfile('ramp', 2, 0.3)).toEqual({ n: 1, run: 0.8, top: 0.4, slope: 0.8 });   // 옛 2 m 경사도 같은 발자국 안에
+  });
+  it('2D 발자국 칸 줄 = 같은 꼴 경계: 계단 10 줄(오름 5 · 내림 5) · 경사 6 줄', () => {
+    expect(terrainCuts('stairs', 4, 0.6).map((u) => +(u * 4).toFixed(3))).toEqual([0.3, 0.6, 0.9, 1.2, 1.5, 2.5, 2.8, 3.1, 3.4, 3.7]);
+    expect(terrainCuts('ramp', 5, 0.3).map((u) => +(u * 5).toFixed(3))).toEqual([0.667, 1.333, 2, 3, 3.667, 4.333]);
   });
   it('다른 물체는 그대로 상자', () => {
     const g = simBoxes([{ id: 'b', name: '새 펌프', x: 1, y: 2, yaw: 0, sx: 3, sy: 2, h: 1 }], 0, '#fff'); g.updateMatrixWorld(true);

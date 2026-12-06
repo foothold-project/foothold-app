@@ -11,7 +11,7 @@ import { ApiFail, api, type ZoneOverlaps } from '../api';
 import { MapFrame, MapImage, toView } from '../mapframe';
 import { leaving } from '../menu';
 import { EDIT, KIND, Note, Shapes, ZONE, canon, fillOf, zoneTone, isVersion, reasonBad, shape, toPixel, useFit, type Msg, type Place } from './maps';
-import { boxCorners } from './mapbase';
+import { boxCorners, terrainCuts } from './mapbase';
 import { Hint, Pane } from './mapscen';
 import { Pick } from './u4/pick';
 import { TERRAIN_KINDS } from './terrain';
@@ -592,13 +592,14 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
           {lay.objects && <g data-objects>{objs(f).map((o, i) => { const k = `objects.${i}`, on = sel === k || badKey === k;
             const cs = boxCorners(o).map(([x, y]) => toPixel(v, x, y)), t = terrainOf(o.name);
             // 학습 지형은 시안 u7_5 「E3 경사 15°」 처럼 긴 쪽을 가로지르는 칸 줄(계단 = 단 수 · 경사 = 6 줄) + 위 이름표
-            const long = o.sx >= o.sy, n = t?.kind === 'stairs' && t.it.kind === 'stairs' ? t.it.steps : t?.kind === 'ramp' ? 6 : 0;
+            // 칸 줄 = 3D · 시뮬과 같은 꼴(mapbase terrainCuts): 계단 = 오르는 단 · 위 평판 · 내리는 단 경계, 경사 = 오르막 · 평판 · 내리막
+            const cuts = t?.kind === 'stairs' || t?.kind === 'ramp' ? terrainCuts(t.kind, o.sx, o.h) : [];   // 시뮬은 늘 몸 x(sx) 쪽으로 오르내림(좌우 같음)
             const at = (a: P, b: P, u: number): P => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
             const [a0, a1, a2, a3] = cs as [P, P, P, P], top = cs.reduce((m, q) => (q[1] < m[1] ? q : m), cs[0]);
             return <g key={o.id} data-terrain-obj={t?.kind}>
               <polygon data-key={k} data-object={o.name} points={cs.map((q) => q.join(',')).join(' ')}
                 style={{ fill: 'var(--accent)', fillOpacity: on ? 0.22 : 0.08, stroke: badKey === k ? 'var(--bad)' : 'var(--accent)', strokeWidth: on ? 2.5 : 1.8, strokeDasharray: '6 4', cursor: tool === 'pick' ? 'move' : undefined }} vectorEffect="non-scaling-stroke"><title>{`${o.name} · ${t ? '학습 지형 · 시뮬에만 있음' : '시뮬에만 있는 물체'}`}</title></polygon>
-              {n > 1 && <g style={{ pointerEvents: 'none' }}>{Array.from({ length: n - 1 }, (_, j) => { const u = (j + 1) / n, [p, q] = long ? [at(a0, a1, u), at(a3, a2, u)] : [at(a0, a3, u), at(a1, a2, u)];
+              {cuts.length > 0 && <g style={{ pointerEvents: 'none' }}>{cuts.map((u, j) => { const [p, q] = [at(a0, a1, u), at(a3, a2, u)];
                 return <line key={j} x1={p[0]} y1={p[1]} x2={q[0]} y2={q[1]} style={{ stroke: 'var(--accent)', strokeWidth: 1, opacity: 0.7 }} vectorEffect="non-scaling-stroke" />; })}</g>}
               {t && <text x={top[0]} y={top[1] - r * 0.6} style={{ fill: 'var(--accent)', fontSize: r * 1.5, fontWeight: 700, pointerEvents: 'none', paintOrder: 'stroke', stroke: 'var(--paper)', strokeWidth: r * 0.3 }} data-terrain-label>{o.name}</text>}
             </g>; })}</g>}
