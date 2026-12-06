@@ -144,6 +144,11 @@ export function makeStartDemoMap(mj, m, d, makeTerrainSampler, { fastVertical = 
 // Here each ray visits only the cells its xy line crosses (in order, nearest first)
 // and tests the same two triangles per cell (diagonal (r,c)-(r+1,c+1)) and the base
 // box below z=0. Not bit-identical to mj_rayHfield (float order), see parity selftest.
+// Only very large heightfields go to JS. rayHfieldJs has no prism side faces and
+// differs at field edges (Codex 12/06: obstacle-arena oa-14 east edge, 3.45 % of
+// rays); arena / site fields stay on mj_multiRay, bit-identical to before. The
+// house dust_floor (1025x1025) is the one that cost seconds per frame.
+export const HFIELD_JS_MIN_CELLS = 512*512;
 function hfieldTable(m, d) {
   const list = [], types = m.geom_type, body = m.geom_bodyid, groups = m.geom_group, rgba = m.geom_rgba;
   const contype = m.geom_contype, affinity = m.geom_conaffinity, dataid = m.geom_dataid;
@@ -153,6 +158,7 @@ function hfieldTable(m, d) {
     if (types[g] !== 1 || body[g] !== 0 || (!contype[g] && !affinity[g])) continue;
     const group = groups[g];
     if (!((group === 0 || group === 1 || group === 4) && rgba[4*g+3] !== 0)) continue;
+    if (nrow[dataid[g]]*ncol[dataid[g]] < HFIELD_JS_MIN_CELLS) continue; // small fields stay native (bit-identical)
     const id = dataid[g], R = Float64Array.from(mat.subarray(9*g, 9*g+9)), P = Float64Array.from(pos.subarray(3*g, 3*g+3));
     const size = Float64Array.from(hsize.subarray(4*id, 4*id+4)), nr = nrow[id], nc = ncol[id];
     const z = Float64Array.from(data.subarray(adr[id], adr[id]+nr*nc)); for (let i = 0; i < z.length; i++) z[i] *= size[2];
