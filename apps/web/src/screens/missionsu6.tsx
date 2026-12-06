@@ -582,6 +582,13 @@ function List({ x, m, p, mi, picking, togglePick, select, edit, add }: { x?: Sce
   useEffect(() => { if (selectedIndex >= 0) setPage(Math.floor(selectedIndex / per)); }, [x?.id, per, selectedIndex]);
   useEffect(() => setPage(0), [ql, mi.floor]);
   const drag = (id: string) => (e: React.DragEvent) => { e.dataTransfer.setData('text/x-fh-scenario', id); e.dataTransfer.effectAllowed = 'copy'; };
+  // 임무 삭제(팀장 12/06 img14 「삭제를 못 함」): 고른 카드의 「삭제」 → 한 줄 확인 → 휴지통으로(DELETE /scenarios/{id}) · 알림 줄 「되돌리기」 로 복원
+  const [ask, setAsk] = useState(''), [gone, setGone] = useState<{ id: string; text: string; ok: boolean } | null>(null), [dropping, setDropping] = useState(false);
+  const drop = (id: string) => { setDropping(true);
+    api.archivePlan('scenarios', id).then(() => { setDropping(false); setAsk(''); setGone({ id, text: '휴지통으로 옮겼습니다.', ok: true }); m.again(); },
+      (e: ApiFail) => { setDropping(false); setAsk(''); if (e.code !== 'CANCELED') setGone({ id, text: `삭제하지 못했습니다. ${e.message}`, ok: false }); }); };
+  const undrop = (id: string) => api.restore('scenario', id).then(() => { setGone({ id, text: '임무를 되돌렸습니다.', ok: true }); m.again(); },
+    (e: ApiFail) => setGone({ id, text: `되돌리지 못했습니다. ${e.message}`, ok: false }));
   const n = mi.count(mi.floor);
   return <div ref={box} className="pane" style={{ left: '24px', top: '80px', width: '340px', bottom: '24px', padding: '20px 18px' }} aria-label="임무 목록">
     <div className="row" style={{ justifyContent: 'space-between', marginBottom: '14px' }}><span className="ttl">임무</span>
@@ -603,12 +610,19 @@ function List({ x, m, p, mi, picking, togglePick, select, edit, add }: { x?: Sce
             {spot && <span className="mu2 u6-ellip" style={{ marginLeft: 'auto', fontSize: '13px', flexShrink: 0, maxWidth: '45%' }}>{spot}</span>}</li>; })}</ol>
           {st.length > 5 && <div className="step mu2">그 밖 지점 {st.length - 5}</div>}</>; })()}
         <div className="step mu2" style={{ fontWeight: '600' }}><Ic d={IC.flag} /><span data-finish-mode={y.finish?.mode ?? 'STAY'}>{FINISH[y.finish?.mode ?? 'STAY']}</span>
-          <button type="button" className="btns u6-edit" data-edit-mission onClick={() => edit(y.id)}>{y.archived_at ? '열기' : '편집'}</button></div>
+          {!y.archived_at && <button type="button" className="btns u6-edit" style={{ marginLeft: 'auto' }} data-drop-mission onClick={() => setAsk(y.id)}>삭제</button>}
+          <button type="button" className="btns u6-edit" style={y.archived_at ? undefined : { marginLeft: '6px' }} data-edit-mission onClick={() => edit(y.id)}>{y.archived_at ? '열기' : '편집'}</button></div>
+        {ask === y.id && <div className="row" role="group" aria-label="삭제 확인" style={{ gap: '6px', marginTop: '6px', justifyContent: 'flex-end' }} data-drop-ask>
+          <span className="lab" style={{ marginRight: 'auto' }}>휴지통으로 옮길까요?</span>
+          <button type="button" className="btns u6-edit" onClick={() => setAsk('')} data-drop-no>취소</button>
+          <button type="button" className="btnp u6-edit" disabled={dropping} onClick={() => drop(y.id)} data-drop-yes>{dropping ? '옮기는 중…' : '휴지통으로'}</button></div>}
       </div>
         : <button key={y.id} type="button" className="mrow u6-mrow2" aria-pressed={false} data-mission={y.id} onClick={() => select(y.id)} draggable onDragStart={drag(y.id)}>
           <div style={{ minWidth: 0 }}><div className="row" style={{ gap: '8px' }}><Code c={cd.code} /><span className="u6-ellip">{cd.title}</span>{y.archived_at && <span className="lab" data-trash> 휴지통</span>}</div>
             <div className="mmeta num row" style={{ gap: '8px' }}><span className="u6-mtxt">{[cd.tail, cd.area || `${y.waypoints.length} 지점${y.est_distance_m > 0 ? ` · ${d} ${u}` : ''}`].filter(Boolean).join(' · ')}</span>{bd && <span className="u6-bundle" data-bundle>{bd}</span>}</div></div>
           <span className="mu2 num u6-mrow-r" data-dur>{dm != null && <span>{dm} 분</span>}{k > 0 && <span>오늘 {k}</span>}</span></button>; })}
+    {gone && <p className={`lab u6-why${gone.ok ? '' : ' bad'}`} role={gone.ok ? 'status' : 'alert'} data-drop-note>{gone.text}
+      {gone.ok && gone.text.startsWith('휴지통') && <button type="button" className="btns" style={{ marginLeft: '8px', height: '30px', padding: '0 10px' }} onClick={() => undrop(gone.id)} data-drop-undo>되돌리기</button>}</p>}
     {ql && <Why data-find-why>{list.length ? `「${q.trim()}」 이 있는 임무 ${list.length} · 지점 이름 · 할 일로도 찾습니다` : `「${q.trim()}」 이 있는 임무 0 · 다른 말로 찾기`}</Why>}
     {m.ready && !m.list.length && !m.err && <div className="u6-empty" data-empty="mission"><EmptyArt kind="mission" w={240} /><b>{mi.place ? `${floorName(mi.place.floor.name)} 첫 임무 만들기` : '첫 임무 만들기'}</b><Why>새 임무를 눌러 만드세요</Why></div>}
     {!m.ready && !m.err && <Why>임무 목록을 불러오는 중…</Why>}
