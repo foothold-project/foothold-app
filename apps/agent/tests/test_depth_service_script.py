@@ -398,3 +398,31 @@ def test_bridge_starts_during_scan_once_the_depth_topic_is_heard(tmp_path):
         if process.poll() is None:
             process.terminate()
             process.wait(timeout=3)
+
+
+@pytest.mark.parametrize('lat, scan, restarts', [(600, False, True), (-20, False, True), (600, True, False), (30, False, False)])
+def test_bad_latency_restarts_the_camera_outside_scan(tmp_path, lat, scan, restarts):
+    """Codex 5 차: depth_status 에 세 번째 칸 (paused) 이 생긴 뒤 메인 루프가 두 칸만 읽어 badlat 이 「1 -」 가 되어
+    +600 ms · -20 ms 에서도 다시 켜지 않았다. 지연이 5 초 이어 터무니없으면 다시 켜고 (스캔 중 · 정상 지연은 아님)."""
+    import json
+    import threading
+
+    status = tmp_path / 'home' / 'foothold-policy-1122' / 'trace' / 'depth-health-status.json'
+    done = threading.Event()
+
+    def feed():
+        while not done.is_set():
+            if status.parent.exists():
+                status.write_text(json.dumps(dict(wall=time.time(), frames=30, lat_ms_p50=lat)))
+            time.sleep(.1)
+    writer = threading.Thread(target=feed, daemon=True)
+    writer.start()
+    try:
+        code, out, ros, _ = color_run(tmp_path, scan=scan, run_s=10, failed_marker=True)
+    finally:
+        done.set()
+        writer.join(timeout=2)
+    if restarts:
+        assert code == 1 and '지연 값이 5 초 이어 터무니없음' in out, (code, out)
+    else:
+        assert '지연 값' not in out and '다시 켬' not in out, out

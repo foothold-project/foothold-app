@@ -113,7 +113,7 @@ HEALTH=$!
 seen=0; zero=0; t=0
 while kill -0 $HEALTH 2>/dev/null && kill -0 $CAM 2>/dev/null; do
   sleep 1; t=$((t + 1))
-  read -r n badlat < <(depth_status)
+  read -r n badlat _ < <(depth_status)   # 세 번째 칸 (paused) 은 버림 · 두 칸만 받으면 badlat 이 「1 -」 가 됨 (Codex 5 차)
   # 12/04 팀장: 스캔 중에는 건강 기록이 깊이를 받지 않는다 (/tmp/foothold-scan-active, 에이전트가 5 초마다 새로 찍음).
   # 그동안 0 장 · 첫 장 기다림 · 지연을 카메라 고장으로 세지 않는다. 30 초 넘은 파일은 무시 (에이전트가 죽은 경우).
   scan_at=$(stat -c %Y "$SCAN_FILE" 2>/dev/null || echo 0); scan_age=$(( $(date +%s) - scan_at ))
