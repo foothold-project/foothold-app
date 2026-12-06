@@ -1156,6 +1156,8 @@ FIXED_COOLDOWN = SEAT_COOLDOWN  # 실패한 걷기 칸 뒤 새 칸까지
 # safety_reason sim_stale) 로 닫히자 쉼 없이 30 초 뒤 새 칸이 열려 약 1 분마다 쌓였다.
 FIXED_REST = ('FAILED', 'SKIPPED', 'MISSED', 'ABORTED')
 FIXED_OPEN = ('STARTING', 'STARTED')
+FIXED_END_EVENTS = ('SCHEDULE_RUN_FAILED', 'SCHEDULE_RUN_SKIPPED', 'SCHEDULE_RUN_MISSED')  # scheduler.settle 의 DONE 아닌 끝
+FIXED_END_LOOK = timedelta(hours=3)  # 끝 사건을 찾는 범위 (걷기 칸 80 분 두 번 + 여유)
 
 
 def fixed_resting(ended_at, at):
@@ -1186,18 +1188,31 @@ def fixed_rows(factory, org_id, at, ends=None):
             Robot.simulation.is_(True), Robot.shift_crew.is_(None), Robot.sim_state == 'ACTIVE')) if fixed_sim(r)]
         kinds = {}
         if robots:
+            ids = [r.id for r in robots]
+            # DB 의 끝 사건 (일정기가 칸을 DONE 아닌 끝으로 닫으며 그 틱 시각으로 남김, scheduler.note): 재시작 뒤에도
+            # 이 시각부터 5 분 (Codex 4 차 12/06 11:55). 예정 끝 · 실행 기록과 무관하게 사건 시각으로만 본다.
+            logged = {}
+            for rid, slot, ended_at in db.execute(select(Event.robot_id, Event.data['slot_id'].astext, Event.at).where(
+                    Event.org_id == org_id, Event.robot_id.in_(ids), Event.code.in_(FIXED_END_EVENTS),
+                    Event.at <= at, Event.at > at - FIXED_END_LOOK)):
+                if slot:
+                    sid = UUID(slot)
+                    logged[sid] = min(logged.get(sid, ended_at), ended_at)
+                    live.add(sid)
+                    fixed_ended(ends, sid, rid, logged[sid])
             for sid, rid, kind, state, end_at in db.execute(select(ScheduleSlot.id, ScheduleSlot.robot_id,
                     ScheduleSlot.kind, ScheduleSlot.run_state, ScheduleSlot.end_at)
                     .outerjoin(Run, (Run.org_id == ScheduleSlot.org_id) & (Run.id == ScheduleSlot.run_id)).where(
-                    ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id.in_([r.id for r in robots]),
-                    # 끝난 칸은 창 (end_at) 을 넘겨 끝났을 수도 있어 걷기 칸 한 번 길이만큼 더 보고, 실행이 최근에
-                    # 끝난 칸은 창이 얼마나 지났든 본다 (재시작 뒤 처음 보는 끝). 그 틱에 처리한 끝은 ends 에 이미 있다
+                    ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id.in_(ids),
+                    # 끝 처리 안 된 칸 (STARTING · STARTED) 은 예정 끝이 얼마나 지났든 본다 (일정기가 늦어도 end_at + 60 초
+                    # 뒤 RUN_REPORT_LOST 로 닫음). 끝난 칸은 사건이 없을 때 처음 본 시각을 쓰려고 걷기 한 번 길이만큼 본다
                     ScheduleSlot.start_at <= at + RETRY * 6, (ScheduleSlot.end_at > at - FIXED_COOLDOWN)
-                    | (ScheduleSlot.run_state.in_(FIXED_REST + FIXED_OPEN) & (ScheduleSlot.end_at > at - FIXED_WALK))
+                    | ScheduleSlot.run_state.in_(FIXED_OPEN)
+                    | (ScheduleSlot.run_state.in_(FIXED_REST) & (ScheduleSlot.end_at > at - FIXED_WALK))
                     | (Run.ended_at > at - FIXED_COOLDOWN))):
                 live.add(sid)
                 if state in FIXED_REST:
-                    fixed_ended(ends, sid, rid, at)  # 이 서버가 처리한 시각을 모르면 처음 본 지금
+                    fixed_ended(ends, sid, rid, at)  # 끝 사건이 없는 끝난 칸 (예전 기록 등): 이 서버가 처음 본 지금
                 elif end_at > at and (state is None or state in FIXED_OPEN):
                     kinds.setdefault(str(rid), set()).add(kind)
                 elif state in FIXED_OPEN:

@@ -87,8 +87,11 @@ def gait_request_id_for(slot_id):
     return 'schedule-gait:' + str(slot_id)
 
 
-def note(db, org_id, row, code, *, user=None, severity='INFO', **data):
-    db.add(render(db, Event(org_id=org_id, category='RUN', code=code, severity=severity, user_id=user or row.created_by,
+def note(db, org_id, row, code, *, user=None, severity='INFO', at=None, **data):
+    # at: 일정기 시계 (claim_due · write 가 db.info['at'] 로 줌). 끝 사건의 이 시각이 고정 시뮬 쉼의 기준 (shift.fixed_rows)
+    at = at or db.info.get('at')
+    db.add(render(db, Event(**({'at': at} if at is not None else {}), org_id=org_id, category='RUN', code=code,
+        severity=severity, user_id=user or row.created_by,
         robot_id=row.robot_id, data={'slot_id': str(row.id), 'run_id': str(row.run_id) if row.run_id else None,
                                      'action': data.get('reason'), **data})))
 
@@ -111,6 +114,7 @@ def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=No
     user_holds: rid -> bool, 사람 조종권. 참이면 그 로봇의 충전 칸을 이 트랜잭션 안에서 끝내고 순찰을 건너뛰지 않는다."""
     claimed = []
     with factory() as db, db.begin():
+        db.info['at'] = at  # 이 틱에 닫는 칸의 끝 사건 시각 (note)
         # A STARTING slot older than any live start (START_TIMEOUT_S) lost its process: never re-sent.
         for row in db.scalars(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id,
                 ScheduleSlot.run_state == 'STARTING', ScheduleSlot.run_at < at - STALE_STARTING)
@@ -234,9 +238,11 @@ def upcoming(factory, org_id, at, *, hold=False):
                    Robot.simulation.is_(True), Robot.archived_at.is_(None))) if not (hold and crew is not None)]
 
 
-def write(factory, org_id, outcomes):
-    """outcomes: [(slot_id, state, code)] for slots this process owns (STARTING/STARTED)."""
+def write(factory, org_id, outcomes, at=None):
+    """outcomes: [(slot_id, state, code)] for slots this process owns (STARTING/STARTED).
+    at: 이 끝을 정한 틱 시각 (끝 사건 Event.at). 없으면 DB 기본 (지금)."""
     with factory() as db, db.begin():
+        db.info['at'] = at
         for slot_id, state, code in outcomes:
             row = db.scalar(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id, ScheduleSlot.id == slot_id)
                             .with_for_update())
@@ -423,7 +429,7 @@ class Scheduler:
         outcomes += await shift.tick(self, at, items, failed)
         await self.fixed_ended(outcomes, at)  # shift.tick 이 더한 끝 (이미 기록된 칸은 그대로)
         if outcomes:
-            await asyncio.to_thread(write, self.factory, self.org_id, outcomes)
+            await asyncio.to_thread(write, self.factory, self.org_id, outcomes, at)
         await shift.settled(self, outcomes)
         charge_slots = await asyncio.to_thread(charging, self.factory, self.org_id, at)
         docks = await asyncio.to_thread(demo_charge_poses, self.factory, self.org_id, self.paired_simulators)
