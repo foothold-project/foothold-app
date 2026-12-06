@@ -562,6 +562,11 @@ class DriveSession(Session):
 
     def _state(self):
         result = {**super()._state(), **project(self.feedback.telemetry(), self.now())}
+        if result.get('speed') is None and self.feedback._start_mode() and self.feedback.low_moving() is False:
+            # START 중에는 순정 SportModeState (몸 속도) 가 오지 않는다 (Go2 X 12/06 19:27 ~ sport 0). 신선한 LowState 의 자이로 ·
+            # 관절 속도가 정지면 몸 속도 0 으로 보고한다 (움직임 · 낡음 · 없음은 지금처럼 null). 웹 정지 확인 (restLatched) 이
+            # speed null 에 걸려 「정지 확인 중 · 속도 확인 못 함」 에 멈추고 「조종 시작」 풀기를 보내지 않던 것.
+            result['speed'] = 0.0
         if self.remote_held is not None:
             result['remote_held'] = self.remote_held
         posture = self.feedback.posture_snapshot()
@@ -597,7 +602,7 @@ class DriveSession(Session):
         # 확인은 Core 가 받은 마지막 stop_requested (지금 잠금 세대) 와 신선한 표본. 지난 표본 · 새 STOP 전 계산은 아니다.
         if confirm['confirmed'] and not (self.core.st and self.core.st.get('stop_requested') is True):
             confirm.update(confirmed=False, reason='awaiting_sample')
-        if confirm['confirmed'] and self.feedback.sample() is None:
+        if confirm['confirmed'] and not self.feedback.confirm_fresh():
             confirm.update(confirmed=False, reason='sample_old')
         if self.posture_sink is not None:
             confirm['remote'] = self.posture_sink.stop_confirm_block() == 'remote_active'

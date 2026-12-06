@@ -442,6 +442,27 @@ class Feedback:
                 return None
             return deepcopy(low), status
 
+    def activation_ready(self):
+        """출력 켜기 (현장 승인 activation) 에 쓸 신선한 같은 기체 표본. 순정은 sample() (LowState + SportModeState) 그대로,
+        START 표시 파일이 있으면 신선한 LowState 만으로 (Go2 X 12/06 19:46 에이전트 재시작: START 중 sport 0 이라 activation_pending
+        이 76 초 넘게 안 풀려 앱 STOP 이 로봇에 닿지 않았다). 실행기 연결은 출력을 켠 뒤에 생기므로 여기서는 보지 않는다."""
+        if self.sample() is not None:
+            return True
+        from .sink import start_active
+        if not start_active():
+            return False
+        with self._lock:
+            low = self._low
+            return not self._fault and low is not None and 0 <= self.now()-low['received'] <= FEEDBACK_MAX_AGE_S
+
+    def confirm_fresh(self):
+        """정지 확인을 보고할 만큼 신선한 표본이 있다. 순정은 (LowState, SportModeState) 둘 다, START 는 (LowState, 실행기 상태):
+        START 중에는 순정 SportModeState 가 오지 않는다 (Go2 X 12/06 19:27 ~ sport 0 · lowstate 30 초 14,952 건). 예전에는 START 에서도
+        sample() 을 봐 정지 확인이 늘 sample_old 로 꺾여 stop_ref 0 · 「조종 시작」 풀기가 거절됐다."""
+        if self._start_mode():
+            return self._start_sample() is not None
+        return self.sample() is not None
+
     def low_moving(self):
         """신선한 LowState (자이로 · 관절 속도) 가 몸 움직임을 보이면 참, 멈춤이면 거짓, 표본 없음 · 낡음이면 None.
         START 에서 앱 자세 키를 실행기로 넘기기 전의 에이전트 관문 (Codex 12/06 16:39 막음 2)."""
