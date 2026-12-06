@@ -15,7 +15,7 @@ import { factoryFrame } from './u4/simcam';
 import { Map3D, modelOf } from './map3d';
 import { Thumb } from './mapthumb';
 import { useRender } from './u7/renders';
-import { GAIT_TABLE, assignTargets, confirmDay, hm, hourOf, taskSeconds, toConfirm, two, useOpsDay, type Gait, type Plan, type Route } from './missiontab';
+import { GAIT_TABLE, assignTargets, confirmDay, sameDraft, hm, hourOf, taskSeconds, toConfirm, two, useOpsDay, type Gait, type Plan, type Route } from './missiontab';
 import { IC, Ic, RouteStage, Why } from './missionsu6';
 import { DupAsk, useRunGate } from './missionsu6pre';
 import { useRouteView } from './missionsu6map3d';
@@ -324,7 +324,8 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
   const d0 = new Date(day0), dayKey = `${d0.getFullYear()}-${two(d0.getMonth() + 1)}-${two(d0.getDate())}`;   // 운영일 시작(07:00) 날 · 이 브라우저 시각
   useEffect(() => {   // 이어 온 모의 실행: 같은 id 의 보고서(같은 계산)를 다시 그림 · 다시 저장하지 않음
     if (!can || report || !back0?.reportId) return;
-    setReport(rehearsalReport(res, { id: back0.reportId, day: dayKey, floor, speed: back0.speed, names: name })); setSaved('server');
+    // 저장한 보고서 그대로(본문 · 위험 수치 · 배정 범위가 한 곳 · 재검수 막음 2). 옛 진행 기록(본문 없음)만 다시 계산
+    setReport(back0.report ?? rehearsalReport(res, { id: back0.reportId, day: dayKey, floor, speed: back0.speed, names: name })); setSaved('server');
   }, [can]);   // eslint-disable-line react-hooks/exhaustive-deps
   const begin = () => {
     if (!can || started) return;
@@ -336,13 +337,16 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
   // 재생 상태를 모듈 시계에 둠: 탭을 떠나도 진행 · 다른 탭 위쪽 가운데 알림(RehearseIsle)이 읽음
   useEffect(() => {
     if (!started || !can) return;
-    dayRun.set({ floor, map: mapName, t0, end, t: tAt.current, w0: Date.now(), speed, running: run && tAt.current < end, reportId: report?.id ?? null, scope: keep?.scope, draft: keep?.draft });
-  }, [started, can, run, speed, report?.id, end, keep]);   // eslint-disable-line react-hooks/exhaustive-deps
+    dayRun.set({ floor, map: mapName, t0, end, t: tAt.current, w0: Date.now(), speed, running: run && tAt.current < end, reportId: report?.id ?? null, scope: keep?.scope, draft: keep?.draft, report: report ?? undefined });
+  }, [started, can, run, speed, report, end, keep]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (done && started) { setWin(true); dayRun.set(null); } }, [done]);   // eslint-disable-line react-hooks/exhaustive-deps
   // 「이대로 배정」 할 칸(팀장 12/07 01:52): 이 예행 보고서에 든 칸(scope.slot_ids)만 · 그중 아직 확정 · 배정 안 된 것.
   //  보고서를 연 뒤 다시 받은 일정에 새로 생긴 칸은 예행하지 않았으므로 넣지 않음(Codex VERIFY-UIOWNER 막음 1).
   //  확정한 칸 id 는 기억(오른쪽 칸 draft 는 확정 뒤에도 남아 다시 세지 않게)
   const pending = report ? assignTargets(mine, keep ?? { scope: report.scope.slot_ids, draft: null }, assigned) : [];
+  // 지금 오른쪽 입력이 예행 때 입력과 다르면 이 보고서로 배정하지 않음 → 「새로 예행」(새 id · 재검수 막음 1). 입력이 비면(가용성 갱신) 예행 때 입력으로 재시도
+  const stale = !!report && !!draft && !sameDraft(draft, keep?.draft ?? null);
+  const again = () => { dayRun.set(null); setStarted(false); setReport(null); setKeep(null); setSaved(null); setWin(false); setAssigned([]); setRun(false); put(t0); };
   const seen = <X extends { t: number }>(l: X[]) => l.filter((c) => c.t <= t);
   const conf = seen(res.conflicts), dock = seen(res.dock), lowNow = res.runs.filter((r) => r.end <= t && r.endBattery < LOW_BAT).length;
   const rows = [...new Set(res.runs.map((r) => r.robot))].sort((a, b) => name(a).localeCompare(name(b))), max = Math.max(1, ...res.loads.map((l) => l.hours));
@@ -422,7 +426,7 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
     <button type="button" className="u6-close lab u6-link" onClick={close} data-day-close>‹ 임무 목록</button>
     {report && win && <RehearsalWin report={report} mapName={mapName} saved={saved} draft={report.scope.slot_ids.filter((x) => x === draft?.id).length}
       scen={(id) => byId.get(id)?.name ?? '임무'} robot={name} close={() => setWin(false)} toHistory={() => openInHistory(report.id)}
-      assign={{ n: pending.length, go: async () => { const l = await confirmDay(pending, keep?.draft?.id ?? draft?.id ?? null); setAssigned((a) => [...a, ...l.filter((x) => x.ok).map((x) => x.id)]); ops.again(); told?.(); return { ok: l.filter((x) => x.ok).length, fail: l.filter((x) => !x.ok).map((x) => x.why ?? '') }; } }} />}
+      assign={{ n: pending.length, stale, again, go: async () => { const l = await confirmDay(pending, keep?.draft?.id ?? draft?.id ?? null); setAssigned((a) => [...a, ...l.filter((x) => x.ok).map((x) => x.id)]); ops.again(); told?.(); return { ok: l.filter((x) => x.ok).length, fail: l.filter((x) => !x.ok).map((x) => x.why ?? '') }; } }} />}
   </>;
 }
 

@@ -65,7 +65,7 @@ export function DayBody({ report, scen, robot, draft = 0, max = 12, notes = true
 /** r1 창: 하루 모의 실행이 끝나면(임무 탭). 「기록 탭에서 보기」 = 기록 탭 임무 묶음 · 아래 칸에 이 예행 */
 export function RehearsalWin({ report, mapName, scen, robot, draft, saved, close, toHistory, assign }: { report: MissionReport; mapName: string; scen: (id: string) => string; robot: (id: string) => string; draft: number;
   /** 저장된 곳: 서버 · 이 브라우저만 · 한도 넘어 이 브라우저만 · 못 함 */ saved: SavedAt | null; close: () => void; toHistory: () => void;
-  /** 「이대로 배정」(팀장 12/07 01:52): 확정할 칸 수 · 누르면 확정. 없으면 단추 없음(기록 탭 r3) */ assign?: { n: number; go: () => Promise<{ ok: number; fail: string[] }> } }) {
+  /** 「이대로 배정」(팀장 12/07 01:52): 확정할 칸 수 · 누르면 확정. 없으면 단추 없음(기록 탭 r3) */ assign?: Assign }) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => { title.current?.focus(); }, []);
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [close]);
@@ -89,12 +89,17 @@ export const riskLine = (report: MissionReport) => {
   return [n('OVERLAP') && `겹침 ${n('OVERLAP')} 곳`, n('DOCK_CROWD') && `충전소 입구 몰림 ${n('DOCK_CROWD')} 번`, n('LOW_BATTERY') && `끝 배터리 ${LOW_BAT} % 아래 ${n('LOW_BATTERY')} 번`].filter(Boolean).join(' · ');
 };
 /** r1 아래 가운데 「이대로 배정」: 예행 결과대로 그날 일정을 실제 배정으로 확정. 문제가 예상되면 단추 옆 한 줄 + 누를 때 확인 한 번(취소 | 그래도 배정 1:1) */
-function AssignBar({ report, assign }: { report: MissionReport; assign: { n: number; go: () => Promise<{ ok: number; fail: string[] }> } }) {
+/** n = 확정할 칸 · stale = 지금 입력이 예행 때와 달라 이 보고서로 배정 못 함 · again = 새로 예행 */
+type Assign = { n: number; go: () => Promise<{ ok: number; fail: string[] }>; stale?: boolean; again?: () => void };
+function AssignBar({ report, assign }: { report: MissionReport; assign: Assign }) {
   const risk = riskLine(report), [ask, setAsk] = useState(false), [busy, setBusy] = useState(false), [msg, setMsg] = useState<{ text: string; ok?: boolean } | null>(null);
   const go = () => { setAsk(false); setBusy(true); setMsg(null);
     assign.go().then(({ ok, fail }) => setMsg(fail.length ? { text: `${ok} 건 배정 · ${fail.length} 건 못 함 · ${fail[0]}` } : { text: `${ok} 건을 실제 배정으로 확정했습니다.`, ok: true }),
       (e: ApiFail) => { if (e.code !== 'CANCELED') setMsg({ text: `배정하지 못했습니다. ${e.message}` }); }).finally(() => setBusy(false)); };
   const press = () => (busy || !assign.n ? undefined : risk ? setAsk(true) : go());
+  if (assign.stale) return <div className="mrep-assign" data-rep-assign>
+    <div className="mrep-assign-row"><span className="mrep-assign-risk" data-rep-assign-stale>{IC_R}오른쪽 입력이 이 예행 때와 다릅니다 · 새로 예행한 뒤 배정하세요</span>
+      <button type="button" className="btnp" onClick={assign.again} data-rep-assign-again>새로 예행</button></div></div>;
   return <div className="mrep-assign" data-rep-assign>
     {ask ? <div className="mrep-assign-ask" role="group" aria-label="배정 확인" data-rep-assign-ask>
       <p>{`예행에서 ${risk} 이 예상됩니다. 그래도 ${assign.n} 건을 이대로 배정할까요?`}</p>

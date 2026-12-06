@@ -7,7 +7,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { Assignment, ScheduleSlot } from '../../../contracts/ts';
 import { api } from '../api';
-import { CONFLICT_WHY, assignTargets, confirmDay, toConfirm } from '../screens/missiontab';
+import { CONFLICT_WHY, assignTargets, confirmDay, sameDraft, toConfirm } from '../screens/missiontab';
 import { REPORT_FORMAT, type MissionReport } from '../screens/rehearsereport';
 import { RehearsalWin, riskLine } from '../screens/missionreport';
 import { en } from '../lang';
@@ -122,5 +122,29 @@ describe('Codex VERIFY-UIOWNER2', () => {
     vi.spyOn(api, 'moveSlot').mockRejectedValue(Object.assign(new Error('서버 글'), { code: 'SCHEDULE_CONFLICT', message: '서버 글' }));
     expect(await confirmDay([slot('x', { kind: 'DRAFT' })], null)).toEqual([{ id: 'x', ok: false, why: CONFLICT_WHY }]);
     expect(en(`2 건 배정 · 1 건 못 함 · ${CONFLICT_WHY}`)).toBe('2 assigned · 1 failed · It overlaps another schedule for the same robot.');
+  });
+});
+
+describe('Codex VERIFY-UIOWNER2 재검수(같은 보고서)', () => {
+  const saved = slot('draft', { robot_id: 'G8585', kind: 'DRAFT', assignment_id: null, start: '2026-12-07T01:30:00Z', end: '2026-12-07T03:00:00Z' });
+  const now = slot('draft', { robot_id: 'GX', kind: 'DRAFT', assignment_id: null, start: '2026-12-07T04:40:00Z', end: '2026-12-07T06:10:00Z' });
+  it('막음 1: 같은 임시 id draft 라도 지금 입력(Go2 X)이 아니라 예행 때 입력(Go2-8585)을 배정 · 다르면 stale', () => {
+    const t = assignTargets([slot('a', { kind: 'DRAFT' }), now], { scope: ['a', 'draft'], draft: saved }, [], NOW);
+    expect(t.map((x) => [x.id, x.robot_id])).toEqual([['a', 'K1'], ['draft', 'G8585']]);
+    expect(sameDraft(now, saved)).toBe(false);
+    expect(sameDraft({ ...saved }, saved)).toBe(true);
+  });
+  it('막음 2: 돌아와 나중에 넣은 K-06 초안이 일정에 있어도 저장한 scope 와 예행 때 입력만', () => {
+    const t = assignTargets([slot('a', { kind: 'DRAFT' }), slot('k06', { robot_id: 'K6', kind: 'DRAFT' })], { scope: ['a', 'draft'], draft: saved }, [], NOW);
+    expect(t.map((x) => x.id)).toEqual(['a', 'draft']);
+  });
+  it('입력이 바뀌면 배정 단추 대신 「새로 예행」 · 누르면 again', async () => {
+    const again = vi.fn(), go = vi.fn(async () => ({ ok: 1, fail: [] }));
+    box = document.body.appendChild(document.createElement('div'));
+    act(() => { root = createRoot(box); root.render(<RehearsalWin report={rep(1, 0)} mapName="1층" draft={0} saved="server" scen={() => 'F-A'} robot={() => 'K-01'} close={() => {}} toHistory={() => {}} assign={{ n: 2, go, stale: true, again }} />); });
+    expect(box.querySelector('[data-rep-assign-btn]')).toBeNull();
+    expect(box.querySelector('[data-rep-assign-stale]')!.textContent).toContain('새로 예행한 뒤 배정하세요');
+    await click('[data-rep-assign-again]');
+    expect(again).toHaveBeenCalledTimes(1); expect(go).not.toHaveBeenCalled();
   });
 });
