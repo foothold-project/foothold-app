@@ -139,3 +139,31 @@ def test_handed_over_overheat_robot_is_cooled_once_and_waiting_one_is_not():
     assert sched.sim_event_heat == {'b': ('run-b', 's-b', at)}
     asyncio.run(S.cool_handed_over(sched, at + timedelta(seconds=1), '1203'))
     assert len(sent) == 1
+
+
+def test_cool_waits_for_the_substitute_start_and_skips_a_failed_one():
+    """Codex 12/07 02:30 막음 1: shift.tick 은 대기조 칸이 STARTING 일 때 이미 handed_over_runs 에 넣는다. 그때 식히면 대기조가
+    START_TIMEOUT 으로 끝나도 원본이 식었다. 대체가 shift.substitutes 에 기다리는 동안은 보내지 않고, 실패하면 (settled 가
+    handed_over_runs 에서 지움) 보내지 않으며, STARTED (substitutes 에서 빠지고 handed 에 남음) 뒤에만 한 번 보낸다."""
+    import asyncio
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from apps.server.fh_server import sim_events as S
+    at = datetime(2026, 12, 7, 2, 40, tzinfo=timezone.utc)
+    sent = []
+    peers = {'a': SimpleNamespace(closing=False), 'b': SimpleNamespace(closing=False)}
+    rt = SimpleNamespace(agents=peers, handed_over_runs={'run-a', 'run-b'},
+                         put=lambda peer, frame: sent.append((peer, frame)) or True)
+    sched = SimpleNamespace(rt=rt, settings=SimpleNamespace(joint_temp_warning_c=60),
+                            substitutes={'new-a': dict(robot_id='a', run_id='run-a', slot_id='s-a'),
+                                         'new-b': dict(robot_id='b', run_id='run-b', slot_id='s-b')},
+                            sim_event_heat={'a': ('run-a', 's-a', at), 'b': ('run-b', 's-b', at)})
+    asyncio.run(S.cool_handed_over(sched, at, '1203'))
+    assert sent == []                                    # 둘 다 STARTING: 아직
+    sched.substitutes.pop('new-b')                       # b: START_TIMEOUT (settled 가 substitutes · handed 에서 뺌)
+    rt.handed_over_runs.discard('run-b')
+    asyncio.run(S.cool_handed_over(sched, at, '1203'))
+    assert sent == []
+    sched.substitutes.pop('new-a')                       # a: STARTED (settled 가 substitutes 에서 빼고 handed 에 둠)
+    asyncio.run(S.cool_handed_over(sched, at, '1203'))
+    assert [(p, f['temp_c']) for p, f in sent] == [(peers['a'], 55.0)] and 'b' in sched.sim_event_heat
