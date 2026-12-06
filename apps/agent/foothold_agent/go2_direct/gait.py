@@ -199,9 +199,10 @@ class Gait:
                     if steps is not None:
                         # 엎드림 · 앉음: 일어서기 (RiseSit) 뒤 ClassicWalk. 마지막 단계가 이 요청 번호라 결과는 같은 칸
                         queued = s._chain_request('action', request_id, 'ClassicWalk', lease, steps,
-                                                  params={'enabled': gait == 'classic'})
+                                                  params={'enabled': gait == 'classic'}, hold=False)
                     else:
-                        queued = s.actions.request(request_id, 'ClassicWalk', {'enabled': gait == 'classic'}, lease, False)
+                        queued = s.actions.request(request_id, 'ClassicWalk', {'enabled': gait == 'classic'}, lease, False,
+                                                   hold=not scan)   # 스캔 바꾸기 · 되돌리기는 잠금 · StopMove 없이
                     self.pending = dict(request_id=request_id, gait=gait, route='factory', deadline=None)
                     self.refresh()
                     return queued

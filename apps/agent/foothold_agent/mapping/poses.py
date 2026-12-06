@@ -9,6 +9,9 @@ STAMP_RESET_NS = 1_000_000_000  # 자세 stamp 가 이보다 크게 되돌아가
 LIO_PAIR_S = .1  # 원시 판과 Point-LIO 자세를 받은 시각으로 짝짓는 폭
 # Point-LIO 몸 틀 (L2 IMU) 에서 본 로봇 몸 자리 (m). runner_cpp/ame2_bridge.py urdf_base_in_body() 와 같은 URDF 값, 회전 0 (실측 아님).
 BASE_IN_LIO_BODY = (-0.2838, -0.0147, 0.0553)
+# 순정 sport 자세 칸 수. 스캔 시작의 「1 초 정지」 (onboard.still_for · services.SETTLE_S) 를 셀 만큼: 500 Hz 에서 2 초.
+# 64 칸 (290 Hz 에서 0.22 초) 이라 서서 멈춘 몸도 1 초를 못 채워 실기 스캔 시작이 늘 실패했다 (Go2 X 12/06 16:10 · 16:12).
+SPORT_HISTORY = 1024
 
 
 def timestamp(value):
@@ -24,7 +27,9 @@ class Poses:
         self.now = now
         self.lock = threading.Lock()
         self.odometry = deque(maxlen=64)
-        self.sports = deque(maxlen=64)
+        self.sports = deque(maxlen=SPORT_HISTORY)
+        # 순정 속도 (받은 시각, 평면 속력 m/s, 돌기 rad/s). 스캔 시작 1 초 정지가 자세 차로는 못 보는 움직임 (제자리 속도) 을 본다
+        self.sport_speeds = deque(maxlen=SPORT_HISTORY)
         # 저수준 (START · AME-2) 때는 순정 odom · sport 가 서지 않는다. 그때 쓰는 몸 IMU 자세 (rt/lowstate, 받은 시각).
         self.imus = deque(maxlen=64)
         # Point-LIO 몸 자세 (pointlio_odom 틀, 받은 시각). 원시 cloud + L2 IMU 만 쓰므로 저수준에서도 선다.
@@ -52,6 +57,14 @@ class Poses:
         try:
             self.append(self.sports, timestamp(message.stamp), message.position, message.imu_state.quaternion)
         except (AttributeError, ValueError, TypeError, OverflowError):
+            pass
+        try:
+            v, w = tuple(message.velocity), float(message.yaw_speed)
+            speed = math.hypot(float(v[0]), float(v[1]))
+            if math.isfinite(speed) and math.isfinite(w):
+                with self.lock:
+                    self.sport_speeds.append((self.now(), speed, abs(w)))
+        except (AttributeError, ValueError, TypeError, OverflowError, IndexError):
             pass
 
     def odom(self, message):

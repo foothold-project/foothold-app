@@ -2,7 +2,6 @@
 import asyncio
 from contextlib import contextmanager
 import json
-import os
 from pathlib import Path
 from threading import Event
 from time import monotonic
@@ -188,9 +187,10 @@ class Mapping:
         extra = dict(source=row.progress['source'], pipeline='point_lio+glim',
             final_source=row.progress['final_source'], command_id=command_id or row.progress['command_id'],
             requested_at=row.progress['times']['server_received_at'], revision=row.progress['revision']) if builtin(row) else {}
-        if op == 'start' and builtin(row) and not scan_gait_off():
-            # mai 12/01 03:06: 스캔은 Classic 으로. 에이전트가 바꾼 뒤 지도 길을 켠다 (조종권 무관). 옛 legacy 프레임은 그대로 넷.
-            # FH_SCAN_GAIT=off (mai 12/04 16:36): gait 를 빼면 에이전트가 Classic 확인 없이 바로 지도 길로 넘긴다 (걸음은 리모컨으로)
+        if op == 'start' and builtin(row):
+            # mai 12/01 03:06 · 팀장 12/03 19:26: 스캔은 늘 Classic 으로. 에이전트가 바꾸고 알린 뒤 지도 길을 켠다 (조종권 무관).
+            # 옛 legacy 프레임은 그대로 넷. 12/04 의 FH_SCAN_GAIT=off 우회는 뺐다: 8830 에 남아 12/06 실기 스캔이 Sports 그대로
+            # 말 없이 시작됐다 (GO2X-SCAN-1614). 잠금 거절 (SCAN_LATCHED) 은 에이전트 scan=True 관문이 사람 STOP 만 막아 풀렸다.
             extra['gait'] = 'classic'
         body = C.AgentMappingCommand(op=op, session_id=row.id, floor_id=row.floor_id, **extra).model_dump(mode='json')
         self.scans = getattr(self, 'scans', {})
@@ -391,11 +391,6 @@ class Mapping:
                 body['last_report_rejection'] = row.progress['last_report_rejection']
             row.progress = body
             db.commit()
-
-
-def scan_gait_off():
-    """FH_SCAN_GAIT=off 이면 스캔 start 에 gait='classic' 을 싣지 않는다. 기본 (없음 · 그 밖의 값) 은 지금처럼 싣는다."""
-    return os.environ.get('FH_SCAN_GAIT', '').strip().lower() == 'off'
 
 
 def install(app, DB, Identity, factory, settings, fail, event, lock_organization, check_read_access):

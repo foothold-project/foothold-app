@@ -14,7 +14,7 @@ import { FakeWS, lease, state } from './fakeWs';
 import { api } from '../api';
 import { PHONE_HOME, PHONE_V4 } from '../menu';
 import { simTune } from '../phone';
-import { PhoneScan } from '../screens/phonescan';
+import { PhoneScan, SAVED_GO_MS } from '../screens/phonescan';
 import { PICK_OFF, ScanOver } from '../screens/scanentry';
 import { CANCEL_LABEL, CANCEL_YES, CANCELED_TEXT } from '../screens/mapmake';
 import { SERVER_OFF_STOP } from '../proto/u11';
@@ -273,8 +273,76 @@ describe('Codex 12/03 재검증 P2: 폰 4 판(플래그 켬) 조종 위 스캔 �
       expect(save.body).toMatchObject({ session_id: SID });
       const isle = $('[data-scan-saved]')!;
       expect(isle).not.toBeNull();
-      await click(isle.querySelector('button')!);
+      await click(isle.querySelector('[data-scan-view-map]')!);   // 저장 뒤 폰 지도 탭으로 바로(Codex 12/06 막음 3)
       expect(shut).toBe(1);
+      expect(location.hash).toBe('#/map');
     } finally { PHONE_V4.on = false; slam = () => null; reply = {}; }
   });
 });
+
+// Codex 12/06 17:17 막음 1 재현: 전체 App 에서 저장 섬 「지도 보기」 가 조종 주소로 되쓰여 지도 탭에 못 갔다. 저장한 층을 고른 채 지도 탭으로
+
+it('full app reaches the saved floor through the phone scan result button', async () => {
+  const old = PHONE_V4.on;
+  PHONE_V4.on = true;
+  try {
+    let current = prog('RUNNING', { floor_id: 'f2', elapsed_s: 32 });
+    vi.spyOn(api, 'slam').mockImplementation(async () => current);
+    vi.spyOn(api, 'slamDo').mockImplementation(async (_id, op) => {
+      expect(op).toBe('save');
+      current = prog('SAVED', { floor_id: 'f2', map_version_id: 'recent-f2' });
+      return current;
+    });
+    await phone('#/drive/r7/scan');
+    const otherFloors = [
+      { id: 'f1', name: '이전 층', approved_version_id: 'old-f1' },
+      { id: 'f2', name: '새 스캔 층', approved_version_id: 'recent-f2' },
+    ];
+    vi.mocked(api.sites).mockResolvedValue({ items: [{ ...site, buildings: [{ ...b, floors: otherFloors }] }] } as never);
+    expect($('.u142-over')).not.toBeNull();
+    await click(btn('스캔 끝내기'));
+    expect($('[data-scan-view-map]')).not.toBeNull();
+    await click($('[data-scan-view-map]'));
+    await flush();
+    expect(location.hash).toBe('#/map');
+    expect($('[data-p4=map]')).not.toBeNull();
+    expect($('[data-p5-floor][aria-selected=true]')?.getAttribute('data-p5-floor')).toBe('f2');
+  } finally {
+    PHONE_V4.on = old;
+  }
+});
+
+// Codex 12/06 17:46 막음 4 재현: 저장 확인 뒤 26 초가 지나도 #/drive/<로봇>/scan 에 머물렀다(「지도 보기」 를 따로 눌러야 했음).
+// 팀장 「스캔 한 번이면 만든 지도는 앱 지도 탭에 바로」: 저장 확인(SAVED · 받은 범위만 RECEIVED_ONLY) 뒤 누르지 않아도 지도 탭의 저장한 층으로
+for (const [done, words] of [['SAVED', '지도를 저장했습니다'], ['RECEIVED_ONLY', '받은 범위만 저장했습니다']] as const) {
+  it(`full app enters the saved floor on the map tab by itself after ${done}`, async () => {
+    const old = PHONE_V4.on;
+    PHONE_V4.on = true;
+    try {
+      let current = prog('RUNNING', { floor_id: 'f2', elapsed_s: 32 });
+      vi.spyOn(api, 'slam').mockImplementation(async () => current);
+      vi.spyOn(api, 'slamDo').mockImplementation(async () => {
+        current = prog(done, { floor_id: 'f2', map_version_id: 'recent-f2' });
+        return current;
+      });
+      await phone('#/drive/r7/scan');
+      const otherFloors = [
+        { id: 'f1', name: '이전 층', approved_version_id: 'old-f1' },
+        { id: 'f2', name: '새 스캔 층', approved_version_id: 'recent-f2' },
+      ];
+      vi.mocked(api.sites).mockResolvedValue({ items: [{ ...site, buildings: [{ ...b, floors: otherFloors }] }] } as never);
+      await click(btn('스캔 끝내기'));
+      const isle = $('[data-scan-saved]');
+      expect(isle?.textContent).toContain(words);
+      expect($('[data-scan-view-map]')).not.toBeNull();
+      expect(location.hash).toBe('#/drive/r7/scan');
+      await act(async () => { await new Promise((r) => setTimeout(r, SAVED_GO_MS + 200)); });
+      await flush();
+      expect(location.hash).toBe('#/map');
+      expect($('[data-p4=map]')).not.toBeNull();
+      expect($('[data-p5-floor][aria-selected=true]')?.getAttribute('data-p5-floor')).toBe('f2');
+    } finally {
+      PHONE_V4.on = old;
+    }
+  });
+}

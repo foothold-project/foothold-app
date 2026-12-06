@@ -25,13 +25,14 @@ def test_point_lio_start_frame_carries_classic_and_save_ends_scan(setup):
     assert save and 'gait' not in save[0]
 
 
-def test_scan_gait_off_env_drops_gait_from_start(setup, monkeypatch):
-    # mai 12/04 16:36: 몸 걸음 확인을 못 받는 현장 우회. FH_SCAN_GAIT=off 면 start 에 gait 가 없다 (그 밖은 기본 그대로)
+def test_old_scan_gait_off_env_no_longer_drops_classic(setup, monkeypatch):
+    # 12/06 16:10 실기: 8830 에 남은 FH_SCAN_GAIT=off 로 스캔이 Sports 그대로 · 말 없이 시작됐다. 팀장 12/03 19:26 결정대로
+    # 스캔 start 에는 늘 gait='classic' 이 실린다 (옛 우회 값이 남아 있어도)
     monkeypatch.setenv('FH_SCAN_GAIT', 'off')
     http, headers, floor, rid, rt, peer, _ = setup
     start(setup)
     frame = next(x for x in peer.queue._queue if x.get('t') == 'slam')
-    assert frame['op'] == 'start' and 'gait' not in frame
+    assert frame['op'] == 'start' and frame['gait'] == 'classic'
     assert rt.mapping.scanning(rid)
 
 

@@ -148,6 +148,8 @@ export const liveSig = (s?: AbortSignal) => (s?.aborted ? undefined : s);
 export const actFail = (e: ApiFail) => (e.code === 'STALE' ? STALE_TEXT : e.code === 'ROBOT_OFFLINE' ? OFF : MAKE_FAIL[e.code] ?? e.message);
 /** 스캔 화면 섬 한 줄(W135 · mai 04:30): 로봇 연결 안 됨은 짧게 · 답을 못 받은 요청(끊김 · 시간 초과 · 거둠)은 「요청이 끊김 · 다시 누르기」 */
 export const scanFail = (e: ApiFail) => (e.code === 'ROBOT_OFFLINE' ? '로봇 연결 안 됨' : e.status === 0 && e.code !== 'BAD_BODY' ? CUT : actFail(e));
+/** 받은 범위만 보관(RECEIVED_ONLY) 알림 글: 서버가 이 판도 바로 층 지도로 올린다(승인 대기 아님 · mapping_storage) */
+const RECEIVED_SAVED = '받은 범위만 지도로 저장했습니다. 마무리 저장은 확인되지 않았습니다.';
 /** SAVED 알림 글 — 시뮬 지형은 저장 뒤 따로 만든다(terrain_status) */
 const savedText = (p: MappingProgress) => (p.terrain_id || p.terrain_status === 'READY' ? MADE
   : p.terrain_status === 'FAILED' ? '로봇으로 만든 지도를 저장했습니다. 시뮬 지형은 만들지 못했습니다.' : '로봇으로 만든 지도를 저장했습니다. 시뮬 지형은 이어서 만듭니다.');
@@ -349,14 +351,20 @@ export function useMakeMap({ floor, user, robots, places, cancel, made, approved
     told.add(`${sid}:post`); told.add(sid);
     madeRef.current(id, POST_DONE);
   }, [post, sid, saved?.map_version_id]);
+  // 저장 확인(SAVED · 받은 범위만 RECEIVED_ONLY) + 서버 판 번호 = 그 판을 바로 엶(팀장 「스캔 한 번이면 만든 지도는 앱 지도 탭에 바로」 ·
+  // Codex 12/06 18:21 VERIFY-GO2X-SCAN4 막음 1: 후처리를 기다리며 「새 지도 처리 중」 에 머물렀다). 서버는 저장할 때 이 판을 이미 층 지도로
+  // 승인했고(mapping_storage · 팀장 12/04 17:54), 다듬은 판은 후처리가 끝나면 서버가 그 위에 올린다(층 지도 칸의 처리 단계 줄이 진행을 보임)
+  // 이 화면이 진행 중으로 지켜본 세션만 바로 엶. 다시 열었을 때 보이는 지난 저장은 예전 규칙(후처리 없음 · 아직 반영 안 된 판)대로
+  const watched = useRef(new Set<string>());
+  if (prog && LIVE.has(prog.status)) watched.current.add(prog.session_id);
   useEffect(() => {
-    const id = prog?.status === 'SAVED' && prog.floor_id === floor ? prog.map_version_id : null;
-    if (post !== null) return;   // 후처리가 있으면(또는 아직 모르면) 그 결과로 엶
+    const id = (prog?.status === 'SAVED' || prog?.status === 'RECEIVED_ONLY') && prog.floor_id === floor ? prog.map_version_id : null;
     if (!id || !list || told.has(prog!.session_id)) return;
+    const v = list.find((x) => x.id === id), mine = watched.current.has(prog!.session_id);
+    if (!mine && (post !== null || prog!.status !== 'SAVED')) return;   // 지난 세션: 후처리가 있으면(또는 아직 모르면) 그 결과로 엶
     told.add(prog!.session_id);
-    const v = list.find((x) => x.id === id);
-    if (id !== approved && (!v || v.status === 'APPROVED')) madeRef.current(id, savedText(prog!));
-  }, [prog, list, approved, post]);
+    if ((mine || id !== approved) && (!v || v.status === 'APPROVED')) madeRef.current(id, prog!.status === 'SAVED' ? savedText(prog!) : RECEIVED_SAVED);
+  }, [prog, list, approved, post, floor]);
   const act = async (op: 'start' | 'save' | 'cancel' | 'pause' | 'resume') => {
     if (busy && op !== 'cancel') return;   // 취소는 저장 · 시작 답을 기다리는 중에도 보낸다(W134 · 팀장 실기 03:54)
     inflight.current++; setBusy(true); setMsg(null); setAsk(false); setDoing(op);

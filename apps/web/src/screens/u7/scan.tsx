@@ -595,7 +595,7 @@ const STAGE_NAME: Record<string, string> = { GLIM: '지도 다듬기', TOPVIEW: 
 type FloorScanGot = { rid: string; p: MappingProgress; j: MappingPostJob | null | undefined } | null | undefined;
 /** 그 층 스캔 세션 읽기(층 화면 FloorScan · 지도 탭 목록 오른쪽 칸 FloorFlow 가 같이 씀 · W158). off = 읽지 않음(지도 있는 층).
  *  undefined = 읽는 중 · null = 없음. 살아 있거나 처리 중이면 2 초마다 다시 읽음 */
-export function useFloorScan(floor: string, user: User, robots: Robot[], demo = false, off = false): FloorScanGot {
+export function useFloorScan(floor: string, user: User, robots: Robot[], demo = false, off = false, again = 0): FloorScanGot {
   const [got, setGot] = useState<{ rid: string; p: MappingProgress; j: MappingPostJob | null | undefined } | null | undefined>();
   const ids = useMemo(() => makers(user, robots, demo).map((r) => r.id).join(','), [user, robots, demo]);
   useEffect(() => {
@@ -621,7 +621,7 @@ export function useFloorScan(floor: string, user: User, robots: Robot[], demo = 
     };
     go();
     return () => { ac.abort(); clearTimeout(t); };
-  }, [floor, ids, demo, off]);
+  }, [floor, ids, demo, off, again]);
   return got;
 }
 /** 지금 스캔 중인 세션의 덧줄(걸은 시간 · 점 수) · 없으면 undefined */
@@ -662,4 +662,26 @@ function kindOf(p: MappingProgress, j: MappingPostJob | null | undefined): Floor
   // SAVED · post 없음(null): Point-LIO 길이면 아직(원본 기다림) · 옛 길이면 저장 끝
   if (p.source === 'point_lio' || p.pipeline === 'point_lio+glim') return 'processing';
   return p.map_version_id ? 'done' : 'failed';
+}
+
+/** 지도가 있는 층의 후처리 상태(Codex 12/06 18:57 VERIFY-GO2X-SCAN5 막음): PC 저장 뒤 지도 탭으로 바로 옮기면서 u7_8 의 처리 중 · 실패 안내 ·
+ *  「다시 처리」 가 사라졌다. 저장한 층 지도 위 오른쪽 아래에 u7_8 과 같은 글 · 같은 단추(data-post-fail · data-post-retry)를 둔다. 끝남 · 없음이면 그리지 않음 */
+export function FloorPost({ floor, user, robots, demo = false }: { floor: string; user: User; robots: Robot[]; demo?: boolean }) {
+  const [n, setN] = useState(0), [busy, setBusy] = useState(false), [msg, setMsg] = useState('');
+  const got = useFloorScan(floor, user, robots, demo, false, n);
+  const k = got ? kindOf(got.p, got.j) : 'none', j = got?.j;
+  const post = got && (got.p.status === 'SAVED' || got.p.status === 'RECEIVED_ONLY');
+  if (!got || !post || (k !== 'processing' && k !== 'failed')) return null;
+  const retry = async () => {
+    if (busy) return; setBusy(true); setMsg('');
+    try { await api.slamPostRetry(got.rid, got.p.session_id); setN((x) => x + 1); }
+    catch (e) { setMsg((e as ApiFail).message); }
+    finally { setBusy(false); }
+  };
+  return <div className="g dk" style={{ position: 'absolute', left: '24px', bottom: '24px', zIndex: 3, maxWidth: '460px', padding: '16px 18px', borderRadius: '14px', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '10px' }} data-floor-post={k}>
+    <span style={{ fontSize: '13.5px', fontWeight: 700 }}>새 지도 처리 중 · {j ? postLine(j) : POST_WAIT}</span>
+    {(j?.state === 'FAILED' || postUnpublished(j)) && <span role="alert" style={{ fontSize: '12.5px', color: '#ff4d4f', textAlign: 'right' }} data-post-fail>{postFail(j!)}</span>}
+    {j?.state === 'FAILED' && <div className="btnp" style={{ height: '42px', padding: '0 18px', fontSize: '14px' }} role="button" tabIndex={0} aria-disabled={busy || undefined} data-post-retry onClick={retry}>다시 처리</div>}
+    {!!msg && <span role="alert" style={{ fontSize: '12.5px', color: '#ff4d4f' }} data-post-msg>{msg}</span>}
+  </div>;
 }
