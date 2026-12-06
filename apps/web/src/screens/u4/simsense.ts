@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import type { MapVersion } from '../../../../contracts/ts';
 import type { DriveFeed } from '../../drivemedia';
 import { Accum } from '../../lidaracc';
-import { DEPTH_V2_CH, RETRY_MS, closedText, driveMediaUrl, noteRx } from '../../drivemedia';
+import { DEPTH_V2_CH, RETRY_MS, SIM_LIDAR_RX, closedText, driveMediaUrl, noteRx } from '../../drivemedia';
 import { CAM_FOV, camPose, probe, shot, site, siteKey, type Site } from './simcam';
 
 export type At = { x: number; y: number; yaw: number };
@@ -208,12 +208,11 @@ export function lidarStep(st: LidarTick, s: Site, q: At, scan: (s: Site, q: At) 
   return a;
 }
 /** 시뮬 · 데모 라이다 칸: 잰 점을 쌓은 frame odom 판(자리 z = 바닥 + 0.3 · lidar3d FLOOR_DZ 와 짝). 현장 3D 가 없으면 null */
-/** serverLive = 서버 시뮬 라이다(lidar_link 2 Hz)가 이미 들어와 센서 흐름 「받는 값」 을 세는 중: 그때는 화면에서 잰 판을 세지 않음(한 칸에 두 흐름을 더해 3.9 Hz 로 보이지 않게 · 장부 R30 격리 K-06) */
-export function useSimLidar(v: MapVersion | null | undefined, at: At | null, on: boolean, robot: string, serverLive = false): DriveFeed | null {
-  const srv = useRef(serverLive); srv.current = serverLive;
+/** 센서 흐름 「받는 값」 = 화면에서 잰 판(SIM_LIDAR_RX · 그리는 점군 갱신). 서버 시뮬 라이다(lidar_link)와 다른 칸이라 두 흐름을 더하지 않고, 서버 판이 멈춰도 그리는 동안 값이 남음(장부 R30 Codex 막음 2) */
+export function useSimLidar(v: MapVersion | null | undefined, at: At | null, on: boolean, robot: string): DriveFeed | null {
   const [f, setF] = useState<DriveFeed | null>(null), cam = useRef<THREE.PerspectiveCamera | null>(null), st = useRef<LidarTick>({ last: null, acc: null, n: 0 });
   const has = useSiteTick(v, at, on, LIDAR_MS, (s, q) => {
-    const a = lidarStep(st.current, s, q, (s2, q2) => lidarScan(s2, q2, cam.current ??= new THREE.PerspectiveCamera()), robot ? (k) => { if (!srv.current) noteRx(robot, 'lidar', k); } : undefined);
+    const a = lidarStep(st.current, s, q, (s2, q2) => lidarScan(s2, q2, cam.current ??= new THREE.PerspectiveCamera()), robot ? (k) => noteRx(robot, SIM_LIDAR_RX, k) : undefined);
     if (!a) return;   // 못 잼 = 판 그대로
     setF(live({ xyz: a.xyz, n: a.n, ver: a.ver, frame: 'odom', pose: { x: q.x, y: q.y, z: s.z + 0.3, yaw: q.yaw } }));
   });

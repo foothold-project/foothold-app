@@ -1815,7 +1815,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const simBody = r.sim === true && simMedia.on && (can || see), l0 = b.loc;
   const at = l0 && l0.x != null && l0.y != null && l0.yaw != null ? { x: l0.x, y: l0.y, yaw: l0.yaw } : null;
   // 깊이는 칸이 닫혀도 재어 센서 흐름 「깊이」 에 실제 주기(12/03 조정 04:14 · 옛: 깊이 칸일 때만 → 「실기에서만」)
-  const simLidar = useSimLidar(simBody ? b.v : null, at, simBody, r.id, fs.lidar.state === 'live'), simDepth = useSimDepth(simBody ? b.v : null, at, simBody, r.id);
+  const simLidar = useSimLidar(simBody ? b.v : null, at, simBody, r.id), simDepth = useSimDepth(simBody ? b.v : null, at, simBody, r.id);
   const stacked = useLidarAccum(fs.lidar, r.id, shown?.wxyz), lidarFeed = simLidar ?? stacked;   // 몸 기울기로 세움(b9c8e7669) · 우클릭 까닭은 lidarPick(1a34eaa2f)
   // 지도 없는 로봇(팀장 12/05 22:00 · PC · 폰 같게): 지도 칸 = 우리 격자 바닥 빈 3D 공간에 Go2 모형(받은 자세) · 라이다 점 · 우클릭 목표는 라이다 칸과 같은 길
   const map3d = map ?? <div className="mapv" data-u4-map3d data-u4-big={view === 'map' ? 'map' : undefined} data-u4-livesplat={liveSplat ? liveSplat.byteLength / 32 : undefined} data-u4-livemesh={liveMesh ? liveMesh.byteLength : undefined}>{<Lidar feed={lidarFeed} compact={view !== 'map'} sim={!!r.sim} go2={shown} same goal={lidarPick} splat={liveSplat} wire={liveMesh} />}</div>;
@@ -2006,6 +2006,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     gone: () => setHand(false) });
   const handBusy = handFlow.busy || !!handFlow.wait;   // 시작 기다림(MS51)도 창을 닫지 않음
   useEffect(() => { if (!endAsk && !handBusy) setHand(false); }, [endAsk, handBusy]);
+  // 받을 로봇 창이 닫히면(바깥 누름 · 넘김 끝 · 뒤로) 카드 진입 표시도 지움: 남으면 다음 끝내기 창 길의 「뒤로」 가 끝내기 창까지 닫음(장부 C14 Codex 막음 1)
+  useEffect(() => { if (!hand) handFromCard.current = false; }, [hand]);
   const handGo = (to: HandRow) => { setHandWhy(''); handFlow.go(to, rt.get(r.id).lease); };
   // 회수로 쥔 조종권(서버 lease_actions return)은 조종이 막혀도(서버 조종 허용 꺼짐 · 빌린 실기) 「조종 끝내기」 로 돌려줄 수 있다(옛 돌려주기 단추와 같게)
   const backable = mine && leaseNow(r) === 'return';
@@ -2308,7 +2310,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
           <button type="button" className="btnp" onClick={() => endWith('resume')} data-u4-end="resume">{END_RESUME}</button>
           {returnOp.on && <button type="button" className="fld" onClick={() => endWith('return')} data-u4-end="return">{END_HOME}</button>}
           {/* W108 임무 넘기기(옛 「임무 취소」 자리 · 시안 s6_hand_choose) */}
-          <button type="button" className="fld" disabled={!!handoverOff()} onClick={() => { setHandWhy(''); setHand(true); }} data-u4-end="handover">{HAND_GO}</button>
+          <button type="button" className="fld" disabled={!!handoverOff()} onClick={() => { handFromCard.current = false; setHandWhy(''); setHand(true); }} data-u4-end="handover">{HAND_GO}</button>
         </div>
         {handoverOff() && <p className="hwhy" role="status" data-hand-off>{HAND_OFF}</p>}
       </div></>}
