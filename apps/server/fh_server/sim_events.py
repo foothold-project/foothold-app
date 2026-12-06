@@ -4,7 +4,7 @@
 
 고르기 (pick)
 - 운영일 = 현장 벽시계로 주간 교대 시각 (shift_change_times[0], 정본 07:00) 부터 다음 날 같은 시각까지. 교대가 없으면 자정.
-- 그날의 임무 = 시뮬 로봇의 확정 칸 (CONFIRMED, 예행 이력 아님, 대신 맡기 칸 아님). 실기 (simulation false · Go2 X) 칸은
+- 그날의 임무 = 근무조 (shift_crew) 시뮬 로봇의 확정 칸 (CONFIRMED, 예행 이력 아님, 대신 맡기 칸 아님). 실기 (simulation false · Go2 X) 칸은
   세지도 고르지도 않는다.
 - 칸마다 sha256(씨앗:운영일:칸 id) 의 앞 4 바이트를 0~1 로 보아 비율보다 작으면 고른다 (칸마다 따로 정해지는 약 10 %).
   같은 씨앗 · 같은 칸이면 같은 결정 · 같은 종류 · 같은 시점 (재현). 종류는 같은 해시의 다른 바이트로 무게를 둔다 (KINDS).
@@ -166,11 +166,12 @@ def params(kind, n, settings):
 
 
 def day_slots(factory, org_id, start, end):
-    """[slot_id] 그날의 시뮬 임무 칸 (대신 맡기 칸 빼고)."""
+    """[slot_id] 그날의 근무조 (shift_crew) 시뮬 임무 칸 (대신 맡기 칸 빼고). 조 없는 고정 시뮬 (무너진 집 K-18 · 장애물
+    경기장 K-10, shift.fixed_sim) 은 대신 맡을 로봇이 없어 뺀다 (12/07 07:14: K-10 FALL 뒤 넘어진 채 관절 71 °C)."""
     with factory() as db:
         ids = set(db.scalars(select(ScheduleSlot.id).join(Robot, (Robot.org_id == ScheduleSlot.org_id)
             & (Robot.id == ScheduleSlot.robot_id)).where(ScheduleSlot.org_id == org_id, ScheduleSlot.kind == 'CONFIRMED',
-            ScheduleSlot.sim_history.is_(False), Robot.simulation.is_(True),
+            ScheduleSlot.sim_history.is_(False), Robot.simulation.is_(True), Robot.shift_crew.is_not(None),
             ScheduleSlot.start_at >= start, ScheduleSlot.start_at < end)))
     subs = {substitute_slot_id(i) for i in ids}
     return sorted((i for i in ids if i not in subs), key=str)

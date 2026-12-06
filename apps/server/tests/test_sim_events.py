@@ -100,6 +100,7 @@ def test_day_slots_leave_out_real_robots_substitutes_and_history(seeded):
     start = datetime(2026, 12, 3, 7, 0, tzinfo=KST)
     with DBSession(engine) as db:
         db.get(Robot, seeded['robots']['mine']).simulation = True
+        db.get(Robot, seeded['robots']['mine']).shift_crew = 'DAY'  # 근무조 순찰 로봇 (사건 후보)
         db.get(Robot, seeded['robots']['theirs']).simulation = False  # 실기 (Go2 X 자리)
         rows = {}
         for key, robot, extra in (('sim', 'mine', {}), ('real', 'theirs', {}), ('history', 'mine', dict(sim_history=True))):
@@ -116,6 +117,31 @@ def test_day_slots_leave_out_real_robots_substitutes_and_history(seeded):
         sim_id = rows['sim'].id
     factory = sessionmaker(engine, expire_on_commit=False)
     assert sim_events.day_slots(factory, seeded['org'], start, start + timedelta(days=1)) == [sim_id]
+    engine.dispose()
+
+
+def test_day_slots_leave_out_fixed_sims_without_a_crew(seeded):
+    """12/07 07:14: 고정 시뮬 (무너진 집 K-18 · 장애물 경기장 K-10, shift_crew 없음) 은 대신 맡을 로봇이 없어 사건 (FALL 등)
+    을 넣으면 넘어진 채 관절이 오른다 (K-10 06:52 71 °C). 사건은 인계가 되는 근무조 (shift_crew) 순찰 로봇 칸에서만 고른다."""
+    good = synthetic_assignment(seeded)
+    scenario = dict(scenario_id=UUID(good['scenario_id']), scenario_version=good['scenario_version'])
+    engine = create_engine(seeded['urls']['migrate'])
+    start = datetime(2026, 12, 7, 7, 0, tzinfo=KST)
+    with DBSession(engine) as db:
+        fixed, crew = db.get(Robot, seeded['robots']['mine']), db.get(Robot, seeded['robots']['theirs'])
+        fixed.simulation, fixed.shift_crew = True, None    # 고정 시뮬 상시 걷기 (shift.fixed_sim)
+        crew.simulation, crew.shift_crew = True, 'NIGHT'   # 근무조 순찰 로봇
+        assert shift.fixed_sim(fixed)
+        rows = {}
+        for key, robot in (('fixed', 'mine'), ('crew', 'theirs')):
+            rows[key] = ScheduleSlot(org_id=seeded['org'], robot_id=seeded['robots'][robot], kind='CONFIRMED',
+                start_at=start + timedelta(hours=1), end_at=start + timedelta(hours=1, minutes=80),
+                memo=shift.FIXED_MEMO if key == 'fixed' else key, created_by=seeded['users']['one'], **scenario)
+            db.add(rows[key])
+        db.commit()
+        crew_id = rows['crew'].id
+    factory = sessionmaker(engine, expire_on_commit=False)
+    assert sim_events.day_slots(factory, seeded['org'], start, start + timedelta(days=1)) == [crew_id]
     engine.dispose()
 
 
