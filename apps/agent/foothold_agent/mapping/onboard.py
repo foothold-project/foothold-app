@@ -529,6 +529,8 @@ class OnboardRuntime(MappingRuntime):
         z=body['z']
         if self.core.session_id is None:
             return x,y,yaw
+        if self.final_received:   # GLIM 최종 판은 바닥 맞춤 · 다리 기울기 없이 원점만 (rebuild_step 누적기, Codex VERIFY-MAPTAB3)
+            return self.core.anchor_pose(x,y,yaw) if hasattr(self.core,'anchor_pose') else (x,y,yaw)
         legtilt=getattr(self.core,'legtilt',None)
         if legtilt is not None:
             x,y,z=legtilt.position((x,y,z))   # 다리 odom 기울기로 바로잡은 지도와 같은 자리 (legtilt.py)

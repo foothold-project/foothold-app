@@ -90,3 +90,50 @@ def test_progress_odom_turned_90_uses_the_scan_frame(tmp_path):
         assert abs(odom['x'] - 1) < 1e-6 and abs(odom['y']) < 1e-6
     finally:
         close_runtime(rt)
+
+
+def test_glim_final_odom_matches_final_map_after_leveling(tmp_path):
+    """Codex VERIFY-MAPTAB3 막음 재현: 18° 바닥 보정 (LEVELED) 뒤 GLIM 최종 판 자세 (10.21, 5.31, 0°).
+    최종 누적기는 바닥 맞춤 없이 원점만 쓰므로 진행 · 저장 odom 도 그 자리 (0, 0) 여야 한다 (전에는 0.262 m 어긋남)"""
+    import json
+    import numpy as np
+    from test_slam_mapping import runtime, configure_dump, own_services, finish_dump, command, pose, cloud, FRONTEND, CLOUD
+    from test_mapping_level import tilted
+    rt = runtime(tmp_path)
+    rt.env['FH_MAPPING_LEVEL'] = 'true'
+    configure_dump(rt, tmp_path)
+    sent = []
+    def request(session, suffix, data):
+        if suffix == 'bundle':
+            sent.append(json.loads(data))
+            return {'session_id': session, 'status': 'SAVED'}
+        return {'accepted': True}
+    rt.request = request
+    try:
+        rt.online = True
+        cmd = command()
+        rt.command(cmd); rt.step()
+        own_services(rt)
+        pts, _ = tilted(np.random.default_rng(43), 18., axis=(1., 1., 0.), n=9000)
+        for i, xyz in enumerate(np.array_split(pts, 8), 1):
+            rt.receive(FRONTEND, pose(stamp=i))
+            rt.receive(CLOUD, cloud(xyz, stamp=i))
+            rt.step()
+        assert rt.core.leveler.state == 'LEVELED'
+        rt.command(command('save', cmd)); rt.step()
+        finish_dump(rt, [[10., 4., .3], [11., 4., .3], [10., 5., .3]], z=.3, xy=(10.21, 5.31))
+        for _ in range(20):
+            rt.step()
+            for future in (rt.report_future, rt.save_future):
+                if future is not None:
+                    future.result(timeout=5)
+            if sent:
+                break
+        assert rt.source.source == 'glim' and rt.final_received and sent
+        odom = rt.report_body()[0]['odom']
+        grid = rt.core.robot
+        for got in (odom, sent[0]['odom']):
+            assert math.dist((got['x'], got['y']), grid[:2]) < 1e-6
+            assert abs(math.remainder(got['yaw'] - grid[2], math.tau)) < 1e-6
+    finally:
+        rt.close()

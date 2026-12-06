@@ -92,7 +92,7 @@ def own_services(rt):
     rt.services.pointlio_active=True
 
 
-def finish_dump(rt,points, *, z=.3, translation=(0,0,0), confirm_stopped=True):
+def finish_dump(rt,points, *, z=.3, translation=(0,0,0), confirm_stopped=True, xy=(0,0)):
     from foothold_agent.mapping.glim_dump import write_json
     path=rt.dump.path
     dump=path/'dump';dump.mkdir()
@@ -100,7 +100,7 @@ def finish_dump(rt,points, *, z=.3, translation=(0,0,0), confirm_stopped=True):
     (dump/'graph.txt').write_text('num_submaps: 1\nnum_all_frames: 1\nnum_matching_cost_factors: 0\n')
     for name in ('graph.bin','values.bin'):(dump/name).write_bytes(b'fake serialized graph')
     for name in ('traj_imu.txt','traj_lidar.txt','odom_imu.txt','odom_lidar.txt'):
-        (dump/name).write_text(f'4.000000000 0 0 {z} 0 0 0 1\n')
+        (dump/name).write_text(f'4.000000000 {xy[0]} {xy[1]} {z} 0 0 0 1\n')
     sub=dump/'000000';sub.mkdir()
     x,y,tz=translation
     identity='1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1\n'
