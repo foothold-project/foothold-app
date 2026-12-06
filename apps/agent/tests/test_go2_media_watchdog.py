@@ -84,8 +84,51 @@ def test_silent_lidar_stall_reopens_only_the_lidar_reader(with_bus, caplog):
 
 def frames(src):
     seen = []
-    src.convert_camera = lambda received, data, record: seen.append(received)
+    src.convert_camera = lambda received, data, record, fence=None: seen.append(received)
     return seen
+
+
+@pytest.mark.parametrize('fast', [False, True])
+def test_follow_fence_is_sampled_before_sdk_acquisition(monkeypatch, fast):
+    old_started, old_return, new_return = (threading.Event() for _ in range(3))
+    calls = []
+    tokens = [None]
+
+    def sample():
+        calls.append(True)
+        if len(calls) == 1:
+            old_started.set()
+            assert old_return.wait(2.)
+        else:
+            assert new_return.wait(2.)
+        return 0, b'camera reply'
+
+    src = source(lambda *_: NS(GetImageSample=sample), NS(video_lock=threading.Lock()))
+    src.fast_camera = fast
+    src.follow_capture = lambda: tokens[0]
+    monkeypatch.setattr(media, 'video', lambda data, **kw: (dict(t='media.video'), None))
+    worker = threading.Thread(target=src.camera, daemon=True)
+    encoder = threading.Thread(target=src.encode_camera, daemon=True) if fast else None
+    worker.start()
+    if encoder:
+        encoder.start()
+    try:
+        assert old_started.wait(2.)
+        tokens[0] = str(uuid4())
+        old_return.set()
+        assert wait_for(lambda: (src.sample('rgb') or (0, {}))[1].get('seq') == 1)
+        assert 'follow_fence' not in src.sample('rgb')[1]
+        new_return.set()
+        assert wait_for(lambda: (src.sample('rgb') or (0, {}))[1].get('follow_fence') == tokens[0])
+        tokens[0] = None
+        assert 'follow_fence' not in src.sample('rgb')[1]
+    finally:
+        src.close()
+        old_return.set()
+        new_return.set()
+        worker.join(2.)
+        if encoder:
+            encoder.join(2.)
 
 
 def test_camera_failing_without_exceptions_opens_a_new_video_client(caplog):

@@ -151,9 +151,8 @@ def test_detector_drops_tracking_metadata_when_inference_outlives_the_frame(monk
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize('stale', ['capture', 'relay'])
+@pytest.mark.parametrize('stale', ['fence', 'relay', 'depth'])
 def test_fresh_scan_skips_delayed_old_rgb(stale):
-    from datetime import datetime, timedelta, timezone
     from types import SimpleNamespace
 
     async def scenario():
@@ -161,24 +160,25 @@ def test_fresh_scan_skips_delayed_old_rgb(stale):
         detect = D.Detect(_Relay(), engine)
         requested = asyncio.Event()
         detect.wake = requested.set
-        asked = asyncio.create_task(detect.boxes(RID, '사람', fresh_capture=True))
+        asked = asyncio.create_task(detect.boxes(RID, '사람', capture_fence='new'))
         try:
             await requested.wait()
             now = time.monotonic()
-            capture = datetime.now(timezone.utc)
-            age = timedelta(seconds=1)
             received_at = now - 1 if stale == 'relay' else now
-            captured_at = capture - age if stale == 'capture' else capture
             original = dict(label='사람', m=3.)
             detect.found[RID] = now, dict(boxes=[original], rgb_received_at=received_at,
-                                          captured_at=captured_at.isoformat(), rgb_source='d435i_rgb'), None
+                                          follow_fence='old' if stale == 'fence' else 'new',
+                                          rgb_source='d435i_rgb', paired_depth=stale != 'depth'), None
             await asyncio.sleep(.08)
+            if stale == 'depth':
+                assert await asyncio.wait_for(asked, .5) == ([dict(original, m=None)], 'd435i_rgb')
+                return
             assert not asked.done()
 
             latest = dict(label='사람', m=2.)
             detect.found[RID] = time.monotonic(), dict(boxes=[latest], rgb_received_at=time.monotonic(),
-                                                        captured_at=datetime.now(timezone.utc).isoformat(),
-                                                        rgb_source='d435i_rgb'), None
+                                                        follow_fence='new',
+                                                        rgb_source='d435i_rgb', paired_depth=True), None
             assert await asyncio.wait_for(asked, .5) == ([latest], 'd435i_rgb')
         finally:
             asked.cancel()

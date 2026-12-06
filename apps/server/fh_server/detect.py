@@ -13,7 +13,6 @@ Voice go_to (agent_voice.goal_to) reads target() here: the freshest box of that 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import base64
-from datetime import datetime, timezone
 import functools
 import json
 import logging
@@ -35,6 +34,7 @@ INFER_TIMEOUT = 2.
 RESTARTS = 3
 GOAL_WAIT_S = 1.5  # go_to: how long to wait for one detection made after the words arrived
 FOLLOW_FRAME_MAX_AGE_S = .5  # from relay receipt to detection result
+FOLLOW_DEPTH_PAIR_S = .25  # RGB and metric depth receipts must describe the same recent scene
 # Backends (FH_DETECT_BACKEND, 팀장 12/06 02:47 · BENCH-1206): rfdetr (default) = RF-DETR-S, COCO 80 classes, CUDA
 # graph, Apache-2.0; yoloe = YOLOE-26s with the English prompts of VOCAB (AGPL-3.0, the detect-2216 path, kept as the
 # alternative). Either way a voice go_to whose name the running detector does not know asks OWLv2-B (FH_DETECT_OWL,
@@ -124,7 +124,7 @@ class Engine:
         return meta
 
     def infer(self, rgb, width, height, source, depth=None, low=None, high=None, query=None,
-              *, track_key=None, track_at=None):
+              *, track_key=None, track_at=None, track_depth=False):
         """query: (korean, english) for OWLv2 on this picture as well, or None."""
         timer = threading.Timer(INFER_TIMEOUT, self.stop)
         timer.start()
@@ -132,7 +132,7 @@ class Engine:
             blobs = [rgb] + ([depth] if depth else [])
             write_message(self.proc.stdin, dict(width=width, height=height, source=source, depth=bool(depth),
                                                 low=low, high=high, query=list(query) if query else None,
-                                                track_key=track_key, track_at=track_at), blobs)
+                                                track_key=track_key, track_at=track_at, track_depth=track_depth), blobs)
             meta, _ = read_message(self.proc.stdout)
         finally:
             timer.cancel()
@@ -228,15 +228,6 @@ def mark_followed(boxes, followed):
         match['follow'] = True
 
 
-def rgb_after(header, received_since, captured_since):
-    """Exclude pictures captured or already in the relay when a fresh scan was requested."""
-    try:
-        return (header['rgb_received_at'] >= received_since
-                and datetime.fromisoformat(header['captured_at']) >= captured_since)
-    except (KeyError, TypeError, ValueError):
-        return False
-
-
 class Detect:
     def __init__(self, relay, engine):
         self.relay, self.engine = relay, engine
@@ -246,6 +237,7 @@ class Detect:
         self.task = None
         self.last = {}       # rid -> (monotonic of last run, (epoch, seq) of the rgb used)
         self.found = {}      # rid -> (monotonic, header, query name or None) of the last published boxes
+        self.capture_fences = {}  # rid -> requested post-handover acquisition fence
         self.queries = {}    # rid -> (korean, english, monotonic until): go_to name for OWLv2 on the next pictures
         self.asked = {}      # rid -> (korean, monotonic until): go_to name shown even when not in engine.shown
         self.wanted = {}     # rid -> monotonic until which a voice go_to keeps detection on without a viewer
@@ -287,13 +279,12 @@ class Detect:
         point = body_point(best, source)
         return ('ok', point, best) if point else ('no_depth', None, best)
 
-    async def boxes(self, rid, name, *, fresh_capture=False):
+    async def boxes(self, rid, name, *, capture_fence=None):
         """Every box named name in the first detection made after this call (waits up to GOAL_WAIT_S):
-        (boxes, rgb_source), ([], None) when not seen. fresh_capture also requires new RGB input."""
+        (boxes, rgb_source), ([], None) on timeout. A fence requires an RGB picture acquired after the agent got it."""
         if self.off:
             return [], None
         asked = time.monotonic()
-        captured_since = datetime.now(timezone.utc) if fresh_capture else None
         query = name not in self.engine.labels
         if query and not (self.engine.owl and name in PROMPTS):
             return [], None      # no OWLv2 configured: the detector cannot name it
@@ -301,14 +292,21 @@ class Detect:
             self.queries[rid] = name, PROMPTS[name], asked + GOAL_WAIT_S + 1
         self.asked[rid] = name, asked + GOAL_WAIT_S + 1
         self.wanted[rid] = asked + GOAL_WAIT_S + 1
+        if capture_fence:
+            self.capture_fences[rid] = capture_fence
+        else:
+            self.capture_fences.pop(rid, None)
         self.wake()
         end = asked + GOAL_WAIT_S
         while time.monotonic() < end:
             found = self.found.get(rid)
             if (found is not None and found[0] >= asked and (not query or found[2] == name)
-                    and (captured_since is None or rgb_after(found[1], asked, captured_since))):
+                    and (not capture_fence or (found[1].get('follow_fence') == capture_fence
+                                              and found[1]['rgb_received_at'] >= asked))):
                 boxes = [b for b in found[1]['boxes'] if b['label'] == name]
-                if boxes:
+                if capture_fence and not found[1].get('paired_depth', False):
+                    boxes = [dict(b, m=None) for b in boxes]
+                if boxes or capture_fence:
                     return boxes, found[1].get('rgb_source')
                 if time.monotonic() - asked > .5:   # one fresh picture without it is enough
                     break
@@ -356,18 +354,24 @@ class Detect:
     async def convert(self, rid, rgb, stamp, received_at):
         depth = self.relay.latest.get((rid, 'depth'))
         args = (base64.b64decode(rgb['jpeg']), rgb['width'], rgb['height'], rgb.get('source'))
+        paired_depth = False
         if (depth is not None and stamp - depth[0] <= FRESH and depth[1].get('t') == 'media.video'
                 and depth[1].get('depth_min_m') is not None):
             args += (base64.b64decode(depth[1]['jpeg']), depth[1]['depth_min_m'], depth[1]['depth_max_m'])
+            paired_depth = abs(received_at - depth[0]) <= FOLLOW_DEPTH_PAIR_S
         self.last[rid] = stamp, (rgb['epoch'], rgb['seq'])
         query = self.queries.get(rid)
         if query is not None and query[2] < stamp:
             del self.queries[rid]
             query = None
         name, until = self.asked.get(rid, (None, 0.))
+        requested = self.capture_fences.get(rid)
+        marked = getattr(self.relay, 'rgb_fences', {}).get(rid)
+        fence = marked[2] if marked and marked[:2] == (rgb['epoch'], rgb['seq']) else None
         infer_options = dict(query=query[:2] if query else None)
-        if name == '사람' and until >= stamp and stamp - received_at <= FOLLOW_FRAME_MAX_AGE_S:
-            infer_options.update(track_key=(rid, rgb.get('source'), rgb['epoch']), track_at=received_at)
+        if (name == '사람' and until >= stamp and stamp - received_at <= FOLLOW_FRAME_MAX_AGE_S
+                and (requested is None or requested == fence)):
+            infer_options.update(track_key=(rid, rgb.get('source'), rgb['epoch']), track_at=received_at, track_depth=paired_depth)
         try:
             meta = await asyncio.get_running_loop().run_in_executor(
                 self.executor, functools.partial(self.engine.infer, *args, **infer_options))
@@ -382,6 +386,7 @@ class Detect:
         name, until = self.asked.get(rid, (None, 0.))
         if name is not None and until < stamp:
             del self.asked[rid]
+            self.capture_fences.pop(rid, None)
             name = None
         boxes = [b for b in meta.get('boxes', []) if b.get('label') in self.engine.shown or
                  (b.get('label') == name and name is not None)][:32]
@@ -396,7 +401,9 @@ class Detect:
         header = dict(t='media.detect', version='media/1', robot=rid, epoch=rgb['epoch'], episode_id=None,
                       channel=CHANNEL, source=source, seq=rgb['seq'], captured_at=rgb['captured_at'],
                       width=rgb['width'], height=rgb['height'], ms=float(meta.get('ms') or 0.), boxes=boxes)
-        self.found[rid] = time.monotonic(), dict(header, rgb_source=rgb.get('source'), rgb_received_at=received_at), query and query[0]
+        private = dict(header, rgb_source=rgb.get('source'), rgb_received_at=received_at, follow_fence=fence,
+                       paired_depth=paired_depth)
+        self.found[rid] = time.monotonic(), private, query and query[0]
         # Tracking features stay inside the detector and voice follow.
         public_boxes = [{key: value for key, value in box.items() if key not in ('appearance', 'track')} for box in boxes]
         self.relay.publish((rid, CHANNEL), {**header, 'boxes': public_boxes})

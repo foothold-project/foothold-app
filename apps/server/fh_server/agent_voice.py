@@ -570,8 +570,15 @@ async def follow(realtime, rid, peer, previous):
                 return C.AgentVoiceCommandResult(delivered=False, reason='remote_active')
             return lease_id
         lease_ref = realtime.__dict__['voice_stop_refs'][rid]
-        # A photograph from before handover can describe a person who has already left.
-        sample, why = await wait_follow_frame(detect.boxes(rid, FOLLOW_NAME, fresh_capture=True),
+        why = interrupted(lease_ref, lease_id)
+        if why:
+            return C.AgentVoiceCommandResult(delivered=False, reason=why)
+        # The agent tags only acquisitions it starts after observing this challenge.
+        fence = str(uuid4())
+        capture = C.AgentFollowCapture(lease_id=lease_id, fence=fence).model_dump(mode='json')
+        if not realtime.put(peer, capture):
+            return C.AgentVoiceCommandResult(delivered=False, reason='refused')
+        sample, why = await wait_follow_frame(detect.boxes(rid, FOLLOW_NAME, capture_fence=fence),
                                               lambda: interrupted(lease_ref, lease_id))
         if why:
             return C.AgentVoiceCommandResult(delivered=False, reason=why)
@@ -584,7 +591,7 @@ async def follow(realtime, rid, peer, previous):
         realtime.apply(realtime.arbiter.cmd(rid, voice, lease_id, r.holder.seq + 1, [0, 0, 0]))
         started = True
         background(realtime, follow_loop(realtime, rid, peer, voice, previous, lease_id, detect, tracked, point,
-                                         loop.time(), reservation, remote_generation))
+                                         loop.time(), reservation, remote_generation, fence))
         return C.AgentVoiceCommandResult(delivered=True, reason='voice')
     finally:
         if not started and follows.get(rid) is reservation:
@@ -594,7 +601,7 @@ async def follow(realtime, rid, peer, previous):
 
 
 async def follow_loop(realtime, rid, peer, voice, previous, lease_id, detect, tracked, point, seen_at, reservation,
-                      remote_generation):
+                      remote_generation, fence):
     from .leases import LeaseError
     arbiter = realtime.arbiter
     r = arbiter.robot(rid)
@@ -687,7 +694,7 @@ async def follow_loop(realtime, rid, peer, voice, previous, lease_id, detect, tr
                             break
                         sent_at, sent_to = now, where
             # 탐지 기다림 (최대 1.5 s) 도중에도 STOP · 조종권 바뀜 · 다른 명령 · 놓친 시간 넘김을 바로 본다 (Codex 05:40 막음 3)
-            asking = asyncio.ensure_future(detect.boxes(rid, FOLLOW_NAME))
+            asking = asyncio.ensure_future(detect.boxes(rid, FOLLOW_NAME, capture_fence=fence))
             while not asking.done() and mine() and loop.time() - seen_at < FOLLOW_LOST_S:
                 if loop.time() - seen_at >= FOLLOW_HOLD_S:
                     hold_position()
@@ -716,8 +723,8 @@ async def follow_loop(realtime, rid, peer, voice, previous, lease_id, detect, tr
             gone = loop.time() - seen_at
             # Once the visible people no longer support a unique track, a later singleton
             # can be a bystander who stayed behind. End this follow without picking again.
-            identity_lost = identity_lost or (bool(boxes) and box is None)
-            if identity_lost or gone >= FOLLOW_HOLD_S:
+            identity_lost = identity_lost or (box is None and any(b.get('m') is not None for b in boxes))
+            if source is not None or identity_lost or gone >= FOLLOW_HOLD_S:
                 hold_position()
             if gone >= FOLLOW_LOST_S:
                 why = 'lost'

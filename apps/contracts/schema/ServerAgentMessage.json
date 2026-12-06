@@ -266,6 +266,35 @@
       "title": "AgentFieldApproval",
       "type": "object"
     },
+    "AgentFollowCapture": {
+      "additionalProperties": false,
+      "description": "Arm the front camera for a new acquisition under the confirmed follow lease.",
+      "properties": {
+        "fence": {
+          "format": "uuid",
+          "title": "Fence",
+          "type": "string"
+        },
+        "lease_id": {
+          "format": "uuid",
+          "title": "Lease Id",
+          "type": "string"
+        },
+        "t": {
+          "const": "follow.capture",
+          "default": "follow.capture",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "lease_id",
+        "fence"
+      ],
+      "title": "AgentFollowCapture",
+      "type": "object"
+    },
     "AgentGait": {
       "additionalProperties": false,
       "properties": {
@@ -1888,6 +1917,7 @@
       "action": "#/$defs/AgentAction",
       "cmd": "#/$defs/AgentCommand",
       "field_approval": "#/$defs/AgentFieldApproval",
+      "follow.capture": "#/$defs/AgentFollowCapture",
       "gait": "#/$defs/AgentGait",
       "goal": "#/$defs/AgentGoal",
       "goal.auth": "#/$defs/AgentGoalAuth",
@@ -1925,6 +1955,9 @@
     },
     {
       "$ref": "#/$defs/AgentUnlock"
+    },
+    {
+      "$ref": "#/$defs/AgentFollowCapture"
     },
     {
       "$ref": "#/$defs/AgentServerPing"

@@ -78,6 +78,38 @@ def test_odom_pose_needs_both_fresh_topics():
     assert odom_pose(odom()) is None
 
 
+def test_follow_capture_is_scoped_to_the_current_unlocked_lease(g):
+    from uuid import uuid4
+
+    token = str(uuid4())
+    assert g.session.follow_rgb_fence() is None
+    g.frame('follow.capture', lease_id='previous-lease', fence=token)
+    assert g.session.follow_rgb_fence() is None
+    g.frame('follow.capture', lease_id='fake-lease', fence=token)
+    assert g.session.follow_rgb_fence() == token
+    g.frame('stop', stop_ref=99, by_user_id=None)
+    assert g.session.follow_rgb_fence() is None
+    g.frame('follow.capture', lease_id='fake-lease', fence=str(uuid4()))
+    assert g.session.follow_rgb_fence() is None
+
+
+def test_remote_release_does_not_rearm_an_old_follow_capture(g, monkeypatch):
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    token = str(uuid4())
+    g.frame('follow.capture', lease_id='fake-lease', fence=token)
+    assert g.session.follow_rgb_fence() == token
+    held = [True]
+    remote = SimpleNamespace(snapshot=lambda: (held[0],), hand_recent=lambda _: held[0])
+    monkeypatch.setattr(g.session.feedback, 'remote', remote, raising=False)
+    g.session._finish()
+    held[0] = False
+    g.session._finish()
+    g.frame('follow.capture', lease_id='fake-lease', fence=token)
+    assert g.session.follow_rgb_fence() is None
+
+
 @pytest.mark.parametrize('policy', ['factory', 'start', 'ame2'])
 def test_straight_goal_turns_then_drives_and_arrives(g, policy):
     g.policy[0] = policy

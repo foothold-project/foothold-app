@@ -77,7 +77,7 @@ class _People:
     def __init__(self, frames):
         self.frames, self.asked, self.follow = list(frames), [], {}
 
-    async def boxes(self, rid, name, *, fresh_capture=False):
+    async def boxes(self, rid, name, *, capture_fence=None):
         import asyncio
         self.asked.append(name)
         await asyncio.sleep(.05)
@@ -144,7 +144,7 @@ class _Scene:
     def __init__(self, people, bag=None, wait_s=.05):
         self.people, self.bag, self.wait_s, self.asked, self.follow, self.n = people, bag, wait_s, [], {}, 0
 
-    async def boxes(self, rid, name, *, fresh_capture=False):
+    async def boxes(self, rid, name, *, capture_fence=None):
         import asyncio
         self.asked.append(name)
         await asyncio.sleep(self.wait_s if callable(self.wait_s) is False else self.wait_s())
@@ -288,11 +288,11 @@ def test_audience_entering_does_not_stop_or_steal_following(client, seeded, rt):
 
 class _Slow(_Scene):
     """사람 판만 늦게 (첫 탐지 기다림 재현), 가방은 바로."""
-    async def boxes(self, rid, name, *, fresh_capture=False):
+    async def boxes(self, rid, name, *, capture_fence=None):
         import asyncio
         if name == '사람':
             await asyncio.sleep(.6)
-        return await super().boxes(rid, name, fresh_capture=fresh_capture)
+        return await super().boxes(rid, name, capture_fence=capture_fence)
 
 
 def test_remote_during_first_detection_cancels_the_follow(client, seeded, rt):
@@ -446,8 +446,10 @@ def test_detector_tracks_texture_across_jpegs_but_drops_track_on_replacement():
         boxes = []
         for x, shirt in people:
             raw[35:195, x:x + 96] = shirt[:, :, None]
+            raw[40:56, x+31:x+65] = (20, 180, 240)
+            raw[56:70, x+31:x+65] = (230, 65, 30)
             box = x / 400, 35 / 240, (x + 96) / 400, 195 / 240
-            boxes.append(dict(zip(('x0', 'y0', 'x1', 'y1'), box), label='사람'))
+            boxes.append(dict(zip(('x0', 'y0', 'x1', 'y1'), box), label='사람', m=3.))
         ok, encoded = cv2.imencode('.jpg', raw)
         assert ok
         frame = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
@@ -484,6 +486,8 @@ def test_detector_does_not_reuse_a_track_after_continuity_break(break_track):
     from apps.server.fh_server.detect_worker import PersonTracks
 
     image = np.random.default_rng(72).integers(0, 256, (240, 400, 3), dtype=np.uint8)
+    image[54:68, 181:233] = (20, 180, 230)
+    image[68:89, 181:233] = (210, 78, 30)
     tracker, key = PersonTracks(cv2, np), ('robot', 'd435i_rgb', 1)
     person = _person(.5, 3., w=.32, track=None)
     first = person.copy()
@@ -551,11 +555,11 @@ def test_follow_cancels_movement_while_detector_is_still_waiting(client, seeded,
     if hold is not None:
         monkeypatch.setattr(AV, 'FOLLOW_HOLD_S', hold)
     class SlowAfterHandover(_Scene):
-        async def boxes(self, rid, name, *, fresh_capture=False):
+        async def boxes(self, rid, name, *, capture_fence=None):
             if len(self.asked) >= 2:
                 await asyncio.sleep(1.5)
                 return [], None
-            return await super().boxes(rid, name, fresh_capture=fresh_capture)
+            return await super().boxes(rid, name, capture_fence=capture_fence)
 
     rt.drive_media.detect = SlowAfterHandover(lambda n: [_person(.5, 3.)])
     with agent(client, seeded) as ag:
@@ -580,7 +584,7 @@ def test_same_visual_track_can_continue_when_depth_recovers(client, seeded, rt, 
         assert resumed['x'] == pytest.approx(2.85) and resumed['y'] == 0.
 
 
-@pytest.mark.parametrize('change', ['depth', 'depth_after_dropout', 'upper_region', 'plausible_motion'])
+@pytest.mark.parametrize('change', ['depth', 'depth_after_dropout', 'depth_recovers', 'upper_region', 'plausible_motion'])
 def test_same_torso_texture_also_requires_spatial_continuity(change):
     cv2 = pytest.importorskip('cv2')
     np = pytest.importorskip('numpy')
@@ -608,16 +612,16 @@ def test_same_torso_texture_also_requires_spatial_continuity(change):
     assert original.get('track')
 
     depth, seconds = (3.25, 1.065) if change == 'depth' else (3.10, 1.065)
-    if change == 'depth_after_dropout':
+    if change in ('depth_after_dropout', 'depth_recovers'):
         intermediate, no_depth = frame(324, None, presenter)
         tracker.update(key, 1.065, intermediate, [no_depth])
-        assert no_depth['track'] == original['track']
-        depth, seconds = 3.50, 1.13
+        assert 'track' not in no_depth
+        depth, seconds = (3.50 if change == 'depth_after_dropout' else 3.10), 1.13
     upper_color = (200, 75, 40) if change == 'upper_region' else presenter
     next_frame, candidate = frame(327, depth, upper_color)
     tracker.update(key, seconds, next_frame, [candidate])
     assert candidate.get('track')
-    assert (D.matching_person([candidate], original) is candidate) == (change == 'plausible_motion')
+    assert (D.matching_person([candidate], original) is candidate) == (change in ('plausible_motion', 'depth_recovers'))
 
 
 @pytest.mark.parametrize('during_handover', ['replacement', 'missing', 'same', 'moved'])
@@ -666,11 +670,11 @@ def test_remote_and_app_stop_interrupt_the_post_handover_scan(client, seeded, rt
     released = asyncio.Event()
 
     class Scene(_Scene):
-        async def boxes(self, rid, name, *, fresh_capture=False):
-            if fresh_capture:
+        async def boxes(self, rid, name, *, capture_fence=None):
+            if capture_fence:
                 waiting.set()
                 await released.wait()
-            return await super().boxes(rid, name, fresh_capture=fresh_capture)
+            return await super().boxes(rid, name, capture_fence=capture_fence)
 
     rt.drive_media.detect = Scene(lambda n: [_person(.5, 3.)])
     headers = app_token(client)
@@ -713,7 +717,7 @@ def test_rapid_remote_reports_before_first_follow_goal(client, seeded, rt, monke
     monkeypatch.setattr(rt, 'set_remote_control', record)
 
     class Scene(_Scene):
-        async def boxes(self, rid, name, *, fresh_capture=False):
+        async def boxes(self, rid, name, *, capture_fence=None):
             started.set()
             await gate.wait()
             return [_person(.5, 3.)], 'd435i_rgb'
@@ -748,3 +752,56 @@ def test_rapid_remote_reports_before_first_follow_goal(client, seeded, rt, monke
         assert not thread.is_alive()
         assert response['r'].json() == {'delivered': False, 'reason': 'remote_active'} and goal is None
         assert not any(g['request_id'].startswith('follow-') for g in _goals(ag, .35))
+
+
+@pytest.mark.parametrize('seed', [271, 385, 507, 621, 771, 853])
+def test_similar_crowds_require_spatial_appearance_and_position(seed):
+    cv2 = pytest.importorskip('cv2')
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server.detect_worker import PersonTracks
+
+    rng = np.random.default_rng(seed)
+    texture = rng.integers(25, 230, (153, 110, 3), dtype=np.uint8)
+    colors = ((30, 44, 218), (205, 93, 40))
+    key = ('robot', 'd435i_rgb', 1)
+
+    def render(center, depth, layout, crowd):
+        raw = np.full((360, 640, 3), 26, dtype=np.uint8)
+        boxes = []
+        def draw(u, m, pattern):
+            raw[96:249, u-55:u+55] = texture
+            patch = raw[53:111, u-16:u+16]
+            if pattern == 'horizontal':
+                patch[:29], patch[29:] = colors
+            elif pattern == 'reverse-horizontal':
+                patch[:29], patch[29:] = colors[::-1]
+            elif pattern == 'checker':
+                patch[:29, :16], patch[29:, 16:] = colors[:1] * 2
+                patch[:29, 16:], patch[29:, :16] = colors[1:] * 2
+            else:
+                patch[:, :16], patch[:, 16:] = colors
+            boxes.append(dict(label='사람', x0=(u-55)/640, x1=(u+55)/640, y0=42/360, y1=328/360,
+                              m=m, score=.97))
+        draw(center, depth, layout)
+        for u in crowd:
+            draw(u, float(rng.uniform(4.0, 4.8)), 'horizontal')
+        ok, encoded = cv2.imencode('.jpg', raw, [cv2.IMWRITE_JPEG_QUALITY, int(rng.integers(87, 97))])
+        assert ok
+        return cv2.imdecode(encoded, cv2.IMREAD_COLOR), boxes
+
+    tracker = PersonTracks(cv2, np)
+    first, original = render(320, 3., 'horizontal', [])
+    tracker.update(key, 1., first, original)
+    track = original[0].get('track')
+    assert track
+    others = [96, 530] if rng.integers(2) else [96]
+    shift = int(rng.integers(4, 10)) * (-1 if rng.integers(2) else 1)
+    dt = float(rng.uniform(.052, .082))
+    distance_step = dt * float(rng.uniform(1.15, 1.75))
+    pattern = str(rng.choice(['vertical', 'reverse-horizontal', 'checker']))
+    same, present = render(320 + shift, 3. + distance_step, 'horizontal', others)
+    tracker.update(key, 1. + dt, same, present)
+    assert present[0].get('track') == track
+    new, replaced = render(320 + 2 * shift, 3. + 2 * distance_step, pattern, others)
+    tracker.update(key, 1. + 2 * dt, new, replaced)
+    assert track not in [box.get('track') for box in replaced]

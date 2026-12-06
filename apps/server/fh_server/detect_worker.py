@@ -3,7 +3,8 @@ imported by the server.
 
 --backend rfdetr: RF-DETR-S (COCO 80, CUDA graph, FP16). --backend yoloe: YOLOE-26s with the English prompts.
 --owl <folder>: OWLv2-B/16 ensemble, run only for a picture whose meta carries query [korean, english] (voice go_to).
-stdin  : [u32 n][json {width, height, depth, low, high, source, query, track_key}] [u32 n][front JPEG] ([u32 n][D435i TURBO JPEG])
+stdin  : [u32 n][json {width, height, depth, low, high, source, query, track_key, track_at, track_depth}]
+         [u32 n][front JPEG] ([u32 n][D435i TURBO JPEG])
 stdout : [u32 n][json {ok, ms, boxes:[{label, score, x0, y0, x1, y1, m}]}]   (first message: {ready, device, load_ms})
 Labels are the Korean names of the vocab table (detect.py passes it on the command line as JSON). The models only
 see the English names. m: median D435i metres inside the box, mapped from the front camera by the two fields of view
@@ -105,6 +106,7 @@ TRACK_MAX_GAP_S = .5
 TRACK_MIN_POINTS = 8
 TRACK_POSITION_NOISE_M = .08
 TRACK_MAX_RELATIVE_M_S = 2.5  # walking subject plus forward motion of the camera
+TRACK_LAYOUT_MAX_DISTANCE = .065
 
 
 @dataclass
@@ -113,10 +115,19 @@ class PersonTrack:
     points: object
     center: tuple
     position: tuple | None  # (capture time, depth, lateral position) from most recent valid depth
-    upper: list | None
+    upper: object
 
 
-def person_observation(cv2, np, image, box, source, now):
+def upper_layout(cv2, np, patch):
+    if min(patch.shape[:2]) < 12:
+        return None
+    # Compare the arrangement of contrast and colour in corresponding cells.
+    cells = cv2.resize(cv2.cvtColor(patch, cv2.COLOR_BGR2LAB), (4, 4), interpolation=cv2.INTER_AREA)
+    cells = cells.astype(np.float32) / 255.
+    return cells if np.ptp(cells, axis=(0, 1)).mean() >= .04 else None
+
+
+def person_observation(cv2, np, image, box, source, now, *, depth_fresh=True):
     h, w = image.shape[:2]
     x0, y0, x1, y1 = (box[k] for k in ('x0', 'y0', 'x1', 'y1'))
     u, v = (x0 + x1) / 2, (y0 + y1) / 2
@@ -125,13 +136,13 @@ def person_observation(cv2, np, image, box, source, now):
                   int(w * (x0 + .35 * width)):int(w * (x0 + .65 * width))]
     depth = box.get('m')
     position = None
-    if depth is not None and math.isfinite(depth) and depth > 0:
+    if depth_fresh and depth is not None and math.isfinite(depth) and depth > 0:
         fov = FOV.get(source, FOV['d435i_rgb'])[0]
         position = now, depth, depth * (2 * u - 1) * math.tan(math.radians(fov / 2))
-    return (u, v), position, color_histogram(cv2, np, upper)
+    return (u, v), position, upper_layout(cv2, np, upper)
 
 
-def continues_track(track, observation, now, elapsed):
+def continues_track(np, track, observation, now, elapsed):
     center, position, upper = observation
     if math.dist(track.center, center) > .035 + .45 * elapsed:
         return False
@@ -139,10 +150,9 @@ def continues_track(track, observation, now, elapsed):
         seconds = min(now - track.position[0], TRACK_MAX_GAP_S)
         if math.dist(track.position[1:], position[1:]) > TRACK_POSITION_NOISE_M + seconds * TRACK_MAX_RELATIVE_M_S:
             return False
-    # An identical shirt can pass optical flow during a substitution. Break the
-    # track when the separate upper region changes abruptly.
-    return (track.upper is None or upper is None
-            or sum(abs(a - b) for a, b in zip(track.upper, upper)) / 2 <= .55)
+    # An identical shirt can pass optical flow. Require independent spatial
+    # appearance from the upper region, compared to the original observation.
+    return upper is not None and np.abs(track.upper - upper).mean() <= TRACK_LAYOUT_MAX_DISTANCE
 
 
 class PersonTracks:
@@ -190,7 +200,7 @@ class PersonTracks:
             if len(coherent) >= minimum:
                 yield track, coherent
 
-    def update(self, key, now, image, boxes):
+    def update(self, key, now, image, boxes, *, depth_fresh=True):
         # A frame gap, missing person box or ambiguous crossing expires continuity.
         self.streams = {k: v for k, v in self.streams.items() if now - v[0] <= TRACK_MAX_GAP_S}
         previous = self.streams.pop(key, None)
@@ -199,18 +209,18 @@ class PersonTracks:
             return
         gray = self.cv2.cvtColor(image, self.cv2.COLOR_BGR2GRAY)
         bounds = [torso_bounds(gray.shape, tuple(b[k] for k in ('x0', 'y0', 'x1', 'y1'))) for b in people]
-        observations = [person_observation(self.cv2, self.np, image, box, key[1], now) for box in people]
+        observations = [person_observation(self.cv2, self.np, image, box, key[1], now, depth_fresh=depth_fresh)
+                        for box in people]
         matches = [[] for _ in people]
         if previous and previous[0] < now and previous[1].shape == gray.shape:
             for track, projected in self.project(previous[1], gray, previous[2]):
                 x, y = projected.T
                 coverage = [((x >= x0) & (x < x1) & (y >= y0) & (y < y1)).mean()
                             for x0, y0, x1, y1 in bounds]
-                candidates = [i for i, fraction in enumerate(coverage) if fraction >= .7]
-                if len(candidates) == 1 and sum(fraction >= .25 for fraction in coverage) == 1:
-                    index = candidates[0]
-                    if continues_track(track, observations[index], now, now - previous[0]):
-                        matches[index].append(track)
+                candidates = [i for i, observation in enumerate(observations)
+                              if continues_track(self.np, track, observation, now, now - previous[0])]
+                if len(candidates) == 1 and coverage[candidates[0]] >= .7 and sum(f >= .25 for f in coverage) == 1:
+                    matches[candidates[0]].append(track)
         tracks = []
         for box, area, observation, candidates in zip(people, bounds, observations, matches):
             points = self.features(gray, area)
@@ -219,11 +229,17 @@ class PersonTracks:
             # Missing or ambiguous motion evidence starts a separate track.
             previous_track = candidates[0] if len(candidates) == 1 else None
             center, position, upper = observation
-            track_id = previous_track.id if previous_track else uuid4().hex
-            if position is None and previous_track is not None:
-                position = previous_track.position
-            box['track'] = track_id
-            tracks.append(PersonTrack(track_id, points, center, position, upper))
+            if upper is None or (position is None and previous_track is None):
+                continue
+            if previous_track is not None:
+                track_id, anchor = previous_track.id, previous_track.upper
+            else:
+                track_id, anchor = uuid4().hex, upper
+            if position is not None:
+                box['track'] = track_id
+            # A missing depth frame can preserve visual continuity internally, but a
+            # consumer only sees a matching track when depth is independently valid.
+            tracks.append(PersonTrack(track_id, points, center, position or previous_track.position, anchor))
         self.streams[key] = now, gray, tracks
 
 
@@ -360,7 +376,7 @@ def main():
                     detection['appearance'] = person_appearance(cv2, np, image, box)
                 boxes.append(detection)
             if meta.get('track_key'):
-                tracks.update(tuple(meta['track_key']), meta['track_at'], image, boxes)
+                tracks.update(tuple(meta['track_key']), meta['track_at'], image, boxes, depth_fresh=meta['track_depth'])
             send(out, dict(ok=True, ms=round((time.perf_counter()-begin)*1000, 1), boxes=boxes))
         except Exception as exc:
             send(out, dict(ok=False, error=type(exc).__name__))

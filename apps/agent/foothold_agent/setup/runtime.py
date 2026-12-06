@@ -988,6 +988,9 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
                                           lambda current=current: (link_up and media_session == current
                                                                    and nic_confirmed and observation_enabled()),
                                           **media_opts)
+                    bind = getattr(media, 'bind_follow_capture', None)
+                    if bind is not None:
+                        bind(session.follow_rgb_fence)
                     media_task = asyncio.create_task(media.run())
                 except Exception as error:
                     media = None

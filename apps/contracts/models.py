@@ -2646,6 +2646,13 @@ class AgentUnlock(Contract):
     stop_gen: Sequence
 
 
+class AgentFollowCapture(Contract):
+    """Arm the front camera for a new acquisition under the confirmed follow lease."""
+    t: Literal['follow.capture'] = 'follow.capture'
+    lease_id: UUID
+    fence: UUID
+
+
 class AgentServerPing(Contract):
     model_config = ConfigDict(json_schema_extra=optional_response_fields('features'))
     t: Literal['ping'] = 'ping'
@@ -2915,7 +2922,7 @@ class AgentSimEvent(Contract):
 
 
 ServerAgentMessage = Annotated[
-    AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams
+    AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentFollowCapture | AgentServerPing | AgentStreams
     | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait
     | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentSimEvent | AgentVoiceRouting | AgentMapAlignment | AgentGoal | AgentGoalCancel | AgentGoalAuth | AgentRttEcho, Field(discriminator='t')]
 
@@ -5110,11 +5117,15 @@ class MediaVideoFrame(MediaHeader):
     depth_min_m: float | None = Field(default=None, ge=0, le=10000, strict=True, exclude_if=lambda v: v is None)
     depth_max_m: float | None = Field(default=None, gt=0, le=10000, strict=True, exclude_if=lambda v: v is None)
     depth_points: list[MediaDepthPoint] | None = Field(default=None, max_length=64, exclude_if=lambda v: v is None)
+    # Private agent uplink metadata. The relay removes it before publishing to viewers.
+    follow_fence: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
 
-    model_config = ConfigDict(json_schema_extra=optional_response_fields('depth_min_m', 'depth_max_m', 'depth_points'))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('depth_min_m', 'depth_max_m', 'depth_points', 'follow_fence'))
 
     @model_validator(mode='after')
     def bounded_jpeg(self):
+        if self.follow_fence is not None and (self.channel != 'rgb' or self.episode_id is not None):
+            raise ValueError('follow capture belongs to live RGB')
         if self.channel == 'depth':
             if (self.depth_min_m is None or self.depth_max_m is None
                     or self.depth_min_m >= self.depth_max_m or self.episode_id is not None):

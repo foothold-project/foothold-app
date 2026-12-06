@@ -428,7 +428,7 @@ def test_camera_stays_within_the_client_bound_and_keeps_retrying_until_a_stuck_c
     source = Source(NS(robot='r', approval=NS(robot_serial='fake')), {}, NS(), factory=factory,
                     include_depth=False, recorder=NS(lidar=lambda raw: None, rgb=lambda data: None),
                     authorize=lambda *a: None)
-    source.convert_camera = lambda received, data, record: seen.append(received)
+    source.convert_camera = lambda received, data, record, fence=None: seen.append(received)
     current = getattr(source, 'camera_current', lambda generation: (lambda: True))
     for target, args in ((source.observe, ('rgb', source.camera, current(0))), (getattr(source, 'watch_camera', lambda: None), ())):
         threading.Thread(target=target, args=args, daemon=True).start()
