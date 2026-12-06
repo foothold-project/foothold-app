@@ -421,6 +421,12 @@ def test_handover_patch_moves_one_slot_with_its_memo_and_unchosen_gait(maps, see
     got = moved.json()
     assert (got['id'], got['robot_id'], got['assignment_id'], got['memo'], got['gait_chosen']) == (old['id'], str(theirs), a_theirs, '밸브 둘 더', False)
     assert [s['id'] for s in day(http, admin, '2026-12-01', 'UTC')['slots']] == [old['id']]
+    # Codex 3차: 응답을 잃고 같은 PATCH 를 다시 보내도 칸 · 배정이 그대로 (멱등)
+    again = http.patch(path, headers=admin, json={'robot_id': str(theirs), 'assignment_id': a_theirs})
+    assert again.status_code == 200 and again.json()['assignment_id'] == a_theirs
+    with Session(http.app.state.engine) as db:
+        from apps.server.fh_server.models import Assignment
+        assert db.get(Assignment, __import__('uuid').UUID(a_theirs)).status == 'ACTIVE'
     engine = create_engine(seeded['urls']['migrate'])
     with engine.begin() as conn:
         from sqlalchemy import text

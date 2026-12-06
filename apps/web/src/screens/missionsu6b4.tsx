@@ -233,7 +233,20 @@ export function Handover({ robot, scen, slot, cancel, done }: { robot: Robot; sc
       if (!same(made)) throw Object.assign(new Error('받을 로봇의 배정이 결재를 기다립니다. 결재가 끝난 뒤 넘기세요.'), { code: 'ASSIGNMENT_PENDING' });
       // 한 번의 PATCH 로 칸을 받는 로봇에게 옮김(서버 한 거래): 옛 칸 · 새 칸이 둘 다 남는 일이 없음 · 메모 · 고르지 않은 걷기(null)는 그대로(Codex 2차 X9)
       try { await api.moveSlot(slot.id, { robot_id: to, assignment_id: made.id }, cancel); }
-      catch (e) { if (!found) await api.unassign(made.id).catch(() => {}); throw e; }
+      catch (e) {
+        const f = e as ApiFail;
+        if (f.code === 'CANCELED') throw e;
+        // 서버가 거절 본문으로 답함(said) = 옮기지 않음 → 새로 만든 배정만 풂. 답이 없음(status 0 · 응답 유실) = 옮겼을 수 있음:
+        //  서버 일정을 다시 읽어 맞추고, 모르면 배정을 풀지 않음(풀면 옮긴 칸이 ASSIGNMENT_INVALID 로 건너뜀 · Codex 3차 X9)
+        if (f.said) { if (!found) await api.unassign(made.id).catch(() => {}); throw e; }
+        const d = new Date(slot.start), day = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+        const now = await api.schedule(day, Intl.DateTimeFormat().resolvedOptions().timeZone).then((r) => r.slots.find((x) => x.id === slot.id), () => undefined);
+        const moved = now?.robot_id === to && now.assignment_id === made.id;
+        if (!moved) {
+          if (now) throw e;   // 다시 읽음 · 안 옮겨짐 = 같은 PATCH 를 다시 눌러도 됨(서버는 같은 값이면 그대로 · 배정 남김)
+          throw Object.assign(new Error('넘김 결과를 확인하지 못했습니다. 오늘 일정에서 확인한 뒤 다시 누르세요.'), { code: f.code });
+        }
+      }
       setBusy(false); done(a.robot_name);
     } catch (e) { setBusy(false); if ((e as ApiFail).code !== 'CANCELED') setErr(`넘기지 못했습니다. ${(e as Error).message}`); }
   };
