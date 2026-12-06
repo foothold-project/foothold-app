@@ -1845,6 +1845,11 @@ describe('W121 끊긴 뒤 실시간 칸(팀장 12/01 01:06 · 끊긴 뒤 배터�
     control: 'FACTORY', devices: [{ key: 'go2-drive-input', kind: 'OTHER', label: '리모컨 조종 중', state: 'OK' }], latency_ms: 40, metrics: { rtt_ms: 40, cam_fps: 15, lidar_hz: 10, imu_hz: 250 }, robot_info: TEMP, ...p } as unknown as Partial<ScreenState>);
   const LIVE = { bat: '29 %', mode: 'Sports순정', temp: '52 °C최고 관절 온도', link: '연결40 ms', rail: '29', remote: true, chip: '' };   // 팀장 12/06 16:00: 리모컨이 쥐면 머리줄 칩도 「리모컨 조종 중」(data-bar-chip 빈 값 = remote · 옛 W123 칩 없음)
 
+  it('BUTTON-SWEEP F5: 한 번도 붙지 않은 로봇(seenAt 없음 · 오프라인) = 머리 연결 칸 「연결 전」(목록 줄 · 관제 배지와 같은 말 · 옛 「끊김」)', () => {
+    mount('u-park', ON.map((r) => (r.id === 'r7' ? { ...r, online: false, seenAt: undefined } : r)) as Robot[]);
+    serve(); act(() => { push('r7', { connection: 'OFFLINE' } as Partial<ScreenState>); });   // 서버는 붙은 적 없는 로봇도 OFFLINE state 를 줌
+    expect(text($('[data-cell="link"]'))).toBe('연결 전');
+  });
   it('로봇 연결: 연결 → OFFLINE(배터리 · 모드 · 관절 · 왕복 · 목록 배터리 · 센서 점이 마지막 값 대신 「없음」 · 「모름」) → 다시 연결(값 돌아옴)', () => {
     mount('u-park'); serve('r7');
     act(() => { livePush(); });

@@ -279,7 +279,8 @@ export function facts(x: Robot, me: string, places: Map<string, string>, av?: Av
   const walk = noSpeed ? onRun && x.status === 'RUNNING' && rs?.status !== 'PAUSED' && !gone && !listOffline(x) : walking(act, paused, s?.speed);
   const holder = x.holder ?? rt.get(x.id).holder;
   // 사람 칸(팀장 02:21 · 조정 02:38): RUN = «임무», USER + driving = «조종»(배지 «조종 중» 과 같은 판정), USER 이고 driving 아님 = «조종권»
-  const driving = holder?.type === 'USER' && x.holder?.driving === true;
+  // 내 로봇: 이 화면이 조종권(rt lease)을 쥐면 조종 중 = 머리줄 칩 「<로봇> 조종 중」 과 같은 판정(BUTTON-SWEEP F2 · 같은 상태 같은 말). 남의 로봇은 서버 lease.driving(입력 2 초 안) 그대로
+  const driving = holder?.type === 'USER' && (x.holder?.driving === true || (holder.id === me && !!rt.get(x.id).lease));
   const who: [string, string] = holder ? [holder.id === me ? '나' : holder.name, holder.type === 'RUN' ? '임무' : driving ? '조종' : '조종권'] : [x.owner ? (x.owner === me ? '나' : ownerName(x)) : NONE_VAL, '담당자'];
   // 남은 시간 = 서버 battery.minutes_left(정수 0 ~ 1440 · 실기 모형 없으면 null). 계약 타입이 base 에 오기 전이라 선택 칸으로 읽음. null 이면 % 만(지어내지 않음)
   const ml = (s?.battery as { minutes_left?: number | null } | null | undefined)?.minutes_left, left = typeof ml === 'number' && Number.isInteger(ml) && ml >= 0 && ml <= 1440 ? ml : null;
@@ -297,7 +298,8 @@ export function facts(x: Robot, me: string, places: Map<string, string>, av?: Av
     // W189: 배터리 주의 · 경고 = 서버 attention(로봇 탭 W186 과 한 규칙). 정지 잠금 배지가 있어도 배터리 칸 덧말 · 색으로 남음
     bat: bat == null ? [NONE_VAL, charging ? '충전 중' : job ? (job.kind === 'maint' ? '점검 중' : '배터리 교체') : '', ''] : batTone ? [bat, batTone === 'r' ? '배터리 매우 낮음' : '배터리 낮음', ` ${batTone}` as ' w' | ' r'] : [bat, charging ? '충전 중' : job ? (job.kind === 'maint' ? '점검 중' : '배터리 교체') : left != null ? `약 ${left} 분` : '', ''],
     temp: tv ? [tv, hs ? HEAT_WORD[hs] : '보통', heatRed(hs) ? ' r' : hs ? ' w' : ''] : [NONE_VAL, '', ''],
-    link: sim ? ['서버', '시뮬 계산', ''] : gone ? ['연결 중', hm(x.seenAt) ? `${hm(x.seenAt)} 끊김` : '', ' w'] : x.online ? ['연결', lat != null ? `${Math.round(lat)} ms` : '', ''] : [st.text, '', ''],
+    // 시뮬도 붙기 전이면 배지와 같은 「연결 전」(BUTTON-SWEEP F4 · 칩 「연결 전」 인데 연결 칸 「서버 · 시뮬 계산」)
+    link: sim ? (!x.unknown && !x.online && !x.seenAt ? ['연결 전', '', ''] : ['서버', '시뮬 계산', '']) : gone ? ['연결 중', hm(x.seenAt) ? `${hm(x.seenAt)} 끊김` : '', ' w'] : x.online ? ['연결', lat != null ? `${Math.round(lat)} ms` : '', ''] : [st.text, '', ''],
     who,
   };
 }

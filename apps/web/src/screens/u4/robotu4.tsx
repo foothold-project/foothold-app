@@ -156,7 +156,7 @@ export function railLine(x: Robot, me: string, demo = false, word?: string | nul
   if (x.unknown === 'link') return kind;   // 서버 실시간 끊김(W157 · run10): 끊김 글은 섬 「서버 연결 끊김 · 다시 연결 중」 한 곳 · 줄은 종류만(마지막 상태를 모름 · 「다시 연결 중」 · 「연결 끊김」 없음)
   const who = h?.type === 'USER' ? (h.id === me ? '나' : h.name || '') : '';
   if (word) {
-    const note = h?.type === 'USER' && word !== '조종 중' ? (x.holder?.driving === true ? '조종 중' : '조종권') : '';
+    const note = h?.type === 'USER' && word !== '조종 중' ? (x.holder?.driving === true || (h.id === me && !!live.lease) ? '조종 중' : '조종권') : '';   // 내 조종권 = 머리줄 칩과 같은 판정(BUTTON-SWEEP F2 · u5 facts driving)
     const by = h ? (h.type === 'USER' && h.id === me ? '나' : h.name || '') : '';   // 임무(RUN)를 건 사람 이름도 예전처럼 남김(타일 담당 칸 「운영자 A 임무」)
     return [kind, word, x.status === 'ERROR' && word === '대기' ? '오류' : '', note, by].filter(Boolean).join(' · ');
   }
@@ -1865,7 +1865,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 머리 칩 값 한 벌(연결 · 모드 · 배터리 · 온도 · 조종자): 머리 줄과 큰 보기 로봇 카드가 같은 값 · 같은 색(W67 · 팀장 12:53)
   // 본체 끊김(팀장 12/03 16:11): 로봇 컴퓨터 ↔ 서버는 살아 있어도 Go2 본체 상태가 끊기면 같은 칩 자리에 「본체 끊김 · 본체 상태 없음 N 초」(노랑)
   const bodyAge = live && !sim ? bodyLostAge(s) : null, bodyLost = bodyAge != null;
-  const linkMain = cut ? '' : sim && online ? '시뮬' : bodyLost ? BODY_LOST : online ? '연결' : r.online ? '연결 중' : '끊김', linkSub = cut ? '' : sim && online ? '서버 계산' : bodyLost ? bodyLostLine(bodyAge) : ms;
+  // 한 번도 붙은 적 없음(seenAt 없음) = 「연결 전」: 관제 타일 배지(u5 tileBadge pre) · 목록 줄과 같은 말(BUTTON-SWEEP F5 · 오프라인 데모 K-02 머리 칩 「끊김」 · 목록 「연결 전」)
+  const linkMain = cut ? '' : sim && online ? '시뮬' : bodyLost ? BODY_LOST : online ? '연결' : r.online ? '연결 중' : !r.unknown && !r.seenAt ? '연결 전' : '끊김', linkSub = cut ? '' : sim && online ? '서버 계산' : bodyLost ? bodyLostLine(bodyAge) : ms;
   // W124(mai 01:39): 값이 없으면 값 자리 회색 「없음」(모드 = 「모름」) 하나 · 둘째 줄(덧말)은 비움. 「없음 배터리」 · 「없음 최고 관절 온도」 처럼 두 말이 되지 않게
   const modeNone = !modeName, modeSub = modeNone || entering ? '' : noGait ? '바꿀 수 있는 모드 없음' : ctlNote.includes(mode) ? '' : ctlNote;   // W181: 「START · 저수준 (START)」 = 모드 이름 두 번 → 한 번
   // W186: 배터리 주의 · 경고 = 서버 attention(BATTERY_LOW · BATTERY_CRITICAL · 조직 문턱 규칙). 옛 화면은 이 칸에서 attention 을 읽지 않았고 상태 글(robotStatus)은 정지 잠금이 먼저라 0 % 도 말이 없었음
