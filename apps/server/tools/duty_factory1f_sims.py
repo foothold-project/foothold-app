@@ -1,9 +1,9 @@
 """조 시뮬을 큰 공장 1 층 월드 (factory_site/f1) 로 다시 띄움 · 시뮬만 (일정 · 배정은 건드리지 않음).
 
-분류 · 운영 API 도구 (mai 가 배포 때 돌림, duty_factory1f.py 다음)
+분류 · 운영 API 도구 (mai 가 배포 때 돌림)
 작성 · 2026-12-06 21:5x fix/duty8-factory1f-2058 작업자 (Claude)
 근거 · Codex VERIFY-DUTY1F-CODEX.md: sites_apply.py --revert 는 원장의 일정 · 배정 DELETE 까지 보내 1 층 일정 8 · 배정 1 을 더 지웠다
-요지 · 조 로봇 (shift_crew 있음) 가운데 월드가 factory_site 가 아닌 시뮬만, 그 담당 계정으로 DELETE → IDLE 확인 → POST → RUNNING · 월드 확인
+요지 · 조 로봇 (shift_crew 있음, 근무 · 대기 모두 · 팀장 12/06 22:50) 가운데 월드가 factory_site 가 아닌 시뮬만, 그 담당 계정으로 DELETE → IDLE 확인 → POST → RUNNING · 월드 확인
 상태 · 격리 MuJoCo 에서 확인 (DUTY-1F-2058.md 7 절)
 
   python3 -m apps.server.tools.duty_factory1f_sims --api http://127.0.0.1:8830 --accounts <accounts.env>           # dry-run
@@ -42,6 +42,9 @@ class Api:
                 return e.code, json.loads(text)
             except ValueError:
                 return e.code, None
+        except Exception as e:   # noqa: BLE001 연결 끊김 (RemoteDisconnected) · 시간 초과 · 거절: 상태 0 으로 돌려 호출한 쪽이 되살림
+            print(f'  전송 실패 {method} {path.split("/")[-1][:8]} {type(e).__name__}')
+            return 0, None
 
 
 def accounts(path):
@@ -93,28 +96,48 @@ def wait(a, rid, want, limit):
     return sims(a).get(rid, {})
 
 
-def move(a, owners, row, world):
-    """한 대: 담당 계정으로 내림 → IDLE → 띄움 (3 번) → RUNNING · 월드. 실패면 원래 월드로 되살림."""
+def move(a, owners, row, world, mark):
+    """한 대: 담당 계정으로 내림 → IDLE → 띄움 (3 번) → RUNNING · 월드. 실패 (전송 끊김 포함) 면 원래 월드로 되살림 (3 번).
+    mark(단계) 는 단계마다 결과 파일을 다시 쓴다 (도구가 중간에 죽어도 어디까지 했는지 남게)."""
     who = owners.get(row['owner'])
     if who is None:
         return dict(row, ok=False, why='담당 계정 없음')
     st, _ = who.call('DELETE', f'/api/v1/simulation/robots/{row["id"]}')
-    if st not in (200, 202, 204):
-        return dict(row, ok=False, why=f'DELETE {st}')
+    mark('내림 요청 ' + str(st))
     s = wait(a, row['id'], ('IDLE', None), 90)
+    if st not in (200, 202, 204) and s.get('state') == 'RUNNING':
+        return dict(row, ok=False, why=f'DELETE {st} · 원래 월드에서 그대로 RUNNING')
     if s.get('state') not in ('IDLE', None):
         return dict(row, ok=False, why=f'IDLE 안 됨 {s.get("state")}')
+    mark('IDLE')
     for n in range(3):
         st, got = who.call('POST', '/api/v1/simulation/robots', {'robot_id': row['id'], 'world_id': world, 'demo': row['demo']})
-        if st in (200, 201):
-            s = wait(a, row['id'], ('RUNNING',), 150)
-            if s.get('state') == 'RUNNING' and (s.get('world_id') or '').split('/')[0] == world.split('/')[0]:
-                return dict(row, ok=True, state='RUNNING', world=s.get('world_id'))
-        print(f'  {row["name"]} 띄움 {n + 1} 번째 {st} {(got or {}).get("error", {}).get("code") if isinstance(got, dict) else ""}')
+        s = wait(a, row['id'], ('RUNNING',), 150 if st in (200, 201) else 10)
+        if s.get('state') == 'RUNNING' and (s.get('world_id') or '').split('/')[0] == world.split('/')[0]:
+            return dict(row, ok=True, state='RUNNING', world=s.get('world_id'))
+        mark(f'띄움 {n + 1} 번째 {st}')
         time.sleep(5)
-    st, _ = who.call('POST', '/api/v1/simulation/robots', {'robot_id': row['id'], 'world_id': row['old'], 'demo': row['demo']})
-    s = wait(a, row['id'], ('RUNNING',), 150)
-    return dict(row, ok=False, why=f'{world} 실패 · 원래 월드 되살림 {st} {s.get("state")} {s.get("world_id")}')
+    for n in range(3):
+        s = sims(a).get(row['id'], {})
+        if s.get('state') == 'RUNNING':
+            break
+        st, _ = who.call('POST', '/api/v1/simulation/robots', {'robot_id': row['id'], 'world_id': row['old'], 'demo': row['demo']})
+        s = wait(a, row['id'], ('RUNNING',), 150 if st in (200, 201) else 10)
+        mark(f'되살림 {n + 1} 번째 {st} {s.get("state")}')
+    return dict(row, ok=False, why=f'{world} 실패 · 되살림 {s.get("state")} {s.get("world_id")}')
+
+
+def write_log(path, out):
+    """결과 파일: 임시 파일에 쓰고 fsync · 다시 읽어 같은지 본 뒤 바꿔 넣음."""
+    import os
+    tmp = path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(out, f, ensure_ascii=False, indent=1)
+        f.flush()
+        os.fsync(f.fileno())
+    if json.load(open(tmp, encoding='utf-8')) != out:
+        sys.exit(f'결과 파일 확인 실패 {tmp}')
+    os.replace(tmp, path)
 
 
 def main(argv=None):
@@ -139,14 +162,17 @@ def main(argv=None):
     live = sims(admin)
     if a.revert:
         done = json.load(open(a.revert, encoding='utf-8'))
-        todo = [dict(r, old=r['world'] or FIELD) for r in done if r.get('ok')]
+        # ok 인 로봇 + 실패했어도 내림까지 간 로봇 (원래 월드가 아니면 되돌림 대상)
+        todo = [dict(r, old=r.get('world') or r.get('target') or FIELD) for r in done if r.get('ok') or r.get('stage') not in ('계획', '시작')]
         targets = {r['id']: r['from'] for r in todo}
     else:
         todo = []
         for rid, s in live.items():
             r = robots.get(rid) or {}
             world = s.get('world_id') or ''
-            if r.get('shift_crew') and s.get('state') == 'RUNNING' and world.split('/')[0] != FIELD.split('/')[0]:
+            # 조 시뮬 12 대 모두 (근무 · 대기 가리지 않음, 팀장 12/06 22:50). 교대 때 월드를 옮기는 장치는 없으므로 대기조도 1 층에 둔다
+            if (r.get('shift_crew') and s.get('state') == 'RUNNING'
+                    and world.split('/')[0] != FIELD.split('/')[0]):
                 todo.append(dict(id=rid, name=r.get('name'), owner=str(s.get('owner_id') or r.get('owner_user_id')),
                                  demo=bool(r.get('demo', True)), old=world, **{'from': world}))
         targets = {r['id']: FIELD for r in todo}
@@ -156,15 +182,22 @@ def main(argv=None):
     if not a.apply:
         print('dry-run: --apply 로 실행')
         return
-    if a.log:
-        open(a.log, 'x').close()
-    out = []
-    for r in todo:
-        res = move(admin, owners, r, targets[r['id']])
+    if not a.log:
+        sys.exit('--apply 에는 --log 가 필요합니다 (되돌리기 자료)')
+    open(a.log, 'x').close()   # 있는 파일은 덮지 않음
+    # 바꾸기 전에 계획 전체 (로봇 · 원래 월드 · 담당) 를 먼저 써서 확인한다. 되돌리기는 ok 이거나 단계가 '내림' 뒤인 줄을 쓴다
+    out = [dict(r, ok=False, stage='계획', target=targets[r['id']]) for r in todo]
+    write_log(a.log, out)
+    print(f'결과 파일 먼저 씀 · {len(out)} 대 · {__import__("os").path.getsize(a.log)} 바이트')
+    for i, r in enumerate(todo):
+        def mark(stage, i=i):
+            out[i]['stage'] = stage
+            write_log(a.log, out)
+        mark('시작')
+        res = move(admin, owners, r, targets[r['id']], mark)
+        out[i] = dict(res, stage='끝', target=targets[r['id']])
+        write_log(a.log, out)
         print(f'{r["name"]:6} {"RUNNING " + str(res.get("world")) if res["ok"] else "실패 · " + res["why"]}')
-        out.append(res)
-        if a.log:
-            json.dump(out, open(a.log, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     bad = [r['name'] for r in out if not r['ok']]
     print(f'RUNNING {len(out) - len(bad)} / {len(out)}' + (f' · 실패 {", ".join(bad)}' if bad else ''))
     sys.exit(1 if bad else 0)

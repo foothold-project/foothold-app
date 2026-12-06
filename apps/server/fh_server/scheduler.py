@@ -112,6 +112,18 @@ def settle(db, org_id, row, state, code=None):
                            'MISSED': 'SCHEDULE_RUN_MISSED'}[state], reason=code)
 
 
+def site_record(db, org_id, row):
+    """조 시뮬의 다른 현장 (떠 있는 월드 층이 아닌) 시나리오 칸이면 True: 시뮬로 보내지 않고 기록만 (팀장 12/06 22:56
+    「관제에서는 보이지 않지만 가상의 시나리오에 맞춰」). claim_due 가 시작 시각에 DONE SITE_RECORD 로 끝낸다."""
+    robot = db.scalar(select(Robot).where(Robot.org_id == org_id, Robot.id == row.robot_id))
+    if robot is None or robot.simulation is not True or robot.shift_crew is None or row.scenario_id is None:
+        return False
+    floor = shift.world_floor(db, org_id, robot.id)
+    floors = db.scalar(select(ScenarioVersion.floor_ids).where(ScenarioVersion.scenario_id == row.scenario_id,
+                                                              ScenarioVersion.number == row.scenario_version))
+    return floor is not None and bool(floors) and floor not in floors
+
+
 def fixed_started(factory, org_id, robot_id):
     """그 로봇의 도는 (STARTED) 상시 걷기 칸 id, 없으면 None (Codex 11 차: 재접속 직후 첫 틱)."""
     with factory() as db:
@@ -156,8 +168,13 @@ def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=No
             .order_by(ScheduleSlot.start_at, ScheduleSlot.id).with_for_update(skip_locked=True)).all()
         for row in rows:
             row.run_at, row.run_id, row.run_state = at, run_id_for(row.id), 'STARTING'
-            if row.end_at <= at:
+            if row.end_at <= at:  # 이미 지난 칸은 다른 현장 칸이라도 놓침 (Codex 3 차 2: 기록만 보다 먼저)
                 settle(db, org_id, row, 'MISSED', 'WINDOW_PASSED')
+                continue
+            if site_record(db, org_id, row):
+                # 다른 현장 칸: 시뮬 START 없이 시작 시각에 DONE SITE_RECORD 로 남김. 칸 시각 안에 진행 (run_state 없음) 으로 두면
+                # 자리 배정기 (shift.seat_rows) 가 그 로봇을 순찰 중으로 세어 1 층 순찰을 열지 않으므로 바로 끝낸다
+                settle(db, org_id, row, 'DONE', 'SITE_RECORD')
                 continue
             robot = db.scalar(select(Robot).where(Robot.org_id == org_id, Robot.id == row.robot_id))
             if robot is None or robot.archived_at is not None:
@@ -253,13 +270,16 @@ def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=No
 
 def upcoming(factory, org_id, at, *, hold=False):
     """[(slot_id, robot_id)] for CONFIRMED simulation slots that start within WARN_BEFORE and are not yet claimed.
-    hold: a shift handover hold is on (or starts within WARN_BEFORE), so shift_crew robots are left out (claim_due skips them)."""
+    hold: a shift handover hold is on (or starts within WARN_BEFORE), so shift_crew robots are left out (claim_due skips them).
+    다른 현장 칸 (site_record) 은 시뮬을 쓰지 않으므로 넣지 않는다 (scheduled_run_soon 없음, Codex 3 차 2)."""
     with factory() as db:
-        return [(sid, str(rid)) for sid, rid, crew in db.execute(select(ScheduleSlot.id, ScheduleSlot.robot_id, Robot.shift_crew)
+        rows = db.execute(select(ScheduleSlot, Robot.shift_crew)
             .join(Robot, and_(Robot.org_id == ScheduleSlot.org_id, Robot.id == ScheduleSlot.robot_id))
             .where(ScheduleSlot.org_id == org_id, ScheduleSlot.kind == 'CONFIRMED', ScheduleSlot.run_state.is_(None),
                    ScheduleSlot.start_at > at, ScheduleSlot.start_at <= at + WARN_BEFORE,
-                   Robot.simulation.is_(True), Robot.archived_at.is_(None))) if not (hold and crew is not None)]
+                   Robot.simulation.is_(True), Robot.archived_at.is_(None))).all()
+        return [(row.id, str(row.robot_id)) for row, crew in rows
+                if not (hold and crew is not None) and not (crew is not None and site_record(db, org_id, row))]
 
 
 def write(factory, org_id, outcomes, at=None):

@@ -250,3 +250,31 @@ def test_seat_patrol_copies_the_last_slot_whose_assignment_is_still_active(demo,
         assert str(row.scenario_id) == good['scenario_id'] and str(row.assignment_id) == good['assignment_id']
         assert db.get(Assignment, row.assignment_id).status == 'ACTIVE'
     engine.dispose()
+
+
+def test_other_site_slot_of_a_crew_sim_is_recorded_without_starting_the_sim(demo, seeded, monkeypatch):
+    """12/06 22:56 팀장: 조 시뮬은 모두 큰 공장 1 층, 다른 현장 칸은 시뮬로 보내지 않고 기록만 (DONE SITE_RECORD).
+    떠 있는 월드 층이 칸 시나리오 층이 아니면 시작 요청 없이 끝나고, 같은 층 (또는 월드 층 모름) 이면 예전대로 시작한다."""
+    from uuid import UUID, uuid4
+    from apps.server.fh_server import scheduler
+    client, sched, clock = demo
+    a = synthetic_assignment(seeded)
+    set_robots(seeded, mine=dict(simulation=True, shift_crew='DAY'))
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        for memo in ('현장 칸', '1 층 칸'):
+            db.add(ScheduleSlot(org_id=seeded['org'], robot_id=seeded['robots']['mine'], kind='CONFIRMED',
+                scenario_id=UUID(a['scenario_id']), scenario_version=1, assignment_id=UUID(a['assignment_id']),
+                start_at=kst(2, 22, 0), end_at=kst(2, 23, 0), memo=memo, created_by=seeded['users']['one'],
+                confirmed_by=seeded['users']['one'], duty=True))
+            db.commit()
+            other = uuid4()
+            monkeypatch.setattr(scheduler.shift, 'world_floor', lambda *_: other if memo == '현장 칸' else None)
+            started = scheduler.claim_due(sched.factory, seeded['org'], kst(2, 22, 5))
+            row = db.scalar(select(ScheduleSlot).where(ScheduleSlot.memo == memo))
+            db.refresh(row)
+            if memo == '현장 칸':
+                assert started == [] and (row.run_state, row.run_code) == ('DONE', 'SITE_RECORD')
+            else:
+                assert len(started) == 1 and row.run_state == 'STARTING'
+    engine.dispose()
