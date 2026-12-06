@@ -8,7 +8,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 from foothold_agent.go2_direct.feedback import Feedback
-from foothold_agent.go2_direct.sink import Go2Sink, OutputError, ZERO
+from foothold_agent.go2_direct.sink import NONHUMAN_STOP_MAX, STOP_RETRY_S, Go2Sink, OutputError, ZERO
 from foothold_agent.link.session import MotionCommand
 from test_go2_direct import Clock, FakeSport
 from test_go2_feedback import low, sport
@@ -89,6 +89,10 @@ def test_measured_stop_does_not_excuse_other_sdk_errors(code, lane):
     _, sink, feedback, normal, emergency = rig()
     measured(feedback)
     stop_code(normal if lane == 'normal' else emergency, code)
+    if code == 3102:   # 12/06 08:10 송신 실패 3102 는 고장으로 굳히지 않음 (잠그지 않음 · 이미 걸린 STOP 은 그대로)
+        sink.drain() if lane == 'normal' else sink.emergency_stop()
+        assert sink.error is None and sink.latched and sink.pending == ZERO
+        return
     with pytest.raises(OutputError):
         sink.drain() if lane == 'normal' else sink.emergency_stop()
     assert sink.error is not None and sink.latched
@@ -111,7 +115,8 @@ def test_repeated_generation_is_bounded_on_both_lanes(confirmed):
     if confirmed:
         assert counts == [1, 1]
     else:
-        assert all(4 <= count <= 6 for count in counts)
+        # 12/06 05:10 실기 정지 폭주: 사람 STOP 아닌 정지 세대 재발행은 길마다 NONHUMAN_STOP_MAX 번
+        assert all(1 <= count <= NONHUMAN_STOP_MAX for count in counts)
     # Standing now holds the entire output after the first per-lane STOP;
     # without measured confirmation the existing zero stream is unchanged.
     assert sum(method == 'Move' for method, _ in normal.calls) == (1 if confirmed else 100)
@@ -147,7 +152,7 @@ def test_emergency_lane_retries_without_repeated_stop_input():
     for tick in range(1, 101):
         clock.value = 1000.+tick*.01
         sink.check_watchdog()
-    assert 4 <= sum(method == 'StopMove' for method, _ in emergency.calls) <= 6
+    assert 1 <= sum(method == 'StopMove' for method, _ in emergency.calls) <= NONHUMAN_STOP_MAX   # 12/06 상한
 
 
 def test_session_labels_retransmits_but_advances_every_new_stop():
@@ -157,8 +162,9 @@ def test_session_labels_retransmits_but_advances_every_new_stop():
     generation = session.core.stop_gen
     def stop_generations(effects):
         return [command.stop_generation for command in effects.motion if command.kind == 'stop']
-    assert stop_generations(initial) == [generation]
-    assert stop_generations(session.tick()) == [generation]
+    # 12/06 08:10 연결은 잠그지 않음: STOP 이 아닌 0 (apply) 만 내고 세대도 그대로
+    assert stop_generations(initial) == [] and session.core.stop_gen == generation
+    assert stop_generations(session.tick()) == []
     new = session.receive(dict(t='stop', stop_ref=7))
     assert session.core.stop_gen > generation
     assert stop_generations(new) == [session.core.stop_gen]
@@ -255,7 +261,9 @@ def test_cleanup_failure_cannot_mask_runtime_or_serve_diagnostic(monkeypatch, ca
 
 
 @pytest.mark.parametrize('lane', ['normal', 'emergency'])
-def test_recorded_real_robot_sequence_keeps_sending_stop(lane):
+def test_recorded_real_robot_sequence_stops_stopmove_after_first_3104(lane):
+    # 12/06 05:10: 예전에는 3104 뒤에도 StopMove 를 계속 보냈다 (재전원 뒤에야 리모컨이 살아난 실기 정지 폭주).
+    # 사람 STOP 이 아닌 정지는 첫 3104 뒤 StopMove 재발행을 멈춘다. Move(0) 은 그대로.
     clock, sink, _, normal, emergency = rig()
     client = normal if lane == 'normal' else emergency
     for code in (0, 3104, 3104, 0, 3104):
@@ -263,11 +271,11 @@ def test_recorded_real_robot_sequence_keeps_sending_stop(lane):
         sink.drain() if lane == 'normal' else sink.check_watchdog()
         assert sink.error is None and sink.latched
         clock.value += .21
-    assert sum(name == 'StopMove' for name, _ in client.calls) == 5
+    assert sum(name == 'StopMove' for name, _ in client.calls) == 2   # 0 · 3104 뒤 멈춤
     assert sum(name == 'Move' for name, _ in client.calls) == 5
     assert sink._confirmed_generation is None
     health = sink.response_health()
-    assert health['slow'] and health['timeout_count'] == 3
+    assert health['timeout_count'] == 1
     assert health['last_timed_out'] and health['last_timeout_at'] is not None
     clock.value += 3
     health = sink.response_health()
@@ -287,12 +295,13 @@ def test_sdk_exceptions_stay_fatal(lane):
 
 def test_health_is_display_only_on_server_state():
     from test_go2_posture import rig as posture_rig
-    _, sink, normal, _, session, _, _, _ = posture_rig(0)
+    _, sink, normal, _, session, _, _, _ = posture_rig(0, auto=False)
     stop_code(normal, 3104)
     sink._stop_output(normal, force=True)
     state = session._state()
     assert state['response_health']['timeout_count'] == 1
-    assert sink.error is None and session.core.latch and sink.latched
+    # 12/06 08:10 켜짐은 잠그지 않음: 응답 지연 표시는 잠금을 새로 걸지도 않음 (표시 전용)
+    assert sink.error is None and not session.core.latch and not sink.latched
 
 
 def test_cleanup_emergency_failure_is_not_hidden_by_original_link_error(monkeypatch):
@@ -315,12 +324,20 @@ def test_cleanup_emergency_failure_is_not_hidden_by_original_link_error(monkeypa
 
 
 @pytest.mark.parametrize('lane', ['normal', 'emergency'])
-def test_send_failure_stays_fatal_when_low_robot_is_moving(lane):
+def test_send_failure_while_moving_keeps_stop_latched_and_retries(lane):
     from test_go2_posture import rig as posture_rig
-    _, sink, normal, emergency, _, _, measured, _ = posture_rig(5)
+    clock, sink, normal, emergency, _, _, measured, _ = posture_rig(5)
     measured(5, velocity=(.3, 0., 0.))
-    stop_code(normal if lane == 'normal' else emergency, 3102)
+    client = normal if lane == 'normal' else emergency
+    stop_code(client, 3102)
     sink.apply(MotionCommand('stop', stop_generation=99), source='server')
-    with pytest.raises(OutputError):
-        sink.drain() if lane == 'normal' else sink.emergency_stop(force=True)
-    assert sink.error is not None
+    sink.drain() if lane == 'normal' else sink.emergency_stop(force=True)
+    # 12/06 08:10 3102 는 고장으로 굳히지 않음 (잠그지 않음): 걸린 STOP 은 그대로 잠겨 있고 다음 틱이 StopMove 를 다시 냄
+    assert sink.error is None and sink.latched and sink.pending == ZERO
+    def sent():
+        return sum(method == 'StopMove' for c in (normal, emergency) for method, _ in c.calls)
+    before = sent()
+    for _ in range(3):
+        clock.value += STOP_RETRY_S
+        sink.drain(); sink.check_watchdog()
+    assert sent() > before

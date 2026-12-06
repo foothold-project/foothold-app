@@ -14,7 +14,9 @@ def test_idle_low_posture_confirms_stop_without_enabling_walking(motion_state, h
     clock, sink, normal, emergency, session, client, measured, frame = rig(0)
     frame('stop', stop_ref=42)
     assert session._state()['stop_ref'] == 0
-    assert not measured(0, body_height=height, error_code=motion_state)
+    for _ in range(8):   # 앉음 · 엎드림 정지 확인은 Sport 몸 정지 0.3 s 유지 뒤 (12/06 Codex CTLMATRIX2)
+        clock.value += .05
+        assert not measured(0, body_height=height, error_code=motion_state)
     posture = session.feedback.posture_snapshot()
     assert posture['state'] == 'LYING' and not posture['walkable']
     assert session.core.st['stop_requested'] is True
@@ -94,9 +96,11 @@ def test_still_body_confirms_stop_in_any_posture(mode, height, progress, tilt):
     (0, .32, 'STANDING', True), (1, .32, 'STANDING', True), (3, .32, 'STANDING', True),
 ])
 def test_existing_lying_and_standing_behavior(mode, height, state, walkable):
-    _, sink, _, _, session, _, measured, frame = rig(0)
+    clock, sink, _, _, session, _, measured, frame = rig(0)
     frame('stop', stop_ref=42)
-    assert measured(mode, body_height=height) is walkable
+    for _ in range(8):   # 앉음 · 엎드림 정지 확인은 Sport 몸 정지 0.3 s 유지 뒤 (12/06 Codex CTLMATRIX2)
+        clock.value += .05
+        assert measured(mode, body_height=height) is walkable
     posture = session.feedback.posture_snapshot()
     assert posture['state'] == state and posture['walkable'] is walkable
     assert session.core.st['stop_requested'] is True

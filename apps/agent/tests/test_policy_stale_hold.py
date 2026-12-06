@@ -187,8 +187,14 @@ def test_go2_lease_null_taken_or_persons_stop_latches(cause):
     now.value += .05
     measured()
     sink.drain()
-    assert all(args in ((), (0., 0., 0.)) for method, args in normal.calls[before:])   # unlock 전에는 0
-    assert sink.latched and session.core.latch
+    assert all(args in ((), (0., 0., 0.)) for method, args in normal.calls[before:])   # 풀림 확인 · 손 뗌 전에는 0
+    if cause == 'user_stop':
+        assert sink.latched and session.core.latch
+    else:
+        # 12/06 08:10 켜짐이 잠그지 않아 켜짐 풀기 재시도 간격 (RECONNECT_RETRY_S) 이 이 회수 잠금 풀기를 늦추지 않는다:
+        # 사람 STOP 이 아닌 회수 (robot_changed · access_revoked) 는 새 조종권이 확인되면 안쪽에서 스스로 풀린다
+        # (팀장 12/04 02:42 · 12/06 04:29 _auto_unlock_frame). 예전 시험은 그 간격 안이라 잠겨 보였다
+        assert not session.core.latch and not session._state()['latched']
 
 
 # 시뮬 (Observer · Hub, 서버 길 조종)

@@ -1152,7 +1152,9 @@ def test_ws_owner_release_after_view_taps_stops_locks_and_clears(h, acquire, kin
                 if h.hub.session.core.latch:  # a take/transfer is a handover: unlatched (11/28 19:24)
                     h.state(True)
                     assert (await rpc(h, ws, 'unlock', lease_id=lease, stop_gen=h.hub.session.core.stop_gen))['ok']
-                    h.state(False)
+                elif h.hub.session.core.boot_release:
+                    h.state(True)   # boot never latches; the Hub releases the bridge's boot STOP (12/06 08:10)
+                h.state(False)
                 for seq, vx in ((0, 0), (1, .6)):
                     ack = await rpc(h, ws, 'cmd', lease_id=lease, seq=seq, vx=vx, vy=0, wz=0)
                 assert ack['applied'] == [.6, 0, 0]
@@ -1216,7 +1218,8 @@ def test_acquisition_cycles_obey_independent_identity_budget(h, acquire, release
         if reply['ok']:
             accepted += 1
             assert h.send(peer, release)['ok']
-            assert h.hub.owner is None and h.hub.session.core.latch and h.hub.session.core.out == Z
+            # a release is a handover (no latch) and boot never latches (12/06 08:10): stands at zero
+            assert h.hub.owner is None and not h.hub.session.core.latch and h.hub.session.core.out == Z
         else:
             assert reply['error']['code'] == 'LEASE_ACQUIRE_LIMIT'
     assert accepted == 8

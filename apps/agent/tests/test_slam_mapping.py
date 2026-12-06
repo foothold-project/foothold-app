@@ -526,7 +526,8 @@ def test_mapping_command_is_received_without_movement_approval():
     session=GatedSession(Feedback('1234-5678'),gate)
     received=[];session.mapping=NS(command=received.append)
     effects=session.receive(command())
-    assert len(received)==1 and effects.motion==() and session.core.latch
+    # 12/06 08:10 켜짐은 잠그지 않음: 승인 없는 매핑 명령도 움직임 0 (잠금 아님)
+    assert len(received)==1 and effects.motion==() and not session.core.latch and session.core.out==(0.,0.,0.)
 
 
 def test_cancel_stops_owned_services_and_duplicate_start_never_restarts(tmp_path):

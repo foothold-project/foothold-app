@@ -6,7 +6,8 @@ from types import SimpleNamespace as NS
 import pytest
 
 from foothold_agent.safety.core import Core, SCHEMA, Z
-from foothold_agent.safety.lock_log import HOLD_CAUSES, LockLog, SCREEN_END_CAUSES, SERVER_CAUSES, STALE_CAUSES
+from foothold_agent.safety.lock_log import (HOLD_CAUSES, LockLog, SCREEN_END_CAUSES, SERVER_CAUSES, SERVER_LINK_CAUSES,
+                                            STALE_CAUSES)
 from foothold_agent.link.session import Session, MotionCommand
 from foothold_agent.setup.runtime import Gate, GatedSession
 from foothold_agent.go2_direct.feedback import Feedback
@@ -22,7 +23,8 @@ def records(caplog, *, kind=None):
 # Normal handovers stand without a latch (owner 11/28 19:24): test_handover_hold.py.
 # 서버 권한 확인 늦음 (STALE_CAUSES) · 화면 로그인 만료 · 과부하 닫기 (SCREEN_END_CAUSES) 도 서기만 (mai 12/01):
 # test_policy_stale_hold.py.
-@pytest.mark.parametrize('cause', sorted(SERVER_CAUSES - HOLD_CAUSES - STALE_CAUSES - SCREEN_END_CAUSES))
+# 12/06 NOLATCH3: 서버 연결 원인 (SERVER_LINK_CAUSES) 은 잠그지 않고 서기만: 아래 test_server_link_stop_stands_without_latch.
+@pytest.mark.parametrize('cause', sorted(SERVER_CAUSES - HOLD_CAUSES - STALE_CAUSES - SCREEN_END_CAUSES - SERVER_LINK_CAUSES))
 def test_server_stop_code_is_preserved_and_behavior_matches_legacy(cause, caplog):
     sessions = [Session(lambda: 100.), Session(lambda: 100.)]
     for session in sessions:
@@ -32,10 +34,38 @@ def test_server_stop_code_is_preserved_and_behavior_matches_legacy(cause, caplog
     old = sessions[0].receive(dict(t='stop', stop_ref=12))
     caplog.clear()
     new = sessions[1].receive(dict(t='stop', stop_ref=12, cause=cause))
+    if cause == 'unknown':
+        pass   # 원인 모름은 지금처럼 잠그고 알린다 (스스로 풀지 않음)
+    elif cause == 'user_stop':
+        # 이름 붙은 사람 STOP 은 기동 잠금 위에서도 user_stop 으로 보고한다 (12/06 NOLATCH · Codex NOLATCH2 「팀장 규칙과 맞음」).
+        # 원인 없는 옛 프레임과는 latch_cause 만 다르다.
+        assert all(m.get('latched') is True and m.get('latch_cause') == 'user_stop' for m in new.messages if m.get('t') == 'state')
+        new = type(new)(**{**new.__dict__, 'messages': tuple(
+            {**m, 'latch_cause': o.get('latch_cause')} if m.get('t') == 'state' else m
+            for m, o in zip(new.messages, old.messages))})
+    else:
+        # 팀장 12/04 02:42 · 12/06 04:29: 이름 붙은 사람 아닌 원인은 안에서만 잠그고 알리지 않는다.
+        # 출력 · 세대 · 그 밖의 보고는 같다.
+        assert all(m.get('latched') is False and m.get('latch_cause') is None for m in new.messages if m.get('t') == 'state')
+        new = type(new)(**{**new.__dict__, 'messages': tuple(
+            {**m, 'latched': o.get('latched'), 'latch_cause': o.get('latch_cause')} if m.get('t') == 'state' else m
+            for m, o in zip(new.messages, old.messages))})
     assert new == old
     assert sessions[1].core.stop_gen == sessions[0].core.stop_gen
     assert sessions[1].core.latch and sessions[1].lease_confirmed
     assert any(f'kind=stop cause={cause} source=server ' in line for line in records(caplog))
+
+
+@pytest.mark.parametrize('cause', sorted(SERVER_LINK_CAUSES))
+def test_server_link_stop_stands_without_latch(cause):
+    # 12/06 NOLATCH3 (Codex 2): 새 서버 연결 · 끊김 · 조용함으로 서버가 보낸 STOP 은 사람 STOP 이 아니다. 잠금 · 세대 없이 0
+    session = Session(lambda: 100.)
+    session.connect()
+    session.receive(dict(t='lease', lease_id='fake-lease', holder_type='USER'))
+    gen = session.core.stop_gen
+    effects = session.receive(dict(t='stop', stop_ref=12, cause=cause))
+    assert not session.core.latch and session.core.stop_gen == gen and session.core.need_neutral
+    assert session.core.out == Z and not any(m.kind == 'stop' for m in effects.motion)
 
 
 @pytest.mark.parametrize('bad', [None, [], {}, 1, 'secret-value', 'user_stop\nTOKEN=x'])
@@ -136,7 +166,9 @@ def test_revoke_distinguishes_failed_operand(failure, expected, caplog):
     elif failure == 'preflight': gate.ready = False
     caplog.clear()
     assert not gate.allowed()
-    assert gate.active is None and session.core.controller is None and session.core.latch
+    # 12/06 08:10 연결 바뀜 · 끊김은 잠그지 않음: 속도 0 · 조종권 회수만 (팀장 12/01 · 12/04)
+    assert gate.active is None and session.core.controller is None
+    assert session.core.latch is (expected not in ('connection_changed', 'link_lost'))
     assert session.lease_id is None and not session.lease_confirmed
     assert any(f'kind=release cause={expected} source=agent ' in x for x in records(caplog))
     assert all('private' not in x and 'fake-lease' not in x for x in records(caplog))
@@ -155,8 +187,10 @@ def test_output_watchdog_subcause_does_not_change_hold(failure, expected, caplog
     if failure != 'apply': sink._last_apply = clock()
     if failure == 'input': sink._last_drain = clock()
     assert sink.check_watchdog()
-    assert sink.latched and sink.pending == Z
-    assert any(f'kind=lock cause={expected} source=agent ' in x for x in records(caplog))
+    # 12/06 08:10 출력 멈춤은 잠그지 않음: 속도 0 · 손 뗌 한 번 · stop 기록 (팀장 12/01 · Codex VERIFY-FINAL7 3)
+    assert not sink.latched and sink.pending == Z and sink._neutral_required
+    assert any(f'kind=stop cause={expected} source=agent ' in x for x in records(caplog))
+    assert not any('kind=lock ' in x for x in records(caplog))
 
 
 def test_late_operator_input_zeroes_without_latch_and_resumes(caplog):
@@ -219,7 +253,8 @@ def test_idle_already_held_watchdog_is_not_a_new_output_incident(caplog):
     for _ in range(3):
         clock.value += 1.
         sink.check_watchdog()
-    assert sink.latched and sink._stall_sequence == 0
+    # 12/06 08:10 켜짐은 잠그지 않음: 이미 0 · 손 뗌으로 선 출력이라 새 멈춤 · 기록 없음
+    assert not sink.latched and sink._neutral_required and sink._stall_sequence == 0
     assert not records(caplog)
 
 

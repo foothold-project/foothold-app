@@ -142,6 +142,7 @@ class Client:
         self.sink = sink
         if hasattr(sink, 'output_safety'):
             self.session.output_safety = sink.output_safety
+            self.session.output_halt = getattr(sink, 'halt_sequence', None)   # RosSink 잠그지 않는 정지 (12/06 NOLATCH3)
         self.settings = settings
         self.executor = executor
         self._outgoing = None

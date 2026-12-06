@@ -38,7 +38,9 @@ def test_pc_uses_existing_deadman_and_stop_latch(h):
     h.hub.tick()
     assert h.outputs[-1].velocity == Z
     assert h.clock.t <= .4
-    assert not h.hub.session.core.need_neutral  # 12/05: an input gap only stands at 0
+    assert h.hub.session.core.need_neutral  # 12/06 NOLATCH4: 입력 공백으로 섰으면 중립 한 번 뒤에만
+    assert h.cmd(peer)['applied'] == list(Z)
+    h.cmd(peer, 0)
     assert h.cmd(peer)['applied'] == [.6, 0, 0]
     assert h.send(peer, 'stop')['ok']
     assert h.cmd(peer)['applied'] == list(Z)

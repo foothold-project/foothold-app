@@ -15,6 +15,7 @@ def setup_session():
     session = Session(now=lambda: 0.)
     session.connect()
     session.receive(dict(t='lease', lease_id='private-lease', holder_type='USER'))
+    session.receive(dict(t='stop'))   # 켜짐은 잠그지 않는다 (12/06 08:10): 풀기 거절은 앱 STOP 잠금에서 본다
     session.on_robot_state(dict(schema=SCHEMA, episode=0, stop_requested=True,
         reset_in_progress=False, policy_running=True))
     return session

@@ -111,18 +111,19 @@ def test_setup_fixed_agile_allowlist_and_stillness(zero, code, velocity, ready, 
             client._emit(client.session.receive(dict(t='field_approval', expires_at=time.time()+60)))
             # Only callbacks taken after sink installation can confirm its
             # STOP generation; the preapproval sample cannot do that.
-            await until(lambda: states and states[-1]['stop_requested'] is (ready and still)
+            # 12/06 08:10: 출력기 · Core 는 켜질 때 잠그지 않아 확인할 STOP 이 없다 (stop_requested 는 늘 거짓)
+            await until(lambda: states and states[-1]['body_still'] is still
                         and any(d['key'] == 'go2-sport'
                                 for d in client.session._device_snapshot()), task)
             assert states[-1]['policy_running'] is ready
             assert states[-1]['body_still'] is still
-            assert states[-1]['stop_requested'] is (ready and still)
+            assert states[-1]['stop_requested'] is False
             assert inputs.feedback.consume(client) is ready
             device = next(d for d in client.session._device_snapshot() if d['key'] == 'go2-sport')
             assert device['state'] == ('ERROR' if level == 'ERROR' else 'OK')
             assert device['status_code'] == dict(raw=code, level=level,
                 reason='EXPLICIT_SERVER_ALLOWLIST' if level == 'ACCEPTED' else None)
-            assert client.sink.active.sink.latched and client.session.core.latch
+            assert not client.sink.active.sink.latched and not client.session.core.latch   # 켜짐은 잠그지 않음 (12/06 08:10)
             assert client.session.lease_id is None  # evidence never grants control/unlocks
             violations = {v['axis']: v for v in states[-1]['still_violations']}
             if velocity[2] == .07:
@@ -260,7 +261,8 @@ def exercise_initialization(monkeypatch, *, zero, change=None, stop_result=0, de
                     assert not media[0].enabled()
                 else:
                     assert media[0].enabled() and not media[0].closed
-                assert client.session.core.latch and client.session.lease_id is None
+                # 12/06 08:10 연결 끊김 (disconnect) 은 잠그지 않음: 0 · 조종권 회수만. 승인 · 몸 확인 실패는 예전처럼 잠금
+                assert client.session.core.latch is (change != 'disconnect') and client.session.lease_id is None
                 if change in ('mac', 'serial'): assert inputs.mac_identity.fault
                 assert all(not sport_client.calls for sport_client in made)
             else:
@@ -271,7 +273,7 @@ def exercise_initialization(monkeypatch, *, zero, change=None, stop_result=0, de
                 if depth:
                     assert depth_source.recording_allowed()
                 assert status.snapshot()['connected'] and status.snapshot()['field_approval_expires_at']
-                assert outputs[0].latched and client.session.core.latch
+                assert not outputs[0].latched and not client.session.core.latch   # 켜짐은 잠그지 않음 (12/06 08:10)
                 assert client.session.lease_id is None
                 assert inputs.feedback.serial == ('0-0' if zero else creds.robot_serial)
         finally:
@@ -405,10 +407,11 @@ def test_reapproval_reuses_two_sport_readers_and_keeps_old_boundaries_revoked(sp
         client._emit(session.receive(dict(t='field_approval', expires_at=time.time()+60+sequence)))
         gate.activate(subscriptions, sink_factory=OfflineSink)
         sink = gate.active.sink
-        assert sink.latched and session.core.latch and session.lease_id is None
+        assert not sink.latched and session.lease_id is None # 출력기는 잠그지 않고 뜬다 (12/06 08:10)
         return sink.client, sink.emergency_client
 
     old = activate(2)
+    assert not session.core.latch   # 켜짐 · 첫 승인은 잠그지 않음 (12/06 08:10). 아래 gate.revoke() (approval_revoked) 는 예전처럼 Core 를 잠금
     try:
         gate.revoke()
         current = activate(3)
@@ -508,7 +511,7 @@ def test_view_media_follows_connection_session_not_field_approval(monkeypatch):
             assert len(media) == 1 and media[0].enabled() and not media[0].closed
             assert media[0].approval.robot_serial == SERIAL and media[0].approval.nic == NIC_VALUE.name
             assert not sdk_calls and gate.active is None and gate.pending is None and not gate.allowed()
-            assert client.session.core.latch and client.session.lease_id is None
+            assert not client.session.core.latch and client.session.lease_id is None # 켜짐 · 첫 승인 · 연결 바뀜은 잠그지 않음 (12/06 08:10)
             assert gate.last_expiry == float('-inf')  # 보기 매체가 승인 값을 만들지 않는다
             # 디스크 기록은 지금처럼 승인 동안만.
             media[0].recorder.start(); media[0].recorder.rgb(b'view'); media[0].recorder.lidar(('raw',))

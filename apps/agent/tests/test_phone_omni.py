@@ -38,8 +38,10 @@ def test_omni_session_zero_stop_and_deadman(h, velocity):
     h.cmd(owner, *velocity)
     h.clock.t = .30001
     h.hub.tick()
-    assert h.outputs[-1].velocity == Z and not h.hub.session.core.need_neutral
-    assert h.cmd(owner, *velocity)['applied'] == list(velocity)  # 12/05: held input resumes at once
+    assert h.outputs[-1].velocity == Z and h.hub.session.core.need_neutral
+    assert h.cmd(owner, *velocity)['applied'] == list(Z)  # 12/06 NOLATCH4: 입력 공백으로 섰으면 중립 한 번 뒤에만
+    h.cmd(owner, 0)
+    assert h.cmd(owner, *velocity)['applied'] == list(velocity)
     h.send(owner, 'stop')
     assert h.outputs[-1].velocity == Z and h.hub.session.core.latch
     assert h.cmd(owner, *velocity)['applied'] == list(Z)

@@ -8,7 +8,8 @@ from copy import deepcopy
 from foothold_agent.link.session import Session, Effects, MAX_BUFFER, SAFETY_EVENTS
 from foothold_agent.link.history import History
 from foothold_agent.link.metrics import GAIT_MESSAGE, GOAL_NAV, advertised, attach, gait_message, goal_nav
-from foothold_agent.safety.lock_log import HOLD_CAUSES, SCREEN_END_CAUSES, STALE_CAUSES, TAKEN_CAUSES, server_cause
+from foothold_agent.safety.lock_log import (HOLD_CAUSES, SCREEN_END_CAUSES, SERVER_LINK_CAUSES, STALE_CAUSES, TAKEN_CAUSES,
+                                            server_cause)
 from .tickets import json_object, uuid
 from .protocol import sequence
 from foothold_agent.voice.actor import qr_wait
@@ -64,7 +65,8 @@ class Observer:
         a person taking the lease away (TAKEN_CAUSES, mai 12/01 02:15) still latch. A real robot keeps its latches,
         except a closed screen (SCREEN_END_CAUSES: login ended, overload close, mai 12/01 02:20), which stands both."""
         cause = server_cause(f)
-        return cause in HOLD_CAUSES | STALE_CAUSES | SCREEN_END_CAUSES or (
+        # 서버 연결 바뀜 (SERVER_LINK_CAUSES) 도 실기 · 시뮬 모두 서기만 (12/06 Codex NOLATCH3 2)
+        return cause in HOLD_CAUSES | STALE_CAUSES | SCREEN_END_CAUSES | SERVER_LINK_CAUSES or (
             self.phone.simulation is True and cause not in ('user_stop', 'unknown', *TAKEN_CAUSES))
 
     @property
@@ -149,7 +151,7 @@ class Observer:
             self._replay = journal.replay()
             self.phone.runs.outgoing.clear()
         hello = {**deepcopy(self.phone.session.identity), 't': 'hello', 'proto': 'fh-agent/2',
-                 'latched': self.core.latch, 'stop_gen': self.phone.session._generation(),
+                 'latched': self.phone.session._reported_latch(), 'stop_gen': self.phone.session._generation(),
                  'lease_id': None, 'run': self.run,
                  'devices': self.phone.session._device_snapshot(),
                  'execution_capabilities': self.phone.runs.support.hello()}
@@ -307,7 +309,7 @@ class Observer:
             if hold:
                 h.let_go(self.relay, reason=reason)  # a server handover: zero, an owned run pauses, no latch
             else:
-                h.disconnect(self.relay, reserve=False)  # STOP/zero; an owned run pauses LINK_LOST
+                h.disconnect(self.relay, reserve=False, hold=False)  # STOP/zero; an owned run pauses LINK_LOST (서기 원인은 위 hold 길)
 
     def _relay_control(self):
         """Hub lease for the relay if the server lease is valid and no phone holds the Hub."""

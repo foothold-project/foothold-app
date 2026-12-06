@@ -32,12 +32,15 @@ class Sport(FakeSport):
         return self.posture_code
 
 
-def rig(mode=5):
+def rig(mode=5, auto=True):
     clock, normal, emergency = Clock(), Sport(), Sport()
     feedback = Feedback(SERIAL, now=clock)
     sink = Go2Sink(normal, emergency, now=clock, offline_test_mode=True)
     feedback.sink = sink
     session = DriveSession(feedback, now=clock)
+    if not auto:
+        # 켜질 때 잠금의 자동 풀기 (팀장 12/04 02:42) 를 막아 「조종 시작」 전 잠금을 앞 조건으로 쓰는 시험용
+        session.auto_unlock_blocked = lambda: True
     client = Client(session, ServerSink(sink, session), Settings('ws://127.0.0.1/ws', 'fake-token'))
     client._emit(session.connect())
     count = 0
@@ -116,13 +119,15 @@ def test_documented_modes_and_freshness(mode, height, state):
 
 
 def test_stationary_lying_keeps_session_stop_confirmation_without_sport_output():
-    _, sink, normal, emergency, session, _, measured, frame = rig()
+    clock, sink, normal, emergency, session, _, measured, frame = rig()
     normal.result = emergency.result = 42
     frame('stop', stop_ref=25)
     measured()
     frame('cmd', lease_id='fake-lease', seq=1, axes=[1.5, 0., 0.])
     sink.drain(); sink.emergency_stop()
-    measured()
+    for _ in range(8):   # 엎드림 정지 확인은 Sport 몸 정지 0.3 s 유지 뒤 (12/06 Codex CTLMATRIX2)
+        clock.value += .05
+        measured()
     assert session.connected and session.lease_confirmed and sink.error is None
     assert session._state()['stop_ref'] == 25
     assert session.core.intent == sink.pending == ZERO

@@ -209,8 +209,9 @@ def test_other_holder_reconnect_still_reports_latch(monkeypatch):
     rig.up(lease='other-lease')
     rig.run(10)
     # LINK-CHAIN L2: 다른 lease (다른 사람 · 기기) 는 남겨 둔 승인을 거둔다 (다시 승인 필요)
-    assert (rig.gate.active is None or rig.gate.active.sink.latched) and rig.session.core.latch
-    assert True in seen
+    # 팀장 12/04 02:42: 빼앗김은 사람 STOP 이 아니라 잠금으로 알리지 않는다 (출력 없음 · 0)
+    assert rig.gate.active is None or not any(c[0] == 'Move' and c[1] != (0., 0., 0.) for c in rig.gate.active.sink.client.calls[-5:])
+    assert True not in seen
 
 
 def test_link_lock_lines_carry_internal_auto_resume_marker(monkeypatch, caplog):

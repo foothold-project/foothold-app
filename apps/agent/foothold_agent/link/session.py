@@ -8,7 +8,7 @@ on_robot_state() must receive real bridge feedback before Core can allow motion.
 
 from .history import History
 from .metrics import GAIT_MESSAGE, GOAL_NAV, advertised, attach, gait_message
-from foothold_agent.safety.lock_log import (AGENT_CAUSES, HOLD_CAUSES, SCREEN_END_CAUSES, SERVER_CAUSES,
+from foothold_agent.safety.lock_log import (AGENT_CAUSES, HOLD_CAUSES, SCREEN_END_CAUSES, SERVER_CAUSES, SERVER_LINK_CAUSES,
                                              STALE_CAUSES, server_cause)
 import asyncio
 from copy import deepcopy
@@ -24,6 +24,7 @@ from foothold_agent import AGENT_VERSION
 
 LINK_TIMEOUT = 3.0
 RECONNECT_RETRY_S = 0.2
+HALT_RELEASE_S = 1.0     # 출력기 스스로 STOP 뒤 다리 STOP 확인을 기다리는 창: 그 전에 온 주행 상태로 풀기 창을 닫지 않음 (NOLATCH4)
 LOCAL_RECONNECT = '_local_reconnect'   # 내부 풀기 표지: 서버 프레임에서 오면 지운다 (go2_direct.server)
 # 같은 조종권 재연결을 기다리는 중에 와도 빼앗김이 아닌 lease null 이름 (reviewer 12/01 02:33 C1): 서버가 에이전트
 # 연결 쪽으로 거둔 것 · 넘김 · 권한 확인 늦음 · 화면 닫힘.
@@ -86,7 +87,10 @@ class Session:
         self.server_link = server_link
         self.axes_validator = axes_validator
         self.core = _MemoryCore(now=now, velocity_projection=velocity_projection)
-        self.core.stop("startup")
+        self.core.halt("startup")   # 잠그지 않고 0 만 (팀장 12/01 · 12/04 · Codex VERIFY-FINAL7 3)
+        # 다리 (ROS · MuJoCo 출력) 가 켜질 때 낸 STOP 은 잠금이 아니다: 다리가 STOP 을 확인하면 사람 없이 다리만 푼다
+        # (on_robot_state · Core.boot_resume). 실기 go2_direct 는 출력기가 잠그지 않고 뜨므로 끈다 (DriveSession).
+        self.core.boot_release = True
         self.identity = {
             "agent_version": AGENT_VERSION, "robot_model": None, "firmware": None,
             "devices": [], "map_versions": [], "last_floor_id": None,
@@ -113,6 +117,7 @@ class Session:
         self._connections = 0
         self._reconnect_resume = None   # 끊기기 직전 같은 조종권자 · 잠금 없음이었을 때만 (lease_id, lost_at, 연결 번호)
         self._reconnect_tried = float('-inf')
+        self._local_resume = None   # 내부 풀기가 만든 풀기 확인 (core.resume_pending 과 같은 객체일 때만)
         self.run = None
         self.link_loss_wait_s = 30.0
         self.executor_t = None
@@ -149,6 +154,8 @@ class Session:
         self._retry_event = None
         self._buffer_dropped = 0
         self.output_safety = None
+        self.output_halt = None        # 잠그지 않는 출력 정지 순번 (RosSink.halt_sequence): 바뀌면 Core.halt
+        self._output_halt_seen = 0
         self._output_stall_seen = 0
         self._output_stall_locked = False
         self._output_feedback_held = False
@@ -314,7 +321,7 @@ class Session:
         input void (take, unlock; not an input gap since 12/05) a held non-zero stick stays at 0 until an exact-zero cmd
         arrives. INPUT_GAP: sim state gap (stale_resume hub only), standing at 0 with the held input kept."""
         core = self.core
-        if self._output_stall_locked and self._reported_latch():
+        if self._output_stall_locked and core.latch:
             return "OUTPUT_STALLED"
         if core.need_neutral and core.intent != Z and not core.latch:
             return "NEED_NEUTRAL"
@@ -372,6 +379,18 @@ class Session:
 
     def _sync_output_hold(self):
         """Serialize watchdog observations before accepting input or reporting state."""
+        halt_source = self.output_halt or getattr(getattr(self.output_safety, '__self__', None), 'halt_sequence', None)
+        halt = halt_source() if halt_source is not None else None
+        if halt is not None and halt != self._output_halt_seen:
+            # 출력기가 스스로 0 으로 섰다 (잠금 아님): 앱 쪽도 0 · 입력 버림, 다시 움직임은 중립 (0) 입력 뒤 (12/06 NOLATCH3)
+            self._output_halt_seen = halt
+            self.core.halt("output stalled")
+            if not self.core.latch and not self.operator_stop:
+                # 기본 ROS 발행기의 시한 만료 · 발행 멈춤 STOP 이 다리 stop_requested 로 돌아와도 잠그지 않는다: 기동 STOP 과
+                # 같이 사람 없이 풂 (boot_resume) (12/06 Codex NOLATCH3 2 · 팀장 12/01 · 12/04)
+                self.core.boot_release = True
+                self.core.boot_unlock_at = None
+                self.core.halt_release_until = self.core.now() + HALT_RELEASE_S
         if self.output_safety is None:
             return
         sequence, self._output_feedback_held = self.output_safety()
@@ -384,7 +403,7 @@ class Session:
             if self.gait_handler is not None:
                 self.gait_handler.cancel()
             watch = self.core.reconnect_watch
-            self.core.stop("output stalled")
+            self.core.halt("output stalled")   # 잠그지 않고 0 · 입력 버림 (Codex VERIFY-FINAL7 3)
             if self._output_replaced():
                 # 승인 철회 · 새 승인으로 출력 자체가 바뀌어 순번이 달라진 것은 SDK 멈춤이 아니다 (재연결 이어 가기 유지)
                 self.core.reconnect_watch = watch
@@ -434,6 +453,8 @@ class Session:
         automatic_stop = self.automatic_stop_gate() if self.automatic_stop_gate else True
         self._advance()
         reconnect = self._reconnect_unlock_frame()
+        if reconnect is None:
+            reconnect = self._auto_unlock_frame()
         if reconnect is not None:
             actions = tuple(actions) + self._submit_reconnect_unlock(reconnect)
         if self.core.stop_gen > MAX_SEQ:
@@ -472,7 +493,7 @@ class Session:
             self.core._void()
             self.core.out = Z
         else:
-            self.core.stop("connection/reconnection")
+            self.core.halt("connection/reconnection")   # 잠그지 않고 0 · 입력 버림 (Codex VERIFY-FINAL7 3)
         if self.run is not None and self.run["status"] not in TERMINAL:
             self._pause("RECONNECTED", preserve_reason=True)
         self.lease_confirmed = False  # hello carries a copy, never authority
@@ -558,8 +579,10 @@ class Session:
         잠금 (RECONNECT_LOCK_CAUSES 만) 은 사람 STOP 도 조종권 빼앗김도 아니므로 잠금으로 알리지 않는다. 로봇은
         출력 0 으로 서 있고, 같은 lease 가 오면 내부 풀기 (_unlock 관문 그대로) 뒤 손 뗌 한 번에 움직인다. 다른
         조종권 · 사람 STOP · 다른 잠금이 끼면 후보가 지워져 지금처럼 잠금으로 알린다."""
-        return self.core.latch and not (self._reconnect_resume is not None and self.core.reconnect_watch is True
-                                        and not self.operator_stop)
+        # 팀장 12/04 02:42 · 12/06 04:29: 사람 STOP 잠금만 잠금으로 알린다. 그 밖의 안쪽 잠금 (켜질 때 · 끊김 · 재연결 ·
+        # 서버 재시작 · 권한 늦음 · 출력 멈춤 ...) 은 원인이 풀리면 스스로 풀린다 (_auto_unlock_frame).
+        # 스스로 풀 수 없는 잠금 (auto_unlock_blocked: 출력 고장 · 실행기 다시 잠김) 은 숨기지 않고 잠금으로 알린다.
+        return self.core.latch and (self.core.human_latch or self.operator_stop or self.auto_unlock_blocked())
 
     def _forget_reconnect(self):
         self._reconnect_resume = None
@@ -580,7 +603,7 @@ class Session:
             self._forget_reconnect()
             if other_holder and not self.core.latch:
                 # LINK-CHAIN L4: 매 연결 잠금이 없어졌으므로 다른 조종권 (다른 사람 · 기기) 은 여기서 지금처럼 잠근다
-                self.core.stop("connection/reconnection")
+                self.core.halt("connection/reconnection")   # 다른 조종권자: 0 · 손 뗌 (잠금 아님)
             return None
         if reconnected and self.lease_confirmed and not self.core.latch:
             self._forget_reconnect()   # 이어 감 (내부 풀기가 끝남)
@@ -592,6 +615,25 @@ class Session:
         self._reconnect_tried = now
         return {"t": "unlock", "lease_id": self.lease_id if lease is None else lease, "stop_gen": self.core.stop_gen,
                 LOCAL_RECONNECT: True}
+
+    def _auto_unlock_frame(self):
+        """사람 STOP 이 아닌 안쪽 잠금 (켜질 때 · 끊김 · 서버 재시작 · 서버 회수 · 권한 늦음 ...) 을 원인이 풀리는 즉시
+        사람 손 없이 푸는 내부 풀기 묶음 (팀장 12/04 02:42 · 12/06 04:29). 서버 unlock 과 같은 관문 (_unlock local) 을
+        지난다: 연결 · 조종권 확인이 돌아와야 하고, 사람 STOP · 리모컨 · 자세 동작 중에는 풀지 않는다. 풀린 뒤에도 손 뗌
+        한 번 (need_neutral) 전에는 0 이라 조종권자가 바뀌었으면 새 입력 전까지 선다."""
+        if (not self.core.latch or self.core.human_latch or self.operator_stop or self.core.resume_pending
+                or not self.connected or self.link_lost or self.reconnect_required or not self.lease_confirmed
+                or self.lease_id is None or getattr(self, 'remote_held', False)
+                or (self.posture_handler is not None and self.posture_handler.busy)
+                or self.auto_unlock_blocked()
+                or self.now() - self._reconnect_tried < RECONNECT_RETRY_S):
+            return None
+        self._reconnect_tried = self.now()
+        return {"t": "unlock", "lease_id": self.lease_id, "stop_gen": self.core.stop_gen, LOCAL_RECONNECT: True}
+
+    def auto_unlock_blocked(self):
+        """출력 쪽이 건 명시적 잠금 (go2_direct: 비상 정지 등) 이면 참."""
+        return False
 
     def _submit_reconnect_unlock(self, frame):
         return self._unlock(frame, local=True)
@@ -663,6 +705,8 @@ class Session:
         sequence = self.core.state_seq
         self.core.on_state(raw)
         resumed = self._unlock_retry()
+        if self.core.boot_resume():
+            resumed = tuple(resumed) + (MotionCommand('unlock'),)
         self._posture_watch()  # a fall or new episode halts the body at once, not at the next state emit
         self._gait_watch()
         if self.core.state_seq != sequence:
@@ -735,7 +779,7 @@ class Session:
                 self.posture_handler.cancel('LEASE_CHANGED')
             if self.gait_handler is not None:
                 self.gait_handler.cancel()
-            if self.core.controller is not None and not invalid and server_cause(frame) in HOLD_CAUSES | STALE_CAUSES | SCREEN_END_CAUSES:
+            if self.core.controller is not None and not invalid and server_cause(frame) in HOLD_CAUSES | STALE_CAUSES | SCREEN_END_CAUSES | SERVER_LINK_CAUSES:
                 self.core.release(self.core.controller, "server lease", cause=server_cause(frame),
                                   source="server" if self.server_link else "agent")
             elif self.core.controller is not None:
@@ -771,9 +815,16 @@ class Session:
                   'OUTPUT_HELD' if self._output_stall_locked and self._output_feedback_held else None)
         if not local:
             self._unlock_wait = None
+        if (reason is None and not local and self.core.resume_pending is not None
+                and self.core.resume_pending is self._local_resume and gen == self.core.stop_gen
+                and not self.core.human_latch and not self.operator_stop):
+            # 안쪽 잠금이 이미 스스로 (내부 풀기로) 풀리는 중: 같은 세대의 사람 「조종 시작」 은 거절로 보이지 않게 둔다.
+            self.unlock_refused = None
+            return ()
         if reason is None and self.core.resume(self.lease_id, gen):
             self.operator_stop = False
             if local:
+                self._local_resume = self.core.resume_pending
                 # 후보는 잠금이 실제로 풀린 뒤 (_reconnect_unlock_frame) 지운다: 풀기 확인 동안에도 잠금으로 알리지 않게
                 self.core._safety_log.emit('resume', 'reconnect_same_holder', _log_source(), stop_gen=self.core.stop_gen)
             else:
@@ -811,19 +862,23 @@ class Session:
         # A normal handover STOP (lease null came first) only stands the robot: zero, no latch.
         # 서버 스스로의 권한 확인 늦음 (STALE_CAUSES) 도 0 · 서기만, 잠그지 않는다 (mai 12/01 01:10).
         # 화면 로그인 만료 · 과부하 닫기 (SCREEN_END_CAUSES) 도 같다, 실기 포함 (mai 12/01 02:20).
-        hold = urgent_stop and (server_cause(frame) in HOLD_CAUSES | STALE_CAUSES | SCREEN_END_CAUSES
+        hold = urgent_stop and (server_cause(frame) in HOLD_CAUSES | STALE_CAUSES | SCREEN_END_CAUSES | SERVER_LINK_CAUSES
                                 # LINK-CHAIN L4: 같은 조종권자 재연결 대기 중 연결 쪽 원인 STOP (옛 서버의 agent_connected
                                 # 등) 은 잠그지 않고 서기만. 빼앗김 · 사람 STOP 은 이 집합에 없어 지금처럼 잠근다.
                                 or (self._reconnect_resume is not None and self.core.reconnect_watch is True
                                     and server_cause(frame) in RESUME_ANY_CAUSES))
         if hold:
             self.core._void()
+            cut = getattr(getattr(self, 'posture_sink', None), 'cut_ramp', None)
+            if cut is not None:
+                cut()   # 잠그지 않는 서기도 감속 경사 없이 다음 출력부터 0 (팀장 12/04 02:42)
         elif urgent_stop:
             # A legacy server STOP has no cause and keeps emergency priority.
             # Local Hub watchdog/lease stops omit cause; operator stops set it.
             if ((self.server_link or frame.get('cause') is not None)
                     and server_cause(frame) in ('user_stop', 'unknown')):
                 self.operator_stop = True
+                self.core.human_latch = True   # 원인 없는 옛 서버 STOP 도 사람 STOP 으로 (풀기 확인까지 잠금으로 알림)
             if not self.server_link:
                 # Hub path (phone STOP, relayed server STOP): keep a listed name for
                 # latch_cause only; unnamed/local Hub stops stay other_stop.

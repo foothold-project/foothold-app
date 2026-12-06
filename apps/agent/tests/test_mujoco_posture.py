@@ -119,7 +119,8 @@ def test_hub_path_takes_the_server_user_lease_and_latches():
     o.receive(frame(lease=lease, rid='r-2'))
     state = o._state()
     assert sent == ['stand_down'] and state['posture_result']['status'] == 'RUNNING'
-    assert h.hub.session.core.latch and state['latched'] is True
+    # 자세 동작이 건 안쪽 잠금: 동작 중에는 풀지 않고 (자동 풀기 없음), 사람 STOP 이 아니라 잠금으로 알리지 않는다 (팀장 12/04)
+    assert h.hub.session.core.latch and state['latched'] is False
     # unlock while it runs is ignored (no relay lease.take, which would also end the job)
     o.receive({'t': 'unlock', 'lease_id': lease, 'stop_gen': h.hub.session._generation(), 'user_id': str(uuid4())})
     assert h.hub.owner is None and o._state()['posture_result']['status'] == 'RUNNING'

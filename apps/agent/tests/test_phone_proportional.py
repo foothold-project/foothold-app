@@ -80,8 +80,10 @@ def test_low_speed_deadman_resumes_held_and_unlock_still_requires_fresh_release(
     assert h.cmd(peer, .3)['applied'] == [.3, 0, 0]
     h.clock.t = .30001
     h.hub.tick()
-    assert h.outputs[-1].velocity == Z and not h.hub.session.core.need_neutral  # 12/05: gap only zeroes
-    assert h.cmd(peer, .3)['applied'] == [.3, 0, 0]  # held stick sent again moves at once
+    assert h.outputs[-1].velocity == Z and h.hub.session.core.need_neutral  # 12/06 NOLATCH4: 입력 공백으로 섰으면 중립 한 번 뒤에만
+    assert h.cmd(peer, .3)['applied'] == list(Z)
+    h.cmd(peer, 0)
+    assert h.cmd(peer, .3)['applied'] == [.3, 0, 0]
     h.send(peer, 'stop')
     h.unlock(peer)  # the human boundary that remains: after unlock a fresh release first
     assert h.hub.session.core.need_neutral
@@ -106,9 +108,13 @@ def test_low_speed_sink_stop_and_watchdog_discard_pending(end):
         clock.value += .30001
     assert sink.check_watchdog()
     sink.drain()
-    assert sink.latched and sink.pending == Z
-    assert normal.calls[-2:] == [('Move', Z), ('StopMove', ())]
-    assert emergency.calls[-2:] == [('Move', Z), ('StopMove', ())]
+    # 12/06 08:10 출력 멈춤 (timeout) 은 잠그지 않음: 0 · 손 뗌 한 번 (앱 STOP 은 그대로 잠금)
+    assert sink.latched is (end == 'stop') and sink.pending == Z and sink._neutral_required
+    # 12/06 NOLATCH3 앱 STOP 은 Move(0) · StopMove, 사람 STOP 아닌 출력 멈춤은 두 길 모두 Move(0) 만
+    expected = [('Move', Z), ('StopMove', ())] if end == 'stop' else [('Move', Z)]
+    assert normal.calls[-len(expected):] == expected and emergency.calls[-len(expected):] == expected
+    if end != 'stop':
+        assert ('StopMove', ()) not in emergency.calls
 
 
 @pytest.mark.parametrize('sign', [-1, 1])

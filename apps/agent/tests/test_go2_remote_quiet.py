@@ -189,7 +189,8 @@ def test_settled_sitting_confirms_stop_ref_before_new_lease_without_walk_permiss
     _, sink, session, client = idle_rig()
     client._emit(session.receive(dict(t='stop', cause='lease_take', stop_ref=42)))
     assert not sample(session.feedback, client, 1, mode=10)
-    assert session.core.st['stop_requested'] and session._state()['stop_ref'] == 42
+    # 12/06 08:10 켜짐은 잠그지 않음: 넘김 (lease_take) 정지는 잠금이 아니라 stop_requested 거짓 · stop_ref 0 (예전엔 켜짐 잠금 덕에 참 · 42)
+    assert not session.core.st['stop_requested'] and session._state()['stop_ref'] == 0 and session.core.out == (0., 0., 0.)
     client._emit(session.receive(dict(t='lease', lease_id='new', holder_type='USER')))
     assert session.lease_confirmed and session.core.controller == 'new'
     assert not session.feedback.posture_snapshot()['walkable']

@@ -44,6 +44,10 @@ class Harness:
                                "holder_type": "RUN:run-a" if holder == "RUN" else holder})
 
     def unlock(self):
+        if not self.s.core.latch:
+            # 켜짐 · 연결 바뀜은 잠그지 않는다 (12/06 08:10 · 팀장 12/01 · 12/04): 풀 잠금이 없으면 조종 시작은 할 일 없음
+            self.state(False)
+            return
         self.state(True)
         result = self.s.receive({"t": "unlock", "lease_id": self.s.lease_id,
                                  "stop_gen": self.s.core.stop_gen})
@@ -73,10 +77,11 @@ def zero(effects):
 
 def test_startup_stdlib_import_and_sans_io(tmp_path, capsys):
     s = Session(lambda: 0)
-    assert s.core.latch and zero(s.tick())
+    assert not s.core.latch and s.core.need_neutral and zero(s.tick())   # 켜짐은 0 · 손 뗌만, 잠금 없음 (12/06 08:10)
     e = s.connect()
-    assert e.motion[0].kind == "stop" and zero(e)
-    assert e.messages[0]["t"] == "hello" and e.messages[0]["latched"]
+    # 12/06 08:10 (팀장 12/01 · 12/04 · Codex VERIFY-FINAL7 3): 연결은 STOP 명령도 잠금도 없이 속도 0 하나만
+    assert [m.kind for m in e.motion] == ["apply"] and zero(e)
+    assert e.messages[0]["t"] == "hello" and not e.messages[0]["latched"] and not s.core.latch
     assert e.messages[0]["lease_id"] is None and e.messages[0]["run"] is None
     assert capsys.readouterr().out == ""
     root = str(Path(__file__).resolve().parents[1])
@@ -141,8 +146,10 @@ def test_deadman_exact_boundary_no_new_lock_and_held_cmd_resumes_at_once():
     assert zero(h.s.tick())  # strict > 0.3 s expiry
     assert zero(h.s.tick())  # the old intent is not restored by itself
     assert not h.s.core.latch and h.s.core.stop_gen == gen
-    assert not h.s.core.need_neutral  # 12/05: an input gap only stands at 0
-    assert not zero(h.cmd(F))  # the held stick sent again moves at once, no zero cmd needed
+    assert h.s.core.need_neutral  # 12/06 NOLATCH4: 입력 공백으로 섰으면 중립 한 번 뒤에만
+    assert zero(h.cmd(F))  # the held stick alone does not move
+    h.cmd([0, 0, 0])
+    assert not zero(h.cmd(F))
 
 
 @pytest.mark.parametrize("wait", [0, 3, 30])
@@ -384,7 +391,7 @@ def test_healthy_executor_stays_paused_while_waiting_for_lease_reconciliation():
         h.t = i / 20
         h.state()
         assert zero(h.s.executor_command("run-a", N))
-    assert h.s.run["status"] == "PAUSED" and h.s.core.latch
+    assert h.s.run["status"] == "PAUSED" and not h.s.core.latch   # 연결은 잠그지 않음: 일시 정지 · 0 만
     assert not h.s.lease_confirmed
 
 
@@ -522,7 +529,7 @@ def test_session_uses_monotonic_default_but_allows_injected_clock():
 
     s = Session()
     assert s.now is time.monotonic and s.core.now is time.monotonic
-    assert s.core.latch and zero(s.tick())
+    assert not s.core.latch and s.core.need_neutral and zero(s.tick())   # 켜짐은 0 · 손 뗌만, 잠금 없음 (12/06 08:10)
 
 
 @pytest.mark.parametrize("axis", [10**400, -(10**400)], ids=["huge-positive", "huge-negative"])
@@ -608,6 +615,7 @@ def test_seq_json_safe_boundary_is_accepted():
 def test_invalid_free_lease_does_not_increment_an_already_locked_generation():
     s = Session(lambda: 0)
     s.connect()
+    s.receive({"t": "lease", "lease_id": "bad", "holder_type": "FREE"})   # 켜짐 · 연결은 잠그지 않아 첫 잘못된 lease 가 잠금
     gen = s.core.stop_gen
     for _ in range(3):
         e = s.receive({"t": "lease", "lease_id": "bad", "holder_type": "FREE"})
@@ -753,11 +761,17 @@ def test_run_reconnect_reports_no_latch_stays_paused_and_person_drives(gap):
 
 
 def test_run_reconnect_to_another_run_lease_still_latches():
-    """다른 조종권 (다른 lease) 이 잡았으면 그대로 잠금으로 알린다."""
+    """다른 조종권 (다른 lease) 이 잡았으면: 팀장 12/04 02:42 뒤로는 잠금으로 알리지 않고 스스로 풀려 0 에 머문다."""
     h = Harness("RUN", 30)
     h.s.disconnect()
     h.advance_run(3.5)
     h.s.connect()
     h.lease("lease-z", "RUN")
     h.s.tick()
-    assert h.s.core.latch and h.s._state()["latched"] is True
+    # 팀장 12/04 02:42: 다른 조종권이 잡아도 잠금으로 알리지 않고 스스로 풀린 뒤 새 입력 전까지 0
+    h.state(True)   # 정지 실측 (사람 「조종 시작」 과 같은 관문)
+    h.t += .25
+    h.s.tick()
+    h.state(False)
+    assert not h.s.core.latch and h.s._state()["latched"] is False and h.s.core.need_neutral
+    assert h.s.tick().motion[-1].velocity == (0, 0, 0)

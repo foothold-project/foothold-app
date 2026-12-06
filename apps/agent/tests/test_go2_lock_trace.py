@@ -38,6 +38,14 @@ def rig(monkeypatch, *, zero=False):
     return clock, inputs, gate, session
 
 
+def source_lock(sink, clock):
+    """12/06 08:10 출처 바뀜 (select_source) 은 잠그지 않음 (0 · 손 뗌, stop 기록만): 잠금 기록의 근거 줄은 여전히
+    잠그는 출처 위반 (output_source_invalid) 으로 본다. 출력 길은 살아 있게 두어 출력 멈춤이 먼저 끼지 않게 한다."""
+    sink._last_apply = sink._last_drain = clock()
+    with pytest.raises(ValueError):
+        sink.apply(command(), source='server' if sink.source == 'phone' else 'phone')
+
+
 def fields(caplog, cause, kind='lock'):
     messages = [r.getMessage() for r in caplog.records]
     line, = [line for line in messages if line.startswith(f'GO2_LOCK kind={kind} cause={cause} ')]
@@ -181,8 +189,9 @@ def test_stalled_host_sampler_does_not_block_or_strip_later_locks(monkeypatch, c
             caplog.clear()
             clock.value += 1
             sink.select_source(source)
+            source_lock(sink, clock)   # 12/06 08:10 출처 바뀜은 잠그지 않음: 잠금 기록은 출처 위반으로
             assert sink.latched and sink.source == source
-            row = fields(caplog, 'output_source_changed')
+            row = fields(caplog, 'output_source_invalid')
             assert float(row['low_rx_ms']) == float(row['sport_accepted_ms']) == (clock() - first + 1) * 1000
             assert float(row['cpu_pct']) >= 0 and float(row['cpu_window_ms']) == 1000
             assert float(row['load1']) == 3 and float(row['host_sample_age_ms']) == (clock() - first) * 1000
@@ -193,7 +202,8 @@ def test_stalled_host_sampler_does_not_block_or_strip_later_locks(monkeypatch, c
     caplog.clear()
     clock.value += 1
     sink.select_source('server')
-    row = fields(caplog, 'output_source_changed')
+    source_lock(sink, clock)
+    row = fields(caplog, 'output_source_invalid')
     assert 'load1' in row['detail_missing'].split(',') and float(row['load1']) == -1
     assert float(row['cpu_pct']) >= 0 and float(row['low_rx_ms']) > 0
     assert 'private sampler failure' not in caplog.text
@@ -208,7 +218,9 @@ def test_failed_readiness_detail_preserves_clocks_and_latch(monkeypatch, caplog)
     clock.value += 1
     sink = gate.active.sink
     sink.select_source('phone')
-    row = fields(caplog, 'output_source_changed')
+    assert not sink.latched   # 12/06 08:10 출처 바뀜은 잠그지 않음
+    source_lock(sink, clock)
+    row = fields(caplog, 'output_source_invalid')
     assert 'feedback_latest' in row['detail_missing'].split(',')
     assert float(row['sport_rx_ms']) == 1000
     assert sink.latched and sink.source == 'phone'
@@ -219,6 +231,7 @@ def test_sink_formats_snapshot_after_releasing_its_lock(monkeypatch, caplog):
     clock, inputs, gate, _ = rig(monkeypatch)
     sink = gate.active.sink
     clock.value += 1
+    sink.select_source('phone')   # 12/06 08:10 출처 바뀜은 잠그지 않음: 잠금 기록은 출처 위반으로 본다
     inputs.lock_evidence['watchdog_input'] = clock() - .125
     entered, resume = threading.Event(), threading.Event()
     evidence_type = type(inputs.lock_evidence)
@@ -231,7 +244,7 @@ def test_sink_formats_snapshot_after_releasing_its_lock(monkeypatch, caplog):
 
     monkeypatch.setattr(evidence_type, 'suffix', blocked)
     caplog.clear()
-    thread = threading.Thread(target=sink.select_source, args=('phone',))
+    thread = threading.Thread(target=source_lock, args=(sink, clock))
     thread.start()
     try:
         assert entered.wait(2)
@@ -245,4 +258,4 @@ def test_sink_formats_snapshot_after_releasing_its_lock(monkeypatch, caplog):
         resume.set()
         thread.join(2)
     assert not thread.is_alive()
-    assert float(fields(caplog, 'output_source_changed')['watchdog_input_ms']) == 125
+    assert float(fields(caplog, 'output_source_invalid')['watchdog_input_ms']) == 125

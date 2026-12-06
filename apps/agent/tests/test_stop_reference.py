@@ -71,6 +71,11 @@ def test_core_generation_exhaustion_is_bounded_and_never_confirms(operation):
     session.connect()
     session.core.stop_gen = 2**53 - 1
     effects = session.connect() if operation == 'connect' else session.receive({'t': 'stop', 'stop_ref': 7})
+    if operation == 'connect':
+        # 12/06 08:10 연결 바뀜은 잠그지 않음: 0 · 손 뗌만, 세대를 올리지 않으니 다 써도 넘치지 않음
+        assert session.core.stop_gen == 2**53 - 1 and not session.core.latch and session.core.out == (0, 0, 0)
+        assert not any(m.get('code') == 'STOP_GEN_EXHAUSTED' for m in effects.messages)
+        return
     assert session.core.stop_gen > 2**53 - 1  # original Core is unchanged
     states = [m for m in effects.messages if m['t'] == 'state']
     assert states and all(m['stop_gen'] == 2**53 - 1 and m['stop_ref'] == 0 for m in states)

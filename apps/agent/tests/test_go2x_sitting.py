@@ -25,12 +25,14 @@ def seat(feedback, tick, q=SIT_Q, rpy=SIT_RPY, **values):
 
 
 def test_measured_seated_sample_is_sitting_never_walkable():
-    _, _, feedback, hub, states = fixture()
-    seat(feedback, 1)
-    posture = feedback.posture_snapshot()
-    assert posture['state'] == 'SITTING' and not posture['walkable']
-    assert posture['sitting_settled']
-    assert not feedback.consume(hub) and not states[-1]['policy_running']
+    now, _, feedback, hub, states = fixture()
+    for tick in range(1, 9):   # 앉음 · 엎드림 정지 확인은 Sport 몸 정지 0.3 s 유지 뒤 (12/06 Codex CTLMATRIX2)
+        now.value += .05
+        seat(feedback, tick)
+        posture = feedback.posture_snapshot()
+        assert posture['state'] == 'SITTING' and not posture['walkable']
+        assert posture['sitting_settled']
+        assert not feedback.consume(hub) and not states[-1]['policy_running']
     assert states[-1]['stop_requested'] is True  # 앉아 멈춘 몸은 정지 확인 (12/03 20:45)
     assert 'legs' in feedback.lock_evidence['feedback_failed'].split(',')
     assert not feedback.healthy()
@@ -159,10 +161,12 @@ def test_seated_drive_command_never_moves():
 
 
 def test_seated_still_stop_is_confirmed_like_stock_sit():
-    _, sink, _, _, session, client, _, frame = rig(0)
+    clock, sink, _, _, session, client, _, frame = rig(0)
     frame('stop', stop_ref=42)
-    seat(session.feedback, 600)
-    assert not session.feedback.consume(client)
+    for tick in range(600, 608):   # 앉음 · 엎드림 정지 확인은 Sport 몸 정지 0.3 s 유지 뒤 (12/06 Codex CTLMATRIX2)
+        clock.value += .05
+        seat(session.feedback, tick)
+        assert not session.feedback.consume(client)
     assert session.core.st['stop_requested'] is True
     assert session._state()['stop_ref'] == 42
     assert sink.latched and session.core.latch

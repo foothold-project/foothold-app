@@ -114,6 +114,12 @@ async def _execute(args, config, policy):
     actions = ActionMailbox()
     executor = NavExecutor(PolicyAdapter(policy), actions, dead_s=policy['intent_dead_s'])
     session = Session()
+    # 이 오프라인 시도 도구는 실제 STOP 실측 뒤 명시적 풀기 한 번 (explicit_unlock) 을 잰다: 켜질 때 잠금의
+    # 자동 풀기 (팀장 12/04 02:42 · 12/06 04:29) 를 끈다.
+    session.auto_unlock_blocked = lambda: True
+    # 12/06 08:10 켜짐은 잠그지 않음: 다리 기동 STOP 도 Hub · 세션이 스스로 풀지 않게 끈다. 다리 STOP 실측은 robot_stop
+    # (안쪽) 잠금이 되고, 이 도구의 명시적 풀기 한 번만 푼다 (예전과 같은 손잡이)
+    session.core.boot_release = False
     owner = None
     bridge = RosNode(SimpleNamespace(robot_id=run_id), extension_factory=lambda node:
         RosAdapter(node, executor, policy, config, actions, map_manifest=manifest))

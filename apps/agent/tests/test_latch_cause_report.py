@@ -1,6 +1,8 @@
 """state.latch_cause: the first cause name of the current latch, report only.
 
 The value is read from Core.latch_cause; no lock or unlock gate reads it.
+팀장 12/04 02:42: 잠금으로 알리는 것은 사람 STOP 뿐이다. 그 밖의 원인은 안에서만 잠그고 (Core.latch_cause 에 이름은
+남음) 스스로 풀리므로 state 에는 latched 거짓 · latch_cause null 로 나간다.
 """
 import pytest
 
@@ -13,11 +15,12 @@ def cause(session):
     return session._state()['latch_cause']
 
 
-def test_boot_lock_reports_startup_and_unlock_reports_null():
+def test_boot_and_reconnect_report_no_latch_cause():
     session = Session(lambda: 100.)
-    assert session.core.latch and cause(session) == 'startup'
-    session.connect()  # reconnect while latched keeps the first cause
-    assert cause(session) == 'startup'
+    # 12/06 08:10 켜짐 · 다시 연결은 잠그지 않음: 원인 없음 (팀장 12/01 · 12/04 · Codex VERIFY-FINAL7 3)
+    assert not session.core.latch and session.core.latch_cause is None and cause(session) is None
+    session.connect()
+    assert not session.core.latch and session.core.latch_cause is None and cause(session) is None
     h = Harness()
     assert not h.s.core.latch and cause(h.s) is None
 
@@ -32,7 +35,13 @@ def test_boot_lock_reports_startup_and_unlock_reports_null():
 def test_server_causes_reach_state(frame, expected):
     h = Harness()
     h.s.receive(frame)
-    assert h.s.core.latch and cause(h.s) == expected
+    assert h.s.core.latch
+    if expected == 'user_stop':
+        assert cause(h.s) == 'user_stop'
+    elif expected == 'unknown':
+        assert cause(h.s) == 'unknown'   # 원인 없는 옛 서버 STOP 은 사람 STOP 으로 잠금 (이름은 첫 원인 그대로, e967a6749)
+    else:
+        assert h.s.core.latch_cause == expected and cause(h.s) is None and not h.s._state()['latched']
 
 
 def test_a_handover_lease_null_does_not_latch_and_reports_no_cause():
@@ -50,13 +59,13 @@ def test_a_handover_lease_null_does_not_latch_and_reports_no_cause():
 def test_agent_causes_reach_state(who, expected):
     h = Harness()
     h.s.core.stop(who)
-    assert cause(h.s) == expected
+    assert h.s.core.latch_cause == expected and cause(h.s) is None and not h.s._state()['latched']
 
 
 def test_sim_stop_request_reports_robot_stop():
     h = Harness()
     h.state(True)
-    assert h.s.core.latch and cause(h.s) == 'robot_stop'
+    assert h.s.core.latch and h.s.core.latch_cause == 'robot_stop' and cause(h.s) is None
 
 
 def test_later_locks_keep_first_cause_until_unlock():
@@ -118,10 +127,12 @@ def uploaded(observer):
     return state
 
 
-def test_physical_boot_lock_reports_startup_on_the_uploaded_state(physical):
+def test_physical_boot_reports_no_latch_on_the_uploaded_state(physical):
     h, observer = physical
     hello, state = observer.connect().messages
-    assert hello['latched'] and state['latched'] and state['latch_cause'] == 'startup'
+    assert not hello['latched'] and not state['latched'] and state['latch_cause'] is None
+    # 12/06 08:10 켜짐 · 다시 연결은 잠그지 않음: 원인 없음 (팀장 12/01 · 12/04 · Codex VERIFY-FINAL7 3)
+    assert not h.hub.session.core.latch and h.hub.session.core.latch_cause is None
     agent_state().model_validate(state)
 
 
@@ -152,15 +163,18 @@ def test_server_stop_through_observer_keeps_the_server_name():
         h.verifier.close()
 
 
-@pytest.mark.parametrize('stop', [lambda h: h.hub.stop(), lambda h: h.hub.stop(cause='unknown'),
-                                  lambda h: h.hub.stop(cause='Not A Name')])
-def test_local_and_unnamed_hub_stops_stay_other_stop(stop):
+@pytest.mark.parametrize('stop, expected', [(lambda h: h.hub.stop(), None),
+                                            (lambda h: h.hub.stop(cause='unknown'), 'other_stop'),
+                                            (lambda h: h.hub.stop(cause='Not A Name'), 'other_stop')])
+def test_local_and_unnamed_hub_stops_stay_other_stop(stop, expected):
+    # 원인 없는 Hub 정지는 안쪽 잠금 (알리지 않음). 'unknown' · 표 밖 이름은 옛 서버 STOP 처럼 사람 STOP 으로 잠그고
+    # 이름은 other_stop 으로 알린다
     h = PhoneHarness(simulation=False)
     observer = Observer(h.hub)
     try:
         h.moving()
         stop(h)
-        assert uploaded(observer)['latch_cause'] == 'other_stop'
+        assert uploaded(observer)['latch_cause'] == expected
     finally:
         observer._messages.close()
         h.hub.close()
@@ -169,6 +183,7 @@ def test_local_and_unnamed_hub_stops_stay_other_stop(stop):
 
 def test_physical_name_outside_the_lists_is_unknown(physical):
     h, observer = physical
+    h.hub.session.core.stop('voice STOP', cause='user_stop')   # 알리는 잠금 (사람 STOP) 에서 이름 거르기를 본다
     h.hub.session.core.latch_cause = 'not_a_lock_name'
     assert uploaded(observer)['latch_cause'] == 'unknown'
 
@@ -176,6 +191,7 @@ def test_physical_name_outside_the_lists_is_unknown(physical):
 @pytest.mark.parametrize('bad', ['Not A Name', 'user_stop\nTOKEN=x', 'x' * 65, 3, '', None])
 def test_physical_malformed_cause_never_leaves_the_robot(physical, bad):
     h, observer = physical
+    h.hub.session.core.stop('voice STOP', cause='user_stop')
     h.hub.session.core.latch_cause = bad
     state = uploaded(observer)
     assert state['latch_cause'] == 'unknown'

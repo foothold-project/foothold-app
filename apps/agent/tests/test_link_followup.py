@@ -47,7 +47,7 @@ def test_bridge_large_integers_never_enter_core_or_refresh_health(field, value):
     except OverflowError:
         pytest.fail('link passed an overflowing bridge integer into Core')
     assert s.core.state_seq == before
-    assert s.core.latch and s.core.out == Z
+    assert s.core.out == Z   # 12/06 08:10 켜짐은 잠그지 않음: 잠금 없이 0 (잘못된 상태는 Core 에 들어가지 않음)
     assert any(m.get('code') == 'BRIDGE_STATE_INVALID' for m in s._messages)
 
 

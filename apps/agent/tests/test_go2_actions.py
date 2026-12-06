@@ -2,7 +2,7 @@
 import threading
 import time
 import pytest
-from foothold_agent.go2_direct.actions import ACTIONS, FLAGS, DANGEROUS, LOWLEVEL, LOWLEVEL_QUERY, NO_FACTORY, arguments
+from foothold_agent.go2_direct.actions import ACTIONS, FLAGS, DANGEROUS, FACTORY_SDK, LOWLEVEL, LOWLEVEL_QUERY, NO_FACTORY, arguments
 from foothold_agent.go2_direct.sdk import SportBoundary
 from foothold_agent.go2_direct.approval import Approval
 from test_go2_posture import rig
@@ -24,7 +24,7 @@ def test_each_mapping_is_exactly_one_call_and_never_repeated(action):
     def rpc(*args):
         calls.append((action, args))
         return (0, {'name': 'normal', 'form': '0'}) if action == 'CheckMode' else (0, True) if action == 'AutoRecoveryGet' else 0
-    setattr(normal, action, rpc)
+    setattr(normal, FACTORY_SDK.get(action, action), rpc)   # Greet 는 순정 SDK Hello 로 (12/06)
     send(frame, action)
     sink.drain(); sink.drain()
     if action == 'SelectMode':
@@ -264,7 +264,7 @@ def start_rig(tmp_path, monkeypatch, port=None):
     token = tmp_path / 'runner.token'
     token.write_text('0123456789abcdef0123456789abcdef'); token.chmod(0o600)
     monkeypatch.setattr(runner_link, 'TOKEN_FILE', str(token))
-    r = rig(0)
+    r = rig(0, auto=False)   # 「조종 시작」 전 잠금이 앞 조건 (팀장 12/04 02:42 자동 풀기는 막음)
     for name in ACTIONS:
         setattr(r[2], name, lambda *a, name=name: pytest.fail(f'{name} must not invoke during START'))
     flag.touch()
@@ -283,10 +283,16 @@ def test_start_active_blocks_sport_actions_and_drive(tmp_path, monkeypatch):
     assert sink.movement_reason(neutral=True).startswith('START 저수준 제어 중')
     assert session._state()['control'] == 'LOWLEVEL'
     normal.CheckMode = lambda: (0, {'name': 'normal', 'form': '0'})
-    # app-lx 안 (팀장 확인 전): START 중 조회는 묻기만 한다. 앞에 순정 StopMove 를 보내지 않는다 (start_rig 가 StopMove 도 막음).
+    # app-lx 안 (팀장 확인 전): START 중 조회는 묻기만 한다. 조회 자체는 앞에 순정 StopMove 를 붙이지 않는다 (actions quiet).
+    # 12/06 08:10 켜짐은 잠그지 않음: 예전엔 켜짐 잠금 (Core · sink) 이 걸린 채라 동작 요청의 Core 잠금 (action_requested)
+    # 이 새 정지 출력을 만들지 않았다. 잠금 없는 지금은 그 Core 잠금이 실행기 포트 없는 START 에서 순정 StopMove 한 번을
+    # 낸다. 기준판 559b84daf 도 「조종 시작」 뒤 (잠금 없음) 에는 같은 StopMove 를 낸다 (갈래 C 재현) · 따로 결정할 몫.
+    stops = []
+    normal.StopMove = lambda *a: stops.append(a) or 0
     send(frame, 'CheckMode', request_id='read')
     sink.drain(); sink.drain()
     assert (sink.actions.result['status'], sink.actions.result['code']) == ('SUCCEEDED', 'SDK_ACCEPTED')
+    assert len(stops) <= 1
     flag.unlink()
     assert session._state()['control'] == 'FACTORY'
     assert sink.movement_reason(neutral=True) is None or 'START' not in sink.movement_reason(neutral=True)
@@ -302,6 +308,16 @@ def test_start_lowlevel_actions_without_runner_port_are_not_connected(tmp_path, 
     assert sink.actions.job is None and not sink.actions.busy
 
 
+def recv_key(rx):
+    """실행기 키 묶음만. 12/06 08:10 켜짐은 잠그지 않음: 응답 없는 실행기에는 첫 조종권 뒤 1 초 동안 잠금 풀기 (stop=0)
+    묶음이 함께 간다 (예전 「조종 시작」 이 열던 창, 새로 뜬 실행기는 잠긴 채 · H4)."""
+    import json
+    while True:
+        msg = json.loads(rx.recv(512))
+        if 'stop' not in msg:
+            return msg
+
+
 def test_start_lowlevel_actions_go_to_runner_as_remote_keys(tmp_path, monkeypatch):
     import json, socket
     rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); rx.bind(('127.0.0.1', 0)); rx.settimeout(1.)
@@ -312,7 +328,7 @@ def test_start_lowlevel_actions_go_to_runner_as_remote_keys(tmp_path, monkeypatc
         for i, action in enumerate(sorted(LOWLEVEL)):
             send(frame, action, request_id=f'r{i}')
             assert (sink.actions.result['status'], sink.actions.result['code']) == ('SUCCEEDED', 'RUNNER_SENT'), action
-            msg = json.loads(rx.recv(512))
+            msg = recv_key(rx)
             assert msg['key'] == LOWLEVEL[action] and msg['action'] == action and msg['request_id'] == f'r{i}'
             seqs.append(msg['seq'])
         assert seqs == sorted(seqs) and len(set(seqs)) == len(seqs)
@@ -322,7 +338,7 @@ def test_start_lowlevel_actions_go_to_runner_as_remote_keys(tmp_path, monkeypatc
         send(frame, 'Damp', request_id='d', confirmed=False); assert sink.actions.result['code'] == 'CONFIRM_REQUIRED'
         send(frame, 'Sit', request_id='x', lease_id='other'); assert sink.actions.result['code'] == 'NOT_AUTHORIZED'
         rx.settimeout(.05)
-        with pytest.raises(socket.timeout): rx.recv(512)
+        with pytest.raises(socket.timeout): recv_key(rx)
     finally:
         rx.close()
 
@@ -337,10 +353,10 @@ def test_start_posture_lie_down_and_stand_up_go_to_runner(tmp_path, monkeypatch)
         sink.latched = False   # 「조종 시작」 뒤 흉내: 잠금 중 실행기 키 · 일어서기는 LATCHED (검토 C1 · test_go2_start_input)
         frame('posture', request_id='down', lease_id='fake-lease', action='stand_down')
         assert (sink.posture_result['status'], sink.posture_result['code']) == ('SUCCEEDED', 'RUNNER_SENT')
-        assert json.loads(rx.recv(512))['key'] == 'L2+A'
+        assert recv_key(rx)['key'] == 'L2+A'
         frame('posture', request_id='up', lease_id='fake-lease', action='stand_up')
         assert (sink.posture_result['status'], sink.posture_result['code']) == ('SUCCEEDED', 'RUNNER_SENT')
-        msg = json.loads(rx.recv(512))
+        msg = recv_key(rx)
         assert (msg['key'], msg['action'], msg['request_id']) == (*START_KEY, 'up')
         assert sink._posture is None
         # 같은 요청 다시 · 조종권 없음은 보내지 않는다 (엎드리기와 같은 실행기 관문)
@@ -349,20 +365,26 @@ def test_start_posture_lie_down_and_stand_up_go_to_runner(tmp_path, monkeypatch)
         frame('posture', request_id='up2', lease_id='other', action='stand_up')
         assert sink.posture_result['code'] == 'NOT_AUTHORIZED'
         rx.settimeout(.05)
-        with pytest.raises(socket.timeout): rx.recv(512)
+        with pytest.raises(socket.timeout): recv_key(rx)
     finally:
         rx.close()
 
 
 
-def test_greet_has_no_factory_sdk_call(tmp_path, monkeypatch):
-    # 팀장 11/26 10:17: 인사 (Greet) 는 순정 SDK 번호가 없다. 순정에서는 번호를 지어내지 않고 거부한다.
+def test_greet_goes_to_factory_sdk_hello(tmp_path, monkeypatch):
+    # 옛 결정 (팀장 11/26 10:17): 인사 (Greet) 는 순정 SDK 번호가 없어 순정에서 FACTORY_UNSUPPORTED.
+    # 팀장 12/01 00:09 최상위 규칙 · 12/06 06:20: 어떤 모드든 행동 명령이 「안 됨」 으로 보이지 않게, 순정 Greet 는
+    # 순정 SDK Hello (1016) 로 보낸다 (악수와 같은 몸 동작이어도 됨). 새 SDK 번호는 지어내지 않는다.
     from foothold_agent.policy import trace
     monkeypatch.setattr(trace, 'START_FLAG', tmp_path / 'foothold-start-active')
     clock, sink, normal, _, _, _, _, frame = rig(0)
-    normal.Greet = lambda: pytest.fail('no factory Greet')
+    calls = []
+    normal.Greet = lambda: pytest.fail('no factory Greet RPC')
+    normal.Hello = lambda: calls.append('Hello') or 0
     send(frame, 'Greet'); sink.drain(); sink.drain()
-    assert (sink.actions.result['status'], sink.actions.result['code']) == ('REJECTED', 'FACTORY_UNSUPPORTED')
-    assert sink.actions.job is None
+    assert calls == ['Hello']
+    assert sink.actions.result['action'] == 'Greet'
+    assert sink.actions.result['code'] != 'FACTORY_UNSUPPORTED'
+    assert sink.actions.result['status'] in ('ACCEPTED', 'SUCCEEDED', 'EXECUTING'), sink.actions.result
     boundary = SportBoundary(normal, Approval('fake', 'fake-serial', 1100), now=clock, wall=clock)
-    with pytest.raises(AttributeError): boundary.Greet
+    boundary.Greet   # 경계도 막지 않는다 (실제 호출은 actions 가 Hello 로 바꿔 부름)

@@ -26,6 +26,10 @@ MAX_TURN_RATE = 2.5
 
 # 시뮬 기동 풀기가 살아 있는 잠금 원인 (lock_log 이름): 기동과 Hub 의 첫 연결뿐.
 BOOT_LOCK_CAUSES = frozenset({'startup', 'connection_changed'})
+# 사람이 건 STOP (앱 · 폰 · 음성 「멈춰」). 팀장 12/04 02:42 · 12/06 04:29: 사람 STOP 과 리모컨만 잠금으로 남는다. 나머지 원인의
+# 잠금은 안에서만 잠그고 (출력 STOP 으로 바로 0 · 입력 폐기), 원인이 풀려 조종권이 확인되면 Session 이 사람 손 없이 같은 풀기
+# 관문으로 스스로 푼다 (_auto_unlock_frame). 서버 · 화면에는 잠금으로 알리지 않는다 (_reported_latch).
+HUMAN_STOP_CAUSES = frozenset({'user_stop'})
 # 같은 조종권자 재연결 (mai 11/30 23:57 · 팀장 23:29 규칙): 끊김 · 재연결 · 승인 다시 받기 자체가 거는 잠금 원인.
 # 끊긴 뒤 이 밖의 잠금 (앱 STOP · SDK 멈춤 · 출력 고장 · 신원 바뀜 ...) 이 하나라도 끼면 이어 가지 않는다.
 # feedback_lost 는 넣지 않는다 (검토 C1): 넘어짐 · 기울기 · 상태 끊김 같은 실제 상태 이상이 재연결로 풀리지 않게.
@@ -179,10 +183,15 @@ class Core:
         self.controller = None      # 조종권을 가진 연결 id
         self.control_gen = 0        # 조종권 세대: 쥠 · 넘김 · 잃음마다 +1 (음성이 받아쓰는 동안 바뀌었는지 보려고, 관문에는 안 씀)
         self.latch = False          # 앱 STOP 래치
+        self.human_latch = False    # 지금 잠금에 사람 STOP 이 끼었다 (자동 풀기 없음, 「조종 시작」 으로만)
         self.latch_cause = None     # 풀린 상태에서 처음 잠근 까닭 (lock_log 원인 이름). 사람 STOP 과 시뮬 스스로 정지를 가른다 (#640)
         # 시뮬 기동 풀기 (팀장 11/28 20:45): 시뮬 Hub 만 켠다. 기동 잠금 (startup · 첫 연결) 말고 다른 잠금이
         # 한 번이라도 걸리면 꺼지고, 풀기가 확인돼도 꺼진다. 사람 STOP · 넘어짐 · 고장 · 리셋은 그대로 잠근다.
         self.boot_release = False
+        self.boot_unlock_at = None  # 시뮬 기동 STOP 풀기 (boot_resume) 를 보낸 때. 시뮬이 stop_requested=false 를 보내면 끝
+        # 출력기가 스스로 낸 STOP (halt_sequence) 은 다리 STOP 확인이 오기 전까지 늦게 온 주행 상태 (stop_requested=false) 로
+        # 풀기 창을 닫지 않는다 (12/06 Codex NOLATCH4 1). STOP 확인을 보면 지우고, 끝내 안 오면 이 시각에 닫는다.
+        self.halt_release_until = None
         self.stale_resume = False   # 시뮬 Hub 만 True: 상태 끊김은 0 만, 입력 유지 (_gap_only)
         self.reconnect_watch = None   # None: 안 봄 · True: 끊긴 뒤 RECONNECT_LOCK_CAUSES 잠금만 있었음 · False: 다른 잠금이 낌
         self.stop_gen = 0           # 잠금 세대(N1 10-15): 잠그는 모든 일(STOP — 이미 잠겼어도·조종권 해제·리셋·episode 변경·시뮬 STOP·시뮬 바쁨)마다 +1.
@@ -216,11 +225,15 @@ class Core:
 
     def _lock(self, cause="lock_transition", source="agent"):
         """잠금 + 재개 취소 + 입력 폐기 + 잠금 세대 +1(이미 잠겼어도)"""
-        if not self.latch:
+        # 사람 STOP 은 이미 걸린 안쪽 잠금 (켜질 때 등) 위에서도 원인 이름을 사람 STOP 으로 바꾼다. 서버가 이 이름으로
+        # 사람 STOP 과 시스템 잠금을 가른다 (agent_voice.human_stop · Codex 12/06 05:51 음성 STOP 불일치).
+        if not self.latch or (cause in HUMAN_STOP_CAUSES and self.latch_cause not in HUMAN_STOP_CAUSES):
             self.latch_cause = cause
         self.latch = True; self.resume_pending = None; self._void(); self.stop_gen += 1
+        if cause in HUMAN_STOP_CAUSES:
+            self.human_latch = True
         if cause not in BOOT_LOCK_CAUSES:
-            self.boot_release = False
+            self.boot_release = False; self.halt_release_until = None
         if self.reconnect_watch and cause not in RECONNECT_LOCK_CAUSES:
             self.reconnect_watch = False
         self.lock_log.emit('stop', cause, source)
@@ -284,8 +297,22 @@ class Core:
         self.episode = d['episode']
         if self.resume_pending and self.state_seq > self.resume_pending[1] and not d['stop_requested']:
             self.resume_pending = None; self.latch = False; self._void(); self.boot_release = False
+            self.human_latch = False
             self._safety_log.emit('resume', 'sim_confirmed', _log_source(), stop_gen=self.stop_gen)
             self.ev('ok', 'STOP 해제 확인(시뮬) · 새 입력 전까지 0')
+        elif self.boot_release and not self.latch:
+            # 시뮬 기동 STOP (다리 출력이 켜질 때 낸 STOP) 은 잠금이 아니다 (12/06 08:10 · 팀장 12/01 · 12/04): 앱은 잠그지 않고
+            # Hub 가 boot_resume 으로 다리를 풀며, 시뮬이 STOP 을 내려놓으면 (stop_requested=false) 기동 풀기가 끝난다.
+            # 첫 상태부터 STOP 이 없었어도 끝난다: 그 뒤 시뮬 STOP (리셋 뒤 등) 은 예전처럼 robot_stop 으로 본다.
+            if d['stop_requested']:
+                self.halt_release_until = None
+            elif self.halt_release_until is not None and self.now() < self.halt_release_until:
+                pass   # 출력기 STOP 이 다리에 닿기 전에 만든 묵은 상태: 잠그지도 창을 닫지도 않는다 (속도 0 유지)
+            else:
+                self.halt_release_until = None
+                if self.boot_unlock_at is not None:
+                    self._safety_log.emit('resume', 'sim_boot_confirmed', _log_source(), stop_gen=self.stop_gen)
+                self.boot_release = False; self.boot_unlock_at = None
         elif d['stop_requested'] and not self.latch:      # 시뮬이 STOP 상태(리셋 뒤 등)면 앱도 잠근다
             self._lock('robot_stop'); self.ev('warn', '시뮬이 STOP 상태 · STOP 해제가 필요합니다')
             self._safety_log.emit('relock', 'sim_stop_requested', _log_source(), stop_gen=self.stop_gen)
@@ -350,6 +377,16 @@ class Core:
             'server authorization rejected', 'client shutdown', 'invalid lease', 'server STOP'} else 'other_stop'
         self._safety_log.emit('stop', reason, _log_source(2), stop_gen=self.stop_gen)
 
+    def halt(self, who, *, cause=None):
+        """사람 STOP 이 아닌 시작 · 연결 바뀜 · 출력 멈춤: 속도 0 을 내고 입력을 버린다 (다음 움직임은 손 뗌 한 번 뒤).
+        잠그지 않는다 (latch · stop_gen 그대로). 팀장 12/01 · 12/04: STOP 은 음성 STOP 과 앱 STOP 둘뿐, 서버 · 에이전트가
+        스스로 거는 잠금은 없다 (12/06 08:01 Codex VERIFY-FINAL7 3 번). 이미 걸린 잠금 (사람 STOP 등) 은 그대로 둔다."""
+        cause = cause or (STOP_CAUSES.get(who, 'other_stop') if isinstance(who, str) else 'other_stop')
+        self._void(); self.out = Z; self.resume_pending = None if not self.latch else self.resume_pending
+        self.lock_log.emit('stop', cause, 'agent')
+        reason = who if who in {'startup', 'connection/reconnection', 'output stalled'} else 'other_stop'
+        self._safety_log.emit('stop', reason, _log_source(2), stop_gen=self.stop_gen)
+
     def resume(self, cid, gen=None):
         """조종권 · 앱 래치 · 시뮬이 STOP 을 확인한 상태에서만. 성공해도 시뮬 해제 확인 전까지 0.
         gen(«조종 시작» 확인 때 본 stop_gen)이 오면 지금 세대와 같을 때만 — 다르면 거부(재시도 0, 사람 재확인). None = 옛 클라이언트(따로 누르는 «STOP 해제», 그 순간의 사람 행동)"""
@@ -376,9 +413,17 @@ class Core:
         return True
 
     def boot_resume(self):
-        """시뮬 기동 잠금만 걸린 로봇을 사람 없이 푼다 (팀장 11/28 20:45). resume 과 같은 확인: 시뮬이 STOP 을
-        확인했고 (stop_requested) 상태가 신선하고 리셋 · 정책 문제 없음. 조종권자가 있으면 그 사람이 푼다.
-        성공해도 시뮬 해제 확인 전까지 0 이고, 그사이 STOP 이 오면 취소된다."""
+        """시뮬 다리의 기동 STOP 을 사람 없이 푼다 (팀장 11/28 20:45 · 12/06 08:10). 앱 (Core) 은 켜질 때 잠그지 않으므로
+        잠금 없이 다리 출력만 푼다: 시뮬이 STOP 을 확인했고 (stop_requested) 상태가 신선하고 리셋 · 정책 문제 없을 때 한 번
+        (확인이 RESUME_TIMEOUT 안에 안 오면 다시). 움직임은 그 뒤에도 조종권 · 손 뗌 관문 그대로.
+        옛 길 (잠긴 Core 의 기동 잠금) 은 아래 그대로 둔다."""
+        if (self.boot_release and not self.latch and not self.resume_pending and not self.reset_pending
+                and not self.sim_block() and self.st['stop_requested']
+                and (self.boot_unlock_at is None or self.now() - self.boot_unlock_at > RESUME_TIMEOUT)):
+            self.boot_unlock_at = self.now()
+            self._safety_log.emit('resume', 'sim_boot_release', _log_source(), stop_gen=self.stop_gen)
+            self.ev('ok', '시뮬 기동 STOP 풀기 (앱 잠금 없음)')
+            return True
         if (not self.boot_release or not self.latch or self.controller is not None or self.resume_pending
                 or self.reset_pending or self.sim_block() or not self.st['stop_requested']):
             return False
@@ -454,8 +499,9 @@ class Core:
             if self.intent != Z:
                 self.lock_log.emit('stop', 'input_deadman')
                 self.ev('warn', '입력 끊김 0.3 s → 명령 0')
-            # 입력 끊김은 0 으로 서기만: 누른 채 다시 오는 입력은 손 떼기 없이 바로 움직인다 (팀장 12/05 · task_984d).
-            # 손 떼기 (need_neutral) 는 앱 STOP 해제 · 조종권 바뀜 같은 사람 조작 경계에만 남는다 (_lock · take)
+                # 입력 끊김으로 스스로 섰으면 잠금 없이 0, 다시 움직임은 중립 (0) 입력 한 번 뒤 (12/06 Codex NOLATCH4 2 ·
+                # 3102 유무와 상관없이 같은 규칙). 12/05 task_984d 의 「누른 채 다시 오는 입력은 바로 움직임」 을 대신한다.
+                self.need_neutral = True
             self.intent = Z; self.intent_t = -1e9; self.reason = ''; return Z
         c, why = self.velocity_projection(*self.intent)
         if self.need_neutral and c != Z:

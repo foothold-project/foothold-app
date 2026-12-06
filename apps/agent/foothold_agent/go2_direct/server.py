@@ -53,6 +53,8 @@ def project_velocity(vx, vy, wz):
 from .remote import REMOTE_SHOW_S  # noqa: E402 (옛 가져오기 자리 유지)
 REMOTE_CONTROL_KEY = 'go2-remote-control'
 REMOTE_CONTROL_LABEL = '리모컨으로 조종 중'
+DRIVE_INPUT_KEY = 'go2-drive-input'   # link/session.py 조종 막힘 까닭 줄 · 웹 driveinput.tsx
+MOVE_FAILING_LABEL = '로봇이 이동 명령에 계속 답하지 않습니다 (응답 시간 초과) · 로봇 상태와 랜선을 확인하세요'
 
 
 class DriveSession(Session):
@@ -74,6 +76,7 @@ class DriveSession(Session):
         self.map_registered = 0    # 받은 map.registered 수 (음성 runner 가 늘어남을 본다)
         super().__init__(identity={'robot_model': 'unitree_go2', 'drive_features': ['measure_vy']},
                          axes_validator=axes, velocity_projection=self._project, **kwargs)
+        self.core.boot_release = False   # 출력기 (Go2Sink) 는 잠그지 않고 뜬다: 다리 기동 STOP 풀기 없음
         self.core.physical = True   # 실기: 측정 정지 1 s 로 정지 재발행을 멈춘다 (safety/core.py want_stop_pub · L5)
 
     def _firmware(self):
@@ -100,9 +103,11 @@ class DriveSession(Session):
         if self.goal is not None:
             self.goal.fail('LINK_LOST')  # mai 01:59: 그 목표를 끝냄 (상태는 다시 이어진 뒤 화면으로)
         self.note_link_loss()
-        if self.link_hold():
-            return self._link_hold_drop(super().disconnect)
-        return self.shutdown()
+        # 소켓 끊김은 연결 바뀜이다: 같은 조종권자 후보가 아니어도 잠그지 않고 서기만 (12/06 08:10 · 팀장 12/01 · 12/04 ·
+        # Codex VERIFY-FINAL7 3). 조종권 · 승인은 다시 받아야 하고 움직임은 새 손 뗌 뒤. 출력은 조종권 하강의 Move(0) 만.
+        if not self.link_hold():
+            self.core.halt('connection/reconnection')
+        return self._link_hold_drop(super().disconnect)
 
     def _link_hold_drop(self, drop):
         """LINK-CHAIN L3: 같은 조종권자 후보의 소켓 끊김은 Core 를 잠그지 않고 서기만 (sink 는 Move(0) 만)."""
@@ -283,6 +288,16 @@ class DriveSession(Session):
         self.mapping.command(frame)
         return Effects((), self.tick().messages)
 
+    def auto_unlock_blocked(self):
+        # 사람 STOP (출력 쪽 _human_stop) · 출력 고장 · 실행기 다시 잠김만 자동으로 풀지 않는다. 켜질 때 · 끊김 · 실행기 잠김 · 넘김 끊김은
+        # 연결 · 조종권이 돌아오면 같은 풀기 관문으로 스스로 푼다 (팀장 12/06 04:29 「정지 잠금이 조종을 막지 않게」).
+        # START 저수준 중에도 같다: 풀기는 실행기 풀기 창 (_runner_release_until) 을 여는 길이다.
+        # 실행기가 다시 켜져 잠긴 채이거나 풀기 확인이 끝내 안 온 잠금 (_runner_relatched, Codex pr550 H4 · M6) 도 사람 손으로
+        # 푼다: 화면에 RUNNER_RELATCHED 까닭과 잠금으로 보인다 (_reported_latch). 숨은 잠금으로 남기지 않는다.
+        sink = self.posture_sink
+        return bool(sink is not None and (getattr(sink, '_human_stop', False) or getattr(sink, 'error', None) is not None
+                                          or getattr(sink, '_runner_relatched', False)))
+
     @property
     def remote_control(self):
         """손 리모컨이 몸을 조종 중 (막대 · 키 활동, 놓은 뒤 REMOTE_SHOW_S 까지). 앱 조종권 · 잠금 · 관문과 상관없이."""
@@ -345,8 +360,10 @@ class DriveSession(Session):
     def transport_closed(self, close_code, *, retry):
         if retry:
             self.note_link_loss()
-            if self.link_hold():
-                return self._link_hold_drop(lambda: super(DriveSession, self).transport_closed(close_code, retry=retry))
+            # 다시 이을 닫힘은 연결 바뀜: 같은 조종권자 후보가 아니어도 잠그지 않고 서기만 (12/06 08:10)
+            if not self.link_hold():
+                self.core.halt('connection/reconnection')
+            return self._link_hold_drop(lambda: super(DriveSession, self).transport_closed(close_code, retry=retry))
         self.core.stop('server transport closed')
         self.lease_confirmed = False
         effects = super().transport_closed(close_code, retry=retry)
@@ -535,6 +552,13 @@ class DriveSession(Session):
             rows = [row for row in result.get('devices_changed') or [] if row.get('key') != REMOTE_CONTROL_KEY]
             result['devices_changed'] = rows[:15] + [dict(key=REMOTE_CONTROL_KEY, kind='OTHER',
                                                           label=REMOTE_CONTROL_LABEL, state='OK')]
+        if self.posture_sink is not None and self.posture_sink.output_failing():
+            # 12/06 Codex 검수: 순정 Move 가 1 초 넘게 잇달아 3104 면 잠그지 않되 운전자 화면 (조종 막힘 까닭 줄) 에 올린다.
+            # 이미 까닭 줄 (STOP · 리모컨 · 손 뗌) 이 있으면 그 줄이 먼저다. 입력은 막지 않는다 (movement_gate 아님).
+            rows = list(result.get('devices_changed') or [])
+            if not any(row.get('key') == DRIVE_INPUT_KEY for row in rows):
+                result['devices_changed'] = rows + [dict(key=DRIVE_INPUT_KEY, kind='OTHER',
+                                                              label=MOVE_FAILING_LABEL, state='OK')]
         if self.posture_sink is not None:
             from .sink import start_active
             result['control'] = 'LOWLEVEL' if start_active() else 'FACTORY'
@@ -589,8 +613,9 @@ class ServerSink:
         if self.sink.take_session_latch():
             # A handover that cancelled an app START latched the sink (Codex r5 decision). Latch the session
             # too, so the next holder sees Unlock and that unlock is accepted (Codex r6 P2 · F-COM-01).
+            # 팀장 12/06 04:29: 사람 STOP 이 아니므로 사람 STOP (operator_stop) 으로 올리지 않는다. 안쪽 잠금으로 두고
+            # 다음 조종권자가 확인되면 같은 풀기 관문으로 스스로 풀린다 (Session._auto_unlock_frame).
             self.session.core.stop('gait cancelled')
-            self.session.operator_stop = True
             allowed = True
         return allowed
 

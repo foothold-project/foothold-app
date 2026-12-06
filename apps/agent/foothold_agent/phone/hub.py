@@ -62,6 +62,7 @@ class Hub:
                                                     quantize_phone if simulation is False else quantize),
                                **({"axes_validator": velocity_input} if simulation is True else {}))
         self.session.output_safety = getattr(sink, 'output_safety', None)
+        self.session.output_halt = getattr(sink, 'halt_sequence', None)   # RosSink 잠그지 않는 정지 (12/06 NOLATCH3)
         self.peers = {}
         self.closing = {}
         self.owner = self.reservation = self.pending = None
@@ -98,9 +99,10 @@ class Hub:
         if simulation is True or nav is not None:
             self.session.core.velocity_projection = projection
         self._emit(self.session.connect())
-        # Boot is not a latch reason on a simulation robot (owner 11/28 20:45): once the sim confirms its
-        # STOP, the boot latch is released without a person (on_robot_state). A real robot keeps it.
-        self.session.core.boot_release = simulation is True
+        # Boot is not a latch reason (owner 11/28 20:45 · 12/01 · 12/04 · 12/06 08:10): Core no longer latches at
+        # boot, and the bridge's own boot STOP is released without a person once the robot confirms it
+        # (on_robot_state · Core.boot_resume). Only app STOP and voice STOP latch, on a sim or a real robot.
+        self.session.core.boot_release = True
         # A sim state gap zeroes motion without discarding input; it resumes when state returns (owner 12/04).
         self.session.core.stale_resume = simulation is True
 
@@ -256,21 +258,23 @@ class Hub:
         finally:
             self.peers.pop(peer, None)
 
-    def disconnect(self, peer, *, reserve=True, requester_withdrawal=True):
+    def disconnect(self, peer, *, reserve=True, requester_withdrawal=True, hold=True):
         self.runs.lost(peer)
         try:
-            self._drop(peer, reserve=reserve, reason='DISCONNECTED')
+            # hold: 폰 소켓 끊김 · ping 끊김은 잠그지 않고 0 으로 서기 · 조종권만 놓음 (다음 움직임은 다시 쥔 뒤 손 뗌, 12/06
+            # Codex NOLATCH3 2 · 팀장 12/04 「STOP 은 앱 · 음성 둘뿐」). 승인 철회 · 검증 실패 등 다른 길은 그대로
+            self._drop(peer, reserve=reserve, reason='DISCONNECTED', hold=hold)
             if self.pending is not None and self.pending['peer'] == peer:
                 self._request_result('CANCELED', self_cancel=requester_withdrawal)
         finally:
             self.peers.pop(peer, None)
 
-    def fail(self, peer, code='VALIDATION', close_code=1007, *, reserve=False, safety=True):
+    def fail(self, peer, code='VALIDATION', close_code=1007, *, reserve=False, safety=True, hold=False):
         if safety and peer in self.peers and self.peers[peer].user is not None:
             self.stop()  # only hello-approved phones may affect robot safety
         # Rejecting a peer's own input is withdrawal, not unrelated server cleanup.
         requester_withdrawal = code != 'CLOCK_UNTRUSTED'
-        self.disconnect(peer, reserve=reserve, requester_withdrawal=requester_withdrawal)
+        self.disconnect(peer, reserve=reserve, requester_withdrawal=requester_withdrawal, hold=hold)
         error = PhoneError(code, close_code)
         self.closing[peer] = error
         raise error
@@ -287,7 +291,7 @@ class Hub:
         if self.now() - p.last_ping >= 3:
             self.runs.lost(peer)
             if self.owner == peer:
-                self.fail(peer, 'PHONE_LINK_LOST', 1013, reserve=True)
+                self.fail(peer, 'PHONE_LINK_LOST', 1013, reserve=True, safety=False, hold=True)   # ping 끊김도 잠그지 않음
             self.disconnect(peer, reserve=False)
             self.closing[peer] = PhoneError('PHONE_LINK_LOST', 1013)
             raise self.closing[peer]
@@ -621,7 +625,7 @@ class Hub:
             if primary is not None or (p.user is not None and self.verifier.matches(
                     {'user': p.user, 'device': p.device, 'jti': p.jti, 'issued': p.issued}, frame['items'], None)):
                 try:
-                    self.disconnect(peer, reserve=False, requester_withdrawal=False)
+                    self.disconnect(peer, reserve=False, requester_withdrawal=False, hold=False)   # 승인 철회는 그대로 STOP
                 except BaseException as error:
                     if primary is None:
                         primary = error

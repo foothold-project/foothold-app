@@ -92,8 +92,10 @@ def test_actual_phone_pressed_input_cannot_clear_unlock_neutral(h, phone_transfo
     assert h.cmd(owner, **phone_transform(welcome, [.5, 0, 0]))['applied'][0] > 0
     h.clock.t = .30001
     h.hub.tick()
-    # 12/05: an input gap only stands at 0; the held stick sent again moves at once.
-    assert h.outputs[-1].velocity == Z and not h.hub.session.core.need_neutral
+    # 12/06 NOLATCH4: 입력 공백으로 섰으면 중립 한 번 뒤에만
+    assert h.outputs[-1].velocity == Z and h.hub.session.core.need_neutral
+    assert h.cmd(owner, **phone_transform(welcome, [.5, 0, 0]))['applied'][0] == 0
+    h.cmd(owner, **phone_transform(welcome, [0, 0, 0]))
     assert h.cmd(owner, **phone_transform(welcome, [.5, 0, 0]))['applied'][0] > 0
     # The neutral boundary that remains: STOP then unlock needs a real release.
     h.send(owner, 'stop')

@@ -6,7 +6,7 @@
 import pytest
 
 from test_link_session import Harness, F, N, zero
-from foothold_agent.safety.lock_log import HOLD_CAUSES, server_cause
+from foothold_agent.safety.lock_log import HOLD_CAUSES, SERVER_LINK_CAUSES, server_cause
 
 HOLD = sorted(HOLD_CAUSES)
 
@@ -40,14 +40,29 @@ def test_handover_stands_without_latch_and_next_holder_needs_no_unlock(cause):
     assert h.s.tick().motion[-1].velocity == (0.6, 0, 0)
 
 
-@pytest.mark.parametrize('cause', ['lease_expired', 'screen_disconnected', 'screen_hidden',
-                                   'agent_connected', 'user_stop', None])
+# 12/06 NOLATCH3: agent_connected (서버 연결 바뀜) 는 아래 test_server_link_causes_stand_without_latch 로 옮김
+@pytest.mark.parametrize('cause', ['lease_expired', 'screen_disconnected', 'screen_hidden', 'user_stop', None])
 def test_stop_and_link_loss_still_latch(cause):
     h = Harness()
     frame = {} if cause is None else {'cause': cause}
     h.s.receive({'t': 'lease', 'lease_id': None, 'holder_type': None, **frame})
     effects = h.s.receive({'t': 'stop', 'by_user_id': None, 'stop_ref': 1, **frame})
     assert h.s.core.latch and any(m.kind == 'stop' for m in effects.motion)
+
+
+@pytest.mark.parametrize('cause', sorted(SERVER_LINK_CAUSES))
+def test_server_link_causes_stand_without_latch(cause):
+    # 12/06 NOLATCH3 (Codex 2): 서버의 새 연결 · 끊김 · 조용함 회수는 넘김처럼 0 으로 서기만. 다음 조종자는 손 뗌 뒤
+    h = Harness()
+    effects = handover(h, cause)
+    assert not h.s.core.latch and zero(effects) and not any(m.kind == 'stop' for m in effects.motion)
+    assert h.s._state()['latched'] is False and not h.s.operator_stop
+    h.lease('lease-b')
+    h.cmd(F)
+    assert zero(h.s.tick())
+    h.cmd(N)
+    h.cmd(F)
+    assert h.s.tick().motion[-1].velocity == (0.6, 0, 0)
 
 
 @pytest.mark.parametrize('cause', HOLD)

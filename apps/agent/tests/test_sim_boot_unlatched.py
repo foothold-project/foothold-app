@@ -98,7 +98,7 @@ def schedule_slot(h, ref):
 
 
 def test_a_simulation_robot_releases_its_boot_latch_and_the_schedule_starts_its_run(sim):
-    assert sim.hello['latched'] is True  # boot latched until the sim confirms its STOP
+    assert sim.hello['latched'] is False  # boot latched inside until the sim confirms its STOP, not reported (팀장 12/04 02:42)
     assert [c.kind for c in sim.outputs].count('unlock') == 1  # the sink's resume, no person
     assert not sim.hub.session.core.latch and sim.observer._state()['latched'] is False
     assert not sim.hub.session.core.boot_release  # once per boot
@@ -121,20 +121,25 @@ def test_a_server_restart_leaves_a_simulation_robot_unlatched(sim):
     assert not sim.hub.session.core.latch
 
 
-def test_a_real_robot_still_boots_latched(real):
-    assert real.hub.session.core.latch and real.hello['latched'] is True
-    assert not any(c.kind == 'unlock' for c in real.outputs)
+def test_a_real_robot_boots_unlatched_and_its_bridge_boot_stop_is_released(real):
+    # 12/06 08:10 켜짐은 실기 · 시뮬 모두 잠그지 않음 (팀장 12/01 · 12/04 · Codex VERIFY-FINAL7 3). 다리 (ROS) 가 켜질 때
+    # 낸 STOP 은 앱 잠금이 아니므로 Hub 가 푼다. 움직임은 그 뒤에도 조종권 · 손 뗌 관문 그대로.
+    assert not real.hub.session.core.latch and real.hello['latched'] is False
+    assert any(c.kind == 'unlock' for c in real.outputs) and real.hub.session.core.need_neutral
     server_stop(real, 'agent_connected', 1)
-    assert real.hub.session.core.latch
+    assert not real.hub.session.core.latch  # 12/06 NOLATCH3: 서버 새 연결 회수 (agent_connected) 는 잠그지 않고 서기만
 
 
 def test_no_release_before_the_sim_has_confirmed_its_stop():
     h = booted()
     try:
-        h.state(False)  # the sim says it is not stopped (yet): the same confirm a person's unlock needs
-        assert h.hub.session.core.latch and not any(c.kind == 'unlock' for c in h.outputs)
+        h.state(False)  # the sim says it is not stopped: no boot STOP to release
+        # 12/06 08:10 켜짐은 실기 · 시뮬 모두 잠그지 않음 (팀장 12/01 · 12/04 · Codex VERIFY-FINAL7 3)
+        assert not h.hub.session.core.latch and not any(c.kind == 'unlock' for c in h.outputs)
+        assert not h.hub.session.core.boot_release   # 기동 창은 닫힘: 그 뒤 시뮬 STOP 은 예전처럼 robot_stop (안쪽)
         sim_up(h)
-        assert not h.hub.session.core.latch
+        assert h.hub.session.core.latch_cause == 'robot_stop' and not h.hub.session._state()['latched']
+        assert not any(c.kind == 'unlock' for c in h.outputs)
     finally:
         h.observer._messages.close(); h.hub.close(); h.runs.journal.close(); h.verifier.close()
 
@@ -159,18 +164,21 @@ def test_the_boot_release_happens_once_a_later_sim_stop_stays_latched(sim):
     assert sim.hub.session.core.latch and [c.kind for c in sim.outputs].count('unlock') == 1
 
 
-def test_a_person_holding_control_at_boot_unlocks_it_themself(sim):
+def test_a_person_holding_control_at_boot_needs_no_unlock(sim):
     h = booted()
     try:
         peer, _, _ = h.connect()
         assert h.take(peer)['ok']
         sim_up(h)
-        assert h.hub.session.core.latch and not any(c.kind == 'unlock' for c in h.outputs)
+        # 12/06 08:10 켜짐은 실기 · 시뮬 모두 잠그지 않음 (팀장 12/01 · 12/04 · Codex VERIFY-FINAL7 3)
+        # 앱은 잠기지 않았으니 조종권자가 「조종 시작」 을 누를 일이 없다: 다리 기동 STOP 은 Hub 가 푼다 (움직임은 손 뗌 관문)
+        assert not h.hub.session.core.latch and any(c.kind == 'unlock' for c in h.outputs)
+        assert h.hub.session.core.need_neutral
     finally:
         h.observer._messages.close(); h.hub.close(); h.runs.journal.close(); h.verifier.close()
 
 
-def test_a_real_robot_still_latches_when_the_server_link_drops():
+def test_a_real_robot_stands_without_latch_on_the_servers_reconnect_revoke():
     h = Harness(simulation=False)
     try:
         observer = Observer(h.hub)
@@ -178,14 +186,14 @@ def test_a_real_robot_still_latches_when_the_server_link_drops():
         h.state(False)
         observer.receive({'t': 'lease', 'lease_id': None, 'holder_type': None, 'cause': 'agent_connected'})
         observer.receive({'t': 'stop', 'by_user_id': None, 'stop_ref': 1, 'cause': 'agent_connected'})
-        assert h.hub.session.core.latch
+        assert not h.hub.session.core.latch and h.hub.session.core.out == (0, 0, 0)  # 12/06 NOLATCH3: 서버 새 연결 회수 (agent_connected) 는 잠그지 않고 서기만
         observer._messages.close()
     finally:
         h.hub.close(); h.verifier.close()
 
 
 def test_a_persons_stop_survives_a_server_restart_and_the_schedule_skips(sim):
-    sim.hub.stop()  # phone or screen STOP button (server path: stop with cause user_stop)
+    sim.hub.stop(cause='user_stop')  # phone or screen STOP button (server path: stop with cause user_stop)
     assert sim.hub.session.core.latch
     sim.observer.disconnect()  # 8830 restart; the robot process (and its memory of the STOP) stays
     hello = sim.observer.connect().messages[0]
@@ -203,13 +211,13 @@ def test_a_server_user_stop_still_latches_a_simulation_robot(sim):
     assert sim.hub.session.core.latch
 
 
-def test_a_real_robot_unlocked_by_its_phone_latches_on_the_servers_reconnect_revoke(real):
+def test_a_real_robot_unlocked_by_its_phone_stands_on_the_servers_reconnect_revoke(real):
     peer, _, _ = real.connect()
     assert real.take(peer)['ok']
     real.unlock(peer)
     assert not real.hub.session.core.latch
     server_stop(real, 'agent_connected', 1)
-    assert real.hub.session.core.latch
+    assert not real.hub.session.core.latch and real.hub.session.core.need_neutral  # 12/06 NOLATCH3: 서버 새 연결 회수 (agent_connected) 는 잠그지 않고 서기만
 
 
 def relay_run(h):
@@ -231,7 +239,7 @@ def test_a_lost_server_link_latches_a_real_robot_and_only_stands_a_simulation_ro
     assert sim.outputs[-1].velocity == (0, 0, 0) and sim.hub.owner is None
     assert (sim.runs.snapshot()['status'], sim.runs.snapshot()['wait_reason']) == ('PAUSED', 'LINK_LOST')
     hello = sim.observer.connect().messages[0]
-    assert hello['latched'] is (not simulation)
+    assert hello['latched'] is False   # 끊김 잠금은 안에서만, 사람 STOP 이 아니라 알리지 않는다 (팀장 12/04 02:42)
 
 
 

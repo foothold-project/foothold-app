@@ -4484,7 +4484,8 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
       const b = actBtn(n);
       expect(b.disabled, n).toBe(false); expect(b.getAttribute('aria-disabled'), n).toBeNull(); expect(b.title, n).toBe(''); click(b);
     }
-    expect(sent()).toEqual(['Sit', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet']);
+    // 팀장 12/06 05:46: 앉은 채 앉기를 다시 누르면 일어섬 (RiseSit). 나머지는 그대로
+    expect(sent()).toEqual(['RiseSit', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet']);
     expect($('.u1-chip .u1-st')!.textContent).toBe('앉아 있음');
     expect(box.textContent).not.toContain(SITTING_TEXT);
     expect(box.querySelector('[aria-label="이동 조이스틱"]')!.getAttribute('aria-disabled')).not.toBe('true');

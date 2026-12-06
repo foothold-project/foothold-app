@@ -21,7 +21,10 @@ DEADLINE_S = .30
 FEEDBACK_MAX_AGE_S = .20
 STOP_RETRY_S = .20
 STOP_BACKOFF_AFTER = 5     # StopMove 가 이만큼 잇달아 실패 (3104 등) 하면 그 길의 재시도를 늦추고 기록을 줄인다 (L5)
+MOVE_FAILING_S = 1.0       # 순정 Move 3104 가 이만큼 이어지면 output_failing() (화면 표시 · 잠그지 않음)
+MOVE_FAILING_GAP_S = .5    # 3104 사이가 이보다 벌면 (손 뗌 · 성공) 새 줄로 센다
 STOP_BACKOFF_S = 1.0
+NONHUMAN_STOP_MAX = 3      # 사람 STOP 이 아닌 정지 세대 하나에 길마다 StopMove 상한 (12/06 05:10 실기 정지 폭주)
 QUIET_STOP_MAX_S = 1.0  # receipt-to-dispatch bound; an already running SDK RPC cannot be cancelled
 RUNNER_RELATCHED = ('START 실행기가 정지 잠금 상태입니다 (연결 프로그램이나 실행기가 다시 켜졌거나 해제가 닿지 않음) · '
                     '조종권자가 잠금을 풀어야 합니다')
@@ -165,7 +168,10 @@ class Go2Sink:
         self.pending = ZERO
         self._ramp_velocity = ZERO
         self._ramp_at = (self.now(),) * 3
-        self.latched = True
+        # 팀장 12/01 · 12/04 · Codex VERIFY-FINAL7 3: 켜질 때 잠그지 않는다 (STOP 잠금은 앱 STOP · 음성 STOP 뿐).
+        # 속도 0 (pending) · 손 뗌 한 번 (_neutral_required) 으로 뜬다. 움직임은 세션 조종권 · 손 뗌 관문 뒤에만.
+        self.latched = False
+        self._stall_halted = True    # 출력 멈춤으로 0 에 세움 (잠금 아님). 켜질 때는 이미 0 · 손 뗌이라 새 멈춤이 아님. 출력 길이 돌면 지움
         self.generation = 0
         self.source = None
         self.error = None
@@ -196,6 +202,7 @@ class Go2Sink:
         # 사람 STOP (앱 · 서버 user_stop · 음성) 으로 건 잠금. 스스로 건 잠금 (켜짐 · 연결 · 출력 끊김 · 닫힘 · 실행기 잠김)
         # 은 앱 쪽 출력만 막고, 순정 몸에는 앱에서 온 움직임을 멈출 때만 정지 RPC 를 낸다 (팀장 12/03 18:28).
         self._human_stop = False
+        self._nonhuman_stops = {}   # 'stop' -> (정지 세대, 두 길 합친 StopMove 수, 포기 기록함, 먼저 보낸 길, 길별 수)
         self._self_latch = False   # 실행기 잠김 · 링크 끊김 닫힘이 올린 _operator_stop (사람 STOP 아님)
         self._link_closing = False   # setup Gate 가 링크 끊김 (link_lost · transport_closed · connection_changed) 으로 거둠
         self._app_motion_count = 0   # 앱 · 정책의 0 아닌 움직임 (받은 목표 · 보낸 Move) 순번
@@ -220,6 +227,8 @@ class Go2Sink:
         self._rpc_samples = deque(maxlen=20)
         self._stop_timeouts = deque(maxlen=256)
         self._last_timeout_at = None
+        self._move_timeout_since = None   # 잇단 Move 3104 의 첫 시각 (Move 성공에 지움)
+        self._move_timeout_last = None
         from .actions import Actions
         from .runner_link import RunnerLink
         # START 실행기 앱 입력 길 (FH_START_MOVE_PORT 없으면 None · APP-MOVES.md)
@@ -230,6 +239,10 @@ class Go2Sink:
         self._runner_stopping = False
         self._runner_stop_id = 0
         self._runner_release_until = None
+        # 새로 뜬 실행기는 잠긴 채 뜬다 (H4). 예전에는 켜짐 잠금을 푸는 「조종 시작」 이 실행기 풀기 창을 열었다. 이제 켜짐은
+        # 잠그지 않으므로 (12/06 08:10 · 팀장 12/01 · 12/04) 첫 앱 조종권 뒤 출력 때 한 번 스스로 연다 (실행기 상태를 아직 모를
+        # 때만). 사람 STOP 이 먼저 오면 쓰지 않음 (그 풀기는 「조종 시작」 길)
+        self._runner_boot_release = True
         self._runner_relatched = False   # 실행기 쪽 잠김을 보고 다시 잠갔다 (화면 사유 · F1 ①)
         self._session_latch_due = False   # 이쪽만 잠금: 세션 (core.latch) 에도 올려야 함 (Codex r6 P2)
         # 넘김 정지 (조종권만 놓음: 넘김 · 권한 확인 늦음 · 화면 닫힘) 로 잠근 출력 (app-lx 12/01 02:25). 조용히 창의
@@ -375,7 +388,11 @@ class Go2Sink:
         # 그 뒤 정지 길이 「정지 확인 (held) · 쉬는 자세」 를 볼 때까지 끝나지 않은 것으로 본다. 사람 STOP · 출력 고장 ·
         # 그 밖의 정지 (켜짐 · 승인 회수 · 신원 · 입력 끊김 등) 는 지금 규칙 그대로 (넓히는 것은 따로 결정).
         self_lock = not self._human_stop and self.error is None and self._self_latch
-        return (not self_lock or self._special_busy() or self._special_recent or self._posture_stop_only
+        return not self_lock or self._app_motion_open()
+
+    def _app_motion_open(self):
+        # Caller owns the memory lock. 끝나지 않은 앱 움직임 (받은 목표 · 보낸 Move · 특수 동작).
+        return (self._special_busy() or self._special_recent or self._posture_stop_only
                 or self._motion_inflight or self._app_motion_count > self._app_settled_count)
 
     def movement_reason(self, *, neutral=False):
@@ -690,14 +707,41 @@ class Go2Sink:
             return self.generation, self.latched and not self._handover_hold
 
     def _stall(self, emit):
-        if not self.latched:
-            stamp = self.now()
-            cause = ('output_apply_stalled' if stamp-self._last_apply >= DEADLINE_S else
-                     'output_drain_stalled' if stamp-self._last_drain >= DEADLINE_S else 'output_input_stale')
-            emit('stop', cause)
-            emit('lock', cause)
-            self._stall_sequence += 1
-        self._hold(preserve=True)
+        # 출력 멈춤 (SDK 쪽 apply · drain 지연 · 입력 시각 이상): 속도 0 · 입력 버림 (손 뗌 한 번) 만, 잠그지 않는다
+        # (팀장 12/01 「시뮬 · 서버 멈칫으로 정지 잠금하지 않음」 · Codex VERIFY-FINAL7 3). 세션은 stall 순번을 보고
+        # Core 도 0 · 입력 버림 (Session._sync_output_hold → core.halt). 이미 잠긴 (사람 STOP) 출력은 그대로.
+        if self.latched:
+            self._hold(preserve=True)
+            return True
+        if self._stall_halted:
+            self.pending = self._ramp_velocity = ZERO
+            return False   # 같은 멈춤이 이어짐: 새 정지 출력 · 순번 없음
+        stamp = self.now()
+        cause = ('output_apply_stalled' if stamp-self._last_apply >= DEADLINE_S else
+                 'output_drain_stalled' if stamp-self._last_drain >= DEADLINE_S else 'output_input_stale')
+        emit('stop', cause)
+        self._stall_sequence += 1
+        self._stall_halted = True
+        self._gait_zero_only()
+        self._halt()
+        return True
+
+    def _gait_zero_only(self):
+        # Caller owns the memory lock. 사람 STOP 이 아닌 출력 멈춤 · 3102 정지는 입력 끊김과 같이 Move(0) 만. StopMove 는
+        # Classic 을 100 으로 풀어 걸음 모드를 바꾼다 (Codex NOLATCH3 3 · 12/01 00:09). 다음 앱 움직임이 이 표시를 지운다
+        if not self._operator_stop and not self._special_busy():
+            self._gait_hold = True
+
+    def _halt(self):
+        """잠그지 않는 정지: 속도 0 · 진행 중 Move 세대 끊기 · 다음 움직임은 새 손 뗌 (0) 뒤. latched 는 그대로."""
+        self.pending = self._ramp_velocity = ZERO
+        self._ramp_at = (self.now(),) * 3
+        self.generation += 1
+        self._confirmed_generation = None
+        self._neutral_required = True
+        self._urgent = True
+        self._source_received = None
+        self.lock_evidence['watchdog_input'] = None
 
     def _input_gap_only(self, stamp):
         # Caller owns the memory lock. 출력 쪽 (apply · drain) 은 제때 돌고 조종 입력만 낡음.
@@ -726,8 +770,9 @@ class Go2Sink:
         if self._input_gap_only(stamp):
             self._input_gap(emit)
             return
-        self._stall(emit)
-        self._stop_requested.set()
+        # 비상 길 요청: 잠긴 출력이면 지금처럼 emergency_stop, 잠그지 않은 새 멈춤이면 check_watchdog 이 _emergency_halt 한 번
+        if self._stall(emit):
+            self._stop_requested.set()
 
     def select_source(self, source):
         if source not in ('phone', 'nav2', 'server'):
@@ -735,8 +780,7 @@ class Go2Sink:
         with self.lock_log.after_unlock() as emit, self._lock:
             if self.source != source:
                 emit("stop", "output_source_changed")
-                emit("lock", "output_source_changed")
-                self._hold()
+                self._halt()   # 출처 고름 (켜질 때 한 번) 은 사람 STOP 이 아니다: 0 · 손 뗌, 잠그지 않음
                 self.source = source
                 self.lock_evidence['server_source'] = source == 'server'
 
@@ -861,6 +905,8 @@ class Go2Sink:
                 self._stop_requested.set()
                 raise
             self._last_apply = stamp
+            if self._stall_halted and not self._expired(stamp):
+                self._stall_halted = False   # 입력 · 출력 길이 다시 돈다 (drain 과 같음)
             self.lock_log.healthy(stamp)
             if self._remote_active() or self._wait_operator_neutral:
                 return  # discard, including zero: a periodic apply cannot re-arm
@@ -940,6 +986,24 @@ class Go2Sink:
                 self._stop_timeouts.append(stamp)
                 self._last_timeout_at = datetime.now(timezone.utc).isoformat()
 
+    def _move_timeout(self):
+        # 12/06 06:46 Codex 검수: Move 3104 가 30 초 내내 이어져도 화면은 「정상」 이었다. 잠그지는 않되 (한 번 3104 는 넘어감)
+        # 응답 시간 초과 수에 넣고, MOVE_FAILING_S 넘게 이어지면 output_failing() (server.py 가 조종 막힘 까닭 줄로) 으로 운전자 화면에 올린다.
+        with self._lock:
+            stamp = self.now()
+            self._stop_timeouts.append(stamp)
+            self._last_timeout_at = datetime.now(timezone.utc).isoformat()
+            if self._move_timeout_since is None or stamp-self._move_timeout_last > MOVE_FAILING_GAP_S:
+                self._move_timeout_since = stamp
+            self._move_timeout_last = stamp
+
+    def output_failing(self):
+        """순정 Move 3104 가 MOVE_FAILING_S 넘게 이어지는 중 (화면 표시만 · 잠금 · 입력 막음 아님)."""
+        with self._lock:
+            since, latest = self._move_timeout_since, self._move_timeout_last
+            return (since is not None and 0 <= self.now()-latest <= MOVE_FAILING_GAP_S
+                    and latest-since >= MOVE_FAILING_S)
+
     def response_health(self):
         """Display only; both workers share this bounded, lock-protected cache."""
         with self._lock:
@@ -997,8 +1061,35 @@ class Go2Sink:
             self._stop_diagnostic(client, started, elapsed,
                                   code if type(code) is int else 'InvalidReturnType')
             self._rpc_diagnostic(method, elapsed, code)
+        if method == 'Move' and type(code) is int and code == 0 and args != ZERO:
+            with self._lock:
+                self._move_timeout_since = self._move_timeout_last = None
         if type(code) is not int or code != 0:
-            timeout = method == 'StopMove' and type(code) is int and code == 3104
+            # 3104 = 순정 RPC 응답 시간 초과 (sport 가 잠깐 답하지 않음). 12/06 05:58 조종 행렬: Move 3104 한 번이 출력 고장
+            # (self.error) 으로 굳어 「조종 시작」 을 눌러야 했다 (팀장 12/06 「끊김 · 버벅임에 잠기지 않음」). StopMove 3104 와
+            # 같이 잠그지 않고 넘긴다: 다음 출력 틱이 지금 값 (손 떼면 0) 을 다시 낸다. 송신 실패 3102 등은 그대로 고장.
+            timeout = method in ('StopMove', 'Move') and type(code) is int and code == 3104
+            # 3102 (송신 실패) 도 잠그거나 출력 고장으로 굳히지 않는다 (Codex CTLMATRIX4 · 팀장 「STOP 은 앱 · 음성 둘뿐」).
+            # 그 이동은 닿지 않았을 수 있으므로 앱 쪽 속도를 0 으로 세우고 다음 움직임은 손 뗌 (0) 뒤 (_halt, 잠금 아님).
+            send_failed = method in ('StopMove', 'Move') and type(code) is int and code == 3102
+            if send_failed:
+                lane = 'normal' if client is self.client else 'emergency'
+                with self._lock:
+                    if method == 'Move' and args != ZERO and not self.latched:
+                        self._gait_zero_only()
+                        self._halt()
+                        # 세션 (Core) 도 0 · 입력 버림: 출력기 손 뗌은 Core 의 입력 기한 0 으로도 풀리므로, 다시 움직임은
+                        # 앱 · 키보드 · 조이스틱의 실제 중립 (0) 입력 뒤에만 (Codex NOLATCH3 1, 잠금 아님)
+                        self._stall_sequence += 1
+                if self._stop_log_due(lane):
+                    logging.getLogger(__name__).warning('GO2_SEND_FAILED method=%s code=3102 (잠그지 않음 · 0 · 손 뗌)',
+                                                        method)
+                return code
+            if timeout and method == 'Move':
+                self._move_timeout()
+                lane = 'normal' if client is self.client else 'emergency'
+                if self._stop_log_due(lane):
+                    logging.getLogger(__name__).warning('GO2_MOVE_TIMEOUT code=3104 args=%s', args)
             # Non-walkable/unknown posture may reject stopping as an unsupported
             # operation. Client/transport error codes (3000+) stay fatal.
             # Keep transport/observations alive, never enable motion.
@@ -1031,7 +1122,8 @@ class Go2Sink:
         return sample['state'] in ('LYING', 'SITTING') or sample['mode'] == 10
 
     def _resting_for_stop(self, sample):
-        return (sample['still'] and (sample['state'] == 'LYING' or sample.get('sitting_settled', False))
+        still = sample['still'] or (self._lying_or_sitting(sample) and sample.get('body_still', False))
+        return (still and (sample['state'] == 'LYING' or sample.get('sitting_settled', False))
                 and not self._motion_inflight
                 and sample.get('sequence', -1) > self._last_motion_sequence)
 
@@ -1120,6 +1212,11 @@ class Go2Sink:
     def _release_output(self, client):
         """One release STOP on each existing lane; retries share one deadline."""
         lane = 'normal' if client is self.client else 'emergency'
+        if self._start_route():
+            # 12/06 05:56 조종 행렬: START · AME-2 중 링크 끊김의 비상 길 풀어 주기 (check_watchdog soft_release) 가
+            # _stop_output 의 START 길을 건너 순정 sport 에 Move(0) · StopMove 를 냈다. 실행기가 저수준을 쥔 동안 sport 는
+            # 답하지 않아 3104 만 쌓인다. 조종권 없는 자동 정지는 실행기에도 내지 않는 _stop_output 과 같이 아무것도 내지 않는다.
+            return
         with self._lock:
             if self._release_until is None or lane in self._release_inflight:
                 return
@@ -1209,16 +1306,27 @@ class Go2Sink:
             now = self.now()
             status = self.runner.status()
             locked = status is not None and status['stopped']
+            if self._runner_boot_release and (self._app_control is True or self._operator_stop):
+                # 예전 「조종 시작」 자리: 첫 조종권 (앱 조종) 이 생길 때 한 번
+                self._runner_boot_release = False
+                # 실행기가 풀려 있다고 알려 왔으면 보낼 것 없음. 잠김을 알리면 아래 갈래가 다시 보냄. 모를 때 (응답 전) 만 연다
+                if (status is None and not self._operator_stop and not self._runner_stopping
+                        and self._runner_release_until is None):
+                    self._runner_stop_id = max(self._runner_stop_id, time.monotonic_ns())
+                    self._runner_release_until = now + RUNNER_RELEASE_S
             if locked and not self._operator_stop and not self._runner_stopping and (
                     self._runner_release_until is None or now >= self._runner_release_until):
                 # 실행기는 잠겼는데 이쪽은 풀림: 실행기 재시작 (잠긴 채 시작, H4) 또는 해제가 닿지 않음 (M6).
-                # 화면도 잠금으로 맞추고 조종권자의 명시적 잠금 풀기를 기다린다 (SF-02).
-                relatched = self._runner_relatched = True
-                self._hold(preserve=self.latched)
-                self._self_latch = not self._operator_stop or self._self_latch
-                self._operator_stop = True
+                # 팀장 12/04 · 12/06: 사람 STOP 이 없으면 잠금을 새로 걸지 않는다 (Codex 05:51 막음 2). 이쪽 잠금 ·
+                # 「조종 시작」 요구 없이 새 번호 해제를 다시 보내고, 실행기가 풀림을 알릴 때까지 속도는 0 (실행기도
+                # 잠긴 동안 속도를 버림). 손에 쥔 키로 바로 움직이지 않게 앱 손 뗌 (0 입력) 한 번을 기다린다.
+                # 사람 STOP 이 걸려 있으면 _operator_stop 이 참이라 이 갈래에 오지 않는다 (잠금 유지).
+                self.pending = ZERO
+                self._ramp_velocity = ZERO
                 self._wait_operator_neutral = True
-                self._runner_release_until = None
+                self._runner_stop_id = max(self._runner_stop_id + 1, time.monotonic_ns())
+                self._runner_release_until = now + RUNNER_RELEASE_S
+                relatched = True
             if self._operator_stop:
                 if not self._runner_stopping:
                     self._runner_stopping = True
@@ -1244,7 +1352,7 @@ class Go2Sink:
                 if self.hipan_obs_wanted:   # HiPAN 목표 중: 실행기 START 관측 45 칸 요청 (움직이지 않는 묶음)
                     self.runner.request_obs()
         if relatched:
-            logging.getLogger(__name__).warning('GO2_RUNNER_LOCKED 실행기 정지 잠김 — 잠금 풀기 필요')
+            logging.getLogger(__name__).warning('GO2_RUNNER_LOCKED 실행기 정지 잠김 · 사람 STOP 없음 · 해제 다시 보냄')
 
     def _stop_output(self, client, *, force=False):
         with self._lock:
@@ -1344,8 +1452,33 @@ class Go2Sink:
         if zero_only:
             # 링크 끊김 · 서버 침묵: 걸음 모드를 둔 채 Move(0) 만. 낮은 자세 · 자세 바뀌는 중이면 보낼 것이 없다.
             methods = [] if stop_only else [('Move', ZERO)]
+        stop_blocked = False
+        if not self._human_stop and not force:
+            # 12/06 05:10 (재전원 뒤에야 리모컨이 살아난 실기 정지 폭주): 사람 STOP 이 아닌 잠금 (켜짐 · 신원 · 승인 ·
+            # 실행기 잠김 등) 의 StopMove.
+            # 1) 앱 움직임이 없고 몸통이 멈춘 앉음 · 엎드림이면 한 번도 내지 않는다 (움직이는 몸에는 지금 규칙).
+            # 2) 새 세대의 첫 StopMove 는 두 길 모두 한 번 (지금 규칙). 같은 세대 재발행은
+            #    길마다 NONHUMAN_STOP_MAX 번까지, 어느 길이든 첫 실패 (3104 등) 뒤에는 멈춘다 · 사건 한 줄.
+            # 3) 앉음 · 엎드림의 재발행은 먼저 보낸 길만 (두 길이 같은 StopMove 를 겹쳐 되풀이하지 않음).
+            with self._lock:
+                app_motion = self._app_motion_open()
+                inflight = self._motion_inflight   # 앱 Move RPC 가 걸린 동안은 상한 없이 (test_go2_standing_stop)
+            sent = self._nonhuman_stops.get('stop')
+            mine = 0 if sent is None or sent[0] != generation else sent[4].get(lane, 0)
+            failed = self._stop_failures('normal') + self._stop_failures('emergency')
+            if not app_motion and self._lying_or_sitting(sample) and sample.get('body_still', False):
+                stop_blocked = True
+            elif mine >= 1 and ((mine >= NONHUMAN_STOP_MAX and not inflight) or failed >= 1
+                                or (lane != sent[3] and self._lying_or_sitting(sample))):
+                stop_blocked = True
+                if not sent[2] and lane == sent[3]:
+                    self._nonhuman_stops['stop'] = (*sent[:2], True, *sent[3:])
+                    logging.getLogger('foothold_agent.go2_direct.stop_rpc').warning(
+                        'GO2_STOP_GAVE_UP sends=%d failures=%d (사람 STOP 아님 · 재발행 멈춤)', sent[1], failed)
         for method, args in methods:
             if method == 'StopMove':
+                if stop_blocked:
+                    continue
                 if not send_stop and first is None:
                     continue
                 # Move(0) can block while the robot finishes lying down.
@@ -1361,6 +1494,13 @@ class Go2Sink:
                     if resting:
                         break
                 self._stop_attempts[lane] = (generation, self.now())
+                if not self._human_stop:
+                    sent = self._nonhuman_stops.get('stop')
+                    same = sent is not None and sent[0] == generation
+                    lanes = dict(sent[4]) if same else {}
+                    lanes[lane] = lanes.get(lane, 0)+1
+                    self._nonhuman_stops['stop'] = (generation, sent[1]+1 if same else 1, sent[2] if same else False,
+                                                    sent[3] if same else lane, lanes)
             try:
                 self._movement_rpc(client, method, args)
             except BaseException as error:
@@ -1439,6 +1579,8 @@ class Go2Sink:
                         self.actions.cancel('WATCHDOG')
                         self._watchdog_trip(emit, stamp)
                     self._last_drain = stamp
+                    if self._stall_halted and not self._expired(stamp):
+                        self._stall_halted = False   # 출력 길이 다시 돈다: 다음 움직임은 손 뗌 (0) 뒤
                     changed = generation != self.generation or self._closed.is_set()
                     if changed:
                         self._urgent = True
@@ -1479,6 +1621,19 @@ class Go2Sink:
         finally:
             self._emergency.release()
 
+    def _emergency_halt(self):
+        """출력 멈춤의 비상 길 정지: 정상 길이 SDK 호출에 막혀도 비상 길로 한 번 정지 출력 (_stop_output 규칙 그대로:
+        리모컨 · 쉬는 자세 · 앱 움직임 없음이면 내지 않음). emergency_stop 과 달리 잠그지도 사람 STOP 으로 올리지도 않는다."""
+        if not self._emergency.acquire(blocking=False):
+            return
+        try:
+            self._stop_output(self.emergency_client)
+        except BaseException as error:
+            self._fail(error)
+            raise OutputError('emergency SDK output failed') from error
+        finally:
+            self._emergency.release()
+
     def check_watchdog(self):
         self.actions.poll()
         with self.lock_log.after_unlock() as emit, self._lock:
@@ -1513,6 +1668,7 @@ class Go2Sink:
                 self._tripped = False
                 if not soft_release:
                     return False
+            halt = False
             if not soft_release:
                 if not requested and self._tripped and not retry:
                     return False
@@ -1520,9 +1676,19 @@ class Go2Sink:
                 if expired:
                     self.cancel_posture('WATCHDOG')
                 if expired and not requested:
-                    self._stall(emit)
+                    # 잠그지 않은 새 출력 멈춤: 비상 길도 잠그지 않고 0 만. 이어지는 같은 멈춤 · 켜짐 직후 (이미 0 · 손 뗌) 는
+                    # 새 정지 출력 · 잠금 없이 0 만 유지
+                    if not self._stall(emit):
+                        return False
+                    halt = not self.latched
+                elif not self.latched:
+                    # 잠그지 않은 출력 멈춤 (_watchdog_trip) 이 남긴 요청. 앱 STOP · 고장 요청은 늘 먼저 잠근다 (_hold)
+                    halt = True
                 else:
                     self._hold(preserve=True)
+        if halt:
+            self._emergency_halt()
+            return True
         if soft_release:
             if self._emergency.acquire(blocking=False):
                 try:

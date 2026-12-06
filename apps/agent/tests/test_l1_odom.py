@@ -11,6 +11,8 @@ from uuid import uuid4
 import numpy as np
 import pytest
 
+from foothold_agent.safety.core import Z
+
 from foothold_agent.go2_direct.media import Source
 from foothold_agent.mapping.core import Accumulator
 from foothold_agent.mapping.poses import Poses
@@ -229,7 +231,8 @@ def test_installed_setup_slam_start_progress_save_and_approval_lifetime(tmp_path
                 await until(lambda: mapper.core.error_code == 'LINK_LOST', task)
                 assert not mapper.stopping.is_set() and mapper.core.pcd() == retained
                 assert mapper.core.session_id == start['session_id']
-                assert session.core.latch and client.sink.active is None
+                # 12/06 08:10 연결 바뀜 (소켓 끊김) 은 잠그지 않음: 출력 0 · 승인 걷힘만 (팀장 12/01 · 12/04)
+                assert session.core.latch is (end != 'reconnect') and session.core.out == Z and client.sink.active is None
                 assert not uploads and len(maps) == 1
                 channel.callbacks[ODOM_TOPIC](odom(stamp=2))
                 channel.callbacks[DEFAULT_TOPIC](scan([[9., 8., 1.]], stamp=2))
