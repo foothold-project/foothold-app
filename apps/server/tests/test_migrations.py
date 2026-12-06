@@ -369,7 +369,7 @@ def test_duty_and_rehearsal_heads_merge_into_one_and_round_trip(monkeypatch):
     """운영 head slot_duty_1203 에서 upgrade head 가 예행 열까지 올리고 하나의 head 로 끝남 · 병합 아래로 내렸다 다시 올림 (Codex 21:00)."""
     from alembic.script import ScriptDirectory
     config = Config(str(CONFIG))
-    assert ScriptDirectory.from_config(config).get_heads() == ['merge_duty_rehearsal_1203']
+    assert ScriptDirectory.from_config(config).get_heads() == ['charge_label_1207']   # 병합 위 충전 자리 이름 (자료만 · 12/07)
     with temporary_postgres() as urls:
         monkeypatch.setenv('FH_MIGRATE_DATABASE_URL', urls['migrate'])
         engine = create_engine(urls['migrate'])
@@ -378,7 +378,7 @@ def test_duty_and_rehearsal_heads_merge_into_one_and_round_trip(monkeypatch):
             command.upgrade(config, 'slot_duty_1203')   # 운영 합본 1203k 의 head
             with engine.connect() as conn:
                 assert 'duty' in cols(conn, 'schedule_slots') and 'sim_rehearsal_at' not in cols(conn, 'robots')
-            command.upgrade(config, 'head')
+            command.upgrade(config, 'merge_duty_rehearsal_1203')
             with engine.connect() as conn:
                 assert conn.scalar(text('SELECT version_num FROM alembic_version')) == 'merge_duty_rehearsal_1203'
                 assert 'duty' in cols(conn, 'schedule_slots') and 'sim_rehearsal_at' in cols(conn, 'robots')
@@ -391,7 +391,10 @@ def test_duty_and_rehearsal_heads_merge_into_one_and_round_trip(monkeypatch):
                 assert 'duty' not in cols(conn, 'schedule_slots') and 'sim_rehearsal_at' not in cols(conn, 'robots')
             command.upgrade(config, 'head')
             with engine.connect() as conn:
-                assert conn.scalar(text('SELECT version_num FROM alembic_version')) == 'merge_duty_rehearsal_1203'
+                assert conn.scalar(text('SELECT version_num FROM alembic_version')) == 'charge_label_1207'
                 assert 'duty' in cols(conn, 'schedule_slots')
+            command.downgrade(config, 'merge_duty_rehearsal_1203')   # 충전 자리 이름 이전은 자료만 · 내림도 오류 없음
+            with engine.connect() as conn:
+                assert conn.scalar(text('SELECT version_num FROM alembic_version')) == 'merge_duty_rehearsal_1203'
         finally:
             engine.dispose()
