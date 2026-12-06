@@ -1872,8 +1872,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     addEventListener('keydown', k, true); return () => removeEventListener('keydown', k, true);
   }, [r.id]);
   // 지도 없는 실기: 지도 칸 배경 = 카메라로 키우는 3DGS(팀장 12/05 22:40 · 서버 live-splat). 지도 칸이 큰 칸이거나 작은 칸에 보일 때만 묻는다
-  // 3DGS 는 어떤 경우든 「실사 표면」 단추로만(조정 12/06 19:31 · Codex 18:32 1): 지도 없는 실기도 큰 지도 칸 단추를 눌러야 받음. 작은 칸에는 단추가 없어 받지 않음
-  const [liveOn, setLiveOn] = useState(false), liveAsk = realBot && noMap && vw === 'map';
+  // X5 · C17 (팀장 12/06 18:47 · 23:26 「가우시안 안 되어 있는데?」): 지도 없는 실기의 큰 지도 칸은 3DGS 를 기본으로 깐다. 「실사 표면」 단추로 끔.
+  // 스캔 지도 판의 3DGS(MapSplat) 는 지도가 있으니 기본 끔 그대로(조정 12/06 18:39). 작은 칸에는 단추가 없어 받지 않음
+  const [liveOn, setLiveOn] = useState(true), liveAsk = realBot && noMap && vw === 'map';
   const liveSplat = useLiveSplat(r.id, liveAsk && liveOn);
   // 그 위 실시간 메시 선틀(팀장 12/06 02:47 · 서버 live-mesh): 같은 때만 묻고, 3DGS 가 없어도 선틀 + Go2
   const liveMesh = useLiveMesh(r.id, realBot && noMap && (view === 'map' || o.pick === 'map'));
