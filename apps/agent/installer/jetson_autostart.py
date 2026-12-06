@@ -7,7 +7,7 @@ import subprocess
 import secrets
 
 UNIT = 'foothold-robot.service'
-HIPAN_DIR = 'bundle/models/hipan-ctrl-m3200'   # install_jetson_bundle.HIPAN_DIR 와 같은 자리
+HIPAN_DIR = 'bundle/models/hipan-e-m5750'   # install_jetson_bundle.HIPAN_DIR 와 같은 자리
 
 
 def quote(path, *, environment=False):

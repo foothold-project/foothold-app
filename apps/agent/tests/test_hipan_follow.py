@@ -47,6 +47,35 @@ def test_observation_layout():
     assert list(o[0, 54:56]) == pytest.approx([2., 0.])                       # 부목표 몸 틀
 
 
+def test_observation_puts_v_des_after_subgoal_for_e_m5750():
+    """E m5750 (HIPAN_VDES_OBS=1): 부목표 뒤 56 번 칸에 v_des, 나머지는 한 칸씩 밀린다 (2,402)."""
+    g = hipan.HeightGrid(wall_map())
+    nav = dict(NAV, obs45=list(range(45)), lin_b=[.1, .2, .3])
+    base = hipan.observation(g, nav, (1., 1., 0.), [.4, .0, .1], (3., 1.))
+    o = hipan.observation(g, nav, (1., 1., 0.), [.4, .0, .1], (3., 1.), hipan.v_des())
+    assert o.shape == (1, 2402) and o[0, 56] == pytest.approx(.65) and hipan.v_des() == .65
+    assert np.array_equal(o[0, :56], base[0, :56]) and np.array_equal(o[0, 57:], base[0, 56:])
+
+
+class Spy:
+    def __init__(self, v_des):
+        self.v_des, self.width = v_des, 2401 + v_des
+        self.seen = []
+
+    def __call__(self, obs):
+        self.seen.append(obs.shape[1])
+        return np.zeros((1, 3), np.float32)
+
+
+@pytest.mark.parametrize('v_des, width', [(True, 2402), (False, 2401)])
+def test_follower_feeds_the_width_its_actor_wants(v_des, width):
+    spy = Spy(v_des)
+    f = hipan.HipanFollower(spy, hipan.HeightGrid(wall_map()), lambda: dict(NAV))
+    f.start([(1.6, 1.)], (1., 1.))
+    f.tick((1., 1., 0.), dt=.1)
+    assert spy.seen == [width]
+
+
 def test_clip_command_matches_training_box():
     assert hipan.clip_command([3., -2., 9.]) == [1.0, -0.8, 1.5]
     assert hipan.clip_command([.02, .01, .02]) == [0., 0., 0.]
