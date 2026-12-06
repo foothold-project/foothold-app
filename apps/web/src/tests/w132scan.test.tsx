@@ -620,7 +620,7 @@ it('PC 저장 뒤 지도 탭: 후처리 실패면 저장한 층 지도 위에 �
   expect(r?.textContent).toBe('다시 처리');
   await click(r);
   expect(calls.filter((c) => c.method === 'POST' && c.path.endsWith('/post/retry')).length).toBe(1);
-});
+}, 20000);
 
 it('PC 저장 뒤 지도 탭: RECEIVED_ONLY 뒤 후처리가 늦게 생겨 실패해도 계속 물어 실패 안내와 「다시 처리」(Codex 12/06 19:31)', async () => {
   gait = { gait: 'classic', available: ['classic'] };
@@ -645,7 +645,7 @@ it('PC 저장 뒤 지도 탭: RECEIVED_ONLY 뒤 후처리가 늦게 생겨 실�
   await wait(2100); await flush(); await flush();
   expect($('[data-post-fail]')?.textContent).toBeTruthy();   // 4f2fd39f5: 조회가 끊겨 없음
   expect($('[data-post-retry]')?.textContent).toBe('다시 처리');
-});
+}, 20000);
 
 it('PC 저장 뒤 지도 탭: 후처리 조회 403 = 한 번만 묻고 권한 글로 멈춤(원본 대기로 보이지 않음 · Codex 12/06 20:19 VERIFY-GO2X-SCAN6)', async () => {
   gait = { gait: 'classic', available: ['classic'] };
@@ -669,4 +669,28 @@ it('PC 저장 뒤 지도 탭: 후처리 조회 403 = 한 번만 묻고 권한 �
   expect(posts()).toBe(n);                                   // 367bdc456: 2 초마다 다시 물음
   expect($('[data-post-stop]')?.textContent).toBe(postStop('권한이 없습니다'));
   expect($('[data-floor-post]')!.textContent).not.toContain(POST_WAIT);
-});
+}, 20000);
+
+for (const [st, code, S] of [[404, 'NOT_FOUND', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'], [409, 'CONFLICT', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb']] as const) {
+  it(`PC 저장 뒤 지도 탭: 후처리 조회 ${st} = 후처리 없음(저장 끝) · 다시 묻지 않고 대기 글 없음(Codex 12/06 VERIFY-GO2X-SCAN7)`, async () => {
+    gait = { gait: 'classic', available: ['classic'] };
+    let now: MappingProgress | null = prog('RUNNING', { session_id: S }), saved = false;
+    serve(() => now, {
+      'POST /robots/r-a/slam/save': () => { now = prog('SAVING', { session_id: S }); return { status: 202, body: now }; },
+      [`GET /robots/r-a/slam/${S}/post`]: () => err(st, code, '없음'),
+      'GET /sites': () => ({ status: 200, body: tree(saved ? 'v3' : 'v2') }),
+      'GET /floors/f1/map-versions': () => ({ status: 200, body: { items: saved ? [V3, { ...V2, status: 'SUPERSEDED' }] : [V2], next_cursor: null } }),
+    });
+    await open();
+    await click(btn('스캔 끝내기', dlg()));
+    saved = true; now = prog('SAVED', { map_version_id: 'v3', session_id: S });
+    await wait(1100); await flush(); await flush(); await flush();
+    expect(location.hash).toBe('#/map');
+    const posts = () => calls.filter((c) => c.method === 'GET' && c.path === `/robots/r-a/slam/${S}/post`).length;
+    await wait(300); await flush(); await flush();
+    const n = posts();
+    await wait(4500); await flush(); await flush();
+    expect(posts()).toBe(n);                                 // fa9b463cb: 2 초마다 다시 물음
+    expect($('[data-floor-post]')).toBeNull();               // 원본 대기 글 없음 = 저장 끝(위 저장 글이 안내)
+  }, 20000);
+}

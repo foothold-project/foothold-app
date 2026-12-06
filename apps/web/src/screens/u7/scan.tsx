@@ -592,7 +592,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
 export type FloorScanKind = 'live' | 'processing' | 'failed' | 'notstarted' | 'done' | 'none';
 const POST_STAGES = ['GLIM', 'TOPVIEW', 'POINTS', 'SPLAT'] as const;
 const STAGE_NAME: Record<string, string> = { GLIM: '지도 다듬기', TOPVIEW: '2D 지도', POINTS: '3D 점 지도', SPLAT: '실사 표면' };
-type FloorScanGot = { rid: string; p: MappingProgress; j: MappingPostJob | null | undefined; e?: string } | null | undefined;   // e = 후처리 조회를 멈춘 까닭(hold 만)
+type FloorScanGot = { rid: string; p: MappingProgress; j: MappingPostJob | null | undefined; e?: string; none?: boolean } | null | undefined;   // e = 후처리 조회를 멈춘 까닭 · none = 404 · 409 후처리 없음(hold 만)
 /** 그 층 스캔 세션 읽기(층 화면 FloorScan · 지도 탭 목록 오른쪽 칸 FloorFlow 가 같이 씀 · W158). off = 읽지 않음(지도 있는 층).
  *  undefined = 읽는 중 · null = 없음. 살아 있거나 처리 중이면 2 초마다 다시 읽음 */
 export function useFloorScan(floor: string, user: User, robots: Robot[], demo = false, off = false, again = 0, hold = false): FloorScanGot {
@@ -602,7 +602,7 @@ export function useFloorScan(floor: string, user: User, robots: Robot[], demo = 
     if (off) { setGot(undefined); return; }
     const ac = new AbortController(); let t: ReturnType<typeof setTimeout> | undefined, bad = 0;   // bad = 잇달아 실패한 5xx · 끊김 수(hold · mapmake 와 같은 셈)
     const go = async () => {
-      let hit: { rid: string; p: MappingProgress; j: MappingPostJob | null | undefined; e?: string } | null = null, wait: number | null = null;
+      let hit: { rid: string; p: MappingProgress; j: MappingPostJob | null | undefined; e?: string; none?: boolean } | null = null, wait: number | null = null;
       for (const rid of ids ? ids.split(',') : []) {
         const src = demo ? demoSlamApi(rid, () => null) : api;
         try {
@@ -610,7 +610,7 @@ export function useFloorScan(floor: string, user: User, robots: Robot[], demo = 
           if (ac.signal.aborted) return;
           if (!p || p.floor_id !== floor || (p.status === 'CANCELLED' && !notStarted(p))) continue;
           let j: MappingPostJob | null | undefined;
-          let e: string | undefined;
+          let e: string | undefined, none = false;
           if (p.status === 'SAVED' || p.status === 'RECEIVED_ONLY') {
             try { j = (await src.slamPost(rid, p.session_id, ac.signal)) ?? null; bad = 0; }
             catch (x) {
@@ -618,14 +618,14 @@ export function useFloorScan(floor: string, user: User, robots: Robot[], demo = 
               if (ac.signal.aborted) return;
               // hold(FloorPost) = final9 u7_8 과 같게: 404 · 409 = 후처리 없음 · 4xx(권한 등) = 바로 멈추고 글 · 5xx · 끊김 = 1 · 2 · 4 s 뒤 세 번만, 그래도 안 되면 멈추고 글 (Codex 12/06 20:19 VERIFY-GO2X-SCAN6)
               if (hold && f.code !== 'CANCELED') {
-                if (f.status === 404 || f.status === 409) j = null;
+                if (f.status === 404 || f.status === 409) { j = null; none = true; }   // final9 mapmake: 후처리 없음 = 저장 끝 · 다시 묻지 않음(Codex 12/06 VERIFY-GO2X-SCAN7)
                 else if (f.status > 0 && f.status < 500) e = postStop(actFail(f));
                 else if (bad >= POST_BACKOFF_MS.length) e = POST_GAVE_UP;
                 else wait = POST_BACKOFF_MS[bad++];
               }
             }
           }
-          hit = { rid, p, j, e }; break;
+          hit = { rid, p, j, e, none }; break;
         } catch { /* 이 로봇은 모름 · 다음 로봇 */ }
       }
       if (ac.signal.aborted) return;
@@ -633,7 +633,7 @@ export function useFloorScan(floor: string, user: User, robots: Robot[], demo = 
       const k = hit ? kindOf(hit.p, hit.j) : 'none';
       // hold = 이 화면에서 막 저장한 층(FloorPost): 후처리가 아직 없으면(post null) 늦게 생길 수 있어 계속 묻는다(final9 u7_8 과 같음 · Codex 12/06 19:31)
       const late = hold && !!hit && hit.j === null && (hit.p.status === 'SAVED' || hit.p.status === 'RECEIVED_ONLY');
-      if (hit?.e) return;   // 멈춤 = 다시 묻지 않음(다시 처리 · 다시 열기로만)
+      if (hit?.e || hit?.none) return;   // 멈춤 = 다시 묻지 않음(다시 처리 · 다시 열기로만)
       if (wait !== null) t = setTimeout(go, wait);
       else if (k === 'live' || k === 'processing' || late) t = setTimeout(go, 2000);
     };
@@ -689,7 +689,7 @@ export function FloorPost({ floor, user, robots, demo = false }: { floor: string
   const got = useFloorScan(floor, user, robots, demo, false, n, true);
   const k = got ? kindOf(got.p, got.j) : 'none', j = got?.j;
   const post = got && (got.p.status === 'SAVED' || got.p.status === 'RECEIVED_ONLY');
-  if (!got || !post || (k !== 'processing' && k !== 'failed' && j !== null && !got.e)) return null;   // post 없음(null) = 후처리를 기다리는 중으로 보임
+  if (!got || got.none || !post || (k !== 'processing' && k !== 'failed' && j !== null && !got.e)) return null;   // post 없음(null) = 후처리를 기다리는 중으로 보임
   const retry = async () => {
     if (busy) return; setBusy(true); setMsg('');
     try { await api.slamPostRetry(got.rid, got.p.session_id); setN((x) => x + 1); }
