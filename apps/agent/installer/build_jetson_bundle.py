@@ -38,13 +38,15 @@ def download(url, target, expected):
 
 
 def copy_hipan(source, bundle, lock):
-    """HiPAN 상위 항법 정본 (ctrl m3200, foothold-lab#555) 두 파일을 lock 해시 그대로 묶음 models/ 에 싣는다 (Codex final4 막음 1).
-    망 밖 저장본이라 내려받지 않고 --hipan-model 폴더 (또는 FH_HIPAN_MODEL) 에서 복사한다. 없거나 해시가 다르면 묶음을 만들지 않는다."""
+    """HiPAN 상위 항법 정본 (12/06 E m5750) 과 되돌리기용 앞 정본 (ctrl m3200) 파일을 lock 해시 그대로 묶음 models/ 에 싣는다
+    (Codex final4 막음 1). 망 밖 저장본이라 내려받지 않고 --hipan-model 폴더들 (os.pathsep 로 여럿, 또는 FH_HIPAN_MODEL) 에서
+    이름이 같은 파일을 찾아 복사한다. 없거나 해시가 다르면 묶음을 만들지 않는다."""
     rows = lock.get('hipan', [])
     if rows and not source:
         raise ValueError('HiPAN model folder required (--hipan-model or FH_HIPAN_MODEL)')
     for row in rows:
-        origin = Path(source)/Path(row['path']).name
+        name = Path(row['path']).name
+        origin = next((Path(d)/name for d in str(source).split(os.pathsep) if d and (Path(d)/name).is_file()), Path(name))
         if not origin.is_file() or digest(origin) != row['sha256']:
             raise ValueError('HiPAN model missing or SHA256 mismatch: '+str(origin))
         target = bundle/row['path']
@@ -104,7 +106,8 @@ def main(argv=None):
     parser.add_argument('--output', type=Path, required=True, help='new ignored directory under runs/')
     parser.add_argument('--build', action='store_true')
     parser.add_argument('--hipan-model', default=os.environ.get('FH_HIPAN_MODEL', ''),
-                        help='HiPAN ctrl m3200 폴더 (hipan-ctrl-m3200.onnx · -weights.npz, lock 해시와 같아야 함)')
+                        help='HiPAN 폴더들 (os.pathsep 로 여럿): E m5750 (hipan-e-m5750.onnx · -weights.npz) 와 '
+                             'ctrl m3200 (hipan-ctrl-m3200.onnx · -weights.npz), lock 해시와 같아야 함')
     args = parser.parse_args(argv)
     try:
         output = args.output.absolute()

@@ -25,9 +25,20 @@ def test_wrong_bundle_is_not_hipan(tmp_path):
     assert hipan.navigator('goal', env={'FH_HIPAN_MODEL': str(tmp_path)}) == 'grid'
 
 
-def test_canon_sha_is_ctrl_m3200():
-    assert hipan.CANON == 'hipan-ctrl-m3200' and len(hipan.CANON_SHA12) == 12
+def test_canon_is_e_m5750_with_m3200_kept_for_rollback():
+    """12/06 13:57 팀장 「지금 E m5750 으로 바꾸기」. 앞 정본 ctrl m3200 은 되돌리기용으로 읽을 수 있게 둔다."""
+    assert hipan.CANON == 'hipan-e-m5750' and hipan.CANON_SHA12 == '547dc9aa1ee5'
+    assert [c['name'] for c in hipan.CANONS] == ['hipan-e-m5750', 'hipan-ctrl-m3200']
+    assert [c['width'] for c in hipan.CANONS] == [2402, 2401]
     assert hashlib.sha256(b'x').hexdigest()[:12] != hipan.CANON_SHA12
+
+
+def test_folder_picks_its_canon_and_checks_that_sha(tmp_path):
+    (tmp_path / 'hipan-ctrl-m3200.onnx').write_bytes(b'not the canon')
+    (tmp_path / 'hipan-ctrl-m3200-weights.npz').write_bytes(b'x')
+    assert hipan.canon_in(tmp_path)['name'] == 'hipan-ctrl-m3200'
+    assert hipan.loaded({'FH_HIPAN_MODEL': str(tmp_path)}) == (False, 'hipan_sha_mismatch')
+    assert hipan.canon_in(tmp_path / 'none') is None
 
 
 def test_note_logs_one_line(caplog):

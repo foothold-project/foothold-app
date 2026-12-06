@@ -310,6 +310,16 @@
   ],
   "hipan": [
     {
+      "path": "models/hipan-e-m5750/hipan-e-m5750.onnx",
+      "sha256": "059097353c0ad579d01a87960b0a8a920cabc7f0d62ee38abeb0f569e9f6c5e5",
+      "bytes": 259689
+    },
+    {
+      "path": "models/hipan-e-m5750/hipan-e-m5750-weights.npz",
+      "sha256": "4c23bacafb0e8eb6b7a1e7f1c12dca684d4cc1b0066d24d95d22f467fe3400cf",
+      "bytes": 256794
+    },
+    {
       "path": "models/hipan-ctrl-m3200/hipan-ctrl-m3200.onnx",
       "sha256": "dd89c0f9038c6b2a27e650562a1e0c77a56fa6926261d96eadbd51ebefa44d1c",
       "bytes": 258172

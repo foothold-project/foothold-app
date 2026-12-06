@@ -407,14 +407,19 @@ def test_lock_carries_the_voice_stack_with_hashes():
     assert len(rows) == len(lock['wheels'])  # 이름 하나에 한 판
 
 
-# ---- 12/05 Codex final4 막음 1: HiPAN 정본 (ctrl m3200) 을 묶음에 싣고 FH_HIPAN_MODEL 로 가리킨다 ----
+# ---- 12/05 Codex final4 막음 1: HiPAN 정본을 묶음에 싣고 FH_HIPAN_MODEL 로 가리킨다 ----
+# 12/06 13:57 팀장: 정본 E m5750. 되돌리기용 앞 정본 ctrl m3200 도 같은 묶음에 싣는다.
+HIPAN_CANONS = ('hipan-e-m5750', 'hipan-ctrl-m3200')
+
+
 def hipan_fixture(directory, lock, body=b'fixture onnx', weights=b'fixture npz'):
     rows = []
-    for name, data in (('hipan-ctrl-m3200.onnx', body), ('hipan-ctrl-m3200-weights.npz', weights)):
-        path = directory/'models/hipan-ctrl-m3200'/name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-        rows.append(dict(path='models/hipan-ctrl-m3200/'+name, sha256=common.digest(path), bytes=len(data)))
+    for canon in HIPAN_CANONS:
+        for name, data in ((canon+'.onnx', body+canon.encode()), (canon+'-weights.npz', weights)):
+            path = directory/'models'/canon/name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            rows.append(dict(path='models/'+canon+'/'+name, sha256=common.digest(path), bytes=len(data)))
     lock['hipan'] = rows
     if (directory/'apps/agent/installer').is_dir():
         (directory/'apps/agent/installer/jetson-wheels.lock.json').write_text(json.dumps(lock))
@@ -426,21 +431,23 @@ def test_lock_pins_the_canon_hipan_model_the_agent_checks():
     from foothold_agent.policy import hipan
     lock = json.loads((DIRECTORY/'jetson-wheels.lock.json').read_text())
     rows = {Path(r['path']).name: r for r in lock['hipan']}
-    assert set(rows) == {hipan.ONNX_NAME, hipan.NPZ_NAME}
-    assert rows[hipan.ONNX_NAME]['sha256'] == hipan.ONNX_SHA
-    assert all(Path(r['path']).parent.as_posix() == 'models/hipan-ctrl-m3200' for r in rows.values())
-    assert installer.HIPAN_DIR == 'bundle/models/hipan-ctrl-m3200'
+    assert set(rows) == {c['name']+ext for c in hipan.CANONS for ext in ('.onnx', '-weights.npz')}
+    assert hipan.ONNX_NAME == 'hipan-e-m5750.onnx' and rows[hipan.ONNX_NAME]['sha256'] == hipan.ONNX_SHA
+    assert all(rows[c['name']+'.onnx']['sha256'] == c['onnx_sha'] for c in hipan.CANONS)
+    assert all(Path(r['path']).parent.as_posix() == 'models/'+Path(r['path']).name.split('.')[0].removesuffix('-weights')
+               for r in rows.values())
+    assert installer.HIPAN_DIR == 'bundle/models/hipan-e-m5750'
 
 
 def test_bundle_checks_hipan_model_and_install_loads_it(bundle, monkeypatch):
     directory, home, lock = bundle
     hipan_fixture(directory, lock)
     assert common.checked_bundle(directory)[1]['hipan'] == lock['hipan']
-    (directory/'models/hipan-ctrl-m3200/hipan-ctrl-m3200.onnx').write_bytes(b'other model')
+    (directory/'models/hipan-e-m5750/hipan-e-m5750.onnx').write_bytes(b'other model')
     sums(directory)
     with pytest.raises(ValueError, match='HiPAN model'):
         common.checked_bundle(directory)
-    (directory/'models/hipan-ctrl-m3200/hipan-ctrl-m3200.onnx').unlink()
+    (directory/'models/hipan-e-m5750/hipan-e-m5750.onnx').unlink()
     sums(directory)
     with pytest.raises(ValueError, match='HiPAN model'):
         common.checked_bundle(directory)
@@ -455,8 +462,9 @@ def test_bundle_checks_hipan_model_and_install_loads_it(bundle, monkeypatch):
     finally:
         os.umask(previous)
     check = [c for c in calls if installer.HIPAN_CHECK in c]
-    assert check and check[0][-1] == str(root/installer.HIPAN_DIR)
-    assert (root/installer.HIPAN_DIR/'hipan-ctrl-m3200-weights.npz').read_bytes() == b'fixture npz'
+    assert {c[-1] for c in check} == {str(root/'bundle/models'/c) for c in HIPAN_CANONS}   # 정본 · 되돌리기 둘 다 올려 봄
+    assert str(root/installer.HIPAN_DIR) in {c[-1] for c in check}
+    assert (root/installer.HIPAN_DIR/'hipan-e-m5750-weights.npz').read_bytes() == b'fixture npz'
 
 
 def test_install_without_hipan_lock_does_not_run_the_check(bundle, monkeypatch):
@@ -481,25 +489,24 @@ def test_launcher_points_at_bundled_hipan_but_unit_or_drop_in_wins(tmp_path, mon
     monkeypatch.delenv('FH_HIPAN_MODEL')
     monkeypatch.setattr(os, 'execv', lambda exe, argv: None)
     exec(compile(installer.LAUNCHER, str(root/'launch.py'), 'exec'), {'__file__': str(root/'launch.py')})
-    assert os.environ['FH_HIPAN_MODEL'] == str(root/'bundle/models/hipan-ctrl-m3200')
+    assert os.environ['FH_HIPAN_MODEL'] == str(root/'bundle/models/hipan-e-m5750')
     monkeypatch.setenv('FH_HIPAN_MODEL', '/other/model')
     exec(compile(installer.LAUNCHER, str(root/'launch.py'), 'exec'), {'__file__': str(root/'launch.py')})
     assert os.environ['FH_HIPAN_MODEL'] == '/other/model'
 
 
 @pytest.mark.parametrize('name', ['foothold-robot', 'space % path'])
-def test_autostart_unit_carries_fh_hipan_model_only_when_bundled(tmp_path, name):
+def test_autostart_unit_never_pins_the_hipan_model(tmp_path, name):
+    """12/06 Codex VERIFY-HIPAN-E5750 막음: 유닛에 FH_HIPAN_MODEL 을 박으면 묶음 교체 · 폴더 되돌리기 때 다른 판을 가리킨다.
+    런처가 설치된 판의 정본을 기본값으로 준다."""
     import jetson_autostart as auto
     root = tmp_path/name
     (root/'venv/bin').mkdir(parents=True)
     (root/'launch.py').touch()
     before = auto.unit_text(root)
-    assert 'FH_HIPAN_MODEL' not in before   # 옛 묶음: 줄 없음
-    (root/auto.HIPAN_DIR).mkdir(parents=True)
+    (root/installer.HIPAN_DIR).mkdir(parents=True)
     text = auto.unit_text(root)
-    line = next(l for l in text.splitlines() if 'FH_HIPAN_MODEL' in l)
-    assert line == 'Environment="FH_HIPAN_MODEL='+str(root/auto.HIPAN_DIR).replace('%', '%%')+'"'
-    assert text.replace(line+'\n', '') == before   # 그 밖의 줄은 그대로
+    assert 'FH_HIPAN_MODEL' not in text and text == before
     analyzer = shutil.which('systemd-analyze')
     if analyzer is None:
         return
@@ -518,16 +525,20 @@ def test_autostart_unit_carries_fh_hipan_model_only_when_bundled(tmp_path, name)
 
 def test_builder_copies_the_locked_hipan_model_or_refuses(tmp_path):
     lock = {}
-    source = tmp_path/'model'
     rows = hipan_fixture(tmp_path/'src', lock)
-    source.mkdir()
+    folders = {c: tmp_path/('model-'+c) for c in HIPAN_CANONS}   # 판마다 따로 있는 폴더 (hipan-e5750-onnx · hipan-m3200-onnx)
     for row in rows:
-        (source/Path(row['path']).name).write_bytes((tmp_path/'src'/row['path']).read_bytes())
+        folder = folders[Path(row['path']).parent.name]
+        folder.mkdir(exist_ok=True)
+        (folder/Path(row['path']).name).write_bytes((tmp_path/'src'/row['path']).read_bytes())
+    source = os.pathsep.join(map(str, folders.values()))
     with pytest.raises(ValueError, match='folder required'):
         builder.copy_hipan('', tmp_path/'b0', lock)
-    builder.copy_hipan(str(source), tmp_path/'b1', lock)
+    with pytest.raises(ValueError, match='missing'):   # 되돌리기 판 폴더를 빠뜨리면 묶음을 만들지 않는다
+        builder.copy_hipan(str(folders['hipan-e-m5750']), tmp_path/'b0', lock)
+    builder.copy_hipan(source, tmp_path/'b1', lock)
     assert all(common.digest(tmp_path/'b1'/r['path']) == r['sha256'] for r in rows)
-    (source/'hipan-ctrl-m3200.onnx').write_bytes(b'not canon')
+    (folders['hipan-ctrl-m3200']/'hipan-ctrl-m3200.onnx').write_bytes(b'not canon')
     with pytest.raises(ValueError, match='SHA256 mismatch'):
-        builder.copy_hipan(str(source), tmp_path/'b2', lock)
+        builder.copy_hipan(source, tmp_path/'b2', lock)
     builder.copy_hipan('', tmp_path/'b3', {})   # lock 에 hipan 이 없으면 (옛 lock) 할 일 없음

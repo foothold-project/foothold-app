@@ -479,7 +479,8 @@ def test_hipan_without_child_observation_falls_back_to_grid_and_says_why(h, monk
 
 
 # ---- 12/05 Codex final4 막음 1: 실제 정본 묶음 · 모델 없음의 까닭이 화면까지 ----
-CANON_DIR = '/home/jay/data/foothold/hipan-m3200-onnx'   # apps/simmgr/mujoco_launcher.HIPAN_DEFAULT
+CANON_DIR = '/home/jay/data/foothold/hipan-e5750-onnx'   # apps/simmgr/mujoco_launcher.HIPAN_DEFAULT (12/06 정본 E m5750)
+BACK_DIR = '/home/jay/data/foothold/hipan-m3200-onnx'    # 되돌리기 (앞 정본 ctrl m3200)
 
 
 def goal_nav_pings(h):
@@ -488,24 +489,30 @@ def goal_nav_pings(h):
     h.observer.receive = lambda f: receive({**f, 'features': ['metrics', 'gait_message', 'goal_nav']} if f.get('t') == 'ping' else f)
 
 
-@pytest.mark.skipif(not (Path(CANON_DIR) / 'hipan-ctrl-m3200.onnx').is_file(), reason='HiPAN 정본 묶음이 없는 기기')
-def test_real_canon_bundle_is_chosen_for_a_start_goal_not_a_stand_in(h, monkeypatch, caplog):
-    """대역 없이: 정본 폴더 (sha 대조) 로 START 목표가 nav=hipan, 실제 망 (Actor) 이 속도를 낸다. 화면 프레임에 nav=hipan."""
+@pytest.mark.parametrize('folder, onnx, canon, width', [
+    (CANON_DIR, 'hipan-e-m5750.onnx', 'hipan-e-m5750@547dc9aa1ee5', 2402),
+    (BACK_DIR, 'hipan-ctrl-m3200.onnx', 'hipan-ctrl-m3200@d6c96853195e', 2401)])
+def test_real_canon_bundle_is_chosen_for_a_start_goal_not_a_stand_in(h, monkeypatch, caplog, folder, onnx, canon, width):
+    """대역 없이: 정본 폴더 (sha 대조) 로 START 목표가 nav=hipan, 실제 망 (Actor) 이 속도를 낸다. 화면 프레임에 nav=hipan.
+    되돌리기: FH_HIPAN_MODEL 하나를 m3200 폴더로 주면 그 판 (2,401 칸) 으로 돈다."""
     import logging
     from foothold_agent.policy import hipan
+    if not (Path(folder) / onnx).is_file():
+        pytest.skip('HiPAN 정본 묶음이 없는 기기')
     monkeypatch.setattr(hipan, '_loaded', None)
-    monkeypatch.setenv('FH_HIPAN_MODEL', CANON_DIR)
+    monkeypatch.setattr(hipan, '_active', hipan.CANONS[0])
+    monkeypatch.setenv('FH_HIPAN_MODEL', folder)
     monkeypatch.setattr(Body, 'nav', property(lambda b: (NAV, b.h.clock.t)), raising=False)
     goal_nav_pings(h)
     with caplog.at_level(logging.INFO, logger='foothold_agent.policy.hipan'):
         goal(h)
         outs = run(h, 100)
     actor = h.goal._hipan[0]
-    assert type(actor) is hipan.Actor and actor.kind in ('onnx', 'numpy')
+    assert type(actor) is hipan.Actor and actor.kind in ('onnx', 'numpy') and actor.width == width
     assert isinstance(h.goal.goal['follower'], hipan.HipanFollower) and h.goal.goal['follower'].ticks > 0
     assert any(abs(o[0]) + abs(o[2]) > 0 for o in outs)   # 실제 망 출력이 걸음 명령으로
     lines = [r.getMessage() for r in caplog.records]
-    assert any('nav=hipan why=ok canon=hipan-ctrl-m3200@d6c96853195e' in m for m in lines)
+    assert any('nav=hipan why=ok canon=' + canon in m for m in lines)
     assert not any('nav=grid' in m for m in lines)
     moving = [s for s in h.sent if s['state'] == 'moving']
     assert moving and all(s['nav'] == 'hipan' and s['nav_why'] == 'ok' for s in moving)

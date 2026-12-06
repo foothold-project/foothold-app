@@ -7,7 +7,19 @@ import subprocess
 import secrets
 
 UNIT = 'foothold-robot.service'
-HIPAN_DIR = 'bundle/models/hipan-ctrl-m3200'   # install_jetson_bundle.HIPAN_DIR 와 같은 자리
+HIPAN_KEY = 'FH_HIPAN_MODEL'
+
+
+def unit_paths(home):
+    """(사용자 유닛 파일, 덧붙임 폴더)."""
+    directory = Path(home)/'.config/systemd/user'
+    return directory/UNIT, directory/(UNIT+'.d')
+
+
+def hipan_drop_ins(home):
+    """FH_HIPAN_MODEL 을 주는 덧붙임 파일들 (이름 순)."""
+    _, drop = unit_paths(home)
+    return sorted(p for p in drop.glob('*.conf') if p.is_file() and HIPAN_KEY+'=' in p.read_text(errors='replace'))
 
 
 def quote(path, *, environment=False):
@@ -27,9 +39,9 @@ def unit_text(root):
             f'WorkingDirectory={str(root).replace("%", "%%")}\n'
             f'ExecStart={quote(root/"venv/bin/python", environment=True)} -I {quote(root/"launch.py", environment=True)}\n'
             'Environment=PYTHONUNBUFFERED=1\n'
-            # START 목표 길 HiPAN 정본 (묶음 안, 12/05 Codex final4 막음 1). 묶음에 없으면 줄을 쓰지 않는다 (격자 길 · 까닭 기록)
-            + (f'Environment={quote("FH_HIPAN_MODEL=" + str(root/HIPAN_DIR))}\n' if (root/HIPAN_DIR).is_dir() else '')
-            + 'UMask=0077\n'
+            # FH_HIPAN_MODEL 은 유닛에 쓰지 않는다 (12/06 Codex VERIFY-HIPAN-E5750 막음): 런처 (launch.py) 가 설치된 판의
+            # 묶음 안 정본을 기본값으로 준다. 유닛에 박으면 묶음을 바꾸거나 폴더를 되돌릴 때 다른 판 폴더를 가리킨다.
+            'UMask=0077\n'
             'KillSignal=SIGINT\nTimeoutStopSec=30\nRestart=on-failure\nRestartSec=20\n'
             'StandardOutput=append:%h/foothold-robot-run.log\n'
             'StandardError=append:%h/foothold-robot-run.log\n\n'

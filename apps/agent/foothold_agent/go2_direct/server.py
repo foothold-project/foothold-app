@@ -673,6 +673,8 @@ async def run(config, env, *, stop=None, startup_timeout=5., channel_factory=Non
         session = DriveSession(feedback, identity_gate=gate)
         from .goal import OnboardLocator, RealGoal
         from .sink import start_active
+        from foothold_agent.policy import hipan
+        hipan.loaded()   # 시작할 때 고른 HiPAN 판 (HIPAN_LOADED 한 줄, 설치 뒤 확인)
         session.goal = RealGoal(session, telemetry=feedback.telemetry, now=session.now, locator=OnboardLocator(session),
                                 limits=lambda: sink.limits,
                                 policy=lambda: (sink.gait.policy or 'start') if start_active() else 'factory',

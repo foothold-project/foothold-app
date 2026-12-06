@@ -1,18 +1,21 @@
 """HiPAN (상위 항법) 쓰는 경계와 추론기 (팀장 12/05 19:46).
 
-- 정본: 대조 (ctrl) m3200 · model_3200.pt sha256 앞 12 d6c96853195e (foothold-lab#555 12/04 확정본 권고 · 세 시드 0.540).
-  하위 걸음은 START 정본 (3a5f4670d03a). 학습 코드: foothold-lab hipan-ac-1203 (32626e5ee) foothold_s2/nav.
+- 정본: E m5750 · e_m5750 sha256 앞 12 547dc9aa1ee5 (팀장 12/06 13:57 「지금 E m5750 으로 바꾸기」 · 세 시드 0.584 · A* 3 m 0.662,
+  RUN2000/STATUS.md). 학습 코드: foothold-lab hipan-run2000-1206 foothold_s2/nav (HIPAN_VDES_OBS=1).
+  앞 정본 ctrl m3200 (d6c96853195e · 2,401 칸) 도 읽는다: FH_HIPAN_MODEL 을 m3200 폴더로 주면 그 판으로 돈다 (되돌리기).
+  폴더 안 파일 이름 · 해시로 어느 판인지 고른다. 하위 걸음은 START 정본 (3a5f4670d03a).
 - 쓰는 곳: 목표가 있을 때만. 우클릭 목표점 (source='goal') · 임무 지점 이동 (source='mission').
 - 쓰지 않는 곳: 조이스틱 · 키보드 · 앱 직접 조종 · 리모컨 · 음성 몸 명령. 이 길은 사람이 낸 속도를 그대로 걸음에 넘긴다.
 
-묶음 (FH_HIPAN_MODEL 폴더): hipan-ctrl-m3200.onnx (torch 판과 같은 입력에 최대 차 1.6e-6, export-check.json) 와
-같은 가중치의 hipan-ctrl-m3200-weights.npz. onnxruntime 이 있으면 ONNX, 없으면 (시뮬 에이전트 환경) numpy 로 같은 망을 돈다.
+묶음 (FH_HIPAN_MODEL 폴더): hipan-e-m5750.onnx (torch 판과 같은 입력에 최대 차 9.5e-7, export-check.json) 와
+같은 가중치의 hipan-e-m5750-weights.npz (m3200 폴더는 hipan-ctrl-m3200.onnx · -weights.npz). onnxruntime 이 있으면 ONNX, 없으면 (시뮬 에이전트 환경) numpy 로 같은 망을 돈다.
 
-관측 2,401 칸 (teacher_obs.TeacherObsLayout 순서 그대로):
+관측 2,402 칸 (E · teacher_obs.TeacherObsLayout 순서 그대로, m3200 은 v_des 칸 없이 2,401):
   o_p 45      하위 START 관측 앞 45 칸 [몸 각속도 3 · 중력 3 · 명령 3 · 관절각-기본 12 · 관절속도 12 · 직전 행동 12] (배율 없음)
   c_prev 3    직전 틱에 실제 넣은 명령 (vx vy wz, 자른 뒤)
   x_m 6       몸 틀 선속도 3 · 각속도 3
   subgoal 2   부목표의 몸 틀 위치 (x 앞 · y 왼쪽, m, 나눔 없음)
+  v_des 1     목표 속력 (m/s, 56 번 칸). 값은 v_des() 한 곳에서만 정한다 (지금 0.65 고정)
   occ 1694    3D 점유 14x11x11 (0.1 m, 몸 yaw 정렬, 몸 셀 (3,5,3)), 지도 밖은 점유
   elev 651    2.5D 고도 31x21 (0.1 m, 몸 셀 (10,10)), 칸의 가장 높은 윗면 (몸 위 0.7 m 까지) - 몸 높이
 출력 3 칸 = 평균 행동 (vx vy wz). 학습과 같이 E1F 명령 상자 [-1.3,1.0] x [-0.8,0.8] x [-1.5,1.5] 로 자르고,
@@ -28,10 +31,24 @@ import math
 import os
 from pathlib import Path
 
-CANON = 'hipan-ctrl-m3200'
-CANON_SHA12 = 'd6c96853195e'
-ONNX_NAME, ONNX_SHA = 'hipan-ctrl-m3200.onnx', 'dd89c0f9038c6b2a27e650562a1e0c77a56fa6926261d96eadbd51ebefa44d1c'
-NPZ_NAME = 'hipan-ctrl-m3200-weights.npz'
+# 읽을 수 있는 판. 앞이 정본, 뒤는 되돌리기용 앞 정본. 파일 이름 = 이름 + '.onnx' · '-weights.npz'.
+CANONS = (
+    dict(name='hipan-e-m5750', sha12='547dc9aa1ee5', width=2402, v_des=True,
+         onnx_sha='059097353c0ad579d01a87960b0a8a920cabc7f0d62ee38abeb0f569e9f6c5e5'),
+    dict(name='hipan-ctrl-m3200', sha12='d6c96853195e', width=2401, v_des=False,
+         onnx_sha='dd89c0f9038c6b2a27e650562a1e0c77a56fa6926261d96eadbd51ebefa44d1c'),
+)
+CANON, CANON_SHA12, ONNX_SHA = CANONS[0]['name'], CANONS[0]['sha12'], CANONS[0]['onnx_sha']
+ONNX_NAME, NPZ_NAME = CANON + '.onnx', CANON + '-weights.npz'
+OCC_N, ELEV_N = 1694, 651
+
+# 목표 속력 v_des (관측 56 번 칸, E 판만). 판정 수치 (세 시드 0.584 · A* 3 m 0.662) 를 잰 평가 조건 HIPAN_VDES_FIXED=0.65 와 같게
+# 고정한다. 실제 명령 속도를 넣을 때는 이 함수 하나만 바꾼다 (학습 범위 0.3 ~ 1.0).
+V_DES = 0.65
+
+
+def v_des():
+    return V_DES
 GOAL_SOURCES = frozenset(('goal', 'mission', 'voice_goal'))   # voice_goal: 음성 거리 명령이 만든 목표 (fix/voice-fast-1205 c369a7bba)
 DIRECT_SOURCES = frozenset(('joystick', 'keyboard', 'app', 'remote', 'voice'))
 
@@ -52,27 +69,39 @@ SUB_D, SUB_REACH, GOAL_REACH = 3.0, 0.3, 0.3
 STALL_S, STALL_GAIN = 8.0, 0.2
 
 _loaded = None   # 한 번만 잰다: (참 · 거짓, 까닭)
+_active = CANONS[0]   # 기록에 찍는 판 (loaded 가 고른 것)
 
 
 def _sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def canon_in(folder):
+    """폴더에 있는 판 (CANONS 순서로 첫 onnx 파일이 있는 것) 또는 None. 해시는 loaded 가 본다."""
+    return next((c for c in CANONS if (Path(folder) / (c['name'] + '.onnx')).is_file()), None)
+
+
 def loaded(env=None):
-    """HiPAN 정본 묶음이 이 기체에 있고 sha 가 맞는가. (bool, 까닭)."""
-    global _loaded
+    """HiPAN 정본 묶음 (E m5750 또는 되돌린 m3200) 이 이 기체에 있고 sha 가 맞는가. (bool, 까닭)."""
+    global _loaded, _active
     if env is None and _loaded is not None:
         return _loaded
     folder = (env if env is not None else os.environ).get('FH_HIPAN_MODEL', '').strip()
-    result = (False, 'hipan_not_installed')
+    result, spec = (False, 'hipan_not_installed'), None
     if folder:
         try:
-            ok = _sha(Path(folder) / ONNX_NAME) == ONNX_SHA and (Path(folder) / NPZ_NAME).is_file()
-            result = (True, 'ok') if ok else (False, 'hipan_sha_mismatch')
+            spec = canon_in(folder)
+            if spec is not None:
+                ok = (_sha(Path(folder) / (spec['name'] + '.onnx')) == spec['onnx_sha']
+                      and (Path(folder) / (spec['name'] + '-weights.npz')).is_file())
+                result = (True, 'ok') if ok else (False, 'hipan_sha_mismatch')
         except OSError:
             result = (False, 'hipan_not_installed')
     if env is None:
-        _loaded = result
+        _loaded, _active = result, spec or CANONS[0]
+        # 설치 뒤 확인 (12/06 Codex VERIFY-HIPAN-E5750): 에이전트가 실제로 고른 판을 기록에 한 줄
+        logging.getLogger(__name__).warning('HIPAN_LOADED canon=%s@%s ok=%s why=%s folder=%s', _active['name'],
+                                            _active['sha12'], result[0], result[1], folder or '-')
     return result
 
 
@@ -92,7 +121,7 @@ def select(source, ident, env=None, why=None, nav=None):
     if why is None:
         why = loaded(env)[1] if nav is not None else 'direct_control'
     logging.getLogger(__name__).info('NAV_SELECT source=%s id=%s nav=%s why=%s canon=%s@%s',
-                                     source, str(ident)[:64], nav, why, CANON, CANON_SHA12)
+                                     source, str(ident)[:64], nav, why, _active['name'], _active['sha12'])
     return nav, why
 
 
@@ -110,22 +139,28 @@ def goal_nav(nav, why):
 
 # ---------------------------------------------------------------- 망
 class Actor:
-    """obs (n, 2401) float32 -> 평균 행동 (n, 3). onnxruntime 이 있으면 ONNX, 없으면 numpy (같은 가중치)."""
+    """obs (n, width) float32 -> 평균 행동 (n, 3). width 는 폴더의 판 (E 2,402 · m3200 2,401).
+    onnxruntime 이 있으면 ONNX, 없으면 numpy (같은 가중치)."""
 
     def __init__(self, folder, prefer_onnx=True):
         import numpy as np
         self.np = np
         folder = Path(folder)
+        spec = canon_in(folder)
+        if spec is None:
+            raise OSError('no HiPAN model in ' + str(folder))
+        self.name, self.width, self.v_des = spec['name'], spec['width'], spec['v_des']
+        self.prop = self.width - OCC_N - ELEV_N            # 앞 고유감각 칸 (E 57 · m3200 56)
         self.kind, self.sess = 'numpy', None
         if prefer_onnx:
             try:
                 import onnxruntime as ort
-                self.sess = ort.InferenceSession(str(folder / ONNX_NAME), providers=['CPUExecutionProvider'])
+                self.sess = ort.InferenceSession(str(folder / (self.name + '.onnx')), providers=['CPUExecutionProvider'])
                 self.kind = 'onnx'
             except ImportError:
                 pass
         if self.sess is None:
-            with np.load(folder / NPZ_NAME) as z:
+            with np.load(folder / (self.name + '-weights.npz')) as z:
                 self.w = {k: z[k].astype(np.float64) for k in z.files}
 
     def __call__(self, obs):
@@ -153,14 +188,14 @@ class Actor:
         return np.where(x > 0, x, np.expm1(np.minimum(x, 0)))
 
     def _numpy(self, obs):
-        np, w, n = self.np, self.w, len(obs)
-        occ = obs[:, 56:1750].reshape(n, 1, *OCC_SHAPE)     # 앞 56 = o_p 45 · c_prev 3 · x_m 6 · subgoal 2
-        elev = obs[:, 1750:].reshape(n, 1, *ELEV_SHAPE)
+        np, w, n, p = self.np, self.w, len(obs), self.prop
+        occ = obs[:, p:p + OCC_N].reshape(n, 1, *OCC_SHAPE)  # 앞 p = o_p 45 · c_prev 3 · x_m 6 · subgoal 2 (· v_des 1)
+        elev = obs[:, p + OCC_N:].reshape(n, 1, *ELEV_SHAPE)
         h = self._elu(self._conv(occ, w['0.occ.0.weight'], w['0.occ.0.bias']))
         h = self._elu(self._conv(h, w['0.occ.2.weight'], w['0.occ.2.bias'])).mean(axis=(2, 3, 4))
         e = self._elu(self._conv(elev, w['0.elev.0.weight'], w['0.elev.0.bias']))
         e = self._elu(self._conv(e, w['0.elev.2.weight'], w['0.elev.2.bias'])).mean(axis=(2, 3))
-        z = np.concatenate([obs[:, :56], h, e], axis=1)
+        z = np.concatenate([obs[:, :p], h, e], axis=1)
         z = self._elu(z @ w['0.mix.0.weight'].T + w['0.mix.0.bias'])
         z = self._elu(z @ w['0.mix.2.weight'].T + w['0.mix.2.bias'])
         z = self._elu(z @ w['1.weight'].T + w['1.bias'])
@@ -220,8 +255,9 @@ class HeightGrid:
         return occ, (top - z).astype(np.float32)
 
 
-def observation(grid, nav, pose, c_prev, subgoal):
-    """한 줄 관측 (1, 2401). nav = dict(obs45, lin_b, base_height), pose = (x, y, yaw)."""
+def observation(grid, nav, pose, c_prev, subgoal, vdes=None):
+    """한 줄 관측. vdes 를 주면 (E 판) 부목표 뒤 56 번 칸에 넣어 (1, 2402), 없으면 (m3200) (1, 2401).
+    nav = dict(obs45, lin_b, base_height), pose = (x, y, yaw)."""
     import numpy as np
     x, y, yaw = pose
     z = float(nav['base_height']) + FOOT_R
@@ -230,9 +266,12 @@ def observation(grid, nav, pose, c_prev, subgoal):
     c, s = math.cos(yaw), math.sin(yaw)
     occ, elev = grid.crop(x, y, z, yaw)
     parts = [o45, np.asarray(c_prev, np.float32), np.asarray(nav['lin_b'], np.float32), o45[:3],
-             np.array([c * dx + s * dy, -s * dx + c * dy], np.float32), occ.reshape(-1).astype(np.float32), elev.reshape(-1)]
+             np.array([c * dx + s * dy, -s * dx + c * dy], np.float32)]
+    if vdes is not None:
+        parts.append(np.array([vdes], np.float32))
+    parts += [occ.reshape(-1).astype(np.float32), elev.reshape(-1)]
     out = np.concatenate(parts)[None]
-    if out.shape != (1, 2401) or not np.isfinite(out).all():
+    if out.shape != (1, 2401 + (vdes is not None)) or not np.isfinite(out).all():
         raise ValueError('hipan observation')
     return out
 
@@ -344,7 +383,8 @@ class HipanFollower:
         if nav is None:
             return self._done('HIPAN_OBS')
         self.since = 0.
-        obs = observation(self.grid, nav, pose, self.last, self.subs[self.sub])
+        obs = observation(self.grid, nav, pose, self.last, self.subs[self.sub],
+                          v_des() if getattr(self.actor, 'v_des', False) else None)
         self.last = clip_command(self.actor(obs)[0])
         if self.box is not None:
             self.last = box_clip(self.last, self.box)
