@@ -360,3 +360,41 @@ def test_depth_loss_with_failed_colour_off_restarts_the_camera_depth_only(tmp_pa
     code, out, ros, failed = color_run(tmp_path, depth_dies_with_color=True, run_s=12, off='fail')
     assert code == 1 and '카메라 다시 켬' in out and failed, (code, out, ros)
     assert '깊이 끊김 → 컬러 끔' not in out, out
+
+
+def test_bridge_starts_during_scan_once_the_depth_topic_is_heard(tmp_path):
+    """Codex 4 차: 스캔 중 컬러 끄기 실패 → 카메라가 깊이 단독으로 다시 켜지면 다리도 PartOf 로 다시 뜨는데,
+    건강 기록은 스캔 동안 frames=null · paused=scan 이라 --wait-for-frame 이 스캔 끝까지 start-pre 에 머물렀다.
+    이제 paused=scan 이면 깊이 camera_info 를 한 장 들어 보고 들리면 시작한다 (안 들리면 계속 기다림)."""
+    import json
+
+    home = tmp_path / 'home'
+    trace = home / 'foothold-policy-1122' / 'trace'
+    trace.mkdir(parents=True)
+    status = trace / 'depth-health-status.json'
+    b = tmp_path / 'bin'
+    b.mkdir()
+    heard = tmp_path / 'depth-ok'
+    (b / 'ros2').write_text(f'#!/bin/bash\n[ "$1 $2 $3" = "topic echo --once" ] && [ "$4" = /camera/camera/depth/camera_info ] && [ -e {heard} ] && exit 0\nexit 1\n')
+    (b / 'ros2').chmod(0o755)
+    (tmp_path / 'ros.bash').write_text('')
+    env = dict(os.environ, HOME=str(home), FH_DEPTH_DEVICE_POLL_S='0.05', FH_ROS_SETUP=str(tmp_path / 'ros.bash'),
+               PATH=f'{b}:{Path(sys.executable).parent}:{os.environ["PATH"]}')
+    process = subprocess.Popen(['bash', str(SCRIPT), '--wait-for-frame'], env=env, stdout=subprocess.PIPE, text=True)
+    try:
+        end = time.monotonic() + 1.5
+        while time.monotonic() < end:   # 스캔 중 · 깊이 주제 아직 없음 → 기다림
+            status.write_text(json.dumps(dict(wall=time.time(), frames=None, paused='scan')))
+            time.sleep(.05)
+        assert process.poll() is None
+        heard.touch()                    # 카메라가 깊이 단독으로 다시 켜짐
+        end = time.monotonic() + 3
+        while process.poll() is None and time.monotonic() < end:
+            status.write_text(json.dumps(dict(wall=time.time(), frames=None, paused='scan')))
+            time.sleep(.05)
+        assert process.poll() == 0
+        assert '스캔 중 · 깊이 주제가 들림' in process.stdout.read()
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.wait(timeout=3)

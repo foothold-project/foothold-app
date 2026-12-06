@@ -8,12 +8,19 @@
 TRACE="$HOME/foothold-policy-1122/trace"
 POLL_S=${FH_DEPTH_DEVICE_POLL_S:-2}
 depth_status() {
-  python3 -c "import json,sys,time;d=json.load(open(sys.argv[1]));ok=0<=time.time()-d['wall']<3;l=d.get('lat_ms_p50');print((d.get('frames') or 0) if ok else 0, int(ok and l is not None and (l<0 or l>500)))" "$TRACE/depth-health-status.json" 2>/dev/null || echo "0 0"
+  python3 -c "import json,sys,time;d=json.load(open(sys.argv[1]));ok=0<=time.time()-d['wall']<3;l=d.get('lat_ms_p50');print((d.get('frames') or 0) if ok else 0, int(ok and l is not None and (l<0 or l>500)), (d.get('paused') or '-') if ok else '-')" "$TRACE/depth-health-status.json" 2>/dev/null || echo "0 0 -"
 }
 if [ "${1:-}" = --wait-for-frame ]; then
   # The bridge may be queued while the camera is absent or still initializing.
-  while read -r n _ < <(depth_status); do
+  # 스캔 중에는 건강 기록이 구독을 쉬어 frames=null (paused=scan) 이다. 그때는 깊이 주제를 직접 한 장 들어 본다:
+  # 스캔 중 컬러 끄기 실패로 카메라가 깊이 단독으로 다시 켜져도 다리가 스캔 끝까지 start-pre 에 머물지 않게 (Codex 4 차).
+  while read -r n _ paused < <(depth_status); do
     [ "$n" -gt 0 ] && exit 0
+    if [ "$paused" = scan ] && (source "${FH_ROS_SETUP:-/opt/ros/humble/setup.bash}" && export ROS_LOCALHOST_ONLY=1 &&
+        timeout "${FH_ROS_ECHO_S:-4}" ros2 topic echo --once "${FH_D435I_NODE:-/camera/camera}/depth/camera_info" >/dev/null 2>&1); then
+      echo "depth: 스캔 중 · 깊이 주제가 들림 → 다리 시작"
+      exit 0
+    fi
     sleep "$POLL_S"
   done
   exit 1
