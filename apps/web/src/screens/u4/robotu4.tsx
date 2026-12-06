@@ -1687,6 +1687,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const tracks = heat ? hots.map((h) => { const k = heatStage(h.t, lying) ?? 'warn'; return { j: h.j.replace(/_joint$/, ''), text: `${jointName(h.j)} ${Math.round(h.t)} °C · ${HEAT_WORD[k]}`, color: heatCss(heatRed(k) ? 'crit' : 'warn'), heat: k }; }) : [];
   // 앉기 · 엎드리기 뒤 일어서기(팀장 11/30 01:12): 접수받은 쉬는 자세를 기억해 「일어서기」 · 다시 누른 「엎드리기」 가 standCmd 로 보냄
   const acts = usePoseActs(posture, r.id), up = acts.up;
+  useEffect(() => { acts.failed(res?.action, res?.status); }, [res?.request_id, res?.status]);   // eslint-disable-line react-hooks/exhaustive-deps
   const act = (name: ScreenAction['action']) => {
     if (!can) return say(noDrive(c, r, demo));
     if (!mine) return say('조종 시작 후 사용할 수 있습니다.');

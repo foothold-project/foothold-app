@@ -161,7 +161,13 @@ class Actions:
                     steps = s.chain.plan_start('action', action) if plan else None
                     if steps is not None:
                         return s._chain_request('action', request_id, action, lease, steps, params=params, confirmed=confirmed)
-                    self.report(request_id, action, *self.runner(request_id, action, lease, confirmed))
+                    if action == 'StandUp' and s._operator_stop:
+                        self.report(request_id, action, 'REJECTED', 'RUNNER_IGNORED_STOPPED')
+                    else:
+                        # START 의 동작 단추 「일어서기」 는 자세 일어서기와 같은 실행기 START+UP 길 (팀장 규칙: 어느 모드든
+                        # 행동 명령이 된다 · Codex 12/06 17:3x 막음 3). 실행기가 정책 · 감쇠 조건을 다시 본다.
+                        key = s.gait.stand_up_key if action == 'StandUp' else None
+                        self.report(request_id, action, *self.runner(request_id, action, lease, confirmed, key=key))
                     return False
                 reason = ('FACTORY_UNSUPPORTED' if action in NO_FACTORY else
                           'BUSY' if self.job is not None or self.inflight or s._posture is not None else

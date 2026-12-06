@@ -392,8 +392,13 @@ class DriveSession(Session):
         조종권 · 앱 입력 0 · 잠금 아님일 때만. 리모컨이 쓰이는 중이면 movement_reason 이 먼저 거절해 그대로 리모컨이 이긴다."""
         if (self.movement_gate is not None and self.lease_confirmed and self.holder_type == 'USER'
                 and frame.get('lease_id') == self.lease_id and self.core.intent == (0., 0., 0.)
-                and self.core.out == (0., 0., 0.) and not self.core.latch and not self.core.sim_block()):
-            self.movement_gate(neutral=True)
+                and self.core.out == (0., 0., 0.)):
+            # 시뮬 정책 관문 (sim_block) 은 보지 않는다: 순정 단추에는 상관없고, 실기 rig 에서 손 뗌을 영영 막았다 (12/06 17:4x)
+            if not self.core.latch:
+                self.movement_gate(neutral=True)
+            elif not (self.operator_stop or self.core.human_latch) and self.posture_sink is not None:
+                # 안쪽 잠금 (동작 요청 · 리모컨 STOPPED 뒤) 만 남은 멈춘 몸: sink 가 몸 정지 · 리모컨을 보고 손 뗌을 받는다
+                self.posture_sink.button_neutral()
 
     def receive(self, raw):
         try:
@@ -417,6 +422,12 @@ class DriveSession(Session):
                         return self.tick()
                     self.follow_capture = (*scope, fence, self.now())
                 return self.tick()
+            if frame.get('t') in ('stop', 'lease') and self.posture_sink is not None:
+                from foothold_agent.safety.core import QUIET_STOP_CAUSES
+                if frame.get('t') == 'stop':
+                    self.posture_sink.quiet_release(frame.get('cause') in QUIET_STOP_CAUSES)
+                elif frame.get('lease_id'):
+                    self.posture_sink.quiet_release(False)   # 새 조종권: 지금 규칙으로
             if frame.get('t') == 'action' and self.posture_sink is not None:
                 super().receive({'t': 'ping'})
                 from .actions import EXECUTION_MAX_S

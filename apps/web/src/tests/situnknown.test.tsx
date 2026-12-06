@@ -28,6 +28,26 @@ describe('앉은 뒤 UNKNOWN 자세', () => {
     act(() => result.current.sent('Sit'));                   // 그 RiseSit 접수 뒤에는 앉음 기억을 지운다
     expect(result.current.sendOf('Sit')).toBe('Sit');
   });
+  it('앉기가 에이전트에서 거절(MOVING) · 실패 · 멈춤으로 끝나면 UNKNOWN 이어도 다시 누른 앉기 = Sit (Codex 12/06 17:3x)', () => {
+    for (const status of ['REJECTED', 'FAILED', 'STOPPED']) {
+      const { result, rerender, unmount } = renderHook('STANDING');
+      act(() => result.current.sent('Sit'));
+      rerender('UNKNOWN');
+      expect(result.current.sendOf('Sit')).toBe('RiseSit');
+      act(() => result.current.failed('Sit', status));
+      expect(result.current.sendOf('Sit')).toBe('Sit');
+      expect(result.current.sendOf('StandUp')).toBe('StandUp');
+      unmount();
+      try { sessionStorage.clear(); } catch { /* */ }
+    }
+  });
+  it('앉기가 성공하면 기억은 그대로 (RiseSit)', () => {
+    const { result, rerender } = renderHook('STANDING');
+    act(() => result.current.sent('Sit'));
+    rerender('UNKNOWN');
+    act(() => result.current.failed('Sit', 'SUCCEEDED'));
+    expect(result.current.sendOf('Sit')).toBe('RiseSit');
+  });
   it('앉기 접수 없이 UNKNOWN 이면 일어서기 = StandUp (막지 않음)', () => {
     const { result } = renderHook('UNKNOWN');
     expect(result.current.sendOf('StandUp')).toBe('StandUp');

@@ -169,7 +169,8 @@ def test_unknown_owned_state_retains_existing_error_lock_and_stop():
     sink.check_watchdog()
     assert sink.latched and session.core.latch
     assert session.feedback.telemetry()['status_code']['level'] == 'ERROR'
-    assert ('StopMove', ()) in sink.emergency_client.calls
+    # 12/06 17:44 Codex 3 차 막음 4: feedback_lost 는 사람 입력이 아니라 잠금만 · 자체 SDK StopMove 없음
+    assert ('StopMove', ()) not in sink.emergency_client.calls
 
 
 def test_health_reads_new_dds_receipts_without_refreshing_core_or_requiring_consume():

@@ -62,6 +62,8 @@ class MotionCommand:
     stop_generation: int | None = None
     # 이 STOP 세대를 사람 STOP (user_stop) 이 올렸다. 연결 · 승인 · 입력 끊김 같은 자동 세대는 거짓.
     human: bool = False
+    # 이 STOP 세대가 조종권 회수 · 피드백 끊김 (core.QUIET_STOP_CAUSES): 몸에 StopMove 없이 앱 속도 0 만
+    quiet: bool = False
 
 
 @dataclass(frozen=True)
@@ -482,7 +484,8 @@ class Session:
             actions = tuple(actions) + (MotionCommand("stop"),)
             self.core._safety_log.emit('stop_effect', 'core_wants_stop', _log_source(), stop_gen=self.core.stop_gen)
         human = self.core.stop_gen == getattr(self.core, 'human_stop_gen', None)
-        actions = tuple(MotionCommand(a.kind, a.velocity, self.core.stop_gen, human)
+        quiet = not human and self.core.stop_gen == getattr(self.core, 'quiet_stop_gen', None)
+        actions = tuple(MotionCommand(a.kind, a.velocity, self.core.stop_gen, human, quiet)
                         if a.kind == 'stop' else a for a in actions)
         return Effects(actions + (MotionCommand(velocity=self.core.out),),
                        tuple(deepcopy(messages)))
