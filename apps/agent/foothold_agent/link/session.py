@@ -372,8 +372,6 @@ class Session:
         if not self.core.latch:
             return None
         cause = self.core.latch_cause
-        if self.operator_stop:
-            return 'user_stop'  # 사람 STOP 이 한 번이라도 들어간 잠금은 사람 STOP 으로 알린다 (Codex 7 차 12/06)
         return cause if isinstance(cause, str) and cause in AGENT_CAUSES | SERVER_CAUSES else "unknown"
 
     def _output_replaced(self):
