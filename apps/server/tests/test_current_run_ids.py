@@ -78,12 +78,14 @@ def test_reported_run_keeps_ids_only_for_the_same_db_run(client, seeded, rt):
             assert run['scenario_name'] == 'synthetic'
             assert run['assignment_id'] is None and run['scenario_version_id'] is None
             assert run['scenario_id'] is None and run['scenario_version'] is None
-        # 실행 줄도 예약 칸도 없는 실행: 지어낸 자리 글 (「시나리오 이름 수신 대기」) 없이 싣지 않는다
+        # 실행 줄도 예약 칸도 없는 실행 (폰 직결 등): 지어낸 자리 글 (「시나리오 이름 수신 대기」) 없이 빈 이름 · 진척만
         stranger = str(uuid4())
         payload['reported_run'].update(run_id=stranger)
         ag.send_json(payload)
-        wait_detail(client, rid, admin, lambda v: v['current_run'] is None)
-        assert current(client, rid, admin) == (None, None)
+        wait_detail(client, rid, admin, lambda v: (v['current_run'] or {}).get('id') == stranger)
+        for run in current(client, rid, admin):
+            assert run['scenario_name'] == '' and run['progress'] == {'done': 1, 'total': 3}
+            assert run['assignment_id'] is None and run['scenario_version_id'] is None
 
 
 def test_reported_run_ended_in_db_keeps_its_real_name(client, seeded, rt):

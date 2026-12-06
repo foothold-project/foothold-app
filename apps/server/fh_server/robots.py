@@ -267,7 +267,7 @@ def robot_objects(db, robots, user, realtime, session=None):
                 returning=True if run.id in returned else None)
     # 에이전트가 올린 실행이 DB 의 진행 중 실행과 다르면(막 시작 · 막 끝남) 그 실행 id 로 이름을 찾는다.
     # 실행 줄이 아직 없으면(예약 칸이 시작을 보냈고 기록이 안 닿음 · 시작 실패) 그 칸의 시나리오 이름.
-    # 둘 다 없으면 지어낸 자리 글 없이 실행을 싣지 않는다 (LATEST-2000 8 · REQ-AUDIT-1508 18).
+    # 둘 다 없으면 지어낸 자리 글 없이 빈 이름 (LATEST-2000 8 · REQ-AUDIT-1508 18).
     reported_names = {}
     def run_uuid(v):
         try: return UUID(str(v))
@@ -353,7 +353,8 @@ def robot_objects(db, robots, user, realtime, session=None):
             current_run = None
         if reported_run is not None:
             same = current_run is not None and str(current_run.id) == reported_run['run_id']
-            name = current_run.scenario_name if same else reported_names.get(reported_run['run_id'])
+            # 이름을 못 찾은 실행 (폰 직결 · 기록 안 닿음) 은 빈 이름: 진척은 보이고 지어낸 글은 없다
+            name = current_run.scenario_name if same else reported_names.get(reported_run['run_id'], '')
             current_run = (C.CurrentRun(id=reported_run['run_id'], status=reported_run['status'],
                 scenario_name=name,
                 assignment_id=current_run.assignment_id if same else None,
@@ -363,7 +364,7 @@ def robot_objects(db, robots, user, realtime, session=None):
                 # 복귀 중인 실행: 에이전트 progress 는 넘긴 지점까지 세므로 서버가 기록한 끝낸 지점을 쓴다
                 progress=current_run.progress if same and current_run.returning else reported_run['progress'],
                 returning=current_run.returning if same else None)
-                if reported_run['status'] not in TERMINAL_RUNS and name else None)
+                if reported_run['status'] not in TERMINAL_RUNS else None)
         result.append(C.RobotSummary(id=robot.id, name=robot.name, model=robot.model, simulation=robot.simulation,
             demo=robot.demo, rehearsal=getattr(robot, 'sim_rehearsal_at', None) is not None, equipment_tier=robot.equipment_tier,
             shift_group=robot.shift_group, shift_crew=robot.shift_crew, default_gait=robot.default_gait,
