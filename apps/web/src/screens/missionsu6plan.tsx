@@ -36,6 +36,8 @@ export function MissionPlan(props: Props) {
     done={(x, m) => { setMsg(m); if (x) { props.saved(x.id); if (x.id !== cur) setCur(x.id); } }} />;
 }
 
+/** 새 임무 「저장하고 모의 실행」: 첫 저장 뒤 새로 붙는 Body 가 이어 받을 표시(img7) */
+export const runNext = { at: 0 };
 function Body({ id, floor, user, robots, cancel, places, p: p0, jobs, at, scens, names, close, rehearse, look, setLook, msg, done }: Props & { look: Look; setLook: (l: Look) => void; msg: Msg; done: (x: { id: string } | null, m: Msg) => void }) {
   // 저장 전 새 임무(id 없음)에는 일정 칸 예상(목록에서 고른 다른 임무의 값)을 쓰지 않는다 · 기본 로봇을 미리 고른 뒤(B4 12/02) 새 임무 칸에 남의 길이가 보였음
   const p = id ? p0 : { ...p0, est: null, estErr: '', late: false };
@@ -107,15 +109,16 @@ function Body({ id, floor, user, robots, cancel, places, p: p0, jobs, at, scens,
     addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [full, close]);
   // 팀장 12/06 img7 「이 임무 모의 실행 단추가 안 켜짐」: 저장 전이라 꺼져 있었고 까닭은 마우스 올림 글에만 있었음.
   //  저장할 수 있으면 단추를 켜고 「저장하고 모의 실행」 = 저장 → 저장이 끝나면 그 임무로 모의 실행
-  const [runAfter, setRunAfter] = useState(false), wasBusy = useRef(false);
+  //  새 임무는 첫 저장으로 id 가 생겨 Body(key={cur}) 가 새로 붙음 → 상태 runAfter 가 사라졌음(Codex 20:25 img7 막음). 15 초 안의 새 저장 뒤 첫 붙음이면 이어서 모의 실행
+  const [runAfter, setRunAfter] = useState(() => !!id && Date.now() - runNext.at < 15_000), wasBusy = useRef(false);
   const canSave = !ro && !!body && !e.lock && !block && (e.dirty || !id);
   useEffect(() => {
-    if (runAfter && id && !e.dirty && !e.busy && !e.lock) { setRunAfter(false); rehearse(id); }
-    else if (runAfter && wasBusy.current && !e.busy && e.dirty) setRunAfter(false);   // 저장 실패 = 기다림을 풂(까닭은 저장 줄에)
+    if (runAfter && id && !e.dirty && !e.busy && !e.lock) { runNext.at = 0; setRunAfter(false); rehearse(id); }
+    else if (runAfter && wasBusy.current && !e.busy && e.dirty) { runNext.at = 0; setRunAfter(false); }   // 저장 실패 = 기다림을 풂(까닭은 저장 줄에)
     wasBusy.current = e.busy;
   }, [runAfter, id, e.dirty, e.busy, e.lock]);   // eslint-disable-line react-hooks/exhaustive-deps
   const ready1 = !!id && !e.dirty && !e.lock && !block;
-  const this1 = (box?: React.CSSProperties) => <This p={p} robots={robots} rehearse={() => { if (ready1) rehearse(id); else if (canSave) { setRunAfter(true); e.save(); } }} ready={ready1 || canSave} saveFirst={!ready1 && canSave} busy={runAfter} names={names} box={box}
+  const this1 = (box?: React.CSSProperties) => <This p={p} robots={robots} rehearse={() => { if (ready1) rehearse(id); else if (canSave) { if (!id) runNext.at = Date.now(); setRunAfter(true); e.save(); } }} ready={ready1 || canSave} saveFirst={!ready1 && canSave} busy={runAfter} names={names} box={box}
     len={route.pr?.r?.est_distance_m ?? null} task={body ? taskSeconds(body.waypoints, jobs) : null} />;
   return <section aria-label="임무 편집" data-plan data-full={full || undefined}>
     {<div className="hdr">
