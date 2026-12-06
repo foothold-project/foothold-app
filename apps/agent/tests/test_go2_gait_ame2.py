@@ -159,6 +159,8 @@ def test_low_level_switch_without_new_policy_times_out(tmp_path, monkeypatch, ru
     assert result(sink) == ('RUNNING', 'RUNNER_STARTED')
     clock.value += DEADLINE_S + .1
     runner.serve(policy='start', wait=False); sink.drain(); session._state()
+    # 시계를 넘기기 전에 보낸 요청의 응답은 그 요청 때부터 나이를 센다 (final9c runner_link): 새 요청의 응답으로 정책을 본다
+    sink.drain(); runner.serve(policy='start'); sink.drain()
     assert result(sink) == ('FAILED', 'GAIT_TIMEOUT') and session._state()['gait']['gait'] == 'start'
 
 

@@ -463,6 +463,7 @@ class SessionActor(Actor):
                 'warn': self.session.operator_stop or warning(core), **gait_cues(self.session),
                 'operator_stop': bool(self.session.operator_stop),  # 이미 잠긴 채 들어온 사람 STOP (runner 알림 말)
                 # 상태 알림 말 (팀장 12/03 13:30 · runner.STATE_CUES): 앱 조종권 · 서버 연결 · 배터리
+                'lease_end': getattr(self.session, 'lease_end_cause', None),
                 'lease': self.session.holder_type == 'USER', 'server': bool(getattr(self.session, 'connected', False)),
                 'battery': self.battery(), **run_cues(self.session), 'scan': scan_phase(self.session),
                 # 스캔 전 모드로 되돌릴 일이 있음 (go2_direct scan_restore · 스캔 시작 때 적고 되돌리면 지움, 팀장 12/05 22:00)

@@ -283,7 +283,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
   it('STOP 은 보기 칸에 늘 보인다(시안 정지 · Space) — 조종 전 · 조종 중, 누르면 입력 0 먼저 + 정지, 누르고 있어도 0', () => {
     mount('u-park'); serve('r7');
     expect(stop()!.className).toBe('vstop stop');
-    click(begin());
+    act(() => { rt.take('r7', false); }); tick(100);   // 받기만(한 번 누름은 받고 바로 풀므로, 잠긴 칸을 보는 이 시험은 이 길)
     expect($('[data-u4-restart]')).not.toBeNull();   // 잠긴 채 조종권을 받으면 시안 u4_9 정지됨 칸(다시 시작 · Damping)
     unlock(); tick(100);
     expect(stop()).not.toBeNull();
@@ -1214,14 +1214,16 @@ describe('W67 큰 보기: 지도 이름표 · 로봇 카드 · 키 줄 · 재개
     tick(3000);   // 누른 뒤 잠깐 뜨는 말풍선(say 2.6 s)이 지나면 다시 한 곳
     expect($('[data-u4-resume-wait]')).toBeNull(); expect(once()).toBe(1);
   });
-  it('4: 조종권이 있으면 기존 길 그대로(실기 = 「일으킬까요?」 창 · 꺼진 재개 없음)', () => {
+  it('4: 조종권이 있으면 기존 길 그대로(실기 = 확인 창 없이 unlock 한 번 · 팀장 12/06 19:38 · 꺼진 재개 없음)', () => {
     mount('u-park'); serve('r7');
     act(() => push('r7', { latched: false }));
     click(begin()); tick(50);
     act(() => push('r7', { latched: true, stop_gen: 5, stop_applied: true, applied: [0, 0, 0], speed: 0 }));
     expect($('[data-u4-resume-wait]')).toBeNull();
+    const n0 = w.of('unlock').length;
     click($('[data-u4-drive-unlock]')!);
-    expect($('[data-u4-restart-ask]')).not.toBeNull();
+    expect($('[data-u4-restart-ask]')).toBeNull();
+    expect(w.of('unlock').length).toBe(n0 + 1);
   });
   it('5: 관절 경고는 큰 보기 카드에도 · 말풍선과 같은 글 · 12:52 실측 두 관절 묶음', () => {
     mount('u-park', NODRIVE); serve('r7');

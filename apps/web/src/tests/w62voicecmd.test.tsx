@@ -51,6 +51,10 @@ function mountPc() {
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
 const btn = (t: string) => [...box.querySelectorAll('button')].find((b) => b.textContent === t)!;
 const click = (el: Element) => act(() => { (el as HTMLElement).click(); });
+/** 팀장 12/06 19:38 「조종 시작」 한 번: 받은 뒤 정지 확인이면 바로 풀려 섬 「조종 시작」 이 없을 수 있음. 있으면 누름 */
+const unlockIf = () => { const b = box.querySelector<HTMLElement>('[data-u4-drive-unlock]'); if (b) click(b); };
+/** 팀장 12/06 19:38 「조종 시작」 한 번: 풀기 확인 창은 없어짐. 다른 확인 창(일어서기 · 재개)이 열려 있으면 누름 */
+const goIf = () => { const b = $('[data-u4-restart-go]'); if (b) click(b); };
 const tick = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 const key = (type: 'keydown' | 'keyup', code: string) => act(() => { window.dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true, cancelable: true })); });
 const push = (r: string, p: Partial<ScreenState> = {}) => { st[r] = { ...(st[r] ?? state(r)), ...p }; act(() => { w.recv(st[r]); }); };
@@ -80,7 +84,7 @@ function readyReal() {
   push('r7', { stop_applied: true } as Partial<ScreenState>);
   click(fleetRow(box, 'Go2-7'));
   click($('[data-u4-drive="take"]')!); tick(100);
-  click($('[data-u4-drive-unlock]')!); click($('[data-u4-restart-go]')!); tick(100);
+  unlockIf(); goIf(); tick(100);
   key('keydown', 'ArrowUp'); tick(100); expect(lastCmd()).toEqual(TABLE.up); key('keyup', 'ArrowUp'); tick(100); expect(lastCmd()).toEqual([0, 0, 0]);
 }
 const line = () => $('[data-u4-why]')?.textContent ?? '';

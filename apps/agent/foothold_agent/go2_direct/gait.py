@@ -45,6 +45,8 @@
 """
 import os
 
+from .actions import settled
+
 GAITS = ('classic', 'sport', 'start', 'ame2')
 RUNNER_KEY = ('START+RIGHT', 'ClassicWalk')
 RUNNER_KEYS = {'classic': RUNNER_KEY, 'sport': ('START+LEFT', 'FreeWalk')}   # runner_cpp/src/app_input.cpp
@@ -194,6 +196,11 @@ class Gait:
                 if code is None:
                     return self._send_runner(request_id, gait, POLICY_KEYS[gait], 'start_key')
             elif code is None:
+                if not lowlevel and not scan and self._resting():
+                    # 12/06 19:54 실기: 앉은 채 Classic 이 ClassicWalk 동작 거절 (STANDING_REQUIRED) 로만 끝나 화면 · 기록에 까닭이
+                    # 없었다. 순정 걸음 설정은 서 있을 때만 바꾸므로 바로 GAIT_NOT_STANDING (화면 「일어서기 뒤 바꿀 수 있습니다」).
+                    self._report(request_id, gait, 'REJECTED', 'GAIT_NOT_STANDING')
+                    return False
                 if not lowlevel:
                     steps = self._scan_prepare() if scan else None
                     if steps is not None:
@@ -215,6 +222,11 @@ class Gait:
             self._report(request_id, gait, 'REJECTED', code)
             return False
 
+    def _resting(self):
+        from .chain import SITTING
+        sample = self.sink._posture_sample()
+        return sample.get('state') == 'LYING' or sample.get('state') in SITTING or sample.get('mode') == 10
+
     def _scan_prepare(self):
         """스캔 시작 Classic 바꾸기의 앞 단계 (chain 단계 목록) 또는 None (서 있음: 바로)."""
         from .chain import SITTING
@@ -230,7 +242,7 @@ class Gait:
         s = self.sink
         sample = s._posture_sample()
         return ('GAIT_MOVING' if sample.get('sequence', -1) < 0 or s.pending != (0., 0., 0.)
-                or s._ramp_velocity != (0., 0., 0.) or not sample['still'] else
+                or s._ramp_velocity != (0., 0., 0.) or not settled(sample) else
                 'GAIT_NOT_STANDING' if sample['state'] != 'STANDING' else None)
 
     def _send_runner(self, request_id, gait, key, route):

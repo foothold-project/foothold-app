@@ -107,8 +107,9 @@ def test_release_stops_once_per_existing_lane_then_confirmation_is_sticky(releas
         client._emit(session.transport_closed(1006, retry=True))
     sink.check_watchdog()
     sink.drain()
-    # 소켓 끊김 · 닫힘은 Move(0) 만 (걸음 모드 유지 · mai 12/01 03:30). lease 하강은 지금처럼 StopMove 까지
-    expected = [('Move', ZERO), ('StopMove', ())] if release == 'lease' else [('Move', ZERO)]
+    # 소켓 끊김 · 닫힘은 Move(0) 만 (걸음 모드 유지 · mai 12/01 03:30). lease 하강도 사람 STOP 이 아니라 Move(0) 만
+    # (팀장 「STOP 은 음성 · 앱 둘뿐」 · Codex 12/06 4 차 막음 2)
+    expected = [('Move', ZERO)]
     assert normal.calls == emergency.calls == expected
     sample(session.feedback, client, 100)
     sink.check_watchdog()
@@ -151,15 +152,9 @@ def test_release_unconfirmed_retries_only_within_one_deadline_then_new_lease_res
         sink.check_watchdog()
         sink.drain()
         now.value += .21
-    assert len(attempts) == 10
-    assert all(0 <= stamp-started < QUIET_STOP_MAX_S for stamp in attempts)
+    # 조종권 하강의 풀어 주기는 사람 STOP 이 아니다: StopMove 를 한 번도 내지 않는다 (Codex 12/06 4 차 막음 2)
+    assert attempts == []
     assert sink.error is None
-    normal.StopMove = emergency.StopMove = lambda: attempts.append(now()) or 0
-    client._emit(session.connect())  # expired transport needs the ordinary handshake
-    frame('lease', lease_id='new', holder_type='USER')
-    sink.check_watchdog()
-    sink.drain()
-    assert len(attempts) > 10
 
 
 def test_unknown_owned_state_retains_existing_error_lock_and_stop():
@@ -169,7 +164,8 @@ def test_unknown_owned_state_retains_existing_error_lock_and_stop():
     sink.check_watchdog()
     assert sink.latched and session.core.latch
     assert session.feedback.telemetry()['status_code']['level'] == 'ERROR'
-    assert ('StopMove', ()) in sink.emergency_client.calls
+    # 12/06 17:44 Codex 3 차 막음 4: feedback_lost 는 사람 입력이 아니라 잠금만 · 자체 SDK StopMove 없음
+    assert ('StopMove', ()) not in sink.emergency_client.calls
 
 
 def test_health_reads_new_dds_receipts_without_refreshing_core_or_requiring_consume():
@@ -251,7 +247,8 @@ def test_direct_phone_uses_the_same_quiet_release_and_explicit_stop_policy(physi
     assert h.send(peer, 'lease.release')['ok']
     sink.check_watchdog()
     sink.drain()
-    assert sink.client.calls == sink.emergency_client.calls == [('Move', ZERO), ('StopMove', ())]
+    # 조종권 놓음은 사람 STOP 이 아니다: Move(0) 만 (Codex 12/06 4 차 막음 2)
+    assert sink.client.calls == sink.emergency_client.calls == [('Move', ZERO)]
     sample(feedback, hub, 3)
     sink.drain()
     sink.client.calls.clear()

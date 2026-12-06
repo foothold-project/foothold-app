@@ -143,7 +143,8 @@ def test_lease_taken_away_still_sends_stop_move_and_latches(monkeypatch, cause):
     rig.frame('lease', lease_id=None, holder_type=None, cause=cause)
     rig.frame('stop', by_user_id=None, stop_ref=1, cause=cause)
     rig.run(2)
-    assert stop_moves(rig) and sink.latched and rig.session.core.latch
+    # 팀장 규칙 (Codex 12/06 4 차 막음 2): 빼앗김도 사람 STOP 이 아니다. StopMove 없이 앱 속도 0 · 잠금 (정지 세대) 없음
+    assert stop_moves(rig) == [] and not rig.session.core.latch
 
 
 def test_link_lost_during_special_action_sends_stop_move(monkeypatch):

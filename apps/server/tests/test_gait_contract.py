@@ -165,7 +165,7 @@ def test_gait_rechecks_all_server_gates(relay, gate, code):
     if gate == 'approval': realtime.field_approved = lambda rid: False
     if gate == 'changed': realtime.robot_changes.add(rid)
     if gate == 'switch': peer.server_drive = False
-    if gate == 'auth': peer.auth_checked = -1
+    if gate == 'auth': peer.auth_checked = realtime.clock() - 10   # 단추 문턱 (2 초) 보다 낡음
     if gate == 'owner': realtime.owner_uncertain = True
     if gate == 'latched': peer.state['latched'] = True
     if gate == 'stale': peer.state_received_at = -10   # BUTTON_STATE_MAX_S (2 s) 를 넘는 낡은 상태
@@ -255,3 +255,36 @@ def test_full_agent_queue_rejects_gait_instead_of_ok(relay, monkeypatch):
     with pytest.raises(LeaseError) as error:
         realtime.send_gait(rid, actor, msg)
     assert error.value.code == 'ROBOT_OFFLINE'
+
+
+@pytest.mark.parametrize('gait', ['classic', 'sport', 'start', 'ame2'])
+def test_lowlevel_gait_refused_while_latched(relay, gait):
+    # Codex 12/06 20:21 막음 1: 실행기의 순정 넘김은 순정으로 돌아온 뒤 RecoveryStand (일어서기) 를 낸다. 정지 잠금 중에는
+    # START 에서도 어떤 전환도 보내지 않는다 (「조종 시작」 으로 푼 뒤).
+    realtime, rid, peer, actor, msg = prepare(relay, gait)
+    peer.state.update(latched=True, control='LOWLEVEL')
+    with pytest.raises(LeaseError) as exc:
+        realtime.send_gait(rid, actor, msg)
+    assert exc.value.code == 'GAIT_LATCHED'
+    assert not peer.queue._queue
+
+
+def test_factory_gait_still_refused_while_latched(relay):
+    realtime, rid, peer, actor, msg = prepare(relay, 'classic')
+    peer.state.update(latched=True, control='FACTORY')
+    with pytest.raises(LeaseError) as exc:
+        realtime.send_gait(rid, actor, msg)
+    assert exc.value.code == 'GAIT_LATCHED'
+
+
+def test_button_frames_survive_a_late_screen_policy_but_cmd_does_not(relay):
+    # Go2 X 12/06 19:31 ~ 19:38 PC load 106 ~ 165: 쥔 화면 권한이 0.5 ~ 2 초 늦어 「조종 시작」 풀기 · 걷기가 기록 없이 버려졌다.
+    # 단추 (unlock · posture · action · gait) 는 2 초 (BUTTON_STATE_MAX_S), 몸을 바로 움직이는 cmd · goal 은 0.5 초 그대로.
+    from fh_server.realtime import control_fresh_s, BUTTON_STATE_MAX_S
+    assert control_fresh_s({'t': 'cmd'}) == .5 and control_fresh_s({'t': 'goal'}) == .5 and control_fresh_s({'t': 'lease'}) == .5
+    for kind in ('unlock', 'posture', 'action', 'gait'):
+        assert control_fresh_s({'t': kind}) == BUTTON_STATE_MAX_S
+    realtime, rid, peer, actor, msg = prepare(relay)
+    realtime.holder_screen_fresh = lambda rid, limit=.5: limit > 1.   # 화면 권한 1 초 늦음
+    assert not realtime.blocked_agent_control(peer, dict(t='gait', lease_id=str(msg.lease_id)))
+    assert realtime.blocked_agent_control(peer, dict(t='cmd', lease_id=str(msg.lease_id)))

@@ -688,7 +688,7 @@ export const EN: Record<string, string> = {
   '받을 사람을 찾는 중입니다': 'Looking for people to hand over to', '지금 이 로봇 화면을 보는 다른 사람이 없습니다': 'Nobody else is viewing this robot now',
   '이름 없음': 'No name', '조종권을 받았습니다. 잠겨 있으면 조종 시작을 누르세요.': 'You have control. If it is latched, press Start driving.',
   '넘겨주기가 취소되었습니다.': 'The handover was canceled.',
-  '가져오기': 'Take control', '조종권 가져오기': 'Take control here', '다른 기기에서 조종 중입니다.': 'Another of your devices has control.',
+  '가져오기': 'Take control', '조종권 가져오기': 'Take control here', '다른 화면': 'Other screen', '다른 화면에서 조종 중': 'Driving on another screen', '다른 화면이 조종권을 가져갔습니다': 'Another screen took control', '다른 기기에서 조종 중입니다.': 'Another of your devices has control.',
   // A4 요청 기간
   '얼마 동안 조종할까요?': 'How long do you need control?', '긴급 · 조종을 마치면 바로 반납': 'Urgent · returned when you stop driving', '1 시간': '1 hour', '오늘 23:59 까지': 'Until 23:59 today',
   '계속 · 담당자를 나로 바꿈(총괄 결재)': 'Permanent · you become the owner (admin approves)', '요청한 기간이 끝나 조종권이 담당자에게 돌아갔습니다': 'Your requested time is up. Control went back to the owner.', '음성 명령으로 조종권이 잠시 넘어갔습니다': 'A voice command took control for a moment', '조종권이 돌아왔습니다': 'Control is back with you',
@@ -2435,6 +2435,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^예약 임무가 실행 중입니다 · 이 화면에서는 일시정지할 수 없습니다 · 바로 멈추려면 (시뮬 정지|STOP)\.$/, (m) => `A scheduled mission is running · it cannot be paused from this screen · to stop now, use ${m[1] === 'STOP' ? 'STOP' : 'Stop sim'}.`],
   [/^(.+) 님이 조종 중입니다\.$/, (m) => `${m[1]} is driving.`],
   [/^(.+) 님이 조종 중$/, (m) => `${m[1]} is driving`],
+  [/^(.+) 님이 조종권을 가져갔습니다$/, (m) => `${m[1]} took control`],
   [/^(.+?) · (\d+)\/(\d+) · 본 지 (\d+):(\d\d)( · 연결 끊김으로 멈춤)?$/, (m) => `${part(m[1])} · ${m[2]}/${m[3]} · elapsed ${m[4]}:${m[5]}${m[6] ? ' · stopped due to disconnection' : ''}`],
   [/^(?:(.+) 님이|다른 사람이) 다른 화면에서 조종 중입니다 · 거기서 조종을 놓으면 잡을 수 있습니다\.$/, (m) => `${m[1] ? m[1] : 'Someone else'} is driving from another screen · you can take control once they let go there.`],
   [/^([\s\S]+) \((\d+)\)\. 로봇은 입력이 끊기면 스스로 멈춥니다\.$/, (m) => `${part(m[1] + '.').replace(/\.$/, '')} (${m[2]}). The robot stops on its own when input is cut.`],

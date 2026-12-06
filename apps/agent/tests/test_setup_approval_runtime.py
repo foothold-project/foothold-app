@@ -262,7 +262,8 @@ def exercise_initialization(monkeypatch, *, zero, change=None, stop_result=0, de
                 else:
                     assert media[0].enabled() and not media[0].closed
                 # 12/06 08:10 연결 끊김 (disconnect) 은 잠그지 않음: 0 · 조종권 회수만. 승인 · 몸 확인 실패는 예전처럼 잠금
-                assert client.session.core.latch is (change != 'disconnect') and client.session.lease_id is None
+                # 승인 거둠 (revoke) 도 잠그지 않음 (Codex 12/06 4 차 막음 2)
+                assert client.session.core.latch is (change not in ('disconnect', 'revoke')) and client.session.lease_id is None
                 if change in ('mac', 'serial'): assert inputs.mac_identity.fault
                 assert all(not sport_client.calls for sport_client in made)
             else:

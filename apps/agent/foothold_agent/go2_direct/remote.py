@@ -47,14 +47,20 @@ class RemoteActivity:
         axes = struct.unpack_from('<fff4xf', packet, 4)
         if not all(math.isfinite(axis) and abs(axis) <= 1 for axis in axes):
             return
+        mask = packet[2] | packet[3] << 8
+        # 표본은 늘 바로 적는다: 정지 길 (snapshot · inputs) 이 새 손 리모컨을 같은 틱에 본다 (Codex 12/06 7 차 막음 1).
+        # LowState 는 어떤 잠금도 기다리지 않는다 (5 차 교착). 확인 뒤 SDK 호출 전에 온 입력은 sink 가 호출 뒤 활동 시각으로 본다.
         with self._lock:
-            self._last_sample = received
-            mask = packet[2] | packet[3] << 8
-            self._pressed = bool(mask) or any(abs(axis) > self.deadband for axis in axes)
-            if self._pressed:
-                self._last_activity = received
-            if mask & POSTURE_SHOULDER and mask & POSTURE_FACE:
-                self._last_key = received   # 순정 자세 조합 (L2+A · L2+B · R1+B · R2+A 등)
+            self._apply(mask, axes, received)
+
+    def _apply(self, mask, axes, received):
+        # Caller owns self._lock.
+        self._last_sample = received
+        self._pressed = bool(mask) or any(abs(axis) > self.deadband for axis in axes)
+        if self._pressed:
+            self._last_activity = received
+        if mask & POSTURE_SHOULDER and mask & POSTURE_FACE:
+            self._last_key = received   # 순정 자세 조합 (L2+A · L2+B · R1+B · R2+A 등)
 
     def snapshot(self):
         """Unknown/active/idle stick · key activity and its latest time, even across a slow RPC."""

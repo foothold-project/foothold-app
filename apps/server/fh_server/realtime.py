@@ -56,6 +56,17 @@ DB_RETRY_GRACE = 5.0
 REAL_AUTH_STALE_S = 3.0
 BUTTON_STATE_MAX_S = 2.0  # 동작 · 자세 · 걷기 단추가 볼 로봇 상태 나이 (Go2 X 12/06: 0.5 초는 루프 밀림에 걸림)
 HELLO_TIMEOUT = 3.0
+
+
+BUTTON_FRAMES = ('unlock', 'posture', 'action', 'gait')
+
+
+def control_fresh_s(body):
+    """실기 조종 프레임이 지나갈 인증 · 쥔 화면 권한 나이. 몸을 바로 움직이는 cmd · goal · 조종권 프레임은 0.5 초 그대로.
+    풀기 · 자세 · 동작 · 걷기 단추는 단추 상태 나이 (BUTTON_STATE_MAX_S) 와 같은 2 초: Go2 X 12/06 19:31 ~ 19:38 PC load 106 ~ 165
+    에서 화면 권한이 1 ~ 2 초마다 0.5 초를 넘어 「조종 시작」 풀기 · Shift+1/2 걷기가 기록 없이 버려졌다. 조종권 회수
+    (REAL_AUTH_STALE_S 3 초) 보다 짧고, 에이전트가 신선한 몸 상태 · 정지 확인으로 다시 본다. STOP · lease 는 이 관문 밖."""
+    return BUTTON_STATE_MAX_S if body.get('t') in BUTTON_FRAMES else .5
 # 12/04 04:53 on 8830: with the PC at load 60-120 the event loop fell behind and the server closed
 # ten simulation links 1013 without saying why. Lag past this is logged (worst lag per LOOP_LAG_LOG_S).
 LOOP_LAG_TICK_S = 0.5
@@ -1538,7 +1549,8 @@ class Realtime:
             screen.delivery_epochs[rid] = screen.delivery_epochs.get(rid, 0) + 1
         return True
 
-    def cached_access(self, peer, robots, permission, *, safety=False, handover=False, keep_lease=False, stale_s=0.5):
+    def cached_access(self, peer, robots, permission, *, safety=False, handover=False, keep_lease=False, stale_s=0.5,
+                      motion_s=0.5):
         policy = peer.policy
         if policy is None or policy.expires_at <= now() or peer.closing:
             raise self.api_error(401, 'AUTH_REQUIRED', '로그인이 필요합니다.')
@@ -1557,7 +1569,7 @@ class Realtime:
                 'NOT_FOUND' if permission == 'ROBOT_READ' else 'NOT_ROBOT_OWNER', '로봇 접근 권한이 없습니다.')
         # Previously verified STOP scope stays usable during a slow refresh.
         # Motion is disabled once its authorization snapshot is 500 ms old.
-        if not safety and self.clock() - policy.checked > (stale_s if permission == 'ROBOT_READ' else 0.5):
+        if not safety and self.clock() - policy.checked > (stale_s if permission == 'ROBOT_READ' else motion_s):
             count_refusal(self, 'policy_stale')
             raise LeaseError('POLICY_STALE', '권한 확인을 기다리고 있습니다.', 503)
         for rid in robots:
@@ -1812,6 +1824,14 @@ class Realtime:
             self.finish_effects()
         return accepted
 
+    def note_button_dropped(self, rid, body, reason):
+        """보내기 직전 버린 단추 프레임 하나를 로그 한 줄과 기록으로 남긴다. 기록 코드는 이미 있는 CMD_DROPPED
+        (「연결 확인이 끝나지 않아 조종 입력을 보내지 않았습니다」) 에 kind 를 붙여 쓴다 (계약 코드 표는 그대로)."""
+        log.warning('BUTTON_DROPPED robot=%s kind=%s request_id=%s reason=%s', rid, body.get('t'),
+                    body.get('request_id'), reason)
+        self.note_audit(rid, {'op': 'CMD_DROPPED', 'data': {'kind': body.get('t'), 'reason': reason,
+                                                               'request_id': body.get('request_id')}})
+
     def note_audit(self, rid, body):
         if (isinstance(self.audit, FairAuditQueue) and not self.audit.admission_open(rid)
                 and body['op'] not in self.audit.RESERVED):
@@ -2052,6 +2072,8 @@ class Realtime:
                     if peer:
                         # DB provenance plus explicit per-robot manual trial only.
                         if self.blocked_agent_control(peer, body):
+                            if body['t'] in BUTTON_FRAMES:   # 단추도 기록 없이 버리지 않는다 (실기 12/06 20:23)
+                                self.note_button_dropped(rid, body, 'BLOCKED')
                             continue
                         if body['t'] == 'lease' and body['holder_type'] == 'RUN':
                             # A schedule slot's RUN holder names the slot's run; otherwise the paused run.
@@ -2059,12 +2081,16 @@ class Realtime:
                             run['lease_id'] = body['lease_id']
                             body['holder_type'] = 'RUN:' + run['run_id']
                         if body['t'] in ('cmd', 'unlock', 'posture', 'action', 'gait', 'goal') or (body['t'] == 'lease' and body['lease_id'] is not None):
-                            if self.owner_uncertain or self.clock() - peer.auth_checked > 0.5:
+                            if self.owner_uncertain or self.clock() - peer.auth_checked > control_fresh_s(body):
+                                reason = 'OWNER_UNCERTAIN' if self.owner_uncertain else 'AUTH_STALE'
                                 if body['t'] == 'cmd':
                                     # Still dropped, now visible: note_audit groups (robot, code) to the first
                                     # record plus a count summary at most once a second.
-                                    self.note_audit(rid, {'op': 'CMD_DROPPED', 'data': {
-                                        'reason': 'OWNER_UNCERTAIN' if self.owner_uncertain else 'AUTH_STALE'}})
+                                    self.note_audit(rid, {'op': 'CMD_DROPPED', 'data': {'reason': reason}})
+                                elif body['t'] in BUTTON_FRAMES:
+                                    # 단추 (풀기 · 자세 · 동작 · 걷기) 도 기록 없이 버리지 않는다 (실기 12/06 20:23 Sports · START 가
+                                    # 서버 GO2_GAIT 만 남고 에이전트에 안 감).
+                                    self.note_button_dropped(rid, body, reason)
                                 continue
                         if body['t'] == 'cmd':
                             body['t_server'] = now().isoformat().replace('+00:00', 'Z')
@@ -2158,7 +2184,7 @@ class Realtime:
                 (records if effect.target == 'audit' else safety).append(effect)
         self.apply(safety + records)
 
-    def holder_screen_fresh(self, rid):
+    def holder_screen_fresh(self, rid, limit=.5):
         """조종권을 쥔 화면의 권한 스냅샷이 0.5 초 안이다 (움직임 문턱). 화면 연결이 없는 쥔 이 (폰 등) 는 지금 규칙 그대로.
 
         조종권 회수는 REAL_AUTH_STALE_S (3 초) 이지만, 움직임은 화면 권한 · 에이전트 인증 어느 쪽이든 0.5 초를 넘으면 내보내지 않는다
@@ -2171,7 +2197,7 @@ class Realtime:
         screen = self.screens.get(holder.actor.connection)
         if screen is None or screen.actor != holder.actor:
             return True
-        return screen.policy is not None and self.clock() - screen.policy.checked <= .5
+        return screen.policy is not None and self.clock() - screen.policy.checked <= limit
 
     def goal_motion_fresh(self, rid, peer):
         """목표 주행을 이어 가도 되는 신선한 인증 (에이전트 인증 · 쥔 화면 권한 둘 다 0.5 초 안, 실기는 현장 승인)."""
@@ -2232,7 +2258,8 @@ class Realtime:
 
     def blocked_agent_control(self, peer, body):
         if (not peer.simulation and body.get('t') in ('cmd', 'unlock', 'posture', 'action', 'gait', 'goal')
-                and not self.holder_screen_fresh(next((key for key, value in self.agents.items() if value is peer), None))):
+                and not self.holder_screen_fresh(next((key for key, value in self.agents.items() if value is peer), None),
+                                                 control_fresh_s(body))):
             # 최종 송신 직전 재확인: 큐에 들어간 뒤 화면 권한이 늦어졌으면 움직임은 버린다 (STOP · lease 는 여기 안 걸림)
             if body.get('t') == 'cmd':
                 self.note_audit(next((key for key, value in self.agents.items() if value is peer), None),
@@ -2303,9 +2330,14 @@ class Realtime:
             holder = record.holder if record else None
             scheduled = self.__dict__.get('scheduled_runs', {}).get(rid) or {}
             from .scheduler import gait_request_id_for
-            return not (peer.actor is None and (peer.simulation or (peer.server_drive and self.field_approved(rid)))
+            # 에이전트 인증 나이: 걷기 · 자세 · 동작 단추는 2 초 (control_fresh_s), goal 은 0.5 초 그대로 (실기 12/06 20:23)
+            fresh = control_fresh_s(body)
+            # 현장 승인은 그대로인데 에이전트 인증 읽기만 늦은 때 (field_auth_pending) 단추는 그 문턱 안이면 지나간다
+            approved = self.field_approved(rid) or (fresh > .5 and 'field_approvals' in self.__dict__ and self.field_auth_pending(rid)
+                                                    and self.clock() - peer.auth_checked <= fresh)
+            return not (peer.actor is None and (peer.simulation or (peer.server_drive and approved))
                 and rid not in self.robot_changes
-                and not self.owner_uncertain and self.clock()-peer.auth_checked <= .5
+                and not self.owner_uncertain and self.clock()-peer.auth_checked <= fresh
                 and holder and holder.lease_id == body.get('lease_id') and (holder.holder_type == 'USER' or (
                     # 예약 실행 (12/02): 칸이 잡은 RUN lease 로 그 칸의 run.start 앞 걷기 전환만 (scheduler.gait_first).
                     holder.holder_type == 'RUN' and holder.actor is None and body.get('t') == 'gait'
@@ -2350,6 +2382,13 @@ class Realtime:
             if start_guard is not None:
                 start_guard()
             if self.blocked_agent_control(peer, body):
+                # 큐에 넣은 뒤 최종 송신에서 버린 단추 · cmd 도 기록을 남긴다 (final9c · Codex START2 막음 3:
+                # 화면 · 에이전트 인증 2.01 초 · 손 리모컨에서 BUTTON_DROPPED · CMD_DROPPED 0 건)
+                # (cmd 의 권한 늦음은 blocked_agent_control 이 이미 CMD_DROPPED 로 적는다)
+                if body.get('t') in BUTTON_FRAMES:
+                    rid = next((key for key, value in self.agents.items() if value is peer), None)
+                    if rid is not None:
+                        self.note_button_dropped(rid, body, 'BLOCKED')
                 return False
             start = None
             if body.get('t') == 'run.start' and not peer.simulation:
@@ -2666,7 +2705,10 @@ class Realtime:
                             and 'ROBOT_SUMMARY' in peer.policy.rights.get(rid, ())
                             and 'PHONE_DIRECT_REQUIRED' not in peer.policy.rights.get(rid, ())):
                         raise LeaseError('LEASE_REQUEST_REQUIRED', '담당 로봇이 아닙니다. 조종권을 요청하세요.', 403)
-                    settings = self.cached_access(peer, robots, policy, safety=safe, handover=handing)
+                    # 단추 (풀기 · 자세 · 동작 · 걷기) 는 화면 권한 2 초 (control_fresh_s): Go2 X 12/06 19:44:18 「풀고 조종 시작」 이
+                    # 19:44:20 · 21 POLICY_STALE 로 거절 (PC load 100 넘음). cmd · goal · 조종권 요청은 0.5 초 그대로.
+                    settings = self.cached_access(peer, robots, policy, safety=safe, handover=handing,
+                                                  motion_s=control_fresh_s({'t': msg.t}) if msg.t in BUTTON_FRAMES else .5)
                     if (msg.t in ('lease.take', 'lease.request', 'lease.recall') and rid in peer.revoked_robots
                             and 'ROBOT_READ' in peer.policy.rights.get(rid, ())):
                         raise LeaseError('SUBSCRIPTION_REQUIRED', '로봇 화면을 다시 열어 주세요.')

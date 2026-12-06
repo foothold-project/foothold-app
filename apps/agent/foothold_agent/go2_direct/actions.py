@@ -7,6 +7,22 @@ return is SDK acceptance, never evidence that the physical motion completed.
 import math
 from collections import deque
 
+
+# 동작 끝 판정 (poll): SDK 접수 뒤 이만큼은 기다린다 (동작이 시작되기 전의 멈춘 표본을 끝으로 보지 않게).
+DONE_MIN_S = 1.5
+WALK_STATES = (100, 2010)   # 순정 Sports · Classic 걸음 상태 (gait.SPORT_STATE · CLASSIC_STATE)
+
+
+def finished(sample, sequence):
+    """순정 동작이 끝나 몸이 멈춤: 새 표본 · 멈춤 (settled) · 걸음 상태로 돌아옴 또는 앉음 · 엎드림."""
+    return bool(sample.get('sequence', -1) > sequence and settled(sample)
+                and (sample.get('motion_state') in WALK_STATES or sample.get('state') in ('SITTING', 'LYING')))
+
+
+def settled(sample):
+    """자세 · 동작 명령을 시작해도 되는 멈춤: 관절까지 멈춤 (still) 또는 서 있는 몸통이 멈춰 유지 (feedback 'settled')."""
+    return bool(sample.get('still') or sample.get('settled'))
+
 ACTIONS = frozenset('Damp BalanceStand StopMove StandUp StandDown RecoveryStand Euler Sit RiseSit SpeedLevel Hello Stretch Content Dance1 Dance2 SwitchJoystick Pose Scrape FrontFlip FrontJump FrontPounce Heart StaticWalk TrotRun EconomicGait LeftFlip BackFlip HandStand FreeWalk FreeBound FreeJump FreeAvoid ClassicWalk WalkUpright CrossStep AutoRecoverySet AutoRecoveryGet SwitchAvoidMode CheckMode SelectMode Greet'.split())
 # 순정 SDK 번호가 없는 동작: START 실행기에서만 (순정에서는 FACTORY_UNSUPPORTED · 번호를 지어내지 않음). 지금은 없음.
 NO_FACTORY = frozenset()
@@ -21,6 +37,8 @@ LOWLEVEL = {'Sit': 'R1+B', 'RiseSit': 'R1+B', 'StandDown': 'L2+A', 'Stretch': 'R
             'Hello': 'R2+B', 'Heart': 'R2+Y', 'Damp': 'L2+B', 'Greet': 'L1+A'}
 # START 중에도 순정 SDK 로 보내는 읽기 전용 조회 (apps/contracts LowlevelQuery · 팀장 11/26 10:19 · #498)
 LOWLEVEL_QUERY = frozenset({'CheckMode', 'AutoRecoveryGet'})
+# START 에서 정지 잠금 중에도 실행기로 보내는 제자리 낮추기 키 (엎드리기 · 앉기). 일어서기 · 동작 · 걷기는 풀기 뒤.
+LOWER_IN_PLACE = frozenset({'StandDown', 'Sit'})
 TIMEOUT_S = 2.
 # Firmware does not report action completion. Bound the accepted-motion wait
 # generously, then resume ordinary STOP retries. StandUp/StandDown retain their
@@ -60,12 +78,19 @@ def arguments(action, params):
     return tuple(p[k] for k in keys)
 
 
+class _ActionSkipped(Exception):
+    """순정 동작 송신 바로 앞 확인이 송신을 막았다."""
+
+
 class Actions:
     def __init__(self, sink):
         self.sink = sink
         self.job = None
         self.inflight = False
         self.executing = None
+        # 몸 멈춤 (finished) 으로 끝난 동작의 정지 세대: 그 동작 앞 정지 묶음 (action requested) 은 동작이 끝났다고
+        # 몸에 StopMove 를 새로 내지 않는다 (final9c · Codex LIVE9 막음 2). 새 세대 (사람 STOP 등) 면 무관
+        self.done_generation = None
         self.result = None
         self.seen = deque(maxlen=256)
 
@@ -86,12 +111,25 @@ class Actions:
                 'FACTORY_UNSUPPORTED' if action in NO_FACTORY else
                 'NOT_AUTHORIZED' if not s.posture_authorized(lease) else
                 'STALE_STATE' if sample.get('sequence', -1) < 0 else
-                'MOVING' if s.pending != (0., 0., 0.) or s._ramp_velocity != (0., 0., 0.) or not sample['still'] else
+                'MOVING' if s.pending != (0., 0., 0.) or s._ramp_velocity != (0., 0., 0.) or not settled(sample) else
                 'CONFIRM_REQUIRED' if action in DANGEROUS and confirmed is not True else
                 'STANDING_REQUIRED' if action in DANGEROUS and sample['state'] != 'STANDING' else
                 'STANDING_REQUIRED' if s._lying_or_sitting(sample)
                     and (action in EXECUTION_MAX_S or action == 'StopMove')
                     and not (action == 'RiseSit' and sample.get('sitting_settled', False)) else None)
+
+    def lowers(self, action):
+        """잠금 중 보내도 되는 키인가: 제자리에서 지금보다 낮추는 것만. 실행기 정책 중 (서 있음 · STANDING) 일 때만
+        엎드리기 · 앉기를 보낸다. 앉아 있는 몸에 R1+B 는 dog_rise (일어서기), 그 밖 (엎드림 · 바뀌는 중 · 모름) 도 보내지 않는다
+        (Codex 12/06 20:21 VERIFY-STARTLOCK1 막음 2)."""
+        if action not in LOWER_IN_PLACE:
+            return False
+        snapshot = self.sink.posture_feedback
+        try:
+            posture = snapshot() if snapshot is not None else None
+        except Exception:   # noqa: BLE001 - 모르면 보내지 않음
+            return False
+        return bool(posture) and posture.get('state') == 'STANDING' and bool(posture.get('walkable'))
 
     def runner(self, request_id, action, lease, confirmed, key=None):
         """START 중 요청 하나: (status, code). 실행기는 리모컨 키와 같은 조건 (정책 중 · 앉아 있는 중) 에서만 시작한다.
@@ -104,8 +142,11 @@ class Actions:
                   'BUSY' if self.job is not None or self.inflight or self.executing is not None or s._posture is not None else
                   'DUPLICATE' if (lease, request_id) in self.seen else
                   'NOT_AUTHORIZED' if not s.posture_authorized(lease) else
-                  # 잠금 중 (연결 종료 · 출력 고장 · 「조종 시작」 전) 에는 키를 보내지 않는다: 일어서기 관문 (sink C1) 과 같은 규칙
-                  'LATCHED' if s.latched else
+                  # 잠금 중 (연결 종료 · 출력 고장 · 「조종 시작」 전) 에는 키를 보내지 않는다: 일어서기 관문 (sink C1) 과 같은 규칙.
+                  # 제자리에서 낮추는 키 (엎드리기 L2+A · 앉기 R1+B 정책 중) 는 잠금 중에도 보낸다 (팀장 12/06 19:33 · 19:34 「앱에
+                  # 엎드리기 있잖아. 왜 못 앉아.」): 실행기는 앱 STOP 중에도 이 키를 받고 (app_input.cpp: START 키만 stopped) 리모컨이
+                  # 쓰는 중이면 remote 로 버린다. 순정 엎드리기도 잠금 중 그대로 받는다 (sink.posture_blocked).
+                  'LATCHED' if s.latched and not self.lowers(action) else
                   'CONFIRM_REQUIRED' if action in DANGEROUS and confirmed is not True else None)
         if reason:
             return 'REJECTED', reason
@@ -164,7 +205,13 @@ class Actions:
                     steps = s.chain.plan_start('action', action) if plan else None
                     if steps is not None:
                         return s._chain_request('action', request_id, action, lease, steps, params=params, confirmed=confirmed)
-                    self.report(request_id, action, *self.runner(request_id, action, lease, confirmed))
+                    if action == 'StandUp' and s._operator_stop:
+                        self.report(request_id, action, 'REJECTED', 'RUNNER_IGNORED_STOPPED')
+                    else:
+                        # START 의 동작 단추 「일어서기」 는 자세 일어서기와 같은 실행기 START+UP 길 (팀장 규칙: 어느 모드든
+                        # 행동 명령이 된다 · Codex 12/06 17:3x 막음 3). 실행기가 정책 · 감쇠 조건을 다시 본다.
+                        key = s.gait.stand_up_key if action == 'StandUp' else None
+                        self.report(request_id, action, *self.runner(request_id, action, lease, confirmed, key=key))
                     return False
                 reason = ('FACTORY_UNSUPPORTED' if action in NO_FACTORY else
                           'BUSY' if self.job is not None or self.inflight or s._posture is not None else
@@ -254,6 +301,12 @@ class Actions:
                     # Acceptance is not completion. Only a newer measured stop
                     # (existing identity/generation/freshness gates) ends early.
                     self.executing = None
+                elif s.now() - active.get('accepted_at', s.now()) >= DONE_MIN_S and finished(s._posture_sample(), active['sequence']):
+                    # 12/06 19:52 실기 Sports: 서 있는 몸은 관절 떨림으로 measured stop 이 오지 않아 기지개 · 악수 · 하트 뒤
+                    # 60 s 동안 다음 동작이 BUSY (act-sit-no · act-greet-no) 였다. 순정이 걸음 상태 (100 · 2010) 로 돌아오거나
+                    # 앉음 · 엎드림에 멈춰 머물면 동작이 끝난 것으로 본다.
+                    self.executing = None
+                    self.done_generation = active['generation']
             if self.job is not None:
                 if self.sink.now() >= self.job['deadline']:
                     self.cancel('TIMEOUT')
@@ -280,7 +333,19 @@ class Actions:
         code, mode, enabled, failure = None, None, None, None
         motion = False
         try:
-            rpc = getattr(s.client, FACTORY_SDK.get(job['action'], job['action']))
+            send = getattr(s.client, FACTORY_SDK.get(job['action'], job['action']))
+
+            def rpc(*args):
+                # 송신 바로 앞 다시 확인 (Codex 12/06 8 차 막음 1 · 2): 마지막 관문 뒤 SDK 호출 전에 들어온 앱 · 음성 STOP (cancel) 과
+                # 손 리모컨 (움직이는 동작만) 은 이 동작을 내보내지 않는다. LowState · 앱 STOP 길은 이 확인을 기다리지 않는다.
+                with s._lock:
+                    if self.job is not job:
+                        raise _ActionSkipped()
+                    if motion and s._remote_holding():
+                        self.job = None
+                        self.report(job['request_id'], job['action'], 'REJECTED', 'REMOTE_HELD')
+                        raise _ActionSkipped()
+                return send(*args)
             # Lookup may initialize an SDK wrapper; STOP during it cancels the call.
             with s._lock:
                 if self.job is not job:
@@ -302,6 +367,8 @@ class Actions:
                     enabled = data
             else:
                 code = value
+        except _ActionSkipped:
+            return   # SDK 호출 없음 · 일감은 이미 끝남 (finally 가 inflight 를 푼다)
         except (AttributeError, NotImplementedError):
             failure = 'UNSUPPORTED'
         except TimeoutError:
@@ -326,7 +393,7 @@ class Actions:
                     elif job['action'] in EXECUTION_MAX_S and job.get('hold', True):
                         # 잠금 없는 걷기 모드 바꾸기 (hold=False) 는 SDK 접수로 끝난다: 끝을 알릴 정지 세대가 없어 「실행 중」 으로
                         # 남기면 60 s 동안 조종 · 되돌리기가 BUSY 로 막힌다
-                        self.executing = dict(job, generation=s.generation,
+                        self.executing = dict(job, generation=s.generation, accepted_at=s.now(),
                             deadline=s.now()+EXECUTION_MAX_S[job['action']],
                             sequence=s._posture_sample().get('sequence', -1))
                     self.report(job['request_id'], job['action'], 'SUCCEEDED' if ok else 'FAILED',

@@ -151,14 +151,14 @@ def test_real_hub_owner_change_revoke_latches(cloud):
     r = cloud
     real_hub(r)
     server_handover(r, 'robot_changed', 1)
-    assert latched(r)
+    assert not latched(r)   # 팀장 규칙 (Codex 12/06 4 차 막음 2): STOP 은 음성 · 앱 둘뿐. 빼앗김 · 회수도 잠그지 않고 (정지 세대 없음) 서기만
 
 
 def test_real_hub_screen_denied_revoke_latches(cloud):
     r = cloud
     real_hub(r)
     server_handover(r, 'access_revoked', 1)   # 서버 화면 거부 (4403, mai 12/01 02:20)
-    assert latched(r)
+    assert not latched(r)   # 팀장 규칙 (Codex 12/06 4 차 막음 2): STOP 은 음성 · 앱 둘뿐. 빼앗김 · 회수도 잠그지 않고 (정지 세대 없음) 서기만
 
 
 @pytest.mark.parametrize('cause', ['screen_policy_stale', 'agent_policy_stale', 'screen_auth_revoked'])

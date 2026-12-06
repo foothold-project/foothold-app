@@ -42,11 +42,20 @@ def test_action_owner_relay_result_and_individual_audit(trial, seeded):
         assert len(events) == 2
         assert {e.data['action'] for e in events} == {'Hello', 'Sit'}
         assert all(e.user_id is not None for e in events)
-        # 한국어 글은 운영자 말 (ad558097): Hello → 인사 · Sit → 앉기. 값 (data.action) 은 코드 그대로.
-        korean = {'Hello': '동작 시험 인사를 요청했습니다', 'Sit': '동작 시험 앉기를 요청했습니다'}
+        # 한국어 글은 앱 단추 이름과 같게 (12/06 19:52 실기: 「악수」 단추가 사건에 「인사」 로 적힘): Hello → 악수 · Sit → 앉기.
+        # Greet → 인사 (단추 「인사」). 값 (data.action) 은 코드 그대로.
+        korean = {'Hello': '동작 시험 악수를 요청했습니다', 'Sit': '동작 시험 앉기를 요청했습니다'}
         assert all(korean[e.data['action']] in e.message and e.data['action'] not in e.message
                    and '실제 동작 완료 확인 아님' in e.message for e in events)
     engine.dispose()
+
+
+def test_action_labels_match_app_buttons():
+    # 앱 단추 (apps/web/src/robotact.tsx ACTS) 와 사건 글의 동작 이름이 같은 짝 (12/06 19:52 실기 악수 · 인사 어긋남)
+    from fh_server.event_messages import ACTION_KO
+    assert {k: ACTION_KO[k] for k in ('Sit', 'StandUp', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet')} == {
+        'Sit': '앉기', 'StandUp': '일어서기', 'StandDown': '엎드리기', 'Stretch': '기지개',
+        'Hello': '악수', 'Heart': '하트', 'Greet': '인사'}
 
 
 def test_sim_stock_action_websocket_owner_relay_and_result(client, seeded, rt):
@@ -126,7 +135,7 @@ def test_action_server_gates(relay, gate, simulation):
     if gate == 'changed': realtime.robot_changes.add(rid)
     peer.simulation = simulation
     if gate == 'switch': peer.server_drive = False
-    if gate == 'auth': peer.auth_checked = -1
+    if gate == 'auth': peer.auth_checked = realtime.clock() - 10   # 단추 문턱 (2 초) 보다 낡음
     if gate == 'owner': realtime.owner_uncertain = True
     if gate == 'stale': peer.state_received_at = -10   # BUTTON_STATE_MAX_S (2 s) 를 넘는 낡은 상태
     if gate == 'applied': peer.state['applied'] = [.1,0,0]

@@ -33,9 +33,10 @@ from .storage import valid_serial
 
 # 출력을 거두는 원인 중 링크 쪽 (끊김 · 소켓 닫힘 · 연결 바뀜): 정지는 Move(0) 만, StopMove 없음 (mai 12/01 03:30)
 LINK_STOP_CAUSES = frozenset({'link_lost', 'transport_closed', 'connection_changed'})
-# 승인 · 출력이 걷히는 까닭 가운데 시작 (첫 승인) 과 연결 바뀜은 잠그지 않는다: 속도 0 · 입력 버림 · 조종권 놓음만
-# (12/06 08:10 · 팀장 12/01 · 12/04 · Codex VERIFY-FINAL7 3). 승인 만료 · NIC · 신원 · 고장은 지금처럼 잠금.
-HALT_REVOKE_CAUSES = LINK_STOP_CAUSES | {'approval_replaced'}
+# 승인 · 출력이 걷히는 까닭 가운데 시작 (첫 승인) · 연결 바뀜 · 승인 거둠 (현장 승인 회수 · 바뀜) 은 잠그지 않는다: 속도 0 ·
+# 입력 버림 · 조종권 놓음만 (12/06 08:10 · 팀장 「STOP 은 음성 · 앱 둘뿐」 · Codex 12/06 4 차 막음 2). 승인 만료 · NIC · 신원 ·
+# 고장은 다시 승인할 때까지 Core 잠금 그대로 (몸 출력은 어느 까닭이든 StopMove 없음 · sink.link_stop).
+HALT_REVOKE_CAUSES = LINK_STOP_CAUSES | {'approval_replaced', 'approval_revoked'}
 # 본체가 말은 하지만 다른 기체 · 맞지 않는 serial 로 읽힘 (끊김이 아님)
 # closed_cause 가 지금 다시 재는 까닭 (지나면 마지막으로 닫은 까닭으로 남기지 않는다)
 RECHECKED_CAUSES = frozenset({'identity_unavailable', 'identity_changed', 'identity_unconfirmed', 'identity_check_failed',
@@ -709,7 +710,7 @@ class Gate:
             self.revoke_with_cause(self.invalid_cause)
             return
         feedback = self.inputs.feedback
-        if feedback.sample() is None:
+        if not feedback.activation_ready():
             return
         approval, self.pending = self.pending, None
         # Consume the epoch durably before any SDK construction. The factory
@@ -726,7 +727,7 @@ class Gate:
         if not self.valid():
             self.revoke_with_cause(self.invalid_cause)
             return
-        if self.inputs.feedback.sample() is None:
+        if not self.inputs.feedback.activation_ready():
             self.revoke_with_cause("activation_feedback_lost")
             return
         feedback = self.inputs.feedback

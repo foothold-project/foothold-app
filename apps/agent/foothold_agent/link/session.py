@@ -9,7 +9,7 @@ on_robot_state() must receive real bridge feedback before Core can allow motion.
 from .history import History
 from .metrics import GAIT_MESSAGE, GOAL_NAV, advertised, attach, gait_message
 from foothold_agent.safety.lock_log import (AGENT_CAUSES, HOLD_CAUSES, SCREEN_END_CAUSES, SERVER_CAUSES, SERVER_LINK_CAUSES,
-                                             STALE_CAUSES, server_cause)
+                                             STALE_CAUSES, TAKEN_CAUSES, server_cause)
 import asyncio
 from copy import deepcopy
 from dataclasses import dataclass
@@ -28,6 +28,10 @@ HALT_RELEASE_S = 1.0     # 출력기 스스로 STOP 뒤 다리 STOP 확인을 �
 LOCAL_RECONNECT = '_local_reconnect'   # 내부 풀기 표지: 서버 프레임에서 오면 지운다 (go2_direct.server)
 # 같은 조종권 재연결을 기다리는 중에 와도 빼앗김이 아닌 lease null 이름 (reviewer 12/01 02:33 C1): 서버가 에이전트
 # 연결 쪽으로 거둔 것 · 넘김 · 권한 확인 늦음 · 화면 닫힘.
+# 팀장 규칙 (Codex 12/06 4 차 막음 2 로 전달): STOP 은 음성 · 앱 둘뿐. 서버가 조종권을 거두는 나머지 원인 (넘김 · 권한 늦음 ·
+# 화면 끝 · 연결 바뀜 · 빼앗김 · 현장 승인 회수) 은 잠그지 않고 (정지 세대 없음) 0 으로 서기만, 몸에는 StopMove 없음.
+NO_LATCH_CAUSES = (HOLD_CAUSES | STALE_CAUSES | SCREEN_END_CAUSES | SERVER_LINK_CAUSES | TAKEN_CAUSES
+                   | frozenset({'field_approval_revoked'}))
 RESUME_ANY_CAUSES = (frozenset({'agent_connected', 'agent_disconnected', 'agent_silent'})
                      | HOLD_CAUSES | STALE_CAUSES | SCREEN_END_CAUSES)
 REPORT_INTERVAL = 0.1
@@ -62,6 +66,8 @@ class MotionCommand:
     stop_generation: int | None = None
     # 이 STOP 세대를 사람 STOP (user_stop) 이 올렸다. 연결 · 승인 · 입력 끊김 같은 자동 세대는 거짓.
     human: bool = False
+    # 이 STOP 세대가 조종권 회수 · 피드백 끊김 (core.QUIET_STOP_CAUSES): 몸에 StopMove 없이 앱 속도 0 만
+    quiet: bool = False
 
 
 @dataclass(frozen=True)
@@ -104,6 +110,7 @@ class Session:
         self._devices = []
         self.update_devices(self.identity["devices"])
         self.lease_id = None
+        self.lease_end_cause = None
         self.holder_type = None
         self.holder_run_id = None
         self._run_server_cmd_reported = False
@@ -482,7 +489,8 @@ class Session:
             actions = tuple(actions) + (MotionCommand("stop"),)
             self.core._safety_log.emit('stop_effect', 'core_wants_stop', _log_source(), stop_gen=self.core.stop_gen)
         human = self.core.stop_gen == getattr(self.core, 'human_stop_gen', None)
-        actions = tuple(MotionCommand(a.kind, a.velocity, self.core.stop_gen, human)
+        quiet = not human and self.core.stop_gen == getattr(self.core, 'quiet_stop_gen', None)
+        actions = tuple(MotionCommand(a.kind, a.velocity, self.core.stop_gen, human, quiet)
                         if a.kind == 'stop' else a for a in actions)
         return Effects(actions + (MotionCommand(velocity=self.core.out),),
                        tuple(deepcopy(messages)))
@@ -782,7 +790,7 @@ class Session:
                 self.posture_handler.cancel('LEASE_CHANGED')
             if self.gait_handler is not None:
                 self.gait_handler.cancel()
-            if self.core.controller is not None and not invalid and server_cause(frame) in HOLD_CAUSES | STALE_CAUSES | SCREEN_END_CAUSES | SERVER_LINK_CAUSES:
+            if self.core.controller is not None and not invalid and server_cause(frame) in NO_LATCH_CAUSES:
                 self.core.release(self.core.controller, "server lease", cause=server_cause(frame),
                                   source="server" if self.server_link else "agent")
             elif self.core.controller is not None:
@@ -798,6 +806,11 @@ class Session:
             self.last_seq = -1
             self.ack_pending = False
             self._run_server_cmd_reported = False
+        # 조종권이 비게 된 까닭 (음성 control-end 가 넘김 · 회수에서는 말하지 않게, 팀장 12/06 19:39)
+        if lease is None and self.lease_id is not None:
+            self.lease_end_cause = server_cause(frame) if not invalid else 'invalid_lease'
+        elif lease is not None:
+            self.lease_end_cause = None
         self.lease_id = lease
         self.holder_type = holder
         self.holder_run_id = run_id
@@ -865,7 +878,7 @@ class Session:
         # A normal handover STOP (lease null came first) only stands the robot: zero, no latch.
         # 서버 스스로의 권한 확인 늦음 (STALE_CAUSES) 도 0 · 서기만, 잠그지 않는다 (mai 12/01 01:10).
         # 화면 로그인 만료 · 과부하 닫기 (SCREEN_END_CAUSES) 도 같다, 실기 포함 (mai 12/01 02:20).
-        hold = urgent_stop and (server_cause(frame) in HOLD_CAUSES | STALE_CAUSES | SCREEN_END_CAUSES | SERVER_LINK_CAUSES
+        hold = urgent_stop and (server_cause(frame) in NO_LATCH_CAUSES
                                 # LINK-CHAIN L4: 같은 조종권자 재연결 대기 중 연결 쪽 원인 STOP (옛 서버의 agent_connected
                                 # 등) 은 잠그지 않고 서기만. 빼앗김 · 사람 STOP 은 이 집합에 없어 지금처럼 잠근다.
                                 or (self._reconnect_resume is not None and self.core.reconnect_watch is True

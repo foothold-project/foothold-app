@@ -145,8 +145,9 @@ def test_socket_stop_and_lease_loss_lock_before_next_input(reason):
     # LINK-CHAIN L3: 소켓 닫힘 (retry) 도 같은 조종권자면 잠그지 않는다
     assert (sink.latched or reason in ('disconnect', 'transport_closed')) and sink.pending == (0,0,0)
     assert sink.check_watchdog()
-    # 소켓 끊김 · 닫힘은 Move(0) 만 (걸음 모드 유지 · mai 12/01 03:30). 서버 STOP · lease 하강은 지금처럼 StopMove
-    link = reason in ('disconnect', 'transport_closed')
+    # 소켓 끊김 · 닫힘은 Move(0) 만 (걸음 모드 유지 · mai 12/01 03:30). lease 하강도 사람 STOP 이 아니라 Move(0) 만
+    # (Codex 12/06 4 차 막음 2). 원인 없는 옛 서버 STOP 은 사람 STOP 으로 보아 StopMove
+    link = reason in ('disconnect', 'transport_closed', 'lease')
     assert emergency.calls[-1] == (('Move',(0,0,0)) if link else ('StopMove',()))
     assert (('StopMove',()) in emergency.calls) is not link
     frame('cmd', lease_id='fake-lease', seq=2, axes=[1.5,0,0])
@@ -521,7 +522,8 @@ def test_safety_stop_bypasses_in_progress_ramp_without_elapsed_time(reason):
     assert sink.check_watchdog()
     assert now() == stamp
     # 소켓 끊김은 Move(0) 만 (걸음 모드 유지 · mai 12/01 03:30). 12/06 NOLATCH3 출력 멈춤 (deadline) 도 Move(0) 만
-    expected = [('Move',(0,0,0))] if reason in ('disconnect', 'deadline') else [('Move',(0,0,0)), ('StopMove',())]
+    # 12/06 17:44 Codex 3 차 막음 4: feedback_lost 도 자체 StopMove 없이 Move(0) 만 (사람 STOP · 조종권 하강은 지금 규칙)
+    expected = [('Move',(0,0,0))] if reason in ('disconnect', 'deadline', 'feedback', 'lease') else [('Move',(0,0,0)), ('StopMove',())]
     assert emergency.calls[-len(expected):] == expected
     sink.drain()
     assert normal.calls[-len(expected):] == expected
@@ -543,6 +545,7 @@ def test_setup_approval_revocation_during_ramp_stops_on_close_lane():
     stamp = now()
     gate.revoke()
     assert now() == stamp and sink.latched and sink._closed.is_set()
-    assert gate.active is None and session.core.latch and session.lease_id is None
-    assert emergency.calls[-2:] == [('Move',(0,0,0)), ('StopMove',())]
+    # 승인 거둠은 사람 STOP 이 아니다: 잠금 (정지 세대) 없이 Move(0) 만 (Codex 12/06 4 차 막음 2)
+    assert gate.active is None and not session.core.latch and session.lease_id is None
+    assert emergency.calls[-1:] == [('Move',(0,0,0))] and ('StopMove',()) not in emergency.calls
     assert sink._ramp_velocity == (0,0,0)

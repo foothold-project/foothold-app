@@ -179,7 +179,8 @@ def test_confirmed_ordinary_hold_quiets_both_lanes_and_new_requests_send_immedia
     frame('stop', cause='drive_command_rejected')
     sink.drain()
     sink.check_watchdog()
-    assert normal.calls == emergency.calls == [('Move', ZERO), ('StopMove', ())]
+    # 사람 STOP 이 아닌 정지: Move(0) 만 (팀장 「STOP 은 음성 · 앱 둘뿐」 · Codex 12/06 4 차 막음 2)
+    assert normal.calls == emergency.calls == [('Move', ZERO)]
 
 
 def test_remote_arrives_during_ordinary_stop_rejection_keeps_output_workers_healthy(caplog):

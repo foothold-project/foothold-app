@@ -73,6 +73,10 @@ def lowstate_version(message):
         return None
     return f'lowstate {v[0]}.{v[1]}'
 
+# START 에서 낡은 순정 몸 속도가 움직임이었을 때 멈춤 판정을 미루는 시간 (그 뒤는 START 의 LowState 기준)
+START_SPORT_MOVING_S = 1.
+
+
 class Feedback:
     def __init__(self, serial, *, now=time.monotonic, wall=time.time, accept_error_codes=()):
         self.serial, self.now = serial, now
@@ -442,14 +446,52 @@ class Feedback:
                 return None
             return deepcopy(low), status
 
+    def activation_ready(self):
+        """출력 켜기 (현장 승인 activation) 에 쓸 신선한 같은 기체 표본. 순정은 sample() (LowState + SportModeState) 그대로,
+        START 표시 파일이 있으면 신선한 LowState 만으로 (Go2 X 12/06 19:46 에이전트 재시작: START 중 sport 0 이라 activation_pending
+        이 76 초 넘게 안 풀려 앱 STOP 이 로봇에 닿지 않았다). 실행기 연결은 출력을 켠 뒤에 생기므로 여기서는 보지 않는다."""
+        if self.sample() is not None:
+            return True
+        from .sink import start_active
+        if not start_active():
+            return False
+        with self._lock:
+            low = self._low
+            return not self._fault and low is not None and 0 <= self.now()-low['received'] <= FEEDBACK_MAX_AGE_S
+
+    def confirm_fresh(self):
+        """정지 확인을 보고할 만큼 신선한 표본이 있다. 순정은 (LowState, SportModeState) 둘 다, START 는 (LowState, 실행기 상태):
+        START 중에는 순정 SportModeState 가 오지 않는다 (Go2 X 12/06 19:27 ~ sport 0 · lowstate 30 초 14,952 건). 예전에는 START 에서도
+        sample() 을 봐 정지 확인이 늘 sample_old 로 꺾여 stop_ref 0 · 「조종 시작」 풀기가 거절됐다."""
+        if self._start_mode():
+            return self._start_sample() is not None
+        return self.sample() is not None
+
     def low_moving(self):
         """신선한 LowState (자이로 · 관절 속도) 가 몸 움직임을 보이면 참, 멈춤이면 거짓, 표본 없음 · 낡음이면 None.
         START 에서 앱 자세 키를 실행기로 넘기기 전의 에이전트 관문 (Codex 12/06 16:39 막음 2)."""
+        from .sink import start_active
+        start = start_active()
         with self._lock:
             low = self._low
             if self._fault or low is None or not 0 <= self.now()-low['received'] <= FEEDBACK_MAX_AGE_S:
                 return None
-            return not low['still']
+            if not low['still'] or not low.get('still_held', True):
+                return True   # 정지 유지가 비어도 움직임 (Codex 12/06 17:3x 막음 2)
+            # 몸 속도 추정 (신선한 SportModeState 몸 속도) 이 남으면 움직임. 순정 정지 기준 0.02 m/s · 회전 0.03 rad/s.
+            # 순정에서 선속도 확인 자료가 없거나 낡으면 None (관문에서 MOVING 과 같게). START 중에는 순정 SportModeState 가
+            # 오지 않으니 (Go2 X 12/06 19:27 ~ sport 0) 신선한 LowState 정지 · 정지 유지만으로 멈춤이다 (START 잠금 가지와
+            # 같은 기준 · Codex 12/06 8 차 합침 막음: 잠금 중 엎드리기 · 앉기 RUNNER_SENT · 속도 0 표시). 신선한 몸 속도가 오면 그 값도 본다.
+            # 다만 1 초 안의 마지막 몸 속도가 움직임이었으면 낡았어도 멈춤 증거가 아니다 (Codex 12/06 17:3x 막음 2 · sport_stale).
+            sport = self._sport
+            age = self.now()-sport.get('received', float('-inf')) if sport is not None else float('inf')
+            moving = sport is not None and bool(
+                any(abs(x) > .02 for x in sport['velocity'][:2]) or abs(sport.get('yaw') or 0.) > .03)
+            if 0 <= age <= FEEDBACK_MAX_AGE_S:
+                return moving
+            if not start or (moving and 0 <= age <= START_SPORT_MOVING_S):
+                return None
+            return False
 
     def _start_mode(self):
         from .sink import start_active
@@ -610,6 +652,11 @@ class Feedback:
         # 본다 (Codex 12/06 05:51 막음 1: 떨리는 앉은 몸에서 RiseSit 이 MOVING 으로 거절). 서 있는 몸은 그대로.
         if self._rest_still(result, low):
             result['still'] = True
+        # 서 있는 몸의 「멈춤」 (12/06 19:49 실기 Sports): 균형 잡는 관절 떨림 때문에 still 이 늘 거짓이라 앉기 · 엎드리기가
+        # MOVING 으로 거절되고 일어서기 확인이 시간 초과로 끝났다. 자세 · 동작 명령의 시작 관문과 자세 확인만 몸통 기준
+        # (몸통 속도 · 각속도가 STILL_HOLD_S 유지) 을 함께 본다. 정지 확인 (still) 은 그대로.
+        result['settled'] = bool(result['still'] or (result['state'] == 'STANDING' and result['body_still']
+                                                     and low.get('body_held') and result.get('body_held', True)))
         return result
 
     def consume(self, hub):

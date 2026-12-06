@@ -30,6 +30,8 @@ BOOT_LOCK_CAUSES = frozenset({'startup', 'connection_changed'})
 # 잠금은 안에서만 잠그고 (출력 STOP 으로 바로 0 · 입력 폐기), 원인이 풀려 조종권이 확인되면 Session 이 사람 손 없이 같은 풀기
 # 관문으로 스스로 푼다 (_auto_unlock_frame). 서버 · 화면에는 잠금으로 알리지 않는다 (_reported_latch).
 HUMAN_STOP_CAUSES = frozenset({'user_stop'})
+# 사람 입력 없는 조종권 회수 · 피드백 끊김: 몸에 StopMove 를 내지 않고 앱 속도만 0 (팀장 12/06 17:44 · Codex 3 차 막음 4)
+QUIET_STOP_CAUSES = frozenset({'agent_connected', 'field_approval_revoked', 'screen_auth_revoked', 'feedback_lost'})
 # 같은 조종권자 재연결 (mai 11/30 23:57 · 팀장 23:29 규칙): 끊김 · 재연결 · 승인 다시 받기 자체가 거는 잠금 원인.
 # 끊긴 뒤 이 밖의 잠금 (앱 STOP · SDK 멈춤 · 출력 고장 · 신원 바뀜 ...) 이 하나라도 끼면 이어 가지 않는다.
 # feedback_lost 는 넣지 않는다 (검토 C1): 넘어짐 · 기울기 · 상태 끊김 같은 실제 상태 이상이 재연결로 풀리지 않게.
@@ -184,6 +186,7 @@ class Core:
         self.control_gen = 0        # 조종권 세대: 쥠 · 넘김 · 잃음마다 +1 (음성이 받아쓰는 동안 바뀌었는지 보려고, 관문에는 안 씀)
         self.latch = False          # 앱 STOP 래치
         self.human_latch = False    # 지금 잠금에 사람 STOP 이 끼었다 (자동 풀기 없음, 「조종 시작」 으로만)
+        self.quiet_stop_gen = None  # QUIET_STOP_CAUSES 가 올린 마지막 정지 세대
         self.human_stop_gen = None  # 사람 STOP (앱 · 음성 user_stop) 이 올린 마지막 정지 세대 (리모컨 양보가 새 사람 STOP 만 가르게)
         self.latch_cause = None     # 풀린 상태에서 처음 잠근 까닭 (lock_log 원인 이름). 사람 STOP 과 시뮬 스스로 정지를 가른다 (#640)
         # 시뮬 기동 풀기 (팀장 11/28 20:45): 시뮬 Hub 만 켠다. 기동 잠금 (startup · 첫 연결) 말고 다른 잠금이
@@ -231,6 +234,8 @@ class Core:
         if not self.latch or (cause in HUMAN_STOP_CAUSES and self.latch_cause not in HUMAN_STOP_CAUSES):
             self.latch_cause = cause
         self.latch = True; self.resume_pending = None; self._void(); self.stop_gen += 1
+        if cause in QUIET_STOP_CAUSES:
+            self.quiet_stop_gen = self.stop_gen
         if cause in HUMAN_STOP_CAUSES:
             self.human_latch = True
             self.human_stop_gen = self.stop_gen

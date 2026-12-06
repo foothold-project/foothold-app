@@ -72,6 +72,11 @@ export function usePoseActs(posture: string | null | undefined, robotId?: string
     sendOf: (name: ScreenAction['action']) => (standish(name) ? up : name),
     /** 서버 접수 뒤 쉬는 자세 기억 */
     sent: (name: ScreenAction['action']) => setRest((r) => (standish(name) ? null : name === 'Sit' || name === 'StandDown' ? name : r)),
+    /** 에이전트가 앉기 · 엎드리기를 거절 · 실패 · 멈춤으로 끝내면 접수 때 적은 쉬는 자세 기억을 지움(Codex 12/06 17:3x: Sit MOVING · 자세 UNKNOWN 뒤
+     *  다시 누른 「앉기」 가 RiseSit 을 보냄). 서버가 SITTING · LYING 을 알리면 그쪽이 이김은 그대로 */
+    failed: (name: string | undefined, status: string | undefined) => {
+      if ((name === 'Sit' || name === 'StandDown') && (status === 'REJECTED' || status === 'FAILED' || status === 'STOPPED')) setRest((r) => (r === name ? null : r));
+    },
   };
 }
 

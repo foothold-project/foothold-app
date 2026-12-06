@@ -534,7 +534,8 @@ describe('[P2 e7c6d551 2] 받음 안내는 lease 프레임으로 조종권이 �
       expect(rt.get('r1').notice).toBe(GRANT_TEXT);
       act(() => { w.recv(lease('r1', holder)); });
       expect(rt.get('r1').lease).toBeNull();
-      expect(rt.get('r1').notice).toBeUndefined();
+      // 12/06 20:05 (ONEPRESS): 다른 사람이 받아 가면 받음 안내 대신 「박OO 님이 조종권을 가져갔습니다」, 비면 안내 없음
+      expect(rt.get('r1').notice).toBe(holder ? `${holder.name} 님이 조종권을 가져갔습니다` : undefined);
       expect($('[data-run-ctl]')!.textContent).not.toContain(GRANT_TEXT);
     });
   }

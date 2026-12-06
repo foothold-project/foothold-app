@@ -43,6 +43,9 @@ class RunnerLink:
         self._lock = threading.Lock()
         self._seq = 0
         self._sent = OrderedDict()   # seq -> request_id (키 묶음만 · 응답 짝 확인용)
+        # seq -> 보낸 때. 응답의 실행기 상태는 그 요청을 보낸 때보다 새롭다고 볼 수 없다: 늦게 온 옛 응답을 받은 때로
+        # 새것처럼 쓰면 3 초 묵은 policy 자세로 잠금 중 앉기 키가 나갔다 (final9c · Codex START2 막음 1)
+        self._sent_at = OrderedDict()
         self._acks = []
         self._status = None
         self._unknown_policy = None   # 마지막으로 기록한 모르는 정책 이름 (바뀔 때만 다시 기록)
@@ -79,6 +82,9 @@ class RunnerLink:
         with self._lock:
             token = self._read_token()
             self._seq = max(self._seq + 1, time.monotonic_ns())
+            self._sent_at[self._seq] = self.now()
+            while len(self._sent_at) > 256:
+                self._sent_at.popitem(last=False)
             body = dict(seq=self._seq, token=token, **body)
             self.sock.sendto(json.dumps(body, separators=(',', ':')).encode(), ('127.0.0.1', self.port))
             return self._seq
@@ -168,8 +174,9 @@ class RunnerLink:
             if seq > self._seq:
                 return   # 보낸 적 없는 번호
             if self._status is None or seq > self._status['seq']:   # 늦게 온 옛 응답이 새 잠금 상태를 덮지 않게
-                self._status = dict(phase=phase, remote=remote, stopped=stopped, seq=seq, received=self.now(),
-                                    policy=policy)
+                # 나이는 그 요청을 보낸 때부터 (보낸 기록이 없으면 받은 때, 이미 낡은 것으로 보지 않음 · 시험용 직접 주입)
+                self._status = dict(phase=phase, remote=remote, stopped=stopped, seq=seq,
+                                    received=min(self.now(), self._sent_at.get(seq, self.now())), policy=policy)
             if 'obs45' in msg:
                 obs = msg['obs45']
                 ok = (isinstance(obs, list) and len(obs) == 45
