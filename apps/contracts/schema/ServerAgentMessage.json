@@ -191,6 +191,19 @@
           "default": null,
           "title": "Display Name"
         },
+        "follow_fence": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Follow Fence"
+        },
         "lease_id": {
           "format": "uuid",
           "title": "Lease Id",
@@ -225,6 +238,22 @@
           ],
           "default": null,
           "title": "User Id"
+        },
+        "voice": {
+          "anyOf": [
+            {
+              "enum": [
+                "drive",
+                "follow"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Voice"
         }
       },
       "required": [

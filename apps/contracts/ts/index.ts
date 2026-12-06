@@ -62,6 +62,8 @@ export interface AgentCommand {
   seq: number;
   axes: number[] | [number, number, number] | [-1.5, -1.0, 0.0] | [-1.5, 1.0, 0.0] | [0.0, 0.0, -2.5] | [0.0, 0.0, 2.5] | [1.5, -1.0, 0.0] | [1.5, 0.0, -2.5] | [1.5, 0.0, 2.5] | [1.5, 1.0, 0.0];
   t_server: string;
+  voice?: "drive" | "follow" | null;
+  follow_fence?: string | null;
 }
 
 export interface AgentEvent {

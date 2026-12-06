@@ -32,6 +32,7 @@ RESUME_ANY_CAUSES = (frozenset({'agent_connected', 'agent_disconnected', 'agent_
                      | HOLD_CAUSES | STALE_CAUSES | SCREEN_END_CAUSES)
 REPORT_INTERVAL = 0.1
 MAX_SEQ = 2**53 - 1
+VOICE_USER_ID = 'b3346b00-d070-5bcc-9973-d1e3700825b0'  # 서버 agent_voice.VOICE_USER_ID 와 같은 값
 MAX_BUFFER = 256
 SAFETY_EVENTS = {"SERVER_LINK_LOST", "LINK_LOSS_TIMEOUT", "EXECUTOR_STALLED",
                  "PROTOCOL_MISMATCH", "TRANSPORT_BACKPRESSURE", "STOP_GEN_EXHAUSTED",
@@ -963,11 +964,17 @@ class Session:
                 self.last_seq = seq
                 self.ack_pending = True
                 axes = self.axes_validator(frame.get("axes"))
-                # Only a new, authorized operator frame can re-arm after takeover.
-                # Repeated telemetry, timeout zeros and executor samples cannot.
-                neutral = axes == Z and not self.core.latch and not self.core.sim_block()
-                if self.movement_gate is None or not self.movement_gate(neutral=neutral):
-                    self._command_input(axes)
+                if axes != Z and not self._voice_cmd_allowed(frame):
+                    # 음성 몫 이동 cmd 에 출처 표시가 없거나 따라가기 표식이 지금 것이 아니다 (옛 서버와 섞임 ·
+                    # 따라와 8 차 막음 2): 돌지 않고 지금 입력을 버린다. 다음 비영은 새 손 뗌(0) 뒤에만.
+                    self._event("VOICE_CMD_UNMARKED", voice=frame.get("voice") if isinstance(frame.get("voice"), str) else None)
+                    self.core._void()
+                else:
+                    # Only a new, authorized operator frame can re-arm after takeover.
+                    # Repeated telemetry, timeout zeros and executor samples cannot.
+                    neutral = axes == Z and not self.core.latch and not self.core.sim_block()
+                    if self.movement_gate is None or not self.movement_gate(neutral=neutral):
+                        self._command_input(axes)
             elif self.holder_type == "RUN":
                 # The server cannot overwrite *or invalidate* local executor intent.
                 if not self._run_server_cmd_reported:
@@ -1057,6 +1064,23 @@ class Session:
         self._advance()
         self._action(frame, authorized, busy)
         return self._finish(state=True)
+
+    def _voice_cmd_allowed(self, frame):
+        """음성 몫의 비영 cmd 는 서버가 출처를 밝힌 것만 (따라와 8 차 막음 2).
+
+        서버가 주인을 적는 판 (시뮬 · 음성 조종권) 에서 음성 주인의 cmd 는 voice='drive' (말한 이동) 이거나
+        voice='follow' 이면서 지금 따라가기 표식과 같은 follow_fence 를 실어야 한다. 표시 없는 옛 서버의
+        음성 회전 · 오래된 그림으로 정한 제자리 돌기는 받지 않는다. 사람 화면 · 앱 · 리모컨 cmd 는 그대로."""
+        mark = frame.get("voice")
+        if mark is None and frame.get("user_id") != VOICE_USER_ID:
+            return True
+        if mark == "drive":
+            return True
+        if mark == "follow":
+            current = getattr(self, "follow_rgb_fence", None)
+            fence = frame.get("follow_fence")
+            return current is not None and fence is not None and fence == current()
+        return False
 
     def voice_settings_frame(self, frame):
         """로봇 설정의 주기 알림 (서버 t='voice.settings'): 음성 Runner 가 읽는다. 칸 하나라도 틀리면 지금 값을 그대로 둔다."""

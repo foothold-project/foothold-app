@@ -1063,3 +1063,45 @@ def test_factory_follow_keeps_gap_without_changing_ordinary_goals(g):
     assert .6 < max(speeds) <= 1.0
     goal(g, 4., 0., frame='body', goal_id=str(uuid4()))
     assert max(v[0] for v in step(g, 40)) == pytest.approx(.4)
+
+
+def next_seq(g):
+    g.seq = getattr(g, 'seq', 6000) + 1
+    return g.seq
+
+
+def voice_turns(g, n=14, **mark):
+    """6 차 서버가 따라가기 제자리 돌기로 보낸 cmd 모양 (VERIFY-FOLLOWME8-CODEX 막음 1 · 표시 없음)."""
+    from foothold_agent.link.session import VOICE_USER_ID
+
+    for i in range(n):
+        g.now.value += .05
+        g.measured()
+        g.client._emit(g.session.receive({'t': 'cmd', 'lease_id': g.session.lease_id, 'seq': next_seq(g),
+                                          'axes': [0, 0, -.5], 'user_id': VOICE_USER_ID, 'display_name': '음성',
+                                          't_server': '2026-12-06T01:16:25.284262Z', **mark}))
+        g.sink.drain()
+    return [args for name, args in g.sink.client.calls if name == 'Move' and abs(args[2]) > 0]
+
+
+def test_old_server_voice_turn_without_mark_never_moves(g):
+    # 따라와 8 차 막음 2: 옛 서버 + 새 에이전트에서 오래된 RGB 로 정한 −0.50 rad/s 돌기가 실행됐다.
+    assert g.session.follow_rgb_fence() is None
+    assert voice_turns(g) == []
+    assert g.session.core.out == (0., 0., 0.)
+
+
+def test_voice_follow_turn_needs_the_live_fence(g):
+    from uuid import uuid4
+
+    assert voice_turns(g, voice='follow', follow_fence=str(uuid4())) == []
+    fence = arm_follow_goal(g)
+    assert voice_turns(g, voice='follow') == []
+    # 버린 뒤 다음 비영은 새 손 뗌(0) 뒤에만 (서버 따라가기도 0 cmd 로 시작한다)
+    g.client._emit(g.session.receive({'t': 'cmd', 'lease_id': g.session.lease_id, 'seq': next_seq(g), 'axes': [0, 0, 0],
+                                      't_server': '2026-12-06T01:16:25.284262Z'}))
+    assert voice_turns(g, voice='follow', follow_fence=fence)
+
+
+def test_spoken_voice_drive_still_turns(g):
+    assert voice_turns(g, voice='drive')

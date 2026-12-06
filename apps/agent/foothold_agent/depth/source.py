@@ -4,7 +4,7 @@ It shares neither control locks nor executors. Close only signals; a native
 decoder or DDS operation that stalls can never delay the control watchdog/STOP.
 """
 import base64
-from collections import Counter
+from collections import Counter, deque
 from datetime import datetime, timedelta, timezone
 import logging
 import secrets
@@ -20,6 +20,7 @@ from .preview import HEIGHT, HIGH, LOW, WIDTH, read_preview
 STALL_SECONDS = 12.
 RETRY_SECONDS = 1.
 REPORT_SECONDS = 30.
+DELAY_WINDOW = 50  # 전달 늦음을 견줄 최근 표본 수 (약 10 초)
 LOG = logging.getLogger(__name__)
 
 READ_ERROR = '뎁스 영상을 읽을 수 없어 다시 연결하고 있습니다'
@@ -76,6 +77,7 @@ class Source:
             choice_seen = float('-inf')
             previous_request = None
             drained_capture = None
+            delays = deque(maxlen=DELAY_WINDOW)  # 받은 시각 − 센서 촬영 시각 (시계 차 포함, 차이만 쓴다)
             counts = Counter()
             next_report = self.now() + REPORT_SECONDS
             rows = []
@@ -171,7 +173,11 @@ class Source:
                                 continue
                             if marker:
                                 last_stamp = marker
-                            captured_at = datetime.now(timezone.utc).isoformat()
+                                delays.append(received - marker / 1e9)
+                            # 늦게 전달된 표본은 그만큼 앞서 찍혔다 (따라와 8 차 막음 1): 최근 가장 빠른 전달보다
+                            # 늦은 몫을 받은 시각에서 빼서 촬영 시각으로 쓴다. 시계 차는 빼기에서 지워진다.
+                            late = delays[-1] - min(delays) if marker and len(delays) > 1 else None
+                            captured_at = (datetime.now(timezone.utc) - timedelta(seconds=late or 0.)).isoformat()
                             frame, payload = colour(message, low, high)
                             detail = SLOW_IMAGE
                             if self.now()-received <= 1 and not self.closing.is_set():
@@ -182,7 +188,10 @@ class Source:
                                         frame.update(version='media/1', robot=self.config.robot,
                                             epoch=self.epoch, episode_id=None, channel='depth', seq=self.seq,
                                             captured_at=captured_at)
-                                        if fenced is not None and self.follow_capture() == fenced:
+                                        # 표식은 표식 뒤에 찍혔다고 볼 수 있는 표본에만: 센서 시각이 있고, 앞 표본과
+                                        # 견준 늦음을 빼도 표식을 낸 때보다 뒤여야 한다. 견줄 앞 표본이 없으면 다음 것을 기다린다.
+                                        if (fenced is not None and self.follow_capture() == fenced
+                                                and (not marker or (late is not None and received - late > fenced[1]))):
                                             frame['follow_fence'] = fenced[0]
                                         self.latest = received, frame, payload
                                         last_displayed = received

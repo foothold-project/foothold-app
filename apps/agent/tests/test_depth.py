@@ -555,3 +555,49 @@ def test_contract_rejects_fake_or_unlabelled_depth(case):
     elif case=='rgb-with-depth': header.update(channel='rgb',source='go2_front')
     elif case=='episode': header['episode_id']=str(uuid4())
     with pytest.raises(ValueError): MediaVideoFrame.model_validate(header)
+
+
+def test_dds_depth_delivered_late_after_the_fence_is_not_marked():
+    """따라와 8 차 막음 1: 표식 뒤 첫 읽기는 비고, 그 다음 읽기에 표식 전 센서 표본이 늦게 왔다."""
+    clock = [10.]
+    token = [None]
+    rows = image_topics(endpoints(('rt/custom/depth', IMAGE)))
+    seen = []
+    # 받은 시각 (clock) − 센서 시각: 앞 셋은 30 ms 만에 왔다. 표식 뒤 하나는 비고,
+    # 다음 것은 표식 100 ms 전에 찍혀 200 ms 늦게 왔다. 마지막은 표식 뒤에 찍혀 제때 왔다.
+    plan = iter([('sample', -.03), ('sample', -.03), ('sample', -.03), ('fence', None), ('empty', None),
+                 ('sample', 'stale'), ('sample', -.03)])
+
+    def take():
+        kind, offset = next(plan)
+        if kind == 'fence':
+            token[0] = (str(uuid4()), clock[0])
+            return []
+        if kind == 'empty':
+            return []
+        shot = token[0][1] - .1 if offset == 'stale' else clock[0] + offset
+        message = raw()
+        message.header.stamp.sec, message.header.stamp.nanosec = int(shot), int(shot % 1 * 1e9)
+        return [message]
+
+    source = Source(NS(robot=str(uuid4())), now=lambda: clock[0], participant=lambda: 'shared',
+                    discovery=lambda _: NS(poll=lambda: rows, close=lambda: None),
+                    images=lambda *_: NS(take=take, close=lambda: None))
+    source.follow_capture = lambda: token[0]
+
+    def advance(seconds):
+        if source.seq > len(seen):
+            header = source.sample('depth')[1]
+            seen.append((header.get('follow_fence'), header['captured_at']))
+        if len(seen) == 5:
+            source.close()
+        clock[0] += seconds
+        assert clock[0] < 20
+
+    source.closing.wait = advance
+    source.run()
+    fence = token[0][0]
+    marks = [mark for mark, _ in seen]
+    assert marks[:3] == [None, None, None]
+    assert marks[3] is None          # 늦게 온 표식 전 표본: 표식 없음
+    assert marks[4] == fence         # 표식 뒤에 찍힌 표본만 표식을 받는다
