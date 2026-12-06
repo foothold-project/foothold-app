@@ -392,7 +392,8 @@ export const api = {
   /** 새 판. match = 받은 본체 version — 없으면 428, 다르면 409 VERSION_CONFLICT. 시나리오는 지도가 바뀌면 409 STALE, 갈 수 없는 지점이면 422 */
   savePlan: <K extends Plan>(kind: K, id: string, match: number, p: WriteOf[K], cancel?: AbortSignal) => call<PlanOf[K]>('PUT', `/${kind}/${encodeURIComponent(id)}`, p, { cancel, match }),
   /** 임무 = 보관(204, 되돌리는 API 없음), 시나리오 = 휴지통으로 옮기기(204, §5.1 — 실행·배정이 쓰면 409 RESOURCE_IN_USE). 옛 판은 계속 읽힌다 */
-  archivePlan: (kind: Plan, id: string, cancel?: AbortSignal) => call<void>('DELETE', `/${kind}/${encodeURIComponent(id)}`, undefined, { cancel }),
+  /** release = 임무의 ACTIVE · PENDING 배정을 같은 거래에서 풀고 휴지통으로(시나리오만 · 하나라도 풀 권한이 없으면 403 · 아무것도 안 바뀜 · img14) */
+  archivePlan: (kind: Plan, id: string, cancel?: AbortSignal, release = false) => call<void>('DELETE', `/${kind}/${encodeURIComponent(id)}${release ? '?release_assignments=true' : ''}`, undefined, { cancel }),
   // 휴지통(05 §5.1, 11-02). 총괄·운영 같은 권한. 복원 = 장소→건물→층 순(상위가 휴지통이면 409 PARENT_ARCHIVED),
   // 완전 삭제 = 시나리오→층→건물→장소 순(409 NOT_IN_TRASH·RESOURCE_IN_USE·HAS_CHILDREN·HAS_REFERENCES), 끝난 실행·배정·결재 기록은 이름만 남는다
   trash: (cancel?: AbortSignal) => call<TrashList>('GET', '/trash', undefined, { cancel }),

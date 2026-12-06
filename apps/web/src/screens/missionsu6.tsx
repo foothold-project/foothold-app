@@ -595,13 +595,18 @@ function List({ x, m, p, mi, picking, togglePick, select, edit, add, mayFree, bo
         setGone({ id, text: all.length ? `이 임무에 로봇 배정 ${all.length} 개가 있어 바로 지울 수 없습니다.${heldBy(all)}` : `삭제하지 못했습니다. ${e.message}`, ok: false, held: othersHeld(all, mayFree).length ? 0 : all.length }); }); };
   // 남의 로봇 배정은 풀 수 없음(서버 403): 하나라도 있으면 아무것도 풀지 않고 까닭만(Codex 20:25 img14 · 일부만 풀리고 삭제는 실패하던 것)
   const heldBy = (all: Assignment[]) => { const other = othersHeld(all, mayFree); return other.length ? ` 그중 ${other.length} 개는 다른 담당 로봇(${[...new Set(other.map((a) => botName(a.robot_id)))].join(' · ')})이라 그 담당이나 총괄만 풀 수 있습니다.` : ''; };
+  // 배정 풀고 삭제: 서버 한 거래(DELETE ?release_assignments=true). 도중에 담당이 바뀌어도 일부만 풀리지 않음(Codex 2차 img14)
   const freeDrop = async (id: string) => { setDropping(true);
     try { const mine = (await api.assignments(null)).filter((a) => a.scenario_id === id && (a.status === 'ACTIVE' || a.status === 'PENDING'));
       if (othersHeld(mine, mayFree).length) { setDropping(false); setGone({ id, text: `풀지 않았습니다.${heldBy(mine)}`, ok: false }); return; }
-      for (const a of mine) await api.unassign(a.id);
-    } catch (e) { setDropping(false); if ((e as ApiFail).code !== 'CANCELED') setGone({ id, text: `배정을 풀지 못했습니다. ${(e as ApiFail).message}`, ok: false }); return; }
-    drop(id); };
-  const undrop = (id: string) => api.restore('scenario', id).then(() => { setGone({ id, text: '임무를 되돌렸습니다.', ok: true }); m.again(); },
+      await api.archivePlan('scenarios', id, undefined, true);
+      setDropping(false); setAsk(''); setGone({ id, text: `휴지통으로 옮겼습니다. 배정 ${mine.length} 개도 함께 풀었습니다.`, ok: true }); m.again();
+    } catch (e) { setDropping(false); const f = e as ApiFail; if (f.code === 'CANCELED') return;
+      setGone({ id, text: f.code === 'FORBIDDEN' ? '다른 담당 로봇의 배정이 있어 아무것도 풀지 않았습니다. 그 담당이나 총괄만 풀 수 있습니다.' : `배정을 풀지 못했습니다. 아무것도 바뀌지 않았습니다. ${f.message}`, ok: false }); } };
+  // 되돌리기: 서버가 함께 푼 배정도 되살림(담당이 바뀐 로봇 것은 남김) · 되살린 수를 다시 세어 보임
+  const undrop = (id: string) => api.restore('scenario', id).then(async () => {
+    const back = (await api.assignments(null).catch(() => [] as Assignment[])).filter((a) => a.scenario_id === id && a.status === 'ACTIVE').length;
+    setGone({ id, text: back ? `임무와 배정 ${back} 개를 되돌렸습니다.` : '임무를 되돌렸습니다.', ok: true }); m.again(); },
     (e: ApiFail) => setGone({ id, text: `되돌리지 못했습니다. ${e.message}`, ok: false }));
   const n = mi.count(mi.floor);
   return <div ref={box} className="pane" style={{ left: '24px', top: '80px', width: '340px', bottom: '24px', padding: '20px 18px' }} aria-label="임무 목록">
