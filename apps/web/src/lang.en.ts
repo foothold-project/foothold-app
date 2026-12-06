@@ -2042,7 +2042,8 @@ const durEn = (t: string) => t.replace(/(\d+) 시간/g, '$1 h').replace(/(\d+) �
 const riskEn = (t: string) => t.split(' · ').map((x) => { let g = /^겹침 (\d+) 곳$/.exec(x); if (g) return `${g[1]} overlaps`;
   g = /^충전소 입구 몰림 (\d+) 번$/.exec(x); if (g) return `${g[1]} dock entrance crowding`;
   g = /^끝 배터리 (\d+) % 아래 (\d+) 번$/.exec(x); if (g) return `${g[2]} end battery below ${g[1]} %`; return x; }).join(' · ');
-const whyEn = (t: string) => EN[t] ?? t;
+/** 서버 까닭 글: 사전 → 규칙(앞 규칙부터 · 부를 때 EN_RULES 가 이미 있음) · 없으면 그대로 */
+const whyEn = (t: string): string => { if (EN[t] != null) return EN[t]; for (const [re, f] of EN_RULES) { const g = re.exec(t); if (g) return f(g); } return t; };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   // 예행 「이대로 배정」(팀장 12/07 01:52 · Codex VERIFY-UIOWNER 막음 3)
   [/^이대로 배정 · (\d+) 건$/, (m) => `Assign as rehearsed · ${m[1]}`],
@@ -2050,7 +2051,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^예행에서 (.+) 이 예상됩니다\. 그래도 (\d+) 건을 이대로 배정할까요\?$/, (m) => `Rehearsal expects ${riskEn(m[1])}. Assign ${m[2]} as rehearsed anyway?`],
   [/^(\d+) 건을 실제 배정으로 확정했습니다\.$/, (m) => `Confirmed ${m[1]} as real assignments.`],
   [/^(\d+) 건 배정 · (\d+) 건 못 함 · ([\s\S]*)$/, (m) => `${m[1]} assigned · ${m[2]} failed · ${whyEn(m[3])}`],
-  [/^배정하지 못했습니다\. ([\s\S]*)$/, (m) => `Could not assign. ${whyEn(m[1])}`],
+
   // Codex 재검증 06:51 · 조각으로 나뉘던 글을 한 마디로 묶은 문장들
   [/^방향 (-?\d+)°$/, (m) => `Heading ${m[1]}°`],
   [/^방향 (-?\d+)° · 지도 모름$/, (m) => `Heading ${m[1]}° · map unknown`],
