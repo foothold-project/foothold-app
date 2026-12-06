@@ -95,12 +95,15 @@ def note(db, org_id, row, code, *, user=None, severity='INFO', **data):
 
 def settle(db, org_id, row, state, code=None):
     row.run_state, row.run_code = state, code
+    if state in shift.FIXED_REST:  # 이 세션이 DONE 아닌 끝으로 닫은 칸 (claim_due 가 shift.fixed_ended 로 넘김)
+        db.info.setdefault('fixed_ended', []).append((row.id, row.robot_id))
     note(db, org_id, row, {'STARTED': 'SCHEDULE_RUN_STARTED', 'DONE': 'SCHEDULE_RUN_DONE',
                            'FAILED': 'SCHEDULE_RUN_FAILED', 'SKIPPED': 'SCHEDULE_RUN_SKIPPED',
                            'MISSED': 'SCHEDULE_RUN_MISSED'}[state], reason=code)
 
 
-def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=None, user_holds=None, not_yet=None):
+def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=None, user_holds=None, not_yet=None,
+              ends=None):
     """Claim due CONFIRMED slots exactly once. Returns start requests for slots left STARTING.
     skipped: a list that gets (slot_id, run_id[, why]) of crew patrols skipped because the robot is charging (CHARGING)
     or resting in a MAINTENANCE slot (why RESTING), so shift.tick hands them to a standby robot.
@@ -214,6 +217,9 @@ def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=No
                 scenario_version=row.scenario_version, floor_id=version.floor_ids[0],
                 map_version_id=version.map_version_ids[0], gait=row.gait or robot_gait(db, robot), preempt=True,
                 duty=shift.duty_slot(robot, row)))
+    if ends is not None:  # 놓침 · 건너뜀 · 재시작으로 닫은 칸: 닫은 이 틱 시각 (shift.fixed_ended)
+        for sid, rid in db.info.pop('fixed_ended', ()):
+            shift.fixed_ended(ends, sid, rid, at)
     return claimed
 
 
@@ -253,6 +259,12 @@ def write(factory, org_id, outcomes):
                 if following is not None and following.kind == 'BATTERY_SWAP':
                     # This unit records only; nothing is started for a battery swap slot.
                     note(db, org_id, following, 'SCHEDULE_BATTERY_SWAP_NEXT', after_slot_id=str(row.id))
+
+
+def slot_robots(factory, org_id, slot_ids):
+    with factory() as db:
+        return db.execute(select(ScheduleSlot.id, ScheduleSlot.robot_id).where(
+            ScheduleSlot.org_id == org_id, ScheduleSlot.id.in_(slot_ids))).all()
 
 
 def started(factory, org_id, at):
@@ -388,7 +400,8 @@ class Scheduler:
         charging_skips = []
         claimed = await asyncio.to_thread(claim_due, self.factory, self.org_id, at, real_enabled=self.real_enabled,
                                           hold=hold, skipped=charging_skips, user_holds=self.charge_off,
-                                          not_yet=self.not_yet_connected(at))
+                                          not_yet=self.not_yet_connected(at),
+                                          ends=self.__dict__.setdefault('fixed_ends', {}))
         for slot_id, run_id, *why in charging_skips:  # 대기조가 이 순찰을 맡는다 (shift.tick)
             self.failed_runs[slot_id] = (run_id, 0, why[0] if why else 'BATTERY_LOW')
         outcomes = []
@@ -406,7 +419,9 @@ class Scheduler:
             outcomes += self.watch(item, at)
         await sim_events.tick(self, at, items)  # 현실 사건 모의 (끄면 아무것도 하지 않는다)
         failed, self.failed_runs = self.failed_runs, {}
+        await self.fixed_ended(outcomes, at)  # DB 에 쓰기 (write) 전, shift.tick 의 fixed_walk 보다 먼저
         outcomes += await shift.tick(self, at, items, failed)
+        await self.fixed_ended(outcomes, at)  # shift.tick 이 더한 끝 (이미 기록된 칸은 그대로)
         if outcomes:
             await asyncio.to_thread(write, self.factory, self.org_id, outcomes)
         await shift.settled(self, outcomes)
@@ -568,6 +583,15 @@ class Scheduler:
         return None
 
     # -- start state machine (GRANT -> START -> RESULT) --
+
+    async def fixed_ended(self, outcomes, at):
+        """이 틱에 정한 DONE 아닌 끝을 shift.fixed_ended 에 그 틱 시각으로 남긴다 (Codex 3 차 12/06: 끝 보고가 DB 의
+        종료 기록보다 먼저 와도, 예정 끝이 80 분 넘게 지났어도 고정 시뮬은 이 시각 + 5 분 전에 새 칸을 열지 않음)."""
+        ends = self.__dict__.setdefault('fixed_ends', {})
+        want = [sid for sid, state, _ in outcomes if state in shift.FIXED_REST and sid not in ends]
+        if want:
+            for sid, rid in await asyncio.to_thread(slot_robots, self.factory, self.org_id, want):
+                shift.fixed_ended(ends, sid, rid, at)
 
     def unready(self, rid, preempt=False):
         """Why the server cannot start a run on this robot now ((state, code)), or None. Also the 임무 넘기기

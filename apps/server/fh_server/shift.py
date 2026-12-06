@@ -1158,16 +1158,17 @@ FIXED_REST = ('FAILED', 'SKIPPED', 'MISSED', 'ABORTED')
 FIXED_OPEN = ('STARTING', 'STARTED')
 
 
-def fixed_resting(state, ended_at, at):
-    """이 칸 끝 뒤 고정 시뮬이 쉬는 중인가 (새 걷기 칸을 열지 않음). ended_at = 칸이 끝난 시각
-    (실행 종료 Run.ended_at · 서버가 그 끝을 처음 본 시각 · 시작 시각 run_at 중 가장 늦은 것, fixed_end)."""
-    return state in FIXED_REST and ended_at is not None and ended_at > at - FIXED_COOLDOWN
+def fixed_resting(ended_at, at):
+    """이 칸 끝 뒤 고정 시뮬이 쉬는 중인가 (새 걷기 칸을 열지 않음). ended_at = 이 서버가 그 칸을 DONE 아닌 끝으로
+    처리한 시각 (fixed_ended 한 곳에 기록, Codex 3 차 12/06 11:14: 경우별 덧대기 대신 기준 하나)."""
+    return ended_at is not None and ended_at > at - FIXED_COOLDOWN
 
 
-def fixed_end(run_at, run_ended_at, first_seen):
-    """칸이 끝난 시각: run_at 은 실행을 잡은 시각이라 오래 걷다 실패한 칸이면 이르다 (Codex 검증 12/06 10:0x).
-    Run.ended_at (실행이 있었으면) 과 이 서버가 끝난 칸을 처음 본 시각 (재시작 뒤에도 끝 이후) 중 늦은 것."""
-    return max((t for t in (run_at, run_ended_at, first_seen) if t is not None), default=None)
+def fixed_ended(ends, slot_id, robot_id, at):
+    """서버가 칸을 DONE 아닌 끝 (FAILED · MISSED · SKIPPED · ABORTED · 시간 넘김) 으로 처리한 시각을 남기는 단 한 곳.
+    ends: 칸 id -> (로봇 id, 시각). 같은 칸은 처음 처리한 시각만 (setdefault). 부르는 곳: Scheduler.tick (그 틱에 정한
+    끝, DB 에 쓰기 전) · claim_due 의 settle · fixed_rows (재시작 등으로 이 서버가 처음 보는 끝난 칸)."""
+    ends.setdefault(slot_id, (str(robot_id), at))
 
 
 def fixed_sim(robot):
@@ -1175,39 +1176,38 @@ def fixed_sim(robot):
                 and robot.archived_at is None)
 
 
-def fixed_rows(factory, org_id, at, seen=None):
+def fixed_rows(factory, org_id, at, ends=None):
     """[(id, owner_user_id, {kind})] 고정 시뮬 (도는 몸) 과 지금 · 곧 칸 종류.
-    seen: 칸 id -> 이 서버가 그 칸이 끝난 것을 처음 본 시각 (부르는 쪽이 들고 있음, 재시작하면 비어 그 뒤 시각이 됨)."""
-    seen = {} if seen is None else seen
+    ends: 칸 id -> (로봇 id, 서버가 DONE 아닌 끝으로 처리한 시각), fixed_ended 기록 (Scheduler 가 들고 있음)."""
+    ends = {} if ends is None else ends
     live = set()
     with factory() as db:
         robots = [r for r in db.scalars(select(Robot).where(Robot.org_id == org_id, Robot.archived_at.is_(None),
             Robot.simulation.is_(True), Robot.shift_crew.is_(None), Robot.sim_state == 'ACTIVE')) if fixed_sim(r)]
         kinds = {}
         if robots:
-            for sid, rid, kind, state, run_at, end_at, ended in db.execute(select(ScheduleSlot.id, ScheduleSlot.robot_id,
-                    ScheduleSlot.kind, ScheduleSlot.run_state, ScheduleSlot.run_at, ScheduleSlot.end_at, Run.ended_at)
+            for sid, rid, kind, state, end_at in db.execute(select(ScheduleSlot.id, ScheduleSlot.robot_id,
+                    ScheduleSlot.kind, ScheduleSlot.run_state, ScheduleSlot.end_at)
                     .outerjoin(Run, (Run.org_id == ScheduleSlot.org_id) & (Run.id == ScheduleSlot.run_id)).where(
                     ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id.in_([r.id for r in robots]),
                     # 끝난 칸은 창 (end_at) 을 넘겨 끝났을 수도 있어 걷기 칸 한 번 길이만큼 더 보고, 실행이 최근에
-                    # 끝난 칸은 창이 얼마나 지났든 본다 (Codex 2 차 12/06 10:31: 예정 끝 76 분 뒤 실패면 240 초만 쉼)
+                    # 끝난 칸은 창이 얼마나 지났든 본다 (재시작 뒤 처음 보는 끝). 그 틱에 처리한 끝은 ends 에 이미 있다
                     ScheduleSlot.start_at <= at + RETRY * 6, (ScheduleSlot.end_at > at - FIXED_COOLDOWN)
                     | (ScheduleSlot.run_state.in_(FIXED_REST + FIXED_OPEN) & (ScheduleSlot.end_at > at - FIXED_WALK))
                     | (Run.ended_at > at - FIXED_COOLDOWN))):
-                # 실패 (시작 실패 · 경로 실패 NO_PATH 등) 뒤 쉼: 격리 12/06 06:41 K-10 경로 실패 칸이 30 초마다 새로 열렸다
                 live.add(sid)
                 if state in FIXED_REST:
-                    seen.setdefault(sid, at)
-                if fixed_resting(state, fixed_end(run_at, ended, seen.get(sid)), at):
-                    kinds.setdefault(str(rid), set()).add('cooldown')
+                    fixed_ended(ends, sid, rid, at)  # 이 서버가 처리한 시각을 모르면 처음 본 지금
                 elif end_at > at and (state is None or state in FIXED_OPEN):
                     kinds.setdefault(str(rid), set()).add(kind)
                 elif state in FIXED_OPEN:
-                    # 예정 끝을 넘긴 실행이 아직 닫히지 않음: Scheduler.tick 은 shift.tick 뒤에 끝 (FAILED 등) 을
-                    # 쓰므로 그 틱에 새 칸을 열면 쉼 없이 STARTING 이 된다 (Codex 2 차 12/06 10:31). 닫힌 뒤 판단한다.
+                    # 예정 끝을 넘긴 실행이 아직 끝 처리 안 됨: 끝 처리된 뒤 (DONE 이면 바로, 아니면 그 시각 + 5 분) 판단
                     kinds.setdefault(str(rid), set()).add('closing')
-        for sid in set(seen) - live:  # 창이 지난 칸은 잊는다
-            seen.pop(sid, None)
+        for sid, (rid, ended_at) in list(ends.items()):
+            if fixed_resting(ended_at, at):
+                kinds.setdefault(rid, set()).add('cooldown')
+            elif sid not in live:  # 쉼이 지났고 조회에서도 빠진 기록만 잊는다 (창에서 빠져도 쉼은 기록 + 5 분까지,
+                ends.pop(sid, None)  # 쉼이 지났어도 조회에 남은 칸은 다시 「처음 봄」 이 되지 않게 남김)
         return [(str(r.id), r.owner_user_id, kinds.get(str(r.id), set())) for r in robots]
 
 
