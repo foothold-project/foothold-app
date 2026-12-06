@@ -399,7 +399,7 @@ def test_policy_freshness_and_loop_delay_under_real_clock_flood(client, seeded, 
 
 def test_screen_ping_bypasses_private_delivery_waiting_for_policy(client, seeded, rt, monkeypatch):
     from apps.server.fh_server.leases import Actor
-    from apps.server.fh_server.realtime import Peer, Policy
+    from apps.server.fh_server.realtime import Peer, Policy, SCREEN_READ_STALE_S
     from apps.server.fh_server.models import now
     from datetime import timedelta
     async def check():
@@ -412,7 +412,7 @@ def test_screen_ping_bypasses_private_delivery_waiting_for_policy(client, seeded
         rid = str(seeded['robots']['mine'])
         actor = Actor('one', 's', 'c')
         peer = Peer(Socket(), actor=actor)
-        peer.policy = Policy(rights={}, settings=C.OrgSettings(), checked=rt.clock() - 1,
+        peer.policy = Policy(rights={}, settings=C.OrgSettings(), checked=rt.clock() - SCREEN_READ_STALE_S - 1,
             expires_at=now() + timedelta(days=1))
         entered = asyncio.Event()
         async def blocked(peer):

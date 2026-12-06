@@ -130,3 +130,52 @@ def test_fleet_of_16_stalled_screen_is_not_closed(client, rt, monkeypatch):
     peer = run(client, check)
     assert peer.close_reason is None and peer.socket.closed == []
     assert peer.queue.qsize() == 16
+
+
+def test_screen_writer_sends_state_on_a_short_cached_read_without_waiting_for_db(client, seeded, rt):
+    """뿌리 (Codex 11:45 · 팀장): 권한 DB 읽기가 0.3~1.4 초 걸리면 스냅숏이 0.5 초를 넘겨, 화면 writer 가 프레임마다
+    refresh_policy (DB) 를 기다리며 큐를 채웠다. 보기 프레임은 SCREEN_READ_STALE_S (2 초) 안의 스냅숏이면 DB 를 기다리지 않고
+    보낸다. 그보다 오래되면 예전처럼 새 권한을 기다린다 (보내지 않음)."""
+    from dataclasses import replace
+    from apps.server.fh_server.realtime import SCREEN_READ_STALE_S
+    rid = str(seeded['robots']['mine'])
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as ws:
+        ag.send_json(state(30))
+        assert reply(ws, send(ws, 'sub', robots=[rid], streams=['state']))['ok']
+        receive(ws, 'state')
+        hold = {}
+
+        async def stall_db(age):
+            peer = next(iter(rt.screens.values()))
+            hold.setdefault('release', asyncio.Event())
+            hold['calls'] = 0
+            if 'real' not in hold:
+                hold['real'] = rt.refresh_policy
+
+                async def blocked(p, **kw):  # 권한 DB 가 멈춘 것처럼 (화면 틱도 멈춘다)
+                    hold['calls'] += 1
+                    await hold['release'].wait()
+                    return await hold['real'](p, **kw)
+                rt.refresh_policy = blocked
+            await asyncio.sleep(.05)
+            peer.policy = replace(peer.policy, checked=rt.clock() - age)
+            body = dict(rt.shared_screen_state(rid), stop_gen=99 if age < 1 else 98)
+            assert rt.put(peer, body)
+            return peer
+
+        peer = run(client, lambda: stall_db(.9))
+        got = receive(ws, 'state')  # DB 를 기다리지 않고 바로 간다
+        while got.get('stop_gen') != 99:
+            got = receive(ws, 'state')
+        peer = run(client, lambda: stall_db(SCREEN_READ_STALE_S + .5))
+
+        async def waited():
+            await asyncio.sleep(.4)
+            sent = peer.queue.qsize() == 0 and hold['calls'] > 0
+            del rt.refresh_policy  # 인스턴스 덮어쓰기를 걷고 DB 를 푼다
+            hold['release'].set()
+            return sent
+        assert run(client, waited) is True  # 너무 오래된 스냅숏: writer 가 새 권한을 기다린다
+        got = receive(ws, 'state')
+        while got.get('stop_gen') != 98:
+            got = receive(ws, 'state')

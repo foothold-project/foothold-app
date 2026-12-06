@@ -71,6 +71,10 @@ CLEAN_CLOSE_CODES = frozenset({1000, 1001, 1012})  # normal · going away · ser
 # (11/29 02:33 on 8830: load while eight bodies started gave 1013 / no-code drops that came back in 3~13 s).
 SIM_RECONNECT_GRACE_S = 30.0
 DB_READ_TIMEOUT = 2.0
+# 화면에 로봇 프레임을 보내는 순간 (writer) 의 ROBOT_READ 확인이 받아 주는 권한 스냅숏 나이 (8830 12/06 send_queue_full).
+# 움직임 · 조종권은 그대로 0.5 초. 보기만 이 짧은 캐시로 두어, 권한 DB 읽기가 0.3~1.4 초 걸리는 동안 writer 가 프레임마다
+# DB 를 기다리며 화면 큐를 채우지 않게 한다. 알려진 회수 · 삭제 · 담당 변경은 나이와 상관없이 그대로 막는다.
+SCREEN_READ_STALE_S = 2.0
 PHONE_ACK_STORAGE_TIMEOUT = 5.0
 TRANSIENT_DB = (DBAPIError, OSError, asyncio.TimeoutError, PoolTimeout)
 SAFETY_CODES = {'SERVER_LINK_LOST', 'LINK_LOSS_TIMEOUT', 'EXECUTOR_STALLED',
@@ -472,9 +476,12 @@ class PolicyBatch(dict):
 
 
 # 화면 state 의 전이 값 (state_transition_key). 이 값이 바뀐 state 는 느린 화면에서도 합치지 않는다.
+# 장치 상태 · 오류 코드 · 온도 · policy_map 같은 표시 값은 최신 하나로 덮어쓴다 (Codex 11:45: 장치가 두 틱마다 흔들리면
+# 그것만으로 큐가 다시 찼다). STOP 확인에 쓰는 수평 속도 · 출력은 웹 stopLine 과 같은 「0 인가」 로 열쇠에 넣는다.
 STATE_TRANSITION_FIELDS = ('connection', 'status', 'latched', 'stop_gen', 'stop_applied', 'safety_reason', 'latch_reason',
                            'field_gate', 'field_gate_reason', 'unlock_refused', 'run_result', 'action_result',
-                           'posture_result', 'gait_result', 'control', 'remote_held', 'real_run_ready', 'policy_map')
+                           'posture_result', 'gait_result', 'control', 'remote_held', 'real_run_ready')
+STOP_SPEED_ZERO = 0.05  # apps/web stopLine 의 수평 속도 0 기준 (m/s 미만)
 SCREEN_STATE_SHARE_S = .09  # 화면 state 공유 주기: 화면 보내기 주기 0.1 초보다 조금 짧게 (같은 차례의 화면들만 나눔)
 
 class Realtime:
@@ -1504,7 +1511,7 @@ class Realtime:
             screen.delivery_epochs[rid] = screen.delivery_epochs.get(rid, 0) + 1
         return True
 
-    def cached_access(self, peer, robots, permission, *, safety=False, handover=False, keep_lease=False):
+    def cached_access(self, peer, robots, permission, *, safety=False, handover=False, keep_lease=False, stale_s=0.5):
         policy = peer.policy
         if policy is None or policy.expires_at <= now() or peer.closing:
             raise self.api_error(401, 'AUTH_REQUIRED', '로그인이 필요합니다.')
@@ -1523,7 +1530,7 @@ class Realtime:
                 'NOT_FOUND' if permission == 'ROBOT_READ' else 'NOT_ROBOT_OWNER', '로봇 접근 권한이 없습니다.')
         # Previously verified STOP scope stays usable during a slow refresh.
         # Motion is disabled once its authorization snapshot is 500 ms old.
-        if not safety and self.clock() - policy.checked > 0.5:
+        if not safety and self.clock() - policy.checked > (stale_s if permission == 'ROBOT_READ' else 0.5):
             count_refusal(self, 'policy_stale')
             raise LeaseError('POLICY_STALE', '권한 확인을 기다리고 있습니다.', 503)
         for rid in robots:
@@ -2353,7 +2360,7 @@ class Realtime:
                 rid, epoch = delivery
                 if rid in peer.revoked_robots or epoch != peer.delivery_epochs.get(rid, 0):
                     return False
-                self.cached_access(peer, [body['robot']], 'ROBOT_READ')
+                self.cached_access(peer, [body['robot']], 'ROBOT_READ', stale_s=SCREEN_READ_STALE_S)
             text = self.shared_state_text(body) if delivery is not None and body.get('t') == 'state' else None
             peer.sending_at = self.clock()
             try:
@@ -2827,15 +2834,12 @@ class Realtime:
         if hit is not None and hit[0] is body:
             return hit[1]
         run = body.get('run') or {}
-        info = body.get('robot_info') or {}
-        health = body.get('response_health') or {}
+        speed, applied = body.get('speed'), body.get('applied')
         key = json.dumps([body.get(name) for name in STATE_TRANSITION_FIELDS] + [
             {name: run.get(name) for name in ('run_id', 'status', 'step', 'wait_reason', 'fail_code', 'returning')},
-            (body.get('posture') or {}).get('state'), (body.get('gait') or {}).get('gait'),
-            info.get('fallen'), info.get('error_code'), health.get('slow'),
-            body.get('qr_wait') is None, body.get('phone_relay') is None,
-            [(d.get('key'), d.get('state'), d.get('status_code')) if isinstance(d, dict) else d
-             for d in body.get('devices') or []],
+            None if speed is None else speed < STOP_SPEED_ZERO,
+            None if not applied else all(v == 0 for v in applied),
+            (body.get('robot_info') or {}).get('fallen'),
         ], sort_keys=True, default=str)
         keys[rid] = (body, key)
         return key
