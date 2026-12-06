@@ -37,8 +37,6 @@ export const LATCH_HEAD = '정지 잠금 중입니다.';
 export const UNLOCK_WAIT_LINE = '잠금을 푸는 중입니다. 로봇 확인을 기다리고 있습니다.';
 /** 풀기를 보냈는데 정한 시간 안에 서버가 잠금을 풀지 않았고 거절 까닭도 없음 */
 export const UNLOCK_KEPT_LINE = '로봇이 잠금 풀림을 알려 오지 않았으니 다시 눌러 주세요.';   // 팀장 12/06 15:35 326: 까닭과 할 일을 한 문장으로(옛 「잠금이 풀리지 않았습니다. 현장에서 로봇을 확인해 주세요.」)
-/** 내 조종인데 로봇이 잠긴 때 섬 단추 이름(팀장 12/06 15:35 326: 아래가 「조종 끝내기」 인데 섬에 「조종 시작」 이 함께 보임). 낱말은 설정 › 사용자 「잠금 풀기」 와 같음 */
-export const UNLOCK_BTN = '잠금 풀기';
 /** 잠김 보고는 왔고 로봇이 아직 움직이는 중(속도 · 출력 0 아님): 단추는 그대로 · 멈춤 확인이 서면 풀기(팀장 12/03 22:19 「무조건 가져가게」) */
 export const LATCH_MOVING = '로봇이 멈추기를 기다리는 중입니다.';
 /** 엎드린 채 잠김 */
@@ -77,10 +75,8 @@ export function gapSentence(gap: string) {
  *  사람 · 서버 STOP 이 안 먹힌 것처럼 읽히던 「정지 적용을 확인하지 못했습니다 · 현장 폰」 대신 */
 export const SELF_LOCK_LINE = '안전을 위해 잠가 두었습니다. 조종 시작을 누르면 바로 움직일 수 있습니다.';
 /** 정지 잠금 빈칸 한 줄(로봇 탭 섬) */
-/** mine = 내 조종권: 화면의 풀기 단추는 「조종 시작」 이 아니라 섬 「잠금 풀기」(UNLOCK_BTN) → 할 일 문장도 그 단추 이름(Codex 12/06 16:47 · 띠 글과 단추가 화면과 같게) */
-export const MINE_UNLOCK_SENT = '잠금 풀기를 눌러 주세요.';
-export const latchGapLine = (gap: string, mine = false) => {
+export const latchGapLine = (gap: string) => {
   if (gap === SELF_LOCK_LINE) return gap;
   const s = gapSentence(gap);
-  return `${LATCH_HEAD} ${mine ? s.split(GAP_SENT['조종 시작으로 잠금 풀기']).join(MINE_UNLOCK_SENT) : s}`;
+  return `${LATCH_HEAD} ${s}`;
 };

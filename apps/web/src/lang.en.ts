@@ -1595,7 +1595,7 @@ export const EN: Record<string, string> = {
   '정지 잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.': 'Stop lock is on. Press Start driving to take control.', '정지 잠금 중입니다.': 'Stop lock is on.',
   '조종 시작을 눌러 조종을 시작해 주세요.': 'Press Start driving to take control.', '리모컨으로 조종 중입니다.': 'The remote controller is driving.',
   '잠금을 푸는 중입니다. 로봇 확인을 기다리고 있습니다.': 'Releasing the lock. Waiting for the robot to confirm.', '로봇이 멈추기를 기다리는 중입니다.': 'Waiting for the robot to come to a stop.', '로봇이 잠금 풀림을 알려 오지 않았으니 다시 눌러 주세요.': 'The robot did not report the release, so press it again.',
-  '엎드린 뒤 다리 힘을 뺐습니다.': 'Lying down with legs limp.', '조종 시작을 눌러 잠금을 풀어 주세요.': 'Press Start control to release the lock.', '잠금 풀기를 눌러 주세요.': 'Press Unlock.', '조종 시작으로 잠금 풀기': 'Release with Start control',
+  '엎드린 뒤 다리 힘을 뺐습니다.': 'Lying down with legs limp.', '조종 시작을 눌러 잠금을 풀어 주세요.': 'Press Start control to release the lock.', '조종 시작으로 잠금 풀기': 'Release with Start control',
   '출력을 확인하지 못했습니다.': 'Output could not be confirmed.', '속도를 확인하지 못했습니다.': 'Speed could not be confirmed.', '정지 적용을 확인하지 못했습니다.': 'Stop application could not be confirmed.', '내 담당 로봇이라 조종 시작을 눌러 풀 수 있습니다': 'This is your robot. Press Start driving to release it',
   '다른 운영자가 조종 중입니다': 'Another operator is driving',
   '정지 잠금 · 조종 시작으로 풀기': 'Stop lock · start driving to release', '이미 엎드려 있습니다': 'Already lying down',   // W116 동작 결과 code LATCHED · RUNNER_IGNORED_STOPPED · ALREADY_LYING(app-lx 01:12)
@@ -2267,6 +2267,8 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^([^가-힣]+) 외 (\d+)$/, (m) => `${m[1]} +${m[2]}`],   // 임무 지도 로봇 묶음 이름표 「K-11 외 3」(missionsu6b4 · LIST 56 영어 화면 전수)   // 기록 사건 줄 묶음 「외 N 건」(historyu8 · LIST 56)   // 지도 보기 묶음 이름표 「K-08 외 9」 의 꼬리
   [/^([^가-힣]+) 외 (\d+) 대 조종 중$/, (m) => `Driving ${m[1]} +${m[2]}`],
   [/^([^가-힣]+) 조종 중$/, (m) => `Driving ${m[1]}`],
+  [/^([^가-힣]+) 외 (\d+) 대 조종권$/, (m) => `Control ${m[1]} +${m[2]}`],   // 머리줄 칩: 조종권만 쥠(입력 없음 · Codex UI3 2)
+  [/^([^가-힣]+) 조종권$/, (m) => `Control ${m[1]}`],
   [/^결재 (\d*)$/, (m) => `Approvals ${m[1]}`.trim()],
   [/^결재 대기 (\d*)$/, (m) => `Pending approvals ${m[1]}`.trim()],
   [/^오늘 (\d\d:\d\d)$/, (m) => `Today ${m[1]}`],

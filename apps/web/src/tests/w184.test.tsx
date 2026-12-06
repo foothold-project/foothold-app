@@ -134,8 +134,8 @@ describe('W184 1 · 2 · 로봇 탭 섬', () => {
     const rows = () => [...($('[data-u4-alert]')?.querySelectorAll('.irow') ?? [])].map((x) => flat(x.textContent));
     expect(rows()).toEqual([LATCH_HEAD]);   // W181: 「조종 시작」 단추가 옆에 있으면 머리말만
     await wait(BELL_MS);
-    expect(rows()).toEqual(['Go2-7 정지 잠금 · 박OO의 정지로 잠겼습니다. 잠금 풀기를 눌러 주세요.']);   // 내 조종권 = 섬 단추 「잠금 풀기」 (BUTTON-SWEEP F1)
-    expect(count($('[data-u4-alert]')!.textContent ?? '', '조종 시작을 눌러')).toBe(0);
+    expect(rows()).toEqual(['Go2-7 정지 잠금 · 박OO의 정지로 잠겼습니다. 조종 시작을 눌러 조종을 시작해 주세요.']);   // 내 조종권이어도 할 일은 「조종 시작」(팀장 11/30 · Codex UI3 1)
+    expect(count($('[data-u4-alert]')!.textContent ?? '', '조종 시작을 눌러')).toBe(1);   // 할 일 한 번(섬 · 아래 단추 모두 「조종 시작」 · Codex UI3 1)
     expect($('.fh-band.u4 .isle')).toBeNull();   // 머리줄 작은 섬에 따로 뜨지 않음(섬 한 자리)
     await wait(TOAST_MS + TOAST_LEAVE_MS + 50);
     expect(rows()).toEqual([LATCH_HEAD]);

@@ -86,7 +86,7 @@ describe('W181 1 · 큰 조종 화면 정지 잠금', () => {
     expect(go).not.toBeNull();
     expect($('.right[data-u4-zoom] .ctl')!.classList.contains('dim')).toBe(true);
     expect(go.closest('.isle')!.parentElement!.classList.contains('ctl')).toBe(true);   // CSS 규칙(.ctl.dim>*:not(.isle))이 이 섬은 빼므로 눌림
-    expect(text(go)).toBe('잠금 풀기');   // 팀장 12/06 15:35 326: 내 조종 · 잠김 섬 단추 = 「잠금 풀기」(아래 「조종 끝내기」 와 한 상태)
+    expect(text(go)).toBe('조종 시작');   // 팀장 12/06 15:35 326: 내 조종 · 잠김 섬 단추 = 「잠금 풀기」(아래 「조종 끝내기」 와 한 상태)
     expect(text($('[data-u4-stopped]'))).toBe(LATCH_HEAD);   // 「정지 잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.」 + 단추 「조종 시작」 겹말 없음
     expect($('.right[data-u4-zoom] .zdock [data-u4-restart] [data-sd-stop="u4"], .right[data-u4-zoom] .zdock [data-u4-restart] [data-u4-damp]')).not.toBeNull();
     click(go); click($('[data-u4-restart-go]')!);
@@ -95,6 +95,22 @@ describe('W181 1 · 큰 조종 화면 정지 잠금', () => {
 });
 
 describe('W181 2 · 풀기 결과 한 출처', () => {
+  it('[Codex UI3 3] 「다시 눌러 주세요」 가 뜨면 그 단추가 바로 눌림: aria-busy 없음 · 확인 창 · 두 번째 unlock', () => {
+    mount(false, '#/fleet'); serve('r7');
+    driveZoom();
+    click($('[data-sd-stop="u4"]')!);
+    click($('[data-u4-isle-go]')!); click($('[data-u4-restart-go]')!);
+    expect(w.of('unlock').length).toBe(1);
+    tick(3100);   // 풀림 보고(latched false) 없이 시간 넘김
+    expect(text($('[data-u4-stopped]'))).toBe(`${LATCH_HEAD} ${UNLOCK_KEPT_LINE}`);
+    const go = $('[data-u4-isle-go]')!;
+    expect(go.getAttribute('aria-busy')).toBeNull();
+    expect($('[data-u4-drive]')!.getAttribute('aria-busy')).toBeNull();
+    click(go);
+    expect($('[data-u4-restart-go]')).not.toBeNull();
+    click($('[data-u4-restart-go]')!);
+    expect(w.of('unlock').length).toBe(2);
+  });
   it('풀기를 보낸 뒤: 푸는 중 → 시간 넘김 「풀리지 않음」 · 서버 거절 까닭이 오면 그 까닭 · 관제 타일(tileStop)과 같은 글 · 옛 반대 말 없음', () => {
     mount(false, '#/fleet'); serve('r7');
     driveZoom();

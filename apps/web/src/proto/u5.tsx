@@ -279,8 +279,8 @@ export function facts(x: Robot, me: string, places: Map<string, string>, av?: Av
   const walk = noSpeed ? onRun && x.status === 'RUNNING' && rs?.status !== 'PAUSED' && !gone && !listOffline(x) : walking(act, paused, s?.speed);
   const holder = x.holder ?? rt.get(x.id).holder;
   // 사람 칸(팀장 02:21 · 조정 02:38): RUN = «임무», USER + driving = «조종»(배지 «조종 중» 과 같은 판정), USER 이고 driving 아님 = «조종권»
-  // 내 로봇: 이 화면이 조종권(rt lease)을 쥐면 조종 중 = 머리줄 칩 「<로봇> 조종 중」 과 같은 판정(BUTTON-SWEEP F2 · 같은 상태 같은 말). 남의 로봇은 서버 lease.driving(입력 2 초 안) 그대로
-  const driving = holder?.type === 'USER' && (x.holder?.driving === true || (holder.id === me && !!rt.get(x.id).lease));
+  // 조종 중 = 서버 lease.driving(입력 2 초 안 · 팀장 01:4x). 내 조종권도 같은 기준(조종권만 쥐고 입력 없으면 「조종권」 · 머리줄 칩도 같은 값 · Codex UI3 2)
+  const driving = holder?.type === 'USER' && x.holder?.driving === true;
   const who: [string, string] = holder ? [holder.id === me ? '나' : holder.name, holder.type === 'RUN' ? '임무' : driving ? '조종' : '조종권'] : [x.owner ? (x.owner === me ? '나' : ownerName(x)) : NONE_VAL, '담당자'];
   // 남은 시간 = 서버 battery.minutes_left(정수 0 ~ 1440 · 실기 모형 없으면 null). 계약 타입이 base 에 오기 전이라 선택 칸으로 읽음. null 이면 % 만(지어내지 않음)
   const ml = (s?.battery as { minutes_left?: number | null } | null | undefined)?.minutes_left, left = typeof ml === 'number' && Number.isInteger(ml) && ml >= 0 && ml <= 1440 ? ml : null;
