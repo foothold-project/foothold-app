@@ -139,7 +139,7 @@ WHY = {'held': '현재 조종권이 없습니다. 조종권 요청을 진행하�
 WHY_OF = {**dict.fromkeys(('NOT_AUTHORIZED', 'AUTHORITY_LOST', 'LEASE_CHANGED', 'DISCONNECTED'), 'held'),
           **dict.fromkeys(('MOVING', 'STALE_STATE'), 'moving'), 'REMOTE_ACTIVE': 'remote',
           **dict.fromkeys(('BUSY', 'DUPLICATE', 'SDK_BUSY'), 'busy'),
-          **dict.fromkeys(('STANDING_REQUIRED', 'POSTURE_CHANGED', 'RUNNER_IGNORED_PHASE', 'RUNNER_IGNORED_NOT_STOPPED'), 'posture'),
+          **dict.fromkeys(('STANDING_REQUIRED', 'POSTURE_CHANGED', 'WRONG_POSTURE', 'RUNNER_IGNORED_PHASE', 'RUNNER_IGNORED_NOT_STOPPED'), 'posture'),
           **dict.fromkeys(('LATCHED', 'RUNNER_IGNORED_STOPPED'), 'latched'),
           **dict.fromkeys(('START_ACTIVE', 'LOWLEVEL_UNSUPPORTED', 'FACTORY_UNSUPPORTED', 'UNSUPPORTED', 'RUNNER_NOT_CONNECTED',
                            'MODE_READ_ONLY'), 'mode'),
@@ -148,12 +148,27 @@ WHY_OF = {**dict.fromkeys(('NOT_AUTHORIZED', 'AUTHORITY_LOST', 'LEASE_CHANGED', 
 ACK = ('forward', 'back', 'left', 'right', 'turn_left', 'turn_right', 'turn_around', 'resume', 'return', 'sit', 'stand',
        'lie_down')
 GOAL_BLOCKED = {'NO_PATH', 'BLOCKED', 'HIPAN_STALL', 'HIPAN_OBS'}  # 「앞이 막혀 갈 수 없습니다」, 그 밖의 실패는 goal-failed
+# 일어서기 · 엎드리기 못 함 말: 몸이 이미 그 쪽 (_stand_track 의 'up' · 'down') 이면 내지 않는다. 결과가 거절 · 시간 초과라도
+# 몸이 원한 자세면 사용자에게는 된 것 (12/06 19:51 실기: 엎드림 성공 · 일어섬 성공에도 act-lie-no · act-stand-no).
+# 몸이 따라오는지 이만큼 본 뒤에 말한다.
+POSE_TARGET = {'act-stand-no': 'up', 'act-lie-no': 'down'}
+POSE_NO_WAIT_S = 2.5
 ACT_QUIET = {'STOPPED'}  # 정지로 끊김: 「정지했습니다」 가 말한다
 ACT_GAP_S = 3.0  # 같은 동작 말을 이만큼 안에 다시 내지 않는다 (같은 단추 잇따라 누름)
 # 주기 알림 설정: 서버 로봇 설정 (voice.settings 프레임 · Session.voice_settings). 없거나 틀리면 이 값.
 PERIODIC_DEFAULT = {'periodic_enabled': True, 'periodic_min': 60, 'quiet_hours': None}
 PERIODIC_MIN_RANGE = (5, 720)
 QUIET_RE = re.compile(r'([01][0-9]|2[0-3]):([0-5][0-9])-([01][0-9]|2[0-3]):([0-5][0-9])')
+
+
+# 동작 · 자세 요청이 스스로 거는 정지 묶음 (core.stop 'action requested' · 'posture requested'). 사람 잠금이 아니라 그 풀림은
+# 「정지 잠금을 해제했습니다」 · 「조종을 시작하겠습니다」 가 아니다 (12/06 19:50 실기: 동작 하나마다 두 말이 한 번씩, 7 분에 12 번).
+INTERNAL_HOLD = frozenset({'action_requested', 'posture_requested'})
+
+
+def _held(cue):
+    """사람 · 시스템 잠금으로 잠겨 있음 (동작 앞 정지 묶음은 빼고)."""
+    return bool(cue['latch']) and cue.get('cause') not in INTERNAL_HOLD
 
 
 def quiet_span(spec):
@@ -505,6 +520,7 @@ class Runner:
         self.ready_seen_at = None  # 로봇 상태가 처음 신선해진 때
         self.ready_delay_s = ready_delay_s
         self.ready_waiting = False  # 켜짐 인사가 본체 스피커를 기다림 (기록 한 줄만)
+        self.act_no_at = float('-inf')  # 마지막 못 함 결과를 본 때 (자세 못 함 말 기다림)
         self.act_next = None  # 낼 동작 말 (이름, 글, 소리 이름들). 여럿이 잇따르면 마지막 하나만
         self.ready_inflight = self.registered_inflight = self.periodic_inflight = False  # 줄에 넣고 아직 끝나지 않음
         self.stop_retry_at = None  # 사람 STOP 말을 스피커가 거절함: 이때부터 잠긴 동안 다시 (Codex 15:28 반려 1)
@@ -667,11 +683,11 @@ class Runner:
         real = 'lease' in now and 'lease' in prev  # 상태 알림 말은 실기 설치 길 (SessionActor) 만
         for name, changed in (*self._mission_edges(now, prev, real),
                               *self._scan_edges(now, prev, real),
-                              ('unlatched', real and prev['latch'] and not now['latch'] and prev['ready']),
+                              ('unlatched', real and _held(prev) and not now['latch'] and prev['ready']),
                               # 조종 시작 (팀장 12/03 21:19): 조종권을 쥔 채 잠금이 풀린 때만. 잠긴 채 조종권만 받은 때
                               # (「조종 시작」 → 「풀고 조종 시작」 팝업 전) 는 말하지 않는다
                               ('control-start', now.get('lease') is True and not now['latch']
-                               and not (prev.get('lease') is True and not prev['latch'])),
+                               and not (prev.get('lease') is True and not _held(prev))),
                               # 손 리모컨 조종 (팀장 12/03 21:19 「딱 처음만」 · 12/05 14:54 「최초 리모컨 조작시 딱 한 번」):
                               # 켜진 뒤 처음 리모컨을 만진 때 한 번. 놓았다 다시 잡아도 · 시간이 지나도 다시 말하지 않는다
                               ('remote', now.get('remote') is True and not self.remote_said),
@@ -697,6 +713,12 @@ class Runner:
             return
         if self.act_next is not None:
             name, text, parts = self.act_next
+            target = POSE_TARGET.get(name)
+            if target is not None and self.stand_side == target:
+                self.act_next = None  # 몸이 이미 그 자세 (거절 · 확인 시간 초과여도 사용자가 원한 자세): 못 함 말 없음
+                return
+            if target is not None and self.now() - self.act_no_at < POSE_NO_WAIT_S:
+                return  # 자세 못 함 말은 몸이 따라오는지 잠깐 본 뒤 (12/06 19:50:43 실기: 못 함 말 뒤 바로 일어섬)
             self.act_next = None
             if self.now() - self.cue_at.get(name, float('-inf')) >= ACT_GAP_S:
                 self._cue(name, parts, text)
@@ -849,6 +871,7 @@ class Runner:
                 continue
             same = seen is not None and seen[0] == request_id
             if status in ('REJECTED', 'FAILED') and code not in ACT_QUIET:
+                self.act_no_at = self.now()
                 why = WHY_OF.get(code, 'robot')
                 # 이름 (기록 · 3 초 묶음) 은 동작마다, 소리는 못 함 말 하나 (act-no) + 까닭
                 if why == 'remote' and self.remote_said:  # 리모컨 까닭은 켜진 뒤 한 번만 (팀장 12/05 14:54): 그 뒤는 못 함 말만

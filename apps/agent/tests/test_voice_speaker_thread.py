@@ -225,6 +225,31 @@ def test_state_cues_on_the_real_install_path(tmp_path):
     r.close()
 
 
+def test_action_hold_is_not_an_unlock(tmp_path):
+    """12/06 19:50 실기: 동작 하나마다 동작 앞 정지 묶음 (action_requested) 이 잠갔다 풀려 「정지 잠금을 해제했습니다」 ·
+    「조종을 시작하겠습니다」 가 한 번씩 (7 분에 12 번). 그 묶음의 풀림은 말하지 않는다. 사람 STOP 의 풀림은 지금처럼."""
+    r, io, actor = rig(tmp_path, ['control-start', 'control-end', 'unlatched', 'cue-stop'])
+    io.gate.set()
+    r.ready_said, r.periodic_at = True, r.now()
+    actor.state.update(lease=True, server=True, battery=80.0, latch=True, cause='startup')
+
+    def step(**change):
+        actor.state.update(change)
+        r.cue_at.clear()
+        r.feed(sound.CUE_TICK)
+        wait_for(lambda: not r._speaking())
+        out, io.played[:] = list(io.played), []
+        return out
+    assert step() == []
+    assert step(latch=False) == ['unlatched', 'control-start']
+    for cause in ('action_requested', 'posture_requested', 'action_requested'):
+        assert step(latch=True, cause=cause) == []
+        assert step(latch=False) == []
+    assert step(latch=True, cause='user_stop') == ['cue-stop']
+    assert step(latch=False) == ['unlatched', 'control-start']
+    r.close()
+
+
 def real_rig(tmp_path, names):
     r, io, actor = rig(tmp_path, names)
     io.gate.set()

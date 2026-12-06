@@ -405,7 +405,7 @@ def message_code(ev, agent):
 ACTION_KO = {
     'Damp': '힘 빼기', 'BalanceStand': '균형 서기', 'StopMove': '움직임 멈추기', 'StandUp': '일어서기',
     'StandDown': '엎드리기', 'RecoveryStand': '넘어짐 복구', 'Euler': '몸 기울이기', 'Sit': '앉기',
-    'RiseSit': '앉았다 일어서기', 'SpeedLevel': '속도 단계', 'Hello': '인사', 'Stretch': '기지개',
+    'RiseSit': '앉았다 일어서기', 'SpeedLevel': '속도 단계', 'Hello': '악수', 'Stretch': '기지개',
     'Content': '기뻐하기', 'Dance1': '춤 1', 'Dance2': '춤 2', 'SwitchJoystick': '리모컨 전환', 'Pose': '자세 잡기',
     'Scrape': '발 긁기', 'FrontFlip': '앞 공중제비', 'FrontJump': '앞 뛰기', 'FrontPounce': '앞 덮치기',
     'Heart': '하트', 'StaticWalk': '천천히 걷기', 'TrotRun': '달리기', 'EconomicGait': '절약 걸음',
@@ -413,7 +413,7 @@ ACTION_KO = {
     'FreeBound': '자유 뛰기', 'FreeJump': '자유 점프', 'FreeAvoid': '자유 피하기', 'ClassicWalk': '기본 걷기',
     'WalkUpright': '두 발 걷기', 'CrossStep': '엇갈려 걷기', 'AutoRecoverySet': '자동 복구 설정',
     'AutoRecoveryGet': '자동 복구 확인', 'SwitchAvoidMode': '피하기 모드 전환', 'CheckMode': '모드 확인',
-    'SelectMode': '모드 고르기', 'Greet': '반기기',
+    'SelectMode': '모드 고르기', 'Greet': '인사',
 }
 
 
