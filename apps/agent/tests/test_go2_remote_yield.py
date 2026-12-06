@@ -435,3 +435,105 @@ def test_runner_lock_with_motion_states_but_no_handset_input_does_not_latch(stic
         sink.drain(); sink.check_watchdog()
     assert not sink._runner_relatched and not sink.latched
     assert stops(normal, emergency) == 0
+
+
+L2A = (1 << 5) | (1 << 8)
+
+
+def _latched_then_l2a(now, session, client, sink, seq, *, at=None, call=None):
+    """잠금 중 리모컨 L2+A 한 번 (0.3 s) 뒤 순정 엎드리기: 1002 로 약 2 s 움직이고 1001 로 엎드려 멈춤 (Go2 X 12/06 16:03).
+    at 번째 틱 (0.1 s 간격, 키는 0~2 틱) 에서 call 을 부른다."""
+    for i in range(40):
+        now.value += .1
+        msg = low(seq); msg.wireless_remote = packet(keys=L2A) if i < 3 else packet()
+        session.feedback.lowstate(msg)
+        lying = i >= 25
+        session.feedback.sportmodestate(sport(seq, velocity=(0. if lying else .3, 0., 0.),
+                                              error_code=1001 if lying else 1002,
+                                              body_height=.08 if lying else .30 - .01*i))
+        session.feedback.consume(client); seq += 1
+        if i == at:
+            call()
+        sink.drain(); sink.check_watchdog()
+
+
+def test_latched_remote_l2a_lie_down_runs_to_the_end():
+    """잠금 중 리모컨 L2+A 엎드리기 끝까지 감 (조정 12/06 16:12): 키를 놓은 뒤 0.5 s 가 지나도 키 뒤 3 s 동안은
+    기존 잠금 정지를 어느 길로도 다시 내지 않는다 (옛 판: 0.7 s 만에 StopMove 로 100 에 되돌림 · 16 ~ 18 번)."""
+    now, sink, normal, emergency, session, client, _, frame = rig()
+    drive_then_stop(now, sink, normal, emergency, frame)
+    normal.calls.clear(); emergency.calls.clear()
+    _latched_then_l2a(now, session, client, sink, 100)
+    assert stops(normal, emergency) == 0
+    assert not any(m == 'Move' for m, _ in normal.calls + emergency.calls)
+    assert sink.latched and sink._operator_stop   # 잠금은 그대로
+
+
+@pytest.mark.parametrize('voice', [False, True])
+def test_new_human_stop_right_after_key_release_reaches_body_same_tick(voice):
+    """Codex 12/06 16:39 막음: 키를 놓고 0.10 s 뒤 누른 앱 · 음성 STOP 이 0.45 s 늦게 나갔다. 새 사람 STOP 은 같은 틱에
+    정상 · 비상 두 길 모두 나간다."""
+    now, sink, normal, emergency, session, client, _, frame = rig()
+    drive_then_stop(now, sink, normal, emergency, frame)
+    normal.calls.clear(); emergency.calls.clear()
+    seen = []
+
+    def press():
+        if voice:
+            # GatedSession.voice_stop 과 같은 순서 (rig 은 DriveSession 이라 그 몸통만 옮김)
+            from foothold_agent.link.session import MotionCommand
+            session.operator_stop = True
+            session.core.stop('voice STOP', cause='user_stop')
+            for command in session._finish((MotionCommand('stop'),), state=True).motion:
+                if command.kind == 'stop':
+                    sink.apply(command, source='server', operator_stop=session.operator_stop)
+        else:
+            frame('stop', cause='user_stop')
+        sink.drain(); sink.check_watchdog()
+        seen.append((normal.calls.count(('StopMove', ())), emergency.calls.count(('StopMove', ()))))
+    _latched_then_l2a(now, session, client, sink, 100, at=3, call=press)
+    assert seen and seen[0][0] >= 1 and seen[0][1] >= 1
+
+
+@pytest.mark.parametrize('state', [1001, 1002, 2006])
+def test_stale_stick_then_motion_state_motion_is_not_remote(state):
+    """Codex 12/06 16:39 막음 재현: 사람 STOP 뒤 막대 0.16 한 번, 4 s 정지, 그 뒤 새 표본에 상태값 + 0.30 m/s 를
+    30 s. 몸 상태값으로 리모컨을 늘리지 않으므로 기존 잠금 정지가 다시 나간다 (87373c928: 0 회)."""
+    now, sink, normal, emergency, session, client, _, frame = rig()
+    drive_then_stop(now, sink, normal, emergency, frame)
+    seq = 100
+    now.value += .1
+    msg = low(seq); msg.wireless_remote = packet(ly=.16)
+    session.feedback.lowstate(msg); session.feedback.sportmodestate(sport(seq)); session.feedback.consume(client)
+    sink.drain(); sink.check_watchdog(); seq += 1
+    for _ in range(40):
+        now.value += .1
+        msg = low(seq); msg.wireless_remote = packet()
+        session.feedback.lowstate(msg); session.feedback.sportmodestate(sport(seq)); session.feedback.consume(client)
+        sink.drain(); sink.check_watchdog(); seq += 1
+    normal.calls.clear(); emergency.calls.clear()
+    for _ in range(300):
+        now.value += .1
+        msg = low(seq); msg.wireless_remote = packet()
+        session.feedback.lowstate(msg)
+        session.feedback.sportmodestate(sport(seq, velocity=(.3, 0., 0.), error_code=state))
+        session.feedback.consume(client)
+        sink.drain(); sink.check_watchdog(); seq += 1
+    assert stops(normal) >= 1 and stops(emergency) >= 1
+
+
+def test_automatic_stop_generation_is_not_a_new_human_stop():
+    """Codex 12/06 16:39: 사람 잠금 위에 자동 세대 (agent_connected · approval_revoked 등) 가 오르면 옛 후보는 사람 STOP 으로
+    적어 엎드리는 중에 정지를 냈다. 사람 STOP (user_stop) 세대만 적는다."""
+    from foothold_agent.link.session import MotionCommand
+    now, sink, normal, emergency, session, client, _, frame = rig()
+    drive_then_stop(now, sink, normal, emergency, frame)
+    normal.calls.clear(); emergency.calls.clear()
+
+    def auto():
+        session.core.stop('connection/reconnection')
+        assert session.core.stop_gen != session.core.human_stop_gen
+        sink.apply(MotionCommand('stop', stop_generation=session.core.stop_gen, human=False),
+                   source='server', operator_stop=True)
+    _latched_then_l2a(now, session, client, sink, 100, at=8, call=auto)
+    assert stops(normal, emergency) == 0

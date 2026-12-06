@@ -60,6 +60,8 @@ class MotionCommand:
     velocity: tuple[float, float, float] = Z
     # Local output deduplication only; never a robot ACK or an unlock CAS.
     stop_generation: int | None = None
+    # 이 STOP 세대를 사람 STOP (user_stop) 이 올렸다. 연결 · 승인 · 입력 끊김 같은 자동 세대는 거짓.
+    human: bool = False
 
 
 @dataclass(frozen=True)
@@ -479,7 +481,8 @@ class Session:
         if automatic_stop and self.core.want_stop_pub() and not any(a.kind == "stop" for a in actions):
             actions = tuple(actions) + (MotionCommand("stop"),)
             self.core._safety_log.emit('stop_effect', 'core_wants_stop', _log_source(), stop_gen=self.core.stop_gen)
-        actions = tuple(MotionCommand(a.kind, a.velocity, self.core.stop_gen)
+        human = self.core.stop_gen == getattr(self.core, 'human_stop_gen', None)
+        actions = tuple(MotionCommand(a.kind, a.velocity, self.core.stop_gen, human)
                         if a.kind == 'stop' else a for a in actions)
         return Effects(actions + (MotionCommand(velocity=self.core.out),),
                        tuple(deepcopy(messages)))

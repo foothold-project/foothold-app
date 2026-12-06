@@ -15,6 +15,10 @@ REMOTE_MOTION_STATES = frozenset((1001, 1002, 2006))
 FACTORY_GAIT_STATES = frozenset((2010,))
 # 손 리모컨 막대 · 키를 놓은 뒤에도 리모컨 조종으로 보이는 시간 (server.remote_control · sink 장치 줄)
 REMOTE_SHOW_S = 3.0
+# 순정 자세 조합키 = 어깨 키 (R1 0 · L1 1 · R2 4 · L2 5 비트) + 얼굴 키 (A 8 · B 9 · X 10 · Y 11 비트) 를 함께 누름.
+# unitree_sdk2_python wireless_controller 의 키 비트 순서. 이 조합 뒤에만 sink 가 잠금 정지 재발행을 REMOTE_SHOW_S 미룬다.
+POSTURE_SHOULDER = (1 << 0) | (1 << 1) | (1 << 4) | (1 << 5)
+POSTURE_FACE = (1 << 8) | (1 << 9) | (1 << 10) | (1 << 11)
 
 
 class RemoteActivity:
@@ -23,7 +27,8 @@ class RemoteActivity:
             raise ValueError('invalid Go2 remote deadband or hold duration')
         self.now, self.deadband, self.hold_s = now, deadband, hold_s
         self._lock = threading.Lock()
-        self._last_sample = self._last_activity = float('-inf')
+        self._last_sample = self._last_activity = self._last_key = float('-inf')
+        self._pressed = False   # 마지막 표본에 막대 · 키 입력이 있다
 
     @classmethod
     def configured(cls, now):
@@ -44,8 +49,12 @@ class RemoteActivity:
             return
         with self._lock:
             self._last_sample = received
-            if packet[2] or packet[3] or any(abs(axis) > self.deadband for axis in axes):
+            mask = packet[2] | packet[3] << 8
+            self._pressed = bool(mask) or any(abs(axis) > self.deadband for axis in axes)
+            if self._pressed:
                 self._last_activity = received
+            if mask & POSTURE_SHOULDER and mask & POSTURE_FACE:
+                self._last_key = received   # 순정 자세 조합 (L2+A · L2+B · R1+B · R2+A 등)
 
     def snapshot(self):
         """Unknown/active/idle stick · key activity and its latest time, even across a slow RPC."""
@@ -54,6 +63,12 @@ class RemoteActivity:
             active = (stamp - self._last_activity < self.hold_s
                       if 0 <= stamp - self._last_sample < self.hold_s else None)
             return active, self._last_activity
+
+    def inputs(self):
+        """(지금 누름, 마지막 막대 · 키 활동, 마지막 순정 자세 조합키). 지금 누름은 신선한 (hold 안) 마지막 표본에 입력이 있을 때만."""
+        with self._lock:
+            fresh = 0 <= self.now() - self._last_sample < self.hold_s
+            return fresh and self._pressed, self._last_activity, self._last_key
 
     def hand_recent(self, linger_s):
         """막대 · 키 활동이 linger_s 안에 있었다 (보이기 · 알림 말용, 앱 조종권 · 잠금과 상관없이)."""

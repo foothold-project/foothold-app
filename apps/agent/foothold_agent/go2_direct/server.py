@@ -419,8 +419,18 @@ class DriveSession(Session):
                 return self.tick()
             if frame.get('t') == 'action' and self.posture_sink is not None:
                 super().receive({'t': 'ping'})
-                self._button_neutral(frame)
+                from .actions import EXECUTION_MAX_S
+                moves = isinstance(frame.get('action'), str) and (frame['action'] in EXECUTION_MAX_S
+                                                                  or frame['action'] in ('StopMove', 'StandDown', 'StandUp'))
+                if moves:   # 읽기 · 말 동작 (CheckMode 등) 은 손 뗌 대기를 풀지 않는다 (Codex 12/06 16:39)
+                    self._button_neutral(frame)
                 trial_blocked = self.posture_sink.movement_trial_blocked(frame.get('action'))
+                request_id = frame.get('request_id')
+                if (moves and frame['action'] != 'StopMove' and isinstance(request_id, str)
+                        and 1 <= len(request_id) <= 128 and self.posture_sink.body_unsettled()):
+                    # 몸이 아직 움직이면 멈춘 뒤에만. START 실행기 길은 actions.request 가 moving 을 보지 않아 여기서 거절한다
+                    self.posture_sink.actions.report(request_id, frame['action'], 'REJECTED', 'MOVING')
+                    return self._finish(state=True)
                 if self.posture_sink.actions.request(frame.get('request_id'), frame.get('action'),
                         frame.get('params', {}), frame.get('lease_id'), frame.get('confirmed', False),
                         moving=trial_blocked or self.core.intent != (0., 0., 0.) or self.core.out != (0., 0., 0.)):
@@ -433,9 +443,12 @@ class DriveSession(Session):
                 if action not in ('stand_up', 'stand_down') or not isinstance(request_id, str) or not 1 <= len(request_id) <= 128:
                     return self.tick()
                 self._button_neutral(frame)
-                if self.core.intent != (0., 0., 0.) or self.core.out != (0., 0., 0.):
+                code = self.posture_sink.posture_blocked(action)
+                if code is None and (self.core.intent != (0., 0., 0.) or self.core.out != (0., 0., 0.)):
+                    code = 'MOVING'
+                if code is not None:
                     self.posture_sink.posture_result = dict(request_id=request_id, action=action,
-                        status='REJECTED', code='MOVING', sdk_code=None)
+                        status='REJECTED', code=code, sdk_code=None)
                 elif self.posture_sink.request_posture(request_id, action, frame.get('lease_id')):
                     self.core.stop('posture requested')
                     # 이어 하는 자세 (chain.py) 는 이 정지의 되풀이에 끊기지 않는다 (동작 일감과 같음, 보통 자세에는 영향 없음)

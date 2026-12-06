@@ -442,6 +442,15 @@ class Feedback:
                 return None
             return deepcopy(low), status
 
+    def low_moving(self):
+        """신선한 LowState (자이로 · 관절 속도) 가 몸 움직임을 보이면 참, 멈춤이면 거짓, 표본 없음 · 낡음이면 None.
+        START 에서 앱 자세 키를 실행기로 넘기기 전의 에이전트 관문 (Codex 12/06 16:39 막음 2)."""
+        with self._lock:
+            low = self._low
+            if self._fault or low is None or not 0 <= self.now()-low['received'] <= FEEDBACK_MAX_AGE_S:
+                return None
+            return not low['still']
+
     def _start_mode(self):
         from .sink import start_active
         return getattr(self.sink, 'runner', None) is not None and start_active()
