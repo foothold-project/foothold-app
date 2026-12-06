@@ -558,3 +558,14 @@ def test_rubble_watch_is_ame2_only(r, gait):
     advance(r, sim, local, 45)
     assert not [e for e in local.log if e[0] in ('stuck', 'replan')]
     assert r.runs.snapshot()['status'] == 'MOVING' and all(v[0] >= 0 for *_, v in sim.trace)
+
+
+def test_ame2_last_vertex_shown_no_nearer_than_lead_so_the_policy_walks_into_the_arrival_radius(r):
+    # 12/07 Codex R2 K-18: AME-2 stood .41 m short of the west room goal (its own "reached") for 30 s, then skipped.
+    sim, local = rig(r, [(3., 1.)])
+    local.path, local.target_yaw, local.yaw_aligning, local.short = [(-2.9, 2.35)], 1.782, False, False
+    x, y, h = local._target((0, -2.83, 1.95, 1.95))
+    assert abs(math.hypot(x + 2.83, y - 1.95) - local.AME2_LEAD_M) < 1e-9 and h == 1.782
+    assert abs(math.atan2(y - 1.95, x + 2.83) - math.atan2(2.35 - 1.95, -2.9 + 2.83)) < 1e-9  # same line, past it
+    assert local._target((0, -2.9, 1.0, 1.95))[:2] == (-2.9, 2.35)  # 1.35 m off: the vertex itself
+    assert local.AME2_LEAD_M > local.AME2_REACH_M

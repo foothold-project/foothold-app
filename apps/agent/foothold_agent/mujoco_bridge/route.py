@@ -409,12 +409,26 @@ class LocalNav:
             (gx, gy), h = self.path[-1], self.target_yaw
             return (gx + self.AME2_TURN_AHEAD_M * math.cos(h), gy + self.AME2_TURN_AHEAD_M * math.sin(h), h)
         tx, ty = self.path[0]
+        if len(self.path) == 1:
+            tx, ty = self._lead(pose, tx, ty)
         if len(self.path) == 1 and self.target_yaw is not None and not self.short:
             return (tx, ty, self.target_yaw)
         ax, ay = self.follower.anchor if self.follower.anchor is not None else pose[1:3]
         if math.hypot(tx - ax, ty - ay) < 1e-6:
             ax, ay = pose[1:3]
         return (tx, ty, math.atan2(ty - ay, tx - ax))
+
+    # The AME-2 policy treats a goal about .4 m off as reached and stands (12/07 Codex R2 K-18: 30 s at (-2.83, 1.95),
+    # .41 m short of the west room goal, open floor ahead, then the waypoint skipped). The last vertex it is shown is
+    # never nearer than this along the same line; LocalNav ends the goal at AME2_REACH_M and clears the point.
+    AME2_LEAD_M = .8
+
+    def _lead(self, pose, tx, ty):
+        dx, dy = tx - pose[1], ty - pose[2]
+        d = math.hypot(dx, dy)
+        if d < 1e-6 or d >= self.AME2_LEAD_M:
+            return tx, ty
+        return pose[1] + dx * self.AME2_LEAD_M / d, pose[2] + dy * self.AME2_LEAD_M / d
 
     AME2_REACH_M, AME2_YAW_TRY_S = .35, 3.  # ame2 only: arrival radius · middle-waypoint heading try
     STUCK_S, STUCK_M, STUCK_TURN_RAD = 12., .3, .5  # no .3 m and no .5 rad of turn in 12 s while driving a goal
