@@ -96,3 +96,8 @@ def test_charge_pose_label_from_nearest_charging_point(simulation_context, seede
     # 다른 지도 판의 충전 지점은 쓰지 않는다 (좌표 틀이 다름)
     assert 'label' not in client.patch(f'{P}/robots/{rid}', headers=admin, json=pose(12.0, str(uuid4()))).json()['charge_pose']
     assert client.patch(f'{P}/robots/{rid}', headers=admin, json=pose(12.0, other)).json()['charge_pose']['label'] == '충전소 9'
+    # Codex VERIFY-CHARGE 1 절: 계약이 받는 아주 큰 유한 좌표는 기준처럼 200 으로 저장하고 이름만 비운다 (float8 넘침 없음)
+    for x in (1e155, -1.7e308):
+        huge = client.patch(f'{P}/robots/{rid}', headers=admin, json=pose(x))
+        assert huge.status_code == 200, huge.text
+        assert huge.json()['charge_pose']['x'] == x and 'label' not in huge.json()['charge_pose']

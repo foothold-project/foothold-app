@@ -398,3 +398,43 @@ def test_duty_and_rehearsal_heads_merge_into_one_and_round_trip(monkeypatch):
                 assert conn.scalar(text('SELECT version_num FROM alembic_version')) == 'merge_duty_rehearsal_1203'
         finally:
             engine.dispose()
+
+
+def test_charge_label_names_near_points_and_skips_huge_coordinates(monkeypatch):
+    """charge_label_1207 (Codex VERIFY-CHARGE 1 절): 계약이 받는 아주 큰 유한 좌표 (1e155) 는 float8 제곱에서 넘쳤다.
+    이제 그런 행은 이름 없이 넘어가고 이전은 끝까지 간다. 가까운 행은 이름을 받고, 내리면 이름만 빠진다."""
+    import json
+    with temporary_postgres() as urls:
+        monkeypatch.setenv('FH_MIGRATE_DATABASE_URL', urls['migrate'])
+        config = Config(str(CONFIG))
+        engine = create_engine(urls['migrate'])
+        try:
+            command.upgrade(config, 'merge_duty_rehearsal_1203')
+            floor, mv = '977c50ed-1488-4ea2-a792-4594fa4826d8', 'd0ec24f0-a2b9-4ba5-80e2-ce557196e03a'
+            pose = lambda x: json.dumps(dict(floor_id=floor, map_version_id=mv, x=x, y=-440.0, yaw=0.0))
+            with engine.begin() as conn:
+                org = conn.scalar(text("INSERT INTO organizations(name) VALUES ('charge label') RETURNING id"))
+                user = conn.scalar(text("""INSERT INTO users(org_id,username,display_name,role,password_hash)
+                    VALUES (:org,'cl','cl','ORG_ADMIN','x') RETURNING id"""), {'org': org})
+                scenario = conn.scalar(text("""INSERT INTO scenarios(org_id,name,latest_version,version,created_by)
+                    VALUES (:org,'충전',1,1,:u) RETURNING id"""), {'org': org, 'u': user})
+                conn.execute(text("""INSERT INTO scenario_versions(org_id,scenario_id,name,number,required_devices,waypoints,finish,
+                    notes,floor_ids,map_version_ids,est_distance_m,created_by)
+                    VALUES (:org,:s,'충전',1,'{}',CAST(:w AS jsonb),'{"mode":"STAY"}','',ARRAY[CAST(:f AS uuid)],ARRAY[CAST(:mv AS uuid)],0,:u)"""),
+                    {'org': org, 's': scenario, 'u': user, 'f': floor, 'mv': mv,
+                     'w': json.dumps([dict(name='충전소 2', x=878.0, y=-440.0, yaw=0.0, floor_id=floor, map_version_id=mv)])})
+                add = text("""INSERT INTO robots(org_id,name,model,agent_token_hash,simulation,charge_pose)
+                    VALUES (:org,:name,'unitree_go2',decode('00','hex'),true,CAST(:p AS jsonb)) RETURNING id""")
+                near = conn.scalar(add, {'org': org, 'name': 'K-12', 'p': pose(878.0)})
+                huge = conn.scalar(add, {'org': org, 'name': 'K-99', 'p': pose(1e155)})
+                low = conn.scalar(add, {'org': org, 'name': 'K-98', 'p': pose(-1.7e308)})
+            command.upgrade(config, 'head')
+            labels = lambda conn: dict(conn.execute(text("SELECT id, charge_pose->>'label' FROM robots WHERE org_id=:org"), {'org': org}).all())
+            with engine.connect() as conn:
+                assert labels(conn) == {near: '충전소 2', huge: None, low: None}
+                assert conn.scalar(text("SELECT (charge_pose->>'x')::float8 FROM robots WHERE id=:id"), {'id': huge}) == 1e155
+            command.downgrade(config, 'merge_duty_rehearsal_1203')
+            with engine.connect() as conn:
+                assert labels(conn) == {near: None, huge: None, low: None}
+        finally:
+            engine.dispose()
