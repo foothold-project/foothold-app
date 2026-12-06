@@ -129,7 +129,8 @@ def test_fleet_of_16_stalled_screen_is_not_closed(client, rt, monkeypatch):
         return peer
     peer = run(client, check)
     assert peer.close_reason is None and peer.socket.closed == []
-    assert peer.queue.qsize() == 16
+    # 처음 차례의 전이 16 개 (로봇마다 첫 state) + 연속 state 차례 표 하나. 그 뒤 2 초 동안 더 쌓이지 않는다
+    assert peer.queue.qsize() == 17 and len(peer.state_dirty) == 16
 
 
 def test_screen_writer_sends_state_on_a_short_cached_read_without_waiting_for_db(client, seeded, rt):

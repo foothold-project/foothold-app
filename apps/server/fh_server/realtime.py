@@ -75,6 +75,7 @@ DB_READ_TIMEOUT = 2.0
 # 움직임 · 조종권은 그대로 0.5 초. 보기만 이 짧은 캐시로 두어, 권한 DB 읽기가 0.3~1.4 초 걸리는 동안 writer 가 프레임마다
 # DB 를 기다리며 화면 큐를 채우지 않게 한다. 알려진 회수 · 삭제 · 담당 변경은 나이와 상관없이 그대로 막는다.
 SCREEN_READ_STALE_S = 2.0
+SCREEN_QUEUE = 1024  # 화면 순서 큐 칸 (전이 · 사건 · 응답만). 이것이 차는 것은 writer 가 수 초 멈춘 고장이라 그때만 1013
 PHONE_ACK_STORAGE_TIMEOUT = 5.0
 TRANSIENT_DB = (DBAPIError, OSError, asyncio.TimeoutError, PoolTimeout)
 SAFETY_CODES = {'SERVER_LINK_LOST', 'LINK_LOSS_TIMEOUT', 'EXECUTOR_STALLED',
@@ -407,10 +408,12 @@ class Peer:
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     archive: asyncio.Queue | None = None
     state_sent: float = float('-inf')
-    # 화면 0.1 초 state 합치기 (8830 12/06 send_queue_full): 로봇마다 아직 큐에 있는 주기 state 수와 마지막으로 넣은 state 의
-    # 전이 열쇠 (state_transition_key). 열쇠가 같은 연속 값만 합치고, 전이가 바뀐 state 는 언제나 순서대로 넣는다.
-    state_queued: dict = field(default_factory=dict)
+    # 화면 0.1 초 state (8830 12/06 send_queue_full · Codex 3 차): 연속 값은 큐에 쌓지 않고 로봇마다 「보낼 최신 있음」 표시만
+    # (state_dirty) 두고, writer 가 표 (_state_slot) 차례에 그 순간의 최신 state 를 만든다. 전이 열쇠 (state_transition_key)
+    # 가 바뀐 state 만 사건 · 조종권과 같은 순서 큐에 넣는다 (버리지 않음).
     state_keys: dict = field(default_factory=dict)
+    state_dirty: dict = field(default_factory=dict)  # 순서 있는 집합 (로봇 차례 돌림)
+    state_slot_queued: bool = False
     state_received_at: float = float('-inf')
     delivery_epochs: dict = field(default_factory=dict)
     revoked_robots: set = field(default_factory=set)
@@ -1452,8 +1455,8 @@ class Realtime:
             return
         peer.delivery_epochs[rid] = peer.delivery_epochs.get(rid, 0) + 1
         peer.revoked_robots.add(rid)
-        peer.state_queued.pop(rid, None)  # 아래에서 그 로봇의 큐 state 도 버린다
-        peer.state_keys.pop(rid, None)
+        peer.state_keys.pop(rid, None)  # 아래에서 그 로봇의 큐 state 도 버린다
+        peer.state_dirty.pop(rid, None)
         retained = []
         while not peer.queue.empty():
             item = peer.queue.get_nowait()
@@ -2419,13 +2422,18 @@ class Realtime:
                             await self.deny_screen(peer, 4401)
                             return
                     continue
+                if '_state_slot' in queued:
+                    # 연속 state 차례: 로봇 하나의 지금 최신 state. 남은 로봇은 표를 큐 끝에 다시 두어 사건과 번갈아 간다.
+                    peer.state_slot_queued = False
+                    rid = next(iter(peer.state_dirty), None)
+                    if rid is None:
+                        continue
+                    del peer.state_dirty[rid]
+                    self.queue_state_slot(peer)
+                    if 'state' not in peer.subscriptions.get(rid, ()) or rid in peer.revoked_robots:
+                        continue
+                    queued = {'_delivery': self.shared_screen_state(rid), '_epoch': peer.delivery_epochs.get(rid, 0)}
                 body = queued.get('_delivery', queued.get('_revocation', queued))
-                if screen and body.get('t') == 'state' and '_delivery' in queued:
-                    rid = str(body.get('robot'))
-                    if peer.state_queued.get(rid, 0) > 1:
-                        peer.state_queued[rid] -= 1
-                    else:
-                        peer.state_queued.pop(rid, None)
                 private = '_delivery' in queued or (screen and 'robot' in body
                     and body.get('t') != 'subscription.revoked' and '_revocation' not in queued)
                 if not private:
@@ -2522,7 +2530,9 @@ class Realtime:
         except TRANSIENT_DB:
             await self.retry_later(ws)
             return
-        peer = Peer(ws, actor=actor, last_rx=self.clock(), last_ping=self.clock(), budget_at=self.clock())
+        # 화면 순서 큐는 넉넉히 (SCREEN_QUEUE): 주기 state 는 큐에 쌓지 않고 전이 · 사건 · 응답만 들어간다.
+        peer = Peer(ws, queue=asyncio.Queue(SCREEN_QUEUE), actor=actor, last_rx=self.clock(), last_ping=self.clock(),
+                    budget_at=self.clock())
         accepted = False
         rejection = None
         try:
@@ -2826,6 +2836,13 @@ class Realtime:
         cache[rid] = (stamp, state, [])
         return state
 
+    def queue_state_slot(self, peer):
+        """보낼 연속 state 가 있으면 순서 큐에 표 하나만 (이미 있으면 그대로). 표는 칸 하나만 쓴다."""
+        if peer.state_dirty and not peer.state_slot_queued and not peer.closing:
+            with suppress(asyncio.QueueFull):
+                peer.queue.put_nowait({'_state_slot': True})
+                peer.state_slot_queued = True
+
     def state_transition_key(self, rid, body):
         """화면 state 에서 덮어쓰면 안 되는 전이 값만 모은 열쇠. 위치 · 배터리 · 속도 · 온도 · 지연 · 진행률 같은 연속 값은 뺀다.
         shared_screen_state 가 나눈 같은 dict 면 로봇마다 한 번만 만든다 (화면 수만큼 다시 만들지 않음)."""
@@ -2835,10 +2852,13 @@ class Realtime:
             return hit[1]
         run = body.get('run') or {}
         speed, applied = body.get('speed'), body.get('applied')
+        # 정지 확인 (웹 stopLine 과 같은 조건): 잠겨 있고 이 STOP 을 적용했다고 보고하고 출력 0 · 수평 속도 0.05 미만.
+        # 잠기지 않은 로봇은 늘 거짓이라 속도가 문턱을 오가도 전이가 생기지 않는다 (Codex 12:19 · 0.049 ↔ 0.051).
+        stop_confirmed = (body.get('latched') is True and body.get('stop_applied') is True and bool(applied)
+                          and all(v == 0 for v in applied) and speed is not None and speed < STOP_SPEED_ZERO)
         key = json.dumps([body.get(name) for name in STATE_TRANSITION_FIELDS] + [
             {name: run.get(name) for name in ('run_id', 'status', 'step', 'wait_reason', 'fail_code', 'returning')},
-            None if speed is None else speed < STOP_SPEED_ZERO,
-            None if not applied else all(v == 0 for v in applied),
+            stop_confirmed,
             (body.get('robot_info') or {}).get('fallen'),
         ], sort_keys=True, default=str)
         keys[rid] = (body, key)
@@ -3494,19 +3514,20 @@ class Realtime:
                     continue
                 peer.state_sent = self.clock()
                 for rid, streams in peer.subscriptions.items():
-                    # 느린 화면: 그 로봇의 주기 state 가 아직 큐에 있고 전이 값 (잠금 · STOP 세대 · 임무 결과 · 안전 까닭 …) 이
-                    # 그것과 같으면 위치 · 배터리 같은 연속 값뿐이라 새로 쌓지 않는다. 128 칸을 state (16 대 × 10 Hz) 가 채워 화면을
-                    # 1013 으로 끊던 길. 전이가 바뀐 state 는 버리지 않고 사건 · 조종권 프레임과 같은 큐에 순서대로 넣는다
-                    # (Codex 12/06 11:22 반려: 0.33 초 지연에 STOP 잠금 확인 · 임무 거절 · INPUT_GAP 을 건너뜀).
+                    # 느린 화면에서도 큐가 state 로 차지 않게 (128 칸을 16 대 × 10 Hz 가 채워 1013 으로 끊던 길): 전이 값
+                    # (잠금 · STOP 세대 · 정지 확인 · 임무 결과 · 안전 까닭 …) 이 바뀐 state 만 순서 큐에 넣고 (Codex 11:22 · 11:45),
+                    # 나머지는 「최신 있음」 표시만 한다. writer 가 차례에 그때의 최신 state 를 보낸다 (오래된 연속 값은 남지 않음).
                     if 'state' not in streams:
                         continue
                     body = self.shared_screen_state(rid)
                     key = self.state_transition_key(rid, body)
-                    if peer.state_queued.get(rid) and peer.state_keys.get(rid) == key:
+                    if peer.state_keys.get(rid) != key:
+                        if self.put(peer, body):
+                            peer.state_keys[rid] = key
+                            peer.state_dirty.pop(rid, None)
                         continue
-                    if self.put(peer, body):
-                        peer.state_queued[rid] = peer.state_queued.get(rid, 0) + 1
-                        peer.state_keys[rid] = key
+                    peer.state_dirty[rid] = True
+                self.queue_state_slot(peer)
         except (WebSocketDisconnect, RuntimeError):
             return
         except Exception:

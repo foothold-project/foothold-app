@@ -206,7 +206,7 @@ def test_sendqueue_wire(client, seeded, rt, monkeypatch, scenario):
 
         assert measured['close_reason'] is None
         # 큐의 주기 state 는 로봇마다 하나 + 이 로봇의 전이 둘 (STOP 잠금 확인 · 임무 결과 사라짐) 을 넘지 않는다
-        assert measured["robots"] == 16
+        assert measured["robots"] <= 1  # 큐에는 이 로봇의 전이만
         stopped_speeds = [frame["speed"] for frame in focused_frames
                           if frame.get("latched") is True and frame.get("stop_applied") is True]
         print(json.dumps({"stopped_speeds": stopped_speeds,

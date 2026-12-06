@@ -192,8 +192,8 @@ def test_sendqueue_wire(client, seeded, rt, monkeypatch, scenario):
                 json.dumps({'robot': robot, 'reply': stop_ack, 'states': focused_frames}) + '\n')
 
         assert measured['close_reason'] is None
-        # 큐의 주기 state 는 로봇마다 하나 + 이 로봇의 전이 둘 (STOP 잠금 확인 · 임무 결과 사라짐) 을 넘지 않는다
-        assert measured['robots'] == 16 and measured['states'] <= 16 + 3, measured
+        # 큐에는 연속 state 가 없고 이 로봇의 전이 (STOP 잠금 확인 · 임무 결과 사라짐 · 해제) 만 남는다
+        assert measured['states'] <= 3 and measured['robots'] <= 1, measured
         # 사건 · 조종권 순서 그대로, 전이 state 는 그 사이 제자리에
         assert [x for x in wire if x[0] != 'state'] == [['event', 1], ['event', 2], ['lease']], wire
         confirm = ['state', 21, True, True, True, 'INPUT_GAP']

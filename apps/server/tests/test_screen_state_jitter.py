@@ -1,4 +1,5 @@
-"""관제 화면 state 합치기 · 흔들리는 장치 보고 (Codex 2 차 재현 VERIFY-SENDQUEUE2-CODEX.md 11:45 §1 을 옮긴 시험).
+"""관제 화면 state 합치기 · 흔들리는 장치 보고 (Codex 2 차 재현 VERIFY-SENDQUEUE2-CODEX.md 11:45 §1) 와
+잠금 풀린 16 대 속도 0.049 ↔ 0.051 (Codex 3 차 VERIFY-SENDQUEUE3-CODEX.md 12:19 §1, speed_jitter_events) 을 옮긴 시험.
 
 로봇 16 대가 두 틱마다 장치 OK ↔ MISSING (또는 Go2 코드 0 ↔ 2010) 을 보고하고 관제 writer 가 2 초 막혀도, 장치 상태는
 표시 값이라 로봇마다 최신 하나로 합쳐 큐가 차지 않고 (98cd801c4 는 1.5 초에 1013), 큐에 넣은 사건은 순서대로 도착한다.
@@ -32,7 +33,10 @@ def agent_sample(index, tick, scenario):
     if code_only:
         device['status_code'] = {'raw': raw_code, 'level': 'ACCEPTED' if raw_code else 'OK', 'reason': None}
     temp = 40 + tick % 3
-    return dict(state(20, stop_ref=0), latched=False, speed=0,
+    speed = 0
+    if scenario == 'speed_jitter_events':  # Codex 3 차 (12:19): 잠금 풀린 16 대 속도가 0.05 경계를 오간다
+        speed = 0.049 if ((tick + index % 2) // 2) % 2 else 0.051
+    return dict(state(20, stop_ref=0), latched=False, speed=speed,
                 battery={'soc': 80 + tick / 100},
                 robot_info={'source': 'GO2_DDS', 'attitude': {'roll': 0.0, 'pitch': 0.0},
                             'error_code': None if missing else raw_code, 'fallen': False,
@@ -43,7 +47,7 @@ def agent_sample(index, tick, scenario):
 
 
 @pytest.mark.parametrize('scenario', ['numeric_only', 'one_robot_5hz', 'fleet_5hz',
-                                      'fleet_5hz_events', 'fleet_5hz_accepted_code'])
+                                      'fleet_5hz_events', 'fleet_5hz_accepted_code', 'speed_jitter_events'])
 def test_screen_writer_jitter(client, seeded, rt, monkeypatch, scenario):
     engine = create_engine(seeded['urls']['migrate'])
     with DBSession(engine) as db:
@@ -141,11 +145,11 @@ def test_screen_writer_jitter(client, seeded, rt, monkeypatch, scenario):
                     async with asyncio.timeout(1):
                         while peer.state_sent <= sent and peer.close_reason is None:
                             await asyncio.sleep(.002)
-                    if scenario == 'fleet_5hz_events' and n in (2, 4):
+                    if scenario in ('fleet_5hz_events', 'speed_jitter_events') and n in (2, 4):
                         rt.apply([Effect('screens', fleet[0], {
                             't': 'event', 'code': 'RUN_HANDOVER_FAILED', 'data': {'probe': n},
                         })])
-                    if scenario == 'fleet_5hz_events' and n == 3:
+                    if scenario in ('fleet_5hz_events', 'speed_jitter_events') and n == 3:
                         rt.apply([rt.arbiter.announce(fleet[0])])
                     ticks.append([n, round(rt.clock() - begin, 3), peer.queue.qsize()])
                     key_counts.append(len(set(peer.state_keys.values())))
@@ -180,5 +184,5 @@ def test_screen_writer_jitter(client, seeded, rt, monkeypatch, scenario):
         print(json.dumps(measurement), flush=True)
         assert measurement['close_reason'] is None
         assert measurement['peak_queue'] <= 20, measurement
-        if scenario == 'fleet_5hz_events':
+        if scenario in ('fleet_5hz_events', 'speed_jitter_events'):
             assert delivered_markers == [2, 4], measurement
