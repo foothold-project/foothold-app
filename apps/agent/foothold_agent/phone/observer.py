@@ -471,8 +471,13 @@ class Observer:
         self.server_seq = seq
         if any(axes) and not self._voice_cmd_allowed(f):
             # 따라와 9 차 막음 1: 음성 따라가기 회전으로 볼 수 있는 cmd 는 Hub 로 보내지 않고 멈춘다 (잠그지 않음)
+            from foothold_agent.link.session import voice_follow_pending
             if h.owner is self.relay:
-                h.hold()
+                if not voice_follow_pending(h.session):
+                    h.hold()
+                else:   # 11 차: 다음 말 응답 대기 중은 멈추되 손 뗌 요구 없이 (받아들여진 「돌아」 가 응답 뒤 바로 돌게)
+                    h.session.core.intent, h.session.core.intent_t = (0., 0., 0.), -1e9
+                    h._emit(h.session.tick())
             return
         if self.goal is not None and (self.goal.active or self.goal.braking is not None):
             if not any(axes):

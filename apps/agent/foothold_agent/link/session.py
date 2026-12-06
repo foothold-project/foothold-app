@@ -45,6 +45,13 @@ def voice_follow_request(session, command, now=time.monotonic):
                             if command == 'follow' else None)
 
 
+def voice_follow_pending(session):
+    """다음 음성 명령의 서버 응답을 기다리는 중 (따라와 11 차): 막은 틀은 버리기만 하고 손 뗌을 다시 요구하지 않는다.
+    받아들여진 「돌아」 의 첫 틀이 응답보다 먼저 와도 응답 뒤 바로 움직이게."""
+    window = getattr(session, 'voice_follow', None)
+    return window is not None and window.get('pending', False)
+
+
 def voice_follow_unmarked(session, frame, *, by_user=False, now=time.monotonic):
     """표시 없는 이 비영 cmd 가 에이전트가 보낸 「따라와」 의 이동일 수 있으면 True (움직이지 않음).
 
@@ -1003,7 +1010,10 @@ class Session:
                     # 음성 몫 이동 cmd 에 출처 표시가 없거나 따라가기 표식이 지금 것이 아니다 (옛 서버와 섞임 ·
                     # 따라와 8 차 막음 2): 돌지 않고 지금 입력을 버린다. 다음 비영은 새 손 뗌(0) 뒤에만.
                     self._event("VOICE_CMD_UNMARKED", voice=frame.get("voice") if isinstance(frame.get("voice"), str) else None)
-                    self.core._void()
+                    if not voice_follow_pending(self):
+                        self.core._void()
+                    else:
+                        self.core.intent, self.core.intent_t = Z, -1e9   # 응답 대기 중: 멈추되 손 뗌 요구는 걸지 않는다
                 else:
                     # Only a new, authorized operator frame can re-arm after takeover.
                     # Repeated telemetry, timeout zeros and executor samples cannot.

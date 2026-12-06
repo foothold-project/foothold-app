@@ -21,7 +21,7 @@ STALL_SECONDS = 12.
 RETRY_SECONDS = 1.
 REPORT_SECONDS = 30.
 DELAY_WINDOW = 50  # 전달 늦음을 견줄 최근 표본 수 (약 10 초)
-FENCE_SETTLE_S = .5  # 따라와 10 차: 표식 뒤 이만큼 지나 받은 표본만 표식 (센서 시계가 빨라도 그 전 촬영은 못 지남)
+FENCE_SETTLE_S = .5  # 따라와 10 · 11 차: 가장 빠른 전달 지연의 상한으로 본다 (센서 시계가 빨라도 그 전 촬영은 못 지남)
 LOG = logging.getLogger(__name__)
 
 READ_ERROR = '뎁스 영상을 읽을 수 없어 다시 연결하고 있습니다'
@@ -194,12 +194,15 @@ class Source:
                                         # 따라가기에 쓰지 않음), 센서 시각 자체가 표식을 낸 때 (벽시계) 보다 뒤여야 하며 (일정한
                                         # 전달 지연도 막음), 앞 표본과 견준 늦음을 빼도 뒤여야 한다. 견줄 앞 표본이 없으면 기다린다.
                                         # 센서 시계가 이 기계보다 빠르면 (10 차 +400 ms) 센서 시각만으로는 표식 전 촬영을 못 가린다:
-                                        # 이 기계 시계로 표식 뒤 FENCE_SETTLE_S 넘게 지나 받은 것만 (그보다 오래 걸린 전달은 미확인).
+                                        # 이 기계 시계로, 앞 표본과 견준 늦음과 FENCE_SETTLE_S (가장 빠른 전달의 상한으로 둔 값) 를
+                                        # 함께 빼도 표식 뒤인 것만 (11 차: 늦음 0.29 s 로 0.6 s 뒤 받은 표식 전 표본을 막음).
+                                        # 센서 시각도 FENCE_SETTLE_S 를 빼고 표식 뒤여야 한다 (센서 시계가 이만큼 빨라도 지킴).
+                                        # 시계가 FENCE_SETTLE_S 넘게 빠르고 동시에 가장 빠른 전달도 그보다 늘 느린 장비는 미확인.
                                         fence_wall = self.wall() - (self.now() - fenced[1]) if fenced is not None else None
                                         if (fenced is not None and self.follow_capture() == fenced and marker
-                                                and marker / 1e9 > fence_wall
-                                                and late is not None and received - late > fenced[1]
-                                                and received - fenced[1] >= FENCE_SETTLE_S):
+                                                and marker / 1e9 - FENCE_SETTLE_S > fence_wall
+                                                and late is not None
+                                                and received - late - FENCE_SETTLE_S > fenced[1]):
                                             frame['follow_fence'] = fenced[0]
                                         self.latest = received, frame, payload
                                         last_displayed = received

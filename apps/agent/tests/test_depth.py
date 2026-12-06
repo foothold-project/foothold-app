@@ -568,9 +568,9 @@ def test_dds_depth_with_steady_delay_is_judged_by_capture_time():
     fence, seen = late_dds([('sample', steady), ('sample', steady), ('fence', None), ('empty', None),
                             ('sample', before)])
     assert fence not in seen
-    fence, seen = late_dds([('sample', steady), ('sample', steady), ('fence', None), ('empty', None),
-                            ('sample', steady), ('sample', steady), ('sample', steady)])
-    assert seen[-1] == fence   # 표식 뒤에 찍힌 표본은 같은 지연이어도 표식을 받는다
+    fence, seen = late_dds([('sample', steady), ('sample', steady), ('fence', None), ('empty', None)]
+                           + [('sample', steady)] * 6)
+    assert seen[-1] == fence   # 표식 뒤에 찍힌 표본은 같은 지연이어도 표식을 받는다 (11 차: 센서 시각 0.5 s 여유 뒤)
 
 
 def test_dds_depth_with_fast_sensor_clock_does_not_fence_a_sample_from_before():
@@ -584,6 +584,59 @@ def test_dds_depth_with_fast_sensor_clock_does_not_fence_a_sample_from_before():
     fence, seen = late_dds([('sample', skew), ('sample', skew), ('fence', None), ('empty', None),
                             ('sample', skew), ('sample', skew), ('sample', skew), ('sample', skew)])
     assert seen[-1] == fence   # 표식 뒤에 찍혀 충분히 지나 받은 표본은 표식을 받는다
+
+
+def codex11_dds(before_ms, elapsed):
+    """VERIFY-FOLLOWME11-CODEX delayed_reader_depth (ahead_delayed_dds · ahead_prehandover_early_dds) 그대로:
+    센서 시계 +400 ms, 표식 before_ms 전 촬영 표본이 표식 뒤 elapsed 초에 도착. 표식이 붙었으면 True."""
+    from datetime import timedelta
+
+    issued = 100.
+    issued_wall = datetime.now(timezone.utc)
+    shot_time = issued_wall - timedelta(milliseconds=before_ms)
+    source_clock = [issued]
+    msg = raw()
+    rows = image_topics(endpoints(('rt/custom/depth', IMAGE)))
+    reads = []
+    shift = timedelta(milliseconds=400)
+
+    def stamped(shot):
+        n = int(shot.timestamp() * 1e9)
+        msg.header.stamp.sec, msg.header.stamp.nanosec = divmod(n, 10**9)
+        return msg
+
+    def take():
+        reads.append(source_clock[0] - issued)
+        if len(reads) == 1:
+            return [stamped(shot_time - timedelta(seconds=elapsed) + shift)]
+        if len(reads) == 2:
+            return []
+        return [stamped(shot_time + shift)]
+
+    source = Source(NS(robot=str(uuid4())), now=lambda: source_clock[0], participant=lambda: 'shared',
+                    discovery=lambda _: NS(poll=lambda: rows, close=lambda: None),
+                    images=lambda *_: NS(take=take, close=lambda: None))
+    fence = str(uuid4())
+    source.follow_capture = lambda: (fence, issued)
+    source.wall = lambda: issued_wall.timestamp() + (source_clock[0] - issued)
+    captured = []
+
+    def advance(dt):
+        if source.seq >= 2:
+            captured.append(source.sample('depth')[1])
+            source.close()
+        source_clock[0] += .3 if elapsed > .5 else dt
+
+    source.closing.wait = advance
+    source.run()
+    depth, = captured
+    return depth.get('follow_fence') == fence
+
+
+@pytest.mark.parametrize('before_ms, elapsed', [(112.7, .60), (161.3, .40)])
+def test_codex11_prehandover_depth_past_the_half_second_gets_no_fence(before_ms, elapsed):
+    # 11 차 막음 2: 표식 112.7 ms 전 촬영 · 표식 600 ms 뒤 수신 (센서 +400 ms) 표본이 표식을 받아 앞 2.41 m 목표가 났다
+    assert not codex11_dds(before_ms, elapsed)
 
 
 def test_dds_depth_proof_excludes_cached_sample_and_read_being_replaced():

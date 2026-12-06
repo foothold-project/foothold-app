@@ -1150,6 +1150,49 @@ def test_refused_next_voice_command_keeps_the_follow_window(g, voice_user, reply
     assert g.session.core.out == (0., 0., 0.)
 
 
+@pytest.mark.parametrize('voice_user', [True, False])
+def test_old_follow_turn_while_next_command_awaits_refusal_never_moves(g, voice_user):
+    # 따라와 11 차 막음 1: 「돌아」 의 거절 응답 (240 ms 늦음) 을 기다리는 동안 들어온 옛 회전 틀 7 개 중 6 개가 −0.50 rad/s
+    from foothold_agent.voice.actor import follow_aware
+
+    moved = []
+
+    def server(command, transcript, **_):
+        if command == 'follow':
+            return {'delivered': True, 'reason': 'voice'}
+        neutral(g)
+        moved.extend(voice_turns(g, n=7, voice_user=voice_user))   # 응답 전 (스레드에서 HTTP 를 기다리는 동안)
+        return {'delivered': False, 'reason': 'refused'}
+
+    forward = follow_aware(g.session, server)
+    forward('follow', '따라와')
+    g.session.voice_follow['before'] = 'lease-held-before-follow'
+    forward('turn_left', '돌아')
+    assert moved == []
+    assert voice_turns(g, voice_user=voice_user) == []   # 거절 뒤에도 그대로
+    assert g.session.core.out == (0., 0., 0.)
+
+
+def test_accepted_next_command_moves_right_after_the_reply(g):
+    # 11 차: 응답 대기 중 버린 「돌아」 첫 틀이 손 뗌을 다시 요구하지 않아, 받아들여진 뒤 바로 돈다
+    from foothold_agent.voice.actor import follow_aware
+
+    early = []
+
+    def server(command, transcript, **_):
+        if command != 'follow':
+            neutral(g)
+            early.extend(voice_turns(g, n=3, voice_user=False))
+        return {'delivered': True, 'reason': 'voice'}
+
+    forward = follow_aware(g.session, server)
+    forward('follow', '따라와')
+    g.session.voice_follow['before'] = 'lease-held-before-follow'
+    forward('turn_left', '돌아')
+    assert early == [] and g.session.voice_follow is None
+    assert voice_turns(g, voice_user=False)
+
+
 def test_follow_window_outlives_the_old_server_follow_limit(g):
     # 10 차: 창 600 s 가 지나면 6 차 서버의 따라가기 (상한 900 s) 회전이 다시 돌았다
     from foothold_agent.link.session import VOICE_FOLLOW_MAX_S

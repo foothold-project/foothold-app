@@ -396,3 +396,46 @@ def test_app_lease_after_voice_follow_on_simulation_moves(h):
     assert server_cmd(h, [.5, 0, 0]) == [.5, 0, 0]
     # 같은 창이 열린 채로도 음성 주인의 표시 없는 회전은 Observer 가 막는다
     assert server_cmd(h, [0, 0, -.5], user=VOICE) == list(Z)
+
+
+def test_old_follow_turn_on_simulation_while_next_command_awaits_refusal(h):
+    # 따라와 11 차 막음 1: 응답 대기 중 음성 주인 회전 틀이 MuJoCo 에서 −0.50 rad/s 까지 나왔다
+    from foothold_agent.voice.actor import follow_aware
+
+    outs = []
+
+    def server(command, transcript, **_):
+        if command == 'follow':
+            return {'delivered': True}
+        outs.append(server_cmd(h, Z))
+        outs.extend(server_cmd(h, [0, 0, -.5]) for _ in range(7))
+        return {'delivered': False, 'reason': 'refused'}
+
+    forward = follow_aware(h.hub.session, server)
+    forward('follow', '따라와')
+    h.user = VOICE
+    server_lease(h)
+    assert server_cmd(h, Z) == list(Z)
+    forward('turn_left', '돌아')
+    assert all(o == list(Z) for o in outs)
+    assert server_cmd(h, [0, 0, -.5]) == list(Z)
+
+
+def test_accepted_turn_on_simulation_moves_right_after_the_reply(h):
+    from foothold_agent.voice.actor import follow_aware
+
+    outs = []
+
+    def server(command, transcript, **_):
+        if command != 'follow':
+            outs.append(server_cmd(h, Z))
+            outs.append(server_cmd(h, [0, 0, .5]))
+        return {'delivered': True}
+
+    forward = follow_aware(h.hub.session, server)
+    forward('follow', '따라와')
+    h.user = VOICE
+    server_lease(h)
+    forward('turn_left', '돌아')
+    assert outs == [list(Z), list(Z)]
+    assert server_cmd(h, [0, 0, .5]) == [0, 0, .5]

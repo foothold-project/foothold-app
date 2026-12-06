@@ -198,26 +198,34 @@ def gait_cues(session):
 def follow_aware(session, forward):
     """서버로 보내는 음성 몸 명령을 세션에 알린다 (따라와 9 차 막음 1 · link.session.voice_follow_request).
     「따라와」 가 전달되지 않았으면 창을 닫는다. 보내다 오류가 나면 서버가 시작했을 수 있어 창을 둔다.
-    다른 명령이 전달되지 않으면 (거절 · 오류) 앞 「따라와」 창을 그대로 되살린다 (10 차)."""
+    다른 명령은 서버가 받았다고 답한 뒤에만 창을 닫는다 (거절 · 오류면 그대로 · 10 · 11 차)."""
     if forward is None:
         return None
     from foothold_agent.link.session import voice_follow_request
 
     def call(command, transcript, **amount):
         window = getattr(session, 'voice_follow', None)
-        voice_follow_request(session, command)
+        if command == 'follow' or window is None:
+            voice_follow_request(session, command)
+        else:
+            # 따라와 11 차 막음 1: 다음 말의 응답을 기다리는 동안에도 앞 「따라와」 회전은 이어질 수 있다 (옛 서버가
+            # 거절하면 그대로 돈다). 응답 전까지 창을 연 채 두고, 그동안 버린 틀은 손 뗌 요구 없이 버린다 (pending)
+            window['pending'] = True
         try:
             reply = forward(command, transcript, **amount)
         except BaseException:
-            if command != 'follow' and window is not None:
-                session.voice_follow = window   # 보내다 오류: 서버가 받았는지 모르니 앞 「따라와」 창을 둔다
+            if window is not None and command != 'follow':
+                window.pop('pending', None)   # 보내다 오류: 서버가 받았는지 모르니 앞 「따라와」 창을 둔다
             raise
         delivered = isinstance(reply, dict) and reply.get('delivered')
-        if command == 'follow' and not delivered:
-            voice_follow_request(session, None)
-        elif command != 'follow' and not delivered and window is not None:
-            # 따라와 10 차 막음 1: 서버가 다음 말을 거절하면 (refused 등) 앞 「따라와」 가 계속 돈다. 창을 되살린다
-            session.voice_follow = window
+        if command == 'follow':
+            if not delivered:
+                voice_follow_request(session, None)
+        elif window is not None:
+            if delivered and getattr(session, 'voice_follow', None) is window:
+                session.voice_follow = None    # 서버가 다음 말을 받음: 따라가기가 끝났으니 창을 닫는다
+            else:
+                window.pop('pending', None)   # 거절 (10 차): 앞 「따라와」 가 계속 돈다, 창 그대로
         return reply
     call.__wrapped__ = forward   # 서버로 보내는 원래 함수 (Relay.command)
     return call
