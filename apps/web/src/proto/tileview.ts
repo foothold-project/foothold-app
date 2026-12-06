@@ -35,6 +35,12 @@ export type TileModel = { key: string; get: () => Promise<THREE.Object3D> };
 /** 판 모형 기억(PERF-8830-1447 · 12/06): 최근 MODEL_IDLE_MS 안에 그린 모형은 버리지 않는다. 관제 벽에 모형 판(2 층 · 지붕 · 공동구 · 해외 · 무너진 집)이
  *  셋 넘게 올라오면 옛 한도 2 개에서 칸마다 서로 밀어내 배경이 비고(깜빡임) 모형을 다시 받고 다시 풀었다. 그보다 오래 안 그린 것만 MODEL_KEEP 개 넘을 때 버림 */
 export const MODEL_KEEP = 2, MODEL_IDLE_MS = 10_000;
+/** 받은 판 모형 무리를 떼고 지오메트리 · 재질을 푼다 */
+function freeModel(x: THREE.Object3D | null | undefined) {
+  if (!x) return;
+  if (x.parent) x.parent.remove(x);
+  x.traverse((n) => { const me = n as THREE.Mesh; me.geometry?.dispose(); ([] as THREE.Material[]).concat(me.material ?? []).forEach((mt) => mt.dispose()); });
+}
 /** 버릴 모형 key: 오래 안 그린 것부터, 방금 받은 것(keep) · 최근 그린 것은 빼고, 남는 수가 max 이하가 될 때까지 */
 export function modelsToDrop(used: ReadonlyMap<string, number>, keep: string, at: number, max = MODEL_KEEP, idle = MODEL_IDLE_MS): string[] {
   const out: string[] = [];
@@ -361,6 +367,7 @@ class Tiles {
   }
   /** 판 모형(TileModel.key → 받은 무리 · null = 받는 중) */ private models = new Map<string, THREE.Object3D | null>();
   /** 판 모형 key → 마지막으로 그 모형을 그린 시각(performance.now) */ private modelUsed = new Map<string, number>();
+  /** 판 모형 key → 지금 받는 요청 표(늦게 끝난 옛 요청을 가림) */ private modelLoads = new Map<string, object>();
   /** 칸이 쓸 현장: 모형이 있으면 그 판 모형, 없으면 공장 현장(처음 부를 때 받음) */
   private siteFor(m: TileModel | null | undefined): THREE.Object3D | null {
     if (!m) {
@@ -370,14 +377,18 @@ class Tiles {
     this.modelUsed.set(m.key, performance.now());
     if (!this.models.has(m.key)) {
       this.models.set(m.key, null);
+      const load = {}; this.modelLoads.set(m.key, load);
+      // 받는 사이 그 key 가 정리(modelsToDrop)로 빠졌거나 다시 요청됐으면 늦게 온 무리는 넣지 않고 바로 푼다(VERIFY-PERF-8830-CODEX 막음: 추적 밖 모형이 쌓임)
+      const mine = () => this.modelLoads.get(m.key) === load && this.models.get(m.key) === null;
       m.get().then((o) => {
+        if (!mine()) { freeModel(o); return; }
+        this.modelLoads.delete(m.key);
         this.models.set(m.key, o);
         for (const k of modelsToDrop(this.modelUsed, m.key, performance.now())) {
           const x = this.models.get(k);
-          this.models.delete(k); this.modelUsed.delete(k); if (x && x.parent) x.parent.remove(x);
-          x?.traverse((n) => { const me = n as THREE.Mesh; me.geometry?.dispose(); ([] as THREE.Material[]).concat(me.material ?? []).forEach((mt) => mt.dispose()); });
+          this.models.delete(k); this.modelUsed.delete(k); this.modelLoads.delete(k); freeModel(x);
         }
-      }, () => { this.models.delete(m.key); this.modelUsed.delete(m.key); });   // 실패는 기억하지 않음(다음 틀에 다시)
+      }, () => { if (mine()) { this.models.delete(m.key); this.modelUsed.delete(m.key); this.modelLoads.delete(m.key); } });   // 실패는 기억하지 않음(다음 틀에 다시)
     }
     return this.models.get(m.key) ?? null;
   }
