@@ -11,11 +11,11 @@ export function splatKey(v: MapVersion | null) {
 
 type Status = 'off' | 'loading' | 'ready' | 'failed';
 
-/** start = 처음부터 켬: 로봇 탭 조종 「지도」 칸은 스캔 지도에 3DGS 가 있으면 그것이 기본 배경(팀장 12/06 15:27 · 실제 디지털 트윈). 지도 탭은 지금처럼 단추로 */
+/** 지도 탭 · 로봇 탭 지도 칸 모두 기본 끔, 「실사 표면」 단추로만 켬 (조정 12/06 18:39 · 지금 3DGS 질로는 기본 화면이 아님) */
 /** onBytes = 그리기를 부르는 쪽에 맡김(로봇 탭 실기 지도 칸: 받은 3DGS 를 Go2 뒤 2 m 3D 보기에 지도 → 오돔으로 맞춰 깐다 · 팀장 12/06 17:04). 끄거나 바뀌면 null */
-export function MapSplat({ version, start = false, onBytes }: { version: string; start?: boolean; onBytes?: (bytes: ArrayBuffer | null) => void }) {
+export function MapSplat({ version, onBytes }: { version: string; onBytes?: (bytes: ArrayBuffer | null) => void }) {
   const en = useLang() === 'en', canvas = useRef<HTMLCanvasElement>(null);
-  const [status, setStatus] = useState<Status>(start ? 'loading' : 'off');
+  const [status, setStatus] = useState<Status>('off');
   const on = status === 'loading' || status === 'ready';
   const give = useRef(onBytes); give.current = onBytes;
   const handed = !!onBytes;

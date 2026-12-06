@@ -565,7 +565,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect(text($('[data-u4-loc]'))).toBe('위치 추정 켜짐');
   });
 
-  it('A18 · 실기 · 3DGS가 게시된 판에서 지도 크게 열면 그 3DGS 를 깐 Go2 뒤 2 m 3D 보기가 기본 (팀장 12/06 17:04) · 단추로 끄면 지도', async () => {
+  it('A18 · 실기 · 3DGS가 게시된 판: 기본은 지금 지도 (조정 12/06 18:39) · 「실사 표면」 을 켜면 그 3DGS 를 깐 Go2 뒤 2 m 3D 보기 · 끄면 지도', async () => {
     const version = { ...V, splat_sha256: 'a'.repeat(64) };
     const bytes = new ArrayBuffer(32), get = vi.spyOn(api, 'splat').mockResolvedValue(bytes);
     spies.push(get);
@@ -575,6 +575,10 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     await flush();
     expect($('[data-u4-splat-toggle]')).toBeNull();
     toMain('map');
+    expect($('[data-u4-splat-toggle]')?.getAttribute('aria-pressed')).toBe('false');   // 기본 끔 = 지금 승인 지도
+    expect($('[data-u4-map="v1"]')).not.toBeNull();
+    expect(get).not.toHaveBeenCalled();
+    click($('[data-u4-splat-toggle]')!);
     expect($('[data-u4-splat-toggle]')?.getAttribute('aria-pressed')).toBe('true');
     expect($('canvas[data-u4-splat]')).toBeNull();   // 실기는 따로 위에서 본 판이 아니라 3D 보기 안에 깜
     await flush();
@@ -628,7 +632,9 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     mount('u-park', withRun()); serve('r7');   // 지도 보기는 임무 중에만(W48 팀장 11:02)
     act(() => { push('r7', { location: LOC }); });
     await flush();
-    toMain('map');   // 3DGS 기본 켬 → 받기 실패
+    toMain('map');
+    expect(get).not.toHaveBeenCalled();   // 기본 끔
+    click($('[data-u4-splat-toggle]')!);   // 켬 → 받기 실패
     await flush();
     const toggle = $('[data-u4-splat-toggle]')!;
     expect($('[data-u4-map="v1"]')).not.toBeNull();
