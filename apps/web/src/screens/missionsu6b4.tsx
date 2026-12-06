@@ -192,7 +192,7 @@ export function PreSide({ robot, scen, slot, user, cancel, close, place, all = [
     <div className="row" style={{ justifyContent: 'space-between' }}><div className="lab">{giving ? '임무 넘기기' : '시작 전 점검 · 시뮬 · 데모 · 실기 같음'}</div>
       {!started && !g.on && Date.parse(slot.end) > Date.now() && <button type="button" className="lab u6-link" onClick={() => setGiving((v) => !v)} data-handover-open>{giving ? '‹ 점검으로' : '다른 로봇에게 넘기기 ›'}</button>}</div>
     {giving ? <Handover robot={robot} scen={scen} slot={slot} cancel={cancel} done={(to) => { setGiving(false); onHanded?.(`${robot.name} 의 「${name}」 ${hm(slot.start)}~${hm(slot.end)} 을 ${to} 에게 넘겼습니다.`); close(); }} /> : <>
-    <div className="ttl u6-schedule-name row" style={{ marginTop: '4px', gap: '8px' }}><Code c={code} /><span translate="no">{title} · <span data-scheduled-robot={robot.id}>{robot.name}</span></span></div>
+    <div className="ttl u6-schedule-name row" style={{ marginTop: '4px', gap: '8px' }}><Code c={code} /><span>{title} · <span translate="no" data-scheduled-robot={robot.id}>{robot.name}</span></span></div>
     <div className="lab num" style={{ marginTop: '4px' }}>{hm(slot.start)} ~ {hm(slot.end)}{slot.gait ? ` · ${({ classic: 'Classic', sport: 'Sports', start: 'START', ame2: 'AME-2' } as Record<string, string>)[slot.gait]}` : ''}</div>
     <div style={{ marginTop: '10px' }}>{rows.map((r, i) => <div key={r.key} className="ck u6-ck2" data-ck={r.key} data-ok={r.ok ?? 'wait'}>
       <span className={`o${r.ok ? '' : ' w'}${r.ok == null ? ' n' : ''}`}>{r.ok ? <Ic d={IC.check} /> : r.ok == null ? <b className="num">{i + 1}</b> : '!'}</span>

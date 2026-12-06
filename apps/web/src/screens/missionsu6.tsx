@@ -751,7 +751,7 @@ function Side({ x, robots, p, slot, ins, insRobot, m, pickScen, cancelIns, rehea
     {ins ? <>
       <div className="lab" style={{ margin: '14px 0 8px' }}>이 빈 시간에 들어가는 임무</div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }} aria-label="들어가는 임무">{fit.map(({ y, d }) => { const c2 = nameIn(m.nm(y), m.list.map(m.nm)), on = y.id === x?.id;
-        return <button key={y.id} type="button" className={`rob${on ? ' on' : ''}`} aria-pressed={on} onClick={() => pickScen(y.id)} data-fit={y.id}><Code c={c2.code} /><span className="u6-ellip">{c2.title}{c2.area && !c2.title.includes(' · ') ? ` · ${c2.area.split(' · ')[0]}` : ''}</span><span className="r num">{d} 분</span></button>; })}
+        return <button key={y.id} type="button" className={`rob${on ? ' on' : ''}`} aria-pressed={on} onClick={() => pickScen(y.id)} data-fit={y.id}><Code c={c2.code} /><span className="u6-ellip">{`${c2.title}${c2.area && !c2.title.includes(' · ') ? ` · ${c2.area.split(' · ')[0]}` : ''}`}</span><span className="r num">{d} 분</span></button>; })}
         {!fit.length && <Why>더 긴 빈 곳을 누르면 들어가는 임무가 보입니다.</Why>}</div>
       {m.list.length > fit.length && fit.length > 0 && <div className="lab" style={{ marginTop: '6px' }}>{`더 긴 임무 ${m.list.length - fit.length} 개는 목록에서 끌어 놓으면 들어가는지 봅니다`}</div>}
     </> : grid && !slot ? <TimeGrid p={p} robotName={robots.find((r) => r.id === p.rid)?.name} busy={(p.slots ?? []).filter((y) => y.robot_id === p.rid)} close={() => setGrid(false)} /> : <>

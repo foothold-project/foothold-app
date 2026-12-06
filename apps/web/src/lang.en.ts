@@ -49,6 +49,9 @@ export const EN_MAP: Record<string, string> = {
   '스캔 테스트': 'Scan Test',
 };
 export const EN: Record<string, string> = {
+  // 임무 탭 빈 일정 칸 · 시작 전 점검 (장부 v2 N8 · Codex 03:38 검수 화면 경로)
+  '새로 넣기': 'Add new', '새로 넣기 · 빈 곳을 누르거나 임무를 끌어 놓음': 'Add new · tap an empty slot or drop a mission', '들어가는 임무': 'Missions that fit',
+  '다른 로봇에게 넘기기 ›': 'Hand over to another robot ›', '‹ 점검으로': '‹ Back to checks', '배정 · 지도 판': 'Assignment · map version', '지금 시작': 'Start now',
   ...EN_MAP,
   // 혼잡 시간 기본 이름(서버 shift.py 정본 busy_hours): 영어 판에서 한글로 남음(FIX-LIST 다듬기 38 · S56)
   '아침 교대': 'Morning shift change', '출근 집중': 'Morning rush', '점심 집중': 'Lunch rush', '저녁 교대': 'Evening shift change',
@@ -2566,7 +2569,8 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^출입 금지 (\d+) 곳$/, (m) => `${m[1]} no-entry zones`],
   [/^로봇 일정을 받지 못했습니다\. (.+)$/, (m) => `Could not load robot schedules. ${part(m[1])}`],
   [/^접근 금지 구역을 지납니다\((\d+) 곳\)\. 지점을 옮기세요\.$/, (m) => `Crosses no-go zones (${m[1]}). Move the points.`],
-  [/^(.+) 할 일$/, (m) => `${m[1]} tasks`],
+  [/^(.+) 일정에 넣기$/, (m) => `Add to ${m[1]} schedule`],   // 빈 일정 칸 단추(로봇 이름 그대로 · N8 03:39)
+  [/^(.+) 할 일$/, (m) => `${JOIN.test(m[1]) ? placeOne(m[1]) : missionPiece(m[1]) ?? m[1]} tasks`],   // 임무 이름도 영어로(N8 Codex 03:38 · 할 일 목록 aria)
   [/^방금 넣은 「(.+)」 까지 더하면$/, (m) => `Including the just-added ${part(m[1])},`],
   [/^배터리 (\d+) %$/, (m) => `Battery ${m[1]} %`],
   [/^첫 지점과 ([\d.]+) m$/, (m) => `${m[1]} m from the first point`],
@@ -2590,7 +2594,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(.+) ~ 끝나지 않음$/, (m) => `${m[1]} ~ not finished`],
   [/^시나리오를 마쳤습니다 · 지점 (\d+)\/(\d+)$/, (m) => `Scenario finished · point ${m[1]}/${m[2]}`],
   [/^시작 전 준비 단계에서 끝나 서버 기록에 남지 않았습니다\(기록되지 않은 (실패|실행)\) · 기록 탭에서 찾을 수 없습니다\.$/, (m) => `It ended in preparation before starting, so the server has no record (unrecorded ${m[1] === '실패' ? 'failure' : 'run'}) · it cannot be found in the History tab.`],
-  [/^(.+) 경로 · (.+)$/, (m) => `${part(m[1])} route · ${placeEn(m[2]) !== m[2] ? placeEn(m[2]) : m[2].split(' · ').map((x) => placeEn(x)).join(' · ')}`],   // 뒤 층 조각도 지도 이름 길로(Codex 재검증 07:41 · M17)
+  [/^(.+) 경로 · (.+)$/, (m) => `${placeOne(m[1])} route · ${placeEn(m[2]) !== m[2] ? placeEn(m[2]) : m[2].split(' · ').map((x) => placeEn(x)).join(' · ')}`],   // 뒤 층 조각도 지도 이름 길로(Codex 재검증 07:41 · M17)
   [/^(.+) (시뮬|실제) · 지금 자리$/, (m) => `${m[1]} ${m[2] === '시뮬' ? 'sim' : 'real'} · current position`],
   [/^서버 · 로봇(?: (\d+) ms)?$/, (m) => `Server · robot${m[1] ? ' ' + m[1] + ' ms' : ''}`],
   [/^오늘 (\d+) 번 · (.+)$/, (m) => `${m[1]} today · ${m[2]}`],
