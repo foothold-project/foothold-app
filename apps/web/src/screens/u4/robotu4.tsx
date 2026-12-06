@@ -552,13 +552,10 @@ export const SrcTag = ({ v }: { v: 'lidar' | 'depth' | 'rgb' }) => <span classNa
  *  누적은 robotu4 useLidarAccum(로봇 단위 · lidaracc) 하나를 두 칸이 같이 쓴다 */
 /** 작은 칸 크기(u4.css .views .small 248 × 150) — 큰 칸이 이 칸과 같은 그림이 되게(lidar3d likeView) */
 export const SMALL_PANE = [248, 150] as const;
-/** goal = 우클릭 · 길게 누름 목표점 · 앞 / 뒤 한 단추 = 가운데 3D(RearCam)와 같은 단추 · 같은 자리(위 가운데 · 조정 19:23) · 같은 규칙(팀장 12/03 18:56 · 19:13 「앱 안 3D 공간 조작은 모두 같게」 · 큰 칸 · 작은 칸 둘 다).
- *  단추를 누르면 그 쪽 기본 시점(뒤 2 m · 앞 2 m)으로 날아가며 끌기 · 휠 몫을 풂(lidar3d front). 작은 칸에서 눌러도 칸 맞바꿈은 하지 않음 */
+/** goal = 우클릭 · 길게 누름 목표점(팀장 12/03 18:56 · 19:13 「앱 안 3D 공간 조작은 모두 같게」 · 큰 칸 · 작은 칸 둘 다). 시점은 뒤 2 m 하나(앞 / 뒤 단추 없음) */
 function Lidar({ feed, compact = false, sim = false, go2 = null, same = false, goal, splat = null, wire = null }: { feed: DriveFeed; compact?: boolean; sim?: boolean; /** 배경 카메라 3DGS(지도 없는 실기 지도 칸 · livesplat.ts) */ splat?: ArrayBuffer | null; /** 그 위 실시간 메시 선틀(useLiveMesh) */ wire?: ArrayBuffer | null; /** 받은 관절 · 기울기(W61 · 라이다 속 모형도 실제 자세) */ go2?: Go2Pose; same?: boolean; goal?: (p: { fwd: number; left: number } | null) => void }) {
-  const [front, setFront] = useState(false);
-  return <><LidarMap feed={feed} go2={go2} real={!sim} empty="" bare compact={compact} rear={false} wide={!compact && !same} like={same ? SMALL_PANE : undefined} goal={goal} front={front} splat={splat} wire={wire} />
-    <button type="button" className="g dk tag simtag vbtn" style={{ pointerEvents: 'auto', cursor: 'pointer', fontFamily: 'inherit', ...(compact ? { left: '50%', top: 7, right: 'auto', bottom: 'auto', transform: 'translateX(-50%)' } : {}) }} data-u4-lidar-side={front ? 'front' : 'back'} aria-pressed={front} aria-label={sideAria(front)}
-      onClick={(e) => { e.stopPropagation(); setFront((x) => !x); e.currentTarget.blur(); }}>{SWAP_IC}{sideLabel(front)}</button></>;   // 「뒤 2 m」 칩 대신 앞 / 뒤 한 단추(APPROVED-SIAN 15 · W180) · 점이 없으면 점 없는 판(바닥 · 모형) 그대로 · 글 없음(W171)
+  // 앞 / 뒤 단추 뺌(팀장 12/03 21:04 · 12/05 15:39 · 12/06 15:27 「뒤보기 필요 없음」): 라이다 큰 칸 · 작은 칸 · 지도 칸 모두 기본 뒤 2 m 하나. 끌기 · 휠 · 우클릭 목표는 그대로
+  return <LidarMap feed={feed} go2={go2} real={!sim} empty="" bare compact={compact} rear={false} wide={!compact && !same} like={same ? SMALL_PANE : undefined} goal={goal} front={false} splat={splat} wire={wire} />;
 }
 
 /** 시뮬 시점 칸: 렌더러 하나(simcam)에 붙여 서버 위치에서 본 현장을 그린다. 못 그리면 「카메라 신호 없음 · 까닭」 */

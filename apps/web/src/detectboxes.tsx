@@ -58,7 +58,7 @@ export function useDetect(robot: string, on: boolean): Detect | null {
 export const boxText = (b: DetectBox) => { const n = b.follow ? `따라가는 ${b.label}` : b.label; return b.m != null ? `${n} · ${b.m.toFixed(1)} m` : n; };
 
 /** 글 폭 어림 (한글 1 em · 그 밖 0.6 em) */
-const textEm = (t: string) => [...t].reduce((s, c) => s + (c.charCodeAt(0) > 0x2000 ? 1 : 0.6), 0);
+const textEm = (t: string) => [...t].reduce((s, c) => s + (c.charCodeAt(0) > 0x2000 ? 1 : c === ' ' || c === '·' || c === '.' ? 0.3 : 0.6), 0);
 /** 그림의 object-fit → SVG 맞춤. cover = 칸을 덮고 넘치는 쪽 잘림(slice), 그 밖(contain · 없음) = 칸 안에 다 보임(meet) */
 export const aspectOf = (fit: string) => (fit === 'cover' ? 'xMidYMid slice' : 'xMidYMid meet');
 /** 같은 칸에서 박스 앞에 그린 카메라 그림(DriveView img · WebRTC video) */
@@ -67,7 +67,10 @@ const mediaOf = (svg: SVGSVGElement) => svg.parentElement?.querySelector<HTMLEle
 export const AVOID = '[data-u4-zbar], [data-u4-camtag], [data-cam-inset], [data-detect-avoid]';
 type Box4 = { x0: number; y0: number; x1: number; y1: number };
 /** 이름표가 놓일 판: vis = 화면에 실제로 보이는 그림 범위, avoid = 겹치는 칸 위 겹 (둘 다 그림 좌표) */
-export type TagRoom = { vis: Box4; avoid: Box4[] };
+export type TagRoom = { vis: Box4; avoid: Box4[]; /** 그림 1 단위가 화면에서 몇 px 인지 (cover 로 키우면 1 보다 큼) */ k?: number };
+/** 이름표 글 크기 = 화면 px 고정 (팀장 12/06 15:27: 「병 · 1.6 m」 가 그림과 함께 커져 주행을 가림 · 옛 값 그림 높이의 4.5 %). 그림 단위로는 TAG_PX / k */
+export const TAG_PX = 12;
+export const tagFont = (h: number, k?: number) => (k && k > 0 ? TAG_PX / k : Math.max(TAG_PX, h * 0.03));
 const meets = (a: Box4, b: Box4) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
 /** 이름표 자리 (Codex final5 · 팀장: 보기 단추 줄 뒤에 가려 읽을 수 없었음). 박스 위 → 박스 안 위 → 박스 안 아래 → 박스 아래 차례로,
  *  보이는 범위 안이고 칸 위 겹과 겹치지 않는 첫 자리. 가로는 보이는 범위 안으로 당김. 다 막히면 박스 안 위를 보이는 범위로 당긴 자리 */
@@ -95,20 +98,20 @@ export function DetectOverlay({ d, fit = 'contain' }: { d: Detect | null; fit?: 
     const avoid = [...document.querySelectorAll<HTMLElement>(AVOID)].filter((e) => !e.contains(svg)).map((e) => e.getBoundingClientRect())
       .filter((q) => q.width && q.height && q.left < r.right && r.left < q.right && q.top < r.bottom && r.top < q.bottom)
       .map((q) => img({ left: q.left - 4, top: q.top - 4, right: q.right + 4, bottom: q.bottom + 4 }));
-    const next = { vis: img(r), avoid }, key = JSON.stringify(next, (_, v) => (typeof v === 'number' ? Math.round(v) : v));
+    const next = { vis: img(r), avoid, k: ctm.a }, key = JSON.stringify(next, (_, v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v));
     if (key !== roomKey.current) { roomKey.current = key; setRoom(next); }
   });
   if (!d || !d.boxes.length) return null;
-  const { w, h } = d, fs = Math.max(11, h * 0.045), th = fs * 1.5;
+  const { w, h } = d, fs = tagFont(h, room?.k), th = fs * 1.45;
   return <svg ref={ref} className="dv-detect" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio={aspectOf(fit)}
     role="img" aria-label={`찾은 물체 ${d.boxes.length}개: ${d.boxes.map(boxText).join(', ')}`} data-detect={d.boxes.length}>
     {d.boxes.map((b, i) => {
-      const x = b.x0 * w, y = b.y0 * h, bw = (b.x1 - b.x0) * w, bh = (b.y1 - b.y0) * h, t = boxText(b), tw = (textEm(t) + 0.8) * fs;
+      const x = b.x0 * w, y = b.y0 * h, bw = (b.x1 - b.x0) * w, bh = (b.y1 - b.y0) * h, t = boxText(b), tw = (textEm(t) + 0.6) * fs;
       const at = tagSpot({ x0: x, y0: y, x1: x + bw, y1: y + bh }, tw, th, room, w, h);
       return <g key={i} data-detect-box={b.label} data-detect-score={b.score.toFixed(2)} {...(b.follow ? { 'data-detect-follow': '' } : {})}>
         <rect x={x} y={y} width={bw} height={bh} rx={fs * 0.3} className="dv-detect-box" vectorEffect="non-scaling-stroke" />
         <rect x={at.x} y={at.y} width={tw} height={th} rx={fs * 0.35} className="dv-detect-tag" data-detect-tag />
-        <text x={at.x + fs * 0.4} y={at.y + fs * 1.08} fontSize={fs} className="dv-detect-text">{t}</text>
+        <text x={at.x + fs * 0.3} y={at.y + fs * 1.05} fontSize={fs} className="dv-detect-text">{t}</text>
       </g>;
     })}
   </svg>;
