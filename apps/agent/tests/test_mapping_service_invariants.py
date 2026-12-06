@@ -198,11 +198,13 @@ def test_service_origin_is_preserved_when_session_starts_far_from_zero(tmp_path)
         rt.command(command());drain(rt)
         wait_for(lambda:rt.services.status=='STARTED')
         at_offset(2)
-        assert set(rt.core.cells)=={(2480,-1560,6)}
+        # Point-LIO 는 그대로 (읽기만) · 지도는 스캔 첫 자세 (123, -78, 0°) 를 원점으로 (world.py anchor · Codex VERIFY-MAPTAB 막음 1)
+        assert set(rt.core.cells)=={(20,0,6)}
+        assert rt.core.anchor==(123.,-78.,0.) and rt.core.last_pose[:2]==(123.,-78.)
         assert rt.last_odom['x']==123. and rt.last_odom['y']==-78.
         grid=rt.grid_body()
-        assert grid['origin'][:2]==[73.,-128.]
-        assert rt.core.grid.at(124.,-78.)>=0
+        assert grid['origin'][:2]==[-50.,-50.]
+        assert rt.core.grid.at(1.,0.)>=0
         assert_pointlio_read_only(calls)
     finally:
         close_runtime(rt)

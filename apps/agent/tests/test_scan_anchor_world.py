@@ -1,0 +1,61 @@
+"""실기 스캔 진입점 (WorldAccumulator.add_world) 의 첫 자세 원점 · Codex VERIFY-MAPTAB 막음 1 재현.
+
+상시 켜진 Point-LIO 를 다시 켜지 않으므로 (6d76f665b) 스캔 첫 자세가 Point-LIO 세계의 아무 자리다.
+첫 입력 (10.21, 5.31, 90°) 이면 점 · 격자 · 로봇 자리 · 위치 보고가 모두 (0, 0, 0°) 에서 시작해야 한다.
+"""
+import math
+
+from foothold_agent.mapping.world import WorldAccumulator
+
+SID, FID = '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002'
+HALF = math.pi / 4
+Q90 = (math.cos(HALF), 0., 0., math.sin(HALF))   # w, x, y, z · yaw 90°
+
+
+def start(acc, sid=SID):
+    assert acc.command({'t': 'slam', 'op': 'start', 'session_id': sid, 'floor_id': FID})
+
+
+def test_live_scan_starts_at_the_first_pose():
+    acc = WorldAccumulator(frame='odom', max_points=100000, cap=100000)
+    start(acc)
+    # 몸 앞 1 m (세계 +y) 점
+    acc.add_world([[10.21, 6.31, 0.5]], (10.21, 5.31, 0.3), Q90, stamp=1, frame='odom', complete_chunk=True)
+    assert max(map(abs, acc.robot)) < 1e-6                     # 로봇 자리 (0, 0, 0°)
+    (x, y, z), = acc.cells.values()
+    assert abs(x - 1) < .05 and abs(y) < .05 and abs(z - .5) < .05   # 스캔 원점 앞 +x 1 m
+    assert acc.last_pose == (10.21, 5.31, 0.3)                  # 위치 튐 검사는 Point-LIO 자리 그대로
+    assert acc.floor_z == 0.3 - .3
+    # 몸 기준 앞으로 1 m (세계 +y)
+    acc.add_world([[10.21, 7.31, 0.5]], (10.21, 6.31, 0.3), Q90, stamp=2, frame='odom', complete_chunk=True)
+    assert abs(acc.robot[0] - 1) < 1e-6 and abs(acc.robot[1]) < 1e-6 and abs(acc.robot[2]) < 1e-6
+
+
+def test_position_report_uses_the_same_anchor():
+    acc = WorldAccumulator(frame='odom', max_points=100000, cap=100000)
+    assert acc.anchor_pose(3., 4., .5) == (3., 4., .5)          # 원점 전에는 그대로
+    start(acc)
+    acc.add_world([[10.21, 6.31, 0.5]], (10.21, 5.31, 0.3), Q90, stamp=1, frame='odom', complete_chunk=True)
+    x, y, yaw = acc.anchor_pose(10.21, 7.31, math.pi / 2)
+    assert abs(x - 2) < 1e-9 and abs(y) < 1e-9 and abs(yaw) < 1e-9
+
+
+def test_new_session_takes_a_new_anchor():
+    acc = WorldAccumulator(frame='odom', max_points=100000, cap=100000)
+    start(acc)
+    acc.add_world([[10.21, 6.31, 0.5]], (10.21, 5.31, 0.3), Q90, stamp=1, frame='odom', complete_chunk=True)
+    assert acc.command({'t': 'slam', 'op': 'cancel', 'session_id': SID, 'floor_id': FID})
+    start(acc, '00000000-0000-4000-8000-000000000003')
+    assert acc.anchor is None
+    acc.add_world([[0., 0., 0.5]], (-2., 1., 0.3), (1., 0., 0., 0.), stamp=2, frame='odom', complete_chunk=True)
+    assert max(map(abs, acc.robot)) < 1e-6 and acc.anchor == (-2., 1., 0.)
+
+
+def test_leveled_scan_is_anchored_too():
+    acc = WorldAccumulator(frame='odom', max_points=500000, cap=100000, level=True)
+    start(acc)
+    floor = [[x * .1 + 10, y * .1 + 5, 0.] for x in range(-20, 21) for y in range(-20, 21)]
+    for i in range(40):   # 바닥 맞춤이 끝날 만큼 (처음 2 초)
+        acc.add_world(floor, (10., 5., .3), Q90, stamp=(i + 1) * 100_000_000, frame='odom', complete_chunk=True)
+    assert acc.robot is not None
+    assert math.hypot(acc.robot[0], acc.robot[1]) < .05 and abs(acc.robot[2]) < .05

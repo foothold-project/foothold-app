@@ -525,6 +525,8 @@ class OnboardRuntime(MappingRuntime):
         leveler=getattr(self.core,'leveler',None)
         if leveler is not None and self.core.session_id is not None and leveler.r is not None:
             x,y,yaw=leveler.apply_pose(x,y,z,yaw)   # 스캔 지도와 같은 바닥 좌표 (level.py)
+        if self.core.session_id is not None and hasattr(self.core,'anchor_pose'):
+            x,y,yaw=self.core.anchor_pose(x,y,yaw)   # 스캔 첫 자세 원점 (world.py)
         self.live_sample=received,x,y,yaw
         self.live_z=body['z']
         self.reloc.observe(*self.live_sample)

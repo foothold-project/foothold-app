@@ -58,8 +58,8 @@ def test_tilted_floor_is_leveled_and_2d_3d_share_one_revision():
     out = cells(acc)
     assert floor_tilt(out) < .5                       # 3D 복셀 바닥이 수평
     assert acc.version == 10 and acc.grid is not None  # 2D 타일과 3D 가 같은 add_world 호출 (같은 revision) 에서
-    # 로봇 방위도 같은 회전: 기울기 축 둘레의 작은 회전만 (30° 근처)
-    assert abs(math.degrees(acc.robot[2]) - 30) < 6
+    # 로봇 방위도 같은 회전: 기울기 축 둘레의 작은 회전만. 스캔 첫 자세가 원점(0°)이라 30° 로 서 있던 몸이 0° 근처
+    assert abs(math.degrees(acc.robot[2])) < 6
 
 
 def test_flat_floor_is_not_rotated_and_wall_only_falls_back_to_identity():
