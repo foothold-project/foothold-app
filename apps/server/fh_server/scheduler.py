@@ -809,7 +809,10 @@ class Scheduler:
         if item['lost']:
             return [(item['slot_id'], 'LATE', run['status'])] if run and run.get('status') in TERMINAL else []
         seen = self.reported.setdefault(item['slot_id'], at)
-        if run:
+        if run is not None and run is not projected:
+            # 에이전트가 방금 보낸 보고만 마지막 보고 시각을 갱신한다. 재시작 뒤 DB 에서 읽어 채운 실행 (rt.runs, realtime
+            # hello 의 snapshot) 은 새 보고가 아니다: 그것으로 갱신하면 무보고 STARTED 가 RUN_REPORT_LOST 로 닫히지
+            # 않는다 (Codex 5 차 12/06: 모의 48 시간 STARTED).
             self.reported[item['slot_id']] = at
         elif at >= item['end_at'] + REPORT_GRACE and at - seen >= REPORT_GRACE:
             # No agent report past the slot's end (and for a grace this process watched): not STARTED forever.
