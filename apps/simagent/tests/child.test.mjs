@@ -543,6 +543,32 @@ test('충전 뒤 스스로 일어서는 도중 STOP 이 오면 그 자리에서 
   } finally { c.p.kill(); }
 });
 
+// 12/06 8830 무너진 집: 충전 칸 끝 스스로 일어서기가 걷기 칸 실행의 STOP 에 붙잡힌 뒤 영영 서지 않아 (정책 미실행) 실행마다
+// NAV_TIMEOUT. STOP 이 풀리면 (resume) 붙잡힌 자리에서 다시 일어서 걷기 명령을 받아야 한다.
+test('충전 뒤 스스로 일어서기가 STOP 에 붙잡혀도 resume 뒤 다시 일어서 걷는다 (8830 무너진 집 12/06)', { skip, timeout: 240000 }, async () => {
+  const c = startChild(['--battery-start', '50']);
+  try {
+    c.send({ t: 'resume' });
+    await c.until((s) => s.stop_requested === false, 30000);
+    c.send({ t: 'charge', on: true, for_s: 3 });
+    await c.until((s) => s.posture === 'LYING' && s.battery_charging === true, 60000);
+    const rising = await c.until((s) => s.battery_charging === false && s.posture === 'TRANSITIONING', 60000);
+    c.send({ t: 'stop' });
+    const held = await c.until((s) => s.sim_t >= rising.sim_t + 2.5, 60000);
+    assert.equal(held.posture, 'TRANSITIONING', 'STOP 동안은 붙잡힘 그대로');
+    c.send({ t: 'resume' });
+    const up = await c.until((s) => s.posture === 'STANDING' && s.stop_requested === false, 60000);
+    assert.ok(up.sim_t > held.sim_t);
+    const t0 = up.sim_t;
+    const walk = setInterval(() => c.send({ t: 'cmd', v: [0.4, 0, 0] }), 100);
+    try {
+      const moving = await c.until((s) => s.sim_t >= t0 + 1.5 && s.policy_running === true && s.cmd_applied.some((v) => v !== 0), 60000);
+      assert.equal(moving.posture, 'STANDING');
+    } finally { clearInterval(walk); }
+    assert.doesNotMatch(c.stderr(), /bad_line/);
+  } finally { c.p.kill(); }
+});
+
 test('스스로 일어서는 도중 거절된 자세 줄 뒤에도 STOP 은 그 자리에서 멈춘다 (Codex P2, 8a8dbf93)', { skip, timeout: 240000 }, async () => {
   const c = startChild(['--battery-start', '50']);
   try {
