@@ -496,3 +496,25 @@ def test_camera_missing_names_why_a_real_clip_is_drawn_from_joints():
     assert I.camera_missing(full[60:], at, end) == 'late_start'
     assert I.camera_missing(full[:60], at, end) == 'short'
     assert I.camera_missing(full[:20] + full[30:], at, end) == 'gap'
+
+
+def test_d435i_color_frames_fill_the_clip_buffer_and_a_switch_keeps_the_before_window():
+    """Codex 18:32 3: D435i 컬러 (d435i_rgb 480×360) 를 쓰는 동안도 사건 클립 버퍼가 차야 한다.
+    사건 직전 go2_front (640×360) 로 바뀌어도 10 초 전 장을 잃지 않는다."""
+    import base64
+    from apps.server.fh_server import incident_capture as I
+    at = datetime(2026, 12, 6, 19, 0, 0, tzinfo=timezone.utc)
+    rec = I.IncidentRecorder.__new__(I.IncidentRecorder)
+    rec.cameras = {}
+    jpeg = base64.b64encode(b'j').decode()
+
+    def send(s, source, w):
+        rec.video('r', SimpleNamespace(t='media.video', source=source, captured_at=at + timedelta(seconds=s), jpeg=jpeg, width=w, height=360))
+    for k in range(50):                       # -10 s .. -0.2 s D435i
+        send(-10 + k * .2, 'd435i_rgb', 480)
+    assert len(rec.cameras['r'].between(at - I.PRE, at)) == 50
+    for k in range(5):                        # 사건 직전 D435i 끊김 → go2_front
+        send(k * .2, 'go2_front', 640)
+    assert len(rec.cameras['r'].between(at - I.PRE, at + I.POST)) == 50
+    send(1, 'd435i_depth', 480)               # 다른 원천은 버린다
+    assert rec.cameras['r'].size == (640, 360)

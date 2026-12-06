@@ -72,17 +72,20 @@ class CameraBuffer:
     def __init__(self):
         self.recent = deque(maxlen=CAMERA_FRAMES)
         self.size = None
+        self.before = deque()   # 크기가 바뀌기 전 판 (D435i 480×360 ↔ go2_front 640×360 전환 · 사건 10 초 전 영상을 잃지 않게)
 
     def frame(self, at, jpeg, size):
         if size != self.size:
-            self.recent.clear()
+            self.before, self.recent = self.recent, deque(maxlen=CAMERA_FRAMES)
             self.size = size
         if self.recent and at - self.recent[-1][0] < timedelta(seconds=0.18):
             return
         self.recent.append((at, jpeg))
 
     def between(self, start, end):
-        return [f for f in self.recent if start <= f[0] <= end]
+        """한 클립은 한 크기: 창 안에 더 많이 든 판 (지금 판 · 바뀌기 전 판)."""
+        now_, old = ([f for f in q if start <= f[0] <= end] for q in (self.recent, self.before))
+        return old if len(old) > len(now_) else now_
 
 
 @dataclass
@@ -357,7 +360,7 @@ class IncidentRecorder:
             self.loop = asyncio.get_running_loop()
 
     def video(self, rid, frame):
-        if frame.t != 'media.video' or frame.source != 'go2_front':
+        if frame.t != 'media.video' or frame.source not in ('go2_front', 'd435i_rgb'):   # D435i 컬러 먼저 (1b1bd3eef) 쓰는 동안도 사건 클립 (Codex 18:32 3)
             return
         if rid not in self.cameras:
             if len(self.cameras) >= 24:
