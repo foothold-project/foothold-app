@@ -70,3 +70,33 @@ test('과열 보호: 80 °C 에 닿으면 스스로 엎드리고 걷기 명령�
     assert.deepEqual(still.cmd_applied, [0, 0, 0]);
   } finally { c.p.kill(); }
 });
+
+// 팀장 12/07 00:45 「가만히 서 있는 관절 재현을 보여 줄 거냐」: PUSH 는 몸을 놓지 않고 옆으로 밀어, 걷던 몸이 실제로 비틀거리다
+// (옆으로 밀리고 기울고 몸이 낮아짐) 정책으로 버텨 다시 걷는다. 평지에서 잰다 (잔해 위는 평소 걷기도 25° 흔들림).
+test('밀림 (PUSH): 걷던 몸이 옆으로 밀려 기울었다가 넘어지지 않고 회복한다', { skip, timeout: 90000 }, async () => {
+  const p = spawn(process.execPath, ['child.mjs', '--map', 'sim-empty'], { cwd: here, env: { ...process.env }, stdio: ['pipe', 'pipe', 'pipe'] });
+  const send = (o) => p.stdin.write(JSON.stringify(o) + '\n');
+  const rows = [];
+  let t0 = null, at = null;
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('시간 초과')), 80000);
+      createInterface({ input: p.stdout }).on('line', (line) => {
+        const s = JSON.parse(line);
+        if (t0 === null && rows.length === 0 && s.sim_t < 0.5) send({ t: 'resume' });
+        if (t0 === null && s.sim_t > 2 && s.posture === 'STANDING' && s.policy_running) t0 = s.sim_t;
+        if (t0 !== null) send({ t: 'cmd', v: [0.4, 0, 0] });
+        if (t0 !== null && at === null && s.sim_t - t0 > 6) { at = s.sim_t; send({ t: 'event', kind: 'PUSH', value: null }); }
+        if (at !== null) rows.push({ t: s.sim_t - at, x: s.x, y: s.y, h: s.heading, tilt: s.tilt_deg, fallen: s.fallen, posture: s.posture });
+        if (at !== null && s.sim_t - at > 4) { clearTimeout(timer); resolve(); }
+      });
+    });
+  } finally { p.kill(); }
+  const [a] = rows, side = (r) => Math.abs(-(r.x - a.x) * Math.sin(a.h) + (r.y - a.y) * Math.cos(a.h));
+  const early = rows.filter((r) => r.t < 2);
+  assert.ok(Math.max(...early.map(side)) > 0.4, `옆 밀림 ${Math.max(...early.map(side)).toFixed(2)} m`);
+  assert.ok(Math.max(...early.map((r) => r.tilt)) > 12, `기울기 ${Math.max(...early.map((r) => r.tilt)).toFixed(0)}°`);
+  assert.ok(rows.every((r) => !r.fallen), '넘어지지 않음');
+  const end = rows.filter((r) => r.t > 3);
+  assert.ok(end.length && end.every((r) => r.tilt < 12 && r.posture === 'STANDING'), '회복해 다시 걷는다');
+});

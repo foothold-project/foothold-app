@@ -72,6 +72,7 @@ def test_params_follow_the_org_thresholds():
         assert 0 < drain <= s.battery_low_pct - 2 and s.joint_temp_warning_c < hot <= s.joint_temp_warning_c + 5
         assert 8 <= cut <= 25
     assert sim_events.params('FALL', 3, s) == dict(soc_pct=None, temp_c=None, seconds=None)
+    assert sim_events.params('PUSH', 3, s) == dict(soc_pct=None, temp_c=None, seconds=None)
 
 
 def test_sim_event_contract_carries_one_value_for_its_kind():
@@ -80,8 +81,10 @@ def test_sim_event_contract_carries_one_value_for_its_kind():
     ok = adapter.validate_python(dict(t='sim.event', event_id=eid, kind='LINK_DROP', soc_pct=None, temp_c=None, seconds=12))
     assert isinstance(ok, C.AgentSimEvent) and ok.seconds == 12
     adapter.validate_python(dict(t='sim.event', event_id=eid, kind='FALL', soc_pct=None, temp_c=None, seconds=None))
+    adapter.validate_python(dict(t='sim.event', event_id=eid, kind='PUSH', soc_pct=None, temp_c=None, seconds=None))
     for bad in (dict(kind='LINK_DROP', soc_pct=None, temp_c=None, seconds=None),
                 dict(kind='FALL', soc_pct=None, temp_c=70, seconds=None),
+                dict(kind='PUSH', soc_pct=None, temp_c=None, seconds=3),
                 dict(kind='BATTERY_DRAIN', soc_pct=150, temp_c=None, seconds=None),
                 dict(kind='EXPLODE', soc_pct=None, temp_c=None, seconds=None)):
         with pytest.raises(ValidationError):
