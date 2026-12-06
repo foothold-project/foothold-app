@@ -104,6 +104,8 @@ export function islandMorph(el: HTMLElement, a: IsleBox, b: IsleBox, grow: boole
     el.removeAttribute('data-morph');
   };
   m.onfinish = end; m.oncancel = end;
+  // 끝 알림이 오지 않아도(보간이 멈춘 채 · 팀장 12/06 16:25 그림 330: 테만 앞 크기로 글 쪽에 떠 있고 섬 몸은 투명) 정해진 시간 뒤 끝 꼴로 되돌림
+  window.setTimeout(() => { if (islandAnimations.get(el)?.animations === animations) clearIslandMotion(el); }, ISLAND_MORPH_MS + 300);
 }
 
 /** 바뀌기 전 그림(보간 흔적 없이) */
