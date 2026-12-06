@@ -173,10 +173,12 @@ class RunnerLink:
         with self._lock:
             if seq > self._seq:
                 return   # 보낸 적 없는 번호
-            if self._status is None or seq > self._status['seq']:   # 늦게 온 옛 응답이 새 잠금 상태를 덮지 않게
-                # 나이는 그 요청을 보낸 때부터 (보낸 기록이 없으면 받은 때, 이미 낡은 것으로 보지 않음 · 시험용 직접 주입)
+            sent_at = self._sent_at.get(seq)
+            if sent_at is not None and (self._status is None or seq > self._status['seq']):   # 늦게 온 옛 응답이 새 잠금 상태를 덮지 않게
+                # 나이는 그 요청을 보낸 때부터. 보낸 기록 (최근 256 개) 에서 밀려난 요청의 응답은 그만큼 오래된 것이라
+                # 상태로 쓰지 않는다 (Codex ROBOT3: 256 개 뒤 5.12 초 된 policy 응답이 받은 때로 채택돼 STOP 중 앉기 키 → 기립)
                 self._status = dict(phase=phase, remote=remote, stopped=stopped, seq=seq,
-                                    received=min(self.now(), self._sent_at.get(seq, self.now())), policy=policy)
+                                    received=min(self.now(), sent_at), policy=policy)
             if 'obs45' in msg:
                 obs = msg['obs45']
                 ok = (isinstance(obs, list) and len(obs) == 45

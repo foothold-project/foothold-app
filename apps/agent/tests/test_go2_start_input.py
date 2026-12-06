@@ -542,3 +542,20 @@ def test_late_runner_ack_is_aged_from_its_request(runner):
         assert link.status()['phase'] == 'dog_sitting'
     finally:
         link.close()
+
+
+def test_late_runner_ack_pushed_out_of_the_send_record_is_never_status(runner):
+    # Codex ROBOT3 막음 (안전): 새 요청 256 개 뒤에 온 옛 policy 응답은 보낸 기록에 없어도 새것이 아니다
+    import json
+    from foothold_agent.go2_direct.runner_link import RunnerLink
+    clock = [100.]
+    link = RunnerLink(runner.port, now=lambda: clock[0])
+    try:
+        old = link.key('R1+B', 'Sit', 'r1')
+        for _ in range(256):
+            clock[0] += .02
+            link.velocity((0., 0., 0.))
+        link._feed(json.dumps(dict(seq=old, result='ACCEPTED', phase='policy', remote=False, stopped=True)).encode())
+        assert link.status() is None
+    finally:
+        link.close()
