@@ -1644,10 +1644,11 @@ class Go2Sink:
             runner_zero = (gate_zero and self.runner is not None
                            and not self._remote_active() and not self._hand_yield())
         if gate_zero:
-            if runner_zero:
-                self.runner.velocity(ZERO)   # 실행기에는 stop=1 이 아니라 속도 0 묶음 (UDP 한 묶음 · 막히지 않음)
             if self._start_route():
+                if runner_zero:
+                    self.runner.velocity(ZERO)   # 실행기에는 stop=1 이 아니라 속도 0 묶음 (UDP 한 묶음 · 막히지 않음)
                 return
+            # 순정 (START 실행기가 돌지 않음): 관문 닫힘은 SDK Move(0) 하나만, 실행기 송신 0 (Codex ROBOT3I 막음 2).
             return self._quiet_zero(client)
         if self._start_route():
             # START 중 정지 = 실행기 속도 0 (실행기가 감속해 제자리에 선다 · 엎드리지 않음).

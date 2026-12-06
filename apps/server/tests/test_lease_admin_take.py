@@ -376,6 +376,7 @@ def test_wire_real_robot_without_field_approval_admin_cannot_force(trial, seeded
         receive(ag, 'field_approval', predicate=lambda m: m['expires_at'] is not None)
         with screen(client, app_token(client)) as one, screen(client, app_token(client, 'admin')) as boss:
             take(one, ag, rid)
+            before = rt.arbiter.robot(str(rid)).stop_ref
             rt.field_approvals[str(rid)] = None  # 현장 승인 소실
             denied = reply(boss, send(boss, 'lease.take', rid))
             assert denied['error']['code'] == 'FIELD_APPROVAL_REQUIRED'
@@ -383,8 +384,13 @@ def test_wire_real_robot_without_field_approval_admin_cannot_force(trial, seeded
             assert record.transfer is None and record.holder is None
             frame = receive(ag, 'lease')
             assert frame['lease_id'] is None and frame['cause'] == 'field_approval_revoked'
-            receive(ag, 'stop')
+            # 현장 승인 소실은 관문 닫힘: lease null 만, 서버 STOP 0 건 · stop_ref 그대로 (Codex ROBOT3I 막음 3).
+            from .test_pairing import no_stop_after
+            _, closed = no_stop_after(ag)
+            assert closed is None and rt.arbiter.robot(str(rid)).stop_ref == before
             # 다시 눌러도 같은 관문. 확인 대기 넘김도, 총괄 조종권도 생기지 않는다.
+            # STOP 없음을 지켜보는 동안 자동 승인이 다시 설 수 있어 (test_automatic_field_gate) 승인 없는 상태를 다시 만든다.
+            rt.field_approvals[str(rid)] = None
             assert reply(boss, send(boss, 'lease.take', rid))['error']['code'] == 'FIELD_APPROVAL_REQUIRED'
             assert rt.arbiter.robot(str(rid)).transfer is None
 

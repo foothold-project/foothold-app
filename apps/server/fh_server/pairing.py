@@ -97,9 +97,9 @@ async def close_connection(rt, rid, retry=False):
     # In either case, try safe delivery before closing, never fail a durable
     # credential revocation just because the old transport has disappeared.
     with suppress(WebSocketDisconnect, RuntimeError, asyncio.TimeoutError):
+        # 서버는 스스로 STOP 을 걸지 않는다: 연결 끊기 · 재등록은 lease null (· field_approval null) 만, 에이전트는 Move(0) 로
+        # 제자리 (팀장 12/06 22:42 · Codex ROBOT3I 막음 1: 원인 없는 t=stop 이 재승인 뒤 operator_stop 잠금으로 남음).
         await rt.send_body(peer, {'t': 'lease', 'lease_id': None, 'holder_type': None})
-        await rt.send_body(peer, {'t': 'stop', 'by_user_id': None,
-                                  'stop_ref': rt.arbiter.robot(rid).stop_ref})
     peer.closing = True
     with suppress(WebSocketDisconnect, RuntimeError, asyncio.TimeoutError):
         # retry: 시뮬 「연결 끊기」. 4403 은 에이전트가 영구 포기하므로 1013 으로 닫아 「다시 연결」 뒤 돌아오게 한다.

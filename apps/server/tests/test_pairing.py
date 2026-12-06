@@ -250,6 +250,30 @@ def test_final_send_gate_cannot_leak_queued_command(trial, seeded):
         trial.portal.call(verify)
 
 
+def no_stop_after(ag, quiet=.5):
+    """관문 닫힘 뒤 에이전트에 온 프레임을 소켓이 닫히거나 quiet 초 조용할 때까지 모은다. t=stop 이 하나라도 오면 실패.
+
+    팀장 규칙: STOP 은 앱 STOP · 음성 STOP 두 경우만. 서버는 담당 변경 · 연결 끊기 · 재등록에서 스스로 STOP 을 걸지 않는다
+    (lease null · field_approval null 만 · Codex ROBOT3I 막음 1). 돌려주는 값은 (프레임 목록, 닫힘 코드 또는 None)."""
+    import json
+    frames, closed = [], None
+    async def drain():
+        nonlocal closed
+        while True:
+            try:
+                async with asyncio.timeout(quiet):
+                    packet = await ag._send_rx.receive()
+            except TimeoutError:
+                return
+            if packet.get('type') == 'websocket.close':
+                closed = packet.get('code')
+                return
+            frames.append(json.loads(packet['text']))
+    ag.portal.call(drain)
+    assert not [f for f in frames if f.get('t') == 'stop'], frames
+    return frames, closed
+
+
 @pytest.mark.parametrize('actor', ['one', 'admin'])
 @pytest.mark.parametrize('operation', ['transfer', 'disconnect'])
 def test_owner_actions_stop_active_control(trial, seeded, operation, actor):
@@ -278,12 +302,15 @@ def test_owner_actions_stop_active_control(trial, seeded, operation, actor):
             else:
                 assert trial.delete(path + '/connection', headers=acting).status_code == 204
             receive(ag, 'lease', predicate=lambda m: m['lease_id'] is None)
-            receive(ag, 'stop')
+            _, closed = no_stop_after(ag)   # 서버 STOP 0 건 (lease null 만)
             record = rt.arbiter.robot(rid)
-            assert record.holder is None and record.transfer is None and record.latched
-            assert record.stop_ref > before
+            assert record.holder is None and record.transfer is None
+            assert record.stop_ref == before
             if operation == 'disconnect':
+                assert closed == 4403
                 assert not rt.field_approved(rid)
+            else:
+                assert closed is None
             with DBSession(trial.app.state.engine) as db:
                 assert db.get(Robot, UUID(rid)).field_approval_expires_at is None
 
@@ -303,10 +330,11 @@ def test_owner_change_revokes_admin_server_lease(trial, seeded):
             assert trial.patch(P + '/robots/' + rid, headers=admin, json={
                 'owner_user_id': str(seeded['users']['two'])}).status_code == 200
             receive(ag, 'lease', predicate=lambda m: m['lease_id'] is None)
-            receive(ag, 'stop')
+            _, closed = no_stop_after(ag)   # 담당 변경은 조종권만 거둔다 · 서버 STOP 0 건
+            assert closed is None
             record = rt.arbiter.robot(rid)
-            assert record.holder is None and record.transfer is None and record.latched
-            assert record.stop_ref > before
+            assert record.holder is None and record.transfer is None
+            assert record.stop_ref == before
 
 
 @pytest.mark.parametrize('actor', ['one', 'admin'])
@@ -364,9 +392,10 @@ def test_owner_repair_preserves_id_stops_control_and_rejects_old_token(trial, se
             assert robot['name'] == '다시 연결한 기체' and robot['field_approval_expires_at'] is None
             assert credential['agent_token'] != old_token
             receive(ag, 'lease', predicate=lambda m: m['lease_id'] is None)
-            receive(ag, 'stop')
+            _, closed = no_stop_after(ag)   # 재등록도 서버 STOP 0 건 · 옛 연결은 4403
+            assert closed == 4403
             record = rt.arbiter.robot(rid)
-            assert record.holder is None and record.latched and record.stop_ref > before
+            assert record.holder is None and record.stop_ref == before
             assert not rt.field_approved(rid)
     with pytest.raises(WebSocketDisconnect) as denied:
         with trial.websocket_connect(P + '/agent/ws', headers={'authorization': 'Bearer ' + old_token}):
