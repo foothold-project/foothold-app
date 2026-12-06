@@ -55,3 +55,13 @@ def test_reader_failure_never_blocks_go2_front():
     s2 = source(None)                                                        # FH_GO2_RGB_SOURCE=go2
     s2.convert_camera(0., jpeg((640, 360), (0, 255, 0)), record=False)
     assert s2.sent[-1]['source'] == 'go2_front'
+
+
+def test_broken_d435i_jpeg_publishes_the_go2_front_frame_at_once():
+    """Codex 18:32 2: 깨진 D435i 장 (FF D8 FF D9) 이 싱싱해도 그 호출의 go2_front 장을 바로 보낸다 · 계속 깨져도 계속."""
+    reader = Reader()
+    s = source(D435iColor(participant=lambda: None, images=lambda p, sel: reader, now=lambda: 0.))
+    for n in range(3):
+        reader.queue.append(SimpleNamespace(data=[0xFF, 0xD8, 0xFF, 0xD9]))
+        s.convert_camera(0., jpeg((640, 360), (0, 255, 0)), record=False)
+    assert [f['source'] for f in s.sent] == ['go2_front'] * 3

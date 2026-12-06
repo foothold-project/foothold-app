@@ -549,10 +549,15 @@ class Source:
                 pass  # recording failure must never suppress publication
         try:
             color = self.d435i.frame() if self.d435i is not None else None   # D435i 컬러가 싱싱하면 그것, 끊기면 go2_front
-            raw = color if color is not None else data
-            frame = video(raw, fast=True) if self.fast_camera else video(raw)
+            frame = None
             if color is not None:
-                frame[0].update(source='d435i_rgb', frame='d435i_color')
+                try:
+                    frame = video(color, fast=True) if self.fast_camera else video(color)
+                    frame[0].update(source='d435i_rgb', frame='d435i_color')
+                except (ValueError, TypeError, OSError, ImportError):
+                    frame = None   # 깨진 D435i 장: 이 go2_front 장을 바로 보냄 (Codex 18:32 2)
+            if frame is None:
+                frame = video(data, fast=True) if self.fast_camera else video(data)
             if fence is not None and self.follow_capture is not None and self.follow_capture() == fence:
                 frame[0]['follow_fence'] = fence
             self.publish('rgb', received, frame)
