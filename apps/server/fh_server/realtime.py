@@ -403,6 +403,8 @@ class Peer:
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     archive: asyncio.Queue | None = None
     state_sent: float = float('-inf')
+    # 0.1 초 state 가 아직 큐에 있는 로봇 (화면). 보내는 쪽이 막히면 새 state 를 쌓지 않고 그 로봇 것 하나만 둔다 (8830 12/06 send_queue_full)
+    state_queued: set = field(default_factory=set)
     state_received_at: float = float('-inf')
     delivery_epochs: dict = field(default_factory=dict)
     revoked_robots: set = field(default_factory=set)
@@ -1437,6 +1439,7 @@ class Realtime:
             return
         peer.delivery_epochs[rid] = peer.delivery_epochs.get(rid, 0) + 1
         peer.revoked_robots.add(rid)
+        peer.state_queued.discard(rid)  # 아래에서 그 로봇의 큐 state 도 버린다
         retained = []
         while not peer.queue.empty():
             item = peer.queue.get_nowait()
@@ -2403,6 +2406,8 @@ class Realtime:
                             return
                     continue
                 body = queued.get('_delivery', queued.get('_revocation', queued))
+                if screen and body.get('t') == 'state':
+                    peer.state_queued.discard(str(body.get('robot')))
                 private = '_delivery' in queued or (screen and 'robot' in body
                     and body.get('t') != 'subscription.revoked' and '_revocation' not in queued)
                 if not private:
@@ -3453,8 +3458,11 @@ class Realtime:
                     continue
                 peer.state_sent = self.clock()
                 for rid, streams in peer.subscriptions.items():
-                    if 'state' in streams:
-                        self.put(peer, self.shared_screen_state(rid))
+                    # 느린 화면: 아직 못 보낸 state 가 있으면 새로 쌓지 않는다. 128 칸을 state (로봇 16 대 × 10 Hz) 가 채워
+                    # 화면을 1013 으로 끊던 길. 다음 차례에 최신 state 가 간다 (오래된 것만 버림, 연결은 둔다).
+                    if 'state' in streams and rid not in peer.state_queued \
+                            and self.put(peer, self.shared_screen_state(rid)):
+                        peer.state_queued.add(rid)
         except (WebSocketDisconnect, RuntimeError):
             return
         except Exception:

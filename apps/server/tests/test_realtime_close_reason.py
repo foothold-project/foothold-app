@@ -9,7 +9,7 @@ import pytest
 from starlette.websockets import WebSocketDisconnect
 
 from apps.server.fh_server.realtime import Peer
-from .test_realtime import agent, receive, rt, state  # noqa: F401  (rt: fixture)
+from .test_realtime import agent, app_token, receive, reply, rt, screen, send, state  # noqa: F401  (rt: fixture)
 from .test_realtime_review import Sink, run
 from .test_restart_quiet_disconnect import wait_disconnect
 
@@ -82,3 +82,27 @@ def test_queue_full_reason_reaches_the_disconnect_event(client, seeded, rt, monk
     events, _ = wait_disconnect(seeded)
     assert events[-1]['close_reason'] == 'send_queue_full', events[-1]
     assert any(f'closed 1013 (send_queue_full): agent {rid}' in r.getMessage() for r in caplog.records)
+
+
+def test_slow_screen_keeps_one_state_per_robot_and_stays_open(client, seeded, rt):
+    """8830 12/06 send_queue_full: 화면 보내기가 막힌 동안 0.1 초 state 가 128 칸을 채워 관제가 1013 으로 끊겼다.
+    막힌 동안 로봇마다 못 보낸 state 는 하나만 두고, 풀리면 최신 state 가 다시 흐른다 (연결은 그대로)."""
+    rid = str(seeded['robots']['mine'])
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as ws:
+        ag.send_json(state())
+        assert reply(ws, send(ws, 'sub', robots=[rid], streams=['state']))['ok']
+        receive(ws, 'state')
+
+        async def stall():
+            peer = next(iter(rt.screens.values()))
+            async with peer.send_lock:  # 보내기가 막힌 화면 (느린 소비자)
+                await asyncio.sleep(1.5)  # 막히지 않으면 0.1 초마다 state 15 개가 쌓인다
+                states = [item for item in list(peer.queue._queue)
+                          if item.get('_delivery', item).get('t') == 'state']
+            return peer, len(states)
+        peer, queued = run(client, stall)
+        assert queued <= 1, queued
+        assert not peer.closing and peer.close_reason is None
+        ag.send_json(state(41))
+        while receive(ws, 'state')['stop_gen'] != 41:
+            pass
