@@ -106,3 +106,27 @@ def test_slow_screen_keeps_one_state_per_robot_and_stays_open(client, seeded, rt
         ag.send_json(state(41))
         while receive(ws, 'state')['stop_gen'] != 41:
             pass
+
+
+def test_fleet_of_16_stalled_screen_is_not_closed(client, rt, monkeypatch):
+    """8830 규모: 관제 화면 하나가 로봇 16 대 state 를 구독하고 보내기가 2 초 멈춘다 (DB 읽기 1.4 s · 루프 지연 1.6 s 관측).
+    고침 전에는 16 x 10 Hz 가 128 칸을 0.8 초에 채워 1013 send_queue_full. 이제 큐에는 로봇마다 하나뿐."""
+    rids = [f'00000000-0000-4000-8000-{i:012d}' for i in range(16)]
+
+    async def fresh(peer):
+        return None
+    monkeypatch.setattr(rt, 'refresh_policy', fresh)
+    monkeypatch.setattr(rt, 'cached_access', lambda *a, **k: None)
+    monkeypatch.setattr(rt, 'shared_screen_state', lambda rid: {'t': 'state', 'robot': rid})
+
+    async def check():
+        peer = Peer(Sink())  # 기본 큐 128 칸 · 꺼내는 writer 없음 (막힌 화면)
+        peer.subscriptions = {rid: {'state'} for rid in rids}
+        task = asyncio.create_task(rt.screen_watch(peer))
+        await asyncio.sleep(2)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        return peer
+    peer = run(client, check)
+    assert peer.close_reason is None and peer.socket.closed == []
+    assert peer.queue.qsize() == 16
