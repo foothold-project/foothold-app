@@ -202,6 +202,9 @@ def test_service_origin_is_preserved_when_session_starts_far_from_zero(tmp_path)
         assert set(rt.core.cells)=={(20,0,6)}
         assert rt.core.anchor==(123.,-78.,0.) and rt.core.last_pose[:2]==(123.,-78.)
         assert rt.last_odom['x']==123. and rt.last_odom['y']==-78.
+        # 진행 보고 odom (웹 slammap 로봇 화살표) 도 점 · 격자와 같은 스캔 자리 (Codex VERIFY-MAPTAB2 막음 1)
+        odom=rt.report_body()[0]['odom']
+        assert (odom['x'],odom['y'],odom['yaw'])==(0.,0.,0.) and odom['z']==rt.last_odom['z']
         grid=rt.grid_body()
         assert grid['origin'][:2]==[-50.,-50.]
         assert rt.core.grid.at(1.,0.)>=0

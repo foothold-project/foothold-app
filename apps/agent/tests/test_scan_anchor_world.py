@@ -9,7 +9,8 @@ from foothold_agent.mapping.world import WorldAccumulator
 
 SID, FID = '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002'
 HALF = math.pi / 4
-Q90 = (math.cos(HALF), 0., 0., math.sin(HALF))   # w, x, y, z · yaw 90°
+HALF_COS, HALF_SIN = math.cos(HALF), math.sin(HALF)
+Q90 = (HALF_COS, 0., 0., HALF_SIN)   # w, x, y, z · yaw 90°
 
 
 def start(acc, sid=SID):
@@ -59,3 +60,33 @@ def test_leveled_scan_is_anchored_too():
         acc.add_world(floor, (10., 5., .3), Q90, stamp=(i + 1) * 100_000_000, frame='odom', complete_chunk=True)
     assert acc.robot is not None
     assert math.hypot(acc.robot[0], acc.robot[1]) < .05 and abs(acc.robot[2]) < .05
+
+
+def test_progress_odom_turned_90_uses_the_scan_frame(tmp_path):
+    """Codex VERIFY-MAPTAB2 막음 1 재현: 첫 자세 (10.21, 5.31, 90°) · 점 48 개 → slam.update.odom 도 (0, 0, 0°)"""
+    from test_mapping_service_invariants import always_on_runtime, close_runtime, drain
+    from test_slam_mapping import command, pose, cloud, wait_for, FRONTEND, CLOUD
+    rt, clock, active, calls = always_on_runtime(tmp_path)
+    def feed(stamp, x, y):
+        msg = pose(stamp=stamp)
+        msg.pose.pose.position.x, msg.pose.pose.position.y = x, y
+        msg.pose.pose.orientation.w, msg.pose.pose.orientation.z = HALF_COS, HALF_SIN
+        rt.receive(FRONTEND, msg)
+        pts = tuple((x + .1 * (i % 8) - .35, y + 1. + .1 * (i // 8), .3) for i in range(48))
+        rt.receive(CLOUD, cloud(points=pts, stamp=stamp))
+        drain(rt)
+    try:
+        feed(1, 10.21, 5.31)
+        rt.command(command()); drain(rt)
+        wait_for(lambda: rt.services.status == 'STARTED')
+        feed(2, 10.21, 5.31)
+        assert rt.core.anchor is not None
+        odom = rt.report_body()[0]['odom']
+        assert max(abs(odom['x']), abs(odom['y']), abs(odom['yaw'])) < 1e-6
+        xs = [c[0] * .05 for c in rt.core.cells]
+        assert min(xs) > .8 and max(xs) < 1.6   # 점은 몸 앞 (스캔 +x) 1 m 부터, 화살표 (0, 0) 와 같은 자리
+        feed(3, 10.21, 6.31)                      # 몸 앞으로 1 m
+        odom = rt.report_body()[0]['odom']
+        assert abs(odom['x'] - 1) < 1e-6 and abs(odom['y']) < 1e-6
+    finally:
+        close_runtime(rt)
