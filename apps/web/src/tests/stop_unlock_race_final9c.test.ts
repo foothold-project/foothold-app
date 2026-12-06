@@ -92,5 +92,5 @@ it('late unlock acknowledgment after the newer STOP was accepted keeps that STOP
   expect(stopPending(rt.get(robot))).toBe(true);
   rt.cmd(robot, [0.4, 0]);
   vi.advanceTimersByTime(60);
-  expect(ws.of('cmd').map(m => m.axes).every(a => a.every((v: number) => v === 0))).toBe(true);
+  expect(ws.of('cmd').map(m => m.axes).every(a => (a as number[]).every(v => v === 0))).toBe(true);
 });
