@@ -340,7 +340,7 @@ def test_depth_codec_stall_never_waits_on_input_watchdog_or_stop(monkeypatch):
                 now.value+=.05; measured(); frame('cmd',lease_id='fake-lease',seq=seq,axes=[0,0,0]);sink.drain()
                 assert not sink.check_watchdog() and not sink.latched
                 await asyncio.sleep(.002)
-            frame('stop',stop_ref=42)
+            frame('stop',stop_ref=42); sink.check_watchdog()   # 12/06 08:10 켜짐 잠금이 없어 비상 길은 이 틱에 처음 나감
             assert sink.latched and emergency.calls[-1]==('StopMove',())
             before=time.monotonic(); source.close(); assert time.monotonic()-before<.05
         finally: gate.set();source.close()

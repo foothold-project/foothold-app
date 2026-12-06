@@ -122,7 +122,8 @@ def test_scene_same_approval_resent_does_not_open_output(monkeypatch):
     lose_link(rig, socket_gap=.5)
     reconnect(rig, same_expiry=True)
     rig.run(10)
-    assert rig.gate.active is None and rig.session.core.latch
+    # 12/06 08:10 연결 바뀜 · 승인 바뀜은 잠그지 않음: 출력 없음 · 0 그대로
+    assert rig.gate.active is None and not rig.session.core.latch and rig.session.core.out == (0., 0., 0.)
 
 
 @pytest.mark.parametrize('gap', [2., 60.])

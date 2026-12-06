@@ -188,6 +188,7 @@ class Core:
         # 시뮬 기동 풀기 (팀장 11/28 20:45): 시뮬 Hub 만 켠다. 기동 잠금 (startup · 첫 연결) 말고 다른 잠금이
         # 한 번이라도 걸리면 꺼지고, 풀기가 확인돼도 꺼진다. 사람 STOP · 넘어짐 · 고장 · 리셋은 그대로 잠근다.
         self.boot_release = False
+        self.boot_unlock_at = None  # 시뮬 기동 STOP 풀기 (boot_resume) 를 보낸 때. 시뮬이 stop_requested=false 를 보내면 끝
         self.stale_resume = False   # 시뮬 Hub 만 True: 상태 끊김은 0 만, 입력 유지 (_gap_only)
         self.reconnect_watch = None   # None: 안 봄 · True: 끊긴 뒤 RECONNECT_LOCK_CAUSES 잠금만 있었음 · False: 다른 잠금이 낌
         self.stop_gen = 0           # 잠금 세대(N1 10-15): 잠그는 모든 일(STOP — 이미 잠겼어도·조종권 해제·리셋·episode 변경·시뮬 STOP·시뮬 바쁨)마다 +1.
@@ -296,6 +297,14 @@ class Core:
             self.human_latch = False
             self._safety_log.emit('resume', 'sim_confirmed', _log_source(), stop_gen=self.stop_gen)
             self.ev('ok', 'STOP 해제 확인(시뮬) · 새 입력 전까지 0')
+        elif self.boot_release and not self.latch:
+            # 시뮬 기동 STOP (다리 출력이 켜질 때 낸 STOP) 은 잠금이 아니다 (12/06 08:10 · 팀장 12/01 · 12/04): 앱은 잠그지 않고
+            # Hub 가 boot_resume 으로 다리를 풀며, 시뮬이 STOP 을 내려놓으면 (stop_requested=false) 기동 풀기가 끝난다.
+            # 첫 상태부터 STOP 이 없었어도 끝난다: 그 뒤 시뮬 STOP (리셋 뒤 등) 은 예전처럼 robot_stop 으로 본다.
+            if not d['stop_requested']:
+                if self.boot_unlock_at is not None:
+                    self._safety_log.emit('resume', 'sim_boot_confirmed', _log_source(), stop_gen=self.stop_gen)
+                self.boot_release = False; self.boot_unlock_at = None
         elif d['stop_requested'] and not self.latch:      # 시뮬이 STOP 상태(리셋 뒤 등)면 앱도 잠근다
             self._lock('robot_stop'); self.ev('warn', '시뮬이 STOP 상태 · STOP 해제가 필요합니다')
             self._safety_log.emit('relock', 'sim_stop_requested', _log_source(), stop_gen=self.stop_gen)
@@ -360,6 +369,16 @@ class Core:
             'server authorization rejected', 'client shutdown', 'invalid lease', 'server STOP'} else 'other_stop'
         self._safety_log.emit('stop', reason, _log_source(2), stop_gen=self.stop_gen)
 
+    def halt(self, who, *, cause=None):
+        """사람 STOP 이 아닌 시작 · 연결 바뀜 · 출력 멈춤: 속도 0 을 내고 입력을 버린다 (다음 움직임은 손 뗌 한 번 뒤).
+        잠그지 않는다 (latch · stop_gen 그대로). 팀장 12/01 · 12/04: STOP 은 음성 STOP 과 앱 STOP 둘뿐, 서버 · 에이전트가
+        스스로 거는 잠금은 없다 (12/06 08:01 Codex VERIFY-FINAL7 3 번). 이미 걸린 잠금 (사람 STOP 등) 은 그대로 둔다."""
+        cause = cause or (STOP_CAUSES.get(who, 'other_stop') if isinstance(who, str) else 'other_stop')
+        self._void(); self.out = Z; self.resume_pending = None if not self.latch else self.resume_pending
+        self.lock_log.emit('stop', cause, 'agent')
+        reason = who if who in {'startup', 'connection/reconnection', 'output stalled'} else 'other_stop'
+        self._safety_log.emit('stop', reason, _log_source(2), stop_gen=self.stop_gen)
+
     def resume(self, cid, gen=None):
         """조종권 · 앱 래치 · 시뮬이 STOP 을 확인한 상태에서만. 성공해도 시뮬 해제 확인 전까지 0.
         gen(«조종 시작» 확인 때 본 stop_gen)이 오면 지금 세대와 같을 때만 — 다르면 거부(재시도 0, 사람 재확인). None = 옛 클라이언트(따로 누르는 «STOP 해제», 그 순간의 사람 행동)"""
@@ -386,9 +405,17 @@ class Core:
         return True
 
     def boot_resume(self):
-        """시뮬 기동 잠금만 걸린 로봇을 사람 없이 푼다 (팀장 11/28 20:45). resume 과 같은 확인: 시뮬이 STOP 을
-        확인했고 (stop_requested) 상태가 신선하고 리셋 · 정책 문제 없음. 조종권자가 있으면 그 사람이 푼다.
-        성공해도 시뮬 해제 확인 전까지 0 이고, 그사이 STOP 이 오면 취소된다."""
+        """시뮬 다리의 기동 STOP 을 사람 없이 푼다 (팀장 11/28 20:45 · 12/06 08:10). 앱 (Core) 은 켜질 때 잠그지 않으므로
+        잠금 없이 다리 출력만 푼다: 시뮬이 STOP 을 확인했고 (stop_requested) 상태가 신선하고 리셋 · 정책 문제 없을 때 한 번
+        (확인이 RESUME_TIMEOUT 안에 안 오면 다시). 움직임은 그 뒤에도 조종권 · 손 뗌 관문 그대로.
+        옛 길 (잠긴 Core 의 기동 잠금) 은 아래 그대로 둔다."""
+        if (self.boot_release and not self.latch and not self.resume_pending and not self.reset_pending
+                and not self.sim_block() and self.st['stop_requested']
+                and (self.boot_unlock_at is None or self.now() - self.boot_unlock_at > RESUME_TIMEOUT)):
+            self.boot_unlock_at = self.now()
+            self._safety_log.emit('resume', 'sim_boot_release', _log_source(), stop_gen=self.stop_gen)
+            self.ev('ok', '시뮬 기동 STOP 풀기 (앱 잠금 없음)')
+            return True
         if (not self.boot_release or not self.latch or self.controller is not None or self.resume_pending
                 or self.reset_pending or self.sim_block() or not self.st['stop_requested']):
             return False

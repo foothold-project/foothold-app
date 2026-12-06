@@ -33,6 +33,9 @@ from .storage import valid_serial
 
 # 출력을 거두는 원인 중 링크 쪽 (끊김 · 소켓 닫힘 · 연결 바뀜): 정지는 Move(0) 만, StopMove 없음 (mai 12/01 03:30)
 LINK_STOP_CAUSES = frozenset({'link_lost', 'transport_closed', 'connection_changed'})
+# 승인 · 출력이 걷히는 까닭 가운데 시작 (첫 승인) 과 연결 바뀜은 잠그지 않는다: 속도 0 · 입력 버림 · 조종권 놓음만
+# (12/06 08:10 · 팀장 12/01 · 12/04 · Codex VERIFY-FINAL7 3). 승인 만료 · NIC · 신원 · 고장은 지금처럼 잠금.
+HALT_REVOKE_CAUSES = LINK_STOP_CAUSES | {'approval_replaced'}
 # 본체가 말은 하지만 다른 기체 · 맞지 않는 serial 로 읽힘 (끊김이 아님)
 # closed_cause 가 지금 다시 재는 까닭 (지나면 마지막으로 닫은 까닭으로 남기지 않는다)
 RECHECKED_CAUSES = frozenset({'identity_unavailable', 'identity_changed', 'identity_unconfirmed', 'identity_check_failed',
@@ -610,11 +613,18 @@ class Gate:
             if self.session.identity_gate is not None:
                 self.session.identity_gate.close()
             self.session.core.st = None
-            self.session.core.stop('field approval unavailable', cause=cause)
+            halt = cause in HALT_REVOKE_CAUSES
+            if halt:
+                self.session.core.halt('field approval unavailable', cause=cause)
+            else:
+                self.session.core.stop('field approval unavailable', cause=cause)
             self.session.lease_confirmed = False
             self.session.lease_id = self.session.holder_type = self.session.holder_run_id = None
             if self.session.core.controller is not None:
-                self.session.core.drop(self.session.core.controller, 'field approval unavailable', cause=cause)
+                if halt:
+                    self.session.core.release(self.session.core.controller, 'field approval unavailable', cause=cause)
+                else:
+                    self.session.core.drop(self.session.core.controller, 'field approval unavailable', cause=cause)
         try:
             if active is not None:
                 for boundary in (active.sink.client, active.sink.emergency_client):

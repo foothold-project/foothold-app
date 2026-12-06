@@ -35,6 +35,7 @@ def moves_after_neutral(frame, now, sink, seq):
 @pytest.mark.parametrize('drop', ['disconnect', 'transport_closed'])
 def test_same_holder_reconnect_resumes_without_latch(drop):
     now, sink, normal, emergency, session, client, measured, frame = server_moving()
+    refused = session.unlock_refused   # 12/06 08:10 켜짐은 잠그지 않아 rig 의 「조종 시작」 은 NOT_LATCHED 로 남음
     if drop == 'disconnect':
         client._emit(session.disconnect())
     else:
@@ -48,7 +49,7 @@ def test_same_holder_reconnect_resumes_without_latch(drop):
     frame('lease', lease_id='fake-lease', holder_type='USER')
     settle(now, sink, measured)
     assert not sink.latched and not session.core.latch and not session.operator_stop
-    assert session.unlock_refused is None
+    assert session.unlock_refused == refused   # 다시 붙음이 새 풀기 거절을 만들지 않음
     call = moves_after_neutral(frame, now, sink, 10)
     assert call[0] == 'Move' and call[1][0] > 0
 

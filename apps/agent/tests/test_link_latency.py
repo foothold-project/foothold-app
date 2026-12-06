@@ -9,7 +9,7 @@ def test_ping_echo_is_immediate_and_cannot_acknowledge_stop_or_unlock():
     generation = session.core.stop_gen
     effects = session.receive(dict(t='ping', ping_id='fake-roundtrip-token'))
     assert {'t': 'ping', 'ping_id': 'fake-roundtrip-token'} in effects.messages
-    assert session.core.latch and session.core.stop_gen == generation
+    assert not session.core.latch and session.core.stop_gen == generation   # 12/06 08:10 연결은 잠그지 않음: ping 도 잠금 · 세대를 바꾸지 않음
     assert session.stop_ref == 0 and session.core.st is None
     assert all(command.velocity == (0, 0, 0) for command in effects.motion)
 

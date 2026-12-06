@@ -29,11 +29,11 @@ STILL_GYRO_HARD = .25
 BODY_STILL_GYRO_MAX = .10   # 앉음 · 엎드림 정지: 몸통 각속도 (rad/s) 한 표본 문턱 (12/06)
 STILL_DQ_HARD = .50
 STILL_HOLD_S = .3
-# 앉음 · 엎드림 정지 유지 (STILL_HOLD_S) 를 처음부터 다시 세는 Sport 수신 공백: 신선도 문턱 (FEEDBACK_MAX_AGE_S 0.2 s) 과 같고
-# 200 ms 는 이어짐 · 넘으면 다시 셈. 12/06 07:36 Codex CTLMATRIX3: 수신 시각 뺄셈이 0.200000000000045 가 되어 정확히 200 ms
-# 간격의 신선한 정지 표본에서 유지가 끝없이 다시 시작 (STOP 확인 · 기동 자동 풀기 30 초 막힘). 1 µs 여유로 부동소수만 흡수.
-# 실기 Go2 X Sport 는 평균 280 Hz (약 3.6 ms) · 표본별 공백 분포는 미측정.
-SPORT_HOLD_GAP_S = FEEDBACK_MAX_AGE_S + 1e-6
+# 앉음 · 엎드림 정지 유지는 「최근 STILL_HOLD_S (0.3 s) 창 안의 Sport 표본이 모두 정지」 다 (12/06 08:10 지시 · Codex CTLMATRIX4).
+# 움직이는 표본 하나는 처음부터 다시 세고, 수신 공백은 창 (0.3 s) 을 넘을 때만 다시 센다 (그 사이 못 본 움직임이 있을 수 있음).
+# 199/201 ms 교대 · 201 · 250 ms 고정도 0.3 s 가 지나면 확인된다 (0.2 s 공백 문턱은 그 간격에서 유지를 끝없이 다시 시작했다).
+# 1 µs 여유는 수신 시각 뺄셈의 부동소수만 흡수 (Codex CTLMATRIX3 0.200000000000045). 실기 Sport 는 평균 280 Hz · 공백 분포 미측정.
+SPORT_HOLD_GAP_S = STILL_HOLD_S + 1e-6
 RESTING_STATES = ('SITTING', 'LYING')
 LYING_HEIGHT_MAX_M = .15  # Go2 X idle (mode 0) can also mean lying down.
 # Seated Go2 X (stock remote sit, real robot 2026-11-30): sport mode 0, height

@@ -91,6 +91,8 @@ class Harness:
 
     def unlock(self, peer):
         if not self.hub.session.core.latch:
+            if self.hub.session.core.boot_release:
+                self.state(True)   # the bridge confirms its boot STOP: the Hub releases it, no latch (12/06 08:10)
             self.state(False)  # fresh feedback, as the unlock path gives
             return  # a handover left it standing unlatched (11/28 19:24): nothing to unlock
         self.state(True)
@@ -185,7 +187,7 @@ def test_phone_rejects_invalid_ticket(h, change):
     with pytest.raises(PhoneError) as error:
         h.send(object(), 'hello', proto='fh-phone/1', device=device, ticket=signed(key, payload))
     assert error.value.close_code == 4403
-    assert h.hub.owner is None and h.hub.session.core.latch
+    assert h.hub.owner is None and h.hub.session.core.out == Z   # boot never latches (12/06 08:10)
 
 
 def test_phone_ticket_replay_and_same_device_second_tab(h):
@@ -538,8 +540,11 @@ def test_phone_ws_two_clients_disconnect_and_state_stream(h):
                     assert sum(r['ok'] for r in replies) == 1
                     owner_ws = a if replies[0]['ok'] else b
                     lease = h.hub.session.lease_id
-                    h.state(True)
-                    assert (await response(owner_ws, 'unlock', lease_id=lease, stop_gen=h.hub.session.core.stop_gen))['ok']
+                    if h.hub.session.core.latch:   # boot never latches (12/06 08:10)
+                        h.state(True)
+                        assert (await response(owner_ws, 'unlock', lease_id=lease, stop_gen=h.hub.session.core.stop_gen))['ok']
+                    elif h.hub.session.core.boot_release:
+                        h.state(True)   # the bridge's boot STOP is released by the Hub
                     h.state(False)
                     for seq, vx in ((0, 0), (1, .6)):
                         ack = await response(owner_ws, 'cmd', lease_id=lease, seq=seq, vx=vx, vy=0, wz=0)

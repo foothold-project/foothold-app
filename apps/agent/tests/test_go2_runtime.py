@@ -161,7 +161,8 @@ def test_authenticated_ws_move_stop_feedback_resume_and_outages(env, monkeypatch
                     nonlocal seq
                     seq += 1
                     return await request('cmd', lease_id=lease, seq=seq, vx=vx, vy=0, wz=0)
-                await unlock()
+                # 12/06 08:10 켜짐은 잠그지 않음: 「조종 시작」 (unlock) 없이 조종권만으로, 손 뗌 한 번 뒤 움직인다
+                assert not hub.session.core.latch and not sink.latched
                 assert (await cmd(1.5))['applied'] == [0., 0., 0.]  # new neutral required
                 await cmd(0)
                 assert (await cmd(1.5))['applied'] == [1.5, 0., 0.]

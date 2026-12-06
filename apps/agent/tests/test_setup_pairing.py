@@ -231,7 +231,7 @@ def test_no_motion_objects_before_approval_and_existing_locked_start_after():
                   {'t':'cmd', 'lease_id':'lease', 'seq':1, 'axes':[1.5,0,0]},
                   {'t':'stop', 'stop_ref':42}):
         client._emit(session.receive(frame)); activate()
-    assert made == [] and session._state()['stop_ref'] == 0 and session.core.latch
+    assert made == [] and session._state()['stop_ref'] == 0 and session.core.out == (0., 0., 0.) # 켜짐 · 첫 승인 · 연결 바뀜은 잠그지 않음 (12/06 08:10)
     assert session.lease_id is None
     session.receive({'t':'field_approval', 'expires_at':1100})
     activate()
@@ -260,7 +260,11 @@ def test_automatic_renewal_past_thirty_minutes_keeps_sink_lease_and_latch():
     assert len(saved) == 63  # Every fresh expiry is durable, including renewals.
     before = len(made[0][1].calls)
     session.transport_closed(1006, retry=True)
-    assert gate.active is None and session.lease_id is None and session.core.latch
+    # 12/06 08:10 켜짐 잠금이 없어져 이 lease 는 같은 조종권자 재연결 대기 (LINK-CHAIN L2) 로 간다: 잠그지 않고 0 으로
+    # 서며, 승인 · 출력기는 남고 lease 는 다시 확인 (lease_confirmed) 전까지 움직이지 못한다 (예전: 기동 잠금 위라 stop · 회수)
+    assert session.link_hold() and gate.allowed() and gate.active is active
+    assert session.lease_id == lease and not session.lease_confirmed and not session.core.latch
+    assert session.core.out == (0, 0, 0)
     # 소켓 닫힘은 스스로 건 잠금: 앱 움직임이 없었으니 순정 몸에 아무것도 보내지 않는다 (12/03 18:28 · 걸음 모드 유지)
     assert made[0][1].calls[before:] == [] and ('StopMove',()) not in made[0][1].calls[before:]
 
@@ -297,7 +301,9 @@ def test_revocation_stops_locks_and_cannot_rearm_same_approval(reason):
     elif reason == 'transport': client._emit(session.transport_closed(1006, retry=True))
     else: session.link_lost = True
     gate.apply(MotionCommand(velocity=(1.5,0,0)))
-    assert gate.active is None and old_sink.latched and session.core.latch
+    # 12/06 08:10 링크 끊김 · 연결 끊김 · 소켓 닫힘은 Core 를 잠그지 않음 (0 · 조종권 회수만). 걷힌 옛 출력기는 잠긴 채 버림
+    assert gate.active is None and old_sink.latched
+    assert session.core.latch is (reason not in ('link-lost', 'disconnect', 'transport'))
     if reason in ('disconnect', 'transport', 'link-lost'):
         # 링크 끊김은 스스로 건 잠금: 앱 움직임이 없었으니 순정 몸에 아무것도 보내지 않는다 (12/03 18:28).
         # 앱 움직임이 있었을 때의 Move(0) 만 (걸음 모드 유지) 은 test_go2_remote_yield 와 link_loss_gait 시험이 본다
@@ -404,7 +410,7 @@ def test_fake_http_dds_and_real_loopback_ws_pair_save_approve_move_expire(tmp_pa
                 await asyncio.sleep(.1)
                 assert motion == []
                 state = await read(ws, lambda m:m['t']=='state')
-                assert state['latched'] and state['stop_ref'] == 0
+                assert not state['latched'] and state['stop_ref'] == 0 # 켜짐 · 첫 승인 · 연결 바뀜은 잠그지 않음 (12/06 08:10)
                 approval = time.time()+1.1
                 await ws.send(json.dumps(dict(t='field_approval', expires_at=datetime.fromtimestamp(approval, timezone.utc).isoformat())))
                 async with asyncio.timeout(1):
@@ -496,7 +502,7 @@ def test_used_approval_is_saved_before_motion_and_rejected_after_restart(tmp_pat
     assert restarted_objects == [] and restarted.active is None
     session.receive({'t':'field_approval', 'expires_at':1200})
     activate()
-    assert len(restarted_objects) == 1 and restarted.active.sink.latched
+    assert len(restarted_objects) == 1 and not restarted.active.sink.latched # 켜짐 · 첫 승인 · 연결 바뀜은 잠그지 않음 (12/06 08:10)
     restarted.revoke()
 
 

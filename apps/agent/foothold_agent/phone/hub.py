@@ -98,9 +98,10 @@ class Hub:
         if simulation is True or nav is not None:
             self.session.core.velocity_projection = projection
         self._emit(self.session.connect())
-        # Boot is not a latch reason on a simulation robot (owner 11/28 20:45): once the sim confirms its
-        # STOP, the boot latch is released without a person (on_robot_state). A real robot keeps it.
-        self.session.core.boot_release = simulation is True
+        # Boot is not a latch reason (owner 11/28 20:45 · 12/01 · 12/04 · 12/06 08:10): Core no longer latches at
+        # boot, and the bridge's own boot STOP is released without a person once the robot confirms it
+        # (on_robot_state · Core.boot_resume). Only app STOP and voice STOP latch, on a sim or a real robot.
+        self.session.core.boot_release = True
         # A sim state gap zeroes motion without discarding input; it resumes when state returns (owner 12/04).
         self.session.core.stale_resume = simulation is True
 

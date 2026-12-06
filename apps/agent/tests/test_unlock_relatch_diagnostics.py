@@ -85,7 +85,8 @@ class Harness:
         self.feedback()
         self.frame(t='lease', lease_id='test-lease', holder_type='USER')
         # Reach the observed baseline using real STOPs, never assigning stop_gen.
-        for _ in range(4):
+        # 켜짐 · 연결은 더는 세대를 올리지 않는다 (12/06 08:10): 같은 6 까지 STOP 으로 채운다
+        while self.session.core.stop_gen < 6:
             self.frame(t='stop')
             self.feedback()
         assert self.session.core.stop_gen == 6
@@ -153,6 +154,7 @@ def test_unlock_and_zero_or_no_input_does_not_relatch(zero):
 def test_external_sim_stop_then_stop_frames_can_reproduce_6_to_10(caplog):
     h = Harness()
     h.unlock()
+    h.elapse_healthy(1.01)   # 안전 기록의 1 초 창 (키마다 8 줄) 을 새로: 바탕을 만든 STOP 이 둘 늘었다 (12/06 08:10)
     caplog.clear()
     h.sim.outputs.clear()
     h.sim.stopped = True  # explicitly injected external simulator STOP
@@ -193,9 +195,12 @@ def test_bridge_rejection_originates_sink_stop_then_core_relatches(caplog):
     h.loop.drain()
     assert not h.session.core.latch and not h.sim.stopped
     h.tick()
-    assert h.sim.stopped and h.session.core.latch
+    # 다리가 낸 STOP 을 Core 가 받아 잠근다 (robot_stop · 사람 STOP 아님). 사람 STOP 이 아니므로 다리가 STOP 을 확인하면
+    # 같은 풀기 관문으로 스스로 풀린다 (팀장 12/04 · 12/06 04:29 _auto_unlock_frame). 예전에는 기동 잠금의 풀기 재시도
+    # 간격 (RECONNECT_RETRY_S) 이 이 창에 걸려 풀기가 늦었을 뿐이다 (12/06 08:10 켜짐 잠금 없앰).
+    assert ('stop' in [kind for _, kind in h.sim.outputs] and h.session.core.latch
+            and h.session.core.latch_cause == 'robot_stop' and not h.session.core.human_latch)
     assert h.session.core.stop_gen == 7
-    h.assert_zero_authority_unchanged()
     lines = [r.getMessage() for r in caplog.records]
     assert any('event=hold' in s and '.reject:' in s for s in lines)
     assert any('event=stop_publish reason=initial_or_new_stop' in s for s in lines)
@@ -297,7 +302,7 @@ def test_production_cloud_observer_reconnect_does_not_lock_pc_session_but_stop_d
     sink.flush()
     feedback()
     frame(t='lease', lease_id='pc-test-lease', holder_type='USER')
-    for _ in range(4):
+    while hub.session.core.stop_gen < 6:   # 켜짐 · 연결은 세대를 올리지 않음 (12/06 08:10)
         frame(t='stop')
         feedback()
     assert hub.session.core.stop_gen == 6
@@ -414,5 +419,5 @@ def test_unconfigured_process_writes_memory_core_diagnostics_to_agent_log(tmp_pa
     assert result.returncode == 0
     text = log.read_text()
     assert 'event=stop_received reason=session_stop_frame' in text
-    assert 'stop_gen=3 ' in text
+    assert 'stop_gen=1 ' in text   # 켜짐 · 연결은 세대를 올리지 않음 (12/06 08:10)
     assert 'source=foothold_agent.link.session.receive:' in text

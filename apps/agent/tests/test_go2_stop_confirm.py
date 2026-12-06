@@ -8,7 +8,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 from foothold_agent.go2_direct.feedback import Feedback
-from foothold_agent.go2_direct.sink import NONHUMAN_STOP_MAX, Go2Sink, OutputError, ZERO
+from foothold_agent.go2_direct.sink import NONHUMAN_STOP_MAX, STOP_RETRY_S, Go2Sink, OutputError, ZERO
 from foothold_agent.link.session import MotionCommand
 from test_go2_direct import Clock, FakeSport
 from test_go2_feedback import low, sport
@@ -89,6 +89,10 @@ def test_measured_stop_does_not_excuse_other_sdk_errors(code, lane):
     _, sink, feedback, normal, emergency = rig()
     measured(feedback)
     stop_code(normal if lane == 'normal' else emergency, code)
+    if code == 3102:   # 12/06 08:10 송신 실패 3102 는 고장으로 굳히지 않음 (잠그지 않음 · 이미 걸린 STOP 은 그대로)
+        sink.drain() if lane == 'normal' else sink.emergency_stop()
+        assert sink.error is None and sink.latched and sink.pending == ZERO
+        return
     with pytest.raises(OutputError):
         sink.drain() if lane == 'normal' else sink.emergency_stop()
     assert sink.error is not None and sink.latched
@@ -158,8 +162,9 @@ def test_session_labels_retransmits_but_advances_every_new_stop():
     generation = session.core.stop_gen
     def stop_generations(effects):
         return [command.stop_generation for command in effects.motion if command.kind == 'stop']
-    assert stop_generations(initial) == [generation]
-    assert stop_generations(session.tick()) == [generation]
+    # 12/06 08:10 연결은 잠그지 않음: STOP 이 아닌 0 (apply) 만 내고 세대도 그대로
+    assert stop_generations(initial) == [] and session.core.stop_gen == generation
+    assert stop_generations(session.tick()) == []
     new = session.receive(dict(t='stop', stop_ref=7))
     assert session.core.stop_gen > generation
     assert stop_generations(new) == [session.core.stop_gen]
@@ -290,12 +295,13 @@ def test_sdk_exceptions_stay_fatal(lane):
 
 def test_health_is_display_only_on_server_state():
     from test_go2_posture import rig as posture_rig
-    _, sink, normal, _, session, _, _, _ = posture_rig(0, auto=False)   # 「조종 시작」 전 잠금이 앞 조건
+    _, sink, normal, _, session, _, _, _ = posture_rig(0, auto=False)
     stop_code(normal, 3104)
     sink._stop_output(normal, force=True)
     state = session._state()
     assert state['response_health']['timeout_count'] == 1
-    assert sink.error is None and session.core.latch and sink.latched
+    # 12/06 08:10 켜짐은 잠그지 않음: 응답 지연 표시는 잠금을 새로 걸지도 않음 (표시 전용)
+    assert sink.error is None and not session.core.latch and not sink.latched
 
 
 def test_cleanup_emergency_failure_is_not_hidden_by_original_link_error(monkeypatch):
@@ -318,12 +324,20 @@ def test_cleanup_emergency_failure_is_not_hidden_by_original_link_error(monkeypa
 
 
 @pytest.mark.parametrize('lane', ['normal', 'emergency'])
-def test_send_failure_stays_fatal_when_low_robot_is_moving(lane):
+def test_send_failure_while_moving_keeps_stop_latched_and_retries(lane):
     from test_go2_posture import rig as posture_rig
-    _, sink, normal, emergency, _, _, measured, _ = posture_rig(5)
+    clock, sink, normal, emergency, _, _, measured, _ = posture_rig(5)
     measured(5, velocity=(.3, 0., 0.))
-    stop_code(normal if lane == 'normal' else emergency, 3102)
+    client = normal if lane == 'normal' else emergency
+    stop_code(client, 3102)
     sink.apply(MotionCommand('stop', stop_generation=99), source='server')
-    with pytest.raises(OutputError):
-        sink.drain() if lane == 'normal' else sink.emergency_stop(force=True)
-    assert sink.error is not None
+    sink.drain() if lane == 'normal' else sink.emergency_stop(force=True)
+    # 12/06 08:10 3102 는 고장으로 굳히지 않음 (잠그지 않음): 걸린 STOP 은 그대로 잠겨 있고 다음 틱이 StopMove 를 다시 냄
+    assert sink.error is None and sink.latched and sink.pending == ZERO
+    def sent():
+        return sum(method == 'StopMove' for c in (normal, emergency) for method, _ in c.calls)
+    before = sent()
+    for _ in range(3):
+        clock.value += STOP_RETRY_S
+        sink.drain(); sink.check_watchdog()
+    assert sent() > before

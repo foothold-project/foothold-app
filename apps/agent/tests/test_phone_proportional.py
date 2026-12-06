@@ -106,7 +106,8 @@ def test_low_speed_sink_stop_and_watchdog_discard_pending(end):
         clock.value += .30001
     assert sink.check_watchdog()
     sink.drain()
-    assert sink.latched and sink.pending == Z
+    # 12/06 08:10 출력 멈춤 (timeout) 은 잠그지 않음: 0 · 손 뗌 한 번 (앱 STOP 은 그대로 잠금)
+    assert sink.latched is (end == 'stop') and sink.pending == Z and sink._neutral_required
     assert normal.calls[-2:] == [('Move', Z), ('StopMove', ())]
     assert emergency.calls[-2:] == [('Move', Z), ('StopMove', ())]
 

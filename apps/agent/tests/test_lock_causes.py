@@ -152,7 +152,9 @@ def test_revoke_distinguishes_failed_operand(failure, expected, caplog):
     elif failure == 'preflight': gate.ready = False
     caplog.clear()
     assert not gate.allowed()
-    assert gate.active is None and session.core.controller is None and session.core.latch
+    # 12/06 08:10 연결 바뀜 · 끊김은 잠그지 않음: 속도 0 · 조종권 회수만 (팀장 12/01 · 12/04)
+    assert gate.active is None and session.core.controller is None
+    assert session.core.latch is (expected not in ('connection_changed', 'link_lost'))
     assert session.lease_id is None and not session.lease_confirmed
     assert any(f'kind=release cause={expected} source=agent ' in x for x in records(caplog))
     assert all('private' not in x and 'fake-lease' not in x for x in records(caplog))
@@ -171,8 +173,10 @@ def test_output_watchdog_subcause_does_not_change_hold(failure, expected, caplog
     if failure != 'apply': sink._last_apply = clock()
     if failure == 'input': sink._last_drain = clock()
     assert sink.check_watchdog()
-    assert sink.latched and sink.pending == Z
-    assert any(f'kind=lock cause={expected} source=agent ' in x for x in records(caplog))
+    # 12/06 08:10 출력 멈춤은 잠그지 않음: 속도 0 · 손 뗌 한 번 · stop 기록 (팀장 12/01 · Codex VERIFY-FINAL7 3)
+    assert not sink.latched and sink.pending == Z and sink._neutral_required
+    assert any(f'kind=stop cause={expected} source=agent ' in x for x in records(caplog))
+    assert not any('kind=lock ' in x for x in records(caplog))
 
 
 def test_late_operator_input_zeroes_without_latch_and_resumes(caplog):
@@ -235,7 +239,8 @@ def test_idle_already_held_watchdog_is_not_a_new_output_incident(caplog):
     for _ in range(3):
         clock.value += 1.
         sink.check_watchdog()
-    assert sink.latched and sink._stall_sequence == 0
+    # 12/06 08:10 켜짐은 잠그지 않음: 이미 0 · 손 뗌으로 선 출력이라 새 멈춤 · 기록 없음
+    assert not sink.latched and sink._neutral_required and sink._stall_sequence == 0
     assert not records(caplog)
 
 

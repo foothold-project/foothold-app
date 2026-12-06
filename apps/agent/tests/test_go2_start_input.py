@@ -180,6 +180,8 @@ def test_posture_stand_up_while_sink_latched_sends_nothing(tmp_path, monkeypatch
     # 스스로 풀기를 막아 두었다 (rig(auto=False) · auto_unlock_blocked). 풀리지 않은 잠금 동안 일어서기는 거절 · 키 0.
     # 후보 1ab7d24e0 은 이 rig 에 latched=false 를 요구해 실패했다 (Codex 12/06 05:51). 기준판 단정으로 되돌린다.
     _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    assert not sink.latched   # 12/06 08:10 켜짐은 잠그지 않음 (팀장 12/01 · 12/04)
+    sink.latched = True   # 12/06 08:10 켜짐은 잠그지 않음: 예전 켜짐 잠금 (사람 STOP 아닌 잠긴 출력) 을 흉내 내 같은 관문을 본다
     assert sink.latched and not sink._operator_stop and not sink._human_stop
     frame('posture', request_id='up', lease_id='fake-lease', action='stand_up')
     assert (sink.posture_result['status'], sink.posture_result['code']) == ('REJECTED', 'LATCHED')

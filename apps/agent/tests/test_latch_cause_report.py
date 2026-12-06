@@ -15,11 +15,12 @@ def cause(session):
     return session._state()['latch_cause']
 
 
-def test_boot_lock_reports_startup_and_unlock_reports_null():
+def test_boot_and_reconnect_report_no_latch_cause():
     session = Session(lambda: 100.)
-    assert session.core.latch and session.core.latch_cause == 'startup' and cause(session) is None
-    session.connect()  # reconnect while latched keeps the first cause (안에서만)
-    assert session.core.latch_cause == 'startup' and cause(session) is None
+    # 12/06 08:10 켜짐 · 다시 연결은 잠그지 않음: 원인 없음 (팀장 12/01 · 12/04 · Codex VERIFY-FINAL7 3)
+    assert not session.core.latch and session.core.latch_cause is None and cause(session) is None
+    session.connect()
+    assert not session.core.latch and session.core.latch_cause is None and cause(session) is None
     h = Harness()
     assert not h.s.core.latch and cause(h.s) is None
 
@@ -126,11 +127,12 @@ def uploaded(observer):
     return state
 
 
-def test_physical_boot_lock_reports_startup_on_the_uploaded_state(physical):
+def test_physical_boot_reports_no_latch_on_the_uploaded_state(physical):
     h, observer = physical
     hello, state = observer.connect().messages
     assert not hello['latched'] and not state['latched'] and state['latch_cause'] is None
-    assert h.hub.session.core.latch_cause == 'startup'
+    # 12/06 08:10 켜짐 · 다시 연결은 잠그지 않음: 원인 없음 (팀장 12/01 · 12/04 · Codex VERIFY-FINAL7 3)
+    assert not h.hub.session.core.latch and h.hub.session.core.latch_cause is None
     agent_state().model_validate(state)
 
 

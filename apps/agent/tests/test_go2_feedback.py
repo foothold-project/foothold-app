@@ -31,6 +31,9 @@ def fixture():
     now = Clock()
     sink = Go2Sink(FakeSport(), FakeSport(), now=now, offline_test_mode=True)
     PhoneSink(sink)
+    # 출력기는 잠그지 않고 뜬다 (12/06 08:10). 이 시험들은 STOP 잠금 아래의 정지 확인을 보므로 앱 STOP 으로 시작한다.
+    sink.apply(command('stop'), source='phone')
+    sink.check_watchdog()   # 그 STOP 의 비상 길 요청을 여기서 처리 (켜질 때 잠금이 하던 자리)
     feedback = Feedback('1234-5678', now=now)
     feedback.sink = sink
     states = []
@@ -155,12 +158,14 @@ def test_independent_watchdog_observation_locks_core_until_fresh_stop_evidence()
     now.value += .301
     sink.check_watchdog()
     sequence, held = sink.output_safety()
-    assert sequence > before and held
+    # 12/06 08:10 (팀장 12/01 · Codex VERIFY-FINAL7 3): 출력 멈춤은 세션에 순번으로 알리고 (Core 도 0 · 입력 버림) 속도 0 ·
+    # 손 뗌 한 번만. 잠그지 않는다 (예전: 잠금 + 새 정지 증거 + 풀기).
+    assert sequence > before and not held and not sink.latched
+    assert sink.pending == (0., 0., 0.) and sink._neutral_required
     feedback.lowstate(low(2))
     feedback.sportmodestate(sport(2))
     feedback.consume(hub)
-    assert sink.output_safety() == (sequence, False)
-    assert sink.latched  # sensor evidence never unlocks on its own
+    assert sink.output_safety() == (sequence, False) and not sink.latched
 
 
 def test_periodic_core_outputs_do_not_refresh_original_phone_input_deadline():
@@ -198,7 +203,8 @@ def test_phone_watchdog_requires_original_input_time_for_nonzero():
     sink.apply(command(), source='phone')
     with pytest.raises(ValueError):
         sink.apply(command(velocity=(1.5, 0., 0.)), source='phone')
-    assert sink.latched and sink.pending == (0., 0., 0.)
+    # 입력 시각 없는 0 아닌 값은 거절 · 속도 0 · 손 뗌 (12/06 08:10: 출력 멈춤과 같이 잠그지는 않음)
+    assert not sink.latched and sink.pending == (0., 0., 0.) and sink._neutral_required
 
 
 def test_input_deadline_boundary_holds_without_failing_service():

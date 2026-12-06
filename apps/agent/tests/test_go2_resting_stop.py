@@ -23,6 +23,7 @@ def test_start_reconnect_operator_stop_and_remote_retries_at_rest(mode, height):
         inputs.lowstate(message)
         inputs.sportmodestate(sport(seq, mode=mode, body_height=height, error_code=1001))
 
+    human = False
     for epoch in range(2):
         sample()
         session.receive(dict(t='field_approval', expires_at=wall()+600+epoch))
@@ -34,7 +35,10 @@ def test_start_reconnect_operator_stop_and_remote_retries_at_rest(mode, height):
             client._emit(session.receive(dict(t='stop', cause=cause)))
             sink.check_watchdog()
             sink.drain()
-            assert sink.latched and sink.pending == ZERO
+            # 12/06 08:10 켜짐 · 다시 연결은 잠그지 않음: 출력기는 사람 STOP (user_stop) 부터 잠기고 그 잠금은 다시 연결에도 남는다.
+            # 조종권 없는 서버 정지 (lease_take · screen_hidden) 는 0 만 (예전엔 켜짐 잠금에 가려 늘 잠겨 보였다)
+            human = human or cause == 'user_stop'
+            assert sink.latched is human and sink.pending == ZERO
         client._emit(session.disconnect())
         assert gate.active is None
         assert all(not sdk.calls for pair in clients for sdk in pair)

@@ -121,9 +121,11 @@ def test_a_server_restart_leaves_a_simulation_robot_unlatched(sim):
     assert not sim.hub.session.core.latch
 
 
-def test_a_real_robot_still_boots_latched(real):
-    assert real.hub.session.core.latch and real.hello['latched'] is False   # 안쪽 잠금, 알리지 않음 (팀장 12/04 02:42)
-    assert not any(c.kind == 'unlock' for c in real.outputs)
+def test_a_real_robot_boots_unlatched_and_its_bridge_boot_stop_is_released(real):
+    # 12/06 08:10 켜짐은 실기 · 시뮬 모두 잠그지 않음 (팀장 12/01 · 12/04 · Codex VERIFY-FINAL7 3). 다리 (ROS) 가 켜질 때
+    # 낸 STOP 은 앱 잠금이 아니므로 Hub 가 푼다. 움직임은 그 뒤에도 조종권 · 손 뗌 관문 그대로.
+    assert not real.hub.session.core.latch and real.hello['latched'] is False
+    assert any(c.kind == 'unlock' for c in real.outputs) and real.hub.session.core.need_neutral
     server_stop(real, 'agent_connected', 1)
     assert real.hub.session.core.latch
 
@@ -131,10 +133,13 @@ def test_a_real_robot_still_boots_latched(real):
 def test_no_release_before_the_sim_has_confirmed_its_stop():
     h = booted()
     try:
-        h.state(False)  # the sim says it is not stopped (yet): the same confirm a person's unlock needs
-        assert h.hub.session.core.latch and not any(c.kind == 'unlock' for c in h.outputs)
+        h.state(False)  # the sim says it is not stopped: no boot STOP to release
+        # 12/06 08:10 켜짐은 실기 · 시뮬 모두 잠그지 않음 (팀장 12/01 · 12/04 · Codex VERIFY-FINAL7 3)
+        assert not h.hub.session.core.latch and not any(c.kind == 'unlock' for c in h.outputs)
+        assert not h.hub.session.core.boot_release   # 기동 창은 닫힘: 그 뒤 시뮬 STOP 은 예전처럼 robot_stop (안쪽)
         sim_up(h)
-        assert not h.hub.session.core.latch
+        assert h.hub.session.core.latch_cause == 'robot_stop' and not h.hub.session._state()['latched']
+        assert not any(c.kind == 'unlock' for c in h.outputs)
     finally:
         h.observer._messages.close(); h.hub.close(); h.runs.journal.close(); h.verifier.close()
 
@@ -159,13 +164,16 @@ def test_the_boot_release_happens_once_a_later_sim_stop_stays_latched(sim):
     assert sim.hub.session.core.latch and [c.kind for c in sim.outputs].count('unlock') == 1
 
 
-def test_a_person_holding_control_at_boot_unlocks_it_themself(sim):
+def test_a_person_holding_control_at_boot_needs_no_unlock(sim):
     h = booted()
     try:
         peer, _, _ = h.connect()
         assert h.take(peer)['ok']
         sim_up(h)
-        assert h.hub.session.core.latch and not any(c.kind == 'unlock' for c in h.outputs)
+        # 12/06 08:10 켜짐은 실기 · 시뮬 모두 잠그지 않음 (팀장 12/01 · 12/04 · Codex VERIFY-FINAL7 3)
+        # 앱은 잠기지 않았으니 조종권자가 「조종 시작」 을 누를 일이 없다: 다리 기동 STOP 은 Hub 가 푼다 (움직임은 손 뗌 관문)
+        assert not h.hub.session.core.latch and any(c.kind == 'unlock' for c in h.outputs)
+        assert h.hub.session.core.need_neutral
     finally:
         h.observer._messages.close(); h.hub.close(); h.runs.journal.close(); h.verifier.close()
 

@@ -277,8 +277,8 @@ def test_phone_stall_requires_new_stop_feedback_unlock_and_neutral(simulation):
         peer, _, _ = h.connect()
         assert h.take(peer)['ok']
         sink.flush()
-        feedback(True)
-        assert unlock()['ok']
+        feedback(True)   # 12/06 08:10 켜짐은 잠그지 않음: 다리 기동 STOP 은 Hub 가 풀고 「조종 시작」 은 필요 없음
+        assert 'RESUME' in outputs and not h.hub.session.core.latch
         sink.flush()
         feedback(False)
         h.cmd(peer, 0)
@@ -292,18 +292,19 @@ def test_phone_stall_requires_new_stop_feedback_unlock_and_neutral(simulation):
         assert outputs == [Z, 'STOP']
         sink.check_health()  # the process health monitor must keep all services alive
         snapshot = h.hub.state(peer)
-        # 팀장 12/04 02:42: 출력 멈춤은 사람 STOP 이 아니라 잠금으로 알리지 않는다 (이유만 보이고 0)
+        # 12/06 08:10 출력 멈춤은 잠그지 않음 (팀장 12/01 · Codex VERIFY-FINAL7 3): 0 · 입력 버림만, 잠금 · 세대 그대로.
+        # 앱 잠금이 없으니 OUTPUT_STALLED (잠금 동안의 이유) 도 없다
         assert not snapshot['latched'] and snapshot['applied'] == list(Z)
-        assert snapshot['safety_reason'] == 'OUTPUT_STALLED'
-        assert PhoneState.model_validate(snapshot).safety_reason == 'OUTPUT_STALLED'
-        assert Observer(h.hub)._state()['safety_reason'] == 'OUTPUT_STALLED'
+        assert not h.hub.session.core.latch and h.hub.session.core.stop_gen == old_gen
+        assert snapshot['safety_reason'] is None
+        assert PhoneState.model_validate(snapshot).safety_reason is None
         assert h.hub.session.lease_id == lease  # no authority transfer
-        assert not unlock()['ok']  # old physical STOP feedback cannot release this hold
+        assert not unlock()['ok']  # nothing to unlock: 「조종 시작」 is not the way out of a stall
         assert h.cmd(peer)['applied'] == list(Z)
-        sink.flush()  # recover publisher; still no unlock
+        sink.flush()  # recover publisher; the ROS sink itself still holds STOP
         assert outputs[-1] == Z and 'RESUME' not in outputs
         feedback(True)   # 새 STOP 실측: 사람 손 없이 같은 풀기 관문으로 스스로 풀린다
-        assert not unlock(gen=old_gen)['ok']
+        # 12/06 08:10 출력 멈춤은 세대를 올리지 않으므로 「옛 세대」 풀기 시험은 없다. 남의 조종권 풀기는 그대로 거절
         assert not unlock(lease=str(uuid4()))['ok']
         h.clock.t += .25   # 내부 풀기 재시도 간격 (RECONNECT_RETRY_S) 뒤 한 걸음
         h.hub._emit(h.hub.session.tick())
@@ -324,37 +325,43 @@ def test_phone_stall_requires_new_stop_feedback_unlock_and_neutral(simulation):
         h.verifier.close()
 
 
-def test_cloud_client_syncs_stall_before_accepting_old_unlock():
+def test_cloud_client_stall_halts_without_latch_and_recovers_on_new_stop_feedback():
     h = LinkHarness()
     h.moving()
     trip(h.sink, h.clock)
+    # 12/06 08:10 출력 멈춤은 잠그지 않음 (팀장 12/01 · Codex VERIFY-FINAL7 3): 0 · 입력 버림만, 풀 잠금이 없다
+    assert not h.session.core.latch and h.session.core.resume_pending is None
+    assert h.session._state()['safety_reason'] is None and h.out[-2:] == [('velocity', Z), ('stop',)]
     h.unlock()
-    assert h.session.core.latch and h.session.core.resume_pending is None
-    assert h.session._state()['safety_reason'] == 'OUTPUT_STALLED'
-    h.feedback(True)
-    h.unlock()
+    assert h.session.unlock_refused['reason'] == 'NOT_LATCHED'
+    h.feedback(True)   # ROS 다리가 STOP 을 실측: 사람 손 없이 안쪽에서 풀기 (resume)
+    assert ('resume',) in h.out[-3:]
     h.feedback(False)
+    assert not h.session.core.latch
     h.cmd([0, 0, 0])
     h.clock.t += .06
     h.cmd([1, 0, 0])
     assert h.out[-1] == ('velocity', (.6, 0, 0))
 
 
-def test_stall_during_resume_rejects_cached_pre_stall_stop_feedback():
-    h = LinkHarness()  # cached, valid physical STOP from before this incident
-    h.unlock()
-    assert h.session.core.resume_pending is not None
+def test_stall_during_boot_resume_rejects_cached_pre_stall_stop_feedback():
+    h = LinkHarness()  # 12/06 08:10 켜짐은 잠그지 않음: 다리 기동 STOP 은 이미 안쪽 풀기 (resume) 를 냄
+    assert not h.session.core.latch and h.out[-2:] == [('resume',), ('velocity', Z)]
     trip(h.sink, h.clock)
-    assert h.session._state()['safety_reason'] == 'OUTPUT_STALLED'
-    h.unlock()  # current CAS generation still cannot substitute for new STOP feedback
-    assert h.session.core.latch and h.session.core.resume_pending is None
-    h.feedback(False)  # late confirmation of the PRE-stall resume cannot unlock
-    assert h.session.core.latch
-    h.feedback(True)
-    h.unlock()
-    assert h.session.core.resume_pending is not None
+    assert not h.session.core.latch and h.out[-1] == ('stop',)
+    h.feedback(False)  # late confirmation of the PRE-stall resume cannot restart the ROS output
+    h.cmd([0, 0, 0])
+    h.clock.t += .06
+    h.cmd([1, 0, 0])
+    assert all(o != ('velocity', (.6, 0, 0)) for o in h.out[-3:])
+    h.feedback(True)   # new STOP feedback after the stall: inner release, then neutral, then motion
+    assert ('resume',) in h.out[-3:]
     h.feedback(False)
     assert not h.session.core.latch
+    h.cmd([0, 0, 0])
+    h.clock.t += .06
+    h.cmd([1, 0, 0])
+    assert h.out[-1] == ('velocity', (.6, 0, 0))
 
 
 def test_every_stall_records_its_own_diagnostic_including_fatal_third():

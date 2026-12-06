@@ -74,6 +74,7 @@ class DriveSession(Session):
         self.map_registered = 0    # 받은 map.registered 수 (음성 runner 가 늘어남을 본다)
         super().__init__(identity={'robot_model': 'unitree_go2', 'drive_features': ['measure_vy']},
                          axes_validator=axes, velocity_projection=self._project, **kwargs)
+        self.core.boot_release = False   # 출력기 (Go2Sink) 는 잠그지 않고 뜬다: 다리 기동 STOP 풀기 없음
         self.core.physical = True   # 실기: 측정 정지 1 s 로 정지 재발행을 멈춘다 (safety/core.py want_stop_pub · L5)
 
     def _firmware(self):
@@ -100,9 +101,11 @@ class DriveSession(Session):
         if self.goal is not None:
             self.goal.fail('LINK_LOST')  # mai 01:59: 그 목표를 끝냄 (상태는 다시 이어진 뒤 화면으로)
         self.note_link_loss()
-        if self.link_hold():
-            return self._link_hold_drop(super().disconnect)
-        return self.shutdown()
+        # 소켓 끊김은 연결 바뀜이다: 같은 조종권자 후보가 아니어도 잠그지 않고 서기만 (12/06 08:10 · 팀장 12/01 · 12/04 ·
+        # Codex VERIFY-FINAL7 3). 조종권 · 승인은 다시 받아야 하고 움직임은 새 손 뗌 뒤. 출력은 조종권 하강의 Move(0) 만.
+        if not self.link_hold():
+            self.core.halt('connection/reconnection')
+        return self._link_hold_drop(super().disconnect)
 
     def _link_hold_drop(self, drop):
         """LINK-CHAIN L3: 같은 조종권자 후보의 소켓 끊김은 Core 를 잠그지 않고 서기만 (sink 는 Move(0) 만)."""
@@ -350,8 +353,10 @@ class DriveSession(Session):
     def transport_closed(self, close_code, *, retry):
         if retry:
             self.note_link_loss()
-            if self.link_hold():
-                return self._link_hold_drop(lambda: super(DriveSession, self).transport_closed(close_code, retry=retry))
+            # 다시 이을 닫힘은 연결 바뀜: 같은 조종권자 후보가 아니어도 잠그지 않고 서기만 (12/06 08:10)
+            if not self.link_hold():
+                self.core.halt('connection/reconnection')
+            return self._link_hold_drop(lambda: super(DriveSession, self).transport_closed(close_code, retry=retry))
         self.core.stop('server transport closed')
         self.lease_confirmed = False
         effects = super().transport_closed(close_code, retry=retry)

@@ -41,8 +41,10 @@ def test_successful_output_is_silent_and_stop_pair_preserves_first_exception(cap
 def test_failed_submission_reports_only_method_and_code(method, result, label, capsys):
     client = NS(**{method: lambda *args: result})
     sink = Go2Sink(client, object(), offline_test_mode=True)
-    if result == 3104:   # 응답 시간 초과는 정지 · 이동 모두 고장이 아님 (조종 행렬 12/06: Move 3104 한 번에 잠기지 않게)
-        assert sink._call(client, method, *(ZERO if method == 'Move' else ())) == 3104
+    # 12/06 08:10 송신 실패 3102 도 잠그지 않음 · 고장 아님: 코드만 돌려주고 0 · 손 뗌 (Codex CTLMATRIX4 · 팀장 12/04)
+    if result in (3104, 3102):   # 응답 시간 초과는 정지 · 이동 모두 고장이 아님 (조종 행렬 12/06: Move 3104 한 번에 잠기지 않게)
+        assert sink._call(client, method, *(ZERO if method == 'Move' else ())) == result
+        assert sink.error is None and not sink.latched
         assert not capsys.readouterr().err
         return
     with pytest.raises(OutputError, match='SDK command submission failed'):
@@ -112,21 +114,13 @@ def test_first_output_after_init_fails_closed_without_retrying_motion(method, co
     try:
         sink.start_threads()
         assert stopped.wait(1), 'independent emergency STOP must be attempted'
-        if method == 'StopMove':
-            sink.apply(NS(kind='apply', velocity=ZERO), source='server')
-            assert sink.error is None and sink.latched and sink.pending == ZERO
-        else:
-            with pytest.raises(OutputError):
-                sink.apply(NS(kind='apply', velocity=ZERO), source='server')
-            assert sink.error is not None and sink.latched and sink.pending == ZERO
+        # 12/06 08:10 켜짐은 잠그지 않음 · 첫 출력의 3102 · 3104 도 고장 · 잠금이 아님: 0 으로 서고 다시 움직이지 않음
+        sink.apply(NS(kind='apply', velocity=ZERO), source='server')
+        assert sink.error is None and not sink.latched and sink.pending == ZERO
         assert {which for which, current, _ in calls if current == 'StopMove'} == {0, 1}
     finally:
         sink.close()
-    # Later fake calls succeed, but that cannot erase the first failure or unlock.
-    assert sink.latched
-    if method == 'StopMove':
-        assert sink.error is None
-        assert f'SDK_OUTPUT_FAILED method={method} code={code}' not in capsys.readouterr().err.splitlines()
-    else:
-        assert sink.error is not None
-        assert f'SDK_OUTPUT_FAILED method={method} code={code}' in capsys.readouterr().err.splitlines()
+    # Later fake calls succeed; the failure never retried motion (only ZERO Move · StopMove reached the SDK).
+    assert sink.error is None
+    assert all(velocity == ZERO for _, current, velocity in calls if current == 'Move')
+    assert f'SDK_OUTPUT_FAILED method={method} code={code}' not in capsys.readouterr().err.splitlines()

@@ -224,6 +224,8 @@ def test_limits_clamp_only_and_cannot_expand():
 
 def test_latched_neutral_and_source_rules():
     sink, normal, _, clock = make_sink()
+    sink.apply(command('stop'), source='phone')   # 출력기는 잠그지 않고 뜬다 (12/06 08:10): 앱 STOP 잠금에서 시작
+    sink.drain()
     sink.apply(command(velocity=(1.5, 0., 0.)), source='phone')
     assert sink.pending == (0., 0., 0.) and sink.latched
     assert sink.confirm_stopped(generation=sink.generation, sequence=1,
@@ -249,6 +251,7 @@ def test_latched_neutral_and_source_rules():
 
 def test_no_stale_or_replayed_feedback_unlock():
     sink, _, _, clock = make_sink()
+    sink.apply(command('stop'), source='phone')   # 출력기는 잠그지 않고 뜬다 (12/06 08:10): 앱 STOP 잠금에서 시작
     for values in [dict(generation=sink.generation-1, sequence=1, received_at=clock()),
                    dict(generation=sink.generation, sequence=1, received_at=clock()-.21),
                    dict(generation=sink.generation, sequence=1, received_at=clock()+1)]:
@@ -275,9 +278,10 @@ def test_watchdog_stops_and_never_auto_unlocks(stalled):
         sink.apply(command(velocity=(1.5, 0., 0.)), source='phone')
     assert sink.check_watchdog()
     assert emergency.calls[-2:] == [('Move', (0., 0., 0.)), ('StopMove', ())]
-    assert sink.latched
+    # 12/06 08:10 출력 멈춤 · 출처 바뀜은 잠그지 않음: 속도 0 · 손 뗌 한 번 (팀장 12/01 · Codex VERIFY-FINAL7 3)
+    assert not sink.latched and sink._neutral_required
     sink.apply(command(velocity=(1.5, 0., 0.)), source='phone')
-    assert sink.pending == (0., 0., 0.) and sink.latched
+    assert sink.pending == (0., 0., 0.) and not sink.latched
     assert not sink.check_watchdog()
 
 
@@ -287,7 +291,8 @@ def test_output_itself_rejects_expired_input_before_watcher():
     sink.apply(command(velocity=(1.5, 0., 0.)), source='phone')
     clock.value += .31
     sink.drain()
-    assert sink.latched
+    # 12/06 08:10 출력 멈춤 · 출처 바뀜은 잠그지 않음: 속도 0 · 손 뗌 한 번 (팀장 12/01 · Codex VERIFY-FINAL7 3)
+    assert not sink.latched and sink._neutral_required and sink.pending == (0., 0., 0.)
     assert normal.calls[-2:] == [('Move', (0., 0., 0.)), ('StopMove', ())]
 
 
@@ -303,14 +308,15 @@ def test_drain_first_cannot_erase_expired_output_deadline():
     before = len(normal.calls)
     # No late apply and no watchdog first: output must check its OLD clock.
     sink.drain()
-    assert sink.latched and sink.pending == (0., 0., 0.)
-    assert sink.generation > generation and sink._stop_requested.is_set()
+    # 12/06 08:10 출력 멈춤 · 출처 바뀜은 잠그지 않음: 속도 0 · 손 뗌 한 번 (팀장 12/01 · Codex VERIFY-FINAL7 3)
+    assert not sink.latched and sink._neutral_required and sink.pending == (0., 0., 0.)
+    assert sink.generation > generation
     assert normal.calls[before:] == [('Move', (0., 0., 0.)), ('StopMove', ())]
     assert sink.check_watchdog()
     assert emergency.calls[-2:] == [('Move', (0., 0., 0.)), ('StopMove', ())]
     sink.apply(command(velocity=(1.5, 0., 0.)), source='phone')
     sink.drain()
-    assert sink.latched and ('Move', (1.5, 0., 0.)) not in normal.calls[before:]
+    assert ('Move', (1.5, 0., 0.)) not in normal.calls[before:]
 
 
 def test_late_sdk_return_cannot_refresh_expired_output_before_watcher():
@@ -328,8 +334,8 @@ def test_late_sdk_return_cannot_refresh_expired_output_before_watcher():
     normal.Move = delayed_return
     sink.apply(command(velocity=(1.5, 0., 0.)), source='phone')
     sink.drain()
-    assert sink.latched and sink.pending == (0., 0., 0.)
-    assert sink._stop_requested.is_set()
+    # 12/06 08:10 출력 멈춤 · 출처 바뀜은 잠그지 않음: 속도 0 · 손 뗌 한 번 (팀장 12/01 · Codex VERIFY-FINAL7 3)
+    assert not sink.latched and sink._neutral_required and sink.pending == (0., 0., 0.)
     assert normal.calls[-2:] == [('Move', (0., 0., 0.)), ('StopMove', ())]
     assert sink.check_watchdog() and emergency.calls[-1][0] == 'StopMove'
 
@@ -352,13 +358,14 @@ def test_late_nonzero_apply_cannot_erase_expired_deadline(expired):
     sink.apply(command(velocity=(1.5, 0., 0.)), source='phone')
     sink.drain()
     sink.check_watchdog()
-    assert sink.latched and sink.pending == (0., 0., 0.)
+    # 12/06 08:10 출력 멈춤 · 출처 바뀜은 잠그지 않음: 속도 0 · 손 뗌 한 번 (팀장 12/01 · Codex VERIFY-FINAL7 3)
+    assert not sink.latched and sink._neutral_required and sink.pending == (0., 0., 0.)
     assert sink.generation > generation
     assert ('Move', (1.5, 0., 0.)) not in normal.calls[before:]
-    # Continuing fresh input cannot resume without a new stop/unlock/neutral.
+    # Continuing fresh input cannot resume without a new neutral.
     sink.apply(command(velocity=(1.5, 0., 0.)), source='phone')
     sink.drain()
-    assert sink.latched and ('Move', (1.5, 0., 0.)) not in normal.calls[before:]
+    assert ('Move', (1.5, 0., 0.)) not in normal.calls[before:]
 
 
 def test_switch_source_while_moving_latches_and_discards_pending_command():
@@ -370,11 +377,12 @@ def test_switch_source_while_moving_latches_and_discards_pending_command():
     generation = sink.generation
     sink.select_source('nav2')
     assert sink.source == 'nav2'
-    assert sink.latched and sink.pending == (0., 0., 0.)
+    # 12/06 08:10 출력 멈춤 · 출처 바뀜은 잠그지 않음: 속도 0 · 손 뗌 한 번 (팀장 12/01 · Codex VERIFY-FINAL7 3)
+    assert not sink.latched and sink._neutral_required and sink.pending == (0., 0., 0.)
     assert sink.generation > generation
     sink.apply(command(velocity=(1.5, 0., 0.)), source='nav2')
     sink.drain()
-    assert sink.latched and normal.calls[-1][0] == 'StopMove'
+    assert normal.calls[-1][0] == 'StopMove' and ('Move', (1.5, 0., 0.)) not in normal.calls[-2:]
 
 
 def test_select_unknown_source_is_rejected():
@@ -525,7 +533,8 @@ def test_blocked_move_does_not_own_emergency_lane_and_late_move_is_compensated()
         assert entered.wait(1)
         clock.value += .31
         assert sink.check_watchdog()
-        assert emergency.calls[-1][0] == 'StopMove' and sink.latched
+        # 12/06 08:10 출력 멈춤 · 출처 바뀜은 잠그지 않음: 속도 0 · 손 뗌 한 번 (팀장 12/01 · Codex VERIFY-FINAL7 3)
+        assert emergency.calls[-1][0] == 'StopMove' and not sink.latched and sink._neutral_required
     finally:
         release.set()
         worker.join(2)

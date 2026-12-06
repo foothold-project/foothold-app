@@ -107,10 +107,13 @@ def test_sport_feed_gap_restarts_hold(posture):
     assert session.core.human_latch and sink.latched
 
 
-# ---- 12/06 07:36 Codex CTLMATRIX3: 정확히 200 ms (이하) 간격의 신선한 정지 표본은 유지가 이어져 확인 · 풀림.
-# 200 ms 를 넘는 공백은 유지를 다시 세고 (확인 없음), 50 ms 로 돌아오면 사람 입력 없이 다시 확인된다.
+# ---- 12/06 07:36 Codex CTLMATRIX3 · 08:10 지시 (CTLMATRIX4): 유지는 「최근 0.3 s 창 안의 Sport 표본이 모두 정지」.
+# 200 ms · 199/201 ms 교대 · 201 · 250 ms 간격의 정지 표본은 유지가 이어져 확인 · 풀림 (예전 0.2 s 공백 문턱은 199/201 ·
+# 201 · 250 ms 에서 유지를 끝없이 다시 세어 확인이 30 초 막혔다). 창 (0.3 s) 을 넘는 공백 (350 ms) 은 유지를 다시 세어
+# 확인이 없고, 50 ms 로 돌아오면 사람 입력 없이 다시 확인된다.
 @pytest.mark.parametrize('posture', ['SITTING', 'LYING'])
-@pytest.mark.parametrize('intervals,confirms', [((.2,), True), ((.199,), True), ((.199, .201), False), ((.25,), False)])
+@pytest.mark.parametrize('intervals,confirms', [((.2,), True), ((.199,), True), ((.199, .201), True), ((.201,), True),
+                                                ((.25,), True), ((.35,), False), ((.25, .35), False)])
 def test_200ms_cadence_boundary(posture, intervals, confirms):
     now, sink, _, _, session, client, _, frame = drive_rig()
     frame('stop', stop_ref=76, cause='user_stop')

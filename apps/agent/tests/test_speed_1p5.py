@@ -85,11 +85,18 @@ def test_1p5_sdk_stop_and_watchdog_discard_pending_motion(event):
         assert sink.check_watchdog()
         assert emergency.calls[-2:] == [('Move', Z), ('StopMove', ())]
     sink.drain()
-    assert sink.latched and sink.pending == Z
+    # 12/06 08:10 출력 멈춤 (watchdog · drain 만료) 은 잠그지 않음: 0 · StopMove · 손 뗌 한 번. 앱 STOP 만 잠금
+    assert sink.latched is (event == 'stop') and sink.pending == Z and sink._neutral_required
     assert normal.calls[-2:] == [('Move', Z), ('StopMove', ())]
     sink.apply(command(velocity=(1.5, 0, 0)), source='phone')
     sink.drain()
-    assert normal.calls[-1] == ('Move', Z)
+    assert normal.calls[-1] == ('Move', Z)   # 쥔 막대는 다시 움직이지 않음 (손 뗌 전)
+    if event != 'stop':
+        sink.apply(command(velocity=(0, 0, 0)), source='phone')
+        sink.drain()
+        sink.apply(command(velocity=(1.5, 0, 0)), source='phone')
+        sink.drain()
+        assert normal.calls[-1] == ('Move', (1.5, 0, 0)) and not sink.latched   # 손 뗌 뒤 「조종 시작」 없이
 
 
 @pytest.mark.parametrize('turn', [-1, -.37, 0, .5, 1])

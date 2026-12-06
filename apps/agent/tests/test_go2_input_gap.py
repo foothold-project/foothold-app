@@ -61,15 +61,17 @@ def test_input_gap_stops_in_place_without_latch_then_resumes_on_new_input(path, 
 
 @pytest.mark.parametrize('failure,expected', [('apply', 'output_apply_stalled'),
                                               ('drain', 'output_drain_stalled')])
-def test_sdk_side_stall_still_latches(failure, expected, caplog):
+def test_sdk_side_stall_halts_without_latch(failure, expected, caplog):
     clock, sink = phone_sink()
     caplog.clear()
     clock.value += .31
     if failure == 'drain':
         sink._last_apply = clock()
     sink.apply(command(velocity=FORWARD), source='phone', input_received_at=clock())  # 입력은 신선
-    assert sink.latched and sink.pending == ZERO
-    assert any(f'kind=lock cause={expected} ' in x for x in records(caplog))
+    # 12/06 08:10 SDK 쪽 출력 멈춤도 잠그지 않음: 속도 0 · 손 뗌 한 번 · stop 기록 (팀장 12/01 · Codex VERIFY-FINAL7 3)
+    assert not sink.latched and sink.pending == ZERO and sink._neutral_required
+    assert any(f'kind=stop cause={expected} ' in x for x in records(caplog))
+    assert not records(caplog, kind='lock')
 
 
 def server_moving():

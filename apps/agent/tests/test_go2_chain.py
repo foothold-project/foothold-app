@@ -240,7 +240,8 @@ def test_app_stop_during_stand_first_drops_the_heart_and_keeps_the_latch(tmp_pat
     assert [k['key'] for k in runner.keys] == ['START+UP']   # 하트는 버리고 선 채로
     assert (sink.actions.result['status'], sink.actions.result['code']) == ('FAILED', 'STOPPED')
     assert sink._operator_stop and sink.latched and session.core.latch   # 잠금은 「조종 시작」 까지 그대로
-    assert 1 in runner.stops and 0 not in runner.stops
+    # 12/06 08:10 켜짐은 잠그지 않음: 첫 조종권 때 실행기 켜짐 풀기 (0) 가 먼저 갈 수 있고, STOP (1) 뒤로는 풀기 없음
+    assert 1 in runner.stops and 0 not in runner.stops[runner.stops.index(1):]
 
 
 @pytest.mark.parametrize('kind,name,sdk', [('action', 'Sit', 'Sit'), ('action', 'Stretch', 'Stretch'),
@@ -365,6 +366,7 @@ def test_first_key_ignored_ends_with_its_own_reason_not_prep_timeout(tmp_path, m
 def test_start_latched_lying_heart_sends_no_key(tmp_path, monkeypatch, runner):
     # 「조종 시작」 전 (연결 프로그램 잠금 · 앱 STOP 아님): 엎드림 -> 하트는 이어 하기를 시작하지 않고 START+UP 도 내지 않는다.
     _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    sink.latched = True   # 12/06 08:10 켜짐은 잠그지 않음: 예전 켜짐 잠금 (사람 STOP 아닌 잠긴 출력) 을 흉내 내 같은 관문을 본다
     start_phase(sink, runner, 'damping')
     assert sink.latched and not sink._operator_stop
     send(frame, 'Heart')
@@ -378,6 +380,7 @@ def test_start_latched_lying_heart_sends_no_key(tmp_path, monkeypatch, runner):
 def test_start_latched_runner_action_key_sends_nothing(tmp_path, monkeypatch, runner):
     # 정책 중 (서 있음) 실행기 동작 키도 잠금 중이면 보내지 않는다 (actions.runner).
     _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    sink.latched = True   # 12/06 08:10 켜짐은 잠그지 않음: 예전 켜짐 잠금 (사람 STOP 아닌 잠긴 출력) 을 흉내 내 같은 관문을 본다
     start_phase(sink, runner, 'policy')
     assert sink.latched and not sink._operator_stop
     send(frame, 'Hello')

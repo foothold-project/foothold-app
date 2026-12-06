@@ -44,6 +44,10 @@ class Harness:
                                "holder_type": "RUN:run-a" if holder == "RUN" else holder})
 
     def unlock(self):
+        if not self.s.core.latch:
+            # 켜짐 · 연결 바뀜은 잠그지 않는다 (12/06 08:10 · 팀장 12/01 · 12/04): 풀 잠금이 없으면 조종 시작은 할 일 없음
+            self.state(False)
+            return
         self.state(True)
         result = self.s.receive({"t": "unlock", "lease_id": self.s.lease_id,
                                  "stop_gen": self.s.core.stop_gen})
@@ -73,11 +77,11 @@ def zero(effects):
 
 def test_startup_stdlib_import_and_sans_io(tmp_path, capsys):
     s = Session(lambda: 0)
-    assert s.core.latch and zero(s.tick())
+    assert not s.core.latch and s.core.need_neutral and zero(s.tick())   # 켜짐은 0 · 손 뗌만, 잠금 없음 (12/06 08:10)
     e = s.connect()
-    assert e.motion[0].kind == "stop" and zero(e)
-    # 팀장 12/04 02:42: 켜질 때 잠금은 안에서만 (조종권이 확인되면 스스로 풀림), 잠금으로 알리지 않는다
-    assert e.messages[0]["t"] == "hello" and not e.messages[0]["latched"] and s.core.latch
+    # 12/06 08:10 (팀장 12/01 · 12/04 · Codex VERIFY-FINAL7 3): 연결은 STOP 명령도 잠금도 없이 속도 0 하나만
+    assert [m.kind for m in e.motion] == ["apply"] and zero(e)
+    assert e.messages[0]["t"] == "hello" and not e.messages[0]["latched"] and not s.core.latch
     assert e.messages[0]["lease_id"] is None and e.messages[0]["run"] is None
     assert capsys.readouterr().out == ""
     root = str(Path(__file__).resolve().parents[1])
@@ -385,7 +389,7 @@ def test_healthy_executor_stays_paused_while_waiting_for_lease_reconciliation():
         h.t = i / 20
         h.state()
         assert zero(h.s.executor_command("run-a", N))
-    assert h.s.run["status"] == "PAUSED" and h.s.core.latch
+    assert h.s.run["status"] == "PAUSED" and not h.s.core.latch   # 연결은 잠그지 않음: 일시 정지 · 0 만
     assert not h.s.lease_confirmed
 
 
@@ -523,7 +527,7 @@ def test_session_uses_monotonic_default_but_allows_injected_clock():
 
     s = Session()
     assert s.now is time.monotonic and s.core.now is time.monotonic
-    assert s.core.latch and zero(s.tick())
+    assert not s.core.latch and s.core.need_neutral and zero(s.tick())   # 켜짐은 0 · 손 뗌만, 잠금 없음 (12/06 08:10)
 
 
 @pytest.mark.parametrize("axis", [10**400, -(10**400)], ids=["huge-positive", "huge-negative"])
@@ -609,6 +613,7 @@ def test_seq_json_safe_boundary_is_accepted():
 def test_invalid_free_lease_does_not_increment_an_already_locked_generation():
     s = Session(lambda: 0)
     s.connect()
+    s.receive({"t": "lease", "lease_id": "bad", "holder_type": "FREE"})   # 켜짐 · 연결은 잠그지 않아 첫 잘못된 lease 가 잠금
     gen = s.core.stop_gen
     for _ in range(3):
         e = s.receive({"t": "lease", "lease_id": "bad", "holder_type": "FREE"})

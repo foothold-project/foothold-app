@@ -427,7 +427,8 @@ def test_readonly_server_mode_never_constructs_motion_adapter(monkeypatch):
                     self.session.receive(frame)
                 value=self.session._state()
                 # 원인 없는 STOP 은 이 읽기 전용 길에서 사람 STOP 으로 보이지 않는다 (팀장 12/04 02:42 잠금 보고는 사람 STOP 만)
-                assert value['stop_ref']==0 and self.session.core.latch and value['applied']==[0,0,0]
+                # 12/06 08:10 켜짐은 잠그지 않음: 읽기 전용 길은 어떤 프레임도 받지 않아 잠금 없이 0 그대로
+                assert value['stop_ref']==0 and not self.session.core.latch and value['applied']==[0,0,0]
                 assert value['battery']['soc']==75 and value['speed']==.01
                 assert self.session.lease_id is None
                 stop.set()
@@ -524,7 +525,8 @@ def test_safety_stop_bypasses_in_progress_ramp_without_elapsed_time(reason):
     assert emergency.calls[-len(expected):] == expected
     sink.drain()
     assert normal.calls[-len(expected):] == expected
-    assert sink._ramp_velocity == (0,0,0) and (sink.latched or reason == 'disconnect')   # 끊김은 안 잠금 (03:51 C)
+    # 끊김은 안 잠금 (03:51 C). 12/06 08:10 출력 멈춤 (deadline) 도 잠그지 않음: 0 · 손 뗌 (팀장 12/01)
+    assert sink._ramp_velocity == (0,0,0) and (sink.latched or reason in ('disconnect', 'deadline'))
 
 
 

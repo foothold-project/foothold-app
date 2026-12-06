@@ -298,7 +298,8 @@ def test_startup_lock_yields_to_remote():
         feedback.lowstate(msg)
         feedback.sportmodestate(sport(seq, velocity=(0., 0., 0.), error_code=1002))
         sink.drain(); sink.check_watchdog()
-    assert sink.latched and stops(normal, emergency) == 0
+    # 12/06 08:10 켜짐은 잠그지 않음: 0 · 손 뗌으로 서고, 리모컨이 쓰이는 동안 정지 RPC 0 은 그대로
+    assert not sink.latched and sink._neutral_required and stops(normal, emergency) == 0
     assert normal.calls == emergency.calls == []
 
 
@@ -331,7 +332,8 @@ def test_approval_and_identity_revocation_yield_to_remote(reason):
     elif reason == 'serial': inputs.lowstate(low(3, sn=(9876, 5432)))
     else: session.link_lost = True
     gate.apply(MotionCommand(velocity=(1.5, 0, 0)))
-    assert gate.active is None and session.core.latch
+    # 12/06 08:10 링크 끊김은 잠그지 않음 (0 · 조종권 회수만). 승인 · 신원 쪽 닫힘은 그대로 잠금
+    assert gate.active is None and session.core.latch is (reason != 'link-lost') and session.core.out == (0., 0., 0.)
     new = [x.calls[n:] for x, n in zip(made[0], before)]
     assert all(('StopMove', ()) not in c and ('Move', (0, 0, 0)) not in c for c in new), new
 

@@ -86,7 +86,10 @@ class Session:
         self.server_link = server_link
         self.axes_validator = axes_validator
         self.core = _MemoryCore(now=now, velocity_projection=velocity_projection)
-        self.core.stop("startup")
+        self.core.halt("startup")   # 잠그지 않고 0 만 (팀장 12/01 · 12/04 · Codex VERIFY-FINAL7 3)
+        # 다리 (ROS · MuJoCo 출력) 가 켜질 때 낸 STOP 은 잠금이 아니다: 다리가 STOP 을 확인하면 사람 없이 다리만 푼다
+        # (on_robot_state · Core.boot_resume). 실기 go2_direct 는 출력기가 잠그지 않고 뜨므로 끈다 (DriveSession).
+        self.core.boot_release = True
         self.identity = {
             "agent_version": AGENT_VERSION, "robot_model": None, "firmware": None,
             "devices": [], "map_versions": [], "last_floor_id": None,
@@ -385,7 +388,7 @@ class Session:
             if self.gait_handler is not None:
                 self.gait_handler.cancel()
             watch = self.core.reconnect_watch
-            self.core.stop("output stalled")
+            self.core.halt("output stalled")   # 잠그지 않고 0 · 입력 버림 (Codex VERIFY-FINAL7 3)
             if self._output_replaced():
                 # 승인 철회 · 새 승인으로 출력 자체가 바뀌어 순번이 달라진 것은 SDK 멈춤이 아니다 (재연결 이어 가기 유지)
                 self.core.reconnect_watch = watch
@@ -475,7 +478,7 @@ class Session:
             self.core._void()
             self.core.out = Z
         else:
-            self.core.stop("connection/reconnection")
+            self.core.halt("connection/reconnection")   # 잠그지 않고 0 · 입력 버림 (Codex VERIFY-FINAL7 3)
         if self.run is not None and self.run["status"] not in TERMINAL:
             self._pause("RECONNECTED", preserve_reason=True)
         self.lease_confirmed = False  # hello carries a copy, never authority
@@ -585,7 +588,7 @@ class Session:
             self._forget_reconnect()
             if other_holder and not self.core.latch:
                 # LINK-CHAIN L4: 매 연결 잠금이 없어졌으므로 다른 조종권 (다른 사람 · 기기) 은 여기서 지금처럼 잠근다
-                self.core.stop("connection/reconnection")
+                self.core.halt("connection/reconnection")   # 다른 조종권자: 0 · 손 뗌 (잠금 아님)
             return None
         if reconnected and self.lease_confirmed and not self.core.latch:
             self._forget_reconnect()   # 이어 감 (내부 풀기가 끝남)
@@ -687,6 +690,8 @@ class Session:
         sequence = self.core.state_seq
         self.core.on_state(raw)
         resumed = self._unlock_retry()
+        if self.core.boot_resume():
+            resumed = tuple(resumed) + (MotionCommand('unlock'),)
         self._posture_watch()  # a fall or new episode halts the body at once, not at the next state emit
         self._gait_watch()
         if self.core.state_seq != sequence:

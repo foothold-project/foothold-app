@@ -68,7 +68,8 @@ def test_fake_server_header_handoff_ack_stop_before_hello_reconnect():
                 assert "Sec-WebSocket-Protocol" not in ws.request.headers
                 hello = await until_message(ws, "hello")
                 assert sink.commands[-1][1].velocity == Z
-                assert any(c.kind == "stop" for _, c in sink.commands)
+                # 12/06 08:10 켜짐 · 연결은 잠그지 않음: 첫 연결은 0 (apply) 만, STOP 은 둘째 연결 앞의 사람 STOP 뒤에만
+                assert any(c.kind == "stop" for _, c in sink.commands) is (len(connections) > 1)
                 assert hello["latched"] is (len(connections) > 1) and hello["proto"] == "fh-agent/2"  # 켜질 때 안쪽 잠금은 알리지 않고, 둘째 연결은 아래 원인 없는 (사람) STOP 뒤 (팀장 12/04 02:42)
                 if len(connections) == 1:
                     await until_message(ws, "state")  # consume startup snapshot
@@ -303,7 +304,8 @@ def test_protocol_mismatch_response_or_close_latches_before_reconnect(via_close,
                         await ws.send(json.dumps({"t": "error", "proto": "fh-agent/99"}))
                         await ws.wait_closed()
                 else:
-                    assert hello["stop_gen"] >= first_gen + 2  # mismatch STOP, then reconnect STOP
+                    # 12/06 08:10 다시 연결은 잠그지 않음 (세대 그대로): 세대는 mismatch STOP 한 번만 오른다
+                    assert hello["stop_gen"] == first_gen + 1
                     assert not hello["latched"] and session.core.latch and session.core.need_neutral  # 안쪽 잠금은 알리지 않는다 (팀장 12/04 02:42)
                     assert sink.commands[-1][1].velocity == Z
                     completed.set_result(True)
@@ -447,7 +449,8 @@ def test_queue_overflow_reconnects_instead_of_terminating_client():
                     async for _ in ws:
                         pass
                 else:
-                    assert hello["stop_gen"] >= initial_gen + 2
+                    # 12/06 08:10 다시 연결은 잠그지 않음 (세대 그대로): 세대는 넘침 STOP 한 번만 오른다
+                    assert hello["stop_gen"] == initial_gen + 1
                     assert sink.commands[-1][1].velocity == Z
                     assert not task.done()
                     completed.set_result(True)
@@ -636,7 +639,8 @@ def test_disconnect_output_failure_is_not_hidden_by_transport_error(monkeypatch)
 
             def apply(self, command):
                 super().apply(command)
-                if self.armed and command.kind == "stop":
+                # 12/06 08:10 링크 끊김은 잠그지 않음: 끊김 뒤 첫 출력은 STOP 이 아니라 0 (apply). 그 출력이 실패한다
+                if self.armed and command.kind in ("stop", "apply"):
                     exc = OSError("stop failure during disconnect")
                     self.errors.append(exc)
                     raise exc
@@ -1067,7 +1071,8 @@ def test_link_drop_reconnects_even_when_writer_cancel_is_lost(mode, monkeypatch)
             await asyncio.sleep(0.01)
         assert not task.done()
         assert len(_LostCancelConnection.made) >= 2, "no reconnect after link loss"
-        assert session.core.latch and sink.commands[-1][1].velocity == Z
+        # 12/06 08:10 링크 끊김 · 다시 연결은 잠그지 않음: 0 · 손 뗌만
+        assert not session.core.latch and session.core.need_neutral and sink.commands[-1][1].velocity == Z
         task.cancel()
         done, _ = await asyncio.wait({task}, timeout=2)
         assert done, "client did not stop on cancel"
@@ -1087,7 +1092,8 @@ def test_local_output_failure_ends_client_even_when_writer_cancel_is_lost(mode, 
 
             def apply(self, command):
                 super().apply(command)
-                if self.armed and command.kind == "stop":
+                # 12/06 08:10 링크 끊김은 잠그지 않음: 끊김 뒤 첫 출력은 STOP 이 아니라 0 (apply). 그 출력이 실패한다
+                if self.armed and command.kind in ("stop", "apply"):
                     # Like setup Gate: the failed output is detached at once, so later
                     # watchdog STOPs succeed and only the network path sees the fault.
                     self.armed = False
@@ -1097,7 +1103,7 @@ def test_local_output_failure_ends_client_even_when_writer_cancel_is_lost(mode, 
 
         def drop():
             sink.armed = True
-            client._emit(session.tick())  # the latched STOP reaches the failing sink
+            client._emit(session.tick())  # the zero (halt) output reaches the failing sink
 
         monkeypatch.setattr(ws_client, "connect", lambda *a, **k: _LostCancelConnection(mode, drop))
         session = Session()

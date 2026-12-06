@@ -87,7 +87,8 @@ def test_config_requires_explicit_identity_credentials_and_hides_them():
         missing.pop(key)
         with pytest.raises(ValueError):
             Config.from_env(missing)
-    assert Session().core.latch and Session().core.resume_pending is None
+    # 12/06 08:10 켜짐은 잠그지 않음: 0 · 손 뗌만 (팀장 12/01 · 12/04)
+    assert not Session().core.latch and Session().core.need_neutral and Session().core.resume_pending is None
 
 
 def test_twist_si_mapping():

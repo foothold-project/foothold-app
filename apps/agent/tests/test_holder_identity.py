@@ -96,7 +96,7 @@ def test_schedule_run_lease_is_run_without_name(cloud):
     free_phone(r)
     run_id = uid()
     r.observer.receive({'t': 'lease', 'lease_id': r.lease, 'holder_type': 'RUN:' + run_id})
-    r.state(True)
+    # 12/06 08:10 켜짐은 잠그지 않음: 풀 잠금이 없다 (예전엔 기동 잠금을 시뮬 STOP 확인 뒤 풀었다). 이름 실린 unlock 이 와도 RUN 은 이름 없음
     r.observer.receive({'t': 'unlock', 'lease_id': r.lease, 'stop_gen': 0, 'user_id': r.user,
                         'display_name': '이름 있어도'})
     r.state(False)
