@@ -203,3 +203,75 @@ test('넘어짐 곧추 놓기는 굴려서: 상태 줄 사이 기울기가 튀�
     assert.ok(jump < 30, `상태 줄 사이 최대 기울기 변화 ${jump.toFixed(1)}°`);
   } finally { c.p.kill(); }
 });
+
+// 고정 시뮬 넘어짐 되돌리기 (12/07 조사 보고 ame2-why §6-1 · child.mjs FALL_RETURN): FH_SIM_FIXED=1 인 몸은 넘어지면 그 자리가
+// 아니라 곧추섬이 깨지기 3 초 전의 안전 자리로 옮겨 일어서고 다시 걷는다. STOP 중이면 하지 않는다 (팀장 규칙: STOP 은 앱 · 음성만).
+async function walkThenFall(c, seconds) {
+  await c.until(() => true);
+  c.send({ t: 'resume' });
+  const stand = await c.until((s) => !s.stop_requested && s.sim_t > 2 && s.body_still && s.posture === 'STANDING', 20000);
+  const tick = setInterval(() => c.send({ t: 'cmd', v: [0.5, 0, 0] }), 50);
+  try { await c.until((s) => s.sim_t > stand.sim_t + seconds, 30000); } finally { clearInterval(tick); }
+  await c.until((s) => s.body_still && s.posture === 'STANDING', 20000);  // 멈춰 선 몸에 넘어짐 (걷는 중이면 정책이 버티기도 함)
+  return stand;
+}
+
+test('고정 시뮬 넘어짐: 마지막 안전 자리로 옮겨 일어서고 다시 걷는다', { skip, timeout: 120000 }, async () => {
+  const c = startChild(['--map', 'sim-empty'], { FH_SIM_FIXED: '1' });
+  try {
+    await walkThenFall(c, 8);
+    for (let k = 0; k < 3 && !/"event":"fall_return"/.test(c.stderr()); k++) {   // 정책이 굴림을 버텨 내면 (넘어짐 아님) 다시
+      c.send({ t: 'event', kind: 'FALL', value: null });
+      await c.until((s) => s.fallen === true, 10000);
+      await c.until((s) => !s.fallen || !s.policy_running, 10000);
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+    const up = await c.until((s) => s.posture === 'STANDING' && !s.fallen && s.tilt_deg < 10, 30000);
+    const back = JSON.parse(c.stderr().split('\n').find((l) => l.includes('"event":"fall_return"')));
+    assert.ok(back.spot_age_s >= 3, `안전 자리는 넘어지기 3 초 넘게 전 (${back.spot_age_s} s)`);
+    assert.ok(Math.hypot(up.x - back.to[0], up.y - back.to[1]) < 0.3, '옮긴 자리에서 섰다');
+    assert.match(c.stderr(), /"event":"fall_stand"/);
+    c.send({ t: 'cmd', v: [0.4, 0, 0] });
+    await c.until((s) => s.policy_hz !== null && s.cmd_applied[0] === 0.4, 10000);  // 다시 걷는다
+  } finally { c.p.kill(); }
+});
+
+test('고정 시뮬 넘어짐 되돌리기는 STOP 중에는 하지 않는다 · 켜지 않은 몸은 그 자리 일으키기 그대로', { skip, timeout: 120000 }, async () => {
+  const c = startChild(['--map', 'sim-empty'], { FH_SIM_FIXED: '1' });
+  try {
+    await walkThenFall(c, 6);
+    c.send({ t: 'stop' });
+    const stopped = await c.until((s) => s.stop_requested, 5000);
+    c.send({ t: 'event', kind: 'FALL', value: null });
+    await c.until((s) => s.fallen === true, 10000);
+    const later = await c.until((s) => s.sim_t > stopped.sim_t + 8, 20000);
+    assert.equal(later.fallen, true, 'STOP 동안 넘어진 채');
+    assert.doesNotMatch(c.stderr(), /"event":"fall_(return|idle|right|stand)"/);
+    c.send({ t: 'resume' });   // 조종 시작 뒤에야 되돌려 세운다
+    await c.until((s) => s.posture === 'STANDING' && !s.fallen && s.tilt_deg < 10, 30000);
+    assert.match(c.stderr(), /"event":"fall_return"/);
+  } finally { c.p.kill(); }
+  const plain = startChild(['--map', 'sim-empty']);
+  try {
+    await walkThenFall(plain, 6);
+    plain.send({ t: 'event', kind: 'FALL', value: null });
+    await plain.until((s) => s.fallen === true, 10000);
+    await plain.until((s) => s.posture === 'STANDING' && !s.fallen && s.tilt_deg < 10, 30000);
+    assert.doesNotMatch(plain.stderr(), /"event":"fall_return"/);
+  } finally { plain.p.kill(); }
+});
+
+// 고정 시뮬 배터리 교체 (조정 12/07 07:56): 충전 칸 (for_s) 이 끝나면 다 찬 배터리로 바뀐다. 근무조 시뮬 (FH_SIM_FIXED 없음) 은 충전기 속도 그대로.
+test('고정 시뮬 충전 칸은 배터리 교체: 칸 끝에 100 % · 근무조 시뮬은 충전 속도 그대로', { skip, timeout: 60000 }, async () => {
+  for (const [env, swapped] of [[{ FH_SIM_FIXED: '1' }, true], [{}, false]]) {
+    const c = startChild(['--map', 'sim-empty', '--battery-start', '27'], env);
+    try {
+      await c.until(() => true);
+      c.send({ t: 'charge', on: true, for_s: 3, seq: 1 });
+      const on = await c.until((s) => s.battery_charging && s.charge_ack === 1, 5000);
+      assert.ok(on.battery_soc < 28);
+      const off = await c.until((s) => !s.battery_charging && s.sim_t > on.sim_t + 2.5, 15000);
+      assert.equal(off.battery_soc >= 99.9, swapped, `칸 끝 ${off.battery_soc} %`);
+    } finally { c.p.kill(); }
+  }
+});

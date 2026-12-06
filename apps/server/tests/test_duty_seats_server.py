@@ -204,7 +204,9 @@ def test_fixed_sim_keeps_walking_and_charges_when_low(demo, seeded):
         wa.send_json(hello()); wb.send_json(hello())
         a = Body(wa, 'mine', reconnect=lambda: connect('mine'), soc=95.0, floor=where)
         b = Body(wb, 'theirs', reconnect=lambda: connect('theirs'), soc=10.0, floor=where)
-        end = clock[0] + timedelta(minutes=3)
+        # 어제 칸 (patrols) 은 첫 틱에 일정기가 DONE 아닌 끝 (MISSED) 으로 닫고 그 시각부터 FIXED_COOLDOWN (5 분) 쉰다
+        # (shift.fixed_rows · Codex 4 차 12/06 11:55). 예전 3 분 창은 쉼 안에서 끝나 칸이 하나도 열리지 않았다 (12/07)
+        end = clock[0] + shift.FIXED_COOLDOWN + timedelta(minutes=3)
         while clock[0] < end:
             for body in (a, b):
                 body.pump()

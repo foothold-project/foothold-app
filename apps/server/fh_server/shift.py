@@ -1238,6 +1238,9 @@ async def seat_keeper(sched, at, started_items):
 FIXED_WALK = timedelta(minutes=80)
 FIXED_MEMO = '상시 시뮬 · 걷기'
 FIXED_COOLDOWN = SEAT_COOLDOWN  # 실패한 걷기 칸 뒤 새 칸까지
+# 고정 시뮬 충전 칸 = 배터리 교체 (조정 12/07 07:56: 대신 맡을 로봇이 없어 27 % 에서 80 %/h 충전 55 분을 근무 중 앉아 있었다).
+# 실기 Go2 X 처럼 꺼서 배터리를 바꿔 끼우는 시간 [가정 5 분] 뒤 100 % (apps/simagent/child.mjs SWAP · simmgr FH_SIM_FIXED_ROBOTS)
+FIXED_SWAP = timedelta(minutes=5)
 # 쉼을 거는 끝: 실패만이 아니라 건너뜀 · 놓침도. 8830 12/06 09:15 무너진 집 칸이 SKIPPED · SAFETY_STOP (에이전트
 # safety_reason sim_stale) 로 닫히자 쉼 없이 30 초 뒤 새 칸이 열려 약 1 분마다 쌓였다.
 FIXED_REST = ('FAILED', 'SKIPPED', 'MISSED', 'ABORTED')
@@ -1313,7 +1316,7 @@ def fixed_rows(factory, org_id, at, ends=None):
 
 
 def fixed_write(factory, org_id, robot_id, at, kind, soc=None):
-    """고정 시뮬 칸 하나: 'walk' = 마지막 확정 칸을 본뜬 CONFIRMED 80 분, 'charge' = 다 찰 때까지 BATTERY_SWAP."""
+    """고정 시뮬 칸 하나: 'walk' = 마지막 확정 칸을 본뜬 CONFIRMED 80 분, 'charge' = 배터리 교체 FIXED_SWAP 의 BATTERY_SWAP."""
     with factory() as db, db.begin():
         robot = db.scalar(select(Robot).where(Robot.org_id == org_id, Robot.id == UUID(robot_id))
                           .with_for_update(key_share=True))
@@ -1325,7 +1328,7 @@ def fixed_write(factory, org_id, robot_id, at, kind, soc=None):
             return None
         if kind == 'charge':
             row = ScheduleSlot(org_id=org_id, robot_id=robot.id, kind='BATTERY_SWAP', start_at=at,
-                               end_at=at + charge_minutes(soc or 0.0), memo=f'{FIXED_MEMO} · 충전 {round(soc or 0)} %',
+                               end_at=at + FIXED_SWAP, memo=f'{FIXED_MEMO} · 배터리 교체 {round(soc or 0)} %',
                                created_by=robot.owner_user_id)
         else:
             # 사용자가 일정에 넣은 칸이 늘 이긴다 (12/06 18:00 조정 · 12/03 결정 「예약 칸 건너뛰지 않음」). 걷기는 칸 끝에

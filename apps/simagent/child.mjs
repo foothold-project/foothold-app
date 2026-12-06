@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline';
 import { POLICY_DT } from '../../mobile/sim/sim.js';
 import { carryBody, loadWorld } from './world.mjs';
 import { AMBIENT_C, HEAT_GUARD, createVitals, individualThermal, sdkOrder } from './vitals.mjs';
-import { LIE_MJ, createPosture, isStockAction, reportedCmd, wirePosture } from './posture.mjs';
+import { FALL_UPRIGHT, LIE_MJ, createPosture, isStockAction, reportedCmd, wirePosture } from './posture.mjs';
 import { createRate } from './rate.mjs';
 import { createPeers } from './peers.mjs';
 
@@ -114,6 +114,35 @@ const HEAT_COOL_CPS = Number(process.env.FH_SIM_HEAT_COOL_CPS) || 0.1;
 // 넘어짐 일으키기: 힘 빼고 엎드린 몸이 이만큼 곧추서 있지 않으면 (약 26°) 먼저 곧추 놓는다. 우리 선택 값 (SDK 값 아님)
 // RIGHT_S: 곧추 놓기를 이 시뮬 초에 걸쳐 굴린다 (사건 클립 10 Hz 에 12 틀 · 틀마다 15° 안팎). 우리 선택 값
 const RIGHT_UPRIGHT = 0.9, RIGHT_S = 1.2;
+// 고정 시뮬 넘어짐 되돌리기 (조사 보고 ame2-why-1207 §6-1, 12/07): simmgr 가 FH_SIM_FIXED_ROBOTS 의 로봇에만
+// FH_SIM_FIXED=1 을 준다 (무너진 집 K-18 · 장애물 경기장 K-10 처럼 대신 맡을 로봇이 없는 고정 시뮬). 켜져 있으면
+//  - 걸으며 SAFE_UPRIGHT 위로 SAFE_HOLD_S 넘게 곧추 선 동안 SAFE_EVERY_S 마다 그 자리 (world.spot) 를 적어 두고 (SAFE_KEEP 개),
+//  - 넘어져 힘을 빼고 엎드리면 그 자리에서가 아니라, 곧추섬이 깨지기 SAFE_BACK_S 전의 안전 자리로 옮기며 곧추 놓고 일어선다
+//    (계단 · 학습 밖 지형 위에서 그 자리 일으키기는 곧바로 다시 넘어졌다). 임무 줄은 부모가 그대로 이어 보낸다 (episode 그대로).
+//  - 걷기 밖 (반듯이 서기 · 옮기는 중) 에서 곧추섬 < FALL_UPRIGHT 가 FALL_RETURN_S 이어지면 넘어짐으로 보고 같은 길로.
+//  STOP (앱 · 음성) · 리셋 · 전원 없음 동안은 하지 않는다 (엎드린 채 기다림, 넘어짐 일으키기와 같은 조건).
+const FALL_RETURN = process.env.FH_SIM_FIXED === '1';
+// 고정 시뮬 배터리 교체 (조정 12/07 07:56, 실기 Go2 X 는 켠 채 충전되지 않고 배터리를 빼서 바꾼다): 서버 충전 칸 (shift.FIXED_SWAP
+// 5 분) 동안은 전원 없음으로 엎드려 있고, 칸이 끝나면 (for_s 다 됨 · 끝 무렵 off 줄) 다 찬 배터리로 바뀐다. 근무조 시뮬은 충전 그대로.
+const SWAP = FALL_RETURN, SWAP_EARLY_S = 30;
+const SAFE_UPRIGHT = 0.9, SAFE_HOLD_S = 2, SAFE_EVERY_S = 1, SAFE_BACK_S = 3, SAFE_KEEP = 30, FALL_RETURN_S = 3;
+// safeSpots: [{ t, x, y, heading, ground }] · safeFrom: 곧추 선 채 걷기 시작한 시뮬 초 · unsafeAt: 마지막으로 곧추섬이 깨진 시뮬 초
+// returned: 방금 안전 자리로 옮겼음 (그 뒤 엎드림은 그 자리 일어서기로, 되풀이 옮기지 않음) · lowS: 걷기 밖 넘어짐 이어진 초
+let safeSpots = [], safeFrom = null, unsafeAt = null, returned = false, lowS = 0;
+const simNow = () => simBase + sim.t;
+function noteSafe(walkingNow) {
+  const t = simNow();
+  if (!walkingNow || world.upright() < SAFE_UPRIGHT) { if (safeFrom !== null) unsafeAt = t; safeFrom = null; return; }
+  safeFrom ??= t;
+  if (t - safeFrom >= SAFE_HOLD_S && !(safeSpots.at(-1)?.t > t - SAFE_EVERY_S)) {
+    safeSpots.push({ t, ...world.spot() });
+    if (safeSpots.length > SAFE_KEEP) safeSpots.shift();
+  }
+}
+const safeSpot = () => {
+  const before = (unsafeAt ?? simNow()) - SAFE_BACK_S;
+  return safeSpots.findLast((p) => p.t <= before) ?? safeSpots[0] ?? null;
+};
 // righting: 곧추 놓는 중 { plan (world.rightPlan), t }. STOP · 전원 없음 · 리셋이면 그 자리에서 그만두고 힘 뺀 채 떨어진다 (posture.settle)
 let righting = null;
 let heatRamp = null;
@@ -144,7 +173,10 @@ function onLine(line) {
     // 일어서는 1~2 초 안에 걷기 칸 실행의 STOP 이 와서 반쯤 선 채 붙잡혔고, 다시 세우는 길이 없어 정책 미실행 · NAV_TIMEOUT 만 났다.
     if (autoRising) { autoRising = false; if (posture.halt()) poweredDown = true; }
   }
-  else if (kind === 'charge' && m.on === false) { vitals.setCharging(false); if (Number.isInteger(m.seq)) chargeAck = m.seq; }
+  else if (kind === 'charge' && m.on === false) {
+    if (SWAP && vitals.charging() && now() >= chargeUntil - SWAP_EARLY_S) vitals.swap(); // 칸 끝 off 줄: 교체 끝
+    vitals.setCharging(false); if (Number.isInteger(m.seq)) chargeAck = m.seq;
+  }
   else if (kind === 'charge' && m.on === true && Number.isFinite(m.for_s) && m.for_s > 0) {
     chargeUntil = now() + m.for_s; vitals.setCharging(true); if (Number.isInteger(m.seq)) chargeAck = m.seq;
   }
@@ -271,11 +303,11 @@ const loop = setInterval(async () => {
   if (busy) return;
   busy = true;
   try {
-    if (resetPending) { resetPending = false; simBase += sim.t; sim.reset(); posture.reset(); autoRising = poweredDown = false; righting = null; episode++; resetting = false; }
+    if (resetPending) { resetPending = false; simBase += sim.t; sim.reset(); posture.reset(); autoRising = poweredDown = returned = false; righting = null; lowS = 0; episode++; resetting = false; }
     if (wantPolicy !== walkingPolicy) switchPolicy();
     const due = Math.min(Math.floor((now() - start) / POLICY_DT), steps + 10);
     for (; steps < due; steps++) {
-      if (vitals.charging() && now() >= chargeUntil) vitals.setCharging(false);
+      if (vitals.charging() && now() >= chargeUntil) { if (SWAP) vitals.swap(); vitals.setCharging(false); }
       if (heatRamp !== null) {
         const h = vitals.hottestC();
         if (heatDown || Math.abs(h - heatRamp) <= 0.01) heatRamp = null;
@@ -301,16 +333,28 @@ const loop = setInterval(async () => {
       // 곧추 엎드렸으면 일어선다 (반듯이 서기 → 명령이 오면 정책). 일어서기는 autoRising 이라 STOP 이 오면 그 자리에서 붙잡고
       // (stop 줄 처리 · Codex 12/07 04:29 막음 1), 조종 시작 (resume) 뒤에 poweredDown 길로 마저 선다.
       // 전원 없음 (충전 · 빈 배터리 · 과열 보호) · STOP · 리셋 동안은 엎드린 채 기다린다 (힘을 뺐으니 관절은 식는다).
+      if (FALL_RETURN && !righting && !off && !stopRequested && !resetting && !posture.fell && !posture.actionBusy && !posture.policy) {
+        lowS = world.upright() < FALL_UPRIGHT ? lowS + POLICY_DT : 0;
+        if (lowS >= FALL_RETURN_S - 1e-9) { lowS = 0; posture.fallen(); process.stderr.write(JSON.stringify({ event: 'fall_idle' }) + '\n'); }
+      } else lowS = 0;
       if (!righting && posture.fell && posture.state === 'LYING' && !off && !stopRequested && !resetting) {
-        if (world.upright() < RIGHT_UPRIGHT) righting = { plan: world.rightPlan(LIE_MJ), t: 0 };
-        else if (posture.standFromFall()) { autoRising = true; process.stderr.write(JSON.stringify({ event: 'fall_stand' }) + '\n'); }
+        const back = FALL_RETURN && !returned ? safeSpot() : null;
+        if (back) {
+          righting = { plan: world.rightPlan(LIE_MJ, back), t: 0, back };
+          process.stderr.write(JSON.stringify({ event: 'fall_return', from: [+sim.d.qpos[0].toFixed(2), +sim.d.qpos[1].toFixed(2)],
+            to: [+back.x.toFixed(2), +back.y.toFixed(2)], spot_age_s: +(simNow() - back.t).toFixed(1) }) + '\n');
+        } else if (world.upright() < RIGHT_UPRIGHT) righting = { plan: world.rightPlan(LIE_MJ), t: 0 };
+        else if (posture.standFromFall()) { returned = false; autoRising = true; process.stderr.write(JSON.stringify({ event: 'fall_stand' }) + '\n'); }
       }
       if (righting && (off || stopRequested || resetting)) { righting = null; posture.settle(); }
       else if (righting) {
         righting.t += POLICY_DT;
         world.rightPlace(righting.plan, Math.min(1, righting.t / RIGHT_S));
         sim.cmd = world.command(Z); lastApplied = Z; sim.t += POLICY_DT; sim.hold(0);
-        if (righting.t >= RIGHT_S - 1e-9) { righting = null; posture.settle(); process.stderr.write(JSON.stringify({ event: 'fall_right' }) + '\n'); }
+        if (righting.t >= RIGHT_S - 1e-9) {
+          if (righting.back) { returned = true; safeSpots = safeSpots.filter((p) => p.t <= righting.back.t); unsafeAt = null; } // 그 뒤 자리는 넘어진 길 위
+          righting = null; posture.settle(); process.stderr.write(JSON.stringify({ event: 'fall_right' }) + '\n');
+        }
         continue;
       }
       if (autoRising && posture.state === 'STANDING') autoRising = false;
@@ -322,6 +366,7 @@ const loop = setInterval(async () => {
       if (goal && world.goalCommand && live && use.some((v) => v !== 0) && now() - goalAt <= CMD_TTL_S) sim.cmd = world.goalCommand(goal);
       const t0 = performance.now();
       if (await sim.step() !== false) policyRate.add(now()); // 취소된 걸음 (엎드리기 · 리셋) 은 세지 않는다
+      if (FALL_RETURN) noteSafe(posture.policy && posture.state === 'STANDING');
       if (stats) stats.add(performance.now() - t0);
     }
     if (stats) stats.flush();

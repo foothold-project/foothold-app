@@ -563,6 +563,7 @@ def test_site_location_reads_the_yard_projection_without_freshness():
 def test_charge_minutes_follow_the_sim_charger():
     assert shift.charge_minutes(25) == timedelta(minutes=55)  # 70 % / 80 %/h = 52.5 분 -> 55 분 (팀장 12/05 충전 속도)
     assert shift.charge_minutes(94) == timedelta(minutes=10)
+    assert shift.FIXED_SWAP == timedelta(minutes=5) < shift.charge_minutes(94)  # 고정 시뮬은 충전이 아니라 교체 (12/07)
 
 
 def started(seeded, slot_id):

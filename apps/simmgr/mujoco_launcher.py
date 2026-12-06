@@ -187,6 +187,8 @@ class MujocoLauncher:
         self.base_env.setdefault('PATH', os.defpath)
         self.weak = weak_joints(source.get('FH_SIM_WEAK_JOINTS'))  # never in base_env: only the named slot gets its tier
         self.demo_person_robot = source.get('FH_SIM_DEMO_PERSON_ROBOT')
+        # 고정 시뮬 (대신 맡을 로봇 없음, 12/07): 'robot_id,robot_id'. 이름 붙은 슬롯만 FH_SIM_FIXED=1 (child.mjs 넘어짐 되돌리기 · 배터리 교체)
+        self.fixed = frozenset(i.strip() for i in (source.get('FH_SIM_FIXED_ROBOTS') or '').split(',') if i.strip())
         # Demo only (mai 11/30): a compressed battery clock and a staggered start SoC per named robot.
         self.time_scale = robot_numbers(source.get('FH_SIM_TIME_SCALES'), 'FH_SIM_TIME_SCALES', 1, 120)
         self.battery_start = robot_numbers(source.get('FH_SIM_BATTERY_STARTS'), 'FH_SIM_BATTERY_STARTS', 0, 100)
@@ -303,6 +305,8 @@ class MujocoLauncher:
             env['FH_SIM_BATTERY_START'] = repr(self.battery_start[slot.robot_id])  # a vitals restart below wins
         if slot.robot_id == self.demo_person_robot:
             env['FH_SIM_DEMO_PERSON'] = '1'
+        if slot.robot_id in self.fixed:
+            env['FH_SIM_FIXED'] = '1'
         vitals = credentials.get('vitals')
         if vitals:
             # Same body restart: the server's last received report (SimVitalsStart), never a made-up value.

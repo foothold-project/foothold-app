@@ -279,6 +279,8 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
     },
     /** 넘어져 힘을 뺐고 아직 일으키지 않음 (FALL_UPRIGHT · FALL_HOLD_S) */
     get fell() { return fell; },
+    /** 걷기 밖 (반듯이 서기 · 옮기는 중 등) 에서 넘어진 채 이어짐을 부모가 봤을 때 (child.mjs 고정 시뮬 되돌리기): 걸으며 넘어짐과 같은 길 */
+    fallen() { fallT = 0; fell = true; tap = null; this.settle(); },
     /** 넘어짐 일으키기: 몸을 곧추 굴려 놓은 (world.rightPlace) 뒤 힘을 뺀 채 다시 내려앉힘 (주저앉으면 LYING) */
     settle() { pausePolicy(); job = null; damping = 0; state = 'TRANSITIONING'; },
     /** 넘어짐 일으키기: 곧추 엎드린 몸을 일으킨다 (stand_up 과 같은 길). LYING 이 아니면 false */

@@ -480,6 +480,40 @@ def test_weak_joint_only_for_the_named_robot(tmp_path, monkeypatch):
             weak_joints(bad)
 
 
+def fixed_env(tmp_path, monkeypatch, named):
+    """One slot started with FH_SIM_FIXED_ROBOTS = named(robot id of that slot)."""
+    async def run():
+        cfg, launch = launcher(tmp_path, 'ready')
+        slot = next(iter(cfg.slots.values()))
+        launch.fixed = frozenset(named(slot.robot_id))
+        seen, original = {}, subprocess.Popen
+        def spy(cmd, **kw):
+            seen.update(kw['env'])
+            return original(cmd, **kw)
+        monkeypatch.setattr('apps.simmgr.mujoco_launcher.subprocess.Popen', spy)
+        manager = Manager(cfg, launch)
+        try:
+            await manager.add('collapsed-house-v2', slot.robot_id, str(uuid4()), slot.org_id, 'x' * 32, 1)
+        finally:
+            await manager.close()
+        return seen
+    return asyncio.run(run())
+
+
+def test_fixed_flag_only_for_the_named_fixed_sims(tmp_path, monkeypatch):
+    """12/07 ame2-why §6-1: FH_SIM_FIXED_ROBOTS names the fixed sims; only those children get FH_SIM_FIXED=1."""
+    from apps.simmgr.mujoco_launcher import MujocoLauncher
+    for name, named, want in (('named', lambda r: {r, 'other'}, '1'), ('other', lambda r: {'other'}, None), ('none', lambda r: (), None)):
+        (tmp_path / name).mkdir()
+        seen = fixed_env(tmp_path / name, monkeypatch, named)
+        assert seen.get('FH_SIM_FIXED') == want, name
+        assert 'FH_SIM_FIXED_ROBOTS' not in seen
+    cfg, _ = launcher(tmp_path / 'named', 'ready')
+    got = MujocoLauncher(cfg, env={'FH_SIM_SRC': str(tmp_path), 'FH_SIM_FIXED_ROBOTS': ' a , b,,'})
+    assert got.fixed == {'a', 'b'}
+    assert MujocoLauncher(cfg, env={'FH_SIM_SRC': str(tmp_path)}).fixed == frozenset()
+
+
 def test_weak_joints_setting_is_read_from_the_simmgr_environment(tmp_path):
     from apps.simmgr.mujoco_launcher import MujocoLauncher
     cfg = settings(tmp_path)
