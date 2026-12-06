@@ -52,11 +52,12 @@ describe('폰 4 판 로봇 등록 한 페이지', () => {
 });
 
 describe('폰 4 판 설정', () => {
-  it('왼쪽 줄 = 계정 · 알림 · 밝기 · 사용자와 권한 · 현장 연결 · 로봇 · 정지 단추 없음 · 밝기 세 칸이 테마를 바꿈', async () => {
+  it('왼쪽 줄 = 계정 · 알림 · 밝기 · 현장 연결 넷만(팀장 12/06 17:4x · 사용자와 권한 · 로봇은 PC) · 정지 단추 없음 · 밝기 세 칸이 테마를 바꿈', async () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
     const home = vi.fn();
     await draw(<Settings user={{ id: 'o1', name: '총괄', role: 'ORG_ADMIN' } as unknown as User} setMe={() => {}} refresh={() => {}} v4={{ home, light: true }} />);
-    expect([...box.querySelectorAll('[role=tab]')].map((b) => b.textContent)).toEqual(['계정', '알림', '밝기', '사용자와 권한총괄만', '현장 연결', '로봇']);
+    expect([...box.querySelectorAll('[role=tab]')].map((b) => b.textContent)).toEqual(['계정', '알림', '밝기', '현장 연결']);
+    expect(box.querySelector('#st-p-users, #st-p-robot, #st-p-safety, [data-u9=robot]')).toBeNull();
     expect([...box.querySelectorAll('button')].filter((b) => /^(정지|STOP)$/.test(b.textContent!.trim()))).toEqual([]);
     act(() => box.querySelector<HTMLButtonElement>('#st-t-view')!.click());
     expect([...box.querySelectorAll('[data-theme-pick]')].map((b) => b.textContent)).toEqual(['밝음', '어둠', '기기 따라']);
