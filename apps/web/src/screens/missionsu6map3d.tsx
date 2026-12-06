@@ -330,14 +330,22 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
         const eye = { x: 0, y: 0, yaw: 0, pitch: BOT_CAM.pitch, h: BOT_CAM.eyeMin }, peek = { yaw: 0 }, orbit = { yaw: 0 };   // orbit = 시뮬 보기 뒤 2m 에서 끌어 로봇 둘레로 돌린 만큼   // peek = 시뮬 보기 로봇 시야에서 끌어 돌린 만큼(몸 방향 기준)
         const driving = () => !!camNow.current?.drive;
         // 벽 당김(관제 타일 camPull 과 같은 규칙): 로봇 머리 → 뒤 2m 자리 사이에 보이는 면이 있으면 그 면 15 cm 앞(로봇에서 0.6 m 아래로는 안 당김). 같은 자리면 지난 값
-        const pullRay = new THREE.Raycaster(); let pullKey = '', pullShot: SiteShot | null = null;
+        // 걷는 로봇 발밑 높이: 매 틀 새 자리라 floorAt 기억이 안 맞고 바닥 메시 전체에 광선(img10 · 11). 5 cm 넘게 움직였을 때만 다시 잼
+        let botZ = { x: NaN, y: NaN, z: 0 };
+        const atBot = (q: { x: number; y: number }) => { if (!(Math.hypot(q.x - botZ.x, q.y - botZ.y) < 0.05)) botZ = { x: q.x, y: q.y, z: at(q) }; return botZ.z; };
+        const pullRay = new THREE.Raycaster(); let pullKey = '', pullShot: SiteShot | null = null, pullK = 1, pullAt = -1e9;
+        // 팀장 12/06 img10 · 11 「시뮬 화면이 매끄럽지 않음」: 걷는 동안 매 틀 공장 모형 전체에 광선을 쏴 틀마다 수십 ms(GPU 실측 6 초 중 0.74 초).
+        //  카메라 자리는 매 틀 새로 잡고, 벽 당김 비율(pullK)만 0.2 초마다 다시 잼(그 사이 0.2 m 남짓 움직임 · 벽 앞 0.15 m 여유 안)
         const rearAt = (b: Bot, yaw: number): SiteShot => {
-          const zb = at(b), sh = rearShot({ ...b, yaw }, zb), key = `${b.x.toFixed(2)},${b.y.toFixed(2)},${yaw.toFixed(3)}`;
+          const zb = atBot(b), sh = rearShot({ ...b, yaw }, zb), key = `${b.x.toFixed(2)},${b.y.toFixed(2)},${yaw.toFixed(3)}`;
           if (key === pullKey && pullShot) return pullShot;
-          const head0 = new THREE.Vector3(b.x, b.y, zb + BOT_CAM.aim), pos = posOfZ(sh), to = pos.clone().sub(head0), len = to.length();
-          pullRay.set(head0, to.clone().normalize()); pullRay.far = len; model.updateMatrixWorld(true);
-          const hit = pullRay.intersectObject(model, true).find((x) => seen(x));
-          pullKey = key; pullShot = hit ? shotOfZ(head0.clone().add(to.multiplyScalar(Math.max(0.6, hit.distance - 0.15) / len)), sh.tgt) : sh;
+          const head0 = new THREE.Vector3(b.x, b.y, zb + BOT_CAM.aim), pos = posOfZ(sh), to = pos.clone().sub(head0), len = to.length(), t = performance.now();
+          if (t - pullAt > 200) {   // 모형은 움직이지 않고 그릴 때 행렬이 이미 갱신됨: 여기서 updateMatrixWorld(true) 로 수천 개를 다시 돌지 않음
+            pullRay.set(head0, to.clone().normalize()); pullRay.far = len;
+            const hit = pullRay.intersectObject(model, true).find((x) => seen(x));
+            pullK = hit ? Math.max(0.6, hit.distance - 0.15) / len : 1; pullAt = t;
+          }
+          pullKey = key; pullShot = pullK < 1 ? shotOfZ(head0.clone().add(to.multiplyScalar(pullK)), sh.tgt) : sh;
           return pullShot;
         };
         /** 지점 → 카메라 사이에 보이는 면이 있으면 그 면 30 cm 앞으로(지점에서 1.5 m 아래로는 안 당김) */
@@ -376,7 +384,7 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
             // 자세 · 발 맞춤(poseBody · feetUp)은 y 위 원점 기준 세계 상자로 잼 → 원점 · 눕히기 전에 잰 뒤 지도 자리로
             botG.position.set(0, 0, 0); botIn.rotation.set(0, 0, 0); botG.updateMatrixWorld(true);
             poseBody(body, { q: shown.q ?? null, walk: !!shown.walk, down: false, breathe: false, tilt: shown.tilt ?? null, floor: 0 }, walkRec, botT);
-            botG.position.set(shown.x, shown.y, at(shown)); botIn.rotation.set(Math.PI / 2, shown.yaw + Math.PI / 2, 0); botG.updateMatrixWorld(true);
+            botG.position.set(shown.x, shown.y, atBot(shown)); botIn.rotation.set(Math.PI / 2, shown.yaw + Math.PI / 2, 0); botG.updateMatrixWorld(true);
           }
           // 로봇 시야에서는 몸을 숨김(눈이 몸 안) · 날아 들어가는 동안은 1 m 까지 보임
           botG.visible = !!body && (mode !== 'eye' || (!!trip && cam.position.distanceTo(botG.position) > 1));
