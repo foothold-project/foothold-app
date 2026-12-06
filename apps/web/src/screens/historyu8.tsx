@@ -284,14 +284,14 @@ export function HistoryU8(c: HistoryCtx) {
   const light = useTheme()[1], n = namesOf(c), en = useLang() === 'en';
   const [f, setF] = useState<Filter>(NONE), [quick, setQuick] = useState(-1);
   const [search, setSearch] = useState('');
-  // 한 쪽 = 줄 칸 높이를 재어 드는 줄 수(줄 96 px · 날짜 줄 40 px 둘까지 · 팀장 22:30 그림 242 「한 쪽에 한 줄」). 잦은 연결 · 로그인 묶기(외 N 건)를 지키면서 줄을 채우려고
+  // 한 쪽 = 줄 칸 높이를 재어 드는 줄 수(줄 96 px · 날짜 줄 40 px 하나를 빼고 셈 · 둘째 날짜 줄은 foldPage room 이 거름 · 팀장 18:47 img19 「6 줄만 · 한 줄 자리 빔」) · 팀장 22:30 그림 242 「한 쪽에 한 줄」). 잦은 연결 · 로그인 묶기(외 N 건)를 지키면서 줄을 채우려고
   // 한 쪽에 ROWS × 4 건을 서버 offset 으로 받아 묶은 뒤 앞 ROWS 줄만 쓰고, 다음 쪽은 이 쪽에서 실제로 쓴 원래 사건 뒤부터 받는다(쪽 시작 offset 을 기억).
   const rowsEl = useRef<HTMLDivElement>(null), [ROWS, setRows] = useState(() => Math.max(1, pageRows() - 1)), [room, setRoom] = useState(Infinity);
   const settled = useRef(false);   // 받는 중에는 재지 않음(받는 중 글 · 수 글이 칸 높이를 바꿔 줄 수가 6 ↔ 7 로 오가며 다시 받기를 되풀이했음 · 22:47 격리 스택)
   useEffect(() => {
     const el = rowsEl.current;
     if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    const fit = () => { const h = el.clientHeight; if (h > 0 && settled.current) { setRows(Math.max(1, Math.floor((h - 8 - 80) / 96))); setRoom(h - 8); } };
+    const fit = () => { const h = el.clientHeight; if (h > 0 && settled.current) { setRows(Math.max(1, Math.floor((h - 8 - 40) / 96))); setRoom(h - 8); } };
     const o = new ResizeObserver(fit); o.observe(el); fit();
     return () => o.disconnect();
   });
