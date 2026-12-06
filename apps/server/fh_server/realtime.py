@@ -403,8 +403,10 @@ class Peer:
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     archive: asyncio.Queue | None = None
     state_sent: float = float('-inf')
-    # 0.1 초 state 가 아직 큐에 있는 로봇 (화면). 보내는 쪽이 막히면 새 state 를 쌓지 않고 그 로봇 것 하나만 둔다 (8830 12/06 send_queue_full)
-    state_queued: set = field(default_factory=set)
+    # 화면 0.1 초 state 합치기 (8830 12/06 send_queue_full): 로봇마다 아직 큐에 있는 주기 state 수와 마지막으로 넣은 state 의
+    # 전이 열쇠 (state_transition_key). 열쇠가 같은 연속 값만 합치고, 전이가 바뀐 state 는 언제나 순서대로 넣는다.
+    state_queued: dict = field(default_factory=dict)
+    state_keys: dict = field(default_factory=dict)
     state_received_at: float = float('-inf')
     delivery_epochs: dict = field(default_factory=dict)
     revoked_robots: set = field(default_factory=set)
@@ -469,6 +471,10 @@ class PolicyBatch(dict):
     agents = None
 
 
+# 화면 state 의 전이 값 (state_transition_key). 이 값이 바뀐 state 는 느린 화면에서도 합치지 않는다.
+STATE_TRANSITION_FIELDS = ('connection', 'status', 'latched', 'stop_gen', 'stop_applied', 'safety_reason', 'latch_reason',
+                           'field_gate', 'field_gate_reason', 'unlock_refused', 'run_result', 'action_result',
+                           'posture_result', 'gait_result', 'control', 'remote_held', 'real_run_ready', 'policy_map')
 SCREEN_STATE_SHARE_S = .09  # 화면 state 공유 주기: 화면 보내기 주기 0.1 초보다 조금 짧게 (같은 차례의 화면들만 나눔)
 
 class Realtime:
@@ -1439,7 +1445,8 @@ class Realtime:
             return
         peer.delivery_epochs[rid] = peer.delivery_epochs.get(rid, 0) + 1
         peer.revoked_robots.add(rid)
-        peer.state_queued.discard(rid)  # 아래에서 그 로봇의 큐 state 도 버린다
+        peer.state_queued.pop(rid, None)  # 아래에서 그 로봇의 큐 state 도 버린다
+        peer.state_keys.pop(rid, None)
         retained = []
         while not peer.queue.empty():
             item = peer.queue.get_nowait()
@@ -2406,8 +2413,12 @@ class Realtime:
                             return
                     continue
                 body = queued.get('_delivery', queued.get('_revocation', queued))
-                if screen and body.get('t') == 'state':
-                    peer.state_queued.discard(str(body.get('robot')))
+                if screen and body.get('t') == 'state' and '_delivery' in queued:
+                    rid = str(body.get('robot'))
+                    if peer.state_queued.get(rid, 0) > 1:
+                        peer.state_queued[rid] -= 1
+                    else:
+                        peer.state_queued.pop(rid, None)
                 private = '_delivery' in queued or (screen and 'robot' in body
                     and body.get('t') != 'subscription.revoked' and '_revocation' not in queued)
                 if not private:
@@ -2807,6 +2818,27 @@ class Realtime:
         state = self.screen_state(rid)
         cache[rid] = (stamp, state, [])
         return state
+
+    def state_transition_key(self, rid, body):
+        """화면 state 에서 덮어쓰면 안 되는 전이 값만 모은 열쇠. 위치 · 배터리 · 속도 · 온도 · 지연 · 진행률 같은 연속 값은 뺀다.
+        shared_screen_state 가 나눈 같은 dict 면 로봇마다 한 번만 만든다 (화면 수만큼 다시 만들지 않음)."""
+        keys = self.__dict__.setdefault('state_key_cache', {})
+        hit = keys.get(rid)
+        if hit is not None and hit[0] is body:
+            return hit[1]
+        run = body.get('run') or {}
+        info = body.get('robot_info') or {}
+        health = body.get('response_health') or {}
+        key = json.dumps([body.get(name) for name in STATE_TRANSITION_FIELDS] + [
+            {name: run.get(name) for name in ('run_id', 'status', 'step', 'wait_reason', 'fail_code', 'returning')},
+            (body.get('posture') or {}).get('state'), (body.get('gait') or {}).get('gait'),
+            info.get('fallen'), info.get('error_code'), health.get('slow'),
+            body.get('qr_wait') is None, body.get('phone_relay') is None,
+            [(d.get('key'), d.get('state'), d.get('status_code')) if isinstance(d, dict) else d
+             for d in body.get('devices') or []],
+        ], sort_keys=True, default=str)
+        keys[rid] = (body, key)
+        return key
 
     def shared_state_text(self, body):
         """FIX-LIST 25 2 단계: shared_screen_state 가 나눠 준 바로 그 dict 면 JSON 글자도 로봇마다 한 번만 만든다.
@@ -3458,11 +3490,19 @@ class Realtime:
                     continue
                 peer.state_sent = self.clock()
                 for rid, streams in peer.subscriptions.items():
-                    # 느린 화면: 아직 못 보낸 state 가 있으면 새로 쌓지 않는다. 128 칸을 state (로봇 16 대 × 10 Hz) 가 채워
-                    # 화면을 1013 으로 끊던 길. 다음 차례에 최신 state 가 간다 (오래된 것만 버림, 연결은 둔다).
-                    if 'state' in streams and rid not in peer.state_queued \
-                            and self.put(peer, self.shared_screen_state(rid)):
-                        peer.state_queued.add(rid)
+                    # 느린 화면: 그 로봇의 주기 state 가 아직 큐에 있고 전이 값 (잠금 · STOP 세대 · 임무 결과 · 안전 까닭 …) 이
+                    # 그것과 같으면 위치 · 배터리 같은 연속 값뿐이라 새로 쌓지 않는다. 128 칸을 state (16 대 × 10 Hz) 가 채워 화면을
+                    # 1013 으로 끊던 길. 전이가 바뀐 state 는 버리지 않고 사건 · 조종권 프레임과 같은 큐에 순서대로 넣는다
+                    # (Codex 12/06 11:22 반려: 0.33 초 지연에 STOP 잠금 확인 · 임무 거절 · INPUT_GAP 을 건너뜀).
+                    if 'state' not in streams:
+                        continue
+                    body = self.shared_screen_state(rid)
+                    key = self.state_transition_key(rid, body)
+                    if peer.state_queued.get(rid) and peer.state_keys.get(rid) == key:
+                        continue
+                    if self.put(peer, body):
+                        peer.state_queued[rid] = peer.state_queued.get(rid, 0) + 1
+                        peer.state_keys[rid] = key
         except (WebSocketDisconnect, RuntimeError):
             return
         except Exception:
