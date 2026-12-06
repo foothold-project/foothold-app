@@ -2425,8 +2425,14 @@ class Realtime:
                 if '_state_slot' in queued:
                     # 연속 state 차례: 로봇 하나의 지금 최신 state. 남은 로봇은 표를 큐 끝에 다시 두어 사건과 번갈아 간다.
                     peer.state_slot_queued = False
-                    rid = next(iter(peer.state_dirty), None)
+                    # 최신 state 는 그 로봇의 한 번뿐인 메시지 (사건 · 전이 · STOP · 조종권) 가 큐에 남아 있으면 앞지르지 않는다
+                    # (Claude 4 차 검증 12/06: 표가 큐 앞에 남아 세대 21 해제가 사건 1 · 잠금 확인보다 먼저 나가 해제 → 잠김 → 해제).
+                    # 그런 로봇은 건너뛰고, 표는 큐 끝에 다시 두어 그 메시지들 뒤에서 보낸다.
+                    waiting = {str(item.get('_delivery', item.get('_revocation', item.get('_notice', item))).get('robot'))
+                               for item in list(peer.queue._queue) if '_state_slot' not in item}
+                    rid = next((key for key in peer.state_dirty if key not in waiting), None)
                     if rid is None:
+                        self.queue_state_slot(peer)
                         continue
                     del peer.state_dirty[rid]
                     self.queue_state_slot(peer)
