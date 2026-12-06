@@ -24,12 +24,13 @@ VOICE_USER = 'robot-voice'
 COMMAND_KO = {'forward': '전진', 'back': '후진', 'left': '왼쪽 옆걸음', 'right': '오른쪽 옆걸음', 'turn_left': '왼쪽 돌기',
               'turn_right': '오른쪽 돌기', 'turn_around': '뒤로 돌기', 'stop': '정지', 'resume': '재개', 'return': '복귀',
               'sit': '앉기', 'stand': '일어서기', 'lie_down': '엎드리기', 'status': '상태 알림', 'pair_qr': 'QR 등록',
-              'go_to': '물체로 가기'}   # 「가방으로 가」 (detect-2216)
+              'go_to': '물체로 가기', 'follow': '사람 따라가기'}   # 「가방으로 가」 (detect-2216) · 「따라와」 (12/06)
 OUTCOME_KO = {'done': '했습니다', 'stopped': '했습니다', 'held': '안 함 (다른 사람이 조종 중)',
               'run_active': '안 함 (임무 중)', 'latched': '안 함 (정지 잠김, 앱에서 정지 풀기)',
               'interrupted': '하다가 멈춤 (정지 · 조종권 바뀜)', 'unsupported': '안 함 (앱에서 해 주세요)',
               'unknown': '알아듣지 못했습니다',
               'not_seen': '안 함 (그 물체가 앞 카메라에 안 보임)', 'no_depth': '안 함 (물체까지 거리를 못 잼)',
+              'many_people': '안 함 (여러 사람이 보여서 따라갈 수 없음)',
               'stale': '안 함 (받아쓰는 동안 정지 · 조종권이 바뀌어 버림, 다시 말해 주세요)',
               'gate_closed': '안 함 (현장 승인 없음, 앱에서 현장 확인)',
               'sent': '조종 중인 화면으로 보냄 (그 화면이 실행)', 'no_lease': '안 함 (조종 중인 화면 없음, 앱에서 조종 시작)',
@@ -43,10 +44,11 @@ REFUSED_KO = {'held': '다른 사람이 조종 중', 'run_active': '임무 중',
               'server_error': '서버에 닿지 못함', 'refused': '받아들이지 않음', 'error': '오류',
               'no_lease': '조종 중인 화면 없음', 'gate_closed': '현장 승인 없음, 앱에서 현장 확인',
               'remote_active': '리모컨으로 조종 중',
-              'not_seen': '그 물체가 앞 카메라에 안 보임', 'no_depth': '물체까지 거리를 못 잼'}
+              'not_seen': '그 물체가 앞 카메라에 안 보임', 'no_depth': '물체까지 거리를 못 잼',
+              'many_people': '여러 사람이 보여서 따라갈 수 없음'}
 # 서버 /api/v1/agent/voice/command 거절 까닭 (AgentVoiceCommandResult.reason) → 음성 결과. 그 밖 · 없음은 no_lease
 SERVER_REFUSAL = {'remote_active': 'remote_active', 'latched': 'latched', 'refused': 'refused', 'no_lease': 'no_lease',
-                  'not_seen': 'not_seen', 'no_depth': 'no_depth'}   # go_to (detect-2216)
+                  'not_seen': 'not_seen', 'no_depth': 'no_depth', 'many_people': 'many_people'}
 
 
 def forwarded(reply):
@@ -244,7 +246,7 @@ class Actor:
                 outcome = self.status()
             elif command in ('sit', 'lie_down') and result.get('posture') == 'stand_down':
                 outcome = self.busy_reason() or await self._posture('stand_down')
-            elif (result.get('distance_m') or result.get('angle_deg') or command == 'go_to'
+            elif (result.get('distance_m') or result.get('angle_deg') or command in ('go_to', 'follow')
                   or (command == 'turn_around' and self.forward is not None)):
                 # 숫자 명령 (12/05 「2m 전진해 · 90 도 돌아」) · 뒤돌아 (180 도): 실기 설치 길과 같은 서버 음성 주인 길
                 # (목표 이동 · 자세 각도를 보며 돌기). 시간만으로 돌면 뒤돌아가 154 ~ 164 도 (12/05 시뮬)

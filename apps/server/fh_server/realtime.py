@@ -4275,6 +4275,8 @@ class Realtime:
         peer.state['remote_held'] = held
         if not held or previous is True:
             return
+        # Invalidate commands waiting for detection even before they hold a lease.
+        peer.state['remote_generation'] = peer.state.get('remote_generation', 0) + 1
         robot = self.arbiter.robot(rid)
         pending = robot.transfer
         if (robot.holder and robot.holder.actor) or (pending and pending.actor):

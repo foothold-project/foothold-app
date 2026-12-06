@@ -522,6 +522,14 @@ def test_stop_phrase_is_the_whole_utterance(text, stop):
     assert stop_phrase(text) is stop
 
 
+def test_bare_stop_following_stops_the_idle_robot_mic():
+    """「그만 따라와」 만 말해도 대기 중 로봇 마이크가 바로 정지 (Codex 05:40 막음 1 · 따라와 는 정지 아님)."""
+    flow = Flow({b'1': '그만 따라와', b'2': '따라와', b'3': '그만 따라와요'}.get, NAMES, now=Clock())
+    assert flow.step(b'1') == ('stop', b'1')
+    assert flow.step(b'2')[0] != 'stop'
+    assert flow.step(b'3') == ('stop', b'3')
+
+
 def test_ordinary_speech_with_stop_syllables_does_not_stop():
     flow = Flow({b'1': '그만큼 좋아요'}.get, NAMES, now=Clock())
     assert flow.step(b'1') == ('ignore', None)

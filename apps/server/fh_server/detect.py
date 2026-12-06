@@ -33,6 +33,8 @@ READY_TIMEOUT = 180
 INFER_TIMEOUT = 2.
 RESTARTS = 3
 GOAL_WAIT_S = 1.5  # go_to: how long to wait for one detection made after the words arrived
+FOLLOW_FRAME_MAX_AGE_S = .5  # from relay receipt to detection result
+FOLLOW_DEPTH_PAIR_S = .25  # RGB and metric depth receipts must describe the same recent scene
 # Backends (FH_DETECT_BACKEND, 팀장 12/06 02:47 · BENCH-1206): rfdetr (default) = RF-DETR-S, COCO 80 classes, CUDA
 # graph, Apache-2.0; yoloe = YOLOE-26s with the English prompts of VOCAB (AGPL-3.0, the detect-2216 path, kept as the
 # alternative). Either way a voice go_to whose name the running detector does not know asks OWLv2-B (FH_DETECT_OWL,
@@ -121,14 +123,16 @@ class Engine:
             raise RuntimeError('detect worker not ready: %s' % meta.get('error', 'unknown'))
         return meta
 
-    def infer(self, rgb, width, height, source, depth=None, low=None, high=None, query=None):
+    def infer(self, rgb, width, height, source, depth=None, low=None, high=None, query=None,
+              *, track_key=None, track_at=None, track_depth=False):
         """query: (korean, english) for OWLv2 on this picture as well, or None."""
         timer = threading.Timer(INFER_TIMEOUT, self.stop)
         timer.start()
         try:
             blobs = [rgb] + ([depth] if depth else [])
             write_message(self.proc.stdin, dict(width=width, height=height, source=source, depth=bool(depth),
-                                                low=low, high=high, query=list(query) if query else None), blobs)
+                                                low=low, high=high, query=list(query) if query else None,
+                                                track_key=track_key, track_at=track_at, track_depth=track_depth), blobs)
             meta, _ = read_message(self.proc.stdout)
         finally:
             timer.cancel()
@@ -178,17 +182,50 @@ def engine_from_settings(settings):
     return Engine(python, weights, backend, owl)
 
 
-def body_point(box, source):
-    """Box with metres → (x forward, y left) on the body, STANDOFF_M short of the object. None without metres."""
+def body_point(box, source, standoff=STANDOFF_M):
+    """Box with metres → (x forward, y left) on the body, standoff short of the object. None without metres."""
     m = box.get('m')
     if not m:
         return None
     u = (box['x0'] + box['x1']) / 2
     tan_right = (u - .5) * 2 * math.tan(math.radians(FOV_H.get(source, FOV_H['d435i_rgb']) / 2))
     x, y = m, -m * tan_right          # D435i depth is the distance along the optical axis
-    reach = max(0., math.hypot(x, y) - STANDOFF_M)
+    reach = max(0., math.hypot(x, y) - standoff)
     scale = reach / math.hypot(x, y) if x or y else 0.
     return round(CAMERA_X_M + x * scale, 2), round(y * scale, 2)
+
+
+FOLLOW_SAME = .15   # largest screen-space change between frames marked as following
+FOLLOW_APPEARANCE_DISTANCE = .28  # maximum total-variation distance between torso color histograms
+
+
+def centre(box):
+    return (box['x0'] + box['x1']) / 2, (box['y0'] + box['y1']) / 2
+
+
+def matching_person(boxes, followed):
+    """Require uninterrupted texture tracking and a consistent torso color."""
+    appearance, track = followed.get('appearance'), followed.get('track')
+    if not appearance or not track:
+        return None
+    matches = []
+    for box in boxes:
+        if box.get('label') != followed.get('label') or box.get('track') != track:
+            continue
+        candidate = box.get('appearance')
+        if (candidate and len(candidate) == len(appearance)
+                and sum(abs(a - b) for a, b in zip(appearance, candidate)) / 2 <= FOLLOW_APPEARANCE_DISTANCE):
+            matches.append(box)
+    return matches[0] if len(matches) == 1 else None
+
+
+def mark_followed(boxes, followed):
+    """Only highlight a box that matches the tracked person."""
+    if followed is None:
+        return
+    match = matching_person(boxes, followed)
+    if match is not None and math.dist(centre(match), centre(followed)) <= FOLLOW_SAME:
+        match['follow'] = True
 
 
 class Detect:
@@ -200,9 +237,11 @@ class Detect:
         self.task = None
         self.last = {}       # rid -> (monotonic of last run, (epoch, seq) of the rgb used)
         self.found = {}      # rid -> (monotonic, header, query name or None) of the last published boxes
+        self.capture_fences = {}  # rid -> requested post-handover acquisition fence
         self.queries = {}    # rid -> (korean, english, monotonic until): go_to name for OWLv2 on the next pictures
         self.asked = {}      # rid -> (korean, monotonic until): go_to name shown even when not in engine.shown
         self.wanted = {}     # rid -> monotonic until which a voice go_to keeps detection on without a viewer
+        self.follow = {}     # rid -> person box the voice follow last picked (agent_voice.follow_loop): marked follow on screen
         self.failures = 0
         self.timings = []
 
@@ -233,30 +272,50 @@ class Detect:
     async def target(self, rid, name):
         """Freshest box named name made after this call (waits up to GOAL_WAIT_S): ('ok', (x, y), box) ·
         ('no_depth', None, box) · ('not_seen', None, None)."""
-        if self.off:
+        boxes, source = await self.boxes(rid, name)
+        if not boxes:
             return 'not_seen', None, None
+        best = max(boxes, key=lambda b: (b.get('m') is not None, b['score']))
+        point = body_point(best, source)
+        return ('ok', point, best) if point else ('no_depth', None, best)
+
+    async def boxes(self, rid, name, *, capture_fence=None, confirm_track=None):
+        """Every box named name in the first detection made after this call (waits up to GOAL_WAIT_S):
+        (boxes, rgb_source), ([], None) on timeout. A fence requires a newly acquired
+        RGB picture and only paired depth with the same proof can inform movement."""
+        if self.off:
+            return [], None
         asked = time.monotonic()
         query = name not in self.engine.labels
         if query and not (self.engine.owl and name in PROMPTS):
-            return 'not_seen', None, None      # no OWLv2 configured: the detector cannot name it
+            return [], None      # no OWLv2 configured: the detector cannot name it
         if query:   # OWLv2 for this one name on the pictures after now; its boxes stay on screen while it lasts
             self.queries[rid] = name, PROMPTS[name], asked + GOAL_WAIT_S + 1
         self.asked[rid] = name, asked + GOAL_WAIT_S + 1
         self.wanted[rid] = asked + GOAL_WAIT_S + 1
+        if capture_fence:
+            self.capture_fences[rid] = capture_fence
+        else:
+            self.capture_fences.pop(rid, None)
         self.wake()
         end = asked + GOAL_WAIT_S
         while time.monotonic() < end:
             found = self.found.get(rid)
-            if found is not None and found[0] >= asked and (not query or found[2] == name):
+            if (found is not None and found[0] >= asked and (not query or found[2] == name)
+                    and (not capture_fence or (found[1].get('follow_fence') == capture_fence
+                                              and found[1]['rgb_received_at'] >= asked))):
                 boxes = [b for b in found[1]['boxes'] if b['label'] == name]
-                if boxes:
-                    best = max(boxes, key=lambda b: (b.get('m') is not None, b['score']))
-                    point = body_point(best, found[1].get('rgb_source'))
-                    return ('ok', point, best) if point else ('no_depth', None, best)
-                if time.monotonic() - asked > .5:   # one fresh picture without it is enough
-                    break
+                paired = found[1].get('paired_depth', False)
+                rechecking = confirm_track and any(b.get('recheck_track') == confirm_track for b in boxes)
+                if not (confirm_track and boxes and (not paired or rechecking)):
+                    if capture_fence and not paired:
+                        boxes = [dict(b, m=None) for b in boxes]
+                    if boxes or capture_fence:
+                        return boxes, found[1].get('rgb_source')
+                    if time.monotonic() - asked > .5:   # one fresh picture without it is enough
+                        break
             await asyncio.sleep(.03)
-        return 'not_seen', None, None
+        return [], None
 
     async def run(self):
         loop = asyncio.get_running_loop()
@@ -290,26 +349,40 @@ class Detect:
                         or item[1].get('episode_id') is not None or (item[1]['epoch'], item[1]['seq']) == used):
                     due.append(stamp + .02)
                     continue
-                await self.convert(rid, item[1], stamp)
+                await self.convert(rid, item[1], stamp, item[0])
                 due.append(stamp + 1 / HZ)
                 if self.off:
                     return
             await asyncio.sleep(max(0., min(due) - time.monotonic()))
 
-    async def convert(self, rid, rgb, stamp):
+    async def convert(self, rid, rgb, stamp, received_at):
         depth = self.relay.latest.get((rid, 'depth'))
         args = (base64.b64decode(rgb['jpeg']), rgb['width'], rgb['height'], rgb.get('source'))
+        paired_depth = False
         if (depth is not None and stamp - depth[0] <= FRESH and depth[1].get('t') == 'media.video'
                 and depth[1].get('depth_min_m') is not None):
             args += (base64.b64decode(depth[1]['jpeg']), depth[1]['depth_min_m'], depth[1]['depth_max_m'])
+            paired_depth = abs(received_at - depth[0]) <= FOLLOW_DEPTH_PAIR_S
         self.last[rid] = stamp, (rgb['epoch'], rgb['seq'])
         query = self.queries.get(rid)
         if query is not None and query[2] < stamp:
             del self.queries[rid]
             query = None
+        name, until = self.asked.get(rid, (None, 0.))
+        requested = self.capture_fences.get(rid)
+        marks = getattr(self.relay, 'capture_fences', {})
+        marked = marks.get((rid, 'rgb'))
+        fence = marked[2] if marked and marked[:2] == (rgb['epoch'], rgb['seq']) else None
+        if paired_depth and requested is not None:
+            paired_depth = (fence == requested
+                            and marks.get((rid, 'depth')) == (depth[1]['epoch'], depth[1]['seq'], requested))
+        infer_options = dict(query=query[:2] if query else None)
+        if (name == '사람' and until >= stamp and stamp - received_at <= FOLLOW_FRAME_MAX_AGE_S
+                and (requested is None or requested == fence)):
+            infer_options.update(track_key=(rid, rgb.get('source'), rgb['epoch']), track_at=received_at, track_depth=paired_depth)
         try:
             meta = await asyncio.get_running_loop().run_in_executor(
-                self.executor, functools.partial(self.engine.infer, *args, query=query[:2] if query else None))
+                self.executor, functools.partial(self.engine.infer, *args, **infer_options))
         except FrameFailed as exc:
             LOG.info('DETECT picture dropped: %s', exc)
             return
@@ -321,18 +394,29 @@ class Detect:
         name, until = self.asked.get(rid, (None, 0.))
         if name is not None and until < stamp:
             del self.asked[rid]
+            self.capture_fences.pop(rid, None)
             name = None
         boxes = [b for b in meta.get('boxes', []) if b.get('label') in self.engine.shown or
                  (b.get('label') == name and name is not None)][:32]
+        track_fresh = time.monotonic() - received_at <= FOLLOW_FRAME_MAX_AGE_S
         for b in boxes:
             if b.get('m') is None:
                 b.pop('m', None)
+            if not track_fresh:
+                b.pop('track', None)
+                b.pop('recheck_track', None)
+        mark_followed(boxes, self.follow.get(rid))
         source = self.engine.source + ('_owlv2_b' if query else '')
         header = dict(t='media.detect', version='media/1', robot=rid, epoch=rgb['epoch'], episode_id=None,
                       channel=CHANNEL, source=source, seq=rgb['seq'], captured_at=rgb['captured_at'],
                       width=rgb['width'], height=rgb['height'], ms=float(meta.get('ms') or 0.), boxes=boxes)
-        self.found[rid] = time.monotonic(), dict(header, rgb_source=rgb.get('source')), query and query[0]
-        self.relay.publish((rid, CHANNEL), header)
+        private = dict(header, rgb_source=rgb.get('source'), rgb_received_at=received_at, follow_fence=fence,
+                       paired_depth=paired_depth)
+        self.found[rid] = time.monotonic(), private, query and query[0]
+        # Tracking features stay inside the detector and voice follow.
+        public_boxes = [{key: value for key, value in box.items()
+                         if key not in ('appearance', 'track', 'recheck_track')} for box in boxes]
+        self.relay.publish((rid, CHANNEL), {**header, 'boxes': public_boxes})
 
     async def restart(self, why):
         loop = asyncio.get_running_loop()

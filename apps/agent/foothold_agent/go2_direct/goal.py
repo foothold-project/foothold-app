@@ -20,7 +20,7 @@ START와 AME-2는 같은 저수준 목표점 추종 속도를 쓰고, 끝까지 
 import math
 from concurrent.futures import ThreadPoolExecutor
 
-from foothold_agent.mujoco_bridge.route import GoalFollower, OccupancyMap, POLICY_DT, body_point
+from foothold_agent.mujoco_bridge.route import GoalFollower, OccupancyMap, POLICY_DT, body_point, follow_caps, is_follow_goal
 from .reporting import fresh
 
 Z = (0., 0., 0.)
@@ -172,6 +172,10 @@ class RealGoal:
         kind = frame.get('frame')
         if kind not in ('odom', 'map', 'body'):
             return
+        follow_fence = frame.get('follow_fence')
+        if is_follow_goal(frame) and (follow_fence is None or follow_fence != s.follow_rgb_fence()):
+            return self._state(goal_id, 'failed', 'LEASE_LOST', self.policy())
+        caps = follow_caps(frame)
         # (x, y, yaw, z): z (판 1.4) 는 marks 되돌리기만. 길 찾기 · 따라가기는 [:2] · [2] 만 본다
         point = (float(x), float(y), None if yaw is None else float(yaw), None if z is None else float(z))
         if kind == 'body':
@@ -191,6 +195,9 @@ class RealGoal:
             g['adding'].append((point, self._submit(g, g['tail'], point)))
             g['tail'] = point
             return
+        # 「따라와」 (12/06): 따라가기 목표끼리 바꿀 때는 지금 속도를 이어 간다 (0 에서 다시 오르는 톱니 없이)
+        carry = (list(g['follower'].last) if g is not None and g.get('caps') and caps
+                 and g.get('follower') is not None else None)
         if g is not None:
             self.cancel('REPLACED')
         from foothold_agent.policy import hipan
@@ -200,6 +207,8 @@ class RealGoal:
         source = frame.get('source') if frame.get('source') in ('voice_goal', 'mission') else 'goal'
         self.source = source
         self.navigator, self.nav_why = self._pick(source, goal_id, kind, frame.get('map_version_id'), policy)
+        if caps is not None and self.navigator != 'grid':   # 「따라와」: 격자 A* 로 속도 상한까지만
+            self.navigator, self.nav_why = hipan.select(source, goal_id, why='follow_speed', nav='grid')
         if not (s.lease_confirmed and s.holder_type == 'USER' and frame.get('lease_id') == s.lease_id):
             return self._state(goal_id, 'failed', 'LEASE_LOST', policy)
         if s.core.latch:
@@ -209,7 +218,8 @@ class RealGoal:
         walkable = s.feedback.posture_snapshot().get('walkable') if hasattr(s.feedback, 'posture_snapshot') else True
         if walkable is False:
             return self._state(goal_id, 'failed', 'POSTURE', policy)
-        g = dict(id=goal_id, lease=s.lease_id, policy=policy, frame=kind,
+        g = dict(carry=carry, caps=caps, id=goal_id, lease=s.lease_id, policy=policy, frame=kind,
+                 follow_fence=follow_fence,
                  map_version=frame.get('map_version_id') if kind == 'map' else None,
                  marks=[point], owner=[], mark=0, adding=[], tail=point, follower=None, first=True,
                  lost_at=None, remaining_at=self.now(), future=None)
@@ -271,6 +281,8 @@ class RealGoal:
             return self._end('cancelled', 'REMOTE')
         if s.core.latch:
             return self._end('failed', 'LATCHED')
+        if g.get('follow_fence') is not None and g['follow_fence'] != s.follow_rgb_fence():
+            return self._end('cancelled', 'LEASE_LOST')
         pose = self.pose(g)
         if pose is None:
             g['lost_at'] = g['lost_at'] or self.now()
@@ -285,8 +297,10 @@ class RealGoal:
             g['future'] = None
             if not leg:
                 return self._end('failed', 'NO_PATH')
-            g['follower'] = self._hipan_follower(g) or GoalFollower('start' if g['policy'] in ('start', 'ame2') else 'factory')
+            g['follower'] = self._hipan_follower(g) or GoalFollower('start' if g['policy'] in ('start', 'ame2') else 'factory', limits=g.get('caps'))
             g['follower'].start(leg, g['from'])
+            if g.get('carry') and hasattr(g['follower'], 'last'):
+                g['follower'].last, g['carry'] = list(g['carry']), None
             g['owner'] = [0] * len(leg)
             self._state(g['id'], 'planning', None, g['policy'], path=[list(g['from'])] + [list(p[:2]) for p in leg])
             self._state(g['id'], 'moving', None, g['policy'], remaining=g['follower'].remaining(pose))
@@ -399,7 +413,7 @@ class RealGoal:
         g['hipan'] = False
         if self.hipan_want is not None:
             self.hipan_want(False)
-        grid = GoalFollower('start' if g['policy'] in ('start', 'ame2') else 'factory')
+        grid = GoalFollower('start' if g['policy'] in ('start', 'ame2') else 'factory', limits=g.get('caps'))
         grid.start(follower.points, pose[:2])
         grid.index = min(follower.index, max(0, len(follower.points) - 1))
         g['follower'] = grid
@@ -476,7 +490,7 @@ class RealGoal:
     def _state(self, goal_id, state, reason, policy, *, path=None, remaining=None, g=None):
         if goal_id in getattr(self, 'voice_goals', ()) and state in ('failed', 'cancelled', 'arrived'):
             self.voice_goals.discard(goal_id)
-            if state == 'failed' and reason != 'LATCHED':   # 못 감: 음성으로 짧게 (정지 잠금은 정지 말이 대답)
+            if (state == 'failed' and reason != 'LATCHED') or reason == 'PERSON_LOST':   # 못 감 · 사람 놓침: 음성으로 짧게 (정지 잠금은 정지 말이 대답)
                 from foothold_agent.voice import GOAL_FAILS
                 GOAL_FAILS.append(reason)
         g = g or self.goal

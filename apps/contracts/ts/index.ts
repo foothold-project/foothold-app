@@ -80,6 +80,12 @@ export interface AgentFieldApproval {
   expires_at: string | null;
 }
 
+export interface AgentFollowCapture {
+  t: "follow.capture";
+  lease_id: string;
+  fence: string;
+}
+
 export interface AgentGait {
   t: "gait";
   request_id: string;
@@ -103,6 +109,8 @@ export interface AgentGoal {
   goal_auth?: boolean;
   ttl_ms?: number | null;
   t_server?: string | null;
+  speed_max?: number | null;
+  follow_fence?: string | null;
 }
 
 export interface AgentGoalAuth {
@@ -116,7 +124,7 @@ export interface AgentGoalAuth {
 export interface AgentGoalCancel {
   t: "goal.cancel";
   goal_id: string;
-  reason: "HAND" | "STOP" | "REMOTE" | "LEASE_LOST" | "REPLACED" | "CANCELLED";
+  reason: "HAND" | "STOP" | "REMOTE" | "LEASE_LOST" | "REPLACED" | "CANCELLED" | "PERSON_LOST";
   last?: boolean;
 }
 
@@ -124,7 +132,7 @@ export interface AgentGoalState {
   t: "goal.state";
   goal_id: string;
   state: "planning" | "moving" | "arrived" | "cancelled" | "failed";
-  reason?: "HAND" | "STOP" | "REMOTE" | "LEASE_LOST" | "REPLACED" | "CANCELLED" | "BLOCKED" | "STALL" | "ZONE" | "NO_PATH" | "NO_POSE" | "MAP_MISMATCH" | "NO_MAP" | "LATCHED" | "POSTURE" | "UNSUPPORTED" | "BAD_GOAL_OUTPUT" | "LINK_LOST" | null;
+  reason?: "HAND" | "STOP" | "REMOTE" | "LEASE_LOST" | "REPLACED" | "CANCELLED" | "BLOCKED" | "STALL" | "ZONE" | "NO_PATH" | "NO_POSE" | "MAP_MISMATCH" | "NO_MAP" | "LATCHED" | "POSTURE" | "UNSUPPORTED" | "BAD_GOAL_OUTPUT" | "LINK_LOST" | "PERSON_LOST" | null;
   path?: [number, number][] | null;
   remaining_m?: number | null;
   policy: "factory" | "start" | "ame2";
@@ -444,7 +452,7 @@ export interface AgentUnlock {
 }
 
 export interface AgentVoiceCommand {
-  command: "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down" | "go_to" | "Stretch" | "Hello" | "Heart" | "Greet";
+  command: "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down" | "go_to" | "follow" | "Stretch" | "Hello" | "Heart" | "Greet";
   transcript: string;
   distance_m?: number | null;
   angle_deg?: number | null;
@@ -453,12 +461,12 @@ export interface AgentVoiceCommand {
 
 export interface AgentVoiceCommandResult {
   delivered: boolean;
-  reason: "no_lease" | "latched" | "remote_active" | "voice" | "refused" | "not_seen" | "no_depth" | null;
+  reason: "no_lease" | "latched" | "remote_active" | "voice" | "refused" | "not_seen" | "no_depth" | "many_people" | null;
 }
 
 export interface AgentVoiceReply {
   t: "voice.reply";
-  cue: "wake" | "done" | "stopped" | "unknown" | "refused" | "error";
+  cue: "wake" | "done" | "stopped" | "unknown" | "refused" | "error" | "many_people";
 }
 
 export interface AgentVoiceRouting {
@@ -1722,6 +1730,7 @@ export interface MediaDetectBox {
   x1: number;
   y1: number;
   m?: number | null;
+  follow?: boolean;
 }
 
 export interface MediaDetectFrame {
@@ -1837,6 +1846,7 @@ export interface MediaVideoFrame {
   depth_min_m?: number | null;
   depth_max_m?: number | null;
   depth_points?: MediaDepthPoint[] | null;
+  follow_fence?: string | null;
 }
 
 export interface MessageParamsAccept {
@@ -5338,7 +5348,7 @@ export interface ScreenGoalState {
   robot_id: string;
   goal_id: string;
   state: "planning" | "moving" | "arrived" | "cancelled" | "failed";
-  reason: "HAND" | "STOP" | "REMOTE" | "LEASE_LOST" | "REPLACED" | "CANCELLED" | "BLOCKED" | "STALL" | "ZONE" | "NO_PATH" | "NO_POSE" | "MAP_MISMATCH" | "NO_MAP" | "LATCHED" | "POSTURE" | "UNSUPPORTED" | "BAD_GOAL_OUTPUT" | "LINK_LOST" | null;
+  reason: "HAND" | "STOP" | "REMOTE" | "LEASE_LOST" | "REPLACED" | "CANCELLED" | "BLOCKED" | "STALL" | "ZONE" | "NO_PATH" | "NO_POSE" | "MAP_MISMATCH" | "NO_MAP" | "LATCHED" | "POSTURE" | "UNSUPPORTED" | "BAD_GOAL_OUTPUT" | "LINK_LOST" | "PERSON_LOST" | null;
   path: [number, number][] | null;
   remaining_m: number | null;
   policy: "factory" | "start" | "ame2";
@@ -5563,7 +5573,7 @@ export interface ScreenVoiceCommand {
 export interface ScreenVoiceReply {
   t: "voice.reply";
   robot: string;
-  cue: "wake" | "done" | "stopped" | "unknown" | "refused" | "error";
+  cue: "wake" | "done" | "stopped" | "unknown" | "refused" | "error" | "many_people";
 }
 
 export interface SensorLogDocument {
@@ -6136,7 +6146,7 @@ export interface VoiceDrive {
 
 export interface VoiceResult {
   transcript: string;
-  command: "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down" | "go_to" | "Stretch" | "Hello" | "Heart" | "Greet" | "stop" | "status" | "pair_qr" | null;
+  command: "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down" | "go_to" | "follow" | "Stretch" | "Hello" | "Heart" | "Greet" | "stop" | "status" | "pair_qr" | null;
   stop_delivered: boolean | null;
   drive: VoiceDrive | null;
   run_op: "resume" | "return" | null;
@@ -6237,10 +6247,10 @@ export type RunReportPermanentCode = "RUN_REPORT_OWNER" | "RUN_REPORT_MAP" | "RU
 export type ScreenMessage = ScreenSub | ScreenLease | ScreenRespond | ScreenGiveList | ScreenGive | ScreenGiveRespond | ScreenCmd | ScreenUnlock | ScreenPing | ScreenPosture | ScreenAction | ScreenGait | ScreenRunStart | ScreenRunControl | ScreenGoal | ScreenGoalCancel;
 export type AgentMessage = AgentHello | AgentState | AgentPing | AgentEvent | AgentRunUpdate | AgentCmdAck | AgentMedia | AgentPhoneRevokeAck | AgentMappingUpdate | AgentVoiceReply | AgentGoalState;
 export type PhoneMessage = PhoneHello | PhoneLease | PhoneStop | PhoneRespond | PhoneCommand | PhoneUnlock | PhonePing | PhoneRunStart | PhoneRunStartV2 | PhoneRunControl | PhoneRunConfirm;
-export type ServerAgentMessage = AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentSimEvent | AgentVoiceRouting | AgentMapAlignment | AgentGoal | AgentGoalCancel | AgentGoalAuth | AgentRttEcho;
-export type VoiceCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down" | "go_to" | "Stretch" | "Hello" | "Heart" | "Greet" | "stop" | "status" | "pair_qr";
+export type ServerAgentMessage = AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentFollowCapture | AgentServerPing | AgentStreams | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentSimEvent | AgentVoiceRouting | AgentMapAlignment | AgentGoal | AgentGoalCancel | AgentGoalAuth | AgentRttEcho;
+export type VoiceCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down" | "go_to" | "follow" | "Stretch" | "Hello" | "Heart" | "Greet" | "stop" | "status" | "pair_qr";
 export type VoiceErrorCode = "VOICE_AUDIO_INVALID" | "VOICE_UNAVAILABLE" | "VOICE_BUSY";
-export type VoiceBodyCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down" | "go_to" | "Stretch" | "Hello" | "Heart" | "Greet";
+export type VoiceBodyCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down" | "go_to" | "follow" | "Stretch" | "Hello" | "Heart" | "Greet";
 export type VoiceAction = "Stretch" | "Hello" | "Heart" | "Greet";
 export type SlamMessage = SlamPointCloudHeader | SlamPoseFrame | SlamStatus;
 export type MediaMessage = MediaVideoFrame | MediaPointCloudHeader | MediaStatus;

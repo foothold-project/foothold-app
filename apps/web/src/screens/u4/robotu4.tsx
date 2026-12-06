@@ -1425,6 +1425,23 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     addEventListener('keydown', esc); return () => removeEventListener('keydown', esc);
   }, [zoom]);
   const zoomDbl = (e: { target: EventTarget | null }) => { if ((e.target as Element | null)?.closest?.('[role="button"], button, a, input, select')) return; flip(!zoom); };
+  // 왼쪽 3D 칸 전체 화면(팀장 12/06 04:32 · 발표용): 오른쪽 칸 큰 보기(flip · zoomDbl)와 같은 길. 두 번 누름 · Esc · 「돌아가기」 로 돌아옴. 3D 조작 · 기본 시점(뒤 2 m)은 Stage 그대로
+  const stageEl = useRef<HTMLDivElement>(null), stageFrom = useRef<DOMRect | null>(null), [stageBig, setStageBig] = useState(false);
+  const bigStage = (on: boolean) => { if (stageEl.current) stageFrom.current = stageEl.current.getBoundingClientRect(); setStageBig(on); };
+  useLayoutEffect(() => {
+    const el = stageEl.current, a = stageFrom.current; stageFrom.current = null;
+    if (!el || !a || typeof el.animate !== 'function' || matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
+    const b = el.getBoundingClientRect(); if (!b.width || !b.height) return;
+    el.animate([{ transformOrigin: '0 0', transform: `translate(${a.left - b.left}px,${a.top - b.top}px) scale(${a.width / b.width},${a.height / b.height})` }, { transformOrigin: '0 0', transform: 'none' }],
+      { duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  }, [stageBig]);
+  useEffect(() => { if (zoom || tab !== 'drive') setStageBig(false); }, [zoom, tab]);
+  useEffect(() => {
+    if (!stageBig) return;
+    const esc = (e: KeyboardEvent) => { if ((e.key === 'Escape' || e.code === 'Escape') && !field(e.target)) bigStage(false); };
+    addEventListener('keydown', esc); return () => removeEventListener('keydown', esc);
+  }, [stageBig]);
+  const stageDbl = (e: { target: EventTarget | null }) => { if ((e.target as Element | null)?.closest?.('[role="button"], button, a, input, select')) return; bigStage(!stageBig); };
   // 숫자 = 보기 단추 차례(1 카메라 · 2 라이다 · 3 깊이 · 4 지도 · 고정 · W114). Shift+1~4 는 걷기 모드라 수정 키 없을 때만 · 글 입력칸이면 무시
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -1503,6 +1520,12 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const noGait = !!d.gait.avail && !d.gait.avail.length;   // 쓸 수 있는 모드 빈 목록 = 바꾸기 꺼짐 · 까닭
   const sim = useSimLook()(r), demo = robotKind(r, useContext(Demo).has(r.id)) === 'demo', left = minutesLeft(s?.battery);
   const [stageView, setStageView] = useState<StageView>('front');   // 무대 시점: 기본 앞(팀장 11/30 17:24 「기본 시점은 앞」 · W95) · 뒤따라 보기는 고를 때만
+  // 화면 가득은 뒤 2 m(라이다 3D 기본과 같음 · Codex 05:40 막음 5)에서 시작하고, 돌아오면 앞 시점을 되돌림
+  const viewBefore = useRef<StageView | null>(null);
+  useEffect(() => {
+    if (stageBig) { viewBefore.current = stageView; setStageView('follow'); }
+    else if (viewBefore.current) { setStageView(viewBefore.current); viewBefore.current = null; }
+  }, [stageBig]); // eslint-disable-line react-hooks/exhaustive-deps
   const soc = cut || (s && !online) ? null : s?.battery?.soc ?? (sim ? null : r.battery);   // W121: 끊기면(서버 끊김 · 로봇 state 가 OFFLINE) 마지막 값 대신 「없음」 · 첫 state 전은 목록 값 그대로
   const hotJ = temps && temps.hot >= 0 ? temps.joints[temps.hot] : null;
   const holder = holderOf(r), who = /* 실시간 lease 를 받았으면 그 값(null 포함 · 낡은 목록 RUN 을 쓰지 않음 · A3 22:50) */ holder?.type === 'USER' ? (holder.id === c.user.id ? '나' : holder.name || NONE) : EMPTY;
@@ -2154,13 +2177,14 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
           <span key={k} {...(go ? { 'data-go': go } : {})} className={tab === k ? 'on' : ''} data-seg={t} role="tab" aria-selected={tab === k} tabIndex={0} onClick={() => setTab(k)}>{t}</span>)}
       </div></div>
     {/* 시안 u11_4: 리모컨 우선이면 모드 칸 아래 「걷는 중 · 멈춘 뒤 바꾸기」(걷는 동안만) · 조종 단추 위 「리모컨 조종 중」. 큰 보기는 임무 카드 아래 · 조종 단추 칸 맨 위 */}
-    <div className="stage3d" data-stale={pose ? undefined : ''} data-line={line?.at} data-u4-legs={legMode(shown?.q ?? null, down, moving)} data-u4-pad={pad ?? ''} data-u4-sim={sim ? '' : undefined}><Stage r={r} q={shown?.q ?? null} tilt={shown?.wxyz ?? null} odom={att?.odom ?? null} down={down} walk={moving} pad={pad} drive={drive} hot={hot} temps={tab === 'check' ? temps?.joints ?? null : null}
+    <div className="stage3d" ref={stageEl} onDoubleClick={tab === 'drive' ? stageDbl : undefined} title={tab === 'drive' && !stageBig ? '더블클릭하면 화면 가득 봅니다' : undefined} {...(stageBig ? { 'data-u4-stagebig': '' } : {})} data-stale={pose ? undefined : ''} data-line={line?.at} data-u4-legs={legMode(shown?.q ?? null, down, moving)} data-u4-pad={pad ?? ''} data-u4-sim={sim ? '' : undefined}><Stage r={r} q={shown?.q ?? null} tilt={shown?.wxyz ?? null} odom={att?.odom ?? null} down={down} walk={moving} pad={pad} drive={drive} hot={hot} temps={tab === 'check' ? temps?.joints ?? null : null}
       at={mapPose(online && !stale ? onMap(s?.location) : null)} atAt={online ? s?.location?.updated_at ?? null : null} view={stageView}
       tracks={tracks} />
       <RobotDemoIncident robotId={r.id} />
+      {stageBig && <div className="g dk zback" role="button" tabIndex={0} data-u4-stageback onClick={() => bigStage(false)} onKeyDown={(e) => { if (e.key === 'Enter') bigStage(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg>돌아가기<small>Esc</small></div>}
       {/* 오른쪽 위(시안 u4_1 「끌어서 돌려 보기」 안내 자리) · 시점 바꾸기는 점 없는 단추(화살 + 바뀔 시점 · GUARD 5d890ced 1 · W98): 점 칩은 지금 시점 표지로 읽혔음 */}
       {/* 왼쪽 위 줄 칸(STOP 상태 → 잠금 안내 → 실시간 정보): 흐름으로 쌓고 줄바꿈 · 폭은 말풍선(left 58%) 앞에서 끝나 겹치지 않음(Codex a93b9c18 P2 · K5) */}
-      {!zoom && <div className="leftcol" style={{ top: `${tagTop}px` }} data-u4-leftcol>
+      {!zoom && <div className="leftcol" style={{ top: `${tagTop + (stageBig ? 56 : 0)}px` }} data-u4-leftcol>
         <LiveMetrics s={live ? s : null} robot={r.id} sim={robotKind(r) !== 'real'} />
       </div>}{/* D6 실시간 정보 · 안전 알림이 있으면 그 아래 */}
       {/* 오른쪽 위 줄 칸(W100 · 팀장 18:59 「모든 칸은 위아래 줄이 맞아야」): 시점 단추 줄 → 그 아래 안내 말풍선. 왼쪽 줄 칸과 같은 위 · 같은 안쪽 여백(24) */}
@@ -2185,7 +2209,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         {/* 「점검으로 돌아가기」 는 위 탭(점검)과 같은 일이라 뺌(시안 u4_5 · W98). 머리 줄은 Settings 가 그림(오른쪽 「기본값으로 되돌리기」) */}
         <Settings c={c} r={r} head={<span className="ttl" style={{ display: 'inline-flex', alignItems: 'center' }}><span translate="no">{r.name}</span>&nbsp;로봇 설정{kindTag}</span>} /></div></div>
       : tab === 'check' ? <div className="right" data-u4-can={can || undefined}><Check key={r.id} c={c} r={r} meas={c.user.role === 'ORG_ADMIN' && can && d.measure ? d.measure : null} /></div>
-      : <div className="right" data-u4-can={can || undefined} {...(zoom ? { 'data-u4-zoom': '' } : {})}><div className="views" ref={viewsEl} aria-label="로봇 보기" onDoubleClick={zoomDbl} title={zoom ? undefined : '더블클릭하면 크게 봅니다'}>
+      : <div className="right" data-u4-can={can || undefined} {...(zoom || stageBig ? { 'data-u4-zoom': '' } : {})} {...(stageBig ? { 'data-u4-over': '' } : {})}><div className="views" ref={viewsEl} aria-label="로봇 보기" onDoubleClick={zoomDbl} title={zoom ? undefined : '더블클릭하면 크게 봅니다'}>
       {/* 큰 보기 왼쪽 위: 돌아가기 · 보기 고르기 줄 아래에 어떤 로봇인지(이름 · 종류 · 팀장 11/30 00:53) */}
       {zoom && <div className="g dk zback" role="button" tabIndex={0} data-u4-zback onClick={() => flip(false)} onKeyDown={(e) => { if (e.key === 'Enter') flip(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg>돌아가기<small>Esc</small></div>}
       {aligning ? <AlignPane robot={r.id} loc={online ? s?.location : null} may={mayAlign} moving={moving} cancel={c.cancel} close={() => setAligning(false)} done={(m) => { setAligning(false); say(m); }} />
@@ -2213,10 +2237,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         : !aligning && jobCard}
       {/* 멈춘 임무 단추(팀장 11/30 01:13 · 01:06 배열): 조종권을 쥔 뒤 멈춘 임무가 있을 때만 「임무 재개」 · 「… 복귀」 · 「임무 취소」. 스틱 · 키 입력이 도는 동안은 접고(조종을 가리지 않게)
           입력이 0 이 되면(손을 뗌 · 정지 · 조종 끝) 다시 보인다. 큰 보기에서는 오른쪽 아래 조종 단추 한 줄 칸(zdock) 맨 위 작은 묶음 */}
-      {zoom ? <div className={`zdock${locked ? ' dim' : ''}`} data-u4-zdock>{vgos}{ctlBtns}{stopSlot}</div> : <>{stopSlot}{vgos}</>}
+      {zoom || stageBig ? <div className={`zdock${locked ? ' dim' : ''}`} data-u4-zdock>{vgos}{ctlBtns}{stopSlot}</div> : <>{stopSlot}{vgos}</>}
     </div>
       <div className={`ctl${locked ? ' dim' : ''}`}>
-        {!zoom && ctlBtns}
+        {!zoom && !stageBig && ctlBtns}
         {/* 한 줄(시안 u4_1)에 맞게 짧은 말 · 긴 뜻은 title. 1920 폭에서 넘침 0 을 잼(조정 11-28 20:07) */}
         {/* D10: 단축키 칸은 늘 보임 · 못 누르는 까닭은 그 칸 위 한 줄(잘리면 title 로 전체 글 · 확대 화면은 두 줄까지) */}
         {/* 큰 보기 키 안내(팀장 12:50): 들어오면 3 초 다 보이고, 그 뒤 다이나믹 아일랜드처럼 폭 · 높이가 줄며 한 줄(까닭 · 지금 상태)로. 마우스 · ? 로 다시 펼침 */}

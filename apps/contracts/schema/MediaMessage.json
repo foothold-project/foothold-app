@@ -366,6 +366,19 @@
           "title": "Epoch",
           "type": "integer"
         },
+        "follow_fence": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Follow Fence"
+        },
         "frame": {
           "maxLength": 128,
           "minLength": 1,

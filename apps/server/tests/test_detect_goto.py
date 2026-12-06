@@ -83,6 +83,17 @@ def test_detect_loop_publishes_boxes_and_answers_go_to():
     async def scenario():
         relay = _Relay()
         engine = D.Engine(sys.executable, D.__file__, fake=True)
+        infer = engine.infer
+        marked = []
+
+        def infer_with_appearance(*args, **kwargs):
+            meta = infer(*args, **kwargs)
+            if kwargs.get('track_key'):
+                marked.append(kwargs['track_key'])
+                meta['boxes'][0].update(appearance=[1.] + [0.] * 11, track='internal-track')
+            return meta
+
+        engine.infer = infer_with_appearance
         detect = D.Detect(relay, engine)
         relay.latest[(RID, 'rgb')] = _rgb(1)
         relay.latest[(RID, 'depth')] = (time.monotonic(), dict(t='media.video', depth_min_m=.2, depth_max_m=6.,
@@ -99,14 +110,81 @@ def test_detect_loop_publishes_boxes_and_answers_go_to():
         finally:
             feeder.cancel()
             await detect.close()
-        return relay, status, point, box, missing
-    relay, status, point, box, missing = asyncio.run(scenario())
+        return relay, status, point, box, missing, marked
+    relay, status, point, box, missing, marked = asyncio.run(scenario())
     assert status == 'ok' and box['m'] == 1.5 and point[0] == pytest.approx(D.CAMERA_X_M + 1.5 - D.STANDOFF_M)
     assert missing == ('not_seen', None, None)
+    assert box.get('appearance') == [1.] + [0.] * 11
+    assert box['track'] == 'internal-track'
+    assert marked and set(marked) == {(RID, 'd435i_rgb', 1)}
     key, header = relay.published[0]
     assert key == (RID, 'detect')
     frame = C.MediaDetectFrame.model_validate(header)   # 계약 그대로 (rgb_source 같은 안 칸은 내보내지 않음)
     assert frame.boxes[0].label == D.VOCAB[0][0] and frame.seq >= 1
+    assert all(not ({'track', 'appearance'} & set(box)) for _, hdr in relay.published for box in hdr['boxes'])
+
+
+def test_detector_drops_tracking_metadata_when_inference_outlives_the_frame(monkeypatch):
+    from types import SimpleNamespace
+
+    async def scenario():
+        relay = _Relay()
+        expected = dict(label='사람', score=.9, x0=.4, y0=.2, x1=.6, y1=.8, m=2.)
+        now = [10.]
+
+        def infer(*args, **kwargs):
+            assert kwargs['track_at'] == 9.9
+            now[0] = 10.6
+            return dict(boxes=[dict(expected, track='late-track')])
+
+        monkeypatch.setattr(D, 'time', SimpleNamespace(monotonic=lambda: now[0]))
+        engine = SimpleNamespace(infer=infer, shown=['사람'], source='test', stop=lambda: None)
+        detect = D.Detect(relay, engine)
+        detect.asked[RID] = '사람', 12.5
+        _, rgb = _rgb(1)
+        try:
+            await detect.convert(RID, rgb, stamp=10., received_at=9.9)
+            assert detect.found[RID][1]['boxes'] == [expected]
+        finally:
+            await detect.close()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('stale', ['fence', 'relay', 'depth'])
+def test_fresh_scan_skips_delayed_old_rgb(stale):
+    from types import SimpleNamespace
+
+    async def scenario():
+        engine = SimpleNamespace(labels=['사람'], stop=lambda: None)
+        detect = D.Detect(_Relay(), engine)
+        requested = asyncio.Event()
+        detect.wake = requested.set
+        asked = asyncio.create_task(detect.boxes(RID, '사람', capture_fence='new'))
+        try:
+            await requested.wait()
+            now = time.monotonic()
+            received_at = now - 1 if stale == 'relay' else now
+            original = dict(label='사람', m=3.)
+            detect.found[RID] = now, dict(boxes=[original], rgb_received_at=received_at,
+                                          follow_fence='old' if stale == 'fence' else 'new',
+                                          rgb_source='d435i_rgb', paired_depth=stale != 'depth'), None
+            await asyncio.sleep(.08)
+            if stale == 'depth':
+                assert await asyncio.wait_for(asked, .5) == ([dict(original, m=None)], 'd435i_rgb')
+                return
+            assert not asked.done()
+
+            latest = dict(label='사람', m=2.)
+            detect.found[RID] = time.monotonic(), dict(boxes=[latest], rgb_received_at=time.monotonic(),
+                                                        follow_fence='new',
+                                                        rgb_source='d435i_rgb', paired_depth=True), None
+            assert await asyncio.wait_for(asked, .5) == ([latest], 'd435i_rgb')
+        finally:
+            asked.cancel()
+            await detect.close()
+
+    asyncio.run(scenario())
 
 
 class _Found:

@@ -26,11 +26,12 @@ REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupporte
          'refused': 'refused', 'stale': 'refused', 'gate_closed': 'refused',
          'qr_wait': 'refused', 'server_error': 'error',  # qr_wait: 대기만 켬, QR 은 앱 로봇 추가 화면에서 읽기 (reviewer U4 · 6e0fd39c)
          'sent': 'sent', 'no_lease': 'no_lease',  # sent.wav 「네, 화면으로 보냈어요」 · no_lease.wav (없으면 묶음 소리)
+         'many_people': 'refused',  # 따라와: 사람이 둘 넘게 보임 (many_people.wav 「여러 사람이 보여…」 가 먼저 · Codex 06:26)
          'not_seen': 'goal-failed', 'no_depth': 'goal-failed',  # go_to (detect-2216): not_seen.wav · no_depth.wav 가 먼저 (say 차례), 없으면 「지금은 갈 수 없습니다」
          # 상태 알려줘: status_<무엇>.wav (없으면 status.wav · 그것도 없으면 묶음 소리). 「했습니다」 로 대신하지 않는다.
          **{'status_' + k: 'status' for k in ('ready', 'latched', 'gate_closed', 'run_active', 'held', 'waiting')}}
-# 앱으로 보내는 대답 (go2_direct · voice_reply_output == app): 계약 VoiceReplyCue 와 같은 여섯 가지.
-APP_CUES = ('wake', 'done', 'stopped', 'unknown', 'refused', 'error')
+# 앱으로 보내는 대답 (go2_direct · voice_reply_output == app): 계약 VoiceReplyCue 의 값.
+APP_CUES = ('wake', 'done', 'stopped', 'unknown', 'refused', 'error', 'many_people')
 APP_CUE = {'sent': 'done', 'no_lease': 'refused', 'status': 'done'}
 # 알림 말 (팀장 11/30 00:26): 이름 → (글, 소리 파일 이름 차례). 파일은 FOOTHOLD_VOICE_REPLIES 폴더의 <이름>.wav (16 kHz mono).
 # 앞에서부터 처음 있는 파일을 낸다. 하나도 없으면 소리 없이 기록만 (삑 소리로 대신하지 않음).
@@ -49,6 +50,7 @@ CUES = {
     # 음성 목표 이동 실패 (12/05 21:16): 길 없음 · 막힘 · 그 밖. 소리는 make.py 같은 MMS 남자 목소리
     'goal-blocked': ('앞이 막혀 갈 수 없습니다.', ('goal-blocked',)),
     'goal-failed': ('지금은 갈 수 없습니다.', ('goal-failed',)),
+    'follow-lost': ('사람을 놓쳐서 멈췄습니다.', ('follow-lost',)),   # 「따라와」 (12/06): 서버가 PERSON_LOST 로 끝냄
     # 주기 알림 (팀장 11/30 22:40): 쉬는 중 · 임무 중에 주기마다. 주기는 마지막으로 실제로 낸 주기 말 (켜질 때 인사 포함) 부터
     'idle': ('풋홀드, 준비됐습니다', ('ready',)),
     'running': ('풋홀드, 임무 중입니다', ('mission-active',)),
@@ -537,7 +539,7 @@ class Runner:
 
     def _to_app(self, name):
         """대답을 앱으로 (go2_direct · 설정 voice_reply_output == app). 앱이 받으면 True (본체 스피커로 내지 않음).
-        앱 cue 는 계약 VoiceReplyCue 여섯 가지뿐: 그 밖의 소리 이름은 가까운 뜻으로 (알아들음 ack 는 본체로)."""
+        앱 cue 는 계약 VoiceReplyCue 값만: 그 밖의 소리 이름은 가까운 뜻으로 (알아들음 ack 는 본체로)."""
         cue = APP_CUE.get(name, name)
         if self.app_reply is None or cue not in APP_CUES:
             return False
@@ -548,7 +550,8 @@ class Runner:
             return False
 
     def say(self, *names, worker=False, chime=True):
-        if names and self._to_app(names[-1]):
+        app_cue = next((name for name in names if APP_CUE.get(name, name) in APP_CUES), None)
+        if app_cue is not None and self._to_app(app_cue):
             self._played(worker, True)
             return True
         return self._play(self.replies.pcm(*names, chime=chime), worker)
@@ -689,7 +692,8 @@ class Runner:
         if said:
             return
         if GOAL_FAILS:
-            self._cue('goal-blocked' if GOAL_FAILS.popleft() in GOAL_BLOCKED else 'goal-failed')
+            why = GOAL_FAILS.popleft()
+            self._cue('follow-lost' if why == 'PERSON_LOST' else 'goal-blocked' if why in GOAL_BLOCKED else 'goal-failed')
             return
         if self.act_next is not None:
             name, text, parts = self.act_next

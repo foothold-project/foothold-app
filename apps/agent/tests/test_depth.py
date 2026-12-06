@@ -507,6 +507,42 @@ def test_temporary_discovery_gap_keeps_reader_and_persistent_loss_clears_selecti
     assert '선택할 영상이 아직 없습니다' in states[-1][1]['depth_notice']
 
 
+def test_dds_depth_proof_excludes_cached_sample_and_read_being_replaced():
+    clock = [1.]
+    token = [(str(uuid4()), 1.)]
+    initial = token[0][0]
+    replacement = str(uuid4())
+    rows = image_topics(endpoints(('rt/custom/depth', IMAGE)))
+    reads, seen = [], []
+
+    def take():
+        reads.append(clock[0])
+        if len(reads) == 3:
+            token[0] = (replacement, clock[0])
+        message = raw()
+        message.header.stamp.sec = len(reads)
+        return [message]
+
+    source = Source(NS(robot=str(uuid4())), now=lambda: clock[0], participant=lambda: 'shared',
+                    discovery=lambda _: NS(poll=lambda: rows, close=lambda: None),
+                    images=lambda *_: NS(take=take, close=lambda: None))
+    source.follow_capture = lambda: token[0]
+
+    def advance(seconds):
+        if source.seq > len(seen):
+            seen.append(source.sample('depth')[1].get('follow_fence'))
+        if len(seen) == 5:
+            token[0] = None
+            assert 'follow_fence' not in source.sample('depth')[1]
+            source.close()
+        clock[0] += seconds
+        assert clock[0] < 3
+
+    source.closing.wait = advance
+    source.run()
+    assert seen == [None, initial, None, None, replacement]
+
+
 @pytest.mark.parametrize('case',['missing-range','equal','nan','source','rgb-with-depth','episode'])
 def test_contract_rejects_fake_or_unlabelled_depth(case):
     header=colour(raw())[0]

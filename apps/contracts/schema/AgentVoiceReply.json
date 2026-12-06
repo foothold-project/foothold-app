@@ -9,7 +9,8 @@
         "stopped",
         "unknown",
         "refused",
-        "error"
+        "error",
+        "many_people"
       ],
       "title": "Cue",
       "type": "string"

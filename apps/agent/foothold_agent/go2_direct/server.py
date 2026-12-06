@@ -59,6 +59,8 @@ class DriveSession(Session):
     def __init__(self, feedback, *, identity_gate=None, **kwargs):
         self.feedback = feedback
         self.remote_held = None
+        self.follow_capture = None
+        self.follow_capture_blocked_lease = None
         self.identity_gate = identity_gate
         self.posture_sink = None
         self.posture_gate = lambda: True
@@ -112,6 +114,8 @@ class DriveSession(Session):
         return drop()
 
     def connect(self):
+        self.follow_capture = None
+        self.follow_capture_blocked_lease = None
         self.core.st = None  # no old measurement can acknowledge this STOP epoch
         effects = super().connect()
         if self.remote_held is not None:
@@ -124,6 +128,9 @@ class DriveSession(Session):
         remote = getattr(self.feedback, 'remote', None)
         active = remote.snapshot()[0] if remote is not None else None
         if active is not None and active != self.remote_held:
+            if active:
+                self.follow_capture = None
+                self.follow_capture_blocked_lease = self.lease_id
             if active or self.remote_held is True:
                 self._event('REMOTE_CONTROL_CHANGED', held=active)
             self.remote_held = active
@@ -345,6 +352,23 @@ class DriveSession(Session):
         effects = super().transport_closed(close_code, retry=retry)
         return Effects((MotionCommand('stop'),) + effects.motion, effects.messages)
 
+    def follow_capture_scope(self):
+        if (self.connected and not self.link_lost and not self.reconnect_required and self.lease_confirmed
+                and self.holder_type == 'USER' and self.lease_id != self.follow_capture_blocked_lease
+                and not self.core.latch and not self.remote_held):
+            return self.lease_id, self.core.stop_gen
+        return None
+
+    def follow_camera_stamp(self):
+        capture = self.follow_capture
+        if capture is not None and capture[:2] == self.follow_capture_scope():
+            return capture[2:]
+        return None
+
+    def follow_rgb_fence(self):
+        stamp = self.follow_camera_stamp()
+        return stamp[0] if stamp is not None else None
+
     def receive(self, raw):
         try:
             frame = json_object(raw) if isinstance(raw, (str, bytes)) else raw
@@ -357,6 +381,16 @@ class DriveSession(Session):
             self.map_registered += 1
             return self.tick()
         if isinstance(frame, dict):
+            if frame.get('t') == 'follow.capture':
+                from foothold_agent.phone.tickets import uuid
+                scope = self.follow_capture_scope()
+                if scope is not None and frame.get('lease_id') == scope[0]:
+                    try:
+                        fence = uuid(frame.get('fence'))
+                    except (ValueError, TypeError, AttributeError):
+                        return self.tick()
+                    self.follow_capture = (*scope, fence, self.now())
+                return self.tick()
             if frame.get('t') == 'action' and self.posture_sink is not None:
                 super().receive({'t': 'ping'})
                 trial_blocked = self.posture_sink.movement_trial_blocked(frame.get('action'))
@@ -417,9 +451,9 @@ class DriveSession(Session):
             if frame.get('t') == 'goal.cancel' and self.goal is not None:
                 if frame.get('last') is True and frame.get('reason') == 'CANCELLED':
                     self.goal.drop_last(frame.get('goal_id'))  # 화면 Delete: 마지막 점만
-                elif frame.get('reason') in ('HAND', 'STOP', 'REMOTE', 'LEASE_LOST', 'REPLACED', 'CANCELLED'):
+                elif frame.get('reason') in ('HAND', 'STOP', 'REMOTE', 'LEASE_LOST', 'REPLACED', 'CANCELLED', 'PERSON_LOST'):
                     self.goal.cancel(frame['reason'], frame.get('goal_id'))
-                if frame.get('reason') in ('HAND', 'STOP', 'REMOTE', 'LEASE_LOST', 'REPLACED', 'CANCELLED') and not self.goal.active:
+                if frame.get('reason') in ('HAND', 'STOP', 'REMOTE', 'LEASE_LOST', 'REPLACED', 'CANCELLED', 'PERSON_LOST') and not self.goal.active:
                     self._goal_release()
                 return self.tick()
             if frame.get('t') == 'cmd' and self.goal is not None and self.goal.active:
@@ -630,6 +664,9 @@ async def run(config, env, *, stop=None, startup_timeout=5., channel_factory=Non
         if media_factory is not None:
             try:
                 media = media_factory(config, env, channel)
+                bind = getattr(media, 'bind_follow_capture', None)
+                if bind is not None:
+                    bind(session.follow_rgb_fence, session.follow_camera_stamp)
                 media_task = asyncio.create_task(media.run())
             except Exception:
                 pass

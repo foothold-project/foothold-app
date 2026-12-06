@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { RETRY_MS, driveMediaUrl, type DriveCh } from './drivemedia';
 
-export type DetectBox = { label: string; score: number; x0: number; y0: number; x1: number; y1: number; m?: number };
+export type DetectBox = { label: string; score: number; x0: number; y0: number; x1: number; y1: number; m?: number; follow?: true };   // follow: 「따라와」 로 따라가는 사람 (12/06)
 export type Detect = { w: number; h: number; boxes: DetectBox[]; at: number; ms: number };
 export const DETECT_CH = 'detect';
 export const BOX_TTL_MS = 700;   // 서버 15 Hz · 이보다 오래된 박스는 지운다 (물체가 지나간 자리에 남지 않게)
@@ -19,7 +19,7 @@ export function detectOf(m: Record<string, unknown>, robot: string, at = perform
   const boxes = (m.boxes as Record<string, unknown>[]).filter((b) => b && typeof b.label === 'string' && unit(b.score)
     && unit(b.x0) && unit(b.y0) && unit(b.x1) && unit(b.y1) && (b.x1 as number) > (b.x0 as number) && (b.y1 as number) > (b.y0 as number))
     .slice(0, 32).map((b) => ({ label: (b.label as string).slice(0, 32), score: b.score as number, x0: b.x0 as number, y0: b.y0 as number,
-      x1: b.x1 as number, y1: b.y1 as number, ...(typeof b.m === 'number' && b.m > 0 ? { m: b.m } : {}) }));
+      x1: b.x1 as number, y1: b.y1 as number, ...(typeof b.m === 'number' && b.m > 0 ? { m: b.m } : {}), ...(b.follow === true ? { follow: true as const } : {}) }));
   return { w, h, boxes, at, ms: typeof m.ms === 'number' ? m.ms : 0 };
 }
 
@@ -55,7 +55,7 @@ export function useDetect(robot: string, on: boolean): Detect | null {
 }
 
 /** 박스 이름표: 「가방 · 2.1 m」 (거리가 있으면). 점수는 보이지 않는다 (읽기 도구에만). */
-export const boxText = (b: DetectBox) => (b.m != null ? `${b.label} · ${b.m.toFixed(1)} m` : b.label);
+export const boxText = (b: DetectBox) => { const n = b.follow ? `따라가는 ${b.label}` : b.label; return b.m != null ? `${n} · ${b.m.toFixed(1)} m` : n; };
 
 /** 글 폭 어림 (한글 1 em · 그 밖 0.6 em) */
 const textEm = (t: string) => [...t].reduce((s, c) => s + (c.charCodeAt(0) > 0x2000 ? 1 : 0.6), 0);
@@ -105,7 +105,7 @@ export function DetectOverlay({ d, fit = 'contain' }: { d: Detect | null; fit?: 
     {d.boxes.map((b, i) => {
       const x = b.x0 * w, y = b.y0 * h, bw = (b.x1 - b.x0) * w, bh = (b.y1 - b.y0) * h, t = boxText(b), tw = (textEm(t) + 0.8) * fs;
       const at = tagSpot({ x0: x, y0: y, x1: x + bw, y1: y + bh }, tw, th, room, w, h);
-      return <g key={i} data-detect-box={b.label} data-detect-score={b.score.toFixed(2)}>
+      return <g key={i} data-detect-box={b.label} data-detect-score={b.score.toFixed(2)} {...(b.follow ? { 'data-detect-follow': '' } : {})}>
         <rect x={x} y={y} width={bw} height={bh} rx={fs * 0.3} className="dv-detect-box" vectorEffect="non-scaling-stroke" />
         <rect x={at.x} y={at.y} width={tw} height={th} rx={fs * 0.35} className="dv-detect-tag" data-detect-tag />
         <text x={at.x + fs * 0.4} y={at.y + fs * 1.08} fontSize={fs} className="dv-detect-text">{t}</text>

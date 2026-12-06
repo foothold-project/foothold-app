@@ -54,6 +54,7 @@ MAX_POINT_BASE64 = 4*((MAX_POINTS*12+2)//3)
 MAX_POINT_UPLOAD = MAX_POINT_BASE64 + 4*((MAX_POINTS+2)//3) + 8192
 UPLINK_CHANNELS = ('rgb', 'lidar', 'depth')
 UPLINK_PERIOD = {'rgb': .03, 'lidar': .05, 'depth': .05}  # 팀장 11/30 13:01: 카메라 15 · 라이다 10 · 깊이 10 이상 (HTTP 길도 같은 값) · rgb .03 = 에이전트 0.05 s 흔들림 받기 · 라이다 · 깊이 .05 = 에이전트 0.085~0.1 s 흔들림 받기 (11/30 16:2x 429 약 12 %)
+CAMERA_CLOCK_WINDOW_S = 2.  # transport sanity window: 1 s source age plus 1 s clock skew
 UPLINK_CHUNK = 4096
 SPACING_HEADER, SPACING_VALUE = 'x-fh-media-spacing', 'captured-at'
 UPLINK_SPACING = ('lidar',)   # spaced on captured_at when the media-ws agent asks (accept_frame by_capture)
@@ -151,6 +152,7 @@ class Relay:
         self.admitting = 0
         self.view_reads = asyncio.Semaphore(VIEW_READS)
         self.publishers, self.viewers, self.latest = {}, {}, {}
+        self.capture_fences = {}  # (rid, channel) -> (epoch, seq, acquisition fence) for the latest image
         self.auth_cache = {}  # sha256(token) -> (monotonic read start, robot id)
         self.counts_lock = threading.Lock()
         self.counts = {'agent_auth': 0, 'agent_auth_cached': 0, 'viewer_auth': 0}
@@ -352,9 +354,10 @@ class Relay:
             if msg.seq <= seq:
                 raise MediaReject('replay', 409)
             age = (now()-msg.captured_at).total_seconds()
-            if age > 1:
+            clock_window = CAMERA_CLOCK_WINDOW_S if channel in ('rgb', 'depth') else 1.
+            if age > clock_window:
                 raise MediaReject('stale', 410)
-            if age < -1:
+            if age < -clock_window:
                 raise MediaReject('future', 425)
             seq = msg.seq
             if msg.t in ('media.points', 'media.slam_points'):
@@ -385,7 +388,13 @@ class Relay:
         elif (body != b'' if binary else body is not None):
             raise MediaReject('payload', 422)
         self.publishers[key] = msg.epoch, seq, stamp, getattr(msg, 'captured_at', None)
-        self.publish(key, msg.model_dump(mode='json'), payload)
+        header = msg.model_dump(mode='json')
+        if channel in ('rgb', 'depth'):
+            self.capture_fences.pop(key, None)
+            fence = header.pop('follow_fence', None)
+            if fence is not None:
+                self.capture_fences[key] = msg.epoch, msg.seq, fence
+        self.publish(key, header, payload)
         if channel == 'lidar' and payload and getattr(msg, 'frame', None) == 'odom':
             self.mesh_inbox(rid, msg, payload)
         incidents = self.rt.incidents

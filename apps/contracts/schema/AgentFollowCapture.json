@@ -1,0 +1,31 @@
+{
+  "$id": "fh-app/1/AgentFollowCapture",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Arm the front camera for a new acquisition under the confirmed follow lease.",
+  "properties": {
+    "fence": {
+      "format": "uuid",
+      "title": "Fence",
+      "type": "string"
+    },
+    "lease_id": {
+      "format": "uuid",
+      "title": "Lease Id",
+      "type": "string"
+    },
+    "t": {
+      "const": "follow.capture",
+      "default": "follow.capture",
+      "title": "T",
+      "type": "string"
+    }
+  },
+  "required": [
+    "t",
+    "lease_id",
+    "fence"
+  ],
+  "title": "AgentFollowCapture",
+  "type": "object"
+}

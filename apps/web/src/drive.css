@@ -239,3 +239,6 @@ html:has(.fh.light .dv.ph),.fh.light:has(.dv.ph){background:var(--bg)}
 .dv-detect-box{fill:none;stroke:var(--accent);stroke-width:2}
 .dv-detect-tag{fill:#070A0Ccc}
 .dv-detect-text{fill:var(--accent);font-weight:600;font-family:inherit}
+/* 「따라와」 로 따라가는 사람 (12/06 04:32): 앱 주의 색 (u5 --u5-amb 와 같은 #f2b705) 으로 다른 박스와 가름 · 선 조금 굵게 */
+[data-detect-follow] .dv-detect-box{stroke:#f2b705;stroke-width:3}
+[data-detect-follow] .dv-detect-text{fill:#f2b705}

@@ -41,6 +41,7 @@ class Source:
         self.latest = None
         self.thread = None
         self.recorder, self.recording_allowed = recorder, recording_allowed
+        self.follow_capture = lambda: None
 
     def bind(self, config):
         with self.lock:
@@ -74,6 +75,7 @@ class Source:
             last_displayed = None
             choice_seen = float('-inf')
             previous_request = None
+            drained_capture = None
             counts = Counter()
             next_report = self.now() + REPORT_SECONDS
             rows = []
@@ -107,6 +109,7 @@ class Source:
                     if selected and images is None and stamp >= retry_at:
                         try:
                             images = self.images_factory(participant, selected)
+                            drained_capture = None
                             last_arrival = self.now()
                             counts['opens'] += 1
                         except Exception:
@@ -127,9 +130,14 @@ class Source:
                     self.update(rows, selected, text)
                     next_discovery = stamp+.2
                 if images is not None and stamp >= next_frame:
+                    capture = self.follow_capture()
+                    # KeepLast(1) may contain a pre-challenge sample. Drain it
+                    # before allowing a subsequent take to carry this proof.
+                    fenced = capture if capture == drained_capture else None
                     try:
                         counts['takes'] += 1
                         messages = images.take()
+                        drained_capture = capture
                     except Exception:
                         images.close()
                         images = None
@@ -174,6 +182,8 @@ class Source:
                                         frame.update(version='media/1', robot=self.config.robot,
                                             epoch=self.epoch, episode_id=None, channel='depth', seq=self.seq,
                                             captured_at=captured_at)
+                                        if fenced is not None and self.follow_capture() == fenced:
+                                            frame['follow_fence'] = fenced[0]
                                         self.latest = received, frame, payload
                                         last_displayed = received
                                         counts['frames'] += 1
@@ -224,15 +234,20 @@ class Source:
                 last_stamp = observed
                 RATES.tick('depth')  # D6 보기 전용 · 새 미리보기 판 (화면 「깊이」 로봇 값)
                 received = observed / 1e9
+                capture = self.follow_capture()
                 captured_at = (datetime.now(timezone.utc) - timedelta(seconds=now-received)).isoformat()
                 with self.lock:
                     if self.config is not None:
                         self.seq += 1
-                        self.latest = received, dict(t='media.video', version='media/1', robot=self.config.robot,
+                        frame = dict(t='media.video', version='media/1', robot=self.config.robot,
                             epoch=self.epoch, episode_id=None, channel='depth', seq=self.seq,
                             captured_at=captured_at, source='go2_depth', frame='depth_camera',
                             mime='image/jpeg', width=WIDTH, height=HEIGHT,
-                            jpeg=base64.b64encode(jpeg).decode('ascii'), depth_min_m=LOW, depth_max_m=HIGH), None
+                            jpeg=base64.b64encode(jpeg).decode('ascii'), depth_min_m=LOW, depth_max_m=HIGH)
+                        # Preview packets carry receipt time on this same host.
+                        if capture is not None and received > capture[1] and self.follow_capture() == capture:
+                            frame['follow_fence'] = capture[0]
+                        self.latest = received, frame, None
             live = 0 <= now - last_stamp / 1e9 <= 1 and last_stamp >= 0
             if live != watching:
                 self.update([], None, 'D435i 미리보기 · 0.2–5 m · 가까움 빨강 / 멀리 파랑' if live else NO_IMAGE)
@@ -244,7 +259,16 @@ class Source:
             return None
         with self.lock:
             item = self.latest
-        return item if item and not self.closing.is_set() and 0 <= self.now()-item[0] <= 1 else None
+        if not item or self.closing.is_set() or not 0 <= self.now()-item[0] <= 1:
+            return None
+        received, header, payload = item
+        fence = header.get('follow_fence')
+        capture = self.follow_capture()
+        if fence is not None and (capture is None or capture[0] != fence):
+            header = dict(header)
+            del header['follow_fence']
+            return received, header, payload
+        return item
 
     def close(self):
         self.closing.set()

@@ -78,6 +78,76 @@ def test_odom_pose_needs_both_fresh_topics():
     assert odom_pose(odom()) is None
 
 
+def test_follow_capture_is_scoped_to_the_current_unlocked_lease(g):
+    from uuid import uuid4
+
+    token = str(uuid4())
+    assert g.session.follow_rgb_fence() is None
+    g.frame('follow.capture', lease_id='previous-lease', fence=token)
+    assert g.session.follow_rgb_fence() is None
+    g.frame('follow.capture', lease_id='fake-lease', fence=token)
+    assert g.session.follow_rgb_fence() == token
+    g.frame('stop', stop_ref=99, by_user_id=None)
+    assert g.session.follow_rgb_fence() is None
+    g.frame('follow.capture', lease_id='fake-lease', fence=str(uuid4()))
+    assert g.session.follow_rgb_fence() is None
+
+
+def test_legacy_follow_goal_without_capture_proof_never_moves(g):
+    from uuid import uuid4
+
+    generation = g.session.core.stop_gen
+    goal(g, 2.39, .08, frame='body', request_id='follow-old-server', speed_max=.9,
+         goal_id=str(uuid4()))
+    assert not any(any(axes) for axes in step(g, 20))
+    assert not g.session.goal.active
+    assert not g.session.core.latch and not g.session.operator_stop
+    assert g.session.core.stop_gen == generation
+
+
+def arm_follow_goal(g):
+    from uuid import uuid4
+
+    fence = str(uuid4())
+    g.frame('follow.capture', lease_id=g.session.lease_id, fence=fence)
+    return fence
+
+
+def test_follow_goal_must_match_live_fence_throughout_execution(g):
+    from uuid import uuid4
+
+    fence = arm_follow_goal(g)
+    generation = g.session.core.stop_gen
+    goal(g, 2., 0., frame='body', request_id='follow-mismatch', speed_max=.9, follow_fence=str(uuid4()))
+    assert not any(any(axes) for axes in step(g, 3))
+    assert not g.session.goal.active
+    goal(g, 2., 0., frame='body', request_id='follow-current', speed_max=.9, follow_fence=fence)
+    assert any(axes[0] > 0 for axes in step(g, 20))
+    new_fence = arm_follow_goal(g)
+    assert new_fence != fence
+    assert not any(any(axes) for axes in step(g, 5))
+    assert not g.session.goal.active
+    assert not g.session.core.latch and not g.session.operator_stop
+    assert g.session.core.stop_gen == generation
+
+
+def test_remote_release_does_not_rearm_an_old_follow_capture(g, monkeypatch):
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    token = str(uuid4())
+    g.frame('follow.capture', lease_id='fake-lease', fence=token)
+    assert g.session.follow_rgb_fence() == token
+    held = [True]
+    remote = SimpleNamespace(snapshot=lambda: (held[0],), hand_recent=lambda _: held[0])
+    monkeypatch.setattr(g.session.feedback, 'remote', remote, raising=False)
+    g.session._finish()
+    held[0] = False
+    g.session._finish()
+    g.frame('follow.capture', lease_id='fake-lease', fence=token)
+    assert g.session.follow_rgb_fence() is None
+
+
 @pytest.mark.parametrize('policy', ['factory', 'start', 'ame2'])
 def test_straight_goal_turns_then_drives_and_arrives(g, policy):
     g.policy[0] = policy
@@ -699,14 +769,18 @@ def test_non_finite_goal_input_ends_bad_goal_output_without_latch(g, where):
     assert tuple(g.session.core.out) == (1.5, 0., 0.)
 
 
-def test_goal_output_follows_the_configured_limits(g):
+@pytest.mark.parametrize('follow', [False, True])
+def test_goal_output_follows_the_configured_limits(g, follow):
     """리뷰 하: 설정으로 좁힌 Limits (vx · wz) 를 손 조종 서버 길과 같은 값으로 목표 칸도 따른다."""
     from foothold_agent.go2_direct.sink import Limits
     narrow = Limits(vx=(0., .3), wz=(-.2, .2))
     g.sink.limits = narrow
     g.session.goal.limits = lambda: narrow
-    g.policy[0] = 'start'
-    goal(g, 3., 2.)
+    if follow:
+        goal(g, 3., 2., frame='body', request_id='follow-clip', speed_max=1., follow_fence=arm_follow_goal(g))
+    else:
+        g.policy[0] = 'start'
+        goal(g, 3., 2.)
     outs = step(g, 300)
     assert any(o[0] for o in outs) and any(o[2] for o in outs)
     assert all(o[0] <= .3 + 1e-9 and abs(o[2]) <= .2 + 1e-9 for o in outs)
@@ -960,3 +1034,32 @@ def test_real_hipan_needs_map_start_and_runner_obs(g, hipan_on, caplog, case, wh
     assert 'nav=grid why=' + why in caplog.text
     if case == 'odom':
         assert 'source=voice_goal' in caplog.text
+
+
+def test_factory_follow_keeps_gap_without_changing_ordinary_goals(g):
+    from uuid import uuid4
+
+    from apps.server.fh_server.agent_voice import FOLLOW_MOVE_M, follow_goal, follow_speed
+    from apps.server.fh_server.detect import CAMERA_X_M
+
+    person = 1. + CAMERA_X_M
+    fence = arm_follow_goal(g)
+    previous_target = None
+    gaps, speeds = [], []
+    for _ in range(34):
+        gap = person - g.odom.x
+        target = follow_goal((gap, 0.))
+        if target:
+            absolute = g.odom.x + target[0]
+            if previous_target is None or abs(previous_target - absolute) > FOLLOW_MOVE_M:
+                uid = uuid4()
+                goal(g, target[0], 0., frame='body', goal_id=str(uid), request_id=f'follow-{uid.hex[:8]}',
+                         speed_max=follow_speed((gap, 0.)), follow_fence=fence)
+                previous_target = absolute
+        speeds.extend(out[0] for out in step(g, 30))
+        person += .6 * .60
+        gaps.append(person - g.odom.x - CAMERA_X_M)
+    assert max(gaps) < 1.65 and gaps[-1] < 1.55, gaps
+    assert .6 < max(speeds) <= 1.0
+    goal(g, 4., 0., frame='body', goal_id=str(uuid4()))
+    assert max(v[0] for v in step(g, 40)) == pytest.approx(.4)

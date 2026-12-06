@@ -483,7 +483,7 @@ export const EN: Record<string, string> = {
   '조종 시작': 'Start driving', '조종 받기': 'Take control', '말하기': 'Talk', '옆걸음': 'Strafe', '화면': 'View', '작은 칸': 'Small view', '모드': 'Mode', '앉기': 'Sit', '일어서기': 'Stand up', '엎드리기': 'Lie down', '자세 멈춤 · 일어서기나 엎드리기로 다시': 'Posture stopped · stand up or lie down again', '자세 멈춤': 'Posture stopped', '기지개': 'Stretch', '악수': 'Shake', '하트': 'Heart', '인사': 'Hello',
   '흐린 단추는 아직 준비 중인 기능입니다(권한 때문인 비활성은 단추 옆에 이유가 따로 나옵니다).': 'Dimmed buttons are not ready yet (buttons disabled by permission show the reason next to them).',
   '나(총괄)': 'Me (Admin)', '이 로봇은 걷기 모드를 바꿀 수 없습니다 (로봇이 보낸 쓸 수 있는 모드 없음).': 'This robot cannot change walking mode (it reported no available modes).', '로봇 보기': 'Robot view',
-  '더블클릭하면 크게 봅니다': 'Double-click to enlarge', '비상 정지 · 이 로봇': 'Emergency stop · this robot', '개': 'items', '층': 'Floor',
+  '더블클릭하면 크게 봅니다': 'Double-click to enlarge', '더블클릭하면 화면 가득 봅니다': 'Double-click for full screen', '비상 정지 · 이 로봇': 'Emergency stop · this robot', '개': 'items', '층': 'Floor',
   '고르기': 'Pick', '관리': 'Manage', '새 지도 만들기': 'New map', '· 층': '· floors',
   '층마다 지도 하나': 'One map per floor', '시험 지형': 'Test terrain', '실측 지도': 'Scanned map', '현장 스캔': 'Site scan', '가져온 지도': 'Imported map', '외부 3D 파일': 'External 3D file', '직접 만든 지형': 'Hand-made terrain',
   '저장하지 않은 지도 편집이 있습니다. 편집 내용을 버리고 지형 만들기로 갈까요?': 'Discard unsaved map edits and open the terrain editor?',

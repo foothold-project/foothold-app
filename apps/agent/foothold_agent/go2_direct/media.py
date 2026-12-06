@@ -1,6 +1,6 @@
 """SDK observation workers + separate latest-only outbound media/1 sockets.
 
-No control/Core methods or safety locks are reachable from these workers.
+No motion methods or safety locks are reachable from these workers.
 JPEG acquisition/encoding and point conversion never run on the control loop.
 """
 from foothold_agent import USER_AGENT
@@ -226,6 +226,7 @@ def odom_xyz(xyz, position, quaternion):
 class Source:
     hesai = None          # 시험이 __init__ 없이 만든 Source 는 HESAI 없이 (L1 만)
     lidar_source = None
+    follow_capture = None
 
     def __init__(self, config, env, channel, *, factory=sdk.observation, now=time.monotonic,
                  recorder=None, enabled=lambda: True, include_depth=True, authorize=sdk.authorize_observation,
@@ -470,6 +471,8 @@ class Source:
                     return
                 self.camera_call = started, generation, client
                 self.camera_busy.add(id(client))
+                # Freeze the challenge before the SDK call, never when encoding or uploading its reply.
+                fence = self.follow_capture() if self.follow_capture is not None else None
                 try:
                     code, data = client.GetImageSample()
                 except Exception as error:
@@ -496,16 +499,16 @@ class Source:
                     RATES.tick('cam')  # D6 보기 전용
                     if self.fast_camera:
                         with self.lock:
-                            self.camera_pending = received, data
+                            self.camera_pending = received, data, fence
                         self.camera_ready.set()
                     else:
-                        self.convert_camera(received, data, record=True)
+                        self.convert_camera(received, data, record=True, fence=fence)
                 pause = max(0, self.camera_period-(self.now()-started)) if self.fast_camera else .2
                 self.closing.wait(pause)
         except Exception as error:
             self.start_failed('rgb', error)  # NO_VIDEO, never a control fault
 
-    def convert_camera(self, received, data, *, record):
+    def convert_camera(self, received, data, *, record, fence=None):
         if record:
             try:
                 self.recorder.rgb(data)
@@ -513,6 +516,8 @@ class Source:
                 pass  # recording failure must never suppress publication
         try:
             frame = video(data, fast=True) if self.fast_camera else video(data)
+            if fence is not None and self.follow_capture is not None and self.follow_capture() == fence:
+                frame[0]['follow_fence'] = fence
             self.publish('rgb', received, frame)
         except (ValueError, TypeError, OSError, ImportError):
             pass
@@ -532,13 +537,13 @@ class Source:
                 item, self.camera_pending = self.camera_pending, None
             if item is None or self.closing.is_set() or not self.enabled():
                 continue
-            received, data = item
+            received, data, fence = item
             if self.now()-received > 1:
                 continue
             record = received >= next_record
             if record:
                 next_record = received+.2
-            self.convert_camera(received, data, record=record)
+            self.convert_camera(received, data, record=record, fence=fence)
 
     def cloud(self, message, *, deskewed=False):
         received = self.now()
@@ -920,7 +925,15 @@ class Source:
             return self.depth_source.sample(channel) if self.depth_source is not None else None
         with self.lock:
             item = self.latest.get(channel)
-        return item if item and 0 <= self.now()-item[0] <= 1 else None
+        if item is None or not 0 <= self.now()-item[0] <= 1:
+            return None
+        received, header, payload = item
+        fence = header.get('follow_fence')
+        if fence is not None and (self.follow_capture is None or self.follow_capture() != fence):
+            header = dict(header)
+            del header['follow_fence']
+            return received, header, payload
+        return item
 
     def close(self):
         self.closing.set()  # never await a stalled SDK/video worker on safety's loop
@@ -990,6 +1003,12 @@ class Publisher:
         self.executor = ThreadPoolExecutor(max_workers=len(self.channels), thread_name_prefix='go2-media-upload')
         self.opener = build_opener(ProxyHandler({}))
         self.last_lidar_upload = None
+
+    def bind_follow_capture(self, reader, depth_reader):
+        self.source.follow_capture = reader
+        depth = getattr(self.source, 'depth_source', None)
+        if depth is not None:
+            depth.follow_capture = depth_reader
 
     def url(self, channel):
         url = urlsplit(self.config.link.url)

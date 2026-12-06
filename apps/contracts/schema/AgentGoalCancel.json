@@ -21,7 +21,8 @@
         "REMOTE",
         "LEASE_LOST",
         "REPLACED",
-        "CANCELLED"
+        "CANCELLED",
+        "PERSON_LOST"
       ],
       "title": "Reason",
       "type": "string"

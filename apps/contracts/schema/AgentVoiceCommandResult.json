@@ -18,7 +18,8 @@
             "voice",
             "refused",
             "not_seen",
-            "no_depth"
+            "no_depth",
+            "many_people"
           ],
           "type": "string"
         },

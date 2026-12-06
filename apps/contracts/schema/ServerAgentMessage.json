@@ -266,6 +266,35 @@
       "title": "AgentFieldApproval",
       "type": "object"
     },
+    "AgentFollowCapture": {
+      "additionalProperties": false,
+      "description": "Arm the front camera for a new acquisition under the confirmed follow lease.",
+      "properties": {
+        "fence": {
+          "format": "uuid",
+          "title": "Fence",
+          "type": "string"
+        },
+        "lease_id": {
+          "format": "uuid",
+          "title": "Lease Id",
+          "type": "string"
+        },
+        "t": {
+          "const": "follow.capture",
+          "default": "follow.capture",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "lease_id",
+        "fence"
+      ],
+      "title": "AgentFollowCapture",
+      "type": "object"
+    },
     "AgentGait": {
       "additionalProperties": false,
       "properties": {
@@ -328,6 +357,19 @@
           "default": null,
           "title": "Floor Id"
         },
+        "follow_fence": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Follow Fence"
+        },
         "frame": {
           "enum": [
             "map",
@@ -370,6 +412,20 @@
           "minLength": 1,
           "title": "Request Id",
           "type": "string"
+        },
+        "speed_max": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 1.5,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Speed Max"
         },
         "t": {
           "const": "goal",
@@ -524,7 +580,8 @@
             "REMOTE",
             "LEASE_LOST",
             "REPLACED",
-            "CANCELLED"
+            "CANCELLED",
+            "PERSON_LOST"
           ],
           "title": "Reason",
           "type": "string"
@@ -1873,6 +1930,7 @@
       "action": "#/$defs/AgentAction",
       "cmd": "#/$defs/AgentCommand",
       "field_approval": "#/$defs/AgentFieldApproval",
+      "follow.capture": "#/$defs/AgentFollowCapture",
       "gait": "#/$defs/AgentGait",
       "goal": "#/$defs/AgentGoal",
       "goal.auth": "#/$defs/AgentGoalAuth",
@@ -1910,6 +1968,9 @@
     },
     {
       "$ref": "#/$defs/AgentUnlock"
+    },
+    {
+      "$ref": "#/$defs/AgentFollowCapture"
     },
     {
       "$ref": "#/$defs/AgentServerPing"

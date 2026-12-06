@@ -425,7 +425,7 @@ LowlevelAction = Literal['Sit', 'RiseSit', 'StandUp', 'StandDown', LowlevelGestu
 VoiceAction = LowlevelGestureAction
 VOICE_ACTIONS = get_args(VoiceAction)
 VoiceBodyCommand = Literal['forward', 'back', 'left', 'right', 'turn_left', 'turn_right', 'turn_around',
-                           'resume', 'return', 'sit', 'stand', 'lie_down', 'go_to', VoiceAction]
+                           'resume', 'return', 'sit', 'stand', 'lie_down', 'go_to', 'follow', VoiceAction]
 VoiceCommand = Literal[VoiceBodyCommand, 'stop', 'status', 'pair_qr']
 VoiceErrorCode = Literal['VOICE_AUDIO_INVALID', 'VOICE_UNAVAILABLE', 'VOICE_BUSY']
 VOICE_MAX_M = 5.0  # 음성 숫자 이동 한 번의 상한 (m, 팀장 12/05 19:46 「5m 전진해」)
@@ -484,7 +484,8 @@ class AgentVoiceCommandResult(Contract):
     # latched: 사람이 누른 STOP 잠금 · remote_active: 손 리모컨 사용 중 (팀장 12/04 01:20 리모컨 > 사람 STOP > 음성).
     # voice: 서버 음성 주인이 조종권을 잠깐 쥐고 실행함 (시스템 잠금은 풀고). 그 밖 거절은 refused.
     # not_seen: go_to 의 물체가 지금 앞 카메라 탐지에 없음 · no_depth: 박스는 있으나 거리를 못 잼 (detect-2216)
-    reason: Literal['no_lease', 'latched', 'remote_active', 'voice', 'refused', 'not_seen', 'no_depth'] | None = None
+    # many_people: 따라와 때 사람이 둘 넘게 보여 말한 사람을 가릴 수 없음 (거절 · 에이전트가 말로 알림 · Codex 06:26)
+    reason: Literal['no_lease', 'latched', 'remote_active', 'voice', 'refused', 'not_seen', 'no_depth', 'many_people'] | None = None
 
 
 class ScreenVoiceCommand(Contract):
@@ -1145,7 +1146,7 @@ SiteNetworks = Annotated[list[SiteNetwork], Field(max_length=32), AfterValidator
 
 
 VoiceReplyOutput = Literal['body', 'app']
-VoiceReplyCue = Literal['wake', 'done', 'stopped', 'unknown', 'refused', 'error']
+VoiceReplyCue = Literal['wake', 'done', 'stopped', 'unknown', 'refused', 'error', 'many_people']
 
 
 class OrgSettings(Contract):
@@ -1638,8 +1639,9 @@ GoalStateName = Literal['planning', 'moving', 'arrived', 'cancelled', 'failed']
 # LINK_LOST 목표 중 서버 연결 · 목표 입력이 끊김: 그 목표를 끝내고 섬, 다시 이어져도 스스로 가지 않음 (mai 01:59)
 GoalReason = Literal['HAND', 'STOP', 'REMOTE', 'LEASE_LOST', 'REPLACED', 'CANCELLED', 'BLOCKED', 'STALL', 'ZONE',
                      'NO_PATH', 'NO_POSE', 'MAP_MISMATCH', 'NO_MAP', 'LATCHED', 'POSTURE', 'UNSUPPORTED', 'BAD_GOAL_OUTPUT',
-                     'LINK_LOST']
-GoalCancelReason = Literal['HAND', 'STOP', 'REMOTE', 'LEASE_LOST', 'REPLACED', 'CANCELLED']
+                     'LINK_LOST', 'PERSON_LOST']
+# PERSON_LOST (팀장 12/06 04:32 「따라와」): 서버 따라가기가 사람을 FOLLOW_LOST_S 넘게 못 찾아 끝냄. 에이전트는 「사람을 놓쳐서 멈췄습니다」
+GoalCancelReason = Literal['HAND', 'STOP', 'REMOTE', 'LEASE_LOST', 'REPLACED', 'CANCELLED', 'PERSON_LOST']
 GoalPolicy = Literal['factory', 'start', 'ame2']
 # 판 1.5 (12/05 HiPAN 묶음): 목표 길 항법과 까닭. START 는 HiPAN, 모델 없음 · 못 읽음 · 관측 없음 · AME-2 면 격자 (nav_why).
 # 에이전트는 서버 ping features 에 'goal_nav' 가 있는 연결에서만 싣는다 (옛 서버는 모르는 칸을 거절).
@@ -2644,6 +2646,13 @@ class AgentUnlock(Contract):
     stop_gen: Sequence
 
 
+class AgentFollowCapture(Contract):
+    """Arm the front camera for a new acquisition under the confirmed follow lease."""
+    t: Literal['follow.capture'] = 'follow.capture'
+    lease_id: UUID
+    fence: UUID
+
+
 class AgentServerPing(Contract):
     model_config = ConfigDict(json_schema_extra=optional_response_fields('features'))
     t: Literal['ping'] = 'ping'
@@ -2825,7 +2834,7 @@ class AgentMapAlignment(Contract):
 
 class AgentGoal(GoalPoint):
     """서버 -> 에이전트: 확인한 ScreenGoal (request_id = 화면 id)."""
-    model_config = ConfigDict(json_schema_extra=optional_response_fields('goal_auth', 'ttl_ms', 't_server'))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('goal_auth', 'ttl_ms', 't_server', 'follow_fence'))
     # body (12/05 음성 「2m 전진해」): 받은 순간 로봇 몸 기준 (x 앞 · y 왼쪽, m). 에이전트가 그때 자기 위치로 odom 점으로 바꾼다.
     # 화면 ScreenGoal 은 map · odom 만 (서버 음성 주인만 body 를 낸다)
     frame: Literal['map', 'odom', 'body']
@@ -2838,6 +2847,10 @@ class AgentGoal(GoalPoint):
     # goal_auth 일 때 최종 송신 순간의 남은 주행 권한 (ms, 최대 500) 과 서버 시각: 에이전트는 이 안에서만 맥박 없이 움직인다
     ttl_ms: int | None = Field(default=None, ge=0, le=500)
     t_server: UTCDateTime | None = None
+    # 「따라와」 (12/06 04:32): 이 목표의 앞 속도 상한 (m/s). 주면 에이전트는 HiPAN 대신 격자 A* (깊이 막힘) 로 이 속도까지만.
+    # 없으면 칸을 빼고 내보낸다 (옛 에이전트가 받던 모양 그대로)
+    speed_max: float | None = Field(default=None, gt=0, le=1.5, exclude_if=lambda v: v is None)
+    follow_fence: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class AgentGoalAuth(Contract):
@@ -2910,7 +2923,7 @@ class AgentSimEvent(Contract):
 
 
 ServerAgentMessage = Annotated[
-    AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams
+    AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentFollowCapture | AgentServerPing | AgentStreams
     | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait
     | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentSimEvent | AgentVoiceRouting | AgentMapAlignment | AgentGoal | AgentGoalCancel | AgentGoalAuth | AgentRttEcho, Field(discriminator='t')]
 
@@ -5105,11 +5118,15 @@ class MediaVideoFrame(MediaHeader):
     depth_min_m: float | None = Field(default=None, ge=0, le=10000, strict=True, exclude_if=lambda v: v is None)
     depth_max_m: float | None = Field(default=None, gt=0, le=10000, strict=True, exclude_if=lambda v: v is None)
     depth_points: list[MediaDepthPoint] | None = Field(default=None, max_length=64, exclude_if=lambda v: v is None)
+    # Private agent uplink metadata. The relay removes it before publishing to viewers.
+    follow_fence: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
 
-    model_config = ConfigDict(json_schema_extra=optional_response_fields('depth_min_m', 'depth_max_m', 'depth_points'))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('depth_min_m', 'depth_max_m', 'depth_points', 'follow_fence'))
 
     @model_validator(mode='after')
     def bounded_jpeg(self):
+        if self.follow_fence is not None and (self.channel not in ('rgb', 'depth') or self.episode_id is not None):
+            raise ValueError('follow capture belongs to live RGB or depth')
         if self.channel == 'depth':
             if (self.depth_min_m is None or self.depth_max_m is None
                     or self.depth_min_m >= self.depth_max_m or self.episode_id is not None):
@@ -5252,6 +5269,8 @@ class MediaDetectBox(Contract):
     x1: float = Field(ge=0, le=1, strict=True)
     y1: float = Field(ge=0, le=1, strict=True)
     m: float | None = Field(default=None, gt=0, le=100, strict=True, exclude_if=lambda v: v is None)
+    # 「따라와」 (12/06 04:32): 음성 따라가기가 따라가는 사람 (화면이 다른 색으로). 거짓이면 칸을 빼고 내보낸다
+    follow: bool = Field(default=False, strict=True, exclude_if=lambda v: not v)
 
 
 class MediaDetectFrame(MediaBinding):

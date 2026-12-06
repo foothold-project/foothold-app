@@ -62,6 +62,37 @@ def test_rejects_incomplete_oversize_and_future_records(tmp_path):
         assert read_preview(path, now) is None
 
 
+def test_preview_only_marks_frames_received_after_current_challenge(tmp_path):
+    pytest.importorskip("cv2")
+    from foothold_agent.depth.preview import write_preview
+
+    path = tmp_path / "depth.preview"
+    raster = np.full((240, 320), 1500, np.uint16)
+    first, current = str(uuid4()), str(uuid4())
+    clock = [10.2]
+    capture = [(first, 10.1)]
+    seen = []
+    write_preview(path, 10_000_000_000, raster)
+    source = Source(SimpleNamespace(robot=str(uuid4())), now=lambda: clock[0])
+    source.follow_capture = lambda: capture[0]
+
+    def advance(_):
+        seen.append(source.sample('depth')[1].get('follow_fence'))
+        if len(seen) == 1:
+            write_preview(path, 10_250_000_000, raster)
+        elif len(seen) == 2:
+            capture[0] = (current, clock[0])
+            assert 'follow_fence' not in source.sample('depth')[1]
+            write_preview(path, 10_350_000_000, raster)
+        else:
+            source.close()
+        clock[0] += .1
+
+    source.closing.wait = advance
+    source.run_preview(path)
+    assert seen == [None, first, current]
+
+
 def _write_times(writer, path, seconds, shape=(120, 160), rate=30):
     """Offer frames at the D435i rate and record each new preview generation."""
     from foothold_agent.depth.preview import STAMP
