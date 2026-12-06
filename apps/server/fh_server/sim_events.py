@@ -37,8 +37,8 @@
 운영자 지정 (12/07 03:24 발표 영상 · 사건을 운에 맡기지 않기)
 - POST /api/v1/simulation/robots/{robot_id}/event {kind, at?} (ORG_ADMIN): 그 시뮬 로봇이 at (없으면 바로) 뒤 처음 임무를
   걷는 틱에 그 종류 사건을 넣는다. 고르기 (비율 · 씨앗) 만 건너뛰고 보내기 · 기록 · 뒤처리는 위 tick 과 같은 길이다
-  (SIM_EVENT_INJECTED data.forced true). 비율이 0 이어도 된다. 로봇마다 하나, 다시 보내면 바꾼다. FORCE_WAIT 안에 걷지 않으면
-  잊는다 (SIM_EVENT_FORCE_EXPIRED). 명령 줄 도구: tools/demo_event.py.
+  (SIM_EVENT_INJECTED data.forced true). 비율이 0 이어도 된다. 로봇마다 하나, 다시 보내면 바꾼다. FORCE_WAIT 안에 걷지 않거나
+  보내기가 거절되기만 하면 잊고 적는다 (SIM_EVENT_FORCE_EXPIRED, 거절은 다음 틱에 다시 보낸다). 명령 줄 도구: tools/demo_event.py.
 """
 import asyncio
 import hashlib
@@ -227,7 +227,7 @@ async def tick(sched, at, items):
         if at - f['at'] > FORCE_WAIT:
             forced.pop(rid)
             await asyncio.to_thread(note_expired, sched.factory, sched.org_id, rid, at, f)
-    wanted = {rid for rid, f in forced.items() if at >= f['at']}
+    wanted = {rid for rid, f in forced.items() if at >= f['at']}  # 거르기만: 쓸 때 아래에서 다시 읽는다
     live = [i for i in items if not i['lost'] and (i['slot_id'] not in fired or i['robot_id'] in wanted)]
     if not live:
         return
@@ -242,7 +242,10 @@ async def tick(sched, at, items):
     day = op_day(at, sched.settings.shift_change_times)
     for item in live:
         rid = item['robot_id']
-        manual = forced.get(rid) if rid in wanted else None
+        # 지정은 이 칸을 볼 때 다시 읽는다: 위 계획 조회 (await) 동안 같은 로봇의 요청이 더 늦은 시각으로 바뀌면 그 시각 전에는
+        # 나가지 않는다 (Codex 12/07 04:32 막음 1: 바뀐 요청이 300 초 일찍 나감)
+        f = forced.get(rid)
+        manual = f if f is not None and at >= f['at'] else None
         p = (dict(kind=manual['kind'], frac=0.0, n=manual['n']) if manual is not None
              else None if item['slot_id'] in fired else picked.get(item['slot_id']))
         if p is None or item.get('run_at') is None:
@@ -260,11 +263,15 @@ async def tick(sched, at, items):
         values = params(p['kind'], p['n'], sched.settings)
         key = f'{seed}:{item["slot_id"]}' if manual is None else f'force:{item["slot_id"]}:{manual["at"].isoformat()}'
         frame = C.AgentSimEvent(event_id=uuid5(NAMESPACE, key), kind=p['kind'], **values).model_dump(mode='json')
-        fired.add(item['slot_id'])
-        if manual is not None:
-            forced.pop(rid, None)
         if not rt.put(peer, frame):
+            # 보내지 못했다 (큐 가득 등): 칸 · 지정을 그대로 두어 다음 틱에 다시 보낸다. 지정은 FORCE_WAIT 를 넘으면
+            # SIM_EVENT_FORCE_EXPIRED (reason NOT_SENT) 로 남는다 (Codex 12/07 04:32 막음 2: 거절되면 기록 없이 사라짐)
+            if manual is not None:
+                manual['refused'] = manual.get('refused', 0) + 1
             continue
+        fired.add(item['slot_id'])
+        if manual is not None and forced.get(rid) is manual:
+            forced.pop(rid)
         soc = (peer.state.get('battery') or {}).get('soc')
         await asyncio.to_thread(record, sched.factory, sched.org_id, item['slot_id'], at, 'SIM_EVENT_INJECTED',
                                 kind=p['kind'], action=LABEL[p['kind']], reason=p['kind'], seed=seed, rate=rate,
@@ -280,12 +287,13 @@ async def tick(sched, at, items):
 
 
 def note_expired(factory, org_id, robot_id, at, f):
-    """운영자 지정 사건이 FORCE_WAIT 안에 걷는 실행을 만나지 못함 (조용히 잊지 않는다)."""
+    """운영자 지정 사건이 FORCE_WAIT 안에 걷는 실행을 만나지 못했거나 보내기가 계속 거절됨 (조용히 잊지 않는다)."""
     with factory() as db, db.begin():
         db.add(render(db, Event(org_id=org_id, category='RUN', code='SIM_EVENT_FORCE_EXPIRED', severity='INFO',
                                 robot_id=UUID(robot_id), user_id=f['user_id'], at=at,
-                                data=dict(kind=f['kind'], action=LABEL[f['kind']], reason='NOT_WALKING',
-                                          asked_at=f['at'].isoformat()))))
+                                data=dict(kind=f['kind'], action=LABEL[f['kind']],
+                                          reason='NOT_SENT' if f.get('refused') else 'NOT_WALKING',
+                                          refused=f.get('refused', 0), asked_at=f['at'].isoformat()))))
 
 
 def install(app, DB, Identity, fail):

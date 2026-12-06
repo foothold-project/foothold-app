@@ -201,3 +201,71 @@ def test_operator_forced_event_fires_on_named_robot_even_with_rate_zero(monkeypa
     assert sched.sim_event_forced == {} and 'a' in sched.sim_event_heat  # 과열 뒤처리 (식힘) 길에 오름
     asyncio.run(S.tick(sched, at + timedelta(minutes=2), items))
     assert len(sent) == 1
+
+
+def _forced_rig(monkeypatch, put):
+    import asyncio
+    from types import SimpleNamespace
+    from apps.server.fh_server import sim_events as S
+    at = datetime(2026, 12, 7, 3, 40, tzinfo=timezone.utc)
+    sent, rows = [], []
+    monkeypatch.setattr(S, 'record', lambda *a, **k: rows.append((a[4], k)) or True)
+    monkeypatch.setattr(S, 'note_expired', lambda *a: rows.append(('EXPIRED', a[2], a[4].get('refused', 0))))
+    monkeypatch.setattr(S, 'already', lambda *a: False)
+    agent = SimpleNamespace(closing=False, simulation=True, state={
+        'reported_run': {'run_id': 'run-a', 'status': 'MOVING', 'progress': {'done': 1, 'total': 9}}, 'battery': {'soc': 70}})
+    rt = SimpleNamespace(agents={'a': agent}, put=lambda p, f: put(f) and (sent.append(f) or True))
+    sched = SimpleNamespace(rt=rt, factory=None, org_id=None, sim_event_config=(0.0, '1203'),
+                            settings=SimpleNamespace(shift_change_times=['07:00', '19:00'], battery_low_pct=20,
+                                                     joint_temp_warning_c=60),
+                            sim_event_forced={'a': dict(kind='OVERHEAT', at=at, n=3, user_id=None)})
+    items = [dict(slot_id='s-a', robot_id='a', run_id='run-a', run_at=at - timedelta(minutes=5),
+                  end_at=at + timedelta(minutes=60), lost=False)]
+    return asyncio, S, at, sent, rows, sched, items
+
+
+def test_forced_event_replaced_during_plan_lookup_waits_for_its_new_time(monkeypatch):
+    """Codex 12/07 04:32 막음 1: 자동 계획 조회 (await) 동안 같은 로봇의 도래한 요청을 5 분 뒤 FALL 로 바꾸면 그 틱에 나가면 안 된다."""
+    asyncio, S, at, sent, rows, sched, items = _forced_rig(monkeypatch, lambda f: True)
+    sched.sim_event_config = (0.1, '1203')
+
+    def chosen(*a):
+        sched.sim_event_forced['a'] = dict(kind='FALL', at=at + timedelta(minutes=5), n=0, user_id=None)
+        return S.op_day(at, ['07:00', '19:00']), {}
+    monkeypatch.setattr(S, 'chosen', chosen)
+    asyncio.run(S.tick(sched, at, items))
+    assert sent == [] and rows == [] and sched.sim_event_forced['a']['kind'] == 'FALL'
+    asyncio.run(S.tick(sched, at + timedelta(minutes=5), items))
+    assert [f['kind'] for f in sent] == ['FALL'] and rows[0][1]['forced'] is True and sched.sim_event_forced == {}
+
+
+def test_forced_event_refused_by_the_queue_is_retried_then_noted(monkeypatch):
+    """Codex 12/07 04:32 막음 2: 보내기가 거절돼도 지정이 사라지지 않고 다음 틱에 다시 나간다. 끝내 거절되면 NOT_SENT 로 적는다."""
+    ok = {'v': False}
+    asyncio, S, at, sent, rows, sched, items = _forced_rig(monkeypatch, lambda f: ok['v'])
+    asyncio.run(S.tick(sched, at, items))
+    assert sent == [] and rows == [] and 'a' in sched.sim_event_forced
+    ok['v'] = True
+    asyncio.run(S.tick(sched, at + timedelta(seconds=2), items))
+    assert [f['kind'] for f in sent] == ['OVERHEAT'] and [r[0] for r in rows] == ['SIM_EVENT_INJECTED']
+    assert sched.sim_event_forced == {}
+    # 끝내 거절: 15 분 뒤 refused 를 단 만료 기록
+    ok['v'] = False
+    asyncio, S, at, sent, rows, sched, items = _forced_rig(monkeypatch, lambda f: ok['v'])
+    for s in range(0, 60, 2):
+        asyncio.run(S.tick(sched, at + timedelta(seconds=s), items))
+    asyncio.run(S.tick(sched, at + S.FORCE_WAIT + timedelta(seconds=1), items))
+    assert sent == [] and rows == [('EXPIRED', 'a', 30)] and sched.sim_event_forced == {}
+
+
+def test_auto_event_refused_by_the_queue_is_not_marked_fired(monkeypatch):
+    """막음 2 의 자동 쪽: 거절된 칸을 fired 에 넣지 않아 다음 틱에 다시 보낸다."""
+    asyncio, S, at, sent, rows, sched, items = _forced_rig(monkeypatch, lambda f: False)
+    sched.sim_event_forced.clear()
+    sched.sim_event_config = (0.1, '1203')
+    monkeypatch.setattr(S, 'chosen', lambda *a: (S.op_day(at, ['07:00', '19:00']), {'s-a': dict(kind='PUSH', frac=0.0, n=0)}))
+    asyncio.run(S.tick(sched, at, items))
+    assert sent == [] and 's-a' not in sched.sim_event_fired
+    sched.rt.put = lambda p, f: sent.append(f) or True
+    asyncio.run(S.tick(sched, at + timedelta(seconds=2), items))
+    assert [f['kind'] for f in sent] == ['PUSH'] and 's-a' in sched.sim_event_fired
