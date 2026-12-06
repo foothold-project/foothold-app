@@ -48,7 +48,7 @@ import { REPORT_STALE_MS, go2Pose, go2Temps, JOINTS, type Pose as Go2Pose } from
 import { FACE_LABEL, jointName } from '../../proto/u5';
 import { ACT_ALREADY_LYING, useActionSay } from '../actiontrial';
 import { ACT_WAIT, actionTimeoutText } from '../../actioncopy';
-import { LATCH_HEAD, LATCH_LINE, LATCH_MOVING, REMOTE_LINE, SELF_LOCK_LINE, UNLOCK_BTN, latchGapLine, latchLine, latchWith, sentence } from '../../stopcopy';
+import { LATCH_GO, LATCH_HEAD, LATCH_LINE, LATCH_MOVING, MINE_UNLOCK_SENT, REMOTE_LINE, SELF_LOCK_LINE, UNLOCK_BTN, latchGapLine, latchLine, latchWith, sentence } from '../../stopcopy';
 import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, requestLine, stickTok, usePoseActs, useRestartAsk, RESTART_ASK } from '../../robotact';
 import { approvedMapPlaces, boxCorners, floorName, floorsOf, isVersion, shape, toPixel, useTree } from '../mapbase';
 import type { Ctx } from '../../screens';
@@ -1463,7 +1463,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const isStopFeed = (e: ReactElement) => { const p = e.props as Record<string, unknown>; return p['data-stop-band'] !== undefined || p['data-sim-stop-band'] !== undefined; };
   const feedStops = feedLines.filter(isStopFeed), feedRest0 = feedLines.filter((e) => !isStopFeed(e));
   // 이 로봇의 정지 잠금 알림(W184 · 종 history.tsx data-latch-note): 잠금 한 줄(LATCH_LINE)이 떠 있으면 그 줄이 알림 두 줄로 커졌다 돌아옴(같은 말 한 곳 · 「조종 시작」 단추 자리 그대로)
-  const latchFeed = feedOn ? feedRest0.find((e) => (e.props as Record<string, unknown>)['data-latch-note'] === r.name) : undefined, latchText = latchFeed ? lineText(latchFeed) : '';
+  const latchFeed = feedOn ? feedRest0.find((e) => (e.props as Record<string, unknown>)['data-latch-note'] === r.name) : undefined, latchText = latchFeed ? (mine ? lineText(latchFeed).split(LATCH_GO).join(MINE_UNLOCK_SENT) : lineText(latchFeed)) : '';   // 내 조종권이면 할 일은 섬 「잠금 풀기」(BUTTON-SWEEP F1 · 화면에 없는 「조종 시작」 안내 금지)
   const feedTone: IslandTone | null = !feedOn ? null : feedStops.length ? 'stop' : isleTop(feedRest0.map((e) => { const t = feedLineTone(e); return t === 'info' ? null : t; }));
   // 조종 입력 끊김(W115 · 팀장 23:15 · 23:29): 서버가 입력 없음 5 초 · 화면 연결 끊김으로 조종을 끝냄 = 경고 한 번 · 종에 남김. 로봇은 선 채(정지 잠금 아님) · 다시 하려면 「조종 시작」
   const cutSeen = useRef(l.cut ?? 0);
@@ -1661,7 +1661,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const gapTail = gap && !isGateStopText(gap) && gap !== '정지 적용 확인 못 함' ? gap : '';
   // 내 STOP 이 닿지 않았다는 경고(관문 · 실패 · 미전달)는 옛 잠금의 풀 길 줄보다 이김(Codex 99003c5a P1)
   const lockTag = !mine && held && d.stopLine?.tone !== 'bad' ? lockHow(c, r, holderOf(r), can) : null;
-  const latchIn = !!latchText && (stopTag ? (stopTag === LATCH_LINE || stopTag === LATCH_HEAD) : lockTag === LATCH_LINE), feedRest = latchIn ? feedRest0.filter((e) => e !== latchFeed) : feedRest0;   // 정지 잠금 알림이 잠금 줄 자리로(W184)
+  const latchIn = !!latchText && (stopTag ? (stopTag === LATCH_LINE || stopTag === LATCH_HEAD) : lockTag === LATCH_LINE), feedRest = latchIn || (latchFeed && s?.latched === false) ? feedRest0.filter((e) => e !== latchFeed) : feedRest0;   // 서버가 잠금 없음을 알리면 지난 잠금 알림은 섬에서 내림(BUTTON-SWEEP F1: 풀린 뒤에도 「정지로 잠겼습니다」 가 남아 화면 잠김 · 로봇 움직임)   // 정지 잠금 알림이 잠금 줄 자리로(W184)
   const offTag = can && d.off ? (mine ? ROBOT_GAP_LINE : ROBOT_OFF_LINE) : null;
   // STOP 상태 줄(로봇 정지 확인 · 모름 · 대기)이 먼저 · 그 아래 잠금 안내(lead 09:14 Q2). 끊김(offTag)은 둘을 대신한다
   const tagTop = 24;   // 위 한 줄(u11)은 섬 안 줄(W118 round 2b) · 그 자리 비움

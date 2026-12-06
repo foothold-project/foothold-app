@@ -134,10 +134,31 @@ describe('W184 1 · 2 · 로봇 탭 섬', () => {
     const rows = () => [...($('[data-u4-alert]')?.querySelectorAll('.irow') ?? [])].map((x) => flat(x.textContent));
     expect(rows()).toEqual([LATCH_HEAD]);   // W181: 「조종 시작」 단추가 옆에 있으면 머리말만
     await wait(BELL_MS);
-    expect(rows()).toEqual(['Go2-7 정지 잠금 · 박OO의 정지로 잠겼습니다. 조종 시작을 눌러 조종을 시작해 주세요.']);
-    expect(count($('[data-u4-alert]')!.textContent ?? '', '조종 시작을 눌러 조종을 시작해 주세요.')).toBe(1);
+    expect(rows()).toEqual(['Go2-7 정지 잠금 · 박OO의 정지로 잠겼습니다. 잠금 풀기를 눌러 주세요.']);   // 내 조종권 = 섬 단추 「잠금 풀기」 (BUTTON-SWEEP F1)
+    expect(count($('[data-u4-alert]')!.textContent ?? '', '조종 시작을 눌러')).toBe(0);
     expect($('.fh-band.u4 .isle')).toBeNull();   // 머리줄 작은 섬에 따로 뜨지 않음(섬 한 자리)
     await wait(TOAST_MS + TOAST_LEAVE_MS + 50);
     expect(rows()).toEqual([LATCH_HEAD]);
+  });
+});
+
+describe('BUTTON-SWEEP F1 · 풀린 뒤 지난 잠금 알림', () => {
+  it('알림이 떠 있는 동안 서버가 잠금 없음(latched false)을 알리면 섬의 「정지로 잠겼습니다」 줄이 바로 내려감', async () => {
+    vi.spyOn(api, 'settings').mockImplementation(() => ({ then: (ok: (o: object) => void) => { ok(ORG); } }) as never);
+    feed([], [note('new')]);
+    location.hash = '#/fleet';
+    act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-park')} robots={ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true } : r))} />); });
+    const w = FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).pop()!;
+    w.auto = (m) => { w.recv({ t: 'reply', id: m.id, ok: true }); };
+    let s7: ScreenState = state('r7');
+    const push = (p: Partial<ScreenState>) => { s7 = { ...s7, ...p }; w.recv(s7); };
+    act(() => { w.open(); push({}); w.recv(state('r3')); });
+    act(() => { ([...box.querySelectorAll('.rail .rcard')].find((x) => x.getAttribute('data-r') === 'Go2-7') as HTMLElement).click(); });
+    act(() => { w.recv({ ...lease('r7', { id: 'u-park', name: '박OO' }, 'LP'), lease_actions: 'none' }); push({ latched: false }); });
+    act(() => { push({ status: 'STOP_LATCHED', latched: true, stop_gen: 2, stop_applied: true, applied: [0, 0, 0], speed: 0, latch_reason: 'USER_STOP' } as never); });
+    await wait(BELL_MS);
+    expect($('[data-u4-alert]')!.textContent).toContain('정지로 잠겼습니다');
+    act(() => { push({ status: 'TELEOP', latched: false, latch_reason: null } as never); });
+    expect($('[data-u4-alert]')?.textContent ?? '').not.toContain('정지로 잠겼습니다');
   });
 });
