@@ -145,6 +145,34 @@ def test_day_slots_leave_out_fixed_sims_without_a_crew(seeded):
     engine.dispose()
 
 
+def test_day_slots_keep_a_substitute_out_after_its_source_leaves_the_crew(seeded):
+    """Codex VERIFY-EVENT-FIXED 12/07 08:49 막음: 인계 뒤 원본 로봇의 shift_crew 를 풀면 (고정 시뮬처럼 보임) 원본 칸이
+    빠지면서 대신 맡기 칸 id 를 만들 원본이 사라져, 대신 맡기 칸이 사건 후보가 됐다 (BATTERY_DRAIN 주입)."""
+    good = synthetic_assignment(seeded)
+    scenario = dict(scenario_id=UUID(good['scenario_id']), scenario_version=good['scenario_version'])
+    engine = create_engine(seeded['urls']['migrate'])
+    start = datetime(2026, 12, 7, 7, 0, tzinfo=KST)
+    with DBSession(engine) as db:
+        source, standby = db.get(Robot, seeded['robots']['mine']), db.get(Robot, seeded['robots']['theirs'])
+        source.simulation, source.shift_crew = True, 'DAY'
+        standby.simulation, standby.shift_crew = True, 'NIGHT'
+        row = ScheduleSlot(org_id=seeded['org'], robot_id=source.id, kind='CONFIRMED', start_at=start + timedelta(hours=2),
+            end_at=start + timedelta(hours=2, minutes=80), memo='근무 순찰', created_by=seeded['users']['one'], **scenario)
+        db.add(row); db.flush()
+        db.add(ScheduleSlot(id=shift.substitute_slot_id(row.id), org_id=seeded['org'], robot_id=standby.id, kind='CONFIRMED',
+            start_at=start + timedelta(hours=2, minutes=30), end_at=start + timedelta(hours=3, minutes=20),
+            memo='대신 맡기 · 근무 순찰', created_by=seeded['users']['one'], **scenario))
+        db.commit()
+        source_id = row.id
+    factory = sessionmaker(engine, expire_on_commit=False)
+    assert sim_events.day_slots(factory, seeded['org'], start, start + timedelta(days=1)) == [source_id]
+    with DBSession(engine) as db:
+        db.get(Robot, seeded['robots']['mine']).shift_crew = None  # 인계 뒤 원본을 조에서 뺌 (이제 shift.fixed_sim)
+        db.commit()
+    assert sim_events.day_slots(factory, seeded['org'], start, start + timedelta(days=1)) == []
+    engine.dispose()
+
+
 def test_handed_over_overheat_robot_is_cooled_once_and_waiting_one_is_not():
     """12/07 조정 02:00: 과열 주입 뒤 실행이 대신 맡기로 넘어간 로봇 (handed_over_runs) 에만 식힘 값 (경고 - 5) 을 한 번 보낸다.
     받을 로봇이 없어 넘어가지 않은 로봇은 그대로 올라 80 °C 보호 엎드림. 30 분이 지나면 잊는다."""

@@ -4,7 +4,7 @@
 
 고르기 (pick)
 - 운영일 = 현장 벽시계로 주간 교대 시각 (shift_change_times[0], 정본 07:00) 부터 다음 날 같은 시각까지. 교대가 없으면 자정.
-- 그날의 임무 = 근무조 (shift_crew) 시뮬 로봇의 확정 칸 (CONFIRMED, 예행 이력 아님, 대신 맡기 칸 아님). 실기 (simulation false · Go2 X) 칸은
+- 그날의 임무 = 고정 시뮬 (shift.fixed_sim) 아닌 시뮬 로봇의 확정 칸 (CONFIRMED, 예행 이력 아님, 대신 맡기 칸 아님). 실기 (simulation false · Go2 X) 칸은
   세지도 고르지도 않는다.
 - 칸마다 sha256(씨앗:운영일:칸 id) 의 앞 4 바이트를 0~1 로 보아 비율보다 작으면 고른다 (칸마다 따로 정해지는 약 10 %).
   같은 씨앗 · 같은 칸이면 같은 결정 · 같은 종류 · 같은 시점 (재현). 종류는 같은 해시의 다른 바이트로 무게를 둔다 (KINDS).
@@ -52,7 +52,7 @@ from sqlalchemy import select
 from apps.contracts import models as C
 from .event_messages import render
 from .models import Event, Robot, ScheduleSlot
-from .shift import SITE_TZ, substitute_slot_id
+from .shift import SITE_TZ, fixed_sim, substitute_slot_id
 
 NAMESPACE = UUID('0f6b1c52-7d3e-4a2b-9c84-3e5a1d7f9b20')
 # 12/07 01:05 PUSH 더함 (팀장 00:45 「가만히 서 있는 관절 재현을 보여 줄 거냐」): 몸이 실제로 움직이는 사건 (FALL · PUSH) 을 35 %로
@@ -166,15 +166,17 @@ def params(kind, n, settings):
 
 
 def day_slots(factory, org_id, start, end):
-    """[slot_id] 그날의 근무조 (shift_crew) 시뮬 임무 칸 (대신 맡기 칸 빼고). 조 없는 고정 시뮬 (무너진 집 K-18 · 장애물
-    경기장 K-10, shift.fixed_sim) 은 대신 맡을 로봇이 없어 뺀다 (12/07 07:14: K-10 FALL 뒤 넘어진 채 관절 71 °C)."""
+    """[slot_id] 그날의 시뮬 임무 칸 (대신 맡기 칸 · 고정 시뮬 칸 빼고). 고정 시뮬 (무너진 집 K-18 · 장애물 경기장 K-10,
+    shift.fixed_sim) 은 대신 맡을 로봇이 없어 뺀다 (12/07 07:14: K-10 FALL 뒤 넘어진 채 관절 71 °C). 대신 맡기 칸은 그날
+    모든 시뮬 칸 (고정 판정 전) 에서 만든 id 로 뺀다: 인계 뒤 원본의 shift_crew 를 풀어도 이미 만든 대신 맡기 칸이
+    후보가 되지 않게 (Codex VERIFY-EVENT-FIXED 08:49 막음)."""
     with factory() as db:
-        ids = set(db.scalars(select(ScheduleSlot.id).join(Robot, (Robot.org_id == ScheduleSlot.org_id)
+        rows = db.execute(select(ScheduleSlot.id, Robot).join(Robot, (Robot.org_id == ScheduleSlot.org_id)
             & (Robot.id == ScheduleSlot.robot_id)).where(ScheduleSlot.org_id == org_id, ScheduleSlot.kind == 'CONFIRMED',
-            ScheduleSlot.sim_history.is_(False), Robot.simulation.is_(True), Robot.shift_crew.is_not(None),
-            ScheduleSlot.start_at >= start, ScheduleSlot.start_at < end)))
-    subs = {substitute_slot_id(i) for i in ids}
-    return sorted((i for i in ids if i not in subs), key=str)
+            ScheduleSlot.sim_history.is_(False), Robot.simulation.is_(True),
+            ScheduleSlot.start_at >= start, ScheduleSlot.start_at < end)).all()
+        subs = {substitute_slot_id(i) for i, _ in rows}
+        return sorted((i for i, robot in rows if i not in subs and not fixed_sim(robot)), key=str)
 
 
 def chosen(factory, org_id, at, times, rate, seed):
