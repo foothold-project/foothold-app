@@ -5,9 +5,9 @@ import type { Estimate, Mission, Scenario, ScenarioWrite } from '../../../contra
 import { REHEARSAL, toRobot, type Robot, type User } from '../fake';
 import { GAIT_NOTE } from '../gait';
 import { floorName, Note, type Msg, type Place } from './maps';
-import { usePlanEdit } from './missions';
+import { keptPlan, usePlanEdit } from './missions';
 import { GAIT_MEASURED, Guess, SimMeasured, hm, hourOf, mins, MODES, roughEst, taskSeconds, type Plan } from './missiontab';
-import { CAM_LABEL, IC, Ic, SWAP_IC, Why, camBot, camNext, dist } from './missionsu6';
+import { CAM_LABEL, IC, Ic, SWAP_IC, Why, camBot, camNext, dist, stopHeads } from './missionsu6';
 import { blockOf, candPoint, candsOf, EditMap, insert, ListPane, MapSteps, NodePane, useDraftRoute, type Cand, type Look } from './missionsu6edit';
 import { has3D, type Cam3 } from './missionsu6map3d';
 import { TimeGrid } from './missionsu6b4';
@@ -88,6 +88,18 @@ function Body({ id, floor, user, robots, cancel, places, p: p0, jobs, at, scens,
   const save = !ro && body && <button type="button" className="btnp" style={{ height: '44px', padding: '0 18px', fontSize: '14.5px', whiteSpace: 'nowrap' }} disabled={e.lock || !!block || (!e.dirty && !!id)}
     aria-describedby={block ? (pointHint ? 'plan-waypoints-required' : 'plan-block') : undefined} title={block ?? undefined} onClick={() => e.save()} data-save>
     <Ic d={IC.check} />{e.busy ? '저장하는 중…' : id && !e.dirty ? '저장됨' : '저장'}</button>;
+  // 취소(장부 N1 「이름 입력 · 취소」): 목록으로(‹ · Esc)는 작성 중인 것을 남겨 다시 열면 이어 쓰고, 취소는 저장 안 한 것을 버리고 목록으로.
+  //   버릴 것이 있으면 지도 편집 나가기 확인(mapedit 「버리고 나가기 · 계속 편집」)과 같은 한 줄 확인을 거침
+  const [quit, setQuit] = useState(false);
+  const discard = () => { e.snap.current = null; e.keep.current = false; delete keptPlan.drafts[e.key]; keptPlan.now = false; close(); };
+  const cancelBtn = !ro && body && (!id || e.dirty) && <button type="button" className="btns" style={{ height: '44px', padding: '0 16px', fontSize: '14.5px', whiteSpace: 'nowrap' }} disabled={e.lock}
+    onClick={() => (e.dirty ? setQuit(true) : discard())} title={id ? '고친 것을 버리고 목록으로' : '이 임무를 만들지 않고 목록으로'} data-cancel>취소</button>;
+  const quitRow = quit && <div className="row" role="group" aria-label="취소 확인" style={{ gap: '10px' }} data-cancel-ask>
+    <span className="lab" style={{ fontSize: '14px', whiteSpace: 'nowrap' }}>{id ? '고친 것을 버릴까요?' : '이 임무를 만들지 않고 버릴까요?'}</span>
+    <button type="button" className="btnp" style={{ height: '44px', padding: '0 18px', fontSize: '14.5px', whiteSpace: 'nowrap' }} onClick={discard} data-cancel-yes>버리고 나가기</button>
+    <button type="button" className="btns" style={{ height: '44px', padding: '0 16px', fontSize: '14.5px', whiteSpace: 'nowrap' }} onClick={() => setQuit(false)} data-cancel-no>계속 편집</button></div>;
+  useEffect(() => { if (!quit) return; const k = (ev: KeyboardEvent) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopImmediatePropagation(); setQuit(false); } };
+    addEventListener('keydown', k, true); return () => removeEventListener('keydown', k, true); }, [quit]);
   const undoBtn = !ro && body && <button type="button" className="btns" style={{ height: '44px', padding: '0 16px', fontSize: '14.5px', whiteSpace: 'nowrap' }} disabled={e.lock || !hist.current.length} onClick={undo} title="Ctrl + Z" data-undo>되돌리기</button>;
   const segs = <div className="seg2 wseg" role="group" aria-label="목록 · 노드 · 지도 보기">{seg('list', '목록', 'w-list', IC.list)}{seg('node', '노드', 'w-node', IC.node)}{seg('map', '지도', 'w-pin', IC.pin)}</div>;
   // v3k: Esc = 임무 목록(우클릭 부채가 떠 있으면 부채만 닫음)
@@ -110,14 +122,14 @@ function Body({ id, floor, user, robots, cancel, places, p: p0, jobs, at, scens,
         {timeOpen && <div className="pane" style={{ left: 0, top: 'calc(100% + 8px)', width: '372px', padding: '6px 20px 16px', zIndex: 30 }} data-time-pane>
           <TimeGrid p={p} robotName={r?.name} busy={(p.slots ?? []).filter((y) => y.robot_id === p.rid)} close={() => setTimeOpen(false)} /></div>}</span>
       <div className="row" style={{ marginLeft: 'auto', gap: '10px' }}>
-        {undoBtn}{save}{segs}</div>
+        {quitRow || <>{cancelBtn}{undoBtn}{save}</>}{segs}</div>
     </div>}
     {!body ? <div className="pane" style={{ left: '24px', top: '156px', width: '1500px', bottom: '24px', padding: '22px' }}>
       {e.err ? <p className="lab u6-why" role="alert">{e.err.text} <button type="button" className="btns" onClick={() => { e.setErr(null); e.load(e.err!.adopt); }}>다시 받기</button></p> : <Why>불러오는 중…</Why>}</div>
       : look === 'list' ? <>
         <ListPane e={ed!} route={route} sel={sel} setSel={setSel} adding={adding} setAdding={setAdding} at={ins} cands={cands} putCand={putCand} pending={pending} setPending={setPending} />
         <div className="map u6-plan-pane" style={{ left: '548px', top: '156px', width: '976px', height: '900px', maxHeight: 'calc(100% - 180px)' }} aria-label="편집 지도">{map(true)}
-          {pending && <div className="g dk pill" style={{ left: '16px', bottom: '16px' }} data-add-hint><Ic d={IC.pin} />{ins != null ? `우클릭한 자리에 ${ins}번 뒤로 「${pending.name ? plainName(pending.name) || '할 일' : '할 일'}」 을 넣습니다` : '우클릭한 자리에 고른 할 일을 넣습니다'}</div>}</div></>
+          {pending && <div className="g dk pill" style={{ left: '50%', bottom: '16px', transform: 'translateX(-50%)', whiteSpace: 'nowrap' }} data-add-hint><Ic d={IC.pin} />{ins != null ? `우클릭한 자리에 ${ins}번 뒤로 「${pending.name ? plainName(pending.name) || '할 일' : '할 일'}」 을 넣습니다` : '우클릭한 자리에 고른 할 일을 넣습니다'}</div>}</div></>
       : look === 'node' ? <NodePane e={ed!} x={x} route={route} p={p} sel={typeof sel === 'number' ? sel : null} setSel={setSel}
         mini={<div className="stage" style={{ inset: 0 }}><RouteStage x={x} route={route} still /></div>}
         big={() => map(true)} setPending={setPending} />
@@ -151,7 +163,11 @@ function MapLook({ ed, route, x, r, robots, user, p, name, sel, setSel, pending,
   // 날 id(「예행 f69f9859」)는 사용자에게 보이지 않음: 고른 로봇 이름 + 예행 (팀장 12/03 18:28)
   const rb = useMemo(() => reh.bot && { ...reh.bot, name: r ? `${r.name} 예행` : '예행 로봇' }, [reh.bot, r?.name]);   // eslint-disable-line react-hooks/exhaustive-deps
   const sr = own ?? rb, bot = sr ? camBot([sr], sr, route.floor) : null;
-  const cam: Cam3 | undefined = big === 'sim' && bot ? { view, bot, drive: true } : undefined;
+  // 단계마다 3D 카메라(장부 N1 · 시안 mission_map_sian_v3k): 3D 에서 지점을 고르거나 새로 찍으면 임무 탭 첫 화면 따라가기와 같은 시점(그 지점으로 다가오는 쪽 뒤 · 위)으로 날아감.
+  //   바라볼 점 = 그 지점(뒤 지점을 넘기지 않아 첫 화면처럼 다음 지점 쪽 가운데로 옮기지 않음 · 양옆 칸에 가리지 않게). 고른 지점이 없으면 카메라는 그 자리 · 끌면 손으로 넘김
+  const wps = ed.body.waypoints, step = big === '3d' && sel != null && wps[sel] ? sel : null;
+  const stepCam = useMemo<Cam3 | undefined>(() => (step == null ? undefined : { view: 'tilt', pts: wps.slice(0, step + 1), heads: stopHeads(wps, wps).slice(0, step + 1), follow: step, stop: () => {} }), [step, wps]);
+  const cam: Cam3 | undefined = big === 'sim' && bot ? { view, bot, drive: true } : stepCam;
   const len = route.pr?.r?.est_distance_m ?? null, [ln, lu] = len != null ? dist(len) : ['계산 전', ''];
   const nextW = ed.body.waypoints[0];
   const swap = () => setBig((b) => (b === '2d' ? '3d' : '2d'));
