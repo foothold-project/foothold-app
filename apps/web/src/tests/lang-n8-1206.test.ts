@@ -17,8 +17,20 @@ describe('N8 영어 설정 남은 한글', () => {
   });
   it('혼잡 시간 title · 임무 일정 칸 실패 꼬리 · 타일 읽기 이름', () => {
     expect(en('아침 교대 06:30~07:00 · 저녁 교대 18:30~19:00')).toBe('Morning shift change 06:30~07:00 · Evening shift change 18:30~19:00');
-    expect(en('F-A 교대 순찰 · 공정 C · D · 08:50~12:14 · 확정 · 실패 5 번')).toBe('F-A 교대 순찰 · 공정 C · D · 08:50~12:14 · Confirmed · failed 5 times');
+    expect(en('F-A 교대 순찰 · 공정 C · D · 08:50~12:14 · 확정 · 실패 5 번')).toBe('F-A Shift patrol · Process C · D · 08:50~12:14 · Confirmed · failed 5 times');
     expect(en('K-02 타일')).toBe('K-02 tile');
     expect(en('로봇 타일')).toBe('Robot tiles');
+  });
+  it('임무 이름 조각 (장부 v2 N8 · 12/07 공개 임무 탭)', () => {
+    expect(en('F-H 가스 측정 · 공정 E · 변전소 둘레')).toBe('F-H Gas measurement · Process E · Substation perimeter');
+    expect(en('가스 측정 · 서편 탱크 마당 2')).toBe('Gas measurement · West Tank yard 2');
+    expect(en('남측 창고')).toBe('South Warehouse');
+    expect(en('주도로 · 창고')).toBe('Main road · Warehouse');
+    expect(en('입구 → 시계 방향 세 방')).toBe('Entrance → three rooms clockwise');
+    expect(en('R-A/우회 저녁 교대 직전 · 북쪽 길 (18:35 경로 막힘)')).toBe('R-A/Detour Before evening shift change · North path (18:35 route blocked)');
+    expect(en('접근 금지 구역 금지 구역 1')).toBe('No-go zone 1');
+    // 사용자가 지은 이름 · 모르는 낱말이 섞이면 그대로
+    expect(en('임무 테스트')).toBeNull();
+    expect(en('남측 아무개 창고')).toBeNull();
   });
 });

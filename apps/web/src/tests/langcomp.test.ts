@@ -30,7 +30,7 @@ describe('컴포넌트 글 사전', () => {
     expect(en('할 일 2 / 4 · 3 번 지점으로 가는 중 · 남은 직선 약 330 m · 다른 층 지점 더')).toBe('Tasks 2 / 4 · Heading to Point 3 · About 330 m straight-line left · more points on other floors');   // Codex P2 여러 층
     expect(en('시뮬 로봇 5')).toBe('Sim robot 5');
     expect(en('로봇 연결 모름')).toBe('Robot link unknown');
-    expect(en('충전소 1 (정비동 옆) (마지막 위치)')).toBe('충전소 1 (정비동 옆) (last known)');
+    expect(en('충전소 1 (정비동 옆) (마지막 위치)')).toBe('Charging station 1 (next to maintenance building) (last known)');   // 장부 v2 N8(12/07): 씨앗 자리 이름도 영어
     expect(en('정비동 점검대 2 · 다시 연결 중')).toBe('정비동 점검대 2 · Reconnecting');
     expect(en('위치 12.5, -3.0 m (마지막 위치)')).toBe('Location 12.5, -3.0 m (last known)');
   });

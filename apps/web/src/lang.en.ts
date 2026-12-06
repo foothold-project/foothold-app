@@ -2030,9 +2030,40 @@ const low = (x: string) => { const w = part(x); return w === x ? x : w.charAt(0)
 const reason = (t: string): string => (part(t.trim()) !== t.trim() ? part(t.trim()) : t.split(' · ').map((x) => { const k = x.trim(), w = part(k); if (w !== k) return w; const n = [...NAMES].sort((a, b) => b.length - a.length).find((n) => k.startsWith(`${n} `)); return n ? `${n} ${part(k.slice(n.length + 1))}` : k; }).join(' · '));   // 「 · 」 가 든 알려진 사유는 통째로 먼저(쪼개지 않음)
 /** 「 · 」 로 이은 글: 조각이 모두 바뀌면 이어 붙임. 마지막 조각 하나만 한글 그대로(이름 · 서버 값)여도 앞 조각이 둘 넘게 바뀌었으면 씀 */
 const join = (s: string): string => { const ps = s.split(' · '), out = ps.map(part), miss = out.map((o, i) => /[가-힣]/.test(o) && o === ps[i]); const n = miss.filter(Boolean).length; return n === 0 || (n === 1 && miss[miss.length - 1] && ps.length >= 3) ? out.join(' · ') : (null as unknown as string); };
+/** 임무 · 경로 이름 낱말(장부 v2 N8 · 12/07 공개 임무 탭: 씨앗 시나리오 이름 「F-H 가스 측정 · 공정 E · 변전소 둘레」 가 영어 설정에서 한글로 남음).
+ *  조각(「 · 」 사이) 하나를 빈칸 낱말로 나눠 긴 말부터 맞춤. 한글 낱말이 하나라도 남으면 통째로 그대로(사용자가 지은 이름 · 모르는 글은 건드리지 않음) */
+const MISSION_WORDS: Record<string, string> = {
+  '교대 순찰': 'Shift patrol', '야간 순찰': 'Night patrol', '공정 순찰': 'Process patrol', '누수 순찰': 'Leak patrol', '순찰': 'patrol',
+  '가스 측정': 'Gas measurement', '가스 점검': 'Gas check', '게이지 읽기': 'Gauge reading', '계기 점검': 'Instrument check', '점검 순회': 'inspection round', '확인': 'check',
+  '공정동': 'Process building', '공정': 'Process', '공장': 'Plant', '변전소': 'Substation', '변전': 'Substation', '발전': 'Generator', '전력': 'Power', '통신실': 'Comms room',
+  '상수': 'Water supply', '난방실': 'Boiler room', '둘레': 'perimeter', '남측': 'South', '북측': 'North', '동측': 'East', '서측': 'West', '서편': 'West',
+  '남쪽': 'south', '북쪽': 'north', '동쪽': 'east', '서쪽': 'west', '동서': 'East-west', '가운데 두 통로': 'Two center aisles', '통로': 'aisle', '벽': 'wall',
+  '창고': 'Warehouse', '사무동': 'Office building', '소방서': 'Fire station', '출입': 'entrance', '출입구': 'Entrance', '입구': 'Entrance', '정비': 'Maintenance',
+  '탱크 마당': 'Tank yard', '탱크': 'Tanks', '구형 저장': 'Spherical storage', '폐수': 'Wastewater', '가스 설비': 'gas equipment', '설비': 'equipment',
+  '주도로': 'Main road', '출하장': 'Shipping area', '철골 계단': 'Steel stairs', '냉각탑': 'Cooling tower', '반응기': 'Reactor', '작업대': 'platform', '오르내림': 'climb',
+  '지붕 배관': 'Roof piping', '한 바퀴': 'loop', '남 배관 건너 계단 앞': 'Stairs across south piping', '계단실과 서쪽 길': 'Stairwell and west path',
+  '출입구와 칸막이 문': 'Entrances and partition doors', '구간': 'section', '방화문': 'Fire door', '서문': 'West gate', '배관대': 'Pipe rack', '계기': 'instruments',
+  '점군': 'point cloud', '조명 구간': 'lighting section', '저녁 교대 직전': 'Before evening shift change', '점심': 'Lunch', '북쪽 길': 'North path', '경로 막힘)': 'route blocked)',
+  '시계 방향 세 방': 'three rooms clockwise', '학습 지형 차례 넘기': 'Training terrain in turn', '철골 3 층 밸브': 'Steel frame floor 3 valves',
+  '배터리 교체': 'Battery swap', '충전소': 'Charging station', '(정비동 옆)': '(next to maintenance building)', '충전 기다림 칸': 'Charging wait bay',
+  '빈 공간': 'Open area', '장애물': 'Obstacle', '초안': 'Draft', '제안': 'Proposed',
+};
+const MISSION_KEYS = Object.keys(MISSION_WORDS).map((k) => k.split(' ')).sort((a, b) => b.length - a.length);
+/** 「 · 」 없는 조각 하나 → 영어 · 한글 낱말이 남으면 null */
+export const missionPiece = (t: string): string | null => {
+  const ws = t.trim().split(/\s+/), out: string[] = [];
+  for (let i = 0; i < ws.length;) {
+    const k = MISSION_KEYS.find((ks) => ks.every((w, j) => ws[i + j] === w));
+    if (k) { out.push(MISSION_WORDS[k.join(' ')]); i += k.length; continue; }
+    const w = ws[i], code = /^([A-Z]-[A-Z0-9]+)\/우회$/.exec(w), fl = /^(\d+)층$/.exec(w);
+    if (code) out.push(`${code[1]}/Detour`); else if (fl) out.push(`Floor ${fl[1]}`); else if (/[가-힣]/.test(w)) return null; else out.push(w);
+    i += 1;
+  }
+  return out.join(' ');
+};
 /** 값이 섞인 글(숫자 · 이름 · 시각). 위에서부터 처음 맞는 것 하나 */
 /** 안쪽 글도 사전 · 규칙으로 (규칙 표는 아래 · 부를 때 읽음) */
-const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) return EN[k]; for (const [re, f] of EN_RULES) { const g = re.exec(k); if (g) return f(g); } return t; };
+const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) return EN[k]; for (const [re, f] of EN_RULES) { const g = re.exec(k); if (g) return f(g) ?? t; } return t; };
 /** 폰 직결 끊김 글의 「마지막으로 받은 보고(새 연결)」 조각 (없으면 빈 글) */
 const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)$/.exec(x); return m ? ` · last report (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}` : x; };
 const P4_VIEW: Record<string, string> = { 카메라: 'Camera', 라이다: 'Lidar', 깊이: 'Depth', 지도: 'Map', '3D': '3D' };
@@ -2209,7 +2240,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^지난 점검이 끝난 시각 (\d{2}:\d{2}|--:--)$/, (m) => `Last inspection ended at ${m[1]}`],
   [/^겹치지 않고 시작할 수 있는 시각 (\d{2}:\d{2}|--:--)$/, (m) => `No overlap from ${m[1]}`],
   // 일정 칸 title(GATE c2878d44 X01): 「임무 이름 · 08:15~09:00 · 확정」 · 이름은 사전에 있으면 바꾸고 없으면 그대로(사용자 이름)
-  [/^(.+) · (\d{2}:\d{2}~\d{2}:\d{2}) · (확정|작성 중|배터리 교체|점검|진행 중)(?: · 실패 (\d+) 번)?$/, (m) => `${part(m[1])} · ${m[2]} · ${EN[m[3]] ?? m[3]}${m[4] ? ` · failed ${m[4]} ${m[4] === '1' ? 'time' : 'times'}` : ''}`],   // 실패 꼬리(임무 일정 칸 title · N8)
+  [/^(.+) · (\d{2}:\d{2}~\d{2}:\d{2}) · (확정|작성 중|배터리 교체|점검|진행 중)(?: · 실패 (\d+) 번)?$/, (m) => `${placeOne(m[1])} · ${m[2]} · ${EN[m[3]] ?? m[3]}${m[4] ? ` · failed ${m[4]} ${m[4] === '1' ? 'time' : 'times'}` : ''}`],   // 실패 꼬리(임무 일정 칸 title · N8)
   [/^저장하면 (\d+) 일보다 오래된 영상이 지워지고, 지운 영상은 되살릴 수 없습니다\.$/, (m) => `Once saved, videos older than ${m[1]} days are deleted, and deleted videos can't be recovered.`],
   [/^시뮬 로봇을 만들었습니다\. 이름을 저장하지 못했습니다\. (.+)$/, (m) => `Sim robot created. Could not save its name. ${part(m[1])}`],
   [/^(\d+)층$/, (m) => `Floor ${m[1]}`],
@@ -2523,7 +2554,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(\d+)번 단계 끌어 옮기기$/, (m) => `Drag step ${m[1]}`],
   [/^실행 불가 · (.+)$/, (m) => `Cannot run · ${part(m[1])}`],
   [/^(.+) (앞|다음) 쪽$/, (m) => `${m[2] === '앞' ? 'Previous' : 'Next'} page · ${part(m[1])}`],
-  [/^접근 금지 구역 (.+)$/, (m) => `No-go zone ${m[1]}`],
+  [/^접근 금지 구역 (.+)$/, (m) => `No-go zone ${m[1].replace(/^금지 구역 /, '')}`],   // 이름이 「금지 구역 1」 이면 「No-go zone 1」(12/07 공개: 「No-go zone 금지 구역 1」)
   [/^· 다른 층 지점 (\d+)$/, (m) => `· ${m[1]} points on other floors`],
   [/^오늘 (\d+) 번$/, (m) => `${m[1]} today`],
   [/^· 오늘 (\d+) 번$/, (m) => `· ${m[1]} today`],
@@ -2905,6 +2936,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(아침 교대|출근 집중|점심 집중|저녁 교대) (\d{1,2}:\d{2}~\d{1,2}:\d{2})$/, (m) => `${EN[m[1]]} ${m[2]}`],
   [/^(.+) 타일$/, (m) => `${m[1]} tile`],
   [MAP_PAIR, (m) => { const p = placeEn(m[0]); return p === m[0] ? (null as unknown as string) : p; }],   // 「건물 층」 지도 이름(M17)
+  [/^[^·]*[가-힣][^·]*$/, (m) => missionPiece(m[0]) as string],   // 임무 이름 조각(N8 · 12/07) · 다 못 옮기면 null = 그대로
   [JOIN, (m) => join(m[0])],
 ];
 
@@ -2915,6 +2947,6 @@ function enSentence(s: string): string | null {
   if (who) return `${who[1]} is driving.`;
   const v = EN[s] ?? (EN[bare] != null ? `${EN[bare].replace(/[.]$/, '')}.` : null);
   if (v != null) return v;
-  for (const [re, f] of EN_RULES.slice(2)) { const g = re.exec(bare); if (g) return `${f(g).replace(/[.]$/, '')}.`; }
+  for (const [re, f] of EN_RULES.slice(2)) { const g = re.exec(bare); if (g) { const v = f(g); return v == null ? null : `${v.replace(/[.]$/, '')}.`; } }
   return null;
 }
