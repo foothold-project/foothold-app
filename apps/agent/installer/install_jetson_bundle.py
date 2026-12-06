@@ -158,6 +158,29 @@ def stop_before_update(ctl):
             raise
 
 
+def atomic_write(path, data, mode=0o600):
+    """같은 폴더 임시 파일에 다 쓰고 fsync 한 뒤 os.replace 로 바꾼다. 실패하면 임시 파일만 지우고 원래 파일의 내용 ·
+    모드는 그대로 (12/06 Codex G: write_bytes 는 쓰기 전에 원본을 잘라 EFBIG 등에서 0 바이트가 됨)."""
+    temporary = path.with_name('.'+path.name+'.fh-tmp')
+    try:
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        try:
+            view = memoryview(data)
+            while view:
+                view = view[os.write(fd, view):]
+            os.fchmod(fd, mode)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        temporary.replace(path)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+
+
 def service_entry(path):
     """덧붙임 폴더 한 칸: 보통 파일은 (바이트, 모드), 심볼릭 링크는 ('symlink', 대상) (따라가지 않음), 그 밖 (폴더 등) 은
     ('other',), 없으면 None. 12/06 Codex E 6 차: 링크를 없음으로 보면 복원이 남의 링크를 지우고 대상 모드를 바꾼다."""
@@ -203,12 +226,7 @@ def restore_snapshot(home, snap):
         elif value[0] == 'other':
             return     # 다시 만들 수 없음 · 아래 대조가 실패로 알린다
         else:
-            if path.is_symlink():
-                path.unlink()
-            elif path.exists():
-                path.chmod(0o600)
-            path.write_bytes(value[0])
-            path.chmod(value[1])
+            atomic_write(path, value[0], value[1])   # 링크 · 읽을 수 없는 원본도 바꾸기 한 번으로
     errors = []
     def step(fn, *args):
         try:
@@ -274,21 +292,18 @@ def refresh_service(root, keep):
         backup = keep/'snapshot'      # 손 되돌리기용 사본 (유닛 · 덧붙임 폴더 전체)
         backup.mkdir(parents=True, exist_ok=True)
         if snap['unit'] is not None and isinstance(snap['unit'][0], bytes):
-            (backup/unit.name).write_bytes(snap['unit'][0])
-            (keep/unit.name).write_bytes(snap['unit'][0])
+            atomic_write(backup/unit.name, snap['unit'][0])
+            atomic_write(keep/unit.name, snap['unit'][0])
         if snap['drop'] is not None:
             (backup/drop.name).mkdir(exist_ok=True)
             for name, value in snap['drop'].items():
                 if value is not None and isinstance(value[0], bytes):
-                    (backup/drop.name/name).write_bytes(value[0])
+                    atomic_write(backup/drop.name/name, value[0])
         for path, data in moves:
-            (keep/path.name).write_bytes(data)
+            atomic_write(keep/path.name, data)
             path.unlink()
         if text is not None and text != snap['unit'][0]:
-            temporary = unit.with_name(unit.name+'.hipan.tmp')
-            temporary.write_bytes(text)
-            temporary.chmod(0o600)
-            temporary.replace(unit)
+            atomic_write(unit, text)
     except BaseException as error:
         # 재조회 (service_snapshot) 도 복원 경로다: 무엇이든 실패하면 ServiceRestoreFailed (호출자가 start · enable 을 막는다)
         try:

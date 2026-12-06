@@ -211,8 +211,8 @@ def fault_home(tmp_path):
 STAGES = {
     'check': ('read_bytes', lambda p: p.name == 'b-hipan.conf'),
     'move': ('unlink', lambda p: p.name == 'b-hipan.conf'),
-    'keep-write': ('write_bytes', lambda p: p.parent.name == I.SERVICE_BACKUP and p.name == 'b-hipan.conf'),
-    'unit-write': ('replace', lambda p: p.name.endswith('.hipan.tmp')),
+    'keep-write': ('replace', lambda p: p.parent.name == I.SERVICE_BACKUP and p.name == '.b-hipan.conf.fh-tmp'),
+    'unit-write': ('replace', lambda p: p.name == '.'+I.UNIT+'.fh-tmp'),
 }
 
 
@@ -504,10 +504,61 @@ def test_restore_goes_on_past_an_unrestorable_entry(tmp_path, monkeypatch):
     drop = tmp_path/'.config/systemd/user'/(I.UNIT+'.d')
     (drop/'a-hipan.conf').unlink()
     (drop/'zz-voice-a25.conf').unlink()
-    real = Path.write_bytes
-    monkeypatch.setattr(Path, 'write_bytes', lambda self, d: (_ for _ in ()).throw(OSError('disk'))
-                        if self.name == 'a-hipan.conf' else real(self, d))
+    real = Path.replace
+    monkeypatch.setattr(Path, 'replace', lambda self, t: (_ for _ in ()).throw(OSError('disk'))
+                        if self.name == '.a-hipan.conf.fh-tmp' else real(self, t))
     with pytest.raises(I.ServiceRestoreFailed):
         I.restore_snapshot(tmp_path, before)
     monkeypatch.undo()
     assert (drop/'zz-voice-a25.conf').read_text() == VOICE   # a 를 못 써도 뒤 칸은 되돌림
+
+
+# ---- 12/06 Codex VERIFY-HIPAN-E5750-CODEX-G: 쓰기 실패가 원본을 자르지 않게 (임시 파일 + 바꾸기) ----
+def test_restore_write_failure_keeps_unremoved_drop_in_bytes(tmp_path, monkeypatch):
+    """G 재현: a 를 옮긴 뒤 b 삭제가 EBUSY (b 는 0200), b 를 다시 쓰는 중 EFBIG. b 는 88 바이트 그대로여야 한다."""
+    import errno
+    root, _ = fault_home(tmp_path)
+    drop = tmp_path/'.config/systemd/user'/(I.UNIT+'.d')
+    (drop/'b-hipan.conf').chmod(0o640)
+    original = (drop/'b-hipan.conf').read_bytes()
+    real_unlink, real_write = Path.unlink, I.os.write
+    def unlink(self, *a, **k):
+        if self.name == 'b-hipan.conf' and self.parent == drop and not (drop/'a-hipan.conf').exists():
+            self.chmod(0o200)
+            raise OSError(errno.EBUSY, 'busy')
+        return real_unlink(self, *a, **k)
+    def write(fd, data):
+        if I.os.readlink('/proc/self/fd/%d' % fd) == str(drop.resolve()/'.b-hipan.conf.fh-tmp'):
+            raise OSError(errno.EFBIG, 'File too large')
+        return real_write(fd, data)
+    monkeypatch.setattr(Path, 'unlink', unlink)
+    monkeypatch.setattr(I.os, 'write', write)
+    calls = []
+    with pytest.raises(I.ServiceRestoreFailed):
+        I.install_or_update(root, V2, fake_install('v2'), ctl=lambda *a: calls.append(a) or Done(0),
+                            enabled=lambda: True, clock=CLOCK, turn_on=lambda r: None)
+    monkeypatch.undo()
+    b = drop/'b-hipan.conf'
+    b.chmod(0o640)
+    assert b.read_bytes() == original and len(original) > 0
+    assert (drop/'a-hipan.conf').read_text() == ROLLBACK and not list(drop.glob('.*fh-tmp'))
+    assert 'start' not in [c[0] for c in calls] and (root/'code.txt').read_text() == 'old'
+
+
+@pytest.mark.parametrize('fail', ['write', 'replace'])
+def test_atomic_write_failure_leaves_original_bytes_and_mode(tmp_path, monkeypatch, fail):
+    import errno
+    path = tmp_path/'x.conf'
+    path.write_bytes(b'original')
+    path.chmod(0o640)
+    if fail == 'write':
+        monkeypatch.setattr(I.os, 'write', lambda fd, d: (_ for _ in ()).throw(OSError(errno.EFBIG, 'big')))
+    else:
+        monkeypatch.setattr(Path, 'replace', lambda self, t: (_ for _ in ()).throw(OSError('replace')))
+    with pytest.raises(OSError):
+        I.atomic_write(path, b'new bytes', 0o600)
+    monkeypatch.undo()
+    assert path.read_bytes() == b'original' and path.stat().st_mode & 0o777 == 0o640
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['x.conf']
+    I.atomic_write(path, b'new', 0o644)
+    assert path.read_bytes() == b'new' and path.stat().st_mode & 0o777 == 0o644
