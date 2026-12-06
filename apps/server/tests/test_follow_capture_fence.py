@@ -1,5 +1,6 @@
 """Offline handover probe: real relay, Detect, follow HTTP and agent websocket."""
 
+import asyncio
 import base64
 from datetime import datetime, timedelta, timezone
 from threading import Event
@@ -118,6 +119,14 @@ def test_capture_fence_is_independent_of_camera_wall_clock(client, seeded, rt, s
         assert 'follow_fence' not in relay.latest[rid, 'rgb'][1]
         return relay.latest[rid, 'rgb'][0]
 
+    async def detected(seq):
+        async with asyncio.timeout(.25):
+            while True:
+                sample = detector.found.get(rid)
+                if sample and sample[1]['seq'] == seq:
+                    return sample[1]
+                await asyncio.sleep(.005)
+
     try:
         with agent(client, seeded) as ag:
             request, answer = _post_in_thread(client, seeded, {'command': 'follow', 'transcript': '따라와'})
@@ -126,7 +135,7 @@ def test_capture_fence_is_independent_of_camera_wall_clock(client, seeded, rt, s
             stop = _pump(ag, _state(3, 0), 'stop')
             captured_before, delayed_at = datetime.now(timezone.utc), time.monotonic()
             old_picture = jpeg('presenter')
-            time.sleep(.09)
+            time.sleep(.03 if depth_mode == 'late_depth' else .09)
             ref = stop['stop_ref']
             _pump(ag, _state(3, ref), 'lease', lambda body: body.get('lease_id') is not None)
             _pump(ag, _state(4, ref), 'unlock')
@@ -154,9 +163,13 @@ def test_capture_fence_is_independent_of_camera_wall_clock(client, seeded, rt, s
                        depth_token=wrong if depth_mode == 'wrong_depth' else token,
                        upload_depth=depth_mode not in ('old_depth', 'late_depth'))
                 if depth_mode == 'late_depth':
-                    assert not [(g['x'], g['y']) for g in _goals(ag, .08) if g['x'] or g['y']]
+                    assert not client.portal.call(detected, 3)['paired_depth']
+                    time.sleep(.06)  # allow the next upload under the live relay rate limit
                     submit(4, jpeg(current), datetime.now(timezone.utc), token, depth_token=token)
-                    assert not [(g['x'], g['y']) for g in _goals(ag, .08) if g['x'] or g['y']]
+                    tentative = client.portal.call(detected, 4)
+                    assert tentative['paired_depth'] and tentative['boxes'][0].get('recheck_track')
+                    assert not tentative['boxes'][0].get('track')
+                    time.sleep(.06)
                     submit(5, jpeg(current), datetime.now(timezone.utc), token, depth_token=token)
 
             goals = [(g['x'], g['y']) for g in _goals(ag, .65) if g['x'] or g['y']]
