@@ -36,6 +36,15 @@ def normalize(pcm, peak=16000, max_gain=20.0):
     return array('h', [max(-32768, min(32767, int(x * g))) for x in a]).tobytes()
 
 
+def trim_lead(pcm, level=500, keep_s=0.02):
+    """앞 조용함을 떼고 keep_s 만 남긴다 (깨움 대답 wav 는 앞 0.25 s 가 조용함 · 팀장 12/07 「1 초 안」). 목소리는 그대로."""
+    a = array('h', pcm)
+    first = next((i for i, x in enumerate(a) if abs(x) > level), None)
+    if first is None:
+        return pcm
+    return a[max(0, first - int(keep_s * RATE)):].tobytes()
+
+
 def read_wav(path):
     """16 kHz mono s16 wav → PCM bytes (시험 · 대답 소리 파일)."""
     with wave.open(path, 'rb') as w:

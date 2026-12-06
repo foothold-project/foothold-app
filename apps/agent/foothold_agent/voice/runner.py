@@ -262,6 +262,9 @@ def short_window():
     return True
 
 
+# 말 도중 이만큼 조용하면 빠른 받아쓰기로 깨움을 미리 본다 (말 끊김 quiet_s 0.45 s 를 기다리지 않음 · 팀장 12/07 03:34 「1 초 안」).
+# 「헤이, 풋홀드」 사이 쉼보다 길게 (쉼에서 미리 보면 「헤이」 만 들려 깨움 아님 → 끝까지 들음, 놓치지는 않음).
+PEEK_S = 0.21
 STT_NICE = '0'   # 받아쓰기 실 기본 nice (FOOTHOLD_VOICE_STT_NICE). +5 는 앱 STOP 이득이 흔들림 크기뿐이고 깨움을 1~2 s 늦춰 0 (go2x-sense-1203 REPORT-FIX 6 · 7 절)
 
 
@@ -343,9 +346,25 @@ class Local:
         return ''.join(s.text for s in segments if s.no_speech_prob < 0.6).strip()
 
 
+WHISPER_MODEL = '/home/jay/data/models/faster-whisper-small'
 SENSE_VOICE_MODEL = '/home/jay/data/models/sherpa/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17'
 # SenseVoice 는 「풋홀드」 를 「프톨드 · 푸톨드 · 풋톨드」 로 적는다 (12/05 bench: TTS 12 · 예전 녹음 18). 깨움 이름에 이 꼴을 더한다.
-SENSE_ALIASES = {'풋홀드': ('프톨드', '푸톨드', '풋톨드')}
+# 프톨린: 사람 녹음 A24 「헤이 풋홀드」 7 번 모두 「데이프톨린!」 (12/06 sense-rec · 12/07 03:4x bench, 깨움 아닌 말 13 개에서 헛깨움 0)
+SENSE_ALIASES = {'풋홀드': ('프톨드', '푸톨드', '풋톨드', '프톨린')}
+
+
+# SenseVoice 가 짧은 명령을 다르게 적는 꼴 (사람 녹음 A24 · 12/06 sense-rec · 12/07 bench): 말 전체가 이 꼴 (+ 끝말 세 자까지) 일 때만 고친다.
+# 정지 쪽 (멍쳐 · 정시) 은 고치면 정지가 늘어나는 쪽이고, 아으로 는 깨운 창 안 명령으로만 쓰인다.
+SENSE_FIXES = (('멍쳐', '멈춰'), ('멍춰', '멈춰'), ('정시', '정지'), ('아으로', '앞으로'))
+
+
+def sense_fix(text):
+    from .wake import flat
+    f = flat(text)
+    for wrong, right in SENSE_FIXES:
+        if f.startswith(wrong) and len(f) - len(wrong) <= 3:
+            return right + f[len(wrong):]
+    return text
 
 
 def sense_names(names):
@@ -387,7 +406,52 @@ class SenseVoice:
             stream = self.model.create_stream()
             stream.accept_waveform(16000, np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768)
             self.model.decode_stream(stream)
-            return stream.result.text.strip()
+            return sense_fix(stream.result.text.strip())
+
+
+# SenseVoice int8 모델 sha256 (installer/jetson-wheels.lock.json 과 같음). 켤 때 대조해 다르면 Whisper 만 쓴다.
+SENSE_MODEL_SHA256 = 'c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51'
+
+
+def sense_model_ok(model_dir):
+    """모델 파일 sha256 이 묶음 lock 과 같은가 (켤 때 한 번 · 데우기 실에서)."""
+    import hashlib
+    digest = hashlib.sha256()
+    try:
+        with open(os.path.join(model_dir, 'model.int8.onnx'), 'rb') as f:
+            while block := f.read(1 << 20):
+                digest.update(block)
+    except OSError:
+        return False
+    return digest.hexdigest() == SENSE_MODEL_SHA256
+
+
+class Dual:
+    """빠른 받아쓰기 (SenseVoice) 먼저, 판정이 안 서면 정확한 받아쓰기 (Whisper · 예전 길) 로 한 번 더 (Flow.step · stop_heard).
+    깨움 · 정지는 빠른 글로 서면 바로 (팀장 12/07 03:34 「1 초 안」), 빠른 글이 틀린 말은 예전처럼 Whisper 가 잡는다.
+    빠른 글은 서버에 함께 보내고 (trusted), 서버가 명령을 못 고르면 Runner.handle 이 소리로 한 번 더 묻는다.
+    빠른 받아쓰기가 한 번이라도 실패하거나 (sherpa · 모델) off() 되면 그 뒤로는 Whisper 만 (기록 한 줄)."""
+
+    def __init__(self, fast, full):
+        self.fast, self.full = fast, full
+
+    @property
+    def trusted(self):
+        return self.fast is not None
+
+    def off(self, why):
+        if self.fast is not None:
+            self.fast = None
+            log.error('voice stt sensevoice off (%s): whisper only', why)
+
+    def __call__(self, pcm):
+        fast = self.fast
+        if fast is not None:
+            try:
+                return fast(pcm)
+            except Exception as error:
+                self.off(type(error).__name__)
+        return self.full(pcm)
 
 
 def pin(cpus=None, nice=None):
@@ -496,7 +560,11 @@ class Runner:
         self.replies = replies or sound.Replies()
         self.app_reply = app_reply
         self.now, self.timeout_s = now, timeout_s
-        self.segmenter = Segmenter(**getattr(io, 'segmenter_opts', {}))  # 본체 DDS 마이크는 소음 큰 쪽 기준
+        # 본체 DDS 마이크는 소음 큰 쪽 기준. 빠른 받아쓰기가 있으면 말 도중 PEEK_S 조용함에 깨움을 미리 본다 (팀장 12/07 03:34)
+        self.peek = bool(getattr(flow.local, 'trusted', False))
+        self.segmenter = Segmenter(**getattr(io, 'segmenter_opts', {}), peek_s=PEEK_S if self.peek else None)
+        self.acking = False  # 깨움 대답 「네, 말씀하세요」 를 내는 중 (그동안 끝난 말도 명령으로 듣는다)
+        self.ack_echo_until = 0.0
         self.mute_until = 0.0
         self.closed = False
         self.worker = None  # 서버 · 움직임 스레드 (한 번에 하나)
@@ -1046,6 +1114,9 @@ class Runner:
             # 로봇 안 받아쓰기가 빠르고 믿을 만하면 (SenseVoice) 그 글을 함께 보내 서버가 다시 받아쓰지 않게 (12/05)
             trusted = heard is not None and getattr(self.flow.local, 'trusted', False)
             result = self.relay(sound.to_wav(utterance), heard=heard) if trusted else self.relay(sound.to_wav(utterance))
+            if trusted and result.get('command') is None:
+                # 빠른 글로는 명령을 못 고름 (「아으로」 · 「멍쳐」 등): 서버 받아쓰기 (큰 모델) 로 한 번 더 (팀장 12/07 「무조건 행동」)
+                result = self.relay(sound.to_wav(utterance))
         except RelayError as error:
             # 서버에 못 닿음: 로봇 안 받아쓰기로 정지만 본다 (움직임은 하지 않는다).
             heard = heard or self.flow.local(utterance)  # 이미 받아쓴 글이 있으면 그것
@@ -1148,19 +1219,30 @@ class Runner:
         if self.flow.expired():
             self.log.append(('timeout', None))
         utterances = self.segmenter.feed(chunk)
+        if (self.peek and getattr(self.flow.local, 'trusted', False) and not utterances and self.segmenter.speaking
+                and self.flow.until is None):
+            peek = self.segmenter.take_peek()
+            if peek is not None and not self._why(False):
+                t0 = self.now()
+                kind, _ = self._unlocked(lambda u: self.flow.step(u, peek=True), sound.normalize(peek))
+                if kind == 'wake':
+                    self.segmenter.reset()  # 이 말은 다 들었다 (끝 조용함을 더 기다리지 않음)
+                    self._wake(t0, peek=True)
+                    return
         tail = self.stop_tail and bool(utterances)
         if self.stop_tail and (utterances or not self.segmenter.speaking):
             self.stop_tail = False
         for i, utterance in enumerate(map(sound.normalize, utterances)):  # 작은 말은 키워서 받아쓰기 · 서버로
-            why = [name for name, on in (
-                ('echo', self.now() < self.echo_until), ('speaking', self._speaking()), ('seg_busy', self.seg_busy),
-                ('busy', self._busy()), ('backlog', self.stop_only_backlog > 0), ('tail', tail and i == 0)) if on]
+            why = self._why(tail and i == 0)
             self.seg_busy = busy
-            if why:
+            # 깨움 대답 「네, 말씀하세요」 를 내는 동안 · 직후 (메아리) 에 끝난 말도 깨운 창 안이면 명령으로 듣는다
+            # (팀장 12/07 03:34 「다음 명령에 무조건 행동」). 대답 메아리는 Flow.step 이 떼어 낸다 (strip_ack).
+            ack_only = (why and set(why) <= {'echo', 'speaking'} and self.flow.until is not None
+                        and (self.acking or self.now() < self.ack_echo_until))
+            if why and not ack_only:
                 # 앞 명령이 서버를 기다리거나 움직이는 중: 마이크는 정지 말만 듣는다 (SF-02 · Codex P1). 다른 말은 버림.
                 t0 = self.now()
-                heard = self._unlocked(self.flow.local, utterance)
-                said = stop_said(heard, self.flow.names, self.flow.threshold)
+                said, heard = self._unlocked(self.flow.stop_heard, utterance)
                 self._trace('stop' if said else 'stop_only_ignored', t0, why)
                 if said:
                     self._stop_now(heard)
@@ -1172,18 +1254,11 @@ class Runner:
             self.wake_ms = round((self.now() - t0) * 1000)  # 로봇 안 받아쓰기 시간 (기록용)
             if kind != 'wake':
                 self._trace(kind, t0, ())
+            if kind == 'echo':
+                continue
             if kind == 'wake':
-                log.warning('voice wake heard (%d ms)', self.wake_ms)  # 실기 확인용 한 줄 (말 글은 남기지 않음 · mai 22:36)
-                self.log.append(('wake', self.flow.last))
-                # 깨운 창은 「네」 가 끝난 때부터 연다 (팀장 19:3x). 그 전에 끝나는 말은 「네」 를 내는 동안이라 정지만 본다.
-                self.flow.until = float('inf')
-                self._trace(kind, t0, ())
-                if self._to_app('wake'):
-                    self._played(False, True)
-                    self._wake_done(True)
-                elif not self._play(self.replies.pcm('wake', chime=True), done=self._wake_done):
-                    self.flow.until = self.now() + self.flow.listen_s  # 낼 소리가 없음: 지금부터
-                return  # 대답 동안 들어온 나머지는 버림
+                self._wake(t0)
+                return  # 같은 조각에서 끝난 나머지는 버림
             if kind == 'command':  # 서버 · 움직임은 다른 스레드에서: 그동안에도 마이크는 정지 말을 듣는다
                 heard = (self.flow.last or {}).get('heard')
                 self.worker = threading.Thread(target=self.handle, args=(audio, mark, heard), name='fh-voice-cmd', daemon=True)
@@ -1193,12 +1268,38 @@ class Runner:
                 self._stop_now((self.flow.last or {}).get('heard', ''))
                 return
 
+    def _why(self, tail):
+        """이 말을 정지만 볼 까닭들 (빈 목록이면 보통 판정)."""
+        return [name for name, on in (
+            ('echo', self.now() < self.echo_until), ('speaking', self._speaking()), ('seg_busy', self.seg_busy),
+            ('busy', self._busy()), ('backlog', self.stop_only_backlog > 0), ('tail', tail)) if on]
+
+    def _wake(self, t0, peek=False):
+        """깨움: 미리 만든 「네, 말씀하세요」 (앞 조용함 뗌) 를 줄 맨 앞에 (urgent · 사람 STOP 말은 끊지 않음).
+        깨운 창은 지금 열고 (대답 길이 + listen_s), 대답 동안 끝난 말도 명령으로 듣는다 (팀장 12/07 03:34 「1 초 안 · 무조건 행동」)."""
+        self.wake_ms = round((self.now() - t0) * 1000)
+        log.warning('voice wake heard (%d ms%s)', self.wake_ms, ' early' if peek else '')  # 실기 확인용 (말 글은 남기지 않음 · mai 22:36)
+        self.log.append(('wake', self.flow.last))
+        self._trace('wake', t0, ())
+        if self._to_app('wake'):
+            self._played(False, True)
+            self._wake_done(True)
+            return
+        pcm = self.replies.pcm('wake', chime=True)
+        pcm = sound.trim_lead(pcm) if pcm else pcm
+        self.flow.until = self.now() + (len(pcm or b'') / 2 / sound.RATE) + self.flow.listen_s
+        self.acking = True
+        if not self._play(pcm, done=self._wake_done, urgent=True):
+            self.acking = False
+
     def _wake_done(self, ok):
-        """「네」 가 끝남 (_played 뒤 · 스피커 실일 수 있음). 그새 창이 닫혔으면 (정지 · 조종권 바뀜) 열지 않는다.
+        """「네」 가 끝남 (_played 뒤 · 스피커 실일 수 있음). 그새 창이 닫혔으면 (정지 · 조종권 바뀜 · 이미 명령을 들음) 열지 않는다.
         내지 못했으면 (스피커 거절 · 정지가 줄을 비움) 사람은 「네」 를 못 들었으니 창을 닫는다."""
         with self.lock:
+            self.acking = False
+            self.ack_echo_until = self.now() + 0.6
             if self.flow.until is not None:
-                self.flow.until = self.now() + self.flow.listen_s if ok else None
+                self.flow.until = max(self.flow.until, self.now() + self.flow.listen_s) if ok else None
             log.warning('voice wake ack played=%s window=%s', ok, self._window())
 
     def _window(self):
@@ -1401,37 +1502,64 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None, app_reply=None):
     relay = Relay(origin, token, names=names)
     commands = relay  # 서버로 올리는 명령 (ServerSTT 로 바꿔도 같은 Relay)
     mode = env.get('FOOTHOLD_VOICE_STT', 'auto')  # auto: 로봇 안 모델이 있으면 그것 (정지가 서버를 기다리지 않음 · Codex 7 차 P1)
-    local = None
-    if names and mode in ('auto', 'sensevoice'):
-        # 12/05: SenseVoice (sherpa-onnx) 가 깔려 있으면 먼저. 없으면 아래 Whisper (예전 길) 그대로
+    # 로봇 안 받아쓰기: SenseVoice (빠름 · sherpa-onnx) 와 Whisper small (정확 · 예전 길) 이 둘 다 있으면 Dual (빠른 것 먼저).
+    # auto · local: 있는 것을 다 씀 (Go2 X zz-voice-a25.conf 는 local). sensevoice: SenseVoice 만. whisper: Whisper 만.
+    local = fast = full = None
+    stt_thread = None
+    if names and mode in ('auto', 'local', 'sensevoice'):
+        # 12/05: SenseVoice (sherpa-onnx) 가 깔려 있으면 먼저.
         try:
-            local = SenseVoice(env.get('FOOTHOLD_VOICE_SENSE_MODEL', SENSE_VOICE_MODEL),
-                               threads=int(env.get('FOOTHOLD_VOICE_THREADS', '1')))
-            local.thread = SttThread(env.get('FOOTHOLD_VOICE_STT_CPUS', cores.cpu_list(cores.STT)),
-                                     env.get('FOOTHOLD_VOICE_STT_NICE', STT_NICE))
+            fast = SenseVoice(env.get('FOOTHOLD_VOICE_SENSE_MODEL', SENSE_VOICE_MODEL),
+                              threads=int(env.get('FOOTHOLD_VOICE_THREADS', '1')))
+            stt_thread = fast.thread = SttThread(env.get('FOOTHOLD_VOICE_STT_CPUS', cores.cpu_list(cores.STT)),
+                                                 env.get('FOOTHOLD_VOICE_STT_NICE', STT_NICE))
             names = sense_names(names)
             relay = commands = Relay(origin, token, names=names)  # 서버도 같은 별칭으로 이름을 빼고 명령을 고른다
-            # 모델은 켤 때 미리 올린다 (첫 말에서 올리면 그 말이 4 s 늦음 · 12/05 시뮬 첫 말 3.9 s)
-            threading.Thread(target=local, args=(b'\0\0' * 1600,), name='fh-voice-warm', daemon=True).start()
         except (ImportError, FileNotFoundError) as error:
-            local = None
-            log.warning('voice sense model unavailable (%s): whisper fallback', type(error).__name__)
-    if local is None and names and mode in ('auto', 'local', 'sensevoice'):
+            fast = None
+            log.warning('voice sense model unavailable (%s): whisper only', type(error).__name__)
+    if names and mode in ('auto', 'local', 'whisper'):
         try:
-            local = Local(env.get('FOOTHOLD_VOICE_WAKE_MODEL', '/home/jay/data/models/faster-whisper-small'), names,
-                          threads=int(env.get('FOOTHOLD_VOICE_THREADS', '2')),
-                          decide_frames=env.get('FOOTHOLD_VOICE_DECIDE_FRAMES', DECIDE_FRAMES))
+            full = Local(env.get('FOOTHOLD_VOICE_WAKE_MODEL', WHISPER_MODEL), names,
+                         threads=int(env.get('FOOTHOLD_VOICE_THREADS', '2')),
+                         decide_frames=env.get('FOOTHOLD_VOICE_DECIDE_FRAMES', DECIDE_FRAMES))
             # 받아쓰기는 따로 실 · 기본 nice 0 (STT_NICE: +5 는 깨움 대답을 늦춰 되돌림, 환경 변수로 조절)
             # · 코어는 foothold_agent/cores.py 표의 STT (에이전트 I/O 0-1). 4-7 은 실시간
             # 제어 · 감지 (C++ 감지 5-7 · 깊이 다리 6 · D435i 5), 2-3 은 Point-LIO 자리라 피한다 (Codex 12/03 22:07 반려).
-            # 빈 값이면 묶지 않음. 마이크 실 (FOOTHOLD_VOICE_CPUS) 은 그대로.
-            local.thread = SttThread(env.get('FOOTHOLD_VOICE_STT_CPUS', cores.cpu_list(cores.STT)),
-                                     env.get('FOOTHOLD_VOICE_STT_NICE', STT_NICE))
+            # 빈 값이면 묶지 않음. 마이크 실 (FOOTHOLD_VOICE_CPUS) 은 그대로. SenseVoice 와 같은 실 (차례로).
+            full.thread = stt_thread or SttThread(env.get('FOOTHOLD_VOICE_STT_CPUS', cores.cpu_list(cores.STT)),
+                                                  env.get('FOOTHOLD_VOICE_STT_NICE', STT_NICE))
         except (ImportError, FileNotFoundError) as error:
             # local 을 명시해도 (Go2 X zz-voice-a25.conf) 모델이 없으면 예외로 음성 전체를 끄지 않고 알림 말만 남긴다 (12/05:
             # 묶음 업데이트로 faster-whisper 가 빠져 「VOICE start_failed type=ImportError」 · 켜짐 인사도 사라짐)
-            if mode == 'local':
-                log.error('voice wake model unavailable with FOOTHOLD_VOICE_STT=local: %s', type(error).__name__)
+            if mode in ('local', 'whisper') and fast is None:
+                log.error('voice wake model unavailable with FOOTHOLD_VOICE_STT=%s: %s', mode, type(error).__name__)
+    if fast is not None and full is not None:
+        local = Dual(fast, full)
+    else:
+        local = fast or full
+    if fast is not None:
+        sense_dir = fast.model_dir
+
+        def warm():
+            # sha 가 묶음 lock 과 다르면 쓰지 않는다 (Whisper 가 있으면 그것만). 같으면 모델을 미리 올린다
+            # (첫 말에서 올리면 그 말이 4 s 늦음 · 12/05 시뮬 첫 말 3.9 s)
+            if not sense_model_ok(sense_dir):
+                log.error('voice sense model sha256 differs from the bundle lock')
+                if isinstance(local, Dual):
+                    local.off('sha256')
+                return
+            try:
+                fast(b'\0\0' * 1600)
+            except Exception as error:
+                log.error('voice sense model failed to load: %s', type(error).__name__)
+                if isinstance(local, Dual):
+                    local.off(type(error).__name__)
+        threading.Thread(target=warm, name='fh-voice-warm', daemon=True).start()
+    if names:   # 켤 때 무엇으로 듣는지 한 줄 (앱 · 기록에서 바로 확인)
+        log.warning('voice stt=%s', 'sensevoice+whisper' if isinstance(local, Dual) else
+                    'sensevoice' if local is fast and fast is not None else 'whisper' if full is not None else
+                    'server' if mode == 'server' else 'none')
     if not names or (local is None and mode != 'server'):
         # 이름이 없거나 로봇 안 모델이 없음: 깨우기 전 말을 서버로 올리지 않는다 (개인 정보 · 설정에서 server 를 명시했을 때만 · mai 22:17).
         # 알아듣기는 끄고 알림 말만 낸다 (켜짐 인사 등이 받아쓰기 모델에 묶여 사라지지 않게 · 12/05).

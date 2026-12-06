@@ -700,8 +700,9 @@ def test_mic_queue_drop_keeps_the_wake_window(h):
     assert [k for k, _ in r.log] == ['wake', 'command'] and len(relay.sent) == 1
 
 
-def test_wake_window_opens_when_the_ack_finishes():
-    # 팀장 19:3x: 깨운 창 6 초는 「네」 가 끝난 때부터. 「네」 가 줄에서 늦게 끝나도 그 뒤 6 초 안의 명령을 받는다
+def test_wake_window_opens_at_wake_and_lasts_until_six_seconds_after_the_ack():
+    # 팀장 19:3x: 깨운 창 6 초는 「네」 가 끝난 때부터. 「네」 가 줄에서 늦게 끝나도 그 뒤 6 초 안의 명령을 받는다.
+    # 팀장 12/07 03:34: 창은 깨운 순간 열려 「네」 를 내는 동안 끝난 명령도 받는다 (대답 길이 + 6 초, 끝나면 끝 + 6 초까지 늘림)
     from types import SimpleNamespace
     gate, done = threading.Event(), threading.Event()
     clock = [100.]
@@ -719,11 +720,12 @@ def test_wake_window_opens_when_the_ack_finishes():
         wake_done = r._wake_done
         r._wake_done = lambda ok: (wake_done(ok), done.set())
         r.feed(b'first')
-        assert flow.until == float('inf'), '「네」 를 내는 동안은 아직 창을 세지 않는다'
+        assert flow.until == 100.0 + len(b'wake') / 2 / 16000 + flow.listen_s, '깨운 순간 창이 열린다'
+        assert r.acking
         clock[0] = 109.0   # 「네」 가 줄에서 9 초 걸려 끝남 (옛 판이면 받아쓰기 끝 + 6 초 = 106 에 창이 닫혔음)
         gate.set()
         assert done.wait(2)
-        assert flow.until == 115.0 and r.echo_until == 109.6
+        assert flow.until == 115.0 and r.echo_until == 109.6 and not r.acking
         clock[0] = 113.0
         r.feed(b'second')
         if r.worker:
@@ -760,14 +762,16 @@ def test_each_utterance_leaves_one_line_with_stt_time_backlog_and_window(caplog)
         r.feed(b'first')
         gate.set()
         assert done.wait(2)
-        r.feed(b'second')   # 「네」 메아리 0.6 s 안: 정지만 듣는다
+        r.feed(b'second')   # 「네」 메아리 0.6 s 안이지만 깨운 창 안: 명령
         if r.worker:
             r.worker.join(2)
         r.speaker.close()
     lines = [rec.getMessage() for rec in caplog.records if rec.getMessage().startswith('voice ')]
-    assert 'voice utterance kind=wake stt_ms=2500 backlog_s=3.2 stop_only=- window=ack' in lines
+    assert any(line.startswith('voice utterance kind=wake stt_ms=2500 backlog_s=3.2 stop_only=- window=6.0s')
+               for line in lines), lines
     assert 'voice wake ack played=True window=6.0s' in lines
-    assert any(line.startswith('voice utterance kind=stop_only_ignored stt_ms=2500 backlog_s=3.2 stop_only=echo')
+    # 「네」 메아리 0.6 s 안에 끝난 말도 깨운 창 안이면 명령 (팀장 12/07 03:34 「다음 명령에 무조건 행동」)
+    assert any(line.startswith('voice utterance kind=command stt_ms=2500 backlog_s=3.2 stop_only=-')
                for line in lines), lines
     assert not [line for line in lines for text in texts if text in line]
 
@@ -778,14 +782,18 @@ def test_ack_that_never_played_does_not_open_the_window():
     flow = Flow(lambda u: '', NAMES, now=Clock())
     r = object.__new__(R.Runner)
     r.flow, r.now, r.lock = flow, lambda: 50.0, threading.RLock()
-    flow.until = float('inf')
+    r.acking = True
+    flow.until = 52.0
     r._wake_done(False)
-    assert flow.until is None
+    assert flow.until is None and not r.acking
     r._wake_done(True)
     assert flow.until is None
-    flow.until = float('inf')
+    flow.until = 48.0   # 깨운 순간 연 창 (대답 길이 + 6 초) 이 「네」 가 줄에서 늦게 끝나 먼저 닫히려 함: 끝 + 6 초까지 늘림
     r._wake_done(True)
     assert flow.until == 50.0 + flow.listen_s
+    flow.until = 60.0   # 이미 더 긴 창은 줄이지 않는다
+    r._wake_done(True)
+    assert flow.until == 60.0
 
 
 def test_named_stop_inside_the_wake_window_is_local():
@@ -1032,9 +1040,14 @@ def test_next_utterance_after_false_ack_matches_no_quick(quick, after, second, e
     assert heard == expected
 
 
-def test_real_quick_ack_still_guards_its_echo():
-    # 30 초 창도 깨움으로 본 「네」 는 메아리 구간 그대로 (자기 소리를 명령으로 듣지 않게)
-    d = _Decoder(['헤이 풋홀드', '헤이 풋홀드 앞으로'], None)
+@pytest.mark.parametrize('second, expected, window', [
+    ('네, 말씀하세요.', [], True),                     # 자기 「네」 메아리만: 명령 아님 · 창은 그대로
+    ('네 말씀하세요 앞으로 가', ['앞으로가'], False),     # 메아리에 붙은 명령: 메아리를 떼고 명령
+    ('앞으로 가', ['앞으로 가'], False),                # 메아리 구간 안 명령 (팀장 12/07 03:34 「무조건 행동」)
+])
+def test_real_quick_ack_still_guards_its_echo(second, expected, window):
+    # 깨움으로 본 「네」 는 메아리 구간 그대로 두되, 깨운 창 안 말은 메아리를 떼고 명령으로 듣는다 (자기 소리만은 명령 아님)
+    d = _Decoder(['헤이 풋홀드', second], None)
     clock = [100.]
     with LoopThread() as loop:
         r, heard, played = _false_ack_runner(loop, d, clock)
@@ -1042,7 +1055,9 @@ def test_real_quick_ack_still_guards_its_echo():
         assert played == [b'wake'] and r.echo_until == 100.6 and r.flow.until is not None
         clock[0] += .3
         r.feed(b'second')
-    assert heard == []
+        if r.worker:
+            r.worker.join(2)
+    assert heard == expected and (r.flow.until is not None) == window
 
 
 class _HookDecoder(_Decoder):

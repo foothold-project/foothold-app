@@ -28,7 +28,8 @@ exec /usr/bin/python3 -I apps/agent/installer/install_jetson_bundle.py "$@"
 
 def download(url, target, expected):
     if not url.startswith(('https://files.pythonhosted.org/', 'https://codeload.github.com/',
-                           'https://huggingface.co/Systran/faster-whisper-small/resolve/')):
+                           'https://huggingface.co/Systran/faster-whisper-small/resolve/',
+                           'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/')):
         raise ValueError('official HTTPS source required')
     with urllib.request.urlopen(url, timeout=60) as source, target.open('xb') as output:
         while block := source.read(1024 * 1024):

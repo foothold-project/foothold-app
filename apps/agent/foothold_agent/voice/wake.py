@@ -112,9 +112,11 @@ class Segmenter:
     """
 
     def __init__(self, *, margin_db=12.0, floor_db=-50.0, quiet_s=0.45, min_s=0.15, max_s=6.0, pre_s=0.2,
-                 warm_s=0.0, relearn=False):
+                 warm_s=0.0, relearn=False, peek_s=None):
         """warm_s: 처음 이만큼은 듣지 않고 바닥 소음만 배운다 (늘 나는 소음이 큰 본체 마이크).
-        relearn: max_s 까지 끊김 없이 「말」 이면 그것은 소음으로 보고 바닥을 그 크기로 올린다."""
+        relearn: max_s 까지 끊김 없이 「말」 이면 그것은 소음으로 보고 바닥을 그 크기로 올린다.
+        peek_s: 말 도중 이만큼 조용하면 그때까지의 말을 한 번 미리 보여 준다 (take_peek · 빠른 깨움 판정, 팀장 12/07 03:34
+        「1 초 안에 대답」). 말 끊김 (quiet_s) 은 그대로: 미리 본 말이 깨움이 아니면 끝까지 듣는다."""
         self.margin_db, self.min_floor = margin_db, floor_db
         self.warm = int(warm_s * RATE / FRAME)
         self.warm_db = []
@@ -124,6 +126,8 @@ class Segmenter:
         self.quiet_frames = int(quiet_s * RATE / FRAME)
         self.min_frames, self.max_frames = int(min_s * RATE / FRAME), int(max_s * RATE / FRAME)
         self.pre = int(pre_s * RATE / FRAME)
+        self.peek_frames = int(peek_s * RATE / FRAME) if peek_s else None
+        self.peek, self.peeked = None, False
         self.buf = array('h')
         self.frames = []  # 지금 말 (프레임 목록)
         self.recent = []  # 말 앞 여유
@@ -135,6 +139,12 @@ class Segmenter:
         self.frames, self.recent = [], []
         self.loud = self.silent = self.voiced = 0
         self.speaking = False
+        self.peek, self.peeked = None, False
+
+    def take_peek(self):
+        """말 도중 미리 본 조각 (없으면 None). 한 말에 한 번."""
+        peek, self.peek = self.peek, None
+        return peek
 
     def feed(self, pcm):
         """bytes (s16le) → 끝난 말 (bytes) 목록."""
@@ -158,12 +168,17 @@ class Segmenter:
                 if self.loud >= 2:
                     self.speaking, self.frames, self.silent, self.voiced = True, list(self.recent), 0, 2
                     self.dbs = []
+                    self.peek, self.peeked = None, False
                 continue
             self.frames.append(frame)
             if self.relearn:
                 self.dbs.append(db)
             self.silent = 0 if loud else self.silent + 1
             self.voiced += loud
+            if (self.peek_frames and not self.peeked and self.silent == self.peek_frames
+                    and self.voiced >= self.min_frames and self.silent < self.quiet_frames):
+                self.peeked = True
+                self.peek = b''.join(f.tobytes() for f in self.frames[:len(self.frames) - self.silent + 2])
             if self.relearn and len(self.frames) >= self.max_frames and self.silent < self.quiet_frames:
                 self.noise = sorted(self.dbs)[len(self.dbs) // 2]  # 6 s 내내 「말」: 소음이었다
                 self.speaking, self.frames, self.recent, self.loud, self.dbs = False, [], [], 0, []
@@ -174,6 +189,7 @@ class Segmenter:
                 if self.voiced >= self.min_frames:  # 소리 난 시간만 센다 (앞 여유 · 끝 쉼 빼고)
                     out.append(b''.join(f.tobytes() for f in body))
                 self.speaking, self.frames, self.recent, self.loud = False, [], [], 0
+                self.peek = None
         return out
 
 
@@ -196,24 +212,90 @@ class Flow:
             return True
         return False
 
-    def step(self, utterance):
-        if self.until is not None and self.now() < self.until:
-            self.until = None
-            heard = self.local(utterance)  # 깨운 뒤에도 정지 말은 서버를 기다리지 않고 바로 (Codex P1)
-            self.last = {'heard': heard, 'score': None}
-            if stop_said(heard, self.names, self.threshold):  # 「헤이 <이름> 멈춰」 도 (Codex 6 차 P2)
-                return 'stop', utterance
-            return 'command', utterance
-        self.until = None
-        heard = self.local(utterance)
+    def hear(self, utterance):
+        """빠른 받아쓰기 글. local 에 정확한 받아쓰기 (full) 가 따로 있으면 그것은 판정이 안 설 때만 (step · stop_heard)."""
+        return self.local(utterance)
+
+    def _full(self, utterance):
+        full = getattr(self.local, 'full', None)
+        return None if full is None else full(utterance)
+
+    def stop_heard(self, utterance):
+        """정지만 듣는 동안: (정지인가, 글). 빠른 글이 정지가 아니면 정확한 받아쓰기로 한 번 더 (정지 놓침을 늘리지 않게)."""
+        heard = self.hear(utterance)
+        if stop_said(heard, self.names, self.threshold):
+            return True, heard
+        again = self._full(utterance)
+        if again is None:
+            return False, heard
+        return stop_said(again, self.names, self.threshold), again
+
+    def _decide(self, heard):
         if stop_said(heard, self.names, self.threshold):  # 정지 말이 먼저 (헤이 <이름> 멈춰 도 서버 없이 · Codex 5 차 P2)
             self.last = {'heard': heard, 'score': None}
-            return 'stop', utterance
+            return 'stop'
         hit = match(heard, self.names, self.threshold, greeting=True)  # 깨움은 「헤이 <이름>」 이 들릴 때만
         self.last = None if hit is None else {'heard': heard, 'score': hit[0]}
         if hit is None:
-            return 'ignore', None
+            return 'ignore'
         if len(hit[1]) >= 2:  # 「헤이 풋홀드 앞으로」 한숨에: 같은 말을 명령으로
+            return 'command'
+        return 'wake'
+
+    def step(self, utterance, peek=False):
+        """peek=True: 말 도중 미리 본 조각 (Segmenter.take_peek). 깨움 (「헤이 <이름>」 뒤 아무것도 없음) 일 때만 'wake',
+        아니면 ('pending', None) 이고 상태를 바꾸지 않는다 (말이 끝나면 보통 판정)."""
+        if peek:
+            if self.until is not None:
+                return 'pending', None
+            heard = self.hear(utterance)
+            hit = match(heard, self.names, self.threshold, greeting=True)
+            if hit is None or len(hit[1]) >= 1 or stop_said(heard, self.names, self.threshold):
+                return 'pending', None
+            self.last = {'heard': heard, 'score': hit[0]}
+            self.until = self.now() + self.listen_s
+            return 'wake', None
+        if self.until is not None and self.now() < self.until:
+            until, self.until = self.until, None
+            heard = self.hear(utterance)  # 깨운 뒤에도 정지 말은 서버를 기다리지 않고 바로 (Codex P1)
+            rest = strip_ack(heard)
+            if rest is None:  # 「네, 말씀하세요」 메아리만: 창은 그대로 (대답 동안에도 듣는다 · 팀장 12/07 03:34)
+                self.until = until
+                self.last = {'heard': heard, 'score': None}
+                return 'echo', None
+            self.last = {'heard': rest, 'score': None}
+            if stop_said(rest, self.names, self.threshold):  # 「헤이 <이름> 멈춰」 도 (Codex 6 차 P2)
+                return 'stop', utterance
             return 'command', utterance
+        self.until = None
+        kind = self._decide(self.hear(utterance))
+        if kind == 'ignore':
+            again = self._full(utterance)  # 빠른 글로 판정이 안 섬: 정확한 받아쓰기 (예전 길) 로 한 번 더
+            if again is not None:
+                kind = self._decide(again)
+        if kind == 'stop':
+            return 'stop', utterance
+        if kind == 'command':
+            return 'command', utterance
+        if kind == 'ignore':
+            return 'ignore', None
         self.until = self.now() + self.listen_s
         return 'wake', None
+
+
+# 깨움 대답 「네, 말씀하세요.」 (voice-replies/wake.wav). 대답 동안 · 직후에 끝난 말에서 이 메아리를 떼어 낸다.
+ACK_WORDS = jamo('네말씀하세요')
+
+
+def strip_ack(text):
+    """대답 메아리를 앞에서 떼고 남은 글. 메아리뿐이면 None. 메아리가 없으면 글 그대로."""
+    f = flat(text)
+    best = None
+    for cut in range(2, min(len(f), 9) + 1):
+        score = SequenceMatcher(None, ACK_WORDS, jamo(f[:cut])).ratio()
+        if score >= 0.7 and (best is None or score >= best[0]):
+            best = (score, cut)
+    if best is None:
+        return text
+    rest = f[best[1]:]
+    return rest if len(rest) >= 2 else None

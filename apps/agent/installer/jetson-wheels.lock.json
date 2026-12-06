@@ -280,6 +280,20 @@
       "filename": "urllib3-2.8.0-py3-none-any.whl",
       "url": "https://files.pythonhosted.org/packages/92/9d/c4e665119135114480843e7ab388fa94d8480650450e6f8e26b70d323a4c/urllib3-2.8.0-py3-none-any.whl",
       "sha256": "0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3"
+    },
+    {
+      "name": "sherpa-onnx",
+      "version": "2.0.3",
+      "filename": "sherpa_onnx-2.0.3-cp310-cp310-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
+      "url": "https://files.pythonhosted.org/packages/a8/3a/c0d3ed9f33504cc5650bfb9db23ca7fb3fc6092a0e1943e6ab86640856b5/sherpa_onnx-2.0.3-cp310-cp310-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
+      "sha256": "2d04f1d1f70f87442305ba8ec3fb932eec572bd5105764e62939240c8639e289"
+    },
+    {
+      "name": "sherpa-onnx-core",
+      "version": "2.0.3",
+      "filename": "sherpa_onnx_core-2.0.3-py3-none-manylinux2014_aarch64.whl",
+      "url": "https://files.pythonhosted.org/packages/c0/20/cff1fd963b27df73e7ebb7c40a5640d6932361b9223df6de72dffa637f44/sherpa_onnx_core-2.0.3-py3-none-manylinux2014_aarch64.whl",
+      "sha256": "6db4c9e70d49ba38f4cd54c121a05bb63b6085b42867216086144e445ac603c1"
     }
   ],
   "models": [
@@ -306,6 +320,24 @@
       "url": "https://huggingface.co/Systran/faster-whisper-small/resolve/536b0662742c02347bc0e980a01041f333bce120/vocabulary.txt",
       "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913",
       "bytes": 459861
+    },
+    {
+      "path": "models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17/model.int8.onnx",
+      "url": "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/model.int8.onnx",
+      "sha256": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51",
+      "bytes": 239233841
+    },
+    {
+      "path": "models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17/tokens.txt",
+      "url": "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/tokens.txt",
+      "sha256": "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc",
+      "bytes": 315894
+    },
+    {
+      "path": "models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17/LICENSE",
+      "url": "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/LICENSE",
+      "sha256": "221c6df10b0931a5629adad671ea48fb7747e034c414b6d2bfa275bc3dd4ea17",
+      "bytes": 71
     }
   ],
   "hipan": [

@@ -236,7 +236,8 @@ def test_setup_wheelhouse_wrapper_adds_qrcode_without_executing_builder(tmp_path
     monkeypatch.setattr(wrapper.importlib.util, 'module_from_spec', lambda _: fake)
     previous = list(sys.path)
     assert wrapper.main(['--output', str(tmp_path/'runs/bundle')]) == 0
-    assert seen == [(['cyclonedds==0.10.2', 'qrcode==8.2', 'faster-whisper==1.2.1', 'av==15.1.0', 'huggingface-hub==0.36.2'], ['--output', str(tmp_path/'runs/bundle')])]
+    assert seen == [(['cyclonedds==0.10.2', 'qrcode==8.2', 'faster-whisper==1.2.1', 'av==15.1.0', 'huggingface-hub==0.36.2',
+                      'sherpa-onnx==2.0.3'], ['--output', str(tmp_path/'runs/bundle')])]
     assert sys.path == previous
 
 

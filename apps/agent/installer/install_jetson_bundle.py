@@ -54,6 +54,8 @@ os.environ.setdefault('FOOTHOLD_VOICE_NIC', config['nic'])
 # 받아쓰기 모델은 묶음 안 (해시 고정). 덧붙임 설정이 준 값이 이긴다.
 for key, value in (('FOOTHOLD_VOICE_NAME', '풋홀드'), ('FOOTHOLD_VOICE_IO', 'go2'), ('FOOTHOLD_VOICE_STT', 'auto'),
                    ('FOOTHOLD_VOICE_WAKE_MODEL', str(root/'bundle/models/faster-whisper-small')),
+                   # 12/06 16:10: 빠른 받아쓰기 SenseVoice (묶음 안 · 해시 고정). 못 쓰면 에이전트가 Whisper small 로 되돌린다.
+                   ('FOOTHOLD_VOICE_SENSE_MODEL', str(root/'bundle/models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17')),
                    ('FOOTHOLD_VOICE_THREADS', '2'), ('FOOTHOLD_VOICE_CPUS', '1'), ('FOOTHOLD_VOICE_NICE', '10')):
     os.environ.setdefault(key, value)
 # 12/05 조정 16:38: 실기 앞 카메라를 Go2 X 와 같은 빠른 길 (한 웹소켓으로 20 fps 올림) 로. EDU 는 이 값이 없어 느린 HTTP 길이었고
