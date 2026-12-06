@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline';
 import { POLICY_DT } from '../../mobile/sim/sim.js';
 import { carryBody, loadWorld } from './world.mjs';
 import { AMBIENT_C, HEAT_GUARD, createVitals, individualThermal, sdkOrder } from './vitals.mjs';
-import { createPosture, isStockAction, reportedCmd, wirePosture } from './posture.mjs';
+import { LIE_MJ, createPosture, isStockAction, reportedCmd, wirePosture } from './posture.mjs';
 import { createRate } from './rate.mjs';
 import { createPeers } from './peers.mjs';
 
@@ -111,6 +111,8 @@ const HEAT_RAMP_CPS = Number(process.env.FH_SIM_HEAT_RAMP_CPS) || 0.8;
 //   대신 맡기가 시작된 로봇 (원래 실행을 넘겨줌) 에 보낸다: 임무 짐이 빠져 더 오르지 않고 식으며 충전 자리로 걸어가 길 위에 엎드리지
 //   않는다. 대신 맡을 로봇이 없으면 보내지 않아 그대로 올라 80 °C 보호 엎드림. 그 아래는 열 모형 (tauS) 대로 천천히 식는다.
 const HEAT_COOL_CPS = Number(process.env.FH_SIM_HEAT_COOL_CPS) || 0.1;
+// 넘어짐 일으키기: 힘 빼고 엎드린 몸이 이만큼 곧추서 있지 않으면 (약 26°) 먼저 곧추 놓는다. 우리 선택 값 (SDK 값 아님)
+const RIGHT_UPRIGHT = 0.9;
 let heatRamp = null;
 function simEvent(m) {
   if (m.kind === 'BATTERY_DRAIN' && Number.isFinite(m.value) && m.value >= 0 && m.value <= 100) vitals.drainTo(m.value);
@@ -291,6 +293,13 @@ const loop = setInterval(async () => {
       }
       // 엎드림 · 붙잡힘 (STOP 으로 멈춘 일어서기) 둘 다 posture.request 가 받는다. 옮기는 중이면 거절이라 다음 걸음에 다시 본다.
       if (!off && poweredDown && !stopRequested && !resetting && posture.request('stand_up')) { poweredDown = false; autoRising = true; }
+      // 넘어짐 일으키기 (posture.mjs FALL_*, 실기 lowlevel.py 의 RecoveryStand 자리): 넘어져 힘을 빼고 엎드림 (LYING) 이 되면
+      // 기울어 있으면 그 자리에 곧추 놓고 (world.rightBody) 다시 힘 뺀 채 내려앉히고, 곧추 엎드렸으면 일어선다 (반듯이 서기 → 명령이 오면 정책).
+      // 전원 없음 (충전 · 빈 배터리 · 과열 보호) · STOP · 리셋 동안은 엎드린 채 기다린다 (힘을 뺐으니 관절은 식는다).
+      if (posture.fell && posture.state === 'LYING' && !off && !stopRequested && !resetting) {
+        if (world.upright() < RIGHT_UPRIGHT) { world.rightBody(LIE_MJ); posture.settle(); process.stderr.write(JSON.stringify({ event: 'fall_right' }) + '\n'); }
+        else if (posture.standFromFall()) process.stderr.write(JSON.stringify({ event: 'fall_stand' }) + '\n');
+      }
       if (autoRising && posture.state === 'STANDING') autoRising = false;
       const live = !(off || stopRequested || resetting || now() - cmdAt > CMD_TTL_S), applied = live ? cmd : Z;
       // 서서 0 이 이어지면 반듯이 서기 · 0 이 아니면 걷기로. 넘겨받는 동안 눌린 짧은 누름은 넘겨받은 뒤 그만큼 걷는다

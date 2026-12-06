@@ -139,3 +139,25 @@ test('과열 오르는 중 낮은 값이 오면 식고 서 있다', { skip, time
     assert.equal(cool.posture, 'STANDING');
   } finally { c.p.kill(); }
 });
+
+// 넘어짐 (12/07 03:14 K-10 · K-18): 걷다 넘어진 몸은 0.5 초 뒤 정책을 멈추고 힘을 뺀 뒤 (실기 lowlevel.py 4 단계), 그 자리에 곧추 놓여
+// 다시 일어선다. 예전에는 뒤집힌 채 정책이 계속 돌아 (policy_hz 50 · posture UNKNOWN) 다리를 버둥이며 관절이 올랐다.
+test('넘어짐: 정책을 멈추고 힘을 뺀 뒤 그 자리에서 일어선다 · 넘어진 채 정책이 돌지 않는다', { skip, timeout: 90000 }, async () => {
+  const c = startChild();
+  try {
+    await c.until(() => true);
+    c.send({ t: 'resume' });
+    const stand = await c.until((s) => !s.stop_requested && s.sim_t > 2 && s.body_still && s.posture === 'STANDING', 20000);
+    c.send({ t: 'event', kind: 'FALL', value: null });
+    const fell = await c.until((s) => s.fallen === true, 10000);
+    // 넘어진 지 1 초 안에 정책이 멈춘다 (넘어짐 0.5 초 + 상태 줄 주기) · 그 뒤 1 초 넘게 정책 걸음 없음 (policy_hz null)
+    const off = await c.until((s) => !s.policy_running, 10000);
+    assert.ok(off.sim_t - fell.sim_t < 1.0, `정책 멈춤까지 ${(off.sim_t - fell.sim_t).toFixed(2)} s`);
+    await c.until((s) => s.policy_hz === null, 10000);
+    const up = await c.until((s) => s.posture === 'STANDING' && !s.fallen && s.tilt_deg < 10, 20000);
+    assert.ok(Math.hypot(up.x - stand.x, up.y - stand.y) < 1.0, '그 자리');
+    assert.match(c.stderr(), /"event":"fall_stand"/);
+    c.send({ t: 'cmd', v: [0.4, 0, 0] });
+    await c.until((s) => s.policy_hz !== null && s.cmd_applied[0] === 0.4, 10000);  // 다시 걷는다
+  } finally { c.p.kill(); }
+});

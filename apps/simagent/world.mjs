@@ -202,6 +202,17 @@ export async function loadWorld({ simSrc, mapId, seed = 0, policyDir = process.e
       const g = sim.d.geom_xpos;
       return sim.d.qpos[2] - feet.reduce((acc, i) => acc + g[i * 3 + 2], 0) / feet.length;
     },
+    /** 넘어짐 일으키기 (child.mjs, 실기 RecoveryStand 흉내 · [가정] 구르는 동작은 그리지 않고 결과 자세만): 몸을 그 자리 · 그 방향
+     *  (몸 옆 축 heading, child.mjs emit 과 같은 식) 으로 곧추 놓고 관절을 jointsMj (MuJoCo 순서) 로, 속도 0.
+     *  몸통 z = 땅 짐작 (몸통 z − 0.1 · 가장 낮은 발 z − 0.02 중 낮은 것) + 0.2 m: 땅 속에 넣지 않고 조금 떨어져 내려앉는다 */
+    rightBody(jointsMj) {
+      const q = sim.d.qpos, g = sim.d.geom_xpos, [w, x, y, z] = [q[3], q[4], q[5], q[6]];
+      const ground = Math.min(q[2] - 0.1, ...feet.map((i) => g[i * 3 + 2] - 0.02));
+      const h = Math.atan2(-2 * (x * y - w * z), 1 - 2 * (x * x + z * z));
+      q[2] = ground + 0.2; q[3] = Math.cos(h / 2); q[4] = 0; q[5] = 0; q[6] = Math.sin(h / 2);
+      for (let i = 0; i < 12; i++) q[7 + i] = jointsMj[i];
+      sim.d.qvel.subarray(0, 18).fill(0);
+    },
     /** 몸통 위 방향과 월드 위 방향의 내적 (1 = 곧추섬) */
     upright() { return -sim.grav[2]; },
     dispose() { sim.dispose(); },

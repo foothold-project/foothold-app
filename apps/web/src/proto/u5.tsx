@@ -486,7 +486,9 @@ export function tileBadge(f: TileFacts): Badge | null {
   if (x.unknown === 'link' || (!x.unknown && !x.online) || listOffline(x)) return { key: 'lost', text: '연결 끊김', icon: 'wifi', col: 'var(--u5-amb)', pulse: false };
   if (x.unknown) return null;
   if (x.status === 'STOP_LATCHED') return { key: 'latched', text: '정지 잠금', icon: 'stop', col: 'var(--u5-red)', pulse: false };
-  if (pickInfo(x)?.v?.fallen) return { key: 'fallen', text: '넘어짐', icon: 'warn', col: 'var(--u5-red)', pulse: false };
+  // 시뮬도 같은 robot_info.fallen(시뮬 에이전트 mujoco_bridge/node.py 가 실기와 같은 칸으로 보냄). pickInfo 는 시뮬이면 null(자세 칸 숨김)이라
+  // 시뮬이 넘어져도 «대기 · 임무 전» 으로 보였다(12/07 03:13 K-10 · K-18 관제)
+  if (x.sim ? x.online && x.robotInfo?.fallen === true : pickInfo(x)?.v?.fallen) return { key: 'fallen', text: '넘어짐', icon: 'warn', col: 'var(--u5-red)', pulse: false };
   // 지금 상태(가용 MAINTENANCE · CHARGING)가 일정 칸(BATTERY_SWAP)보다 먼저(01:31 K-04: 충전 중인데 «배터리 교체»)
   if (f.job?.kind === 'maint') return { key: 'maint', text: '점검 중', icon: 'wrench', col: GREY, pulse: true };
   if (f.charging) return { key: 'charging', text: '충전 중', icon: 'bolt', col: 'var(--u5-on)', pulse: true };   // 글 하양(밝은 판 그라파이트) · 점 초록(팀장 02:14)
