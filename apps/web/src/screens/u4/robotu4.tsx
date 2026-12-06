@@ -1798,7 +1798,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     addEventListener('keydown', k, true); return () => removeEventListener('keydown', k, true);
   }, [r.id]);
   // 지도 없는 실기: 지도 칸 배경 = 카메라로 키우는 3DGS(팀장 12/05 22:40 · 서버 live-splat). 지도 칸이 큰 칸이거나 작은 칸에 보일 때만 묻는다
-  const liveSplat = useLiveSplat(r.id, realBot && noMap && (view === 'map' || o.pick === 'map'));
+  // 3DGS 는 어떤 경우든 「실사 표면」 단추로만(조정 12/06 19:31 · Codex 18:32 1): 지도 없는 실기도 큰 지도 칸 단추를 눌러야 받음. 작은 칸에는 단추가 없어 받지 않음
+  const [liveOn, setLiveOn] = useState(false), liveAsk = realBot && noMap && vw === 'map';
+  const liveSplat = useLiveSplat(r.id, liveAsk && liveOn);
   // 그 위 실시간 메시 선틀(팀장 12/06 02:47 · 서버 live-mesh): 같은 때만 묻고, 3DGS 가 없어도 선틀 + Go2
   const liveMesh = useLiveMesh(r.id, realBot && noMap && (view === 'map' || o.pick === 'map'));
   // 작은 칸: 임무 전 = 깊이(없으면 라이다) · 큰 칸이 이미 그것이면 앞 카메라(지도 칸 없음 · W48 팀장 11:02). 임무 중 = 지도(지도가 크면 앞 카메라)
@@ -2231,6 +2233,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       {/* 신호 약함(12/03 팀장 04:20): 새 위치가 WEAK_MS 넘게 안 오거나 서버가 묵은 위치(stale_ms)를 줄 때. 장면 · 지도는 그대로, 로봇은 마지막 자리 */}
       {b.loc && (staleMs(b.loc) > 0 || (trackOf(r.id).age() ?? 0) > WEAK_MS) && <span className="g dk tag weaksig" data-u4-weak role="status">신호 약함</span>}
       {splat && b.v && !aligning && <MapSplat key={splat} version={b.v.id} onBytes={realBot ? setScanSplat : undefined} />}
+      {!splat && liveAsk && !aligning && <button type="button" className="g dk u4-splat-toggle" data-u4-splat-toggle data-u4-livesplat-toggle aria-pressed={liveOn} onClick={() => setLiveOn((x) => !x)}>실사 표면</button>}
       {!aligning && (() => { const sel = <div className="g dk vsel">{VIEWS.map(([k, t]) => { const lock = false; return <span key={k} className={tabOn === k ? 'on' : undefined} data-view={k} role="button" tabIndex={lock ? -1 : 0} aria-pressed={tabOn === k} aria-disabled={lock || undefined} onClick={lock ? undefined : () => pickRef.current(k)}><One t={t} />{k !== 'map' && (k === vw || k === subV) && (can || see) && !r.sim && (k === 'rgb' && vw === 'rgb' && canStream && cameraLive ? <i className="fd-dot" data-feed-dot="live" aria-label="받는 중" /> : <FeedDot f={fs[k]} ch={k} quiet />)}</span>; })}</div>;   // 단추 넷 늘 같은 자리 · 임무 전 4 지도 = 회색 잠금 · 글 · 배지 없음(W114 · 팀장 23:05 · 21:32)
         // 지도 이름표(「지도 없음」)는 큰 보기 · 일반 보기 모두 보기 단추 줄 바로 오른쪽(팀장 12:50 47.png · 조정 14:55)
         return <div className="zbar" data-u4-zbar>{sel}<MapName place={place} b={b} /></div>; })()}

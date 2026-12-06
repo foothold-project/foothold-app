@@ -606,6 +606,24 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect(splatFrame(null, null, null)).toBeNull();
   });
 
+  it('A18 · 지도 위치가 없는 실기: 지도 칸 3DGS 는 「실사 표면」 을 눌러야 받는다 (Codex 18:32 1 · 조정 19:31)', async () => {
+    const meta = vi.spyOn(api, 'liveSplatMeta').mockReturnValue(new Promise(() => {}));
+    spies.push(meta);
+    board([], [], { ...V, splat_sha256: 'a'.repeat(64) });
+    mount('u-park', withRun()); serve('r7');
+    act(() => { push('r7', { location: { ...LOC, floor_id: null, map_version_id: null } }); });
+    await flush();
+    toMain('map');
+    await flush();
+    const t = $('[data-u4-livesplat-toggle]')!;
+    expect(t.getAttribute('aria-pressed')).toBe('false');
+    expect(meta).not.toHaveBeenCalled();
+    click(t);
+    await flush();
+    expect($('[data-u4-livesplat-toggle]')!.getAttribute('aria-pressed')).toBe('true');
+    expect(meta).toHaveBeenCalled();
+  });
+
   it('A18 · 3DGS가 없는 층에서는 기존 지도, 지도판도 없으면 빈 지도 표시', async () => {
     const version = { ...V, splat_sha256: null };
     const get = vi.spyOn(api, 'splat');

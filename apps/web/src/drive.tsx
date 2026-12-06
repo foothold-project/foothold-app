@@ -698,7 +698,8 @@ function Screen(c: Ctx) {
   // 스캔 겹 · 고르기가 떠 있는 동안(scanOn)은 빈 상태 카드 없이 바탕만: 쌓이는 지도는 겹의 작은 지도 칸(W153 · mai 08:30 · 빈 상태 글 금지)
   // 팀장 12/05 22:00: 지도가 없으면 「지도 없음」 그림 대신 우리 격자 바닥 빈 3D 공간에 Go2 모형(받은 자세) · 라이다 점(PC 로봇 탭 지도 칸과 같음)
   // 지도 없는 실기의 폰 지도 칸 배경도 PC 와 같은 카메라 3DGS(livesplat.ts · Codex final5 막음 1). 큰 지도가 떠 있고 그릴 현장 지도가 없을 때만 묻는다
-  const liveSplat = useLiveSplat(r.id, !r.sim && mapBig && !(mapRun ? mis : home));
+  // 3DGS 는 「실사 표면」 단추로만(조정 12/06 19:31 · Codex 18:32 1). 폰 조종 화면에는 그 단추가 없어(폰 시안 범위) 받지 않음
+  const liveSplat = useLiveSplat(r.id, false);
   const liveMesh = useLiveMesh(r.id, !r.sim && mapBig && !(mapRun ? mis : home));   // 그 위 실시간 메시 선틀(PC 와 같음 · 팀장 12/06 02:47)
   const over = mview === '3d' && !can3;   // 큰 지도 위 「3D」 칸(라이다 3D)이 떠 있음
   const mapNone = scanOn && !lidarOn ? null : <div className="u1-l3" data-u1-map-none data-u1-map3d data-u1-livesplat={liveSplat ? liveSplat.byteLength / 32 : undefined} data-u1-livemesh={liveMesh ? liveMesh.byteLength : undefined}><Map3D fs={fs} site={{ c, r, g: goalG }} go2={poseLast(r.id)} splat={over ? null : liveSplat} wire={over ? null : liveMesh} /></div>;
