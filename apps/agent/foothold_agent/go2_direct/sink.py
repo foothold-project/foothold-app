@@ -1706,8 +1706,11 @@ class Go2Sink:
             failed = self._stop_failures('normal') + self._stop_failures('emergency')
             if not app_motion and self._lying_or_sitting(sample) and sample.get('body_still', False):
                 stop_blocked = True
-            elif (not app_motion and not inflight and not acting and sample['state'] == 'STANDING'
+            elif (not inflight and not acting and sample['state'] == 'STANDING'
                   and sample.get('motion_state') == CLASSIC_STATE and settled(sample)):
+                # final9c (Codex STOCK1 막음 1 · 2): 동작 · 걷기 요청 일감이 _posture_stop_only · _special_recent 로 앱 움직임
+                # (app_motion) 을 세워도, Move RPC 가 걸려 있지 않고 몸통이 멈춘 Classic 이면 Move(0) 으로 충분하다.
+                # 예전에는 이 조건 때문에 첫 동작 앞 · 앱 Classic 전환 뒤 StopMove 가 나가 Classic 이 Sports 로 돌아갔다.
                 # 12/06 19:57 실기 (GO2X-INPLACE-1922 8-2): 동작 · 자세 요청 앞의 정지 묶음 (action_requested) 과 모드 요청 뒤
                 # StopMove 가 순정 Classic (2010) 을 기본값 Sports (100) 로 되돌렸다 (StopMove = 움직임 멈춤 + 기본 설정).
                 # 사람 STOP 이 아닌 잠금에서 앱 움직임 없이 Classic 으로 멈춰 서 있는 몸이면 Move(0) 만, StopMove 는 내지 않는다.
