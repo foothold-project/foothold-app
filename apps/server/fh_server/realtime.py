@@ -54,6 +54,7 @@ DB_RETRY_GRACE = 5.0
 # 실기 에이전트 인증 읽기가 이만큼 이어서 늦을 때만 조종권을 뺏는다 (Go2 X 12/03 22:58: 0.5 초는 이벤트 루프 버벅임 한 번에 넘었다).
 # 그동안 cmd 는 지금처럼 0.5 초 문턱에서 POLICY_STALE · ROBOT_AUTH_PENDING 으로 막히고 STOP 은 지나간다.
 REAL_AUTH_STALE_S = 3.0
+BUTTON_STATE_MAX_S = 2.0  # 동작 · 자세 · 걷기 단추가 볼 로봇 상태 나이 (Go2 X 12/06: 0.5 초는 루프 밀림에 걸림)
 HELLO_TIMEOUT = 3.0
 # 12/04 04:53 on 8830: with the PC at load 60-120 the event loop fell behind and the server closed
 # ten simulation links 1013 without saying why. Lag past this is logged (worst lag per LOOP_LAG_LOG_S).
@@ -2895,6 +2896,15 @@ class Realtime:
         if self.agents.get(rid) is peer and not peer.closing and route is not None:
             peer.route = route
 
+    def button_still(self, peer, code):
+        """동작 · 자세 · 걷기 단추의 서버 관문: 앱 입력 0 · 로봇이 보고한 출력 0 · 상태가 BUTTON_STATE_MAX_S 안.
+        Go2 X 12/06 15:2x: 이 서버 루프가 0.3 ~ 1.7 s 밀려 0.5 초 문턱을 넘겨 엎드린 채 「이동 입력을 놓고」 로 거절했다.
+        멈춤 · 자세는 에이전트가 신선한 몸 상태로 다시 본다 (actions.reason · movement_trial_blocked). 늦은 상태는 움직임 글을 쓰지 않는다."""
+        if not 0 <= self.clock()-peer.state_received_at <= BUTTON_STATE_MAX_S:
+            raise LeaseError(code, '로봇 상태를 아직 받지 못했습니다. 잠시 뒤 다시 누르세요.')
+        if peer.state.get('applied') != [0, 0, 0] or peer.server_drive_axes != (0, 0, 0):
+            raise LeaseError(code, '이동 입력을 놓고 완전히 멈춘 뒤 다시 누르세요.')
+
     @staticmethod
     def sitting(peer):
         """Measured PostureState SITTING (today the sim's held Sit): only RiseSit stands it up.
@@ -2918,9 +2928,7 @@ class Realtime:
             # 순정의 인사 (Greet) 는 거절하지 않는다 (팀장 12/01 00:09 「모드 때문에 안 됨 금지」 · 에이전트가 Scrape 로).
         if msg.action != 'RiseSit' and self.sitting(peer):
             raise LeaseError('WRONG_POSTURE', SITTING_TEXT)
-        if (not 0 <= self.clock()-peer.state_received_at <= .5 or peer.state.get('applied') != [0, 0, 0]
-                or peer.server_drive_axes != (0, 0, 0)):
-            raise LeaseError('ACTION_MOVING', '이동 입력을 놓고 완전히 멈춘 뒤 다시 누르세요.')
+        self.button_still(peer, 'ACTION_MOVING')
         # Each admitted request has its own audit record (no input coalescing).
         if not self.queue_audit(Effect('audit', rid, dict(op='GO2_ACTION', at=now(), user_id=actor.user,
                 data=dict(request_id=msg.id, action=msg.action,
@@ -3240,9 +3248,7 @@ class Realtime:
             raise LeaseError('LOWLEVEL_UNSUPPORTED', '저수준 제어 중에는 엎드리기만 쓸 수 있습니다.')
         if self.sitting(peer):
             raise LeaseError('WRONG_POSTURE', SITTING_TEXT)
-        if (self.clock()-peer.state_received_at > .5 or peer.state.get('applied') != [0, 0, 0]
-                or peer.server_drive_axes != (0, 0, 0)):
-            raise LeaseError('POSTURE_MOVING', '이동 입력을 놓고 완전히 멈춘 뒤 다시 누르세요.')
+        self.button_still(peer, 'POSTURE_MOVING')
         self.put(peer, body)
         rest_pose(self, rid, 'StandDown' if msg.action == 'stand_down' else 'StandUp', msg.id)
 
@@ -3325,9 +3331,7 @@ class Realtime:
             raise LeaseError('GAIT_NOT_ALLOWED', '실기 조종 승인과 조종권을 확인하세요.', 403)
         if peer.state.get('latched') is not False:
             raise LeaseError('GAIT_LATCHED', '정지 잠김을 푼 뒤 다시 누르세요.')
-        if (not 0 <= self.clock()-peer.state_received_at <= .5 or peer.state.get('applied') != [0, 0, 0]
-                or peer.server_drive_axes != (0, 0, 0)):
-            raise LeaseError('GAIT_MOVING', '이동 입력을 놓고 완전히 멈춘 뒤 다시 누르세요.')
+        self.button_still(peer, 'GAIT_MOVING')
         if not self.queue_audit(Effect('audit', rid, dict(op='GO2_GAIT', at=now(), user_id=actor.user,
                 data=dict(request_id=msg.id, action=msg.gait)))):
             raise LeaseError('SERVER_BUSY', '걷기 모드 기록 저장을 확인하세요.', 503)

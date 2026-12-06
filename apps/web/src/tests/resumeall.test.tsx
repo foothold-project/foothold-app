@@ -158,7 +158,7 @@ describe('결정 78 · 「모두 재개」', () => {
     const k1 = of('k1').length, k2 = of('k2').length;
     click(resAll()!); tick(50);
     expect(res('s1')).toBe('■ S1 · 잠금 풀림');   // 시뮬은 창 없이
-    expect(res('k2')).toBe('▲ K2 · 현장 폰에서 정지 · 잠금 풀기');   // 건너뛴 실기 이름
+    expect(res('k2')).toBe('▲ K2 · 조종 시작으로 잠금 풀기');   // 건너뛴 실기 이름
     expect(box.querySelectorAll('[data-real-ask]')).toHaveLength(1);
     expect($('[data-real-ask]')!.textContent).toMatch(/^실기 1 대를 일으키고 재개합니다/);
     expect(of('k1').length).toBe(k1);
@@ -176,7 +176,7 @@ describe('결정 78 · 「모두 재개」', () => {
     const k1 = of('k1').length;
     click($('[data-real-ask-go]')!); tick(500);
     expect(of('k1').length).toBe(k1);
-    expect(res('k1')).toBe('▲ K1 · 현장 폰에서 정지 · 잠금 풀기');
+    expect(res('k1')).toBe('▲ K1 · 조종 시작으로 잠금 풀기');
   });
   it('[mai 19:34] 영어판: 「일으킬까요?」 창 · 건너뛴 실기 줄도 영어', async () => {
     const MIX = [R('s1', { sim: true, demo: false }), R('k1', {}), R('k2', {})];
@@ -218,7 +218,7 @@ describe('결정 78 · 「모두 재개」', () => {
       expect(resAll()?.textContent).toBe('모두 재개 (2 대)');
       const k0 = of('k1').length;
       click(resAll()!); tick(500);
-      expect(res('k1')).toBe('▲ K1 · 현장 폰에서 정지 · 잠금 풀기');
+      expect(res('k1')).toBe('▲ K1 · 조종 시작으로 잠금 풀기');
       expect(of('k1').length).toBe(k0);
       act(() => root?.unmount()); root = null; box.remove();
     }

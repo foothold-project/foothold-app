@@ -386,6 +386,15 @@ class DriveSession(Session):
         stamp = self.follow_camera_stamp()
         return stamp[0] if stamp is not None else None
 
+    def _button_neutral(self, frame):
+        """앱 동작 · 자세 단추 = 조종권자가 막대를 놓은 채 누른 것: 리모컨을 쓴 뒤 기다리던 「손 뗌 한 번」 으로 친다.
+        Go2 X 12/06 15:26: 리모컨 뒤 영점 cmd 가 서버에서 POLICY_STALE 로 버려져 엎드린 채 일어서기가 「움직이는 중」 으로 세 번 거절.
+        조종권 · 앱 입력 0 · 잠금 아님일 때만. 리모컨이 쓰이는 중이면 movement_reason 이 먼저 거절해 그대로 리모컨이 이긴다."""
+        if (self.movement_gate is not None and self.lease_confirmed and self.holder_type == 'USER'
+                and frame.get('lease_id') == self.lease_id and self.core.intent == (0., 0., 0.)
+                and self.core.out == (0., 0., 0.) and not self.core.latch and not self.core.sim_block()):
+            self.movement_gate(neutral=True)
+
     def receive(self, raw):
         try:
             frame = json_object(raw) if isinstance(raw, (str, bytes)) else raw
@@ -410,6 +419,7 @@ class DriveSession(Session):
                 return self.tick()
             if frame.get('t') == 'action' and self.posture_sink is not None:
                 super().receive({'t': 'ping'})
+                self._button_neutral(frame)
                 trial_blocked = self.posture_sink.movement_trial_blocked(frame.get('action'))
                 if self.posture_sink.actions.request(frame.get('request_id'), frame.get('action'),
                         frame.get('params', {}), frame.get('lease_id'), frame.get('confirmed', False),
@@ -422,6 +432,7 @@ class DriveSession(Session):
                 action, request_id = frame.get('action'), frame.get('request_id')
                 if action not in ('stand_up', 'stand_down') or not isinstance(request_id, str) or not 1 <= len(request_id) <= 128:
                     return self.tick()
+                self._button_neutral(frame)
                 if self.core.intent != (0., 0., 0.) or self.core.out != (0., 0., 0.):
                     self.posture_sink.posture_result = dict(request_id=request_id, action=action,
                         status='REJECTED', code='MOVING', sdk_code=None)

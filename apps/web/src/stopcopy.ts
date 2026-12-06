@@ -61,9 +61,9 @@ export const sentence = (s: string) => (/[.?!]$/.test(s) ? s : `${s}.`);
 export const latchWith = (tail: string) => `${LATCH_HEAD} ${sentence(tail)}`;
 /** 리모컨이 조종 중(로봇 탭 섬 · 조종 줄) */
 export const REMOTE_LINE = '리모컨으로 조종 중입니다.';
-/** 정지 확인 빈칸(robotu4 heldGap 글) → 문장: 「출력 확인 못 함 · 현장 폰에서 정지 · 잠금 풀기」 → 「출력을 확인하지 못했습니다. 현장 폰에서 정지하고 잠금을 풀어 주세요.」 */
+/** 정지 확인 빈칸(robotu4 heldGap 글) → 문장: 「출력 확인 못 함 · 조종 시작으로 잠금 풀기」 → 「출력을 확인하지 못했습니다. 조종 시작을 눌러 잠금을 풀어 주세요.」 */
 const GAP_SENT: Record<string, string> = {
-  '현장 폰에서 정지 · 잠금 풀기': '현장 폰에서 정지하고 잠금을 풀어 주세요.', '출력 확인 못 함': '출력을 확인하지 못했습니다.',
+  '조종 시작으로 잠금 풀기': '조종 시작을 눌러 잠금을 풀어 주세요.', '출력 확인 못 함': '출력을 확인하지 못했습니다.',
   '속도 확인 못 함': '속도를 확인하지 못했습니다.', '정지 적용 확인 못 함': '정지 적용을 확인하지 못했습니다.',
 };
 export function gapSentence(gap: string) {

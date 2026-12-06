@@ -987,7 +987,7 @@ export const releaseShown = (s: { latched?: boolean | null } | null | undefined)
 export const continueShown = (s: { run?: { status?: string | null } | null } | null | undefined) => s?.run?.status === 'PAUSED';
 /** 정지 잠금 보고는 왔는데 확인 근거가 모자람(조정 14:47 · 14:49 Codex P1-2): 단추 없이 무엇이 없는지 한 줄 */
 /** sim = 시뮬 · 데모(stop_applied 를 채워 보냄 · app-lx 실측). 실기는 stop_applied null · false 면 서버 STOP · unlock 이 몸에 닿는 연결이 아님(폰 LTE 중계 · app-lx 15:15) → 현장 폰 길 한 줄. true(go2_direct --server)면 단추 */
-const FIELD_PHONE = '현장 폰에서 정지 · 잠금 풀기';
+const FIELD_PHONE = '조종 시작으로 잠금 풀기';   // 팀장 12/06 Go2 X: PC 가 곧 조종 화면이라 「현장 폰에서」 대신 이 화면의 「조종 시작」 (REQ-AUDIT-1508 2)
 export const REAL_UNAPPLIED = `정지 적용 확인 못 함 · ${FIELD_PHONE}`;   // false · null = 최근 STOP 미확인일 뿐 · 연결 꼴을 단정하지 않음(조정 15:46 · Codex 44df44ae P2)
 /** 에이전트가 스스로 건 잠금의 까닭(서버 latch_reason · robots.py LATCH_REASONS: startup → BOOT · connection_changed 등 → LINK_LOST ·
  *  output_stalled 등 → DEVICE_FAULT · approval_replaced 등 → POLICY). stop_applied null(서버가 보낸 STOP 없음)과 함께면 SELF_LOCK_LINE(팀장 12/03 18:06).
