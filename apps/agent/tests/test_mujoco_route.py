@@ -265,3 +265,75 @@ def test_arrival_rechecks_position_after_turn_drifts_beyond_reach(r):
     x, y, yaw = next(entry[3]['detail']['pose'] for entry in local.log if entry[0] == 'result')
     assert math.hypot(x - 1., y - 1.) <= local.follower.reach
     assert abs(math.remainder(yaw - math.pi / 2, math.tau)) <= local.yaw_tolerance_rad
+
+
+class Ledge(Kinematic):
+    """The body walks into a step the map does not show (K-10 on the oa-28 box ledge, 12/06): past x = 4 it does not
+    move forward any more, but it can still walk back."""
+
+    def step(self):
+        x = self.x
+        super().step()
+        if self.x > 4. and self.x > x:
+            self.x = x
+
+
+def test_grid_plan_keeps_out_of_stuck_spots_but_not_around_start_or_goal():
+    grid = room_with_door()
+    straight = grid.plan((1., 1.), (4., 1.))
+    assert len(straight) == 2  # open floor: one straight leg
+    around = grid.plan((1., 1.), (4., 1.), avoid=((2.5, 1., .8),))
+    assert around[-1] == (4., 1.) and all(math.hypot(x - 2.5, y - 1.) > .75 for x, y in around[1:-1])
+    assert len(around) > 2
+    # A disc over the start (the body backed off inside it) or over the goal itself is not applied.
+    assert grid.plan((2.5, 1.), (4., 1.), avoid=((2.5, 1., .8),)) == grid.plan((2.5, 1.), (4., 1.))
+    assert grid.plan((1., 1.), (2.5, 1.), avoid=((2.5, 1., .8),)) == grid.plan((1., 1.), (2.5, 1.))
+
+
+def test_stuck_goal_on_terrain_course_backs_off_skips_the_waypoint_and_the_run_goes_on(r):
+    # 12/06 K-10: obstacle_arena oa-28 waypoint behind a ledge the walking policy cannot climb. Before: the body
+    # pushed at the ledge until NAV_TIMEOUT, every run. Now: STUCK, 3 s back, ROUTE_RECOVERY skip, next waypoint.
+    sim, local = rig(r, [(6., 1.), (2., 4.)])
+    sim.__class__ = Ledge
+    local.stuck_maps = frozenset({SHA})
+    start(r)
+    done = advance(r, sim, local, 90, until=lambda: r.runs.snapshot()['status'] == 'COMPLETED')
+    assert done, (r.runs.snapshot(), local.log[-4:])
+    stuck = [e for e in local.log if e[0] == 'stuck']
+    assert len(stuck) == 1 and 3.9 <= stuck[0][3]['pose'][0] <= 4.01
+    results = [e[3] for e in local.log if e[0] == 'result']
+    assert results[0] == {'result': 'ABORTED', 'detail': 'STUCK'} and results[-1]['result'] == 'SUCCEEDED'
+    skipped = [m['data'] for m in r.runs.journal.entries.values() if m.get('code') == 'RUN_WAYPOINT_SKIPPED']
+    assert [(m['idx'], m['reason']) for m in skipped] == [(0, 'ROUTE_RECOVERY')]
+    assert any(v[0] < 0 for *_, v in sim.trace)  # it walked back off the ledge
+    assert math.hypot(sim.x - 2., sim.y - 4.) <= .25
+    assert local.stuck_spots[SHA] and not r.hub.session.core.latch  # no STOP of its own
+
+
+def test_stuck_watch_is_off_on_other_maps(r):
+    sim, local = rig(r, [(6., 1.)])
+    sim.__class__ = Ledge
+    start(r)
+    advance(r, sim, local, 30)
+    assert not [e for e in local.log if e[0] == 'stuck']
+    assert r.runs.snapshot()['status'] == 'MOVING' and all(v[0] >= 0 for *_, v in sim.trace)
+
+
+def test_goal_on_a_terrain_island_walks_to_its_foot_and_is_skipped(r):
+    # A K-10 waypoint on the box tower top: nothing walkable leads there. The body walks to the nearest reached
+    # cell, the goal ends as STUCK (no pushing into the wall), the run skips it and goes on.
+    sim, local = rig(r, [(2., 1.), (2., 4.)])
+    local.stuck_maps = frozenset({SHA})
+    tower = room_with_door()
+    for row in range(5, 16):
+        for col in range(15, 26):
+            tower.blocked[row][col] = True
+    local.grids[SHA] = tower
+    start(r)
+    done = advance(r, sim, local, 60, until=lambda: r.runs.snapshot()['status'] == 'COMPLETED')
+    assert done, (r.runs.snapshot(), local.log[-4:])
+    assert [e[0] for e in local.log if e[0] in ('unreachable', 'stuck')] == ['unreachable']
+    skipped = [m['data'] for m in r.runs.journal.entries.values() if m.get('code') == 'RUN_WAYPOINT_SKIPPED']
+    assert [(m['idx'], m['reason']) for m in skipped] == [(0, 'ROUTE_RECOVERY')]
+    assert not any(1.6 < x < 2.5 and .6 < y < 1.5 for _, x, y, _ in sim.trace)  # never on the tower
+    assert math.hypot(sim.x - 2., sim.y - 4.) <= .25

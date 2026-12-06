@@ -758,10 +758,21 @@ class ScenarioRun:
             return
         if axes is not None:
             h._emit(s.executor_command(c['run_id'], axes))
+        if self.nav.result == 'STUCK' and h.simulation is True and self.real_authorized is None and not c['ending']:
+            # Sim terrain course (mujoco_bridge LocalNav stuck_maps): the body backed off a spot it cannot get
+            # past. Skip this waypoint like a route recovery and go on, never stand there until NAV_TIMEOUT.
+            logging.getLogger(__name__).warning('NAV_STUCK run_id=%s step=%s: waypoint skipped', c['run_id'], c['step'])
+            s.core._void()
+            h._emit(s.tick())
+            self.cancel_binding = self.binding
+            self.binding = None
+            self.nav.revoke('STUCK')
+            self._skip_to(c['step'] + 1, reason='ROUTE_RECOVERY')
+            return
         if self.nav.result not in (None, 'SUCCEEDED'):
             c['failure_detail'] = dict(kind='ACTION_RESULT', result=self.nav.result)
             logging.getLogger(__name__).warning('NAV_FAILURE run_id=%s kind=ACTION_RESULT result=%s', c['run_id'], self.nav.result)
-            reason = 'NAV_ROUTE_FAILED' if self.nav.result in ('NO_PATH', 'REJECTED') else 'NAV_GOAL_REJECTED'
+            reason = 'NAV_ROUTE_FAILED' if self.nav.result in ('NO_PATH', 'REJECTED', 'STUCK') else 'NAV_GOAL_REJECTED'
             self._halt('FAILED', reason)
             return
         if self.nav.result == 'SUCCEEDED':

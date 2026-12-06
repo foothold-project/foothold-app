@@ -80,56 +80,89 @@ class Grid:
                         return row + dy, col + dx
         return None
 
-    def plan(self, start, goal):
-        """A* (8-neighbour) from start (x, y) to goal (x, y). Returns [(x, y), ...] ending exactly at goal, or None."""
+    def plan(self, start, goal, avoid=(), near_m=None):
+        """A* (8-neighbour) from start (x, y) to goal (x, y). Returns [(x, y), ...] ending exactly at goal, or None.
+        avoid: (x, y, r) discs the path keeps out of (LocalNav stuck spots), except one holding the start or the goal
+        (the body stands in it, or that waypoint is tried again rather than made unreachable).
+        near_m: when the goal cannot be reached (it stands on a terrain island, the box tower top), the path to the
+        reached cell nearest to it, if that is within near_m of it; that path does not end at the goal."""
         s = self.nearest_free(*self.cell(*start))
-        g = self.nearest_free(*self.cell(*goal))
+        # near_m: a blocked goal cell is not moved to a free one (that last leg would walk into the wall), it is the
+        # A* target the path gets as close to as it can.
+        g = self.cell(*goal) if near_m is not None else self.nearest_free(*self.cell(*goal))
         if s is None or g is None:
             return None
+        if avoid:
+            cells = set()
+            for ax, ay, ar in avoid:
+                if any(math.hypot(ax - px, ay - py) <= ar for px, py in (start, goal)):
+                    continue
+                (row, col), k = self.cell(ax, ay), int(math.ceil(ar / self.resolution))
+                cells.update((row + dy, col + dx) for dy in range(-k, k + 1) for dx in range(-k, k + 1)
+                             if (dx * dx + dy * dy) * self.resolution ** 2 <= ar * ar)
+            if cells:
+                return self._plan(s, g, goal, lambda row, col: self.free(row, col) and (row, col) not in cells, near_m)
+        return self._plan(s, g, goal, self.free, near_m)
+
+    NEAR_EXPANSIONS = 200000  # an island goal must not make A* sweep the whole arena (12/06 07:15: 9 s starved)
+
+    def _plan(self, s, g, goal, free, near_m=None):
         steps = [(-1, 0, 1.), (1, 0, 1.), (0, -1, 1.), (0, 1, 1.),
                  (-1, -1, math.sqrt(2)), (-1, 1, math.sqrt(2)), (1, -1, math.sqrt(2)), (1, 1, math.sqrt(2))]
         h = lambda c: math.hypot(c[0] - g[0], c[1] - g[1])
         frontier, came, cost = [(h(s), 0., s)], {s: None}, {s: 0.}
+        best, expansions = s, 0
         while frontier:
             _, spent, current = heapq.heappop(frontier)
             if current == g:
                 break
             if spent > cost[current]:
                 continue
+            if near_m is not None:
+                expansions += 1
+                if h(current) < h(best):
+                    best = current
+                if expansions > self.NEAR_EXPANSIONS:
+                    break
             for dy, dx, step in steps:
                 nxt = (current[0] + dy, current[1] + dx)
-                if not self.free(*nxt) or (dy and dx and not (self.free(current[0] + dy, current[1]) and self.free(current[0], current[1] + dx))):
+                if not free(*nxt) or (dy and dx and not (free(current[0] + dy, current[1]) and free(current[0], current[1] + dx))):
                     continue
                 new = spent + step
                 if new < cost.get(nxt, float('inf')):
                     cost[nxt], came[nxt] = new, current
                     heapq.heappush(frontier, (new + h(nxt), new, nxt))
+        end = g
         if g not in came:
-            return None
-        cells, c = [], g
+            if near_m is None or h(best) * self.resolution > near_m:
+                return None
+            end = best
+        cells, c = [], end
         while c is not None:
             cells.append(c)
             c = came[c]
         cells.reverse()
-        points = [self.center(*c) for c in self.simplify(cells)]
-        points[-1] = (float(goal[0]), float(goal[1]))
+        points = [self.center(*c) for c in self.simplify(cells, free)]
+        if end == g:
+            points[-1] = (float(goal[0]), float(goal[1]))
         return points
 
-    def simplify(self, cells):
+    def simplify(self, cells, free=None):
         """Keep a cell only where the straight line from the last kept one would cross a blocked cell."""
         if len(cells) <= 2:
             return cells
         kept, anchor = [cells[0]], 0
         for i in range(2, len(cells)):
-            if not self.line_free(cells[anchor], cells[i]):
+            if not self.line_free(cells[anchor], cells[i], free):
                 kept.append(cells[i - 1])
                 anchor = i - 1
         kept.append(cells[-1])
         return kept
 
-    def line_free(self, a, b):
+    def line_free(self, a, b, free=None):
+        free = free or self.free
         n = max(abs(b[0] - a[0]), abs(b[1] - a[1])) * 2 or 1
-        return all(self.free(round(a[0] + (b[0] - a[0]) * k / n), round(a[1] + (b[1] - a[1]) * k / n)) for k in range(n + 1))
+        return all(free(round(a[0] + (b[0] - a[0]) * k / n), round(a[1] + (b[1] - a[1]) * k / n)) for k in range(n + 1))
 
 
 class Follower:
@@ -203,7 +236,7 @@ class LocalNav:
     # Same bound as the sim state link (STATE_STALE): on a loaded host (load 40~46, demo 11/28)
     # poses arrived ~0.5 s late and the old 0.2 s bound failed runs as LOCALIZATION_LOST.
     def __init__(self, nav, pose, *, grids=None, follower=None, now=time.monotonic, pose_max_age_s=STATE_STALE,
-                 yaw_tolerance_rad=.15, yaw_timeout_s=15., yaw_soft_maps=frozenset()):
+                 yaw_tolerance_rad=.15, yaw_timeout_s=15., yaw_soft_maps=frozenset(), stuck_maps=frozenset()):
         self.nav, self.actions, self.pose, self.now = nav, nav.actions, pose, now
         self.grids = grids if grids is not None else {}  # map sha256 -> Grid; no grid -> straight line
         self.follower = follower or Follower()
@@ -214,6 +247,14 @@ class LocalNav:
         # goal as reached (rubble floors, collapsed_house_v2: the body could not settle within 0.15 rad
         # in 15 s, 12/06 iso). Other maps keep ABORTED / YAW_TIMEOUT.
         self.yaw_soft_maps = frozenset(yaw_soft_maps)
+        # map sha256 whose goals end as STUCK when the body stops getting anywhere (terrain course, obstacle_arena:
+        # 12/06 K-10 stood 13 min with its front on the oa-28 box ledge, pitch -0.6, joints at the 150 degC cap).
+        # The body first backs off, the spot ahead of it is kept out of later plans, and ScenarioRun skips that
+        # waypoint (sim only) so the course goes on. Other maps keep the plain follower.
+        self.stuck_maps = frozenset(stuck_maps)
+        self.stuck_spots = {}  # map sha256 -> [(x, y, r)], newest last
+        self.progress = self.backout_until = None
+        self.short = False
         self.target_yaw = self.yaw_deadline = None
         self.yaw_aligning = False
         self.active = self.path = self.planning = None
@@ -241,6 +282,8 @@ class LocalNav:
             if self.active is not None:
                 self.actions.complete(self.active)
             self.active, self.path, self.planning = binding, None, None
+            self.progress = self.backout_until = None
+            self.short = False
             self.follower.reset()
             self.target_yaw, self.yaw_deadline = point.get('yaw'), None
             self.yaw_aligning = False
@@ -253,7 +296,10 @@ class LocalNav:
                 self.path = [goal]
                 self.log.append(('goal', binding.run_id, binding.goal_id, dict(goal=goal, path=[goal])))
             else:  # off the Hub loop; ZERO intents keep the goal's source alive meanwhile
-                self.planning = (self.planner.submit(grid.plan, pose[1:3], goal), goal)
+                course = binding.map_sha in self.stuck_maps
+                self.planning = (self.planner.submit(grid.plan, pose[1:3], goal,
+                                                     tuple(self.stuck_spots.get(binding.map_sha, ())),
+                                                     self.NEAR_M if course else None), goal)
         if self.active is None:
             return
         if self.active != self.nav.binding:
@@ -268,20 +314,29 @@ class LocalNav:
             self.planning = None
             path = future.result() if future.exception() is None else None
             if path is None:
-                self._finish(self.active, 'ABORTED', 'NO_PATH')
+                # A stuck map's goal nothing walkable comes near: skipped like a stuck one, never the run's end.
+                self._finish(self.active, 'ABORTED', 'STUCK' if self.active.map_sha in self.stuck_maps else 'NO_PATH')
                 return
             self.path = list(path)
-            self.log.append(('goal', self.active.run_id, self.active.goal_id, dict(goal=goal, path=list(path))))
+            # Only on a stuck map: the goal stands where no walkable cell leads (path stops short of it).
+            self.short = tuple(path[-1]) != (float(goal[0]), float(goal[1]))
+            self.log.append(('goal', self.active.run_id, self.active.goal_id, dict(goal=goal, path=list(path),
+                                                                                  short=self.short)))
         if self.path is None:
             return
 
         if pose is None:
             # Pose gap (owner 12/04): stand at zero and keep the goal's source alive; the run waits
             # (ScenarioRun._localized) and the route goes on when the pose is back. Never a cached command.
+            self.progress = None  # a gap is not a lack of progress
             self.nav.intent(self.active, (0., 0., 0.))
             return
         if pose[0] != self.active.episode:
             return  # no intent: NavExecutor's source deadline decides, never a cached command
+        if self.yaw_aligning and self.backout_until is None:
+            self.progress = None  # turning on the spot at the goal: YAW_TIMEOUT owns that
+        elif self.active.map_sha in self.stuck_maps and self._stuck(pose):
+            return
         if self.yaw_deadline is not None and self.now() >= self.yaw_deadline:
             if self.active.map_sha in self.yaw_soft_maps:
                 self._finish(self.active, 'SUCCEEDED', dict(pose=pose[1:4], yaw='TIMEOUT'))
@@ -289,7 +344,13 @@ class LocalNav:
                 self._finish(self.active, 'ABORTED', 'YAW_TIMEOUT')
             return
         reach_m = self.follower.reach
-        if self.target_yaw is None:
+        if self.short:
+            velocity = self.follower.command(pose[1:4], self.path)
+            if velocity is None:  # at the foot of what it cannot climb: the waypoint is out of reach, not reached
+                self.log.append(('unreachable', self.active.run_id, self.active.goal_id, dict(pose=pose[1:4])))
+                self._finish(self.active, 'ABORTED', 'STUCK')
+                return
+        elif self.target_yaw is None:
             velocity = self.follower.command(pose[1:4], self.path)
         else:
             gx, gy = self.path[-1]
@@ -310,8 +371,47 @@ class LocalNav:
             return
         self.nav.intent(self.active, velocity)
 
+    STUCK_S, STUCK_M, STUCK_TURN_RAD = 12., .3, .5  # no .3 m and no .5 rad of turn in 12 s while driving a goal
+    # then the way out (SIMULATION_LIMITS reverse · lateral): back, side, back, other side, until it is 1 m off the
+    # stuck pose (12/06 iso: -0.3 m/s alone left the body on the oa-14 stairs, 7 cm in 3 s)
+    BACKOUT = (((-.5, 0., 0.), 3.), ((0., .4, 0.), 2.), ((-.5, 0., 0.), 3.), ((0., -.4, 0.), 2.))
+    BACKOUT_FREE_M = 1.
+    SPOT_AHEAD_M, SPOT_R, SPOTS_KEPT = .5, 1.2, 32
+    NEAR_M = 8.  # a goal on a terrain island: walk to its foot when that is within 8 m (a 12 m bay's middle) of it
+
+    def _stuck(self, pose):
+        """Stuck watch on a stuck map: True when this spin's intent is already sent (backing off, or the goal ended)."""
+        now, (x, y, yaw) = self.now(), pose[1:4]
+        if self.backout_until is not None:
+            started, sx, sy = self.backout_until
+            elapsed = now - started
+            if math.hypot(x - sx, y - sy) < self.BACKOUT_FREE_M:
+                for velocity, seconds in self.BACKOUT:
+                    if elapsed < seconds:
+                        self.nav.intent(self.active, velocity)
+                        return True
+                    elapsed -= seconds
+            self._finish(self.active, 'ABORTED', 'STUCK')
+            return True
+        mark = self.progress
+        if (mark is None or math.hypot(x - mark[1], y - mark[2]) >= self.STUCK_M
+                or abs(wrap(yaw - mark[3])) >= self.STUCK_TURN_RAD):
+            self.progress = (now, x, y, yaw)
+            return False
+        if now - mark[0] < self.STUCK_S:
+            return False
+        spot = (x + self.SPOT_AHEAD_M * math.cos(yaw), y + self.SPOT_AHEAD_M * math.sin(yaw), self.SPOT_R)
+        spots = self.stuck_spots.setdefault(self.active.map_sha, [])
+        spots.append(spot)
+        del spots[:-self.SPOTS_KEPT]
+        self.log.append(('stuck', self.active.run_id, self.active.goal_id, dict(pose=(x, y, yaw), spot=spot)))
+        self.backout_until = (now, x, y)  # the way out starts here
+        self.nav.intent(self.active, self.BACKOUT[0][0])
+        return True
+
     def _finish(self, binding, result, detail):
-        self.nav.feedback(binding, 'NO_PATH' if detail == 'NO_PATH' else result)
+        self.nav.feedback(binding, detail if detail in ('NO_PATH', 'STUCK') else result)
+        self.progress = self.backout_until = None
         self.actions.complete(binding)
         self.log.append(('result', binding.run_id, binding.goal_id, dict(result=result, detail=detail)))
         self.active = self.path = self.planning = None
