@@ -452,9 +452,15 @@ export const toConfirm = (slots: ScheduleSlot[], now = Date.now(), only?: readon
  *  draft = 서버에 없는 칸(오른쪽 칸 고르던 것)은 POST /schedule/slots · 서버 칸은 PATCH kind CONFIRMED + assignment_id. 칸마다 결과(하나가 실패해도 나머지는 감) */
 /** 「이대로 배정」 대상: 저장한 보고서 칸(keep.scope)만 · 그때의 오른쪽 입력 칸(keep.draft)은 지금 입력이 비어도 다시 넣음
  *  (다른 탭 복귀 · 겹침 실패 뒤 가용성 갱신에도 같은 범위 · Codex VERIFY-UIOWNER2 막음 1 · 2) */
-export const assignTargets = (mine: ScheduleSlot[], keep: { scope: readonly string[]; draft: ScheduleSlot | null }, done: readonly string[], now = Date.now()) =>
+export const assignTargets = (mine: ScheduleSlot[], keep: { scope: readonly string[]; draft: ScheduleSlot | null }, done: readonly string[], now = Date.now()) => {
+  const d = keep.draft;
+  // 예행 때 입력이 이미 확정돼 일정에 있으면(같은 로봇 · 임무 판 · 시각 · 배정 붙음) 다시 넣지 않음: 돌아와 다시 POST 하면 409(Codex 06:50 막음)
+  const made = !!d && mine.some((x) => x.id !== d.id && x.kind === 'CONFIRMED' && !!x.assignment_id && x.robot_id === d.robot_id && x.scenario_id === d.scenario_id
+    && x.scenario_version === d.scenario_version && Date.parse(x.start) === Date.parse(d.start) && Date.parse(x.end) === Date.parse(d.end));
   // 같은 임시 id(draft)라도 지금 입력이 아닌 예행 때 입력을 씀(재검수 막음 1)
-  toConfirm(keep.draft ? [...mine.filter((x) => x.id !== keep.draft!.id), keep.draft] : mine, now, keep.scope, done);
+  const rest = d ? mine.filter((x) => x.id !== d.id) : mine;
+  return toConfirm(d && !made ? [...rest, d] : rest, now, keep.scope, done);
+};
 /** 오른쪽 입력 두 칸이 같은 일정인가(로봇 · 임무 판 · 시각 · 걷기 모드) */
 export const sameDraft = (a: ScheduleSlot | null, b: ScheduleSlot | null) => !!a && !!b && a.robot_id === b.robot_id && a.scenario_id === b.scenario_id
   && a.scenario_version === b.scenario_version && a.start === b.start && a.end === b.end && a.gait === b.gait;

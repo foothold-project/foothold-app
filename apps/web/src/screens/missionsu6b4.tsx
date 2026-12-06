@@ -293,7 +293,6 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
   /** 이름은 그대로(translate=no) · 목록에 없는 로봇의 대신 글 「로봇」 은 화면 언어로(Codex 재검증 05:02 · 격리 영어 화면 실측) */
   const nameNo = (id: string) => (robots.some((r) => r.id === id) ? 'no' : undefined);
   const can = ready && res.runs.length > 0;
-  const [assigned, setAssigned] = useState<string[]>([]);
 
   // 재생은 첫 출동 5 분 전부터 마지막 칸 끝까지(빈 새벽 · 빈 밤을 돌리지 않음) · 시각 줄은 운영일 그대로
   const t0 = res.from ? Math.max(day0, res.from - 5 * 60_000) : day0, end = res.to ? Math.min(day1, res.to) : day1;
@@ -302,6 +301,8 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
   // 「이대로 배정」 범위 = 저장한 보고서의 칸(scope.slot_ids)과 그때의 오른쪽 입력 칸. 다른 탭에서 돌아와 같은 id 로 다시 그려도,
   //  확정 뒤 가용성 갱신으로 오른쪽 입력이 비어도 이 값으로(Codex VERIFY-UIOWNER2 막음 1 · 2)
   const [keep, setKeep] = useState<{ scope: string[]; draft: ScheduleSlot | null } | null>(() => (back0?.scope ? { scope: back0.scope, draft: back0.draft ?? null } : null));
+  // 이 보고서로 확정한 칸 id · 다른 탭에서 돌아와도 이어 받음(오른쪽 입력 draft 를 다시 POST 해 409 나지 않게 · Codex 06:50 막음)
+  const [assigned, setAssigned] = useState<string[]>(() => back0?.done ?? []);
   const [t, setT] = useState(t0), tAt = useRef(t0), [speed, setSpeed] = useState<number>(back0?.speed ?? 60), [run, setRun] = useState(!!back0 && back0.running), [pg, setPg] = useState(0);
   // 시작 전 = 재생 · 저장 없음. 「시작」 · 배속 · 「끝까지」 · 「결과 바로 보기」 를 누른 순간 시작(그때 예행 보고서 저장)
   const [started, setStarted] = useState(!!back0);
@@ -338,8 +339,8 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
   // 재생 상태를 모듈 시계에 둠: 탭을 떠나도 진행 · 다른 탭 위쪽 가운데 알림(RehearseIsle)이 읽음
   useEffect(() => {
     if (!started || !can) return;
-    dayRun.set({ floor, map: mapName, t0, end, t: tAt.current, w0: Date.now(), speed, running: run && tAt.current < end, reportId: report?.id ?? null, scope: keep?.scope, draft: keep?.draft, report: report ?? undefined });
-  }, [started, can, run, speed, report, end, keep]);   // eslint-disable-line react-hooks/exhaustive-deps
+    dayRun.set({ floor, map: mapName, t0, end, t: tAt.current, w0: Date.now(), speed, running: run && tAt.current < end, reportId: report?.id ?? null, scope: keep?.scope, draft: keep?.draft, report: report ?? undefined, done: assigned });
+  }, [started, can, run, speed, report, end, keep, assigned]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (done && started) { setWin(true); dayRun.set(null); } }, [done]);   // eslint-disable-line react-hooks/exhaustive-deps
   // 「이대로 배정」 할 칸(팀장 12/07 01:52): 이 예행 보고서에 든 칸(scope.slot_ids)만 · 그중 아직 확정 · 배정 안 된 것.
   //  보고서를 연 뒤 다시 받은 일정에 새로 생긴 칸은 예행하지 않았으므로 넣지 않음(Codex VERIFY-UIOWNER 막음 1).

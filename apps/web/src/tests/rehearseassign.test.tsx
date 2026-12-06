@@ -149,6 +149,16 @@ describe('Codex VERIFY-UIOWNER2 재검수(같은 보고서)', () => {
   });
 });
 
+describe('Codex 06:50 막음: 확정한 오른쪽 입력을 돌아와 다시 제안', () => {
+  const saved = slot('draft', { robot_id: 'G8585', kind: 'DRAFT', assignment_id: null, start: '2026-12-07T01:30:00Z', end: '2026-12-07T03:00:00Z' });
+  it('확정 기록(done)을 잃고 돌아와도 같은 로봇 · 임무 판 · 시각의 확정 칸이 일정에 있으면 오른쪽 입력을 다시 넣지 않음(POST 409 막음)', () => {
+    const made = slot('s-new', { robot_id: 'G8585', start: saved.start, end: saved.end, kind: 'CONFIRMED', assignment_id: 'as-9' });
+    expect(assignTargets([slot('a', { kind: 'DRAFT' }), made], { scope: ['a', 'draft'], draft: saved }, [], NOW).map((x) => x.id)).toEqual(['a']);
+    // 확정 칸이 아직 DRAFT(배정 없음)거나 시각이 다르면 그대로 넣음
+    expect(assignTargets([slot('b', { robot_id: 'G8585', start: saved.start, end: '2026-12-07T03:10:00Z' })], { scope: ['draft'], draft: saved }, [], NOW).map((x) => x.id)).toEqual(['draft']);
+  });
+});
+
 describe('N8 합침 재검수', () => {
   it('막음 1: 규칙이 null 을 돌려줘도 결과 글에 null 이 나오지 않음', () => {
     const t = en('0 건 배정 · 1 건 못 함 · 일정을 찾을 수 없습니다.')!;
